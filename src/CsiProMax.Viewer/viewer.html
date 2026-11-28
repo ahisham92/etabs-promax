@@ -831,6 +831,11 @@ async function engineMonitor(ask, what, prog) {
     await new Promise(r => setTimeout(r, 1000));
     let st; try { st = await enginePost({take: true}); } catch (e) { continue; }
     last = st; paint();
+    // A large model's first results (stories, modes, base reactions, design) go on the model while the rest are read.
+    if (st.first_pack && !st.done && !st.model_changed) {
+      engine.res = st.first_pack; engine.from = st.pack_file || "the run"; load(engine.base || P, true); buildTree();
+      hmSay(`${what} in ${st.program}: the story, modal and design results are shown; the joint and member tables are still being read.`);
+    }
     if (!st.done) continue;
     finished = true;
     engineFinish(st, ask, what);

@@ -44,6 +44,8 @@ public static class EngineRun
     /// <summary>The stamp of the model as the run started (ModelFile.Stamp), kept in its pack: the model opened again as it was shows the results again.</summary>
     private static string? _startStamp;
     private static JsonObject? _pack;
+    /// <summary>A large model's first results (Pack.Build quick), handed to the page while the rest are read.</summary>
+    private static JsonObject? _first;
     // What the last run's results lost against the program (only when CheckLoss); null when not checked.
     private static List<string>? _lost;
 
@@ -131,7 +133,7 @@ public static class EngineRun
             if (!current)
                 try { file = model.WriteForRun(Path.Combine(folder, RunName(model) + ".e2k")); }
                 catch (EtabsException ex) { return new JsonObject { ["ok"] = false, ["error"] = ex.Message }; }
-            Lines.Clear(); _error = ""; _pack = null; _lost = null; _probe = null; _done = false; _running = true; _closed = false; _keptOpen = false; _cancel = false; _window = null; _seenNotices = 0;
+            Lines.Clear(); _error = ""; _pack = null; _first = null; _lost = null; _probe = null; _done = false; _running = true; _closed = false; _keptOpen = false; _cancel = false; _window = null; _seenNotices = 0;
             _mon = new RunMonitor(program) { CaseCount = CasesOf(model), SourceFile = model.Path };
             // The model as the instability check reads it, taken here on the window's thread; checked in the background.
             AnalysisModel? check = null;
@@ -444,6 +446,28 @@ public static class EngineRun
             var comments = Packs.PackLife.Comments(packFile);
             // One read session for the pack and, in the field test, the check after it of what the pack lost.
             using var session = PackSession.Start(window.Link);
+            // A large model (one that needs helper windows) first gives its story, modal and design tables, shown on the
+            // model at once, and then every other table (Ahmed 2026-11-28: his real model's analysis was done at 23:06 and
+            // its tables were still being read 10 minutes later; the results are to be back about 3 minutes after the
+            // analysis). The tables read first are read once: the full pack takes them from the same read session.
+            if (need > 0)
+            {
+                Say("Reading the story, modal and design results first");
+                try
+                {
+                    var watchFirst = System.Diagnostics.Stopwatch.StartNew();
+                    var first = Pack.Build(window.Link, [], [], [], null, comments, by: "CSI ProMax Engine", modelStamp: _startStamp, quick: true);
+                    try { Packs.PackLife.Write(packFile, pageFile, first.Zip, first.Content); }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { lock (Gate) Lines.Add($"The first results could not be saved to {packFile}: {ex.Message}"); }
+                    lock (Gate)
+                    {
+                        _first = first.Content;
+                        Lines.Add($"The first results are shown on the model ({first.Tables.Count} tables in {watchFirst.Elapsed.TotalSeconds:0} s: stories, modes, base reactions{(first.Tables.Any(DesignResults.IsDesignTable) ? ", design" : "")}). The joint and member tables follow.");
+                    }
+                }
+                catch (Exception ex) when (ex is EtabsException or InvalidOperationException or IOException) { lock (Gate) Lines.Add("The first results could not be read on their own, so they come with the rest: " + ex.Message); }
+                Say("Reading every other result table");
+            }
             Pack.Built built;
             // Up to two more hidden windows of the program on copies of the analysed model read result tables beside this
             // one (Ahmed 2026-11-27: three windows on one licence). They were started right after the analysis.
@@ -1085,7 +1109,8 @@ public static class EngineRun
                 ["keep_open"] = KeepOpenSetting(),
                 ["kinds"] = new JsonObject(Kinds.Select(p => KeyValuePair.Create(p.Key, (JsonNode?)new JsonArray(p.Value.Select(k => (JsonNode)new JsonObject { ["kind"] = k.Kind, ["name"] = k.Name }).ToArray())))),
             };
-            if (take && _done && _pack is not null) { o["pack"] = Pack.ForWindow(_pack); _pack = null; }
+            if (take && _done && _pack is not null) { o["pack"] = Pack.ForWindow(_pack); _pack = null; _first = null; }
+            else if (take && !_done && _first is not null) { o["first_pack"] = Pack.ForWindow(_first); _first = null; }
             return o;
         }
     }

@@ -310,6 +310,17 @@ static class RunMonitorTests
             Check(said.Any(l => l.Contains("HEIGHT 3.5") && l.StartsWith("meshed copy only")), "the report names the line: " + string.Join(" / ", said));
             Check(MeshedDelta.BaseFile("F", "Tower (CSI ProMax run)", ".EDB").EndsWith("Tower (CSI ProMax run) mesh base.EDB"), "the base is never the copy's own name");
         });
+        yield return ("run results: a large model's story, modal and design tables come first and are shown while its joint and member tables are read (Ahmed 2026-11-28)", () =>
+        {
+            Check(Pack.Quick("Story Drifts") && Pack.Quick("Modal Participating Mass Ratios") && Pack.Quick("Base Reactions"), "a row a story, mode or case: first");
+            Check(!Pack.Quick("Joint Displacements") && !Pack.Quick("Element Forces - Columns"), "a row a joint or member: after");
+            var pack = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Tools/Pack.cs"));
+            Check(pack.Contains("if (withTables && !quick) AddEverything(") && pack.Contains("if (quick) manifest[\"partial\"] = true;"), "the first pack reads only the quick tables and says it is partial");
+            var run = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Tools/EngineRun.cs"));
+            Check(run.Contains("quick: true);") && run.Contains("o[\"first_pack\"] = Pack.ForWindow(_first)"), "the run hands the first results to the page while it reads the rest");
+            var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
+            Check(page.Contains("if (st.first_pack && !st.done && !st.model_changed)"), "the page shows them at once");
+        });
         yield return ("run results: an analysed copy of the same model is read again with no new analysis, and the pack keeps the model's stamp so the model opens again locked with its results (Ahmed 2026-11-28)", () =>
         {
             var folder = Path.Combine(Path.GetTempPath(), "cpm-run-kept-" + Guid.NewGuid().ToString("N")[..6]);

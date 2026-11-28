@@ -27,6 +27,8 @@ Results kept with the model, as in ETABS (Ahmed 2026-11-28 22:46: "if it is run 
 - A kept run copy that ETABS analysed to the end for the same model (".cpm-analysed" stamp), and still locked, is read again with no new analysis. Unlock Model forgets it, so the next run analyses afresh.
 - A run of an unsaved model says to save it, to keep the results with its file.
 
+Results back soon after the analysis (Ahmed 2026-11-28 23:14: "the results writing is taking so much time still"). A large model, one that needs helper windows, now reads its story, modal, base-reaction and design tables first (Pack.Build quick: no "Joint ..." or "Element ..." table, no other tables). They are shown on the model at once (Status first_pack), and then every other table is read as before, from the same read session, so nothing is read twice or lost.
+
 0.4.85 proven on Ahmed's PC (2026-11-28 22:52 run of his real model): analysis began 2.3 min after Run. P-delta took 153 s, against 183 s in his own ETABS and 318 s on 0.4.83. The linear cases took 4.2 min, against 5.5 and 10.6.
 
 ### 0.4.85 (2026-11-28, urgent run fix: Engine's ETABS and solver no longer slowed by Windows efficiency mode; everything else stays on hold): PR 377
