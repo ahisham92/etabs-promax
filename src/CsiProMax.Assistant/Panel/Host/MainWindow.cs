@@ -77,7 +77,7 @@ internal sealed class MainWindow : Window
         {
             CsiProMax.App.CheckForUpdatesInteractive();
             CsiProMax.App.SwitchWhenIdle();
-        });
+        }, always: CsiProMax.App.Modeler);
         DockPanel.SetDock(_updateBar, Dock.Top);
         layout.Children.Add(_updateBar);
         // The Modeler is one program window: its model (3D view, plan, Draw/Define/Assign menus) fills it, and the chat,

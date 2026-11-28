@@ -21,6 +21,15 @@ internal static class UpdateBar
             ? (text.EndsWith(" now", StringComparison.Ordinal) ? text : text + " now") + "  (one click, nothing is closed)"
             : null;
 
+    /// <summary>
+    /// The Engine's bar when no newer version is known: it stays, so the engineer always sees the version and can look
+    /// for a newer one in one click (Ahmed 2026-11-28: "keep in the engine the update button clearly").
+    /// </summary>
+    public static string IdleText(string version) => $"CSI ProMax {version}: check for updates";
+
+    /// <summary>The bar's text while an Analyze > Run is going: the newer version is taken once the run has ended.</summary>
+    public static string DuringRun(string text) => text.Replace("  (one click, nothing is closed)", "  (after the run that is going now)", StringComparison.Ordinal);
+
     /// <summary>The bar's text for this PC now: the newest release seen, and the newest version downloaded.</summary>
     public static string? Now()
     {
@@ -43,10 +52,14 @@ internal static class UpdateBar
     /// The bar for a window: hidden until a newer version is known (looked at every 15 seconds while the window is
     /// open). Its colours are its own, so it looks the same in a window without the chat's theme (the Viewer).
     /// </summary>
-    public static Button Build(Action click)
+    /// <param name="always">The Engine's window: the bar never hides; with no newer version known it is a quieter
+    /// "check for updates" line that names the running version.</param>
+    public static Button Build(Action click, bool always = false)
     {
         // Made here, not as fields: the bar's text is also asked where there are no window types (the tests off Windows).
-        Brush Accent = Frozen(0x1C, 0x63, 0xBC), Hover = Frozen(0x19, 0x58, 0xA8);
+        Brush Accent = Frozen(0x1C, 0x63, 0xBC), Hover = Frozen(0x19, 0x58, 0xA8), Quiet = Frozen(0xDC, 0xE6, 0xF2), QuietHover = Frozen(0xC8, 0xD8, 0xEC),
+            QuietText = Frozen(0x1C, 0x63, 0xBC);
+        var newer = false;
         var template = new ControlTemplate(typeof(Button));
         var border = new FrameworkElementFactory(typeof(Border));
         border.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Control.BackgroundProperty));
@@ -64,24 +77,35 @@ internal static class UpdateBar
         };
         AutomationProperties.SetName(bar, "Update CSI ProMax");
         AutomationProperties.SetAutomationId(bar, "CsiProMaxUpdateBar");
-        bar.MouseEnter += (_, _) => bar.Background = Hover;
-        bar.MouseLeave += (_, _) => bar.Background = Accent;
+        bar.MouseEnter += (_, _) => bar.Background = newer ? Hover : QuietHover;
+        bar.MouseLeave += (_, _) => bar.Background = newer ? Accent : Quiet;
         var busyUntil = DateTime.MinValue;
         void Show()
         {
             if (DateTime.UtcNow < busyUntil) return;
             var text = Now();
-            bar.Content = text;
+            newer = text is not null;
+            var running = always && CsiProMax.Assistant.Tools.EngineRun.IsRunning;
+            if (text is not null && running) text = DuringRun(text);
+            bar.Content = text ?? (always ? IdleText(Update.Updater.CurrentText) : null);
             bar.IsEnabled = true;
-            bar.ToolTip = text is null ? null : $"This window runs CSI ProMax {Update.Updater.CurrentText}. One click moves it to the newer version; your CSI program stays open and your model is not touched.";
-            bar.Visibility = text is null ? Visibility.Collapsed : Visibility.Visible;
+            bar.Background = newer ? Accent : Quiet;
+            bar.Foreground = newer ? Brushes.White : QuietText;
+            bar.FontSize = newer ? 14 : 12;
+            bar.MinHeight = newer ? 36 : 26;
+            bar.ToolTip = newer
+                ? $"This window runs CSI ProMax {Update.Updater.CurrentText}. One click moves it to the newer version; your CSI program stays open and your model is not touched." +
+                  (running ? " A run is going: the switch waits until it has ended." : "")
+                : always ? $"This window runs CSI ProMax {Update.Updater.CurrentText}, the newest known. Click to look for a newer version now." : null;
+            bar.Visibility = bar.Content is null ? Visibility.Collapsed : Visibility.Visible;
         }
         bar.Click += (_, _) =>
         {
             // Said at once, so one click is enough: the download and the switch follow by themselves.
-            bar.Content = "Updating now... this window moves to the new version by itself";
+            bar.Content = newer ? "Updating now... this window moves to the new version by itself" + (always && CsiProMax.Assistant.Tools.EngineRun.IsRunning ? " once the run has ended" : "")
+                : "Looking for a newer version...";
             bar.IsEnabled = false;
-            busyUntil = DateTime.UtcNow.AddMinutes(3);
+            busyUntil = DateTime.UtcNow.AddMinutes(newer ? 3 : 0.5);
             click();
         };
         var watch = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
