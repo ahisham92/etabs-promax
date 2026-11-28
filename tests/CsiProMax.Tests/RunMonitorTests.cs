@@ -269,6 +269,56 @@ static class RunMonitorTests
             }
             finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
         });
+        yield return ("run copy: an edited model goes into the meshed copy of the earlier state only where its tables differ, checked line by line (Ahmed 2026-11-28, Build it, with a check)", () =>
+        {
+            var target = new Dictionary<string, string> { ["Frame Assignments - Sections"] = "a,b\r\n1,W14\r\n", ["Area Assignments"] = "x\n1\n", ["Load Patterns"] = "p\nDEAD\n" };
+            var old = new Dictionary<string, string> { ["Frame Assignments - Sections"] = "a,b\n1,W12\n", ["Area Assignments"] = "x\n1\n2\n", ["Load Patterns"] = "p\r\nDEAD\r\n" };
+            var changed = MeshedDelta.Changed(target, old);
+            Check(changed.SequenceEqual(["Area Assignments", "Frame Assignments - Sections"]), "only the changed tables: " + string.Join(", ", changed));
+            Check(MeshedDelta.Changed(target, target).Count == 0, "nothing changed, nothing written");
+            Check(MeshedDelta.Changed(target, new Dictionary<string, string>(target) { ["Joint Masses"] = "m\n" }).Contains("Joint Masses"), "a table only one of them has counts as changed");
+            Check(MeshedDelta.NeverWritten(CsiProgram.Sap2000, "Load Pattern Definitions") && !MeshedDelta.NeverWritten(CsiProgram.Etabs, "Load Pattern Definitions"), "SAP2000's pattern table is never written back");
+            var a = "$ File C:\\a\\x.e2k saved 11/28/2026 9:00:00 PM\r\nSTORY \"L1\"  HEIGHT 3\r\n\r\nLINE \"B1\" BEAM \"1\" \"2\"\r\n";
+            var b = "$ File C:\\b\\y.e2k saved 11/28/2026 9:05:00 PM\nSTORY \"L1\"  HEIGHT 3  \nLINE \"B1\" BEAM \"1\" \"2\"\n";
+            Check(MeshedDelta.Normal(a) == MeshedDelta.Normal(b), "the file line, line ends and blank lines do not count");
+            var c = b.Replace("HEIGHT 3", "HEIGHT 3.5");
+            Check(MeshedDelta.Normal(a) != MeshedDelta.Normal(c), "a changed value does");
+            var said = MeshedDelta.Differences(a, c);
+            Check(said.Any(l => l.Contains("HEIGHT 3.5") && l.StartsWith("meshed copy only")), "the report names the line: " + string.Join(" / ", said));
+            Check(MeshedDelta.BaseFile("F", "Tower (CSI ProMax run)", ".EDB").EndsWith("Tower (CSI ProMax run) mesh base.EDB"), "the base is never the copy's own name");
+        });
+        yield return ("run copy: the meshed copy of an edited model is kept aside as the base, and an edited .EDB-opened model takes its .EDB as the base (Ahmed 2026-11-28)", () =>
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "cpm-run-base-" + Guid.NewGuid().ToString("N")[..6]);
+            Directory.CreateDirectory(folder);
+            try
+            {
+                var copy = Path.Combine(folder, "Tower (CSI ProMax run).EDB");
+                var stamp = EngineRun.MeshStampFile(folder, "Tower (CSI ProMax run)");
+                var baseFile = MeshedDelta.BaseFile(folder, "Tower (CSI ProMax run)", ".EDB");
+                File.WriteAllText(copy, "meshed");
+                Check(!EngineRun.KeepAsBase(copy, stamp, baseFile) && File.Exists(copy), "a copy with no stamp (its run never finished meshing) is not a base");
+                File.WriteAllText(stamp, "old");
+                Check(EngineRun.KeepAsBase(copy, stamp, baseFile) && File.ReadAllText(baseFile) == "meshed" && !File.Exists(copy), "moved aside");
+                foreach (var line in EngineRun.ClearCopy(folder, "Tower (CSI ProMax run)")) { }
+                Check(File.Exists(baseFile), "clearing the copy's files leaves the base");
+                File.WriteAllText(Path.Combine(folder, "Tower (CSI ProMax run) mesh base.LOG"), "log");
+                MeshedDelta.Remove(baseFile);
+                Check(!Directory.EnumerateFiles(folder, "*mesh base*").Any(), "the base and its files go after the run");
+
+                var edb = Path.Combine(folder, "Tower.EDB");
+                File.WriteAllText(edb, "edb");
+                var model = new CsiProMax.Model.StructuralModel { Title = "Tower" };
+                model.OpenedFrom = new CsiProMax.Model.OpenedFromFile { Path = edb, WrittenUtc = File.GetLastWriteTimeUtc(edb), Stamp = CsiProMax.Model.ModelFile.Stamp(model) };
+                Check(EngineRun.EditedSource(model, CsiProgram.Etabs) is null, "unchanged: not an edit");
+                model.Title = "Tower B";
+                Check(EngineRun.EditedSource(model, CsiProgram.Etabs) == edb, "edited: its .EDB is the base");
+                Check(EngineRun.EditedSource(model, CsiProgram.Sap2000) is null, "never another program's file");
+                File.SetLastWriteTimeUtc(edb, DateTime.UtcNow.AddHours(1));
+                Check(EngineRun.EditedSource(model, CsiProgram.Etabs) is null, "an .EDB written since is not the one opened");
+            }
+            finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
+        });
         yield return ("run window: the program's status bar is shown and counts as hearing from it, before any log (Ahmed's real model, 2026-11-28)", () =>
         {
             var at = new DateTime(2026, 11, 28, 12, 0, 0);
