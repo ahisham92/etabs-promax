@@ -329,6 +329,37 @@ static class RunMonitorTests
             mon.Progress("results", "late");
             Check(mon.All.First(s => s.Key == "results").Detail != "late", "an ended step keeps its own detail");
         });
+        yield return ("run results: a large model's joint and member results are read when they are shown, a load case at a time, so the program closes and frees its licence after the analysis (Ahmed 2026-11-28)", () =>
+        {
+            Check(Pack.Later(new TableName("Joint Displacements", "Joint Displacements", false)) && Pack.Later(new TableName("Element Forces - Area Shells", "Element Forces - Area Shells", false))
+                && Pack.Later(new TableName("Element Forces - Columns", "Element Forces - Columns", false)), "a row a joint, member or element: read when shown");
+            Check(!Pack.Later(new TableName("Story Drifts", "Story Drifts", false)) && !Pack.Later(new TableName("Base Reactions", "Base Reactions", false))
+                && !Pack.Later(new TableName("Modal Participating Mass Ratios", "Modal Participating Mass Ratios", false)), "story, base and modal tables come with the run");
+            Check(!Pack.Later(new TableName("Concrete Column PMM Envelope - ACI 318-19", "Concrete Column PMM Envelope - ACI 318-19", false)) && !Pack.Later(new TableName("Objects and Elements - Shells", "Objects and Elements - Shells", false))
+                && !Pack.Later(new TableName("Joint Loads Assignments - Force", "Joint Loads Assignments - Force", false)), "design, the mesh and load inputs come with the run");
+            var link = new MemoryEtabs { ModelFile = @"C:\Jobs\Tower\Tower.EDB" };
+            link.AddFrame(0, 0, 0, 0, 0, 3.2, "C500x500");
+            link.Locked = true;
+            link.ResultTables["Story Drifts"] = new(["Story", "Output Case", "Drift"], [["Story1", "Dead", "0.001"]]);
+            link.ResultTables["Joint Displacements"] = new(["Story", "Label", "UniqueName", "Output Case", "Ux", "Uy", "Uz"], [["Story1", "1", "1", "Dead", "0.1", "0", "0"]]);
+            var built = Pack.Build(link, [], [], [], null, null, later: Pack.Later);
+            var tables = (JsonObject)built.Content["tables"]!;
+            Check(!tables.ContainsKey("Joint Displacements") && tables.ContainsKey("Story Drifts"), "the joint table is not read with the run; the story table is");
+            Check((built.Content["manifest"]!["deferred"] as JsonArray)!.Any(n => n!.GetValue<string>() == "Joint Displacements"), "the pack names it, for the Viewer to ask for");
+            var notes = new List<string>();
+            var later = Pack.ReadLater(link, ["Joint Displacements"], ["Dead"], [], notes);
+            Check((later["Joint Displacements"]!["rows"] as JsonArray)!.Count == 1, "read for the case shown");
+            var whole = Pack.Build(link, [], [], [], null, null);
+            Check(((JsonObject)whole.Content["tables"]!).ContainsKey("Joint Displacements") && whole.Content["manifest"]!["deferred"] is null, "without it, everything is read as before");
+            var run = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Tools/EngineRun.cs"));
+            Check(run.Contains("var readLater = need > 0 && LaterOnLarge && !CheckLoss && WhileOpen is null;") && run.Contains("later: readLater ? Pack.Later : null"), "a large model's run reads them later; the field test's completeness check still reads everything");
+            Check(run.Contains("if (need > 0 && !readLater &&"), "no helper windows (each a copy of the run's files) when they are read later");
+            Check(run.Contains("_laterIdle.Change(LaterIdle, Timeout.InfiniteTimeSpan);") && run.Contains("CloseLater();\n            if (!Check("), "the program opened to read them closes when idle, and before a new run");
+            var host = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Panel/Host/ModelView.cs"));
+            Check(host.Contains("EngineRun.Later(model, names, cases)"), "the page asks through POST run {\"later\"}");
+            var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
+            Check(page.Contains("enginePost({later: names, cases: [c]})") && page.Contains("function laterEnsure()") && page.Contains("laterEnsure();\n  if (waiting) return;"), "the page asks for the case it shows");
+        });
         yield return ("run results: an analysed copy of the same model is read again with no new analysis, and the pack keeps the model's stamp so the model opens again locked with its results (Ahmed 2026-11-28)", () =>
         {
             var folder = Path.Combine(Path.GetTempPath(), "cpm-run-kept-" + Guid.NewGuid().ToString("N")[..6]);

@@ -1015,7 +1015,7 @@ function load(pack, keep) {
   syncUnits();
   $("story").innerHTML = stories.slice().reverse().map(s => `<option value="${esc(s.name)}">${esc(s.name)}</option>`).join("");
   $("line").innerHTML = allLines().map(g => `<option value="${esc(g.dir + g.label)}">${esc(g.label)}</option>`).join("");
-  readRatios(); readDisplacements(); readMarks(); readForces(); readReactions(); readDrifts(); readMesh(); readShells(); derivePushover(); if (plotSpec && !P.tables[plotSpec.table]) plotSpec = null; syncResults();
+  laterReset(); readRatios(); readDisplacements(); readMarks(); readForces(); readReactions(); readDrifts(); readMesh(); readShells(); derivePushover(); if (plotSpec && !P.tables[plotSpec.table]) plotSpec = null; syncResults();
   $("drop").style.display = "none";
   sel.clear(); selJ.clear(); hover = 0;
   for (const n of selJNames) if (pointXyz.has(n)) selJ.add(n);
@@ -1337,13 +1337,59 @@ function readDrifts() {
     }
   }
 }
-const resCases = mode => { mode = mode || res.mode; return mode === "shell" ? [...shellRes.keys()] : mode === "forces" ? [...forces.keys()] : mode === "reactions" ? [...reacts.keys()] : mode === "deformed" || mode === "contour" ? [...disp.keys()] : [...new Set([...drifts.keys(), ...disp.keys(), ...forces.keys()])]; };
+const resCasesRead = mode => { mode = mode || res.mode; return mode === "shell" ? [...shellRes.keys()] : mode === "forces" ? [...forces.keys()] : mode === "reactions" ? [...reacts.keys()] : mode === "deformed" || mode === "contour" ? [...disp.keys()] : [...new Set([...drifts.keys(), ...disp.keys(), ...forces.keys()])]; };
+// A table read when it is shown offers every load case and combination of the model, read or not yet.
+const resCases = mode => { mode = mode || res.mode; const had = resCasesRead(mode); return laterFor(mode).length ? [...new Set([...had, ...laterCases()])] : had; };
+
+// ---- A large model's joint and member results, read when they are shown (Ahmed 2026-11-28: "Read them when I open
+// them"; 23:36: the results must be pulled so the licence is freed). The run's pack names them (manifest "deferred");
+// the Engine reads one for the load case shown from the analysed copy (POST run {"later":[tables],"cases":[case]}). ----
+const later = {names: new Set(), got: new Map(), asking: new Set()};
+function laterReset() { later.names = new Set((P && P.manifest && P.manifest.deferred) || []); later.got = new Map(); later.asking = new Set(); }
+const laterCases = () => [...((P && P.model && P.model.load_cases) || []), ...((P && P.model && P.model.combinations) || [])];
+const laterLike = test => [...later.names].filter(n => test(norm(n)));
+function laterFor(mode) {
+  if (!later.names.size) return [];
+  return mode === "deformed" || mode === "contour" ? laterLike(n => n === "jointdisplacements")
+    : mode === "reactions" ? laterLike(n => n === "jointreactions")
+    : mode === "forces" ? laterLike(n => /(element|frame|beam|column|brace)forces/.test(n))
+    : mode === "shell" ? laterLike(isShellTable) : [];
+}
+const laterHave = (name, c) => { const g = later.got.get(name); return !!g && g.has(c); };
+function laterGot(name, c) { let g = later.got.get(name); if (!g) later.got.set(name, g = new Set()); g.add(c); }
+// Asks the Engine for tables not read yet for a case; then reads them into the views and calls then(). False when nothing is asked.
+function laterAsk(names, c, then) {
+  names = names.filter(n => !laterHave(n, c) && !later.asking.has(n + "\u0001" + c));
+  if (!names.length || !c) return false;
+  if (!window.cpmLive) { if (typeof hmSay === "function") hmSay(`${names.join(", ")} for ${c} are read when the model is open in CSI ProMax Engine.`, true); return false; }
+  names.forEach(n => later.asking.add(n + "\u0001" + c));
+  if (typeof hmSay === "function") hmSay(`Reading ${names.join(", ")} for ${c} from the analysed model...`);
+  enginePost({later: names, cases: [c]}).then(j => {
+    names.forEach(n => later.asking.delete(n + "\u0001" + c));
+    if (!j || !j.ok) { if (typeof hmSay === "function") hmSay((j && j.error) || "The results could not be read.", true); return; }
+    for (const [name, t] of Object.entries(j.tables || {})) {
+      const have = P.tables[name];
+      if (!have) P.tables[name] = {name, fields: t.fields || [], rows: t.rows || []};
+      else { if (!have.fields || !have.fields.length) have.fields = t.fields || []; for (const r of t.rows || []) have.rows.push(r); }
+    }
+    for (const n of names) for (const x of j.cases || [c]) laterGot(n, x);
+    readDisplacements(); readForces(); readReactions(); readShells();
+    pointsDirty = true; colourDirty = true; panes.forEach(p => p.diagSig = null);
+    syncResults(); if (typeof syncTools === "function") syncTools();
+    if (typeof hmSay === "function") hmSay(`Read ${Object.keys(j.tables || {}).join(", ") || names.join(", ")} for ${c} in ${j.seconds} s.`);
+    if (then) then();
+    draw();
+  }).catch(e => { names.forEach(n => later.asking.delete(n + "\u0001" + c)); if (typeof hmSay === "function") hmSay("The results could not be read: " + e, true); });
+  return true;
+}
+// The joint and member results the shown view needs, for its load case, asked for when they are not read yet.
+function laterEnsure() { if (P && later.names.size && res.case && res.mode !== "model") laterAsk(laterFor(res.mode), res.case); }
 const forceComps = [["P", "Axial force"], ["V2", "Shear 2-2"], ["V3", "Shear 3-3"], ["T", "Torsion"], ["M2", "Moment 2-2"], ["M3", "Moment 3-3"]];
 const resComps = mode => { mode = mode || res.mode; return mode === "shell" ? shellFields.map(s => [s.name, s.name]) : mode === "forces" ? forceComps : mode === "contour" ? [["UZ", "Displacement UZ"], ["UX", "Displacement UX"], ["UY", "Displacement UY"], ["U", "Resultant displacement"]] : mode === "reactions" ? [["FZ", "Vertical FZ"], ["FX", "FX"], ["FY", "FY"], ["ALL", "FX, FY and FZ"]] : []; };
 const compName = () => (resComps().find(c => c[0] === res.comp) || ["", res.comp])[1];
 function syncResults() {
   if (!P) return;
-  const have = {deformed: disp.size, contour: disp.size, forces: forces.size, reactions: reacts.size, ratios: ratio.size, design: design.length, shell: shellRes.size, energy: etrEnergy && etrEnergy.by ? 1 : 0, wallforces: res.fInc ? 1 : 0, values: P.tables[res.vt] ? 1 : 0, loads: P.tables[res.lt] ? 1 : 0, model: 1};
+  const have = {deformed: disp.size || laterFor("deformed").length, contour: disp.size || laterFor("contour").length, forces: forces.size || laterFor("forces").length, reactions: reacts.size || laterFor("reactions").length, ratios: ratio.size, design: design.length, shell: shellRes.size || laterFor("shell").length, energy: etrEnergy && etrEnergy.by ? 1 : 0, wallforces: res.fInc ? 1 : 0, values: P.tables[res.vt] ? 1 : 0, loads: P.tables[res.lt] ? 1 : 0, model: 1};
   if (!have[res.mode] || res.mode === "ratios") res.mode = "model";
   document.querySelectorAll("[data-res]").forEach(b => { b.disabled = !have[b.dataset.res]; b.classList.toggle("on", b.dataset.res === "ratios" ? res.mode === "model" && $("colour").value === "ratio" : b.dataset.res === res.mode && !(res.mode === "model" && $("colour").value === "ratio")); });
   const cases = resCases(), comps = resComps();
@@ -2518,6 +2564,7 @@ let waiting = false;
 // The next frame comes from a window that shows: with CSI ProMax's window hidden or minimised, a view window in a window
 // of its own still draws, from that window's frames.
 function draw() {
+  laterEnsure();
   if (waiting) return; waiting = true;
   const out = document.hidden ? panes.find(p => p.pop && p.pop.doc && !p.pop.doc.hidden) : null;
   (out ? out.pop.win : window).requestAnimationFrame(() => frame(performance.now()));
@@ -6185,6 +6232,9 @@ function groupOf(name) { const n = norm(name); if (P && P.tables[name] && P.tabl
 function fillTables() {
   tables = modelTables();
   for (const t of Object.values(P.tables)) tables[t.name] = {...t, group: groupOf(t.name)};
+  // Tables read when they are shown: listed, and read for the load case picked.
+  for (const n of later.names) if (!tables[n]) tables[n] = {name: n, fields: [], rows: [], group: "Analysis results"};
+  for (const n of later.names) if (tables[n]) tables[n].later = true;
   const firstResult = Object.keys(P.tables).sort()[0];
   if (!tables[tCur]) tCur = firstResult || Object.keys(tables)[0] || "";
   listTables(); if (!$("dock").hidden) pickTable(tCur);
@@ -6202,10 +6252,13 @@ function pickTable(name) {
   const t = tables[name];
   tFilt = t.fields.map(() => "");
   const c = col(t.fields, "OutputCase", "Output Case", "Load Case/Combo", "Case");
-  const cases = c >= 0 ? [...new Set(t.rows.map(r => String(r[c])))] : [];
-  $("tcase").innerHTML = `<option value="">All</option>` + cases.map(x => `<option>${esc(x)}</option>`).join(""); $("tcase").disabled = !cases.length;
-  if (cases.includes(res.case) && res.mode !== "model") $("tcase").value = res.case;
+  const cases = t.later ? laterCases() : c >= 0 ? [...new Set(t.rows.map(r => String(r[c])))] : [];
+  $("tcase").innerHTML = (t.later ? "" : `<option value="">All</option>`) + cases.map(x => `<option>${esc(x)}</option>`).join(""); $("tcase").disabled = !cases.length;
+  if (cases.includes(res.case) && (res.mode !== "model" || t.later)) $("tcase").value = res.case;
+  // A table read when it is shown: read for the load case picked, then shown.
+  if (t.later && $("tcase").value) laterAsk([name], $("tcase").value, () => { fillTables(); pickTable(name); });
   $("tname").textContent = name + (t.made ? " (from the model)" : "");
+  if (t.later && later.asking.has(name + "\u0001" + $("tcase").value)) $("tname").textContent += " (reading " + $("tcase").value + "...)";
   $("tpick").disabled = $("tsel").disabled = nameCol(t) < 0;
   // Column widths from what the columns hold, measured once.
   const g = document.createElement("canvas").getContext("2d"); g.font = "600 11.5px Segoe UI, sans-serif";
@@ -6257,7 +6310,7 @@ function paintRows() {
 function markRows() { paintRows(); }
 $("grid").addEventListener("scroll", () => requestAnimationFrame(paintRows));
 function findObj(name) { return frames.find(f => f.name === name) || areas.find(a => a.name === name) || null; }
-$("tcase").addEventListener("change", drawTable);
+$("tcase").addEventListener("change", () => { const t = tables[tCur]; if (t && t.later && $("tcase").value && laterAsk([tCur], $("tcase").value, () => { const v = $("tcase").value; fillTables(); pickTable(tCur); $("tcase").value = v; drawTable(); })) return; drawTable(); });
 $("tsel").addEventListener("change", drawTable);
 $("tpick").onclick = () => { const t = tables[tCur], nc = nameCol(t); if (nc < 0) return; sel.clear(); for (const i of (rowSel.size ? [...rowSel] : tRows)) { const o = findObj(String(t.rows[i][nc])); if (o) sel.add(o.id); } selChanged(); };
 function shownRows() { const t = tables[tCur]; return [t.fields].concat(tRows.map(i => t.rows[i])); }

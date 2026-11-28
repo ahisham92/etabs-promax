@@ -52,6 +52,13 @@ public static class EngineRun
     /// <summary>The field test sets this: after each run, what the results lost is checked against the program before it closes.</summary>
     public static bool CheckLoss { get; set; }
 
+    /// <summary>
+    /// A large model's joint and member result tables are read when they are shown (Pack.Later), not with the run, so the
+    /// program is closed soon after its analysis (Ahmed 2026-11-28 23:36: "we need to fix the pulling of results this is
+    /// extremely important to allow us releasing the license").
+    /// </summary>
+    public static bool LaterOnLarge { get; set; } = true;
+
     /// <summary>The field test's measuring while the program still holds the run's results (after the results step); its answer is in Status's "probe".</summary>
     public static Func<ICsiLink, JsonObject>? WhileOpen { get; set; }
     private static JsonObject? _probe;
@@ -233,6 +240,7 @@ public static class EngineRun
         {
             // The program the last run left open is closed first: it holds a licence and has the run's files open.
             CloseKept();
+            CloseLater();
             if (!Check(mon, program, check, stopOnErrors)) return;
             if (Cancelled()) return;
             // The analysed file can be gone by the time the job starts (0.4.57 full test: SAP2000 was given
@@ -406,7 +414,11 @@ public static class EngineRun
             var need = 0;
             try { need = Math.Min(Packs.PackHelpers.Wanted, Packs.PackHelpers.ForSize(_model!.Frames().Count, _model.Areas().Count, _model.Model.LoadCases.Count + _model.Model.Combos.Count)); }
             catch (Exception ex) when (ex is not OutOfMemoryException) { need = 0; }
-            if (need > 0 && window.ModelPath.Length > 0 && File.Exists(window.ModelPath))
+            // A large model's joint and member results are read when they are opened (ReadLater), so the program closes and
+            // frees its licence soon after the analysis; no helper windows are needed then. The field test's completeness
+            // check, and a probe while the program is open, still read everything.
+            var readLater = need > 0 && LaterOnLarge && !CheckLoss && WhileOpen is null;
+            if (need > 0 && !readLater && window.ModelPath.Length > 0 && File.Exists(window.ModelPath))
             {
                 helpers = Packs.PackHelpers.Open(program, window.ModelPath, need);
                 lock (Gate) Lines.Add($"The model is large: {helpers.Asked} more hidden {program.Name} window{(helpers.Asked == 1 ? "" : "s")} on copies of it will read results beside this one.");
@@ -474,12 +486,12 @@ public static class EngineRun
                     }
                 }
                 catch (Exception ex) when (ex is EtabsException or InvalidOperationException or IOException) { lock (Gate) Lines.Add("The first results could not be read on their own, so they come with the rest: " + ex.Message); }
-                Say("Reading every other result table");
+                Say(readLater ? "Reading the other results; the joint and member results are read when you open them" : "Reading every other result table");
             }
             Pack.Built built;
             // Up to two more hidden windows of the program on copies of the analysed model read result tables beside this
             // one (Ahmed 2026-11-27: three windows on one licence). They were started right after the analysis.
-            try { built = Pack.Build(window.Link, [], [], [], null, comments, by: "CSI ProMax Engine", instabilities: true, helpers: helpers, modelStamp: _startStamp); }
+            try { built = Pack.Build(window.Link, [], [], [], null, comments, by: "CSI ProMax Engine", instabilities: true, helpers: helpers, modelStamp: _startStamp, later: readLater ? Pack.Later : null); }
             finally { Pack.Reading = null; if (traceWas is null) Pack.TraceFile = null; if (helpers is not null) { Say($"Closing the {helpers.Asked} helper window{(helpers.Asked == 1 ? "" : "s")}"); helpers.Dispose(); helpers = null; } }
             try { Packs.PackLife.Write(packFile, pageFile, built.Zip, built.Content); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { lock (Gate) Lines.Add($"The review pack could not be saved to {packFile}: {ex.Message}"); packFile = ""; }
@@ -491,6 +503,8 @@ public static class EngineRun
             // The results stay with the model's file only once the file holds the model that ran (EngineRun.Saved).
             if (packFile.Length > 0 && _model!.Unsaved)
                 lock (Gate) Lines.Add("Save the model (File > Save) to keep these results with its file: opened again, it then shows them, locked.");
+            if (built.Content["manifest"]?["deferred"] is JsonArray { Count: > 0 } later)
+                lock (Gate) Lines.Add($"{later.Count} joint and member result tables ({string.Join(", ", later.Take(4).Select(n => n?.ToString()))}{(later.Count > 4 ? ", ..." : "")}) are read when you show them, a load case at a time, from the analysed copy: {program.Name} is closed now and its licence freed.");
             var design = RunLog.DesignTrouble(built.Content["tables"] as JsonObject);
             mon.End("results", design.Count > 0 ? "warning" : "done", $"{built.Tables.Count} tables" + (design.Count > 0 ? "; the design has members to look at" : ""));
             // Ahmed 2026-11-27: the results come back complete. The field test checks it against the program, still open,
@@ -808,6 +822,103 @@ public static class EngineRun
         return new JsonObject { ["ok"] = true };
     }
 
+    // ---- Results read when they are shown (Pack.Later) ----
+    private static IScratchWindow? _later;
+    private static string _laterFile = "", _laterName = "";
+    private static Timer? _laterIdle;
+
+    /// <summary>How long the program opened for tables read later stays open after the last one, for the next case shown.</summary>
+    public static TimeSpan LaterIdle { get; set; } = TimeSpan.FromMinutes(3);
+
+    /// <summary>
+    /// Tables read when they are shown (a large model's joint and member results, Pack.Later), for the load cases and
+    /// combinations asked: the program opens the run's analysed copy (kept locked with its results, so no analysis
+    /// runs), minimised, reads them, and is closed again <see cref="LaterIdle"/> after the last read, freeing its
+    /// licence. Only for the model whose results are shown now (the run's pack is of it as it is). Waits for the read.
+    /// </summary>
+    public static JsonObject Later(OfflineEtabs model, IReadOnlyList<string> names, IReadOnlyList<string> cases)
+    {
+        static JsonObject No(string why) => new() { ["ok"] = false, ["error"] = why };
+        if (names.Count == 0) return No("No table was asked for.");
+        var program = ProgramOf(model);
+        lock (Gate)
+        {
+            if (_running) return No($"A run in {_program} is going: these results come once it is done.");
+            if (!ReferenceEquals(_packModel, model) || _packRevision != model.Revision || _packFile.Length == 0)
+                return No("The model has no results now: run it (Analyze > Run) to read these tables.");
+        }
+        var folder = RunFolder(model);
+        var copyName = ScratchProgram.RunCopyName(RunName(model));
+        var copy = Path.Combine(folder, copyName + ScratchProgram.ModelExtension(program));
+        if (!File.Exists(copy) || AnalysedStampOf(folder, copyName) is null)
+            return No($"The analysed copy of the model ({Path.GetFileName(copy)}) is no longer in {folder}: run the model again to read these tables.");
+        var done = new TaskCompletionSource<JsonObject>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Post(() =>
+        {
+            try { done.SetResult(LaterWork(program, model, folder, copyName, copy, names, cases)); }
+            catch (Exception ex) when (ex is not OutOfMemoryException) { done.TrySetResult(No($"The tables could not be read: {ex.Message}")); }
+            catch (OutOfMemoryException) { CsiProMax.Assistant.OutOfMemory.Free(); done.TrySetResult(No("The tables were too large for the memory CSI ProMax has: show fewer load cases at a time.")); }
+        });
+        return done.Task.GetAwaiter().GetResult();
+    }
+
+    private static JsonObject LaterWork(CsiProgram program, OfflineEtabs model, string folder, string copyName, string copy, IReadOnlyList<string> names, IReadOnlyList<string> cases)
+    {
+        _laterIdle?.Change(Timeout.Infinite, Timeout.Infinite);
+        lock (Gate) if (_running) return new JsonObject { ["ok"] = false, ["error"] = "A run started: these results come once it is done." };
+        IScratchWindow? window;
+        lock (Gate) window = _later;
+        if (window is not null && (window is ScratchProgram { Running: false } || !string.Equals(_laterFile, copy, StringComparison.OrdinalIgnoreCase))) { CloseLater(); window = null; }
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        if (window is null)
+        {
+            lock (Gate) Lines.Add($"Opening {program.Name} on the analysed copy, minimised, to read {string.Join(", ", names)} (closed again {LaterIdle.TotalMinutes:0} minutes after the last table, freeing its licence).");
+            var ctx = new FieldContext(program, folder, model);
+            window = ScratchProgram.Start(program, ctx, copy, asIs: true, name: copyName);
+            if (window is null) return new JsonObject { ["ok"] = false, ["error"] = $"{program.Name} could not open the analysed copy. {Failed(ctx)}" };
+            if (window is ScratchProgram sp)
+            {
+                sp.LongRuns(TimeSpan.FromHours(2));
+                sp.Minimise();
+                FullSpeedLines(sp.ProcessId);
+            }
+            lock (Gate) { _later = window; _laterFile = copy; _laterName = program.Name; }
+            if (!Locked(window.Link))
+            {
+                CloseLater();
+                ForgetAnalysed(folder, copyName);
+                return new JsonObject { ["ok"] = false, ["error"] = $"{program.Name} opened the analysed copy without its results, so they cannot be read from it: run the model again." };
+            }
+        }
+        var link = window.Link;
+        var all = link.LoadCases().ToHashSet(StringComparer.Ordinal);
+        var combos = link.Combos().ToHashSet(StringComparer.Ordinal);
+        var asked = cases.Count > 0 ? cases : [.. all, .. combos];
+        var notes = new List<string>();
+        var tables = Pack.ReadLater(link, names, asked.Where(all.Contains).ToList(), asked.Where(c => combos.Contains(c) && !all.Contains(c)).ToList(), notes);
+        var rows = tables.Sum(t => (t.Value?["rows"] as JsonArray)?.Count ?? 0);
+        lock (Gate) Lines.Add($"Read {string.Join(", ", tables.Select(t => t.Key))} for {(cases.Count == 1 ? cases[0] : $"{asked.Count} load cases")}: {rows:N0} rows in {watch.Elapsed.TotalSeconds:0} s.");
+        _laterIdle ??= new Timer(_ => Post(CloseLater));
+        _laterIdle.Change(LaterIdle, Timeout.InfiniteTimeSpan);
+        return new JsonObject
+        {
+            ["ok"] = true, ["tables"] = tables, ["cases"] = new JsonArray(asked.Select(c => (JsonNode)c).ToArray()),
+            ["notes"] = new JsonArray(notes.Select(n => (JsonNode)n).ToArray()), ["seconds"] = Math.Round(watch.Elapsed.TotalSeconds, 1),
+        };
+    }
+
+    /// <summary>Closes the program opened for tables read later, if it is open, and says whether its licence is free. On the run's thread.</summary>
+    private static void CloseLater()
+    {
+        IScratchWindow? window; string program;
+        lock (Gate) { window = _later; _later = null; _laterFile = ""; program = _laterName; }
+        if (window is null) return;
+        try { window.Close(); } catch (Exception ex) when (ex is not OutOfMemoryException) { }
+        try { window.Dispose(); } catch (Exception ex) when (ex is not OutOfMemoryException) { }
+        var ended = Ended(window);
+        lock (Gate) Lines.Add(ended ? $"The {program} opened to read results was closed; its licence is free." : $"The {program} opened to read results did not end; close it yourself without saving.");
+    }
+
     /// <summary>Closes the program the last run left open, if it is still there, and says so.</summary>
     private static void CloseKept()
     {
@@ -1032,6 +1143,8 @@ public static class EngineRun
         // The kept copy's analysis is not read again either: the next run analyses the model afresh, as after Unlock in the program.
         try { ForgetAnalysed(RunFolder(model), ScratchProgram.RunCopyName(RunName(model))); }
         catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException) { }
+        // The program opened to read results later has nothing more to give: it is closed, and its licence freed.
+        lock (Gate) if (_later is not null) Post(CloseLater);
         var had = File.Exists(pack);
         var left = Packs.PackLife.Remove(pack, page);
         var said = !had ? "" : left.Count == 0 ? $"The results were removed ({why}): {Path.GetFileName(pack)} is gone; its comments are kept in {Path.GetFileName(Packs.PackLife.CommentsFile(pack))} when it had any."
