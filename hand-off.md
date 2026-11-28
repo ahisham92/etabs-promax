@@ -17,6 +17,9 @@ Standing rules: never change or remove anything another user added unless Ahmed 
 
 ## Releases
 
+### Merged after 0.4.81 (goes out with the next release)
+Engine run from the engineer's own .EDB. A model opened from an .EDB (ProgramModelOpen) now records three things: where it came from, the file's write time, and the model's stamp (StructuralModel.OpenedFrom; ModelFile.Stamp is a SHA-256 of the model's JSON as read back). While the model is unchanged and the .EDB is as it was, the first Engine run starts from a copy of that .EDB instead of importing the .e2k. The copy holds the mesh ETABS saved, which saves the 12.5 minutes of meshing on Ahmed's model. Any edit changes the stamp, and the model then goes in from its .e2k as before, so no edit is ever lost. If the kept or copied file will not open (for example an .EDB from a newer ETABS), the run falls back to the .e2k. Open: the edit test (does ETABS re-mesh only the changed parts?) has to pass before edits could go into the meshed copy. .sdb/.fdb copies come once SAP2000 and SAFE open their own files the same way.
+
 ### 0.4.81 (2026-11-28, urgent run fix: meshed run copy reopened, stuck solver freed; everything else stays on hold): PR 367, 368
 Engine run on Ahmed's real model (17:11, 0.4.80): ETABS took 11.7 minutes to build the analysis model, then stopped with "FILE OPERATION ERROR # 232 ... DELETE ... (CSI ProMax run).Y07". A file left from the 13:43 run was still held open, and the Engine's clean-up had dropped it without a word. Now the run's clean-up asks Windows (Restart Manager) which process holds a run copy's file and ends it (only for files named "(CSI ProMax run)"), then says so in the run's lines. Cancel Run ends ETABS together with its child processes (its solver). Open: why building the analysis model takes 11.7 minutes against about 3 in Ahmed's own ETABS. The e2k route is the suspect.
 

@@ -244,6 +244,31 @@ static class RunMonitorTests
             }
             finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
         });
+        yield return ("run copy: a model opened from the engineer's .EDB and not changed starts its run from a copy of that file, with its mesh (Ahmed 2026-11-28)", () =>
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "cpm-run-seed-" + Guid.NewGuid().ToString("N")[..6]);
+            Directory.CreateDirectory(folder);
+            try
+            {
+                var edb = Path.Combine(folder, "Tower.EDB");
+                File.WriteAllText(edb, "edb");
+                var model = new CsiProMax.Model.StructuralModel { Title = "Tower" };
+                model.OpenedFrom = new CsiProMax.Model.OpenedFromFile { Path = edb, WrittenUtc = File.GetLastWriteTimeUtc(edb), Stamp = CsiProMax.Model.ModelFile.Stamp(model) };
+                Check(EngineRun.SourceToRunFrom(model, CsiProgram.Etabs) == edb, "unchanged: the .EDB is the start");
+                var cpme = Path.Combine(folder, "Tower.cpme");
+                CsiProMax.Model.ModelFile.Save(model, cpme);
+                var back = CsiProMax.Model.ModelFile.Load(cpme);
+                Check(EngineRun.SourceToRunFrom(back, CsiProgram.Etabs) == edb, "saved as .cpme and opened again: still the same model");
+                Check(EngineRun.SourceToRunFrom(back, CsiProgram.Sap2000) is null, "never another program's file");
+                back.Title = "Tower B";
+                Check(EngineRun.SourceToRunFrom(back, CsiProgram.Etabs) is null, "a changed model goes in from its text file");
+                File.SetLastWriteTimeUtc(edb, DateTime.UtcNow.AddHours(1));
+                Check(EngineRun.SourceToRunFrom(model, CsiProgram.Etabs) is null, "an .EDB written since is not the model that was opened");
+                var copy = EngineRun.SeedCopy(edb, Path.Combine(folder, "Tower (CSI ProMax run).EDB"));
+                Check(copy is not null && File.ReadAllText(copy) == "edb" && File.Exists(edb), "the run works on a copy; the engineer's file stays");
+            }
+            finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
+        });
         yield return ("run window: the program's status bar is shown and counts as hearing from it, before any log (Ahmed's real model, 2026-11-28)", () =>
         {
             var at = new DateTime(2026, 11, 28, 12, 0, 0);

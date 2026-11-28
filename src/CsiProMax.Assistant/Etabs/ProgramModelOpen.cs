@@ -60,6 +60,8 @@ public static class ProgramModelOpen
         }
         if (model.Carried is { } c)
             notes.Add($"{c.Count} row(s) of {c.Rows.Count} {program.Name} table(s) that its .e2k does not carry are kept, and go back in through its tables on every run: {string.Join(", ", c.Rows.Keys.Take(12))}");
+        // The file it came from, for the model's first run: unchanged, the run starts from a copy of it, with its mesh.
+        model.OpenedFrom = new OpenedFromFile { Path = Path.GetFullPath(path), WrittenUtc = File.GetLastWriteTimeUtc(path), Stamp = ModelFile.Stamp(model) };
         try { Directory.Delete(folder, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         return new Result(model, notes);
     }
