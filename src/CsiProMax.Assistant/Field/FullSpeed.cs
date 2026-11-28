@@ -84,6 +84,36 @@ public static class FullSpeed
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException or UnauthorizedAccessException) { return null; }
     }
 
+    [DllImport("kernel32.dll")] private static extern uint SetThreadExecutionState(uint flags);
+    private const uint Continuous = 0x80000000, SystemRequired = 0x1, DisplayRequired = 0x2;
+
+    /// <summary>The flags a run holds: the PC stays on and its screen stays on, as a video player asks.</summary>
+    internal static uint AwakeFlags => Continuous | SystemRequired | DisplayRequired;
+
+    /// <summary>
+    /// Keeps the PC and its screen awake while a run works, through the same power request a video player makes
+    /// (SetThreadExecutionState), so the PC does not sleep or blank its screen during a long analysis and results read
+    /// (Ahmed 2026-11-28 23:37: "make sure the computer does not lock"). No setting or policy of the PC is changed:
+    /// the request ends when the run ends, or when its thread does. Dispose on the thread that asked.
+    /// </summary>
+    public static IDisposable Awake()
+    {
+        if (!OperatingSystem.IsWindows()) return new Release(false);
+        try { return new Release(SetThreadExecutionState(AwakeFlags) != 0); }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) { return new Release(false); }
+    }
+
+    private sealed class Release(bool held) : IDisposable
+    {
+        private bool _held = held;
+        public void Dispose()
+        {
+            if (!_held) return;
+            _held = false;
+            try { SetThreadExecutionState(Continuous); } catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) { }
+        }
+    }
+
     /// <summary>Every process below <paramref name="rootId"/> (its children, theirs, and so on).</summary>
     private static List<int> Below(int rootId)
     {

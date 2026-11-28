@@ -30,6 +30,7 @@ Results kept with the model, as in ETABS (Ahmed 2026-11-28 22:46: "if it is run 
 The run's program and its solver now also run at above-normal priority (Ahmed 23:34, "if there is way to assign more to the run to make it faster do so"; never High, solver untouched).
 
 Results back soon after the analysis (Ahmed 2026-11-28 23:14: "the results writing is taking so much time still").  The run window now names the table being read and how many are done (Pack.Reading → RunMonitor.Progress; Ahmed 23:30: "is it still reading the results?"). A large model, one that needs helper windows, now reads its story, modal, base-reaction and design tables first (Pack.Build quick: no "Joint ..." or "Element ..." table, no other tables). They are shown on the model at once (Status first_pack), and then every other table is read as before, from the same read session, so nothing is read twice or lost.
+Each run writes "results read trace.txt" beside the model with each table's read time and rows, so the slow tables are measured on the engineer's PC. While a run works, the PC and its screen are held awake through the same power request a video player makes (Ahmed 23:37, "make sure the computer does not lock"; no setting or policy changed, released when the run ends).
 
 0.4.85 proven on Ahmed's PC (2026-11-28 22:52 run of his real model): analysis began 2.3 min after Run. P-delta took 153 s, against 183 s in his own ETABS and 318 s on 0.4.83. The linear cases took 4.2 min, against 5.5 and 10.6.
 

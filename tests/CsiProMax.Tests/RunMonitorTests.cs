@@ -412,6 +412,9 @@ static class RunMonitorTests
             Check(CsiProMax.Assistant.Field.FullSpeed.Priority == System.Diagnostics.ProcessPriorityClass.AboveNormal, "the run gets above-normal priority, never High (Ahmed 2026-11-28 23:34)");
             var engine = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Tools/EngineRun.cs"));
             Check(System.Text.RegularExpressions.Regex.Matches(engine, "FullSpeedLines\\(").Count >= 3, "told at the start and as each new process appears");
+            Check(CsiProMax.Assistant.Field.FullSpeed.AwakeFlags == 0x80000003u, "the run holds the PC and its screen awake, as a video player does (Ahmed 2026-11-28 23:37)");
+            using (CsiProMax.Assistant.Field.FullSpeed.Awake()) { }
+            Check(engine.Contains("using var awake = CsiProMax.Assistant.Field.FullSpeed.Awake();"), "held for the whole run");
         });
         yield return ("run window: the program's status bar is shown and counts as hearing from it, before any log (Ahmed's real model, 2026-11-28)", () =>
         {

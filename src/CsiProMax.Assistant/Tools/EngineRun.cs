@@ -227,6 +227,8 @@ public static class EngineRun
         // program busy in a long call is still watched.
         var tail = new LogTail();
         using var watch = new Timer(_ => Watch(mon, tail), null, 1000, 1000);
+        // The PC and its screen stay awake while the run works (a run of Ahmed's real model takes over half an hour).
+        using var awake = CsiProMax.Assistant.Field.FullSpeed.Awake();
         try
         {
             // The program the last run left open is closed first: it holds a licence and has the run's files open.
