@@ -79,7 +79,8 @@ Pushing a tag `vX.Y.Z` that matches the assistant's version publishes the releas
 
 ```
 src/CsiProMax.Core/       Model, .e2k reader and writer, .f2k writer (SAFE), .s2k writer (SAP2000), CSI table text, .cpm file, checks, quantities. No CSI program, no Windows.
-src/CsiProMax.Assistant/  The window: Etabs/ (the link to a CSI program), Tools/ (model, results, pack, Modeler tools), Panel/ (the Sketch ProMax panel).
+src/CsiProMax.Assistant/  The window: Etabs/ (the link to a CSI program), Tools/ (model, results, pack, Modeler tools), Panel/ (the Sketch ProMax panel),
+                          Safe/ and Sap2000/ (each program's own tools), Packs/ (packs made by themselves), Field/ (the field test).
 src/CsiProMax.Viewer/     The Viewer page (one HTML file, no dependencies).
 src/CsiProMax.Plugin/     The entry in ETABS's Tools menu: starts the assistant (Launcher.cs is shared by every plug-in).
 src/CsiProMax.Plugin.Safe/ The entry in SAFE's Tools menu, built against src/SafeApiStub.
@@ -88,7 +89,11 @@ src/CsiProMax.Plugin.Sap/ The entry in SAP2000's Tools menu, built against src/S
 src/CsiProMax.Cli/        cpm: make, convert, check and measure models from the command line.
 src/EtabsApiStub/         Build-time stand-in for the ETABSv1.dll types a plug-in names. Never shipped.
 tests/CsiProMax.Tests/    Checks that run without ETABS.
+.claude/agents/           One Claude Code agent for each kind of task (CSI API link, file formats, design codes, results and pack,
+                          Engine run, add-on stability, forms, SAFE, SAP2000, panel, Modeler and Viewer, field test, install and CI, review).
 ```
+
+[docs/CODE-MAP.md](docs/CODE-MAP.md) has every folder, what it holds and which agent looks after it, by the kind of code and by the kind of task. [CLAUDE.md](CLAUDE.md) has the house rules every change keeps.
 
 ## One core, one adapter per program
 

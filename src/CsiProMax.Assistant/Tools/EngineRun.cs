@@ -242,6 +242,11 @@ public static class EngineRun
             // with its mesh saved is opened again instead of importing the text file once more.
             var stamp = copyName is null ? null : MeshStamp(file, _model!);
             var meshed = copyName is null || stamp is null ? null : MeshedCopy(folder, copyName, stamp, ScratchProgram.ModelExtension(program));
+            // An edited model: the copy an earlier run left with its mesh is kept aside as the base the edits go into
+            // (MeshedDelta, Ahmed 2026-11-28 "Build it, with a check"), before the copy's own files are cleared.
+            var meshBase = copyName is null ? null : MeshedDelta.BaseFile(folder, copyName, ScratchProgram.ModelExtension(program));
+            if (meshBase is not null) MeshedDelta.Remove(meshBase);
+            if (meshBase is not null && meshed is null) KeepAsBase(Path.Combine(folder, copyName! + ScratchProgram.ModelExtension(program)), MeshStampFile(folder, copyName!), meshBase);
             if (copyName is not null) foreach (var line in ClearCopy(folder, copyName, meshed is null ? null : [meshed, MeshStampFile(folder, copyName)])) lock (Gate) Lines.Add(line);
             if (meshed is not null) Say($"Opening the copy an earlier run of this same model left in {program.Name}, with its mesh already built ({Path.GetFileName(meshed)})");
             // A model opened from the engineer's own .EDB and not changed since: the run starts from a copy of that file,
@@ -252,6 +257,9 @@ public static class EngineRun
                 meshed = seeded;
                 Say($"The model is as it was opened from {Path.GetFileName(source)}, so {program.Name} starts from a copy of that file, with the mesh it saved");
             }
+            // Opened from the engineer's .EDB and edited since: that file, with its mesh, is the base the edits go into.
+            if (meshed is null && meshBase is not null && !File.Exists(meshBase) && EditedSource(_model!.Model, program) is { } edited) SeedCopy(edited, meshBase);
+            if (meshed is not null && meshBase is not null) MeshedDelta.Remove(meshBase);
             window = meshed is not null ? ScratchProgram.Start(program, ctx, meshed, asIs: true, name: copyName) : ScratchProgram.Start(program, ctx, file, asIs: !mustAnalyse, name: copyName);
             if (window is null && meshed is not null && copyName is not null && !Cancelled())
             {
@@ -299,14 +307,29 @@ public static class EngineRun
                 Say($"Putting the slab line releases and slab rebar into {program.Name} through its tables");
                 foreach (var line in SlabTables.PutInto(window.Link, _model!.Model)) lock (Gate) Lines.Add(line);
             }
+            IReadOnlyCollection<string>? casesNotRun = null;
             if (mustAnalyse && meshed is null && RunCases.NotRun(_model!.Model) is { Count: > 0 } notRun)
             {
+                casesNotRun = notRun;
                 // Analyze > Set Load Cases to Run: the cases set not to run are left out of this run.
                 Say($"Setting {notRun.Count} load case{(notRun.Count == 1 ? "" : "s")} not to run");
                 var set = ctx.Tool("set_run_cases", JsonSerializer.Serialize(new { all = true, not_run = notRun.ToArray() }));
                 lock (Gate) Lines.Add(set is null
                     ? $"{program.Name} would not take the cases set not to run, so every case runs. {Failed(ctx)}"
                     : $"Not run, as Set Load Cases to Run says: {string.Join(", ", notRun)}.");
+            }
+            if (mustAnalyse && meshed is null && meshBase is not null && File.Exists(meshBase) && window is ScratchProgram target && target.ModelPath.Length > 0 && !Cancelled())
+            {
+                // The edits go into the meshed file of the earlier state, checked table by table and line by line; any
+                // difference leaves the full import in place, so nothing is lost either way.
+                var delta = MeshedDelta.Apply(window.Link, meshBase, target.ModelPath, Path.Combine(Path.GetTempPath(), "CSI ProMax mesh check"), Say);
+                lock (Gate) Lines.Add(delta.Applied
+                    ? $"Only the edits went into the copy that already had its mesh: {delta.Said}. {program.Name} re-meshes only what changed."
+                    : $"The edits went in as a full import, and the mesh is built again, because {delta.Said}.");
+                if (delta.Applied && casesNotRun is { Count: > 0 })
+                    if (ctx.Tool("set_run_cases", JsonSerializer.Serialize(new { all = true, not_run = casesNotRun.ToArray() })) is null)
+                        lock (Gate) Lines.Add($"{program.Name} would not take the cases set not to run, so every case runs. {Failed(ctx)}");
+                MeshedDelta.Remove(meshBase);
             }
             if (mustAnalyse)
             {
@@ -815,6 +838,35 @@ public static class EngineRun
             if (!File.Exists(from.Path) || !Path.GetExtension(from.Path).Equals(ScratchProgram.ModelExtension(program), StringComparison.OrdinalIgnoreCase)) return null;
             if (Math.Abs((File.GetLastWriteTimeUtc(from.Path) - from.WrittenUtc.ToUniversalTime()).TotalSeconds) > 2) return null;
             return ModelFile.Stamp(model) == from.Stamp ? from.Path : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or JsonException) { return null; }
+    }
+
+    /// <summary>
+    /// Moves the copy an earlier run left with its mesh (its stamp file says so) to <paramref name="baseFile"/>, so the
+    /// edited model can go into it. False when there is none or it cannot be moved.
+    /// </summary>
+    internal static bool KeepAsBase(string copy, string stampFile, string baseFile)
+    {
+        try
+        {
+            if (!File.Exists(copy) || !File.Exists(stampFile)) return false;
+            File.Move(copy, baseFile, overwrite: true);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    /// <summary>The engineer's own model file this model was opened from, still as it was then, when the model has been
+    /// edited since; null otherwise (an unchanged one is <see cref="SourceToRunFrom"/>'s).</summary>
+    internal static string? EditedSource(StructuralModel model, CsiProgram program)
+    {
+        if (model.OpenedFrom is not { Path.Length: > 0 } from) return null;
+        try
+        {
+            if (!File.Exists(from.Path) || !Path.GetExtension(from.Path).Equals(ScratchProgram.ModelExtension(program), StringComparison.OrdinalIgnoreCase)) return null;
+            if (Math.Abs((File.GetLastWriteTimeUtc(from.Path) - from.WrittenUtc.ToUniversalTime()).TotalSeconds) > 2) return null;
+            return ModelFile.Stamp(model) == from.Stamp ? null : from.Path;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or JsonException) { return null; }
     }
