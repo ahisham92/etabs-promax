@@ -310,6 +310,25 @@ static class RunMonitorTests
             Check(said.Any(l => l.Contains("HEIGHT 3.5") && l.StartsWith("meshed copy only")), "the report names the line: " + string.Join(" / ", said));
             Check(MeshedDelta.BaseFile("F", "Tower (CSI ProMax run)", ".EDB").EndsWith("Tower (CSI ProMax run) mesh base.EDB"), "the base is never the copy's own name");
         });
+        yield return ("run results: a large model's story, modal and design tables come first and are shown while its joint and member tables are read (Ahmed 2026-11-28)", () =>
+        {
+            Check(Pack.Quick("Story Drifts") && Pack.Quick("Modal Participating Mass Ratios") && Pack.Quick("Base Reactions"), "a row a story, mode or case: first");
+            Check(!Pack.Quick("Joint Displacements") && !Pack.Quick("Element Forces - Columns"), "a row a joint or member: after");
+            var pack = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Tools/Pack.cs"));
+            Check(pack.Contains("if (withTables && !quick) AddEverything(") && pack.Contains("if (quick) manifest[\"partial\"] = true;"), "the first pack reads only the quick tables and says it is partial");
+            var run = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Tools/EngineRun.cs"));
+            Check(run.Contains("quick: true);") && run.Contains("o[\"first_pack\"] = Pack.ForWindow(_first)"), "the run hands the first results to the page while it reads the rest");
+            var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
+            Check(page.Contains("if (st.first_pack && !st.done && !st.model_changed)"), "the page shows them at once");
+            Check(run.Contains("Pack.Reading = what => mon.Progress(\"results\", what);") && run.Contains("finally { Pack.Reading = null;"), "the run window names the table being read");
+            var mon = new RunMonitor(CsiProgram.Etabs);
+            mon.Begin("results");
+            mon.Progress("results", "reading Joint Displacements (12 tables read in 3.0 min)");
+            Check(mon.All.First(s => s.Key == "results").Detail.Contains("Joint Displacements"), "the step says the table");
+            mon.End("results");
+            mon.Progress("results", "late");
+            Check(mon.All.First(s => s.Key == "results").Detail != "late", "an ended step keeps its own detail");
+        });
         yield return ("run results: an analysed copy of the same model is read again with no new analysis, and the pack keeps the model's stamp so the model opens again locked with its results (Ahmed 2026-11-28)", () =>
         {
             var folder = Path.Combine(Path.GetTempPath(), "cpm-run-kept-" + Guid.NewGuid().ToString("N")[..6]);
@@ -390,8 +409,12 @@ static class RunMonitorTests
             var (control, state) = CsiProMax.Assistant.Field.FullSpeed.Settings;
             Check((control & 0x1) != 0 && state == 0, "speed throttling taken in hand and turned off, not left to Windows");
             Check(CsiProMax.Assistant.Field.FullSpeed.Tree(0).Count == 0, "no process, nothing told");
+            Check(CsiProMax.Assistant.Field.FullSpeed.Priority == System.Diagnostics.ProcessPriorityClass.AboveNormal, "the run gets above-normal priority, never High (Ahmed 2026-11-28 23:34)");
             var engine = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Tools/EngineRun.cs"));
             Check(System.Text.RegularExpressions.Regex.Matches(engine, "FullSpeedLines\\(").Count >= 3, "told at the start and as each new process appears");
+            Check(CsiProMax.Assistant.Field.FullSpeed.AwakeFlags == 0x80000003u, "the run holds the PC and its screen awake, as a video player does (Ahmed 2026-11-28 23:37)");
+            using (CsiProMax.Assistant.Field.FullSpeed.Awake()) { }
+            Check(engine.Contains("using var awake = CsiProMax.Assistant.Field.FullSpeed.Awake();"), "held for the whole run");
         });
         yield return ("run window: the program's status bar is shown and counts as hearing from it, before any log (Ahmed's real model, 2026-11-28)", () =>
         {

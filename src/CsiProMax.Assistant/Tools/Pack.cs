@@ -44,6 +44,14 @@ public static class Pack
     ];
 
     /// <summary>
+    /// The usual tables of a quick first pack: a row for each story, mode or load case, never one for each joint or
+    /// member ("Joint ..." and "Element ..." tables are millions of rows on a large model: Ahmed's real model,
+    /// 2026-11-28, 762,926 degrees of freedom and 109 load cases).
+    /// </summary>
+    internal static bool Quick(string usualTable) =>
+        !usualTable.StartsWith("Joint ", StringComparison.OrdinalIgnoreCase) && !usualTable.StartsWith("Element ", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
     /// The program's stories; for a program without stories (SAP2000), the levels its joints stand on, so the Viewer's
     /// plan and elevation views have levels to step through (0.4.20 field test: the SAP2000 pack had none).
     /// </summary>
@@ -122,6 +130,13 @@ public static class Pack
     /// </summary>
     public static readonly TimeSpan MostTime = TimeSpan.FromMinutes(3);
 
+    /// <summary>
+    /// Told the name of each table as its read starts, with how many were read before it and the seconds so far (Ahmed
+    /// 2026-11-28: "is it still reading the results?" 23 minutes into his real model's read, with nothing to say which
+    /// table). The Engine's run shows it in the run window. Null when nobody asks.
+    /// </summary>
+    public static Action<string>? Reading { get; set; }
+
     /// <summary>Where a pack's time goes: each step and each table read, in milliseconds, for the manifest and the trace.</summary>
     private sealed class Timing
     {
@@ -146,6 +161,9 @@ public static class Pack
         public TableData Read(ICsiLink e, TableName t, IReadOnlyList<string>? cases, IReadOnlyList<string>? combos)
         {
             Trace(e, t.Key);
+            int before; lock (_tables) before = _tables.Count;
+            try { Reading?.Invoke($"reading {t.Name}{(cases?.Count == 1 && combos is not { Count: > 0 } ? " for " + cases[0] : combos?.Count == 1 && cases is not { Count: > 0 } ? " for " + combos[0] : "")} ({before} tables read in {_all.Elapsed.TotalMinutes:0.0} min)"); }
+            catch (Exception ex) when (ex is not OutOfMemoryException) { /* only a report */ }
             var watch = System.Diagnostics.Stopwatch.StartNew();
             var rows = -1;
             try { var data = ReadTable(e, t.Key, cases, combos); rows = data.Rows.Count; return data; }
@@ -178,7 +196,7 @@ public static class Pack
     /// <param name="extraTables">More tables to take, by name or key (for example "Element Forces - Beams").</param>
     public static Built Build(ICsiLink e, IReadOnlyList<string> extraTables, IReadOnlyList<string> cases, IReadOnlyList<string> combos,
         JsonObject? checks, JsonArray? comments, int mostRows = DefaultMostRows, string by = "", bool withTables = true,
-        IReadOnlyList<string>? designFiles = null, bool instabilities = false, JsonObject? auto = null, string? fileAs = null, bool zip = true, Packs.PackHelpers? helpers = null, string? modelStamp = null)
+        IReadOnlyList<string>? designFiles = null, bool instabilities = false, JsonObject? auto = null, string? fileAs = null, bool zip = true, Packs.PackHelpers? helpers = null, string? modelStamp = null, bool quick = false)
     {
         // Every table is listed once and read once while the pack is written (with the checks before it, when the caller
         // started the session): the program is not asked again for what it gave already.
@@ -208,6 +226,9 @@ public static class Pack
         // An Engine run's pack: the stamp of the Modeler's model it is the results of (ModelFile.Stamp). The model
         // opened again unchanged shows them again, locked, as a CSI program's saved model does (Ahmed 2026-11-28).
         if (modelStamp is not null) manifest["model_stamp"] = modelStamp;
+        // The first results of a large model's run (Ahmed 2026-11-28: results back about 3 minutes after the analysis):
+        // the story, modal and design tables only; the full pack follows (EngineRun).
+        if (quick) manifest["partial"] = true;
         var frames = e.Frames();
         var areas = e.Areas();
         var points = e.Points();
@@ -233,10 +254,10 @@ public static class Pack
         var known = withTables ? e.Tables() : [];
         timing.Step("table list");
         var wanted = new List<TableName>();
-        foreach (var name in UsualTables)
+        foreach (var name in UsualTables.Where(n => !quick || Quick(n)))
             if (known.FirstOrDefault(t => !t.Empty && (ResultTools.Norm(t.Name) == ResultTools.Norm(name) || ResultTools.Norm(t.Key) == ResultTools.Norm(name))) is { } t) wanted.Add(t);
         wanted.AddRange(known.Where(t => !t.Empty && (DesignResults.IsDesignTable(t.Name) || DesignResults.IsWallTable(t.Name))));
-        wanted.AddRange(known.Where(t => !t.Empty && ProgramTools.PackTable(e.Program, t.Name)));
+        if (!quick) wanted.AddRange(known.Where(t => !t.Empty && ProgramTools.PackTable(e.Program, t.Name)));
         foreach (var name in extraTables)
         {
             var t = known.FirstOrDefault(k => string.Equals(k.Name, name, StringComparison.OrdinalIgnoreCase) || string.Equals(k.Key, name, StringComparison.OrdinalIgnoreCase));
@@ -254,7 +275,7 @@ public static class Pack
             tables[t.Name] = TableJson(t.Name, data, DesignResults.IsDesignTable(t.Name) ? Math.Max(mostRows, DesignMostRows) : mostRows, notes, null);
         }
         timing.Step("usual tables");
-        if (withTables) AddEverything(e, known, wanted, cases, combos, tables, mostRows, notes, manifest, timing, helpers);
+        if (withTables && !quick) AddEverything(e, known, wanted, cases, combos, tables, mostRows, notes, manifest, timing, helpers);
         timing.Step("every other table");
         if (withTables && tables.Count <= 1 && !info.Locked) notes.Add("The analysis has not been run, so the pack holds the model without results.");
         if (withTables) manifest["design"] = AddDesign(e, info, known, tables, designFiles ?? [], Math.Max(mostRows, DesignMostRows), notes);
@@ -265,7 +286,7 @@ public static class Pack
 
         var content = new JsonObject { ["manifest"] = manifest, ["model"] = model, ["checks"] = checks, ["comments"] = comments ?? [], ["tables"] = tables };
         // What stops the analysis, as the checker found it when the pack was made: the Viewer lists and marks it.
-        if (instabilities && frames.Count + areas.Count <= StabilityPackLimit)
+        if (instabilities && !quick && frames.Count + areas.Count <= StabilityPackLimit)
         {
             try { content["instabilities"] = StabilityTools.Json(CsiProMax.Checks.Stability.StabilityCheck.Run(StabilityTools.Read(e)), e.Program, e is OfflineEtabs); }
             catch (Exception ex) when (ex is EtabsException or InvalidOperationException or ArgumentException) { notes.Add($"The instability check could not be made for the pack ({ex.Message})."); }
