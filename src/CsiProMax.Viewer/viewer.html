@@ -28545,7 +28545,8 @@ function snapAt(p, x, y) {
     if (incs.length) len = incs.map(n => Math.round(len / n) * n).reduce((a, b) => Math.abs(b - len) < Math.abs(a - len) ? b : a);
     if (len > 0) return round({q: [last[0] + Math.cos(ang) * len, last[1] + Math.sin(ang) * len], what: "increment"});
   }
-  return round({q: raw, what: ""});
+  // Nothing to snap to: the point under the pointer, in plan (M.back gives it in space, with its depth).
+  return round({q: [raw[0], raw[1]], what: ""});
 }
 // The form: Snap To (Select All, Deselect All), Snap Increments and Settings; Apply keeps it open, as ETABS's does. The
 // items the Modeler doesn't do yet (Parallels, Intelligent Snaps, Arch Layer, Drawing Scale) are greyed.
