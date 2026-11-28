@@ -231,6 +231,8 @@ public static class ModelerTools
                 };
         }
         o.Replace(opened.Model, OfflineEtabs.SavesTo(path, opened));
+        // The windows as they were at its last save, kept in its own file (or the one beside an .e2k): the page asks for them.
+        o.Workspace = ModelFile.ReadWorkspaceFor(path);
         // Converted: the model is now for the window's program, which its file does not say yet, so it is unsaved.
         if (mine.Length > 0 && mine != theirs && a.Flag("convert", false)) o.Edit(m => m.Target = Target(mine));
         var result = Summary(o).AsObject();

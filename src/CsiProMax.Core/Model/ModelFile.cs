@@ -62,9 +62,29 @@ public static class ModelFile
         public string Format { get; set; } = "csi-promax-model";
         public int Version { get; set; } = FormatVersion;
         public StructuralModel? Model { get; set; }
+        /// <summary>The Modeler's windows as the engineer left them at the save (the page's own JSON: theme, view
+        /// windows, panels), so opening the model brings them back; absent when none was handed over.</summary>
+        public System.Text.Json.Nodes.JsonNode? Workspace { get; set; }
     }
 
     public static string ToJson(StructuralModel model) => JsonSerializer.Serialize(new Envelope { Model = model }, Options);
+
+    /// <summary>The model with the Modeler's workspace kept beside it in the file (null: none).</summary>
+    public static string ToJson(StructuralModel model, System.Text.Json.Nodes.JsonNode? workspace) =>
+        JsonSerializer.Serialize(new Envelope { Model = model, Workspace = workspace?.DeepClone() }, Options);
+
+    public static void Save(StructuralModel model, string path, System.Text.Json.Nodes.JsonNode? workspace) => File.WriteAllText(path, ToJson(model, workspace));
+
+    /// <summary>The workspace kept with a file: in it when it is a model file, else in the model file beside it (each
+    /// save writes one beside the .e2k); null when there is none or it cannot be read.</summary>
+    public static System.Text.Json.Nodes.JsonNode? ReadWorkspaceFor(string path)
+    {
+        if (string.IsNullOrEmpty(path)) return null;
+        var file = IsModelFile(path) ? path : Beside(path);
+        if (file is null || !File.Exists(file)) return null;
+        try { return System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(file))?["workspace"]?.DeepClone(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { return null; }
+    }
 
     public static StructuralModel FromJson(string json)
     {
