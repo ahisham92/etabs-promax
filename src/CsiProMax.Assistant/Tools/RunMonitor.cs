@@ -129,6 +129,12 @@ public sealed class RunMonitor
         }
     }
 
+    /// <summary>What a running step is doing now (the results step: the table being read), which counts as being heard from.</summary>
+    public void Progress(string key, string detail)
+    {
+        lock (_gate) { var s = Of(key); if (s.State != "running") return; s.Detail = detail; LastHeard = _now(); }
+    }
+
     public void Skip(string key, string why) { lock (_gate) { var s = Of(key); s.State = "skipped"; s.Detail = why; } }
 
     /// <summary>The step running now (the one a failure belongs to), or null.</summary>

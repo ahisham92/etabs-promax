@@ -130,6 +130,13 @@ public static class Pack
     /// </summary>
     public static readonly TimeSpan MostTime = TimeSpan.FromMinutes(3);
 
+    /// <summary>
+    /// Told the name of each table as its read starts, with how many were read before it and the seconds so far (Ahmed
+    /// 2026-11-28: "is it still reading the results?" 23 minutes into his real model's read, with nothing to say which
+    /// table). The Engine's run shows it in the run window. Null when nobody asks.
+    /// </summary>
+    public static Action<string>? Reading { get; set; }
+
     /// <summary>Where a pack's time goes: each step and each table read, in milliseconds, for the manifest and the trace.</summary>
     private sealed class Timing
     {
@@ -154,6 +161,9 @@ public static class Pack
         public TableData Read(ICsiLink e, TableName t, IReadOnlyList<string>? cases, IReadOnlyList<string>? combos)
         {
             Trace(e, t.Key);
+            int before; lock (_tables) before = _tables.Count;
+            try { Reading?.Invoke($"reading {t.Name}{(cases?.Count == 1 && combos is not { Count: > 0 } ? " for " + cases[0] : combos?.Count == 1 && cases is not { Count: > 0 } ? " for " + combos[0] : "")} ({before} tables read in {_all.Elapsed.TotalMinutes:0.0} min)"); }
+            catch (Exception ex) when (ex is not OutOfMemoryException) { /* only a report */ }
             var watch = System.Diagnostics.Stopwatch.StartNew();
             var rows = -1;
             try { var data = ReadTable(e, t.Key, cases, combos); rows = data.Rows.Count; return data; }

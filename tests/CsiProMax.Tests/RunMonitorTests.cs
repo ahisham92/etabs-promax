@@ -320,6 +320,14 @@ static class RunMonitorTests
             Check(run.Contains("quick: true);") && run.Contains("o[\"first_pack\"] = Pack.ForWindow(_first)"), "the run hands the first results to the page while it reads the rest");
             var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
             Check(page.Contains("if (st.first_pack && !st.done && !st.model_changed)"), "the page shows them at once");
+            Check(run.Contains("Pack.Reading = what => mon.Progress(\"results\", what);") && run.Contains("finally { Pack.Reading = null;"), "the run window names the table being read");
+            var mon = new RunMonitor(CsiProgram.Etabs);
+            mon.Begin("results");
+            mon.Progress("results", "reading Joint Displacements (12 tables read in 3.0 min)");
+            Check(mon.All.First(s => s.Key == "results").Detail.Contains("Joint Displacements"), "the step says the table");
+            mon.End("results");
+            mon.Progress("results", "late");
+            Check(mon.All.First(s => s.Key == "results").Detail != "late", "an ended step keeps its own detail");
         });
         yield return ("run results: an analysed copy of the same model is read again with no new analysis, and the pack keeps the model's stamp so the model opens again locked with its results (Ahmed 2026-11-28)", () =>
         {
