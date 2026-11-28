@@ -52,6 +52,48 @@ public static class Pack
         !usualTable.StartsWith("Joint ", StringComparison.OrdinalIgnoreCase) && !usualTable.StartsWith("Element ", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
+    /// A result table with a row for each joint, member or shell element of each load case ("Joint Displacements",
+    /// "Element Forces - Area Shells"): on a large model these are tens of millions of rows, and reading them all kept the
+    /// program, and its licence, busy for over half an hour after the analysis (Ahmed's real model, 2026-11-28). Such a
+    /// table is read when it is opened, for the load case shown (Ahmed 2026-11-28: "Read them when I open them"; 23:36:
+    /// "we need to fix the pulling of results ... to allow us releasing the license"). Design results, story, modal and
+    /// base tables, and the analysis mesh are always read with the run.
+    /// </summary>
+    public static bool Later(TableName t) =>
+        PackTables.Kind(t) == "result" && !DesignResults.IsDesignTable(t.Name) && !DesignResults.IsWallTable(t.Name) && PerObject(t.Name);
+
+    private static readonly string[] PerObjectStarts = ["joint", "element", "area", "frame", "link", "point", "tendon", "solid", "shell", "cable", "plane", "asolid"];
+
+    /// <summary>A results table named for joints, members or elements (one row for each of them, per case).</summary>
+    internal static bool PerObject(string name)
+    {
+        var n = ResultTools.Norm(name);
+        return !PackTables.IsMeshTable(n) && PerObjectStarts.Any(p => n.StartsWith(p, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Tables read later (<see cref="Later"/>), for the load cases and combinations asked, one at a time: the tables as a
+    /// pack holds them, by name (a table with no rows for those cases is there with its fields and no rows).
+    /// </summary>
+    public static JsonObject ReadLater(ICsiLink e, IReadOnlyList<string> names, IReadOnlyList<string> cases, IReadOnlyList<string> combos, List<string> notes)
+    {
+        using var session = PackSession.Start(e);
+        var known = e.Tables();
+        var timing = new Timing();
+        var tables = new JsonObject();
+        foreach (var name in names.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            var t = known.FirstOrDefault(k => string.Equals(k.Name, name, StringComparison.OrdinalIgnoreCase) || string.Equals(k.Key, name, StringComparison.OrdinalIgnoreCase));
+            if (t is null) { notes.Add($"{e.Program.Name} has no table '{name}'."); continue; }
+            TableData data;
+            try { data = cases.Count + combos.Count == 1 ? timing.Read(e, t, cases, combos) : ByCase(e, t, cases, combos, timing, 0, notes); }
+            catch (EtabsException ex) { notes.Add($"'{t.Name}' could not be read ({ex.Message})."); continue; }
+            tables[t.Name] = TableJson(t.Name, data, int.MaxValue, notes, null);
+        }
+        return tables;
+    }
+
+    /// <summary>
     /// The program's stories; for a program without stories (SAP2000), the levels its joints stand on, so the Viewer's
     /// plan and elevation views have levels to step through (0.4.20 field test: the SAP2000 pack had none).
     /// </summary>
@@ -196,7 +238,7 @@ public static class Pack
     /// <param name="extraTables">More tables to take, by name or key (for example "Element Forces - Beams").</param>
     public static Built Build(ICsiLink e, IReadOnlyList<string> extraTables, IReadOnlyList<string> cases, IReadOnlyList<string> combos,
         JsonObject? checks, JsonArray? comments, int mostRows = DefaultMostRows, string by = "", bool withTables = true,
-        IReadOnlyList<string>? designFiles = null, bool instabilities = false, JsonObject? auto = null, string? fileAs = null, bool zip = true, Packs.PackHelpers? helpers = null, string? modelStamp = null, bool quick = false)
+        IReadOnlyList<string>? designFiles = null, bool instabilities = false, JsonObject? auto = null, string? fileAs = null, bool zip = true, Packs.PackHelpers? helpers = null, string? modelStamp = null, bool quick = false, Func<TableName, bool>? later = null)
     {
         // Every table is listed once and read once while the pack is written (with the checks before it, when the caller
         // started the session): the program is not asked again for what it gave already.
@@ -255,7 +297,11 @@ public static class Pack
         timing.Step("table list");
         var wanted = new List<TableName>();
         foreach (var name in UsualTables.Where(n => !quick || Quick(n)))
-            if (known.FirstOrDefault(t => !t.Empty && (ResultTools.Norm(t.Name) == ResultTools.Norm(name) || ResultTools.Norm(t.Key) == ResultTools.Norm(name))) is { } t) wanted.Add(t);
+            if (known.FirstOrDefault(t => !t.Empty && (ResultTools.Norm(t.Name) == ResultTools.Norm(name) || ResultTools.Norm(t.Key) == ResultTools.Norm(name))) is { } t && (later is null || !later(t))) wanted.Add(t);
+        // The tables read when they are opened (a large model's joint and member results, EngineRun): named in the
+        // manifest so the Viewer lists them and asks for the load case it shows.
+        if (later is not null && withTables)
+            manifest["deferred"] = new JsonArray(known.Where(t => !t.Empty && later(t)).DistinctBy(t => t.Key).Select(t => (JsonNode)t.Name).ToArray());
         wanted.AddRange(known.Where(t => !t.Empty && (DesignResults.IsDesignTable(t.Name) || DesignResults.IsWallTable(t.Name))));
         if (!quick) wanted.AddRange(known.Where(t => !t.Empty && ProgramTools.PackTable(e.Program, t.Name)));
         foreach (var name in extraTables)
@@ -275,7 +321,7 @@ public static class Pack
             tables[t.Name] = TableJson(t.Name, data, DesignResults.IsDesignTable(t.Name) ? Math.Max(mostRows, DesignMostRows) : mostRows, notes, null);
         }
         timing.Step("usual tables");
-        if (withTables && !quick) AddEverything(e, known, wanted, cases, combos, tables, mostRows, notes, manifest, timing, helpers);
+        if (withTables && !quick) AddEverything(e, known, wanted, cases, combos, tables, mostRows, notes, manifest, timing, helpers, later);
         timing.Step("every other table");
         if (withTables && tables.Count <= 1 && !info.Locked) notes.Add("The analysis has not been run, so the pack holds the model without results.");
         if (withTables) manifest["design"] = AddDesign(e, info, known, tables, designFiles ?? [], Math.Max(mostRows, DesignMostRows), notes);
@@ -377,8 +423,9 @@ public static class Pack
     /// the Viewer can say which tables to ask for.
     /// </summary>
     private static void AddEverything(ICsiLink e, IReadOnlyList<TableName> known, IReadOnlyList<TableName> wanted, IReadOnlyList<string> cases,
-        IReadOnlyList<string> combos, JsonObject tables, int mostRows, List<string> notes, JsonObject manifest, Timing timing, Packs.PackHelpers? helpers = null)
+        IReadOnlyList<string> combos, JsonObject tables, int mostRows, List<string> notes, JsonObject manifest, Timing timing, Packs.PackHelpers? helpers = null, Func<TableName, bool>? later = null)
     {
+        if (later is not null) known = known.Where(t => !later(t)).ToList();
         if (helpers is { Asked: > 0 }) ReadTogether(e, known, wanted, cases, combos, tables, notes, timing, helpers);
         var left = new JsonArray();
         // The results and the inputs beside them each have their own total, so that a model with many result rows
@@ -398,7 +445,8 @@ public static class Pack
             budget[kind] -= Math.Min(data.Rows.Count, most);
         }
         timing.Step("results and inputs");
-        if (PackTables.AddSteps(e, known, cases, combos, tables, mostRows, notes, (name, data, most) => TableJson(name, data, most, notes, null)) is { } steps) manifest["step_output"] = steps;
+        if (later is not null) notes.Add("The joint and member results are read when they are opened, a load case at a time, so the step-by-step tables of time history and nonlinear cases are not in the pack.");
+        else if (PackTables.AddSteps(e, known, cases, combos, tables, mostRows, notes, (name, data, most) => TableJson(name, data, most, notes, null)) is { } steps) manifest["step_output"] = steps;
         timing.Step("time history steps");
         if (left.Count > 0)
         {

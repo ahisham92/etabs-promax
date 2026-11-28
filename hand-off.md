@@ -18,6 +18,9 @@ Standing rules: never change or remove anything another user added unless Ahmed 
 
 ## Releases
 
+### Merged after 0.4.86 (goes out with the next release)
+Licence freed soon after the analysis (Ahmed 2026-11-28 23:36: "we need to fix the pulling of results this is extremely important to allow us releasing the license"; his card answer: "Read them when I open them"). On a large model (one that would have needed helper windows), the run no longer reads the joint and member result tables (Pack.Later: "Joint ...", "Element ...", "Area ...", "Frame ...", "Link ..." results; never design, story, modal, base or mesh tables). It reads everything else, then closes the program, so its licence is free. The pack names those tables (manifest "deferred"). When the Viewer shows deformed shapes, reactions, member forces or shell contours for a load case, or opens such a table in Display > Tables, it asks POST run {"later":[tables],"cases":[case]}. EngineRun.Later opens the run's analysed copy (locked with its results, so no analysis runs), minimised, reads those tables for that case, and closes it again 3 minutes after the last read. No helper windows are opened then, so no 5.5 GB copies of the run's files. The field test's completeness check still reads everything (CheckLoss).
+
 ### 0.4.87 (2026-11-28, results back sooner on Ahmed's ask while he was away; everything else stays on hold): PR 382
 The run's program and its solver now also run at above-normal priority (Ahmed 23:34, "if there is way to assign more to the run to make it faster do so"; never High, solver untouched).
 

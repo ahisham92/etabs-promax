@@ -48,6 +48,16 @@ internal static class ModelView
         else if (Flag("show_program")) answer = await Task.Run(EngineRun.ShowProgram).ConfigureAwait(false);
         else if (Flag("open_in_program")) answer = await Task.Run(() => EngineRun.OpenInProgram()).ConfigureAwait(false);
         else if (Flag("open_folder")) answer = EngineRun.OpenFolder();
+        else if (root.ValueKind == System.Text.Json.JsonValueKind.Object && root.TryGetProperty("later", out var laterAsked) && laterAsked.ValueKind == System.Text.Json.JsonValueKind.Array)
+        {
+            // A large model's joint and member results, read when they are shown: {"later":[tables], "cases":[cases or combinations]}.
+            var names = laterAsked.EnumerateArray().Where(x => x.ValueKind == System.Text.Json.JsonValueKind.String).Select(x => x.GetString()!).ToList();
+            var cases = root.TryGetProperty("cases", out var cs) && cs.ValueKind == System.Text.Json.JsonValueKind.Array
+                ? cs.EnumerateArray().Where(x => x.ValueKind == System.Text.Json.JsonValueKind.String).Select(x => x.GetString()!).ToList() : [];
+            var model = await App.Dispatcher.InvokeAsync(app => app.Link as OfflineEtabs).ConfigureAwait(false);
+            answer = model is null ? new JsonObject { ["ok"] = false, ["error"] = "No Engine model is open." }
+                : await Task.Run(() => EngineRun.Later(model, names, cases)).ConfigureAwait(false);
+        }
         else if (Flag("saved"))
         {
             // The model opened (or the page started) with no results on it: the results kept with it, when they are of this
