@@ -18,7 +18,7 @@ Standing rules: never change or remove anything another user added unless Ahmed 
 
 ## Releases
 
-### Merged after 0.4.85 (goes out with the next release)
+### 0.4.86 (2026-11-28, run fix: results kept with the model, no false mechanism note; everything else stays on hold): PR 379, 380
 Run window: no false "mechanism" or "fewer modes" on a clean run. ETABS's own stability check prints what it looks for ("NUMBER OF NEGATIVE STIFFNESS EIGENVALUES SHOULD BE ZERO FOR STABILITY") and then "= 0, OK.", and the modal case prints "NUMBER OF RITZ MODES FOUND = 30". RunLog.Kind took those for trouble on Ahmed's real model (2026-11-28 22:18). Now those lines are ordinary, and fewer modes is said only when the count found is below the count sought (RunLog.ModesShort).
 
 Results kept with the model, as in ETABS (Ahmed 2026-11-28 22:46: "if it is run the cpme is locked and therefore when I open I see the results and if I unlocked the model then the results are removed"). His 0.4.83 run finished its analysis at 22:18 and saved it at 22:20. Then 0.4.84 came out at 22:25, and 0.4.83 did not yet wait for a run before switching versions, so the Engine restarted while it read the results and they never showed. Since 0.4.84 an update waits for the run. Now:
