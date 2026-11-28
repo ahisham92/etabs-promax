@@ -34,6 +34,12 @@ public static class EngineRun
     private static readonly List<string> Lines = [];
     private static string _phase = "", _program = "", _error = "", _packFile = "";
     private static bool _running, _done;
+
+    /// <summary>
+    /// True while an Analyze > Run is going: the updater waits for it before this window switches to a newer version,
+    /// so an update never cuts a run short (Ahmed 2026-11-28, update button in the Engine during his real-model run).
+    /// </summary>
+    public static bool IsRunning { get { lock (Gate) return _running; } }
     private static int _startRevision;
     private static JsonObject? _pack;
     // What the last run's results lost against the program (only when CheckLoss); null when not checked.
