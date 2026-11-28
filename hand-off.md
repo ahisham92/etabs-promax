@@ -18,7 +18,7 @@ Standing rules: never change or remove anything another user added unless Ahmed 
 
 ## Releases
 
-### Merged after 0.4.84 (goes out with the next release)
+### 0.4.85 (2026-11-28, urgent run fix: Engine's ETABS and solver no longer slowed by Windows efficiency mode; everything else stays on hold): PR 377
 Engine run at full speed (Ahmed 2026-11-28 22:10, "the run is taking so much time"). His real model on 0.4.83 reused its mesh, but every analysis stage in the Engine's minimised ETABS took about twice as long as in his own ETABS in front: P-delta 318 s against 183 s (stiffness solve 156 s against 77 s, forming 7.6 s against 3.7 s), the 104 linear cases 10.6 minutes against 5.5. Same solver, the same 14 threads, the PC about 85% idle and an Intel CPU. Windows 11 puts a background process into efficiency mode (EcoQoS: slower cores, lower clocks). Now the Engine tells the program it started, and every process below it (the solver starts as a process of its own), through SetProcessInformation(ProcessPowerThrottling), not to be throttled, and raises a below-normal priority to normal. Field/FullSpeed.cs, with a line in the run window naming the processes told. Still to prove: a timed run on Ahmed's PC against his 13.6-minute analysis.
 
 ### 0.4.84 (2026-11-28, on Ahmed's ask; everything else stays on hold): PR 375
