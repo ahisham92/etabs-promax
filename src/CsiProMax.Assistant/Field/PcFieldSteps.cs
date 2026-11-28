@@ -110,6 +110,8 @@ public static class PcFieldSteps
             // The window's own bar is read in a method of its own: off Windows (the tests) there are no window types to load.
             var state = OperatingSystem.IsWindows() ? WindowUpdateBar() : null;
             if (state is not { } bar) return "no window is open in this run, so only the bar's text was checked: " + (expected ?? "this is the newest version known, no bar");
+            // The Engine's window keeps its bar with no newer version known: the quieter "check for updates" line (Ahmed 2026-11-28).
+            if (expected is null && CsiProMax.App.Modeler) expected = UI.UpdateBar.IdleText(Update.Updater.CurrentText);
             FieldContext.Expect(bar.Shown == (expected is not null) && (expected is null || bar.Text == expected),
                 $"the bar shows \"{(bar.Shown ? bar.Text : "nothing")}\" but should show \"{expected ?? "nothing"}\"");
             return bar.Shown ? "shown: " + bar.Text : $"CSI ProMax {Update.Updater.CurrentText} is the newest version known, so the bar is hidden";

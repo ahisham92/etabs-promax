@@ -53,7 +53,7 @@ public static class App
     private static CancellationTokenSource? _life;
     private static bool _started;
 
-    internal static bool IsBusy => Jobs.Running is not null || Dispatcher.HasWork || Chat.ChatPane.IsBusy;
+    internal static bool IsBusy => Jobs.Running is not null || Dispatcher.HasWork || Chat.ChatPane.IsBusy || CsiProMax.Assistant.Tools.EngineRun.IsRunning;
 
     internal static bool ETABSWorking => Jobs.Running is not null || Dispatcher.HasWork;
 
