@@ -2818,7 +2818,7 @@ function overlay(p, g, M, T, w, h) {
   else if (dview) { const nb = bandSet().length, step = (dview.hi - dview.lo) / nb; hScale(g, T, w, h, dview.title, bandSet(), k => dview.hi <= dview.lo && k ? undefined : dview.k !== 1 ? String(Math.round((dview.lo + step * k) * dview.k)) : fmt(dview.lo + step * k)); }
   else if ($("colour").value === "ratio" && ratio.size) hScale(g, T, w, h, "Design ratio (demand / capacity)", ratioCols, k => ["0.00", "0.50", "0.70", "0.90", "1.00", ">1"][k]);
   if (opt.axes) drawAxes(p, g, M, T, h);
-  if (window.cpmLive) { wpPlaneDraw(p, g, M); drawPreview(p, g, M); wpPreview(p, g, M); }
+  if (window.cpmLive) { wpPlaneDraw(p, g, M); drawPreview(p, g, M); wpPreview(p, g, M); snapHoverDraw(p, g, M); }
   if (p.iline) { g.save(); g.strokeStyle = T.pick; g.lineWidth = 1.5; g.setLineDash([6, 4]); g.beginPath(); g.moveTo(...p.iline[0]); g.lineTo(...p.iline[1]); g.stroke(); g.restore(); }
 }
 function hScale(g, T, w, h, title, cols, label) {
@@ -3495,7 +3495,7 @@ function wire(p) {
   const cv = p.cv; let drag = null, lastMid = 0;
   const local = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
   cv.addEventListener("pointerdown", e => {
-    hideMenus(); cv.setPointerCapture(e.pointerId);
+    hideMenus(); cv.setPointerCapture(e.pointerId); snapHover = null;
     const n = panes.indexOf(p); if (active !== n) { active = n; syncTools(); draw(); }
     const [x, y] = local(e);
     let act;
@@ -3508,7 +3508,7 @@ function wire(p) {
   cv.addEventListener("pointermove", e => {
     const [x, y] = local(e);
     showCoords(p, x, y);
-    if (!drag) { if (tool.startsWith("wp:")) wpPickMove(p, x, y); else if (tool.startsWith("d:")) drawMove(p, x, y); else scheduleHover(p, x, y, e.clientX, e.clientY); return; }
+    if (!drag) { if (tool.startsWith("wp:")) wpPickMove(p, x, y); else if (tool.startsWith("d:")) drawMove(p, x, y); else { snapHoverMove(p, x, y); scheduleHover(p, x, y, e.clientX, e.clientY); } return; }
     const dx = x - drag.x, dy = y - drag.y;
     if (Math.abs(x - drag.x0) + Math.abs(y - drag.y0) > (drag.button === 2 ? 6 : 3)) drag.moved = true;
     if (!drag.moved) return;
@@ -3555,7 +3555,7 @@ function wire(p) {
     }
   });
   cv.addEventListener("dblclick", e => { const [x, y] = local(e); if (tool.startsWith("measure:")) { if (etv.measure && etv.measure.kind === "area" && etv.measure.pts.length > 3) { etv.measure.pts.pop(); etvMeasureClick(p, x, y, true); } return; } if (tool === "walk") return; if (tool.startsWith("d:")) { if (drawKind() === "floor") drawClick(p, x, y, true); return; } const {j, id} = pickAt(p, x, y, 5); if (j) return jointInfo(j); if (id) infoWindow(id); });
-  cv.addEventListener("pointerleave", () => { $("coords").textContent = ""; hideTip(); if (hover) { hover = 0; draw(); } });
+  cv.addEventListener("pointerleave", () => { $("coords").textContent = ""; hideTip(); if (hover) { hover = 0; draw(); } if (snapHover) { snapHover = null; draw(); } });
   cv.addEventListener("contextmenu", e => e.preventDefault());
   cv.addEventListener("auxclick", e => e.preventDefault());
   cv.addEventListener("wheel", e => {
@@ -28402,6 +28402,23 @@ function snapBoth(hit, cands) {
   const at = c => c.q.every((v, i) => Math.abs(v - hit.q[i]) < 1e-6);
   const grid = hit.kind === "grid" ? hit : cands.find(c => c.kind === "grid" && at(c)), joint = hit.kind === "joint" ? hit : cands.find(c => c.kind === "joint" && at(c));
   return grid && joint ? {q: hit.q, what: "Joint and " + grid.what, kind: "joint"} : hit;
+}
+// With no drawing command on, the pointer still finds its snap and the view marks it, as ETABS does whenever its snap
+// options are on (a click still selects). In the Modeler's plan, elevation and 3-D views; not while measuring or walking.
+let snapHover = null;
+function snapHoverMove(p, x, y) {
+  const was = snapHover; snapHover = null;
+  if (window.cpmLive && p.M && !tool.startsWith("measure:") && tool !== "walk") {
+    const s = p.mode === "plan" ? snapAt(p, x, y) : elevDraws(p) ? elevSnap(p, x, y) : p.mode === "3d" && program === "etabs" ? snap3d(p, x, y) : null;
+    if (s && s.what) snapHover = {p, snap: s};
+  }
+  const key = h => h ? h.snap.what + "@" + h.snap.q.join(",") : "";
+  if (key(was) !== key(snapHover) || (was && snapHover && was.p !== snapHover.p)) draw();
+}
+function snapHoverDraw(p, g, M) {
+  const h = snapHover; if (!h || h.p !== p || drawing() || tool.startsWith("wp:")) return;
+  const q = h.snap.q, s = M.to(q.length > 2 ? q : [q[0], q[1], p.mode === "plan" ? (elevationOf(p.story) ?? 0) : 0]);
+  if (s[3]) snapMark(g, s, h.snap, true);
 }
 // The snap under the pointer, marked as ETABS marks it: a cross at a grid point, a box round a joint (or the first
 // point, which closes a floor), a diamond at any other snap, in cyan, with its name in green; a grey box where nothing
