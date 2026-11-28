@@ -323,6 +323,11 @@ public static class RunLog
         // A line saying a problem was NOT found is ordinary ("NUMBER OF WARNINGS = 0", "0 ERRORS").
         if (Regex.IsMatch(up, @"(WARNINGS?|ERRORS?)\s*(=|:)\s*0\b") || Regex.IsMatch(up, @"\b0\s+(WARNINGS?|ERRORS?)\b") || up.Contains("NO WARNINGS") || up.Contains("NO ERRORS")
             || up.Contains("TOLERANCE") || up.Contains("EQUILIBRIUM ERROR")) return null;
+        // ETABS's own stability check says what it looks for, then that it found none (Ahmed's real model, 2026-11-28: a clean
+        // run was reported as a mechanism from "NUMBER OF NEGATIVE STIFFNESS EIGENVALUES SHOULD BE ZERO FOR STABILITY" and
+        // "NUMBER OF NEGATIVE EIGENVALUES = 0, OK."). A count of modes found is said by ModesShort, against the count sought.
+        if (up.Contains("SHOULD BE ZERO") || up.Contains("FURTHER CHECKS SHOULD BE") || up.Contains("SUCH AS REVIEWING EIGEN")
+            || Regex.IsMatch(up, @"=\s*0\s*,\s*OK\b") || Regex.IsMatch(up, @"MODES\s+(FOUND|SOUGHT)\s*=\s*\d+")) return null;
         return Messages.FirstOrDefault(k => k.Words.Any(w => up.Contains(w, StringComparison.Ordinal)));
     }
 
@@ -347,6 +352,22 @@ public static class RunLog
         return found;
     }
 
+    private static readonly Regex Sought = new(@"MAXIMUM\s+NUMBER\s+OF\s+(?:RITZ\s+|EIGEN\s+)?MODES\s+SOUGHT\s*=\s*(\d+)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex Found = new(@"NUMBER\s+OF\s+(?:RITZ\s+|EIGEN\s+)?MODES\s+FOUND\s*=\s*(\d+)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    /// <summary>The modal case's own lines when it found fewer modes than it sought; null when it found them all.</summary>
+    public static string? ModesShort(IReadOnlyList<string> lines)
+    {
+        int? sought = null;
+        foreach (var line in lines)
+        {
+            if (Sought.Match(line) is { Success: true } s) sought = int.Parse(s.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+            else if (Found.Match(line) is { Success: true } f && sought is { } want && int.Parse(f.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) is var got && got < want)
+                return $"{line.Trim()} (sought {want})";
+        }
+        return null;
+    }
+
     /// <summary>
     /// The trouble the log names: each known kind once, with the program's own lines (up to 6 a kind) and the objects they name.
     /// </summary>
@@ -363,6 +384,12 @@ public static class RunLog
             for (var j = i + 1; j < Math.Min(lines.Count, i + 6) && lines[j].Trim() is { Length: > 0 } next && Kind(next) is null && next.TrimStart().StartsWith('-'); j++) said += " " + next.Trim();
             if (e.Lines.Count < 6 && !e.Lines.Contains(said)) e.Lines.Add(said);
             foreach (var o in Objects(line)) if (!e.Objects.Contains(o) && e.Objects.Count < 200) e.Objects.Add(o);
+        }
+        if (ModesShort(lines) is { } shortSaid)
+        {
+            var k = Messages.First(m => m.Key == "modes");
+            if (!byKind.TryGetValue(k.Key, out var e)) byKind[k.Key] = e = (k, [], []);
+            if (!e.Lines.Contains(shortSaid)) e.Lines.Add(shortSaid);
         }
         // A specific kind makes the general "error"/"warning" of the same lines redundant.
         return new JsonArray(byKind.Values

@@ -50,6 +50,29 @@ static class RunMonitorTests
             Check(RunLog.Trouble(Unstable.Where(l => !l.Contains("WARNING", StringComparison.Ordinal) && !l.TrimStart().StartsWith('-') && !l.Contains("CHECK THE MODEL", StringComparison.Ordinal)).ToList()).Count == 0, "a clean log has trouble");
         });
 
+        yield return ("run monitor: ETABS's own stability check and a modal case that found every mode are not trouble (Ahmed's real model, 2026-11-28)", () =>
+        {
+            string[] clean =
+            [
+                " BASIC STABILITY CHECK FOR LINEAR LOAD CASES:",
+                "    NUMBER OF NEGATIVE STIFFNESS EIGENVALUES SHOULD BE ZERO FOR STABILITY.",
+                "    (NOTE: FURTHER CHECKS SHOULD BE CONSIDERED AS DEEMED NECESSARY,",
+                "     SUCH AS REVIEWING EIGEN MODES FOR MECHANISMS AND RIGID-BODY MOTION)",
+                "    NUMBER OF NEGATIVE EIGENVALUES         =           0,  OK.",
+                "    NUMBER FOUND AT FINAL CONVERGED STATE  =           0,  OK.",
+                " MAXIMUM NUMBER OF RITZ MODES SOUGHT       =          30",
+                " MINIMUM NUMBER OF RITZ MODES SOUGHT       =           1",
+                " NUMBER OF RITZ MODES FOUND                =          30",
+                " A N A L Y S I S   C O M P L E T E                          2026/11/28  22:18:17",
+            ];
+            Check(RunLog.Trouble(clean).Count == 0, "a clean run has trouble: " + RunLog.Trouble(clean).ToJsonString());
+            var fewer = clean.Select(l => l.Replace("FOUND                =          30", "FOUND                =          12")).ToList();
+            var t = RunLog.Trouble(fewer);
+            Check(t.Count == 1 && t[0]!["kind"]!.GetValue<string>() == "modes" && t[0]!["said"]![0]!.GetValue<string>().Contains("sought 30"), "fewer modes than sought is said: " + t.ToJsonString());
+            var negative = clean.Select(l => l.Replace("=           0,  OK.", "=           2")).ToList();
+            Check(RunLog.Trouble(negative).Any(x => x!["kind"]!.GetValue<string>() == "mechanism"), "negative eigenvalues found are still a mechanism");
+        });
+
         yield return ("run monitor: the case the solver is on, one count per case, and the steps with their times", () =>
         {
             Check(RunLog.CaseOf("     CASE: DEAD") == "DEAD" && RunLog.CaseOf("  ITERATING FOR CASE PDELTA") == "PDELTA" && RunLog.CaseOf(" LINEAR STATIC CASES") is null, "case lines are not read");
