@@ -58,6 +58,11 @@ public sealed class StructuralModel
     /// <summary>What the program's model held that its text file does not carry, as rows of the program's own tables,
     /// put in after the text file every time the model goes into that program (<see cref="CarriedTables"/>). Null when nothing is.</summary>
     public CarriedTables? Carried { get; set; }
+    /// <summary>The program's own model file (an ETABS .edb) this model was opened from, as it was then, and the model's
+    /// stamp at that moment (<see cref="ModelFile.Stamp"/>). While the model is unchanged, its run in the program starts
+    /// from a copy of that file, which keeps the analysis mesh the program saved in it: built from a text file, the mesh
+    /// of Ahmed's real model took ETABS 12.5 minutes (2026-11-28). Null for a model not opened from a program's file.</summary>
+    public OpenedFromFile? OpenedFrom { get; set; }
     /// <summary>The Modeler's work planes, to draw on in its 3-D view (Define > Work Planes). Kept in the Modeler's
     /// own file only: the programs' text files have no place for them. Null until one is defined.</summary>
     public List<WorkPlane>? WorkPlanes { get; set; }
@@ -315,6 +320,15 @@ public sealed class RawSection
     /// <summary>The heading of the section before it in the file it came from ("" for the first), to put it back in place.</summary>
     public string After { get; set; } = "";
     public List<string> Lines { get; set; } = [];
+}
+
+/// <summary>The program's own model file a model was opened from: where it is, when it was last written, and the
+/// model's stamp when it was read (see <see cref="StructuralModel.OpenedFrom"/>).</summary>
+public sealed class OpenedFromFile
+{
+    public string Path { get; set; } = "";
+    public DateTime WrittenUtc { get; set; }
+    public string Stamp { get; set; } = "";
 }
 
 /// <summary>The program file a model was opened from, kept packed (gzip, base64): the original tables, and the

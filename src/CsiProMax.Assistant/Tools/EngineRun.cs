@@ -244,7 +244,23 @@ public static class EngineRun
             var meshed = copyName is null || stamp is null ? null : MeshedCopy(folder, copyName, stamp, ScratchProgram.ModelExtension(program));
             if (copyName is not null) foreach (var line in ClearCopy(folder, copyName, meshed is null ? null : [meshed, MeshStampFile(folder, copyName)])) lock (Gate) Lines.Add(line);
             if (meshed is not null) Say($"Opening the copy an earlier run of this same model left in {program.Name}, with its mesh already built ({Path.GetFileName(meshed)})");
+            // A model opened from the engineer's own .EDB and not changed since: the run starts from a copy of that file,
+            // with the mesh ETABS saved in it (Ahmed 2026-11-28: "if the mesh is created why it is not saved").
+            if (meshed is null && copyName is not null && SourceToRunFrom(_model!.Model, program) is { } source
+                && SeedCopy(source, Path.Combine(folder, copyName + ScratchProgram.ModelExtension(program))) is { } seeded)
+            {
+                meshed = seeded;
+                Say($"The model is as it was opened from {Path.GetFileName(source)}, so {program.Name} starts from a copy of that file, with the mesh it saved");
+            }
             window = meshed is not null ? ScratchProgram.Start(program, ctx, meshed, asIs: true, name: copyName) : ScratchProgram.Start(program, ctx, file, asIs: !mustAnalyse, name: copyName);
+            if (window is null && meshed is not null && copyName is not null && !Cancelled())
+            {
+                // The kept or seeded file would not open (an .EDB of a newer ETABS, say): the text file goes in, as before.
+                lock (Gate) Lines.Add($"{program.Name} could not open {Path.GetFileName(meshed)}, so the model goes in from its text file and the mesh is built again.");
+                meshed = null;
+                foreach (var line in ClearCopy(folder, copyName)) lock (Gate) Lines.Add(line);
+                window = ScratchProgram.Start(program, ctx, file, asIs: false, name: copyName);
+            }
             if (window is null)
             {
                 // A file the program rejected is the headline, in its own words (Ahmed's real model, 2026-11-27: the report
@@ -785,6 +801,34 @@ public static class EngineRun
                 File.WriteAllText(MeshStampFile(folder, copyName), stamp);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
+    /// <summary>
+    /// The engineer's own model file (an .edb) this model was opened from, when the model has not changed since and the
+    /// file is still as it was then; null otherwise. Only the program's own kind of file is ever taken.
+    /// </summary>
+    internal static string? SourceToRunFrom(StructuralModel model, CsiProgram program)
+    {
+        if (model.OpenedFrom is not { Path.Length: > 0 } from) return null;
+        try
+        {
+            if (!File.Exists(from.Path) || !Path.GetExtension(from.Path).Equals(ScratchProgram.ModelExtension(program), StringComparison.OrdinalIgnoreCase)) return null;
+            if (Math.Abs((File.GetLastWriteTimeUtc(from.Path) - from.WrittenUtc.ToUniversalTime()).TotalSeconds) > 2) return null;
+            return ModelFile.Stamp(model) == from.Stamp ? from.Path : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or JsonException) { return null; }
+    }
+
+    /// <summary>Copies the engineer's file to the run copy's name (the engineer's file is only read); null when it cannot.</summary>
+    internal static string? SeedCopy(string source, string copy)
+    {
+        try
+        {
+            File.Copy(source, copy, overwrite: true);
+            File.SetAttributes(copy, FileAttributes.Normal);
+            return copy;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }
 
     /// <summary>The pack and its Viewer page: beside the model's own file, named after it; in the run folder for a model never saved.</summary>

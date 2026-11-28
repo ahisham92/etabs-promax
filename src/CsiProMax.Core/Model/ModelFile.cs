@@ -86,6 +86,22 @@ public static class ModelFile
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { return null; }
     }
 
+    /// <summary>
+    /// A stamp of the model as the file holds it (SHA-256 of its JSON once read back, so a model in memory and the same
+    /// model saved and opened again give the same stamp), leaving out <see cref="StructuralModel.OpenedFrom"/> itself.
+    /// </summary>
+    public static string Stamp(StructuralModel model)
+    {
+        var was = model.OpenedFrom;
+        model.OpenedFrom = null;
+        try
+        {
+            var json = ToJson(FromJson(ToJson(model)));
+            return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(json)));
+        }
+        finally { model.OpenedFrom = was; }
+    }
+
     public static StructuralModel FromJson(string json)
     {
         var envelope = JsonSerializer.Deserialize<Envelope>(json, Options);
