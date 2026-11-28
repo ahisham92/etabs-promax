@@ -291,6 +291,8 @@ public static class EngineRun
             // Minimised on the taskbar, not hidden through the API: Ahmed's own visible ETABS starts the analysis of his
             // real model in about 3 minutes, the hidden copy took over 20 (0.4.77 and 0.4.79, 2026-11-28).
             if (window is ScratchProgram sp) Say(sp.Minimise() ? $"{program.Name} is running minimised on the taskbar" : $"{program.Name} is running (it could not be minimised)");
+            // Minimised, Windows 11 would slow it to about half speed (efficiency mode); it and its solver are told not to.
+            if (window is ScratchProgram fast) FullSpeedLines(fast.ProcessId);
             mon.End("start", "done", $"{program.Name} opened {Path.GetFileName(mon.ModelFile)}");
             if (Cancelled()) return;
             ctx.Link = window.Link;
@@ -583,6 +585,13 @@ public static class EngineRun
     internal const int LookEvery = 3;
     private static int _looks = -1;
 
+    /// <summary>Tells the run's program and the processes it started not to be slowed by Windows, and says which, once each.</summary>
+    private static void FullSpeedLines(int processId)
+    {
+        var told = CsiProMax.Assistant.Field.FullSpeed.Tree(processId);
+        if (told.Count > 0) lock (Gate) Lines.Add($"Running at full speed, not slowed by Windows while in the background: {string.Join(", ", told)}.");
+    }
+
     private static void Watch(RunMonitor mon, LogTail tail)
     {
         // One look at a time: a look held by a slow window must not pile up behind the timer.
@@ -594,6 +603,8 @@ public static class EngineRun
             lock (Gate) window = _window;
             Notices(mon, window);
             if (window is not ScratchProgram sp) { mon.Wait(""); return; }
+            // The solver is a process of its own, started when the analysis starts: it is told to run at full speed as it appears.
+            FullSpeedLines(sp.ProcessId);
             // The program's windows are looked at every few seconds, not every second: each look is answered on the
             // program's own thread, which is busy building and running the analysis (0.4.77, Ahmed's real model).
             if (++_looks % LookEvery != 0) return;

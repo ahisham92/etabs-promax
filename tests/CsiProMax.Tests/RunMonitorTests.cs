@@ -319,6 +319,18 @@ static class RunMonitorTests
             }
             finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
         });
+        yield return ("run speed: the run's program and every process below it (its solver) are told not to be slowed by Windows (Ahmed's real model, 2026-11-28: every stage about twice as slow minimised)", () =>
+        {
+            var tree = new List<(int Id, int Parent)> { (10, 1), (20, 10), (30, 20), (40, 99), (50, 10), (10, 10) };
+            var below = CsiProMax.Assistant.Field.FullSpeed.Descendants(10, tree);
+            Check(below.OrderBy(x => x).SequenceEqual([20, 30, 50]), "children and grandchildren, nothing else: " + string.Join(",", below));
+            Check(CsiProMax.Assistant.Field.FullSpeed.Descendants(40, tree).Count == 0, "no children");
+            var (control, state) = CsiProMax.Assistant.Field.FullSpeed.Settings;
+            Check((control & 0x1) != 0 && state == 0, "speed throttling taken in hand and turned off, not left to Windows");
+            Check(CsiProMax.Assistant.Field.FullSpeed.Tree(0).Count == 0, "no process, nothing told");
+            var engine = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Tools/EngineRun.cs"));
+            Check(System.Text.RegularExpressions.Regex.Matches(engine, "FullSpeedLines\\(").Count >= 3, "told at the start and as each new process appears");
+        });
         yield return ("run window: the program's status bar is shown and counts as hearing from it, before any log (Ahmed's real model, 2026-11-28)", () =>
         {
             var at = new DateTime(2026, 11, 28, 12, 0, 0);
