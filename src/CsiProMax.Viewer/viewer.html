@@ -3655,6 +3655,8 @@ const mag = inner => `<circle cx="6.5" cy="6.5" r="4.4" fill="#fff" stroke="${in
 const txt = (s, c, size) => `<text x="8" y="12.2" font-size="${size || 10.4}" text-anchor="middle" fill="${c || "#3d4a7a"}" stroke="none" font-family="Segoe UI, Arial, sans-serif" font-weight="600">${s}</text>`;
 const dashBox = inner => `<rect x="1.5" y="1.5" width="13" height="13" fill="none" stroke="${ink}" stroke-dasharray="2.2 1.4"/>${inner}<circle cx="8" cy="8" r="1.6" fill="${red}" stroke="none"/>`;
 const pointer = (x, y, c) => `<path d="M${x} ${y}l0 8.5 2-2 1.6 3.2 1.3-.6-1.6-3.1 2.9-.2z" fill="${c || "#4c5a78"}" stroke="${ink}" stroke-width=".6"/>`;
+// The small arrow on ETABS's snap buttons.
+const snapTip = `<path d="M15.6 9.2v4.4l-2.6-2.2z" fill="#4c5a78"/>`;
 const EI = {
   new: `<path d="M3.5 1.5h6l3 3v10h-9z" fill="#fff" stroke="#4a4a4a"/><path d="M9.5 1.5v3h3" fill="none" stroke="#4a4a4a"/>`,
   open: `<path d="M2 4.5l6-3 6 3-6 3z" fill="#9fb0cf" stroke="${navy}" stroke-width=".8"/><path d="M2 4.5v6.5l6 3.5V7.5z" fill="#3e5482" stroke="${navy}" stroke-width=".8"/><path d="M8 7.5l6-3V11l-6 3.5z" fill="#6a80ad" stroke="${navy}" stroke-width=".8"/>`,
@@ -3716,6 +3718,13 @@ const EI = {
   sall: `<text x="0" y="14.5" font-size="8.5" fill="#3d4a7a" stroke="none" font-family="Segoe UI, Arial, sans-serif" font-weight="600">all</text>${pointer(9.5, 1.2, "#4c5a78")}`,
   sps: `<text x="0" y="14.5" font-size="8.5" fill="#3d4a7a" stroke="none" font-family="Segoe UI, Arial, sans-serif" font-weight="600">ps</text>${pointer(9.5, 1.2, "#4c5a78")}`,
   sclr: `<text x="0" y="14.5" font-size="8.5" fill="#3d4a7a" stroke="none" font-family="Segoe UI, Arial, sans-serif" font-weight="600">clr</text>${pointer(9.5, 1.2, "#4c5a78")}`,
+  // ETABS's snap buttons, at the foot of the strip.
+  snpt: `<path d="M6 1.5v12M.5 7.5h11" stroke="#8d8d8d" stroke-width="1.1"/><circle cx="6" cy="7.5" r="1.9" fill="#fff" stroke="${navy}" stroke-width="1.1"/><circle cx="11" cy="3" r="1.3" fill="#fff" stroke="${navy}"/>${snapTip}`,
+  snends: `<path d="M2 13.5l10-10" stroke="#8d8d8d" stroke-width="1.1"/><circle cx="2.6" cy="12.9" r="1.5" fill="#fff" stroke="${navy}"/><circle cx="7" cy="8.5" r="1.5" fill="#fff" stroke="${navy}"/><circle cx="11.4" cy="4.1" r="1.5" fill="#fff" stroke="${navy}"/>${snapTip}`,
+  snline: `<path d="M1.5 2l10.5 12" stroke="#8d8d8d" stroke-width="1.1"/><rect x="3.4" y="3.6" width="3.4" height="3.4" fill="#fff" stroke="${navy}"/>${snapTip}`,
+  sninter: `<path d="M1.5 2.5l10 10M11.5 2.5l-10 10" stroke="#8d8d8d" stroke-width="1.1"/><rect x="4.8" y="5.8" width="3.4" height="3.4" fill="#fff" stroke="${navy}"/>${snapTip}`,
+  snperp: `<path d="M6.5 1.5v12M1 13.5h11" stroke="#8d8d8d" stroke-width="1.1"/><path d="M6.5 10h3.5v3.5" fill="none" stroke="${navy}" stroke-width="1.1"/>${snapTip}`,
+  snfine: `<path d="${[2, 5, 8, 11, 14].flatMap(y => [1.5, 4.5, 7.5, 10.5].map(x => `M${x} ${y}h.1`)).join("")}" stroke="#8d97ad" stroke-width="1.5" stroke-linecap="round"/><rect x="5.8" y="6.3" width="3.4" height="3.4" fill="#fff" stroke="${navy}"/>${snapTip}`,
   sint: `<path d="M1.5 13.5l9-9" stroke="${navy}" stroke-width="1.4"/><path d="M2 3h.1M4.5 3h.1M2 5.5h.1M2 8h.1M7 11h.1M9.5 11h.1M12 11h.1M12 13.5h.1M9.5 13.5h.1" stroke="#8d97ad" stroke-width="1.6" stroke-linecap="round"/>${pointer(9.5, 1.2, "#4c5a78")}`,
 };
 const eicon = k => `<svg viewBox="0 0 16 16">${EI[k] || I[k] || ""}</svg>`;
@@ -3740,7 +3749,9 @@ function buildBars() {
       ["dfloor", "Draw Floor/Wall (click corners)", "d:floor"], ["drect", "Draw Rectangular Floor/Wall (two corners)", "d:rect"], ["dqfloor", "Quick Draw Floor/Wall (click in a bay)", "d:qfloor"], ["dcirc", "Draw Circular Floor (click the centre, then a point on the edge)", "d:circ"], 0,
       ["dwallL", "Draw Walls (click start and end)", "d:wall"], ["dqwall", "Quick Draw Walls (click a grid line)", "d:qwall"], 0,
       ["djoint", "Draw Joints (click a point)", "d:joint"], 0, ["dgrid", "Edit Grid Data", "dlg:grids"]] : []),
-    "grow", ["sall", "Select All (Ctrl+A)", "selAll"], ["sps", "Get Previous Selection", "selPrev"], ["sclr", "Clear Selection (Esc)", "selNone"], ["sint", "Select Using Intersecting Line (drag a line across the objects)", "t:iline"]];
+    "grow", ["sall", "Select All (Ctrl+A)", "selAll"], ["sps", "Get Previous Selection", "selPrev"], ["sclr", "Clear Selection (Esc)", "selNone"], ["sint", "Select Using Intersecting Line (drag a line across the objects)", "t:iline"],
+    ...(live ? [0, ["snpt", "Snap to Joints and Grid Intersections", "snap:pt"], ["snends", "Snap to Line Ends and Midpoints", "snap:ends"], ["snline", "Snap to Lines and Edges", "snap:lines"],
+      ["sninter", "Snap to Intersections", "snap:inter"], ["snperp", "Snap to Perpendicular Projections", "snap:perp"], ["snfine", "Snap to Fine Grid", "snap:fine"]] : [])];
   const html = list => list.map(b => b === "grow" ? `<span class="grow"></span>` : !b ? `<span class="sep"></span>`
     : `<button class="ib${b[4] ? " ddb" : ""}" ${b[2] ? `data-act="${b[2]}"` : ""} ${typeof b[4] === "string" ? `data-dd="${b[4]}"` : ""} ${b[3] ? `data-res="${b[3]}"` : ""} ${b[5] || !b[2] ? "disabled" : ""} title="${esc(b[1])}">${eicon(b[0])}</button>`).join("");
   $("icons").innerHTML = html(bar); $("strip").innerHTML = html(strip);
@@ -3778,6 +3789,7 @@ function syncTools() {
   on('[data-act="bg"]', bg === "black");
   on('[data-act="plot"]', p.mode === "plot");
   on('[data-act="tables"]', !$("dock").hidden);
+  for (const [k, keys] of Object.entries(snapBtns)) on(`[data-act="snap:${k}"]`, keys.every(o => snapOpt[o]));
   document.querySelectorAll("[data-lay]").forEach(b => b.classList.toggle("on", +b.dataset.lay === layout));
   const plan = p.mode === "plan", elev = p.mode === "elev";
   $("story").disabled = !plan || !stories.length; $("line").disabled = !elev || !allLines().length;
@@ -3850,6 +3862,7 @@ function act(name) {
     if (k === "extrude" || k === "sections") { geometryDirty = true; geometryStamp++; } if (k === "fill") hiddenVersion++; if (k === "explorer") $("explorer").hidden = !opt.explorer; if (k === "side") $("right").hidden = !opt.side; syncTools(); return draw(); }
   if (name.startsWith("m:")) return modelAct(name.slice(2));
   if (name.startsWith("eto:")) return etoAct(name.slice(4));
+  if (name.startsWith("snap:")) return snapToggle(name.slice(5));
   if (name === "u:consistent") return consistentUnits();
   if (name === "u:form") return unitsForm();
   if (name.startsWith("u:set:")) return setDispUnits(unitDefaults[name.slice(6)] || null);
@@ -28371,6 +28384,38 @@ const snapDef = {joints: true, ends: true, grid: true, lines: true, edges: true,
   incIn: false, lenIn: "", incMm: false, lenMm: "", incDeg: false, deg: "", fineM: 0.3048, nudgeM: 0.3048, selTol: 3, snapTol: 12, scale: false, follow: false};
 let snapOpt = {...snapDef};
 try { Object.assign(snapOpt, JSON.parse(localStorage.getItem("cpm-snap") || "{}")); } catch (e) {}
+// The left strip's snap buttons, as ETABS's: each turns its Snap Options items on or off together, and shows pressed
+// while they are all on. An open Snap Options form follows.
+const snapBtns = {pt: ["joints", "grid"], ends: ["ends"], lines: ["lines", "edges"], inter: ["inter"], perp: ["perp"], fine: ["fine"]};
+const snapNames = {pt: "Joints and Grid Intersections", ends: "Line Ends and Midpoints", lines: "Lines and Edges", inter: "Intersections", perp: "Perpendicular Projections", fine: "Fine Grid"};
+function snapToggle(k) {
+  const keys = snapBtns[k]; if (!keys) return;
+  const on = !keys.every(o => snapOpt[o]);
+  for (const o of keys) { snapOpt[o] = on; document.querySelectorAll(`.dlg input[data-s="${o}"]`).forEach(c => c.checked = on); }
+  try { localStorage.setItem("cpm-snap", JSON.stringify(snapOpt)); } catch (e) {}
+  syncTools(); $("hint").textContent = `Snap to ${snapNames[k]}: ${on ? "on" : "off"}.`; draw();
+}
+// ETABS's names: a grid point by its X grid line, its Y grid line and its story; a joint on a grid intersection is both.
+const gridPointName = (gx, gy, story) => `Grid Point ${gx.label} ${gy.label}${story ? " " + story : ""}`;
+function snapBoth(hit, cands) {
+  if (hit.kind !== "joint" && hit.kind !== "grid") return hit;
+  const at = c => c.q.every((v, i) => Math.abs(v - hit.q[i]) < 1e-6);
+  const grid = hit.kind === "grid" ? hit : cands.find(c => c.kind === "grid" && at(c)), joint = hit.kind === "joint" ? hit : cands.find(c => c.kind === "joint" && at(c));
+  return grid && joint ? {q: hit.q, what: "Joint and " + grid.what, kind: "joint"} : hit;
+}
+// The snap under the pointer, marked as ETABS marks it: a cross at a grid point, a box round a joint (or the first
+// point, which closes a floor), a diamond at any other snap, in cyan, with its name in green; a grey box where nothing
+// snaps.
+function snapMark(g, s, snap, named) {
+  const dark = bg === "black", kind = snap.kind || (snap.what ? "other" : "");
+  g.save(); g.setLineDash([]); g.lineWidth = 1.5; g.strokeStyle = !kind ? "#9aa6ad" : dark ? "#27d8ff" : "#0b97b8"; g.beginPath();
+  if (kind === "grid") { g.moveTo(s[0] - 7, s[1]); g.lineTo(s[0] + 7, s[1]); g.moveTo(s[0], s[1] - 7); g.lineTo(s[0], s[1] + 7); }
+  else if (kind === "other") { g.moveTo(s[0], s[1] - 6); g.lineTo(s[0] + 6, s[1]); g.lineTo(s[0], s[1] + 6); g.lineTo(s[0] - 6, s[1]); g.closePath(); }
+  else g.rect(s[0] - 6, s[1] - 6, 12, 12);
+  g.stroke();
+  if (named && snap.what) { g.font = "12px Segoe UI, sans-serif"; g.fillStyle = dark ? "#3ee06a" : "#178a34"; g.textAlign = "left"; g.textBaseline = "bottom"; g.fillText(snap.what, s[0] + 10, s[1] - 7); }
+  g.restore();
+}
 // A length in the model's unit (a metre is lenK[unit] of them), and back.
 const perM = () => lenK[String(modelU().length).toLowerCase()] || 1;
 // The frames and shell edges a plan shows at its story's level, as lines in plan.
@@ -28398,14 +28443,14 @@ function snapAt(p, x, y) {
   const z = elevationOf(p.story) ?? 0, raw = M.back(x, y), tolPx = Math.max(2, +snapOpt.snapTol || 12), lineTol = Math.max(2, tolPx * 2 / 3);
   const px = q => { const s = M.to([q[0], q[1], z]); return Math.hypot(s[0] - x, s[1] - y); };
   const nearest = (list, within) => { let best = null, bd = within; for (const c of list) { const d = px(c.q); if (d < bd) { bd = d; best = c; } } return best; };
-  const exact = c => c && {q: c.q.slice(), what: c.what}, round = c => c && {q: c.q.map(v => Math.round(v * 1000) / 1000), what: c.what};
+  const exact = c => c && {q: c.q.slice(), what: c.what, kind: c.kind}, round = c => c && {q: c.q.map(v => Math.round(v * 1000) / 1000), what: c.what, kind: c.kind};
   const last = hm.chain.length ? hm.chain[hm.chain.length - 1] : null;
   // Joints and grid intersections (and the first point, which closes a floor).
   const pts = [];
-  if (snapOpt.grid) for (const gx of grids.X) for (const gy of grids.Y) pts.push({q: [gx.at, gy.at], what: `grid ${gx.label}-${gy.label}`});
-  if (snapOpt.joints) for (const pt of points) if (Math.abs(pt[3] - z) < 1e-6) pts.push({q: [pt[1], pt[2]], what: "joint"});
-  if (hm.chain.length) pts.push({q: hm.chain[0], what: "first point"});
-  let hit = nearest(pts, tolPx); if (hit) return exact(hit);
+  if (snapOpt.grid) for (const gx of grids.X) for (const gy of grids.Y) pts.push({q: [gx.at, gy.at], what: gridPointName(gx, gy, p.story), kind: "grid"});
+  if (snapOpt.joints) for (const pt of points) if (Math.abs(pt[3] - z) < 1e-6) pts.push({q: [pt[1], pt[2]], what: "Joint", kind: "joint"});
+  if (hm.chain.length) pts.push({q: hm.chain[0], what: "First Point", kind: "first"});
+  let hit = nearest(pts, tolPx); if (hit) return exact(snapBoth(hit, pts));
   const segs = snapOpt.ends || snapOpt.inter || snapOpt.perp || snapOpt.lines || snapOpt.edges || snapOpt.ext ? snapSegs(p, z) : [];
   const segPx = sg => segDist(x, y, M.to([sg.a[0], sg.a[1], z]), M.to([sg.b[0], sg.b[1], z]));
   const kinds = sg => sg.edge ? snapOpt.edges : snapOpt.lines;
@@ -29005,8 +29050,7 @@ function drawPreview(p, g, M) {
   if (next) {
     const s = to(next);
     if (s[3]) {
-      g.setLineDash([]); g.lineWidth = 1.5; g.strokeStyle = h.snap.what ? "#ffd83c" : "#9aa6ad"; g.strokeRect(s[0] - 5, s[1] - 5, 10, 10);
-      if (h.snap.what && (h.p || a) === p) { g.font = "11px Segoe UI, sans-serif"; g.fillStyle = "#ffd83c"; g.textAlign = "left"; g.textBaseline = "bottom"; g.fillText(h.snap.what, s[0] + 8, s[1] - 6); }
+      snapMark(g, s, h.snap, (h.p || a) === p);
     }
   }
   g.restore();
@@ -29122,32 +29166,96 @@ function onWorkPlane(w, q, tol) {
 // the candidates a view can show (a plan's story, an elevation's grid line).
 function snap3d(p, x, y, only) {
   const M = p.M; if (!M || !grids.X.length || !grids.Y.length) return null;
-  const w = wpOf(hm.wp), tol = Math.max(1e-6, size * 1e-6), cand = [];
+  const w = wpOf(hm.wp), tol = Math.max(1e-6, size * 1e-6), cand = [], tolPx = Math.max(2, +snapOpt.snapTol || 12);
   const xs = grids.X.map(g => g.at), ys = grids.Y.map(g => g.at), X0 = Math.min(...xs), X1 = Math.max(...xs), Y0 = Math.min(...ys), Y1 = Math.max(...ys);
-  for (const st of stories) {
+  // Joints and grid intersections at every level, as Snap Options has them; on a work plane also where it crosses each
+  // grid line at each level, between the outer crossings.
+  if (snapOpt.grid) for (const st of stories) {
     const z = st.elevation;
-    for (const gx of grids.X) for (const gy of grids.Y) cand.push({q: [gx.at, gy.at, z], what: `${gx.label}-${gy.label}, ${st.name}`});
+    for (const gx of grids.X) for (const gy of grids.Y) cand.push({q: [gx.at, gy.at, z], what: gridPointName(gx, gy, st.name), kind: "grid"});
     if (w) {
-      // Where the plane crosses each grid line at this level, between its outer crossings.
       const n = w.normal, o = w.points[0];
-      if (Math.abs(n[1]) > 1e-9) for (const gx of grids.X) { const t = o[1] - (n[0] * (gx.at - o[0]) + n[2] * (z - o[2])) / n[1]; if (t > Y0 + tol && t < Y1 - tol) cand.push({q: [gx.at, t, z], what: `grid ${gx.label}, ${st.name}`}); }
-      if (Math.abs(n[0]) > 1e-9) for (const gy of grids.Y) { const t = o[0] - (n[1] * (gy.at - o[1]) + n[2] * (z - o[2])) / n[0]; if (t > X0 + tol && t < X1 - tol) cand.push({q: [t, gy.at, z], what: `grid ${gy.label}, ${st.name}`}); }
+      if (Math.abs(n[1]) > 1e-9) for (const gx of grids.X) { const t = o[1] - (n[0] * (gx.at - o[0]) + n[2] * (z - o[2])) / n[1]; if (t > Y0 + tol && t < Y1 - tol) cand.push({q: [gx.at, t, z], what: `Grid Line ${gx.label} ${st.name}`}); }
+      if (Math.abs(n[0]) > 1e-9) for (const gy of grids.Y) { const t = o[0] - (n[1] * (gy.at - o[1]) + n[2] * (z - o[2])) / n[0]; if (t > X0 + tol && t < X1 - tol) cand.push({q: [t, gy.at, z], what: `Grid Line ${gy.label} ${st.name}`}); }
     }
   }
-  for (const pt of points) cand.push({q: [pt[1], pt[2], pt[3]], what: "joint " + pt[0]});
-  if (hm.chain.length && hm.chain[0].length === 3) cand.push({q: hm.chain[0], what: "first point"});
-  let best = null, bd = 14;
+  if (snapOpt.joints) for (const pt of points) cand.push({q: [pt[1], pt[2], pt[3]], what: "Joint", kind: "joint"});
+  if (hm.chain.length && hm.chain[0].length === 3) cand.push({q: hm.chain[0], what: "First Point", kind: "first"});
+  const ok = q => onWorkPlane(w, q, tol * 10) && (!only || only(q));
+  let best = null, bd = tolPx;
   for (const c of cand) {
-    if (!onWorkPlane(w, c.q, tol * 10) || (only && !only(c.q))) continue;
+    if (!ok(c.q)) continue;
     const s = M.to(c.q); if (!s[3]) continue;
     const d = Math.hypot(s[0] - x, s[1] - y);
-    if (d < bd - 0.5 || (best && Math.abs(d - bd) <= 0.5 && s[2] < best.depth)) { bd = Math.min(bd, d); best = {q: c.q, what: c.what, depth: s[2]}; }
+    if (d < bd - 0.5 || (best && Math.abs(d - bd) <= 0.5 && s[2] < best.depth)) { bd = Math.min(bd, d); best = {...c, depth: s[2]}; }
   }
-  if (!best) return null;
-  const st = stories.find(s => Math.abs(s.elevation - best.q[2]) <= tol * 10);
+  const hit = best ? snapBoth(best, cand) : snapLevels(p, x, y, ok, tolPx);
+  if (!hit) return null;
+  const st = stories.find(s => Math.abs(s.elevation - hit.q[2]) <= tol * 10);
   // At the page's own resolution (the model's points come to it with five decimals), so a point drawn on again is
   // the very same point; a sloped plane's points stay on it far closer than the flatness an area is checked to.
-  return {q: best.q.map(wpRound), what: best.what, story: st ? st.name : ""};
+  return {q: hit.q.map(wpRound), what: hit.what, kind: hit.kind, story: st ? st.name : ""};
+}
+// The frames and shell edges lying on a story level, as lines in 3-D (snapSegs gives one plan's).
+function levelSegs(p) {
+  const at = new Set(stories.map(st => st.elevation)), vis = visOf(p), lab = o => o.name.replace(/@.*$/, ""), out = [];
+  for (const f of frames) if (vis[f.id] && f.a[2] === f.b[2] && at.has(f.a[2])) out.push({a: f.a, b: f.b, name: lab(f)});
+  for (const a of areas) {
+    if (!vis[a.id]) continue;
+    for (let i = 0; i < a.pts.length; i++) { const u = a.pts[i], v = a.pts[(i + 1) % a.pts.length]; if (u[2] === v[2] && at.has(u[2])) out.push({a: u, b: v, name: lab(a), edge: true}); }
+  }
+  return out;
+}
+// Snap Options' other snaps in the 3-D view and an elevation, on the story levels they draw at, in ETABS's order: the
+// ends and middles of frames and shell edges (and the middles of grid line spans, so a brace can end at mid-span),
+// where two cross, the foot of the perpendicular from the last point, then points along frames, edges and grid lines.
+// Fine Grid and the increments stay in plan views, where their spacing is.
+function snapLevels(p, x, y, ok, tolPx) {
+  const M = p.M, lineTol = Math.max(2, tolPx * 2 / 3), at = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+  const name = q => { const st = stories.find(v => v.elevation === q[2]); return st ? " " + st.name : ""; };
+  const xs = grids.X.map(g => g.at).sort((a, b) => a - b), ys = grids.Y.map(g => g.at).sort((a, b) => a - b);
+  const scr = q => { const s = M.to(q); return s[3] ? Math.hypot(s[0] - x, s[1] - y) : Infinity; };
+  const segPx = sg => { const a = M.to(sg.a), b = M.to(sg.b); return a[3] && b[3] ? segDist(x, y, a, b) : Infinity; };
+  const nearest = list => { let best = null, bd = tolPx; for (const c of list) { const d = scr(c.q); if (d < bd) { bd = d; best = c; } } return best; };
+  // The point of a line nearest the pointer on the screen, found along the line itself (the view may be in perspective).
+  const along = sg => { let lo = 0, hi = 1; for (let i = 0; i < 40; i++) { const m1 = lo + (hi - lo) / 3, m2 = hi - (hi - lo) / 3; if (scr(at(sg.a, sg.b, m1)) < scr(at(sg.a, sg.b, m2))) hi = m2; else lo = m1; } return at(sg.a, sg.b, (lo + hi) / 2); };
+  const segs = levelSegs(p).filter(sg => ok(sg.a) && ok(sg.b)), near = segs.filter(sg => segPx(sg) <= tolPx * 2);
+  let hit;
+  if (snapOpt.ends) {
+    const list = near.flatMap(sg => [{q: sg.a, what: "end of " + sg.name + name(sg.a)}, {q: sg.b, what: "end of " + sg.name + name(sg.b)}, {q: at(sg.a, sg.b, 0.5), what: "midpoint of " + sg.name + name(sg.a)}]);
+    for (const st of stories) {
+      const z = st.elevation;
+      for (const g of grids.X) for (let i = 0; i + 1 < ys.length; i++) list.push({q: [g.at, (ys[i] + ys[i + 1]) / 2, z], what: "midpoint of Grid Line " + g.label + " " + st.name});
+      for (const g of grids.Y) for (let i = 0; i + 1 < xs.length; i++) list.push({q: [(xs[i] + xs[i + 1]) / 2, g.at, z], what: "midpoint of Grid Line " + g.label + " " + st.name});
+    }
+    hit = nearest(list.filter(c => ok(c.q))); if (hit) return hit;
+  }
+  if (snapOpt.inter) {
+    const cross = [];
+    for (let i = 0; i < near.length; i++) for (let j = i + 1; j < near.length; j++) {
+      const A = near[i], B = near[j]; if ((A.edge && B.edge) || A.a[2] !== B.a[2]) continue;
+      const c = segCross(A, B); if (c) cross.push({q: [c[0], c[1], A.a[2]], what: `intersection of ${A.name} and ${B.name}` + name(A.a)});
+    }
+    hit = nearest(cross); if (hit) return hit;
+  }
+  const under = near.filter(sg => segPx(sg) <= lineTol).sort((a, b) => segPx(a) - segPx(b) + (a.edge - b.edge) * 0.5)[0];
+  const last = hm.chain.length ? hm.chain[hm.chain.length - 1] : null;
+  if (snapOpt.perp && under && last && last.length === 3 && last[2] === under.a[2]) {
+    const f = segFoot(under, last); if (f.t >= 0 && f.t <= 1 && Math.hypot(f.q[0] - last[0], f.q[1] - last[1]) > 1e-9) return {q: [f.q[0], f.q[1], last[2]], what: "perpendicular to " + under.name + name(last)};
+  }
+  if (under && (under.edge ? snapOpt.edges : snapOpt.lines)) { const q = along(under); return {q, what: (under.edge ? "edge of " : "on ") + under.name + name(q)}; }
+  if (snapOpt.lines) {
+    // Grid lines at each level, from their first crossing to their last.
+    const X0 = xs[0], X1 = xs[xs.length - 1], Y0 = ys[0], Y1 = ys[ys.length - 1];
+    let best = null, bd = lineTol;
+    for (const st of stories) {
+      const z = st.elevation;
+      for (const g of grids.X) { const sg = {a: [g.at, Y0, z], b: [g.at, Y1, z], name: "Grid Line " + g.label}, d = segPx(sg); if (d < bd && ok(sg.a) && ok(sg.b)) { bd = d; best = sg; } }
+      for (const g of grids.Y) { const sg = {a: [X0, g.at, z], b: [X1, g.at, z], name: "Grid Line " + g.label}, d = segPx(sg); if (d < bd && ok(sg.a) && ok(sg.b)) { bd = d; best = sg; } }
+    }
+    if (best) { const q = along(best); return {q, what: best.name + name(q)}; }
+  }
+  return null;
 }
 function wpRound(v) { return Math.round(v * 1e5) / 1e5; }
 // A rectangle from two opposite corners. On a work plane its sides run level along the plane and straight up (or
@@ -29310,12 +29418,12 @@ function wpPreview(p, g, M) {
   if (!tool.startsWith("wp:")) return;
   g.save(); g.lineWidth = 1.5; g.strokeStyle = "#ffd83c"; g.fillStyle = "#ffd83c"; g.font = "11px Segoe UI, sans-serif"; g.textBaseline = "bottom";
   for (const q of wpPick.got) if (Array.isArray(q)) { const s = M.to(q); if (s[3]) g.fillRect(s[0] - 4, s[1] - 4, 8, 8); }
-  const h = wpPick.hover; if (h && panes[active] === p) { const s = M.to(h.q); if (s[3]) { g.strokeRect(s[0] - 5, s[1] - 5, 10, 10); g.fillText(h.what, s[0] + 8, s[1] - 6); } }
+  const h = wpPick.hover; if (h && panes[active] === p) { const s = M.to(h.q); if (s[3]) snapMark(g, s, h, true); }
   g.restore();
 }
 function hmDrawHelp() {
-  dialog("Drawing in the Modeler", `<table class="list">${[["Snap", "Clicks snap to grid crossings and joints (12 px), then to grid lines (8 px). The point it snaps to shows a yellow square and its name."],
-    ["In 3-D", "In the 3-D view of an ETABS model, joints, columns, beams, walls, braces and floors are drawn by their points at story levels: grid crossings at every level, and joints. A beam, wall or floor has its points on one story; a brace runs to the next story up."],
+  dialog("Drawing in the Modeler", `<table class="list">${[["Snap", "Clicks snap as Draw > Snap Options and the snap buttons at the foot of the left strip say (ETABS's: Joints and Grid Intersections, Line Ends and Midpoints, Lines and Edges, Intersections, Perpendicular Projections, Fine Grid), in ETABS's order, in plan, elevation and 3-D views. A grid point shows a cyan cross and its name (Grid Point A 1 Story1: its X grid line, its Y grid line, its story), a joint a cyan box (Joint; Joint and Grid Point on a grid intersection), any other snap a cyan diamond."],
+    ["In 3-D", "In the 3-D view of an ETABS model, joints, columns, beams, walls, braces and floors are drawn by their points at story levels: grid points and joints at every level, and Snap Options' other snaps on each level (ends and middles, crossings, perpendiculars, points along frames, edges and grid lines)."],
     ["Work planes", "Define > Engine Extras > Work Planes: a plane by three points, two frames, a frame and a point, or an area. Pick World or a plane in the status bar, next to Units... (or Properties of Object > Work Plane). On a plane, the 3-D view shows it in translucent blue and offers only the points on it, and where it crosses the grid lines. Draw Beam/Column/Brace and Draw Floor/Wall take their points on any story levels, on a plane or in World: a frame is a column, beam or brace by its inclination, an area a floor, wall or ramp, by the two inclinations in Options > Tolerances (1 degree from vertical, 20 from horizontal, by default), each one object across the stories it spans."],
     ["Stories", "One Story draws on the plan's story; All Stories draws the same object on every story (ETABS's All Stories). Pick it in the status bar or in Properties of Object."],
     ["Columns, walls", "A column or wall on a story runs from the story below up to it."], ["Beams, floors", "A beam or floor sits at the story's level."],
