@@ -448,6 +448,10 @@ public static class EngineRun
             using var session = PackSession.Start(window.Link);
             // The run window says which table is being read, so a long read is never a silent one.
             Pack.Reading = what => mon.Progress("results", what);
+            // Every table's read time and rows go to "results read trace.txt" in the run folder, to find what is slow on a
+            // real model (Ahmed 2026-11-28: the results read must be fixed so the licence is freed soon after the analysis).
+            var traceWas = Pack.TraceFile;
+            if (traceWas is null) Pack.TraceFile = Path.Combine(folder, "results read trace.txt");
             // A large model (one that needs helper windows) first gives its story, modal and design tables, shown on the
             // model at once, and then every other table (Ahmed 2026-11-28: his real model's analysis was done at 23:06 and
             // its tables were still being read 10 minutes later; the results are to be back about 3 minutes after the
@@ -474,7 +478,7 @@ public static class EngineRun
             // Up to two more hidden windows of the program on copies of the analysed model read result tables beside this
             // one (Ahmed 2026-11-27: three windows on one licence). They were started right after the analysis.
             try { built = Pack.Build(window.Link, [], [], [], null, comments, by: "CSI ProMax Engine", instabilities: true, helpers: helpers, modelStamp: _startStamp); }
-            finally { Pack.Reading = null; if (helpers is not null) { Say($"Closing the {helpers.Asked} helper window{(helpers.Asked == 1 ? "" : "s")}"); helpers.Dispose(); helpers = null; } }
+            finally { Pack.Reading = null; if (traceWas is null) Pack.TraceFile = null; if (helpers is not null) { Say($"Closing the {helpers.Asked} helper window{(helpers.Asked == 1 ? "" : "s")}"); helpers.Dispose(); helpers = null; } }
             try { Packs.PackLife.Write(packFile, pageFile, built.Zip, built.Content); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { lock (Gate) Lines.Add($"The review pack could not be saved to {packFile}: {ex.Message}"); packFile = ""; }
             lock (Gate)
