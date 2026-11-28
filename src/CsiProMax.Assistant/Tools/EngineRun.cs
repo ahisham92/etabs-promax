@@ -41,6 +41,8 @@ public static class EngineRun
     /// </summary>
     public static bool IsRunning { get { lock (Gate) return _running; } }
     private static int _startRevision;
+    /// <summary>The stamp of the model as the run started (ModelFile.Stamp), kept in its pack: the model opened again as it was shows the results again.</summary>
+    private static string? _startStamp;
     private static JsonObject? _pack;
     // What the last run's results lost against the program (only when CheckLoss); null when not checked.
     private static List<string>? _lost;
@@ -76,6 +78,8 @@ public static class EngineRun
     private static OfflineEtabs? _packModel;
     private static int _packRevision = -1;
     private static string _packPage = "";
+    /// <summary>The stamp of the model the pack is the results of: a save (which counts as a change of revision) leaves them.</summary>
+    private static string? _packStamp;
 
     private static readonly BlockingCollection<Action> Queue = new();
     private static readonly Thread Worker = MakeWorker();
@@ -111,6 +115,9 @@ public static class EngineRun
         var unknown = kinds.Where(k => !Kinds[program.Key].Any(x => x.Kind == k)).ToList();
         if (unknown.Count > 0) return new JsonObject { ["ok"] = false, ["error"] = $"{program.Name} has no {string.Join(", ", unknown)} design." };
         if (!analyse && kinds.Count == 0) return new JsonObject { ["ok"] = false, ["error"] = "Nothing was asked: tick the analysis or a design." };
+        // Taken here, on the window's thread and before the lock (a large model takes a moment).
+        string? startStamp;
+        try { startStamp = ModelFile.Stamp(model.Model); } catch (Exception ex) when (ex is not OutOfMemoryException) { startStamp = null; }
         lock (Gate)
         {
             if (_running) return new JsonObject { ["ok"] = false, ["error"] = $"A run in {_program} is still going ({_phase})." };
@@ -130,6 +137,7 @@ public static class EngineRun
             AnalysisModel? check = null;
             try { check = FromStructural.Read(model.Model, program.Key); } catch (Exception ex) when (ex is not OutOfMemoryException) { _mon.Skip("check", "the model could not be read for the check: " + ex.Message); }
             _program = program.Name; _model = model; _startRevision = model.Revision;
+            _startStamp = startStamp;
             _phase = $"Starting {program.Name} in the background";
             if (file.Length > 0) Lines.Add($"The model was written for {program.Name}: {file}");
             // A design on its own still needs the analysis behind it: a model not analysed as it is now is analysed first.
@@ -253,7 +261,11 @@ public static class EngineRun
             var meshBase = copyName is null ? null : MeshedDelta.BaseFile(folder, copyName, ScratchProgram.ModelExtension(program));
             if (meshBase is not null) MeshedDelta.Remove(meshBase);
             if (meshBase is not null && meshed is null) KeepAsBase(Path.Combine(folder, copyName! + ScratchProgram.ModelExtension(program)), MeshStampFile(folder, copyName!), meshBase);
-            if (copyName is not null) foreach (var line in ClearCopy(folder, copyName, meshed is null ? null : [meshed, MeshStampFile(folder, copyName)])) lock (Gate) Lines.Add(line);
+            // The kept copy was analysed as this same model and nobody unlocked it since: its results are read as they are,
+            // with no analysis again (Ahmed 2026-11-28: the results of a finished analysis were lost when the Engine was
+            // restarted while it read them; running the unchanged model again only reads them back). Its files are kept.
+            var analysedCopy = meshed is not null && stamp is not null && AnalysedStampOf(folder, copyName!) == stamp;
+            if (copyName is not null && !analysedCopy) foreach (var line in ClearCopy(folder, copyName, meshed is null ? null : [meshed, MeshStampFile(folder, copyName)])) lock (Gate) Lines.Add(line);
             if (meshed is not null) Say($"Opening the copy an earlier run of this same model left in {program.Name}, with its mesh already built ({Path.GetFileName(meshed)})");
             // A model opened from the engineer's own .EDB and not changed since: the run starts from a copy of that file,
             // with the mesh ETABS saved in it (Ahmed 2026-11-28: "if the mesh is created why it is not saved").
@@ -302,7 +314,20 @@ public static class EngineRun
                 lock (Gate) Lines.Add($"{program.Name} opened the analysed model without its results, so the analysis runs again.");
                 mustAnalyse = true;
             }
-            if (meshed is not null && Locked(window.Link))
+            if (analysedCopy && mustAnalyse && Locked(window.Link))
+            {
+                mustAnalyse = false;
+                var saved = window is ScratchProgram had ? had.ModelPath : "";
+                string before;
+                lock (Gate)
+                {
+                    Lines.Add($"{program.Name} already analysed this same model in the kept copy, and it is still locked with those results, so they are read again with no new analysis. Analyze > Unlock Model, then Run, analyses it afresh.");
+                    before = _analysedFile; _analysedModel = _model; _analysedRevision = _startRevision; _analysedFile = saved; _analysedProgram = program.Key;
+                }
+                Forget(before, saved);
+            }
+            else if (analysedCopy && mustAnalyse) lock (Gate) Lines.Add($"The kept copy came back without its results in {program.Name}, so it is analysed again.");
+            if (mustAnalyse && meshed is not null && Locked(window.Link))
             {
                 // The kept copy was analysed before: it is unlocked (its old results go, its mesh stays) and runs again.
                 Say($"Unlocking the kept copy so {program.Name} analyses it again");
@@ -350,11 +375,13 @@ public static class EngineRun
                 if (copyName is not null && stamp is not null && window is ScratchProgram kept) KeepMeshStamp(folder, copyName, stamp, kept.ModelPath, runStarted);
                 if (ran is null)
                 {
+                    if (copyName is not null) ForgetAnalysed(folder, copyName);
                     tail.Read(mon);
                     Fail($"The analysis did not run. {Failed(ctx)}");
                     return;
                 }
                 tail.Read(mon);
+                if (copyName is not null && stamp is not null && !_cancel) KeepAnalysedStamp(folder, copyName, stamp);
                 var trouble = RunLog.Trouble(mon.LogLines);
                 mon.End("analysis", trouble.Any(t => t?["level"]?.GetValue<string>() is "error" or "warning") ? "warning" : "done",
                     trouble.Count > 0 ? string.Join("; ", trouble.Select(t => t?["meaning"]?.GetValue<string>())) : RunLog.Complete(mon.LogLines) ? "analysis complete" : "");
@@ -420,15 +447,18 @@ public static class EngineRun
             Pack.Built built;
             // Up to two more hidden windows of the program on copies of the analysed model read result tables beside this
             // one (Ahmed 2026-11-27: three windows on one licence). They were started right after the analysis.
-            try { built = Pack.Build(window.Link, [], [], [], null, comments, by: "CSI ProMax Engine", instabilities: true, helpers: helpers); }
+            try { built = Pack.Build(window.Link, [], [], [], null, comments, by: "CSI ProMax Engine", instabilities: true, helpers: helpers, modelStamp: _startStamp); }
             finally { if (helpers is not null) { Say($"Closing the {helpers.Asked} helper window{(helpers.Asked == 1 ? "" : "s")}"); helpers.Dispose(); helpers = null; } }
             try { Packs.PackLife.Write(packFile, pageFile, built.Zip, built.Content); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { lock (Gate) Lines.Add($"The review pack could not be saved to {packFile}: {ex.Message}"); packFile = ""; }
             lock (Gate)
             {
-                _pack = built.Content; _packFile = packFile; _packPage = packFile.Length > 0 ? pageFile : ""; _packModel = _model; _packRevision = _startRevision;
+                _pack = built.Content; _packFile = packFile; _packPage = packFile.Length > 0 ? pageFile : ""; _packModel = _model; _packRevision = _startRevision; _packStamp = _startStamp;
                 Lines.Add($"{built.Tables.Count} tables read ({built.Frames} frames, {built.Areas} areas)" + (packFile.Length > 0 ? $"; review pack: {packFile}" + (comments.Count > 0 ? $" ({comments.Count} comments kept)" : "") : ""));
             }
+            // The results stay with the model's file only once the file holds the model that ran (EngineRun.Saved).
+            if (packFile.Length > 0 && _model!.Unsaved)
+                lock (Gate) Lines.Add("Save the model (File > Save) to keep these results with its file: opened again, it then shows them, locked.");
             var design = RunLog.DesignTrouble(built.Content["tables"] as JsonObject);
             mon.End("results", design.Count > 0 ? "warning" : "done", $"{built.Tables.Count} tables" + (design.Count > 0 ? "; the design has members to look at" : ""));
             // Ahmed 2026-11-27: the results come back complete. The field test checks it against the program, still open,
@@ -799,6 +829,30 @@ public static class EngineRun
         return said;
     }
 
+    /// <summary>The file beside the run copy that says which model the copy holds a finished analysis of.</summary>
+    internal static string AnalysedStampFile(string folder, string copyName) => Path.Combine(folder, copyName + ".cpm-analysed");
+
+    /// <summary>The stamp of the model the copy holds a finished analysis of, or null.</summary>
+    internal static string? AnalysedStampOf(string folder, string copyName)
+    {
+        try { var f = AnalysedStampFile(folder, copyName); return File.Exists(f) ? File.ReadAllText(f).Trim() : null; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>Said once the program has analysed the copy to the end: a run of the same model again reads these results.</summary>
+    internal static void KeepAnalysedStamp(string folder, string copyName, string stamp)
+    {
+        try { File.WriteAllText(AnalysedStampFile(folder, copyName), stamp); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
+    /// <summary>The copy's analysis is not to be read again (a failed analysis, or Unlock Model): the next run analyses afresh.</summary>
+    internal static void ForgetAnalysed(string folder, string copyName)
+    {
+        try { File.Delete(AnalysedStampFile(folder, copyName)); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
     /// <summary>The file beside the run copy that says which model the mesh saved in the copy was built for.</summary>
     internal static string MeshStampFile(string folder, string copyName) => Path.Combine(folder, copyName + ".cpm-mesh");
 
@@ -912,9 +966,22 @@ public static class EngineRun
     /// </summary>
     public static JsonObject Changed(OfflineEtabs model)
     {
+        string? was;
         lock (Gate)
         {
-            if (_running || !ReferenceEquals(_packModel, model) || _packRevision == model.Revision || _packFile.Length == 0) return new JsonObject { ["removed"] = "" };
+            // Kept: the run's results are of this model as it is (the page keeps them on it); otherwise it has none to keep.
+            if (_running || !ReferenceEquals(_packModel, model) || _packRevision == model.Revision || _packFile.Length == 0)
+                return new JsonObject { ["removed"] = "", ["kept"] = !_running && ReferenceEquals(_packModel, model) && _packRevision == model.Revision && _packFile.Length > 0 };
+            was = _packStamp;
+        }
+        // Saved (File > Save counts as a new revision) or shown in other units, the model is still the one that ran: its results stay.
+        string? now = null;
+        try { if (was is not null) now = ModelFile.Stamp(model.Model); }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { now = null; }
+        if (now is not null && now == was)
+        {
+            lock (Gate) if (ReferenceEquals(_packModel, model)) _packRevision = model.Revision;
+            return new JsonObject { ["removed"] = "", ["kept"] = true };
         }
         return Unlock(model, "the model changed");
     }
@@ -927,15 +994,57 @@ public static class EngineRun
         {
             if (_running) return new JsonObject { ["ok"] = false, ["error"] = $"A run in {_program} is still going ({_phase})." };
             (pack, page) = _packFile.Length > 0 && ReferenceEquals(_packModel, model) ? (_packFile, _packPage) : PackFiles(model);
-            _packFile = ""; _packPage = ""; _packModel = null; _packRevision = -1;
+            _packFile = ""; _packPage = ""; _packModel = null; _packRevision = -1; _packStamp = null;
             if (ReferenceEquals(_analysedModel, model)) { _analysedModel = null; _analysedRevision = -1; }
         }
+        // The kept copy's analysis is not read again either: the next run analyses the model afresh, as after Unlock in the program.
+        try { ForgetAnalysed(RunFolder(model), ScratchProgram.RunCopyName(RunName(model))); }
+        catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException) { }
         var had = File.Exists(pack);
         var left = Packs.PackLife.Remove(pack, page);
         var said = !had ? "" : left.Count == 0 ? $"The results were removed ({why}): {Path.GetFileName(pack)} is gone; its comments are kept in {Path.GetFileName(Packs.PackLife.CommentsFile(pack))} when it had any."
             : $"The results were removed ({why}), but {string.Join(", ", left)} could not be.";
         if (said.Length > 0) lock (Gate) Lines.Add(said);
         return new JsonObject { ["ok"] = true, ["removed"] = had && left.Count == 0 ? pack : "", ["left"] = new JsonArray(left.Select(l => (JsonNode)l).ToArray()), ["said"] = said };
+    }
+
+    /// <summary>
+    /// The results kept with the model (Ahmed 2026-11-28: "if it is run the cpme is locked and therefore when I open I see
+    /// the results and if I unlocked the model then the results are removed"): the pack beside the model's file, given
+    /// when it was made from this model exactly as it is now (its manifest's model_stamp is the model's
+    /// ModelFile.Stamp), so the model opens locked with them. Nothing when there is no such pack, it is of another
+    /// state of the model, or a run is going. <paramref name="stamp"/> is taken on the window's thread, only when a pack is there.
+    /// </summary>
+    public static JsonObject Saved(OfflineEtabs model, Func<string?> stamp)
+    {
+        var none = new JsonObject { ["ok"] = true };
+        if (model.Path.Length == 0) return none;
+        lock (Gate) if (_running) return none;
+        var (pack, page) = PackFiles(model);
+        if (!File.Exists(pack)) return none;
+        string? made;
+        try { made = PackStamp(pack); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or JsonException) { return none; }
+        if (made is null || made != stamp()) return none;
+        JsonObject content;
+        try { content = Pack.Read(File.ReadAllBytes(pack)); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or JsonException) { return new JsonObject { ["ok"] = false, ["error"] = $"The results kept in {Path.GetFileName(pack)} could not be read: {ex.Message}" }; }
+        lock (Gate)
+        {
+            if (_running) return none;
+            _packFile = pack; _packPage = File.Exists(page) ? page : ""; _packModel = model; _packRevision = model.Revision; _packStamp = made;
+        }
+        return new JsonObject { ["ok"] = true, ["pack"] = Pack.ForWindow(content), ["pack_file"] = pack };
+    }
+
+    /// <summary>The model_stamp in a pack's manifest (null for a pack that has none), read without the rest of the pack.</summary>
+    internal static string? PackStamp(string packFile)
+    {
+        using var zip = System.IO.Compression.ZipFile.OpenRead(packFile);
+        var entry = zip.GetEntry("manifest.json");
+        if (entry is null) return null;
+        using var reader = new StreamReader(entry.Open(), System.Text.Encoding.UTF8);
+        return JsonNode.Parse(reader.ReadToEnd())?["model_stamp"]?.GetValue<string>();
     }
 
     private static bool Locked(ICsiLink link)

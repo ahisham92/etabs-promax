@@ -178,7 +178,7 @@ public static class Pack
     /// <param name="extraTables">More tables to take, by name or key (for example "Element Forces - Beams").</param>
     public static Built Build(ICsiLink e, IReadOnlyList<string> extraTables, IReadOnlyList<string> cases, IReadOnlyList<string> combos,
         JsonObject? checks, JsonArray? comments, int mostRows = DefaultMostRows, string by = "", bool withTables = true,
-        IReadOnlyList<string>? designFiles = null, bool instabilities = false, JsonObject? auto = null, string? fileAs = null, bool zip = true, Packs.PackHelpers? helpers = null)
+        IReadOnlyList<string>? designFiles = null, bool instabilities = false, JsonObject? auto = null, string? fileAs = null, bool zip = true, Packs.PackHelpers? helpers = null, string? modelStamp = null)
     {
         // Every table is listed once and read once while the pack is written (with the checks before it, when the caller
         // started the session): the program is not asked again for what it gave already.
@@ -205,6 +205,9 @@ public static class Pack
         };
         // A pack the watcher wrote by itself after a run or a design (AutoPack): what it was made from.
         if (auto is not null) manifest["auto"] = auto;
+        // An Engine run's pack: the stamp of the Modeler's model it is the results of (ModelFile.Stamp). The model
+        // opened again unchanged shows them again, locked, as a CSI program's saved model does (Ahmed 2026-11-28).
+        if (modelStamp is not null) manifest["model_stamp"] = modelStamp;
         var frames = e.Frames();
         var areas = e.Areas();
         var points = e.Points();
