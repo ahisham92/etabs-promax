@@ -74,7 +74,7 @@ main{flex:1;display:flex;min-height:0}
 #strip .sep{width:20px;height:1px;background:var(--line);margin:3px 0}
 /* explorer */
 #explorer{width:clamp(230px,21vw,420px);min-width:150px;display:flex;flex-direction:column;border-right:1px solid var(--line);background:var(--field);min-height:0}
-#explorer[hidden],#right[hidden]{display:none}
+#explorer[hidden],#right[hidden],#chatp[hidden]{display:none}
 .ptitle,.dock{background:var(--title);border-bottom:1px solid var(--line);padding:0 4px 0 7px;height:23px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;gap:6px;align-items:center;font-weight:600}
 .ptitle .x,.dock .x{margin-left:auto;width:18px;height:18px;border:0;background:none;padding:0;color:var(--mute);font-weight:400;line-height:18px;text-align:center}
 .ptitle .x:hover,.dock .x:hover{background:#e81123;color:#fff}
@@ -126,12 +126,13 @@ main{flex:1;display:flex;min-height:0}
 ::-webkit-scrollbar-thumb{background:var(--sbar);background-clip:padding-box;border:1px solid transparent;border-radius:3px;min-height:28px;min-width:28px}
 ::-webkit-scrollbar-thumb:hover,::-webkit-scrollbar-thumb:active{background:var(--sbarhot);background-clip:padding-box}
 .pane{border-color:var(--capline)}.pane.act{border-color:var(--capline);box-shadow:none}
-.pane .ptitle,.pane.act .ptitle,#explorer>.dock{background:var(--cap);color:var(--capink);border-bottom:1px solid var(--capline);height:27px;padding:0 6px 0 20px;align-items:flex-end;font-weight:400;font-size:12.5px}
-.pane .ptitle>span,#explorer>.dock>span{border:1px solid var(--capline);border-bottom:0;background:var(--captab);padding:3px 26px 4px;margin-bottom:-1px;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.pane .ptitle,.pane.act .ptitle,#explorer>.dock,#chatp>.dock{background:var(--cap);color:var(--capink);border-bottom:1px solid var(--capline);height:27px;padding:0 6px 0 20px;align-items:flex-end;font-weight:400;font-size:12.5px}
+.pane .ptitle>span,#explorer>.dock>span,#chatp>.dock>button[data-tab]{border:1px solid var(--capline);border-bottom:0;background:var(--captab);padding:3px 26px 4px;margin-bottom:-1px;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .pane.act .ptitle>span{background:var(--captabon);font-weight:600;box-shadow:inset 0 -2px #3399ff}
 .ptitle .dd,.dock .dd{margin-left:auto;width:18px;height:18px;border:0;background:none;padding:0;color:var(--capink);font-size:11px;line-height:18px;text-align:center;align-self:center}
 .ptitle .dd+.x,.dock .dd+.x{margin-left:0}
-.pane .ptitle .x,.pane.act .ptitle .x,#explorer>.dock .x{color:var(--capink);align-self:center;font-size:13px}
+.pane .ptitle .x,.pane.act .ptitle .x,#explorer>.dock .x,#chatp>.dock .x{color:var(--capink);align-self:center;font-size:13px}
+#chatp>.dock>button[data-tab]{border-radius:0;color:var(--capink);cursor:default}#chatp>.dock>button[data-tab]:hover{background:var(--captab);border-color:var(--capline)}
 /* Splitters: drag to widen or narrow the panels and the view windows. */
 .split{flex:none;width:5px;cursor:ew-resize;background:var(--chrome);border-left:1px solid var(--line2);border-right:1px solid var(--line2);touch-action:none}
 .split:hover,.split.on,.vsplit:hover,.vsplit.on{background:var(--hotline)}
@@ -149,7 +150,7 @@ main{position:relative}
 .dsplit{display:flex;min-width:0;min-height:0}.dsplit.dcol{flex-direction:column}
 .dgroup{display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--field)}
 .dgone{display:none!important}.dgroup>.doff{display:none!important}
-.dgroup>#explorer,.dgroup>#right,.dgroup>#dock,body.chaton .dgroup>#right{flex:1 1 0;width:auto;height:auto;max-width:none;min-width:0;min-height:0;border:0}
+.dgroup>#explorer,.dgroup>#right,.dgroup>#dock,.dgroup>#chatp{flex:1 1 0;width:auto;height:auto;max-width:none;min-width:0;min-height:0;border:0}
 .dtabs{display:flex;gap:2px;padding:0 4px 3px;background:var(--cap);border-top:1px solid var(--capline)}.dtabs[hidden],.dtabs button[hidden]{display:none}
 .dtabs button{border:1px solid var(--capline);border-top:0;border-radius:0 0 3px 3px;margin-top:-1px;background:var(--captab);color:var(--capink);padding:2px 12px}.dtabs button.on{background:var(--captabon);font-weight:600}
 .dsplitter{flex:none;background:var(--chrome);touch-action:none}.dsplitter[hidden]{display:none}
@@ -353,6 +354,16 @@ footer #fbFilter{display:flex;align-items:center;gap:4px;border:0;border-left:1p
 .dlg .etrTVh{display:flex;justify-content:space-between;gap:10px;font-size:12px}.dlg .etrTVh > div span{margin-right:24px}.dlg .etrTVh select{min-width:300px;align-self:flex-start}
 .dlg .etrGrid{height:340px;overflow:auto;background:#a0a0a0;border:1px solid #666;margin:4px 0}.dlg .etrGrid table{border-collapse:collapse;background:#fff;color:#000;font-size:12px}.dlg .etrGrid table.auto td{white-space:nowrap}
 .dlg .etrGrid th{background:#fff;border:1px solid #333;padding:4px 8px;font-weight:600;position:sticky;top:0}.dlg .etrGrid td{border:1px solid #888;padding:2px 8px;height:17px;min-width:60px}.dlg .etrGrid td.rs,.dlg .etrGrid th.rs{min-width:16px;width:16px}.dlg .etrGrid tr.on td{background:#cce4ff}.dlg .etrGrid td.fn{background:#ddd}
+/* The table forms in the dark theme take the page's own colours (the Tables panel's) in place of ETABS's white and
+   greys; the light theme keeps ETABS's look. */
+@media (prefers-color-scheme: dark){:root:not([data-theme=light]) .etrPop{background:var(--menu);color:var(--ink);border-color:var(--line)}:root:not([data-theme=light]) .etrPop hr{border-top-color:var(--line)}
+:root:not([data-theme=light]) .dlg .etrTree{background:var(--field);color:var(--ink);border-color:var(--line)}:root:not([data-theme=light]) .dlg .etrTree summary::before{color:var(--mute)}:root:not([data-theme=light]) .dlg .etrTree .blue{color:var(--group)}
+:root:not([data-theme=light]) .dlg .etrGrid{background:var(--form);border-color:var(--line)}:root:not([data-theme=light]) .dlg .etrGrid table{background:var(--field);color:var(--ink)}:root:not([data-theme=light]) .dlg .etrGrid th{background:var(--title);border-color:var(--line)}:root:not([data-theme=light]) .dlg .etrGrid td{border-color:var(--line)}:root:not([data-theme=light]) .dlg .etrGrid tr.on td{background:var(--sel)}:root:not([data-theme=light]) .dlg .etrGrid td.fn{background:var(--title)}
+:root:not([data-theme=light]) .dlg .etrPlot{background:var(--chrome2)}:root:not([data-theme=light]) .dlg table.grid{background:var(--field)}:root:not([data-theme=light]) .dlg table.grid th,:root:not([data-theme=light]) .dlg table.grid td{border-color:var(--line)}:root:not([data-theme=light]) .dlg table.grid th{background:var(--title)}}
+/* A floating form made bigger gives its body the room; the table window's grid takes it, as ETABS's does. */
+.dlg.float>.db{flex:1 1 auto;min-height:0}
+.dlg .etrTV{display:flex;flex-direction:column;height:100%}.dlg .etrTV>.etrGrid{flex:1 1 340px;height:auto;min-height:100px}
+.dlg .etrTVh>div{flex:1;min-width:0}.dlg .etrTVh>div span{white-space:nowrap;display:inline-block}.dlg .etrTVh select{width:auto;flex:none}
 .dlg .etrTVf{display:flex;align-items:center;gap:4px}.dlg .etrTVf input{width:70px;text-align:center}.dlg .etrTVf > span:nth-last-of-type(1){flex:1}
 .dlg .etrTF{display:grid;grid-template-columns:1fr 220px;gap:8px}.dlg .etrTFr{display:flex;flex-direction:column}.dlg .etrTFr fieldset{display:flex;flex-direction:column;gap:5px}.dlg .etrTFr > span{flex:1}
 .dlg .etrFG{display:grid;grid-template-columns:1fr 44px;gap:8px;align-items:center}.dlg .etrUD{display:flex;flex-direction:column;gap:10px}.dlg .etrUD button{font-size:22px}.dlg .etrTFb{display:flex;gap:16px}
@@ -424,8 +435,7 @@ footer select{font-size:11.5px}
 /* The chat (only in a page CSI ProMax serves on this PC with its AI chat on): Sketch ProMax's chat look, not ETABS's */
 #chat{--c-bg:#f2f0e8;--c-surface:#e7e4da;--c-border:#ded9cc;--c-field:#fff;--c-line:#7d786b;--c-ink:#1e1d1a;--c-mute:#5f5c55;--c-accent:#1c63bc;--c-accent2:#1958a8;--c-on:#fff;--c-bad:#c42020;padding:0;flex-direction:column;background:var(--c-bg);color:var(--c-ink);font:13px/1.45 "Segoe UI",system-ui,sans-serif}
 @media (prefers-color-scheme: dark){:root:not([data-theme=light]) #chat{--c-bg:#1b1b19;--c-surface:#2a2a27;--c-border:#353532;--c-field:#232321;--c-line:#7a766e;--c-ink:#f2efe9;--c-mute:#9f9b92;--c-accent:#4b9ff3;--c-accent2:#3a96f2;--c-on:#1b1b19;--c-bad:#f87171}}
-#chat.tab.on{display:flex}
-body.chaton #right{width:380px;max-width:42%}
+#chatp{width:340px;max-width:60%;display:flex;flex-direction:column;border-left:1px solid var(--line);background:var(--field);min-height:0}#chat{display:flex;flex:1;min-height:0}
 #chatlog{flex:1;overflow:auto;padding:12px 12px 6px;display:flex;flex-direction:column;gap:9px;min-height:0}
 #chatlog .cm{max-width:100%;overflow-wrap:anywhere}
 #chatlog .cm p{margin:0 0 6px}#chatlog .cm p:last-child{margin:0}
@@ -510,7 +520,7 @@ body.chaton #right{width:380px;max-width:42%}
     <div id="drop"><div><b>Open a CSI ProMax pack (.cpmx)</b><br>Use File, Open, or drop the file here. Nothing is uploaded: the file is read on this computer only, and no CSI program is needed.</div></div>
   </div>
   <div id="right">
-    <div id="tabs"><button data-tab="props" class="on">Properties</button><button data-tab="checks">Checks</button><button data-tab="comments">Comments</button><button data-tab="chat" hidden>Chat</button><button class="x" id="rightDD" title="Window Position" style="flex:none;width:22px;font-size:11px">&#9660;</button><button class="x" data-close="side" title="Close" style="flex:none;width:26px">&#10005;</button></div>
+    <div id="tabs"><button data-tab="props" class="on">Properties</button><button data-tab="checks">Checks</button><button data-tab="comments">Comments</button><button class="x" id="rightDD" title="Window Position" style="flex:none;width:22px;font-size:11px">&#9660;</button><button class="x" data-close="side" title="Close" style="flex:none;width:26px">&#10005;</button></div>
     <div class="tab on" id="props"><p class="kv">Open a pack to see the model.</p></div>
     <div class="tab" id="checks"><p class="kv">Open a pack to see its checks.</p></div>
     <div class="tab" id="comments">
@@ -521,7 +531,12 @@ body.chaton #right{width:380px;max-width:42%}
       <p class="kv">Send the saved comments file back to the engineer. CSI ProMax reads it into the chat.</p>
       <div id="list"></div>
     </div>
-    <div class="tab" id="chat">
+  </div>
+  <!-- The chat, a panel of its own (docked, floating or in a window of its own apart from the side panel). Its caption's
+       tab is the chat's tab the window turns on. -->
+  <div id="chatp" hidden>
+    <div class="dock" id="chatCap"><button data-tab="chat" hidden>Chat</button><button class="dd" id="chatDD" title="Window Position">&#9660;</button><button class="x" data-close="chat" title="Close">&#10005;</button></div>
+    <div id="chat">
       <div id="chatlog"><div id="chatempty">Ask CSI ProMax about this model, or ask it to change it. This is the same chat as in the CSI ProMax window.</div><div id="chatwait" hidden><i></i><i></i><i></i> Working</div></div>
       <div id="chatbox">
         <textarea id="chatin" placeholder="Message CSI ProMax (Enter sends, Shift+Enter for a new line)"></textarea>
@@ -3892,7 +3907,7 @@ function act(name) {
     case "copyNames": { const t = [...sel].map(objOf).filter(Boolean).map(o => o.name).concat([...selJ]).join("\n"); copyText(t); return; }
     case "explorer": opt.explorer = !opt.explorer; $("explorer").hidden = !opt.explorer; return draw();
     case "side": opt.side = !opt.side; $("right").hidden = !opt.side; return draw();
-    case "chat": return chatShow();
+    case "chat": if ($("chatp").hidden) return chatShow(); $("chatp").hidden = true; return draw();
     case "inst": return instOpen();
     case "instMarks": inst.show = true; return draw();
     case "instHelp": return instHelp();
@@ -3993,7 +4008,7 @@ function ticked(a) {
   if (a === "m:etn:snapOnly") return !!hm.snapOnly;
   if (a === "m:ete:glue") return !!ete.glue;
   if (a === "m:ete:lockGrid") return !!ete.lockGrid;
-  return {bg: bg === "black", tables: !$("dock").hidden, plot: !!p && p.mode === "plot", persp: !!p && !!p.cam.persp && p.mode === "3d", explorer: opt.explorer, side: opt.side, anim: res.anim}[a] || false;
+  return {bg: bg === "black", tables: !$("dock").hidden, plot: !!p && p.mode === "plot", persp: !!p && !!p.cam.persp && p.mode === "3d", explorer: opt.explorer, side: opt.side, chat: !$("chatp").hidden, anim: res.anim}[a] || false;
 }
 function menuHtml(list) {
   return list.map(i => !i ? "<hr>" : Array.isArray(i[1]) ? `<div class="mi sub${i[3] ? " off" : ""}">${i[0]}<div class="drop">${menuHtml(i[1])}</div></div>` : `<div class="mi ${ticked(i[1]) ? "tick" : ""} ${i[3] ? "off" : ""}" data-do="${esc(i[1])}"><span>${esc(i[0])}</span>${i[2] ? `<kbd>${i[2]}</kbd>` : ""}</div>`).join("");
@@ -4674,9 +4689,13 @@ function etrChooseTables() {
     for (const [a, A] of top) { const As = new Map([...A.entries()].sort((x, y) => rank(1, x[0]) - rank(1, y[0]))); for (const [b, B] of As) As.set(b, new Map([...B.entries()].sort((x, y) => rank(2, x[0]) - rank(2, y[0])))); top.set(a, As); }
     const box = (key, kids) => { const on = kids.filter(k => etrPicked.has(k)).length; return `<input type="checkbox" data-node="${esc(key)}" ${on && on === kids.length ? "checked" : ""} data-part="${on && on < kids.length ? 1 : 0}">`; };
     const leaves = m => m instanceof Map ? [...m.values()].flatMap(leaves) : m;
-    q(d, "#ctT").innerHTML = etrTopOrder.filter(a => top.has(a)).map(a => { const A = top.get(a);
-      return `<details open><summary>${box(a, leaves(A))}${a}</summary>${[...A.entries()].map(([b, B]) => `<details open><summary>${box(a + "/" + b, leaves(B))}${esc(b)}</summary>${[...B.entries()].map(([c, list]) =>
-        `<details><summary class="blue">${box(a + "/" + b + "/" + c, list)}${esc(c)}</summary>${list.map(n => `<div class="leaf"><input type="checkbox" data-t="${esc(n)}" ${etrPicked.has(n) ? "checked" : ""}><span class="blue" data-tn="${esc(n)}">${esc(n)}</span></div>`).join("")}</details>`).join("")}</details>`).join("")}</details>`; }).join("");
+    // Drawn again at each tick: a branch the engineer opened or closed stays so, and the list keeps its place.
+    const T = q(d, "#ctT"), was = new Map([...T.querySelectorAll("details")].map(x => [x.dataset.k, x.open])), scroll = T.scrollTop;
+    const det = (k, open) => `<details data-k="${esc(k)}" ${(was.has(k) ? was.get(k) : open) ? "open" : ""}>`;
+    T.innerHTML = etrTopOrder.filter(a => top.has(a)).map(a => { const A = top.get(a);
+      return `${det(a, true)}<summary>${box(a, leaves(A))}${a}</summary>${[...A.entries()].map(([b, B]) => `${det(a + "/" + b, true)}<summary>${box(a + "/" + b, leaves(B))}${esc(b)}</summary>${[...B.entries()].map(([c, list]) =>
+        `${det(a + "/" + b + "/" + c, false)}<summary class="blue">${box(a + "/" + b + "/" + c, list)}${esc(c)}</summary>${list.map(n => `<div class="leaf"><input type="checkbox" data-t="${esc(n)}" ${etrPicked.has(n) ? "checked" : ""}><span class="blue" data-tn="${esc(n)}">${esc(n)}</span></div>`).join("")}</details>`).join("")}</details>`).join("")}</details>`; }).join("");
+    T.scrollTop = scroll;
     q(d, "#ctT").querySelectorAll("[data-part='1']").forEach(x => x.indeterminate = true);
     q(d, "#ctT").querySelectorAll("summary input").forEach(x => { x.onclick = e => e.stopPropagation(); x.onchange = () => { const det = x.closest("details"); det.querySelectorAll("[data-t]").forEach(l => x.checked ? etrPicked.add(l.dataset.t) : etrPicked.delete(l.dataset.t)); tree(); }; });
     q(d, "#ctT").querySelectorAll("[data-t]").forEach(x => x.onchange = () => { x.checked ? etrPicked.add(x.dataset.t) : etrPicked.delete(x.dataset.t); tree(); });
@@ -4784,6 +4803,7 @@ function etrTableViewer(list, opt) {
   };
   const go = n => { at = Math.max(0, Math.min(rows.length - 1, n)); const g = q(d, "#tvG"); if (at * ROWH < g.scrollTop || at * ROWH > g.scrollTop + g.clientHeight - 2 * ROWH) g.scrollTop = Math.max(0, at * ROWH - ROWH); paint(); };
   q(d, "#tvG").onscroll = paint;
+  new ResizeObserver(() => paint()).observe(q(d, "#tvG")); // the window made bigger shows more rows
   q(d, "#tvF").onclick = () => go(0); q(d, "#tvP").onclick = () => go(at - 1); q(d, "#tvX").onclick = () => go(at + 1); q(d, "#tvL").onclick = () => go(rows.length - 1);
   q(d, "#tvN").onchange = () => go((parseInt(q(d, "#tvN").value, 10) || 1) - 1);
   q(d, "#tvPick").onchange = () => { cur = q(d, "#tvPick").value; at = 0; show(); };
@@ -5905,8 +5925,8 @@ function closePanel(k, close) { if (panelState(k).side === "window") dockBack(k)
 document.querySelectorAll("[data-close]").forEach(b => b.onclick = () => closePanel(b.dataset.close === "side" ? "right" : b.dataset.close, () => act(b.dataset.close)));
 
 // ---- side panel ----
-function showTab(name) { qsa("[data-tab]").forEach(x => x.classList.toggle("on", x.dataset.tab === name)); qsa(".tab").forEach(t => t.classList.toggle("on", t.id === name)); }
-document.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => showTab(b.dataset.tab));
+function showTab(name) { qsa("#tabs [data-tab]").forEach(x => x.classList.toggle("on", x.dataset.tab === name)); qsa(".tab").forEach(t => t.classList.toggle("on", t.id === name)); }
+document.querySelectorAll("#tabs [data-tab]").forEach(b => b.onclick = () => showTab(b.dataset.tab));
 $("fbFilter").onclick = () => selFilter();
 // The units at the bottom right, as each program has them (Ahmed 2026-11-27): ETABS and SAFE a "Units..." button with
 // its menu (U.S. Defaults, Metric SI Defaults, Metric MKS Defaults, Consistent Units..., Show Units Form...), SAP2000
@@ -6214,19 +6234,33 @@ const panelInfo = {
   explorer: {el: () => $("explorer"), cap: () => $("explorer").querySelector(".dock"), basis: "clamp(230px,21vw,420px)", close: () => act("explorer")},
   right: {el: () => $("right"), cap: () => $("tabs"), basis: "310px", close: () => act("side")},
   dock: {el: () => $("dock"), cap: () => $("dockCap"), basis: "38%", close: () => showTables(false)},
+  chat: {el: () => $("chatp"), cap: () => $("chatCap"), basis: "340px", close: () => act("chat")},
 };
-const panelTitles = {explorer: "Model Explorer", right: "Properties", dock: "Tables"};
+const panelTitles = {explorer: "Model Explorer", right: "Properties", dock: "Tables", chat: "Chat"};
 let dockState = {}, dockTree = null;
 try { dockState = JSON.parse(localStorage.getItem("cpm-dock") || "{}") || {}; dockTree = JSON.parse(localStorage.getItem("cpm-dock-tree") || "null"); } catch (e) { dockState = {}; dockTree = null; }
 function dockSave() { try { localStorage.setItem("cpm-dock", JSON.stringify(dockState)); localStorage.setItem("cpm-dock-tree", JSON.stringify(dockTree)); } catch (e) {} }
 function panelState(k) { return dockState[k] = dockState[k] || {side: "dock"}; }
-// The layout as the program opens it: the Model Explorer left of the views, the side panel right of them and the
-// Tables under them. A side kept from before the tree (left or right with its width, the Tables' height) still counts.
+// The layout as the program opens it: the Model Explorer left of the views, the side panel right of them with the chat
+// under it, and the Tables under the views. A side kept from before the tree (left or right with its width, the Tables'
+// height) still counts.
 function homeTree() {
   const was = k => dockState[k] || {}, at = k => { const s = was(k), a = s.side === "float" || s.side === "window" ? s.last : s.side; return a === "left" || a === "right" ? a : {explorer: "left", right: "right"}[k]; };
   const group = k => ({t: "group", panels: [k], on: k, size: k === "dock" ? was(k).dh : was(k).w});
-  const side = a => ["explorer", "right"].filter(k => at(k) === a).map(group);
+  const side = a => ["explorer", "right"].filter(k => at(k) === a).map(k => k === "right" ? withChat(group(k)) : group(k));
   return {t: "split", dir: "row", kids: [...side("left"), {t: "split", dir: "col", kids: [{t: "views"}, group("dock")]}, ...side("right")]};
+}
+// A layout kept from before the chat had a panel of its own (it was a tab of the side panel): the chat goes under the
+// side panel, the two sharing its place.
+function withChat(t) {
+  if (!t || typeof t !== "object" || JSON.stringify(t).includes('"chat"')) return t;
+  let put = false;
+  const walk = n => {
+    if (!n || typeof n !== "object") return n;
+    if (n.t === "group" && Array.isArray(n.panels) && n.panels.includes("right") && !put) { put = true; return {t: "split", dir: "col", size: n.size, kids: [{...n, size: 1}, {t: "group", panels: ["chat"], on: "chat", size: 1}]}; }
+    return n.t === "split" && Array.isArray(n.kids) ? {...n, kids: n.kids.map(walk)} : n;
+  };
+  return walk(t);
 }
 // A kept tree is used only when it is whole: the views once, each panel once, every split with two children or more.
 function treeOk(t) {
@@ -6236,6 +6270,7 @@ function treeOk(t) {
     : n.t === "split" && (n.dir === "row" || n.dir === "col") && Array.isArray(n.kids) && n.kids.length > 1 && n.kids.every(ok));
   return ok(t) && seen.length === Object.keys(panelInfo).length + 1 && new Set(seen).size === seen.length;
 }
+dockTree = withChat(dockTree);
 if (!treeOk(dockTree)) dockTree = homeTree();
 // A floating panel floats again; one docked, or in a window of its own last time, opens in its place.
 for (const k of Object.keys(panelInfo)) { const s = panelState(k); s.side = s.side === "float" ? "float" : "dock"; delete s.last; delete s.w; delete s.dh; }
@@ -6659,6 +6694,7 @@ const panelSizes = new ResizeObserver(entries => {
 for (const k of Object.keys(panelInfo)) { panelSizes.observe(panelInfo[k].el()); wireCaption(k); }
 $("explorerDD").onclick = e => { e.stopPropagation(); panelMenu("explorer", e.currentTarget); };
 $("rightDD").onclick = e => { e.stopPropagation(); panelMenu("right", e.currentTarget); };
+$("chatDD").onclick = e => { e.stopPropagation(); panelMenu("chat", e.currentTarget); };
 $("dockDD").onclick = e => { e.stopPropagation(); panelMenu("dock", e.currentTarget); };
 addEventListener("resize", () => { for (const k of Object.keys(panelInfo)) if (panelState(k).side === "float") floatAt(panelInfo[k].el(), panelState(k)); });
 placePanels();
@@ -27773,7 +27809,7 @@ function workspaceGet() {
   saveView();
   return {v: 1, theme: darkTheme() ? "dark" : "light", layout, active, viewFr,
     panes: panes.map(p => ({mode: p.mode, story: p.story, line: p.line ? p.line.label + p.line.dir : "", cam: p.cam, view: p.view || null, fl: p.fl || null, max: p.el.classList.contains("max")})),
-    panels: {explorer: !!opt.explorer, side: !!opt.side, tables: !$("dock").hidden, table: tCur},
+    panels: {explorer: !!opt.explorer, side: !!opt.side, tables: !$("dock").hidden, table: tCur, chat: !$("chatp").hidden},
     dock: {state: dockState, tree: dockTree}, similar: hm.similar, wp: hm.wp || ""};
 }
 const workspaceSend = () => hmPost({workspace: workspaceGet()}).catch(() => null);
@@ -27782,14 +27818,16 @@ async function workspaceLoad() {
   if (!w || w.v !== 1) return;
   if (w.theme && (w.theme === "dark") !== darkTheme()) setTheme(w.theme === "dark");
   // The panels: where each was docked or floated, then which show (each one's group folds away or comes back).
-  if (w.dock && treeOk(w.dock.tree)) {
+  const tree = w.dock && withChat(w.dock.tree);
+  if (treeOk(tree)) {
     for (const k of Object.keys(panelInfo)) if (popWins[k]) bringBack(k);
-    dockTree = w.dock.tree; dockState = w.dock.state || {};
+    dockTree = tree; dockState = w.dock.state || {};
     for (const k of Object.keys(panelInfo)) { const s = panelState(k); s.side = s.side === "float" ? "float" : "dock"; }
   }
   const pn = w.panels || {};
   opt.explorer = pn.explorer !== false; $("explorer").hidden = !opt.explorer;
   opt.side = !!pn.side; $("right").hidden = !opt.side;
+  if (window.cpmChat && typeof pn.chat === "boolean") $("chatp").hidden = !pn.chat;
   showTables(!!pn.tables); if (pn.tables && pn.table && tables[pn.table]) pickTable(pn.table);
   placePanels(); dockSave();
   // The view windows: as many as there were (four at most), each showing what it showed.
@@ -29412,7 +29450,7 @@ function chatTick() {
   $("chatseltext").textContent = sel.size ? `Send the ${sel.size} selected object${sel.size > 1 ? "s" : ""} with it` : "Send the selected objects with it (none selected)";
   // Every second while it works or the tab is open, else every few seconds, and not while the page is hidden.
   if (document.hidden && !chat.busy) return;
-  const shown = $("chat").classList.contains("on");
+  const shown = !$("chatp").hidden;
   if (!chat.busy && !shown && ++chat.quiet % 4) return;
   chatPull();
 }
@@ -29426,20 +29464,19 @@ async function chatSend() {
   if (j && j.sent) box.value = "";
   box.focus();
 }
-function chatShow() { opt.side = true; $("right").hidden = false; showTab("chat"); $("chatin").focus(); chatPull(); }
+function chatShow() { $("chatp").hidden = false; $("chatin").focus(); chatPull(); }
 function chatAbout(o) { chatShow(); const box = $("chatin"); if (!box.value.trim()) box.value = `About ${describe(o)}: `; box.focus(); box.setSelectionRange(box.value.length, box.value.length); }
 function chatOff() {
-  clearInterval(chat.timer); chat.timer = 0; window.cpmChat = false; document.body.classList.remove("chaton");
-  const b = document.querySelector('[data-tab="chat"]'); b.hidden = true;
-  if ($("chat").classList.contains("on")) showTab("props");
+  clearInterval(chat.timer); chat.timer = 0; window.cpmChat = false;
+  qsa('[data-tab="chat"]').forEach(b => b.hidden = true);
+  $("chatp").hidden = true;
 }
 function chatStart() {
   if (!window.cpmChat || chat.timer) return;
-  document.body.classList.add("chaton");
-  document.querySelector('[data-tab="chat"]').hidden = false;
+  qsa('[data-tab="chat"]').forEach(b => b.hidden = false);
   $("chatsend").onclick = chatSend;
   $("chatin").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); chatSend(); } });
-  showTab("chat");
+  $("chatp").hidden = false;
   chatPull();
   chat.timer = setInterval(chatTick, 1000);
 }
