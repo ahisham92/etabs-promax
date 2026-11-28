@@ -668,18 +668,37 @@ const engineKinds = t => !(t.from === "input") && !/^(griddefinitions|frameassig
 function engineWith(pack, keep) {
   if (!pack || pack.engine) return pack;
   if (keep && engine.res && engine.base && engine.base !== pack && !engine.unitsOnly) {
-    // The live model moved on (a hand edit or the chat): its results no longer belong to it.
-    engine.res = null; setTimeout(() => { if (typeof hmSay === "function") hmSay("The model changed, so its results and their review pack were removed, as ETABS does when a model is unlocked. Run the analysis again to see them."); buildTree(); }, 0);
-    enginePost({changed: true}).catch(() => {});
+    // The live model moved on (a hand edit or the chat): its results no longer belong to it. Saved (File > Save), it is
+    // still the model that ran, and its results stay (Ahmed 2026-11-28: the model stays locked with them).
+    const res = engine.res, gone = () => {
+      if (engine.res !== res) return;
+      engine.res = null; load(engine.base || P, true); buildTree();
+      if (typeof hmSay === "function") hmSay("The model changed, so its results and their review pack were removed, as ETABS does when a model is unlocked. Run the analysis again to see them.");
+    };
+    enginePost({changed: true}).then(j => { if (!(j && j.kept)) gone(); }).catch(gone);
   }
   engine.base = pack;
-  if (!engine.res) return pack;
+  if (!engine.res) { engineAskSaved(pack); return pack; }
   const out = Object.assign({}, pack, {tables: Object.assign({}, pack.tables || {}), manifest: Object.assign({}, pack.manifest || {}, {analysis_run: true, results_from: engine.from}), engine: true});
   // Results from a run in other units read in the units the model is shown in (the units control at the bottom right).
   const ru = (engine.res.manifest || {}).units, mu = (pack.manifest || {}).units, rt = ru && mu ? convertTables(engine.res.tables || {}, ru, mu) : engine.res.tables || {};
   for (const [n, t] of Object.entries(rt)) if (engineKinds(t) || !out.tables[n]) out.tables[n] = t;
   if (engine.res.instabilities) out.instabilities = engine.res.instabilities;
   return out;
+}
+// The results kept with the model (Ahmed 2026-11-28): a model opened again exactly as it was run shows its results,
+// locked, as a CSI program's saved model does; Unlock Model removes them. Asked whenever the model has none on it.
+let engineAsking = null;
+function engineAskSaved(base) {
+  if (engineAsking === base) return;
+  engineAsking = base;
+  enginePost({saved: true}).then(j => {
+    if (engineAsking === base) engineAsking = null;
+    if (!j || !j.pack || engine.res || engine.base !== base) return;
+    engine.res = j.pack; engine.from = j.pack_file || "the last run";
+    load(engine.base, true); if (typeof buildTree === "function") buildTree();
+    hmSay(`The results of the last run of this model are shown, and the model is locked (Analyze > Unlock Model removes them)${j.pack_file ? ": " + j.pack_file : ""}.`);
+  }).catch(() => { if (engineAsking === base) engineAsking = null; });
 }
 async function engineImport(file) {
   // A review pack's results onto the open model: its result and design tables, the model kept as it is.

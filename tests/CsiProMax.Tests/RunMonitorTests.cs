@@ -310,6 +310,45 @@ static class RunMonitorTests
             Check(said.Any(l => l.Contains("HEIGHT 3.5") && l.StartsWith("meshed copy only")), "the report names the line: " + string.Join(" / ", said));
             Check(MeshedDelta.BaseFile("F", "Tower (CSI ProMax run)", ".EDB").EndsWith("Tower (CSI ProMax run) mesh base.EDB"), "the base is never the copy's own name");
         });
+        yield return ("run results: an analysed copy of the same model is read again with no new analysis, and the pack keeps the model's stamp so the model opens again locked with its results (Ahmed 2026-11-28)", () =>
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "cpm-run-kept-" + Guid.NewGuid().ToString("N")[..6]);
+            Directory.CreateDirectory(folder);
+            try
+            {
+                const string copy = "Tower (CSI ProMax run)";
+                Check(EngineRun.AnalysedStampOf(folder, copy) is null, "no analysis said yet");
+                EngineRun.KeepAnalysedStamp(folder, copy, "ABC");
+                Check(EngineRun.AnalysedStampOf(folder, copy) == "ABC", "the finished analysis is said with its model's stamp");
+                EngineRun.ForgetAnalysed(folder, copy);
+                Check(EngineRun.AnalysedStampOf(folder, copy) is null, "Unlock or a failed analysis forgets it");
+
+                var pack = Path.Combine(folder, "Tower.cpmx");
+                var content = new System.Text.Json.Nodes.JsonObject
+                {
+                    ["manifest"] = new System.Text.Json.Nodes.JsonObject { ["model_stamp"] = "S1" }, ["model"] = new System.Text.Json.Nodes.JsonObject(),
+                    ["comments"] = new System.Text.Json.Nodes.JsonArray(), ["tables"] = new System.Text.Json.Nodes.JsonObject(),
+                };
+                File.WriteAllBytes(pack, Pack.ZipOf(content));
+                Check(EngineRun.PackStamp(pack) == "S1", "the pack's stamp is read from its manifest alone");
+                content["manifest"] = new System.Text.Json.Nodes.JsonObject();
+                File.WriteAllBytes(pack, Pack.ZipOf(content));
+                Check(EngineRun.PackStamp(pack) is null, "a pack with no stamp is of no known state of the model");
+            }
+            finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
+
+            var run = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Tools/EngineRun.cs"));
+            Check(run.Contains("modelStamp: _startStamp"), "the run's pack keeps the stamp of the model that ran");
+            Check(run.Contains("var analysedCopy = meshed is not null && stamp is not null && AnalysedStampOf(folder, copyName!) == stamp;")
+                && run.Contains("if (copyName is not null && !analysedCopy) foreach (var line in ClearCopy("), "an analysed copy keeps its result files");
+            Check(run.Contains("if (analysedCopy && mustAnalyse && Locked(window.Link))"), "read again only while the program still has it locked");
+            Check(run.Contains("ForgetAnalysed(RunFolder(model), ScratchProgram.RunCopyName(RunName(model)))"), "Unlock Model analyses afresh next time");
+            Check(run.Contains("if (now is not null && now == was)"), "a save of the model that ran keeps its results");
+            var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
+            Check(page.Contains("if (!engine.res) { engineAskSaved(pack); return pack; }") && page.Contains("enginePost({saved: true})"), "the page asks for the kept results when the model has none on it");
+            Check(page.Contains("enginePost({changed: true}).then(j => { if (!(j && j.kept)) gone(); }).catch(gone);"), "the page keeps them when the model is still the one that ran");
+            Check(File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Panel/Host/ModelView.cs")).Contains("EngineRun.Saved(model,"), "the window answers it");
+        });
         yield return ("run copy: the meshed copy of an edited model is kept aside as the base, and an edited .EDB-opened model takes its .EDB as the base (Ahmed 2026-11-28)", () =>
         {
             var folder = Path.Combine(Path.GetTempPath(), "cpm-run-base-" + Guid.NewGuid().ToString("N")[..6]);

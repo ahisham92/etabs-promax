@@ -48,6 +48,18 @@ internal static class ModelView
         else if (Flag("show_program")) answer = await Task.Run(EngineRun.ShowProgram).ConfigureAwait(false);
         else if (Flag("open_in_program")) answer = await Task.Run(() => EngineRun.OpenInProgram()).ConfigureAwait(false);
         else if (Flag("open_folder")) answer = EngineRun.OpenFolder();
+        else if (Flag("saved"))
+        {
+            // The model opened (or the page started) with no results on it: the results kept with it, when they are of this
+            // model exactly as it is, come back and lock it (EngineRun.Saved). The stamp is taken on the window's thread.
+            var model = await App.Dispatcher.InvokeAsync(app => app.Link as OfflineEtabs).ConfigureAwait(false);
+            answer = model is null ? new JsonObject { ["ok"] = true }
+                : await Task.Run(() => EngineRun.Saved(model, () => App.Dispatcher.InvokeAsync(_ =>
+                {
+                    try { return (string?)CsiProMax.Model.ModelFile.Stamp(model.Model); }
+                    catch (Exception ex) when (ex is not OutOfMemoryException) { return null; }
+                }).GetAwaiter().GetResult())).ConfigureAwait(false);
+        }
         else if (Flag("unlock") || Flag("changed"))
         {
             // Analyze > Unlock Model, or the page saw the model move on: the results and their pack are removed.
