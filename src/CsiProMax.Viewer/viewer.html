@@ -3141,19 +3141,7 @@ function buildPanes(before) {
       if (stories.some(s => s.name === was.story)) p.story = was.story;
       p.line = allLines().find(g => g.label + g.dir === was.line) || p.line;
     }
-    p.id = ++paneIds;
-    const el = document.createElement("div"); el.className = "pane";
-    el.innerHTML = `<div class="ptitle"><span></span><button class="dd" title="Window Position">&#9660;</button><button class="x" title="Close this window">&#10005;</button></div><div class="hold"><canvas></canvas><div class="nav"></div></div>`;
-    host.appendChild(el);
-    p.el = el; p.title = el.firstChild; p.hold = el.querySelector(".hold"); p.cv = el.querySelector("canvas"); p.g = p.cv.getContext("2d"); p.nav = el.querySelector(".nav");
-    el.querySelector(".ptitle .x").onclick = e => { e.stopPropagation(); closePane(p); };
-    const maximise = () => { if (p.fl) floatPane(p, false); el.classList.toggle("max"); placeViewSplits(); draw(); };
-    el.querySelector(".ptitle .dd").onclick = e => { e.stopPropagation(); ddMenu(e.currentTarget, p.pop ? [["Dock", () => paneBack(p)], ["Close", () => closePane(p)]]
-      : [[el.classList.contains("max") ? "Restore" : "Maximize", maximise], [p.fl ? "Dock" : "Float", () => floatPane(p, !p.fl)], ["Separate Window", () => popPane(p)], ["Close", () => closePane(p)]]); };
-    // A double-click on the caption docks a floating window, and maximises or restores a docked one.
-    p.title.ondblclick = e => { if (e.target.closest(".x, .dd")) return; if (p.fl) floatPane(p, false); else maximise(); };
-    wirePaneDrag(p); paneSizes.observe(el);
-    wire(p); panes.push(p);
+    paneWindow(p, host);
     if (!was) requestAnimationFrame(() => { fit(p, false); draw(); });
   });
   // The columns for the windows there are now (made before, the windows closed or replaced were still counted, and a
@@ -3161,6 +3149,38 @@ function buildPanes(before) {
   viewTemplate(); addViewSplits();
   if (active >= panes.length) active = 0;
   syncNav();
+}
+// A view window's frame: its caption, with the Window Position arrow and Close, and its canvas, wired and added.
+function paneWindow(p, host) {
+  p.id = ++paneIds;
+  const el = document.createElement("div"); el.className = "pane";
+  el.innerHTML = `<div class="ptitle"><span></span><button class="dd" title="Window Position">&#9660;</button><button class="x" title="Close this window">&#10005;</button></div><div class="hold"><canvas></canvas><div class="nav"></div></div>`;
+  host.appendChild(el);
+  p.el = el; p.title = el.firstChild; p.hold = el.querySelector(".hold"); p.cv = el.querySelector("canvas"); p.g = p.cv.getContext("2d"); p.nav = el.querySelector(".nav");
+  el.querySelector(".ptitle .x").onclick = e => { e.stopPropagation(); closePane(p); };
+  const maximise = () => { if (p.fl) floatPane(p, false); el.classList.toggle("max"); placeViewSplits(); draw(); };
+  // ETABS's own two first: this window as the 3-D view, and a new window.
+  el.querySelector(".ptitle .dd").onclick = e => {
+    e.stopPropagation();
+    const own = [["3-D View", () => { active = panes.indexOf(p); setMode(p, "3d"); }], ["Add New Window", () => addPane(p), panes.length >= 4]];
+    ddMenu(e.currentTarget, p.pop ? [...own, ["Dock", () => paneBack(p)], ["Close", () => closePane(p)]]
+      : [...own, [el.classList.contains("max") ? "Restore" : "Maximize", maximise], [p.fl ? "Dock" : "Float", () => floatPane(p, !p.fl)], ["Separate Window", () => popPane(p)], ["Close", () => closePane(p)]]);
+  };
+  // A double-click on the caption docks a floating window, and maximises or restores a docked one.
+  p.title.ondblclick = e => { if (e.target.closest(".x, .dd")) return; if (p.fl) floatPane(p, false); else maximise(); };
+  wirePaneDrag(p); paneSizes.observe(el);
+  wire(p); panes.push(p);
+}
+// Window Position > Add New Window (ETABS's): one more view window, showing what this one shows; the others stay as
+// they are, floating and separate ones too. Up to four, as the layouts go.
+function addPane(from) {
+  if (panes.length >= 4) { $("hint").textContent = "Four view windows at most: close one first."; return; }
+  saveView();
+  const p = newPane(from.mode, panes.length);
+  p.story = from.story; p.line = from.line; p.cam = {...from.cam, target: from.cam.target.slice()};
+  if (from.view) p.view = structuredClone(from.view);
+  paneWindow(p, $("views"));
+  layout = panes.length; active = panes.length - 1; retile(); syncTools();
 }
 // ---- view window splitters: between the view windows, dragged to share the room between them as wanted ----
 // The share of each column (and, with four windows, each row), per number of docked windows, kept between visits.
@@ -28416,9 +28436,18 @@ function snapHoverMove(p, x, y) {
   if (key(was) !== key(snapHover) || (was && snapHover && was.p !== snapHover.p)) draw();
 }
 function snapHoverDraw(p, g, M) {
-  const h = snapHover; if (!h || h.p !== p || drawing() || tool.startsWith("wp:")) return;
-  const q = h.snap.q, s = M.to(q.length > 2 ? q : [q[0], q[1], p.mode === "plan" ? (elevationOf(p.story) ?? 0) : 0]);
-  if (s[3]) snapMark(g, s, h.snap, true);
+  const h = snapHover; if (!h || drawing() || tool.startsWith("wp:")) return;
+  const q = h.snap.q.length > 2 ? h.snap.q : [h.snap.q[0], h.snap.q[1], h.p.mode === "plan" ? (elevationOf(h.p.story) ?? 0) : 0];
+  if (!viewHas(p, q)) return;
+  const s = M.to(q); if (s[3]) snapMark(g, s, h.snap, true);
+}
+// Whether a view shows a point, so the snap's mark is drawn there too: a plan, at its story's level; an elevation, on
+// its grid line; the 3-D view, anywhere.
+function viewHas(p, q) {
+  const t = Math.max(1e-6, size * 1e-6) * 10;
+  if (p.mode === "plan") return Math.abs(q[2] - (elevationOf(p.story) ?? 0)) <= t;
+  if (p.mode === "elev") return !!p.line && Math.abs(q[p.line.dir === "X" ? 0 : 1] - p.line.at) <= t;
+  return p.mode === "3d";
 }
 // The snap under the pointer, marked as ETABS marks it: a cross at a grid point, a box round a joint (or the first
 // point, which closes a floor), a diamond at any other snap, in cyan, with its name in green; a grey box where nothing
@@ -28430,7 +28459,12 @@ function snapMark(g, s, snap, named) {
   else if (kind === "other") { g.moveTo(s[0], s[1] - 6); g.lineTo(s[0] + 6, s[1]); g.lineTo(s[0], s[1] + 6); g.lineTo(s[0] - 6, s[1]); g.closePath(); }
   else g.rect(s[0] - 6, s[1] - 6, 12, 12);
   g.stroke();
-  if (named && snap.what) { g.font = "12px Segoe UI, sans-serif"; g.fillStyle = dark ? "#3ee06a" : "#178a34"; g.textAlign = "left"; g.textBaseline = "bottom"; g.fillText(snap.what, s[0] + 10, s[1] - 7); }
+  if (named && snap.what) {
+    // Beside the mark, on its left where the name would run off the window's right edge.
+    g.font = "12px Segoe UI, sans-serif"; g.fillStyle = dark ? "#3ee06a" : "#178a34"; g.textBaseline = "bottom";
+    const right = s[0] + 10 + g.measureText(snap.what).width <= g.canvas.clientWidth;
+    g.textAlign = right ? "left" : "right"; g.fillText(snap.what, right ? s[0] + 10 : s[0] - 10, s[1] - 7);
+  }
   g.restore();
 }
 // A length in the model's unit (a metre is lenK[unit] of them), and back.
@@ -28461,7 +28495,7 @@ function snapAt(p, x, y) {
   const px = q => { const s = M.to([q[0], q[1], z]); return Math.hypot(s[0] - x, s[1] - y); };
   const nearest = (list, within) => { let best = null, bd = within; for (const c of list) { const d = px(c.q); if (d < bd) { bd = d; best = c; } } return best; };
   const exact = c => c && {q: c.q.slice(), what: c.what, kind: c.kind}, round = c => c && {q: c.q.map(v => Math.round(v * 1000) / 1000), what: c.what, kind: c.kind};
-  const last = hm.chain.length ? hm.chain[hm.chain.length - 1] : null;
+  const last = hm.chain.length ? hm.chain[hm.chain.length - 1] : null, st = p.story ? " " + p.story : "";
   // Joints and grid intersections (and the first point, which closes a floor).
   const pts = [];
   if (snapOpt.grid) for (const gx of grids.X) for (const gy of grids.Y) pts.push({q: [gx.at, gy.at], what: gridPointName(gx, gy, p.story), kind: "grid"});
@@ -28472,27 +28506,34 @@ function snapAt(p, x, y) {
   const segPx = sg => segDist(x, y, M.to([sg.a[0], sg.a[1], z]), M.to([sg.b[0], sg.b[1], z]));
   const kinds = sg => sg.edge ? snapOpt.edges : snapOpt.lines;
   // Line ends and midpoints.
-  if (snapOpt.ends) { hit = nearest(segs.flatMap(sg => [{q: sg.a, what: "end of " + sg.name}, {q: sg.b, what: "end of " + sg.name}, {q: [(sg.a[0] + sg.b[0]) / 2, (sg.a[1] + sg.b[1]) / 2], what: "midpoint of " + sg.name}]), tolPx); if (hit) return round(hit); }
+  // Line ends and midpoints: of frames and shell edges, and of the grid lines' spans between crossings (ETABS's mid-span).
+  if (snapOpt.ends) {
+    const xs = grids.X.map(g => g.at).sort((a, b) => a - b), ys = grids.Y.map(g => g.at).sort((a, b) => a - b), mids = [];
+    for (const g of grids.X) for (let i = 0; i + 1 < ys.length; i++) mids.push({q: [g.at, (ys[i] + ys[i + 1]) / 2], what: "midpoint of Grid Line " + g.label + st});
+    for (const g of grids.Y) for (let i = 0; i + 1 < xs.length; i++) mids.push({q: [(xs[i] + xs[i + 1]) / 2, g.at], what: "midpoint of Grid Line " + g.label + st});
+    hit = nearest(segs.flatMap(sg => [{q: sg.a, what: "end of " + sg.name + st}, {q: sg.b, what: "end of " + sg.name + st}, {q: [(sg.a[0] + sg.b[0]) / 2, (sg.a[1] + sg.b[1]) / 2], what: "midpoint of " + sg.name + st}]).concat(mids), tolPx);
+    if (hit) return round(hit);
+  }
   // Intersections of frames with frames and with shell edges (not of two edges).
   const near = segs.filter(sg => segPx(sg) <= tolPx * 2);
   if (snapOpt.inter) {
     const cross = [];
-    for (let i = 0; i < near.length; i++) for (let j = i + 1; j < near.length; j++) { if (near[i].edge && near[j].edge) continue; const q = segCross(near[i], near[j]); if (q) cross.push({q, what: `intersection of ${near[i].name} and ${near[j].name}`}); }
+    for (let i = 0; i < near.length; i++) for (let j = i + 1; j < near.length; j++) { if (near[i].edge && near[j].edge) continue; const q = segCross(near[i], near[j]); if (q) cross.push({q, what: `intersection of ${near[i].name} and ${near[j].name}` + st}); }
     hit = nearest(cross, tolPx); if (hit) return round(hit);
   }
   // Perpendicular from the last point to the frame or edge under the pointer.
   const under = near.filter(sg => segPx(sg) <= lineTol).sort((a, b) => segPx(a) - segPx(b) + (a.edge - b.edge) * 0.5)[0]; // a frame before an edge that lies on it, as ETABS lists them
-  if (snapOpt.perp && last && under) { const f = segFoot(under, last); if (f.t >= 0 && f.t <= 1 && Math.hypot(f.q[0] - last[0], f.q[1] - last[1]) > 1e-9) return round({q: f.q, what: "perpendicular to " + under.name}); }
+  if (snapOpt.perp && last && under) { const f = segFoot(under, last); if (f.t >= 0 && f.t <= 1 && Math.hypot(f.q[0] - last[0], f.q[1] - last[1]) > 1e-9) return round({q: f.q, what: "perpendicular to " + under.name + st}); }
   // Lines and edges: frames, shell edges and grid lines.
-  if (under && kinds(under)) { const f = segFoot(under, raw); if (f.t >= 0 && f.t <= 1) return round({q: f.q, what: (under.edge ? "edge of " : "on ") + under.name}); }
+  if (under && kinds(under)) { const f = segFoot(under, raw); if (f.t >= 0 && f.t <= 1) return round({q: f.q, what: (under.edge ? "edge of " : "on ") + under.name + st}); }
   if (snapOpt.lines) {
     let bd = lineTol, onLine = null;
-    for (const g of grids.X) { const sx = M.to([g.at, raw[1], z]), dd = Math.abs(sx[0] - x); if (dd < bd) { bd = dd; onLine = {q: [g.at, raw[1]], what: "grid " + g.label}; } }
-    for (const g of grids.Y) { const sy = M.to([raw[0], g.at, z]), dd = Math.abs(sy[1] - y); if (dd < bd) { bd = dd; onLine = {q: [raw[0], g.at], what: "grid " + g.label}; } }
+    for (const g of grids.X) { const sx = M.to([g.at, raw[1], z]), dd = Math.abs(sx[0] - x); if (dd < bd) { bd = dd; onLine = {q: [g.at, raw[1]], what: "Grid Line " + g.label + st}; } }
+    for (const g of grids.Y) { const sy = M.to([raw[0], g.at, z]), dd = Math.abs(sy[1] - y); if (dd < bd) { bd = dd; onLine = {q: [raw[0], g.at], what: "Grid Line " + g.label + st}; } }
     if (onLine) return round(onLine);
   }
   // Extensions of frames and shell edges beyond their ends.
-  if (snapOpt.ext) for (const sg of segs) { const f = segFoot(sg, raw); if ((f.t < 0 || f.t > 1) && px(f.q) <= lineTol) return round({q: f.q, what: "extension of " + sg.name}); }
+  if (snapOpt.ext) for (const sg of segs) { const f = segFoot(sg, raw); if ((f.t < 0 || f.t > 1) && px(f.q) <= lineTol) return round({q: f.q, what: "extension of " + sg.name + st}); }
   // The fine grid.
   const fine = (+snapOpt.fineM || 0) * perM();
   if (snapOpt.fine && fine > 0) { const q = [Math.round(raw[0] / fine) * fine, Math.round(raw[1] / fine) * fine]; if (px(q) <= tolPx) return round({q, what: "fine grid"}); }
@@ -29064,10 +29105,10 @@ function drawPreview(p, g, M) {
     // A floor's next edge that would cross another shows red: that click is refused.
     if (next) { if (k === "floor" && floorNextBad(h.snap.q)) g.strokeStyle = "#ff5a4f"; if (path([chain[chain.length - 1], next])) g.stroke(); }
   }
-  if (next) {
+  if (next && viewHas(p, next)) {
     const s = to(next);
     if (s[3]) {
-      snapMark(g, s, h.snap, (h.p || a) === p);
+      snapMark(g, s, h.snap, true);
     }
   }
   g.restore();
