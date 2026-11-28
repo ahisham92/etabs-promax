@@ -18,6 +18,10 @@ restarts them; reading reports and fixing is not).
 
 ## How the field test must behave
 
+- Anything the PC needs before a field run (a version, a switch, a file turned on or off, a tool to read the
+  report) is handed to the engineer as one PowerShell command to paste (Mahmoud's fixed rule, 2026-11-28), for
+  example `irm https://raw.githubusercontent.com/ahisham92/etabs-promax/main/install.ps1 | iex`. Never steps by
+  hand. The same goes for collecting what a run left behind: give the PowerShell line that zips and names it.
 - It works in a second program window on a scratch model of its own, never the engineer's window or model. Only one
   full test runs on a PC at a time; each run's scratch model has its own name.
 - It ends only processes it started for itself, after `MayEnd` agrees (its own title, no other form of its own open,

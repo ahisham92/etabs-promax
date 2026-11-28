@@ -50,6 +50,11 @@ whose part it is; for a change that crosses parts, the first agent named does th
 - **Ending a process** is done in one place, `Field/ScratchProgram.cs` behind `MayEnd`. Starting a program through
   its API (`ApplicationStart()`) always keeps its plug-in lists (`KeptPlugIns.Take` / `PutBack`).
 - **Numbers** in model files are culture-invariant (`E2kText.Number`), so a German or Arabic Windows writes the same.
+- **Installing on a PC is one PowerShell command** (Mahmoud, 2026-11-28, a fixed rule). Anything that has to be
+  installed, updated, turned on or off on an engineer's PC is given as a PowerShell line to paste, as the README's
+  `irm https://raw.githubusercontent.com/ahisham92/etabs-promax/main/install.ps1 | iex` is. Never steps to click
+  through, a file to copy by hand, or an .exe. Say whether it needs Windows PowerShell 5.1 or PowerShell 7, and
+  keep it working without administrator rights.
 - **Style.** Plain English in comments, summaries and docs, as the owner writes them: what it does and why, with who
   asked and when ("Ahmed 2026-11-27") for a rule that came from a field report.
 

@@ -18,6 +18,12 @@ Actions. Read `CLAUDE.md` and `docs/CODE-MAP.md` first.
 
 ## Rules
 
+- **Fixed rule (Mahmoud, 2026-11-28): anything installed on a PC is given as a PowerShell command.** Install,
+  update, repair, uninstall, turning a feature on or off (such as `packs-on.txt` / `packs-off.txt`) and any tool a
+  test needs: each one is a single line to paste, like `irm .../install.ps1 | iex`, with its switches written out
+  (`-Packs`, `-Files`). Never clicking through steps, copying files by hand, or an .exe. It must run in Windows
+  PowerShell 5.1 with no administrator rights; say so if a line needs PowerShell 7. A new switch goes in the
+  script, its `.Tests.ps1`, and the README's Install section.
 - Nothing is an .exe and nothing needs administrator rights. The package is a folder of DLLs run on the PC's .NET 8
   (the one ETABS 23 uses). CI fails the package if it holds `ETABSv1.dll`, `SAFEv1.dll`, `SAP2000v1.dll` or any .exe.
 - It works with ETABS 18+, SAFE 20+ and SAP2000 20+. Programs on the .NET Framework (ETABS 18-21, SAFE 20-21,
