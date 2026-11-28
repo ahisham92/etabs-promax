@@ -119,6 +119,12 @@ main{flex:1;display:flex;min-height:0}
    Their greys are the theme's (--cap...), so the dark theme darkens them too. */
 :root{--cap:#d8d8d8;--capline:#a0a0a0;--captab:#e9e9e9;--captabon:#fff;--capink:#000}
 @media (prefers-color-scheme: dark){:root:not([data-theme=light]){--cap:#2b3136;--capline:#4a535a;--captab:#323a40;--captabon:#1e2226;--capink:#e6eaec}}
+/* Scroll bars thin and quiet, in the theme's colours (28 Nov): a rounded thumb on no track, no arrow buttons. */
+:root{--sbar:rgba(0,0,0,.26);--sbarhot:rgba(0,0,0,.46)}
+@media (prefers-color-scheme: dark){:root:not([data-theme=light]){--sbar:rgba(255,255,255,.2);--sbarhot:rgba(255,255,255,.4)}}
+::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent}::-webkit-scrollbar-button{display:none}
+::-webkit-scrollbar-thumb{background:var(--sbar);background-clip:padding-box;border:2px solid transparent;border-radius:6px;min-height:28px;min-width:28px}
+::-webkit-scrollbar-thumb:hover,::-webkit-scrollbar-thumb:active{background:var(--sbarhot);background-clip:padding-box}
 .pane{border-color:var(--capline)}.pane.act{border-color:var(--capline);box-shadow:none}
 .pane .ptitle,.pane.act .ptitle,#explorer>.dock{background:var(--cap);color:var(--capink);border-bottom:1px solid var(--capline);height:27px;padding:0 6px 0 20px;align-items:flex-end;font-weight:400;font-size:12.5px}
 .pane .ptitle>span,#explorer>.dock>span{border:1px solid var(--capline);border-bottom:0;background:var(--captab);padding:3px 26px 4px;margin-bottom:-1px;min-width:0;overflow:hidden;text-overflow:ellipsis}
