@@ -27709,9 +27709,9 @@ async function hmOpenFile(path, d) {
   if (!j.ok) { if (d) formError(d, j.error); return j; }
   if (d) d.close();
   const r = j.result || {};
-  if (!r.needs_choice) { etfRemember(path); hmSay("Opened " + path); return j; }
+  if (!r.needs_choice) { etfRemember(path); hmSay("Opened " + path); await workspaceLoad(); return j; }
   return new Promise(done => {
-    const go = convert => { hmRun("open_model_file", {path, for_program: program, convert}).then(k => { if (k.ok) hmSay(convert ? `Opened ${path}, converted from ${r.file_program} to ${r.window_program}.` : `Opened ${path} for ${r.file_program}.`); done(k); }); };
+    const go = convert => { hmRun("open_model_file", {path, for_program: program, convert}).then(async k => { if (k.ok) { hmSay(convert ? `Opened ${path}, converted from ${r.file_program} to ${r.window_program}.` : `Opened ${path} for ${r.file_program}.`); await workspaceLoad(); } done(k); }); };
     const f = dialog("Open Model", `<p class="kv" style="max-width:440px;margin-top:0"><b>${esc(path.split(/[\\/]/).pop())}</b> is a ${esc(r.file_program)} model, and this window works in ${esc(r.window_program)}.</p>
       <p class="kv" style="max-width:440px">Convert it to ${esc(r.window_program)}: the menus, forms and Save follow ${esc(r.window_program)}, and nothing in the model is removed. The file itself is not changed.</p>`,
       [[`Convert to ${r.window_program}`, () => go(true)], [`Open for ${r.file_program}`, () => go(false)], ["Cancel", () => done({ok: false, cancelled: true})]], {width: 480});
@@ -27748,7 +27748,7 @@ async function hmPendingOpen() {
   hmPendingBusy = true;
   try {
     const choose = document.querySelector(".dlg[data-choose-program]");
-    if (choose) { choose.close(); const j = await hmRun("open_model_file", {path}); if (j.ok) hmSay("Opened " + path); return; }
+    if (choose) { choose.close(); const j = await hmRun("open_model_file", {path}); if (j.ok) { hmSay("Opened " + path); await workspaceLoad(); } return; }
     if (hm.state && hm.state.saved === false) {
       const go = await new Promise(done => { let said = false; const a = dialog("CSI ProMax Engine", `<p class="kv" style="max-width:420px;margin-top:0">The model has changes that are not saved. Save them before opening <b>${esc(path.split(/[\\/]/).pop())}</b>?</p>`,
         [["Save", () => { said = true; hmSave(false).then(() => done(!(hm.state && hm.state.saved === false))); }], ["Don't Save", () => { said = true; done(true); }], ["Cancel", () => { said = true; done(false); }]], {width: 440});
@@ -27763,7 +27763,51 @@ function hmOpenTyped() {
   dialog("Open Model", `<div class="g2"><span>File</span><input id="oP" placeholder="C:\\Users\\...\\Models\\Tower.e2k" style="min-width:380px"></div><p class="kv" style="max-width:480px">Type or paste the full path of an ETABS (.e2k), SAP2000 (.s2k) or SAFE (.f2k) text file, or a Modeler file (.cpme, .cpms, .cpmf, or an old .cpm). A browser can't hand over a file's place on the PC, so the path is typed here; the Modeler reads it.</p>`,
     [["Open", d => { formError(d, ""); hmOpenFile(q(d, "#oP").value.trim().replace(/^"|"$/g, ""), d); return false; }, true], ["Cancel"]], {width: 560});
 }
+// ---- The workspace kept with the model (the user's ask, 28 Nov) ----
+// Each save hands the Modeler what its windows show, and it goes into the model's own file (.cpme, .cpms or .cpmf,
+// which every save writes, beside the .e2k too). Opening the model, that file or the .e2k with it beside, brings it
+// back: the theme, the view windows (how many, what each shows, its camera and display options, floating or maximised,
+// their shares of the room), the panels (which show, where each is docked or floats, their sizes, the table open), One,
+// Similar or All Stories, and the work plane. A window that was in a window of its own comes back docked.
+function workspaceGet() {
+  saveView();
+  return {v: 1, theme: darkTheme() ? "dark" : "light", layout, active, viewFr,
+    panes: panes.map(p => ({mode: p.mode, story: p.story, line: p.line ? p.line.label + p.line.dir : "", cam: p.cam, view: p.view || null, fl: p.fl || null, max: p.el.classList.contains("max")})),
+    panels: {explorer: !!opt.explorer, side: !!opt.side, tables: !$("dock").hidden, table: tCur},
+    dock: {state: dockState, tree: dockTree}, similar: hm.similar, wp: hm.wp || ""};
+}
+const workspaceSend = () => hmPost({workspace: workspaceGet()}).catch(() => null);
+async function workspaceLoad() {
+  const j = await hmPost({workspace: true}).catch(() => null), w = j && j.workspace;
+  if (!w || w.v !== 1) return;
+  if (w.theme && (w.theme === "dark") !== darkTheme()) setTheme(w.theme === "dark");
+  // The panels: where each was docked or floated, then which show (each one's group folds away or comes back).
+  if (w.dock && treeOk(w.dock.tree)) {
+    for (const k of Object.keys(panelInfo)) if (popWins[k]) bringBack(k);
+    dockTree = w.dock.tree; dockState = w.dock.state || {};
+    for (const k of Object.keys(panelInfo)) { const s = panelState(k); s.side = s.side === "float" ? "float" : "dock"; }
+  }
+  const pn = w.panels || {};
+  opt.explorer = pn.explorer !== false; $("explorer").hidden = !opt.explorer;
+  opt.side = !!pn.side; $("right").hidden = !opt.side;
+  showTables(!!pn.tables); if (pn.tables && pn.table && tables[pn.table]) pickTable(pn.table);
+  placePanels(); dockSave();
+  // The view windows: as many as there were (four at most), each showing what it showed.
+  const ws = (Array.isArray(w.panes) ? w.panes : []).filter(q => q && ["plan", "3d", "elev", "plot"].includes(q.mode)).slice(0, 4);
+  if (ws.length) {
+    for (const p of panes.slice()) if (p.pop) paneBack(p);
+    layout = ws.length; if (w.viewFr && typeof w.viewFr === "object") viewFr = w.viewFr;
+    buildPanes(ws.map((q, i) => ({...q, cam: q.cam && Array.isArray(q.cam.target) ? q.cam : newPane(q.mode, i).cam})));
+    ws.forEach((q, i) => { const p = panes[i]; if (!p) return; if (q.fl) { p.fl = {...q.fl}; p.el.classList.add("floatv"); placeFloat(p); } else if (q.max) p.el.classList.add("max"); });
+    $("views").querySelectorAll(".vsplit").forEach(e => e.remove()); viewTemplate(); addViewSplits(); placeViewSplits();
+    active = Math.max(0, Math.min(+w.active || 0, panes.length - 1)); viewHolder = null; activeView();
+  }
+  if (w.similar && $("similar")) { hm.similar = w.similar; $("similar").value = w.similar; }
+  if (typeof w.wp === "string" && (!w.wp || wpOf(w.wp))) wpSet(w.wp);
+  syncTools(); $("hint").textContent = hintText(); draw();
+}
 async function hmSave(as) {
+  await workspaceSend(); // the windows as they are now go into the model's own file with the save
   const file = (hm.state && hm.state.file) || "";
   if (!as && file) return hmRun("save_model", {}).then(j => { if (j.ok) { etfRemember(file); hmSay("Saved " + file); } });
   // The program's own model extension (.cpme, .cpms, .cpmf); the program's text file is written beside it either way.
@@ -29286,7 +29330,7 @@ function modelerStart() {
     // A number typed while a line is drawn goes into the draft helper's L, θ box.
     else if (!ctrl && !e.altKey && /^[0-9.\-]$/.test(k) && draftOn()) { e.preventDefault(); e.stopImmediatePropagation(); draftType(k); }
   }, true);
-  hmDefs().then(() => { if (hm.state && hm.state.choose_program) hmChooseProgram(); });
+  hmDefs().then(() => { if (hm.state && hm.state.choose_program) hmChooseProgram(); else workspaceLoad(); }); // a file given at the start: its windows as saved
   setInterval(hmPendingOpen, 1000);
 }
 let started = false;

@@ -51,6 +51,17 @@ public static class HandModel
             model.StartFor(sp.GetString()!);
             return Answer(true, null, model);
         }
+        // The page's workspace (its windows as the engineer left them), kept in the model's own file: {"workspace":{...}}
+        // hands it over before a save; {"workspace":true} asks for the one the open model's file kept. Neither changes
+        // the model.
+        if (request.TryGetProperty("workspace", out var ws))
+        {
+            if (ws.ValueKind == JsonValueKind.Object) { model.Workspace = JsonNode.Parse(ws.GetRawText()); return Answer(true, null, model); }
+            model.Workspace ??= ModelFile.ReadWorkspaceFor(model.Path);
+            var kept = Answer(true, null, model);
+            kept["workspace"] = model.Workspace?.DeepClone();
+            return kept;
+        }
         var name = request.TryGetProperty("tool", out var n) && n.ValueKind == JsonValueKind.String ? n.GetString() ?? "" : "";
         if (!Tools.TryGetValue(name, out var tool)) return Answer(false, $"There is no Modeler command named '{name}'.", model);
         var args = request.TryGetProperty("args", out var a) && a.ValueKind == JsonValueKind.Object ? a.Clone() : JsonDocument.Parse("{}").RootElement.Clone();

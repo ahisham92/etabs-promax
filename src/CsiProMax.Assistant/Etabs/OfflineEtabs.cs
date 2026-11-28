@@ -39,8 +39,13 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
 
     public void Replace(StructuralModel model, string path)
     {
-        Model = model; Path = path; _selected.Clear(); Revision++; Unsaved = false; SavedUnits = null; _own = null; ChooseProgram = false;
+        Model = model; Path = path; _selected.Clear(); Revision++; Unsaved = false; SavedUnits = null; _own = null; ChooseProgram = false; Workspace = null;
     }
+
+    /// <summary>The Modeler page's workspace (its windows as the engineer left them: theme, view windows, panels), kept
+    /// in the model's own file at every save so opening the model brings it back. The page hands it over before it saves
+    /// (HandModel); an open reads it from the file (or the model file beside an .e2k).</summary>
+    public System.Text.Json.Nodes.JsonNode? Workspace { get; set; }
 
     /// <summary>Whether the window still asks which program to work in (ETABS, SAP2000 or SAFE): true while the Engine
     /// started with no file and nothing has set the program yet (Ahmed 2026-11-27). A file given at the start, a new
@@ -435,7 +440,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
             Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
             var saved = ForSave;
             E2kWriter.WriteFile(saved, path);
-            ModelFile.Save(saved, ModelFile.PathFor(path, saved.Target));
+            ModelFile.Save(saved, ModelFile.PathFor(path, saved.Target), Workspace);
             ProgramFile = WriteProgramFile(path, saved);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { throw new EtabsException($"The model could not be saved to {path}: {ex.Message}"); }
