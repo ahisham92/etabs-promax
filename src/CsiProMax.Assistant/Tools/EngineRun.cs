@@ -645,7 +645,7 @@ public static class EngineRun
     private static void FullSpeedLines(int processId)
     {
         var told = CsiProMax.Assistant.Field.FullSpeed.Tree(processId);
-        if (told.Count > 0) lock (Gate) Lines.Add($"Running at full speed, not slowed by Windows while in the background: {string.Join(", ", told)}.");
+        if (told.Count > 0) lock (Gate) Lines.Add($"Running at full speed and above-normal priority, not slowed by Windows while in the background: {string.Join(", ", told)}.");
     }
 
     private static void Watch(RunMonitor mon, LogTail tail)

@@ -10,8 +10,8 @@ namespace CsiProMax.Assistant.Field;
 /// analysis took about twice as long in the Engine's minimised program as in his own one in front (P-delta case
 /// 318 s against 183 s, stiffness solve 156 s against 77 s, 104 linear cases 10.6 minutes against 5.5), with the
 /// same solver, threads and model, and the PC about 85% idle. Each process is told once, through
-/// SetProcessInformation(ProcessPowerThrottling), that its speed is not to be throttled, and a priority below normal
-/// is raised to normal. Nothing else about the process changes.
+/// SetProcessInformation(ProcessPowerThrottling), that its speed is not to be throttled, and its priority is raised to
+/// above normal. Nothing else about the process changes.
 /// </summary>
 public static class FullSpeed
 {
@@ -40,6 +40,9 @@ public static class FullSpeed
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern bool Process32FirstW(IntPtr snapshot, ref ProcessEntry entry);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern bool Process32NextW(IntPtr snapshot, ref ProcessEntry entry);
     [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr handle);
+
+    /// <summary>The priority the run's program and its solver get.</summary>
+    internal const ProcessPriorityClass Priority = ProcessPriorityClass.AboveNormal;
 
     /// <summary>The settings a process is given: throttling of its speed and of its timers turned off (not left to Windows).</summary>
     internal static (uint Control, uint State) Settings => (ExecutionSpeed | IgnoreTimerResolution, 0);
@@ -72,7 +75,10 @@ public static class FullSpeed
             using var p = Process.GetProcessById(id);
             var state = new PowerThrottlingState { Version = 1, ControlMask = Settings.Control, StateMask = Settings.State };
             var ok = SetProcessInformation(p.Handle, ProcessPowerThrottling, ref state, (uint)Marshal.SizeOf<PowerThrottlingState>());
-            if (p.PriorityClass is ProcessPriorityClass.Idle or ProcessPriorityClass.BelowNormal) p.PriorityClass = ProcessPriorityClass.Normal;
+            // Above normal (Ahmed 2026-11-28 23:34: "if there is way to assign more to the run to make it faster do so"):
+            // the run comes before the PC's other work. Never High or Realtime, which would starve the PC's own window
+            // and input. The solver and its options are never touched, so the results are the same.
+            if (p.PriorityClass is ProcessPriorityClass.Idle or ProcessPriorityClass.BelowNormal or ProcessPriorityClass.Normal) p.PriorityClass = Priority;
             return ok ? p.ProcessName : null;
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException or UnauthorizedAccessException) { return null; }

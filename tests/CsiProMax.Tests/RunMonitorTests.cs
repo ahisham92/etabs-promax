@@ -409,6 +409,7 @@ static class RunMonitorTests
             var (control, state) = CsiProMax.Assistant.Field.FullSpeed.Settings;
             Check((control & 0x1) != 0 && state == 0, "speed throttling taken in hand and turned off, not left to Windows");
             Check(CsiProMax.Assistant.Field.FullSpeed.Tree(0).Count == 0, "no process, nothing told");
+            Check(CsiProMax.Assistant.Field.FullSpeed.Priority == System.Diagnostics.ProcessPriorityClass.AboveNormal, "the run gets above-normal priority, never High (Ahmed 2026-11-28 23:34)");
             var engine = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Tools/EngineRun.cs"));
             Check(System.Text.RegularExpressions.Regex.Matches(engine, "FullSpeedLines\\(").Count >= 3, "told at the start and as each new process appears");
         });
