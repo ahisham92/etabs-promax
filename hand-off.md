@@ -18,6 +18,14 @@ Standing rules: never change or remove anything another user added unless Ahmed 
 
 ## Releases
 
+### 0.4.87 (2026-11-28, results back sooner on Ahmed's ask while he was away; everything else stays on hold): PR 382
+The run's program and its solver now also run at above-normal priority (Ahmed 23:34, "if there is way to assign more to the run to make it faster do so"; never High, solver untouched).
+
+Results back soon after the analysis (Ahmed 2026-11-28 23:14: "the results writing is taking so much time still").  The run window now names the table being read and how many are done (Pack.Reading → RunMonitor.Progress; Ahmed 23:30: "is it still reading the results?"). A large model, one that needs helper windows, now reads its story, modal, base-reaction and design tables first (Pack.Build quick: no "Joint ..." or "Element ..." table, no other tables). They are shown on the model at once (Status first_pack), and then every other table is read as before, from the same read session, so nothing is read twice or lost.
+Each run writes "results read trace.txt" beside the model with each table's read time and rows, so the slow tables are measured on the engineer's PC. While a run works, the PC and its screen are held awake through the same power request a video player makes (Ahmed 23:37, "make sure the computer does not lock"; no setting or policy changed, released when the run ends).
+
+0.4.85 proven on Ahmed's PC (2026-11-28 22:52 run of his real model): analysis began 2.3 min after Run. P-delta took 153 s, against 183 s in his own ETABS and 318 s on 0.4.83. The linear cases took 4.2 min, against 5.5 and 10.6.
+
 ### 0.4.86 (2026-11-28, run fix: results kept with the model, no false mechanism note; everything else stays on hold): PR 379, 380
 Run window: no false "mechanism" or "fewer modes" on a clean run. ETABS's own stability check prints what it looks for ("NUMBER OF NEGATIVE STIFFNESS EIGENVALUES SHOULD BE ZERO FOR STABILITY") and then "= 0, OK.", and the modal case prints "NUMBER OF RITZ MODES FOUND = 30". RunLog.Kind took those for trouble on Ahmed's real model (2026-11-28 22:18). Now those lines are ordinary, and fewer modes is said only when the count found is below the count sought (RunLog.ModesShort).
 
@@ -26,13 +34,6 @@ Results kept with the model, as in ETABS (Ahmed 2026-11-28 22:46: "if it is run 
 - A save keeps the results. An edit or Unlock Model removes them, as before.
 - A kept run copy that ETABS analysed to the end for the same model (".cpm-analysed" stamp), and still locked, is read again with no new analysis. Unlock Model forgets it, so the next run analyses afresh.
 - A run of an unsaved model says to save it, to keep the results with its file.
-
-The run's program and its solver now also run at above-normal priority (Ahmed 23:34, "if there is way to assign more to the run to make it faster do so"; never High, solver untouched).
-
-Results back soon after the analysis (Ahmed 2026-11-28 23:14: "the results writing is taking so much time still").  The run window now names the table being read and how many are done (Pack.Reading → RunMonitor.Progress; Ahmed 23:30: "is it still reading the results?"). A large model, one that needs helper windows, now reads its story, modal, base-reaction and design tables first (Pack.Build quick: no "Joint ..." or "Element ..." table, no other tables). They are shown on the model at once (Status first_pack), and then every other table is read as before, from the same read session, so nothing is read twice or lost.
-Each run writes "results read trace.txt" beside the model with each table's read time and rows, so the slow tables are measured on the engineer's PC. While a run works, the PC and its screen are held awake through the same power request a video player makes (Ahmed 23:37, "make sure the computer does not lock"; no setting or policy changed, released when the run ends).
-
-0.4.85 proven on Ahmed's PC (2026-11-28 22:52 run of his real model): analysis began 2.3 min after Run. P-delta took 153 s, against 183 s in his own ETABS and 318 s on 0.4.83. The linear cases took 4.2 min, against 5.5 and 10.6.
 
 ### 0.4.85 (2026-11-28, urgent run fix: Engine's ETABS and solver no longer slowed by Windows efficiency mode; everything else stays on hold): PR 377
 Engine run at full speed (Ahmed 2026-11-28 22:10, "the run is taking so much time"). His real model on 0.4.83 reused its mesh, but every analysis stage in the Engine's minimised ETABS took about twice as long as in his own ETABS in front: P-delta 318 s against 183 s (stiffness solve 156 s against 77 s, forming 7.6 s against 3.7 s), the 104 linear cases 10.6 minutes against 5.5. Same solver, the same 14 threads, the PC about 85% idle and an Intel CPU. Windows 11 puts a background process into efficiency mode (EcoQoS: slower cores, lower clocks). Now the Engine tells the program it started, and every process below it (the solver starts as a process of its own), through SetProcessInformation(ProcessPowerThrottling), not to be throttled, and raises a below-normal priority to normal. Field/FullSpeed.cs, with a line in the run window naming the processes told. Still to prove: a timed run on Ahmed's PC against his 13.6-minute analysis.
