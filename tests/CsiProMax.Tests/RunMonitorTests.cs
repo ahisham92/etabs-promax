@@ -526,6 +526,14 @@ static class RunMonitorTests
             }
             finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
         });
+        yield return ("numeric results: the call is made on the program's object inside the link's wrapper (0.4.91 on Ahmed's model, 2026-11-29: every call was 'not there')", () =>
+        {
+            var model = new ETABSv1.NumFakeModel();
+            var link = new WrappedApi(new MemoryEtabs(), new CsiProMax.Assistant.Etabs.EtabsApi(model, typeof(ETABSv1.cNumSapModel)));
+            var read = NumericResults.Call(link, "JointDispl", "DEAD");
+            Check(model.Results.Asked == "DEAD", "the load case is selected for output: " + model.Results.Asked);
+            Check(read.Rows == 2 && read.Texts.Any(t => t.Name == "Obj" && t.Values[1] == "2") && read.Numbers.Any(n => n.Name == "U1" && n.Values[0] == 0.5), "the rows come back by the call's own names");
+        });
         yield return ("numeric results: the tables map to the program's results calls, and what is kept reads back in the Viewer's shape (Ahmed 2026-11-29)", () =>
         {
             Check(NumericResults.CallFor("Joint Displacements") == "JointDispl", "joints");
@@ -568,5 +576,47 @@ sealed class AskedFor(ICsiLink inner) : TesterBugTests.Forward(inner)
     {
         Asked[key] = string.Join(",", cases ?? []) + "|" + string.Join(",", combos ?? []);
         return base.ReadTable(key, cases, combos);
+    }
+}
+
+/// <summary>A link whose program objects come wrapped, as ComEtabs hands ETABS 23's (EtabsApi).</summary>
+sealed class WrappedApi(ICsiLink inner, object api) : TesterBugTests.Forward(inner)
+{
+    public override object? Raw(string what, Func<dynamic, object?> work) => work(api);
+}
+
+namespace ETABSv1
+{
+    public enum eNumItemTypeElm { ObjectElm = 0, Element = 1, GroupElm = 2, SelectionElm = 3 }
+    public interface cNumResultsSetup
+    {
+        int DeselectAllCasesAndCombosForOutput();
+        int SetCaseSelectedForOutput(string name, bool selected);
+        int SetOptionMultiStepStatic(int value);
+    }
+    public interface cNumResults
+    {
+        cNumResultsSetup Setup { get; }
+        int JointDispl(string Name, eNumItemTypeElm ItemTypeElm, ref int NumberResults, ref string[] Obj, ref string[] Elm, ref string[] LoadCase, ref string[] StepType, ref double[] StepNum, ref double[] U1);
+    }
+    public interface cNumSapModel { cNumResults Results { get; } }
+    public sealed class NumFakeResults : cNumResults, cNumResultsSetup
+    {
+        public string Asked = "";
+        public cNumResultsSetup Setup => this;
+        public int DeselectAllCasesAndCombosForOutput() { Asked = ""; return 0; }
+        public int SetCaseSelectedForOutput(string name, bool selected) { Asked = name; return 0; }
+        public int SetOptionMultiStepStatic(int value) => 0;
+        public int JointDispl(string Name, eNumItemTypeElm ItemTypeElm, ref int NumberResults, ref string[] Obj, ref string[] Elm, ref string[] LoadCase, ref string[] StepType, ref double[] StepNum, ref double[] U1)
+        {
+            if (Name != "All" || ItemTypeElm != eNumItemTypeElm.GroupElm) return 1;
+            NumberResults = 2; Obj = ["1", "2"]; Elm = ["1", "2"]; LoadCase = [Asked, Asked]; StepType = ["", ""]; StepNum = [0, 0]; U1 = [0.5, -0.25];
+            return 0;
+        }
+    }
+    public sealed class NumFakeModel : cNumSapModel
+    {
+        public NumFakeResults Results { get; } = new();
+        cNumResults cNumSapModel.Results => Results;
     }
 }

@@ -521,7 +521,12 @@ public static class EngineRun
                 {
                     Say($"Reading the joint and member results of {caseNames.Count} load cases with {program.Name}'s numeric results calls");
                     numeric = new NumericResults.Writer(resultsFolder, AnalysedStampOf(folder, copyName) ?? stamp, caseNames, what => mon.Progress("results", what));
-                    try { numericCalls = numeric.Probe(window.Link, wantedCalls); }
+                    try
+                    {
+                        numericCalls = numeric.Probe(window.Link, wantedCalls);
+                        // Said now, not after the tables: a call that did not work is read as a table, which takes far longer.
+                        foreach (var f in numeric.Failures) lock (Gate) Lines.Add("Not read by numbers (read as a table instead): " + f);
+                    }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { lock (Gate) Lines.Add($"The results folder could not be written ({ex.Message}), so the joint and member tables are read as tables."); numeric = null; }
                     numeric?.Helpers(helpers);
                 }

@@ -86,12 +86,17 @@ internal static class NumericResults
     /// </summary>
     internal static Read Call(ICsiLink link, string call, string loadCase) => (Read)link.Raw($"read {call} for {loadCase}", m =>
     {
+        // The link hands the program's objects wrapped (EtabsApi: ETABS 23 is called through its API's interfaces, not
+        // IDispatch), so the call is made on the object inside through its interface. 0.4.91 on Ahmed's model
+        // (2026-11-29 18:54): looked up on the wrapper, every call was "not there" and the run fell back to tables.
         object results = m.Results;
+        var target = results is EtabsApi api ? api.Target : results;
         dynamic setup = m.Results.Setup;
         setup.DeselectAllCasesAndCombosForOutput();
         setup.SetCaseSelectedForOutput(loadCase, true);
         try { setup.SetOptionMultiStepStatic(1); } catch (Exception ex) when (ex is not OutOfMemoryException) { /* an older program: its default */ }
-        var method = MethodOf(results, call) ?? throw new EtabsException($"{link.Program.Name} has no results call {call}.");
+        var method = (results is EtabsApi wrapped ? wrapped.ApiType.GetMethod(call) : MethodOf(results, call))
+            ?? throw new EtabsException($"{link.Program.Name} has no results call {call}.");
         var ps = method.GetParameters();
         var args = new object?[ps.Length];
         for (var i = 0; i < ps.Length; i++)
@@ -100,7 +105,7 @@ internal static class NumericResults
             args[i] = i == 0 ? "All" : t.IsEnum ? Enum.ToObject(t, 2) /* eItemTypeElm.GroupElm */ : t == typeof(string[]) ? Array.Empty<string>()
                 : t == typeof(double[]) ? Array.Empty<double>() : t == typeof(int[]) ? Array.Empty<int>() : t.IsValueType ? Activator.CreateInstance(t) : null;
         }
-        var ret = method.Invoke(results, args);
+        var ret = EtabsApi.Invoke(method, target, args);
         if (ret is int code && code != 0) throw new EtabsException($"{link.Program.Name} did not give {call} for {loadCase} (answer {code}).");
         var read = new Read();
         for (var i = 1; i < ps.Length; i++)
@@ -150,6 +155,9 @@ internal static class NumericResults
                 for (var i = 1; i < cases.Count; i++) _work.Enqueue((c, i));
             return _calls;
         }
+
+        /// <summary>The calls the program refused so far, with its words.</summary>
+        public IReadOnlyList<string> Failures => _failed.Values.ToList();
 
         /// <summary>Helper windows take load cases from the list as each becomes ready, in the background.</summary>
         public void Helpers(Packs.PackHelpers? helpers)
