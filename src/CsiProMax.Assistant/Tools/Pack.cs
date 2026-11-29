@@ -542,8 +542,9 @@ public static class Pack
                         }
                     }
                 }) { IsBackground = true, Name = "CSI ProMax pack helper read" };
-                lock (helperThreads) helperThreads.Add(h);
-                h.Start();
+                // Started inside the lock: the window that ran the model may join it as soon as it is on the list
+                // ("Thread has not been started", a test run on 2026-11-29).
+                lock (helperThreads) { h.Start(); helperThreads.Add(h); }
             }
         }) { IsBackground = true, Name = "CSI ProMax pack helpers" };
         feeder.Start();

@@ -541,6 +541,9 @@ static class RunMonitorTests
             Check(NumericResults.CallFor("Element Forces - Area Shells") == "AreaForceShell", "shells");
             Check(NumericResults.CallFor("Story Drifts") is null, "a small table stays a table");
             Check(NumericResults.LeftOut("Element Strains - Area Shells") && !NumericResults.LeftOut("Element Forces - Area Shells"), "left out for now");
+            // 0.4.92 on Ahmed's model: the minimised helper read the shell forces at about a minute a load case.
+            var helpersText = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Packs/PackHelpers.cs"));
+            Check(helpersText.Contains("Field.FullSpeed.Tree(fast.ProcessId)"), "the helper window runs at full speed");
             var folder = Path.Combine(Path.GetTempPath(), "cpm-numeric-" + Guid.NewGuid().ToString("N")[..6]);
             try
             {

@@ -169,8 +169,7 @@ internal static class NumericResults
                 {
                     if (_work.IsEmpty) break;
                     var t = new Thread(() => Take(link, once: false)) { IsBackground = true, Name = "CSI ProMax numeric results helper" };
-                    lock (_threads) { _threads.Add(t); _windows++; }
-                    t.Start();
+                    lock (_threads) { t.Start(); _threads.Add(t); _windows++; }
                 }
             }) { IsBackground = true, Name = Feeder };
             lock (_threads) _threads.Add(feeder);
