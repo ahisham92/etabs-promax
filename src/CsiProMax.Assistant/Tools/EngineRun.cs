@@ -474,6 +474,12 @@ public static class EngineRun
             // analysis). The tables read first are read once: the full pack takes them from the same read session.
             // One read session for the first results and the full pack: the tables read first are not asked of the program
             // again (Ahmed's run 2026-11-29: the 16 first tables were read twice).
+            // Multi-step static cases (his wind cases, 12 steps) are read as envelopes, with no step by step tables (Ahmed
+            // 2026-11-29: "let it be envelopes only for now until we find a way for the per step"; step by step, Diaphragm
+            // Forces alone was 818,441 rows for the load cases and took the read past 30 minutes).
+            var stepNotes = new List<string>();
+            var envelopes = PackTables.MultistepEnvelopes(window.Link, stepNotes);
+            lock (Gate) Lines.AddRange(stepNotes);
             var oneRead = need > 0 ? CsiProMax.Assistant.Etabs.PackSession.Start(window.Link) : null;
             if (need > 0)
             {
@@ -496,8 +502,8 @@ public static class EngineRun
             Pack.Built built;
             // Up to two more hidden windows of the program on copies of the analysed model read result tables beside this
             // one (Ahmed 2026-11-27: three windows on one licence). They were started right after the analysis.
-            try { built = Pack.Build(window.Link, [], [], [], null, comments, by: "CSI ProMax Engine", instabilities: true, helpers: helpers, modelStamp: _startStamp, later: readLater ? Pack.Later : null); }
-            finally { oneRead?.Dispose(); Pack.Reading = null; if (traceWas is null) Pack.TraceFile = null; if (helpers is not null) { Say($"Closing the {helpers.Asked} helper window{(helpers.Asked == 1 ? "" : "s")}"); helpers.Dispose(); helpers = null; } }
+            try { built = Pack.Build(window.Link, [], [], [], null, comments, by: "CSI ProMax Engine", instabilities: true, helpers: helpers, modelStamp: _startStamp, later: readLater ? Pack.Later : null, envelopes: true); }
+            finally { oneRead?.Dispose(); envelopes.Dispose(); Pack.Reading = null; if (traceWas is null) Pack.TraceFile = null; if (helpers is not null) { Say($"Closing the {helpers.Asked} helper window{(helpers.Asked == 1 ? "" : "s")}"); helpers.Dispose(); helpers = null; } }
             try { Packs.PackLife.Write(packFile, pageFile, built.Zip, built.Content); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { lock (Gate) Lines.Add($"The review pack could not be saved to {packFile}: {ex.Message}"); packFile = ""; }
             lock (Gate)

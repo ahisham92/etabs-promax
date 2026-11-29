@@ -238,7 +238,8 @@ public static class Pack
     /// <param name="extraTables">More tables to take, by name or key (for example "Element Forces - Beams").</param>
     public static Built Build(ICsiLink e, IReadOnlyList<string> extraTables, IReadOnlyList<string> cases, IReadOnlyList<string> combos,
         JsonObject? checks, JsonArray? comments, int mostRows = DefaultMostRows, string by = "", bool withTables = true,
-        IReadOnlyList<string>? designFiles = null, bool instabilities = false, JsonObject? auto = null, string? fileAs = null, bool zip = true, Packs.PackHelpers? helpers = null, string? modelStamp = null, bool quick = false, Func<TableName, bool>? later = null)
+        IReadOnlyList<string>? designFiles = null, bool instabilities = false, JsonObject? auto = null, string? fileAs = null, bool zip = true, Packs.PackHelpers? helpers = null, string? modelStamp = null, bool quick = false, Func<TableName, bool>? later = null,
+        bool envelopes = false)
     {
         // Every table is listed once and read once while the pack is written (with the checks before it, when the caller
         // started the session): the program is not asked again for what it gave already.
@@ -321,7 +322,7 @@ public static class Pack
             tables[t.Name] = TableJson(t.Name, data, DesignResults.IsDesignTable(t.Name) ? Math.Max(mostRows, DesignMostRows) : mostRows, notes, null);
         }
         timing.Step("usual tables");
-        if (withTables && !quick) AddEverything(e, known, wanted, cases, combos, tables, mostRows, notes, manifest, timing, helpers, later);
+        if (withTables && !quick) AddEverything(e, known, wanted, cases, combos, tables, mostRows, notes, manifest, timing, helpers, later, envelopes);
         timing.Step("every other table");
         if (withTables && tables.Count <= 1 && !info.Locked) notes.Add("The analysis has not been run, so the pack holds the model without results.");
         if (withTables) manifest["design"] = AddDesign(e, info, known, tables, designFiles ?? [], Math.Max(mostRows, DesignMostRows), notes);
@@ -423,10 +424,10 @@ public static class Pack
     /// the Viewer can say which tables to ask for.
     /// </summary>
     private static void AddEverything(ICsiLink e, IReadOnlyList<TableName> known, IReadOnlyList<TableName> wanted, IReadOnlyList<string> cases,
-        IReadOnlyList<string> combos, JsonObject tables, int mostRows, List<string> notes, JsonObject manifest, Timing timing, Packs.PackHelpers? helpers = null, Func<TableName, bool>? later = null)
+        IReadOnlyList<string> combos, JsonObject tables, int mostRows, List<string> notes, JsonObject manifest, Timing timing, Packs.PackHelpers? helpers = null, Func<TableName, bool>? later = null, bool envelopes = false)
     {
         if (later is not null) known = known.Where(t => !later(t)).ToList();
-        if (helpers is { Asked: > 0 }) ReadTogether(e, known, wanted, cases, combos, tables, notes, timing, helpers);
+        if (helpers is { Asked: > 0 }) ReadTogether(e, known, wanted, cases, combos, tables, notes, timing, helpers, envelopes);
         var left = new JsonArray();
         // The results and the inputs beside them each have their own total, so that a model with many result rows
         // still brings its load assignments and design inputs (0.4.49: SAP2000's Load Assigns were greyed out).
@@ -446,6 +447,9 @@ public static class Pack
         }
         timing.Step("results and inputs");
         if (later is not null) notes.Add("The joint and member results are read when they are opened, a load case at a time, so the step-by-step tables of time history and nonlinear cases are not in the pack.");
+        // Ahmed 2026-11-29: "let it be envelopes only for now until we find a way for the per step": an Engine run reads no
+        // step by step tables, even for the plots.
+        else if (envelopes) notes.Add("Envelopes only: the step by step tables of multi-step, time history and nonlinear cases are not in the pack (Ahmed 2026-11-29, for now).");
         else if (PackTables.AddSteps(e, known, cases, combos, tables, mostRows, notes, (name, data, most) => TableJson(name, data, most, notes, null)) is { } steps) manifest["step_output"] = steps;
         timing.Step("time history steps");
         if (left.Count > 0)
@@ -462,7 +466,7 @@ public static class Pack
     /// table a helper could not give is read by that window. Whatever is left is read after, as before.
     /// </summary>
     private static void ReadTogether(ICsiLink e, IReadOnlyList<TableName> known, IReadOnlyList<TableName> wanted, IReadOnlyList<string> cases,
-        IReadOnlyList<string> combos, JsonObject tables, List<string> notes, Timing timing, Packs.PackHelpers helpers)
+        IReadOnlyList<string> combos, JsonObject tables, List<string> notes, Timing timing, Packs.PackHelpers helpers, bool envelopes = false)
     {
         var todo = PackTables.More(known, wanted).Where(t => !tables.ContainsKey(t.Name)).ToList();
         bool Shared(TableName t) => PackTables.Kind(t) == "result" && !DesignResults.IsDesignTable(t.Name) && !DesignResults.IsWallTable(t.Name);
@@ -480,6 +484,8 @@ public static class Pack
             {
                 var h = new Thread(() =>
                 {
+                    // The helper's own copy gives multi-step cases as the window that ran the model does (envelopes, Ahmed 2026-11-29).
+                    using var steps = envelopes ? PackTables.MultistepEnvelopes(link, null) : null;
                     using var session = Etabs.PackSession.Start(link);
                     while (shared.TryDequeue(out var t))
                     {
