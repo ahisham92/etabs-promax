@@ -1118,6 +1118,18 @@ Test("update button: always at the top of the window, 'Check for updates' when n
     Check(window.Contains("update.Content = text ?? \"Check for updates\"") && window.Contains("update.Visibility = Visibility.Visible;"), "the Update button does not offer 'Check for updates'");
     Check(window.Contains("CsiProMax.App.CheckForUpdatesInteractive();"), "the button does not run the update");
 });
+Test("results: a table read a load case at a time stops at its budget and keeps what it read (Diaphragm Forces took 35 minutes)", () =>
+{
+    Check(CsiProMax.Assistant.Etabs.ComEtabs.PagedTableBudget <= TimeSpan.FromMinutes(3), "one table may take more than 3 minutes");
+    var link = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Assistant", "Etabs", "ComEtabs.cs"));
+    var at = link.IndexOf("private TableData ReadParts(", StringComparison.Ordinal);
+    var body = link.Substring(at, link.IndexOf("LastRead = ", at, StringComparison.Ordinal) - at);
+    Check(body.Contains("watch.Elapsed > PagedTableBudget") && body.Contains("break;"), "the read a case at a time has no time budget");
+    Check(body.Contains("catch (EtabsException ex) when (rows.Count > 0)"), "one case that fails still empties the whole table");
+    var pack = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Assistant", "Tools", "Pack.cs"));
+    Check(pack.Contains("notes.AddRange(Etabs.ComEtabs.TakeCuts());"), "the pack does not say which tables were cut short");
+    Check(CsiProMax.Assistant.Etabs.ComEtabs.TakeCuts() is { Count: 0 }, "cuts are left from before");
+});
 foreach (var (name, body) in CdtSdkTests.All()) Test(name, body);
 foreach (var (name, body) in HandModelTests.All()) Test(name, body);
 foreach (var (name, body) in AiModeTests.All()) Test(name, body);
