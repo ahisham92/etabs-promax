@@ -251,7 +251,7 @@ public static class Pack
     public static Built Build(ICsiLink e, IReadOnlyList<string> extraTables, IReadOnlyList<string> cases, IReadOnlyList<string> combos,
         JsonObject? checks, JsonArray? comments, int mostRows = DefaultMostRows, string by = "", bool withTables = true,
         IReadOnlyList<string>? designFiles = null, bool instabilities = false, JsonObject? auto = null, string? fileAs = null, bool zip = true, Packs.PackHelpers? helpers = null, string? modelStamp = null, bool quick = false, Func<TableName, bool>? later = null,
-        bool envelopes = false, IReadOnlyList<string>? objectCombos = null)
+        bool envelopes = false, IReadOnlyList<string>? objectCombos = null, bool objectCasesOnly = false, Func<TableName, bool>? leaveOut = null)
     {
         // Every table is listed once and read once while the pack is written (with the checks before it, when the caller
         // started the session): the program is not asked again for what it gave already.
@@ -307,6 +307,12 @@ public static class Pack
         timing.Step("drawing");
 
         var known = withTables ? e.Tables() : [];
+        // Tables an Engine run leaves out for now (NumericResults.LeftOut), named in the notes.
+        if (leaveOut is not null && known.Where(t => !t.Empty && leaveOut(t)).Select(t => t.Name).Distinct().ToList() is { Count: > 0 } out1)
+        {
+            known = known.Where(t => !leaveOut(t)).ToList();
+            notes.Add($"Not read in this version: {string.Join(", ", out1)} (as many rows as the shell forces; Ahmed 2026-11-29, next).");
+        }
         timing.Step("table list");
         var wanted = new List<TableName>();
         foreach (var name in UsualTables.Where(n => !quick || Quick(n)))
@@ -331,13 +337,15 @@ public static class Pack
             // A large Engine run's joint and member tables: for its envelope combinations only, none when it has none.
             var objects = objectCombos is not null && Later(t);
             if (objects && objectCombos!.Count == 0) continue;
-            try { data = objects ? timing.Read(e, t, [], objectCombos!) : timing.Read(e, t, cases, combos); }
+            // Joint and member tables of an Engine run: for the load cases only (Ahmed 2026-11-29: the combinations are built from them).
+            var onlyCases = objectCasesOnly && Later(t);
+            try { data = objects ? timing.Read(e, t, [], objectCombos!) : onlyCases ? timing.Read(e, t, cases, []) : timing.Read(e, t, cases, combos); }
             catch (EtabsException ex) { notes.Add($"'{t.Name}' could not be read ({ex.Message})."); continue; }
             if (data.Rows.Count == 0) continue;
             tables[t.Name] = TableJson(t.Name, data, DesignResults.IsDesignTable(t.Name) ? Math.Max(mostRows, DesignMostRows) : mostRows, notes, null);
         }
         timing.Step("usual tables");
-        if (withTables && !quick) AddEverything(e, known, wanted, cases, combos, tables, mostRows, notes, manifest, timing, helpers, later, envelopes, objectCombos);
+        if (withTables && !quick) AddEverything(e, known, wanted, cases, combos, tables, mostRows, notes, manifest, timing, helpers, later, envelopes, objectCombos, objectCasesOnly);
         timing.Step("every other table");
         if (withTables && tables.Count <= 1 && !info.Locked) notes.Add("The analysis has not been run, so the pack holds the model without results.");
         if (withTables) manifest["design"] = AddDesign(e, info, known, tables, designFiles ?? [], Math.Max(mostRows, DesignMostRows), notes);
@@ -439,9 +447,14 @@ public static class Pack
     /// the Viewer can say which tables to ask for.
     /// </summary>
     private static void AddEverything(ICsiLink e, IReadOnlyList<TableName> known, IReadOnlyList<TableName> wanted, IReadOnlyList<string> cases,
-        IReadOnlyList<string> combos, JsonObject tables, int mostRows, List<string> notes, JsonObject manifest, Timing timing, Packs.PackHelpers? helpers = null, Func<TableName, bool>? later = null, bool envelopes = false, IReadOnlyList<string>? objectCombos = null)
+        IReadOnlyList<string> combos, JsonObject tables, int mostRows, List<string> notes, JsonObject manifest, Timing timing, Packs.PackHelpers? helpers = null, Func<TableName, bool>? later = null, bool envelopes = false, IReadOnlyList<string>? objectCombos = null, bool objectCasesOnly = false)
     {
         if (later is not null) known = known.Where(t => !later(t)).ToList();
+        if (objectCasesOnly)
+        {
+            manifest["object_results_for"] = "load cases";
+            notes.Add("Joint and member results are for the load cases only; the combinations are built from them later (Ahmed 2026-11-29). The story, base, modal, pier and design results are for every load case and combination.");
+        }
         if (objectCombos is not null)
         {
             manifest["object_results_for"] = new JsonArray(objectCombos.Select(c => (JsonNode)c).ToArray());
@@ -452,7 +465,7 @@ public static class Pack
         }
         // Which load cases and combinations a table is read for: a joint or member results table of a large model is
         // read for its envelope combinations only (objectCombos).
-        (IReadOnlyList<string>, IReadOnlyList<string>) For(TableName t) => objectCombos is { Count: > 0 } && Later(t) ? ([], objectCombos) : (cases, combos);
+        (IReadOnlyList<string>, IReadOnlyList<string>) For(TableName t) => objectCombos is { Count: > 0 } && Later(t) ? ([], objectCombos) : objectCasesOnly && Later(t) ? (cases, []) : (cases, combos);
         if (helpers is { Asked: > 0 }) ReadTogether(e, known, wanted, For, tables, notes, timing, helpers, envelopes);
         var left = new JsonArray();
         // The results and the inputs beside them each have their own total, so that a model with many result rows

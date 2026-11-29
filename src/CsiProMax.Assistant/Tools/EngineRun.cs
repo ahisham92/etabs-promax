@@ -269,7 +269,12 @@ public static class EngineRun
             // and about 10 seconds when the same .EDB was run again. So the copy an earlier run of this same model left
             // with its mesh saved is opened again instead of importing the text file once more.
             var stamp = copyName is null ? null : MeshStamp(file, _model!);
+            // A copy stamped the old way (before 2026-11-29) is taken as the same model when the old stamp matches, and
+            // stamped again the new way (Ahmed 2026-11-29 14:19, "fix that mesh thing": the model opened again from its
+            // .cpme gave another stamp than the same model in memory, so ETABS imported and meshed it again, 8 minutes).
+            if (copyName is not null && stamp is not null) foreach (var line in AdoptOldStamps(folder, copyName, stamp, OldMeshStamp(file, _model!))) lock (Gate) Lines.Add(line);
             var meshed = copyName is null || stamp is null ? null : MeshedCopy(folder, copyName, stamp, ScratchProgram.ModelExtension(program));
+            if (copyName is not null && meshed is null && WhyNotReused(folder, copyName, ScratchProgram.ModelExtension(program)) is { } notReused) lock (Gate) Lines.Add(notReused);
             // An edited model: the copy an earlier run left with its mesh is kept aside as the base the edits go into
             // (MeshedDelta, Ahmed 2026-11-28 "Build it, with a check"), before the copy's own files are cleared.
             var meshBase = copyName is null ? null : MeshedDelta.BaseFile(folder, copyName, ScratchProgram.ModelExtension(program));
@@ -500,19 +505,37 @@ public static class EngineRun
                 Say(readLater ? "Reading the other results; the joint and member results are read when you open them" : "Reading every other result table");
             }
             Pack.Built built;
-            // A large model's joint and member results are read for its envelope combinations only (Ahmed 2026-11-29 chose
-            // "Envelope combos only"): every one of them for his 109 load cases and 497 combinations would be tens of GB
-            // (ETABS's own result files for the load cases alone were about 5 GB), and Joint Displacements alone ran past
-            // 15 minutes. The story, base, modal, pier and design results stay for every load case and combination.
-            IReadOnlyList<string>? objectCombos = need > 0 ? _model!.Model.Combos.Where(Pack.IsEnvelope).Select(c => c.Name).ToList() : null;
-            if (objectCombos is not null)
-                lock (Gate) Lines.Add(objectCombos.Count > 0
-                    ? $"Joint and member results are read for the {objectCombos.Count} envelope combination{(objectCombos.Count == 1 ? "" : "s")} only; the story, base, modal, pier and design results for every load case and combination."
-                    : "The model has no envelope combination, so no joint and member results are read; the story, base, modal, pier and design results are, for every load case and combination.");
-            // Up to two more hidden windows of the program on copies of the analysed model read result tables beside this
-            // one (Ahmed 2026-11-27: three windows on one licence). They were started right after the analysis.
-            try { built = Pack.Build(window.Link, [], [], [], null, comments, by: "CSI ProMax Engine", instabilities: true, helpers: helpers, modelStamp: _startStamp, later: readLater ? Pack.Later : null, envelopes: true, objectCombos: objectCombos); }
-            finally { oneRead?.Dispose(); Pack.Reading = null; envelopes.Dispose(); if (traceWas is null) Pack.TraceFile = null; if (helpers is not null) { Say($"Closing the {helpers.Asked} helper window{(helpers.Asked == 1 ? "" : "s")}"); helpers.Dispose(); helpers = null; } }
+            // A large model's joint and member results (Ahmed 2026-11-29 14:19: "ignore the combos as we're going to build
+            // them and work for 2 screen get the results"): read for the load cases only, with the program's numeric results
+            // calls, a load case at a time, by this window and a helper window, into a results folder beside the run copy.
+            // Measured on his model: joints for all 111 load cases 55 s, shell forces 5 to 10 s a case, where the display
+            // tables took minutes and refused the shells of 10 cases at once. The Engine shows them from that folder.
+            NumericResults.Writer? numeric = null;
+            HashSet<string> numericCalls = new(StringComparer.Ordinal);
+            if (need > 0 && !CheckLoss && copyName is not null && stamp is not null)
+            {
+                var resultsFolder = NumericResults.Folder(folder, copyName);
+                var caseNames = window.Link.LoadCases();
+                var wantedCalls = window.Link.Tables().Where(t => !t.Empty && Pack.Later(t) && !NumericResults.LeftOut(t.Name)).Select(t => NumericResults.CallFor(t.Name)).OfType<string>().Distinct().ToList();
+                if (wantedCalls.Count > 0)
+                {
+                    Say($"Reading the joint and member results of {caseNames.Count} load cases with {program.Name}'s numeric results calls");
+                    numeric = new NumericResults.Writer(resultsFolder, AnalysedStampOf(folder, copyName) ?? stamp, caseNames, what => mon.Progress("results", what));
+                    try { numericCalls = numeric.Probe(window.Link, wantedCalls); }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { lock (Gate) Lines.Add($"The results folder could not be written ({ex.Message}), so the joint and member tables are read as tables."); numeric = null; }
+                    numeric?.Helpers(helpers);
+                }
+            }
+            bool ByNumbers(TableName t) => Pack.Later(t) && NumericResults.CallFor(t.Name) is { } c && numericCalls.Contains(c);
+            lock (Gate) Lines.Add(numericCalls.Count > 0
+                ? "Joint and member results are read for the load cases only (the combinations are built from them later); the story, base, modal, pier and design results for every load case and combination."
+                : "Joint and member results are read for the load cases only; the story, base, modal, pier and design results for every load case and combination.");
+            // The helper window reads numeric results only; the tables are read by this window.
+            try { built = Pack.Build(window.Link, [], [], [], null, comments, by: "CSI ProMax Engine", instabilities: true, helpers: numeric is null ? helpers : null, modelStamp: _startStamp, later: numericCalls.Count > 0 ? ByNumbers : readLater ? Pack.Later : null, envelopes: true, objectCasesOnly: need > 0 && !CheckLoss, leaveOut: need > 0 && !CheckLoss ? t => NumericResults.LeftOut(t.Name) : null); }
+            finally { oneRead?.Dispose(); Pack.Reading = null; if (traceWas is null) Pack.TraceFile = null; }
+            try { if (numeric is not null) { var said = new List<string>(); numericCalls = numeric.Finish(window.Link, said); lock (Gate) Lines.AddRange(said); } }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { lock (Gate) Lines.Add($"The results folder could not be finished: {ex.Message}"); }
+            finally { envelopes.Dispose(); if (helpers is not null) { Say($"Closing the {helpers.Asked} helper window{(helpers.Asked == 1 ? "" : "s")}"); helpers.Dispose(); helpers = null; } }
             try { Packs.PackLife.Write(packFile, pageFile, built.Zip, built.Content); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { lock (Gate) Lines.Add($"The review pack could not be saved to {packFile}: {ex.Message}"); packFile = ""; }
             lock (Gate)
@@ -524,7 +547,9 @@ public static class EngineRun
             if (packFile.Length > 0 && _model!.Unsaved)
                 lock (Gate) Lines.Add("Save the model (File > Save) to keep these results with its file: opened again, it then shows them, locked.");
             if (built.Content["manifest"]?["deferred"] is JsonArray { Count: > 0 } later)
-                lock (Gate) Lines.Add($"{later.Count} joint and member result tables ({string.Join(", ", later.Take(4).Select(n => n?.ToString()))}{(later.Count > 4 ? ", ..." : "")}) are read when you show them, a load case at a time, from the analysed copy: {program.Name} is closed now and its licence freed.");
+                lock (Gate) Lines.Add(numericCalls.Count > 0
+                    ? $"{later.Count} joint and member result tables ({string.Join(", ", later.Take(4).Select(n => n?.ToString()))}{(later.Count > 4 ? ", ..." : "")}) are shown a load case at a time from the results kept beside the run copy, with no program open: {program.Name} is closed now and its licence freed."
+                    : $"{later.Count} joint and member result tables ({string.Join(", ", later.Take(4).Select(n => n?.ToString()))}{(later.Count > 4 ? ", ..." : "")}) are read when you show them, a load case at a time, from the analysed copy: {program.Name} is closed now and its licence freed.");
             var design = RunLog.DesignTrouble(built.Content["tables"] as JsonObject);
             mon.End("results", design.Count > 0 ? "warning" : "done", $"{built.Tables.Count} tables" + (design.Count > 0 ? "; the design has members to look at" : ""));
             // Ahmed 2026-11-27: the results come back complete. The field test checks it against the program, still open,
@@ -870,6 +895,23 @@ public static class EngineRun
         var folder = RunFolder(model);
         var copyName = ScratchProgram.RunCopyName(RunName(model));
         var copy = Path.Combine(folder, copyName + ScratchProgram.ModelExtension(program));
+        // The run read them into the results folder beside the run copy (NumericResults): shown from there, no program opened.
+        if (AnalysedStampOf(folder, copyName) is { } analysed && NumericResults.Index(NumericResults.Folder(folder, copyName)) is { } kept && kept.Stamp == analysed)
+        {
+            if (cases.Count > 0 && !cases.Any(kept.Cases.Contains))
+                return No("Joint and member results are kept for the load cases only in this version; the combinations are built from them next (Ahmed 2026-11-29).");
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            var notes = new List<string>();
+            JsonObject? tables;
+            try { tables = NumericResults.Tables(NumericResults.Folder(folder, copyName), analysed, names, cases.Count > 0 ? cases : kept.Cases, notes); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or EndOfStreamException) { return No($"The results kept beside the run copy could not be read: {ex.Message}"); }
+            if (tables is not null)
+                return new JsonObject
+                {
+                    ["ok"] = true, ["tables"] = tables, ["cases"] = new JsonArray((cases.Count > 0 ? cases : kept.Cases).Select(c => (JsonNode)c).ToArray()),
+                    ["notes"] = new JsonArray(notes.Select(n => (JsonNode)n).ToArray()), ["seconds"] = Math.Round(watch.Elapsed.TotalSeconds, 1),
+                };
+        }
         if (!File.Exists(copy) || AnalysedStampOf(folder, copyName) is null)
             return No($"The analysed copy of the model ({Path.GetFileName(copy)}) is no longer in {folder}: run the model again to read these tables.");
         var done = new TaskCompletionSource<JsonObject>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1024,7 +1066,28 @@ public static class EngineRun
     /// changes with every write) and the Modeler's whole model (what goes in through the program's tables). Null when
     /// either cannot be read, and then the copy is always made afresh.
     /// </summary>
+    /// <remarks>
+    /// The model part is the model as its file holds it (<see cref="ModelFile.Stamp"/>: read back from its JSON, without
+    /// the file it was opened from), and without the Modeler's work planes, which never go into the program. So the
+    /// same model in memory and opened again from its .cpme give the same stamp (Ahmed 2026-11-29: the 0.4.90 run of
+    /// his model imported the text file and meshed it again because they did not).
+    /// </remarks>
     internal static string? MeshStamp(string textFile, OfflineEtabs model)
+    {
+        var planes = model.Model.WorkPlanes;
+        try
+        {
+            model.Model.WorkPlanes = null;
+            var text = string.Join("\n", File.ReadLines(textFile).Where(l => !l.StartsWith("$ File ", StringComparison.Ordinal)));
+            var bytes = System.Text.Encoding.UTF8.GetBytes(text + "\n" + ModelFile.Stamp(model.Model));
+            return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { return null; }
+        finally { model.Model.WorkPlanes = planes; }
+    }
+
+    /// <summary>The stamp as runs before 2026-11-29 wrote it (the model's JSON as it was in memory), to know their copies.</summary>
+    internal static string? OldMeshStamp(string textFile, OfflineEtabs model)
     {
         try
         {
@@ -1033,6 +1096,34 @@ public static class EngineRun
             return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
         }
         catch (Exception ex) when (ex is not OutOfMemoryException) { return null; }
+    }
+
+    /// <summary>
+    /// The mesh and analysis stamps an earlier run wrote the old way for this same model are written again the new way,
+    /// so the copy and its results are used as they are. Says what it did.
+    /// </summary>
+    internal static List<string> AdoptOldStamps(string folder, string copyName, string stamp, string? old)
+    {
+        var said = new List<string>();
+        if (old is null || old == stamp) return said;
+        try
+        {
+            var mesh = MeshStampFile(folder, copyName);
+            if (File.Exists(mesh) && File.ReadAllText(mesh).Trim() == old) { File.WriteAllText(mesh, stamp); said.Add("The copy an earlier run left was stamped the old way for this same model: its mesh is used"); }
+            if (AnalysedStampOf(folder, copyName) == old) { KeepAnalysedStamp(folder, copyName, stamp); said.Add("Its finished analysis is for this same model: its results are used"); }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        return said;
+    }
+
+    /// <summary>Why a copy an earlier run left is not opened again (the run then imports the text file and meshes afresh), or null when there is none.</summary>
+    internal static string? WhyNotReused(string folder, string copyName, string extension)
+    {
+        var model = Path.Combine(folder, copyName + extension);
+        if (!File.Exists(model)) return null;
+        return File.Exists(MeshStampFile(folder, copyName))
+            ? $"The copy an earlier run left ({Path.GetFileName(model)}) was meshed for the model as it was then; the model has changed since, so its changes go in and the program meshes what changed"
+            : $"The copy an earlier run left ({Path.GetFileName(model)}) was not saved with its mesh (that run stopped before its analysis began), so the model goes in afresh";
     }
 
     /// <summary>The run copy an earlier run of the same model (same <paramref name="stamp"/>) left with its mesh saved, or null.</summary>

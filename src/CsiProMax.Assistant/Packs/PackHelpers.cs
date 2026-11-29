@@ -17,11 +17,14 @@ namespace CsiProMax.Assistant.Packs;
 /// </summary>
 public sealed class PackHelpers : IDisposable
 {
-    /// <summary>How many windows of one program may be open at once on one licence (Ahmed 2026-11-27).</summary>
-    public static int MostWindows { get; set; } = 3;
+    /// <summary>
+    /// How many windows of one program may be open at once (Ahmed 2026-11-27: three on one licence; 2026-11-29 14:19:
+    /// "for now we have only 2 windows so make sure to work with just 2 windows for now not 3").
+    /// </summary>
+    public static int MostWindows { get; set; } = 2;
 
-    /// <summary>The extra windows asked for a pack: none turns it off.</summary>
-    public static int Wanted { get; set; } = 2;
+    /// <summary>The extra windows asked for a pack: none turns it off (one, with two windows at most).</summary>
+    public static int Wanted { get; set; } = 1;
 
     /// <summary>
     /// The helpers a model of this size needs (Ahmed 2026-11-27: "if the model is small then one window is enough"):
@@ -103,7 +106,8 @@ public sealed class PackHelpers : IDisposable
             window = PackCopy.Start(program, ctx, Path.Combine(folder, Path.GetFileName(modelFile)));
             if (window is null) { Say($"helper {n}: {program.Name} could not open the copy"); return; }
             lock (_gate) _windows.Add(window);
-            if (window is ScratchProgram sp) sp.Hide();
+            // Minimised, not hidden: a hidden window of the program ran Ahmed's model several times slower (2026-11-28).
+            if (window is ScratchProgram sp && !sp.Minimise()) sp.Hide();
             bool locked;
             try { locked = window.Link.Info().Locked; } catch (EtabsException) { locked = false; }
             if (!locked) { Say($"helper {n}: the copy opened without its analysis results"); return; }
