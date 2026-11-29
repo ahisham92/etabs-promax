@@ -311,6 +311,29 @@ static class RunMonitorTests
             Check(said.Any(l => l.Contains("HEIGHT 3.5") && l.StartsWith("meshed copy only")), "the report names the line: " + string.Join(" / ", said));
             Check(MeshedDelta.BaseFile("F", "Tower (CSI ProMax run)", ".EDB").EndsWith("Tower (CSI ProMax run) mesh base.EDB"), "the base is never the copy's own name");
         });
+        yield return ("run results: a large model's joint and member results are read for its envelope combinations only, the rest for every case and combination (Ahmed 2026-11-29)", () =>
+        {
+            var env = new CsiProMax.Model.LoadCombo { Name = "ULS ENV", Lines = [["TYPE", "\"Envelope\""], ["LOADCOMBO", "\"ULS1\"", "SF", "1"]] };
+            var add = new CsiProMax.Model.LoadCombo { Name = "ULS1", Lines = [["TYPE", "\"Linear Add\""], ["LOADCASE", "\"Dead\"", "SF", "1.4"]] };
+            Check(Pack.IsEnvelope(env) && !Pack.IsEnvelope(add), "an envelope combination is told from its TYPE");
+            var link = new MemoryEtabs { ModelFile = @"C:\Jobs\Tower\Tower.EDB" };
+            link.AddFrame(0, 0, 0, 0, 0, 3.2, "C500x500");
+            link.ResultTables["Story Drifts"] = new(["Story", "Output Case", "Drift"], [["Story1", "Dead", "0.001"]]);
+            link.ResultTables["Joint Displacements"] = new(["Story", "Label", "UniqueName", "Output Case", "Ux", "Uy", "Uz"], [["Story1", "1", "1", "ULS ENV", "0.1", "0", "0"]]);
+            var asked = new AskedFor(link);
+            var built = Pack.Build(asked, [], [], [], null, null, objectCombos: ["ULS ENV"]);
+            var tables = (JsonObject)built.Content["tables"]!;
+            Check(tables.ContainsKey("Joint Displacements") && tables.ContainsKey("Story Drifts"), "both are in the pack");
+            Check(asked.Asked.TryGetValue("Joint Displacements", out var j) && j == "|ULS ENV", "the joint table for the envelope combination only: " + j);
+            Check(asked.Asked.TryGetValue("Story Drifts", out var d) && d == string.Join(",", link.LoadCases()) + "|" + string.Join(",", link.Combos()), "the story table for every case and combination: " + d);
+            Check((built.Content["manifest"]!["object_results_for"] as JsonArray)!.Single()!.GetValue<string>() == "ULS ENV", "the pack says which");
+            var none = new AskedFor(link);
+            var bare = Pack.Build(none, [], [], [], null, null, objectCombos: []);
+            Check(!((JsonObject)bare.Content["tables"]!).ContainsKey("Joint Displacements") && !none.Asked.ContainsKey("Joint Displacements"), "no envelope combination: no joint and member tables, never all of them");
+            var run = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Tools/EngineRun.cs"));
+            Check(run.Contains("need > 0 ? _model!.Model.Combos.Where(Pack.IsEnvelope).Select(c => c.Name).ToList() : null") && run.Contains("objectCombos: objectCombos"), "the Engine run of a large model asks for it");
+        });
+
         yield return ("run results: a large model's story, modal and design tables come first and are shown while its joint and member tables are read (Ahmed 2026-11-28)", () =>
         {
             Check(Pack.Quick("Story Drifts") && Pack.Quick("Modal Participating Mass Ratios") && Pack.Quick("Base Reactions"), "a row a story, mode or case: first");
@@ -463,5 +486,16 @@ static class RunMonitorTests
             Check(j["last_heard"]!.GetValue<double>() == 0, "heard when the status bar changes: " + j["last_heard"]);
             Check(CsiProMax.Assistant.Etabs.StatusBarText.Words(["Creating Analysis Model - elements", "", "Creating Analysis Model - elements", " Global "]) == "Creating Analysis Model - elements  |  Global", "status words");
         });
+    }
+}
+
+/// <summary>A link that notes the load cases and combinations each table was read for ("cases|combos").</summary>
+sealed class AskedFor(ICsiLink inner) : TesterBugTests.Forward(inner)
+{
+    public Dictionary<string, string> Asked { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public override TableData ReadTable(string key, IReadOnlyList<string>? cases, IReadOnlyList<string>? combos)
+    {
+        Asked[key] = string.Join(",", cases ?? []) + "|" + string.Join(",", combos ?? []);
+        return base.ReadTable(key, cases, combos);
     }
 }

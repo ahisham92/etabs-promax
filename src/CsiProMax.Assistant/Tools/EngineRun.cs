@@ -500,9 +500,18 @@ public static class EngineRun
                 Say(readLater ? "Reading the other results; the joint and member results are read when you open them" : "Reading every other result table");
             }
             Pack.Built built;
+            // A large model's joint and member results are read for its envelope combinations only (Ahmed 2026-11-29 chose
+            // "Envelope combos only"): every one of them for his 109 load cases and 497 combinations would be tens of GB
+            // (ETABS's own result files for the load cases alone were about 5 GB), and Joint Displacements alone ran past
+            // 15 minutes. The story, base, modal, pier and design results stay for every load case and combination.
+            IReadOnlyList<string>? objectCombos = need > 0 ? _model!.Model.Combos.Where(Pack.IsEnvelope).Select(c => c.Name).ToList() : null;
+            if (objectCombos is not null)
+                lock (Gate) Lines.Add(objectCombos.Count > 0
+                    ? $"Joint and member results are read for the {objectCombos.Count} envelope combination{(objectCombos.Count == 1 ? "" : "s")} only; the story, base, modal, pier and design results for every load case and combination."
+                    : "The model has no envelope combination, so no joint and member results are read; the story, base, modal, pier and design results are, for every load case and combination.");
             // Up to two more hidden windows of the program on copies of the analysed model read result tables beside this
             // one (Ahmed 2026-11-27: three windows on one licence). They were started right after the analysis.
-            try { built = Pack.Build(window.Link, [], [], [], null, comments, by: "CSI ProMax Engine", instabilities: true, helpers: helpers, modelStamp: _startStamp, later: readLater ? Pack.Later : null, envelopes: true); }
+            try { built = Pack.Build(window.Link, [], [], [], null, comments, by: "CSI ProMax Engine", instabilities: true, helpers: helpers, modelStamp: _startStamp, later: readLater ? Pack.Later : null, envelopes: true, objectCombos: objectCombos); }
             finally { oneRead?.Dispose(); Pack.Reading = null; envelopes.Dispose(); if (traceWas is null) Pack.TraceFile = null; if (helpers is not null) { Say($"Closing the {helpers.Asked} helper window{(helpers.Asked == 1 ? "" : "s")}"); helpers.Dispose(); helpers = null; } }
             try { Packs.PackLife.Write(packFile, pageFile, built.Zip, built.Content); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { lock (Gate) Lines.Add($"The review pack could not be saved to {packFile}: {ex.Message}"); packFile = ""; }

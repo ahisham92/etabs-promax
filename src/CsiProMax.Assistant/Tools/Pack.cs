@@ -62,6 +62,18 @@ public static class Pack
     public static bool Later(TableName t) =>
         PackTables.Kind(t) == "result" && !DesignResults.IsDesignTable(t.Name) && !DesignResults.IsWallTable(t.Name) && PerObject(t.Name);
 
+    /// <summary>
+    /// An envelope combination ("TYPE" "Envelope" on its line in the model file): the program's own maximum and minimum
+    /// over what it holds. A large model's joint and member results are read for these only (Ahmed 2026-11-29: every
+    /// joint and member result of his model for its 109 load cases and 497 combinations would be tens of GB; ETABS's own
+    /// result files for the load cases alone are about 5 GB).
+    /// </summary>
+    public static bool IsEnvelope(CsiProMax.Model.LoadCombo c) => c.Lines.Any(l =>
+    {
+        var i = l.FindIndex(x => string.Equals(x.Trim('"'), "TYPE", StringComparison.OrdinalIgnoreCase));
+        return i >= 0 && i + 1 < l.Count && string.Equals(l[i + 1].Trim('"'), "Envelope", StringComparison.OrdinalIgnoreCase);
+    });
+
     private static readonly string[] PerObjectStarts = ["joint", "element", "area", "frame", "link", "point", "tendon", "solid", "shell", "cable", "plane", "asolid"];
 
     /// <summary>A results table named for joints, members or elements (one row for each of them, per case).</summary>
@@ -239,7 +251,7 @@ public static class Pack
     public static Built Build(ICsiLink e, IReadOnlyList<string> extraTables, IReadOnlyList<string> cases, IReadOnlyList<string> combos,
         JsonObject? checks, JsonArray? comments, int mostRows = DefaultMostRows, string by = "", bool withTables = true,
         IReadOnlyList<string>? designFiles = null, bool instabilities = false, JsonObject? auto = null, string? fileAs = null, bool zip = true, Packs.PackHelpers? helpers = null, string? modelStamp = null, bool quick = false, Func<TableName, bool>? later = null,
-        bool envelopes = false)
+        bool envelopes = false, IReadOnlyList<string>? objectCombos = null)
     {
         // Every table is listed once and read once while the pack is written (with the checks before it, when the caller
         // started the session): the program is not asked again for what it gave already.
@@ -316,13 +328,16 @@ public static class Pack
         foreach (var t in wanted.DistinctBy(t => t.Key))
         {
             TableData data;
-            try { data = timing.Read(e, t, cases, combos); }
+            // A large Engine run's joint and member tables: for its envelope combinations only, none when it has none.
+            var objects = objectCombos is not null && Later(t);
+            if (objects && objectCombos!.Count == 0) continue;
+            try { data = objects ? timing.Read(e, t, [], objectCombos!) : timing.Read(e, t, cases, combos); }
             catch (EtabsException ex) { notes.Add($"'{t.Name}' could not be read ({ex.Message})."); continue; }
             if (data.Rows.Count == 0) continue;
             tables[t.Name] = TableJson(t.Name, data, DesignResults.IsDesignTable(t.Name) ? Math.Max(mostRows, DesignMostRows) : mostRows, notes, null);
         }
         timing.Step("usual tables");
-        if (withTables && !quick) AddEverything(e, known, wanted, cases, combos, tables, mostRows, notes, manifest, timing, helpers, later, envelopes);
+        if (withTables && !quick) AddEverything(e, known, wanted, cases, combos, tables, mostRows, notes, manifest, timing, helpers, later, envelopes, objectCombos);
         timing.Step("every other table");
         if (withTables && tables.Count <= 1 && !info.Locked) notes.Add("The analysis has not been run, so the pack holds the model without results.");
         if (withTables) manifest["design"] = AddDesign(e, info, known, tables, designFiles ?? [], Math.Max(mostRows, DesignMostRows), notes);
@@ -424,10 +439,21 @@ public static class Pack
     /// the Viewer can say which tables to ask for.
     /// </summary>
     private static void AddEverything(ICsiLink e, IReadOnlyList<TableName> known, IReadOnlyList<TableName> wanted, IReadOnlyList<string> cases,
-        IReadOnlyList<string> combos, JsonObject tables, int mostRows, List<string> notes, JsonObject manifest, Timing timing, Packs.PackHelpers? helpers = null, Func<TableName, bool>? later = null, bool envelopes = false)
+        IReadOnlyList<string> combos, JsonObject tables, int mostRows, List<string> notes, JsonObject manifest, Timing timing, Packs.PackHelpers? helpers = null, Func<TableName, bool>? later = null, bool envelopes = false, IReadOnlyList<string>? objectCombos = null)
     {
         if (later is not null) known = known.Where(t => !later(t)).ToList();
-        if (helpers is { Asked: > 0 }) ReadTogether(e, known, wanted, cases, combos, tables, notes, timing, helpers, envelopes);
+        if (objectCombos is not null)
+        {
+            manifest["object_results_for"] = new JsonArray(objectCombos.Select(c => (JsonNode)c).ToArray());
+            if (objectCombos.Count == 0) known = known.Where(t => !Later(t)).ToList();
+            notes.Add(objectCombos.Count == 0
+                ? "The model has no envelope combinations, so no joint and member results are in the pack: the story, base, modal, pier and design results are, for every load case and combination (Ahmed 2026-11-29)."
+                : $"Joint and member results are for the envelope combinations only ({string.Join(", ", objectCombos.Take(8))}{(objectCombos.Count > 8 ? ", ..." : "")}); the story, base, modal, pier and design results are for every load case and combination (Ahmed 2026-11-29).");
+        }
+        // Which load cases and combinations a table is read for: a joint or member results table of a large model is
+        // read for its envelope combinations only (objectCombos).
+        (IReadOnlyList<string>, IReadOnlyList<string>) For(TableName t) => objectCombos is { Count: > 0 } && Later(t) ? ([], objectCombos) : (cases, combos);
+        if (helpers is { Asked: > 0 }) ReadTogether(e, known, wanted, For, tables, notes, timing, helpers, envelopes);
         var left = new JsonArray();
         // The results and the inputs beside them each have their own total, so that a model with many result rows
         // still brings its load assignments and design inputs (0.4.49: SAP2000's Load Assigns were greyed out).
@@ -438,7 +464,8 @@ public static class Pack
             var kind = PackTables.Kind(t) ?? "result";
             if (budget[kind] <= 0) { left.Add((JsonNode)t.Name); continue; }
             TableData data;
-            try { data = TooBig(e, t, known, cases, combos, tables, timing) is { } guess ? ByCase(e, t, cases, combos, timing, guess, notes) : timing.Read(e, t, cases, combos); }
+            var (tc, tk) = For(t);
+            try { data = TooBig(e, t, known, tc, tk, tables, timing) is { } guess ? ByCase(e, t, tc, tk, timing, guess, notes) : timing.Read(e, t, tc, tk); }
             catch (EtabsException ex) { notes.Add($"'{t.Name}' could not be read ({ex.Message})."); continue; }
             if (data.Rows.Count == 0) continue;
             var most = Math.Min(mostRows, budget[kind]);
@@ -465,8 +492,8 @@ public static class Pack
     /// Design and input tables stay with the window that ran the model: a design is in it alone until it is saved. A
     /// table a helper could not give is read by that window. Whatever is left is read after, as before.
     /// </summary>
-    private static void ReadTogether(ICsiLink e, IReadOnlyList<TableName> known, IReadOnlyList<TableName> wanted, IReadOnlyList<string> cases,
-        IReadOnlyList<string> combos, JsonObject tables, List<string> notes, Timing timing, Packs.PackHelpers helpers, bool envelopes = false)
+    private static void ReadTogether(ICsiLink e, IReadOnlyList<TableName> known, IReadOnlyList<TableName> wanted,
+        Func<TableName, (IReadOnlyList<string> Cases, IReadOnlyList<string> Combos)> forTable, JsonObject tables, List<string> notes, Timing timing, Packs.PackHelpers helpers, bool envelopes = false)
     {
         var todo = PackTables.More(known, wanted).Where(t => !tables.ContainsKey(t.Name)).ToList();
         bool Shared(TableName t) => PackTables.Kind(t) == "result" && !DesignResults.IsDesignTable(t.Name) && !DesignResults.IsWallTable(t.Name);
@@ -475,8 +502,11 @@ public static class Pack
         var got = new ConcurrentDictionary<string, TableData>(StringComparer.Ordinal);
         var byHelper = 0;
         void Note(string n) { lock (notes) notes.Add(n); }
-        TableData ReadOne(ICsiLink by, TableName t) =>
-            TooBig(by, t, known, cases, combos, new JsonObject(), timing) is { } guess ? ByCase(by, t, cases, combos, timing, guess, notes) : timing.Read(by, t, cases, combos);
+        TableData ReadOne(ICsiLink by, TableName t)
+        {
+            var (cases, combos) = forTable(t);
+            return TooBig(by, t, known, cases, combos, new JsonObject(), timing) is { } guess ? ByCase(by, t, cases, combos, timing, guess, notes) : timing.Read(by, t, cases, combos);
+        }
         var helperThreads = new List<Thread>();
         var feeder = new Thread(() =>
         {

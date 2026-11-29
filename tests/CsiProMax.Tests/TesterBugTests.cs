@@ -2101,7 +2101,7 @@ static class TesterBugTests
     }
 
     /// <summary>A link that passes everything on, for a stand-in that changes one answer.</summary>
-    class Forward(ICsiLink inner) : ICsiLink
+    internal class Forward(ICsiLink inner) : ICsiLink
     {
         public virtual CsiProgram Program => inner.Program;
         public virtual ModelInfo Info() => inner.Info();
