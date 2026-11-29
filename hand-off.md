@@ -18,7 +18,7 @@ Standing rules: never change or remove anything another user added unless Ahmed 
 
 ## Releases
 
-### Merged after 0.4.88 (not released yet)
+### 0.4.89 (2026-11-29, Engine results: multi-step cases as envelopes, every result read with the run; on Ahmed's go-ahead; everything else stays on hold): PR 386, 387
 - Engine run (Ahmed's own run 2026-11-29, analysis 13.7 min, first results 3.4 min after it, then 20+ min on "Diaphragm Forces"): every result is read with the run again (`EngineRun.LaterOnLarge` off; Ahmed: "we need to export all the results not borrow license for each result"); the first tables are read once, not again for the full pack; the model shows locked while it runs and with its results; "NUMBER OF NON-ZERO STIFFNESS TERMS" no longer reported as a mechanism. Next: measure ETABS writing the tables to a file itself and parallel windows on his analysed copy, and why Diaphragm Forces takes 20+ min.
 
 ### 0.4.88 (2026-11-29, results read when shown so the Engine's ETABS closes and frees the licence; everything else stays on hold): PR 384
