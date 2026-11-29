@@ -18,6 +18,9 @@ Standing rules: never change or remove anything another user added unless Ahmed 
 
 ## Releases
 
+### 0.4.92 (2026-11-29, Engine run: numeric results calls fixed, on Ahmed's go-ahead; everything else stays on hold): PR 393
+- Numeric results calls made on the program's own object, so a large model's results come back fast (PR 393).
+
 ### 0.4.91 (2026-11-29, Engine run: joint, frame and shell results for every load case via numeric calls, on Ahmed's go-ahead; everything else stays on hold): PR 391
 - Joint, frame and shell results for every load case via numeric calls, two windows, mesh kept for the same model (PR 391).
 
