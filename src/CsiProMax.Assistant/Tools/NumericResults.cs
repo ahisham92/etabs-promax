@@ -127,7 +127,7 @@ internal static class NumericResults
     /// tables come this way before it reads the others; <see cref="Helpers"/> lets helper windows start on the rest while
     /// that window reads the story, modal and design tables; <see cref="Finish"/> has it join them and waits.
     /// </summary>
-    internal sealed class Writer(string folder, string stamp, IReadOnlyList<string> cases, Action<string> say)
+    internal sealed class Writer(string folder, string stamp, IReadOnlyList<string> cases, Action<string> say, DateTime? analysedUtc = null)
     {
         private readonly ConcurrentQueue<(string Call, int Case)> _work = new();
         private readonly ConcurrentDictionary<string, string> _failed = new(StringComparer.Ordinal);
@@ -140,19 +140,28 @@ internal static class NumericResults
         /// <summary>The first load case of each call, on the window that ran the model; the calls that worked.</summary>
         public HashSet<string> Probe(ICsiLink main, IEnumerable<string> calls)
         {
-            if (Directory.Exists(folder)) Directory.Delete(folder, true);
+            // What an earlier run of this same analysis read is kept and not read again (Ahmed 2026-11-29: the 0.4.92 run
+            // read every joint and member result of his model in about 2 hours, then could not finish for one table).
+            var keep = KeepsFor(folder, stamp, cases, analysedUtc);
+            if (!keep && Directory.Exists(folder)) Directory.Delete(folder, true);
             Directory.CreateDirectory(folder);
+            File.WriteAllText(Path.Combine(folder, ReadingFile), new JsonObject { ["stamp"] = stamp, ["cases"] = new JsonArray(cases.Select(c => (JsonNode)c).ToArray()) }.ToJsonString());
             var ordered = calls.Distinct(StringComparer.Ordinal).OrderBy(c => Array.IndexOf(Order, c) is var i && i < 0 ? 99 : i).ToList();
             _total = ordered.Count * cases.Count;
             if (cases.Count == 0) return _calls;
+            var kept = 0;
             foreach (var c in ordered)
             {
+                if (keep && Have(folder, c, 0)) { _calls.Add(c); kept++; continue; }
                 _work.Enqueue((c, 0));
                 Take(main, once: true);
                 if (!_failed.ContainsKey(c)) _calls.Add(c);
             }
             foreach (var c in ordered.Where(_calls.Contains))
-                for (var i = 1; i < cases.Count; i++) _work.Enqueue((c, i));
+                for (var i = 1; i < cases.Count; i++)
+                    if (keep && Have(folder, c, i)) kept++;
+                    else _work.Enqueue((c, i));
+            if (kept > 0) { Interlocked.Add(ref _done, kept); say($"{kept} of {_total} kept from an earlier run of this same analysis"); }
             return _calls;
         }
 
@@ -231,12 +240,59 @@ internal static class NumericResults
         }
     }
 
+    /// <summary>The file a reading run writes first: which analysis and load cases the folder's files are of.</summary>
+    internal const string ReadingFile = "reading.json";
+
+    /// <summary>
+    /// Whether the folder's files are of this same analysis and these load cases, so a run keeps them: its reading file
+    /// says so, or (a folder written before there was one, 0.4.92) every file in it was written after the analysis.
+    /// </summary>
+    internal static bool KeepsFor(string folder, string stamp, IReadOnlyList<string> cases, DateTime? analysedUtc)
+    {
+        try
+        {
+            if (!Directory.Exists(folder)) return false;
+            var reading = Path.Combine(folder, ReadingFile);
+            if (File.Exists(reading))
+            {
+                var j = JsonNode.Parse(File.ReadAllText(reading))!;
+                return j["stamp"]?.GetValue<string>() == stamp && (j["cases"] as JsonArray ?? []).Select(x => x!.GetValue<string>()).SequenceEqual(cases);
+            }
+            if (Index(folder) is { } index) return index.Stamp == stamp && index.Cases.SequenceEqual(cases);
+            if (analysedUtc is not { } at) return false;
+            var files = Directory.EnumerateFiles(folder, "*.bin", SearchOption.AllDirectories).ToList();
+            return files.Count > 0 && files.All(f => File.GetLastWriteTimeUtc(f) > at);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException) { return false; }
+    }
+
+    /// <summary>Whether one call's results for one load case are in the folder whole (a file is written aside and then moved in).</summary>
+    internal static bool Have(string folder, string call, int caseIndex)
+    {
+        var f = Path.Combine(folder, call, caseIndex.ToString(CultureInfo.InvariantCulture) + ".bin");
+        try
+        {
+            if (!File.Exists(f) || new FileInfo(f).Length < 12) return false;
+            using var r = new BinaryReader(File.OpenRead(f));
+            return r.ReadInt32() >= 0;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+    }
+
     /// <summary>One call's results for one load case, to the folder: texts as they are, numbers as 4-byte floats.</summary>
     internal static void Keep(string folder, string call, int caseIndex, Read read)
     {
         var dir = Path.Combine(folder, call);
         Directory.CreateDirectory(dir);
-        using var w = new BinaryWriter(File.Create(Path.Combine(dir, caseIndex.ToString(CultureInfo.InvariantCulture) + ".bin")));
+        var file = Path.Combine(dir, caseIndex.ToString(CultureInfo.InvariantCulture) + ".bin");
+        var aside = file + ".part";
+        using (var w = new BinaryWriter(File.Create(aside)))
+            Write(w, read);
+        File.Move(aside, file, overwrite: true);
+    }
+
+    private static void Write(BinaryWriter w, Read read)
+    {
         w.Write(read.Rows);
         w.Write(read.Texts.Count);
         foreach (var (name, values) in read.Texts)
