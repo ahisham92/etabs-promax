@@ -520,7 +520,9 @@ public static class EngineRun
                 if (wantedCalls.Count > 0)
                 {
                     Say($"Reading the joint and member results of {caseNames.Count} load cases with {program.Name}'s numeric results calls");
-                    numeric = new NumericResults.Writer(resultsFolder, AnalysedStampOf(folder, copyName) ?? stamp, caseNames, what => mon.Progress("results", what));
+                    var analysedFile = AnalysedStampFile(folder, copyName);
+                    DateTime? analysedAt = File.Exists(analysedFile) ? File.GetLastWriteTimeUtc(analysedFile) : null;
+                    numeric = new NumericResults.Writer(resultsFolder, AnalysedStampOf(folder, copyName) ?? stamp, caseNames, what => mon.Progress("results", what), analysedAt);
                     try
                     {
                         numericCalls = numeric.Probe(window.Link, wantedCalls);

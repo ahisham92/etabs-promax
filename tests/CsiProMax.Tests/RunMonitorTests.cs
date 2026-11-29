@@ -534,6 +534,38 @@ static class RunMonitorTests
             Check(model.Results.Asked == "DEAD", "the load case is selected for output: " + model.Results.Asked);
             Check(read.Rows == 2 && read.Texts.Any(t => t.Name == "Obj" && t.Values[1] == "2") && read.Numbers.Any(n => n.Name == "U1" && n.Values[0] == 0.5), "the rows come back by the call's own names");
         });
+        yield return ("numeric results: what an earlier run of the same analysis read is kept, not read again (Ahmed 2026-11-29: 0.4.92 read it all, then could not finish)", () =>
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "cpm-numeric-keep-" + Guid.NewGuid().ToString("N")[..6]);
+            try
+            {
+                var model = new ETABSv1.NumFakeModel();
+                var link = new WrappedApi(new MemoryEtabs(), new CsiProMax.Assistant.Etabs.EtabsApi(model, typeof(ETABSv1.cNumSapModel)));
+                string[] cases = ["DEAD", "LIVE", "WX"];
+                var first = new NumericResults.Writer(folder, "S", cases, _ => { });
+                Check(first.Probe(link, ["JointDispl"]).Contains("JointDispl"), "read");
+                first.Finish(link, []);
+                Check(model.Results.Calls == 3 && File.Exists(Path.Combine(folder, NumericResults.ReadingFile)), "three load cases read: " + model.Results.Calls);
+                File.Delete(Path.Combine(folder, "index.json"));
+                File.Delete(Path.Combine(folder, "JointDispl", "2.bin"));
+                var again = new NumericResults.Writer(folder, "S", cases, _ => { });
+                again.Probe(link, ["JointDispl"]);
+                again.Finish(link, []);
+                Check(model.Results.Calls == 4, "only the missing load case is read again: " + model.Results.Calls);
+                Check(NumericResults.Index(folder) is { } i && i.Calls.Contains("JointDispl"), "the folder is finished");
+                var other = new NumericResults.Writer(folder, "OTHER", cases, _ => { });
+                other.Probe(link, ["JointDispl"]);
+                other.Finish(link, []);
+                Check(model.Results.Calls == 7, "another analysis reads everything afresh: " + model.Results.Calls);
+                // A folder 0.4.92 wrote, with no reading file: kept when every file is newer than the analysis.
+                File.Delete(Path.Combine(folder, NumericResults.ReadingFile));
+                File.Delete(Path.Combine(folder, "index.json"));
+                Check(NumericResults.KeepsFor(folder, "OTHER", cases, DateTime.UtcNow.AddHours(-1)), "written after the analysis: kept");
+                Check(!NumericResults.KeepsFor(folder, "OTHER", cases, DateTime.UtcNow.AddHours(1)), "written before it: read again");
+                Check(!Directory.EnumerateFiles(folder, "*.part", SearchOption.AllDirectories).Any(), "no part-written file is left");
+            }
+            finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
+        });
         yield return ("numeric results: the tables map to the program's results calls, and what is kept reads back in the Viewer's shape (Ahmed 2026-11-29)", () =>
         {
             Check(NumericResults.CallFor("Joint Displacements") == "JointDispl", "joints");
@@ -606,6 +638,7 @@ namespace ETABSv1
     public sealed class NumFakeResults : cNumResults, cNumResultsSetup
     {
         public string Asked = "";
+        public int Calls;
         public cNumResultsSetup Setup => this;
         public int DeselectAllCasesAndCombosForOutput() { Asked = ""; return 0; }
         public int SetCaseSelectedForOutput(string name, bool selected) { Asked = name; return 0; }
@@ -613,6 +646,7 @@ namespace ETABSv1
         public int JointDispl(string Name, eNumItemTypeElm ItemTypeElm, ref int NumberResults, ref string[] Obj, ref string[] Elm, ref string[] LoadCase, ref string[] StepType, ref double[] StepNum, ref double[] U1)
         {
             if (Name != "All" || ItemTypeElm != eNumItemTypeElm.GroupElm) return 1;
+            Calls++;
             NumberResults = 2; Obj = ["1", "2"]; Elm = ["1", "2"]; LoadCase = [Asked, Asked]; StepType = ["", ""]; StepNum = [0, 0]; U1 = [0.5, -0.25];
             return 0;
         }
