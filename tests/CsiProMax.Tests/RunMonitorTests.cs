@@ -63,6 +63,7 @@ static class RunMonitorTests
                 " MAXIMUM NUMBER OF RITZ MODES SOUGHT       =          30",
                 " MINIMUM NUMBER OF RITZ MODES SOUGHT       =           1",
                 " NUMBER OF RITZ MODES FOUND                =          30",
+                " NUMBER OF NON-ZERO STIFFNESS TERMS        =    20104753",
                 " A N A L Y S I S   C O M P L E T E                          2026/11/28  22:18:17",
             ];
             Check(RunLog.Trouble(clean).Count == 0, "a clean run has trouble: " + RunLog.Trouble(clean).ToJsonString());
@@ -320,7 +321,7 @@ static class RunMonitorTests
             Check(run.Contains("quick: true);") && run.Contains("o[\"first_pack\"] = Pack.ForWindow(_first)"), "the run hands the first results to the page while it reads the rest");
             var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
             Check(page.Contains("if (st.first_pack && !st.done && !st.model_changed)"), "the page shows them at once");
-            Check(run.Contains("Pack.Reading = what => mon.Progress(\"results\", what);") && run.Contains("finally { Pack.Reading = null;"), "the run window names the table being read");
+            Check(run.Contains("Pack.Reading = what => mon.Progress(\"results\", what);") && run.Contains("finally { oneRead?.Dispose(); Pack.Reading = null;"), "the run window names the table being read");
             var mon = new RunMonitor(CsiProgram.Etabs);
             mon.Begin("results");
             mon.Progress("results", "reading Joint Displacements (12 tables read in 3.0 min)");
@@ -352,13 +353,17 @@ static class RunMonitorTests
             var whole = Pack.Build(link, [], [], [], null, null);
             Check(((JsonObject)whole.Content["tables"]!).ContainsKey("Joint Displacements") && whole.Content["manifest"]!["deferred"] is null, "without it, everything is read as before");
             var run = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Tools/EngineRun.cs"));
-            Check(run.Contains("var readLater = need > 0 && LaterOnLarge && !CheckLoss && WhileOpen is null;") && run.Contains("later: readLater ? Pack.Later : null"), "a large model's run reads them later; the field test's completeness check still reads everything");
+            Check(run.Contains("var readLater = need > 0 && LaterOnLarge && !CheckLoss && WhileOpen is null;") && run.Contains("later: readLater ? Pack.Later : null"), "a large model's run reads them later only when turned on; the field test's completeness check still reads everything");
+            Check(run.Contains("public static bool LaterOnLarge { get; set; }\n"), "off: every result is read with the run (Ahmed 2026-11-29)");
             Check(run.Contains("if (need > 0 && !readLater &&"), "no helper windows (each a copy of the run's files) when they are read later");
             Check(run.Contains("_laterIdle.Change(LaterIdle, Timeout.InfiniteTimeSpan);") && run.Contains("CloseLater();\n            if (!Check("), "the program opened to read them closes when idle, and before a new run");
             var host = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Panel/Host/ModelView.cs"));
             Check(host.Contains("EngineRun.Later(model, names, cases)"), "the page asks through POST run {\"later\"}");
             var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
             Check(page.Contains("enginePost({later: names, cases: [c]})") && page.Contains("function laterEnsure()") && page.Contains("laterEnsure();\n  if (waiting) return;"), "the page asks for the case it shows");
+            Check(run.Contains("var oneRead = need > 0 ? CsiProMax.Assistant.Etabs.PackSession.Start(window.Link) : null;") && run.Contains("finally { oneRead?.Dispose();"), "the first tables are read once, not again for the full pack (Ahmed's run 2026-11-29)");
+            Check(page.Contains("const modelLocked = () => !!engine.res || !!engine.running || !!hm.userLock;") && page.Contains("on('[data-act=\"eng:clear\"]', modelLocked());")
+                && page.Contains("engine.running = true;") && page.Contains("if (!(hm.userLock || engine.running) || !etnChanges(tool, args)) return false;"), "the model shows locked while it runs and with its results (Ahmed 2026-11-29)");
         });
         yield return ("run results: an analysed copy of the same model is read again with no new analysis, and the pack keeps the model's stamp so the model opens again locked with its results (Ahmed 2026-11-28)", () =>
         {

@@ -56,8 +56,10 @@ public static class EngineRun
     /// A large model's joint and member result tables are read when they are shown (Pack.Later), not with the run, so the
     /// program is closed soon after its analysis (Ahmed 2026-11-28 23:36: "we need to fix the pulling of results this is
     /// extremely important to allow us releasing the license").
+    /// Off (Ahmed 2026-11-29: "we need to export all the results not borrow license for each result"): every result is
+    /// read with the run, kept with the model, and the program is not opened again to read more.
     /// </summary>
-    public static bool LaterOnLarge { get; set; } = true;
+    public static bool LaterOnLarge { get; set; }
 
     /// <summary>The field test's measuring while the program still holds the run's results (after the results step); its answer is in Status's "probe".</summary>
     public static Func<ICsiLink, JsonObject>? WhileOpen { get; set; }
@@ -470,6 +472,9 @@ public static class EngineRun
             // model at once, and then every other table (Ahmed 2026-11-28: his real model's analysis was done at 23:06 and
             // its tables were still being read 10 minutes later; the results are to be back about 3 minutes after the
             // analysis). The tables read first are read once: the full pack takes them from the same read session.
+            // One read session for the first results and the full pack: the tables read first are not asked of the program
+            // again (Ahmed's run 2026-11-29: the 16 first tables were read twice).
+            var oneRead = need > 0 ? CsiProMax.Assistant.Etabs.PackSession.Start(window.Link) : null;
             if (need > 0)
             {
                 Say("Reading the story, modal and design results first");
@@ -492,7 +497,7 @@ public static class EngineRun
             // Up to two more hidden windows of the program on copies of the analysed model read result tables beside this
             // one (Ahmed 2026-11-27: three windows on one licence). They were started right after the analysis.
             try { built = Pack.Build(window.Link, [], [], [], null, comments, by: "CSI ProMax Engine", instabilities: true, helpers: helpers, modelStamp: _startStamp, later: readLater ? Pack.Later : null); }
-            finally { Pack.Reading = null; if (traceWas is null) Pack.TraceFile = null; if (helpers is not null) { Say($"Closing the {helpers.Asked} helper window{(helpers.Asked == 1 ? "" : "s")}"); helpers.Dispose(); helpers = null; } }
+            finally { oneRead?.Dispose(); Pack.Reading = null; if (traceWas is null) Pack.TraceFile = null; if (helpers is not null) { Say($"Closing the {helpers.Asked} helper window{(helpers.Asked == 1 ? "" : "s")}"); helpers.Dispose(); helpers = null; } }
             try { Packs.PackLife.Write(packFile, pageFile, built.Zip, built.Content); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { lock (Gate) Lines.Add($"The review pack could not be saved to {packFile}: {ex.Message}"); packFile = ""; }
             lock (Gate)
