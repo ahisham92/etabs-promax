@@ -773,17 +773,53 @@ public sealed class ComEtabs : ICsiLink, IDisposable
         return allCases.Select(c => (c, true)).Concat(allCombos.Select(c => (c, false))).ToList();
     }
 
+    /// <summary>
+    /// How long one table read a load case at a time may go on. Past it the table keeps the load cases and combinations
+    /// read so far, the rest are left out, and <see cref="TakeCuts"/> names them for the pack's notes. Ahmed's real model
+    /// (129,816 joints, 111 load cases): "Diaphragm Forces" read a case at a time for 35 minutes and then came back
+    /// empty, and every table after it failed (0.4.89); on 0.4.92 it was still reading after 19 minutes (Ahmed 2026-11-29,
+    /// "we are repeating the same thing exactly").
+    /// </summary>
+    public static TimeSpan PagedTableBudget { get; set; } = TimeSpan.FromMinutes(3);
+
+    private static readonly System.Collections.Concurrent.ConcurrentQueue<string> _cuts = new();
+
+    /// <summary>The tables cut short by <see cref="PagedTableBudget"/> since the last call, each said in a sentence.</summary>
+    public static List<string> TakeCuts()
+    {
+        var said = new List<string>();
+        while (_cuts.TryDequeue(out var one)) said.Add(one);
+        return said;
+    }
+
     private TableData ReadParts(string key, List<(string Name, bool IsCase)> parts, TableData? first = null)
     {
         string[]? fields = first?.Fields.ToArray();
         var rows = new List<string[]>(first?.Rows ?? []);
-        foreach (var (one, isCase) in parts.Skip(first is null ? 0 : 1))
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var read = first is null ? 0 : 1;
+        foreach (var (one, isCase) in parts.Skip(read))
         {
-            var page = ReadTableNow(key, isCase ? [one] : [], isCase ? [] : [one]);
+            if (watch.Elapsed > PagedTableBudget)
+            {
+                var left = parts.Skip(read).Select(p => p.Name).ToList();
+                _cuts.Enqueue($"'{key}' was read for {read} of {parts.Count} load cases and combinations in {watch.Elapsed.TotalMinutes:0.0} minutes, the most one table may take; " +
+                              $"left out: {string.Join(", ", left.Take(12))}{(left.Count > 12 ? $" and {left.Count - 12} more" : "")}. Open it in {Program.Name} for those.");
+                break;
+            }
+            TableData page;
+            try { page = ReadTableNow(key, isCase ? [one] : [], isCase ? [] : [one]); }
+            catch (EtabsException ex) when (rows.Count > 0)
+            {
+                // The rows read so far are kept: one case that fails never empties the whole table.
+                _cuts.Enqueue($"'{key}' stopped at {one} ({read} of {parts.Count} load cases and combinations read): {ex.Message}");
+                break;
+            }
             if (page.Fields.Count > 0) fields ??= page.Fields.ToArray();
             rows.AddRange(page.Rows);
+            read++;
         }
-        LastRead = $"{Program.Name}'s '{key}' in {parts.Count} pieces (a load case or combination each), {rows.Count:N0} rows";
+        LastRead = $"{Program.Name}'s '{key}' in {read} of {parts.Count} pieces (a load case or combination each), {rows.Count:N0} rows";
         return new TableData(fields ?? [], rows);
     }
 
