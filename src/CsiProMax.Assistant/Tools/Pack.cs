@@ -347,6 +347,8 @@ public static class Pack
         timing.Step("usual tables");
         if (withTables && !quick) AddEverything(e, known, wanted, cases, combos, tables, mostRows, notes, manifest, timing, helpers, later, envelopes, objectCombos, objectCasesOnly);
         timing.Step("every other table");
+        // Tables read a load case at a time that took longer than one table may (ComEtabs.PagedTableBudget): named.
+        notes.AddRange(Etabs.ComEtabs.TakeCuts());
         if (withTables && tables.Count <= 1 && !info.Locked) notes.Add("The analysis has not been run, so the pack holds the model without results.");
         if (withTables) manifest["design"] = AddDesign(e, info, known, tables, designFiles ?? [], Math.Max(mostRows, DesignMostRows), notes);
         timing.Step("design");
