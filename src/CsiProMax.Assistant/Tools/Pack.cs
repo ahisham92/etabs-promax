@@ -311,7 +311,7 @@ public static class Pack
         if (leaveOut is not null && known.Where(t => !t.Empty && leaveOut(t)).Select(t => t.Name).Distinct().ToList() is { Count: > 0 } out1)
         {
             known = known.Where(t => !leaveOut(t)).ToList();
-            notes.Add($"Not read in this version: {string.Join(", ", out1)} (too many rows for a large model's run, Ahmed 2026-11-29; next).");
+            notes.Add($"Not read in this version: {string.Join(", ", out1)} (as many rows as the shell forces; Ahmed 2026-11-29, next).");
         }
         timing.Step("table list");
         var wanted = new List<TableName>();
