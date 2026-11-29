@@ -331,7 +331,13 @@ static class RunMonitorTests
             var bare = Pack.Build(none, [], [], [], null, null, objectCombos: []);
             Check(!((JsonObject)bare.Content["tables"]!).ContainsKey("Joint Displacements") && !none.Asked.ContainsKey("Joint Displacements"), "no envelope combination: no joint and member tables, never all of them");
             var run = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Tools/EngineRun.cs"));
-            Check(run.Contains("need > 0 ? _model!.Model.Combos.Where(Pack.IsEnvelope).Select(c => c.Name).ToList() : null") && run.Contains("objectCombos: objectCombos"), "the Engine run of a large model asks for it");
+            // Ahmed 2026-11-29 14:19: the Engine run reads joint and member results for the load cases only (by the
+            // numeric results calls); the combinations are built from them next.
+            var cases = new AskedFor(link);
+            var byCases = Pack.Build(cases, [], [], [], null, null, objectCasesOnly: true);
+            Check(cases.Asked.TryGetValue("Joint Displacements", out var c) && c == string.Join(",", link.LoadCases()) + "|", "the joint table for the load cases only: " + c);
+            Check(byCases.Content["manifest"]!["object_results_for"]!.GetValue<string>() == "load cases", "the pack says so");
+            Check(run.Contains("objectCasesOnly: need > 0 && !CheckLoss") && run.Contains("new NumericResults.Writer("), "the Engine run of a large model reads the load cases by numbers");
         });
 
         yield return ("run results: a large model's story, modal and design tables come first and are shown while its joint and member tables are read (Ahmed 2026-11-28)", () =>
@@ -376,7 +382,7 @@ static class RunMonitorTests
             var whole = Pack.Build(link, [], [], [], null, null);
             Check(((JsonObject)whole.Content["tables"]!).ContainsKey("Joint Displacements") && whole.Content["manifest"]!["deferred"] is null, "without it, everything is read as before");
             var run = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Tools/EngineRun.cs"));
-            Check(run.Contains("var readLater = need > 0 && LaterOnLarge && !CheckLoss && WhileOpen is null;") && run.Contains("later: readLater ? Pack.Later : null"), "a large model's run reads them later only when turned on; the field test's completeness check still reads everything");
+            Check(run.Contains("var readLater = need > 0 && LaterOnLarge && !CheckLoss && WhileOpen is null;") && run.Contains("later: numericCalls.Count > 0 ? ByNumbers : readLater ? Pack.Later : null") && run.Contains("if (need > 0 && !CheckLoss && copyName is not null"), "a large model's run reads them later only when turned on; the field test's completeness check still reads everything");
             Check(run.Contains("public static bool LaterOnLarge { get; set; }\n"), "off: every result is read with the run (Ahmed 2026-11-29)");
             Check(run.Contains("if (need > 0 && !readLater &&"), "no helper windows (each a copy of the run's files) when they are read later");
             Check(run.Contains("_laterIdle.Change(LaterIdle, Timeout.InfiniteTimeSpan);") && run.Contains("CloseLater();\n            if (!Check("), "the program opened to read them closes when idle, and before a new run");
@@ -485,6 +491,71 @@ static class RunMonitorTests
             Check(j["status_text"]!.GetValue<string>().StartsWith("Creating Analysis Model"), "status text");
             Check(j["last_heard"]!.GetValue<double>() == 0, "heard when the status bar changes: " + j["last_heard"]);
             Check(CsiProMax.Assistant.Etabs.StatusBarText.Words(["Creating Analysis Model - elements", "", "Creating Analysis Model - elements", " Global "]) == "Creating Analysis Model - elements  |  Global", "status words");
+        });
+        yield return ("run copy: the same model opened again from its .cpme keeps its mesh stamp, and a copy stamped the old way is taken (Ahmed 2026-11-29: 0.4.90 meshed his model again)", () =>
+        {
+            var name = CsiProMax.Assistant.ScratchProgram.RunCopyName("FIXED 05-CHECK COLUMNS-00 1");
+            var folder = Path.Combine(Path.GetTempPath(), "cpm-run-stamp-" + Guid.NewGuid().ToString("N")[..6]);
+            Directory.CreateDirectory(folder);
+            try
+            {
+                var e2k = Path.Combine(folder, "model.e2k");
+                File.WriteAllText(e2k, "$ File A saved\n$ STORIES\n  STORY \"L1\" HEIGHT 3\n");
+                var inMemory = new CsiProMax.Model.StructuralModel
+                {
+                    OpenedFrom = new CsiProMax.Model.OpenedFromFile { Path = @"C:\\x\\model.EDB", Stamp = "S" },
+                    WorkPlanes = [new CsiProMax.Model.WorkPlane { Name = "P1", Points = [[0, 0, 0]] }],
+                };
+                var a = new OfflineEtabs(inMemory);
+                var stamp = EngineRun.MeshStamp(e2k, a)!;
+                var opened = new OfflineEtabs(CsiProMax.Model.ModelFile.FromJson(CsiProMax.Model.ModelFile.ToJson(new CsiProMax.Model.StructuralModel())));
+                Check(EngineRun.MeshStamp(e2k, opened) == stamp, "the model opened again without the file it came from and its work planes gives the same stamp");
+                Check(a.Model.WorkPlanes is { Count: 1 } && a.Model.OpenedFrom is not null, "the stamp leaves the model as it was");
+                var old = EngineRun.OldMeshStamp(e2k, a)!;
+                Check(old != stamp, "the old stamp is another");
+                File.WriteAllText(Path.Combine(folder, name + ".EDB"), "x");
+                File.WriteAllText(EngineRun.MeshStampFile(folder, name), old);
+                EngineRun.KeepAnalysedStamp(folder, name, old);
+                var said = EngineRun.AdoptOldStamps(folder, name, stamp, old);
+                Check(said.Count == 2, "both stamps taken: " + string.Join(" / ", said));
+                Check(EngineRun.MeshedCopy(folder, name, stamp, ".EDB") is not null && EngineRun.AnalysedStampOf(folder, name) == stamp, "stamped again the new way");
+                Check(EngineRun.AdoptOldStamps(folder, name, stamp, "OTHER").Count == 0, "another model's stamp is not taken");
+                Check(EngineRun.WhyNotReused(folder, name, ".EDB")!.Contains("changed since"), "a copy meshed for another model says why it is not opened");
+                File.Delete(EngineRun.MeshStampFile(folder, name));
+                Check(EngineRun.WhyNotReused(folder, name, ".EDB")!.Contains("not saved with its mesh"), "a copy without its mesh says why");
+            }
+            finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
+        });
+        yield return ("numeric results: the tables map to the program's results calls, and what is kept reads back in the Viewer's shape (Ahmed 2026-11-29)", () =>
+        {
+            Check(NumericResults.CallFor("Joint Displacements") == "JointDispl", "joints");
+            Check(NumericResults.CallFor("Element Forces - Beams") == "FrameForce" && NumericResults.CallFor("Element Forces - Columns") == "FrameForce", "frames");
+            Check(NumericResults.CallFor("Element Forces - Area Shells") == "AreaForceShell", "shells");
+            Check(NumericResults.CallFor("Story Drifts") is null, "a small table stays a table");
+            Check(NumericResults.LeftOut("Element Strains - Area Shells") && !NumericResults.LeftOut("Element Forces - Area Shells"), "left out for now");
+            var folder = Path.Combine(Path.GetTempPath(), "cpm-numeric-" + Guid.NewGuid().ToString("N")[..6]);
+            try
+            {
+                var read = new NumericResults.Read { Rows = 2 };
+                read.Texts.Add(("Obj", ["1", ""]));
+                read.Texts.Add(("Elm", ["1", "~5"]));
+                read.Texts.Add(("LoadCase", ["DEAD", "DEAD"]));
+                read.Numbers.Add(("StepNum", [0, 0]));
+                read.Numbers.Add(("U1", [0.001, -2.5]));
+                NumericResults.Keep(folder, "JointDispl", 0, read);
+                var back = NumericResults.Load(folder, "JointDispl", 0);
+                Check(back.Rows == 2 && back.Texts[1].Values[1] == "~5" && Math.Abs(back.Numbers[1].Values[1] + 2.5) < 1e-6, "kept and read back");
+                File.WriteAllText(Path.Combine(folder, "index.json"), new JsonObject { ["stamp"] = "S", ["cases"] = new JsonArray("DEAD"), ["calls"] = new JsonArray("JointDispl") }.ToJsonString());
+                var notes = new List<string>();
+                Check(NumericResults.Tables(folder, "OTHER", ["Joint Displacements"], ["DEAD"], notes) is null, "another model's results are not shown");
+                var t = NumericResults.Tables(folder, "S", ["Joint Displacements"], ["DEAD", "COMB1"], notes)!["Joint Displacements"]!;
+                var fields = t["fields"]!.AsArray().Select(f => f!.GetValue<string>()).ToList();
+                Check(fields.SequenceEqual(["UniqueName", "Element", "OutputCase", "U1"]), "fields: " + string.Join(",", fields));
+                var rows = t["rows"]!.AsArray();
+                Check(rows.Count == 2 && rows[1]![0]!.GetValue<string>() == "~5" && rows[1]![2]!.GetValue<string>() == "DEAD", "a mesh joint is named by its element joint");
+                Check(notes.Count == 1 && notes[0].Contains("COMB1"), "a combination is said, not read");
+            }
+            finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
         });
     }
 }

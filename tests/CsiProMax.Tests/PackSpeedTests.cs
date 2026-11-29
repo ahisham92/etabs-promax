@@ -259,22 +259,22 @@ static class PackSpeedTests
                 var alone = Pack.Build(main, [], [], [], null, null);
                 using (var helpers = CsiProMax.Assistant.Packs.PackHelpers.Open(CsiProgram.Etabs, file))
                 {
-                    Equal(2, helpers.Asked, "two helpers beside the window that ran (three windows)");
+                    Equal(1, helpers.Asked, "one helper beside the window that ran (two windows, Ahmed 2026-11-29 14:19)");
                     var together = Pack.Build(main, [], [], [], null, null, helpers: helpers);
                     var a = (System.Text.Json.Nodes.JsonObject)alone.Content["tables"]!;
                     var b = (System.Text.Json.Nodes.JsonObject)together.Content["tables"]!;
                     Equal(string.Join(",", a.Select(t => t.Key).OrderBy(k => k)), string.Join(",", b.Select(t => t.Key).OrderBy(k => k)), "the same tables");
                     foreach (var (name, t) in a) Equal(t!["rows"]!.ToJsonString(), b[name]!["rows"]!.ToJsonString(), name + " rows");
                     Check(b["Concrete Frame Design - Summary"] is not null, "the design, only in the window that ran, is in the pack");
-                    Check(together.Content["manifest"]!["timing"]!["helpers"]!["asked"]!.GetValue<int>() == 2, "the manifest says the helpers");
+                    Check(together.Content["manifest"]!["timing"]!["helpers"]!["asked"]!.GetValue<int>() == 1, "the manifest says the helpers");
                     Check(Pack.Missing(main, together.Content, [], []).Count == 0, "nothing lost");
                 }
                 Check(windows.All(w => w.Closed == 1), "every helper window is closed after");
                 Check(!Directory.EnumerateDirectories(Path.Combine(dir, "copies")).Any(), "the copies are removed");
                 Equal(0, CsiProMax.Assistant.Packs.PackHelpers.ForSize(80, 15, 20), "a small model: one window");
                 Check(CsiProMax.Assistant.Packs.PackHelpers.ForSize(5115, 1500, 3) == 2, "the field test's large model: three windows");
-                CsiProMax.Assistant.Packs.PackHelpers.Running = _ => 3;
-                using (var none = CsiProMax.Assistant.Packs.PackHelpers.Open(CsiProgram.Etabs, file)) Equal(0, none.Asked, "no helper when three windows are open");
+                CsiProMax.Assistant.Packs.PackHelpers.Running = _ => 2;
+                using (var none = CsiProMax.Assistant.Packs.PackHelpers.Open(CsiProgram.Etabs, file)) Equal(0, none.Asked, "no helper when two windows are open");
             }
             finally
             {
