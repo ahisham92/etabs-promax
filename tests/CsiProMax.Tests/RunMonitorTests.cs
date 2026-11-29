@@ -541,6 +541,12 @@ static class RunMonitorTests
             Check(NumericResults.CallFor("Element Forces - Area Shells") == "AreaForceShell", "shells");
             Check(NumericResults.CallFor("Story Drifts") is null, "a small table stays a table");
             Check(NumericResults.LeftOut("Element Strains - Area Shells") && !NumericResults.LeftOut("Element Forces - Area Shells"), "left out for now");
+            // 0.4.92 on Ahmed's model: "Diaphragm Forces" held the run's window 35 minutes; the helper is not slowed when minimised.
+            Check(NumericResults.TooSlow("Diaphragm Forces") && !NumericResults.TooSlow("Story Forces"), "the slow story table is left out");
+            var runText = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Tools/EngineRun.cs"));
+            Check(runText.Contains("NumericResults.LeftOut(t.Name) || NumericResults.TooSlow(t.Name)"), "the Engine run leaves it out");
+            var helpersText = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Packs/PackHelpers.cs"));
+            Check(helpersText.Contains("Field.FullSpeed.Tree(fast.ProcessId)"), "the helper window runs at full speed");
             var folder = Path.Combine(Path.GetTempPath(), "cpm-numeric-" + Guid.NewGuid().ToString("N")[..6]);
             try
             {

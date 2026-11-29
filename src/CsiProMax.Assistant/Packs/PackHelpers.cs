@@ -108,6 +108,12 @@ public sealed class PackHelpers : IDisposable
             lock (_gate) _windows.Add(window);
             // Minimised, not hidden: a hidden window of the program ran Ahmed's model several times slower (2026-11-28).
             if (window is ScratchProgram sp && !sp.Minimise()) sp.Hide();
+            // Minimised, Windows 11 slows a program to about half speed (efficiency mode), as it did the run's own window
+            // (2026-11-28): the helper is told not to be slowed, as that window is. On Ahmed's model (0.4.92, 2026-11-29)
+            // the helper read the shell forces at about a minute a load case.
+            if (window is ScratchProgram fast)
+                try { if (Field.FullSpeed.Tree(fast.ProcessId) is { Count: > 0 } told) Say($"helper {n}: full speed ({string.Join(", ", told)})"); }
+                catch (Exception ex) when (ex is not OutOfMemoryException) { }
             bool locked;
             try { locked = window.Link.Info().Locked; } catch (EtabsException) { locked = false; }
             if (!locked) { Say($"helper {n}: the copy opened without its analysis results"); return; }

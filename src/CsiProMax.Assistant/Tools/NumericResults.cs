@@ -39,6 +39,13 @@ internal static class NumericResults
     /// Joint and member tables not read in this version: shell strains and the joint forces of shells, each as many rows
     /// as the shell forces (about 470,000 a load case on Ahmed's model), which would add 10 more minutes and 5 GB.
     /// </summary>
+    /// <summary>
+    /// Story tables the program builds from every joint of the mesh, too slow to read on a large model's run: on Ahmed's
+    /// model (2026-11-29) "Diaphragm Forces" kept the run's window busy 35 minutes and then gave nothing, while the joint
+    /// and member results waited for that window. Left out, with a note, until they can be read another way.
+    /// </summary>
+    internal static bool TooSlow(string table) => ResultTools.Norm(table) is "diaphragmforces";
+
     internal static bool LeftOut(string table) => ResultTools.Norm(table) is "elementstrainsareashells" or "elementjointforcesshells" or "elementjointforcesareas";
 
     /// <summary>The order the calls are read in: what the Engine draws first (displacements, reactions, member forces).</summary>
@@ -169,8 +176,7 @@ internal static class NumericResults
                 {
                     if (_work.IsEmpty) break;
                     var t = new Thread(() => Take(link, once: false)) { IsBackground = true, Name = "CSI ProMax numeric results helper" };
-                    lock (_threads) { _threads.Add(t); _windows++; }
-                    t.Start();
+                    lock (_threads) { t.Start(); _threads.Add(t); _windows++; }
                 }
             }) { IsBackground = true, Name = Feeder };
             lock (_threads) _threads.Add(feeder);
