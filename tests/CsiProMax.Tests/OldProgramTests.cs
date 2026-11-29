@@ -113,6 +113,31 @@ static class OldProgramTests
             Check(api.DatabaseTables.NonlinearStaticOutput == 1, "and set back to envelopes");
         });
 
+        yield return ("Engine run: multi-step static cases read as envelopes and set back, only those (Ahmed 2026-11-29: envelopes only for now)", () =>
+        {
+            var (link, api, _) = CsiToolsTests.Model(CsiProgram.Etabs);
+            api.DatabaseTables.MultistepStaticOutput = 2;
+            api.DatabaseTables.NonlinearStaticOutput = 2;
+            var notes = new List<string>();
+            using (PackTables.MultistepEnvelopes(link, notes))
+            {
+                Check(api.DatabaseTables.MultistepStaticOutput == 1, "multi-step static set to envelopes: " + string.Join(" | ", api.Log.TakeLast(4)));
+                Check(api.DatabaseTables.NonlinearStaticOutput == 2, "nonlinear static left as the model has it");
+            }
+            Check(api.DatabaseTables.MultistepStaticOutput == 2, "set back to step by step");
+            Check(notes.Any(n => n.Contains("envelopes", StringComparison.Ordinal)), "a note says so: " + string.Join(" | ", notes));
+            api.Log.Clear();
+            using (PackTables.MultistepEnvelopes(link, null)) { }
+            api.DatabaseTables.MultistepStaticOutput = 1;
+            var before = api.Log.Count;
+            using (PackTables.MultistepEnvelopes(link, null)) { }
+            Check(!api.Log.Skip(before).Any(l => l.StartsWith("output options", StringComparison.Ordinal)), "already envelopes: nothing set");
+            var run = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Tools/EngineRun.cs"));
+            Check(run.Contains("PackTables.MultistepEnvelopes(window.Link, stepNotes)", StringComparison.Ordinal) && run.Contains("envelopes: true", StringComparison.Ordinal) && run.Contains("envelopes.Dispose();", StringComparison.Ordinal), "the Engine run reads with envelopes");
+            var pack = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Tools/Pack.cs"));
+            Check(pack.Contains("else if (envelopes) notes.Add(\"Envelopes only:", StringComparison.Ordinal) && pack.Contains("envelopes ? PackTables.MultistepEnvelopes(link, null) : null", StringComparison.Ordinal), "no step tables, and helpers read with envelopes too");
+        });
+
         yield return ("SAFE 20 tester: the model of a .NET Framework program is read through the plug-in's pipe, ref lists and enums included", () =>
         {
             var model = new CSiAPIv1.FakeModel();

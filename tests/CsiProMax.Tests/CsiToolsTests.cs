@@ -894,10 +894,11 @@ public sealed class FakeApi
         private const string Patterns = "Load Pattern Definitions";
         /// <summary>ETABS 23's names (the reflection on Ahmed's PC, 2026-11-26): no GetTableOutputOptionsForDisplay.</summary>
         public int NonlinearStaticOutput = 1;
+        public int MultistepStaticOutput = 1;
         public int GetOutputOptionsForDisplay(ref bool IsUserBaseReactionLocation, ref double UserBaseReactionX, ref double UserBaseReactionY, ref double UserBaseReactionZ, ref bool IsAllModes, ref int StartMode, ref int EndMode, ref bool IsAllBucklingModes, ref int StartBucklingMode, ref int EndBucklingMode, ref int MultistepStatic, ref int NonlinearStatic, ref int ModalHistory, ref int DirectHistory, ref int Combo)
-        { NonlinearStatic = NonlinearStaticOutput; MultistepStatic = 1; ModalHistory = 1; DirectHistory = 1; Combo = 1; IsAllModes = true; return 0; }
+        { NonlinearStatic = NonlinearStaticOutput; MultistepStatic = MultistepStaticOutput; ModalHistory = 1; DirectHistory = 1; Combo = 1; IsAllModes = true; return 0; }
         public int SetOutputOptionsForDisplay(bool IsUserBaseReactionLocation, double UserBaseReactionX, double UserBaseReactionY, double UserBaseReactionZ, bool IsAllModes, int StartMode, int EndMode, bool IsAllBucklingModes, int StartBucklingMode, int EndBucklingMode, int MultistepStatic, int NonlinearStatic, int ModalHistory, int DirectHistory, int Combo)
-        { NonlinearStaticOutput = NonlinearStatic; o.Log.Add($"output options nonlinear static {NonlinearStatic}"); return 0; }
+        { NonlinearStaticOutput = NonlinearStatic; MultistepStaticOutput = MultistepStatic; o.Log.Add($"output options nonlinear static {NonlinearStatic}"); o.Log.Add($"output options multistep static {MultistepStatic}"); return 0; }
         public int GetTableForEditingArray(string TableKey, string GroupName, ref int TableVersion, ref string[] FieldsKeysIncluded, ref int NumberRecords, ref string[] TableData)
         {
             // SAP2000 26 lists each pattern with its type and its code (the probe on Ahmed's PC, 2026-11-26).

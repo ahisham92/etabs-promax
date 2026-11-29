@@ -217,6 +217,71 @@ public static class PackTables
         }
     }
 
+    private sealed class SetBack(Action back) : IDisposable
+    {
+        private Action? _back = back;
+        public void Dispose() { var b = Interlocked.Exchange(ref _back, null); b?.Invoke(); }
+    }
+
+    private sealed class Nothing : IDisposable { public void Dispose() { } }
+
+    /// <summary>
+    /// Sets the program's table output for multi-step static cases to envelopes (the program's own maximum and minimum
+    /// over the steps) until disposed, then back as the model had it. Ahmed's model, 2026-11-29: its wind cases are
+    /// multi-step linear static with 12 steps and the model's table output was step by step, so "Diaphragm Forces" for
+    /// the 109 load cases alone was 818,441 rows and took 6.5 minutes to build; with the 497 combinations the run sat
+    /// on it for more than 30 minutes. He chose envelopes, and then "let it be envelopes only for now until we find a way for the per step".
+    /// Only the multi-step static setting changes: nonlinear static, histories and combinations stay as the model has them.
+    /// Best effort: a program without the setting is left as it is, and a note says so.
+    /// </summary>
+    public static IDisposable MultistepEnvelopes(ICsiLink e, List<string>? notes)
+    {
+        if (e is MemoryEtabs or OfflineEtabs) return new Nothing();
+        void Note(string n) { if (notes is not null) lock (notes) notes.Add(n); }
+        JsonObject? before = null;
+        var name = OutputOptionNames[0];
+        try
+        {
+            foreach (var n in OutputOptionNames)
+            {
+                name = n;
+                try { before = e.Raw("read the table output options", m => ApiCall.Invoke((object)m, "DatabaseTables.Get" + n)) as JsonObject; break; }
+                catch (Exception ex) when (n != OutputOptionNames[^1] && (ex is MissingMethodException || ex is EtabsException && ex.Message.Contains("no method", StringComparison.OrdinalIgnoreCase))) { }
+            }
+        }
+        catch (Exception ex) when (ex is EtabsException or MissingMethodException or ToolInputException or InvalidOperationException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
+        {
+            Note($"Multi-step static results are read as the model's table output has them: {e.Program.Name} did not give its table output options ({ex.Message}).");
+            return new Nothing();
+        }
+        if (before?["values"] is not JsonObject old) return new Nothing();
+        var key = old.Select(kv => kv.Key).FirstOrDefault(k => k.Contains("Multistep", StringComparison.OrdinalIgnoreCase));
+        if (key is null || old[key]?.ToString() == "1") return new Nothing();
+        var set = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (k, v) in old) set[k] = v?.DeepClone();
+        set[key] = 1;
+        try
+        {
+            var r = e.Raw("set multi-step static table output to envelopes", m => ApiCall.Invoke((object)m, "DatabaseTables.Set" + name, set)) as JsonObject;
+            if (r is null || !ApiCall.Worked(r)) { Note($"{e.Program.Name} kept its multi-step static table output ({r?["return"]?.ToJsonString()}): those cases are read with every step."); return new Nothing(); }
+        }
+        catch (Exception ex) when (ex is EtabsException or MissingMethodException or ToolInputException or InvalidOperationException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
+        {
+            Note($"{e.Program.Name} kept its multi-step static table output ({ex.Message}): those cases are read with every step.");
+            return new Nothing();
+        }
+        PackSession.Forget(e);
+        Note("Multi-step static cases are read as envelopes (the program's maximum and minimum over the steps), with no step by step tables for now (Ahmed 2026-11-29).");
+        return new SetBack(() =>
+        {
+            var back = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (k, v) in old) back[k] = v?.DeepClone();
+            PackSession.Forget(e);
+            try { e.Raw("set the table output back", m => ApiCall.Invoke((object)m, "DatabaseTables.Set" + name, back)); }
+            catch (Exception ex) when (ex is EtabsException or MissingMethodException or ToolInputException or InvalidOperationException or System.Runtime.InteropServices.COMException) { Note($"The table output options could not be set back ({ex.Message})."); }
+        });
+    }
+
     private static int Col(IReadOnlyList<string> fields, params string[] names)
     {
         for (var i = 0; i < fields.Count; i++)
