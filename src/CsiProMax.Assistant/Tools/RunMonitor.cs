@@ -334,6 +334,9 @@ public static class RunLog
         // "NUMBER OF NEGATIVE EIGENVALUES = 0, OK."). A count of modes found is said by ModesShort, against the count sought.
         if (up.Contains("SHOULD BE ZERO") || up.Contains("FURTHER CHECKS SHOULD BE") || up.Contains("SUCH AS REVIEWING EIGEN")
             || Regex.IsMatch(up, @"=\s*0\s*,\s*OK\b") || Regex.IsMatch(up, @"MODES\s+(FOUND|SOUGHT)\s*=\s*\d+")) return null;
+        // "NUMBER OF NON-ZERO STIFFNESS TERMS = 20104753" is the size of the stiffness matrix, not a member with zero
+        // stiffness (Ahmed's run, 2026-11-29: a clean run was still reported as a mechanism from that line).
+        up = up.Replace("NON-ZERO STIFFNESS", "STIFFNESS", StringComparison.Ordinal).Replace("NONZERO STIFFNESS", "STIFFNESS", StringComparison.Ordinal);
         return Messages.FirstOrDefault(k => k.Words.Any(w => up.Contains(w, StringComparison.Ordinal)));
     }
 

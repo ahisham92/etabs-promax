@@ -663,7 +663,10 @@ async function unzip(buffer) {
 // ---- CSI ProMax Engine: the model and its results in one window (Ahmed 2026-11-26). Results come from a review pack of
 // a run (File > Import > Results, or Analyze > Run Analysis) and lie on the model by Label and Story, as the programs
 // name objects. A change to the model clears them, as ETABS deletes its results when the model is unlocked. ----
-const engine = {res: null, from: "", base: null, rev: 0};
+const engine = {res: null, from: "", base: null, rev: 0, running: false};
+// The model is locked while it runs and while it has results on it, as ETABS's is (Ahmed 2026-11-29: "I don't see the
+// model locked"): the Lock/Unlock button is shown pressed, and what would change it is refused.
+const modelLocked = () => !!engine.res || !!engine.running || !!hm.userLock;
 const engineKinds = t => !(t.from === "input") && !/^(griddefinitions|frameassignmentssectionproperties|areaassignmentssectionproperties|modelchecks|quantities)$/.test(norm(t.name));
 function engineWith(pack, keep) {
   if (!pack || pack.engine) return pack;
@@ -770,6 +773,7 @@ async function engineRun(mode) {
 async function engineStart(ask) {
   let j; try { j = await enginePost(ask); } catch (e) { return hmSay("The Engine could not be reached: " + e.message, true); }
   if (!j.ok) return dialog("Run Analysis", `<p style="max-width:460px">${esc(j.error)}</p>`, [["OK"]], {width: 500});
+  engine.running = true; if (typeof syncTools === "function") syncTools();
   const what = (ask.analyse || j.analyses ? "Analysis" : "") + (ask.kinds && ask.kinds.length ? (ask.analyse || j.analyses ? " and Design" : "Design") : "");
   engineMonitor(ask, what, j.program);
 }
@@ -844,6 +848,7 @@ async function engineMonitor(ask, what, prog) {
 }
 // The end of a run: its results onto the model, and its Run Report when it stopped or has things to look at.
 function engineFinish(st, ask, what) {
+  engine.running = false; if (typeof syncTools === "function") syncTools();
   const rep = st.monitor && st.monitor.report;
   if (st.pack && !st.model_changed) { engine.res = st.pack; engine.from = st.pack_file || "the run"; load(engine.base || P, true); buildTree(); }
   if (st.model_changed) hmSay("The model changed while it ran, so its results were not put on it. Run again.", true);
@@ -913,6 +918,7 @@ function runText(r) {
 function engineClear() {
   // Analyze > Unlock Model: the results go, and so does their review pack beside the model (comments kept), as ETABS
   // deletes a model's results when it is unlocked.
+  if (engine.running) return hmSay("The model is locked while it runs: wait for the run to end, or cancel it.", true);
   if (!engine.res) return; engine.res = null; load(engine.base || P, false);
   enginePost({unlock: true}).then(j => hmSay(j && j.said ? j.said : "The results were cleared; the model is unlocked.", !!(j && j.left && j.left.length))).catch(() => hmSay("The results were cleared; the model is unlocked."));
 }
@@ -1562,8 +1568,8 @@ const valuePresets = {
   diaphragm: [/diaphragmforce/, /^(f1|fx|p|vx)$/], joint: [/^joint(?!displacement|reaction)/, /./], tendon: [/tendon|cable/, /^(p|f)$/],
 };
 function openValues(kind) {
-  const list = valueTables(); if (!list.length) return;
   const pre = valuePresets[kind];
+  const list = valueTables(); if (!list.length) return;
   let cur = P.tables[res.vt] && list.includes(P.tables[res.vt]) && !pre ? P.tables[res.vt] : (pre && list.find(t => pre[0].test(norm(t.name)))) || list[0];
   const fieldOpts = t => { const ns = numericCols(t, new Set()); const want = pre ? ns.find(n => pre[1].test(norm(n.name))) : null; const pick = t.name === res.vt && ns.some(n => n.name === res.vf) ? res.vf : (want || ns[0] || {}).name; return opts(ns.map(n => n.name), pick); };
   const caseOpts = t => { const cs = tableCases(t); return cs.length ? `<option value="">All cases (largest value)</option>` + opts(cs, cs.includes(res.vcase) ? res.vcase : cs.find(c => !/mode/i.test(c)) || cs[0]) : `<option value="">(this table has no load cases)</option>`; };
@@ -3880,6 +3886,7 @@ function syncTools() {
   on('[data-act="bg"]', bg === "black");
   on('[data-act="plot"]', p.mode === "plot");
   on('[data-act="tables"]', !$("dock").hidden);
+  on('[data-act="eng:clear"]', modelLocked());
   for (const [k, keys] of Object.entries(snapBtns)) on(`[data-act="snap:${k}"]`, keys.every(o => snapOpt[o]));
   document.querySelectorAll("[data-lay]").forEach(b => b.classList.toggle("on", +b.dataset.lay === layout));
   const plan = p.mode === "plan", elev = p.mode === "elev";
@@ -8056,7 +8063,7 @@ const etnJob = f => String(f || "").split(/[\\/]/).pop().replace(/\.[^.]*$/, "")
 function etnAnalyzeMenu(fm) {
   const pf = re => { const i = (fm.analysis || []).findIndex(f => re.test(f.table)); return i < 0 ? null : "m:pform:" + i; };
   const it = (label, a, key, off) => a ? [label, a, key || "", !!off] : null;
-  const locked = !!engine.res || hm.userLock, ran = !!etn.last;
+  const locked = modelLocked(), ran = !!etn.last;
   return [it("Check Model...", "inst"), 0,
     it("Set Active Degrees of Freedom...", pf(/Active Degrees of Freedom/i)), ["Set Load Cases To Run...", "m:runCases"],
     it("Advanced SAPFire Options...", pf(/SAPFire/i)), it("Advanced Design and Response Recovery Options...", pf(/Design and Response Recovery/i)), 0,
@@ -8077,6 +8084,7 @@ function etnAct(a) {
   if (a === "messages") return etnMessages();
   if (a === "log") return etnRunWindow(etn.last, true);
   if (a === "lock") {
+    if (engine.running) return hmSay("The model is locked while it runs.", true);
     if (engine.res) return engineClear();
     hm.userLock = !hm.userLock;
     return hmSay(hm.userLock ? "The model is locked: it cannot be changed until Analyze > Unlock Model." : "The model is unlocked.");
@@ -8085,8 +8093,8 @@ function etnAct(a) {
 // Lock Model: what would change the model is refused while it is locked, as ETABS does.
 const etnChanges = (tool, args) => !(tool === "set_program_form" && args && /^(Options - |Miscellaneous Options|Preferences - Graphics)/.test(args.table || "")) && /^(define_|assign_|add_|delete_|draw_|set_section|set_loads?|set_lateral|set_program_form|set_slab|set_punching|set_load_cases|reshape_|move_|replicate_|divide_|edit_model_text|import_tables|frame_section_to_sd|undo$|redo$)/.test(tool);
 function etnLocked(tool, args) {
-  if (!hm.userLock || !etnChanges(tool, args)) return false;
-  dialog("ETABS", `<p style="max-width:380px">The model is locked. Unlock it first (Analyze &gt; Unlock Model) to change it.</p>`, [["OK"]], {width: 420});
+  if (!(hm.userLock || engine.running) || !etnChanges(tool, args)) return false;
+  dialog("ETABS", `<p style="max-width:380px">${engine.running ? "The model is locked while it runs. Wait for the run to end, or cancel it, to change it." : "The model is locked. Unlock it first (Analyze &gt; Unlock Model) to change it."}</p>`, [["OK"]], {width: 420});
   return true;
 }
 // Model Alive: after each change the model is analysed again (a run of the analysis only, as ETABS's Model Alive).
