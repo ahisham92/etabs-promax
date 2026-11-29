@@ -18,6 +18,9 @@ Standing rules: never change or remove anything another user added unless Ahmed 
 
 ## Releases
 
+### 0.4.91 (2026-11-29, Engine run: joint, frame and shell results for every load case via numeric calls, on Ahmed's go-ahead; everything else stays on hold): PR 391
+- Joint, frame and shell results for every load case via numeric calls, two windows, mesh kept for the same model (PR 391).
+
 ### 0.4.90 (2026-11-29, large models: joint and member results read as envelope combos, on Ahmed's ask; everything else stays on hold): PR 389
 
 ### 0.4.89 (2026-11-29, Engine results: multi-step cases as envelopes, every result read with the run; on Ahmed's go-ahead; everything else stays on hold): PR 386, 387
