@@ -503,7 +503,7 @@ public static class EngineRun
             // Up to two more hidden windows of the program on copies of the analysed model read result tables beside this
             // one (Ahmed 2026-11-27: three windows on one licence). They were started right after the analysis.
             try { built = Pack.Build(window.Link, [], [], [], null, comments, by: "CSI ProMax Engine", instabilities: true, helpers: helpers, modelStamp: _startStamp, later: readLater ? Pack.Later : null, envelopes: true); }
-            finally { oneRead?.Dispose(); envelopes.Dispose(); Pack.Reading = null; if (traceWas is null) Pack.TraceFile = null; if (helpers is not null) { Say($"Closing the {helpers.Asked} helper window{(helpers.Asked == 1 ? "" : "s")}"); helpers.Dispose(); helpers = null; } }
+            finally { oneRead?.Dispose(); Pack.Reading = null; envelopes.Dispose(); if (traceWas is null) Pack.TraceFile = null; if (helpers is not null) { Say($"Closing the {helpers.Asked} helper window{(helpers.Asked == 1 ? "" : "s")}"); helpers.Dispose(); helpers = null; } }
             try { Packs.PackLife.Write(packFile, pageFile, built.Zip, built.Content); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { lock (Gate) Lines.Add($"The review pack could not be saved to {packFile}: {ex.Message}"); packFile = ""; }
             lock (Gate)
