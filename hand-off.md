@@ -18,6 +18,11 @@ Standing rules: never change or remove anything another user added unless Ahmed 
 
 ## Releases
 
+### 0.4.93 (2026-11-29, Engine run: no table stalls the results read, helper window fixes, earlier results kept; on Ahmed's go-ahead; everything else stays on hold): PR 395, 396, 397
+- A table read one load case at a time stops after 3 minutes and keeps the cases it read; the pack notes name what was cut short (PR 395).
+- Helper window at full speed; helper-thread start race fixed (PR 396).
+- The next run keeps the joint and member results an earlier run already read and reads only what is missing (PR 397).
+
 ### 0.4.92 (2026-11-29, Engine run: numeric results calls fixed, on Ahmed's go-ahead; everything else stays on hold): PR 393
 - Numeric results calls made on the program's own object, so a large model's results come back fast (PR 393).
 
