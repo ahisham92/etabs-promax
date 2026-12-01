@@ -1130,6 +1130,18 @@ Test("results: a table read a load case at a time stops at its budget and keeps 
     Check(pack.Contains("notes.AddRange(Etabs.ComEtabs.TakeCuts());"), "the pack does not say which tables were cut short");
     Check(CsiProMax.Assistant.Etabs.ComEtabs.TakeCuts() is { Count: 0 }, "cuts are left from before");
 });
+Test("results: a large Engine run reads its result tables for at most 6 minutes, then names the rest (Ahmed 2026-12-01)", () =>
+{
+    var pack = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Assistant", "Tools", "Pack.cs"));
+    Check(pack.Contains("if (kind == \"result\" && PastBudget())"), "the other result tables are read past the budget");
+    Check(pack.Contains("if (PastBudget()) { cutForTime.Enqueue(t.Name);"), "the helper windows read past the budget");
+    Check(pack.Contains("manifest[\"left_out_for_time\"]"), "the tables left out for time are not named");
+    var run = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Assistant", "Tools", "EngineRun.cs"));
+    Check(run.Contains("Pack.ResultsBudget = Pack.LargeMostTime;"), "the Engine sets no results budget for a large model");
+    var link = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Assistant", "Etabs", "ComEtabs.cs"));
+    Check(link.Contains("|| Tools.Pack.PastBudget()"), "a table read a case at a time goes on past the pack's budget");
+    Check(!CsiProMax.Assistant.Tools.Pack.PastBudget(), "the budget is left set after a pack");
+});
 foreach (var (name, body) in CdtSdkTests.All()) Test(name, body);
 foreach (var (name, body) in HandModelTests.All()) Test(name, body);
 foreach (var (name, body) in AiModeTests.All()) Test(name, body);

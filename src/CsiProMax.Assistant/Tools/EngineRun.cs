@@ -538,8 +538,12 @@ public static class EngineRun
                 ? "Joint and member results are read for the load cases only (the combinations are built from them later); the story, base, modal, pier and design results for every load case and combination."
                 : "Joint and member results are read for the load cases only; the story, base, modal, pier and design results for every load case and combination.");
             // The helper window reads numeric results only; the tables are read by this window.
+            // A large model's result tables are read for at most Pack.LargeMostTime; the rest are named in the pack (Ahmed
+            // 2026-12-01, "it is 94 and still same thing").
+            var budgetWas = Pack.ResultsBudget;
+            if (need > 0 && !CheckLoss) Pack.ResultsBudget = Pack.LargeMostTime;
             try { built = Pack.Build(window.Link, [], [], [], null, comments, by: "CSI ProMax Engine", instabilities: true, helpers: numeric is null ? helpers : null, modelStamp: _startStamp, later: numericCalls.Count > 0 ? ByNumbers : readLater ? Pack.Later : null, envelopes: true, objectCasesOnly: need > 0 && !CheckLoss, leaveOut: need > 0 && !CheckLoss ? t => NumericResults.LeftOut(t.Name) : null); }
-            finally { oneRead?.Dispose(); Pack.Reading = null; if (traceWas is null) Pack.TraceFile = null; }
+            finally { oneRead?.Dispose(); Pack.Reading = null; Pack.ResultsBudget = budgetWas; if (traceWas is null) Pack.TraceFile = null; }
             try { if (numeric is not null) { var said = new List<string>(); numericCalls = numeric.Finish(window.Link, said); lock (Gate) Lines.AddRange(said); } }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { lock (Gate) Lines.Add($"The results folder could not be finished: {ex.Message}"); }
             finally { envelopes.Dispose(); if (helpers is not null) { Say($"Closing the {helpers.Asked} helper window{(helpers.Asked == 1 ? "" : "s")}"); helpers.Dispose(); helpers = null; } }
