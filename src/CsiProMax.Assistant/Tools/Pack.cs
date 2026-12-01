@@ -257,6 +257,8 @@ public static class Pack
         // started the session): the program is not asked again for what it gave already.
         using var session = PackSession.Start(e);
         var timing = new Timing();
+        Interlocked.Exchange(ref _resultsUntil, ResultsBudget is { } most ? DateTime.UtcNow.Add(most).Ticks : 0);
+        var cutForTime = new ConcurrentQueue<string>();
         var info = e.Info();
         var notes = new List<string>();
         var file = info.File.Replace('\\', '/').Split('/').Last();
@@ -339,14 +341,23 @@ public static class Pack
             if (objects && objectCombos!.Count == 0) continue;
             // Joint and member tables of an Engine run: for the load cases only (Ahmed 2026-11-29: the combinations are built from them).
             var onlyCases = objectCasesOnly && Later(t);
+            if (PackTables.Kind(t) is null or "result" && !DesignResults.IsDesignTable(t.Name) && PastBudget()) { cutForTime.Enqueue(t.Name); continue; }
             try { data = objects ? timing.Read(e, t, [], objectCombos!) : onlyCases ? timing.Read(e, t, cases, []) : timing.Read(e, t, cases, combos); }
             catch (EtabsException ex) { notes.Add($"'{t.Name}' could not be read ({ex.Message})."); continue; }
             if (data.Rows.Count == 0) continue;
             tables[t.Name] = TableJson(t.Name, data, DesignResults.IsDesignTable(t.Name) ? Math.Max(mostRows, DesignMostRows) : mostRows, notes, null);
         }
         timing.Step("usual tables");
-        if (withTables && !quick) AddEverything(e, known, wanted, cases, combos, tables, mostRows, notes, manifest, timing, helpers, later, envelopes, objectCombos, objectCasesOnly);
+        if (withTables && !quick) AddEverything(e, known, wanted, cases, combos, tables, mostRows, notes, manifest, timing, helpers, later, envelopes, objectCombos, objectCasesOnly, cutForTime);
         timing.Step("every other table");
+        if (!cutForTime.IsEmpty)
+        {
+            var cut = cutForTime.Distinct().ToList();
+            manifest["left_out_for_time"] = new JsonArray(cut.Select(n => (JsonNode)n).ToArray());
+            notes.Add($"{cut.Count} result tables were not read, to keep the results read within {ResultsBudget?.TotalMinutes:0} minutes: " +
+                      $"{string.Join(", ", cut.Take(12))}{(cut.Count > 12 ? $" and {cut.Count - 12} more" : "")}. Open them in {e.Program.Name}, or read them with read_table.");
+        }
+        Interlocked.Exchange(ref _resultsUntil, 0);
         // Tables read a load case at a time that took longer than one table may (ComEtabs.PagedTableBudget): named.
         notes.AddRange(Etabs.ComEtabs.TakeCuts());
         if (withTables && tables.Count <= 1 && !info.Locked) notes.Add("The analysis has not been run, so the pack holds the model without results.");
@@ -449,8 +460,9 @@ public static class Pack
     /// the Viewer can say which tables to ask for.
     /// </summary>
     private static void AddEverything(ICsiLink e, IReadOnlyList<TableName> known, IReadOnlyList<TableName> wanted, IReadOnlyList<string> cases,
-        IReadOnlyList<string> combos, JsonObject tables, int mostRows, List<string> notes, JsonObject manifest, Timing timing, Packs.PackHelpers? helpers = null, Func<TableName, bool>? later = null, bool envelopes = false, IReadOnlyList<string>? objectCombos = null, bool objectCasesOnly = false)
+        IReadOnlyList<string> combos, JsonObject tables, int mostRows, List<string> notes, JsonObject manifest, Timing timing, Packs.PackHelpers? helpers = null, Func<TableName, bool>? later = null, bool envelopes = false, IReadOnlyList<string>? objectCombos = null, bool objectCasesOnly = false, ConcurrentQueue<string>? cutForTime = null)
     {
+        cutForTime ??= new();
         if (later is not null) known = known.Where(t => !later(t)).ToList();
         if (objectCasesOnly)
         {
@@ -468,7 +480,7 @@ public static class Pack
         // Which load cases and combinations a table is read for: a joint or member results table of a large model is
         // read for its envelope combinations only (objectCombos).
         (IReadOnlyList<string>, IReadOnlyList<string>) For(TableName t) => objectCombos is { Count: > 0 } && Later(t) ? ([], objectCombos) : objectCasesOnly && Later(t) ? (cases, []) : (cases, combos);
-        if (helpers is { Asked: > 0 }) ReadTogether(e, known, wanted, For, tables, notes, timing, helpers, envelopes);
+        if (helpers is { Asked: > 0 }) ReadTogether(e, known, wanted, For, tables, notes, timing, helpers, envelopes, cutForTime);
         var left = new JsonArray();
         // The results and the inputs beside them each have their own total, so that a model with many result rows
         // still brings its load assignments and design inputs (0.4.49: SAP2000's Load Assigns were greyed out).
@@ -478,6 +490,7 @@ public static class Pack
             if (tables.ContainsKey(t.Name)) continue;
             var kind = PackTables.Kind(t) ?? "result";
             if (budget[kind] <= 0) { left.Add((JsonNode)t.Name); continue; }
+            if (kind == "result" && PastBudget()) { cutForTime.Enqueue(t.Name); continue; }
             TableData data;
             var (tc, tk) = For(t);
             try { data = TooBig(e, t, known, tc, tk, tables, timing) is { } guess ? ByCase(e, t, tc, tk, timing, guess, notes) : timing.Read(e, t, tc, tk); }
@@ -508,8 +521,9 @@ public static class Pack
     /// table a helper could not give is read by that window. Whatever is left is read after, as before.
     /// </summary>
     private static void ReadTogether(ICsiLink e, IReadOnlyList<TableName> known, IReadOnlyList<TableName> wanted,
-        Func<TableName, (IReadOnlyList<string> Cases, IReadOnlyList<string> Combos)> forTable, JsonObject tables, List<string> notes, Timing timing, Packs.PackHelpers helpers, bool envelopes = false)
+        Func<TableName, (IReadOnlyList<string> Cases, IReadOnlyList<string> Combos)> forTable, JsonObject tables, List<string> notes, Timing timing, Packs.PackHelpers helpers, bool envelopes = false, ConcurrentQueue<string>? cutForTime = null)
     {
+        cutForTime ??= new();
         var todo = PackTables.More(known, wanted).Where(t => !tables.ContainsKey(t.Name)).ToList();
         bool Shared(TableName t) => PackTables.Kind(t) == "result" && !DesignResults.IsDesignTable(t.Name) && !DesignResults.IsWallTable(t.Name);
         var shared = new ConcurrentQueue<TableName>(todo.Where(Shared).OrderByDescending(Heavy));
@@ -519,6 +533,8 @@ public static class Pack
         void Note(string n) { lock (notes) notes.Add(n); }
         TableData ReadOne(ICsiLink by, TableName t)
         {
+            // Past the results budget a result table is not started (an empty table is left out of the pack).
+            if (PastBudget()) { cutForTime.Enqueue(t.Name); return new TableData([], []); }
             var (cases, combos) = forTable(t);
             return TooBig(by, t, known, cases, combos, new JsonObject(), timing) is { } guess ? ByCase(by, t, cases, combos, timing, guess, notes) : timing.Read(by, t, cases, combos);
         }
@@ -597,6 +613,20 @@ public static class Pack
     /// 6 million rows asked at once within the 3 minutes a call may take) and is not held whole twice in memory.
     /// </summary>
     public const int HeavyMostRows = 1_500_000;
+
+    /// <summary>
+    /// How long all the result tables of one pack may take to read, when set (the Engine sets it for a large model).
+    /// Past it, the result tables not read yet are left out and named, and the inputs and design are still read, so the
+    /// pack is written and the program closed instead of reading on for hours. Ahmed 2026-12-01, "it is 94 and still same
+    /// thing": his real model's read (129,816 joints, 111 load cases) went on far past the 6 minutes a large model may take;
+    /// on 0.4.92 "Diaphragm Forces" alone took 2 h 27 min (results read trace, 2026-11-29 22:26).
+    /// </summary>
+    public static TimeSpan? ResultsBudget { get; set; }
+
+    private static long _resultsUntil; // UTC ticks; 0 for no limit
+
+    /// <summary>Whether the results read of this pack is past <see cref="ResultsBudget"/>.</summary>
+    internal static bool PastBudget() => Interlocked.Read(ref _resultsUntil) is var until && until > 0 && DateTime.UtcNow.Ticks > until;
 
     /// <summary>
     /// How long the pack of a large model may take (Ahmed 2026-11-27: more than 3 minutes "is fine but not much"); the

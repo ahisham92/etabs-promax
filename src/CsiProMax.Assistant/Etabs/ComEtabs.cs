@@ -800,7 +800,8 @@ public sealed class ComEtabs : ICsiLink, IDisposable
         var read = first is null ? 0 : 1;
         foreach (var (one, isCase) in parts.Skip(read))
         {
-            if (watch.Elapsed > PagedTableBudget)
+            // The pack's whole results budget (Pack.ResultsBudget) ends a table read a case at a time too.
+            if (watch.Elapsed > PagedTableBudget || Tools.Pack.PastBudget())
             {
                 var left = parts.Skip(read).Select(p => p.Name).ToList();
                 _cuts.Enqueue($"'{key}' was read for {read} of {parts.Count} load cases and combinations in {watch.Elapsed.TotalMinutes:0.0} minutes, the most one table may take; " +
