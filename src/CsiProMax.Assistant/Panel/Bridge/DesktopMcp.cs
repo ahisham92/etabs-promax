@@ -59,8 +59,6 @@ internal static class DesktopMcp
         // Anything else that writes to the console goes to standard error, which the app keeps as a log.
         Console.SetOut(Console.Error);
         var input = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
-        // A newer version on the PC since the app last started: its copy is made now, for the app's next start.
-        DesktopConfig.RefreshQuietly();
         try { RunAsync(input, output, CatalogueFolder, CsiProMax.Tools.LearnedTools.Folder, CancellationToken.None).GetAwaiter().GetResult(); }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {

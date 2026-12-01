@@ -16,8 +16,9 @@ namespace CsiProMax.Bridge;
 /// as long as it is open, so running the installed one made the install line fail with "in use", and the hourly update
 /// (versions\) never reached it. The install line and the updater never touch desktop-mcp\. Whenever a newer version is
 /// on the PC (installed, or downloaded by the updater) the entry is moved to a fresh copy of it (<see cref="Refresh"/>):
-/// when the updater has downloaded one, when a CSI ProMax window starts, and when the app starts the server. The app
-/// uses it from its next start. A copy nothing points to any more is deleted once it is not in use.
+/// when the updater has downloaded one, and when a CSI ProMax window starts. Never from the server the app started: the
+/// Store app's child processes may have their writes to %LOCALAPPDATA% moved into the app's own package folder, where
+/// the entry would not find the copy. The app uses the new copy from its next start. A copy nothing points to any more is deleted once it is not in use.
 /// </summary>
 internal static class DesktopConfig
 {
@@ -242,23 +243,22 @@ internal static class DesktopConfig
     }
 
     /// <summary>
-    /// <see cref="Refresh"/> for this PC, for the updater, a window's start and the server's own start: nothing happens
-    /// unless the app has CSI ProMax in its config. Never throws, and runs off the caller's thread.
+    /// <see cref="Refresh"/> for this PC, for the updater and a window's start: nothing happens
+    /// unless the app has CSI ProMax in its config. Never throws. It runs on the caller's thread and waits for the copy:
+    /// both callers are off the window's thread already, and the hourly update (--check-update) ends its process as soon
+    /// as it returns, which would cut a copy made in the background short.
     /// </summary>
     public static void RefreshQuietly()
     {
         if (!OperatingSystem.IsWindows()) return;
-        _ = Task.Run(() =>
+        try
         {
-            try
-            {
-                var note = Path.Combine(CopiesFolder, SourceNote);
-                if (!File.Exists(note)) return;
-                var installFolder = File.ReadAllText(note).Trim();
-                lock (RefreshGate) Refresh(Files(), installFolder, Update.Updater.VersionsFolder, CopiesFolder, addWith: null);
-            }
-            catch (Exception ex) when (ex is not OutOfMemoryException) { Console.Error.WriteLine("CSI ProMax: the Claude desktop app's copy was not refreshed: " + ex.Message); }
-        });
+            var note = Path.Combine(CopiesFolder, SourceNote);
+            if (!File.Exists(note)) return;
+            var installFolder = File.ReadAllText(note).Trim();
+            lock (RefreshGate) Refresh(Files(), installFolder, Update.Updater.VersionsFolder, CopiesFolder, addWith: null);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { Console.Error.WriteLine("CSI ProMax: the Claude desktop app's copy was not refreshed: " + ex.Message); }
     }
 
     private static readonly object RefreshGate = new();
