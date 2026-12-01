@@ -40,6 +40,9 @@ jobs:
       # Windows PowerShell 5.1 runs the keeper on the PCs: the same tests there.
       - run: powershell -NoProfile -ExecutionPolicy Bypass -File tests/keep-plugins.Tests.ps1
         shell: cmd
+      # The keeper's sign-in task and Startup shortcut start with no window (a console flashed once an hour, 2026-12-01).
+      - run: powershell -NoProfile -ExecutionPolicy Bypass -File tests/keep-plugins-window.Tests.ps1
+        shell: cmd
       - run: dotnet publish src/CsiProMax.Assistant -c Release -p:DebugType=none -o "publish/CSI ProMax"
       - run: powershell -NoProfile -ExecutionPolicy Bypass -File tests/window.Tests.ps1 -Folder "publish/CSI ProMax" -Picture window.png
         shell: cmd

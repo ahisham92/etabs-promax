@@ -96,6 +96,43 @@ try {
     $bytes = [IO.File]::ReadAllBytes($utf16)
     Check ($bytes[0] -eq 0xFF -and $bytes[1] -eq 0xFE -and ([Text.Encoding]::Unicode.GetString($bytes, 2, $bytes.Length - 2) -match 'PlugInName=CsiProMaxSafePlugin')) 'a UTF-16 settings file keeps its encoding'
 
+    # The no-window launcher (Ahmed 2026-12-01: a PowerShell window flashed once an hour on every PC). The task and the
+    # Startup shortcut run wscript.exe on keep-plugins.vbs, which starts PowerShell with window style 0; paths with
+    # spaces are quoted as VBScript and PowerShell read them.
+    $spaced = Join-Path $root 'My Documents\CSI ProMax'
+    $launch = & $keeper -Launcher -ScriptHost yes -StateRoot $state -Folder $spaced
+    $vbs = Join-Path $state 'keep-plugins.vbs'
+    Check ($launch.Windowless -and (Split-Path -Leaf $launch.Execute) -ieq 'wscript.exe') 'the watcher is started by wscript.exe where this PC runs .vbs files'
+    Check ($launch.Arguments -eq ('//B //Nologo "' + $vbs + '"')) 'wscript is given keep-plugins.vbs, quoted, with no message box of its own (//B)'
+    Check (Test-Path -LiteralPath $vbs) 'keep-plugins.vbs is written beside keep-plugins.ps1'
+    $vbsBytes = [IO.File]::ReadAllBytes($vbs)
+    Check ($vbsBytes[0] -eq 0xFF -and $vbsBytes[1] -eq 0xFE) 'keep-plugins.vbs is UTF-16 with its mark (a folder named in any letters reads right)'
+    $vbsText = [Text.Encoding]::Unicode.GetString($vbsBytes, 2, $vbsBytes.Length - 2)
+    $run = [regex]::Match($vbsText, '(?m)^CreateObject\("WScript\.Shell"\)\.Run "((?:[^"]|"")*)", 0, False\r?$')
+    Check $run.Success 'keep-plugins.vbs runs one command with window style 0 and does not wait (", 0, False")'
+    $command = $run.Groups[1].Value.Replace('""', '"')
+    $watchScript = Join-Path $state 'keep-plugins.ps1'
+    Check ($command -match '^"[^"]*powershell\.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "' -and $command.EndsWith('-File "' + $watchScript + '" -Watch -Folder "' + $spaced + '"')) "the command keeps -WindowStyle Hidden and quotes every path: $command"
+    $before = (Get-Item -LiteralPath $vbs).LastWriteTimeUtc
+    Start-Sleep -Milliseconds 1100
+    & $keeper -Launcher -ScriptHost yes -StateRoot $state -Folder $spaced | Out-Null
+    Check ((Get-Item -LiteralPath $vbs).LastWriteTimeUtc -eq $before) 'keep-plugins.vbs is not written again when it is right'
+    Remove-Item -LiteralPath $vbs
+    $direct = & $keeper -Launcher -ScriptHost no -StateRoot $state -Folder $spaced
+    Check (-not $direct.Windowless -and (Split-Path -Leaf $direct.Execute) -ieq 'powershell.exe' -and -not (Test-Path -LiteralPath $vbs)) 'where Windows Script Host is off, PowerShell is started directly and no .vbs is written'
+    $source = Get-Content -Raw -LiteralPath $keeperFile
+    Check ($source.Contains('$triggers = Get-Triggers $launch.Windowless') -and $source.Contains('if ($hourly) {')) 'the hourly start is kept only where it starts with no window'
+    Check ($source.Contains('New-ScheduledTaskAction -Execute $launch.Execute -Argument $launch.Arguments') -and $source.Contains('Set-StartupLink $link $launch')) 'the task and the Startup shortcut both start the watcher through the launcher'
+    Check ($source -match '(?s)function Invoke-Watch \{.*?WaitOne\(0\).*?try \{ Repair-Start \} catch \{ \}') 'the watcher that holds the lock changes an older task or shortcut to the launcher when it starts'
+    Check ($source -match "(?s)function Repair-Start \{.*?Set-ScheduledTask -TaskName \`$taskName -Action .*?Note 'The sign-in task started PowerShell directly") 'an older task gets the new action in place, and the log says so'
+    Check (-not ($source -match 'Start-Process -FilePath \$dotnet')) 'the packs watcher and the update check start dotnet with no console window (CreateNoWindow)'
+
+    # -Unregister deletes keep-plugins.vbs too.
+    & $keeper -Launcher -ScriptHost yes -StateRoot $state -Folder $spaced | Out-Null
+    & $keeper -Unregister -StateRoot $state -Folder $spaced -Quiet
+    Check (-not (Test-Path -LiteralPath $vbs)) '-Unregister deletes keep-plugins.vbs'
+    & $keeper -Launcher -ScriptHost yes -StateRoot $state -Folder $spaced | Out-Null
+
     # Uninstall: CSI ProMax taken out of every list that holds only it; other vendors' lists left alone; files kept.
     & $uninstall -Folder $folder -SettingsRoot $settings -StateRoot $state -KeeperFile $keeperFile -NoProcessCheck -NoShortcuts *> $null
     foreach ($file in $etabs, $safe, $sap, $moved, $utf16) {
@@ -105,6 +142,7 @@ try {
     Check ((Text $etabs) -eq $emptied) 'uninstall leaves the settings file as the program had it before CSI ProMax'
     Check ((Text $else) -eq $other) "uninstall leaves another vendor's list alone"
     Check (Test-Path -LiteralPath (Join-Path $folder 'CsiProMaxPlugin.dll')) 'uninstall without -Files keeps the program files'
+    Check (-not (Test-Path -LiteralPath (Join-Path $state 'keep-plugins.vbs'))) 'uninstall (keep-plugins.ps1 -Remove) deletes keep-plugins.vbs'
 
     # Uninstall with -Files: the program files go, Made in chat stays.
     & $uninstall -Folder $folder -SettingsRoot $settings -StateRoot $state -KeeperFile $keeperFile -NoProcessCheck -NoShortcuts -Files *> $null

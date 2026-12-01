@@ -15,6 +15,9 @@
 #   keep-plugins.ps1 -Unregister     stop it
 #   keep-plugins.ps1 -Remove         stop it and take CSI ProMax out of every Tools menu (uninstall.ps1 does this)
 #   -Folder <path>                   the CSI ProMax folder whose plug-in files the menus name (default Documents\CSI ProMax)
+# The task and the Startup shortcut start the watcher through keep-plugins.vbs (beside this file), which runs PowerShell
+# with no window at all: started directly, Windows PowerShell 5.1 draws its console before -WindowStyle Hidden takes
+# effect, and every start flashed a window on screen, once an hour for every user (Ahmed 2026-12-01).
 # To keep the menus as they are without uninstalling: put a file named keep-plugins-off.txt in %LOCALAPPDATA%\CsiProMax.
 #
 # This file is plain ASCII on purpose, and works in Windows PowerShell 5.1 and PowerShell 7.
@@ -29,7 +32,12 @@ param(
     # For tests: folders that stand in for %LOCALAPPDATA%\Computers and Structures and %LOCALAPPDATA%\CsiProMax.
     [string]$SettingsRoot,
     [string]$StateRoot,
-    [switch]$NoProcessCheck
+    [switch]$NoProcessCheck,
+    # For tests: write keep-plugins.vbs and say how the watcher is started (-ScriptHost yes|no stands in for this PC's
+    # Windows Script Host), and -NoTask registers the Startup shortcut as a PC that allows no scheduled task would.
+    [switch]$Launcher,
+    [ValidateSet('', 'yes', 'no')][string]$ScriptHost = '',
+    [switch]$NoTask
 )
 
 $ErrorActionPreference = 'Stop'
@@ -234,8 +242,118 @@ function Get-StartupLink {
     Join-Path $startup 'CSI ProMax Tools menu.lnk'
 }
 
+function Get-SystemFile([string]$relative, [string]$fallback) {
+    if ($env:SystemRoot) { $file = Join-Path $env:SystemRoot $relative; if (Test-Path -LiteralPath $file) { return $file } }
+    $fallback
+}
+
+# True when this PC runs .vbs files: wscript.exe and VBScript are there, and Windows Script Host is not turned off
+# (a company policy can turn it off, and then wscript shows a message box instead of running anything).
+function Test-ScriptHost {
+    if ($ScriptHost) { return ($ScriptHost -eq 'yes') }
+    if (-not $onWindows -or -not $env:SystemRoot) { return $false }
+    if (-not (Test-Path -LiteralPath (Join-Path $env:SystemRoot 'System32\wscript.exe'))) { return $false }
+    if (-not (Test-Path -LiteralPath (Join-Path $env:SystemRoot 'System32\vbscript.dll'))) { return $false }
+    foreach ($hive in 'HKLM', 'HKCU') {
+        try {
+            $value = (Get-ItemProperty -LiteralPath "$($hive):\Software\Microsoft\Windows Script Host\Settings" -Name Enabled -ErrorAction Stop).Enabled
+            if ([string]$value -eq '0') { return $false }
+        } catch { }
+    }
+    $true
+}
+
+# How the task, the Startup shortcut and a newer copy of this script start the watcher. Where this PC runs .vbs files:
+# wscript.exe (a program with no window of its own) runs keep-plugins.vbs, which starts PowerShell with window style 0,
+# so no console window is ever drawn; -WindowStyle Hidden stays on as a second guard. Where it does not: PowerShell
+# directly, as before, and then the task has no hourly start (each one would flash a window).
+function Get-Launch {
+    $target = Join-Path $StateRoot 'keep-plugins.ps1'
+    $powershell = Get-SystemFile 'System32\WindowsPowerShell\v1.0\powershell.exe' 'powershell.exe'
+    $arguments = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$target`" -Watch -Folder `"$Folder`""
+    if (-not (Test-ScriptHost)) { return [pscustomobject]@{ Windowless = $false; Execute = $powershell; Arguments = $arguments; Vbs = $null } }
+    $vbs = Join-Path $StateRoot 'keep-plugins.vbs'
+    $line = '"' + $powershell + '" ' + $arguments
+    $text = "' CSI ProMax: starts keep-plugins.ps1 -Watch with no window (written by keep-plugins.ps1 -Register).`r`n" +
+        "CreateObject(`"WScript.Shell`").Run `"" + $line.Replace('"', '""') + "`", 0, False`r`n"
+    # UTF-16 with its mark, which wscript reads, so a folder with Arabic or other letters is named right.
+    $old = $null
+    if (Test-Path -LiteralPath $vbs) { try { $old = [IO.File]::ReadAllText($vbs) } catch { } }
+    if ($old -ne $text) {
+        if (-not (Test-Path -LiteralPath $StateRoot)) { New-Item -ItemType Directory -Path $StateRoot -Force | Out-Null }
+        [IO.File]::WriteAllText($vbs, $text, [Text.Encoding]::Unicode)
+    }
+    $wscript = Get-SystemFile 'System32\wscript.exe' 'wscript.exe'
+    # //B: no message box from wscript itself if anything goes wrong.
+    [pscustomobject]@{ Windowless = $true; Execute = $wscript; Arguments = "//B //Nologo `"$vbs`""; Vbs = $vbs }
+}
+
+function Get-Triggers([bool]$hourly) {
+    $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+    $triggers = @(New-ScheduledTaskTrigger -AtLogOn -User $user)
+    # Every hour too, where it starts with no window: the watcher a newer script started in its place is no longer the
+    # task's, so this is what brings it back if it was stopped. A start while one is watching ends at once.
+    if ($hourly) { try { $triggers += New-ScheduledTaskTrigger -Once -At ((Get-Date).AddMinutes(1)) -RepetitionInterval (New-TimeSpan -Hours 1) } catch { } }
+    $triggers
+}
+
+function Set-StartupLink([string]$link, $launch) {
+    $shell = New-Object -ComObject WScript.Shell
+    $shortcut = $shell.CreateShortcut($link)
+    $shortcut.TargetPath = $launch.Execute
+    $shortcut.Arguments = $launch.Arguments
+    $shortcut.WindowStyle = 7
+    $shortcut.Description = 'CSI ProMax: keeps CSI ProMax in the Tools menu of ETABS, SAFE and SAP2000'
+    $shortcut.Save()
+}
+
+function Remove-Launcher {
+    if (-not $StateRoot) { return }
+    $vbs = Join-Path $StateRoot 'keep-plugins.vbs'
+    if (Test-Path -LiteralPath $vbs) { try { Remove-Item -LiteralPath $vbs -Force } catch { } }
+}
+
+# A PC set up by an older CSI ProMax: its task (or Startup shortcut) starts powershell.exe directly and flashes a
+# window every hour. Called when the watcher starts: the task's action (and, with no window possible, its triggers)
+# or the shortcut is changed in place. The watcher that is running is left running.
+function Repair-Start {
+    if (-not $onWindows -or -not $StateRoot) { return }
+    $mark = Join-Path $StateRoot 'keep-plugins.txt'
+    if (-not (Test-Path -LiteralPath $mark)) { return }
+    $how = (([IO.File]::ReadAllText($mark)).Trim() -split '\|')[0]
+    $launch = Get-Launch
+    if ($how -eq 'task' -and (Get-Command Get-ScheduledTask -ErrorAction SilentlyContinue)) {
+        $task = Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
+        if (-not $task) { return }
+        $runs = @($task.Actions | ForEach-Object { Leaf ([string]$_.Execute).Trim('"') })
+        $direct = @($runs | Where-Object { $_ -ieq 'powershell.exe' -or $_ -ieq 'pwsh.exe' }).Count -gt 0
+        $hourly = @($task.Triggers | Where-Object { $_.Repetition -and $_.Repetition.Interval }).Count -gt 0
+        try {
+            if ($launch.Windowless -and $direct) {
+                Set-ScheduledTask -TaskName $taskName -Action (New-ScheduledTaskAction -Execute $launch.Execute -Argument $launch.Arguments) -ErrorAction Stop | Out-Null
+                Note 'The sign-in task started PowerShell directly, which flashed a window on screen every hour; it starts it through keep-plugins.vbs now, with no window.'
+            }
+            elseif (-not $launch.Windowless -and $hourly) {
+                Set-ScheduledTask -TaskName $taskName -Trigger (Get-Triggers $false) -ErrorAction Stop | Out-Null
+                Note 'This PC runs no .vbs files, so the sign-in task starts PowerShell directly; its hourly start, which flashed a window, is taken off.'
+            }
+        } catch { Note "The sign-in task could not be changed to start with no window: $($_.Exception.Message)" }
+    }
+    elseif ($how -eq 'startup' -and $launch.Windowless) {
+        $link = Get-StartupLink
+        if (-not $link -or -not (Test-Path -LiteralPath $link)) { return }
+        try {
+            $target = (New-Object -ComObject WScript.Shell).CreateShortcut($link).TargetPath
+            if ((Leaf $target) -ieq 'powershell.exe' -or (Leaf $target) -ieq 'pwsh.exe') {
+                Set-StartupLink $link $launch
+                Note 'The Startup shortcut started PowerShell directly, which flashed a window; it starts it through keep-plugins.vbs now, with no window.'
+            }
+        } catch { Note "The Startup shortcut could not be changed to start with no window: $($_.Exception.Message)" }
+    }
+}
+
 function Invoke-Unregister {
-    if (-not $onWindows) { return }
+    if (-not $onWindows) { Remove-Launcher; return }
     foreach ($watcher in (Get-Watchers)) { try { Stop-Process -Id $watcher.ProcessId -Force -ErrorAction Stop } catch { } }
     if (Get-Command Unregister-ScheduledTask -ErrorAction SilentlyContinue) {
         try { if (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue) { Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction Stop } } catch { }
@@ -243,6 +361,7 @@ function Invoke-Unregister {
     $link = Get-StartupLink
     if ($link -and (Test-Path -LiteralPath $link)) { try { Remove-Item -LiteralPath $link -Force } catch { } }
     if ($StateRoot) { $mark = Join-Path $StateRoot 'keep-plugins.txt'; if (Test-Path -LiteralPath $mark) { try { Remove-Item -LiteralPath $mark -Force } catch { } } }
+    Remove-Launcher
 }
 
 function Invoke-Register {
@@ -252,19 +371,15 @@ function Invoke-Register {
     $target = Join-Path $StateRoot 'keep-plugins.ps1'
     if ($PSCommandPath -and ($PSCommandPath -ine $target)) { Copy-Item -LiteralPath $PSCommandPath -Destination $target -Force }
     if (-not (Test-Path -LiteralPath $target)) { throw "There is no $target to run." }
-    $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-    if (-not (Test-Path -LiteralPath $powershell)) { $powershell = 'powershell.exe' }
-    $arguments = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$target`" -Watch -Folder `"$Folder`""
+    $launch = Get-Launch
     foreach ($watcher in (Get-Watchers)) { try { Stop-Process -Id $watcher.ProcessId -Force -ErrorAction Stop } catch { } }
     $how = $null
-    if (Get-Command Register-ScheduledTask -ErrorAction SilentlyContinue) {
+    if (-not $NoTask -and (Get-Command Register-ScheduledTask -ErrorAction SilentlyContinue)) {
         try {
             $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
-            $action = New-ScheduledTaskAction -Execute $powershell -Argument $arguments
-            # At sign-in, and every hour after: a look that is already running is left to run (IgnoreNew), so the
-            # hourly start only matters when the one from sign-in was stopped.
-            $triggers = @(New-ScheduledTaskTrigger -AtLogOn -User $user)
-            try { $triggers += New-ScheduledTaskTrigger -Once -At ((Get-Date).AddMinutes(1)) -RepetitionInterval (New-TimeSpan -Hours 1) } catch { }
+            $action = New-ScheduledTaskAction -Execute $launch.Execute -Argument $launch.Arguments
+            # At sign-in, and every hour after when that starts with no window (Get-Triggers).
+            $triggers = Get-Triggers $launch.Windowless
             $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) -Hidden
             $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
             Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $triggers -Settings $settings -Principal $principal `
@@ -276,17 +391,12 @@ function Invoke-Register {
         } catch { $how = $null }
     }
     if (-not $how) {
-        # A PC that does not let its users make scheduled tasks: a shortcut in the user's Startup folder instead.
+        # A PC that does not let its users make scheduled tasks: a shortcut in the user's Startup folder instead, which
+        # starts the watcher the same way, with no window.
         $link = Get-StartupLink
         if (-not $link) { throw 'Neither a scheduled task nor a Startup shortcut could be made.' }
-        $shell = New-Object -ComObject WScript.Shell
-        $shortcut = $shell.CreateShortcut($link)
-        $shortcut.TargetPath = $powershell
-        $shortcut.Arguments = $arguments
-        $shortcut.WindowStyle = 7
-        $shortcut.Description = 'CSI ProMax: keeps CSI ProMax in the Tools menu of ETABS, SAFE and SAP2000'
-        $shortcut.Save()
-        Start-Process -FilePath $powershell -ArgumentList $arguments -WindowStyle Hidden
+        Set-StartupLink $link $launch
+        Start-Process -FilePath $launch.Execute -ArgumentList $launch.Arguments -WindowStyle Hidden
         $how = 'startup'
     }
     [IO.File]::WriteAllText((Join-Path $StateRoot 'keep-plugins.txt'), "$how|$Folder")
@@ -299,6 +409,17 @@ function Invoke-Register {
 # install.ps1 -Packs; off by default since 2026-11-27, as its reads after every run kept ETABS busy for a long time),
 # CSI ProMax said where it is (packs.txt: on|dotnet|folder), none runs yet (its mutex Local\CsiProMax.Packs), and
 # packs-off.txt is not there. It only reads the programs.
+# A program started with no console window at all (CreateNoWindow), not one drawn and then hidden.
+function Start-Hidden([string]$file, [string]$arguments, [string]$directory) {
+    $info = New-Object Diagnostics.ProcessStartInfo($file, $arguments)
+    $info.UseShellExecute = $false
+    $info.CreateNoWindow = $true
+    $info.WindowStyle = [Diagnostics.ProcessWindowStyle]::Hidden
+    if ($directory) { $info.WorkingDirectory = $directory }
+    $started = [Diagnostics.Process]::Start($info)
+    if ($started) { $started.Dispose() }
+}
+
 function Invoke-Packs {
     if (-not $onWindows -or -not $StateRoot) { return }
     $on = Join-Path $StateRoot 'packs.txt'
@@ -310,7 +431,7 @@ function Invoke-Packs {
     $existing = $null
     try { if ([Threading.Mutex]::TryOpenExisting('Local\CsiProMax.Packs', [ref]$existing)) { $existing.Dispose(); return } } catch { return }
     try {
-        Start-Process -FilePath $dotnet -ArgumentList ('"' + $dll + '" --packs') -WorkingDirectory $folder -WindowStyle Hidden
+        Start-Hidden $dotnet ('"' + $dll + '" --packs') $folder
         Note 'The review pack watcher is started (packs beside each model after every run and design).'
     } catch { Note "The review pack watcher could not start: $($_.Exception.Message)" }
 }
@@ -340,7 +461,7 @@ function Invoke-Updates {
     $dotnet = Find-Dotnet
     if (-not $dotnet -or -not (Test-Path -LiteralPath $dll)) { return }
     try {
-        Start-Process -FilePath $dotnet -ArgumentList ('"' + $dll + '" --check-update') -WorkingDirectory $Folder -WindowStyle Hidden
+        Start-Hidden $dotnet ('"' + $dll + '" --check-update') $Folder
         Note 'The hourly update check is started.'
     } catch { Note "The update check could not start: $($_.Exception.Message)" }
 }
@@ -351,6 +472,8 @@ function Invoke-Watch {
         $mutex = New-Object Threading.Mutex($false, 'Local\CsiProMax.KeepPlugins')
         try { if (-not $mutex.WaitOne(0)) { return } } catch [Threading.AbandonedMutexException] { }
     }
+    # Set up by an older CSI ProMax: its task starts PowerShell with a window flash. Changed here, once per start.
+    try { Repair-Start } catch { }
     $me = $PSCommandPath
     $stamp = if ($me -and (Test-Path -LiteralPath $me)) { (Get-Item -LiteralPath $me).LastWriteTimeUtc } else { $null }
     try {
@@ -362,8 +485,13 @@ function Invoke-Watch {
             # A newer CSI ProMax replaced this script: the new one takes over.
             if ($stamp -and (Test-Path -LiteralPath $me) -and (Get-Item -LiteralPath $me).LastWriteTimeUtc -ne $stamp) {
                 if ($mutex) { $mutex.ReleaseMutex(); $mutex.Dispose(); $mutex = $null }
-                $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-                Start-Process -FilePath $powershell -ArgumentList "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$me`" -Watch -Folder `"$Folder`"" -WindowStyle Hidden
+                $launch = $null
+                if ($StateRoot -and $me -ieq (Join-Path $StateRoot 'keep-plugins.ps1')) { try { $launch = Get-Launch } catch { } }
+                if ($launch -and $launch.Windowless) { Start-Process -FilePath $launch.Execute -ArgumentList $launch.Arguments -WindowStyle Hidden }
+                else {
+                    $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+                    Start-Process -FilePath $powershell -ArgumentList "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$me`" -Watch -Folder `"$Folder`"" -WindowStyle Hidden
+                }
                 return
             }
         }
@@ -415,4 +543,5 @@ if ($Register) {
     return
 }
 if ($Watch) { Invoke-Watch; return }
+if ($Launcher) { return (Get-Launch) }
 $r = @(Invoke-Look); Show $r $false
