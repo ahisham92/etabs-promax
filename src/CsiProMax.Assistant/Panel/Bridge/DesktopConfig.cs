@@ -28,7 +28,8 @@ internal static class DesktopConfig
 
     /// <summary>
     /// The config files the app may read: %APPDATA%\Claude for the app from claude.ai, and each Store app's own copy
-    /// (%LOCALAPPDATA%\Packages\Claude_... or AnthropicPBC.Claude_...\LocalCache\Roaming\Claude). The first when no app has a folder yet.
+    /// (%LOCALAPPDATA%\Packages\Claude_... or AnthropicPBC.Claude_...\LocalCache\Roaming\Claude), and the newer Store app's
+    /// %LOCALAPPDATA%\Claude-Data\&lt;package&gt;. The first when no app has a folder yet.
     /// </summary>
     internal static List<string> Files(string appData, string localAppData)
     {
@@ -43,6 +44,16 @@ internal static class DesktopConfig
                 foreach (var package in Directory.GetDirectories(packages, "Claude_*").Concat(Directory.GetDirectories(packages, "AnthropicPBC.Claude_*"))
                              .OrderBy(d => d, StringComparer.OrdinalIgnoreCase))
                     files.Add(Path.Combine(package, "LocalCache", "Roaming", "Claude", FileName));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        // The newer Store app moves its data out of %APPDATA%\Claude (it leaves a ".user-data-left.<package>" mark there)
+        // into %LOCALAPPDATA%\Claude-Data\<package>, and reads only the config there (Ahmed's company PC, 2026-12-01).
+        var moved = Path.Combine(localAppData, "Claude-Data");
+        try
+        {
+            if (Directory.Exists(moved))
+                foreach (var package in Directory.GetDirectories(moved).OrderBy(d => d, StringComparer.OrdinalIgnoreCase))
+                    files.Add(Path.Combine(package, FileName));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         if (files.Count == 0) files.Add(classic);
