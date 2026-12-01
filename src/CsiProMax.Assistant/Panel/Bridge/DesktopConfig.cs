@@ -27,8 +27,9 @@ internal static class DesktopConfig
     public const string BackupSuffix = ".before-csi-promax";
 
     /// <summary>
-    /// The config files the app may read: %APPDATA%\Claude for the app from claude.ai, and each Store app's own copy
-    /// (%LOCALAPPDATA%\Packages\Claude_...\LocalCache\Roaming\Claude). The first when no app has a folder yet.
+    /// The config files the app may read: %APPDATA%\Claude for the app from claude.ai, each Store app's own copy
+    /// (%LOCALAPPDATA%\Packages\Claude_...\LocalCache\Roaming\Claude), and the newer Store app's
+    /// (%LOCALAPPDATA%\Claude-Data\claude_...). The first when no app has a folder yet.
     /// </summary>
     internal static List<string> Files(string appData, string localAppData)
     {
@@ -41,6 +42,16 @@ internal static class DesktopConfig
             if (Directory.Exists(packages))
                 foreach (var package in Directory.GetDirectories(packages, "Claude_*").OrderBy(d => d, StringComparer.OrdinalIgnoreCase))
                     files.Add(Path.Combine(package, "LocalCache", "Roaming", "Claude", FileName));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        // The newer Store app reads %LOCALAPPDATA%\Claude-Data\claude_<package id>\ instead (a tester's PC, 2026-12-01: csi-promax
+        // was in both files above and the app listed only the servers of this one). Its Claude-3p folder is another mode, left alone.
+        var data = Path.Combine(localAppData, "Claude-Data");
+        try
+        {
+            if (Directory.Exists(data))
+                foreach (var folder in Directory.GetDirectories(data, "claude_*").OrderBy(d => d, StringComparer.OrdinalIgnoreCase))
+                    files.Add(Path.Combine(folder, FileName));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         if (files.Count == 0) files.Add(classic);

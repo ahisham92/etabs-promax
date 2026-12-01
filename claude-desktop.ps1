@@ -12,7 +12,8 @@
 #   ProMax in the program): read the model, model, load, run and check, with each call made in that program's window
 #   and asked there as the chat's calls are. Only that one entry is written; the rest of the file is kept, and the
 #   file as it was is saved once beside it (claude_desktop_config.json.before-csi-promax).
-#   Then quit the Claude app (right-click its icon by the clock, Quit) and open it again.
+#   Quit the Claude app first (right-click its icon by the clock, Quit): it may write its own copy of the config back
+#   when it quits. The line stops and says so while the app is open. Then open the app again.
 #
 # CSI ProMax must be installed first (install.ps1), in a version newer than 0.4.94.
 #
@@ -70,6 +71,13 @@ function Connect-CsiProMaxClaudeDesktop {
             throw 'The .NET 8 Desktop Runtime was not found. Run the install line, which puts it in your user folder, then this line again.'
         }
 
+        # The app keeps its config in memory and may write it back when it quits, which would undo this (a tester's PC,
+        # 2026-12-01). So it is changed only while the app is closed.
+        if (Get-Process -Name 'claude' -ErrorAction SilentlyContinue) {
+            throw ('The Claude desktop app is open. Quit it first (right-click its icon by the clock, Quit, or run: ' +
+                   "Get-Process claude | Stop-Process), then run this line again.")
+        }
+
         # CsiProMax.dll writes the entry itself, as JSON, so a config file it can't read is left alone.
         $switches = @('--claude-desktop')
         if ($Remove) { $switches += '--remove' }
@@ -88,7 +96,7 @@ function Connect-CsiProMaxClaudeDesktop {
         }
         else {
             Say '  Done. Now:' 'Green'
-            Say '  1. Quit the Claude desktop app (right-click its icon by the clock, Quit) and open it again.'
+            Say '  1. Open the Claude desktop app.'
             Say '  2. Open ETABS, SAFE or SAP2000 and a model, then Tools > CSI ProMax in that program.'
             Say '  3. In the app, the tools button under the message box lists csi-promax. Ask Claude, for example:'
             Say '     "List the CSI models that are open" or "Check the story drifts of the open ETABS model".'

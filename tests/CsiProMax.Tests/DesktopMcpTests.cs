@@ -255,6 +255,12 @@ static class DesktopMcpTests
                     string.Join("|", DesktopConfig.Files(appData, local)), "only the Store app");
                 Directory.CreateDirectory(Path.Combine(appData, "Claude"));
                 Equal(2, DesktopConfig.Files(appData, local).Count, "both apps");
+                // The newer Store app's own folder (a tester's PC, 2026-12-01); its Claude-3p mode is left alone.
+                Directory.CreateDirectory(Path.Combine(local, "Claude-Data", "claude_pzs8sxrjxfjjc"));
+                Directory.CreateDirectory(Path.Combine(local, "Claude-Data", "Claude-3p"));
+                var all = DesktopConfig.Files(appData, local);
+                Check(all.Contains(Path.Combine(local, "Claude-Data", "claude_pzs8sxrjxfjjc", DesktopConfig.FileName)), "the newer Store app's file: " + string.Join("|", all));
+                Equal(3, all.Count, "and not the Claude-3p folder");
             }
             finally { Directory.Delete(folder, true); }
         });
