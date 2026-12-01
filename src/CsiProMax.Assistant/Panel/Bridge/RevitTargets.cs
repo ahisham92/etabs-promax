@@ -53,7 +53,12 @@ internal sealed class ETABSTargets
     // A job looked for what already exists (a ready-made tool or kept code) before its first code call (bug 129).
     private volatile bool _looked;
 
-    private sealed record Session(int Pid, string Pipe, string ETABSVersion, bool Busy, string? Blocked, List<(string Title, string Path, bool Active)> Documents);
+    private sealed record Session(int Pid, string Pipe, string ETABSVersion, bool Busy, string? Blocked, List<(string Title, string Path, bool Active)> Documents,
+        string? ProgramName = null)
+    {
+        /// <summary>The window's program ("SAFE"), from its session file; the running program's for a window of an older version.</summary>
+        public string Name => ProgramName ?? Csi.Name;
+    }
 
     // ---- Set by the add-in (the connector program leaves them null) ------------------------------------------------
 
@@ -332,13 +337,13 @@ internal sealed class ETABSTargets
         foreach (var s in sessions)
         {
             var current = s.Pid == chosen?.Pid ? " (current)" : "";
-            sb.AppendLine($"- {Csi.Name} {s.ETABSVersion}{current}{(s.Busy ? " (busy right now)" : "")}" +
-                          (s.Blocked is { } why ? $" (waiting: {why}; ask the user to deal with it in {Csi.Name})" : ""));
+            sb.AppendLine($"- {s.Name} {s.ETABSVersion}{current}{(s.Busy ? " (busy right now)" : "")}" +
+                          (s.Blocked is { } why ? $" (waiting: {why}; ask the user to deal with it in {s.Name})" : ""));
             if (s.Documents.Count == 0) sb.AppendLine("    no model open");
             foreach (var d in s.Documents)
             {
                 var flags = new List<string>();
-                if (d.Active) flags.Add($"active in {Csi.Name}");
+                if (d.Active) flags.Add($"active in {s.Name}");
                 if (s.Pid == chosen?.Pid && string.Equals(d.Title, chosen.Model, StringComparison.OrdinalIgnoreCase)) flags.Add("Claude is working on this");
                 sb.AppendLine($"    {d.Title}{(flags.Count > 0 ? " [" + string.Join(", ", flags) + "]" : "")}");
             }
@@ -357,12 +362,16 @@ internal sealed class ETABSTargets
         {
             int pid;
             string pipe, version;
+            string? program;
             try
             {
                 using var info = JsonDocument.Parse(File.ReadAllText(file));
                 pid = info.RootElement.GetProperty("pid").GetInt32();
                 pipe = info.RootElement.GetProperty("pipe").GetString()!;
                 version = info.RootElement.TryGetProperty("etabsVersion", out var rv) ? rv.GetString() ?? "" : "";
+                // Which program the window is beside (written since the Claude desktop app's server lists all three).
+                program = info.RootElement.TryGetProperty("program", out var rp) && rp.ValueKind == JsonValueKind.String
+                    ? CsiProMax.Assistant.Etabs.CsiProgram.Find(rp.GetString())?.Name : null;
             }
             catch (Exception ex) when (ex is IOException or JsonException or KeyNotFoundException or InvalidOperationException)
             {
@@ -391,7 +400,7 @@ internal sealed class ETABSTargets
                     : [];
                 var busy = p.RootElement.TryGetProperty("busy", out var b) && b.ValueKind == JsonValueKind.True;
                 var blocked = p.RootElement.TryGetProperty("blocked", out var bl) && bl.ValueKind == JsonValueKind.String ? bl.GetString() : null;
-                found.Add(new Session(pid, pipe, version, busy, blocked, docs));
+                found.Add(new Session(pid, pipe, version, busy, blocked, docs, program));
             }
             catch (JsonException) { }
         }

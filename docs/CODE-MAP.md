@@ -38,7 +38,7 @@ the way in.
 | `Sap2000/` | SAP2000's own link, tools, prompt, pack, table values, field steps | `sap2000-adapter` |
 | `Field/` | The field test: steps per program, scratch program, reference data and forms, fuzz | `field-test` |
 | `Panel/Etabs/` | Guards around the program: `CrashGuard`, `FreezeCause`, `SwitchGate`, `RunningCall`, `UiCost`, job undo, auto-sync | `addon-stability` |
-| `Panel/Chat/`, `Panel/Agent/`, `Panel/Bridge/`, `Panel/Tools/`, `Panel/Settings/`, `Panel/Phone/`, `Panel/Bugs/` | The chat: Claude Code, prompts, the MCP bridge, jobs and workers, the panel's own tools (documents, PDF, Excel, Word, DWG), settings, phone, bug reports | `assistant-panel` |
+| `Panel/Chat/`, `Panel/Agent/`, `Panel/Bridge/`, `Panel/Tools/`, `Panel/Settings/`, `Panel/Phone/`, `Panel/Bugs/` | The chat: Claude Code, prompts, the MCP bridge (also the Claude desktop app's: `Bridge/DesktopMcp.cs`, `Bridge/DesktopConfig.cs`, `claude-desktop.ps1`), jobs and workers, the panel's own tools (documents, PDF, Excel, Word, DWG), settings, phone, bug reports | `assistant-panel` |
 | `Panel/Host/`, `Panel/UI/` | The window, its menus and forms, theme (CDT SDK), dispatcher | `assistant-panel` (dispatcher: `csi-api-link`; views: `modeler-viewer`) |
 | `Panel/Update/`, `Panel/Licensing/`, `Panel/UI/Update*.cs`, `License*.cs` | The updater and licence keys | `install-release-ci` |
 | `MenuKeeper.cs`, `PlugInCheck.cs`, `ToolsMenu.cs` | Keeping CSI ProMax in the Tools menus | `addon-stability`, `install-release-ci` |

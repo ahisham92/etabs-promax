@@ -188,6 +188,8 @@ public static class Updater
             progress.Report(UpdateStage.Applying, "Installing…");
             state.Staged = release.Version;
             SaveState(state);
+            // The hourly update reaches the Claude desktop app too (the owner's review of PR 402): its copy of the new version.
+            CsiProMax.Bridge.DesktopConfig.RefreshQuietly();
             Apply(folder, release.Version, progress);
             return release.Version;
         }
