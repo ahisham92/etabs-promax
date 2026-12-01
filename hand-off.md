@@ -18,6 +18,10 @@ Standing rules: never change or remove anything another user added unless Ahmed 
 
 ## Releases
 
+### 0.4.95 (2026-12-01, Engine run: result tables read for at most 6 minutes in all; Claude Desktop link; on Ahmed's go-ahead; everything else stays on hold): PR 401, 402
+- A large model's result tables read by name get at most 6 minutes in all; joint and member results for every load case (numeric) are never cut; tables left out are named in the notes (Ahmed chose "Ship it as is (6 minutes)", PR 401).
+- Claude Desktop MCP server for ETABS, SAFE and SAP2000 (dotnet CsiProMax.dll --mcp); run claude-desktop.ps1 once after the install line; not yet tested on Windows (emmoneam, PR 402).
+
 ### 0.4.94 (2026-12-01, no PowerShell window flashing once an hour, on Ahmed's ask; everything else stays on hold): PR 399
 - The Tools-menu keeper's sign-in task and Startup shortcut start through keep-plugins.vbs (wscript), so no console window flashes; the running watcher repairs an old task in place. A PC picks this up the next time CSI ProMax opens there, or when the install line runs again (PR 399).
 
