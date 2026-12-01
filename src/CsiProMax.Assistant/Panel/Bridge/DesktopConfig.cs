@@ -153,8 +153,8 @@ internal static class DesktopConfig
             CopyTree(source, temp);
             File.WriteAllText(Path.Combine(temp, DoneMark), source);
             // A copy left unfinished by an earlier try is replaced; one made meanwhile by another refresh is kept.
-            if (Directory.Exists(target) && !File.Exists(Path.Combine(target, DoneMark))) Directory.Delete(target, true);
-            if (!Directory.Exists(target)) Directory.Move(temp, target);
+            if (Directory.Exists(target) && !File.Exists(Path.Combine(target, DoneMark))) Update.UpdateResume.WithRetry(() => Directory.Delete(target, true), 8);
+            if (!Directory.Exists(target)) MoveInto(temp, target);
         }
         finally
         {
@@ -164,11 +164,31 @@ internal static class DesktopConfig
         return dll;
     }
 
-    private static void CopyTree(string from, string to)
+    /// <summary>
+    /// Moves the finished copy into place. Antivirus scans the DLLs just copied and holds them open for a while, and
+    /// Windows won't rename a folder with a file open in it ("Access to the path '...copying-...' is denied" on Ahmed's
+    /// company PC, 2026-12-01). So the move is tried again for some seconds, and when it still can't be done the files
+    /// are copied into the version's folder instead, the done mark last, so the app still never uses a half-made copy.
+    /// </summary>
+    private static void MoveInto(string temp, string target)
+    {
+        try
+        {
+            Update.UpdateResume.WithRetry(() => Directory.Move(temp, target), 8);
+            return;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        if (Directory.Exists(target)) return; // made meanwhile by another refresh
+        CopyTree(temp, target, skip: DoneMark);
+        File.Copy(Path.Combine(temp, DoneMark), Path.Combine(target, DoneMark), true);
+    }
+
+    private static void CopyTree(string from, string to, string? skip = null)
     {
         Directory.CreateDirectory(to);
         foreach (var file in Directory.GetFiles(from))
-            File.Copy(file, Path.Combine(to, Path.GetFileName(file)), true);
+            if (skip is null || !Path.GetFileName(file).Equals(skip, StringComparison.OrdinalIgnoreCase))
+                File.Copy(file, Path.Combine(to, Path.GetFileName(file)), true);
         foreach (var folder in Directory.GetDirectories(from))
         {
             var name = Path.GetFileName(folder);
