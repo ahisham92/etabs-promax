@@ -28,7 +28,7 @@ internal static class DesktopConfig
 
     /// <summary>
     /// The config files the app may read: %APPDATA%\Claude for the app from claude.ai, and each Store app's own copy
-    /// (%LOCALAPPDATA%\Packages\Claude_...\LocalCache\Roaming\Claude). The first when no app has a folder yet.
+    /// (%LOCALAPPDATA%\Packages\Claude_... or AnthropicPBC.Claude_...\LocalCache\Roaming\Claude). The first when no app has a folder yet.
     /// </summary>
     internal static List<string> Files(string appData, string localAppData)
     {
@@ -39,7 +39,9 @@ internal static class DesktopConfig
         try
         {
             if (Directory.Exists(packages))
-                foreach (var package in Directory.GetDirectories(packages, "Claude_*").OrderBy(d => d, StringComparer.OrdinalIgnoreCase))
+                // Claude_... and AnthropicPBC.Claude_... (the app as Ahmed's company PC has it, 2026-12-01).
+                foreach (var package in Directory.GetDirectories(packages, "Claude_*").Concat(Directory.GetDirectories(packages, "AnthropicPBC.Claude_*"))
+                             .OrderBy(d => d, StringComparer.OrdinalIgnoreCase))
                     files.Add(Path.Combine(package, "LocalCache", "Roaming", "Claude", FileName));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }

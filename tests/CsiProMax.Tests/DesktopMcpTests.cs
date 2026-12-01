@@ -255,6 +255,10 @@ static class DesktopMcpTests
                     string.Join("|", DesktopConfig.Files(appData, local)), "only the Store app");
                 Directory.CreateDirectory(Path.Combine(appData, "Claude"));
                 Equal(2, DesktopConfig.Files(appData, local).Count, "both apps");
+                Directory.CreateDirectory(Path.Combine(local, "Packages", "AnthropicPBC.Claude_fnn82j28hfe8t"));
+                Check(DesktopConfig.Files(appData, local).Contains(Path.Combine(local, "Packages", "AnthropicPBC.Claude_fnn82j28hfe8t", "LocalCache", "Roaming", "Claude", DesktopConfig.FileName)),
+                    "the Store app published as AnthropicPBC.Claude_...");
+                Equal(3, DesktopConfig.Files(appData, local).Count, "and no package twice");
             }
             finally { Directory.Delete(folder, true); }
         });
