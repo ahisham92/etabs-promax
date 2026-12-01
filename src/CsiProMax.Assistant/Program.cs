@@ -133,6 +133,10 @@ public static class Program
         var program = (Array.IndexOf(args, "--program") is var named and >= 0 && named + 1 < args.Length ? CsiProgram.Find(args[named + 1]) : null) ?? CsiProgram.OfProcess(etabsPid);
         // Every text names the program the window works beside (Csi.Name), so it is told before anything else is made.
         Csi.Program = program;
+        // The Claude desktop app's way in (2026-12-01): an MCP server on standard input and output that reaches every
+        // ETABS, SAFE and SAP2000 window where CSI ProMax runs, and the line that adds it to the app's config. No window.
+        if (args.Contains(CsiProMax.Bridge.DesktopMcp.Flag)) return CsiProMax.Bridge.DesktopMcp.RunOnConsole();
+        if (args.Contains("--claude-desktop")) return CsiProMax.Bridge.DesktopConfig.Run(remove: args.Contains("--remove"));
         CsiProMax.App.NoUpdate = args.Contains("--no-update");
         // With the AI chat or without it (AiMode): read before anything is made, since the window is built for it.
         CsiProMax.AiMode.Load(args);

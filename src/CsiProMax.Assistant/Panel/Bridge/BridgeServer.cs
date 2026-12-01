@@ -58,6 +58,12 @@ public sealed class BridgeServer
 
     public static string ToolsFile => Path.Combine(Root, "tools.json");
 
+    /// <summary>
+    /// One program's own catalogue (tools-etabs.json, tools-safe.json, tools-sap2000.json) beside the shared tools.json,
+    /// which the last window to start overwrites: the Claude desktop app's server (DesktopMcp) lists the three together.
+    /// </summary>
+    public static string CatalogueFile(string folder, string programKey) => Path.Combine(folder, $"tools-{programKey}.json");
+
     private readonly ToolRegistry _registry;
 
     public ToolRegistry Registry => _registry;
@@ -102,7 +108,7 @@ public sealed class BridgeServer
                 Directory.CreateDirectory(Path.GetDirectoryName(SessionFile)!);
                 File.WriteAllText(SessionFile, JsonSerializer.Serialize(new
                 {
-                    pid = SessionId, pipe = PipeName, etabsVersion = _etabsVersion, started,
+                    pid = SessionId, pipe = PipeName, etabsVersion = _etabsVersion, started, program = Csi.Program.Key,
                 }));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
@@ -136,21 +142,25 @@ public sealed class BridgeServer
                 inputSchema = ToolSchema.InputSchema(t),
             });
             // Written to a temp file and swapped in, so the MCP server never reads a half-written catalogue.
-            var temp = ToolsFile + $".{SessionId}.tmp";
-            File.WriteAllText(temp, JsonSerializer.Serialize(tools, new JsonSerializerOptions { WriteIndented = true }));
-            try
+            var text = JsonSerializer.Serialize(tools, new JsonSerializerOptions { WriteIndented = true });
+            foreach (var file in new[] { ToolsFile, CatalogueFile(Root, Csi.Program.Key) })
             {
-                if (File.Exists(ToolsFile)) File.Replace(temp, ToolsFile, null);
-                else File.Move(temp, ToolsFile);
-            }
-            catch (IOException)
-            {
-                // Another ETABS window wrote it at the same moment; copying over is still better than a stale file.
-                File.Copy(temp, ToolsFile, true);
-            }
-            finally
-            {
-                try { File.Delete(temp); } catch (IOException) { }
+                var temp = file + $".{SessionId}.tmp";
+                File.WriteAllText(temp, text);
+                try
+                {
+                    if (File.Exists(file)) File.Replace(temp, file, null);
+                    else File.Move(temp, file);
+                }
+                catch (IOException)
+                {
+                    // Another ETABS window wrote it at the same moment; copying over is still better than a stale file.
+                    File.Copy(temp, file, true);
+                }
+                finally
+                {
+                    try { File.Delete(temp); } catch (IOException) { }
+                }
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
