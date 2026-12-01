@@ -5,19 +5,20 @@
 # What it does:
 #   Adds CSI ProMax's MCP server ("csi-promax") to the Claude desktop app's config (claude_desktop_config.json, for the
 #   app from claude.ai and for the Store app). The app then starts it as
-#       dotnet "Documents\CSI ProMax\CsiProMax.dll" --mcp
-#   and Claude in the app can work with every ETABS, SAFE and SAP2000 window where CSI ProMax is open (Tools > CSI
+#       dotnet "%LOCALAPPDATA%\CsiProMax\desktop-mcp\<version>\CsiProMax.dll" --mcp
+#   a copy of its own, so the install line and the hourly update never find a file in use. When a newer CSI ProMax
+#   arrives (the install line or the hourly update), the app is moved to a copy of it, used from its next start.
+#   Claude in the app can work with every ETABS, SAFE and SAP2000 window where CSI ProMax is open (Tools > CSI
 #   ProMax in the program): read the model, model, load, run and check, with each call made in that program's window
 #   and asked there as the chat's calls are. Only that one entry is written; the rest of the file is kept, and the
 #   file as it was is saved once beside it (claude_desktop_config.json.before-csi-promax).
 #   Then quit the Claude app (right-click its icon by the clock, Quit) and open it again.
 #
 # CSI ProMax must be installed first (install.ps1), in a version newer than 0.4.94.
-# While the app runs it holds Documents\CSI ProMax\CsiProMax.dll: quit the app before running the install line again.
 #
 # With options (all optional):
 #   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/ahisham92/etabs-promax/main/claude-desktop.ps1))) -Remove
-#     -Remove         take CSI ProMax out of the app's config again
+#     -Remove         take CSI ProMax out of the app's config again, and delete its copies
 #     -Folder <path>  CSI ProMax installed in another folder than Documents\CSI ProMax
 #
 # This file is plain ASCII on purpose, and works in Windows PowerShell 5.1 and PowerShell 7.
@@ -91,7 +92,7 @@ function Connect-CsiProMaxClaudeDesktop {
             Say '  2. Open ETABS, SAFE or SAP2000 and a model, then Tools > CSI ProMax in that program.'
             Say '  3. In the app, the tools button under the message box lists csi-promax. Ask Claude, for example:'
             Say '     "List the CSI models that are open" or "Check the story drifts of the open ETABS model".'
-            Say '  Quit the app before you run the CSI ProMax install line again: the app holds CsiProMax.dll while it runs.'
+            Say '  CSI ProMax updates reach the app by themselves; it uses a new version from its next start.'
         }
         Say ''
     }

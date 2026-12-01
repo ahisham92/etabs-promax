@@ -6,14 +6,18 @@ using System.Text.Json.Nodes;
 namespace CsiProMax.Bridge;
 
 /// <summary>
-/// Adds CSI ProMax's MCP server (DesktopMcp) to the Claude desktop app's config, or takes it out again
-/// (<c>dotnet CsiProMax.dll --claude-desktop</c>, run by claude-desktop.ps1). Only the one entry under "mcpServers" is
-/// written; everything else in the file is kept, and the file as it was is saved once beside it
+/// Adds CSI ProMax's MCP server (DesktopMcp) to the Claude desktop app's config, keeps it on the newest version, or
+/// takes it out again (<c>dotnet CsiProMax.dll --claude-desktop</c>, run by claude-desktop.ps1). Only the one entry
+/// under "mcpServers" is written; everything else in the file is kept, and the file as it was is saved once beside it
 /// (claude_desktop_config.json.before-csi-promax). A file that is not JSON is never touched.
 ///
-/// The entry starts the DLL it was written from with the dotnet that runs it: the install folder's CsiProMax.dll
-/// (Documents\CSI ProMax), which only the install line replaces. A copy under versions\ is retired by the next install
-/// or update, which would leave the app pointing at nothing.
+/// The app runs a copy of its own, %LOCALAPPDATA%\CsiProMax\desktop-mcp\&lt;version&gt;, never the install folder's
+/// CsiProMax.dll or a copy under versions\ (the owner's review of PR 402, 2026-12-01): the app holds the DLL it runs for
+/// as long as it is open, so running the installed one made the install line fail with "in use", and the hourly update
+/// (versions\) never reached it. The install line and the updater never touch desktop-mcp\. Whenever a newer version is
+/// on the PC (installed, or downloaded by the updater) the entry is moved to a fresh copy of it (<see cref="Refresh"/>):
+/// when the updater has downloaded one, when a CSI ProMax window starts, and when the app starts the server. The app
+/// uses it from its next start. A copy nothing points to any more is deleted once it is not in use.
 /// </summary>
 internal static class DesktopConfig
 {
@@ -105,14 +109,170 @@ internal static class DesktopConfig
         return $"{file}: CSI ProMax {done}.";
     }
 
+    /// <summary>The app's own copies of CSI ProMax, one folder per version.</summary>
+    internal static string CopiesFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CsiProMax", "desktop-mcp");
+
+    /// <summary>Written last into a copy: a folder without it is unfinished and never used.</summary>
+    public const string DoneMark = "copied.ok";
+
+    /// <summary>In <see cref="CopiesFolder"/>: the install folder the copies are made from (Documents\CSI ProMax).</summary>
+    public const string SourceNote = "install-folder.txt";
+
+    /// <summary>A CsiProMax.dll's version, as the updater names its folders (0.4.95); null when it can't be read.</summary>
+    internal static Version? VersionOf(string dll)
+    {
+        try { return File.Exists(dll) && System.Reflection.AssemblyName.GetAssemblyName(dll).Version is { } v ? Update.Updater.Parse(v.ToString()) : null; }
+        catch (Exception ex) when (ex is IOException or BadImageFormatException or ArgumentException or UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>The newest CSI ProMax on the PC: the install folder's, or a complete download above it in <paramref name="versionsFolder"/>.</summary>
+    internal static (string Folder, Version Version)? NewestSource(string installFolder, string versionsFolder)
+    {
+        var installed = VersionOf(Path.Combine(installFolder, "CsiProMax.dll"));
+        (string, Version)? best = installed is { } iv ? (installFolder, iv) : null;
+        // A download is known by its folder's name, as the updater and the Tools menu pick it (0.4.95).
+        if (Update.Updater.NewestDownloaded(installed ?? new Version(0, 0, 0), versionsFolder) is { } downloaded)
+            best = (downloaded, Update.Updater.Parse(Path.GetFileName(downloaded)));
+        return best;
+    }
+
+    /// <summary>
+    /// The CsiProMax.dll of the app's copy of <paramref name="source"/>, made when there is none yet: copied into a
+    /// folder of its own first and moved into place whole, so the app never starts a half-made copy.
+    /// </summary>
+    internal static string Prepare(string source, Version version, string copiesFolder)
+    {
+        var target = Path.Combine(copiesFolder, version.ToString());
+        var dll = Path.Combine(target, "CsiProMax.dll");
+        if (File.Exists(Path.Combine(target, DoneMark)) && File.Exists(dll)) return dll;
+        Directory.CreateDirectory(copiesFolder);
+        var temp = target + ".copying-" + Guid.NewGuid().ToString("N")[..8];
+        try
+        {
+            CopyTree(source, temp);
+            File.WriteAllText(Path.Combine(temp, DoneMark), source);
+            // A copy left unfinished by an earlier try is replaced; one made meanwhile by another refresh is kept.
+            if (Directory.Exists(target) && !File.Exists(Path.Combine(target, DoneMark))) Directory.Delete(target, true);
+            if (!Directory.Exists(target)) Directory.Move(temp, target);
+        }
+        finally
+        {
+            if (Directory.Exists(temp)) { try { Directory.Delete(temp, true); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } }
+        }
+        if (!File.Exists(Path.Combine(target, DoneMark))) throw new IOException($"The copy in {target} could not be finished.");
+        return dll;
+    }
+
+    private static void CopyTree(string from, string to)
+    {
+        Directory.CreateDirectory(to);
+        foreach (var file in Directory.GetFiles(from))
+            File.Copy(file, Path.Combine(to, Path.GetFileName(file)), true);
+        foreach (var folder in Directory.GetDirectories(from))
+        {
+            var name = Path.GetFileName(folder);
+            // Not the versions or copies of another layout, nor a half-made copy.
+            if (name.Equals("versions", StringComparison.OrdinalIgnoreCase) || name.Contains(".copying-", StringComparison.Ordinal)) continue;
+            CopyTree(folder, Path.Combine(to, name));
+        }
+    }
+
+    /// <summary>Deletes the copies other than <paramref name="keep"/>; one the app still runs can't be renamed and stays until the next time.</summary>
+    internal static void CleanCopies(string copiesFolder, IEnumerable<string> keep)
+    {
+        if (!Directory.Exists(copiesFolder)) return;
+        var kept = new HashSet<string>(keep.Select(k => Path.GetFullPath(k).TrimEnd(Path.DirectorySeparatorChar)), StringComparer.OrdinalIgnoreCase);
+        foreach (var folder in Directory.GetDirectories(copiesFolder))
+        {
+            var name = Path.GetFileName(folder);
+            if (kept.Contains(Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar))) continue;
+            // Another refresh may be copying right now: its folder is left alone for a day.
+            if (name.Contains(".copying-", StringComparison.Ordinal) && DateTime.UtcNow - Directory.GetCreationTimeUtc(folder) < TimeSpan.FromDays(1)) continue;
+            var doomed = name.EndsWith(".del", StringComparison.OrdinalIgnoreCase) ? folder : folder + ".del";
+            try
+            {
+                if (doomed != folder) Directory.Move(folder, doomed); // fails while the app runs a DLL in it
+                Directory.Delete(doomed, true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    /// <summary>The entry's command and DLL in <paramref name="file"/>, or null when CSI ProMax is not in it (or it can't be read).</summary>
+    internal static (string Command, string Dll)? EntryIn(string file)
+    {
+        try
+        {
+            if (!File.Exists(file)) return null;
+            var root = JsonNode.Parse(File.ReadAllText(file), documentOptions: new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+            if (root?["mcpServers"]?[DesktopMcp.ServerName] is not JsonObject entry) return null;
+            var command = entry["command"] is JsonValue c && c.TryGetValue<string>(out var cs) ? cs : null;
+            var dll = entry["args"] is JsonArray a && a.Count > 0 && a[0] is JsonValue d && d.TryGetValue<string>(out var ds) ? ds : null;
+            return command is null || dll is null ? null : (command, dll);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException) { return null; }
+    }
+
+    /// <summary>
+    /// Points every config file that has CSI ProMax in it at a copy of the newest version on the PC, making the copy when
+    /// needed, and deletes copies nothing points to (<see cref="CleanCopies"/>). With <paramref name="addWith"/> (a dotnet)
+    /// the entry is also added to files that don't have it: that is the command line's add. What was done, one line each.
+    /// </summary>
+    internal static List<string> Refresh(IReadOnlyList<string> files, string installFolder, string versionsFolder, string copiesFolder, string? addWith)
+    {
+        var said = new List<string>();
+        var entries = files.Select(f => (File: f, Entry: EntryIn(f))).ToList();
+        if (addWith is null && entries.All(e => e.Entry is null)) return said;
+        if (NewestSource(installFolder, versionsFolder) is not { } source)
+        {
+            said.Add($"No CsiProMax.dll in {installFolder}: not changed.");
+            return said;
+        }
+        var dll = Prepare(source.Folder, source.Version, copiesFolder);
+        File.WriteAllText(Path.Combine(copiesFolder, SourceNote), installFolder);
+        foreach (var (file, entry) in entries)
+        {
+            var dotnet = entry?.Command ?? addWith;
+            if (dotnet is null) continue;
+            said.Add(Add(file, dotnet, dll));
+        }
+        // Kept: the copy every entry now points to, and the one this process runs, if it is a copy.
+        CleanCopies(copiesFolder, [Path.GetDirectoryName(dll)!, Path.GetDirectoryName(typeof(DesktopConfig).Assembly.Location) ?? ""]);
+        return said;
+    }
+
+    /// <summary>
+    /// <see cref="Refresh"/> for this PC, for the updater, a window's start and the server's own start: nothing happens
+    /// unless the app has CSI ProMax in its config. Never throws, and runs off the caller's thread.
+    /// </summary>
+    public static void RefreshQuietly()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                var note = Path.Combine(CopiesFolder, SourceNote);
+                if (!File.Exists(note)) return;
+                var installFolder = File.ReadAllText(note).Trim();
+                lock (RefreshGate) Refresh(Files(), installFolder, Update.Updater.VersionsFolder, CopiesFolder, addWith: null);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException) { Console.Error.WriteLine("CSI ProMax: the Claude desktop app's copy was not refreshed: " + ex.Message); }
+        });
+    }
+
+    private static readonly object RefreshGate = new();
+
+    private static List<string> Files() => Files(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
+
     /// <summary>
     /// The command line: adds the entry for this DLL and this dotnet to every config file, or removes it
     /// (<paramref name="remove"/>). Prints each file's line. 0 when every file was done.
     /// </summary>
     public static int Run(bool remove)
     {
-        var files = Files(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
+        var files = Files();
         var dll = typeof(DesktopConfig).Assembly.Location;
         var dotnet = Environment.ProcessPath ?? "dotnet";
         if (!remove && !string.Equals(Path.GetFileNameWithoutExtension(dotnet), "dotnet", StringComparison.OrdinalIgnoreCase))
@@ -120,18 +280,26 @@ internal static class DesktopConfig
             Console.Error.WriteLine($"Start this with dotnet (dotnet \"{dll}\" --claude-desktop), so the app starts the server the same way.");
             return 2;
         }
-        var failed = 0;
-        foreach (var file in files)
+        var said = new List<string>();
+        try
         {
-            string said;
-            try { said = remove ? Remove(file) : Add(file, dotnet, dll); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            if (remove)
             {
-                said = $"{file}: not changed ({ex.Message}).";
+                said.AddRange(files.Select(Remove));
+                CleanCopies(CopiesFolder, []);
+                try { File.Delete(Path.Combine(CopiesFolder, SourceNote)); } catch (IOException) { }
             }
-            if (said.Contains(": not changed", StringComparison.Ordinal)) failed++;
-            Console.WriteLine(said);
+            else
+            {
+                // Run from the install folder (claude-desktop.ps1): the copies are made from it from now on.
+                said.AddRange(Refresh(files, Path.GetDirectoryName(dll)!, Update.Updater.VersionsFolder, CopiesFolder, addWith: dotnet));
+            }
         }
-        return failed == 0 ? 0 : 1;
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            said.Add($"Not changed ({ex.Message}).");
+        }
+        foreach (var line in said) Console.WriteLine(line);
+        return said.Any(l => l.Contains("not changed", StringComparison.OrdinalIgnoreCase)) ? 1 : 0;
     }
 }

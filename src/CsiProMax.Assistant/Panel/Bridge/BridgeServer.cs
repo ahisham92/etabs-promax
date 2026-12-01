@@ -112,6 +112,8 @@ public sealed class BridgeServer
                 }));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            // A window of a newer version (the install line was run): the Claude desktop app moves to it too.
+            DesktopConfig.RefreshQuietly();
         });
     }
 

@@ -51,12 +51,12 @@ this line in Windows PowerShell 5.1 or PowerShell 7 (no administrator rights) ad
 irm https://raw.githubusercontent.com/ahisham92/etabs-promax/main/claude-desktop.ps1 | iex
 ```
 
-Quit the app (right-click its icon by the clock, Quit) and open it again. The app starts the server as
-`dotnet "Documents\CSI ProMax\CsiProMax.dll" --mcp`: Microsoft's signed dotnet and the DLL already installed, no .exe
-of ours. The server reaches every ETABS, SAFE and SAP2000 window where CSI ProMax is open (Tools > CSI ProMax), lists
+Quit the app (right-click its icon by the clock, Quit) and open it again. The app starts the server with Microsoft's
+signed dotnet from a copy of its own (`%LOCALAPPDATA%\CsiProMax\desktop-mcp\<version>\CsiProMax.dll --mcp`), no .exe of
+ours, so the install line and the hourly update never find a file in use. A newer version, installed or downloaded,
+gets a fresh copy, which the app uses from its next start. The server reaches every ETABS, SAFE and SAP2000 window where CSI ProMax is open (Tools > CSI ProMax), lists
 all three programs' tools, and makes each call in that program's window, which asks before deletes, saves and runs as
-it does for the chat. Ask "list the CSI models that are open" to start. Quit the app before running the install line
-again, since it holds CsiProMax.dll while it runs. To take it out:
+it does for the chat. Ask "list the CSI models that are open" to start. To take it out:
 `& ([scriptblock]::Create((irm https://raw.githubusercontent.com/ahisham92/etabs-promax/main/claude-desktop.ps1))) -Remove`
 
 By hand, see [docs/INSTALL.txt](docs/INSTALL.txt): copy the folder, add `CsiProMaxPlugin.dll` in ETABS under Tools > Add/Show Plugins, then Tools > CSI ProMax. SAP2000 takes `CsiProMaxSapPlugin.dll` from the same folder (plug-in name `CsiProMaxSapPlugin`). Later versions download by themselves from this repository's releases.

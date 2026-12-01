@@ -179,6 +179,68 @@ static class DesktopMcpTests
             finally { Directory.Delete(folder, true); }
         });
 
+        yield return ("claude desktop: the app runs a copy of its own, moved to each newer version installed or downloaded (owner's review of PR 402)", () =>
+        {
+            var folder = Temp();
+            try
+            {
+                var install = Path.Combine(folder, "CSI ProMax");
+                var versions = Path.Combine(folder, "versions");
+                var copies = Path.Combine(folder, "desktop-mcp");
+                var file = Path.Combine(folder, "Claude", DesktopConfig.FileName);
+                var other = Path.Combine(folder, "Store", DesktopConfig.FileName);
+                var files = new List<string> { file, other };
+                var dotnet = @"C:\Program Files\dotnet\dotnet.exe";
+                Directory.CreateDirectory(Path.Combine(install, "Viewer"));
+                File.Copy(typeof(DesktopConfig).Assembly.Location, Path.Combine(install, "CsiProMax.dll"));
+                File.WriteAllText(Path.Combine(install, "CsiProMax.runtimeconfig.json"), "{}");
+                File.WriteAllText(Path.Combine(install, "Viewer", "viewer.html"), "<html></html>");
+                var installed = DesktopConfig.VersionOf(Path.Combine(install, "CsiProMax.dll"))!;
+
+                Equal(0, DesktopConfig.Refresh(files, install, versions, copies, addWith: null).Count, "nothing happens while the app doesn't have CSI ProMax");
+                Check(!Directory.Exists(copies), "and no copy is made for it");
+
+                DesktopConfig.Refresh([file], install, versions, copies, addWith: dotnet);
+                var first = Path.Combine(copies, installed.ToString());
+                Equal(Path.Combine(first, "CsiProMax.dll"), DesktopConfig.EntryIn(file)?.Dll, "the app runs its own copy of the installed version, never the installed DLL");
+                Equal(dotnet, DesktopConfig.EntryIn(file)?.Command, "with the dotnet that added it");
+                Check(File.Exists(Path.Combine(first, "CsiProMax.runtimeconfig.json")) && File.Exists(Path.Combine(first, "Viewer", "viewer.html")), "the whole folder is copied");
+                Check(File.Exists(Path.Combine(first, DesktopConfig.DoneMark)), "and marked finished");
+                Check(DesktopConfig.EntryIn(other) is null, "a config without CSI ProMax is not given it by a refresh");
+
+                // The hourly update downloads a newer version into versions\: the app moves to a copy of it.
+                var newer = new Version(installed.Major, installed.Minor, installed.Build + 1);
+                var download = Path.Combine(versions, newer.ToString());
+                Directory.CreateDirectory(download);
+                File.Copy(typeof(DesktopConfig).Assembly.Location, Path.Combine(download, "CsiProMax.dll"));
+                File.WriteAllText(Path.Combine(download, CsiProMax.Update.UpdateResume.CompleteMark), newer.ToString());
+                // A download that is not complete yet is not used.
+                var partial = Path.Combine(versions, new Version(newer.Major, newer.Minor, newer.Build + 1).ToString());
+                Directory.CreateDirectory(partial);
+                File.Copy(typeof(DesktopConfig).Assembly.Location, Path.Combine(partial, "CsiProMax.dll"));
+
+                DesktopConfig.Refresh(files, install, versions, copies, addWith: null);
+                var second = Path.Combine(copies, newer.ToString());
+                Equal(Path.Combine(second, "CsiProMax.dll"), DesktopConfig.EntryIn(file)?.Dll, "the app moves to a copy of the downloaded version");
+                Check(Directory.Exists(download) && File.Exists(Path.Combine(download, "CsiProMax.dll")), "the download itself is left as the updater keeps it");
+                Check(!Directory.Exists(first), "the copy nothing points to any more is deleted");
+                Check(DesktopConfig.EntryIn(other) is null, "still not added where it wasn't");
+
+                // The same again: nothing is copied twice.
+                var made = Directory.GetCreationTimeUtc(second);
+                DesktopConfig.Refresh(files, install, versions, copies, addWith: null);
+                Equal(made, Directory.GetCreationTimeUtc(second), "an existing finished copy is used as it is");
+
+                // A copy an earlier try left unfinished is made again.
+                Directory.Delete(second, true);
+                Directory.CreateDirectory(second);
+                DesktopConfig.Refresh(files, install, versions, copies, addWith: null);
+                Check(File.Exists(Path.Combine(second, DesktopConfig.DoneMark)) && File.Exists(Path.Combine(second, "CsiProMax.dll")), "an unfinished copy is replaced by a whole one");
+                Check(!Directory.GetDirectories(copies).Any(d => d.Contains(".copying-")), "no half-made folder is left");
+            }
+            finally { Directory.Delete(folder, true); }
+        });
+
         yield return ("claude desktop: the config files are the claude.ai app's and each Store app's", () =>
         {
             var folder = Temp();

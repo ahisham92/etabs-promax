@@ -8,9 +8,9 @@ namespace CsiProMax.Bridge;
 
 /// <summary>
 /// CSI ProMax for the Claude desktop app (asked 2026-12-01): an MCP server on standard input and output, started by the
-/// app as <c>dotnet CsiProMax.dll --mcp</c>. dotnet.exe is Microsoft's own signed program and the DLL is the one the
-/// install line already put on the PC, so a company PC that blocks unsigned programs still starts it (the reason
-/// CsiProMax.Mcp.exe was never shipped, see ClaudeRegistration).
+/// app as <c>dotnet CsiProMax.dll --mcp</c>, from a copy of its own that DesktopConfig keeps on the newest version.
+/// dotnet.exe is Microsoft's own signed program and the DLL is CSI ProMax's own, so a company PC that blocks unsigned
+/// programs still starts it (the reason CsiProMax.Mcp.exe was never shipped, see ClaudeRegistration).
 ///
 /// It holds no link to a CSI program of its own. Each ETABS, SAFE or SAP2000 window where CSI ProMax runs announces itself
 /// (BridgeServer's session file and pipe); this server finds them with <see cref="ETABSTargets"/>, the same way the
@@ -59,6 +59,8 @@ internal static class DesktopMcp
         // Anything else that writes to the console goes to standard error, which the app keeps as a log.
         Console.SetOut(Console.Error);
         var input = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
+        // A newer version on the PC since the app last started: its copy is made now, for the app's next start.
+        DesktopConfig.RefreshQuietly();
         try { RunAsync(input, output, CatalogueFolder, CsiProMax.Tools.LearnedTools.Folder, CancellationToken.None).GetAwaiter().GetResult(); }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {

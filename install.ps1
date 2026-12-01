@@ -414,8 +414,7 @@ function Install-CsiProMax {
         }
         if ($inUse.Count -gt 0) {
             throw ("CSI ProMax in $Folder is in use ($($inUse.Count) files, such as $($inUse[0])). Nothing was changed. " +
-                   'Close the CSI ProMax window and the ETABS, SAFE or SAP2000 it was opened from, then run this line again. ' +
-                   'If the Claude desktop app is connected to CSI ProMax (claude-desktop.ps1), quit it too (right-click its icon by the clock, Quit).')
+                   'Close the CSI ProMax window and the ETABS, SAFE or SAP2000 it was opened from, then run this line again.')
         }
         if (-not (Test-Path -LiteralPath $Folder)) { New-Item -ItemType Directory -Path $Folder -Force | Out-Null }
         $canUnblock = [bool](Get-Command Unblock-File -ErrorAction SilentlyContinue)
