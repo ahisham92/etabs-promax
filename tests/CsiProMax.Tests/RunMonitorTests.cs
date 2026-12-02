@@ -572,7 +572,8 @@ static class RunMonitorTests
             Check(NumericResults.CallFor("Element Forces - Beams") == "FrameForce" && NumericResults.CallFor("Element Forces - Columns") == "FrameForce", "frames");
             Check(NumericResults.CallFor("Element Forces - Area Shells") == "AreaForceShell", "shells");
             Check(NumericResults.CallFor("Story Drifts") is null, "a small table stays a table");
-            Check(NumericResults.LeftOut("Element Strains - Area Shells") && !NumericResults.LeftOut("Element Forces - Area Shells"), "left out for now");
+            // Ahmed 2026-12-02: "without missing anything": the shell strains and the shells' joint forces are read too.
+            Check(NumericResults.CallFor("Element Strains - Area Shells") == "AreaStrainShell" && NumericResults.CallFor("Element Joint Forces - Areas") == "AreaJointForceShell", "strains and shell joint forces");
             // 0.4.92 on Ahmed's model: the minimised helper read the shell forces at about a minute a load case.
             var helpersText = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Packs/PackHelpers.cs"));
             Check(helpersText.Contains("Field.FullSpeed.Tree(fast.ProcessId)"), "the helper window runs at full speed");
@@ -600,6 +601,225 @@ static class RunMonitorTests
             }
             finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
         });
+        yield return ("numeric results: shells are read five load cases a call and split by load case, exact to the program's double, names kept once (Ahmed 2026-12-02: 'without missing anything')", () =>
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "cpm-numeric-batch-" + Guid.NewGuid().ToString("N")[..6]);
+            try
+            {
+                var model = new ETABSv1.NumFakeModel();
+                var link = new WrappedApi(new MemoryEtabs(), new CsiProMax.Assistant.Etabs.EtabsApi(model, typeof(ETABSv1.cNumSapModel)));
+                string[] cases = ["DEAD", "LIVE", "SDL", "WX", "WY", "EX", "SPEC"];
+                var w = new NumericResults.Writer(folder, "S", cases, _ => { });
+                Check(w.Probe(link, ["AreaForceShell"]).Contains("AreaForceShell"), "read by numbers");
+                w.Finish(link, []);
+                Check(model.Results.Sizes.SequenceEqual([1, 5, 1]), "the first load case alone, then five a call: " + string.Join(",", model.Results.Sizes));
+                for (var i = 0; i < cases.Length; i++)
+                {
+                    var back = NumericResults.Load(folder, "AreaForceShell", i);
+                    var f11 = back.Numbers.First(n => n.Name == "F11").Values;
+                    var obj = back.Texts.First(t => t.Name == "Obj").Values;
+                    Check(back.Rows == 2 && obj.SequenceEqual(["A1", "A2"]), $"{cases[i]}: its own two rows");
+                    Check(f11.All(v => Math.Abs(v - Math.Floor(v) - 0.123456789012) < 1e-9), $"{cases[i]}: the program's double kept whole: " + string.Join(" ", f11));
+                }
+                var keys = Directory.EnumerateFiles(Path.Combine(folder, "AreaForceShell"), "keys-*.bin").Count();
+                Check(keys == 2, "the names kept once for the static cases and once for the spectrum's max rows: " + keys);
+                var notes = new List<string>();
+                var served = new List<string>();
+                var t = NumericResults.Tables(folder, "S", ["Element Forces - Area Shells"], ["SPEC"], notes, served)!["Element Forces - Area Shells"]!;
+                var fields = t["fields"]!.AsArray().Select(f => f!.GetValue<string>()).ToList();
+                Check(fields.Contains("StepType") && fields.Contains("StepNum"), "a spectrum's or a modal case's step is kept: " + string.Join(",", fields));
+                Check(served.SequenceEqual(["SPEC"]), "the load case given");
+            }
+            finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
+        });
+        yield return ("numeric results: a load case that fails is tried again on its own and then named, never dropping the others; a lost window never stalls the run (Ahmed 2026-12-02)", () =>
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "cpm-numeric-fail-" + Guid.NewGuid().ToString("N")[..6]);
+            try
+            {
+                var model = new ETABSv1.NumFakeModel();
+                var link = new WrappedApi(new MemoryEtabs(), new CsiProMax.Assistant.Etabs.EtabsApi(model, typeof(ETABSv1.cNumSapModel)));
+                string[] cases = ["DEAD", "LIVE", "BAD", "WX", "WY", "EX"];
+                model.Results.Refuses = "BAD";
+                var w = new NumericResults.Writer(folder, "S", cases, _ => { });
+                w.Probe(link, ["AreaForceShell", "JointDispl"]);
+                var said = new List<string>();
+                w.Finish(link, said);
+                Check(w.Missing.Count == 2 && w.Missing.All(m => m.Contains("for BAD")), "only the refused load case is not read: " + string.Join(" / ", w.Missing));
+                Check(Enumerable.Range(0, cases.Length).Where(i => i != 2).All(i => NumericResults.Have(folder, "AreaForceShell", i) && NumericResults.Have(folder, "JointDispl", i)), "every other load case is in");
+                Check(said.Any(l => l.Contains("2 not read")), "said in the run report: " + string.Join(" / ", said));
+                var index = JsonNode.Parse(File.ReadAllText(Path.Combine(folder, "index.json")))!;
+                Check(index["complete"]!.GetValue<bool>() && index["missing"]!["AreaForceShell"]![0]!.GetValue<string>() == "BAD", "the folder names it");
+                var notes = new List<string>();
+                var served = new List<string>();
+                NumericResults.Tables(folder, "S", ["Element Forces - Area Shells"], ["DEAD", "BAD"], notes, served);
+                Check(served.SequenceEqual(["DEAD"]) && notes.Any(n => n.Contains("BAD") && n.Contains("could not be read")), "the Viewer is told: " + string.Join(" / ", notes));
+
+                // The window that ran the model goes away in the middle: the run ends and names what was left.
+                var gone = new GoneAfter(link, 3);
+                var other = new NumericResults.Writer(folder + " 2", "S", cases, _ => { });
+                other.Probe(gone, ["JointDispl"]);
+                var left = new List<string>();
+                var done = Task.Run(() => other.Finish(gone, left));
+                Check(done.Wait(TimeSpan.FromSeconds(20)), "never waits for ever");
+                Check(other.Missing.Count > 0 && other.Missing.All(m => m.Contains("went away")), "named: " + string.Join(" / ", other.Missing));
+            }
+            finally { foreach (var f in new[] { folder, folder + " 2" }) try { Directory.Delete(f, true); } catch (IOException) { } }
+        });
+        yield return ("numeric results: a folder 0.4.92 to 0.4.95 wrote still reads, and a load case not in yet is said as still being read (Ahmed 2026-12-02: 'see things fast')", () =>
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "cpm-numeric-old-" + Guid.NewGuid().ToString("N")[..6]);
+            try
+            {
+                Directory.CreateDirectory(Path.Combine(folder, "JointDispl"));
+                using (var w = new BinaryWriter(File.Create(Path.Combine(folder, "JointDispl", "0.bin"))))
+                {
+                    w.Write(1); w.Write(2); w.Write("Obj"); w.Write("7"); w.Write("LoadCase"); w.Write("DEAD");
+                    w.Write(1); w.Write("U1"); w.Write(0.25f);
+                }
+                Check(NumericResults.Have(folder, "JointDispl", 0) && !NumericResults.Have(folder, "JointDispl", 1), "an old file is whole");
+                var old = NumericResults.Load(folder, "JointDispl", 0);
+                Check(old.Rows == 1 && old.Texts[0].Values[0] == "7" && old.Numbers[0].Values[0] == 0.25, "read as it was written");
+                File.WriteAllText(Path.Combine(folder, "index.json"), new JsonObject { ["stamp"] = "S", ["cases"] = new JsonArray("DEAD", "LIVE"), ["calls"] = new JsonArray("JointDispl"), ["complete"] = false }.ToJsonString());
+                var notes = new List<string>();
+                var served = new List<string>();
+                var t = NumericResults.Tables(folder, "S", ["Joint Displacements"], ["DEAD", "LIVE"], notes, served)!;
+                Check(served.SequenceEqual(["DEAD"]) && notes.Any(n => n.Contains("LIVE") && n.Contains("still being read")), "LIVE is still being read: " + string.Join(" / ", notes));
+                Check(t["Joint Displacements"]!["rows"]!.AsArray().Count == 1, "what is in is shown");
+                var run = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Tools/EngineRun.cs"));
+                Check(run.Contains("live = _running && ReferenceEquals(_model, model)"), "the Engine shows a load case while the run reads the others");
+                Check(run.Contains("ResultsCheck.Run(") && run.Contains("ResultsCheck.ReadCutForCases("), "every run checks what came back and reads again what the time limit ended");
+            }
+            finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
+        });
+        yield return ("combinations: built from the load cases as the program builds them, linear, envelope, absolute, SRSS and range, a spectrum plus or minus (Ahmed 2026-11-29: '100% the same')", () =>
+        {
+            static NumericResults.Read Case(string name, double u, string step = "")
+            {
+                var r = new NumericResults.Read { Rows = 2 };
+                r.Texts.Add(("Obj", ["1", "2"])); r.Texts.Add(("Elm", ["1", "2"])); r.Texts.Add(("LoadCase", [name, name])); r.Texts.Add(("StepType", [step, step]));
+                r.Numbers.Add(("StepNum", [0, 0])); r.Numbers.Add(("U1", [u, -u]));
+                return r;
+            }
+            var cases = new Dictionary<string, NumericResults.Read> { ["DEAD"] = Case("DEAD", 1), ["LIVE"] = Case("LIVE", 2), ["SPEC"] = Case("SPEC", 0.5, "Max") };
+            var model = new List<CsiProMax.Model.LoadCombo>
+            {
+                new() { Name = "U1", Lines = [["TYPE", "\"Linear Add\""], ["LOADCASE", "\"DEAD\"", "SF", "1.2"], ["LOADCASE", "\"LIVE\"", "SF", "1.6"]] },
+                new() { Name = "E1", Lines = [["TYPE", "\"Linear Add\""], ["LOADCASE", "\"DEAD\"", "SF", "1"], ["LOADCASE", "\"SPEC\"", "SF", "-1"]] },
+                new() { Name = "ENV", Lines = [["TYPE", "\"Envelope\""], ["LOADCOMBO", "\"U1\"", "SF", "1"], ["LOADCOMBO", "\"E1\"", "SF", "1"]] },
+                new() { Name = "ABS", Lines = [["TYPE", "\"Absolute Add\""], ["LOADCASE", "\"DEAD\"", "SF", "1"], ["LOADCASE", "\"LIVE\"", "SF", "-1"]] },
+                new() { Name = "SRSS", Lines = [["TYPE", "\"SRSS\""], ["LOADCASE", "\"DEAD\"", "SF", "3"], ["LOADCASE", "\"LIVE\"", "SF", "2"]] },
+                new() { Name = "RANGE", Lines = [["TYPE", "\"Range Add\""], ["LOADCASE", "\"DEAD\"", "SF", "1"], ["LOADCASE", "\"LIVE\"", "SF", "-1"]] },
+            };
+            var defs = Combos.Of(model);
+            Check(defs["ENV"].Type == "envelope" && defs["ENV"].Parts.All(p => p.IsCombo) && defs["U1"].Parts[1].Factor == 1.6, "the definitions read");
+            double[] U(string combo) => Combos.Build("JointDispl", combo, defs, c => cases[c]).Numbers.First(n => n.Name == "U1").Values;
+            string[] Steps(string combo) => Combos.Build("JointDispl", combo, defs, c => cases[c]).Texts.First(t => t.Name == "StepType").Values;
+            Check(U("U1").SequenceEqual([1.2 + 3.2, -1.2 - 3.2]) && Steps("U1").All(x => x == ""), "linear add of single values: one row an object: " + string.Join(",", U("U1")));
+            Check(U("E1").SequenceEqual([1.5, 0.5, -0.5, -1.5]) && Steps("E1").SequenceEqual(["Max", "Min", "Max", "Min"]), "a spectrum is plus or minus: " + string.Join(",", U("E1")));
+            Check(U("ENV").SequenceEqual([4.4, 0.5, -0.5, -4.4]), "the envelope's largest and smallest: " + string.Join(",", U("ENV")));
+            Check(U("ABS").SequenceEqual([3, -3, 3, -3]), "absolute add, plus or minus: " + string.Join(",", U("ABS")));
+            Check(U("SRSS").SequenceEqual([5, -5, 5, -5]), "SRSS, plus or minus: " + string.Join(",", U("SRSS")));
+            Check(U("RANGE").SequenceEqual([1, -2, 2, -1]), "range add: " + string.Join(",", U("RANGE")));
+            try { Combos.Build("JointDispl", "U1", defs, c => c == "LIVE" ? throw new KeyNotFoundException("not read") : cases[c]); Check(false, "built without a load case"); }
+            catch (Combos.NotBuilt ex) { Check(ex.Message.Contains("LIVE"), ex.Message); }
+
+            // Shell principal values from the combined components.
+            var shell = new NumericResults.Read { Rows = 1 };
+            shell.Texts.Add(("Obj", ["A1"])); shell.Texts.Add(("LoadCase", ["DEAD"])); shell.Texts.Add(("StepType", [""]));
+            foreach (var (n, v) in new[] { ("F11", 3.0), ("F22", 1.0), ("F12", 1.0), ("FMax", 0.0), ("FMin", 0.0), ("FAngle", 0.0), ("FVM", 0.0), ("V13", 3.0), ("V23", 4.0), ("VMax", 0.0) }) shell.Numbers.Add((n, [v]));
+            var sc = Combos.Build("AreaForceShell", "C", Combos.Of([new() { Name = "C", Lines = [["LOADCASE", "\"DEAD\"", "SF", "2"]] }]), _ => shell);
+            double V(string n) => sc.Numbers.First(x => x.Name == n).Values[0];
+            Check(Math.Abs(V("FMax") - (4 + Math.Sqrt(8))) < 1e-12 && Math.Abs(V("FMin") - (4 - Math.Sqrt(8))) < 1e-12 && Math.Abs(V("FAngle") - 22.5) < 1e-9 && Math.Abs(V("VMax") - 10) < 1e-12, "principal values from the combined forces");
+            Check(Math.Abs(V("FVM") - Math.Sqrt(36 - 12 + 4 + 12)) < 1e-12, "von Mises");
+            var cmp = Combos.Compare(Combos.Build("JointDispl", "U1", defs, c => cases[c]), Combos.Build("JointDispl", "U1", defs, c => cases[c]));
+            Check(cmp.Single().Rows == 2 && Combos.Same(cmp.Single().Diff, cmp.Single().Scale), "the same is the same");
+            Check(!Combos.Same(0.01, 100) && Combos.Same(1e-5, 100), "a millionth of the largest value");
+        });
+        yield return ("combinations: the Engine shows a combination built from the results folder, and the run checks one of each kind against the program (Ahmed 2026-11-29: '100% the same')", () =>
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "cpm-combos-" + Guid.NewGuid().ToString("N")[..6]);
+            try
+            {
+                var model = new ETABSv1.NumFakeModel();
+                var link = new WrappedApi(new MemoryEtabs(), new CsiProMax.Assistant.Etabs.EtabsApi(model, typeof(ETABSv1.cNumSapModel)));
+                string[] cases = ["DEAD", "LIVE"];
+                var w = new NumericResults.Writer(folder, "S", cases, _ => { });
+                w.Probe(link, ["JointDispl"]);
+                w.Finish(link, []);
+                // The fake program gives 0.5 for the first thing asked: DEAD alone is the same, twice DEAD is not.
+                var defs = Combos.Of([new() { Name = "SAME", Lines = [["TYPE", "\"Linear Add\""], ["LOADCASE", "\"DEAD\"", "SF", "1"]] },
+                                      new() { Name = "ENV", Lines = [["TYPE", "\"Envelope\""], ["LOADCASE", "\"DEAD\"", "SF", "2"]] }]);
+                var lines = Combos.Check(link, folder, defs, new HashSet<string> { "JointDispl" }, null);
+                Check(lines.Count == 2 && lines[0].Contains("SAME") && lines[0].Contains("the same as") && lines[1].Contains("differs"), string.Join(" / ", lines));
+                var notes = new List<string>();
+                var served = new List<string>();
+                var t = NumericResults.Tables(folder, "S", ["Joint Displacements"], ["DEAD", "SAME", "ENV"], notes, served, defs)!["Joint Displacements"]!;
+                Check(served.SequenceEqual(["DEAD", "SAME", "ENV"]), "the load case and both combinations are given: " + string.Join(",", served));
+                var rows = t["rows"]!.AsArray();
+                var fields = t["fields"]!.AsArray().Select(f => f!.GetValue<string>()).ToList();
+                var oc = fields.IndexOf("OutputCase");
+                Check(rows.Count(r => r![oc]!.GetValue<string>() == "ENV") == 4 && rows.Count(r => r![oc]!.GetValue<string>() == "SAME") == 2, "an envelope has a max and a min row an object");
+                Check(notes.Any(n => n.Contains("ENV") && n.Contains("differed")), "a kind that differed in the run's check is said beside it: " + string.Join(" / ", notes));
+            }
+            finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
+        });
+        yield return ("combinations: story, base and diaphragm forces are read for the load cases and their combinations built (Ahmed's model, 2026-11-29: Diaphragm Forces 2 h 27 min with 497 combinations)", () =>
+        {
+            var cases = new TableData(["Story", "OutputCase", "CaseType", "StepType", "Location", "P", "VX"],
+            [
+                ["L2", "DEAD", "LinStatic", "", "Top", "10", "1"], ["L2", "DEAD", "LinStatic", "", "Bottom", "20", "2"],
+                ["L2", "LIVE", "LinStatic", "", "Top", "5", "-1"], ["L2", "LIVE", "LinStatic", "", "Bottom", "6", "-2"],
+                ["L2", "SPEC", "LinRespSpec", "Max", "Top", "1", "3"], ["L2", "SPEC", "LinRespSpec", "Max", "Bottom", "2", "4"],
+            ]);
+            var defs = Combos.Of([new() { Name = "U1", Lines = [["TYPE", "\"Linear Add\""], ["LOADCASE", "\"DEAD\"", "SF", "1.2"], ["LOADCASE", "\"LIVE\"", "SF", "1.6"]] },
+                                  new() { Name = "E1", Lines = [["TYPE", "\"Linear Add\""], ["LOADCASE", "\"DEAD\"", "SF", "1"], ["LOADCASE", "\"SPEC\"", "SF", "1"]] },
+                                  new() { Name = "BAD", Lines = [["LOADCASE", "\"NONE\"", "SF", "1"]] }]);
+            Check(Combos.IsSumTable("Story Forces") && Combos.IsSumTable("Diaphragm Forces") && !Combos.IsSumTable("Story Drifts"), "which tables are sums");
+            var notes = new List<string>();
+            var all = Combos.WithCombos(cases, defs, ["U1", "E1", "BAD"], notes, "Story Forces");
+            var u1 = all.Rows.Where(r => r[1] == "U1").ToList();
+            Check(u1.Count == 2 && u1[0][5] == "20" && u1[1][5] == "33.6" && u1[0][2] == "Combination" && u1[0][4] == "Top", "linear: " + string.Join(" | ", u1.Select(r => string.Join(",", r))));
+            var e1 = all.Rows.Where(r => r[1] == "E1").ToList();
+            Check(e1.Count == 4 && e1[0][3] == "Max" && e1[0][5] == "11" && e1[1][3] == "Min" && e1[1][5] == "9", "a spectrum plus or minus: " + string.Join(" | ", e1.Select(r => string.Join(",", r))));
+            Check(notes.Count == 1 && notes[0].Contains("BAD") && notes[0].Contains("NONE"), "a combination not built is said: " + string.Join(" / ", notes));
+            var program = new TableData(["Story", "OutputCase", "CaseType", "StepType", "Location", "P", "VX"], [["L2", "U1", "Combination", "", "Top", "20", "-0.4"], ["L2", "U1", "Combination", "", "Bottom", "33.6", "-0.8"]]);
+            var (diff, scale, _, rows) = Combos.CompareRows(all.Fields, u1, program);
+            Check(rows == 2 && Combos.Same(diff, scale), $"the same as the program's: {diff} of {scale}");
+            var wrong = new TableData(program.Fields, [["L2", "U1", "Combination", "", "Top", "21", "-0.4"]]);
+            var (d2, s2, field, _) = Combos.CompareRows(all.Fields, u1, wrong);
+            Check(!Combos.Same(d2, s2) && field == "P", "a difference is found: " + field);
+            var pack = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Tools/EngineRun.cs"));
+            Check(pack.Contains("Combos.CheckTables(window.Link, built.Content"), "the run checks them against the program");
+        });
+        yield return ("results check: every table the program lists with data is in the results, or named (Ahmed 2026-12-02: 'without missing anything')", () =>
+        {
+            var link = new Listing(new MemoryEtabs(), [new TableName("Story Forces", "Story Forces", false, 0), new TableName("Diaphragm Forces", "Diaphragm Forces", false, 0),
+                new TableName("Joint Displacements", "Joint Displacements", false, 0), new TableName("Base Reactions", "Base Reactions", false, 0), new TableName("Pier Forces", "Pier Forces", false, 0)]);
+            var content = new JsonObject
+            {
+                ["tables"] = new JsonObject
+                {
+                    ["Story Forces"] = new JsonObject { ["rows"] = new JsonArray(new JsonArray("a"), new JsonArray("b")) },
+                    ["Base Reactions"] = new JsonObject { ["rows"] = new JsonArray(new JsonArray("a")) },
+                },
+                ["manifest"] = new JsonObject
+                {
+                    ["read_rows"] = new JsonObject { ["Story Forces"] = 2, ["Base Reactions"] = 3, ["Pier Forces"] = 0 },
+                    ["left_out_for_time"] = new JsonArray("Diaphragm Forces"),
+                },
+            };
+            var r = ResultsCheck.Run(link, content, ["JointDispl for LIVE: refused"], [], new HashSet<string> { "JointDispl" });
+            Check(!r.Whole && r.Gaps == 3, "three gaps: " + string.Join(" / ", r.Lines));
+            Check(r.Lines.Any(l => l.Contains("'Diaphragm Forces'") && l.Contains("time limit")), "a table the time limit ended");
+            Check(r.Lines.Any(l => l.Contains("'Base Reactions': 1 of 3")), "rows fewer than given");
+            Check(r.Lines.Any(l => l.Contains("JointDispl for LIVE")), "a load case not read by numbers");
+            Check(!r.Lines.Any(l => l.Contains("Pier Forces") || l.Contains("'Joint Displacements'")), "an empty table, and one kept by numbers, are not gaps");
+            content["tables"]!["Base Reactions"]!["rows"]!.AsArray().Add(new JsonArray("b"));
+            content["tables"]!["Base Reactions"]!["rows"]!.AsArray().Add(new JsonArray("c"));
+            content["tables"]!["Diaphragm Forces"] = new JsonObject { ["rows"] = new JsonArray() };
+            Check(ResultsCheck.Run(link, content, [], [], new HashSet<string> { "JointDispl" }).Whole, "whole: " + string.Join(" / ", ResultsCheck.Run(link, content, [], [], new HashSet<string> { "JointDispl" }).Lines));
+        });
     }
 }
 
@@ -612,6 +832,19 @@ sealed class AskedFor(ICsiLink inner) : TesterBugTests.Forward(inner)
         Asked[key] = string.Join(",", cases ?? []) + "|" + string.Join(",", combos ?? []);
         return base.ReadTable(key, cases, combos);
     }
+}
+
+/// <summary>A link with the table list given.</summary>
+sealed class Listing(ICsiLink inner, IReadOnlyList<TableName> tables) : TesterBugTests.Forward(inner)
+{
+    public override IReadOnlyList<TableName> Tables() => tables;
+}
+
+/// <summary>A link whose program goes away after some calls (the program's window closed under the run).</summary>
+sealed class GoneAfter(ICsiLink inner, int calls) : TesterBugTests.Forward(inner)
+{
+    private int _calls;
+    public override object? Raw(string what, Func<dynamic, object?> work) => ++_calls > calls ? throw new InvalidOperationException("the program went away") : inner.Raw(what, work);
 }
 
 /// <summary>A link whose program objects come wrapped, as ComEtabs hands ETABS 23's (EtabsApi).</summary>
@@ -627,27 +860,50 @@ namespace ETABSv1
     {
         int DeselectAllCasesAndCombosForOutput();
         int SetCaseSelectedForOutput(string name, bool selected);
+        int SetComboSelectedForOutput(string name, bool selected);
         int SetOptionMultiStepStatic(int value);
     }
     public interface cNumResults
     {
         cNumResultsSetup Setup { get; }
         int JointDispl(string Name, eNumItemTypeElm ItemTypeElm, ref int NumberResults, ref string[] Obj, ref string[] Elm, ref string[] LoadCase, ref string[] StepType, ref double[] StepNum, ref double[] U1);
+        int AreaForceShell(string Name, eNumItemTypeElm ItemTypeElm, ref int NumberResults, ref string[] Obj, ref string[] Elm, ref string[] PointElm, ref string[] LoadCase, ref string[] StepType, ref double[] StepNum, ref double[] F11);
     }
     public interface cNumSapModel { cNumResults Results { get; } }
     public sealed class NumFakeResults : cNumResults, cNumResultsSetup
     {
         public string Asked = "";
+        public List<string> Selected = [];
         public int Calls;
+        /// <summary>A load case the fake program refuses (answer 1) whenever it is asked for.</summary>
+        public string Refuses = "";
+        /// <summary>The calls each load case was read in, by how many were asked at once.</summary>
+        public List<int> Sizes = [];
         public cNumResultsSetup Setup => this;
-        public int DeselectAllCasesAndCombosForOutput() { Asked = ""; return 0; }
-        public int SetCaseSelectedForOutput(string name, bool selected) { Asked = name; return 0; }
+        public int DeselectAllCasesAndCombosForOutput() { Asked = ""; Selected = []; return 0; }
+        public int SetCaseSelectedForOutput(string name, bool selected) { Asked = name; Selected.Add(name); return 0; }
+        public int SetComboSelectedForOutput(string name, bool selected) { Asked = name; Selected.Add(name); return 0; }
         public int SetOptionMultiStepStatic(int value) => 0;
         public int JointDispl(string Name, eNumItemTypeElm ItemTypeElm, ref int NumberResults, ref string[] Obj, ref string[] Elm, ref string[] LoadCase, ref string[] StepType, ref double[] StepNum, ref double[] U1)
         {
             if (Name != "All" || ItemTypeElm != eNumItemTypeElm.GroupElm) return 1;
             Calls++;
-            NumberResults = 2; Obj = ["1", "2"]; Elm = ["1", "2"]; LoadCase = [Asked, Asked]; StepType = ["", ""]; StepNum = [0, 0]; U1 = [0.5, -0.25];
+            if (Selected.Contains(Refuses)) return 1;
+            var n = Selected.Count;
+            NumberResults = 2 * n; Obj = [.. Selected.SelectMany(_ => new[] { "1", "2" })]; Elm = Obj; LoadCase = [.. Selected.SelectMany(c => new[] { c, c })];
+            StepType = [.. Selected.SelectMany(_ => new[] { "", "" })]; StepNum = new double[2 * n]; U1 = [.. Selected.SelectMany((_, k) => new[] { 0.5 + k, -0.25 })];
+            return 0;
+        }
+        public int AreaForceShell(string Name, eNumItemTypeElm ItemTypeElm, ref int NumberResults, ref string[] Obj, ref string[] Elm, ref string[] PointElm, ref string[] LoadCase, ref string[] StepType, ref double[] StepNum, ref double[] F11)
+        {
+            Calls++;
+            Sizes.Add(Selected.Count);
+            if (Selected.Contains(Refuses)) return 1;
+            // Rows of the load cases come mixed, as the program gives them by object: the split goes by the load case.
+            var rows = Selected.SelectMany(c => new[] { (c, "A1", 1.0), (c, "A2", 2.0) }).OrderBy(r => r.Item2).ToList();
+            NumberResults = rows.Count; Obj = [.. rows.Select(r => r.Item2)]; Elm = Obj; PointElm = [.. rows.Select(_ => "~1")]; LoadCase = [.. rows.Select(r => r.c)];
+            StepType = [.. rows.Select(r => r.c == "SPEC" ? "Max" : "")]; StepNum = new double[rows.Count];
+            F11 = [.. rows.Select(r => r.Item3 * 1000 + Selected.IndexOf(r.c) + 0.123456789012)];
             return 0;
         }
     }

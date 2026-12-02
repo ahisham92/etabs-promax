@@ -492,7 +492,11 @@ public static class EngineRun
                 try
                 {
                     var watchFirst = System.Diagnostics.Stopwatch.StartNew();
-                    var first = Pack.Build(window.Link, [], [], [], null, comments, by: "CSI ProMax Engine", modelStamp: _startStamp, quick: true);
+                    // The joint and member tables read by numbers are named in it, so the Engine shows each load case as it
+                    // comes into the results folder, while the rest are read (Ahmed 2026-12-02: "see things fast").
+                    var first = Pack.Build(window.Link, [], [], [], null, comments, by: "CSI ProMax Engine", modelStamp: _startStamp,
+                        later: !CheckLoss && copyName is not null && stamp is not null ? t => Pack.Later(t) && NumericResults.CallFor(t.Name) is not null : null,
+                        buildCombos: CheckLoss ? null : Combos.Of(_model!.Model.Combos), quick: true);
                     try { Packs.PackLife.Write(packFile, pageFile, first.Zip, first.Content); }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { lock (Gate) Lines.Add($"The first results could not be saved to {packFile}: {ex.Message}"); }
                     lock (Gate)
@@ -516,13 +520,13 @@ public static class EngineRun
             {
                 var resultsFolder = NumericResults.Folder(folder, copyName);
                 var caseNames = window.Link.LoadCases();
-                var wantedCalls = window.Link.Tables().Where(t => !t.Empty && Pack.Later(t) && !NumericResults.LeftOut(t.Name)).Select(t => NumericResults.CallFor(t.Name)).OfType<string>().Distinct().ToList();
+                var wantedCalls = window.Link.Tables().Where(t => !t.Empty && Pack.Later(t)).Select(t => NumericResults.CallFor(t.Name)).OfType<string>().Distinct().ToList();
                 if (wantedCalls.Count > 0)
                 {
                     Say($"Reading the joint and member results of {caseNames.Count} load cases with {program.Name}'s numeric results calls");
                     var analysedFile = AnalysedStampFile(folder, copyName);
                     DateTime? analysedAt = File.Exists(analysedFile) ? File.GetLastWriteTimeUtc(analysedFile) : null;
-                    numeric = new NumericResults.Writer(resultsFolder, AnalysedStampOf(folder, copyName) ?? stamp, caseNames, what => mon.Progress("results", what), analysedAt);
+                    numeric = new NumericResults.Writer(resultsFolder, AnalysedStampOf(folder, copyName) ?? stamp, caseNames, what => mon.Progress("results", what), analysedAt, Path.Combine(folder, "results read trace.txt"));
                     try
                     {
                         numericCalls = numeric.Probe(window.Link, wantedCalls);
@@ -542,11 +546,40 @@ public static class EngineRun
             // 2026-12-01, "it is 94 and still same thing").
             var budgetWas = Pack.ResultsBudget;
             if (need > 0 && !CheckLoss) Pack.ResultsBudget = Pack.LargeMostTime;
-            try { built = Pack.Build(window.Link, [], [], [], null, comments, by: "CSI ProMax Engine", instabilities: true, helpers: numeric is null ? helpers : null, modelStamp: _startStamp, later: numericCalls.Count > 0 ? ByNumbers : readLater ? Pack.Later : null, envelopes: true, objectCasesOnly: need > 0 && !CheckLoss, leaveOut: need > 0 && !CheckLoss ? t => NumericResults.LeftOut(t.Name) : null); }
+            try { built = Pack.Build(window.Link, [], [], [], null, comments, by: "CSI ProMax Engine", instabilities: true, helpers: numeric is null ? helpers : null, modelStamp: _startStamp, later: numericCalls.Count > 0 ? ByNumbers : readLater ? Pack.Later : null, envelopes: true, objectCasesOnly: need > 0 && !CheckLoss, buildCombos: need > 0 && !CheckLoss ? Combos.Of(_model!.Model.Combos) : null); }
             finally { oneRead?.Dispose(); Pack.Reading = null; Pack.ResultsBudget = budgetWas; if (traceWas is null) Pack.TraceFile = null; }
             try { if (numeric is not null) { var said = new List<string>(); numericCalls = numeric.Finish(window.Link, said); lock (Gate) Lines.AddRange(said); } }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { lock (Gate) Lines.Add($"The results folder could not be finished: {ex.Message}"); }
-            finally { envelopes.Dispose(); if (helpers is not null) { Say($"Closing the {helpers.Asked} helper window{(helpers.Asked == 1 ? "" : "s")}"); helpers.Dispose(); helpers = null; } }
+            finally { if (helpers is not null) { Say($"Closing the {helpers.Asked} helper window{(helpers.Asked == 1 ? "" : "s")}"); helpers.Dispose(); helpers = null; } }
+            // Nothing dropped (Ahmed 2026-12-02, "without missing anything"): a result table the time limit ended is read
+            // again for the load cases only, which the program gives fast; its combinations are built from them.
+            try
+            {
+                if (ResultsCheck.ReadCutForCases(window.Link, built.Content, Say) is { Count: > 0 } again)
+                {
+                    built = built with { Zip = Pack.ZipOf(built.Content), Tables = [.. built.Tables, .. again] };
+                    lock (Gate) Lines.Add($"{again.Count} result tables the time limit ended were read for the load cases: {string.Join(", ", again.Take(8))}{(again.Count > 8 ? ", ..." : "")}.");
+                }
+            }
+            finally { envelopes.Dispose(); }
+            // What came back against what the program holds, while it is still open: "results check.txt" beside the run copy.
+            try
+            {
+                var whole = ResultsCheck.Run(window.Link, built.Content, numeric?.Missing ?? [], numeric?.Failures ?? [], numericCalls);
+                // The combinations the Engine builds from the load cases, checked against the program's own (Ahmed 2026-11-29: "100% the same").
+                if (numeric is not null && copyName is not null && numericCalls.Count > 0)
+                {
+                    Say("Checking the combinations built from the load cases against " + program.Name);
+                    var comboLines = Combos.Check(window.Link, NumericResults.Folder(folder, copyName), Combos.Of(_model!.Model.Combos), numericCalls, window.Link.Areas().FirstOrDefault(a => a.Kind is "floor" or "wall")?.Name ?? window.Link.Areas().FirstOrDefault()?.Name);
+                    comboLines.AddRange(Combos.CheckTables(window.Link, built.Content, Combos.Of(_model!.Model.Combos)));
+                    whole.Lines.AddRange(comboLines);
+                    if (comboLines.Count(l => l.Contains(" differs from ", StringComparison.Ordinal)) is var differ && differ > 0) whole = whole with { Whole = false, Gaps = whole.Gaps + differ };
+                    lock (Gate) Lines.AddRange(comboLines);
+                }
+                File.WriteAllText(Path.Combine(folder, ResultsCheck.FileName), string.Join(Environment.NewLine, whole.Lines) + Environment.NewLine);
+                lock (Gate) Lines.Add(whole.Whole ? "Results check: every result the program holds came back." : $"Results check: {whole.Gaps} gaps, named in \"{ResultsCheck.FileName}\" beside the run copy: {string.Join("; ", whole.Lines.Skip(1).Take(4))}{(whole.Gaps > 4 ? "; ..." : "")}");
+            }
+            catch (Exception ex) when (ex is EtabsException or IOException or UnauthorizedAccessException or InvalidOperationException) { lock (Gate) Lines.Add("The results check could not be made: " + ex.Message); }
             try { Packs.PackLife.Write(packFile, pageFile, built.Zip, built.Content); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { lock (Gate) Lines.Add($"The review pack could not be saved to {packFile}: {ex.Message}"); packFile = ""; }
             lock (Gate)
@@ -897,10 +930,14 @@ public static class EngineRun
         static JsonObject No(string why) => new() { ["ok"] = false, ["error"] = why };
         if (names.Count == 0) return No("No table was asked for.");
         var program = ProgramOf(model);
+        // While this model's run is reading them, the load cases already in the results folder are shown (Ahmed
+        // 2026-12-02: "see things fast"); nothing else is read until the run is done.
+        bool live;
         lock (Gate)
         {
-            if (_running) return No($"A run in {_program} is going: these results come once it is done.");
-            if (!ReferenceEquals(_packModel, model) || _packRevision != model.Revision || _packFile.Length == 0)
+            live = _running && ReferenceEquals(_model, model) && _startRevision == model.Revision;
+            if (_running && !live) return No($"A run in {_program} is going: these results come once it is done.");
+            if (!live && (!ReferenceEquals(_packModel, model) || _packRevision != model.Revision || _packFile.Length == 0))
                 return No("The model has no results now: run it (Analyze > Run) to read these tables.");
         }
         var folder = RunFolder(model);
@@ -909,20 +946,25 @@ public static class EngineRun
         // The run read them into the results folder beside the run copy (NumericResults): shown from there, no program opened.
         if (AnalysedStampOf(folder, copyName) is { } analysed && NumericResults.Index(NumericResults.Folder(folder, copyName)) is { } kept && kept.Stamp == analysed)
         {
-            if (cases.Count > 0 && !cases.Any(kept.Cases.Contains))
-                return No("Joint and member results are kept for the load cases only in this version; the combinations are built from them next (Ahmed 2026-11-29).");
+            // The combinations are built from the load cases (Ahmed 2026-11-29), with the model's own definitions.
+            var defs = Combos.Of(model.Model.Combos);
             var watch = System.Diagnostics.Stopwatch.StartNew();
             var notes = new List<string>();
             JsonObject? tables;
-            try { tables = NumericResults.Tables(NumericResults.Folder(folder, copyName), analysed, names, cases.Count > 0 ? cases : kept.Cases, notes); }
+            var served = new List<string>();
+            try { tables = NumericResults.Tables(NumericResults.Folder(folder, copyName), analysed, names, cases.Count > 0 ? cases : kept.Cases, notes, served, defs); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or EndOfStreamException) { return No($"The results kept beside the run copy could not be read: {ex.Message}"); }
+            // None of the load cases asked is in the folder (yet): the Viewer says why and asks again when it is shown again.
+            if (tables is not null && served.Count == 0 && notes.Count > 0) return No(notes[0]);
             if (tables is not null)
                 return new JsonObject
                 {
-                    ["ok"] = true, ["tables"] = tables, ["cases"] = new JsonArray((cases.Count > 0 ? cases : kept.Cases).Select(c => (JsonNode)c).ToArray()),
+                    // Only the load cases given: one still being read is asked for again when it is shown again.
+                    ["ok"] = true, ["tables"] = tables, ["cases"] = new JsonArray(served.Select(c => (JsonNode)c).ToArray()),
                     ["notes"] = new JsonArray(notes.Select(n => (JsonNode)n).ToArray()), ["seconds"] = Math.Round(watch.Elapsed.TotalSeconds, 1),
                 };
         }
+        if (live) return No("These results are still being read by the run: they are shown once it has them.");
         if (!File.Exists(copy) || AnalysedStampOf(folder, copyName) is null)
             return No($"The analysed copy of the model ({Path.GetFileName(copy)}) is no longer in {folder}: run the model again to read these tables.");
         var done = new TaskCompletionSource<JsonObject>(TaskCreationOptions.RunContinuationsAsynchronously);
