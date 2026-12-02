@@ -203,9 +203,10 @@ try {
     Copy-Item -LiteralPath $keeperFile -Destination (Join-Path $state 'keep-plugins.ps1') -Force
     Start-Process -FilePath $powershell -ArgumentList $old -WindowStyle Hidden
     Wait-Watcher | Out-Null
+    # The watcher rewrites the shortcut, so a read in between can find it empty (release PR 411, 2026-12-02): GetFileName takes that.
     $deadline = (Get-Date).AddSeconds(30)
-    do { Start-Sleep -Milliseconds 500; $target = (New-Object -ComObject WScript.Shell).CreateShortcut($link).TargetPath } while ((Split-Path -Leaf $target) -ine 'wscript.exe' -and (Get-Date) -lt $deadline)
-    Check ((Split-Path -Leaf $target) -ieq 'wscript.exe') 'an older Startup shortcut is changed to start through keep-plugins.vbs'
+    do { Start-Sleep -Milliseconds 500; $target = (New-Object -ComObject WScript.Shell).CreateShortcut($link).TargetPath } while ([IO.Path]::GetFileName([string]$target) -ine 'wscript.exe' -and (Get-Date) -lt $deadline)
+    Check ([IO.Path]::GetFileName([string]$target) -ieq 'wscript.exe') 'an older Startup shortcut is changed to start through keep-plugins.vbs'
 
     # 5. -Remove (what uninstall.ps1 runs) deletes the launcher, the shortcut and stops the watcher.
     Keeper @('-Register', '-Quiet', '-Folder', $folder)
