@@ -54,9 +54,17 @@ public sealed class AgentSettings
 
     /// <summary>
     /// CSI ProMax Engine's Run: leave the CSI program open, shown, with the analysed model after the run, instead of
-    /// closing it to free its licence. On for now, until runs are settled (Ahmed 2026-11-27); the next run closes it first.
+    /// closing it to free its licence; the next run closes it first. Off by default: the run reads every result, then
+    /// closes the program so its licence is free (Ahmed 2026-11-28 23:32, "ETABS must close at the end of the run to
+    /// release the licence"; made the default 2026-12-02 on his go-ahead). It was on by default from 2026-11-27.
     /// </summary>
-    public bool KeepProgramOpenAfterRun { get; set; } = true;
+    public bool KeepProgramOpenAfterRun { get; set; }
+
+    /// <summary>
+    /// The engineer set Keep open themselves (Settings > Runs or the Run form). Files written before this have
+    /// KeepProgramOpenAfterRun true only because it was the old default, so they read as off (Upgraded).
+    /// </summary>
+    public bool KeepProgramOpenChosen { get; set; }
 
     /// <summary>How much the chat pane moves: full (the default), reduced or off (Chat.MotionLevels). Empty in older files: full.</summary>
     public string? ChatAnimations { get; set; }
@@ -177,6 +185,7 @@ public sealed class AgentSettings
     internal static AgentSettings Upgraded(AgentSettings s)
     {
         if (!s.ChatTypeChosen) s.ChatTypeDefault = "simple";
+        if (!s.KeepProgramOpenChosen) s.KeepProgramOpenAfterRun = false;
         s.ChatCrewCoordinator = Chat.CrewNames.Stored(s.ChatCrewCoordinator, Chat.CrewNames.DefaultCoordinator, Chat.CrewNames.OldCoordinator);
         s.ChatCrewWorkers = Chat.CrewNames.Stored(s.ChatCrewWorkers, Chat.CrewNames.DefaultWorkers, Chat.CrewNames.OldWorkers);
         s.ChatCrewApplier = Chat.CrewNames.Stored(s.ChatCrewApplier, Chat.CrewNames.DefaultApplier);
