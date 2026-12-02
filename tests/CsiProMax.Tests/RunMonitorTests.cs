@@ -566,6 +566,35 @@ static class RunMonitorTests
             }
             finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
         });
+        yield return ("numeric results: the disk the rest of the read needs is said against what is free, and a full disk stops the writing with every load case not kept named (gap list 2026-12-02)", () =>
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "cpm-numeric-disk-" + Guid.NewGuid().ToString("N")[..6]);
+            var oldFree = NumericResults.FreeBytes;
+            try
+            {
+                var model = new ETABSv1.NumFakeModel();
+                var link = new WrappedApi(new MemoryEtabs(), new CsiProMax.Assistant.Etabs.EtabsApi(model, typeof(ETABSv1.cNumSapModel)));
+                string[] cases = ["DEAD", "LIVE", "WX"];
+                NumericResults.FreeBytes = _ => 100L << 30;
+                var w = new NumericResults.Writer(folder, "S", cases, _ => { });
+                w.Probe(link, ["JointDispl"]);
+                var first = new FileInfo(Path.Combine(folder, "JointDispl", "0.bin")).Length;
+                var said = w.Space();
+                Check(said is not null && said.Contains("100.0 GB is free") && !said.StartsWith("Not enough", StringComparison.Ordinal), "room enough is said plainly: " + said);
+                NumericResults.FreeBytes = _ => NumericResults.DiskReserve + first;
+                said = w.Space();
+                Check(said is not null && said.StartsWith("Not enough disk space", StringComparison.Ordinal), "too little room is said before the read: " + said);
+                NumericResults.FreeBytes = _ => NumericResults.DiskReserve - 1;
+                var lines = new List<string>();
+                w.Finish(link, lines);
+                Check(model.Results.Calls == 1, "nothing more is read onto a full disk: " + model.Results.Calls);
+                Check(w.Missing.Count == 2 && w.Missing.All(m => m.Contains("the disk is full", StringComparison.Ordinal)), "each load case not kept is named with why: " + string.Join("; ", w.Missing));
+                Check(!File.Exists(Path.Combine(folder, "JointDispl", "1.bin")), "no file is written past the reserve");
+                var run = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Tools/EngineRun.cs"));
+                Check(run.Contains("if (numeric.Space() is { } space)"), "the run says the disk it needs before the long read");
+            }
+            finally { NumericResults.FreeBytes = oldFree; try { Directory.Delete(folder, true); } catch (IOException) { } }
+        });
         yield return ("numeric results: the tables map to the program's results calls, and what is kept reads back in the Viewer's shape (Ahmed 2026-11-29)", () =>
         {
             Check(NumericResults.CallFor("Joint Displacements") == "JointDispl", "joints");

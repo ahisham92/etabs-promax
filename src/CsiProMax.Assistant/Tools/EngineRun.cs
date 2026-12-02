@@ -532,6 +532,8 @@ public static class EngineRun
                         numericCalls = numeric.Probe(window.Link, wantedCalls);
                         // Said now, not after the tables: a call that did not work is read as a table, which takes far longer.
                         foreach (var f in numeric.Failures) lock (Gate) Lines.Add("Not read by numbers (read as a table instead): " + f);
+                        // The disk the results need against what is free, said before the long read (gap list 2026-12-02).
+                        if (numeric.Space() is { } space) { lock (Gate) Lines.Add(space); Say(space); }
                     }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { lock (Gate) Lines.Add($"The results folder could not be written ({ex.Message}), so the joint and member tables are read as tables."); numeric = null; }
                     numeric?.Helpers(helpers);
