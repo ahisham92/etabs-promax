@@ -90,7 +90,7 @@ internal static class ModelView
             // The Run form's "Keep the program open after the run": used for this run and kept as Settings > Runs.
             bool? keepOpen = root.ValueKind == System.Text.Json.JsonValueKind.Object && root.TryGetProperty("keep_open", out var ko) && ko.ValueKind is System.Text.Json.JsonValueKind.True or System.Text.Json.JsonValueKind.False ? ko.GetBoolean() : null;
             if (keepOpen is bool kv)
-                try { var st = CsiProMax.Settings.AgentSettings.Load(); if (st.KeepProgramOpenAfterRun != kv) { st.KeepProgramOpenAfterRun = kv; st.Save(); } }
+                try { var st = CsiProMax.Settings.AgentSettings.Load(); if (st.KeepProgramOpenAfterRun != kv) { st.KeepProgramOpenAfterRun = kv; st.KeepProgramOpenChosen = true; st.Save(); } }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             answer = await App.Dispatcher.InvokeAsync(app => app.Link is OfflineEtabs offline
                 ? form ? EngineRun.Start(offline, analyse, kinds, selected: selected, keepOpen: keepOpen, stopOnErrors: Flag("stop_on_errors")) : EngineRun.Start(offline, design)

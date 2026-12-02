@@ -874,6 +874,7 @@ public sealed class SettingsWindow : Window
         _settings.Approvals = _levels.FirstOrDefault(l => l.Button.IsChecked == true).Level;
         _settings.NoAskTools = _noAsk.Count > 0 ? _noAsk : null;
         _settings.AutoUpdate = _autoUpdate.IsChecked == true;
+        if (_settings.KeepProgramOpenAfterRun != (_keepOpen.IsChecked == true)) _settings.KeepProgramOpenChosen = true;
         _settings.KeepProgramOpenAfterRun = _keepOpen.IsChecked == true;
         _settings.FirmStandards = _standards.Text;
         if (!int.TryParse(_syncChanges.Text.Trim(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.CurrentCulture, out var syncChanges)

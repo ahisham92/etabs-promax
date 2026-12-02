@@ -424,15 +424,19 @@ static class ExtrasTests
             var program = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Assistant", "Program.cs"));
             Check(program.Contains("WebPages.RemovedPageFor(file)", StringComparison.Ordinal), "a Viewer window on a removed pack does not say it was removed");
         });
-        yield return ("Ahmed 2026-11-27 12:37: a setting (Settings > Runs, and the Run form) keeps the CSI program open with the analysed model after a Run, for now; the next run closes it first", () =>
+        yield return ("Ahmed 2026-11-27 12:37: a setting (Settings > Runs, and the Run form) keeps the CSI program open with the analysed model after a Run; the next run closes it first. Off by default since 2026-12-02 (Ahmed 2026-11-28 23:32: close it to release the licence)", () =>
         {
-            Check(new CsiProMax.Settings.AgentSettings().KeepProgramOpenAfterRun, "keeping the program open is not on by default for now");
+            Check(!new CsiProMax.Settings.AgentSettings().KeepProgramOpenAfterRun, "keeping the program open is on by default, so the run holds the licence");
+            Check(!CsiProMax.Settings.AgentSettings.Upgraded(new CsiProMax.Settings.AgentSettings { KeepProgramOpenAfterRun = true }).KeepProgramOpenAfterRun, "a settings file with the old default still keeps the program open");
+            Check(CsiProMax.Settings.AgentSettings.Upgraded(new CsiProMax.Settings.AgentSettings { KeepProgramOpenAfterRun = true, KeepProgramOpenChosen = true }).KeepProgramOpenAfterRun, "Keep open ticked by the engineer is lost");
+            var saved = System.Text.Json.JsonSerializer.Deserialize<CsiProMax.Settings.AgentSettings>("{\"KeepProgramOpenAfterRun\":true}")!;
+            Check(!CsiProMax.Settings.AgentSettings.Upgraded(saved).KeepProgramOpenAfterRun, "a settings.json saved before 2026-12-02 still keeps the program open");
             Check(CsiProMax.UI.SettingsLayout.Settings.TryGetValue("KeepProgramOpenAfterRun", out var tab) && tab == CsiProMax.UI.SettingsLayout.Runs, "the setting is not on the Runs tab");
             var root = SourceText.Root();
             var html = File.ReadAllText(Path.Combine(root, "src", "CsiProMax.Viewer", "viewer.html"));
             Check(html.Contains("id=\"rKeep\"", StringComparison.Ordinal) && html.Contains("keep_open: !!(q(d, \"#rKeep\")", StringComparison.Ordinal), "the Run form has no Keep open choice sent with the run");
             var view = File.ReadAllText(Path.Combine(root, "src", "CsiProMax.Assistant", "Panel", "Host", "ModelView.cs"));
-            Check(view.Contains("keepOpen: keepOpen", StringComparison.Ordinal) && view.Contains("st.KeepProgramOpenAfterRun = kv", StringComparison.Ordinal), "the Engine does not pass or remember the Keep open choice");
+            Check(view.Contains("keepOpen: keepOpen", StringComparison.Ordinal) && view.Contains("st.KeepProgramOpenAfterRun = kv; st.KeepProgramOpenChosen = true;", StringComparison.Ordinal), "the Engine does not pass or remember the Keep open choice");
             var run = File.ReadAllText(Path.Combine(root, "src", "CsiProMax.Assistant", "Tools", "EngineRun.cs"));
             Check(run.Contains("kept.Reveal()", StringComparison.Ordinal) && run.Contains("CloseKept();", StringComparison.Ordinal), "the run does not leave the program shown, or does not close it before the next run");
             var scratch = File.ReadAllText(Path.Combine(root, "src", "CsiProMax.Assistant", "Field", "ScratchProgram.cs"));
