@@ -821,6 +821,42 @@ static class RunMonitorTests
             var pack = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Tools/EngineRun.cs"));
             Check(pack.Contains("Combos.CheckTables(window.Link, built.Content"), "the run checks them against the program");
         });
+        yield return ("combinations: SAFE's strip forces and soil pressures and SAP2000's section cuts are read for the load cases and built; where a resultant acts is never added up (gap list 2026-12-02)", () =>
+        {
+            Check(Combos.IsSumTable("Strip Forces") && Combos.IsSumTable("Soil Pressures") && Combos.IsSumTable("Section Cut Forces - Analysis") && Combos.IsSumTable("Section Cut Forces - Design"), "the slab and cut tables are sums");
+            Check(!Combos.IsSumTable("Strip Forces Summary") && !Combos.IsSumTable("Soil Pressures Summary"), "the program's own summaries over the combinations stay as the program gives them");
+            var defs = Combos.Of([new() { Name = "U1", Lines = [["TYPE", "\"Linear Add\""], ["LOADCASE", "\"DEAD\"", "SF", "1.2"], ["LOADCASE", "\"LIVE\"", "SF", "1.6"]] }]);
+            // SAFE 20+ "Strip Forces" (fields from the program's own Table and Field Keys): station and cut width are where the row is.
+            var strips = new TableData(["Story", "StripObject", "Station", "Location", "OutputCase", "CaseType", "StepType", "StepNumber", "StepLabel", "P", "V2", "T", "M3", "CutWidth", "GlobalX", "GlobalY", "GlobalZ"],
+            [
+                ["S1", "CSA1", "0", "Before", "DEAD", "LinStatic", "", "", "", "0", "10", "0", "-5", "2.5", "0", "1", "0"],
+                ["S1", "CSA1", "3", "Before", "DEAD", "LinStatic", "", "", "", "0", "-2", "0", "7", "2.5", "3", "1", "0"],
+                ["S1", "CSA1", "0", "Before", "LIVE", "LinStatic", "", "", "", "0", "4", "0", "-2", "2.5", "0", "1", "0"],
+                ["S1", "CSA1", "3", "Before", "LIVE", "LinStatic", "", "", "", "0", "-1", "0", "3", "2.5", "3", "1", "0"],
+            ]);
+            var notes = new List<string>();
+            var built = Combos.WithCombos(strips, defs, ["U1"], notes, "Strip Forces").Rows.Where(r => r[4] == "U1").ToList();
+            Check(built.Count == 2 && built[0][2] == "0" && built[0][10] == "18.4" && built[0][12] == "-9.2" && built[0][13] == "2.5" && built[1][2] == "3" && built[1][12] == "13.2" && built[0][5] == "Combination",
+                "strip forces built at each station, the cut width kept: " + string.Join(" | ", built.Select(r => string.Join(",", r))));
+            var soil = new TableData(["Story", "AreaObject", "UniqueName", "ShellElm", "Joint", "OutputCase", "CaseType", "StepType", "StepNumber", "StepLabel", "SoilPressure", "GlobalX", "GlobalY", "GlobalZ"],
+            [["Base", "F1", "12", "F1-1", "~5", "DEAD", "LinStatic", "", "", "", "-50", "1", "2", "0"], ["Base", "F1", "12", "F1-1", "~5", "LIVE", "LinStatic", "", "", "", "-20", "1", "2", "0"]]);
+            var p = Combos.WithCombos(soil, defs, ["U1"], notes, "Soil Pressures").Rows.Single(r => r[5] == "U1");
+            Check(p[10] == "-92" && p[4] == "~5" && p[11] == "1", "soil pressure built at its joint: " + string.Join(",", p));
+            // SAP2000 26.3 "Base Reactions": where each resultant acts is not a sum.
+            var sapBase = new TableData(["OutputCase", "CaseType", "StepType", "StepNum", "StepLabel", "GlobalFX", "GlobalFZ", "GlobalX", "GlobalY", "GlobalZ", "XCentroidFX"],
+            [["DEAD", "LinStatic", "", "", "", "0", "100", "0", "0", "0", "4"], ["LIVE", "LinStatic", "", "", "", "10", "30", "0", "0", "0", "6"]]);
+            notes.Clear();
+            var b = Combos.WithCombos(sapBase, defs, ["U1"], notes, "Base Reactions").Rows.Single(r => r[0] == "U1");
+            Check(b[6] == "168" && b[5] == "16" && b[10] == "", "forces added, the centroid left blank: " + string.Join(",", b));
+            Check(notes.Any(n => n.Contains("XCentroidFX") && n.Contains("blank")), "and said: " + string.Join(" / ", notes));
+            var sapCut = new TableData(["SectionCut", "OutputCase", "CaseType", "StepType", "StepNum", "StepLabel", "F1", "F3", "GlobalX", "DirCos1X"],
+            [["SC1", "DEAD", "LinStatic", "", "", "", "5", "1", "2", "1"], ["SC1", "LIVE", "LinStatic", "", "", "", "1", "1", "2", "1"]]);
+            var c = Combos.WithCombos(sapCut, defs, ["U1"], notes, "Section Cut Forces - Analysis").Rows.Single(r => r[1] == "U1");
+            Check(c[6] == "7.6" && c[9] == "1" && c[8] == "2", "section cut forces added, its axes kept: " + string.Join(",", c));
+            var program = new TableData(sapCut.Fields, [["SC1", "U1", "Combination", "", "", "", "7.6", "2.8", "2", "1"]]);
+            var (diff, scale, _, rows) = Combos.CompareRows(sapCut.Fields, [c], program);
+            Check(rows == 1 && Combos.Same(diff, scale), $"the same as SAP2000's: {diff} of {scale}");
+        });
         yield return ("results check: every table the program lists with data is in the results, or named (Ahmed 2026-12-02: 'without missing anything')", () =>
         {
             var link = new Listing(new MemoryEtabs(), [new TableName("Story Forces", "Story Forces", false, 0), new TableName("Diaphragm Forces", "Diaphragm Forces", false, 0),
