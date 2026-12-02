@@ -18,6 +18,9 @@ Standing rules: never change or remove anything another user added unless Ahmed 
 
 ## Releases
 
+### 0.4.99 (2026-12-02, define_function in ETABS, SAP2000 and SAFE themselves; on Ahmed's standing rule to merge and publish): PR 413
+- define_function works in the programs themselves through each one's Func.FuncRS and Func.FuncTH calls, not only in the Engine (Ahmed asked Claude Desktop on SAP2000 to edit a Eurocode 8 function and was told there was no function tool; PR 413).
+
 ### 0.4.98 (2026-12-02, Engine run closes the program by default; Claude desktop app changed only while closed; on Ahmed's standing rule to merge and publish): PR 409, 410
 - Engine run closes the program by default, so its licence is freed; design tables listed empty but holding rows go into the pack (PR 410).
 - claude-desktop.ps1 stops and says to quit the Claude desktop app first while it is open (from emmoneam's PR 404; PR 409).
