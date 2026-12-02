@@ -18,6 +18,9 @@ Standing rules: never change or remove anything another user added unless Ahmed 
 
 ## Releases
 
+### 0.4.96 (2026-12-02, Claude Desktop link: setup fixes, on Ahmed's go-ahead; everything else stays on hold): PR 405
+- claude-desktop.ps1: the app's copy is retried, then copied, when antivirus holds the new DLLs; the Store app is found as Packages\AnthropicPBC.Claude_*; each Claude-Data package's claude_desktop_config.json is written too (PR 405).
+
 ### 0.4.95 (2026-12-01, Engine run: result tables read for at most 6 minutes in all; Claude Desktop link; on Ahmed's go-ahead; everything else stays on hold): PR 401, 402
 - A large model's result tables read by name get at most 6 minutes in all; joint and member results for every load case (numeric) are never cut; tables left out are named in the notes (Ahmed chose "Ship it as is (6 minutes)", PR 401).
 - Claude Desktop MCP server for ETABS, SAFE and SAP2000 (dotnet CsiProMax.dll --mcp); run claude-desktop.ps1 once after the install line; not yet tested on Windows (emmoneam, PR 402).
