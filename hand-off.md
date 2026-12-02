@@ -18,6 +18,9 @@ Standing rules: never change or remove anything another user added unless Ahmed 
 
 ## Releases
 
+### 0.4.100 (2026-12-02, Engine run: disk space check, strip, soil and section cut results for load cases; on Ahmed's standing rule to merge and publish): PR 415
+- The Engine run says how much disk the results need against what is free, and stops writing at 1 GB left, naming what was not kept; Strip Forces, Soil Pressures and Section Cut Forces are read for load cases, with their combinations built in the Engine (ETABS, SAP2000, SAFE); SAP2000 base reaction centroids are no longer summed in built combinations (PR 415).
+
 ### 0.4.99 (2026-12-02, define_function in ETABS, SAP2000 and SAFE themselves; on Ahmed's standing rule to merge and publish): PR 413
 - define_function works in the programs themselves through each one's Func.FuncRS and Func.FuncTH calls, not only in the Engine (Ahmed asked Claude Desktop on SAP2000 to edit a Eurocode 8 function and was told there was no function tool; PR 413).
 
