@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json.Nodes;
 using CsiProMax.Assistant.Etabs;
 
@@ -8,7 +10,7 @@ namespace CsiProMax.Assistant.Tools;
 
 /// <summary>
 /// A large model's joint and member results, read with the program's numeric results calls (Results.JointDispl,
-/// Results.FrameForce, Results.AreaForceShell...) a load case at a time and kept in a results folder beside the run copy,
+/// Results.FrameForce, Results.AreaForceShell...) for every load case and kept in a results folder beside the run copy,
 /// so the program can be closed and the Engine shows them from the folder, a load case at a time, with no program open.
 ///
 /// Why (measured on Ahmed's model on his PC, 2026-11-29, 129,816 joints, 467,854 shell rows a load case): the numeric
@@ -16,6 +18,11 @@ namespace CsiProMax.Assistant.Tools;
 /// case, where the program's display tables took about 4.5 minutes for the joints and 38 s for the shells of one case, and
 /// refused the shells of 10 cases at once. Ahmed 2026-11-29 14:19: "ignore the combos as we're going to build them and
 /// work for 2 screen get the results". So only the load cases are read; the combinations come later, built from them.
+///
+/// Ahmed 2026-12-02 ("we need to find a way for the results to return as a whole without missing anything"): nothing is
+/// dropped. A load case that fails is tried again (on the other window, then on its own), a window that goes away hands
+/// its load cases back, modes and steps keep their numbers, the shell strains and shell joint forces are read too, and
+/// each load case is shown as soon as it is in the folder, while the others are read.
 /// </summary>
 internal static class NumericResults
 {
@@ -31,18 +38,42 @@ internal static class NumericResults
             "elementjointforcesframe" or "elementjointforcesframes" => "FrameJointForce",
             "elementforcesareashells" => "AreaForceShell",
             "elementstressesareashells" => "AreaStressShell",
+            "elementstrainsareashells" => "AreaStrainShell",
+            "elementjointforcesshells" or "elementjointforcesareas" => "AreaJointForceShell",
             _ => null,
         };
     }
 
     /// <summary>
-    /// Joint and member tables not read in this version: shell strains and the joint forces of shells, each as many rows
-    /// as the shell forces (about 470,000 a load case on Ahmed's model), which would add 10 more minutes and 5 GB.
+    /// The order the calls are read in: what the Engine draws first (displacements, reactions, member forces), then the
+    /// shells, with the strains and the shells' joint forces last (each as many rows as the shell forces).
     /// </summary>
-    internal static bool LeftOut(string table) => ResultTools.Norm(table) is "elementstrainsareashells" or "elementjointforcesshells" or "elementjointforcesareas";
+    private static readonly string[] Order = ["JointDispl", "JointReact", "FrameForce", "FrameJointForce", "AreaForceShell", "AreaStressShell", "AreaStrainShell", "AreaJointForceShell"];
 
-    /// <summary>The order the calls are read in: what the Engine draws first (displacements, reactions, member forces).</summary>
-    private static readonly string[] Order = ["JointDispl", "JointReact", "FrameForce", "FrameJointForce", "AreaForceShell", "AreaStressShell"];
+    /// <summary>
+    /// How many load cases a shell call reads at once (measured on Ahmed's model, 2026-11-29: AreaForceShell 10.5 s for
+    /// one load case, 51.8 s for 10 in one call, so about twice as fast). Five keeps a call near 2.3 million rows, half of
+    /// what came back whole; a call that fails is read again a load case at a time.
+    /// </summary>
+    internal static int ShellCasesPerCall { get; set; } = 5;
+
+    /// <summary>
+    /// The bytes each number of a shell call is kept in: 8, the program's own double, exactly as it gives it (Ahmed
+    /// 2026-12-02 chose "8-byte everywhere, about 25 GB" for his model's four shell tables of 109 load cases, so the
+    /// combinations built from them match the program). 4 is kept for a test of the smaller files only.
+    /// </summary>
+    internal static int ShellBytes { get; set; } = 8;
+
+    /// <summary>A failed load case of one call is tried this many times before it is named as not read.</summary>
+    private const int Tries = 2;
+
+    /// <summary>A call that failed for this many load cases in a row, with none read in between, is not tried any more.</summary>
+    private const int MostFailuresInARow = 5;
+
+    private static bool IsShell(string call) => call.StartsWith("Area", StringComparison.Ordinal);
+
+    /// <summary>How many load cases one call of this kind reads at once.</summary>
+    internal static int CasesPerCall(string call) => IsShell(call) ? Math.Max(1, ShellCasesPerCall) : 1;
 
     /// <summary>The program's own names for the key fields, as its tables name them.</summary>
     private static readonly Dictionary<string, string> Names = new(StringComparer.OrdinalIgnoreCase)
@@ -54,10 +85,12 @@ internal static class NumericResults
     /// <summary>The folder beside the run copy that keeps its results.</summary>
     internal static string Folder(string runFolder, string copyName) => Path.Combine(runFolder, copyName + " results");
 
-    /// <summary>One call's answer for one load case.</summary>
+    /// <summary>One call's answer for one load case (or several, before it is split).</summary>
     internal sealed class Read
     {
         public int Rows;
+        /// <summary>The bytes its numbers were kept in (4 for a file 0.4.92 to 0.4.95 wrote): shown to the digits they hold.</summary>
+        public int Width = 8;
         public List<(string Name, string[] Values)> Texts = [];
         public List<(string Name, double[] Values)> Numbers = [];
     }
@@ -80,11 +113,14 @@ internal static class NumericResults
         return null;
     });
 
+    /// <summary>The results of one load case by one call (see the overload for several).</summary>
+    internal static Read Call(ICsiLink link, string call, string loadCase) => Call(link, call, [loadCase]);
+
     /// <summary>
-    /// The results of one load case by one call, for every object ("All", by group), multi-step cases as envelopes (as
+    /// The results of the load cases by one call, for every object ("All", by group), multi-step cases as envelopes (as
     /// the run's tables, Ahmed 2026-11-29). Throws EtabsException when the program refuses.
     /// </summary>
-    internal static Read Call(ICsiLink link, string call, string loadCase) => (Read)link.Raw($"read {call} for {loadCase}", m =>
+    internal static Read Call(ICsiLink link, string call, IReadOnlyList<string> loadCases) => (Read)link.Raw($"read {call} for {string.Join(", ", loadCases)}", m =>
     {
         // The link hands the program's objects wrapped (EtabsApi: ETABS 23 is called through its API's interfaces, not
         // IDispatch), so the call is made on the object inside through its interface. 0.4.91 on Ahmed's model
@@ -93,11 +129,12 @@ internal static class NumericResults
         var target = results is EtabsApi api ? api.Target : results;
         dynamic setup = m.Results.Setup;
         setup.DeselectAllCasesAndCombosForOutput();
-        setup.SetCaseSelectedForOutput(loadCase, true);
+        foreach (var c in loadCases) setup.SetCaseSelectedForOutput(c, true);
         try { setup.SetOptionMultiStepStatic(1); } catch (Exception ex) when (ex is not OutOfMemoryException) { /* an older program: its default */ }
         var method = (results is EtabsApi wrapped ? wrapped.ApiType.GetMethod(call) : MethodOf(results, call))
             ?? throw new EtabsException($"{link.Program.Name} has no results call {call}.");
         var ps = method.GetParameters();
+        if (ps.Length < 3 || ps[0].ParameterType != typeof(string)) throw new EtabsException($"{link.Program.Name}'s results call {call} is not one for every object by name.");
         var args = new object?[ps.Length];
         for (var i = 0; i < ps.Length; i++)
         {
@@ -106,7 +143,7 @@ internal static class NumericResults
                 : t == typeof(double[]) ? Array.Empty<double>() : t == typeof(int[]) ? Array.Empty<int>() : t.IsValueType ? Activator.CreateInstance(t) : null;
         }
         var ret = EtabsApi.Invoke(method, target, args);
-        if (ret is int code && code != 0) throw new EtabsException($"{link.Program.Name} did not give {call} for {loadCase} (answer {code}).");
+        if (ret is int code && code != 0) throw new EtabsException($"{link.Program.Name} did not give {call} for {string.Join(", ", loadCases)} (answer {code}).");
         var read = new Read();
         for (var i = 1; i < ps.Length; i++)
         {
@@ -121,18 +158,55 @@ internal static class NumericResults
     })!;
 
     /// <summary>
-    /// Reads calls for every load case into a results folder, with the window that ran the model and a helper window
-    /// as it becomes ready, a load case at a time from one shared list (Ahmed 2026-11-29: two windows for now).
-    /// <see cref="Probe"/> reads the first load case of each call on the window that ran the model, so the run knows which
-    /// tables come this way before it reads the others; <see cref="Helpers"/> lets helper windows start on the rest while
-    /// that window reads the story, modal and design tables; <see cref="Finish"/> has it join them and waits.
+    /// One call's answer for several load cases, a part for each by its LoadCase field (rows in the order given). A load
+    /// case with no rows gets an empty part.
     /// </summary>
-    internal sealed class Writer(string folder, string stamp, IReadOnlyList<string> cases, Action<string> say, DateTime? analysedUtc = null)
+    internal static Dictionary<string, Read> Split(Read read, IReadOnlyList<string> cases)
     {
-        private readonly ConcurrentQueue<(string Call, int Case)> _work = new();
-        private readonly ConcurrentDictionary<string, string> _failed = new(StringComparer.Ordinal);
+        var parts = cases.Distinct(StringComparer.Ordinal).ToDictionary(c => c, _ => new List<int>(), StringComparer.Ordinal);
+        var lc = read.Texts.FindIndex(t => t.Name == "LoadCase");
+        if (lc < 0)
+        {
+            if (parts.Count != 1) throw new EtabsException("The results came back without their load case, so they cannot be split by load case.");
+            parts[cases[0]].AddRange(Enumerable.Range(0, read.Rows));
+        }
+        else
+            for (var i = 0; i < read.Rows; i++)
+            {
+                var c = i < read.Texts[lc].Values.Length ? read.Texts[lc].Values[i] : "";
+                if (parts.TryGetValue(c, out var rows)) rows.Add(i);
+            }
+        return parts.ToDictionary(p => p.Key, p => Pick(read, p.Value), StringComparer.Ordinal);
+    }
+
+    private static Read Pick(Read read, List<int> rows)
+    {
+        if (rows.Count == read.Rows) return read;
+        var part = new Read { Rows = rows.Count };
+        foreach (var (name, values) in read.Texts) part.Texts.Add((name, rows.Select(i => i < values.Length ? values[i] : "").ToArray()));
+        foreach (var (name, values) in read.Numbers) part.Numbers.Add((name, rows.Select(i => i < values.Length ? values[i] : 0).ToArray()));
+        return part;
+    }
+
+    /// <summary>
+    /// Reads calls for every load case into a results folder, with the window that ran the model and a helper window
+    /// as it becomes ready, from one shared list (Ahmed 2026-11-29: two windows for now). <see cref="Probe"/> reads the
+    /// first load case of each call on the window that ran the model, so the run knows which tables come this way before
+    /// it reads the others; <see cref="Helpers"/> lets helper windows start on the rest while that window reads the story,
+    /// modal and design tables; <see cref="Finish"/> has it join them and waits.
+    /// </summary>
+    internal sealed class Writer(string folder, string stamp, IReadOnlyList<string> cases, Action<string> say, DateTime? analysedUtc = null, string? trace = null)
+    {
+        private sealed record Job(string Call, int[] Cases, int Tried);
+
+        private readonly ConcurrentQueue<Job> _work = new();
+        private readonly ConcurrentDictionary<string, string> _failed = new(StringComparer.Ordinal);       // calls that did not work at all (read as tables)
+        private readonly ConcurrentDictionary<(string Call, int Case), string> _missing = new();           // load cases not read, with why
+        private readonly ConcurrentDictionary<string, int> _inARow = new(StringComparer.Ordinal);
+        private readonly ConcurrentDictionary<string, string> _stopped = new(StringComparer.Ordinal);       // calls given up on mid-way
         private readonly List<Thread> _threads = [];
         private readonly System.Diagnostics.Stopwatch _watch = System.Diagnostics.Stopwatch.StartNew();
+        private readonly object _traceLock = new();
         private HashSet<string> _calls = new(StringComparer.Ordinal);
         private int _done, _total, _windows = 1;
         private const string Feeder = "CSI ProMax numeric results helpers";
@@ -152,21 +226,32 @@ internal static class NumericResults
             var kept = 0;
             foreach (var c in ordered)
             {
-                if (keep && Have(folder, c, 0)) { _calls.Add(c); kept++; continue; }
-                _work.Enqueue((c, 0));
-                Take(main, once: true);
-                if (!_failed.ContainsKey(c)) _calls.Add(c);
+                if (keep && Current(folder, c, 0)) { _calls.Add(c); kept++; continue; }
+                // Tried twice: a call that does not work at all is read as a table, one that failed once is not.
+                string? why = null;
+                for (var attempt = 0; attempt < Tries && !Read(main, c, [0], out why, out _); attempt++) { }
+                if (why is null) _calls.Add(c);
+                else _failed[c] = $"{c} for {cases[0]}: {why}";
             }
             foreach (var c in ordered.Where(_calls.Contains))
+            {
+                var todo = new List<int>();
                 for (var i = 1; i < cases.Count; i++)
-                    if (keep && Have(folder, c, i)) kept++;
-                    else _work.Enqueue((c, i));
+                    if (keep && Current(folder, c, i)) kept++;
+                    else todo.Add(i);
+                foreach (var chunk in todo.Chunk(CasesPerCall(c))) _work.Enqueue(new Job(c, chunk, 0));
+            }
             if (kept > 0) { Interlocked.Add(ref _done, kept); say($"{kept} of {_total} kept from an earlier run of this same analysis"); }
+            // The Engine shows each load case as soon as it is in the folder (Ahmed 2026-12-02: "see things fast").
+            WriteIndex(complete: false);
             return _calls;
         }
 
-        /// <summary>The calls the program refused so far, with its words.</summary>
+        /// <summary>The calls the program refused for the first load case, with its words: they are read as tables.</summary>
         public IReadOnlyList<string> Failures => _failed.Values.ToList();
+
+        /// <summary>The load cases read by numbers that did not come back, each with why ("call for case: why").</summary>
+        public IReadOnlyList<string> Missing => _missing.OrderBy(m => Array.IndexOf(Order, m.Key.Call)).ThenBy(m => m.Key.Case).Select(m => $"{m.Key.Call} for {cases[m.Key.Case]}: {m.Value}").ToList();
 
         /// <summary>Helper windows take load cases from the list as each becomes ready, in the background.</summary>
         public void Helpers(Packs.PackHelpers? helpers)
@@ -177,7 +262,7 @@ internal static class NumericResults
                 foreach (var link in helpers.AsReady())
                 {
                     if (_work.IsEmpty) break;
-                    var t = new Thread(() => Take(link, once: false)) { IsBackground = true, Name = "CSI ProMax numeric results helper" };
+                    var t = new Thread(() => { Take(link, once: false); }) { IsBackground = true, Name = "CSI ProMax numeric results helper" };
                     lock (_threads) { t.Start(); _threads.Add(t); _windows++; }
                 }
             }) { IsBackground = true, Name = Feeder };
@@ -188,55 +273,113 @@ internal static class NumericResults
         /// <summary>The window that ran the model reads what is left with the helpers, then the folder is marked finished.</summary>
         public HashSet<string> Finish(ICsiLink main, List<string> lines)
         {
-            Take(main, once: false);
-            // The helpers reading finish their load case; a helper still starting finds the list empty and takes none.
+            var here = Take(main, once: false);
+            // The helpers reading finish their load cases; a load case a helper handed back is read here.
             while (true)
             {
                 List<Thread> reading;
                 lock (_threads) reading = _threads.Where(t => t.IsAlive && t.Name != Feeder).ToList();
-                if (reading.Count == 0) break;
+                if (reading.Count == 0 && (_work.IsEmpty || !here)) break;
                 foreach (var t in reading) t.Join();
-                Take(main, once: false);
+                if (here) here = Take(main, once: false);
             }
+            // No window is left to read what is still on the list: named, not lost without a word.
+            while (_work.TryDequeue(out var left))
+                foreach (var i in left.Cases) _missing[(left.Call, i)] = $"not read: {main.Program.Name} went away before it";
             var ok = _calls.Where(c => !_failed.ContainsKey(c)).ToHashSet(StringComparer.Ordinal);
             foreach (var f in _failed.Values) lines.Add("Not read: " + f);
+            WriteIndex(complete: true);
             int windows; lock (_threads) windows = _windows;
             var by = $"{windows} window{(windows == 1 ? "" : "s")}";
+            var missing = Missing;
+            if (ok.Count > 0)
+                lines.Add($"Joint and member results for {cases.Count} load cases read with the numeric results calls by {by} in {_watch.Elapsed.TotalMinutes:0.0} min ({string.Join(", ", ok)}), kept in \"{Path.GetFileName(folder)}\" beside the run copy" +
+                          (missing.Count == 0 ? ", every load case whole." : $"; {missing.Count} not read: {string.Join("; ", missing.Take(6))}{(missing.Count > 6 ? "; ..." : "")}."));
+            foreach (var (call, why) in _stopped) lines.Add($"{call} was stopped after {MostFailuresInARow} load cases failed in a row: {why}");
+            return ok;
+        }
+
+        private void WriteIndex(bool complete)
+        {
+            int windows; lock (_threads) windows = _windows;
+            var missing = new JsonObject();
+            foreach (var g in _missing.GroupBy(m => m.Key.Call))
+                missing[g.Key] = new JsonArray(g.OrderBy(m => m.Key.Case).Select(m => (JsonNode)cases[m.Key.Case]).ToArray());
             var index = new JsonObject
             {
                 ["stamp"] = stamp,
                 ["cases"] = new JsonArray(cases.Select(c => (JsonNode)c).ToArray()),
-                ["calls"] = new JsonArray(ok.Select(c => (JsonNode)c).ToArray()),
+                ["calls"] = new JsonArray(_calls.Where(c => !_failed.ContainsKey(c)).Select(c => (JsonNode)c).ToArray()),
+                ["complete"] = complete,
+                ["missing"] = missing,
                 ["seconds"] = Math.Round(_watch.Elapsed.TotalSeconds),
-                ["by"] = by,
+                ["by"] = $"{windows} window{(windows == 1 ? "" : "s")}",
             };
-            File.WriteAllText(Path.Combine(folder, "index.json"), index.ToJsonString());
-            if (ok.Count > 0)
-                lines.Add($"Joint and member results for {cases.Count} load cases read with the numeric results calls by {by} in {_watch.Elapsed.TotalMinutes:0.0} min ({string.Join(", ", ok)}), kept in \"{Path.GetFileName(folder)}\" beside the run copy.");
-            return ok;
+            var file = Path.Combine(folder, "index.json");
+            File.WriteAllText(file + ".part", index.ToJsonString());
+            File.Move(file + ".part", file, overwrite: true);
         }
 
-        private void Take(ICsiLink link, bool once)
+        /// <summary>Reads jobs from the list on one window; false when the window went away (what it held is back on the list).</summary>
+        private bool Take(ICsiLink link, bool once)
         {
             while (_work.TryDequeue(out var job))
             {
-                if (_failed.ContainsKey(job.Call)) { if (once) return; continue; }
-                try
-                {
-                    var read = Call(link, job.Call, cases[job.Case]);
-                    Keep(folder, job.Call, job.Case, read);
-                    var n = Interlocked.Increment(ref _done);
-                    say($"{job.Call} for {cases[job.Case]} ({n} of {_total}, {_watch.Elapsed.TotalMinutes:0.0} min)");
-                }
-                catch (Exception ex) when (ex is EtabsException or IOException or UnauthorizedAccessException or InvalidOperationException or TargetInvocationException or OutOfMemoryException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
-                {
-                    if (ex is OutOfMemoryException) CsiProMax.Assistant.OutOfMemory.Free();
-                    _failed.TryAdd(job.Call, $"{job.Call} for {cases[job.Case]}: {(ex as TargetInvocationException)?.InnerException?.Message ?? ex.Message}");
-                    // The window went away: it takes no more, and what it held goes back on the list.
-                    if (ex is InvalidOperationException) return;
-                }
-                if (once) return;
+                if (_stopped.TryGetValue(job.Call, out var why)) foreach (var i in job.Cases) _missing[(job.Call, i)] = "not tried: " + why;
+                else if (!Do(link, job)) return false;
+                if (once) break;
             }
+            return true;
+        }
+
+        /// <summary>
+        /// One job on one window. A job of several load cases that fails goes back on the list a load case at a time; a
+        /// load case that fails goes back once more, for another window or later, and is then named as not read; the
+        /// window going away puts the job back as it was. False only when the window went away (it takes no more).
+        /// </summary>
+        private bool Do(ICsiLink link, Job job)
+        {
+            if (Read(link, job.Call, job.Cases, out var why, out var gone)) return true;
+            if (gone) { _work.Enqueue(job); return false; }
+            if (job.Cases.Length > 1) { foreach (var i in job.Cases) _work.Enqueue(new Job(job.Call, [i], 0)); return true; }
+            if (job.Tried + 1 < Tries) { _work.Enqueue(job with { Tried = job.Tried + 1 }); return true; }
+            _missing[(job.Call, job.Cases[0])] = why!;
+            if (_inARow.AddOrUpdate(job.Call, 1, (_, k) => k + 1) >= MostFailuresInARow) _stopped.TryAdd(job.Call, why!);
+            return true;
+        }
+
+        /// <summary>Reads load cases of one call on one window, split by load case and kept. False with why when it did not.</summary>
+        private bool Read(ICsiLink link, string call, int[] at, out string? why, out bool gone)
+        {
+            why = null; gone = false;
+            var names = at.Select(i => cases[i]).ToList();
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            try
+            {
+                var read = Call(link, call, names);
+                var parts = at.Length == 1 && read.Texts.All(t => t.Name != "LoadCase") ? new Dictionary<string, Read> { [names[0]] = read } : Split(read, names);
+                foreach (var i in at) { Keep(folder, call, i, parts[cases[i]]); _missing.TryRemove((call, i), out _); }
+                _inARow[call] = 0;
+                var n = Interlocked.Add(ref _done, at.Length);
+                say($"{call} for {(names.Count == 1 ? names[0] : $"{names.Count} load cases")} ({n} of {_total}, {_watch.Elapsed.TotalMinutes:0.0} min)");
+                TraceLine($"{call} for {string.Join(", ", names)}: {watch.ElapsedMilliseconds} ms, {read.Rows} rows");
+                return true;
+            }
+            catch (Exception ex) when (ex is EtabsException or IOException or UnauthorizedAccessException or InvalidOperationException or TargetInvocationException or OutOfMemoryException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException or System.Runtime.InteropServices.COMException)
+            {
+                if (ex is OutOfMemoryException) CsiProMax.Assistant.OutOfMemory.Free();
+                why = (ex as TargetInvocationException)?.InnerException?.Message ?? ex.Message;
+                gone = ex is InvalidOperationException;
+                TraceLine($"{call} for {string.Join(", ", names)}: failed after {watch.ElapsedMilliseconds} ms: {why}");
+                return false;
+            }
+        }
+
+        private void TraceLine(string line)
+        {
+            if (trace is not { Length: > 0 } file) return;
+            try { lock (_traceLock) File.AppendAllText(file, $"{DateTime.Now:HH:mm:ss.fff} numbers {line}{Environment.NewLine}"); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* only a trace */ }
         }
     }
 
@@ -266,53 +409,169 @@ internal static class NumericResults
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException) { return false; }
     }
 
+    // ---- The files. A load case's file holds its numbers; the names of its rows (objects, elements, joints, step
+    // types) are the same for most load cases and are kept once for each call in a keys file the case files name
+    // (Ahmed's model, 2026-11-29: the names were written again for each of the 109 load cases, about 23 MB a case of shells).
+    // Files 0.4.92 to 0.4.95 wrote (names in each file, numbers as 4 bytes) are read as they are. ----
+
+    /// <summary>What a load case file written with a keys file starts with (an older file starts with its row count).</summary>
+    private const int Version2 = -2;
+
+    private static string CaseFile(string folder, string call, int caseIndex) => Path.Combine(folder, call, caseIndex.ToString(CultureInfo.InvariantCulture) + ".bin");
+
+    private static string KeysFile(string folder, string call, string id) => Path.Combine(folder, call, "keys-" + id + ".bin");
+
     /// <summary>Whether one call's results for one load case are in the folder whole (a file is written aside and then moved in).</summary>
     internal static bool Have(string folder, string call, int caseIndex)
     {
-        var f = Path.Combine(folder, call, caseIndex.ToString(CultureInfo.InvariantCulture) + ".bin");
+        var f = CaseFile(folder, call, caseIndex);
         try
         {
-            if (!File.Exists(f) || new FileInfo(f).Length < 12) return false;
+            if (!File.Exists(f) || new FileInfo(f).Length < 9) return false;
             using var r = new BinaryReader(File.OpenRead(f));
-            return r.ReadInt32() >= 0;
+            var first = r.ReadInt32();
+            if (first >= 0) return true;
+            if (first != Version2) return false;
+            r.ReadInt32(); r.ReadByte();
+            var id = r.ReadString();
+            return id.Length == 0 || File.Exists(KeysFile(folder, call, id));
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or EndOfStreamException) { return false; }
     }
 
-    /// <summary>One call's results for one load case, to the folder: texts as they are, numbers as 4-byte floats.</summary>
+    /// <summary>
+    /// Whether a load case file is whole and written the way this version writes it (numbers in the bytes it keeps them
+    /// in), so a run keeps it. A file 0.4.92 to 0.4.95 wrote has its numbers in 4 bytes and is read again (Ahmed
+    /// 2026-12-02 chose the program's own 8-byte numbers everywhere); the Engine still shows it until then.
+    /// </summary>
+    internal static bool Current(string folder, string call, int caseIndex)
+    {
+        if (!Have(folder, call, caseIndex)) return false;
+        try
+        {
+            using var r = new BinaryReader(File.OpenRead(CaseFile(folder, call, caseIndex)));
+            if (r.ReadInt32() != Version2) return false;
+            r.ReadInt32();
+            return r.ReadByte() == Width(call);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or EndOfStreamException) { return false; }
+    }
+
+    private static int Width(string call) => IsShell(call) && ShellBytes == 4 ? 4 : 8;
+
+    /// <summary>One call's results for one load case, to the folder: names once in a keys file, numbers in the case file.</summary>
     internal static void Keep(string folder, string call, int caseIndex, Read read)
     {
         var dir = Path.Combine(folder, call);
         Directory.CreateDirectory(dir);
-        var file = Path.Combine(dir, caseIndex.ToString(CultureInfo.InvariantCulture) + ".bin");
-        var aside = file + ".part";
-        using (var w = new BinaryWriter(File.Create(aside)))
-            Write(w, read);
-        File.Move(aside, file, overwrite: true);
+        // The load case's own name is not kept: the file is the load case's.
+        var keys = read.Texts.Where(t => t.Name != "LoadCase").ToList();
+        var id = "";
+        if (keys.Count > 0)
+        {
+            id = KeysId(keys, read.Rows);
+            var kf = KeysFile(folder, call, id);
+            if (!File.Exists(kf))
+            {
+                var aside = kf + "." + Environment.CurrentManagedThreadId.ToString(CultureInfo.InvariantCulture) + ".part";
+                using (var w = new BinaryWriter(File.Create(aside), Encoding.UTF8))
+                {
+                    w.Write(read.Rows);
+                    w.Write(keys.Count);
+                    foreach (var (name, values) in keys)
+                    {
+                        w.Write(name);
+                        for (var i = 0; i < read.Rows; i++) w.Write(i < values.Length ? values[i] ?? "" : "");
+                    }
+                }
+                try { File.Move(aside, kf, overwrite: false); }
+                catch (IOException) when (File.Exists(kf)) { File.Delete(aside); } // another window wrote the same names first
+            }
+        }
+        var file = CaseFile(folder, call, caseIndex);
+        var part = file + ".part";
+        var width = Width(call);
+        using (var w = new BinaryWriter(File.Create(part), Encoding.UTF8))
+        {
+            w.Write(Version2);
+            w.Write(read.Rows);
+            w.Write((byte)width);
+            w.Write(id);
+            w.Write(read.Numbers.Count);
+            foreach (var (name, values) in read.Numbers)
+            {
+                w.Write(name);
+                for (var i = 0; i < read.Rows; i++)
+                {
+                    var v = i < values.Length ? values[i] : 0;
+                    if (width == 4) w.Write((float)v); else w.Write(v);
+                }
+            }
+        }
+        File.Move(part, file, overwrite: true);
     }
 
-    private static void Write(BinaryWriter w, Read read)
+    /// <summary>The same names in the same order give the same keys file.</summary>
+    private static string KeysId(List<(string Name, string[] Values)> keys, int rows)
     {
-        w.Write(read.Rows);
-        w.Write(read.Texts.Count);
-        foreach (var (name, values) in read.Texts)
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var buffer = new byte[256];
+        void Add(string s)
         {
-            w.Write(name);
-            for (var i = 0; i < read.Rows; i++) w.Write(i < values.Length ? values[i] ?? "" : "");
+            var n = Encoding.UTF8.GetMaxByteCount(s.Length) + 1;
+            if (buffer.Length < n) buffer = new byte[n * 2];
+            var k = Encoding.UTF8.GetBytes(s, 0, s.Length, buffer, 0);
+            buffer[k] = 0;
+            hash.AppendData(buffer, 0, k + 1);
         }
-        w.Write(read.Numbers.Count);
-        foreach (var (name, values) in read.Numbers)
+        Add(rows.ToString(CultureInfo.InvariantCulture));
+        foreach (var (name, values) in keys)
         {
-            w.Write(name);
-            for (var i = 0; i < read.Rows; i++) w.Write(i < values.Length ? (float)values[i] : 0f);
+            Add(name);
+            for (var i = 0; i < rows; i++) Add(i < values.Length ? values[i] ?? "" : "");
         }
+        return Convert.ToHexString(hash.GetHashAndReset())[..16].ToLowerInvariant();
     }
 
     /// <summary>One call's results for one load case, from the folder.</summary>
     internal static Read Load(string folder, string call, int caseIndex)
     {
-        using var r = new BinaryReader(File.OpenRead(Path.Combine(folder, call, caseIndex.ToString(CultureInfo.InvariantCulture) + ".bin")));
+        using var r = new BinaryReader(File.OpenRead(CaseFile(folder, call, caseIndex)), Encoding.UTF8);
+        var first = r.ReadInt32();
+        if (first >= 0) return LoadOld(r, first);
+        if (first != Version2) throw new IOException($"{call} {caseIndex}.bin is not a results file this version reads.");
         var read = new Read { Rows = r.ReadInt32() };
+        var width = r.ReadByte();
+        read.Width = width;
+        var id = r.ReadString();
+        if (id.Length > 0)
+        {
+            using var k = new BinaryReader(File.OpenRead(KeysFile(folder, call, id)), Encoding.UTF8);
+            var rows = k.ReadInt32();
+            var count = k.ReadInt32();
+            for (var j = 0; j < count; j++)
+            {
+                var name = k.ReadString();
+                var v = new string[rows];
+                for (var i = 0; i < rows; i++) v[i] = k.ReadString();
+                read.Texts.Add((name, v));
+            }
+        }
+        var numbers = r.ReadInt32();
+        for (var j = 0; j < numbers; j++)
+        {
+            var name = r.ReadString();
+            var v = new double[read.Rows];
+            for (var i = 0; i < read.Rows; i++) v[i] = width == 4 ? r.ReadSingle() : r.ReadDouble();
+            read.Numbers.Add((name, v));
+        }
+        return read;
+    }
+
+    /// <summary>A file 0.4.92 to 0.4.95 wrote: its names, then its numbers as 4-byte floats.</summary>
+    private static Read LoadOld(BinaryReader r, int rows)
+    {
+        var read = new Read { Rows = rows, Width = 4 };
         var texts = r.ReadInt32();
         for (var k = 0; k < texts; k++)
         {
@@ -332,7 +591,7 @@ internal static class NumericResults
         return read;
     }
 
-    /// <summary>What the folder holds: its stamp, load cases and calls; null when there is no finished folder.</summary>
+    /// <summary>What the folder holds: its stamp, load cases and calls; null when there is no folder being read or read.</summary>
     internal static (string Stamp, List<string> Cases, HashSet<string> Calls)? Index(string folder)
     {
         try
@@ -346,29 +605,48 @@ internal static class NumericResults
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException or NullReferenceException) { return null; }
     }
 
+    /// <summary>Whether the run that reads the folder has finished it (a folder written before 0.4.96 is finished when it has an index).</summary>
+    internal static bool Complete(string folder)
+    {
+        try { return JsonNode.Parse(File.ReadAllText(Path.Combine(folder, "index.json")))?["complete"] is not JsonValue v || v.GetValue<bool>(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException or FormatException) { return false; }
+    }
+
     /// <summary>
     /// The tables asked for, for the load cases asked, from the folder, in the shape the Viewer reads (fields and rows,
     /// the program's field names). One table per call: the beam, column and brace forces come as one table of frame forces.
-    /// Null when the folder does not have them all (then nothing is read from it).
+    /// A load case not in the folder yet (or not read) is said in the notes and left out of <paramref name="served"/>.
+    /// Null when the folder is not of this analysis or does not have every table asked (then nothing is read from it).
     /// </summary>
-    internal static JsonObject? Tables(string folder, string stamp, IReadOnlyList<string> names, IReadOnlyList<string> cases, List<string> notes)
+    internal static JsonObject? Tables(string folder, string stamp, IReadOnlyList<string> names, IReadOnlyList<string> cases, List<string> notes, List<string>? served = null)
     {
         if (Index(folder) is not { } index || index.Stamp != stamp) return null;
         var byCall = names.GroupBy(n => CallFor(n) ?? "").ToList();
         if (byCall.Any(g => g.Key.Length == 0 || !index.Calls.Contains(g.Key))) return null;
+        var complete = Complete(folder);
         var tables = new JsonObject();
+        var given = new HashSet<string>(StringComparer.Ordinal);
         foreach (var g in byCall)
         {
             var name = g.Count() == 1 ? g.First() : g.Key == "FrameForce" ? "Element Forces - Frames" : g.First();
             JsonArray? fields = null;
             var rows = new JsonArray();
+            var got = 0;
             foreach (var c in cases)
             {
                 var at = index.Cases.IndexOf(c);
                 if (at < 0) { notes.Add($"{c} is not a load case: joint and member results are read for the load cases only (Ahmed 2026-11-29: the combinations are built from them later)."); continue; }
+                if (!Have(folder, g.Key, at))
+                {
+                    notes.Add(complete ? $"{name} for {c} could not be read from the program in the run (the run report says why)." : $"{name} for {c} is still being read; shown when it is in.");
+                    continue;
+                }
                 var read = Load(folder, g.Key, at);
+                got++;
                 var keys = read.Texts.Where(t => t.Name != "LoadCase").ToList();
-                var nums = read.Numbers.Where(n => n.Name != "StepNum").ToList();
+                // The step number is kept where there are steps: a modal case's modes, a spectrum's or envelope's max and min.
+                var steps = keys.Any(k => k.Name == "StepType");
+                var nums = read.Numbers.Where(n => steps || n.Name != "StepNum").ToList();
                 fields ??= new JsonArray([.. keys.Select(k => (JsonNode)Names.GetValueOrDefault(k.Name, k.Name)), (JsonNode)"OutputCase", .. nums.Select(n => (JsonNode)Names.GetValueOrDefault(n.Name, n.Name))]);
                 var obj = keys.FindIndex(k => k.Name == "Obj");
                 var elm = keys.FindIndex(k => k.Name == "Elm");
@@ -383,12 +661,15 @@ internal static class NumericResults
                         row.Add((JsonNode)v);
                     }
                     row.Add((JsonNode)c);
-                    foreach (var n in nums) row.Add((JsonNode)n.Values[i].ToString("G6", CultureInfo.InvariantCulture));
+                    foreach (var n in nums) row.Add((JsonNode)n.Values[i].ToString(n.Name == "StepNum" ? "G" : read.Width == 4 ? "G7" : "G10", CultureInfo.InvariantCulture));
                     rows.Add(row);
                 }
+                given.Add(c);
             }
             tables[name] = new JsonObject { ["name"] = name, ["fields"] = fields ?? [], ["rows"] = rows };
         }
+        // A load case counts as given only when every table asked has it.
+        served?.AddRange(cases.Where(c => given.Contains(c) && byCall.All(g => index.Cases.IndexOf(c) is var at && at >= 0 && Have(folder, g.Key, at))));
         return tables;
     }
 }

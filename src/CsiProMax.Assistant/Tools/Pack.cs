@@ -309,7 +309,7 @@ public static class Pack
         timing.Step("drawing");
 
         var known = withTables ? e.Tables() : [];
-        // Tables an Engine run leaves out for now (NumericResults.LeftOut), named in the notes.
+        // Tables a caller leaves out (leaveOut), named in the notes.
         if (leaveOut is not null && known.Where(t => !t.Empty && leaveOut(t)).Select(t => t.Name).Distinct().ToList() is { Count: > 0 } out1)
         {
             known = known.Where(t => !leaveOut(t)).ToList();
