@@ -99,38 +99,13 @@ public static class CaseTools
 
     // ---- functions ----
 
-    private static JsonNode DefineFunction(JsonElement a, ICsiLink e)
+    /// <summary>
+    /// A function's points from the arguments, every way but a code: the points given (periodic: one cycle, repeated),
+    /// or a wave (sine, cosine, ramp, sawtooth, triangular). The Modeler's define_function and the live programs' own
+    /// (FunctionTools) build them the same.
+    /// </summary>
+    internal static List<(double, double)> Points(JsonElement a, string kind, string from)
     {
-        var link = Offline(e);
-        var name = a.Need("name").Trim();
-        var kind = a.Need("kind").ToLowerInvariant();
-        var from = a.Text("from", "points").ToLowerInvariant();
-        if (kind is not ("spectrum" or "history" or "psd" or "steady")) throw new ToolInputException("kind is spectrum, history, psd or steady.");
-        // SAP2000's own table for the function (its code or type and every parameter, written back to the .s2k as they are).
-        var sapTable = a.Text("sap_table").Trim();
-        if (sapTable.Length > 0)
-        {
-            sapTable = SapFunctions.Table(sapTable) ?? throw new ToolInputException($"There is no SAP2000 function table '{sapTable}'.");
-            if (SapFunctions.KindOf(sapTable) != kind) throw new ToolInputException($"The table \"{sapTable}\" is for {SapFunctions.KindOf(sapTable)} functions, not {kind}.");
-        }
-        else if (kind is "psd" or "steady") throw new ToolInputException("A power spectral density or steady state function is SAP2000's own: give its sap_table.");
-        var sapValues = new Dictionary<string, string>(StringComparer.Ordinal);
-        if (a.TryGetProperty("sap_values", out var sv) && sv.ValueKind == JsonValueKind.Object)
-            foreach (var x in sv.EnumerateObject()) sapValues[x.Name] = x.Value.ValueKind == JsonValueKind.String ? x.Value.GetString() ?? "" : x.Value.GetRawText();
-        // ETABS's own table for the function (its code or type and every parameter, put into ETABS through its tables).
-        var etabsTable = a.Text("etabs_table").Trim();
-        if (etabsTable.Length > 0)
-        {
-            etabsTable = EtabsFunctions.Table(etabsTable) ?? throw new ToolInputException($"There is no ETABS function table '{etabsTable}'."); // ETABS itself
-            if (EtabsFunctions.KindOf(etabsTable) != kind) throw new ToolInputException($"The table \"{etabsTable}\" is for {EtabsFunctions.KindOf(etabsTable)} functions, not {kind}.");
-            if (kind is "psd" or "steady") throw new ToolInputException("The Engine's ETABS forms make response spectrum and time history functions."); // ETABS itself
-        }
-        var etabsValues = new Dictionary<string, string>(StringComparer.Ordinal);
-        if (a.TryGetProperty("etabs_values", out var ev) && ev.ValueKind == JsonValueKind.Object)
-            foreach (var x in ev.EnumerateObject()) etabsValues[x.Name] = x.Value.ValueKind == JsonValueKind.String ? x.Value.GetString() ?? "" : x.Value.GetRawText();
-        if (etabsTable.Length > 0 && etabsValues.Keys.FirstOrDefault(k => !EtabsFunctions.Tables[etabsTable].Contains(k, StringComparer.Ordinal) || k == "Name" || k == EtabsFunctions.PointFields(etabsTable).X || k == EtabsFunctions.PointFields(etabsTable).Y) is { } badField)
-            throw new ToolInputException($"The table \"{etabsTable}\" has no field \"{badField}\" to set (its fields: {string.Join(", ", EtabsFunctions.Tables[etabsTable])}).");
-        if (kind is "psd" or "steady" && from is not ("points" or "file")) throw new ToolInputException("A power spectral density or steady state function is from points or a file.");
         List<(double, double)> points;
         if (from is "points" or "periodic" or "file")
         {
@@ -142,14 +117,6 @@ public static class CaseTools
                     if (n.Length != 2) throw new ToolInputException("Each point is [x, y].");
                     points.Add((n[0], n[1]));
                 }
-        }
-        else if (from == "code")
-        {
-            if (kind != "spectrum") throw new ToolInputException("A code gives a spectrum: use kind spectrum.");
-            var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            if (a.TryGetProperty("values", out var v) && v.ValueKind == JsonValueKind.Object)
-                foreach (var x in v.EnumerateObject()) values[x.Name] = x.Value.ValueKind == JsonValueKind.String ? x.Value.GetString() ?? "" : x.Value.GetRawText();
-            points = Core(() => LateralLoads.SpectrumPoints(a.Need("code"), values, a.Number("last_period", 8)));
         }
         else if (from is not ("sine" or "cosine" or "ramp" or "sawtooth" or "triangular"))
             throw new ToolInputException($"There is no function type '{from}'.");
@@ -201,6 +168,51 @@ public static class CaseTools
             points = [.. one];
             for (var c = 1; c < (int)Math.Round(cycles); c++) points.AddRange(one.Skip(1).Select(p => (Math.Round(c * span + p.Item1, 9), p.Item2)));
         }
+        return points;
+    }
+
+    private static JsonNode DefineFunction(JsonElement a, ICsiLink e)
+    {
+        var link = Offline(e);
+        var name = a.Need("name").Trim();
+        var kind = a.Need("kind").ToLowerInvariant();
+        var from = a.Text("from", "points").ToLowerInvariant();
+        if (kind is not ("spectrum" or "history" or "psd" or "steady")) throw new ToolInputException("kind is spectrum, history, psd or steady.");
+        // SAP2000's own table for the function (its code or type and every parameter, written back to the .s2k as they are).
+        var sapTable = a.Text("sap_table").Trim();
+        if (sapTable.Length > 0)
+        {
+            sapTable = SapFunctions.Table(sapTable) ?? throw new ToolInputException($"There is no SAP2000 function table '{sapTable}'.");
+            if (SapFunctions.KindOf(sapTable) != kind) throw new ToolInputException($"The table \"{sapTable}\" is for {SapFunctions.KindOf(sapTable)} functions, not {kind}.");
+        }
+        else if (kind is "psd" or "steady") throw new ToolInputException("A power spectral density or steady state function is SAP2000's own: give its sap_table.");
+        var sapValues = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (a.TryGetProperty("sap_values", out var sv) && sv.ValueKind == JsonValueKind.Object)
+            foreach (var x in sv.EnumerateObject()) sapValues[x.Name] = x.Value.ValueKind == JsonValueKind.String ? x.Value.GetString() ?? "" : x.Value.GetRawText();
+        // ETABS's own table for the function (its code or type and every parameter, put into ETABS through its tables).
+        var etabsTable = a.Text("etabs_table").Trim();
+        if (etabsTable.Length > 0)
+        {
+            etabsTable = EtabsFunctions.Table(etabsTable) ?? throw new ToolInputException($"There is no ETABS function table '{etabsTable}'."); // ETABS itself
+            if (EtabsFunctions.KindOf(etabsTable) != kind) throw new ToolInputException($"The table \"{etabsTable}\" is for {EtabsFunctions.KindOf(etabsTable)} functions, not {kind}.");
+            if (kind is "psd" or "steady") throw new ToolInputException("The Engine's ETABS forms make response spectrum and time history functions."); // ETABS itself
+        }
+        var etabsValues = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (a.TryGetProperty("etabs_values", out var ev) && ev.ValueKind == JsonValueKind.Object)
+            foreach (var x in ev.EnumerateObject()) etabsValues[x.Name] = x.Value.ValueKind == JsonValueKind.String ? x.Value.GetString() ?? "" : x.Value.GetRawText();
+        if (etabsTable.Length > 0 && etabsValues.Keys.FirstOrDefault(k => !EtabsFunctions.Tables[etabsTable].Contains(k, StringComparer.Ordinal) || k == "Name" || k == EtabsFunctions.PointFields(etabsTable).X || k == EtabsFunctions.PointFields(etabsTable).Y) is { } badField)
+            throw new ToolInputException($"The table \"{etabsTable}\" has no field \"{badField}\" to set (its fields: {string.Join(", ", EtabsFunctions.Tables[etabsTable])}).");
+        if (kind is "psd" or "steady" && from is not ("points" or "file")) throw new ToolInputException("A power spectral density or steady state function is from points or a file.");
+        List<(double, double)> points;
+        if (from == "code")
+        {
+            if (kind != "spectrum") throw new ToolInputException("A code gives a spectrum: use kind spectrum.");
+            var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (a.TryGetProperty("values", out var v) && v.ValueKind == JsonValueKind.Object)
+                foreach (var x in v.EnumerateObject()) values[x.Name] = x.Value.ValueKind == JsonValueKind.String ? x.Value.GetString() ?? "" : x.Value.GetRawText();
+            points = Core(() => LateralLoads.SpectrumPoints(a.Need("code"), values, a.Number("last_period", 8)));
+        }
+        else points = Points(a, kind, from);
         if (a.Flag("preview"))
         {
             if (points.Count == 0) throw new ToolInputException("The function has no points.");

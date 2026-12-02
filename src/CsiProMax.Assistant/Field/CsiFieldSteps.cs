@@ -434,6 +434,17 @@ public static class CsiFieldSteps
             T("delete_joints", $$"""{"joints":{{List(loose.Count > 0 ? loose : ["no such joint"])}}}""", _ => FieldContext.Expect(!link.Points().Any(p => Math.Abs(p.X - 60) < 1e-4 || Math.Abs(p.X - 63) < 1e-4), "a test joint is still in the model"), "tool delete_joints takes the test joints out");
         }
 
+        // ---- Define > Functions on the live model (Ahmed 2026-12-02: in SAP2000 there was no function tool) ----
+        T(FunctionTools.Name, """{"name":"CPM-FN-RS","kind":"spectrum","points":[[0,0.2],[0.5,0.5],[2,0.15]],"damping":0.05}""", a =>
+            FieldContext.Expect(Int(a["points"]) == 3, "three points were given; read back: " + a.ToJsonString()), "tool define_function, a spectrum of user points");
+        T(FunctionTools.Name, """{"name":"CPM-FN-TH","kind":"history","from":"sine","period":0.5,"cycles":2,"steps_per_cycle":8}""", a =>
+            FieldContext.Expect(Int(a["points"]) == 17, "2 cycles of 8 steps are 17 points; read back: " + a.ToJsonString()), "tool define_function, a sine as user points");
+        var historyTypes = T(FunctionTools.Name, """{"kind":"history","preview":true}""", a =>
+            FieldContext.Expect(a["types"] is JsonArray, "the program's own time history types were expected: " + a.ToJsonString()), "tool define_function lists the program's own time history types");
+        if (historyTypes?["types"] is JsonArray th && th.Any(t => t?.ToString() == "Sine"))
+            T(FunctionTools.Name, """{"name":"CPM-FN-SINE","kind":"history","type":"Sine","values":{"Period":0.5,"Steps":8,"Cycles":2,"Amp":1}}""", a =>
+                FieldContext.Expect(Int(a["points"]) == 17, "the program's own sine of 2 cycles of 8 steps should have 17 points: " + a.ToJsonString()), "tool define_function, the program's own Sine");
+
         // ---- lateral loads, a second analysis, results through the API, the spectrum's scaling ----
         var analysed = false;
         if (offered.Contains("add_seismic_load"))

@@ -219,6 +219,39 @@ static class CsiToolsTests
             Equal("U1,U2", string.Join(",", api.RsLoads["CPM-RS"].Loads), "both directions");
         });
 
+        yield return ("CSI tools: define_function on a live model, the program's own Eurocode 8 2004 spectrum and sine, or user points (Ahmed 2026-12-02, SAP2000)", () =>
+        {
+            foreach (var program in new[] { CsiProgram.Sap2000, CsiProgram.Etabs, CsiProgram.Safe })
+                Check(ProgramTools.Chat(program).Any(t => t.Name == FunctionTools.Name), $"{program.Name} has define_function");
+            var (link, api, _) = Model(CsiProgram.Sap2000);
+            var types = Run(CsiProgram.Sap2000, "define_function", """{"kind":"spectrum","preview":true}""", link)["types"]!.AsArray().Select(t => t!.GetValue<string>()).ToList();
+            Check(types.Contains("Eurocode82004") && types.Contains("EuroCode8") && !types.Contains("User"), "the program's own spectrum types, by its calls: " + string.Join(", ", types));
+            Check(api.Log.Count == 0, "a preview changes nothing");
+            var parameters = Run(CsiProgram.Sap2000, "define_function", """{"kind":"spectrum","type":"Eurocode82004","preview":true}""", link);
+            Equal("Func.FuncRS.SetEurocode82004_1", parameters["call"]!.GetValue<string>(), "the newest overload");
+            try { Run(CsiProgram.Sap2000, "define_function", """{"name":"EC8","kind":"spectrum","code":"Eurocode 8","values":{"Ag":0.25}}""", link); throw new Exception("no error"); }
+            catch (ToolInputException ex) { Check(ex.Message.Contains("EuroCode8 or Eurocode82004"), "'Eurocode 8' could be the 1998 or the 2004 code: " + ex.Message); }
+            try { Run(CsiProgram.Sap2000, "define_function", """{"name":"EC8","kind":"spectrum","code":"Eurocode82004","values":{"Ag":0.25,"q":2.1}}""", link); throw new Exception("no error"); }
+            catch (ToolInputException ex) { Check(ex.Message.Contains("EURO2004GroundType") && !ex.Message.Contains("DampRatio,") && api.Log.Count == 0, "nothing of a code is filled in by default: " + ex.Message); }
+            try { Run(CsiProgram.Sap2000, "define_function", """{"name":"EC8","kind":"spectrum","code":"Eurocode82004","values":{"Country":1,"Direction":1,"SpectrumType":1,"GroundType":2.5,"Ag":0.25,"S":1.15,"AvgOverAg":0,"Tb":0.2,"Tc":0.6,"Td":2,"Beta":0.2,"q":2.1}}""", link); throw new Exception("no error"); }
+            catch (ToolInputException ex) { Check(ex.Message.Contains("whole number"), "a choice is a whole number: " + ex.Message); }
+            var ec8 = Run(CsiProgram.Sap2000, "define_function", """{"name":"EC8","kind":"spectrum","code":"eurocode 8 2004","values":{"Country":1,"Direction":1,"SpectrumType":1,"GroundType":3,"Ag":0.25,"S":1.15,"AvgOverAg":0,"Tb":0.2,"Tc":0.6,"Td":2,"Beta":0.2,"q":2.1}}""", link);
+            Equal("EC8 2004 EC8 country 1 ground 3 ag 0.25 q 2.1 damp 0.05", api.Log.Last(), "SAP2000's own call, each value where it belongs (Ag is not AvgOverAg), damping at its default");
+            Check(ec8["note"]!.GetValue<string>().Contains("default") && ec8["points"]!.GetValue<int>() == 2 && ec8["read_back"]?["EURO2004q"]?.GetValue<double>() == 2.1, "read back, the default named: " + ec8.ToJsonString());
+            var sine = Run(CsiProgram.Sap2000, "define_function", """{"name":"SIN","kind":"history","type":"Sine","values":{"Period":0.5,"Steps":8,"Cycles":2,"Amp":1}}""", link);
+            Equal(17, sine["points"]!.GetValue<int>(), "the program's own sine, 2 cycles of 8 steps");
+            var user = Run(CsiProgram.Sap2000, "define_function", """{"name":"RS1","kind":"spectrum","points":[[0,0.2],[0.5,0.5],[2,0.15]],"damping":0.04}""", link);
+            Check(user["points"]!.GetValue<int>() == 3 && api.Functions["RS1"][1] == 0.5, "user points: " + user.ToJsonString());
+            var th = Run(CsiProgram.Sap2000, "define_function", """{"name":"TH2","was":"SIN","kind":"history","from":"ramp","ramp_time":1,"max_time":3,"amplitude":2}""", link);
+            Check(!api.Functions.ContainsKey("SIN") && api.Functions["TH2"].SequenceEqual(new[] { 0.0, 2, 2 }) && th["points"]!.GetValue<int>() == 3, "renamed, then the ramp as user points: " + th.ToJsonString());
+            try { Run(CsiProgram.Sap2000, "define_function", """{"name":"BAD","kind":"spectrum","points":[[1,1],[0.5,1]]}""", link); throw new Exception("no error"); }
+            catch (ToolInputException ex) { Check(ex.Message.Contains("must go up"), ex.Message); }
+            // ETABS 23 has no FuncRS.SetUser: user points go through its User Defined table, as add_response_spectrum's do.
+            var (elink, eapi, _) = Model(CsiProgram.Etabs);
+            var etabsUser = Run(CsiProgram.Etabs, "define_function", """{"name":"RS2","kind":"spectrum","points":[[0,0.2],[1,0.4]]}""", elink);
+            Check(eapi.Functions["RS2"].Length == 2, "ETABS's spectrum by its table: " + etabsUser.ToJsonString());
+        });
+
         yield return ("CSI tools: the response spectrum is scaled up to the ELF base shear, and left when it reaches it", () =>
         {
             var (link, api, inner) = Model(CsiProgram.Etabs);
@@ -578,6 +611,8 @@ public sealed class FakeApi
 {
     public List<string> Log { get; } = [];
     public Dictionary<string, double[]> Functions { get; } = [];
+    public Dictionary<string, double[]> FunctionTimes { get; } = [];
+    public Dictionary<string, (int Ground, double Ag, double Q)> Ec8 { get; } = [];
     public Dictionary<string, (string[] Loads, string[] Funcs, double[] Sf)> RsLoads { get; } = [];
     public Dictionary<string, double[]> Shear { get; } = [];
     public Dictionary<string, string> AreaDiaphragm { get; } = [];
@@ -779,12 +814,49 @@ public sealed class FakeApi
     public sealed class FuncApi(FakeApi o)
     {
         public RsFuncApi FuncRS { get; } = new(o);
+        public ThFuncApi FuncTH { get; } = new(o);
         public int GetNameList(ref int NumberNames, ref string[] MyName) { MyName = o.Functions.Keys.ToArray(); NumberNames = MyName.Length; return 0; }
+        public int GetValues(string Name, ref int NumberItems, ref double[] MyTime, ref double[] Value)
+        {
+            if (!o.Functions.TryGetValue(Name, out var v)) return 1;
+            MyTime = o.FunctionTimes.TryGetValue(Name, out var t) ? t : v.Select((_, i) => (double)i).ToArray(); Value = v; NumberItems = v.Length; return 0;
+        }
+        public int ChangeName(string Name, string NewName)
+        {
+            if (!o.Functions.Remove(Name, out var v)) return 1;
+            o.Functions[NewName] = v; if (o.FunctionTimes.Remove(Name, out var t)) o.FunctionTimes[NewName] = t; o.Log.Add($"function {Name} renamed {NewName}"); return 0;
+        }
     }
 
     public sealed class RsFuncApi(FakeApi o)
     {
-        public int SetUser(string Name, int NumberItems, ref double[] Period, ref double[] Value, double DampRatio) { o.Functions[Name] = Value; return 0; }
+        public int SetUser(string Name, int NumberItems, ref double[] Period, ref double[] Value, double DampRatio) { o.Functions[Name] = Value; o.FunctionTimes[Name] = Period; return 0; }
+        // SAP2000 26.3's Eurocode 8 calls, as describe_api read them on Ahmed's PC (2026-12-02): the older code and the 2004 one.
+        public int SetEuroCode8(string Name, double EuroCode8Ag, int EuroCode8S, double EuroCode8N, double DampRatio) { o.Log.Add($"EC8 {Name} ag {EuroCode8Ag}"); o.Functions[Name] = [EuroCode8Ag]; return 0; }
+        public int SetEurocode82004(string Name, int EURO2004Country, double EURO2004Ag, double DampRatio) { o.Log.Add("old overload"); return 1; }
+        public int SetEurocode82004_1(string Name, int EURO2004Country, int EURO2004Direction, int EURO2004SpectrumType, int EURO2004GroundType, double EURO2004Ag, double EURO2004S, double EURO2004AvgOverAg, double EURO2004Tb, double EURO2004Tc, double EURO2004Td, double EURO2004Beta, double EURO2004q, double DampRatio)
+        {
+            o.Log.Add($"EC8 2004 {Name} country {EURO2004Country} ground {EURO2004GroundType} ag {EURO2004Ag} q {EURO2004q} damp {DampRatio}");
+            o.Ec8[Name] = (EURO2004GroundType, EURO2004Ag, EURO2004q);
+            o.Functions[Name] = [EURO2004Ag * EURO2004S / EURO2004q * 2.5, EURO2004Ag * EURO2004S / EURO2004q * 2.5]; o.FunctionTimes[Name] = [0.2, 0.6]; return 0;
+        }
+        public int GetEurocode82004_1(string Name, ref int EURO2004Country, ref int EURO2004GroundType, ref double EURO2004Ag, ref double EURO2004q)
+        {
+            if (!o.Ec8.TryGetValue(Name, out var v)) return 1;
+            EURO2004Country = 1; (EURO2004GroundType, EURO2004Ag, EURO2004q) = v; return 0;
+        }
+    }
+
+    public sealed class ThFuncApi(FakeApi o)
+    {
+        public int SetUser(string Name, int NumberItems, ref double[] MyTime, ref double[] Value) { o.Functions[Name] = Value; o.FunctionTimes[Name] = MyTime; return 0; }
+        public int SetSine(string Name, double SinePeriod, int SineSteps, double SineCycles, double SineAmp)
+        {
+            var n = (int)Math.Round(SineSteps * SineCycles);
+            o.FunctionTimes[Name] = Enumerable.Range(0, n + 1).Select(i => i * SinePeriod / SineSteps).ToArray();
+            o.Functions[Name] = o.FunctionTimes[Name].Select(t => SineAmp * Math.Sin(2 * Math.PI * t / SinePeriod)).ToArray();
+            return 0;
+        }
     }
 
     public sealed class MassApi(FakeApi o)
