@@ -324,7 +324,14 @@ public static class Combos
     // their combinations built here. Ahmed's model, 2026-11-29: "Diaphragm Forces" with its 497 combinations ran 2 h 27 min
     // and failed, "Story Forces" took 111 s and "Base Reactions" 54 s; the program's time goes into the combinations. ----
 
-    private static readonly HashSet<string> SumTables = new(StringComparer.Ordinal) { "storyforces", "basereactions", "diaphragmforces", "pierforces", "spandrelforces" };
+    // SAFE's and the slab tables (strip forces, soil pressures) and section cuts are sums too, and are read the same way in
+    // ETABS, SAP2000 and SAFE (gap list 2026-12-02: SAFE's strip and slab forces were still read with the program working
+    // out every combination, which stalls as Diaphragm Forces did).
+    private static readonly HashSet<string> SumTables = new(StringComparer.Ordinal)
+    {
+        "storyforces", "basereactions", "diaphragmforces", "pierforces", "spandrelforces",
+        "stripforces", "soilpressures", "sectioncutforcesanalysis", "sectioncutforcesdesign",
+    };
 
     /// <summary>A results table whose values are sums over the load cases' results, so its combinations add up as the joints' do.</summary>
     internal static bool IsSumTable(string name) => SumTables.Contains(ResultTools.Norm(name));
@@ -333,9 +340,21 @@ public static class Combos
     private static readonly HashSet<string> KeyFields = new(StringComparer.OrdinalIgnoreCase)
     {
         "Story", "Pier", "Spandrel", "Diaphragm", "Location", "Label", "Name", "X", "Y", "Z", "GlobalX", "GlobalY", "GlobalZ",
+        // Strip forces: the strip, the station along it and the width of its cut; soil pressures: the shell joint it is at;
+        // section cuts: the cut and its axes (SAP2000's DirCos fields, the same in every load case).
+        "StripObject", "Strip", "Station", "CutWidth", "SpanID", "SectionCut", "AreaObject", "UniqueName", "ShellElm", "Joint", "Point",
     };
 
-    private static readonly HashSet<string> CaseFields = new(StringComparer.OrdinalIgnoreCase) { "OutputCase", "Output Case", "CaseType", "Case Type", "StepType", "Step Type", "StepNum", "Step Num", "StepNumber" };
+    /// <summary>A field the same in every load case, named by its start (SAP2000's section cut axes "DirCos1X" ...).</summary>
+    private static bool IsKeyField(string f) => KeyFields.Contains(f) || f.StartsWith("DirCos", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// A field that is not a sum of the load cases' values: where a resultant acts (SAP2000's Base Reactions
+    /// "XCentroidFX" ...). A combination built here leaves it blank, said in the notes, and the check does not compare it.
+    /// </summary>
+    internal static bool NotASum(string f) => f.Contains("Centroid", StringComparison.OrdinalIgnoreCase);
+
+    private static readonly HashSet<string> CaseFields = new(StringComparer.OrdinalIgnoreCase) { "OutputCase", "Output Case", "CaseType", "Case Type", "StepType", "Step Type", "StepNum", "Step Num", "StepNumber", "StepLabel", "Step Label" };
 
     /// <summary>
     /// A sum table read for the load cases, with the combinations asked built from them and added as the program would
@@ -351,8 +370,8 @@ public static class Combos
         var st = Col("StepType", "Step Type");
         if (oc < 0 || combos.Count == 0) return cases;
         static bool Num(string v) => v.Length == 0 || double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out _);
-        var values = Enumerable.Range(0, f.Count).Where(i => !CaseFields.Contains(f[i]) && !KeyFields.Contains(f[i]) && cases.Rows.All(r => i >= r.Length || Num(r[i]))).ToList();
-        var keys = Enumerable.Range(0, f.Count).Where(i => !CaseFields.Contains(f[i]) && !values.Contains(i)).ToList();
+        var values = Enumerable.Range(0, f.Count).Where(i => !CaseFields.Contains(f[i]) && !IsKeyField(f[i]) && !NotASum(f[i]) && cases.Rows.All(r => i >= r.Length || Num(r[i]))).ToList();
+        var keys = Enumerable.Range(0, f.Count).Where(i => !CaseFields.Contains(f[i]) && !NotASum(f[i]) && !values.Contains(i)).ToList();
         var byCase = cases.Rows.GroupBy(r => r[oc]).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
         NumericResults.Read Load(string c)
         {
@@ -384,6 +403,8 @@ public static class Combos
             }
         }
         if (notBuilt.Count > 0) notes.Add($"'{table}': {notBuilt.Count} combinations not built from the load cases: {string.Join("; ", notBuilt.Take(4))}{(notBuilt.Count > 4 ? "; ..." : "")}.");
+        if (f.Where(NotASum).ToList() is { Count: > 0 } blank && combos.Count > notBuilt.Count)
+            notes.Add($"'{table}': {string.Join(", ", blank)} are where a resultant acts, not sums of the load cases, so they are left blank in the combinations built here; the load cases have them as the program gives them.");
         return new TableData(f, all);
     }
 
@@ -419,8 +440,8 @@ public static class Combos
     {
         static bool Num(string v) => double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out _);
         var tf = theirs.Fields;
-        var values = tf.Where(x => !CaseFields.Contains(x) && !KeyFields.Contains(x) && theirs.Rows.All(r => tf.ToList().IndexOf(x) is var i && (i >= r.Length || r[i].Length == 0 || Num(r[i])))).ToList();
-        var keys = tf.Where(x => !values.Contains(x) && !string.Equals(x, "CaseType", StringComparison.OrdinalIgnoreCase) && !x.StartsWith("StepNum", StringComparison.OrdinalIgnoreCase)).ToList();
+        var values = tf.Where(x => !CaseFields.Contains(x) && !IsKeyField(x) && !NotASum(x) && theirs.Rows.All(r => tf.ToList().IndexOf(x) is var i && (i >= r.Length || r[i].Length == 0 || Num(r[i])))).ToList();
+        var keys = tf.Where(x => !values.Contains(x) && !NotASum(x) && !string.Equals(x, "CaseType", StringComparison.OrdinalIgnoreCase) && !x.StartsWith("StepNum", StringComparison.OrdinalIgnoreCase) && !x.StartsWith("StepLabel", StringComparison.OrdinalIgnoreCase)).ToList();
         string Key(IReadOnlyList<string> fs, string[] r) => string.Join("\u0001", keys.Select(k => fs.ToList().IndexOf(k) is var i && i >= 0 && i < r.Length ? r[i].Trim() : ""));
         var map = new Dictionary<string, string[]>(StringComparer.Ordinal);
         foreach (var r in mine) map.TryAdd(Key(fields, r), r);

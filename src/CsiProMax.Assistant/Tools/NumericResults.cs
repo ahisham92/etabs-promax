@@ -258,6 +258,37 @@ internal static class NumericResults
         /// <summary>The calls the program refused for the first load case, with its words: they are read as tables.</summary>
         public IReadOnlyList<string> Failures => _failed.Values.ToList();
 
+        /// <summary>
+        /// Set when the disk the results folder is on has less than <see cref="DiskReserve"/> left: nothing more is
+        /// written, so Windows and the program keep room to work, and every load case not read is named with this.
+        /// </summary>
+        private volatile string? _diskFull;
+
+        /// <summary>
+        /// The disk space the rest of the read needs, against what is free, said once after <see cref="Probe"/> (Ahmed's
+        /// model: about 25 GB of results). Worked out from the first load case of each call, which Probe has written:
+        /// every other load case of a call gives the same rows. Null when nothing is left to read.
+        /// </summary>
+        public string? Space()
+        {
+            long need = 0;
+            var left = _work.ToArray();
+            foreach (var call in _calls)
+            {
+                var first = CaseFile(folder, call, 0);
+                if (!File.Exists(first)) continue;
+                need += new FileInfo(first).Length * left.Where(j => j.Call == call).Sum(j => (long)j.Cases.Length);
+            }
+            if (need == 0) return null;
+            var free = FreeBytes(folder);
+            var drive = Drive(folder);
+            if (free is not long f) return $"The rest of the results need about {Gb(need)} on {drive}.";
+            if (f - need >= DiskReserve) return $"The rest of the results need about {Gb(need)}; {Gb(f)} is free on {drive}.";
+            return $"Not enough disk space: the rest of the results need about {Gb(need)}, and {Gb(f)} is free on {drive}. " +
+                   $"Free about {Gb(need + DiskReserve - f)} on {drive} while the run reads; it stops writing when {Gb(DiskReserve)} is left, " +
+                   "names every load case it could not keep, and the next run of the same analysis reads only those.";
+        }
+
         /// <summary>The load cases read by numbers that did not come back, each with why ("call for case: why").</summary>
         public IReadOnlyList<string> Missing => _missing.OrderBy(m => Array.IndexOf(Order, m.Key.Call)).ThenBy(m => m.Key.Case).Select(m => $"{m.Key.Call} for {cases[m.Key.Case]}: {m.Value}").ToList();
 
@@ -333,7 +364,8 @@ internal static class NumericResults
         {
             while (_work.TryDequeue(out var job))
             {
-                if (_stopped.TryGetValue(job.Call, out var why)) foreach (var i in job.Cases) _missing[(job.Call, i)] = "not tried: " + why;
+                if (_diskFull is { } full) foreach (var i in job.Cases) _missing[(job.Call, i)] = "not read: " + full;
+                else if (_stopped.TryGetValue(job.Call, out var why)) foreach (var i in job.Cases) _missing[(job.Call, i)] = "not tried: " + why;
                 else if (!Do(link, job)) return false;
                 if (once) break;
             }
@@ -364,6 +396,15 @@ internal static class NumericResults
             var watch = System.Diagnostics.Stopwatch.StartNew();
             try
             {
+                // The disk is looked at before each read: a full disk would leave half-written files and stop Windows
+                // itself, so the read stops while there is still room and says what was not kept.
+                if (FreeBytes(folder) is long free && free < DiskReserve)
+                {
+                    _diskFull ??= $"the disk is full ({Gb(free)} left on {Drive(folder)}); free space and run again to read it";
+                    foreach (var i in at) _missing[(call, i)] = "not read: " + _diskFull;
+                    TraceLine($"{call} for {string.Join(", ", names)}: not read, {_diskFull}");
+                    return true;
+                }
                 var read = Call(link, call, names);
                 var parts = at.Length == 1 && read.Texts.All(t => t.Name != "LoadCase") ? new Dictionary<string, Read> { [names[0]] = read } : Split(read, names);
                 foreach (var i in at) { Keep(folder, call, i, parts[cases[i]]); _missing.TryRemove((call, i), out _); }
@@ -390,6 +431,26 @@ internal static class NumericResults
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* only a trace */ }
         }
     }
+
+    /// <summary>What is left on a disk before the read stops writing to it: 1 GB, room for Windows and the program.</summary>
+    internal static long DiskReserve { get; set; } = 1L << 30;
+
+    /// <summary>The bytes free on the disk a folder is on; null when it cannot be told (a network share may not say).</summary>
+    internal static Func<string, long?> FreeBytes { get; set; } = path =>
+    {
+        try { return Path.GetPathRoot(Path.GetFullPath(path)) is { Length: > 0 } root ? new DriveInfo(root).AvailableFreeSpace : null; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or System.Security.SecurityException) { return null; }
+    };
+
+    /// <summary>The disk a folder is on, as Windows names it ("C:").</summary>
+    internal static string Drive(string path)
+    {
+        try { return Path.GetPathRoot(Path.GetFullPath(path))?.TrimEnd('\\', '/') is { Length: > 0 } r ? r : "its disk"; }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or System.Security.SecurityException) { return "its disk"; }
+    }
+
+    /// <summary>Bytes as gigabytes, one decimal, invariant ("25.3 GB").</summary>
+    internal static string Gb(long bytes) => (bytes / 1073741824.0).ToString("0.0", CultureInfo.InvariantCulture) + " GB";
 
     /// <summary>The file a reading run writes first: which analysis and load cases the folder's files are of.</summary>
     internal const string ReadingFile = "reading.json";
