@@ -1,0 +1,375 @@
+using System.Globalization;
+using CsiProMax.Assistant.Etabs;
+using CsiProMax.Model;
+
+namespace CsiProMax.Assistant.Tools;
+
+/// <summary>
+/// The load combinations of a large model's joint and member results, built in the Engine from the load case results
+/// the run read (NumericResults), with the program's own combination definitions (the model's COMBO lines). Ahmed
+/// 2026-11-29 14:12: "let us follow load cases and do mathematics in our model ... but we need to make sure results would
+/// be 100% the same": the program took 387 s for the shell forces of one combination of his model (497 of them), against
+/// 10.5 s for a load case. Every run checks one combination of each kind against the program (<see cref="Compare"/>).
+///
+/// How each kind is built, as the CSI analysis reference gives it: a load case with a maximum and a minimum (a response
+/// spectrum, an envelope of a multi-step case) takes part with both; a spectrum, which gives only a maximum, is plus or
+/// minus that. Linear add: the scaled results added, the maximum from each part's larger, the minimum from its smaller.
+/// Envelope: the largest maximum and the smallest minimum. Absolute add: the scaled absolute values added, plus or minus.
+/// SRSS: the square root of the sum of the squares, plus or minus. Range add: the positive maxima added, and the negative
+/// minima. Shell principal values (FMax, FMin, the angle, von Mises; the same for moments, stresses) are worked out from
+/// the combined components, as the program does. A combination with a modal or step-by-step case is not built.
+/// </summary>
+internal static class Combos
+{
+    /// <summary>One combination as the model defines it.</summary>
+    internal sealed record Def(string Name, string Type, List<(string Name, bool IsCombo, double Factor)> Parts);
+
+    /// <summary>The model's combinations by name, from their COMBO lines (TYPE; LOADCASE or LOADCOMBO with SF).</summary>
+    internal static Dictionary<string, Def> Of(IEnumerable<LoadCombo> combos)
+    {
+        var defs = new Dictionary<string, Def>(StringComparer.Ordinal);
+        foreach (var c in combos)
+        {
+            var type = "Linear Add";
+            var parts = new List<(string, bool, double)>();
+            foreach (var l in c.Lines)
+            {
+                if (l.Count == 0) continue;
+                var t = l.FindIndex(x => string.Equals(x.Trim('"'), "TYPE", StringComparison.OrdinalIgnoreCase));
+                if (t >= 0 && t + 1 < l.Count) type = l[t + 1].Trim('"');
+                if (l[0] is "LOADCASE" or "LOADCOMBO" && l.Count >= 2)
+                {
+                    var sf = l.FindIndex(x => string.Equals(x, "SF", StringComparison.OrdinalIgnoreCase));
+                    var f = sf >= 0 && sf + 1 < l.Count && double.TryParse(l[sf + 1], NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : 1;
+                    parts.Add((l[1].Trim('"'), l[0] == "LOADCOMBO", f));
+                }
+            }
+            defs[c.Name] = new Def(c.Name, Kind(type), parts);
+        }
+        return defs;
+    }
+
+    /// <summary>The kind of a combination by its TYPE: linear, envelope, absolute, srss or range.</summary>
+    internal static string Kind(string type) => ResultTools.Norm(type) switch
+    {
+        "envelope" => "envelope",
+        "absoluteadd" or "absadd" or "absolute" => "absolute",
+        "srss" => "srss",
+        "rangeadd" or "range" => "range",
+        _ => "linear",
+    };
+
+    /// <summary>A combination that cannot be built from the load cases read (a modal or step-by-step case, a missing case).</summary>
+    internal sealed class NotBuilt(string why) : Exception(why);
+
+    /// <summary>The fields that name a row (and so are not added): texts and the stations along a member.</summary>
+    private static bool IsKeyNumber(string name) => name is "ObjSta" or "ElmSta" or "StepNum";
+
+    /// <summary>A part's results on the combination's rows: the maximum and minimum of each value field, and whether they differ.</summary>
+    private sealed class Part(int rows, int fields)
+    {
+        public readonly double[][] Max = Enumerable.Range(0, fields).Select(_ => new double[rows]).ToArray();
+        public readonly double[][] Min = Enumerable.Range(0, fields).Select(_ => new double[rows]).ToArray();
+        public bool Multi;
+    }
+
+    /// <summary>
+    /// A combination's results for one call, in the shape a load case's are read in (names, then numbers; a combination
+    /// with a maximum and a minimum gives two rows for each object, StepType "Max" then "Min"). <paramref name="load"/>
+    /// gives a load case's results by its name (NumericResults.Load).
+    /// </summary>
+    internal static NumericResults.Read Build(string call, string combo, IReadOnlyDictionary<string, Def> defs, Func<string, NumericResults.Read> load)
+    {
+        var shape = new Shape(call, load);
+        var part = Eval(combo, defs, shape, 1.0, []);
+        return shape.Write(part, combo);
+    }
+
+    /// <summary>The rows a combination is built on: the names and stations of a load case with one value a row.</summary>
+    private sealed class Shape(string call, Func<string, NumericResults.Read> load)
+    {
+        private readonly Dictionary<string, NumericResults.Read> _cases = new(StringComparer.Ordinal);
+        public List<(string Name, string[] Values)>? Texts;
+        public List<(string Name, double[] Values)>? Stations;
+        public string[] Fields = [];
+        public Dictionary<string, int> Row = new(StringComparer.Ordinal);
+        public int Rows;
+
+        public NumericResults.Read Case(string name)
+        {
+            if (_cases.TryGetValue(name, out var r)) return r;
+            try { r = load(name); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or EndOfStreamException or KeyNotFoundException) { throw new NotBuilt($"the load case {name} was not read ({ex.Message})"); }
+            _cases[name] = r;
+            return r;
+        }
+
+        private static string Key(NumericResults.Read r, int i, List<int> texts, List<int> stations) =>
+            string.Join("\u0001", texts.Select(k => r.Texts[k].Values[i])) + "\u0002" + string.Join("\u0001", stations.Select(k => r.Numbers[k].Values[i].ToString("R", CultureInfo.InvariantCulture)));
+
+        private static (List<int> Texts, List<int> Stations) KeyFields(NumericResults.Read r) =>
+            (r.Texts.Select((t, k) => (t.Name, k)).Where(x => x.Name is not ("LoadCase" or "StepType")).Select(x => x.k).ToList(),
+             r.Numbers.Select((n, k) => (n.Name, k)).Where(x => x.Name is "ObjSta" or "ElmSta").Select(x => x.k).ToList());
+
+        /// <summary>A load case's results on the combination's rows (the rows set by the first load case met).</summary>
+        public Part Of(string name)
+        {
+            var r = Case(name);
+            var st = r.Texts.FindIndex(t => t.Name == "StepType");
+            var steps = st < 0 ? [] : r.Texts[st].Values.Select(v => v.Trim()).Where(v => v.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (steps.Any(s => !s.Equals("Max", StringComparison.OrdinalIgnoreCase) && !s.Equals("Min", StringComparison.OrdinalIgnoreCase)))
+                throw new NotBuilt($"the load case {name} has {string.Join(", ", steps)} steps, which a combination of it is not built from");
+            var (tk, sk) = KeyFields(r);
+            var values = r.Numbers.Select((n, k) => (n.Name, k)).Where(x => !IsKeyNumber(x.Name)).ToList();
+            if (Texts is null)
+            {
+                // The combination's rows: this case's, each object once (its maximum row when it has a maximum and a minimum).
+                var take = Enumerable.Range(0, r.Rows).Where(i => st < 0 || !r.Texts[st].Values[i].Trim().Equals("Min", StringComparison.OrdinalIgnoreCase)).ToList();
+                Texts = tk.Select(k => (r.Texts[k].Name, take.Select(i => r.Texts[k].Values[i]).ToArray())).ToList();
+                Stations = sk.Select(k => (r.Numbers[k].Name, take.Select(i => r.Numbers[k].Values[i]).ToArray())).ToList();
+                Fields = values.Select(v => v.Name).ToArray();
+                Rows = take.Count;
+                for (var j = 0; j < take.Count; j++) Row.TryAdd(Key(r, take[j], tk, sk), j);
+            }
+            var part = new Part(Rows, Fields.Length) { Multi = steps.Count > 0 };
+            var at = Fields.Select(f => values.FindIndex(v => v.Name == f)).ToArray();
+            var seenMax = new bool[Rows];
+            var seenMin = new bool[Rows];
+            for (var i = 0; i < r.Rows; i++)
+            {
+                if (!Row.TryGetValue(Key(r, i, tk, sk), out var j)) continue;
+                var step = st < 0 ? "" : r.Texts[st].Values[i].Trim();
+                var isMin = step.Equals("Min", StringComparison.OrdinalIgnoreCase);
+                for (var f = 0; f < Fields.Length; f++)
+                {
+                    var v = at[f] < 0 ? 0 : r.Numbers[values[at[f]].k].Values[i];
+                    if (!isMin) { part.Max[f][j] = v; seenMax[j] = true; }
+                    if (isMin || step.Length == 0) { part.Min[f][j] = v; seenMin[j] = true; }
+                }
+            }
+            // A spectrum gives its maximum only: it is plus or minus that.
+            for (var j = 0; j < Rows; j++)
+                if (seenMax[j] && !seenMin[j])
+                    for (var f = 0; f < Fields.Length; f++) part.Min[f][j] = -part.Max[f][j];
+            return part;
+        }
+
+        /// <summary>The combination's rows with its values (and the shell principal values worked out from them).</summary>
+        public NumericResults.Read Write(Part p, string combo)
+        {
+            var rows = p.Multi ? Rows * 2 : Rows;
+            var read = new NumericResults.Read { Rows = rows };
+            int Src(int i) => p.Multi ? i / 2 : i;
+            foreach (var (name, values) in Texts ?? []) read.Texts.Add((name, Enumerable.Range(0, rows).Select(i => values[Src(i)]).ToArray()));
+            read.Texts.Add(("LoadCase", Enumerable.Repeat(combo, rows).ToArray()));
+            read.Texts.Add(("StepType", Enumerable.Range(0, rows).Select(i => p.Multi ? i % 2 == 0 ? "Max" : "Min" : "").ToArray()));
+            foreach (var (name, values) in Stations ?? []) read.Numbers.Add((name, Enumerable.Range(0, rows).Select(i => values[Src(i)]).ToArray()));
+            for (var f = 0; f < Fields.Length; f++)
+                read.Numbers.Add((Fields[f], Enumerable.Range(0, rows).Select(i => p.Multi && i % 2 == 1 ? p.Min[f][Src(i)] : p.Max[f][Src(i)]).ToArray()));
+            Principal.Work(call, read);
+            return read;
+        }
+    }
+
+    private static Part Eval(string name, IReadOnlyDictionary<string, Def> defs, Shape shape, double scale, HashSet<string> inside)
+    {
+        if (!defs.TryGetValue(name, out var def)) return shape.Of(name);
+        if (!inside.Add(name)) throw new NotBuilt($"the combination {name} holds itself");
+        if (def.Parts.Count == 0) throw new NotBuilt($"the combination {name} has no load case");
+        var parts = def.Parts.Select(p => (p.Factor, Part: p.IsCombo || defs.ContainsKey(p.Name) ? Eval(p.Name, defs, shape, 1.0, inside) : shape.Of(p.Name))).ToList();
+        inside.Remove(name);
+        var rows = shape.Rows;
+        var fields = shape.Fields.Length;
+        var o = new Part(rows, fields) { Multi = def.Type != "linear" || parts.Any(p => p.Part.Multi) };
+        for (var f = 0; f < fields; f++)
+            for (var j = 0; j < rows; j++)
+            {
+                double max = 0, min = 0;
+                var first = true;
+                foreach (var (factor, part) in parts)
+                {
+                    var a = factor * part.Max[f][j];
+                    var b = factor * part.Min[f][j];
+                    var hi = Math.Max(a, b);
+                    var lo = Math.Min(a, b);
+                    switch (def.Type)
+                    {
+                        case "envelope":
+                            if (first) { max = hi; min = lo; } else { max = Math.Max(max, hi); min = Math.Min(min, lo); }
+                            break;
+                        case "absolute":
+                            max += Math.Max(Math.Abs(hi), Math.Abs(lo));
+                            break;
+                        case "srss":
+                            var m = Math.Max(Math.Abs(hi), Math.Abs(lo));
+                            max += m * m;
+                            break;
+                        case "range":
+                            max += Math.Max(0, hi);
+                            min += Math.Min(0, lo);
+                            break;
+                        default:
+                            max += hi;
+                            min += lo;
+                            break;
+                    }
+                    first = false;
+                }
+                if (def.Type == "srss") max = Math.Sqrt(max);
+                if (def.Type is "absolute" or "srss") min = -max;
+                o.Max[f][j] = scale * max;
+                o.Min[f][j] = scale * min;
+            }
+        return o;
+    }
+
+    /// <summary>
+    /// The largest difference of a combination as the Engine built it against the program's own, field by field over
+    /// the rows both have (matched by their names, stations and step type): the field, the difference and the largest
+    /// value of that field, so the difference is read against the size of the results.
+    /// </summary>
+    internal static List<(string Field, double Diff, double Scale, int Rows)> Compare(NumericResults.Read built, NumericResults.Read program)
+    {
+        static Dictionary<string, int> Index(NumericResults.Read r)
+        {
+            var keys = r.Texts.Select((t, k) => (t.Name, k)).Where(x => x.Name != "LoadCase").Select(x => x.k).ToList();
+            var st = r.Numbers.Select((n, k) => (n.Name, k)).Where(x => x.Name is "ObjSta" or "ElmSta").Select(x => x.k).ToList();
+            var d = new Dictionary<string, int>(StringComparer.Ordinal);
+            for (var i = 0; i < r.Rows; i++)
+                d.TryAdd(string.Join("\u0001", keys.Select(k => r.Texts[k].Values[i].Trim())) + "\u0002" + string.Join("\u0001", st.Select(k => r.Numbers[k].Values[i].ToString("R", CultureInfo.InvariantCulture))), i);
+            return d;
+        }
+        var a = Index(built);
+        var b = Index(program);
+        var common = a.Keys.Where(b.ContainsKey).ToList();
+        var result = new List<(string, double, double, int)>();
+        foreach (var (name, values) in built.Numbers)
+        {
+            if (IsKeyNumber(name)) continue;
+            var other = program.Numbers.FirstOrDefault(n => n.Name == name).Values;
+            if (other is null) continue;
+            double diff = 0, scale = 0;
+            foreach (var k in common)
+            {
+                var x = values[a[k]];
+                var y = other[b[k]];
+                // An angle of a principal direction is the same direction 180 degrees on.
+                var d = name.Contains("Angle", StringComparison.Ordinal) ? Math.Min(Math.Abs(x - y), Math.Abs(Math.Abs(x - y) - 180)) : Math.Abs(x - y);
+                diff = Math.Max(diff, d);
+                scale = Math.Max(scale, Math.Abs(y));
+            }
+            result.Add((name, diff, scale, common.Count));
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// The run's check of the built combinations against the program, while it is still open: for each kind of
+    /// combination the model has, one combination is built from the load cases in the results folder and read from the
+    /// program (joints and frames for every object, shells for one shell object, which the program gives fast), and
+    /// compared value by value. Written to the folder (NumericResults.ComboCheckFile), so the Engine says so beside a
+    /// combination of a kind that differed; the lines for the results check.
+    /// </summary>
+    internal static List<string> Check(ICsiLink link, string folder, IReadOnlyDictionary<string, Def> defs, IReadOnlySet<string> calls, string? shellObject)
+    {
+        var lines = new List<string>();
+        if (defs.Count == 0 || NumericResults.Index(folder) is not { } index) return lines;
+        NumericResults.Read Loader(string call, string lc) =>
+            index.Cases.IndexOf(lc) is var i && i >= 0 && NumericResults.Have(folder, call, i) ? NumericResults.Load(folder, call, i) : throw new KeyNotFoundException("not read in the run");
+        var file = new System.Text.Json.Nodes.JsonObject();
+        foreach (var kind in new[] { "linear", "envelope", "absolute", "srss", "range" })
+        {
+            var tried = 0;
+            foreach (var def in defs.Values.Where(d => d.Type == kind))
+            {
+                if (++tried > 3) break;
+                var parts = new List<string>();
+                var worst = "";
+                double worstRatio = -1;
+                var built = 0;
+                foreach (var call in new[] { "JointDispl", "FrameForce", "AreaForceShell" }.Where(calls.Contains))
+                {
+                    if (call == "AreaForceShell" && shellObject is null) continue;
+                    NumericResults.Read mine, theirs;
+                    try { mine = Build(call, def.Name, defs, lc => Loader(call, lc)); }
+                    catch (NotBuilt ex) { parts.Add($"{call} not built: {ex.Message}"); continue; }
+                    try { theirs = call == "AreaForceShell" ? NumericResults.Call(link, call, [], [def.Name], shellObject!, 0) : NumericResults.Call(link, call, [], [def.Name], "All", 2); }
+                    catch (Exception ex) when (ex is EtabsException or InvalidOperationException or System.Reflection.TargetInvocationException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
+                    { parts.Add($"{call}: {link.Program.Name} did not give it ({(ex as System.Reflection.TargetInvocationException)?.InnerException?.Message ?? ex.Message})"); continue; }
+                    var cmp = Compare(mine, theirs);
+                    if (cmp.Count == 0 || cmp[0].Rows == 0) { parts.Add($"{call}: no rows in common ({mine.Rows} built, {theirs.Rows} from {link.Program.Name})"); worstRatio = double.MaxValue; worst = $"{call} had no rows in common"; continue; }
+                    built++;
+                    foreach (var (field, diff, scale, _) in cmp)
+                    {
+                        var ratio = scale > 0 ? diff / scale : diff;
+                        if (!Same(diff, scale) && ratio > worstRatio) { worstRatio = ratio; worst = $"{call} {field} by {diff.ToString("G4", CultureInfo.InvariantCulture)} of {scale.ToString("G4", CultureInfo.InvariantCulture)}"; }
+                    }
+                    parts.Add($"{call} {cmp[0].Rows:N0} rows");
+                }
+                if (built == 0 && worstRatio < 0) continue; // nothing could be compared: the next combination of this kind
+                var same = worstRatio < 0;
+                var said = same ? "" : $"differed from {link.Program.Name}'s own in the run's check ({def.Name}: {worst})";
+                file[kind] = new System.Text.Json.Nodes.JsonObject { ["combination"] = def.Name, ["same"] = same, ["said"] = said, ["compared"] = string.Join("; ", parts) };
+                lines.Add(same ? $"Combinations ({kind}): {def.Name} built in the Engine is the same as {link.Program.Name}'s ({string.Join("; ", parts)})."
+                               : $"Combinations ({kind}): {def.Name} built in the Engine differs from {link.Program.Name}'s: {worst} ({string.Join("; ", parts)}).");
+                break;
+            }
+        }
+        try { File.WriteAllText(Path.Combine(folder, NumericResults.ComboCheckFile), file.ToJsonString()); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { lines.Add("The combinations check could not be written: " + ex.Message); }
+        return lines;
+    }
+
+    /// <summary>Whether a difference is beyond what the program's double holds for results of that size (a millionth of the largest).</summary>
+    internal static bool Same(double diff, double scale) => diff <= Math.Max(1e-9, scale * 1e-6);
+}
+
+/// <summary>
+/// The principal values of a shell's forces, moments and stresses, worked out from their components as the CSI
+/// programs give them: the maximum and minimum (centre plus or minus the radius of Mohr's circle), the angle of the
+/// maximum from axis 1 in degrees, von Mises, and the largest transverse shear with its angle.
+/// </summary>
+internal static class Principal
+{
+    /// <summary>The principal sets of each shell call: (component 11, 22, 12) to (max, min, angle, von Mises).</summary>
+    private static readonly Dictionary<string, (string A, string B, string C, string Max, string Min, string Angle, string? Vm)[]> Sets = new(StringComparer.Ordinal)
+    {
+        ["AreaForceShell"] = [("F11", "F22", "F12", "FMax", "FMin", "FAngle", "FVM"), ("M11", "M22", "M12", "MMax", "MMin", "MAngle", null)],
+        ["AreaStressShell"] = [("S11Top", "S22Top", "S12Top", "SMaxTop", "SMinTop", "SAngleTop", "SVMTop"), ("S11Bot", "S22Bot", "S12Bot", "SMaxBot", "SMinBot", "SAngleBot", "SVMBot")],
+    };
+
+    private static readonly Dictionary<string, (string A, string B, string Max, string Angle)[]> Shears = new(StringComparer.Ordinal)
+    {
+        ["AreaForceShell"] = [("V13", "V23", "VMax", "VAngle")],
+        ["AreaStressShell"] = [("S13Avg", "S23Avg", "SMaxAvg", "SAngleAvg")],
+    };
+
+    public static void Work(string call, NumericResults.Read r)
+    {
+        double[]? F(string name) => r.Numbers.FirstOrDefault(n => n.Name == name).Values;
+        foreach (var s in Sets.GetValueOrDefault(call, []))
+        {
+            if (F(s.A) is not { } a || F(s.B) is not { } b || F(s.C) is not { } c) continue;
+            var max = F(s.Max); var min = F(s.Min); var angle = F(s.Angle); var vm = s.Vm is null ? null : F(s.Vm);
+            for (var i = 0; i < r.Rows; i++)
+            {
+                var centre = (a[i] + b[i]) / 2;
+                var radius = Math.Sqrt((a[i] - b[i]) / 2 * ((a[i] - b[i]) / 2) + c[i] * c[i]);
+                if (max is not null) max[i] = centre + radius;
+                if (min is not null) min[i] = centre - radius;
+                if (angle is not null) angle[i] = 0.5 * Math.Atan2(2 * c[i], a[i] - b[i]) * 180 / Math.PI;
+                if (vm is not null) vm[i] = Math.Sqrt(a[i] * a[i] - a[i] * b[i] + b[i] * b[i] + 3 * c[i] * c[i]);
+            }
+        }
+        foreach (var s in Shears.GetValueOrDefault(call, []))
+        {
+            if (F(s.A) is not { } a || F(s.B) is not { } b) continue;
+            var max = F(s.Max); var angle = F(s.Angle);
+            for (var i = 0; i < r.Rows; i++)
+            {
+                if (max is not null) max[i] = Math.Sqrt(a[i] * a[i] + b[i] * b[i]);
+                if (angle is not null) angle[i] = Math.Atan2(b[i], a[i]) * 180 / Math.PI;
+            }
+        }
+    }
+}

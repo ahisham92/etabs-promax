@@ -565,6 +565,15 @@ public static class EngineRun
             try
             {
                 var whole = ResultsCheck.Run(window.Link, built.Content, numeric?.Missing ?? [], numeric?.Failures ?? [], numericCalls);
+                // The combinations the Engine builds from the load cases, checked against the program's own (Ahmed 2026-11-29: "100% the same").
+                if (numeric is not null && copyName is not null && numericCalls.Count > 0)
+                {
+                    Say("Checking the combinations built from the load cases against " + program.Name);
+                    var comboLines = Combos.Check(window.Link, NumericResults.Folder(folder, copyName), Combos.Of(_model!.Model.Combos), numericCalls, window.Link.Areas().FirstOrDefault(a => a.Kind is "floor" or "wall")?.Name ?? window.Link.Areas().FirstOrDefault()?.Name);
+                    whole.Lines.AddRange(comboLines);
+                    if (comboLines.Count(l => l.Contains(" differs from ", StringComparison.Ordinal)) is var differ && differ > 0) whole = whole with { Whole = false, Gaps = whole.Gaps + differ };
+                    lock (Gate) Lines.AddRange(comboLines);
+                }
                 File.WriteAllText(Path.Combine(folder, ResultsCheck.FileName), string.Join(Environment.NewLine, whole.Lines) + Environment.NewLine);
                 lock (Gate) Lines.Add(whole.Whole ? "Results check: every result the program holds came back." : $"Results check: {whole.Gaps} gaps, named in \"{ResultsCheck.FileName}\" beside the run copy: {string.Join("; ", whole.Lines.Skip(1).Take(4))}{(whole.Gaps > 4 ? "; ..." : "")}");
             }
@@ -935,13 +944,13 @@ public static class EngineRun
         // The run read them into the results folder beside the run copy (NumericResults): shown from there, no program opened.
         if (AnalysedStampOf(folder, copyName) is { } analysed && NumericResults.Index(NumericResults.Folder(folder, copyName)) is { } kept && kept.Stamp == analysed)
         {
-            if (cases.Count > 0 && !cases.Any(kept.Cases.Contains))
-                return No("Joint and member results are kept for the load cases only in this version; the combinations are built from them next (Ahmed 2026-11-29).");
+            // The combinations are built from the load cases (Ahmed 2026-11-29), with the model's own definitions.
+            var defs = Combos.Of(model.Model.Combos);
             var watch = System.Diagnostics.Stopwatch.StartNew();
             var notes = new List<string>();
             JsonObject? tables;
             var served = new List<string>();
-            try { tables = NumericResults.Tables(NumericResults.Folder(folder, copyName), analysed, names, cases.Count > 0 ? cases : kept.Cases, notes, served); }
+            try { tables = NumericResults.Tables(NumericResults.Folder(folder, copyName), analysed, names, cases.Count > 0 ? cases : kept.Cases, notes, served, defs); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or EndOfStreamException) { return No($"The results kept beside the run copy could not be read: {ex.Message}"); }
             // None of the load cases asked is in the folder (yet): the Viewer says why and asks again when it is shown again.
             if (tables is not null && served.Count == 0 && notes.Count > 0) return No(notes[0]);

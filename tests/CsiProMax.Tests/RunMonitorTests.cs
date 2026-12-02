@@ -692,6 +692,78 @@ static class RunMonitorTests
             }
             finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
         });
+        yield return ("combinations: built from the load cases as the program builds them, linear, envelope, absolute, SRSS and range, a spectrum plus or minus (Ahmed 2026-11-29: '100% the same')", () =>
+        {
+            static NumericResults.Read Case(string name, double u, string step = "")
+            {
+                var r = new NumericResults.Read { Rows = 2 };
+                r.Texts.Add(("Obj", ["1", "2"])); r.Texts.Add(("Elm", ["1", "2"])); r.Texts.Add(("LoadCase", [name, name])); r.Texts.Add(("StepType", [step, step]));
+                r.Numbers.Add(("StepNum", [0, 0])); r.Numbers.Add(("U1", [u, -u]));
+                return r;
+            }
+            var cases = new Dictionary<string, NumericResults.Read> { ["DEAD"] = Case("DEAD", 1), ["LIVE"] = Case("LIVE", 2), ["SPEC"] = Case("SPEC", 0.5, "Max") };
+            var model = new List<CsiProMax.Model.LoadCombo>
+            {
+                new() { Name = "U1", Lines = [["TYPE", "\"Linear Add\""], ["LOADCASE", "\"DEAD\"", "SF", "1.2"], ["LOADCASE", "\"LIVE\"", "SF", "1.6"]] },
+                new() { Name = "E1", Lines = [["TYPE", "\"Linear Add\""], ["LOADCASE", "\"DEAD\"", "SF", "1"], ["LOADCASE", "\"SPEC\"", "SF", "-1"]] },
+                new() { Name = "ENV", Lines = [["TYPE", "\"Envelope\""], ["LOADCOMBO", "\"U1\"", "SF", "1"], ["LOADCOMBO", "\"E1\"", "SF", "1"]] },
+                new() { Name = "ABS", Lines = [["TYPE", "\"Absolute Add\""], ["LOADCASE", "\"DEAD\"", "SF", "1"], ["LOADCASE", "\"LIVE\"", "SF", "-1"]] },
+                new() { Name = "SRSS", Lines = [["TYPE", "\"SRSS\""], ["LOADCASE", "\"DEAD\"", "SF", "3"], ["LOADCASE", "\"LIVE\"", "SF", "2"]] },
+                new() { Name = "RANGE", Lines = [["TYPE", "\"Range Add\""], ["LOADCASE", "\"DEAD\"", "SF", "1"], ["LOADCASE", "\"LIVE\"", "SF", "-1"]] },
+            };
+            var defs = Combos.Of(model);
+            Check(defs["ENV"].Type == "envelope" && defs["ENV"].Parts.All(p => p.IsCombo) && defs["U1"].Parts[1].Factor == 1.6, "the definitions read");
+            double[] U(string combo) => Combos.Build("JointDispl", combo, defs, c => cases[c]).Numbers.First(n => n.Name == "U1").Values;
+            string[] Steps(string combo) => Combos.Build("JointDispl", combo, defs, c => cases[c]).Texts.First(t => t.Name == "StepType").Values;
+            Check(U("U1").SequenceEqual([1.2 + 3.2, -1.2 - 3.2]) && Steps("U1").All(x => x == ""), "linear add of single values: one row an object: " + string.Join(",", U("U1")));
+            Check(U("E1").SequenceEqual([1.5, 0.5, -0.5, -1.5]) && Steps("E1").SequenceEqual(["Max", "Min", "Max", "Min"]), "a spectrum is plus or minus: " + string.Join(",", U("E1")));
+            Check(U("ENV").SequenceEqual([4.4, 0.5, -0.5, -4.4]), "the envelope's largest and smallest: " + string.Join(",", U("ENV")));
+            Check(U("ABS").SequenceEqual([3, -3, 3, -3]), "absolute add, plus or minus: " + string.Join(",", U("ABS")));
+            Check(U("SRSS").SequenceEqual([5, -5, 5, -5]), "SRSS, plus or minus: " + string.Join(",", U("SRSS")));
+            Check(U("RANGE").SequenceEqual([1, -2, 2, -1]), "range add: " + string.Join(",", U("RANGE")));
+            try { Combos.Build("JointDispl", "U1", defs, c => c == "LIVE" ? throw new KeyNotFoundException("not read") : cases[c]); Check(false, "built without a load case"); }
+            catch (Combos.NotBuilt ex) { Check(ex.Message.Contains("LIVE"), ex.Message); }
+
+            // Shell principal values from the combined components.
+            var shell = new NumericResults.Read { Rows = 1 };
+            shell.Texts.Add(("Obj", ["A1"])); shell.Texts.Add(("LoadCase", ["DEAD"])); shell.Texts.Add(("StepType", [""]));
+            foreach (var (n, v) in new[] { ("F11", 3.0), ("F22", 1.0), ("F12", 1.0), ("FMax", 0.0), ("FMin", 0.0), ("FAngle", 0.0), ("FVM", 0.0), ("V13", 3.0), ("V23", 4.0), ("VMax", 0.0) }) shell.Numbers.Add((n, [v]));
+            var sc = Combos.Build("AreaForceShell", "C", Combos.Of([new() { Name = "C", Lines = [["LOADCASE", "\"DEAD\"", "SF", "2"]] }]), _ => shell);
+            double V(string n) => sc.Numbers.First(x => x.Name == n).Values[0];
+            Check(Math.Abs(V("FMax") - (4 + Math.Sqrt(8))) < 1e-12 && Math.Abs(V("FMin") - (4 - Math.Sqrt(8))) < 1e-12 && Math.Abs(V("FAngle") - 22.5) < 1e-9 && Math.Abs(V("VMax") - 10) < 1e-12, "principal values from the combined forces");
+            Check(Math.Abs(V("FVM") - Math.Sqrt(36 - 12 + 4 + 12)) < 1e-12, "von Mises");
+            var cmp = Combos.Compare(Combos.Build("JointDispl", "U1", defs, c => cases[c]), Combos.Build("JointDispl", "U1", defs, c => cases[c]));
+            Check(cmp.Single().Rows == 2 && Combos.Same(cmp.Single().Diff, cmp.Single().Scale), "the same is the same");
+            Check(!Combos.Same(0.01, 100) && Combos.Same(1e-5, 100), "a millionth of the largest value");
+        });
+        yield return ("combinations: the Engine shows a combination built from the results folder, and the run checks one of each kind against the program (Ahmed 2026-11-29: '100% the same')", () =>
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "cpm-combos-" + Guid.NewGuid().ToString("N")[..6]);
+            try
+            {
+                var model = new ETABSv1.NumFakeModel();
+                var link = new WrappedApi(new MemoryEtabs(), new CsiProMax.Assistant.Etabs.EtabsApi(model, typeof(ETABSv1.cNumSapModel)));
+                string[] cases = ["DEAD", "LIVE"];
+                var w = new NumericResults.Writer(folder, "S", cases, _ => { });
+                w.Probe(link, ["JointDispl"]);
+                w.Finish(link, []);
+                // The fake program gives 0.5 for the first thing asked: DEAD alone is the same, twice DEAD is not.
+                var defs = Combos.Of([new() { Name = "SAME", Lines = [["TYPE", "\"Linear Add\""], ["LOADCASE", "\"DEAD\"", "SF", "1"]] },
+                                      new() { Name = "ENV", Lines = [["TYPE", "\"Envelope\""], ["LOADCASE", "\"DEAD\"", "SF", "2"]] }]);
+                var lines = Combos.Check(link, folder, defs, new HashSet<string> { "JointDispl" }, null);
+                Check(lines.Count == 2 && lines[0].Contains("SAME") && lines[0].Contains("the same as") && lines[1].Contains("differs"), string.Join(" / ", lines));
+                var notes = new List<string>();
+                var served = new List<string>();
+                var t = NumericResults.Tables(folder, "S", ["Joint Displacements"], ["DEAD", "SAME", "ENV"], notes, served, defs)!["Joint Displacements"]!;
+                Check(served.SequenceEqual(["DEAD", "SAME", "ENV"]), "the load case and both combinations are given: " + string.Join(",", served));
+                var rows = t["rows"]!.AsArray();
+                var fields = t["fields"]!.AsArray().Select(f => f!.GetValue<string>()).ToList();
+                var oc = fields.IndexOf("OutputCase");
+                Check(rows.Count(r => r![oc]!.GetValue<string>() == "ENV") == 4 && rows.Count(r => r![oc]!.GetValue<string>() == "SAME") == 2, "an envelope has a max and a min row an object");
+                Check(notes.Any(n => n.Contains("ENV") && n.Contains("differed")), "a kind that differed in the run's check is said beside it: " + string.Join(" / ", notes));
+            }
+            finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
+        });
         yield return ("results check: every table the program lists with data is in the results, or named (Ahmed 2026-12-02: 'without missing anything')", () =>
         {
             var link = new Listing(new MemoryEtabs(), [new TableName("Story Forces", "Story Forces", false, 0), new TableName("Diaphragm Forces", "Diaphragm Forces", false, 0),
@@ -760,6 +832,7 @@ namespace ETABSv1
     {
         int DeselectAllCasesAndCombosForOutput();
         int SetCaseSelectedForOutput(string name, bool selected);
+        int SetComboSelectedForOutput(string name, bool selected);
         int SetOptionMultiStepStatic(int value);
     }
     public interface cNumResults
@@ -781,6 +854,7 @@ namespace ETABSv1
         public cNumResultsSetup Setup => this;
         public int DeselectAllCasesAndCombosForOutput() { Asked = ""; Selected = []; return 0; }
         public int SetCaseSelectedForOutput(string name, bool selected) { Asked = name; Selected.Add(name); return 0; }
+        public int SetComboSelectedForOutput(string name, bool selected) { Asked = name; Selected.Add(name); return 0; }
         public int SetOptionMultiStepStatic(int value) => 0;
         public int JointDispl(string Name, eNumItemTypeElm ItemTypeElm, ref int NumberResults, ref string[] Obj, ref string[] Elm, ref string[] LoadCase, ref string[] StepType, ref double[] StepNum, ref double[] U1)
         {

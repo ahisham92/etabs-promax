@@ -120,7 +120,14 @@ internal static class NumericResults
     /// The results of the load cases by one call, for every object ("All", by group), multi-step cases as envelopes (as
     /// the run's tables, Ahmed 2026-11-29). Throws EtabsException when the program refuses.
     /// </summary>
-    internal static Read Call(ICsiLink link, string call, IReadOnlyList<string> loadCases) => (Read)link.Raw($"read {call} for {string.Join(", ", loadCases)}", m =>
+    internal static Read Call(ICsiLink link, string call, IReadOnlyList<string> loadCases) => Call(link, call, loadCases, [], "All", 2);
+
+    /// <summary>
+    /// The results of load cases and combinations by one call, for <paramref name="name"/> as <paramref name="item"/> (the
+    /// program's eItemTypeElm: 0 an object, 2 a group, "All" every object). The run's check of the built combinations
+    /// reads one combination this way, for one shell object.
+    /// </summary>
+    internal static Read Call(ICsiLink link, string call, IReadOnlyList<string> loadCases, IReadOnlyList<string> combos, string name, int item) => (Read)link.Raw($"read {call} for {string.Join(", ", [.. loadCases, .. combos])}", m =>
     {
         // The link hands the program's objects wrapped (EtabsApi: ETABS 23 is called through its API's interfaces, not
         // IDispatch), so the call is made on the object inside through its interface. 0.4.91 on Ahmed's model
@@ -130,6 +137,7 @@ internal static class NumericResults
         dynamic setup = m.Results.Setup;
         setup.DeselectAllCasesAndCombosForOutput();
         foreach (var c in loadCases) setup.SetCaseSelectedForOutput(c, true);
+        foreach (var c in combos) setup.SetComboSelectedForOutput(c, true);
         try { setup.SetOptionMultiStepStatic(1); } catch (Exception ex) when (ex is not OutOfMemoryException) { /* an older program: its default */ }
         var method = (results is EtabsApi wrapped ? wrapped.ApiType.GetMethod(call) : MethodOf(results, call))
             ?? throw new EtabsException($"{link.Program.Name} has no results call {call}.");
@@ -139,11 +147,11 @@ internal static class NumericResults
         for (var i = 0; i < ps.Length; i++)
         {
             var t = ps[i].ParameterType.IsByRef ? ps[i].ParameterType.GetElementType()! : ps[i].ParameterType;
-            args[i] = i == 0 ? "All" : t.IsEnum ? Enum.ToObject(t, 2) /* eItemTypeElm.GroupElm */ : t == typeof(string[]) ? Array.Empty<string>()
+            args[i] = i == 0 ? name : t.IsEnum ? Enum.ToObject(t, item) /* eItemTypeElm: 2 GroupElm */ : t == typeof(string[]) ? Array.Empty<string>()
                 : t == typeof(double[]) ? Array.Empty<double>() : t == typeof(int[]) ? Array.Empty<int>() : t.IsValueType ? Activator.CreateInstance(t) : null;
         }
         var ret = EtabsApi.Invoke(method, target, args);
-        if (ret is int code && code != 0) throw new EtabsException($"{link.Program.Name} did not give {call} for {string.Join(", ", loadCases)} (answer {code}).");
+        if (ret is int code && code != 0) throw new EtabsException($"{link.Program.Name} did not give {call} for {string.Join(", ", [.. loadCases, .. combos])} (answer {code}).");
         var read = new Read();
         for (var i = 1; i < ps.Length; i++)
         {
@@ -613,63 +621,95 @@ internal static class NumericResults
     }
 
     /// <summary>
-    /// The tables asked for, for the load cases asked, from the folder, in the shape the Viewer reads (fields and rows,
-    /// the program's field names). One table per call: the beam, column and brace forces come as one table of frame forces.
-    /// A load case not in the folder yet (or not read) is said in the notes and left out of <paramref name="served"/>.
-    /// Null when the folder is not of this analysis or does not have every table asked (then nothing is read from it).
+    /// The tables asked for, for the load cases and combinations asked, from the folder, in the shape the Viewer reads
+    /// (fields and rows, the program's field names). One table per call: the beam, column and brace forces come as one
+    /// table of frame forces. A combination is built from the load cases in the folder (<see cref="Combos"/>) when its
+    /// definition is given. A load case not in the folder yet (or not read) is said in the notes and left out of
+    /// <paramref name="served"/>. Null when the folder is not of this analysis or does not have every table asked.
     /// </summary>
-    internal static JsonObject? Tables(string folder, string stamp, IReadOnlyList<string> names, IReadOnlyList<string> cases, List<string> notes, List<string>? served = null)
+    internal static JsonObject? Tables(string folder, string stamp, IReadOnlyList<string> names, IReadOnlyList<string> cases, List<string> notes, List<string>? served = null, IReadOnlyDictionary<string, Combos.Def>? combos = null)
     {
         if (Index(folder) is not { } index || index.Stamp != stamp) return null;
         var byCall = names.GroupBy(n => CallFor(n) ?? "").ToList();
         if (byCall.Any(g => g.Key.Length == 0 || !index.Calls.Contains(g.Key))) return null;
         var complete = Complete(folder);
+        var checks = ComboChecks(folder);
         var tables = new JsonObject();
-        var given = new HashSet<string>(StringComparer.Ordinal);
+        var given = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var g in byCall)
         {
             var name = g.Count() == 1 ? g.First() : g.Key == "FrameForce" ? "Element Forces - Frames" : g.First();
-            JsonArray? fields = null;
+            List<string>? fields = null;
             var rows = new JsonArray();
-            var got = 0;
             foreach (var c in cases)
             {
+                Read read;
                 var at = index.Cases.IndexOf(c);
-                if (at < 0) { notes.Add($"{c} is not a load case: joint and member results are read for the load cases only (Ahmed 2026-11-29: the combinations are built from them later)."); continue; }
-                if (!Have(folder, g.Key, at))
+                if (at >= 0)
                 {
-                    notes.Add(complete ? $"{name} for {c} could not be read from the program in the run (the run report says why)." : $"{name} for {c} is still being read; shown when it is in.");
-                    continue;
+                    if (!Have(folder, g.Key, at))
+                    {
+                        notes.Add(complete ? $"{name} for {c} could not be read from the program in the run (the run report says why)." : $"{name} for {c} is still being read; shown when it is in.");
+                        continue;
+                    }
+                    read = Load(folder, g.Key, at);
                 }
-                var read = Load(folder, g.Key, at);
-                got++;
+                else if (combos is not null && combos.TryGetValue(c, out var def))
+                {
+                    try { read = Combos.Build(g.Key, c, combos, lc => index.Cases.IndexOf(lc) is var i && i >= 0 && Have(folder, g.Key, i) ? Load(folder, g.Key, i) : throw new KeyNotFoundException(complete ? "not read in the run" : "still being read")); }
+                    catch (Combos.NotBuilt ex) { notes.Add($"{name} for {c} is not built: {ex.Message}."); continue; }
+                    if (checks.TryGetValue(def.Type, out var said) && said.Length > 0) notes.Add($"{name} for {c}: {said}");
+                }
+                else { notes.Add($"{c} is neither a load case nor a combination of this model's results."); continue; }
                 var keys = read.Texts.Where(t => t.Name != "LoadCase").ToList();
                 // The step number is kept where there are steps: a modal case's modes, a spectrum's or envelope's max and min.
                 var steps = keys.Any(k => k.Name == "StepType");
                 var nums = read.Numbers.Where(n => steps || n.Name != "StepNum").ToList();
-                fields ??= new JsonArray([.. keys.Select(k => (JsonNode)Names.GetValueOrDefault(k.Name, k.Name)), (JsonNode)"OutputCase", .. nums.Select(n => (JsonNode)Names.GetValueOrDefault(n.Name, n.Name))]);
+                var mine = new List<string>([.. keys.Select(k => Names.GetValueOrDefault(k.Name, k.Name)), "OutputCase", .. nums.Select(n => Names.GetValueOrDefault(n.Name, n.Name))]);
+                // The fields of the first load case or combination given; a later one's are put in their places by name.
+                fields ??= mine;
+                foreach (var f in mine) if (!fields.Contains(f)) fields.Add(f);
+                var place = mine.Select(f => fields.IndexOf(f)).ToArray();
                 var obj = keys.FindIndex(k => k.Name == "Obj");
                 var elm = keys.FindIndex(k => k.Name == "Elm");
                 for (var i = 0; i < read.Rows; i++)
                 {
-                    var row = new JsonArray();
+                    var cells = new string[fields.Count];
+                    Array.Fill(cells, "");
+                    var m = 0;
                     for (var k = 0; k < keys.Count; k++)
                     {
                         var v = keys[k].Values[i];
                         // A joint of the analysis mesh has no object of its own: it is named by its element joint.
                         if (k == obj && v.Length == 0 && elm >= 0) v = keys[elm].Values[i];
-                        row.Add((JsonNode)v);
+                        cells[place[m++]] = v;
                     }
-                    row.Add((JsonNode)c);
-                    foreach (var n in nums) row.Add((JsonNode)n.Values[i].ToString(n.Name == "StepNum" ? "G" : read.Width == 4 ? "G7" : "G10", CultureInfo.InvariantCulture));
-                    rows.Add(row);
+                    cells[place[m++]] = c;
+                    foreach (var n in nums) cells[place[m++]] = n.Values[i].ToString(n.Name == "StepNum" ? "G" : read.Width == 4 ? "G7" : "G10", CultureInfo.InvariantCulture);
+                    rows.Add(new JsonArray(cells.Select(x => (JsonNode)x).ToArray()));
                 }
-                given.Add(c);
+                given[c] = given.GetValueOrDefault(c) + 1;
             }
-            tables[name] = new JsonObject { ["name"] = name, ["fields"] = fields ?? [], ["rows"] = rows };
+            // A row read before a later field was added is as long as the fields it had: the Viewer reads it by index.
+            tables[name] = new JsonObject { ["name"] = name, ["fields"] = new JsonArray((fields ?? []).Select(f => (JsonNode)f).ToArray()), ["rows"] = rows };
         }
-        // A load case counts as given only when every table asked has it.
-        served?.AddRange(cases.Where(c => given.Contains(c) && byCall.All(g => index.Cases.IndexOf(c) is var at && at >= 0 && Have(folder, g.Key, at))));
+        // A load case or combination counts as given only when every table asked has it.
+        served?.AddRange(cases.Where(c => given.GetValueOrDefault(c) == byCall.Count));
         return tables;
+    }
+
+    /// <summary>The file the run writes its check of the built combinations to, beside the folder's index.</summary>
+    internal const string ComboCheckFile = "combinations check.json";
+
+    /// <summary>What the run's check said of each kind of combination that did not match the program ("" when it did).</summary>
+    internal static Dictionary<string, string> ComboChecks(string folder)
+    {
+        try
+        {
+            var f = Path.Combine(folder, ComboCheckFile);
+            if (!File.Exists(f)) return [];
+            return (JsonNode.Parse(File.ReadAllText(f)) as JsonObject ?? []).ToDictionary(kv => kv.Key, kv => kv.Value?["said"]?.GetValue<string>() ?? "", StringComparer.Ordinal);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException) { return []; }
     }
 }
