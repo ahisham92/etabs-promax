@@ -40,9 +40,9 @@ public static class CsiTools
     internal static readonly string[] SharedWithSafe =
         ["add_joints", "add_frames", "add_material", "add_frame_section", "set_joint_loads", "set_member_loads", "set_releases", "delete_joints", "joint_displacements", "frame_forces", "base_reactions"];
 
-    private static readonly Lazy<IReadOnlyList<Tool>> EtabsList = new(() => [.. Common, .. Lateral, .. EtabsOwn, .. FromSap(CsiProgram.Etabs, SharedWithEtabs)]);
-    private static readonly Lazy<IReadOnlyList<Tool>> SapList = new(() => [.. Common, .. Lateral]);
-    private static readonly Lazy<IReadOnlyList<Tool>> SafeList = new(() => [.. Common, .. FromSap(CsiProgram.Safe, SharedWithSafe)]);
+    private static readonly Lazy<IReadOnlyList<Tool>> EtabsList = new(() => [.. Common, .. FunctionTools.All, .. Lateral, .. EtabsOwn, .. FromSap(CsiProgram.Etabs, SharedWithEtabs)]);
+    private static readonly Lazy<IReadOnlyList<Tool>> SapList = new(() => [.. Common, .. FunctionTools.All, .. Lateral]);
+    private static readonly Lazy<IReadOnlyList<Tool>> SafeList = new(() => [.. Common, .. FunctionTools.All, .. FromSap(CsiProgram.Safe, SharedWithSafe)]);
 
     /// <summary>A SAP2000 tool given to another program: its words name that program.</summary>
     private static IEnumerable<Tool> FromSap(CsiProgram program, string[] names) =>
