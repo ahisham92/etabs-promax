@@ -18,6 +18,10 @@ Standing rules: never change or remove anything another user added unless Ahmed 
 
 ## Releases
 
+### 0.4.98 (2026-12-02, Engine run closes the program by default; Claude desktop app changed only while closed; on Ahmed's standing rule to merge and publish): PR 409, 410
+- Engine run closes the program by default, so its licence is freed; design tables listed empty but holding rows go into the pack (PR 410).
+- claude-desktop.ps1 stops and says to quit the Claude desktop app first while it is open (from emmoneam's PR 404; PR 409).
+
 ### 0.4.97 (2026-12-02, Engine run: results returned whole, on Ahmed's go-ahead: "merge and publish"): PR 407
 - Every load case read whole and retried, shown as it arrives and checked against the program; combinations built in the Engine from the load cases with the program's own combination definitions and checked against the program on every run; story, base, diaphragm, pier and spandrel forces read for the load cases; results check.txt (PR 407).
 
