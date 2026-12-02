@@ -19,10 +19,10 @@ namespace CsiProMax.Assistant.Tools;
 /// minima. Shell principal values (FMax, FMin, the angle, von Mises; the same for moments, stresses) are worked out from
 /// the combined components, as the program does. A combination with a modal or step-by-step case is not built.
 /// </summary>
-internal static class Combos
+public static class Combos
 {
     /// <summary>One combination as the model defines it.</summary>
-    internal sealed record Def(string Name, string Type, List<(string Name, bool IsCombo, double Factor)> Parts);
+    public sealed record Def(string Name, string Type, List<(string Name, bool IsCombo, double Factor)> Parts);
 
     /// <summary>The model's combinations by name, from their COMBO lines (TYPE; LOADCASE or LOADCOMBO with SF).</summary>
     internal static Dictionary<string, Def> Of(IEnumerable<LoadCombo> combos)
@@ -318,6 +318,127 @@ internal static class Combos
         try { File.WriteAllText(Path.Combine(folder, NumericResults.ComboCheckFile), file.ToJsonString()); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { lines.Add("The combinations check could not be written: " + ex.Message); }
         return lines;
+    }
+
+    // ---- Tables of sums of the load cases (story, base, diaphragm, pier and spandrel forces): read for the load cases,
+    // their combinations built here. Ahmed's model, 2026-11-29: "Diaphragm Forces" with its 497 combinations ran 2 h 27 min
+    // and failed, "Story Forces" took 111 s and "Base Reactions" 54 s; the program's time goes into the combinations. ----
+
+    private static readonly HashSet<string> SumTables = new(StringComparer.Ordinal) { "storyforces", "basereactions", "diaphragmforces", "pierforces", "spandrelforces" };
+
+    /// <summary>A results table whose values are sums over the load cases' results, so its combinations add up as the joints' do.</summary>
+    internal static bool IsSumTable(string name) => SumTables.Contains(ResultTools.Norm(name));
+
+    /// <summary>The fields that name a row of such a table, or say where it is (the same in every load case).</summary>
+    private static readonly HashSet<string> KeyFields = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Story", "Pier", "Spandrel", "Diaphragm", "Location", "Label", "Name", "X", "Y", "Z", "GlobalX", "GlobalY", "GlobalZ",
+    };
+
+    private static readonly HashSet<string> CaseFields = new(StringComparer.OrdinalIgnoreCase) { "OutputCase", "Output Case", "CaseType", "Case Type", "StepType", "Step Type", "StepNum", "Step Num", "StepNumber" };
+
+    /// <summary>
+    /// A sum table read for the load cases, with the combinations asked built from them and added as the program would
+    /// give them (OutputCase the combination, CaseType "Combination", StepType Max and Min where it has both). A
+    /// combination that cannot be built is said in the notes.
+    /// </summary>
+    internal static TableData WithCombos(TableData cases, IReadOnlyDictionary<string, Def> defs, IReadOnlyList<string> combos, List<string> notes, string table)
+    {
+        var f = cases.Fields;
+        int Col(params string[] names) => names.Select(n => f.ToList().FindIndex(x => string.Equals(x, n, StringComparison.OrdinalIgnoreCase))).FirstOrDefault(i => i >= 0, -1);
+        var oc = Col("OutputCase", "Output Case");
+        var ct = Col("CaseType", "Case Type");
+        var st = Col("StepType", "Step Type");
+        if (oc < 0 || combos.Count == 0) return cases;
+        static bool Num(string v) => v.Length == 0 || double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out _);
+        var values = Enumerable.Range(0, f.Count).Where(i => !CaseFields.Contains(f[i]) && !KeyFields.Contains(f[i]) && cases.Rows.All(r => i >= r.Length || Num(r[i]))).ToList();
+        var keys = Enumerable.Range(0, f.Count).Where(i => !CaseFields.Contains(f[i]) && !values.Contains(i)).ToList();
+        var byCase = cases.Rows.GroupBy(r => r[oc]).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
+        NumericResults.Read Load(string c)
+        {
+            if (!byCase.TryGetValue(c, out var rows)) throw new KeyNotFoundException($"{table} has no rows for it");
+            var r = new NumericResults.Read { Rows = rows.Count };
+            foreach (var k in keys) r.Texts.Add((f[k], rows.Select(x => k < x.Length ? x[k] : "").ToArray()));
+            r.Texts.Add(("LoadCase", rows.Select(_ => c).ToArray()));
+            r.Texts.Add(("StepType", rows.Select(x => st >= 0 && st < x.Length ? x[st] : "").ToArray()));
+            foreach (var v in values) r.Numbers.Add((f[v], rows.Select(x => v < x.Length && double.TryParse(x[v], NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : 0).ToArray()));
+            return r;
+        }
+        var all = cases.Rows.ToList();
+        var notBuilt = new List<string>();
+        foreach (var combo in combos)
+        {
+            NumericResults.Read b;
+            try { b = Build(table, combo, defs, Load); }
+            catch (NotBuilt ex) { notBuilt.Add($"{combo} ({ex.Message})"); continue; }
+            for (var i = 0; i < b.Rows; i++)
+            {
+                var row = new string[f.Count];
+                Array.Fill(row, "");
+                row[oc] = combo;
+                if (ct >= 0) row[ct] = "Combination";
+                if (st >= 0) row[st] = b.Texts.First(t => t.Name == "StepType").Values[i];
+                foreach (var k in keys) row[k] = b.Texts.First(t => t.Name == f[k]).Values[i];
+                foreach (var v in values) row[v] = b.Numbers.First(n => n.Name == f[v]).Values[i].ToString("G10", CultureInfo.InvariantCulture);
+                all.Add(row);
+            }
+        }
+        if (notBuilt.Count > 0) notes.Add($"'{table}': {notBuilt.Count} combinations not built from the load cases: {string.Join("; ", notBuilt.Take(4))}{(notBuilt.Count > 4 ? "; ..." : "")}.");
+        return new TableData(f, all);
+    }
+
+    /// <summary>
+    /// The run's check of the sum tables' built combinations: one combination of each kind read from the program for
+    /// each such table in the pack (one combination is fast; all 497 of Ahmed's model were not), compared value by value.
+    /// </summary>
+    internal static List<string> CheckTables(ICsiLink link, System.Text.Json.Nodes.JsonObject content, IReadOnlyDictionary<string, Def> defs)
+    {
+        var lines = new List<string>();
+        var tables = content["tables"] as System.Text.Json.Nodes.JsonObject ?? [];
+        var known = link.Tables();
+        foreach (var t in known.Where(t => !t.Empty && IsSumTable(t.Name) && tables.ContainsKey(t.Name)).DistinctBy(t => t.Key))
+            foreach (var kind in new[] { "linear", "envelope", "absolute", "srss", "range" })
+            {
+                if (defs.Values.FirstOrDefault(d => d.Type == kind) is not { } def) continue;
+                var held = tables[t.Name]!;
+                var fields = (held["fields"] as System.Text.Json.Nodes.JsonArray ?? []).Select(x => x?.ToString() ?? "").ToList();
+                var mine = (held["rows"] as System.Text.Json.Nodes.JsonArray ?? []).Select(r => (r as System.Text.Json.Nodes.JsonArray ?? []).Select(x => x?.ToString() ?? "").ToArray()).ToList();
+                TableData theirs;
+                try { theirs = Pack.ReadTableFor(link, t, [], [def.Name]); }
+                catch (EtabsException ex) { lines.Add($"Combinations in '{t.Name}' ({kind}): {link.Program.Name} did not give {def.Name} ({ex.Message})."); continue; }
+                var (diff, scale, field, rows) = CompareRows(fields, mine.Where(r => fields.IndexOf("OutputCase") is var oc && oc >= 0 && r[oc] == def.Name).ToList(), theirs);
+                lines.Add(rows == 0 ? $"Combinations in '{t.Name}' ({kind}): {def.Name} had no rows in common with {link.Program.Name}'s."
+                    : Same(diff, scale) ? $"Combinations in '{t.Name}' ({kind}): {def.Name} built in the Engine is the same as {link.Program.Name}'s ({rows} rows)."
+                    : $"Combinations in '{t.Name}' ({kind}): {def.Name} built in the Engine differs from {link.Program.Name}'s: {field} by {diff.ToString("G4", CultureInfo.InvariantCulture)} of {scale.ToString("G4", CultureInfo.InvariantCulture)}.");
+            }
+        return lines;
+    }
+
+    /// <summary>The largest difference of the value fields between rows built and the program's, matched by their other fields.</summary>
+    internal static (double Diff, double Scale, string Field, int Rows) CompareRows(IReadOnlyList<string> fields, List<string[]> mine, TableData theirs)
+    {
+        static bool Num(string v) => double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out _);
+        var tf = theirs.Fields;
+        var values = tf.Where(x => !CaseFields.Contains(x) && !KeyFields.Contains(x) && theirs.Rows.All(r => tf.ToList().IndexOf(x) is var i && (i >= r.Length || r[i].Length == 0 || Num(r[i])))).ToList();
+        var keys = tf.Where(x => !values.Contains(x) && !string.Equals(x, "CaseType", StringComparison.OrdinalIgnoreCase) && !x.StartsWith("StepNum", StringComparison.OrdinalIgnoreCase)).ToList();
+        string Key(IReadOnlyList<string> fs, string[] r) => string.Join("\u0001", keys.Select(k => fs.ToList().IndexOf(k) is var i && i >= 0 && i < r.Length ? r[i].Trim() : ""));
+        var map = new Dictionary<string, string[]>(StringComparer.Ordinal);
+        foreach (var r in mine) map.TryAdd(Key(fields, r), r);
+        double diff = 0, scale = 0; var worst = ""; var n = 0;
+        foreach (var r in theirs.Rows)
+        {
+            if (!map.TryGetValue(Key(tf, r), out var m)) continue;
+            n++;
+            foreach (var v in values)
+            {
+                var i = tf.ToList().IndexOf(v); var j = fields.ToList().IndexOf(v);
+                if (i < 0 || j < 0 || i >= r.Length || j >= m.Length) continue;
+                if (!double.TryParse(r[i], NumberStyles.Float, CultureInfo.InvariantCulture, out var y) || !double.TryParse(m[j], NumberStyles.Float, CultureInfo.InvariantCulture, out var x)) continue;
+                scale = Math.Max(scale, Math.Abs(y));
+                if (Math.Abs(x - y) > diff) { diff = Math.Abs(x - y); worst = v; }
+            }
+        }
+        return (diff, scale, worst, n);
     }
 
     /// <summary>Whether a difference is beyond what the program's double holds for results of that size (a millionth of the largest).</summary>

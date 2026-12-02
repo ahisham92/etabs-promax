@@ -495,7 +495,8 @@ public static class EngineRun
                     // The joint and member tables read by numbers are named in it, so the Engine shows each load case as it
                     // comes into the results folder, while the rest are read (Ahmed 2026-12-02: "see things fast").
                     var first = Pack.Build(window.Link, [], [], [], null, comments, by: "CSI ProMax Engine", modelStamp: _startStamp,
-                        later: !CheckLoss && copyName is not null && stamp is not null ? t => Pack.Later(t) && NumericResults.CallFor(t.Name) is not null : null, quick: true);
+                        later: !CheckLoss && copyName is not null && stamp is not null ? t => Pack.Later(t) && NumericResults.CallFor(t.Name) is not null : null,
+                        buildCombos: CheckLoss ? null : Combos.Of(_model!.Model.Combos), quick: true);
                     try { Packs.PackLife.Write(packFile, pageFile, first.Zip, first.Content); }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { lock (Gate) Lines.Add($"The first results could not be saved to {packFile}: {ex.Message}"); }
                     lock (Gate)
@@ -545,7 +546,7 @@ public static class EngineRun
             // 2026-12-01, "it is 94 and still same thing").
             var budgetWas = Pack.ResultsBudget;
             if (need > 0 && !CheckLoss) Pack.ResultsBudget = Pack.LargeMostTime;
-            try { built = Pack.Build(window.Link, [], [], [], null, comments, by: "CSI ProMax Engine", instabilities: true, helpers: numeric is null ? helpers : null, modelStamp: _startStamp, later: numericCalls.Count > 0 ? ByNumbers : readLater ? Pack.Later : null, envelopes: true, objectCasesOnly: need > 0 && !CheckLoss); }
+            try { built = Pack.Build(window.Link, [], [], [], null, comments, by: "CSI ProMax Engine", instabilities: true, helpers: numeric is null ? helpers : null, modelStamp: _startStamp, later: numericCalls.Count > 0 ? ByNumbers : readLater ? Pack.Later : null, envelopes: true, objectCasesOnly: need > 0 && !CheckLoss, buildCombos: need > 0 && !CheckLoss ? Combos.Of(_model!.Model.Combos) : null); }
             finally { oneRead?.Dispose(); Pack.Reading = null; Pack.ResultsBudget = budgetWas; if (traceWas is null) Pack.TraceFile = null; }
             try { if (numeric is not null) { var said = new List<string>(); numericCalls = numeric.Finish(window.Link, said); lock (Gate) Lines.AddRange(said); } }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { lock (Gate) Lines.Add($"The results folder could not be finished: {ex.Message}"); }
@@ -570,6 +571,7 @@ public static class EngineRun
                 {
                     Say("Checking the combinations built from the load cases against " + program.Name);
                     var comboLines = Combos.Check(window.Link, NumericResults.Folder(folder, copyName), Combos.Of(_model!.Model.Combos), numericCalls, window.Link.Areas().FirstOrDefault(a => a.Kind is "floor" or "wall")?.Name ?? window.Link.Areas().FirstOrDefault()?.Name);
+                    comboLines.AddRange(Combos.CheckTables(window.Link, built.Content, Combos.Of(_model!.Model.Combos)));
                     whole.Lines.AddRange(comboLines);
                     if (comboLines.Count(l => l.Contains(" differs from ", StringComparison.Ordinal)) is var differ && differ > 0) whole = whole with { Whole = false, Gaps = whole.Gaps + differ };
                     lock (Gate) Lines.AddRange(comboLines);

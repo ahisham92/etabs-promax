@@ -764,6 +764,34 @@ static class RunMonitorTests
             }
             finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
         });
+        yield return ("combinations: story, base and diaphragm forces are read for the load cases and their combinations built (Ahmed's model, 2026-11-29: Diaphragm Forces 2 h 27 min with 497 combinations)", () =>
+        {
+            var cases = new TableData(["Story", "OutputCase", "CaseType", "StepType", "Location", "P", "VX"],
+            [
+                ["L2", "DEAD", "LinStatic", "", "Top", "10", "1"], ["L2", "DEAD", "LinStatic", "", "Bottom", "20", "2"],
+                ["L2", "LIVE", "LinStatic", "", "Top", "5", "-1"], ["L2", "LIVE", "LinStatic", "", "Bottom", "6", "-2"],
+                ["L2", "SPEC", "LinRespSpec", "Max", "Top", "1", "3"], ["L2", "SPEC", "LinRespSpec", "Max", "Bottom", "2", "4"],
+            ]);
+            var defs = Combos.Of([new() { Name = "U1", Lines = [["TYPE", "\"Linear Add\""], ["LOADCASE", "\"DEAD\"", "SF", "1.2"], ["LOADCASE", "\"LIVE\"", "SF", "1.6"]] },
+                                  new() { Name = "E1", Lines = [["TYPE", "\"Linear Add\""], ["LOADCASE", "\"DEAD\"", "SF", "1"], ["LOADCASE", "\"SPEC\"", "SF", "1"]] },
+                                  new() { Name = "BAD", Lines = [["LOADCASE", "\"NONE\"", "SF", "1"]] }]);
+            Check(Combos.IsSumTable("Story Forces") && Combos.IsSumTable("Diaphragm Forces") && !Combos.IsSumTable("Story Drifts"), "which tables are sums");
+            var notes = new List<string>();
+            var all = Combos.WithCombos(cases, defs, ["U1", "E1", "BAD"], notes, "Story Forces");
+            var u1 = all.Rows.Where(r => r[1] == "U1").ToList();
+            Check(u1.Count == 2 && u1[0][5] == "20" && u1[1][5] == "33.6" && u1[0][2] == "Combination" && u1[0][4] == "Top", "linear: " + string.Join(" | ", u1.Select(r => string.Join(",", r))));
+            var e1 = all.Rows.Where(r => r[1] == "E1").ToList();
+            Check(e1.Count == 4 && e1[0][3] == "Max" && e1[0][5] == "11" && e1[1][3] == "Min" && e1[1][5] == "9", "a spectrum plus or minus: " + string.Join(" | ", e1.Select(r => string.Join(",", r))));
+            Check(notes.Count == 1 && notes[0].Contains("BAD") && notes[0].Contains("NONE"), "a combination not built is said: " + string.Join(" / ", notes));
+            var program = new TableData(["Story", "OutputCase", "CaseType", "StepType", "Location", "P", "VX"], [["L2", "U1", "Combination", "", "Top", "20", "-0.4"], ["L2", "U1", "Combination", "", "Bottom", "33.6", "-0.8"]]);
+            var (diff, scale, _, rows) = Combos.CompareRows(all.Fields, u1, program);
+            Check(rows == 2 && Combos.Same(diff, scale), $"the same as the program's: {diff} of {scale}");
+            var wrong = new TableData(program.Fields, [["L2", "U1", "Combination", "", "Top", "21", "-0.4"]]);
+            var (d2, s2, field, _) = Combos.CompareRows(all.Fields, u1, wrong);
+            Check(!Combos.Same(d2, s2) && field == "P", "a difference is found: " + field);
+            var pack = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Tools/EngineRun.cs"));
+            Check(pack.Contains("Combos.CheckTables(window.Link, built.Content"), "the run checks them against the program");
+        });
         yield return ("results check: every table the program lists with data is in the results, or named (Ahmed 2026-12-02: 'without missing anything')", () =>
         {
             var link = new Listing(new MemoryEtabs(), [new TableName("Story Forces", "Story Forces", false, 0), new TableName("Diaphragm Forces", "Diaphragm Forces", false, 0),
