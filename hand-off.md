@@ -18,6 +18,9 @@ Standing rules: never change or remove anything another user added unless Ahmed 
 
 ## Releases
 
+### 0.4.97 (2026-12-02, Engine run: results returned whole, on Ahmed's go-ahead: "merge and publish"): PR 407
+- Every load case read whole and retried, shown as it arrives and checked against the program; combinations built in the Engine from the load cases with the program's own combination definitions and checked against the program on every run; story, base, diaphragm, pier and spandrel forces read for the load cases; results check.txt (PR 407).
+
 ### 0.4.96 (2026-12-02, Claude Desktop link: setup fixes, on Ahmed's go-ahead; everything else stays on hold): PR 405
 - claude-desktop.ps1: the app's copy is retried, then copied, when antivirus holds the new DLLs; the Store app is found as Packages\AnthropicPBC.Claude_*; each Claude-Data package's claude_desktop_config.json is written too (PR 405).
 
