@@ -151,7 +151,9 @@ public static class F2kReader
             .Select(d => R(("Link", S(r, "Name")), ("DOF", d), (d[0] == 'U' ? "TransKE" : "RotKE", S(r, "Stiffness " + d, "0")), (d[0] == 'U' ? "TransCE" : "RotCE", S(r, "Damping " + d, "0"))))));
 
         // Objects.
-        Put("JOINT COORDINATES", points.Select(p => R(("Joint", Name(p)), ("XorR", S(p, "X")), ("Y", S(p, "Y")), ("Z", S(p, "Z")))));
+        // A point SAFE keeps on its own (IsSpecial Yes) goes across as a special joint, so a loose point is not lost
+        // (Ahmed 2026-12-03, every edit carried in and out).
+        Put("JOINT COORDINATES", points.Select(p => R(("Joint", Name(p)), ("XorR", S(p, "X")), ("Y", S(p, "Y")), ("Z", S(p, "Z")), ("SpecialJt", S(p, "IsSpecial", "No")))));
         foreach (var table in new[] { "COLUMN OBJECT CONNECTIVITY", "BEAM OBJECT CONNECTIVITY", "BRACE OBJECT CONNECTIVITY" })
             Put("CONNECTIVITY - FRAME", T(table).Select(r => R(("Frame", Name(r)), ("JointI", S(r, "UniquePtI")), ("JointJ", S(r, "UniquePtJ")))));
         foreach (var table in new[] { "FLOOR OBJECT CONNECTIVITY", "WALL OBJECT CONNECTIVITY" })

@@ -205,7 +205,27 @@ public static class F2kWriter
         var supports = new List<(string Point, string Restraint)>();
         foreach (var pa in m.PointAssigns.Where(p => p.Restraint is { Length: > 0 } && string.Equals(p.Story, story, StringComparison.OrdinalIgnoreCase)))
             if (m.Point(pa.Point) is { } pp) supports.Add((Point(pp.X, pp.Y, z - pp.Below), pa.Restraint!));
-        foreach (var far in farEnds.Distinct()) supports.Add((far, "UX UY UZ RX RY RZ"));
+        // A joint put on the slab's level by itself (nothing on it yet) is a special point, so SAFE keeps it.
+        var special = new HashSet<string>(StringComparer.Ordinal);
+        if (m.Target == "safe")
+            foreach (var pa in m.PointAssigns.Where(p => p.Restraint is null && p.Diaphragm is null && p.Extra.Count == 0 && string.Equals(p.Story, story, StringComparison.OrdinalIgnoreCase)))
+                if (m.Point(pa.Point) is { } lp) special.Add(Point(lp.X, lp.Y, z - lp.Below));
+        // A model worked in SAFE keeps its supports off the slab's level too (SAFE's own files hold restrained points
+        // below the slab, at Z = 0): written at their own height, so a support changed, added or taken off there reaches SAFE.
+        if (m.Target == "safe")
+            foreach (var pa in m.PointAssigns.Where(p => p.Restraint is { Length: > 0 } && !string.Equals(p.Story, story, StringComparison.OrdinalIgnoreCase)))
+                if (m.Point(pa.Point) is { } op && m.StoryIndex(pa.Story) is var osi && osi >= 0 && Physical.At(m, op, osi) is var oat)
+                    supports.Add((Point(oat.X, oat.Y, oat.Z), pa.Restraint!));
+        // A far end takes the restraint the model gives that joint (a pinned base, a released rotation); fixed when it
+        // has none, as SAFE makes it (Ahmed 2026-12-03: a support changed in the Engine reaches SAFE).
+        var restraintAt = new Dictionary<string, string>(StringComparer.Ordinal);
+        // Only a model worked in SAFE: an ETABS model written for SAFE keeps SAFE's fixed far ends, as before.
+        foreach (var pa in m.PointAssigns.Where(p => p.Restraint is { Length: > 0 } && m.Target == "safe"))
+            if (m.Point(pa.Point) is { } rp && m.StoryIndex(pa.Story) is var rsi && rsi >= 0 && Physical.At(m, rp, rsi) is var at)
+                restraintAt.TryAdd(PointKey(at.X, at.Y, at.Z), pa.Restraint!);
+        var keyOf = index.ToDictionary(kv => kv.Value, kv => kv.Key, StringComparer.Ordinal);
+        foreach (var far in farEnds.Distinct())
+            supports.Add((far, keyOf.TryGetValue(far, out var fk) && restraintAt.TryGetValue(fk, out var fr) ? fr : "UX UY UZ RX RY RZ"));
         if (below.Count + above.Count + wallRows.Count + supports.Count == 0 && options.Subgrade is null && !slabs.Any(sl => m.AreaAssigns.Find(x => x.Label == sl.Label && x.Story == sl.Story) is { } aa && PropertyDefs.Value(aa.Extra, "SPRINGPROP") is not null))
             notes.Add("Nothing holds the slab up: no columns, walls, supports or soil. Add supports or give a subgrade modulus before analysing in SAFE.");
 
@@ -213,7 +233,9 @@ public static class F2kWriter
         // grid strips of the same name. Each strip point is a point object, as SAFE keeps them. ----
         var own = SlabDefs.Strips(m).Where(x => x.Story.Length == 0 || string.Equals(x.Story, story, StringComparison.OrdinalIgnoreCase)).ToList();
         var strips = new List<SlabDefs.Strip>();
-        if (options.Strips && points.Count > 0)
+        // A model read from SAFE's own file has SAFE's strips (or none, as the engineer left it): no grid strips are made
+        // up beside them, which SAFE would then design (an added column had brought a new strip CSA9, 2026-12-03).
+        if (options.Strips && points.Count > 0 && !F2kSource.Has(m))
         {
             strips = GridStrips(m, points.Where(p => Math.Abs(p.Z - z) < tol).ToList());
             if (strips.Count == 0 && own.Count == 0) notes.Add("The model has no grid lines, so no design strips were made. Draw strips in SAFE, or add grids first.");
@@ -529,7 +551,7 @@ public static class F2kWriter
         }
 
         // Objects
-        tables.Add(CsiTableText.Table("POINT OBJECT CONNECTIVITY", points.Select(p => (IReadOnlyList<(string, string)>)Row(("UniqueName", p.Name), ("Is Auto Point", "No"), ("IsSpecial", "No"), ("X", N(p.X)), ("Y", N(p.Y)), ("Z", N(p.Z))))));
+        tables.Add(CsiTableText.Table("POINT OBJECT CONNECTIVITY", points.Select(p => (IReadOnlyList<(string, string)>)Row(("UniqueName", p.Name), ("Is Auto Point", "No"), ("IsSpecial", special.Contains(p.Name) ? "Yes" : "No"), ("X", N(p.X)), ("Y", N(p.Y)), ("Z", N(p.Z))))));
         var columns = lineRows.Where(l => l.Type == "Column").ToList();
         if (columns.Count > 0)
             tables.Add(CsiTableText.Table("COLUMN OBJECT CONNECTIVITY", columns.Select(l => (IReadOnlyList<(string, string)>)Row(("Unique Name", l.Label), ("UniquePtI", l.I), ("UniquePtJ", l.J), ("Length", N(l.Length))))));
@@ -633,14 +655,27 @@ public static class F2kWriter
         // Loads on objects
         var loads = 0;
         var areaOf = areaRows.ToDictionary(a => a.Source.Label, a => a.Label, StringComparer.Ordinal);
+        // SAFE's slab and beam loads act along gravity: a load along global Z (up) is the same load with its sign turned;
+        // one across the floor (X, Y, local axes) has no place in SAFE and is left out and named (it went in as a gravity
+        // load of the same size before, 2026-12-03).
+        double? Gravity(List<string> tokens)
+        {
+            var value = Num(E2kText.Value(tokens, "FVAL"));
+            return E2kText.Unquote(E2kText.Value(tokens, "DIR") ?? "GRAV").ToUpperInvariant() switch
+            {
+                "" or "GRAV" or "GRAVITY" or "GRAVPROJ" => value,
+                "Z" => -value,
+                _ => null,
+            };
+        }
         var surface = LoadSets.Expanded(m).Where(l => string.Equals(l.Story, story, StringComparison.OrdinalIgnoreCase) && areaOf.ContainsKey(l.Object))
-            .Select(l => (Area: areaOf[l.Object], l.Pattern, Value: Num(E2kText.Value(l.Tokens, "FVAL")), Type: E2kText.Value(l.Tokens, "TYPE") ?? "")).Where(l => l.Value is not null && l.Type.Equals("UNIFF", StringComparison.OrdinalIgnoreCase)).ToList();
+            .Select(l => (Area: areaOf[l.Object], l.Pattern, Value: Gravity(l.Tokens), Type: E2kText.Value(l.Tokens, "TYPE") ?? "")).Where(l => l.Value is not null && l.Type.Equals("UNIFF", StringComparison.OrdinalIgnoreCase)).ToList();
         if (surface.Count > 0)
             tables.Add(CsiTableText.Table("AREA LOAD ASSIGNMENTS - UNIFORM", surface.Select(l => (IReadOnlyList<(string, string)>)Row(("UniqueName", l.Area), ("Load Pattern", l.Pattern), ("Direction", "Gravity"), ("Load", N(l.Value!.Value))))));
         loads += surface.Count;
         var beamOf = lineRows.Where(l => l.Type == "Beam").ToDictionary(l => l.Source.Label, l => l.Label, StringComparer.Ordinal);
         var lineLoads = m.LineLoads.Where(l => string.Equals(l.Story, story, StringComparison.OrdinalIgnoreCase) && beamOf.ContainsKey(l.Object))
-            .Select(l => (Beam: beamOf[l.Object], l.Pattern, Value: Num(E2kText.Value(l.Tokens, "FVAL")), Type: E2kText.Value(l.Tokens, "TYPE") ?? "")).Where(l => l.Value is not null && l.Type.Equals("UNIFF", StringComparison.OrdinalIgnoreCase)).ToList();
+            .Select(l => (Beam: beamOf[l.Object], l.Pattern, Value: Gravity(l.Tokens), Type: E2kText.Value(l.Tokens, "TYPE") ?? "")).Where(l => l.Value is not null && l.Type.Equals("UNIFF", StringComparison.OrdinalIgnoreCase)).ToList();
         if (lineLoads.Count > 0)
             tables.Add(CsiTableText.Table("FRAME LOADS ASSIGNMENTS - DISTRIBUTED", lineLoads.Select(l => (IReadOnlyList<(string, string)>)Row(("UniqueName", l.Beam), ("Load Pattern", l.Pattern), ("Load Type", "Force"), ("Direction", "Gravity"),
                 ("Distance Type", "Relative"), ("Relative Distance A", "0"), ("Relative Distance B", "1"), ("Force A", N(l.Value!.Value)), ("Force B", N(l.Value!.Value))))));

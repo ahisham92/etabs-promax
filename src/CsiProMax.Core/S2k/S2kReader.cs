@@ -241,6 +241,13 @@ public static partial class S2kReader
             var dofs = new[] { ("U1", "UX"), ("U2", "UY"), ("U3", "UZ"), ("R1", "RX"), ("R2", "RY"), ("R3", "RZ") }.Where(d => Yes(r, d.Item1)).Select(d => d.Item2).ToList();
             if (dofs.Count > 0) PointOf(j).Restraint = string.Join(" ", dofs);
         }
+        // A special joint no frame or area uses (one put there by itself) is kept as a joint of its level, so it is not
+        // lost on the way through (Ahmed 2026-12-03: every edit reaches the program and comes back).
+        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var r in Use("CONNECTIVITY - FRAME")) { used.Add(S(r, "JointI")); used.Add(S(r, "JointJ")); }
+        foreach (var r in Use("CONNECTIVITY - AREA")) foreach (var (k, v) in r) if (k.StartsWith("Joint", StringComparison.Ordinal)) used.Add(v);
+        foreach (var r in Use("JOINT COORDINATES"))
+            if (S(r, "SpecialJt").Equals("Yes", StringComparison.OrdinalIgnoreCase) && joints.ContainsKey(S(r, "Joint")) && !used.Contains(S(r, "Joint"))) PointOf(S(r, "Joint"));
         Diaphragms(m, Use, joints, areaAt, areaJoints, storyNames, PointOf, notes);
 
         Releases(m, Use, frameAt, notes);
@@ -375,7 +382,7 @@ public static partial class S2kReader
                 if (s.ContainsKey("EffFy")) values["FYE"] = D(s, "EffFy");
                 if (s.ContainsKey("EffFu")) values["FUE"] = D(s, "EffFu");
             }
-            try { PropertyDefs.SetMaterial(m, name, m.Materials.Exists(x => x.Name == name) ? name : null, type, null, values); }
+            try { PropertyDefs.SetMaterial(m, name, m.Materials.Exists(x => x.Name == name) ? name : null, type, S(r, "Grade") is { Length: > 0 } grade ? grade : null, values); }
             catch (ArgumentException ex) { notes.Add($"Material {name}: {ex.Message} It was kept as SAP2000 gives it, without its strengths."); m.Materials.RemoveAll(x => x.Name == name); m.Materials.Add(new Material { Name = name, Lines = [["TYPE", Quote(type), "WEIGHTPERVOLUME", Number(values.GetValueOrDefault("WEIGHTPERVOLUME"))], ["SYMTYPE", Quote("Isotropic"), "E", Number(values.GetValueOrDefault("E")), "U", Number(values.GetValueOrDefault("U", 0.2)), "A", Number(values.GetValueOrDefault("A"))]] }); }
 
             // Everything else the material's forms hold (curves, hysteresis, damping, time dependence, acceptance

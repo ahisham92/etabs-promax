@@ -138,6 +138,10 @@ public static class F2kSource
             var was = bas.GetValueOrDefault(key);
             if (src.GetValueOrDefault(key) is not { } kept)
             {
+                // A row the writer made when the file was read too, unchanged, is the writer's own (the Modeler's default
+                // materials and sections a SAFE file never had), not the engineer's: SAFE's file never gets it (the SAFE
+                // file in lb-in had gained C30/37 and ConcCol1 at 0.3 in as soon as any section was added, 2026-12-03).
+                if (was is not null && Same([was], [row])) continue;
                 // A new row goes after the row written before it, where SAFE's order has that one.
                 result.Add((after + 0.5 + ++step * 1e-6, Copy(row)));
                 continue;

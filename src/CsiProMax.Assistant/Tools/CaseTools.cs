@@ -358,6 +358,12 @@ public static class CaseTools
     private static JsonNode DefinePDelta(JsonElement a, ICsiLink e)
     {
         var link = Offline(e);
+        // Only ETABS has Define > P-Delta Options; SAP2000 and SAFE have no place for it, so the setting would not reach
+        // them (Ahmed 2026-12-03: every edit reaches the program). SAP2000 takes P-Delta in a load case.
+        if (link.Model.Target is "sap2000" or "safe")
+            throw new ToolInputException(link.Model.Target == "sap2000"
+                ? "SAP2000 has no P-Delta Options; give a nonlinear static load case P-Delta instead (define_load_case with geometric \"P-Delta\") and start the other cases from it."
+                : "SAFE has no P-Delta Options.");
         var method = a.Need("method");
         var loads = PatternFactors(a);
         return link.Edit(m => Core(() =>

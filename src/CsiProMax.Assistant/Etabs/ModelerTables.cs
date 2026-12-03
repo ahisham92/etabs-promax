@@ -24,7 +24,21 @@ public static class ModelerTables
         var (done0, refused0) = e.Program.Key == CsiProgram.Sap2000.Key ? ApplySap(e, model) : ApplyEtabs(e, model);
         // Last, what the program's own model held that its text file does not carry (measured when it came from there).
         var (carriedDone, carriedRefused) = ProgramCarry.Apply(e, model);
-        return ([.. done0, .. carriedDone], [.. refused0, .. carriedRefused]);
+        List<string> runDone = [], runRefused = [];
+        // Analyze > Set Load Cases to Run: ETABS's .e2k has no place for a case set not to run (SAP2000's .s2k has its
+        // RunCase field), so it is set once the file is open, as the Engine's run does (Ahmed 2026-12-03).
+        if (e.Program.Key == CsiProgram.Etabs.Key && RunCases.NotRun(model) is { Count: > 0 } notRun)
+        {
+            try
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(new { all = true, not_run = notRun.ToArray() }));
+                var answer = Tools.ProgramTools.Every.First(t => t.Name == "set_run_cases").Run(doc.RootElement, e);
+                if (answer["problems"] is System.Text.Json.Nodes.JsonArray { Count: > 0 } problems) runRefused.Add("Set Load Cases to Run: " + problems.ToJsonString());
+                else runDone.Add($"Set Load Cases to Run: {notRun.Count} case{(notRun.Count == 1 ? "" : "s")} not run");
+            }
+            catch (Exception ex) when (ex is EtabsException or Tools.ToolInputException) { runRefused.Add($"Set Load Cases to Run: {ex.Message}"); }
+        }
+        return ([.. done0, .. carriedDone, .. runDone], [.. refused0, .. carriedRefused, .. runRefused]);
     }
 
     private static (List<string> Done, List<string> Refused) ApplyEtabs(ICsiLink e, StructuralModel model)
@@ -158,7 +172,8 @@ public static class ModelerTables
     {
         var model = ModelFile.Load(cpm);
         return ProgramCarry.Has(model, program) || AssignTables.Rows(model).Count > 0 || (program.Key == CsiProgram.Etabs.Key && (model.Materials.Any(x => x.Tables is not null) || model.FrameSections.Any(x => x.Tables is not null || FrameTableShapes.Is(x.Shape)) || (model.DefinitionTables ?? []).Keys.Any(k => ProgramOptions.HasDefinitionTable(ProgramOptions.Etabs, k) && !EtabsDetailingTables.IsEngineOnly(k))))
-            || (program.Key != CsiProgram.Sap2000.Key && SlabDefs.SlabRebars(model).Count > 0);
+            || (program.Key != CsiProgram.Sap2000.Key && SlabDefs.SlabRebars(model).Count > 0)
+            || (program.Key == CsiProgram.Etabs.Key && RunCases.NotRun(model).Count > 0);
     }
 
     private static bool Yes(IReadOnlyDictionary<string, string> r, string k) => r.TryGetValue(k, out var v) && v.Equals("Yes", StringComparison.OrdinalIgnoreCase);
