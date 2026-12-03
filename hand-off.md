@@ -18,6 +18,9 @@ Standing rules: never change or remove anything another user added unless Ahmed 
 
 ## Releases
 
+### 0.4.101 (2026-12-03, every Engine edit reaches the programs through their model files; on Ahmed's standing rule to merge and publish): PR 417
+- Every Engine edit reaches ETABS, SAP2000 and SAFE through their model files (loose joints, SAFE supports and load signs, run flags), with a test that fails on any new loss (PR 417).
+
 ### 0.4.100 (2026-12-02, Engine run: disk space check, strip, soil and section cut results for load cases; on Ahmed's standing rule to merge and publish): PR 415
 - The Engine run says how much disk the results need against what is free, and stops writing at 1 GB left, naming what was not kept; Strip Forces, Soil Pressures and Section Cut Forces are read for load cases, with their combinations built in the Engine (ETABS, SAP2000, SAFE); SAP2000 base reaction centroids are no longer summed in built combinations (PR 415).
 
