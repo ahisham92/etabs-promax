@@ -18,6 +18,9 @@ Standing rules: never change or remove anything another user added unless Ahmed 
 
 ## Releases
 
+### 0.4.102 (2026-12-03, no false floating error on SAFE-style models; cpm instabilities reads .s2k and .f2k; on Ahmed's standing rule to merge and publish): PR 418
+- The instability check joins a large slab to the supports and drop panels inside it, so SAFE-style models no longer show a false floating error, and cpm instabilities reads .s2k and .f2k files (PR 418).
+
 ### 0.4.101 (2026-12-03, every Engine edit reaches the programs through their model files; on Ahmed's standing rule to merge and publish): PR 417
 - Every Engine edit reaches ETABS, SAP2000 and SAFE through their model files (loose joints, SAFE supports and load signs, run flags), with a test that fails on any new loss (PR 417).
 
