@@ -12,7 +12,7 @@ const string Help = """
       cpm info <file>            What is in a model.
       cpm check <file>           Completeness and connectivity checks. Exit code 1 when there are errors.
       cpm quantities <file>      Lengths, areas and concrete volumes by section.
-      cpm instabilities <file> [--program etabs|sap2000]
+      cpm instabilities <file> [--program etabs|sap2000|safe]
             What would stop the analysis from completing, found without running it: floating parts, missing
             supports, sections and materials, mechanisms, releases, duplicates, load cases and mass. Exit code 1 on errors.
 
@@ -51,7 +51,7 @@ try
         case "instabilities":
         {
             var model = Load(Positional(1, "the file to read"));
-            var report = CsiProMax.Checks.Stability.StabilityCheck.Run(CsiProMax.Checks.Stability.FromStructural.Read(model, Option("--program") ?? "etabs"));
+            var report = CsiProMax.Checks.Stability.StabilityCheck.Run(CsiProMax.Checks.Stability.FromStructural.Read(model, Option("--program") ?? ProgramOf(Positional(1, "the file to read"), model)));
             foreach (var f in report.Findings)
                 Console.WriteLine($"{f.Level.ToString().ToUpperInvariant(),-8} {f.Check,-13} {f.Message}\n{"",22}Fix: {f.Fix}");
             foreach (var n in report.Notes) Console.WriteLine("note: " + n);
@@ -119,10 +119,24 @@ static string F(double value) => value.ToString("0.###", CultureInfo.InvariantCu
 
 static bool IsEpm(string path) => ModelFile.IsModelFile(path);
 
+// The program whose rules the check uses: the file's own (.s2k SAP2000, .f2k SAFE, .e2k ETABS), else the model's target.
+static string ProgramOf(string path, StructuralModel model) => Path.GetExtension(path).ToLowerInvariant() switch
+{
+    ".s2k" or ".$2k" => "sap2000",
+    ".f2k" or ".$fk" => "safe",
+    ".e2k" or ".$et" => "etabs",
+    _ => model.Target is { Length: > 0 } t ? t : "etabs",
+};
+
 static StructuralModel Load(string path)
 {
     if (!File.Exists(path)) throw new UserError($"There is no file '{path}'.");
-    return IsEpm(path) ? ModelFile.Load(path) : E2kReader.ReadFile(path);
+    if (IsEpm(path)) return ModelFile.Load(path);
+    // SAP2000 and SAFE text files too (the instability check is for all three programs).
+    var ext = Path.GetExtension(path).ToLowerInvariant();
+    if (ext is ".s2k" or ".$2k") return CsiProMax.S2k.S2kReader.ReadFile(path).Model;
+    if (ext is ".f2k" or ".$fk") return CsiProMax.F2k.F2kReader.ReadFile(path).Model;
+    return E2kReader.ReadFile(path);
 }
 
 // A CSI ProMax model is written with its program's extension: .cpme, .cpms or .cpmf names the program, and the old

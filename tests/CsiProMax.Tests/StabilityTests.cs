@@ -130,6 +130,45 @@ static class StabilityTests
             Check(a.ActiveDof is [true, false, true, false, true, false], "read: " + string.Join(",", a.ActiveDof ?? []));
         });
 
+        // SAFE RC-PN (SAFE 23.1's own export), 2026-12-03: a 74 ft slab in inches over point supports and drop panels
+        // was called floating, area by area. The joints inside a slab were looked for cell by cell, and a slab of more
+        // than 20,000 cells was left out: nothing was joined to it.
+        yield return ("stability: a large slab is joined to the supports and drop panels inside it, however small the model's members", () =>
+        {
+            foreach (var shortMember in new[] { false, true })
+            {
+                var a = new AnalysisModel { Program = "safe", PlateOnly = true, LengthUnit = "in", ForceUnit = "lb" };
+                a.Materials["C"] = new MaterialProp("C", 3.6e6, 0.0868);
+                a.ShellProps["SLAB"] = new ShellProp("SLAB", "C", 10, "Plate");
+                a.ShellProps["DROP"] = new ShellProp("DROP", "C", 20, "Plate");
+                a.FrameProps["B"] = new FrameProp("B", "C", 100, 800, 800, 500);
+                foreach (var (n, x, y) in new[] { ("S1", -12.0, -24.0), ("S2", 876.0, -24.0), ("S3", 876.0, 888.0), ("S4", -12.0, 888.0) })
+                    a.Joints.Add(new Joint(n, n, "Story1", x, y, 144, new bool[6]));
+                a.Shells.Add(new Shell("1", "1", "Story1", "floor", ["S1", "S2", "S3", "S4"], "SLAB"));
+                var k = 0;
+                foreach (var x in new[] { 0.0, 288, 576, 864 })
+                    foreach (var y in new[] { 0.0, 288, 576, 864 })
+                    {
+                        k++;
+                        a.Joints.Add(new Joint($"P{k}", $"P{k}", "Story1", x, y, 144, [true, true, true, true, true, true]));
+                        var c = new[] { ($"D{k}a", x - 6, y - 18), ($"D{k}b", x + 6, y - 18), ($"D{k}c", x + 6, y + 18), ($"D{k}d", x - 6, y + 18) };
+                        foreach (var (n, px, py) in c) a.Joints.Add(new Joint(n, n, "Story1", px, py, 144, new bool[6]));
+                        a.Shells.Add(new Shell($"DP{k}", $"DP{k}", "Story1", "floor", c.Select(q => q.Item1).ToList(), "DROP"));
+                    }
+                if (shortMember)
+                {
+                    // Short members make the search cells small, so the slab spans millions of them.
+                    a.Joints.Add(new Joint("E1", "E1", "Story1", 100, 100, 144, new bool[6]));
+                    a.Joints.Add(new Joint("E2", "E2", "Story1", 102, 100, 144, new bool[6]));
+                    a.Frames.Add(new Frame("B1", "B1", "Story1", "beam", "E1", "E2", "B", new bool[12]));
+                }
+                a.Patterns.Add(new Pattern("Dead", "Dead", 1, true));
+                a.Cases.Add(new Case("Dead", "Linear Static", ["Dead"], [], []));
+                var r = StabilityCheck.Run(a);
+                Check(r.Errors == 0, $"short member {shortMember}: " + Text(r));
+            }
+        });
+
         yield return ("stability: a membrane floor's corner off the beams is held in ETABS and SAFE, reported in SAP2000", () =>
         {
             var a = Bay("etabs");

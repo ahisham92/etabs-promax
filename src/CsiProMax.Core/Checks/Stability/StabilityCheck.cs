@@ -404,7 +404,9 @@ public static class StabilityCheck
             if (corners.Count < 3) continue;
             var pts = corners.Select(c.Xyz).ToList();
             var all = new List<int>(corners);
-            var onIt = JointsOnPolygon(cells, size, pts, tol, c).Where(k => !corners.Contains(k) && used[k]).ToList();
+            var onIt = JointsOnPolygon(cells, size, pts, tol, c).Where(k => !corners.Contains(k) && (used[k] || c.J(k).Supported)).ToList();
+            // A point support on a slab (a column below in SAFE, a restraint or spring drawn on the floor) is meshed in
+            // with it, as the programs mesh a floor at its point objects.
             if (onIt.Count > 0)
             {
                 if (a.JoinsAtIntersections && !s.MeshNone)
@@ -771,55 +773,67 @@ public static class StabilityCheck
     private static double CellSize(Context c)
     {
         var lengths = c.M.Frames.Where(f => c.Index.ContainsKey(f.I) && c.Index.ContainsKey(f.J)).Select(f => Distance(c.Xyz(c.Index[f.I]), c.Xyz(c.Index[f.J]))).Where(l => l > 0).OrderBy(l => l).ToList();
+        // A model of slabs alone (SAFE) has no frames: the areas' sides give the size then.
+        if (lengths.Count == 0)
+            lengths = c.M.Shells.SelectMany(s => s.Joints.Where(c.Index.ContainsKey).Select(n => c.Xyz(c.Index[n])).ToList() is var p && p.Count > 1
+                    ? p.Select((q, i) => Distance(q, p[(i + 1) % p.Count])) : []).Where(l => l > 0).OrderBy(l => l).ToList();
         var typical = lengths.Count > 0 ? lengths[lengths.Count / 2] : 1;
         return Math.Max(typical / 2, c.M.Tolerance * 10);
+    }
+
+    /// <summary>
+    /// The joints in a box: cell by cell, or, for a box of more cells than that is worth (a large slab over a model of
+    /// small members), every joint checked against the box. The box used to be left out then, so a slab's columns
+    /// and drop panels inside it were not joined to it and were called floating (SAFE RC-PN, 2026-12-03).
+    /// </summary>
+    private static IEnumerable<int> InBox(Dictionary<(long, long, long), List<int>> cells, double size, Xyz lo, Xyz hi, Context c)
+    {
+        var (x0, y0, z0) = Cell(lo, size);
+        var (x1, y1, z1) = Cell(hi, size);
+        if ((x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1) <= 20000)
+        {
+            for (var x = x0; x <= x1; x++)
+                for (var y = y0; y <= y1; y++)
+                    for (var z = z0; z <= z1; z++)
+                        if (cells.TryGetValue((x, y, z), out var l)) foreach (var k in l) yield return k;
+            yield break;
+        }
+        for (var k = 0; k < c.M.Joints.Count; k++)
+        {
+            var p = c.Xyz(k);
+            if (p.X >= lo.X && p.X <= hi.X && p.Y >= lo.Y && p.Y <= hi.Y && p.Z >= lo.Z && p.Z <= hi.Z) yield return k;
+        }
     }
 
     /// <summary>The joints within tolerance of a segment, strictly between its ends.</summary>
     private static IEnumerable<int> JointsOnSegment(Dictionary<(long, long, long), List<int>> cells, double size, Xyz a, Xyz b, double tol, Context c)
     {
-        var (x0, y0, z0) = Cell(new Xyz(Math.Min(a.X, b.X) - tol, Math.Min(a.Y, b.Y) - tol, Math.Min(a.Z, b.Z) - tol), size);
-        var (x1, y1, z1) = Cell(new Xyz(Math.Max(a.X, b.X) + tol, Math.Max(a.Y, b.Y) + tol, Math.Max(a.Z, b.Z) + tol), size);
-        if ((x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1) > 20000) yield break;
         var len = Distance(a, b);
-        for (var x = x0; x <= x1; x++)
-            for (var y = y0; y <= y1; y++)
-                for (var z = z0; z <= z1; z++)
-                {
-                    if (!cells.TryGetValue((x, y, z), out var l)) continue;
-                    foreach (var k in l)
-                    {
-                        var p = c.Xyz(k);
-                        var t = Along(a, b, p) * len;
-                        if (t <= tol || t >= len - tol) continue;
-                        if (DistanceToLine(p, a, b) <= tol) yield return k;
-                    }
-                }
+        foreach (var k in InBox(cells, size, new Xyz(Math.Min(a.X, b.X) - tol, Math.Min(a.Y, b.Y) - tol, Math.Min(a.Z, b.Z) - tol),
+                     new Xyz(Math.Max(a.X, b.X) + tol, Math.Max(a.Y, b.Y) + tol, Math.Max(a.Z, b.Z) + tol), c))
+        {
+            var p = c.Xyz(k);
+            var t = Along(a, b, p) * len;
+            if (t <= tol || t >= len - tol) continue;
+            if (DistanceToLine(p, a, b) <= tol) yield return k;
+        }
     }
 
     /// <summary>The joints within tolerance of a flat polygon's plane and inside it or on its edges.</summary>
     private static IEnumerable<int> JointsOnPolygon(Dictionary<(long, long, long), List<int>> cells, double size, List<Xyz> pts, double tol, Context c)
     {
-        var (x0, y0, z0) = Cell(new Xyz(pts.Min(p => p.X) - tol, pts.Min(p => p.Y) - tol, pts.Min(p => p.Z) - tol), size);
-        var (x1, y1, z1) = Cell(new Xyz(pts.Max(p => p.X) + tol, pts.Max(p => p.Y) + tol, pts.Max(p => p.Z) + tol), size);
-        if ((x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1) > 20000) yield break;
         var normal = Normal(pts);
         var nl = Math.Sqrt(normal.X * normal.X + normal.Y * normal.Y + normal.Z * normal.Z);
         if (nl <= 0) yield break;
         normal = new Xyz(normal.X / nl, normal.Y / nl, normal.Z / nl);
-        for (var x = x0; x <= x1; x++)
-            for (var y = y0; y <= y1; y++)
-                for (var z = z0; z <= z1; z++)
-                {
-                    if (!cells.TryGetValue((x, y, z), out var l)) continue;
-                    foreach (var k in l)
-                    {
-                        var p = c.Xyz(k);
-                        var off = (p.X - pts[0].X) * normal.X + (p.Y - pts[0].Y) * normal.Y + (p.Z - pts[0].Z) * normal.Z;
-                        if (Math.Abs(off) > tol) continue;
-                        if (OnEdge(pts, p, tol) || Inside(pts, p, normal)) yield return k;
-                    }
-                }
+        foreach (var k in InBox(cells, size, new Xyz(pts.Min(p => p.X) - tol, pts.Min(p => p.Y) - tol, pts.Min(p => p.Z) - tol),
+                     new Xyz(pts.Max(p => p.X) + tol, pts.Max(p => p.Y) + tol, pts.Max(p => p.Z) + tol), c))
+        {
+            var p = c.Xyz(k);
+            var off = (p.X - pts[0].X) * normal.X + (p.Y - pts[0].Y) * normal.Y + (p.Z - pts[0].Z) * normal.Z;
+            if (Math.Abs(off) > tol) continue;
+            if (OnEdge(pts, p, tol) || Inside(pts, p, normal)) yield return k;
+        }
     }
 
     private static bool OnEdge(List<Xyz> pts, Xyz p, double tol)
