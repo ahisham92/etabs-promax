@@ -137,7 +137,7 @@ public static class ModelFuzz
     private static string Cut(string s) => s.Length <= 240 ? s : s[..240] + "...";
 
     /// <summary>Names the model has, so that some calls aim at real objects: stories, points, label@story, sections, patterns.</summary>
-    private static List<string> Names(StructuralModel m)
+    internal static List<string> Names(StructuralModel m)
     {
         var list = new List<string>();
         list.AddRange(m.Stories.Select(s => s.Name));
@@ -159,7 +159,7 @@ public static class ModelFuzz
     private static readonly double[] Numbers = [0, -1, 1, 0.5, 3, 6, 1e-12, 1000, 1e9, 1e300, -1e300, 12345.678];
     private static readonly int[] Wholes = [0, -1, 1, 2, 3, 11, 50, 1000];
 
-    private static JsonObject Make(string schema, List<string> names, Random r)
+    internal static JsonObject Make(string schema, List<string> names, Random r)
     {
         using var doc = JsonDocument.Parse(schema);
         return Value(doc.RootElement, names, r, 0) as JsonObject ?? [];

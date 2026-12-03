@@ -149,6 +149,11 @@ public static class S2kWriter
             }
         }
 
+        // A joint put on by itself (no frame or area uses it, and it has no support or diaphragm) is a special joint, so
+        // SAP2000 keeps it: SAP2000 drops a joint that nothing connects (Engine's add_joints, Ahmed 2026-12-03).
+        var objectJoints = joints.Count;
+        var loose = new HashSet<string>();
+
         // Supports and point diaphragms.
         var restraints = new List<IReadOnlyList<(string, string)>>();
         var points = m.Points.GroupBy(p => p.Name).ToDictionary(g => g.Key, g => g.First());
@@ -157,6 +162,7 @@ public static class S2kWriter
             var story = m.StoryIndex(pa.Story);
             if (story < 0 || !points.TryGetValue(pa.Point, out var p)) continue;
             var joint = Joint(Physical.At(m, p, story));
+            if (pa.Restraint is null && pa.Diaphragm is null && int.Parse(joint, CultureInfo.InvariantCulture) > objectJoints) loose.Add(joint);
             Group(pa.Story, "Joint", joint);
             if (pa.Restraint is { Length: > 0 } r)
             {
@@ -417,7 +423,7 @@ public static class S2kWriter
         foreach (var (ownTable, ownRows) in own) if (!SapObjectTables.IsNative(ownTable)) Add(tables, SapObjectTables.Name(ownTable).ToUpperInvariant(), ownRows);
         List<IReadOnlyList<(string, string)>> KeptRows(string sapTable) => own.TryGetValue(sapTable + SapObjectTables.Kept, out var k) ? k : [];
 
-        Add(tables, "JOINT COORDINATES", jointRows);
+        Add(tables, "JOINT COORDINATES", jointRows.Select((r, i) => !loose.Contains((i + 1).ToString(CultureInfo.InvariantCulture)) ? r : r.Select(f => f.Item1 == "SpecialJt" ? (f.Item1, "Yes") : f).ToList()).ToList());
         Add(tables, "CONNECTIVITY - FRAME", connect);
         Add(tables, "CONNECTIVITY - AREA", areaConnect);
         Add(tables, "FRAME SECTION ASSIGNMENTS", frameSections);
@@ -653,7 +659,8 @@ public static class S2kWriter
                 "concrete" => "Concrete", "steel" => "Steel", "rebar" => "Rebar", "tendon" => "Tendon", "aluminum" => "Aluminum", "coldformed" => "ColdFormed", _ => "NoDesign",
             };
             var uniaxial = type is "Rebar" or "Tendon";
-            general.Add(ProgramTables.With(Row(("Material", mat.Name), ("Type", type), ("SymType", uniaxial ? "Uniaxial" : "Isotropic"), ("TempDepend", "No"), ("Color", type == "Concrete" ? "Gray8Dark" : "Blue")),
+            // SAP2000 26's General table has the Grade (field/table-keys, sap2000-26.3), as ETABS's material has.
+            general.Add(ProgramTables.With(Row([("Material", mat.Name), ("Type", type), .. (mat.Get("GRADE") is { Length: > 0 } grade ? new[] { ("Grade", E2kText.Unquote(grade)) } : []), ("SymType", uniaxial ? "Uniaxial" : "Isotropic"), ("TempDepend", "No"), ("Color", type == "Concrete" ? "Gray8Dark" : "Blue")]),
                 Of("General") is { } gen ? gen.Where(kv => kv.Key is "Color" or "Notes").ToDictionary() : null));
             var weight = mat.Number("WEIGHTPERVOLUME") ?? 0;
             var e = mat.Number("E") ?? 0;

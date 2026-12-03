@@ -156,8 +156,10 @@ public static class E2kWriter
                 break;
             case S.PointAssigns:
                 foreach (var a in m.PointAssigns)
+                    // A joint put on a story with nothing else assigned is a user joint, as ETABS writes it; without the
+                    // line ETABS has no joint there at all (Engine's add_joints, Ahmed 2026-12-03: every edit reaches the program).
                     foreach (var line in AssignLines(["POINTASSIGN", Quote(a.Point), Quote(a.Story)],
-                                 [.. Pair("RESTRAINT", a.Restraint), .. Pair("DIAPH", a.Diaphragm)], a.Extra))
+                                 [.. Pair("RESTRAINT", a.Restraint), .. Pair("DIAPH", a.Diaphragm)], a.Restraint is null && a.Diaphragm is null && a.Extra.Count == 0 ? [["USERJOINT", "\"Yes\""]] : a.Extra))
                         yield return line;
                 break;
             case S.LineAssigns:
