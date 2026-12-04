@@ -22,6 +22,41 @@ static class EtabsObjectsTests
 
     static StructuralModel Again(StructuralModel m) => E2kReader.Read(E2kWriter.Write(m));
 
+    // The model of an export of ETABS's wall stacks without them: no joints, walls, supports, stack groups, the wall
+    // sections and pier labels the stacks made.
+    static StructuralModel StackBase(string text)
+    {
+        var m = E2kReader.Read(text);
+        m.Points.Clear(); m.Areas.Clear(); m.AreaAssigns.Clear(); m.PointAssigns.Clear();
+        m.ShellSections.RemoveAll(s => s.IsWall && s.Name != "Wall1");
+        foreach (var r in m.Passthrough)
+            r.Lines.RemoveAll(l => l.Contains("\"Wallstack", StringComparison.Ordinal) || (l.Contains("PIERNAME", StringComparison.Ordinal) && !l.Contains("\"P1\"", StringComparison.Ordinal)));
+        return m;
+    }
+
+    // A stack as lines without joint names: each panel of its group in the group's order (story, corners x y below
+    // and stories below, section and its thickness, the rest of the assignment), then its supports.
+    static List<string> StackLines(StructuralModel m, string group)
+    {
+        var members = GroupDefs.Groups(m).Single(g => g.Name == group).Members;
+        var lines = new List<string>();
+        var used = new HashSet<string>();
+        foreach (var (_, label, story) in members)
+        {
+            var area = m.Area(label)!;
+            var assign = m.AreaAssigns.Single(a => a.Label == label && a.Story == story);
+            var section = m.ShellSections.Single(s => s.Name == assign.Section);
+            var corners = area.PointNames.Select((p, i) => { used.Add(p); var q = m.Point(p)!; return $"({E2kText.Number(q.X)} {E2kText.Number(q.Y)} {E2kText.Number(q.Below)}|{area.StoriesBelow[i]})"; });
+            lines.Add($"{story} {area.Kind} {string.Join(" ", corners)} {assign.Section} {section.Thickness} {section.Material} {string.Join(" ", assign.Extra.SelectMany(x => x))}");
+        }
+        foreach (var a in m.PointAssigns.Where(a => used.Contains(a.Point)).OrderBy(a => m.Point(a.Point)!.X).ThenBy(a => m.Point(a.Point)!.Y))
+        {
+            var q = m.Point(a.Point)!;
+            lines.Add($"support {E2kText.Number(q.X)} {E2kText.Number(q.Y)} {E2kText.Number(q.Below)} {a.Story} {a.Restraint}");
+        }
+        return lines;
+    }
+
     static bool Has(string text, string line) => text.Split('\n').Any(l => System.Text.RegularExpressions.Regex.Replace(l.Trim(), @"\s+", " ") == line);
 
     // The lines ETABS 23.2 wrote for the objects the scratch file has not, put into it where ETABS puts them.
@@ -200,8 +235,9 @@ $ AREA CURVE DATA
         {
             var link = new OfflineEtabs(Templates.ConcreteFrame("Stack", [6, 6], [6], 2, 3));
             var m = link.Model;
-            var r = Run(link, "add_wall_stack", new { shape = "C", at = new[] { 3.0, 3.0 }, lengths = new[] { 2.0, 3.0 }, thickness = 0.25, stories = new[] { "Story1", "Story2" } });
+            var r = Run(link, "add_wall_stack", new { shape = "C", at = new[] { 3.0, 3.0 }, fields = new Dictionary<string, object> { ["LY"] = 3, ["LX"] = 2, ["T1"] = 250, ["T2"] = 250 } });
             Check(r["walls"]!.AsArray().Count == 6 && r["group"]!.GetValue<string>() == "Wallstack1", "three walls on two stories, group Wallstack1");
+            Check(m.ShellSections.Single(x => x.Name == r["sections"]![0]!.GetValue<string>()).Thickness == 0.25, "a 250 mm wall section in a model in m");
             Check(GroupDefs.Groups(m).Single(g => g.Name == "Wallstack1").Members.Count == 6, "the group holds them");
             var text = E2kWriter.Write(m);
             Check(text.Contains("GROUP \"Wallstack1\""), "the group goes to the .e2k");
@@ -211,6 +247,93 @@ $ AREA CURVE DATA
             Check(n == 12 && m.AreaAssigns.Count == before + 12, "six outside edges on two stories: " + n);
             Check(m.AreaAssigns.Skip(before).All(a => a.Section == "None"), "null panels");
             Check(Run(link, "auto_draw_cladding", new { use = "floors" })["panels"]!.GetValue<int>() == 0, "not made twice");
+        });
+
+        // Draw > Draw Wall Stacks, each of the 18 shapes with the New Wall Stack form's defaults, clicked where Ahmed
+        // clicked them on ETABS 23.2 (2026-12-04): shapes 1 to 16 at A1, B1, ... D4 of etabs23-wallstacks-forms-scratch.e2k,
+        // 17 and 18 at A1 and B1 of etabs23-wallstacks2-forms-scratch.e2k (grid 0/10/20/30 m, Story1 and Story2 3 m, N-mm).
+        // Each is drawn on the base model (the export without its stacks) after the stacks ETABS drew before it, and its
+        // panels, joints, sections, pier label, group and supports must be what ETABS wrote.
+        foreach (var (file, keys) in new[] { ("etabs23-wallstacks-forms-scratch.e2k", WallStacks.Shapes.Take(16).ToList()), ("etabs23-wallstacks2-forms-scratch.e2k", WallStacks.Shapes.Skip(16).ToList()) })
+            for (var k = 0; k < keys.Count; k++)
+            {
+                var (n, upTo) = (k, keys.Take(k + 1).ToList());
+                yield return ($"etabs objects: wall stack {keys[n].Number} {keys[n].Name} ({keys[n].Key}) with its defaults is what ETABS 23.2 drew", () =>
+                {
+                    var captured = E2kReader.Read(Sample(file));
+                    var m = StackBase(Sample(file));
+                    for (var i = 0; i < upTo.Count; i++)
+                    {
+                        var r = WallStacks.Add(m, upTo[i].Key, 10000 * (i % 4), 10000 * (i / 4), 0, null, null, null, false, false);
+                        Check(r.Group == "Wallstack" + (i + 1), "group " + r.Group);
+                    }
+                    var group = "Wallstack" + (n + 1);
+                    var (want, got) = (StackLines(captured, group), StackLines(Again(m), group));
+                    Check(want.Count >= 3 && want.Any(l => l.StartsWith("support", StringComparison.Ordinal)), "the capture has the stack's panels and supports");
+                    var diff = want.Except(got).Take(6).Select(x => "ETABS: " + x).Concat(got.Except(want).Take(6).Select(x => "made: " + x)).ToList();
+                    Check(want.SequenceEqual(got), $"{group} differs from ETABS 23.2 ({want.Count} lines, {got.Count} made):\n" + string.Join("\n", diff.Count > 0 ? diff : ["(same lines, another order)"]));
+                });
+            }
+
+        yield return ("etabs objects: the 16 wall stacks drawn as ETABS 23.2 drew them give its own .e2k lines, joint names and all, on a German Windows too", () =>
+        {
+            var culture = System.Globalization.CultureInfo.CurrentCulture;
+            System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo("de-DE"); // 8612.5, never 8612,5
+            try
+            {
+                foreach (var (file, count) in new[] { ("etabs23-wallstacks-forms-scratch.e2k", 16), ("etabs23-wallstacks2-forms-scratch.e2k", 2) })
+                {
+                    var m = StackBase(Sample(file));
+                    var shapes = WallStacks.Shapes.Skip(count == 16 ? 0 : 16).Take(count).ToList();
+                    for (var i = 0; i < count; i++) WallStacks.Add(m, shapes[i].Key, 10000 * (i % 4), 10000 * (i / 4), 0, null, null, null, false, false);
+                    var (want, got) = (Sample(file).Replace("\r", "").Split('\n'), E2kWriter.Write(m).Replace("\r", "").Split('\n'));
+                    string Squash(string l) => System.Text.RegularExpressions.Regex.Replace(l.Trim(), @"\s+", " ");
+                    foreach (var head in new[] { "$ WALL PROPERTIES", "$ PIER/SPANDREL NAMES", "$ POINT COORDINATES", "$ AREA CONNECTIVITIES", "$ GROUPS", "$ POINT ASSIGNS", "$ AREA ASSIGNS" })
+                    {
+                        List<string> Part(string[] lines) => lines.SkipWhile(l => l.Trim() != head).Skip(1).TakeWhile(l => !l.StartsWith('$')).Select(Squash).Where(l => l.Length > 0).ToList();
+                        var (a, b) = (Part(want), Part(got));
+                        var at = Enumerable.Range(0, Math.Min(a.Count, b.Count)).FirstOrDefault(i => a[i] != b[i], -1);
+                        Check(a.SequenceEqual(b), $"{file} {head}: {a.Count} lines from ETABS, {b.Count} made; first difference: " + (at >= 0 ? $"ETABS '{a[at]}', made '{b[at]}'" : "one is longer"));
+                    }
+                }
+            }
+            finally { System.Globalization.CultureInfo.CurrentCulture = culture; }
+        });
+
+        yield return ("etabs objects: a wall stack turned, mirrored, on part of the building, and its fields checked", () =>
+        {
+            var m = StackBase(Sample("etabs23-wallstacks-forms-scratch.e2k"));
+            var r = WallStacks.Add(m, "L", 5000, 5000, 90, new Dictionary<string, double> { ["LX"] = 2, ["LY"] = 4 }, "Story2", "Story2", false, false);
+            Check(r.Walls.All(w => w.EndsWith("@Story2")) && r.Walls.Count == 2, "only on Story2: " + string.Join(",", r.Walls));
+            Check(!m.PointAssigns.Any(), "no supports: the stack does not reach the base");
+            // L-Shaped Wall with LX 2, LY 4, T 300: the corner at (-(2000 - 150) / 2, -(4000 + 150) / 2) = (-925, -2075), turned 90 degrees.
+            var corner = m.Point(m.Area(r.Walls[0].Split('@')[0])!.PointNames[0])!;
+            Check(Math.Abs(corner.X - (5000 + 2075)) < 1e-6 && Math.Abs(corner.Y - (5000 - 925)) < 1e-6, $"corner turned: {corner.X}, {corner.Y}");
+            // Mirror About 3 turns it over its 3 axis: the default L's corner (-1575, -1725) goes to (+1575, -1725).
+            var m3 = WallStacks.Add(m, "L", 20000, 20000, 0, null, "Story1", "Story1", false, true);
+            var c3 = m.Point(m.Area(m3.Walls[0].Split('@')[0])!.PointNames[0])!;
+            Check(Math.Abs(c3.X - 21575) < 1e-6 && Math.Abs(c3.Y - 18275) < 1e-6 && m.PointAssigns.Count == 3, $"mirrored about 3: {c3.X}, {c3.Y}; supports at its three base joints");
+            Check(WallStacks.Layout("straight", new Dictionary<string, double> { ["L"] = 5 }).Single() is { Ax: -2500, Bx: 2500 }, "a 5 m straight wall from -2500 to 2500 mm");
+            foreach (var (shape, fields, why) in new[]
+            {
+                ("opening", new Dictionary<string, double> { ["L1"] = 3, ["L2"] = 2 }, "the piers longer than the wall"),
+                ("straight", new Dictionary<string, double> { ["L"] = 0 }, "a length of 0"),
+                ("straight", new Dictionary<string, double> { ["B"] = 2 }, "a field the shape has not"),
+                ("multi-cell", new Dictionary<string, double> { ["N"] = 1.5 }, "half a core"),
+            })
+            {
+                var threw = false;
+                try { WallStacks.Layout(shape, fields); } catch (ArgumentException) { threw = true; }
+                Check(threw, "refused: " + why);
+            }
+            // Three cores in one row: four cross walls, three openings.
+            var three = WallStacks.Layout("multi-cell", new Dictionary<string, double> { ["N"] = 3 });
+            Check(three.Count(w => w.Opening is not null) == 3 && three.Count(w => w.Ax == w.Bx) == 4, "three cores");
+            var link = new OfflineEtabs(m);
+            var shapes = (JsonArray)((JsonObject)EtabsObjectTools.All.Single(x => x.Name == "wall_stack_shapes").Invoke(JsonDocument.Parse("{}").RootElement, link))["shapes"]!;
+            Check(shapes.Count == 18 && shapes[16]!["fields"]!.AsArray().Count == 12, "18 shapes, C-Shaped Wall Zones with 12 fields");
+            var schema = JsonNode.Parse(EtabsObjectTools.All.Single(x => x.Name == "add_wall_stack").Schema)!["properties"]!["shape"]!["enum"]!.AsArray().Select(x => x!.GetValue<string>());
+            Check(schema.SequenceEqual(WallStacks.Shapes.Select(x => x.Key)), "add_wall_stack offers every shape by its key");
         });
 
         yield return ("etabs objects: a curved wall is written as ETABS 23.2 writes it, bottom edge 1 and top edge 3 reversed; multilinear, spline and Bezier beams read and written", () =>

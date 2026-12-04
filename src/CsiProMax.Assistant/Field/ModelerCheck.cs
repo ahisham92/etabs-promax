@@ -461,7 +461,7 @@ public static class ModelerCheck
           const qa = areas.length > areasBefore ? areas[areas.length - 1] : null, xs = qa ? qa.pts.map(q => q[0]) : [];
           if (!qa || Math.abs(Math.max(...xs) - Math.min(...xs) - 2) > 1e-6) return {fail: "Quick Draw Area Around Point made no 2 by 1 floor: " + hint()}; undo++;
           const walls = areas.filter(a => a.kind === "wall").length;
-          edx.stack = {shape: "L", name: "L Shaped Wall", lengths: [2, 2], t: 0.2, m2: false, m3: false}; act("d:stack"); await wait(300); await click(3, 2.5); await wait(600);
+          edx.stack = {key: "L", name: "L-Shaped Wall", fields: {LX: 2, LY: 2, T1: 200, T2: 200}, walls: [], m2: false, m3: false}; edxS.stackTop = edxS.stackBot = p.story; act("d:stack"); await wait(300); await click(3, 2.5); await wait(600);
           if (areas.filter(a => a.kind === "wall").length !== walls + 2) return {fail: "Draw Wall Stacks (an L) made " + (areas.filter(a => a.kind === "wall").length - walls) + " walls: " + hint()}; undo++;
           edx.devName = "CPM-CHKE"; act("d:devel"); await wait(300); await click(0, 0); await click(6, 0); drawEnter(p); await wait(1500);
           if (!(m().dev_elevations || []).some(x => x[0] === "CPM-CHKE")) return {fail: "Draw Developed Elevation Definition made " + JSON.stringify(m().dev_elevations || []) + ": " + hint()}; undo++;

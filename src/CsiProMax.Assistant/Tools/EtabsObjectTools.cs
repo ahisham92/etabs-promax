@@ -76,9 +76,13 @@ public static class EtabsObjectTools
             "Edit > Edit Shells: 'merge' (Merge Shells to Create User Mesh: the floors named, on one story and sharing edges, become one floor whose user mesh is those floors), 'explode' (Explode User Mesh to Shells: each element of the floor's user mesh becomes a floor) or 'remove' (Remove User Mesh From Shell Object).",
             "{\"type\":\"object\",\"required\":[\"action\",\"objects\"],\"properties\":{\"action\":{\"type\":\"string\",\"enum\":[\"merge\",\"explode\",\"remove\"]},\"objects\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"Floors as label@story.\"}}}",
             Ask.Changes, UserMeshTool, a => $"{a.Text("action")} user mesh of {a.Texts("objects").Count} floors"),
+        new("wall_stack_shapes",
+            "Draw > Draw Wall Stacks: the New Wall Stack form's shapes (key, number, Name) with their Layout Data fields (symbol, label, default, unit: m, mm, a count or yes/no), and each shape's walls in its own axes ([x1, y1, x2, y2] in m from the stack's origin, the thickness in mm, and for a panel over an opening the opening's height in m). With 'shape' and 'fields', the walls of that shape so dimensioned.",
+            """{"type":"object","properties":{"shape":{"type":"string"},"fields":{"type":"object","additionalProperties":{"type":["number","string"]}}}}""",
+            Ask.Never, StackShapes, _ => "List the wall stack shapes"),
         new("add_wall_stack",
-            "Draw > Draw Wall Stacks: a wall stack of ETABS's New Wall Stack shapes ('shape': straight, L, C, T, I, box) placed at [x, y] (its local origin) turned 'angle' degrees, with 'lengths' (straight: [L]; L: [L2, L3]; C, T, I, box: [width along 2, depth along 3]) and 'thickness', on each story given, mirrored about axis 2 or 3 when asked. The walls are ordinary walls of a wall section of that thickness (made when there is none), grouped as Wallstack<n>, as ETABS keeps them.", // ETABS itself
-            """{"type":"object","required":["shape","at","lengths","thickness","stories"],"properties":{"shape":{"type":"string","enum":["straight","L","C","T","I","box"]},"at":{"type":"array","items":{"type":"number"}},"angle":{"type":"number"},"lengths":{"type":"array","items":{"type":"number"}},"thickness":{"type":"number"},"stories":{"type":"array","items":{"type":"string"}},"mirror2":{"type":"boolean"},"mirror3":{"type":"boolean"},"section":{"type":"string"}}}""",
+            "Draw > Draw Wall Stacks: a wall stack of one of the New Wall Stack form's shapes (wall_stack_shapes lists them and their fields), its local origin at 'at' [x, y], turned 'angle' degrees, from 'bottom_story' to 'top_story' (the whole building when left out), mirrored about axis 2 or 3 when asked. 'fields' are the form's Layout Data by symbol (L, LX1, T2, HO, N, Uniform Width ...): lengths in m, thicknesses in mm, as the form shows them; a field left out takes the form's default. Made as ETABS 23.2 makes it: wall panels on each story, cut at the openings' heads, a wall section Wall<n> per thickness, a pier label of its own, the group Wallstack<n>, supports at the base.", // ETABS itself
+            """{"type":"object","required":["shape","at"],"properties":{"shape":{"type":"string","enum":["straight","end-zones","opening","C","C-lips","C-middle","L","I","E","F","single-cell","multi-cell","multi-cell-2","double-cell","double-cell-4","double-C","C-zones","C-zones-closed"]},"at":{"type":"array","items":{"type":"number"}},"angle":{"type":"number"},"bottom_story":{"type":"string"},"top_story":{"type":"string"},"fields":{"type":"object","additionalProperties":{"type":["number","string"]}},"mirror2":{"type":"boolean"},"mirror3":{"type":"boolean"}}}""",
             Ask.Changes, AddWallStack, a => $"Draw a {a.Text("shape")} wall stack"),
         new("auto_draw_cladding",
             "Draw > Auto Draw Cladding: null areas (section None, no stiffness or mass) round the outermost perimeter of every story, one per edge: along the outline of its floors ('use' floors, the default) or beams ('beams'), each panel in a group of its own (Cladding -A1, ...), or round the outer columns ('columns', no groups); with 'selected', only the objects named count.",
@@ -338,21 +342,64 @@ public static class EtabsObjectTools
 
     // ---- wall stacks and cladding ----
 
+    // The form's fields from the call: numbers, and Yes or No for a yes/no field.
+    private static Dictionary<string, double> StackFields(JsonElement a)
+    {
+        var fields = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+        if (a.ValueKind != JsonValueKind.Object || !a.TryGetProperty("fields", out var f) || f.ValueKind == JsonValueKind.Null) return fields;
+        if (f.ValueKind != JsonValueKind.Object) throw new ToolInputException("'fields' is an object of the form's fields by symbol.");
+        foreach (var p in f.EnumerateObject())
+            fields[p.Name] = p.Value.ValueKind switch
+            {
+                JsonValueKind.Number => p.Value.GetDouble(),
+                JsonValueKind.True => 1,
+                JsonValueKind.False => 0,
+                JsonValueKind.String when p.Value.GetString() is { } t && t.Equals("Yes", StringComparison.OrdinalIgnoreCase) => 1,
+                JsonValueKind.String when p.Value.GetString() is { } t && t.Equals("No", StringComparison.OrdinalIgnoreCase) => 0,
+                JsonValueKind.String when double.TryParse(p.Value.GetString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) => v,
+                _ => throw new ToolInputException($"The field {p.Name} is a number."),
+            };
+        return fields;
+    }
+
+    private static JsonArray StackLines(IEnumerable<StackWall> walls) => new(walls.Select(w =>
+    {
+        var row = new JsonArray(Math.Round(w.Ax / 1000, 9), Math.Round(w.Ay / 1000, 9), Math.Round(w.Bx / 1000, 9), Math.Round(w.By / 1000, 9), w.Thickness);
+        if (w.Opening is { } o) row.Add(Math.Round(o / 1000, 9));
+        return (JsonNode)row;
+    }).ToArray());
+
+    private static JsonNode StackShapes(JsonElement a, ICsiLink e)
+    {
+        if (a.ValueKind == JsonValueKind.Object && a.Text("shape") is { Length: > 0 } shape)
+            return Core(() => (JsonNode)new JsonObject { ["shape"] = WallStacks.Shape(shape).Key, ["walls"] = StackLines(WallStacks.Layout(shape, StackFields(a))) });
+        return new JsonObject
+        {
+            ["shapes"] = new JsonArray(WallStacks.Shapes.Select(s => (JsonNode)new JsonObject
+            {
+                ["number"] = s.Number, ["key"] = s.Key, ["name"] = s.Name,
+                ["fields"] = new JsonArray(s.Fields.Select(f => (JsonNode)new JsonObject { ["key"] = f.Key, ["label"] = f.Label, ["default"] = f.Default, ["unit"] = f.Unit }).ToArray()),
+                ["walls"] = StackLines(WallStacks.Layout(s.Key)),
+            }).ToArray()),
+        };
+    }
+
     private static JsonNode AddWallStack(JsonElement a, ICsiLink e)
     {
         var link = Offline(e);
         var at = a.Items("at").Select(EtabsObjectTools.Num).ToArray();
         if (at.Length != 2 || !at.All(double.IsFinite)) throw new ToolInputException("'at' is [x, y].");
-        var lengths = a.Items("lengths").Select(EtabsObjectTools.Num).ToArray();
-        if (!lengths.All(double.IsFinite)) throw new ToolInputException("'lengths' are numbers.");
-        var stories = a.Texts("stories");
-        if (stories.Count == 0) throw new ToolInputException("Give the stories.");
         double Num(string k, double d) => a.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : d;
         bool Flag(string k) => a.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.True;
+        var fields = StackFields(a);
         return Core(() => link.Edit(m =>
         {
-            var r = WallStacks.Add(m, a.Need("shape"), at[0], at[1], Num("angle", 0), lengths, Num("thickness", 0), stories, Flag("mirror2"), Flag("mirror3"), a.Text("section") is { Length: > 0 } s ? s : null);
-            return (JsonNode)new JsonObject { ["group"] = r.Group, ["section"] = r.Section, ["walls"] = new JsonArray(r.Walls.Select(x => (JsonNode)x).ToArray()) };
+            var r = WallStacks.Add(m, a.Need("shape"), at[0], at[1], Num("angle", 0), fields, a.Text("bottom_story"), a.Text("top_story"), Flag("mirror2"), Flag("mirror3"));
+            return (JsonNode)new JsonObject
+            {
+                ["group"] = r.Group, ["pier"] = r.Pier, ["sections"] = new JsonArray(r.Sections.Select(x => (JsonNode)x).ToArray()),
+                ["walls"] = new JsonArray(r.Walls.Select(x => (JsonNode)x).ToArray()),
+            };
         }));
     }
 
