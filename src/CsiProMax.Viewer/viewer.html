@@ -8326,7 +8326,9 @@ const sapDrawDefine = {cable: "Define > Section Properties > Cable Sections", te
 function sapDrawMenu() {
   // SAP2000 26.3's Draw menu in a plan view (part 1 pictures 02a, 02h). Draw Isolated and Strip Foundation are greyed
   // until a foundation property of their type exists, as SAP2000 greys them. Draw Reference Point: SAP2000 has it on in a
-  // plan view (02a) and greyed in a developed view (04a); what it draws is not captured yet, so the Engine greys it.
+  // plan view (02a) and greyed in a developed view (04a). Its box (Properties of Object) has only Offset X and Offset Y,
+  // and what it draws is neither shown nor written to the model's file (part 4 B, Ahmed's PC 2026-12-04: the .$2k before
+  // and after are the same line for line), so the Engine keeps nothing and says so.
   if (hm.sapFoundRev !== (hm.state || {}).rev) sapFoundProps();
   return [["Set Select Mode", "t:select", "Esc"], ["Set Reshape Element Mode", "d:reshape"], 0,
     ["Draw Special Joint", "d:joint"],
@@ -8335,7 +8337,7 @@ function sapDrawMenu() {
     ["Draw 1 Joint Link", "d:slink1"], ["Draw 2 Joint Link", "d:slink2"], ["Quick Draw Link", "d:sqlink"], 0,
     ["Draw Isolated Foundation", "d:sfoundI", "", !sapFoundHas("Isolated Footing")], ["Draw Strip Foundation", "d:sfoundS", "", !sapFoundHas("Combined Footing")], 0,
     ["Draw Section Cut...", "m:st:cut", "", !engine.res], 0,
-    ["Draw Developed Elevation Definition...", "m:sapDevel"], ["Draw Reference Point", "m:sapRefPoint", "", true], ["Draw/Edit General Reference Line", "m:sapGrl"], 0,
+    ["Draw Developed Elevation Definition...", "m:sapDevel"], ["Draw Reference Point", "m:sapRefPoint"], ["Draw/Edit General Reference Line", "m:sapGrl"], 0,
     // Snap to (picture 05a): SAP2000 shows no ticks here; its snap buttons show which are on.
     ["Snap to", sapSnapItems.map(([label, key]) => [label, "m:sapSnap:" + key])], 0,
     ["New Labels...", "m:sapLabels"], 0,
@@ -10748,7 +10750,7 @@ async function modelAct(a) {
     case "sapConvertAreas": return sapConvertAreas();
     case "sapGrl": return sapGrlForm();
     case "sapLabels": return sapLabelsForm();
-    case "sapRefPoint": return hmSay("Draw Reference Point is not in the Engine yet: what SAP2000 26.3 draws with it is still to be captured.", true);
+    case "sapRefPoint": return hmSay("Draw Reference Point: SAP2000 26.3 keeps no reference point in the model (its box has Offset X and Offset Y only, and its file is the same before and after), so the Engine makes nothing either.");
     case "sapFoundProps": return sapFoundListForm();
     case "sapDevel": return sapDevelItem();
     case "sapConvertLines": return sapConvertLines();
