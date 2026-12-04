@@ -703,6 +703,46 @@ public sealed class EdbEdits
 
     const int CaseList = 3, ResponseSpectrumType = 8, CaseConstantDamping = 25;
 
+    /// <summary>A wall's auto mesh into Nv x Nh pieces (125 of series 3: wall 2, 2 by 3, restraints at the new joints).</summary>
+    public void SetWallMesh(string area, int vertical, int horizontal)
+    {
+        if (vertical is < 1 or > 1000 || horizontal is < 1 or > 1000) throw Refused($"a wall mesh of {vertical} x {horizontal}");
+        var record = Find(List(ObjectsSection, ShellList, "areas"), SName, area, "area", "Shell", 30);
+        if (record.Items![SKind].Number == FloorKind) throw Refused($"area {area}, a floor; the series meshed a wall");
+        record.Field("WallMesh")!.Number = -1;
+        record.Items[SWallMeshHorizontal].Number = horizontal;
+        record.Items[SWallMeshVertical].Number = vertical;
+        Changed();
+    }
+
+    const int SWallMeshHorizontal = 49, SWallMeshVertical = 50;
+
+    /// <summary>A concrete beam section's top cover (153 of series 3: BM300x500 from 60 to 50 mm; the program also set
+    /// the flag before it from 1 to 2) and a concrete column section's bars along the 3 axis (154: COL400 from 3 to 4).</summary>
+    public void SetConcreteSectionRebar(string section, string what, double value)
+    {
+        var sections = Model.Section(PropertiesSection).Field("FrameSections")?.Items ?? throw NoTemplate("the frame section list");
+        var record = sections.FirstOrDefault(x => x.Field("Name")?.Text == section) ?? throw new InvalidDataException($"The model has no frame section {section}.");
+        var concrete = record.Field("Concrete");
+        if (!Is(record, "FrameSection", 19) || concrete is null || !Is(concrete, "ConcreteProperties", 6)) throw Refused($"section {section}, which is not a concrete section of the proven format");
+        var f = concrete.Items!;
+        switch (what)
+        {
+            case "beam-cover-top":
+                if (value <= 0) throw Refused($"a cover of {N(value)}");
+                f[3].Number = 2;
+                SetDouble(f[4], value);
+                break;
+            case "column-bars-3":
+                if (value is < 2 or > 100 || value != Math.Floor(value)) throw Refused($"{value} bars");
+                f[14].Number = (long)value;
+                break;
+            default:
+                throw Refused($"section rebar {what}; the proven ones are beam-cover-top and column-bars-3");
+        }
+        Changed();
+    }
+
     /// <summary>The analysis options proven one by one in series 3, kept in the run options record: all six degrees of
     /// freedom (102), nonlinear hinges in elements or in links (103), floor and wall mesh sizes in the file's length
     /// (104, 105), the least tension rebar ratio for cracking (106), design threads (107), the solver (108).</summary>
@@ -1399,11 +1439,19 @@ public sealed class EdbEdits
                 if (preferences.Count != 1 || preferences[0].Format != 15) throw NoTemplate("one steel design preference of format 15");
                 SetText(preferences[0].Field("Code")!, value);
                 break;
+            case "background-colour":
+                // The screen colours are one block of bytes; the background is its first four (113 of series 3:
+                // White FFFFFF to Gray1Light F0F0F0).
+                var colour = int.TryParse(value, out var b) && b is >= 0 and <= 0xFFFFFF ? b : throw Refused($"a colour {value}");
+                var block = At(1, "/8/Colors@6/1");
+                if (block.Bytes.Length < 4) throw NoTemplate("the screen colour block");
+                BitConverter.GetBytes(colour).CopyTo(block.Bytes, 0);
+                break;
             case "company":
                 SetText(At(1, "/2/ProjectInformation@6/Title1"), value.Length == 0 ? "~NothingString~" : value);
                 break;
             default:
-                throw Refused($"option {option}; the proven ones are crosshairs, max-font, contour-colour-1, steel-code and company");
+                throw Refused($"option {option}; the proven ones are crosshairs, max-font, contour-colour-1, background-colour, steel-code and company");
         }
         Changed();
     }
