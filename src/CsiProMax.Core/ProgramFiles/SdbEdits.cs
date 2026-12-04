@@ -66,18 +66,22 @@ public sealed class SdbEdits
 
     // Joint (S_POINTOBJECTS@3) fields by place.
     const int JName = 0, JX = 4, JY = 5, JZ = 6, JX2 = 7, JY2 = 8, JZ2 = 9, JR = 10, JTheta = 11, JX3 = 12, JY3 = 13, JZ3 = 14, JConnected = 15, JFree = 16,
-        JRestraint = 17, JX4 = 29, JY4 = 30, JZ4 = 31, JNumber = 34, JTypes = 35, JObjects = 36;
+        JRestraint = 17, JFlags = 20, JFlags2 = 21, JX4 = 29, JY4 = 30, JZ4 = 31, JNumber = 34, JTypes = 35, JObjects = 36;
     // Frame (S_LINEOBJECTS@4) fields by place.
     const int FName = 0, FJointI = 6, FJointJ = 7, FSection = 8, FStations = 13, FUseMaxSpacing = 14, FMaxSpacing = 15, FMinStations = 16, FLength = 18,
-        FLength2 = 19, FAnalysed = 26, FAxes = 37, FAxes2 = 38, FOrientation = 51;
+        FLength2 = 19, FMeshed = 12, FAnalysed = 26, FFlags = 32, FFlags2 = 33, FAxes = 37, FAxes2 = 38, FOrientation = 51, FMesh = 53, FMesh2 = 55, FMesh3 = 56, FRef = 22;
     const int Vertical = 1, Level = 2;
     // Area (S_AREAOBJECTS@8) fields by place.
-    const int AName = 0, ANumJoints = 4, AJoints = 5, ASection = 7, ACentre = 9, APerimeter = 10, AArea = 11, AAnalysed = 27;
+    const int AName = 0, ANumJoints = 4, AJoints = 5, ASection = 7, ACentre = 9, APerimeter = 10, AArea = 11, AFlags = 15, AFlags2 = 16, AAnalysed = 27;
     // A joint's connected object kinds.
     const int FrameObject = 2, AreaObject = 3;
     // A load case's hysteretic damping record: its "has results" byte, run state byte, the run block, its own place.
     const int CaseHasResults = 70, CaseRunState = 71, CaseRunEnd = 80, CaseRunId = 100, CasePlace = 104, CaseRecordLength = 142;
     const byte RunDone = 0x15, RunCleared = 0x12;
+    const int CaseType = 35, CaseType2 = 43;
+    /// <summary>The two codes a linear static case keeps for its pattern's design type (Dead 1 1, Live 3 2, Other 8 5 in
+    /// the files).</summary>
+    static readonly Dictionary<long, (long Type, long Second)> CaseCodes = new() { [1] = (1, 1), [3] = (3, 2), [8] = (8, 5) };
     // A load pattern's own 0-based place.
     const int PatternPlace = 19;
     const long Gravity = 10;
@@ -116,10 +120,13 @@ public sealed class SdbEdits
         if (HasResults) throw Refused("a model with analysis results; clear them first (ClearResults), as SAP2000 does when it unlocks a model");
     }
 
-    void NeverAnalysed(string what)
+    /// <summary>A new object's mesh numbers are those of an object never analysed, and its two lists of ten display flags
+    /// are all 1: what SAP2000 gave the joint, frame and area added to a model analysed before (series 2, A01 to A03, and
+    /// the real pile model, B01 and B02), and what every object of the first series has.</summary>
+    static void NewObject(Value record, params int[] flagLists)
     {
-        Unlocked();
-        if (AnalysedBefore) throw Refused($"{what} in a model analysed before; the series added objects only to a model never analysed, so the mesh numbers SAP2000 gives a new object there are not known yet");
+        foreach (var at in flagLists)
+            foreach (var flag in record.Items![at].Items ?? throw NoTemplate("an object's display flags")) flag.Number = 1;
     }
 
     // ---------------------------------------------------------------- joints
@@ -129,7 +136,7 @@ public sealed class SdbEdits
     /// <returns>The joint's name.</returns>
     public string AddJoint(double x, double y, double z, string? name = null)
     {
-        NeverAnalysed("a joint added");
+        Unlocked();
         var points = List("Points");
         name ??= NextNumber(points, JName);
         Unique(points, JName, name, "joint");
@@ -146,6 +153,8 @@ public sealed class SdbEdits
         f[JRestraint].Number = 0;
         f[JTypes].Items = null;
         f[JObjects].Items = null;
+        f[JNumber].Number = 0;
+        NewObject(joint, JFlags, JFlags2);
         points.Add(joint);
         Recount("Points");
         return name;
@@ -189,7 +198,7 @@ public sealed class SdbEdits
     /// <returns>The frame's name.</returns>
     public string AddFrame(string jointI, string jointJ, string section, string? name = null)
     {
-        NeverAnalysed("a frame added");
+        Unlocked();
         var points = List("Points");
         var frames = List("Frames");
         var i = Find(points, JName, jointI, "joint", "S_POINTOBJECTS", 3);
@@ -206,7 +215,10 @@ public sealed class SdbEdits
         double dx = xj - xi, dy = yj - yi, dz = zj - zi;
         var kind = dz == 0 ? Level : dx == 0 && dy == 0 && dz > 0 ? Vertical
             : throw Refused($"a frame from joint {jointI} to {jointJ}, which is neither level nor a column drawn upwards; only those were in the series");
-        var template = frames.LastOrDefault(f => Is(f, "S_LINEOBJECTS", 4) && f.Items![FOrientation].Number == kind && f.Items[FAxes].Items?.Count == 9)
+        // A frame with none of the three references after its lengths set, as a new frame has them (the real pile model's
+        // last beam has a 1 there, its new beam 0).
+        var template = frames.LastOrDefault(f => Is(f, "S_LINEOBJECTS", 4) && f.Items![FOrientation].Number == kind && f.Items[FAxes].Items?.Count == 9
+                && f.Items[FRef].Number == 0 && f.Items[FRef + 1].Number == 0 && f.Items[FRef + 2].Number == 0)
             ?? throw NoTemplate(kind == Level ? "a level frame" : "a column");
         var hinges = HingeList();
         if (hinges.Count != frames.Count) throw NoTemplate("a hinge assignment for every frame");
@@ -218,6 +230,12 @@ public sealed class SdbEdits
         f[FJointI].Number = points.IndexOf(i) + 1;
         f[FJointJ].Number = points.IndexOf(j) + 1;
         f[FSection].Number = sectionPlace;
+        f[FMeshed].Number = 2;
+        f[FAnalysed].Number = 0;
+        f[FMesh].Number = 0;
+        f[FMesh2].Number = 0;
+        f[FMesh3].Number = 0;
+        NewObject(frame, FFlags, FFlags2);
         SetDouble(f[FLength], length);
         SetDouble(f[FLength2], length);
         var axes = kind == Level ? LevelAxes(dx / length, dy / length) : [0, 1, 0, 0, 0, 1, 1, 0, 0];
@@ -234,7 +252,11 @@ public sealed class SdbEdits
         }
         frames.Add(frame);
         Recount("Frames");
-        hinges.Add(Clone(hinges[^1]));
+        // A new frame's hinge assignment: a copy of the others' in a model never analysed (series 1), but blank (every
+        // raw block 0, the overwrites kept) in a model analysed before (series 2, A02, and the real pile model, B01).
+        var hinge = Clone(hinges[^1]);
+        if (AnalysedBefore) ZeroRaw(hinge);
+        hinges.Add(hinge);
         Count(Hinges());
         Connect(i, FrameObject, frames.Count);
         Connect(j, FrameObject, frames.Count);
@@ -316,7 +338,7 @@ public sealed class SdbEdits
     /// <returns>The area's name.</returns>
     public string AddArea(IReadOnlyList<string> joints, string section, string? name = null)
     {
-        NeverAnalysed("an area added");
+        Unlocked();
         var points = List("Points");
         var areas = List("Areas");
         if (joints.Count != 4) throw Refused($"an area of {joints.Count} joints; the series added one of four");
@@ -344,6 +366,9 @@ public sealed class SdbEdits
         SetText(f[AName], name);
         SetIntList(f[AJoints], corners.Select(c => (long)(points.IndexOf(c) + 1)).ToArray());
         f[ASection].Number = shellPlace;
+        f[AAnalysed].Number = 0;
+        area.Field("Number2")!.Number = 0;
+        NewObject(area, AFlags, AFlags2);
         if (f[ACentre].Items?.Count != 3) throw NoTemplate("an area's centre");
         SetDouble(f[ACentre].Items![0], (xyz[0].X + xyz[1].X + xyz[2].X + xyz[3].X) / 4);
         SetDouble(f[ACentre].Items![1], (xyz[0].Y + xyz[1].Y + xyz[2].Y + xyz[3].Y) / 4);
@@ -425,10 +450,13 @@ public sealed class SdbEdits
     // ---------------------------------------------------------------- loads
 
     /// <summary>Adds a load pattern of the same kind as another (its design type and self weight), with the linear static
-    /// case of the same name SAP2000 adds with it (the series added LL2 like LIVE). The pattern goes after the last one, so
-    /// nothing that refers to a pattern by its place has to be renumbered; SAP2000 itself put LL2 second in a list of two,
-    /// a place no rule found yet explains, so the order of the list is the one difference from SAP2000's own save.</summary>
-    public void AddLoadPattern(string name, string like)
+    /// case of the same name SAP2000 adds with it (the series added LL2 like LIVE). SAP2000 puts a new pattern second, right
+    /// after the first (LL2 after DEAD; then AAA and ZZZ each second in series 2), and every pattern after it moves down
+    /// one: so each pattern's own place, each case load's and line load's pattern and each mass source's patterns are
+    /// renumbered. The new case goes after the last case.</summary>
+    /// <param name="designType">Another design type for the new pattern: Live (3) or Other (8), from a pattern of one of
+    /// those (series 2 added ZZZ as Other; it differs from a Live pattern only in its type, and its case in two codes).</param>
+    public void AddLoadPattern(string name, string like, long? designType = null)
     {
         Unlocked();
         var patterns = List("LoadPatterns");
@@ -438,20 +466,39 @@ public sealed class SdbEdits
         var template = patterns.FirstOrDefault(p => p.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no load pattern {like}.");
         if (!Is(template, "LOADPATTERNARRAY", 3)) throw Refused($"a load pattern like {like}, a {template.Class} of format {template.Format}");
         var templatePlace = patterns.IndexOf(template) + 1;
+        var type = designType ?? template.Field("DesignType")!.Number;
+        if (type != template.Field("DesignType")!.Number && !(type is 3 or 8 && template.Field("DesignType")!.Number is 3 or 8))
+            throw Refused($"a load pattern of design type {type} made from {like}; only Live (3) and Other (8) from one another were in the series");
         var caseTemplate = cases.FirstOrDefault(c => Is(c, "ANALYSISCASEARRAY", 9) && c.Field("Name")?.Text == like && c.Field("NumLoads")?.Number == 1
                 && c.Field("Loads")?.Items is [{ } load] && load.Field("LoadPattern")?.Number == templatePlace && load.Field("LoadType")?.Number == 1)
             ?? throw NoTemplate($"the linear static case of load pattern {like}");
 
+        // Patterns are referred to by place: every reference past the first moves down one.
+        void Renumber(Value v)
+        {
+            if (v.Items is null) return;
+            foreach (var item in v.Items)
+            {
+                if (item.Name == "LoadPattern" && item.Items is null && item.Kind is Kind.Int32 && item.Number >= 2) item.Number++;
+                Renumber(item);
+            }
+        }
+        foreach (var list in new[] { "LoadCases", "FrameDistributedLoads", "AreaUniformLoads" }) Renumber(root.Field(list)!);
+        foreach (var source in root.Field("MassSources")?.Items ?? [])
+            foreach (var p in source.Field("LoadPatterns")?.Items ?? [])
+                if (p.Number >= 2) p.Number++;
         var pattern = Fresh(template);
         SetText(pattern.Field("Name")!, name);
-        pattern.Items![PatternPlace].Number = patterns.Count;
-        patterns.Add(pattern);
+        pattern.Field("DesignType")!.Number = type;
+        patterns.Insert(1, pattern);
+        for (var k = 0; k < patterns.Count; k++) patterns[k].Items![PatternPlace].Number = k;
         Recount("LoadPatterns");
+        var place = 2;
 
         var loadCase = Fresh(caseTemplate);
         SetText(loadCase.Field("Name")!, name);
         SetText(loadCase.Field("Name2")!, name);
-        loadCase.Field("Loads")!.Items![0].Field("LoadPattern")!.Number = patterns.Count;
+        loadCase.Field("Loads")!.Items![0].Field("LoadPattern")!.Number = place;
         var bytes = CaseBytes(loadCase);
         if (BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(CasePlace)) != cases.IndexOf(caseTemplate))
             throw NoTemplate($"load case {like}'s own place in its record");
@@ -459,6 +506,11 @@ public sealed class SdbEdits
         // NLSTAT added after an analysis) and its own place.
         Array.Clear(bytes, CaseHasResults, CaseRunEnd - CaseHasResults);
         Array.Clear(bytes, CaseRunId, 4);
+        var codes = CaseCodes.TryGetValue(type, out var known) ? known : throw NoTemplate($"the case codes of design type {type}");
+        if (BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(CaseType)) != CaseCodes[template.Field("DesignType")!.Number].Type)
+            throw NoTemplate($"load case {like}'s design type in its record");
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CaseType), (int)codes.Type);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CaseType2), (int)codes.Second);
         BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CasePlace), cases.Count);
         cases.Add(loadCase);
         Recount("LoadCases");
@@ -480,6 +532,8 @@ public sealed class SdbEdits
         if (p < 0) throw new InvalidDataException($"The model has no load pattern {pattern}.");
         if (relA < 0 || relB > 1 || relA >= relB) throw Refused($"a line load from {N(relA)} to {N(relB)} of the length");
         var loads = List("FrameDistributedLoads", create: true);
+        if (loads.Any(l => l.Field("Frame")?.Number == frames.IndexOf(f) + 1 && l.Field("LoadPattern")?.Number == p + 1))
+            throw Refused($"a second line load on frame {frame} in {pattern}; SAP2000 replaces or adds to one, which the series did not show");
         static bool Fits(Value l) => Is(l, "TYFDLoad", 1) && l.Field("Direction")?.Number is 4 or 5 or Gravity;
         var template = loads.LastOrDefault(Fits) ?? (shapes?.Section(1).Field("FrameDistributedLoads")?.Items ?? []).LastOrDefault(Fits)
             ?? throw NoTemplate("a line load (give a file that has one)");
@@ -621,13 +675,16 @@ public sealed class SdbEdits
         if (list.Any(v => v.Items?[field].Text == name)) throw Refused($"a second {what} named {name}");
     }
 
-    /// <summary>The next free number name: SAP2000 names a new object one past the highest number (28 after 27).</summary>
+    /// <summary>The next free number name: SAP2000 gives a new object the lowest whole number no object of its kind has
+    /// (28 after 1 to 27; 139 for a new frame in the real pile model, whose frames run to 2878 with 139 free).</summary>
     static string NextNumber(List<Value> list, int field)
     {
-        long max = 0;
+        var used = new HashSet<long>();
         foreach (var v in list)
-            if (long.TryParse(v.Items?[field].Text, NumberStyles.None, CultureInfo.InvariantCulture, out var n)) max = Math.Max(max, n);
-        return (max + 1).ToString(CultureInfo.InvariantCulture);
+            if (long.TryParse(v.Items?[field].Text, NumberStyles.None, CultureInfo.InvariantCulture, out var n)) used.Add(n);
+        long next = 1;
+        while (used.Contains(next)) next++;
+        return next.ToString(CultureInfo.InvariantCulture);
     }
 
     static bool Is(Value v, string cls, int format) => v.Class == cls && v.Format == format && v.Items is not null;
@@ -656,6 +713,12 @@ public sealed class SdbEdits
             if (item.Kind == Kind.Text && item.Name == "Guid" && Guid.TryParse(item.Text, out _)) SetText(item, Guid.NewGuid().ToString("D"));
             else NewGuids(item);
         }
+    }
+
+    static void ZeroRaw(Value v)
+    {
+        if (v.Kind == Kind.Raw) Array.Clear(v.Bytes);
+        foreach (var item in v.Items ?? []) ZeroRaw(item);
     }
 
     static Value Int(Value like, long n) => new() { Kind = like.Kind, Name = like.Name, Number = n };
