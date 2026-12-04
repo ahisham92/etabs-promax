@@ -163,6 +163,19 @@ static class ProgramFileTests
             try { ProgramModel.Open(file, bad); } catch (InvalidDataException ex) { refused = ex.Message.Contains("section 2"); }
             Check(refused, "a file not fully known is refused for change, naming the section");
         });
+        yield return ("record layouts: SAFE's own lines are read over the ETABS ones, replacing only the same class and format", () =>
+        {
+            var layouts = RecordLayouts.Parse("Story@3: s:Name i\nWall@1: d", "Section@1: L(o)\nStory@3: s:Name d:Height\nStory@2: i\nBeam@1: b");
+            Check(layouts.Of("Story", 3, 0)!.Count == 2 && layouts.Of("Story", 3, 0)![1].Kind == RecordLayouts.Kind.Int32, "the line on top wins");
+            Check(layouts.Of("Story", 2, 0) is not null && layouts.Of("Beam", 1, 0) is not null && layouts.Of("Wall", 1, 0) is not null, "lines from both are kept");
+            Check(layouts.OfSection(1, 0) is not null, "the sections below are kept");
+            var twice = false;
+            try { RecordLayouts.Parse("Story@3: i\nStory@3: b", "Story@3: d"); } catch (FormatException) { twice = true; }
+            Check(twice, "a line given twice on top is still refused");
+            var safe = RecordLayouts.Shipped("SAFE");
+            Check(safe.Count >= RecordLayouts.Shipped("ETABS").Count, "SAFE reads every ETABS record too"); // ETABS itself
+            Check(safe.Of("ExternalMode", 1, 0) is not null && RecordLayouts.Shipped("ETABS").Of("ExternalMode", 1, 0) is null, "SAFE's own records are SAFE's only"); // ETABS itself
+        });
         yield return ("record layouts: a record with no layout, or a layout that does not fit, stops the read; nothing is read in part", () =>
         {
             var layouts = RecordLayouts.Parse("Section@1: L(o)\nStory@3: i");
@@ -312,10 +325,10 @@ static class ProgramFileTests
             RecordReader.Write(new RecordReader(data, layouts).ReadSection(1, 0, data.Length), written);
             Check(written.ToArray().AsSpan().SequenceEqual(data), "written back byte for byte");
         });
-        yield return ("a SAFE file is read by the layouts of the platform it shares with the newer ETABS until a SAFE file is checked", () =>
+        yield return ("a SAFE file is read by the layouts of the platform it shares with the newer ETABS, with SAFE's own records over them", () =>
         {
             var safe = RecordLayouts.Shipped("SAFE");
-            Check(safe.Count == RecordLayouts.Shipped("ETABS").Count && safe.OfSection(4) is not null, "SAFE has the shared layouts");
+            Check(safe.Count > RecordLayouts.Shipped("ETABS").Count && safe.OfSection(4) is not null, "SAFE has the shared layouts and its own"); // ETABS itself
         });
     }
 }

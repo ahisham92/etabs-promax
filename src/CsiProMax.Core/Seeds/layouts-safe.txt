@@ -1,0 +1,13 @@
+# SAFE's own record layouts, read over layouts-etabs.txt: a line here replaces the ETABS line of the same class and
+# format. Learnt from the SAFE 23.01 files on Ahmed's PC (pc-captures/safe-samples/fdb-v23.01, 2026-12-04).
+SelectedStoryList@1: i L(o:SelectedStory) d b*6   # as ETABS 23.2 writes it
+LineSpringProperty@3: s:Name s:Guid s:Notes i:Color b i b d i d:Stiffness d d i i d d i d d d d i   # SAFE's line springs; split by value (10 the stiffness, 1s the modifiers), one sample
+# A punching check holds three results. SAFE fills the second one's last 18 bytes with numbers (a 2.5, then 14, 7 and
+# 0.1 in OF00-B2 062520) where the first and third hold two lists and two records, so the lists and records are read
+# here, beside each result, and the second result's tail is read as numbers (Ahmed's SAFE 23 models, 2026-12-04).
+PunchResult<PunchResults@3: o b*275
+PunchResults@2: b*4 i b*4 i:Index b*12 i d d d:Z d d d b*4 d o L(i) L(i) o o o b*2 i i d i o L(i) L(i) o o
+# SAFE's modal case can hold modes brought in from outside (99 ExternalMode records in the RA00 raft models); ETABS's
+# i i b b after the case index is the same 10 bytes when there are none.
+LoadCase@13: s:Name s:Guid s:MassSourceGuid b s:DesignName i:Type i i i i i i d d d b d i:NLoads L(o) i:NControlDisp L(o) i i b d d i i o o o o o o o d d b b b b b b d i o o d d d d b:HasResults i:RunState i i b i i i b b i i i i b b i:RunOrder i:CaseIndex b i:NumExternalModes L(o):ExternalModes i o o o
+ExternalMode@1: b*20 d d L(d) L(d) L(d) L(d)
