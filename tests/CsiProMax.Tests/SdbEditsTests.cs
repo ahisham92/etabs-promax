@@ -571,11 +571,8 @@ static class SdbEditsTests
             {
                 var pile = Sample("B00-pile-26");
                 var name = edit(new SdbEdits(pile));
-                // Open: SAP2000 wrote 1 in field 52 of the new pile frame, where every other frame of both series, the new
-                // ones included, has 2. Its meaning is not known yet, so that one field is named here and left out.
-                bool Open52(string l) => l.StartsWith("Frames[2837].52 = ", StringComparison.Ordinal);
-                var got = Flatten(Open(pile.Write()).Section(1)).Where(l => !FlagLine(l) && !Open52(l)).ToList();
-                var want = Flatten(Sample(sap).Section(1)).Where(l => !FlagLine(l) && !Open52(l)).ToList();
+                var got = Flatten(Open(pile.Write()).Section(1)).Where(l => !FlagLine(l)).ToList();
+                var want = Flatten(Sample(sap).Section(1)).Where(l => !FlagLine(l)).ToList();
                 var diff = Differences(want, got);
                 if (diff.Length > 0) failures.Add($"{step} ({name}, against {sap}): {diff}");
             }
