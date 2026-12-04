@@ -47,9 +47,11 @@ static class SdbModelTests
         stations[1] = 1; // no output at point loads
         var transfer = new byte[83];
         transfer[64] = 1; // no load transfer
-        return Rec("S_LINEOBJECTS", 4, 59, null, (0, Txt(name, "Name")), (2, Txt("g-" + name, "Guid")), (6, Int(i, "JointI")), (7, Int(j, "JointJ")), (8, Int(section, "Section")),
-            (12, Int(material, "MaterialOverwrite")), (15, Byte(maxSpacing ? 1 : 0, "UseMaxSpacing")), (16, Dbl(0.5, "MaxStationSpacing")), (17, Int(9, "MinNumStations")),
-            (9, Dbl(0)), (18, Raw(stations)), (26, Byte(1)), (28, Byte(0)), (29, Raw(mesh)), (43, Int(curved ? 1 : 0)), (53, Int(noDesign ? -9 : 2)), (58, Raw(transfer)));
+        var overwrite = new byte[8];
+        BitConverter.GetBytes(material).CopyTo(overwrite, 4); // the material overwrite, in the last four bytes of field 11
+        return Rec("S_LINEOBJECTS", 4, 58, null, (0, Txt(name, "Name")), (2, Txt("g-" + name, "Guid")), (6, Int(i, "JointI")), (7, Int(j, "JointJ")), (8, Int(section, "Section")),
+            (11, new Value { Kind = Kind.Double, Bytes = overwrite }), (14, Byte(maxSpacing ? 1 : 0, "UseMaxSpacing")), (15, Dbl(0.5, "MaxStationSpacing")), (16, Int(9, "MinNumStations")),
+            (9, Dbl(0)), (17, Raw(stations)), (25, Byte(1)), (27, Byte(0)), (28, Raw(mesh)), (42, Int(curved ? 1 : 0)), (52, Int(noDesign ? -9 : 2)), (57, Raw(transfer)));
     }
 
     static Value Acceptance(int ignoreTension) => Rec("MaterialAcceptanceCriteria", 1, 7, "Acceptance",
@@ -379,8 +381,7 @@ static class SdbModelTests
         yield return ("SAP2000 layouts: field names proven against the export sit where the export's values are", () =>
         {
             var layouts = RecordLayouts.Shipped("SAP2000");
-            Check(layouts.Of("S_LINEOBJECTS", 4)![17].Name == "MinNumStations" && layouts.Of("S_LINEOBJECTS", 4)![14].Name is null, "a frame's minimum stations");
-            Check(layouts.Of("S_LINEOBJECTS", 4)![12].Name == "MaterialOverwrite", "a frame's material overwrite (11-extras: C40 on frame 1)");
+            Check(layouts.Of("S_LINEOBJECTS", 4)![16].Name == "MinNumStations" && layouts.Of("S_LINEOBJECTS", 4)![13].Name is null, "a frame's minimum stations, at the place the .sdb writer uses");
             Check(layouts.Of("S_Material", 2)![32].Name == "YieldStress" && layouts.Of("S_Material", 2)![31].Name is null, "the von Mises yield stress");
             Check(layouts.Of("TVARRAY", 1)!.Select(f => f.Name).SequenceEqual(["Function", "X", "Value"]), "a function's points");
         });

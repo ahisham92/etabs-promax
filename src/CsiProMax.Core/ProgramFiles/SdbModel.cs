@@ -969,29 +969,29 @@ public static class SdbModel
                 Add(row, "JointI", Object(points, f.Field("JointI")!.Number, $"Frame {name}'s joint"), from + ".JointI -> Points");
                 Add(row, "JointJ", Object(points, f.Field("JointJ")!.Number, $"Frame {name}'s joint"), from + ".JointJ -> Points");
                 // Curved: the whole number before the curve's point count (11-extras: 1 on CURVED1, 0 on every straight frame).
-                var curved = At(f, 43).Number != 0;
+                var curved = At(f, 42).Number != 0;
                 Add(row, "IsCurved", curved ? "Yes" : "No", from + ".43");
                 Add(row, "GUID", f.Field("Guid")!.Text, from + ".Guid");
 
                 var mesh = Row("FRAME AUTO MESH ASSIGNMENTS");
-                var meshBytes = At(f, 29).Bytes;
+                var meshBytes = At(f, 28).Bytes;
                 Add(mesh, "Frame", name, from + ".Name");
-                Add(mesh, "AutoMesh", Yes(At(f, 26).Number), from + ".26");
-                Add(mesh, "AtJoints", Yes(At(f, 28).Number), from + ".28");
-                Add(mesh, "AtFrames", Yes(meshBytes[0]), from + ".29 byte 0");
-                Add(mesh, "NumSegments", I32(meshBytes, 1), from + ".29 bytes 1-4");
-                Add(mesh, "MaxLength", D64(meshBytes, 5), from + ".29 bytes 5-12");
-                Add(mesh, "MaxDegrees", D64(meshBytes, 21), from + ".29 bytes 21-28");
+                Add(mesh, "AutoMesh", Yes(At(f, 25).Number), from + ".25");
+                Add(mesh, "AtJoints", Yes(At(f, 27).Number), from + ".27");
+                Add(mesh, "AtFrames", Yes(meshBytes[0]), from + ".28 byte 0");
+                Add(mesh, "NumSegments", I32(meshBytes, 1), from + ".28 bytes 1-4");
+                Add(mesh, "MaxLength", D64(meshBytes, 5), from + ".28 bytes 5-12");
+                Add(mesh, "MaxDegrees", D64(meshBytes, 21), from + ".28 bytes 21-28");
 
                 // A curved frame has no design procedure or load transfer row (11-extras: CURVED1).
                 if (!curved)
                 {
                     var d = Row("FRAME DESIGN PROCEDURES");
                     Add(d, "Frame", name, from + ".Name");
-                    Add(d, "DesignProc", Word($"Frame {name} design procedure", At(f, 53).Number, (2, "From Material"), (-9, "No Design")), from + ".53");
+                    Add(d, "DesignProc", Word($"Frame {name} design procedure", At(f, 52).Number, (2, "From Material"), (-9, "No Design")), from + ".52");
                     var t = Row("FRAME LOAD TRANSFER OPTIONS");
                     Add(t, "Frame", name, from + ".Name");
-                    Add(t, "Transfer", At(f, 58).Bytes[64] == 0 ? "Yes" : "No", from + ".58 byte 64 (0 = Yes)");
+                    Add(t, "Transfer", At(f, 57).Bytes[64] == 0 ? "Yes" : "No", from + ".57 byte 64 (0 = Yes)");
                 }
 
                 var a = Row("FRAME SECTION ASSIGNMENTS");
@@ -1002,8 +1002,10 @@ public static class SdbModel
                 Add(a, "AutoSelect", auto == 0 ? "N.A." : Name(sections, auto, $"Frame {name}'s auto select list"), from + ".9 bytes 0-3 -> FrameSections");
                 Add(a, "AnalSect", Name(sections, f.Field("Section")!.Number, $"Frame {name}'s section"), from + ".Section -> FrameSections");
                 // The material overwrite is the material's number, 0 for none (11-extras: C40 on frame 1, "Default" on the rest).
-                if (f.Field("MaterialOverwrite") is { } mat)
-                    Add(a, "MatProp", mat.Number == 0 ? "Default" : Name(materials, mat.Number, $"Frame {name}'s material overwrite"), from + ".MaterialOverwrite -> Materials");
+                // It is the whole number in the last four bytes of field 11 (the layout keeps the field numbers the .sdb
+                // writer uses).
+                var overwrite = BitConverter.ToInt32(At(f, 11).Bytes, 4);
+                Add(a, "MatProp", overwrite == 0 ? "Default" : Name(materials, overwrite, $"Frame {name}'s material overwrite"), from + ".11 bytes 4-7 -> Materials");
 
                 var s = Row("FRAME OUTPUT STATION ASSIGNMENTS");
                 Add(s, "Frame", name, from + ".Name");
@@ -1018,8 +1020,8 @@ public static class SdbModel
                     Add(s, "MinNumSta", f.Field("MinNumStations")!.Number.ToString(CultureInfo.InvariantCulture), from + ".MinNumStations");
                 }
                 // Each is 0 when on (sap-vars v046, v047).
-                Add(s, "AddAtElmInt", At(f, 18).Bytes[0] == 0 ? "Yes" : "No", from + ".18 byte 0 (0 = Yes)");
-                Add(s, "AddAtPtLoad", At(f, 18).Bytes[1] == 0 ? "Yes" : "No", from + ".18 byte 1 (0 = Yes)");
+                Add(s, "AddAtElmInt", At(f, 17).Bytes[0] == 0 ? "Yes" : "No", from + ".17 byte 0 (0 = Yes)");
+                Add(s, "AddAtPtLoad", At(f, 17).Bytes[1] == 0 ? "Yes" : "No", from + ".17 byte 1 (0 = Yes)");
             }
         }
 

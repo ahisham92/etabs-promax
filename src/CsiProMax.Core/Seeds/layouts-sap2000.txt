@@ -70,7 +70,7 @@ SHELLSECTIONARRAY@1: s:Name s s:Notes i:Material d:MatAngle b i:Type d:Thickness
 SOLIDPROPERTYARRAY@1: s:Name s s:Notes i i:Material L(d):MaterialAngles i:Color b b:IncompatibleModes L(d) L(d) W2600(d b b b) V2600(b*5)   # SAP2000 26: six of these bytes come after the list instead (written even when there is no solid property)
 TYVectorSpecification@1: i i i i d d d d
 S_POINTOBJECTS@3: s:Name x38 s:Guid i d:X d:Y d:Z d d d d:R d:Theta d d d i:NumConnected i i:Restraint b b L(b) L(b) x28 i o o M(d) M(d) i d d d i x37 i:Number L(i):ConnectedTypes L(i):ConnectedObjects x8
-S_LINEOBJECTS@4: s:Name x60 s:Guid i b i i:JointI i:JointJ i:Section d d i i:MaterialOverwrite i i b:UseMaxSpacing d:MaxStationSpacing i:MinNumStations x27 d d b b i i i b b b x30 L(i) b b L(b) L(b) x9 i:Number o M(d) M(d) b i x18 i i L(o):CurvePoints L(d) x12 o:PTTendon o:Cable x49 o:Curve i i i x83 i i x77   # a curved frame keeps its points after the two tables (SAP2000 26 sample); a straight one writes no points there
+S_LINEOBJECTS@4: s:Name x60 s:Guid i b i i:JointI i:JointJ i:Section d d d i i b:UseMaxSpacing d:MaxStationSpacing i:MinNumStations x27 d d b b i i i b b b x30 L(i) b b L(b) L(b) x9 i:Number o M(d) M(d) b i x18 i i L(o):CurvePoints L(d) x12 o:PTTendon o:Cable x49 o:Curve i i i x83 i i x77   # a curved frame keeps its points after the two tables (SAP2000 26 sample); a straight one writes no points there
 S_PTTendonData@1: i b d b d i b
 S_CableData@1: i b i d d d d d
 S_CurveData@1: d*7
