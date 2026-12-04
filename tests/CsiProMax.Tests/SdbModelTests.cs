@@ -49,7 +49,7 @@ static class SdbModelTests
         transfer[64] = 1; // no load transfer
         return Rec("S_LINEOBJECTS", 4, 59, null, (0, Txt(name, "Name")), (2, Txt("g-" + name, "Guid")), (6, Int(i, "JointI")), (7, Int(j, "JointJ")), (8, Int(section, "Section")),
             (12, Int(material, "MaterialOverwrite")), (15, Byte(maxSpacing ? 1 : 0, "UseMaxSpacing")), (16, Dbl(0.5, "MaxStationSpacing")), (17, Int(9, "MinNumStations")),
-            (18, Raw(stations)), (26, Byte(1)), (28, Byte(0)), (29, Raw(mesh)), (43, Int(curved ? 1 : 0)), (53, Int(noDesign ? -9 : 2)), (58, Raw(transfer)));
+            (9, Dbl(0)), (18, Raw(stations)), (26, Byte(1)), (28, Byte(0)), (29, Raw(mesh)), (43, Int(curved ? 1 : 0)), (53, Int(noDesign ? -9 : 2)), (58, Raw(transfer)));
     }
 
     static Value Acceptance(int ignoreTension) => Rec("MaterialAcceptanceCriteria", 1, 7, "Acceptance",
@@ -84,6 +84,7 @@ static class SdbModelTests
         var b = new byte[142];
         b[35] = (byte)design;
         b[39] = (byte)(user ? 1 : 0);
+        b[47] = (byte)(user ? 1 : 0); // the design action is the user's too (sap-vars w004)
         b[43] = (byte)action;
         b[92] = (byte)(run ? 1 : 0);
         return b;
@@ -129,7 +130,7 @@ static class SdbModelTests
             List("CoordSystems", Rec("COORDSYSTEMARRAY", 1, 35, null, (0, Txt("GLOBAL", "Name")), (1, Int(1)),
                 (5, List("XGrids", Rec("S_GUIDE", 2, 22, null, (0, Txt("A", "GridID")), (3, Dbl(0, "Coordinate")), (11, Int(2)), (12, Int(8421504, "Color")), (16, Int(1)), (19, Byte(0))))),
                 (6, List("YGrids")), (7, List("ZGrids")),
-                (8, Dbl(0, "X")), (9, Dbl(0, "Y")), (10, Dbl(0, "Z")), (11, Dbl(0, "AboutX")), (12, Dbl(0, "AboutY")), (13, Dbl(30, "AboutZ")), (14, Dbl(3.25, "BubbleSize")))),
+                (8, Dbl(0, "X")), (9, Dbl(0, "Y")), (10, Dbl(0, "Z")), (11, Dbl(0, "AboutX")), (12, Dbl(0, "AboutY")), (13, Dbl(30, "AboutZ")), (14, Dbl(3.25, "BubbleSize")), (34, Byte(0)))),
             List("Materials", Material("S50", 1, 0, 255, Steel()), Material("Glass", 3, 0, 255)),
             List("FrameSections", Section("COL", 1, 8, 0.5, 0.4), Section("BEAM", 1, 8, 0.6, 0.3)),
             List("RebarSizes", Rec("REBARARRAY", 1, 4, null, (0, Txt("#4", "Name")), (2, Dbl(1.29e-4, "Area")), (3, Dbl(0.0127, "Diameter")))),
@@ -236,7 +237,7 @@ static class SdbModelTests
             Check(Has(t, "AREA SECTION PROPERTY DESIGN PARAMETERS", ("Section", "SLAB"), ("RebarMat", "S50"), ("RebarOpt", "One Layer")), "a shell's design parameters");
             Check(Has(t, "AREA SECTION PROPERTY - TIME DEPENDENT", ("Section", "SLAB"), ("TypeSize", "User"), ("AutoSFSize", "1"), ("UserValSize", "0.15")), "a user time-dependent size");
             Check(Has(t, "JOINT COORDINATES", ("Joint", "1"), ("CoordSys", "GLOBAL"), ("CoordType", "Cartesian"), ("SpecialJt", "No")), "a joint's system and special flag");
-            Check(Has(t, "LOAD CASE DEFINITIONS", ("Case", "DEAD"), ("InitialCond", "Zero"), ("DesTypeOpt", "User"), ("DesignType", "Live"), ("DesignAct", "Short-Term Composite"), ("RunCase", "No")), "a case's design type, action and run flag");
+            Check(Has(t, "LOAD CASE DEFINITIONS", ("Case", "DEAD"), ("InitialCond", "Zero"), ("DesTypeOpt", "User"), ("DesignType", "Live"), ("DesActOpt", "User"), ("DesignAct", "Short-Term Composite"), ("RunCase", "No")), "a case's design type, action and run flag");
             Check(Has(t, "LOAD CASE DEFINITIONS", ("Case", "MODAL"), ("InitialCond", "DEAD")), "a case started from another");
             Check(Has(t, "CASE - MODAL 1 - GENERAL", ("Case", "MODAL"), ("ModeType", "Eigen"), ("MinNumModes", "2"), ("EigenShift", "0.3"), ("EigenCutoff", "0.4"), ("AutoShift", "Yes")), "modal settings");
             Check(Has(t, "COMBINATION DEFINITIONS", ("ComboName", "1.4D"), ("AutoDesign", "Yes"), ("SteelDesign", "Deflection"), ("ConcDesign", "Strength"), ("AlumDesign", "None")), "a combination's design use");
@@ -244,10 +245,36 @@ static class SdbModelTests
             Check(Has(t, "MATERIAL PROPERTIES 03A - STEEL DATA", ("Material", "S50"), ("CoupModType", "Von Mises")), "a steel's coupled model");
             Check(Has(t, "MATERIAL PROPERTIES 03J - COUPLED NONLINEAR VON MISES DATA", ("Material", "S50"), ("LinIsoHard", "Yes"), ("IsoHardMod", "5000000"), ("LinKinHard", "No")), "hardening, its modulus only when on");
             Check(Has(t, "COORDINATE SYSTEMS", ("Name", "GLOBAL"), ("Type", "Cartesian"), ("AboutZ", "30"), ("AboutX", "0")), "a system's rotation about Z is the third of the three");
-            Check(Has(t, "GRID LINES", ("GridID", "A"), ("LineType", "Secondary"), ("Visible", "No"), ("BubbleLoc", "Start"), ("BubbleSize", "3.25")), "a grid line's type, visibility and bubble");
+            Check(Has(t, "GRID LINES", ("GridID", "A"), ("LineType", "Secondary"), ("Visible", "No"), ("BubbleLoc", "Start"), ("AllVisible", "No"), ("BubbleSize", "3.25")), "a grid line's type, visibility and bubble");
             Check(Has(t, "FRAME LOADS - DISTRIBUTED", ("Frame", "B1"), ("CoordSys", "GLOBAL"), ("Type", "Force"), ("DistType", "RelDist")), "a frame load's system and type");
             Check(Has(t, "AREA LOADS - UNIFORM", ("Area", "F1"), ("CoordSys", "Local")), "an area load in the area's own axes");
             Check(t.ContainsKey("DATABASE DOCUMENTATION") && Has(t, "DATABASE FORMAT TYPES", ("UnitsCurr", "Yes"), ("OverrideE", "No")), "the database tables");
+        });
+
+        yield return ("an .sdb's auto select lists, concrete overwrites and plot functions are read where sap-vars w006 to w014 showed them", () =>
+        {
+            var model = Model();
+            // Frame C1 uses an auto select list, the second section (only the place is checked here), which lists the first.
+            model.Field("Frames")!.Items![0].Items![9] = new Value { Kind = Kind.Double, Bytes = BitConverter.GetBytes(2L) };
+            model.Items!.Add(List("AutoSelectLists", Rec("AUTOARRAY", 1, 2, null, (0, Int(2, "AutoSection")), (1, Int(1, "Section")))));
+            // A concrete overwrite on frame B1: design section COL, Sway Special, RLLF 0.6 set, the rest the program's.
+            var o = new byte[830];
+            BitConverter.GetBytes(2).CopyTo(o, 0);
+            BitConverter.GetBytes(-1).CopyTo(o, 4);
+            BitConverter.GetBytes(-1).CopyTo(o, 8);
+            BitConverter.GetBytes(-0.6).CopyTo(o, 24);
+            for (var k = 1; k < 11; k++) BitConverter.GetBytes(1.0).CopyTo(o, 24 + 8 * k);
+            model.Items.Add(new Value { Kind = Kind.Record, Name = "ConcretePreferences", Class = "S_ConcretePreferences", Format = 17, Items = [Txt("ACI 318-19", "Code"), Raw(new byte[1093])] });
+            model.Items.Add(new Value { Kind = Kind.Group, Items = [new Value { Kind = Kind.Present, Items = [List("ConcreteOverwrites", Rec("S_ConcreteData", 12, 1, null, (0, Raw(o))))] }] });
+            var plot = new byte[107];
+            BitConverter.GetBytes(2).CopyTo(plot, 20);
+            model.Items.Add(List("TimeFunctions", Rec("TIMEFUNCTIONARRAY", 3, 2, null, (0, Txt("PF2", "Name")), (1, Raw(plot)))));
+            var result = SdbModel.S2k(model, "SAP2000", "26.3.0");
+            var t = CsiTableText.Parse(result.Text);
+            Check(Has(t, "FRAME SECTION ASSIGNMENTS", ("Frame", "C1"), ("AutoSelect", "BEAM")) && Has(t, "FRAME SECTION ASSIGNMENTS", ("Frame", "B1"), ("AutoSelect", "N.A.")), "a frame's auto select list, N.A. for none");
+            Check(Has(t, "FRAME SECTION PROPERTIES 04 - AUTO SELECT", ("ListName", "BEAM"), ("SectionName", "COL")), "the list's sections");
+            Check(Has(t, "OVERWRITES - CONCRETE DESIGN - ACI 318-19", ("Frame", "B1"), ("DesignSect", "COL"), ("FrameType", "Sway Special"), ("RLLF", "0.6"), ("XLMajor", "0"), ("DsMinor", "0")), "an overwrite: set values are kept as minus themselves");
+            Check(Has(t, "FUNCTION - PLOT FUNCTIONS", ("PlotFunc", "PF2"), ("Component", "Kinetic")), "a plot function's component");
         });
 
         yield return ("an .sdb's preferences, analysis options and colours are read by byte, only on the format they were learnt on", () =>
@@ -267,6 +294,14 @@ static class SdbModelTests
             var model = Model();
             model.Items!.Add(new Value { Kind = Kind.Record, Name = "SteelPreferences", Class = "S_SteelPreferences", Format = 10, Items = [Txt("AISC 360-16", "Code"), Raw(steel)] });
             model.Items.Add(new Value { Kind = Kind.Record, Name = "ConcretePreferences", Class = "S_ConcretePreferences", Format = 15, Items = [Txt("ACI 318-19", "Code"), Raw(new byte[1062])] });
+            var aluminum = new byte[462];
+            BitConverter.GetBytes(1).CopyTo(aluminum, 0);
+            BitConverter.GetBytes(1).CopyTo(aluminum, 56);
+            BitConverter.GetBytes(2).CopyTo(aluminum, 448); // Effective Length (sap-vars w010)
+            BitConverter.GetBytes(1).CopyTo(aluminum, 452);
+            BitConverter.GetBytes(3).CopyTo(aluminum, 456); // No Modification (w012)
+            BitConverter.GetBytes(1).CopyTo(aluminum, 28);
+            model.Items.Add(new Value { Kind = Kind.Record, Name = "AluminumPreferences", Class = "S_AluminumPreferences", Format = 5, Items = [Txt("AA 2015", "Code"), Raw(aluminum)] });
             model.Items.Add(new Value { Kind = Kind.Record, Name = "Colors", Class = "S_Colors", Format = 3, Items = [Raw(colors)] });
             var runOptions = model.Items.First(v => v.Name == "RunOptions");
             runOptions.Items![8] = Raw(run);
@@ -277,6 +312,7 @@ static class SdbModelTests
             Check(!Row(t, "PREFERENCES - STEEL DESIGN - AISC 360-16", _ => true)!.ContainsKey("PhiB"), "no resistance factors under ASD");
             Check(result.Sources.Any(s => s.Field == "THDesign" && s.From == "SteelPreferences.1 bytes 0-3" && s.Words is { } w && w.Contains((2, "Step-by-Step"))), "a preference names its record's field, with its words");
             Check(!t.ContainsKey("PREFERENCES - CONCRETE DESIGN - ACI 318-19") && result.Notes.Any(n => n.Contains("ConcretePreferences format 15", StringComparison.Ordinal)), "a format not learnt is left out with a note");
+            Check(Has(t, "PREFERENCES - ALUMINUM DESIGN - AA 2015", ("AMethod", "Effective Length"), ("SOMethod", "General 2nd Order"), ("SRMethod", "No Modification")), "aluminum methods (set by the API, sap-vars w010 to w012)");
             Check(Has(t, "ANALYSIS OPTIONS", ("Solver", "Multithreaded"), ("HingeOpt", "As Links"), ("MaxFileSize", "77"), ("StiffCase", "DEAD")), "analysis options");
             Check(Has(t, "OPTIONS - COLORS - DISPLAY", ("DeviceType", "Screen"), ("Points", "Red"), ("Selection", "10504778"), ("Darkness", "0.37")), "screen colours, a mixed colour as its number");
         });

@@ -41,12 +41,10 @@ public static class SdbModel
     /// the records is not proven yet (each is the same on every row of the files compared, or was not in them).</summary>
     public static readonly IReadOnlyDictionary<string, string[]> LeftOut = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
     {
-        ["GRID LINES"] = ["AllVisible"],
-        ["FRAME SECTION ASSIGNMENTS"] = ["AutoSelect"],
-        ["LOAD CASE DEFINITIONS"] = ["DesActOpt", "AutoType"],
+        ["LOAD CASE DEFINITIONS"] = ["AutoType"],
         ["MATERIAL PROPERTIES 01 - GENERAL"] = ["GUID (SAP2000 24 leaves it empty)"],
-        ["FRAME SECTION PROPERTIES 01 - GENERAL"] = ["I23", "CGOffset3", "CGOffset2", "EccV2", "EccV3"],
-        ["PREFERENCES - ALUMINUM DESIGN - AA 2015"] = ["AMethod", "SOMethod", "SRMethod"],
+        ["FRAME SECTION PROPERTIES 01 - GENERAL"] = ["AutoType", "I23", "CGOffset3", "CGOffset2", "EccV2", "EccV3"],
+        ["FUNCTION - PLOT FUNCTIONS"] = ["Type", "Mode"],
         ["AUTO WAVE 3 - WAVE CHARACTERISTICS - GENERAL"] = ["WaveType", "KinFactor", "WaveTheory"],
     };
 
@@ -55,7 +53,6 @@ public static class SdbModel
     public static readonly IReadOnlyList<string> TablesNotWritten =
     [
         "AUTO COMBINATION OPTION DATA 01 - GENERAL", "AUTO COMBINATION OPTION DATA 02 - USER DATA",
-        "FUNCTION - PLOT FUNCTIONS", "OVERWRITES - CONCRETE DESIGN - ACI 318-19",
     ];
 
     /// <summary>The model in the file, as SAP2000's text file of it gives it.</summary>
@@ -185,6 +182,9 @@ public static class SdbModel
             ActiveDegrees();
             AnalysisOptions();
             DesignPreferences();
+            ConcreteOverwrites();
+            AutoSelectLists();
+            PlotFunctions();
             ColorOptions();
             ProjectInformation();
             CoordinateSystems();
@@ -281,6 +281,79 @@ public static class SdbModel
         static readonly (long, string)[] NoYes = [(1, "No"), (2, "Yes")];
         static readonly (long, string)[] Provisions = [(1, "LRFD"), (2, "ASD")];
 
+        /// <summary>Concrete frame design overwrites, one 830-byte record per frame (ACI 318-19, format 12; sap-vars w006 to
+        /// w008, set through SAP2000's API). Each value is kept as minus itself when the user set it, and the program's
+        /// default (a positive number) when not, which the export shows as 0 or "Program Determined": RLLF to DsMinor are
+        /// numbers from byte 24 on, the design section is minus its 1-based place in the sections list, and the frame type
+        /// minus its API code (only Sway Special, 1, is learnt).</summary>
+        void ConcreteOverwrites()
+        {
+            const string table = "OVERWRITES - CONCRETE DESIGN - ACI 318-19";
+            if (model.Field("ConcretePreferences")?.Field("Code")?.Text != "ACI 318-19") return;
+            if (Nested(model, "ConcreteOverwrites") is not { Items: not null } list) return;
+            string[] numbers = ["RLLF", "XLMajor", "XLMinor", "XKMajor", "XKMinor", "CmMajor", "CmMinor", "DnsMajor", "DnsMinor", "DsMajor", "DsMinor"];
+            for (var i = 0; i < list.Items.Count; i++)
+            {
+                var o = list.Items[i];
+                if (o is not { Format: 12, Items: [{ Kind: Kind.Raw, Bytes.Length: 830 } raw] }) { notes.Add($"Concrete overwrite {i + 1} is not the 830-byte record learnt (format {o.Format}); its table is left out."); tables.Remove(table); return; }
+                var b = raw.Bytes;
+                var from = $"ConcreteOverwrites[{i}].0";
+                var row = Row(table);
+                Add(row, "Frame", Name(frames, BitConverter.ToInt32(b, 0), $"Concrete overwrite {i + 1}'s frame"), from + " bytes 0-3 -> Frames");
+                var section = BitConverter.ToInt32(b, 4);
+                Add(row, "DesignSect", section > 0 ? "Program Determined" : Name(sections, -section, $"Concrete overwrite {i + 1}'s design section"), from + " bytes 4-7 (minus the section's place when set)");
+                var type = BitConverter.ToInt32(b, 8);
+                Add(row, "FrameType", type > 0 ? "Program Determined" : Word($"Concrete overwrite {i + 1} frame type", -type, (1, "Sway Special")), from + " bytes 8-11 (minus the code when set)");
+                for (var k = 0; k < numbers.Length; k++)
+                {
+                    var v = BitConverter.ToDouble(b, 24 + 8 * k);
+                    Add(row, numbers[k], double.IsNegative(v) ? N(-v) : "0", $"{from} bytes {24 + 8 * k}-{31 + 8 * k} (minus the value when set)");
+                }
+            }
+        }
+
+        /// <summary>Auto select lists: one record per section in a list, the list and the section by their 1-based place in
+        /// the sections (sap-vars w014: AUTO1 with ISEC1 and ISEC2).</summary>
+        void AutoSelectLists()
+        {
+            var list = List(model, "AutoSelectLists");
+            for (var i = 0; i < list.Count; i++)
+            {
+                var row = Row("FRAME SECTION PROPERTIES 04 - AUTO SELECT");
+                var from = $"AutoSelectLists[{i}]";
+                Add(row, "ListName", Name(sections, list[i].Field("AutoSection")!.Number, $"Auto select entry {i + 1}'s list"), from + ".AutoSection -> FrameSections");
+                Add(row, "SectionName", Name(sections, list[i].Field("Section")!.Number, $"Auto select entry {i + 1}'s section"), from + ".Section -> FrameSections");
+            }
+        }
+
+        /// <summary>Display > Plot functions: a name and a 107-byte block. The component is the whole number at byte 20 (sap-vars
+        /// w013: 1 Input, 2 Kinetic, both of type Energy). Type and Mode were the same on every sample, so their places
+        /// are not known and they are left out.</summary>
+        void PlotFunctions()
+        {
+            var list = List(model, "TimeFunctions");
+            for (var i = 0; i < list.Count; i++)
+            {
+                var f = list[i];
+                if (f is not { Format: 3, Items: [_, { Kind: Kind.Raw, Bytes.Length: 107 } raw] }) { notes.Add($"Plot function {i + 1} is not the 107-byte record learnt; left out."); continue; }
+                var name = f.Field("Name")!.Text;
+                var row = Row("FUNCTION - PLOT FUNCTIONS");
+                Add(row, "PlotFunc", name, $"TimeFunctions[{i}].Name");
+                Add(row, "Component", Word($"Plot function {name} component", BitConverter.ToInt32(raw.Bytes, 20), (1, "Input"), (2, "Kinetic")), $"TimeFunctions[{i}].1 bytes 20-23");
+            }
+        }
+
+        /// <summary>A list kept inside the file's optional groups (W2600, Z: present or not), found by its name.</summary>
+        static Value? Nested(Value record, string name)
+        {
+            foreach (var v in record.Items ?? [])
+            {
+                if (v.Name == name) return v;
+                if (v.Kind is Kind.Group or Kind.Present && Nested(v, name) is { } inner) return inner;
+            }
+            return null;
+        }
+
         /// <summary>Design preferences, each code's record by byte (sap-vars v150 to v204: every number changed in one
         /// file, every choice in a file of its own). Only the codes these samples use (AISC 360-16, ACI 318-19,
         /// AA 2015, AISI-16, Eurocode 2-2004 shells) are learnt.</summary>
@@ -339,8 +412,12 @@ public static class SdbModel
             const string aluminum = "AluminumPreferences";
             if (model.Field(aluminum)?.Field("Code")?.Text == "AA 2015" && Settings(aluminum, 5, 462) is { } a)
             {
-                // AMethod, SOMethod and SRMethod are not written: SAP2000 26.3 kept them whatever was asked (sap-vars v185 to v187).
                 var row = Row("PREFERENCES - ALUMINUM DESIGN - AA 2015");
+                // The methods: SAP2000 26.3 kept table edits of these unchanged (v185 to v187), its API changed them
+                // (sap-vars w010 to w012, preference items 14 to 16).
+                Code(row, aluminum, a, "AMethod", 448, (1, "Direct Analysis"), (2, "Effective Length"));
+                Code(row, aluminum, a, "SOMethod", 452, (1, "General 2nd Order"), (2, "Amplified 1st Order"));
+                Code(row, aluminum, a, "SRMethod", 456, (2, "Tau-b Fixed"), (3, "No Modification"));
                 Code(row, aluminum, a, "THDesign", 0, Envelopes);
                 Number(row, aluminum, a, "SRatioLimit", 432);
                 Code(row, aluminum, a, "Provision", 56, Provisions);
@@ -384,19 +461,19 @@ public static class SdbModel
         static readonly string[] Devices = ["Screen", "Printer", "Color Printer"];
 
         /// <summary>Options > Colors: three records each (screen, printer, colour printer; sap-vars v221 and v222 changed each
-        /// on its own). The display colours are 36 whole numbers and five numbers; where two fields hold the same colour on
-        /// every sample, the one first in the export's order is taken first, as the sources say.</summary>
+        /// on its own). The display colours are 36 whole numbers and five numbers; each colour's slot was proven by giving every
+        /// colour a number of its own (sap-vars w001). Spring links are kept in two slots at once.</summary>
         void ColorOptions()
         {
             string[] displayRecords = ["Colors", "Colors2", "Colors3"];
             var display = new (string Key, int At, string? Or)[]
             {
-                ("Points", 4, null), ("LinesFrame", 5, "or 6"), ("LinesFrmDL", 7, null), ("LinesCable", 8, "or 9"), ("LinesTendon", 9, "or 8"),
-                ("SpringLinks", 21, "or 22, 23"), ("Restraints", 22, "or 21, 23"), ("Releases", 24, null), ("Axes", 25, null), ("Text", 31, null),
-                ("ShadowLines", 30, "or 32"), ("GuideLines", 32, "or 30"), ("Highlight", 33, null), ("Selection", 34, null), ("AreaFillBot", 10, "or 12"),
-                ("AreaFillTop", 11, null), ("AreaFillSd", 12, "or 10"), ("AreaEdge", 13, "or 20"), ("SolidF1", 14, null), ("SolidF2", 15, null),
-                ("SolidF3", 16, null), ("SolidF4", 17, null), ("SolidF5", 18, null), ("SolidF6", 19, null), ("SolidEdge", 20, "or 13"), ("Floor", 35, null),
-                ("Background", 0, "or 1-3"), ("BGLowLeft", 1, "or 0, 2, 3"), ("BGLowRight", 2, "or 0, 1, 3"), ("BGUpRight", 3, "or 0-2"),
+                ("Points", 4, null), ("LinesFrame", 5, null), ("LinesFrmDL", 7, null), ("LinesCable", 8, null), ("LinesTendon", 9, null),
+                ("SpringLinks", 21, "or 22 as well"), ("Restraints", 23, null), ("Releases", 24, null), ("Axes", 25, null), ("Text", 31, null),
+                ("ShadowLines", 30, null), ("GuideLines", 32, null), ("Highlight", 33, null), ("Selection", 34, null), ("AreaFillBot", 10, null),
+                ("AreaFillTop", 11, null), ("AreaFillSd", 12, null), ("AreaEdge", 13, null), ("SolidF1", 14, null), ("SolidF2", 15, null),
+                ("SolidF3", 16, null), ("SolidF4", 17, null), ("SolidF5", 18, null), ("SolidF6", 19, null), ("SolidEdge", 20, null), ("Floor", 35, null),
+                ("Background", 0, null), ("BGLowLeft", 1, null), ("BGLowRight", 2, null), ("BGUpRight", 3, null),
             };
             for (var d = 0; d < 3; d++)
             {
@@ -405,7 +482,7 @@ public static class SdbModel
                 var row = Row("OPTIONS - COLORS - DISPLAY");
                 Add(row, "DeviceType", Devices[d], displayRecords[d]);
                 foreach (var (key, at, or) in display)
-                    Add(row, key, ColorOrNumber(BitConverter.ToInt32(b, at * 4)), $"{displayRecords[d]}.0 bytes {at * 4}-{at * 4 + 3}" + (or is null ? "" : $" ({or}: the same colour on every sample)"));
+                    Add(row, key, ColorOrNumber(BitConverter.ToInt32(b, at * 4)), $"{displayRecords[d]}.0 bytes {at * 4}-{at * 4 + 3}" + (or is null ? "" : $" ({or}: SAP2000 keeps the colour in both, sap-vars w001)"));
                 Add(row, "Darkness", D64(b, 144), $"{displayRecords[d]}.0 bytes 144-151");
             }
 
@@ -427,11 +504,11 @@ public static class SdbModel
                 var values = List(r, "Ratios");
                 for (var k = 1; k < values.Count; k++) Add(row, "RatioVal" + k.ToString(CultureInfo.InvariantCulture), N(values[k].Double), $"{ratios[d]}.Ratios[{k}]");
                 var b = raw.Bytes;
-                Add(row, "DFillPos", ColorOrNumber(BitConverter.ToInt32(b, 104)), $"{displayRecords[d]}.0 bytes 104-107 (or 16-19: the same colour on every sample)");
+                Add(row, "DFillPos", ColorOrNumber(BitConverter.ToInt32(b, 104)), $"{displayRecords[d]}.0 bytes 104-107");
                 Add(row, "DFillNeg", ColorOrNumber(BitConverter.ToInt32(b, 108)), $"{displayRecords[d]}.0 bytes 108-111");
                 // The export gives the same place for both (sap-vars v222: 1010 and 1010 written, 1011 kept in bytes 116-119).
                 Add(row, "DFillRPos", ColorOrNumber(BitConverter.ToInt32(b, 112)), $"{displayRecords[d]}.0 bytes 112-115");
-                Add(row, "DFillRNeg", ColorOrNumber(BitConverter.ToInt32(b, 112)), $"{displayRecords[d]}.0 bytes 112-115 (as the export gives it)");
+                Add(row, "DFillRNeg", ColorOrNumber(BitConverter.ToInt32(b, 112)), $"{displayRecords[d]}.0 bytes 112-115 (or DFillRPos: SAP2000 keeps DFillRNeg as DFillRPos, sap-vars v222, w002)");
             }
         }
 
@@ -484,6 +561,8 @@ public static class SdbModel
                         Add(r, "Visible", Yes(At(guide, 19).Number), at + ".19");
                         Add(r, "BubbleLoc", Word("Grid bubble place", At(guide, 16).Number, (1, "Start"), (2, "End")), at + ".16 (byte 15 is 1 with Start, 0 with End, on every sample)");
                         // The system's bubble size is given on its first grid line (sap-vars v131: 3.25).
+                        // Whether all lines are shown is a flag of the system, given on its first line (sap-vars w003: No is 0).
+                        if (first) Add(r, "AllVisible", Yes(At(cs, 34).Number), from + ".34");
                         if (first) Add(r, "BubbleSize", N(cs.Field("BubbleSize")!.Double), from + ".BubbleSize");
                         first = false;
                     }
@@ -686,6 +765,14 @@ public static class SdbModel
                 var shape = s.Field("Shape")!.Number;
                 var row = Row("FRAME SECTION PROPERTIES 01 - GENERAL");
                 Add(row, "SectionName", name, from + ".Name");
+                // An auto select list (shape 12) gives only its name, shape and colour; its sections are in their own table
+                // (sap-vars w014). AutoType (Steel on every sample) is not placed yet.
+                if (shape == 12)
+                {
+                    Add(row, "Shape", "Auto Select", from + ".Shape (12)");
+                    Add(row, "Color", Color($"Section {name}", s.Field("Color")!.Number), from + ".Color");
+                    continue;
+                }
                 Add(row, "Material", Name(materials, s.Field("Material")!.Number, $"Section {name}'s material"), from + ".Material -> Materials");
                 Add(row, "Shape", Word($"Section {name} shape", shape, (1, "I/Wide Flange"), (7, "Pipe"), (8, "Rectangular"), (9, "Circle")), from + ".Shape");
                 // The dimensions each shape's row gives, as the export writes them.
@@ -909,6 +996,10 @@ public static class SdbModel
 
                 var a = Row("FRAME SECTION ASSIGNMENTS");
                 Add(a, "Frame", name, from + ".Name");
+                // The auto select list: the whole number in the first bytes of field 9, the list's place in the sections, 0
+                // for none (sap-vars w014: AUTO1, the sixth section, on frame 1).
+                var auto = BitConverter.ToInt32(At(f, 9).Bytes, 0);
+                Add(a, "AutoSelect", auto == 0 ? "N.A." : Name(sections, auto, $"Frame {name}'s auto select list"), from + ".9 bytes 0-3 -> FrameSections");
                 Add(a, "AnalSect", Name(sections, f.Field("Section")!.Number, $"Frame {name}'s section"), from + ".Section -> FrameSections");
                 // The material overwrite is the material's number, 0 for none (11-extras: C40 on frame 1, "Default" on the rest).
                 if (f.Field("MaterialOverwrite") is { } mat)
@@ -1004,8 +1095,10 @@ public static class SdbModel
                     var b = hd.Bytes;
                     Add(row, "DesTypeOpt", Word($"Load case {name} design type option", BitConverter.ToInt32(b, 39), (0, "Prog Det"), (1, "User")), from + ".HystereticDamping[0] bytes 39-42");
                     Add(row, "DesignType", Word($"Load case {name} design type", BitConverter.ToInt32(b, 35), (1, "Dead"), (3, "Live"), (8, "Other")), from + ".HystereticDamping[0] bytes 35-38");
+                    // Whether the design action is the program's or the user's: the whole number at byte 47 (sap-vars w004, User with Short-Term Composite).
+                    Add(row, "DesActOpt", Word($"Load case {name} design action option", BitConverter.ToInt32(b, 47), (0, "Prog Det"), (1, "User")), from + ".HystereticDamping[0] bytes 47-50");
                     Add(row, "DesignAct", Word($"Load case {name} design action", BitConverter.ToInt32(b, 43), (1, "Non-Composite"), (2, "Short-Term Composite"), (5, "Other")), from + ".HystereticDamping[0] bytes 43-46");
-                    Add(row, "RunCase", b[92] != 0 ? "Yes" : "No", from + ".HystereticDamping byte 92");
+                    Add(row, "RunCase", b[92] != 0 ? "Yes" : "No", from + ".HystereticDamping[0] byte 92");
                 }
                 Add(row, "GUID", c.Field("Guid")!.Text, from + ".Guid");
                 if (c.Field("Notes")!.Text is { Length: > 0 } note) Add(row, "Notes", note, from + ".Notes");
