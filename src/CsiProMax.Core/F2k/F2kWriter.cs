@@ -265,6 +265,16 @@ public static class F2kWriter
             if (values.All(v => v == 0)) continue;
             pointLoads.Add((Point(pp.X, pp.Y, z - pp.Below), l.Pattern, values));
         }
+        // A load on a joint of another level that SAFE's file has as a point (a column's or wall's far end, at the base
+        // under the slab or the level above): SAFE takes it there. Before, it was left out (Ahmed 2026-12-04: no modelling gap).
+        foreach (var l in m.PointLoads.Where(l => !string.Equals(l.Story, story, StringComparison.OrdinalIgnoreCase)))
+        {
+            if (!(E2kText.Value(l.Tokens, "TYPE") ?? "FORCE").Equals("FORCE", StringComparison.OrdinalIgnoreCase) || m.Point(l.Object) is not { } pp) continue;
+            var at = m.StoryIndex(l.Story);
+            if (at < 0 || !index.TryGetValue(PointKey(pp.X, pp.Y, m.Elevation(at) - pp.Below), out var there)) continue;
+            var values = new[] { "FX", "FY", "FZ", "MX", "MY", "MZ" }.Select(k => Num(E2kText.Value(l.Tokens, k)) ?? 0).ToArray();
+            if (values.Any(v => v != 0)) pointLoads.Add((there, l.Pattern, values));
+        }
 
         // ---- openings in the slab, and punching overwrites at points of the level ----
         var openings = SlabDefs.Openings(m).Where(o => string.Equals(o.Story, story, StringComparison.OrdinalIgnoreCase) && o.Plan.Count >= 3)
@@ -493,6 +503,12 @@ public static class F2kWriter
 
         // Loads: patterns, their cases (linear static and hyperstatic) and the combinations.
         var patternNames = m.LoadPatterns.Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
+        // The bar sizes (Define > Reinforcing Bar Sizes), always from the model: a SAFE file read in kept SAFE's own list, so
+        // a size added or changed in the Engine never reached SAFE (Ahmed 2026-12-04: no modelling gap).
+        var barSizes = (m.Passthrough.Find(x => x.Heading == "REBAR DEFINITIONS")?.Lines ?? []).Select(E2kText.Tokenize).Where(t => t.Count >= 2 && t[0] == "REBARDEFINITION").ToList();
+        if (barSizes.Count > 0)
+            tables.Add(CsiTableText.Table("REINFORCING BAR SIZES", barSizes.Select(t => (IReadOnlyList<(string, string)>)Row(("Name", E2kText.Unquote(t[1])),
+                ("Diameter", E2kText.Unquote(E2kText.Value(t, "DIA") ?? "0")), ("Area", E2kText.Unquote(E2kText.Value(t, "AREA") ?? "0"))))));
         tables.Add(CsiTableText.Table("LOAD PATTERN DEFINITIONS", m.LoadPatterns.Select(p => (IReadOnlyList<(string, string)>)Row(("Name", p.Name), ("Is Auto Load", "No"), ("Type", PatternType(p.Type)), ("Self Weight Multiplier", N(p.SelfWeight))))));
         var statics = new List<(string Name, List<(string Pattern, double Sf)> Loads)>();
         var hyper = new List<(string Name, string Base, string Support, double Sf)>();
@@ -516,15 +532,37 @@ public static class F2kWriter
         // Not yet in SAFE's own table and field names (no SAFE export with them to copy from): named, never dropped silently.
         if (other.Count > 0) notes.Add($"{other.Count} load case(s) of a kind this .f2k does not write yet ({string.Join(", ", other.Select(c => $"{c.Name}: {AnalysisDefs.CaseType(c)}").Take(6))}{(other.Count > 6 ? ", ..." : "")}); they are in the .e2k and .cpm.");
         var caseNames = statics.Select(c => c.Name).Concat(hyper.Select(h => h.Name)).Concat(modal.Select(c => c.Name)).ToHashSet(StringComparer.Ordinal);
+        // The model's mass source (Define > Mass Source), in the fields of ETABS 23.2's "Mass Source Definition" table, which
+        // SAFE shares: a row for each load pattern it takes. Before, SAFE always got MsSrc1 of the elements and the added
+        // mass, whatever the Engine's mass source said (Ahmed 2026-12-04: no modelling gap).
+        var mass = Lateral.MassSource.Of(m);
         if (modal.Count > 0)
-            tables.Add(CsiTableText.Table("MASS SOURCE DEFINITION", [Row(("Name", "MsSrc1"), ("Is Default", "Yes"), ("Include Lateral Mass?", "Yes"), ("Include Vertical Mass?", "No"),
-                ("Lump Mass?", "Yes"), ("Source Self Mass?", "Yes"), ("Source Added Mass?", "Yes"), ("Source Load Patterns?", "No"), ("Move Mass Centroid?", "No"))]));
+        {
+            List<(string, string)> MassRow() => Row(("Name", mass.Name), ("Is Default", "Yes"), ("Include Lateral Mass?", mass.Lateral ? "Yes" : "No"), ("Include Vertical Mass?", mass.Vertical ? "Yes" : "No"),
+                ("Lump Mass?", mass.Lump ? "Yes" : "No"), ("Source Self Mass?", mass.Elements ? "Yes" : "No"), ("Source Added Mass?", mass.AddedMass ? "Yes" : "No"),
+                ("Source Load Patterns?", mass.Loads.Count > 0 ? "Yes" : "No"), ("Move Mass Centroid?", mass.Move ? "Yes" : "No"));
+            var massRows = new List<IReadOnlyList<(string, string)>>();
+            foreach (var (pattern, factor) in mass.Loads)
+            {
+                var r = MassRow();
+                if (mass.Move) r.AddRange([("Move Ratio X", N(mass.MoveX)), ("Move Ratio Y", N(mass.MoveY))]);
+                r.AddRange([("Load Pattern", pattern), ("Multiplier", N(factor))]);
+                massRows.Add(r);
+            }
+            if (massRows.Count == 0)
+            {
+                var r = MassRow();
+                if (mass.Move) r.AddRange([("Move Ratio X", N(mass.MoveX)), ("Move Ratio Y", N(mass.MoveY))]);
+                massRows.Add(r);
+            }
+            tables.Add(CsiTableText.Table("MASS SOURCE DEFINITION", massRows));
+        }
         if (statics.Count + hyper.Count + modal.Count > 0)
             tables.Add(CsiTableText.Table("LOAD CASE DEFINITIONS - SUMMARY", statics.Select(c => (IReadOnlyList<(string, string)>)Row(("Name", c.Name), ("Type", "Linear Static")))
                 .Concat(modal.Select(c => (IReadOnlyList<(string, string)>)Row(("Name", c.Name), ("Type", "Modal - Eigen"))))
                 .Concat(hyper.Select(h => (IReadOnlyList<(string, string)>)Row(("Name", h.Name), ("Type", "Hyperstatic"))))));
         if (modal.Count > 0)
-            tables.Add(CsiTableText.Table("MODAL CASE DEFINITIONS - EIGEN", modal.Select(c => (IReadOnlyList<(string, string)>)Row(("Name", c.Name), ("Exclude Group", "None"), ("Mass Source", "MsSrc1"),
+            tables.Add(CsiTableText.Table("MODAL CASE DEFINITIONS - EIGEN", modal.Select(c => (IReadOnlyList<(string, string)>)Row(("Name", c.Name), ("Exclude Group", "None"), ("Mass Source", mass.Name),
                 ("Initial Condition", "Unstressed"), ("Max Modes", I(c.Max)), ("Min Modes", I(c.Min)), ("Freq Shift", "0"), ("Cutoff Freq", "0"), ("Convergence Tol", "1E-09"), ("Auto Shift?", "Yes"), ("Design Type", "Program Determined")))));
         if (statics.Count > 0)
             tables.Add(CsiTableText.Table("LOAD CASE DEFINITIONS - LINEAR STATIC", statics.SelectMany(c => c.Loads.Select((l, n) => (IReadOnlyList<(string, string)>)(n == 0
@@ -633,6 +671,41 @@ public static class F2kWriter
                 .Concat(openings.Select(o => (IReadOnlyList<(string, string)>)Row(("UniqueName", o.Label), ("Section Property", "Opening"), ("Property Type", "Opening"))))));
         if (soilOf.Count > 0)
             tables.Add(CsiTableText.Table("AREA ASSIGNMENTS - AREA SPRINGS", areaRows.Where(a => soilOf.ContainsKey(a.Label)).Select(a => (IReadOnlyList<(string, string)>)Row(("UniqueName", a.Label), ("Spring Property", soilOf[a.Label])))));
+        // Property modifiers of each slab, beam and column (Assign > Shell/Frame > Property Modifiers), in SAFE's tables
+        // with ETABS 23.2's field names, which SAFE shares. Before, they never reached SAFE (Ahmed 2026-12-04: no modelling gap).
+        var slabMods = areaRows.Select(a => (a.Label, Mods: m.AreaAssigns.Find(x => x.Label == a.Source.Label && string.Equals(x.Story, a.Source.Story, StringComparison.OrdinalIgnoreCase)) is { } aa
+            ? PropertyDefs.Modifiers(aa.Extra, PropertyDefs.ShellModifiers) : null)).Where(x => x.Mods is not null && x.Mods.Values.Any(v => Math.Abs(v - 1) > 1e-12)).ToList();
+        if (slabMods.Count > 0)
+            tables.Add(CsiTableText.Table("AREA ASSIGNMENTS - STIFFNESS MODIFIERS", slabMods.Select(x => (IReadOnlyList<(string, string)>)Row(("UniqueName", x.Label),
+                ("f11 Modifier", N(x.Mods!["F11MOD"])), ("f22 Modifier", N(x.Mods["F22MOD"])), ("f12 Modifier", N(x.Mods["F12MOD"])), ("m11 Modifier", N(x.Mods["M11MOD"])), ("m22 Modifier", N(x.Mods["M22MOD"])),
+                ("m12 Modifier", N(x.Mods["M12MOD"])), ("v13 Modifier", N(x.Mods["V13MOD"])), ("v23 Modifier", N(x.Mods["V23MOD"])), ("Mass Modifier", N(x.Mods["MMOD"])), ("Weight Modifier", N(x.Mods["WMOD"]))))));
+        var frameMods = lineRows.Select(l => (l.Label, Mods: m.LineAssigns.Find(x => x.Label == l.Source.Label && string.Equals(x.Story, l.Source.Story, StringComparison.OrdinalIgnoreCase)) is { } la
+            ? PropertyDefs.Modifiers(la.Extra, PropertyDefs.FrameModifiers) : null)).Where(x => x.Mods is not null && x.Mods.Values.Any(v => Math.Abs(v - 1) > 1e-12)).ToList();
+        // Each beam's and column's end releases (with partial fixity springs) and local axis angle, in ETABS 23.2's
+        // "Frame Assignments" tables, which SAFE shares (SAFE's table list: field test SAFE 2026-11-27). Before, neither
+        // reached SAFE (Ahmed 2026-12-04: no modelling gap).
+        var frameAssigns = lineRows.Select(l => (l.Label, A: m.LineAssigns.Find(x => x.Label == l.Source.Label && string.Equals(x.Story, l.Source.Story, StringComparison.OrdinalIgnoreCase)))).Where(x => x.A is not null).ToList();
+        var releaseRows = new List<IReadOnlyList<(string, string)>>();
+        foreach (var (label, a) in frameAssigns)
+        {
+            var (ri, rj) = PropertyDefs.ReleasesOf(a!);
+            if (ri.Count + rj.Count == 0) continue;
+            var pf = PropertyDefs.PartialFixity(a!);
+            var row = Row(("UniqueName", label));
+            foreach (var dof in PropertyDefs.Releases) { row.Add((dof + "I", ri.Contains(dof) ? "Yes" : "No")); row.Add((dof + "J", rj.Contains(dof) ? "Yes" : "No")); }
+            foreach (var dof in PropertyDefs.Releases)
+                foreach (var end in new[] { "I", "J" })
+                    if (pf.GetValueOrDefault(dof + end) is var k && k != 0) row.Add((dof + end + " Spring", N(k)));
+            releaseRows.Add(row);
+        }
+        if (releaseRows.Count > 0) tables.Add(CsiTableText.Table("FRAME ASSIGNMENTS - RELEASES AND PARTIAL FIXITY", releaseRows));
+        var angles = frameAssigns.Where(x => PropertyDefs.Value(x.A!.Extra, "ANG") is { } ang && Num(ang) is { } v && v != 0).ToList();
+        if (angles.Count > 0)
+            tables.Add(CsiTableText.Table("FRAME ASSIGNMENTS - LOCAL AXES", angles.Select(x => (IReadOnlyList<(string, string)>)Row(("UniqueName", x.Label), ("Angle", PropertyDefs.Value(x.A!.Extra, "ANG")!)))));
+        if (frameMods.Count > 0)
+            tables.Add(CsiTableText.Table("FRAME ASSIGNMENTS - PROPERTY MODIFIERS", frameMods.Select(x => (IReadOnlyList<(string, string)>)Row(("UniqueName", x.Label),
+                ("Area Modifier", N(x.Mods!["AMOD"])), ("As2 Modifier", N(x.Mods["A2MOD"])), ("As3 Modifier", N(x.Mods["A3MOD"])), ("J Modifier", N(x.Mods["JMOD"])),
+                ("I22 Modifier", N(x.Mods["I2MOD"])), ("I33 Modifier", N(x.Mods["I3MOD"])), ("Mass Modifier", N(x.Mods["MMOD"])), ("Weight Modifier", N(x.Mods["WMOD"]))))));
         if (tendons.Count > 0)
         {
             tables.Add(CsiTableText.Table("TENDON ASSIGNMENTS - PROPERTIES", tendons.Select(t => (IReadOnlyList<(string, string)>)Row(("Name", t.Name), ("Tendon Property", t.Section), ("Number Strands", I(t.Strands)), ("Bonding Options", t.Bonded ? "Bonded" : "Unbonded")))));
@@ -676,16 +749,36 @@ public static class F2kWriter
         var beamOf = lineRows.Where(l => l.Type == "Beam").ToDictionary(l => l.Source.Label, l => l.Label, StringComparer.Ordinal);
         var lineLoads = m.LineLoads.Where(l => string.Equals(l.Story, story, StringComparison.OrdinalIgnoreCase) && beamOf.ContainsKey(l.Object))
             .Select(l => (Beam: beamOf[l.Object], l.Pattern, Value: Gravity(l.Tokens), Type: E2kText.Value(l.Tokens, "TYPE") ?? "")).Where(l => l.Value is not null && l.Type.Equals("UNIFF", StringComparison.OrdinalIgnoreCase)).ToList();
-        if (lineLoads.Count > 0)
-            tables.Add(CsiTableText.Table("FRAME LOADS ASSIGNMENTS - DISTRIBUTED", lineLoads.Select(l => (IReadOnlyList<(string, string)>)Row(("UniqueName", l.Beam), ("Load Pattern", l.Pattern), ("Load Type", "Force"), ("Direction", "Gravity"),
-                ("Distance Type", "Relative"), ("Relative Distance A", "0"), ("Relative Distance B", "1"), ("Force A", N(l.Value!.Value)), ("Force B", N(l.Value!.Value))))));
+        var distributed = lineLoads.Select(l => (IReadOnlyList<(string, string)>)Row(("UniqueName", l.Beam), ("Load Pattern", l.Pattern), ("Load Type", "Force"), ("Direction", "Gravity"),
+            ("Distance Type", "Relative"), ("Relative Distance A", "0"), ("Relative Distance B", "1"), ("Force A", N(l.Value!.Value)), ("Force B", N(l.Value!.Value)))).ToList();
         loads += lineLoads.Count;
+        // Point and trapezoid loads on beams along gravity (Assign > Frame Loads > Point / Distributed), in the fields of
+        // ETABS 23.2's "Frame Loads Assignments" tables, which SAFE shares. Before, only uniform beam loads reached SAFE
+        // (Ahmed 2026-12-04: no modelling gap).
+        double Tok(List<string> tokens, string key, double fallback) => E2kText.TryNumber(E2kText.Value(tokens, key), out var v) ? v : fallback;
+        double? Along(List<string> tokens, string key)
+        {
+            if (!E2kText.TryNumber(E2kText.Value(tokens, key), out var value)) return null;
+            return E2kText.Unquote(E2kText.Value(tokens, "DIR") ?? "GRAV").ToUpperInvariant() switch { "" or "GRAV" or "GRAVITY" or "GRAVPROJ" => value, "Z" => -value, _ => null };
+        }
+        var beamLoads = m.LineLoads.Where(l => string.Equals(l.Story, story, StringComparison.OrdinalIgnoreCase) && beamOf.ContainsKey(l.Object))
+            .Select(l => (Beam: beamOf[l.Object], l.Pattern, l.Tokens, Type: E2kText.Unquote(E2kText.Value(l.Tokens, "TYPE") ?? "").ToUpperInvariant())).ToList();
+        var trapezoids = beamLoads.Where(l => l.Type == "TRAPF" && Along(l.Tokens, "FSTART") is not null && Along(l.Tokens, "FEND") is not null).ToList();
+        distributed.AddRange(trapezoids.Select(l => (IReadOnlyList<(string, string)>)Row(("UniqueName", l.Beam), ("Load Pattern", l.Pattern), ("Load Type", "Force"), ("Direction", "Gravity"),
+            ("Distance Type", "Relative"), ("Relative Distance A", N(Tok(l.Tokens, "RDSTART", 0))), ("Relative Distance B", N(Tok(l.Tokens, "RDEND", 1))),
+            ("Force A", N(Along(l.Tokens, "FSTART")!.Value)), ("Force B", N(Along(l.Tokens, "FEND")!.Value)))));
+        if (distributed.Count > 0) tables.Add(CsiTableText.Table("FRAME LOADS ASSIGNMENTS - DISTRIBUTED", distributed));
+        var beamPoints = beamLoads.Where(l => l.Type is "POINTF" && Along(l.Tokens, "FVAL") is not null).ToList();
+        if (beamPoints.Count > 0)
+            tables.Add(CsiTableText.Table("FRAME LOADS ASSIGNMENTS - POINT", beamPoints.Select(l => (IReadOnlyList<(string, string)>)Row(("UniqueName", l.Beam), ("Load Pattern", l.Pattern), ("Load Type", "Force"),
+                ("Direction", "Gravity"), ("Distance Type", "Relative"), ("Relative Distance", N(Tok(l.Tokens, "RDIST", 0.5))), ("Force", N(Along(l.Tokens, "FVAL")!.Value))))));
+        loads += trapezoids.Count + beamPoints.Count;
         if (pointLoads.Count > 0)
             tables.Add(CsiTableText.Table("JOINT LOADS ASSIGNMENTS - FORCE", pointLoads.Select(l => (IReadOnlyList<(string, string)>)Row(("UniqueName", l.Point), ("Load Pattern", l.Pattern),
                 ("FX", N(l.Values[0])), ("FY", N(l.Values[1])), ("FZ", N(l.Values[2])), ("MX", N(l.Values[3])), ("MY", N(l.Values[4])), ("MZ", N(l.Values[5]))))));
         loads += pointLoads.Count;
         var skipped = LoadSets.Expanded(m).Count(l => string.Equals(l.Story, story, StringComparison.OrdinalIgnoreCase)) + m.LineLoads.Count(l => string.Equals(l.Story, story, StringComparison.OrdinalIgnoreCase))
-            - surface.Count - lineLoads.Count;
+            - surface.Count - lineLoads.Count - trapezoids.Count - beamPoints.Count;
         if (skipped > 0) notes.Add($"{skipped} load(s) on {story} are not uniform gravity loads on slabs or beams and were left out; add them in SAFE.");
 
         // Strip design overwrites, for the strips drawn by hand.
@@ -750,6 +843,18 @@ public static class F2kWriter
                 }
             if (members.Count > 0) tables.Add(CsiTableText.Table("GROUP ASSIGNMENTS", members));
         }
+
+        // Section cuts by group (Define > Section Cuts), in ETABS 23.2's "Section Cut Definitions" fields, which SAFE shares
+        // (SAFE's table list, field test SAFE 2026-11-27). Before, a cut made in the Engine never reached SAFE (Ahmed 2026-12-04).
+        var cuts = StructureExtras.Cuts(m).Where(c => groups.Exists(g => g.Name.Equals(c.Group, StringComparison.OrdinalIgnoreCase))).ToList();
+        if (cuts.Count > 0)
+            tables.Add(CsiTableText.Table("SECTION CUT DEFINITIONS", cuts.Select(c =>
+            {
+                var x = StructureExtras.Get(m, StructureExtras.CutTable, c.Name);
+                string V(string k, string d) => x.TryGetValue(k, out var v) && v.Length > 0 ? v : d;
+                return (IReadOnlyList<(string, string)>)Row(("Name", c.Name), ("Defined By", "Group"), ("Group", c.Group), ("Result Type", V("ResultType", "Analysis")), ("Result Location", V("ResultLoc", "Default")),
+                    ("Location X", V("LocX", "0")), ("Location Y", V("LocY", "0")), ("Location Z", V("LocZ", "0")), ("Rotation About Z", V("RotAboutZ", "0")), ("Rotation About Y", V("RotAboutY", "0")), ("Rotation About X", V("RotAboutX", "0")));
+            })));
 
         // The tables of a SAFE file the Modeler opened that it has no form for, as the file had them.
         KeptTables.WriteInto(m, "safe", tables);

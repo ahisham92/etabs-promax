@@ -25,6 +25,7 @@ public sealed class SettingsWindow : Window
     private readonly List<string> _noAsk;
     private readonly StackPanel _noAskList = new();
     private readonly CheckBox _autoUpdate = Check("Update CSI ProMax automatically");
+    private readonly CheckBox _runAfter = Check("Run the analysis and the design by themselves after the chat changes the model");
     private readonly CheckBox _keepOpen = Check("Keep the CSI program open with the analysed model after a Run (it holds its licence until you close it)");
     private readonly TextBox _standards = new()
     {
@@ -63,6 +64,7 @@ public sealed class SettingsWindow : Window
         _noAsk = [.. _settings.NoAskTools ?? []];
         _autoUpdate.IsChecked = _settings.AutoUpdate;
         _keepOpen.IsChecked = _settings.KeepProgramOpenAfterRun;
+        _runAfter.IsChecked = _settings.RunAfterChanges;
         _standards.Text = _settings.FirmStandards;
         _phoneNames.Text = _settings.PhoneProjectNames ?? "";
         for (var n = Chat.JobBoard.MinLimit; n <= Chat.JobBoard.MaxLimit; n++) _jobLimit.Items.Add(new ComboBoxItem { Content = n.ToString(System.Globalization.CultureInfo.CurrentCulture), Tag = n });
@@ -660,6 +662,8 @@ public sealed class SettingsWindow : Window
         var page = new StackPanel();
         page.Children.Add(Place("KeepProgramOpenAfterRun", _keepOpen));
         page.Children.Add(Hint("On: after Run, the program stays open and shown with the model it analysed and designed, to look at the results there. The next Run closes it first. Off: it is closed as soon as the run is done, so its licence is free at once. The Run form has the same choice."));
+        page.Children.Add(Place("RunAfterChanges", _runAfter));
+        page.Children.Add(Hint("On: when a chat task has changed the model, the chat saves it, runs the analysis and then the design without asking, and tells you what came out. The program has no undo, and a run saves over the model's file and locks it, so this is off by default. Deletes, saving on request and table edits still ask."));
         return page;
     }
 
@@ -876,6 +880,7 @@ public sealed class SettingsWindow : Window
         _settings.AutoUpdate = _autoUpdate.IsChecked == true;
         if (_settings.KeepProgramOpenAfterRun != (_keepOpen.IsChecked == true)) _settings.KeepProgramOpenChosen = true;
         _settings.KeepProgramOpenAfterRun = _keepOpen.IsChecked == true;
+        _settings.RunAfterChanges = _runAfter.IsChecked == true;
         _settings.FirmStandards = _standards.Text;
         if (!int.TryParse(_syncChanges.Text.Trim(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.CurrentCulture, out var syncChanges)
             || syncChanges < ETABS.AutoSyncRule.MinLimit || syncChanges > ETABS.AutoSyncRule.MaxLimit)

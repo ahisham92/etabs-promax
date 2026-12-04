@@ -224,7 +224,7 @@ public static class Program
             if (args.Contains("--full"))
             {
                 // The progress window too, as from Help > Field test (Ahmed 2026-11-27), unless told not to (--no-window).
-                var options = new FieldTest.Options { Full = true, Retest = args.Contains("--retest"), NoPack = args.Contains("--no-pack"), OnlyProgram = Array.IndexOf(args, "--only") is var onlyAt and >= 0 && onlyAt + 1 < args.Length ? CsiProgram.Find(args[onlyAt + 1]) : null, StartedFrom = "the command line", Progress = step => Console.Error.WriteLine("... " + step), Outcome = line => Console.Error.WriteLine(line) };
+                var options = new FieldTest.Options { Full = true, Retest = args.Contains("--retest"), NoPack = args.Contains("--no-pack"), Modelling = args.Contains("--modelling"), OnlyProgram = Array.IndexOf(args, "--only") is var onlyAt and >= 0 && onlyAt + 1 < args.Length ? CsiProgram.Find(args[onlyAt + 1]) : null, StartedFrom = "the command line", Progress = step => Console.Error.WriteLine("... " + step), Outcome = line => Console.Error.WriteLine(line) };
                 if (args.Contains("--no-window") || !OperatingSystem.IsWindows()) outcome = FieldTest.Run(link, options);
                 else
                 {
