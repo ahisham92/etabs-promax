@@ -87,10 +87,12 @@ static class EtabsTableRowsTests
             // As P0155's 51 openings: AREA "A1" AREA 4 ... and AREAASSIGN "A1" "B02" OPENING "Yes", which ETABS 23.2
             // lists as section "None" with the floors' temperature loads.
             var m = E2kReader.Read(string.Join("\n",
-                "$ STORIES - IN SEQUENCE FROM TOP", "  STORY \"S1\" HEIGHT 3", "  STORY \"Base\" ELEV 0",
+                "$ STORIES - IN SEQUENCE FROM TOP", "  STORY \"S2\" HEIGHT 3", "  STORY \"S1\" HEIGHT 3", "  STORY \"Base\" ELEV 0",
                 "$ POINT COORDINATES", "  POINT \"1\" 0 0", "  POINT \"2\" 6 0", "  POINT \"3\" 6 4", "  POINT \"4\" 0 4",
                 "$ AREA CONNECTIVITIES", "  AREA \"F1\" FLOOR 4 \"1\" \"2\" \"3\" \"4\" 0 0 0 0", "  AREA \"A1\" AREA 4 \"1\" \"2\" \"3\" \"4\" 0 0 0 0",
                 "$ AREA ASSIGNS", "  AREAASSIGN \"F1\" \"S1\" SECTION \"Slab1\"", "  AREAASSIGN \"A1\" \"S1\" OPENING \"Yes\"",
+                // The floor above has a diaphragm, so ETABS lists the one without as "None" (a model with none has no rows).
+                "  AREAASSIGN \"F1\" \"S2\" SECTION \"Slab1\" DIAPH \"D1\"",
                 "$ AREA OBJECT LOADS", "  AREALOAD \"A1\" \"S1\" TYPE \"TEMP\" LC \"T\" T 22", ""));
             var points = new List<Dictionary<string, string>>();
             var at = new[] { (0, 0), (6, 0), (6, 4), (0, 4) };

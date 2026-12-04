@@ -301,6 +301,9 @@ public static class EtabsTableRows
             }
         }
         var floors = m.Areas.Where(a => a.Kind == AreaKind.Floor).Select(a => a.Label).ToHashSet(StringComparer.Ordinal);
+        // ETABS 23.2 lists a floor with no diaphragm ("None") only in a model where some area has one: ao-1 and ao-2, with
+        // none, have no rows at all (2026-12-04).
+        var anyDiaphragm = m.AreaAssigns.Any(a => a.Diaphragm is { Length: > 0 });
         foreach (var a in m.AreaAssigns)
         {
             if (!names.Areas.TryGetValue((a.Label, a.Story), out var u)) continue;
@@ -311,7 +314,7 @@ public static class EtabsTableRows
             // Every floor has a diaphragm row, "None" when it has none; walls only when they have one. An opening has one
             // too, but its diaphragm is not in the .e2k (OPENING "Yes" and nothing else), so its row is not given.
             if (a.Diaphragm is { Length: > 0 } diaphragm) Add("Area Assignments - Diaphragms", new() { ["UniqueName"] = u, ["Diaphragm"] = diaphragm });
-            else if (!opening && floors.Contains(a.Label)) Add("Area Assignments - Diaphragms", new() { ["UniqueName"] = u, ["Diaphragm"] = "None" });
+            else if (!opening && floors.Contains(a.Label) && anyDiaphragm) Add("Area Assignments - Diaphragms", new() { ["UniqueName"] = u, ["Diaphragm"] = "None" });
             if (Token(a.Extra, "PIER") is { Length: > 0 } pier) Add("Area Assignments - Pier Labels", new() { ["UniqueName"] = u, ["PierName"] = pier });
         }
         foreach (var a in m.PointAssigns)
