@@ -281,6 +281,37 @@ static class ProgramFileTests
             var layouts = RecordLayouts.Shipped("SAP2000");
             Check(layouts.Count > 50 && layouts.OfSection(1) is not null, $"{layouts.Count} record layouts and a section line");
         });
+        yield return ("SAP2000 26 layouts: a mass source from loads keeps its patterns and factors, one from elements writes two empty lists", () =>
+        {
+            // Learnt from SAP2000 26.3 files saved on the PC (Ahmed 2026-12-04); the bytes here are built by the test.
+            var shipped = RecordLayouts.Shipped("SAP2000");
+            foreach (var (cls, format) in new[] { ("S_Colors", 3), ("S_MiscOptions", 6), ("S_MeshingOptions", 1), ("TYPoint", 1) })
+                Check(shipped.Of(cls, format) is not null, $"{cls}@{format} known");
+            Check(shipped.Of("WINDOWSTATEARRAY", 6)!.Any(f => f.Name == "BridgeObjectLoad"), "each window keeps its own object lists");
+            var layouts = RecordLayouts.Parse("Section@1: L(o)\nS_MassSource@1: " + string.Join(' ', shipped.Of("S_MassSource", 1)!.Select(f => f.Kind switch
+            {
+                RecordLayouts.Kind.Text => "s", RecordLayouts.Kind.Byte => "b", RecordLayouts.Kind.Int32 => "i",
+                RecordLayouts.Kind.List => f.Items![0].Kind == RecordLayouts.Kind.Double ? "L(d)" : "L(i)", var k => throw new Exception($"{k} not expected"),
+            } + (f.Name is null ? "" : ":" + f.Name))));
+            var fromLoads = new MemoryStream();
+            fromLoads.WriteByte(6); fromLoads.Write(Encoding.ASCII.GetBytes("MSSRC1")); fromLoads.Write([1, 0, 0, 1]); fromLoads.Write(BitConverter.GetBytes(2));
+            fromLoads.WriteByte(1); fromLoads.Write(BitConverter.GetBytes(2)); fromLoads.Write(BitConverter.GetBytes(1)); fromLoads.Write(BitConverter.GetBytes(3));
+            fromLoads.WriteByte(1); fromLoads.Write(BitConverter.GetBytes(2)); fromLoads.Write(BitConverter.GetBytes(1.0)); fromLoads.Write(BitConverter.GetBytes(0.25));
+            fromLoads.WriteByte(1);
+            var fromElements = new MemoryStream();
+            fromElements.WriteByte(7); fromElements.Write(Encoding.ASCII.GetBytes("MSSSRC1")); fromElements.Write([1, 1, 1, 0]); fromElements.Write(BitConverter.GetBytes(0)); fromElements.Write([0, 0, 0]);
+            var body = new MemoryStream();
+            body.WriteByte(1); body.Write(BitConverter.GetBytes(2));
+            body.Write(Record("S_MassSource", 1, fromElements.ToArray())); body.Write(Record("S_MassSource", 1, fromLoads.ToArray()));
+            var data = body.ToArray();
+            var sources = new RecordReader(data, layouts).ReadSection(1, 0, data.Length).Items![0].Items!;
+            Check(sources[0].Field("LoadPatterns")!.Items is null && sources[0].Field("IsDefault")!.Number == 0, "from elements: no patterns");
+            Check(sources[1].Field("LoadPatterns")!.Items!.Select(v => v.Number).SequenceEqual([1L, 3L]) && sources[1].Field("ScaleFactors")!.Items![1].Double == 0.25
+                && sources[1].Field("IsDefault")!.Number == 1, "from loads: patterns 1 and 3, factors 1 and 0.25, the default");
+            var written = new MemoryStream();
+            RecordReader.Write(new RecordReader(data, layouts).ReadSection(1, 0, data.Length), written);
+            Check(written.ToArray().AsSpan().SequenceEqual(data), "written back byte for byte");
+        });
         yield return ("a SAFE file is read by the layouts of the platform it shares with the newer ETABS until a SAFE file is checked", () =>
         {
             var safe = RecordLayouts.Shipped("SAFE");
