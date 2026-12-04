@@ -27800,19 +27800,24 @@ function hmNewSap() {
     formError(d, t === "Solid Models" ? "The Solid Models template needs SAP2000's solid objects, which come with their own update: start from Grid Only and draw it." : `The ${t} template comes with the next update: start from Grid Only and draw it.`);
   });
 }
-// SAP2000's template forms past Beam, with the types and boxes CSI's SAP2000 help lists for each (2026-12-04). Each box:
+// SAP2000's template forms past Beam (2026-12-04). The trusses' and towers' defaults are those SAP2000 26.3's own forms
+// show (read on Ahmed's PC); the other templates' are still the help's until they are read there too. Each box:
 // [key, label, kind, default] (L a length in the form's units, n a whole number, a an angle in degrees, x a plain number);
 // the model is built by new_model's sap_ templates in 3D. Underground Concrete and Pipes and Plates come next; Solid
 // Models with SAP2000's solid objects.
 const sapL = (k, l, v) => [k, l, "L", v], sapN = (k, l, v) => [k, l, "n", v], sapA = (k, l, v) => [k, l, "a", v];
 const sapTpls = {
   "2D Trusses": {k: "sap_2d_trusses", label: "2D Truss Type", grid: false, types: {
-    "Sloped Truss": {f: [sapN("divisions", "Number of Divisions", 6), sapL("division_length", "Division Length", 2), sapL("height", "Height", 2)], s: [["chords", "Chords", "f"], ["braces", "Braces", "f"]]},
-    "Vertical Truss": {f: [sapN("divisions", "Number of Divisions", 6), sapL("division_length", "Division Length", 2), sapL("height", "Height", 2)], s: [["chords", "Chords", "f"], ["braces", "Braces", "f"]]},
-    "Pratt Truss": {grid: true, f: [sapL("l1", "Span Length, L1", 12), sapN("n1", "Num. of Divisions, N1", 4), sapL("l2", "Span Length, L2", 12), sapN("n2", "Num. of Divisions, N2", 4), sapL("h1", "Height, H1", 2), sapL("h2", "Height, H2", 3), sapL("h3", "Height, H3", 2)], s: [["chords", "Chords", "f"], ["braces", "Braces", "f"]]}}},
+    "Sloped Truss": {f: [sapN("divisions", "Number of Divisions", 3), sapL("division_length", "Division Length", 3), sapL("height", "Height", 3)], s: [["chords", "Chords", "f"], ["braces", "Braces", "f"]]},
+    "Vertical Truss": {f: [sapN("divisions", "Number of Divisions", 3), sapL("division_length", "Division Length", 3), sapL("height", "Height", 3)], s: [["chords", "Chords", "f"], ["braces", "Braces", "f"]]},
+    "Pratt Truss": {grid: true, f: [sapL("l1", "Span Length, L1", 5), sapN("n1", "Num. of Divisions, N1", 4), sapL("l2", "Span Length, L2", 8), sapN("n2", "Num. of Divisions, N2", 6), sapL("h1", "Height, H1", 1), sapL("h2", "Height, H2", 4), sapL("h3", "Height, H3", 2)], s: [["chords", "Chords", "f"], ["braces", "Braces", "f"]]}}},
   "3D Trusses": {k: "sap_3d_trusses", label: "3D Truss Type", grid: true, types: {
-    "Roof Truss": {grid: false, f: [sapN("bays_x", "Number of Bays, X", 2), sapN("bays_y", "Number of Bays, Y", 2), sapL("span_x", "Span Length, X", 12), sapN("divisions_x", "Number of Divisions, X", 4), sapL("span_y", "Span Length, Y", 12), sapN("divisions_y", "Number of Divisions, Y", 4), sapL("height", "Height", 1.5)], s: [["chords", "Chords", "f"], ["braces", "Braces", "f"]]},
-    ...Object.fromEntries([1, 2, 3, 4].map(n => ["Transmission Tower " + n, {f: [], rows: ["Elevation", "Width"], def: [[0, 8], [10, 5], [20, 3], [30, 2]], s: [["chords", "Chords", "f"], ["braces", "Braces", "f"]]}]))}},
+    "Roof Truss": {grid: false, f: [sapN("bays_x", "Number of Bays, X", 3), sapN("bays_y", "Number of Bays, Y", 3), sapL("span_x", "Span Length, X", 9), sapN("divisions_x", "Number of Divisions, X", 6), sapL("span_y", "Span Length, Y", 9), sapN("divisions_y", "Number of Divisions, Y", 6), sapL("height", "Height", 1.5)], s: [["chords", "Chords", "f"], ["braces", "Braces", "f"]]},
+    ...Object.fromEntries([
+      [[0, 10, 0, 0], [4, 8, 0.3, 0.3], [8, 6, 0.3, 0.3], [12, 4, 0.3, 0.3], [16, 2, 0.3, 1], [18, 2, 0, 1], [20, 2, 0, 1], [22, 2, 0, 1]],
+      [[0, 10, 0, 0], [5, 8, 0, 1], [10, 6, 0, 1], [15, 4, 0, 1], [20, 2, 0, 1]],
+      [[0, 4, 0, 0], [5, 4, 0, 0.5], [10, 4, 0, 0.5], [15, 4, 0, 0.5], [20, 4, 0, 0.5]],
+      [[0, 4, 0.3, 0], [5, 4, 0.3, 0.5], [10, 4, 0.3, 0.5], [15, 4, 0.3, 0.5], [20, 4, 0.3, 0.5]]].map((def, n) => ["Transmission Tower " + (n + 1), {f: [], rows: ["Elevation", "Width", "a[H]", "b[W]"], def, s: [["chords", "Chords", "f"], ["braces", "Braces", "f"]]}]))}},
   "2D Frames": {k: "sap_2d_frames", label: "2D Frames Type", grid: false, types: Object.fromEntries([["Portal", "Portal Frames"], ["Braced (Concentric)", "Braced (Concentric) Frames"], ["Braced (Eccentric)", "Braced (Eccentric) Frames"]].map(([t]) => [t, {
     f: [sapN("stories", "Number of Stories", 3), sapL("story_height", "Story Height", 3), sapN("bays", "Number of Bays", 3), sapL("bay_width", "Bay Width", 6), ...(t === "Braced (Eccentric)" ? [sapL("gap_width", "Gap Width", 1)] : [])],
     s: [["beams", "Beams", "f"], ["columns", "Columns", "f"], ...(t === "Portal" ? [] : [["braces", "Braces", "f"]])]}]))},
@@ -27844,11 +27849,11 @@ function sapTplForm(parent, name, u) {
   const body = () => {
     const t = q(f, "#stT") ? q(f, "#stT").value : types[0], ty = tpl.types[t], grid = "grid" in ty ? ty.grid : tpl.grid;
     q(f, "#stP").innerHTML = `<div class="nmf">${ty.f.map(([k, l, kind, v]) => `<span>${esc(l)}</span><input data-sk="${k}" data-kind="${kind}" type="number" step="${kind === "n" ? 1 : "any"}" value="${shown(v, kind)}"><span>${kind === "L" ? u.L : kind === "a" ? "deg" : ""}</span>`).join("")}</div>
-      ${ty.rows ? `<table class="grid" id="stR"><tr><th>${ty.rows[0]} (${u.L})</th><th>${ty.rows[1]} (${u.L})</th></tr>${ty.def.map(([z, w]) => `<tr><td><input type="number" step="any" value="${shown(z, "L")}"></td><td><input type="number" step="any" value="${shown(w, "L")}"></td></tr>`).join("")}</table>
+      ${ty.rows ? `<table class="grid" id="stR"><tr>${ty.rows.map((h, c) => `<th>${h}${c < 2 ? ` (${u.L})` : ""}</th>`).join("")}</tr>${ty.def.map(r => `<tr>${r.map((v, c) => `<td><input type="number" step="any" value="${c < 2 ? shown(v, "L") : v}"></td>`).join("")}</tr>`).join("")}</table>
         <div class="nmrow"><button type="button" id="stAdd">Add Row</button><button type="button" id="stDel">Delete Last Row</button></div>` : ""}`;
     q(f, "#stS").innerHTML = `<div class="nmf">${ty.s.map(([k, l, kind]) => `<span>${esc(l)}</span><select data-ss="${k}">${opts(kind === "f" ? frames : shells, "Default")}</select><span></span>`).join("")}</div>`;
     q(f, "#stG").hidden = !grid;
-    if (q(f, "#stAdd")) { q(f, "#stAdd").onclick = () => q(f, "#stR").insertAdjacentHTML("beforeend", `<tr><td><input type="number" step="any"></td><td><input type="number" step="any"></td></tr>`); q(f, "#stDel").onclick = () => { const r = f.querySelectorAll("#stR tr"); if (r.length > 3) r[r.length - 1].remove(); }; }
+    if (q(f, "#stAdd")) { q(f, "#stAdd").onclick = () => q(f, "#stR").insertAdjacentHTML("beforeend", `<tr>${ty.rows.map(() => `<td><input type="number" step="any"></td>`).join("")}</tr>`); q(f, "#stDel").onclick = () => { const r = f.querySelectorAll("#stR tr"); if (r.length > 3) r[r.length - 1].remove(); }; }
   };
   const f = dialog(tpl.title || name, `${types.length > 1 ? `<fieldset><legend>${esc(tpl.label)}</legend><select id="stT">${opts(types, types[0])}</select></fieldset>` : ""}
     <div class="nmcols"><fieldset><legend>Parameters</legend><div id="stP"></div></fieldset><fieldset><legend>Section Properties</legend><div id="stS"></div></fieldset></div>
@@ -27865,7 +27870,7 @@ async function sapTplOk(parent, f, tpl, u) {
     values[x.dataset.sk] = x.dataset.kind === "L" ? n * u.l : n;
   }
   for (const x of f.querySelectorAll("[data-ss]")) sections[x.dataset.ss] = x.value;
-  for (const tr of f.querySelectorAll("#stR tr")) { const i = tr.querySelectorAll("input"); if (i.length < 2 || (i[0].value === "" && i[1].value === "")) continue; const z = parseFloat(i[0].value), w = parseFloat(i[1].value); if (!isFinite(z) || !isFinite(w)) return formError(f, "Give a number in each row's two boxes."); rows.push([z * u.l, w * u.l]); }
+  for (const tr of f.querySelectorAll("#stR tr")) { const i = tr.querySelectorAll("input"); if (i.length < 2 || (i[0].value === "" && i[1].value === "")) continue; const v = [...i].map(x => parseFloat(x.value)); if (!v.every(isFinite)) return formError(f, "Give a number in each box of each row."); rows.push(v.map((x, c) => c < 2 ? x * u.l : x)); }
   const sap = {type: q(f, "#stT") ? q(f, "#stT").value : Object.keys(tpl.types)[0], values, sections, restraints: q(f, "#stRs").checked, gridlines: !q(f, "#stG").hidden && q(f, "#stGl").checked, ...(rows.length ? {rows} : {})};
   const title = (P && P.manifest && P.manifest.model) || "Model";
   let j = await hmRun("new_model", {title, program: "sap2000", template: tpl.k, sap}, true); if (!j.ok) return formError(f, j.error);

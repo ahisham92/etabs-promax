@@ -46,6 +46,8 @@ public static class SapTemplates
         public bool Restraints { get; set; } = true;
         public bool Gridlines { get; set; } = true;
         public List<(double Elevation, double Size)> Profile { get; set; } = [];
+        /// <summary>For transmission towers, each row's a[H] and b[W], beside Profile.</summary>
+        public List<(double A, double B)> Fractions { get; set; } = [];
 
         internal double N(string key, double fallback) => Values.TryGetValue(key, out var v) && double.IsFinite(v) ? v : fallback;
         internal int Count(string key, int fallback, int least = 1)
@@ -100,140 +102,159 @@ public static class SapTemplates
     }
 
     // ---- 2D Trusses (in the X-Z plane) ----
+    // Read from SAP2000 26.3's own export of each default model (Ahmed's PC, 2026-12-04): every truss is centred on
+    // the origin, the chords have no releases, the diagonals and verticals are released T and M3 at the start and M3
+    // at the end, the left support is a pin (U1 U2 U3 R1 R3) and the right one a roller (U2 U3 R1 R3).
+
+    private const string Pin2D = "UX UY UZ RX RZ", Roller2D = "UY UZ RX RZ";
 
     private static void Truss2D(Geo g, Form f, string type, string chords, string braces)
     {
         if (type == "Pratt Truss")
         {
-            // Two spans (L1 with N1 divisions, L2 with N2), the top chord straight between H1 at the left end, H2 over
-            // the middle support line and H3 at the right end; the bottom chord level; Pratt diagonals slope down toward
-            // the line between the spans, verticals at every division.
-            double l1 = f.Len("l1", 12), l2 = f.Len("l2", 12), h1 = f.Len("h1", 2), h2 = f.Len("h2", 3), h3 = f.Len("h3", 2);
-            int n1 = f.Count("n1", 4), n2 = f.Count("n2", 4);
+            // SAP2000's form: L1 5 with N1 4 divisions to the left of the origin, L2 8 with N2 6 to its right; the top
+            // chord straight from H1 1 at the left end up to H2 4 over the origin and down to H3 2 at the right end;
+            // the bottom chord level at z 0; a vertical at every node; each diagonal from the bottom of a node up to
+            // the top of the next node toward the origin.
+            double l1 = f.Len("l1", 5), l2 = f.Len("l2", 8), h1 = f.Len("h1", 1), h2 = f.Len("h2", 4), h3 = f.Len("h3", 2);
+            int n1 = f.Count("n1", 4), n2 = f.Count("n2", 6);
             var xs = new List<double>(); var hs = new List<double>();
-            for (var k = 0; k <= n1; k++) { xs.Add(l1 * k / n1); hs.Add(h1 + (h2 - h1) * k / n1); }
-            for (var k = 1; k <= n2; k++) { xs.Add(l1 + l2 * k / n2); hs.Add(h2 + (h3 - h2) * k / n2); }
-            // In each span the diagonals slope down toward the span's middle (a Pratt truss's tension diagonals).
-            Chorded(g, xs, hs, chords, braces, k => xs[k] < l1 - 1e-9 ? xs[k] + 1e-9 < l1 / 2 : xs[k] + 1e-9 < l1 + l2 / 2, true);
+            for (var k = 0; k <= n1; k++) { xs.Add(-l1 + l1 * k / n1); hs.Add(h1 + (h2 - h1) * k / n1); }
+            for (var k = 1; k <= n2; k++) { xs.Add(l2 * k / n2); hs.Add(h2 + (h3 - h2) * k / n2); }
+            var bot = xs.Select(x => g.J(x, 0, 0)).ToList();
+            var top = xs.Select((x, k) => g.J(x, 0, hs[k])).ToList();
+            for (var k = 0; k + 1 < xs.Count; k++) g.F(bot[k], bot[k + 1], chords);
+            for (var k = 0; k + 1 < xs.Count; k++) g.F(top[k], top[k + 1], chords);
+            for (var k = 0; k < xs.Count; k++) g.F(bot[k], top[k], braces, Rel.Truss2D);
+            for (var k = 0; k + 1 < xs.Count; k++)
+                if (k < n1) g.F(bot[k], top[k + 1], braces, Rel.Truss2D); else g.F(bot[k + 1], top[k], braces, Rel.Truss2D);
+            g.Hold(bot[0], Pin2D); g.Hold(bot[^1], Roller2D);
+            g.GridX(xs);
             return;
         }
-        int n = f.Count("divisions", 6);
-        double len = f.Len("division_length", 2), h = f.Len("height", 2);
-        var at = Enumerable.Range(0, n + 1).Select(k => k * len).ToList();
+        int n = f.Count("divisions", 3);
+        double len = f.Len("division_length", 3), h = f.Len("height", 3), x0 = -n * len / 2;
+        var b = Enumerable.Range(0, n + 1).Select(k => g.J(x0 + k * len, 0, 0)).ToList();
+        for (var k = 0; k < n; k++) g.F(b[k], b[k + 1], chords);
         if (type == "Sloped Truss")
         {
-            // A gable truss: the bottom chord level, the top chord rising from both ends to the height at mid span,
-            // verticals at the inner divisions, the diagonals running from the top down toward the supports' sides.
-            var span = n * len;
-            var hs = at.Select(x => h * (1 - Math.Abs(2 * x / span - 1))).ToList();
-            Chorded(g, at, hs, chords, braces, k => at[k] + 1e-9 < span / 2, false);
+            // A Warren truss: the top chord's nodes over the middle of each division at the height, no verticals;
+            // grid lines at every half division.
+            var t = Enumerable.Range(0, n).Select(k => g.J(x0 + (k + 0.5) * len, 0, h)).ToList();
+            for (var k = 0; k + 1 < n; k++) g.F(t[k], t[k + 1], chords);
+            for (var k = 0; k < n; k++) g.F(b[k], t[k], braces, Rel.Truss2D);
+            for (var k = 0; k < n; k++) g.F(b[k + 1], t[k], braces, Rel.Truss2D);
+            g.Hold(b[0], Pin2D); g.Hold(b[^1], Roller2D);
+            g.GridX(Enumerable.Range(0, 2 * n + 1).Select(k => x0 + k * len / 2));
             return;
         }
-        // Vertical Truss: chords both level, verticals at every division (the ends too), the diagonals alternating.
-        Chorded(g, at, at.Select(_ => h).ToList(), chords, braces, k => k % 2 == 0, true);
-    }
-
-    /// <summary>A planar truss along X: bottom chord at z 0, top chord at z = heights; down(k) picks, for division k
-    /// (between node k and k + 1), whether the diagonal runs from the top at k down to the bottom at k + 1.</summary>
-    private static void Chorded(Geo g, List<double> xs, List<double> heights, string chords, string braces, Func<int, bool> down, bool endPosts)
-    {
-        var bot = xs.Select(x => g.J(x, 0, 0)).ToList();
-        var top = xs.Select((x, k) => heights[k] > 1e-9 ? g.J(x, 0, heights[k]) : bot[k]).ToList();
-        for (var k = 0; k + 1 < xs.Count; k++)
-        {
-            g.F(bot[k], bot[k + 1], chords);
-            g.F(top[k], top[k + 1], chords);
-            var (a, b) = down(k) ? (top[k], bot[k + 1]) : (bot[k], top[k + 1]);
-            if (a != b) g.F(a, b, braces, pinned: true);
-        }
-        for (var k = 0; k < xs.Count; k++)
-            if (top[k] != bot[k] && (endPosts || k > 0 && k + 1 < xs.Count)) g.F(bot[k], top[k], braces, pinned: true);
-        g.Pin(bot[0]); g.Pin(bot[^1]);
-        g.GridX(xs);
+        // Vertical Truss: both chords level, a vertical at every node (the ends too), X bracing in every division
+        // (the two diagonals cross without a joint).
+        var u = Enumerable.Range(0, n + 1).Select(k => g.J(x0 + k * len, 0, h)).ToList();
+        for (var k = 0; k < n; k++) g.F(u[k], u[k + 1], chords);
+        for (var k = 0; k <= n; k++) g.F(b[k], u[k], braces, Rel.Truss2D);
+        for (var k = 0; k < n; k++) { g.F(b[k], u[k + 1], braces, Rel.Truss2D); g.F(b[k + 1], u[k], braces, Rel.Truss2D); }
+        g.Hold(b[0], Pin2D); g.Hold(b[^1], Roller2D);
+        g.GridX(Enumerable.Range(0, n + 1).Select(k => x0 + k * len));
     }
 
     // ---- 3D Trusses ----
+    // Read from SAP2000 26.3's own export of each default model (2026-12-04). The braces are released T, M2 and M3 at
+    // the start and M2 and M3 at the end; chords and legs have no releases; the supports are pins (U1 U2 U3).
+
+    /// <summary>The default Elevation / Width / a[H] / b[W] rows of SAP2000's Transmission Tower 1 to 4 forms, as its
+    /// default models export them.</summary>
+    public static readonly Dictionary<string, (double Elevation, double Width, double A, double B)[]> TowerRows = new()
+    {
+        ["Transmission Tower 1"] = [(0, 10, 0, 0), (4, 8, 0.3, 0.3), (8, 6, 0.3, 0.3), (12, 4, 0.3, 0.3), (16, 2, 0.3, 1), (18, 2, 0, 1), (20, 2, 0, 1), (22, 2, 0, 1)],
+        ["Transmission Tower 2"] = [(0, 10, 0, 0), (5, 8, 0, 1), (10, 6, 0, 1), (15, 4, 0, 1), (20, 2, 0, 1)],
+        ["Transmission Tower 3"] = [(0, 4, 0, 0), (5, 4, 0, 0.5), (10, 4, 0, 0.5), (15, 4, 0, 0.5), (20, 4, 0, 0.5)],
+        ["Transmission Tower 4"] = [(0, 4, 0.3, 0), (5, 4, 0.3, 0.5), (10, 4, 0.3, 0.5), (15, 4, 0.3, 0.5), (20, 4, 0.3, 0.5)],
+    };
 
     private static void Truss3D(Geo g, Form f, string type, string chords, string braces)
     {
         if (type == "Roof Truss")
         {
-            // A two-layer space truss: the top layer on every division line of every bay at the height, the bottom
-            // layer at the middle of each division, each bottom joint braced up to the four top joints around it; the
-            // supports at the bays' corners under the top layer.
-            int bx = f.Count("bays_x", 2), by = f.Count("bays_y", 2), dx = f.Count("divisions_x", 4), dy = f.Count("divisions_y", 4);
-            double lx = f.Len("span_x", 12), ly = f.Len("span_y", 12), h = f.Len("height", 1.5);
-            int nx = bx * dx, ny = by * dy; double sx = lx / dx, sy = ly / dy;
-            var top = new int[nx + 1, ny + 1];
-            for (var i = 0; i <= nx; i++) for (var j = 0; j <= ny; j++) top[i, j] = g.J(i * sx, j * sy, h);
-            var bot = new int[nx, ny];
-            for (var i = 0; i < nx; i++) for (var j = 0; j < ny; j++) bot[i, j] = g.J((i + 0.5) * sx, (j + 0.5) * sy, 0);
+            // Bays 3 x 3 of span 9, 6 divisions each, height 1.5, centred: the bottom layer on every division line at
+            // z 0, the top layer at the height over the middle of each bottom cell and one ring of cells beyond the
+            // edge; each bottom joint braced up to the four top joints round it; pinned at the bays' corners.
+            int bx = f.Count("bays_x", 3), by = f.Count("bays_y", 3), dx = f.Count("divisions_x", 6), dy = f.Count("divisions_y", 6);
+            double lx = f.Len("span_x", 9), ly = f.Len("span_y", 9), h = f.Len("height", 1.5);
+            int nx = bx * dx, ny = by * dy; double sx = lx / dx, sy = ly / dy, ox = -bx * lx / 2, oy = -by * ly / 2;
+            var bot = new int[nx + 1, ny + 1];
+            for (var i = 0; i <= nx; i++) for (var j = 0; j <= ny; j++) bot[i, j] = g.J(ox + i * sx, oy + j * sy, 0);
+            var top = new int[nx + 2, ny + 2];
+            for (var i = 0; i <= nx + 1; i++) for (var j = 0; j <= ny + 1; j++) top[i, j] = g.J(ox + (i - 0.5) * sx, oy + (j - 0.5) * sy, h);
             for (var i = 0; i <= nx; i++) for (var j = 0; j <= ny; j++)
             {
-                if (i < nx) g.F(top[i, j], top[i + 1, j], chords);
-                if (j < ny) g.F(top[i, j], top[i, j + 1], chords);
+                if (j < ny) g.F(bot[i, j], bot[i, j + 1], chords);
+                if (i < nx) g.F(bot[i, j], bot[i + 1, j], chords);
             }
-            for (var i = 0; i < nx; i++) for (var j = 0; j < ny; j++)
+            for (var i = 0; i <= nx + 1; i++) for (var j = 0; j <= ny + 1; j++)
             {
-                if (i + 1 < nx) g.F(bot[i, j], bot[i + 1, j], chords);
-                if (j + 1 < ny) g.F(bot[i, j], bot[i, j + 1], chords);
-                foreach (var t in new[] { top[i, j], top[i + 1, j], top[i, j + 1], top[i + 1, j + 1] }) g.F(bot[i, j], t, braces, pinned: true);
+                if (j <= ny) g.F(top[i, j], top[i, j + 1], chords);
+                if (i <= nx) g.F(top[i, j], top[i + 1, j], chords);
             }
-            for (var i = 0; i <= bx; i++) for (var j = 0; j <= by; j++) g.Pin(top[i * dx, j * dy]);
-            g.GridX(Enumerable.Range(0, bx + 1).Select(i => i * lx)); g.GridY(Enumerable.Range(0, by + 1).Select(j => j * ly));
+            for (var i = 0; i <= nx; i++) for (var j = 0; j <= ny; j++)
+                foreach (var t in new[] { top[i, j], top[i, j + 1], top[i + 1, j], top[i + 1, j + 1] }) g.F(bot[i, j], t, braces, Rel.Truss3D);
+            for (var i = 0; i <= bx; i++) for (var j = 0; j <= by; j++) g.Pin(bot[i * dx, j * dy]);
+            g.GridX(Enumerable.Range(0, nx + 1).Select(i => ox + i * sx)); g.GridY(Enumerable.Range(0, ny + 1).Select(j => oy + j * sy));
             return;
         }
-        // Transmission Tower 1 to 4: a square lattice tower, centred on the origin, through the Elevation/Width rows
-        // (the base first). Four legs (chords); a horizontal ring at each row; each face braced: 1 X bracing,
-        // 2 K bracing (to the middle of the ring above), 3 single diagonals turning round the tower, 4 X bracing with
-        // a mid-height ring. The help names the types only; these four patterns are the usual tower patterns.
-        var rows = f.Profile.Count > 0 ? f.Profile.OrderBy(p => p.Elevation).ToList() : [(0, 8), (10, 5), (20, 3), (30, 2)];
+        // Transmission Towers 1 to 4: one rule, the rows giving each level's elevation, width, a and b. Towers 1 to 3
+        // are square, Tower 4 a triangle (width = its side), centred on the origin. A leg runs from each corner of a
+        // level to the same corner of the next (one frame); in each panel a brace runs from each leg at a of the
+        // panel's height up to each of the two sides beside that corner of the level above, b of the width along it
+        // (b 1 reaches the next corner). Each level above the base has its ring of sides and, between each
+        // corner's two b points, a plan brace. Pinned at the base corners.
+        var defaults = TowerRows[type];
+        var rows = f.Profile.Count > 0
+            ? f.Profile.Select((p, k) => (p.Elevation, Width: p.Size, A: k < f.Fractions.Count ? f.Fractions[k].A : 0, B: k < f.Fractions.Count ? f.Fractions[k].B : 1)).ToList()
+            : defaults.ToList();
         if (rows.Count < 2) throw new ArgumentException("A tower needs two Elevation/Width rows or more.");
         for (var r = 0; r < rows.Count; r++)
         {
-            if (!(rows[r].Size > 0)) throw new ArgumentException("Each width must be above 0.");
+            if (!(rows[r].Width > 0)) throw new ArgumentException("Each width must be above 0.");
             if (r > 0 && !(rows[r].Elevation > rows[r - 1].Elevation + 1e-9)) throw new ArgumentException("The elevations rise from row to row.");
+            if (r > 0 && !(rows[r].A >= 0 && rows[r].A < 1)) throw new ArgumentException("a[H] is 0 or more and below 1.");
+            if (r > 0 && !(rows[r].B >= 0 && rows[r].B <= 1)) throw new ArgumentException("b[W] is 0 to 1.");
         }
-        var pattern = type[^1] - '0';
-        int[] Ring(double z, double w) => [g.J(-w / 2, -w / 2, z), g.J(w / 2, -w / 2, z), g.J(w / 2, w / 2, z), g.J(-w / 2, w / 2, z)];
-        void Hoop(int[] ring) { for (var c = 0; c < 4; c++) g.F(ring[c], ring[(c + 1) % 4], braces, pinned: true); }
-        var low = Ring(rows[0].Elevation, rows[0].Size);
-        foreach (var j in low) g.Pin(j);
-        Hoop(low);
+        var sides = type == "Transmission Tower 4" ? 3 : 4;
+        (double X, double Y)[] Corners(double w) => sides == 4
+            ? [(-w / 2, -w / 2), (-w / 2, w / 2), (w / 2, -w / 2), (w / 2, w / 2)]
+            : [(-w / 2, -w / (2 * Math.Sqrt(3))), (w / 2, -w / (2 * Math.Sqrt(3))), (0, w / Math.Sqrt(3))];
+        // Each corner's two neighbours along the sides, in the order SAP2000 lists the braces.
+        int[][] next = sides == 4 ? [[1, 2], [0, 3], [3, 0], [2, 1]] : [[1, 2], [0, 2], [1, 0]];
+        int[][] cutFrom = sides == 4 ? next : [[1, 2], [0, 2], [0, 1]];
+        int[][] ring = sides == 4 ? [[0, 2], [1, 3], [0, 1], [2, 3]] : [[0, 1], [0, 2], [2, 1]];
+        var low = Corners(rows[0].Width);
+        foreach (var c in low) g.Pin(g.J(c.X, c.Y, rows[0].Elevation));
+        var plan = new List<int[]>();
         for (var r = 1; r < rows.Count; r++)
         {
-            var up = Ring(rows[r].Elevation, rows[r].Size);
-            if (pattern == 4)
+            var up = Corners(rows[r].Width);
+            double z0 = rows[r - 1].Elevation, z1 = rows[r].Elevation, a = rows[r].A, bw = rows[r].B;
+            int Along(int c, int d) => g.J(up[c].X + (up[d].X - up[c].X) * bw, up[c].Y + (up[d].Y - up[c].Y) * bw, z1);
+            var cut = new List<int>();
+            for (var c = 0; c < sides; c++)
             {
-                double zm = (rows[r - 1].Elevation + rows[r].Elevation) / 2, wm = (rows[r - 1].Size + rows[r].Size) / 2;
-                var mid = Ring(zm, wm);
-                for (var c = 0; c < 4; c++) { g.F(low[c], mid[c], chords); g.F(mid[c], up[c], chords); }
-                Hoop(mid);
-                for (var c = 0; c < 4; c++) { var d = (c + 1) % 4; Cross(low[c], low[d], mid[c], mid[d]); Cross(mid[c], mid[d], up[c], up[d]); }
+                g.F(g.J(low[c].X, low[c].Y, z0), g.J(up[c].X, up[c].Y, z1), chords);
+                var foot = g.J(low[c].X + (up[c].X - low[c].X) * a, low[c].Y + (up[c].Y - low[c].Y) * a, z0 + (z1 - z0) * a);
+                foreach (var d in next[c]) g.F(foot, Along(c, d), braces, Rel.Truss3D);
             }
-            else
-            {
-                for (var c = 0; c < 4; c++) g.F(low[c], up[c], chords);
-                for (var c = 0; c < 4; c++)
-                {
-                    var d = (c + 1) % 4;
-                    if (pattern == 1) Cross(low[c], low[d], up[c], up[d]);
-                    else if (pattern == 2)
-                    {
-                        var a = g.Point(up[c]); var b = g.Point(up[d]);
-                        var m = g.J((a.X + b.X) / 2, (a.Y + b.Y) / 2, a.Z);
-                        g.Split(up[c], up[d], m);
-                        g.F(low[c], m, braces, pinned: true); g.F(low[d], m, braces, pinned: true);
-                    }
-                    else g.F(r % 2 == 1 ? low[c] : low[d], r % 2 == 1 ? up[d] : up[c], braces, pinned: true);
-                }
-            }
-            Hoop(up);
+            for (var c = 0; c < sides; c++) plan.Add([Along(c, cutFrom[c][0]), Along(c, cutFrom[c][1])]);
             low = up;
         }
+        // Then each level's ring, then its plan braces, as SAP2000 lists them.
+        for (var r = 1; r < rows.Count; r++)
+        {
+            var up = Corners(rows[r].Width); var z = rows[r].Elevation;
+            foreach (var s in ring) g.F(g.J(up[s[0]].X, up[s[0]].Y, z), g.J(up[s[1]].X, up[s[1]].Y, z), chords);
+        }
+        foreach (var p in plan) g.F(p[0], p[1], braces, Rel.Truss3D);
         g.Levels.AddRange(rows.Select(r => r.Elevation));
-
-        void Cross(int a, int b, int c, int d) { g.F(a, d, braces, pinned: true); g.F(b, c, braces, pinned: true); }
+        if (sides == 4) { var xs = rows.SelectMany(r => new[] { -r.Width / 2, r.Width / 2 }).ToList(); g.GridX(xs); g.GridY(xs); }
     }
 
     // ---- 2D Frames (in the X-Z plane) ----
@@ -256,7 +277,7 @@ public static class SapTemplates
                 double half = type == "Braced (Eccentric)" ? gap / 2 : 0, mid = (i + 0.5) * w;
                 int l = g.J(mid - half, 0, s * h), r = half > 1e-9 ? g.J(mid + half, 0, s * h) : l;
                 g.F(at[i, s], l, beams); if (r != l) g.F(l, r, beams); g.F(r, at[i + 1, s], beams);
-                g.F(at[i, s - 1], l, braces, pinned: true); g.F(at[i + 1, s - 1], r, braces, pinned: true);
+                g.F(at[i, s - 1], l, braces, Rel.Pinned); g.F(at[i + 1, s - 1], r, braces, Rel.Pinned);
             }
         }
         for (var i = 0; i <= bays; i++) g.Fix(at[i, 0]);
@@ -570,15 +591,19 @@ public static class SapTemplates
         g.Levels.Clear(); g.Levels.AddRange(rows.Select(r => r.Elevation));
     }
 
+    /// <summary>A frame's end releases: none; M2 and M3 at both ends; a 2D truss member's (T and M3 at the start, M3
+    /// at the end); a 3D truss brace's (T, M2 and M3 at the start, M2 and M3 at the end).</summary>
+    private enum Rel { None, Pinned, Truss2D, Truss3D }
+
     // ---- the joints, frames and shells, put into the model as the .s2k reader puts a SAP2000 model ----
 
     private sealed class Geo
     {
         public readonly List<(double X, double Y, double Z)> Joints = [];
         private readonly Dictionary<(long, long, long), int> index = [];
-        public readonly List<(int I, int J, string Section, bool Pinned)> Frames = [];
+        public readonly List<(int I, int J, string Section, Rel Release)> Frames = [];
         public readonly List<(int[] Corners, string Section)> Areas = [];
-        public readonly Dictionary<int, bool> Restraints = [];
+        public readonly Dictionary<int, string> Restraints = [];
         public readonly List<double> Levels = [];
         private readonly List<double> gridX = [], gridY = [];
 
@@ -595,11 +620,11 @@ public static class SapTemplates
         private static double Clean(double v) { var r = Math.Round(v, 9); return r == 0 ? 0 : r; }
         public (double X, double Y, double Z) Point(int j) => Joints[j];
 
-        public void F(int i, int j, string section, bool pinned = false)
+        public void F(int i, int j, string section, Rel release = Rel.None)
         {
             if (i == j) return;
             if (Frames.Exists(f => f.I == i && f.J == j || f.I == j && f.J == i)) return;
-            Frames.Add((i, j, section, pinned));
+            Frames.Add((i, j, section, release));
         }
 
         /// <summary>Splits the frame i-j at joint m once all frames are in (a K brace meets the middle of a ring above).</summary>
@@ -611,8 +636,9 @@ public static class SapTemplates
             var c = corners.Distinct().ToArray();
             if (c.Length >= 3) Areas.Add((c, section));
         }
-        public void Pin(int j) { if (!Restraints.ContainsKey(j)) Restraints[j] = false; }
-        public void Fix(int j) => Restraints[j] = true;
+        public void Pin(int j) { if (!Restraints.ContainsKey(j)) Restraints[j] = "UX UY UZ"; }
+        public void Fix(int j) => Restraints[j] = "UX UY UZ RX RY RZ";
+        public void Hold(int j, string dofs) => Restraints[j] = dofs;
         public void GridX(IEnumerable<double> at) => gridX.AddRange(at);
         public void GridY(IEnumerable<double> at) => gridY.AddRange(at);
 
@@ -623,9 +649,9 @@ public static class SapTemplates
             {
                 var k = Frames.FindIndex(f => f.I == i && f.J == j || f.I == j && f.J == i);
                 if (k < 0) continue;
-                var (_, _, section, pinned) = Frames[k];
+                var (_, _, section, release) = Frames[k];
                 Frames.RemoveAt(k);
-                F(i, mid, section, pinned); F(mid, j, section, pinned);
+                F(i, mid, section, release); F(mid, j, section, release);
             }
             if (Joints.Count == 0) throw new ArgumentException("The template made nothing: check its numbers.");
             // The levels: the template's own (story levels, rings) where it has them, else every height a joint is at;
@@ -662,17 +688,22 @@ public static class SapTemplates
             }
 
             var lineCount = 0;
-            foreach (var (fi, fj, section, pinned) in Frames)
+            foreach (var (fi, fj, section, release) in Frames)
             {
                 var (a, b) = (Joints[fi], Joints[fj]);
                 var kind = Math.Abs(a.Z - b.Z) <= 1e-4 ? LineKind.Beam : Math.Abs(a.X - b.X) <= 1e-6 && Math.Abs(a.Y - b.Y) <= 1e-6 ? LineKind.Column : LineKind.Brace;
-                var (i, j) = kind != LineKind.Beam && a.Z > b.Z ? (fj, fi) : (fi, fj);
+                // The frame keeps the template's direction (its releases are by end), except an upright one, which
+                // the model draws from its bottom: then the ends' releases swap with it.
+                var flip = kind != LineKind.Beam && a.Z > b.Z;
+                var (i, j) = flip ? (fj, fi) : (fi, fj);
                 var (wi, wj) = (at[i], at[j]);
                 if (kind == LineKind.Beam && wi.Level != wj.Level) kind = LineKind.Brace;
                 var label = (kind == LineKind.Beam ? "B" : kind == LineKind.Column ? "C" : "D") + (++lineCount).ToString(CultureInfo.InvariantCulture);
                 m.Lines.Add(new LineObject { Label = label, Kind = kind, PointI = wi.Point.Name, PointJ = wj.Point.Name, StoriesBelowI = kind == LineKind.Beam ? 0 : wj.Level - wi.Level });
                 var assign = new LineAssign { Label = label, Story = names[wj.Level], Section = section, Extra = [ModelEdit.LineAssignDefaults(kind)] };
-                if (pinned) PropertyDefs.SetReleases(assign, ["M2", "M3"], ["M2", "M3"]);
+                string[] ri = release switch { Rel.Pinned => ["M2", "M3"], Rel.Truss2D => ["T", "M3"], Rel.Truss3D => ["T", "M2", "M3"], _ => [] };
+                string[] rj = release switch { Rel.Pinned => ["M2", "M3"], Rel.Truss2D => ["M3"], Rel.Truss3D => ["M2", "M3"], _ => [] };
+                if (ri.Length + rj.Length > 0) PropertyDefs.SetReleases(assign, flip ? rj : ri, flip ? ri : rj);
                 m.LineAssigns.Add(assign);
             }
 
@@ -687,8 +718,8 @@ public static class SapTemplates
                 m.AreaAssigns.Add(new AreaAssign { Label = label, Story = names[level], Section = section, Extra = [ModelEdit.AreaAssignDefaults(kind == AreaKind.Wall ? AreaKind.Wall : AreaKind.Floor)] });
             }
 
-            foreach (var (j, fix) in Restraints.OrderBy(r => r.Key))
-                m.PointAssigns.Add(new PointAssign { Point = at[j].Point.Name, Story = names[at[j].Level], Restraint = fix ? "UX UY UZ RX RY RZ" : "UX UY UZ" });
+            foreach (var (j, dofs) in Restraints.OrderBy(r => r.Key))
+                m.PointAssigns.Add(new PointAssign { Point = at[j].Point.Name, Story = names[at[j].Level], Restraint = dofs });
         }
 
         /// <summary>As the .s2k reader names an area: level a floor, upright a wall, else a ramp.</summary>

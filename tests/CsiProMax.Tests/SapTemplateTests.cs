@@ -116,15 +116,6 @@ static class SapTemplateTests
             var barrel = Model(link, "sap_shells", new { type = "Multi-Bay Cylindrical Shell", values = new { length = 10.0, radius = 5.0, roll_down_angle = 30.0, divisions_axial = 5, divisions_angular = 4, bays_y = 2 } });
             Check(barrel.Areas.Count == 40, "two barrels of 5 x 4 shells");
 
-            var sloped = Geometry(S2kWriter.Write(Model(link, "sap_2d_trusses", new { type = "Sloped Truss", values = new { divisions = 4, division_length = 3.0, height = 2.0 } }), "a.s2k").Text);
-            Check(sloped.Joints.Contains("(6,0,2)") && sloped.Joints.Contains("(3,0,1)") && sloped.Restrained.SetEquals(["(0,0,0)P", "(12,0,0)P"]), "a gable truss: ridge 2 m high at mid span, pinned at its ends");
-            var pratt = Geometry(S2kWriter.Write(Model(link, "sap_2d_trusses", new { type = "Pratt Truss", values = new { l1 = 8.0, n1 = 4, l2 = 6.0, n2 = 3, h1 = 1.0, h2 = 3.0, h3 = 2.0 } }), "a.s2k").Text);
-            Check(pratt.Joints.Contains("(0,0,1)") && pratt.Joints.Contains("(8,0,3)") && pratt.Joints.Contains("(14,0,2)"), "pratt: H1, H2 and H3 at the left end, between the spans and the right end");
-            var roof = Model(link, "sap_3d_trusses", new { type = "Roof Truss", values = new { bays_x = 1, bays_y = 1, span_x = 8.0, span_y = 8.0, divisions_x = 2, divisions_y = 2, height = 1.0 } });
-            Check(roof.LineAssigns.Count == 12 + 4 + 16 && roof.PointAssigns.Count == 4, $"a 2x2 space truss: 12 top chords, 4 bottom chords, 16 diagonals, 4 supports ({roof.LineAssigns.Count})");
-            var tower = Geometry(S2kWriter.Write(Model(link, "sap_3d_trusses", new { type = "Transmission Tower 2", rows = new[] { new[] { 0.0, 6 }, new[] { 10.0, 2 } } }), "a.s2k").Text);
-            Check(tower.Joints.Contains("(0,-1,10)") && tower.Frames.Contains("(-3,-3,0)-(0,-1,10)") && tower.Restrained.Count == 4, "K bracing meets the middle of the ring above; 4 legs pinned");
-
             var stairs = Model(link, "sap_staircases", new { type = "Staircase 2", values = new { stories = 1, story_height = 3.0, stair_length = 3.0, left_width = 1.0, right_width = 1.0, opening = 0.0, width_1 = 1.0, width_2 = 1.0, max_mesh = 1.0 } });
             var sg = Geometry(S2kWriter.Write(stairs, "a.s2k").Text);
             Check(sg.Joints.Contains("(3,-1,1.5)") && sg.Joints.Contains("(4,1,1.5)") && sg.Joints.Contains("(-1,1,3)"), "two flights to a half landing at 1.5 m and back to the floor at 3 m");
@@ -136,6 +127,42 @@ static class SapTemplateTests
             var si = Geometry(S2kWriter.Write(silo, "a.s2k").Text);
             Check(si.Joints.Contains("(4,0,20)") && si.Joints.Contains("(1,0,0)") && si.Areas.Count == 8 * (2 + 3), $"silo: hopper from 2 to 8 m, 15 m wall meshed at 5 m ({si.Areas.Count})");
             Check(silo.Stories.Select(s => s.Name).SequenceEqual(["Z1", "Z2", "Z3"]), "the levels are the rows' elevations, Z1 to Z3");
+        });
+
+        yield return ("sap2000 templates: the trusses and towers are SAP2000 26.3's own default models (read from its .s2k export, 2026-12-04)", () =>
+        {
+            var link = new OfflineEtabs(ModelEdit.New("x"));
+            // Joint and frame counts of SAP2000 26.3's default model of each type, exported on Ahmed's PC.
+            foreach (var (type, joints, frames) in new[] { ("Sloped Truss", 7, 11), ("Roof Truss", 761, 2888), ("Transmission Tower 1", 72, 132),
+                ("Transmission Tower 2", 20, 72), ("Transmission Tower 3", 36, 80), ("Transmission Tower 4", 39, 60) })
+            {
+                var g = Geometry(S2kWriter.Write(Model(link, type == "Sloped Truss" ? "sap_2d_trusses" : "sap_3d_trusses", new { type }), "a.s2k").Text);
+                Check(g.Joints.Count == joints && g.Frames.Count == frames, $"{type}: {joints} joints and {frames} frames as SAP2000 makes it ({g.Joints.Count}, {g.Frames.Count})");
+            }
+
+            // Sloped Truss: a Warren truss centred on the origin, pin left (U1 U2 U3 R1 R3), roller right (U2 U3 R1 R3),
+            // the diagonals released T and M3 at the bottom end and M3 at the top.
+            var sloped = Model(link, "sap_2d_trusses", new { type = "Sloped Truss" });
+            var sg = Geometry(S2kWriter.Write(sloped, "a.s2k").Text);
+            Check(sg.Joints.SetEquals(["(-4.5,0,0)", "(-1.5,0,0)", "(1.5,0,0)", "(4.5,0,0)", "(-3,0,3)", "(0,0,3)", "(3,0,3)"]), "sloped: bottom chord -4.5 to 4.5, top nodes over the middle of each division at 3 m");
+            Check(Has(sg, "(-1.5,0,0)", "(-3,0,3)") && Has(sg, "(-1.5,0,0)", "(0,0,3)") && !Has(sg, "(-1.5,0,0)", "(-1.5,0,3)"), "sloped: diagonals both ways, no verticals");
+            Check(sloped.PointAssigns.Select(p => p.Restraint).Order().SequenceEqual(["UX UY UZ RX RZ", "UY UZ RX RZ"]), "sloped: a pin and a roller, each with R1 and R3 held");
+            var text = S2kWriter.Write(sloped, "a.s2k").Text;
+            Check(text.Split('\n').Count(l => l.Contains("TI=Yes") && l.Contains("M3I=Yes") && l.Contains("M3J=Yes") && !l.Contains("M2I=Yes")) == 6, "sloped: the 6 diagonals released T, M3 at the start and M3 at the end");
+
+            // Roof Truss: bottom layer at z 0 pinned at the 16 bay corners, top layer at 1.5 m reaching half a cell past the edge.
+            var roof = Model(link, "sap_3d_trusses", new { type = "Roof Truss" });
+            var rg = Geometry(S2kWriter.Write(roof, "a.s2k").Text);
+            Check(rg.Joints.Contains("(-13.5,-13.5,0)") && rg.Joints.Contains("(-14.25,-14.25,1.5)") && roof.PointAssigns.Count(p => p.Restraint == "UX UY UZ") == 16, "roof: bottom grid at z 0 with 16 pins, top grid at 1.5 m");
+            Check(Has(rg, "(-13.5,-13.5,0)", "(-14.25,-14.25,1.5)"), "roof: each bottom joint braced to the top joints round it");
+
+            // Towers: Tower 1's braces start 0.3 up the leg and end 0.3 of the width along the ring above; Tower 4 is a triangle.
+            var t1 = Geometry(S2kWriter.Write(Model(link, "sap_3d_trusses", new { type = "Transmission Tower 1" }), "a.s2k").Text);
+            Check(Has(t1, "(-4.7,-4.7,1.2)", "(-4,-1.6,4)") && Has(t1, "(-1,-1,22)", "(1,1,22)"), "tower 1: a and b of the rows, and the plan X at the top");
+            var t4 = Geometry(S2kWriter.Write(Model(link, "sap_3d_trusses", new { type = "Transmission Tower 4" }), "a.s2k").Text);
+            Check(t4.Joints.Contains("(0,2.3094,0)") && t4.Joints.Contains("(-2,-1.1547,1.5)") && t4.Restrained.Count == 3, "tower 4: a triangle of side 4 round the origin, 3 supports");
+            var own = Geometry(S2kWriter.Write(Model(link, "sap_3d_trusses", new { type = "Transmission Tower 3", rows = new[] { new[] { 0.0, 6, 0, 0 }, new[] { 10.0, 2, 0.5, 1 } } }), "a.s2k").Text);
+            Check(Has(own, "(-2,-2,5)", "(-1,1,10)") && Has(own, "(-1,1,10)", "(1,-1,10)"), "the table's own rows: a brace from half up the leg to the next corner, plan diagonals");
         });
 
         yield return ("sap2000 templates: wrong numbers and unknown sections are refused", () =>
@@ -159,6 +186,9 @@ static class SapTemplateTests
             Check(link.Model.Title == "x", "the model is untouched after a refused template");
         });
     }
+
+    static bool Has((HashSet<string> Joints, HashSet<string> Frames, HashSet<string> Areas, HashSet<string> Restrained) g, string a, string b) =>
+        g.Frames.Contains(string.Join("-", new[] { a, b }.Order()));
 
     static StructuralModel Model(OfflineEtabs link, string kind, object sap) { New(link, kind, sap); return link.Model; }
 }
