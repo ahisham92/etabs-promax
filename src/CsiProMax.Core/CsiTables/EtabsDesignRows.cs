@@ -155,7 +155,13 @@ public static class EtabsDesignRows
             {
                 if (w.Count < 3 || w[0] != "PIERDATA") continue;
                 var key = (E2kText.Unquote(w[1]), E2kText.Unquote(w[2]));
-                if (!piers.TryGetValue(key, out var r)) { piers[key] = r = new() { ["Story"] = key.Item2, ["Pier"] = key.Item1 }; order.Add(key); }
+                // The fields its lines do not set are at the values both models' tables show for every pier.
+                if (!piers.TryGetValue(key, out var r))
+                {
+                    piers[key] = r = new() { ["Story"] = key.Item2, ["Pier"] = key.Item1, ["DoDesign"] = "Program Determined", ["LLRF"] = "0", ["Seismic"] = "Program Determined", ["Material"] = "Program Determined" };
+                    if (wallCode == "ACI 318-14") r["CheckCompBlock"] = "No";
+                    order.Add(key);
+                }
                 var rest = new List<string>(w.Skip(3));
                 if (Value([rest], "PIERTYPE") is { } type && PierTypes.TryGetValue(type, out var pt)) r["PierSecType"] = pt;
                 if (Value([rest], "ENDCORNERBAR") is { } end) r["EndBar"] = end;
@@ -186,19 +192,50 @@ public static class EtabsDesignRows
 
         if (names is null) return t;
 
-        // ---- concrete frame overwrites, under the concrete frame code: CONCRETEDATA "C18" "GROUND" TYPE "INTERMEDIATE" ----
+        // ---- concrete frame overwrites, under the concrete frame code: a row for every beam and column of a concrete section,
+        // as ETABS 23.2 lists them (P0155: 757 beams and 355 columns with no CONCRETEDATA line, all at the defaults below;
+        // A36-Part4: 201, each with CONCRETEDATA "C18" "GROUND" TYPE "INTERMEDIATE") ----
         if (Value(Section(m, "CONCRETE DESIGN PREFERENCES").Where(w => w.Count > 0 && w[0] == "CONCRETEPREFERENCE"), "CODE") is { } concreteCode
             && PreferenceTables.First(p => p.Keyword == "CONCRETEPREFERENCE").ByCode.ContainsKey(concreteCode))
+        {
+            var given = new Dictionary<(string, string), string>();
             foreach (var w in Section(m, "CONCRETE DESIGN OVERWRITES"))
+                if (w.Count >= 5 && w[0] == "CONCRETEDATA" && Value([w.Skip(3).ToList()], "TYPE") is { } type)
+                    given[(E2kText.Unquote(w[1]), E2kText.Unquote(w[2]))] = type;
+            var concrete = m.Materials.Where(x => x.Type.Equals("Concrete", StringComparison.OrdinalIgnoreCase)).Select(x => x.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var concreteSections = m.FrameSections.Where(x => concrete.Contains(x.Material)).Select(x => x.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var a in m.LineAssigns)
             {
-                if (w.Count < 3 || w[0] != "CONCRETEDATA") continue;
-                var (label, story) = (E2kText.Unquote(w[1]), E2kText.Unquote(w[2]));
-                if (!names.Frames.TryGetValue((label, story), out var u) || m.Line(label) is not { } line || line.Kind == LineKind.Brace) continue;
-                var rest = new List<string>(w.Skip(3));
-                var r = new Dictionary<string, string> { ["UniqueName"] = u };
-                if (Value([rest], "TYPE") is { } type && FrameTypes.TryGetValue(type, out var ft)) r["FrameType"] = ft;
-                if (r.Count > 1) Add((line.Kind == LineKind.Column ? "Concrete Column Overwrites - " : "Concrete Beam Overwrites - ") + concreteCode, r);
+                if (a.Section is not { Length: > 0 } section || !concreteSections.Contains(section)) continue;
+                if (!names.Frames.TryGetValue((a.Label, a.Story), out var u) || m.Line(a.Label) is not { } line || line.Kind == LineKind.Brace) continue;
+                var column = line.Kind == LineKind.Column;
+                var r = new Dictionary<string, string> { ["UniqueName"] = u, ["DesignSect"] = "Program Determined", ["LLRF"] = "0", ["LMajor"] = "0", ["LMinor"] = "0" };
+                if (given.TryGetValue((a.Label, a.Story), out var type)) { if (FrameTypes.TryGetValue(type, out var ft)) r["FrameType"] = ft; }
+                else if (concreteCode == "BS 8110-97") r["FrameType"] = "Program Determined"; // the default seen; ACI 318-14's has not been seen
+                if (column)
+                {
+                    foreach (var k in new[] { "KMajor", "KMinor", "CmMajor", "CmMinor", "DnsMajor", "DnsMinor", "DsMajor", "DsMinor" }) r[k] = "0";
+                    r["MinEcc"] = "Program Determined";
+                }
+                else
+                {
+                    r["IgnorePu"] = "Program Determined";
+                    if (concreteCode == "ACI 318-14") r["Torsion"] = "Program Determined";
+                }
+                Add((column ? "Concrete Column Overwrites - " : "Concrete Beam Overwrites - ") + concreteCode, r);
             }
+        }
+
+        // ---- column splice overwrites: LINEASSIGN ... COLSPLICEOVERWRITE "None", or "At Height" COLSPLICEHEIGHT 0 (A36-Part4: 120 and 43) ----
+        foreach (var a in m.LineAssigns)
+        {
+            if (Value(a.Extra, "COLSPLICEOVERWRITE") is not { } splice || !names.Frames.TryGetValue((a.Label, a.Story), out var u)) continue;
+            var r = new Dictionary<string, string> { ["UniqueName"] = u };
+            if (splice == "None") r["SpliceOpt"] = "No Splice";
+            else if (splice == "At Height" && Number(a.Extra, "COLSPLICEHEIGHT") is { } height) { r["SpliceOpt"] = "User Splice Height"; r["SpliceHt"] = height; }
+            else continue;
+            Add("Frame Assignments - Column Splice Overwrites", r);
+        }
 
         // ---- punching shear overwrites, at a point: PUNCHINGSHEAROVERWRITES "63" "ROOF" CHECK ... EFFDEPTH "User" USERDEPTH 0.42 ----
         foreach (var w in Section(m, SlabDefs.PunchingOverwrites))
