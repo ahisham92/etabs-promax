@@ -18,6 +18,13 @@ Standing rules: never change or remove anything another user added unless Ahmed 
 
 ## Releases
 
+### 0.4.105 (2026-12-04, Engine modelling: edits go into the open SAP2000 and SAFE model, SAP2000 Draw, templates and wall openings, .EDB file wrapper; on Ahmed's choice of one release when PR 426 lands, for the modelling field test): PR 426, 427, 429, 430, 433
+- Engine tools work on the model open in SAP2000 and SAFE: the change goes into its own tables, no second window (PR 426).
+- SAP2000 Draw in the Engine: cables, tendons, 1 and 2 joint links, solids, Extrude Areas to Solids, cable shape and tendon profile (PR 429).
+- SAP2000 New Model templates match SAP2000 26.3, and Draw Wall Openings and Divide Walls for Openings (PR 427).
+- More Engine edits reach SAP2000 and SAFE; ETABS table rows for the live save; a changed Fc or E reaches SAP2000 and ETABS; random Engine edits run in CI (PR 433).
+- Read and write .EDB, .SDB and .FDB without the program: the file wrapper (PR 430).
+
 ### 0.4.104 (2026-12-04, the chat in the programs uses the ready tools before code; Settings, Runs can run the analysis and design after the chat changes the model; on Ahmed's standing rule to merge and publish): PR 422, 425
 - The chat in ETABS, SAP2000 and SAFE uses the ready tools before writing code, and Settings, Runs has "Run the analysis and the design after the chat changes the model", off by default as Ahmed chose (PR 422).
 - More Engine edits reach SAP2000 and SAFE and are read back: SAFE stiffness and property modifiers, frame releases, local axes, point and trapezoid beam loads, mass source, bar sizes, section cuts, null lines, openings, punching overwrites and slab rebar; section cuts also reach SAP2000 (PR 425).
