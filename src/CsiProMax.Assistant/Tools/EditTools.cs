@@ -50,6 +50,14 @@ public static class EditTools
             "Edit > Move Joints/Frames/Shells: moves frames, slabs and walls by dx, dy in plan and dz up (dz must reach another story's level), with their sections, assignments, loads and hinges.",
             "{\"type\":\"object\",\"required\":[\"objects\"],\"properties\":{" + Objects + ",\"dx\":{\"type\":\"number\"},\"dy\":{\"type\":\"number\"},\"dz\":{\"type\":\"number\"}}}",
             Ask.Changes, MoveObjects, a => $"Move {a.Texts("objects").Count} objects"),
+        new("add_wall_openings",
+            "Draw > Draw Floor/Wall Objects > Draw Wall Openings: openings in walls (an area in the wall's plane marked an opening). Each is either 'corners' [[x, y, z], ...] in one upright plane, or in a wall: 'wall' (label@story) with 'from' (along the wall from its first corner), 'sill' (up from its bottom), 'width' and 'height'. Edit > Edit Shells > Divide Walls for Openings then meshes the wall round them.",
+            """{"type":"object","required":["openings"],"properties":{"openings":{"type":"array","items":{"type":"object","properties":{"corners":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"wall":{"type":"string"},"from":{"type":"number"},"sill":{"type":"number"},"width":{"type":"number"},"height":{"type":"number"}}}}}}""",
+            Ask.Changes, AddWallOpenings, a => $"Draw {a.Items("openings").Count()} wall openings"),
+        new("divide_walls_for_openings",
+            "Edit > Edit Shells > Divide Walls for Openings: each wall named becomes the pieces round the openings in its plane, each keeping the wall's section, assignments and loads; the opening objects stay. A wall with no opening is left as it is.",
+            "{\"type\":\"object\",\"required\":[\"objects\"],\"properties\":{" + Objects + "}}",
+            Ask.Changes, DivideWallsForOpenings, a => $"Divide {a.Texts("objects").Count} walls for their openings"),
         new("reverse_frames",
             "Edit > Edit Frames > Reverse Frame Connectivity: each frame named runs from its J end to its I end; end releases, end offsets and hinges change ends with it.",
             "{\"type\":\"object\",\"required\":[\"objects\"],\"properties\":{" + Objects + "}}",
@@ -217,6 +225,66 @@ public static class EditTools
         var link = Offline(e);
         var objects = Find(a, link.Model);
         return Core(() => link.Edit(m => (JsonNode)new JsonObject { ["moved"] = Names(ModelOps.Move(m, objects, a.Number("dx", 0), a.Number("dy", 0), a.Number("dz", 0))) }));
+    }
+
+    private static JsonNode AddWallOpenings(JsonElement a, ICsiLink e)
+    {
+        var link = Offline(e);
+        var list = a.Items("openings").ToList();
+        if (list.Count == 0) throw new ToolInputException("Give the openings.");
+        var saved = ModelFile.ToJson(link.Model);
+        try
+        {
+            return Core(() => link.Edit(m =>
+            {
+                var made = new JsonArray();
+                foreach (var o in list)
+                {
+                    if (o.TryGetProperty("corners", out var c) && c.ValueKind == JsonValueKind.Array)
+                        made.Add(WallOpenings.AddOpening(m, c.EnumerateArray().Select(p => p.ValueKind == JsonValueKind.Array && p.GetArrayLength() == 3
+                            ? (p[0].GetDouble(), p[1].GetDouble(), p[2].GetDouble()) : throw new ArgumentException("Each corner is [x, y, z].")).ToList()));
+                    else
+                    {
+                        var wall = o.TryGetProperty("wall", out var w) ? w.GetString() ?? "" : "";
+                        var at = wall.IndexOf('@');
+                        if (at <= 0) throw new ArgumentException("Give each opening its 'corners', or a 'wall' as label@story with from, sill, width and height.");
+                        double N(string k) => o.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : throw new ArgumentException($"Give the opening's '{k}'.");
+                        made.Add(WallOpenings.AddOpeningIn(m, wall[..at], wall[(at + 1)..], N("from"), N("sill"), N("width"), N("height")));
+                    }
+                }
+                return (JsonNode)new JsonObject { ["openings"] = made };
+            }));
+        }
+        catch (Exception ex) when (ex is ToolInputException or InvalidOperationException or FormatException)
+        {
+            // One step: a refused opening or wall leaves the model as it was.
+            link.Restore(ModelFile.FromJson(saved), link.Path);
+            throw;
+        }
+    }
+
+    private static JsonNode DivideWallsForOpenings(JsonElement a, ICsiLink e)
+    {
+        var link = Offline(e);
+        var names = a.Texts("objects").Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (names.Count == 0) throw new ToolInputException("Name the walls, as label@story.");
+        var walls = names.Select(n => n.IndexOf('@') is var i and > 0 ? (n[..i], n[(i + 1)..]) : throw new ToolInputException($"'{n}' is not label@story.")).ToList();
+        var saved = ModelFile.ToJson(link.Model);
+        try
+        {
+            return Core(() => link.Edit(m =>
+            {
+                var pieces = WallOpenings.Divide(m, walls);
+                if (pieces.Count == 0) throw new ArgumentException("None of the selected walls has an opening in its plane: draw one with Draw Wall Openings first.");
+                return (JsonNode)new JsonObject { ["pieces"] = new JsonArray(pieces.Select(p => (JsonNode)p).ToArray()) };
+            }));
+        }
+        catch (Exception ex) when (ex is ToolInputException or InvalidOperationException or FormatException)
+        {
+            // One step: a refused opening or wall leaves the model as it was.
+            link.Restore(ModelFile.FromJson(saved), link.Path);
+            throw;
+        }
     }
 
     private static JsonNode ReverseFrames(JsonElement a, ICsiLink e)

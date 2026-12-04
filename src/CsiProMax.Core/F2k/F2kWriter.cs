@@ -313,7 +313,7 @@ public static class F2kWriter
         if (m.Grids.Count > 0)
             tables.Add(CsiTableText.Table("GRID DEFINITIONS - GRID LINES", m.Grids.OrderBy(g => g.Direction).ThenBy(g => g.Coordinate).Select(g => (IReadOnlyList<(string, string)>)Row(
                 ("Name", "G1"), ("Grid Line Type", g.Direction == "Y" ? "Y (Cartesian)" : "X (Cartesian)"), ("ID", g.Label), ("Ordinate", N(g.Coordinate)),
-                ("Bubble Location", g.Direction == "Y" ? "Start" : "End"), ("Visible", "Yes")))));
+                ("Bubble Location", GridWord(g, "BUBBLELOC", g.Direction == "Y" ? "Start" : "End")), ("Visible", GridWord(g, "VISIBLE", "Yes"))))));
 
         // Materials: the ones the used sections name, plus every concrete and rebar (SAFE designs with them) and tendon steel.
         var sectionMaterials = m.FrameSections.Where(s => usedBeam.Contains(s.Name) || usedColumn.Contains(s.Name)).Select(s => s.Material)
@@ -394,6 +394,8 @@ public static class F2kWriter
             var rect = new List<IReadOnlyList<(string, string)>>();
             var circle = new List<IReadOnlyList<(string, string)>>();
             var steel = new List<IReadOnlyList<(string, string)>>();
+            var tees = new List<IReadOnlyList<(string, string)>>();
+            var ells = new List<IReadOnlyList<(string, string)>>();
             foreach (var s in frameProps)
             {
                 var design = usedColumn.Contains(s.Name) || (!usedBeam.Contains(s.Name) && string.Equals(s.Get("DESIGNTYPE") ?? s.Get("CONCRETETYPE"), "Column", StringComparison.OrdinalIgnoreCase)) ? "Column" : "Beam";
@@ -414,6 +416,17 @@ public static class F2kWriter
                     steel.Add([.. Row(("Name", s.Name), ("Material", s.Material), ("From File?", "No"), ("Total Depth", N(s.Number("D") ?? 0)), ("Top Flange Width", N(b)), ("Top Flange Thickness", N(tf)),
                         ("Web Thickness", N(s.Number("TW") ?? 0)), ("Bottom Flange Width", N(s.Number("BBOTTOM") ?? b)), ("Bottom Flange Thickness", N(s.Number("TFBOTTOM") ?? tf))), .. FrameMods(s)]);
                 }
+                else if (s.Shape is "Concrete Tee" or "Concrete L")
+                {
+                    // SAFE's own tee and L beams, in ETABS 23.2's field names, which SAFE shares; before, they went in as a
+                    // rectangle (Ahmed 2026-12-04: nothing the program can model may be lost).
+                    shapeOf[s.Name] = s.Shape;
+                    double d = s.Number("D") ?? 0, tw = s.Number("TW") ?? 0;
+                    var tee = s.Shape == "Concrete Tee";
+                    (tee ? tees : ells).Add([.. Row(("Name", s.Name), ("Material", s.Material), ("Total Depth", N(d)), ("Total Width", N(s.Number("B") ?? 0)),
+                        (tee ? "Flange Thickness" : "Horizontal Leg Thickness", N(s.Number("TF") ?? 0)), (tee ? "Web Thickness at Flange" : "Vertical Leg Thickness at Corner", N(tw)),
+                        (tee ? "Web Thickness at Tip" : "Vertical Leg Thickness at Tip", N(s.Number("TWB") ?? tw)), ("Design Type", design)), .. FrameMods(s)]);
+                }
                 else
                 {
                     if (!s.Shape.Contains("Rectangular", StringComparison.OrdinalIgnoreCase))
@@ -427,6 +440,8 @@ public static class F2kWriter
             if (steel.Count > 0) tables.Add(CsiTableText.Table("FRAME SECTION PROPERTY DEFINITIONS - STEEL I/WIDE FLANGE", steel));
             if (rect.Count > 0) tables.Add(CsiTableText.Table("FRAME SECTION PROPERTY DEFINITIONS - CONCRETE RECTANGULAR", rect));
             if (circle.Count > 0) tables.Add(CsiTableText.Table("FRAME SECTION PROPERTY DEFINITIONS - CONCRETE CIRCLE", circle));
+            if (ells.Count > 0) tables.Add(CsiTableText.Table("FRAME SECTION PROPERTY DEFINITIONS - CONCRETE L", ells));
+            if (tees.Count > 0) tables.Add(CsiTableText.Table("FRAME SECTION PROPERTY DEFINITIONS - CONCRETE TEE", tees));
         }
         if (tendonSections.Count > 0)
             tables.Add(CsiTableText.Table("TENDON SECTION PROPERTIES", tendonSections.Select(s => (IReadOnlyList<(string, string)>)Row(("Name", s.Name), ("Material", s.Material), ("StrandArea", N(s.StrandArea))))));
@@ -947,6 +962,10 @@ public static class F2kWriter
     }
 
     private static string Yes(HashSet<string> dofs, string dof) => dofs.Contains(dof) ? "Yes" : "No";
+
+    /// <summary>A grid line's visibility or bubble place as Define > Grids set it (the audit of 2026-12-04).</summary>
+    private static string GridWord(GridLine g, string key, string fallback) =>
+        E2kText.Value(g.Extra, key) is { } v && E2kText.Unquote(v) is { Length: > 0 } w ? w : fallback;
 
     private static double? Num(string? text) => E2kText.TryNumber(text, out var d) ? d : null;
 

@@ -549,6 +549,26 @@ public static class ModelerFieldSteps
                         a => FieldContext.Expect(a["floors"]!.GetValue<int>() > 0, "no floor was added: " + a.ToJsonString()),
                         "tool add_template, Edit > Add to Model from Template > 3D Flat Slab with the model's own sections");
             }
+            // Draw > Draw Wall Openings and Edit > Edit Shells > Divide Walls for Openings: a wall of its own, away from
+            // the rest, an opening in it, and the wall meshed round it (8 pieces, each with the wall's section).
+            var wallSec = m.ShellSections.FirstOrDefault(x => x.IsWall)?.Name;
+            if (wallSec is not null && stories.Count > 1)
+            {
+                var ti = m.StoryIndex(top); var sh = m.Elevation(ti) - m.Elevation(ti - 1);
+                double wx = maxX + 100, wy = maxY + 100;
+                var wallName = "";
+                ctx.Tool("add_walls", $$"""{"lines":[[{{N(wx)}},{{N(wy)}},{{N(wx + 6)}},{{N(wy)}}]],"stories":[{{Q(top)}}],"section":{{Q(wallSec)}}}""",
+                    a => { wallName = a["names"]![0]!.GetValue<string>(); }, "tool add_walls, a wall for the openings");
+                if (wallName.Length > 0)
+                {
+                    ctx.Tool("add_wall_openings", $$"""{"openings":[{"wall":{{Q(wallName)}},"from":2,"sill":{{N(sh * 0.3)}},"width":1.5,"height":{{N(sh * 0.4)}}}]}""",
+                        a => FieldContext.Expect(a["openings"]!.AsArray().Count == 1 && m.AreaAssigns.Exists(x => x.Label + "@" + x.Story == a["openings"]![0]!.GetValue<string>() && CsiProMax.Model.SlabDefs.IsOpening(x)), "one opening in the wall was expected: " + a.ToJsonString()),
+                        "tool add_wall_openings, Draw > Draw Wall Openings");
+                    ctx.Tool("divide_walls_for_openings", $$"""{"objects":[{{Q(wallName)}}]}""",
+                        a => FieldContext.Expect(a["pieces"]!.AsArray().Count == 8 && a["pieces"]!.AsArray().All(p => m.AreaAssigns.Exists(x => x.Label + "@" + x.Story == p!.GetValue<string>() && x.Section == wallSec)), "8 wall pieces with the wall's section were expected: " + a.ToJsonString()),
+                        "tool divide_walls_for_openings, Edit > Edit Shells > Divide Walls for Openings");
+                }
+            }
             ctx.Tool("relabel_objects", "{}", a => FieldContext.Expect(a["relabelled"] is not null, "no count: " + a.ToJsonString()), "tool relabel_objects, Edit > Auto Relabel All");
             // Drawing by points at story levels, as on a work plane in the 3-D view: a brace from the base to the top as
             // one object, and a ramp up one story.

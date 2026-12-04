@@ -66,7 +66,8 @@ public static class HandTools
     private static string Text(JsonElement a, string key) => a.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
     private static string? Opt(JsonElement a, string key) => Text(a, key) is { Length: > 0 } s ? s.Trim() : null;
     private static double? Num(JsonElement a, string key) => a.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : null;
-    private static string Need(JsonElement a, string key) => Opt(a, key) ?? throw new ToolInputException($"'{key}' is needed.");
+    // A name of spaces only is no name: the programs' files cannot carry it (random edits, 2026-12-04).
+    private static string Need(JsonElement a, string key) => Opt(a, key) is { } v && !string.IsNullOrWhiteSpace(v) ? v : throw new ToolInputException($"'{key}' is needed.");
     private static double NeedNum(JsonElement a, string key) => Num(a, key) ?? throw new ToolInputException($"'{key}' is needed, as a number.");
 
     private static JsonObject Done(string what) => new() { ["done"] = what };
@@ -338,7 +339,7 @@ public static class HandTools
 
     private static string Material(StructuralModel m, JsonElement a)
     {
-        var material = Opt(a, "material") ?? ModelEdit.DefaultConcrete;
+        var material = Opt(a, "material") ?? ModelEdit.ConcreteOf(m);
         if (!m.Materials.Exists(x => x.Name == material)) throw new ToolInputException($"There is no material named '{material}'.");
         return material;
     }

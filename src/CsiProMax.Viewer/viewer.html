@@ -8279,7 +8279,7 @@ function etnDrawMenu() {
   return [["Select Object", "t:select", "Esc"], ["Reshape Object", "d:reshape"], 0,
     ["Draw Joint Objects", "d:joint"],
     ["Draw Beam/Column/Brace Objects", [["Draw Beam/Column/Brace (Plan, Elev, 3D)", "d:beam"], ["Quick Draw Beams/Columns (Plan, Elev, 3D)", "d:qbeam"], ["Quick Draw Columns (Plan, 3D)", "d:column"], ["Quick Draw Secondary Beams (Plan, 3D)", "d:qsec"], ["Quick Draw Braces (Plan, Elev, 3D)", "d:qbrace"]]],
-    ["Draw Floor/Wall Objects", [["Draw Floor/Wall (Plan, Elev, 3D)", "d:floor"], ["Draw Rectangular Floor/Wall (Plan, Elev)", "d:rect"], ["Quick Draw Floor/Wall (Plan, Elev, 3D)", "d:qfloor"], ["Quick Draw Area Around Point (Plan)", "d:qarea"], ["Draw Walls (Plan)", "d:wall"], ["Quick Draw Walls (Plan)", "d:qwall"], ["Draw Wall Openings (Plan, Elev, 3D)", "m:ex:openings"]]], 0,
+    ["Draw Floor/Wall Objects", [["Draw Floor/Wall (Plan, Elev, 3D)", "d:floor"], ["Draw Rectangular Floor/Wall (Plan, Elev)", "d:rect"], ["Quick Draw Floor/Wall (Plan, Elev, 3D)", "d:qfloor"], ["Quick Draw Area Around Point (Plan)", "d:qarea"], ["Draw Walls (Plan)", "d:wall"], ["Quick Draw Walls (Plan)", "d:qwall"], ["Draw Wall Openings (Plan, Elev, 3D)", "m:ete:drawWallOpening"]]], 0,
     ["Draw Links", "d:link"], 0,
     ["Draw Grids", "m:storyGrid"], ["Draw Dimension Lines", "d:dim"], ["Draw Reference Points", "d:refpt"], ["Draw Reference Planes", "d:refpl"], 0,
     ["Draw Section Cut...", "m:st:cut", "", !engine.res], 0,
@@ -10016,7 +10016,25 @@ async function eteShellEdit(a) {
   if (a === "userMesh") return edxUserMesh("merge");
   if (a === "explode" || a === "removeMesh") return edxUserMesh(a === "explode" ? "explode" : "remove");
   if (a === "reverseWall") { const walls = [...sel].map(objOf).filter(o => o && o.kind === "wall").map(o => o.name); if (!walls.length) return hmSay("Select the walls first.", true); const j = await hmRun("reverse_objects", {kind: "area", objects: walls}); if (j.ok) hmSay(`Local 3 axis reversed on ${walls.length} wall${walls.length === 1 ? "" : "s"}. Edit > Undo steps back.`); return; }
-  if (a === "wallOpenings") return hmSay("The selected walls have no openings to divide them at.");
+  // Draw Wall Openings and Divide Walls for Openings (2026-12-04; before, the first opened the floor openings list and
+  // the second only showed a message): an opening is drawn in each selected wall at From along it and Sill up from its
+  // bottom; dividing meshes each selected wall round the openings in its plane.
+  const walls = [...sel].map(objOf).filter(o => o && o.kind === "wall").map(o => o.name);
+  if (a === "drawWallOpening") {
+    if (!walls.length) return hmSay("Select the walls to draw the opening in.", true);
+    const U = esc(hmU().l);
+    const d = dialog("Draw Wall Openings", `<fieldset><legend>Opening in ${walls.length === 1 ? esc(walls[0]) : walls.length + " walls"}</legend><div class="g2">${[["woF", "From Start of Wall", 1], ["woS", "Sill Height", 1], ["woW", "Width", 1], ["woH", "Height", 1]].map(([id, l, v]) => `<span>${l}</span><span><input id="${id}" value="${v}" style="width:110px"> ${U}</span>`).join("")}</div></fieldset>`,
+      [["OK", d => { go(d); return false; }, true], ["Cancel"]], {width: 340});
+    async function go(d) {
+      const v = ["#woF", "#woS", "#woW", "#woH"].map(s => fnum(d, s)); if (!v.every(isFinite)) return formError(d, "Enter numbers in the four boxes.");
+      await eteApply(d, "add_wall_openings", {openings: walls.map(wall => ({wall, from: v[0], sill: v[1], width: v[2], height: v[3]}))}, true);
+    }
+    return;
+  }
+  if (a === "wallOpenings") {
+    if (!walls.length) return hmSay("Select the walls to divide.", true);
+    return eteApply(null, "divide_walls_for_openings", {objects: walls}, false, () => { sel.clear(); selChanged(); });
+  }
 }
 // Add to Model from Template, Interactive Database and the curve types: first versions here; the thread that builds
 // them in full replaces these function bodies (the menu calls them by name).
@@ -27924,8 +27942,87 @@ function hmNewSap() {
     const t = b.dataset.s, u = units();
     if (t === "Blank" || t === "Grid Only") return sapGrid(d, t, u);
     if (t === "Beam") return sapBeam(d, u);
-    formError(d, `The ${t} template's form is not in the Engine yet: start from Grid Only and draw it.`);
+    if (sapTpls[t]) return sapTplForm(d, t, u);
+    formError(d, t === "Solid Models" ? "The Solid Models template needs SAP2000's solid objects, which come with their own update: start from Grid Only and draw it." : `The ${t} template comes with the next update: start from Grid Only and draw it.`);
   });
+}
+// SAP2000's template forms past Beam (2026-12-04). The trusses' and towers' defaults are those SAP2000 26.3's own forms
+// show (read on Ahmed's PC); the other templates' are still the help's until they are read there too. Each box:
+// [key, label, kind, default] (L a length in the form's units, n a whole number, a an angle in degrees, x a plain number);
+// the model is built by new_model's sap_ templates in 3D. Underground Concrete and Pipes and Plates come next; Solid
+// Models with SAP2000's solid objects.
+const sapL = (k, l, v) => [k, l, "L", v], sapN = (k, l, v) => [k, l, "n", v], sapA = (k, l, v) => [k, l, "a", v];
+const sapTpls = {
+  "2D Trusses": {k: "sap_2d_trusses", label: "2D Truss Type", grid: false, types: {
+    "Sloped Truss": {f: [sapN("divisions", "Number of Divisions", 3), sapL("division_length", "Division Length", 3), sapL("height", "Height", 3)], s: [["chords", "Chords", "f"], ["braces", "Braces", "f"]]},
+    "Vertical Truss": {f: [sapN("divisions", "Number of Divisions", 3), sapL("division_length", "Division Length", 3), sapL("height", "Height", 3)], s: [["chords", "Chords", "f"], ["braces", "Braces", "f"]]},
+    "Pratt Truss": {grid: true, f: [sapL("l1", "Span Length, L1", 5), sapN("n1", "Num. of Divisions, N1", 4), sapL("l2", "Span Length, L2", 8), sapN("n2", "Num. of Divisions, N2", 6), sapL("h1", "Height, H1", 1), sapL("h2", "Height, H2", 4), sapL("h3", "Height, H3", 2)], s: [["chords", "Chords", "f"], ["braces", "Braces", "f"]]}}},
+  "3D Trusses": {k: "sap_3d_trusses", label: "3D Truss Type", grid: true, types: {
+    "Roof Truss": {grid: false, f: [sapN("bays_x", "Number of Bays, X", 3), sapN("bays_y", "Number of Bays, Y", 3), sapL("span_x", "Span Length, X", 9), sapN("divisions_x", "Number of Divisions, X", 6), sapL("span_y", "Span Length, Y", 9), sapN("divisions_y", "Number of Divisions, Y", 6), sapL("height", "Height", 1.5)], s: [["chords", "Chords", "f"], ["braces", "Braces", "f"]]},
+    ...Object.fromEntries([
+      [[0, 10, 0, 0], [4, 8, 0.3, 0.3], [8, 6, 0.3, 0.3], [12, 4, 0.3, 0.3], [16, 2, 0.3, 1], [18, 2, 0, 1], [20, 2, 0, 1], [22, 2, 0, 1]],
+      [[0, 10, 0, 0], [5, 8, 0, 1], [10, 6, 0, 1], [15, 4, 0, 1], [20, 2, 0, 1]],
+      [[0, 4, 0, 0], [5, 4, 0, 0.5], [10, 4, 0, 0.5], [15, 4, 0, 0.5], [20, 4, 0, 0.5]],
+      [[0, 4, 0.3, 0], [5, 4, 0.3, 0.5], [10, 4, 0.3, 0.5], [15, 4, 0.3, 0.5], [20, 4, 0.3, 0.5]]].map((def, n) => ["Transmission Tower " + (n + 1), {f: [], rows: ["Elevation", "Width", "a[H]", "b[W]"], def, s: [["chords", "Chords", "f"], ["braces", "Braces", "f"]]}]))}},
+  "2D Frames": {k: "sap_2d_frames", label: "2D Frames Type", grid: false, types: Object.fromEntries([["Portal", "Portal Frames"], ["Braced (Concentric)", "Braced (Concentric) Frames"], ["Braced (Eccentric)", "Braced (Eccentric) Frames"]].map(([t]) => [t, {
+    f: [sapN("stories", "Number of Stories", 2), sapL("story_height", "Story Height", 3), sapN("bays", "Number of Bays", t === "Portal" ? 2 : 3), sapL("bay_width", "Bay Width", 6), ...(t === "Braced (Eccentric)" ? [sapL("gap_width", "Gap Width", 1)] : [])],
+    s: [["beams", "Beams", "f"], ["columns", "Columns", "f"], ...(t === "Portal" ? [] : [["braces", "Braces", "f"]])]}]))},
+  "3D Frames": {k: "sap_3d_frames", label: "3D Frames Type", grid: false, types: Object.fromEntries(["Open Frame Building", "Perimeter Frame Building", "Beam-Slab Building", "Flat Plate Building"].map(t => [t, {
+    f: [sapN("stories", "Number of Stories", t === "Open Frame Building" ? 2 : 3), sapL("story_height", "Story Height", 3), sapN("bays_x", "Number of Bays, X", 3), sapL("bay_width_x", "Bay Width, X", 6), sapN("bays_y", "Number of Bays, Y", t === "Open Frame Building" ? 2 : 3), sapL("bay_width_y", "Bay Width, Y", 6),
+      ...(/Slab|Plate/.test(t) ? [sapN("divisions_x", "Number of Divisions, X", 4), sapN("divisions_y", "Number of Divisions, Y", 4)] : [])],
+    s: [...(t === "Flat Plate Building" ? [] : [["beams", "Beams", "f"]]), ["columns", "Columns", "f"], ...(/Slab|Plate/.test(t) ? [["areas", "Areas", "a"]] : [])]}]))},
+  "Wall": {k: "sap_wall", label: "", grid: false, title: "Shear Wall", types: {"Shear Wall": {f: [sapN("divisions_x", "Number of Divisions, X", 4), sapL("width_x", "Division Width, X", 1), sapN("divisions_z", "Number of Divisions, Z", 4), sapL("width_z", "Division Width, Z", 1)], s: [["areas", "Areas", "w"]]}}},
+  "Flat Slab": {k: "sap_flat_slab", label: "", grid: false, title: "Slab", types: {"Slab": {f: [sapN("divisions_x", "Number of Divisions, X", 3), sapL("width_x", "Division Width, X", 6), sapN("divisions_y", "Number of Divisions, Y", 3), sapL("width_y", "Division Width, Y", 6), sapL("middle_strip_x", "Middle Strip Width, X", 3), sapL("middle_strip_y", "Middle Strip Width, Y", 3)], s: [["areas", "Areas", "a"]]}}},
+  "Shells": {k: "sap_shells", label: "Shell Type", grid: true, types: {
+    "Cylinder": {grid: false, f: [sapL("height", "Cylinder Height", 10), sapN("divisions_z", "Num. of Divisions, Z", 8), sapL("radius", "Radius", 5), sapN("divisions_angular", "Num. of Divisions, Angular", 16)], s: [["areas", "Areas", "a"]]},
+    "Barrel Shell": {f: [sapL("length", "Length, L", 12), sapN("divisions_axial", "Num. of Divisions, Axial", 8), sapA("roll_down_angle", "Roll Down Angle, T", 40), sapN("divisions_angular", "Num. of Divisions, Angular", 8), sapL("radius", "Radius, R", 8)], s: [["areas", "Areas", "a"]]},
+    "Multi-Bay Cylindrical Shell": {f: [sapL("length", "Length, L", 12), sapN("divisions_axial", "Num. of Divisions, Axial", 8), sapA("roll_down_angle", "Roll Down Angle, T", 40), sapN("divisions_angular", "Num. of Divisions, Angular", 8), sapL("radius", "Radius, R", 8), sapN("bays_y", "Number of Bays, Y", 3)], s: [["areas", "Areas", "a"]]},
+    "Hyperbolic Paraboloid": {f: [sapL("span_x", "Span Length, Lx", 10), sapN("divisions_x", "Number of Divisions, X", 8), sapL("span_y", "Span Length, Ly", 10), sapN("divisions_y", "Number of Divisions, Y", 8), sapL("h1", "Height, H1", 3), sapL("h2", "Height, H2", 5)], s: [["areas", "Areas", "a"], ["columns", "Columns", "f"]]},
+    "Partial Sphere": {f: [sapA("ty1", "Start Angle, Ty1", 30), sapA("ty2", "End Angle, Ty2", 90), sapA("tz1", "Start Angle, Tz1", 0), sapA("tz2", "End Angle, Tz2", 180), sapL("radius", "Radius, R", 8), sapN("divisions_angular", "Num of Divisions, Angular", 12), sapN("divisions_z", "Num of Divisions, Z", 6)], s: [["areas", "Areas", "a"]]},
+    "Spherical Dome": {f: [sapL("radius", "Radius, R", 10), sapN("divisions_angular", "Num of Divisions, Angular", 16), sapA("roll_down_angle", "Roll Down Angle, T", 60), sapN("divisions_z", "Num of Divisions, Z", 6)], s: [["areas", "Areas", "a"]]},
+    "Parabolic Dome": {f: [sapL("start_x", "Start X", 0), sapL("end_x", "End X", 10), sapA("tz1", "Start Angle, Tz1", 0), sapA("tz2", "End Angle, Tz2", 360), ["c", "Constant, C (C.z = X²)", "L", 10], sapN("divisions_angular", "Num of Divisions, Angular", 16), sapN("divisions_z", "Num of Divisions, Z", 6)], s: [["areas", "Areas", "a"]]}}},
+  "Staircases": {k: "sap_staircases", label: "Staircase Type", grid: true, types: {
+    ...Object.fromEntries(["Staircase 1", "Staircase 2"].map(t => [t, {f: [sapN("stories", "Number of Stories", 2), sapL("story_height", "Story Height, +/-", 3), sapL("left_width", "Left Level Width, -X", 1.5), sapL("stair_length", "Stair Projected Length", 3), sapL("right_width", "Right Level Width, +X", 1.5),
+      sapL("opening", "Opening Btw. Stairs", 0.2), sapL("width_1", t === "Staircase 1" ? "Width 1, -Y" : "Stair Width 1, -Y", 1.2), sapL("width_2", "Stair Width 2, +Y", 1.2), sapL("max_mesh", "Max Mesh Spacing", 0.5)], s: [["areas", "Areas", "a"]]}])),
+    "Spiral Staircase": {f: [sapA("t1", "Start Angle, T1", 0), sapA("t2", "End Angle, T2", 270), sapN("divisions_angular", "Num of Divisions, Angular", 12), sapN("divisions_radial", "Num of Divisions, Radial", 2), sapL("inner_radius", "Inner Radius, Ri", 0.5), sapL("outer_radius", "Outer Radius, Ro", 2), sapL("total_height", "Total Height, +/-", 3.5)], s: [["areas", "Areas", "a"]]}}},
+  "Storage Structures": {k: "sap_storage", label: "Storage Structure Type", grid: true, types: Object.fromEntries([["Water Tower Type 1", [[0, 3], [20, 3], [23, 10], [29, 10], [30, 0]]], ["Water Tower Type 2", [[0, 8], [4, 3], [20, 3], [23, 10], [29, 10], [30, 0]]], ["Circular Silo", [[0, 0.6], [4, 8], [24, 8], [25, 0]]]].map(([t, def]) => [t, {
+    f: [sapN("divisions_angular", "Num of Divisions, Angular", 16), sapL("max_spacing_z", "Max Spacing, Surface Z", 2)], rows: ["Elevation", "Diameter"], def, s: [["areas", "Areas", "w"]]}]))},
+};
+function sapTplForm(parent, name, u) {
+  const tpl = sapTpls[name], types = Object.keys(tpl.types);
+  const frames = ["Default", "SteelBm", "SteelCol", "ConcBm", "ConcCol", "ConcBm1", "ConcCol1"], shells = ["Default", "Slab1", "Wall1", "Drop1", "Plank1"];
+  const shown = (v, kind) => kind === "L" ? +(v / u.l).toFixed(4) : v;
+  const body = () => {
+    const t = q(f, "#stT") ? q(f, "#stT").value : types[0], ty = tpl.types[t], grid = "grid" in ty ? ty.grid : tpl.grid;
+    q(f, "#stP").innerHTML = `<div class="nmf">${ty.f.map(([k, l, kind, v]) => `<span>${esc(l)}</span><input data-sk="${k}" data-kind="${kind}" type="number" step="${kind === "n" ? 1 : "any"}" value="${shown(v, kind)}"><span>${kind === "L" ? u.L : kind === "a" ? "deg" : ""}</span>`).join("")}</div>
+      ${ty.rows ? `<table class="grid" id="stR"><tr>${ty.rows.map((h, c) => `<th>${h}${c < 2 ? ` (${u.L})` : ""}</th>`).join("")}</tr>${ty.def.map(r => `<tr>${r.map((v, c) => `<td><input type="number" step="any" value="${c < 2 ? shown(v, "L") : v}"></td>`).join("")}</tr>`).join("")}</table>
+        <div class="nmrow"><button type="button" id="stAdd">Add Row</button><button type="button" id="stDel">Delete Last Row</button></div>` : ""}`;
+    q(f, "#stS").innerHTML = `<div class="nmf">${ty.s.map(([k, l, kind]) => `<span>${esc(l)}</span><select data-ss="${k}">${opts(kind === "f" ? frames : shells, "Default")}</select><span></span>`).join("")}</div>`;
+    q(f, "#stG").hidden = !grid;
+    if (q(f, "#stAdd")) { q(f, "#stAdd").onclick = () => q(f, "#stR").insertAdjacentHTML("beforeend", `<tr>${ty.rows.map(() => `<td><input type="number" step="any"></td>`).join("")}</tr>`); q(f, "#stDel").onclick = () => { const r = f.querySelectorAll("#stR tr"); if (r.length > 3) r[r.length - 1].remove(); }; }
+  };
+  const f = dialog(tpl.title || name, `${types.length > 1 ? `<fieldset><legend>${esc(tpl.label)}</legend><select id="stT">${opts(types, types[0])}</select></fieldset>` : ""}
+    <div class="nmcols"><fieldset><legend>Parameters</legend><div id="stP"></div></fieldset><fieldset><legend>Section Properties</legend><div id="stS"></div></fieldset></div>
+    <fieldset><legend>Options</legend><label><input type="checkbox" id="stRs" checked>Restraints</label> <label id="stG"><input type="checkbox" id="stGl" checked>Gridlines</label></fieldset>`,
+    [["OK", f => { sapTplOk(parent, f, tpl, u); return false; }, true], ["Cancel"]], {width: 620});
+  if (q(f, "#stT")) q(f, "#stT").onchange = body;
+  body();
+}
+async function sapTplOk(parent, f, tpl, u) {
+  formError(f, "");
+  const values = {}, sections = {}, rows = [];
+  for (const x of f.querySelectorAll("[data-sk]")) {
+    const n = parseFloat(x.value); if (!isFinite(n)) return formError(f, "Give a number in every box.");
+    values[x.dataset.sk] = x.dataset.kind === "L" ? n * u.l : n;
+  }
+  for (const x of f.querySelectorAll("[data-ss]")) sections[x.dataset.ss] = x.value;
+  for (const tr of f.querySelectorAll("#stR tr")) { const i = tr.querySelectorAll("input"); if (i.length < 2 || (i[0].value === "" && i[1].value === "")) continue; const v = [...i].map(x => parseFloat(x.value)); if (!v.every(isFinite)) return formError(f, "Give a number in each box of each row."); rows.push(v.map((x, c) => c < 2 ? x * u.l : x)); }
+  const sap = {type: q(f, "#stT") ? q(f, "#stT").value : Object.keys(tpl.types)[0], values, sections, restraints: q(f, "#stRs").checked, gridlines: !q(f, "#stG").hidden && q(f, "#stGl").checked, ...(rows.length ? {rows} : {})};
+  const title = (P && P.manifest && P.manifest.model) || "Model";
+  let j = await hmRun("new_model", {title, program: "sap2000", template: tpl.k, sap}, true); if (!j.ok) return formError(f, j.error);
+  j = await hmRun("set_display_units", {force: u.force, length: u.length, temperature: u.temp}, true); if (!j.ok) return formError(f, j.error);
+  f.close(); parent.close();
+  hmSay(`New SAP2000 model: ${sap.type}.`);
 }
 function sapGrid(d, t, u) {
   if (t === "Blank") return nmBuild(d, {init: {}, kind: "blank", grids: {x: [], y: []}, stories: [{name: "Story1", height: 3 / u.l}], u: {...u, force: u.force}}, {});

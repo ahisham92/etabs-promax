@@ -455,6 +455,11 @@ static class SlabTests
                 ["NULL AREA OBJECT CONNECTIVITY"] = ["Unique Name", "UniquePt1", "UniquePt2", "UniquePt3", "UniquePt4"],
                 ["CONCRETE SLAB DESIGN OVERWRITES - PUNCHING SHEAR - PERIMETER"] = ["Unique Name", "Point Number", "X Coord", "Y Coord", "Radius", "Is Null?"],
             };
+            // SAFE's tee and L beams: in SAFE 23's own table list (field test of 2026-11-27) with ETABS 23.2's field names,
+            // which SAFE shares (Ahmed 2026-12-04: no modelling gap).
+            string[] beamMods = ["Area Modifier", "As2 Modifier", "As3 Modifier", "J Modifier", "I22 Modifier", "I33 Modifier", "Mass Modifier", "Weight Modifier"];
+            keys["FRAME SECTION PROPERTY DEFINITIONS - CONCRETE TEE"] = ["Name", "Material", "Total Depth", "Total Width", "Flange Thickness", "Web Thickness at Flange", "Web Thickness at Tip", "Design Type", .. beamMods];
+            keys["FRAME SECTION PROPERTY DEFINITIONS - CONCRETE L"] = ["Name", "Material", "Total Depth", "Total Width", "Horizontal Leg Thickness", "Vertical Leg Thickness at Corner", "Vertical Leg Thickness at Tip", "Design Type", .. beamMods];
             foreach (var (k, v) in keys) seen.TryAdd(k, [.. v]);
             // The fields of the material tables SAFE has, as ETABS 23.2's keys name them (the forms' design, nonlinear and rupture data).
             foreach (var (k, v) in CsiProMax.Model.ProgramTables.MaterialTables)
