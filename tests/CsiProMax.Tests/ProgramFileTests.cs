@@ -215,5 +215,10 @@ static class ProgramFileTests
             var layouts = RecordLayouts.Shipped("SAP2000");
             Check(layouts.Count > 50 && layouts.OfSection(1) is not null, $"{layouts.Count} record layouts and a section line");
         });
+        yield return ("a SAFE file is read by the layouts of the platform it shares with the newer ETABS until a SAFE file is checked", () =>
+        {
+            var safe = RecordLayouts.Shipped("SAFE");
+            Check(safe.Count == RecordLayouts.Shipped("ETABS").Count && safe.OfSection(4) is not null, "SAFE has the shared layouts");
+        });
     }
 }

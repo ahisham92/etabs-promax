@@ -190,6 +190,10 @@ public sealed class RecordLayouts
     /// <summary>The layouts that come with CSI ProMax, learnt from ETABS, SAP2000 and SAFE files.</summary>
     public static RecordLayouts Shipped(string program)
     {
+        // SAFE 20 and newer are built on the same platform as the newer ETABS, so a .fdb is read by the ETABS layouts
+        // until a real SAFE file has been checked (Ahmed 2026-12-04: "etabs sap and safe are almost the same"). Not
+        // proven on a SAFE file yet: a record those layouts do not know still stops the read with its name.
+        if (program.StartsWith("SAFE", StringComparison.OrdinalIgnoreCase)) program = "etabs"; // ETABS itself
         var name = "layouts-" + program.ToLowerInvariant() + ".txt";
         using var stream = typeof(RecordLayouts).Assembly.GetManifestResourceStream(name)
             ?? throw new InvalidDataException($"No record layouts come with CSI ProMax for {program} files yet.");
