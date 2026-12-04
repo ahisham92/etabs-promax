@@ -471,10 +471,6 @@ static class EditCarryTests
     /// </summary>
     static readonly (string Key, string Args, string Lost, string Why)[] KnownLoss =
     [
-        ("sap2000 define_grids", "", "model_definitions.grid_system.", "SAP2000's grid lines belong to its GLOBAL coordinate system: the Engine's grid system name and bubble size have no place in the .s2k; the grid lines go across"),
-        ("safe define_grids", "", "model_definitions.grid_system.", "GAP: the .f2k's grid lines belong to GLOBAL; the Engine's grid system name and bubble size are not read back from it yet; the grid lines go across"),
-        ("safe convert_combo_to_nonlinear", "", "-NL", "GAP: the nonlinear static case made from a combination is not written to the .f2k yet; the combination itself goes across"),
-        ("safe assign_group_data", "@Base", "structure_definitions.groups[", "SAFE supports the far end of a column or wall and names its points afresh, so a point at the base drops out of the group"),
     ];
 
     static bool Excused(Finding f) => f.Lost.All(l => KnownLoss.Any(k => k.Key == f.Program + " " + f.Tool && f.Args.Contains(k.Args) && l.Contains(k.Lost)));
