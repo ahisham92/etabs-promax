@@ -36,7 +36,7 @@ public static partial class EdbModel
             var end = n < file.Sections.Length ? (int)file.Sections[n] : file.Data.Length;
             return reader.ReadSection(n, start, end);
         }
-        return new Writer(file.Program, file.Version2, Section(1), Section(2), Section(5), Section(6), Section(7), Section(8), Section(3), Section(4)).Write();
+        return new Writer(file.Program, file.Version2, Section(1), Section(2), Section(5), Section(6), Section(7), Section(8), Section(3), Section(4)) { S9 = Section(9), S11 = Section(11) }.Write();
     }
 
     /// <summary>The text file lines of sections already read (1, 2 and 5 to 8, in that order).</summary>
@@ -124,6 +124,7 @@ public static partial class EdbModel
             MassSource();
             LoadCases();
             Combinations();
+            Tail();
             return text.ToString();
         }
 

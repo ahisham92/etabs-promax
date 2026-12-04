@@ -42,6 +42,7 @@ public static partial class EdbModel
         new("LINE ASSIGNS", "LINEASSIGN", "CARDINALPT", "Frame", "CardinalPoint", "written when not 10"),
         new("LINE ASSIGNS", "LINEASSIGN", "MAXSTASPC / MINNUMSTA", "Frame", "StationBySpacing, MaxStaSpacing, MinNumSta", "1 spacing, 0 number"),
         new("LINE ASSIGNS", "LINEASSIGN", "AUTOMESH MESHATINTERSECTIONS", "S_FrameAutoMesh", "field 0", "1 YES (both: no file has them apart)"),
+        new("LINE ASSIGNS", "LINEASSIGN", "COLSPLICEOVERWRITE", "Frame", "ColumnSplice, ColumnSpliceHeight", "1 from the preferences (not written), 2 None, 3 At Height with the height"),
         new("LINE ASSIGNS", "LINEASSIGN", "OFFSETSYS", "FrameOffset", "the record", "LOCAL when there, on a line of its own"),
         new("AREA ASSIGNS", "AREAASSIGN", "area story", "Shell", "AreaBay, Story, BayList", "BayList 1 panel, 2 floor, 4 null area"),
         new("AREA ASSIGNS", "AREAASSIGN", "OPENING", "Shell", "Opening", "1 Yes, and nothing else is written"),
@@ -53,9 +54,13 @@ public static partial class EdbModel
         new("AREA ASSIGNS", "AREAASSIGN", "CARDINALPOINT", "Shell", "InsertionTop", "1 TOP, 0 MIDDLE"),
         new("FRAME OBJECT LOADS", "LINELOAD", "TEMP", "TemperatureLoad", "LoadPattern, T", "LC pattern, T"),
         new("FRAME OBJECT LOADS", "LINELOAD", "UNIFF UNIFM TRAPF TRAPM", "FrameDistributedLoad", "ForceOrMoment, Dir, field 7, RDStart, RDEnd, FStart, FEnd", "1 force 2 moment; Dir 1 2 3 local, 6 GRAV; field 7 1 uniform"),
+        new("SHELL OBJECT LOADS", "AREALOAD", "UNIFLOADSET", "Shell", "LoadSet (four bytes); format 26: the last byte of the Hinge record", "1-based place in the shell uniform load sets"),
         new("SHELL OBJECT LOADS", "AREALOAD", "TEMP", "ShellTemperatureLoad", "LoadPattern, T", "LC pattern, T"),
         new("SHELL OBJECT LOADS", "AREALOAD", "UNIFF", "ShellUniformLoad", "LoadPattern, Dir, Load", "Dir 6 GRAV"),
         new("SHELL OBJECT LOADS", "AREALOAD", "NONUNIF", "ShellNonUniformLoad", "LoadPattern, A, B, C, D, Dir, Restriction", "Restriction 0 All"),
+        new("DEVELOPED ELEVATIONS", "ELEVATION", "name PTCOORDS", "DevelopedElevation", "Name, fields 6 and 7", "x and y lists, written as singles"),
+        new("PROJECT INFORMATION", "PROJECTINFO", "COMPANYNAME MODELNAME", "ProjectInformation", "Title1, Title2", "the same fields as TITLE1 and TITLE2"),
+        new("LOG", "STARTCOMMENTS", "the lines", "section 11", "its first text", "one line each"),
         new("GROUPS", "GROUP", "POINT LINE AREA", "Group", "the three lists after NPoints, NLines, NAreas", "1-based places in the joints, frames and shells"),
     ];
 
@@ -64,15 +69,19 @@ public static partial class EdbModel
     [
         "LINEASSIGN LENGTHOFFI/J in Frame format 17 (23.x): no file of that format has a user offset, so the place of OffsetJ is not proven",
         "AREAASSIGN ADDRESTRAINT on floors and TRANSFORMSTIFFNESSFOROFFSETS: only one value of each seen in a way that ties it to no field",
+        "LINEASSIGN COLSPLICEHEIGHT: only 0 seen, so the height field (the double after ColumnSplice) is not proven by a value",
         "line, area and point loads in directions other than those seen (local 1 2 3 and gravity)",
     ];
 
     sealed partial class Writer
     {
         readonly Value? s3, s4;
+        /// <summary>Sections 9 (views, developed elevations) and 11 (the log), when read.</summary>
+        public Value? S9 { get; init; }
+        public Value? S11 { get; init; }
         List<Value> pointNames = [], joints = [], frames = [], shells4 = [];
         List<List<Value>> lineBays = [], areaBays = [];
-        List<string> piers = [];
+        List<string> piers = [], loadSets = [];
 
         static readonly string[] LineKinds = ["COLUMN", "BEAM", "BRACE"];
         static readonly string[] AreaKinds = ["PANEL", "FLOOR", "AREA"];
@@ -80,6 +89,7 @@ public static partial class EdbModel
         void Objects()
         {
             piers = s8.Items!.Where(v => v.Kind == Kind.List && v.Items is not null).SelectMany(v => v.Items!).Where(v => v.Class == "WallPier").Select(p => p.Field("Name")!.Text).ToList();
+            loadSets = Records(s6, 1).Select(r => r.Field("Name")!.Text).ToList();
             if (s3?.Items is null || s4?.Items is null) return;
             pointNames = Records(s3, 0);
             lineBays = [Records(s3, 1), Records(s3, 2), Records(s3, 3)];
@@ -237,6 +247,11 @@ public static partial class EdbModel
                     if (f.Field("StationBySpacing")!.Number != 0) words.AddRange(["MAXSTASPC", N(f.Field("MaxStaSpacing")!.Double)]);
                     else words.AddRange(["MINNUMSTA", Whole(f.Field("MinNumSta")!.Number)]);
                     if (Child(f, "S_FrameAutoMesh") is { } mesh && I(mesh, 0) != 0) words.AddRange(["AUTOMESH", Q("YES"), "MESHATINTERSECTIONS", Q("YES")]);
+                    switch (f.Field("ColumnSplice")!.Number)
+                    {
+                        case 2: words.AddRange(["COLSPLICEOVERWRITE", Q("None")]); break;
+                        case 3: words.AddRange(["COLSPLICEOVERWRITE", Q("At Height"), "COLSPLICEHEIGHT", N(f.Field("ColumnSpliceHeight")!.Double)]); break;
+                    }
                 }
                 Line([.. words]);
                 if (Child(f, "FrameOffset") is not null) Line("LINEASSIGN", Q(LineName(f)), Q(Story(f.Field("Story")!.Number)), "OFFSETSYS", "LOCAL");
@@ -294,6 +309,8 @@ public static partial class EdbModel
             foreach (var s in shells4)
             {
                 var (area, story) = (Q(AreaName(s)), Q(Story(s.Field("Story")!.Number)));
+                if (LoadSet(s) is var set && set > 0)
+                    Line("AREALOAD", area, story, "TYPE", Q("UNIFLOADSET"), Q(Name(loadSets, set)));
                 foreach (var l in Children(s, "ShellTemperatureLoad"))
                     Line("AREALOAD", area, story, "TYPE", Q("TEMP"), "LC", Q(Name(patterns, l.Field("LoadPattern")!.Number)), "T", N(l.Field("T")!.Double));
                 foreach (var l in Children(s, "ShellUniformLoad"))
@@ -306,6 +323,54 @@ public static partial class EdbModel
                             "RESTRICTION", Q(l.Field("Restriction")!.Number == 0 ? "All" : "Restriction" + l.Field("Restriction")!.Number));
             }
         }
+
+        /// <summary>The shell uniform load set assigned to a shell, 1-based (0 none): four bytes after the wall hinge from
+        /// format 28; in format 26 (19.x) the last byte of the record the layouts read as the shell's hinge, with the
+        /// bytes after it 0 (learnt from A36-Part4, whose sets are 30 to 32).</summary>
+        static long LoadSet(Value shell)
+        {
+            if (shell.Field("LoadSet") is { } first)
+            {
+                var at = shell.Items!.IndexOf(first);
+                return BitConverter.ToInt32(Bytes([.. shell.Items.GetRange(at, 4)]));
+            }
+            if (shell.Field("Hinge") is { Class: "FrameHingeAssign", Format: 1 } hinge)
+            {
+                var at = shell.Items!.IndexOf(hinge);
+                if (shell.Items[at + 1].Class is null && shell.Items[at + 2].Number == 0 && shell.Items[at + 3].Number == 0) return hinge.Items![4].Number;
+            }
+            return 0;
+        }
+
+        /// <summary>Developed elevations (section 9), the project information (section 1) and the log (section 11).</summary>
+        void Tail()
+        {
+            Heading("DEVELOPED ELEVATIONS");
+            foreach (var e in S9?.Items?.Where(v => v.Kind == Kind.List && v.Items is not null).SelectMany(v => v.Items!).Where(v => v.Class == "DevelopedElevation") ?? [])
+            {
+                var x = List(e, 6); var y = List(e, 7);
+                var points = Enumerable.Range(0, Math.Min(x.Count, y.Count)).Select(i => Single(x[i].Double) + "  " + Single(y[i].Double));
+                Line("ELEVATION", Q(e.Field("Name")!.Text), "PTCOORDS", Q(string.Join("    ", points)));
+            }
+            Heading("TABLE SETS");
+            Heading("PROJECT INFORMATION");
+            var info = Record(s1, 2);
+            var words = new List<string> { "PROJECTINFO" };
+            if (Text(info.Field("Title1")) is { } company) words.AddRange(["COMPANYNAME", Q(company)]);
+            if (Text(info.Field("Title2")) is { } model) words.AddRange(["MODELNAME", Q(model)]);
+            if (words.Count > 1) Line([.. words]);
+            if (S11?.Items is [{ Kind: Kind.Text } log, ..] && log.Bytes.Length > 0)
+            {
+                Heading("LOG");
+                Line("STARTCOMMENTS");
+                foreach (var l in log.Text.Replace("\r\n", "\n").Split('\n')) text.Append(l).Append("\r\n");
+                Line("ENDCOMMENTS");
+                Line("END");
+            }
+        }
+
+        /// <summary>A number as the program writes those inside a quoted list: the shortest text of the nearest single.</summary>
+        static string Single(double v) => v == 0 ? "0" : ((float)v).ToString("R", CultureInfo.InvariantCulture);
 
         /// <summary>The first record of a class among an object's fields (not inside lists).</summary>
         static Value? Child(Value v, string cls) => v.Items!.FirstOrDefault(x => x.Class == cls);
