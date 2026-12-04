@@ -32,7 +32,7 @@ const string Help = """
                                  thickness | set-area-property area property | add-static-case name pattern:scale ... |
                                  set-mass-loads pattern:scale ... | add-group name joint:j frame:f ... |
                                  add-combination name case:scale ... | set-area-modifiers area m1..m10 |
-                                 delete-area name |
+                                 delete-area name | add-diaphragm name [semi-rigid] | set-area-diaphragm area d |
                                  clear-results (in the file's own units). --shapes: a file of the same
                                  version to copy the shape of a record the model has none of.
       cpm file-dump <file> <section> [path]
@@ -183,6 +183,8 @@ try
                     "add-combination" => Do(() => edits.AddCombination(S(1), w.Skip(2).Select(t => t.Split(':')).Select(p => (p[0], Number(p[1], "scale"))).ToList())),
                     "set-area-modifiers" => Do(() => edits.SetAreaModifiers(S(1), Enumerable.Range(2, 10).Select(D).ToList())),
                     "delete-area" => Do(() => edits.DeleteArea(S(1))),
+                    "add-diaphragm" => Do(() => edits.AddDiaphragm(S(1), w.Length > 2 && w[2] == "semi-rigid")),
+                    "set-area-diaphragm" => Do(() => edits.SetAreaDiaphragm(S(1), S(2))),
                     "clear-results" => string.Join("; ", CsiProMax.ProgramFiles.AnalysisResults.Clear(model)) is { Length: > 0 } c ? c : "no results to clear",
                     _ => throw new UserError($"There is no edit '{w[0]}'."),
                 };

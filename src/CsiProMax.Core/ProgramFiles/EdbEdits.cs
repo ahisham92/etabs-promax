@@ -778,6 +778,60 @@ public sealed class EdbEdits
         Changed();
     }
 
+    /// <summary>Adds a diaphragm, as the program did for D2 (24 of series 2): the definition after the last, and on every
+    /// story one more entry in each of its per-diaphragm lists and one more story diaphragm record. The program also
+    /// emptied the lists the analysis had left in the story diaphragm records.</summary>
+    public void AddDiaphragm(string name, bool semiRigid)
+    {
+        var items = Model.Section(1).Items!;
+        var list = items[DiaphragmList];
+        if (list.Kind is not (Kind.List or Kind.ListNoFlag) || list.Items is not { Count: > 0 } diaphragms || !diaphragms.All(d => Is(d, "Diaphragm", 1)))
+            throw NoTemplate("a diaphragm of format 1");
+        if (diaphragms.Any(d => d.Field("Name")!.Text == name)) throw Refused($"a second diaphragm named {name}");
+        var stories = Stories();
+        foreach (var story in stories)
+        {
+            if (!Is(story, "Story", 3)) throw Refused($"story {story.Field("Name")?.Text} of format {story.Format}; the series had format 3");
+            var f = story.Items!;
+            for (var k = StoryDiaphragmFirst; k <= StoryDiaphragmLast; k++)
+                if (f[k].Items?.Count != diaphragms.Count) throw NoTemplate($"story {story.Field("Name")!.Text}'s list {k} with one entry per diaphragm");
+            if (f[StoryDiaphragms].Items?.Count != diaphragms.Count || !f[StoryDiaphragms].Items!.All(d => Is(d, "StoryDiaphragm", 1)))
+                throw NoTemplate($"story {story.Field("Name")!.Text}'s story diaphragm records");
+        }
+        var diaphragm = Fresh(diaphragms[^1]);
+        SetText(diaphragm.Field("Name")!, name);
+        diaphragm.Field("SemiRigid")!.Number = semiRigid ? 1 : 0;
+        diaphragms.Add(diaphragm);
+        foreach (var story in stories)
+        {
+            var f = story.Items!;
+            for (var k = StoryDiaphragmFirst; k <= StoryDiaphragmLast; k++)
+            {
+                var like = f[k].Items![^1];
+                var entry = new Value { Kind = like.Kind, Name = like.Name, Number = 0, Bytes = new byte[like.Bytes.Length] };
+                f[k].Items!.Add(entry);
+            }
+            foreach (var d in f[StoryDiaphragms].Items!) d.Items![2].Items = null;
+            var record = f[StoryDiaphragms].Items![^1].Clone();
+            record.Items![0].Number = 0;
+            record.Items[1].Number = 1;
+            f[StoryDiaphragms].Items!.Add(record);
+        }
+        Changed();
+    }
+
+    /// <summary>Gives an area a diaphragm, by name (24 of series 2: slab 2 to D2).</summary>
+    public void SetAreaDiaphragm(string area, string diaphragm)
+    {
+        var record = Find(List(ObjectsSection, ShellList, "areas"), SName, area, "area", "Shell", 30);
+        var index = Model.Section(1).Items![DiaphragmList].Items?.FindIndex(d => d.Field("Name")?.Text == diaphragm) + 1 ?? 0;
+        if (index <= 0) throw new InvalidDataException($"The model has no diaphragm {diaphragm}.");
+        record.Field("Diaphragm")!.Number = index;
+        Changed();
+    }
+
+    const int DiaphragmList = 32, StoryDiaphragmFirst = 8, StoryDiaphragmLast = 20, StoryDiaphragms = 21;
+
     /// <summary>The program's colour for a new item it gives no colour of its own (grey, 13 of series 2).</summary>
     const int NewColour = 8421504;
 

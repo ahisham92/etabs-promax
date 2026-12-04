@@ -75,9 +75,15 @@ static class EdbEditsTests
         {
             var story = Rec("Story", 3);
             Txt(story.Items![0], G()); Txt(story.Items[1], s.Item1); Dbl(story.Field("Elevation")!, s.Item2);
+            story.Items[8].Items = Ints(Kind.Int32, 0); story.Items[9].Items = Ints(Kind.Int32, 0);
+            for (var k = 10; k <= 20; k++) story.Items[k].Items = Doubles(0);
+            var sd = Rec("StoryDiaphragm", 1); sd.Items![1].Number = 1; sd.Items[2].Items = Ints(Kind.Int32, 0);
+            story.Items[21].Items = [sd];
             return story;
         }).ToList();
         sections[0].Items![33].Items = [tower];
+        var d1 = Rec("Diaphragm", 1); Txt(d1.Items![0], G()); Txt(d1.Items[1], "D1"); d1.Items[3].Number = 1;
+        sections[0].Items![32].Items = [d1];
         var mass = Rec("S_MassSource", 4);
         Txt(mass.Items![0], "MsSrc1"); mass.Items[1].Number = 1; mass.Items[2].Number = 1; Txt(mass.Items[^1], G());
         sections[0].Items![5] = new Value { Kind = Kind.Record, Name = sections[0].Items![5].Name, Class = mass.Class, Format = mass.Format, Items = mass.Items };
@@ -486,6 +492,22 @@ static class EdbEditsTests
             new EdbEdits(added).DeleteArea("2");
             Check(added.Write().AsSpan().SequenceEqual(before), "the area, its floor bay and the joints' connections gone, nothing else changed");
             Refused(() => new EdbEdits(Open(before)).DeleteArea("9"), "no area 9", "an area the model has not");
+        });
+
+        yield return ("EDB edits (series 2): a diaphragm gets an entry on every story, and an area is given it", () =>
+        {
+            var m = Open(Model());
+            var edits = new EdbEdits(m);
+            edits.AddDiaphragm("D2", semiRigid: false);
+            edits.SetAreaDiaphragm("1", "D2");
+            var back = Open(m.Write());
+            var list = back.Section(1).Items![32].Items!;
+            Check(list.Count == 2 && list[1].Field("Name")!.Text == "D2" && list[1].Field("SemiRigid")!.Number == 0, "D2 after D1");
+            var stories = back.Section(1).All("Story").ToList();
+            Check(stories.Count == 3 && stories.All(st => st.Items![8].Items!.Count == 2 && st.Items[20].Items!.Count == 2 && st.Items[21].Items!.Count == 2), "two entries on every story");
+            Check(stories.All(st => st.Items![21].Items!.All(d => d.Items![2].Items is null)), "the story diaphragm lists emptied, as the program did");
+            Check(List(back, 4, 2)[0].Field("Diaphragm")!.Number == 2, "slab 1 on D2");
+            Refused(() => new EdbEdits(back).AddDiaphragm("D1", true), "a second diaphragm named D1", "a name used already");
         });
 
         yield return ("EDB edits: a load pattern brings its linear static case, and a line load is added from a file that has one", () =>
