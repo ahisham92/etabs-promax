@@ -213,6 +213,29 @@ static class EdbModelTests
             var model = E2kReader.Read(text);
             Check(model.LoadPatterns.Count == 1 && model.LoadPatterns[0].Name == "Dead", "the model holds the pattern");
         });
+        yield return ("an .edb's staged construction case gives its stages: structure added by story, loads by pattern", () =>
+        {
+            // Field places learnt from A36-Part4 (saved by 19.1) against the program's own .e2k (Ahmed 2026-12-04).
+            var tower = Blank("Tower", 3);
+            tower.Items![10] = List(Blank("Story", 3, ("Name", Txt("Story2")), ("Height", Dbl(3))), Blank("Story", 3, ("Name", Txt("Story1")), ("Height", Dbl(3))),
+                Blank("Story", 3, ("Name", Txt("Base")), ("Elevation", Dbl(0))));
+            var s1 = Section(36,
+                (1, Rec("ProjectStartup", 1, 8, (1, Int(6)), (2, Int(4)), (3, Int(2)))),
+                (2, Rec("ProjectInformation", 1, 4, (0, Txt("", "Title1")), (1, Txt("", "Title2")))),
+                (7, Rec("DimensionData", 1, 2, (1, Dbl(0.001)))),
+                (31, Rec("LLRFPreferences", 1, 12, (2, Int(3)), (11, Int(1)))),
+                (33, List(tower)));
+            var b = new Value { Kind = Kind.Byte, Number = 1 };
+            var stage = Rec("Stage", 1, 12, (0, Dbl(0)), (2, b), (3, Txt("Stage1", "Name")), (4, Int(2)), (5, List(Int(1), Int(4))), (6, List(Int(9), Int(9))),
+                (7, List(Int(10002), Int(10002))), (8, List(Dbl(1), Dbl(1))), (9, List(Int(0), Int(1))), (10, List(Int(0), Int(1))), (11, List(Dbl(1), Dbl(1.1))));
+            var control = Rec("ControlDisplacement", 1, 15, (5, List(stage)));
+            var patterns = List(Rec("LoadPattern", 4, 26, (0, Txt("OW", "Name")), (3, Int(1, "Type")), (16, Dbl(1, "SelfWeight")), (19, List())));
+            var cases = List(Rec("LoadCase", 13, 72, (0, Txt("SC", "Name")), (5, Int(3, "Type")), (8, Int(-1)), (18, List()), (20, List(control))));
+            var text = EdbModel.E2k("ETABS", "23.2.0", s1, Section(14), Section(1), Section(12, (0, patterns), (3, cases)), List(List()), Section(1)); // ETABS itself
+            Check(Has(text, "LOADCASE \"SC\" STAGE \"Stage1\" PROVIDEOUTPUT \"Yes\""), "the stage and its output");
+            Check(Has(text, "LOADCASE \"SC\" STAGE \"Stage1\" OPERATION \"Add Structure\" OBJECTTYPE \"Story\" OBJECTNAME \"Story1\" AGE 1"), "structure added on the second story from the top");
+            Check(Has(text, "LOADCASE \"SC\" STAGE \"Stage1\" OPERATION \"Load Objects\" OBJECTTYPE \"Story\" OBJECTNAME \"Story1\" LOADTYPE \"Load Pattern\" LOADNAME \"OW\" SF 1.1"), "its load");
+        });
         yield return ("an .edb's numbers are written the same on a German or Arabic Windows", () =>
         {
             var before = CultureInfo.CurrentCulture;
