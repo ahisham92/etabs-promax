@@ -105,5 +105,31 @@ static class EdbEditsSectionDesignerTests
             plain.Section(2).Field("Materials")!.Items![0].Field("Type")!.Number = 2;
             Refused(() => new EdbEdits(plain).AddSdSection("SD1", "4000Psi"), "nothing to copy", "no concrete section with its rebar layers");
         });
+
+        yield return ("EDB edits (series 4): a section designer section copied from one the program computed, with its shapes", () =>
+        {
+            var m = Model();
+            new EdbEdits(m).AddSdSection("SD2", "4000Psi");
+            var back = Open(m.Write());
+            var shape = Rec("S_SDSection", 5);
+            shape.Field("Name")!.Bytes = System.Text.Encoding.UTF8.GetBytes("SD2");
+            shape.Field("NumShapes")!.Number = 1;
+            var list = back.Section(2).Field("SDSections")!;
+            list.Items = [shape];
+            var sd2 = back.Section(2).Field("FrameSections")!.Items![^1];
+            sd2.Items![88].Number = 1;
+            Dbl(sd2.Items[35], 3606665919.3452206);
+            var again = Open(back.Write());
+            new EdbEdits(again).AddSdSectionLike("SD3", "SD2");
+            var last = Open(again.Write());
+            var sections = last.Section(2).Field("FrameSections")!.Items!;
+            var (a, b) = (sections[^2], sections[^1]);
+            Check(b.Items![0].Text == "SD3" && b.Items[8].Number == 13 && D(b.Items[35]) == 3606665919.3452206 && b.Items[88].Number == 1, "SD3 with SD2's computed properties");
+            Check(b.Items[3].Text != a.Items![3].Text, "a GUID of its own");
+            var shapes = last.Section(2).Field("SDSections")!.Items!;
+            Check(shapes.Count == 2 && shapes[0].Field("Name")!.Text == "SD2" && shapes[1].Field("Name")!.Text == "SD3" && shapes[1].Field("NumShapes")!.Number == 1, "SD2's shapes copied as SD3's, after the last");
+            Refused(() => new EdbEdits(last).AddSdSectionLike("SD4", "COL400"), "not a section designer section", "a section that is not SD");
+            Refused(() => new EdbEdits(last).AddSdSectionLike("SD3", "SD2"), "a second frame section named SD3", "a name used already");
+        });
     }
 }
