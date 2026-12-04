@@ -86,7 +86,7 @@ public static class LiveBridge
             var answer = engine.Run(a, own);
             var after = Path.Combine(folder, "e" + extension);
             File.WriteAllText(after, Text(own.ForSave));
-            if (MeshedDelta.Normal(File.ReadAllText(before)) == MeshedDelta.Normal(File.ReadAllText(after)))
+            if (Same(File.ReadAllText(before), File.ReadAllText(after)))
                 return With(answer, "nothing changed in the model, so nothing went into the program");
 
             var (b, e) = Translate(live.Program, folder, before, after);
@@ -127,6 +127,14 @@ public static class LiveBridge
         {
             try { Directory.Delete(folder, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
+    }
+
+    /// <summary>Two of CSI ProMax's text files of a model hold the same model: the line that names the time they were
+    /// written (.s2k and .f2k "File written by CSI ProMax ... on 2026-12-04 08:06") and the .e2k's "$ File" line left out.</summary>
+    internal static bool Same(string a, string b)
+    {
+        static string Plain(string t) => string.Join("\n", MeshedDelta.Normal(t).Split('\n').Where(l => !l.Contains("written by CSI ProMax", StringComparison.Ordinal)));
+        return Plain(a) == Plain(b);
     }
 
     /// <summary>The program's own text file: .e2k for ETABS, .s2k for SAP2000, .f2k for SAFE.</summary>
