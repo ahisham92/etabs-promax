@@ -23,7 +23,7 @@ const string Help = """
       cpm file-edit <in> <out> [--shapes <file>] "<edit>" ...
                                  Changes an ETABS model file without the program, record by record, as ETABS saves the
                                  same change; an edit not proven yet is refused by name and nothing is written. Edits:
-                                 add-joint x y z | move-joint name dx dy dz | add-frame i j section | set-frame-section
+                                 add-joint x y z | move-joint name dx dy dz | add-frame i j section | add-column x y z1 z2 section | add-wall-panel j1 j2 j3 j4 property | add-opening x1 y1 .. x4 y4 z | release-m3 frame i|j|both | set-end-offsets frame i j rigid | set-frame-mesh frame segments | set-frame-wind frame ice coefficient | add-panel-zone joint | set-ss-curve material strain:stress ... | add-pier-section name material | add-th-function name time:value ... | set-frame-section
                                  frame section | delete-frame name | add-frame-section name like depth width |
                                  add-area j1 j2 j3 j4 property | add-load-pattern name type | add-frame-load frame
                                  pattern value | set-restraint joint fixed|pinned | add-joint-force joint pattern
@@ -34,7 +34,17 @@ const string Help = """
                                  add-combination name case:scale ... | set-area-modifiers area m1..m10 |
                                  delete-area name | add-diaphragm name [semi-rigid] | set-area-diaphragm area d |
                                  add-frame-point-load frame pattern reldist value | add-frame-temperature frame pattern t |
-                                 set-material-e material e | delete-joint name | set-story-height story h | set-frame-pier frame pier |
+                                 set-material-e material e | set-option name value | add-wall name like thickness | add-tendon name like area |
+                                 add-link name like ke ce | add-gap name like ke k open | add-point-spring name like|first k1..k6 |
+                                 add-area-spring name u1 u2 u3 | add-area-temperature area pattern t | add-area-nonuniform area pattern a b c d |
+                                 add-load-set name pattern:value ... | set-area-load-set area set | set-cardinal-point frame n | add-pier-label name |
+                                 set-material-damping material r | set-case-damping case r | set-analysis-option name value |
+                                 set-pdelta tolerance pattern:scale ... | set-wall-mesh area nv nh |
+                                 set-section-rebar section beam-cover-top|column-bars-3 value | set-grid id ordinate |
+                                 add-grid id like ordinate | add-rs-case name like function | set-modal-ritz case pattern | set-wall-creep-ratio area r | set-area-option area floor-mesh|insertion value |
+                                 set-area-pier area pier | set-column-splice frame height | set-min-stations frame n |
+                                 set-joint-diaphragm joint d | set-joint-floor-mesh joint yes|no | set-material-strength material
+                                 steel-fy|rebar-fy|tendon-fu value | set-acceptance-strain material e | set-creep-rebar-ratio frame r | delete-joint name | set-story-height story h | set-frame-pier frame pier |
                                  clear-results (in the file's own units). --shapes: a file of the same
                                  version to copy the shape of a record the model has none of.
       cpm file-dump <file> <section> [path]
@@ -165,6 +175,17 @@ try
                     "add-joint" => "joint " + edits.AddJoint(D(1), D(2), D(3)),
                     "move-joint" => Do(() => edits.MoveJoint(S(1), D(2), D(3), D(4))),
                     "add-frame" => "frame " + edits.AddFrame(S(1), S(2), S(3)),
+                    "add-column" => "frame " + edits.AddColumn(D(1), D(2), D(3), D(4), S(5)),
+                    "add-wall-panel" => "area " + edits.AddWall([S(1), S(2), S(3), S(4)], S(5)),
+                    "release-m3" => Do(() => edits.SetFrameMomentRelease(S(1), S(2))),
+                    "add-th-function" => Do(() => edits.AddTimeHistoryFunction(S(1), w.Skip(2).Select(t => t.Split(':')).Select(t => (Number(t[0], w[0]), Number(t.ElementAtOrDefault(1) ?? throw new UserError($"'{args[a]}' needs time:value pairs."), w[0]))).ToList())),
+                    "add-pier-section" => Do(() => edits.AddPierSection(S(1), S(2))),
+                    "set-ss-curve" => Do(() => edits.SetUserStressStrain(S(1), w.Skip(2).Select(t => t.Split(':')).Select(t => (Number(t[0], w[0]), Number(t.ElementAtOrDefault(1) ?? throw new UserError($"'{args[a]}' needs strain:stress pairs."), w[0]))).ToList())),
+                    "add-panel-zone" => "panel zone " + edits.AddPanelZone(S(1)),
+                    "set-frame-wind" => Do(() => edits.SetOpenStructureWind(S(1), D(2), D(3))),
+                    "set-frame-mesh" => Do(() => edits.SetFrameMeshSegments(S(1), (int)D(2))),
+                    "set-end-offsets" => Do(() => edits.SetEndOffsets(S(1), D(2), D(3), D(4))),
+                    "add-opening" => "area " + edits.AddOpening([(D(1), D(2)), (D(3), D(4)), (D(5), D(6)), (D(7), D(8))], D(9)),
                     "set-frame-section" => Do(() => edits.SetFrameSection(S(1), S(2))),
                     "delete-frame" => Do(() => edits.DeleteFrame(S(1))),
                     "add-frame-section" => Do(() => edits.AddFrameSection(S(1), S(2), D(3), D(4))),
@@ -192,6 +213,39 @@ try
                     "delete-joint" => Do(() => edits.DeleteJoint(S(1))),
                     "set-story-height" => Do(() => edits.SetStoryHeight(S(1), D(2))),
                     "set-frame-pier" => Do(() => edits.SetFramePier(S(1), S(2))),
+                    "add-wall" => Do(() => edits.AddWallProperty(S(1), S(2), D(3))),
+                    "add-tendon" => Do(() => edits.AddTendonProperty(S(1), S(2), D(3))),
+                    "add-link" => Do(() => edits.AddLink(S(1), S(2), false, D(3), D(4), 0)),
+                    "add-gap" => Do(() => edits.AddLink(S(1), S(2), true, D(3), D(4), D(5))),
+                    "add-point-spring" => Do(() => edits.AddPointSpring(S(1), S(2), Enumerable.Range(3, 6).Select(D).ToList())),
+                    "add-area-spring" => Do(() => edits.AddAreaSpring(S(1), D(2), D(3), D(4))),
+                    "add-area-temperature" => Do(() => edits.AddAreaTemperatureLoad(S(1), S(2), D(3))),
+                    "add-load-set" => Do(() => edits.AddUniformLoadSet(S(1), w.Skip(2).Select(t => t.Split(':')).Select(p => (p[0], Number(p[1], "value"))).ToList())),
+                    "set-area-load-set" => Do(() => edits.SetAreaLoadSet(S(1), S(2))),
+                    "set-cardinal-point" => Do(() => edits.SetCardinalPoint(S(1), (int)D(2))),
+                    "add-area-nonuniform" => Do(() => edits.AddAreaNonUniformLoad(S(1), S(2), D(3), D(4), D(5), D(6))),
+                    "add-pier-label" => Do(() => edits.AddPierLabel(S(1))),
+                    "set-material-damping" => Do(() => edits.SetMaterialModalDamping(S(1), D(2))),
+                    "set-case-damping" => Do(() => edits.SetCaseModalDamping(S(1), D(2))),
+                    "set-analysis-option" => Do(() => edits.SetAnalysisOption(S(1), S(2))),
+                    "set-pdelta" => Do(() => edits.SetPDeltaIterative(w.Skip(2).Select(t => t.Split(':')).Select(p => (p[0], Number(p[1], "scale"))).ToList(), D(1))),
+                    "set-wall-mesh" => Do(() => edits.SetWallMesh(S(1), (int)D(2), (int)D(3))),
+                    "set-section-rebar" => Do(() => edits.SetConcreteSectionRebar(S(1), S(2), D(3))),
+                    "set-grid" => Do(() => edits.SetGridOrdinate(S(1), D(2))),
+                    "add-grid" => Do(() => edits.AddGridLine(S(1), S(2), D(3))),
+                    "add-rs-case" => Do(() => edits.AddResponseSpectrumCase(S(1), S(2), S(3))),
+                    "set-modal-ritz" => Do(() => edits.SetModalRitz(S(1), S(2))),
+                    "set-wall-creep-ratio" => Do(() => edits.SetWallCreepRebarRatio(S(1), D(2))),
+                    "set-option" => Do(() => edits.SetOption(S(1), string.Join(" ", w.Skip(2)))),
+                    "set-area-option" => Do(() => edits.SetAreaOption(S(1), S(2), S(3))),
+                    "set-area-pier" => Do(() => edits.SetAreaPier(S(1), S(2))),
+                    "set-column-splice" => Do(() => edits.SetColumnSplice(S(1), D(2))),
+                    "set-min-stations" => Do(() => edits.SetMinimumStations(S(1), (int)D(2))),
+                    "set-joint-diaphragm" => Do(() => edits.SetJointDiaphragm(S(1), S(2))),
+                    "set-joint-floor-mesh" => Do(() => edits.SetJointInFloorMesh(S(1), S(2) == "yes")),
+                    "set-material-strength" => Do(() => edits.SetMaterialStrength(S(1), S(2), D(3))),
+                    "set-acceptance-strain" => Do(() => edits.SetConcreteAcceptanceStrain(S(1), D(2))),
+                    "set-creep-rebar-ratio" => Do(() => edits.SetColumnCreepRebarRatio(S(1), D(2))),
                     "set-material-e" => Do(() => edits.SetMaterialModulus(S(1), D(2))),
                     "clear-results" => string.Join("; ", CsiProMax.ProgramFiles.AnalysisResults.Clear(model)) is { Length: > 0 } c ? c : "no results to clear",
                     _ => throw new UserError($"There is no edit '{w[0]}'."),
