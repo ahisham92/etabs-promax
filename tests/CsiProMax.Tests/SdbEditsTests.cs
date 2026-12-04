@@ -624,6 +624,8 @@ static class SdbEditsTests
                 ("v099", "AutoWind", true), ("v100", "SelDesSteel", true), ("v101", "SelDesAlum", true), ("v102", "SelDesCold", true), ("v103", "MassWeight", false) })
                 Same(id, (e, sap) => { e.AddGroup("G2", Colour(sap)); e.SetGroupSwitch("G2", key, on); });
             Same("v080", (e, _) => e.AddCoordinateSystem("CSYS2", 1, 2, 3, 10, 20, 30));
+            Same("v082", (e, _) => e.AddJoint(5 * Math.Cos(30 * Math.PI / 180), 5 * Math.Sin(30 * Math.PI / 180), 2)); // r 5, theta 30, z 2
+            Same("v083", (e, _) => { e.AddCoordinateSystem("CSYS2", 1, 2, 3, 10, 20, 30); e.AddJointIn("CSYS2", 1, 1, 1); });
             if (!string.IsNullOrEmpty(edits2) && File.Exists(Path.Combine(edits2, "B00-pile-26.sdb")))
                 Same("v051", (e, _) => e.AddAreaLoad("1", "DEAD", 2.5, 3), ProgramModel.Open(Path.Combine(edits2, "B00-pile-26.sdb")));
             if (!string.IsNullOrEmpty(edits) && File.Exists(Path.Combine(edits, "08-load-pattern.sdb")))

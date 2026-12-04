@@ -430,6 +430,21 @@ public sealed class SdbEdits
         Recount("CoordSystems");
     }
 
+    /// <summary>Adds a joint given in a coordinate system of the model, as PointObj.AddCartesian with a system name does
+    /// (sap-vars v083: (1, 1, 1) in CSYS2). The joint is kept in global coordinates, origin + R p, the sum taken as
+    /// SAP2000 takes it to the last bit.</summary>
+    public string AddJointIn(string system, double x, double y, double z, string? name = null)
+    {
+        var c = List("CoordSystems").FirstOrDefault(v => v.Field("Name")?.Text == system)
+            ?? throw new InvalidDataException($"The model has no coordinate system {system}.");
+        if (!Is(c, "COORDSYSTEMARRAY", 1) || c.Items![1].Number != 1) throw Refused($"a joint in {system}, which is not a Cartesian system as the saves showed");
+        var r = (c.Items[29].Items ?? throw Refused("a coordinate system with no turn matrix")).Select(v => v.Double).ToArray();
+        double gx = c.Field("X")!.Double + (r[0] * x + r[1] * y + r[2] * z);
+        double gy = c.Field("Y")!.Double + (r[3] * x + r[4] * y + r[5] * z);
+        double gz = c.Field("Z")!.Double + (r[6] * x + r[7] * y + r[8] * z);
+        return AddJoint(gx, gy, gz, name);
+    }
+
     /// <summary>The turn matrix R = Rz(a) Ry(b) Rx(c) by rows, angles in degrees (v080 gives these bits).</summary>
     public static double[] Turn(double aboutZ, double aboutY, double aboutX)
     {
