@@ -125,6 +125,35 @@ static class EtabsTableRowsTests
             Check(joint["X"] == "0.0007" && joint["Y"] == "-0.0004", $"the joint's own place from the .edb: {joint["X"]} {joint["Y"]}");
         });
 
+        yield return ("etabs table rows: a user stress-strain curve is given as typed, from the normalised points ETABS's .e2k writes (tables-b b13)", () =>
+        {
+            // b13 (ETABS 23.2, N mm, 2026-12-04): steel points over Fy/E and Fy, concrete over fc/E and fc, Other strain times E.
+            var m = E2kReader.Read(string.Join("\r\n",
+                "$ MATERIAL PROPERTIES",
+                "  MATERIAL  \"A992Fy50\"    TYPE \"Steel\"    GRADE \"Grade 50\"    WEIGHTPERVOLUME 7.6972865E-05",
+                "  MATERIAL  \"A992Fy50\"    SYMTYPE \"Isotropic\"  E 199947.98  U 0.3  A 1.1699999959091656E-05",
+                "  MATERIAL  \"A992Fy50\"  FY 344.73788  FU 448.15927 FYE 379.21167  FUE 492.9752",
+                "  MATERIAL  \"A992Fy50\"  STRAIN -11.6 STRESS -1.1603018 ", "  MATERIAL  \"A992Fy50\"  STRAIN 0 STRESS 0 POINTID \"A\"  ",
+                "  MATERIAL  \"A992Fy50\"  STRAIN 11.6 STRESS 1.3053396 ",
+                "  MATERIAL  \"4000Psi\"    TYPE \"Concrete\"    GRADE \"f'c 4000 psi\"    WEIGHTPERVOLUME 2.3563121E-05",
+                "  MATERIAL  \"4000Psi\"    SYMTYPE \"Isotropic\"  E 24855.578  U 0.2  A 9.899999895424116E-06", "  MATERIAL  \"4000Psi\"    FC 27.579031",
+                "  MATERIAL  \"4000Psi\"  STRAIN -3.154372 STRESS -1.4503772 ", "  MATERIAL  \"4000Psi\"  STRAIN 0 STRESS 0 POINTID \"A\"  ",
+                "  MATERIAL  \"OTH2\"    TYPE \"Other\"    GRADE \"Grade 50\"    WEIGHTPERVOLUME 2.3563121E-05",
+                "  MATERIAL  \"OTH2\"    SYMTYPE \"Isotropic\"  E 150000  U 0.3  A 1.1699999959091656E-05",
+                "  MATERIAL  \"OTH2\"  STRAIN -300 STRESS -300 ", "  MATERIAL  \"OTH2\"  STRAIN 0 STRESS 0 POINTID \"A\"  ", ""));
+            var rows = EtabsTableRows.Of(m)["Material Properties - User Stress-Strain Curves"];
+            void Point(string material, int point, double strain, double stress, string id)
+            {
+                var r = rows.Single(x => x["Material"] == material && x["Point"] == point.ToString(CultureInfo.InvariantCulture));
+                var (e, f) = (double.Parse(r["Strain"], CultureInfo.InvariantCulture), double.Parse(r["Stress"], CultureInfo.InvariantCulture));
+                Check(Math.Abs(e - strain) <= 1e-6 * Math.Abs(strain) + 1e-12 && Math.Abs(f - stress) <= 1e-6 * Math.Abs(stress) + 1e-9 && r["PointID"] == id,
+                    $"{material} point {point}: {r["Strain"]} {r["Stress"]} {r["PointID"]}, not {strain} {stress} {id}");
+            }
+            Point("A992Fy50", 1, -0.02, -400, ""); Point("A992Fy50", 2, 0, 0, "A"); Point("A992Fy50", 3, 0.02, 450, "");
+            Point("4000Psi", 1, -0.0035, -40, ""); Point("OTH2", 1, -0.002, -300, ""); Point("OTH2", 2, 0, 0, "A");
+            Check(rows.Count == 7, $"{rows.Count} rows, not 7");
+        });
+
         yield return ("material edits: a changed fc and modulus win over the rows kept from the file, in SAP2000's .s2k and ETABS's table rows", () =>
         {
             // The live-link thread on Ahmed's SAP2000 model, 2026-12-04: define_material changed E1 but "03b - Concrete Data"

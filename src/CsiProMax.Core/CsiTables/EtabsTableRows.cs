@@ -186,6 +186,30 @@ public static class EtabsTableRows
                     if (x.Number(k) is { } v) s[f] = N(v);
                 if (s.Count > 1) Add(type.Equals("Steel", StringComparison.OrdinalIgnoreCase) ? "Material Properties - Steel Data" : "Material Properties - Rebar Data", s);
             }
+            // A user stress-strain curve: ETABS's .e2k writes each point normalised, the table as typed (tables-b b13 and P0155,
+            // ETABS 23.2, 2026-12-04): steel strain over Fy/E and stress over Fy, concrete strain over fc/E and stress over fc,
+            // and an Other material strain times E with the stress as typed. A rebar or other type has not been seen.
+            var curve = x.Lines.Where(l => l.Count >= 4 && l[0] == "STRAIN" && l[2] == "STRESS").ToList();
+            var e1 = x.Number("E");
+            (double Strain, double Stress)? scale = type.ToUpperInvariant() switch
+            {
+                "STEEL" when x.Number("FY") is { } fy && e1 is { } es && es != 0 => (fy / es, fy),
+                "CONCRETE" when x.Number("FC") is { } fc2 && e1 is { } ec && ec != 0 => (fc2 / ec, fc2),
+                "OTHER" when e1 is { } eo && eo != 0 => (1 / eo, 1),
+                _ => null,
+            };
+            // ETABS's .e2k writes 8 significant digits, so a product of two of its numbers is good to 7: given so rounded
+            // (b13's 0.0019999999 is the 0.002 typed). Numbers written in full (the .edb's) are given in full.
+            var shortWords = curve.All(l => SignificantDigits(l[1]) <= 8 && SignificantDigits(l[3]) <= 8)
+                && new[] { "E", type.Equals("Concrete", StringComparison.OrdinalIgnoreCase) ? "FC" : "FY" }.All(key => x.Get(key) is not { } v || SignificantDigits(v) <= 8);
+            double Typed(double v) => shortWords && v != 0 ? double.Parse(v.ToString("G7", System.Globalization.CultureInfo.InvariantCulture), System.Globalization.CultureInfo.InvariantCulture) : v;
+            if (curve.Count > 0 && scale is { } sc && curve.All(l => E2kText.TryNumber(l[1], out _) && E2kText.TryNumber(l[3], out _)))
+                for (var i = 0; i < curve.Count; i++)
+                {
+                    E2kText.TryNumber(curve[i][1], out var strain); E2kText.TryNumber(curve[i][3], out var stress);
+                    var id = curve[i].Count >= 6 && curve[i][4] == "POINTID" ? E2kText.Unquote(curve[i][5]) : "";
+                    Add("Material Properties - User Stress-Strain Curves", new() { ["Material"] = x.Name, ["Point"] = N(i + 1), ["Strain"] = N(Typed(strain * sc.Strain)), ["Stress"] = N(Typed(stress * sc.Stress)), ["PointID"] = id });
+                }
         }
 
         // ---- frame sections: concrete rectangles, with their modifiers ----
@@ -1104,4 +1128,11 @@ public static class EtabsTableRows
     private static double? Num(Dictionary<string, string> r, string key) => r.TryGetValue(key, out var v) && E2kText.TryNumber(v, out var d) ? d : null;
 
     private static string N(double v) => E2kText.Number(v);
+
+    /// <summary>How many significant digits a number is written with ("1.1603018" 8, "-300" 3, "0" 1).</summary>
+    private static int SignificantDigits(string word)
+    {
+        var mantissa = E2kText.Unquote(word).Split('E', 'e')[0].TrimStart('-', '+').Replace(".", "").TrimStart('0');
+        return Math.Max(1, mantissa.Length);
+    }
 }

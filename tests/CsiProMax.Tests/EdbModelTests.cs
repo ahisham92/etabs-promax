@@ -203,6 +203,33 @@ static class EdbModelTests
             Check(lines.Single(l => l.StartsWith("FRAMESECTION \"I500\"")).EndsWith("SHAPE \"Steel I/Wide Flange\" D 0.5 B 0.2 TF 0.02 TW 0.01 BB 0.25 TFB 0.03"), "the I section's plates, the bottom flange when it differs");
             Check(Has(text, "FRAMESECTION \"Columns\" SHAPE \"Auto Select\" AUTOSELECTDESIGNTYPE \"Steel\"") && Has(text, "AUTOSECTION \"Columns\" \"W14X90\" \"W14X99\""), "the auto select list");
         });
+        yield return ("an .edb's steel with a user stress-strain curve: no strains on its line, its points after it", () =>
+        {
+            // ETABS writes SSTYPE "User" with the acceptance values only, then a STRAIN STRESS POINTID line per point
+            // (A992Fy50 in capture b13-sscurves, Ahmed's PC 2026-12-04); a simple curve keeps its strains.
+            Value Steel(string name, int curve)
+            {
+                var steel = Blank("MaterialPropertySteel", 4, ("Fy", Dbl(345)), ("Fu", Dbl(450)), ("Fye", Dbl(380)), ("Fue", Dbl(495)),
+                    ("Acceptance", Blank("MaterialAcceptanceCriteria", 2)));
+                steel.Items![4] = Int(curve); steel.Items[5] = Int(1);
+                steel.Items[7] = Dbl(0.015); steel.Items[8] = Dbl(0.11); steel.Items[9] = Dbl(0.17); steel.Items[10] = Dbl(-0.1);
+                var points = Blank("StressStrainCurve", 7, ("Strain", List(Dbl(-11.6), Dbl(0), Dbl(11.6))), ("Stress", List(Dbl(-1.16), Dbl(0), Dbl(1.16))));
+                points.Items![3] = List(Int(0), Int(1), Int(0));
+                var temperature = Blank("MaterialTemperature", 4, ("E", List(Dbl(200000))), ("G", List(Dbl(76923))), ("U", List(Dbl(0.3))), ("A", List(Dbl(1.17E-05))));
+                return Blank("MaterialProperty", 3, ("Name", Txt(name)), ("Type", Int(1)), ("WeightPerVolume", Dbl(76.97)),
+                    ("Temperatures", List(temperature)), ("Steel", steel), ("SSCurve2", points));
+            }
+            var s1 = Section(36, (1, Rec("ProjectStartup", 1, 8, (1, Int(6)), (2, Int(4)), (3, Int(2)))), (2, Rec("ProjectInformation", 1, 4, (0, Txt("", "Title1")), (1, Txt("", "Title2")))),
+                (7, Rec("DimensionData", 1, 2, (1, Dbl(0.001)))), (31, Rec("LLRFPreferences", 1, 12, (2, Int(3)), (11, Int(1)))));
+            var text = EdbModel.E2k("ETABS", "23.2.0", s1, Section(14, (0, List(Steel("UserSteel", 0), Steel("SimpleSteel", 1)))), Section(1), Section(12), List(), Section(1)); // ETABS itself
+            var user = text.Split('\n').Select(l => System.Text.RegularExpressions.Regex.Replace(l.Trim(), @"\s+", " ")).Where(l => l.StartsWith("MATERIAL \"UserSteel\"")).ToList();
+            Check(user.Any(l => l.StartsWith("MATERIAL \"UserSteel\" HYSTYPE \"Kinematic\" SSTYPE \"User\"") && !l.Contains("STRAINAT") && !l.Contains("FINALSLOPE")), "the user curve's line has no strains");
+            Check(Has(text, "MATERIAL \"UserSteel\" STRAIN -11.6 STRESS -1.16") && Has(text, "MATERIAL \"UserSteel\" STRAIN 0 STRESS 0 POINTID \"A\"")
+                && Has(text, "MATERIAL \"UserSteel\" STRAIN 11.6 STRESS 1.16"), "its points, the origin marked A");
+            var simple = text.Split('\n').Select(l => System.Text.RegularExpressions.Regex.Replace(l.Trim(), @"\s+", " ")).Where(l => l.StartsWith("MATERIAL \"SimpleSteel\"")).ToList();
+            Check(simple.Any(l => l.Contains("SSTYPE \"Simple\" STRAINATHARDENING 0.015 STRAINATMAXSTRESS 0.11 STRAINATRUPTURE 0.17 FINALSLOPE -0.1"))
+                && !simple.Any(l => l.Contains(" STRAIN ")), "a simple curve keeps its strains and has no points");
+        });
         yield return ("an .edb's load records give the program's own text lines (patterns, sets, mass, cases, combinations)", () =>
         {
             var text = Text();
@@ -381,6 +408,25 @@ static class EdbModelTests
             var noEcc = Rec("AutoSeismicLoad", 10, 230, (1, Int(9)), (4, Int(2)), (8, Int(1)), (20, Int(1)), (22, Int(2)), (27, Dbl(0.05)), (219, Dbl(0.037)), (220, Dbl(1.6)));
             Check(Has(Objects(seismic: noEcc), "SEISMIC \"EQ\" \"User Coefficient\" DIR \"X\" TOPSTORY \"Story1\" BOTTOMSTORY \"Base\" SHEARCOEFF 0.037 HEIGHTEXPONENT 1.6"), "no ECC without an eccentric direction (b12)");
 
+            // The other codes from b13-autocodes (2026-12-04): a code's word list, an option by its place, an unseen one refused.
+            var nbcc = Rec("AutoSeismicLoad", 10, 265, (1, Int(26)), (4, Int(2)), (10, Int(1)), (15, Int(3)), (18, Dbl(0.51)), (20, Int(1)), (22, Int(2)), (27, Dbl(0.058)),
+                (242, Int(4)), (243, Int(1)), (244, Dbl(0.511)), (245, Dbl(1.18)), (246, Dbl(0.683)), (247, Dbl(0.343)), (248, Dbl(0.183)), (250, Dbl(0.026)), (251, Dbl(0.0093)),
+                (259, Dbl(5.05)), (260, Dbl(1.53)), (261, Dbl(1.25)), (262, Dbl(1.26)));
+            Check(Has(Objects(seismic: nbcc), "SEISMIC \"EQ\" \"NBCC 2015\" DIR \"X+ECC\" ECC 0.058 TOPSTORY \"Story1\" BOTTOMSTORY \"Base\" PERIODTYPE \"USER\" USERT 0.51 " +
+                "STRUCTURETYPE \"CMF\" Rd 5.05 Ro 1.53 IE 1.25 Mv 1.26 SITECLASS \"D\" PGA 0.511 S02 1.18 S05 0.683 S1 0.343 S2 0.183 S5 0.026 S10 0.0093"), "NBCC 2015 as b13-1 writes it");
+            var as1170 = Rec("AutoSeismicLoad", 10, 265, (1, Int(16)), (4, Int(2)), (10, Int(1)), (15, Int(3)), (18, Dbl(0.502)), (20, Int(1)), (22, Int(2)), (27, Dbl(0.052)),
+                (175, Int(4)), (176, Dbl(1.32)), (177, Dbl(0.091)), (178, Dbl(0.771)), (179, Dbl(2.01)));
+            Check(Has(Objects(seismic: as1170), "SEISMIC \"EQ\" \"AS 1170 2007\" DIR \"X+ECC\" ECC 0.052 TOPSTORY \"Story1\" BOTTOMSTORY \"Base\" PERIODTYPE \"USER\" USERT 0.502 " +
+                "SITECLASS D KP 1.32 Z 0.091 SP 0.771 MU 2.01"), "AS 1170 2007's site class unquoted, as ETABS writes it");
+            var chinese = Rec("AutoSeismicLoad", 10, 265, (1, Int(8)), (4, Int(2)), (8, Int(1)), (15, Int(3)), (18, Dbl(0.601)), (20, Int(1)), (22, Int(2)),
+                (68, Dbl(0.161)), (69, Int(5)), (70, Dbl(0.057)), (71, Dbl(0.402)), (72, Dbl(1)), (73, Dbl(1.09)));
+            Check(Has(Objects(seismic: chinese), "SEISMIC \"EQ\" \"Chinese 2010\" DIR \"X\" TOPSTORY \"Story1\" BOTTOMSTORY \"Base\" PERIODTYPE \"USER\" USERT1 0.601 " +
+                "ALPHAMAX 0.161 SI \"8 (0.30g)\" DAMPRATIO 0.057 TG 0.402 PTDF 1 ENHANCEFAC 1.09"), "Chinese 2010 with its intensity");
+            chinese.Items![69] = Int(2);
+            Check(!Objects(seismic: chinese).Contains("SEISMIC"), "an intensity not seen writes no line");
+            nbcc.Items![15] = Int(2);
+            Check(!Objects(seismic: nbcc).Contains("SEISMIC"), "a period type not seen for the code writes no line");
+
             var exposure = Rec("WindExposure", 1, 2, (0, Int(1)), (1, List(Rec("WindExposureSet", 1, 10, (0, Dbl(90))))));
             var a710 = Rec("AutoWindLoad", 11, 113, (1, Int(18)), (4, Int(3)), (11, Int(1)), (13, Int(2)), (19, Int(1)), (20, Dbl(0.75)), (21, Dbl(0.45)), (27, exposure),
                 (36, Int(1)), (40, Dbl(91)), (41, Int(1)), (44, Dbl(1.07)), (45, Dbl(0.88)), (46, Dbl(0.83)), (48, Int(2)), (49, Dbl(0.12)), (50, Dbl(0.17)));
@@ -401,6 +447,22 @@ static class EdbModelTests
                 (87, Dbl(1.2)), (88, Dbl(31)), (89, Int(3)), (90, Dbl(1.15)), (91, Dbl(0.9)), (92, Dbl(0.95)));
             Check(Has(Objects(wind: ec1), "WIND \"W\" \"EUROCODE1 2005\" EXPOSUREFROM \"DIAPHRAGMS\" WINDWARDCP 0.7 LEEWARDCP 0.4 TOPSTORY \"Story1\" BOTTOMSTORY \"Base\" " +
                 "VB 31 TERRAIN \"III\" ORO 1.15 K11 0.9 CSCD 0.95 RHO 1.2"), "Eurocode 1 terrain III");
+            // Wind codes from b13-4 and b13-5: Cp always for NBCC, Chinese 2010's own words before the stories and its
+            // options in the two halves of field 60, a code with exposure from the areas refused.
+            var nbccW = Rec("AutoWindLoad", 11, 113, (1, Int(24)), (4, Int(3)), (11, Int(1)), (13, Int(2)), (19, Int(1)), (20, Dbl(0.806)), (21, Dbl(0.506)), (27, exposure),
+                (29, Dbl(1.09)), (30, Dbl(0.703)), (31, Dbl(2.03)), (32, Int(2)), (35, Dbl(1.08)), (48, Int(2)), (49, Dbl(0.151)), (50, Dbl(0.152)));
+            text = Objects(wind: nbccW);
+            Check(Has(text, "WIND \"W\" \"NBCC 2015\" EXPOSUREFROM \"DIAPHRAGMS\" WINDWARDCP 0.806 LEEWARDCP 0.506 TOPSTORY \"Story1\" BOTTOMSTORY \"Base\" " +
+                "VELOCITYPRESSURE 0.703 CG 2.03 CT 1.08 IW 1.09 TERRAINTYPE \"ROUGH\" CASE 2 E1 0.151 E2 0.152") && Has(text, "WINDEXPOSURE \"W\" \"SET\" \"1\" ANGLE 90"), "NBCC 2015 wind as b13-5 writes it");
+            var options = new byte[8]; BitConverter.GetBytes(1).CopyTo(options, 4);
+            var chineseW = Rec("AutoWindLoad", 11, 113, (1, Int(10)), (4, Int(3)), (11, Int(1)), (13, Int(2)), (19, Int(1)), (27, exposure),
+                (55, Dbl(0.451)), (56, Dbl(0.001)), (57, Dbl(1.36)), (58, Int(3)), (59, Dbl(0.051)), (60, new Value { Kind = Kind.Double, Bytes = options }), (61, Dbl(0.602)),
+                (68, Dbl(12001)), (69, Int(1)), (72, Dbl(0.701)), (73, Dbl(0.101)), (74, Int(1)), (76, Dbl(0.601)));
+            Check(Has(Objects(wind: chineseW), "WIND \"W\" \"Chinese 2010\" EXPOSUREFROM \"DIAPHRAGMS\" BLDGWIDTH 0.001 SHAPECOEFUS 1.36 TOPSTORY \"Story1\" BOTTOMSTORY \"Base\" " +
+                "BLDGDEPTH 12001 CONSIDERACROSSWIND \"Yes\" RATIOB 0.101 LATERALPERIOD 0.701 CONSIDERTORSIONWIND \"Yes\" TORSIONPERIOD 0.601 BASICPRES 0.451 GRNDROUGH \"C\" " +
+                "PHIZOPT \"MODAL ANALYSIS\" T1OPT \"USER\" DAMPRATIO 0.051 USERT1 0.602"), "Chinese 2010 wind with a user T1");
+            nbccW.Items![19] = Int(2);
+            Check(!Objects(wind: nbccW).Contains("WIND \""), "exposure from the areas, not captured for these codes, writes no line");
             Check(EdbModel.Reads("LOAD PATTERNS", "SEISMIC \"EQ\" \"ASCE 7-10\"") && EdbModel.Reads("LOAD PATTERNS", "WINDEXPOSURE \"W\" \"SET\" \"1\" ANGLE 0"), "the lines are compared");
         });
 

@@ -180,6 +180,7 @@ try
                     "add-wall-panel" => "area " + edits.AddWall([S(1), S(2), S(3), S(4)], S(5)),
                     "release-m3" => Do(() => edits.SetFrameMomentRelease(S(1), S(2))),
                     "add-th-function" => Do(() => edits.AddTimeHistoryFunction(S(1), w.Skip(2).Select(t => t.Split(':')).Select(t => (Number(t[0], w[0]), Number(t.ElementAtOrDefault(1) ?? throw new UserError($"'{args[a]}' needs time:value pairs."), w[0]))).ToList())),
+                    "add-sd-section" => Do(() => edits.AddSdSection(S(1), S(2))),
                     "add-pier-section" => Do(() => edits.AddPierSection(S(1), S(2))),
                     "add-frame-hinge" => Do(() => edits.AddFrameHinge(S(1), D(2), S(3))),
                     "add-hinge-axial-p" => Do(() => edits.AddAxialPHinge(S(1), S(2), w.Skip(3).Take(5).Select(t => t.Split(':')).Select(t => (Number(t[0], w[0]), Number(t.ElementAtOrDefault(1) ?? throw new UserError($"'{args[a]}' needs force:displacement pairs A to E."), w[0]))).ToList(), D(8), D(9), D(10))),
