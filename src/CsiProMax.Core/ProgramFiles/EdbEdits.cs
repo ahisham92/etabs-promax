@@ -20,7 +20,7 @@ namespace CsiProMax.ProgramFiles;
 /// Coordinates, lengths and loads are in the file's own units (millimetres and newtons in the series). An analysed
 /// (locked) model is not handled here: its results are cleared elsewhere first.
 /// </summary>
-public sealed class EdbEdits
+public sealed partial class EdbEdits
 {
     public ProgramModel Model { get; }
     readonly ProgramModel? shapes;
