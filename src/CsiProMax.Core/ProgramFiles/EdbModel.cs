@@ -44,15 +44,14 @@ public static partial class EdbModel
         new Writer(program, version, s1, s2, s5, s6, s7, s8, s3, s4).Write();
 
     /// <summary>Whether a line of the program's own text file under <paramref name="heading"/> is one this version reads
-    /// from the .edb: which objects a group holds (sections 3 and 4), the automatic seismic and wind loads of a pattern
-    /// and how a staged construction case saves results and is solved are not read yet.</summary>
+    /// from the .edb: which objects a group holds (sections 3 and 4) and the automatic seismic and wind loads of a pattern
+    /// are not read yet.</summary>
     public static bool Reads(string heading, string line)
     {
         var words = E2kText.Tokenize(line);
         return heading switch
         {
             "LOAD PATTERNS" => words.Count > 0 && words[0] == "LOADPATTERN",
-            "LOAD CASES" => words.Count < 3 || words[2] is not ("RESULTSSAVEDSTAGED" or "SOLUTIONSCHEME"),
             _ => true,
         };
     }
@@ -633,7 +632,9 @@ public static partial class EdbModel
                 var name = Q(c.Field("Name")!.Text);
                 var type = c.Field("Type")!.Number;
                 var loads = Records(c, 18);
-                var init = I(c, 8) is var ic && ic > 0 ? Q(Name(cases, ic)) : Q("PRESET");
+                // The initial conditions: a case, or -1 for "PRESET" and 0 for "NONE" (a linear static case of an automatic
+                // seismic or wind pattern, tables-a capture 2026-12-04).
+                var init = I(c, 8) is var ic && ic > 0 ? Q(Name(cases, ic)) : Q(ic == 0 ? "NONE" : "PRESET");
                 switch (type)
                 {
                     case 1:
@@ -666,6 +667,7 @@ public static partial class EdbModel
                         Line("LOADCASE", name, "TYPE", Q("Nonlinear Static Staged Construction"), "INITCOND", I(c, 8) > 0 ? init : Q("NONE"),
                             "MASSSOURCE", Q(MassSourceName(Text(c.Field("MassSourceGuid"))) ?? "Previous"));
                         Stages(name, c);
+                        StagedOptions(name, c);
                         break;
                     default:
                         Line("LOADCASE", name, "TYPE", Q("Type" + type), "INITCOND", init);

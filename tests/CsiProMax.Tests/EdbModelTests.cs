@@ -291,6 +291,31 @@ static class EdbModelTests
                 && Has(three, "AUTOMESHOPTIONS MESHTYPE \"RECTANGULAR\" LOCALIZEDFLOORMESHING \"Yes\" FLOORMESHMERGEJOINTS \"Yes\" FLOORMESHMAXSIZE 370 WALLMESHMAXSIZE 430"),
                 "a model from an older version, its texts counted as one byte each");
         });
+        yield return ("an .edb's staged construction case gives how it saves results and is solved", () =>
+        {
+            // Field places learnt from ETABS 23.2's staged capture (pc-captures/etabs-tables-a, tables-a-SC-C, Ahmed 2026-12-04):
+            // SC-B start and end of each stage, SC-C end of each stage solved by events only with steps 210 / 55 / 26.
+            var s1 = Section(36,
+                (1, Rec("ProjectStartup", 1, 8, (1, Int(6)), (2, Int(4)), (3, Int(2)))),
+                (2, Rec("ProjectInformation", 1, 4, (0, Txt("", "Title1")), (1, Txt("", "Title2")))),
+                (7, Rec("DimensionData", 1, 2, (1, Dbl(0.001)))),
+                (31, Rec("LLRFPreferences", 1, 12, (2, Int(3)), (11, Int(1)))));
+            Value Control(long saved, long scheme, long total, long nulls, long events)
+            {
+                var c = Blank("SolutionControl", 6);
+                c.Items![44] = new Value { Kind = Kind.Double, Bytes = BitConverter.GetBytes(saved) };
+                c.Items[48] = new Value { Kind = Kind.Byte, Number = scheme };
+                c.Items[13] = Int(total); c.Items[12] = Int(nulls); c.Items[47] = Int(events);
+                return c;
+            }
+            Value Case(string name, Value control) => Rec("LoadCase", 13, 72, (0, Txt(name, "Name")), (5, Int(3, "Type")), (8, Int(-1)), (18, List()), (20, List()), (29, control));
+            var cases = List(Case("SC-B", Control(2, 1, 200, 50, 24)), Case("SC-C", Control(1, 0, 210, 55, 26)));
+            var text = EdbModel.E2k("ETABS", "23.2.0", s1, Section(14), Section(1), Section(12, (0, List()), (3, cases)), List(List()), Section(1)); // ETABS itself
+            Check(Has(text, "LOADCASE \"SC-B\" RESULTSSAVEDSTAGED \"StartAndEndEachStage\""), "start and end of each stage");
+            Check(Has(text, "LOADCASE \"SC-B\" SOLUTIONSCHEME \"Iterative Events\" MAXTOTALSTEPS 200 MAXNULLSTEPS 50 MAXEVENTSPERSTEP 24"), "the default scheme");
+            Check(Has(text, "LOADCASE \"SC-C\" RESULTSSAVEDSTAGED \"EachStageEnd\""), "end of each stage");
+            Check(Has(text, "LOADCASE \"SC-C\" SOLUTIONSCHEME \"Events Only\" MAXTOTALSTEPS 210 MAXNULLSTEPS 55 MAXEVENTSPERSTEP 26"), "events only with its steps");
+        });
         yield return ("an .edb's numbers are written the same on a German or Arabic Windows", () =>
         {
             var before = CultureInfo.CurrentCulture;
