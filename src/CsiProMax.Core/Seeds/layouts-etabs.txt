@@ -79,3 +79,77 @@ Function@13: s:Guid s:Name b i:FuncType i d*3 i:FreqUnit d:DampRatio i*2 d*51 i 
 Function@11: s:Guid s:Name b i:FuncType i d*3 i:FreqUnit d:DampRatio i*2 d*51 i d i*4 d*15 i b d*12 i b*2 d*3 i d*47 i b i:NPoints L(o) o
 TimeValuePair@2: d:Time d:Value
 THSCALING@3: i i i d*5 b b i d*5 i d*32
+
+# Sections 8 to 11: design preferences, piers, wall sections, window state, connection settings, the log of saves
+SteelPreferences@15: s:Guid s:Code i*5 d i*2 d:ImportanceFactor d:SystemRho d:SystemSDS d:SystemR d:Omega0 d:SystemCd d*3 i*2 d*2 i d*2 i*7 d:PhiB d:PhiC d:PhiTY d:PhiTF d:PhiV d:PhiVRolledI d:PhiTorsion d*7 i*3 d:Beta d:BetaOmega d*17 i*2 d*5 i d*13 i d*20 i*4 d*3 i*2 d*4 i*4 d i*6 d:DLDeflectionLimit d:SLDeflectionLimit d:LLDeflectionLimit d:TLDeflectionLimit d:TLMCDeflectionLimit d*5 i d*5 i d:PatternLLF i:MaxIteration d:SRLimit i*2
+SteelPreferences@14: s*2 i*5 d i*2 d*9 i*2 d*2 i d*2 i*7 d*14 i*3 d*19 i*2 d*5 i d*13 i d*20 i*4 d*3 i*2 d*4 i*4 d i*6 d*10 i d*5 i d i d i
+SteelPreferences@13: s*2 i*5 d i*2 d*9 i*2 d*2 i d*2 i*7 d*14 i*3 d*19 i*2 d*5 i d*13 i d*16 i*4 d*3 i*2 d*4 i*4 d i*6 d*10 i d*5 i d i d i b
+SteelJoistPreferences@4: s*2 i b d*2 b*3
+SteelJoistPreferences@1: s*2 i b*3
+ConcretePreferences@18: s:Code i i i i:NumInterCurves i:NumInterPoints d d i*5 d*8 d:SDS i d:Omega0 d:PhiTensionCtrl d:PhiCompressionCtrlTied d:PhiCompressionCtrlSpiral d:PhiShearTorsion d:PhiShearSeismic d:PhiShearJoint d*23 i*4 d*8 i d*3 i*2 d*33 i*2 d*2 i*3 d*3 i*5 d i d*2 i*2 d*17 i*2 b*3
+ConcretePreferences@15: s i*5 d*2 i*5 d*9 i d*30 i*4 d*8 i*2 d*33 i*2 d*2 i*3 d*3 i*5 d i d*2 i*2 d*17 i*2 b*3
+ConcretePreferences@14: s i*5 d*2 i*5 d*9 i d*30 i*4 d*8 i*2 d*33 i*2 d*2 i*3 d*3 i*5 d i d*2 i*2 d*13 i*2 b*3
+S_RebarSelectionRules@1: s*30 i*14 d*6 s*33 i*16 d*6 s*3 i*3 s*3 d*2 s*3 i*3 s*3 d*2 s*3 d*2 s*3 d*2 s*4 d*2 s*4 d*2 s*3 d*2 i s*3 d*2 i s*4 d*2 s*4 d*2 s d*2 s*2 i d*4 s*4 b d*4 s d s i s i b s d s i d
+CompositePreferences@26: s:Code d:PhiB d:PhiBCNE d:PhiBCNP d:PhiBCPP d:PhiV d d d d i i i d d d d d b:Shored d:MiddleRange d:SRLimit b d i d:MinLongSpacing d:MaxLongSpacing d:MinTransSpacing i:MaxStudsPerRow i i b d:DLLimit d:SLLimit d:LLLimit d:TLLimit d:CreepFactor d:DLCamber d:MinDepthForCamber d:MinWebThickForCamber d:MinSpanForCamber d:CamberIgnore d:CamberElMin d:CamberAbsMax d:CamberRelMax d:CamberInterval b:CamberRoundDown d d d d d d d:VibLL b:ConsiderFreq d:MinFreq b:ConsiderDamp d:InherentDamp i:VibrationCriterion i:OccupancyCategory d:DampingRatio d:P0 d:Q d:WalkingAccelerationLimit i:RhythmicActivity i:AffectedOccupancyCategory d:RhythmicAccelerationLimit d:UpperStepFrequency d:LowerStepFrequency i:NumberFrequencies i:EquipmentCategory d:VibVelocityLimit i:WalkingSpeed d:SensVibFL d:SensVibFU d:SensVibFStep d:SensVibGamma b:OptimizePrice d:SteelPrice d:ConnectorPrice d:CamberPrice d d d d d d b b b b b b d d b*13
+CompositePreferences@25: s d*9 i*3 d*5 b d*3 i b*2 i b d*2 b*2 d i*6 b*2 i*6 b*3 d*9 i b*5 d*6 i b*2 i d i*2 d*4 i*2 d*3 i*2 d i d*4 i b*2 i*4 b*3 d*6 b i*2 b*2 i*6
+CompositePreferences@19: s d*9 i*4 d*6 b d*3 i b*2 i*7 b i*8 b*3 i*4 b*3 d*9 i b*5 d*7 i b*2 i d i*2 d*2 i*2 d*3 i*2 d i d*4 i b*2 i*2 b*3 d*7 b i*2 b*2 i*4 b
+CompositeColumnPreferences@4: s*2 i*4 d i*2 d*6 i*5 d*2 i*4 d*14 i*2 o:Eurocode4
+CompositeColumnPreferences@1: s*2 i*4 d i*2 d*6 i*5 d*2 i*4 d*14 i*3 d i d
+S_CompositeColumnPreferencesEurocode4@1: i*4 d*2 i d*8 i d i d*7
+WallPier@3: s:Guid s:Name b b
+WallSpandrel@3: s:Guid s:Name b b
+WallPreferences@11: s:Guid s:Code i*4 d:ImportanceFactor d:Rho d:SDS d:R d:Omega0 d:Cd d*3 i*4 d*8 i d*4 i d*4 i*2 d*4 i d*18 i*5 d*10 i*2 d*6 i d*24 i d*2 i*3 d*3 i d*2 i*3 d*4 i:NumCurves i:NumPoints d:PTMax d:PCMax d:IPMax d:IPMin d:UFLimit
+WallPreferences@7: s*2 i*4 d*9 i*3 d*8 i d*4 i d*4 i d*4 i d*18 i*5 d*10 i*2 d*6 i d*24 i d*2 i*3 d*3 i d*2 i*4 d*5 i b*2
+WallSection@3: s:Guid b b L(b) i i i i i L(i) L(i) L(d)*7 L(i) L(d) d M(d) L(d) L(d) i i d i i o:Acceptance
+S_WallPierAcceptance@1: i b L(L(d)) b d d d d i
+WallOverwrite@10: s:Name i i:StoryNumber i:PierNumber b i:Colour d*5 i i d d i d d i i i i i d i i d i i i i L(i) L(i) L(d)*12 i L(d)*8 d d d*4 d d d*4 i d d i i d:EdgeSpacing d:ClearCover i d i d d i i i i d d d i i d d d i i L(o:CompositeWallData) i i i d d d d d
+CompositeWallData@2: d*5 b i i d*3
+ChineseSpecialData@4: s i L(i) b i*2 b*3 d i*6 d i*6 b
+ChineseStoryModifyData@2: i*5 L(i) i*5
+ConcreteSlabPreferences@16: s d*3 i d*3 i*2 d*3 i d*7 i*22 d i*6 d*8 i*3 d*16 i d*36 i d*3 i d*2 i*2 d*2 i*2 b*2 i*2 b*3 d*7 i*3 b i*2 b*2
+ConcreteSlabPreferences@13: s d*3 i d*3 i*2 d*3 i d*7 i*22 d i*6 d*3 i*3 d*16 i d*36 i d*3 i d*2 i*2 d*2 i*2 b*2 i*2 b*3 d*7 i*3 b i b*2
+SelectedStoryList@1: i b V2301(d b) b*5
+S_ConcreteShellPreferences@1: s:Code i i i i d:PatternLLF d:UFLimit o:Eurocode2
+S_ConcreteShellPreferencesEurocode2@1: i:Country i:CombosFrom i:ReliabilityClass d:GammaC d:GammaS d:AlphaCC d:AlphaCT i:CrackCondition i:ShearDesignMethod d:CotTheta i i b*6
+Section@8: o:Steel o:SteelJoist o:Concrete o:RebarRules o:Composite o:CompositeColumn b b b L(o:WallPier) L(o:WallSpandrel) b b b o:WallPreferences V2301(o:MasonryWallPreferences o:SteelWallPreferences b b b L(o:WallSection) L(o:WallOverwrite) b b) o:ChineseSpecial o:ChineseStoryModify o:ConcreteSlab o:SelectedStories V2305(o:ConcreteShell)
+Section@9: i:WindowCount L(o) i b (s:TypeGuid i i s:Name i i i s:Guid b i i i b i b)*6 i b b b
+WindowState@10: s:Guid i i i o:Display o:Limits o:Show o:StaticShape o:ModeShape o:MemberForce o:DiaphragmForce o:CrackWidth o:MaxMin o:Energy o:WallDesign o:CompositeDesign o:SteelJoistDesign o:PerformanceCheck o:BeamRebar o:SlabDesign o:DXSettings
+Display@3: i d d d i:PlanAngle i:ElevationAngle i:Aperture i b b i i i L(d)*5 d L(d) i i i b L(d) d*16 d b
+Limits@2: b b d:XMin d:XMax b d:YMin d:YMax b i i i i d
+Show@25: i L(i) b*94 i b*28 i b*6
+Show@24: i L(i) b*93 i b*28 i b*6
+StaticShape@3: i i i i i i i d i i i i i i i b b
+ModeShape@1: i d b b
+MemberForce@9: i*8 d b i*5 b*49 i b*26 i*3 (d b)*3 b L(b)
+MemberForce@8: i*8 d b i*5 b*17 i b*26 i*3 (d b)*3 b L(b)
+DiagphragmForceDisplay@1: i L(b) b b b d b b b d b i i i b b d b b b V2301(b)
+CrackWidth@1: i*7 d i*6 b*5 d*9
+MaxMin@1: i*4 L(i) i*6 L(i)
+Energy@1: i*10 b
+WallDesign@1: i b*9
+CompositeDesign@1: i*3 b*3
+SteelJoistDesign@1: i b*6
+PerformanceCheckDisplay@2: i*4
+BEAMREBAR@1: i b i*3 s d i*4 b*2
+SlabDesign@2: i d b*7 b*21 b d b b b d i s:BarA s:BarB d d b b s s d d d d d b b d i d d b b b*15 d d b*16 d:XMin d:XMax d:YMin d:YMax i i b*24 L(i) b*10 d b b*52 b i i L(o) i b
+ReactionTable@3: i*24
+ReactionTable@2: i*23 b*3
+S_DXSettings@1: b b b b d*4 d d b b b
+Section@10: b b o:AutoDB
+S_AutoDB@2: b*5 o:Model b*20
+AutoDeskModel@13: b*52 s:Program s:ProgramVersion b*362 i s s s s:SteelCode s:DepthOption d d i i &ConnShearMajor &ConnShearMinor &ConnMomentMajor &ConnMomentMinor &ConnFooting &ConnBeamBeam &ConnPlate &ConnPlate &ConnPlate &ConnPlateLast &Components b*27 s:ColumnDesignerJson s:WallDesignerJson s:SteelColumnDesignerJson
+AutoDeskModel@12: b*52 s:Program s:ProgramVersion b*354 &Components b*15 s:ColumnDesignerJson s:WallDesignerJson s:SteelColumnDesignerJson
+Components@0: s:TypeGuid i i s:Guid i b i b i b b b i i i i s:Blank s:Guid
+ConnHead@0: i i s:PrefName s:ConnectionName i s:Member i &BoltPart
+BoltPart@0: s:BoltClass i i s:BoltName N(i s:Key b d:Value) s:WeldElectrode d s:Material s:Guid d d s:ScheduleClass i i i s:ScheduleGuid s:Obj i b d:Pitch N(d:Depth i:Rows d:Spacing)
+ConnBCTail@0: i d d d d i d d d d i d b
+ConnPlateTail@0: i d d d d i d d d d d d b
+ConnShearMajor@0: &ConnHead &ConnBCTail b i i
+ConnShearMinor@0: &ConnHead &ConnBCTail i i
+ConnMomentMajor@0: &ConnHead &ConnBCTail i i
+ConnMomentMinor@0: &ConnHead &ConnBCTail
+ConnFooting@0: &ConnHead i i b s:Grade i s:Concrete i d*13 b d*4 i
+ConnBeamBeam@0: &ConnHead &ConnPlateTail i
+ConnPlate@0: &ConnHead &ConnPlateTail i
+ConnPlateLast@0: &ConnHead &ConnPlateTail
+Section@11: s:SaveLog i:Footer h

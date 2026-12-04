@@ -19,6 +19,10 @@ namespace CsiProMax.ProgramFiles;
 /// <item><c>xN</c> N bytes kept exactly as read, for settings whose meaning is not needed yet. <c>r</c> the bytes up
 /// to the next record of a class these layouts know, kept exactly as read (a few display and import settings whose
 /// length changes in a way not learnt yet); such bytes are never changed, only written back.</item>
+/// <item><c>V2301(...)</c> fields only in files of format 23.01 or newer (the header's file version, 23.01 written
+/// 2301); <c>W2301(...)</c> fields only in older files. A program sometimes adds a field without changing the record's
+/// format number. <c>&amp;Name</c> the fields of the line <c>Name@0:</c> in place, for blocks that repeat inside a record
+/// with no header of their own.</item>
 /// <item><c>(...)</c> groups fields, <c>t*k</c> repeats a field k times, <c>d:Height</c> names a field.</item>
 /// </list>
 /// Text after <c>#</c> is a note. A record whose class and format have no line here is refused with its name: a
@@ -26,7 +30,7 @@ namespace CsiProMax.ProgramFiles;
 /// </summary>
 public sealed class RecordLayouts
 {
-    public enum Kind { Byte, Int16, Int32, Int64, Single, Double, Text, Record, RecordNoFlag, List, ListNoFlag, Table, Present, Raw, RawToRecord, Group }
+    public enum Kind { Byte, Int16, Int32, Int64, Single, Double, Text, Record, RecordNoFlag, List, ListNoFlag, Table, Present, Raw, RawToRecord, Group, Since, Before, Named }
 
     public sealed record Field(Kind Kind, string? Name = null, IReadOnlyList<Field>? Items = null, int Size = 0);
 
@@ -56,7 +60,19 @@ public sealed class RecordLayouts
             if (cls == "Section") result.sections[format] = fields;
             else if (!result.layouts.TryAdd((cls, format), fields)) throw new FormatException($"Layout line {number}: {cls}@{format} is given twice.");
         }
+        foreach (var (key, fields) in result.layouts.Concat(result.sections.Select(kv => new KeyValuePair<(string, int), IReadOnlyList<Field>>(("Section", kv.Key), kv.Value))))
+            foreach (var block in Named(fields))
+                if (!result.layouts.ContainsKey((block, 0))) throw new FormatException($"{key.Item1}@{key.Item2} uses &{block}, but there is no line {block}@0.");
         return result;
+    }
+
+    static IEnumerable<string> Named(IEnumerable<Field> fields)
+    {
+        foreach (var f in fields)
+        {
+            if (f.Kind == Kind.Named) yield return f.Name!;
+            if (f.Items is not null) foreach (var n in Named(f.Items)) yield return n;
+        }
     }
 
     static List<Field> Fields(string spec)
@@ -77,6 +93,12 @@ public sealed class RecordLayouts
             if (char.IsWhiteSpace(c)) { i++; continue; }
             if (c is '(' or ')') { tokens.Add(c.ToString()); i++; continue; }
             if (c is 'L' or 'N' or 'M' or 'Z' && i + 1 < spec.Length && spec[i + 1] == '(') { tokens.Add(spec.Substring(i, 2)); i += 2; continue; }
+            if (c is 'V' or 'W' && i + 1 < spec.Length && char.IsAsciiDigit(spec[i + 1]))
+            {
+                var open = spec.IndexOf('(', i);
+                if (open < 0) throw new FormatException($"'{spec[i..]}' has no '('.");
+                tokens.Add(spec[i..(open + 1)]); i = open + 1; continue;
+            }
             var start = i;
             while (i < spec.Length && !char.IsWhiteSpace(spec[i]) && spec[i] is not ('(' or ')') && !(i > start && spec[i] == '*')) i++;
             tokens.Add(spec[start..i]);
@@ -97,6 +119,22 @@ public sealed class RecordLayouts
                     throw new FormatException($"'{t}' must follow a field and give how many times.");
                 var last = fields[^1];
                 for (var n = 1; n < k; n++) fields.Add(last);
+                continue;
+            }
+            if (t.Length > 2 && t[0] is 'V' or 'W' && t[^1] == '(')
+            {
+                if (!int.TryParse(t.AsSpan(1, t.Length - 2), NumberStyles.None, CultureInfo.InvariantCulture, out var version))
+                    throw new FormatException($"'{t}' must give a file version such as V2301(.");
+                var inner = Sequence(tokens, ref at, ")");
+                if (at >= tokens.Count) throw new FormatException($"'{t}' has no ')'.");
+                at++;
+                fields.Add(new Field(t[0] == 'V' ? Kind.Since : Kind.Before, Items: inner, Size: version));
+                continue;
+            }
+            if (t.StartsWith('&'))
+            {
+                if (t.Length < 2) throw new FormatException("'&' must name a block.");
+                fields.Add(new Field(Kind.Named, t[1..]));
                 continue;
             }
             if (t is "(" or "L(" or "N(" or "M(" or "Z(")

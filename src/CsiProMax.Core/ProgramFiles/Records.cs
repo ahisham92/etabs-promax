@@ -63,8 +63,10 @@ public static class UnknownRecord
     };
 }
 
-/// <summary>Reads a stretch of a program file's model data by the layouts, and writes values back.</summary>
-public sealed class RecordReader(byte[] data, RecordLayouts layouts)
+/// <summary>Reads a stretch of a program file's model data by the layouts, and writes values back. The version is
+/// the file's format version times 100 (ETABS 23.05 is 2305), for the fields a layout reads only from newer or older
+/// files; left out, the newest.</summary>
+public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version = int.MaxValue)
 {
     const int MaxCount = 50_000_000;
 
@@ -158,6 +160,17 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts)
                 output.Add(new Value { Kind = f.Kind, Name = f.Name, Items = fields });
                 return at;
             }
+            case Kind.Since or Kind.Before:
+            {
+                if ((version >= f.Size) != (f.Kind == Kind.Since)) return at;
+                var fields = new List<Value>();
+                foreach (var inner in f.Items!) at = Read(inner, at, fields, end);
+                output.Add(new Value { Kind = Kind.Group, Name = f.Name, Items = fields });
+                return at;
+            }
+            case Kind.Named:
+                foreach (var inner in layouts.Of(f.Name!, 0)!) at = Read(inner, at, output, end);
+                return at;
             case Kind.Group:
             {
                 var fields = new List<Value>();
@@ -276,11 +289,24 @@ public static class RecordCoverage
 {
     public sealed record SectionResult(int Section, int Length, bool Read, bool Same, string? Stopped);
 
+    /// <summary>The file's format version times 100 (ETABS writes it second, "23.05"; SAP2000 20 third, "20.01").</summary>
+    public static int FormatVersion(ProgramFile file)
+    {
+        foreach (var text in new[] { file.Version, file.Version2 })
+        {
+            var parts = text.Split('.');
+            if (parts.Length == 2 && parts[1].Length == 2 && int.TryParse(parts[0], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var major)
+                && int.TryParse(parts[1], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var minor))
+                return major * 100 + minor;
+        }
+        throw new InvalidDataException($"The file's header gives no format version ('{file.Version}', '{file.Version2}').");
+    }
+
     public static IReadOnlyList<SectionResult> Check(ProgramFile file, RecordLayouts layouts)
     {
         if (file.Sections is null) throw new InvalidDataException("This file has no section table; files saved before version 20 are not read by layout yet.");
         var results = new List<SectionResult>();
-        var reader = new RecordReader(file.Data, layouts);
+        var reader = new RecordReader(file.Data, layouts, FormatVersion(file));
         for (var i = 0; i < file.Sections.Length; i++)
         {
             var start = (int)file.Sections[i];
