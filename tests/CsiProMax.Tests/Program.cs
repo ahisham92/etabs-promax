@@ -1006,6 +1006,7 @@ foreach (var (name, body) in PackSpeedTests.All()) Test(name, body);
 foreach (var (name, body) in LargeModelTests.All()) Test(name, body);
 foreach (var (name, body) in EditCarryTests.All()) Test(name, body);
 foreach (var (name, body) in EtabsTableRowsTests.All()) Test(name, body);
+foreach (var (name, body) in EtabsDesignRowsTests.All()) Test(name, body);
 foreach (var (name, body) in OpenFileTests.All()) Test(name, body);
 foreach (var (name, body) in LosslessTests.All()) Test(name, body);
 foreach (var (name, body) in EtabsObjectsTests.All()) Test(name, body);
@@ -1187,6 +1188,8 @@ foreach (var (name, body) in ProgramFileTests.All()) Test(name, body);
 foreach (var (name, body) in EdbEditsTests.All()) Test(name, body);
 foreach (var (name, body) in OlderVersionTests.All()) Test(name, body);
 foreach (var (name, body) in EdbModelTests.All()) Test(name, body);
+foreach (var (name, body) in SdbModelTests.All()) Test(name, body);
+foreach (var (name, body) in SdbEditsTests.All()) Test(name, body);
 
 var failed = 0;
 // ---- SAP2000 ----

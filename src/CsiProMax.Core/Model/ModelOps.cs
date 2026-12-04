@@ -651,7 +651,11 @@ public static class ModelOps
     /// </summary>
     public static int TrimExtend(StructuralModel m, IReadOnlyList<Obj> beams, Obj boundary, bool extend)
     {
-        var b = m.Line(boundary.Label)!; var (b1, b2) = (m.Point(b.PointI)!, m.Point(b.PointJ)!);
+        // The boundary is a beam: a floor or wall named there is refused in words (seed 391899 in core CI, 2026-12-04:
+        // align_joints trim with a floor as the boundary threw a NullReferenceException).
+        var b = boundary.Line ? m.Line(boundary.Label) : null;
+        if (b is null) throw new ArgumentException($"{boundary} is not a beam: the boundary of a trim or an extend is a beam.");
+        var (b1, b2) = (m.Point(b.PointI)!, m.Point(b.PointJ)!);
         var n = 0;
         foreach (var o in beams.Where(o => o.Line && o != boundary))
         {
