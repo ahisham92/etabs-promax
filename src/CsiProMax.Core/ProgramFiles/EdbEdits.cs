@@ -1807,6 +1807,34 @@ public sealed class EdbEdits
 
     const int FReleaseSlot = 2;
 
+    /// <summary>Gives a joint a panel zone with its properties from the column, no link, beams to the other object, axes
+    /// from the column (161 of series 3: joint 22): the program added a panel zone property after the last (PZone2 beside
+    /// the template's PZone1), a copy of one with those options with new GUIDs, and the joint's field 39 names it. Only
+    /// those options are proven, so a model whose last panel zone property has other options is refused.</summary>
+    public string AddPanelZone(string joint)
+    {
+        var record = Find(List(ObjectsSection, JointList, "joints"), JName, joint, "joint", "Joint", 8);
+        if (record.Items![JPanelZone].Number != 0) throw Refused($"joint {joint}, which has a panel zone already");
+        var zones = Model.Section(PropertiesSection).Field("PanelZones")?.Items ?? throw NoTemplate("a panel zone property");
+        var template = zones.LastOrDefault(z => Is(z, "PanelZoneProperty", 7)) ?? throw NoTemplate("a panel zone property of format 7");
+        double[] fromColumn = [0, 1, 1, 0, 3, 0, 0, 2, 0, 0, 0, 0, 0];
+        for (var k = 0; k < fromColumn.Length; k++)
+        {
+            var v = template.Items![2 + k];
+            if ((v.Kind == Kind.Double ? v.Double : v.Number) != fromColumn[k])
+                throw Refused($"panel zone property {template.Field("Name")!.Text}, whose options are not the ones from the column the series used");
+        }
+        var zone = Fresh(template);
+        var name = NextLabel(zones, "PZone");
+        SetText(zone.Field("Name")!, name);
+        zones.Add(zone);
+        record.Items[JPanelZone].Number = zones.Count;
+        Changed();
+        return name;
+    }
+
+    const int JPanelZone = 39;
+
     /// <summary>A frame's open structure wind with ice and a drag coefficient of the user's (138 of series 3: beam 31,
     /// ice 0.01 m, coefficient 1.6). The layouts read the record as b d i b b d, but the ice thickness is the eight bytes
     /// that end on the fourth field's byte (10 mm is 00 00 00 00 00 00 24 40 there), so it is written into those bytes;

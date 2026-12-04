@@ -840,6 +840,24 @@ static class EdbEditsTests
             Refused(() => new EdbEdits(again).SetOpenStructureWind("3", 10, 1.6), "open structure wind record", "a frame without its wind record");
         });
 
+        yield return ("EDB edits (series 3): a joint's panel zone from the column", () =>
+        {
+            var m = Open(Model());
+            var zone = Rec("PanelZoneProperty", 7);
+            var z = zone.Items!;
+            z[0].Number = 1; Txt(z[1], "PZone1"); z[3].Number = 1; z[4].Number = 1; z[6].Number = 3; z[9].Number = 2; Txt(zone.Field("Guid")!, G());
+            m.Section(2).Field("PanelZones")!.Items = [zone];
+            var back = Open(m.Write());
+            var name = new EdbEdits(back).AddPanelZone("2");
+            var again = Open(back.Write());
+            var zones = again.Section(2).Field("PanelZones")!.Items!;
+            Check(name == "PZone2" && zones.Count == 2 && zones[1].Field("Name")!.Text == "PZone2" && zones[1].Field("Guid")!.Text != zones[0].Field("Guid")!.Text, "PZone2 with its own GUID");
+            Check(List(again, 4, 0)[1].Items![39].Number == 2, "joint 2 names panel zone 2");
+            Refused(() => new EdbEdits(again).AddPanelZone("2"), "has a panel zone already", "a second panel zone on a joint");
+            z[9].Number = 1;
+            Refused(() => new EdbEdits(Open(m.Write())).AddPanelZone("2"), "not the ones from the column", "a panel zone property with other options");
+        });
+
         yield return ("EDB edits: a load pattern brings its linear static case, and a line load is added from a file that has one", () =>
         {
             var m = Open(Model());
