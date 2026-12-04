@@ -140,32 +140,45 @@ public sealed class SdbEdits
     }
 
     /// <summary>The fields <see cref="SetField"/> writes: each one changed alone by SAP2000 26.3 in a save of its own
-    /// (sap-vars, 2026-12-04) and written by the Engine to the very same records. A field the reader reads but no save
+    /// (sap-vars and sap-writer, 2026-12-04) and written by the Engine to the very same records. A field the reader reads but no save
     /// has shown is refused, because SAP2000 may keep the value in a second place the reader does not need (a joint's
     /// coordinates are kept four times) or set another field with it (a combination's design flags set the field
     /// before the code to -1, v071 to v075).</summary>
     public static readonly IReadOnlyDictionary<string, string[]> ProvenFields = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
     {
-        // v001-v003, v008-v013
-        ["ANALYSIS OPTIONS"] = ["Solver", "SolverProc", "NumAThreads", "MaxFileSize", "NumDThreads", "NumRThreads", "UseMMFiles", "AllowDiff"],
+        // Table = fields, // the saves (sap-vars vNNN and wNNN, sap-writer xNNN) that proved them
+        ["ACTIVE DEGREES OF FREEDOM"] = ["UY", "RX", "RZ"], // x039
+        ["ANALYSIS OPTIONS"] = ["Solver", "SolverProc", "NumAThreads", "MaxFileSize", "NumDThreads", "NumRThreads", "UseMMFiles", "AllowDiff"], // v001, v002, v003, v008, v009, v010, v011, v012, v013
         ["AREA DESIGN PROCEDURES"] = ["DesignProc"], // v020
+        ["AREA SECTION ASSIGNMENTS"] = ["MatProp"], // v052
         ["AREA SECTION PROPERTIES"] = ["Type"], // v025
         ["AREA SECTION PROPERTY - TIME DEPENDENT"] = ["TypeSize", "UserValSize", "AutoSFSize"], // v026, v026b
-        ["FRAME AUTO MESH ASSIGNMENTS"] = ["AutoMesh", "AtJoints", "AtFrames", "NumSegments", "MaxLength", "MaxDegrees"], // v040-v043
-        ["AREA SECTION ASSIGNMENTS"] = ["MatProp"], // v052
-        ["FRAME SECTION ASSIGNMENTS"] = ["MatProp"], // v053
+        ["AREA SECTION PROPERTY DESIGN PARAMETERS"] = ["RebarMat"], // v021
         ["CASE - MODAL 1 - GENERAL"] = ["ModeType"], // v066
+        ["COMBINATION DEFINITIONS"] = ["ScaleFactor"], // x030
+        ["FRAME AUTO MESH ASSIGNMENTS"] = ["AutoMesh", "AtJoints", "AtFrames", "NumSegments", "MaxLength", "MaxDegrees"], // v040, v041, v042, v043
+        ["FRAME SECTION PROPERTIES 01 - GENERAL"] = ["I2Mod", "I3Mod"], // x020
+        ["FRAME SECTION PROPERTIES 13 - TIME DEPENDENT"] = ["TypeSize", "UserValSize", "AutoSFSize"], // v122, v122b
+        ["LOAD CASE DEFINITIONS"] = ["RunCase", "DesTypeOpt", "DesignType", "DesActOpt", "DesignAct"], // v060, v061, w004
+        ["LOAD PATTERN DEFINITIONS"] = ["SelfWtMult"], // x022
+        ["MATERIAL PROPERTIES 06 - DAMPING PARAMETERS"] = ["ModalRatio"], // x013
         ["OPTIONS - COLORS - DISPLAY"] = ["Selection", "AreaFillTop", "Darkness"], // v221
+        ["PREFERENCES - ALUMINUM DESIGN - AA 2015"] = ["SRatioLimit", "LatFact", "PhiTy", "PhiTr", "PhiC", "PhiBo", "PhiBr", "PhiVo", "PhiVr", "THDesign", "Provision", "OmegaTy", "OmegaTr", "OmegaC", "OmegaBo", "OmegaBr", "OmegaVo", "OmegaVr", "AMethod", "SOMethod", "SRMethod"], // v180, v181, v182, w010, w011, w012
+        ["PREFERENCES - COLD FORMED DESIGN - AISI-16"] = ["SRatioLimit", "LatFact", "PhiTy", "PhiTr", "PhiC", "PhiB", "PhiBPipe", "PhiV", "THDesign", "FrameType", "SOMethod", "Provision", "OmegaTy", "OmegaTr", "OmegaC", "OmegaB", "OmegaBPipe", "OmegaV"], // v190, v191, v192, v193, v194
+        ["PREFERENCES - CONCRETE DESIGN - ACI 318-19"] = ["NumCurves", "NumPoints", "PatLLF", "UFLimit", "Rho", "Sds", "PhiT", "PhiCTied", "PhiCSpiral", "PhiV", "PhiVSeismic", "PhiVJoint", "TanTheta", "THDesign", "SeisCat"], // v170, v171, v176
+        ["PREFERENCES - CONCRETE SHELL DESIGN - EUROCODE 2-2004"] = ["GammaS", "GammaC", "AlphaCC", "AlphaCT", "CotTheta", "Country", "CrackCond", "ShrDesMet"], // v200, v201, v202, v203
+        ["PREFERENCES - STEEL DESIGN - AISC 360-16"] = ["PatLLF", "SRatioLimit", "MaxIter", "ImpFactor", "SystemRho", "SystemSds", "SystemR", "SystemCd", "Omega0", "NLCoeff", "PhiB", "PhiC", "PhiTY", "PhiTF", "PhiV", "PhiVRolledI", "PhiVT", "DLRat", "SDLAndLLRat", "LLRat", "TotalRat", "NetRat", "THDesign", "FrameType", "SDC", "Provision", "OmegaB", "OmegaC", "OmegaTY", "OmegaTF", "OmegaV", "OmegaVRolledI", "OmegaVT", "AMethod", "SOMethod", "SRMethod", "HSSWelding"], // v150, v151, v152, v153, v156, v157, v158, v159, v161
     };
 
     /// <summary>The 0-based row of a table whose field <paramref name="key"/> is <paramref name="value"/>, as the reader
     /// lists it (rows of the same key, as a combination's cases, give the first).</summary>
-    public int FindRow(string table, string key, string value)
+    /// <param name="occurrence">Which of the rows with that value, from 0 (a combination's second case is occurrence 1).</param>
+    public int FindRow(string table, string key, string value, int occurrence = 0)
     {
         var rows = CsiTables.CsiTableText.Parse(Tables().Text).GetValueOrDefault(table.ToUpperInvariant())
             ?? throw Refused($"the table {table}: it is not read from the file yet");
         for (var i = 0; i < rows.Count; i++)
-            if (rows[i].TryGetValue(key, out var v) && v == value) return i;
+            if (rows[i].TryGetValue(key, out var v) && v == value && occurrence-- == 0) return i;
         throw new InvalidDataException($"{table} has no row with {key} = {value}.");
     }
 

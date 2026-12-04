@@ -607,10 +607,10 @@ static class SdbEditsTests
             ProgramModel Var(string id) => ProgramModel.Open(Path.Combine(dir, id + ".sdb"));
             static bool Noise(string line) => System.Text.RegularExpressions.Regex.IsMatch(line, @"^(Materials\[3\]\.(Guid|Notes|Color) |SolidProperties\[0\]\.(1|Color) )");
             var failures = new List<string>();
-            void Same(string id, Action<SdbEdits, ProgramModel> edit, ProgramModel? shapes = null)
+            void Same(string id, Action<SdbEdits, ProgramModel> edit, ProgramModel? shapes = null, string? folder = null)
             {
                 var m = Var("v005");
-                var sap = Var(id);
+                var sap = ProgramModel.Open(Path.Combine(folder ?? dir, id + ".sdb"));
                 try { edit(new SdbEdits(m, shapes), sap); }
                 catch (InvalidDataException ex) { failures.Add($"{id}: refused: {ex.Message}"); return; }
                 var diff = Differences(Flatten(sap.Section(1)).Where(l => !Noise(l)).ToList(), Flatten(Open(m.Write()).Section(1)).Where(l => !Noise(l)).ToList());
@@ -638,11 +638,16 @@ static class SdbEditsTests
             // Single fields: the values SAP2000's own text file of each save changed, written by SetField into the row
             // with the same first value (the reader's row order is not always SAP2000's).
             var was = CsiProMax.CsiTables.CsiTableText.Parse(File.ReadAllText(Path.Combine(dir, "v005.$2k")));
-            foreach (var id in new[] { "v001", "v002", "v003", "v008", "v009", "v010", "v011", "v012", "v013", "v020", "v025", "v026", "v026b",
-                "v040", "v041", "v042", "v043", "v052", "v053", "v066", "v221" })
+            var writer = Environment.GetEnvironmentVariable("CPM_SAP_WRITER");
+            var singles = new List<(string Folder, string Id)>();
+            foreach (var id in new[] { "v001", "v002", "v003", "v008", "v009", "v010", "v011", "v012", "v013", "v020", "v021", "v025", "v026", "v026b", "v040", "v041", "v042", "v043", "v052", "v060", "v061", "v066", "v122", "v122b", "v150", "v151", "v152", "v153", "v156", "v157", "v158", "v159", "v161", "v170", "v171", "v176", "v180", "v181", "v182", "v190", "v191", "v192", "v193", "v194", "v200", "v201", "v202", "v203", "v221" })
+                singles.Add((dir, id));
+            if (!string.IsNullOrEmpty(writer) && Directory.Exists(writer))
+                foreach (var id in new[] { "x013", "x020", "x022", "x030", "x039" }) singles.Add((writer, id));
+            foreach (var (folder, id) in singles)
                 Same(id, (e, _) =>
                 {
-                    var now = CsiProMax.CsiTables.CsiTableText.Parse(File.ReadAllText(Path.Combine(dir, id + ".$2k")));
+                    var now = CsiProMax.CsiTables.CsiTableText.Parse(File.ReadAllText(Path.Combine(folder, id + ".$2k")));
                     foreach (var (table, rows) in now)
                     {
                         if (table == "PROGRAM CONTROL" || !SdbEdits.ProvenFields.ContainsKey(table)) continue;
@@ -650,11 +655,14 @@ static class SdbEditsTests
                             foreach (var (field, value) in rows[i])
                             {
                                 if (was[table][i].GetValueOrDefault(field) == value) continue;
+                                // The row with the same first value as before (the reader's order is not always SAP2000's).
                                 var key = rows[i].Keys.First();
-                                e.SetField(table, e.FindRow(table, key, rows[i][key]), field, value);
+                                var before = was[table][i][key];
+                                var row = rows.Count == 1 ? 0 : e.FindRow(table, key, before, was[table].Take(i).Count(r => r.GetValueOrDefault(key) == before));
+                                e.SetField(table, row, field, value);
                             }
                     }
-                });
+                }, folder: folder);
             Check(failures.Count == 0, string.Join("\n", failures));
         });
     }
