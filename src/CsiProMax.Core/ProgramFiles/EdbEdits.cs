@@ -699,18 +699,31 @@ public sealed partial class EdbEdits
         var cases = List(LoadsSection, LoadCaseList, "load cases");
         Unique(patterns, 0, name, "load pattern");
         Unique(cases, 0, name, "load case");
-        var template = patterns.LastOrDefault(p => Is(p, "LoadPattern", 4) && p.Field("Type")!.Number == type)
-            ?? throw NoTemplate($"a load pattern of type {type}");
-        var templateIndex = patterns.IndexOf(template) + 1;
-        var caseTemplate = cases.LastOrDefault(c => Is(c, "LoadCase", 13) && c.Field("Type")!.Number == 1 && c.Field("NLoads")!.Number == 1
-            && c.Items![18].Items is [{ Class: "LoadAssignment" } load] && load.Field("LoadType")!.Number == 1 && load.Field("LoadName")!.Number == templateIndex)
-            ?? throw NoTemplate($"the linear static case of load pattern {template.Field("Name")!.Text}");
+        // A pattern of a type the model has none of is a copy of one added later, with the type set: ETABS 23.2's own
+        // first seismic pattern (401 of series 4) was LL2's records but for the type and the case's kind.
+        // The pattern copied is one with a linear static case of its own: generated patterns (EQX(1/2) on A36-Part4) have none.
+        Value? CaseOf(Value p)
+        {
+            var at = patterns.IndexOf(p) + 1;
+            return cases.LastOrDefault(c => Is(c, "LoadCase", 13) && c.Field("Type")!.Number == 1 && c.Field("NLoads")!.Number == 1
+                && c.Items![18].Items is [{ Class: "LoadAssignment" } load] && load.Field("LoadType")!.Number == 1 && load.Field("LoadName")!.Number == at);
+        }
+        var candidates = patterns.Where(p => Is(p, "LoadPattern", 4) && p.Field("Type")!.Number == type).ToList();
+        if (candidates.Count == 0 && type is SeismicPatternType or WindPatternType)
+            candidates = patterns.Where(p => Is(p, "LoadPattern", 4) && p.Items![20].Number == 0 && p.Field("Type")!.Number == LivePatternType).ToList();
+        if (candidates.Count == 0) throw NoTemplate($"a load pattern of type {type}");
+        var template = Enumerable.Reverse(candidates).FirstOrDefault(p => CaseOf(p) is not null)
+            ?? throw NoTemplate($"the linear static case of load pattern {candidates[^1].Field("Name")!.Text}");
+        var caseTemplate = CaseOf(template)!;
         if (caseTemplate.Field("CaseIndex")!.Number != cases.IndexOf(caseTemplate)) throw NoTemplate("a load case whose index is its place in the list");
 
         var pattern = Fresh(template);
         SetText(pattern.Items![0], name);
         SetDouble(pattern.Field("SelfWeight")!, selfWeight);
         pattern.Items[20].Number = 0; // 1 on the program's own Dead and Live, 0 on a pattern added later (the series)
+        // A new pattern has no automatic load of its own, even when the one copied has (401 of series 4: EQX added with none).
+        foreach (var f in new[] { "AutoSeismic", "AutoWind", "NUserLateral" }) if (pattern.Field(f) is { } auto) auto.Number = 0;
+        if (pattern.Items.Count > 19 && pattern.Items[19].Kind is Kind.List) pattern.Items[19].Items = null;
         patterns.Add(pattern);
 
         var loadCase = Fresh(caseTemplate);
@@ -720,6 +733,11 @@ public sealed partial class EdbEdits
         c[8].Number = 0;  // -1 on the program's own cases, 0 on one added later (the series)
         c[61].Number = 0; // 4 on the program's own linear cases, 0 on one added later (the series)
         c[18].Items![0].Field("LoadName")!.Number = patterns.Count;
+        pattern.Field("Type")!.Number = type;
+        if (c[46].Field("CaseKind") is { } kind) kind.Number = type;
+        // A new case has never run, even when the one copied has (401: RunState and fields 53, 54 at 0).
+        loadCase.Field("RunState")!.Number = 0;
+        c[53].Number = 0; c[54].Number = 0;
         loadCase.Field("CaseIndex")!.Number = cases.Count;
         cases.Add(loadCase);
     }
@@ -1743,6 +1761,27 @@ public sealed partial class EdbEdits
             if (corners.Select(c => z[c - 1] - Old(c)).Distinct().Count() > 1) throw Refused($"area {shell.Items[SName].Text}, which spans the story");
         }
 
+        // An automatic wind load keeps its top story's elevation (field 17); ETABS 23.2 moved it with the story (404 to
+        // 405 of series 4: 6500 to 7000 when Story2 went from 3.5 m to 4 m).
+        var moved = stories.Take(number).Select(s => s.Field("Elevation")!.Double).ToHashSet();
+        var winds = Model.Section(LoadsSection).Items is { Count: > AutoWindList } loads ? loads[AutoWindList].Items ?? [] : [];
+        foreach (var w in winds)
+            if (w.Items is { Count: > WTopElevation } wf && wf[WTopElevation].Kind == Kind.Double && moved.Contains(wf[WTopElevation].Double))
+                SetDouble(wf[WTopElevation], wf[WTopElevation].Double + delta);
+        // A design strip's stations and their cuts keep the story's elevation too; ETABS 23.2 moved them with it (404 to 405).
+        foreach (var segment in Model.Section(ObjectsSection).All("S_StripSegment"))
+            foreach (var k in new[] { 12, 13 })
+                if (segment.Items is { } gf && gf.Count > k && gf[k].Kind == Kind.Double && moved.Contains(gf[k].Double)) SetDouble(gf[k], gf[k].Double + delta);
+        // The slab design settings of each window get field 110 set when a story moves (404 to 405).
+        foreach (var slab in Enumerable.Range(1, Model.SectionCount).SelectMany(n => Model.Section(n).All("SlabDesign")))
+            if (slab.Format == 2 && slab.Items is { Count: > SlabStoryMoved } sd && sd[SlabStoryMoved].Kind is Kind.Byte or Kind.Int32) sd[SlabStoryMoved].Number = 1;
+        foreach (var station in Model.Section(ObjectsSection).All("S_StripStation"))
+        {
+            if (station.Field("Z") is { Kind: Kind.Double } sz && moved.Contains(sz.Double)) SetDouble(sz, sz.Double + delta);
+            foreach (var cut in station.All("S_StripStationCutDesign"))
+                foreach (var k in new[] { 2, 5 })
+                    if (cut.Items is { } cf && cf.Count > k && cf[k].Kind == Kind.Double && moved.Contains(cf[k].Double)) SetDouble(cf[k], cf[k].Double + delta);
+        }
         foreach (var s in stories.Take(number)) SetDouble(s.Field("Elevation")!, s.Field("Elevation")!.Double + delta);
         SetDouble(record.Field("Height")!, height);
         for (var i = 0; i < joints.Count; i++) if (Moves(joints[i])) SetDouble(joints[i].Items![JZ], z[i]);
@@ -1805,6 +1844,8 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    const int LivePatternType = 3;
+    const int WTopElevation = 17, SlabStoryMoved = 110, SeismicTopStory = 20, SeismicBottomStory = 22;
     const int AutoSeismicList = 6, AutoWindList = 7, SeismicPatternType = 5, WindPatternType = 6;
 
     /// <summary>The code numbers the file stores, as ETABS 23.2 saved them (168b to 171b of series 3, 2026-12-04). Only
@@ -1828,11 +1869,31 @@ public sealed partial class EdbEdits
         if (target.Field("Type")?.Number != (wind ? WindPatternType : SeismicPatternType))
             throw Refused($"an automatic {(wind ? "wind" : "seismic")} load on {pattern}, which is not a {(wind ? "wind" : "seismic")} pattern");
         if (target.Field(field)!.Number != 0) throw Refused($"a second automatic load on {pattern}");
-        var source = patterns.FirstOrDefault(p => p.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no load pattern {like}.");
-        var records = List(LoadsSection, wind ? AutoWindList : AutoSeismicList, wind ? "automatic wind loads" : "automatic seismic loads");
-        var at = (int)source.Field(field)!.Number;
-        if (at < 1 || at > records.Count) throw NoTemplate($"the automatic load of {like}");
-        var record = Fresh(records[at - 1]);
+        var lists = Model.Section(LoadsSection).Items!;
+        var listAt = wind ? AutoWindList : AutoSeismicList;
+        if (lists.Count <= listAt || lists[listAt].Kind is not (Kind.List or Kind.ListNoFlag)) throw new InvalidDataException($"Section {LoadsSection} has no list of automatic loads where the program keeps it.");
+        var records = lists[listAt].Items ??= [];
+        Value record;
+        if (like is "" or "-")
+        {
+            // The first one in a model: the record ETABS 23.2 made for a new pattern with every default (402 of series 4, the
+            // same on 168b, a model of other stories), with the model's own top story and base (A36-Part4, b12: fields 20 and 22).
+            if (wind) throw Refused("a first automatic wind load in a model: its exposure widths come from the model, so copy one from another wind pattern for now");
+            if (records.FirstOrDefault(r => !Is(r, "AutoSeismicLoad", 10)) is { } older)
+                throw Refused($"a new automatic seismic load beside ones of format {older.Format}; the program's own save of this file turns them to format 10 first");
+            record = Seeded("AutoSeismicLoad", 10);
+            // The base is the last story with a name: a file first made in ETABS 19.1 keeps an empty one after it (A36-Part4).
+            var stories = Stories();
+            record.Items![SeismicTopStory].Number = 1;
+            record.Items[SeismicBottomStory].Number = stories.FindLastIndex(st => st.Field("Name") is { } n && n.Text != "~NothingString~") + 1;
+        }
+        else
+        {
+            var source = patterns.FirstOrDefault(p => p.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no load pattern {like}.");
+            var at = (int)source.Field(field)!.Number;
+            if (at < 1 || at > records.Count) throw NoTemplate($"the automatic load of {like}");
+            record = Fresh(records[at - 1]);
+        }
         record.Field("Code")!.Number = number;
         record.Field("LoadPattern")!.Number = PatternIndex(pattern);
         records.Add(record);
@@ -1879,6 +1940,38 @@ public sealed partial class EdbEdits
     }
 
     const int TimeHistoryType = 2, FPairs = 161;
+
+    const int SpectrumType = 1, FSpectrumCode = 4, UserSpectrum = 1;
+
+    /// <summary>Response spectrum codes by the number the file stores, as ETABS 23.2 saved them (172, 173 of series 3).</summary>
+    static readonly Dictionary<string, int> SpectrumCodes = new(StringComparer.OrdinalIgnoreCase) { ["ASCE 7-10"] = 18, ["Eurocode 8 2004"] = 15 };
+
+    /// <summary>Adds a response spectrum function of a code, its settings copied from another response spectrum function
+    /// (Ahmed 2026-12-04: the writer keeps the definition, the program works the curve out). ETABS 23.2's own save of a
+    /// Eurocode 8 2004 function (173 of series 3) was the user function RS1's record with the code number set and no
+    /// points of its own. ASCE 7-10 takes Ss and S1 from the site's latitude and longitude, which the program looks up, so
+    /// an ASCE 7-10 function is copied only from another ASCE 7-10 function, whose site and values it keeps.</summary>
+    public void AddResponseSpectrumFunction(string name, string code, string like)
+    {
+        if (!SpectrumCodes.TryGetValue(code, out var number))
+            throw Refused($"the response spectrum code {code}: only {string.Join(", ", SpectrumCodes.Keys)} are known from the program's own files so far");
+        var functions = Model.Section(LoadsSection).Items![FunctionList].Items ?? throw NoTemplate("the function list");
+        if (functions.Any(f => f.Field("Name")?.Text == name)) throw Refused($"a second function named {name}");
+        var source = functions.FirstOrDefault(f => f.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no function {like}.");
+        if (!Is(source, "Function", 13) || source.Field("FuncType")!.Number != SpectrumType) throw Refused($"copying {like}, which is not a response spectrum function of format 13");
+        var from = source.Items![FSpectrumCode].Number;
+        if (number == SpectrumCodes["ASCE 7-10"] && from != number) throw Refused($"an ASCE 7-10 function from {like}: its Ss and S1 come from the site the program looks up, so copy another ASCE 7-10 function");
+        if (from != UserSpectrum && from != number) throw Refused($"a {code} function from {like}, which is of another code");
+        var function = Fresh(source);
+        SetText(function.Field("Name")!, name);
+        function.Items![FSpectrumCode].Number = number;
+        function.Field("NPoints")!.Number = 0;
+        function.Items[FPairs].Items = null;
+        functions.Add(function);
+        Changed();
+    }
+
+
 
     /// <summary>Adds a general pier section of a concrete material (164 of series 3: PS1 in 4000Psi) as ETABS 23.2 kept
     /// it: the material's place in the list (from 1; P0155's CORE1 names its fourth material, a concrete), the flag
@@ -2282,6 +2375,60 @@ public sealed partial class EdbEdits
         var fields = Model.Layouts.Of(cls, format, Model.Version) ?? throw NoTemplate($"the layout of {cls} format {format}");
         return new Value { Kind = Kind.Record, Class = cls, Format = format, Items = BlankFields(fields) };
     }
+
+    /// <summary>A record as the program writes it when a definition is first made, from Seeds/defaults-etabs.txt (learnt
+    /// from the program's own saves; fields not listed are 0), with a new GUID.</summary>
+    Value Seeded(string cls, int format)
+    {
+        var key = $"{cls}@{format}";
+        var record = Blank(cls, format);
+        var lines = Defaults.Value.Where(l => l.Record == key).ToList();
+        if (lines.Count == 0) throw NoTemplate($"the program's defaults of {key}");
+        foreach (var (_, path, text) in lines)
+        {
+            var v = record;
+            Value? parent = null;
+            var slot = -1;
+            foreach (var step in path.Split('/'))
+            {
+                if (step.Contains('@'))
+                {
+                    // A record inside the record: made blank where the field has none yet.
+                    var at = step.Split('@');
+                    if (v.Class != at[0] && parent is not null)
+                    {
+                        var nested = Blank(at[0], int.Parse(at[1], CultureInfo.InvariantCulture));
+                        v = new Value { Kind = v.Kind, Name = v.Name, Class = nested.Class, Format = nested.Format, Items = nested.Items };
+                        parent.Items![slot] = v;
+                    }
+                    continue;
+                }
+                var i = int.TryParse(step, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) ? n : v.Items?.FindIndex(f => f.Name == step) ?? -1;
+                if (i < 0 || v.Items is null || i >= v.Items.Count) throw NoTemplate($"the field {path} of {key}");
+                (parent, slot, v) = (v, i, v.Items[i]);
+            }
+            if (text.StartsWith('"')) SetText(v, text.Trim('"'));
+            else if (v.Kind is Kind.Double) SetDouble(v, double.Parse(text, CultureInfo.InvariantCulture));
+            else v.Number = long.Parse(text, CultureInfo.InvariantCulture);
+        }
+        NewGuids(record);
+        if (record.Field("Guid") is { } g) SetText(g, Guid.NewGuid().ToString("D"));
+        return record;
+    }
+
+    static readonly Lazy<List<(string Record, string Path, string Value)>> Defaults = new(() =>
+    {
+        using var stream = typeof(EdbEdits).Assembly.GetManifestResourceStream("defaults-etabs.txt") ?? throw new InvalidOperationException("The defaults list defaults-etabs.txt is missing.");
+        using var reader = new StreamReader(stream);
+        var list = new List<(string, string, string)>();
+        while (reader.ReadLine() is { } line)
+        {
+            if (line.Length == 0 || line[0] == '#') continue;
+            var parts = line.Split(' ', 3);
+            list.Add((parts[0], parts[1], parts[2]));
+        }
+        return list;
+    });
 
     List<Value> BlankFields(IReadOnlyList<Field> fields)
     {

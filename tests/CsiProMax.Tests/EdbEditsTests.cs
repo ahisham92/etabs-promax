@@ -544,8 +544,12 @@ static class EdbEditsTests
         yield return ("EDB edits (series 2): a story's height moves the stories, joints, frame ends and slab edges above it", () =>
         {
             var m = Open(Model());
+            // An automatic wind load keeps its top story's elevation, which moves with the story (404 to 405 of series 4).
+            Value wind(double top) { var w = Rec("AutoWindLoad", 11); Txt(w.Field("Guid")!, G()); Dbl(w.Items![17], top); return w; }
+            m.Section(6).Items![7].Items = [wind(6000), wind(0)];
             new EdbEdits(m).SetStoryHeight("Story1", 3500);
             var back = Open(m.Write());
+            Check(back.Section(6).Items![7].Items!.Select(w => w.Items![17].Double).SequenceEqual([6500.0, 0.0]), "the wind load's top story elevation moved with Story2, the one at the base not");
             var stories = back.Section(1).All("Story").ToList();
             Check(stories[1].Field("Height")!.Double == 3500 && stories[1].Field("Elevation")!.Double == 3500 && stories[0].Field("Elevation")!.Double == 6500 && stories[2].Field("Elevation")!.Double == 0, "Story1 3.5 m high, Story2 above it 0.5 m up, the base where it was");
             var joints = List(back, 4, 0);
@@ -949,6 +953,46 @@ static class EdbEditsTests
             Refused(() => new EdbEdits(again).SetAutoLateralLoad("EQY", false, "UBC 97", "EQX"), "only ASCE 7-10", "a code no capture has shown");
         });
 
+        yield return ("EDB edits (series 4): the first seismic pattern in a model and its first automatic seismic load, from the program's defaults", () =>
+        {
+            // 400 to 402 and 405 to 407 of series 4 (ETABS 23.2, 2026-12-04): the pattern is LL2's records with the type set,
+            // and the automatic load is the record the program makes with every default, its base the model's own.
+            var m = Open(Model());
+            var edits = new EdbEdits(m);
+            edits.AddLoadPattern("LL2", 3);
+            edits.AddLoadPattern("EQX", 5);
+            edits.SetAutoLateralLoad("EQX", false, "ASCE 7-10", "-");
+            var back = Open(m.Write());
+            var eqx = List(back, 6, 0)[^1];
+            var c = List(back, 6, 3)[^1];
+            Check(eqx.Field("Type")!.Number == 5 && eqx.Field("AutoSeismic")!.Number == 1 && c.Items![0].Text == "EQX" && (c.Items[46].Field("CaseKind")?.Number ?? 5) == 5 && c.Field("RunState")!.Number == 0, "EQX: seismic, its case of seismic kind, never run");
+            var auto = back.Section(6).Items![6].Items!.Single();
+            var stories = back.Section(1).All("Story").Count();
+            Check(auto.Field("Code")!.Number == 18 && auto.Field("LoadPattern")!.Number == List(back, 6, 0).Count && auto.Items![20].Number == 1 && auto.Items[22].Number == stories
+                && auto.Items[17].Double == 0.035 && auto.Field("ZipCode")!.Text == "94704" && auto.Items[221].Class == "UserLateralLoadSet", "ASCE 7-10 with the program's defaults, top story to the base");
+            Refused(() => new EdbEdits(back).SetAutoLateralLoad("LL2", true, "ASCE 7-10", "-"), "not a wind pattern", "a live pattern");
+        });
+
+        yield return ("EDB edits (series 3): a Eurocode 8 response spectrum function copied from a user one", () =>
+        {
+            // 172 to 173 of series 3 (ETABS 23.2, 2026-12-04): the user function's record with the code number and no points.
+            var m = Open(Model());
+            var rs1 = Rec("Function", 13);
+            Txt(rs1.Field("Guid")!, G()); Txt(rs1.Field("Name")!, "RS1"); rs1.Field("FuncType")!.Number = 1; rs1.Items![4].Number = 1; rs1.Field("NPoints")!.Number = 2;
+            Dbl(rs1.Field("DampRatio")!, 0.05);
+            rs1.Items[161].Items = new[] { (0.0, 0.1), (1.0, 0.2) }.Select(p => { var pair = Rec("TimeValuePair", 2); Dbl(pair.Field("Time")!, p.Item1); Dbl(pair.Field("Value")!, p.Item2); return pair; }).ToList();
+            m.Section(6).Items![9].Items = [rs1];
+            var back = Open(m.Write());
+            new EdbEdits(back).AddResponseSpectrumFunction("RSEC8", "Eurocode 8 2004", "RS1");
+            var again = Open(back.Write());
+            var ec8 = again.Section(6).Items![9].Items![1];
+            Check(ec8.Field("Name")!.Text == "RSEC8" && ec8.Items![4].Number == 15 && ec8.Field("NPoints")!.Number == 0 && ec8.Items[161].Items is null
+                && ec8.Field("DampRatio")!.Double == 0.05 && ec8.Field("Guid")!.Text != rs1.Field("Guid")!.Text, "RSEC8: code 15, no points, RS1's damping, a new GUID");
+            Refused(() => new EdbEdits(again).AddResponseSpectrumFunction("RSASCE", "ASCE 7-10", "RS1"), "copy another ASCE 7-10 function", "ASCE 7-10 needs the program's site lookup");
+            Refused(() => new EdbEdits(again).AddResponseSpectrumFunction("RS2", "UBC 97", "RS1"), "only ASCE 7-10", "a code no capture has shown");
+            Refused(() => new EdbEdits(again).AddResponseSpectrumFunction("RSEC8", "Eurocode 8 2004", "RS1"), "a second function named RSEC8", "a name used already");
+        });
+
         yield return ("EDB edits: a load pattern brings its linear static case, and a line load is added from a file that has one", () =>
         {
             var m = Open(Model());
@@ -965,7 +1009,7 @@ static class EdbEditsTests
             var load = List(back, 4, 1)[1].Items![146].Items![0].Items!;
             Check(load[3].Number == 3 && load[5].Number == 1 && load[6].Number == 6 && load[8].Double == 0 && load[9].Double == 1 && load[10].Double == 5 && load[11].Double == 5, "5 N/mm by gravity over the whole frame in LL2");
             Refused(() => new EdbEdits(Open(Model())).AddFrameDistributedLoad("2", "Live", 5), "nothing to copy for a frame line load", "no line load to copy");
-            Refused(() => new EdbEdits(back).AddLoadPattern("W", 6), "type 6", "a pattern type the model has none of");
+            Refused(() => new EdbEdits(back).AddLoadPattern("N", 8), "type 8", "a pattern type the model has none of (seismic and wind copy a live one)");
             Refused(() => new EdbEdits(back).AddLoadPattern("LL2", 3), "a second load pattern named LL2", "a name used already");
         });
     }
