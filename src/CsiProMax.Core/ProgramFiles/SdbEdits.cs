@@ -915,6 +915,67 @@ public sealed class SdbEdits
     IEnumerable<Value> CaseEntries() =>
         (root.Field("Combinations")?.Items ?? []).SelectMany(c => c.Field("Cases")?.Items ?? []).Where(e => e.Items?[0].Number == 0);
 
+    /// <summary>Gives a linear static case its list of load patterns and scale factors, as StaticLinear.SetLoads does
+    /// (sap-writer x025, sap-writer-2 y001 to y004, SAP2000 26.3, 2026-12-04). Each entry is a copy of the case's first
+    /// one with the pattern and factor set and its last 49 bytes empty (SAP2000 empties them on every entry it keeps).
+    /// The case's design type becomes Dead when any pattern is Dead, else that of its patterns (all the saves had was
+    /// Dead and Live); its second code follows the first pattern (y004 Dead first gives 1, x025 Live first keeps 2).
+    /// Each combination that uses the case takes the largest design type of its cases (COMB1: 3 with LIVE, 1 when LIVE
+    /// became Dead). Patterns of other design types, and combinations that use combinations, were not in the saves.</summary>
+    public void SetCaseLoads(string loadCase, IReadOnlyList<(string Pattern, double Factor)> loads)
+    {
+        if (loads.Count == 0) throw new ArgumentException("A case needs at least one load.");
+        Unlocked();
+        var cases = List("LoadCases");
+        var c = cases.FirstOrDefault(x => x.Field("Name")?.Text == loadCase) ?? throw new InvalidDataException($"The model has no load case {loadCase}.");
+        if (!Is(c, "ANALYSISCASEARRAY", 9) || c.Field("Type")?.Number != 1) throw Refused($"the loads of case {loadCase}, which is not a linear static case");
+        var list = c.Field("Loads")!;
+        if (list.Items is not { Count: > 0 } old || old.Any(l => !Is(l, "LAARRAY", 2) || l.Field("LoadType")?.Number != 1 || l.Items![8].Kind != Kind.Raw))
+            throw Refused($"the loads of case {loadCase}, which hold entries other than load patterns");
+        var patterns = List("LoadPatterns");
+        var types = new List<long>();
+        var entries = new List<Value>();
+        foreach (var (pattern, factor) in loads)
+        {
+            var p = patterns.FindIndex(x => x.Field("Name")?.Text == pattern);
+            if (p < 0) throw new InvalidDataException($"The model has no load pattern {pattern}.");
+            var type = patterns[p].Field("DesignType")!.Number;
+            if (type is not (1 or 3)) throw Refused($"a case load of pattern {pattern}, of design type {type}; only Dead (1) and Live (3) were in the saves");
+            types.Add(type);
+            var e = Clone(old[0]);
+            e.Field("LoadPattern")!.Number = p + 1;
+            SetDouble(e.Field("ScaleFactor")!, factor);
+            e.Items![8].Bytes = new byte[e.Items[8].Bytes.Length];
+            entries.Add(e);
+        }
+        var caseType = types.Contains(1) ? 1 : types[0];
+        var place = cases.IndexOf(c) + 1;
+        var combos = (root.Field("Combinations")?.Items ?? []).Where(x => (x.Field("Cases")?.Items ?? []).Any(e => e.Items?[0].Number == 0 && e.Field("Case")!.Number == place)).ToList();
+        foreach (var combo in combos)
+            if ((combo.Field("Cases")!.Items ?? []).Any(e => e.Items?[0].Number != 0) || combo.Items![22].Kind != Kind.Int32 && combo.Items[22].Kind != Kind.Int16 && combo.Items[22].Kind != Kind.Byte)
+                throw Refused($"changing case {loadCase}, which combination {combo.Field("Name")?.Text} uses with other combinations");
+            else if (combo.Field("Cases")!.Items!.Select(e => BinaryPrimitives.ReadInt32LittleEndian(CaseBytes(cases[(int)e.Field("Case")!.Number - 1]).AsSpan(CaseType)))
+                     .Any(t => t is not (1 or 3)))
+                throw Refused($"changing case {loadCase}, which combination {combo.Field("Name")?.Text} uses with a case of a design type not in the saves");
+        var bytes = CaseBytes(c);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CaseType), (int)CaseCodes[caseType].Type);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CaseType2), (int)CaseCodes[types[0]].Second);
+        list.Items = entries;
+        list.Rows = 1;
+        list.Columns = entries.Count;
+        c.Field("NumLoads")!.Number = entries.Count;
+        foreach (var combo in combos)
+        {
+            var max = 0L;
+            foreach (var e in combo.Field("Cases")!.Items!)
+            {
+                var k = cases[(int)e.Field("Case")!.Number - 1];
+                max = Math.Max(max, BinaryPrimitives.ReadInt32LittleEndian(CaseBytes(k).AsSpan(CaseType)));
+            }
+            combo.Items![22].Number = max;
+        }
+    }
+
     /// <summary>Deletes a combination no other combination uses, as RespCombo.Delete does (x031: COMB1, the only one, leaves
     /// no list). Only the last combination is deleted, while combinations that use combinations would move.</summary>
     public void DeleteCombination(string name)

@@ -730,6 +730,17 @@ static class SdbEditsTests
                     e.SetDimension("MergeTol", 0.002); e.SetDimension("FineGrid", 0.3); e.SetDimension("Nudge", 0.4);
                     e.SetDimension("SelectTol", 4); e.SetDimension("SnapTol", 13);
                 }, folder: writer);
+                // x025: a linear static case's loads given again (the case's design type follows its patterns).
+                Same("x025", (e, _) => e.SetCaseLoads("LIVE", [("LIVE", 1), ("DEAD", 0.5)]), folder: writer);
+                var writer2 = Environment.GetEnvironmentVariable("CPM_SAP_WRITER2");
+                if (!string.IsNullOrEmpty(writer2) && Directory.Exists(writer2))
+                {
+                    // sap-writer-2 (2026-12-04): the same with Dead first, Dead only, and on the DEAD case.
+                    Same("y001", (e, _) => e.SetCaseLoads("DEAD", [("DEAD", 1), ("LIVE", 0.5)]), folder: writer2);
+                    Same("y002", (e, _) => e.SetCaseLoads("LIVE", [("LIVE", 1), ("DEAD", 1)]), folder: writer2);
+                    Same("y003", (e, _) => e.SetCaseLoads("LIVE", [("DEAD", 1)]), folder: writer2);
+                    Same("y004", (e, _) => e.SetCaseLoads("LIVE", [("DEAD", 0.5), ("LIVE", 1)]), folder: writer2);
+                }
                 Same("x043", (e, _) => e.DeleteArea("1"), folder: writer);
                 Same("x004", (e, sap) =>
                 {
