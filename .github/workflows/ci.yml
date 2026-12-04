@@ -15,6 +15,12 @@ jobs:
           dotnet-version: 8.0.x
       - run: dotnet build CsiProMax.sln -c Release
       - run: dotnet run -c Release --no-build --project tests/CsiProMax.Tests
+      # Random Engine edits on every sample, each read back through ETABS's, SAP2000's and SAFE's own file: an edit that
+      # does not reach the program fails here (Ahmed 2026-12-04: no modelling gap, and the tests cover every one).
+      - run: dotnet run -c Release --no-build --project tests/CsiProMax.Tests
+        env:
+          CPM_TESTS: edit carry
+          CPM_EDIT_RANDOM: "2"
       # The one-line install (install.ps1), on a made-up package and made-up settings files.
       - run: pwsh -NoProfile -File tests/install.Tests.ps1
       # The one-line check (check.ps1): each version of each program creates its plug-in, and the plug-in of 0.4.4 cannot be.

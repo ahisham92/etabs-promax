@@ -52,6 +52,13 @@ public static class ToolSchema
             if (!types.Any(x => Fits(x, v)))
                 throw new ToolInputException($"'{(path.Length > 0 ? path : "the input")}' is {Kind(v)}; it should be {string.Join(" or ", types.Select(Name))}.");
         }
+        // A number no model holds (1E+300 from a slip, NaN) and a name with a double quote (the programs' text files
+        // quote names with it, so the name cannot reach them) are refused here, for every tool: the random edits of the
+        // audit of 2026-12-04 found such input taken into the Engine and then lost on the way to the program.
+        if (v.ValueKind == JsonValueKind.Number && (!v.TryGetDouble(out var d) || !double.IsFinite(d) || Math.Abs(d) > MaxNumber))
+            throw new ToolInputException($"'{(path.Length > 0 ? path : "the input")}' is {v.GetRawText()}, beyond any model's numbers (at most {MaxNumber:0E+0} either way).");
+        if (v.ValueKind == JsonValueKind.String && IsName(path) && v.GetString()!.Contains('"'))
+            throw new ToolInputException($"'{path}' has a double quote (\"), which a name in a CSI program's files cannot hold.");
         if (v.ValueKind == JsonValueKind.Object)
         {
             if (s.TryGetProperty("required", out var req) && req.ValueKind == JsonValueKind.Array)
@@ -73,6 +80,18 @@ public static class ToolSchema
                 Walk(items, x, $"{path}[{i++}]");
             }
         }
+    }
+
+    /// <summary>The largest number a tool takes, either way.</summary>
+    public const double MaxNumber = 1e15;
+
+    /// <summary>A field that names something in the model (its last part is name, was or new_name).</summary>
+    private static bool IsName(string path)
+    {
+        var last = path[(path.LastIndexOf('.') + 1)..];
+        var bracket = last.IndexOf('[');
+        if (bracket >= 0) last = last[..bracket];
+        return last is "name" or "was" or "new_name" or "rename";
     }
 
     private static string Join(string path, string name) => path.Length > 0 ? path + "." + name : name;

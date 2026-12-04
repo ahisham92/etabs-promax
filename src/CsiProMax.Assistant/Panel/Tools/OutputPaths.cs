@@ -64,6 +64,9 @@ internal static class OutputPaths
             var table = args.TryGetValue("table", out var named) && named.ValueKind == JsonValueKind.String ? named.GetString() : "a table";
             return $"CSI ProMax asks to edit the table {table}. Before the edit it saves the model under its own file name, so that an edit the program refuses can be undone by opening that file again. If you say no, the model is not saved and the table is not edited.";
         }
+        // An Engine tool on the open model (LiveBridge): its changed rows go in through the program's tables after a save.
+        if (CsiProMax.Assistant.Tools.LiveBridge.Saves(tool))
+            return $"CSI ProMax asks to make this change with its own {ApprovalPolicy.Friendly(tool)} tool. It reads the open model, makes the change as the Engine does, saves the model under its own file name and then puts only the changed rows into the program's tables, so that a change the program refuses can be undone by opening that file again. If you say no, the model is not saved and nothing is changed.";
         if (SavesBeforeLateral(tool, args))
         {
             var code = args["code"].GetString();

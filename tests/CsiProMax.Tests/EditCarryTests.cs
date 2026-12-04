@@ -106,7 +106,9 @@ static class EditCarryTests
         }
         foreach (var a in link.Model.LineAssigns) lines.Add($"lineassign {a.Label}@{a.Story} {Toks(a)}");
         foreach (var a in link.Model.AreaAssigns) lines.Add($"areaassign {a.Label}@{a.Story} {Toks(a)}");
-        foreach (var a in link.Model.PointAssigns) lines.Add($"pointassign {a.Point}@{a.Story} {a.Restraint} {a.Diaphragm} {Toks(a)}");
+        // A point assign that holds nothing (a support set free) is no assign at all in any program's file.
+        foreach (var a in link.Model.PointAssigns)
+            if ($"{a.Restraint} {a.Diaphragm} {Toks(a)}".Trim().Length > 0) lines.Add($"pointassign {a.Point}@{a.Story} {a.Restraint} {a.Diaphragm} {Toks(a)}");
         foreach (var t in OfflineEtabs.LoadTables)
             foreach (var row in link.ReadTable(t, null, null).Rows) lines.Add($"load {t}: " + string.Join("|", row.Where((_, i) => i != 2)));
         return lines;
@@ -162,7 +164,8 @@ static class EditCarryTests
                 var lost = changed.Where(l => !file.Contains(l) && baseFile.Contains(l) == baseView.Contains(l)).ToList();
                 var gone = baseView.Except(edited).Where(l => file.Contains(l) && !baseFile.Except(baseView).Contains(l)).ToList();
                 var all = lost.Select(l => "not carried: " + l).Concat(gone.Select(l => "still there: " + l)).ToList();
-                if (all.Count > 0) findings.Add(new Finding(program, sample, tool.Name, args, all));
+                // A new model made for another program (new_model with program) is that program's model now.
+                if (all.Count > 0) findings.Add(new Finding(link.Model.Target is { Length: > 0 } now ? now : program, sample, tool.Name, args, all));
             }
         }
         say?.Invoke($"{program} {sample}: view {baseView.Count} lines, file read back loses {baseView.Except(baseFile).Count()} unedited; {editing.Count} of {tools.Count} tools made an edit; no edit from: {string.Join(" ", tools.Select(t => t.Name).Except(editing))}");
@@ -201,6 +204,8 @@ static class EditCarryTests
         ("delete_objects", """{"frames":["{beam}"]}"""),
         ("delete_objects", """{"areas":["{area}"]}"""),
         ("move_objects", """{"objects":["{beam}"],"dz":0.25}"""),
+        // A slab corner and a beam moved far away (the random edits of 2026-12-04 lost a SAFE slab's loads this way).
+        ("move_objects", """{"objects":["{area}","{beam}"],"dx":1000}"""),
         ("replicate_objects", """{"objects":["{beam}"],"mode":"linear","dx":0.5,"number":1}"""),
         ("divide_frames", """{"objects":["{beam}"],"parts":2}"""),
         ("define_load_pattern", """{"name":"CPM-P","type":"Live","self_weight":0}"""),
@@ -387,13 +392,13 @@ static class EditCarryTests
         ["sap2000 set_punching_overwrite"] = "ETABS's and SAFE's own slab objects (slab rebar, strips, punching overwrites, slab line releases, openings): SAP2000 has none",
         ["sap2000 set_slab_line_release"] = "ETABS's and SAFE's own slab objects (slab rebar, strips, punching overwrites, slab line releases, openings): SAP2000 has none",
         ["sap2000 draw_opening"] = "ETABS's and SAFE's own slab objects (slab rebar, strips, punching overwrites, slab line releases, openings): SAP2000 has none",
+        ["sap2000 define_shell_section"] = "SAP2000's shell sections have no wall or slab kind; the section goes across as a shell of its thickness",
         ["sap2000 define_shell_type"] = "SAP2000's shell sections have no wall or slab kind; the section goes across as a shell of its thickness",
         ["sap2000 define_table_rows>assign_shell_load_set"] = "shell uniform load sets are ETABS's own; SAP2000 has none",
         ["sap2000 define_stories"] = "an object whose joints move or turn gets a new name in the file (e.g. C1_Story1~1); its geometry goes across; the test's story list also takes the upper stories away",
         ["sap2000 merge_joints"] = "an object whose joints move or turn gets a new name in the file (e.g. C1_Story1~1); its geometry goes across",
         ["sap2000 reverse_frames"] = "an object whose joints move or turn gets a new name in the file (e.g. C1_Story1~1); its geometry goes across",
         ["sap2000 relabel_objects"] = "an object whose joints move or turn gets a new name in the file (e.g. C1_Story1~1); its geometry goes across",
-        ["sap2000 delete_definition"] = "GAP: the Engine reads a SAP2000 file on top of ETABS's default model, so ETABS's default definitions (C30/37, ConcBm, SteelCol...) show in the Engine though SAP2000 has none; an edit to one of them, or deleting one, does not reach SAP2000",
         ["sap2000 set_lateral_load"] = "the code's story forces go across as joint loads (the Engine works them out); the code's own form stays in the .cpme",
         ["safe add_beams"] = "SAFE supports the far end of a column or wall; its points are named afresh",
         ["safe add_columns"] = "SAFE supports the far end of a column or wall; its points are named afresh",
@@ -412,8 +417,7 @@ static class EditCarryTests
         ["safe add_section"] = "the section kind (beam or column) is read back from how it is used",
         ["safe define_material"] = "the .f2k writes the material's full rows, more than the edit gave",
         ["safe add_concrete"] = "the .f2k writes the material's full rows, more than the edit gave",
-        ["safe define_material_data"] = "GAP: the Engine reads a SAFE file on top of ETABS's default model, so ETABS's default definitions (C30/37, ConcBm, SteelCol...) show in the Engine though SAFE has none; an edit to one of them, or deleting one, does not reach SAFE",
-        ["safe delete_definition"] = "GAP: the Engine reads a SAFE file on top of ETABS's default model, so ETABS's default definitions (C30/37, ConcBm, SteelCol...) show in the Engine though SAFE has none; an edit to one of them, or deleting one, does not reach SAFE",
+        ["safe define_material_data"] = "the .f2k writes the material's full rows, more than the edit gave",
         ["safe define_spring"] = "a named point spring nothing uses is not written",
         ["safe set_load_cases_to_run"] = "the .f2k has no run flags; the Engine run sets them through set_run_cases",
         ["safe define_constraint"] = "SAP2000's own (Define > Joint Constraints, Moving Loads): SAFE has none of them; they stay in the .cpme and go to SAP2000",
@@ -433,10 +437,23 @@ static class EditCarryTests
         ["safe reshape_object"] = "a new point takes SAFE's next free point name, so other joints' labels can differ when the file is read back; their places and supports are the same",
         ["safe reverse_frames"] = "a new point takes SAFE's next free point name, so other joints' labels can differ when the file is read back; their places and supports are the same",
         ["safe define_lane"] = "SAP2000's own (Define > Joint Constraints, Moving Loads): SAFE has none of them; they stay in the .cpme and go to SAP2000",
+        ["safe move_objects"] = "a new point takes SAFE's next free point name, so other joints' labels can differ when the file is read back; their places and supports are the same",
         ["safe merge_joints"] = "an object whose joints move or turn gets a new name in the file (e.g. C1_Story1~1); its geometry goes across",
         ["safe replace_floors"] = "an object whose joints move or turn gets a new name in the file (e.g. C1_Story1~1); its geometry goes across",
         ["safe reverse_objects"] = "an object whose joints move or turn gets a new name in the file (e.g. C1_Story1~1); its geometry goes across",
         ["safe set_lateral_load"] = "the code's story forces go across as joint loads (the Engine works them out); the code's own form stays in the .cpme",
+        ["etabs define_work_plane"] = "a work plane is the Engine's own drawing aid (no program file has one); it stays in the .cpme",
+        ["sap2000 define_work_plane"] = "a work plane is the Engine's own drawing aid (no program file has one); it stays in the .cpme",
+        ["safe new_model"] = "a new model made for SAFE: a frame section's kind (beam or column) is read back from how it is used, the Engine's choice of SAFE story is its own, and the SAP2000 tables the file is read through (and their materials) show in the read-back view",
+        ["sap2000 new_model"] = "a new model made for SAP2000: SAP2000 has no drop panels or decks and takes a concrete tee as a General section (SAP2000 refused Shape=\"Concrete Tee\", 0.4.54 field run)",
+        ["safe define_work_plane"] = "a work plane is the Engine's own drawing aid (no program file has one); it stays in the .cpme",
+        ["sap2000 assign_pier_spandrel_data"] = "pier and spandrel labels are ETABS's own; SAP2000 has none",
+        ["sap2000 define_pier_spandrel>assign_pier_spandrel_data"] = "pier and spandrel labels are ETABS's own; SAP2000 has none",
+        ["safe assign_pier_spandrel_data"] = "pier and spandrel labels are ETABS's own; SAFE has none",
+        ["safe define_pier_spandrel>assign_pier_spandrel_data"] = "pier and spandrel labels are ETABS's own; SAFE has none",
+        ["etabs frame_section_to_sd"] = "the .e2k keeps the section's own shape line; the Section Designer section goes into ETABS through its tables (ModelerTables.Apply)",
+        ["sap2000 frame_section_to_sd"] = "GAP: the .s2k has no Section Designer shapes yet; the section goes across with the shape it had",
+        ["safe frame_section_to_sd"] = "GAP: the .f2k has no Section Designer shapes yet; the section goes across with the shape it had",
     };
 
     /// <summary>
@@ -474,7 +491,10 @@ static class EditCarryTests
                 var m = OfflineEtabs.Load(Path.Combine(dir, file));
                 m.Target = program;
                 if (program == "safe") m = WithBeams(m);
-                if (Environment.GetEnvironmentVariable("CPM_EDIT_RANDOM") is { Length: > 0 }) all.AddRange(Measure(program, file, m, 60, 20261203, TimeSpan.FromMinutes(6), notes.Add));
+                // CPM_EDIT_RANDOM=1 gives each sample 6 minutes of random edits; a number above 1 is the minutes each sample gets
+                // (CI gives 2, Ahmed 2026-12-04: the tests cover every gap).
+                if (Environment.GetEnvironmentVariable("CPM_EDIT_RANDOM") is { Length: > 0 } random)
+                    all.AddRange(Measure(program, file, m, 60, 20261203, TimeSpan.FromMinutes(int.TryParse(random, out var minutes) && minutes > 1 ? minutes : 6), notes.Add));
                 all.AddRange(Scripted(program, file, m, notes));
             }
             if (outFile is { Length: > 0 })

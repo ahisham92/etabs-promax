@@ -34,6 +34,9 @@ public static class ReferenceData
         public ICsiLink Link { get; } = link;
         public string Folder { get; } = folder;
 
+        /// <summary>The test's own work folder, two up from <see cref="Folder"/> ("&lt;work&gt;\Reference data\&lt;program&gt;").</summary>
+        public string WorkFolder => Path.GetDirectoryName(Path.GetDirectoryName(Folder)) is { Length: > 0 } work ? work : Folder;
+
         /// <summary>Writes one file of this program's reference data; gives its name back.</summary>
         public string Write(string name, string text)
         {
@@ -69,6 +72,9 @@ public static class ReferenceData
         // Before the text copy, so the program's own syntax for them is in it (their .e2k words are not known yet).
         new("a slab line release and a slab rebar object, added to the scratch model through the program's tables", p => p.Key is "etabs" or "safe", SlabExtras),
         new("the program's own text copy of the scratch model", null, OwnTextCopy),
+        // Ahmed 2026-12-04: one sample of each installed program version for CSI ProMax's own file reader and writer.
+        // Right after the text copy, while the scratch model is whole and saved (EdgeReleaseAndPanelZone and the blank model change it after).
+        new("the program's own model file, its text export and its tables export, for CSI ProMax's own file reader (program-files)", null, ProgramFileSamples.Gather),
         new("the files of the scratch folder", null, ScratchFiles),
         new("what the program holds of the Modeler's file", null, Holds),
         new("the calls the program's API has", null, ApiCalls),

@@ -46,6 +46,16 @@ The field test is inside CSI ProMax. It checks what it can by itself and saves o
    Expected: a message on the screen with the counts (passed, failed, not tested), and two files in
    `Documents\CSI ProMax\Bugs\Field tests`: `Field test <program> <date>.md` (the report) and a `.zip` beside it
    with the report and the small files the test made. **Send the zip.**
+   **The program's own model file, per version (Ahmed, 2026-12-04).** For CSI ProMax's own .EDB/.SDB/.FDB reader
+   and writer, the full test keeps, from each program it drives, the scratch model as that program saved it (through
+   its API, under the scratch model's own name), the text copy the program writes beside it, its text export
+   (.e2k/.s2k/.f2k) and its every-table text export, in `program-files\<program>-<version>` of the test's folder
+   (for example `program-files\ETABS-23.2.0`). The zip takes that folder first. The report's "Reference data" part
+   has one line per program version: the version the program reports, the file's header texts as CSI ProMax's reader
+   reads them, and whether its writer gives back the same model data; `program-files\versions.md` lists them all.
+   Nothing to install or turn on. The test drives one version of each program: the one that is open (else the one in
+   its usual folder), so a colleague with two versions of a program (ETABS 22 and 23, say) runs the full test once
+   from each version's own window, with only that version open, and sends both zips. These are needed things, not test results: a file the reader refuses is said, not failed.
 4. **Check by hand.** The report ends its first part with a short list of what no test can do (the Tools menu entry,
    an answer in the chat, the picture in a bug report, the pack in a browser). Try each and say which did not work.
 5. **The quick test.** Help > Field test, quick: this PC and the open model, or "run the quick field test" in the
