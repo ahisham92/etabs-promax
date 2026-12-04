@@ -7054,8 +7054,13 @@ function modelerMenus(m) {
     ["Export", [["Tables to Excel (.xlsx)...", "m:xlsxOut"], 0, only(["etabs", "sap2000"], ["SAP2000 .s2k Text File...", "m:s2k"]), only(["etabs", "safe"], ["SAFE .f2k Text File (one floor)...", "m:f2k"])]], 0, ["Print the active window...", "print", "Ctrl+P"]];
   m.Edit = [[s.undo ? "Undo " + s.undo : "Undo", "m:undo", "Ctrl+Z", !s.undo], [s.redo ? "Redo " + s.redo : "Redo", "m:redo", "Ctrl+Y", !s.redo], 0,
     ["Delete", "m:delete", "Del", !any], 0, ["Replicate...", "m:replicate", "", !any], ["Move...", "m:move", "", !any], ["Divide Frames...", "m:divide", "", !hmSelected("f").length], 0, only(["etabs", "safe"], ["Edit Stories and Grid Systems...", "m:storyGrid"]), 0, ["Copy names of the selected objects", "copyNames", "Ctrl+C", !any], 0, ["Hide the selected objects", "hideSel", "", !any], ["Show all objects", "showAll"], 0, ["Model Text...", "m:text"]];
-  // SAP2000's Edit > Extrude > Extrude Areas to Solids (sapExtrudeForm).
-  if (program === "sap2000") m.Edit.splice(m.Edit.findIndex(x => x && x[1] === "m:divide") + 1, 0, ["Extrude", [["Extrude Areas to Solids...", "m:sapExtrude", "", !hmSelected("a").length]]]);
+  // SAP2000 26.3's Edit > Extrude submenu in its order and words (picture "SAP2000 26.3 Edit Extrude menu.png", Ahmed's PC
+  // 2026-12-04): Extrude Points to Frames/Cables and Extrude Lines to Areas are the Engine's Extrude Joints to Frames and
+  // Frames to Shells forms, Extrude Areas to Solids its own (sapExtrudeForm; it asks for areas when none is selected).
+  // Convert Lines To Areas, Convert Areas To Solids, Add Solids between Areas and Add Areas between Lines are left out
+  // until they are built.
+  if (program === "sap2000") m.Edit.splice(m.Edit.findIndex(x => x && x[1] === "m:divide") + 1, 0, ["Extrude", [["Extrude Points to Frames/Cables...", "m:ete:extJ"], ["Extrude Lines to Areas...", "m:ete:extF"],
+    ["Extrude Areas to Solids...", "m:sapExtrude"]]]);
   m.Define = hmDefineMenu();
   if (etnOn()) m.File = etfFileMenu();
   m.Draw = [["Select Object", "t:select", "Esc"], ["Reshape Object", "d:reshape"], 0, ["Draw Columns (click a point)", "d:column"], ["Draw Beams (click start and end)", "d:beam"], ["Quick Draw Beams (click a grid line)", "d:qbeam"], only(ES, ["Quick Draw Secondary Beams (click in a bay)", "d:qsec"]), 0,
@@ -8270,25 +8275,31 @@ function etnDrawMenu() {
     ["Engine Extras", [["Draw Circular Floors (centre, then edge)", "d:circ"], 0, ["Design Strips...", "m:ex:strips"], ["Tendons...", "m:ex:tendons"], ["Slab Rebar...", "m:ex:slabrebar"]]]];
 }
 // ---- SAP2000 26.3's Draw menu and its cables, tendons, links and solids (Ahmed 2026-12-04: "the modelling itself and
-// going into the csi program should be complete"). No picture of SAP2000's Draw menu is in reference-forms yet, so its
-// items and words are SAP2000 26's as known, to be checked against a picture. Draw Frame/Cable/Tendon draws a frame,
-// cable or tendon by its Line Object Type, as SAP2000's Properties of Object box sets it; Draw 1 Joint Link and Draw 2
-// Joint Link draw links; a solid is drawn by its 8 corners (SAP2000 makes solids by Edit > Extrude Areas to Solids or
-// its API; here under Engine Extras). They go in with draw_sap_object, as SAP2000's own rows, so they reach the .s2k
-// and come back from it. Points are picked in a plan view (at its story's level) or in the 3-D view. ----
+// going into the csi program should be complete"). The menu is SAP2000 26.3's, item for item and in its order, from the
+// picture taken on Ahmed's PC 2026-12-04 ("SAP2000 26.3 Draw menu.png"). Draw Frame/Cable/Tendon draws a frame, cable or
+// tendon by its Line Object Type, as SAP2000's Properties of Object box sets it; Draw 1 Joint Link and Draw 2 Joint Link
+// draw links. SAP2000's Draw menu has no solid: solids come from Edit > Extrude > Extrude Areas to Solids (the Engine also
+// draws one by its 8 corners, under Engine Extras). They go in with draw_sap_object, as SAP2000's own rows, so they reach
+// the .s2k and come back from it. Points are picked in a plan view (at its story's level) or in the 3-D view. The items
+// the Engine has not got yet are greyed (SAP2000 greys some of them too until a plan view or results allow them). ----
 const sapDrawKinds = {scable: "cable", stendon: "tendon", slink1: "link", slink2: "link", ssolid: "solid"};
 const sapDrawNeed = {scable: 2, stendon: 2, slink1: 1, slink2: 2, ssolid: 8};
 const sapDrawWhat = {cable: "cable section", tendon: "tendon section", link: "link/support property", solid: "solid property"};
 const sapDrawDefine = {cable: "Define > Section Properties > Cable Sections", tendon: "Define > Section Properties > Tendon Sections", link: "Define > Section Properties > Link/Support Properties", solid: "Define > Section Properties > Solid Properties"};
 function sapDrawMenu() {
-  return [["Set Select Mode", "t:select", "Esc"], ["Set Reshape Mode", "d:reshape"], 0,
+  // SAP2000's items the Engine has not got yet are left out until they are built (Quick Draw Link, Draw Isolated
+  // Foundation, Draw Strip Foundation, Draw Developed Elevation Definition..., Draw Reference Point, Draw/Edit General
+  // Reference Line, New Labels...): a greyed item would read as done.
+  return [["Set Select Mode", "t:select", "Esc"], ["Set Reshape Element Mode", "d:reshape"], 0,
     ["Draw Special Joint", "d:joint"],
-    ["Draw Frame/Cable/Tendon", "d:beam"], ["Quick Draw Frame/Cable/Tendon", "d:qbeam"], 0,
+    ["Draw Frame/Cable/Tendon", "d:beam"], ["Quick Draw Frame/Cable/Tendon", "d:qbeam"], ["Quick Draw Braces", "d:qbrace"], ["Quick Draw Secondary Beams", "d:qsec"], 0,
     ["Draw Poly Area", "d:floor"], ["Draw Rectangular Area", "d:rect"], ["Quick Draw Area", "d:qfloor"], 0,
     ["Draw 1 Joint Link", "d:slink1"], ["Draw 2 Joint Link", "d:slink2"], 0,
+    ["Draw Section Cut...", "m:st:cut", "", !engine.res], 0,
+    // Snap to's own items were not in the picture (its submenu was closed): the Engine's Snap Options form is under it.
+    ["Snap to", [["Snap Options...", "m:snapOpts"]]], 0,
     ["Engine Extras", [["Draw Columns (click a point)", "d:column"], ["Draw Walls (click start and end)", "d:wall"], ["Quick Draw Walls (click a grid line)", "d:qwall"], ["Draw Circular Areas (centre, then edge)", "d:circ"], 0,
-      ["Draw Solid (8 corners)", "d:ssolid"], ["Tendons in a Slab...", "m:ex:tendons"]]], 0,
-    ["Snap Options...", "m:drawHelp"]];
+      ["Draw Solid (8 corners)", "d:ssolid"], ["Tendons in a Slab...", "m:ex:tendons"]]]];
 }
 // Draw Frame/Cable/Tendon draws a cable or tendon when its Line Object Type says so.
 function sapDrawK() {
@@ -8334,18 +8345,19 @@ async function sapDrawClick(p, x, y) {
 // with Delete Source. The solids take a solid property (the Engine asks which: SAP2000's form names none, UNVERIFIED
 // which one SAP2000 gives them). Four-sided areas only: SAP2000's solid has 8 corners.
 async function sapExtrudeForm() {
-  const areas = hmSelected("a"); if (!areas.length) return hmSay("Select the areas to extrude first.", true);
+  // The form opens with or without a selection and a solid property, as SAP2000's does; OK asks for what is missing.
   const props = await sapProps("solid", true);
-  if (!props.length) return hmSay(`Define a solid property first (${sapDrawDefine.solid}).`, true);
   const num = (id, v) => `<input id="${id}" type="number" step="any" value="${v}">`;
   dialog("Extrude Areas to Solids", `<div class="tabs" style="margin-bottom:8px"><label><input type="radio" name="sxM" value="linear" checked> Linear</label> <label><input type="radio" name="sxM" value="radial"> Radial</label></div>
     <fieldset id="sxL"><legend>Increment Data</legend><div class="g2"><span>dx</span>${num("sxDx", 0)}<span>dy</span>${num("sxDy", 0)}<span>dz</span>${num("sxDz", 1)}<span>Number</span><input id="sxN" type="number" min="1" max="1000" value="1"></div></fieldset>
     <fieldset id="sxR" hidden><legend>Rotate about Axis</legend><div class="g2"><span>Axis</span><select id="sxA">${opts([["Z", "Z"], ["X", "X"], ["Y", "Y"]], "Z")}</select></div>
       <legend>Rotate about Point</legend><div class="g2"><span>X</span>${num("sxCx", 0)}<span>Y</span>${num("sxCy", 0)}<span>Z</span>${num("sxCz", 0)}</div>
       <legend>Increment Data</legend><div class="g2"><span>Angle</span>${num("sxAng", 15)}<span>Number</span><input id="sxRN" type="number" min="1" max="1000" value="1"><span>Total Rise</span>${num("sxRise", 0)}</div></fieldset>
-    <div class="g2" style="margin-top:8px"><span>Solid Property</span><select id="sxP">${opts(props, props[0])}</select></div>
+    <div class="g2" style="margin-top:8px"><span>Solid Property</span><select id="sxP">${props.length ? opts(props, props[0]) : `<option value="">(define one first)</option>`}</select></div>
     <label style="display:block;margin-top:6px"><input type="checkbox" id="sxDel"> Delete Source</label>`,
     [["OK", d => {
+      const areas = hmSelected("a"); if (!areas.length) { formError(d, "Select the areas to extrude first."); return false; }
+      if (!q(d, "#sxP").value) { formError(d, `Define a solid property first (${sapDrawDefine.solid}).`); return false; }
       const radial = q(d, 'input[name="sxM"]:checked').value === "radial", n = id => parseFloat(q(d, id).value) || 0;
       const args = {areas, mode: radial ? "radial" : "linear", property: q(d, "#sxP").value, delete_source: q(d, "#sxDel").checked,
         ...(radial ? {axis: q(d, "#sxA").value, cx: n("#sxCx"), cy: n("#sxCy"), cz: n("#sxCz"), angle: n("#sxAng"), number: Math.round(n("#sxRN")) || 1, total_rise: n("#sxRise")}
@@ -8361,7 +8373,7 @@ async function sapObjBox(box) {
   const list = type === "frame" ? (await drawSection("beam")).list : await sapProps(type), now = type === "frame" ? hm.sec.beam : (hm.sapProp || {})[type];
   box.hidden = false;
   box.innerHTML = `<div class="dt"><b>Properties of Object</b><button class="x" title="Close">&#10005;</button></div><div class="g2" style="padding:6px 8px">
-    ${line ? `<span>Line Object Type</span><select id="pobjLT">${opts([["frame", "Straight Frame"], ["cable", "Cable"], ["tendon", "Tendon"]], type)}</select>` : `<span>Type</span><b style="font-weight:400">${{slink1: "1 Joint Link", slink2: "2 Joint Link", ssolid: "Solid"}[k]}</b>`}
+    ${line ? `<span>Line Object Type</span><select id="pobjLT">${opts([["frame", "Straight Frame"], ["curved", "Curved Frame"], ["cable", "Cable"], ["tendon", "Tendon"]], type).replace('value="curved"', 'value="curved" disabled')}</select>` : `<span>Type</span><b style="font-weight:400">${{slink1: "1 Joint Link", slink2: "2 Joint Link", ssolid: "Solid"}[k]}</b>`}
     <span>${type === "frame" || type === "cable" || type === "tendon" ? "Section" : "Property"}</span><select id="pobjS">${list.length ? opts(list, list.includes(now) ? now : list[0]) : `<option value="">(define one first)</option>`}</select></div>
     ${list.length ? "" : `<p class="kv" style="padding:0 8px 6px">No ${type === "frame" ? "frame section" : sapDrawWhat[type]} yet: ${type === "frame" ? "Define > Section Properties > Frame Sections" : sapDrawDefine[type]}.</p>`}`;
   if (q(box, "#pobjLT")) q(box, "#pobjLT").onchange = e => { hm.sapLine = e.target.value; hm.chain = []; e.target.blur(); sapObjBox(box); $("hint").textContent = hintText(); draw(); };

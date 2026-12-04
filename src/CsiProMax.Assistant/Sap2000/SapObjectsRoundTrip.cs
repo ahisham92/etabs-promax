@@ -9,8 +9,8 @@ namespace CsiProMax.Assistant.Sap2000;
 /// The field test's proof that cables, tendons, links and solids drawn in the Engine reach SAP2000 (Ahmed 2026-12-04:
 /// "the modelling itself and going into the csi program should be complete"). In the Modeler's part each is drawn with
 /// draw_sap_object on the model's own joints, so it goes into the .s2k SAP2000 opens; in the scratch SAP2000 each is
-/// read back from SAP2000's own tables (connectivity and property rows, the link's LinkJoints word included, which is
-/// written from memory until this check confirms it), then taken off again through SAP2000's API by the same tool, so
+/// read back from SAP2000's own tables (connectivity and property rows, and the link's LinkJoints word, TwoJoint or
+/// SingleJoint, as SAP2000 26.3 showed it on Ahmed's PC 2026-12-04), then taken off again through SAP2000's API by the same tool, so
 /// the analysis that follows is the model's as before.
 /// </summary>
 public static class SapObjectsRoundTrip
@@ -23,11 +23,12 @@ public static class SapObjectsRoundTrip
     public static void Define(FieldContext ctx)
     {
         Drawn.Clear();
+        Profile = [];
         var link = ctx.Link;
         // A cable and a tendon section (SapFormRoundTrip defines the link property and the solid property).
         ctx.Tool("define_table_rows", new JsonObject { ["table"] = "Cable Section Definitions", ["name"] = Cable, ["rows"] = new JsonArray(new JsonObject { ["Material"] = "CPM-C35", ["Specify"] = "Diameter", ["Diameter"] = "0.025" }) }.ToJsonString(),
             null, "SAP2000 form Cable Section Data: a cable section for the drawn cable");
-        ctx.Tool("define_table_rows", new JsonObject { ["table"] = "Tendon Section Definitions", ["name"] = Tendon, ["rows"] = new JsonArray(new JsonObject { ["ModelOpt"] = "Loads", ["PreType"] = "Post-Tensioned", ["Material"] = "CPM-C35", ["Specify"] = "Area", ["Area"] = "0.0001" }) }.ToJsonString(),
+        ctx.Tool("define_table_rows", new JsonObject { ["table"] = "Tendon Section Definitions", ["name"] = Tendon, ["rows"] = new JsonArray(new JsonObject { ["ModelOpt"] = "Loads", ["PreType"] = "Post Tension", ["Material"] = "CPM-C35", ["Specify"] = "Area", ["Area"] = "0.0001" }) }.ToJsonString(),
             null, "SAP2000 form Tendon Section Data: a tendon section for the drawn tendon");
 
         // One bay of the model: four base joints and the four above them, so every object ends on joints its frames have
@@ -63,7 +64,36 @@ public static class SapObjectsRoundTrip
                 $"tool draw_sap_object, SAP2000's Draw: {what} with {prop}");
             if (a?["drawn"]?.GetValue<string>() is { } name) Drawn.Add((kind, name, pts, prop));
         }
+        // Edit > Extrude > Extrude Areas to Solids on one four-sided area of the model: one solid 0.3 below it, read back like the others.
+        if (link.Areas().FirstOrDefault(x => x.Corners.Count == 4) is { } area)
+        {
+            var corners = area.Corners.Select(c => new[] { c.X, c.Y, c.Z }).ToArray();
+            var ext = ctx.Tool("extrude_areas_to_solids", new JsonObject { ["areas"] = new JsonArray(area.Name), ["dz"] = -0.3, ["number"] = 1, ["property"] = Solid }.ToJsonString(),
+                r => FieldContext.Expect((r["solids"] as JsonArray)?.Count == 1, r.ToJsonString()), $"tool extrude_areas_to_solids, SAP2000's Edit > Extrude > Extrude Areas to Solids: area {area.Name}");
+            if (ext?["solids"]?[0]?.GetValue<string>() is { } made) Drawn.Add(("solid", made, CsiProMax.Model.SapOtherObjects.ExtrudeLinear(corners, 0, 0, -0.3, 1)[0], Solid));
+        }
+        else ctx.Fail("tool extrude_areas_to_solids, SAP2000's Edit > Extrude > Extrude Areas to Solids", "the model has no four-sided area");
+        // The cable's shape and the tendon's profile, as SAP2000's Cable Data and Tendon Data set them: the cable by its
+        // undeformed relative length, the tendon a parabola dropping 0.2 at mid span.
+        if (Drawn.Find(d => d.Kind == "cable").Name is { } cable)
+            ctx.Tool("set_cable_tendon_shape", new JsonObject { ["kind"] = "cable", ["objects"] = new JsonArray(cable), ["cable_type"] = CableType, ["value"] = CableValue }.ToJsonString(),
+                r => FieldContext.Expect(Int(r["set"]) == 1, r.ToJsonString()), $"tool set_cable_tendon_shape, SAP2000's Cable Data: {CableType} {CableValue}");
+        if (Drawn.Find(d => d.Kind == "tendon") is { Name: { } tendon } t)
+        {
+            var (i, j) = (t.Points[0], t.Points[1]);
+            Profile = [i, [(i[0] + j[0]) / 2, (i[1] + j[1]) / 2, (i[2] + j[2]) / 2 - 0.2], j];
+            ctx.Tool("set_cable_tendon_shape", new JsonObject
+            {
+                ["kind"] = "tendon", ["objects"] = new JsonArray(tendon), ["seg_types"] = new JsonArray(ProfileTypes.Select(w => (JsonNode)w).ToArray()),
+                ["points"] = new JsonArray(Profile.Select(p => (JsonNode)new JsonArray(p[0], p[1], p[2])).ToArray()),
+            }.ToJsonString(), r => FieldContext.Expect(Int(r["set"]) == 1, r.ToJsonString()), "tool set_cable_tendon_shape, SAP2000's Tendon Data: a parabola");
+        }
     }
+
+    private const string CableType = "Undeformed Relative Length";
+    private const double CableValue = 1.01;
+    private static readonly string[] ProfileTypes = ["Start of Tendon", "Parabola Intermediate Point", "Parabola End Point"];
+    private static double[][] Profile = [];
 
     /// <summary>In the scratch SAP2000 that opened the .s2k: each drawn object is there, at its points, with its property; then it is taken off.</summary>
     public static void Check(FieldContext ctx)
@@ -77,7 +107,7 @@ public static class SapObjectsRoundTrip
                 var conn = Read(link, "Connectivity - " + key);
                 var row = conn.Rows.FirstOrDefault(r => Get(conn, r, key) == name) ?? throw new FieldCheckException($"SAP2000 has no {kind} {name} in \"Connectivity - {key}\"");
                 var at = link.Points().ToDictionary(p => p.Name, p => p, StringComparer.OrdinalIgnoreCase);
-                var joints = kind == "solid" ? Enumerable.Range(1, 8).Select(i => Get(conn, row, "Joint" + i)).ToList() : new[] { Get(conn, row, "JointI"), Get(conn, row, "JointJ") }.Where(j => j.Length > 0).ToList();
+                var joints = kind == "solid" ? Enumerable.Range(1, 8).Select(i => Get(conn, row, "Joint" + i)).ToList() : new[] { Get(conn, row, "JointI"), Get(conn, row, "JointJ") }.Where(j => j.Length > 0).Distinct().ToList();
                 FieldContext.Expect(joints.Count == pts.Length, $"{name} has {joints.Count} joints in SAP2000, the Engine drew {pts.Length}");
                 for (var i = 0; i < pts.Length; i++)
                     FieldContext.Expect(at.TryGetValue(joints[i], out var p) && Math.Abs(p.X - pts[i][0]) < 1e-4 && Math.Abs(p.Y - pts[i][1]) < 1e-4 && Math.Abs(p.Z - pts[i][2]) < 1e-4,
@@ -91,7 +121,29 @@ public static class SapObjectsRoundTrip
                     var words = Get(props, pr, "LinkJoints");
                     FieldContext.Expect(words == (pts.Length == 1 ? "SingleJoint" : "TwoJoint"), $"{name}'s LinkJoints is \"{words}\" in SAP2000; the Engine writes {(pts.Length == 1 ? "SingleJoint" : "TwoJoint")}");
                 }
-                return $"joints {string.Join(" ", joints)}, {field} {prop}";
+                var more = "";
+                if (kind == "cable")
+                {
+                    var shape = Read(link, "Cable Shape Data");
+                    var sr = shape.Rows.FirstOrDefault(r => Get(shape, r, key) == name) ?? throw new FieldCheckException($"SAP2000 has no row for {name} in \"Cable Shape Data\"");
+                    FieldContext.Expect(Get(shape, sr, "CableType") == CableType && double.TryParse(Get(shape, sr, "UnDefRelLen"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var rel) && Math.Abs(rel - CableValue) < 1e-6,
+                        $"{name}'s shape in SAP2000 is {Get(shape, sr, "CableType")} {Get(shape, sr, "UnDefRelLen")}; the Engine wrote {CableType} {CableValue}");
+                    more = $", {CableType} {CableValue}";
+                }
+                if (kind == "tendon" && Profile.Length > 0)
+                {
+                    var seg = Read(link, "Tendon Layout Data 02 - Segments");
+                    var rows = seg.Rows.Where(r => Get(seg, r, key) == name).ToList();
+                    FieldContext.Expect(rows.Count == Profile.Length, $"{name} has {rows.Count} profile points in SAP2000, the Engine wrote {Profile.Length}");
+                    for (var i = 0; i < rows.Count; i++)
+                    {
+                        double V(string f) => double.Parse(Get(seg, rows[i], f), System.Globalization.CultureInfo.InvariantCulture);
+                        FieldContext.Expect(Get(seg, rows[i], "SegType") == ProfileTypes[i] && Math.Abs(V("XGlobal") - Profile[i][0]) < 1e-4 && Math.Abs(V("YGlobal") - Profile[i][1]) < 1e-4 && Math.Abs(V("ZGlobal") - Profile[i][2]) < 1e-4,
+                            $"{name}'s profile point {i + 1} in SAP2000 is {Get(seg, rows[i], "SegType")} at {Get(seg, rows[i], "XGlobal")}, {Get(seg, rows[i], "YGlobal")}, {Get(seg, rows[i], "ZGlobal")}; the Engine wrote {ProfileTypes[i]} at {string.Join(", ", Profile[i])}");
+                    }
+                    more = ", a parabola of 3 points";
+                }
+                return $"joints {string.Join(" ", joints)}, {field} {prop}{more}";
             });
         // Taken off again through SAP2000's API by the same tool, so the analysis is the model's own.
         foreach (var kind in Drawn.Select(d => d.Kind).Distinct().ToList())

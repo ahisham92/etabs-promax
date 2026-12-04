@@ -34,6 +34,12 @@ public static class SapOtherObjects
         ["Cable Added Mass Assignments"] = ("cable", false, ["MassPerLen"]),
         ["Cable Material Temperatures"] = ("cable", false, ["Temp", "JtPattern"]),
         ["Tendon Section Assignments"] = ("tendon", false, ["TendonSect"]),
+        // A cable's shape (Cable Data: one of SAP2000's 9 CableType words, CableTypes) and a tendon's profile (Tendon Data:
+        // its points, SegType words TendonSegments), as SAP2000 26.3 writes them in the .s2k (captured on Ahmed's PC
+        // 2026-12-04; the display table's NumSegs of Layout 01 is not in the file).
+        ["Cable Shape Data"] = ("cable", false, ["CableType", "NumSegs", "TensionI", "TensionJ", "TensionHorz", "SagMax", "SagLow", "UnDefLength", "UnDefRelLen", "AddedWt", "ProjLoad", "UseDefGeom", "UseFrames"]),
+        ["Tendon Layout Data 01 - General"] = ("tendon", false, ["MaxDiscLen", "LoadGroup"]),
+        ["Tendon Layout Data 02 - Segments"] = ("tendon", true, ["SegType", "XGlobal", "YGlobal", "ZGlobal"]),
         ["Tendon Local Axes Assignments 1 - Typical"] = ("tendon", false, ["Angle", "AdvanceAxes"]),
         ["Tendon Tension And Compression Limits"] = ("tendon", false, ["TensLimit", "CompLimit", "Tension", "Compression"]),
         ["Tendon Material Temperatures"] = ("tendon", false, ["Temp", "JtPattern"]),
@@ -70,6 +76,86 @@ public static class SapOtherObjects
     };
 
     public static bool Has(string table) => Tables.ContainsKey(table);
+
+    /// <summary>SAP2000 26.3's CableType words, by the number its API's SetCableData takes (1 to 9; captured on Ahmed's PC 2026-12-04).</summary>
+    public static readonly string[] CableTypes =
+    [
+        "Minimum Tension At I-End", "Minimum Tension At J-End", "Tension At I-End", "Tension At J-End", "Horizontal Tension Component",
+        "Maximum Vertical Sag", "Low-Point Vertical Sag", "Undeformed Length", "Undeformed Relative Length",
+    ];
+
+    /// <summary>SAP2000 26.3's tendon SegType words by the MyType number of TendonObj.SetTendonData (captured on Ahmed's PC
+    /// 2026-12-04: 2, 4 and 5 leave SegType blank, so they are not offered).</summary>
+    public static readonly IReadOnlyDictionary<int, string> TendonSegments = new Dictionary<int, string>
+    {
+        [1] = "Start of Tendon", [3] = "Linear", [6] = "Parabola End Point", [7] = "Parabola Intermediate Point", [8] = "Circle End Point", [9] = "Circle Intermediate Point",
+    };
+
+    /// <summary>
+    /// Sets a tendon's profile, as SAP2000's Tendon Data form and TendonObj.SetTendonData do: its points from I to J, the
+    /// first "Start of Tendon", each after it Linear, a parabola (its intermediate point then its end point) or a circle (the
+    /// same). The first point must be at joint I and the last at J. Keeps MaxDiscLen and LoadGroup (SAP2000's defaults when
+    /// the tendon has none: 1.524 m, ALL).
+    /// </summary>
+    public static void SetTendonProfile(StructuralModel m, string name, IReadOnlyList<(string SegType, double[] Point)> points, double? maxDiscLength = null, string? loadGroup = null)
+    {
+        var tendon = List(m).FirstOrDefault(o => o.Kind == "tendon" && o.Name == name);
+        if (tendon.Name is null) throw new ArgumentException($"There is no tendon '{name}'.");
+        if (points.Count < 2) throw new ArgumentException("A tendon's profile has at least its start and one more point.");
+        var words = TendonSegments.Values.ToHashSet(StringComparer.Ordinal);
+        for (var i = 0; i < points.Count; i++)
+        {
+            var w = points[i].SegType;
+            if (!words.Contains(w)) throw new ArgumentException($"'{w}' is not one of SAP2000's tendon segment types: {string.Join(", ", TendonSegments.Values)}.");
+            if ((i == 0) != (w == "Start of Tendon")) throw new ArgumentException("The first point, and only the first, is the Start of Tendon.");
+            // An intermediate point is followed by its end point (SAP2000 refuses {Start, Parabola Intermediate, Parabola Intermediate}).
+            if (w.EndsWith("Intermediate Point", StringComparison.Ordinal) && (i + 1 >= points.Count || points[i + 1].SegType != w.Replace("Intermediate", "End", StringComparison.Ordinal)))
+                throw new ArgumentException($"Point {i + 1}, a {w}, is followed by its {w.Replace("Intermediate", "End", StringComparison.Ordinal)}.");
+            if (w.EndsWith("End Point", StringComparison.Ordinal) && w != "Linear" && (i == 0 || points[i - 1].SegType != w.Replace("End", "Intermediate", StringComparison.Ordinal)))
+                throw new ArgumentException($"Point {i + 1}, a {w}, follows its {w.Replace("End", "Intermediate", StringComparison.Ordinal)}.");
+        }
+        static bool Same(double[] a, double[] b) => Math.Abs(a[0] - b[0]) < 1e-6 && Math.Abs(a[1] - b[1]) < 1e-6 && Math.Abs(a[2] - b[2]) < 1e-6;
+        if (tendon.Points.Count == 2 && (!Same(points[0].Point, tendon.Points[0]) || !Same(points[^1].Point, tendon.Points[1])))
+            throw new ArgumentException($"The profile starts at the tendon's joint I ({string.Join(", ", tendon.Points[0])}) and ends at its joint J ({string.Join(", ", tendon.Points[1])}).");
+        var general = Rows(m, "tendon", name, "Tendon Layout Data 01 - General").FirstOrDefault() ?? [];
+        var g = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["MaxDiscLen"] = maxDiscLength is { } d ? Num(d) : general.GetValueOrDefault("MaxDiscLen") ?? Num(1.524 / (ModelUnits.LengthM(m.Units.Length) ?? 1)),
+            ["LoadGroup"] = loadGroup ?? general.GetValueOrDefault("LoadGroup") ?? "ALL",
+        };
+        Set(m, "tendon", [name], new Dictionary<string, List<Dictionary<string, string>>>
+        {
+            ["Tendon Layout Data 01 - General"] = [g],
+            ["Tendon Layout Data 02 - Segments"] = points.Select(p => new Dictionary<string, string>(StringComparer.Ordinal)
+                { ["SegType"] = p.SegType, ["XGlobal"] = Num(p.Point[0]), ["YGlobal"] = Num(p.Point[1]), ["ZGlobal"] = Num(p.Point[2]) }).ToList(),
+        });
+    }
+
+    /// <summary>
+    /// Sets a cable's shape, as SAP2000's Cable Data form and CableObj.SetCableData do: one of the 9 CableType words
+    /// (<see cref="CableTypes"/>) and the value that type takes (a tension, a sag or a length), with the number of segments,
+    /// added weight and projected load. SAP2000 works the other values out itself when it opens the file; the Engine
+    /// writes the one given and leaves the rest as the row had them.
+    /// </summary>
+    public static void SetCableShape(StructuralModel m, string name, string cableType, double value, int? segments = null, double? addedWeight = null, double? projectedLoad = null)
+    {
+        if (!List(m).Any(o => o.Kind == "cable" && o.Name == name)) throw new ArgumentException($"There is no cable '{name}'.");
+        var t = Array.FindIndex(CableTypes, c => c.Equals(cableType, StringComparison.OrdinalIgnoreCase));
+        if (t < 0 && int.TryParse(cableType, NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n is >= 1 and <= 9) t = n - 1;
+        if (t < 0) throw new ArgumentException($"'{cableType}' is not one of SAP2000's cable types: {string.Join(", ", CableTypes)}.");
+        if (!double.IsFinite(value) || value <= 0 && t is not (5 or 6)) throw new ArgumentException($"The {CableTypes[t]} is a number above 0.");
+        var field = new[] { "TensionI", "TensionJ", "TensionI", "TensionJ", "TensionHorz", "SagMax", "SagLow", "UnDefLength", "UnDefRelLen" }[t];
+        var row = Rows(m, "cable", name, "Cable Shape Data").FirstOrDefault() ?? new Dictionary<string, string>(StringComparer.Ordinal)
+            { ["NumSegs"] = "1", ["AddedWt"] = "0", ["ProjLoad"] = "0", ["UseDefGeom"] = "No", ["UseFrames"] = "No" };
+        row["CableType"] = CableTypes[t];
+        row[field] = Num(value);
+        if (segments is { } s) row["NumSegs"] = s < 1 ? throw new ArgumentException("A cable has 1 segment or more.") : s.ToString(CultureInfo.InvariantCulture);
+        if (addedWeight is { } w) row["AddedWt"] = Num(w);
+        if (projectedLoad is { } pl) row["ProjLoad"] = Num(pl);
+        Set(m, "cable", [name], new Dictionary<string, List<Dictionary<string, string>>> { ["Cable Shape Data"] = [row] });
+    }
+
+    private static string Num(double v) => v.ToString("R", CultureInfo.InvariantCulture);
 
     /// <summary>The tables of SAP2000 26.3 that name a cable or tendon in Frame (the frame tables' shape), with flags.</summary>
     private static readonly HashSet<string> ByFrame = new(StringComparer.OrdinalIgnoreCase)
@@ -207,7 +293,10 @@ public static class SapOtherObjects
         }
         else
         {
-            var n = have.Select(h => int.TryParse(h, NumberStyles.None, CultureInfo.InvariantCulture, out var v) ? v : 0).DefaultIfEmpty(0).Max() + 1;
+            // SAP2000 numbers a new object by how many of its kind there are (an extrude beside solid S1 made solids 2 and 3,
+            // Ahmed's PC 2026-12-04), past any number taken.
+            var n = Math.Max(have.Count, have.Select(h => int.TryParse(h, NumberStyles.None, CultureInfo.InvariantCulture, out var v) ? v : 0).DefaultIfEmpty(0).Max()) + 1;
+            while (have.Contains(n.ToString(CultureInfo.InvariantCulture))) n++;
             name = n.ToString(CultureInfo.InvariantCulture);
         }
 
@@ -215,7 +304,8 @@ public static class SapOtherObjects
         var joints = points.Select(p => FileJointAt(at, p) ?? Placeholder(p)).ToList();
         var row = new Dictionary<string, string>(StringComparer.Ordinal) { [Key(kind)] = name };
         if (kind == "solid") for (var i = 0; i < 8; i++) row["Joint" + (i + 1).ToString(CultureInfo.InvariantCulture)] = joints[i];
-        else { row["JointI"] = joints[0]; if (joints.Count > 1) row["JointJ"] = joints[1]; }
+        // A 1 Joint Link has its joint as both I and J, as SAP2000 26.3 writes it (Connectivity - Link: Link=L2 JointI=7 JointJ=7).
+        else { row["JointI"] = joints[0]; row["JointJ"] = joints.Count > 1 ? joints[1] : joints[0]; }
         m.Kept ??= new(StringComparer.OrdinalIgnoreCase);
         var key = KeptKey(Connectivity(kind));
         if (!m.Kept.TryGetValue(key, out var list)) m.Kept[key] = list = [];
@@ -223,17 +313,13 @@ public static class SapOtherObjects
 
         var assign = new Dictionary<string, string>(StringComparer.Ordinal) { [field] = property };
         if (kind == "cable") assign["MatProp"] = "Default";
-        if (kind == "link")
-        {
-            // SAP2000 writes the property's type and the link's joints beside the property (UNVERIFIED value words
-            // TwoJoint/SingleJoint, from SAP2000's .s2k as remembered: the field test's SAP2000 read-back confirms them).
-            var type = (m.DefinitionTables?.GetValueOrDefault(defined) ?? []).FirstOrDefault(r => r.GetValueOrDefault("Link") == property)?.GetValueOrDefault("LinkType");
-            assign = new Dictionary<string, string>(StringComparer.Ordinal);
-            if (type is { Length: > 0 }) assign["LinkType"] = type;
-            assign["LinkJoints"] = joints.Count == 1 ? "SingleJoint" : "TwoJoint";
-            assign["LinkProp"] = property;
-        }
+        // SAP2000 26.3's .s2k (captured on Ahmed's PC 2026-12-04): LINK PROPERTY ASSIGNMENTS has Link, LinkProp, LinkFDProp,
+        // PropMod; LinkType and LinkJoints are in its display table only, not in the file.
+        if (kind == "link") { assign["LinkFDProp"] = "None"; assign["PropMod"] = "1"; }
         Set(m, kind, [name], new Dictionary<string, List<Dictionary<string, string>>> { [table] = [assign] });
+        // A tendon drawn by its two ends is straight: SAP2000 writes its layout as Start of Tendon at I and Linear at J,
+        // MaxDiscLen 1.524 m and LoadGroup ALL (TendonObj.AddByCoord, captured on Ahmed's PC 2026-12-04).
+        if (kind == "tendon") SetTendonProfile(m, name, [("Start of Tendon", points[0]), ("Linear", points[1])]);
         return name;
     }
 
@@ -310,10 +396,11 @@ public static class SapOtherObjects
         _ => "Define > Section Properties > Link/Support Properties",
     };
 
-    /// <summary>A connectivity row's joints: I and J of a cable, tendon or link (a one-joint link has I only), the 8 corners of a solid.</summary>
+    /// <summary>A connectivity row's joints: I and J of a cable, tendon or link (a 1 Joint Link has one: SAP2000 writes it
+    /// as both I and J), the 8 corners of a solid.</summary>
     public static List<string> JointsOf(string kind, IReadOnlyDictionary<string, string> r) => kind == "solid"
         ? Enumerable.Range(1, 8).Select(i => r.GetValueOrDefault("Joint" + i.ToString(CultureInfo.InvariantCulture)) ?? "").Where(j => j.Length > 0).ToList()
-        : new[] { r.GetValueOrDefault("JointI") ?? "", r.GetValueOrDefault("JointJ") ?? "" }.Where(j => j.Length > 0).ToList();
+        : new[] { r.GetValueOrDefault("JointI") ?? "", r.GetValueOrDefault("JointJ") ?? "" }.Where(j => j.Length > 0).Distinct(StringComparer.Ordinal).ToList();
 
     private static string? jointsFor;
     private static Dictionary<string, double[]> jointsCache = [];

@@ -175,7 +175,7 @@ static class SapOtherObjectsTests
             Properties(m);
             var link = new OfflineEtabs(m);
             var cable = Run(link, "draw_sap_object", new { kind = "cable", points = new[] { new[] { 0.0, 0, 3.5 }, new[] { 3.0, 2.5, 7 } }, property = "CAB1" });
-            Check(cable["drawn"]!.GetValue<string>() == "1" && cable["joints"]![0]!.GetValue<string>() == "2" && cable["joints"]![1]!.GetValue<string>() == "new joint", "the cable: " + cable.ToJsonString());
+            Check(cable["drawn"]!.GetValue<string>() == "3" && cable["joints"]![0]!.GetValue<string>() == "2" && cable["joints"]![1]!.GetValue<string>() == "new joint", "the cable: " + cable.ToJsonString());
             Run(link, "draw_sap_object", new { kind = "tendon", points = new[] { new[] { 0.0, 0, 0 }, new[] { 6.0, 0, 0 } }, property = "TEN1", name = "T9" });
             Run(link, "draw_sap_object", new { kind = "link", points = new[] { new[] { 3.0, 2.5, 7 }, new[] { 3.0, 2.5, 9 } }, property = "LIN1" });
             Run(link, "draw_sap_object", new { kind = "link", points = new[] { new[] { 6.0, 5, 0 } }, property = "LIN1" });
@@ -187,17 +187,22 @@ static class SapOtherObjectsTests
             string At(string j) { var r = joints.Single(x => x["Joint"] == j); return r["GlobalX"] + "," + r["GlobalY"] + "," + r["GlobalZ"]; }
             var cables = Rows(back, "CONNECTIVITY - CABLE");
             Check(cables.Count == 3 && cables[0].GetValueOrDefault("GUID") == "c-1" && cables[1].GetValueOrDefault("GUID") == "c-2", "the file's cables word for word, then the new one");
-            Check(cables[2]["Cable"] == "1" && cables[2]["JointI"] == "2" && cables[2]["JointJ"].StartsWith('D') && At(cables[2]["JointJ"]) == "3,2.5,7", "the new cable on joint 2 and a new joint at (3, 2.5, 7): " + string.Join(" ", cables[2]));
+            Check(cables[2]["Cable"] == "3" && cables[2]["JointI"] == "2" && cables[2]["JointJ"].StartsWith('D') && At(cables[2]["JointJ"]) == "3,2.5,7", "the new cable on joint 2 and a new joint at (3, 2.5, 7): " + string.Join(" ", cables[2]));
             var links = Rows(back, "CONNECTIVITY - LINK");
             Check(links.Count == 3 && links[1]["JointI"] == cables[2]["JointJ"], "the 2 joint link starts on the cable's new joint (one joint, shared)");
-            Check(!links[2].ContainsKey("JointJ") && links[2]["JointI"] == "7", "the 1 joint link is on joint 7, the file's joint there");
+            Check(links[2]["JointI"] == "7" && links[2]["JointJ"] == "7", "the 1 joint link is on joint 7, the file's joint there, as both I and J (SAP2000's way)");
+            Check(joints.Single(j => j["Joint"] == links[1]["JointJ"])["SpecialJt"] == "Yes", "the link's own new joint is a special joint, as SAP2000 makes it");
             Check(Rows(back, "CONNECTIVITY - TENDON").Exists(r => r["Tendon"] == "T9" && r["JointI"] == "1" && r["JointJ"] == "5"), "the tendon on joints 1 and 5");
             var solid = Rows(back, "CONNECTIVITY - SOLID").Last();
             Check(Enumerable.Range(1, 8).Select(c => At(solid["Joint" + c])).SequenceEqual(corners.Select(p => string.Join(",", p.Select(v => v.ToString(System.Globalization.CultureInfo.InvariantCulture))))), "the solid's 8 corners in order: " + string.Join(" ", solid));
-            Check(Rows(back, "CABLE SECTION ASSIGNMENTS").Last() is var cs && cs["Cable"] == "1" && cs["CableSect"] == "CAB1" && cs["MatProp"] == "Default", "the cable's section row");
+            Check(Rows(back, "CABLE SECTION ASSIGNMENTS").Last() is var cs && cs["Cable"] == "3" && cs["CableSect"] == "CAB1" && cs["MatProp"] == "Default", "the cable's section row");
             Check(Rows(back, "TENDON SECTION ASSIGNMENTS").Single() is var ts && ts["Tendon"] == "T9" && ts["TendonSect"] == "TEN1", "the tendon's section row");
             var lp = Rows(back, "LINK PROPERTY ASSIGNMENTS");
-            Check(lp.Count == 2 && lp[0]["LinkProp"] == "LIN1" && lp[0]["LinkType"] == "Linear" && lp[0]["LinkJoints"] == "TwoJoint" && lp[1]["LinkJoints"] == "SingleJoint", "the links' property rows: " + string.Join(" | ", lp.Select(r => string.Join(" ", r))));
+            Check(lp.Count == 2 && lp.All(r => r["LinkProp"] == "LIN1" && r["LinkFDProp"] == "None" && r["PropMod"] == "1" && !r.ContainsKey("LinkType") && !r.ContainsKey("LinkJoints")),
+                "the links' property rows as SAP2000 26.3's file has them (Link, LinkProp, LinkFDProp, PropMod): " + string.Join(" | ", lp.Select(r => string.Join(" ", r))));
+            var layout = Rows(back, "TENDON LAYOUT DATA 02 - SEGMENTS");
+            Check(Rows(back, "TENDON LAYOUT DATA 01 - GENERAL").Single() is var tl && tl["Tendon"] == "T9" && tl["LoadGroup"] == "ALL" && tl.ContainsKey("MaxDiscLen") && !tl.ContainsKey("NumSegs"), "the tendon's layout row, as SAP2000's AddByCoord writes it");
+            Check(layout.Count == 2 && layout[0]["SegType"] == "Start of Tendon" && layout[0]["XGlobal"] == "0" && layout[1]["SegType"] == "Linear" && layout[1]["XGlobal"] == "6", "the straight tendon's segments: Start of Tendon at I, Linear at J");
             Check(Rows(back, "SOLID PROPERTY ASSIGNMENTS").Single()["SolidProp"] == "SOL1", "the solid's property row");
             Check(!back.Contains('@'), "no drawn joint is left unnamed in the file");
             // Read back: every object is there again, at the same points.
@@ -283,6 +288,46 @@ static class SapOtherObjectsTests
             Check(Physical.Areas(link.Model).Count() == before - 1, "Delete Source took the area off");
             try { Run(link, "extrude_areas_to_solids", new { areas = new[] { "NOPE@Story1" }, dz = 1 }); throw new Exception("took a missing area"); }
             catch (ToolInputException ex) { Check(ex.Message.Contains("no area"), ex.Message); }
+        });
+        yield return ("sap2000 Cable Data and Tendon Data: a cable's shape (SAP2000's 9 CableType words) and a tendon's parabola or circle profile go into the .s2k as SAP2000 26.3 writes them and come back; an extruded solid gets SAP2000's edge constraint and number", () =>
+        {
+            var m = S2kReader.Read(Sample("sap2000-test-frame.s2k"), "Frame").Model;
+            m.Source = null;
+            Properties(m);
+            var link = new OfflineEtabs(m);
+            var c = Run(link, "draw_sap_object", new { kind = "cable", points = new[] { new[] { 0.0, 0, 3.5 }, new[] { 10.0, 0, 3.5 } }, property = "CAB1" })["drawn"]!.GetValue<string>();
+            var t = Run(link, "draw_sap_object", new { kind = "tendon", points = new[] { new[] { 0.0, 2, 0 }, new[] { 10.0, 2, 0 } }, property = "TEN1" })["drawn"]!.GetValue<string>();
+            Run(link, "set_cable_tendon_shape", new { kind = "cable", objects = new[] { c }, cable_type = "Undeformed Relative Length", value = 1.01, segments = 10 });
+            Run(link, "set_cable_tendon_shape", new { kind = "tendon", objects = new[] { t }, seg_types = new[] { "Start of Tendon", "Parabola Intermediate Point", "Parabola End Point" }, points = new[] { new[] { 0.0, 2, 0 }, new[] { 5.0, 2, -0.5 }, new[] { 10.0, 2, 0 } } });
+            var text = S2kWriter.Write(link.Model).Text;
+            var shape = Rows(text, "CABLE SHAPE DATA").Single();
+            Check(shape["Cable"] == c && shape["CableType"] == "Undeformed Relative Length" && shape["UnDefRelLen"] == "1.01" && shape["NumSegs"] == "10" && shape["UseDefGeom"] == "No" && shape["UseFrames"] == "No", "the cable's shape row: " + string.Join(" ", shape));
+            Check(text.Contains("CableType=\"Undeformed Relative Length\""), "the CableType word is quoted, as SAP2000 writes it");
+            var seg = Rows(text, "TENDON LAYOUT DATA 02 - SEGMENTS");
+            Check(seg.Select(r => r["SegType"]).SequenceEqual(new[] { "Start of Tendon", "Parabola Intermediate Point", "Parabola End Point" }) && seg[1]["ZGlobal"] == "-0.5", "the tendon's parabola: " + string.Join(" | ", seg.Select(r => string.Join(" ", r))));
+            var again = S2kReader.Read(text, "Again").Model;
+            Check(SapOtherObjects.Rows(again, "cable", c, "Cable Shape Data").Single()["CableType"] == "Undeformed Relative Length", "the cable's shape came back from the .s2k");
+            Check(SapOtherObjects.Rows(again, "tendon", t, "Tendon Layout Data 02 - Segments").Count == 3, "the tendon's 3 points came back from the .s2k");
+            Check(SapOtherObjects.CableTypes.Length == 9 && SapOtherObjects.CableTypes[5] == "Maximum Vertical Sag", "SAP2000's 9 cable types in its order");
+            Run(link, "set_cable_tendon_shape", new { kind = "cable", objects = new[] { c }, cable_type = "6", value = 0.4 });
+            Check(SapOtherObjects.Rows(link.Model, "cable", c, "Cable Shape Data").Single() is var s6 && s6["CableType"] == "Maximum Vertical Sag" && s6["SagMax"] == "0.4" && s6["NumSegs"] == "10", "type 6 by its number, the other fields kept");
+            foreach (var (args, says) in new (object, string)[]
+            {
+                (new { kind = "cable", objects = new[] { c }, cable_type = "Sagging", value = 1.0 }, "not one of SAP2000's cable types"),
+                (new { kind = "tendon", objects = new[] { t }, seg_types = new[] { "Start of Tendon", "Parabola Intermediate Point", "Parabola Intermediate Point" }, points = new[] { new[] { 0.0, 2, 0 }, new[] { 5.0, 2, -0.5 }, new[] { 10.0, 2, 0 } } }, "is followed by its Parabola End Point"),
+                (new { kind = "tendon", objects = new[] { t }, seg_types = new[] { "Start of Tendon", "Linear" }, points = new[] { new[] { 0.0, 2, 0 }, new[] { 9.0, 2, 0 } } }, "ends at its joint J"),
+                (new { kind = "tendon", objects = new[] { t }, seg_types = new[] { "Linear", "Linear" }, points = new[] { new[] { 0.0, 2, 0 }, new[] { 10.0, 2, 0 } } }, "Start of Tendon"),
+            })
+                try { Run(link, "set_cable_tendon_shape", args); throw new Exception("took " + JsonSerializer.Serialize(args)); }
+                catch (ToolInputException ex) { Check(ex.Message.Contains(says, StringComparison.OrdinalIgnoreCase), $"'{says}' expected in: {ex.Message}"); }
+
+            // Extrude beside a solid named S1: SAP2000 numbered the new ones 2 and 3, each with Constrained=Yes.
+            Run(link, "draw_sap_object", new { kind = "solid", points = Enumerable.Range(0, 8).Select(i => new[] { 20.0 + (i & 1), (i >> 1) & 1, (i >> 2) & 1 }).ToArray(), property = "SOL1", name = "S1" });
+            var area = Physical.Areas(link.Model).First(a => a.Corners.Count == 4);
+            var made = Run(link, "extrude_areas_to_solids", new { areas = new[] { area.Label + "@" + area.Story }, dz = 0.25, number = 2 });
+            Check(made["solids"]!.AsArray().Select(x => x!.GetValue<string>()).SequenceEqual(new[] { "2", "3" }), "the extruded solids are 2 and 3 beside S1: " + made.ToJsonString());
+            var edge = Rows(S2kWriter.Write(link.Model).Text, "SOLID EDGE CONSTRAINT ASSIGNMENTS");
+            Check(edge.Count == 2 && edge.All(r => r["Constrained"] == "Yes" && !r.ContainsKey("Edge")) && edge[0]["Solid"] == "2", "SOLID EDGE CONSTRAINT ASSIGNMENTS as SAP2000 writes it for extruded solids: " + string.Join(" | ", edge.Select(r => string.Join(" ", r))));
         });
     }
 

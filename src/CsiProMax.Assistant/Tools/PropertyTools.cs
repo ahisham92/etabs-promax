@@ -225,6 +225,7 @@ public static class PropertyTools
             DrawSapObjectText,
             DrawSapObjectSchema,
             Ask.Changes, DrawSapObject, DrawSapObjectSays),
+        new("set_cable_tendon_shape", CableTendonShapeText, CableTendonShapeSchema, Ask.Changes, CableTendonShape, CableTendonShapeSays),
         new("extrude_areas_to_solids",
             "SAP2000's Edit > Extrude > Extrude Areas to Solids: each four-sided area (label@story) becomes 'number' solids with 'property' (a solid property; default the first). " +
             "mode linear (the Linear tab): each solid's top is its bottom moved by dx, dy, dz. mode radial (the Radial tab): each step turns 'angle' degrees about a line parallel to 'axis' (X, Y or Z) through (cx, cy, cz), rising total_rise along it over all the steps. " +
@@ -553,6 +554,50 @@ public static class PropertyTools
     internal const string DrawSapObjectSchema = """{"type":"object","required":["kind"],"properties":{"kind":{"type":"string","enum":["cable","tendon","link","solid"]},"points":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"property":{"type":"string"},"name":{"type":"string"},"delete":{"type":"boolean"},"objects":{"type":"array","items":{"type":"string"}}}}""";
     internal static string DrawSapObjectSays(JsonElement a) => a.Flag("delete") ? $"Delete {a.Texts("objects").Count} {a.Text("kind")} objects" : $"Draw a {a.Text("kind")}";
 
+    internal const string CableTendonShapeText =
+        "SAP2000's cable shape (Cable Data) and tendon profile (Tendon Data). kind cable: cable_type, one of SAP2000's 9 words (Minimum Tension At I-End, Minimum Tension At J-End, Tension At I-End, Tension At J-End, Horizontal Tension Component, Maximum Vertical Sag, Low-Point Vertical Sag, Undeformed Length, Undeformed Relative Length) or its number 1 to 9, " +
+        "with value (the tension, sag or length that type takes), and optional segments, added_weight, projected_load (Engine only; SAP2000 works out the other values when it opens the model). " +
+        "kind tendon: points [[x, y, z], ...] from joint I to joint J with seg_types, one per point: the first 'Start of Tendon', then Linear, or a parabola ('Parabola Intermediate Point' then 'Parabola End Point') or a circle ('Circle Intermediate Point' then 'Circle End Point'); optional max_disc_length and load_group. " +
+        "objects: the cables or tendons. In the Engine it goes into the .s2k; a tendon in a live SAP2000 through TendonObj.SetTendonData.";
+    internal const string CableTendonShapeSchema = """{"type":"object","required":["kind","objects"],"properties":{"kind":{"type":"string","enum":["cable","tendon"]},"objects":{"type":"array","items":{"type":"string"}},"cable_type":{"type":"string"},"value":{"type":"number"},"segments":{"type":"integer"},"added_weight":{"type":"number"},"projected_load":{"type":"number"},"points":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"seg_types":{"type":"array","items":{"type":"string"}},"max_disc_length":{"type":"number"},"load_group":{"type":"string"}}}""";
+    internal static string CableTendonShapeSays(JsonElement a) => $"Set the shape of {a.Texts("objects").Count} {a.Text("kind")}s";
+
+    /// <summary>set_cable_tendon_shape: SapOtherObjects.SetCableShape/SetTendonProfile on the Engine's model, or TendonObj.SetTendonData in a live SAP2000.</summary>
+    internal static JsonNode CableTendonShape(JsonElement a, ICsiLink e)
+    {
+        var kind = a.Need("kind");
+        if (kind is not ("cable" or "tendon")) throw new ToolInputException("kind is cable or tendon.");
+        var names = a.Texts("objects");
+        if (names.Count == 0) throw new ToolInputException($"Give the {kind}s.");
+        var points = a.TryGetProperty("points", out var pts) && pts.ValueKind == JsonValueKind.Array
+            ? pts.EnumerateArray().Select(p => p.ValueKind == JsonValueKind.Array ? p.EnumerateArray().Select(v => v.GetDouble()).ToArray() : []).ToList() : [];
+        var segs = a.Texts("seg_types");
+        if (kind == "tendon" && (points.Count < 2 || segs.Count != points.Count || points.Exists(p => p.Length < 3)))
+            throw new ToolInputException("A tendon's profile is its points [x, y, z] from joint I to joint J and seg_types, one per point.");
+        if (e is OfflineEtabs link)
+            return Core(() => link.Edit(m =>
+            {
+                foreach (var n in names)
+                    if (kind == "cable")
+                        SapOtherObjects.SetCableShape(m, n, a.Need("cable_type"), a.Number("value"), a.TryGetProperty("segments", out _) ? a.Whole("segments", 1) : null,
+                            a.TryGetProperty("added_weight", out _) ? a.Number("added_weight") : null, a.TryGetProperty("projected_load", out _) ? a.Number("projected_load") : null);
+                    else
+                        SapOtherObjects.SetTendonProfile(m, n, segs.Zip(points).ToList(), a.TryGetProperty("max_disc_length", out _) ? a.Number("max_disc_length") : null,
+                            a.Text("load_group") is { Length: > 0 } g ? g : null);
+                return (JsonNode)new JsonObject { ["set"] = names.Count, ["kind"] = kind };
+            }));
+        if (e.Program.Key != CsiProgram.Sap2000.Key) throw new ToolInputException($"Cables and tendons are SAP2000's; {e.Program.Name} has its own.");
+        if (kind == "cable") throw new ToolInputException("In a live SAP2000 a cable's shape is set in its own Assign > Cable data form; the Engine sets it in the model it writes.");
+        // SAP2000 26.3's MyType numbers for the SegType words (captured on Ahmed's PC 2026-12-04).
+        var types = segs.Select(w => SapOtherObjects.TendonSegments.FirstOrDefault(kv => kv.Value.Equals(w, StringComparison.OrdinalIgnoreCase)).Key).ToArray();
+        if (Array.IndexOf(types, 0) is var bad and >= 0) throw new ToolInputException($"'{segs[bad]}' is not one of SAP2000's tendon segment types: {string.Join(", ", SapOtherObjects.TendonSegments.Values)}.");
+        foreach (var n in names)
+            e.Raw($"set the profile of tendon {n}", m => ApiCall.Must((object)m, "TendonObj.SetTendonData", CsiTools.D(("Name", n), ("NumberPoints", points.Count), ("MyType", types),
+                ("X", points.Select(p => p[0]).ToArray()), ("Y", points.Select(p => p[1]).ToArray()), ("Z", points.Select(p => p[2]).ToArray()), ("CSys", "Global")), $"set the profile of tendon {n}"));
+        e.Refresh();
+        return new JsonObject { ["set"] = names.Count, ["kind"] = kind };
+    }
+
     /// <summary>draw_sap_object: SapOtherObjects.Draw/Delete on the Engine's model, or the program's own AddByCoord in a live SAP2000.</summary>
     internal static JsonNode DrawSapObject(JsonElement a, ICsiLink e)
     {
@@ -617,7 +662,7 @@ public static class PropertyTools
 
     private static JsonNode ExtrudeAreasToSolids(JsonElement a, ICsiLink e)
     {
-        var link = e as OfflineEtabs ?? throw new ToolInputException("Extrude Areas to Solids is the Engine's (SAP2000's API has no extrude); in a live SAP2000 draw each solid by its corners with draw_sap_object.");
+        var link = e as OfflineEtabs ?? throw new ToolInputException("This is the Engine's Extrude Areas to Solids; in a live SAP2000 use its own Edit > Extrude > Extrude Areas to Solids, or draw each solid by its corners with draw_sap_object.");
         var names = a.Texts("areas");
         if (names.Count == 0) throw new ToolInputException("Give the areas, as label@story.");
         var all = Physical.Areas(link.Model).ToList();
@@ -640,7 +685,13 @@ public static class PropertyTools
                 foreach (var s in radial
                     ? SapOtherObjects.ExtrudeRadial(c, a.Text("axis", "Z"), a.Number("cx", 0), a.Number("cy", 0), a.Number("cz", 0), a.Number("angle", 0), number, a.Number("total_rise", 0))
                     : SapOtherObjects.ExtrudeLinear(c, a.Number("dx", 0), a.Number("dy", 0), a.Number("dz", 0), number))
-                    solids.Add(SapOtherObjects.Draw(m, "solid", s, property));
+                {
+                    var solid = SapOtherObjects.Draw(m, "solid", s, property);
+                    // SAP2000 constrains an extruded solid's edges (Solid Edge Constraint Assignments: Constrained=Yes, from its
+                    // extrude on Ahmed's PC 2026-12-04); a solid drawn by its corners has no such row.
+                    SapOtherObjects.Set(m, "solid", [solid], new Dictionary<string, List<Dictionary<string, string>>> { ["Solid Edge Constraint Assignments"] = [new() { ["Constrained"] = "Yes" }] });
+                    solids.Add(solid);
+                }
             return (JsonNode)new JsonObject { ["solids"] = solids, ["property"] = property };
         }));
         if (a.Flag("delete_source"))

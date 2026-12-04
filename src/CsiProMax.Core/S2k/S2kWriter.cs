@@ -105,6 +105,9 @@ public static class S2kWriter
         if (SapOtherObjects.Placeholders(m) is { Count: > 0 } placeholders)
         {
             var fileJoints = SapOtherObjects.Joints(m);
+            // SAP2000 makes a link's own new joint a special joint (SpecialJt=Yes, captured on Ahmed's PC 2026-12-04); a
+            // cable's, tendon's or solid's stays No.
+            var linkJoints = SapOtherObjects.Kept(m, SapOtherObjects.Connectivity("link")).SelectMany(r => SapOtherObjects.JointsOf("link", r)).ToHashSet(StringComparer.Ordinal);
             var d = 0;
             foreach (var ph in placeholders)
             {
@@ -116,7 +119,7 @@ public static class S2kWriter
                 do name = "D" + (++d).ToString(CultureInfo.InvariantCulture); while (fileJoints.ContainsKey(name));
                 joints[key] = name;
                 jointRows.Add(Row(("Joint", name), ("CoordSys", "GLOBAL"), ("CoordType", "Cartesian"), ("XorR", N(spot[0])), ("Y", N(spot[1])), ("Z", N(spot[2])),
-                    ("SpecialJt", "No"), ("GlobalX", N(spot[0])), ("GlobalY", N(spot[1])), ("GlobalZ", N(spot[2]))));
+                    ("SpecialJt", linkJoints.Contains(ph) ? "Yes" : "No"), ("GlobalX", N(spot[0])), ("GlobalY", N(spot[1])), ("GlobalZ", N(spot[2]))));
                 drawnJoints[ph] = name;
             }
         }
