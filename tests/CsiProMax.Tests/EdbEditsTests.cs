@@ -172,7 +172,7 @@ static class EdbEditsTests
             var load = Rec("FrameDistributedLoad", 1);
             load.Items![0].Number = 1; load.Items[1].Number = 1; load.Items[3].Number = 2; load.Items[5].Number = 1; load.Items[6].Number = 6;
             Dbl(load.Items[9], 1); Dbl(load.Items[10], 2); Dbl(load.Items[11], 2); Txt(load.Items[13], G());
-            f[145].Items = [load];
+            f[146].Items = [load];
         }
         return fr;
     }
@@ -394,7 +394,7 @@ static class EdbEditsTests
             var c = List(back, 6, 3)[^1];
             Check(c.Items![0].Text == "LL2" && c.Items[4].Text == "LL2" && c.Items[8].Number == 0 && c.Items[61].Number == 0 && c.Field("CaseIndex")!.Number == 3, "case 4, index 3");
             Check(c.Items[18].Items![0].Field("LoadName")!.Number == 3 && c.Items[1].Text != List(back, 6, 3)[1].Items![1].Text, "loads pattern 3, a new GUID");
-            var load = List(back, 4, 1)[1].Items![145].Items![0].Items!;
+            var load = List(back, 4, 1)[1].Items![146].Items![0].Items!;
             Check(load[3].Number == 3 && load[5].Number == 1 && load[6].Number == 6 && load[8].Double == 0 && load[9].Double == 1 && load[10].Double == 5 && load[11].Double == 5, "5 N/mm by gravity over the whole frame in LL2");
             Refused(() => new EdbEdits(Open(Model())).AddFrameDistributedLoad("2", "Live", 5), "nothing to copy for a frame line load", "no line load to copy");
             Refused(() => new EdbEdits(back).AddLoadPattern("W", 6), "type 6", "a pattern type the model has none of");
