@@ -6,10 +6,10 @@ namespace CsiProMax.Assistant;
 
 /// <summary>
 /// The field test's check of the Engine Run's version picker (Ahmed 2026-12-04: Run asks which version to run in when
-/// more than one is installed, and loses nothing silently). On a PC with two or more versions of a program, each is
+/// more than one is installed; another version than the model's takes it as its text file, with a notice). On a PC with two or more versions of a program, each is
 /// started as the Run form would pick it, on the scratch model's text file: the step records the program file that
-/// really started and its version, and, where the program exports its model as text, what that version did not keep of
-/// the model. The steps and their answers go into the test's zip with the rest.
+/// really started, its version, whether the model's version differs (it then goes in as its text file) and the
+/// program's import messages. The steps and their answers go into the test's zip with the rest.
 /// </summary>
 internal static class VersionPickerField
 {
@@ -50,17 +50,11 @@ internal static class VersionPickerField
                         var started = window is ScratchProgram { ProcessId: > 0 } sp ? ExeOf(sp.ProcessId) : "";
                         FieldContext.Expect(string.Equals(Path.GetFullPath(started), Path.GetFullPath(install.Exe), StringComparison.OrdinalIgnoreCase),
                             $"{install.Label} was picked, but the program that started is {(started.Length > 0 ? started : "not known")}");
-                        // What this version kept of the model, as a run in it would list before analysing.
-                        List<string>? lost = null;
-                        var why = "";
-                        try { if (MeshedDelta.ExportText(window.Link, Path.Combine(folder, "exported" + Path.GetExtension(copy))) is { } theirs) lost = VersionLoss.Lost(File.ReadAllText(modelFile), theirs); else why = $"{program.Name}'s API has no text export, so only its import messages show what it did not keep"; }
-                        catch (Exception ex) when (ex is not OutOfMemoryException) { why = "the model could not be exported back as text: " + ex.Message; }
                         var version = FileVersionInfo.GetVersionInfo(install.Exe).FileVersion;
                         return new
                         {
                             picked = install.Label, started, file_version = version,
-                            older_than_model = EngineRun.Older(install, ReadVersion(modelFile)),
-                            not_kept = lost?.Count, not_kept_first = lost?.Take(30).ToList(), not_checked = why.Length > 0 ? why : null,
+                            other_version_than_model = EngineRun.Differs(install, ReadVersion(modelFile)),
                             import_messages = window is ScratchProgram had ? had.Answered() : [],
                         };
                     }
