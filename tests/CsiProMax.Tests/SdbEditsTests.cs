@@ -812,6 +812,13 @@ static class SdbEditsTests
                 }
                 // sap-writer x009 to x012: the engineer's own values on a new material, with more of the curve's values.
                 long NewColour(ProgramModel sap) => sap.Section(1).Field("Materials")!.Items![4].Field("Color")!.Number;
+                if (!string.IsNullOrEmpty(materials))
+                    Same("x008", (e, sap) =>
+                    {
+                        var note = sap.Section(1).Field("Materials")!.Items![4].Field("Notes")!.Text;
+                        var when = DateTime.ParseExact(note[(note.IndexOf(" added ") + 7)..], "M/d/yyyy h:mm:ss tt", System.Globalization.CultureInfo.InvariantCulture);
+                        e.AddLibraryMaterial(Path.Combine(materials, "library-xml"), "United States", "Customary", "f'c 5000 psi", NewColour(sap), when);
+                    }, folder: writer);
                 Same("x009", (e, sap) =>
                 {
                     e.AddUserMaterial("C50", 2, NewColour(sap));
