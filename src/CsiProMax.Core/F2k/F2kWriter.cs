@@ -114,7 +114,7 @@ public static class F2kWriter
     public static IReadOnlyList<F2kResult> WriteEveryFloor(StructuralModel m, F2kOptions? options = null)
     {
         options ??= new F2kOptions();
-        var areas = Physical.Areas(m).ToList();
+        var areas = Physical.Areas(m).Where(a => a.Kind != AreaKind.Null).ToList(); // a null area (cladding) has no shell to send
         var busiest = BusiestStory(m, areas);
         var floors = m.Stories.Select((s, i) => (s.Name, Z: m.Elevation(i)))
             .Where(s => areas.Any(a => a.Kind == AreaKind.Floor && a.Corners.All(c => Math.Abs(c.Z - s.Z) < 1e-6)))
@@ -128,7 +128,7 @@ public static class F2kWriter
         options ??= new F2kOptions();
         var notes = new List<string>();
         var frames = Physical.Frames(m).ToList();
-        var areas = Physical.Areas(m).ToList();
+        var areas = Physical.Areas(m).Where(a => a.Kind != AreaKind.Null).ToList();
         var story = options.Story ?? BusiestStory(m, areas);
         var level = m.StoryIndex(story);
         if (level < 0) throw new ArgumentException($"There is no story named '{story}'. Stories: {string.Join(", ", m.Stories.Select(s => s.Name))}.");
@@ -947,7 +947,7 @@ public static class F2kWriter
     /// <summary>The story with the most slab area: the floor an engineer most likely means.</summary>
     public static string BusiestStory(StructuralModel m, IReadOnlyList<PhysicalArea>? areas = null)
     {
-        areas ??= Physical.Areas(m).ToList();
+        areas ??= Physical.Areas(m).Where(a => a.Kind != AreaKind.Null).ToList();
         var best = areas.Where(a => a.Kind == AreaKind.Floor).GroupBy(a => a.Story).OrderByDescending(g => g.Sum(a => a.Area)).FirstOrDefault()?.Key;
         return best ?? (m.Stories.Count > 1 ? m.Stories[^1].Name : m.Stories[0].Name);
     }

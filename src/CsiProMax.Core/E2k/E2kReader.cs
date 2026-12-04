@@ -55,6 +55,15 @@ public static class E2kReader
         }
 
         if (!sawHeading) throw new E2kFormatException("This is not an ETABS text file: it has no '$' section headings.");
+        // A null area that is an opening (AREAASSIGN ... OPENING "Yes") stays the line it was: the slab openings
+        // (SlabDefs.Openings) keep it so. The others (cladding) are null area objects.
+        foreach (var (label, nullLine) in state.NullAreas)
+            if (model.AreaAssigns.Any(a => a.Label == label && SlabDefs.IsOpening(a)))
+            {
+                model.Areas.RemoveAll(a => a.Label == label && a.Kind == AreaKind.Null);
+                if (!model.UnparsedLines.TryGetValue(S.Areas, out var kept)) model.UnparsedLines[S.Areas] = kept = [];
+                kept.Add(nullLine);
+            }
         SlabDefs.FromEtabs(model);
         storiesTopFirst.Reverse();
         model.Stories = storiesTopFirst;
@@ -173,6 +182,7 @@ public static class E2kReader
                 }
                 var count = (int)ToNumber(rest[2], line);
                 if (rest.Count < 3 + 2 * count) throw new E2kFormatException($"An area needs {count} points and {count} story offsets: {line.Trim()}");
+                if (kind == AreaKind.Null) state.NullAreas[Name(0)] = line;
                 model.Areas.Add(new AreaObject
                 {
                     Label = Name(0), Kind = kind,
@@ -383,6 +393,8 @@ public static class E2kReader
         public readonly Dictionary<(string, string), LineAssign> LineAssigns = [];
         public readonly Dictionary<(string, string), AreaAssign> AreaAssigns = [];
         public readonly Dictionary<string, LinkObject> Links = [];
+        /// <summary>Null areas (AREA "A1" AREA ...) as read, by label.</summary>
+        public readonly Dictionary<string, string> NullAreas = [];
         public readonly Dictionary<(string, string, string, int), CurveData> Curves = [];
         public readonly Dictionary<(string, string), UserMesh> Meshes = [];
     }
