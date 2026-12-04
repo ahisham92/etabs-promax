@@ -659,6 +659,22 @@ static class SdbEditsTests
                 Same("x021", (e, _) => e.DeleteFrameSection("BM300x600"), folder: writer);
                 Same("x027", (e, _) => e.DeleteLoadCase("MODAL"), folder: writer);
                 Same("x031", (e, _) => e.DeleteCombination("COMB1"), folder: writer);
+                Same("x028", (e, _) => e.AddCombination("COMB2", false, [("DEAD", false, 1.2), ("LIVE", false, 1.6)]), folder: writer);
+                Same("x029", (e, _) => e.AddCombination("ENV1", true, [("DEAD", false, 1), ("COMB1", true, 1)]), folder: writer);
+                // SAP2000 gives a new section a colour of its own; the test takes it from the save.
+                long SectionColour(ProgramModel sap, string list, int i) => sap.Section(1).Field(list)!.Items![i].Field("Color")!.Number;
+                Same("x006", (e, sap) => e.AddShellSection("SLAB250", "SLAB200", 0.25, SectionColour(sap, "ShellSections", 1)), folder: writer);
+                Same("x007", (e, sap) => { e.AddShellSection("SLAB250", "SLAB200", 0.25, SectionColour(sap, "ShellSections", 1)); e.SetAreaSection("1", "SLAB250"); }, folder: writer);
+                Same("x017", (e, sap) =>
+                {
+                    e.AddFrameSection("BM300x700", "BM300x500", 0.7, 0.3, SectionColour(sap, "FrameSections", 3));
+                    e.SetBeamRebar("BM300x700", "A615Gr60", "A615Gr60", 0.04, 0.04);
+                }, folder: writer);
+                Same("x018", (e, sap) =>
+                {
+                    e.AddFrameSection("COL600", "COL400", 0.6, 0.6, SectionColour(sap, "FrameSections", 3));
+                    e.SetColumnRebar("COL600", "A615Gr60", "A615Gr60", 0.04, 4, 4, "#9", "#4", 0.15, 2, 2, false);
+                }, folder: writer);
             }
             foreach (var (folder, id) in singles)
                 Same(id, (e, _) =>

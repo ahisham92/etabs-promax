@@ -394,6 +394,143 @@ public sealed class SdbEdits
         Recount("RebarSizes");
     }
 
+    // ---------------------------------------------------------------- concrete section rebar
+
+    Value ConcreteData(string section)
+    {
+        var s = List("FrameSections").FirstOrDefault(x => x.Field("Name")?.Text == section) ?? throw new InvalidDataException($"The model has no frame section {section}.");
+        return s.Field("Concrete") is { Class: "S_CP", Format: 1, Items: not null } c ? c : throw Refused($"rebar of section {section}, which has no concrete data as the saves showed");
+    }
+
+    long RebarSize(string name)
+    {
+        var place = List("RebarSizes").FindIndex(r => r.Field("Name")?.Text == name);
+        return place >= 0 ? place + 1 : throw new InvalidDataException($"The model has no rebar size {name}.");
+    }
+
+    long MaterialPlace(string name)
+    {
+        var place = List("Materials").FindIndex(r => r.Field("Name")?.Text == name);
+        return place >= 0 ? place + 1 : throw new InvalidDataException($"The model has no material {name}.");
+    }
+
+    /// <summary>Makes a concrete section a beam with its top and bottom covers, as PropFrame.SetRebarBeam does with no
+    /// rebar areas given (sap-writer x017: BM300x700, 0.04 and 0.04): the design type field becomes 2 (a beam) and the
+    /// column data the section had stays.</summary>
+    public void SetBeamRebar(string section, string longitudinal, string confinement, double coverTop, double coverBottom)
+    {
+        Unlocked();
+        var c = ConcreteData(section);
+        c.Field("RebarMatL")!.Number = MaterialPlace(longitudinal);
+        c.Field("RebarMatC")!.Number = MaterialPlace(confinement);
+        c.Items![3].Number = 2;
+        SetDouble(c.Items[4], coverTop);
+        SetDouble(c.Items[5], coverBottom);
+        for (var i = 6; i <= 9; i++) SetDouble(c.Items[i], 0);
+    }
+
+    /// <summary>Gives a concrete column rectangular rebar with ties, as PropFrame.SetRebarColumn does (x018: COL600, cover
+    /// 0.04, 4 and 4 bars of #9, #4 ties at 0.15 with 2 and 2 legs, to be checked): the design type field becomes 1 (a
+    /// column), the last switch 1 to be designed and 0 to be checked.</summary>
+    public void SetColumnRebar(string section, string longitudinal, string confinement, double cover, long bars3, long bars2,
+        string barSize, string tieSize, double tieSpacing, long tieLegs2, long tieLegs3, bool toBeDesigned)
+    {
+        Unlocked();
+        var c = ConcreteData(section);
+        c.Field("RebarMatL")!.Number = MaterialPlace(longitudinal);
+        c.Field("RebarMatC")!.Number = MaterialPlace(confinement);
+        if (c.Field("ReinfConfig")!.Number != 1 || c.Field("LateralReinf")!.Number != 1)
+            throw Refused($"column rebar for {section}, which is not rectangular with ties; only that was in the saves");
+        c.Items![3].Number = 1;
+        SetDouble(c.Field("Cover")!, cover);
+        c.Field("NumBars3Dir")!.Number = bars3;
+        c.Field("NumBars2Dir")!.Number = bars2;
+        c.Items[16].Number = toBeDesigned ? 1 : 0;
+        c.Field("BarSizeL")!.Number = RebarSize(barSize);
+        c.Field("BarSizeC")!.Number = RebarSize(tieSize);
+        SetDouble(c.Field("SpacingC")!, tieSpacing);
+        c.Field("NumCBars2")!.Number = tieLegs2;
+        c.Field("NumCBars3")!.Number = tieLegs3;
+    }
+
+    // ---------------------------------------------------------------- area sections
+
+    /// <summary>Adds a shell section after the last one, a copy of another with a new name and thickness (membrane and
+    /// bending the same), as PropArea.SetShell_1 does for a section of the same shell type and material (sap-writer x006,
+    /// x007: SLAB250 like SLAB200, 0.25 m; SAP2000 kept the material and every modifier of the copy). SAP2000 picks a
+    /// colour of its own for a section given none, so the colour is asked for (a Windows BGR number).</summary>
+    public void AddShellSection(string name, string like, double thickness, long color)
+    {
+        var shells = List("ShellSections");
+        if (shells.Any(x => x.Field("Name")?.Text == name)) throw new InvalidDataException($"The model already has an area section {name}.");
+        var template = shells.FirstOrDefault(x => x.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no area section {like}.");
+        if (!Is(template, "SHELLSECTIONARRAY", 1)) throw Refused($"an area section like {like}, a {template.Class} of format {template.Format}");
+        var copy = Fresh(template);
+        SetText(copy.Field("Name")!, name);
+        SetDouble(copy.Field("Thickness")!, thickness);
+        SetDouble(copy.Field("BendThick")!, thickness);
+        copy.Field("Color")!.Number = color;
+        shells.Add(copy);
+        Recount("ShellSections");
+    }
+
+    /// <summary>Gives an area another area section, as AreaObj.SetProperty does (x007).</summary>
+    public void SetAreaSection(string area, string section)
+    {
+        Unlocked();
+        var a = Find(List("Areas"), AName, area, "area", "S_AREAOBJECTS", 8);
+        var place = List("ShellSections").FindIndex(x => x.Field("Name")?.Text == section);
+        if (place < 0) throw new InvalidDataException($"The model has no area section {section}.");
+        a.Items![ASection].Number = place + 1;
+    }
+
+    // ---------------------------------------------------------------- combinations
+
+    /// <summary>Adds a combination after the last one, as RespCombo.Add and SetCaseList do: linear (x028: COMB2 = 1.2 DEAD +
+    /// 1.6 LIVE) or envelope (x029: ENV1 of case DEAD and combination COMB1). The record is a copy of a combination with no
+    /// design flags and no results (the base's COMB1); each entry names a load case or, in an envelope, a combination.</summary>
+    public void AddCombination(string name, bool envelope, IReadOnlyList<(string Name, bool IsCombination, double Factor)> entries)
+    {
+        Unlocked();
+        if (entries.Count == 0) throw Refused("a combination with nothing in it");
+        var combos = List("Combinations");
+        if (combos.Any(c => c.Field("Name")?.Text == name)) throw new InvalidDataException($"The model already has a combination {name}.");
+        var cases = List("LoadCases");
+        if (cases.Any(c => c.Field("Name")?.Text == name)) throw Refused($"a combination named {name}, which a load case is named already");
+        var template = combos.FirstOrDefault(c => Is(c, "COMBOARRAY", 4) && c.Field("Type")!.Number == 0
+                && Enumerable.Range(7, 9).All(i => c.Items![i].Number == 0) && c.Items![26].Number == 1 && c.Field("Cases")?.Items is { Count: > 0 })
+            ?? throw NoTemplate("a linear combination with no design flags and no results");
+        var c = Fresh(template);
+        SetText(c.Field("Name")!, name);
+        c.Field("Type")!.Number = envelope ? 256 : 0;
+        var like = template.Field("Cases")!.Items!.First(e => Is(e, "CLARRAY", 1) && e.Items![0].Number == 0);
+        var list = new List<Value>();
+        foreach (var (entry, isCombination, factor) in entries)
+        {
+            if (isCombination && !envelope) throw Refused("a combination in a linear combination; only one in an envelope was in the saves");
+            var place = isCombination ? combos.FindIndex(x => x.Field("Name")?.Text == entry) : cases.FindIndex(x => x.Field("Name")?.Text == entry);
+            if (place < 0) throw new InvalidDataException($"The model has no {(isCombination ? "combination" : "load case")} {entry}.");
+            var e = Clone(like);
+            e.Items![0].Number = isCombination ? 1 : 0;
+            e.Field("Case")!.Number = place + 1;
+            e.Items[2].Number = envelope ? 4 : 0;
+            e.Items[4].Number = isCombination ? -1 : 0;
+            SetDouble(e.Field("ScaleFactor")!, factor);
+            list.Add(e);
+        }
+        var cl = c.Field("Cases")!;
+        cl.Items = list;
+        Count(cl);
+        c.Field("NumCases")!.Number = list.Count;
+        // Field 23's middle byte and field 24 tell an envelope (1 and 0) from a linear combination (0 and 1).
+        var b23 = (byte[])c.Items![23].Bytes.Clone();
+        b23[1] = (byte)(envelope ? 1 : 0);
+        c.Items[23].Bytes = b23;
+        c.Items[24].Number = envelope ? 0 : 1;
+        combos.Add(c);
+        Recount("Combinations");
+    }
+
     // ---------------------------------------------------------------- deleting
 
     /// <summary>Deletes the last joint when nothing refers to it (no object, restraint, load or group), as
@@ -1001,7 +1138,7 @@ public sealed class SdbEdits
         var i22 = d * Math.Pow(b, 3) / 12;
         return
         [
-            ("T3", d), ("T2", b), ("Area", area), ("J", j), ("I33", i33), ("I22", i22), ("As2", 5 * d * b / 6), ("As3", 5 * d * b / 6),
+            ("T3", d), ("T2", b), ("Area", area), ("J", j), ("I33", i33), ("I22", i22), ("As2", 5 * b * d / 6), ("As3", 5 * b * d / 6), // in this order: x017's 0.7 x 0.3 gives 0.17499999999999996
             ("Z33", b * d * d / 4), ("Z22", d * b * b / 4), ("R33", Math.Sqrt(i33 / area)), ("R22", Math.Sqrt(i22 / area)),
             ("S33Top", i33 / (d / 2)), ("S33Bot", i33 / (d / 2)), ("S22Left", i22 / (b / 2)), ("S22Right", i22 / (b / 2)),
         ];
