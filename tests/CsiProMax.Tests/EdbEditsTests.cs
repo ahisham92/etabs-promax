@@ -101,12 +101,25 @@ static class EdbEditsTests
         var pier = Rec("WallPier", 3);
         Txt(pier.Items![0], G()); Txt(pier.Items[1], "P1");
         sections[7].Items![9].Items = [pier];
+        // Options series 3 changed one by one.
+        void Put(int section, int index, Value record)
+        {
+            var at = sections[section - 1].Items!;
+            at[index] = new Value { Kind = Kind.Record, Name = at[index].Name, Class = record.Class, Format = record.Format, Items = record.Items };
+        }
+        var info = Rec("ProjectInformation", 6); Txt(info.Items![0], G()); Txt(info.Field("Title1")!, "~NothingString~"); Put(1, 2, info);
+        Put(1, 7, Rec("DimensionData", 2));
+        var contours = Rec("ContourColors", 3); contours.Items![4].Items = Ints(Kind.Int32, 13107400); Put(1, 11, contours);
+        Put(1, 29, Rec("MiscOptions", 6));
+        var steel = Rec("SteelPreferences", 15); Txt(steel.Items![0], G()); Txt(steel.Field("Code")!, "AISC 360-16"); Put(8, 0, steel);
+        var wall = Rec("ShellProperty", 10);
+        Txt(wall.Items![0], "Wall1"); Txt(wall.Items[1], G()); Dbl(wall.Field("MembraneThickness")!, 250); Dbl(wall.Field("BendingThickness")!, 250); Dbl(wall.Items[41], 250);
         var all = Rec("Group", 7);
         Txt(all.Field("Name")!, "ALL"); all.Field("IsAll")!.Number = 1; Txt(all.Field("Guid")!, G());
         sections[6].Items![0].Items = [all];
         var slab = Rec("ShellProperty", 10);
         Txt(slab.Items![0], "SLAB200"); Txt(slab.Items[1], G());
-        sections[1].Field("Shells")!.Items = [slab];
+        sections[1].Field("Shells")!.Items = [slab, wall];
 
         // Plan points and bays.
         var s3 = sections[2].Items!;
@@ -467,7 +480,7 @@ static class EdbEditsTests
             var slab = back.Section(2).Field("Shells")!.Items![^1];
             Check(slab.Field("Name")!.Text == "SLAB250" && slab.Field("SlabThickness")!.Double == 250 && slab.Field("MembraneThickness")!.Double == 250, "SLAB250 250 thick");
             var shell = List(back, 4, 2)[0].Items!;
-            Check(shell[27].Number == 2 && shell[29].Number == 2, "the area on property 2");
+            Check(shell[27].Number == 3 && shell[29].Number == 3, "the area on property 3 (after SLAB200 and Wall1)");
             var c = List(back, 6, 3)[^1];
             Check(c.Items![0].Text == "LC1" && c.Items[4].Text == "" && c.Items[8].Number == -1 && c.Field("NLoads")!.Number == 2 && c.Field("CaseIndex")!.Number == 3, "case LC1, index 3");
             Check(string.Join(" ", c.Items[18].Items!.Select(l => l.Field("LoadName")!.Number + ":" + l.Items![18].Double)) == "1:1 2:0.5", "Dead 1, Live 0.5");
@@ -578,6 +591,65 @@ static class EdbEditsTests
             var group = back.Section(7).All("Group").First(g => g.Field("Name")?.Text == "G1");
             Check(group.Field("NPoints")!.Number == 1 && Numbers(group.Items![group.Items.IndexOf(group.Field("NPoints")!) + 1]) == "8", "the group keeps joint 9, now eighth");
             Refused(() => new EdbEdits(back).DeleteJoint("1"), "has objects connected", "a joint with beams on it");
+        });
+
+        yield return ("EDB edits (series 3): program options, one by one, as ETABS 23.2 kept them", () =>
+        {
+            var m = Open(Model());
+            var edits = new EdbEdits(m);
+            edits.SetOption("crosshairs", "yes");
+            edits.SetOption("max-font", "9");
+            edits.SetOption("contour-colour-1", "16711935");
+            edits.SetOption("steel-code", "AISC 360-10");
+            edits.SetOption("company", "Test Co");
+            var back = Open(m.Write());
+            var s1 = back.Section(1).Items!;
+            Check(s1[29].Items![17].Number == 1 && s1[7].Items![14].Number == 9 && s1[11].Items![4].Items![0].Number == 16711935, "crosshairs on, font 9, magenta");
+            Check(back.Section(8).All("SteelPreferences").Single().Field("Code")!.Text == "AISC 360-10" && s1[2].Field("Title1")!.Text == "Test Co", "the steel code and the company");
+            Refused(() => new EdbEdits(back).SetOption("steel-code", "AISC 360-22"), "AISC 360-10 only", "a code no save showed");
+            Refused(() => new EdbEdits(back).SetOption("units", "kN"), "the proven ones", "an option not proven");
+        });
+
+        yield return ("EDB edits (series 3): area, frame and joint assignments, area loads, a load set, a wall and an area spring", () =>
+        {
+            var m = Open(Model());
+            var edits = new EdbEdits(m);
+            edits.SetAreaOption("1", "floor-mesh", "none");
+            edits.SetAreaOption("1", "insertion", "top");
+            edits.SetAreaPier("1", "P1");
+            edits.AddAreaTemperatureLoad("1", "Dead", 25);
+            edits.AddAreaNonUniformLoad("1", "Live", 0, 5E-07, 0, 0.001);
+            edits.AddUniformLoadSet("SET1", [("Dead", 0.0011), ("Live", 0.0022)]);
+            edits.SetAreaLoadSet("1", "SET1");
+            edits.SetColumnSplice("1", 1200);
+            edits.SetMinimumStations("2", 5);
+            edits.SetCardinalPoint("3", 8);
+            edits.SetJointDiaphragm("1", "D1");
+            edits.SetJointInFloorMesh("2", true);
+            edits.AddWallProperty("WALL200", "Wall1", 200);
+            edits.AddAreaSpring("ASP1", 0, 0, 0.015);
+            var back = Open(m.Write());
+            var a = List(back, 4, 2)[0];
+            Check(a.Items![40].Number == -2 && a.Field("InsertionTop")!.Number == 1 && a.Field("Pier")!.Number == 1 && a.Field("LoadSet")!.Number == 1, "no auto mesh, top, pier P1, set 1");
+            Check(a.Items[82].Items![0].Field("T")!.Double == 25 && a.Items[81].Items![0].Field("D")!.Double == 0.001 && a.Items[81].Items![0].Field("Dir")!.Number == 6, "a temperature and a non-uniform load");
+            var set = back.Section(6).Items![1].Items![0];
+            Check(set.Field("Name")!.Text == "SET1" && set.Field("NLoads")!.Number == 2 && set.Items![4].Items![1].Field("LoadPattern")!.Number == 2, "SET1 with Dead and Live");
+            var frames = List(back, 4, 1);
+            Check(frames[0].Field("ColumnSplice")!.Number == 3 && frames[0].Field("ColumnSpliceHeight")!.Double == 1200, "a splice at 1.2 m");
+            Check(frames[1].Items![26].Number == 5 && frames[1].Field("StationBySpacing")!.Number == 0 && frames[1].Field("MinNumSta")!.Number == 5, "five stations");
+            var offset = frames[2].Items![137];
+            Check(frames[2].Field("CardinalPoint")!.Number == 8 && frames[2].Items[61].Number == 1 && offset.Class == "FrameOffset" && offset.Items![1].Number == 3 && offset.Items[8].Number == -1, "top centre, with the offset record naming frame 3");
+            var joints = List(back, 4, 0);
+            Check(BitConverter.ToInt64(joints[0].Items![28].Bytes) == 1 && joints[1].Items![48].Number == 1, "joint 1 on D1, joint 2 in the floor mesh");
+            var wall = back.Section(2).Field("Shells")!.Items![^1];
+            Check(wall.Field("Name")!.Text == "WALL200" && wall.Items![41].Double == 200 && wall.Field("BendingThickness")!.Double == 200, "WALL200");
+            var spring = back.Section(2).Field("AreaSprings")!.Items![0];
+            Check(spring.Field("Name")!.Text == "ASP1" && spring.Field("U3")!.Double == 0.015 && spring.Items![13].Double == 0.4, "ASP1");
+            Refused(() => new EdbEdits(back).SetAreaPier("1", "P1"), "has a pier label already", "a second pier");
+            Refused(() => new EdbEdits(back).SetAreaOption("1", "floor-mesh", "fine"), "default or none", "a mesh option not proven");
+            Refused(() => new EdbEdits(back).AddAreaTemperatureLoad("1", "Dead", 5), "a second temperature load", "a second temperature load");
+            Refused(() => new EdbEdits(back).SetCardinalPoint("3", 10), "has an insertion offset already", "a second offset");
+            Refused(() => new EdbEdits(back).AddWallProperty("W2", "SLAB200", 200), "not a wall of one thickness", "a slab as the wall's model");
         });
 
         yield return ("EDB edits: a load pattern brings its linear static case, and a line load is added from a file that has one", () =>

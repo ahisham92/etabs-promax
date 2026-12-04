@@ -34,7 +34,13 @@ const string Help = """
                                  add-combination name case:scale ... | set-area-modifiers area m1..m10 |
                                  delete-area name | add-diaphragm name [semi-rigid] | set-area-diaphragm area d |
                                  add-frame-point-load frame pattern reldist value | add-frame-temperature frame pattern t |
-                                 set-material-e material e | delete-joint name | set-story-height story h | set-frame-pier frame pier |
+                                 set-material-e material e | set-option name value | add-wall name like thickness | add-tendon name like area |
+                                 add-link name like ke ce | add-gap name like ke k open | add-point-spring name like|first k1..k6 |
+                                 add-area-spring name u1 u2 u3 | add-area-temperature area pattern t | add-area-nonuniform area pattern a b c d |
+                                 add-load-set name pattern:value ... | set-area-load-set area set | set-cardinal-point frame n | set-area-option area floor-mesh|insertion value |
+                                 set-area-pier area pier | set-column-splice frame height | set-min-stations frame n |
+                                 set-joint-diaphragm joint d | set-joint-floor-mesh joint yes|no | set-material-strength material
+                                 steel-fy|rebar-fy|tendon-fu value | set-acceptance-strain material e | set-creep-rebar-ratio frame r | delete-joint name | set-story-height story h | set-frame-pier frame pier |
                                  clear-results (in the file's own units). --shapes: a file of the same
                                  version to copy the shape of a record the model has none of.
       cpm file-dump <file> <section> [path]
@@ -192,6 +198,27 @@ try
                     "delete-joint" => Do(() => edits.DeleteJoint(S(1))),
                     "set-story-height" => Do(() => edits.SetStoryHeight(S(1), D(2))),
                     "set-frame-pier" => Do(() => edits.SetFramePier(S(1), S(2))),
+                    "add-wall" => Do(() => edits.AddWallProperty(S(1), S(2), D(3))),
+                    "add-tendon" => Do(() => edits.AddTendonProperty(S(1), S(2), D(3))),
+                    "add-link" => Do(() => edits.AddLink(S(1), S(2), false, D(3), D(4), 0)),
+                    "add-gap" => Do(() => edits.AddLink(S(1), S(2), true, D(3), D(4), D(5))),
+                    "add-point-spring" => Do(() => edits.AddPointSpring(S(1), S(2), Enumerable.Range(3, 6).Select(D).ToList())),
+                    "add-area-spring" => Do(() => edits.AddAreaSpring(S(1), D(2), D(3), D(4))),
+                    "add-area-temperature" => Do(() => edits.AddAreaTemperatureLoad(S(1), S(2), D(3))),
+                    "add-load-set" => Do(() => edits.AddUniformLoadSet(S(1), w.Skip(2).Select(t => t.Split(':')).Select(p => (p[0], Number(p[1], "value"))).ToList())),
+                    "set-area-load-set" => Do(() => edits.SetAreaLoadSet(S(1), S(2))),
+                    "set-cardinal-point" => Do(() => edits.SetCardinalPoint(S(1), (int)D(2))),
+                    "add-area-nonuniform" => Do(() => edits.AddAreaNonUniformLoad(S(1), S(2), D(3), D(4), D(5), D(6))),
+                    "set-option" => Do(() => edits.SetOption(S(1), string.Join(" ", w.Skip(2)))),
+                    "set-area-option" => Do(() => edits.SetAreaOption(S(1), S(2), S(3))),
+                    "set-area-pier" => Do(() => edits.SetAreaPier(S(1), S(2))),
+                    "set-column-splice" => Do(() => edits.SetColumnSplice(S(1), D(2))),
+                    "set-min-stations" => Do(() => edits.SetMinimumStations(S(1), (int)D(2))),
+                    "set-joint-diaphragm" => Do(() => edits.SetJointDiaphragm(S(1), S(2))),
+                    "set-joint-floor-mesh" => Do(() => edits.SetJointInFloorMesh(S(1), S(2) == "yes")),
+                    "set-material-strength" => Do(() => edits.SetMaterialStrength(S(1), S(2), D(3))),
+                    "set-acceptance-strain" => Do(() => edits.SetConcreteAcceptanceStrain(S(1), D(2))),
+                    "set-creep-rebar-ratio" => Do(() => edits.SetColumnCreepRebarRatio(S(1), D(2))),
                     "set-material-e" => Do(() => edits.SetMaterialModulus(S(1), D(2))),
                     "clear-results" => string.Join("; ", CsiProMax.ProgramFiles.AnalysisResults.Clear(model)) is { Length: > 0 } c ? c : "no results to clear",
                     _ => throw new UserError($"There is no edit '{w[0]}'."),
