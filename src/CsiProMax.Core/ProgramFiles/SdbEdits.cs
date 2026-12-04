@@ -619,9 +619,9 @@ public sealed class SdbEdits
         f[FMesh].Number = 0;
         f[FMesh2].Number = 0;
         f[FMesh3].Number = 0;
-        // A model with concrete design overwrites keeps one per frame; SAP2000 adds none for a new frame and marks it with
-        // a 1 in field 52 (the real pile model, B01), where a frame with its overwrite, or any frame of a model with none,
-        // has 2. A 2 there sends SAP2000 to an overwrite that is not there ("an indexing error in the Concrete Design
+        // A model with concrete design overwrites keeps one per frame (field 53 its 1-based place, 0 for none); SAP2000
+        // adds none for a new frame and puts 1 in the design procedure field 52 (the real pile model, B01), where a frame
+        // with its overwrite, or any frame of a model with none, has 2 (From Material). A 2 there sends SAP2000 to an overwrite that is not there ("an indexing error in the Concrete Design
         // Overwrites was detected and corrected", on opening the Engine's pile file, 2026-12-04).
         if (Nested(root, "ConcreteOverwrites") is { Items: not null }) f[FOverwrite].Number = 1;
         NewObject(frame, FFlags, FFlags2);
