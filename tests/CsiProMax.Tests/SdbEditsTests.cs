@@ -578,5 +578,82 @@ static class SdbEditsTests
             }
             Check(failures.Count == 0, string.Join("\n", failures));
         });
+        yield return ("SDB edits: a coordinate system's turn matrix is Rz Ry Rx by rows, with SAP2000's bits", () =>
+        {
+            // SAP2000 26.3 saved CSYS2 turned 10 about Z, 20 about Y, 30 about X with these nine numbers (sap-vars v080).
+            double[] sap = [0.9254165783983234, 0.01802831123629725, 0.37852230636979245, 0.16317591116653482, 0.8825641192593856,
+                -0.44096961052988237, -0.3420201433256687, 0.46984631039295416, 0.8137976813493738];
+            var m = SdbEdits.Turn(10, 20, 30);
+            for (var i = 0; i < 9; i++) Check(BitConverter.DoubleToInt64Bits(m[i]) == BitConverter.DoubleToInt64Bits(sap[i]), $"item {i}: {m[i]:R} not {sap[i]:R}");
+        });
+
+        yield return ("SDB edits: a table field is written only when a SAP2000 save has proven it", () =>
+        {
+            var e = new SdbEdits(Open(Model()));
+            Refused(() => e.SetField("JOINT COORDINATES", 0, "XorR", "1"), "no SAP2000 save has shown", "coordinates are kept four times; the field is not written alone");
+            Refused(() => e.SetField("COMBINATION DEFINITIONS", 0, "SteelDesign", "Strength"), "no SAP2000 save has shown", "a combination's design flag sets a second field");
+            Check(SdbEdits.ProvenFields.Count > 0, "the proven fields are listed");
+        });
+
+        yield return ("SDB edits: groups, coordinate systems, area loads, line loads and single fields give the records SAP2000 saved (CPM_SAP_VARS)", () =>
+        {
+            // The sap-vars series (2026-12-04): each file is 00-base opened fresh, one change, saved. v005's change was not
+            // kept by SAP2000, so it is the base as SAP2000 saves it. SAP2000 gives the tendon material and the solid
+            // property a new GUID, note and colour on each open; those are left out.
+            var dir = Environment.GetEnvironmentVariable("CPM_SAP_VARS");
+            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return;
+            var edits = Environment.GetEnvironmentVariable("CPM_SAP_EDITS");
+            var edits2 = Environment.GetEnvironmentVariable("CPM_SAP_EDITS2");
+            ProgramModel Var(string id) => ProgramModel.Open(Path.Combine(dir, id + ".sdb"));
+            static bool Noise(string line) => System.Text.RegularExpressions.Regex.IsMatch(line, @"^(Materials\[3\]\.(Guid|Notes|Color) |SolidProperties\[0\]\.(1|Color) )");
+            var failures = new List<string>();
+            void Same(string id, Action<SdbEdits, ProgramModel> edit, ProgramModel? shapes = null)
+            {
+                var m = Var("v005");
+                var sap = Var(id);
+                try { edit(new SdbEdits(m, shapes), sap); }
+                catch (InvalidDataException ex) { failures.Add($"{id}: refused: {ex.Message}"); return; }
+                var diff = Differences(Flatten(sap.Section(1)).Where(l => !Noise(l)).ToList(), Flatten(Open(m.Write()).Section(1)).Where(l => !Noise(l)).ToList());
+                if (diff.Length > 0) failures.Add($"{id}: {diff}");
+            }
+            // SAP2000 gives a new group a colour of its own; the test takes it from its save.
+            long Colour(ProgramModel sap) => sap.Section(1).Field("Groups")!.Items![1].Field("Color")!.Number;
+            Same("v089", (e, sap) => e.AddGroup("G2", Colour(sap)));
+            foreach (var (id, key, on) in new[] { ("v090", "Selection", false), ("v091", "SectionCut", false), ("v092", "Steel", false), ("v093", "Concrete", false),
+                ("v094", "Aluminum", false), ("v095", "ColdFormed", false), ("v096", "Stage", false), ("v097", "Bridge", false), ("v098", "AutoSeismic", true),
+                ("v099", "AutoWind", true), ("v100", "SelDesSteel", true), ("v101", "SelDesAlum", true), ("v102", "SelDesCold", true), ("v103", "MassWeight", false) })
+                Same(id, (e, sap) => { e.AddGroup("G2", Colour(sap)); e.SetGroupSwitch("G2", key, on); });
+            Same("v080", (e, _) => e.AddCoordinateSystem("CSYS2", 1, 2, 3, 10, 20, 30));
+            if (!string.IsNullOrEmpty(edits2) && File.Exists(Path.Combine(edits2, "B00-pile-26.sdb")))
+                Same("v051", (e, _) => e.AddAreaLoad("1", "DEAD", 2.5, 3), ProgramModel.Open(Path.Combine(edits2, "B00-pile-26.sdb")));
+            if (!string.IsNullOrEmpty(edits) && File.Exists(Path.Combine(edits, "08-load-pattern.sdb")))
+            {
+                var lineLoad = ProgramModel.Open(Path.Combine(edits, "08-load-pattern.sdb"));
+                Same("v049", (e, _) => e.AddFrameLoad("31", "DEAD", 3, 4, 0.2 / 6, 0.7 / 6), lineLoad);
+                Same("v050", (e, _) => e.AddFrameLoad("31", "DEAD", 1, 1, 0, 1, 2, moment: true), lineLoad);
+            }
+
+            // Single fields: the values SAP2000's own text file of each save changed, written by SetField into the row
+            // with the same first value (the reader's row order is not always SAP2000's).
+            var was = CsiProMax.CsiTables.CsiTableText.Parse(File.ReadAllText(Path.Combine(dir, "v005.$2k")));
+            foreach (var id in new[] { "v001", "v002", "v003", "v008", "v009", "v010", "v011", "v012", "v013", "v020", "v025", "v026", "v026b",
+                "v040", "v041", "v042", "v043", "v052", "v053", "v066", "v221" })
+                Same(id, (e, _) =>
+                {
+                    var now = CsiProMax.CsiTables.CsiTableText.Parse(File.ReadAllText(Path.Combine(dir, id + ".$2k")));
+                    foreach (var (table, rows) in now)
+                    {
+                        if (table == "PROGRAM CONTROL" || !SdbEdits.ProvenFields.ContainsKey(table)) continue;
+                        for (var i = 0; i < rows.Count; i++)
+                            foreach (var (field, value) in rows[i])
+                            {
+                                if (was[table][i].GetValueOrDefault(field) == value) continue;
+                                var key = rows[i].Keys.First();
+                                e.SetField(table, e.FindRow(table, key, rows[i][key]), field, value);
+                            }
+                    }
+                });
+            Check(failures.Count == 0, string.Join("\n", failures));
+        });
     }
 }
