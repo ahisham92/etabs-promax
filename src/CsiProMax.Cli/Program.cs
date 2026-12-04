@@ -40,7 +40,8 @@ const string Help = """
                                  add-load-set name pattern:value ... | set-area-load-set area set | set-cardinal-point frame n | add-pier-label name |
                                  set-material-damping material r | set-case-damping case r | set-analysis-option name value |
                                  set-pdelta tolerance pattern:scale ... | set-wall-mesh area nv nh |
-                                 set-section-rebar section beam-cover-top|column-bars-3 value | set-area-option area floor-mesh|insertion value |
+                                 set-section-rebar section beam-cover-top|column-bars-3 value | set-grid id ordinate |
+                                 add-grid id like ordinate | add-rs-case name like function | set-modal-ritz case pattern | set-wall-creep-ratio area r | set-area-option area floor-mesh|insertion value |
                                  set-area-pier area pier | set-column-splice frame height | set-min-stations frame n |
                                  set-joint-diaphragm joint d | set-joint-floor-mesh joint yes|no | set-material-strength material
                                  steel-fy|rebar-fy|tendon-fu value | set-acceptance-strain material e | set-creep-rebar-ratio frame r | delete-joint name | set-story-height story h | set-frame-pier frame pier |
@@ -219,6 +220,11 @@ try
                     "set-pdelta" => Do(() => edits.SetPDeltaIterative(w.Skip(2).Select(t => t.Split(':')).Select(p => (p[0], Number(p[1], "scale"))).ToList(), D(1))),
                     "set-wall-mesh" => Do(() => edits.SetWallMesh(S(1), (int)D(2), (int)D(3))),
                     "set-section-rebar" => Do(() => edits.SetConcreteSectionRebar(S(1), S(2), D(3))),
+                    "set-grid" => Do(() => edits.SetGridOrdinate(S(1), D(2))),
+                    "add-grid" => Do(() => edits.AddGridLine(S(1), S(2), D(3))),
+                    "add-rs-case" => Do(() => edits.AddResponseSpectrumCase(S(1), S(2), S(3))),
+                    "set-modal-ritz" => Do(() => edits.SetModalRitz(S(1), S(2))),
+                    "set-wall-creep-ratio" => Do(() => edits.SetWallCreepRebarRatio(S(1), D(2))),
                     "set-option" => Do(() => edits.SetOption(S(1), string.Join(" ", w.Skip(2)))),
                     "set-area-option" => Do(() => edits.SetAreaOption(S(1), S(2), S(3))),
                     "set-area-pier" => Do(() => edits.SetAreaPier(S(1), S(2))),

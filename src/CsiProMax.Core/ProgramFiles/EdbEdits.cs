@@ -703,6 +703,121 @@ public sealed class EdbEdits
 
     const int CaseList = 3, ResponseSpectrumType = 8, CaseConstantDamping = 25;
 
+    /// <summary>The grid lines of the model's one grid system, X lines then Y lines, each with the place of its count.</summary>
+    (Value System, List<Value> Lines, int CountField) GridLines(string id)
+    {
+        var systems = Model.Section(1).All("GridSystem").ToList();
+        if (systems.Count != 1 || systems[0].Format != 2) throw Refused($"a model with {systems.Count} grid systems; the series had one of format 2");
+        var g = systems[0].Items!;
+        foreach (var (list, count) in new[] { (7, 4), (8, 5) })
+            if (g[list].Items is { } lines && lines.Any(l => l.Field("Name")?.Text == id)) return (systems[0], lines, count);
+        throw new InvalidDataException($"The model has no grid line {id}.");
+    }
+
+    static Value Guide(List<Value> lines, string id)
+    {
+        var guide = lines.First(l => l.Field("Name")?.Text == id);
+        if (!Is(guide, "Guide", 2) || guide.Items![2].Bytes.Length != 72) throw Refused($"grid line {id}, which is not a guide of format 2");
+        return guide;
+    }
+
+    /// <summary>Moves a grid line to another ordinate in the file's length (166 of series 3: B from 6 to 6.5 m), kept in
+    /// the guide's block of bytes from byte 8. Objects on the line stay where they are, as the program left them.</summary>
+    public void SetGridOrdinate(string id, double ordinate)
+    {
+        var (_, lines, _) = GridLines(id);
+        BitConverter.GetBytes(ordinate).CopyTo(Guide(lines, id).Items![2].Bytes, GuideOrdinate);
+        Changed();
+    }
+
+    /// <summary>Adds a grid line as a copy of another of the same direction at its own ordinate (167 of series 3: D at
+    /// 18 m after C), and counts it.</summary>
+    public void AddGridLine(string id, string like, double ordinate)
+    {
+        var (system, lines, count) = GridLines(like);
+        if (lines.Any(l => l.Field("Name")?.Text == id)) throw Refused($"a second grid line {id}");
+        var copy = Guide(lines, like).Clone();
+        SetText(copy.Items![0], id);
+        SetText(copy.Items[1], Guid.NewGuid().ToString("D"));
+        BitConverter.GetBytes(ordinate).CopyTo(copy.Items[2].Bytes, GuideOrdinate);
+        lines.Add(copy);
+        system.Items![count].Number = lines.Count;
+        Changed();
+    }
+
+    const int GuideOrdinate = 8;
+
+    /// <summary>Adds a response spectrum case as a copy of one with a single U1 load, on another function (175 of series 3:
+    /// RSA on RSASCE like RSX): its name, the function's place, not run, and the next case index.</summary>
+    public void AddResponseSpectrumCase(string name, string like, string function)
+    {
+        var cases = List(LoadsSection, CaseList, "load cases");
+        if (cases.Any(c => c.Items![0].Text == name)) throw Refused($"a second load case named {name}");
+        var sibling = cases.FirstOrDefault(c => c.Items![0].Text == like) ?? throw new InvalidDataException($"The model has no load case {like}.");
+        if (!Is(sibling, "LoadCase", 13) || sibling.Field("Type")!.Number != ResponseSpectrumType || sibling.Field("NLoads")!.Number != 1)
+            throw Refused($"a case like {like}, which is not a response spectrum case of format 13 with one load");
+        var functions = Model.Section(LoadsSection).Items![FunctionList].Items ?? throw NoTemplate("the function list");
+        var index = functions.FindIndex(f => f.Field("Name")?.Text == function) + 1;
+        if (index == 0) throw new InvalidDataException($"The model has no function {function}.");
+        var copy = Fresh(sibling);
+        SetText(copy.Items![0], name);
+        copy.Items[18].Items![0].Items![5].Number = index;
+        copy.Field("RunState")!.Number = 0;
+        copy.Field("CaseIndex")!.Number = cases.Count;
+        cases.Add(copy);
+        Changed();
+    }
+
+    const int FunctionList = 9;
+
+    /// <summary>Turns the program's eigen modal case into Ritz on one load pattern (178 of series 3: Modal on Dead, 0
+    /// cycles, target 99 %), with every value the program changed beside it.</summary>
+    public void SetModalRitz(string loadCase, string pattern)
+    {
+        var record = List(LoadsSection, CaseList, "load cases").FirstOrDefault(c => c.Items![0].Text == loadCase) ?? throw new InvalidDataException($"The model has no load case {loadCase}.");
+        if (!Is(record, "LoadCase", 13) || record.Field("Type")!.Number != EigenType || record.Field("NLoads")!.Number != 0)
+            throw Refused($"case {loadCase}, which is not an eigen modal case of format 13 with no loads");
+        var f = record.Items!;
+        SetText(record.Field("DesignName")!, "");
+        record.Field("Type")!.Number = RitzType;
+        f[7].Number = 0; f[8].Number = 0;
+        record.Field("NLoads")!.Number = 1;
+        var load = Blank("LoadAssignment", 2);
+        load.Field("LoadType")!.Number = 1;
+        load.Field("LoadName")!.Number = PatternIndex(pattern);
+        SetDouble(load.Field("ScaleFactor")!, 1);
+        load.Items![12].Number = 1;
+        SetDouble(load.Items[18], 1);
+        SetDouble(load.Field("TargetMassRatio")!, 99);
+        f[18].Items = [load];
+        record.Field("RunState")!.Number = 0;
+        f[53].Number = 0; f[54].Number = 0; f[61].Number = 0; f[62].Number = 0;
+        Changed();
+    }
+
+    const int EigenType = 6, RitzType = 7;
+
+    /// <summary>A wall's rebar ratio for creep analysis given by the user (126 of series 3: wall 2 at 0.004). The program
+    /// kept the analysis options' least tension ratio for cracking beside it (0.0025 then).</summary>
+    public void SetWallCreepRebarRatio(string area, double ratio)
+    {
+        if (ratio is <= 0 or >= 1) throw Refused($"a rebar ratio of {ratio}");
+        var record = Find(List(ObjectsSection, ShellList, "areas"), SName, area, "area", "Shell", 30);
+        if (record.Items![SKind].Number == FloorKind) throw Refused($"area {area}, a floor; the series gave the ratio to a wall");
+        var field = record.Field("RebarRatio")!;
+        if (field.Class is not null) throw Refused($"area {area}, which has a creep rebar ratio already");
+        var run = Model.Section(1).All("RunArray").SingleOrDefault(r => r.Format == 11)?.Field("CrackingMinTension") ?? throw NoTemplate("the run options' least tension ratio for cracking");
+        var data = Blank("ShellRebarRatio", 2);
+        var f = data.Items!;
+        SetText(f[0], Guid.NewGuid().ToString("D"));
+        f[1].Number = 1;
+        f[6].Number = 1;
+        f[31].Items = new[] { ratio, 0, 0, 0, 0 }.Select(DoubleValue).ToList();
+        f[32].Items = new[] { run.Double, 0, 0, 0, 0 }.Select(DoubleValue).ToList();
+        record.Items[record.Items.IndexOf(field)] = Named(data, field.Name);
+        Changed();
+    }
+
     /// <summary>A wall's auto mesh into Nv x Nh pieces (125 of series 3: wall 2, 2 by 3, restraints at the new joints).</summary>
     public void SetWallMesh(string area, int vertical, int horizontal)
     {
