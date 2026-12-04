@@ -102,17 +102,23 @@ static class SapTemplateTests
             g = Geometry(S2kWriter.Write(Model(link, "sap_3d_frames", new { type = "Flat Plate Building", values = new { stories = 1, bays_x = 2, bays_y = 2, divisions_x = 3, divisions_y = 2 } }), "a.s2k").Text);
             Check(g.Areas.Count == 6 * 4 && g.Frames.Count == 9, $"flat plate 2x2 bays of 3x2 shells: 24 shells and 9 columns ({g.Areas.Count}, {g.Frames.Count})");
             g = Geometry(S2kWriter.Write(Model(link, "sap_3d_frames", new { type = "Beam-Slab Building", values = new { stories = 1, bays_x = 1, bays_y = 1, divisions_x = 2, divisions_y = 2 } }), "a.s2k").Text);
-            Check(g.Areas.Count == 4 && g.Frames.Count == 4 + 8, $"beam-slab: 4 shells, 4 columns and 8 beam pieces meshed with the slab ({g.Areas.Count}, {g.Frames.Count})");
+            Check(g.Areas.Count == 4 && g.Frames.Count == 4 + 4, $"beam-slab: 4 shells, 4 columns and 4 whole beams ({g.Areas.Count}, {g.Frames.Count})");
+            g = Geometry(S2kWriter.Write(Model(link, "sap_3d_frames", new { type = "Perimeter Frame Building" }), "a.s2k").Text);
+            Check(g.Joints.Count == 176 && g.Frames.Count == 320 && g.Restrained.Count == 16 && g.Joints.Contains("(-15,-9,30)"), $"perimeter default as SAP2000 26.3: 10 stories, 5 x 3 bays, centred ({g.Joints.Count}, {g.Frames.Count})");
 
             var wall = Model(link, "sap_wall", new { values = new { divisions_x = 3, divisions_z = 2, width_x = 2.0, width_z = 1.5 } });
             Check(wall.Areas.Count == 6 && wall.Areas.All(a => a.Kind == AreaKind.Wall), "a 3x2 wall: 6 wall shells");
             g = Geometry(S2kWriter.Write(wall, "a.s2k").Text);
-            Check(g.Joints.Contains("(6,0,3)") && g.Restrained.Count == 4, "the wall reaches (6, 0, 3) and its 4 base joints are fixed");
+            Check(g.Joints.Contains("(3,0,3)") && g.Joints.Contains("(-3,0,0)") && g.Restrained.Count == 4 && g.Restrained.All(r => r.EndsWith('F')), "the wall is centred, reaches (3, 0, 3) and its 4 base joints are fixed");
+            g = Geometry(S2kWriter.Write(Model(link, "sap_wall", new { }), "a.s2k").Text);
+            Check(g.Joints.Count == 49 && g.Areas.Count == 36 && g.Restrained.Count == 7 && g.Joints.Contains("(-3,0,6)"), $"wall default as SAP2000 26.3: 6 x 6 of 1 m, centred ({g.Joints.Count}, {g.Areas.Count})");
 
             var slab = Model(link, "sap_flat_slab", new { values = new { divisions_x = 2, divisions_y = 1, width_x = 6.0, width_y = 5.0, middle_strip_x = 3.0, middle_strip_y = 2.0 } });
-            Check(slab.Areas.Count == 6 * 3 && slab.PointAssigns.Count(p => p.Restraint == "UX UY UZ") == 6, $"flat slab 2x1 spans with strips: 18 shells, 6 pinned column joints ({slab.Areas.Count})");
+            Check(slab.Areas.Count == 12 * 6 && slab.PointAssigns.Count(p => p.Restraint == "UX UY UZ") == 6, $"flat slab 2x1 spans, each strip meshed in two: 72 shells, 6 pinned column joints ({slab.Areas.Count})");
             g = Geometry(S2kWriter.Write(slab, "a.s2k").Text);
-            Check(g.Joints.Contains("(1.5,1.5,0)") && g.Joints.Contains("(4.5,3.5,0)"), "the strips' edges are at 1.5 and 4.5 m, 1.5 and 3.5 m");
+            Check(g.Joints.Contains("(-4.5,-1,0)") && g.Joints.Contains("(-1.5,1,0)") && g.Joints.Contains("(-5.25,-1.75,0)"), "centred; the strips' edges at -4.5 and -1.5 m, -1 and 1 m, each strip halved");
+            g = Geometry(S2kWriter.Write(Model(link, "sap_flat_slab", new { }), "a.s2k").Text);
+            Check(g.Joints.Count == 361 && g.Areas.Count == 324 && g.Restrained.Count == 16 && g.Joints.Contains("(-11,-11,0)"), $"slab default as SAP2000 26.3: 3 x 3 spans of 8 m, 4 m middle strips ({g.Joints.Count}, {g.Areas.Count})");
         });
 
         yield return ("sap2000 templates: shells, trusses, stairs and storage have SAP2000's shapes", () =>

@@ -296,12 +296,13 @@ public static class SapTemplates
 
     private static void Frame3D(Geo g, Form f, string type, string beams, string columns, string areas)
     {
-        // Open Frame Building as SAP2000 26.3 makes it (exported on Ahmed's PC, 2026-12-04): 2 stories, 3 x 2 bays of 6 m,
-        // centred on the origin, pinned (U1 U2 U3) under every column, beams whole between columns.
+        // As SAP2000 26.3 makes them (exported on Ahmed's PC, 2026-12-04): centred on the origin, pinned (U1 U2 U3) under
+        // every column, beams whole from column to column. Open Frame: 2 stories, 3 x 2 bays of 6 m; the others 10 stories,
+        // 5 x 3 bays of 6 m, the slab types with 4 x 4 divisions.
         bool open = type == "Open Frame Building";
-        int stories = f.Count("stories", open ? 2 : 3), bx = f.Count("bays_x", 3), by = f.Count("bays_y", open ? 2 : 3);
+        int stories = f.Count("stories", open ? 2 : 10), bx = f.Count("bays_x", open ? 3 : 5), by = f.Count("bays_y", open ? 2 : 3);
         double h = f.Len("story_height", 3), wx = f.Len("bay_width_x", 6), wy = f.Len("bay_width_y", 6);
-        double ox = open ? -bx * wx / 2 : 0, oy = open ? -by * wy / 2 : 0;
+        double ox = -bx * wx / 2, oy = -by * wy / 2;
         bool slabs = areas.Length > 0;
         int dx = slabs ? f.Count("divisions_x", 4) : 1, dy = slabs ? f.Count("divisions_y", 4) : 1;
         bool perimeter = type == "Perimeter Frame Building";
@@ -313,11 +314,11 @@ public static class SapTemplates
                 if (!perimeter || Edge(i, j)) g.F(g.J(ox + i * wx, oy + j * wy, z0), g.J(ox + i * wx, oy + j * wy, z), columns);
             if (beams.Length > 0)
             {
-                // Beams on every grid line (perimeter: the outer ones), split where the slab mesh meets them.
+                // Beams on every grid line (perimeter: the outer ones), whole from column to column.
                 for (var j = 0; j <= by; j++) if (!perimeter || j == 0 || j == by)
-                    for (var i = 0; i < bx; i++) for (var k = 0; k < dx; k++) g.F(g.J(ox + (i + (double)k / dx) * wx, oy + j * wy, z), g.J(ox + (i + (k + 1.0) / dx) * wx, oy + j * wy, z), beams);
+                    for (var i = 0; i < bx; i++) g.F(g.J(ox + i * wx, oy + j * wy, z), g.J(ox + (i + 1) * wx, oy + j * wy, z), beams);
                 for (var i = 0; i <= bx; i++) if (!perimeter || i == 0 || i == bx)
-                    for (var j = 0; j < by; j++) for (var k = 0; k < dy; k++) g.F(g.J(ox + i * wx, oy + (j + (double)k / dy) * wy, z), g.J(ox + i * wx, oy + (j + (k + 1.0) / dy) * wy, z), beams);
+                    for (var j = 0; j < by; j++) g.F(g.J(ox + i * wx, oy + j * wy, z), g.J(ox + i * wx, oy + (j + 1) * wy, z), beams);
             }
             if (slabs)
                 for (var i = 0; i < bx * dx; i++) for (var j = 0; j < by * dy; j++)
@@ -326,7 +327,7 @@ public static class SapTemplates
                     g.A([g.J(ox + x0, oy + y0, z), g.J(ox + x1, oy + y0, z), g.J(ox + x1, oy + y1, z), g.J(ox + x0, oy + y1, z)], areas);
                 }
         }
-        for (var i = 0; i <= bx; i++) for (var j = 0; j <= by; j++) if (!perimeter || Edge(i, j)) { var b = g.J(ox + i * wx, oy + j * wy, 0); if (open) g.Pin(b); else g.Fix(b); }
+        for (var i = 0; i <= bx; i++) for (var j = 0; j <= by; j++) if (!perimeter || Edge(i, j)) g.Pin(g.J(ox + i * wx, oy + j * wy, 0));
         g.GridX(Enumerable.Range(0, bx + 1).Select(i => ox + i * wx)); g.GridY(Enumerable.Range(0, by + 1).Select(j => oy + j * wy));
         g.Levels.AddRange(Enumerable.Range(0, stories + 1).Select(s => s * h));
     }
@@ -335,38 +336,41 @@ public static class SapTemplates
 
     private static void Wall(Geo g, Form f, string areas)
     {
-        int nx = f.Count("divisions_x", 4), nz = f.Count("divisions_z", 4);
-        double wx = f.Len("width_x", 1), wz = f.Len("width_z", 1);
+        // SAP2000 26.3's "Shear Wall" (exported on Ahmed's PC, 2026-12-04): 6 x 6 divisions of 1 m, centred on the origin
+        // along X, fixed at every base joint.
+        int nx = f.Count("divisions_x", 6), nz = f.Count("divisions_z", 6);
+        double wx = f.Len("width_x", 1), wz = f.Len("width_z", 1), x0 = -nx * wx / 2;
         for (var i = 0; i < nx; i++) for (var k = 0; k < nz; k++)
-            g.A([g.J(i * wx, 0, k * wz), g.J((i + 1) * wx, 0, k * wz), g.J((i + 1) * wx, 0, (k + 1) * wz), g.J(i * wx, 0, (k + 1) * wz)], areas);
-        for (var i = 0; i <= nx; i++) g.Fix(g.J(i * wx, 0, 0));
-        g.GridX(Enumerable.Range(0, nx + 1).Select(i => i * wx));
+            g.A([g.J(x0 + i * wx, 0, k * wz), g.J(x0 + (i + 1) * wx, 0, k * wz), g.J(x0 + (i + 1) * wx, 0, (k + 1) * wz), g.J(x0 + i * wx, 0, (k + 1) * wz)], areas);
+        for (var i = 0; i <= nx; i++) g.Fix(g.J(x0 + i * wx, 0, 0));
+        g.GridX(Enumerable.Range(0, nx + 1).Select(i => x0 + i * wx));
         g.Levels.AddRange(Enumerable.Range(0, nz + 1).Select(k => k * wz));
     }
 
     private static void FlatSlab(Geo g, Form f, string areas)
     {
-        // Each division (a span between column lines) split into a column strip, the middle strip and a column strip,
-        // so the strips have shell edges along them; pinned at the column lines' crossings.
+        // SAP2000 26.3's "Slab" (exported on Ahmed's PC, 2026-12-04): 3 x 3 divisions of 8 m with a 4 m middle strip,
+        // centred on the origin. Each division is a column strip, the middle strip and a column strip, and each strip is
+        // meshed in two; pinned (U1 U2 U3) at the column lines' crossings.
         int nx = f.Count("divisions_x", 3), ny = f.Count("divisions_y", 3);
-        double wx = f.Len("width_x", 6), wy = f.Len("width_y", 6), mx = f.N("middle_strip_x", 3), my = f.N("middle_strip_y", 3);
+        double wx = f.Len("width_x", 8), wy = f.Len("width_y", 8), mx = f.N("middle_strip_x", 4), my = f.N("middle_strip_y", 4);
         if (!(mx >= 0 && mx < wx) || !(my >= 0 && my < wy)) throw new ArgumentException("A middle strip is 0 or more and narrower than its division.");
-        static List<double> Lines(int n, double w, double mid)
+        double ox = -nx * wx / 2, oy = -ny * wy / 2;
+        static List<double> Lines(int n, double w, double mid, double o)
         {
-            var o = new List<double>();
+            var cuts = mid > 1e-9 ? new[] { 0, (w - mid) / 2, (w + mid) / 2 } : new[] { 0.0 };
+            var ends = cuts.Skip(1).Append(w).ToArray();
+            var at = new List<double>();
             for (var i = 0; i < n; i++)
-            {
-                o.Add(i * w);
-                if (mid > 1e-9) { o.Add(i * w + (w - mid) / 2); o.Add(i * w + (w + mid) / 2); }
-            }
-            o.Add(n * w);
-            return o;
+                for (var k = 0; k < cuts.Length; k++) { at.Add(o + i * w + cuts[k]); at.Add(o + i * w + (cuts[k] + ends[k]) / 2); }
+            at.Add(o + n * w);
+            return at;
         }
-        var xs = Lines(nx, wx, mx); var ys = Lines(ny, wy, my);
+        var xs = Lines(nx, wx, mx, ox); var ys = Lines(ny, wy, my, oy);
         for (var i = 0; i + 1 < xs.Count; i++) for (var j = 0; j + 1 < ys.Count; j++)
             g.A([g.J(xs[i], ys[j], 0), g.J(xs[i + 1], ys[j], 0), g.J(xs[i + 1], ys[j + 1], 0), g.J(xs[i], ys[j + 1], 0)], areas);
-        for (var i = 0; i <= nx; i++) for (var j = 0; j <= ny; j++) g.Pin(g.J(i * wx, j * wy, 0));
-        g.GridX(Enumerable.Range(0, nx + 1).Select(i => i * wx)); g.GridY(Enumerable.Range(0, ny + 1).Select(j => j * wy));
+        for (var i = 0; i <= nx; i++) for (var j = 0; j <= ny; j++) g.Pin(g.J(ox + i * wx, oy + j * wy, 0));
+        g.GridX(Enumerable.Range(0, nx + 1).Select(i => ox + i * wx)); g.GridY(Enumerable.Range(0, ny + 1).Select(j => oy + j * wy));
     }
 
     // ---- Shells ----
