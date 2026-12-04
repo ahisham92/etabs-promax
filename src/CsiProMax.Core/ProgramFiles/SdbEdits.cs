@@ -447,6 +447,192 @@ public sealed class SdbEdits
         raw.Bytes = b;
     }
 
+    // ---------------------------------------------------------------- materials from SAP2000's own library
+    // SAP2000 26.3 fills a library material from its CSiMaterialLibrary*.xml files (in its "Property Libraries"
+    // folder). The saves (pc-captures/sap-materials m010 to m041, 2026-12-04: United States, Europe, India, China and
+    // Canada) show every value converted from the file's units to the model's kN and m by one factor per kind, to the
+    // bit, and the rest of the record as the model's own library material of that type.
+
+    /// <summary>The factors SAP2000 multiplies a library value by, per the file's units: stress, weight per volume and
+    /// mass per volume (measured on 37, 11 and 11 values in kip and inch, 74, 21 and 21 in N and mm). A thermal
+    /// coefficient in a kip and inch file is per degree F and is divided by 5/9 held as a 4-byte number; in an N and mm
+    /// file it is kept as it is. Files in other units (m and kN: New Zealand, Russia, Vietnam) were not in the saves.</summary>
+    static readonly Dictionary<(string Length, string Force), (double Stress, double Weight, double Mass, bool Fahrenheit)> LibraryUnits = new()
+    {
+        [("in", "Kip")] = (6894.7578895157785, 271447.1610045582, 10686896.102541663, true),
+        [("mm", "N")] = (999.9999999999999, 999999.9999999998, 999999999.9999996, false),
+    };
+
+    static readonly Dictionary<string, int> LibraryTypes = new(StringComparer.OrdinalIgnoreCase) { ["Steel"] = 1, ["Concrete"] = 2, ["Rebar"] = 6, ["Tendon"] = 7 };
+
+    /// <summary>Finds a material in SAP2000's library files in a folder: the material's own name, type, values, and the
+    /// file's units.</summary>
+    public static (string Name, int Type, Dictionary<string, string> Values, string Length, string Force) LibraryMaterial(string folder, string region, string standard, string grade)
+    {
+        foreach (var file in Directory.GetFiles(folder, "CSiMaterialLibrary*.xml"))
+        {
+            var doc = System.Xml.Linq.XDocument.Load(file);
+            foreach (var reg in doc.Descendants().Where(e => e.Name.LocalName == "region" && (string?)e.Attribute("name") == region))
+                foreach (var std in reg.Descendants().Where(e => e.Name.LocalName == "standard" && (string?)e.Attribute("name") == standard))
+                    foreach (var m in std.Elements().Where(e => e.Name.LocalName == "material" && (string?)e.Attribute("grade") == grade))
+                    {
+                        var kind = (string?)m.Attribute("type") ?? "";
+                        if (!LibraryTypes.TryGetValue(kind, out var type)) throw Refused($"a library material of type {kind}; SAP2000 builds an aluminum or cold formed material's stress-strain curve from its values (m019, m024, m031, m032), which is not written yet");
+                        return ((string?)m.Attribute("name") ?? grade, type, m.Elements().ToDictionary(e => e.Name.LocalName, e => e.Value.Trim()),
+                            (string?)reg.Attribute("lengthUnits") ?? "", (string?)reg.Attribute("forceUnits") ?? "");
+                    }
+        }
+        throw new InvalidDataException($"SAP2000's material library in {folder} has no {region} | {standard} | {grade}.");
+    }
+
+    /// <summary>Adds a material from SAP2000's library, as PropMaterial.AddMaterial does: the record is a copy of the
+    /// model's last library material of the same type (or of the shapes file's), with the library's values. A name the
+    /// model has already gets "-1" (m012: A992Fy50-1). The note is SAP2000's: region, standard, grade, "added" and the
+    /// time. Returns the name given.</summary>
+    public string AddLibraryMaterial(string folder, string region, string standard, string grade, long color, DateTime when)
+    {
+        Unlocked();
+        var (libName, type, x, length, force) = LibraryMaterial(folder, region, standard, grade);
+        if (!LibraryUnits.TryGetValue((length, force), out var units)) throw Refused($"a library file in {length} and {force}; only kip and inch, and N and mm were in the saves");
+        var materials = List("Materials");
+        var name = libName;
+        for (var k = 1; materials.Any(m => m.Field("Name")?.Text.Equals(name, StringComparison.OrdinalIgnoreCase) == true); k++) name = $"{libName}-{k}";
+        static bool Library(Value m, int t) => Is(m, "S_Material", 2) && m.Field("Type")?.Number == t && m.Field("Guid")?.Text.Length > 0 && m.Field("Grade")?.Text.Length > 0;
+        var template = materials.LastOrDefault(m => Library(m, type)) ?? (shapes?.Section(1).Field("Materials")?.Items ?? []).LastOrDefault(m => Library(m, type))
+            ?? throw NoTemplate($"a library material of type {type} (give a file that has one)");
+        var m = Clone(template);
+        double D(string key) => double.Parse(x.TryGetValue(key, out var t) ? t : throw new InvalidDataException($"The library's {libName} has no {key}."), CultureInfo.InvariantCulture);
+        double Stress(string key) => D(key) * units.Stress;
+
+        SetText(m.Field("Name")!, name);
+        SetText(m.Field("Guid")!, Guid.NewGuid().ToString("D"));
+        SetText(m.Field("Notes")!, $"{region} {standard} {grade} added {when.ToString("M/d/yyyy h:mm:ss tt", CultureInfo.InvariantCulture)}");
+        m.Field("Color")!.Number = color;
+        SetText(m.Field("Grade")!, grade);
+        var temps = m.Field("Temperatures")!.Items;
+        if (temps is not [{ } t0]) throw Refused("a material with more than one temperature");
+        var e = D("modulusOfElasticity") * units.Stress;
+        var u = D("poissonsRatio");
+        var a = units.Fahrenheit ? D("coefficientOfThermalExpansion") / (double)(5f / 9f) : D("coefficientOfThermalExpansion");
+        SetDouble(t0.Field("UnitWeight")!, D("weightDensity") * units.Weight);
+        SetDouble(t0.Field("UnitMass")!, D("massDensity") * units.Mass);
+        foreach (var (field, value) in new[] { ("E", e), ("G", e / (2 * (1 + u))), ("U", u), ("A", a) })
+        {
+            var list = t0.Field(field)!.Items ?? throw NoTemplate($"a material's {field}");
+            if (list.Count < 3) throw NoTemplate($"a material's {field}");
+            for (var i = 0; i < 3; i++) SetDouble(list[i], value);
+        }
+        switch (type)
+        {
+            case 1:
+            {
+                var st = m.Field("Steel")!;
+                SetDouble(st.Field("Fy")!, Stress("minimumYieldStress"));
+                SetDouble(st.Field("Fu")!, Stress("minimumTensileStress"));
+                SetDouble(st.Field("EffFy")!, Stress("effectiveYieldStress"));
+                SetDouble(st.Field("EffFu")!, Stress("effectiveTensileStress"));
+                SetDouble(st.Field("StrainHardening")!, D("strainAtHardening"));
+                SetDouble(st.Field("StrainMax")!, D("strainAtMaxStress"));
+                SetDouble(st.Field("StrainRupture")!, D("strainAtRupture"));
+                SetDouble(m.Field("YieldStress")!, Stress("effectiveYieldStress"));
+                break;
+            }
+            case 2:
+            {
+                var c = m.Field("Concrete")!;
+                if (x.GetValueOrDefault("isLightWeight") != "false") throw Refused("a lightweight library concrete; the saves had none");
+                SetDouble(c.Field("Fc")!, Stress("compressiveStrength"));
+                // m039 (Canada): a library concrete with no expected strength takes its strength.
+                SetDouble(c.Field("EffFc")!, Stress(x.ContainsKey("expectedCompressiveStrength") ? "expectedCompressiveStrength" : "compressiveStrength"));
+                SetDouble(c.Field("StrainAtFc")!, D("strainAtfc"));
+                SetDouble(c.Field("UltimateStrain")!, D("strainAtUltimate"));
+                break;
+            }
+            case 6:
+            {
+                var r = m.Field("Rebar")!;
+                SetDouble(r.Field("Fy")!, Stress("minimumYieldStress"));
+                SetDouble(r.Field("Fu")!, Stress("minimumTensileStress"));
+                SetDouble(r.Field("EffFy")!, Stress("expectedYieldStress"));
+                SetDouble(r.Field("EffFu")!, Stress("expectedTensileStress"));
+                SetDouble(r.Field("StrainHardening")!, D("strainAtHardening"));
+                SetDouble(r.Field("StrainCap")!, D("strainAtUltimate"));
+                SetDouble(m.Field("YieldStress")!, Stress("expectedYieldStress"));
+                break;
+            }
+            case 7:
+            {
+                var td = m.Field("Tendon")!;
+                SetDouble(td.Field("Fy")!, Stress("minimumYieldStress"));
+                SetDouble(td.Field("Fu")!, Stress("minimumTensileStress"));
+                td.Field("SSCurveOpt")!.Number = (long)D("tendonStressStrainCurveType");
+                SetDouble(m.Field("YieldStress")!, Stress("minimumYieldStress"));
+                break;
+            }
+        }
+        materials.Add(m);
+        Recount("Materials");
+        return name;
+    }
+
+    /// <summary>The values SAP2000 26.3 gives a material made with PropMaterial.SetMaterial and nothing else, per type, in
+    /// a kN and m model (pc-captures/sap-materials m001 steel, m002 concrete, m006 rebar, m007 tendon): unit mass and
+    /// weight, then E, G, U and A each for the three directions, then the type's own values and YieldStress.</summary>
+    static readonly Dictionary<int, (double Mass, double Weight, double[] E, double[] G, double[] U, double[] A, (string Record, string Field, double Value)[] Own, double Yield)> UserMaterials = new()
+    {
+        [1] = (7.849047379959918, 76.97286394226478, [199947978.79595757, 199947978.79595757, 199947978.79595757], [76903068.76767598, 76903068.76767598, 76903068.76767598],
+            [0.3, 0.3, 0.3], [1.1699999442100551E-05, 1.1699999442100551E-05, 1.1699999442100551E-05],
+            [("Steel", "Fy", 344737.8944757889), ("Steel", "Fu", 448159.2628185256), ("Steel", "EffFy", 379211.6839233679), ("Steel", "EffFu", 492975.1891003782),
+             ("Steel", "StrainHardening", 0.015), ("Steel", "StrainMax", 0.11), ("Steel", "StrainRupture", 0.17)], 379211.6839233679),
+        [2] = (2.402769606110179, 23.56312161497901, [24855578.28476539, 24855578.28476539, 24855578.28476539], [10356490.951985579, 10356490.951985579, 10356490.951985579],
+            [0.2, 0.2, 0.2], [9.899999527931235E-06, 9.899999527931235E-06, 9.899999527931235E-06],
+            [("Concrete", "Fc", 27579.031558063114), ("Concrete", "EffFc", 27579.031558063114), ("Concrete", "StrainAtFc", 0.0022191422176620207), ("Concrete", "UltimateStrain", 0.005)], 414999.99999999994),
+        [6] = (7.849047379959918, 76.97286394226478, [199947978.79595757, 0, 0], [0, 0, 0], [0, 0, 0], [1.1699999442100551E-05, 0, 0],
+            [("Rebar", "Fy", 413685.4733709467), ("Rebar", "Fu", 620528.2100564201), ("Rebar", "EffFy", 455054.02070804144), ("Rebar", "EffFu", 682581.0310620621),
+             ("Rebar", "StrainHardening", 0.01), ("Rebar", "StrainCap", 0.09)], 455054.02070804144),
+        [7] = (7.849047379959918, 76.97286394226478, [196500599.8511997, 196500599.8511997, 196500599.8511997], [0, 0, 0], [0, 0, 0],
+            [1.1699999442100551E-05, 1.1699999442100551E-05, 1.1699999442100551E-05],
+            [("Tendon", "Fy", 1689905.1587203173), ("Tendon", "Fu", 1861584.6301692603), ("Tendon", "SSCurveOpt", 2)], 1689905.1587203173),
+    };
+
+    /// <summary>Adds a material with SAP2000's own defaults for its type, as PropMaterial.SetMaterial does (m001, m002,
+    /// m006, m007): a copy of the model's last library material of that type with no GUID, note, grade or library
+    /// factor (field 31), and the defaults above. SAP2000's defaults follow the model's units; only kN and m were in the
+    /// saves, so a model in other units is refused. The engineer's own values are then set on it.</summary>
+    public void AddUserMaterial(string name, int type, long color)
+    {
+        Unlocked();
+        if (!UserMaterials.TryGetValue(type, out var d)) throw Refused($"a material of type {type}; the saves had steel (1), concrete (2), rebar (6) and tendon (7)");
+        var units = root.Field("StartUp")?.Items?[0].Number; // 6 in every save, all made in kN and m
+        if (units != 6) throw Refused($"a new material in a model whose units are {units}; only kN, m (6) were in the saves");
+        var materials = List("Materials");
+        if (materials.Any(m => m.Field("Name")?.Text.Equals(name, StringComparison.OrdinalIgnoreCase) == true)) throw new InvalidDataException($"The model already has a material {name}.");
+        var template = materials.LastOrDefault(m => Is(m, "S_Material", 2) && m.Field("Type")?.Number == type)
+            ?? (shapes?.Section(1).Field("Materials")?.Items ?? []).LastOrDefault(m => Is(m, "S_Material", 2) && m.Field("Type")?.Number == type)
+            ?? throw NoTemplate($"a material of type {type} (give a file that has one)");
+        var mat = Clone(template);
+        SetText(mat.Field("Name")!, name);
+        SetText(mat.Field("Guid")!, "");
+        SetText(mat.Field("Notes")!, "");
+        SetText(mat.Field("Grade")!, "");
+        mat.Field("Color")!.Number = color;
+        if (mat.Items![31].Kind != Kind.Double) throw Refused("a material record of a shape not seen");
+        SetDouble(mat.Items[31], 0);
+        if (mat.Field("Temperatures")!.Items is not [{ } t0]) throw Refused("a material with more than one temperature");
+        SetDouble(t0.Field("UnitMass")!, d.Mass);
+        SetDouble(t0.Field("UnitWeight")!, d.Weight);
+        foreach (var (field, values) in new[] { ("E", d.E), ("G", d.G), ("U", d.U), ("A", d.A) })
+            for (var i = 0; i < 3; i++) SetDouble(t0.Field(field)!.Items![i], values[i]);
+        foreach (var (record, field, value) in d.Own)
+        {
+            var f = mat.Field(record)!.Field(field)!;
+            if (f.Kind == Kind.Double) SetDouble(f, value); else f.Number = (long)value;
+        }
+        SetDouble(mat.Field("YieldStress")!, d.Yield);
+        materials.Add(mat);
+        Recount("Materials");
+    }
+
     /// <summary>Deletes the last material when nothing refers to it, as PropMaterial.Delete does (sap-writer x015: tendon
     /// material A416Gr270, the last of four, goes and nothing else changes). A material before the last would move the
     /// places after it, which the saves did not show, and a model with tendons or cables is refused, since what those
