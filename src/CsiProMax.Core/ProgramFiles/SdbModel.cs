@@ -28,8 +28,11 @@ public static class SdbModel
 {
     /// <summary>Where one value of the table text came from: table, row (0-based, in the order written) and field, and
     /// the record path, as <c>List[i].Field</c> or <c>List[i].n</c> for a field with no name (n its 0-based place in
-    /// its record's layout), with " -&gt; " where the value is a reference looked up in another list.</summary>
-    public sealed record Source(string Table, int Row, string Field, string From);
+    /// its record's layout), with " -&gt; " where the value is a reference looked up in another list. A value kept
+    /// inside a field's bytes says which ones, "List[i].n bytes a-b" or "List[i].n byte k", always in one field. For a
+    /// code the export writes as a word, <paramref name="Words"/> lists every code learnt and its word, so a writer can
+    /// put a word back as its code (asked by the SAP2000 writer thread, 2026-12-04).</summary>
+    public sealed record Source(string Table, int Row, string Field, string From, IReadOnlyList<(long Code, string Word)>? Words = null);
 
     /// <summary>The table text, where each value came from, and what could not be written (codes not learnt yet).</summary>
     public sealed record Result(string Text, IReadOnlyList<Source> Sources, IReadOnlyList<string> Notes);
@@ -97,6 +100,11 @@ public static class SdbModel
 
         readonly Dictionary<string, Table> tables = new(StringComparer.Ordinal);
         readonly List<string> notes = [];
+        // The word list of the code just turned into a word, kept for the Add that writes it (see Source.Words).
+        (long Code, string Word)[]? lastWords;
+        readonly Dictionary<string, (long Code, string Word)[]> words = new(StringComparer.Ordinal);
+        // The place of each settings record's raw block in its record (see Settings).
+        readonly Dictionary<string, int> blocks = new(StringComparer.Ordinal);
         List<Value> points = [], frames = [], areas = [], materials = [], sections = [], rebars = [], shells = [], patterns = [], cases = [];
 
         List<(string Key, string Value, string From)> Row(string table)
@@ -124,7 +132,8 @@ public static class SdbModel
         /// <summary>The word for a code the export has shown, or null (with a note) for one not learnt yet.</summary>
         string? Word(string what, long code, params (long Code, string Word)[] known)
         {
-            foreach (var (c, w) in known) if (c == code) return w;
+            foreach (var (c, w) in known) if (c == code) { lastWords = known; return w; }
+            lastWords = null;
             notes.Add($"{what} code {code} is not learnt yet; left out.");
             return null;
         }
@@ -135,44 +144,29 @@ public static class SdbModel
         /// mixed, as the options' colours are: 10504778, 16744703 on the samples).</summary>
         static string ColorOrNumber(long code) => Colors.TryGetValue(code, out var word) ? word : code.ToString(CultureInfo.InvariantCulture);
 
-        /// <summary>The bytes of a record's fields <paramref name="from"/> to <paramref name="to"/> as they are in the
-        /// file, for settings whose places were found by byte (sap-vars, SAP2000 26.3, 2026-12-04) across fields the
-        /// layout splits otherwise.</summary>
-        static byte[] Span(Value record, int from, int to)
-        {
-            var bytes = new List<byte>();
-            for (var n = from; n <= to; n++)
-            {
-                var v = record.Items![n];
-                switch (v.Kind)
-                {
-                    case Kind.Byte: bytes.Add((byte)v.Number); break;
-                    case Kind.Int16: bytes.AddRange(BitConverter.GetBytes((short)v.Number)); break;
-                    case Kind.Int32: bytes.AddRange(BitConverter.GetBytes((int)v.Number)); break;
-                    case Kind.Int64: bytes.AddRange(BitConverter.GetBytes(v.Number)); break;
-                    case Kind.Double or Kind.Raw: bytes.AddRange(v.Bytes); break;
-                    default: throw new InvalidDataException($"Field {n} of {record.Class} is not a plain value.");
-                }
-            }
-            return bytes.ToArray();
-        }
-
         /// <summary>The one raw block of a settings record (the field after its code name), when the record is the format
         /// the places were learnt on; else null, with a note.</summary>
         byte[]? Settings(string field, int format, int length)
         {
             if (model.Field(field) is not { Items: not null } r) return null;
-            var raw = r.Items.LastOrDefault(v => v.Kind == Kind.Raw);
-            if (r.Format != format || raw is null || raw.Bytes.Length != length) { notes.Add($"{field} format {r.Format} is not learnt yet (format {format} is); its table is left out."); return null; }
-            return raw.Bytes;
+            var at = r.Items.FindLastIndex(v => v.Kind == Kind.Raw);
+            if (r.Format != format || at < 0 || r.Items[at].Bytes.Length != length) { notes.Add($"{field} format {r.Format} is not learnt yet (format {format} is); its table is left out."); return null; }
+            blocks[field] = at;
+            return r.Items[at].Bytes;
         }
 
         static string I32(byte[] b, int at) => BitConverter.ToInt32(b, at).ToString(CultureInfo.InvariantCulture);
         static string D64(byte[] b, int at) => N(BitConverter.ToDouble(b, at));
 
-        static void Add(List<(string, string, string)> row, string key, string? value, string from)
+        void Add(List<(string, string, string)> row, string key, string? value, string from)
         {
-            if (value is not null) row.Add((key, value, from));
+            if (value is not null)
+            {
+                row.Add((key, value, from));
+                // Only a word the list just made, and only for this value: a word made earlier and used later carries none.
+                if (lastWords is not null && lastWords.Any(w => w.Word == value)) words[from] = lastWords;
+            }
+            lastWords = null;
         }
 
         public Result Write()
@@ -221,7 +215,7 @@ public static class SdbModel
             {
                 text.Append(CsiTableText.Table(t.Name, t.Rows.Select(r => (IReadOnlyList<(string, string)>)r.Select(c => (c.Key, c.Value)).ToList())));
                 for (var i = 0; i < t.Rows.Count; i++)
-                    foreach (var (key, _, from) in t.Rows[i]) sources.Add(new Source(t.Name, i, key, from));
+                    foreach (var (key, _, from) in t.Rows[i]) sources.Add(new Source(t.Name, i, key, from, words.GetValueOrDefault(from)));
             }
             text.Append("END TABLE DATA\r\n");
             return new Result(text.ToString(), sources, notes.Distinct().ToList());
@@ -278,10 +272,10 @@ public static class SdbModel
 
         /// <summary>A preference field: a whole-number code at a byte of the record's block, or a number there.</summary>
         void Code(List<(string, string, string)> row, string record, byte[] b, string key, int at, params (long, string)[] words) =>
-            Add(row, key, Word($"{record} {key}", BitConverter.ToInt32(b, at), words), $"{record} block bytes {at}-{at + 3}");
+            Add(row, key, Word($"{record} {key}", BitConverter.ToInt32(b, at), words), $"{record}.{blocks[record]} bytes {at}-{at + 3}");
 
         void Number(List<(string, string, string)> row, string record, byte[] b, string key, int at, bool whole = false) =>
-            Add(row, key, whole ? I32(b, at) : D64(b, at), $"{record} block bytes {at}-{at + (whole ? 3 : 7)}");
+            Add(row, key, whole ? I32(b, at) : D64(b, at), $"{record}.{blocks[record]} bytes {at}-{at + (whole ? 3 : 7)}");
 
         static readonly (long, string)[] Envelopes = [(1, "Envelopes"), (2, "Step-by-Step")];
         static readonly (long, string)[] NoYes = [(1, "No"), (2, "Yes")];
@@ -376,6 +370,7 @@ public static class SdbModel
             if (model.Field("ConcreteShellPreferences")?.Field("Code")?.Text == "Eurocode 2-2004" && model.Field(shell) is { Format: 3, Items: [{ Kind: Kind.Raw, Bytes.Length: 56 } raw] })
             {
                 var e = raw.Bytes;
+                blocks[shell] = 0;
                 var row = Row("PREFERENCES - CONCRETE SHELL DESIGN - EUROCODE 2-2004");
                 Code(row, shell, e, "Country", 0, (1, "CEN Default"), (2, "United Kingdom"));
                 foreach (var (key, at) in new[] { ("GammaS", 12), ("GammaC", 4), ("AlphaCC", 20), ("AlphaCT", 28) }) Number(row, shell, e, key, at);
@@ -798,15 +793,15 @@ public static class SdbModel
                 if (At(s, 1).Text is { Length: > 0 } guid) Add(row, "GUID", guid, from + ".1");
                 if (s.Field("Notes")!.Text is { Length: > 0 } note) Add(row, "Notes", note, from + ".Notes");
 
-                // Design parameters: in the six numbers from field 20, the rebar option is byte 10 (0 default, 1 one layer)
-                // and the rebar material the whole number at byte 46, 0 for none (sap-vars v021, v022).
+                // Design parameters: the rebar option is byte 10 of the 50 bytes from field 20 (0 default, 1 one layer) and
+                // the rebar material the whole number at byte 46, 0 for none (sap-vars v021, v022); the layout gives each its
+                // own field, so each has one place.
                 if (!shell) continue; // a plane section has no design or time-dependent row (sap-vars v023)
-                var design = Span(s, 20, 27);
                 var p = Row("AREA SECTION PROPERTY DESIGN PARAMETERS");
                 Add(p, "Section", name, from + ".Name");
-                var rebar = BitConverter.ToInt32(design, 46);
-                Add(p, "RebarMat", rebar == 0 ? "None" : Name(materials, rebar, $"Area section {name}'s rebar material"), from + ".20-27 bytes 46-49 -> Materials");
-                Add(p, "RebarOpt", Word($"Area section {name} rebar option", design[10], (0, "Default"), (1, "One Layer")), from + ".20-27 byte 10");
+                var rebar = s.Field("RebarMaterial")!.Number;
+                Add(p, "RebarMat", rebar == 0 ? "None" : Name(materials, rebar, $"Area section {name}'s rebar material"), from + ".RebarMaterial -> Materials");
+                Add(p, "RebarOpt", Word($"Area section {name} rebar option", s.Field("RebarOpt")!.Number, (0, "Default"), (1, "One Layer")), from + ".RebarOpt");
                 if (s.Field("TimeDependent") is { Items: not null } td)
                 {
                     var r = Row("AREA SECTION PROPERTY - TIME DEPENDENT");
@@ -1007,9 +1002,9 @@ public static class SdbModel
                 if (c.Field("HystereticDamping") is { Items: [{ Kind: Kind.Raw } hd] } && hd.Bytes.Length >= 96)
                 {
                     var b = hd.Bytes;
-                    Add(row, "DesTypeOpt", Word($"Load case {name} design type option", BitConverter.ToInt32(b, 39), (0, "Prog Det"), (1, "User")), from + ".HystereticDamping bytes 39-42");
-                    Add(row, "DesignType", Word($"Load case {name} design type", BitConverter.ToInt32(b, 35), (1, "Dead"), (3, "Live"), (8, "Other")), from + ".HystereticDamping bytes 35-38");
-                    Add(row, "DesignAct", Word($"Load case {name} design action", BitConverter.ToInt32(b, 43), (1, "Non-Composite"), (2, "Short-Term Composite"), (5, "Other")), from + ".HystereticDamping bytes 43-46");
+                    Add(row, "DesTypeOpt", Word($"Load case {name} design type option", BitConverter.ToInt32(b, 39), (0, "Prog Det"), (1, "User")), from + ".HystereticDamping[0] bytes 39-42");
+                    Add(row, "DesignType", Word($"Load case {name} design type", BitConverter.ToInt32(b, 35), (1, "Dead"), (3, "Live"), (8, "Other")), from + ".HystereticDamping[0] bytes 35-38");
+                    Add(row, "DesignAct", Word($"Load case {name} design action", BitConverter.ToInt32(b, 43), (1, "Non-Composite"), (2, "Short-Term Composite"), (5, "Other")), from + ".HystereticDamping[0] bytes 43-46");
                     Add(row, "RunCase", b[92] != 0 ? "Yes" : "No", from + ".HystereticDamping byte 92");
                 }
                 Add(row, "GUID", c.Field("Guid")!.Text, from + ".Guid");

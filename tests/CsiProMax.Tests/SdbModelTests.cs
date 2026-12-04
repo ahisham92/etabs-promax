@@ -136,7 +136,7 @@ static class SdbModelTests
             List("ShellSections", Rec("SHELLSECTIONARRAY", 1, 31, null, (0, Txt("SLAB", "Name")), (2, Txt("", "Notes")), (3, Int(1, "Material")), (4, Dbl(0, "MatAngle")),
                 (6, Int(4, "Type")), (7, Dbl(0.2, "Thickness")), (8, Dbl(0.2, "BendThick")), (11, Int(65535, "Color")),
                 (12, Dbl(0)), (15, List("Modifiers", Enumerable.Range(0, 10).Select(_ => Dbl(1)).ToArray())),
-                (20, Dbl(0)), (21, Raw([0, 0, 1, 0, 0, 0, 0, 0])), (22, Dbl(0)), (23, Dbl(0)), (24, Dbl(0)), (25, Raw([0, 0, 0, 0, 0, 0, 1, 0])), (26, Byte(0)), (27, Byte(0)), (28, Int(1)),
+                (20, Raw(new byte[10])), (21, Byte(1, "RebarOpt")), (22, Raw(new byte[3])), (23, Raw(new byte[8])), (24, Raw(new byte[8])), (25, Raw(new byte[8])), (26, Raw(new byte[8])), (27, Int(1, "RebarMaterial")), (28, Int(1)),
                 (30, Rec("S_SectTimeDependentParam", 1, 4, "TimeDependent", (0, Int(1, "TypeSize")), (1, Dbl(0)), (2, Dbl(1)), (3, Dbl(0.15)))))),
             List("Points", Point("1", 1, 0, 0, 0), Point("7", 2, 0, 0, 3), Point("9", 3, 4, 0, 3)),
             List("Frames", Frame("C1", 1, 2, 1, false), Frame("B1", 2, 3, 2, true, material: 1, noDesign: true)),
