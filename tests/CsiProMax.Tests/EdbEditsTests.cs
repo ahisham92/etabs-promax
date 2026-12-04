@@ -544,8 +544,12 @@ static class EdbEditsTests
         yield return ("EDB edits (series 2): a story's height moves the stories, joints, frame ends and slab edges above it", () =>
         {
             var m = Open(Model());
+            // An automatic wind load keeps its top story's elevation, which moves with the story (404 to 405 of series 4).
+            Value wind(double top) { var w = Rec("AutoWindLoad", 11); Txt(w.Field("Guid")!, G()); Dbl(w.Items![17], top); return w; }
+            m.Section(6).Items![7].Items = [wind(6000), wind(0)];
             new EdbEdits(m).SetStoryHeight("Story1", 3500);
             var back = Open(m.Write());
+            Check(back.Section(6).Items![7].Items!.Select(w => w.Items![17].Double).SequenceEqual([6500.0, 0.0]), "the wind load's top story elevation moved with Story2, the one at the base not");
             var stories = back.Section(1).All("Story").ToList();
             Check(stories[1].Field("Height")!.Double == 3500 && stories[1].Field("Elevation")!.Double == 3500 && stories[0].Field("Elevation")!.Double == 6500 && stories[2].Field("Elevation")!.Double == 0, "Story1 3.5 m high, Story2 above it 0.5 m up, the base where it was");
             var joints = List(back, 4, 0);

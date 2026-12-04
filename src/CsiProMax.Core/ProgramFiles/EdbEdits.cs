@@ -1743,6 +1743,27 @@ public sealed class EdbEdits
             if (corners.Select(c => z[c - 1] - Old(c)).Distinct().Count() > 1) throw Refused($"area {shell.Items[SName].Text}, which spans the story");
         }
 
+        // An automatic wind load keeps its top story's elevation (field 17); ETABS 23.2 moved it with the story (404 to
+        // 405 of series 4: 6500 to 7000 when Story2 went from 3.5 m to 4 m).
+        var moved = stories.Take(number).Select(s => s.Field("Elevation")!.Double).ToHashSet();
+        var winds = Model.Section(LoadsSection).Items is { Count: > AutoWindList } loads ? loads[AutoWindList].Items ?? [] : [];
+        foreach (var w in winds)
+            if (w.Items is { Count: > WTopElevation } wf && wf[WTopElevation].Kind == Kind.Double && moved.Contains(wf[WTopElevation].Double))
+                SetDouble(wf[WTopElevation], wf[WTopElevation].Double + delta);
+        // A design strip's stations and their cuts keep the story's elevation too; ETABS 23.2 moved them with it (404 to 405).
+        foreach (var segment in Model.Section(ObjectsSection).All("S_StripSegment"))
+            foreach (var k in new[] { 12, 13 })
+                if (segment.Items is { } gf && gf.Count > k && gf[k].Kind == Kind.Double && moved.Contains(gf[k].Double)) SetDouble(gf[k], gf[k].Double + delta);
+        // The slab design settings of each window get field 110 set when a story moves (404 to 405).
+        foreach (var slab in Enumerable.Range(1, Model.SectionCount).SelectMany(n => Model.Section(n).All("SlabDesign")))
+            if (slab.Format == 2 && slab.Items is { Count: > SlabStoryMoved } sd && sd[SlabStoryMoved].Kind is Kind.Byte or Kind.Int32) sd[SlabStoryMoved].Number = 1;
+        foreach (var station in Model.Section(ObjectsSection).All("S_StripStation"))
+        {
+            if (station.Field("Z") is { Kind: Kind.Double } sz && moved.Contains(sz.Double)) SetDouble(sz, sz.Double + delta);
+            foreach (var cut in station.All("S_StripStationCutDesign"))
+                foreach (var k in new[] { 2, 5 })
+                    if (cut.Items is { } cf && cf.Count > k && cf[k].Kind == Kind.Double && moved.Contains(cf[k].Double)) SetDouble(cf[k], cf[k].Double + delta);
+        }
         foreach (var s in stories.Take(number)) SetDouble(s.Field("Elevation")!, s.Field("Elevation")!.Double + delta);
         SetDouble(record.Field("Height")!, height);
         for (var i = 0; i < joints.Count; i++) if (Moves(joints[i])) SetDouble(joints[i].Items![JZ], z[i]);
@@ -1805,6 +1826,7 @@ public sealed class EdbEdits
         Changed();
     }
 
+    const int WTopElevation = 17, SlabStoryMoved = 110;
     const int AutoSeismicList = 6, AutoWindList = 7, SeismicPatternType = 5, WindPatternType = 6;
 
     /// <summary>The code numbers the file stores, as ETABS 23.2 saved them (168b to 171b of series 3, 2026-12-04). Only
