@@ -115,7 +115,7 @@ static class EdbModelTests
 
     /// <summary>A small model's objects: two points, a column between stories, a beam with a uniform load, a floor with a
     /// load set and a uniform load, a fixed joint with a point load and a group holding the beam.</summary>
-    static string Objects(Action<Value>? floorEdit = null)
+    static string Objects(Action<Value>? floorEdit = null, int floorFormat = 30)
     {
         var tower = Blank("Tower", 3);
         tower.Items![10] = List(Blank("Story", 3, ("Name", Txt("Story1")), ("Height", Dbl(3)), ("Elevation", Dbl(3))),
@@ -145,9 +145,9 @@ static class EdbModelTests
             ("CardinalPoint", Int(8)), ("StationBySpacing", Int(1)), ("MaxStaSpacing", Dbl(0.5)));
         beam.Items!.Add(List(uniform));
         var floorLoad = Blank("ShellUniformLoad", 1, ("LoadPattern", Int(1)), ("Dir", Int(6)), ("Load", Dbl(2.5)));
-        var floor = Blank("Shell", 30, ("AreaBay", Int(1)), ("Story", Int(1)), ("BayList", Int(2)), ("Section", Int(1)), ("Diaphragm", Int(1)), ("WallMesh", Int(-2)));
+        var floor = Blank("Shell", floorFormat, ("AreaBay", Int(1)), ("Story", Int(1)), ("BayList", Int(2)), ("Section", Int(1)), ("Diaphragm", Int(1)), ("WallMesh", Int(-2)));
         var set = floor.Items!.FindIndex(x => x.Name == "LoadSet");
-        floor.Items[set] = new Value { Kind = Kind.Byte, Name = "LoadSet", Number = 1 };
+        if (set >= 0) floor.Items[set] = new Value { Kind = Kind.Byte, Name = "LoadSet", Number = 1 };
         floor.Items.Add(List(floorLoad));
         floorEdit?.Invoke(floor);
         var s4 = Section(3, (0, List(joint)), (1, List(column, beam)), (2, List(floor)));
@@ -333,12 +333,12 @@ static class EdbModelTests
         });
         yield return ("an .edb floor's auto mesh and Add Restraints tick give the program's own words (tables-b b1, ao-1, edits3/123)", () =>
         {
-            static string Floor(long mesh, long restraint, Action<Value>? more = null) => Objects(f =>
+            static string Floor(long mesh, long restraint, Action<Value>? more = null, int format = 30) => Objects(f =>
             {
                 f.Items![f.Items.FindIndex(x => x.Name == "WallMesh")] = Int(0, "WallMesh");
                 f.Items[40] = Int(mesh); f.Items[46] = Int(4); f.Items[47] = Int(3); f.Items[52] = Int(restraint);
                 more?.Invoke(f);
-            });
+            }, format);
             const string Head = "AREAASSIGN \"F1\" \"Story1\" SECTION \"#1\" DIAPH \"#1\" ";
             const string Tail = " CARDINALPOINT \"MIDDLE\" TRANSFORMSTIFFNESSFOROFFSETS \"No\"";
             Check(Has(Floor(-3, 1), Head + "OBJMESHTYPE \"MESHN1XN2\" MESHFLOORN1 4 MESHFLOORN2 3 ADDRESTRAINT \"Yes\"" + Tail), "N1 x N2 with Add Restraints ticked");
@@ -350,6 +350,9 @@ static class EdbModelTests
                 Head + "OBJMESHTYPE \"AUTOMESH\" MESHAT \"BEAMS\" MESHAT \"WALLS\" MAXMESHSIZE 0.37 ADDRESTRAINT \"Yes\"" + Tail), "auto at beams and walls with a largest size");
             Check(Has(Floor(-4, 0, f => { f.Items![41] = Int(1); f.Items[42] = Int(1); f.Items[45] = Dbl(0.37); }),
                 Head + "OBJMESHTYPE \"AUTOMESH\" MESHAT \"BEAMS\" MESHAT \"WALLS\" ADDRESTRAINT \"No\"" + Tail), "the size only when its tick is on");
+            // Format 26 (A36, first made in ETABS 19.1) has no Add Restraints byte: field 52 there is the next byte, and
+            // ETABS reads every such floor as "Yes" (table-reading thread 2026-12-04).
+            Check(Has(Floor(5, 0, format: 26), Head + "ADDRESTRAINT \"Yes\"" + Tail), "a floor of format 26 is always Yes");
         });
 
         yield return ("an .edb's eigen modal case gives its modes, shift, cutoff and tolerance (tables-b b7)", () =>

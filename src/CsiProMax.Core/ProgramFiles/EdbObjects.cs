@@ -51,7 +51,7 @@ public static partial class EdbModel
         new("AREA ASSIGNS", "AREAASSIGN", "DIAPH", "Shell", "Diaphragm", "1-based place in the diaphragms"),
         new("AREA ASSIGNS", "AREAASSIGN", "ANG", "Shell", "Angle", "degrees, written when not 0"),
         new("AREA ASSIGNS", "AREAASSIGN", "OBJMESHTYPE", "Shell", "WallMesh, field 40", "wall: -2 AUTOMESH, -1 AUTOMESH MESHVERT field 50 MESHHORIZ field 49, else DEFAULT; floor field 40: 0 DEFAULT, -2 NOAUTOMESH, -3 MESHN1XN2 fields 46 47, -4 AUTOMESH MESHAT fields 41 42, MAXMESHSIZE field 45 when field 44 is 1, 5 none"),
-        new("AREA ASSIGNS", "AREAASSIGN", "ADDRESTRAINT", "Shell", "field 52", "a floor 1 Yes, 0 No; a wall always Yes"),
+        new("AREA ASSIGNS", "AREAASSIGN", "ADDRESTRAINT", "Shell", "field 52", "a floor 1 Yes, 0 No (format 26 has no such byte: Yes); a wall always Yes"),
         new("AREA ASSIGNS", "AREAASSIGN", "CARDINALPOINT", "Shell", "InsertionTop", "1 TOP, 0 MIDDLE"),
         new("FRAME OBJECT LOADS", "LINELOAD", "TEMP", "TemperatureLoad", "LoadPattern, T", "LC pattern, T"),
         new("FRAME OBJECT LOADS", "LINELOAD", "UNIFF UNIFM TRAPF TRAPM", "FrameDistributedLoad", "ForceOrMoment, Dir, field 7, RDStart, RDEnd, FStart, FEnd", "1 force 2 moment; Dir 1 2 3 local, 6 GRAV; field 7 1 uniform"),
@@ -290,7 +290,9 @@ public static partial class EdbModel
                 // and 47 (tables-b b1), -4 auto at beams (field 41) and walls (field 42) with a largest size (field 45) when
                 // field 44 is 1 (ao-1, ETABS 20.2's default model); 5, a floor from before these options, writes none. Field 52
                 // is the floor's Add Restraints tick (b1 and b2 differ in that one byte); a wall is always "Yes" (P0155,
-                // FIXED05). Table-reading thread 2026-12-04, ETABS 23.2.
+                // FIXED05). Table-reading thread 2026-12-04, ETABS 23.2. Shell format 26 (A36, first made in ETABS 19.1) has one
+                // byte fewer after WallMesh: it has no Add Restraints byte, and ETABS reads all its floors as "Yes" (its
+                // tables and .e2k, and its 23.2 save sets the byte to 1 on every floor).
                 string Whole(int field) => I(s, field).ToString(CultureInfo.InvariantCulture);
                 var wallMesh = s.Field("WallMesh")!.Number;
                 if (wallMesh == -2) words.AddRange(["OBJMESHTYPE", Q("AUTOMESH")]);
@@ -308,7 +310,7 @@ public static partial class EdbModel
                         if (I(s, 44) != 0) words.AddRange(["MAXMESHSIZE", N(D(s, 45))]);
                         break;
                 }
-                words.AddRange(["ADDRESTRAINT", Q(wall || I(s, 52) != 0 ? "Yes" : "No"), "CARDINALPOINT", Q(s.Field("InsertionTop")!.Number != 0 ? "TOP" : "MIDDLE"), "TRANSFORMSTIFFNESSFOROFFSETS", Q("No")]);
+                words.AddRange(["ADDRESTRAINT", Q(wall || s.Format < 28 || I(s, 52) != 0 ? "Yes" : "No"), "CARDINALPOINT", Q(s.Field("InsertionTop")!.Number != 0 ? "TOP" : "MIDDLE"), "TRANSFORMSTIFFNESSFOROFFSETS", Q("No")]);
                 Line([.. words]);
             }
         }
