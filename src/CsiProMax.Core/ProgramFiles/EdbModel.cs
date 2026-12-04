@@ -228,7 +228,7 @@ public static partial class EdbModel
                 else Line("MATERIAL", name, "", "SYMTYPE", Q(Word(SymTypes, sym)), "E", N(e), "U", N(u), "A", N(a));
                 switch (type)
                 {
-                    case 1: Steel(name, m.Field("Steel")!); break;
+                    case 1: Steel(name, m.Field("Steel")!, m); break;
                     case 2: Concrete(name, m.Field("Concrete")!, m); break;
                     case 3: Other(name, m); break;
                     case 6: Rebar(name, m.Field("Rebar")!); break;
@@ -237,11 +237,16 @@ public static partial class EdbModel
             }
         }
 
-        void Steel(string name, Value s)
+        void Steel(string name, Value s, Value m)
         {
             Line("MATERIAL", name, "FY", N(D(s, 0)), "FU", N(D(s, 1)), "FYE", N(D(s, 2)), "FUE", N(D(s, 3)));
-            Line(["MATERIAL", name, "HYSTYPE", Q(Word(HysTypes, I(s, 5))), "SSTYPE", Q(I(s, 4) == 1 ? "Simple" : "User"),
-                "STRAINATHARDENING", N(D(s, 7)), "STRAINATMAXSTRESS", N(D(s, 8)), "STRAINATRUPTURE", N(D(s, 9)), "FINALSLOPE", N(D(s, 10)), .. Acceptance(s.Field("Acceptance")!)]);
+            // A user curve has no strains or final slope on that line: its points follow as STRAIN STRESS POINTID lines,
+            // as for concrete (A992Fy50 in capture b13-sscurves, 2026-12-04).
+            var user = I(s, 4) != 1;
+            Line(["MATERIAL", name, "HYSTYPE", Q(Word(HysTypes, I(s, 5))), "SSTYPE", Q(user ? "User" : "Simple"),
+                .. user ? Array.Empty<string>() : ["STRAINATHARDENING", N(D(s, 7)), "STRAINATMAXSTRESS", N(D(s, 8)), "STRAINATRUPTURE", N(D(s, 9)), "FINALSLOPE", N(D(s, 10))],
+                .. Acceptance(s.Field("Acceptance")!)]);
+            if (user) CurvePoints(name, m.Field("SSCurve2"));
         }
 
         void Rebar(string name, Value s)
