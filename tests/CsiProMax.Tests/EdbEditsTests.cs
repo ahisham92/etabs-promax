@@ -436,7 +436,7 @@ static class EdbEditsTests
             Check(frame.Items![17].Double == 30, "the angle");
             var axes = frame.Items[19].Items!.Select(v => v.Double).ToArray();
             Check(axes[4] == -0.49999999999999994 && axes[5] == -0.8660254037844387 && axes[7] == 0.8660254037844387 && axes[8] == -0.49999999999999994, "axes 2 and 3 turned: " + string.Join(" ", axes));
-            var load = List(back, 4, 2)[0].Items![78].Items![0].Items!;
+            var load = List(back, 4, 2)[0].Items![79].Items![0].Items!;
             Check(load[3].Number == 2 && load[5].Number == 6 && load[6].Double == -0.002, "-0.002 by gravity in Live");
             Refused(() => new EdbEdits(back).AddJointForce("5", "Dead", 1, 0, 0, 0, 0, 0), "a second force", "a second force");
             Refused(() => new EdbEdits(back).SetFrameAngle("1", 10), "turned already", "a beam turned twice");
