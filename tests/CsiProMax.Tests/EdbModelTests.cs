@@ -445,7 +445,14 @@ static class EdbModelTests
                 "ALPHAMAX 0.161 SI \"8 (0.30g)\" DAMPRATIO 0.057 TG 0.402 PTDF 1 ENHANCEFAC 1.09"), "Chinese 2010 with its intensity");
             chinese.Items![69] = Int(2);
             Check(!Objects(seismic: chinese).Contains("SEISMIC"), "an intensity not seen writes no line");
+            // Program calculated and approximate periods from b16 and b17 (2026-12-04): NBCC writes its Ct type for both.
             nbcc.Items![15] = Int(2);
+            Check(Has(Objects(seismic: nbcc), "SEISMIC \"EQ\" \"NBCC 2015\" DIR \"X+ECC\" ECC 0.058 TOPSTORY \"Story1\" BOTTOMSTORY \"Base\" PERIODTYPE \"PROGCALC\" CTTYPE 0 " +
+                "STRUCTURETYPE \"CMF\" Rd 5.05 Ro 1.53 IE 1.25 Mv 1.26 SITECLASS \"D\" PGA 0.511 S02 1.18 S05 0.683 S1 0.343 S2 0.183 S5 0.026 S10 0.0093"), "NBCC 2015 program calculated, as b16 writes it");
+            nbcc.Items![15] = Int(1);
+            Check(Has(Objects(seismic: nbcc), "SEISMIC \"EQ\" \"NBCC 2015\" DIR \"X+ECC\" ECC 0.058 TOPSTORY \"Story1\" BOTTOMSTORY \"Base\" PERIODTYPE \"APPROXIMATE\" CTTYPE 0 " +
+                "STRUCTURETYPE \"CMF\" Rd 5.05 Ro 1.53 IE 1.25 Mv 1.26 SITECLASS \"D\" PGA 0.511 S02 1.18 S05 0.683 S1 0.343 S2 0.183 S5 0.026 S10 0.0093"), "NBCC 2015 approximate, as b17 writes it");
+            nbcc.Items![15] = Int(0);
             Check(!Objects(seismic: nbcc).Contains("SEISMIC"), "a period type not seen for the code writes no line");
 
             var exposure = Rec("WindExposure", 1, 2, (0, Int(1)), (1, List(Rec("WindExposureSet", 1, 10, (0, Dbl(90))))));
@@ -482,6 +489,11 @@ static class EdbModelTests
             Check(Has(Objects(wind: chineseW), "WIND \"W\" \"Chinese 2010\" EXPOSUREFROM \"DIAPHRAGMS\" BLDGWIDTH 0.001 SHAPECOEFUS 1.36 TOPSTORY \"Story1\" BOTTOMSTORY \"Base\" " +
                 "BLDGDEPTH 12001 CONSIDERACROSSWIND \"Yes\" RATIOB 0.101 LATERALPERIOD 0.701 CONSIDERTORSIONWIND \"Yes\" TORSIONPERIOD 0.601 BASICPRES 0.451 GRNDROUGH \"C\" " +
                 "PHIZOPT \"MODAL ANALYSIS\" T1OPT \"USER\" DAMPRATIO 0.051 USERT1 0.602"), "Chinese 2010 wind with a user T1");
+            chineseW.Items![60] = new Value { Kind = Kind.Double, Bytes = new byte[8] }; chineseW.Items[69] = Int(0); chineseW.Items[74] = Int(0);
+            Check(Has(Objects(wind: chineseW), "WIND \"W\" \"Chinese 2010\" EXPOSUREFROM \"DIAPHRAGMS\" BLDGWIDTH 0.001 SHAPECOEFUS 1.36 TOPSTORY \"Story1\" BOTTOMSTORY \"Base\" " +
+                "BASICPRES 0.451 GRNDROUGH \"C\" PHIZOPT \"MODAL ANALYSIS\" T1OPT \"MODAL ANALYSIS\" DAMPRATIO 0.051"), "Chinese 2010 wind with its defaults, as b16 writes it");
+            chineseW.Items[69] = Int(1);
+            Check(!Objects(wind: chineseW).Contains("WIND \""), "across wind on and torsion off, not captured, writes no line");
             nbccW.Items![19] = Int(2);
             Check(!Objects(wind: nbccW).Contains("WIND \""), "exposure from the areas, not captured for these codes, writes no line");
             Check(EdbModel.Reads("LOAD PATTERNS", "SEISMIC \"EQ\" \"ASCE 7-10\"") && EdbModel.Reads("LOAD PATTERNS", "WINDEXPOSURE \"W\" \"SET\" \"1\" ANGLE 0"), "the lines are compared");
