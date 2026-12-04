@@ -100,9 +100,14 @@ static class SapTemplateTests
             g = Geometry(S2kWriter.Write(Model(link, "sap_3d_frames", new { type = "Perimeter Frame Building", values = new { stories = 1, bays_x = 3, bays_y = 3 } }), "a.s2k").Text);
             Check(g.Frames.Count == 12 + 12 && g.Restrained.Count == 12, $"perimeter 3x3: 12 columns and 12 beams on the edges ({g.Frames.Count})");
             g = Geometry(S2kWriter.Write(Model(link, "sap_3d_frames", new { type = "Flat Plate Building", values = new { stories = 1, bays_x = 2, bays_y = 2, divisions_x = 3, divisions_y = 2 } }), "a.s2k").Text);
-            Check(g.Areas.Count == 6 * 4 && g.Frames.Count == 9, $"flat plate 2x2 bays of 3x2 shells: 24 shells and 9 columns ({g.Areas.Count}, {g.Frames.Count})");
+            Check(g.Areas.Count == 4 && g.Frames.Count == 9, $"flat plate 2x2 bays: a slab per bay and 9 columns ({g.Areas.Count}, {g.Frames.Count})");
+            var plate = Model(link, "sap_3d_frames", new { type = "Flat Plate Building", values = new { stories = 1, bays_x = 2, bays_y = 2, divisions_x = 3, divisions_y = 2 } });
+            var mesh = AssignTables.Row(plate.AreaAssigns[0], "Area Auto Mesh Assignments");
+            Check(mesh.GetValueOrDefault("MeshType") == "Number of Elements" && mesh.GetValueOrDefault("Number1") == "3" && mesh.GetValueOrDefault("Number2") == "2", "each slab is auto meshed 3 x 2, as SAP2000 assigns it");
+            g = Geometry(S2kWriter.Write(Model(link, "sap_3d_frames", new { type = "Beam-Slab Building" }), "a.s2k").Text);
+            Check(g.Joints.Count == 264 && g.Frames.Count == 620 && g.Areas.Count == 150, $"beam-slab default as SAP2000 26.3: 10 stories, 5 x 3 bays, a slab per bay ({g.Joints.Count}, {g.Frames.Count}, {g.Areas.Count})");
             g = Geometry(S2kWriter.Write(Model(link, "sap_3d_frames", new { type = "Beam-Slab Building", values = new { stories = 1, bays_x = 1, bays_y = 1, divisions_x = 2, divisions_y = 2 } }), "a.s2k").Text);
-            Check(g.Areas.Count == 4 && g.Frames.Count == 4 + 4, $"beam-slab: 4 shells, 4 columns and 4 whole beams ({g.Areas.Count}, {g.Frames.Count})");
+            Check(g.Areas.Count == 1 && g.Frames.Count == 4 + 4, $"beam-slab 1 bay: one slab, 4 columns and 4 whole beams ({g.Areas.Count}, {g.Frames.Count})");
             g = Geometry(S2kWriter.Write(Model(link, "sap_3d_frames", new { type = "Perimeter Frame Building" }), "a.s2k").Text);
             Check(g.Joints.Count == 176 && g.Frames.Count == 320 && g.Restrained.Count == 16 && g.Joints.Contains("(-15,-9,30)"), $"perimeter default as SAP2000 26.3: 10 stories, 5 x 3 bays, centred ({g.Joints.Count}, {g.Frames.Count})");
 
@@ -130,7 +135,15 @@ static class SapTemplateTests
             var cyl = Geometry(S2kWriter.Write(Model(link, "sap_shells", new { type = "Cylinder", values = new { height = 6.0, radius = 3.0, divisions_z = 3, divisions_angular = 12 } }), "a.s2k").Text);
             Check(cyl.Areas.Count == 36 && cyl.Joints.Count == 48 && cyl.Joints.Contains("(-3,0,6)"), $"cylinder 12 x 3: 36 shells, 48 joints ({cyl.Areas.Count}, {cyl.Joints.Count})");
             var hp = Geometry(S2kWriter.Write(Model(link, "sap_shells", new { type = "Hyperbolic Paraboloid", values = new { span_x = 8.0, span_y = 8.0, h1 = 3.0, h2 = 5.0, divisions_x = 4, divisions_y = 4 } }), "a.s2k").Text);
-            Check(hp.Joints.Contains("(0,0,3)") && hp.Joints.Contains("(8,0,5)") && hp.Joints.Contains("(8,8,3)") && hp.Joints.Contains("(4,4,4)") && hp.Frames.Count == 4, "hypar: H1 and H2 at opposite corners, 4 at the middle, 4 columns");
+            Check(hp.Joints.Contains("(-4,-4,3)") && hp.Joints.Contains("(0,-4,8)") && hp.Joints.Contains("(0,0,8)") && hp.Joints.Contains("(-2,-2,6.75)") && hp.Areas.Count == 64 && hp.Frames.Count == 4,
+                "hypar: four patches, H1 at the outer corners, H1 + H2 on the centre lines, 4 columns");
+            // Each shell type's SAP2000 26.3 default model: joint and shell counts from its own export.
+            foreach (var (type, joints, shells) in new[] { ("Cylinder", 80, 64), ("Barrel Shell", 81, 64), ("Multi-Bay Cylindrical Shell", 225, 192), ("Hyperbolic Paraboloid", 293, 256),
+                ("Partial Sphere", 341, 300), ("Spherical Dome", 129, 128), ("Parabolic Dome", 165, 150) })
+            {
+                var d = Geometry(S2kWriter.Write(Model(link, "sap_shells", new { type }), "a.s2k").Text);
+                Check(d.Joints.Count == joints && d.Areas.Count == shells, $"{type}: {joints} joints and {shells} shells as SAP2000 makes it ({d.Joints.Count}, {d.Areas.Count})");
+            }
             var barrel = Model(link, "sap_shells", new { type = "Multi-Bay Cylindrical Shell", values = new { length = 10.0, radius = 5.0, roll_down_angle = 30.0, divisions_axial = 5, divisions_angular = 4, bays_y = 2 } });
             Check(barrel.Areas.Count == 40, "two barrels of 5 x 4 shells");
 
