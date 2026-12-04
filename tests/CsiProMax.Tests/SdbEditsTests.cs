@@ -607,9 +607,9 @@ static class SdbEditsTests
             ProgramModel Var(string id) => ProgramModel.Open(Path.Combine(dir, id + ".sdb"));
             static bool Noise(string line) => System.Text.RegularExpressions.Regex.IsMatch(line, @"^(Materials\[3\]\.(Guid|Notes|Color) |SolidProperties\[0\]\.(1|Color) )");
             var failures = new List<string>();
-            void Same(string id, Action<SdbEdits, ProgramModel> edit, ProgramModel? shapes = null, string? folder = null)
+            void Same(string id, Action<SdbEdits, ProgramModel> edit, ProgramModel? shapes = null, string? folder = null, string? from = null)
             {
-                var m = Var("v005");
+                var m = from is null ? Var("v005") : ProgramModel.Open(Path.Combine(folder ?? dir, from + ".sdb"));
                 var sap = ProgramModel.Open(Path.Combine(folder ?? dir, id + ".sdb"));
                 try { edit(new SdbEdits(m, shapes), sap); }
                 catch (InvalidDataException ex) { failures.Add($"{id}: refused: {ex.Message}"); return; }
@@ -644,6 +644,22 @@ static class SdbEditsTests
                 singles.Add((dir, id));
             if (!string.IsNullOrEmpty(writer) && Directory.Exists(writer))
                 foreach (var id in new[] { "x013", "x020", "x022", "x030", "x039" }) singles.Add((writer, id));
+            if (!string.IsNullOrEmpty(writer) && Directory.Exists(writer))
+            {
+                // The sap-writer batch (2026-12-04): restraints, a rebar size, a Super Dead pattern, and deletes; a delete
+                // starts from the save that added the item (x044a, x060a, x061a).
+                Same("x001", (e, _) => e.SetRestraint("14", [true, true, true, false, false, false]), folder: writer);
+                Same("x002", (e, _) => e.SetRestraint("1", [false, false, false, false, false, false]), folder: writer);
+                Same("x003", (e, _) => e.SetRestraint("14", [true, true, true, true, true, true]), folder: writer);
+                Same("x016", (e, _) => e.AddRebarSize("#20", 0.000314, 0.02), folder: writer);
+                Same("x023", (e, _) => e.AddLoadPattern("SDL", "LIVE", 2), folder: writer);
+                Same("x044", (e, _) => e.DeleteJoint("28"), folder: writer, from: "x044a");
+                Same("x060", (e, _) => e.DeleteCoordinateSystem("CSYS2"), folder: writer, from: "x060a");
+                Same("x061", (e, _) => e.DeleteGroup("G2"), folder: writer, from: "x061a");
+                Same("x021", (e, _) => e.DeleteFrameSection("BM300x600"), folder: writer);
+                Same("x027", (e, _) => e.DeleteLoadCase("MODAL"), folder: writer);
+                Same("x031", (e, _) => e.DeleteCombination("COMB1"), folder: writer);
+            }
             foreach (var (folder, id) in singles)
                 Same(id, (e, _) =>
                 {

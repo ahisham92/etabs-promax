@@ -79,9 +79,9 @@ public sealed class SdbEdits
     const int CaseHasResults = 70, CaseRunState = 71, CaseRunEnd = 80, CaseRunId = 100, CasePlace = 104, CaseRecordLength = 142;
     const byte RunDone = 0x15, RunCleared = 0x12;
     const int CaseType = 35, CaseType2 = 43;
-    /// <summary>The two codes a linear static case keeps for its pattern's design type (Dead 1 1, Live 3 2, Other 8 5 in
-    /// the files).</summary>
-    static readonly Dictionary<long, (long Type, long Second)> CaseCodes = new() { [1] = (1, 1), [3] = (3, 2), [8] = (8, 5) };
+    /// <summary>The two codes a linear static case keeps for its pattern's design type (Dead 1 1, Super Dead 2 3 (sap-writer
+    /// x023), Live 3 2, Other 8 5 in the files).</summary>
+    static readonly Dictionary<long, (long Type, long Second)> CaseCodes = new() { [1] = (1, 1), [2] = (2, 3), [3] = (3, 2), [8] = (8, 5) };
     // A load pattern's own 0-based place.
     const int PatternPlace = 19;
     const long Gravity = 10;
@@ -334,6 +334,178 @@ public sealed class SdbEdits
         if (text == "Yes") { yield return 1; yield return -1; yield break; }
         if (text == "No") { yield return 0; yield break; }
         for (long n = -2; n <= 64; n++) yield return n;
+    }
+
+    // ---------------------------------------------------------------- restraints and rebar sizes
+
+    /// <summary>The restraints SAP2000's saves showed with the code it keeps beside them: all six fixed (32) and the three
+    /// translations pinned (33) (sap-writer x001, x003).</summary>
+    static long? RestraintCode(bool[] r) =>
+        r.All(x => x) ? 32 : r.Take(3).All(x => x) && !r.Skip(3).Any(x => x) ? 33 : null;
+
+    /// <summary>Restrains a joint, or frees it, as PointObj.SetRestraint does: a fixed or pinned joint with no restraint gets a
+    /// restraint record after the last one and the record's 1-based place (x001, x003); freeing a restrained joint takes its
+    /// record out and every later joint's place moves down one (x002). Changing one restraint to another was not in the
+    /// saves and is refused.</summary>
+    public void SetRestraint(string joint, bool[] restrained)
+    {
+        if (restrained.Length != 6) throw new ArgumentException("A restraint is six switches: U1 U2 U3 R1 R2 R3.", nameof(restrained));
+        Unlocked();
+        var points = List("Points");
+        var p = Find(points, JName, joint, "joint", "S_POINTOBJECTS", 3);
+        var list = List("Restraints", create: true);
+        var place = p.Items![JRestraint].Number;
+        if (place > 0)
+        {
+            if (restrained.Any(x => x)) throw Refused($"a change to joint {joint}'s restraint; only adding one to a free joint and freeing a joint were in the saves");
+            list.RemoveAt((int)place - 1);
+            p.Items[JRestraint].Number = 0;
+            foreach (var other in points)
+                if (other.Items?[JRestraint] is { Number: var n } f && n > place) f.Number = n - 1;
+            Recount("Restraints");
+            return;
+        }
+        if (!restrained.Any(x => x)) return;
+        var code = RestraintCode(restrained) ?? throw Refused("a restraint other than fixed or pinned; the code SAP2000 keeps for it is not known yet");
+        var template = list.LastOrDefault(r => Is(r, "TYRestraint", 1)) ?? throw NoTemplate("a restraint");
+        var record = Clone(template);
+        record.Field("Point")!.Number = points.IndexOf(p) + 1;
+        var switches = record.Field("Restrained")!.Items ?? throw NoTemplate("a restraint's six switches");
+        for (var i = 0; i < 6; i++) switches[i].Number = restrained[i] ? 1 : 0;
+        record.Items![3].Number = code;
+        list.Add(record);
+        Recount("Restraints");
+        p.Items[JRestraint].Number = list.Count;
+    }
+
+    /// <summary>Adds a rebar size after the last one, as PropRebar.SetProp does (x016: #20, 0.000314 m2, 0.02 m).</summary>
+    public void AddRebarSize(string name, double area, double diameter)
+    {
+        var sizes = List("RebarSizes");
+        if (sizes.Any(r => r.Field("Name")?.Text == name)) throw new InvalidDataException($"The model already has a rebar size {name}.");
+        var template = sizes.LastOrDefault(r => Is(r, "REBARARRAY", 2)) ?? throw NoTemplate("a rebar size");
+        var r = Clone(template);
+        SetText(r.Field("Name")!, name);
+        r.Items![1].Number = 1;
+        SetDouble(r.Field("Area")!, area);
+        SetDouble(r.Field("Diameter")!, diameter);
+        SetText(r.Field("Units")!, "");
+        sizes.Add(r);
+        Recount("RebarSizes");
+    }
+
+    // ---------------------------------------------------------------- deleting
+
+    /// <summary>Deletes the last joint when nothing refers to it (no object, restraint, load or group), as
+    /// PointObj.DeleteSpecialPoint does: the file is the one before the joint was added (sap-writer x044a, x044).</summary>
+    public void DeleteJoint(string name)
+    {
+        Unlocked();
+        var points = List("Points");
+        var p = Find(points, JName, name, "joint", "S_POINTOBJECTS", 3);
+        if (p != points[^1]) throw Refused($"deleting joint {name}, which is not the last one; the places of the joints after it would move, which the saves did not show");
+        if (p.Items![JConnected].Number != 0 || p.Items[JRestraint].Number != 0) throw Refused($"deleting joint {name}, which has objects or a restraint");
+        var place = points.Count;
+        if (References(root, place, "Point", "Joint")) throw Refused($"deleting joint {name}, which a load or assignment refers to");
+        points.RemoveAt(points.Count - 1);
+        Recount("Points");
+    }
+
+    /// <summary>Deletes the last coordinate system but GLOBAL, as CoordSys.Delete does (x060a, x060). Joints are kept in
+    /// global coordinates, so none moves.</summary>
+    public void DeleteCoordinateSystem(string name)
+    {
+        var systems = List("CoordSystems");
+        var c = systems.FirstOrDefault(v => v.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no coordinate system {name}.");
+        if (systems.IndexOf(c) == 0) throw Refused("deleting the global system");
+        if (c != systems[^1]) throw Refused($"deleting {name}, which is not the last system; the places after it would move, which the saves did not show");
+        systems.RemoveAt(systems.Count - 1);
+        Recount("CoordSystems");
+    }
+
+    /// <summary>Deletes the last group when it holds nothing, as GroupDef.Delete does (x061a, x061).</summary>
+    public void DeleteGroup(string name)
+    {
+        var groups = List("Groups");
+        var g = groups.FirstOrDefault(v => v.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no group {name}.");
+        if (groups.IndexOf(g) == 0) throw Refused("deleting group ALL");
+        if (g != groups[^1]) throw Refused($"deleting group {name}, which is not the last group; the places after it would move, which the saves did not show");
+        for (var i = 18; i <= 27; i++)
+            if (g.Items![i].Items is [{ Number: > 0 }, ..]) throw Refused($"deleting group {name}, which holds objects");
+        groups.RemoveAt(groups.Count - 1);
+        Recount("Groups");
+    }
+
+    /// <summary>Deletes the last frame section when no frame uses it, as PropFrame.Delete does (x021: BM300x600).</summary>
+    public void DeleteFrameSection(string name)
+    {
+        Unlocked();
+        var sections = List("FrameSections");
+        var s = sections.FirstOrDefault(v => v.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no frame section {name}.");
+        if (s != sections[^1]) throw Refused($"deleting section {name}, which is not the last section; the places after it would move, which the saves did not show");
+        var place = sections.Count;
+        if (List("Frames").Any(f => f.Items?[FSection].Number == place)) throw Refused($"deleting section {name}, which a frame uses");
+        if (References(root, place, "Section", "AnalSect", "DesignSect")) throw Refused($"deleting section {name}, which something refers to");
+        sections.RemoveAt(sections.Count - 1);
+        Recount("FrameSections");
+    }
+
+    /// <summary>Deletes a load case, as LoadCases.Delete does (x027: MODAL, the second of three): the cases after it move
+    /// up one place, each keeping its own 0-based place in its hysteretic damping record, and combinations' case places
+    /// after it move down one. A case a combination uses, or the case the analysis takes its stiffness from, is refused.</summary>
+    public void DeleteLoadCase(string name)
+    {
+        Unlocked();
+        var cases = List("LoadCases");
+        var c = cases.FirstOrDefault(v => v.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no load case {name}.");
+        if (!Is(c, "ANALYSISCASEARRAY", 9)) throw Refused($"deleting case {name}, a {c.Class} of format {c.Format}");
+        var place = cases.IndexOf(c) + 1;
+        if (root.Field("RunOptions")?.Items?[2] is { Number: var stiff } && stiff >> 16 != 0)
+            throw Refused("deleting a load case while the analysis takes its stiffness from a case, whose place would move");
+        var entries = CaseEntries().ToList();
+        if (entries.Any(e => e.Field("Case")!.Number == place)) throw Refused($"deleting case {name}, which a combination uses");
+        cases.RemoveAt(place - 1);
+        Recount("LoadCases");
+        for (var k = place - 1; k < cases.Count; k++)
+        {
+            var bytes = CaseBytes(cases[k]);
+            BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CasePlace), k);
+        }
+        foreach (var e in entries)
+            if (e.Field("Case")!.Number > place) e.Field("Case")!.Number--;
+    }
+
+    /// <summary>Every combination's entries that name a load case (CLARRAY field 0 is 0 for a case, 1 for a combination;
+    /// sap-writer x029).</summary>
+    IEnumerable<Value> CaseEntries() =>
+        (root.Field("Combinations")?.Items ?? []).SelectMany(c => c.Field("Cases")?.Items ?? []).Where(e => e.Items?[0].Number == 0);
+
+    /// <summary>Deletes a combination no other combination uses, as RespCombo.Delete does (x031: COMB1, the only one, leaves
+    /// no list). Only the last combination is deleted, while combinations that use combinations would move.</summary>
+    public void DeleteCombination(string name)
+    {
+        Unlocked();
+        var combos = List("Combinations");
+        var c = combos.FirstOrDefault(v => v.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no combination {name}.");
+        var place = combos.IndexOf(c) + 1;
+        var comboEntries = combos.SelectMany(x => x.Field("Cases")?.Items ?? []).Where(e => e.Items?[0].Number == 1).ToList();
+        if (comboEntries.Any(e => e.Field("Case")!.Number == place)) throw Refused($"deleting combination {name}, which another combination uses");
+        if (c != combos[^1] && comboEntries.Count > 0) throw Refused($"deleting combination {name} while combinations use combinations whose places would move");
+        combos.RemoveAt(place - 1);
+        var list = root.Field("Combinations")!;
+        if (combos.Count == 0) { list.Items = null; list.Rows = list.Columns = 0; }
+        else Recount("Combinations");
+    }
+
+    /// <summary>True when an integer field of one of the given names anywhere in the model holds the place.</summary>
+    static bool References(Value v, long place, params string[] names)
+    {
+        foreach (var item in v.Items ?? [])
+        {
+            if (item.Items is null && item.Name is { } n && names.Contains(n) && item.Kind is Kind.Int32 or Kind.Int16 or Kind.Int64 && item.Number == place) return true;
+            if (References(item, place, names)) return true;
+        }
+        return false;
     }
 
     // ---------------------------------------------------------------- groups and coordinate systems
@@ -869,8 +1041,9 @@ public sealed class SdbEdits
         if (!Is(template, "LOADPATTERNARRAY", 3)) throw Refused($"a load pattern like {like}, a {template.Class} of format {template.Format}");
         var templatePlace = patterns.IndexOf(template) + 1;
         var type = designType ?? template.Field("DesignType")!.Number;
-        if (type != template.Field("DesignType")!.Number && !(type is 3 or 8 && template.Field("DesignType")!.Number is 3 or 8))
-            throw Refused($"a load pattern of design type {type} made from {like}; only Live (3) and Other (8) from one another were in the series");
+        var likeType = template.Field("DesignType")!.Number;
+        if (type != likeType && !(type is 2 or 3 or 8 && likeType is 2 or 3 or 8))
+            throw Refused($"a load pattern of design type {type} made from {like}; only Super Dead (2), Live (3) and Other (8) from one another were in the saves");
         var caseTemplate = cases.FirstOrDefault(c => Is(c, "ANALYSISCASEARRAY", 9) && c.Field("Name")?.Text == like && c.Field("NumLoads")?.Number == 1
                 && c.Field("Loads")?.Items is [{ } load] && load.Field("LoadPattern")?.Number == templatePlace && load.Field("LoadType")?.Number == 1)
             ?? throw NoTemplate($"the linear static case of load pattern {like}");
