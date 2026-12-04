@@ -291,6 +291,35 @@ static class EdbModelTests
                 && Has(three, "AUTOMESHOPTIONS MESHTYPE \"RECTANGULAR\" LOCALIZEDFLOORMESHING \"Yes\" FLOORMESHMERGEJOINTS \"Yes\" FLOORMESHMAXSIZE 370 WALLMESHMAXSIZE 430"),
                 "a model from an older version, its texts counted as one byte each");
         });
+        yield return ("an .edb's settings give ETABS 23.2's SAPFire, cracking, recovery, miscellaneous and graphics rows", () =>
+        {
+            // The run record's bytes after its DOF list, misc options and font sizes as ETABS 23.2 saved them: tables-a
+            // (multithreaded solver, separate process, 2 parallel, 4 threads, cracking 0.003 / 0.001, crosshairs, fonts 10 and 3)
+            // and tables-b b6 (design threads 3, recovery threads 5, memory-mapped files Yes), Ahmed 2026-12-04.
+            const string tablesA = "00000000000200000001400000000100000000010200000002000000030000000300000006000000010000000000000000000000008893400000000000889340000000000000e03f01002d431cebe2361a3f01000000000000000000000000000000000000000000000000000102000000000000000000000001000000060000000000000000c07240060000000000000000c07240fa7e6abc7493683ffca9f1d24d62503f000400000000000000000000000000000000000000000101000000";
+            const string b6 = "00000000000100000001400000000100000000010000000001000000030000000300000006000000010000000000000000000000008893400000000000889340000000000000e03f01002d431cebe2361a3f00000000000000000000000000000000000000000000000000000102000000000000000000000001000000060000000000000000c07240060000000000000000c0724092cb7f48bf7d5d3f0000000000000000000000000000000000030000000500000001000000010101000000";
+            Dictionary<string, Dictionary<string, string>> Rows(string hex, params long[] misc)
+            {
+                var run = new Value { Kind = Kind.Record, Class = "RunArray", Format = 11, Items =
+                    [Txt("23522838-af53-4ec4-a481-a4e3065680f4"), List(Int(1), Int(1), Int(1), Int(0), Int(0), Int(1)), new Value { Kind = Kind.Raw, Bytes = Convert.FromHexString(hex) }] };
+                var s1 = Section(36, (7, Rec("DimensionData", 1, 22, (14, Int(10)), (15, Int(3)))), (11, run),
+                    (12, Rec("MiscOptions", 6, 19, misc.Select((v, i) => (i, Int(v))).ToArray())));
+                return EdbModel.OptionRows(s1).ToDictionary(x => x.Table, x => x.Row);
+            }
+            var a = Rows(tablesA, 1, 0, 1, 1, 0, 0, 196865, 0, 0, 1, 1, 65793, 0, 0, 131072, 0, 0, 1, 65793);
+            var sap = a["Analysis Options - SAPFire Options"];
+            Check(sap["SolverOpt"] == "Multithreaded" && sap["AnalysisPro"] == "Separate Process" && sap["NumParallel"] == "2" && sap["NumAThreads"] == "4", "SAPFire options");
+            var crack = a["Analysis Options - Cracking Analysis Options"];
+            Check(crack["MinTenRat"] == "0.003" && crack["MinCompRat"] == "0.001", "cracking ratios");
+            var misc = a["Miscellaneous Options"];
+            Check(misc["Crosshairs"] == "Yes" && misc["MomentTens"] == "Yes" && misc["AniSound"] == "No" && misc["ModelExp"] == "Yes", "miscellaneous options");
+            Check(a["Preferences - Graphics"]["MaxFontSize"] == "10" && a["Preferences - Graphics"]["MinFontSize"] == "3", "graphic font sizes");
+            var b = Rows(b6, 1, 0, 1, 0, 1, 1, 196865, 0, 0, 1, 1, 65793, 0, 0, 131072, 0, 0, 0, 65792);
+            var recovery = b["Analysis Options - Design and Response Recovery Options"];
+            Check(recovery["NumDThreads"] == "3" && recovery["NumRThreads"] == "5" && recovery["UseMMFiles"] == "Yes" && !recovery.ContainsKey("AllowDiff"), "design and recovery threads");
+            Check(b["Analysis Options - SAPFire Options"] is { } adv && adv["SolverOpt"] == "Advanced" && adv["AnalysisPro"] == "Auto" && adv["NumParallel"] == "", "the advanced solver shows no parallel count");
+            Check(b["Miscellaneous Options"]["MomentTens"] == "No" && b["Miscellaneous Options"]["AniSound"] == "Yes" && b["Miscellaneous Options"]["ModelExp"] == "No", "A36-Part4's options");
+        });
         yield return ("an .edb's staged construction case gives how it saves results and is solved", () =>
         {
             // Field places learnt from ETABS 23.2's staged capture (pc-captures/etabs-tables-a, tables-a-SC-C, Ahmed 2026-12-04):
