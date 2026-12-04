@@ -1,0 +1,245 @@
+using System.Globalization;
+using System.Text;
+using CsiProMax.E2k;
+using CsiProMax.ProgramFiles;
+using static CsiProMax.ProgramFiles.RecordLayouts;
+
+/// <summary>
+/// The model of an .edb read without the program (Ahmed 2026-12-04): the records of sections 1, 2 and 5 to 8 turned
+/// into the lines of the program's text file. The records here are built by the test with the field places learnt
+/// from real files (P0155, A36-Part4, 2222 on Ahmed's PC, each compared with the program's own export by
+/// <c>cpm file-model --compare</c>); CSI's and Ahmed's files are not put in the public repo.
+/// </summary>
+static class EdbModelTests
+{
+    static void Check(bool condition, string what) { if (!condition) throw new Exception(what); }
+
+    static Value Int(long n, string? name = null) => new() { Kind = Kind.Int32, Name = name, Number = n };
+    static Value Dbl(double d, string? name = null) => new() { Kind = Kind.Double, Name = name, Bytes = BitConverter.GetBytes(d) };
+    static Value Txt(string t, string? name = null) => new() { Kind = Kind.Text, Name = name, Bytes = Encoding.UTF8.GetBytes(t) };
+    static Value List(params Value[] items) => new() { Kind = Kind.List, Items = items.ToList() };
+
+    /// <summary>A record of <paramref name="size"/> fields, each a whole number 0 but those given.</summary>
+    static Value Rec(string cls, int format, int size, params (int At, Value Value)[] fields)
+    {
+        var items = Enumerable.Range(0, size).Select(_ => Int(0)).ToList();
+        foreach (var (at, v) in fields) items[at] = v;
+        return new Value { Kind = Kind.Record, Class = cls, Format = format, Items = items };
+    }
+
+    static Value Section(int size, params (int At, Value Value)[] items)
+    {
+        var all = Enumerable.Range(0, size).Select(_ => List()).ToList();
+        foreach (var (at, v) in items) all[at] = v;
+        return new Value { Kind = Kind.List, Items = all };
+    }
+
+    static Value Load(int type, int name, double sf, int function = 0) =>
+        Rec("LoadAssignment", 2, 25, (1, Int(type, "LoadType")), (2, Int(name, "LoadName")), (5, Int(function)), (18, Dbl(sf)));
+
+    /// <summary>A small model's records: units kN m C, two load patterns (one an automatic load's part), a load set, a
+    /// mass source, a function, a modal and a linear static case and a combination for concrete design.</summary>
+    static string Text()
+    {
+        var s1 = Section(36,
+            (1, Rec("ProjectStartup", 1, 8, (1, Int(6)), (2, Int(4)), (3, Int(2)))),
+            (2, Rec("ProjectInformation", 1, 4, (0, Txt("", "Title1")), (1, Txt("", "Title2")))),
+            (5, Rec("S_MassSource", 4, 16, (0, Txt("MsSrc1", "Name")), (4, Int(1)), (6, List(Int(1))), (7, List(Dbl(1234.5))),
+                (8, Int(1)), (9, Int(1)), (10, Int(1)), (11, Int(1)), (15, Txt("g", "Guid")))),
+            (7, Rec("DimensionData", 1, 2, (1, Dbl(0.001)))),
+            (31, Rec("LLRFPreferences", 1, 12, (2, Int(3)), (11, Int(1)))));
+        var patterns = List(
+            Rec("LoadPattern", 4, 26, (0, Txt("Dead", "Name")), (3, Int(1, "Type")), (16, Dbl(1, "SelfWeight")), (19, List(Int(2)))),
+            Rec("LoadPattern", 4, 26, (0, Txt("Dead(1/1)", "Name")), (3, Int(1, "Type")), (16, Dbl(0, "SelfWeight")), (19, List())));
+        var sets = List(Rec("ShellUniformLoadSet", 1, 5, (2, Txt("Offices", "Name")),
+            (4, List(Rec("ShellUniformLoadSetLoad", 1, 2, (0, Int(1, "LoadPattern")), (1, Dbl(0.25, "Value")))))));
+        var control = Rec("SolutionControl", 6, 2, (0, Int(12, "MaxModes")), (1, Int(1, "MinModes")));
+        var cases = List(
+            Rec("LoadCase", 13, 72, (0, Txt("Modal", "Name")), (5, Int(7, "Type")), (6, Int(1)), (8, Int(-1)), (18, List(Load(2, 1, 1))), (29, control)),
+            Rec("LoadCase", 13, 72, (0, Txt("Dead", "Name")), (5, Int(1, "Type")), (8, Int(-1)), (18, List(Load(1, 1, 1.2)))),
+            Rec("LoadCase", 13, 72, (0, Txt("~LLRF", "Name")), (5, Int(1, "Type")), (8, Int(-1)), (18, List())));
+        var combos = List(Rec("Combo", 9, 56, (0, Txt("1.4D", "Name")), (2, Txt("", "Notes")), (4, Int(0, "Type")), (22, Int(1)),
+            (6, List(Rec("ComboLoad", 2, 9, (0, Int(0, "Kind")), (1, Int(2, "Case")), (8, Dbl(1.4, "ScaleFactor")))))));
+        var functions = List(Rec("Function", 13, 162, (1, Txt("RampTH", "Name")), (3, Int(2, "FuncType")), (4, Int(1)), (9, Dbl(0.05, "DampRatio")),
+            (160, Int(2, "NPoints")), (161, List(Rec("TimeValuePair", 2, 2, (0, Dbl(0, "Time")), (1, Dbl(0, "Value"))), Rec("TimeValuePair", 2, 2, (0, Dbl(1.5, "Time")), (1, Dbl(1, "Value")))))));
+        var s6 = Section(12, (0, patterns), (1, sets), (3, cases), (5, combos), (9, functions));
+        var s7 = List(List(Rec("Group", 6, 30, (0, Txt("All", "Name")), (1, Int(1, "IsAll"))), Rec("Group", 6, 30, (0, Txt("Cores", "Name")), (1, Int(0, "IsAll")),
+            (5, Int(0, "SteelDesign")), (6, Int(1, "ConcreteDesign")), (14, Int(0, "NPoints")), (16, Int(0, "NLines")), (18, Int(0, "NAreas")))));
+        return EdbModel.E2k("ETABS", "23.2.0", s1, Section(14), Section(1), s6, s7, Section(1)); // ETABS itself
+    }
+
+    static bool Has(string text, string line) =>
+        text.Split('\n').Any(l => E2kSectionDiff.Normal(l) == E2kSectionDiff.Normal(line));
+
+    static readonly RecordLayouts Layouts = RecordLayouts.Shipped("etabs");
+
+    /// <summary>A record built from the shipped layout of its class, every field empty or 0, with the given named fields
+    /// set: the field places are the layouts' own, so a test of the objects does not count fields by hand.</summary>
+    static Value Blank(string cls, int format, params (string Name, Value Value)[] set)
+    {
+        var items = new List<Value>();
+        foreach (var f in Layouts.Of(cls, format)!) Add(f, items);
+        var record = new Value { Kind = Kind.Record, Class = cls, Format = format, Items = items };
+        foreach (var (name, v) in set)
+        {
+            var at = items.FindIndex(x => x.Name == name);
+            if (at < 0) throw new Exception($"{cls}@{format} has no field {name}");
+            items[at] = new Value { Kind = v.Kind, Name = name, Number = v.Number, Bytes = v.Bytes, Class = v.Class, Format = v.Format, Items = v.Items };
+        }
+        return record;
+    }
+
+    static void Add(Field f, List<Value> output)
+    {
+        switch (f.Kind)
+        {
+            case Kind.Named: foreach (var inner in Layouts.Of(f.Name!, 0)!) Add(inner, output); return;
+            case Kind.Before: return;
+            case Kind.Since or Kind.Group or Kind.Tail:
+                var fields = new List<Value>();
+                foreach (var inner in f.Items!) Add(inner, fields);
+                output.Add(new Value { Kind = Kind.Group, Name = f.Name, Items = fields });
+                return;
+            case Kind.Double: output.Add(new Value { Kind = f.Kind, Name = f.Name, Bytes = new byte[8] }); return;
+            case Kind.Single: output.Add(new Value { Kind = f.Kind, Name = f.Name, Bytes = new byte[4] }); return;
+            case Kind.Text: output.Add(new Value { Kind = f.Kind, Name = f.Name, Bytes = [] }); return;
+            case Kind.Raw: output.Add(new Value { Kind = f.Kind, Name = f.Name, Bytes = new byte[f.Size] }); return;
+            case Kind.List or Kind.ListNoFlag or Kind.Table or Kind.Cube: output.Add(new Value { Kind = f.Kind, Name = f.Name, Items = [] }); return;
+            case Kind.Record or Kind.RecordNoFlag or Kind.GuidRecord or Kind.Present or Kind.RawToRecord: output.Add(new Value { Kind = f.Kind == Kind.RawToRecord ? Kind.Raw : f.Kind, Name = f.Name, Bytes = [] }); return;
+            default: output.Add(new Value { Kind = f.Kind, Name = f.Name }); return;
+        }
+    }
+
+    static Value At(Value record, int at, Value v) { record.Items![at] = v; return record; }
+
+    /// <summary>A small model's objects: two points, a column between stories, a beam with a uniform load, a floor with a
+    /// load set and a uniform load, a fixed joint with a point load and a group holding the beam.</summary>
+    static string Objects()
+    {
+        var tower = Blank("Tower", 3);
+        tower.Items![10] = List(Blank("Story", 3, ("Name", Txt("Story1")), ("Height", Dbl(3)), ("Elevation", Dbl(3))),
+            Blank("Story", 3, ("Name", Txt("Base")), ("Elevation", Dbl(0))));
+        var s1 = Section(36,
+            (1, Rec("ProjectStartup", 1, 8, (1, Int(6)), (2, Int(4)), (3, Int(2)))),
+            (2, Rec("ProjectInformation", 1, 4, (0, Txt("", "Title1")), (1, Txt("", "Title2")))),
+            (7, Rec("DimensionData", 1, 2, (1, Dbl(0.001)))),
+            (31, Rec("LLRFPreferences", 1, 12, (2, Int(3)), (11, Int(1)))),
+            (33, List(tower)));
+        var s3 = Section(9,
+            (0, List(Blank("PointName", 1, ("Name", Txt("1")), ("X", Dbl(0)), ("Y", Dbl(0)), ("DZ", Dbl(0))),
+                Blank("PointName", 1, ("Name", Txt("2")), ("X", Dbl(6)), ("Y", Dbl(0)), ("DZ", Dbl(-0.25))))),
+            (1, List(Blank("LineBay", 1, ("Name", Txt("C1")), ("PointI", Int(1)), ("PointJ", Int(1)), ("JStoryDelta", Int(1))))),
+            (2, List(Blank("LineBay", 1, ("Name", Txt("B1")), ("PointI", Int(1)), ("PointJ", Int(2))))),
+            (7, List(At(At(Blank("AreaBay", 1, ("Name", Txt("F1")), ("NumPoints", Int(3))), 5, List(Int(1), Int(2), Int(1))), 6, List(Int(0), Int(0), Int(1))))));
+        var restraint = At(Blank("JointRestraint", 1), 2, List(Int(1), Int(1), Int(1), Int(0), Int(0), Int(0)));
+        var force = At(At(new Value { Kind = Kind.Record, Class = "JointForceLoad", Format = 1, Items = Blank("JointForceLoad", 1).Items }, 2, Int(1)), 4, List(Dbl(0), Dbl(0), Dbl(-50), Dbl(0), Dbl(0), Dbl(0)));
+        var joint = Blank("Joint", 8, ("Number", Int(1)), ("Story", Int(2)));
+        joint.Items![35] = restraint;
+        joint.Items[36] = List(force);
+        var column = Blank("Frame", 16, ("LineBay", Int(1)), ("Story", Int(1)), ("Kind2", Int(1)), ("Section", Int(1)), ("AutoOffset", Int(1)),
+            ("CardinalPoint", Int(10)), ("MinNumSta", Int(3)), ("Angle", Dbl(90)));
+        var uniform = Blank("FrameDistributedLoad", 1, ("LoadPattern", Int(1)), ("ForceOrMoment", Int(1)), ("Dir", Int(6)), ("FStart", Dbl(12.5)), ("FEnd", Dbl(12.5)));
+        uniform.Items![7] = Int(1);
+        var beam = Blank("Frame", 16, ("LineBay", Int(1)), ("Story", Int(1)), ("Kind2", Int(2)), ("Section", Int(1)), ("AutoOffset", Int(1)),
+            ("CardinalPoint", Int(8)), ("StationBySpacing", Int(1)), ("MaxStaSpacing", Dbl(0.5)));
+        beam.Items!.Add(List(uniform));
+        var floorLoad = Blank("ShellUniformLoad", 1, ("LoadPattern", Int(1)), ("Dir", Int(6)), ("Load", Dbl(2.5)));
+        var floor = Blank("Shell", 30, ("AreaBay", Int(1)), ("Story", Int(1)), ("BayList", Int(2)), ("Section", Int(1)), ("Diaphragm", Int(1)), ("WallMesh", Int(-2)));
+        var set = floor.Items!.FindIndex(x => x.Name == "LoadSet");
+        floor.Items[set] = new Value { Kind = Kind.Byte, Name = "LoadSet", Number = 1 };
+        floor.Items.Add(List(floorLoad));
+        var s4 = Section(3, (0, List(joint)), (1, List(column, beam)), (2, List(floor)));
+        var s6 = Section(12, (0, List(Rec("LoadPattern", 4, 26, (0, Txt("Dead", "Name")), (3, Int(1, "Type")), (16, Dbl(1, "SelfWeight")), (19, List())))),
+            (1, List(Rec("ShellUniformLoadSet", 1, 5, (2, Txt("Offices", "Name")), (4, List())))));
+        var group = Rec("Group", 6, 30, (0, Txt("Beams", "Name")), (1, Int(0, "IsAll")), (5, Int(1, "SteelDesign")), (6, Int(0, "ConcreteDesign")),
+            (14, Int(0, "NPoints")), (16, Int(1, "NLines")), (17, List(Int(2))), (18, Int(0, "NAreas")));
+        return EdbModel.E2k("ETABS", "23.2.0", s1, Section(14), Section(1), s6, List(List(group)), Section(1), s3, s4); // ETABS itself
+    }
+
+    public static IEnumerable<(string Name, Action Body)> All()
+    {
+        yield return ("an .edb's objects give the program's own lines (points, lines, areas, assigns, loads, group members)", () =>
+        {
+            var text = Objects();
+            Check(Has(text, "POINT \"1\" 0 0") && Has(text, "POINT \"2\" 6 0 -0.25"), "points, DZ only when not 0");
+            Check(Has(text, "LINE \"C1\" COLUMN \"1\" \"1\" 1") && Has(text, "LINE \"B1\" BEAM \"1\" \"2\" 0"), "line connectivities by bay list");
+            Check(Has(text, "AREA \"F1\" FLOOR 3 \"1\" \"2\" \"1\" 0 0 1"), "area connectivity with its story deltas");
+            Check(Has(text, "POINTASSIGN \"1\" \"Base\" RESTRAINT \"UX UY UZ\""), "the joint's restraint");
+            Check(Has(text, "POINTLOAD \"1\" \"Base\" TYPE \"FORCE\" LC \"Dead\" FZ -50"), "the point load, only the forces not 0");
+            Check(Has(text, "LINEASSIGN \"C1\" \"Story1\" SECTION \"#1\" ANG 90 MINNUMSTA 3"), "the column's assign");
+            Check(Has(text, "LINEASSIGN \"B1\" \"Story1\" SECTION \"#1\" CARDINALPT 8 MAXSTASPC 0.5"), "the beam's assign");
+            Check(Has(text, "LINELOAD \"B1\" \"Story1\" TYPE \"UNIFF\" DIR \"GRAV\" LC \"Dead\" FVAL 12.5"), "the beam's uniform load");
+            Check(Has(text, "AREAASSIGN \"F1\" \"Story1\" SECTION \"#1\" DIAPH \"#1\" OBJMESHTYPE \"AUTOMESH\" ADDRESTRAINT \"No\" CARDINALPOINT \"MIDDLE\" TRANSFORMSTIFFNESSFOROFFSETS \"No\""), "the floor's assign");
+            Check(Has(text, "AREALOAD \"F1\" \"Story1\" TYPE \"UNIFLOADSET\" \"Offices\"") && Has(text, "AREALOAD \"F1\" \"Story1\" TYPE \"UNIFF\" DIR \"GRAV\" LC \"Dead\" FVAL 2.5"), "the floor's loads");
+            Check(Has(text, "GROUP \"Beams\" STEELDESIGN") && Has(text, "GROUP \"Beams\" LINE \"B1\" \"Story1\""), "the group's design flag and member");
+            Check(EdbModel.Sources.Any(s => s.Heading == "LINE ASSIGNS") && EdbModel.Unread.Count > 0, "every item says where it comes from, and what is not read is named");
+        });
+        yield return ("an .edb's frame sections: a file section with its library once, an I section's plates, an auto select list", () =>
+        {
+            static Value Section19(string name, int shape, params (string, Value)[] more) => Blank("FrameSection", 19, [("Name", Txt(name)), ("Shape", Int(shape)), .. more]);
+            var i = Section19("I500", 1, ("T3", Dbl(0.5)), ("T2", Dbl(0.2)));
+            i.Items![14] = Dbl(0.02); i.Items[15] = Dbl(0.01); i.Items[17] = Dbl(0.25); i.Items[18] = Dbl(0.03);
+            var sections = List(
+                Section19("W14X90", 1, ("FileSection", Txt("W14X90")), ("LibraryFile", Txt("C:\\Sections\\AISC16.xml"))),
+                Section19("W14X99", 1, ("FileSection", Txt("W14X99")), ("LibraryFile", Txt("C:\\Sections\\AISC16.xml"))),
+                i,
+                Section19("Columns", 12, ("AutoSelectList", List(Int(1), Int(2)))));
+            var s1 = Section(36, (1, Rec("ProjectStartup", 1, 8, (1, Int(6)), (2, Int(4)), (3, Int(2)))), (2, Rec("ProjectInformation", 1, 4, (0, Txt("", "Title1")), (1, Txt("", "Title2")))),
+                (7, Rec("DimensionData", 1, 2, (1, Dbl(0.001)))), (31, Rec("LLRFPreferences", 1, 12, (2, Int(3)), (11, Int(1)))));
+            var text = EdbModel.E2k("ETABS", "23.2.0", s1, Section(14, (2, sections)), Section(1), Section(12), List(), Section(1)); // ETABS itself
+            var lines = text.Split('\n').Select(l => System.Text.RegularExpressions.Regex.Replace(l.Trim(), @"\s+", " ")).ToList();
+            var w90 = lines.Single(l => l.StartsWith("FRAMESECTION \"W14X90\""));
+            var w99 = lines.Single(l => l.StartsWith("FRAMESECTION \"W14X99\""));
+            Check(w90.Contains("SHAPE \"W14X90\"") && w90.EndsWith("FILE \"AISC16\"") && w99.Contains("SHAPE \"W14X99\"") && !w99.Contains("FILE"), "the library named once, without its folder and extension");
+            Check(lines.Single(l => l.StartsWith("FRAMESECTION \"I500\"")).EndsWith("SHAPE \"Steel I/Wide Flange\" D 0.5 B 0.2 TF 0.02 TW 0.01 BB 0.25 TFB 0.03"), "the I section's plates, the bottom flange when it differs");
+            Check(Has(text, "FRAMESECTION \"Columns\" SHAPE \"Auto Select\" AUTOSELECTDESIGNTYPE \"Steel\"") && Has(text, "AUTOSECTION \"Columns\" \"W14X90\" \"W14X99\""), "the auto select list");
+        });
+        yield return ("an .edb's load records give the program's own text lines (patterns, sets, mass, cases, combinations)", () =>
+        {
+            var text = Text();
+            Check(Has(text, "UNITS \"KN\" \"M\" \"C\""), "units kN m C");
+            Check(Has(text, "LOADPATTERN \"Dead\" TYPE \"Dead\" SELFWEIGHT 1"), "the pattern");
+            Check(!text.Contains("Dead(1/1)"), "an automatic load's part is the program's own, not written");
+            Check(Has(text, "SHELLUNIFORMLOADSET \"Offices\" LOADPAT \"Dead\" VALUE 0.25"), "the load set");
+            Check(Has(text, "MASSSOURCELOAD \"MsSrc1\" \"Dead\" 1234.5"), "the mass source's pattern");
+            Check(Has(text, "LOADCASE \"Modal\" TYPE \"Modal - Ritz\" INITCOND \"PRESET\"") && Has(text, "LOADCASE \"Modal\" ACCEL \"UX\"")
+                && Has(text, "LOADCASE \"Modal\" MAXMODES 12 MINMODES 1"), "the modal case");
+            Check(Has(text, "LOADCASE \"Dead\" LOADPAT \"Dead\" SF 1.2"), "the linear static case");
+            Check(!text.Contains("~LLRF"), "the program's own case is not written");
+            Check(Has(text, "COMBO \"1.4D\" TYPE \"Linear Add\"") && Has(text, "COMBO \"1.4D\" DESIGN \"Concrete\" COMBOTYPE \"Strength\"")
+                && Has(text, "COMBO \"1.4D\" LOADCASE \"Dead\" SF 1.4"), "the combination");
+            Check(Has(text, "FUNCTION \"RampTH\" TIMEVAL \"0  0  1.5  1\""), "the function's values");
+            Check(Has(text, "GROUP \"Cores\"") && Has(text, "GROUP \"Cores\" CONCRETEDESIGN") && !Has(text, "GROUP \"All\""), "groups, not the program's own All");
+            var model = E2kReader.Read(text);
+            Check(model.LoadPatterns.Count == 1 && model.LoadPatterns[0].Name == "Dead", "the model holds the pattern");
+        });
+        yield return ("an .edb's numbers are written the same on a German or Arabic Windows", () =>
+        {
+            var before = CultureInfo.CurrentCulture;
+            var invariant = Text();
+            var objects = Objects();
+            try
+            {
+                foreach (var name in new[] { "de-DE", "ar-SA" })
+                {
+                    CultureInfo.CurrentCulture = new CultureInfo(name);
+                    var text = Text();
+                    Check(text == invariant && Objects() == objects, name + ": the same text");
+                    Check(text.Contains("1234.5") && text.Contains("0.25") && !text.Contains("0,25") && !text.Contains("1.234,5"), name + ": a point, no thousands separator");
+                }
+            }
+            finally { CultureInfo.CurrentCulture = before; }
+        });
+        yield return ("the section compare: numbers by value, spacing ignored, a line counted once, lines not read left out", () =>
+        {
+            var expected = "$ LOAD PATTERNS\r\n  LOADPATTERN \"A\"  TYPE  \"Dead\"  SELFWEIGHT  1\r\n  LOADPATTERN \"A\"  TYPE  \"Dead\"  SELFWEIGHT  1\r\n  SEISMIC \"A\" \"IBC2012\"\r\n$ GROUPS\r\n  GROUP \"G\"\r\n  GROUP \"G\"  LINE \"B1\"  \"Story1\"\r\n";
+            var actual = "$ LOAD PATTERNS\r\n LOADPATTERN \"A\" TYPE \"Dead\" SELFWEIGHT 1.0000000001\r\n$ GROUPS\r\n GROUP \"G\"\r\n GROUP \"H\"\r\n";
+            var results = E2kSectionDiff.Compare(expected, actual, null, EdbModel.Reads);
+            var loads = results.Single(r => r.Heading == "LOAD PATTERNS");
+            Check(loads is { Expected: 2, Matched: 1 } && loads.Missing.Count == 1, "the second line is missing; the SEISMIC line is not compared");
+            var groups = results.Single(r => r.Heading == "GROUPS");
+            Check(groups is { Expected: 2, Matched: 1 } && groups.Missing.Single().Contains("LINE") && groups.Extra.Single().Contains("\"H\""), "a group's members are compared; an extra group is named");
+            Check(E2kSectionDiff.Normal("SF  2.000000") == E2kSectionDiff.Normal("SF 2") && E2kSectionDiff.Normal("\"2.0\"") != E2kSectionDiff.Normal("\"2\""), "numbers by value, quoted names whole");
+        });
+    }
+}

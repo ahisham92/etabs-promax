@@ -35,6 +35,88 @@ static class RunMonitorTests
 
     public static IEnumerable<(string Name, Action Body)> All()
     {
+        yield return ("run version: every installed version of a program is found, newest first, and Run takes the one asked, else the last picked, else the newest", () =>
+        {
+            var root = Path.Combine(Path.GetTempPath(), "cpm-installs-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                void Make(string folder, params string[] files) { Directory.CreateDirectory(Path.Combine(root, folder)); foreach (var f in files) File.WriteAllText(Path.Combine(root, folder, f), ""); }
+                Make("ETABS 22", "ETABS.exe", "ETABSv1.dll");
+                Make("ETABS 23", "ETABS.exe", "CSiAPIv1.dll");          // the common API file only
+                Make("ETABS 21", "ETABSv1.dll");                         // no program file: not installed
+                Make("ETABS Report Viewer 1", "ETABS.exe", "ETABSv1.dll"); // another product
+                Make("SAP2000 26", "SAP2000.exe", "SAP2000v1.dll");
+                var etabs = CsiInstalls.Of(CsiProgram.Etabs, root);
+                Check(etabs.Select(i => i.Name).SequenceEqual(["ETABS 23", "ETABS 22"]), "ETABS versions: " + string.Join(", ", etabs.Select(i => i.Name)));
+                Check(etabs[0].ApiFile.EndsWith("CSiAPIv1.dll", StringComparison.Ordinal) && etabs[1].ApiFile.EndsWith("ETABSv1.dll", StringComparison.Ordinal), "each version's own API file");
+                Check(etabs[0].Exe == Path.Combine(root, "ETABS 23", "ETABS.exe"), "the program file of the version");
+                Check(CsiInstalls.Of(CsiProgram.Sap2000, root).Count == 1 && CsiInstalls.Of(CsiProgram.Safe, root).Count == 0, "other programs apart");
+                Check(CsiInstalls.Pick(etabs, Path.Combine(root, "ETABS 22") + "\\", null)?.Name == "ETABS 22", "the version asked");
+                Check(CsiInstalls.Pick(etabs, null, Path.Combine(root, "ETABS 22"))?.Name == "ETABS 22", "the last one picked");
+                Check(CsiInstalls.Pick(etabs, null, Path.Combine(root, "ETABS 19"))?.Name == "ETABS 23", "the newest when the last one is gone");
+                Check(CsiInstalls.Pick([], null, null) is null, "nothing found by folder");
+            }
+            finally { try { Directory.Delete(root, true); } catch (IOException) { } }
+        });
+
+        yield return ("run version: a copy saved by a newer version is not opened by an older one, and an older version than the model's is said", () =>
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "cpm-version-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(folder);
+            try
+            {
+                var v23 = new CsiInstall("ETABS 23", "C:/CSI/ETABS 23", "C:/CSI/ETABS 23/ETABS.exe", "C:/CSI/ETABS 23/ETABSv1.dll", new Version(23, 2, 0));
+                var v22 = new CsiInstall("ETABS 22", "C:/CSI/ETABS 22", "C:/CSI/ETABS 22/ETABS.exe", "C:/CSI/ETABS 22/ETABSv1.dll", new Version(22, 1, 0));
+                Check(EngineRun.SavedByNewer(folder, "m", v22) is null, "no note: nothing to say");
+                EngineRun.KeepVersion(folder, "m", v23);
+                Check(EngineRun.SavedByNewer(folder, "m", v22) == "ETABS 23", "an ETABS 23 copy is not opened in ETABS 22");
+                Check(EngineRun.SavedByNewer(folder, "m", v23) is null, "the same version opens it");
+                Check(EngineRun.SavedByNewer(folder, "m", null) is null, "one version installed: as before");
+                EngineRun.KeepVersion(folder, "m", v22);
+                Check(EngineRun.SavedByNewer(folder, "m", v23) is null, "a newer version opens an older copy");
+                EngineRun.KeepVersion(folder, "m", null);
+                Check(!File.Exists(EngineRun.VersionFile(folder, "m")), "no version chosen: no note");
+                Check(EngineRun.Older(v22, "23.2.0") is { } said && said.Contains("23.2.0") && said.Contains("ETABS 22"), "older than the model is said");
+                Check(EngineRun.Older(v23, "23.2.0") is null && EngineRun.Older(v23, "22.0.0") is null && EngineRun.Older(null, "23.2.0") is null, "not older: nothing said");
+            }
+            finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
+        });
+
+        yield return ("run version: what an older version did not keep of the model's text file is listed, line by line and setting by setting", () =>
+        {
+            var ours = string.Join("\n",
+                "$ PROGRAM INFORMATION", "  PROGRAM  \"ETABS\"  VERSION \"23.2.0\"",
+                "$ LOAD PATTERNS", "  LOADPATTERN \"DEAD\"  TYPE  \"Dead\"  SELFWEIGHT  1", "  LOADPATTERN \"W1\"  TYPE  \"Wind\"  SELFWEIGHT  0  NOTIONALLOAD  0.002",
+                "$ AUTO WIND LOADS", "  WINDLOAD \"W1\" TYPE \"ASCE 7-22\" EXPOSURE \"C\"");
+            var theirs = string.Join("\n",
+                "$ PROGRAM INFORMATION", "  PROGRAM  \"ETABS\"  VERSION \"22.1.0\"",
+                "$ LOAD PATTERNS", "  LOADPATTERN \"DEAD\"  TYPE  \"Dead\"  SELFWEIGHT  1.0000", "  LOADPATTERN \"W1\"  TYPE  \"Wind\"  SELFWEIGHT  0",
+                "  LOADPATTERN \"LIVE\"  TYPE  \"Live\"  SELFWEIGHT  0");
+            var lost = VersionLoss.Lost(ours, theirs);
+            Check(lost.Count == 2, "two items: " + string.Join(" | ", lost));
+            Check(lost.Any(l => l.Contains("LOADPATTERN \"W1\" lost NOTIONALLOAD")), "a setting it dropped");
+            Check(lost.Any(l => l.StartsWith("AUTO WIND LOADS: WINDLOAD \"W1\" is gone")), "a line it dropped");
+            Check(!lost.Any(l => l.Contains("PROGRAM") || l.Contains("LIVE") || l.Contains("DEAD")), "its own version line, a line it added and a number written another way are not losses");
+            Check(VersionLoss.Lost(ours, ours).Count == 0, "the same text loses nothing");
+        });
+
+        yield return ("run version: the Run form offers the versions, and the chosen one starts from its own program file", () =>
+        {
+            var root = SourceText.Root();
+            var page = File.ReadAllText(Path.Combine(root, "src/CsiProMax.Viewer/viewer.html"));
+            Check(page.Contains("enginePost({status: true, installs: true})") && page.Contains("${engineVersions(st, name)}") && page.Contains("install: ver.value"), "the Run form asks and sends the version");
+            var scratch = File.ReadAllText(Path.Combine(root, "src/CsiProMax.Assistant/Field/ScratchProgram.cs"));
+            Check(scratch.Contains("CsiInstalls.Chosen(_program)") && scratch.Contains("GetMethod(\"CreateObject\", [typeof(string)])!.Invoke(helper, [chosen.Exe])"), "the window starts the chosen version");
+            var bridge = File.ReadAllText(Path.Combine(root, "src/CsiProMax.Plugin/ApiBridge.cs"));
+            Check(bridge.Contains("progId.EndsWith(\".exe\"") && bridge.Contains("GetMethod(\"CreateObject\""), "older programs through PowerShell start the chosen version too");
+            Check(page.Contains("function engineAskShow(st)") && page.Contains("enginePost({answer: \"go\"})") && page.Contains("enginePost({answer: \"stop\"})"), "the Run Monitor asks before an older version runs");
+            var run = File.ReadAllText(Path.Combine(root, "src/CsiProMax.Assistant/Tools/EngineRun.cs"));
+            Check(run.Contains("if (!AskFirst(mon, question, items,") && run.Contains("[\"ask\"] = _ask?.DeepClone()"), "the run waits for the answer");
+            var field = File.ReadAllText(Path.Combine(root, "src/CsiProMax.Assistant/FieldTest.cs"));
+            Check(field.Contains("VersionPickerField.Run(ctx, program, file)"), "the field test tries each installed version");
+            Check(ApiPipe.HostCommand("p.dll", "a.dll", "C:/CSI/ETABS 22/ETABS.exe", "pipe", "start", 0).Contains("'C:/CSI/ETABS 22/ETABS.exe'"), "the program file goes to the bridge");
+        });
+
         yield return ("run monitor: the program's log of an unstable model is said in plain words, with what to do and the joint it names", () =>
         {
             var t = RunLog.Trouble(Unstable);
@@ -630,18 +712,18 @@ static class RunMonitorTests
             }
             finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
         });
-        yield return ("numeric results: shells are read five load cases a call and split by load case, exact to the program's double, names kept once (Ahmed 2026-12-02: 'without missing anything')", () =>
+        yield return ("numeric results: shells are read ten load cases a call and split by load case, exact to the program's double, names kept once (Ahmed 2026-12-02: 'without missing anything')", () =>
         {
             var folder = Path.Combine(Path.GetTempPath(), "cpm-numeric-batch-" + Guid.NewGuid().ToString("N")[..6]);
             try
             {
                 var model = new ETABSv1.NumFakeModel();
                 var link = new WrappedApi(new MemoryEtabs(), new CsiProMax.Assistant.Etabs.EtabsApi(model, typeof(ETABSv1.cNumSapModel)));
-                string[] cases = ["DEAD", "LIVE", "SDL", "WX", "WY", "EX", "SPEC"];
+                string[] cases = ["DEAD", "LIVE", "SDL", "WX", "WY", "EX", "SPEC", "EY", "W1", "W2", "W3", "W4", "W5"];
                 var w = new NumericResults.Writer(folder, "S", cases, _ => { });
                 Check(w.Probe(link, ["AreaForceShell"]).Contains("AreaForceShell"), "read by numbers");
                 w.Finish(link, []);
-                Check(model.Results.Sizes.SequenceEqual([1, 5, 1]), "the first load case alone, then five a call: " + string.Join(",", model.Results.Sizes));
+                Check(model.Results.Sizes.SequenceEqual([1, 10, 2]), "the first load case alone, then ten a call: " + string.Join(",", model.Results.Sizes));
                 for (var i = 0; i < cases.Length; i++)
                 {
                     var back = NumericResults.Load(folder, "AreaForceShell", i);

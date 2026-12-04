@@ -90,12 +90,22 @@ public static partial class S2kReader
         // Grids and levels: the Z grid lines are the levels; without them, every height a joint is at.
         var levels = new List<(string Name, double Z)>();
         var gridRows = Use("GRID LINES").ToList();
+        if (gridRows.FirstOrDefault(gl => gl.ContainsKey("BubbleSize")) is { } sized && D(sized, "BubbleSize") > 0)
+            StoryGridOptions.Set(m.GridSystemExtra, "BUBBLESIZE", Number(D(sized, "BubbleSize")), quoted: false);
         KeepSap("Grid Lines", gridRows.Where(gl => otherSystems.Any(o => S(o, "Name").Equals(S(gl, "CoordSys"), StringComparison.OrdinalIgnoreCase))));
         foreach (var r in gridRows.Where(gl => !otherSystems.Any(o => S(o, "Name").Equals(S(gl, "CoordSys"), StringComparison.OrdinalIgnoreCase))))
         {
             var dir = S(r, "AxisDir").ToUpperInvariant();
             if (dir == "Z") levels.Add((S(r, "GridID"), D(r, "XRYZCoord")));
-            else if (dir is "X" or "Y") m.AddGrid(S(r, "GridID"), dir, D(r, "XRYZCoord"));
+            else if (dir is "X" or "Y")
+            {
+                m.AddGrid(S(r, "GridID"), dir, D(r, "XRYZCoord"));
+                // Hidden or with its bubble elsewhere, as the file has it.
+                var g = m.Grids[^1];
+                void Set(string key, string value) { var at = g.Extra.IndexOf(key); if (at >= 0 && at + 1 < g.Extra.Count) g.Extra[at + 1] = Quote(value); else g.Extra.AddRange([key, Quote(value)]); }
+                if (S(r, "Visible") is { Length: > 0 } vis) Set("VISIBLE", vis.Equals("No", StringComparison.OrdinalIgnoreCase) ? "No" : "Yes");
+                if (S(r, "BubbleLoc") is { Length: > 0 } bub) Set("BUBBLELOC", bub);
+            }
         }
         if (levels.Count == 0)
         {
@@ -320,8 +330,45 @@ public static partial class S2kReader
         foreach (var name in t.Keys.Where(k => !known.Contains(k)).OrderBy(k => k, StringComparer.Ordinal))
             if (keep) KeptTables.Keep(m, "sap2000", name, t[name]);
             else notes.Add($"The table \"{name}\" ({t[name].Count} rows) has no place in the Modeler yet; it was not read.");
+        DropSeed(m, t);
         return m;
     }
+
+    /// <summary>
+    /// The Modeler's own default definitions (its new model's materials and sections) that the file has none of and
+    /// nothing uses are taken out again: they were shown in the Engine though the program had none, and an edit to one
+    /// (or deleting it) never reached the program, or came back (the audit of 2026-12-04: a deleted frame section came
+    /// back; Ahmed: no modelling gap). A tool's default material is then the model's own concrete (ModelEdit.ConcreteOf).
+    /// </summary>
+    private static void DropSeed(StructuralModel m, Dictionary<string, List<Dictionary<string, string>>> t)
+    {
+        static HashSet<string> Names(List<Dictionary<string, string>> rows, string field) => rows.Select(r => S(r, field)).Where(n => n.Length > 0).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var seed = ModelEdit.New("seed");
+        var fileMaterials = Names(T(t, "MATERIAL PROPERTIES 01 - GENERAL"), "Material");
+        var fileFrames = t.Where(x => x.Key.StartsWith("FRAME SECTION PROPERTIES", StringComparison.OrdinalIgnoreCase) || x.Key.StartsWith("SECTION DESIGNER PROPERTIES", StringComparison.OrdinalIgnoreCase))
+            .SelectMany(x => x.Value).Select(r => S(r, "SectionName")).Where(n => n.Length > 0).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var fileShells = Names(T(t, "AREA SECTION PROPERTIES"), "Section");
+        var usedSections = m.LineAssigns.Select(a => a.Section).Concat(m.AreaAssigns.Select(a => a.Section)).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+        bool Drop(Definition d, IEnumerable<Definition> inSeed, HashSet<string> inFile) =>
+            inSeed.Any(x => x.Name.Equals(d.Name, StringComparison.OrdinalIgnoreCase)) && !inFile.Contains(d.Name) && !usedSections.Contains(d.Name);
+        m.FrameSections.RemoveAll(d => Drop(d, seed.FrameSections, fileFrames));
+        m.ShellSections.RemoveAll(d => Drop(d, seed.ShellSections, fileShells));
+        // A concrete section read from the file took the seed's bar material when the file's own came later; the file's own
+        // bar material takes its place, so the seed's is no longer named (random edits 2026-12-04: DefaultRebar_500 came back).
+        // The same for the seed's design preferences (its wall design names the seed's bar material).
+        if (m.Materials.FirstOrDefault(x => x.Type.Equals("Rebar", StringComparison.OrdinalIgnoreCase) && fileMaterials.Contains(x.Name)) is { } own)
+            foreach (var seedBar in seed.Materials.Where(x => x.Type.Equals("Rebar", StringComparison.OrdinalIgnoreCase) && !fileMaterials.Contains(x.Name)))
+                foreach (var section in m.Passthrough)
+                    section.Lines = section.Lines.Select(l => l.Replace(E2kText.Quote(seedBar.Name), E2kText.Quote(own.Name), StringComparison.Ordinal)).ToList();
+        // A material stays while a section, tendon or other definition left in the model names it.
+        m.Materials.RemoveAll(d => seed.Materials.Any(x => x.Name.Equals(d.Name, StringComparison.OrdinalIgnoreCase)) && !fileMaterials.Contains(d.Name) && Uses(m, d.Name) == 0);
+    }
+
+    /// <summary>How many sections and definitions name a material.</summary>
+    private static int Uses(StructuralModel m, string material) =>
+        m.FrameSections.Count(s => s.Lines.Any(l => l.Any(x => E2kText.Unquote(x).Equals(material, StringComparison.OrdinalIgnoreCase))))
+        + m.ShellSections.Count(s => s.Lines.Any(l => l.Any(x => E2kText.Unquote(x).Equals(material, StringComparison.OrdinalIgnoreCase))))
+        + m.Passthrough.Count(p => p.Lines.Any(l => l.Contains("\"" + material + "\"", StringComparison.Ordinal)));
 
     private static string Unique(IEnumerable<string> used, string name)
     {
@@ -432,6 +479,8 @@ public static partial class S2kReader
                 case "Pipe": etabs = "Steel Pipe"; dims = new() { ["D"] = d, ["TW"] = tw > 0 ? tw : tf }; break;
                 case "Channel": etabs = "Steel Channel"; dims = new() { ["D"] = d, ["B"] = b, ["TF"] = tf, ["TW"] = tw }; break;
                 case "Tee": etabs = concrete ? "Concrete Tee" : "Steel Tee"; dims = new() { ["D"] = d, ["B"] = b, ["TF"] = tf, ["TW"] = tw }; break;
+                // SAFE's concrete L beam, as F2kReader passes it on (SAP2000 itself writes no such shape).
+                case "Concrete L": etabs = "Concrete L"; dims = new() { ["D"] = d, ["B"] = b, ["TF"] = tf, ["TW"] = tw }; break;
                 case "Angle": etabs = "Steel Angle"; dims = new() { ["D"] = d, ["B"] = b, ["TF"] = tf, ["TW"] = tw }; break;
                 case "Double Angle": etabs = "Steel Double Angle"; dims = new() { ["D"] = d, ["B"] = b, ["TF"] = tf, ["TW"] = tw, ["DIS"] = D(r, "dis") }; break;
                 case "Double Channel": etabs = "Steel Double Channel"; dims = new() { ["D"] = d, ["B"] = b, ["TF"] = tf, ["TW"] = tw, ["DIS"] = D(r, "dis") }; break;
@@ -482,7 +531,8 @@ public static partial class S2kReader
     private static void ShellSections(StructuralModel m, Func<string, List<Dictionary<string, string>>> use, Dictionary<string, List<Dictionary<string, string>>> t,
         Dictionary<string, Xyz> joints, List<string> notes)
     {
-        // A section is a wall's when an upright area uses it.
+        // A section is a wall's when an upright area uses it; one no area uses is a wall's when it has the wall's colour
+        // the .s2k writer gives it (Red), so an unused wall section comes back a wall.
         var upright = new HashSet<string>(StringComparer.Ordinal);
         var sectionOf = T(t, "AREA SECTION ASSIGNMENTS").GroupBy(r => S(r, "Area")).ToDictionary(g => g.Key, g => S(g.First(), "Section"), StringComparer.OrdinalIgnoreCase);
         foreach (var r in T(t, "CONNECTIVITY - AREA"))
@@ -509,7 +559,7 @@ public static partial class S2kReader
             }
             try
             {
-                var sec = PropertyDefs.SetShellType(m, name, m.ShellSections.Exists(x => x.Name == name) ? name : null, upright.Contains(name), PropertyDefs.SlabTypes.FirstOrDefault(x => x.Equals(S(r, "SlabType"), StringComparison.OrdinalIgnoreCase)) ?? "Slab", modelling, thickness, S(r, "Material"), false);
+                var sec = PropertyDefs.SetShellType(m, name, m.ShellSections.Exists(x => x.Name == name) ? name : null, upright.Contains(name) || !sectionOf.ContainsValue(name) && S(r, "Color") == "Red", PropertyDefs.SlabTypes.FirstOrDefault(x => x.Equals(S(r, "SlabType"), StringComparison.OrdinalIgnoreCase)) ?? "Slab", modelling, thickness, S(r, "Material"), false);
                 var mods = new Dictionary<string, double>();
                 foreach (var (k, key) in new[] { ("F11MOD", "F11Mod"), ("F22MOD", "F22Mod"), ("F12MOD", "F12Mod"), ("M11MOD", "M11Mod"), ("M22MOD", "M22Mod"), ("M12MOD", "M12Mod"), ("V13MOD", "V13Mod"), ("V23MOD", "V23Mod"), ("MMOD", "MMod"), ("WMOD", "WMod") })
                     mods[k] = D(r, key, 1);

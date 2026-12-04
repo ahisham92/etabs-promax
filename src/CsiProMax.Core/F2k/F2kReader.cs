@@ -100,7 +100,8 @@ public static class F2kReader
             if (!named.Add(n)) n = n + " " + i.ToString(CultureInfo.InvariantCulture);
             return R(("AxisDir", "Z"), ("GridID", n), ("XRYZCoord", N(z)));
         }));
-        Put("GRID LINES", T("GRID DEFINITIONS - GRID LINES").Select(g => R(("AxisDir", S(g, "Grid Line Type").StartsWith("Y", StringComparison.OrdinalIgnoreCase) ? "Y" : "X"), ("GridID", S(g, "ID")), ("XRYZCoord", S(g, "Ordinate")))));
+        Put("GRID LINES", T("GRID DEFINITIONS - GRID LINES").Select(g => R(("AxisDir", S(g, "Grid Line Type").StartsWith("Y", StringComparison.OrdinalIgnoreCase) ? "Y" : "X"), ("GridID", S(g, "ID")), ("XRYZCoord", S(g, "Ordinate")),
+            ("Visible", S(g, "Visible", "Yes")), ("BubbleLoc", S(g, "Bubble Location")))));
 
         // Materials: the same fields as SAP2000's, in tables of other names.
         Put("MATERIAL PROPERTIES 01 - GENERAL", T("MATERIAL PROPERTIES - GENERAL"));
@@ -120,6 +121,10 @@ public static class F2kReader
             ("t3", S(r, "Depth")), ("t2", S(r, "Width")), ("ConcBeam", S(r, "Design Type") == "Beam" ? "Yes" : "No"), .. Mods(r)])));
         Put("FRAME SECTION PROPERTIES 01 - GENERAL", T("FRAME SECTION PROPERTY DEFINITIONS - CONCRETE CIRCLE").Select(r => R([("SectionName", S(r, "Name")), ("Material", S(r, "Material")), ("Shape", "Circle"),
             ("t3", S(r, "Diameter")), .. Mods(r)])));
+        Put("FRAME SECTION PROPERTIES 01 - GENERAL", T("FRAME SECTION PROPERTY DEFINITIONS - CONCRETE TEE").Select(r => R([("SectionName", S(r, "Name")), ("Material", S(r, "Material")), ("Shape", "Tee"),
+            ("t3", S(r, "Total Depth")), ("t2", S(r, "Total Width")), ("tf", S(r, "Flange Thickness")), ("tw", S(r, "Web Thickness at Flange")), ("ConcBeam", S(r, "Design Type") == "Beam" ? "Yes" : "No"), .. Mods(r)])));
+        Put("FRAME SECTION PROPERTIES 01 - GENERAL", T("FRAME SECTION PROPERTY DEFINITIONS - CONCRETE L").Select(r => R([("SectionName", S(r, "Name")), ("Material", S(r, "Material")), ("Shape", "Concrete L"),
+            ("t3", S(r, "Total Depth")), ("t2", S(r, "Total Width")), ("tf", S(r, "Horizontal Leg Thickness")), ("tw", S(r, "Vertical Leg Thickness at Corner")), ("ConcBeam", S(r, "Design Type") == "Beam" ? "Yes" : "No"), .. Mods(r)])));
         Put("FRAME SECTION PROPERTIES 01 - GENERAL", T("FRAME SECTION PROPERTY DEFINITIONS - STEEL I/WIDE FLANGE").Select(r => R([("SectionName", S(r, "Name")), ("Material", S(r, "Material")), ("Shape", "I/Wide Flange"),
             ("t3", S(r, "Total Depth")), ("t2", S(r, "Top Flange Width")), ("tf", S(r, "Top Flange Thickness")), ("tw", S(r, "Web Thickness")),
             ("t2b", S(r, "Bottom Flange Width")), ("tfb", S(r, "Bottom Flange Thickness")), .. Mods(r)])));
@@ -198,8 +203,18 @@ public static class F2kReader
         var modal = T("MODAL CASE DEFINITIONS - EIGEN");
         var cases = new List<Dictionary<string, string>>();
         foreach (var name in statics.Select(r => S(r, "Name")).Distinct()) cases.Add(R(("Case", name), ("Type", "LinStatic")));
+        // Nonlinear static cases, through SAP2000's tables of the same (written from ETABS 23.2's field names, which SAFE shares).
+        var nonlinearCases = T("LOAD CASE DEFINITIONS - NONLINEAR STATIC");
+        foreach (var g in nonlinearCases.GroupBy(r => S(r, "Name")))
+        {
+            var first = g.First();
+            var init = S(first, "Initial Condition", "Unstressed");
+            cases.Add(R(("Case", g.Key), ("Type", "NonStatic"), ("InitialCond", init.Equals("Unstressed", StringComparison.OrdinalIgnoreCase) ? "Zero" : init)));
+        }
+        Put("CASE - STATIC 4 - NONLINEAR PARAMETERS", nonlinearCases.GroupBy(r => S(r, "Name")).Select(g => R(("Case", g.Key), ("GeoNonLin", S(g.First(), "Geometric Nonlinearity", "None")))));
+        Put("CASE - STATIC 1 - LOAD ASSIGNMENTS", nonlinearCases.Where(r => S(r, "Load Name").Length > 0).Select(r => R(("Case", S(r, "Name")), ("LoadType", "Load pattern"), ("LoadName", S(r, "Load Name")), ("LoadSF", S(r, "Load SF", "1")))));
         foreach (var r in modal) cases.Add(R(("Case", S(r, "Name")), ("Type", "LinModal")));
-        foreach (var r in summary.Where(r => S(r, "Type") is not ("Linear Static" or "Modal - Eigen" or "Hyperstatic")))
+        foreach (var r in summary.Where(r => S(r, "Type") is not ("Linear Static" or "Modal - Eigen" or "Hyperstatic" or "Nonlinear Static")))
             notes.Add($"Load case {S(r, "Name")} is SAFE's {S(r, "Type")} case, which this reader does not take yet; it was not read.");
         Put("LOAD CASE DEFINITIONS", cases);
         Put("CASE - STATIC 1 - LOAD ASSIGNMENTS", statics.Where(r => S(r, "Load Type", "Load") == "Load").Select(r => R(("Case", S(r, "Name")), ("LoadType", "Load pattern"), ("LoadName", S(r, "Load Name")), ("LoadSF", S(r, "Load SF", "1")))));
@@ -326,6 +341,27 @@ public static class F2kReader
             catch (ArgumentException ex) { notes.Add($"Design strip {g.Key}: {ex.Message}"); }
         }
         SlabObjects(m, T, points, floorStory, notes);
+
+        // The grid system's name and bubble size (SAP2000's tables, which the file is read through, have no name for it).
+        if (T("GRID DEFINITIONS - GENERAL").FirstOrDefault() is { } grid)
+        {
+            if (S(grid, "Name") is { Length: > 0 } gridName) m.GridSystem = gridName;
+            if (grid.ContainsKey("Bubble Size") && D(grid, "Bubble Size") > 0) StoryGridOptions.Set(m.GridSystemExtra, "BUBBLESIZE", E2kText.Number(D(grid, "Bubble Size")), quoted: false);
+        }
+
+        // Wall sections and one-way slabs: SAP2000's area sections, which the file is read through, have no wall kind and
+        // no one-way load, so SAFE's own rows give them back (Ahmed 2026-12-04: nothing lost going in or out).
+        foreach (var r in T("WALL PROPERTY DEFINITIONS - SPECIFIED"))
+            if (m.ShellSections.Find(x => x.Name == S(r, "Name")) is { IsWall: false } wall)
+                try { PropertyDefs.SetShellType(m, wall.Name, wall.Name, true, "Slab", wall.Get("MODELINGTYPE") ?? "ShellThin", wall.Thickness ?? D(r, "Wall Thickness"), wall.Material, false); }
+                catch (ArgumentException ex) { notes.Add($"Wall section {wall.Name}: {ex.Message}"); }
+        foreach (var r in T("SLAB PROPERTY DEFINITIONS").Where(r => S(r, "One Way Load Distribution?").Equals("Yes", StringComparison.OrdinalIgnoreCase)))
+            if (m.ShellSections.Find(x => x.Name == S(r, "Name")) is { IsWall: false } slab && slab.Lines.Count > 0 && slab.Get("ONEWAYLOADDIST") is null)
+            {
+                var line = slab.Lines[0];
+                var at = line.FindIndex(t => t.Equals("MODELINGTYPE", StringComparison.OrdinalIgnoreCase));
+                line.InsertRange(at >= 0 && at + 2 <= line.Count ? at + 2 : line.Count, ["ONEWAYLOADDIST", E2kText.Quote("Yes")]);
+            }
     }
 
     /// <summary>

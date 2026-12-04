@@ -71,13 +71,15 @@ public static class S2kWriter
         var grids = new List<IReadOnlyList<(string, string)>>();
         foreach (var g in m.Grids)
             grids.Add(Row(("CoordSys", "GLOBAL"), ("AxisDir", g.Direction == "Y" ? "Y" : "X"), ("GridID", g.Label), ("XRYZCoord", N(g.Coordinate)),
-                ("LineType", "Primary"), ("LineColor", "Gray8Dark"), ("Visible", "Yes"), ("BubbleLoc", g.Direction == "Y" ? "Start" : "End")));
+                ("LineType", "Primary"), ("LineColor", "Gray8Dark"), ("Visible", GridWord(g, "VISIBLE", "Yes")), ("BubbleLoc", GridWord(g, "BUBBLELOC", g.Direction == "Y" ? "Start" : "End"))));
         for (var i = 0; i < m.Stories.Count; i++)
             grids.Add(Row(("CoordSys", "GLOBAL"), ("AxisDir", "Z"), ("GridID", m.Stories[i].Name), ("XRYZCoord", N(m.Elevation(i))),
                 ("LineType", "Primary"), ("LineColor", "Gray8Dark"), ("Visible", "Yes"), ("BubbleLoc", "End")));
         // The other systems' grid lines, as their Define Grid System Data form keeps them.
         foreach (var gr in (m.DefinitionTables?.GetValueOrDefault("Grid Lines") ?? []).Where(gl => otherSystems.Any(o => o.GetValueOrDefault("Name") == gl.GetValueOrDefault("CoordSys"))))
             grids.Add(DefineTables.SapHinges["Grid Lines"].Where(gr.ContainsKey).Select(f => (f, gr[f])).ToList());
+        // SAP2000 26.3 puts the grids' bubble size on the first row, with AllVisible (its own .s2k of "PILE 1200 MM").
+        if (grids.Count > 0) grids[0] = [.. grids[0], ("AllVisible", "Yes"), ("BubbleSize", N(F2k.F2kSafeTables.BubbleSize(m)))];
         Add(tables, "GRID LINES", grids);
 
         Materials(m, tables, notes, m.Units.Length);
@@ -148,7 +150,7 @@ public static class S2kWriter
             else notes.Add($"Frame {name} has no section that went across ({f.Section ?? "none"}); SAP2000 gives it its default.");
         }
 
-        var areas = Physical.Areas(m).ToList();
+        var areas = Physical.Areas(m).Where(a => a.Kind != AreaKind.Null).ToList(); // a null area (cladding) has no shell to send, as before it was read
         var areaNames = new Dictionary<(string Label, string Story), string>();
         var areaConnect = new List<IReadOnlyList<(string, string)>>();
         var areaSections = new List<IReadOnlyList<(string, string)>>();
@@ -644,10 +646,16 @@ public static class S2kWriter
         Functions(m, tables);
         LoadCases(m, tables, notes, patternTypes);
         Combinations(m, tables, notes);
+        // Bar sizes (Define > Section Properties > Reinforcement Bar Sizes), from the model: before, a size added in the
+        // Engine never reached SAP2000 (the audit of 2026-12-04; Ahmed: no modelling gap).
+        var barSizes = (m.Passthrough.Find(x => x.Heading == "REBAR DEFINITIONS")?.Lines ?? []).Select(E2kText.Tokenize).Where(t => t.Count >= 2 && t[0] == "REBARDEFINITION").ToList();
+        Add(tables, "REBAR SIZES", barSizes.Select(t => Row(("RebarID", E2kText.Unquote(t[1])), ("Area", E2kText.Unquote(E2kText.Value(t, "AREA") ?? "0")), ("Diameter", E2kText.Unquote(E2kText.Value(t, "DIA") ?? "0")))));
         var source = CsiProMax.Lateral.MassSource.Of(m);
+        // The mass source keeps its own name; the Modeler's default (ETABS's MsSrc1) is SAP2000's default MSSSRC1.
+        var massName = source.Name.Equals("MsSrc1", StringComparison.OrdinalIgnoreCase) ? "MSSSRC1" : source.Name;
         Add(tables, "MASS SOURCE", source.Loads.Count == 0
-            ? [Row(("MassSource", "MSSSRC1"), ("Elements", source.Elements ? "Yes" : "No"), ("Masses", source.AddedMass ? "Yes" : "No"), ("Loads", "No"), ("IsDefault", "Yes"))]
-            : source.Loads.Select(l => Row(("MassSource", "MSSSRC1"), ("Elements", source.Elements ? "Yes" : "No"), ("Masses", source.AddedMass ? "Yes" : "No"), ("Loads", "Yes"), ("IsDefault", "Yes"), ("LoadPat", l.Pattern), ("Multiplier", N(l.Factor)))).ToList());
+            ? [Row(("MassSource", massName), ("Elements", source.Elements ? "Yes" : "No"), ("Masses", source.AddedMass ? "Yes" : "No"), ("Loads", "No"), ("IsDefault", "Yes"))]
+            : source.Loads.Select(l => Row(("MassSource", massName), ("Elements", source.Elements ? "Yes" : "No"), ("Masses", source.AddedMass ? "Yes" : "No"), ("Loads", "Yes"), ("IsDefault", "Yes"), ("LoadPat", l.Pattern), ("Multiplier", N(l.Factor)))).ToList());
 
 
         // The tables of a SAP2000 file the Modeler opened that it has no form for, as the file had them.
@@ -1183,6 +1191,11 @@ public static class S2kWriter
     };
 
     private static string N(double v) => CsiTableText.Number(v);
+    /// <summary>A grid line's visibility or bubble place as Define > Grids set it (the audit of 2026-12-04: a grid line
+    /// hidden in the Engine came back shown).</summary>
+    private static string GridWord(GridLine g, string key, string fallback) =>
+        E2kText.Value(g.Extra, key) is { } v && E2kText.Unquote(v) is { Length: > 0 } w ? w : fallback;
+
     private static string YesNo(bool v) => v ? "Yes" : "No";
     private static IReadOnlyList<(string, string)> Row(params (string, string)[] pairs) => pairs;
 

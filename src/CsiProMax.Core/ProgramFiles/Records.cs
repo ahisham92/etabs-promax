@@ -1,0 +1,451 @@
+using System.Buffers.Binary;
+using System.Text;
+using static CsiProMax.ProgramFiles.RecordLayouts;
+
+namespace CsiProMax.ProgramFiles;
+
+/// <summary>
+/// One value read from a program file by its layout: a number, a text, a record with its fields, or a list. Numbers
+/// with a fraction and text are kept as the bytes the program wrote, so a value written back unchanged is the same
+/// bytes (a -0 or a text in another code page stays as it was).
+/// </summary>
+public sealed class Value
+{
+    public Kind Kind { get; init; }
+    public string? Name { get; init; }
+    /// <summary>A whole number (b, h, i, q).</summary>
+    public long Number { get; set; }
+    /// <summary>The bytes of a d, f, s or x field.</summary>
+    public byte[] Bytes { get; set; } = [];
+    /// <summary>A record: its class and format number. Null when the program wrote "no record" (a 0 byte).</summary>
+    public string? Class { get; init; }
+    public int Format { get; init; }
+    /// <summary>The fields of a record or group, the items of a list or table, the fields of a Z(...); null when the
+    /// list, table or record is not there (the program wrote 0).</summary>
+    public List<Value>? Items { get; set; }
+    public int Rows { get; set; }
+    public int Columns { get; set; }
+    /// <summary>The third size of a K(...) table.</summary>
+    public int Depth { get; set; }
+
+    public double Double => Kind == Kind.Double ? BinaryPrimitives.ReadDoubleLittleEndian(Bytes)
+        : Kind == Kind.Single ? BinaryPrimitives.ReadSingleLittleEndian(Bytes) : Number;
+    public string Text => Encoding.UTF8.GetString(Bytes);
+
+    /// <summary>The first field of this record (or group) with the given name, searching groups but not lists.</summary>
+    public Value? Field(string name)
+    {
+        if (Items is null) return null;
+        foreach (var v in Items)
+        {
+            if (v.Name == name) return v;
+            if (v.Kind == Kind.Group && v.Field(name) is { } inner) return inner;
+        }
+        return null;
+    }
+
+    /// <summary>A deep copy: a new record built from one the program wrote (EdbEdits) never shares a value with it.</summary>
+    public Value Clone() => new()
+    {
+        Kind = Kind, Name = Name, Number = Number, Bytes = (byte[])Bytes.Clone(), Class = Class, Format = Format,
+        Items = Items?.Select(v => v.Clone()).ToList(), Rows = Rows, Columns = Columns, Depth = Depth,
+    };
+
+    /// <summary>Every record of a class anywhere under this value (lists and records included).</summary>
+    public IEnumerable<Value> All(string cls)
+    {
+        if (Items is null) yield break;
+        foreach (var v in Items)
+        {
+            if (v.Class == cls) yield return v;
+            foreach (var inner in v.All(cls)) yield return inner;
+        }
+    }
+}
+
+/// <summary>A record whose class and format have no layout yet: the reader stops there, never guesses.</summary>
+public static class UnknownRecord
+{
+    public static InvalidDataException At(string cls, int format, long at) => new($"{cls} format {format} is not known yet (at byte {at:N0} of the model data); the file is not read in part.")
+    {
+        Data = { ["Class"] = cls, ["Format"] = format, ["At"] = at },
+    };
+}
+
+/// <summary>Reads a stretch of a program file's model data by the layouts, and writes values back. The version is
+/// the file's format version times 100 (ETABS 23.05 is 2305), for the fields a layout reads only from newer or older
+/// files; left out, the newest.</summary>
+public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version = int.MaxValue)
+{
+    const int MaxCount = 50_000_000;
+
+    /// <summary>Section n (1-based, as the layouts number them) from start to end, by its Section line. The whole
+    /// stretch must be read: a layout that stops short or runs past the end is refused.</summary>
+    public Value ReadSection(int section, int start, int end)
+    {
+        var fields = layouts.OfSection(section, version) ?? throw new InvalidDataException($"No layout says what section {section} holds.");
+        var items = new List<Value>();
+        var at = start;
+        foreach (var f in fields) at = Read(f, at, items, end);
+        if (at != end) throw new InvalidDataException($"Section {section} was read to byte {at - start:N0} of its {end - start:N0}: its layout is not complete.");
+        return new Value { Kind = Kind.Group, Name = "Section " + section, Items = items };
+    }
+
+    /// <summary>Reads section n as <see cref="ReadSection"/> does and writes it back, one item of each top-level list
+    /// at a time, comparing every item's bytes with the file's as it goes. True when the whole section is the same.
+    /// Keeping only one item in memory lets a section of hundreds of megabytes (a model's strips and their design) be
+    /// checked in a few hundred megabytes; the result is the same as reading it whole, since writing joins the items.</summary>
+    public bool CheckSection(int section, int start, int end)
+    {
+        var fields = layouts.OfSection(section, version) ?? throw new InvalidDataException($"No layout says what section {section} holds.");
+        var at = start;
+        var same = true;
+        using var written = new MemoryStream();
+        bool Same(int from, int to, List<Value> values)
+        {
+            written.SetLength(0);
+            foreach (var v in values) Write(v, written);
+            return written.Length == to - from && written.GetBuffer().AsSpan(0, to - from).SequenceEqual(data.AsSpan(from, to - from));
+        }
+        foreach (var f in fields)
+        {
+            if (f.Kind is not (Kind.List or Kind.ListNoFlag) || (f.Kind == Kind.List && Flag(at, end, "list") == 0))
+            {
+                var values = new List<Value>();
+                var from = at;
+                at = Read(f, at, values, end);
+                same &= Same(from, at, values);
+                continue;
+            }
+            if (f.Kind == Kind.List) at++;
+            Need(at, 4, end);
+            var count = Int(at);
+            at += 4;
+            if (count < 0 || count > Math.Min(MaxCount, end - at))
+                throw new InvalidDataException($"A list at byte {at:N0} says it holds {count} items; its layout is not right.");
+            for (var k = 0; k < count; k++)
+            {
+                var values = new List<Value>();
+                var from = at;
+                foreach (var inner in f.Items!) at = Read(inner, at, values, end);
+                same &= Same(from, at, values);
+            }
+        }
+        if (at != end) throw new InvalidDataException($"Section {section} was read to byte {at - start:N0} of its {end - start:N0}: its layout is not complete.");
+        return same;
+    }
+
+    int Read(Field f, int at, List<Value> output, int end)
+    {
+        switch (f.Kind)
+        {
+            case Kind.Byte: Need(at, 1, end); output.Add(new Value { Kind = f.Kind, Name = f.Name, Number = data[at] }); return at + 1;
+            case Kind.Int16: Need(at, 2, end); output.Add(new Value { Kind = f.Kind, Name = f.Name, Number = BinaryPrimitives.ReadInt16LittleEndian(data.AsSpan(at)) }); return at + 2;
+            case Kind.Int32: Need(at, 4, end); output.Add(new Value { Kind = f.Kind, Name = f.Name, Number = Int(at) }); return at + 4;
+            case Kind.Int64: Need(at, 8, end); output.Add(new Value { Kind = f.Kind, Name = f.Name, Number = BinaryPrimitives.ReadInt64LittleEndian(data.AsSpan(at)) }); return at + 8;
+            case Kind.Single: Need(at, 4, end); output.Add(new Value { Kind = f.Kind, Name = f.Name, Bytes = data[at..(at + 4)] }); return at + 4;
+            case Kind.Double: Need(at, 8, end); output.Add(new Value { Kind = f.Kind, Name = f.Name, Bytes = data[at..(at + 8)] }); return at + 8;
+            case Kind.Raw: Need(at, f.Size, end); output.Add(new Value { Kind = f.Kind, Name = f.Name, Bytes = data[at..(at + f.Size)] }); return at + f.Size;
+            case Kind.RawToRecord:
+            {
+                var stop = NextKnownRecord(at, end);
+                output.Add(new Value { Kind = Kind.Raw, Name = f.Name, Bytes = data[at..stop] });
+                return stop;
+            }
+            case Kind.Text:
+            {
+                var (length, after) = Length(at, end);
+                Need(after, length, end);
+                output.Add(new Value { Kind = f.Kind, Name = f.Name, Bytes = data[after..(after + length)] });
+                return after + length;
+            }
+            case Kind.GuidRecord:
+            {
+                var start = at;
+                var (length, after) = Length(at, end);
+                Need(after, length + 4, end);
+                var guid = Encoding.UTF8.GetString(data, after, length);
+                // A record that is not there (a frame never designed) is the text "~NothingObject~" alone: no format, no
+                // fields (ETABS 23.2 files of 2026-12-04).
+                if (guid == NothingObject) { output.Add(new Value { Kind = f.Kind, Name = f.Name, Class = guid }); return after + length; }
+                var format = Int(after + length);
+                var layout = layouts.Of(GuidLayout(guid), format, version) ?? throw UnknownRecord.At(GuidLayout(guid), format, start);
+                var fields = new List<Value>();
+                at = after + length + 4;
+                foreach (var inner in layout) at = Read(inner, at, fields, end);
+                output.Add(new Value { Kind = f.Kind, Name = f.Name, Class = guid, Format = format, Items = fields });
+                return at;
+            }
+            case Kind.Tail:
+            {
+                if (at >= end) { output.Add(new Value { Kind = f.Kind, Name = f.Name }); return at; }
+                var fields = new List<Value>();
+                foreach (var inner in f.Items!) at = Read(inner, at, fields, end);
+                output.Add(new Value { Kind = f.Kind, Name = f.Name, Items = fields });
+                return at;
+            }
+            case Kind.Cube:
+            {
+                if (Flag(at, end, "table") == 0) { output.Add(new Value { Kind = f.Kind, Name = f.Name }); return at + 1; }
+                Need(at + 1, 12, end);
+                int n1 = Int(at + 1), n2 = Int(at + 5), n3 = Int(at + 9);
+                at += 13;
+                if (n1 < 0 || n2 < 0 || n3 < 0 || (long)n1 * n2 * n3 > Math.Min(MaxCount, end - at))
+                    throw new InvalidDataException($"A table at byte {at:N0} says it holds {n1} x {n2} x {n3} items; its layout is not right.");
+                var items = new List<Value>(n1 * n2 * n3);
+                for (var k = 0; k < n1 * n2 * n3; k++)
+                {
+                    var group = new List<Value>();
+                    foreach (var inner in f.Items!) at = Read(inner, at, group, end);
+                    items.Add(Single(f.Items!) ? group[0] : new Value { Kind = Kind.Group, Items = group });
+                }
+                output.Add(new Value { Kind = f.Kind, Name = f.Name, Items = items, Rows = n1, Columns = n2, Depth = n3 });
+                return at;
+            }
+            case Kind.Record or Kind.RecordNoFlag:
+            {
+                if (f.Kind == Kind.Record)
+                {
+                    var flag = Flag(at, end, "record");
+                    if (flag == 0) { output.Add(new Value { Kind = f.Kind, Name = f.Name }); return at + 1; }
+                    at++;
+                }
+                var start = at;
+                var (length, after) = Length(at, end);
+                Need(after, length + 4, end);
+                var cls = Encoding.UTF8.GetString(data, after, length);
+                var format = Int(after + length);
+                var layout = layouts.Of(cls, format, version) ?? throw UnknownRecord.At(cls, format, start);
+                var fields = new List<Value>();
+                at = after + length + 4;
+                foreach (var inner in layout) at = Read(inner, at, fields, end);
+                output.Add(new Value { Kind = f.Kind, Name = f.Name, Class = cls, Format = format, Items = fields });
+                return at;
+            }
+            case Kind.List or Kind.ListNoFlag or Kind.Table:
+            {
+                if (f.Kind != Kind.ListNoFlag)
+                {
+                    var flag = Flag(at, end, "list");
+                    if (flag == 0) { output.Add(new Value { Kind = f.Kind, Name = f.Name }); return at + 1; }
+                    at++;
+                }
+                int rows = 1, columns;
+                if (f.Kind == Kind.Table) { Need(at, 8, end); rows = Int(at); columns = Int(at + 4); at += 8; }
+                else { Need(at, 4, end); columns = Int(at); at += 4; }
+                if (rows < 0 || columns < 0 || (long)rows * columns > Math.Min(MaxCount, end - at))
+                    throw new InvalidDataException($"A list at byte {at:N0} says it holds {rows} x {columns} items; its layout is not right.");
+                var items = new List<Value>(rows * columns);
+                for (var k = 0; k < rows * columns; k++)
+                {
+                    if (Single(f.Items!)) { at = Read(f.Items![0], at, items, end); continue; }
+                    var group = new List<Value>();
+                    foreach (var inner in f.Items!) at = Read(inner, at, group, end);
+                    items.Add(new Value { Kind = Kind.Group, Items = group });
+                }
+                output.Add(new Value { Kind = f.Kind, Name = f.Name, Items = items, Rows = rows, Columns = columns });
+                return at;
+            }
+            case Kind.Present:
+            {
+                var flag = Flag(at, end, "optional value");
+                if (flag == 0) { output.Add(new Value { Kind = f.Kind, Name = f.Name }); return at + 1; }
+                var fields = new List<Value>();
+                at++;
+                foreach (var inner in f.Items!) at = Read(inner, at, fields, end);
+                output.Add(new Value { Kind = f.Kind, Name = f.Name, Items = fields });
+                return at;
+            }
+            case Kind.Since or Kind.Before:
+            {
+                if ((version >= f.Size) != (f.Kind == Kind.Since)) return at;
+                var fields = new List<Value>();
+                foreach (var inner in f.Items!) at = Read(inner, at, fields, end);
+                output.Add(new Value { Kind = Kind.Group, Name = f.Name, Items = fields });
+                return at;
+            }
+            case Kind.Named:
+                foreach (var inner in layouts.Of(f.Name!, 0, version)!) at = Read(inner, at, output, end);
+                return at;
+            case Kind.Group:
+            {
+                var fields = new List<Value>();
+                foreach (var inner in f.Items!) at = Read(inner, at, fields, end);
+                output.Add(new Value { Kind = f.Kind, Name = f.Name, Items = fields });
+                return at;
+            }
+        }
+        throw new InvalidOperationException("A field kind the reader does not handle: " + f.Kind);
+    }
+
+    /// <summary>Where the next record of a class with a layout starts (its 1 byte), or the end.</summary>
+    int NextKnownRecord(int at, int end)
+    {
+        for (var q = at; q + 6 < end; q++)
+        {
+            if (data[q] != 1) continue;
+            int length = data[q + 1];
+            if (length < 3 || length > 100 || q + 2 + length + 4 > end) continue;
+            var name = data.AsSpan(q + 2, length);
+            var plain = true;
+            foreach (var c in name) if (!(char.IsAsciiLetterOrDigit((char)c) || c == '_')) { plain = false; break; }
+            if (plain && layouts.Of(Encoding.ASCII.GetString(name), Int(q + 2 + length), version) is not null) return q;
+        }
+        return end;
+    }
+
+    /// <summary>An item of one field that always gives one value, kept as it is rather than in a group.</summary>
+    static bool Single(IReadOnlyList<Field> items) => items.Count == 1 && items[0].Kind is not (Kind.Named or Kind.Since or Kind.Before or Kind.Tail);
+
+    /// <summary>What the programs write in place of a GUID-named record that is not there.</summary>
+    public const string NothingObject = "~NothingObject~";
+
+    /// <summary>The layout line of a record named by a type GUID: G_ and the GUID with _ for -.</summary>
+    public static string GuidLayout(string guid) => "G_" + guid.Replace('-', '_');
+
+    int Int(int at) => BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(at));
+
+    int Flag(int at, int end, string what)
+    {
+        Need(at, 1, end);
+        return data[at] switch
+        {
+            0 => 0, 1 => 1,
+            var b => throw new InvalidDataException($"A {what} at byte {at:N0} starts with {b}, not 0 or 1; its layout is not right."),
+        };
+    }
+
+    (int Length, int After) Length(int at, int end)
+    {
+        int length = 0, shift = 0;
+        while (true)
+        {
+            Need(at, 1, end);
+            var b = data[at++];
+            length |= (b & 0x7F) << shift;
+            if (b < 0x80) return (length, at);
+            shift += 7;
+            if (shift > 28) throw new InvalidDataException($"A text length at byte {at:N0} is not one the programs write.");
+        }
+    }
+
+    static void Need(int at, int count, int end)
+    {
+        if (count < 0 || at + (long)count > end) throw new InvalidDataException($"A value at byte {at:N0} runs past the end of its section; its layout is not right.");
+    }
+
+    /// <summary>The bytes of values read by <see cref="ReadSection"/>, written as the program writes them.</summary>
+    public static void Write(Value value, Stream output)
+    {
+        Span<byte> buffer = stackalloc byte[8];
+        switch (value.Kind)
+        {
+            case Kind.Byte: output.WriteByte((byte)value.Number); return;
+            case Kind.Int16: BinaryPrimitives.WriteInt16LittleEndian(buffer, (short)value.Number); output.Write(buffer[..2]); return;
+            case Kind.Int32: BinaryPrimitives.WriteInt32LittleEndian(buffer, (int)value.Number); output.Write(buffer[..4]); return;
+            case Kind.Int64: BinaryPrimitives.WriteInt64LittleEndian(buffer, value.Number); output.Write(buffer); return;
+            case Kind.Single or Kind.Double or Kind.Raw: output.Write(value.Bytes); return;
+            case Kind.Text: WriteLength(value.Bytes.Length, output); output.Write(value.Bytes); return;
+            case Kind.GuidRecord:
+            {
+                var guid = Encoding.UTF8.GetBytes(value.Class!);
+                WriteLength(guid.Length, output); output.Write(guid);
+                if (value.Class == NothingObject) return;
+                BinaryPrimitives.WriteInt32LittleEndian(buffer, value.Format); output.Write(buffer[..4]);
+                foreach (var v in value.Items!) Write(v, output);
+                return;
+            }
+            case Kind.Tail:
+                if (value.Items is not null) foreach (var v in value.Items) Write(v, output);
+                return;
+            case Kind.Cube:
+                if (value.Items is null) { output.WriteByte(0); return; }
+                if ((long)value.Rows * value.Columns * value.Depth != value.Items.Count) throw new InvalidDataException($"A table of {value.Rows} x {value.Columns} x {value.Depth} holds {value.Items.Count} items.");
+                output.WriteByte(1);
+                foreach (var n in new[] { value.Rows, value.Columns, value.Depth }) { BinaryPrimitives.WriteInt32LittleEndian(buffer, n); output.Write(buffer[..4]); }
+                foreach (var v in value.Items) Write(v, output);
+                return;
+            case Kind.Record or Kind.RecordNoFlag:
+                if (value.Class is null) { output.WriteByte(0); return; }
+                if (value.Kind == Kind.Record) output.WriteByte(1);
+                var name = Encoding.UTF8.GetBytes(value.Class);
+                WriteLength(name.Length, output); output.Write(name);
+                BinaryPrimitives.WriteInt32LittleEndian(buffer, value.Format); output.Write(buffer[..4]);
+                foreach (var v in value.Items!) Write(v, output);
+                return;
+            case Kind.List or Kind.ListNoFlag or Kind.Table:
+                if (value.Items is null) { output.WriteByte(0); return; }
+                if (value.Kind != Kind.ListNoFlag) output.WriteByte(1);
+                if (value.Kind == Kind.Table)
+                {
+                    if ((long)value.Rows * value.Columns != value.Items.Count) throw new InvalidDataException($"A table of {value.Rows} x {value.Columns} holds {value.Items.Count} items.");
+                    BinaryPrimitives.WriteInt32LittleEndian(buffer, value.Rows); output.Write(buffer[..4]);
+                    BinaryPrimitives.WriteInt32LittleEndian(buffer, value.Columns); output.Write(buffer[..4]);
+                }
+                else { BinaryPrimitives.WriteInt32LittleEndian(buffer, value.Items.Count); output.Write(buffer[..4]); }
+                foreach (var v in value.Items) Write(v, output);
+                return;
+            case Kind.Present:
+                if (value.Items is null) { output.WriteByte(0); return; }
+                output.WriteByte(1);
+                foreach (var v in value.Items) Write(v, output);
+                return;
+            case Kind.Group:
+                foreach (var v in value.Items!) Write(v, output);
+                return;
+        }
+        throw new InvalidOperationException("A field kind the writer does not handle: " + value.Kind);
+    }
+
+    static void WriteLength(int length, Stream output)
+    {
+        var n = (uint)length;
+        while (n >= 0x80) { output.WriteByte((byte)(n | 0x80)); n >>= 7; }
+        output.WriteByte((byte)n);
+    }
+}
+
+/// <summary>
+/// How much of a program file the layouts read: each section read to its end and written back to the same bytes, or
+/// where it stopped and why. This is the proof that a file can be changed and written without losing anything.
+/// </summary>
+public static class RecordCoverage
+{
+    public sealed record SectionResult(int Section, int Length, bool Read, bool Same, string? Stopped);
+
+    /// <summary>The file's format version times 100 (ETABS writes it second, "23.05"; SAP2000 20 third, "20.01").</summary>
+    public static int FormatVersion(ProgramFile file)
+    {
+        foreach (var text in new[] { file.Version, file.Version2 })
+        {
+            var parts = text.Split('.');
+            if (parts.Length == 2 && parts[1].Length == 2 && int.TryParse(parts[0], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var major)
+                && int.TryParse(parts[1], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var minor))
+                return major * 100 + minor;
+        }
+        throw new InvalidDataException($"The file's header gives no format version ('{file.Version}', '{file.Version2}').");
+    }
+
+    public static IReadOnlyList<SectionResult> Check(ProgramFile file, RecordLayouts layouts)
+    {
+        // A file with no section table (SAP2000 up to at least 24, ETABS 16) is one section: all the data after the
+        // three header texts (51 bytes), read by the layouts' Section@1 line.
+        var starts = file.Sections ?? [51];
+        var results = new List<SectionResult>();
+        var reader = new RecordReader(file.Data, layouts, FormatVersion(file));
+        for (var i = 0; i < starts.Length; i++)
+        {
+            var start = (int)starts[i];
+            var end = i + 1 < starts.Length ? (int)starts[i + 1] : file.Data.Length;
+            try
+            {
+                results.Add(new SectionResult(i + 1, end - start, true, reader.CheckSection(i + 1, start, end), null));
+            }
+            catch (InvalidDataException ex)
+            {
+                results.Add(new SectionResult(i + 1, end - start, false, false, ex.Message));
+            }
+        }
+        return results;
+    }
+}

@@ -18,6 +18,10 @@ Standing rules: never change or remove anything another user added unless Ahmed 
 
 ## Releases
 
+### 0.4.104 (2026-12-04, the chat in the programs uses the ready tools before code; Settings, Runs can run the analysis and design after the chat changes the model; on Ahmed's standing rule to merge and publish): PR 422, 425
+- The chat in ETABS, SAP2000 and SAFE uses the ready tools before writing code, and Settings, Runs has "Run the analysis and the design after the chat changes the model", off by default as Ahmed chose (PR 422).
+- More Engine edits reach SAP2000 and SAFE and are read back: SAFE stiffness and property modifiers, frame releases, local axes, point and trapezoid beam loads, mass source, bar sizes, section cuts, null lines, openings, punching overwrites and slab rebar; section cuts also reach SAP2000 (PR 425).
+
 ### 0.4.103 (2026-12-04, a field test of modelling only; on Ahmed's standing rule to merge and publish): PR 421
 - The field test can check modelling only: --modelling on the command line, or scope modelling in run_field_test, as Ahmed asked on 2026-12-04 (PR 421).
 

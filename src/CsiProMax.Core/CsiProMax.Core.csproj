@@ -19,5 +19,8 @@
     <EmbeddedResource Include="Seeds/forms-sap2000.txt" LogicalName="forms-sap2000.txt" />
     <!-- SAFE's own tables and fields, from SAFE's own .f2k exports (SafeTables). -->
     <EmbeddedResource Include="Seeds/tables-safe.txt" LogicalName="tables-safe.txt" />
+    <!-- The record layouts of the programs' own model files (.edb ...), learnt from files saved by the programs. -->
+    <EmbeddedResource Include="Seeds/layouts-etabs.txt" LogicalName="layouts-etabs.txt" />
+    <EmbeddedResource Include="Seeds/layouts-sap2000.txt" LogicalName="layouts-sap2000.txt" />
   </ItemGroup>
 </Project>

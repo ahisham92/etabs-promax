@@ -66,7 +66,8 @@ public static class HandTools
     private static string Text(JsonElement a, string key) => a.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
     private static string? Opt(JsonElement a, string key) => Text(a, key) is { Length: > 0 } s ? s.Trim() : null;
     private static double? Num(JsonElement a, string key) => a.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : null;
-    private static string Need(JsonElement a, string key) => Opt(a, key) ?? throw new ToolInputException($"'{key}' is needed.");
+    // A name of spaces only is no name: the programs' files cannot carry it (random edits, 2026-12-04).
+    private static string Need(JsonElement a, string key) => Opt(a, key) is { } v && !string.IsNullOrWhiteSpace(v) ? v : throw new ToolInputException($"'{key}' is needed.");
     private static double NeedNum(JsonElement a, string key) => Num(a, key) ?? throw new ToolInputException($"'{key}' is needed, as a number.");
 
     private static JsonObject Done(string what) => new() { ["done"] = what };
@@ -168,6 +169,7 @@ public static class HandTools
             foreach (var x in m.LineLoads) x.Story = R(x.Story);
             foreach (var x in m.AreaLoads) x.Story = R(x.Story);
             foreach (var x in m.PointLoads) x.Story = R(x.Story);
+            CsiProMax.Model.EtabsObjects.StoriesChanged(m, rename, gone);
             var old = m.Stories.ToDictionary(s => s.Name, StringComparer.Ordinal);
             var list = new List<Story> { new() { Name = baseName, Elevation = Num(a, "base_elevation") ?? oldBase.Elevation, Extra = oldBase.Extra } };
             var given = a.GetProperty("stories").EnumerateArray().ToList();
@@ -185,6 +187,7 @@ public static class HandTools
                 list.Add(story);
             }
             m.Stories = list;
+            CsiProMax.Model.EtabsObjects.FollowLevels(m);
             StoryGridOptions.SetSplices(m, splices);
             return Done($"{rows.Count} stories above {baseName}" + (gone.Count > 0 ? $"; {gone.Count} deleted with {removed} objects on them" : ""));
         });
@@ -207,7 +210,12 @@ public static class HandTools
                 if (r.Visible is not null || r.Bubble is not null)
                     StoryGridOptions.SetGrid(m.Grids[^1], r.Visible ?? StoryGridOptions.Visible(m.Grids[^1]), r.Bubble ?? StoryGridOptions.Bubble(m.Grids[^1]));
             }
-            if (Opt(a, "system_name") is { } sys) m.GridSystem = sys;
+            if (Opt(a, "system_name") is { } sys && sys != m.GridSystem)
+            {
+                // SAP2000's grids belong to a coordinate system (GLOBAL), which has no grid system name to keep.
+                if (m.Target == "sap2000") throw new ToolInputException("SAP2000 has no grid system name: its grid lines belong to the GLOBAL coordinate system.");
+                m.GridSystem = sys;
+            }
             if (Num(a, "bubble_size") is double size && size > 0) StoryGridOptions.Set(m.GridSystemExtra, "BUBBLESIZE", E2kText.Number(size), quoted: false);
             return Done($"{rows.Count(r => r.Dir == "X")} X and {rows.Count(r => r.Dir == "Y")} Y grid lines");
         });
@@ -336,7 +344,7 @@ public static class HandTools
 
     private static string Material(StructuralModel m, JsonElement a)
     {
-        var material = Opt(a, "material") ?? ModelEdit.DefaultConcrete;
+        var material = Opt(a, "material") ?? ModelEdit.ConcreteOf(m);
         if (!m.Materials.Exists(x => x.Name == material)) throw new ToolInputException($"There is no material named '{material}'.");
         return material;
     }

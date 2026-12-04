@@ -1,0 +1,203 @@
+using System.Globalization;
+using System.Text;
+
+namespace CsiProMax.ProgramFiles;
+
+/// <summary>
+/// The layouts of a program file's records, one line per class and format number, learnt from the files themselves
+/// (Ahmed 2026-12-04: read and write .EDB/.SDB/.FDB without the program). A line is
+/// <c>Class@format: field field ...</c>, or <c>Section@n: field ...</c> for what section n holds, in order.
+/// Fields:
+/// <list type="bullet">
+/// <item><c>b</c> byte, <c>h</c> 2-byte, <c>i</c> 4-byte and <c>q</c> 8-byte whole number, <c>f</c> 4-byte and
+/// <c>d</c> 8-byte number, <c>s</c> text after its length (7 bits a byte, as .NET writes it).</item>
+/// <item><c>o</c> a record: a byte (0 none, 1 one), then the class name as text, its format number and its fields.
+/// <c>O</c> the same without the first byte.</item>
+/// <item><c>L(...)</c> a list: a byte (0 none), a 4-byte count, the items. <c>N(...)</c> a list without the byte.
+/// <c>M(...)</c> a table: a byte (0 none), rows, columns, rows times columns items. <c>Z(...)</c> fields that are there
+/// only when a byte before them is 1.</item>
+/// <item><c>xN</c> N bytes kept exactly as read, for settings whose meaning is not needed yet. <c>r</c> the bytes up
+/// to the next record of a class these layouts know, kept exactly as read (a few display and import settings whose
+/// length changes in a way not learnt yet); such bytes are never changed, only written back.</item>
+/// <item><c>V2301(...)</c> fields only in files of format 23.01 or newer (the header's file version, 23.01 written
+/// 2301); <c>W2301(...)</c> fields only in older files. A program sometimes adds a field without changing the record's
+/// format number. <c>&amp;Name</c> the fields of the line <c>Name@0:</c> in place, for blocks that repeat inside a record
+/// with no header of their own. <c>Class.19.04@2</c> is a line for files of format 19.04 only; it wins over
+/// <c>Class@2</c> there (<c>Section.20.01@3</c> the same for a section).</item>
+/// <item><c>g</c> a record named by a type GUID (a second way some records are written): the GUID as text, its
+/// format number, then the fields of the line <c>G_&lt;GUID with _ for -&gt;@format</c>. <c>K(...)</c> a
+/// three-dimensional table: a byte (0 none), three sizes, the items. <c>T(...)</c> fields at the end of a section that
+/// older files leave out (read only when the section has bytes left).</item>
+/// <item><c>(...)</c> groups fields, <c>t*k</c> repeats a field k times, <c>d:Height</c> names a field and <c>L(o):Stories</c> a list or group.</item>
+/// </list>
+/// Text after <c>#</c> is a note. A record whose class and format have no line here is refused with its name: a
+/// file is never read or written in part.
+/// </summary>
+public sealed class RecordLayouts
+{
+    public enum Kind { Byte, Int16, Int32, Int64, Single, Double, Text, Record, RecordNoFlag, List, ListNoFlag, Table, Present, Raw, RawToRecord, Group, Since, Before, Named, GuidRecord, Cube, Tail }
+
+    public sealed record Field(Kind Kind, string? Name = null, IReadOnlyList<Field>? Items = null, int Size = 0);
+
+    readonly Dictionary<(string Class, int Format), IReadOnlyList<Field>> layouts = new();
+    readonly Dictionary<int, IReadOnlyList<Field>> sections = new();
+
+    /// <summary>The layout of a class and format. A line written for one file version (<c>Class.19.04@2</c>) wins over the
+    /// plain one in a file of exactly that version: some versions write a record differently with the same format number.</summary>
+    public IReadOnlyList<Field>? Of(string cls, int format, int version = int.MaxValue) =>
+        (version == int.MaxValue ? null : layouts.GetValueOrDefault((cls + "." + VersionText(version), format))) ?? layouts.GetValueOrDefault((cls, format));
+
+    public IReadOnlyList<Field>? OfSection(int section, int version = int.MaxValue) =>
+        (version == int.MaxValue ? null : layouts.GetValueOrDefault(("Section." + VersionText(version), section))) ?? sections.GetValueOrDefault(section);
+
+    /// <summary>2001 written as the header writes it, "20.01".</summary>
+    static string VersionText(int version) => (version / 100).ToString(CultureInfo.InvariantCulture) + "." + (version % 100).ToString("00", CultureInfo.InvariantCulture);
+    public int Count => layouts.Count;
+
+    public static RecordLayouts Parse(string text)
+    {
+        var result = new RecordLayouts();
+        var number = 0;
+        foreach (var raw in text.Split('\n'))
+        {
+            number++;
+            var line = raw.Split('#')[0].Trim();
+            if (line.Length == 0) continue;
+            var head = System.Text.RegularExpressions.Regex.Match(line, @"^(.+)@(\d+):(.*)$");
+            if (!head.Success || !int.TryParse(head.Groups[2].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var format))
+                throw new FormatException($"Layout line {number} is not 'Class@format: fields': {line}");
+            var cls = head.Groups[1].Value;
+            List<Field> fields;
+            try { fields = Fields(head.Groups[3].Value); }
+            catch (FormatException ex) { throw new FormatException($"Layout line {number} ({cls}@{format}): {ex.Message}"); }
+            if (cls == "Section") result.sections[format] = fields;
+            else if (!result.layouts.TryAdd((cls, format), fields)) throw new FormatException($"Layout line {number}: {cls}@{format} is given twice.");
+        }
+        foreach (var (key, fields) in result.layouts.Concat(result.sections.Select(kv => new KeyValuePair<(string, int), IReadOnlyList<Field>>(("Section", kv.Key), kv.Value))))
+            foreach (var block in Named(fields))
+                if (!result.layouts.ContainsKey((block, 0))) throw new FormatException($"{key.Item1}@{key.Item2} uses &{block}, but there is no line {block}@0.");
+        return result;
+    }
+
+    static IEnumerable<string> Named(IEnumerable<Field> fields)
+    {
+        foreach (var f in fields)
+        {
+            if (f.Kind == Kind.Named) yield return f.Name!;
+            if (f.Items is not null) foreach (var n in Named(f.Items)) yield return n;
+        }
+    }
+
+    static List<Field> Fields(string spec)
+    {
+        var tokens = Tokens(spec);
+        var at = 0;
+        var fields = Sequence(tokens, ref at, null);
+        if (at != tokens.Count) throw new FormatException($"')' with no '(' before it.");
+        return fields;
+    }
+
+    static List<string> Tokens(string spec)
+    {
+        var tokens = new List<string>();
+        for (var i = 0; i < spec.Length;)
+        {
+            var c = spec[i];
+            if (char.IsWhiteSpace(c)) { i++; continue; }
+            if (c == ')' && i + 1 < spec.Length && spec[i + 1] == ':')
+            {
+                var stop = i + 2;
+                while (stop < spec.Length && (char.IsAsciiLetterOrDigit(spec[stop]) || spec[stop] == '_')) stop++;
+                tokens.Add(")"); tokens.Add(spec[(i + 1)..stop]); i = stop; continue;
+            }
+            if (c is '(' or ')') { tokens.Add(c.ToString()); i++; continue; }
+            if (c is 'L' or 'N' or 'M' or 'Z' or 'K' or 'T' && i + 1 < spec.Length && spec[i + 1] == '(') { tokens.Add(spec.Substring(i, 2)); i += 2; continue; }
+            if (c is 'V' or 'W' && i + 1 < spec.Length && char.IsAsciiDigit(spec[i + 1]))
+            {
+                var open = spec.IndexOf('(', i);
+                if (open < 0) throw new FormatException($"'{spec[i..]}' has no '('.");
+                tokens.Add(spec[i..(open + 1)]); i = open + 1; continue;
+            }
+            var start = i;
+            while (i < spec.Length && !char.IsWhiteSpace(spec[i]) && spec[i] is not ('(' or ')') && !(i > start && spec[i] == '*')) i++;
+            tokens.Add(spec[start..i]);
+        }
+        return tokens;
+    }
+
+    static List<Field> Sequence(List<string> tokens, ref int at, string? stop)
+    {
+        var fields = new List<Field>();
+        while (at < tokens.Count && tokens[at] != stop)
+        {
+            var t = tokens[at++];
+            if (t == ")") throw new FormatException("')' with no '(' before it.");
+            if (t.StartsWith('*'))
+            {
+                if (fields.Count == 0 || !int.TryParse(t.AsSpan(1), NumberStyles.None, CultureInfo.InvariantCulture, out var k) || k < 1)
+                    throw new FormatException($"'{t}' must follow a field and give how many times.");
+                var last = fields[^1];
+                for (var n = 1; n < k; n++) fields.Add(last);
+                continue;
+            }
+            if (t.Length > 2 && t[0] is 'V' or 'W' && t[^1] == '(')
+            {
+                if (!int.TryParse(t.AsSpan(1, t.Length - 2), NumberStyles.None, CultureInfo.InvariantCulture, out var version))
+                    throw new FormatException($"'{t}' must give a file version such as V2301(.");
+                var inner = Sequence(tokens, ref at, ")");
+                if (at >= tokens.Count) throw new FormatException($"'{t}' has no ')'.");
+                at++;
+                fields.Add(new Field(t[0] == 'V' ? Kind.Since : Kind.Before, Items: inner, Size: version));
+                continue;
+            }
+            if (t.StartsWith('&'))
+            {
+                if (t.Length < 2) throw new FormatException("'&' must name a block.");
+                fields.Add(new Field(Kind.Named, t[1..]));
+                continue;
+            }
+            if (t is "(" or "L(" or "N(" or "M(" or "Z(" or "K(" or "T(")
+            {
+                var inner = Sequence(tokens, ref at, ")");
+                if (at >= tokens.Count) throw new FormatException($"'{t}' has no ')'.");
+                at++;
+                string? groupName = null;
+                if (at < tokens.Count && tokens[at].StartsWith(':')) groupName = tokens[at++][1..];
+                fields.Add(new Field(t switch
+                {
+                    "L(" => Kind.List, "N(" => Kind.ListNoFlag, "M(" => Kind.Table, "Z(" => Kind.Present, "K(" => Kind.Cube, "T(" => Kind.Tail, _ => Kind.Group,
+                }, groupName, Items: inner));
+                continue;
+            }
+            if (t.Length > 1 && t[0] == 'x' && int.TryParse(t.AsSpan(1), NumberStyles.None, CultureInfo.InvariantCulture, out var size))
+            {
+                fields.Add(new Field(Kind.Raw, Size: size));
+                continue;
+            }
+            var colon = t.IndexOf(':');
+            var type = colon < 0 ? t : t[..colon];
+            var name = colon < 0 ? null : t[(colon + 1)..];
+            fields.Add(new Field(type switch
+            {
+                "b" => Kind.Byte, "h" => Kind.Int16, "i" => Kind.Int32, "q" => Kind.Int64, "f" => Kind.Single, "d" => Kind.Double,
+                "s" => Kind.Text, "o" => Kind.Record, "O" => Kind.RecordNoFlag, "r" => Kind.RawToRecord, "g" => Kind.GuidRecord,
+                _ => throw new FormatException($"'{t}' is not a field type this reader knows."),
+            }, name));
+        }
+        return fields;
+    }
+
+    /// <summary>The layouts that come with CSI ProMax, learnt from ETABS, SAP2000 and SAFE files.</summary>
+    public static RecordLayouts Shipped(string program)
+    {
+        // SAFE 20 and newer are built on the same platform as the newer ETABS, so a .fdb is read by the ETABS layouts
+        // until a real SAFE file has been checked (Ahmed 2026-12-04: "etabs sap and safe are almost the same"). Not
+        // proven on a SAFE file yet: a record those layouts do not know still stops the read with its name.
+        if (program.StartsWith("SAFE", StringComparison.OrdinalIgnoreCase)) program = "etabs"; // ETABS itself
+        var name = "layouts-" + program.ToLowerInvariant() + ".txt";
+        using var stream = typeof(RecordLayouts).Assembly.GetManifestResourceStream(name)
+            ?? throw new InvalidDataException($"No record layouts come with CSI ProMax for {program} files yet.");
+        using var reader = new StreamReader(stream, Encoding.UTF8);
+        return Parse(reader.ReadToEnd());
+    }
+}

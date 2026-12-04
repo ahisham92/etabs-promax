@@ -237,6 +237,7 @@ static class TesterBugTests
             {
                 ["src/CsiProMax.Assistant/Etabs/OfflineEtabs.cs"] = "the Modeler: it writes ETABS's files and says so",
                 ["src/CsiProMax.Assistant/Tools/ModelerTools.cs"] = "the Modeler's tools",
+                ["src/CsiProMax.Assistant/Tools/EtabsObjectTools.cs"] = "ETABS's own objects (links, curves, wall stacks, ...): the Modeler's tools for ETABS models only",
                 ["src/CsiProMax.Assistant/Field/EtabsFieldSteps.cs"] = "the field test's steps for ETABS",
                 ["src/CsiProMax.Assistant/Field/EtabsFunctionRoundTrip.cs"] = "the field test's ETABS function forms, read back from ETABS",
                 ["src/CsiProMax.Assistant/Panel/Agent/SystemPrompt.cs"] = "the shared prompt: ProgramPrompt.Reword puts it into the program's words (checked below)",
@@ -1280,6 +1281,148 @@ static class TesterBugTests
                 Check(File.ReadAllText(Path.Combine(root, "src", "CsiProMax.Assistant", file)).Contains("AgentSettings.Load().RunAfterChanges", StringComparison.Ordinal), file + " does not pass the setting to the prompt");
             Check(File.ReadAllText(Path.Combine(root, "src", "CsiProMax.Assistant", "Panel", "Bridge", "Approvals.cs")).Contains("OutputRoots, RunAfterChanges)", StringComparison.Ordinal), "the approvals do not take the setting");
         });
+        yield return ("Ahmed 2026-12-04: the Engine's own tools work on the open model; only the rows a tool changed go back, by the program's own tables, with no second window", () =>
+        {
+            // The program's editing text: field keys, then rows; a value with a comma or a quote is quoted.
+            var csv = LiveBridge.ParseCsv("Name,Notes\r\nA,\"x, \"\"y\"\"\"\r\nB,\r\n");
+            Equal("Name|Notes", string.Join("|", csv.Fields), "the fields of the editing text");
+            Equal("x, \"y\"", csv.Rows[0][1], "a quoted value");
+            Equal(2, csv.Rows.Count, "the rows of the editing text");
+            Equal("Name,Notes\nA,\"x, \"\"y\"\"\"\nB,\n", LiveBridge.WriteCsv(csv), "the editing text written back");
+            // SAP2000 26.3 gives 28.755000000000003 where CSI ProMax writes 28.755 (Ahmed's PILE 1200 MM, 2026-12-04).
+            Check(LiveBridge.SameValue("28.755000000000003", "28.755") && !LiveBridge.SameValue("28.755", "28.756") && LiveBridge.SameValue("Yes", "YES"), "numbers are not compared as numbers");
+
+            // CSI ProMax's rows before and after a tool: one row changed, one added, one removed.
+            static Dictionary<string, string> R(params string[] kv) => kv.Select(x => x.Split('=')).ToDictionary(x => x[0], x => x[1], StringComparer.OrdinalIgnoreCase);
+            var before = new Dictionary<string, List<Dictionary<string, string>>>
+            {
+                ["JOINT COORDINATES"] = [R("Joint=1", "XorR=1", "Z=28.755"), R("Joint=2", "XorR=40", "Z=20")],
+                ["LOAD CASE DEFINITIONS"] = [R("Case=DEAD", "Type=LinStatic")],
+                ["GROUPS 1 - DEFINITIONS"] = [R("GroupName=ALL", "Color=Red"), R("GroupName=OLD", "Color=Blue")],
+            };
+            var after = new Dictionary<string, List<Dictionary<string, string>>>
+            {
+                ["JOINT COORDINATES"] = [R("Joint=1", "XorR=1", "Z=29.255"), R("Joint=2", "XorR=40", "Z=20")],
+                ["LOAD CASE DEFINITIONS"] = [R("Case=DEAD", "Type=LinStatic")],
+                ["GROUPS 1 - DEFINITIONS"] = [R("GroupName=ALL", "Color=Red"), R("GroupName=NEW", "Color=Green")],
+            };
+            var changes = LiveBridge.Changes(before, after);
+            Equal("GROUPS 1 - DEFINITIONS,JOINT COORDINATES", string.Join(",", changes.Keys.OrderBy(k => k)), "the tables the tool changed (a table it did not touch is left out)");
+            var joint = changes["JOINT COORDINATES"].Single();
+            Check(joint.Before!["Z"] == "28.755" && joint.After!["Z"] == "29.255", "a moved joint is not one row changed");
+            Equal(2, changes["GROUPS 1 - DEFINITIONS"].Count, "a group removed and another added");
+
+            // The open model's table holds more than CSI ProMax's rows: a GUID, a field CSI ProMax does not carry, a row
+            // added by hand. Only the changed field is written; everything else stays as the program had it.
+            var open = LiveBridge.ParseCsv("Joint,CoordSys,XorR,Z,GUID\n1,GLOBAL,1,28.755000000000003,aaa\n2,GLOBAL,40,20,bbb\n9,GLOBAL,5,5,ccc\n");
+            var (moved, note, ignored) = LiveBridge.Apply(open, changes["JOINT COORDINATES"]);
+            Check(note is null && ignored.Count == 0, "a clean change is refused: " + note);
+            Equal("Joint,CoordSys,XorR,Z,GUID\n1,GLOBAL,1,29.255,aaa\n2,GLOBAL,40,20,bbb\n9,GLOBAL,5,5,ccc\n", LiveBridge.WriteCsv(moved!), "the joint moved in place, its GUID and the other rows kept");
+            var groups = LiveBridge.ParseCsv("GroupName,Selection,Color\nALL,Yes,Red\nOLD,Yes,Blue\n");
+            var (regrouped, _, _) = LiveBridge.Apply(groups, changes["GROUPS 1 - DEFINITIONS"]);
+            Equal("GroupName,Selection,Color\nALL,Yes,Red\nNEW,,Green\n", LiveBridge.WriteCsv(regrouped!), "a removed row taken out, a new one added with only its own fields (the program fills the rest)");
+            // A row the open model does not hold as CSI ProMax read it: nothing is guessed, nothing goes in.
+            var (none, whyNot, _) = LiveBridge.Apply(LiveBridge.ParseCsv("Joint,XorR,Z\n1,1,30\n"), changes["JOINT COORDINATES"]);
+            Check(none is null && whyNot is not null && whyNot.Contains("not in the open model", StringComparison.Ordinal), "a row the open model holds another way is changed anyway");
+            // A field the editing text does not have is one the program does not import (SAP2000 26.3 Combination
+            // Definitions' CaseType, GetAllFieldsInTable: not importable): left to the program, and said.
+            var combo = LiveBridge.Changes(new(), new() { ["COMBINATION DEFINITIONS"] = [R("ComboName=U1", "CaseType=Linear Static", "CaseName=DEAD", "ScaleFactor=1.4")] })["COMBINATION DEFINITIONS"];
+            var (combined, _, left) = LiveBridge.Apply(LiveBridge.ParseCsv("ComboName,ComboType,CaseName,ScaleFactor,GUID\nULT,Linear Add,DEAD,1.2,g\n"), combo);
+            Equal("CaseType", string.Join(",", left), "a field the program does not import");
+            Equal("ULT,Linear Add,DEAD,1.2,g|U1,,DEAD,1.4,", string.Join("|", combined!.Rows.Select(r => string.Join(",", r))), "the combination added under the program's own fields");
+
+            // The whole way in SAP2000 without the program: its tables read as its model, an Engine tool run, and only
+            // that tool's rows differ (on Ahmed's real SAP2000 26.3 model, 2026-12-04, CSI ProMax wrote back all 49,534
+            // rows of its 63 tables as SAP2000 gave them, field for field).
+            var tables = new Dictionary<string, LiveBridge.Csv>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["Load Pattern Definitions"] = LiveBridge.ParseCsv("LoadPat,DesignType,SelfWtMult,GUID\nDEAD,Dead,1,g1\n"),
+                ["Load Case Definitions"] = LiveBridge.ParseCsv("Case,Type,InitialCond,DesignType,RunCase,GUID\nDEAD,LinStatic,Zero,Dead,Yes,g2\n"),
+                ["Groups 1 - Definitions"] = LiveBridge.ParseCsv("GroupName,Selection,SectionCut,Color\nALL,Yes,Yes,Red\n"),
+                ["Joint Coordinates"] = LiveBridge.ParseCsv("Joint,CoordSys,CoordType,XorR,Y,T,Z,SpecialJt,GUID\n1,GLOBAL,Cartesian,0,0,,0,No,g3\n2,GLOBAL,Cartesian,0,0,,3,No,g4\n"),
+                ["Connectivity - Frame"] = LiveBridge.ParseCsv("Frame,JointI,JointJ,IsCurved,GUID\n1,1,2,No,g5\n"),
+            };
+            var info = new ModelInfo("m.sdb", "26.3.0", "KN", "m", "C", false);
+            var model = LiveBridge.ReadModel(CsiProgram.Sap2000, CsiProMax.Assistant.Sap2000.SapTablesText.Write(info, tables.Select(kv => (kv.Key, new TableData(kv.Value.Fields, kv.Value.Rows)))));
+            var engineModel = new OfflineEtabs(model, "");
+            var b = LiveBridge.TableRows(LiveBridge.Text(engineModel.ForSave));
+            LiveBridge.Engine.First(t => t.Name == "define_group").Run(System.Text.Json.JsonDocument.Parse("""{"name":"PILES"}""").RootElement, engineModel);
+            var sapChange = LiveBridge.Changes(b, LiveBridge.TableRows(LiveBridge.Text(engineModel.ForSave)));
+            Equal("GROUPS 1 - DEFINITIONS", string.Join(",", sapChange.Keys), "a new group changes more than the groups table");
+            var (withGroup, _, _) = LiveBridge.Apply(tables["Groups 1 - Definitions"], sapChange["GROUPS 1 - DEFINITIONS"]);
+            Equal("ALL|PILES", string.Join("|", withGroup!.Rows.Select(r => r[0])), "the new group is not the one row added");
+            Check(withGroup.Rows[0].SequenceEqual(tables["Groups 1 - Definitions"].Rows[0]), "the group the engineer had is touched");
+
+            // ETABS the same way, by ETABS 23.2's own table rows of the model (EtabsTableRows): a new material is only
+            // the material tables' rows; the rows the engineer had are kept as they were.
+            Check(LiveBridge.EtabsRows is not null, "ETABS has no table rows of the model, so its changes cannot go in");
+            var etabs = CsiProMax.Model.ModelEdit.New("Bridge");
+            etabs.Target = CsiProgram.Etabs.Key;
+            var etabsModel = new OfflineEtabs(LiveBridge.ReadModel(CsiProgram.Etabs, LiveBridge.Text(etabs)), "");
+            var noTables = new Dictionary<string, List<Dictionary<string, string>>>();
+            var eb = LiveBridge.EtabsRows!(etabsModel.ForSave, noTables);
+            LiveBridge.Engine.First(t => t.Name == "define_material").Run(System.Text.Json.JsonDocument.Parse("""{"name":"C50","fc":50000,"elastic_modulus":33000000}""").RootElement, etabsModel);
+            var etabsChange = LiveBridge.Changes(eb, LiveBridge.EtabsRows!(etabsModel.ForSave, noTables));
+            Check(etabsChange.Count > 0 && etabsChange.Keys.All(k => k.StartsWith("Material Properties", StringComparison.OrdinalIgnoreCase)), "a new material in ETABS changes other tables: " + string.Join(", ", etabsChange.Keys));
+            Check(etabsChange.Values.SelectMany(c => c).All(c => c.Before is null && c.After!["Material"] == "C50"), "a new material in ETABS changes a row the engineer had");
+
+            // All of an ETABS change goes in, or none of it: what ETABS's table rows do not carry is named and nothing goes in
+            // (on Ahmed's real A36-Part4 and P0155 .e2k, 2026-12-04: a new material is carried whole; a new load pattern's
+            // load case, a group, a release and a moved column are not yet, and are refused before anything is saved).
+            var e0 = "$ MATERIAL PROPERTIES\n  MATERIAL \"C30\"  TYPE \"Concrete\"  WEIGHTPERVOLUME 25\n  MATERIAL \"C30\"  FC 30000\n$ LOAD PATTERNS\n  LOADPATTERN \"DL\"  TYPE  \"Dead\"  SELFWEIGHT  1\n";
+            Equal(0, CsiProMax.CsiTables.EtabsTableCover.Uncarried(e0, e0.Replace("FC 30000", "FC 40000"), null).Count, "a changed concrete strength is not carried");
+            Equal(0, CsiProMax.CsiTables.EtabsTableCover.Uncarried(e0, e0 + "  MATERIAL \"C50\"  TYPE \"Concrete\"  WEIGHTPERVOLUME 25\n  MATERIAL \"C50\"  FC 50000\n", null).Count, "a new material is not carried");
+            var group = CsiProMax.CsiTables.EtabsTableCover.Uncarried(e0, e0 + "$ GROUPS\n  GROUP \"G1\"\n", null);
+            Check(group.Count == 1 && group[0].Contains("GROUPS", StringComparison.OrdinalIgnoreCase), "a new group (not carried) goes in half: " + string.Join("; ", group));
+            var steel = CsiProMax.CsiTables.EtabsTableCover.Uncarried(e0, e0.Replace("FC 30000", "FC 30000  STRAINATFC 0.002"), null);
+            Check(steel.Any(w => w.Contains("STRAINATFC", StringComparison.Ordinal)), "a material keyword the rows do not write goes unnoticed");
+            var assign = "$ LINE ASSIGNS\n  LINEASSIGN  \"B1\"  \"L1\"  SECTION \"B300\"\n";
+            Check(CsiProMax.CsiTables.EtabsTableCover.Uncarried(assign, assign.Replace("B300", "B400"), null).Any(w => w.Contains("not found in the open model", StringComparison.Ordinal)), "a frame ETABS's tables cannot name is changed anyway");
+            var source2 = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Assistant", "Tools", "LiveBridge.cs"));
+            Check(source2.IndexOf("EtabsTableCover.Uncarried", StringComparison.Ordinal) is var u and > 0 && u < source2.IndexOf("return With(answer, PutChange(live, open, before, after));", StringComparison.Ordinal), "ETABS's change is put in before what it cannot carry is checked");
+
+            // No second program and no import of a text file: the change goes into the window that is open.
+            var source = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Assistant", "Tools", "LiveBridge.cs"));
+            Check(!source.Contains("ScratchProgram", StringComparison.Ordinal) && !source.Contains("OpenFile(", StringComparison.Ordinal), "the link opens a second program window or imports a text file (Ahmed 2026-12-04: no extra licence, no loss)");
+            Check(source.Contains("live.Save();", StringComparison.Ordinal) && source.Contains("PutTables(live, tables);", StringComparison.Ordinal) && source.Contains("ReadTables(live, tables.Keys)", StringComparison.Ordinal), "the change is not saved first, put in, and read back");
+            // In ETABS: the Engine's Define, Edit and Assign tools, not its file tools, never in place of ETABS's own tool.
+            var taken = new HashSet<string>(ProgramTools.Chat(CsiProgram.Etabs).Select(t => t.Name), StringComparer.Ordinal);
+            var bridged = LiveBridge.For(CsiProgram.Etabs, LiveBridge.Engine, taken);
+            // Without ETABS's table rows of the model, ETABS would get the Engine's reading tools only (a change could only refuse).
+            Check(LiveBridge.EtabsRows is not null || bridged.All(t => t.Ask == Ask.Never) && bridged.Any(t => t.Name == "model_definitions"), "ETABS is given Engine tools that can only refuse");
+            var saved = LiveBridge.EtabsRows;
+            LiveBridge.EtabsRows = (_, _) => new();
+            try { bridged = LiveBridge.For(CsiProgram.Etabs, LiveBridge.Engine, taken); }
+            finally { LiveBridge.EtabsRows = saved; }
+            Check(bridged.Any(t => t.Name == "define_load_case") && bridged.Any(t => t.Name == "replicate_objects") && bridged.Any(t => t.Name == "assign_frame_data"), "the Engine's Define, Edit and Assign tools are not given in ETABS");
+            Check(!bridged.Any(t => t.Name is "new_model" or "open_model_file" or "save_model_as" or "set_display_units"), "the Engine's file tools are given in ETABS");
+            Check(!bridged.Any(t => taken.Contains(t.Name)), "a bridged tool takes the place of ETABS's own tool of that name");
+            Check(LiveBridge.Saves("define_load_case") && !LiveBridge.Saves("model_definitions"), "a change is not asked as a save, or a read is");
+            Check(CsiProMax.Tools.OutputPaths.AlwaysAskReason("define_load_case", new Dictionary<string, System.Text.Json.JsonElement>()) is { } why && why.Contains("If you say no", StringComparison.Ordinal), "a bridged change does not ask before it saves");
+            // SAP2000 and SAFE as well (Ahmed 2026-12-04: "anything I ask for etabs should be for sap and safe as well").
+            foreach (var program in new[] { CsiProgram.Sap2000, CsiProgram.Safe })
+            {
+                var own = new HashSet<string>(ProgramTools.Chat(program).Select(t => t.Name), StringComparer.Ordinal);
+                var theirs = LiveBridge.For(program, LiveBridge.Engine, own);
+                Check(theirs.Any(t => t.Name == "define_load_case") && !theirs.Any(t => own.Contains(t.Name)), $"{program.Name}: the Engine's tools are not given, or take the place of its own");
+            }
+            foreach (var (program, ext) in new[] { (CsiProgram.Etabs, ".e2k"), (CsiProgram.Sap2000, ".s2k"), (CsiProgram.Safe, ".f2k") })
+            {
+                Equal(ext, LiveBridge.Extension(program), program.Name + "'s text file");
+                var m = CsiProMax.Model.ModelEdit.New("Bridge");
+                m.Target = program.Key;
+                var back = LiveBridge.ReadModel(program, LiveBridge.Text(m));
+                Equal(program.Key, back.Target, program.Name + ": the model read back is not for the program");
+                // The link writes the model before and after the change from the one model it read: that text must be the same
+                // each time it is written, or a change would carry more than the tool did.
+                Check(LiveBridge.Same(LiveBridge.Text(back), LiveBridge.Text(back)), program.Name + ": CSI ProMax's text of one model differs between two writes");
+                Check(back.Stories.Count >= 1, program.Name + ": no story read back from the program's text");
+            }
+            Check(LiveBridge.Same("File written by CSI ProMax Modeler on 2026-12-04 08:06: x\nTABLE: A\n", "File written by CSI ProMax Modeler on 2026-12-04 08:07: x\nTABLE: A\n"), "two writes a minute apart read as a change");
+            Check(!LiveBridge.Same("TABLE: A\nB=1\n", "TABLE: A\nB=2\n"), "a change reads as the same model");
+            var defs = bridged.First(t => t.Name == "model_definitions");
+            Check(defs.Run(System.Text.Json.JsonDocument.Parse("{}").RootElement, new OfflineEtabs()) is not null, "in the Engine the bridged tool does not run as the Engine's own");
+        });
         yield return ("edit_table asks before it saves the model, each time and at every approval level", () =>
         {
             // Ahmed, 2026-11-25, on whether a table edit may save his model first: "Ask me before each save".
@@ -1540,6 +1683,70 @@ static class TesterBugTests
             finally
             {
                 ReferenceData.Items.Clear(); ReferenceData.Items.AddRange(items);
+                Directory.Delete(root, true);
+            }
+        });
+
+        // Ahmed 2026-12-04: each colleague's run brings the program's own model file of each installed version, with
+        // its text and tables exports, for CSI ProMax's own .EDB/.SDB/.FDB reader and writer.
+        yield return ("field test: the program's own model file of the scratch model is kept per program version, read by our reader, and zipped first", () =>
+        {
+            var root = Path.Combine(Path.GetTempPath(), "cpm-samples-" + Guid.NewGuid().ToString("N"));
+            var work = Path.Combine(root, "work");
+            Directory.CreateDirectory(work);
+            var types = ProgramFileSamples.FileTypes;
+            try
+            {
+                Equal("SAP2000-26.0.0", Path.GetFileName(ProgramFileSamples.FolderFor(work, CsiProgram.Sap2000, "26.0.0")), "the folder of a version");
+                Equal(Path.Combine(work, "program-files"), Path.GetDirectoryName(ProgramFileSamples.FolderFor(work, CsiProgram.Safe, "22.0.0")), "the folder of the samples");
+                Equal("SAFE-22.1.0 build 7_x", Path.GetFileName(ProgramFileSamples.FolderFor(work, CsiProgram.Safe, " 22.1.0 build 7/x ")), "a version with a slash");
+                Equal("SAFE-unknown version", Path.GetFileName(ProgramFileSamples.FolderFor(work, CsiProgram.Safe, "")), "no version");
+
+                ProgramFileSamples.FileTypes = _ => [("TextFile", 1), ("DBTablesText", 2), ("DBTablesAccess", 3), ("DBTablesExcel", 4)];
+                var api = new SampleApi();
+                var link = new SafeMemory(new MemoryEtabs(), api, CsiProgram.Safe);
+                var model = Path.Combine(work, "cpm-field-test-ab12.fdb");
+                var gather = new ReferenceData.Gather(CsiProgram.Safe, link, Path.Combine(work, ReferenceData.FolderName, "SAFE"), model);
+                Equal(work, gather.WorkFolder, "the work folder of an item");
+                var line = ProgramFileSamples.Gather(gather);
+                var folder = Path.Combine(work, "program-files", "SAFE-22.0.0");
+                Check(api.Saved.SequenceEqual([model]), "only the scratch model is saved, under its own name: " + string.Join(", ", api.Saved));
+                foreach (var name in new[] { "cpm-field-test-ab12.fdb", "cpm-field-test-ab12.$fk", "cpm-field-test-ab12.f2k", "cpm-field-test-ab12 tables.txt", "about.md" })
+                    Check(File.Exists(Path.Combine(folder, name)), name + " is not kept: " + line);
+                Check(!api.Exported.Contains(3) && !api.Exported.Contains(4) && api.Exported.Contains(1) && api.Exported.Contains(2), "an Access or Excel export, or no text and tables export: " + string.Join(", ", api.Exported));
+                Check(line.Contains("SAFE 22.0.0") && line.Contains("header \"SAFE\" / \"22.01\" / \"22.0.0\"") && line.Contains("the same model data"), "the line does not name the version and the header: " + line);
+                Check(line.Contains("none opened yet"), "the place for converted files is not said: " + line);
+                Check(File.ReadAllText(Path.Combine(work, "program-files", ProgramFileSamples.ListName)).Contains("SAFE 22.0.0"), "the list of versions");
+
+                // A file our reader does not know is a needed thing, said in the line, never a throw.
+                api.Broken = true;
+                var sap = new ReferenceData.Gather(CsiProgram.Sap2000, new SafeMemory(new MemoryEtabs(), api, CsiProgram.Sap2000), Path.Combine(work, ReferenceData.FolderName, "SAP2000"), Path.Combine(work, "cpm-field-test-cd34.sdb"));
+                var refused = ProgramFileSamples.Gather(sap);
+                Check(refused.Contains("reader refused it") && File.Exists(Path.Combine(work, "program-files", "SAP2000-22.0.0", "cpm-field-test-cd34.sdb")), "a file the reader refuses: " + refused);
+
+                // Never a model that is not the test's own.
+                var saves = api.Saved.Count;
+                var engineer = ProgramFileSamples.Gather(new ReferenceData.Gather(CsiProgram.Safe, link, Path.Combine(work, ReferenceData.FolderName, "SAFE"), Path.Combine(root, "Tower B.fdb")));
+                Check(engineer.StartsWith("not saved", StringComparison.Ordinal) && api.Saved.Count == saves, "another model was saved: " + engineer);
+
+                // The zip takes the samples, before anything else of the work folder.
+                File.WriteAllText(Path.Combine(work, "a first file.md"), "x");
+                var zip = FieldTest.Pack(Path.Combine(root, "Field test SAFE 2026-12-04 1000.md"), "# report", work);
+                using (var sent = System.IO.Compression.ZipFile.OpenRead(zip!))
+                {
+                    var files = sent.Entries.Select(x => x.FullName).Where(n => n.StartsWith("files/", StringComparison.Ordinal)).ToList();
+                    Check(files.Contains("files/program-files/SAFE-22.0.0/cpm-field-test-ab12.fdb") && files.Contains("files/program-files/SAFE-22.0.0/cpm-field-test-ab12.f2k") && files.Contains("files/program-files/versions.md"), "the samples are not in the zip: " + string.Join(", ", files));
+                    Check(files.TakeWhile(n => n.StartsWith("files/program-files/", StringComparison.Ordinal)).Count() == files.Count(n => n.StartsWith("files/program-files/", StringComparison.Ordinal)), "the samples are not zipped first: " + string.Join(", ", files));
+                }
+
+                // The full test gathers them for each program, right after the program's own text copy.
+                var items = ReferenceData.Items.Select(i => i.Name).ToList();
+                var at = ReferenceData.Items.FindIndex(i => i.Run == ProgramFileSamples.Gather);
+                Check(at > 0 && items[at - 1] == "the program's own text copy of the scratch model" && ReferenceData.Items[at].For is null, "the samples are not gathered after the text copy, for every program");
+            }
+            finally
+            {
+                ProgramFileSamples.FileTypes = types;
                 Directory.Delete(root, true);
             }
         });
@@ -2237,5 +2444,37 @@ sealed class Served(Func<string, byte[]?> files) : HttpMessageHandler
     {
         var bytes = files(request.RequestUri!.ToString());
         return Task.FromResult(bytes is null ? new HttpResponseMessage(System.Net.HttpStatusCode.NotFound) : new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) });
+    }
+}
+
+/// <summary>The two file calls of a program's API the program-file samples make: Save writes a small model file in the
+/// layout the programs write (and the text copy beside it), ExportFile writes a text file; both are noted.</summary>
+public sealed class SampleApi
+{
+    public List<string> Saved { get; } = [];
+    public List<int> Exported { get; } = [];
+    public bool Broken { get; set; }
+    public FileCalls File => new(this);
+
+    public sealed class FileCalls(SampleApi owner)
+    {
+        public int Save(string path)
+        {
+            owner.Saved.Add(path);
+            if (owner.Broken) { System.IO.File.WriteAllBytes(path, System.Text.Encoding.ASCII.GetBytes("not a model file at all, only some text that is long enough")); return 0; }
+            var data = new MemoryStream();
+            foreach (var t in new[] { "SAFE", "22.01", "22.0.0" }) { data.WriteByte(16); data.Write(System.Text.Encoding.ASCII.GetBytes(t.PadRight(16))); }
+            data.Write([1, 2, 3, 4, 5]);
+            new CsiProMax.ProgramFiles.ProgramFile { Program = "SAFE", Version = "22.01", Version2 = "22.0.0", Data = data.ToArray() }.Write(path);
+            System.IO.File.WriteAllText(Path.ChangeExtension(path, ".$fk"), "TABLE: \"PROGRAM CONTROL\"");
+            return 0;
+        }
+
+        public int ExportFile(string path, int type)
+        {
+            owner.Exported.Add(type);
+            System.IO.File.WriteAllText(path, "TABLE: \"PROGRAM CONTROL\" type " + type);
+            return 0;
+        }
     }
 }

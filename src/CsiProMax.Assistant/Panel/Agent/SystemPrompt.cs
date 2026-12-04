@@ -72,7 +72,9 @@ internal static class SystemPrompt
           add_area_section), releases (set_releases), diaphragms (assign_diaphragm), piers and spandrels
           (assign_pier_spandrel), groups (assign_group), mass source (set_mass_source), the modal case (set_modal_case),
           seismic and wind loads (add_seismic_load, add_wind_load, set_lateral_load), response spectra
-          (add_response_spectrum, define_function), cases to run (set_run_cases), and any of ETABS's own editable
+          (add_response_spectrum, define_function), cases to run (set_run_cases), the Engine's own Define, Assign and Edit
+          tools where listed (define_load_case, define_grids, assign_frame_data, replicate_objects and the rest: here they read the
+          open model and put back only the rows they changed), and any of ETABS's own editable
           tables (edit_table: grids, load cases, design preferences and the rest, found with list_tables). Only for what
           none of them covers, write C# for run_etabs_query_code (read-only) or run_etabs_code (changes) against
           ETABS's API (the variable sap is ETABS's cSapModel): keep snippets short, return counts and names, and fix

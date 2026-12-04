@@ -72,6 +72,31 @@ public static class Drawing
             .Concat(CsiProMax.Model.SlabDefs.SlabRebars(m2).Select(b => (JsonNode)new JsonArray(b.Name, new JsonArray(new JsonArray(R(b.From[0]), R(b.From[1]), R(StripZ(m2, b.Story))), new JsonArray(R(b.To[0]), R(b.To[1]), R(StripZ(m2, b.Story)))),
                 "rebar", R(b.WidthLeft), R(b.WidthRight)))).ToList() : null : null);
         if (slabLines is { Count: > 0 }) model["slab_lines"] = new JsonArray(slabLines.ToArray());
+        // ETABS's other objects, from the Engine's own model: link objects [name, property, [x, y, z], [x, y, z]]; curved
+        // beams and floor edges [object, "line" | "area", edge, [[x, y, z], ...]] along the curve; reference points
+        // [x, y], planes [label, z]; dimension lines [x1, y1, x2, y2, drawn x1, y1, x2, y2]; developed elevations [name, [[x, y], ...]];
+        // user meshes [object, [[x, y, z], ...], [[n1, n2, n3, n4], ...]] (point numbers from 1), for the views' Shell User Mesh.
+        if (e is OfflineEtabs oe)
+        {
+            var mo = oe.Model;
+            var links = Try(() => CsiProMax.Model.EtabsObjects.Links(mo).Select(k => (k, ends: CsiProMax.Model.EtabsObjects.Ends(mo, k))).Where(x => x.ends is not null).ToList());
+            if (links is { Count: > 0 })
+                model["links"] = new JsonArray(links.Select(x => (JsonNode)new JsonArray(x.k.Label, x.k.Property ?? "", P3(x.ends!.Value.I), P3(x.ends.Value.J), R(x.k.Angle))).ToArray());
+            if (mo.Curves is { Count: > 0 } curves)
+                model["curves"] = new JsonArray(curves.Select(c => (JsonNode)new JsonArray(c.Label + "@" + c.Story, c.Kind, c.Edge, c.Type,
+                    new JsonArray(CsiProMax.Model.EtabsObjects.Polyline(c).Select(P3).ToArray()))).ToArray());
+            if (mo.ReferencePoints is { Count: > 0 } rp)
+                model["ref_points"] = new JsonArray(rp.Select(r => (JsonNode)new JsonArray(R(r.X), R(r.Y), r.Visible)).ToArray());
+            if (mo.ReferencePlanes is { Count: > 0 } rq)
+                model["ref_planes"] = new JsonArray(rq.Select(r => (JsonNode)new JsonArray(r.Label, R(r.Z), r.Visible)).ToArray());
+            if (mo.DimensionLines?.Where(d => d.DefaultSystem is null).ToList() is { Count: > 0 } dl)
+                model["dim_lines"] = new JsonArray(dl.Select(d => (JsonNode)new JsonArray(R(d.X1), R(d.Y1), R(d.X2), R(d.Y2), R(d.DrawX1), R(d.DrawY1), R(d.DrawX2), R(d.DrawY2))).ToArray());
+            if (mo.DevelopedElevations is { Count: > 0 } de)
+                model["dev_elevations"] = new JsonArray(de.Select(x => (JsonNode)new JsonArray(x.Name, new JsonArray(x.Points.Select(p => (JsonNode)new JsonArray(R(p[0]), R(p[1]))).ToArray()))).ToArray());
+            if (mo.UserMeshes is { Count: > 0 } um)
+                model["user_mesh"] = new JsonArray(um.Select(u => (JsonNode)new JsonArray(u.Label + "@" + u.Story, new JsonArray(u.Points.Select(P3).ToArray()),
+                    new JsonArray(u.Quads.Select(q => (JsonNode)new JsonArray(q.Select(v => (JsonNode)v).ToArray())).ToArray()))).ToArray());
+        }
         // What the Set Display Options form shows on each object (releases, local axes, modifiers, offsets, hinges,
         // springs, diaphragms, pier and spandrel labels), and which areas are openings or ramps.
         var assign = Try(() => e is OfflineEtabs o3 ? Assignments(o3.Model) : null);
@@ -192,6 +217,7 @@ public static class Drawing
     }
 
     private static double R(double v) => Math.Round(v, 5);
+    private static JsonNode P3(double[] p) => new JsonArray(R(p[0]), R(p[1]), R(p[2]));
 
     private static T? Try<T>(Func<T> read) where T : class
     {

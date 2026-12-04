@@ -29,6 +29,11 @@ public static class ModelEdit
 
     /// <summary>The concrete ETABS's default model comes with.</summary>
     public const string DefaultConcrete = "C30/37";
+
+    /// <summary>The concrete a tool takes when none is named: ETABS's default one when the model has it, else the model's
+    /// own first concrete (a model read from SAP2000 or SAFE has only the file's materials, the audit of 2026-12-04).</summary>
+    public static string ConcreteOf(StructuralModel m) =>
+        m.Materials.Exists(x => x.Name == DefaultConcrete) ? DefaultConcrete : m.Materials.Find(x => x.IsConcrete)?.Name ?? DefaultConcrete;
     private const string DefaultRebar = "DefaultRebar_500";
 
     public static Story AddStory(this StructuralModel m, string name, double height)
@@ -200,6 +205,14 @@ public static class ModelEdit
         var i = m.PointAt(x1, y1).Name; var j = m.PointAt(x2, y2).Name;
         if (i == j) throw new ArgumentException("A wall needs two different ends.");
         return m.AssignArea(AreaKind.Wall, [i, j, j, i], [1, 1, 0, 0], "W", story, section, null);
+    }
+
+    /// <summary>A wall panel on its corner points as named, each so many stories below the story (0 or 1), as a wall
+    /// stack's panels are (a corner may sit below its level by the point's own <see cref="PlanPoint.Below"/>).</summary>
+    public static AreaAssign AddWallPanel(this StructuralModel m, List<string> points, List<int> storiesBelow, string story, string section)
+    {
+        m.RequireStory(story, storiesBelow.Max());
+        return m.AssignArea(AreaKind.Wall, points, storiesBelow, "W", story, section, null);
     }
 
     /// <summary>

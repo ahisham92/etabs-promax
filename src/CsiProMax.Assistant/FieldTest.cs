@@ -621,7 +621,7 @@ public static class FieldTest
             if (finished && o.StartScratch.Method.DeclaringType == typeof(ScratchProgram)) {
                 // Every run checks that its results came back whole (Ahmed 2026-11-27), only while the field test runs.
                 EngineRun.CheckLoss = true;
-                try { EngineRunStep(ctx, program); if (!o.Modelling) PackSpeedField.Large(ctx, program); RealModelField.Run(ctx, program); }
+                try { EngineRunStep(ctx, program); if (!o.Modelling) PackSpeedField.Large(ctx, program); RealModelField.Run(ctx, program); VersionPickerField.Run(ctx, program, file); }
                 finally { EngineRun.CheckLoss = false; }
             }
         }
@@ -1208,7 +1208,11 @@ public static class FieldTest
             using (var writer = new StreamWriter(archive.CreateEntry(Path.GetFileName(reportFile)).Open(), new UTF8Encoding(false))) writer.Write(report);
             long total = 0;
             if (!Directory.Exists(work)) return zip;
-            foreach (var path in Directory.EnumerateFiles(work, "*", SearchOption.AllDirectories).OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
+            // The program's own model files first (Ahmed 2026-12-04, for CSI ProMax's own file reader): small, and the
+            // one thing of a run that cannot be made again without that colleague's program version.
+            foreach (var path in Directory.EnumerateFiles(work, "*", SearchOption.AllDirectories)
+                         .OrderBy(p => Path.GetRelativePath(work, p).Replace('\\', '/').StartsWith(ProgramFileSamples.FolderName + "/", StringComparison.OrdinalIgnoreCase) ? 0 : 1)
+                         .ThenBy(p => p, StringComparer.OrdinalIgnoreCase))
             {
                 var inside = Path.GetRelativePath(work, path).Replace('\\', '/');
                 if (inside.StartsWith("Bugs/", StringComparison.OrdinalIgnoreCase) || !Small.Contains(Path.GetExtension(path))) continue;

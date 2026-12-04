@@ -222,6 +222,25 @@ public static class SafeFieldSteps
         ctx.Tool("query_objects", """{"kind":"floor","limit":3}""", a => FieldContext.Expect(Int(a["count"]) == link.Areas().Count(x => x.Kind == "floor"), $"the count of floors is {a["count"]}"), "tool query_objects, the floors");
         ctx.Tool("list_tables", "{}", a => FieldContext.Expect(Int(a["count"]) >= 3, $"SAFE's tables with data were expected: {a["count"]}"));
         ctx.Step("SAFE's tables, by the names SAFE gives them", () => tables.Select(t => $"{t.Name}{(t.Empty ? " (empty)" : "")}").Take(400).ToList());
+        // SAFE's own rows, all fields, of every table with data: what SAFE itself writes for each thing the Engine's .f2k
+        // carries, so a SAFE tester's report is enough to match the .f2k to SAFE field by field (Ahmed 2026-12-04: SAFE is
+        // not on his PC, so the test brings back whatever is needed to match it).
+        // First the edits whose SAFE rows the .f2k still has no real copy of: a temperature load on a beam and on a slab.
+        // Each is tried and its answer kept: a refusal is information here, not a failure of the test.
+        object Try(string tool, string json) { try { return ctx.Call(tool, json); } catch (Exception ex) when (ex is not OutOfMemoryException) { return "refused: " + ex.Message; } }
+        if (link.Frames().FirstOrDefault(f => f.Kind == "beam") is { } heated)
+            ctx.Step("a temperature load on a beam, for SAFE's own rows below", () => Try("assign_object_loads", $$$"""{"kind":"frame_temperature","pattern":"CPM-TEST","objects":[{{{Q(heated.Name)}}}],"values":{"temperature":20}}"""));
+        if (slabs.Count > 0)
+            ctx.Step("a temperature load on a slab, for SAFE's own rows below", () => Try("assign_object_loads", $$$"""{"kind":"shell_temperature","pattern":"CPM-TEST","objects":{{{List(slabs)}}},"values":{"temperature":15}}"""));
+        ctx.Step("a nonlinear static case, for SAFE's own rows below", () => Try("define_load_case", """{"name":"CPM-TEST-NL","type":"Nonlinear Static","loads":[{"pattern":"CPM-TEST","factor":1.2}],"geometric":"P-Delta"}"""));
+        ctx.Step("SAFE's own rows of every table with data, every field (to match the .f2k to SAFE)", () =>
+        {
+            var rows = new JsonObject();
+            foreach (var t in link.Tables().Where(t => !t.Empty).Take(200))
+                try { rows[t.Name] = ctx.Call("read_table", $$"""{"table":{{Q(t.Key)}},"limit":4}""").DeepClone(); }
+                catch (Exception ex) when (ex is not OutOfMemoryException) { rows[t.Name] = "not read: " + ex.Message; }
+            return rows;
+        });
         if (tables.FirstOrDefault(t => !t.Empty) is { } table)
             ctx.Tool("read_table", $$"""{"table":{{Q(table.Key)}},"limit":3}""", a => FieldContext.Expect(a["fields"] is JsonArray { Count: > 0 }, "the table has no fields"), $"tool read_table {table.Name}");
         else ctx.Fail("tool read_table", "SAFE listed no table with data");
