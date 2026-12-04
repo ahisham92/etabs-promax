@@ -10,6 +10,10 @@ const string Help = """
             A regular concrete frame building (kN, m), ready to import into ETABS.
       cpm convert <in> <out>     Between ETABS text files (.e2k, .$et) and CSI ProMax models (.cpme, .cpms, .cpmf), either way, or to SAP2000 (.s2k).
       cpm info <file>            What is in a model.
+      cpm file-info <file>       A program's own model file (.edb, .sdb, .fdb) read without the program: its header,
+                                 sections and the kinds of record in it, with each kind's format number.
+      cpm file-repack <in> <out> Read a program's own model file and write it again, nothing changed (proves the reader
+                                 keeps every byte of the model; the program opens the copy as the original).
       cpm check <file>           Completeness and connectivity checks. Exit code 1 when there are errors.
       cpm quantities <file>      Lengths, areas and concrete volumes by section.
       cpm instabilities <file> [--program etabs|sap2000|safe]
@@ -57,6 +61,31 @@ try
             foreach (var n in report.Notes) Console.WriteLine("note: " + n);
             Console.WriteLine($"{report.Errors} error(s), {report.Warnings} warning(s); {report.Joints} joints, {report.Frames} frames, {report.Shells} areas, stiffness check {(report.StiffnessRan ? $"made ({report.Equations} equations)" : "not made")}.");
             return report.Errors > 0 ? 1 : 0;
+        }
+        case "file-info":
+        {
+            var path = Positional(1, "the program's model file to read");
+            var file = CsiProMax.ProgramFiles.ProgramFile.Read(path);
+            Console.WriteLine($"{file.Program}  {file.Version}  {file.Version2}  |  picture {(file.Picture is null ? "none" : file.Picture.Length + " bytes")}  |  model data {file.Data.Length:N0} bytes ({new FileInfo(path).Length:N0} packed)");
+            if (file.Sections is not null)
+                for (var i = 0; i < file.Sections.Length; i++)
+                    Console.WriteLine($"  section {i + 1,2}  at {file.Sections[i],12:N0}  {file.Section(i).Length,12:N0} bytes");
+            var kinds = CsiProMax.ProgramFiles.RecordScan.Kinds(file.Data);
+            Console.WriteLine($"{kinds.Count} kinds of record:");
+            foreach (var k in kinds) Console.WriteLine($"  {k.Class,-48} format {k.Format,3}  x{k.Count:N0}");
+            return 0;
+        }
+        case "file-repack":
+        {
+            var input = Positional(1, "the program's model file to read");
+            var output = Positional(2, "the file to write");
+            var file = CsiProMax.ProgramFiles.ProgramFile.Read(input);
+            var bytes = file.Write();
+            if (!CsiProMax.ProgramFiles.ProgramFile.Read(bytes).Data.AsSpan().SequenceEqual(file.Data))
+                throw new UserError("The file written back does not hold the same model data; nothing was written.");
+            File.WriteAllBytes(output, bytes);
+            Console.WriteLine($"Wrote {output}: {file.Program} {file.Version} {file.Version2}, model data {file.Data.Length:N0} bytes, the same as {Path.GetFileName(input)}{(bytes.AsSpan().SequenceEqual(File.ReadAllBytes(input)) ? " (the same file, byte for byte)" : "")}.");
+            return 0;
         }
         case "info":
         {
