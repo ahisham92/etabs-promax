@@ -712,6 +712,54 @@ static class EdbEditsTests
             Refused(() => new EdbEdits(back).SetWallCreepRebarRatio("1", 0.004), "a floor", "a creep ratio on a floor");
         });
 
+        yield return ("EDB edits (series 3): a column added by coordinates, beside a column like it", () =>
+        {
+            var m = Open(Model());
+            // A column at plan point 7 (18, 0) m from Story1 to Story2: joints 8 and 9, frame 8, column bay C1.
+            var point = Rec("PointName", 1);
+            Txt(point.Items![0], G()); Txt(point.Items[1], "7"); Dbl(point.Field("X")!, 18000);
+            List(m, 3, 0).Add(point);
+            var bay = Rec("LineBay", 1);
+            Txt(bay.Items![0], G()); Txt(bay.Items[1], "C1"); bay.Items[4].Number = 7; bay.Items[5].Number = 7; bay.Items[6].Number = 1;
+            bay.Items[9] = Curve(0, 0, 0, 0, 0, 0);
+            (m.Section(3).Items![1].Items ??= []).Add(bay);
+            List(m, 4, 0).Add(Joint("8", 7, 2, 18000, 0, 3000, [(2, 8)], false));
+            List(m, 4, 0).Add(Joint("9", 7, 1, 18000, 0, 6000, [(2, 8)], false));
+            var column = Frame("8", 1, 1, 2, 1, false);
+            var f = column.Items!;
+            f[3].Number = 1; f[5].Items = Ints(Kind.Int32, 8, 9); f[7].Number = 1; Dbl(f[20], 3000);
+            f[6] = Curve(18000, 0, 3000, 18000, 0, 6000);
+            f[6].Items![8].Items = Doubles(0, 0, 0); f[6].Items[9].Items = Doubles(0, 0, 0);
+            f[127].Items = Ints(Kind.Byte, 0);
+            var inner = new Value { Kind = Kind.GuidRecord, Class = "2463542F-1FE4-4951-8C01-C19FC9D5E2B5", Format = 3, Items = Fields(Layouts.Of("G_2463542F_1FE4_4951_8C01_C19FC9D5E2B5", 3, Version)!) };
+            inner.Items![^1] = new Value { Kind = Kind.GuidRecord, Class = RecordReader.NothingObject };
+            Dbl(inner.Items[33], 27.3); inner.Items[74].Number = 2;
+            var outer = new Value { Kind = Kind.GuidRecord, Class = "F515121A-D220-4BC6-8782-0080413075A1", Format = 1, Items = Fields(Layouts.Of("G_F515121A_D220_4BC6_8782_0080413075A1", 1, Version)!) };
+            outer.Items![3] = inner;
+            var mesh = Rec("S_FrameAutoMesh", 1);
+            mesh.Items![11] = outer;
+            f[150] = new Value { Kind = Kind.Record, Name = f[150].Name, Class = mesh.Class, Format = mesh.Format, Items = mesh.Items };
+            List(m, 4, 1).Add(column);
+            var back = Open(m.Write());
+
+            var name = new EdbEdits(back).AddColumn(18000, 6000, 3000, 6000, "COL400");
+            var again = Open(back.Write());
+            var points = List(again, 3, 0);
+            Check(name == "9" && points.Count == 8 && points[7].Items![1].Text == "8" && points[7].Field("Y")!.Double == 6000 && points[7].Field("Selected")!.Number == 1, "frame 9 at a new plan point 8, selected");
+            var bays = List(again, 3, 1);
+            Check(bays.Count == 2 && bays[1].Items![1].Text == "C2" && bays[1].Items[4].Number == 8 && bays[1].Items[5].Number == 8 && bays[1].Field("Selected")!.Number == 1, "column bay C2 at point 8");
+            var joints = List(again, 4, 0);
+            Check(joints.Count == 11 && joints[9].Items![0].Text == "10" && joints[9].Items[2].Number == 2 && joints[10].Items![0].Text == "11" && joints[10].Items[2].Number == 1, "joints 10 on Story1 and 11 on Story2");
+            Check(Connected(joints[9]) == ("2", "9") && Connected(joints[10]) == ("2", "9") && joints[10].Items[9].Double == 6000, "both joints list frame 9");
+            var added = List(again, 4, 1)[^1].Items!;
+            Check(added[2].Number == 2 && added[3].Number == 1 && Numbers(added[5]) == "10 11" && added[20].Double == 3000 && added[21].Number == 1, "bay 2, Story2, joints 10 and 11, 3 m, COL400");
+            Check(added[6].Items![8].Items![0].Double == 1 && added[6].Items[9].Items![1].Double == 1 && added[127].Items![0].Number == 1, "the curve's end flags and field 127");
+            var addedMesh = added[150].Items![11].Items![3].Items!;
+            Check(addedMesh[33].Double == 31.75 && addedMesh[74].Number == 1 && addedMesh[94].Number == 256, "the auto mesh values of a column made by coordinates");
+            Refused(() => new EdbEdits(again).AddColumn(18000, 6000, 3000, 6000, "COL400"), "which is there already", "a second column at the same point");
+            Refused(() => new EdbEdits(again).AddColumn(24000, 0, 0, 6000, "COL400"), "more or less than one story", "a column over two stories");
+        });
+
         yield return ("EDB edits: a load pattern brings its linear static case, and a line load is added from a file that has one", () =>
         {
             var m = Open(Model());

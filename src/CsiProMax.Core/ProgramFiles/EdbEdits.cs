@@ -209,6 +209,102 @@ public sealed class EdbEdits
         return name;
     }
 
+    /// <summary>Adds a column from one story level to the next above, at a plan point not used yet, as ETABS 23.2 did for
+    /// a column added by coordinates (117 of series 3: (9, 6) m from z = 3 to 6.5 m in COL400, frame 44): a new plan
+    /// point and column bay, both left selected; a joint at each end named by the lowest free numbers, copied from a
+    /// joint of a column alone on its level; and the frame after the last, copied from a column with nothing assigned,
+    /// with the values the program gave a column made this way (its curve's end flags, field 127, its auto mesh
+    /// record's 31.75, 1 and 256, and no frame numbering yet).</summary>
+    /// <returns>The frame's name.</returns>
+    public string AddColumn(double x, double y, double zBottom, double zTop, string section, string? name = null)
+    {
+        var joints = List(ObjectsSection, JointList, "joints");
+        var frames = List(ObjectsSection, FrameList, "frames");
+        var points = List(BaysSection, PointNameList, "plan points");
+        var stories = Stories();
+        int bottom = StoryAt(stories, zBottom), top = StoryAt(stories, zTop);
+        if (top != bottom - 1) throw Refused("a column over more or less than one story; the series added one from a level to the next");
+        if (PointAt(points, x, y) is { } existing)
+            throw Refused($"a column at plan point {existing.Field("Name")!.Text}, which is there already; the series added one at a new plan point");
+        var sectionIndex = SectionIndex(section);
+        name ??= FirstFreeNumber(frames, FName);
+        Unique(frames, FName, name, "frame");
+
+        bool Alone(Value j, int story) => Is(j, "Joint", 8) && j.Items![JStory].Number == story && j.Items[JRestraint].Class is null && j.Items[JForces].Items is null
+            && j.Items[JConnected].Number == 1 && Connections(j).Types.Items is [{ Number: FrameObject }];
+        var jointTemplates = new[] { bottom, top }.Select(story => joints.LastOrDefault(j => Alone(j, story))
+            ?? throw NoTemplate($"a joint of a column alone on story level {story}")).ToList();
+        bool Plain(Value f) => Is(f, "Frame", 17) && f.Items![FKind].Number == ColumnKind && f.Items[FModifier].Class is null && f.Items[FOffset].Class is null
+            && f.Items[FRebarRatio].Class is null && f.Items[FPointLoads].Items is null && f.Items[FLoads].Items is null && f.Items[FLoads2].Items is null
+            && f.Items[FJoints].Items?.Count == 2 && f.Items[FCurve].Class == "CurveData" && f.Items[FAutoMesh].Class == "S_FrameAutoMesh";
+        var template = frames.LastOrDefault(Plain) ?? throw NoTemplate("a column with nothing assigned");
+        var columnBays = List(BaysSection, ColumnBayList, "column bays");
+        var bayTemplate = columnBays.LastOrDefault(b => Is(b, "LineBay", 1) && b.Items![4].Number == b.Items[5].Number && b.Items[6].Number == 1)
+            ?? throw NoTemplate("a column bay");
+
+        var point = AppendPoint(points, x, y, FirstFreeNumber(points, 1));
+        points[point - 1].Field("Selected")!.Number = 1;
+        var bay = Fresh(bayTemplate);
+        SetText(bay.Items![1], NextLabel(columnBays, "C"));
+        bay.Items[4].Number = point;
+        bay.Items[5].Number = point;
+        bay.Field("Selected")!.Number = 1;
+        columnBays.Add(bay);
+
+        var frameNumber = frames.Count + 1;
+        var ends = new List<int>();
+        foreach (var (story, z, like) in new[] { (bottom, zBottom, jointTemplates[0]), (top, zTop, jointTemplates[1]) })
+        {
+            var joint = Fresh(like);
+            var f = joint.Items!;
+            SetText(f[JName], FirstFreeNumber(joints, JName));
+            f[JNumber].Number = point;
+            foreach (var (i, v) in new[] { (JX, x), (JY, y), (JZ, z), (JX2, x), (JY2, y), (JZ2, z) }) SetDouble(f[i], v);
+            Connections(joint).Numbers.Items![0].Number = frameNumber;
+            joints.Add(joint);
+            ends.Add(joints.Count);
+        }
+
+        var frame = Fresh(template);
+        var g = frame.Items!;
+        SetText(g[FName], name);
+        g[FBay].Number = columnBays.Count;
+        g[FStory].Number = top;
+        SetInts(g[FJoints], ends[0], ends[1]);
+        StraightCurve(g[FCurve], x, y, zBottom, x, y, zTop);
+        var curve = g[FCurve].Items!;
+        if (curve[8].Items is not { Count: 3 } atI || curve[9].Items is not { Count: 3 } atJ) throw NoTemplate("a column curve's end flags");
+        SetDouble(atI[0], 1); SetDouble(atJ[1], 1);
+        SetDouble(g[FLength], zTop - zBottom);
+        g[FSection].Number = sectionIndex;
+        if (g[FMadeByCoordinates].Items is not { Count: > 0 } made) throw NoTemplate("a column's field 127");
+        made[0].Number = 1;
+        for (var k = 39; k <= 46; k++) g[k].Number = 0;
+        frame.Field("One")!.Number = 0;
+        frame.Field("Number")!.Number = 0;
+        var mesh = g[FAutoMesh].Items![11].Items?.ElementAtOrDefault(3)?.Items;
+        if (mesh is not { Count: > 94 }) throw NoTemplate("a column's auto mesh record");
+        SetDouble(mesh[15], 1); SetDouble(mesh[16], 1); SetDouble(mesh[33], 31.75);
+        mesh[74].Number = 1; mesh[94].Number = 256;
+        frames.Add(frame);
+        Changed();
+        return name;
+    }
+
+    const int ColumnKind = 1, ColumnBayList = 1, FMadeByCoordinates = 127, FAutoMesh = 150;
+
+    /// <summary>The lowest number name not used yet: the program's name for a joint, plan point or frame made by
+    /// coordinates (117 of series 3: plan point 11 beside 12, joints 28 and then 32).</summary>
+    static string FirstFreeNumber(List<Value> list, int field)
+    {
+        var used = new HashSet<long>();
+        foreach (var v in list)
+            if (long.TryParse(v.Items?[field].Text, NumberStyles.None, CultureInfo.InvariantCulture, out var n)) used.Add(n);
+        long next = 1;
+        while (used.Contains(next)) next++;
+        return next.ToString(CultureInfo.InvariantCulture);
+    }
+
     /// <summary>Gives a frame another frame section, by name: the one field the series changed (beam 43 to BM300x600).</summary>
     public void SetFrameSection(string frame, string section)
     {
