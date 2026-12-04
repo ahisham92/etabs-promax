@@ -220,6 +220,44 @@ static class ProgramFileTests
             Check(back.Section(1).All("WindowState").Single().Field("ShowsResults")!.Number == 0, "the window no longer shows results");
             Check(AnalysisResults.Clear(back).Count == 0, "a file with no results is left as it is");
         });
+        yield return ("analysis results cleared: the generated EQX(n/m) patterns, their auto seismic records and ~P-Delta go, the definition stays", () =>
+        {
+            // 168c (analysed) to 168d (unlocked) of the edit series, ETABS 23.2 (Ahmed 2026-12-04: "we just need the
+            // definition and etabs will handle the generation").
+            var layouts = RecordLayouts.Parse("""
+                Section@1: L(o) L(o) L(o) o
+                LoadPattern@4: s:Name b*8 i:AutoSeismic b*8 i:NUserLateral L(i)
+                LoadCase@13: s:Name b:HasResults i:RunState i:RunOrder L(o)
+                LoadAssignment@2: i i i i L(i)
+                AutoSeismicLoad@10: s:Guid b*15 d
+                WindowState@10: i:ShowsResults
+                """);
+            byte[] text(string t) => [(byte)t.Length, .. Encoding.ASCII.GetBytes(t)];
+            byte[] ints(params int[] n) => [1, .. BitConverter.GetBytes(n.Length), .. n.SelectMany(BitConverter.GetBytes)];
+            byte[] list(params byte[][] items) => [1, .. BitConverter.GetBytes(items.Length), .. items.SelectMany(i => i)];
+            byte[] pattern(string name, int seismic, params int[] children) => Record("LoadPattern", 4,
+                [.. text(name), .. new byte[8], .. BitConverter.GetBytes(seismic), .. new byte[8], .. BitConverter.GetBytes(children.Length), .. ints(children)]);
+            byte[] lcase(string name, params int[] patterns) => Record("LoadCase", 13, [.. text(name), 1, .. BitConverter.GetBytes(10005), .. BitConverter.GetBytes(1),
+                .. list(patterns.Length == 0 ? [] : [Record("LoadAssignment", 2, [.. new byte[16], .. ints(patterns)])])]);
+            byte[] seismic(double cs) => Record("AutoSeismicLoad", 10, [.. text("g"), .. new byte[15], .. BitConverter.GetBytes(cs)]);
+            var s1 = new MemoryStream();
+            s1.Write(list(pattern("Dead", 0), pattern("EQX", 1, 3, 4), pattern("EQX(1/2)", 2), pattern("EQX(2/2)", 3), pattern("~LLRF", 0)));
+            s1.Write(list(lcase("Dead"), lcase("EQX", 3, 4), lcase("~P-Delta"), lcase("~LLRF")));
+            s1.Write(list(seismic(0.2177), seismic(0.1), seismic(0.1)));
+            s1.Write(Record("WindowState", 10, BitConverter.GetBytes(1)));
+            var data = Data("ETABS", "23.05", "23.2.0", s1.ToArray());
+            var model = ProgramModel.Open(ProgramFile.Read(File("ETABS", "23.05", "23.2.0", null, null, data, os: 10)), layouts);
+            var done = AnalysisResults.Clear(model);
+            var back = ProgramModel.Open(ProgramFile.Read(model.Write()), layouts);
+            var patterns = back.Section(1).All("LoadPattern").ToList();
+            Check(patterns.Select(p => p.Field("Name")!.Text).SequenceEqual(["Dead", "EQX"]), "only the defined patterns are left: " + string.Join("; ", done));
+            Check(patterns[1].Field("AutoSeismic")!.Number == 1 && patterns[1].Field("NUserLateral")!.Number == 0, "EQX keeps its auto seismic definition, its count of generated patterns 0");
+            Check(back.Section(1).All("LoadCase").Select(c => c.Field("Name")!.Text).SequenceEqual(["Dead", "EQX"]), "~P-Delta and ~LLRF cases removed");
+            Check(back.Section(1).All("LoadAssignment").Single().Items![4].Items!.All(v => v.Number == 0), "the case's generated pattern numbers put to 0");
+            var auto = back.Section(1).All("AutoSeismicLoad").ToList();
+            Check(auto.Count == 1 && auto[0].Items![16].Double == 0, "one auto seismic record left, its worked-out coefficient 0");
+            Check(back.Section(1).Items![0].Columns == 2 && back.Section(1).Items![2].Columns == 1, "the lists' counts follow");
+        });
         yield return ("record layouts: a GUID-named record that is not there is the text ~NothingObject~ alone, read and written back", () =>
         {
             var layouts = RecordLayouts.Parse("Section@1: g g\nG_ab_cd@1: i");
