@@ -20,6 +20,22 @@ const string Help = """
                                  The model in an .edb read without the program (units, stories, grids, properties,
                                  groups, functions, loads, cases, combinations; objects not yet), written as a text
                                  file; --compare says, section by section, whether it is the program's own export.
+      cpm file-edit <in> <out> [--shapes <file>] "<edit>" ...
+                                 Changes an ETABS model file without the program, record by record, as ETABS saves the
+                                 same change; an edit not proven yet is refused by name and nothing is written. Edits:
+                                 add-joint x y z | move-joint name dx dy dz | add-frame i j section | set-frame-section
+                                 frame section | delete-frame name | add-frame-section name like depth width |
+                                 add-area j1 j2 j3 j4 property | add-load-pattern name type | add-frame-load frame
+                                 pattern value | clear-results (in the file's own units). --shapes: a file of the same
+                                 version to copy the shape of a record the model has none of.
+      cpm file-formats <file>    The record classes and format numbers in a program's model file, as one line of the
+                                 versions seed (how each version writes its records, learnt from its own files).
+      cpm file-save-as <in> <out> --version 22.7 [--check]
+                                 Saves the model for an older version of its program, record by record; refused, with
+                                 every record that version cannot take named, until pairs of files have shown how.
+      cpm file-diff <ours> <theirs> [--show n] [--skip 9,10,11]
+                                 The records of two model files of one program compared value by value (GUIDs
+                                 aside): the count of differences per section and the first few.
       cpm check <file>           Completeness and connectivity checks. Exit code 1 when there are errors.
       cpm quantities <file>      Lengths, areas and concrete volumes by section.
       cpm instabilities <file> [--program etabs|sap2000|safe]
@@ -118,6 +134,83 @@ try
             var same = results.Count(r => r.Same);
             Console.WriteLine($"{same} of {results.Count} sections the same as the program's export.");
             return same == results.Count ? 0 : 1;
+        }
+        case "file-edit":
+        {
+            var input = Positional(1, "the program's model file to change");
+            var output = Positional(2, "the file to write");
+            var model = CsiProMax.ProgramFiles.ProgramModel.Open(input);
+            var shapes = Option("--shapes") is { } sh ? CsiProMax.ProgramFiles.ProgramModel.Open(sh) : null;
+            var edits = new CsiProMax.ProgramFiles.EdbEdits(model, shapes);
+            var done = 0;
+            for (var a = 3; a < args.Length; a++)
+            {
+                if (args[a] == "--shapes") { a++; continue; }
+                var w = args[a].Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                double D(int k) => Number(w.Length > k ? w[k] : throw new UserError($"'{args[a]}' needs more values."), w[0]);
+                string S(int k) => w.Length > k ? w[k] : throw new UserError($"'{args[a]}' needs more values.");
+                var said = w[0] switch
+                {
+                    "add-joint" => "joint " + edits.AddJoint(D(1), D(2), D(3)),
+                    "move-joint" => Do(() => edits.MoveJoint(S(1), D(2), D(3), D(4))),
+                    "add-frame" => "frame " + edits.AddFrame(S(1), S(2), S(3)),
+                    "set-frame-section" => Do(() => edits.SetFrameSection(S(1), S(2))),
+                    "delete-frame" => Do(() => edits.DeleteFrame(S(1))),
+                    "add-frame-section" => Do(() => edits.AddFrameSection(S(1), S(2), D(3), D(4))),
+                    "add-area" => "area " + edits.AddArea([S(1), S(2), S(3), S(4)], S(5)),
+                    "add-load-pattern" => Do(() => edits.AddLoadPattern(S(1), (int)D(2))),
+                    "add-frame-load" => Do(() => edits.AddFrameDistributedLoad(S(1), S(2), D(3))),
+                    "clear-results" => string.Join("; ", CsiProMax.ProgramFiles.AnalysisResults.Clear(model)) is { Length: > 0 } c ? c : "no results to clear",
+                    _ => throw new UserError($"There is no edit '{w[0]}'."),
+                };
+                Console.WriteLine($"{args[a]}: {said}");
+                done++;
+            }
+            if (done == 0) throw new UserError("Give at least one edit.");
+            model.Write(output);
+            Console.WriteLine($"Wrote {output}: {done} edit(s), read back whole by the layouts.");
+            return 0;
+        }
+        case "file-formats":
+        {
+            Console.WriteLine(CsiProMax.ProgramFiles.OlderVersion.FormatsLine(CsiProMax.ProgramFiles.ProgramModel.Open(Positional(1, "the program's model file"))));
+            return 0;
+        }
+        case "file-save-as":
+        {
+            var input = Positional(1, "the program's model file");
+            var model = CsiProMax.ProgramFiles.ProgramModel.Open(input);
+            var asked = Option("--version") ?? throw new UserError("Give the version to save for, e.g. --version 22.7.");
+            if (!Version.TryParse(asked.Contains('.') ? asked : asked + ".0", out var version)) throw new UserError($"'{asked}' is not a version.");
+            var target = CsiProMax.ProgramFiles.OlderVersion.For(model.File.Program, version)
+                ?? throw new UserError($"No file saved by {model.File.Program} {asked} has been read yet, so how it writes its records is not known. Known: "
+                    + string.Join(", ", CsiProMax.ProgramFiles.OlderVersion.Known(model.File.Program).Select(t => t.ProgramVersion)) + ".");
+            var blockers = CsiProMax.ProgramFiles.OlderVersion.Check(model, target);
+            foreach (var b in blockers) Console.WriteLine("  " + b);
+            if (args.Contains("--check") || blockers.Count > 0)
+            {
+                Console.WriteLine(blockers.Count == 0 ? $"Nothing stops saving it for {target.Label}." : $"{blockers.Count} thing(s) stop saving it for {target.Label}; nothing was written.");
+                return blockers.Count == 0 ? 0 : 1;
+            }
+            var output = Positional(2, "the file to write");
+            File.WriteAllBytes(output, CsiProMax.ProgramFiles.OlderVersion.Write(model, target));
+            Console.WriteLine($"Wrote {output} for {target.Label}.");
+            return 0;
+        }
+        case "file-diff":
+        {
+            var ours = CsiProMax.ProgramFiles.ProgramModel.Open(Positional(1, "the first model file"));
+            var theirs = CsiProMax.ProgramFiles.ProgramModel.Open(Positional(2, "the second model file"));
+            var show = (int)Number(Option("--show") ?? "10", "--show");
+            var skip = (Option("--skip") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).Select(t => int.Parse(t, CultureInfo.InvariantCulture)).ToHashSet();
+            var diffs = CsiProMax.ProgramFiles.ProgramFileDiff.Of(ours, theirs, skip);
+            foreach (var g in diffs.GroupBy(d => d.Section))
+            {
+                Console.WriteLine($"section {g.Key}: {g.Count()} difference(s)");
+                foreach (var d in g.Take(show)) Console.WriteLine($"  {d.Path}: {d.Ours} | {d.Theirs}");
+            }
+            Console.WriteLine(diffs.Count == 0 ? "The same records (GUIDs aside)." : $"{diffs.Count} difference(s).");
+            return diffs.Count == 0 ? 0 : 1;
         }
         case "file-repack":
         {
@@ -234,5 +327,7 @@ static string Summary(StructuralModel m)
     return $"{m.Stories.Count - 1} stories, {frames.Count(f => f.Kind == LineKind.Column)} columns, {frames.Count(f => f.Kind == LineKind.Beam)} beams, " +
            $"{frames.Count(f => f.Kind == LineKind.Brace)} braces, {areas.Count(a => a.Kind == AreaKind.Floor)} slabs, {areas.Count(a => a.Kind == AreaKind.Wall)} walls.";
 }
+
+static string Do(Action edit) { edit(); return "done"; }
 
 internal sealed class UserError(string message) : Exception(message);

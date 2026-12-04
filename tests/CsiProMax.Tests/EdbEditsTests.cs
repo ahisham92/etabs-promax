@@ -65,7 +65,7 @@ static class EdbEditsTests
     /// <summary>Two panels of 6 m on Story1 (z = 3 m): six plan points, joints 1-6 on them, seven beams, slab 1 over the
     /// left panel; joint 7 a fixed base joint at plan point 1. Frame sections COL400 and two beams, slab SLAB200, load
     /// patterns Dead and Live with their cases and Modal.</summary>
-    static byte[] Model(bool withLineLoad = false)
+    internal static byte[] Model(bool withLineLoad = false)
     {
         var sections = Enumerable.Range(1, 11).Select(n => new Value { Kind = Kind.Group, Items = Fields(Layouts.OfSection(n, Version)!) }).ToList();
 
@@ -379,6 +379,31 @@ static class EdbEditsTests
             Check(f[3].Text != back.Section(2).Field("FrameSections")!.Items![0].Items![3].Text, "a new GUID");
             Refused(() => new EdbEdits(back).AddFrameSection("C", "COL400", 500, 300), "not in the proportions", "another ratio of depth to width");
             Refused(() => new EdbEdits(back).AddFrameSection("COL500", "COL400", 600, 600), "a second frame section named COL500", "a name used already");
+        });
+
+        yield return ("EDB edits: moving a joint puts 0 in every plan point's and bay's flag, as ETABS 23.2 did (06 of the series)", () =>
+        {
+            var m = Open(Model());
+            var edits = new EdbEdits(m);
+            edits.AddJoint(15000, 0, 0);
+            foreach (var r in m.Section(3).All("PointName").Concat(m.Section(3).All("LineBay")).Concat(m.Section(3).All("AreaBay"))) r.Field("Selected")!.Number = 1;
+            edits.MoveJoint("8", 500, 0, 0);
+            var back = Open(m.Write());
+            var flags = back.Section(3).All("PointName").Concat(back.Section(3).All("LineBay")).Concat(back.Section(3).All("AreaBay")).Select(r => r.Field("Selected")!.Number).ToList();
+            Check(flags.Count == 7 + 7 + 1 && flags.All(f => f == 0), "every flag 0: " + string.Join(" ", flags));
+        });
+
+        yield return ("EDB edits: two files compared record by record name only real differences, GUIDs aside", () =>
+        {
+            var a = Open(Model());
+            var b = Open(Model());
+            Check(ProgramFileDiff.Of(a, b).Count == 0, "two builds of one model differ only in their GUIDs");
+            new EdbEdits(b).SetFrameSection("1", "BM300x600");
+            var diffs = ProgramFileDiff.Of(a, Open(b.Write()));
+            Check(diffs.Count == 1 && diffs[0].Section == 4 && diffs[0].Path.EndsWith("/Frame@17/Section") && diffs[0].Ours == "2" && diffs[0].Theirs == "3", "the one field: " + string.Join("; ", diffs));
+            new EdbEdits(a).AddJoint(15000, 0, 0);
+            var counts = ProgramFileDiff.Of(Open(a.Write()), b, new HashSet<int> { 4 });
+            Check(counts.Any(d => d.Section == 3 && d.Ours == "7 items" && d.Theirs == "6 items"), "a list one longer is named: " + string.Join("; ", counts));
         });
 
         yield return ("EDB edits: a load pattern brings its linear static case, and a line load is added from a file that has one", () =>

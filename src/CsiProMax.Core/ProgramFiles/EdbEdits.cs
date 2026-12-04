@@ -130,6 +130,8 @@ public sealed class EdbEdits
         SetDouble(renamed.Field("Y")!, y);
         points[point - 1] = renamed;
         foreach (var (i, v) in new[] { (JX, x), (JY, y), (JX2, x), (JY2, y) }) SetDouble(f[i], v);
+        // ETABS put 0 in every plan point's and bay's flag when it moved the joint (06 of the series).
+        AnalysisResults.ClearBayFlags(Model);
     }
 
     // ---------------------------------------------------------------- frames

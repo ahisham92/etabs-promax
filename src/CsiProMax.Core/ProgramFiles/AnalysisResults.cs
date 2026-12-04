@@ -59,9 +59,25 @@ public static class AnalysisResults
         foreach (var slab in Enumerable.Range(1, model.SectionCount).SelectMany(s => model.Section(s).All("SlabDesign")))
             foreach (var name in new[] { "DesignRun1", "DesignRun2", "DesignRun3", "DesignRun4" })
                 if (slab.Field(name) is { Number: not 0 } run) run.Number = 0;
+        // Every plan point, beam bay and floor bay has a flag that analysing sets to 1 and unlocking puts back to 0
+        // (09 to 10 of the edit series: 9 plan points, 21 line bays, 2 area bays).
+        var flags = ClearBayFlags(model);
+        if (flags > 0) done.Add($"{flags} plan points and bays marked as the program marks them on unlock");
         foreach (var window in Enumerable.Range(1, model.SectionCount).SelectMany(s => model.Section(s).All("WindowState")))
             if (window.Field("ShowsResults") is { Number: not 0 } shows) { shows.Number = 0; done.Add("the window no longer shows results"); }
         return done;
+    }
+
+    /// <summary>Sets to 0 the flag every plan point, beam bay and floor bay carries (the layouts call it Selected), as
+    /// ETABS 23.2 did on unlocking a model and on moving a joint (06 of the edit series). Gives the number changed.</summary>
+    public static int ClearBayFlags(ProgramModel model)
+    {
+        var changed = 0;
+        foreach (var s in Enumerable.Range(1, model.SectionCount).Select(model.Section))
+            foreach (var cls in new[] { "PointName", "LineBay", "AreaBay" })
+                foreach (var r in s.All(cls))
+                    if (r.Format == 1 && r.Field("Selected") is { Number: not 0 } flag) { flag.Number = 0; changed++; }
+        return changed;
     }
 
     /// <summary>Every list under a value, at any depth.</summary>

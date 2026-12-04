@@ -1185,6 +1185,7 @@ foreach (var (name, body) in FileTypeTests.All()) Test(name, body);
 foreach (var (name, body) in EtabsFileMenuTests.All()) Test(name, body);
 foreach (var (name, body) in ProgramFileTests.All()) Test(name, body);
 foreach (var (name, body) in EdbEditsTests.All()) Test(name, body);
+foreach (var (name, body) in OlderVersionTests.All()) Test(name, body);
 foreach (var (name, body) in EdbModelTests.All()) Test(name, body);
 
 var failed = 0;
