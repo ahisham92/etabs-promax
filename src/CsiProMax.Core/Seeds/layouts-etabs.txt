@@ -1,0 +1,81 @@
+# Record layouts of ETABS model files (.edb), learnt only from files saved by ETABS 20.2, 22.7 and 23.2
+# (Ahmed 2026-12-04: read and write .EDB/.SDB/.FDB without the program). See ProgramFiles/RecordLayouts.cs for the
+# field types. Each Section line was proven by reading the section to its end and writing it back byte for byte
+# on every sample file; the notes on what each field means are kept with the project's findings, not here.
+
+# Section 1: project, units, options, diaphragms, towers, stories, grids
+Section@1: o*32 L(o) L(o) i L(o) M(i)*11 i
+UsageInfo@1: b b s
+ProjectStartup@1: s:Guid i i i i O i O
+CSI.CSICommon.cDisplayUnitSet@3: i i s:Guid b i s:DictType N(O) b
+CSI.CSICommon.cDisplayUnit@1: i s:Guid i:Kind O b i
+CSI.CSICommon.cUnits@1: i s:Guid i i i i i i d d
+CSI.CSICommon.cDisplayUnitSetCollection@1: i s:Name i i i s:Guid b i i i b i b
+ProjectInformation@6: s:Guid s s s s:Title1 s s s s s:Title2 s s s s i i*9 b L(o)
+RunArray@11: s L(i) i i i i b i b i i i i i i i i i i i i i d i i i i i i b i i i i i b b d i d d i i i i i i i b i b b
+S_AnalysisModelInfo@4: b s s i i i i i b i b i b b i b b
+S_MassSource@4: s:Name b b b b i:Count L(i) L(d) b b b b b d d s:Guid
+ProjectEnvironment@1: s s
+DimensionData@2: s d d d i i d d d i d i i i i i i i i i i b d d d d d d d d d i
+Colors@6: s:Guid x493
+Colors@5: s:Guid x457
+ContourColors@3: i i i d L(i) b q i b b
+SteelColors@1: i L(i) b b b b d d L(i) b i b b b
+PrinterInfo@1: s b i b b
+MiscOptions@6: b b b b b b i b b b b i i b i b b b i
+S_ADXF@2: s*34 L(M(s)) r
+LLRFPreferences@1: s:Guid i i d d d d L(d) b b b i i i L(o) i b b
+LLRFCurve@1: x6 d
+Diaphragm@1: s:Guid s:Name b:SemiRigid b
+Guide@2: s:Name s x72 i:Colour x20
+Tower@3: s:Guid s:Name b i:Colour b L(b) i i L(o) i L(o)
+StoryDiaphragm@1: i b L(i)
+Story@3: s:Guid s:Name i d:Height d:Elevation b i i L(i) L(i) L(d)*11 L(o) x10
+GridSystem@2: s:Name b s:Guid i i i i L(o) L(o) L(o) x48 d:Bubble i:Colour i i i d d d b M(d) x5 i L(o) L(b) x22 L(o) i i b
+GridLine@3: s:Name i i i i i d i i i i:Colour d*8 b b
+GridPoint@1: s s i*6 d*5 b
+GridArea@1: s i*5 L(d) L(d) L(d) L(i) L(d) L(d) b
+Grid@1: x10 i L(o) i L(o) i L(o) i L(o)
+Standard@1: s:Guid b s:Kind i i s:Body i:Year d s:Grade x20
+ContourColors@2: i i i d L(i) b q b b
+
+# Sections 5 to 7: constraints, loads, cases, combinations, functions, groups
+Section@5: L(o) L(o) b
+Constraint@1: s:Guid s:Name i:Type i:Axis L(b) d d d b b b b b b b b
+ConstraintJoint@1: s:Guid b i:Point i:Constraint
+Section@7: L(o) b
+Group@7: s:Name b:IsAll i:Color b b i:SteelDesign i:ConcreteDesign i i i i i b b i:NPoints L(i) i:NLines L(i) i:NAreas L(i) (i L(i))*9 s:Guid b*28
+Group@6: s:Name b:IsAll i:Color b b i:SteelDesign i:ConcreteDesign i i i i i b b i:NPoints L(i) i:NLines L(i) i:NAreas L(i) (i L(i))*9 s:Guid b*24
+Group@5: s:Name b:IsAll i:Color b b i:SteelDesign i:ConcreteDesign i i i i i b b i:NPoints L(i) i:NLines L(i) i:NAreas L(i) (i L(i))*9 s:Guid b*20
+Section@6: L(o) L(o) o L(o) o L(o) L(o) L(o) L(o) L(o) b b
+LoadPattern@4: s:Name s:Guid b i:Type i i i i i:AutoSeismic i:AutoWind i i i d b d d:SelfWeight d:PDeltaFactor i:NUserLateral L(i) b b b b b i
+ShellUniformLoadSet@1: s:Guid b s:Name i:NLoads L(o)
+ShellUniformLoadSetLoad@1: i:LoadPattern d:Value
+UndeformedGeometryData@2: b i i:Case d:ScaleFactor b i d i
+LoadCase@13: s:Name s:Guid s:MassSourceGuid b s:DesignName i:Type i i i i i i d d d b d i:NLoads L(o) i:NControlDisp L(o) i i b d d i i o o o o o o o d d b b b b b b d i o o d d d d b i i i b i i i b b i i i i b b i i:CaseIndex i i b b o o o
+LoadAssignment@2: i i:LoadType i:LoadName i:NLateralSets L(i) b b b b b b d:ScaleFactor b i i b b b d d d:TargetMassRatio i i i b
+ControlDisplacement@1: i i:Point i:DOF d:Target b b i i d b i i d d d
+TimeIntegration@1: i:Method d:NewmarkGamma d:NewmarkBeta d:WilsonTheta d:CollocationGamma d:CollocationBeta d:CollocationTheta d:HHTAlpha d d d:ChungHulbertGamma d:ChungHulbertBeta d*11
+SolutionControl@6: i:MaxModes i:MinModes i d:EigenTolerance d d i i i d d d i i d d d d i i b i d d i b i i b b b b b b b i d d d d d d i i d i i i b b b i d i
+Nonlinearity@2: i:Type b
+TargetForce@1: d:Tolerance i:MaxIterations b d
+CrackSec@7: i i i d d d d d b b d d d b b
+CrackSec@5: i i d d d d d b b d d d b b
+ProportionalDampingData@2: d d d d d d b i
+AdditionalFrequency@1: d i b
+HystereticDamping@1: i d d:DampingRatio i i b b b b:CaseKind i b b b L(b)
+AutoConstructionCaseFlags@2: i b b b i b i i b b b b b b
+LinStaticFromRespSpec@1: i i b b b b
+StoryStiffness@1: i i
+Combo@10: s:Name s:Guid s:Notes b i:Type i:NLoads L(o) b*9 i*9 d d d i b b b b i b b b i b b b b b b i i b b b b i i i i i i b b
+Combo@9: s:Name s:Guid s:Notes b i:Type i:NLoads L(o) b*9 i*9 d d d i b b b b i b b b i b b b b b b i i b b b b i i i i i:Index b
+ComboLoad@2: i:Kind i:Case i i i i i i d:ScaleFactor
+AutoSeismicLoad@10: s:Guid i:Code b b i:LoadPattern i b i b:DirX b:DirY b:DirXPlusEcc b:DirYPlusEcc b:DirXMinusEcc b:DirYMinusEcc d i b d*2 i*4 d*2 b i d*2 i*2 d*3 i*2 d*5 i d i d*6 i*3 d*7 i*3 d*6 i d*4 i d*2 i d*3 i d*4 i d*2 s d*3 i d*2 s d*12 i s i*2 b d b*3 d*10 i*2 d*3 i d*2 i d*10 i d*2 i*2 d*14 i*3 d*9 i d*4 i d*5 b d b i d*2 s d*3 i*3 d*2 i*3 d*7 i*2 d*5 d:Ecc d:ShearCoeff d:HeightExponent o d*5 i*5 d*10 i i d*21
+UserLateralLoadSet@1: i b b
+AutoWindLoad@11: s:Guid i:Code b b i:LoadPattern i b b b b i i i i d b b d d i d*6 b o o d*3 i d*5 b d i d*6 i d*9 i d*4 i b*2 d i d b i*2 d*2 b i d b d*2 i*2 d*7 i d*5 i d*8 b d i d*3 i*3
+WindExposure@1: i:NSets L(o)
+WindExposureSet@1: d:Angle i:NPoints L(i) L(i) L(i) L(d) L(d) L(d) L(d) b
+Function@13: s:Guid s:Name b i:FuncType i d*3 i:FreqUnit d:DampRatio i*2 d*51 i d i*4 d*15 i b d*12 i b*2 d*3 i d*2 i*2 d*3 i d*45 i b i:NPoints L(o) o d d d
+Function@11: s:Guid s:Name b i:FuncType i d*3 i:FreqUnit d:DampRatio i*2 d*51 i d i*4 d*15 i b d*12 i b*2 d*3 i d*47 i b i:NPoints L(o) o
+TimeValuePair@2: d:Time d:Value
+THSCALING@3: i i i d*5 b b i d*5 i d*32

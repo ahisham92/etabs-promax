@@ -102,5 +102,64 @@ static class ProgramFileTests
             Check(kinds.Any(k => k is { Class: "Shell", Format: 30 }) && kinds.Any(k => k.Class == "CSI.CSICommon.cUnits"), "Shell 30 and a .NET class name");
             Check(!kinds.Any(k => k.Class.StartsWith("ETABS")), "the header texts are not records");
         });
+        yield return ("record layouts: a section is read by its layout to the end and written back byte for byte", () =>
+        {
+            var layouts = RecordLayouts.Parse("""
+                Section@1: L(o) i M(i) b   # stories, a count, a table, one byte
+                Story@3: s:Name d:Height L(d) Z(i i) x3 (b b)*2
+                """);
+            var story = (byte[] name, double height, bool extra) =>
+            {
+                var r = new MemoryStream();
+                r.WriteByte((byte)name.Length); r.Write(name); r.Write(BitConverter.GetBytes(height));
+                r.WriteByte(1); r.Write(BitConverter.GetBytes(2)); r.Write(BitConverter.GetBytes(1.5)); r.Write(BitConverter.GetBytes(-0.0));
+                if (extra) { r.WriteByte(1); r.Write(BitConverter.GetBytes(7)); r.Write(BitConverter.GetBytes(8)); } else r.WriteByte(0);
+                r.Write([9, 9, 9, 1, 0, 0, 1]);
+                return Record("Story", 3, r.ToArray());
+            };
+            var body = new MemoryStream();
+            body.WriteByte(1); body.Write(BitConverter.GetBytes(2));
+            body.Write(story(Encoding.UTF8.GetBytes("ROOF"), 3.5, true)); body.Write(story(Encoding.UTF8.GetBytes("Base é"), 0, false));
+            body.Write(BitConverter.GetBytes(5));
+            body.WriteByte(1); body.Write(BitConverter.GetBytes(2)); body.Write(BitConverter.GetBytes(2)); foreach (var n in new[] { 1, 2, 3, 4 }) body.Write(BitConverter.GetBytes(n));
+            body.WriteByte(0);
+            var data = body.ToArray();
+            var section = new RecordReader(data, layouts).ReadSection(1, 0, data.Length);
+            var stories = section.Items![0].Items!;
+            Check(stories.Count == 2 && stories[0].Class == "Story" && stories[0].Field("Name")!.Text == "ROOF" && stories[0].Field("Height")!.Double == 3.5, "first story read by name");
+            Check(stories[1].Field("Name")!.Text == "Base é" && stories[1].Items![3].Items is null, "a text in UTF-8 and a missing Z(...)");
+            Check(section.Items[2] is { Rows: 2, Columns: 2 } && section.Items[2].Items![3].Number == 4, "a 2 x 2 table");
+            var written = new MemoryStream();
+            RecordReader.Write(section, written);
+            Check(written.ToArray().AsSpan().SequenceEqual(data), "written back byte for byte (a -0 kept)");
+            stories[0].Field("Height")!.Bytes = BitConverter.GetBytes(4.0);
+            written.SetLength(0); RecordReader.Write(section, written);
+            Check(new RecordReader(written.ToArray(), layouts).ReadSection(1, 0, (int)written.Length).Items![0].Items![0].Field("Height")!.Double == 4.0, "a changed value is written and read again");
+        });
+        yield return ("record layouts: a record with no layout, or a layout that does not fit, stops the read; nothing is read in part", () =>
+        {
+            var layouts = RecordLayouts.Parse("Section@1: L(o)\nStory@3: i");
+            var unknown = new MemoryStream();
+            unknown.WriteByte(1); unknown.Write(BitConverter.GetBytes(1)); unknown.Write(Record("Story", 4, 0, 0, 0, 0));
+            var stopped = "";
+            try { new RecordReader(unknown.ToArray(), layouts).ReadSection(1, 0, (int)unknown.Length); } catch (InvalidDataException ex) { stopped = ex.Message; }
+            Check(stopped.StartsWith("Story format 4 is not known yet"), "an unknown format is named: " + stopped);
+            var tooLong = new MemoryStream();
+            tooLong.WriteByte(1); tooLong.Write(BitConverter.GetBytes(1)); tooLong.Write(Record("Story", 3, 0, 0, 0, 0, 99));
+            stopped = "";
+            try { new RecordReader(tooLong.ToArray(), layouts).ReadSection(1, 0, (int)tooLong.Length); } catch (InvalidDataException ex) { stopped = ex.Message; }
+            Check(stopped.Contains("its layout is not complete"), "bytes left over are refused: " + stopped);
+            var bad = 0;
+            foreach (var text in new[] { "Story: i", "Story@3: i L(i", "Story@3: w", "Story@3: *2", "Story@3: i\nStory@3: b" })
+                try { RecordLayouts.Parse(text); } catch (FormatException) { bad++; }
+            Check(bad == 5, $"{bad} of 5 bad layout lines refused");
+        });
+        yield return ("the record layouts that ship for ETABS read: every section line and record line parses", () =>
+        {
+            var layouts = RecordLayouts.Shipped("ETABS");
+            Check(layouts.Count > 50, $"{layouts.Count} record layouts");
+            foreach (var n in new[] { 1, 5, 6, 7 }) Check(layouts.OfSection(n) is not null, $"section {n} has a layout");
+            Check(layouts.Of("Story", 3) is not null && layouts.Of("GridLine", 3) is not null && layouts.Of("LoadPattern", 4) is not null, "stories, grid lines and load patterns known");
+        });
     }
 }
