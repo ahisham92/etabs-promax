@@ -39,7 +39,7 @@ static class EdbModelTests
 
     /// <summary>A small model's records: units kN m C, two load patterns (one an automatic load's part), a load set, a
     /// mass source, a function, a modal and a linear static case and a combination for concrete design.</summary>
-    static string Text()
+    static string Text(params Value[] moreCases)
     {
         var s1 = Section(36,
             (1, Rec("ProjectStartup", 1, 8, (1, Int(6)), (2, Int(4)), (3, Int(2)))),
@@ -58,6 +58,7 @@ static class EdbModelTests
             Rec("LoadCase", 13, 72, (0, Txt("Modal", "Name")), (5, Int(7, "Type")), (6, Int(1)), (8, Int(-1)), (18, List(Load(2, 1, 1))), (29, control)),
             Rec("LoadCase", 13, 72, (0, Txt("Dead", "Name")), (5, Int(1, "Type")), (8, Int(-1)), (18, List(Load(1, 1, 1.2)))),
             Rec("LoadCase", 13, 72, (0, Txt("~LLRF", "Name")), (5, Int(1, "Type")), (8, Int(-1)), (18, List())));
+        cases.Items!.AddRange(moreCases);
         var combos = List(Rec("Combo", 9, 56, (0, Txt("1.4D", "Name")), (2, Txt("", "Notes")), (4, Int(0, "Type")), (22, Int(1)),
             (6, List(Rec("ComboLoad", 2, 9, (0, Int(0, "Kind")), (1, Int(2, "Case")), (8, Dbl(1.4, "ScaleFactor")))))));
         var functions = List(Rec("Function", 13, 162, (1, Txt("RampTH", "Name")), (3, Int(2, "FuncType")), (4, Int(1)), (9, Dbl(0.05, "DampRatio")),
@@ -114,7 +115,7 @@ static class EdbModelTests
 
     /// <summary>A small model's objects: two points, a column between stories, a beam with a uniform load, a floor with a
     /// load set and a uniform load, a fixed joint with a point load and a group holding the beam.</summary>
-    static string Objects()
+    static string Objects(Action<Value>? floorEdit = null)
     {
         var tower = Blank("Tower", 3);
         tower.Items![10] = List(Blank("Story", 3, ("Name", Txt("Story1")), ("Height", Dbl(3)), ("Elevation", Dbl(3))),
@@ -148,6 +149,7 @@ static class EdbModelTests
         var set = floor.Items!.FindIndex(x => x.Name == "LoadSet");
         floor.Items[set] = new Value { Kind = Kind.Byte, Name = "LoadSet", Number = 1 };
         floor.Items.Add(List(floorLoad));
+        floorEdit?.Invoke(floor);
         var s4 = Section(3, (0, List(joint)), (1, List(column, beam)), (2, List(floor)));
         var s6 = Section(12, (0, List(Rec("LoadPattern", 4, 26, (0, Txt("Dead", "Name")), (3, Int(1, "Type")), (16, Dbl(1, "SelfWeight")), (19, List())))),
             (1, List(Rec("ShellUniformLoadSet", 1, 5, (2, Txt("Offices", "Name")), (4, List())))));
@@ -329,6 +331,35 @@ static class EdbModelTests
             Check(ten["UseMMFiles"] == "No" && ten["AllowDiff"] == "Yes" && ten["NumDThreads"] == "0", "memory-mapped files no, model differences allowed");
             Check(b["Miscellaneous Options"]["MomentTens"] == "No" && b["Miscellaneous Options"]["ModelExp"] == "No", "A36-Part4's options");
         });
+        yield return ("an .edb floor's auto mesh and Add Restraints tick give the program's own words (tables-b b1, ao-1, edits3/123)", () =>
+        {
+            static string Floor(long mesh, long restraint, Action<Value>? more = null) => Objects(f =>
+            {
+                f.Items![f.Items.FindIndex(x => x.Name == "WallMesh")] = Int(0, "WallMesh");
+                f.Items[40] = Int(mesh); f.Items[46] = Int(4); f.Items[47] = Int(3); f.Items[52] = Int(restraint);
+                more?.Invoke(f);
+            });
+            const string Head = "AREAASSIGN \"F1\" \"Story1\" SECTION \"#1\" DIAPH \"#1\" ";
+            const string Tail = " CARDINALPOINT \"MIDDLE\" TRANSFORMSTIFFNESSFOROFFSETS \"No\"";
+            Check(Has(Floor(-3, 1), Head + "OBJMESHTYPE \"MESHN1XN2\" MESHFLOORN1 4 MESHFLOORN2 3 ADDRESTRAINT \"Yes\"" + Tail), "N1 x N2 with Add Restraints ticked");
+            Check(Has(Floor(-3, 0), Head + "OBJMESHTYPE \"MESHN1XN2\" MESHFLOORN1 4 MESHFLOORN2 3 ADDRESTRAINT \"No\"" + Tail), "and not ticked");
+            Check(Has(Floor(-2, 0), Head + "OBJMESHTYPE \"NOAUTOMESH\" ADDRESTRAINT \"No\"" + Tail), "no auto mesh");
+            Check(Has(Floor(0, 0), Head + "OBJMESHTYPE \"DEFAULT\" ADDRESTRAINT \"No\"" + Tail), "the default");
+            Check(Has(Floor(5, 0), Head + "ADDRESTRAINT \"No\"" + Tail), "a floor from before these options writes no mesh word");
+            Check(Has(Floor(-4, 1, f => { f.Items![41] = Int(1); f.Items[42] = Int(1); f.Items[44] = Int(1); f.Items[45] = Dbl(0.37); }),
+                Head + "OBJMESHTYPE \"AUTOMESH\" MESHAT \"BEAMS\" MESHAT \"WALLS\" MAXMESHSIZE 0.37 ADDRESTRAINT \"Yes\"" + Tail), "auto at beams and walls with a largest size");
+            Check(Has(Floor(-4, 0, f => { f.Items![41] = Int(1); f.Items[42] = Int(1); f.Items[45] = Dbl(0.37); }),
+                Head + "OBJMESHTYPE \"AUTOMESH\" MESHAT \"BEAMS\" MESHAT \"WALLS\" ADDRESTRAINT \"No\"" + Tail), "the size only when its tick is on");
+        });
+
+        yield return ("an .edb's eigen modal case gives its modes, shift, cutoff and tolerance (tables-b b7)", () =>
+        {
+            var control = Rec("SolutionControl", 6, 6, (0, Int(15)), (1, Int(2)), (3, Dbl(1e-8)), (4, Dbl(0.3)), (5, Dbl(0.7)));
+            var text = Text(Rec("LoadCase", 13, 72, (0, Txt("Eigen", "Name")), (5, Int(6, "Type")), (8, Int(-1)), (18, List()), (29, control)));
+            Check(Has(text, "LOADCASE \"Eigen\" TYPE \"Modal - Eigen\" INITCOND \"PRESET\""), "the case");
+            Check(Has(text, "LOADCASE \"Eigen\" MAXMODES 15 MINMODES 2 EIGENSHIFTFREQ 0.7 EIGENCUTOFF 0.3 EIGENTOL 1E-08"), "fields 0, 1, 5, 4 and 3 of its solution control");
+        });
+
         yield return ("an .edb's staged construction case gives how it saves results and is solved", () =>
         {
             // Field places learnt from ETABS 23.2's staged capture (pc-captures/etabs-tables-a, tables-a-SC-C, Ahmed 2026-12-04):
