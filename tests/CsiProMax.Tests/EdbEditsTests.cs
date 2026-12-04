@@ -953,6 +953,26 @@ static class EdbEditsTests
             Refused(() => new EdbEdits(again).SetAutoLateralLoad("EQY", false, "UBC 97", "EQX"), "only ASCE 7-10", "a code no capture has shown");
         });
 
+        yield return ("EDB edits (series 4): the first seismic pattern in a model and its first automatic seismic load, from the program's defaults", () =>
+        {
+            // 400 to 402 and 405 to 407 of series 4 (ETABS 23.2, 2026-12-04): the pattern is LL2's records with the type set,
+            // and the automatic load is the record the program makes with every default, its base the model's own.
+            var m = Open(Model());
+            var edits = new EdbEdits(m);
+            edits.AddLoadPattern("LL2", 3);
+            edits.AddLoadPattern("EQX", 5);
+            edits.SetAutoLateralLoad("EQX", false, "ASCE 7-10", "-");
+            var back = Open(m.Write());
+            var eqx = List(back, 6, 0)[^1];
+            var c = List(back, 6, 3)[^1];
+            Check(eqx.Field("Type")!.Number == 5 && eqx.Field("AutoSeismic")!.Number == 1 && c.Items![0].Text == "EQX" && (c.Items[46].Field("CaseKind")?.Number ?? 5) == 5 && c.Field("RunState")!.Number == 0, "EQX: seismic, its case of seismic kind, never run");
+            var auto = back.Section(6).Items![6].Items!.Single();
+            var stories = back.Section(1).All("Story").Count();
+            Check(auto.Field("Code")!.Number == 18 && auto.Field("LoadPattern")!.Number == List(back, 6, 0).Count && auto.Items![20].Number == 1 && auto.Items[22].Number == stories
+                && auto.Items[17].Double == 0.035 && auto.Field("ZipCode")!.Text == "94704" && auto.Items[221].Class == "UserLateralLoadSet", "ASCE 7-10 with the program's defaults, top story to the base");
+            Refused(() => new EdbEdits(back).SetAutoLateralLoad("LL2", true, "ASCE 7-10", "-"), "not a wind pattern", "a live pattern");
+        });
+
         yield return ("EDB edits (series 3): a Eurocode 8 response spectrum function copied from a user one", () =>
         {
             // 172 to 173 of series 3 (ETABS 23.2, 2026-12-04): the user function's record with the code number and no points.
@@ -989,7 +1009,7 @@ static class EdbEditsTests
             var load = List(back, 4, 1)[1].Items![146].Items![0].Items!;
             Check(load[3].Number == 3 && load[5].Number == 1 && load[6].Number == 6 && load[8].Double == 0 && load[9].Double == 1 && load[10].Double == 5 && load[11].Double == 5, "5 N/mm by gravity over the whole frame in LL2");
             Refused(() => new EdbEdits(Open(Model())).AddFrameDistributedLoad("2", "Live", 5), "nothing to copy for a frame line load", "no line load to copy");
-            Refused(() => new EdbEdits(back).AddLoadPattern("W", 6), "type 6", "a pattern type the model has none of");
+            Refused(() => new EdbEdits(back).AddLoadPattern("N", 8), "type 8", "a pattern type the model has none of (seismic and wind copy a live one)");
             Refused(() => new EdbEdits(back).AddLoadPattern("LL2", 3), "a second load pattern named LL2", "a name used already");
         });
     }
