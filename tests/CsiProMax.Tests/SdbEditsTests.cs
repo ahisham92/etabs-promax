@@ -723,6 +723,13 @@ static class SdbEditsTests
                     e.AddToGroup("G2", "area", "1");
                     e.AddSectionCut("SCUT1", "G2");
                 }, folder: writer);
+                // x042: a solid property; x040: five dimension preferences.
+                Same("x042", (e, sap) => e.AddSolidProperty("SOLID2", "Solid1", SectionColour(sap, "SolidProperties", 1)), folder: writer);
+                Same("x040", (e, _) =>
+                {
+                    e.SetDimension("MergeTol", 0.002); e.SetDimension("FineGrid", 0.3); e.SetDimension("Nudge", 0.4);
+                    e.SetDimension("SelectTol", 4); e.SetDimension("SnapTol", 13);
+                }, folder: writer);
                 Same("x043", (e, _) => e.DeleteArea("1"), folder: writer);
                 Same("x004", (e, sap) =>
                 {

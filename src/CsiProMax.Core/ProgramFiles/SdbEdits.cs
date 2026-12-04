@@ -1400,6 +1400,45 @@ public sealed class SdbEdits
         Recount("SectionCuts");
     }
 
+    /// <summary>Adds a solid property, as PropSolid.SetProp does (x042: SOLID2 of 4000Psi, no angles, incompatible modes):
+    /// a copy of a solid property of the model with the name set, its GUID empty and the colour given.</summary>
+    public void AddSolidProperty(string name, string like, long color)
+    {
+        var list = List("SolidProperties");
+        if (list.Any(x => x.Field("Name")?.Text.Equals(name, StringComparison.OrdinalIgnoreCase) == true)) throw new InvalidDataException($"The model already has a solid property {name}.");
+        var template = list.FirstOrDefault(x => x.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no solid property {like}.");
+        if (!Is(template, "SOLIDPROPERTYARRAY", 1) || template.Items![1].Kind != Kind.Text) throw Refused("a solid property record of a shape not seen");
+        var sp = Clone(template);
+        SetText(sp.Field("Name")!, name);
+        SetText(sp.Items![1], "");
+        sp.Field("Color")!.Number = color;
+        list.Add(sp);
+        Recount("SolidProperties");
+    }
+
+    /// <summary>The dimension preferences by their byte place in the Dimensions record (x040: the five changed in one
+    /// save through the Preferences - Dimensional table): doubles, or whole numbers of 4 bytes.</summary>
+    static readonly Dictionary<string, (int At, bool Whole)> Dimensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["MergeTol"] = (0, false), ["FineGrid"] = (16, false), ["Nudge"] = (24, false), ["SelectTol"] = (32, true), ["SnapTol"] = (36, true),
+    };
+
+    /// <summary>Sets one dimension preference (x040).</summary>
+    public void SetDimension(string field, double value)
+    {
+        if (!Dimensions.TryGetValue(field, out var d)) throw Refused($"the dimension preference {field}; the saves showed {string.Join(", ", Dimensions.Keys)}");
+        var rec = root.Field("Dimensions");
+        if (rec is null || !Is(rec, "S_Dimensions", 1) || rec.Items is not [{ Kind: Kind.Raw } raw] || raw.Bytes.Length != 80) throw NoTemplate("the dimension preferences");
+        var bytes = new byte[d.Whole ? 4 : 8];
+        if (d.Whole)
+        {
+            if (value != Math.Round(value) || value < 0) throw new ArgumentException($"{field} is a whole number.");
+            BinaryPrimitives.WriteInt32LittleEndian(bytes, (int)value);
+        }
+        else BinaryPrimitives.WriteDoubleLittleEndian(bytes, value);
+        SetBytes(raw, d.At, bytes);
+    }
+
     // ---------------------------------------------------------------- state
 
     /// <summary>True when the file holds analysis results (SAP2000 locks such a model): a load case says it has them.</summary>
