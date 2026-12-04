@@ -97,7 +97,7 @@ public static class LiveBridge
 
             // The model is saved first (the engineer said yes to that save), so a refused change is undone by opening it.
             live.Save();
-            var present = Read(live, patch.Keys);
+            var present = ReadTables(live, patch.Keys);
             var merged = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             var notes = new List<string>();
             foreach (var (key, p) in patch)
@@ -106,8 +106,8 @@ public static class LiveBridge
                 merged[key] = text;
                 if (note is not null) notes.Add($"{key}: {note}");
             }
-            Apply(live, merged);
-            var check = Read(live, patch.Keys);
+            PutTables(live, merged);
+            var check = ReadTables(live, patch.Keys);
             var missing = patch.SelectMany(kv => Lines(check.TryGetValue(kv.Key, out var t) ? t : "") is var got
                 ? kv.Value.Added.Where(l => !got.Contains(l)).Select(l => $"{kv.Key}: not added: {l}")
                     .Concat(kv.Value.Removed.Where(got.Contains).Select(l => $"{kv.Key}: not removed: {l}"))
@@ -235,7 +235,8 @@ public static class LiveBridge
         return only;
     }
 
-    private static Dictionary<string, string> Read(ICsiLink live, IEnumerable<string> keys)
+    /// <summary>The open model's editing text of these tables, in its database units ("" for one it does not give).</summary>
+    internal static Dictionary<string, string> ReadTables(ICsiLink live, IEnumerable<string> keys)
     {
         var wanted = keys.ToList();
         return (Dictionary<string, string>)live.Raw("read the tables the change touches", m =>
@@ -252,7 +253,8 @@ public static class LiveBridge
         })!;
     }
 
-    private static void Apply(ICsiLink live, Dictionary<string, string> tables)
+    /// <summary>Puts these whole tables into the open model in one apply; refused or with errors: cancelled and thrown.</summary>
+    internal static void PutTables(ICsiLink live, Dictionary<string, string> tables)
     {
         var program = live.Program.Name;
         var refused = (string?)live.Raw("put the changed rows in", m =>
