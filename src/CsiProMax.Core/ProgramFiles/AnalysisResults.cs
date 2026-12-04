@@ -7,14 +7,23 @@ namespace CsiProMax.ProgramFiles;
 /// saved by the program from the same model, one analysed and one unlocked after it (ETABS 23.2, 2026-12-04):
 /// unlocking sets each load case's HasResults to 0, its RunState from 10005 (run) to 10002 (run before, results
 /// gone) and its RunOrder to 0; removes the load pattern and load case "~LLRF" that the analysis adds; and sets the
-/// window's ShowsResults to 0. The solver's own files beside the model (.Y*, .K_*, .msh) are the caller's to remove.
+/// window's ShowsResults to 0. A second pair (168c analysed, 168d unlocked, 2026-12-04) added what the analysis
+/// generates from the definitions: the EQX(1/6) .. patterns of an auto seismic pattern with their auto seismic records,
+/// the ~P-Delta case, story results, floor and wall meshes, run marks on cases and combinations, and the wall design.
+/// Those are dropped, never worked out: the program builds them again on its next run. The solver's own files beside the model (.Y*, .K_*, .msh) are the caller's to remove.
 /// </summary>
 public static class AnalysisResults
 {
     /// <summary>The load case format these rules were learnt on. Others are refused until a file shows them.</summary>
     const int CaseFormat = 13;
-    const string LiveLoadReduction = "~LLRF";
+    const string LiveLoadReduction = "~LLRF", PDelta = "~P-Delta";
     const int RunState = 10005, RunStateCleared = 10002;
+    /// <summary>Places learnt from 168c (analysed) and 168d (unlocked) of the edit series, ETABS 23.2, 2026-12-04.</summary>
+    const int OpeningBayList = 8, PatternChildren = 19, AssignmentPatterns = 4, CaseRun1 = 59, CaseRun2 = 60,
+        ComboLoadRun1 = 3, ComboLoadRun2 = 4, ComboRun1 = 7, ComboRun2 = 49, AutoSeismicCs = 16,
+        StoryResultsFirst = 8, StoryResultsLast = 20, FrameKindColumn = 1, FrameMeshedFlags = 127, FrameCrackedRecord = 14,
+        ShellMeshed = 96, WallSectionFlags = 3, WallSectionRun1 = 27, WallSectionRun2 = 28, WallGroupRun = 7;
+    const string FrameMeshPieceClass = "2463542F-1FE4-4951-8C01-C19FC9D5E2B5";
 
     /// <summary>True when any load case in the file has results.</summary>
     public static bool Has(ProgramModel model) => Cases(model).Any(c => c.Field("HasResults")?.Number != 0);
@@ -42,26 +51,32 @@ public static class AnalysisResults
             order.Number = 0;
         }
         done.Add($"{cases.Count} load cases marked not run");
-        // The analysis adds a live load reduction pattern and case of its own; unlocking removes both.
+        // What the analysis generates from the definitions is dropped, as ETABS 23.2 did on unlocking 168c (Ahmed
+        // 2026-12-04: "we just need the definition and etabs will handle the generation"). The program builds them again
+        // on the next run, so the writer never works them out.
+        done.AddRange(DropGenerated(model));
         foreach (var section in Enumerable.Range(1, model.SectionCount).Select(model.Section))
             foreach (var list in Lists(section))
-            {
-                var at = list.Items!.FindIndex(v => v.Class is "LoadPattern" or "LoadCase" && v.Field("Name")?.Text == LiveLoadReduction);
-                if (at < 0) continue;
-                // Others refer to patterns and cases by their place in the list, so only the last one is removed
-                // the way the file showed; anywhere else would need renumbering that no file has shown yet.
-                if (at != list.Items.Count - 1)
-                    throw new InvalidDataException($"{LiveLoadReduction} is not the last {list.Items[at].Class}; clearing results here is not learnt yet, and the file was not changed.");
-                done.Add($"{LiveLoadReduction} {list.Items[at].Class} removed");
-                list.Items.RemoveAt(at);
-            }
+                foreach (var name in new[] { LiveLoadReduction, PDelta })
+                {
+                    var at = list.Items!.FindIndex(v => v.Class is "LoadPattern" or "LoadCase" && v.Field("Name")?.Text == name);
+                    if (at < 0) continue;
+                    // Others refer to patterns and cases by their place in the list, so only the last one is removed
+                    // the way the file showed; anywhere else would need renumbering that no file has shown yet.
+                    if (at != list.Items.Count - 1)
+                        throw new InvalidDataException($"{name} is not the last {list.Items[at].Class}; clearing results here is not learnt yet, and the file was not changed.");
+                    done.Add($"{name} {list.Items[at].Class} removed");
+                    list.Items.RemoveAt(at);
+                    Resize(list);
+                }
+        done.AddRange(ZeroComputed(model));
         // The slab design settings the window keeps get four bytes of 255 when the model is analysed; unlocking puts 0.
         foreach (var slab in Enumerable.Range(1, model.SectionCount).SelectMany(s => model.Section(s).All("SlabDesign")))
             foreach (var name in new[] { "DesignRun1", "DesignRun2", "DesignRun3", "DesignRun4" })
                 if (slab.Field(name) is { Number: not 0 } run) run.Number = 0;
         // Every plan point, beam bay and floor bay has a flag that analysing sets to 1 and unlocking puts back to 0
         // (09 to 10 of the edit series: 9 plan points, 21 line bays, 2 area bays).
-        var flags = ClearBayFlags(model);
+        var flags = ClearBayFlags(model, keepOpenings: true);
         if (flags > 0) done.Add($"{flags} plan points and bays marked as the program marks them on unlock");
         foreach (var window in Enumerable.Range(1, model.SectionCount).SelectMany(s => model.Section(s).All("WindowState")))
             if (window.Field("ShowsResults") is { Number: not 0 } shows) { shows.Number = 0; done.Add("the window no longer shows results"); }
@@ -69,16 +84,140 @@ public static class AnalysisResults
     }
 
     /// <summary>Sets to 0 the flag every plan point, beam bay and floor bay carries (the layouts call it Selected), as
-    /// ETABS 23.2 did on unlocking a model and on moving a joint (06 of the edit series). Gives the number changed.</summary>
-    public static int ClearBayFlags(ProgramModel model)
+    /// ETABS 23.2 did on unlocking a model and on moving a joint (06 of the edit series). Gives the number changed.
+    /// On unlocking 168c ETABS kept the flag on the opening bays (section 3 list 8), so <paramref name="keepOpenings"/> leaves them.</summary>
+    public static int ClearBayFlags(ProgramModel model, bool keepOpenings = false)
     {
         var changed = 0;
+        var openings = keepOpenings && model.SectionCount >= 3 && model.Section(3).Items is { Count: > OpeningBayList } bays
+            ? bays[OpeningBayList].Items ?? [] : [];
         foreach (var s in Enumerable.Range(1, model.SectionCount).Select(model.Section))
             foreach (var cls in new[] { "PointName", "LineBay", "AreaBay" })
                 foreach (var r in s.All(cls))
-                    if (r.Format == 1 && r.Field("Selected") is { Number: not 0 } flag) { flag.Number = 0; changed++; }
+                    if (r.Format == 1 && !openings.Contains(r) && r.Field("Selected") is { Number: not 0 } flag) { flag.Number = 0; changed++; }
         return changed;
     }
+
+    /// <summary>Removes the load patterns an auto seismic pattern generates for each lateral set (EQX(1/6) .. EQX(6/6))
+    /// with their auto seismic records, as the program does on unlocking. The parent keeps its list of them (field 19)
+    /// but its count goes to 0, and a load case that applied them keeps the count with each pattern number set to 0.</summary>
+    static IEnumerable<string> DropGenerated(ProgramModel model)
+    {
+        var done = new List<string>();
+        foreach (var section in Enumerable.Range(1, model.SectionCount).Select(model.Section))
+        {
+            var patterns = Lists(section).FirstOrDefault(l => l.Items!.Count > 0 && l.Items.All(v => v.Class == "LoadPattern"));
+            if (patterns is null) continue;
+            var generated = new HashSet<int>(); // pattern numbers, counted from 1
+            foreach (var p in patterns.Items!)
+                if (p.Field("NUserLateral") is { Number: > 0 } count && p.Items!.Count > PatternChildren && p.Items[PatternChildren].Items is { } children)
+                {
+                    foreach (var c in children) generated.Add((int)c.Number);
+                    count.Number = 0;
+                }
+            if (generated.Count == 0) continue;
+            var items = patterns.Items!;
+            // Only patterns at the end of the list (before ~LLRF) are removed, as the file showed: anywhere else others
+            // would need renumbering that no file has shown yet.
+            var tail = items.Count(p => p.Field("Name")?.Text == LiveLoadReduction && items.IndexOf(p) == items.Count - 1);
+            var first = items.Count - tail - generated.Count + 1;
+            if (generated.Min() != first || generated.Max() != items.Count - tail)
+                throw new InvalidDataException("The generated load patterns are not the last ones in the list; clearing results here is not learnt yet, and the file was not changed.");
+            var seismic = generated.Select(n => items[n - 1].Field("AutoSeismic")?.Number ?? 0).Where(n => n > 0).Select(n => (int)n).ToHashSet();
+            var records = Lists(section).FirstOrDefault(l => l.Items!.Count > 0 && l.Items.All(v => v.Class == "AutoSeismicLoad"));
+            if (seismic.Count > 0)
+            {
+                if (records is null || seismic.Min() != records.Items!.Count - seismic.Count + 1 || seismic.Max() != records.Items.Count)
+                    throw new InvalidDataException("The generated auto seismic records are not the last ones; clearing results here is not learnt yet, and the file was not changed.");
+                records.Items.RemoveRange(seismic.Min() - 1, seismic.Count);
+                Resize(records);
+            }
+            items.RemoveRange(first - 1, generated.Count);
+            Resize(patterns);
+            foreach (var a in section.All("LoadAssignment"))
+                if (a.Items!.Count > AssignmentPatterns && a.Items[AssignmentPatterns].Items is { } used)
+                    foreach (var u in used) if (generated.Contains((int)u.Number)) u.Number = 0;
+            done.Add($"{generated.Count} generated load patterns and {seismic.Count} auto seismic records removed");
+        }
+        return done;
+    }
+
+    /// <summary>Puts back to 0 what the analysis works out and keeps in the model's own records, as 168c to 168d showed.</summary>
+    static IEnumerable<string> ZeroComputed(ProgramModel model)
+    {
+        var changed = 0;
+        foreach (var s in Enumerable.Range(1, model.SectionCount).Select(model.Section))
+        {
+            foreach (var c in s.All("LoadCase")) changed += Zero(c, CaseRun1, CaseRun2);
+            foreach (var c in s.All("ComboLoad")) changed += Zero(c, ComboLoadRun1, ComboLoadRun2);
+            foreach (var c in s.All("Combo")) changed += Zero(c, ComboRun1, ComboRun2);
+            // The base shear coefficient the analysis worked out.
+            foreach (var a in s.All("AutoSeismicLoad")) changed += Zero(a, AutoSeismicCs);
+            // Each story's lists of results (story forces, stiffness, centres of mass and rigidity) keep their size.
+            foreach (var story in s.All("Story")) changed += Zero(story, Enumerable.Range(StoryResultsFirst, StoryResultsLast - StoryResultsFirst + 1).ToArray());
+            // A column's mesh flags: ETABS put them back to 0 on columns only; the beams kept theirs.
+            foreach (var f in s.All("Frame"))
+            {
+                if (f.Field("Kind")?.Number == FrameKindColumn && f.Items!.Count > FrameMeshedFlags && f.Items[FrameMeshedFlags].Items is [{ Number: not 0 } meshed, ..])
+                { meshed.Number = 0; changed++; }
+            }
+            // A frame mesh piece's factor the analysis sets below 1 goes back to 1.
+            foreach (var piece in s.All(FrameMeshPieceClass))
+                if (piece.Items!.Count > FrameCrackedRecord && piece.Items[FrameCrackedRecord] is { Kind: RecordLayouts.Kind.Double } factor && factor.Double != 1)
+                { SetDouble(factor, 1); changed++; }
+            // A floor or wall's mesh made by the analysis.
+            foreach (var sh in s.All("Shell"))
+            {
+                if (sh.Items!.Count <= ShellMeshed || sh.Field("NumMeshPoints") is not { } points || sh.Field("NumMeshElements") is not { } elements) continue;
+                if (sh.Items[ShellMeshed].Number == 0 && points.Number == 0 && elements.Number == 0) continue;
+                sh.Items[ShellMeshed].Number = 0;
+                points.Number = 0; elements.Number = 0;
+                foreach (var list in new[] { sh.Items[sh.Items.IndexOf(points) + 1], sh.Items[sh.Items.IndexOf(elements) + 1] })
+                { list.Items = null; list.Rows = list.Columns = 0; }
+                changed++;
+            }
+            // The wall design the analysis made for each wall section.
+            foreach (var w in s.All("WallSection"))
+            {
+                if (w.Items!.Count > WallSectionFlags && w.Items[WallSectionFlags].Items is { } flags)
+                    foreach (var b in flags) if (b.Number != 0) { b.Number = 0; changed++; }
+                changed += Zero(w, WallSectionRun1, WallSectionRun2);
+            }
+        }
+        // The flag after the wall sections in the wall design settings (section 8, 23.1 and later).
+        if (model.SectionCount >= 8 && model.Section(8).Items is { } design)
+            foreach (var group in design)
+                if (group.Items is { Count: > WallGroupRun } g && g.Any(v => v.Items is { } l && l.Any(r => r.Class == "WallSection"))
+                    && g[WallGroupRun] is { Kind: RecordLayouts.Kind.Byte, Number: not 0 } run)
+                { run.Number = 0; changed++; }
+        return changed > 0 ? [$"{changed} values the analysis works out put back to 0"] : [];
+    }
+
+    /// <summary>Sets the given fields of a record to 0 (each number in them, for a list). Gives the number changed.</summary>
+    static int Zero(Value record, params int[] fields)
+    {
+        var changed = 0;
+        foreach (var i in fields)
+            if (record.Items is { } items && i < items.Count)
+                foreach (var v in items[i].Items ?? [items[i]])
+                    if (v.Kind is RecordLayouts.Kind.Double or RecordLayouts.Kind.Single ? v.Double != 0 : v.Number != 0)
+                    {
+                        if (v.Kind is RecordLayouts.Kind.Double or RecordLayouts.Kind.Single) v.Bytes = new byte[v.Bytes.Length];
+                        else if (v.Items is null) v.Number = 0;
+                        else continue;
+                        changed++;
+                    }
+        return changed;
+    }
+
+    static void SetDouble(Value v, double d)
+    {
+        var bytes = new byte[8];
+        System.Buffers.Binary.BinaryPrimitives.WriteDoubleLittleEndian(bytes, d);
+        v.Bytes = bytes;
+    }
+
+    static void Resize(Value list) { list.Rows = 1; list.Columns = list.Items!.Count; }
 
     /// <summary>Every list under a value, at any depth.</summary>
     static IEnumerable<Value> Lists(Value v)
