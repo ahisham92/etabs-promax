@@ -15,7 +15,8 @@ namespace CsiProMax.ProgramFiles;
 /// <c>O</c> the same without the first byte.</item>
 /// <item><c>L(...)</c> a list: a byte (0 none), a 4-byte count, the items. <c>N(...)</c> a list without the byte.
 /// <c>M(...)</c> a table: a byte (0 none), rows, columns, rows times columns items. <c>Z(...)</c> fields that are there
-/// only when a byte before them is 1.</item>
+/// only when a byte before them is 1. <c>Y(...)</c> right after a <c>Z(...)</c>: fields that are there only when
+/// that byte is 0, with no byte of their own (a record that holds either a list or one item written inline).</item>
 /// <item><c>xN</c> N bytes kept exactly as read, for settings whose meaning is not needed yet. <c>r</c> the bytes up
 /// to the next record of a class these layouts know, kept exactly as read (a few display and import settings whose
 /// length changes in a way not learnt yet); such bytes are never changed, only written back.</item>
@@ -23,7 +24,8 @@ namespace CsiProMax.ProgramFiles;
 /// 2301); <c>W2301(...)</c> fields only in older files. A program sometimes adds a field without changing the record's
 /// format number. <c>&amp;Name</c> the fields of the line <c>Name@0:</c> in place, for blocks that repeat inside a record
 /// with no header of their own. <c>Class.19.04@2</c> is a line for files of format 19.04 only; it wins over
-/// <c>Class@2</c> there (<c>Section.20.01@3</c> the same for a section).</item>
+/// <c>Class@2</c> there (<c>Section.20.01@3</c> the same for a section). <c>Class&lt;Owner@2</c> is a line for a record
+/// read inside a record of class Owner; it wins over <c>Class@2</c> there.</item>
 /// <item><c>g</c> a record named by a type GUID (a second way some records are written): the GUID as text, its
 /// format number, then the fields of the line <c>G_&lt;GUID with _ for -&gt;@format</c>. <c>K(...)</c> a
 /// three-dimensional table: a byte (0 none), three sizes, the items. <c>T(...)</c> fields at the end of a section that
@@ -35,7 +37,7 @@ namespace CsiProMax.ProgramFiles;
 /// </summary>
 public sealed class RecordLayouts
 {
-    public enum Kind { Byte, Int16, Int32, Int64, Single, Double, Text, Record, RecordNoFlag, List, ListNoFlag, Table, Present, Raw, RawToRecord, Group, Since, Before, Named, GuidRecord, Cube, Tail }
+    public enum Kind { Byte, Int16, Int32, Int64, Single, Double, Text, Record, RecordNoFlag, List, ListNoFlag, Table, Present, Raw, RawToRecord, Group, Since, Before, Named, GuidRecord, Cube, Tail, Otherwise }
 
     public sealed record Field(Kind Kind, string? Name = null, IReadOnlyList<Field>? Items = null, int Size = 0);
 
@@ -111,7 +113,7 @@ public sealed class RecordLayouts
                 tokens.Add(")"); tokens.Add(spec[(i + 1)..stop]); i = stop; continue;
             }
             if (c is '(' or ')') { tokens.Add(c.ToString()); i++; continue; }
-            if (c is 'L' or 'N' or 'M' or 'Z' or 'K' or 'T' && i + 1 < spec.Length && spec[i + 1] == '(') { tokens.Add(spec.Substring(i, 2)); i += 2; continue; }
+            if (c is 'L' or 'N' or 'M' or 'Z' or 'Y' or 'K' or 'T' && i + 1 < spec.Length && spec[i + 1] == '(') { tokens.Add(spec.Substring(i, 2)); i += 2; continue; }
             if (c is 'V' or 'W' && i + 1 < spec.Length && char.IsAsciiDigit(spec[i + 1]))
             {
                 var open = spec.IndexOf('(', i);
@@ -156,7 +158,7 @@ public sealed class RecordLayouts
                 fields.Add(new Field(Kind.Named, t[1..]));
                 continue;
             }
-            if (t is "(" or "L(" or "N(" or "M(" or "Z(" or "K(" or "T(")
+            if (t is "(" or "L(" or "N(" or "M(" or "Z(" or "Y(" or "K(" or "T(")
             {
                 var inner = Sequence(tokens, ref at, ")");
                 if (at >= tokens.Count) throw new FormatException($"'{t}' has no ')'.");
@@ -165,7 +167,7 @@ public sealed class RecordLayouts
                 if (at < tokens.Count && tokens[at].StartsWith(':')) groupName = tokens[at++][1..];
                 fields.Add(new Field(t switch
                 {
-                    "L(" => Kind.List, "N(" => Kind.ListNoFlag, "M(" => Kind.Table, "Z(" => Kind.Present, "K(" => Kind.Cube, "T(" => Kind.Tail, _ => Kind.Group,
+                    "L(" => Kind.List, "N(" => Kind.ListNoFlag, "M(" => Kind.Table, "Z(" => Kind.Present, "Y(" => Kind.Otherwise, "K(" => Kind.Cube, "T(" => Kind.Tail, _ => Kind.Group,
                 }, groupName, Items: inner));
                 continue;
             }

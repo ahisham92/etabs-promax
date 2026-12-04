@@ -228,13 +228,21 @@ static class EdbModelTests
             var b = new Value { Kind = Kind.Byte, Number = 1 };
             var stage = Rec("Stage", 1, 12, (0, Dbl(0)), (2, b), (3, Txt("Stage1", "Name")), (4, Int(2)), (5, List(Int(1), Int(4))), (6, List(Int(9), Int(9))),
                 (7, List(Int(10002), Int(10002))), (8, List(Dbl(1), Dbl(1))), (9, List(Int(0), Int(1))), (10, List(Int(0), Int(1))), (11, List(Dbl(1), Dbl(1.1))));
-            var control = Rec("ControlDisplacement", 1, 15, (5, List(stage)));
+            // A stage with a duration and a comment that adds a group (ao-2, ETABS 23.2): object type 0 is a group by its
+            // 1-based place in the group list.
+            var stage2 = Rec("Stage", 1, 12, (0, Dbl(5)), (1, Txt("Story 2 + Dead")), (2, b), (3, Txt("Stage2", "Name")), (4, Int(1)), (5, List(Int(1))), (6, List(Int(0))),
+                (7, List(Int(2))), (8, List(Dbl(0))), (9, List(Int(0))), (10, List(Int(0))), (11, List(Dbl(0))));
+            var control = Rec("ControlDisplacement", 1, 15, (5, List(stage, stage2)));
             var patterns = List(Rec("LoadPattern", 4, 26, (0, Txt("OW", "Name")), (3, Int(1, "Type")), (16, Dbl(1, "SelfWeight")), (19, List())));
             var cases = List(Rec("LoadCase", 13, 72, (0, Txt("SC", "Name")), (5, Int(3, "Type")), (8, Int(-1)), (18, List()), (20, List(control))));
-            var text = EdbModel.E2k("ETABS", "23.2.0", s1, Section(14), Section(1), Section(12, (0, patterns), (3, cases)), List(List()), Section(1)); // ETABS itself
+            var groups = Section(1, (0, List(Blank("Group", 7, ("Name", Txt("All")), ("IsAll", b)), Blank("Group", 7, ("Name", Txt("ST1"))))));
+            var text = EdbModel.E2k("ETABS", "23.2.0", s1, Section(14), Section(1), Section(12, (0, patterns), (3, cases)), groups, Section(1)); // ETABS itself
             Check(Has(text, "LOADCASE \"SC\" STAGE \"Stage1\" PROVIDEOUTPUT \"Yes\""), "the stage and its output");
             Check(Has(text, "LOADCASE \"SC\" STAGE \"Stage1\" OPERATION \"Add Structure\" OBJECTTYPE \"Story\" OBJECTNAME \"Story1\" AGE 1"), "structure added on the second story from the top");
             Check(Has(text, "LOADCASE \"SC\" STAGE \"Stage1\" OPERATION \"Load Objects\" OBJECTTYPE \"Story\" OBJECTNAME \"Story1\" LOADTYPE \"Load Pattern\" LOADNAME \"OW\" SF 1.1"), "its load");
+            Check(Has(text, "LOADCASE \"SC\" STAGE \"Stage2\" DURATION 5 PROVIDEOUTPUT \"Yes\" USERCOMMENT \"Story 2 + Dead\""), "a stage's duration and comment");
+            Check(Has(text, "LOADCASE \"SC\" STAGE \"Stage2\" OPERATION \"Add Structure\" OBJECTTYPE \"Group\" OBJECTNAME \"ST1\" AGE 0"), "a group added");
+            Check(Has(text, "LOADCASE \"SC\" TYPE \"Nonlinear Static Staged Construction\" INITCOND \"NONE\" MASSSOURCE \"Previous\""), "no initial case");
         });
         yield return ("an .edb's numbers are written the same on a German or Arabic Windows", () =>
         {

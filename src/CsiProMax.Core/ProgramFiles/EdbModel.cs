@@ -662,7 +662,7 @@ public static partial class EdbModel
                         Line("LOADCASE", name, "ECCENRATIOTYPICAL", N(BitConverter.ToDouble(Bytes(c.Items![47], c.Items![48]), 4)));
                         break;
                     case 3:
-                        Line("LOADCASE", name, "TYPE", Q("Nonlinear Static Staged Construction"), "INITCOND", I(c, 8) == -1 ? Q("NONE") : init,
+                        Line("LOADCASE", name, "TYPE", Q("Nonlinear Static Staged Construction"), "INITCOND", I(c, 8) > 0 ? init : Q("NONE"),
                             "MASSSOURCE", Q(MassSourceName(Text(c.Field("MassSourceGuid"))) ?? "Previous"));
                         Stages(name, c);
                         break;
@@ -674,10 +674,13 @@ public static partial class EdbModel
         }
 
         /// <summary>The stages of a staged construction case, kept in its displacement control record (Stage: a duration,
-        /// a byte, whether it gives output, the name, then one list per operation field). Learnt from A36-Part4 (saved by
-        /// 19.1) against the program's own .e2k (Ahmed 2026-12-04): operation 1 adds structure and 4 loads objects, object
-        /// type 9 is a story named 10000 + its place from the top, load type 1 a load pattern. An operation, object or load
-        /// kind not seen yet, or a stage with a duration, is left out rather than guessed (its line then shows as missing).</summary>
+        /// the user's comment, whether it gives output, the name, then one list per operation field). Learnt from A36-Part4
+        /// (saved by 19.1) and ao-2 (ETABS 23.2) against the program's own .e2k (Ahmed 2026-12-04): operation 1 adds
+        /// structure and 4 loads objects; object type 9 is a story named 10000 + its place from the top, type 0 a group
+        /// by its 1-based place in the group list ("All" first); load type 1 a load pattern. An operation, object or load
+        /// kind not seen yet is left out rather than guessed (its line then shows as missing).</summary>
+        List<string>? groupNames;
+
         void Stages(string name, Value c)
         {
             var control = c.Items!.Where(v => v.Kind == Kind.List && v.Items is { Count: > 0 } items && items[0].Class == "ControlDisplacement")
@@ -686,14 +689,19 @@ public static partial class EdbModel
             foreach (var stage in Records(control, 5).Where(s => s.Class == "Stage"))
             {
                 var stageName = Q(stage.Field("Name")!.Text);
-                if (D(stage, 0) != 0) continue;
-                Line("LOADCASE", name, "STAGE", stageName, "PROVIDEOUTPUT", Q(I(stage, 2) != 0 ? "Yes" : "No"));
+                var head = new List<string> { "LOADCASE", name, "STAGE", stageName };
+                if (D(stage, 0) != 0) head.AddRange(["DURATION", N(D(stage, 0))]);
+                head.AddRange(["PROVIDEOUTPUT", Q(I(stage, 2) != 0 ? "Yes" : "No")]);
+                if (stage.Items![1] is { Kind: Kind.Text, Text.Length: > 0 } comment) head.AddRange(["USERCOMMENT", Q(comment.Text)]);
+                Line([.. head]);
                 var (ops, kinds, objects, ages, loadTypes, loadNames, factors) = (List(stage, 5), List(stage, 6), List(stage, 7), List(stage, 8), List(stage, 9), List(stage, 10), List(stage, 11));
                 for (var k = 0; k < ops.Count; k++)
                 {
-                    if (kinds[k].Number != 9 || objects[k].Number <= 10000) continue;
+                    string[] target;
+                    if (kinds[k].Number == 9 && objects[k].Number > 10000) target = ["OBJECTTYPE", Q("Story"), "OBJECTNAME", Q(Name(stories, objects[k].Number - 10000))];
+                    else if (kinds[k].Number == 0) target = ["OBJECTTYPE", Q("Group"), "OBJECTNAME", Q(Name(groupNames ??= AllRecords(s7).Where(r => r.Class == "Group").Select(r => r.Field("Name")!.Text).ToList(), objects[k].Number))];
+                    else continue;
                     var words = new List<string> { "LOADCASE", name, "STAGE", stageName, "OPERATION" };
-                    var target = new[] { "OBJECTTYPE", Q("Story"), "OBJECTNAME", Q(Name(stories, objects[k].Number - 10000)) };
                     switch (ops[k].Number)
                     {
                         case 1: Line([.. words, Q("Add Structure"), .. target, "AGE", N(ages[k].Double)]); break;

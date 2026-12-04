@@ -77,6 +77,7 @@ public static class UnknownRecord
 /// files; left out, the newest.</summary>
 public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version = int.MaxValue)
 {
+    readonly Stack<string> owners = new();
     const int MaxCount = 50_000_000;
 
     /// <summary>Section n (1-based, as the layouts number them) from start to end, by its Section line. The whole
@@ -215,10 +216,16 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 Need(after, length + 4, end);
                 var cls = Encoding.UTF8.GetString(data, after, length);
                 var format = Int(after + length);
-                var layout = layouts.Of(cls, format, version) ?? throw UnknownRecord.At(cls, format, start);
+                // A line Class<Owner@n wins inside a record of class Owner: ETABS 23.2 writes two different records
+                // under one name and format (S_PTStressCheckData@2 is a strip on its own and 29 bytes inside a
+                // S_PTStressCheck; A36 and P0155 saved by 23.2, 2026-12-04).
+                var layout = (owners.Count > 0 ? layouts.Of(cls + "<" + owners.Peek(), format, version) : null)
+                    ?? layouts.Of(cls, format, version) ?? throw UnknownRecord.At(cls, format, start);
                 var fields = new List<Value>();
                 at = after + length + 4;
-                foreach (var inner in layout) at = Read(inner, at, fields, end);
+                owners.Push(cls);
+                try { foreach (var inner in layout) at = Read(inner, at, fields, end); }
+                finally { owners.Pop(); }
                 output.Add(new Value { Kind = f.Kind, Name = f.Name, Class = cls, Format = format, Items = fields });
                 return at;
             }
@@ -244,6 +251,20 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                     items.Add(new Value { Kind = Kind.Group, Items = group });
                 }
                 output.Add(new Value { Kind = f.Kind, Name = f.Name, Items = items, Rows = rows, Columns = columns });
+                return at;
+            }
+            case Kind.Otherwise:
+            {
+                // Read only when the Z(...) just before it held 0 (edits2/28 and A36 saved by ETABS 23.2: a spring
+                // property keeps either a list of links or one spring's numbers inline).
+                if (output.Count == 0 || output[^1].Kind != Kind.Present || output[^1].Items is not null)
+                {
+                    output.Add(new Value { Kind = f.Kind, Name = f.Name });
+                    return at;
+                }
+                var fields = new List<Value>();
+                foreach (var inner in f.Items!) at = Read(inner, at, fields, end);
+                output.Add(new Value { Kind = f.Kind, Name = f.Name, Items = fields });
                 return at;
             }
             case Kind.Present:
@@ -383,6 +404,10 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                     BinaryPrimitives.WriteInt32LittleEndian(buffer, value.Columns); output.Write(buffer[..4]);
                 }
                 else { BinaryPrimitives.WriteInt32LittleEndian(buffer, value.Items.Count); output.Write(buffer[..4]); }
+                foreach (var v in value.Items) Write(v, output);
+                return;
+            case Kind.Otherwise:
+                if (value.Items is null) return;
                 foreach (var v in value.Items) Write(v, output);
                 return;
             case Kind.Present:
