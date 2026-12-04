@@ -29736,9 +29736,9 @@ async function draw3dClick(p, x, y, dbl) {
 // user meshes, wall stacks and cladding. The model keeps each as ETABS writes it in its .e2k (EtabsObjectTools); the
 // page draws them from the pack (Drawing.cs) and draws, assigns and edits them through those tools, from ETABS's own
 // menus and forms (pictures in field/reference-forms/etabs/Draw and Edit). ETABS mode only. ----
-const edx = {curves: [], refPts: [], refPlanes: [], dims: [], devs: [], umesh: [], devName: "", stack: null, linkProps: null};
+const edx = {curves: [], refPts: [], refPlanes: [], dims: [], devs: [], umesh: [], devName: "", stack: null, stackShapes: null, linkProps: null};
 // What the Properties of Object box keeps for these draw commands, in the model's length unit.
-const edxS = {linkProp: "", linkOff: 0, dimOff: 0, rpX: 0, rpY: 0, rpZ: 0, rplZ: 0, qaProp: "", qaAng: 0, qaX: 0, qaY: 0, stackAng: 0};
+const edxS = {linkProp: "", linkOff: 0, dimOff: 0, rpX: 0, rpY: 0, rpZ: 0, rplZ: 0, qaProp: "", qaAng: 0, qaX: 0, qaY: 0, stackAng: 0, stackTop: "", stackBot: ""};
 const edxKinds = ["link", "dim", "refpt", "refpl", "devel", "stack", "qarea"];
 const edxCurveTypes = ["Straight Line", "Circular Curve", "Multilinear Curve", "Spline Curve", "Bezier Curve"];
 function edxLoad(m) {
@@ -29894,8 +29894,8 @@ async function edxClick(p, x, y, dbl) {
   }
   if (k === "stack") {
     const w = edx.stack; if (!w) return act("m:edx:stack");
-    if (!st.length) return hmSay("Click a point at a story level: the wall stack stands on that story.", true);
-    return hmRun("add_wall_stack", {shape: w.shape, at: [q[0], q[1]], angle: edxS.stackAng, lengths: w.lengths, thickness: w.t, stories: st, mirror2: w.m2, mirror3: w.m3});
+    const [top, bottom] = edxStackStories();
+    return hmRun("add_wall_stack", {shape: w.key, at: [q[0], q[1]], angle: edxS.stackAng, top_story: top, bottom_story: bottom, fields: w.fields, mirror2: w.m2, mirror3: w.m3});
   }
   if (k === "qarea") {
     const sec = (await drawSection("slab")).now; if (!sec) return hmSay("Define a slab section first (Define menu).", true);
@@ -29956,7 +29956,8 @@ async function edxBox(box) {
   else if (k === "refpt") rows = row(`Plan Offset X, ${U}`, "exX", edxS.rpX) + row(`Plan Offset Y, ${U}`, "exY", edxS.rpY) + row(`Plan Offset Z, ${U}`, "exZ", edxS.rpZ) + grid;
   else if (k === "refpl") rows = row(`Vertical Offset Z, ${U}`, "exZ", edxS.rplZ) + grid;
   else if (k === "devel") rows = ro("Developed Elevation", edx.devName || "Elev1");
-  else if (k === "stack") rows = ro("Wall Stack", edx.stack ? edx.stack.name : "") + row("Angle", "exA", edxS.stackAng) + stories;
+  else if (k === "stack") { const [top, bottom, all] = edxStackStories(), names = all.slice().reverse();
+    rows = ro("Wall Stack", edx.stack ? edx.stack.name : "") + row("Angle, deg", "exA", edxS.stackAng) + `<span>Top Story</span><select id="exT">${opts(names, top)}</select><span>Bottom Story</span><select id="exB">${opts(names, bottom)}</select>`; }
   else if (k === "qarea") {
     const s = await drawSection("slab"); if (!edxS.qaProp || !s.list.includes(edxS.qaProp)) edxS.qaProp = s.now;
     if (!(edxS.qaX > 0)) edxS.qaX = edxS.qaY = +(48 * 0.0254 * perM()).toPrecision(4); // ETABS's 48 in
@@ -29970,7 +29971,7 @@ async function edxBox(box) {
   if (k === "link" || k === "dim") numIn("#exO", v => k === "link" ? edxS.linkOff = v : edxS.dimOff = v);
   if (k === "refpt") { numIn("#exX", v => edxS.rpX = v); numIn("#exY", v => edxS.rpY = v); numIn("#exZ", v => edxS.rpZ = v); }
   if (k === "refpl") numIn("#exZ", v => edxS.rplZ = v);
-  if (k === "stack") numIn("#exA", v => edxS.stackAng = v);
+  if (k === "stack") { numIn("#exA", v => edxS.stackAng = v); q(box, "#exT").onchange = e => edxS.stackTop = e.target.value; q(box, "#exB").onchange = e => edxS.stackBot = e.target.value; }
   if (k === "qarea") { numIn("#exA", v => edxS.qaAng = v); numIn("#exX", v => edxS.qaX = v); numIn("#exY", v => edxS.qaY = v); }
   if (q(box, "#pobjW")) q(box, "#pobjW").onchange = e => { hm.similar = e.target.value; $("similar").value = hm.similar; $("hint").textContent = hintText(); };
   pobjWire(box);
@@ -29981,19 +29982,19 @@ function edxPreview(k, next, path, g) {
   if (k === "stack" && edx.stack) { for (const l of edxStackLines(edx.stack, next, edxS.stackAng)) if (path(l)) g.stroke(); return true; }
   return false;
 }
-// The wall stack's centre lines at a point, as WallStacks.Lines lays them out (its box centred on the point).
+// The wall stack's centre lines at a point: the walls WallStacks.Layout gives for the shape (wall_stack_shapes, in m
+// from the stack's origin), mirrored, turned and put at the point in the model's unit.
 function edxStackLines(w, at, ang) {
-  const d = w.lengths, S = [], s = (a, b, c, e) => S.push([[a, b], [c, e]]);
-  if (w.shape === "straight") s(0, 0, d[0], 0);
-  else if (w.shape === "L") { s(d[0], 0, 0, 0); s(0, 0, 0, d[1]); }
-  else if (w.shape === "C") { s(d[0], 0, 0, 0); s(0, 0, 0, d[1]); s(0, d[1], d[0], d[1]); }
-  else if (w.shape === "T") { s(0, d[1], d[0], d[1]); s(d[0] / 2, 0, d[0] / 2, d[1]); }
-  else if (w.shape === "I") { s(0, 0, d[0], 0); s(0, d[1], d[0], d[1]); s(d[0] / 2, 0, d[0] / 2, d[1]); }
-  else { s(0, 0, d[0], 0); s(d[0], 0, d[0], d[1]); s(d[0], d[1], 0, d[1]); s(0, d[1], 0, 0); }
-  const xs = S.flat().map(v => v[0]), ys = S.flat().map(v => v[1]), cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
-  const t = ang * Math.PI / 180, co = Math.cos(t), si = Math.sin(t);
-  const put = ([u, v]) => { u -= cx; v -= cy; if (w.m3) u = -u; if (w.m2) v = -v; return [at[0] + u * co - v * si, at[1] + u * si + v * co, at[2] ?? 0]; };
-  return S.map(l => l.map(put));
+  const t = ang * Math.PI / 180, co = Math.cos(t), si = Math.sin(t), k = perM();
+  const put = (u, v) => { if (w.m3) u = -u; if (w.m2) v = -v; u *= k; v *= k; return [at[0] + u * co - v * si, at[1] + u * si + v * co, at[2] ?? 0]; };
+  return (w.walls || []).map(r => [put(r[0], r[1]), put(r[2], r[3])]);
+}
+// Properties of Object's Top Story and Bottom Story (ETABS 23.2: the whole building when the stack is placed).
+function edxStackStories() {
+  const names = stories.slice(1).map(s => s.name);
+  if (!names.includes(edxS.stackTop)) edxS.stackTop = names[names.length - 1] || "";
+  if (!names.includes(edxS.stackBot)) edxS.stackBot = names[0] || "";
+  return [edxS.stackTop, edxS.stackBot, names];
 }
 // ---- Draw menu forms ----
 function edxAct(a) {
@@ -30012,38 +30013,57 @@ function edxDevelName() {
   q(d, "#dvL").onchange = e => q(d, "#dvN").value = e.target.value;
   return d;
 }
-// Draw > Draw Wall Stacks: ETABS's New Wall Stack form (the shapes the Engine lays out: straight, L, C, T, I, box), then
-// a click places it. ETABS's default Straight Wall is 10 ft long and 12 in thick, in the model's unit here.
-const edxShapes = [["straight", "Straight Wall", [["L", "Length, L"]], "M4 20h32"], ["L", "L Shaped Wall", [["L2", "Length, L2"], ["L3", "Length, L3"]], "M8 6v28h26"],
-  ["C", "C Shaped Wall", [["B", "Width, B"], ["D", "Depth, D"]], "M32 6H8v28h24"], ["T", "T Shaped Wall", [["B", "Width, B"], ["D", "Depth, D"]], "M6 8h28M20 8v26"],
-  ["I", "I Shaped Wall", [["B", "Width, B"], ["D", "Depth, D"]], "M8 6h24M20 6v28M8 34h24"], ["box", "Box Wall", [["B", "Width, B"], ["D", "Depth, D"]], "M7 7h26v26H7z"]];
-function edxStackForm() {
-  const U = esc(hmU().l), ft = +(3.048 * perM()).toPrecision(4), inch = +(0.3048 * perM()).toPrecision(4);
-  let w = edx.stack ? {...edx.stack, lengths: edx.stack.lengths.slice()} : {shape: "straight", name: "Straight Wall", lengths: [ft], t: inch, m2: false, m3: false};
-  const d = dialog("New Wall Stack", `<style>.wsS{display:flex;flex-wrap:wrap;gap:6px;padding:6px;border:1px solid var(--line,#ccc)}.wsS button{width:64px;height:58px;padding:2px}.wsS button.on{outline:2px solid #1f6fd6}.wsS svg{width:44px;height:44px}.wsG{display:grid;grid-template-columns:200px 1fr;gap:4px 8px;align-items:center}.wsG b{grid-column:1/3;background:var(--head,#eef1f4);padding:1px 4px}</style>
-    <div class="wsS">${edxShapes.map(([k, l, , path]) => `<button type="button" data-ws="${k}" title="${esc(l)}"><svg viewBox="0 0 40 40"><path d="${path}" fill="none" stroke="#5b6f86" stroke-width="5" stroke-linejoin="miter"/></svg></button>`).join("")}</div>
-    <div style="display:grid;grid-template-columns:270px 1fr;gap:10px;margin-top:8px"><fieldset><legend>Layout Data</legend><div class="wsG" id="wsP"></div></fieldset><fieldset><svg id="wsV" viewBox="-60 -60 120 120" style="width:100%;height:200px"></svg></fieldset></div>`,
-    [["OK", d => { if (!read(d)) return false; edx.stack = w; act("d:stack"); }], ["Cancel"]], {width: 680});
-  const shape = () => edxShapes.find(s => s[0] === w.shape);
+// Draw > Draw Wall Stacks: ETABS 23.2's New Wall Stack form, its 18 shapes that place walls (General Wall Section, the
+// 19th, opens a custom section editor and is not here), each with its Layout Data fields and defaults as the form shows
+// them (lengths in m, thicknesses in mm; WallStacks.Shapes), then a click places the stack with its origin there.
+async function edxStackForm() {
+  if (!edx.stackShapes) { const j = await hmPost({tool: "wall_stack_shapes", args: {}}).catch(() => null); if (!j || !j.ok) return hmSay((j && j.error) || "The wall stack shapes could not be read.", true); edx.stackShapes = j.result.shapes; }
+  const all = edx.stackShapes, find = key => all.find(s => s.key === key) || all[0];
+  const fresh = s => ({key: s.key, name: s.name, fields: Object.fromEntries(s.fields.map(f => [f.key, f.default])), walls: s.walls, m2: false, m3: false});
+  let w = edx.stack && edx.stack.key ? {...edx.stack, fields: {...edx.stack.fields}} : fresh(all[0]);
+  const icon = (walls, size) => {
+    const m = Math.max(1e-9, ...walls.flatMap(r => [Math.abs(r[0]), Math.abs(r[1]), Math.abs(r[2]), Math.abs(r[3])])), k = size / 2.4 / m;
+    return walls.map(r => `<line x1="${r[0] * k}" y1="${-r[1] * k}" x2="${r[2] * k}" y2="${-r[3] * k}" stroke="${r.length > 5 ? "#c9d3de" : "#5b6f86"}" stroke-width="${Math.max(1.5, r[4] / 1000 * k)}" stroke-linecap="square"/>`).join("");
+  };
+  const d = dialog("New Wall Stack", `<style>.wsS{display:flex;flex-wrap:wrap;gap:6px;padding:6px;border:1px solid var(--line,#ccc);max-height:142px;overflow-y:auto}.wsS button{width:64px;height:58px;padding:2px}.wsS button.on{outline:2px solid #1f6fd6}.wsS svg{width:52px;height:52px}.wsG{display:grid;grid-template-columns:170px 1fr;gap:2px 8px;align-items:center}.wsG b{grid-column:1/3;background:var(--head,#eef1f4);padding:1px 4px}.wsG input,.wsG select{width:100%}</style>
+    <div class="wsS">${all.map(s => `<button type="button" data-ws="${esc(s.key)}" title="${esc(s.name)}"><svg viewBox="-26 -26 52 52">${icon(s.walls, 52)}</svg></button>`).join("")}</div>
+    <div style="display:grid;grid-template-columns:300px 1fr;gap:10px;margin-top:8px"><fieldset><legend>Layout Data</legend><div class="wsG" id="wsP"></div></fieldset><fieldset><svg id="wsV" viewBox="-60 -60 120 120" style="width:100%;height:260px"></svg></fieldset></div>`,
+    [["OK", async d => { if (!read(d)) return false; const j = await layout(); if (!j.ok) { formError(d, j.error); return false; } w.walls = j.result.walls; edx.stack = w; act("d:stack"); }], ["Cancel"]], {width: 720});
+  const shape = () => find(w.key);
+  // The form's groups: Length Dimensions (lengths, counts, Uniform Width), Thicknesses (mm), Opening Dimensions.
+  const group = f => f.unit === "mm" ? "Thicknesses" : /^(Opening|Height, H)/.test(f.label) ? "Opening Dimensions" : "Length Dimensions";
   const paint = () => {
-    d.querySelectorAll("[data-ws]").forEach(b => b.classList.toggle("on", b.dataset.ws === w.shape));
-    const yn = (id, v) => `<select id="${id}">${opts(["No", "Yes"], v ? "Yes" : "No")}</select>`;
-    q(d, "#wsP").innerHTML = `<b>Name</b><span>Name</span><input id="wsN" value="${esc(w.name)}"><b>Length Dimensions</b>${shape()[2].map(([, l], i) => `<span>${l} (${U})</span><input data-len="${i}" value="${w.lengths[i] ?? w.lengths[0]}">`).join("")}
-      <b>Thicknesses</b><span>Thickness, T (${U})</span><input id="wsT" value="${w.t}"><b>Mirror</b><span>Mirror About 2</span>${yn("wsM2", w.m2)}<span>Mirror About 3</span>${yn("wsM3", w.m3)}`;
-    q(d, "#wsP").oninput = q(d, "#wsP").onchange = () => { read(d, true); view(); };
+    d.querySelectorAll("[data-ws]").forEach(b => b.classList.toggle("on", b.dataset.ws === w.key));
+    const yn = (id, v) => `<select id="${id}">${opts(["Yes", "No"], v ? "Yes" : "No")}</select>`;
+    let html = `<b>Name</b><span>Name</span><input id="wsN" value="${esc(w.name)}">`;
+    for (const g of ["Length Dimensions", "Thicknesses", "Opening Dimensions"]) {
+      const fs = shape().fields.filter(f => group(f) === g); if (!fs.length) continue;
+      html += `<b>${g}</b>` + fs.map(f => `<span>${esc(f.label)}</span>` + (f.unit === "yes/no" ? yn("wsF" + f.key.replace(/\W/g, ""), w.fields[f.key]).replace("<select", `<select data-f="${esc(f.key)}"`) : `<input data-f="${esc(f.key)}" value="${w.fields[f.key]}">`)).join("");
+      // Uniform Width No: a width for each core.
+      if (g === "Length Dimensions" && "Uniform Width" in w.fields && !w.fields["Uniform Width"])
+        for (let i = 1; i <= Math.max(1, Math.round(w.fields.N || 1)); i++) html += `<span>Core Width, LX${i} (m)</span><input data-f="LX${i}" value="${w.fields["LX" + i] ?? w.fields.Lx}">`;
+    }
+    html += `<b>Mirror</b><span>Mirror About 2</span>${yn("wsM2", w.m2)}<span>Mirror About 3</span>${yn("wsM3", w.m3)}`;
+    q(d, "#wsP").innerHTML = html;
+    q(d, "#wsP").onchange = () => { const n = w.fields.N, u = w.fields["Uniform Width"]; read(d, true); if (w.fields.N !== n || w.fields["Uniform Width"] !== u) paint(); else view(); };
     view();
   };
-  const view = () => {
-    const ls = edxStackLines({...w, lengths: shape()[2].map((_, i) => w.lengths[i] || 1)}, [0, 0, 0], 0), m = Math.max(1e-9, ...ls.flat().map(p => Math.max(Math.abs(p[0]), Math.abs(p[1])))), k = 44 / m;
-    q(d, "#wsV").innerHTML = ls.map(([a, b]) => `<line x1="${a[0] * k}" y1="${-a[1] * k}" x2="${b[0] * k}" y2="${-b[1] * k}" stroke="#8a9bb0" stroke-width="${Math.max(2, w.t * k)}" stroke-linecap="square"/>`).join("")
-      + `<line x1="0" y1="0" x2="12" y2="0" stroke="#1f6fd6"/><line x1="0" y1="0" x2="0" y2="-12" stroke="#1f6fd6"/><text x="13" y="3" font-size="7" fill="#1f6fd6">x</text><text x="-2" y="-14" font-size="7" fill="#1f6fd6">y</text>`;
+  const layout = () => hmPost({tool: "wall_stack_shapes", args: {shape: w.key, fields: w.fields}}).catch(() => ({ok: false, error: "The Modeler is not answering."}));
+  const view = async () => {
+    const j = await layout(); if (!j.ok || !(j.result && j.result.walls)) { formError(d, j.error || "Pick a shape."); return; } formError(d, "");
+    const walls = j.result.walls.map(r => { const v = r.slice(); if (w.m3) { v[0] = -v[0]; v[2] = -v[2]; } if (w.m2) { v[1] = -v[1]; v[3] = -v[3]; } return v; });
+    q(d, "#wsV").innerHTML = icon(walls, 110) + `<line x1="0" y1="0" x2="12" y2="0" stroke="#1f6fd6"/><line x1="0" y1="0" x2="0" y2="-12" stroke="#1f6fd6"/><text x="13" y="3" font-size="7" fill="#1f6fd6">x</text><text x="-2" y="-14" font-size="7" fill="#1f6fd6">y</text>`;
   };
   function read(d, quiet) {
-    const ls = [...d.querySelectorAll("[data-len]")].map(e => parseFloat(e.value)), t = parseFloat(q(d, "#wsT").value);
-    if (ls.some(v => !(v > 0)) || !(t > 0)) { if (!quiet) formError(d, "Each length and the thickness are above 0."); return false; }
-    w = {...w, name: q(d, "#wsN").value.trim() || shape()[1], lengths: ls, t, m2: q(d, "#wsM2").value === "Yes", m3: q(d, "#wsM3").value === "Yes"}; formError(d, ""); return true;
+    const fields = {};
+    for (const e of d.querySelectorAll("[data-f]")) {
+      const v = e.tagName === "SELECT" ? (e.value === "Yes" ? 1 : 0) : parseFloat(e.value);
+      if (!isFinite(v)) { if (!quiet) formError(d, `${e.previousElementSibling.textContent} is a number.`); return false; }
+      fields[e.dataset.f] = v;
+    }
+    w = {...w, name: q(d, "#wsN").value.trim() || shape().name, fields, m2: q(d, "#wsM2").value === "Yes", m3: q(d, "#wsM3").value === "Yes"}; formError(d, ""); return true;
   }
-  d.querySelectorAll("[data-ws]").forEach(b => b.onclick = () => { const s = edxShapes.find(x => x[0] === b.dataset.ws); w = {...w, shape: s[0], name: s[1], lengths: s[2].map((_, i) => w.lengths[i] || w.lengths[0] || ft)}; paint(); });
+  d.querySelectorAll("[data-ws]").forEach(b => b.onclick = () => { w = {...fresh(find(b.dataset.ws)), m2: w.m2, m3: w.m3}; paint(); });
   paint();
   return d;
 }
