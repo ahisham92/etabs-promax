@@ -203,6 +203,33 @@ static class EdbModelTests
             Check(lines.Single(l => l.StartsWith("FRAMESECTION \"I500\"")).EndsWith("SHAPE \"Steel I/Wide Flange\" D 0.5 B 0.2 TF 0.02 TW 0.01 BB 0.25 TFB 0.03"), "the I section's plates, the bottom flange when it differs");
             Check(Has(text, "FRAMESECTION \"Columns\" SHAPE \"Auto Select\" AUTOSELECTDESIGNTYPE \"Steel\"") && Has(text, "AUTOSECTION \"Columns\" \"W14X90\" \"W14X99\""), "the auto select list");
         });
+        yield return ("an .edb's steel with a user stress-strain curve: no strains on its line, its points after it", () =>
+        {
+            // ETABS writes SSTYPE "User" with the acceptance values only, then a STRAIN STRESS POINTID line per point
+            // (A992Fy50 in capture b13-sscurves, Ahmed's PC 2026-12-04); a simple curve keeps its strains.
+            Value Steel(string name, int curve)
+            {
+                var steel = Blank("MaterialPropertySteel", 4, ("Fy", Dbl(345)), ("Fu", Dbl(450)), ("Fye", Dbl(380)), ("Fue", Dbl(495)),
+                    ("Acceptance", Blank("MaterialAcceptanceCriteria", 2)));
+                steel.Items![4] = Int(curve); steel.Items[5] = Int(1);
+                steel.Items[7] = Dbl(0.015); steel.Items[8] = Dbl(0.11); steel.Items[9] = Dbl(0.17); steel.Items[10] = Dbl(-0.1);
+                var points = Blank("StressStrainCurve", 7, ("Strain", List(Dbl(-11.6), Dbl(0), Dbl(11.6))), ("Stress", List(Dbl(-1.16), Dbl(0), Dbl(1.16))));
+                points.Items![3] = List(Int(0), Int(1), Int(0));
+                var temperature = Blank("MaterialTemperature", 4, ("E", List(Dbl(200000))), ("G", List(Dbl(76923))), ("U", List(Dbl(0.3))), ("A", List(Dbl(1.17E-05))));
+                return Blank("MaterialProperty", 3, ("Name", Txt(name)), ("Type", Int(1)), ("WeightPerVolume", Dbl(76.97)),
+                    ("Temperatures", List(temperature)), ("Steel", steel), ("SSCurve2", points));
+            }
+            var s1 = Section(36, (1, Rec("ProjectStartup", 1, 8, (1, Int(6)), (2, Int(4)), (3, Int(2)))), (2, Rec("ProjectInformation", 1, 4, (0, Txt("", "Title1")), (1, Txt("", "Title2")))),
+                (7, Rec("DimensionData", 1, 2, (1, Dbl(0.001)))), (31, Rec("LLRFPreferences", 1, 12, (2, Int(3)), (11, Int(1)))));
+            var text = EdbModel.E2k("ETABS", "23.2.0", s1, Section(14, (0, List(Steel("UserSteel", 0), Steel("SimpleSteel", 1)))), Section(1), Section(12), List(), Section(1)); // ETABS itself
+            var user = text.Split('\n').Select(l => System.Text.RegularExpressions.Regex.Replace(l.Trim(), @"\s+", " ")).Where(l => l.StartsWith("MATERIAL \"UserSteel\"")).ToList();
+            Check(user.Any(l => l.StartsWith("MATERIAL \"UserSteel\" HYSTYPE \"Kinematic\" SSTYPE \"User\"") && !l.Contains("STRAINAT") && !l.Contains("FINALSLOPE")), "the user curve's line has no strains");
+            Check(Has(text, "MATERIAL \"UserSteel\" STRAIN -11.6 STRESS -1.16") && Has(text, "MATERIAL \"UserSteel\" STRAIN 0 STRESS 0 POINTID \"A\"")
+                && Has(text, "MATERIAL \"UserSteel\" STRAIN 11.6 STRESS 1.16"), "its points, the origin marked A");
+            var simple = text.Split('\n').Select(l => System.Text.RegularExpressions.Regex.Replace(l.Trim(), @"\s+", " ")).Where(l => l.StartsWith("MATERIAL \"SimpleSteel\"")).ToList();
+            Check(simple.Any(l => l.Contains("SSTYPE \"Simple\" STRAINATHARDENING 0.015 STRAINATMAXSTRESS 0.11 STRAINATRUPTURE 0.17 FINALSLOPE -0.1"))
+                && !simple.Any(l => l.Contains(" STRAIN ")), "a simple curve keeps its strains and has no points");
+        });
         yield return ("an .edb's load records give the program's own text lines (patterns, sets, mass, cases, combinations)", () =>
         {
             var text = Text();
