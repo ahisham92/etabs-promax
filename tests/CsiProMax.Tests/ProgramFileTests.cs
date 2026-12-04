@@ -1,0 +1,106 @@
+using System.IO.Compression;
+using System.Text;
+using CsiProMax.ProgramFiles;
+
+/// <summary>
+/// A program's own model file (.edb, .sdb, .fdb) read and written without the program (Ahmed 2026-12-04). The files
+/// here are built by the test in the layout read from real files on Ahmed's PC (ETABS 16, 20.2, 22.7, 23.2 and
+/// SAP2000 20): CSI's and Ahmed's files are not put in the public repo. The field test proves the real ones.
+/// </summary>
+static class ProgramFileTests
+{
+    static void Check(bool condition, string what) { if (!condition) throw new Exception(what); }
+
+    static byte[] Text16(string s) => Encoding.ASCII.GetBytes(s.PadRight(16));
+
+    // The model data as the programs write it: the three header texts, each after its length (16), then records.
+    static byte[] Data(string program, string v, string v2, params byte[][] records)
+    {
+        var data = new MemoryStream();
+        foreach (var s in new[] { program, v, v2 }) { data.WriteByte(16); data.Write(Text16(s)); }
+        foreach (var r in records) data.Write(r);
+        return data.ToArray();
+    }
+
+    static byte[] Record(string cls, int format, params byte[] values)
+    {
+        var r = new MemoryStream();
+        r.WriteByte(1); r.WriteByte((byte)cls.Length); r.Write(Encoding.ASCII.GetBytes(cls)); r.Write(BitConverter.GetBytes(format)); r.Write(values);
+        return r.ToArray();
+    }
+
+    static byte[] Gzip(byte[] data, byte os)
+    {
+        var o = new MemoryStream();
+        using (var g = new GZipStream(o, CompressionLevel.Optimal, true)) g.Write(data);
+        var b = o.ToArray(); b[9] = os; return b;
+    }
+
+    static byte[] File(string program, string v, string v2, byte[]? picture, long[]? sections, byte[] data, byte os = 4)
+    {
+        var f = new MemoryStream();
+        f.Write(Text16(program)); f.Write(Text16(v)); f.Write(Text16(v2));
+        if (picture is not null) { f.Write(BitConverter.GetBytes(picture.Length)); f.Write(picture); }
+        if (sections is not null) { f.Write(BitConverter.GetBytes((long)sections.Length - 1)); foreach (var s in sections) f.Write(BitConverter.GetBytes(s)); }
+        f.Write(Gzip(data, os));
+        return f.ToArray();
+    }
+
+    static readonly byte[] Picture = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 1, 2, 3];
+
+    public static IEnumerable<(string Name, Action Body)> All()
+    {
+        yield return ("an ETABS 23.2 .edb (no picture, a section table) reads and writes back with the same model data", () =>
+        {
+            var data = Data("ETABS", "23.05", "23.2.0", Record("Story", 3, 8, (byte)'R', (byte)'O', (byte)'O', (byte)'F'), Record("Story", 3, 4, (byte)'B', (byte)'a', (byte)'s', (byte)'e'));
+            var bytes = File("ETABS", "23.05", "23.2.0", null, [51, 51 + 13, data.Length - 2], data, os: 10);
+            var file = ProgramFile.Read(bytes);
+            Check(file.Program == "ETABS" && file.Version == "23.05" && file.Version2 == "23.2.0", "header read");
+            Check(file.Picture is null, "ETABS 23.2 writes no picture");
+            Check(file.Sections is { Length: 3 } && file.Section(0).Length == 13 && file.Section(2).Length == 2, "sections");
+            Check(file.Data.AsSpan().SequenceEqual(data), "model data unpacked exactly");
+            var again = ProgramFile.Read(file.Write());
+            Check(again.Data.AsSpan().SequenceEqual(data) && again.Sections!.SequenceEqual(file.Sections!), "written back with the same data and table");
+        });
+        yield return ("an ETABS 20 .edb keeps its picture and its gzip header, so an unchanged file is written back byte for byte", () =>
+        {
+            var data = Data("ETABS", "20.01", "20.2.0", Record("MaterialProperty", 3, 1, 2, 3));
+            var bytes = File("ETABS", "20.01", "20.2.0", Picture, [51, data.Length], data, os: 4);
+            var file = ProgramFile.Read(bytes);
+            Check(file.Picture is not null && file.Picture.AsSpan().SequenceEqual(Picture), "picture kept");
+            Check(file.GzipHeader is { Length: 10 } && file.GzipHeader[9] == 4, "the program's gzip header kept");
+            Check(file.Write().AsSpan().SequenceEqual(bytes), "the same file, byte for byte");
+        });
+        yield return ("ETABS 16 and SAP2000 20 files (a picture, no section table) read and write back", () =>
+        {
+            foreach (var (p, v, v2) in new[] { ("ETABS 2016", "16.05", "16.0.3"), ("SAP2000", "20.1.0", "20.01") })
+            {
+                var data = Data(p, v, v2, Record("S_ProjectInfo", 1, 0, 0));
+                var file = ProgramFile.Read(File(p, v, v2, Picture, null, data));
+                Check(file.Sections is null && file.Program == p, p + ": no section table");
+                Check(ProgramFile.Read(file.Write()).Data.AsSpan().SequenceEqual(data), p + ": same data written back");
+            }
+        });
+        yield return ("a file that is not a CSI model, or is cut short, is refused, never guessed at", () =>
+        {
+            var refused = 0;
+            foreach (var bad in new[]
+            {
+                Encoding.ASCII.GetBytes("PK\u0003\u0004 not a model file at all, just some bytes past the header length........"),
+                File("ETABS", "23.05", "23.2.0", null, [51, 60], Data("ETABS", "23.05", "23.2.0", Record("Story", 3, 0)))[..120],
+                File("ETABS", "23.05", "23.2.0", null, [40, 60], Data("ETABS", "23.05", "23.2.0", Record("Story", 3, 0))),
+                File("ETABS", "23.05", "23.2.0", null, null, Data("ETABS", "22.05", "23.2.0")),
+            })
+                try { ProgramFile.Read(bad); } catch (InvalidDataException) { refused++; }
+            Check(refused == 4, $"{refused} of 4 bad files refused");
+        });
+        yield return ("the record scan names each class with its format number, which is what an older program checks", () =>
+        {
+            var data = Data("ETABS", "23.05", "23.2.0", Record("Frame", 17, 0, 0), Record("Frame", 17, 0), Record("Shell", 30), Record("CSI.CSICommon.cUnits", 1));
+            var kinds = RecordScan.Kinds(data);
+            Check(kinds[0] is { Class: "Frame", Format: 17, Count: 2 }, "Frame 17 twice");
+            Check(kinds.Any(k => k is { Class: "Shell", Format: 30 }) && kinds.Any(k => k.Class == "CSI.CSICommon.cUnits"), "Shell 30 and a .NET class name");
+            Check(!kinds.Any(k => k.Class.StartsWith("ETABS")), "the header texts are not records");
+        });
+    }
+}

@@ -17,12 +17,46 @@ public static partial class S2kReader
     {
         MassSourceOf(m, use("MASS SOURCE"));
         Groups(m, use("GROUPS 1 - DEFINITIONS"), use("GROUPS 2 - ASSIGNMENTS"), joints, jointAt, frameAt, areaAt, stories);
+        Cuts(m, use("SECTION CUTS 1 - GENERAL"), use("SECTION CUTS 3 - QUADRILATERAL DEFINITIONS"));
         Constraints(m, use, t, joints, jointAt, notes);
         Springs(m, use("JOINT SPRING ASSIGNMENTS 1 - UNCOUPLED"), joints, jointAt, notes);
         Links(m, use, t, notes);
         Hinges(m, use, t, frameAt, notes);
         Moving(m, use, frameAt, notes);
         ExtrasDefs.Tidy(m);
+    }
+
+    /// <summary>
+    /// Define > Section Cuts, as S2kWriter writes them (and SAP2000 does): each cut by its group, with the result type,
+    /// location and axes of its Section Cut Data form, and its quadrilaterals. Before, a SAP2000 file's section cuts were
+    /// not read, so a model opened from SAP2000 lost them (Ahmed 2026-12-04: no modelling gap in and out).
+    /// </summary>
+    private static void Cuts(StructuralModel m, List<Dictionary<string, string>> rows, List<Dictionary<string, string>> quads)
+    {
+        foreach (var r in rows.Where(r => S(r, "CutName").Length > 0))
+        {
+            var name = S(r, "CutName");
+            var raw = m.Passthrough.Find(x => x.Heading == "SECTION CUTS");
+            if (raw is null) m.Passthrough.Add(raw = new RawSection { Heading = "SECTION CUTS", After = "GROUPS" });
+            raw.Lines.RemoveAll(l => Tokenize(l) is { Count: >= 2 } t && t[0] == "SECTIONCUT" && Unquote(t[1]) == name);
+            raw.Lines.Add("  " + Line(["SECTIONCUT", Quote(name), "GROUP", Quote(S(r, "Group"))]));
+            var user = S(r, "DefaultLoc", "Yes").Equals("No", StringComparison.OrdinalIgnoreCase);
+            var values = new Dictionary<string, string>
+            {
+                ["ResultType"] = S(r, "ResultType", "Analysis").StartsWith("Design", StringComparison.OrdinalIgnoreCase) ? "Design" : "Analysis",
+                ["ResultLoc"] = user ? "User" : "Default", ["LocX"] = S(r, "GlobalX", "0"), ["LocY"] = S(r, "GlobalY", "0"), ["LocZ"] = S(r, "GlobalZ", "0"),
+                ["RotAboutZ"] = S(r, "AngleA", "0"), ["RotAboutY"] = S(r, "AngleB", "0"), ["RotAboutX"] = S(r, "AngleC", "0"),
+            };
+            if (S(r, "DefinedBy").StartsWith("Quad", StringComparison.OrdinalIgnoreCase))
+            {
+                values["DefinedBy"] = "Quadrilateral";
+                values["Quads"] = string.Join("|", quads.Where(q => S(q, "SectionCut") == name).GroupBy(q => S(q, "QuadNum"))
+                    .Select(g => string.Join(";", g.OrderBy(q => D(q, "PointNum", 0)).Select(q => $"{S(q, "X", "0")},{S(q, "Y", "0")},{S(q, "Z", "0")}"))));
+            }
+            if (S(r, "AdvanceAxes").Equals("Yes", StringComparison.OrdinalIgnoreCase)) values["AdvanceAxes"] = "Yes";
+            foreach (var k in new[] { "DesignType", "DesignAngle", "ElemSide" }) if (S(r, k).Length > 0) values[k] = S(r, k);
+            StructureExtras.Set(m, StructureExtras.CutTable, name, values);
+        }
     }
 
     private static void MassSourceOf(StructuralModel m, List<Dictionary<string, string>> rows)
