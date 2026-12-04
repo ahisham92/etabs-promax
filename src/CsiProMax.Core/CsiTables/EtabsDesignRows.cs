@@ -237,6 +237,14 @@ public static class EtabsDesignRows
             Add("Frame Assignments - Column Splice Overwrites", r);
         }
 
+        // ---- finite element slab overwrites: a row for every floor of a slab section, at the values every row of both models
+        // shows (A36-Part4: 71, P0155: 326; the rebar material the program picks is left out: FY=520 on one, none on the other) ----
+        var floorLabels = m.Areas.Where(x => x.Kind == AreaKind.Floor).Select(x => x.Label).ToHashSet(StringComparer.Ordinal);
+        var slabSections = m.ShellSections.Where(x => !x.IsWall && !x.IsDeck).Select(x => x.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var a in m.AreaAssigns)
+            if (floorLabels.Contains(a.Label) && a.Section is { Length: > 0 } section && slabSections.Contains(section) && names.Areas.TryGetValue((a.Label, a.Story), out var u))
+                Add("Concrete Slab Design Overwrites - Finite Element Based", new() { ["UniqueName"] = u, ["CoverType"] = "From Preferences", ["LLRF"] = "1", ["DoDesign"] = "Yes", ["IgnorePT"] = "No" });
+
         // ---- punching shear overwrites, at a point: PUNCHINGSHEAROVERWRITES "63" "ROOF" CHECK ... EFFDEPTH "User" USERDEPTH 0.42 ----
         foreach (var w in Section(m, SlabDefs.PunchingOverwrites))
         {
