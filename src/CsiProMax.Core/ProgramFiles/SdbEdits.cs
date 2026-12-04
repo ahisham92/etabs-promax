@@ -417,11 +417,11 @@ public sealed class SdbEdits
         SetDouble(c.Field("X")!, x);
         SetDouble(c.Field("Y")!, y);
         SetDouble(c.Field("Z")!, z);
-        // The angles are kept X, Y, Z in the three fields the layout calls AboutZ, AboutY, AboutX (v080: 30, 20, 10 for
-        // SAP2000's AboutZ=10 AboutY=20 AboutX=30).
-        SetDouble(c.Field("AboutZ")!, aboutX);
-        SetDouble(c.Field("AboutY")!, aboutY);
-        SetDouble(c.Field("AboutX")!, aboutZ);
+        // The angles are kept about X, Y, Z in fields 11, 12, 13 (v080: 30, 20, 10 for SAP2000's AboutZ=10 AboutY=20
+        // AboutX=30); taken by place, as the layout's names for them were corrected on the same save.
+        SetDouble(f[11], aboutX);
+        SetDouble(f[12], aboutY);
+        SetDouble(f[13], aboutZ);
         var m = Turn(aboutZ, aboutY, aboutX);
         var table = f[29].Items ?? throw Refused("a coordinate system with no turn matrix");
         for (var i = 0; i < 9; i++) SetDouble(table[i], m[i]);
