@@ -54,7 +54,15 @@ public sealed class ToolRegistry
         if (modeler)
             foreach (var tool in CsiProMax.Assistant.Tools.EtabsTools.All.Concat(CsiProMax.Assistant.Tools.ModelerTools.All).Concat(CsiProMax.Assistant.Tools.ProgramTools.Modeler).Concat(CsiProMax.Assistant.Tools.HandTools.All).Concat(CsiProMax.Assistant.Tools.TableTools.All).Concat(CsiProMax.Assistant.Tools.LateralTools.All).Concat(CsiProMax.Assistant.Tools.CaseTools.All).Concat(CsiProMax.Assistant.Tools.ModelTextTools.All).Concat(CsiProMax.Assistant.Tools.PropertyTools.All).Concat(CsiProMax.Assistant.Tools.StructureTools.All).Concat(CsiProMax.Assistant.Tools.ExtraTools.All).Concat(CsiProMax.Assistant.Tools.EditTools.All).Concat(CsiProMax.Assistant.Tools.DefineTools.All).Concat(CsiProMax.Assistant.Tools.EtabsDefineTools.All).Concat(CsiProMax.Assistant.Tools.EtabsDesignTools.All).Concat(CsiProMax.Assistant.Tools.DetailingTools.All).Concat(CsiProMax.Assistant.Tools.EtabsObjectTools.All)) registry.Add(new ModelTool(tool));
         else
-            foreach (var tool in CsiProMax.Assistant.Tools.ProgramTools.Chat(program ?? CsiProMax.Assistant.Etabs.CsiProgram.Etabs)) registry.Add(new ModelTool(tool));
+        {
+            var own = CsiProMax.Assistant.Tools.ProgramTools.Chat(program ?? CsiProMax.Assistant.Etabs.CsiProgram.Etabs);
+            foreach (var tool in own) registry.Add(new ModelTool(tool));
+            // The Engine's own modelling tools on the open model, through the link that reads it and puts back only
+            // the rows a tool changed (LiveBridge; Ahmed 2026-12-04). A name the program has a tool of its own for keeps that one.
+            var taken = new HashSet<string>(own.Select(t => t.Name), StringComparer.Ordinal);
+            foreach (var tool in CsiProMax.Assistant.Tools.LiveBridge.For(program ?? CsiProMax.Assistant.Etabs.CsiProgram.Etabs, CsiProMax.Assistant.Tools.LiveBridge.Engine, taken))
+                registry.Add(new ModelTool(tool));
+        }
         // Recipes replay other tools, so they need the registry itself.
         registry.Add(new SaveRecipeTool(registry));
         registry.Add(new RunRecipeTool(registry));

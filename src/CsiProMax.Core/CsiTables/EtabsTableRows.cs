@@ -107,6 +107,7 @@ public static class EtabsTableRows
     public static Dictionary<string, List<Dictionary<string, string>>> Of(StructuralModel m, Names? names = null)
     {
         var t = new Dictionary<string, List<Dictionary<string, string>>>(StringComparer.OrdinalIgnoreCase);
+        var pending = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
         void Add(string table, Dictionary<string, string> row) { if (!t.TryGetValue(table, out var rows)) t[table] = rows = []; rows.Add(row); }
 
         // ---- materials ----
@@ -145,9 +146,84 @@ public static class EtabsTableRows
             Add("Frame Section Property Definitions - Concrete Rectangular", r);
         }
 
+        // ---- slab and wall sections of a plain thickness, with their modifiers (ETABS 23.2's tables of A36-Part4 and
+        // P0155 hold "Shell-Thin" and the slab types "Slab" and "Drop"; another modelling or slab type is not given, as
+        // its table form has not been seen) ----
+        foreach (var s in m.ShellSections)
+        {
+            var wall = s.IsWall;
+            var thick = s.Number(wall ? "WALLTHICKNESS" : "SLABTHICKNESS");
+            var slabType = s.Get("SLABTYPE");
+            if (thick is null || s.IsDeck || (!wall && slabType is not ("Slab" or "Drop"))) continue;
+            var r = new Dictionary<string, string> { ["Name"] = s.Name, ["Material"] = s.Material, ["Thickness"] = N(thick.Value) };
+            if (!wall) r["PropType"] = slabType!;
+            if (s.Get("MODELINGTYPE") == "ShellThin") r["ModelType"] = "Shell-Thin";
+            var mods = PropertyDefs.Modifiers(s.Lines, PropertyDefs.ShellModifiers);
+            foreach (var k in PropertyDefs.ShellModifiers) r[k is "MMOD" or "WMOD" ? k[..1] + "Mod" : k[..3].ToLowerInvariant() + "Mod"] = N(mods[k]);
+            Add(wall ? "Wall Property Definitions - Specified" : "Slab Property Definitions", r);
+        }
+
         // ---- load patterns ----
         foreach (var p in m.LoadPatterns)
             Add("Load Pattern Definitions", new() { ["Name"] = p.Name, ["Type"] = p.Type, ["SelfWtMult"] = N(p.SelfWeight) });
+
+        // ---- load combinations: a row for each case or combination in it, the combination's type on the first, as
+        // ETABS 23.2's "Load Combination Definitions" holds them (A36-Part4, P0155) ----
+        foreach (var c in m.Combos)
+        {
+            var type = c.Lines.Select(l => Token([l], "TYPE")).FirstOrDefault(x => x is not null);
+            var first = true;
+            foreach (var l in c.Lines)
+            {
+                var name = Token([l], "LOADCASE") ?? Token([l], "LOADCOMBO");
+                if (name is null || Token([l], "SF") is not { } sf || !E2kText.TryNumber(sf, out var factor)) continue;
+                var r = new Dictionary<string, string> { ["Name"] = c.Name, ["LoadName"] = name, ["SF"] = N(factor) };
+                if (first && type is not null) r["Type"] = type;
+                first = false;
+                Add("Load Combination Definitions", r);
+            }
+        }
+
+        // ---- linear static load cases: a row for each load pattern in them (only the patterns and their scale
+        // factors; the stiffness the case starts from is the program's) ----
+        foreach (var c in m.LoadCases)
+        {
+            if (!string.Equals(c.Lines.Select(l => Token([l], "TYPE")).FirstOrDefault(x => x is not null), "Linear Static", StringComparison.OrdinalIgnoreCase)) continue;
+            foreach (var l in c.Lines)
+                if (Token([l], "LOADPAT") is { } pat && Token([l], "SF") is { } sf && E2kText.TryNumber(sf, out var factor))
+                    Add("Load Case Definitions - Linear Static", new() { ["Name"] = c.Name, ["LoadType"] = "Load", ["LoadName"] = pat, ["LoadSF"] = N(factor) });
+        }
+
+        // ---- mass source: its switches on the first row, then a row for each load pattern, as ETABS 23.2's "Mass
+        // Source Definition" holds them (A36-Part4) ----
+        if (m.Passthrough.Find(x => x.Heading.Equals("MASS SOURCE", StringComparison.OrdinalIgnoreCase)) is { } mass)
+        {
+            var first = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var line in mass.Lines)
+            {
+                var w = E2kText.Tokenize(line);
+                if (w.Count < 2) continue;
+                var name = E2kText.Unquote(w[1]);
+                if (w[0] == "MASSSOURCE")
+                {
+                    string? Flag(string key) => Token([w], key) is { } v ? (v.Equals("Yes", StringComparison.OrdinalIgnoreCase) ? "Yes" : "No") : null;
+                    var r = new Dictionary<string, string> { ["Name"] = name };
+                    foreach (var (f, k) in new[] { ("IsDefault", "ISDEFAULT"), ("IncLateral", "INCLUDELATERALMASS"), ("IncVertical", "INCLUDEVERTICALMASS"), ("LumpMass", "LUMPATSTORIES"),
+                                 ("SourceSelf", "INCLUDEELEMENTS"), ("SourceAdded", "INCLUDEADDEDMASS"), ("SourceLoads", "INCLUDELOADS"), ("MoveMass", "INCLUDEMOVE") })
+                        if (Flag(k) is { } v) r[f] = v;
+                    // The switches go on the source's first load row, or on a row of their own when it has no loads.
+                    if (!mass.Lines.Any(x => E2kText.Tokenize(x) is [ "MASSSOURCELOAD", var n, ..] && E2kText.Unquote(n) == name)) Add("Mass Source Definition", r);
+                    else first.Add(name);
+                    pending[name] = r;
+                }
+                else if (w[0] == "MASSSOURCELOAD" && w.Count >= 4 && E2kText.TryNumber(w[3], out var mult))
+                {
+                    var r = new Dictionary<string, string> { ["Name"] = name, ["LoadPattern"] = E2kText.Unquote(w[2]), ["Multiplier"] = N(mult) };
+                    if (first.Remove(name) && pending.TryGetValue(name, out var head)) foreach (var (k, v) in head) r.TryAdd(k, v);
+                    Add("Mass Source Definition", r);
+                }
+            }
+        }
 
         // ---- diaphragms ----
         foreach (var d in m.Diaphragms)
@@ -162,10 +238,24 @@ public static class EtabsTableRows
             if (!names.Frames.TryGetValue((a.Label, a.Story), out var u)) continue;
             if (a.Section is { Length: > 0 } section) Add("Frame Assignments - Section Properties", new() { ["UniqueName"] = u, ["SectProp"] = section });
             if (Token(a.Extra, "ANG") is { } ang && E2kText.TryNumber(ang, out var angle)) Add("Frame Assignments - Local Axes", new() { ["UniqueName"] = u, ["Angle"] = N(angle) });
+            // A member's own modifiers: ETABS lists only the members that have them, so a row of ones is given only where
+            // the open model has one to put back.
+            var mods = PropertyDefs.Modifiers(a.Extra, PropertyDefs.FrameModifiers);
+            if (mods.Values.Any(v => v != 1) || Has(names, "Frame Assignments - Property Modifiers", u))
+            {
+                var r = new Dictionary<string, string> { ["UniqueName"] = u };
+                foreach (var (k, f) in new[] { ("AMOD", "AMod"), ("A2MOD", "A2Mod"), ("A3MOD", "A3Mod"), ("JMOD", "JMod"), ("I2MOD", "I2Mod"), ("I3MOD", "I3Mod"), ("MMOD", "MMod"), ("WMOD", "WMod") })
+                    r[f] = N(mods[k]);
+                Add("Frame Assignments - Property Modifiers", r);
+            }
         }
         foreach (var a in m.AreaAssigns)
-            if (names.Areas.TryGetValue((a.Label, a.Story), out var u) && a.Section is { Length: > 0 } section)
-                Add("Area Assignments - Section Properties", new() { ["UniqueName"] = u, ["SectProp"] = section });
+        {
+            if (!names.Areas.TryGetValue((a.Label, a.Story), out var u)) continue;
+            if (a.Section is { Length: > 0 } section) Add("Area Assignments - Section Properties", new() { ["UniqueName"] = u, ["SectProp"] = section });
+            if (a.Diaphragm is { Length: > 0 } diaphragm) Add("Area Assignments - Diaphragms", new() { ["UniqueName"] = u, ["Diaphragm"] = diaphragm });
+            if (Token(a.Extra, "PIER") is { Length: > 0 } pier) Add("Area Assignments - Pier Labels", new() { ["UniqueName"] = u, ["PierName"] = pier });
+        }
         foreach (var a in m.PointAssigns)
             if (names.Points.TryGetValue((a.Point, a.Story), out var u) && a.Restraint is { Length: > 0 } restraint)
             {
@@ -177,11 +267,23 @@ public static class EtabsTableRows
         foreach (var l in m.AreaLoads)
         {
             if (!names.Areas.TryGetValue((l.Object, l.Story), out var u)) continue;
-            if (!string.Equals(Token([l.Tokens], "TYPE"), "UNIFF", StringComparison.OrdinalIgnoreCase)) continue;
+            var type = Token([l.Tokens], "TYPE")?.ToUpperInvariant();
+            if (type == "UNIFLOADSET")
+            {
+                // AREALOAD "F17" "TOP ROOF" TYPE "UNIFLOADSET" "Top of Roof": the set's name follows the type.
+                var at = l.Tokens.FindIndex(x => E2kText.Unquote(x).Equals("UNIFLOADSET", StringComparison.OrdinalIgnoreCase));
+                if (at >= 0 && at + 1 < l.Tokens.Count) Add("Area Load Assignments - Uniform Load Sets", new() { ["UniqueName"] = u, ["LoadSet"] = E2kText.Unquote(l.Tokens[at + 1]) });
+                continue;
+            }
+            if (Temperature(l) is { } temp) { Add("Area Load Assignments - Temperature", new() { ["UniqueName"] = u, ["LoadPattern"] = temp.Pattern, ["TempType"] = "Temperature", ["TempChange"] = N(temp.T) }); continue; }
+            if (type != "UNIFF") continue;
             if (Token([l.Tokens], "LC") is not { } pattern || Token([l.Tokens], "FVAL") is not { } value || !E2kText.TryNumber(value, out var load)) continue;
             if (Direction(Token([l.Tokens], "DIR")) is not { } dir) continue;
             Add("Area Load Assignments - Uniform", new() { ["UniqueName"] = u, ["LoadPattern"] = pattern, ["Dir"] = dir, ["Load"] = N(load) });
         }
+        foreach (var l in m.LineLoads)
+            if (names.Frames.TryGetValue((l.Object, l.Story), out var u) && Temperature(l) is { } temp)
+                Add("Frame Loads Assignments - Temperature", new() { ["UniqueName"] = u, ["LoadPattern"] = temp.Pattern, ["TempType"] = "Temperature", ["Temp"] = N(temp.T) });
         }
         finally { if (names.Open is { } open) KeepExact(t, open); }
         return t;
@@ -200,7 +302,7 @@ public static class EtabsTableRows
             var theirs = open.FirstOrDefault(kv => kv.Key.Equals(table, StringComparison.OrdinalIgnoreCase)).Value;
             if (theirs is null || rows.Count == 0) continue;
             var id = rows[0].ContainsKey("UniqueName") ? "UniqueName" : rows[0].ContainsKey("Name") ? "Name" : "Material";
-            string Id(Dictionary<string, string> r) => r.GetValueOrDefault(id, "") + "|" + r.GetValueOrDefault("LoadPattern", "");
+            string Id(Dictionary<string, string> r) => r.GetValueOrDefault(id, "") + "|" + r.GetValueOrDefault("LoadPattern", "") + "|" + r.GetValueOrDefault("LoadName", "");
             var byId = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
             foreach (var r in theirs) byId.TryAdd(Id(r), r);
             foreach (var r in rows)
@@ -213,6 +315,19 @@ public static class EtabsTableRows
             }
         }
     }
+
+    /// <summary>A uniform temperature change, TYPE "TEMP" LC "TEMP" T 20, as ETABS 23.2 writes it (A36-Part4, P0155). A
+    /// line with more than that (a gradient) is not given, as its table form has not been seen.</summary>
+    private static (string Pattern, double T)? Temperature(ObjectLoad l)
+    {
+        if (!string.Equals(Token([l.Tokens], "TYPE"), "TEMP", StringComparison.OrdinalIgnoreCase)) return null;
+        var words = l.Tokens.Where((x, i) => i % 2 == 0).Select(x => x.ToUpperInvariant()).ToHashSet();
+        if (!words.SetEquals(["TYPE", "LC", "T"])) return null;
+        return Token([l.Tokens], "LC") is { } p && Token([l.Tokens], "T") is { } t && E2kText.TryNumber(t, out var v) ? (p, v) : null;
+    }
+
+    private static bool Has(Names names, string table, string unique) =>
+        names.Open?.FirstOrDefault(kv => kv.Key.Equals(table, StringComparison.OrdinalIgnoreCase)).Value?.Exists(r => r.GetValueOrDefault("UniqueName") == unique) == true;
 
     // The .e2k's load direction as ETABS's tables name it.
     private static string? Direction(string? dir) => dir?.ToUpperInvariant() switch
