@@ -213,6 +213,8 @@ static class EditCarryTests
         ("define_load_case", """{"name":"CPM-LC","type":"Linear Static","loads":[{"pattern":"{pattern}","factor":1.2}]}"""),
         ("define_combination", """{"name":"CPM-COMB","cases":[{"case":"{case}","factor":1.4}]}"""),
         ("define_combination", """{"name":"CPM-ENV","type":"Envelope","cases":[{"case":"{case}","factor":1}]}"""),
+        // A combination turned into a nonlinear static case (ETABS objects thread, 2026-12-04: SAFE's file left the case out).
+        ("define_combination>convert_combo_to_nonlinear", """{"name":"CPM-NLC","cases":[{"case":"{pattern}","factor":1.2}]} >> {"name":"CPM-NLC"}"""),
         ("define_material", """{"name":"CPM-C40","fc":40000,"elastic_modulus":30000000,"unit_weight":25}"""),
         ("define_frame_section", """{"name":"CPM-R400","kind":"beam","depth":0.6,"width":0.4,"material":"{cmat}"}"""),
         ("define_shell_section", """{"name":"CPM-S250","kind":"slab","thickness":0.25,"material":"{cmat}"}"""),
@@ -222,6 +224,11 @@ static class EditCarryTests
         ("define_spring", """{"kind":"point","name":"CPM-PS","values":{"UZ":5000}}"""),
         ("define_group", """{"name":"CPM-G"}"""),
         ("define_grids", """{"grids":[{"label":"CPM1","direction":"X","coordinate":{xm}}]}"""),
+        // The grid system's name (not in SAP2000, which refuses it) and bubble size (ETABS objects thread, 2026-12-04).
+        ("define_grids", """{"grids":[{"label":"CPM1","direction":"X","coordinate":{xm}}],"system_name":"CPM-GS","bubble_size":1.7}"""),
+        ("define_grids", """{"grids":[{"label":"CPM1","direction":"X","coordinate":{xm}}],"bubble_size":1.7}"""),
+        // A support joint at the base in a group: SAFE's file left it out, as only the slab level's points were looked at.
+        ("define_group>assign_group_data", """{"name":"CPM-G4"} >> {"group":"CPM-G4","objects":["{basejoint}"],"joints":true}"""),
         // Every other Engine tool that changes the model (Ahmed 2026-12-04: no modelling gap in the three programs).
         ("add_areas_by_points", """{"areas":[[[{x0},{y0},{z1}],[{xm},{y0},{z1}],[{xm},{ym},{z1}]]],"section":"{ssec}"}"""),
         ("add_braces", """{"braces":[[{x0},{y0},{x1},{y1}]],"stories":["{story}"],"section":"{bsec}"}"""),
@@ -307,6 +314,7 @@ static class EditCarryTests
         args = args.Replace("{beam2}", beam2?.Name ?? "").Replace("{area2}", area2 is null ? "" : area2.Label + "@" + area2.Story)
             .Replace("{wallobj}", wallObj is null ? "" : wallObj.Label + "@" + wallObj.Story).Replace("{unused}", unused)
             .Replace("{pointname}", pa?.Point ?? m.Points.FirstOrDefault()?.Name ?? "")
+            .Replace("{basejoint}", m.Stories.Count > 0 && m.PointAssigns.FirstOrDefault(p => p.Story == m.Stories[0].Name) is { } bj ? bj.Point + "@" + bj.Story : "")
             .Replace("{bx}", N(beam?.X1 ?? 0)).Replace("{by}", N(beam?.Y1 ?? 0)).Replace("{by2}", N((beam?.Y1 ?? 0) + 0.3));
         return args.Replace("{beam}", beam?.Name ?? "").Replace("{col}", col?.Name ?? "")
             .Replace("{area}", area is null ? "" : area.Label + "@" + area.Story).Replace("{point}", point).Replace("{free}", free)
