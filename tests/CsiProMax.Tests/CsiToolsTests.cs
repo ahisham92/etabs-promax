@@ -393,7 +393,8 @@ static class CsiToolsTests
                 .Where(f => File.ReadAllText(f).Contains("DatabaseTables.SetTableForEditingArray(", StringComparison.Ordinal))
                 .Select(f => Path.GetFileName(f)).OrderBy(f => f).ToList();
             Check(File.ReadAllText(Path.Combine(root, "CsiProMax.Assistant/Safe/F2kRebuild.cs")).Contains("SAP2000 loses its patterns on its import", StringComparison.Ordinal), "the .f2k table import has SAP2000's guard");
-            Equal("CsiTools.cs,EditableTables.cs,F2kRebuild.cs,SafeTools.cs", string.Join(",", direct), "the files that import a table directly (each new one needs SAP2000's guard)");
+            Check(File.ReadAllText(Path.Combine(root, "CsiProMax.Assistant/Field/ModellingCaptures.cs")).Contains("SAP2000 loses its patterns on its import", StringComparison.Ordinal), "the field test's one-change saves have SAP2000's guard");
+            Equal("CsiTools.cs,EditableTables.cs,F2kRebuild.cs,ModellingCaptures.cs,SafeTools.cs", string.Join(",", direct), "the files that import a table directly (each new one needs SAP2000's guard)");
         });
         yield return ("CSI tools: ETABS 23 gets a code load's row in the code's table even with no inputs given (0.4.34: none was read back)", () =>
         {

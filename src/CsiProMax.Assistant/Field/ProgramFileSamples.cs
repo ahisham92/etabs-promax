@@ -83,7 +83,7 @@ public static class ProgramFileSamples
         said.Add(Export(g, types.Where(t => SafeRoundTrip.Texty(t.Name)).ToList(), Path.Combine(folder, stem + RealModelField.TextKinds(g.Program)[0]), "text export"));
         // 3. Every table in one text file, the program's own tables export. Never Access or Excel: ETABS 23 opened
         // Microsoft Access on Ahmed's PC after an Access export (0.4.68 full test, 2026-11-27).
-        said.Add(Export(g, types.Where(t => t.Name.Equals("DBTablesText", StringComparison.OrdinalIgnoreCase)).ToList(), Path.Combine(folder, stem + " tables.txt"), "tables export"));
+        said.Add(Export(g, TablesTypes(g.Program), Path.Combine(folder, stem + " tables.txt"), "tables export"));
 
         // 4. What our own reader makes of it: the header texts, and whether it writes back the same model data.
         var header = Header(sample);
@@ -147,6 +147,10 @@ public static class ProgramFileSamples
         }
     }
 
+    /// <summary>The program's tables export in one text file (DBTablesText): never Access or Excel.</summary>
+    internal static List<(string Name, int Value)> TablesTypes(CsiProgram program) =>
+        Types(program).Where(t => t.Name.Equals("DBTablesText", StringComparison.OrdinalIgnoreCase)).ToList();
+
     private static List<(string Name, int Value)> Types(CsiProgram program)
     {
         try { return FileTypes(program); }
@@ -154,7 +158,7 @@ public static class ProgramFileSamples
     }
 
     /// <summary>The open model exported into <paramref name="file"/> by the first of <paramref name="types"/> the program takes.</summary>
-    private static string Export(ReferenceData.Gather g, List<(string Name, int Value)> types, string file, string what)
+    internal static string Export(ReferenceData.Gather g, List<(string Name, int Value)> types, string file, string what)
     {
         if (types.Count == 0) return $"{what}: not made ({g.Program.Name}'s API file types cannot be listed here, or none is of this kind)";
         var tried = new List<string>();
