@@ -103,9 +103,10 @@ internal sealed class ApiPipe : IDisposable
     /// <summary>
     /// Starts Windows PowerShell 5.1 with the plug-in file beside CsiProMax.dll, and the program through its own API
     /// file there: <paramref name="mode"/> "start" opens a new window of the program, "attach" finds the running one
-    /// (<paramref name="pid"/>'s, when the API can tell windows apart).
+    /// (<paramref name="pid"/>'s, when the API can tell windows apart). <paramref name="exe"/>: the program file of the
+    /// version to start (CsiInstalls), instead of the one its ProgID starts.
     /// </summary>
-    public static ApiPipe ToPowerShell(CsiProgram program, string apiFile, string mode, int? pid)
+    public static ApiPipe ToPowerShell(CsiProgram program, string apiFile, string mode, int? pid, string? exe = null)
     {
         var plugin = PluginFile();
         var powershell = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
@@ -116,7 +117,7 @@ internal sealed class ApiPipe : IDisposable
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
             WorkingDirectory = Path.GetDirectoryName(plugin)!,
         };
-        foreach (var a in new[] { "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", HostCommand(plugin, apiFile, program.ProgId, pipeName, mode, pid ?? 0) })
+        foreach (var a in new[] { "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", HostCommand(plugin, apiFile, mode == "start" && exe is { Length: > 0 } ? exe : program.ProgId, pipeName, mode, pid ?? 0) })
             start.ArgumentList.Add(a);
         var host = Process.Start(start) ?? throw new EtabsException("Windows PowerShell did not start.");
         var client = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut);

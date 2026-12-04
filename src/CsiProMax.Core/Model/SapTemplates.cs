@@ -263,14 +263,15 @@ public static class SapTemplates
     private static void Frame2D(Geo g, Form f, string type, string beams, string columns, string braces)
     {
         // SAP2000 26.3's own models (exported on Ahmed's PC, 2026-12-04): centred on the origin, a 2D pin (U1 U2 U3 R1 R3)
-        // under every column, no releases anywhere. Portal: 2 stories, 2 bays. Braced (Concentric): 2 stories, 3 bays,
-        // only the middle bay braced, by an X of two whole braces in each story.
-        bool portal = type == "Portal";
+        // under every column, beams whole from column to column, no releases anywhere. Portal: 2 stories, 2 bays. The
+        // braced frames: 2 stories, 3 bays, braces in every second bay (the 2nd, 4th, ...). Concentric: an X of two whole
+        // braces in each story. Eccentric: a chevron from the bay's bottom corners to the beam above, either side of the
+        // gap; the beam stays whole and SAP2000 meshes it at those points (its frames auto-mesh at joints).
+        bool portal = type == "Portal", eccentric = type == "Braced (Eccentric)";
         int stories = f.Count("stories", 2), bays = f.Count("bays", portal ? 2 : 3);
         double h = f.Len("story_height", 3), w = f.Len("bay_width", 6), gap = f.N("gap_width", 1);
-        if (type == "Braced (Eccentric)" && !(gap >= 0 && gap < w)) throw new ArgumentException("The gap width is 0 or more and less than the bay width.");
+        if (eccentric && !(gap >= 0 && gap < w)) throw new ArgumentException("The gap width is 0 or more and less than the bay width.");
         double x0 = -bays * w / 2;
-        int braced = bays / 2;
         var at = new int[bays + 1, stories + 1];
         for (var i = 0; i <= bays; i++) for (var s = 0; s <= stories; s++) at[i, s] = g.J(x0 + i * w, 0, s * h);
         for (var s = 1; s <= stories; s++)
@@ -278,17 +279,12 @@ public static class SapTemplates
             for (var i = 0; i <= bays; i++) g.F(at[i, s - 1], at[i, s], columns);
             for (var i = 0; i < bays; i++)
             {
-                if (type != "Braced (Eccentric)")
-                {
-                    g.F(at[i, s], at[i + 1, s], beams);
-                    if (type == "Braced (Concentric)" && i == braced) { g.F(at[i, s - 1], at[i + 1, s], braces); g.F(at[i, s], at[i + 1, s - 1], braces); }
-                    continue;
-                }
-                // Chevron braces from the bay's bottom corners up to the beam either side of the gap.
-                double half = gap / 2, mid = x0 + (i + 0.5) * w;
-                int l = g.J(mid - half, 0, s * h), r = half > 1e-9 ? g.J(mid + half, 0, s * h) : l;
-                g.F(at[i, s], l, beams); if (r != l) g.F(l, r, beams); g.F(r, at[i + 1, s], beams);
-                g.F(at[i, s - 1], l, braces, Rel.Pinned); g.F(at[i + 1, s - 1], r, braces, Rel.Pinned);
+                g.F(at[i, s], at[i + 1, s], beams);
+                if (portal || i % 2 == 0) continue;
+                if (!eccentric) { g.F(at[i, s - 1], at[i + 1, s], braces); g.F(at[i, s], at[i + 1, s - 1], braces); continue; }
+                double mid = x0 + (i + 0.5) * w;
+                g.F(at[i, s - 1], g.J(mid - gap / 2, 0, s * h), braces);
+                g.F(g.J(mid + gap / 2, 0, s * h), at[i + 1, s - 1], braces);
             }
         }
         for (var i = 0; i <= bays; i++) g.Hold(at[i, 0], Pin2D);
@@ -300,12 +296,13 @@ public static class SapTemplates
 
     private static void Frame3D(Geo g, Form f, string type, string beams, string columns, string areas)
     {
-        // Open Frame Building as SAP2000 26.3 makes it (exported on Ahmed's PC, 2026-12-04): 2 stories, 3 x 2 bays of 6 m,
-        // centred on the origin, pinned (U1 U2 U3) under every column, beams whole between columns.
+        // As SAP2000 26.3 makes them (exported on Ahmed's PC, 2026-12-04): centred on the origin, pinned (U1 U2 U3) under
+        // every column, beams whole from column to column. Open Frame: 2 stories, 3 x 2 bays of 6 m; the others 10 stories,
+        // 5 x 3 bays of 6 m, the slab types with 4 x 4 divisions.
         bool open = type == "Open Frame Building";
-        int stories = f.Count("stories", open ? 2 : 3), bx = f.Count("bays_x", 3), by = f.Count("bays_y", open ? 2 : 3);
+        int stories = f.Count("stories", open ? 2 : 10), bx = f.Count("bays_x", open ? 3 : 5), by = f.Count("bays_y", open ? 2 : 3);
         double h = f.Len("story_height", 3), wx = f.Len("bay_width_x", 6), wy = f.Len("bay_width_y", 6);
-        double ox = open ? -bx * wx / 2 : 0, oy = open ? -by * wy / 2 : 0;
+        double ox = -bx * wx / 2, oy = -by * wy / 2;
         bool slabs = areas.Length > 0;
         int dx = slabs ? f.Count("divisions_x", 4) : 1, dy = slabs ? f.Count("divisions_y", 4) : 1;
         bool perimeter = type == "Perimeter Frame Building";
@@ -317,20 +314,18 @@ public static class SapTemplates
                 if (!perimeter || Edge(i, j)) g.F(g.J(ox + i * wx, oy + j * wy, z0), g.J(ox + i * wx, oy + j * wy, z), columns);
             if (beams.Length > 0)
             {
-                // Beams on every grid line (perimeter: the outer ones), split where the slab mesh meets them.
+                // Beams on every grid line (perimeter: the outer ones), whole from column to column.
                 for (var j = 0; j <= by; j++) if (!perimeter || j == 0 || j == by)
-                    for (var i = 0; i < bx; i++) for (var k = 0; k < dx; k++) g.F(g.J(ox + (i + (double)k / dx) * wx, oy + j * wy, z), g.J(ox + (i + (k + 1.0) / dx) * wx, oy + j * wy, z), beams);
+                    for (var i = 0; i < bx; i++) g.F(g.J(ox + i * wx, oy + j * wy, z), g.J(ox + (i + 1) * wx, oy + j * wy, z), beams);
                 for (var i = 0; i <= bx; i++) if (!perimeter || i == 0 || i == bx)
-                    for (var j = 0; j < by; j++) for (var k = 0; k < dy; k++) g.F(g.J(ox + i * wx, oy + (j + (double)k / dy) * wy, z), g.J(ox + i * wx, oy + (j + (k + 1.0) / dy) * wy, z), beams);
+                    for (var j = 0; j < by; j++) g.F(g.J(ox + i * wx, oy + j * wy, z), g.J(ox + i * wx, oy + (j + 1) * wy, z), beams);
             }
+            // One slab per bay, auto meshed into the form's divisions (SAP2000's Area Auto Mesh, Number of Elements).
             if (slabs)
-                for (var i = 0; i < bx * dx; i++) for (var j = 0; j < by * dy; j++)
-                {
-                    double x0 = i * wx / dx, x1 = (i + 1) * wx / dx, y0 = j * wy / dy, y1 = (j + 1) * wy / dy;
-                    g.A([g.J(ox + x0, oy + y0, z), g.J(ox + x1, oy + y0, z), g.J(ox + x1, oy + y1, z), g.J(ox + x0, oy + y1, z)], areas);
-                }
+                for (var i = 0; i < bx; i++) for (var j = 0; j < by; j++)
+                    g.A([g.J(ox + i * wx, oy + j * wy, z), g.J(ox + (i + 1) * wx, oy + j * wy, z), g.J(ox + (i + 1) * wx, oy + (j + 1) * wy, z), g.J(ox + i * wx, oy + (j + 1) * wy, z)], areas, (dx, dy));
         }
-        for (var i = 0; i <= bx; i++) for (var j = 0; j <= by; j++) if (!perimeter || Edge(i, j)) { var b = g.J(ox + i * wx, oy + j * wy, 0); if (open) g.Pin(b); else g.Fix(b); }
+        for (var i = 0; i <= bx; i++) for (var j = 0; j <= by; j++) if (!perimeter || Edge(i, j)) g.Pin(g.J(ox + i * wx, oy + j * wy, 0));
         g.GridX(Enumerable.Range(0, bx + 1).Select(i => ox + i * wx)); g.GridY(Enumerable.Range(0, by + 1).Select(j => oy + j * wy));
         g.Levels.AddRange(Enumerable.Range(0, stories + 1).Select(s => s * h));
     }
@@ -339,98 +334,111 @@ public static class SapTemplates
 
     private static void Wall(Geo g, Form f, string areas)
     {
-        int nx = f.Count("divisions_x", 4), nz = f.Count("divisions_z", 4);
-        double wx = f.Len("width_x", 1), wz = f.Len("width_z", 1);
+        // SAP2000 26.3's "Shear Wall" (exported on Ahmed's PC, 2026-12-04): 6 x 6 divisions of 1 m, centred on the origin
+        // along X, fixed at every base joint.
+        int nx = f.Count("divisions_x", 6), nz = f.Count("divisions_z", 6);
+        double wx = f.Len("width_x", 1), wz = f.Len("width_z", 1), x0 = -nx * wx / 2;
         for (var i = 0; i < nx; i++) for (var k = 0; k < nz; k++)
-            g.A([g.J(i * wx, 0, k * wz), g.J((i + 1) * wx, 0, k * wz), g.J((i + 1) * wx, 0, (k + 1) * wz), g.J(i * wx, 0, (k + 1) * wz)], areas);
-        for (var i = 0; i <= nx; i++) g.Fix(g.J(i * wx, 0, 0));
-        g.GridX(Enumerable.Range(0, nx + 1).Select(i => i * wx));
+            g.A([g.J(x0 + i * wx, 0, k * wz), g.J(x0 + (i + 1) * wx, 0, k * wz), g.J(x0 + (i + 1) * wx, 0, (k + 1) * wz), g.J(x0 + i * wx, 0, (k + 1) * wz)], areas);
+        for (var i = 0; i <= nx; i++) g.Fix(g.J(x0 + i * wx, 0, 0));
+        g.GridX(Enumerable.Range(0, nx + 1).Select(i => x0 + i * wx));
         g.Levels.AddRange(Enumerable.Range(0, nz + 1).Select(k => k * wz));
     }
 
     private static void FlatSlab(Geo g, Form f, string areas)
     {
-        // Each division (a span between column lines) split into a column strip, the middle strip and a column strip,
-        // so the strips have shell edges along them; pinned at the column lines' crossings.
+        // SAP2000 26.3's "Slab" (exported on Ahmed's PC, 2026-12-04): 3 x 3 divisions of 8 m with a 4 m middle strip,
+        // centred on the origin. Each division is a column strip, the middle strip and a column strip, and each strip is
+        // meshed in two; pinned (U1 U2 U3) at the column lines' crossings.
         int nx = f.Count("divisions_x", 3), ny = f.Count("divisions_y", 3);
-        double wx = f.Len("width_x", 6), wy = f.Len("width_y", 6), mx = f.N("middle_strip_x", 3), my = f.N("middle_strip_y", 3);
+        double wx = f.Len("width_x", 8), wy = f.Len("width_y", 8), mx = f.N("middle_strip_x", 4), my = f.N("middle_strip_y", 4);
         if (!(mx >= 0 && mx < wx) || !(my >= 0 && my < wy)) throw new ArgumentException("A middle strip is 0 or more and narrower than its division.");
-        static List<double> Lines(int n, double w, double mid)
+        double ox = -nx * wx / 2, oy = -ny * wy / 2;
+        static List<double> Lines(int n, double w, double mid, double o)
         {
-            var o = new List<double>();
+            var cuts = mid > 1e-9 ? new[] { 0, (w - mid) / 2, (w + mid) / 2 } : new[] { 0.0 };
+            var ends = cuts.Skip(1).Append(w).ToArray();
+            var at = new List<double>();
             for (var i = 0; i < n; i++)
-            {
-                o.Add(i * w);
-                if (mid > 1e-9) { o.Add(i * w + (w - mid) / 2); o.Add(i * w + (w + mid) / 2); }
-            }
-            o.Add(n * w);
-            return o;
+                for (var k = 0; k < cuts.Length; k++) { at.Add(o + i * w + cuts[k]); at.Add(o + i * w + (cuts[k] + ends[k]) / 2); }
+            at.Add(o + n * w);
+            return at;
         }
-        var xs = Lines(nx, wx, mx); var ys = Lines(ny, wy, my);
+        var xs = Lines(nx, wx, mx, ox); var ys = Lines(ny, wy, my, oy);
         for (var i = 0; i + 1 < xs.Count; i++) for (var j = 0; j + 1 < ys.Count; j++)
             g.A([g.J(xs[i], ys[j], 0), g.J(xs[i + 1], ys[j], 0), g.J(xs[i + 1], ys[j + 1], 0), g.J(xs[i], ys[j + 1], 0)], areas);
-        for (var i = 0; i <= nx; i++) for (var j = 0; j <= ny; j++) g.Pin(g.J(i * wx, j * wy, 0));
-        g.GridX(Enumerable.Range(0, nx + 1).Select(i => i * wx)); g.GridY(Enumerable.Range(0, ny + 1).Select(j => j * wy));
+        for (var i = 0; i <= nx; i++) for (var j = 0; j <= ny; j++) g.Pin(g.J(ox + i * wx, oy + j * wy, 0));
+        g.GridX(Enumerable.Range(0, nx + 1).Select(i => ox + i * wx)); g.GridY(Enumerable.Range(0, ny + 1).Select(j => oy + j * wy));
     }
 
     // ---- Shells ----
 
     private static void Shells(Geo g, Form f, string type, string areas, string columns)
     {
+        // Every default and shape below is SAP2000 26.3's own (its .s2k exports on Ahmed's PC, 2026-12-04).
         const double D = Math.PI / 180;
         switch (type)
         {
             case "Cylinder":
             {
-                double h = f.Len("height", 10), r = f.Len("radius", 5); int nz = f.Count("divisions_z", 8), na = f.Count("divisions_angular", 16, 3);
+                double h = f.Len("height", 4), r = f.Len("radius", 2); int nz = f.Count("divisions_z", 4), na = f.Count("divisions_angular", 16, 3);
                 Revolve(g, Enumerable.Range(0, nz + 1).Select(k => (r, h * k / nz)).ToList(), 0, 360, na, areas);
                 break;
             }
             case "Barrel Shell":
             case "Multi-Bay Cylindrical Shell":
             {
-                // The barrel runs along X; its arc, in the Y-Z plane, rolls down the angle T from the crown each side to
-                // its edges at z 0; more bays sit side by side along Y. Pinned along the edges.
-                double l = f.Len("length", 12), t = f.Len("roll_down_angle", 40), r = f.Len("radius", 8);
+                // The barrel runs along X, centred on the origin; its arc, in the Y-Z plane, rolls down the angle T from
+                // the crown each side to its edges at z 0; more bays sit side by side along Y, centred too. One barrel:
+                // its end arcs held in Y and Z, the edges' two corners at one end also in X. More bays: each bay's edge
+                // corners pinned at both ends.
+                double l = f.Len("length", 8), t = f.Len("roll_down_angle", 90), r = f.Len("radius", 1);
                 int nl = f.Count("divisions_axial", 8), na = f.Count("divisions_angular", 8), bays = type == "Barrel Shell" ? 1 : f.Count("bays_y", 3);
                 if (t > 90) throw new ArgumentException("The roll down angle is 90 or less.");
-                double half = r * Math.Sin(t * D), rise = r * Math.Cos(t * D);
+                double half = r * Math.Sin(t * D), rise = r * Math.Cos(t * D), x0 = -l / 2;
                 for (var b = 0; b < bays; b++)
                 {
-                    double cy = half + b * 2 * half;
+                    double cy = -bays * half + half + b * 2 * half;
                     var arc = Enumerable.Range(0, na + 1).Select(k => { var a = (-t + 2 * t * k / na) * D; return (Y: cy + r * Math.Sin(a), Z: r * Math.Cos(a) - rise); }).ToList();
                     for (var i = 0; i < nl; i++) for (var k = 0; k < na; k++)
-                        g.A([g.J(l * i / nl, arc[k].Y, arc[k].Z), g.J(l * (i + 1) / nl, arc[k].Y, arc[k].Z), g.J(l * (i + 1) / nl, arc[k + 1].Y, arc[k + 1].Z), g.J(l * i / nl, arc[k + 1].Y, arc[k + 1].Z)], areas);
-                    for (var i = 0; i <= nl; i++) { g.Pin(g.J(l * i / nl, arc[0].Y, 0)); g.Pin(g.J(l * i / nl, arc[^1].Y, 0)); }
+                        g.A([g.J(x0 + l * i / nl, arc[k].Y, arc[k].Z), g.J(x0 + l * (i + 1) / nl, arc[k].Y, arc[k].Z), g.J(x0 + l * (i + 1) / nl, arc[k + 1].Y, arc[k + 1].Z), g.J(x0 + l * i / nl, arc[k + 1].Y, arc[k + 1].Z)], areas);
+                    if (bays == 1)
+                    {
+                        foreach (var x in new[] { x0, -x0 }) foreach (var (y, z) in arc) g.Hold(g.J(x, y, z), "UY UZ");
+                        g.Hold(g.J(x0, arc[0].Y, arc[0].Z), "UX UY UZ"); g.Hold(g.J(x0, arc[^1].Y, arc[^1].Z), "UX UY UZ");
+                    }
+                    else
+                        foreach (var x in new[] { x0, -x0 }) { g.Pin(g.J(x, arc[0].Y, arc[0].Z)); g.Pin(g.J(x, arc[^1].Y, arc[^1].Z)); }
                 }
                 break;
             }
             case "Hyperbolic Paraboloid":
             {
-                // z = H1 at two opposite corners and H2 at the other two, straight along every line parallel to an
-                // edge; a column from z 0 up to each corner, fixed at its foot.
-                double lx = f.Len("span_x", 10), ly = f.Len("span_y", 10), h1 = f.Len("h1", 3), h2 = f.Len("h2", 5);
+                // Four bilinear patches about the origin, 8 x 8 shells each: z = H1 at the four outer corners, H1 + H2
+                // along the two centre lines, z = H1 + H2 (u + v - u v) with u, v rising from 0 at the outer edges to 1 on
+                // the centre lines. A column from z 0 up to each outer corner, pinned at its foot.
+                double lx = f.Len("span_x", 20), ly = f.Len("span_y", 20), h1 = f.Len("h1", 10), h2 = f.Len("h2", 15);
                 int nx = f.Count("divisions_x", 8), ny = f.Count("divisions_y", 8);
-                double Z(double u, double v) => h1 + (h2 - h1) * (u + v - 2 * u * v);
-                for (var i = 0; i < nx; i++) for (var j = 0; j < ny; j++)
+                double a = lx / 2, bh = ly / 2;
+                double Z(double x, double y) { double u = 1 - Math.Abs(x) / a, v = 1 - Math.Abs(y) / bh; return h1 + h2 * (u + v - u * v); }
+                double X(int i) => -a + lx * i / (2.0 * nx);
+                double Y(int j) => -bh + ly * j / (2.0 * ny);
+                for (var i = 0; i < 2 * nx; i++) for (var j = 0; j < 2 * ny; j++)
+                    g.A([g.J(X(i), Y(j), Z(X(i), Y(j))), g.J(X(i + 1), Y(j), Z(X(i + 1), Y(j))), g.J(X(i + 1), Y(j + 1), Z(X(i + 1), Y(j + 1))), g.J(X(i), Y(j + 1), Z(X(i), Y(j + 1)))], areas);
+                foreach (var (x, y) in new[] { (-a, -bh), (a, -bh), (a, bh), (-a, bh) })
                 {
-                    double u0 = (double)i / nx, u1 = (i + 1.0) / nx, v0 = (double)j / ny, v1 = (j + 1.0) / ny;
-                    g.A([g.J(u0 * lx, v0 * ly, Z(u0, v0)), g.J(u1 * lx, v0 * ly, Z(u1, v0)), g.J(u1 * lx, v1 * ly, Z(u1, v1)), g.J(u0 * lx, v1 * ly, Z(u0, v1))], areas);
+                    var foot = g.J(x, y, 0);
+                    g.F(foot, g.J(x, y, Z(x, y)), columns);
+                    g.Pin(foot);
                 }
-                foreach (var (u, v) in new[] { (0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0) })
-                {
-                    var foot = g.J(u * lx, v * ly, 0);
-                    g.F(foot, g.J(u * lx, v * ly, Z(u, v)), columns);
-                    g.Fix(foot);
-                }
-                g.GridX([0, lx]); g.GridY([0, ly]);
+                g.GridX([-a, a]); g.GridY([-bh, bh]);
                 break;
             }
             case "Partial Sphere":
             {
                 // Ty from the Z axis (0 at the top), Tz from X counter-clockwise; the centre at the origin.
-                double ty1 = f.N("ty1", 30), ty2 = f.N("ty2", 90), tz1 = f.N("tz1", 0), tz2 = f.N("tz2", 180), r = f.Len("radius", 8);
-                int na = f.Count("divisions_angular", 12), nz = f.Count("divisions_z", 6);
+                double ty1 = f.N("ty1", 30), ty2 = f.N("ty2", 135), tz1 = f.N("tz1", 0), tz2 = f.N("tz2", 270), r = f.Len("radius", 20);
+                int na = f.Count("divisions_angular", 30), nz = f.Count("divisions_z", 10);
                 if (!(ty1 >= 0 && ty2 > ty1 && ty2 <= 180)) throw new ArgumentException("The start and end angles from Z are 0 to 180, the end above the start.");
                 if (!(tz2 > tz1 && tz2 - tz1 <= 360)) throw new ArgumentException("The end angle from X is above the start, by 360 or less.");
                 var profile = Enumerable.Range(0, nz + 1).Select(k => { var a = (ty1 + (ty2 - ty1) * k / nz) * D; return (r * Math.Sin(a), r * Math.Cos(a)); }).Reverse().ToList();
@@ -440,7 +448,7 @@ public static class SapTemplates
             case "Spherical Dome":
             {
                 // The crown on the Z axis; the dome rolls down T from the crown to its edge at z 0.
-                double r = f.Len("radius", 10), t = f.Len("roll_down_angle", 60); int na = f.Count("divisions_angular", 16, 3), nz = f.Count("divisions_z", 6);
+                double r = f.Len("radius", 10), t = f.Len("roll_down_angle", 90); int na = f.Count("divisions_angular", 16, 3), nz = f.Count("divisions_z", 8);
                 if (t > 180) throw new ArgumentException("The roll down angle is 180 or less.");
                 var drop = r * Math.Cos(t * D);
                 Revolve(g, Enumerable.Range(0, nz + 1).Select(k => { var a = t * D * (nz - k) / nz; return (r * Math.Sin(a), r * Math.Cos(a) - drop); }).ToList(), 0, 360, na, areas);
@@ -450,8 +458,8 @@ public static class SapTemplates
             {
                 // The curve C.z = x² turned about Z between Start X and End X, so the dome stands with its edge at
                 // End X on z 0 and rises toward the axis.
-                double x1 = f.N("start_x", 0), x2 = f.Len("end_x", 10), tz1 = f.N("tz1", 0), tz2 = f.N("tz2", 360), c = f.Len("c", 10);
-                int na = f.Count("divisions_angular", 16, 3), nz = f.Count("divisions_z", 6);
+                double x1 = f.N("start_x", 5), x2 = f.Len("end_x", 20), tz1 = f.N("tz1", 0), tz2 = f.N("tz2", 360), c = f.Len("c", 30);
+                int na = f.Count("divisions_angular", 15, 3), nz = f.Count("divisions_z", 10);
                 if (!(x1 >= 0 && x1 < x2)) throw new ArgumentException("Start X is 0 or more and below End X.");
                 if (!(tz2 > tz1 && tz2 - tz1 <= 360)) throw new ArgumentException("The end angle is above the start, by 360 or less.");
                 Revolve(g, Enumerable.Range(0, nz + 1).Select(k => { var x = x2 - (x2 - x1) * k / nz; return (x, (x2 * x2 - x * x) / c); }).ToList(), tz1, tz2, na, areas);
@@ -646,10 +654,12 @@ public static class SapTemplates
         public void Split(int i, int j, int m) => Splits.Add((i, j, m));
         public readonly List<(int I, int J, int M)> Splits = [];
 
-        public void A(int[] corners, string section)
+        /// <summary>An area's auto mesh by number of elements (SAP2000's Area Auto Mesh Assignments), by area index.</summary>
+        public readonly Dictionary<int, (int N1, int N2)> AreaMesh = [];
+        public void A(int[] corners, string section, (int N1, int N2)? mesh = null)
         {
             var c = corners.Distinct().ToArray();
-            if (c.Length >= 3) Areas.Add((c, section));
+            if (c.Length >= 3) { if (mesh is { } n) AreaMesh[Areas.Count] = n; Areas.Add((c, section)); }
         }
         public void Pin(int j) { if (!Restraints.ContainsKey(j)) Restraints[j] = "UX UY UZ"; }
         public void Fix(int j) => Restraints[j] = "UX UY UZ RX RY RZ";
@@ -730,7 +740,12 @@ public static class SapTemplates
                 var level = where.Max(w => w.Level);
                 var label = (kind == AreaKind.Wall ? "W" : kind == AreaKind.Ramp ? "R" : "F") + (++areaCount).ToString(CultureInfo.InvariantCulture);
                 m.Areas.Add(new AreaObject { Label = label, Kind = kind, PointNames = where.Select(w => w.Point.Name).ToList(), StoriesBelow = where.Select(w => level - w.Level).ToList() });
-                m.AreaAssigns.Add(new AreaAssign { Label = label, Story = names[level], Section = section, Extra = [ModelEdit.AreaAssignDefaults(kind == AreaKind.Wall ? AreaKind.Wall : AreaKind.Floor)] });
+                var areaAssign = new AreaAssign { Label = label, Story = names[level], Section = section, Extra = [ModelEdit.AreaAssignDefaults(kind == AreaKind.Wall ? AreaKind.Wall : AreaKind.Floor)] };
+                if (AreaMesh.TryGetValue(areaCount - 1, out var mesh))
+                    areaAssign.Tables = new() { ["Area Auto Mesh Assignments"] = [new() { ["MeshType"] = "Number of Elements", ["MeshGroup"] = "ALL",
+                        ["Number1"] = mesh.N1.ToString(CultureInfo.InvariantCulture), ["Number2"] = mesh.N2.ToString(CultureInfo.InvariantCulture),
+                        ["LocalEdge"] = "No", ["LocalFace"] = "No", ["SuppEdge"] = "No", ["SuppFace"] = "No", ["SubMesh"] = "No" }] };
+                m.AreaAssigns.Add(areaAssign);
             }
 
             foreach (var (j, dofs) in Restraints.OrderBy(r => r.Key))

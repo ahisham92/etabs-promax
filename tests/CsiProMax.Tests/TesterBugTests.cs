@@ -1365,6 +1365,21 @@ static class TesterBugTests
             Check(etabsChange.Count > 0 && etabsChange.Keys.All(k => k.StartsWith("Material Properties", StringComparison.OrdinalIgnoreCase)), "a new material in ETABS changes other tables: " + string.Join(", ", etabsChange.Keys));
             Check(etabsChange.Values.SelectMany(c => c).All(c => c.Before is null && c.After!["Material"] == "C50"), "a new material in ETABS changes a row the engineer had");
 
+            // All of an ETABS change goes in, or none of it: what ETABS's table rows do not carry is named and nothing goes in
+            // (on Ahmed's real A36-Part4 and P0155 .e2k, 2026-12-04: a new material is carried whole; a new load pattern's
+            // load case, a group, a release and a moved column are not yet, and are refused before anything is saved).
+            var e0 = "$ MATERIAL PROPERTIES\n  MATERIAL \"C30\"  TYPE \"Concrete\"  WEIGHTPERVOLUME 25\n  MATERIAL \"C30\"  FC 30000\n$ LOAD PATTERNS\n  LOADPATTERN \"DL\"  TYPE  \"Dead\"  SELFWEIGHT  1\n";
+            Equal(0, CsiProMax.CsiTables.EtabsTableCover.Uncarried(e0, e0.Replace("FC 30000", "FC 40000"), null).Count, "a changed concrete strength is not carried");
+            Equal(0, CsiProMax.CsiTables.EtabsTableCover.Uncarried(e0, e0 + "  MATERIAL \"C50\"  TYPE \"Concrete\"  WEIGHTPERVOLUME 25\n  MATERIAL \"C50\"  FC 50000\n", null).Count, "a new material is not carried");
+            var group = CsiProMax.CsiTables.EtabsTableCover.Uncarried(e0, e0 + "$ GROUPS\n  GROUP \"G1\"\n", null);
+            Check(group.Count == 1 && group[0].Contains("GROUPS", StringComparison.OrdinalIgnoreCase), "a new group (not carried) goes in half: " + string.Join("; ", group));
+            var steel = CsiProMax.CsiTables.EtabsTableCover.Uncarried(e0, e0.Replace("FC 30000", "FC 30000  STRAINATFC 0.002"), null);
+            Check(steel.Any(w => w.Contains("STRAINATFC", StringComparison.Ordinal)), "a material keyword the rows do not write goes unnoticed");
+            var assign = "$ LINE ASSIGNS\n  LINEASSIGN  \"B1\"  \"L1\"  SECTION \"B300\"\n";
+            Check(CsiProMax.CsiTables.EtabsTableCover.Uncarried(assign, assign.Replace("B300", "B400"), null).Any(w => w.Contains("not found in the open model", StringComparison.Ordinal)), "a frame ETABS's tables cannot name is changed anyway");
+            var source2 = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Assistant", "Tools", "LiveBridge.cs"));
+            Check(source2.IndexOf("EtabsTableCover.Uncarried", StringComparison.Ordinal) is var u and > 0 && u < source2.IndexOf("return With(answer, PutChange(live, open, before, after));", StringComparison.Ordinal), "ETABS's change is put in before what it cannot carry is checked");
+
             // No second program and no import of a text file: the change goes into the window that is open.
             var source = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Assistant", "Tools", "LiveBridge.cs"));
             Check(!source.Contains("ScratchProgram", StringComparison.Ordinal) && !source.Contains("OpenFile(", StringComparison.Ordinal), "the link opens a second program window or imports a text file (Ahmed 2026-12-04: no extra licence, no loss)");
