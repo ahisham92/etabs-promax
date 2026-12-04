@@ -1163,6 +1163,7 @@ foreach (var (name, body) in SapSourceTests.All()) Test(name, body);
 foreach (var (name, body) in EditTests.All()) Test(name, body);
 foreach (var (name, body) in LevelDivideTests.All()) Test(name, body);
 foreach (var (name, body) in SapTemplateTests.All()) Test(name, body);
+foreach (var (name, body) in WallOpeningTests.All()) Test(name, body);
 foreach (var (name, body) in WorkspaceFileTests.All()) Test(name, body);
 foreach (var (name, body) in AssignTablesTests.All()) Test(name, body);
 foreach (var (name, body) in SapOtherObjectsTests.All()) Test(name, body);
