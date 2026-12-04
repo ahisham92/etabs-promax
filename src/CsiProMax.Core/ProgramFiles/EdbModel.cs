@@ -647,23 +647,73 @@ public static partial class EdbModel
             [2] = ("UBC 97", "?29=2 ?30=3 T Ca:32 Cv:33 SOURCETYPE:35'_,A,B,C SOURCEDIST:36 I:39 R:40"),
             [5] = ("NBCC 95", "?43=2 TYPE:41'_,_,OTHER DS:49 T Za:42 Zv:44 USERZVR:45 I:46 F:47 R:48"),
             [6] = ("ASCE 7-02", "?50=2 T SEISMICGROUP:51'_,I,II,III Ss:53 S1:54 Fa:55 Fv:56 R:57"),
+            [7] = ("NEHRP 97", "?60=2 T SEISMICGROUP:61'_,I,II,III Ss:63 S1:64 Fa:65 Fv:66 R:67"),
             [8] = ("Chinese 2010", "T1 ALPHAMAX:68 SI:69'_,_,_,_,8~(0.20g),8~(0.30g) DAMPRATIO:70 TG:71 PTDF:72 ENHANCEFAC:73"),
             [12] = ("IS1893 2002", "?74=2 T Z:75 I:76 S:77'_,I,II,III R:78"),
             [13] = ("ASCE 7-05", "?86=2 T =OPTION =USER R:82 OMEGA:83 CD:84 I:85 SITECLASS:93'_,A,B,C,D,E,F Ss:90 S1:91 TL:92"),
             [14] = ("NBCC 2005", "T STRUCTURETYPE:133'_,CMF Rd:134 Ro:135 IE:136 Mv:142 SITECLASS:144'_,A,B,C,D,E PGA:137 S02:138 S05:139 S1:140 S2:141"),
             [16] = ("AS 1170 2007", "T SITECLASS:175^_,A,B,C,D,E KP:176 Z:177 SP:178 MU:179"),
+            [17] = ("NZS 1170 2004", "T SITECLASS:180^_,A,B,C,D,E Z:181 R:182 D:183 SP:184 MU:185 CONSIDERSP:186^_,YES TSITE:187 CONSSSTORY:188^_,YES"),
             [19] = ("NBCC 2010", "T STRUCTURETYPE:148'_,CMF Rd:157 Ro:158 IE:159 Mv:160 SITECLASS:147'_,A,B,C,D,E PGA:149 S02:150 S05:151 S1:152 S2:153 S4:154"),
             [20] = ("Italian NTC 2008", ItalianNtc),
+            [21] = ("TSC-2007", "T SEISMICZONE:211'_,Zone~1,Zone~2,Zone~3,Zone~4 SITECLASS:212'_,Z1,Z2,Z3,Z4 AO:217 I:213 R:214"),
+            [23] = ("KBC 2009", "?111=2 T R:121 OMEGA:122 CD:123 I:124 SITECLASS:112'_,SA,SB,SC,SD,SE Ss:116 S1:117"),
             [24] = ("Dominican Republic R-001", "T1 Ss:232 S1:233 Fa:234 Fv:235 U:236 R:237"),
             [26] = ("NBCC 2015", "T STRUCTURETYPE:243'_,CMF Rd:259 Ro:260 IE:261 Mv:262 SITECLASS:242'_,A,B,C,D,E PGA:244 S02:245 S05:246 S1:247 S2:248 S5:250 S10:251"),
+            [27] = ("TCVN 9386:2012", "T AG:162 GROUNDTYPE:165^_,A,B,C,D,E Q:171 LAMBDA:172"),
             [28] = ("IS 1893:2016", "?74=2 T Z:75 I:76 S:77'_,I,II,III R:78"),
             [29] = ("ASCE 7-16", "?111=2 T R:121 OMEGA:122 CD:123 I:124 SITECLASS:112'_,A,B,C,D,E,F Ss:116 S1:117 TL:118"),
+            [30] = ("KBC 2016", "?111=2 T R:121 OMEGA:122 CD:123 I:124 SOILDEPTH:227'_,_,LT20M SITECLASS:112'_,SA,SB,SC,SD,SE Ss:116 S1:117"),
+            [31] = ("TSC-2018", "?111=2 T R:121 D:122 I:124 SITECLASS:112'_,ZA,ZB,ZC,ZD,ZE Ss:116 S1:117 TL:118"),
             [32] = ("Italian NTC 2018", ItalianNtc),
+            [33] = ("KDS 41 17 00:2019", Kds),
             [34] = ("ASCE 7-22", "T METHODTYPE:125'_,2 SITECLASS:130'_,DEFAULT Sds:127 Sd1:128 TL:129 S1:117 R:121 I:124 OMEGA:122 CD:123"),
             [35] = ("NBCC 2020", "T STRUCTURETYPE:243'_,CMF Rd:259 Ro:260 IE:261 Mv:262 S02:245 S05:246 S1:247 S2:248 S5:250 S10:251"),
             [36] = ("AS 1170.4:2024", "T SITECLASS:175^_,A,B,C,D,E KP:176 Z:177 SP:178 MU:179"),
             [37] = ("NBCC 2025", "T STRUCTURETYPE:243'_,CMF Rd:259 Ro:260 IE:261 Mv:262 S02:245 S05:246 S1:247 S2:248 S5:250 S10:251"),
+            [38] = ("KDS 41 17 00:2024", Kds),
         };
+
+        // KDS: ETABS refuses its TL from the table (b13-3 "Error reading field TL") and keeps 8, also in field 118 where
+        // ASCE 7-16, KBC and TSC-2018 keep theirs.
+        const string Kds = "?111=2 T R:121 OMEGA:122 CD:123 I:124 SWAVE:228'_,_,NO SITECLASS:112'_,S1,S2,S3,S4,S5 ZONE:227'_,I,II S:232 TL:118";
+
+        /// <summary>The other wind codes from b13-autocodes (b13-4, b13-5), exposure from the diaphragms only. The words
+        /// before "|" stand where the Cp go (<c>U</c>: the user's Cp when field 36 is set, else USERCP "No", as ASCE 7-10);
+        /// without a "|" the Cp of fields 20 and 21 are always written. The words after it follow the stories and parapet.</summary>
+        static readonly Dictionary<long, (string Code, string Words)> WindSpecs = new()
+        {
+            [4] = ("BS 6399-95", "VE:51 CA:52 CR:53"),
+            [5] = ("NBCC 95", "VELOCITYPRESSURE:30 GUSTFACTOR:31"),
+            [6] = ("ASCE 7-88", "SPEED:40 EXPOSURE:41'_,A,B,C,D I:42 GUSTFACTOR:46"),
+            [7] = ("ASCE 7-95", "SPEED:40 EXPOSURE:41'_,A,B,C,D I:42 KZT:44 GUSTFACTOR:46"),
+            [8] = ("ASCE 7-02", AsceWind.Replace("'_,B,C,D", "'_,A,B,C,D")),
+            [9] = ("Mexican", "VELOCITY:54"),
+            [10] = ("Chinese 2010", "BLDGWIDTH:56 SHAPECOEFUS:57 | BLDGDEPTH:68 CONSIDERACROSSWIND:69'_,Yes RATIOB:73 LATERALPERIOD:72 "
+                + "CONSIDERTORSIONWIND:74'_,Yes TORSIONPERIOD:76 BASICPRES:55 GRNDROUGH:58'_,A,B,C,D PHIZOPT:60.lo'MODAL~ANALYSIS T1OPT:60.hi'_,USER DAMPRATIO:59 USERT1:61"),
+            [13] = ("Indian IS875:1987", "VB:78 TERRAIN:80'_,1,2,3,4 CLASS:81'_,A,B,C K1:79 K3:83"),
+            [14] = ("ASCE 7-05", AsceWind),
+            [15] = ("NBCC 2005", "VELOCITYPRESSURE:30 GUSTFACTOR:31 IW:29"),
+            [17] = ("AS/NZS 1170.2:2002", "VR:93 TERRAIN:95'_,_,2 MD:94 MZ:96 MS:97 MT:98 CDYN:99 KA:100 KC:101 KL:102 KP:103 CYCLONE:104^_,YES"),
+            [19] = ("NBCC 2010", "VELOCITYPRESSURE:30 GUSTFACTOR:31 IW:29 TERRAINTYPE:32'_,_,ROUGH"),
+            [20] = ("Italian NTC 2008", "VB:88 TERRAIN:89'I,II,III,IV,V TOP:90 DYN:91"),
+            [21] = ("Turkish TS 498-97", "V:51 CR:52"),
+            [22] = ("AS/NZS 1170.2:2011", "VR:93 TERRAIN:95'_,_,_,_,_,TC3 MD:94 MZ:96 MS:97 MT:98 CDYN:99 KA:100 KC:101 KL:102 KP:103 CASE:48^_,1"),
+            [24] = ("NBCC 2015", NbccWind),
+            [25] = ("Indian IS 875:2015", "VB:78 TERRAIN:80'_,1,2,3,4 CLASS:81'_,A,B,C K1:79 K3:83"),
+            [26] = ("TCVN 2737:1995", "WPRESSURE:55 TERRAIN:111'_,A,B,C XI:107 ZETA:108 V:109"),
+            [28] = ("KBC 2016", "V0:88 EXPOSURE:89'A,B,C,D GUSTFACTOR:90 KZT:91 IW:92"),
+            [29] = ("Italian NTC 2018", "VB:88 TERRAIN:89'I,II,III,IV,V TOP:90 DYN:91"),
+            [30] = ("AS/NZS 1170.2:2021", "VR:93 TERRAIN:95'_,_,_,_,_,TC3 MD:94 MC:105 MZ:96 MS:97 MT:98 CDYN:99 KA:100 KC:101 KL:102 KP:103 CASE:48^_,1"),
+            [31] = ("ASCE 7-22", "U | SPEED:40 EXPOSURE:41'_,B,C,D KE:42 KZT:44 GUSTFACTOR:46 KD:45 CASE:48^_,1,2,3,4,ALL E1:49 E2:50"),
+            [32] = ("NBCC 2020", NbccWind),
+            [33] = ("TCVN 2737:2023", "WPRESSURE:55 TERRAIN:111'_,_,C Gf:46"),
+            [34] = ("NBCC 2025", NbccWind),
+        };
+
+        // Case 5 is ALL, as ASCE 7-10's (b11); exposure B is 1 from ASCE 7-05 on (7-05 C 2, D 3), A 1 in 7-02 (B 2, C 3).
+        const string AsceWind = "U | SPEED:40 EXPOSURE:41'_,B,C,D I:42 KZT:44 GUSTFACTOR:46 KD:45 CASE:48^_,1,2,3,4,ALL E1:49 E2:50";
+        const string NbccWind = "VELOCITYPRESSURE:30 CG:31 CT:35 IW:29 TERRAINTYPE:32'_,_,ROUGH CASE:48^_,1,2 E1:49 E2:50";
 
         const string ItalianNtc = "?189=2 T =OPTION =USER PGA:193 F0:194 TCS:195 LIMITSTATE:196'_,_,_,SLV USAGECLASS:197'_,_,II NOMINALLIFE:199 "
             + "SPECTYPE:198'_,EH SOILTYPE:202'_,A,B,C,D,E TOPOGRAPHY:203'_,T1,T2,T3,T4 HOVERHRATIO:204 XI:208 Q:209 LAMBDA:210";
@@ -690,11 +740,15 @@ public static partial class EdbModel
                 {
                     var colon = token.IndexOf(':');
                     var mark = token.IndexOfAny(['\'', '^'], colon);
-                    var field = int.Parse(mark < 0 ? token[(colon + 1)..] : token[(colon + 1)..mark], CultureInfo.InvariantCulture);
+                    var place = mark < 0 ? token[(colon + 1)..] : token[(colon + 1)..mark];
+                    var half = place.EndsWith(".lo", StringComparison.Ordinal) ? 0 : place.EndsWith(".hi", StringComparison.Ordinal) ? 4 : -1;
+                    var field = int.Parse(half < 0 ? place : place[..^3], CultureInfo.InvariantCulture);
                     words.Add(token[..colon]);
                     if (mark < 0) { words.Add(a.Items![field].Kind == Kind.Double ? N(D(a, field)) : N(I(a, field))); continue; }
                     var options = token[(mark + 1)..].Split(',');
-                    var at = I(a, field);
+                    // ".lo" / ".hi": the first or second whole number of an 8-byte field (Chinese 2010 wind field 60 holds
+                    // its PhiZ and T1 options, b13-4).
+                    var at = half < 0 ? I(a, field) : a.Items![field].Bytes is { Length: 8 } raw ? BitConverter.ToInt32(raw, half) : -1;
                     if (at < 0 || at >= options.Length || options[at] == "_") return null;
                     var word = options[at].Replace('~', ' ');
                     words.Add(token[mark] == '\'' ? Q(word) : word);
@@ -753,8 +807,24 @@ public static partial class EdbModel
 
         void Wind(Value a)
         {
-            if (a.Format != 11 || !WindCodes.TryGetValue(I(a, 1), out var code)) return;
+            if (a.Format != 11) return;
             var name = Q(Name(patterns, I(a, 4)));
+            if (WindSpecs.TryGetValue(I(a, 1), out var other))
+            {
+                // Only exposure from the diaphragms was captured for these codes.
+                if (I(a, 19) != 1) return;
+                var bar = other.Words.IndexOf(" | ", StringComparison.Ordinal);
+                var before = bar < 0 ? null : other.Words[..bar];
+                var head = before == "U" ? (I(a, 36) != 0 ? ["WINDWARDCP", N(D(a, 20)), "LEEWARDCP", N(D(a, 21))] : ["USERCP", Q("No")])
+                    : before is null ? ["WINDWARDCP", N(D(a, 20)), "LEEWARDCP", N(D(a, 21))] : SpecWords(a, before);
+                if (head is null || SpecWords(a, bar < 0 ? other.Words : other.Words[(bar + 3)..]) is not { } after) return;
+                Line([
+                    "WIND", name, Q(other.Code), "EXPOSUREFROM", Q("DIAPHRAGMS"), .. head, .. AutoStories(a, 13),
+                    .. I(a, 14) != 0 ? ["PARAPETHEIGHT", N(D(a, 15))] : Array.Empty<string>(), .. after]);
+                Exposures(a, name);
+                return;
+            }
+            if (!WindCodes.TryGetValue(I(a, 1), out var code)) return;
             // Field 19: 1 exposure from the diaphragms, 2 from the area objects (b11's WAREA).
             var areas = I(a, 19) == 2;
             if (I(a, 19) is not (1 or 2) || areas && (I(a, 1) != 18 || I(a, 14) != 0)) return;
@@ -780,8 +850,13 @@ public static partial class EdbModel
                 words.AddRange(["VB", N(D(a, 88)), "TERRAIN", Q(new[] { "0", "I", "II", "III", "IV" }[I(a, 89)]), "ORO", N(D(a, 90)), "K11", N(D(a, 91)), "CSCD", N(D(a, 92)), "RHO", N(D(a, 87))]);
             }
             Line([.. words]);
-            // Each exposure set of the diaphragms: its 1-based place and its angle (the set's first number).
-            if (!areas && a.Items![27].Items is { } exposure && exposure.Count > 1)
+            if (!areas) Exposures(a, name);
+        }
+
+        /// <summary>Each exposure set of the diaphragms: its 1-based place and its angle (the set's first number).</summary>
+        void Exposures(Value a, string name)
+        {
+            if (a.Items![27].Items is { } exposure && exposure.Count > 1)
                 foreach (var (set, k) in (exposure[1].Items ?? []).Select((x, k) => (x, k)))
                     Line("WINDEXPOSURE", name, Q("SET"), Q((k + 1).ToString(CultureInfo.InvariantCulture)), "ANGLE", N(set.Items![0].Double));
         }

@@ -420,6 +420,22 @@ static class EdbModelTests
                 (87, Dbl(1.2)), (88, Dbl(31)), (89, Int(3)), (90, Dbl(1.15)), (91, Dbl(0.9)), (92, Dbl(0.95)));
             Check(Has(Objects(wind: ec1), "WIND \"W\" \"EUROCODE1 2005\" EXPOSUREFROM \"DIAPHRAGMS\" WINDWARDCP 0.7 LEEWARDCP 0.4 TOPSTORY \"Story1\" BOTTOMSTORY \"Base\" " +
                 "VB 31 TERRAIN \"III\" ORO 1.15 K11 0.9 CSCD 0.95 RHO 1.2"), "Eurocode 1 terrain III");
+            // Wind codes from b13-4 and b13-5: Cp always for NBCC, Chinese 2010's own words before the stories and its
+            // options in the two halves of field 60, a code with exposure from the areas refused.
+            var nbccW = Rec("AutoWindLoad", 11, 113, (1, Int(24)), (4, Int(3)), (11, Int(1)), (13, Int(2)), (19, Int(1)), (20, Dbl(0.806)), (21, Dbl(0.506)), (27, exposure),
+                (29, Dbl(1.09)), (30, Dbl(0.703)), (31, Dbl(2.03)), (32, Int(2)), (35, Dbl(1.08)), (48, Int(2)), (49, Dbl(0.151)), (50, Dbl(0.152)));
+            text = Objects(wind: nbccW);
+            Check(Has(text, "WIND \"W\" \"NBCC 2015\" EXPOSUREFROM \"DIAPHRAGMS\" WINDWARDCP 0.806 LEEWARDCP 0.506 TOPSTORY \"Story1\" BOTTOMSTORY \"Base\" " +
+                "VELOCITYPRESSURE 0.703 CG 2.03 CT 1.08 IW 1.09 TERRAINTYPE \"ROUGH\" CASE 2 E1 0.151 E2 0.152") && Has(text, "WINDEXPOSURE \"W\" \"SET\" \"1\" ANGLE 90"), "NBCC 2015 wind as b13-5 writes it");
+            var options = new byte[8]; BitConverter.GetBytes(1).CopyTo(options, 4);
+            var chineseW = Rec("AutoWindLoad", 11, 113, (1, Int(10)), (4, Int(3)), (11, Int(1)), (13, Int(2)), (19, Int(1)), (27, exposure),
+                (55, Dbl(0.451)), (56, Dbl(0.001)), (57, Dbl(1.36)), (58, Int(3)), (59, Dbl(0.051)), (60, new Value { Kind = Kind.Double, Bytes = options }), (61, Dbl(0.602)),
+                (68, Dbl(12001)), (69, Int(1)), (72, Dbl(0.701)), (73, Dbl(0.101)), (74, Int(1)), (76, Dbl(0.601)));
+            Check(Has(Objects(wind: chineseW), "WIND \"W\" \"Chinese 2010\" EXPOSUREFROM \"DIAPHRAGMS\" BLDGWIDTH 0.001 SHAPECOEFUS 1.36 TOPSTORY \"Story1\" BOTTOMSTORY \"Base\" " +
+                "BLDGDEPTH 12001 CONSIDERACROSSWIND \"Yes\" RATIOB 0.101 LATERALPERIOD 0.701 CONSIDERTORSIONWIND \"Yes\" TORSIONPERIOD 0.601 BASICPRES 0.451 GRNDROUGH \"C\" " +
+                "PHIZOPT \"MODAL ANALYSIS\" T1OPT \"USER\" DAMPRATIO 0.051 USERT1 0.602"), "Chinese 2010 wind with a user T1");
+            nbccW.Items![19] = Int(2);
+            Check(!Objects(wind: nbccW).Contains("WIND \""), "exposure from the areas, not captured for these codes, writes no line");
             Check(EdbModel.Reads("LOAD PATTERNS", "SEISMIC \"EQ\" \"ASCE 7-10\"") && EdbModel.Reads("LOAD PATTERNS", "WINDEXPOSURE \"W\" \"SET\" \"1\" ANGLE 0"), "the lines are compared");
         });
 
