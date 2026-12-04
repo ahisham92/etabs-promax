@@ -341,6 +341,11 @@ public static class CaseTools
             if (!link.Model.LoadPatterns.Exists(x => x.Name == p)) throw new ToolInputException($"There is no load pattern '{p}'.");
             if (f < 0) throw new ToolInputException($"The factor of {p} is below 0.");
         }
+        // SAP2000's Mass Source form has only the elements, the added mass and the load patterns: its mass acts in every
+        // direction and is never lumped or moved, so these options would not reach SAP2000 (Ahmed 2026-12-04: every edit
+        // reaches the program).
+        if (link.Model.Target == "sap2000" && (a.Flag("lateral", true) != true || a.Flag("vertical", false) || a.Flag("lump", true) != true || a.Flag("move", false)))
+            throw new ToolInputException("SAP2000's mass source has no lateral, vertical, lumped or moved mass options; give only elements, added_mass and loads.");
         var elements = a.Flag("elements", true);
         if (!elements && loads.Count == 0 && !a.Flag("added_mass", true)) throw new ToolInputException("A mass source with nothing in it gives the model no mass.");
         return link.Edit(m =>

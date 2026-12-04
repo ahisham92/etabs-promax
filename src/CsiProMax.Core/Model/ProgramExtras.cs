@@ -223,7 +223,11 @@ public static class ExtrasDefs
         if (standard.Length > 0) v.Standard = Pick(StandardVehicles, standard, "standard vehicle");
         else
         {
-            if (axles.Count == 0 && uniform <= 0) throw new ArgumentException("A general vehicle needs axles (each a load and its distance from the axle before it) or a uniform load.");
+            if (axles.Count == 0) throw new ArgumentException("A general vehicle needs axles (each a load and its distance from the axle before it); a uniform load goes between them.");
+            // SAP2000's general vehicle has its uniform load between axles and no scale factor of its own, so anything else
+            // would not reach SAP2000 (Ahmed 2026-12-04: every Engine edit reaches the program).
+            if (uniform > 0 && axles.Count < 2) throw new ArgumentException("A general vehicle's uniform load is carried between two axles; give at least two axles.");
+            if (Math.Abs(scale - 1) > 1e-12) throw new ArgumentException("A general vehicle has no scale factor in SAP2000; give its axle loads as they are (a scale factor is for a standard vehicle).");
             for (var i = 0; i < axles.Count; i++)
             {
                 Positive(axles[i].Load, "axle load");
