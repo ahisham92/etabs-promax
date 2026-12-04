@@ -22,7 +22,8 @@ namespace CsiProMax.ProgramFiles;
 /// <item><c>V2301(...)</c> fields only in files of format 23.01 or newer (the header's file version, 23.01 written
 /// 2301); <c>W2301(...)</c> fields only in older files. A program sometimes adds a field without changing the record's
 /// format number. <c>&amp;Name</c> the fields of the line <c>Name@0:</c> in place, for blocks that repeat inside a record
-/// with no header of their own.</item>
+/// with no header of their own. <c>Class.19.04@2</c> is a line for files of format 19.04 only; it wins over
+/// <c>Class@2</c> there (<c>Section.20.01@3</c> the same for a section).</item>
 /// <item><c>g</c> a record named by a type GUID (a second way some records are written): the GUID as text, its
 /// format number, then the fields of the line <c>G_&lt;GUID with _ for -&gt;@format</c>. <c>K(...)</c> a
 /// three-dimensional table: a byte (0 none), three sizes, the items. <c>T(...)</c> fields at the end of a section that
@@ -41,8 +42,16 @@ public sealed class RecordLayouts
     readonly Dictionary<(string Class, int Format), IReadOnlyList<Field>> layouts = new();
     readonly Dictionary<int, IReadOnlyList<Field>> sections = new();
 
-    public IReadOnlyList<Field>? Of(string cls, int format) => layouts.GetValueOrDefault((cls, format));
-    public IReadOnlyList<Field>? OfSection(int section) => sections.GetValueOrDefault(section);
+    /// <summary>The layout of a class and format. A line written for one file version (<c>Class.19.04@2</c>) wins over the
+    /// plain one in a file of exactly that version: some versions write a record differently with the same format number.</summary>
+    public IReadOnlyList<Field>? Of(string cls, int format, int version = int.MaxValue) =>
+        (version == int.MaxValue ? null : layouts.GetValueOrDefault((cls + "." + VersionText(version), format))) ?? layouts.GetValueOrDefault((cls, format));
+
+    public IReadOnlyList<Field>? OfSection(int section, int version = int.MaxValue) =>
+        (version == int.MaxValue ? null : layouts.GetValueOrDefault(("Section." + VersionText(version), section))) ?? sections.GetValueOrDefault(section);
+
+    /// <summary>2001 written as the header writes it, "20.01".</summary>
+    static string VersionText(int version) => (version / 100).ToString(CultureInfo.InvariantCulture) + "." + (version % 100).ToString("00", CultureInfo.InvariantCulture);
     public int Count => layouts.Count;
 
     public static RecordLayouts Parse(string text)

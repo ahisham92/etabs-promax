@@ -179,7 +179,7 @@ ju+i@1: b*9 N(i s s s s) d*4 b*5
 SDProperties@1: d*37
 SDFiberHinge@1: d d
 WallLegArray@4: b b i i
-WallLegMaterialArray@1: d*5 b*8
+WallLegMaterialArray@1: d*5 i i
 MaterialPropertyConcrete@9: d:Fc b:IsLightweight d:LightweightFactor i:SSCurveType i:HysType o:Hysteresis d d d o:Acceptance b b o:MC1 b d o:MC2 o:MC3 o:Creep b o:MC4 d d g g g g g g i:TimeDepType o:CEBFIP90 o:CEBFIP2010 o:ACI209 o:EC2 o:AS3600 o:GL2000 o:NZS3101 o:User d d d d b
 MaterialPropertyTendon@4: d:Fy d:Fu i i o:Hysteresis d o:Acceptance b d o:Creep o:MC1 o:MC2 g g
 FrameSection@13: s:Name s:ImportName s s:Guid s s:FileSection i:ShapeType o:Concrete i:Shape i s:LibraryFile s:Library d:T3 d:T2 d*20 d:Area d d:J d:I33 d:I22 d:I23 d:As2 d:As3 d:S33_1 d:S33_2 d:S22_1 d:S22_2 d:Z33 d:Z22 d:R33 d:R22 d d:IMajor d:IMinor d:PrincipalAngle L(d):Modifiers i i i L(i):AutoSelectList b i i:Color b i b i d d*11 b b b i L(o):Polygons i L(o):Rebars b b i i i b i g i o:CoreBraceBRB o:TimeDependent
@@ -337,3 +337,75 @@ ALineObject@1: s:Name b L(i) d:Length b b L(b) L(b) o:Curve i s:Layer o:Extended
 AAreabject@1: s:Name b i L(i) b b L(b) L(b) L(b) i s:Layer b i i L(o:CurveData) o:Extended i
 Display@2: i d:X d:Y d:Z b*20 s s b i i b*28
 Snap XYZ@1: d:X d:Y d:Z s:Layer i i
+Section@3: L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o)
+Section.20.01@3: L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o)
+Section.19.04@3: L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o)
+PointName@1: s:Guid s:Name b b:Selected d:X d:Y d:DZ b b b b b
+LineBay@1: s:Guid s:Name b b:Selected i:PointI i:PointJ i:JStoryDelta i i o
+AreaBay@1: s:Guid s:Name b b:Selected i:NumPoints L(i) L(i) i:PanelPointI i:PanelPointJ L(o)
+VectorSpecification@1: d d d d d d
+JointRestraint@1: i b L(b) i
+JointForceLoad@1: b i i i L(d) b d d d s:Guid
+PunchPerimeter@1: i:NumPoints L(d) L(d) L(d) L(d) L(b) L(d) L(d) d d i b*14
+PunchOpenings@1: b*19 d d
+PunchResult@3: o b*275 L(i) L(i) o o
+PunchResult@1: o b*202 L(i) L(i) o o
+PunchResults@2: b*4 i b*4 i:Index b*12 i d d d:Z d d d b*4 d o o b*6 d i o
+Joint@8: s:Name i:Number i:Story i i i:Flags i d:X d:Y d:Z d d d d i:NumConnected b b b b L(b) L(b) d d d d o o M(d) d d d b i s:Guid b o L(o) b*10 i b b b o b b
+Section@4: L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o)
+FrameHingeAssign@2: s:Guid i i b o:Overwrite o:Property
+FrameHingeAssign@1: s:Guid i b o:Overwrite b
+HingeOverwrite@3: b d b b d
+HingeOverwrite@2: b d b d
+HingeProperty@10: d d d:0.1 d:1.0 i i d:0.1 d:1.0 o:ASCE4123 o:ASCE4117 o:ASCE4113 o:Caltrans d*5 o:BRB b d o:Degrading b d d b d d b i i d i b b
+HingeASCE4123@1: i*2 d*9 i d*7 i d i d i d i d i b*2 d*4 b d*3 i b d i b*3 i*3 b*2 d b*3
+HingeASCE4117@5: i*2 d*7 i d*3 i d*2 i*2 b d*5 i d*4 i d*2 i b d i d b d
+HingeASCE4113@3: i*2 d*6 i d*4 i d*2 i b i d i*3 b d i d b
+HingeCaltrans@1: i d i d*4 i*3 d*2 b d b
+TemperatureLoad@2: b i:Frame i:LoadPattern i b i d:T d d i s:Guid
+FrameDistributedLoad@1: b i i:Frame i:LoadPattern i i:ForceOrMoment i:Dir b d:RDStart d:RDEnd d:FStart d:FEnd b s:Guid
+FrameOffset@1: b i L(i) d d d d d i
+WindOverwrite@1: b d i b b d
+S_CoreBraceBRBo@1: b b b b b
+S_FrameAutoMesh@1: b b b b b i d i d d b s
+Frame@17: s:Guid s:Name i:LineBay i:Story i L(i) o:Curve i:Kind i:Kind2 b b i d d d d b d:Angle i M(d) d:Length i:Section d d d i i b d:MaxStaSpacing i:MinNumSta b b*29 i b b b L(d) b*59 b b L(b) L(b) i L(b) L(b) i i:One i:Number i d o:Modifier o:Offset b b o:RebarRatio b b b o:Hinge L(o) L(o) o:Wind o:CoreBraceBRB o:AutoMesh i i i s:Guid s i i i s:Guid s:Guid d*4 i:Section i i i i d d*11 i*3 d*21 i d*2 i*3 d*8 i*5 d*6 i d*13 i d*2 b i*3 d*2 b s s
+Frame@16: s:Guid s:Name i:LineBay i:Story i L(i) o:Curve i:Kind i:Kind2 b b i d d d d b d:Angle i M(d) d:Length i:Section d d d i i b d:MaxStaSpacing i:MinNumSta b b*8 d b*12 i b b b L(d) b*59 b b L(b) L(b) i L(b) L(b) i i:One i:Number i d o:Modifier o:Offset b b o:RebarRatio b b b o:Hinge L(o) L(o) o:Wind o:CoreBraceBRB o:AutoMesh i i i s:Guid s i i i s:Guid s:Guid d*4 i:Section i i i i d d*11 i*3 d*21 i d*2 i*3 d*8 i*5 d*6 i d*13 i d*2 b b i i s:DesignGuid i i i s:Guid s:Guid b:HasDesign b*8 b*4 i:NumEnvelopes L(o) b*160 s
+Frame@15: s:Guid s:Name i:LineBay i:Story i L(i) o:Curve i:Kind i:Kind2 b b i d d d d b d:Angle i M(d) d:Length i:Section d d d i i b d:MaxStaSpacing i:MinNumSta b b*8 d b*12 i b b b L(d) b*59 b b L(b) L(b) i L(b) L(b) i i:One i:Number i d o:Modifier o:Offset b b o:RebarRatio b b b o:Hinge L(o) L(o) o:Wind o:CoreBraceBRB o:AutoMesh
+Frame@14: s:Guid s:Name i:LineBay i:Story i L(i) o:Curve i:Kind i:Kind2 b b i d d d d b d:Angle i M(d) d:Length i:Section d d d i i b d:MaxStaSpacing i:MinNumSta b b*8 d b*12 i b b b L(d) b*59 b b L(b) L(b) i L(b) L(b) i i:One i:Number i d o:Modifier o:Offset b b o:RebarRatio b b b o:Hinge L(o) L(o) o:Wind o:CoreBraceBRB o:AutoMesh
+FrameRebarRatio@2: b b*21 L(d)
+GenWallHingeAssign@3: s:Guid b b b b o o o o i i i o:Overwrite b
+AreaHingeProperty@3: d d d i
+S_WallHingeReinforcement@2: i d d i i
+ShellJointOffset@2: d d d b
+ShellEdgeRelease@1: b L(b) L(b) d d d d b b b
+ShellTemperatureLoad@2: b i:Shell i:LoadPattern i i i i d:T d d s:Guid
+ShellNonUniformLoad@2: b i:Shell i:LoadPattern i i d:A d:B d:C d:D i:Dir i:Restriction s:Guid
+Shell@30: s:Guid s:Name i:AreaBay i:Story i i:NumPoints L(i) L(o) b b b i:Kind i i d d b i d i M(d) L(d) d*5 i i i d i i i*8 b*4 d i*5 b*6 L(i) b*4 L(i) L(b) L(b) i i i b b o:RebarRatio b o:Hinge o:WallHinge b*4 L(o) b L(o) L(o) b*13 i i:NumMeshPoints L(o) i:NumMeshElements L(o) o:WallReinforcement o:Legs o:LegMaterials V2001(i) L(d):LegMaterialValues i i L(o) b L(o) d*6 b i b*56 s:Tail
+Shell@29: s:Guid s:Name i:AreaBay i:Story i i:NumPoints L(i) L(o) b b b i:Kind i i d d b i d i M(d) L(d) d*5 i i i d i i i*8 b*4 d i*5 b*6 L(i) b*4 L(i) L(b) L(b) i i i b b o:RebarRatio b o:Hinge o:WallHinge b*4 L(o) b L(o) L(o) b*13 i i:NumMeshPoints L(o) i:NumMeshElements L(o) o:WallReinforcement o:Legs o:LegMaterials V2001(i) L(d):LegMaterialValues i i L(o) b L(o) d*6 b i b*56
+Shell@28: s:Guid s:Name i:AreaBay i:Story i i:NumPoints L(i) L(o) b b b i:Kind i i d d b i d i M(d) L(d) d*5 i i i d i i i*8 b*4 d i*5 b*6 L(i) b*4 L(i) L(b) L(b) i i i b b o:RebarRatio b o:Hinge o:WallHinge b*4 L(o) b L(o) L(o) b*26 o:WallReinforcement o:Legs o:LegMaterials V2001(i) L(d):LegMaterialValues i i L(o) b L(o) d*6 b i b*56
+Shell@26: s:Guid s:Name i:AreaBay i:Story i i:NumPoints L(i) L(o) b b b i:Kind i i d d b i d i M(d) L(d) d*5 i i i d i i i*8 b*4 d i*5 b*5 L(i) b*4 L(i) L(b) L(b) i i i b b o:RebarRatio b o:Hinge o:WallHinge b b L(o) b b L(o) b*13 i i:NumMeshPoints L(o) i:NumMeshElements L(o) o:WallReinforcement o:Legs o:LegMaterials V2001(i) L(d):LegMaterialValues i i L(o) b L(o) d*6 b b b L(o) b*57
+FrameModifier@2: b b*8 d L(d)
+S_PTStressCheckData@2: b*29
+ConcreteEnvelopeData@12: i b*8 i b*4 d*2 b*4 i b d*7 b*10 d i b*26 i b*2 d b*32 d b*12 i b d b*32 d b*18 d b*26 d b*34 d b*26 d i b*8 i b d*6 i b*8 i b d*6 i b*8 i b d b*6 i b*30 d*2 b*20 i*2 b*17 i b*42 i b*17 d b*12 i b*16 d b*32 d*4 b*14 i L(o) b*56 o
+S_ConcreteDesignEC2Serviceability@1: b*172 i b d*2 b*224 d*4 b*24
+ShellRebarRatio@2: s:Guid b b*29 L(d) L(d)
+ShellUniformLoad@1: b i i:Shell i:LoadPattern i i:Dir d:Load b*25 s:Guid
+Internal Mesh Point@1: d:X d:Y d:Z
+Internal Mesh@1: i i i i
+DimensionLine@2: i s:Guid b b L(b) L(b) i i d:X1 d:Y1 d:X2 d:Y2 d d d d d:Z
+TemperatureLoad@1: b i:Frame i:LoadPattern i b i d:T b*4 s:Guid
+S_FrameAutoMesh.19.04@1: b b b b b i d i d d b
+S_WallHingeReinforcement@1: b*20
+WallLegArray@3: b*10
+Slab Design Data@2: i:Id i:NumPoints b*54 L(f) L(f) L(f) L(f) b b f f L(f) L(f) L(f) L(f) f f L(f) L(f) L(f) L(f) f f L(f) L(f) L(f) L(f) L(f) L(f) L(f) L(f) L(f) L(f) L(f) L(f) L(f) L(f) L(f) L(f) b
+S_PTStressCheckData.19.04@2: s:Name s:Guid i i i L(o) d d L(i) b*6 d i b*4 d d b*12 L(b) L(b) b b d b i L(o) L(o) i i b
+S_StripSegment@2: d d d d d b d d d d i L(o)
+S_StripStation@2: d d:X d:Y d:Z i i i i o o
+S_StripStationCut@1: d b*16 o
+S_StripStationCutDesign@5: d d d d d d b b i b*162 i L(o)
+S_Support@1: b*12
+S_Span@1: b*12 o
+S_StripSpanDesignData@1: i L(o)
+S_StripSpan@1: s:Name d d d d:X1 d:Y1 d:X2 d:Y2 i i i i i:NumPoints L(o) o o o
+S_StripSpanPoint@1: i i:Point b i
+S_StripSpanResult@2: b*96 L(o) L(o) L(o) L(o)
