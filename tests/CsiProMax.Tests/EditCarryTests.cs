@@ -34,8 +34,37 @@ static class EditCarryTests
         {
             case "sap2000": { var r = S2kReader.Read(S2kWriter.Write(m, "model.s2k").Text, m.Title); r.Model.Target = "sap2000"; return r.Model; }
             case "safe": { var r = F2kReader.Read(F2kWriter.Write(m).Text, m.Title); r.Model.Target = "safe"; return r.Model; }
-            default: { var r = E2kReader.Read(E2kWriter.Write(m)); r.Target = m.Target; return r; }
+            default: { var r = E2kReader.Read(E2kWriter.Write(m)); r.Target = m.Target; return AfterOpen(m, r); }
         }
+    }
+
+    /// <summary>
+    /// What ETABS gets after the .e2k opens: ModelerTables.Apply puts the definitions and object assignments the .e2k has
+    /// no keyword for in through ETABS's own tables (the definition tables ETABS has, and each object's assignment table
+    /// rows). Offline, those rows are taken across as Apply sends them, so the check sees the whole path into ETABS.
+    /// </summary>
+    static StructuralModel AfterOpen(StructuralModel sent, StructuralModel opened)
+    {
+        foreach (var (table, rows) in sent.DefinitionTables ?? [])
+            if (ProgramOptions.HasDefinitionTable(ProgramOptions.Etabs, table) && !EtabsDetailingTables.IsEngineOnly(table))
+            {
+                opened.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase);
+                opened.DefinitionTables[table] = rows.Select(r => new Dictionary<string, string>(r)).ToList();
+            }
+        void Tables(Assign from, Assign? to)
+        {
+            if (to is null || from.Tables is null) return;
+            foreach (var (table, rows) in from.Tables)
+                if (ProgramOptions.HasAssignTable(ProgramOptions.Etabs, table))
+                {
+                    to.Tables ??= new(StringComparer.OrdinalIgnoreCase);
+                    to.Tables[table] = rows.Select(r => new Dictionary<string, string>(r)).ToList();
+                }
+        }
+        foreach (var a in sent.LineAssigns) Tables(a, opened.LineAssigns.Find(x => x.Label == a.Label && x.Story == a.Story));
+        foreach (var a in sent.AreaAssigns) Tables(a, opened.AreaAssigns.Find(x => x.Label == a.Label && x.Story == a.Story));
+        foreach (var a in sent.PointAssigns) Tables(a, opened.PointAssigns.Find(x => x.Point == a.Point && x.Story == a.Story));
+        return opened;
     }
 
     static readonly string[] Views = ["get_model_context", "model_definitions", "list_properties", "list_load_definitions", "list_load_patterns", "property_definitions", "structure_definitions", "analysis_definitions", "extra_definitions", "query_objects", "e2k_items"];
@@ -59,6 +88,12 @@ static class EditCarryTests
         foreach (var f in link.Frames()) lines.Add($"frame {f.Name}@{f.Story} {f.Kind} {f.Section} {R(f.X1)},{R(f.Y1)},{R(f.Z1)} {R(f.X2)},{R(f.Y2)},{R(f.Z2)}");
         foreach (var a in link.Areas()) lines.Add($"area {a.Name} {a.Kind} {a.Section} " + string.Join(" ", a.Corners.Select(c => $"{R(c.X)},{R(c.Y)},{R(c.Z)}")));
         foreach (var p in link.Points()) { var r = link.Restraint(p.Name); if (r.Any(x => x)) lines.Add($"restraint {R(p.X)},{R(p.Y)},{R(p.Z)} " + string.Concat(r.Select(x => x ? '1' : '0'))); }
+        // The program's own table rows the model keeps (definitions, and each object's assignment rows), field by field.
+        static string Row(Dictionary<string, string> r) => string.Join("|", r.Where(kv => kv.Key != "UniqueName" && kv.Value.Length > 0).OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key + "=" + kv.Value));
+        foreach (var (table, rows) in m.DefinitionTables ?? []) foreach (var r in rows) lines.Add($"table {table}: {Row(r)}");
+        foreach (var a in m.LineAssigns.Concat<Assign>(m.AreaAssigns))
+            foreach (var (table, rows) in a.Tables ?? []) foreach (var r in rows) lines.Add($"assigntable {table} {(a is LineAssign l ? l.Label : ((AreaAssign)a).Label)}@{a.Story}: {Row(r)}");
+        foreach (var a in m.PointAssigns) foreach (var (table, rows) in a.Tables ?? []) foreach (var r in rows) lines.Add($"assigntable {table} {a.Point}@{a.Story}: {Row(r)}");
         // Pairs as written; a modifier of 1 is the default, so whether it is written is no difference.
         static string Toks(Assign a)
         {
@@ -182,6 +217,57 @@ static class EditCarryTests
         ("define_spring", """{"kind":"point","name":"CPM-PS","values":{"UZ":5000}}"""),
         ("define_group", """{"name":"CPM-G"}"""),
         ("define_grids", """{"grids":[{"label":"CPM1","direction":"X","coordinate":{xm}}]}"""),
+        // Every other Engine tool that changes the model (Ahmed 2026-12-04: no modelling gap in the three programs).
+        ("add_areas_by_points", """{"areas":[[[{x0},{y0},{z1}],[{xm},{y0},{z1}],[{xm},{ym},{z1}]]],"section":"{ssec}"}"""),
+        ("add_braces", """{"braces":[[{x0},{y0},{x1},{y1}]],"stories":["{story}"],"section":"{bsec}"}"""),
+        ("add_combination", """{"name":"CPM-AC","cases":[{"case":"{case}","factor":1.2}]}"""),
+        ("add_concrete", """{"name":"CPM-C35","fc":35000,"elastic_modulus":29000000,"unit_weight":24}"""),
+        ("add_grids", """{"grids":[{"label":"CPM2","direction":"Y","coordinate":{ym}}]}"""),
+        ("add_load_pattern", """{"name":"CPM-W","type":"Wind","self_weight":0}"""),
+        ("add_section", """{"name":"CPM-C500","kind":"column","depth":0.5,"width":0.5,"material":"{cmat}"}"""),
+        ("add_stories", """{"stories":[{"name":"CPM-TOP","height":3.5}]}"""),
+        ("define_stories", """{"stories":[{"name":"{story}","was":"{story}","height":4.25}]}"""),
+        ("align_joints", """{"mode":"x","joints":[[{xm},{ym},"{story}"]],"value":{x0}}"""),
+        ("define_diaphragm>assign_diaphragm_data", """{"name":"CPM-D2"} >> {"objects":["{area}"],"diaphragm":"CPM-D2"}"""),
+        ("define_group>assign_group_data", """{"name":"CPM-G2"} >> {"group":"CPM-G2","objects":["{beam}"]}"""),
+        ("define_constraint>assign_joint_constraint", """{"name":"CPM-BODY2","type":"Body","dofs":["UX","UY","UZ"]} >> {"objects":["{point}"],"constraint":"CPM-BODY2"}"""),
+        ("define_pier_spandrel>assign_pier_spandrel_data", """{"kind":"pier","name":"CPM-P2"} >> {"objects":["{wallobj}"],"pier":"CPM-P2"}"""),
+        ("define_table_rows>assign_shell_load_set", """{"table":"Shell Uniform Load Sets","name":"CPM-LS","rows":[{"Name":"CPM-LS","LoadPattern":"{pattern}","LoadValue":"1.5"}]} >> {"objects":["{area}"],"set":"CPM-LS"}"""),
+        ("define_constraint", """{"name":"CPM-BODY","type":"Body","dofs":["UX","UY","UZ"]}"""),
+        ("define_deck", """{"name":"CPM-DECK","deck_type":"Filled","slab_depth":0.065,"rib_depth":0.075,"rib_width_top":0.15,"rib_width_bottom":0.1,"rib_spacing":0.3,"slab_material":"{cmat}","deck_material":"{smat}"}"""),
+        ("define_diaphragm", """{"name":"CPM-D","semi_rigid":true}"""),
+        ("define_frame_section>define_frame_rebar", """{"name":"CPM-R450","kind":"column","depth":0.45,"width":0.45,"material":"{cmat}"} >> {"section":"CPM-R450","values":{"Cover":0.05}}"""),
+        ("define_frame_shape", """{"name":"CPM-CIRC","shape":"Concrete Circle","material":"{cmat}","dims":{"D":0.6}}"""),
+        ("define_function", """{"name":"CPM-TH","kind":"history","points":[[0,0],[1,1],[2,0]]}"""),
+        ("define_load_case>define_hyperstatic_case", """{"name":"CPM-LC2","type":"Linear Static","loads":[{"pattern":"{pattern}","factor":1}]} >> {"name":"CPM-HYP","base_case":"CPM-LC2"}"""),
+        ("define_link", """{"name":"CPM-LINK","type":"Linear","dofs":{"U1":{"stiffness":1000}}}"""),
+        ("define_material_data", """{"name":"{cmat}","was":"{cmat}","type":"Concrete","values":{"E":31000000}}"""),
+        ("define_pier_spandrel", """{"kind":"pier","name":"CPM-P1"}"""),
+        ("define_pier_spandrel", """{"kind":"spandrel","name":"CPM-S1"}"""),
+        ("define_rebar_size", """{"name":"CPM-28","area":0.000616,"diameter":0.028}"""),
+        ("define_group>assign_group_data>define_section_cut", """{"name":"CPM-G3"} >> {"group":"CPM-G3","objects":["{beam}"]} >> {"name":"CPM-CUT","group":"CPM-G3"}"""),
+        ("define_shell_type", """{"name":"CPM-W300","kind":"wall","thickness":0.3,"material":"{cmat}"}"""),
+        ("define_strip", """{"name":"CPM-STRIP","story":"{story}","layer":"A","points":[[{x0},{ym}],[{x1},{ym}]],"width_left":1,"width_right":1}"""),
+        ("define_tendon_section", """{"name":"CPM-TEN","material":"{tmat}","strand_area":0.0001}"""),
+        ("define_lane", """{"name":"CPM-LANE","frames":["{beam}"],"width":3}"""),
+        ("define_vehicle", """{"name":"CPM-VEH","axles":[{"load":100,"spacing":0},{"load":100,"spacing":4}]}"""),
+        ("define_vehicle>define_vehicle_class", """{"name":"CPM-VEH2","axles":[{"load":100,"spacing":0},{"load":100,"spacing":4}]} >> {"name":"CPM-VC","vehicles":[{"vehicle":"CPM-VEH2","scale":1}]}"""),
+        ("draw_opening", """{"name":"CPM-OPEN","story":"{story}","points":[[{x0},{y0}],[{xm},{y0}],[{xm},{ym}],[{x0},{ym}]]}"""),
+        ("define_rebar_size>draw_slab_rebar", """{"name":"CPM-28","area":0.000616,"diameter":0.028} >> {"name":"CPM-RB","story":"{story}","from":[{x0},{ym}],"to":[{x1},{ym}],"width_left":0.5,"width_right":0.5,"bar_size":"CPM-28","material":"{rmat}","total_bars":4}"""),
+        ("define_tendon_section>draw_tendon", """{"name":"CPM-TEN2","material":"{tmat}","strand_area":0.0001} >> {"name":"CPM-T","story":"{story}","points":[[{x0},{ym}],[{x1},{ym}]],"section":"CPM-TEN2","strands":4}"""),
+        ("join_frames", """{"objects":["{beam}","{beam2}"]}"""),
+        ("merge_joints", """{"joints":["{mj1}","{mj2}"],"tolerance":{mtol}}"""),
+        ("paste_object_loads", """{"from":"{area}","objects":["{area2}"],"types":["UNIFF"]}"""),
+        ("replace_floors", """{"objects":["{area}"],"outlines":[[[{x0},{y0}],[{xm},{y0}],[{xm},{ym}],[{x0},{ym}]]]}"""),
+        ("reshape_object", """{"object":"{beam}","from":[{bx},{by}],"to":[{bx},{by2}]}"""),
+        ("reverse_frames", """{"objects":["{beam}"]}"""),
+        ("reverse_objects", """{"kind":"area","objects":["{area}"]}"""),
+        ("set_lateral_load", """{"name":"CPM-EQ","kind":"seismic","code":"User Coefficient","values":{"Dir":"X","C":"0.08","K":"1"}}"""),
+        ("set_live_load_reduction", """{"method":"Code","code":"ASCE7-10"}"""),
+        ("set_punching_overwrite", """{"point":"{pointname}","story":"{story}","check":"No"}"""),
+        ("set_slab_line_release", """{"name":"CPM-REL","story":"{story}","points":[[{x0},{ym}],[{x1},{ym}]],"moment_left":true}"""),
+        ("delete_definition", """{"kind":"frame_section","name":"{unused}"}"""),
+        ("relabel_objects", """{}"""),
     ];
 
     static string Fill(string args, StructuralModel m)
@@ -203,11 +289,25 @@ static class EditCarryTests
         static string N(double v) => v.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
         var slab = m.ShellSections.FirstOrDefault(s => !s.IsWall && !s.IsDeck)?.Name ?? asec;
         var wall = m.ShellSections.FirstOrDefault(s => s.IsWall)?.Name ?? slab;
+        var beam2 = frames.FirstOrDefault(f => f != beam && beam is not null && f.Kind == beam.Kind && f.Story == beam.Story && Math.Abs(f.X1 - beam.X2) < 1e-6 && Math.Abs(f.Y1 - beam.Y2) < 1e-6);
+        var area2 = m.AreaAssigns.FirstOrDefault(a => a.Section is not null && a != area);
+        var wallObj = m.AreaAssigns.FirstOrDefault(a => a.Section is { } sec && m.ShellSections.Any(s => s.Name == sec && s.IsWall));
+        var used = m.LineAssigns.Select(l => l.Section).ToHashSet();
+        var unused = m.FrameSections.Select(s => s.Name).FirstOrDefault(s => !used.Contains(s)) ?? "";
+        string Mat(string type) => m.Materials.FirstOrDefault(x => x.Type.Equals(type, StringComparison.OrdinalIgnoreCase))?.Name ?? "";
+        var (mj1, mj2) = m.Points.Count > 1 ? (m.Points[0], m.Points.Skip(1).MinBy(q => Math.Abs(q.X - m.Points[0].X) + Math.Abs(q.Y - m.Points[0].Y))!) : (m.Points.FirstOrDefault(), m.Points.FirstOrDefault());
+        var mtol = mj1 is null || mj2 is null ? 0.01 : Math.Sqrt(Math.Pow(mj1.X - mj2.X, 2) + Math.Pow(mj1.Y - mj2.Y, 2)) + 0.01;
+        args = args.Replace("{smat}", Mat("Steel")).Replace("{tmat}", Mat("Tendon")).Replace("{rmat}", Mat("Rebar"))
+            .Replace("{mj1}", mj1?.Name ?? "").Replace("{mj2}", mj2?.Name ?? "").Replace("{mtol}", N(mtol));
+        args = args.Replace("{beam2}", beam2?.Name ?? "").Replace("{area2}", area2 is null ? "" : area2.Label + "@" + area2.Story)
+            .Replace("{wallobj}", wallObj is null ? "" : wallObj.Label + "@" + wallObj.Story).Replace("{unused}", unused)
+            .Replace("{pointname}", pa?.Point ?? m.Points.FirstOrDefault()?.Name ?? "")
+            .Replace("{bx}", N(beam?.X1 ?? 0)).Replace("{by}", N(beam?.Y1 ?? 0)).Replace("{by2}", N((beam?.Y1 ?? 0) + 0.3));
         return args.Replace("{beam}", beam?.Name ?? "").Replace("{col}", col?.Name ?? "")
             .Replace("{area}", area is null ? "" : area.Label + "@" + area.Story).Replace("{point}", point).Replace("{free}", free)
             .Replace("{fsec2}", fsec).Replace("{asec2}", asec).Replace("{bsec}", beam?.Section ?? fsec).Replace("{csec}", col?.Section ?? fsec)
             .Replace("{ssec}", slab).Replace("{wsec}", wall)
-            .Replace("{pattern}", m.LoadPatterns.FirstOrDefault()?.Name ?? "").Replace("{case}", m.LoadCases.FirstOrDefault(c => !c.Name.StartsWith('~'))?.Name ?? m.LoadPatterns.FirstOrDefault()?.Name ?? "")
+            .Replace("{pattern}", m.LoadPatterns.FirstOrDefault(p => !p.Name.StartsWith('~'))?.Name ?? m.LoadPatterns.FirstOrDefault()?.Name ?? "").Replace("{case}", m.LoadCases.FirstOrDefault(c => !c.Name.StartsWith('~'))?.Name ?? m.LoadPatterns.FirstOrDefault()?.Name ?? "")
             .Replace("{mat}", m.Materials.FirstOrDefault()?.Name ?? "").Replace("{cmat}", m.Materials.FirstOrDefault(x => x.Get("TYPE")?.Contains("Concrete", StringComparison.OrdinalIgnoreCase) == true)?.Name ?? m.Materials.FirstOrDefault()?.Name ?? "").Replace("{story}", story)
             .Replace("{x0}", N(x0)).Replace("{x1}", N(x1)).Replace("{y0}", N(y0)).Replace("{y1}", N(y1)).Replace("{xm}", N((x0 + x1) / 2 + 0.37)).Replace("{ym}", N((y0 + y1) / 2 + 0.41))
             .Replace("{z0}", N(m.Elevation(0))).Replace("{z1}", N(m.Elevation(Math.Min(1, m.Stories.Count - 1))));
@@ -221,10 +321,17 @@ static class EditCarryTests
         var json = ModelFile.ToJson(start);
         foreach (var (name, template) in Edits)
         {
-            var tool = HandModel.Tools[name];
+            // "a>b" runs tool a first with the args before " >> " (what b needs, made by its own tool), then b.
             var link = new OfflineEtabs(ModelFile.FromJson(json));
             var args = Fill(template, link.Model);
-            try { using var doc = JsonDocument.Parse(args); tool.Invoke(doc.RootElement, link); }
+            try
+            {
+                foreach (var (part, call) in name.Split('>').Zip(args.Split(" >> ")))
+                {
+                    using var doc = JsonDocument.Parse(call);
+                    HandModel.Tools[part].Invoke(doc.RootElement, link);
+                }
+            }
             catch (Exception ex) { notes.Add($"{program} {sample}: {name} {args} refused: {ex.Message.Split('\n')[0]}"); continue; }
             if (ModelFile.ToJson(link.Model) == json) { notes.Add($"{program} {sample}: {name} {args} changed nothing"); continue; }
             if (Environment.GetEnvironmentVariable("CPM_EDIT_DUMP") is { Length: > 0 } dump)
@@ -238,7 +345,10 @@ static class EditCarryTests
             catch (Exception ex) { findings.Add(new Finding(program, sample, name, args, [$"the file could not be written or read back: {ex.GetType().Name}: {ex.Message}"])); continue; }
             var lost = edited.Except(baseView).Where(l => !file.Contains(l)).Select(l => "not carried: " + l);
             var gone = baseView.Except(edited).Where(l => file.Contains(l)).Select(l => "still there: " + l);
-            var extra = file.Except(edited).Where(l => !baseFile.Contains(l) || baseView.Contains(l)).Where(l => !edited.Contains(l)).Select(l => "file has instead: " + l);
+            // The program's table rows a SAP2000 or SAFE file is read back with (its own tables, kept as they are) say the
+            // same as the model's own values: only rows the edit made and the file lacks count.
+            var extra = file.Except(edited).Where(l => !baseFile.Contains(l) || baseView.Contains(l)).Where(l => !edited.Contains(l))
+                .Where(l => !l.StartsWith("table ", StringComparison.Ordinal) && !l.StartsWith("assigntable ", StringComparison.Ordinal)).Select(l => "file has instead: " + l);
             var all = lost.Concat(gone).Concat(extra).ToList();
             if (all.Count == 0 && edited.SetEquals(baseView)) notes.Add($"{program} {sample}: {name} {args} not seen by the view");
             if (all.Count > 0) findings.Add(new Finding(program, sample, name, args, all));
@@ -248,29 +358,103 @@ static class EditCarryTests
 
     /// <summary>
     /// What the program's text file is known not to carry, and why it is all right or where else it goes in. Measured
-    /// 2026-12-03 on the five samples; anything else that goes missing fails the test.
+    /// 2026-12-03 and 2026-12-04 on the five samples; anything else that goes missing fails the test. "GAP:" marks one
+    /// still to close (Ahmed 2026-12-04: no modelling gap in the three programs).
     /// </summary>
     static readonly Dictionary<string, string> Known = new()
     {
         ["etabs set_load_cases_to_run"] = "the .e2k has no run flags; the Engine run and ModelerTables.Apply set them through set_run_cases",
+        ["etabs define_constraint"] = "SAP2000's own (Define > Joint Constraints, Moving Loads): ETABS has none of them; they stay in the .cpme and go to SAP2000",
+        ["etabs define_constraint>assign_joint_constraint"] = "SAP2000's own (Define > Joint Constraints, Moving Loads): ETABS has none of them; they stay in the .cpme and go to SAP2000",
+        ["etabs define_lane"] = "SAP2000's own (Define > Joint Constraints, Moving Loads): ETABS has none of them; they stay in the .cpme and go to SAP2000",
+        ["etabs define_vehicle"] = "SAP2000's own (Define > Joint Constraints, Moving Loads): ETABS has none of them; they stay in the .cpme and go to SAP2000",
+        ["etabs define_vehicle>define_vehicle_class"] = "SAP2000's own (Define > Joint Constraints, Moving Loads): ETABS has none of them; they stay in the .cpme and go to SAP2000",
+        ["etabs define_function"] = "how a function was entered (points or a file) is the Engine's own note; the function's values go across",
+        ["etabs define_rebar_size>draw_slab_rebar"] = "slab rebar goes in through ETABS's tables once the file is open (ModelerTables.Apply, SlabTables.PutRebar)",
+        ["etabs set_lateral_load"] = "the code's story forces go across as joint loads (the Engine works them out); the code's own form stays in the .cpme",
         ["sap2000 add_walls"] = "the test puts a slab section on a wall, so the file reads it back as a wall section",
-        ["sap2000 define_material"] = "the .s2k writes the material's full rows (unit mass, stress-strain curve), more than the edit gave",
+        ["sap2000 add_concrete"] = "the file writes the material's full rows (unit mass, stress-strain curve), more than the edit gave",
+        ["sap2000 define_material"] = "the file writes the material's full rows (unit mass, stress-strain curve), more than the edit gave",
+        ["sap2000 define_material_data"] = "the file writes the material's full rows (unit mass, stress-strain curve), more than the edit gave",
         ["sap2000 define_spring"] = "a named point spring no joint uses has no SAP2000 table of its own",
+        ["sap2000 define_diaphragm"] = "SAP2000's diaphragm is a constraint on joints: one nothing uses is not written",
+        ["sap2000 define_diaphragm>assign_diaphragm_data"] = "SAP2000's diaphragm is a constraint on joints: a floor's diaphragm goes to the floor's joints",
+        ["sap2000 define_function"] = "how a function was entered (points or a file) is the Engine's own note; the function's values go across",
+        ["sap2000 define_pier_spandrel"] = "pier and spandrel labels are ETABS's own; SAP2000 has none",
+        ["sap2000 define_rebar_size"] = "ETABS's and SAFE's bar size list; SAP2000 keeps no list of its own",
+        ["sap2000 define_rebar_size>draw_slab_rebar"] = "ETABS's and SAFE's own slab objects (slab rebar, strips, punching overwrites, slab line releases, openings): SAP2000 has none",
+        ["sap2000 define_strip"] = "ETABS's and SAFE's own slab objects (slab rebar, strips, punching overwrites, slab line releases, openings): SAP2000 has none",
+        ["sap2000 set_punching_overwrite"] = "ETABS's and SAFE's own slab objects (slab rebar, strips, punching overwrites, slab line releases, openings): SAP2000 has none",
+        ["sap2000 set_slab_line_release"] = "ETABS's and SAFE's own slab objects (slab rebar, strips, punching overwrites, slab line releases, openings): SAP2000 has none",
+        ["sap2000 draw_opening"] = "ETABS's and SAFE's own slab objects (slab rebar, strips, punching overwrites, slab line releases, openings): SAP2000 has none",
+        ["sap2000 define_shell_type"] = "SAP2000's shell sections have no wall or slab kind; the section goes across as a shell of its thickness",
+        ["sap2000 define_table_rows>assign_shell_load_set"] = "shell uniform load sets are ETABS's own; SAP2000 has none",
+        ["sap2000 define_stories"] = "an object whose joints move or turn gets a new name in the file (e.g. C1_Story1~1); its geometry goes across; the test's story list also takes the upper stories away",
+        ["sap2000 merge_joints"] = "an object whose joints move or turn gets a new name in the file (e.g. C1_Story1~1); its geometry goes across",
+        ["sap2000 reverse_frames"] = "an object whose joints move or turn gets a new name in the file (e.g. C1_Story1~1); its geometry goes across",
+        ["sap2000 relabel_objects"] = "an object whose joints move or turn gets a new name in the file (e.g. C1_Story1~1); its geometry goes across",
+        ["sap2000 delete_definition"] = "GAP: the Engine reads a SAP2000 file on top of ETABS's default model, so ETABS's default definitions (C30/37, ConcBm, SteelCol...) show in the Engine though SAP2000 has none; an edit to one of them, or deleting one, does not reach SAP2000",
+        ["sap2000 set_lateral_load"] = "the code's story forces go across as joint loads (the Engine works them out); the code's own form stays in the .cpme",
         ["safe add_beams"] = "SAFE supports the far end of a column or wall; its points are named afresh",
         ["safe add_columns"] = "SAFE supports the far end of a column or wall; its points are named afresh",
-        ["safe add_walls"] = "SAFE supports the far end of a column or wall, and the test puts a slab section on a wall",
+        ["safe add_walls"] = "SAFE supports the far end of a column or wall; its points are named afresh, and the test puts a slab section on a wall",
         ["safe add_joints"] = "the loose point goes across, under a new name",
         ["safe add_slabs"] = "diaphragms are not a SAFE thing; supports are named afresh",
+        ["safe add_areas_by_points"] = "diaphragms are not a SAFE thing; supports are named afresh",
         ["safe delete_objects"] = "supports are named afresh",
         ["safe add_frames_by_points"] = "SAFE has no braces",
-        ["safe assign_object_loads"] = "SAFE's .f2k writer has no shell temperature, frame point, trapezoid or temperature load, nor a load on a Base point; a Z load goes in as the same gravity load",
-        ["safe assign_shell_data"] = "area stiffness modifiers are not yet written to the .f2k (SAFE table name to be checked on SAFE)",
+        ["safe add_braces"] = "SAFE has no braces",
+        ["safe add_stories"] = "a SAFE model is one story of slabs; the Engine's other stories have nothing of SAFE's",
+        ["safe define_stories"] = "a SAFE model is one story of slabs; the Engine's other stories have nothing of SAFE's",
+        ["safe assign_object_loads"] = "GAP: SAFE's .f2k writer has no shell or frame temperature load yet (no SAFE export with one to copy its Temperature Type values from); a Z load goes in as the same gravity load with its sign turned",
         ["safe define_frame_section"] = "the section kind (beam or column) is read back from how it is used",
-        ["safe define_mass_source"] = "the mass source's load patterns are not yet written to the .f2k",
+        ["safe define_frame_section>define_frame_rebar"] = "the section kind (beam or column) is read back from how it is used",
+        ["safe add_section"] = "the section kind (beam or column) is read back from how it is used",
         ["safe define_material"] = "the .f2k writes the material's full rows, more than the edit gave",
+        ["safe add_concrete"] = "the .f2k writes the material's full rows, more than the edit gave",
+        ["safe define_material_data"] = "GAP: the Engine reads a SAFE file on top of ETABS's default model, so ETABS's default definitions (C30/37, ConcBm, SteelCol...) show in the Engine though SAFE has none; an edit to one of them, or deleting one, does not reach SAFE",
+        ["safe delete_definition"] = "GAP: the Engine reads a SAFE file on top of ETABS's default model, so ETABS's default definitions (C30/37, ConcBm, SteelCol...) show in the Engine though SAFE has none; an edit to one of them, or deleting one, does not reach SAFE",
         ["safe define_spring"] = "a named point spring nothing uses is not written",
         ["safe set_load_cases_to_run"] = "the .f2k has no run flags; the Engine run sets them through set_run_cases",
+        ["safe define_constraint"] = "SAP2000's own (Define > Joint Constraints, Moving Loads): SAFE has none of them; they stay in the .cpme and go to SAP2000",
+        ["safe define_constraint>assign_joint_constraint"] = "SAP2000's own (Define > Joint Constraints, Moving Loads): SAFE has none of them; they stay in the .cpme and go to SAP2000",
+        ["safe define_vehicle"] = "SAP2000's own (Define > Joint Constraints, Moving Loads): SAFE has none of them; they stay in the .cpme and go to SAP2000",
+        ["safe define_vehicle>define_vehicle_class"] = "SAP2000's own (Define > Joint Constraints, Moving Loads): SAFE has none of them; they stay in the .cpme and go to SAP2000",
+        ["safe define_diaphragm"] = "SAFE has no diaphragms",
+        ["safe define_diaphragm>assign_diaphragm_data"] = "SAFE has no diaphragms",
+        ["safe define_function"] = "SAFE has no time history or spectrum functions",
+        ["safe define_link"] = "SAFE has no link properties",
+        ["safe define_pier_spandrel"] = "pier and spandrel labels are ETABS's own; SAFE has none",
+        ["safe define_shell_type"] = "SAFE reads a wall section back as a slab of its thickness",
+        ["safe define_table_rows>assign_shell_load_set"] = "shell uniform load sets are ETABS's own; SAFE has none",
+        ["safe divide_frames"] = "a new point takes SAFE's next free point name, so other joints' labels can differ when the file is read back; their places and supports are the same",
+        ["safe join_frames"] = "a new point takes SAFE's next free point name, so other joints' labels can differ when the file is read back; their places and supports are the same",
+        ["safe replicate_objects"] = "a new point takes SAFE's next free point name, so other joints' labels can differ when the file is read back; their places and supports are the same",
+        ["safe reshape_object"] = "a new point takes SAFE's next free point name, so other joints' labels can differ when the file is read back; their places and supports are the same",
+        ["safe reverse_frames"] = "a new point takes SAFE's next free point name, so other joints' labels can differ when the file is read back; their places and supports are the same",
+        ["safe define_lane"] = "SAP2000's own (Define > Joint Constraints, Moving Loads): SAFE has none of them; they stay in the .cpme and go to SAP2000",
+        ["safe merge_joints"] = "an object whose joints move or turn gets a new name in the file (e.g. C1_Story1~1); its geometry goes across",
+        ["safe replace_floors"] = "an object whose joints move or turn gets a new name in the file (e.g. C1_Story1~1); its geometry goes across",
+        ["safe reverse_objects"] = "an object whose joints move or turn gets a new name in the file (e.g. C1_Story1~1); its geometry goes across",
+        ["safe set_lateral_load"] = "the code's story forces go across as joint loads (the Engine works them out); the code's own form stays in the .cpme",
     };
+
+    /// <summary>
+    /// SAFE's two samples have no beams, so every beam edit was refused on them and never checked for SAFE (the audit of
+    /// 2026-12-04). Two beams in a row are drawn along the slab's edge, and the model goes through SAFE's file once, so it
+    /// starts as a SAFE file with beams.
+    /// </summary>
+    private static StructuralModel WithBeams(StructuralModel m)
+    {
+        if (m.Lines.Count > 0) return m;
+        var link = new OfflineEtabs(ModelFile.FromJson(ModelFile.ToJson(m)));
+        var section = m.FrameSections.FirstOrDefault(s => s.Name.Length > 0)?.Name ?? "";
+        using var doc = JsonDocument.Parse(Fill("""{"lines":[[{x0},{y0},{xm},{y0}],[{xm},{y0},{x1},{y0}]],"stories":["{story}"],"section":"SECTION"}""", link.Model).Replace("SECTION", section));
+        HandModel.Tools["add_beams"].Invoke(doc.RootElement, link);
+        var r = F2kReader.Read(F2kWriter.Write(link.Model).Text, m.Title);
+        r.Model.Target = "safe";
+        return r.Model;
+    }
 
     public static IEnumerable<(string Name, Action Body)> All()
     {
@@ -289,6 +473,7 @@ static class EditCarryTests
             {
                 var m = OfflineEtabs.Load(Path.Combine(dir, file));
                 m.Target = program;
+                if (program == "safe") m = WithBeams(m);
                 if (Environment.GetEnvironmentVariable("CPM_EDIT_RANDOM") is { Length: > 0 }) all.AddRange(Measure(program, file, m, 60, 20261203, TimeSpan.FromMinutes(6), notes.Add));
                 all.AddRange(Scripted(program, file, m, notes));
             }
