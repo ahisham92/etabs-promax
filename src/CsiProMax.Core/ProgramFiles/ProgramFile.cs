@@ -79,15 +79,39 @@ public sealed class ProgramFile
             if (!IsGzip(bytes, at)) throw new InvalidDataException("The model data is not where the section table says.");
         }
         if ((bytes[at + 3] & 0x1E) == 0) file.GzipHeader = bytes.AsSpan(at, 10).ToArray();
-        using (var input = new MemoryStream(bytes, at, bytes.Length - at))
-        using (var gzip = new GZipStream(input, CompressionMode.Decompress))
-        using (var output = new MemoryStream())
+        try
         {
+            using var input = new MemoryStream(bytes, at, bytes.Length - at);
+            using var gzip = new GZipStream(input, CompressionMode.Decompress);
+            using var output = new MemoryStream();
             gzip.CopyTo(output);
             file.Data = output.ToArray();
         }
+        catch (Exception ex) when (ex is IOException or InvalidDataException)
+        {
+            throw new InvalidDataException("The model data is cut short or damaged: " + ex.Message);
+        }
+        // gzip ends with the data's CRC-32 and length: a file cut short or damaged is refused here, not half read.
+        if (bytes.Length - at < 18 || BitConverter.ToUInt32(bytes, bytes.Length - 4) != (uint)file.Data.Length
+            || BitConverter.ToUInt32(bytes, bytes.Length - 8) != Crc32(file.Data))
+            throw new InvalidDataException("The model data is cut short or damaged (its gzip check does not match).");
         file.CheckData();
         return file;
+    }
+
+    static uint[]? crcTable;
+
+    static uint Crc32(byte[] data)
+    {
+        var table = crcTable ??= Enumerable.Range(0, 256).Select(n =>
+        {
+            var c = (uint)n;
+            for (var k = 0; k < 8; k++) c = (c & 1) != 0 ? 0xEDB88320 ^ (c >> 1) : c >> 1;
+            return c;
+        }).ToArray();
+        var crc = 0xFFFFFFFF;
+        foreach (var b in data) crc = table[(crc ^ b) & 0xFF] ^ (crc >> 8);
+        return crc ^ 0xFFFFFFFF;
     }
 
     /// <summary>The whole file as the program writes it: header, picture, section table, packed model data.</summary>
