@@ -34,6 +34,19 @@ public sealed class StructuralModel
     public List<PointAssign> PointAssigns { get; set; } = [];
     public List<LineAssign> LineAssigns { get; set; } = [];
     public List<AreaAssign> AreaAssigns { get; set; } = [];
+    /// <summary>ETABS's link objects ($ LINK CONNECTIVITIES and $ LINK ASSIGNS); null when there are none.</summary>
+    public List<LinkObject>? Links { get; set; }
+    /// <summary>Curved beams and floor edges ($ LINE CURVE DATA, $ AREA CURVE DATA); null when every one is straight.</summary>
+    public List<CurveData>? Curves { get; set; }
+    /// <summary>Shells meshed by the user (AREAUSERMESH lines under each area's assignment); null when there are none.</summary>
+    public List<UserMesh>? UserMeshes { get; set; }
+    /// <summary>Reference points and planes (REFERENCEPOINT, REFERENCEPLANE in $ GRIDS); null when there are none.</summary>
+    public List<ReferencePoint>? ReferencePoints { get; set; }
+    public List<ReferencePlane>? ReferencePlanes { get; set; }
+    /// <summary>$ DIMENSION LINES: ETABS's default line per grid system and the lines drawn by the user; null when there are none.</summary>
+    public List<DimensionLine>? DimensionLines { get; set; }
+    /// <summary>$ DEVELOPED ELEVATIONS; null when there are none.</summary>
+    public List<DevelopedElevation>? DevelopedElevations { get; set; }
     public List<LoadPattern> LoadPatterns { get; set; } = [];
     public List<PointLoad> PointLoads { get; set; } = [];
     public List<LineLoad> LineLoads { get; set; } = [];

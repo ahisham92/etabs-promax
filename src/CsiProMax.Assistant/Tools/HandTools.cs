@@ -168,6 +168,7 @@ public static class HandTools
             foreach (var x in m.LineLoads) x.Story = R(x.Story);
             foreach (var x in m.AreaLoads) x.Story = R(x.Story);
             foreach (var x in m.PointLoads) x.Story = R(x.Story);
+            CsiProMax.Model.EtabsObjects.StoriesChanged(m, rename, gone);
             var old = m.Stories.ToDictionary(s => s.Name, StringComparer.Ordinal);
             var list = new List<Story> { new() { Name = baseName, Elevation = Num(a, "base_elevation") ?? oldBase.Elevation, Extra = oldBase.Extra } };
             var given = a.GetProperty("stories").EnumerateArray().ToList();
@@ -185,6 +186,7 @@ public static class HandTools
                 list.Add(story);
             }
             m.Stories = list;
+            CsiProMax.Model.EtabsObjects.FollowLevels(m);
             StoryGridOptions.SetSplices(m, splices);
             return Done($"{rows.Count} stories above {baseName}" + (gone.Count > 0 ? $"; {gone.Count} deleted with {removed} objects on them" : ""));
         });
