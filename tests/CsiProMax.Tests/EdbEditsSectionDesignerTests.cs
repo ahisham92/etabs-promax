@@ -1,0 +1,109 @@
+using System.Buffers.Binary;
+using CsiProMax.ProgramFiles;
+using static CsiProMax.ProgramFiles.RecordLayouts;
+
+/// <summary>
+/// Section designer sections and design strips written into an ETABS 23.2 model file without the program (Ahmed
+/// 2026-12-04). Proven on ETABS 23.2's own saves of series 3 on Ahmed's PC (155b: an empty SD1 in 4000Psi through the
+/// Section Designer table; the written file and ETABS's differ only in the colours ETABS cycles on every save and the
+/// last digits of torsion constants it recomputes). The series is not in the public repo, only what it showed.
+/// </summary>
+static class EdbEditsSectionDesignerTests
+{
+    static void Check(bool condition, string what) { if (!condition) throw new Exception(what); }
+
+    static readonly RecordLayouts Layouts = RecordLayouts.Shipped("ETABS");
+    const int Version = 2305;
+
+    static List<Value> Fields(IReadOnlyList<Field> fields)
+    {
+        var list = new List<Value>();
+        foreach (var f in fields)
+        {
+            if (f.Kind == Kind.Named) list.AddRange(Fields(Layouts.Of(f.Name!, 0, Version)!));
+            else if (f.Kind is Kind.Since or Kind.Before) { if ((Version >= f.Size) == (f.Kind == Kind.Since)) list.Add(new Value { Kind = Kind.Group, Name = f.Name, Items = Fields(f.Items!) }); }
+            else list.Add(f.Kind switch
+            {
+                Kind.Double => new Value { Kind = f.Kind, Name = f.Name, Bytes = new byte[8] },
+                Kind.Single => new Value { Kind = f.Kind, Name = f.Name, Bytes = new byte[4] },
+                Kind.Text => new Value { Kind = f.Kind, Name = f.Name, Bytes = [] },
+                Kind.Raw => new Value { Kind = f.Kind, Name = f.Name, Bytes = new byte[f.Size] },
+                Kind.ListNoFlag => new Value { Kind = f.Kind, Name = f.Name, Items = [] },
+                Kind.Group => new Value { Kind = f.Kind, Name = f.Name, Items = Fields(f.Items!) },
+                Kind.GuidRecord => new Value { Kind = f.Kind, Name = f.Name, Class = RecordReader.NothingObject },
+                _ => new Value { Kind = f.Kind, Name = f.Name },
+            });
+        }
+        return list;
+    }
+
+    static Value Rec(string cls, int format, string? name = null) => new() { Kind = Kind.Record, Name = name, Class = cls, Format = format, Items = Fields(Layouts.Of(cls, format, Version)!) };
+    static double D(Value v) => BinaryPrimitives.ReadDoubleLittleEndian(v.Bytes);
+    static void Dbl(Value v, double d) { v.Bytes = new byte[8]; BinaryPrimitives.WriteDoubleLittleEndian(v.Bytes, d); }
+    static ProgramModel Open(byte[] bytes) => ProgramModel.Open(ProgramFile.Read(bytes));
+
+    static void Refused(Action edit, string why, string what)
+    {
+        try { edit(); }
+        catch (InvalidDataException ex) { Check(ex.Message.Contains(why, StringComparison.Ordinal), what + ": " + ex.Message); return; }
+        throw new Exception(what + ": not refused");
+    }
+
+    /// <summary>The shared test model with its COL400 given a concrete record of nine rebar layers, as every concrete
+    /// section ETABS 23.2 writes has, and its material made a concrete.</summary>
+    static ProgramModel Model()
+    {
+        var m = Open(EdbEditsTests.Model());
+        m.Section(2).Field("Materials")!.Items![0].Field("Type")!.Number = 2;
+        var col = m.Section(2).Field("FrameSections")!.Items![0];
+        var concrete = Rec("ConcreteProperties", 6, "Concrete");
+        concrete.Field("Layers")!.Items = Enumerable.Range(0, 9).Select(_ => Rec("S_RebarLayerNew", 2)).ToList();
+        Dbl(concrete.Items![4], 50);
+        concrete.Items[15].Number = 5;
+        col.Items![col.Items.IndexOf(col.Field("Concrete")!)] = concrete;
+        col.Items[57].Number = 1;
+        col.Items[1].Bytes = System.Text.Encoding.UTF8.GetBytes("ImportedName");
+        return Open(m.Write());
+    }
+
+    public static IEnumerable<(string Name, Action Body)> All()
+    {
+        yield return ("EDB edits (series 3): an empty section designer section, as ETABS keeps one made through its table", () =>
+        {
+            var m = Model();
+            var before = m.Section(2).Field("FrameSections")!.Items!.Count;
+            new EdbEdits(m).AddSdSection("SD1", "4000Psi");
+            var back = Open(m.Write());
+            var sections = back.Section(2).Field("FrameSections")!.Items!;
+            Check(sections.Count == before + 1, "one frame section more, after the last");
+            var sd = sections[^1];
+            var f = sd.Items!;
+            Check(f[0].Text == "SD1" && f[1].Text == "" && f[6].Number == 1 && f[8].Number == 13, "SD1, material 1, shape 13 (section designer)");
+            Check(f[3].Text != sections[0].Items![3].Text, "a GUID of its own");
+            Check(D(f[12]) == 900 && D(f[13]) == 600 && D(f[17]) == 600, "the program's 900 x 600 placeholder");
+            Check(D(f[33]) == 540000 && D(f[35]) == 38032000000 && D(f[36]) == 36450000000 && D(f[37]) == 16200000000 && D(f[39]) == 450000, "its area, torsion, inertia and shear areas");
+            Check(D(f[47]) == 259.8076211353316 && D(f[48]) == 173.20508075688772 && D(f[50]) == 0 && D(f[51]) == 0, "radii of gyration, no principal inertia");
+            Check(f[57].Number == 0, "No Check/Design");
+            Check(sd.Field("Polygons")!.Items is null && sd.Field("Rebars")!.Items is null && f[88].Number == 0 && f[90].Number == 0 && f[93].Number == 0, "no outline and no bars");
+            var concrete = sd.Field("Concrete")!;
+            Check(D(concrete.Items![4]) == 60 && concrete.Items[3].Number == 1 && concrete.Items[14].Number == 3 && concrete.Items[15].Number == 3, "the concrete record's defaults");
+            var layers = concrete.Field("Layers")!.Items!;
+            Check(layers.Take(6).All(l => D(l.Items![6]) == 48 && D(l.Items[8]) == 120) && layers.Skip(6).All(l => D(l.Items![6]) == 48 && D(l.Items[8]) == 144), "the rebar layers' 48/120 and 48/144");
+            Check(D(sd.Field("TimeDependent")!.Items![1]) == 1, "notional size 1");
+            Check(sections[0].Field("Concrete")!.Items![15].Number == 5 && sections[0].Items![8].Number == 8, "COL400 untouched");
+            Check(back.Section(2).Field("SDSections")!.Items is null or { Count: 0 }, "the section designer list as it was");
+            Refused(() => new EdbEdits(back).AddSdSection("SD1", "4000Psi"), "a second frame section named SD1", "a name used already");
+            Refused(() => new EdbEdits(back).AddSdSection("SD2", "C99"), "no material C99", "a material the model lacks");
+        });
+
+        yield return ("EDB edits (series 3): a section designer section is refused without a concrete material or a concrete section to copy", () =>
+        {
+            var m = Model();
+            m.Section(2).Field("Materials")!.Items![0].Field("Type")!.Number = 1;
+            Refused(() => new EdbEdits(m).AddSdSection("SD1", "4000Psi"), "which is not a concrete", "a steel material");
+            var plain = Open(EdbEditsTests.Model());
+            plain.Section(2).Field("Materials")!.Items![0].Field("Type")!.Number = 2;
+            Refused(() => new EdbEdits(plain).AddSdSection("SD1", "4000Psi"), "nothing to copy", "no concrete section with its rebar layers");
+        });
+    }
+}
