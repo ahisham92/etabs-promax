@@ -217,7 +217,7 @@ TYSpring@1: b i:Point L(d):Springs i   # x054: joint 1, 21 numbers (1000, 1000, 
 TYCJoint@1: b i:Point i:Constraint   # x055: joints 14 and 15 in constraint 1
 CONSTRAINTARRAY@2: s:Name i:Type i:Axis L(b) x74   # x055: diaphragm D1 about Z
 TYJFLoad@1: b i:Point i:Pattern i:CoordSys L(d):Values b i i s:Guid   # x052: joint 14, DEAD, 10, 0, -20, 0, 0, 5
-TYFCLoad@2: b i i:Frame i i i i i d d d d x7 s:Guid   # x057: frame 31, DEAD, force 20 at 0.5 (relative), gravity
+TYFCLoad@2: b i i:Frame i i i i i i d:RelDist d:Value d x11 s:Guid   # x057: frame 31, DEAD, force 20 at 0.5 (relative), gravity
 TYTLoad@1: b i:Frame i i i d x13   # x059: frame 31, DEAD, temperature 20
 SECTIONCUTARRAY@1: s:Name x88 o:Vector1 o:Vector2 x81   # x062: SCUT1 by group G2, analysis
 # Automatic lateral loads (sap-vars x001 to x007, SAP2000 26.3, 2026-12-04). Every code's record is kept whatever code
