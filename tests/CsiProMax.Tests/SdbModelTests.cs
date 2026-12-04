@@ -114,7 +114,10 @@ static class SdbModelTests
                     (14, new Value { Kind = Kind.Record, Name = "SolutionControl", Class = "SOLUTIONCONTROLARRAY", Format = 5, Items = [Raw(modal)] }))),
             List("Combinations", Rec("COMBOARRAY", 3, 29, null, (0, Txt("1.4D", "Name")), (1, Txt("g-combo", "Guid")), (2, Txt("", "Notes")), (3, Int(0, "Type")),
                 (6, List("Cases", Rec("CLARRAY", 1, 6, null, (1, Int(1, "Case")), (5, Dbl(1.4, "ScaleFactor"))))))),
-            List("MassSources", Rec("S_MassSource", 1, 9, null, (0, Txt("MSSSRC1", "Name")), (8, Byte(1, "IsDefault")))),
+            List("MassSources", Rec("S_MassSource", 1, 9, null, (0, Txt("MSSSRC1", "Name")), (2, Byte(1, "Elements")), (3, Byte(1, "Masses")), (4, Byte(0, "Loads")),
+                    (6, List("LoadPatterns")), (7, List("ScaleFactors")), (8, Byte(0, "IsDefault"))),
+                Rec("S_MassSource", 1, 9, null, (0, Txt("MSSRC1", "Name")), (2, Byte(0, "Elements")), (3, Byte(0, "Masses")), (4, Byte(1, "Loads")),
+                    (6, List("LoadPatterns", Int(1), Int(1))), (7, List("ScaleFactors", Dbl(1), Dbl(0.25))), (8, Byte(1, "IsDefault")))),
             List("FrameDistributedLoads", Rec("TYFDLoad", 1, 17, null, (2, Int(2, "Frame")), (3, Int(1, "LoadPattern")), (6, Int(10, "Direction")), (7, Dbl(0, "RelDistA")), (8, Dbl(1, "RelDistB")),
                 (9, Dbl(2.5, "ValueA")), (10, Dbl(2.5, "ValueB")), (16, Txt("g-load", "Guid")))),
             List("AreaUniformLoads", Rec("TYShULoad", 1, 8, null, (2, Int(1, "Area")), (3, Int(1, "LoadPattern")), (5, Int(10, "Direction")), (6, Dbl(0.5, "Value")))),
@@ -152,7 +155,7 @@ static class SdbModelTests
             Check(Has(t, "AREA SECTION PROPERTIES", ("Section", "SLAB"), ("Material", "S50"), ("Type", "Shell-Thin"), ("Thickness", "0.2"), ("Color", "Yellow"), ("WMod", "1")), "the shell section");
             Check(Has(t, "MATERIAL PROPERTIES 01 - GENERAL", ("Material", "S50"), ("Type", "Steel"), ("SymType", "Isotropic"), ("Color", "Red"), ("Notes", "Added by a test")), "the material");
             Check(Row(t, "MATERIAL PROPERTIES 01 - GENERAL", r => r["Material"] == "S50")?.ContainsKey("GUID") == false, "an empty GUID is not written");
-            Check(Has(t, "MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES", ("Material", "S50"), ("E1", "20000000"), ("G12", "7700000"), ("U12", "0.3")), "its mechanical properties");
+            Check(Has(t, "MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES", ("Material", "S50"), ("E1", "20000000"), ("G12", "7692307.692307692"), ("U12", "0.3")), "its mechanical properties, G from E and U as the export shows it");
             Check(Has(t, "MATERIAL PROPERTIES 03A - STEEL DATA", ("Material", "S50"), ("Fy", "35153.5"), ("SSCurveOpt", "Simple"), ("SSHysType", "Kinematic"), ("SHard", "0.015")), "its steel data");
             Check(Has(t, "MATERIAL PROPERTIES 03J - COUPLED NONLINEAR VON MISES DATA", ("Material", "S50"), ("YieldStress", "38668.8")), "its von Mises yield stress");
             Check(Has(t, "MATERIAL PROPERTIES 09 - ACCEPTANCE CRITERIA", ("Material", "S50"), ("IOComp", "-0.005"))
@@ -172,6 +175,10 @@ static class SdbModelTests
                 && Has(t, "GROUPS 2 - ASSIGNMENTS", ("GroupName", "Frames"), ("ObjectType", "Frame"), ("ObjectLabel", "B1")), "a group's joints and frames");
             Check(Has(t, "PREFERENCES - DIMENSIONAL", ("MergeTol", "0.001"), ("FineGrid", "0.25"), ("Nudge", "0.5"), ("MinFont", "5"), ("TextFileLen", "240")), "the dimensions record by place");
             Check(Has(t, "GRID LINES", ("CoordSys", "GLOBAL"), ("AxisDir", "X"), ("GridID", "A"), ("LineColor", "Gray8Dark")), "a grid line");
+            Check(Has(t, "MASS SOURCE", ("MassSource", "MSSSRC1"), ("Elements", "Yes"), ("Masses", "Yes"), ("Loads", "No"), ("IsDefault", "No"))
+                && Row(t, "MASS SOURCE", r => r["MassSource"] == "MSSSRC1")?.ContainsKey("LoadPat") == false, "a mass source from elements and masses");
+            Check(Has(t, "MASS SOURCE", ("MassSource", "MSSRC1"), ("Loads", "Yes"), ("IsDefault", "Yes"), ("LoadPat", "DEAD"), ("Multiplier", "1"))
+                && t["MASS SOURCE"].Count(r => r["MassSource"] == "MSSRC1") == 2 && Has(t, "MASS SOURCE", ("MassSource", "MSSRC1"), ("Multiplier", "0.25")), "a mass source from loads, each pattern on its own row");
         });
 
         yield return ("an .sdb code no export has shown is left out with a note, never guessed", () =>

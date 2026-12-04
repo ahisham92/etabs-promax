@@ -97,7 +97,7 @@ S_SSIControlParameters@1: x45
 S_WaveFieldParameters@1: x45 L(o):CompositionRatios
 S_WaveCompositionRatio@1: d*6
 S_SSIFrequencyResponseInterpolation@1: x48
-S_MassSource@1: s:Name b b b b i:NumLoads L(i):LoadPatterns L(d):ScaleFactors b:IsDefault   # a mass source from loads lists its patterns and factors (SAP2000 26 sample)
+S_MassSource@1: s:Name b b:Elements b:Masses b:Loads i:NumLoads L(i):LoadPatterns L(d):ScaleFactors b:IsDefault   # a mass source from loads lists its patterns and factors (SAP2000 26 sample)
 COMBOARRAY@4: s:Name s:Guid s:Notes i:Type b i:NumCases L(o):Cases b i*15 x3 i x9 i x2 i x8   # SAP2000 26: eight more bytes
 COMBOARRAY@3: s:Name s:Guid s:Notes i:Type b i:NumCases L(o):Cases b i*15 x3 i x9 i x2 i
 CLARRAY@1: i i:Case i i i d:ScaleFactor

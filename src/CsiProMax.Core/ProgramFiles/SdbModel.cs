@@ -50,7 +50,6 @@ public static class SdbModel
         ["AREA LOADS - UNIFORM"] = ["CoordSys"],
         ["LOAD CASE DEFINITIONS"] = ["InitialCond", "DesTypeOpt", "DesignType", "DesActOpt", "DesignAct", "AutoType", "RunCase"],
         ["COMBINATION DEFINITIONS"] = ["AutoDesign", "SteelDesign", "ConcDesign", "AlumDesign", "ColdDesign"],
-        ["MASS SOURCE"] = ["Elements", "Masses", "Loads"],
         ["MATERIAL PROPERTIES 01 - GENERAL"] = ["GUID (SAP2000 24 leaves it empty)"],
         ["MATERIAL PROPERTIES 03A - STEEL DATA"] = ["CoupModType"],
         ["MATERIAL PROPERTIES 03B - CONCRETE DATA"] = ["FAngle", "DAngle", "CoupModType"],
@@ -88,10 +87,10 @@ public static class SdbModel
     {
         if (!file.Program.Equals("SAP2000", StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException($"This is a {file.Program} file, not a SAP2000 one.");
-        // SAP2000 files up to 24 have no section table: the model data after the three header texts (51 bytes) is
-        // one section. A file with a section table (SAP2000 25 and later) is not learnt yet.
+        // SAP2000 files up to 26 have no section table: the model data after the three header texts (51 bytes) is
+        // one section. A file with a section table is not learnt yet.
         if (file.Sections is not null)
-            throw new InvalidDataException($"A SAP2000 file with a section table (format {file.Version2}) is not read yet; files saved by SAP2000 up to 24 are.");
+            throw new InvalidDataException($"A SAP2000 file with a section table (format {file.Version2}) is not read yet; files saved by SAP2000 up to 26 are.");
         var reader = new RecordReader(file.Data, RecordLayouts.Shipped(file.Program), RecordCoverage.FormatVersion(file));
         return S2k(reader.ReadSection(1, 51, file.Data.Length), file.Program, file.Version);
     }
@@ -262,11 +261,12 @@ public static class SdbModel
                     for (var g = 0; g < guides.Count; g++)
                     {
                         var guide = guides[g];
+                        if (guide.Class is null) continue; // a model with no grid lines keeps one empty place in each list (SAP2000 26 sample), and its export has no row for it
                         var at = $"{from}.{list}[{g}]";
                         var r = Row("GRID LINES");
                         Add(r, "CoordSys", name, from + ".Name");
                         Add(r, "AxisDir", axis, from + "." + list);
-                        Add(r, "GridID", guide.Field("GridID")!.Text, at + ".GridID");
+                        if (guide.Field("GridID")!.Text is { Length: > 0 } id) Add(r, "GridID", id, at + ".GridID"); // a grid line with no label has no GridID in the export (SAP2000 26 sample)
                         Add(r, "XRYZCoord", N(guide.Field("Coordinate")!.Double), at + ".Coordinate");
                         Add(r, "LineColor", Color("Grid line", guide.Field("Color")!.Number), at + ".Color");
                     }
@@ -289,7 +289,7 @@ public static class SdbModel
                 var row = Row("MATERIAL PROPERTIES 01 - GENERAL");
                 Add(row, "Material", name, from + ".Name");
                 Add(row, "Type", typeWord, from + ".Type");
-                Add(row, "Grade", m.Field("Grade")!.Text, from + ".Grade");
+                if (m.Field("Grade")!.Text is { Length: > 0 } grade) Add(row, "Grade", grade, from + ".Grade"); // no Grade in the export when it is empty
                 Add(row, "SymType", Word($"Material {name} symmetry", sym, (0, "Isotropic"), (3, "Uniaxial")), from + ".SymType");
                 Add(row, "TempDepend", Yes(m.Field("TempDepend")!.Number), from + ".TempDepend");
                 Add(row, "Color", Color($"Material {name}", m.Field("Color")!.Number), from + ".Color");
@@ -308,7 +308,11 @@ public static class SdbModel
                 Add(mech, "E1", N(List(t, "E")[0].Double), at + ".E[0]");
                 if (sym == 0)
                 {
-                    Add(mech, "G12", N(List(t, "G")[0].Double), at + ".G[0]");
+                    // An isotropic material's shear modulus is shown from E and U, not the one kept in the file: a
+                    // material whose E was changed keeps its old G there (C40 on the SAP2000 26.3 sample, 2026-12-04).
+                    var e = List(t, "E")[0].Double;
+                    var u = List(t, "U")[0].Double;
+                    Add(mech, "G12", N(e / (2 * (1 + u))), $"{at}.E[0] / (2 (1 + {at}.U[0]))");
                     Add(mech, "U12", N(List(t, "U")[0].Double), at + ".U[0]");
                 }
                 Add(mech, "A1", N(List(t, "A")[0].Double), at + ".A[0]");
@@ -664,7 +668,7 @@ public static class SdbModel
                 var type = c.Field("Type")!.Number;
                 var row = Row("LOAD CASE DEFINITIONS");
                 Add(row, "Case", name, from + ".Name");
-                Add(row, "Type", Word($"Load case {name} type", type, (1, "LinStatic"), (3, "LinModal")), from + ".Type");
+                Add(row, "Type", Word($"Load case {name} type", type, (1, "LinStatic"), (2, "NonStatic"), (3, "LinModal")), from + ".Type");
                 Add(row, "GUID", c.Field("Guid")!.Text, from + ".Guid");
                 if (c.Field("Notes")!.Text is { Length: > 0 } note) Add(row, "Notes", note, from + ".Notes");
                 if (type == 3 && c.Field("SolutionControl") is { Items: [{ Kind: Kind.Raw } control] } && control.Bytes.Length >= 20)
@@ -676,7 +680,7 @@ public static class SdbModel
                     Add(m, "MaxNumModes", BitConverter.ToInt32(control.Bytes, 0).ToString(CultureInfo.InvariantCulture), from + ".SolutionControl.0 bytes 0-3");
                     Add(m, "EigenTol", N(BitConverter.ToDouble(control.Bytes, 12)), from + ".SolutionControl.0 bytes 12-19");
                 }
-                if (type != 1) continue;
+                if (type is not (1 or 2)) continue; // a nonlinear static case lists its loads in the same table (SAP2000 26.3 export)
                 var loads = List(c, "Loads");
                 for (var k = 0; k < loads.Count; k++)
                 {
@@ -725,9 +729,23 @@ public static class SdbModel
             var all = List(model, "MassSources");
             for (var i = 0; i < all.Count; i++)
             {
+                var from = $"MassSources[{i}]";
+                var name = all[i].Field("Name")!.Text;
                 var row = Row("MASS SOURCE");
-                Add(row, "MassSource", all[i].Field("Name")!.Text, $"MassSources[{i}].Name");
-                Add(row, "IsDefault", Yes(all[i].Field("IsDefault")!.Number), $"MassSources[{i}].IsDefault");
+                Add(row, "MassSource", name, from + ".Name");
+                foreach (var f in new[] { "Elements", "Masses", "Loads" }) Add(row, f, Yes(all[i].Field(f)!.Number), $"{from}.{f}");
+                Add(row, "IsDefault", Yes(all[i].Field("IsDefault")!.Number), from + ".IsDefault");
+                // A mass source from loads: the first pattern on the same row, each other one on a row of its own with the
+                // name (SAP2000 26.3 export, Ahmed 2026-12-04).
+                var loads = List(all[i], "LoadPatterns");
+                var factors = List(all[i], "ScaleFactors");
+                for (var k = 0; k < loads.Count; k++)
+                {
+                    var r = k == 0 ? row : Row("MASS SOURCE");
+                    if (k > 0) Add(r, "MassSource", name, from + ".Name");
+                    Add(r, "LoadPat", Name(patterns, loads[k].Number, $"Mass source {name}'s pattern"), $"{from}.LoadPatterns[{k}] -> LoadPatterns");
+                    Add(r, "Multiplier", N(factors[k].Double), $"{from}.ScaleFactors[{k}]");
+                }
             }
         }
 
