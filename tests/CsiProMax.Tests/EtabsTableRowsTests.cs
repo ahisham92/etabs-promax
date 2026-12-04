@@ -130,7 +130,7 @@ static class EtabsTableRowsTests
                 var hidden = table.Equals("Load Pattern Definitions", StringComparison.OrdinalIgnoreCase) && theirs.Count < m.LoadPatterns.Count(p => !p.Name.StartsWith('~'));
                 var idKey = rows[0].ContainsKey("UniqueName") ? "UniqueName" : rows[0].ContainsKey("Name") ? "Name" : "Material";
                 // Load rows are one per object and pattern.
-                string Id(Dictionary<string, string> r) => r.GetValueOrDefault(idKey, "") + (r.TryGetValue("LoadPattern", out var lp) ? "|" + lp : "");
+                string Id(Dictionary<string, string> r) => r.GetValueOrDefault(idKey, "") + (r.TryGetValue("LoadPattern", out var lp) ? "|" + lp : "") + (r.TryGetValue("LoadName", out var ln) ? "|" + ln : "");
                 var byId = theirs.GroupBy(Id, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
                 var same = 0;
                 foreach (var r in rows)

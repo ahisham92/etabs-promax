@@ -14,6 +14,8 @@ const string Help = """
                                  sections and the kinds of record in it, with each kind's format number.
       cpm file-repack <in> <out> Read a program's own model file and write it again, nothing changed (proves the reader
                                  keeps every byte of the model; the program opens the copy as the original).
+      cpm file-check <file>      Read every section of a program's own model file by the record layouts CSI ProMax knows,
+                                 write each back and say whether it is the same bytes, or which record is not known yet.
       cpm check <file>           Completeness and connectivity checks. Exit code 1 when there are errors.
       cpm quantities <file>      Lengths, areas and concrete volumes by section.
       cpm instabilities <file> [--program etabs|sap2000|safe]
@@ -74,6 +76,19 @@ try
             Console.WriteLine($"{kinds.Count} kinds of record:");
             foreach (var k in kinds) Console.WriteLine($"  {k.Class,-48} format {k.Format,3}  x{k.Count:N0}");
             return 0;
+        }
+        case "file-check":
+        {
+            var path = Positional(1, "the program's model file to check");
+            var file = CsiProMax.ProgramFiles.ProgramFile.Read(path);
+            var layouts = CsiProMax.ProgramFiles.RecordLayouts.Shipped(file.Program);
+            var results = CsiProMax.ProgramFiles.RecordCoverage.Check(file, layouts);
+            Console.WriteLine($"{file.Program} {file.Version} {file.Version2}: {layouts.Count} record layouts known.");
+            foreach (var r in results)
+                Console.WriteLine($"  section {r.Section,2}  {r.Length,12:N0} bytes  {(r.Same ? "read and written back the same" : r.Read ? "read, but written back DIFFERENT" : "not read: " + r.Stopped)}");
+            var done = results.Count(r => r.Same);
+            Console.WriteLine($"{done} of {results.Count} sections read whole and written back byte for byte.");
+            return done == results.Count ? 0 : 1;
         }
         case "file-repack":
         {

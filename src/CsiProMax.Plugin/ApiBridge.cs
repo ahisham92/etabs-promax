@@ -128,7 +128,11 @@ public static class ApiBridge
         var ns = api.GetName().Name;
         var helper = Activator.CreateInstance(api.GetType(ns + ".Helper", true)!);
         var helperType = api.GetType(ns + ".cHelper", true)!;
-        if (mode == "start") return helperType.GetMethod("CreateObjectProgID")!.Invoke(helper, new object[] { progId });
+        // A program file (a version the Engine's Run chose) starts that version; a ProgID the one registered last.
+        if (mode == "start")
+            return progId.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+                ? helperType.GetMethod("CreateObject", new[] { typeof(string) })!.Invoke(helper, new object[] { progId })
+                : helperType.GetMethod("CreateObjectProgID")!.Invoke(helper, new object[] { progId });
         var byProcess = pid > 0 ? helperType.GetMethod("GetObjectProcess") : null;
         var found = byProcess?.Invoke(helper, new object[] { progId, pid });
         // Older APIs have no GetObjectProcess, and some answer nothing for a window that was not started through the

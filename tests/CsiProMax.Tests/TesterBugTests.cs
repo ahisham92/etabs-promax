@@ -1365,6 +1365,21 @@ static class TesterBugTests
             Check(etabsChange.Count > 0 && etabsChange.Keys.All(k => k.StartsWith("Material Properties", StringComparison.OrdinalIgnoreCase)), "a new material in ETABS changes other tables: " + string.Join(", ", etabsChange.Keys));
             Check(etabsChange.Values.SelectMany(c => c).All(c => c.Before is null && c.After!["Material"] == "C50"), "a new material in ETABS changes a row the engineer had");
 
+            // All of an ETABS change goes in, or none of it: what ETABS's table rows do not carry is named and nothing goes in
+            // (on Ahmed's real A36-Part4 and P0155 .e2k, 2026-12-04: a new material is carried whole; a new load pattern's
+            // load case, a group, a release and a moved column are not yet, and are refused before anything is saved).
+            var e0 = "$ MATERIAL PROPERTIES\n  MATERIAL \"C30\"  TYPE \"Concrete\"  WEIGHTPERVOLUME 25\n  MATERIAL \"C30\"  FC 30000\n$ LOAD PATTERNS\n  LOADPATTERN \"DL\"  TYPE  \"Dead\"  SELFWEIGHT  1\n";
+            Equal(0, CsiProMax.CsiTables.EtabsTableCover.Uncarried(e0, e0.Replace("FC 30000", "FC 40000"), null).Count, "a changed concrete strength is not carried");
+            Equal(0, CsiProMax.CsiTables.EtabsTableCover.Uncarried(e0, e0 + "  MATERIAL \"C50\"  TYPE \"Concrete\"  WEIGHTPERVOLUME 25\n  MATERIAL \"C50\"  FC 50000\n", null).Count, "a new material is not carried");
+            var group = CsiProMax.CsiTables.EtabsTableCover.Uncarried(e0, e0 + "$ GROUPS\n  GROUP \"G1\"\n", null);
+            Check(group.Count == 1 && group[0].Contains("GROUPS", StringComparison.OrdinalIgnoreCase), "a new group (not carried) goes in half: " + string.Join("; ", group));
+            var steel = CsiProMax.CsiTables.EtabsTableCover.Uncarried(e0, e0.Replace("FC 30000", "FC 30000  STRAINATFC 0.002"), null);
+            Check(steel.Any(w => w.Contains("STRAINATFC", StringComparison.Ordinal)), "a material keyword the rows do not write goes unnoticed");
+            var assign = "$ LINE ASSIGNS\n  LINEASSIGN  \"B1\"  \"L1\"  SECTION \"B300\"\n";
+            Check(CsiProMax.CsiTables.EtabsTableCover.Uncarried(assign, assign.Replace("B300", "B400"), null).Any(w => w.Contains("not found in the open model", StringComparison.Ordinal)), "a frame ETABS's tables cannot name is changed anyway");
+            var source2 = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Assistant", "Tools", "LiveBridge.cs"));
+            Check(source2.IndexOf("EtabsTableCover.Uncarried", StringComparison.Ordinal) is var u and > 0 && u < source2.IndexOf("return With(answer, PutChange(live, open, before, after));", StringComparison.Ordinal), "ETABS's change is put in before what it cannot carry is checked");
+
             // No second program and no import of a text file: the change goes into the window that is open.
             var source = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Assistant", "Tools", "LiveBridge.cs"));
             Check(!source.Contains("ScratchProgram", StringComparison.Ordinal) && !source.Contains("OpenFile(", StringComparison.Ordinal), "the link opens a second program window or imports a text file (Ahmed 2026-12-04: no extra licence, no loss)");
@@ -1667,6 +1682,70 @@ static class TesterBugTests
             finally
             {
                 ReferenceData.Items.Clear(); ReferenceData.Items.AddRange(items);
+                Directory.Delete(root, true);
+            }
+        });
+
+        // Ahmed 2026-12-04: each colleague's run brings the program's own model file of each installed version, with
+        // its text and tables exports, for CSI ProMax's own .EDB/.SDB/.FDB reader and writer.
+        yield return ("field test: the program's own model file of the scratch model is kept per program version, read by our reader, and zipped first", () =>
+        {
+            var root = Path.Combine(Path.GetTempPath(), "cpm-samples-" + Guid.NewGuid().ToString("N"));
+            var work = Path.Combine(root, "work");
+            Directory.CreateDirectory(work);
+            var types = ProgramFileSamples.FileTypes;
+            try
+            {
+                Equal("SAP2000-26.0.0", Path.GetFileName(ProgramFileSamples.FolderFor(work, CsiProgram.Sap2000, "26.0.0")), "the folder of a version");
+                Equal(Path.Combine(work, "program-files"), Path.GetDirectoryName(ProgramFileSamples.FolderFor(work, CsiProgram.Safe, "22.0.0")), "the folder of the samples");
+                Equal("SAFE-22.1.0 build 7_x", Path.GetFileName(ProgramFileSamples.FolderFor(work, CsiProgram.Safe, " 22.1.0 build 7/x ")), "a version with a slash");
+                Equal("SAFE-unknown version", Path.GetFileName(ProgramFileSamples.FolderFor(work, CsiProgram.Safe, "")), "no version");
+
+                ProgramFileSamples.FileTypes = _ => [("TextFile", 1), ("DBTablesText", 2), ("DBTablesAccess", 3), ("DBTablesExcel", 4)];
+                var api = new SampleApi();
+                var link = new SafeMemory(new MemoryEtabs(), api, CsiProgram.Safe);
+                var model = Path.Combine(work, "cpm-field-test-ab12.fdb");
+                var gather = new ReferenceData.Gather(CsiProgram.Safe, link, Path.Combine(work, ReferenceData.FolderName, "SAFE"), model);
+                Equal(work, gather.WorkFolder, "the work folder of an item");
+                var line = ProgramFileSamples.Gather(gather);
+                var folder = Path.Combine(work, "program-files", "SAFE-22.0.0");
+                Check(api.Saved.SequenceEqual([model]), "only the scratch model is saved, under its own name: " + string.Join(", ", api.Saved));
+                foreach (var name in new[] { "cpm-field-test-ab12.fdb", "cpm-field-test-ab12.$fk", "cpm-field-test-ab12.f2k", "cpm-field-test-ab12 tables.txt", "about.md" })
+                    Check(File.Exists(Path.Combine(folder, name)), name + " is not kept: " + line);
+                Check(!api.Exported.Contains(3) && !api.Exported.Contains(4) && api.Exported.Contains(1) && api.Exported.Contains(2), "an Access or Excel export, or no text and tables export: " + string.Join(", ", api.Exported));
+                Check(line.Contains("SAFE 22.0.0") && line.Contains("header \"SAFE\" / \"22.01\" / \"22.0.0\"") && line.Contains("the same model data"), "the line does not name the version and the header: " + line);
+                Check(line.Contains("none opened yet"), "the place for converted files is not said: " + line);
+                Check(File.ReadAllText(Path.Combine(work, "program-files", ProgramFileSamples.ListName)).Contains("SAFE 22.0.0"), "the list of versions");
+
+                // A file our reader does not know is a needed thing, said in the line, never a throw.
+                api.Broken = true;
+                var sap = new ReferenceData.Gather(CsiProgram.Sap2000, new SafeMemory(new MemoryEtabs(), api, CsiProgram.Sap2000), Path.Combine(work, ReferenceData.FolderName, "SAP2000"), Path.Combine(work, "cpm-field-test-cd34.sdb"));
+                var refused = ProgramFileSamples.Gather(sap);
+                Check(refused.Contains("reader refused it") && File.Exists(Path.Combine(work, "program-files", "SAP2000-22.0.0", "cpm-field-test-cd34.sdb")), "a file the reader refuses: " + refused);
+
+                // Never a model that is not the test's own.
+                var saves = api.Saved.Count;
+                var engineer = ProgramFileSamples.Gather(new ReferenceData.Gather(CsiProgram.Safe, link, Path.Combine(work, ReferenceData.FolderName, "SAFE"), Path.Combine(root, "Tower B.fdb")));
+                Check(engineer.StartsWith("not saved", StringComparison.Ordinal) && api.Saved.Count == saves, "another model was saved: " + engineer);
+
+                // The zip takes the samples, before anything else of the work folder.
+                File.WriteAllText(Path.Combine(work, "a first file.md"), "x");
+                var zip = FieldTest.Pack(Path.Combine(root, "Field test SAFE 2026-12-04 1000.md"), "# report", work);
+                using (var sent = System.IO.Compression.ZipFile.OpenRead(zip!))
+                {
+                    var files = sent.Entries.Select(x => x.FullName).Where(n => n.StartsWith("files/", StringComparison.Ordinal)).ToList();
+                    Check(files.Contains("files/program-files/SAFE-22.0.0/cpm-field-test-ab12.fdb") && files.Contains("files/program-files/SAFE-22.0.0/cpm-field-test-ab12.f2k") && files.Contains("files/program-files/versions.md"), "the samples are not in the zip: " + string.Join(", ", files));
+                    Check(files.TakeWhile(n => n.StartsWith("files/program-files/", StringComparison.Ordinal)).Count() == files.Count(n => n.StartsWith("files/program-files/", StringComparison.Ordinal)), "the samples are not zipped first: " + string.Join(", ", files));
+                }
+
+                // The full test gathers them for each program, right after the program's own text copy.
+                var items = ReferenceData.Items.Select(i => i.Name).ToList();
+                var at = ReferenceData.Items.FindIndex(i => i.Run == ProgramFileSamples.Gather);
+                Check(at > 0 && items[at - 1] == "the program's own text copy of the scratch model" && ReferenceData.Items[at].For is null, "the samples are not gathered after the text copy, for every program");
+            }
+            finally
+            {
+                ProgramFileSamples.FileTypes = types;
                 Directory.Delete(root, true);
             }
         });
@@ -2364,5 +2443,37 @@ sealed class Served(Func<string, byte[]?> files) : HttpMessageHandler
     {
         var bytes = files(request.RequestUri!.ToString());
         return Task.FromResult(bytes is null ? new HttpResponseMessage(System.Net.HttpStatusCode.NotFound) : new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) });
+    }
+}
+
+/// <summary>The two file calls of a program's API the program-file samples make: Save writes a small model file in the
+/// layout the programs write (and the text copy beside it), ExportFile writes a text file; both are noted.</summary>
+public sealed class SampleApi
+{
+    public List<string> Saved { get; } = [];
+    public List<int> Exported { get; } = [];
+    public bool Broken { get; set; }
+    public FileCalls File => new(this);
+
+    public sealed class FileCalls(SampleApi owner)
+    {
+        public int Save(string path)
+        {
+            owner.Saved.Add(path);
+            if (owner.Broken) { System.IO.File.WriteAllBytes(path, System.Text.Encoding.ASCII.GetBytes("not a model file at all, only some text that is long enough")); return 0; }
+            var data = new MemoryStream();
+            foreach (var t in new[] { "SAFE", "22.01", "22.0.0" }) { data.WriteByte(16); data.Write(System.Text.Encoding.ASCII.GetBytes(t.PadRight(16))); }
+            data.Write([1, 2, 3, 4, 5]);
+            new CsiProMax.ProgramFiles.ProgramFile { Program = "SAFE", Version = "22.01", Version2 = "22.0.0", Data = data.ToArray() }.Write(path);
+            System.IO.File.WriteAllText(Path.ChangeExtension(path, ".$fk"), "TABLE: \"PROGRAM CONTROL\"");
+            return 0;
+        }
+
+        public int ExportFile(string path, int type)
+        {
+            owner.Exported.Add(type);
+            System.IO.File.WriteAllText(path, "TABLE: \"PROGRAM CONTROL\" type " + type);
+            return 0;
+        }
     }
 }
