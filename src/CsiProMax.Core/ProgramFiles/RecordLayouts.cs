@@ -56,9 +56,21 @@ public sealed class RecordLayouts
     static string VersionText(int version) => (version / 100).ToString(CultureInfo.InvariantCulture) + "." + (version % 100).ToString("00", CultureInfo.InvariantCulture);
     public int Count => layouts.Count;
 
-    public static RecordLayouts Parse(string text)
+    public static RecordLayouts Parse(string text) => Parse(text, null);
+
+    /// <summary>The lines of <paramref name="text"/> over those of <paramref name="under"/>: a line of the same class
+    /// and format replaces the one below it, so a program built on another's records only names what it writes
+    /// differently (SAFE over ETABS).</summary>
+    public static RecordLayouts Parse(string text, string? under)
     {
         var result = new RecordLayouts();
+        if (under is not null)
+        {
+            var below = Parse(under);
+            foreach (var (key, fields) in below.layouts) result.layouts[key] = fields;
+            foreach (var (key, fields) in below.sections) result.sections[key] = fields;
+        }
+        var own = new HashSet<(string, int)>();
         var number = 0;
         foreach (var raw in text.Split('\n'))
         {
@@ -72,8 +84,9 @@ public sealed class RecordLayouts
             List<Field> fields;
             try { fields = Fields(head.Groups[3].Value); }
             catch (FormatException ex) { throw new FormatException($"Layout line {number} ({cls}@{format}): {ex.Message}"); }
+            if (!own.Add((cls, format))) throw new FormatException($"Layout line {number}: {cls}@{format} is given twice.");
             if (cls == "Section") result.sections[format] = fields;
-            else if (!result.layouts.TryAdd((cls, format), fields)) throw new FormatException($"Layout line {number}: {cls}@{format} is given twice.");
+            else result.layouts[(cls, format)] = fields;
         }
         foreach (var (key, fields) in result.layouts.Concat(result.sections.Select(kv => new KeyValuePair<(string, int), IReadOnlyList<Field>>(("Section", kv.Key), kv.Value))))
             foreach (var block in Named(fields))
@@ -192,14 +205,18 @@ public sealed class RecordLayouts
     /// <summary>The layouts that come with CSI ProMax, learnt from ETABS, SAP2000 and SAFE files.</summary>
     public static RecordLayouts Shipped(string program)
     {
-        // SAFE 20 and newer are built on the same platform as the newer ETABS, so a .fdb is read by the ETABS layouts
-        // until a real SAFE file has been checked (Ahmed 2026-12-04: "etabs sap and safe are almost the same"). Not
-        // proven on a SAFE file yet: a record those layouts do not know still stops the read with its name.
-        if (program.StartsWith("SAFE", StringComparison.OrdinalIgnoreCase)) program = "etabs"; // ETABS itself
-        var name = "layouts-" + program.ToLowerInvariant() + ".txt";
-        using var stream = typeof(RecordLayouts).Assembly.GetManifestResourceStream(name)
-            ?? throw new InvalidDataException($"No record layouts come with CSI ProMax for {program} files yet.");
-        using var reader = new StreamReader(stream, Encoding.UTF8);
-        return Parse(reader.ReadToEnd());
+        // SAFE 20 and newer are built on the same platform as the newer ETABS (Ahmed 2026-12-04: "etabs sap and safe
+        // are almost the same"), so a .fdb is read by the ETABS layouts with SAFE's own lines over them: the records
+        // SAFE 23 writes differently, learnt from the SAFE 23.01 files on his PC (pc-captures/safe-samples).
+        if (program.StartsWith("SAFE", StringComparison.OrdinalIgnoreCase)) return Parse(Text("safe"), Text("etabs")); // ETABS itself
+        return Parse(Text(program.ToLowerInvariant()));
+
+        string Text(string name)
+        {
+            using var stream = typeof(RecordLayouts).Assembly.GetManifestResourceStream("layouts-" + name + ".txt")
+                ?? throw new InvalidDataException($"No record layouts come with CSI ProMax for {program} files yet.");
+            using var reader = new StreamReader(stream, Encoding.UTF8);
+            return reader.ReadToEnd();
+        }
     }
 }
