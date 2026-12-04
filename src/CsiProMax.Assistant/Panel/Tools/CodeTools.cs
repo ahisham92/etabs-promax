@@ -176,9 +176,10 @@ public sealed class RunETABSCodeTool : ETABSCodeToolBase
 {
     public override string Name => "run_etabs_code";
     public override string Description =>
-        $"Run C# that changes the model through {Csi.Name}'s API, for anything the other tools can't do (grids, stories, " +
-        "materials, section properties, releases, diaphragms, mass source, load cases, response spectrum and wind " +
-        $"definitions, design settings, bulk edits...). {Csi.Name} has no undo for it: the user sees the code before it runs, " +
+        $"Run C# that changes the model through {Csi.Name}'s API, only for what no other tool can do: look first for a " +
+        "ready tool (set_stories, add_material, add_frame_section, add_area_section, set_releases, assign_diaphragm, " +
+        "set_mass_source, add_seismic_load, add_wind_load, add_response_spectrum, define_function, edit_table for any " +
+        $"editable table...). {Csi.Name} has no undo for it: the user sees the code before it runs, " +
         "and what it changed before a failure stays. A locked model (after analysis) must be unlocked first." + CodeGuidance;
     public override bool ModifiesModel => true;
 

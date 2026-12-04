@@ -478,7 +478,7 @@ internal static class ClaudeCli
     }
 
     /// <summary>CSI ProMax's agent instructions (also sent by the MCP server) plus what is special about the pane.</summary>
-    private static string Prompt(bool coordinator) => CsiProMax.Agent.SystemPrompt.Build(AgentSettings.Load().FirmStandards) + $"""
+    private static string Prompt(bool coordinator) => CsiProMax.Agent.SystemPrompt.Build(AgentSettings.Load().FirmStandards, AgentSettings.Load().RunAfterChanges) + $"""
 
 
         You are chatting in the CSI ProMax window beside {Csi.Name}. The person is a structural engineer.
@@ -657,7 +657,7 @@ internal static class ClaudeCli
         """;
 
     /// <summary>A parallel job's instructions: CSI ProMax's agent instructions plus what is special about a job.</summary>
-    private static string JobPrompt() => CsiProMax.Agent.SystemPrompt.Build(AgentSettings.Load().FirmStandards) + $"""
+    private static string JobPrompt() => CsiProMax.Agent.SystemPrompt.Build(AgentSettings.Load().FirmStandards, AgentSettings.Load().RunAfterChanges) + $"""
 
 
         You are one job of the CSI ProMax chat beside {Csi.Name}: the main chat gave you one task, and you work on it

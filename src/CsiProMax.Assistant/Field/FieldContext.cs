@@ -171,7 +171,17 @@ public sealed class FieldContext(CsiProgram program, string folder, ICsiLink lin
     public const string NoPackWhy = "left out of this rerun of what failed (--no-pack): the review pack is tested again in the full run";
 
     /// <summary>A review pack step left out of a rerun of what failed (<see cref="NoPack"/>); never in a full run.</summary>
-    public void LeftOutOfRerun(string name) => Skip(name, NoPackWhy);
+    public void LeftOutOfRerun(string name) => Skip(name, LeftOutWhy);
+
+    /// <summary>The modelling-only test (FieldTest.Options.Modelling): the pack, the Viewer and CSI ProMax's own features
+    /// are left out, and <see cref="NoPack"/> is set with it.</summary>
+    public bool Modelling { get; init; }
+
+    /// <summary>What a step left out of this run says: the modelling-only test, or a rerun without the pack.</summary>
+    public string LeftOutWhy => Modelling ? ModellingWhy : NoPackWhy;
+
+    /// <summary>What a step the modelling-only test leaves out says (Ahmed 2026-12-04).</summary>
+    public const string ModellingWhy = "left out of the modelling-only test (--modelling): the full test covers it";
 
     /// <summary>Runs <see cref="WhileAnalysed"/> if it has not run yet.</summary>
     public void WithResults()

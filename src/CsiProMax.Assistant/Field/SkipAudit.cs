@@ -10,7 +10,7 @@ namespace CsiProMax.Assistant;
 /// </summary>
 internal static class SkipAudit
 {
-    public enum Why { ProgramNotHere, Licence, NotWindows, PcSetUpWithoutIt, NeedsAPerson, ProgramCannot, YourOwnModel, WindowWentAway, NoWindowInThisRun, LeftOutOfRerun, Unjustified }
+    public enum Why { ProgramNotHere, Licence, NotWindows, PcSetUpWithoutIt, NeedsAPerson, ProgramCannot, YourOwnModel, WindowWentAway, NoWindowInThisRun, LeftOutOfRerun, ModellingOnly, Unjustified }
 
     /// <summary>The reasons that hold, by a part of their text, each with its kind. A new reason is added here or it fails.</summary>
     internal static readonly (string Part, Why Kind)[] Known =
@@ -43,6 +43,8 @@ internal static class SkipAudit
         ("this run has no CSI ProMax window", Why.NoWindowInThisRun),
         // Ahmed 2026-11-27: reruns of what failed leave the slow review pack out (--no-pack); the full run tests it.
         ("left out of this rerun of what failed (--no-pack)", Why.LeftOutOfRerun),
+        // Ahmed 2026-12-04: the modelling-only test (--modelling) leaves out what is not modelling; the full test tests it.
+        ("left out of the modelling-only test (--modelling)", Why.ModellingOnly),
     ];
 
     /// <summary>The kind of a "not tested" reason; <see cref="Why.Unjustified"/> when it is none of the reasons that hold.</summary>
@@ -67,7 +69,7 @@ internal static class SkipAudit
     /// dialog or a printer, that the program's API cannot do, is not
     /// left out: it is tested another way, and until it is, it fails.
     /// </summary>
-    public static bool Allowed(Why kind) => kind is Why.ProgramNotHere or Why.Licence or Why.NotWindows or Why.PcSetUpWithoutIt or Why.YourOwnModel or Why.WindowWentAway or Why.NoWindowInThisRun or Why.LeftOutOfRerun;
+    public static bool Allowed(Why kind) => kind is Why.ProgramNotHere or Why.Licence or Why.NotWindows or Why.PcSetUpWithoutIt or Why.YourOwnModel or Why.WindowWentAway or Why.NoWindowInThisRun or Why.LeftOutOfRerun or Why.ModellingOnly;
 
     private const string FailureLead = "not tested, and that is not allowed here (";
 
@@ -89,6 +91,7 @@ internal static class SkipAudit
         Why.WindowWentAway => "the program's window went away (tried again in the next run)",
         Why.NoWindowInThisRun => "this run has no CSI ProMax window (Help > Field test in the window covers it)",
         Why.LeftOutOfRerun => "left out of a rerun of what failed (--no-pack); the full run tests it",
+        Why.ModellingOnly => "left out of the modelling-only test (--modelling); the full test tests it",
         _ => "no reason that holds",
     };
 }

@@ -18,6 +18,16 @@ internal static class Approvals
 
     public static ApprovalLevel Level => TestLevel ?? AgentSettings.Load().Approvals;
 
+    /// <summary>Settings > Runs "Run the analysis and the design ... after the chat changes the model" (off by default).</summary>
+    public static bool RunAfterChanges
+    {
+        get
+        {
+            try { return AgentSettings.Load().RunAfterChanges; }
+            catch (Exception ex) when (ex is not OutOfMemoryException) { return false; }
+        }
+    }
+
     public static void SetLevel(ApprovalLevel level)
     {
         var settings = AgentSettings.Load();
@@ -93,7 +103,7 @@ internal static class Approvals
                 ? $"the saved recipe '{name}'" : null,
         };
         return ApprovalPolicy.Decide(tool.Name, tool.ModifiesModel, tool is LearnedTool, args, fromChat, facts,
-            Level, Remembered(), chat?.ApprovedForTask == true, Probe, OutputRoots);
+            Level, Remembered(), chat?.ApprovedForTask == true, Probe, OutputRoots, RunAfterChanges);
     }
 
     private static bool Exists(string path)

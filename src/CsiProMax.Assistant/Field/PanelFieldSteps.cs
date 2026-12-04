@@ -154,7 +154,7 @@ public static class PanelFieldSteps
         var pack = "";
         try
         {
-        if (ctx.NoPack) { handled.Add("export_pack"); ctx.Skip("tool export_pack", FieldContext.NoPackWhy); }
+        if (ctx.NoPack) { handled.Add("export_pack"); ctx.Skip("tool export_pack", ctx.LeftOutWhy); }
         else
         Tool("export_pack", $$"""{"name":"cpm-field-test panel","folder":{{q}},"drift_limit":0.002}""", (a, _) =>
         {
@@ -163,7 +163,7 @@ public static class PanelFieldSteps
         });
         // With no folder named, the pack goes beside the model. Tried on the scratch model only, whose folder is the test's own.
         const string besideStep = "tool export_pack with no folder saves beside the model";
-        if (ctx.NoPack) ctx.Skip(besideStep, FieldContext.NoPackWhy);
+        if (ctx.NoPack) ctx.Skip(besideStep, ctx.LeftOutWhy);
         else if (!scratch) ctx.Skip(besideStep, "that writes into the model's own folder, so it is only tried on a scratch model, never on your open model");
         else
             Tool("export_pack", """{"name":"cpm-field-test beside"}""", (a, _) =>
