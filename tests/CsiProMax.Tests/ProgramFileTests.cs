@@ -368,5 +368,11 @@ static class ProgramFileTests
             var safe = RecordLayouts.Shipped("SAFE");
             Check(safe.Count > RecordLayouts.Shipped("ETABS").Count && safe.OfSection(4) is not null, "SAFE has the shared layouts and its own"); // ETABS itself
         });
+        yield return ("a section designer polygon ends with a text (edits4 412-414)", () =>
+        {
+            // 412 (2026-12-04) stopped in section 2 at its SD section: the polygon's last field is a text
+            // ("~NothingString~" there); an empty one is the single byte 0 that was read as a byte before.
+            Check(RecordLayouts.Shipped("ETABS").Of("SectionPolygon", 1)![^1].Kind == RecordLayouts.Kind.Text, "a polygon's last field is a text"); // ETABS itself
+        });
     }
 }

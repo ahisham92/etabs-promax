@@ -129,7 +129,7 @@ FrameSection@14: s:Name s:ImportName s s:Guid s s:FileSection i:ShapeType o:Conc
 ConcreteProperties@6: b i i i d d d d d d i i d:Cover i:NumBars i i b i i i d:LongBarArea d d:ConfineBarArea d:ConfineSpacing i i d d b b o:Layer1 d b b o:Layer2 d d b b o:Layer3 i L(o):Layers
 S_RebarLayer@2: d d d d d
 S_RebarLayerNew@2: i i i i i i d d d i
-SectionPolygon@1: i d d d i i L(o):Points L(o):Curves i i i b
+SectionPolygon@1: i d d d i i L(o):Points L(o):Curves i i i s
 SectionPolygonPoint@1: d:X d:Y d:Radius
 CurveData@1: i i i i L(d) L(d) L(d) L(d) L(d) L(d) M(d)
 SectionRebar@2: i d:X d:Y d:Area d:Diameter b i
