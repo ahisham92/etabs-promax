@@ -16,15 +16,21 @@ namespace CsiProMax.ProgramFiles;
 /// this list, never by a fixed letter.</item>
 /// <item><c>name.Y</c>, the index: one record per load case, a 256-character name, then its number as a negative
 /// whole number and its kind (501 linear static, 503 modal); then, per result family, the file letters (7
-/// characters) and for each step where it starts and ends in that file (8-byte whole numbers).</item>
+/// characters) and for each step where it starts and ends in that file (8-byte whole numbers). The name field is two
+/// of 128: the case, then the case it starts from (Dead starting from a P-delta case).</item>
 /// <item>Joint families (Displ, React, JFJoint, JFSpring): each step is every analysis joint in the engine's order,
 /// six 8-byte numbers each (U1 U2 U3 R1 R2 R3, or F1 F2 F3 M1 M2 M3), in global axes and the engine's units.</item>
 /// <item><c>name.msh</c>, raw deflate: the analysis model, its joints in the engine's order with their names ("1",
 /// "~29"...).</item>
 /// <item><c>name.LOG</c>: the engine's units ("UNITS (FORCE, LENGTH, TEMPERATURE, TIME) = N, mm, C, sec").</item>
 /// </list>
-/// A linear run writes no frame or shell force file: the program works those out from the displacements when a
-/// table is asked for, so they are not read here. Load combinations are not in the files either.
+/// Frame and shell force files ("Resp Frame", "Resp Shell") hold only a nonlinear case's saved steps (a P-delta case):
+/// for linear cases the program works frame and shell forces out from the displacements when they are asked for, so
+/// they are not read here. Load combinations are not in the files either.
+///
+/// Proven 2026-12-04 on five models built and analysed in ETABS 23.2 on Ahmed's PC (one column, a portal, a slab, two
+/// storeys, and two storeys with a P-delta case): every joint displacement and reaction of every case matched the
+/// program's own numeric results to the last digit, once converted from the engine's units.
 ///
 /// Anything this reader does not know (another database version, a step whose size is not joints x 48 bytes, a
 /// family the list does not name) is refused, never half read: zero loss, and results that match the program's own.
@@ -35,7 +41,11 @@ public sealed class SolverResults
     public const int KnownVersion = 84;
 
     /// <summary>One load case as the index lists it.</summary>
-    public sealed record Case(string Name, int Number, int Kind, IReadOnlyDictionary<string, IReadOnlyList<(long Start, long End)>> Steps);
+    public sealed record Case(string Name, int Number, int Kind, IReadOnlyDictionary<string, IReadOnlyList<(long Start, long End)>> Steps)
+    {
+        /// <summary>The second 128 characters of the name field: another case kept with it (a linear case: the P-delta case it starts from; a P-delta case: the modal case), or empty.</summary>
+        public string Second { get; init; } = "";
+    }
 
     public int Version { get; private init; }
     /// <summary>Result family ("Displ", "React"...) to its file's letters (".Y00").</summary>
@@ -100,7 +110,7 @@ public sealed class SolverResults
     {
         // A case record: 256 printable characters (the name, padded with spaces), then its number as a negative whole
         // number and its kind. Records are not on 4-byte boundaries, so every position is tried.
-        var starts = new List<(int At, string Name, int Number, int Kind)>();
+        var starts = new List<(int At, string Name, string Second, int Number, int Kind)>();
         for (var p = 0; p + 264 <= y.Length; p++)
         {
             if (y[p] <= 32 || y[p] >= 127) continue;
@@ -110,7 +120,8 @@ public sealed class SolverResults
             var ok = true;
             for (var i = p; i < p + 256 && ok; i++) ok = y[i] >= 32 && y[i] < 127;
             if (!ok || y[p + 255] != 32) continue;
-            starts.Add((p, Encoding.ASCII.GetString(y, p, 256).TrimEnd(), -number, kind));
+            // Two fields of 128: the case's name, then (for a case that starts from another) that case's name.
+            starts.Add((p, Encoding.ASCII.GetString(y, p, 128).TrimEnd(), Encoding.ASCII.GetString(y, p + 128, 128).Trim(), -number, kind));
             p += 263;
         }
         var cases = new List<Case>();
@@ -131,7 +142,7 @@ public sealed class SolverResults
                 p += 22;
             }
             cases.Add(new Case(starts[c].Name, starts[c].Number, starts[c].Kind,
-                steps.ToDictionary(k => k.Key, k => (IReadOnlyList<(long, long)>)k.Value, StringComparer.OrdinalIgnoreCase)));
+                steps.ToDictionary(k => k.Key, k => (IReadOnlyList<(long, long)>)k.Value, StringComparer.OrdinalIgnoreCase)) { Second = starts[c].Second });
         }
         return cases;
     }

@@ -18,10 +18,12 @@ static class SolverResultsTests
 
     // One case record of the .Y index: name (256), number (negative), kind, nine whole numbers, then per family the
     // marker (1, steps), the file letters (7) and each step's start and end.
-    static byte[] CaseRecord(string name, int number, int kind, params (string File, (long, long)[] Steps)[] families)
+    static byte[] CaseRecord(string name, int number, int kind, params (string File, (long, long)[] Steps)[] families) => CaseRecord(name, "", number, kind, families);
+
+    static byte[] CaseRecord(string name, string startsFrom, int number, int kind, params (string File, (long, long)[] Steps)[] families)
     {
         var r = new MemoryStream();
-        r.Write(Encoding.ASCII.GetBytes(name.PadRight(256)));
+        r.Write(Encoding.ASCII.GetBytes(name.PadRight(128))); r.Write(Encoding.ASCII.GetBytes(startsFrom.PadRight(128)));
         foreach (var i in new[] { -number, kind, -1, 0, 0, 10005, 1, families.Max(f => f.Steps.Length), 1, 0, -1 }) r.Write(BitConverter.GetBytes(i));
         foreach (var (file, steps) in families)
         {
@@ -86,7 +88,7 @@ static class SolverResultsTests
             var react = Steps(3, Enumerable.Range(0, 18).Select(i => i < 6 ? 1000.0 + i : 0).ToArray(), Mode(7), Mode(8));
             const int step = 3 * 48;
             var y = YFile(
-                CaseRecord("DEAD", 1, 501, (".Y00", [(0, step)]), (".Y03", [(0, step)])),
+                CaseRecord("DEAD", "P-DELTA", 1, 501, (".Y00", [(0, step)]), (".Y03", [(0, step)])),
                 CaseRecord("MODAL", 2, 503, (".Y00", [(step, 2 * step), (2 * step, 3 * step)]), (".Y03", [(step, 2 * step), (2 * step, 3 * step)])));
             var model = Run("m", Index(("Displ", ".Y00", displ.Length), ("React", ".Y03", react.Length)), y, Msh(joints),
                 " UNITS (FORCE, LENGTH, TEMPERATURE, TIME)  = N, mm, C, sec\r\n", (".Y00", displ), (".Y03", react));
@@ -94,6 +96,7 @@ static class SolverResultsTests
             var run = SolverResults.Open(model);
             Check(run.Joints.SequenceEqual(joints), "joint names in the engine's order: " + string.Join(",", run.Joints));
             Check(run.Cases.Select(c => c.Name).SequenceEqual(["DEAD", "MODAL"]), "cases: " + string.Join(",", run.Cases.Select(c => c.Name)));
+            Check(run.Cases[0].Second == "P-DELTA", "the case DEAD starts from is kept apart from its name");
             Check(run.Cases[1].Kind == 503 && run.Cases[1].Number == 2, "the modal case's kind and number");
             Check(run.ForceUnit == "N" && run.LengthUnit == "mm", "units from the log");
             var d = run.JointResults("Displ", "Dead");
