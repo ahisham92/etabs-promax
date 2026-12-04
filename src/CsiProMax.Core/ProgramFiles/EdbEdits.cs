@@ -39,7 +39,7 @@ public sealed class EdbEdits
     }
 
     // Where the records live (ETABS 23.2 layouts, sections numbered from 1).
-    const int ObjectsSection = 4, BaysSection = 3, PropertiesSection = 2, LoadsSection = 6, GroupsSection = 7;
+    const int ObjectsSection = 4, BaysSection = 3, PropertiesSection = 2, LoadsSection = 6, GroupsSection = 7, DesignSection = 8;
     const int JointList = 0, FrameList = 1, ShellList = 2;
     const int PointNameList = 0, BeamBayList = 2, FloorBayList = 7;
     const int LoadPatternList = 0, LoadCaseList = 3;
@@ -48,14 +48,14 @@ public sealed class EdbEdits
     const int FrameObject = 2, AreaObject = 3;
 
     // Joint@8 fields.
-    const int JName = 0, JNumber = 1, JStory = 2, JX = 7, JY = 8, JZ = 9, JX2 = 10, JY2 = 11, JZ2 = 12, JConnected = 14, JUserJoint = 15, JRestraint = 35, JPunch = 51;
+    const int JName = 0, JNumber = 1, JStory = 2, JX = 7, JY = 8, JZ = 9, JX2 = 10, JY2 = 11, JZ2 = 12, JConnected = 14, JUserJoint = 15, JRestraint = 35, JForces = 36, JPunch = 51;
     // Frame@17 fields.
-    const int FName = 1, FBay = 2, FStory = 3, FJoints = 5, FCurve = 6, FKind = 7, FAxes = 19, FLength = 20, FSection = 21, FStations = 26, FStationsByLength = 27,
+    const int FAngle = 17, FName = 1, FBay = 2, FStory = 3, FJoints = 5, FCurve = 6, FKind = 7, FAxes = 19, FLength = 20, FSection = 21, FStations = 26, FStationsByLength = 27,
         FMaxStation = 28, FMinStations = 29, FModifier = 136, FOffset = 137, FRebarRatio = 140, FLoads = 145, FLoads2 = 146;
     const int BeamKind = 5;
     // Shell@30 fields.
     const int SName = 1, SBay = 2, SStory = 3, SNumPoints = 5, SJoints = 6, SCurves = 7, SKind = 11, STributary = 21, SArea = 22, SPerimeter = 23, SCentreX = 24,
-        SCentreY = 25, SPolar = 26, SProperty = 27;
+        SCentreY = 25, SPolar = 26, SProperty = 27, SProperty2 = 29, SUniformLoads = 78;
     const int FloorKind = 3;
 
     // ---------------------------------------------------------------- joints
@@ -454,6 +454,270 @@ public sealed class EdbEdits
     static Value? FrameLoad(ProgramModel model) =>
         model.Section(ObjectsSection).Items?[FrameList].Items?.Where(f => Is(f, "Frame", 17)).SelectMany(f => f.Items![FLoads].Items ?? [])
             .FirstOrDefault(l => Is(l, "FrameDistributedLoad", 1) && l.Items![5].Number == 1 && l.Items[6].Number == 6);
+
+    // ---------------------------------------------------------------- edit series 2 (ETABS 23.2, 2026-12-04 15:42-15:52 Cairo)
+
+    /// <summary>Sets a joint's restraint to fixed (all six) or pinned (UX UY UZ): the six flags and the code the program
+    /// keeps beside them (32 fixed, 33 pinned; 11 of series 2 pinned base joint 7). Other combinations are refused until
+    /// a save shows their code.</summary>
+    public void SetRestraint(string joint, bool pinned)
+    {
+        var record = Find(List(ObjectsSection, JointList, "joints"), JName, joint, "joint", "Joint", 8);
+        var restraint = record.Items![JRestraint];
+        if (!Is(restraint, "JointRestraint", 1) || restraint.Items![2].Items is not { Count: 6 } dofs)
+            throw Refused($"joint {joint}, which has no restraint record yet; the series changed only a restrained joint");
+        for (var k = 0; k < 6; k++) dofs[k].Number = k < 3 || !pinned ? 1 : 0;
+        restraint.Items[3].Number = pinned ? 33 : 32;
+        Changed();
+    }
+
+    /// <summary>Adds a force at a joint in a load pattern, in global directions and the file's units (12 of series 2:
+    /// 10 kN down at joint 22 in Dead, kept as -10000 N). The joint is named by its place in the list, which the series
+    /// shows as 22 for joint 22.</summary>
+    public void AddJointForce(string joint, string pattern, double fx, double fy, double fz, double mx, double my, double mz)
+    {
+        var joints = List(ObjectsSection, JointList, "joints");
+        var record = Find(joints, JName, joint, "joint", "Joint", 8);
+        var loads = record.Items![JForces];
+        if (loads.Kind is not (Kind.List or Kind.ListNoFlag)) throw NoTemplate("a joint's list of forces");
+        if (loads.Items?.Count > 0) throw Refused($"a second force at joint {joint}; the series added one to a joint with none");
+        var load = Blank("JointForceLoad", 1);
+        var f = load.Items!;
+        f[0].Number = 1;
+        f[1].Number = joints.IndexOf(record) + 1;
+        f[2].Number = PatternIndex(pattern);
+        f[4].Items = new[] { fx, fy, fz, mx, my, mz }.Select(d => DoubleValue(d)).ToList();
+        f[6].Bytes = [1, 0, 0, 0, 0, 0, 0, 0]; // as the program wrote it (series 2, 12)
+        SetText(f[9], Guid.NewGuid().ToString("D"));
+        loads.Items = [load];
+        Changed();
+    }
+
+    /// <summary>Adds a concrete material as a copy of another with a new strength, as the program did for C40 from
+    /// 4000Psi (13 of series 2): a new name and GUIDs, the new f'c, the grey the program gives a new material, and an
+    /// empty stress-strain curve, which the program draws again itself.</summary>
+    public void AddConcreteMaterial(string name, string like, double fc)
+    {
+        var materials = Model.Section(PropertiesSection).Field("Materials")?.Items ?? throw NoTemplate("the material list");
+        if (materials.Any(m => m.Field("Name")?.Text == name)) throw Refused($"a second material named {name}");
+        var sibling = materials.FirstOrDefault(m => m.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no material {like}.");
+        if (!Is(sibling, "MaterialProperty", 3) || sibling.Field("Type")!.Number != 2 || sibling.Field("Concrete") is not { Class: "MaterialPropertyConcrete", Format: 11 })
+            throw Refused($"a material like {like}, which is not a concrete material of the proven format");
+        var material = Fresh(sibling);
+        SetText(material.Field("Name")!, name);
+        material.Field("Color")!.Number = NewColour;
+        SetDouble(material.Field("Concrete")!.Field("Fc")!, fc);
+        foreach (var curve in material.Field("SSCurves")?.Items ?? [])
+        {
+            if (!Is(curve, "StressStrainCurve", 7)) throw NoTemplate("a stress-strain curve of format 7");
+            curve.Items![2].Number = 0;
+            curve.Items[3].Items = null;
+            curve.Field("Strain")!.Items = null;
+            curve.Field("Stress")!.Items = null;
+            // The values the program gave the new material's curve (13 of series 2): hysteresis, its BRB and degrading
+            // parts, two empty texts and the acceptance strains of a new curve.
+            var hysteresis = curve.Field("Hysteresis") is { Class: "MaterialPropertyHysteresisParameters", Format: 4 } h ? h.Items! : throw NoTemplate("a curve's hysteresis of format 4");
+            SetDoubles(hysteresis, (0, 10), (1, 10), (2, 0.7), (3, 0.7), (4, 0));
+            hysteresis[6].Number = 1; hysteresis[7].Number = 0; hysteresis[9].Number = 1;
+            SetDoubles(hysteresis[5].Items ?? throw NoTemplate("a curve's BRB hysteresis"), (0, 1), (1, 25), (2, 50), (3, 0), (4, 1), (5, 25), (6, 50), (7, 0));
+            SetDoubles(hysteresis[8].Items ?? throw NoTemplate("a curve's degrading hysteresis"), (0, 1), (1, 1), (2, 1), (3, 5), (4, 10), (5, 0), (6, 1), (7, 1), (8, 1), (9, 5), (10, 10), (11, 0));
+            SetText(curve.Items[16], "");
+            SetText(curve.Items[17], "");
+            SetDoubles(curve.Field("Acceptance")?.Items ?? throw NoTemplate("a curve's acceptance strains"), (0, 0.01), (1, 0.02), (2, 0.05), (3, -0.005), (4, -0.01), (5, -0.02));
+            curve.Field("Acceptance")!.Items![6].Number = 0;
+        }
+        materials.Add(material);
+        Changed();
+    }
+
+    /// <summary>Sets a frame's stiffness modifiers (area, As2, As3, J, I22, I33, mass, weight), as 15 of series 2 did.</summary>
+    public void SetFrameModifiers(string frame, IReadOnlyList<double> modifiers)
+    {
+        if (modifiers.Count != 8) throw Refused($"{modifiers.Count} frame modifiers; the program keeps 8");
+        var record = Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", 17);
+        if (record.Items![FModifier].Class is not null) throw Refused($"frame {frame}, which has modifiers already; the series set them on a frame with none");
+        var modifier = Blank("FrameModifier", 2);
+        var f = modifier.Items!;
+        f[0].Number = 1;
+        SetDouble(f[9], 1);
+        f[10].Items = modifiers.Select(DoubleValue).ToList();
+        record.Items[FModifier] = Named(modifier, record.Items[FModifier].Name);
+        Changed();
+    }
+
+    /// <summary>Turns a level beam's local axes about axis 1 by an angle in degrees: the angle and the two axes turned
+    /// (26 of series 2: 30 degrees on beam 31).</summary>
+    public void SetFrameAngle(string frame, double degrees)
+    {
+        var record = Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", 17);
+        var f = record.Items!;
+        if (f[FKind].Number != BeamKind) throw Refused($"turning frame {frame}, which is not a beam");
+        if (f[FAngle].Double != 0) throw Refused($"frame {frame}, turned already; the series turned a beam at 0");
+        var curve = f[FCurve];
+        double x1 = curve.Items![4].Items![0].Double, x2 = curve.Items[4].Items![1].Double, y1 = curve.Items[5].Items![0].Double, y2 = curve.Items[5].Items![1].Double;
+        if (curve.Items[6].Items![0].Double != curve.Items[6].Items![1].Double) throw Refused($"turning frame {frame}, which is not level");
+        var length = Math.Sqrt((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1));
+        BeamAxes(f[FAxes], (x2 - x1) / length, (y2 - y1) / length);
+        var a = Math.PI * degrees / 180;
+        double c = Math.Cos(a), s = Math.Sin(a);
+        var m = f[FAxes].Items!;
+        for (var row = 0; row < 3; row++)
+        {
+            double a2 = m[row * 3 + 1].Double, a3 = m[row * 3 + 2].Double;
+            SetDouble(m[row * 3 + 1], c * a2 + s * a3);
+            SetDouble(m[row * 3 + 2], c * a3 - s * a2);
+        }
+        SetDouble(f[FAngle], degrees);
+        Changed();
+    }
+
+    /// <summary>Adds a uniform load on an area in a load pattern, by gravity, in the file's force per area (18 of series 2:
+    /// 2 kN/m2 on slab 1 in Live, kept as -0.002 N/mm2: the program keeps a gravity area load with its sign down).</summary>
+    public void AddAreaGravityLoad(string area, string pattern, double value)
+    {
+        var record = Find(List(ObjectsSection, ShellList, "areas"), SName, area, "area", "Shell", 30);
+        var loads = record.Items![SUniformLoads];
+        if (loads.Kind is not (Kind.List or Kind.ListNoFlag)) throw NoTemplate("an area's list of uniform loads");
+        if (loads.Items?.Count > 0) throw Refused($"a second uniform load on area {area}; the series added one to an area with none");
+        var load = Blank("ShellUniformLoad", 1);
+        var f = load.Items!;
+        f[0].Number = 1;
+        f[1].Number = 1;
+        f[3].Number = PatternIndex(pattern);
+        f[5].Number = 6;
+        SetDouble(f[6], -value);
+        SetText(f[^1], Guid.NewGuid().ToString("D"));
+        loads.Items = [load];
+        Changed();
+    }
+
+    /// <summary>Adds a slab property as a copy of another with a new thickness (19 of series 2: SLAB250 from SLAB200): the
+    /// thicknesses, the program's colour for it, and the two values the program fills in later (0 and a notional size of 1).</summary>
+    public void AddSlabProperty(string name, string like, double thickness)
+    {
+        var shells = Model.Section(PropertiesSection).Field("Shells")?.Items ?? throw NoTemplate("the slab and wall property list");
+        if (shells.Any(s => s.Field("Name")?.Text == name)) throw Refused($"a second slab or wall property named {name}");
+        var sibling = shells.FirstOrDefault(s => s.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no slab or wall property {like}.");
+        if (!Is(sibling, "ShellProperty", 10)) throw Refused($"a property like {like}, which is not of the proven format");
+        var copy = Fresh(sibling);
+        SetText(copy.Field("Name")!, name);
+        foreach (var field in new[] { "MembraneThickness", "BendingThickness", "SlabThickness" }) SetDouble(copy.Field(field)!, thickness);
+        copy.Field("Color")!.Number = 16711935; // the program's colour for SLAB250 (series 2, 19)
+        copy.Items![45].Number = 0;
+        if (copy.Field("TimeDependent") is { Items: { Count: > 1 } time } && time[1].Kind == Kind.Double) SetDouble(time[1], 1);
+        shells.Add(copy);
+        Changed();
+    }
+
+    /// <summary>Gives an area another slab or wall property, by name: the two fields the program changed (20 of series 2).</summary>
+    public void SetAreaProperty(string area, string property)
+    {
+        var record = Find(List(ObjectsSection, ShellList, "areas"), SName, area, "area", "Shell", 30);
+        var index = ShellPropertyIndex(property);
+        record.Items![SProperty].Number = index;
+        record.Items[SProperty2].Number = index;
+        Changed();
+    }
+
+    /// <summary>Adds a linear static load case of load patterns with scale factors, as the program did for LC1 = Dead +
+    /// 0.5 Live (21 of series 2), copied from a linear static case the model has.</summary>
+    public void AddLinearStaticCase(string name, IReadOnlyList<(string Pattern, double Scale)> loads)
+    {
+        if (loads.Count == 0) throw Refused("a load case with no loads");
+        var cases = List(LoadsSection, LoadCaseList, "load cases");
+        Unique(cases, 0, name, "load case");
+        var template = cases.LastOrDefault(c => Is(c, "LoadCase", 13) && c.Field("Type")!.Number == 1 && c.Items![18].Items is [{ Class: "LoadAssignment", Format: 2 }])
+            ?? throw NoTemplate("a linear static load case with one load");
+        var loadCase = Fresh(template);
+        var c = loadCase.Items!;
+        SetText(c[0], name);
+        SetText(c[4], "");
+        c[7].Number = 0;
+        c[8].Number = -1;
+        c.Find(v => v.Name == "NLoads")!.Number = loads.Count;
+        var one = c[18].Items![0];
+        c[18].Items = loads.Select(l =>
+        {
+            var load = one.Clone();
+            load.Field("LoadType")!.Number = 1;
+            load.Field("LoadName")!.Number = PatternIndex(l.Pattern);
+            SetDouble(load.Items![18], l.Scale);
+            return load;
+        }).ToList();
+        if (c[46].Field("CaseKind") is { } kind) kind.Number = 0;
+        loadCase.Field("RunState")!.Number = 0;
+        c[53].Number = 0;
+        c[54].Number = 0;
+        loadCase.Field("CaseIndex")!.Number = cases.Count;
+        cases.Add(loadCase);
+        Changed();
+    }
+
+    /// <summary>The program's colour for a new item it gives no colour of its own (grey, 13 of series 2).</summary>
+    const int NewColour = 8421504;
+
+    /// <summary>After any change to the model, the byte at the end of the wall design block goes to 0, as the program put
+    /// it on the first change after the model had been analysed (11 of series 2).</summary>
+    void Changed()
+    {
+        var items = Model.Section(DesignSection).Items;
+        if (items is { Count: > 12 } && items[12].Kind == Kind.Group && items[12].Items is { Count: 8 } wall && wall[7].Kind == Kind.Byte) wall[7].Number = 0;
+        // The program gave every rebar without a GUID one of its own on that save too.
+        foreach (var rebar in Model.Section(PropertiesSection).Field("Rebars")?.Items ?? [])
+            if (rebar.Field("Guid") is { Kind: Kind.Text } guid && guid.Text == "~NothingString~") SetText(guid, Guid.NewGuid().ToString("D"));
+    }
+
+    int PatternIndex(string pattern)
+    {
+        var index = List(LoadsSection, LoadPatternList, "load patterns").FindIndex(p => p.Items![0].Text == pattern) + 1;
+        return index > 0 ? index : throw new InvalidDataException($"The model has no load pattern {pattern}.");
+    }
+
+    static void SetDoubles(List<Value> fields, params (int Index, double Value)[] values)
+    {
+        foreach (var (i, v) in values) SetDouble(fields[i], v);
+    }
+
+    static Value DoubleValue(double d)
+    {
+        var v = new Value { Kind = Kind.Double };
+        SetDouble(v, d);
+        return v;
+    }
+
+    static Value Named(Value record, string? name) => new() { Kind = record.Kind, Name = name, Class = record.Class, Format = record.Format, Items = record.Items };
+
+    /// <summary>A record of a class and format with every field as the layout reads it, 0 or empty: only for records the
+    /// series showed in full, whose fields other than the ones set were all 0 or empty.</summary>
+    Value Blank(string cls, int format)
+    {
+        var fields = Model.Layouts.Of(cls, format, Model.Version) ?? throw NoTemplate($"the layout of {cls} format {format}");
+        return new Value { Kind = Kind.Record, Class = cls, Format = format, Items = BlankFields(fields) };
+    }
+
+    List<Value> BlankFields(IReadOnlyList<Field> fields)
+    {
+        var list = new List<Value>();
+        foreach (var f in fields)
+        {
+            switch (f.Kind)
+            {
+                case Kind.Named: list.AddRange(BlankFields(Model.Layouts.Of(f.Name!, 0, Model.Version)!)); break;
+                case Kind.Since or Kind.Before:
+                    if ((Model.Version >= f.Size) == (f.Kind == Kind.Since)) list.Add(new Value { Kind = Kind.Group, Name = f.Name, Items = BlankFields(f.Items!) });
+                    break;
+                case Kind.Double: list.Add(new Value { Kind = f.Kind, Name = f.Name, Bytes = new byte[8] }); break;
+                case Kind.Single: list.Add(new Value { Kind = f.Kind, Name = f.Name, Bytes = new byte[4] }); break;
+                case Kind.Text: list.Add(new Value { Kind = f.Kind, Name = f.Name, Bytes = [] }); break;
+                case Kind.Raw: list.Add(new Value { Kind = f.Kind, Name = f.Name, Bytes = new byte[f.Size] }); break;
+                case Kind.ListNoFlag: list.Add(new Value { Kind = f.Kind, Name = f.Name, Items = [] }); break;
+                case Kind.Group: list.Add(new Value { Kind = f.Kind, Name = f.Name, Items = BlankFields(f.Items!) }); break;
+                case Kind.Byte or Kind.Int16 or Kind.Int32 or Kind.Int64 or Kind.List or Kind.Record or Kind.Table: list.Add(new Value { Kind = f.Kind, Name = f.Name }); break;
+                default: throw NoTemplate($"a blank field of kind {f.Kind}");
+            }
+        }
+        return list;
+    }
 
     // ---------------------------------------------------------------- helpers
 

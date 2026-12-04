@@ -406,6 +406,50 @@ static class EdbEditsTests
             Check(counts.Any(d => d.Section == 3 && d.Ours == "7 items" && d.Theirs == "6 items"), "a list one longer is named: " + string.Join("; ", counts));
         });
 
+        yield return ("EDB edits (series 2): a base joint pinned, a joint force, frame modifiers, a turned beam and an area load, as ETABS 23.2 saved them", () =>
+        {
+            var m = Open(Model());
+            var edits = new EdbEdits(m);
+            edits.SetRestraint("7", pinned: true);
+            edits.AddJointForce("5", "Dead", 0, 0, -10000, 0, 0, 0);
+            edits.SetFrameModifiers("1", [1, 1, 1, 1, 1, 0.35, 1, 1]);
+            edits.SetFrameAngle("1", 30);
+            edits.AddAreaGravityLoad("1", "Live", 0.002);
+            var back = Open(m.Write());
+            var joint = List(back, 4, 0)[6].Items!;
+            Check(Numbers(joint[35].Items![2]) == "1 1 1 0 0 0" && joint[35].Items![3].Number == 33, "pinned, code 33");
+            var force = List(back, 4, 0)[4].Items![36].Items![0].Items!;
+            Check(force[0].Number == 1 && force[1].Number == 5 && force[2].Number == 1 && Numbers(force[4]) == "0 0 -10000 0 0 0" && force[6].Bytes[0] == 1, "10 kN down at joint 5 in Dead");
+            var frame = List(back, 4, 1)[0];
+            var modifier = frame.Field("Modifier")!;
+            Check(modifier.Class == "FrameModifier" && modifier.Items![0].Number == 1 && modifier.Items[9].Double == 1 && Numbers(modifier.Items[10]) == "1 1 1 1 1 0.35 1 1", "the modifiers");
+            Check(frame.Items![17].Double == 30, "the angle");
+            var axes = frame.Items[19].Items!.Select(v => v.Double).ToArray();
+            Check(axes[4] == -0.49999999999999994 && axes[5] == -0.8660254037844387 && axes[7] == 0.8660254037844387 && axes[8] == -0.49999999999999994, "axes 2 and 3 turned: " + string.Join(" ", axes));
+            var load = List(back, 4, 2)[0].Items![78].Items![0].Items!;
+            Check(load[3].Number == 2 && load[5].Number == 6 && load[6].Double == -0.002, "-0.002 by gravity in Live");
+            Refused(() => new EdbEdits(back).AddJointForce("5", "Dead", 1, 0, 0, 0, 0, 0), "a second force", "a second force");
+            Refused(() => new EdbEdits(back).SetFrameAngle("1", 10), "turned already", "a beam turned twice");
+        });
+
+        yield return ("EDB edits (series 2): a slab property, an area given it, and a linear static case of two patterns", () =>
+        {
+            var m = Open(Model());
+            var edits = new EdbEdits(m);
+            edits.AddSlabProperty("SLAB250", "SLAB200", 250);
+            edits.SetAreaProperty("1", "SLAB250");
+            edits.AddLinearStaticCase("LC1", [("Dead", 1), ("Live", 0.5)]);
+            var back = Open(m.Write());
+            var slab = back.Section(2).Field("Shells")!.Items![^1];
+            Check(slab.Field("Name")!.Text == "SLAB250" && slab.Field("SlabThickness")!.Double == 250 && slab.Field("MembraneThickness")!.Double == 250, "SLAB250 250 thick");
+            var shell = List(back, 4, 2)[0].Items!;
+            Check(shell[27].Number == 2 && shell[29].Number == 2, "the area on property 2");
+            var c = List(back, 6, 3)[^1];
+            Check(c.Items![0].Text == "LC1" && c.Items[4].Text == "" && c.Items[8].Number == -1 && c.Field("NLoads")!.Number == 2 && c.Field("CaseIndex")!.Number == 3, "case LC1, index 3");
+            Check(string.Join(" ", c.Items[18].Items!.Select(l => l.Field("LoadName")!.Number + ":" + l.Items![18].Double)) == "1:1 2:0.5", "Dead 1, Live 0.5");
+            Refused(() => new EdbEdits(back).AddLinearStaticCase("LC1", [("Dead", 1)]), "a second load case named LC1", "a name used already");
+        });
+
         yield return ("EDB edits: a load pattern brings its linear static case, and a line load is added from a file that has one", () =>
         {
             var m = Open(Model());

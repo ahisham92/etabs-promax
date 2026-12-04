@@ -26,13 +26,19 @@ const string Help = """
                                  add-joint x y z | move-joint name dx dy dz | add-frame i j section | set-frame-section
                                  frame section | delete-frame name | add-frame-section name like depth width |
                                  add-area j1 j2 j3 j4 property | add-load-pattern name type | add-frame-load frame
-                                 pattern value | clear-results (in the file's own units). --shapes: a file of the same
+                                 pattern value | set-restraint joint fixed|pinned | add-joint-force joint pattern
+                                 fx fy fz mx my mz | add-concrete name like fc | set-frame-modifiers frame m1..m8 |
+                                 set-frame-angle frame degrees | add-area-load area pattern value | add-slab name like
+                                 thickness | set-area-property area property | add-static-case name pattern:scale ... |
+                                 clear-results (in the file's own units). --shapes: a file of the same
                                  version to copy the shape of a record the model has none of.
       cpm file-formats <file>    The record classes and format numbers in a program's model file, as one line of the
                                  versions seed (how each version writes its records, learnt from its own files).
       cpm file-save-as <in> <out> --version 22.7 [--check]
                                  Saves the model for an older version of its program, record by record; refused, with
                                  every record that version cannot take named, until pairs of files have shown how.
+      cpm file-dump <file> <section> [path]
+                                 Every value of one section of a program's model file with its path (only under path).
       cpm file-diff <ours> <theirs> [--show n] [--skip 9,10,11]
                                  The records of two model files of one program compared value by value (GUIDs
                                  aside): the count of differences per section and the first few.
@@ -165,6 +171,15 @@ try
                     "add-area" => "area " + edits.AddArea([S(1), S(2), S(3), S(4)], S(5)),
                     "add-load-pattern" => Do(() => edits.AddLoadPattern(S(1), (int)D(2))),
                     "add-frame-load" => Do(() => edits.AddFrameDistributedLoad(S(1), S(2), D(3))),
+                    "set-restraint" => Do(() => edits.SetRestraint(S(1), S(2) switch { "pinned" => true, "fixed" => false, _ => throw new UserError("Give fixed or pinned.") })),
+                    "add-joint-force" => Do(() => edits.AddJointForce(S(1), S(2), D(3), D(4), D(5), D(6), D(7), D(8))),
+                    "add-concrete" => Do(() => edits.AddConcreteMaterial(S(1), S(2), D(3))),
+                    "set-frame-modifiers" => Do(() => edits.SetFrameModifiers(S(1), Enumerable.Range(2, 8).Select(D).ToList())),
+                    "set-frame-angle" => Do(() => edits.SetFrameAngle(S(1), D(2))),
+                    "add-area-load" => Do(() => edits.AddAreaGravityLoad(S(1), S(2), D(3))),
+                    "add-slab" => Do(() => edits.AddSlabProperty(S(1), S(2), D(3))),
+                    "set-area-property" => Do(() => edits.SetAreaProperty(S(1), S(2))),
+                    "add-static-case" => Do(() => edits.AddLinearStaticCase(S(1), w.Skip(2).Select(t => t.Split(':')).Select(p => (p[0], Number(p[1], "scale"))).ToList())),
                     "clear-results" => string.Join("; ", CsiProMax.ProgramFiles.AnalysisResults.Clear(model)) is { Length: > 0 } c ? c : "no results to clear",
                     _ => throw new UserError($"There is no edit '{w[0]}'."),
                 };
@@ -200,6 +215,13 @@ try
             var output = Positional(2, "the file to write");
             File.WriteAllBytes(output, CsiProMax.ProgramFiles.OlderVersion.Write(model, target));
             Console.WriteLine($"Wrote {output} for {target.Label}.");
+            return 0;
+        }
+        case "file-dump":
+        {
+            var model = CsiProMax.ProgramFiles.ProgramModel.Open(Positional(1, "the program's model file"));
+            var section = (int)Number(Positional(2, "the section number"), "section");
+            foreach (var line in CsiProMax.ProgramFiles.ProgramFileDiff.Dump(model, section, args.Length > 3 ? args[3] : null)) Console.WriteLine(line);
             return 0;
         }
         case "file-diff":

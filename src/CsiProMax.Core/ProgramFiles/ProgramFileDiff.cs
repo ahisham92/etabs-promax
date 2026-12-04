@@ -52,6 +52,26 @@ public static class ProgramFileDiff
             Compare(section, here + "/" + (a.Items[i].Name ?? i.ToString(CultureInfo.InvariantCulture)), a.Items[i], b.Items[i], found);
     }
 
+    /// <summary>Every value under a section as "path: value" lines, for reading what a save changed; only the paths
+    /// that start with <paramref name="under"/> when it is given.</summary>
+    public static IEnumerable<string> Dump(ProgramModel model, int section, string? under = null)
+    {
+        var lines = new List<string>();
+        void Walk(string path, Value v)
+        {
+            var here = path + (v.Class is null ? "" : "/" + v.Class + "@" + v.Format);
+            if (v.Items is null)
+            {
+                if (under is null || here.StartsWith(under, StringComparison.Ordinal)) lines.Add($"{here}: {(v.Class is null && v.Kind is RecordLayouts.Kind.List or RecordLayouts.Kind.ListNoFlag or RecordLayouts.Kind.Record ? "(none)" : Plain(v))}");
+                return;
+            }
+            if (under is not null && !here.StartsWith(under, StringComparison.Ordinal) && !under.StartsWith(here, StringComparison.Ordinal)) return;
+            for (var i = 0; i < v.Items.Count; i++) Walk(here + "/" + (v.Items[i].Name ?? i.ToString(CultureInfo.InvariantCulture)), v.Items[i]);
+        }
+        Walk("", model.Section(section));
+        return lines;
+    }
+
     static bool Same(Value a, Value b)
     {
         if (a.Number != b.Number) return false;
