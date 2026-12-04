@@ -8260,7 +8260,7 @@ function etnDrawMenu() {
   return [["Select Object", "t:select", "Esc"], ["Reshape Object", "d:reshape"], 0,
     ["Draw Joint Objects", "d:joint"],
     ["Draw Beam/Column/Brace Objects", [["Draw Beam/Column/Brace (Plan, Elev, 3D)", "d:beam"], ["Quick Draw Beams/Columns (Plan, Elev, 3D)", "d:qbeam"], ["Quick Draw Columns (Plan, 3D)", "d:column"], ["Quick Draw Secondary Beams (Plan, 3D)", "d:qsec"], ["Quick Draw Braces (Plan, Elev, 3D)", "d:qbrace"]]],
-    ["Draw Floor/Wall Objects", [["Draw Floor/Wall (Plan, Elev, 3D)", "d:floor"], ["Draw Rectangular Floor/Wall (Plan, Elev)", "d:rect"], ["Quick Draw Floor/Wall (Plan, Elev, 3D)", "d:qfloor"], ["Quick Draw Area Around Point (Plan)", "d:qfloor"], ["Draw Walls (Plan)", "d:wall"], ["Quick Draw Walls (Plan)", "d:qwall"], ["Draw Wall Openings (Plan, Elev, 3D)", "m:ex:openings"]]], 0,
+    ["Draw Floor/Wall Objects", [["Draw Floor/Wall (Plan, Elev, 3D)", "d:floor"], ["Draw Rectangular Floor/Wall (Plan, Elev)", "d:rect"], ["Quick Draw Floor/Wall (Plan, Elev, 3D)", "d:qfloor"], ["Quick Draw Area Around Point (Plan)", "d:qfloor"], ["Draw Walls (Plan)", "d:wall"], ["Quick Draw Walls (Plan)", "d:qwall"], ["Draw Wall Openings (Plan, Elev, 3D)", "m:ete:drawWallOpening"]]], 0,
     ["Draw Grids", "m:storyGrid"], 0,
     ["Draw Section Cut...", "m:st:cut", "", !engine.res], 0,
     ["Snap Options...", "m:snapOpts"], ["Draw Using Snap Only", "m:etn:snapOnly"], 0,
@@ -9885,7 +9885,25 @@ async function eteShellEdit(a) {
   if (a === "userMesh") return eteMergeShells(true);
   if (a === "explode" || a === "removeMesh") return hmSay(fl.length ? `The selected floors have no user mesh: they are ${a === "explode" ? "already single shells" : "meshed by Floor Auto Mesh Options"}.` : "Select the floors first.", !fl.length);
   if (a === "reverseWall") { const walls = [...sel].map(objOf).filter(o => o && o.kind === "wall").map(o => o.name); if (!walls.length) return hmSay("Select the walls first.", true); const j = await hmRun("reverse_objects", {kind: "area", objects: walls}); if (j.ok) hmSay(`Local 3 axis reversed on ${walls.length} wall${walls.length === 1 ? "" : "s"}. Edit > Undo steps back.`); return; }
-  if (a === "wallOpenings") return hmSay("The selected walls have no openings to divide them at.");
+  // Draw Wall Openings and Divide Walls for Openings (2026-12-04; before, the first opened the floor openings list and
+  // the second only showed a message): an opening is drawn in each selected wall at From along it and Sill up from its
+  // bottom; dividing meshes each selected wall round the openings in its plane.
+  const walls = [...sel].map(objOf).filter(o => o && o.kind === "wall").map(o => o.name);
+  if (a === "drawWallOpening") {
+    if (!walls.length) return hmSay("Select the walls to draw the opening in.", true);
+    const U = esc(hmU().l);
+    const d = dialog("Draw Wall Openings", `<fieldset><legend>Opening in ${walls.length === 1 ? esc(walls[0]) : walls.length + " walls"}</legend><div class="g2">${[["woF", "From Start of Wall", 1], ["woS", "Sill Height", 1], ["woW", "Width", 1], ["woH", "Height", 1]].map(([id, l, v]) => `<span>${l}</span><span><input id="${id}" value="${v}" style="width:110px"> ${U}</span>`).join("")}</div></fieldset>`,
+      [["OK", d => { go(d); return false; }, true], ["Cancel"]], {width: 340});
+    async function go(d) {
+      const v = ["#woF", "#woS", "#woW", "#woH"].map(s => fnum(d, s)); if (!v.every(isFinite)) return formError(d, "Enter numbers in the four boxes.");
+      await eteApply(d, "add_wall_openings", {openings: walls.map(wall => ({wall, from: v[0], sill: v[1], width: v[2], height: v[3]}))}, true);
+    }
+    return;
+  }
+  if (a === "wallOpenings") {
+    if (!walls.length) return hmSay("Select the walls to divide.", true);
+    return eteApply(null, "divide_walls_for_openings", {objects: walls}, false, () => { sel.clear(); selChanged(); });
+  }
 }
 // Add to Model from Template, Interactive Database and the curve types: first versions here; the thread that builds
 // them in full replaces these function bodies (the menu calls them by name).
