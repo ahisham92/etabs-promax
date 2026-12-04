@@ -107,8 +107,7 @@ try
             if (Option("--compare") is not { } reference) return 0;
             var written = File.ReadAllText(output);
             var results = CsiProMax.ProgramFiles.E2kSectionDiff.Compare(File.ReadAllText(reference), written,
-                CsiProMax.ProgramFiles.E2kSectionDiff.Sections(CsiProMax.ProgramFiles.EdbModel.E2k(file)).Keys,
-                CsiProMax.ProgramFiles.EdbModel.Reads);
+                null, CsiProMax.ProgramFiles.EdbModel.Reads);
             var show = Option("--show") is { } s ? int.Parse(s, CultureInfo.InvariantCulture) : 5;
             foreach (var r in results)
             {
