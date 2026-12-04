@@ -271,11 +271,18 @@ static class SapTemplateTests
                 Check(ht["AREA EDGE CONSTRAINT ASSIGNMENTS"].Count == ht["CONNECTIVITY - AREA"].Count && ht["GRID LINES"].Count(r => r["AxisDir"] != "Z") == 4, $"{holeType}: every plate edge-constrained, the outer grid lines");
                 Check(pts.Values.Any(p => Math.Abs(p.X - 1.8288 - 0.2286) < 1e-9 || Math.Abs(p.X - 0.2286 - 0.2286) < 1e-9), $"{holeType}: the band round the hole, a quarter of it wide");
             }
+            // Batch 5 (2026-12-04): Load 2 is pattern TRAFFIC-2; a truck on a slab with a hole; the haunch open along Y.
+            var load2 = Tables(S2kWriter.Write(Model(link, "sap_underground", new { type = "Top Slab", values = new { truck1_active = 1, truck1_pattern = 2 } }), "a.s2k").Text);
+            Check(load2["LOAD PATTERN DEFINITIONS"].Any(r => r["LoadPat"] == "TRAFFIC-2" && r["DesignType"] == "Other") && load2["JOINT LOADS - FORCE"].All(r => r["LoadPat"] == "TRAFFIC-2"), "Load 2 makes TRAFFIC-2");
+            var holeTruck = Tables(S2kWriter.Write(Model(link, "sap_underground", new { type = "Top Slab", values = new { holes = 1, hole1_active = 1, hole1_x = 1.8288, hole1_y = 0.9144, truck1_active = 1 } }), "a.s2k").Text);
+            Check(holeTruck["JOINT LOADS - FORCE"].Count > 0 && holeTruck["JOINT COORDINATES"].Count(r => r["SpecialJt"] == "Yes") >= 4, "a truck on a slab with a hole: its joint forces and patch joints");
+            var haunchY = Tables(S2kWriter.Write(Model(link, "sap_underground", new { type = "3-Sided Bridge", values = new { opening_axis_y = 1, haunch = 0.3048 } }), "a.s2k").Text);
+            Check(haunchY["CONNECTIVITY - AREA"].Count == 156 && haunchY["JOINT COORDINATES"].Any(r => Math.Abs(V(r["XorR"]) - 0.381) < 1e-9 && Math.Abs(V(r["Z"]) - 1.2954) < 1e-9), "the haunch open along Y reaches 0.381 into the top from each end wall");
             var holeSlab = Tables(S2kWriter.Write(Model(link, "sap_underground", new { type = "Bottom Slab", values = new { hole1_active = 1, hole2_active = 1 } }), "a.s2k").Text);
             Check(Math.Abs(holeSlab["JOINT LOADS - FORCE"].Where(r => r["LoadPat"] == "TOP").Sum(r => V(r["F3"])) + 14.5939 * 2 * (3.6576 + 1.8288)) < 1e-6, "the edge's line load all there with the edge's own spacing");
-            foreach (var refused in new object[] { new { type = "3-Sided Bridge", values = new { haunch = 0.2, opening_axis_y = 1 } }, new { type = "Top Section", values = new { haunch = 0.2 } },
+            foreach (var refused in new object[] { new { type = "Top Section", values = new { haunch = 0.2 } },
                 new { type = "Top Slab", values = new { holes = 1, hole1_active = 1, hole1_x = 3.6 } }, new { type = "Riser", values = new { hole1_active = 1 } },
-                new { type = "Top Slab", values = new { hole1_active = 1, truck1_active = 1 } }, new { type = "Bottom Slab", values = new { truck1_active = 1 } }, new { type = "Top Slab", values = new { truck1_active = 1, truck1_x = 3.5 } } })
+                new { type = "Top Slab", values = new { truck1_active = 1, truck1_pattern = 0 } }, new { type = "Bottom Slab", values = new { truck1_active = 1 } }, new { type = "Top Slab", values = new { truck1_active = 1, truck1_x = 3.5 } } })
             {
                 try { New(link, "sap_underground", refused); throw new Exception($"{JsonSerializer.Serialize(refused)} was not refused"); }
                 catch (ToolInputException) { }

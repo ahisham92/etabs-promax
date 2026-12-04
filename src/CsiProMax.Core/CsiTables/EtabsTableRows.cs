@@ -215,6 +215,79 @@ public static class EtabsTableRows
             // loads included (tables-a, P0155, 2026-12-04).
             Add("Load Pattern Definitions", new() { ["Name"] = p.Name, ["IsAuto"] = p.Name.StartsWith('~') ? "Yes" : "No", ["Type"] = p.Type, ["SelfWtMult"] = N(p.SelfWeight) });
 
+        // ---- automatic seismic and wind loads: the definition's own row, as ETABS 23.2's auto load tables hold it (A36-Part4,
+        // tables-a, tables-b b11, 2026-12-04). Only what the definition stores is given (Ahmed 2026-12-04: ETABS generates
+        // the rest): values ETABS works out from the code (Fa, Fv, S, Tb, Tc, Td, Beta), the rows it generates for each
+        // direction or wind case (EQX(1/2), WIND(1/12)...) and the exposure widths it measures are left out.
+        foreach (var w in Raw(m, "LOAD PATTERNS").Where(w => w.Count >= 3 && w[0] is "SEISMIC" or "WIND"))
+        {
+            var name = E2kText.Unquote(w[1]);
+            var code = E2kText.Unquote(w[2]).ToUpperInvariant();
+            var d = Pairs(w, 3);
+            var r = new Dictionary<string, string> { ["Name"] = name, ["IsAuto"] = "No" };
+            if (w[0] == "SEISMIC")
+            {
+                var dirs = (d.GetValueOrDefault("DIR") ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                string Has(string dir) => dirs.Contains(dir) ? "Yes" : "No";
+                r["XDir"] = Has("X"); r["XDirPlusE"] = Has("X+ECC"); r["XDirMinusE"] = Has("X-ECC"); r["YDir"] = Has("Y"); r["YDirPlusE"] = Has("Y+ECC"); r["YDirMinusE"] = Has("Y-ECC");
+                r["EccRatio"] = Val(d, "ECC"); r["TopStory"] = d.GetValueOrDefault("TOPSTORY", ""); r["BotStory"] = d.GetValueOrDefault("BOTTOMSTORY", "");
+                r["OverStory"] = ""; r["OverDiaph"] = ""; r["OverEcc"] = "";
+                if (code == "USER COEFFICIENT")
+                {
+                    r["C"] = Val(d, "SHEARCOEFF"); r["K"] = Val(d, "HEIGHTEXPONENT");
+                    Add("Load Pattern Definitions - Auto Seismic - User Coefficient", r);
+                    continue;
+                }
+                // Period: program calculated, user defined (b11: PERIODTYPE "USER" USERT 0.83) or approximate (b11: CT 0.065).
+                var period = d.GetValueOrDefault("PERIODTYPE") switch { "PROGCALC" => "Program Calculated", "USER" => "User Defined", "APPROXIMATE" => "Approximate", _ => null };
+                if (period is null) continue;
+                r["PeriodType"] = period; r["UserT"] = period == "User Defined" ? Val(d, "USERT") : "";
+                if (code == "ASCE 7-10" && d.GetValueOrDefault("OPTION") == "USER")
+                {
+                    // Ct and x by the structure type ETABS stores (ASCE 7-10 Table 12.8-2): type 0 steel moment frames 0.028 and 0.8
+                    // (tables-a), type 3 all other structural systems 0.02 and 0.75 (A36-Part4); blank for a user period (b11).
+                    // Other types are left out.
+                    if (period == "User Defined") r["CtAndX"] = "";
+                    else if (d.GetValueOrDefault("CTTYPE") switch { "0" => "0.028; 0.8", "3" => "0.02; 0.75", _ => null } is { } ct) r["CtAndX"] = ct;
+                    r["SsAndS1From"] = "User Defined"; r["Latitude"] = ""; r["Longitude"] = ""; r["ZipCode"] = "";
+                    foreach (var (k, key) in new[] { ("Ss", "SS"), ("S1", "S1"), ("TL", "TL"), ("R", "R"), ("Omega", "OMEGA"), ("Cd", "CD"), ("I", "I") }) r[k] = Val(d, key);
+                    r["SiteClass"] = d.GetValueOrDefault("SITECLASS", "");
+                    Add("Load Pattern Definitions - Auto Seismic - ASCE 7-10", r);
+                }
+                else if (code == "EUROCODE8 2004" && d.ContainsKey("AG"))
+                {
+                    r["Ct"] = period == "Approximate" ? Val(d, "CT") : ""; r["Country"] = d.GetValueOrDefault("COUNTRY", ""); r["Ag"] = Val(d, "AG");
+                    r["SpecType"] = d.GetValueOrDefault("SPECTRUMTYPE", ""); r["MSpecType"] = ""; r["GroundType"] = d.GetValueOrDefault("GROUNDTYPE", ""); r["SGroundType"] = "";
+                    r["q"] = Val(d, "Q"); r["Lambda"] = Val(d, "LAMBDA");
+                    Add("Load Pattern Definitions - Auto Seismic - Eurocode8 2004", r);
+                }
+                continue;
+            }
+            // Wind: exposure from diaphragms or from shell objects (b11 WAREA: EXPOSUREFROM "AREAS" shows Shells, with no
+            // Cp, case or eccentricities); a parapet when PARAPETHEIGHT is given (A36-Part4 3); user Cp when the line gives
+            // WINDWARDCP / LEEWARDCP (b11), else USERCP "No".
+            var areas = d.GetValueOrDefault("EXPOSUREFROM") == "AREAS";
+            if (d.GetValueOrDefault("EXPOSUREFROM") is not ("DIAPHRAGMS" or "AREAS")) continue;
+            r["Exposure"] = areas ? "Shells" : "Diaphragms"; r["TopStory"] = d.GetValueOrDefault("TOPSTORY", ""); r["BotStory"] = d.GetValueOrDefault("BOTTOMSTORY", "");
+            r["Parapet"] = d.ContainsKey("PARAPETHEIGHT") ? "Yes" : "No"; r["ParapetHt"] = Val(d, "PARAPETHEIGHT");
+            if (code is "ASCE 7-10" or "ASCE 7-16")
+            {
+                var userCp = d.ContainsKey("WINDWARDCP");
+                r["UserCp"] = areas ? "" : userCp ? "Yes" : "No"; r["UserCpw"] = userCp ? Val(d, "WINDWARDCP") : ""; r["UserCpl"] = userCp ? Val(d, "LEEWARDCP") : "";
+                r["ASCECase"] = d.GetValueOrDefault("CASE") is { } c ? (c == "ALL" ? "Create All" : c) : "";
+                r["e1"] = Val(d, "E1"); r["e2"] = Val(d, "E2"); r["WindSpeed"] = Val(d, "SPEED"); r["ExpType"] = d.GetValueOrDefault("EXPOSURE", "");
+                r["kzt"] = Val(d, "KZT"); r["GustFact"] = Val(d, "GUSTFACTOR"); r["Kd"] = Val(d, "KD"); r["SolidGross"] = "";
+                if (code == "ASCE 7-16") r["GrdElevFact"] = Val(d, "KE");
+                Add("Load Pattern Definitions - Auto Wind - " + (code == "ASCE 7-10" ? "ASCE 7-10" : "ASCE 7-16"), r);
+            }
+            else if (code == "EUROCODE1 2005")
+            {
+                r["CPWindward"] = Val(d, "WINDWARDCP"); r["CPLeeward"] = Val(d, "LEEWARDCP"); r["WindSpeed"] = Val(d, "VB"); r["Terrain"] = d.GetValueOrDefault("TERRAIN", "");
+                r["Orography"] = Val(d, "ORO"); r["K1"] = Val(d, "K11"); r["CsCd"] = Val(d, "CSCD"); r["Rho"] = Val(d, "RHO");
+                Add("Load Pattern Definitions - Auto Wind - Eurocode1 2005", r);
+            }
+        }
+
         // ---- load combinations: a row for each case or combination in it, the combination's type on the first, as
         // ETABS 23.2's "Load Combination Definitions" holds them (A36-Part4, P0155) ----
         foreach (var c in m.Combos)

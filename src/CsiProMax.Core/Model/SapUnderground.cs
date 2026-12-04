@@ -49,8 +49,6 @@ public static class SapUnderground
         var haunch = N("haunch");
         if (haunch < 0) throw new ArgumentException("haunch must be 0 or more.");
         if (haunch > Tol && type != "3-Sided Bridge") throw new ArgumentException("Only the 3-Sided Bridge has a haunch.");
-        // SAP2000 was captured with a haunch on the X opening only; the two together are refused, not guessed.
-        if (haunch > Tol && openY) throw new ArgumentException("A haunch with the opening along Y is not matched to SAP2000 yet; use the X opening or no haunch.");
 
         double l = Pos("length"), w = Pos("width"), h = Pos("height");
         int nx = Count("spaces_x"), ny = Count("spaces_y"), nz = Count("spaces_z");
@@ -76,9 +74,11 @@ public static class SapUnderground
         // the two across each corner.
         static double[] Even(double a, double b, int n) => [.. Enumerable.Range(0, n + 1).Select(i => i == n ? b : a + i * ((b - a) / n))];
         double hy = haunch > Tol ? haunch + tWall / 2 : 0, hz = haunch > Tol ? haunch + tTop / 2 : 0;
-        if (haunch > Tol && (2 * hy >= wc - Tol || hz >= hc - Tol)) throw new ArgumentException("The haunch is too big for the bridge.");
-        var xs = Even(0, lc, nx);
-        var ys = haunch > Tol ? [0, .. Even(hy, wc - hy, ny), wc] : Even(0, wc, ny);
+        // Open along Y the walls stand at the X ends, so the haunch splits the top plate along X instead (its export
+        // with Opening Axis Y and Haunch Size 0.3048, batch5, 2026-12-04: 0.381 then 0.254 spaces to 3.429, 3.81).
+        if (haunch > Tol && (2 * hy >= (openY ? lc : wc) - Tol || hz >= hc - Tol)) throw new ArgumentException("The haunch is too big for the bridge.");
+        var xs = haunch > Tol && openY ? [0, .. Even(hy, lc - hy, nx), lc] : Even(0, lc, nx);
+        var ys = haunch > Tol && !openY ? [0, .. Even(hy, wc - hy, ny), wc] : Even(0, wc, ny);
         var zs = slab ? [0.0] : haunch > Tol ? [.. Even(0, hc - hz, nz), hc] : Even(0, hc, nz);
 
         // Grade: the overburden is measured from the top face of the top plate, or from the top of the walls when there is
@@ -107,6 +107,13 @@ public static class SapUnderground
         if (haunch > Tol)
         {
             var zh = hc - hz;
+            if (openY)
+                for (var j = 0; j + 1 < ys.Length; j++)
+                {
+                    areas.Add(([(0, ys[j], zh), (0, ys[j + 1], zh), (hy, ys[j + 1], hc), (hy, ys[j], hc)], "WALL", false));
+                    areas.Add(([(lc, ys[j + 1], zh), (lc, ys[j], zh), (lc - hy, ys[j], hc), (lc - hy, ys[j + 1], hc)], "WALL", false));
+                }
+            else
             for (var i = 0; i + 1 < xs.Length; i++)
             {
                 areas.Add(([(xs[i + 1], 0, zh), (xs[i], 0, zh), (xs[i], hy, hc), (xs[i + 1], hy, hc)], "WALL", false));
@@ -172,6 +179,7 @@ public static class SapUnderground
         // is what SAP2000 writes there (the Top Section export, every row), copied as it is.
         var truckRows = new List<string>();
         var special = new HashSet<int>();
+        var truckPatterns = new List<string>();
         var trucksN = N("trucks");
         if (trucksN < 0 || trucksN != Math.Floor(trucksN)) throw new ArgumentException("Number of Trucks is a whole number, 0 or more.");
         var trucks = (int)trucksN;
@@ -184,13 +192,14 @@ public static class SapUnderground
                 return fallback ?? throw new ArgumentException($"Truck {i} needs truck{i}_{name}: only the two trucks SAP2000 starts with have defaults.");
             }
             if (TruckN("active", 0) == 0) continue;
-            if (holes.Count > 0) throw new ArgumentException("Trucks on a plate with holes are not matched to SAP2000 yet; leave the trucks or the holes inactive.");
             if (!top) throw new ArgumentException($"A {type} has no top plate for a truck; leave the trucks inactive.");
             double xc = TruckN("x", Row(0.9144, 2.7432)), yc = TruckN("y", Row(0.9144, 0.9144)), sx = TruckN("size_x", Row(0.508, 0.508)),
                 sy = TruckN("size_y", Row(0.254, 0.254)), load = TruckN("load", Row(106.7573, 106.7573)), pat = TruckN("pattern", 1);
             if (!(sx > 0) || !(sy > 0)) throw new ArgumentException($"Truck {i}'s X and Y sizes must be above 0.");
-            // Only Load 1 (TRAFFIC-1) was captured; another load number is refused rather than its pattern name guessed.
-            if (pat != 1) throw new ArgumentException($"Truck {i}: only Load 1 (load pattern TRAFFIC-1) is matched to SAP2000 yet.");
+            // Load is the pattern's number: Load 2 makes TRAFFIC-2 (its export, batch5, 2026-12-04).
+            if (pat < 1 || pat != Math.Floor(pat)) throw new ArgumentException($"Truck {i}'s Load is a pattern number, 1 or more.");
+            var truckPattern = $"TRAFFIC-{(int)pat}";
+            if (!truckPatterns.Contains(truckPattern)) truckPatterns.Add(truckPattern);
             double x0 = xc - sx / 2, x1 = xc + sx / 2, y0 = yc - sy / 2, y1 = yc + sy / 2;
             if (x0 < -Tol || x1 > lc + Tol || y0 < -Tol || y1 > wc + Tol) throw new ArgumentException($"Truck {i} reaches past the top plate ({Num(lc)} by {Num(wc)}).");
             var m1 = walls ? ka * gamma * (above + hc) : 0;
@@ -206,14 +215,19 @@ public static class SapUnderground
                 {
                     var (cx, cy, _) = a.C[n];
                     var share = (Math.Abs(cx - ax1) < Tol ? wx : 1 - wx) * (Math.Abs(cy - ay1) < Tol ? wy : 1 - wy);
-                    truckRows.Add($"Joint={c[n]}   LoadPat=TRAFFIC-1   CoordSys=GLOBAL   F1=0   F2=0   F3={Num(-part * share)}   M1={Num(m1)}   M2=0   M3=0");
+                    truckRows.Add($"Joint={c[n]}   LoadPat={truckPattern}   CoordSys=GLOBAL   F1=0   F2=0   F3={Num(-part * share)}   M1={Num(m1)}   M2=0   M3=0");
                 }
             }
             var z = hc;
+            // The plate's lines under the patch: its plates' edges (the grid, or a slab with holes its zones' own lines,
+            // as the Top Slab export with a hole and a truck has them, batch5).
+            var under = areas.Where(a => a.Section == "TOP" && a.C.Min(v => v.Item1) < x1 - Tol && a.C.Max(v => v.Item1) > x0 + Tol && a.C.Min(v => v.Item2) < y1 - Tol && a.C.Max(v => v.Item2) > y0 + Tol).ToList();
+            var tx = under.SelectMany(a => a.C.Select(v => v.Item1)).Where(x => x > x0 + Tol && x < x1 - Tol).Distinct().ToList();
+            var ty = under.SelectMany(a => a.C.Select(v => v.Item2)).Where(y => y > y0 + Tol && y < y1 - Tol).Distinct().ToList();
             foreach (var (px, py) in new[] { (x0, y0), (x0, y1), (x1, y0), (x1, y1) }
-                .Concat(xs.Where(x => x > x0 + Tol && x < x1 - Tol).SelectMany(x => new[] { (x, y0), (x, y1) }))
-                .Concat(ys.Where(y => y > y0 + Tol && y < y1 - Tol).SelectMany(y => new[] { (x0, y), (x1, y) }))
-                .Concat(xs.Where(x => x > x0 + Tol && x < x1 - Tol).SelectMany(x => ys.Where(y => y > y0 + Tol && y < y1 - Tol).Select(y => (x, y)))))
+                .Concat(tx.SelectMany(x => new[] { (x, y0), (x, y1) }))
+                .Concat(ty.SelectMany(y => new[] { (x0, y), (x1, y) }))
+                .Concat(tx.SelectMany(x => ty.Select(y => (x, y)))))
                 special.Add(J(px, py, z));
         }
 
@@ -275,8 +289,8 @@ public static class SapUnderground
         if (walls) Section("WALL", tWall, "Red");
         t.Add("AREA SECTION PROPERTIES", [.. sections]);
         // An active truck adds its load pattern after SAP2000's own ones, of design type Other, and is not in COMB1.
-        if (truckRows.Count > 0) patterns = [.. patterns, "TRAFFIC-1"];
-        static string Design(string n) => n == "SELF" ? "Dead" : n == "TRAFFIC-1" ? "Other" : "Live";
+        patterns = [.. patterns, .. truckPatterns];
+        static string Design(string n) => n == "SELF" ? "Dead" : n.StartsWith("TRAFFIC-", StringComparison.Ordinal) ? "Other" : "Live";
         t.Add("LOAD PATTERN DEFINITIONS", [.. patterns.Select(n => $"LoadPat={n}   DesignType={Design(n)}   SelfWtMult={(n == "SELF" ? 1 : 0)}")]);
         if (combo.Length > 0)
             t.Add("COMBINATION DEFINITIONS", [.. combo.Select((c, i) => i == 0
@@ -285,7 +299,7 @@ public static class SapUnderground
         string Case(string n, string type2, string design, string act) =>
             $"Case={n}   Type={type2}   InitialCond=Zero   DesTypeOpt=\"Prog Det\"   DesignType={design}   DesActOpt=\"Prog Det\"   DesignAct={act}   AutoType=None   RunCase=Yes   CaseStatus=\"Not Run\"";
         t.Add("LOAD CASE DEFINITIONS", [Case("SELF", "LinStatic", "Dead", "Non-Composite"), Case("MODAL", "LinModal", "Other", "Other"),
-            .. patterns.Skip(1).Select(n => n == "TRAFFIC-1" ? Case(n, "LinStatic", "Other", "Other") : Case(n, "LinStatic", "Live", "\"Short-Term Composite\""))]);
+            .. patterns.Skip(1).Select(n => n.StartsWith("TRAFFIC-", StringComparison.Ordinal) ? Case(n, "LinStatic", "Other", "Other") : Case(n, "LinStatic", "Live", "\"Short-Term Composite\""))]);
         t.Add("CASE - STATIC 1 - LOAD ASSIGNMENTS", [.. patterns.Select(n => $"Case={n}   LoadType=\"Load pattern\"   LoadName={n}   LoadSF=1")]);
         t.Add("CASE - MODAL 1 - GENERAL", "Case=MODAL   ModeType=Eigen   MaxNumModes=12   MinNumModes=1   EigenShift=0   EigenCutoff=0   EigenTol=1E-09   AutoShift=Yes");
         t.Add("GROUPS 1 - DEFINITIONS", "GroupName=ALL   Selection=Yes   SectionCut=Yes   Steel=Yes   Concrete=Yes   Aluminum=Yes   ColdFormed=Yes   Stage=Yes   Bridge=Yes   AutoSeismic=No   AutoWind=No   SelDesSteel=No   SelDesAlum=No   SelDesCold=No   MassWeight=Yes   Color=Red");

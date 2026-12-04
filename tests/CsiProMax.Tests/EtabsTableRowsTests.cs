@@ -325,6 +325,12 @@ static class EtabsTableRowsTests
                 "$ LINE ASSIGNS", "  LINEASSIGN  \"B2\"  \"Story2\"  SECTION \"BM300x500\"",
                 "$ AREA ASSIGNS", "  AREAASSIGN  \"F1\"  \"Story2\"  SECTION \"SLAB200\"  DIAPH  \"D1\"",
                 "$ LOAD PATTERNS", "  LOADPATTERN \"Dead\"  TYPE  \"Dead\"  SELFWEIGHT  1", "  LOADPATTERN \"EQEC8\"  TYPE  \"Seismic\"  SELFWEIGHT  0",
+                "  LOADPATTERN \"EQA710\"  TYPE  \"Seismic\"  SELFWEIGHT  0",
+                "  SEISMIC \"EQEC8\"  \"EUROCODE8 2004\"    DIR \"X Y X+ECC Y+ECC X-ECC Y-ECC\"  ECC 0.05  TOPSTORY \"Story2\"    BOTTOMSTORY \"Base\"   PERIODTYPE \"PROGCALC\"    COUNTRY \"CEN Default\"    AG 0.4  SPECTRUMTYPE 1 GROUNDTYPE B  Q 2  LAMBDA 1",
+                "  SEISMIC \"EQA710\"  \"ASCE 7-10\"    DIR \"X Y X+ECC Y+ECC X-ECC Y-ECC\"  ECC 0.05  TOPSTORY \"Story2\"    BOTTOMSTORY \"Base\"   PERIODTYPE \"PROGCALC\"   CTTYPE 0  OPTION   USER   R 8  OMEGA 3  CD 5.5  I 1  SITECLASS \"B\"    Ss 2.29  S1 0.869  TL 8",
+                "  LOADPATTERN \"WA710\"  TYPE  \"Wind\"  SELFWEIGHT  0", "  LOADPATTERN \"WAREA\"  TYPE  \"Wind\"  SELFWEIGHT  0",
+                "  WIND \"WA710\"  \"ASCE 7-10\"  EXPOSUREFROM \"DIAPHRAGMS\"    WINDWARDCP 0.75  LEEWARDCP 0.45  TOPSTORY \"Story2\"  BOTTOMSTORY \"Base\"  SPEED 91  EXPOSURE \"B\"    KZT 1.07  GUSTFACTOR 0.83  KD 0.88  CASE 2  E1 0.12  E2 0.17",
+                "  WIND \"WAREA\"  \"ASCE 7-10\"  EXPOSUREFROM \"AREAS\"  TOPSTORY \"Story2\"  BOTTOMSTORY \"Base\"  SPEED 97  EXPOSURE \"D\"    KZT 1.03  GUSTFACTOR 0.86  KD 0.82",
                 "$ FUNCTIONS", "  FUNCTION \"UnifRS\"  FUNCTYPE \"SPECTRUM\"  DAMPRATIO 0.05  SPECTYPE \"USER\"  ", "  FUNCTION \"UnifRS\"  TIMEVAL \"0  1  1  1\"  ",
                 "  FUNCTION \"UnifSS\"  FUNCTYPE \"STEADYSTATE\"  SSTYPE \"USER\"    FREQUNIT \"HZ\"  ", "  FUNCTION \"UnifSS\"  TIMEVAL \"0  1  1  1\"  ",
                 "$ FRAME OBJECT LOADS", "  LINELOAD  \"B2\"  \"Story2\"  TYPE \"TRAPF\"  DIR \"GRAV\"  LC \"Dead\"  FSTART 2.1  FEND 4.3  RDSTART 0.2  RDEND 0.8  ",
@@ -355,6 +361,23 @@ static class EtabsTableRowsTests
             Check(eigen["MaxModes"] == "12" && double.Parse(eigen["ConvTol"], CultureInfo.InvariantCulture) == 1e-9 && eigen["StiffType"] == "P-Delta" && eigen["AutoShift"] == "Yes", "the eigen modal case: " + string.Join(", ", eigen.Select(kv => kv.Key + "=" + kv.Value)));
             var staged = t["Load Case Definitions - Nonlinear Staged Construction"][0];
             Check(staged["ResultsType"] == "End Each Stage" && staged["SolScheme"] == "Events Only" && staged["MaxTotal"] == "210" && staged["MaxNull"] == "55" && staged["MaxEvents"] == "26", "a staged case saving each stage, events only");
+            // The auto seismic patterns' own rows (tables-a: EQA710 ASCE 7-10, EQEC8 Eurocode 8 2004); code-worked values left out.
+            void Row(string table, int index, params (string Key, string Value)[] want)
+            {
+                Check(t.TryGetValue(table, out var rows) && rows.Count > index, $"{table}: no row {index + 1}");
+                foreach (var (k, v) in want) Check(rows![index].GetValueOrDefault(k) == v, $"{table} row {index + 1}: {k} '{rows[index].GetValueOrDefault(k)}', not '{v}'");
+            }
+            Row("Load Pattern Definitions - Auto Seismic - ASCE 7-10", 0, ("Name", "EQA710"), ("IsAuto", "No"), ("XDir", "Yes"), ("YDirMinusE", "Yes"), ("EccRatio", "0.05"),
+                ("TopStory", "Story2"), ("BotStory", "Base"), ("PeriodType", "Program Calculated"), ("CtAndX", "0.028; 0.8"), ("SsAndS1From", "User Defined"), ("Ss", "2.29"),
+                ("S1", "0.869"), ("TL", "8"), ("SiteClass", "B"), ("R", "8"), ("Omega", "3"), ("Cd", "5.5"), ("I", "1"));
+            Check(!t["Load Pattern Definitions - Auto Seismic - ASCE 7-10"][0].ContainsKey("Fa"), "Fa is the code's, left out");
+            Row("Load Pattern Definitions - Auto Seismic - Eurocode8 2004", 0, ("Name", "EQEC8"), ("Country", "CEN Default"), ("Ag", "0.4"), ("SpecType", "1"), ("GroundType", "B"),
+                ("q", "2"), ("Lambda", "1"), ("Ct", ""));
+            // The auto wind patterns' own rows (b11, ETABS 23.2 2026-12-04): user Cp from diaphragms, none from shells.
+            Row("Load Pattern Definitions - Auto Wind - ASCE 7-10", 0, ("Name", "WA710"), ("Exposure", "Diaphragms"), ("TopStory", "Story2"), ("BotStory", "Base"),
+                ("Parapet", "No"), ("UserCp", "Yes"), ("UserCpw", "0.75"), ("UserCpl", "0.45"), ("ASCECase", "2"), ("e1", "0.12"), ("e2", "0.17"), ("WindSpeed", "91"),
+                ("ExpType", "B"), ("kzt", "1.07"), ("GustFact", "0.83"), ("Kd", "0.88"));
+            Row("Load Pattern Definitions - Auto Wind - ASCE 7-10", 1, ("Name", "WAREA"), ("Exposure", "Shells"), ("UserCp", ""), ("ASCECase", ""), ("WindSpeed", "97"), ("ExpType", "D"));
         });
 
         yield return ("etabs table rows: every row matches ETABS 23.2's own table rows of the same model (CPM_ETABS_TABLES)", () =>
