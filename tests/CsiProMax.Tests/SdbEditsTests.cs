@@ -730,6 +730,42 @@ static class SdbEditsTests
                     e.SetDimension("MergeTol", 0.002); e.SetDimension("FineGrid", 0.3); e.SetDimension("Nudge", 0.4);
                     e.SetDimension("SelectTol", 4); e.SetDimension("SnapTol", 13);
                 }, folder: writer);
+                // x025: a linear static case's loads given again (the case's design type follows its patterns).
+                Same("x025", (e, _) => e.SetCaseLoads("LIVE", [("LIVE", 1), ("DEAD", 0.5)]), folder: writer);
+                var writer2 = Environment.GetEnvironmentVariable("CPM_SAP_WRITER2");
+                if (!string.IsNullOrEmpty(writer2) && Directory.Exists(writer2))
+                {
+                    // sap-writer-2 (2026-12-04): the same with Dead first, Dead only, and on the DEAD case.
+                    Same("y001", (e, _) => e.SetCaseLoads("DEAD", [("DEAD", 1), ("LIVE", 0.5)]), folder: writer2);
+                    Same("y002", (e, _) => e.SetCaseLoads("LIVE", [("LIVE", 1), ("DEAD", 1)]), folder: writer2);
+                    Same("y003", (e, _) => e.SetCaseLoads("LIVE", [("DEAD", 1)]), folder: writer2);
+                    Same("y004", (e, _) => e.SetCaseLoads("LIVE", [("DEAD", 0.5), ("LIVE", 1)]), folder: writer2);
+                }
+                var materials = Environment.GetEnvironmentVariable("CPM_SAP_MATERIALS");
+                if (!string.IsNullOrEmpty(materials) && Directory.Exists(materials))
+                {
+                    // sap-materials (2026-12-04): materials from SAP2000's own library files (in the capture's
+                    // library-xml folder), each from the same base; the note's time and the colour come from the save.
+                    // Aluminum and cold formed are refused (SAP2000 builds their stress-strain curve).
+                    foreach (var line in File.ReadAllLines(Path.Combine(materials, "log-b.txt")).Where(l => l.Contains(" OK ")))
+                    {
+                        var m = System.Text.RegularExpressions.Regex.Match(line, @"^(m\d+) OK type=(\d) (.*?) \| (.*?) \| (.*?) -> name=");
+                        if (m.Groups[2].Value is "4" or "5") continue;
+                        Same(m.Groups[1].Value, (e, sap) =>
+                        {
+                            var added = sap.Section(1).Field("Materials")!.Items![4];
+                            var note = added.Field("Notes")!.Text;
+                            var when = DateTime.ParseExact(note[(note.IndexOf(" added ") + 7)..], "M/d/yyyy h:mm:ss tt", System.Globalization.CultureInfo.InvariantCulture);
+                            e.AddLibraryMaterial(Path.Combine(materials, "library-xml"), m.Groups[3].Value, m.Groups[4].Value, m.Groups[5].Value, added.Field("Color")!.Number, when);
+                        }, folder: materials, from: null);
+                    }
+                    foreach (var (id, type) in new[] { ("m001", 1), ("m002", 2), ("m006", 6), ("m007", 7) })
+                        Same(id, (e, sap) =>
+                        {
+                            var added = sap.Section(1).Field("Materials")!.Items![4];
+                            e.AddUserMaterial(added.Field("Name")!.Text, type, added.Field("Color")!.Number);
+                        }, folder: materials);
+                }
                 Same("x043", (e, _) => e.DeleteArea("1"), folder: writer);
                 Same("x004", (e, sap) =>
                 {
