@@ -201,6 +201,9 @@ public static class SapTools
         NotHere("check_drift", "Use check_displacement (lateral displacement against height), or read_table with \"Joint Displacements\"."),
         NotHere("check_torsion", "Compare joint displacements at the corners of a level with joint_displacements."),
         NotHere("check_story_irregularity", "Read the masses and stiffnesses with read_table, or compare levels with joint_displacements and base_reactions."),
+        // Draw Frame/Cable/Tendon as a cable or tendon, Draw 1 and 2 Joint Link, and solids: the same tool as the Engine's.
+        new("draw_sap_object", PropertyTools.DrawSapObjectText, PropertyTools.DrawSapObjectSchema, Ask.Changes, PropertyTools.DrawSapObject, PropertyTools.DrawSapObjectSays),
+        new("set_cable_tendon_shape", PropertyTools.CableTendonShapeText, PropertyTools.CableTendonShapeSchema, Ask.Changes, PropertyTools.CableTendonShape, PropertyTools.CableTendonShapeSays),
     ];
 
     /// <summary>All of SAP2000's checks in one report, as the review pack and check_report give it.</summary>
