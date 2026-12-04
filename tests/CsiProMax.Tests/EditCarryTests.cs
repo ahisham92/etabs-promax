@@ -227,6 +227,9 @@ static class EditCarryTests
         // The grid system's name (not in SAP2000, which refuses it) and bubble size (ETABS objects thread, 2026-12-04).
         ("define_grids", """{"grids":[{"label":"CPM1","direction":"X","coordinate":{xm}}],"system_name":"CPM-GS","bubble_size":1.7}"""),
         ("define_grids", """{"grids":[{"label":"CPM1","direction":"X","coordinate":{xm}}],"bubble_size":1.7}"""),
+        ("define_grids", """{"grids":[],"bubble_size":0.5}"""),
+        ("define_group", """{"name":"Story1"}"""),
+        ("define_grids", """{"grids":[{"label":"\u0022","direction":"Y","coordinate":1}]}"""),
         // A support joint at the base in a group: SAFE's file left it out, as only the slab level's points were looked at.
         ("define_group>assign_group_data", """{"name":"CPM-G4"} >> {"group":"CPM-G4","objects":["{basejoint}"],"joints":true}"""),
         // Every other Engine tool that changes the model (Ahmed 2026-12-04: no modelling gap in the three programs).

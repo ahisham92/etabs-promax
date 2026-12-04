@@ -329,6 +329,56 @@ static class SapOtherObjectsTests
             var edge = Rows(S2kWriter.Write(link.Model).Text, "SOLID EDGE CONSTRAINT ASSIGNMENTS");
             Check(edge.Count == 2 && edge.All(r => r["Constrained"] == "Yes" && !r.ContainsKey("Edge")) && edge[0]["Solid"] == "2", "SOLID EDGE CONSTRAINT ASSIGNMENTS as SAP2000 writes it for extruded solids: " + string.Join(" | ", edge.Select(r => string.Join(" ", r))));
         });
+        yield return ("sap2000 Edit > Extrude as SAP2000 26.3 did it: Convert Areas To Solids (two solids through the thickness, area gone, edges constrained), Add Solids between Areas (2 x 2 x 2 in its order), Add Areas between Lines, Normal to Area Surface; and a General Reference Line in its three tables, through the .s2k and back", () =>
+        {
+            var m = S2kReader.Read(Sample("sap2000-test-frame.s2k"), "Frame").Model;
+            m.Source = null;
+            Properties(m);
+            var link = new OfflineEtabs(m);
+            var areas = Physical.Areas(m).Where(a => a.Corners.Count == 4).ToList();
+            var first = areas[0];
+            var t = m.ShellSections.Find(x => x.Name == first.Section)!.Thickness!.Value;
+            var before = Physical.Areas(m).Count();
+            var conv = Run(link, "convert_areas_to_solids", new { areas = new[] { first.Label + "@" + first.Story } });
+            var solids = SapOtherObjects.List(link.Model).Where(o => o.Kind == "solid").ToList();
+            var c = first.Corners; var n = SapOtherObjects.Normal(c.Select(p => new[] { p.X, p.Y, p.Z }).ToList());
+            Check(solids.Count == 2 && conv["deleted_source"]!.GetValue<int>() == 1 && Physical.Areas(link.Model).Count() == before - 1, "two solids, the area gone: " + conv.ToJsonString());
+            Check(Math.Abs(solids[0].Points[0][2] - (c[0].Z - n[2] * t / 2)) < 1e-9 && Math.Abs(solids[0].Points[4][2] - c[0].Z) < 1e-9 && Math.Abs(solids[1].Points[4][2] - (c[0].Z + n[2] * t / 2)) < 1e-9,
+                $"the -3 half first, then the +3 half, {t} through (SAP2000: 2.9-3.0 and 3.0-3.1 for 0.2 at 3)");
+            Check(SapOtherObjects.Rows(link.Model, "solid", solids[0].Name, "Solid Edge Constraint Assignments").Single()["Constrained"] == "Yes", "edges constrained, as SAP2000 writes for converted solids");
+
+            // Add Solids between Areas: two flat squares 1 m apart, 2 x 2 x 2.
+            double[][] A = [[0, 0, 3], [4, 0, 3], [4, 4, 3], [0, 4, 3]], B = [[0, 0, 4], [4, 0, 4], [4, 4, 4], [0, 4, 4]];
+            var block = SapOtherObjects.BetweenAreas(A, B, 2, 2, 2);
+            bool At(double[] p, double x, double y, double z) => Math.Abs(p[0] - x) + Math.Abs(p[1] - y) + Math.Abs(p[2] - z) < 1e-9;
+            Check(block.Count == 8 && At(block[0][1], 2, 0, 3) && At(block[0][2], 0, 2, 3) && At(block[0][4], 0, 0, 3.5) && At(block[1][1], 4, 0, 3) && At(block[2][2], 0, 4, 3) && At(block[7][7], 4, 4, 4),
+                "SAP2000's 8 solids: along edge 1-2 first, then 1-4, then across (its solids 6 to 13)");
+            var two = areas.Skip(1).Take(2).Select(a => a.Label + "@" + a.Story).ToArray();
+            Check(Run(link, "add_solids_between_areas", new { areas = two })["solids"]!.AsArray().Count == 8, "the tool makes 8 by default");
+
+            // Add Areas between Lines: two beams of one story side by side.
+            var beams = Physical.Frames(link.Model).Where(f => f.Kind == LineKind.Beam).ToList();
+            var pair = beams.SelectMany(f => beams.Where(g => g != f && g.Story == f.Story && Math.Abs(f.I.X - g.I.X) < 1e-9 && Math.Abs(f.J.X - g.J.X) < 1e-9 && Math.Abs(f.I.Y - f.J.Y) < 1e-9 && Math.Abs(f.I.Y - g.I.Y) > 1e-9).Select(g => (f, g))).First();
+            var made = Run(link, "add_areas_between_lines", new { frames = new[] { pair.g.Label + "@" + pair.g.Story, pair.f.Label + "@" + pair.f.Story }, sort = "Y" });
+            var name = made["areas"]![0]!.GetValue<string>();
+            var area = Physical.Areas(link.Model).Single(a => a.Label + "@" + a.Story == name);
+            var (lo, hi) = pair.f.I.Y < pair.g.I.Y ? (pair.f, pair.g) : (pair.g, pair.f);
+            Check(area.Corners.Count == 4 && Math.Abs(area.Corners[0].Y - lo.I.Y) < 1e-9 && Math.Abs(area.Corners[2].Y - hi.I.Y) < 1e-9, "the area runs from the lower line (sorted by Y) to the next, on I, J, then J, I");
+
+            // Normal to Area Surface: +3 and -3 thicknesses.
+            var nrm = SapOtherObjects.ExtrudeNormal(A, 0.125, 1, 0.125, 1);
+            Check(nrm.Count == 2 && At(nrm[0][0], 0, 0, 2.875) && At(nrm[1][4], 0, 0, 3.125), "Normal to Area Surface: 0.125 below then 0.125 above");
+
+            // General Reference Line: SAP2000's three tables, S along the line.
+            Run(link, "general_reference_line", new { name = "GRL1", points = new[] { new[] { 0.0, 0 }, new[] { 4.0, 0 }, new[] { 4.0, 3 } } });
+            var text = S2kWriter.Write(link.Model).Text;
+            Check(Rows(text, "GENERAL REFERENCE LINE 01 - GENERAL").Single() is var g && g["GRLName"] == "GRL1" && g["CoordSys"] == "GLOBAL" && g["DiscAngle"] == "5" && g["Color"] == "Magenta" && g["Visible"] == "Yes", "the line's general row");
+            Check(Rows(text, "GENERAL REFERENCE LINE 02 - PLAN POINTS").Select(r => r["X"] + "," + r["Y"] + "," + r["CurveType"]).SequenceEqual(new[] { "0,0,None", "4,0,None", "4,3,None" }), "its plan points");
+            Check(Rows(text, "GENERAL REFERENCE LINE 03 - ELEVATION POINTS").Select(r => r["S"] + "," + r["Z"]).SequenceEqual(new[] { "0,0", "4,0", "7,0" }), "its elevation points: S along the line, Z 0");
+            Check(SapOtherObjects.ReferenceLines(S2kReader.Read(text, "Again").Model).Single().Plan.Count == 3, "the line came back from the .s2k");
+            Run(link, "general_reference_line", new { name = "GRL1", delete = true });
+            Check(Rows(S2kWriter.Write(link.Model).Text, "GENERAL REFERENCE LINE 02 - PLAN POINTS").Count == 0, "delete takes it off");
+        });
     }
 
     /// <summary>A cable section, a tendon section, a solid property and a linear link property, as SAP2000's Define forms keep them.</summary>

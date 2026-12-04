@@ -355,6 +355,111 @@ public static class SapOtherObjects
         }, null);
     }
 
+    /// <summary>
+    /// Draw > Draw/Edit General Reference Line: a named line through plan points, kept in SAP2000 26.3's own tables
+    /// (captured on Ahmed's PC 2026-12-04): GENERAL REFERENCE LINE 01 - GENERAL (GRLName, CoordSys, DiscLength, DiscAngle,
+    /// Color, Visible), 02 - PLAN POINTS (X, Y, CurveType) and 03 - ELEVATION POINTS (S along the line, Z, CurveType).
+    /// Drawn in plan, each point's elevation is 0 and its S the length along the line so far, as SAP2000 wrote them.
+    /// Setting a name again replaces that line; no points takes it off.
+    /// </summary>
+    public static void SetReferenceLine(StructuralModel m, string name, IReadOnlyList<double[]> plan, string coordSys = "GLOBAL", double? discLength = null, double discAngle = 5, string color = "Magenta", bool visible = true)
+    {
+        if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("A general reference line has a name.");
+        if (plan.Count == 1) throw new ArgumentException("A general reference line has two points or more.");
+        if (plan.Any(p => p.Length < 2 || !double.IsFinite(p[0]) || !double.IsFinite(p[1]))) throw new ArgumentException("Each point is [x, y].");
+        m.Kept ??= new(StringComparer.OrdinalIgnoreCase);
+        foreach (var t in ReferenceLineTables)
+            if (m.Kept.TryGetValue(KeptKey(t), out var rows)) { rows.RemoveAll(r => r.GetValueOrDefault("GRLName") == name); if (rows.Count == 0) m.Kept.Remove(KeptKey(t)); }
+        if (plan.Count == 0) return;
+        List<Dictionary<string, string>> Table(string t) => m.Kept.TryGetValue(KeptKey(t), out var l) ? l : m.Kept[KeptKey(t)] = [];
+        Table(ReferenceLineTables[0]).Add(new(StringComparer.Ordinal)
+        {
+            ["GRLName"] = name, ["CoordSys"] = coordSys, ["DiscLength"] = Num(discLength ?? 3 / (ModelUnits.LengthM(m.Units.Length) ?? 1)),
+            ["DiscAngle"] = Num(discAngle), ["Color"] = color, ["Visible"] = visible ? "Yes" : "No",
+        });
+        var along = 0.0;
+        for (var i = 0; i < plan.Count; i++)
+        {
+            if (i > 0) along += Math.Sqrt(Math.Pow(plan[i][0] - plan[i - 1][0], 2) + Math.Pow(plan[i][1] - plan[i - 1][1], 2));
+            Table(ReferenceLineTables[1]).Add(new(StringComparer.Ordinal) { ["GRLName"] = name, ["X"] = Num(plan[i][0]), ["Y"] = Num(plan[i][1]), ["CurveType"] = "None" });
+            Table(ReferenceLineTables[2]).Add(new(StringComparer.Ordinal) { ["GRLName"] = name, ["S"] = Num(Math.Round(along, 9)), ["Z"] = "0", ["CurveType"] = "None" });
+        }
+    }
+
+    /// <summary>The general reference lines the model has, by name, with their plan points.</summary>
+    public static List<(string Name, List<double[]> Plan)> ReferenceLines(StructuralModel m) =>
+        Kept(m, ReferenceLineTables[0]).Select(r => r.GetValueOrDefault("GRLName") ?? "").Where(n => n.Length > 0).Distinct(StringComparer.Ordinal)
+            .Select(n => (n, Kept(m, ReferenceLineTables[1]).Where(r => r.GetValueOrDefault("GRLName") == n)
+                .Select(r => new[] { double.Parse(r.GetValueOrDefault("X") ?? "0", CultureInfo.InvariantCulture), double.Parse(r.GetValueOrDefault("Y") ?? "0", CultureInfo.InvariantCulture) }).ToList())).ToList();
+
+    public static readonly string[] ReferenceLineTables = ["GENERAL REFERENCE LINE 01 - GENERAL", "GENERAL REFERENCE LINE 02 - PLAN POINTS", "GENERAL REFERENCE LINE 03 - ELEVATION POINTS"];
+
+    /// <summary>The unit normal of a four-sided area (its local 3 axis): corners 1 to 2 crossed with 1 to 3, as SAP2000 orients it.</summary>
+    public static double[] Normal(IReadOnlyList<double[]> area)
+    {
+        if (area.Count < 3) throw new ArgumentException("An area has 3 corners or more.");
+        double[] a = [area[1][0] - area[0][0], area[1][1] - area[0][1], area[1][2] - area[0][2]], b = [area[2][0] - area[0][0], area[2][1] - area[0][1], area[2][2] - area[0][2]];
+        double[] n = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+        var l = Math.Sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+        if (l < 1e-12) throw new ArgumentException("The area's corners are in a line: it has no plane.");
+        return [n[0] / l, n[1] / l, n[2] / l];
+    }
+
+    /// <summary>
+    /// Extrude Areas to Solids, Linear tab, Direction of Extrusion "Normal to Area Surface": <paramref name="plusNumber"/>
+    /// solids of <paramref name="plusThickness"/> each along the area's local +3 axis and <paramref name="minusNumber"/>
+    /// of <paramref name="minusThickness"/> along -3 (SAP2000 26.3's defaults 0.125 and 1 each way), the -3 ones first,
+    /// from the farthest in, each with its corners in SAP2000's order about +3.
+    /// </summary>
+    public static List<double[][]> ExtrudeNormal(IReadOnlyList<double[]> area, double plusThickness, int plusNumber, double minusThickness, int minusNumber)
+    {
+        if (plusNumber < 0 || minusNumber < 0 || plusNumber + minusNumber < 1) throw new ArgumentException("Give at least one solid, on the +3 side or the -3 side.");
+        if (plusNumber > 0 && !(plusThickness > 0) || minusNumber > 0 && !(minusThickness > 0)) throw new ArgumentException("A thickness is a number above 0.");
+        var n = Normal(area);
+        double[] Move(double[] p, double d) => [p[0] + n[0] * d, p[1] + n[1] * d, p[2] + n[2] * d];
+        var solids = new List<double[][]>();
+        if (minusNumber > 0) solids.AddRange(ExtrudeLinear(area.Select(p => Move(p, -minusThickness * minusNumber)).ToList(), n[0] * minusThickness, n[1] * minusThickness, n[2] * minusThickness, minusNumber));
+        if (plusNumber > 0) solids.AddRange(ExtrudeLinear(area, n[0] * plusThickness, n[1] * plusThickness, n[2] * plusThickness, plusNumber));
+        return solids;
+    }
+
+    /// <summary>
+    /// Edit > Extrude > Convert Areas To Solids (no form in SAP2000 26.3): the area becomes two solids through its
+    /// thickness, split at its mid-surface (-3 half first), as SAP2000 did on Ahmed's PC 2026-12-04 (a 0.2 thick area at
+    /// z 3 gave solids z 2.9 to 3.0 and 3.0 to 3.1).
+    /// </summary>
+    public static List<double[][]> ConvertToSolids(IReadOnlyList<double[]> area, double thickness)
+    {
+        if (!(thickness > 0)) throw new ArgumentException("The area's section has no thickness to make solids of.");
+        return ExtrudeNormal(area, thickness / 2, 1, thickness / 2, 1);
+    }
+
+    /// <summary>
+    /// Edit > Extrude > Add Solids between Areas (SAP2000's Area to Area Extrusion form): solids filling the space between
+    /// two four-sided areas, <paramref name="n1"/> by <paramref name="n2"/> along the first area's edges 1-2 and 1-4 and
+    /// <paramref name="n3"/> from the first area to the second, corner for corner (SAP2000 26.3's defaults 2, 2, 2 gave 8
+    /// solids, the first edge fastest, then the second, then across).
+    /// </summary>
+    public static List<double[][]> BetweenAreas(IReadOnlyList<double[]> first, IReadOnlyList<double[]> second, int n1, int n2, int n3)
+    {
+        if (first.Count != 4 || second.Count != 4) throw new ArgumentException("Solids go between two four-sided areas.");
+        if (n1 < 1 || n2 < 1 || n3 < 1 || (long)n1 * n2 * n3 > 100000) throw new ArgumentException("Each number of subdivisions is 1 or more.");
+        double[] Bi(IReadOnlyList<double[]> a, double u, double v) => Enumerable.Range(0, 3).Select(k =>
+            a[0][k] * (1 - u) * (1 - v) + a[1][k] * u * (1 - v) + a[2][k] * u * v + a[3][k] * (1 - u) * v).ToArray();
+        double[] At(int i, int j, int k)
+        {
+            double u = (double)i / n1, v = (double)j / n2, w = (double)k / n3;
+            var p = Bi(first, u, v); var q = Bi(second, u, v);
+            return [p[0] + (q[0] - p[0]) * w, p[1] + (q[1] - p[1]) * w, p[2] + (q[2] - p[2]) * w];
+        }
+        var solids = new List<double[][]>();
+        for (var k = 0; k < n3; k++)
+            for (var j = 0; j < n2; j++)
+                for (var i = 0; i < n1; i++)
+                    solids.Add(Enumerable.Range(0, 8).Select(c => At(i + (c & 1), j + ((c >> 1) & 1), k + ((c >> 2) & 1))).ToArray());
+        return solids;
+    }
+
     private static List<double[][]> Extrude(IReadOnlyList<double[]> area, int number, Func<double[], int, double[]> at, string? zero)
     {
         if (area.Count != 4) throw new ArgumentException($"SAP2000's solid has 8 corners, so only a four-sided area extrudes to solids; this one has {area.Count}.");
