@@ -397,6 +397,7 @@ static class EditCarryTests
         ["sap2000 define_diaphragm>assign_diaphragm_data"] = "SAP2000's diaphragm is a constraint on joints: a floor's diaphragm goes to the floor's joints",
         ["sap2000 define_function"] = "how a function was entered (points or a file) is the Engine's own note; the function's values go across",
         ["sap2000 define_pier_spandrel"] = "pier and spandrel labels are ETABS's own; SAP2000 has none",
+        ["sap2000 sap_foundation_properties"] = "SAP2000 26.3 writes its foundation property tables header-only in its own .$2k (part 1 capture, Ahmed's PC 2026-12-04), so the Engine keeps them in its model file; the footings drawn from them go across whole",
         ["sap2000 define_rebar_size"] = "ETABS's and SAFE's bar size list; SAP2000 keeps no list of its own",
         ["sap2000 define_rebar_size>draw_slab_rebar"] = "ETABS's and SAFE's own slab objects (slab rebar, strips, punching overwrites, slab line releases, openings): SAP2000 has none",
         ["sap2000 define_strip"] = "ETABS's and SAFE's own slab objects (slab rebar, strips, punching overwrites, slab line releases, openings): SAP2000 has none",
@@ -474,6 +475,10 @@ static class EditCarryTests
     /// </summary>
     static readonly (string Key, string Args, string Lost, string Why)[] KnownLoss =
     [
+        // Found by the random edits on PR 467 (2026-12-04), and the same on main: a column's far end set free in SAFE is
+        // written fixed again, as F2kWriter gives a far end with no restraint ("as SAFE makes it"). What SAFE writes for a
+        // free far end is not captured yet, so it is not written from memory.
+        ("safe set_supports", "\"type\":\"free\"", "pointassign", "GAP: SAFE's own file for a column whose far end is free is still to be captured"),
     ];
 
     static bool Excused(Finding f) => f.Lost.All(l => KnownLoss.Any(k => k.Key == f.Program + " " + f.Tool && f.Args.Contains(k.Args) && l.Contains(k.Lost)));
