@@ -237,7 +237,8 @@ static class SdbModelTests
         yield return ("SAP2000 layouts: field names proven against the export sit where the export's values are", () =>
         {
             var layouts = RecordLayouts.Shipped("SAP2000");
-            Check(layouts.Of("S_LINEOBJECTS", 4)![16].Name == "MinNumStations" && layouts.Of("S_LINEOBJECTS", 4)![13].Name is null, "a frame's minimum stations");
+            Check(layouts.Of("S_LINEOBJECTS", 4)![17].Name == "MinNumStations" && layouts.Of("S_LINEOBJECTS", 4)![14].Name is null, "a frame's minimum stations");
+            Check(layouts.Of("S_LINEOBJECTS", 4)![12].Name == "MaterialOverwrite", "a frame's material overwrite (11-extras: C40 on frame 1)");
             Check(layouts.Of("S_Material", 2)![32].Name == "YieldStress" && layouts.Of("S_Material", 2)![31].Name is null, "the von Mises yield stress");
             Check(layouts.Of("TVARRAY", 1)!.Select(f => f.Name).SequenceEqual(["Function", "X", "Value"]), "a function's points");
         });

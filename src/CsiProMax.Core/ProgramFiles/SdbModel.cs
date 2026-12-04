@@ -43,7 +43,7 @@ public static class SdbModel
         ["GRID LINES"] = ["LineType", "Visible", "BubbleLoc", "AllVisible", "BubbleSize"],
         ["JOINT COORDINATES"] = ["CoordSys", "CoordType", "SpecialJt"],
         ["CONNECTIVITY - FRAME"] = ["IsCurved"],
-        ["FRAME SECTION ASSIGNMENTS"] = ["AutoSelect", "MatProp"],
+        ["FRAME SECTION ASSIGNMENTS"] = ["AutoSelect"],
         ["AREA SECTION ASSIGNMENTS"] = ["MatProp"],
         ["FRAME OUTPUT STATION ASSIGNMENTS"] = ["AddAtElmInt", "AddAtPtLoad"],
         ["FRAME LOADS - DISTRIBUTED"] = ["CoordSys", "Type", "DistType"],
@@ -604,6 +604,9 @@ public static class SdbModel
                 var a = Row("FRAME SECTION ASSIGNMENTS");
                 Add(a, "Frame", name, from + ".Name");
                 Add(a, "AnalSect", Name(sections, f.Field("Section")!.Number, $"Frame {name}'s section"), from + ".Section -> FrameSections");
+                // The material overwrite is the material's number, 0 for none (11-extras: C40 on frame 1, "Default" on the rest).
+                if (f.Field("MaterialOverwrite") is { } mat)
+                    Add(a, "MatProp", mat.Number == 0 ? "Default" : Name(materials, mat.Number, $"Frame {name}'s material overwrite"), from + ".MaterialOverwrite -> Materials");
 
                 var s = Row("FRAME OUTPUT STATION ASSIGNMENTS");
                 Add(s, "Frame", name, from + ".Name");
