@@ -199,7 +199,7 @@ LoadPattern@4: s:Name s:Guid b i:Type i i i i i:AutoSeismic i:AutoWind i i i d b
 ShellUniformLoadSet@1: s:Guid b s:Name i:NLoads L(o)
 ShellUniformLoadSetLoad@1: i:LoadPattern d:Value
 UndeformedGeometryData@2: b i i:Case d:ScaleFactor b i d i
-LoadCase@13: s:Name s:Guid s:MassSourceGuid b s:DesignName i:Type i i i i i i d d d b d i:NLoads L(o) i:NControlDisp L(o) i i b d d i i o o o o o o o d d b b b b b b d i o o d d d d b i i i b i i i b b i i i i b b i i:CaseIndex i i b b o o o
+LoadCase@13: s:Name s:Guid s:MassSourceGuid b s:DesignName i:Type i i i i i i d d d b d i:NLoads L(o) i:NControlDisp L(o) i i b d d i i o o o o o o o d d b b b b b b d i o o d d d d b:HasResults i:RunState i i b i i i b b i i i i b b i:RunOrder i:CaseIndex i i b b o o o
 LoadAssignment@2: i i:LoadType i:LoadName i:NLateralSets L(i) b b b b b b d:ScaleFactor b i i b b b d d d:TargetMassRatio i i i b
 ControlDisplacement@1: i i:Point i:DOF d:Target i:NStages L(o) b i d b i i d d d
 TimeIntegration@1: i:Method d:NewmarkGamma d:NewmarkBeta d:WilsonTheta d:CollocationGamma d:CollocationBeta d:CollocationTheta d:HHTAlpha d d d:ChungHulbertGamma d:ChungHulbertBeta d*11
@@ -285,7 +285,7 @@ S_ConcreteShellPreferences@1: s:Code i i i i d:PatternLLF d:UFLimit o:Eurocode2
 S_ConcreteShellPreferencesEurocode2@1: i:Country i:CombosFrom i:ReliabilityClass d:GammaC d:GammaS d:AlphaCC d:AlphaCT i:CrackCondition i:ShearDesignMethod d:CotTheta i i b*6
 Section@8: o:Steel o:SteelJoist o:Concrete W2001(L(o:ConcreteOverwrite) L(o:ConcreteEnvelope)) o:RebarRules o:Composite o:CompositeColumn b b b L(o:WallPier) L(o:WallSpandrel) o:WallPreferences W2001(b b Z(L(o:WallSection)) L(o:WallOverwrite) b b) V2301(o:MasonryWallPreferences o:SteelWallPreferences b b Z(L(o:WallSection)) L(o:WallOverwrite) b b) o:ChineseSpecial o:ChineseStoryModify o:ConcreteSlab o:SelectedStories V2305(o:ConcreteShell)
 Section@9: i:WindowCount L(o) i L(o:DevelopedElevation) (s:TypeGuid i i s:Name i i i s:Guid b i i i b i b)*6 i b W2001(i) b b
-WindowState@10: s:Guid i i i o:Display o:Limits o:Show o:StaticShape o:ModeShape o:MemberForce o:DiaphragmForce o:CrackWidth o:MaxMin o:Energy o:WallDesign o:CompositeDesign o:SteelJoistDesign o:PerformanceCheck o:BeamRebar o:SlabDesign o:DXSettings
+WindowState@10: s:Guid i i i:ShowsResults o:Display o:Limits o:Show o:StaticShape o:ModeShape o:MemberForce o:DiaphragmForce o:CrackWidth o:MaxMin o:Energy o:WallDesign o:CompositeDesign o:SteelJoistDesign o:PerformanceCheck o:BeamRebar o:SlabDesign o:DXSettings
 Display@3: i d d d i:PlanAngle i:ElevationAngle i:Aperture i b b i i i L(d)*5 d L(d) i i i b L(d) d*16 d b
 Limits@2: b b d:XMin d:XMax b d:YMin d:YMax b i i i i d
 Show@25: i L(i) b*94 i b*28 i b*6
@@ -304,7 +304,7 @@ CompositeDesign@1: i*3 b*3
 SteelJoistDesign@1: i b*6
 PerformanceCheckDisplay@2: i*4
 BEAMREBAR@1: i b i*3 s d i*4 b*2
-SlabDesign@2: i d b*11 d d b b d b b b d i s:BarA s:BarB d d b b s s d d d d d b b d i d d b b b*5 L(o:DevelopedLine) i L(o:DevelopedLine) i d d d d d:XMin d:XMax d:YMin d:YMax i i b*12 i i i L(i) b*10 d b b*52 b i i L(o) i b
+SlabDesign@2: i d b*11 d d b b d b b b d i s:BarA s:BarB d d b b s s d d d d d b b d i d d b b b*5 L(o:DevelopedLine) i L(o:DevelopedLine) i d d d d d:XMin d:XMax d:YMin d:YMax i i b*12 i i i L(i) b*6 b:DesignRun1 b:DesignRun2 b:DesignRun3 b:DesignRun4 d b b*52 b i i L(o) i b
 SlabDesign@1: i d b*11 d d b b d b b b d i s:BarA s:BarB d d b b s s d d d d d b b d i d d b b b*3 L(o:DevelopedLine) i L(o:DevelopedLine) i d d d d d:XMin d:XMax d:YMin d:YMax i i b*12 i i i L(i) b*10 d b b*52 b i i L(o) i b
 ReactionTable@3: i*24
 ReactionTable@2: i*23 b*3
