@@ -171,6 +171,8 @@ static class EtabsTableRowsTests
             map.TryAdd(p[2], p[1]);
         }
         var report = new List<string>();
+        var completeIn = new List<HashSet<string>>();
+        var tablesIn = new List<HashSet<string>>();
         foreach (var dir in Directory.GetDirectories(Path.Combine(root, "csv", "etabs23")))
         {
             var model = Path.GetFileName(dir);
@@ -192,8 +194,12 @@ static class EtabsTableRowsTests
             foreach (var f in Physical.Frames(m).Where(f => !names.Frames.ContainsKey((f.Label, f.Story))).Take(15)) report.Add($"lost frame {f.Label} {f.Story} {f.I} {f.J}");
             foreach (var a in Physical.Areas(m).Where(a => !names.Areas.ContainsKey((a.Label, a.Story))).Take(15)) report.Add($"lost area {a.Label} {a.Story} {string.Join(" ", a.Corners)}");
             report.Add($"{model}: points {names.Points.Count}, frames {names.Frames.Count} of {Physical.Frames(m).Count()}, areas {names.Areas.Count} of {Physical.Areas(m).Count()}");
+            var complete = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var given = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            tablesIn.Add(open.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase));
             foreach (var (table, rows) in EtabsTableRows.Of(m, names))
             {
+                given.Add(table);
                 if (!open.TryGetValue(table, out var theirs)) { report.Add($"DIFF {model} / {table}: ETABS has no rows in this table"); continue; }
                 // ETABS 23.2's editable load pattern table lists only the patterns selected for display: the dump of 2026-12-04
                 // did not select them all first and got 1 of P0155's 15. The live read selects every one first.
@@ -201,18 +207,29 @@ static class EtabsTableRowsTests
                 var idKey = rows[0].ContainsKey("UniqueName") ? "UniqueName" : rows[0].ContainsKey("Name") ? "Name" : "Material";
                 // Load rows are one per object and pattern.
                 string Id(Dictionary<string, string> r) => r.GetValueOrDefault(idKey, "") + (r.TryGetValue("LoadPattern", out var lp) ? "|" + lp : "") + (r.TryGetValue("LoadName", out var ln) ? "|" + ln : "");
-                var byId = theirs.GroupBy(Id, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+                // A name with more rows (an area's corners four a row, a function's points, a group's objects) is matched
+                // row by row in order.
+                var byId = theirs.GroupBy(Id, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => new Queue<Dictionary<string, string>>(g), StringComparer.OrdinalIgnoreCase);
                 var same = 0;
                 foreach (var r in rows)
                 {
-                    if (!byId.TryGetValue(Id(r), out var t)) { report.Add($"{(hidden ? "hid " : "DIFF")} {model} / {table} / {Id(r)}: no such row in ETABS"); continue; }
+                    if (!byId.TryGetValue(Id(r), out var q) || q.Count == 0) { report.Add($"{(hidden ? "hid " : "DIFF")} {model} / {table} / {Id(r)}: no such row in ETABS"); continue; }
+                    var t = q.Dequeue();
                     var diffs = r.Where(kv => !Same(kv.Value, t.GetValueOrDefault(kv.Key))).Select(kv => $"{kv.Key} ours '{kv.Value}' ETABS '{t.GetValueOrDefault(kv.Key)}'").ToList();
                     if (diffs.Count > 0) report.Add($"DIFF {model} / {table} / {Id(r)}: " + string.Join("; ", diffs));
                     else same++;
                 }
+                var leftOut = theirs.Count == 0 ? [] : theirs[0].Keys.Where(k => k != "GUID" && !rows.Any(r => r.ContainsKey(k))).ToList();
+                if (same == rows.Count && rows.Count == theirs.Count) complete.Add(table);
+                if (leftOut.Count > 0) report.Add($"left {model} / {table}: fields not given: {string.Join(", ", leftOut)}");
                 report.Add($"ok   {model} / {table}: {same} of {rows.Count} rows match; ETABS has {theirs.Count}");
             }
+            foreach (var table in open.Keys.Where(k => !given.Contains(k)).Order()) report.Add($"none {model} / {table}: not read yet ({open[table].Count} rows)");
+            completeIn.Add(complete);
         }
+        // A table is complete when, in every model that has it, each of ETABS's rows is given with every field equal.
+        var all = completeIn.SelectMany(c => c).Distinct().Where(t => completeIn.All(c => c.Contains(t) || !tablesIn[completeIn.IndexOf(c)].Contains(t))).Order().ToList();
+        report.Add($"COMPLETE {all.Count} of {tablesIn.SelectMany(x => x).Distinct().Count()} tables: " + string.Join("; ", all));
         return report;
     }
 
