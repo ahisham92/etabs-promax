@@ -54,5 +54,23 @@ public static partial class EdbModel
                     break;
             }
         }
+
+        /// <summary>How a staged construction case saves results and is solved, kept in its SolutionControl. Learnt from
+        /// ETABS 23.2's staged capture (pc-captures/etabs-tables-a, tables-a-SC-C: four cases differing only in these,
+        /// Ahmed 2026-12-04) and checked on A36-Part4 and ao-2: the whole number in the low bytes of field 44 is the
+        /// results saved (0 end of the final stage, 1 end of each stage, 2 start and end of each stage), field 48 the
+        /// scheme (1 iterative and events, the default; 0 events only), fields 13, 12 and 47 the largest total and null
+        /// steps and events per step. A value no capture has shown (multiple states each stage, iterative only) leaves
+        /// its line out rather than guessing it.</summary>
+        void StagedOptions(string name, Value c)
+        {
+            if (c.Items!.FirstOrDefault(v => v.Class == "SolutionControl") is not { Items.Count: > 48 } control) return;
+            var saved = control.Items![44].Bytes is { Length: >= 4 } b ? BitConverter.ToInt32(b, 0) : -1;
+            string? results = saved switch { 0 => "FinalStageEnd", 1 => "EachStageEnd", 2 => "StartAndEndEachStage", _ => null };
+            if (results is not null) Line("LOADCASE", name, "RESULTSSAVEDSTAGED", Q(results));
+            string? scheme = I(control, 48) switch { 1 => "Iterative Events", 0 => "Events Only", _ => null };
+            if (scheme is not null)
+                Line("LOADCASE", name, "SOLUTIONSCHEME", Q(scheme), "MAXTOTALSTEPS", N(I(control, 13)), "MAXNULLSTEPS", N(I(control, 12)), "MAXEVENTSPERSTEP", N(I(control, 47)));
+        }
     }
 }

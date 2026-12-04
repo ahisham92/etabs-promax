@@ -211,7 +211,9 @@ public static class EtabsTableRows
 
         // ---- load patterns ----
         foreach (var p in m.LoadPatterns)
-            Add("Load Pattern Definitions", new() { ["Name"] = p.Name, ["Type"] = p.Type, ["SelfWtMult"] = N(p.SelfWeight) });
+            // "Is Auto Load" is Yes for the program's own patterns (named "~...", A36-Part4) and No for the user's, auto lateral
+            // loads included (tables-a, P0155, 2026-12-04).
+            Add("Load Pattern Definitions", new() { ["Name"] = p.Name, ["IsAuto"] = p.Name.StartsWith('~') ? "Yes" : "No", ["Type"] = p.Type, ["SelfWtMult"] = N(p.SelfWeight) });
 
         // ---- load combinations: a row for each case or combination in it, the combination's type on the first, as
         // ETABS 23.2's "Load Combination Definitions" holds them (A36-Part4, P0155) ----
@@ -299,6 +301,9 @@ public static class EtabsTableRows
             }
         }
         var floors = m.Areas.Where(a => a.Kind == AreaKind.Floor).Select(a => a.Label).ToHashSet(StringComparer.Ordinal);
+        // ETABS 23.2 lists a floor with no diaphragm ("None") only in a model where some area has one: ao-1 and ao-2, with
+        // none, have no rows at all (2026-12-04).
+        var anyDiaphragm = m.AreaAssigns.Any(a => a.Diaphragm is { Length: > 0 });
         foreach (var a in m.AreaAssigns)
         {
             if (!names.Areas.TryGetValue((a.Label, a.Story), out var u)) continue;
@@ -309,7 +314,7 @@ public static class EtabsTableRows
             // Every floor has a diaphragm row, "None" when it has none; walls only when they have one. An opening has one
             // too, but its diaphragm is not in the .e2k (OPENING "Yes" and nothing else), so its row is not given.
             if (a.Diaphragm is { Length: > 0 } diaphragm) Add("Area Assignments - Diaphragms", new() { ["UniqueName"] = u, ["Diaphragm"] = diaphragm });
-            else if (!opening && floors.Contains(a.Label)) Add("Area Assignments - Diaphragms", new() { ["UniqueName"] = u, ["Diaphragm"] = "None" });
+            else if (!opening && floors.Contains(a.Label) && anyDiaphragm) Add("Area Assignments - Diaphragms", new() { ["UniqueName"] = u, ["Diaphragm"] = "None" });
             if (Token(a.Extra, "PIER") is { Length: > 0 } pier) Add("Area Assignments - Pier Labels", new() { ["UniqueName"] = u, ["PierName"] = pier });
         }
         foreach (var a in m.PointAssigns)
@@ -332,14 +337,43 @@ public static class EtabsTableRows
                 continue;
             }
             if (Temperature(l) is { } temp) { Add("Area Load Assignments - Temperature", new() { ["UniqueName"] = u, ["LoadPattern"] = temp.Pattern, ["TempType"] = "Temperature", ["TempChange"] = N(temp.T) }); continue; }
+            if (type == "NONUNIF")
+            {
+                // AREALOAD "F1" "Story2" TYPE "NONUNIF" DIR "GRAV" LC "Live" A .. B .. C .. D .. RESTRICTION "Zero Negative"
+                // (tables-a capture, 2026-12-04). Another restriction is not given until a capture shows its table words.
+                if (Token([l.Tokens], "LC") is not { } lc || Direction(Token([l.Tokens], "DIR")) is not { } d) continue;
+                var restriction = Token([l.Tokens], "RESTRICTION") switch { "Zero Negative" => "Zero Negative Values", null => "", _ => null };
+                if (restriction is null) continue;
+                var r = new Dictionary<string, string> { ["UniqueName"] = u, ["LoadPattern"] = lc, ["Dir"] = d, ["Restriction"] = restriction };
+                var all = true;
+                foreach (var k in new[] { "A", "B", "C", "D" })
+                    if (Token([l.Tokens], k) is { } v && E2kText.TryNumber(v, out var x)) r[k] = N(x); else all = false;
+                if (all) Add("Area Load Assignments - Non-uniform", r);
+                continue;
+            }
             if (type != "UNIFF") continue;
             if (Token([l.Tokens], "LC") is not { } pattern || Token([l.Tokens], "FVAL") is not { } value || !E2kText.TryNumber(value, out var load)) continue;
             if (Direction(Token([l.Tokens], "DIR")) is not { } dir) continue;
             Add("Area Load Assignments - Uniform", new() { ["UniqueName"] = u, ["LoadPattern"] = pattern, ["Dir"] = dir, ["Load"] = N(load) });
         }
+        var lengths = Physical.Frames(m).GroupBy(f => (f.Label, f.Story)).ToDictionary(g => g.Key, g => g.First().Length);
         foreach (var l in m.LineLoads)
-            if (names.Frames.TryGetValue((l.Object, l.Story), out var u) && Temperature(l) is { } temp)
+        {
+            if (!names.Frames.TryGetValue((l.Object, l.Story), out var u)) continue;
+            if (Temperature(l) is { } temp)
+            {
                 Add("Frame Loads Assignments - Temperature", new() { ["UniqueName"] = u, ["LoadPattern"] = temp.Pattern, ["TempType"] = "Temperature", ["Temp"] = N(temp.T) });
+                continue;
+            }
+            // LINELOAD "B2" "Story2" TYPE "TRAPF" DIR "GRAV" LC "Dead" FSTART 2.1 FEND 4.3 RDSTART 0.2 RDEND 0.8: a force by
+            // relative distance, the absolute ones the frame's length times those (tables-a capture, 2026-12-04).
+            if (!string.Equals(Token([l.Tokens], "TYPE"), "TRAPF", StringComparison.OrdinalIgnoreCase)) continue;
+            if (Token([l.Tokens], "LC") is not { } lp || Direction(Token([l.Tokens], "DIR")) is not { } dir || !lengths.TryGetValue((l.Object, l.Story), out var length)) continue;
+            double? Num(string k) => Token([l.Tokens], k) is { } v && E2kText.TryNumber(v, out var x) ? x : null;
+            if (Num("FSTART") is not { } fa || Num("FEND") is not { } fb || Num("RDSTART") is not { } ra || Num("RDEND") is not { } rb) continue;
+            Add("Frame Loads Assignments - Distributed", new() { ["UniqueName"] = u, ["LoadPattern"] = lp, ["LoadType"] = "Force", ["Dir"] = dir, ["DistType"] = "Relative",
+                ["RelDistA"] = N(ra), ["RelDistB"] = N(rb), ["AbsDistA"] = N(ra * length), ["AbsDistB"] = N(rb * length), ["ForceA"] = N(fa), ["ForceB"] = N(fb), ["MomentA"] = "", ["MomentB"] = "" });
+        }
         Objects(m, names, Add);
         }
         finally { if (names.Open is { } open) KeepExact(t, open); }
@@ -461,6 +495,9 @@ public static class EtabsTableRows
                     ["IOComp"] = Neg("IOCOMPRESSION"), ["LSComp"] = Neg("LSCOMPRESSION"), ["CPComp"] = Neg("CPCOMPRESSION") });
             }
             add("Material Properties - Damping Parameters", new() { ["Material"] = x.Name, ["ModalRatio"] = Val(d, "MODALRATIO", "0"), ["VisMass"] = "0", ["VisStiff"] = "0" });
+            // HYSTYPE "Concrete" ENERGYDEGFACT 0 (tables-a's 4000Psi and CUSER, 2026-12-04).
+            if (d.GetValueOrDefault("HYSTYPE") == "Concrete" && d.ContainsKey("ENERGYDEGFACT"))
+                add("Material Properties - Hysteresis Parameters - Concrete", new() { ["Material"] = x.Name, ["EnrgyDegFac"] = Val(d, "ENERGYDEGFACT") });
             if (x.Type == "Tendon" && d.GetValueOrDefault("SSTYPE") == "270ksi" && d.TryGetValue("HYSTYPE", out var hys))
                 add("Material Properties - Tendon Data", new() { ["Material"] = x.Name, ["Fy"] = Val(d, "FY"), ["Fu"] = Val(d, "FU"), ["SSCurveOpt"] = "270 ksi", ["SSHysType"] = hys, ["FinalSlope"] = Val(d, "FINALSLOPE") });
             if (x.Type == "Other" && d.TryGetValue("HYSTYPE", out var otherHys))
@@ -491,6 +528,19 @@ public static class EtabsTableRows
                 for (var i = 0; i + 1 < v.Length; i += 2)
                     if (E2kText.TryNumber(v[i], out var time) && E2kText.TryNumber(v[i + 1], out var val))
                         add("Functions - Time History - User Defined", new() { ["Name"] = name, ["Time"] = N(time), ["Value"] = N(val) });
+            }
+            else if (d.TryGetValue("TIMEVAL", out var pairs) && UserTable(d) is { } user)
+            {
+                // User spectrum, power spectral density and steady state functions (tables-a's UnifRS, UnifPSD and UnifSS,
+                // 2026-12-04): a row a point; a spectrum's damping ratio on its first row.
+                var v = pairs.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                for (var i = 0; i + 1 < v.Length; i += 2)
+                    if (E2kText.TryNumber(v[i], out var x) && E2kText.TryNumber(v[i + 1], out var val))
+                    {
+                        var r = new Dictionary<string, string> { ["Name"] = name, [user.X] = N(x), ["Value"] = N(val) };
+                        if (user.Table.Contains("Response Spectrum")) r["DampRatio"] = i == 0 ? Val(d, "DAMPRATIO") : "";
+                        add(user.Table, r);
+                    }
             }
             else if (d.GetValueOrDefault("FUNCTYPE") == "SPECTRUM" && d.GetValueOrDefault("SPECTYPE") == "ASCE710" && d.GetValueOrDefault("OPTION") == "USER")
                 // Fa and Fv are the program's from the site class (ASCE 7-10 tables 11.4-1 and 11.4-2), so not given.
@@ -525,9 +575,12 @@ public static class EtabsTableRows
                     foreach (var dof in new[] { "UX", "UY", "UZ", "RX", "RY", "RZ" }) r[dof] = dofs.Contains(dof) ? "Yes" : "No";
                     add("Analysis Options - Active Degrees of Freedom", r);
                     break;
-                case "MODELHINGESINLINKS" when w.Count == 2:
-                    // "Yes" is the table's SeparateLink (analysis-options capture ao-1, 2026-12-04); a damping option after it is not given.
-                    add("Analysis Options - Analysis Model for Nonlinear Hinges", new() { ["ModelingOpt"] = Yes(E2kText.Unquote(w[1])) ? "SeparateLink" : "WithinElements" });
+                case "MODELHINGESINLINKS" when w.Count == 2 || (w.Count == 4 && w[2] == "HINGEDAMPINGOPTION" && E2kText.Unquote(w[3]) == "KT"):
+                    // "Yes" is the table's SeparateLink and damping "KT" its TangentStiff (analysis-options capture ao-1, 2026-12-04);
+                    // another damping option is not given until a capture shows its table form.
+                    var hinges = new Dictionary<string, string> { ["ModelOpt"] = Yes(E2kText.Unquote(w[1])) ? "SeparateLink" : "WithinElements" };
+                    if (w.Count == 4) hinges["PropDampOpt"] = "TangentStiff";
+                    add("Analysis Options - Analysis Model for Nonlinear Hinges", hinges);
                     break;
                 case "PDELTA" when d.TryGetValue("METHOD", out var mth):
                     method = mth; tol = Val(d, "TOL");
@@ -553,6 +606,9 @@ public static class EtabsTableRows
             for (var i = 1; i < pdelta.Count; i++) { pdelta[i]["RelConTol"] = ""; pdelta[i]["AutoMethod"] = ""; }
             foreach (var r in pdelta) add("P-Delta Option Definition", r);
         }
+        // Non-iterative on mass: one row with the method only (ao-2, tables-a, 2026-12-04).
+        else if (method == "NONITERATIVE")
+            add("P-Delta Option Definition", new() { ["LoadPattern"] = "", ["ScaleFactor"] = "", ["RelConTol"] = "", ["AutoMethod"] = "Non-iterative Based on Mass" });
 
         // ---- preferences, grids and project information ----
         foreach (var c in Raw(m, "CONTROLS"))
@@ -565,6 +621,14 @@ public static class EtabsTableRows
             var user = d.ContainsKey("TOPSTORY") && d.ContainsKey("BOTTOMSTORY");
             add("Grid Definitions - General", new() { ["Tower"] = "T1", ["Name"] = name, ["Type"] = "Cartesian", ["Ux"] = "0", ["Uy"] = "0", ["Rz"] = "0", ["StoryRange"] = user ? "User" : "Default",
                 ["TopStory"] = user ? d["TOPSTORY"] : "", ["BotStory"] = user ? d["BOTTOMSTORY"] : "", ["BubbleSize"] = Val(d, "BUBBLESIZE") });
+        }
+        // Grid lines of a Cartesian system: GRID "G1" LABEL "A" DIR "X" COORD 0 VISIBLE "Yes" BUBBLELOC "End" (tables-a, 2026-12-04).
+        foreach (var g in m.Grids)
+        {
+            var d = Pairs(g.Extra, 0);
+            if (!d.Keys.All(k => k is "VISIBLE" or "BUBBLELOC") || g.Direction is not ("X" or "Y")) continue;
+            add("Grid Definitions - Grid Lines", new() { ["Name"] = g.System ?? m.GridSystem, ["LineType"] = g.Direction + " (Cartesian)", ["ID"] = g.Label, ["Ordinate"] = N(g.Coordinate),
+                ["Angle"] = "", ["X1"] = "", ["Y1"] = "", ["X2"] = "", ["Y2"] = "", ["BubbleLoc"] = d.GetValueOrDefault("BUBBLELOC", ""), ["Visible"] = d.GetValueOrDefault("VISIBLE", "") });
         }
         foreach (var w in Raw(m, "PROJECT INFORMATION"))
             if (w[0] == "PROJECTINFO" && Pairs(w, 1) is var d && d.Keys.All(k => k is "COMPANYNAME" or "MODELNAME"))
@@ -615,6 +679,14 @@ public static class EtabsTableRows
                     add("Load Case Definitions - Damping - Modal", r);
                 }
             }
+            else if (type == "Modal - Eigen" && words.IsSubsetOf(["TYPE", "INITCOND", "MAXMODES", "MINMODES", "EIGENSHIFTFREQ", "EIGENCUTOFF", "EIGENTOL"]) && Token(c.Lines, "INITCOND") == "PRESET")
+            {
+                // LOADCASE "Modal" MAXMODES 12 MINMODES 1 EIGENSHIFTFREQ 0 EIGENCUTOFF 0 EIGENTOL 1E-09 (tables-a, ao-1, ao-2, 2026-12-04).
+                string Num(string k) => Token(c.Lines, k) is { } v && E2kText.TryNumber(v, out var x) ? N(x) : "";
+                add("Modal Case Definitions - Eigen", Row(c.Name, ("Group", "None"), ("StiffType", "P-Delta"), ("NonlinCase", ""), ("LoadType", ""), ("LoadName", ""), ("TargetRatio", ""), ("StatCorr", ""),
+                    ("MaxModes", Num("MAXMODES")), ("MinModes", Num("MINMODES")), ("FreqShift", Num("EIGENSHIFTFREQ")), ("CutoffFreq", Num("EIGENCUTOFF")), ("ConvTol", Num("EIGENTOL")),
+                    ("AutoShift", "Yes"), ("DesignType", "Program Determined"), ("UserDesType", ""), ("Notes", "")));
+            }
             else if (type == "Modal - Ritz" && words.IsSubsetOf(["TYPE", "INITCOND", "ACCEL", "MAXMODES", "MINMODES"]) && Token(c.Lines, "INITCOND") == "PRESET")
             {
                 // A modal case from the preset P-delta stiffness (INITCOND "PRESET"), as both models' are.
@@ -634,7 +706,7 @@ public static class EtabsTableRows
             }
             else if (type == "Nonlinear Static Staged Construction" && words.IsSubsetOf(["TYPE", "INITCOND", "MASSSOURCE", "STAGE", "DURATION", "PROVIDEOUTPUT", "USERCOMMENT", "OPERATION", "OBJECTTYPE", "OBJECTNAME", "AGE",
                          "LOADTYPE", "LOADNAME", "SF", "RESULTSSAVEDSTAGED", "SOLUTIONSCHEME", "MAXTOTALSTEPS", "MAXNULLSTEPS", "MAXEVENTSPERSTEP"])
-                     && Token(c.Lines, "INITCOND") == "NONE" && Token(c.Lines, "RESULTSSAVEDSTAGED") == "FinalStageEnd" && Token(c.Lines, "SOLUTIONSCHEME") == "Iterative Events")
+                     && Token(c.Lines, "INITCOND") == "NONE" && StagedResults(Token(c.Lines, "RESULTSSAVEDSTAGED")) is { } results && StagedScheme(Token(c.Lines, "SOLUTIONSCHEME")) is { } scheme)
             {
                 var stages = c.Lines.Where(l => l.Count >= 2 && l[0].Equals("STAGE", StringComparison.OrdinalIgnoreCase)).Select(l => E2kText.Unquote(l[1])).Distinct().ToList();
                 var first = true;
@@ -665,8 +737,8 @@ public static class EtabsTableRows
                         }
                         if (first)
                         {
-                            r["MassSource"] = Token(c.Lines, "MASSSOURCE") ?? ""; r["InitialCond"] = "Unstressed"; r["GeoNonlin"] = "None"; r["ResultsType"] = "End Final Stage";
-                            r["SolScheme"] = "Iterative Events"; r["MaxTotal"] = Token(c.Lines, "MAXTOTALSTEPS") ?? ""; r["MaxNull"] = Token(c.Lines, "MAXNULLSTEPS") ?? ""; r["EventTol"] = "0.01";
+                            r["MassSource"] = Token(c.Lines, "MASSSOURCE") ?? ""; r["InitialCond"] = "Unstressed"; r["GeoNonlin"] = "None"; r["ResultsType"] = results;
+                            r["SolScheme"] = scheme; r["MaxTotal"] = Token(c.Lines, "MAXTOTALSTEPS") ?? ""; r["MaxNull"] = Token(c.Lines, "MAXNULLSTEPS") ?? ""; r["EventTol"] = "0.01";
                             r["MaxEvents"] = Token(c.Lines, "MAXEVENTSPERSTEP") ?? ""; r["MaxCSIters"] = "10"; r["MaxNRIters"] = "40"; r["IterTol"] = "0.0001"; r["MatTimeDep"] = "No"; r["DesignType"] = "Program Determined";
                         }
                         newStage = first = false;
@@ -750,14 +822,18 @@ public static class EtabsTableRows
                 for (var i = 0; i < na.Points.Count; i++) used.Add((na.Points[i], s - (i < na.Below.Count ? na.Below[i] : 0)));
         }
         var points = m.Points.GroupBy(p => p.Name).ToDictionary(g => g.Key, g => g.First());
+        var ownDiaphragm = m.PointAssigns.Any(a => !string.IsNullOrEmpty(a.Diaphragm))
+            || m.Diaphragms.Any(d => d.Type.Equals("SEMIRIGID", StringComparison.OrdinalIgnoreCase));
         var done = new HashSet<string>(StringComparer.Ordinal);
         foreach (var (point, s) in used.OrderBy(x => x.Item2).ThenBy(x => x.Item1, StringComparer.Ordinal))
         {
             if (Pt(point, s) is not { } u || !points.TryGetValue(point, out var p) || !done.Add(u)) continue;
             var at = Physical.At(m, p, s);
             add("Point Object Connectivity", new() { ["UniqueName"] = u, ["IsAuto"] = "No", ["IsSpecial"] = "No", ["X"] = N(at.X), ["Y"] = N(at.Y), ["Z"] = N(at.Z) });
-            // A joint takes its diaphragm from the floors it is in, unless the .e2k gives it one of its own.
-            add("Joint Assignments - Diaphragms", new() { ["UniqueName"] = u, ["Diaphragm"] = "From Shell Object" });
+            // A joint takes its diaphragm from the floors it is in. ETABS 23.2 lists every joint so only in a model with a
+            // semi-rigid diaphragm (A36-Part4, P0155, whose special joints hold one of their own) or a joint with its own; a
+            // model with rigid diaphragms only has no rows (ao-1, ao-2, tables-a, 2026-12-04).
+            if (ownDiaphragm) add("Joint Assignments - Diaphragms", new() { ["UniqueName"] = u, ["Diaphragm"] = "From Shell Object" });
         }
         foreach (var a in m.PointAssigns)
             if (Pt(a.Point, m.StoryIndex(a.Story)) is { } u && Token(a.Extra, "INCLUDEINANALYSISMESH") is { } mesh)
@@ -898,6 +974,21 @@ public static class EtabsTableRows
         names.Open?.FirstOrDefault(kv => kv.Key.Equals(table, StringComparison.OrdinalIgnoreCase)).Value?.Exists(r => r.GetValueOrDefault("UniqueName") == unique) == true;
 
     // The .e2k's load direction as ETABS's tables name it.
+    /// <summary>The table and its abscissa field of a user function of a kind other than a time history, when the
+    /// function's line holds only the words seen for it (tables-a, 2026-12-04).</summary>
+    private static (string Table, string X)? UserTable(Dictionary<string, string> d) => d.GetValueOrDefault("FUNCTYPE") switch
+    {
+        "SPECTRUM" when d.GetValueOrDefault("SPECTYPE") == "USER" && d.Keys.All(k => k is "FUNCTYPE" or "SPECTYPE" or "DAMPRATIO" or "TIMEVAL") => ("Functions - Response Spectrum - User Defined", "Period"),
+        "POWERSPECDENSITY" when d.GetValueOrDefault("PSDTYPE") == "USER" && d.GetValueOrDefault("FREQUNIT") == "HZ" && d.Keys.All(k => k is "FUNCTYPE" or "PSDTYPE" or "FREQUNIT" or "TIMEVAL") => ("Functions - Power Spectral Density - User Defined", "Frequency"),
+        "STEADYSTATE" when d.GetValueOrDefault("SSTYPE") == "USER" && d.GetValueOrDefault("FREQUNIT") == "HZ" && d.Keys.All(k => k is "FUNCTYPE" or "SSTYPE" or "FREQUNIT" or "TIMEVAL") => ("Functions - Steady State - User Defined", "Frequency"),
+        _ => null,
+    };
+
+    /// <summary>A staged case's results saved and solution scheme in its table's words (tables-a-SC-A/B/C, 2026-12-04);
+    /// null for one no capture has shown.</summary>
+    private static string? StagedResults(string? word) => word switch { "FinalStageEnd" => "End Final Stage", "EachStageEnd" => "End Each Stage", "StartAndEndEachStage" => "Start and End Each Stage", _ => null };
+    private static string? StagedScheme(string? word) => word switch { "Iterative Events" => "Iterative Events", "Events Only" => "Events Only", _ => null };
+
     private static string? Direction(string? dir) => dir?.ToUpperInvariant() switch
     {
         "GRAV" => "Gravity", "X" => "X", "Y" => "Y", "Z" => "Z", "1" => "Local-1", "2" => "Local-2", "3" => "Local-3",
