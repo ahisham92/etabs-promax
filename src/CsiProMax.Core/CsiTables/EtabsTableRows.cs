@@ -706,7 +706,7 @@ public static class EtabsTableRows
             }
             else if (type == "Nonlinear Static Staged Construction" && words.IsSubsetOf(["TYPE", "INITCOND", "MASSSOURCE", "STAGE", "DURATION", "PROVIDEOUTPUT", "USERCOMMENT", "OPERATION", "OBJECTTYPE", "OBJECTNAME", "AGE",
                          "LOADTYPE", "LOADNAME", "SF", "RESULTSSAVEDSTAGED", "SOLUTIONSCHEME", "MAXTOTALSTEPS", "MAXNULLSTEPS", "MAXEVENTSPERSTEP"])
-                     && Token(c.Lines, "INITCOND") == "NONE" && StagedResults(Token(c.Lines, "RESULTSSAVEDSTAGED")) is { } results && StagedScheme(Token(c.Lines, "SOLUTIONSCHEME")) is { } scheme)
+                     && Token(c.Lines, "INITCOND") is { } init && (init == "NONE" || m.LoadCases.Any(x => x.Name == init)) && StagedResults(Token(c.Lines, "RESULTSSAVEDSTAGED")) is { } results && StagedScheme(Token(c.Lines, "SOLUTIONSCHEME")) is { } scheme)
             {
                 var stages = c.Lines.Where(l => l.Count >= 2 && l[0].Equals("STAGE", StringComparison.OrdinalIgnoreCase)).Select(l => E2kText.Unquote(l[1])).Distinct().ToList();
                 var first = true;
@@ -737,7 +737,10 @@ public static class EtabsTableRows
                         }
                         if (first)
                         {
-                            r["MassSource"] = Token(c.Lines, "MASSSOURCE") ?? ""; r["InitialCond"] = "Unstressed"; r["GeoNonlin"] = "None"; r["ResultsType"] = results;
+                            r["MassSource"] = Token(c.Lines, "MASSSOURCE") ?? ""; r["GeoNonlin"] = "None"; r["ResultsType"] = results;
+                            // From unstressed (INITCOND "NONE") or from the end of a nonlinear case (tables-b b5: INITCOND "NLS1"
+                            // shows Initial Condition "Nonlinear Case", Nonlinear Case NLS1).
+                            (r["InitialCond"], r["NonlinCase"]) = init == "NONE" ? ("Unstressed", "") : ("Nonlinear Case", init);
                             r["SolScheme"] = scheme; r["MaxTotal"] = Token(c.Lines, "MAXTOTALSTEPS") ?? ""; r["MaxNull"] = Token(c.Lines, "MAXNULLSTEPS") ?? ""; r["EventTol"] = "0.01";
                             r["MaxEvents"] = Token(c.Lines, "MAXEVENTSPERSTEP") ?? ""; r["MaxCSIters"] = "10"; r["MaxNRIters"] = "40"; r["IterTol"] = "0.0001"; r["MatTimeDep"] = "No"; r["DesignType"] = "Program Determined";
                         }
@@ -805,6 +808,8 @@ public static class EtabsTableRows
         var lines = m.Lines.GroupBy(l => l.Label).ToDictionary(g => g.Key, g => g.First());
         var areas = m.Areas.GroupBy(a => a.Label).ToDictionary(g => g.Key, g => g.First());
         var nullAreas = NullAreas(m);
+        var checkedColumns = ByName(Raw(m, "CONCRETE SECTIONS"), "CONCRETESECTION")
+            .Where(x => x.Item2.GetValueOrDefault("TYPE") == "Column" && x.Item2.GetValueOrDefault("DESIGNCHECK") == "CHECK").Select(x => x.Item1).ToHashSet(StringComparer.Ordinal);
 
         // ---- joints: every point at every story the model uses it on ----
         var used = new HashSet<(string, int)>();
@@ -859,7 +864,12 @@ public static class EtabsTableRows
             if (Yes(Token(a.Extra, "AUTOMESH")) && Yes(Token(a.Extra, "MESHATINTERSECTIONS")))
                 add("Frame Assignments - Frame Auto Mesh Options", new() { ["UniqueName"] = u, ["AutoMesh"] = "Yes", ["AtIntJoints"] = "Yes", ["AtIntersect"] = "Yes",
                     ["MinNumber"] = "No", ["NumSegments"] = "", ["MaxLength"] = "No", ["SegLength"] = "" });
-            if (line.Kind == LineKind.Column)
+            // Rebar ratio for creep: a user ratio on any frame (tables-b b3: beam B1, REBARRATIOUSER 0.0137 shows "User
+            // Specified"); otherwise a row "From Design" only for a column whose concrete section's rebar is to be checked.
+            // A36-Part4 and P0155 (sections CHECK) list every column; ao-1, ao-2, tables-a and 00-base (sections DESIGN) none.
+            if (Token(a.Extra, "REBARRATIOUSER") is { } creep && E2kText.TryNumber(creep, out var ratio))
+                add("Frame Assignments - Rebar Ratio For Creep Analysis", new() { ["UniqueName"] = u, ["RebarOpt"] = "User Specified", ["UserRatio"] = N(ratio) });
+            else if (line.Kind == LineKind.Column && a.Section is { } section && checkedColumns.Contains(section))
                 add("Frame Assignments - Rebar Ratio For Creep Analysis", new() { ["UniqueName"] = u, ["RebarOpt"] = "From Design", ["UserRatio"] = "" });
             add("Frame Loads Assignments - Open Structure Wind Parameters", new() { ["UniqueName"] = u, ["IsLoaded"] = "Yes", ["IceThick"] = "0", ["CoeffType"] = "Program Calculated", ["UserCoeff"] = "" });
         }
@@ -908,6 +918,11 @@ public static class EtabsTableRows
             }
             else if (restraints is not null && Token(a.Extra, "OBJMESHTYPE") is null or "DEFAULT")
                 add("Area Assignments - Floor Auto Mesh Options", new() { ["UniqueName"] = u, ["MeshOption"] = "Default", ["N1"] = "", ["N2"] = "", ["AtBeams"] = "", ["AtWalls"] = "",
+                    ["AtGrids"] = "", ["Submesh"] = "", ["SubmeshSize"] = "", ["Restraints"] = restraints });
+            // A floor meshed N1 by N2 (tables-b b1/b2: OBJMESHTYPE "MESHN1XN2" MESHFLOORN1 4 MESHFLOORN2 3, ETABS "Mesh N1 x N2").
+            else if (restraints is not null && Token(a.Extra, "OBJMESHTYPE") == "MESHN1XN2" && Token(a.Extra, "MESHFLOORN1") is { } n1 && Token(a.Extra, "MESHFLOORN2") is { } n2
+                     && E2kText.TryNumber(n1, out var mesh1) && E2kText.TryNumber(n2, out var mesh2))
+                add("Area Assignments - Floor Auto Mesh Options", new() { ["UniqueName"] = u, ["MeshOption"] = "Mesh N1 x N2", ["N1"] = N(mesh1), ["N2"] = N(mesh2), ["AtBeams"] = "", ["AtWalls"] = "",
                     ["AtGrids"] = "", ["Submesh"] = "", ["SubmeshSize"] = "", ["Restraints"] = restraints });
             // A floor meshed by cookie cut at beams and walls with a submesh size, as the analysis-options capture's ao-1 holds it
             // (ETABS 23.2, 2026-12-04): OBJMESHTYPE "AUTOMESH" MESHAT "BEAMS" MESHAT "WALLS" MAXMESHSIZE 370.

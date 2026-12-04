@@ -237,9 +237,11 @@ static class EtabsTableRowsTests
                 "$ LINE CONNECTIVITIES", "  LINE  \"C1\"  COLUMN  \"1\"  \"1\"  1", "  LINE  \"B1\"  BEAM  \"1\"  \"2\"  0",
                 "$ AREA CONNECTIVITIES", "  AREA \"F1\" FLOOR 5 \"1\" \"2\" \"3\" \"4\" \"5\" 0 0 0 0 0",
                 "$ POINT ASSIGNS", "  POINTASSIGN  \"1\"  \"Base\"  RESTRAINT \"UX UY UZ RX RY RZ\"  INCLUDEINANALYSISMESH  \"Yes\"", "  POINTASSIGN  \"2\"  \"S1\"  INCLUDEINANALYSISMESH  \"Yes\"",
+                "$ CONCRETE SECTIONS",
+                "  CONCRETESECTION  \"C500\"  LONGBARMATERIAL \"FY=420\"  CONFINEBARMATERIAL \"FY=420\"  TYPE \"Column\"  PATTERN \"R-5-5\"  TRANSREINF \"TIES\"  DESIGNCHECK \"CHECK\"  COVER 0.04 LONGBARAREA 0.0002011 CONFINEBARAREA 7.85E-05 CONFINEBARSPACING 0.15 NUMCONFINEBARS3 3 NUMCONFINEBARS2 3 ",
                 "$ LINE ASSIGNS",
                 "  LINEASSIGN  \"C1\"  \"S1\"  SECTION \"C500\"  MINNUMSTA 3 AUTOMESH \"YES\"  MESHATINTERSECTIONS \"YES\"",
-                "  LINEASSIGN  \"B1\"  \"S1\"  SECTION \"B300\"  CARDINALPT 8  MAXSTASPC 0.5 AUTOMESH \"YES\"  MESHATINTERSECTIONS \"YES\"",
+                "  LINEASSIGN  \"B1\"  \"S1\"  SECTION \"B300\"  CARDINALPT 8  MAXSTASPC 0.5 AUTOMESH \"YES\"  MESHATINTERSECTIONS \"YES\"  REBARRATIOUSER 0.0137",
                 "$ AREA ASSIGNS", "  AREAASSIGN  \"F1\"  \"S1\"  SECTION \"S300\"  DIAPH  \"D1\"  ADDRESTRAINT \"Yes\"  CARDINALPOINT \"TOP\"  TRANSFORMSTIFFNESSFOROFFSETS \"No\"",
                 "$ GROUPS", "  GROUP \"B2\"  LINE \"B1\"  \"S1\"", ""));
             var points = new List<Dictionary<string, string>>();
@@ -269,7 +271,9 @@ static class EtabsTableRowsTests
             Check(One("Frame Assignments - Insertion Point", "20")["CardinalPt"] == "10 (Centroid)" && One("Frame Assignments - Insertion Point", "21")["CardinalPt"] == "8 (Top Center)", "cardinal points 10 and 8");
             Check(One("Frame Assignments - Output Stations", "20")["MinStations"] == "3" && One("Frame Assignments - Output Stations", "21")["MaxSpacing"] == "0.5", "output stations by number and by spacing");
             Check(One("Frame Assignments - Frame Auto Mesh Options", "21")["AtIntersect"] == "Yes", "frame auto mesh");
-            Check(One("Frame Assignments - Rebar Ratio For Creep Analysis", "20")["RebarOpt"] == "From Design" && !t["Frame Assignments - Rebar Ratio For Creep Analysis"].Exists(r => r["UniqueName"] == "21"), "creep rebar ratio for columns only");
+            // A column whose section's rebar is checked lists "From Design"; a frame with a user ratio lists it (tables-b b3).
+            Check(One("Frame Assignments - Rebar Ratio For Creep Analysis", "20")["RebarOpt"] == "From Design", "creep rebar ratio from design for a checked column");
+            Check(One("Frame Assignments - Rebar Ratio For Creep Analysis", "21") is { } userCreep && userCreep["RebarOpt"] == "User Specified" && userCreep["UserRatio"] == "0.0137", "a user creep rebar ratio on a beam");
             Check(One("Frame Loads Assignments - Open Structure Wind Parameters", "21")["CoeffType"] == "Program Calculated", "open structure wind for every frame");
             Check(One("Area Assignments - Insertion Point", "9")["CardinalPt"] == "Top" && One("Area Assignments - Floor Auto Mesh Options", "9")["Restraints"] == "Yes", "a floor's insertion point and mesh restraints");
             Check(One("Area Assignments - Auto Edge Constraints", "9")["Constraint"] == "Yes", "auto edge constraints");
@@ -408,7 +412,8 @@ static class EtabsTableRowsTests
                 var head = lines[0].Select(h => map?.GetValueOrDefault(h) ?? h).ToList();
                 open[table] = lines.Skip(1).Select(l => head.Zip(l).GroupBy(x => x.First).ToDictionary(g => g.Key, g => g.First().Second)).ToList();
             }
-            var m = fromEdb ? CsiProMax.ProgramFiles.EdbModel.Read(CsiProMax.ProgramFiles.ProgramFile.Read(e2k)) : E2kReader.Read(File.ReadAllText(e2k));
+            var edb = fromEdb ? CsiProMax.ProgramFiles.ProgramFile.Read(e2k) : null;
+            var m = edb is not null ? CsiProMax.ProgramFiles.EdbModel.Read(edb) : E2kReader.Read(File.ReadAllText(e2k));
             var names = EtabsTableRows.UniqueNames(m, open);
             foreach (var f in Physical.Frames(m).Where(f => !names.Frames.ContainsKey((f.Label, f.Story))).Take(15)) report.Add($"lost frame {f.Label} {f.Story} {f.I} {f.J}");
             foreach (var a in Physical.Areas(m).Where(a => !names.Areas.ContainsKey((a.Label, a.Story))).Take(15)) report.Add($"lost area {a.Label} {a.Story} {string.Join(" ", a.Corners)}");
@@ -416,7 +421,9 @@ static class EtabsTableRowsTests
             var complete = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var given = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             tablesIn.Add(open.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase));
-            foreach (var (table, rows) in EtabsTableRows.Of(m, names))
+            // Settings the text file has no place for come from the .edb itself (EdbModel.OptionRows).
+            var options = edb is not null ? CsiProMax.ProgramFiles.EdbModel.OptionRows(edb) : [];
+            foreach (var (table, rows) in EtabsTableRows.Of(m, names).Concat(options))
             {
                 given.Add(table);
                 if (!open.TryGetValue(table, out var theirs)) { report.Add($"DIFF {model} / {table}: ETABS has no rows in this table"); continue; }
