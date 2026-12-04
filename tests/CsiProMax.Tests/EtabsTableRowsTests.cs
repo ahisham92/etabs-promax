@@ -114,6 +114,15 @@ static class EtabsTableRowsTests
             var diaphragms = rows["Area Assignments - Diaphragms"];
             Check(diaphragms.Any(r => r["UniqueName"] == "7" && r["Diaphragm"] == "None"), "the floor with no diaphragm has a None row");
             Check(!diaphragms.Any(r => r["UniqueName"] == "8"), "the opening's diaphragm is not in the .e2k, so it has no row");
+            // From an .edb (EdbModel.Facts) the opening's diaphragm is known, and a joint the file places off its label keeps
+            // the file's own place (P0155's opening rows and its joint 2206, 0.7 mm off label 825, 2026-12-04).
+            var pt = m.Points[0].Name;
+            names.File = new EtabsTableRows.FileFacts(new Dictionary<(string, string), string> { [("A1", "S1")] = "D1" },
+                new Dictionary<(string, string), Xyz> { [(pt, "S1")] = new Xyz(0.0007, -0.0004, 3) });
+            rows = EtabsTableRows.Of(m, names);
+            Check(rows["Area Assignments - Diaphragms"].Any(r => r["UniqueName"] == "8" && r["Diaphragm"] == "D1"), "the opening's diaphragm from the .edb");
+            var joint = rows["Point Object Connectivity"].Single(r => r["UniqueName"] == "1");
+            Check(joint["X"] == "0.0007" && joint["Y"] == "-0.0004", $"the joint's own place from the .edb: {joint["X"]} {joint["Y"]}");
         });
 
         yield return ("material edits: a changed fc and modulus win over the rows kept from the file, in SAP2000's .s2k and ETABS's table rows", () =>
@@ -438,6 +447,8 @@ static class EtabsTableRowsTests
             var edb = fromEdb ? CsiProMax.ProgramFiles.ProgramFile.Read(e2k) : null;
             var m = edb is not null ? CsiProMax.ProgramFiles.EdbModel.Read(edb) : E2kReader.Read(File.ReadAllText(e2k));
             var names = EtabsTableRows.UniqueNames(m, open);
+            // What the .edb holds that its .e2k loses (openings' diaphragms, joints off their label) comes from the file itself.
+            if (edb is not null) names.File = CsiProMax.ProgramFiles.EdbModel.Facts(edb);
             foreach (var f in Physical.Frames(m).Where(f => !names.Frames.ContainsKey((f.Label, f.Story))).Take(15)) report.Add($"lost frame {f.Label} {f.Story} {f.I} {f.J}");
             foreach (var a in Physical.Areas(m).Where(a => !names.Areas.ContainsKey((a.Label, a.Story))).Take(15)) report.Add($"lost area {a.Label} {a.Story} {string.Join(" ", a.Corners)}");
             report.Add($"{model}: points {names.Points.Count}, frames {names.Frames.Count} of {Physical.Frames(m).Count()}, areas {names.Areas.Count} of {Physical.Areas(m).Count()}");

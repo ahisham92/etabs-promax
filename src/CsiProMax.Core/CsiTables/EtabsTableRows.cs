@@ -28,7 +28,14 @@ public static class EtabsTableRows
         /// <summary>The open model's tables these names were found in, so a value the .e2k only rounds is given back
         /// exactly as the open model holds it.</summary>
         public IReadOnlyDictionary<string, List<Dictionary<string, string>>>? Open { get; init; }
+        /// <summary>What the model file itself holds that its .e2k loses, when the model was read from an .edb.</summary>
+        public FileFacts? File { get; set; }
     }
+
+    /// <summary>What an .edb holds that ETABS's own .e2k does not write (EdbModel.Facts): each opening's diaphragm ("None"
+    /// for none) and each joint's own coordinates, by the point and story names.</summary>
+    public sealed record FileFacts(IReadOnlyDictionary<(string Label, string Story), string> OpeningDiaphragms,
+        IReadOnlyDictionary<(string Point, string Story), Xyz> Joints);
 
     /// <summary>Lengths closer than this are the same place (ETABS's merge tolerance is 0.001 m; coordinates come back
     /// rounded in the tables).</summary>
@@ -385,8 +392,9 @@ public static class EtabsTableRows
             if (a.Section is { Length: > 0 } section) Add("Area Assignments - Section Properties", new() { ["UniqueName"] = u, ["SectProp"] = section });
             else if (opening) Add("Area Assignments - Section Properties", new() { ["UniqueName"] = u, ["SectProp"] = "None" });
             // Every floor has a diaphragm row, "None" when it has none; walls only when they have one. An opening has one
-            // too, but its diaphragm is not in the .e2k (OPENING "Yes" and nothing else), so its row is not given.
+            // too, but its diaphragm is not in the .e2k (OPENING "Yes" and nothing else): it is given only from the .edb.
             if (a.Diaphragm is { Length: > 0 } diaphragm) Add("Area Assignments - Diaphragms", new() { ["UniqueName"] = u, ["Diaphragm"] = diaphragm });
+            else if (opening && names.File?.OpeningDiaphragms.TryGetValue((a.Label, a.Story), out var od) == true) Add("Area Assignments - Diaphragms", new() { ["UniqueName"] = u, ["Diaphragm"] = od });
             else if (!opening && floors.Contains(a.Label) && anyDiaphragm) Add("Area Assignments - Diaphragms", new() { ["UniqueName"] = u, ["Diaphragm"] = "None" });
             if (Token(a.Extra, "PIER") is { Length: > 0 } pier) Add("Area Assignments - Pier Labels", new() { ["UniqueName"] = u, ["PierName"] = pier });
         }
@@ -906,7 +914,9 @@ public static class EtabsTableRows
         foreach (var (point, s) in used.OrderBy(x => x.Item2).ThenBy(x => x.Item1, StringComparer.Ordinal))
         {
             if (Pt(point, s) is not { } u || !points.TryGetValue(point, out var p) || !done.Add(u)) continue;
-            var at = Physical.At(m, p, s);
+            // A joint the .edb places off its point label (P0155's 2206, 0.7 mm off label 825 on one story, which ETABS's
+            // own .e2k cannot write) takes the .edb's own coordinates.
+            var at = names.File?.Joints.TryGetValue((point, m.Stories[s].Name), out var own) == true ? own : Physical.At(m, p, s);
             add("Point Object Connectivity", new() { ["UniqueName"] = u, ["IsAuto"] = "No", ["IsSpecial"] = "No", ["X"] = N(at.X), ["Y"] = N(at.Y), ["Z"] = N(at.Z) });
             // A joint takes its diaphragm from the floors it is in. ETABS 23.2 lists every joint so only in a model with a
             // semi-rigid diaphragm (A36-Part4, P0155, whose special joints hold one of their own) or a joint with its own; a

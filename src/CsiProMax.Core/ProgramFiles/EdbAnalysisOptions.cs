@@ -19,6 +19,40 @@ public static partial class EdbModel
         return rows;
     }
 
+    /// <summary>What the .edb holds about its objects that ETABS's own .e2k does not write: each opening's diaphragm (the
+    /// Shell record's "Diaphragm", a 1-based place in section 1's diaphragm names, 0 for None; P0155's 42 on D1 and 9 on
+    /// None, A36-Part4's 68 on their floors' diaphragms, as ETABS 23.2's "Area Assignments - Diaphragms" holds them) and
+    /// each joint's own coordinates (the Joint record's X, Y and Z: P0155's 2206 stands 0.7 mm off its point label, as
+    /// ETABS's "Point Object Connectivity" holds it). Found with the reader thread, 2026-12-04.</summary>
+    public static CsiTables.EtabsTableRows.FileFacts Facts(ProgramFile file)
+    {
+        var openings = new Dictionary<(string, string), string>();
+        var joints = new Dictionary<(string, string), Model.Xyz>();
+        var facts = new CsiTables.EtabsTableRows.FileFacts(openings, joints);
+        if (file.Sections is not { Length: >= 4 }) return facts;
+        var reader = new RecordReader(file.Data, RecordLayouts.Shipped(file.Program), RecordCoverage.FormatVersion(file));
+        Value Section(int n) => reader.ReadSection(n, (int)file.Sections[n - 1], n < file.Sections.Length ? (int)file.Sections[n] : file.Data.Length);
+        var (s1, s3, s4) = (Section(1), Section(3), Section(4));
+        if (s3.Items is not { Count: >= 4 } || s4.Items is not { Count: >= 3 }) return facts;
+        static string Named(List<string> names, long oneBased) => oneBased >= 1 && oneBased <= names.Count ? names[(int)oneBased - 1] : "#" + oneBased;
+        var diaphragms = Records(s1, 32).Select(r => r.Field("Name")!.Text).ToList();
+        var stories = Records(s1, 33).FirstOrDefault() is { } tower
+            ? List(tower, 10).Where(x => x.Class is not null && x.Field("Name")!.Text != Nothing).Select(x => x.Field("Name")!.Text).ToList() : [];
+        var points = Records(s3, 0).Select(r => r.Field("Name")!.Text).ToList();
+        var n = s3.Items.Count;
+        List<List<string>> bays = [.. Enumerable.Range(n - 3, 3).Select(k => Records(s3, k).Select(r => r.Field("Name")!.Text).ToList())];
+        var listOf = new Dictionary<long, int> { [1] = 0, [2] = 1, [4] = 2 };
+        foreach (var sh in Records(s4, 2))
+        {
+            if (sh.Field("Opening")?.Number is not (not 0) || !listOf.TryGetValue(sh.Field("BayList")!.Number, out var list)) continue;
+            var d = sh.Field("Diaphragm")!.Number;
+            openings[(Named(bays[list], sh.Field("AreaBay")!.Number), Named(stories, sh.Field("Story")!.Number))] = d == 0 ? "None" : Named(diaphragms, d);
+        }
+        foreach (var j in Records(s4, 0))
+            joints[(Named(points, j.Field("Number")!.Number), Named(stories, j.Field("Story")!.Number))] = new Model.Xyz(j.Field("X")!.Double, j.Field("Y")!.Double, j.Field("Z")!.Double);
+        return facts;
+    }
+
     /// <summary>The same rows from section 1 already read.</summary>
     public static IEnumerable<(string Table, Dictionary<string, string> Row)> OptionRows(Value s1)
     {
