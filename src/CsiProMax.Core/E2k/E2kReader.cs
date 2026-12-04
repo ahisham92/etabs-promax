@@ -168,6 +168,7 @@ public static class E2kReader
                     case "FLOOR": kind = AreaKind.Floor; break;
                     case "PANEL": kind = AreaKind.Wall; break;
                     case "RAMP": kind = AreaKind.Ramp; break;
+                    case "AREA": kind = AreaKind.Null; break;
                     default: return false;
                 }
                 var count = (int)ToNumber(rest[2], line);

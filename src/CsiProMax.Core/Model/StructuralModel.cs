@@ -237,7 +237,9 @@ public sealed class LineObject
     public List<string> Extra { get; set; } = [];
 }
 
-public enum AreaKind { Floor, Wall, Ramp }
+/// <summary>An area object's kind as the .e2k names it: FLOOR, PANEL (a wall), RAMP, or AREA, a null area of no stiffness
+/// (ETABS 23.2's Auto Draw Cladding makes these, section None; captured on Ahmed's PC 2026-12-04).</summary>
+public enum AreaKind { Floor, Wall, Ramp, Null }
 
 public sealed class AreaObject
 {

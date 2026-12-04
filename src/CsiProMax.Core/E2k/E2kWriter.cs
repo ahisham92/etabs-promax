@@ -156,7 +156,7 @@ public static class E2kWriter
             case S.Areas:
                 foreach (var a in m.Areas)
                     yield return Line(
-                        ["AREA", Quote(a.Label), a.Kind switch { AreaKind.Wall => "PANEL", AreaKind.Ramp => "RAMP", _ => "FLOOR" }, a.PointNames.Count.ToString()],
+                        ["AREA", Quote(a.Label), a.Kind switch { AreaKind.Wall => "PANEL", AreaKind.Ramp => "RAMP", AreaKind.Null => "AREA", _ => "FLOOR" }, a.PointNames.Count.ToString()],
                         a.PointNames.Select(Quote), a.StoriesBelow.Select(o => o.ToString()), a.Extra);
                 break;
             case S.LinkConnectivities:
