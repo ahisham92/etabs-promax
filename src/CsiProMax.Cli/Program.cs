@@ -23,7 +23,8 @@ const string Help = """
       cpm file-edit <in> <out> [--shapes <file>] "<edit>" ...
                                  Changes an ETABS model file without the program, record by record, as ETABS saves the
                                  same change; an edit not proven yet is refused by name and nothing is written. Edits:
-                                 add-joint x y z | move-joint name dx dy dz | add-frame i j section | add-column x y z1 z2 section | add-wall-panel j1 j2 j3 j4 property | add-opening x1 y1 .. x4 y4 z | release-m3 frame i|j|both | set-end-offsets frame i j rigid | set-frame-mesh frame segments | set-frame-wind frame ice coefficient | add-panel-zone joint | set-ss-curve material strain:stress ... | add-pier-section name material | add-th-function name time:value ... | set-auto-seismic|set-auto-wind pattern like-pattern code | set-frame-section
+                                 add-joint x y z | move-joint name dx dy dz | add-frame i j section | add-column x y z1 z2 section | add-wall-panel j1 j2 j3 j4 property | add-opening x1 y1 .. x4 y4 z | release-m3 frame i|j|both | set-end-offsets frame i j rigid | set-frame-mesh frame segments | set-frame-wind frame ice coefficient | add-panel-zone joint | set-ss-curve material strain:stress ... | add-pier-section name material | add-frame-hinge frame relative-distance M3|P-M2-M3 |
+                                 add-hinge-axial-p name like-hinge A B C D E (force:displacement) io ls cp | add-th-function name time:value ... | set-auto-seismic|set-auto-wind pattern like-pattern code | set-frame-section
                                  frame section | delete-frame name | add-frame-section name like depth width |
                                  add-area j1 j2 j3 j4 property | add-load-pattern name type | add-frame-load frame
                                  pattern value | set-restraint joint fixed|pinned | add-joint-force joint pattern
@@ -180,6 +181,8 @@ try
                     "release-m3" => Do(() => edits.SetFrameMomentRelease(S(1), S(2))),
                     "add-th-function" => Do(() => edits.AddTimeHistoryFunction(S(1), w.Skip(2).Select(t => t.Split(':')).Select(t => (Number(t[0], w[0]), Number(t.ElementAtOrDefault(1) ?? throw new UserError($"'{args[a]}' needs time:value pairs."), w[0]))).ToList())),
                     "add-pier-section" => Do(() => edits.AddPierSection(S(1), S(2))),
+                    "add-frame-hinge" => Do(() => edits.AddFrameHinge(S(1), D(2), S(3))),
+                    "add-hinge-axial-p" => Do(() => edits.AddAxialPHinge(S(1), S(2), w.Skip(3).Take(5).Select(t => t.Split(':')).Select(t => (Number(t[0], w[0]), Number(t.ElementAtOrDefault(1) ?? throw new UserError($"'{args[a]}' needs force:displacement pairs A to E."), w[0]))).ToList(), D(8), D(9), D(10))),
                     "set-auto-seismic" or "set-auto-wind" => Do(() => edits.SetAutoLateralLoad(S(1), w[0] == "set-auto-wind", string.Join(' ', w.Skip(3)), S(2))),
                     "set-ss-curve" => Do(() => edits.SetUserStressStrain(S(1), w.Skip(2).Select(t => t.Split(':')).Select(t => (Number(t[0], w[0]), Number(t.ElementAtOrDefault(1) ?? throw new UserError($"'{args[a]}' needs strain:stress pairs."), w[0]))).ToList())),
                     "add-panel-zone" => "panel zone " + edits.AddPanelZone(S(1)),
