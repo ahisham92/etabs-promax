@@ -37,7 +37,9 @@ const string Help = """
                                  set-material-e material e | set-option name value | add-wall name like thickness | add-tendon name like area |
                                  add-link name like ke ce | add-gap name like ke k open | add-point-spring name like|first k1..k6 |
                                  add-area-spring name u1 u2 u3 | add-area-temperature area pattern t | add-area-nonuniform area pattern a b c d |
-                                 add-load-set name pattern:value ... | set-area-load-set area set | set-cardinal-point frame n | set-area-option area floor-mesh|insertion value |
+                                 add-load-set name pattern:value ... | set-area-load-set area set | set-cardinal-point frame n | add-pier-label name |
+                                 set-material-damping material r | set-case-damping case r | set-analysis-option name value |
+                                 set-pdelta tolerance pattern:scale ... | set-area-option area floor-mesh|insertion value |
                                  set-area-pier area pier | set-column-splice frame height | set-min-stations frame n |
                                  set-joint-diaphragm joint d | set-joint-floor-mesh joint yes|no | set-material-strength material
                                  steel-fy|rebar-fy|tendon-fu value | set-acceptance-strain material e | set-creep-rebar-ratio frame r | delete-joint name | set-story-height story h | set-frame-pier frame pier |
@@ -209,6 +211,11 @@ try
                     "set-area-load-set" => Do(() => edits.SetAreaLoadSet(S(1), S(2))),
                     "set-cardinal-point" => Do(() => edits.SetCardinalPoint(S(1), (int)D(2))),
                     "add-area-nonuniform" => Do(() => edits.AddAreaNonUniformLoad(S(1), S(2), D(3), D(4), D(5), D(6))),
+                    "add-pier-label" => Do(() => edits.AddPierLabel(S(1))),
+                    "set-material-damping" => Do(() => edits.SetMaterialModalDamping(S(1), D(2))),
+                    "set-case-damping" => Do(() => edits.SetCaseModalDamping(S(1), D(2))),
+                    "set-analysis-option" => Do(() => edits.SetAnalysisOption(S(1), S(2))),
+                    "set-pdelta" => Do(() => edits.SetPDeltaIterative(w.Skip(2).Select(t => t.Split(':')).Select(p => (p[0], Number(p[1], "scale"))).ToList(), D(1))),
                     "set-option" => Do(() => edits.SetOption(S(1), string.Join(" ", w.Skip(2)))),
                     "set-area-option" => Do(() => edits.SetAreaOption(S(1), S(2), S(3))),
                     "set-area-pier" => Do(() => edits.SetAreaPier(S(1), S(2))),

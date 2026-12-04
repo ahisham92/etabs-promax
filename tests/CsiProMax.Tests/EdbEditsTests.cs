@@ -97,6 +97,9 @@ static class EdbEditsTests
         temperature.Field("E")!.Items = Doubles(24855.578060051776, 24855.578060051776, 24855.578060051776);
         temperature.Field("G")!.Items = Doubles(10356.490858354908, 10356.490858354908, 10356.490858354908);
         concrete.Field("Temperatures")!.Items = [temperature];
+        var damping = Rec("MaterialDamping", 1);
+        var dampingAt = concrete.Items!.IndexOf(concrete.Field("Damping")!);
+        concrete.Items[dampingAt] = new Value { Kind = Kind.Record, Name = "Damping", Class = damping.Class, Format = damping.Format, Items = damping.Items };
         sections[1].Field("Materials")!.Items = [concrete];
         var pier = Rec("WallPier", 3);
         Txt(pier.Items![0], G()); Txt(pier.Items[1], "P1");
@@ -645,6 +648,15 @@ static class EdbEditsTests
             Check(wall.Field("Name")!.Text == "WALL200" && wall.Items![41].Double == 200 && wall.Field("BendingThickness")!.Double == 200, "WALL200");
             var spring = back.Section(2).Field("AreaSprings")!.Items![0];
             Check(spring.Field("Name")!.Text == "ASP1" && spring.Field("U3")!.Double == 0.015 && spring.Items![13].Double == 0.4, "ASP1");
+            var more = new EdbEdits(back);
+            more.AddPierLabel("P2");
+            more.SetMaterialModalDamping("4000Psi", 0.05);
+            var again = Open(back.Write());
+            var piers = again.Section(8).Items![9].Items!;
+            Check(piers.Count == 2 && piers[1].Field("Name")!.Text == "P2" && piers[1].Items![0].Text != piers[0].Items![0].Text, "P2 after P1, its own GUID");
+            Check(again.Section(2).Field("Materials")!.Items![0].Field("Damping")!.Field("ModalRatio")!.Double == 0.05, "modal damping 0.05");
+            Refused(() => new EdbEdits(again).AddPierLabel("P1"), "a second pier label named P1", "a pier name used already");
+            Refused(() => new EdbEdits(again).SetAnalysisOption("dof", "XZ"), "run options", "options on a model without the run options record");
             Refused(() => new EdbEdits(back).SetAreaPier("1", "P1"), "has a pier label already", "a second pier");
             Refused(() => new EdbEdits(back).SetAreaOption("1", "floor-mesh", "fine"), "default or none", "a mesh option not proven");
             Refused(() => new EdbEdits(back).AddAreaTemperatureLoad("1", "Dead", 5), "a second temperature load", "a second temperature load");

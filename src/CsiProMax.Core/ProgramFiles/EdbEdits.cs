@@ -667,6 +667,92 @@ public sealed class EdbEdits
 
     const int STemperatureLoads = 82;
 
+    /// <summary>Adds a pier label (163 of series 3: P2 after P1), a copy of the last with its own name.</summary>
+    public void AddPierLabel(string name)
+    {
+        var piers = Model.Section(DesignSection).Items is { Count: > PierList } design && design[PierList].Items is { Count: > 0 } list && list.All(p => Is(p, "WallPier", 3))
+            ? list : throw NoTemplate("a pier label of format 3");
+        if (piers.Any(p => p.Field("Name")?.Text == name)) throw Refused($"a second pier label named {name}");
+        var copy = Fresh(piers[^1]);
+        SetText(copy.Field("Name")!, name);
+        piers.Add(copy);
+        Changed();
+    }
+
+    /// <summary>A material's modal damping ratio (149b of series 3: 4000Psi to 0.05, the rest kept).</summary>
+    public void SetMaterialModalDamping(string material, double ratio)
+    {
+        if (ratio is < 0 or >= 1) throw Refused($"a damping ratio of {ratio}");
+        var materials = Model.Section(PropertiesSection).Field("Materials")?.Items ?? throw NoTemplate("the material list");
+        var record = materials.FirstOrDefault(m => m.Field("Name")?.Text == material) ?? throw new InvalidDataException($"The model has no material {material}.");
+        var damping = record.Field("Damping");
+        if (damping is null || !Is(damping, "MaterialDamping", 1)) throw NoTemplate($"material {material}'s damping of format 1");
+        SetDouble(damping.Field("ModalRatio")!, ratio);
+        Changed();
+    }
+
+    /// <summary>A response spectrum case's constant modal damping (177b of series 3: RSX from 0.05 to 0.03).</summary>
+    public void SetCaseModalDamping(string loadCase, double ratio)
+    {
+        if (ratio is < 0 or >= 1) throw Refused($"a damping ratio of {ratio}");
+        var record = List(LoadsSection, CaseList, "load cases").FirstOrDefault(c => c.Items![0].Text == loadCase) ?? throw new InvalidDataException($"The model has no load case {loadCase}.");
+        if (!Is(record, "LoadCase", 13) || record.Field("Type")!.Number != ResponseSpectrumType) throw Refused($"case {loadCase}, which is not a response spectrum case of format 13");
+        SetDouble(record.Items![CaseConstantDamping], ratio);
+        Changed();
+    }
+
+    const int CaseList = 3, ResponseSpectrumType = 8, CaseConstantDamping = 25;
+
+    /// <summary>The analysis options proven one by one in series 3, kept in the run options record: all six degrees of
+    /// freedom (102), nonlinear hinges in elements or in links (103), floor and wall mesh sizes in the file's length
+    /// (104, 105), the least tension rebar ratio for cracking (106), design threads (107), the solver (108).</summary>
+    public void SetAnalysisOption(string option, string value)
+    {
+        var run = Model.Section(1).All("RunArray").ToList();
+        if (run.Count != 1 || run[0].Format != 11) throw NoTemplate("one run options record of format 11");
+        Value Named(string name) => run[0].Field(name) ?? throw NoTemplate($"the run options' {name}");
+        double Number(string text, double least, double most) =>
+            double.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) && v >= least && v <= most ? v : throw Refused($"{option} {text}");
+        switch (option)
+        {
+            case "dof":
+                if (value != "all") throw Refused($"degrees of freedom {value}; only all six are proven (the XZ plane also changed the views)");
+                foreach (var d in Named("ActiveDOF").Items ?? throw NoTemplate("the active degrees of freedom")) d.Number = 1;
+                break;
+            case "hinges":
+                Named("HingesInLinks").Number = value switch { "links" => 1, "elements" => 0, _ => throw Refused($"hinges {value}; give links or elements") };
+                break;
+            case "floor-mesh-size": SetDouble(Named("FloorMeshSize"), Number(value, 1e-9, 1e9)); break;
+            case "wall-mesh-size": SetDouble(Named("WallMeshSize"), Number(value, 1e-9, 1e9)); break;
+            case "cracking-min-tension": SetDouble(Named("CrackingMinTension"), Number(value, 0, 1)); break;
+            case "design-threads": Named("DesignThreads").Number = (int)Number(value, 0, 256); break;
+            case "solver":
+                Named("Solver").Number = value switch { "advanced" => 1, "standard" => 0, _ => throw Refused($"solver {value}; give advanced or standard") };
+                break;
+            default:
+                throw Refused($"analysis option {option}; the proven ones are dof, hinges, floor-mesh-size, wall-mesh-size, cracking-min-tension, design-threads and solver");
+        }
+        Changed();
+    }
+
+    /// <summary>Iterative P-Delta based on loads (109 of series 3: Dead times 1, tolerance 0.001): the method, the
+    /// tolerance, and each pattern's factor.</summary>
+    public void SetPDeltaIterative(IReadOnlyList<(string Pattern, double Scale)> loads, double tolerance)
+    {
+        var run = Model.Section(1).All("RunArray").SingleOrDefault(r => r.Format == 11) ?? throw NoTemplate("one run options record of format 11");
+        if (loads.Count == 0 || tolerance <= 0) throw Refused("a P-Delta with no loads or no tolerance");
+        var patterns = List(LoadsSection, LoadPatternList, "load patterns");
+        foreach (var (pattern, scale) in loads)
+        {
+            var record = patterns[PatternIndex(pattern) - 1];
+            if (!Is(record, "LoadPattern", 4)) throw Refused($"pattern {pattern} of format {record.Format}");
+            SetDouble(record.Field("PDeltaFactor")!, scale);
+        }
+        run.Field("PDeltaMethod")!.Number = 2;
+        SetDouble(run.Field("PDeltaTolerance")!, tolerance);
+        Changed();
+    }
+
     /// <summary>Adds a non-uniform gravity load on an area, value = A x + B y + C z + D in the file's units, negative
     /// values set to zero (128 of series 3: slab 1 in Live, B 0.5 kN/m2 per m and D 1 kN/m2, kept as 5E-07 and 0.001).
     /// Only one on an area that had none is proven.</summary>
