@@ -56,38 +56,45 @@ public static class ReferenceData
     /// <param name="Name">What it gathers, in a few words.</param>
     /// <param name="For">The programs it is for; null: every program.</param>
     /// <param name="Run">Writes its files and says in one line what it wrote.</param>
-    public sealed record Item(string Name, Func<CsiProgram, bool>? For, Func<Gather, string> Run, TimeSpan? Limit = null);
+    /// <param name="Modelling">Gathered by the modelling-only test too: what CSI ProMax's own model file reader and writer
+    /// and the programs' tables need (Ahmed 2026-12-04, the SAFE modelling test a colleague runs). The others only in the full test.</param>
+    public sealed record Item(string Name, Func<CsiProgram, bool>? For, Func<Gather, string> Run, TimeSpan? Limit = null, bool Modelling = false);
 
     /// <summary>Everything gathered. Any thread adds what it needs here.</summary>
     public static List<Item> Items { get; } =
     [
-        new("the program, its version and its files", null, ProgramFacts),
-        new("every table with its fields", null, TablesAndFields),
+        new("the program, its version and its files", null, ProgramFacts, Modelling: true),
+        new("every table with its fields", null, TablesAndFields, Modelling: true),
         new("the Verification examples the program came with", null, VerificationExamples),
         // The forms' lists (Add New Material's regions, standards and grades; Frame Sections' Import databases) must be
         // the program's own, with nothing missing (Ahmed 2026-11-27): the Engine is built from these copies.
         new("the program's material and section libraries (Property Libraries)", null, PropertyLibraries),
-        new("every table of the scratch model that has data", null, ScratchTables),
+        new("every table of the scratch model that has data", null, ScratchTables, Modelling: true),
         new("the status of every load case after the analysis", null, CaseStatus),
         // Before the text copy, so the program's own syntax for them is in it (their .e2k words are not known yet).
-        new("a slab line release and a slab rebar object, added to the scratch model through the program's tables", p => p.Key is "etabs" or "safe", SlabExtras),
-        new("the program's own text copy of the scratch model", null, OwnTextCopy),
+        new("a slab line release and a slab rebar object, added to the scratch model through the program's tables", p => p.Key is "etabs" or "safe", SlabExtras, Modelling: true),
+        new("the program's own text copy of the scratch model", null, OwnTextCopy, Modelling: true),
         // Ahmed 2026-12-04: one sample of each installed program version for CSI ProMax's own file reader and writer.
         // Right after the text copy, while the scratch model is whole and saved (EdgeReleaseAndPanelZone and the blank model change it after).
-        new("the program's own model file, its text export and its tables export, for CSI ProMax's own file reader (program-files)", null, ProgramFileSamples.Gather),
+        new("the program's own model file, its text export and its tables export, for CSI ProMax's own file reader (program-files)", null, ProgramFileSamples.Gather, Modelling: true),
+        // The .FDB reader thread's asks (2026-12-04): the writer's copy opened in the program, one change at a time saved
+        // with every number a value used nowhere else, and the engineer's own sample files. Each opens the scratch model again.
+        new("the scratch model's file written by CSI ProMax's own writer, opened in the program and exported (program-files\\...\\writer)", null, ModellingCaptures.WriterCopy, TimeSpan.FromMinutes(10), Modelling: true),
+        new("the scratch model saved after each one change to a table or an object, with its text export (program-files\\...\\edits)", p => p.Key == "safe", ModellingCaptures.FileEdits, ModellingCaptures.EditsTime + TimeSpan.FromMinutes(5), Modelling: true),
+        new("the model files in Documents\\CSI ProMax\\Field samples, opened as copies, exported and taken through the writer (program-files\\...\\samples)", null, ModellingCaptures.Samples, ModellingCaptures.SamplesTime + TimeSpan.FromMinutes(5), Modelling: true),
         new("the files of the scratch folder", null, ScratchFiles),
         new("what the program holds of the Modeler's file", null, Holds),
         new("the calls the program's API has", null, ApiCalls),
         new("SAP2000's own values for an area edge release and a joint panel zone", p => p.Key == "sap2000", EdgeReleaseAndPanelZone),
         // Opens two small files of the Modeler's in the scratch window, then the scratch model again.
-        new("whether the program imports the Modeler's files that carry the model after END TABLE DATA", p => p.Key is "sap2000" or "safe", ImportsCarriedModel),
+        new("whether the program imports the Modeler's files that carry the model after END TABLE DATA", p => p.Key is "sap2000" or "safe", ImportsCarriedModel, Modelling: true),
         new("the program's own forms, pictured beside the Engine's (Modeler window\\Form pictures\\Engine forms side by side.html)", null, ReferenceForms.Gather),
         // Opens copies of the slab examples and new blank models in the scratch window (never saved): after every item that reads the scratch model.
-        new("SAFE's own .f2k of its examples and of a blank model, and each one read, written, imported and exported again by CSI ProMax, with the differences", p => p.Key == "safe", SafeRoundTrip.Gather),
+        new("SAFE's own .f2k of its examples and of a blank model, and each one read, written, imported and exported again by CSI ProMax, with the differences", p => p.Key == "safe", SafeRoundTrip.Gather, Modelling: true),
         // Last: it replaces the scratch model in the scratch window with a new blank one (never saved).
         // ETABS 23.2 opened its own "New Model Quick Templates" form on this and waited for a person, so the whole test
         // waited (0.4.68 and 0.4.73 full tests): it is given 2 minutes, and nothing after it needs the window.
-        new("the program's defaults, from a new blank model", null, BlankDefaults, TimeSpan.FromMinutes(2)),
+        new("the program's defaults, from a new blank model", null, BlankDefaults, TimeSpan.FromMinutes(2), Modelling: true),
     ];
 
     /// <summary>Longest one item may take before it is left unanswered (Item.Limit when it has its own).</summary>
@@ -100,13 +107,15 @@ public static class ReferenceData
     /// Runs every item for one program and writes gathered.md. Never throws and adds no step: what could not be
     /// gathered is a line in gathered.md, not a failure of the test. Gives the lines back.
     /// </summary>
-    public static IReadOnlyList<string> Run(string workFolder, CsiProgram program, ICsiLink link, string modelPath = "", int processId = 0, string note = "")
+    public static IReadOnlyList<string> Run(string workFolder, CsiProgram program, ICsiLink link, string modelPath = "", int processId = 0, string note = "", bool modelling = false)
     {
         var lines = new List<string>();
         try
         {
             var gather = new Gather(program, link, Path.Combine(workFolder, FolderName, program.Name), modelPath, processId);
-            foreach (var item in Items.ToList())
+            // The modelling-only test gathers only what modelling needs (Item.Modelling).
+            var items = Items.Where(i => !modelling || i.Modelling).ToList();
+            foreach (var item in items)
             {
                 if (item.For is { } only && !only(program)) continue;
                 // Each item in its own time: one call the program never answers (a form of its own waiting for a person)
@@ -118,7 +127,7 @@ public static class ReferenceData
                     if (!work.Wait(limit))
                     {
                         lines.Add($"- {item.Name}: not gathered ({program.Name} did not answer within {limit.TotalMinutes:0} minutes; a window of its own may be waiting in it)");
-                        foreach (var rest in Items.SkipWhile(i => i != item).Skip(1).Where(i => i.For is not { } f || f(program)))
+                        foreach (var rest in items.SkipWhile(i => i != item).Skip(1).Where(i => i.For is not { } f || f(program)))
                             lines.Add($"- {rest.Name}: not gathered ({program.Name} was still busy with the item before)");
                         break;
                     }
