@@ -14,7 +14,8 @@ namespace CsiProMax.Model;
 /// each program"). The model is written as SAP2000's own tables and read by <see cref="S2kReader"/>, so it is the model
 /// SAP2000's file of the same template would open as, and it goes back to SAP2000 the same.
 /// The 3-Sided Bridge's haunch and Y opening and the Truck Load tab's trucks come from SAP2000 26.3's exports with each
-/// switched on (2026-12-04, pc-captures/templates/batch3); holes are refused until SAP2000's mesh round them is matched.
+/// switched on (2026-12-04, pc-captures/templates/batch3). Holes follow SAP2000's layout round a hole (batch4) with the
+/// Engine's own element counts, as Ahmed chose on 2026-12-04 (see <see cref="Holes"/>).
 /// Lengths in m, forces in kN.
 /// </summary>
 public static class SapUnderground
@@ -30,7 +31,7 @@ public static class SapUnderground
         ["length"] = 3.6576, ["width"] = 1.8288, ["height"] = 1.2192, ["spaces_x"] = 12, ["spaces_y"] = 6, ["spaces_z"] = 4,
         ["top_thickness"] = 0.1524, ["bottom_thickness"] = 0.1524, ["wall_thickness"] = 0.1524, ["k_spring"] = 15708.748,
         ["soil_unit_weight"] = 18.8505, ["overburden"] = 3.6576, ["ka"] = 0.33, ["water_unit_weight"] = 9.8023, ["water_depth"] = 3.048,
-        ["water_table"] = 1, ["traffic_q"] = 3.8304, ["surcharge_p"] = 3.8304, ["top_structure_w"] = 14.5939, ["haunch"] = 0, ["holes"] = 0, ["trucks"] = 2,
+        ["water_table"] = 1, ["traffic_q"] = 3.8304, ["surcharge_p"] = 3.8304, ["top_structure_w"] = 14.5939, ["haunch"] = 0, ["holes"] = 2, ["trucks"] = 2,
     };
 
     /// <summary>The form's boxes for a type, as SAP2000 26.3 shows them, with their defaults.</summary>
@@ -43,9 +44,6 @@ public static class SapUnderground
         double N(string k) => f.N(k, Defaults[k]);
         double Pos(string k) { var v = N(k); if (!(v > 0)) throw new ArgumentException($"{k.Replace('_', ' ')} must be above 0."); return v; }
         int Count(string k) => f.Count(k, (int)Defaults[k]);
-        // Holes make SAP2000 grade its mesh round them (its exports with holes, 2026-12-04); that mesh is not matched
-        // yet, so a hole is refused.
-        if (N("holes") != 0) throw new ArgumentException("Active holes are not matched to SAP2000 yet: SAP2000 grades the mesh round them. Leave the holes inactive (its default).");
         var openY = f.Values.TryGetValue("opening_axis_y", out var oy) && oy != 0;
         if (type != "3-Sided Bridge" && openY) throw new ArgumentException("Only the 3-Sided Bridge has an opening axis.");
         var haunch = N("haunch");
@@ -115,12 +113,18 @@ public static class SapUnderground
                 areas.Add(([(xs[i], wc, zh), (xs[i + 1], wc, zh), (xs[i + 1], wc - hy, hc), (xs[i], wc - hy, hc)], "WALL", false));
             }
         }
+        // The Hole Data table (Top Slab, Bottom Slab, Top Section and Bottom Section; not on Riser or 3-Sided Bridge).
+        var holes = Holes(f, type, lc, wc);
         if (top || floor)
         {
             var z = top ? hc : 0;
-            for (var i = 0; i + 1 < xs.Length; i++)
-                for (var j = 0; j + 1 < ys.Length; j++)
-                    areas.Add(([(xs[i], ys[j], z), (xs[i + 1], ys[j], z), (xs[i + 1], ys[j + 1], z), (xs[i], ys[j + 1], z)], top ? "TOP" : "FLOOR", true));
+            if (holes.Count == 0)
+                for (var i = 0; i + 1 < xs.Length; i++)
+                    for (var j = 0; j + 1 < ys.Length; j++)
+                        areas.Add(([(xs[i], ys[j], z), (xs[i + 1], ys[j], z), (xs[i + 1], ys[j + 1], z), (xs[i], ys[j + 1], z)], top ? "TOP" : "FLOOR", true));
+            else
+                foreach (var c in HolePlate(holes, lc, wc, dx, dy))
+                    areas.Add(([.. c.Select(v => (v.X, v.Y, z))], top ? "TOP" : "FLOOR", true));
         }
 
         var joints = new Dictionary<(long, long, long), (int N, double X, double Y, double Z)>();
@@ -180,6 +184,7 @@ public static class SapUnderground
                 return fallback ?? throw new ArgumentException($"Truck {i} needs truck{i}_{name}: only the two trucks SAP2000 starts with have defaults.");
             }
             if (TruckN("active", 0) == 0) continue;
+            if (holes.Count > 0) throw new ArgumentException("Trucks on a plate with holes are not matched to SAP2000 yet; leave the trucks or the holes inactive.");
             if (!top) throw new ArgumentException($"A {type} has no top plate for a truck; leave the trucks inactive.");
             double xc = TruckN("x", Row(0.9144, 2.7432)), yc = TruckN("y", Row(0.9144, 0.9144)), sx = TruckN("size_x", Row(0.508, 0.508)),
                 sy = TruckN("size_y", Row(0.254, 0.254)), load = TruckN("load", Row(106.7573, 106.7573)), pat = TruckN("pattern", 1);
@@ -244,8 +249,11 @@ public static class SapUnderground
         if (f.Gridlines)
         {
             var g = new List<string>();
-            for (var i = 0; i < xs.Length; i++) g.Add($"CoordSys=GLOBAL   AxisDir=X   GridID={Letters(i)}   XRYZCoord={Num(xs[i])}   LineType=Primary   LineColor=Gray8Dark   Visible=Yes   BubbleLoc=End");
-            for (var j = 0; j < ys.Length; j++) g.Add($"CoordSys=GLOBAL   AxisDir=Y   GridID={j + 1}   XRYZCoord={Num(ys[j])}   LineType=Primary   LineColor=Gray8Dark   Visible=Yes   BubbleLoc=Start");
+            // With holes SAP2000 draws only the plan's outer grid lines (A, B, 1, 2), its Z lines as before (batch4).
+            var gx = holes.Count > 0 ? [0, lc] : xs;
+            var gy = holes.Count > 0 ? [0, wc] : ys;
+            for (var i = 0; i < gx.Length; i++) g.Add($"CoordSys=GLOBAL   AxisDir=X   GridID={Letters(i)}   XRYZCoord={Num(gx[i])}   LineType=Primary   LineColor=Gray8Dark   Visible=Yes   BubbleLoc=End");
+            for (var j = 0; j < gy.Length; j++) g.Add($"CoordSys=GLOBAL   AxisDir=Y   GridID={j + 1}   XRYZCoord={Num(gy[j])}   LineType=Primary   LineColor=Gray8Dark   Visible=Yes   BubbleLoc=Start");
             for (var m = 0; m < zs.Length; m++) g.Add($"CoordSys=GLOBAL   AxisDir=Z   GridID=Z{m + 1}   XRYZCoord={Num(zs[m])}   LineType=Primary   LineColor=Gray8Dark   Visible=Yes   BubbleLoc=End");
             t.Add("GRID LINES", [.. g]);
         }
@@ -360,7 +368,7 @@ public static class SapUnderground
             foreach (var (pattern, total) in loads)
                 foreach (var j in ring)
                 {
-                    var share = Share(j.X, j.Y, lc, wc, dx, dy);
+                    var share = Share(j.X, j.Y, lc, wc, ring);
                     forces.Add($"Joint={j.N}   LoadPat={pattern}   CoordSys=GLOBAL   F1=0   F2=0   F3={Num(-total * share / perimeter)}   M1=0   M2=0   M3=0");
                 }
         }
@@ -369,6 +377,8 @@ public static class SapUnderground
         if (springs.Count > 0) t.Add("AREA SPRING ASSIGNMENTS", [.. springs]);
         if (uniform.Count > 0) t.Add("AREA LOADS - UNIFORM", [.. uniform]);
         if (pressure.Count > 0) t.Add("AREA LOADS - SURFACE PRESSURE", [.. pressure]);
+        // With holes the zones meet without sharing joints; SAP2000 constrains every area's edges so they stay joined.
+        if (holes.Count > 0) t.Add("AREA EDGE CONSTRAINT ASSIGNMENTS", [.. areas.Select((_, i) => $"Area={i + 1}   Constrained=Yes")]);
         t.Add("AREA DESIGN PROCEDURES", [.. areas.Select((_, i) => $"Area={i + 1}   DesignProc=\"Concrete Shell Design\"")]);
 
         var m2 = S2kReader.Read(t.Text(), string.IsNullOrWhiteSpace(f.Title) ? "Model" : f.Title.Trim()).Model;
@@ -379,11 +389,134 @@ public static class SapUnderground
 
     /// <summary>A joint's share of the top edge's length: half of each edge space beside it (a corner half a space from
     /// each side). Read from the Bottom Section export: 0.3175 m on the long sides, 0.3302 m on the short ones, their
-    /// half-sum at a corner, each times the total over the perimeter.</summary>
-    private static double Share(double x, double y, double lc, double wc, double dx, double dy)
+    /// half-sum at a corner, each times the total over the perimeter. The spaces are the edge's own (a slab with holes
+    /// has its own spacing along the edge).</summary>
+    private static double Share(double x, double y, double lc, double wc, List<(int N, double X, double Y, double Z)> ring)
     {
         bool xEnd = Math.Abs(x) < Tol || Math.Abs(x - lc) < Tol, yEnd = Math.Abs(y) < Tol || Math.Abs(y - wc) < Tol;
-        return (yEnd ? (xEnd ? dx / 2 : dx) : 0) + (xEnd ? (yEnd ? dy / 2 : dy) : 0);
+        double Half(IEnumerable<double> along, double at)
+        {
+            var v = along.Distinct().OrderBy(a => a).ToList();
+            var i = v.FindIndex(a => Math.Abs(a - at) < Tol);
+            return ((i > 0 ? at - v[i - 1] : 0) + (i >= 0 && i + 1 < v.Count ? v[i + 1] - at : 0)) / 2;
+        }
+        // Along a side the joint has both neighbours; at a corner only one on each side.
+        var alongX = yEnd ? Half(ring.Where(j => Math.Abs(j.Y - y) < Tol).Select(j => j.X), x) : 0;
+        var alongY = xEnd ? Half(ring.Where(j => Math.Abs(j.X - x) < Tol).Select(j => j.Y), y) : 0;
+        return alongX + alongY;
+    }
+
+    /// <summary>A hole of the Hole Data table: its centre, X and Y size (a circle's diameter is its X size) and type.</summary>
+    private sealed record Hole(double X, double Y, double Sx, double Sy, bool Circle)
+    {
+        // SAP2000's band round a hole: a quarter of the hole's shorter side all round (batch4: 0.0762 round a 0.3048 hole,
+        // 0.05 round 0.2 x 0.3, 0.1524 round 0.6096), and its ring elements half of that.
+        public double E => Math.Min(Sx, Sy) / 4;
+        public double X0 => X - Sx / 2 - E;
+        public double X1 => X + Sx / 2 + E;
+        public double Y0 => Y - Sy / 2 - E;
+        public double Y1 => Y + Sy / 2 + E;
+    }
+
+    private static List<Hole> Holes(SapTemplates.Form f, string type, double lc, double wc)
+    {
+        var count = f.N("holes", 2);
+        if (count < 0 || count != Math.Floor(count)) throw new ArgumentException("Number of Holes is a whole number, 0 or more.");
+        var list = new List<Hole>();
+        for (var i = 1; i <= (int)count; i++)
+        {
+            double? Row(double first, double second) => i == 1 ? first : i == 2 ? second : null;
+            double H(string name, double? fallback)
+            {
+                if (f.Values.TryGetValue($"hole{i}_{name}", out var v) && double.IsFinite(v)) return v;
+                return fallback ?? throw new ArgumentException($"Hole {i} needs hole{i}_{name}: only the two holes SAP2000 starts with have defaults.");
+            }
+            if (H("active", 0) == 0) continue;
+            if (type is "Riser" or "3-Sided Bridge") throw new ArgumentException($"A {type} has no Hole Data; leave the holes inactive.");
+            // SAP2000's two default rows (its Top Slab form, 2026-12-04): Rectangular 0.3048 square at x 0.2286 and 3.429, y 0.9144.
+            var circle = H("circular", 0) != 0;
+            double x = H("x", Row(0.2286, 3.429)), y = H("y", Row(0.9144, 0.9144)), sx = H("size_x", Row(0.3048, 0.3048)), sy = circle ? sx : H("size_y", Row(0.3048, 0.3048));
+            if (!(sx > 0) || !(sy > 0)) throw new ArgumentException($"Hole {i}'s sizes must be above 0.");
+            var h = new Hole(x, y, sx, sy, circle);
+            // The band may reach the plate's edge (SAP2000's default hole at x 0.2286 does, batch3 tpl-ugtopslab-hole1), not pass it.
+            if (h.X0 < -1e-6 || h.Y0 < -1e-6 || h.X1 > lc + 1e-6 || h.Y1 > wc + 1e-6)
+                throw new ArgumentException($"Hole {i} and the band SAP2000 meshes round it ({Num(h.E)} wide) must stay inside the plate ({Num(lc)} by {Num(wc)}).");
+            foreach (var o in list)
+                if (h.X0 < o.X1 - Tol && o.X0 < h.X1 - Tol && h.Y0 < o.Y1 - Tol && o.Y0 < h.Y1 - Tol)
+                    throw new ArgumentException($"Hole {i} is too close to another hole: the bands SAP2000 meshes round them would overlap.");
+            list.Add(h);
+        }
+        return list;
+    }
+
+    /// <summary>
+    /// A plate with holes, laid out as SAP2000 26.3 lays it out (its exports with holes, 2026-12-04,
+    /// pc-captures/templates/batch4): the band round each hole cuts the plate into zones along X and Y; each zone is
+    /// meshed evenly on its own, the band round a rectangular hole into a ring two elements deep (corners square, the
+    /// sides cut evenly), round a circle into 12 quads from the circle out to the band's square with a triangle at
+    /// each corner; the zones meet without sharing joints and every plate gets SAP2000's edge constraint so they stay
+    /// joined. SAP2000's counts in each zone change with float rounding and with where the hole sits (6 or 7 along the
+    /// side of the same hole), so the Engine uses its own: no element longer than the plate's own spacing, and round a
+    /// hole no longer than the ring's depth (Ahmed 2026-12-04 chose "SAP2000's layout, Engine's counts").
+    /// </summary>
+    private static List<(double X, double Y)[]> HolePlate(List<Hole> holes, double lc, double wc, double dx, double dy)
+    {
+        static double[] Even(double a, double b, int n) => [.. Enumerable.Range(0, n + 1).Select(i => i == n ? b : a + i * ((b - a) / n))];
+        static int Cut(double length, double size) => Math.Max(1, (int)Math.Ceiling(length / size - 1e-9));
+        // The zone lines: the plate's edges and each band's, a band line on an edge taken as the edge.
+        static List<double> Lines(double end, IEnumerable<double> band)
+        {
+            var v = new List<double> { 0, end };
+            foreach (var b in band.OrderBy(b => b)) if (v.All(o => Math.Abs(o - b) > 1e-6)) v.Add(b);
+            return [.. v.OrderBy(o => o)];
+        }
+        var xl = Lines(lc, holes.SelectMany(h => new[] { h.X0, h.X1 }));
+        var yl = Lines(wc, holes.SelectMany(h => new[] { h.Y0, h.Y1 }));
+        var areas = new List<(double, double)[]>();
+        for (var i = 0; i + 1 < xl.Count; i++)
+            for (var j = 0; j + 1 < yl.Count; j++)
+            {
+                double a = xl[i], b = xl[i + 1], c = yl[j], d = yl[j + 1];
+                var h = holes.FirstOrDefault(o => Math.Abs(o.X0 - a) < 1e-6 && Math.Abs(o.X1 - b) < 1e-6 && Math.Abs(o.Y0 - c) < 1e-6 && Math.Abs(o.Y1 - d) < 1e-6);
+                if (h is null)
+                {
+                    var xs = Even(a, b, Cut(b - a, dx));
+                    var ys = Even(c, d, Cut(d - c, dy));
+                    for (var p = 0; p + 1 < xs.Length; p++)
+                        for (var q = 0; q + 1 < ys.Length; q++)
+                            areas.Add([(xs[p], ys[q]), (xs[p + 1], ys[q]), (xs[p + 1], ys[q + 1]), (xs[p], ys[q + 1])]);
+                }
+                else if (!h.Circle)
+                {
+                    var s = h.E / 2;
+                    double hx0 = h.X - h.Sx / 2, hx1 = h.X + h.Sx / 2, hy0 = h.Y - h.Sy / 2, hy1 = h.Y + h.Sy / 2;
+                    double[] xs = [a, a + s, .. Even(hx0, hx1, Cut(h.Sx, s)), hx1 + s, b];
+                    double[] ys = [c, c + s, .. Even(hy0, hy1, Cut(h.Sy, s)), hy1 + s, d];
+                    for (var p = 0; p + 1 < xs.Length; p++)
+                        for (var q = 0; q + 1 < ys.Length; q++)
+                        {
+                            if (xs[p] > hx0 - Tol && xs[p + 1] < hx1 + Tol && ys[q] > hy0 - Tol && ys[q + 1] < hy1 + Tol) continue;
+                            areas.Add([(xs[p], ys[q]), (xs[p + 1], ys[q]), (xs[p + 1], ys[q + 1]), (xs[p], ys[q + 1])]);
+                        }
+                }
+                else
+                {
+                    // Twelve 30 degree segments, each from the circle out to the band's square (batch4: 12 for both the
+                    // 0.3048 and the 0.6096 circle), and the square's corners as triangles.
+                    double r = h.Sx / 2, b2 = r + h.E;
+                    (double, double) On(double t) => (h.X + r * Math.Cos(t), h.Y + r * Math.Sin(t));
+                    (double, double) Out(double t) { double co = Math.Cos(t), si = Math.Sin(t), m = Math.Max(Math.Abs(co), Math.Abs(si)); return (h.X + b2 * Snap(co / m), h.Y + b2 * Snap(si / m)); }
+                    static double Snap(double v) => Math.Abs(v) < 1e-12 ? 0 : Math.Abs(Math.Abs(v) - 1) < 1e-12 ? Math.Sign(v) : v;
+                    for (var k = 0; k < 12; k++)
+                    {
+                        double t0 = k * Math.PI / 6, t1 = (k + 1) * Math.PI / 6;
+                        areas.Add([On(t1), On(t0), Out(t0), Out(t1)]);
+                        // A corner of the square lies between the two outer points (at 45, 135, 225 and 315 degrees).
+                        if (k % 3 == 1) areas.Add([Out(t1), Out(t0), (h.X + b2 * Math.Sign(Math.Cos((t0 + t1) / 2)), h.Y + b2 * Math.Sign(Math.Sin((t0 + t1) / 2)))]);
+                    }
+                }
+            }
+        return areas;
     }
 
     private static string Letters(int i)

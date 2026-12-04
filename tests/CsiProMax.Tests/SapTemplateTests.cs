@@ -252,8 +252,30 @@ static class SapTemplateTests
             Check(trucks["LOAD PATTERN DEFINITIONS"].Any(r => r["LoadPat"] == "TRAFFIC-1" && r["DesignType"] == "Other") && !trucks["COMBINATION DEFINITIONS"].Any(r => r["CaseName"] == "TRAFFIC-1"), "TRAFFIC-1 of design type Other, not in COMB1");
             var sectionTrucks = Tables(S2kWriter.Write(Model(link, "sap_underground", new { type = "Top Section", values = new { truck1_active = 1, truck2_active = 1 } }), "a.s2k").Text);
             Check(sectionTrucks["JOINT LOADS - FORCE"].Count == 40 && sectionTrucks["JOINT LOADS - FORCE"].All(r => Math.Abs(V(r["M1"]) - 31.284968418) < 1e-6), "the Top Section's truck rows carry M1 as SAP2000 writes it");
+            // Holes, SAP2000's layout with the Engine's counts (Ahmed 2026-12-04): the hole left open, the band round it
+            // (a quarter of the hole's shorter side) meshed as a ring, every plate edge-constrained, the outer grid only.
+            foreach (var (holeType, values, open) in new (string, object, double)[] {
+                ("Top Slab", new { holes = 1, hole1_active = 1, hole1_x = 1.8288, hole1_y = 0.9144 }, 0.3048 * 0.3048),
+                ("Top Slab", new { holes = 1, hole1_active = 1, hole1_x = 1.8288, hole1_y = 0.9144, hole1_circular = 1 }, 6 * 0.1524 * 0.1524 * Math.Sin(Math.PI / 6)),
+                ("Bottom Slab", new { hole1_active = 1, hole2_active = 1 }, 2 * 0.3048 * 0.3048) })
+            {
+                var hm = Model(link, "sap_underground", new { type = holeType, values });
+                var ht = Tables(S2kWriter.Write(hm, "a.s2k").Text);
+                var pts = ht["JOINT COORDINATES"].ToDictionary(r => r["Joint"], r => (X: V(r["XorR"]), Y: V(r["Y"])));
+                var plate = ht["CONNECTIVITY - AREA"].Sum(r =>
+                {
+                    var p = Enumerable.Range(1, int.Parse(r["NumJoints"])).Select(k => pts[r["Joint" + k]]).ToList();
+                    return Enumerable.Range(0, p.Count).Sum(k => p[k].X * p[(k + 1) % p.Count].Y - p[(k + 1) % p.Count].X * p[k].Y) / 2;
+                });
+                Check(Math.Abs(plate - (3.6576 * 1.8288 - open)) < 1e-6, $"{holeType}: the plate less its holes ({plate})");
+                Check(ht["AREA EDGE CONSTRAINT ASSIGNMENTS"].Count == ht["CONNECTIVITY - AREA"].Count && ht["GRID LINES"].Count(r => r["AxisDir"] != "Z") == 4, $"{holeType}: every plate edge-constrained, the outer grid lines");
+                Check(pts.Values.Any(p => Math.Abs(p.X - 1.8288 - 0.2286) < 1e-9 || Math.Abs(p.X - 0.2286 - 0.2286) < 1e-9), $"{holeType}: the band round the hole, a quarter of it wide");
+            }
+            var holeSlab = Tables(S2kWriter.Write(Model(link, "sap_underground", new { type = "Bottom Slab", values = new { hole1_active = 1, hole2_active = 1 } }), "a.s2k").Text);
+            Check(Math.Abs(holeSlab["JOINT LOADS - FORCE"].Where(r => r["LoadPat"] == "TOP").Sum(r => V(r["F3"])) + 14.5939 * 2 * (3.6576 + 1.8288)) < 1e-6, "the edge's line load all there with the edge's own spacing");
             foreach (var refused in new object[] { new { type = "3-Sided Bridge", values = new { haunch = 0.2, opening_axis_y = 1 } }, new { type = "Top Section", values = new { haunch = 0.2 } },
-                new { type = "Top Slab", values = new { holes = 1 } }, new { type = "Bottom Slab", values = new { truck1_active = 1 } }, new { type = "Top Slab", values = new { truck1_active = 1, truck1_x = 3.5 } } })
+                new { type = "Top Slab", values = new { holes = 1, hole1_active = 1, hole1_x = 3.6 } }, new { type = "Riser", values = new { hole1_active = 1 } },
+                new { type = "Top Slab", values = new { hole1_active = 1, truck1_active = 1 } }, new { type = "Bottom Slab", values = new { truck1_active = 1 } }, new { type = "Top Slab", values = new { truck1_active = 1, truck1_x = 3.5 } } })
             {
                 try { New(link, "sap_underground", refused); throw new Exception($"{JsonSerializer.Serialize(refused)} was not refused"); }
                 catch (ToolInputException) { }
