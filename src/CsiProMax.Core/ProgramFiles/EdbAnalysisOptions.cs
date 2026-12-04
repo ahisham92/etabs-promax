@@ -23,7 +23,10 @@ public static partial class EdbModel
             string[] names = ["UX", "UY", "UZ", "RX", "RY", "RZ"];
             if (dof.Count == names.Length)
                 Line("ACTIVEDOF", Q(string.Join(' ', names.Where((_, i) => dof[i].Number != 0))));
-            var bytes = Bytes([.. run.Items!.Skip(2)]);
+            // A model first made in an older version (Example01, ETABS 2016) holds two texts in this run where a model made
+            // in 23.2 holds a 0 byte for each (reader thread, 2026-12-04): they are counted as that one byte, so the places
+            // after them stay those of the program's own saves.
+            var bytes = Bytes([.. run.Items!.Skip(2).Select(v => v.Kind == Kind.Text ? new Value { Kind = Kind.Byte, Number = 0 } : v)]);
             if (bytes.Length < 189) return;
             if (bytes[108] == 1) Line("MODELHINGESINLINKS", Q("Yes"), "HINGEDAMPINGOPTION", Q("KT"));
             else if (bytes[108] == 0) Line("MODELHINGESINLINKS", Q("No"));
