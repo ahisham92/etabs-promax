@@ -117,6 +117,11 @@ public static class E2kWriter
                 foreach (var system in m.MoreGridSystems) yield return Line(["GRIDSYSTEM", Quote(system.Name)], system.Extra);
                 foreach (var g in m.Grids.Where(g => !IsOther(m, g)).Concat(m.MoreGridSystems.SelectMany(sy => m.Grids.Where(g => g.System == sy.Name))))
                     yield return Line(["GRID", Quote(IsOther(m, g) ? g.System! : m.GridSystem), "LABEL", Quote(g.Label), "DIR", Quote(g.Direction), "COORD", Number(g.Coordinate)], g.Extra);
+                // Reference planes, then reference points, after the grid lines as ETABS 23.2 writes them.
+                foreach (var r in m.ReferencePlanes ?? [])
+                    yield return Line(["REFERENCEPLANE", Quote(r.System), "Z", Number(r.Z), "VISIBLE", Quote(r.Visible ? "Yes" : "No"), "LABEL", Quote(r.Label)], r.Extra);
+                foreach (var r in m.ReferencePoints ?? [])
+                    yield return Line(["REFERENCEPOINT", Quote(r.System), "X", Number(r.X), "Y", Number(r.Y), "VISIBLE", Quote(r.Visible ? "Yes" : "No")], r.Extra);
                 break;
             case S.Diaphragms:
                 foreach (var d in m.Diaphragms) yield return Line(["DIAPHRAGM", Quote(d.Name), "TYPE", d.Type], d.Extra);
@@ -154,6 +159,42 @@ public static class E2kWriter
                         ["AREA", Quote(a.Label), a.Kind switch { AreaKind.Wall => "PANEL", AreaKind.Ramp => "RAMP", _ => "FLOOR" }, a.PointNames.Count.ToString()],
                         a.PointNames.Select(Quote), a.StoriesBelow.Select(o => o.ToString()), a.Extra);
                 break;
+            case S.LinkConnectivities:
+                foreach (var k in m.Links ?? [])
+                    yield return Line(["LINK", Quote(k.Label), "POINT1", Quote(k.StoryI), Quote(k.PointI), "POINT2", Quote(k.StoryJ), Quote(k.PointJ)], k.Extra);
+                break;
+            case S.LinkAssigns:
+                foreach (var k in m.Links ?? [])
+                {
+                    if (k.Property is null && k.Angle == 0 && k.AssignExtra.Count == 0) continue;
+                    var named = new List<string>();
+                    if (k.Property is not null) named.AddRange(["PROPERTY", Quote(k.Property)]);
+                    if (k.Angle != 0) named.AddRange(["ANG", Number(k.Angle)]);
+                    foreach (var line in AssignLines(["LINKASSIGN", Quote(k.Label)], named, k.AssignExtra)) yield return line;
+                }
+                break;
+            case S.LineCurves:
+            case S.AreaCurves:
+                foreach (var c in (m.Curves ?? []).Where(c => c.Kind == (heading == S.LineCurves ? "line" : "area")))
+                {
+                    string[] head = c.Kind == "line" ? ["LINECURVEDATA", Quote(c.Label), Quote(c.Story)] : ["AREACURVEDATA", Quote(c.Label), Quote(c.Story), "EDGENUM", c.Edge.ToString()];
+                    yield return Line(head, ["CURVETYPE", Quote(c.Type), "NUMCURVEPTS", c.Points.Count.ToString()], c.Extra);
+                    for (var i = 0; i < c.Points.Count; i++)
+                        yield return Line(head, ["POINT", (i + 1).ToString(), "GLOBALX", Number(c.Points[i][0]), "GLOBALY", Number(c.Points[i][1]), "GLOBALZ", Number(c.Points[i][2])]);
+                }
+                break;
+            case S.DimensionLines:
+                foreach (var d in m.DimensionLines ?? [])
+                    yield return d.DefaultSystem is not null
+                        ? Line(["DIMLINE", "DEFAULTSYSTEM", d.DefaultSystem], d.Extra)
+                        : Line(["DIMLINE", "GX1", Number(d.X1), "GY1", Number(d.Y1), "GX2", Number(d.X2), "GY2", Number(d.Y2),
+                            "PX1", Number(d.DrawX1), "PY1", Number(d.DrawY1), "PX2", Number(d.DrawX2), "PY2", Number(d.DrawY2)], d.Extra);
+                break;
+            case S.DevelopedElevations:
+                foreach (var e in m.DevelopedElevations ?? [])
+                    yield return Line(["ELEVATION", Quote(e.Name), "PTCOORDS",
+                        "\"" + (e.Points.Count == 0 ? " " : string.Join("    ", e.Points.Select(p => Number(p[0]) + "  " + Number(p[1])))) + "\""], e.Extra);
+                break;
             case S.PointAssigns:
                 foreach (var a in m.PointAssigns)
                     // A joint put on a story with nothing else assigned is a user joint, as ETABS writes it; without the
@@ -168,11 +209,20 @@ public static class E2kWriter
                         yield return line;
                 break;
             case S.AreaAssigns:
+            {
+                // A user mesh goes right under its area's assignment, as ETABS writes it.
+                var meshes = (m.UserMeshes ?? []).ToLookup(u => (u.Label, u.Story));
                 foreach (var a in m.AreaAssigns)
+                {
                     foreach (var line in AssignLines(["AREAASSIGN", Quote(a.Label), Quote(a.Story)],
                                  [.. Pair("SECTION", a.Section), .. Pair("DIAPH", a.Diaphragm)], EtabsModifiers.ToEtabs(a.Extra, EtabsModifiers.Area)))
                         yield return line;
+                    foreach (var u in meshes[(a.Label, a.Story)])
+                        foreach (var line in MeshLines(u)) yield return line;
+                }
+                // A mesh whose area has no assignment line any more is left out: ETABS has nothing to put it on.
                 break;
+            }
             case S.LoadPatterns:
                 foreach (var p in m.LoadPatterns)
                     yield return Line(["LOADPATTERN", Quote(p.Name), "TYPE", Quote(p.Type), "SELFWEIGHT", Number(p.SelfWeight)], p.Extra);
@@ -197,6 +247,16 @@ public static class E2kWriter
                     foreach (var line in c.Lines) yield return Line(["COMBO", Quote(c.Name)], line);
                 break;
         }
+    }
+
+    private static IEnumerable<string> MeshLines(UserMesh u)
+    {
+        string[] head = ["AREAUSERMESH", Quote(u.Label), Quote(u.Story)];
+        yield return Line(head, ["NUMPOINTS", u.Points.Count.ToString(), "NUMQUADS", u.Quads.Count.ToString()], u.Extra);
+        for (var i = 0; i < u.Points.Count; i++)
+            yield return Line(head, ["POINT", (i + 1).ToString(), Number(u.Points[i][0]), Number(u.Points[i][1]), Number(u.Points[i][2])]);
+        for (var i = 0; i < u.Quads.Count; i++)
+            yield return Line(head, ["QUAD", (i + 1).ToString(), .. u.Quads[i].Select(q => q.ToString())]);
     }
 
     /// <summary>A grid line of one of the model's other grid systems (one that is still in the model).</summary>

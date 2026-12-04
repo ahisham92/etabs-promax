@@ -153,7 +153,7 @@ internal static class F2kSafeTables
         // the first one's bubble, as SAFE draws them (Y grids first, then X), 0.8 of a bubble outside the grids ----
         var xs = m.Grids.Where(g => g.Direction != "Y").OrderBy(g => g.Coordinate).ToList();
         var ys = m.Grids.Where(g => g.Direction == "Y").OrderBy(g => g.Coordinate).ToList();
-        if (xs.Count > 0 && ys.Count > 0 && Lines(m, "DIMENSION LINES").Any(t => t.Count >= 2 && t[0] == "DIMLINE" && t[1] == "DEFAULTSYSTEM"))
+        if (xs.Count > 0 && ys.Count > 0 && (m.DimensionLines ?? []).Any(d => d.DefaultSystem is not null))
         {
             var bubble = BubbleSize(m) * 0.8;
             var dims = new List<List<(string, string)>>();

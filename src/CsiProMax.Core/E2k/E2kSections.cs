@@ -25,13 +25,19 @@ internal static class E2kSections
     public const string ShellLoads = "SHELL OBJECT LOADS";
     public const string LoadCases = "LOAD CASES";
     public const string Combos = "LOAD COMBINATIONS";
+    public const string LinkConnectivities = "LINK CONNECTIVITIES";
+    public const string LineCurves = "LINE CURVE DATA";
+    public const string AreaCurves = "AREA CURVE DATA";
+    public const string LinkAssigns = "LINK ASSIGNS";
+    public const string DimensionLines = "DIMENSION LINES";
+    public const string DevelopedElevations = "DEVELOPED ELEVATIONS";
     public const string End = "END OF MODEL FILE";
 
     public static readonly string[] Order =
     [
         Program, Controls, Stories, Grids, Diaphragms, Materials, FrameSections, SlabProperties, DeckProperties,
-        WallProperties, Points, Lines, Areas, PointAssigns, LineAssigns, AreaAssigns, LoadPatterns, PointLoads,
-        FrameLoads, ShellLoads, LoadCases, Combos,
+        WallProperties, Points, Lines, Areas, LinkConnectivities, PointAssigns, LineAssigns, LineCurves, AreaAssigns, AreaCurves,
+        LinkAssigns, LoadPatterns, PointLoads, FrameLoads, ShellLoads, LoadCases, Combos, DimensionLines, DevelopedElevations,
     ];
 
     /// <summary>Headings older ETABS versions used for the same section.</summary>
