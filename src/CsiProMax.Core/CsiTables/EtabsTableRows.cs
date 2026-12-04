@@ -85,13 +85,21 @@ public static class EtabsTableRows
             if (PointOf(f.I) is { } i && PointOf(f.J) is { } j && frameAt.TryGetValue(Pair(i, j), out var u))
                 names.Frames.TryAdd((f.Label, f.Story), u);
 
+        // An area with more than four corners takes more rows: the program repeats its unique name with the next four
+        // corners and no GUID (A36-Part4's floor 117 has 42 corners over 11 rows), so the rows of a name are joined first.
         var areaAt = new Dictionary<string, string>();
         foreach (var table in new[] { "Floor Object Connectivity", "Wall Object Connectivity", "Null Area Object Connectivity" })
+        {
+            var cornersOf = new Dictionary<string, List<string>>(StringComparer.Ordinal);
             foreach (var r in T(table))
-            {
-                var corners = r.Where(kv => kv.Key.StartsWith("UniquePt", StringComparison.Ordinal) && kv.Value.Length > 0).Select(kv => kv.Value).ToList();
-                if (corners.Count >= 3 && r.TryGetValue("UniqueName", out var u)) areaAt.TryAdd(Set(corners), u);
-            }
+                if (r.TryGetValue("UniqueName", out var u))
+                {
+                    if (!cornersOf.TryGetValue(u, out var list)) cornersOf[u] = list = [];
+                    list.AddRange(r.Where(kv => kv.Key.StartsWith("UniquePt", StringComparison.Ordinal) && kv.Value.Length > 0).Select(kv => kv.Value));
+                }
+            foreach (var (u, corners) in cornersOf)
+                if (corners.Count >= 3) areaAt.TryAdd(Set(corners), u);
+        }
         foreach (var a in Physical.Areas(m))
         {
             var corners = a.Corners.Select(PointOf).ToList();

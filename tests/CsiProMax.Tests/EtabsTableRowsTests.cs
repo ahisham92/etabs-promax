@@ -57,6 +57,31 @@ static class EtabsTableRowsTests
             Check(rows2.ContainsKey("Joint Assignments - Restraints"), "the supports have their restraint rows");
         });
 
+        yield return ("etabs table rows: an area of more than four corners is found from its rows joined (the program writes four corners a row)", () =>
+        {
+            var m = E2kReader.Read(string.Join("\n",
+                "$ STORIES - IN SEQUENCE FROM TOP", "  STORY \"S1\" HEIGHT 3", "  STORY \"Base\" ELEV 0",
+                "$ POINT COORDINATES", "  POINT \"1\" 0 0", "  POINT \"2\" 6 0", "  POINT \"3\" 6 4", "  POINT \"4\" 3 6", "  POINT \"5\" 0 4",
+                "$ AREA CONNECTIVITIES", "  AREA \"F1\" FLOOR 5 \"1\" \"2\" \"3\" \"4\" \"5\" 0 0 0 0 0",
+                "$ AREA ASSIGNS", "  AREAASSIGN \"F1\" \"S1\" SECTION \"Slab1\"", ""));
+            var points = new List<Dictionary<string, string>>();
+            var at = new[] { (0, 0), (6, 0), (6, 4), (3, 6), (0, 4) };
+            for (var i = 0; i < at.Length; i++)
+                points.Add(new() { ["UniqueName"] = (i + 1).ToString(CultureInfo.InvariantCulture), ["X"] = E2kText.Number(at[i].Item1), ["Y"] = E2kText.Number(at[i].Item2), ["Z"] = "3" });
+            var open = new Dictionary<string, List<Dictionary<string, string>>>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["Point Object Connectivity"] = points,
+                // As A36-Part4's floor 117: the name again on the next row, with the next corners and no GUID.
+                ["Floor Object Connectivity"] =
+                [
+                    new() { ["UniqueName"] = "9", ["UniquePt1"] = "1", ["UniquePt2"] = "2", ["UniquePt3"] = "3", ["UniquePt4"] = "4", ["GUID"] = "g" },
+                    new() { ["UniqueName"] = "9", ["UniquePt1"] = "5", ["UniquePt2"] = "", ["UniquePt3"] = "", ["UniquePt4"] = "", ["GUID"] = "" },
+                ],
+            };
+            var names = EtabsTableRows.UniqueNames(m, open);
+            Check(names.Areas.TryGetValue(("F1", "S1"), out var u) && u == "9", "the five-corner floor is found: " + string.Join(", ", names.Areas));
+        });
+
         yield return ("material edits: a changed fc and modulus win over the rows kept from the file, in SAP2000's .s2k and ETABS's table rows", () =>
         {
             // The live-link thread on Ahmed's SAP2000 model, 2026-12-04: define_material changed E1 but "03b - Concrete Data"
