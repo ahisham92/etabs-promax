@@ -18,6 +18,9 @@ Standing rules: never change or remove anything another user added unless Ahmed 
 
 ## Releases
 
+### 0.4.103 (2026-12-04, a field test of modelling only; on Ahmed's standing rule to merge and publish): PR 421
+- The field test can check modelling only: --modelling on the command line, or scope modelling in run_field_test, as Ahmed asked on 2026-12-04 (PR 421).
+
 ### 0.4.102 (2026-12-03, no false floating error on SAFE-style models; cpm instabilities reads .s2k and .f2k; on Ahmed's standing rule to merge and publish): PR 418
 - The instability check joins a large slab to the supports and drop panels inside it, so SAFE-style models no longer show a false floating error, and cpm instabilities reads .s2k and .f2k files (PR 418).
 
