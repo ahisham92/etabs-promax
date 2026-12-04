@@ -228,10 +228,26 @@ public static class PropertyTools
         new("set_cable_tendon_shape", CableTendonShapeText, CableTendonShapeSchema, Ask.Changes, CableTendonShape, CableTendonShapeSays),
         new("extrude_areas_to_solids",
             "SAP2000's Edit > Extrude > Extrude Areas to Solids: each four-sided area (label@story) becomes 'number' solids with 'property' (a solid property; default the first). " +
-            "mode linear (the Linear tab): each solid's top is its bottom moved by dx, dy, dz. mode radial (the Radial tab): each step turns 'angle' degrees about a line parallel to 'axis' (X, Y or Z) through (cx, cy, cz), rising total_rise along it over all the steps. " +
+            "mode linear (the Linear tab, User Defined): each solid's top is its bottom moved by dx, dy, dz. mode normal (the Linear tab, Normal to Area Surface): plus_number solids of plus_thickness along the area's local +3 axis and minus_number of minus_thickness along -3 (defaults 0.125 and 1 each). mode radial (the Radial tab): each step turns 'angle' degrees about a line parallel to 'axis' (X, Y or Z) through (cx, cy, cz), rising total_rise along it over all the steps. " +
             "delete_source (Delete Source) takes the areas off after. The solids go into the .s2k as SAP2000's.",
-            """{"type":"object","required":["areas"],"properties":{"areas":{"type":"array","items":{"type":"string"}},"mode":{"type":"string","enum":["linear","radial"]},"dx":{"type":"number"},"dy":{"type":"number"},"dz":{"type":"number"},"number":{"type":"integer"},"axis":{"type":"string","enum":["X","Y","Z"]},"cx":{"type":"number"},"cy":{"type":"number"},"cz":{"type":"number"},"angle":{"type":"number"},"total_rise":{"type":"number"},"property":{"type":"string"},"delete_source":{"type":"boolean"}}}""",
+            """{"type":"object","required":["areas"],"properties":{"areas":{"type":"array","items":{"type":"string"}},"mode":{"type":"string","enum":["linear","normal","radial"]},"plus_thickness":{"type":"number"},"plus_number":{"type":"integer"},"minus_thickness":{"type":"number"},"minus_number":{"type":"integer"},"dx":{"type":"number"},"dy":{"type":"number"},"dz":{"type":"number"},"number":{"type":"integer"},"axis":{"type":"string","enum":["X","Y","Z"]},"cx":{"type":"number"},"cy":{"type":"number"},"cz":{"type":"number"},"angle":{"type":"number"},"total_rise":{"type":"number"},"property":{"type":"string"},"delete_source":{"type":"boolean"}}}""",
             Ask.Changes, ExtrudeAreasToSolids, a => $"Extrude {a.Texts("areas").Count} areas to solids"),
+        new("convert_areas_to_solids",
+            "SAP2000's Edit > Extrude > Convert Areas To Solids: each four-sided area (label@story) becomes two solids through its section's thickness, split at its mid-surface, with 'property' (a solid property; default the first, as SAP2000 asks none) and edges constrained; the area goes.",
+            """{"type":"object","required":["areas"],"properties":{"areas":{"type":"array","items":{"type":"string"}},"property":{"type":"string"}}}""",
+            Ask.Changes, ConvertAreasToSolids, a => $"Convert {a.Texts("areas").Count} areas to solids"),
+        new("add_solids_between_areas",
+            "SAP2000's Edit > Extrude > Add Solids between Areas (Area to Area Extrusion): solids filling the space between two four-sided areas (label@story), n1 by n2 along the first area's edges 1-2 and 1-4 and n3 across to the second (defaults 2, 2, 2), with 'property' (a solid property; default the first). The areas stay.",
+            """{"type":"object","required":["areas"],"properties":{"areas":{"type":"array","items":{"type":"string"}},"n1":{"type":"integer"},"n2":{"type":"integer"},"n3":{"type":"integer"},"property":{"type":"string"}}}""",
+            Ask.Changes, AddSolidsBetweenAreas, a => "Add solids between two areas"),
+        new("add_areas_between_lines",
+            "SAP2000's Edit > Extrude > Add Areas between Lines (Line To Line Extrusion): the frames (label@story) sorted along 'sort' (X, Y or Z; default Y), and an area between each and the next, on the first one's I and J ends and the next one's J and I ends, with 'section' (default the first slab section). The frames stay.",
+            """{"type":"object","required":["frames"],"properties":{"frames":{"type":"array","items":{"type":"string"}},"section":{"type":"string"},"sort":{"type":"string","enum":["X","Y","Z"]}}}""",
+            Ask.Changes, AddAreasBetweenLines, a => $"Add areas between {a.Texts("frames").Count} lines"),
+        new("general_reference_line",
+            "SAP2000's Draw > Draw/Edit General Reference Line: a named reference line through plan points [[x, y], ...] (two or more), with coord_sys (GLOBAL), max_segment_length (Maximum Segment Length; default 3 m), max_angle (Maximum Subtended Angle; 5), color (Magenta) and visible. The same name again replaces it; delete takes it off. With no name, lists the lines. Kept in SAP2000's General Reference Line tables, so it goes into the .s2k and comes back.",
+            """{"type":"object","properties":{"name":{"type":"string"},"points":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"coord_sys":{"type":"string"},"max_segment_length":{"type":"number"},"max_angle":{"type":"number"},"color":{"type":"string"},"visible":{"type":"boolean"},"delete":{"type":"boolean"}}}""",
+            Ask.Changes, GeneralReferenceLine, a => a.Flag("delete") ? $"Delete reference line {a.Text("name")}" : $"Draw reference line {a.Text("name")}"),
         new("switch_solid_faces",
             "SAP2000's Assign > Solid > Switch Faces (Modify Solid Faces): the solids' corners renumbered so face and with (1 to 6) change places; move (default true) moves the face assignments (surface springs) with their face.",
             """{"type":"object","required":["objects","face","with"],"properties":{"objects":{"type":"array","items":{"type":"string"}},"face":{"type":"integer"},"with":{"type":"integer"},"move":{"type":"boolean"}}}""",
@@ -676,7 +692,8 @@ public static class PropertyTools
         }
         var property = a.Text("property");
         if (property.Length == 0) property = SapOtherObjects.Properties(link.Model, "solid").FirstOrDefault() ?? "";
-        var radial = a.Text("mode", "linear") == "radial";
+        var mode = a.Text("mode", "linear");
+        var radial = mode == "radial";
         var number = a.Whole("number", 1);
         var made = Core(() => link.Edit(m =>
         {
@@ -684,6 +701,8 @@ public static class PropertyTools
             foreach (var (_, c) in corners)
                 foreach (var s in radial
                     ? SapOtherObjects.ExtrudeRadial(c, a.Text("axis", "Z"), a.Number("cx", 0), a.Number("cy", 0), a.Number("cz", 0), a.Number("angle", 0), number, a.Number("total_rise", 0))
+                    : mode == "normal"
+                    ? SapOtherObjects.ExtrudeNormal(c, a.Number("plus_thickness", 0.125), a.Whole("plus_number", 1), a.Number("minus_thickness", 0.125), a.Whole("minus_number", 1))
                     : SapOtherObjects.ExtrudeLinear(c, a.Number("dx", 0), a.Number("dy", 0), a.Number("dz", 0), number))
                 {
                     var solid = SapOtherObjects.Draw(m, "solid", s, property);
@@ -698,6 +717,116 @@ public static class PropertyTools
             foreach (var (n, _) in corners) Core(() => { link.Delete("area", n); return 0; });
         made["deleted_source"] = a.Flag("delete_source") ? corners.Count : 0;
         return made;
+    }
+
+    /// <summary>The four-sided areas named label@story, with their corners and their section's thickness.</summary>
+    private static List<(string Name, double[][] Corners, double? Thickness)> SapAreas(OfflineEtabs link, IReadOnlyList<string> names)
+    {
+        if (names.Count == 0) throw new ToolInputException("Give the areas, as label@story.");
+        var all = Physical.Areas(link.Model).ToList();
+        return names.Select(n =>
+        {
+            var at = n.LastIndexOf('@');
+            var area = at > 0 ? all.Find(x => x.Label == n[..at] && x.Story == n[(at + 1)..]) : null;
+            if (area is null) throw new ToolInputException($"There is no area {n} (give label@story).");
+            return (n, area.Corners.Select(c => new[] { c.X, c.Y, c.Z }).ToArray(), link.Model.ShellSections.Find(x => x.Name == area.Section)?.Thickness);
+        }).ToList();
+    }
+
+    private static string SolidProperty(OfflineEtabs link, JsonElement a)
+    {
+        var property = a.Text("property");
+        return property.Length > 0 ? property : SapOtherObjects.Properties(link.Model, "solid").FirstOrDefault() ?? "";
+    }
+
+    private static JsonArray DrawSolids(StructuralModel m, IEnumerable<double[][]> solids, string property, bool constrained)
+    {
+        var made = new JsonArray();
+        foreach (var s in solids)
+        {
+            var solid = SapOtherObjects.Draw(m, "solid", s, property);
+            if (constrained) SapOtherObjects.Set(m, "solid", [solid], new Dictionary<string, List<Dictionary<string, string>>> { ["Solid Edge Constraint Assignments"] = [new() { ["Constrained"] = "Yes" }] });
+            made.Add(solid);
+        }
+        return made;
+    }
+
+    private static JsonNode ConvertAreasToSolids(JsonElement a, ICsiLink e)
+    {
+        var link = e as OfflineEtabs ?? throw new ToolInputException("This is the Engine's Convert Areas To Solids; in a live SAP2000 use its own Edit > Extrude > Convert Areas To Solids.");
+        var areas = SapAreas(link, a.Texts("areas"));
+        if (areas.Find(x => x.Thickness is not > 0) is { Name: { } thin }) throw new ToolInputException($"Area {thin}'s section has no thickness to make solids of.");
+        var property = SolidProperty(link, a);
+        var made = Core(() => link.Edit(m => (JsonNode)new JsonObject { ["solids"] = DrawSolids(m, areas.SelectMany(x => SapOtherObjects.ConvertToSolids(x.Corners, x.Thickness!.Value)), property, true), ["property"] = property }));
+        // SAP2000 takes the area off (Ahmed's PC 2026-12-04: area 2 was replaced by solids 4 and 5).
+        foreach (var (n, _, _) in areas) Core(() => { link.Delete("area", n); return 0; });
+        made["deleted_source"] = areas.Count;
+        return made;
+    }
+
+    private static JsonNode AddSolidsBetweenAreas(JsonElement a, ICsiLink e)
+    {
+        var link = e as OfflineEtabs ?? throw new ToolInputException("This is the Engine's Add Solids between Areas; in a live SAP2000 use its own Edit > Extrude > Add Solids between Areas.");
+        var areas = SapAreas(link, a.Texts("areas"));
+        if (areas.Count != 2) throw new ToolInputException("Select two areas: solids go between them.");
+        var property = SolidProperty(link, a);
+        return Core(() => link.Edit(m => (JsonNode)new JsonObject
+        {
+            ["solids"] = DrawSolids(m, SapOtherObjects.BetweenAreas(areas[0].Corners, areas[1].Corners, a.Whole("n1", 2), a.Whole("n2", 2), a.Whole("n3", 2)), property, false),
+            ["property"] = property,
+        }));
+    }
+
+    private static JsonNode AddAreasBetweenLines(JsonElement a, ICsiLink e)
+    {
+        var link = Offline(e);
+        var names = a.Texts("frames");
+        if (names.Count < 2) throw new ToolInputException("Select two lines or more: an area goes between each and the next.");
+        var all = Physical.Frames(link.Model).ToList();
+        var lines = names.Select(n =>
+        {
+            var at = n.LastIndexOf('@');
+            return (at > 0 ? all.Find(x => x.Label == n[..at] && x.Story == n[(at + 1)..]) : null) ?? throw new ToolInputException($"There is no frame {n} (give label@story).");
+        }).ToList();
+        var axis = a.Text("sort", "Y").ToUpperInvariant();
+        if (axis is not ("X" or "Y" or "Z")) throw new ToolInputException("sort is X, Y or Z.");
+        double Mid(PhysicalFrame f) => axis == "X" ? (f.I.X + f.J.X) / 2 : axis == "Y" ? (f.I.Y + f.J.Y) / 2 : (f.I.Z + f.J.Z) / 2;
+        lines = lines.OrderBy(Mid).ToList();
+        var section = a.Text("section") is { Length: > 0 } s ? s : link.Model.ShellSections.FirstOrDefault(x => !x.IsWall)?.Name ?? link.Model.ShellSections.FirstOrDefault()?.Name
+            ?? throw new ToolInputException("Define an area section first.");
+        if (!link.Model.ShellSections.Exists(x => x.Name == section)) throw new ToolInputException($"There is no area section '{section}'.");
+        return Core(() => link.Edit(m =>
+        {
+            var diaphragm = m.Diaphragms.FirstOrDefault()?.Name ?? "D1";
+            var made = new JsonArray();
+            for (var i = 0; i + 1 < lines.Count; i++)
+            {
+                var (f, g) = (lines[i], lines[i + 1]);
+                // SAP2000 26.3 made area 103 on F1's I and J and F2's J and I (Ahmed's PC 2026-12-04).
+                var x = m.AddArea([f.I, f.J, g.J, g.I], section, diaphragm, null);
+                made.Add(x.Label + "@" + x.Story);
+            }
+            return (JsonNode)new JsonObject { ["areas"] = made, ["section"] = section };
+        }));
+    }
+
+    private static JsonNode GeneralReferenceLine(JsonElement a, ICsiLink e)
+    {
+        var link = e as OfflineEtabs ?? throw new ToolInputException("This is the Engine's Draw/Edit General Reference Line; in a live SAP2000 use its own Draw menu.");
+        var name = a.Text("name");
+        JsonNode List(StructuralModel m) => new JsonObject { ["lines"] = new JsonArray(SapOtherObjects.ReferenceLines(m).Select(l => (JsonNode)new JsonObject
+            { ["name"] = l.Name, ["points"] = new JsonArray(l.Plan.Select(p => (JsonNode)new JsonArray(p[0], p[1])).ToArray()) }).ToArray()) };
+        if (name.Length == 0) return List(link.Model);
+        var points = a.TryGetProperty("points", out var pts) && pts.ValueKind == JsonValueKind.Array
+            ? pts.EnumerateArray().Select(p => p.ValueKind == JsonValueKind.Array ? p.EnumerateArray().Select(v => v.GetDouble()).ToArray() : []).ToList() : [];
+        if (a.Flag("delete")) points = [];
+        else if (points.Count < 2) throw new ToolInputException("A general reference line has two points or more, each [x, y].");
+        return Core(() => link.Edit(m =>
+        {
+            SapOtherObjects.SetReferenceLine(m, name, points, a.Text("coord_sys", "GLOBAL"), a.TryGetProperty("max_segment_length", out _) ? a.Number("max_segment_length") : null,
+                a.Number("max_angle", 5), a.Text("color", "Magenta"), !a.TryGetProperty("visible", out var v) || v.ValueKind != JsonValueKind.False);
+            return List(m);
+        }));
     }
 
     private static JsonNode SwitchSolidFaces(JsonElement a, ICsiLink e)

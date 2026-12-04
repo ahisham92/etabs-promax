@@ -73,6 +73,39 @@ public static class SapObjectsRoundTrip
             if (ext?["solids"]?[0]?.GetValue<string>() is { } made) Drawn.Add(("solid", made, CsiProMax.Model.SapOtherObjects.ExtrudeLinear(corners, 0, 0, -0.3, 1)[0], Solid));
         }
         else ctx.Fail("tool extrude_areas_to_solids, SAP2000's Edit > Extrude > Extrude Areas to Solids", "the model has no four-sided area");
+        // Add Areas between Lines on two parallel beams of one story, then Convert Areas To Solids on that new area (it
+        // goes, as in SAP2000, so the model keeps its own areas); Add Solids between Areas on two of the model's areas.
+        // Two beams with no area of the model between them already (an area on the same corners would be the model's own).
+        var frames = link.Frames();
+        var areas = link.Areas();
+        bool Taken(FrameRow f, FrameRow g) => areas.Any(x => new[] { (f.X1, f.Y1), (f.X2, f.Y2), (g.X1, g.Y1), (g.X2, g.Y2) }.All(p => x.Corners.Any(c => Math.Abs(c.X - p.Item1) < 1e-6 && Math.Abs(c.Y - p.Item2) < 1e-6 && Math.Abs(c.Z - f.Z1) < 1e-6)));
+        var pair = frames.SelectMany(f => frames.Where(g => g.Name != f.Name && g.Story == f.Story && Math.Abs(f.Z1 - f.Z2) < 1e-6 && Math.Abs(g.Z1 - g.Z2) < 1e-6
+            && Math.Abs(f.X1 - g.X1) < 1e-6 && Math.Abs(f.X2 - g.X2) < 1e-6 && Math.Abs(f.Y1 - f.Y2) < 1e-6 && Math.Abs(g.Y1 - g.Y2) < 1e-6 && Math.Abs(f.Y1 - g.Y1) > 1e-6 && !Taken(f, g)).Select(g => (f, g))).FirstOrDefault();
+        if (pair.f is null) ctx.Fail("tool add_areas_between_lines, SAP2000's Edit > Extrude > Add Areas between Lines", "the model has no two parallel beams on one story");
+        else
+        {
+            var made = ctx.Tool("add_areas_between_lines", new JsonObject { ["frames"] = new JsonArray(pair.f.Name, pair.g.Name), ["sort"] = "Y" }.ToJsonString(),
+                r => FieldContext.Expect((r["areas"] as JsonArray)?.Count == 1, r.ToJsonString()), $"tool add_areas_between_lines, SAP2000's Line To Line Extrusion: {pair.f.Name} and {pair.g.Name}");
+            if (made?["areas"]?[0]?.GetValue<string>() is { } newArea)
+            {
+                var solids = ctx.Tool("convert_areas_to_solids", new JsonObject { ["areas"] = new JsonArray(newArea), ["property"] = Solid }.ToJsonString(),
+                    r => FieldContext.Expect((r["solids"] as JsonArray)?.Count == 2 && Int(r["deleted_source"]) == 1, r.ToJsonString()), $"tool convert_areas_to_solids, SAP2000's Convert Areas To Solids: {newArea}");
+                foreach (var n in (solids?["solids"] as JsonArray)?.Select(x => x!.GetValue<string>()) ?? []) Drawn.Add(("solid", n, [], Solid));
+            }
+        }
+        // Two four-sided areas with no corner in common (solids between areas sharing an edge would have no volume).
+        var fours = link.Areas().Where(x => x.Corners.Count == 4).ToList();
+        var two = fours.SelectMany(x => fours.Where(y => y.Name != x.Name && !x.Corners.Any(c => y.Corners.Any(d => Math.Abs(c.X - d.X) + Math.Abs(c.Y - d.Y) + Math.Abs(c.Z - d.Z) < 1e-6))).Select(y => new[] { x, y })).FirstOrDefault()?.ToList() ?? [];
+        if (two.Count < 2) ctx.Fail("tool add_solids_between_areas, SAP2000's Edit > Extrude > Add Solids between Areas", "the model has not two four-sided areas");
+        else
+        {
+            var between = ctx.Tool("add_solids_between_areas", new JsonObject { ["areas"] = new JsonArray(two[0].Name, two[1].Name), ["n1"] = 1, ["n2"] = 1, ["n3"] = 1, ["property"] = Solid }.ToJsonString(),
+                r => FieldContext.Expect((r["solids"] as JsonArray)?.Count == 1, r.ToJsonString()), $"tool add_solids_between_areas, SAP2000's Area to Area Extrusion: {two[0].Name} and {two[1].Name}");
+            foreach (var n in (between?["solids"] as JsonArray)?.Select(x => x!.GetValue<string>()) ?? []) Drawn.Add(("solid", n, [], Solid));
+        }
+        // Draw/Edit General Reference Line along the bay's first edge, read back from SAP2000's General Reference Line tables.
+        ctx.Tool("general_reference_line", new JsonObject { ["name"] = ReferenceLine, ["points"] = new JsonArray(new JsonArray(bay[0][0], bay[0][1]), new JsonArray(bay[1][0], bay[1][1])) }.ToJsonString(),
+            r => FieldContext.Expect((r["lines"] as JsonArray)?.Any(l => l?["name"]?.GetValue<string>() == ReferenceLine) == true, r.ToJsonString()), "tool general_reference_line, SAP2000's Draw/Edit General Reference Line");
         // The cable's shape and the tendon's profile, as SAP2000's Cable Data and Tendon Data set them: the cable by its
         // undeformed relative length, the tendon a parabola dropping 0.2 at mid span.
         if (Drawn.Find(d => d.Kind == "cable").Name is { } cable)
@@ -91,6 +124,7 @@ public static class SapObjectsRoundTrip
     }
 
     private const string CableType = "Undeformed Relative Length";
+    private const string ReferenceLine = "CPM-GRL";
     private const double CableValue = 1.01;
     private static readonly string[] ProfileTypes = ["Start of Tendon", "Parabola Intermediate Point", "Parabola End Point"];
     private static double[][] Profile = [];
@@ -108,7 +142,7 @@ public static class SapObjectsRoundTrip
                 var row = conn.Rows.FirstOrDefault(r => Get(conn, r, key) == name) ?? throw new FieldCheckException($"SAP2000 has no {kind} {name} in \"Connectivity - {key}\"");
                 var at = link.Points().ToDictionary(p => p.Name, p => p, StringComparer.OrdinalIgnoreCase);
                 var joints = kind == "solid" ? Enumerable.Range(1, 8).Select(i => Get(conn, row, "Joint" + i)).ToList() : new[] { Get(conn, row, "JointI"), Get(conn, row, "JointJ") }.Where(j => j.Length > 0).Distinct().ToList();
-                FieldContext.Expect(joints.Count == pts.Length, $"{name} has {joints.Count} joints in SAP2000, the Engine drew {pts.Length}");
+                FieldContext.Expect(joints.Count == (pts.Length > 0 ? pts.Length : 8), $"{name} has {joints.Count} joints in SAP2000, the Engine made {(pts.Length > 0 ? pts.Length : 8)}");
                 for (var i = 0; i < pts.Length; i++)
                     FieldContext.Expect(at.TryGetValue(joints[i], out var p) && Math.Abs(p.X - pts[i][0]) < 1e-4 && Math.Abs(p.Y - pts[i][1]) < 1e-4 && Math.Abs(p.Z - pts[i][2]) < 1e-4,
                         $"{name}'s joint {i + 1} ({joints[i]}) is not where the Engine drew it ({string.Join(", ", pts[i])})");
@@ -145,6 +179,16 @@ public static class SapObjectsRoundTrip
                 }
                 return $"joints {string.Join(" ", joints)}, {field} {prop}{more}";
             });
+        ctx.Step($"SAP2000 read the Engine's general reference line {ReferenceLine}", () =>
+        {
+            if (!FieldTest.IsLive(link)) throw new FieldSkipException("no CSI program is behind this stand-in, so there is no SAP2000 table to read back");
+            var general = Read(link, "General Reference Line 01 - General");
+            FieldContext.Expect(general.Rows.Any(r => Get(general, r, "GRLName") == ReferenceLine), $"SAP2000 has no {ReferenceLine} in \"General Reference Line 01 - General\"");
+            var plan = Read(link, "General Reference Line 02 - Plan Points");
+            var n = plan.Rows.Count(r => Get(plan, r, "GRLName") == ReferenceLine);
+            FieldContext.Expect(n == 2, $"{ReferenceLine} has {n} plan points in SAP2000, the Engine wrote 2");
+            return $"{ReferenceLine} with its 2 plan points";
+        });
         // Taken off again through SAP2000's API by the same tool, so the analysis is the model's own.
         foreach (var kind in Drawn.Select(d => d.Kind).Distinct().ToList())
         {
