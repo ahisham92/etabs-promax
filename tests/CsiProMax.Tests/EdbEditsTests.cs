@@ -916,6 +916,39 @@ static class EdbEditsTests
             Refused(() => new EdbEdits(again).AddTimeHistoryFunction("TH2", [(1, 0), (0, 1)]), "times not rising", "times going back");
         });
 
+        yield return ("EDB edits (series 3): an automatic seismic and wind load copied from another pattern, with the code changed", () =>
+        {
+            // 168b to 169b and 170b to 171b of series 3 (ETABS 23.2, 2026-12-04): only the record and the pattern's number of it.
+            var m = Open(Model());
+            Value pattern(string name, int type, int seismic, int wind)
+            {
+                var p = Rec("LoadPattern", 4);
+                Txt(p.Field("Name")!, name); Txt(p.Field("Guid")!, G()); p.Field("Type")!.Number = type;
+                p.Field("AutoSeismic")!.Number = seismic; p.Field("AutoWind")!.Number = wind;
+                return p;
+            }
+            var patterns = m.Section(6).Items![0].Items!;
+            patterns.AddRange([pattern("EQX", 5, 1, 0), pattern("EQY", 5, 0, 0), pattern("WX", 6, 0, 1), pattern("WY", 6, 0, 0)]);
+            var eqx = Rec("AutoSeismicLoad", 10); Txt(eqx.Field("Guid")!, G()); eqx.Field("Code")!.Number = 18; eqx.Field("LoadPattern")!.Number = patterns.Count - 3; Dbl(eqx.Field("R")!, 8);
+            var wx = Rec("AutoWindLoad", 11); Txt(wx.Field("Guid")!, G()); wx.Field("Code")!.Number = 18; wx.Field("LoadPattern")!.Number = patterns.Count - 1;
+            m.Section(6).Items![6].Items = [eqx];
+            m.Section(6).Items![7].Items = [wx];
+            var back = Open(m.Write());
+            var edits = new EdbEdits(back);
+            edits.SetAutoLateralLoad("EQY", false, "Eurocode 8 2004", "EQX");
+            edits.SetAutoLateralLoad("WY", true, "Eurocode 1 2005", "WX");
+            var again = Open(back.Write());
+            var seismic = again.Section(6).Items![6].Items!;
+            var all = again.Section(6).Items![0].Items!;
+            Check(seismic.Count == 2 && seismic[1].Field("Code")!.Number == 15 && seismic[1].Field("LoadPattern")!.Number == all.Count - 2 && seismic[1].Field("R")!.Double == 8
+                && seismic[1].Field("Guid")!.Text != seismic[0].Field("Guid")!.Text, "EQY: Eurocode 8 2004 with EQX's settings, a new GUID");
+            Check(all[^3].Field("AutoSeismic")!.Number == 2 && all[^1].Field("AutoWind")!.Number == 2, "the patterns point at their records");
+            Check(again.Section(6).Items![7].Items![1].Field("Code")!.Number == 16, "WY: Eurocode 1 2005");
+            Refused(() => new EdbEdits(again).SetAutoLateralLoad("EQY", false, "ASCE 7-10", "EQX"), "a second automatic load", "a pattern that has one already");
+            Refused(() => new EdbEdits(again).SetAutoLateralLoad("Dead", false, "ASCE 7-10", "EQX"), "not a seismic pattern", "a dead pattern");
+            Refused(() => new EdbEdits(again).SetAutoLateralLoad("EQY", false, "UBC 97", "EQX"), "only ASCE 7-10", "a code no capture has shown");
+        });
+
         yield return ("EDB edits: a load pattern brings its linear static case, and a line load is added from a file that has one", () =>
         {
             var m = Open(Model());
