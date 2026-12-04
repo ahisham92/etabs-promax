@@ -237,6 +237,7 @@ static class TesterBugTests
             {
                 ["src/CsiProMax.Assistant/Etabs/OfflineEtabs.cs"] = "the Modeler: it writes ETABS's files and says so",
                 ["src/CsiProMax.Assistant/Tools/ModelerTools.cs"] = "the Modeler's tools",
+                ["src/CsiProMax.Assistant/Tools/EtabsObjectTools.cs"] = "ETABS's own objects (links, curves, wall stacks, ...): the Modeler's tools for ETABS models only",
                 ["src/CsiProMax.Assistant/Field/EtabsFieldSteps.cs"] = "the field test's steps for ETABS",
                 ["src/CsiProMax.Assistant/Field/EtabsFunctionRoundTrip.cs"] = "the field test's ETABS function forms, read back from ETABS",
                 ["src/CsiProMax.Assistant/Panel/Agent/SystemPrompt.cs"] = "the shared prompt: ProgramPrompt.Reword puts it into the program's words (checked below)",

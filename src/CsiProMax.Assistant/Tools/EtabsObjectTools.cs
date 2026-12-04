@@ -25,6 +25,18 @@ public static class EtabsObjectTools
         catch (EtabsException ex) { throw new ToolInputException(ex.Message); }
     }
 
+    /// <summary>A list of numbers, or a refusal in words.</summary>
+    private static double[] Nums(JsonElement x) =>
+        x.ValueKind == JsonValueKind.Array && x.EnumerateArray().All(v => v.ValueKind == JsonValueKind.Number && double.IsFinite(v.GetDouble()))
+            ? x.EnumerateArray().Select(v => v.GetDouble()).ToArray()
+            : throw new ToolInputException("Give each point or size as a list of numbers.");
+
+    /// <summary>A list of objects, or a refusal in words.</summary>
+    private static IEnumerable<JsonElement> Objects(JsonElement x, string name) =>
+        x.ValueKind == JsonValueKind.Array && x.EnumerateArray().All(v => v.ValueKind == JsonValueKind.Object)
+            ? x.EnumerateArray().ToList()
+            : throw new ToolInputException($"'{name}' is a list of objects.");
+
     private const string Links = "\"links\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"Link labels (K1, ...).\"}";
 
     public static IReadOnlyList<Tool> All { get; } =
@@ -113,7 +125,7 @@ public static class EtabsObjectTools
     private static JsonNode AddLinks(JsonElement a, ICsiLink e)
     {
         var link = Offline(e);
-        var rows = a.Items("links").Select(x => x.ValueKind == JsonValueKind.Array ? x.EnumerateArray().Select(v => v.GetDouble()).ToArray() : []).ToList();
+        var rows = a.Items("links").Select(Nums).ToList();
         if (rows.Count == 0) throw new ToolInputException("Give links.");
         if (rows.Any(r => r.Length is not (4 or 6))) throw new ToolInputException("Each link is [x1, y1, x2, y2] (with stories) or [x1, y1, z1, x2, y2, z2].");
         var stories = a.Texts("stories");
@@ -187,7 +199,7 @@ public static class EtabsObjectTools
                 case "delete":
                     return new JsonObject { ["deleted"] = EtabsObjects.Delete(m, names) };
                 case "divide":
-                    var parts = a.TryGetProperty("parts", out var pp) && pp.ValueKind == JsonValueKind.Number ? pp.GetInt32() : 2;
+                    var parts = a.TryGetProperty("parts", out var pp) && pp.ValueKind == JsonValueKind.Number && pp.TryGetInt32(out var pn) ? pn : 2;
                     var made = names.SelectMany(n => EtabsObjects.Divide(m, EtabsObjects.Link(m, n)!, parts)).Select(k => (JsonNode)k.Label).ToArray();
                     return new JsonObject { ["links"] = new JsonArray(made) };
                 default:
@@ -208,8 +220,8 @@ public static class EtabsObjectTools
     {
         var link = Offline(e);
         var (label, story) = LabelAt(a.Need("object"));
-        var edge = a.TryGetProperty("edge", out var ed) && ed.ValueKind == JsonValueKind.Number ? ed.GetInt32() : 0;
-        var through = (a.TryGetProperty("through", out _) ? a.Items("through") : []).Select(x => x.EnumerateArray().Select(v => v.GetDouble()).ToArray()).ToList();
+        var edge = a.TryGetProperty("edge", out var ed) && ed.ValueKind == JsonValueKind.Number && ed.TryGetInt32(out var en) ? en : 0;
+        var through = (a.TryGetProperty("through", out _) ? a.Items("through") : []).Select(Nums).ToList();
         if (through.Any(p => p.Length is < 2 or > 3)) throw new ToolInputException("Each 'through' point is [x, y].");
         var tension = a.TryGetProperty("tension", out var t) && t.ValueKind == JsonValueKind.Number ? E2k.E2kText.Number(t.GetDouble()) : null;
         return Core(() => link.Edit(m =>
@@ -234,15 +246,15 @@ public static class EtabsObjectTools
             var sys = m.GridSystem.Length > 0 ? m.GridSystem : "G1";
             if (a.TryGetProperty("points", out var pts))
             {
-                var list = pts.EnumerateArray().Select(x => new ReferencePoint { System = sys, X = N(x, "x"), Y = N(x, "y"), Visible = Vis(x) }).ToList();
+                var list = Objects(pts, "points").Select(x => new ReferencePoint { System = sys, X = N(x, "x"), Y = N(x, "y"), Visible = Vis(x) }).ToList();
                 m.ReferencePoints = list.Count > 0 ? list : null;
             }
             if (a.TryGetProperty("planes", out var pls))
             {
                 var list = new List<ReferencePlane>();
-                foreach (var x in pls.EnumerateArray())
+                foreach (var x in Objects(pls, "planes"))
                 {
-                    var label = x.TryGetProperty("label", out var l) && l.GetString() is { Length: > 0 } s ? s : "RP" + (list.Count + 1);
+                    var label = x.TryGetProperty("label", out var l) && l.ValueKind == JsonValueKind.String && l.GetString() is { Length: > 0 } s ? s : "RP" + (list.Count + 1);
                     if (list.Exists(p => p.Label == label)) throw new ArgumentException($"Two reference planes are labelled '{label}'.");
                     list.Add(new ReferencePlane { System = sys, Z = N(x, "z"), Label = label, Visible = Vis(x) });
                 }
@@ -255,7 +267,7 @@ public static class EtabsObjectTools
     private static JsonNode AddDimensions(JsonElement a, ICsiLink e)
     {
         var link = Offline(e);
-        var rows = a.Items("lines").Select(x => x.EnumerateArray().Select(v => v.GetDouble()).ToArray()).ToList();
+        var rows = a.Items("lines").Select(Nums).ToList();
         if (rows.Count == 0 || rows.Any(r => r.Length != 4)) throw new ToolInputException("Each dimension line is [x1, y1, x2, y2].");
         var offset = a.TryGetProperty("offset", out var o) && o.ValueKind == JsonValueKind.Number ? o.GetDouble() : 0;
         return Core(() => link.Edit(m =>
@@ -268,7 +280,7 @@ public static class EtabsObjectTools
     private static JsonNode DeleteDimensions(JsonElement a, ICsiLink e)
     {
         var link = Offline(e);
-        var numbers = a.Items("numbers").Select(x => x.GetInt32()).ToHashSet();
+        var numbers = a.Items("numbers").Select(x => x.ValueKind == JsonValueKind.Number && x.TryGetInt32(out var n) ? n : throw new ToolInputException("Dimension line numbers are whole numbers.")).ToHashSet();
         return Core(() => link.Edit(m =>
         {
             var user = (m.DimensionLines ?? []).Where(d => d.DefaultSystem is null).ToList();
@@ -285,7 +297,8 @@ public static class EtabsObjectTools
         var link = Offline(e);
         var name = a.Need("name");
         var delete = a.TryGetProperty("delete", out var d) && d.ValueKind == JsonValueKind.True;
-        var pts = delete ? [] : a.Items("points").Select(x => x.EnumerateArray().Select(v => v.GetDouble()).ToArray()).ToList();
+        var pts = delete ? [] : a.Items("points").Select(Nums).ToList();
+        if (pts.Any(p => p.Length != 2)) throw new ToolInputException("Each developed elevation point is [x, y].");
         return Core(() => link.Edit(m =>
         {
             if (delete)
@@ -322,9 +335,9 @@ public static class EtabsObjectTools
     private static JsonNode AddWallStack(JsonElement a, ICsiLink e)
     {
         var link = Offline(e);
-        var at = a.Items("at").Select(v => v.GetDouble()).ToArray();
+        var at = Nums(a.TryGetProperty("at", out var atv) ? atv : default);
         if (at.Length != 2) throw new ToolInputException("'at' is [x, y].");
-        var lengths = a.Items("lengths").Select(v => v.GetDouble()).ToArray();
+        var lengths = Nums(a.TryGetProperty("lengths", out var lv) ? lv : default);
         var stories = a.Texts("stories");
         if (stories.Count == 0) throw new ToolInputException("Give the stories.");
         double Num(string k, double d) => a.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : d;
