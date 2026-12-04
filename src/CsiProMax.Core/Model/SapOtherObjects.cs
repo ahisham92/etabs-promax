@@ -237,6 +237,50 @@ public static class SapOtherObjects
         return name;
     }
 
+    /// <summary>
+    /// SAP2000's Edit > Extrude > Extrude Areas to Solids, its Linear tab: a four-sided area's corners moved by (dx, dy, dz)
+    /// <paramref name="number"/> times, one solid per step. Answers each solid's 8 corners in SAP2000's order (corner =
+    /// 1 + x + 2y + 4z: the area's corners 1, 2, 4, 3 below, the same moved above).
+    /// </summary>
+    public static List<double[][]> ExtrudeLinear(IReadOnlyList<double[]> area, double dx, double dy, double dz, int number) =>
+        Extrude(area, number, (p, i) => [p[0] + dx * i, p[1] + dy * i, p[2] + dz * i], Math.Abs(dx) + Math.Abs(dy) + Math.Abs(dz) < 1e-9 ? "dx, dy and dz are all 0: give the solids a size." : null);
+
+    /// <summary>
+    /// The Radial tab: each step turns the corners <paramref name="angle"/> degrees about a line parallel to the global
+    /// <paramref name="axis"/> (X, Y or Z) through (cx, cy, cz), and lifts them along it by total_rise / number.
+    /// Angles run counterclockwise looking down the axis (from above for Z), as SAP2000 measures them.
+    /// </summary>
+    public static List<double[][]> ExtrudeRadial(IReadOnlyList<double[]> area, string axis, double cx, double cy, double cz, double angle, int number, double totalRise)
+    {
+        var a = (axis ?? "Z").Trim().ToUpperInvariant();
+        if (a is not ("X" or "Y" or "Z")) throw new ArgumentException("The axis is X, Y or Z.");
+        if (Math.Abs(angle) < 1e-9 && Math.Abs(totalRise) < 1e-12) throw new ArgumentException("The angle and the rise are both 0: give the solids a size.");
+        var rise = number > 0 ? totalRise / number : 0;
+        return Extrude(area, number, (p, i) =>
+        {
+            var t = angle * i * Math.PI / 180; double c = Math.Cos(t), s = Math.Sin(t);
+            double u, v; // the two coordinates across the axis, turned (X: y z; Y: z x; Z: x y)
+            switch (a)
+            {
+                case "X": u = p[1] - cy; v = p[2] - cz; return [p[0] + rise * i, cy + u * c - v * s, cz + u * s + v * c];
+                case "Y": u = p[2] - cz; v = p[0] - cx; return [cx + u * s + v * c, p[1] + rise * i, cz + u * c - v * s];
+                default: u = p[0] - cx; v = p[1] - cy; return [cx + u * c - v * s, cy + u * s + v * c, p[2] + rise * i];
+            }
+        }, null);
+    }
+
+    private static List<double[][]> Extrude(IReadOnlyList<double[]> area, int number, Func<double[], int, double[]> at, string? zero)
+    {
+        if (area.Count != 4) throw new ArgumentException($"SAP2000's solid has 8 corners, so only a four-sided area extrudes to solids; this one has {area.Count}.");
+        if (number < 1 || number > 1000) throw new ArgumentException("The number of solids is 1 to 1000.");
+        if (zero is not null) throw new ArgumentException(zero);
+        var order = new[] { area[0], area[1], area[3], area[2] };
+        var solids = new List<double[][]>();
+        for (var i = 0; i < number; i++)
+            solids.Add([.. order.Select(p => at(p, i)), .. order.Select(p => at(p, i + 1))]);
+        return solids;
+    }
+
     /// <summary>Edit > Delete of cables, tendons, links and solids: the object's connectivity row and every row of its
     /// assignments and loads go.</summary>
     public static int Delete(StructuralModel m, string kind, IReadOnlyCollection<string> names)

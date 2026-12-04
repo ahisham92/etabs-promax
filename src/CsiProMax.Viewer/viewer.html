@@ -7054,6 +7054,8 @@ function modelerMenus(m) {
     ["Export", [["Tables to Excel (.xlsx)...", "m:xlsxOut"], 0, only(["etabs", "sap2000"], ["SAP2000 .s2k Text File...", "m:s2k"]), only(["etabs", "safe"], ["SAFE .f2k Text File (one floor)...", "m:f2k"])]], 0, ["Print the active window...", "print", "Ctrl+P"]];
   m.Edit = [[s.undo ? "Undo " + s.undo : "Undo", "m:undo", "Ctrl+Z", !s.undo], [s.redo ? "Redo " + s.redo : "Redo", "m:redo", "Ctrl+Y", !s.redo], 0,
     ["Delete", "m:delete", "Del", !any], 0, ["Replicate...", "m:replicate", "", !any], ["Move...", "m:move", "", !any], ["Divide Frames...", "m:divide", "", !hmSelected("f").length], 0, only(["etabs", "safe"], ["Edit Stories and Grid Systems...", "m:storyGrid"]), 0, ["Copy names of the selected objects", "copyNames", "Ctrl+C", !any], 0, ["Hide the selected objects", "hideSel", "", !any], ["Show all objects", "showAll"], 0, ["Model Text...", "m:text"]];
+  // SAP2000's Edit > Extrude > Extrude Areas to Solids (sapExtrudeForm).
+  if (program === "sap2000") m.Edit.splice(m.Edit.findIndex(x => x && x[1] === "m:divide") + 1, 0, ["Extrude", [["Extrude Areas to Solids...", "m:sapExtrude", "", !hmSelected("a").length]]]);
   m.Define = hmDefineMenu();
   if (etnOn()) m.File = etfFileMenu();
   m.Draw = [["Select Object", "t:select", "Esc"], ["Reshape Object", "d:reshape"], 0, ["Draw Columns (click a point)", "d:column"], ["Draw Beams (click start and end)", "d:beam"], ["Quick Draw Beams (click a grid line)", "d:qbeam"], only(ES, ["Quick Draw Secondary Beams (click in a bay)", "d:qsec"]), 0,
@@ -8326,6 +8328,32 @@ async function sapDrawClick(p, x, y) {
   if (j && j.ok && (k === "scable" || k === "stendon")) hm.chain = [points[1]];
   draw(); $("hint").textContent = hintText();
   return j;
+}
+// SAP2000's Edit > Extrude > Extrude Areas to Solids (help: Edit > Extrude): the Linear tab (dx, dy, dz and how many)
+// and the Radial tab (about a line parallel to X, Y or Z through a point, an angle each step, how many, the total rise),
+// with Delete Source. The solids take a solid property (the Engine asks which: SAP2000's form names none, UNVERIFIED
+// which one SAP2000 gives them). Four-sided areas only: SAP2000's solid has 8 corners.
+async function sapExtrudeForm() {
+  const areas = hmSelected("a"); if (!areas.length) return hmSay("Select the areas to extrude first.", true);
+  const props = await sapProps("solid", true);
+  if (!props.length) return hmSay(`Define a solid property first (${sapDrawDefine.solid}).`, true);
+  const num = (id, v) => `<input id="${id}" type="number" step="any" value="${v}">`;
+  dialog("Extrude Areas to Solids", `<div class="tabs" style="margin-bottom:8px"><label><input type="radio" name="sxM" value="linear" checked> Linear</label> <label><input type="radio" name="sxM" value="radial"> Radial</label></div>
+    <fieldset id="sxL"><legend>Increment Data</legend><div class="g2"><span>dx</span>${num("sxDx", 0)}<span>dy</span>${num("sxDy", 0)}<span>dz</span>${num("sxDz", 1)}<span>Number</span><input id="sxN" type="number" min="1" max="1000" value="1"></div></fieldset>
+    <fieldset id="sxR" hidden><legend>Rotate about Axis</legend><div class="g2"><span>Axis</span><select id="sxA">${opts([["Z", "Z"], ["X", "X"], ["Y", "Y"]], "Z")}</select></div>
+      <legend>Rotate about Point</legend><div class="g2"><span>X</span>${num("sxCx", 0)}<span>Y</span>${num("sxCy", 0)}<span>Z</span>${num("sxCz", 0)}</div>
+      <legend>Increment Data</legend><div class="g2"><span>Angle</span>${num("sxAng", 15)}<span>Number</span><input id="sxRN" type="number" min="1" max="1000" value="1"><span>Total Rise</span>${num("sxRise", 0)}</div></fieldset>
+    <div class="g2" style="margin-top:8px"><span>Solid Property</span><select id="sxP">${opts(props, props[0])}</select></div>
+    <label style="display:block;margin-top:6px"><input type="checkbox" id="sxDel"> Delete Source</label>`,
+    [["OK", d => {
+      const radial = q(d, 'input[name="sxM"]:checked').value === "radial", n = id => parseFloat(q(d, id).value) || 0;
+      const args = {areas, mode: radial ? "radial" : "linear", property: q(d, "#sxP").value, delete_source: q(d, "#sxDel").checked,
+        ...(radial ? {axis: q(d, "#sxA").value, cx: n("#sxCx"), cy: n("#sxCy"), cz: n("#sxCz"), angle: n("#sxAng"), number: Math.round(n("#sxRN")) || 1, total_rise: n("#sxRise")}
+          : {dx: n("#sxDx"), dy: n("#sxDy"), dz: n("#sxDz"), number: Math.round(n("#sxN")) || 1})};
+      return submit(d, "extrude_areas_to_solids", args, () => { sel.clear(); selChanged(); });
+    }, true], ["Cancel"]], {width: 380});
+  const d = [...document.querySelectorAll(".dlg")].pop();
+  if (d) d.querySelectorAll('input[name="sxM"]').forEach(r => r.onchange = () => { const radial = r.value === "radial" && r.checked; q(d, "#sxL").hidden = radial; q(d, "#sxR").hidden = !radial; });
 }
 // SAP2000's Properties of Object box for Draw Frame/Cable/Tendon (Line Object Type, Section) and for links and solids (Property).
 async function sapObjBox(box) {
@@ -10298,6 +10326,7 @@ async function modelAct(a) {
     case "replicate": return hmReplicate();
     case "move": return hmMove();
     case "divide": return hmDivide();
+    case "sapExtrude": return sapExtrudeForm();
     case "rebarSizes": return hmRebarSizes();
     case "frameRebar": return hmFrameRebar();
   }

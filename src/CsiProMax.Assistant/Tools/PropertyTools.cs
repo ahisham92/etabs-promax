@@ -225,6 +225,12 @@ public static class PropertyTools
             DrawSapObjectText,
             DrawSapObjectSchema,
             Ask.Changes, DrawSapObject, DrawSapObjectSays),
+        new("extrude_areas_to_solids",
+            "SAP2000's Edit > Extrude > Extrude Areas to Solids: each four-sided area (label@story) becomes 'number' solids with 'property' (a solid property; default the first). " +
+            "mode linear (the Linear tab): each solid's top is its bottom moved by dx, dy, dz. mode radial (the Radial tab): each step turns 'angle' degrees about a line parallel to 'axis' (X, Y or Z) through (cx, cy, cz), rising total_rise along it over all the steps. " +
+            "delete_source (Delete Source) takes the areas off after. The solids go into the .s2k as SAP2000's.",
+            """{"type":"object","required":["areas"],"properties":{"areas":{"type":"array","items":{"type":"string"}},"mode":{"type":"string","enum":["linear","radial"]},"dx":{"type":"number"},"dy":{"type":"number"},"dz":{"type":"number"},"number":{"type":"integer"},"axis":{"type":"string","enum":["X","Y","Z"]},"cx":{"type":"number"},"cy":{"type":"number"},"cz":{"type":"number"},"angle":{"type":"number"},"total_rise":{"type":"number"},"property":{"type":"string"},"delete_source":{"type":"boolean"}}}""",
+            Ask.Changes, ExtrudeAreasToSolids, a => $"Extrude {a.Texts("areas").Count} areas to solids"),
         new("switch_solid_faces",
             "SAP2000's Assign > Solid > Switch Faces (Modify Solid Faces): the solids' corners renumbered so face and with (1 to 6) change places; move (default true) moves the face assignments (surface springs) with their face.",
             """{"type":"object","required":["objects","face","with"],"properties":{"objects":{"type":"array","items":{"type":"string"}},"face":{"type":"integer"},"with":{"type":"integer"},"move":{"type":"boolean"}}}""",
@@ -607,6 +613,40 @@ public static class PropertyTools
         }
         e.Refresh();
         return new JsonObject { ["drawn"] = made, ["kind"] = kind, ["property"] = prop };
+    }
+
+    private static JsonNode ExtrudeAreasToSolids(JsonElement a, ICsiLink e)
+    {
+        var link = e as OfflineEtabs ?? throw new ToolInputException("Extrude Areas to Solids is the Engine's (SAP2000's API has no extrude); in a live SAP2000 draw each solid by its corners with draw_sap_object.");
+        var names = a.Texts("areas");
+        if (names.Count == 0) throw new ToolInputException("Give the areas, as label@story.");
+        var all = Physical.Areas(link.Model).ToList();
+        var corners = new List<(string Name, double[][] Corners)>();
+        foreach (var n in names)
+        {
+            var at = n.LastIndexOf('@');
+            var area = at > 0 ? all.Find(x => x.Label == n[..at] && x.Story == n[(at + 1)..]) : null;
+            if (area is null) throw new ToolInputException($"There is no area {n} (give label@story).");
+            corners.Add((n, area.Corners.Select(c => new[] { c.X, c.Y, c.Z }).ToArray()));
+        }
+        var property = a.Text("property");
+        if (property.Length == 0) property = SapOtherObjects.Properties(link.Model, "solid").FirstOrDefault() ?? "";
+        var radial = a.Text("mode", "linear") == "radial";
+        var number = a.Whole("number", 1);
+        var made = Core(() => link.Edit(m =>
+        {
+            var solids = new JsonArray();
+            foreach (var (_, c) in corners)
+                foreach (var s in radial
+                    ? SapOtherObjects.ExtrudeRadial(c, a.Text("axis", "Z"), a.Number("cx", 0), a.Number("cy", 0), a.Number("cz", 0), a.Number("angle", 0), number, a.Number("total_rise", 0))
+                    : SapOtherObjects.ExtrudeLinear(c, a.Number("dx", 0), a.Number("dy", 0), a.Number("dz", 0), number))
+                    solids.Add(SapOtherObjects.Draw(m, "solid", s, property));
+            return (JsonNode)new JsonObject { ["solids"] = solids, ["property"] = property };
+        }));
+        if (a.Flag("delete_source"))
+            foreach (var (n, _) in corners) Core(() => { link.Delete("area", n); return 0; });
+        made["deleted_source"] = a.Flag("delete_source") ? corners.Count : 0;
+        return made;
     }
 
     private static JsonNode SwitchSolidFaces(JsonElement a, ICsiLink e)

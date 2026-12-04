@@ -250,6 +250,40 @@ static class SapOtherObjectsTests
             try { Run(new OfflineEtabs(bare), "draw_sap_object", new { kind = "solid", points = Enumerable.Range(0, 8).Select(i => new[] { 0.0 + (i & 1), (i >> 1) & 1, (i >> 2) & 1 }).ToArray() }); throw new Exception("drew a solid with no solid property"); }
             catch (ToolInputException ex) { Check(ex.Message.Contains("Solid Properties"), ex.Message); }
         });
+
+        yield return ("sap2000 Edit > Extrude Areas to Solids: Linear and Radial tabs make 8-corner solids in SAP2000's corner order on the area's joints, Delete Source takes the area off, and they go through the .s2k and back", () =>
+        {
+            var m = S2kReader.Read(Sample("sap2000-test-frame.s2k"), "Frame").Model;
+            Properties(m);
+            var link = new OfflineEtabs(m);
+            var area = Physical.Areas(m).First(a => a.Corners.Count == 4);
+            var name = area.Label + "@" + area.Story;
+            var r = Run(link, "extrude_areas_to_solids", new { areas = new[] { name }, dz = -0.5, number = 2 });
+            Check(r["solids"]!.AsArray().Count == 2, "two solids: " + r.ToJsonString());
+            var solids = SapOtherObjects.List(link.Model).Where(o => o.Kind == "solid").ToList();
+            var c = area.Corners;
+            bool Near(double[] p, double x, double y, double z) => Math.Abs(p[0] - x) < 1e-9 && Math.Abs(p[1] - y) < 1e-9 && Math.Abs(p[2] - z) < 1e-9;
+            var s1 = solids[0].Points;
+            Check(Near(s1[0], c[0].X, c[0].Y, c[0].Z) && Near(s1[1], c[1].X, c[1].Y, c[1].Z) && Near(s1[2], c[3].X, c[3].Y, c[3].Z) && Near(s1[3], c[2].X, c[2].Y, c[2].Z), "corners 1 2 3 4 are the area's 1 2 4 3");
+            Check(Near(s1[4], c[0].X, c[0].Y, c[0].Z - 0.5) && Near(solids[1].Points[7], c[2].X, c[2].Y, c[2].Z - 1), "corners 5-8 moved by dz, the second solid on from the first");
+            var text = S2kWriter.Write(link.Model).Text;
+            var conn = Rows(text, "CONNECTIVITY - SOLID");
+            var areaJoints = Rows(text, "CONNECTIVITY - AREA").SelectMany(x => x.Where(kv => kv.Key.StartsWith("Joint")).Select(kv => kv.Value)).ToHashSet();
+            Check(conn.Count == 2 && areaJoints.Contains(conn[0]["Joint1"]) && conn[0]["Joint5"] == conn[1]["Joint1"], "the solids sit on the area's joints and share their face");
+            Check(SapOtherObjects.List(S2kReader.Read(text, "Again").Model).Count(o => o.Kind == "solid") == 2, "both came back");
+
+            // Radial: a quarter turn in 3 steps about Z through the area's first corner; then Delete Source.
+            var before = Physical.Areas(link.Model).Count();
+            Run(link, "extrude_areas_to_solids", new { areas = new[] { name }, mode = "radial", axis = "Z", cx = c[0].X - 10, cy = c[0].Y, cz = 0.0, angle = 30.0, number = 3, total_rise = 0.0, delete_source = true });
+            var turned = SapOtherObjects.List(link.Model).Where(o => o.Kind == "solid").Skip(2).ToList();
+            Check(turned.Count == 3, "three radial solids");
+            var last = turned[2].Points[4];
+            var ang = Math.Atan2(last[1] - c[0].Y, last[0] - (c[0].X - 10)) * 180 / Math.PI;
+            Check(Math.Abs(ang - 90) < 1e-6 && Math.Abs(Math.Sqrt(Math.Pow(last[0] - (c[0].X - 10), 2) + Math.Pow(last[1] - c[0].Y, 2)) - 10) < 1e-6, $"the last face is turned 90 degrees about the point (it is at {ang})");
+            Check(Physical.Areas(link.Model).Count() == before - 1, "Delete Source took the area off");
+            try { Run(link, "extrude_areas_to_solids", new { areas = new[] { "NOPE@Story1" }, dz = 1 }); throw new Exception("took a missing area"); }
+            catch (ToolInputException ex) { Check(ex.Message.Contains("no area"), ex.Message); }
+        });
     }
 
     /// <summary>A cable section, a tendon section, a solid property and a linear link property, as SAP2000's Define forms keep them.</summary>
