@@ -287,7 +287,7 @@ SelectedStory@2: i:Story i b
 S_ConcreteShellPreferences@1: s:Code i i i i d:PatternLLF d:UFLimit o:Eurocode2
 S_ConcreteShellPreferencesEurocode2@1: i:Country i:CombosFrom i:ReliabilityClass d:GammaC d:GammaS d:AlphaCC d:AlphaCT i:CrackCondition i:ShearDesignMethod d:CotTheta i i b*6
 Section@8: o:Steel o:SteelJoist o:Concrete W2001(L(o:ConcreteOverwrite) L(o:ConcreteEnvelope)) o:RebarRules o:Composite o:CompositeColumn b b b L(o:WallPier) L(o:WallSpandrel) o:WallPreferences W2001(b b Z(L(o:WallSection)) L(o:WallOverwrite) b b) V2301(o:MasonryWallPreferences o:SteelWallPreferences b b b L(o:WallSection) Z(N(o:WallOverwrite) b) b) o:ChineseSpecial o:ChineseStoryModify o:ConcreteSlab o:SelectedStories V2305(o:ConcreteShell)
-Section@9: i:WindowCount L(o) i L(o:DevelopedElevation) (s:TypeGuid i i s:Name i i i s:Guid b i i i b i b)*6 i b W2001(i) b b
+Section@9: i:WindowCount L(o) i L(o:DevelopedElevation) (s:TypeGuid i i s:Name i i i s:Guid b i i i b i b)*6 i b T2(i) b b
 WindowState@10: s:Guid i i i:ShowsResults o:Display o:Limits o:Show o:StaticShape o:ModeShape o:MemberForce o:DiaphragmForce o:CrackWidth o:MaxMin o:Energy o:WallDesign o:CompositeDesign o:SteelJoistDesign o:PerformanceCheck o:BeamRebar o:SlabDesign o:DXSettings
 Display@3: i d d d i:PlanAngle i:ElevationAngle i:Aperture i b b i i i L(d)*5 d L(d) i i i b L(d) d*16 d b
 Limits@2: b b d:XMin d:XMax b d:YMin d:YMax b i i i i d

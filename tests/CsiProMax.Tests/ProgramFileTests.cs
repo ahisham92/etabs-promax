@@ -136,6 +136,20 @@ static class ProgramFileTests
             written.SetLength(0); RecordReader.Write(section, written);
             Check(new RecordReader(written.ToArray(), layouts).ReadSection(1, 0, (int)written.Length).Items![0].Items![0].Field("Height")!.Double == 4.0, "a changed value is written and read again");
         });
+        yield return ("record layouts: T2(...) is read only when more than the section's last 2 bytes are left", () =>
+        {
+            // Section 9 of an ETABS 23.2 file keeps one more number before its last 2 bytes in a model first made in
+            // 19.1, with the same format as files that leave it out (A36-Part4, Ahmed 2026-12-04).
+            var layouts = RecordLayouts.Parse("Section@1: i b T2(i) b b");
+            foreach (var data in new[] { new byte[] { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0 }, new byte[] { 1, 0, 0, 0, 0, 0, 0 } })
+            {
+                var section = new RecordReader(data, layouts).ReadSection(1, 0, data.Length);
+                Check(section.Items![2].Items is null == (data.Length == 7), $"the number is there only in the longer section ({data.Length} bytes)");
+                var written = new MemoryStream();
+                RecordReader.Write(section, written);
+                Check(written.ToArray().AsSpan().SequenceEqual(data), $"written back byte for byte ({data.Length} bytes)");
+            }
+        });
         yield return ("a model file opened for change: a list item removed, the section table moved, the other sections kept as read", () =>
         {
             var layouts = RecordLayouts.Parse("""

@@ -179,7 +179,11 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
             }
             case Kind.Tail:
             {
-                if (at >= end) { output.Add(new Value { Kind = f.Kind, Name = f.Name }); return at; }
+                // T2(...): only when more than the section's last 2 bytes are left. ETABS 23.2 keeps one more number
+                // before section 9's last bytes in a model first made in 19.1 (A36-Part4, Ahmed 2026-12-04) and
+                // leaves it out in models made in 20.2 and 22.7, all with format 23.05: the file's version does not
+                // tell them apart, the section's length does.
+                if (end - at <= f.Size) { output.Add(new Value { Kind = f.Kind, Name = f.Name }); return at; }
                 var fields = new List<Value>();
                 foreach (var inner in f.Items!) at = Read(inner, at, fields, end);
                 output.Add(new Value { Kind = f.Kind, Name = f.Name, Items = fields });

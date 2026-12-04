@@ -29,7 +29,8 @@ namespace CsiProMax.ProgramFiles;
 /// <item><c>g</c> a record named by a type GUID (a second way some records are written): the GUID as text, its
 /// format number, then the fields of the line <c>G_&lt;GUID with _ for -&gt;@format</c>. <c>K(...)</c> a
 /// three-dimensional table: a byte (0 none), three sizes, the items. <c>T(...)</c> fields at the end of a section that
-/// older files leave out (read only when the section has bytes left).</item>
+/// older files leave out (read only when the section has bytes left); <c>T2(...)</c> the same when more than 2 bytes
+/// are left, for fields that come before the section's last 2.</item>
 /// <item><c>(...)</c> groups fields, <c>t*k</c> repeats a field k times, <c>d:Height</c> names a field and <c>L(o):Stories</c> a list or group.</item>
 /// </list>
 /// Text after <c>#</c> is a note. A record whose class and format have no line here is refused with its name: a
@@ -114,7 +115,7 @@ public sealed class RecordLayouts
             }
             if (c is '(' or ')') { tokens.Add(c.ToString()); i++; continue; }
             if (c is 'L' or 'N' or 'M' or 'Z' or 'Y' or 'K' or 'T' && i + 1 < spec.Length && spec[i + 1] == '(') { tokens.Add(spec.Substring(i, 2)); i += 2; continue; }
-            if (c is 'V' or 'W' && i + 1 < spec.Length && char.IsAsciiDigit(spec[i + 1]))
+            if (c is 'V' or 'W' or 'T' && i + 1 < spec.Length && char.IsAsciiDigit(spec[i + 1]))
             {
                 var open = spec.IndexOf('(', i);
                 if (open < 0) throw new FormatException($"'{spec[i..]}' has no '('.");
@@ -140,6 +141,16 @@ public sealed class RecordLayouts
                     throw new FormatException($"'{t}' must follow a field and give how many times.");
                 var last = fields[^1];
                 for (var n = 1; n < k; n++) fields.Add(last);
+                continue;
+            }
+            if (t.Length > 2 && t[0] == 'T' && t[^1] == '(')
+            {
+                if (!int.TryParse(t.AsSpan(1, t.Length - 2), NumberStyles.None, CultureInfo.InvariantCulture, out var left))
+                    throw new FormatException($"'{t}' must give how many bytes follow, such as T2(.");
+                var inner = Sequence(tokens, ref at, ")");
+                if (at >= tokens.Count) throw new FormatException($"'{t}' has no ')'.");
+                at++;
+                fields.Add(new Field(Kind.Tail, Items: inner, Size: left));
                 continue;
             }
             if (t.Length > 2 && t[0] is 'V' or 'W' && t[^1] == '(')
