@@ -39,7 +39,7 @@ public sealed class EdbEdits
     }
 
     // Where the records live (ETABS 23.2 layouts, sections numbered from 1).
-    const int ObjectsSection = 4, BaysSection = 3, PropertiesSection = 2, LoadsSection = 6, GroupsSection = 7;
+    const int ObjectsSection = 4, BaysSection = 3, PropertiesSection = 2, LoadsSection = 6, GroupsSection = 7, DesignSection = 8;
     const int JointList = 0, FrameList = 1, ShellList = 2;
     const int PointNameList = 0, BeamBayList = 2, FloorBayList = 7;
     const int LoadPatternList = 0, LoadCaseList = 3;
@@ -48,14 +48,14 @@ public sealed class EdbEdits
     const int FrameObject = 2, AreaObject = 3;
 
     // Joint@8 fields.
-    const int JName = 0, JNumber = 1, JStory = 2, JX = 7, JY = 8, JZ = 9, JX2 = 10, JY2 = 11, JZ2 = 12, JConnected = 14, JUserJoint = 15, JRestraint = 35, JPunch = 51;
+    const int JName = 0, JNumber = 1, JStory = 2, JX = 7, JY = 8, JZ = 9, JX2 = 10, JY2 = 11, JZ2 = 12, JConnected = 14, JUserJoint = 15, JRestraint = 35, JForces = 36, JPunch = 51;
     // Frame@17 fields.
-    const int FName = 1, FBay = 2, FStory = 3, FJoints = 5, FCurve = 6, FKind = 7, FAxes = 19, FLength = 20, FSection = 21, FStations = 26, FStationsByLength = 27,
+    const int FAngle = 17, FName = 1, FBay = 2, FStory = 3, FJoints = 5, FCurve = 6, FKind = 7, FAxes = 19, FLength = 20, FSection = 21, FStations = 26, FStationsByLength = 27,
         FMaxStation = 28, FMinStations = 29, FModifier = 136, FOffset = 137, FRebarRatio = 140, FPointLoads = 145, FLoads = 146, FLoads2 = 147;
     const int BeamKind = 5;
     // Shell@30 fields.
     const int SName = 1, SBay = 2, SStory = 3, SNumPoints = 5, SJoints = 6, SCurves = 7, SKind = 11, STributary = 21, SArea = 22, SPerimeter = 23, SCentreX = 24,
-        SCentreY = 25, SPolar = 26, SProperty = 27;
+        SCentreY = 25, SPolar = 26, SProperty = 27, SProperty2 = 29, SUniformLoads = 79;
     const int FloorKind = 3;
 
     // ---------------------------------------------------------------- joints
@@ -69,16 +69,20 @@ public sealed class EdbEdits
         var joints = List(ObjectsSection, JointList, "joints");
         var stories = Stories();
         var story = StoryAt(stories, z);
-        if (story != stories.Count)
-            throw Refused($"a joint above the base level (z = {N(z)}); the series added one only at the base");
+        var atBase = story == stories.Count;
         var points = List(BaysSection, PointNameList, "plan points");
         if (PointAt(points, x, y) is { } existing)
             throw Refused($"a joint at plan point {existing.Field("Name")!.Text}, which is there already; the series added a joint only at a new plan point");
         name ??= NextNumber(joints, JName);
         Unique(joints, JName, name, "joint");
 
-        var template = joints.LastOrDefault(j => Is(j, "Joint", 8) && j.Items![JStory].Number == story && j.Items[JRestraint].Class == "JointRestraint" && j.Items[JRestraint].Format == 1)
-            ?? throw NoTemplate("a restrained joint at the base level");
+        // At the base the program gave the new joint a pinned restraint; on a story above (30 of series 2: joint 31 at
+        // (9, 9, 3) m) none, like the other joints there.
+        var template = atBase
+            ? joints.LastOrDefault(j => Is(j, "Joint", 8) && j.Items![JStory].Number == story && j.Items[JRestraint].Class == "JointRestraint" && j.Items[JRestraint].Format == 1)
+                ?? throw NoTemplate("a restrained joint at the base level")
+            : joints.LastOrDefault(j => Is(j, "Joint", 8) && j.Items![JStory].Number == story && j.Items[JRestraint].Class is null && j.Items[JForces].Items is null)
+                ?? throw NoTemplate($"a joint with no restraint or load at z = {N(z)}");
         var point = AppendPoint(points, x, y, NextNumber(points, 1));
 
         var joint = Fresh(template);
@@ -91,6 +95,15 @@ public sealed class EdbEdits
         var (types, numbers) = Connections(joint);
         types.Items = null;
         numbers.Items = null;
+        if (!atBase)
+        {
+            // The first of field 20's flags: 1 on a joint with a column, 0 on a joint on its own (series 2, 30).
+            if (f[20].Items is not { Count: > 0 } flags) throw NoTemplate("a joint's flags");
+            flags[0].Number = 0;
+            joints.Add(joint);
+            Changed();
+            return name;
+        }
         // The restraint ETABS gave the new base joint: UX UY UZ, and 33 where a fixed base joint has 32.
         var restraint = f[JRestraint].Items!;
         var dofs = restraint[2].Items ?? throw NoTemplate("a joint restraint with its six directions");
@@ -130,6 +143,8 @@ public sealed class EdbEdits
         SetDouble(renamed.Field("Y")!, y);
         points[point - 1] = renamed;
         foreach (var (i, v) in new[] { (JX, x), (JY, y), (JX2, x), (JY2, y) }) SetDouble(f[i], v);
+        // ETABS put 0 in every plan point's and bay's flag when it moved the joint (06 of the series).
+        AnalysisResults.ClearBayFlags(Model);
     }
 
     // ---------------------------------------------------------------- frames
@@ -452,6 +467,647 @@ public sealed class EdbEdits
     static Value? FrameLoad(ProgramModel model) =>
         model.Section(ObjectsSection).Items?[FrameList].Items?.Where(f => Is(f, "Frame", 17)).SelectMany(f => f.Items![FLoads].Items ?? [])
             .FirstOrDefault(l => Is(l, "FrameDistributedLoad", 1) && l.Items![5].Number == 1 && l.Items[6].Number == 6);
+
+    // ---------------------------------------------------------------- edit series 2 (ETABS 23.2, 2026-12-04 15:42-15:52 Cairo)
+
+    /// <summary>Sets a joint's restraint to fixed (all six) or pinned (UX UY UZ): the six flags and the code the program
+    /// keeps beside them (32 fixed, 33 pinned; 11 of series 2 pinned base joint 7). Other combinations are refused until
+    /// a save shows their code.</summary>
+    public void SetRestraint(string joint, bool pinned)
+    {
+        var record = Find(List(ObjectsSection, JointList, "joints"), JName, joint, "joint", "Joint", 8);
+        var restraint = record.Items![JRestraint];
+        if (!Is(restraint, "JointRestraint", 1) || restraint.Items![2].Items is not { Count: 6 } dofs)
+            throw Refused($"joint {joint}, which has no restraint record yet; the series changed only a restrained joint");
+        for (var k = 0; k < 6; k++) dofs[k].Number = k < 3 || !pinned ? 1 : 0;
+        restraint.Items[3].Number = pinned ? 33 : 32;
+        Changed();
+    }
+
+    /// <summary>Adds a force at a joint in a load pattern, in global directions and the file's units (12 of series 2:
+    /// 10 kN down at joint 22 in Dead, kept as -10000 N). The joint is named by its place in the list, which the series
+    /// shows as 22 for joint 22.</summary>
+    public void AddJointForce(string joint, string pattern, double fx, double fy, double fz, double mx, double my, double mz)
+    {
+        var joints = List(ObjectsSection, JointList, "joints");
+        var record = Find(joints, JName, joint, "joint", "Joint", 8);
+        var loads = record.Items![JForces];
+        if (loads.Kind is not (Kind.List or Kind.ListNoFlag)) throw NoTemplate("a joint's list of forces");
+        if (loads.Items?.Count > 0) throw Refused($"a second force at joint {joint}; the series added one to a joint with none");
+        var load = Blank("JointForceLoad", 1);
+        var f = load.Items!;
+        f[0].Number = 1;
+        f[1].Number = joints.IndexOf(record) + 1;
+        f[2].Number = PatternIndex(pattern);
+        f[4].Items = new[] { fx, fy, fz, mx, my, mz }.Select(d => DoubleValue(d)).ToList();
+        f[6].Bytes = [1, 0, 0, 0, 0, 0, 0, 0]; // as the program wrote it (series 2, 12)
+        SetText(f[9], Guid.NewGuid().ToString("D"));
+        loads.Items = [load];
+        Changed();
+    }
+
+    /// <summary>Adds a concrete material as a copy of another with a new strength, as the program did for C40 from
+    /// 4000Psi (13 of series 2): a new name and GUIDs, the new f'c, the grey the program gives a new material, and an
+    /// empty stress-strain curve, which the program draws again itself.</summary>
+    public void AddConcreteMaterial(string name, string like, double fc)
+    {
+        var materials = Model.Section(PropertiesSection).Field("Materials")?.Items ?? throw NoTemplate("the material list");
+        if (materials.Any(m => m.Field("Name")?.Text == name)) throw Refused($"a second material named {name}");
+        var sibling = materials.FirstOrDefault(m => m.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no material {like}.");
+        if (!Is(sibling, "MaterialProperty", 3) || sibling.Field("Type")!.Number != 2 || sibling.Field("Concrete") is not { Class: "MaterialPropertyConcrete", Format: 11 })
+            throw Refused($"a material like {like}, which is not a concrete material of the proven format");
+        var material = Fresh(sibling);
+        SetText(material.Field("Name")!, name);
+        material.Field("Color")!.Number = NewColour;
+        SetDouble(material.Field("Concrete")!.Field("Fc")!, fc);
+        foreach (var curve in material.Field("SSCurves")?.Items ?? [])
+        {
+            if (!Is(curve, "StressStrainCurve", 7)) throw NoTemplate("a stress-strain curve of format 7");
+            curve.Items![2].Number = 0;
+            curve.Items[3].Items = null;
+            curve.Field("Strain")!.Items = null;
+            curve.Field("Stress")!.Items = null;
+            // The values the program gave the new material's curve (13 of series 2): hysteresis, its BRB and degrading
+            // parts, two empty texts and the acceptance strains of a new curve.
+            var hysteresis = curve.Field("Hysteresis") is { Class: "MaterialPropertyHysteresisParameters", Format: 4 } h ? h.Items! : throw NoTemplate("a curve's hysteresis of format 4");
+            SetDoubles(hysteresis, (0, 10), (1, 10), (2, 0.7), (3, 0.7), (4, 0));
+            hysteresis[6].Number = 1; hysteresis[7].Number = 0; hysteresis[9].Number = 1;
+            SetDoubles(hysteresis[5].Items ?? throw NoTemplate("a curve's BRB hysteresis"), (0, 1), (1, 25), (2, 50), (3, 0), (4, 1), (5, 25), (6, 50), (7, 0));
+            SetDoubles(hysteresis[8].Items ?? throw NoTemplate("a curve's degrading hysteresis"), (0, 1), (1, 1), (2, 1), (3, 5), (4, 10), (5, 0), (6, 1), (7, 1), (8, 1), (9, 5), (10, 10), (11, 0));
+            SetText(curve.Items[16], "");
+            SetText(curve.Items[17], "");
+            SetDoubles(curve.Field("Acceptance")?.Items ?? throw NoTemplate("a curve's acceptance strains"), (0, 0.01), (1, 0.02), (2, 0.05), (3, -0.005), (4, -0.01), (5, -0.02));
+            curve.Field("Acceptance")!.Items![6].Number = 0;
+        }
+        materials.Add(material);
+        Changed();
+    }
+
+    /// <summary>Sets a frame's stiffness modifiers (area, As2, As3, J, I22, I33, mass, weight), as 15 of series 2 did.</summary>
+    public void SetFrameModifiers(string frame, IReadOnlyList<double> modifiers)
+    {
+        if (modifiers.Count != 8) throw Refused($"{modifiers.Count} frame modifiers; the program keeps 8");
+        var record = Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", 17);
+        if (record.Items![FModifier].Class is not null) throw Refused($"frame {frame}, which has modifiers already; the series set them on a frame with none");
+        var modifier = Blank("FrameModifier", 2);
+        var f = modifier.Items!;
+        f[0].Number = 1;
+        SetDouble(f[9], 1);
+        f[10].Items = modifiers.Select(DoubleValue).ToList();
+        record.Items[FModifier] = Named(modifier, record.Items[FModifier].Name);
+        Changed();
+    }
+
+    /// <summary>Turns a level beam's local axes about axis 1 by an angle in degrees: the angle and the two axes turned
+    /// (26 of series 2: 30 degrees on beam 31).</summary>
+    public void SetFrameAngle(string frame, double degrees)
+    {
+        var record = Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", 17);
+        var f = record.Items!;
+        if (f[FKind].Number != BeamKind) throw Refused($"turning frame {frame}, which is not a beam");
+        if (f[FAngle].Double != 0) throw Refused($"frame {frame}, turned already; the series turned a beam at 0");
+        var curve = f[FCurve];
+        double x1 = curve.Items![4].Items![0].Double, x2 = curve.Items[4].Items![1].Double, y1 = curve.Items[5].Items![0].Double, y2 = curve.Items[5].Items![1].Double;
+        if (curve.Items[6].Items![0].Double != curve.Items[6].Items![1].Double) throw Refused($"turning frame {frame}, which is not level");
+        var length = Math.Sqrt((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1));
+        BeamAxes(f[FAxes], (x2 - x1) / length, (y2 - y1) / length);
+        var a = Math.PI * degrees / 180;
+        double c = Math.Cos(a), s = Math.Sin(a);
+        var m = f[FAxes].Items!;
+        for (var row = 0; row < 3; row++)
+        {
+            double a2 = m[row * 3 + 1].Double, a3 = m[row * 3 + 2].Double;
+            SetDouble(m[row * 3 + 1], c * a2 + s * a3);
+            SetDouble(m[row * 3 + 2], c * a3 - s * a2);
+        }
+        SetDouble(f[FAngle], degrees);
+        Changed();
+    }
+
+    /// <summary>Adds a uniform load on an area in a load pattern, by gravity, in the file's force per area (18 of series 2:
+    /// 2 kN/m2 on slab 1 in Live, kept as -0.002 N/mm2: the program keeps a gravity area load with its sign down).</summary>
+    public void AddAreaGravityLoad(string area, string pattern, double value)
+    {
+        var record = Find(List(ObjectsSection, ShellList, "areas"), SName, area, "area", "Shell", 30);
+        var loads = record.Items![SUniformLoads];
+        if (loads.Kind is not (Kind.List or Kind.ListNoFlag)) throw NoTemplate("an area's list of uniform loads");
+        if (loads.Items?.Count > 0) throw Refused($"a second uniform load on area {area}; the series added one to an area with none");
+        var load = Blank("ShellUniformLoad", 1);
+        var f = load.Items!;
+        f[0].Number = 1;
+        f[1].Number = 1;
+        f[3].Number = PatternIndex(pattern);
+        f[5].Number = 6;
+        SetDouble(f[6], -value);
+        SetText(f[^1], Guid.NewGuid().ToString("D"));
+        loads.Items = [load];
+        Changed();
+    }
+
+    /// <summary>Adds a slab property as a copy of another with a new thickness (19 of series 2: SLAB250 from SLAB200): the
+    /// thicknesses, the program's colour for it, and the two values the program fills in later (0 and a notional size of 1).</summary>
+    public void AddSlabProperty(string name, string like, double thickness)
+    {
+        var shells = Model.Section(PropertiesSection).Field("Shells")?.Items ?? throw NoTemplate("the slab and wall property list");
+        if (shells.Any(s => s.Field("Name")?.Text == name)) throw Refused($"a second slab or wall property named {name}");
+        var sibling = shells.FirstOrDefault(s => s.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no slab or wall property {like}.");
+        if (!Is(sibling, "ShellProperty", 10)) throw Refused($"a property like {like}, which is not of the proven format");
+        var copy = Fresh(sibling);
+        SetText(copy.Field("Name")!, name);
+        foreach (var field in new[] { "MembraneThickness", "BendingThickness", "SlabThickness" }) SetDouble(copy.Field(field)!, thickness);
+        copy.Field("Color")!.Number = 16711935; // the program's colour for SLAB250 (series 2, 19)
+        copy.Items![45].Number = 0;
+        if (copy.Field("TimeDependent") is { Items: { Count: > 1 } time } && time[1].Kind == Kind.Double) SetDouble(time[1], 1);
+        shells.Add(copy);
+        Changed();
+    }
+
+    /// <summary>Gives an area another slab or wall property, by name: the two fields the program changed (20 of series 2).</summary>
+    public void SetAreaProperty(string area, string property)
+    {
+        var record = Find(List(ObjectsSection, ShellList, "areas"), SName, area, "area", "Shell", 30);
+        var index = ShellPropertyIndex(property);
+        record.Items![SProperty].Number = index;
+        record.Items[SProperty2].Number = index;
+        Changed();
+    }
+
+    /// <summary>Adds a linear static load case of load patterns with scale factors, as the program did for LC1 = Dead +
+    /// 0.5 Live (21 of series 2), copied from a linear static case the model has.</summary>
+    public void AddLinearStaticCase(string name, IReadOnlyList<(string Pattern, double Scale)> loads)
+    {
+        if (loads.Count == 0) throw Refused("a load case with no loads");
+        var cases = List(LoadsSection, LoadCaseList, "load cases");
+        Unique(cases, 0, name, "load case");
+        var template = cases.LastOrDefault(c => Is(c, "LoadCase", 13) && c.Field("Type")!.Number == 1 && c.Items![18].Items is [{ Class: "LoadAssignment", Format: 2 }])
+            ?? throw NoTemplate("a linear static load case with one load");
+        var loadCase = Fresh(template);
+        var c = loadCase.Items!;
+        SetText(c[0], name);
+        SetText(c[4], "");
+        c[7].Number = 0;
+        c[8].Number = -1;
+        c.Find(v => v.Name == "NLoads")!.Number = loads.Count;
+        var one = c[18].Items![0];
+        c[18].Items = loads.Select(l =>
+        {
+            var load = one.Clone();
+            load.Field("LoadType")!.Number = 1;
+            load.Field("LoadName")!.Number = PatternIndex(l.Pattern);
+            SetDouble(load.Items![18], l.Scale);
+            return load;
+        }).ToList();
+        if (c[46].Field("CaseKind") is { } kind) kind.Number = 0;
+        loadCase.Field("RunState")!.Number = 0;
+        c[53].Number = 0;
+        c[54].Number = 0;
+        loadCase.Field("CaseIndex")!.Number = cases.Count;
+        cases.Add(loadCase);
+        Changed();
+    }
+
+    /// <summary>Makes the mass source take load patterns too, with their scale factors (23 of series 2: Live times 0.25
+    /// added to a mass source of elements and added mass only).</summary>
+    public void SetMassSourceLoads(IReadOnlyList<(string Pattern, double Scale)> loads)
+    {
+        var sources = Model.Section(1).All("S_MassSource").ToList();
+        if (sources.Count != 1 || sources[0].Format != 4) throw Refused($"a model with {sources.Count} mass sources; the series had one of format 4");
+        var f = sources[0].Items!;
+        if (f[4].Number != 0 || f[6].Items?.Count > 0) throw Refused("a mass source that takes load patterns already; the series added them to one that took none");
+        if (loads.Count == 0) throw Refused("a mass source with no load patterns");
+        f[4].Number = 1;
+        f[5].Number = loads.Count;
+        f[6].Items = loads.Select(l => new Value { Kind = Kind.Int32, Number = PatternIndex(l.Pattern) }).ToList();
+        f[7].Items = loads.Select(l => DoubleValue(l.Scale)).ToList();
+        Changed();
+    }
+
+    /// <summary>Adds a group of joints and frames, as the program did for G1 with beam 31 and joint 28 (25 of series 2):
+    /// a copy of the group of everything with its own name, the program's colour for it, the joints and frames by
+    /// their places in the lists, and no design group.</summary>
+    public void AddGroup(string name, IReadOnlyList<string> joints, IReadOnlyList<string> frames)
+    {
+        var groups = List(GroupsSection, 0, "groups");
+        if (groups.Any(g => g.Field("Name")?.Text == name)) throw Refused($"a second group named {name}");
+        var all = groups.FirstOrDefault(g => Is(g, "Group", 7) && g.Field("IsAll")!.Number == 1) ?? throw NoTemplate("the group of everything, of format 7");
+        var jointList = List(ObjectsSection, JointList, "joints");
+        var frameList = List(ObjectsSection, FrameList, "frames");
+        var group = Fresh(all);
+        var f = group.Items!;
+        SetText(group.Field("Name")!, name);
+        group.Field("IsAll")!.Number = 0;
+        group.Field("Color")!.Number = 16776960; // the program's colour for G1 (series 2, 25)
+        group.Field("SteelDesign")!.Number = -1;
+        group.Field("ConcreteDesign")!.Number = -1;
+        group.Field("NPoints")!.Number = joints.Count;
+        f[f.IndexOf(group.Field("NPoints")!) + 1].Items = joints.Count == 0 ? null : joints.Select(j => new Value { Kind = Kind.Int32, Number = jointList.IndexOf(Find(jointList, JName, j, "joint", "Joint", 8)) + 1 }).ToList();
+        group.Field("NLines")!.Number = frames.Count;
+        f[f.IndexOf(group.Field("NLines")!) + 1].Items = frames.Count == 0 ? null : frames.Select(n => new Value { Kind = Kind.Int32, Number = frameList.IndexOf(Find(frameList, FName, n, "frame", "Frame", 17)) + 1 }).ToList();
+        groups.Add(group);
+        Changed();
+    }
+
+    /// <summary>Adds a linear additive combination of load cases with scale factors, as the program did for COMB1 = 1.2
+    /// Dead + 1.6 Live (22 of series 2). Only the first combination of a model is proven: the record's other values
+    /// are the ones the program wrote for it.</summary>
+    public void AddCombination(string name, IReadOnlyList<(string Case, double Scale)> cases)
+    {
+        var loadCases = List(LoadsSection, LoadCaseList, "load cases");
+        var items = Model.Section(LoadsSection).Items!;
+        if (items.Count <= ComboList || items[ComboList].Kind is not (Kind.List or Kind.ListNoFlag)) throw NoTemplate("the list of combinations");
+        if (items[ComboList].Items?.Count > 0) throw Refused("a combination in a model that has some already; the series added the first");
+        if (cases.Count == 0) throw Refused("a combination of nothing");
+        var combo = Blank("Combo", 10);
+        var f = combo.Items!;
+        SetText(f[0], name);
+        SetText(f[1], Guid.NewGuid().ToString("D"));
+        f[5].Number = cases.Count;
+        f[6].Items = cases.Select(c =>
+        {
+            var load = Blank("ComboLoad", 2);
+            var index = loadCases.FindIndex(l => l.Items![0].Text == c.Case) + 1;
+            load.Items![1].Number = index > 0 ? index : throw new InvalidDataException($"The model has no load case {c.Case}.");
+            load.Items[2].Number = -1;
+            SetDouble(load.Items[8], c.Scale);
+            return load;
+        }).ToList();
+        foreach (var (i, v) in new[] { (36, 1), (37, 3), (42, 1), (47, 1), (49, 1), (50, 4), (51, 1), (52, -1) }) f[i].Number = v;
+        items[ComboList].Items = [combo];
+        Changed();
+    }
+
+    const int ComboList = 5;
+
+    /// <summary>Sets an area's stiffness modifiers (f11, f22, f12, m11, m22, m12, v13, v23, mass, weight), as 27 of
+    /// series 2 did on slab 1 (m11 and m22 at 0.25).</summary>
+    public void SetAreaModifiers(string area, IReadOnlyList<double> modifiers)
+    {
+        if (modifiers.Count != 10) throw Refused($"{modifiers.Count} area modifiers; the program keeps 10");
+        var record = Find(List(ObjectsSection, ShellList, "areas"), SName, area, "area", "Shell", 30);
+        var field = record.Field("Modifiers") ?? throw NoTemplate("an area's modifiers in its layout");
+        if (field.Class is not null) throw Refused($"area {area}, which has modifiers already; the series set them on an area with none");
+        var modifier = Blank("ShellModifier", 1);
+        SetText(modifier.Field("Guid")!, Guid.NewGuid().ToString("D"));
+        modifier.Items![1].Number = 1;
+        modifier.Field("Values")!.Items = modifiers.Select(DoubleValue).ToList();
+        record.Items![record.Items.IndexOf(field)] = Named(modifier, field.Name);
+        Changed();
+    }
+
+    /// <summary>Deletes an area as ETABS did in the series (slab 2, 31 of series 2): the area, its place in its joints'
+    /// connected objects, and its floor bay. Proven only for the last area of the list, whose bay is the last floor bay,
+    /// in a model whose groups list no areas.</summary>
+    public void DeleteArea(string name)
+    {
+        var joints = List(ObjectsSection, JointList, "joints");
+        var shells = List(ObjectsSection, ShellList, "areas");
+        var shell = Find(shells, SName, name, "area", "Shell", 30);
+        var number = shells.IndexOf(shell) + 1;
+        if (number != shells.Count) throw Refused($"deleting area {name}, which is not the last area; the areas after it would be renumbered");
+        foreach (var group in Model.Section(GroupsSection).All("Group"))
+            if (group.Field("IsAll")?.Number == 0 && (group.Field("NAreas")?.Number ?? 0) != 0)
+                throw Refused($"deleting an area in a model whose group {group.Field("Name")?.Text} lists areas");
+        var bays = FloorBays();
+        var bay = (int)shell.Items![SBay].Number;
+        if (shells.Any(o => o != shell && o.Items![SBay].Number == bay)) throw Refused($"deleting area {name}, whose floor bay another area uses");
+        if (bay != bays.Count) throw Refused($"deleting area {name}, whose floor bay is not the last; the bays after it would be renumbered");
+        foreach (var corner in shell.Items[SJoints].Items!)
+            Disconnect(Item(joints, (int)corner.Number, "joint"), AreaObject, number);
+        shells.RemoveAt(number - 1);
+        bays.RemoveAt(bay - 1);
+        Changed();
+    }
+
+    /// <summary>Adds a diaphragm, as the program did for D2 (24 of series 2): the definition after the last, and on every
+    /// story one more entry in each of its per-diaphragm lists and one more story diaphragm record. The program also
+    /// emptied the lists the analysis had left in the story diaphragm records.</summary>
+    public void AddDiaphragm(string name, bool semiRigid)
+    {
+        var items = Model.Section(1).Items!;
+        var list = items[DiaphragmList];
+        if (list.Kind is not (Kind.List or Kind.ListNoFlag) || list.Items is not { Count: > 0 } diaphragms || !diaphragms.All(d => Is(d, "Diaphragm", 1)))
+            throw NoTemplate("a diaphragm of format 1");
+        if (diaphragms.Any(d => d.Field("Name")!.Text == name)) throw Refused($"a second diaphragm named {name}");
+        var stories = Stories();
+        foreach (var story in stories)
+        {
+            if (!Is(story, "Story", 3)) throw Refused($"story {story.Field("Name")?.Text} of format {story.Format}; the series had format 3");
+            var f = story.Items!;
+            for (var k = StoryDiaphragmFirst; k <= StoryDiaphragmLast; k++)
+                if (f[k].Items?.Count != diaphragms.Count) throw NoTemplate($"story {story.Field("Name")!.Text}'s list {k} with one entry per diaphragm");
+            if (f[StoryDiaphragms].Items?.Count != diaphragms.Count || !f[StoryDiaphragms].Items!.All(d => Is(d, "StoryDiaphragm", 1)))
+                throw NoTemplate($"story {story.Field("Name")!.Text}'s story diaphragm records");
+        }
+        var diaphragm = Fresh(diaphragms[^1]);
+        SetText(diaphragm.Field("Name")!, name);
+        diaphragm.Field("SemiRigid")!.Number = semiRigid ? 1 : 0;
+        diaphragms.Add(diaphragm);
+        foreach (var story in stories)
+        {
+            var f = story.Items!;
+            for (var k = StoryDiaphragmFirst; k <= StoryDiaphragmLast; k++)
+            {
+                var like = f[k].Items![^1];
+                var entry = new Value { Kind = like.Kind, Name = like.Name, Number = 0, Bytes = new byte[like.Bytes.Length] };
+                f[k].Items!.Add(entry);
+            }
+            foreach (var d in f[StoryDiaphragms].Items!) d.Items![2].Items = null;
+            var record = f[StoryDiaphragms].Items![^1].Clone();
+            record.Items![0].Number = 0;
+            record.Items[1].Number = 1;
+            f[StoryDiaphragms].Items!.Add(record);
+        }
+        Changed();
+    }
+
+    /// <summary>Gives an area a diaphragm, by name (24 of series 2: slab 2 to D2).</summary>
+    public void SetAreaDiaphragm(string area, string diaphragm)
+    {
+        var record = Find(List(ObjectsSection, ShellList, "areas"), SName, area, "area", "Shell", 30);
+        var index = Model.Section(1).Items![DiaphragmList].Items?.FindIndex(d => d.Field("Name")?.Text == diaphragm) + 1 ?? 0;
+        if (index <= 0) throw new InvalidDataException($"The model has no diaphragm {diaphragm}.");
+        record.Field("Diaphragm")!.Number = index;
+        Changed();
+    }
+
+    /// <summary>Adds a point force on a frame in the gravity direction at a relative distance along it, the value kept as
+    /// given in the file's own units (36 of series 2: 20 kN at mid-span of beam 31 in Live, kept as -20000 N). Only one
+    /// point load on a frame that had none is proven.</summary>
+    public void AddFramePointLoad(string frame, string pattern, double relativeDistance, double value)
+    {
+        if (relativeDistance is < 0 or > 1) throw Refused($"a point load at relative distance {relativeDistance}; it runs from 0 to 1");
+        var record = Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", 17);
+        var loads = record.Items![FPointLoads];
+        if (loads.Kind is not (Kind.List or Kind.ListNoFlag)) throw NoTemplate("a frame's list of point loads");
+        if (loads.Items?.Count > 0) throw Refused($"a second point load on frame {frame}; the series added one to a frame with none");
+        var load = Blank("FrameConcentratedLoad", 1);
+        var f = load.Items!;
+        f[0].Number = 1;
+        f[1].Number = 1;
+        load.Field("LoadPattern")!.Number = PatternIndex(pattern);
+        load.Field("ForceOrMoment")!.Number = 1;
+        load.Field("Dir")!.Number = 6;
+        SetDouble(load.Field("RelDist")!, relativeDistance);
+        SetDouble(load.Field("Value")!, value);
+        SetText(load.Field("Guid")!, Guid.NewGuid().ToString("D"));
+        loads.Items = [load];
+        Changed();
+    }
+
+    /// <summary>Adds a uniform temperature change on a frame (37 of series 2: 20 degrees on beam 31 in Dead). Only one
+    /// temperature load on a frame that had none is proven.</summary>
+    public void AddFrameTemperatureLoad(string frame, string pattern, double temperature)
+    {
+        var record = Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", 17);
+        var loads = record.Field("TemperatureLoads") ?? throw NoTemplate("a frame's list of temperature loads");
+        if (loads.Kind is not (Kind.List or Kind.ListNoFlag)) throw NoTemplate("a frame's list of temperature loads");
+        if (loads.Items?.Count > 0) throw Refused($"a second temperature load on frame {frame}; the series added one to a frame with none");
+        var load = Blank("TemperatureLoad", 2);
+        var f = load.Items!;
+        f[0].Number = 1;
+        load.Field("LoadPattern")!.Number = PatternIndex(pattern);
+        f[4].Number = 1;
+        SetDouble(load.Field("T")!, temperature);
+        SetText(load.Field("Guid")!, Guid.NewGuid().ToString("D"));
+        loads.Items = [load];
+        Changed();
+    }
+
+    /// <summary>Sets the elastic modulus of an isotropic material, in the file's own units (38 of series 2: 4000Psi to
+    /// 26000 N/mm2). The program changed only the first of the three moduli and left the shear modulus as it was, so the
+    /// writer does the same.</summary>
+    public void SetMaterialModulus(string material, double modulus)
+    {
+        if (modulus <= 0) throw Refused($"an elastic modulus of {modulus}");
+        var materials = Model.Section(PropertiesSection).Field("Materials")?.Items ?? throw NoTemplate("the material list");
+        var record = materials.FirstOrDefault(m => m.Field("Name")?.Text == material) ?? throw new InvalidDataException($"The model has no material {material}.");
+        if (!Is(record, "MaterialProperty", 3)) throw Refused($"material {material} of format {record.Format}; the series had format 3");
+        var temperatures = record.Field("Temperatures")?.Items;
+        if (temperatures is not { Count: 1 } || !Is(temperatures[0], "MaterialTemperature", 4)) throw Refused($"material {material} with {temperatures?.Count ?? 0} temperatures; the series had one");
+        var moduli = temperatures[0].Field("E")?.Items;
+        if (moduli is not { Count: 3 } || moduli[0].Double != moduli[1].Double || moduli[1].Double != moduli[2].Double)
+            throw Refused($"material {material}, which is not isotropic");
+        SetDouble(moduli[0], modulus);
+        Changed();
+    }
+
+    /// <summary>Deletes a joint with nothing connected to it, as the program did for joint 28 (35 of series 2, a pinned
+    /// base joint with a spring, in group G1): the joint, its point bay when no other joint stands on it, and every
+    /// number after them moved one down: joints in frames, areas and groups, point bays in joints, line bays and floor
+    /// bays. Joints after it that carry loads or an analysis number are refused, since the series showed neither.</summary>
+    public void DeleteJoint(string name)
+    {
+        var joints = List(ObjectsSection, JointList, "joints");
+        var joint = Find(joints, JName, name, "joint", "Joint", 8);
+        var number = joints.IndexOf(joint) + 1;
+        if (joint.Items![JConnected].Number != 0) throw Refused($"deleting joint {name}, which has objects connected; the series deleted a joint with none");
+        foreach (var later in joints.Skip(number))
+        {
+            if (!Is(later, "Joint", 8)) throw Refused($"joint {later.Items![JName].Text} of format {later.Format}; the series had format 8");
+            if (later.Items![JForces].Items?.Count > 0) throw Refused($"deleting joint {name} before joint {later.Items[JName].Text}, which carries loads that name it by number");
+            if (later.Items[JAnalysisNumber].Number != 0) throw Refused($"deleting joint {name} before joint {later.Items[JName].Text}, which has an analysis number");
+        }
+        var frames = List(ObjectsSection, FrameList, "frames");
+        var shells = List(ObjectsSection, ShellList, "areas");
+        var references = frames.Select(f => f.Items![FJoints]).Concat(shells.Select(a => a.Items![SJoints])).SelectMany(l => l.Items ?? []).ToList();
+        if (references.Any(r => r.Number == number)) throw new InvalidDataException($"Joint {name} has no objects connected, yet an object names it.");
+        var groups = Model.Section(GroupsSection).All("Group").Where(g => g.Field("IsAll")?.Number == 0).ToList();
+        foreach (var group in groups)
+            if (!Is(group, "Group", 7)) throw Refused($"group {group.Field("Name")?.Text} of format {group.Format}; the series had format 7");
+
+        var pointBays = List(BaysSection, PointNameList, "point bays");
+        var bay = (int)joint.Items[JNumber].Number;
+        var ownBay = !joints.Any(j => j != joint && j.Items![JNumber].Number == bay);
+        var lineBays = Model.Section(BaysSection).Items!.Where(l => l.Items is not null).SelectMany(l => l.Items!).Where(b => Is(b, "LineBay", 1)).ToList();
+        var areaBays = Model.Section(BaysSection).Items!.Where(l => l.Items is not null).SelectMany(l => l.Items!).Where(b => Is(b, "AreaBay", 1)).ToList();
+        var bayReferences = lineBays.SelectMany(b => new[] { b.Field("PointI")!, b.Field("PointJ")! }).Concat(areaBays.SelectMany(b => b.Items![5].Items ?? [])).ToList();
+        if (ownBay)
+        {
+            if (bayReferences.Any(r => r.Number == bay)) throw Refused($"deleting joint {name}, whose point bay a line or floor bay still uses");
+            if (areaBays.Any(b => b.Field("PanelPointI")!.Number != 0 || b.Field("PanelPointJ")!.Number != 0)) throw Refused("a floor bay with panel points, which the series did not show");
+        }
+
+        joints.RemoveAt(number - 1);
+        foreach (var r in references) if (r.Number > number) r.Number--;
+        foreach (var group in groups)
+        {
+            var count = group.Field("NPoints")!;
+            var f = group.Items!;
+            var list = f[f.IndexOf(count) + 1];
+            if (list.Items is null) continue;
+            list.Items.RemoveAll(i => i.Number == number);
+            foreach (var i in list.Items) if (i.Number > number) i.Number--;
+            count.Number = list.Items.Count;
+            if (list.Items.Count == 0) list.Items = null;
+        }
+        if (ownBay)
+        {
+            pointBays.RemoveAt(bay - 1);
+            foreach (var j in joints) if (j.Items![JNumber].Number > bay) j.Items[JNumber].Number--;
+            foreach (var r in bayReferences) if (r.Number > bay) r.Number--;
+        }
+        Changed();
+    }
+
+    const int JAnalysisNumber = 32;
+
+    /// <summary>Sets a story's height, as the program did for Story2 from 3 m to 3.5 m (33 of series 2): the story and the
+    /// stories above it rise by the change, with their joints, the ends of the frames and the edges of the areas on them,
+    /// and a column that spans the story gets its new length. A sloping frame or a wall that spans the story is refused,
+    /// since the series showed neither.</summary>
+    public void SetStoryHeight(string story, double height)
+    {
+        if (height <= 0) throw Refused($"a story height of {N(height)}");
+        var stories = Stories();
+        var record = stories.FirstOrDefault(s => s.Field("Name")?.Text == story) ?? throw new InvalidDataException($"The model has no story {story}.");
+        var number = stories.IndexOf(record) + 1;
+        if (number == stories.Count) throw Refused("the base, which has no height");
+        if (!stories.All(s => Is(s, "Story", 3))) throw Refused("stories not of format 3, the one the series had");
+        var delta = height - record.Field("Height")!.Double;
+        var joints = List(ObjectsSection, JointList, "joints");
+        foreach (var j in joints) if (!Is(j, "Joint", 8)) throw Refused($"joint {j.Items![JName].Text} of format {j.Format}");
+        bool Moves(Value j) => j.Items![JStory].Number <= number;
+        var z = joints.Select(j => j.Items![JZ].Double + (Moves(j) ? delta : 0)).ToList();
+        double Old(int joint) => joints[joint - 1].Items![JZ].Double;
+
+        var frames = List(ObjectsSection, FrameList, "frames");
+        var shells = List(ObjectsSection, ShellList, "areas");
+        var frameZ = new List<(Value Frame, List<Value> Ends)>();
+        foreach (var frame in frames)
+        {
+            if (!Is(frame, "Frame", 17)) throw Refused($"frame {frame.Items![FName].Text} of format {frame.Format}");
+            var f = frame.Items!;
+            var ends = f[FJoints].Items!.Select(e => (int)e.Number).ToList();
+            var curve = f[FCurve];
+            if (ends.Count != 2 || !Is(curve, "CurveData", 1) || curve.Items![6].Items is not { Count: 2 } zs) throw Refused($"frame {f[FName].Text}, which is not a straight frame between two joints");
+            if (zs[0].Double != Old(ends[0]) || zs[1].Double != Old(ends[1])) throw Refused($"frame {f[FName].Text}, whose ends are not at its joints' heights");
+            var (xi, yi, xj, yj) = (joints[ends[0] - 1].Items![JX].Double, joints[ends[0] - 1].Items![JY].Double, joints[ends[1] - 1].Items![JX].Double, joints[ends[1] - 1].Items![JY].Double);
+            var stretched = z[ends[1] - 1] - z[ends[0] - 1] != Old(ends[1]) - Old(ends[0]);
+            if (stretched && (xi != xj || yi != yj)) throw Refused($"frame {f[FName].Text}, a sloping frame across the story");
+            if (stretched) frameZ.Add((frame, ends.Select(e => DoubleValue(z[e - 1])).ToList()));
+            else if (z[ends[0] - 1] != Old(ends[0])) frameZ.Add((frame, ends.Select(e => DoubleValue(z[e - 1])).ToList()));
+        }
+        foreach (var shell in shells)
+        {
+            if (!Is(shell, "Shell", 30)) throw Refused($"area {shell.Items![SName].Text} of format {shell.Format}");
+            var corners = shell.Items![SJoints].Items!.Select(c => (int)c.Number).ToList();
+            if (corners.Select(c => z[c - 1] - Old(c)).Distinct().Count() > 1) throw Refused($"area {shell.Items[SName].Text}, which spans the story");
+        }
+
+        foreach (var s in stories.Take(number)) SetDouble(s.Field("Elevation")!, s.Field("Elevation")!.Double + delta);
+        SetDouble(record.Field("Height")!, height);
+        for (var i = 0; i < joints.Count; i++) if (Moves(joints[i])) SetDouble(joints[i].Items![JZ], z[i]);
+        foreach (var (frame, ends) in frameZ)
+        {
+            var f = frame.Items!;
+            var zs = f[FCurve].Items![6].Items!;
+            var stretched = ends[1].Double - ends[0].Double != zs[1].Double - zs[0].Double;
+            if (stretched) SetDouble(f[FLength], Math.Abs(ends[1].Double - ends[0].Double));
+            SetDouble(zs[0], ends[0].Double);
+            SetDouble(zs[1], ends[1].Double);
+        }
+        foreach (var shell in shells)
+        {
+            var corners = shell.Items![SJoints].Items!.Select(c => (int)c.Number).ToList();
+            var edges = shell.Items[SCurves].Items ?? [];
+            if (edges.Count != corners.Count) continue;
+            for (var k = 0; k < corners.Count; k++)
+            {
+                var zs = edges[k].Items?[6].Items;
+                if (zs is not { Count: 2 }) continue;
+                SetDouble(zs[0], z[corners[k] - 1]);
+                SetDouble(zs[1], z[corners[(k + 1) % corners.Count] - 1]);
+            }
+        }
+        Changed();
+    }
+
+    /// <summary>Gives a frame a pier label that the model has, as the program did for column 1 and P1 (34 of series 2): the
+    /// label's place in the pier list, kept in the sixth slot of the frame's label list. The program fills in the pier's
+    /// design records on its next save (35 of series 2), as it does for its own pier assignment.</summary>
+    public void SetFramePier(string frame, string pier)
+    {
+        var record = Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", 17);
+        var piers = Model.Section(DesignSection).Items is { Count: > PierList } design && design[PierList].Items is { } list && list.All(p => Is(p, "WallPier", 3))
+            ? list : throw NoTemplate("the pier label list of format 3");
+        var index = piers.FindIndex(p => p.Field("Name")?.Text == pier) + 1;
+        if (index == 0) throw new InvalidDataException($"The model has no pier label {pier}.");
+        var labels = record.Items![FLabels];
+        if (labels.Items is not { Count: 6 } slots || slots[FPierSlot].Kind != Kind.Double) throw NoTemplate("a frame's label list of six");
+        if (BitConverter.ToInt64(slots[FPierSlot].Bytes) != 0) throw Refused($"frame {frame}, which has a pier label already; the series gave one to a frame with none");
+        slots[FPierSlot].Bytes = BitConverter.GetBytes((long)index);
+        Changed();
+    }
+
+    const int PierList = 9, FLabels = 64, FPierSlot = 5;
+
+    const int DiaphragmList = 32, StoryDiaphragmFirst = 8, StoryDiaphragmLast = 20, StoryDiaphragms = 21;
+
+    /// <summary>The program's colour for a new item it gives no colour of its own (grey, 13 of series 2).</summary>
+    const int NewColour = 8421504;
+
+    /// <summary>After any change to the model, the byte at the end of the wall design block goes to 0, as the program put
+    /// it on the first change after the model had been analysed (11 of series 2).</summary>
+    void Changed()
+    {
+        var items = Model.Section(DesignSection).Items;
+        if (items is { Count: > 12 } && items[12].Kind == Kind.Group && items[12].Items is { Count: 8 } wall && wall[7].Kind == Kind.Byte) wall[7].Number = 0;
+        // The program gave every rebar without a GUID one of its own on that save too.
+        foreach (var rebar in Model.Section(PropertiesSection).Field("Rebars")?.Items ?? [])
+            if (rebar.Field("Guid") is { Kind: Kind.Text } guid && guid.Text == "~NothingString~") SetText(guid, Guid.NewGuid().ToString("D"));
+    }
+
+    int PatternIndex(string pattern)
+    {
+        var index = List(LoadsSection, LoadPatternList, "load patterns").FindIndex(p => p.Items![0].Text == pattern) + 1;
+        return index > 0 ? index : throw new InvalidDataException($"The model has no load pattern {pattern}.");
+    }
+
+    static void SetDoubles(List<Value> fields, params (int Index, double Value)[] values)
+    {
+        foreach (var (i, v) in values) SetDouble(fields[i], v);
+    }
+
+    static Value DoubleValue(double d)
+    {
+        var v = new Value { Kind = Kind.Double };
+        SetDouble(v, d);
+        return v;
+    }
+
+    static Value Named(Value record, string? name) => new() { Kind = record.Kind, Name = name, Class = record.Class, Format = record.Format, Items = record.Items };
+
+    /// <summary>A record of a class and format with every field as the layout reads it, 0 or empty: only for records the
+    /// series showed in full, whose fields other than the ones set were all 0 or empty.</summary>
+    Value Blank(string cls, int format)
+    {
+        var fields = Model.Layouts.Of(cls, format, Model.Version) ?? throw NoTemplate($"the layout of {cls} format {format}");
+        return new Value { Kind = Kind.Record, Class = cls, Format = format, Items = BlankFields(fields) };
+    }
+
+    List<Value> BlankFields(IReadOnlyList<Field> fields)
+    {
+        var list = new List<Value>();
+        foreach (var f in fields)
+        {
+            switch (f.Kind)
+            {
+                case Kind.Named: list.AddRange(BlankFields(Model.Layouts.Of(f.Name!, 0, Model.Version)!)); break;
+                case Kind.Since or Kind.Before:
+                    if ((Model.Version >= f.Size) == (f.Kind == Kind.Since)) list.Add(new Value { Kind = Kind.Group, Name = f.Name, Items = BlankFields(f.Items!) });
+                    break;
+                case Kind.Double: list.Add(new Value { Kind = f.Kind, Name = f.Name, Bytes = new byte[8] }); break;
+                case Kind.Single: list.Add(new Value { Kind = f.Kind, Name = f.Name, Bytes = new byte[4] }); break;
+                case Kind.Text: list.Add(new Value { Kind = f.Kind, Name = f.Name, Bytes = [] }); break;
+                case Kind.Raw: list.Add(new Value { Kind = f.Kind, Name = f.Name, Bytes = new byte[f.Size] }); break;
+                case Kind.ListNoFlag: list.Add(new Value { Kind = f.Kind, Name = f.Name, Items = [] }); break;
+                case Kind.Group: list.Add(new Value { Kind = f.Kind, Name = f.Name, Items = BlankFields(f.Items!) }); break;
+                case Kind.Byte or Kind.Int16 or Kind.Int32 or Kind.Int64 or Kind.List or Kind.Record or Kind.Table: list.Add(new Value { Kind = f.Kind, Name = f.Name }); break;
+                default: throw NoTemplate($"a blank field of kind {f.Kind}");
+            }
+        }
+        return list;
+    }
 
     // ---------------------------------------------------------------- helpers
 

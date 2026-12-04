@@ -20,6 +20,28 @@ const string Help = """
                                  The model in an .edb read without the program (units, stories, grids, properties,
                                  groups, functions, loads, cases, combinations; objects not yet), written as a text
                                  file; --compare says, section by section, whether it is the program's own export.
+      cpm file-edit <in> <out> [--shapes <file>] "<edit>" ...
+                                 Changes an ETABS model file without the program, record by record, as ETABS saves the
+                                 same change; an edit not proven yet is refused by name and nothing is written. Edits:
+                                 add-joint x y z | move-joint name dx dy dz | add-frame i j section | set-frame-section
+                                 frame section | delete-frame name | add-frame-section name like depth width |
+                                 add-area j1 j2 j3 j4 property | add-load-pattern name type | add-frame-load frame
+                                 pattern value | set-restraint joint fixed|pinned | add-joint-force joint pattern
+                                 fx fy fz mx my mz | add-concrete name like fc | set-frame-modifiers frame m1..m8 |
+                                 set-frame-angle frame degrees | add-area-load area pattern value | add-slab name like
+                                 thickness | set-area-property area property | add-static-case name pattern:scale ... |
+                                 set-mass-loads pattern:scale ... | add-group name joint:j frame:f ... |
+                                 add-combination name case:scale ... | set-area-modifiers area m1..m10 |
+                                 delete-area name | add-diaphragm name [semi-rigid] | set-area-diaphragm area d |
+                                 add-frame-point-load frame pattern reldist value | add-frame-temperature frame pattern t |
+                                 set-material-e material e | delete-joint name | set-story-height story h | set-frame-pier frame pier |
+                                 clear-results (in the file's own units). --shapes: a file of the same
+                                 version to copy the shape of a record the model has none of.
+      cpm file-dump <file> <section> [path]
+                                 Every value of one section of a program's model file with its path (only under path).
+      cpm file-diff <ours> <theirs> [--show n] [--skip 9,10,11]
+                                 The records of two model files of one program compared value by value (GUIDs
+                                 aside): the count of differences per section and the first few.
       cpm file-model <sdb> <out.s2k> [--compare <export.s2k>] [--show n]
                                  The same for a SAP2000 .sdb (saved by SAP2000 up to 24): its model as SAP2000's table
                                  text, joints, frames, areas and their loads included; --compare says, table by table
@@ -123,6 +145,86 @@ try
             var same = results.Count(r => r.Same);
             Console.WriteLine($"{same} of {results.Count} sections the same as the program's export.");
             return same == results.Count ? 0 : 1;
+        }
+        case "file-edit":
+        {
+            var input = Positional(1, "the program's model file to change");
+            var output = Positional(2, "the file to write");
+            var model = CsiProMax.ProgramFiles.ProgramModel.Open(input);
+            var shapes = Option("--shapes") is { } sh ? CsiProMax.ProgramFiles.ProgramModel.Open(sh) : null;
+            var edits = new CsiProMax.ProgramFiles.EdbEdits(model, shapes);
+            var done = 0;
+            for (var a = 3; a < args.Length; a++)
+            {
+                if (args[a] == "--shapes") { a++; continue; }
+                var w = args[a].Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                double D(int k) => Number(w.Length > k ? w[k] : throw new UserError($"'{args[a]}' needs more values."), w[0]);
+                string S(int k) => w.Length > k ? w[k] : throw new UserError($"'{args[a]}' needs more values.");
+                var said = w[0] switch
+                {
+                    "add-joint" => "joint " + edits.AddJoint(D(1), D(2), D(3)),
+                    "move-joint" => Do(() => edits.MoveJoint(S(1), D(2), D(3), D(4))),
+                    "add-frame" => "frame " + edits.AddFrame(S(1), S(2), S(3)),
+                    "set-frame-section" => Do(() => edits.SetFrameSection(S(1), S(2))),
+                    "delete-frame" => Do(() => edits.DeleteFrame(S(1))),
+                    "add-frame-section" => Do(() => edits.AddFrameSection(S(1), S(2), D(3), D(4))),
+                    "add-area" => "area " + edits.AddArea([S(1), S(2), S(3), S(4)], S(5)),
+                    "add-load-pattern" => Do(() => edits.AddLoadPattern(S(1), (int)D(2))),
+                    "add-frame-load" => Do(() => edits.AddFrameDistributedLoad(S(1), S(2), D(3))),
+                    "set-restraint" => Do(() => edits.SetRestraint(S(1), S(2) switch { "pinned" => true, "fixed" => false, _ => throw new UserError("Give fixed or pinned.") })),
+                    "add-joint-force" => Do(() => edits.AddJointForce(S(1), S(2), D(3), D(4), D(5), D(6), D(7), D(8))),
+                    "add-concrete" => Do(() => edits.AddConcreteMaterial(S(1), S(2), D(3))),
+                    "set-frame-modifiers" => Do(() => edits.SetFrameModifiers(S(1), Enumerable.Range(2, 8).Select(D).ToList())),
+                    "set-frame-angle" => Do(() => edits.SetFrameAngle(S(1), D(2))),
+                    "add-area-load" => Do(() => edits.AddAreaGravityLoad(S(1), S(2), D(3))),
+                    "add-slab" => Do(() => edits.AddSlabProperty(S(1), S(2), D(3))),
+                    "set-area-property" => Do(() => edits.SetAreaProperty(S(1), S(2))),
+                    "add-static-case" => Do(() => edits.AddLinearStaticCase(S(1), w.Skip(2).Select(t => t.Split(':')).Select(p => (p[0], Number(p[1], "scale"))).ToList())),
+                    "set-mass-loads" => Do(() => edits.SetMassSourceLoads(w.Skip(1).Select(t => t.Split(':')).Select(p => (p[0], Number(p[1], "scale"))).ToList())),
+                    "add-group" => Do(() => edits.AddGroup(S(1), w.Skip(2).Where(t => t.StartsWith("joint:")).Select(t => t[6..]).ToList(), w.Skip(2).Where(t => t.StartsWith("frame:")).Select(t => t[6..]).ToList())),
+                    "add-combination" => Do(() => edits.AddCombination(S(1), w.Skip(2).Select(t => t.Split(':')).Select(p => (p[0], Number(p[1], "scale"))).ToList())),
+                    "set-area-modifiers" => Do(() => edits.SetAreaModifiers(S(1), Enumerable.Range(2, 10).Select(D).ToList())),
+                    "delete-area" => Do(() => edits.DeleteArea(S(1))),
+                    "add-diaphragm" => Do(() => edits.AddDiaphragm(S(1), w.Length > 2 && w[2] == "semi-rigid")),
+                    "set-area-diaphragm" => Do(() => edits.SetAreaDiaphragm(S(1), S(2))),
+                    "add-frame-point-load" => Do(() => edits.AddFramePointLoad(S(1), S(2), D(3), D(4))),
+                    "add-frame-temperature" => Do(() => edits.AddFrameTemperatureLoad(S(1), S(2), D(3))),
+                    "delete-joint" => Do(() => edits.DeleteJoint(S(1))),
+                    "set-story-height" => Do(() => edits.SetStoryHeight(S(1), D(2))),
+                    "set-frame-pier" => Do(() => edits.SetFramePier(S(1), S(2))),
+                    "set-material-e" => Do(() => edits.SetMaterialModulus(S(1), D(2))),
+                    "clear-results" => string.Join("; ", CsiProMax.ProgramFiles.AnalysisResults.Clear(model)) is { Length: > 0 } c ? c : "no results to clear",
+                    _ => throw new UserError($"There is no edit '{w[0]}'."),
+                };
+                Console.WriteLine($"{args[a]}: {said}");
+                done++;
+            }
+            if (done == 0) throw new UserError("Give at least one edit.");
+            model.Write(output);
+            Console.WriteLine($"Wrote {output}: {done} edit(s), read back whole by the layouts.");
+            return 0;
+        }
+        case "file-dump":
+        {
+            var model = CsiProMax.ProgramFiles.ProgramModel.ReadOnly(CsiProMax.ProgramFiles.ProgramFile.Read(Positional(1, "the program's model file")));
+            var section = (int)Number(Positional(2, "the section number"), "section");
+            foreach (var line in CsiProMax.ProgramFiles.ProgramFileDiff.Dump(model, section, args.Length > 3 ? args[3] : null)) Console.WriteLine(line);
+            return 0;
+        }
+        case "file-diff":
+        {
+            var ours = CsiProMax.ProgramFiles.ProgramModel.Open(Positional(1, "the first model file"));
+            var theirs = CsiProMax.ProgramFiles.ProgramModel.Open(Positional(2, "the second model file"));
+            var show = (int)Number(Option("--show") ?? "10", "--show");
+            var skip = (Option("--skip") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).Select(t => int.Parse(t, CultureInfo.InvariantCulture)).ToHashSet();
+            var diffs = CsiProMax.ProgramFiles.ProgramFileDiff.Of(ours, theirs, skip);
+            foreach (var g in diffs.GroupBy(d => d.Section))
+            {
+                Console.WriteLine($"section {g.Key}: {g.Count()} difference(s)");
+                foreach (var d in g.Take(show)) Console.WriteLine($"  {d.Path}: {d.Ours} | {d.Theirs}");
+            }
+            Console.WriteLine(diffs.Count == 0 ? "The same records (GUIDs aside)." : $"{diffs.Count} difference(s).");
+            return diffs.Count == 0 ? 0 : 1;
         }
         case "file-repack":
         {
@@ -267,5 +369,7 @@ static string Summary(StructuralModel m)
     return $"{m.Stories.Count - 1} stories, {frames.Count(f => f.Kind == LineKind.Column)} columns, {frames.Count(f => f.Kind == LineKind.Beam)} beams, " +
            $"{frames.Count(f => f.Kind == LineKind.Brace)} braces, {areas.Count(a => a.Kind == AreaKind.Floor)} slabs, {areas.Count(a => a.Kind == AreaKind.Wall)} walls.";
 }
+
+static string Do(Action edit) { edit(); return "done"; }
 
 internal sealed class UserError(string message) : Exception(message);

@@ -65,7 +65,7 @@ static class EdbEditsTests
     /// <summary>Two panels of 6 m on Story1 (z = 3 m): six plan points, joints 1-6 on them, seven beams, slab 1 over the
     /// left panel; joint 7 a fixed base joint at plan point 1. Frame sections COL400 and two beams, slab SLAB200, load
     /// patterns Dead and Live with their cases and Modal.</summary>
-    static byte[] Model(bool withLineLoad = false)
+    internal static byte[] Model(bool withLineLoad = false)
     {
         var sections = Enumerable.Range(1, 11).Select(n => new Value { Kind = Kind.Group, Items = Fields(Layouts.OfSection(n, Version)!) }).ToList();
 
@@ -74,14 +74,36 @@ static class EdbEditsTests
         tower.Items![8].Items = new[] { ("Story2", 6000.0), ("Story1", 3000.0), ("Base", 0.0) }.Select(s =>
         {
             var story = Rec("Story", 3);
-            Txt(story.Items![0], G()); Txt(story.Items[1], s.Item1); Dbl(story.Field("Elevation")!, s.Item2);
+            Txt(story.Items![0], G()); Txt(story.Items[1], s.Item1); Dbl(story.Field("Elevation")!, s.Item2); Dbl(story.Field("Height")!, s.Item2 == 0 ? 0 : 3000);
+            story.Items[8].Items = Ints(Kind.Int32, 0); story.Items[9].Items = Ints(Kind.Int32, 0);
+            for (var k = 10; k <= 20; k++) story.Items[k].Items = Doubles(0);
+            var sd = Rec("StoryDiaphragm", 1); sd.Items![1].Number = 1; sd.Items[2].Items = Ints(Kind.Int32, 0);
+            story.Items[21].Items = [sd];
             return story;
         }).ToList();
         sections[0].Items![33].Items = [tower];
+        var d1 = Rec("Diaphragm", 1); Txt(d1.Items![0], G()); Txt(d1.Items[1], "D1"); d1.Items[3].Number = 1;
+        sections[0].Items![32].Items = [d1];
+        var mass = Rec("S_MassSource", 4);
+        Txt(mass.Items![0], "MsSrc1"); mass.Items[1].Number = 1; mass.Items[2].Number = 1; Txt(mass.Items[^1], G());
+        sections[0].Items![5] = new Value { Kind = Kind.Record, Name = sections[0].Items![5].Name, Class = mass.Class, Format = mass.Format, Items = mass.Items };
 
         // Frame sections, slab properties.
         var frameSections = sections[1].Field("FrameSections")!;
         frameSections.Items = [Column(), BeamSection("BM300x500"), BeamSection("BM300x600")];
+        var concrete = Rec("MaterialProperty", 3);
+        Txt(concrete.Field("Name")!, "4000Psi"); Txt(concrete.Field("Guid")!, G());
+        var temperature = Rec("MaterialTemperature", 4);
+        temperature.Field("E")!.Items = Doubles(24855.578060051776, 24855.578060051776, 24855.578060051776);
+        temperature.Field("G")!.Items = Doubles(10356.490858354908, 10356.490858354908, 10356.490858354908);
+        concrete.Field("Temperatures")!.Items = [temperature];
+        sections[1].Field("Materials")!.Items = [concrete];
+        var pier = Rec("WallPier", 3);
+        Txt(pier.Items![0], G()); Txt(pier.Items[1], "P1");
+        sections[7].Items![9].Items = [pier];
+        var all = Rec("Group", 7);
+        Txt(all.Field("Name")!, "ALL"); all.Field("IsAll")!.Number = 1; Txt(all.Field("Guid")!, G());
+        sections[6].Items![0].Items = [all];
         var slab = Rec("ShellProperty", 10);
         Txt(slab.Items![0], "SLAB200"); Txt(slab.Items[1], G());
         sections[1].Field("Shells")!.Items = [slab];
@@ -137,6 +159,7 @@ static class EdbEditsTests
         Txt(f[0], name); f[1].Number = point; f[2].Number = story; f[5].Number = fixedBase ? 12 : 7;
         foreach (var (i, v) in new[] { (7, x), (8, y), (9, z), (10, x), (11, y), (12, z) }) Dbl(f[i], v);
         f[14].Number = connected.Count;
+        f[20].Items = Ints(Kind.Byte, connected.Count > 0 ? 1 : 0, 1, 0, 0, 0, 0, 0, 0, 0, 0);
         Txt(f[33], G());
         if (fixedBase)
         {
@@ -162,6 +185,7 @@ static class EdbEditsTests
         f[5].Items = Ints(Kind.Int32, i, j);
         f[6] = Curve(pi.X, pi.Y, 3000, pj.X, pj.Y, 3000);
         f[7].Number = 5;
+        f[64].Items = Doubles(0, 0, 0, 0, 0, 0);
         f[19] = new Value { Kind = Kind.Table, Rows = 3, Columns = 3, Items = Doubles(0, 0, 0, 0, 0, 0, 0, 0, 0) };
         Dbl(f[20], 6000); f[21].Number = section; f[26].Number = 14; f[27].Number = 1; Dbl(f[28], 500); f[29].Number = 3;
         var hinge = Rec("FrameHingeAssign", 2);
@@ -289,7 +313,7 @@ static class EdbEditsTests
             Check(Numbers(f[35].Items![2]) == "1 1 1 0 0 0" && f[35].Items![3].Number == 33, "pinned: UX UY UZ, and 33");
             Check(Connected(joint) == ("", ""), "no connected objects");
             Check(f[33].Text != List(back, 4, 0)[6].Items![33].Text, "a new GUID, not the copied joint's");
-            Refused(() => new EdbEdits(back).AddJoint(20000, 0, 3000), "above the base", "a joint above the base");
+            Refused(() => new EdbEdits(back).AddJoint(20000, 0, 1500), "not a story level", "a joint between levels");
             Refused(() => new EdbEdits(back).AddJoint(0, 0, 0), "there already", "a joint on a plan point used already");
             Refused(() => new EdbEdits(back).AddJoint(20000, 0, 0, "8"), "a second joint named 8", "a name used already");
         });
@@ -379,6 +403,181 @@ static class EdbEditsTests
             Check(f[3].Text != back.Section(2).Field("FrameSections")!.Items![0].Items![3].Text, "a new GUID");
             Refused(() => new EdbEdits(back).AddFrameSection("C", "COL400", 500, 300), "not in the proportions", "another ratio of depth to width");
             Refused(() => new EdbEdits(back).AddFrameSection("COL500", "COL400", 600, 600), "a second frame section named COL500", "a name used already");
+        });
+
+        yield return ("EDB edits: moving a joint puts 0 in every plan point's and bay's flag, as ETABS 23.2 did (06 of the series)", () =>
+        {
+            var m = Open(Model());
+            var edits = new EdbEdits(m);
+            edits.AddJoint(15000, 0, 0);
+            foreach (var r in m.Section(3).All("PointName").Concat(m.Section(3).All("LineBay")).Concat(m.Section(3).All("AreaBay"))) r.Field("Selected")!.Number = 1;
+            edits.MoveJoint("8", 500, 0, 0);
+            var back = Open(m.Write());
+            var flags = back.Section(3).All("PointName").Concat(back.Section(3).All("LineBay")).Concat(back.Section(3).All("AreaBay")).Select(r => r.Field("Selected")!.Number).ToList();
+            Check(flags.Count == 7 + 7 + 1 && flags.All(f => f == 0), "every flag 0: " + string.Join(" ", flags));
+        });
+
+        yield return ("EDB edits: two files compared record by record name only real differences, GUIDs aside", () =>
+        {
+            var a = Open(Model());
+            var b = Open(Model());
+            Check(ProgramFileDiff.Of(a, b).Count == 0, "two builds of one model differ only in their GUIDs");
+            new EdbEdits(b).SetFrameSection("1", "BM300x600");
+            var diffs = ProgramFileDiff.Of(a, Open(b.Write()));
+            Check(diffs.Count == 1 && diffs[0].Section == 4 && diffs[0].Path.EndsWith("/Frame@17/Section") && diffs[0].Ours == "2" && diffs[0].Theirs == "3", "the one field: " + string.Join("; ", diffs));
+            new EdbEdits(a).AddJoint(15000, 0, 0);
+            var counts = ProgramFileDiff.Of(Open(a.Write()), b, new HashSet<int> { 4 });
+            Check(counts.Any(d => d.Section == 3 && d.Ours == "7 items" && d.Theirs == "6 items"), "a list one longer is named: " + string.Join("; ", counts));
+        });
+
+        yield return ("EDB edits (series 2): a base joint pinned, a joint force, frame modifiers, a turned beam and an area load, as ETABS 23.2 saved them", () =>
+        {
+            var m = Open(Model());
+            var edits = new EdbEdits(m);
+            edits.SetRestraint("7", pinned: true);
+            edits.AddJointForce("5", "Dead", 0, 0, -10000, 0, 0, 0);
+            edits.SetFrameModifiers("1", [1, 1, 1, 1, 1, 0.35, 1, 1]);
+            edits.SetFrameAngle("1", 30);
+            edits.AddAreaGravityLoad("1", "Live", 0.002);
+            var back = Open(m.Write());
+            var joint = List(back, 4, 0)[6].Items!;
+            Check(Numbers(joint[35].Items![2]) == "1 1 1 0 0 0" && joint[35].Items![3].Number == 33, "pinned, code 33");
+            var force = List(back, 4, 0)[4].Items![36].Items![0].Items!;
+            Check(force[0].Number == 1 && force[1].Number == 5 && force[2].Number == 1 && Numbers(force[4]) == "0 0 -10000 0 0 0" && force[6].Bytes[0] == 1, "10 kN down at joint 5 in Dead");
+            var frame = List(back, 4, 1)[0];
+            var modifier = frame.Field("Modifier")!;
+            Check(modifier.Class == "FrameModifier" && modifier.Items![0].Number == 1 && modifier.Items[9].Double == 1 && Numbers(modifier.Items[10]) == "1 1 1 1 1 0.35 1 1", "the modifiers");
+            Check(frame.Items![17].Double == 30, "the angle");
+            var axes = frame.Items[19].Items!.Select(v => v.Double).ToArray();
+            Check(axes[4] == -0.49999999999999994 && axes[5] == -0.8660254037844387 && axes[7] == 0.8660254037844387 && axes[8] == -0.49999999999999994, "axes 2 and 3 turned: " + string.Join(" ", axes));
+            var load = List(back, 4, 2)[0].Items![79].Items![0].Items!;
+            Check(load[3].Number == 2 && load[5].Number == 6 && load[6].Double == -0.002, "-0.002 by gravity in Live");
+            Refused(() => new EdbEdits(back).AddJointForce("5", "Dead", 1, 0, 0, 0, 0, 0), "a second force", "a second force");
+            Refused(() => new EdbEdits(back).SetFrameAngle("1", 10), "turned already", "a beam turned twice");
+        });
+
+        yield return ("EDB edits (series 2): a slab property, an area given it, and a linear static case of two patterns", () =>
+        {
+            var m = Open(Model());
+            var edits = new EdbEdits(m);
+            edits.AddSlabProperty("SLAB250", "SLAB200", 250);
+            edits.SetAreaProperty("1", "SLAB250");
+            edits.AddLinearStaticCase("LC1", [("Dead", 1), ("Live", 0.5)]);
+            var back = Open(m.Write());
+            var slab = back.Section(2).Field("Shells")!.Items![^1];
+            Check(slab.Field("Name")!.Text == "SLAB250" && slab.Field("SlabThickness")!.Double == 250 && slab.Field("MembraneThickness")!.Double == 250, "SLAB250 250 thick");
+            var shell = List(back, 4, 2)[0].Items!;
+            Check(shell[27].Number == 2 && shell[29].Number == 2, "the area on property 2");
+            var c = List(back, 6, 3)[^1];
+            Check(c.Items![0].Text == "LC1" && c.Items[4].Text == "" && c.Items[8].Number == -1 && c.Field("NLoads")!.Number == 2 && c.Field("CaseIndex")!.Number == 3, "case LC1, index 3");
+            Check(string.Join(" ", c.Items[18].Items!.Select(l => l.Field("LoadName")!.Number + ":" + l.Items![18].Double)) == "1:1 2:0.5", "Dead 1, Live 0.5");
+            Refused(() => new EdbEdits(back).AddLinearStaticCase("LC1", [("Dead", 1)]), "a second load case named LC1", "a name used already");
+        });
+
+        yield return ("EDB edits (series 2): a combination, mass from a load pattern and a group of a joint and a beam", () =>
+        {
+            var m = Open(Model());
+            var edits = new EdbEdits(m);
+            edits.AddCombination("COMB1", [("Dead", 1.2), ("Live", 1.6)]);
+            edits.SetMassSourceLoads([("Live", 0.25)]);
+            var back = Open(m.Write());
+            var combo = back.Section(6).Items![5].Items![0];
+            Check(combo.Class == "Combo" && combo.Items![0].Text == "COMB1" && combo.Items[5].Number == 2, "COMB1 of two cases");
+            Check(string.Join(" ", combo.Items[6].Items!.Select(l => l.Items![1].Number + ":" + l.Items[8].Double)) == "1:1.2 2:1.6", "1.2 Dead + 1.6 Live");
+            var mass = back.Section(1).All("S_MassSource").Single().Items!;
+            Check(mass[4].Number == 1 && mass[5].Number == 1 && Numbers(mass[6]) == "2" && Numbers(mass[7]) == "0.25", "Live times 0.25");
+            Refused(() => new EdbEdits(back).AddCombination("COMB2", [("Dead", 1)]), "has some already", "a second combination");
+            Refused(() => new EdbEdits(back).SetMassSourceLoads([("Dead", 1)]), "takes load patterns already", "loads twice");
+        });
+
+        yield return ("EDB edits (series 2): a joint on a story above the base has no restraint, and deleting the slab just added gives back the very same file", () =>
+        {
+            var before = Open(Model()).Write();
+            var m = Open(before);
+            var edits = new EdbEdits(m);
+            Check(edits.AddJoint(20000, 0, 3000) == "8", "joint 8");
+            var back = Open(m.Write());
+            var joint = List(back, 4, 0)[^1].Items!;
+            Check(joint[2].Number == 2 && joint[9].Double == 3000 && joint[35].Class is null && joint[14].Number == 0 && joint[15].Number == 1, "on Story1, no restraint, nothing connected, a user joint");
+            Check(joint[20].Items![0].Number == 0 && List(back, 4, 0)[5].Items![20].Items![0].Number == 1, "flag 20 off on the joint on its own only");
+            var m2 = Open(before);
+            new EdbEdits(m2).AddArea(["2", "3", "6", "5"], "SLAB200");
+            var added = Open(m2.Write());
+            new EdbEdits(added).DeleteArea("2");
+            Check(added.Write().AsSpan().SequenceEqual(before), "the area, its floor bay and the joints' connections gone, nothing else changed");
+            Refused(() => new EdbEdits(Open(before)).DeleteArea("9"), "no area 9", "an area the model has not");
+        });
+
+        yield return ("EDB edits (series 2): a diaphragm gets an entry on every story, and an area is given it", () =>
+        {
+            var m = Open(Model());
+            var edits = new EdbEdits(m);
+            edits.AddDiaphragm("D2", semiRigid: false);
+            edits.SetAreaDiaphragm("1", "D2");
+            var back = Open(m.Write());
+            var list = back.Section(1).Items![32].Items!;
+            Check(list.Count == 2 && list[1].Field("Name")!.Text == "D2" && list[1].Field("SemiRigid")!.Number == 0, "D2 after D1");
+            var stories = back.Section(1).All("Story").ToList();
+            Check(stories.Count == 3 && stories.All(st => st.Items![8].Items!.Count == 2 && st.Items[20].Items!.Count == 2 && st.Items[21].Items!.Count == 2), "two entries on every story");
+            Check(stories.All(st => st.Items![21].Items!.All(d => d.Items![2].Items is null)), "the story diaphragm lists emptied, as the program did");
+            Check(List(back, 4, 2)[0].Field("Diaphragm")!.Number == 2, "slab 1 on D2");
+            Refused(() => new EdbEdits(back).AddDiaphragm("D1", true), "a second diaphragm named D1", "a name used already");
+        });
+
+        yield return ("EDB edits (series 2): a story's height moves the stories, joints, frame ends and slab edges above it", () =>
+        {
+            var m = Open(Model());
+            new EdbEdits(m).SetStoryHeight("Story1", 3500);
+            var back = Open(m.Write());
+            var stories = back.Section(1).All("Story").ToList();
+            Check(stories[1].Field("Height")!.Double == 3500 && stories[1].Field("Elevation")!.Double == 3500 && stories[0].Field("Elevation")!.Double == 6500 && stories[2].Field("Elevation")!.Double == 0, "Story1 3.5 m high, Story2 above it 0.5 m up, the base where it was");
+            var joints = List(back, 4, 0);
+            Check(joints.Take(6).All(j => j.Items![9].Double == 3500 && j.Items[12].Double == 3000) && joints[6].Items![9].Double == 0, "the Story1 joints up (the second height as the program left it), the base joint not");
+            Check(List(back, 4, 1).All(f => Numbers(f.Items![6].Items![6]) == "3500 3500" && f.Items[20].Double == 6000), "beam ends up, lengths as they were");
+            Check(List(back, 4, 2)[0].Items![7].Items!.All(e => Numbers(e.Items![6]) == "3500 3500"), "slab edges up");
+            Refused(() => new EdbEdits(back).SetStoryHeight("Base", 1000), "the base", "the base");
+            Refused(() => new EdbEdits(back).SetStoryHeight("Story9", 1000), "no story Story9", "a story the model has not");
+        });
+
+        yield return ("EDB edits (series 2): a pier label, a frame point load and temperature, and a concrete modulus, as ETABS 23.2 saved them", () =>
+        {
+            var m = Open(Model());
+            var edits = new EdbEdits(m);
+            edits.SetFramePier("1", "P1");
+            edits.AddFramePointLoad("1", "Live", 0.5, -20000);
+            edits.AddFrameTemperatureLoad("1", "Dead", 20);
+            edits.SetMaterialModulus("4000Psi", 26000);
+            var back = Open(m.Write());
+            var f = List(back, 4, 1)[0];
+            Check(BitConverter.ToInt64(f.Items![64].Items![5].Bytes) == 1, "pier 1 in the sixth label slot");
+            var point = f.Field("PointLoads")!.Items![0];
+            Check(point.Field("LoadPattern")!.Number == 2 && point.Field("Dir")!.Number == 6 && point.Field("RelDist")!.Double == 0.5 && point.Field("Value")!.Double == -20000 && point.Items![0].Number == 1 && point.Items[1].Number == 1, "20 kN by gravity at mid-span in Live");
+            var t = f.Field("TemperatureLoads")!.Items![0];
+            Check(t.Field("LoadPattern")!.Number == 1 && t.Field("T")!.Double == 20 && t.Items![4].Number == 1, "20 degrees in Dead");
+            var e = back.Section(2).Field("Materials")!.Items![0].Field("Temperatures")!.Items![0];
+            Check(Numbers(e.Field("E")!) == "26000 24855.578060051776 24855.578060051776" && e.Field("G")!.Items![0].Double == 10356.490858354908, "the first modulus changed, the shear modulus kept, as the program did");
+            Refused(() => new EdbEdits(back).SetFramePier("1", "P1"), "has a pier label already", "a second pier");
+            Refused(() => new EdbEdits(back).SetFramePier("2", "P9"), "no pier label P9", "a pier the model has not");
+            Refused(() => new EdbEdits(back).AddFramePointLoad("1", "Live", 0.5, 1), "a second point load", "a second point load");
+            Refused(() => new EdbEdits(back).AddFramePointLoad("2", "Live", 1.5, 1), "relative distance", "a point beyond the end");
+            Refused(() => new EdbEdits(back).SetMaterialModulus("4000Psi", 30000), "not isotropic", "a material whose moduli now differ");
+        });
+
+        yield return ("EDB edits (series 2): deleting a joint with nothing connected renumbers the joints, plan points and groups after it", () =>
+        {
+            var m = Open(Model());
+            var edits = new EdbEdits(m);
+            Check(edits.AddJoint(15000, 0, 0) == "8" && edits.AddJoint(18000, 0, 0) == "9", "joints 8 and 9 at the base");
+            edits.AddGroup("G1", ["8", "9"], []);
+            edits.DeleteJoint("8");
+            var back = Open(m.Write());
+            var joints = List(back, 4, 0);
+            Check(joints.Count == 8 && joints[7].Items![0].Text == "9" && joints[7].Items[1].Number == 7, "joint 9 eighth, on plan point 7");
+            var points = List(back, 3, 0);
+            Check(points.Count == 7 && points[6].Field("X")!.Double == 18000, "joint 8's plan point gone");
+            var group = back.Section(7).All("Group").First(g => g.Field("Name")?.Text == "G1");
+            Check(group.Field("NPoints")!.Number == 1 && Numbers(group.Items![group.Items.IndexOf(group.Field("NPoints")!) + 1]) == "8", "the group keeps joint 9, now eighth");
+            Refused(() => new EdbEdits(back).DeleteJoint("1"), "has objects connected", "a joint with beams on it");
         });
 
         yield return ("EDB edits: a load pattern brings its linear static case, and a line load is added from a file that has one", () =>
