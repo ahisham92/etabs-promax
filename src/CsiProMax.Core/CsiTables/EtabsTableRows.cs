@@ -107,6 +107,7 @@ public static class EtabsTableRows
     public static Dictionary<string, List<Dictionary<string, string>>> Of(StructuralModel m, Names? names = null)
     {
         var t = new Dictionary<string, List<Dictionary<string, string>>>(StringComparer.OrdinalIgnoreCase);
+        var pending = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
         void Add(string table, Dictionary<string, string> row) { if (!t.TryGetValue(table, out var rows)) t[table] = rows = []; rows.Add(row); }
 
         // ---- materials ----
@@ -165,6 +166,64 @@ public static class EtabsTableRows
         // ---- load patterns ----
         foreach (var p in m.LoadPatterns)
             Add("Load Pattern Definitions", new() { ["Name"] = p.Name, ["Type"] = p.Type, ["SelfWtMult"] = N(p.SelfWeight) });
+
+        // ---- load combinations: a row for each case or combination in it, the combination's type on the first, as
+        // ETABS 23.2's "Load Combination Definitions" holds them (A36-Part4, P0155) ----
+        foreach (var c in m.Combos)
+        {
+            var type = c.Lines.Select(l => Token([l], "TYPE")).FirstOrDefault(x => x is not null);
+            var first = true;
+            foreach (var l in c.Lines)
+            {
+                var name = Token([l], "LOADCASE") ?? Token([l], "LOADCOMBO");
+                if (name is null || Token([l], "SF") is not { } sf || !E2kText.TryNumber(sf, out var factor)) continue;
+                var r = new Dictionary<string, string> { ["Name"] = c.Name, ["LoadName"] = name, ["SF"] = N(factor) };
+                if (first && type is not null) r["Type"] = type;
+                first = false;
+                Add("Load Combination Definitions", r);
+            }
+        }
+
+        // ---- linear static load cases: a row for each load pattern in them (only the patterns and their scale
+        // factors; the stiffness the case starts from is the program's) ----
+        foreach (var c in m.LoadCases)
+        {
+            if (!string.Equals(c.Lines.Select(l => Token([l], "TYPE")).FirstOrDefault(x => x is not null), "Linear Static", StringComparison.OrdinalIgnoreCase)) continue;
+            foreach (var l in c.Lines)
+                if (Token([l], "LOADPAT") is { } pat && Token([l], "SF") is { } sf && E2kText.TryNumber(sf, out var factor))
+                    Add("Load Case Definitions - Linear Static", new() { ["Name"] = c.Name, ["LoadType"] = "Load", ["LoadName"] = pat, ["LoadSF"] = N(factor) });
+        }
+
+        // ---- mass source: its switches on the first row, then a row for each load pattern, as ETABS 23.2's "Mass
+        // Source Definition" holds them (A36-Part4) ----
+        if (m.Passthrough.Find(x => x.Heading.Equals("MASS SOURCE", StringComparison.OrdinalIgnoreCase)) is { } mass)
+        {
+            var first = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var line in mass.Lines)
+            {
+                var w = E2kText.Tokenize(line);
+                if (w.Count < 2) continue;
+                var name = E2kText.Unquote(w[1]);
+                if (w[0] == "MASSSOURCE")
+                {
+                    string? Flag(string key) => Token([w], key) is { } v ? (v.Equals("Yes", StringComparison.OrdinalIgnoreCase) ? "Yes" : "No") : null;
+                    var r = new Dictionary<string, string> { ["Name"] = name };
+                    foreach (var (f, k) in new[] { ("IsDefault", "ISDEFAULT"), ("IncLateral", "INCLUDELATERALMASS"), ("IncVertical", "INCLUDEVERTICALMASS"), ("LumpMass", "LUMPATSTORIES"),
+                                 ("SourceSelf", "INCLUDEELEMENTS"), ("SourceAdded", "INCLUDEADDEDMASS"), ("SourceLoads", "INCLUDELOADS"), ("MoveMass", "INCLUDEMOVE") })
+                        if (Flag(k) is { } v) r[f] = v;
+                    // The switches go on the source's first load row, or on a row of their own when it has no loads.
+                    if (!mass.Lines.Any(x => E2kText.Tokenize(x) is [ "MASSSOURCELOAD", var n, ..] && E2kText.Unquote(n) == name)) Add("Mass Source Definition", r);
+                    else first.Add(name);
+                    pending[name] = r;
+                }
+                else if (w[0] == "MASSSOURCELOAD" && w.Count >= 4 && E2kText.TryNumber(w[3], out var mult))
+                {
+                    var r = new Dictionary<string, string> { ["Name"] = name, ["LoadPattern"] = E2kText.Unquote(w[2]), ["Multiplier"] = N(mult) };
+                    if (first.Remove(name) && pending.TryGetValue(name, out var head)) foreach (var (k, v) in head) r.TryAdd(k, v);
+                    Add("Mass Source Definition", r);
+                }
+            }
+        }
 
         // ---- diaphragms ----
         foreach (var d in m.Diaphragms)
@@ -243,7 +302,7 @@ public static class EtabsTableRows
             var theirs = open.FirstOrDefault(kv => kv.Key.Equals(table, StringComparison.OrdinalIgnoreCase)).Value;
             if (theirs is null || rows.Count == 0) continue;
             var id = rows[0].ContainsKey("UniqueName") ? "UniqueName" : rows[0].ContainsKey("Name") ? "Name" : "Material";
-            string Id(Dictionary<string, string> r) => r.GetValueOrDefault(id, "") + "|" + r.GetValueOrDefault("LoadPattern", "");
+            string Id(Dictionary<string, string> r) => r.GetValueOrDefault(id, "") + "|" + r.GetValueOrDefault("LoadPattern", "") + "|" + r.GetValueOrDefault("LoadName", "");
             var byId = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
             foreach (var r in theirs) byId.TryAdd(Id(r), r);
             foreach (var r in rows)
