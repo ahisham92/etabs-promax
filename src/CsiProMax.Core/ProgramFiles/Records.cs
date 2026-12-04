@@ -25,6 +25,8 @@ public sealed class Value
     public List<Value>? Items { get; set; }
     public int Rows { get; set; }
     public int Columns { get; set; }
+    /// <summary>The third size of a K(...) table.</summary>
+    public int Depth { get; set; }
 
     public double Double => Kind == Kind.Double ? BinaryPrimitives.ReadDoubleLittleEndian(Bytes)
         : Kind == Kind.Single ? BinaryPrimitives.ReadSingleLittleEndian(Bytes) : Number;
@@ -106,6 +108,46 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 output.Add(new Value { Kind = f.Kind, Name = f.Name, Bytes = data[after..(after + length)] });
                 return after + length;
             }
+            case Kind.GuidRecord:
+            {
+                var start = at;
+                var (length, after) = Length(at, end);
+                Need(after, length + 4, end);
+                var guid = Encoding.UTF8.GetString(data, after, length);
+                var format = Int(after + length);
+                var layout = layouts.Of(GuidLayout(guid), format) ?? throw UnknownRecord.At(GuidLayout(guid), format, start);
+                var fields = new List<Value>();
+                at = after + length + 4;
+                foreach (var inner in layout) at = Read(inner, at, fields, end);
+                output.Add(new Value { Kind = f.Kind, Name = f.Name, Class = guid, Format = format, Items = fields });
+                return at;
+            }
+            case Kind.Tail:
+            {
+                if (at >= end) { output.Add(new Value { Kind = f.Kind, Name = f.Name }); return at; }
+                var fields = new List<Value>();
+                foreach (var inner in f.Items!) at = Read(inner, at, fields, end);
+                output.Add(new Value { Kind = f.Kind, Name = f.Name, Items = fields });
+                return at;
+            }
+            case Kind.Cube:
+            {
+                if (Flag(at, end, "table") == 0) { output.Add(new Value { Kind = f.Kind, Name = f.Name }); return at + 1; }
+                Need(at + 1, 12, end);
+                int n1 = Int(at + 1), n2 = Int(at + 5), n3 = Int(at + 9);
+                at += 13;
+                if (n1 < 0 || n2 < 0 || n3 < 0 || (long)n1 * n2 * n3 > Math.Min(MaxCount, end - at))
+                    throw new InvalidDataException($"A table at byte {at:N0} says it holds {n1} x {n2} x {n3} items; its layout is not right.");
+                var items = new List<Value>(n1 * n2 * n3);
+                for (var k = 0; k < n1 * n2 * n3; k++)
+                {
+                    var group = new List<Value>();
+                    foreach (var inner in f.Items!) at = Read(inner, at, group, end);
+                    items.Add(Single(f.Items!) ? group[0] : new Value { Kind = Kind.Group, Items = group });
+                }
+                output.Add(new Value { Kind = f.Kind, Name = f.Name, Items = items, Rows = n1, Columns = n2, Depth = n3 });
+                return at;
+            }
             case Kind.Record or Kind.RecordNoFlag:
             {
                 if (f.Kind == Kind.Record)
@@ -137,14 +179,14 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 int rows = 1, columns;
                 if (f.Kind == Kind.Table) { Need(at, 8, end); rows = Int(at); columns = Int(at + 4); at += 8; }
                 else { Need(at, 4, end); columns = Int(at); at += 4; }
-                if (rows < 0 || columns < 0 || (long)rows * columns > MaxCount)
+                if (rows < 0 || columns < 0 || (long)rows * columns > Math.Min(MaxCount, end - at))
                     throw new InvalidDataException($"A list at byte {at:N0} says it holds {rows} x {columns} items; its layout is not right.");
                 var items = new List<Value>(rows * columns);
                 for (var k = 0; k < rows * columns; k++)
                 {
-                    if (f.Items!.Count == 1) { at = Read(f.Items[0], at, items, end); continue; }
+                    if (Single(f.Items!)) { at = Read(f.Items![0], at, items, end); continue; }
                     var group = new List<Value>();
-                    foreach (var inner in f.Items) at = Read(inner, at, group, end);
+                    foreach (var inner in f.Items!) at = Read(inner, at, group, end);
                     items.Add(new Value { Kind = Kind.Group, Items = group });
                 }
                 output.Add(new Value { Kind = f.Kind, Name = f.Name, Items = items, Rows = rows, Columns = columns });
@@ -198,6 +240,12 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
         return end;
     }
 
+    /// <summary>An item of one field that always gives one value, kept as it is rather than in a group.</summary>
+    static bool Single(IReadOnlyList<Field> items) => items.Count == 1 && items[0].Kind is not (Kind.Named or Kind.Since or Kind.Before or Kind.Tail);
+
+    /// <summary>The layout line of a record named by a type GUID: G_ and the GUID with _ for -.</summary>
+    public static string GuidLayout(string guid) => "G_" + guid.Replace('-', '_');
+
     int Int(int at) => BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(at));
 
     int Flag(int at, int end, string what)
@@ -241,6 +289,24 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
             case Kind.Int64: BinaryPrimitives.WriteInt64LittleEndian(buffer, value.Number); output.Write(buffer); return;
             case Kind.Single or Kind.Double or Kind.Raw: output.Write(value.Bytes); return;
             case Kind.Text: WriteLength(value.Bytes.Length, output); output.Write(value.Bytes); return;
+            case Kind.GuidRecord:
+            {
+                var guid = Encoding.UTF8.GetBytes(value.Class!);
+                WriteLength(guid.Length, output); output.Write(guid);
+                BinaryPrimitives.WriteInt32LittleEndian(buffer, value.Format); output.Write(buffer[..4]);
+                foreach (var v in value.Items!) Write(v, output);
+                return;
+            }
+            case Kind.Tail:
+                if (value.Items is not null) foreach (var v in value.Items) Write(v, output);
+                return;
+            case Kind.Cube:
+                if (value.Items is null) { output.WriteByte(0); return; }
+                if ((long)value.Rows * value.Columns * value.Depth != value.Items.Count) throw new InvalidDataException($"A table of {value.Rows} x {value.Columns} x {value.Depth} holds {value.Items.Count} items.");
+                output.WriteByte(1);
+                foreach (var n in new[] { value.Rows, value.Columns, value.Depth }) { BinaryPrimitives.WriteInt32LittleEndian(buffer, n); output.Write(buffer[..4]); }
+                foreach (var v in value.Items) Write(v, output);
+                return;
             case Kind.Record or Kind.RecordNoFlag:
                 if (value.Class is null) { output.WriteByte(0); return; }
                 if (value.Kind == Kind.Record) output.WriteByte(1);

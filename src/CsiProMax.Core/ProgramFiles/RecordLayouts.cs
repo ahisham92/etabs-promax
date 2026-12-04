@@ -23,14 +23,18 @@ namespace CsiProMax.ProgramFiles;
 /// 2301); <c>W2301(...)</c> fields only in older files. A program sometimes adds a field without changing the record's
 /// format number. <c>&amp;Name</c> the fields of the line <c>Name@0:</c> in place, for blocks that repeat inside a record
 /// with no header of their own.</item>
-/// <item><c>(...)</c> groups fields, <c>t*k</c> repeats a field k times, <c>d:Height</c> names a field.</item>
+/// <item><c>g</c> a record named by a type GUID (a second way some records are written): the GUID as text, its
+/// format number, then the fields of the line <c>G_&lt;GUID with _ for -&gt;@format</c>. <c>K(...)</c> a
+/// three-dimensional table: a byte (0 none), three sizes, the items. <c>T(...)</c> fields at the end of a section that
+/// older files leave out (read only when the section has bytes left).</item>
+/// <item><c>(...)</c> groups fields, <c>t*k</c> repeats a field k times, <c>d:Height</c> names a field and <c>L(o):Stories</c> a list or group.</item>
 /// </list>
 /// Text after <c>#</c> is a note. A record whose class and format have no line here is refused with its name: a
 /// file is never read or written in part.
 /// </summary>
 public sealed class RecordLayouts
 {
-    public enum Kind { Byte, Int16, Int32, Int64, Single, Double, Text, Record, RecordNoFlag, List, ListNoFlag, Table, Present, Raw, RawToRecord, Group, Since, Before, Named }
+    public enum Kind { Byte, Int16, Int32, Int64, Single, Double, Text, Record, RecordNoFlag, List, ListNoFlag, Table, Present, Raw, RawToRecord, Group, Since, Before, Named, GuidRecord, Cube, Tail }
 
     public sealed record Field(Kind Kind, string? Name = null, IReadOnlyList<Field>? Items = null, int Size = 0);
 
@@ -91,8 +95,14 @@ public sealed class RecordLayouts
         {
             var c = spec[i];
             if (char.IsWhiteSpace(c)) { i++; continue; }
+            if (c == ')' && i + 1 < spec.Length && spec[i + 1] == ':')
+            {
+                var stop = i + 2;
+                while (stop < spec.Length && (char.IsAsciiLetterOrDigit(spec[stop]) || spec[stop] == '_')) stop++;
+                tokens.Add(")"); tokens.Add(spec[(i + 1)..stop]); i = stop; continue;
+            }
             if (c is '(' or ')') { tokens.Add(c.ToString()); i++; continue; }
-            if (c is 'L' or 'N' or 'M' or 'Z' && i + 1 < spec.Length && spec[i + 1] == '(') { tokens.Add(spec.Substring(i, 2)); i += 2; continue; }
+            if (c is 'L' or 'N' or 'M' or 'Z' or 'K' or 'T' && i + 1 < spec.Length && spec[i + 1] == '(') { tokens.Add(spec.Substring(i, 2)); i += 2; continue; }
             if (c is 'V' or 'W' && i + 1 < spec.Length && char.IsAsciiDigit(spec[i + 1]))
             {
                 var open = spec.IndexOf('(', i);
@@ -137,12 +147,17 @@ public sealed class RecordLayouts
                 fields.Add(new Field(Kind.Named, t[1..]));
                 continue;
             }
-            if (t is "(" or "L(" or "N(" or "M(" or "Z(")
+            if (t is "(" or "L(" or "N(" or "M(" or "Z(" or "K(" or "T(")
             {
                 var inner = Sequence(tokens, ref at, ")");
                 if (at >= tokens.Count) throw new FormatException($"'{t}' has no ')'.");
                 at++;
-                fields.Add(new Field(t switch { "L(" => Kind.List, "N(" => Kind.ListNoFlag, "M(" => Kind.Table, "Z(" => Kind.Present, _ => Kind.Group }, Items: inner));
+                string? groupName = null;
+                if (at < tokens.Count && tokens[at].StartsWith(':')) groupName = tokens[at++][1..];
+                fields.Add(new Field(t switch
+                {
+                    "L(" => Kind.List, "N(" => Kind.ListNoFlag, "M(" => Kind.Table, "Z(" => Kind.Present, "K(" => Kind.Cube, "T(" => Kind.Tail, _ => Kind.Group,
+                }, groupName, Items: inner));
                 continue;
             }
             if (t.Length > 1 && t[0] == 'x' && int.TryParse(t.AsSpan(1), NumberStyles.None, CultureInfo.InvariantCulture, out var size))
@@ -156,7 +171,7 @@ public sealed class RecordLayouts
             fields.Add(new Field(type switch
             {
                 "b" => Kind.Byte, "h" => Kind.Int16, "i" => Kind.Int32, "q" => Kind.Int64, "f" => Kind.Single, "d" => Kind.Double,
-                "s" => Kind.Text, "o" => Kind.Record, "O" => Kind.RecordNoFlag, "r" => Kind.RawToRecord,
+                "s" => Kind.Text, "o" => Kind.Record, "O" => Kind.RecordNoFlag, "r" => Kind.RawToRecord, "g" => Kind.GuidRecord,
                 _ => throw new FormatException($"'{t}' is not a field type this reader knows."),
             }, name));
         }

@@ -154,6 +154,31 @@ static class ProgramFileTests
                 try { RecordLayouts.Parse(text); } catch (FormatException) { bad++; }
             Check(bad == 5, $"{bad} of 5 bad layout lines refused");
         });
+        yield return ("record layouts: a GUID-named record, a 3-D table, a section tail older files leave out, and named lists", () =>
+        {
+            var layouts = RecordLayouts.Parse("""
+                Section@2: g K(b) L(i):Counts T(i:Extra)
+                G_ab_cd@1: d:Value
+                """);
+            var body = new MemoryStream();
+            body.WriteByte(5); body.Write(Encoding.ASCII.GetBytes("ab-cd")); body.Write(BitConverter.GetBytes(1)); body.Write(BitConverter.GetBytes(2.5));
+            body.WriteByte(1); foreach (var n in new[] { 1, 2, 2 }) body.Write(BitConverter.GetBytes(n)); body.Write([1, 2, 3, 4]);
+            body.WriteByte(1); body.Write(BitConverter.GetBytes(1)); body.Write(BitConverter.GetBytes(9));
+            var older = body.ToArray();
+            body.Write(BitConverter.GetBytes(7));
+            var newer = body.ToArray();
+            foreach (var (data, extra) in new[] { (older, false), (newer, true) })
+            {
+                var section = new RecordReader(data, layouts).ReadSection(2, 0, data.Length);
+                Check(section.Items![0] is { Class: "ab-cd", Format: 1 } g && g.Field("Value")!.Double == 2.5, "the GUID-named record");
+                Check(section.Items[1] is { Rows: 1, Columns: 2, Depth: 2 } k && k.Items![3].Number == 4, "the 3-D table");
+                Check(section.Items[2].Name == "Counts" && section.Items[2].Items![0].Number == 9, "a named list");
+                Check((section.Items[3].Items is not null) == extra, "the tail is there only in the newer file");
+                var written = new MemoryStream();
+                RecordReader.Write(section, written);
+                Check(written.ToArray().AsSpan().SequenceEqual(data), "written back byte for byte");
+            }
+        });
         yield return ("the record layouts that ship for ETABS read: every section line and record line parses", () =>
         {
             var layouts = RecordLayouts.Shipped("ETABS");
