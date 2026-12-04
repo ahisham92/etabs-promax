@@ -382,6 +382,15 @@ static class SdbModelTests
         {
             var layouts = RecordLayouts.Shipped("SAP2000");
             Check(layouts.Of("S_LINEOBJECTS", 4)![16].Name == "MinNumStations" && layouts.Of("S_LINEOBJECTS", 4)![13].Name is null, "a frame's minimum stations, at the place the .sdb writer uses");
+            // The writer batch's records (sap-writer x033 to x062, 2026-12-04): each class has its layout, and the model's
+            // lists that hold them are named, so a model with springs, masses, modifiers, loads or a section cut is read.
+            foreach (var (cls, format) in new[] { ("TYFModifier", 1), ("TYShModifier", 1), ("TYFOffset", 1), ("TYMass", 1), ("TYSpring", 1), ("TYCJoint", 1), ("CONSTRAINTARRAY", 2), ("TYJFLoad", 1), ("TYFCLoad", 2), ("TYTLoad", 1), ("SECTIONCUTARRAY", 1), ("AUTOARRAY", 1) })
+                Check(layouts.Of(cls, format) is not null, $"{cls}@{format} has a layout");
+            var section = layouts.OfSection(1, 2622)!;
+            string Names(IReadOnlyList<RecordLayouts.Field> fields) => string.Join(" ", fields.SelectMany(f => new[] { f.Name ?? "", f.Items is { } inner ? Names(inner) : "" }));
+            var names = Names(section);
+            foreach (var list in new[] { "Constraints", "ConstraintJoints", "JointSprings", "JointMasses", "FrameModifiers", "FrameOffsets", "AreaModifiers", "JointForceLoads", "FramePointLoads", "FrameTemperatureLoads", "SectionCuts", "AutoSelectLists" })
+                Check(names.Contains(list, StringComparison.Ordinal), $"the model's list {list}");
             Check(layouts.Of("S_Material", 2)![32].Name == "YieldStress" && layouts.Of("S_Material", 2)![31].Name is null, "the von Mises yield stress");
             Check(layouts.Of("TVARRAY", 1)!.Select(f => f.Name).SequenceEqual(["Function", "X", "Value"]), "a function's points");
         });
