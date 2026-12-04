@@ -621,7 +621,7 @@ public static class FieldTest
             if (finished && o.StartScratch.Method.DeclaringType == typeof(ScratchProgram)) {
                 // Every run checks that its results came back whole (Ahmed 2026-11-27), only while the field test runs.
                 EngineRun.CheckLoss = true;
-                try { EngineRunStep(ctx, program); if (!o.Modelling) PackSpeedField.Large(ctx, program); RealModelField.Run(ctx, program); }
+                try { EngineRunStep(ctx, program); if (!o.Modelling) PackSpeedField.Large(ctx, program); RealModelField.Run(ctx, program); VersionPickerField.Run(ctx, program, file); }
                 finally { EngineRun.CheckLoss = false; }
             }
         }

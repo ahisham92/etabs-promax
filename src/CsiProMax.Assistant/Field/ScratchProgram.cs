@@ -788,13 +788,18 @@ public sealed class ScratchProgram : IScratchWindow
     /// <summary>Said after the names of the steps of the window that only turns a text file into a model file.</summary>
     private string _pass = "";
 
+    /// <summary>The version this window was started in, when the Engine's Run chose one (CsiInstalls.Chosen).</summary>
+    private CsiInstall? _install;
+
     private bool Open(FieldContext ctx, string modelFile, bool convertOnly = false)
     {
         var name = _program.Name;
         Assembly? loaded = null;
         if (ctx.Step($"find {name}'s API file", () =>
         {
-            ApiFile = EtabsApi.FindApiFile(_program);
+            // The version the Engine's Run chose (CsiInstalls), with its own API file; else the program as its API finds it.
+            _install = CsiInstalls.Chosen(_program);
+            ApiFile = _install?.ApiFile ?? EtabsApi.FindApiFile(_program);
             FieldContext.Expect(File.Exists(ApiFile), $"{name} is not installed on this PC, or its API file was not found ({ApiFile}).");
             loaded = EtabsApi.Load(ApiFile);
             return $"{ApiFile}: {loaded.FullName}";
@@ -825,7 +830,7 @@ public sealed class ScratchProgram : IScratchWindow
                 // ETABS 21, SAP2000 25, SAFE 21 and older: their Helper starts the program through .NET Remoting, which
                 // .NET 8 does not have ("gave no application object" for SAFE 20, ETABS 20 and SAP2000 24, 2026-11-26).
                 // Windows PowerShell starts it with the same Helper, and the calls go over the plug-in's pipe.
-                try { _pipe = ApiPipe.ToPowerShell(_program, ApiFile, "start", null); }
+                try { _pipe = ApiPipe.ToPowerShell(_program, ApiFile, "start", null, _install?.Exe); }
                 catch (TargetInvocationException ex) when (ex.InnerException is { } inner) { throw new EtabsException($"{name} could not be started ({inner.GetType().Name}: {inner.Message})."); }
                 started = _pipe.Root();
             }
@@ -835,7 +840,11 @@ public sealed class ScratchProgram : IScratchWindow
                 object app;
                 try
                 {
-                    app = api.GetType(ns + ".cHelper", true)!.GetMethod("CreateObjectProgID")!.Invoke(helper, [_program.ProgId])
+                    // A chosen version starts from its own program file: the ProgID starts only the version registered last.
+                    var cHelper = api.GetType(ns + ".cHelper", true)!;
+                    app = (_install is { } chosen
+                        ? cHelper.GetMethod("CreateObject", [typeof(string)])!.Invoke(helper, [chosen.Exe])
+                        : cHelper.GetMethod("CreateObjectProgID")!.Invoke(helper, [_program.ProgId]))
                         ?? throw new EtabsException($"{name} gave no application object.");
                 }
                 catch (TargetInvocationException ex) when (ex.InnerException is { } inner) { throw new EtabsException($"{name} could not be started ({inner.GetType().Name}: {inner.Message})."); }
