@@ -949,6 +949,26 @@ static class EdbEditsTests
             Refused(() => new EdbEdits(again).SetAutoLateralLoad("EQY", false, "UBC 97", "EQX"), "only ASCE 7-10", "a code no capture has shown");
         });
 
+        yield return ("EDB edits (series 3): a Eurocode 8 response spectrum function copied from a user one", () =>
+        {
+            // 172 to 173 of series 3 (ETABS 23.2, 2026-12-04): the user function's record with the code number and no points.
+            var m = Open(Model());
+            var rs1 = Rec("Function", 13);
+            Txt(rs1.Field("Guid")!, G()); Txt(rs1.Field("Name")!, "RS1"); rs1.Field("FuncType")!.Number = 1; rs1.Items![4].Number = 1; rs1.Field("NPoints")!.Number = 2;
+            Dbl(rs1.Field("DampRatio")!, 0.05);
+            rs1.Items[161].Items = new[] { (0.0, 0.1), (1.0, 0.2) }.Select(p => { var pair = Rec("TimeValuePair", 2); Dbl(pair.Field("Time")!, p.Item1); Dbl(pair.Field("Value")!, p.Item2); return pair; }).ToList();
+            m.Section(6).Items![9].Items = [rs1];
+            var back = Open(m.Write());
+            new EdbEdits(back).AddResponseSpectrumFunction("RSEC8", "Eurocode 8 2004", "RS1");
+            var again = Open(back.Write());
+            var ec8 = again.Section(6).Items![9].Items![1];
+            Check(ec8.Field("Name")!.Text == "RSEC8" && ec8.Items![4].Number == 15 && ec8.Field("NPoints")!.Number == 0 && ec8.Items[161].Items is null
+                && ec8.Field("DampRatio")!.Double == 0.05 && ec8.Field("Guid")!.Text != rs1.Field("Guid")!.Text, "RSEC8: code 15, no points, RS1's damping, a new GUID");
+            Refused(() => new EdbEdits(again).AddResponseSpectrumFunction("RSASCE", "ASCE 7-10", "RS1"), "copy another ASCE 7-10 function", "ASCE 7-10 needs the program's site lookup");
+            Refused(() => new EdbEdits(again).AddResponseSpectrumFunction("RS2", "UBC 97", "RS1"), "only ASCE 7-10", "a code no capture has shown");
+            Refused(() => new EdbEdits(again).AddResponseSpectrumFunction("RSEC8", "Eurocode 8 2004", "RS1"), "a second function named RSEC8", "a name used already");
+        });
+
         yield return ("EDB edits: a load pattern brings its linear static case, and a line load is added from a file that has one", () =>
         {
             var m = Open(Model());

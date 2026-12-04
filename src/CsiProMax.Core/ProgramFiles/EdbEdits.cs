@@ -1880,6 +1880,38 @@ public sealed class EdbEdits
 
     const int TimeHistoryType = 2, FPairs = 161;
 
+    const int SpectrumType = 1, FSpectrumCode = 4, UserSpectrum = 1;
+
+    /// <summary>Response spectrum codes by the number the file stores, as ETABS 23.2 saved them (172, 173 of series 3).</summary>
+    static readonly Dictionary<string, int> SpectrumCodes = new(StringComparer.OrdinalIgnoreCase) { ["ASCE 7-10"] = 18, ["Eurocode 8 2004"] = 15 };
+
+    /// <summary>Adds a response spectrum function of a code, its settings copied from another response spectrum function
+    /// (Ahmed 2026-12-04: the writer keeps the definition, the program works the curve out). ETABS 23.2's own save of a
+    /// Eurocode 8 2004 function (173 of series 3) was the user function RS1's record with the code number set and no
+    /// points of its own. ASCE 7-10 takes Ss and S1 from the site's latitude and longitude, which the program looks up, so
+    /// an ASCE 7-10 function is copied only from another ASCE 7-10 function, whose site and values it keeps.</summary>
+    public void AddResponseSpectrumFunction(string name, string code, string like)
+    {
+        if (!SpectrumCodes.TryGetValue(code, out var number))
+            throw Refused($"the response spectrum code {code}: only {string.Join(", ", SpectrumCodes.Keys)} are known from the program's own files so far");
+        var functions = Model.Section(LoadsSection).Items![FunctionList].Items ?? throw NoTemplate("the function list");
+        if (functions.Any(f => f.Field("Name")?.Text == name)) throw Refused($"a second function named {name}");
+        var source = functions.FirstOrDefault(f => f.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no function {like}.");
+        if (!Is(source, "Function", 13) || source.Field("FuncType")!.Number != SpectrumType) throw Refused($"copying {like}, which is not a response spectrum function of format 13");
+        var from = source.Items![FSpectrumCode].Number;
+        if (number == SpectrumCodes["ASCE 7-10"] && from != number) throw Refused($"an ASCE 7-10 function from {like}: its Ss and S1 come from the site the program looks up, so copy another ASCE 7-10 function");
+        if (from != UserSpectrum && from != number) throw Refused($"a {code} function from {like}, which is of another code");
+        var function = Fresh(source);
+        SetText(function.Field("Name")!, name);
+        function.Items![FSpectrumCode].Number = number;
+        function.Field("NPoints")!.Number = 0;
+        function.Items[FPairs].Items = null;
+        functions.Add(function);
+        Changed();
+    }
+
+
+
     /// <summary>Adds a general pier section of a concrete material (164 of series 3: PS1 in 4000Psi) as ETABS 23.2 kept
     /// it: the material's place in the list (from 1; P0155's CORE1 names its fourth material, a concrete), the flag
     /// beside it, an empty wall designer with its one "None" part, empty section designer properties and fibre hinge,
