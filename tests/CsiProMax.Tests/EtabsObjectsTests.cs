@@ -150,7 +150,9 @@ $ AREA CURVE DATA
             Check(metres.Curves!.Single(c => c.Kind == "line").Points[2][1] == 7.5, "curve point in metres");
             Check(metres.UserMeshes![0].Points[4][0] == 6 && metres.ReferencePlanes![0].Z == 4.5 && metres.DimensionLines![1].X2 == 6 && metres.DevelopedElevations![0].Points[2][1] == 6, "the others in metres");
             var back = ModelUnits.Convert(metres, m.Units);
-            Check(E2kWriter.Write(back) == mm, "back to N-mm, the same file");
+            var again = E2kWriter.Write(back);
+            var diff = again.Split('\n').Zip(mm.Split('\n')).FirstOrDefault(p => p.First != p.Second);
+            Check(again == mm, $"back to N-mm, the same file: {diff.Second?.Trim()} became {diff.First?.Trim()}");
         });
 
         yield return ("etabs objects: links drawn, assigned, reversed, divided and deleted in the Engine, and to the .e2k", () =>
