@@ -37,7 +37,7 @@ public static partial class EdbModel
         new("LINE ASSIGNS", "LINEASSIGN", "line story", "Frame", "LineBay, Story, Kind2", "bay place in the list Kind2 names (1 column, 2 beam, 3 brace)"),
         new("LINE ASSIGNS", "LINEASSIGN", "SECTION", "Frame", "Section", "1-based place in the frame sections"),
         new("LINE ASSIGNS", "LINEASSIGN", "PROPMOD*", "FrameModifier", "field 10", "A As2 As3 J I22 I33 M W, those not 1"),
-        new("LINE ASSIGNS", "LINEASSIGN", "LENGTHOFFI LENGTHOFFJ", "Frame", "AutoOffset, the 8 bytes after it, OffsetJ", "written when AutoOffset is 0; the bytes and OffsetJ are ratios of Length"),
+        new("LINE ASSIGNS", "LINEASSIGN", "LENGTHOFFI LENGTHOFFJ", "Frame", "AutoOffset, the 8 bytes after it, OffsetJ; format 17: the 24 bytes after it", "written when AutoOffset is 0; the bytes and OffsetJ are ratios of Length; format 17 also RIGIDZONE, the third double, when not 0"),
         new("LINE ASSIGNS", "LINEASSIGN", "ANG", "Frame", "Angle", "degrees, written when not 0"),
         new("LINE ASSIGNS", "LINEASSIGN", "CARDINALPT", "Frame", "CardinalPoint", "written when not 10"),
         new("LINE ASSIGNS", "LINEASSIGN", "MAXSTASPC / MINNUMSTA", "Frame", "StationBySpacing, MaxStaSpacing, MinNumSta", "1 spacing, 0 number"),
@@ -57,7 +57,7 @@ public static partial class EdbModel
         new("SHELL OBJECT LOADS", "AREALOAD", "UNIFLOADSET", "Shell", "LoadSet (four bytes); format 26: the last byte of the Hinge record", "1-based place in the shell uniform load sets"),
         new("SHELL OBJECT LOADS", "AREALOAD", "TEMP", "ShellTemperatureLoad", "LoadPattern, T", "LC pattern, T"),
         new("SHELL OBJECT LOADS", "AREALOAD", "UNIFF", "ShellUniformLoad", "LoadPattern, Dir, Load", "Dir 6 GRAV"),
-        new("SHELL OBJECT LOADS", "AREALOAD", "NONUNIF", "ShellNonUniformLoad", "LoadPattern, A, B, C, D, Dir, Restriction", "Restriction 0 All"),
+        new("SHELL OBJECT LOADS", "AREALOAD", "NONUNIF", "ShellNonUniformLoad", "LoadPattern, A, B, C, D, Dir, Restriction", "Restriction 0 All, 1 Zero Negative"),
         new("DEVELOPED ELEVATIONS", "ELEVATION", "name PTCOORDS", "DevelopedElevation", "Name, fields 6 and 7", "x and y lists, written as singles"),
         new("PROJECT INFORMATION", "PROJECTINFO", "COMPANYNAME MODELNAME", "ProjectInformation", "Title1, Title2", "the same fields as TITLE1 and TITLE2"),
         new("LOG", "STARTCOMMENTS", "the lines", "section 11", "its first text", "one line each"),
@@ -67,12 +67,14 @@ public static partial class EdbModel
     /// <summary>Items of the program's text file this version does not read from the .edb yet, with why.</summary>
     public static readonly IReadOnlyList<string> Unread =
     [
-        "LINEASSIGN LENGTHOFFI/J in Frame format 17 (23.x): no file of that format has a user offset, so the place of OffsetJ is not proven",
+        "LINEASSIGN RIGIDZONE in Frame format 16 and older: only format 17 has shown a user rigid zone factor (tables-a)",
         "AREAASSIGN ADDRESTRAINT on floors and TRANSFORMSTIFFNESSFOROFFSETS: only one value of each seen in a way that ties it to no field",
         "LINEASSIGN COLSPLICEHEIGHT: only 0 seen, so the height field (the double after ColumnSplice) is not proven by a value",
         "line, area and point loads in directions other than those seen (local 1 2 3 and gravity)",
         "LOADCASE MAXMODES ... EIGENSHIFTFREQ EIGENCUTOFF EIGENTOL of an eigen case: the shift and cutoff are fields 4 and 5 of SolutionControl in an order no file proves (both 0 everywhere)",
         "SHELLPROP ONEWAYLOADDIST \"No\": only the \"Yes\" of a membrane slab is seen (field 5 of the shell property)",
+        "DIMLINE DEFAULTSYSTEM when a model has more than one grid system: written as the first, as every file seen has it; the field that picks another is not proven",
+        "DIMLINE lines of the dimension lines themselves (DimensionLine records): no export with one drawn yet",
     ];
 
     sealed partial class Writer
@@ -242,6 +244,15 @@ public static partial class EdbModel
                         var ratioI = BitConverter.ToDouble(Bytes([.. f.Items.GetRange(at + 1, 8)]));
                         words.AddRange(["LENGTHOFFI", N(ratioI * length), "LENGTHOFFJ", N(f.Field("OffsetJ")!.Double * length)]);
                     }
+                    else if (auto.Number == 0)
+                    {
+                        // Format 17 (23.x): the 29 bytes after AutoOffset are the I and J offsets as ratios of the length, the
+                        // rigid zone factor, then 5 bytes (B3 on Story2 of the tables-a capture: 310, 470 and 0.5 on 6000).
+                        var length = f.Field("Length")!.Double;
+                        double Ratio(int k) => BitConverter.ToDouble(Bytes([.. f.Items.GetRange(at + 1 + 8 * k, 8)]));
+                        words.AddRange(["LENGTHOFFI", N(Ratio(0) * length), "LENGTHOFFJ", N(Ratio(1) * length)]);
+                        if (Ratio(2) != 0) words.AddRange(["RIGIDZONE", N(Ratio(2))]);
+                    }
                     var angle = f.Field("Angle")!.Double;
                     if (angle != 0) words.AddRange(["ANG", N(angle)]);
                     var cardinal = f.Field("CardinalPoint")!.Number;
@@ -322,9 +333,13 @@ public static partial class EdbModel
                     if (Direction(l.Field("Dir")!.Number) is { } dir)
                         Line("AREALOAD", area, story, "TYPE", Q("NONUNIF"), "DIR", Q(dir), "LC", Q(Name(patterns, l.Field("LoadPattern")!.Number)),
                             "A", N(l.Field("A")!.Double), "B", N(l.Field("B")!.Double), "C", N(l.Field("C")!.Double), "D", N(l.Field("D")!.Double),
-                            "RESTRICTION", Q(l.Field("Restriction")!.Number == 0 ? "All" : "Restriction" + l.Field("Restriction")!.Number));
+                            "RESTRICTION", Q(Restriction(l.Field("Restriction")!.Number)));
             }
         }
+
+        /// <summary>A non-uniform load's restriction as the program's text file names it: 0 All, 1 Zero Negative (floor F1's
+        /// Live load in the tables-a capture, 2026-12-04). Any other value keeps its number until a file shows its name.</summary>
+        static string Restriction(long value) => value switch { 0 => "All", 1 => "Zero Negative", _ => "Restriction" + value };
 
         /// <summary>The shell uniform load set assigned to a shell, 1-based (0 none): four bytes after the wall hinge from
         /// format 28; in format 26 (19.x) the last byte of the record the layouts read as the shell's hinge, with the
@@ -347,6 +362,10 @@ public static partial class EdbModel
         /// <summary>Developed elevations (section 9), the project information (section 1) and the log (section 11).</summary>
         void Tail()
         {
+            // The dimension lines' grid system: the first one in every file seen (G1 in tables-a, the edit series and the
+            // analysis-options saves, 2026-12-04). Which field picks another is not proven, so it is the first system.
+            Heading("DIMENSION LINES");
+            if (Records(s1, 35).FirstOrDefault() is { } grid) Line("DIMLINE", "DEFAULTSYSTEM", grid.Field("Name")!.Text);
             Heading("DEVELOPED ELEVATIONS");
             foreach (var e in S9?.Items?.Where(v => v.Kind == Kind.List && v.Items is not null).SelectMany(v => v.Items!).Where(v => v.Class == "DevelopedElevation") ?? [])
             {

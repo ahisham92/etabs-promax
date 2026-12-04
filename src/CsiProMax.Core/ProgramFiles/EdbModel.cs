@@ -266,8 +266,26 @@ public static partial class EdbModel
             var timeDep = c.Field("TimeDepType")!.Number switch { 1 => "CEBFIP90", 2 => "CEBFIP2010", 3 => "ACI209R-92", 4 => "EUROCODE2-2004", 5 => "AS3600-2009", 6 => "GL2000", 7 => "NZS3101-2006", 8 => "USER", _ => null };
             if (timeDep is not null) Line("MATERIAL", name, "TIMEDEPCONCCODE", Q(timeDep));
             var hys = c.Field("HysType")!.Number;
+            // A user curve (type 0) has no strain at f'c, ultimate strain or final slope on that line: its points follow it
+            // as STRAIN STRESS POINTID lines (CUSER in the tables-a capture, 2026-12-04).
+            var user = c.Field("SSCurveType")!.Number is not (1 or 2);
             Line(["MATERIAL", name, "HYSTYPE", Q(Word(HysTypes, hys)), .. hys == 4 ? ["ENERGYDEGFACT", N(D(c.Field("Hysteresis")!, 4))] : Array.Empty<string>(), "SSTYPE", Q(c.Field("SSCurveType")!.Number switch { 1 => "Simple", 2 => "Mander", _ => "User" }),
-                "STRAINATFC", N(D(c, 6)), "STRAINATULTIMATE", N(D(c, 7)), "FINALSLOPE", N(D(c, 8)), .. Acceptance(c.Field("Acceptance")!)]);
+                .. user ? Array.Empty<string>() : ["STRAINATFC", N(D(c, 6)), "STRAINATULTIMATE", N(D(c, 7)), "FINALSLOPE", N(D(c, 8))], .. Acceptance(c.Field("Acceptance")!)]);
+            if (user) CurvePoints(name, m.Field("SSCurve2"));
+        }
+
+        /// <summary>A material's own stress-strain points, one line each. The point id is a letter from A, with a minus for
+        /// the compression side (-E, A, E in tables-a).</summary>
+        void CurvePoints(string name, Value? curve)
+        {
+            if (curve?.Items is null) return;
+            var strain = curve.Field("Strain")!.Items ?? []; var stress = curve.Field("Stress")!.Items ?? []; var ids = curve.Items[3].Items ?? [];
+            for (var i = 0; i < strain.Count && i < stress.Count; i++)
+            {
+                var id = i < ids.Count ? ids[i].Number : 0;
+                var letter = id == 0 ? null : (id < 0 ? "-" : "") + (char)('A' + Math.Abs(id) - 1);
+                Line(["MATERIAL", name, "STRAIN", N(strain[i].Double), "STRESS", N(stress[i].Double), .. letter is not null ? ["POINTID", Q(letter)] : Array.Empty<string>()]);
+            }
         }
 
         void Other(string name, Value m)
@@ -275,14 +293,7 @@ public static partial class EdbModel
             var o = m.Field("Other")!;
             Line("MATERIAL", name, "DESIGNTYPE", Q("OTHER"));
             Line(["MATERIAL", name, "HYSTYPE", Q("Elastic"), .. Acceptance(o.Field("Acceptance")!), "IGNORETENSIONACCEPTANCE", Q(o.Field("Acceptance")!.Items![6].Number != 0 ? "Yes" : "No")]);
-            var curve = m.Field("SSCurve2");
-            if (curve?.Items is null) return;
-            var strain = curve.Field("Strain")!.Items!; var stress = curve.Field("Stress")!.Items!; var ids = curve.Items[3].Items ?? [];
-            for (var i = 0; i < strain.Count; i++)
-            {
-                var id = i < ids.Count ? ids[i].Number : 0;
-                Line(["MATERIAL", name, "STRAIN", N(strain[i].Double), "STRESS", N(stress[i].Double), .. id > 0 ? ["POINTID", Q(((char)('A' + id - 1)).ToString())] : Array.Empty<string>()]);
-            }
+            CurvePoints(name, m.Field("SSCurve2"));
         }
 
         static string[] Acceptance(Value a) =>
