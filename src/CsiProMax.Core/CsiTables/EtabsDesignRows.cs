@@ -124,6 +124,7 @@ public static class EtabsDesignRows
         var t = new Dictionary<string, List<Dictionary<string, string>>>(StringComparer.OrdinalIgnoreCase);
         void Add(string table, Dictionary<string, string> row) { if (!t.TryGetValue(table, out var rows)) t[table] = rows = []; rows.Add(row); }
 
+        var pendingPolygon = new Dictionary<(string, string), Dictionary<string, string>>();
         foreach (var p in PreferenceTables)
         {
             var lines = Section(m, p.Heading).Where(w => w.Count > 0 && w[0] == p.Keyword).ToList();
@@ -144,6 +145,68 @@ public static class EtabsDesignRows
         foreach (var w in Section(m, "PIER/SPANDREL NAMES"))
             if (w.Count >= 2 && w[0] is "PIERNAME" or "SPANDRELNAME")
                 Add(w[0] == "PIERNAME" ? "Pier Label Definitions" : "Spandrel Label Definitions", new() { ["Name"] = E2kText.Unquote(w[1]) });
+
+        // ---- pier sections: PIERSECTION "CORE1" BASEMATERIAL "BR18" ----
+        foreach (var w in Section(m, "PIER SECTIONS"))
+            if (w.Count >= 2 && w[0] == "PIERSECTION" && Value([w], "BASEMATERIAL") is { } baseMaterial)
+                Add("Pier Section Definitions - General Pier", new() { ["Name"] = E2kText.Unquote(w[1]), ["Material"] = baseMaterial });
+
+        // ---- section designer shapes: a polygon a row per corner, its material and order on the first; a single bar a row,
+        // its area from the bar's REBARDEFINITION (P0155's pier section CORE1: 1 polygon, 65 bars) ----
+        var barArea = Section(m, "REBAR DEFINITIONS").Where(w => w.Count >= 4 && w[0] == "REBARDEFINITION")
+            .GroupBy(w => E2kText.Unquote(w[1])).ToDictionary(g => g.Key, g => Number(g, "AREA"));
+        var sdTypes = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var w in Section(m, "SECTION DESIGNER SECTIONS"))
+        {
+            if (w.Count < 3 || w[0] != "SDSECTION") continue;
+            var sd = E2kText.Unquote(w[1]);
+            if (w[2] == "TYPE") { if (SdTypes.TryGetValue(E2kText.Unquote(w[3]), out var st)) sdTypes[sd] = st; continue; }
+            if (w[2] != "SHAPE" || !sdTypes.TryGetValue(sd, out var sectionType) || w.Count < 4) continue;
+            var shape = "Shape" + w[3];
+            var rest = new List<string>(w.Skip(4));
+            var r = new Dictionary<string, string> { ["SectionType"] = sectionType, ["SectionName"] = sd, ["ShapeName"] = shape };
+            if (Value([rest], "SHAPETYPE") is "POLYGON")
+            {
+                if (Value([rest], "MATERIAL") is { } mat) r["Material"] = mat;
+                r["ZOrder"] = w[3];
+                pendingPolygon[(sd, shape)] = r;
+            }
+            else if (Number([rest], "POLYCORNER") is { } corner && Number([rest], "X") is { } x && Number([rest], "Y") is { } y)
+            {
+                var row = corner == "1" && pendingPolygon.Remove((sd, shape), out var first) ? first : new Dictionary<string, string> { ["SectionType"] = sectionType, ["SectionName"] = sd, ["ShapeName"] = shape };
+                row["X"] = x; row["Y"] = y;
+                Add("Section Designer Shapes - Concrete Polygon", row);
+            }
+            else if (Value([rest], "SHAPETYPE") is "REBAR" && Value([rest], "BARSIZE") is { } bar && Number([rest], "XC") is { } xc && Number([rest], "YC") is { } yc)
+            {
+                if (Value([rest], "MATERIAL") is { } mat) r["Material"] = mat;
+                r["XCenter"] = xc; r["YCenter"] = yc; r["RebarSize"] = bar; r["ZOrder"] = w[3];
+                if (barArea.GetValueOrDefault(bar) is { } area) r["Area"] = area;
+                Add("Section Designer Shapes - Reinforcing - Single Bar", r);
+            }
+        }
+
+        // ---- frame hinges of axial P, symmetric, force-displacement: HINGE "Default-P" BEHAVIOR "Deformation Controlled" DOF "P"
+        // TYPE "Force-Displacement", its points "B" 0 1 (displacement, force) and their mirror "-B" 0 -1, then IO LS CP. The
+        // table gives point A at 0 0 and the positive points (P0155's 4 hinges) ----
+        foreach (var g in Section(m, "FRAME HINGE PROPERTIES").Where(w => w.Count >= 3 && w[0] == "HINGE").GroupBy(w => E2kText.Unquote(w[1])))
+        {
+            var lines = g.ToList();
+            if (Value(lines, "DOF") != "P" || Value(lines, "TYPE") != "Force-Displacement" || Value(lines, "BEHAVIOR") != "Deformation Controlled") continue;
+            var points = new Dictionary<string, (double D, double F)>(StringComparer.Ordinal);
+            foreach (var w in lines)
+                if (w.Count == 5 && w[2].StartsWith('"') && E2kText.TryNumber(w[3], out var d) && E2kText.TryNumber(w[4], out var f)) points[E2kText.Unquote(w[2])] = (d, f);
+            var positive = new[] { "B", "C", "D", "E" };
+            if (!positive.All(points.ContainsKey) || positive.Any(k => !points.TryGetValue("-" + k, out var n) || n.D != -points[k].D || n.F != -points[k].F)) continue;
+            var a = new Dictionary<string, string> { ["Name"] = g.Key, ["IsSymmetric"] = "Yes", ["FDType"] = "Force-Displacement", ["Point"] = "A", ["Force"] = "0", ["Displ"] = "0",
+                // The .e2k writes no line for these; every one of P0155's hinges shows them so.
+                ["AddBC"] = "No", ["AddCD"] = "No", ["UseYldForce"] = "Yes", ["UseYldDispl"] = "Yes", ["BeyondE"] = "Drops to Zero", ["HysType"] = "Isotropic" };
+            foreach (var (word, key) in new[] { ("IO", "IOPos"), ("LS", "LSPos"), ("CP", "CPPos") })
+                if (Number(lines, word) is { } v) a[key] = v;
+            Add("Hinge Definitions - Axial P", a);
+            foreach (var k in positive)
+                Add("Hinge Definitions - Axial P", new() { ["Name"] = g.Key, ["Point"] = k, ["Force"] = E2kText.Number(points[k].F), ["Displ"] = E2kText.Number(points[k].D) });
+        }
 
         // ---- pier design overwrites, under the shear wall code: PIERDATA "W1" "FIRST" PIERTYPE "UNIFORM", then its bars ----
         if (Value(Section(m, "WALL DESIGN PREFERENCES").Where(w => w.Count > 0 && w[0] == "WALLPREFERENCE"), "CODE") is { } wallCode
@@ -299,6 +362,8 @@ public static class EtabsDesignRows
         ["Wall"] = "Shear Wall Design Load Combination Data",
         ["Slab"] = "Concrete Slab Design Load Combination Data",
     };
+
+    private static readonly Dictionary<string, string> SdTypes = new(StringComparer.OrdinalIgnoreCase) { ["PIER"] = "Pier" };
 
     // Words of the overwrite tables, each seen in the A36-Part4 and P0155 pairs.
     private static readonly Dictionary<string, string> PierTypes = new(StringComparer.OrdinalIgnoreCase) { ["UNIFORM"] = "Uniform Reinforcing Section" };

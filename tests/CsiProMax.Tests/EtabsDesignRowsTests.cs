@@ -180,6 +180,8 @@ static class EtabsDesignRowsTests
     {
         foreach (var k in new[] { "UniqueName", "StripName", "ComboName" })
             if (r.TryGetValue(k, out var v)) return v;
+        if (r.TryGetValue("SectionName", out var sd)) return sd + "|" + r.GetValueOrDefault("ShapeName", "") + "|" + r.GetValueOrDefault("X", "") + "|" + r.GetValueOrDefault("Y", "");
+        if (r.TryGetValue("Point", out var point)) return r.GetValueOrDefault("Name", "") + "|" + point;
         if (r.TryGetValue("Pier", out var pier)) return r.GetValueOrDefault("Story", "") + "|" + pier;
         if (r.TryGetValue("Name", out var name)) return name + "|" + r.GetValueOrDefault("Story", "");
         return "";
