@@ -311,14 +311,24 @@ static class EtabsTableRowsTests
             // Lines from tables-a.$et (pc-captures/etabs-tables-a), with the values its table dump holds.
             var m = E2kReader.Read(string.Join("\n",
                 "$ STORIES - IN SEQUENCE FROM TOP", "  STORY \"Story2\" HEIGHT 3", "  STORY \"Base\" ELEV 0",
+                "$ GRIDS", "  GRIDSYSTEM \"G1\"  TYPE \"CARTESIAN\"  BUBBLESIZE 1250 ", "  GRID \"G1\"  LABEL \"A\"  DIR \"X\"  COORD 0 VISIBLE \"Yes\"  BUBBLELOC \"End\"  ",
+                "  GRID \"G1\"  LABEL \"1\"  DIR \"Y\"  COORD 6000 VISIBLE \"Yes\"  BUBBLELOC \"Start\"  ",
+                "$ MATERIAL PROPERTIES", "  MATERIAL  \"4000Psi\"    TYPE \"Concrete\"    WEIGHTPERVOLUME 2.3563E-05",
+                "  MATERIAL  \"4000Psi\"  HYSTYPE \"Concrete\"  ENERGYDEGFACT 0 SSTYPE \"Mander\"  ",
                 "$ POINT COORDINATES", "  POINT \"1\" 0 0", "  POINT \"2\" 6 0", "  POINT \"3\" 6 6", "  POINT \"4\" 0 6",
                 "$ LINE CONNECTIVITIES", "  LINE  \"B2\"  BEAM  \"1\"  \"2\"  0",
                 "$ AREA CONNECTIVITIES", "  AREA \"F1\" FLOOR 4 \"1\" \"2\" \"3\" \"4\" 0 0 0 0",
                 "$ LINE ASSIGNS", "  LINEASSIGN  \"B2\"  \"Story2\"  SECTION \"BM300x500\"",
                 "$ AREA ASSIGNS", "  AREAASSIGN  \"F1\"  \"Story2\"  SECTION \"SLAB200\"  DIAPH  \"D1\"",
                 "$ LOAD PATTERNS", "  LOADPATTERN \"Dead\"  TYPE  \"Dead\"  SELFWEIGHT  1", "  LOADPATTERN \"EQEC8\"  TYPE  \"Seismic\"  SELFWEIGHT  0",
+                "$ FUNCTIONS", "  FUNCTION \"UnifRS\"  FUNCTYPE \"SPECTRUM\"  DAMPRATIO 0.05  SPECTYPE \"USER\"  ", "  FUNCTION \"UnifRS\"  TIMEVAL \"0  1  1  1\"  ",
+                "  FUNCTION \"UnifSS\"  FUNCTYPE \"STEADYSTATE\"  SSTYPE \"USER\"    FREQUNIT \"HZ\"  ", "  FUNCTION \"UnifSS\"  TIMEVAL \"0  1  1  1\"  ",
                 "$ FRAME OBJECT LOADS", "  LINELOAD  \"B2\"  \"Story2\"  TYPE \"TRAPF\"  DIR \"GRAV\"  LC \"Dead\"  FSTART 2.1  FEND 4.3  RDSTART 0.2  RDEND 0.8  ",
-                "$ SHELL OBJECT LOADS", "  AREALOAD  \"F1\"  \"Story2\"  TYPE \"NONUNIF\"  DIR \"GRAV\"  LC \"Live\"  A 0.3  B 0.4  C 0  D 1.1  RESTRICTION \"Zero Negative\"  ", ""));
+                "$ SHELL OBJECT LOADS", "  AREALOAD  \"F1\"  \"Story2\"  TYPE \"NONUNIF\"  DIR \"GRAV\"  LC \"Live\"  A 0.3  B 0.4  C 0  D 1.1  RESTRICTION \"Zero Negative\"  ",
+                "$ LOAD CASES", "  LOADCASE \"Modal\"  TYPE  \"Modal - Eigen\"  INITCOND  \"PRESET\"  ", "  LOADCASE \"Modal\"  MAXMODES  12 MINMODES  1 EIGENSHIFTFREQ  0 EIGENCUTOFF  0 EIGENTOL  1E-09 ",
+                "  LOADCASE \"SC-C\"  TYPE  \"Nonlinear Static Staged Construction\"  INITCOND  \"NONE\"  MASSSOURCE  \"Previous\"  ", "  LOADCASE \"SC-C\"  STAGE  \"Stage1\"  PROVIDEOUTPUT  \"Yes\"  ",
+                "  LOADCASE \"SC-C\"  STAGE  \"Stage1\"  OPERATION  \"Add Structure\"  OBJECTTYPE  \"Story\"  OBJECTNAME  \"Story2\"  AGE  1 ",
+                "  LOADCASE \"SC-C\"  RESULTSSAVEDSTAGED  \"EachStageEnd\"  ", "  LOADCASE \"SC-C\"  SOLUTIONSCHEME  \"Events Only\"  MAXTOTALSTEPS  210 MAXNULLSTEPS  55 MAXEVENTSPERSTEP  26 ", ""));
             var open = new Dictionary<string, List<Dictionary<string, string>>>(StringComparer.OrdinalIgnoreCase)
             {
                 ["Point Object Connectivity"] = [.. new[] { (0, 0), (6, 0), (6, 6), (0, 6) }.Select((p, i) => new Dictionary<string, string> { ["UniqueName"] = (i + 1).ToString(CultureInfo.InvariantCulture), ["X"] = p.Item1.ToString(CultureInfo.InvariantCulture), ["Y"] = p.Item2.ToString(CultureInfo.InvariantCulture), ["Z"] = "3" })],
@@ -332,6 +342,15 @@ static class EtabsTableRowsTests
             var area = t["Area Load Assignments - Non-uniform"].Single();
             Check(area["UniqueName"] == "1" && area["Dir"] == "Gravity" && area["A"] == "0.3" && area["B"] == "0.4" && area["C"] == "0" && area["D"] == "1.1" && area["Restriction"] == "Zero Negative Values", "the non-uniform floor load");
             Check(t["Load Pattern Definitions"].All(r => r["IsAuto"] == "No"), "the user's patterns, auto lateral ones too, are not auto loads");
+            var grids = t["Grid Definitions - Grid Lines"];
+            Check(grids.Count == 2 && grids[0]["LineType"] == "X (Cartesian)" && grids[0]["BubbleLoc"] == "End" && grids[1]["ID"] == "1" && grids[1]["Ordinate"] == "6000" && grids[1]["Visible"] == "Yes", "grid lines");
+            Check(t["Material Properties - Hysteresis Parameters - Concrete"].Single()["EnrgyDegFac"] == "0", "concrete hysteresis");
+            Check(t["Functions - Response Spectrum - User Defined"] is [var rs0, var rs1] && rs0["DampRatio"] == "0.05" && rs1["DampRatio"] == "" && rs1["Period"] == "1", "a user spectrum, its damping on the first row");
+            Check(t["Functions - Steady State - User Defined"].Count == 2 && t["Functions - Steady State - User Defined"][1]["Frequency"] == "1", "a user steady state function");
+            var eigen = t["Modal Case Definitions - Eigen"].Single();
+            Check(eigen["MaxModes"] == "12" && double.Parse(eigen["ConvTol"], CultureInfo.InvariantCulture) == 1e-9 && eigen["StiffType"] == "P-Delta" && eigen["AutoShift"] == "Yes", "the eigen modal case: " + string.Join(", ", eigen.Select(kv => kv.Key + "=" + kv.Value)));
+            var staged = t["Load Case Definitions - Nonlinear Staged Construction"][0];
+            Check(staged["ResultsType"] == "End Each Stage" && staged["SolScheme"] == "Events Only" && staged["MaxTotal"] == "210" && staged["MaxNull"] == "55" && staged["MaxEvents"] == "26", "a staged case saving each stage, events only");
         });
 
         yield return ("etabs table rows: every row matches ETABS 23.2's own table rows of the same model (CPM_ETABS_TABLES)", () =>

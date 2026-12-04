@@ -495,6 +495,9 @@ public static class EtabsTableRows
                     ["IOComp"] = Neg("IOCOMPRESSION"), ["LSComp"] = Neg("LSCOMPRESSION"), ["CPComp"] = Neg("CPCOMPRESSION") });
             }
             add("Material Properties - Damping Parameters", new() { ["Material"] = x.Name, ["ModalRatio"] = Val(d, "MODALRATIO", "0"), ["VisMass"] = "0", ["VisStiff"] = "0" });
+            // HYSTYPE "Concrete" ENERGYDEGFACT 0 (tables-a's 4000Psi and CUSER, 2026-12-04).
+            if (d.GetValueOrDefault("HYSTYPE") == "Concrete" && d.ContainsKey("ENERGYDEGFACT"))
+                add("Material Properties - Hysteresis Parameters - Concrete", new() { ["Material"] = x.Name, ["EnrgyDegFac"] = Val(d, "ENERGYDEGFACT") });
             if (x.Type == "Tendon" && d.GetValueOrDefault("SSTYPE") == "270ksi" && d.TryGetValue("HYSTYPE", out var hys))
                 add("Material Properties - Tendon Data", new() { ["Material"] = x.Name, ["Fy"] = Val(d, "FY"), ["Fu"] = Val(d, "FU"), ["SSCurveOpt"] = "270 ksi", ["SSHysType"] = hys, ["FinalSlope"] = Val(d, "FINALSLOPE") });
             if (x.Type == "Other" && d.TryGetValue("HYSTYPE", out var otherHys))
@@ -525,6 +528,19 @@ public static class EtabsTableRows
                 for (var i = 0; i + 1 < v.Length; i += 2)
                     if (E2kText.TryNumber(v[i], out var time) && E2kText.TryNumber(v[i + 1], out var val))
                         add("Functions - Time History - User Defined", new() { ["Name"] = name, ["Time"] = N(time), ["Value"] = N(val) });
+            }
+            else if (d.TryGetValue("TIMEVAL", out var pairs) && UserTable(d) is { } user)
+            {
+                // User spectrum, power spectral density and steady state functions (tables-a's UnifRS, UnifPSD and UnifSS,
+                // 2026-12-04): a row a point; a spectrum's damping ratio on its first row.
+                var v = pairs.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                for (var i = 0; i + 1 < v.Length; i += 2)
+                    if (E2kText.TryNumber(v[i], out var x) && E2kText.TryNumber(v[i + 1], out var val))
+                    {
+                        var r = new Dictionary<string, string> { ["Name"] = name, [user.X] = N(x), ["Value"] = N(val) };
+                        if (user.Table.Contains("Response Spectrum")) r["DampRatio"] = i == 0 ? Val(d, "DAMPRATIO") : "";
+                        add(user.Table, r);
+                    }
             }
             else if (d.GetValueOrDefault("FUNCTYPE") == "SPECTRUM" && d.GetValueOrDefault("SPECTYPE") == "ASCE710" && d.GetValueOrDefault("OPTION") == "USER")
                 // Fa and Fv are the program's from the site class (ASCE 7-10 tables 11.4-1 and 11.4-2), so not given.
@@ -606,6 +622,14 @@ public static class EtabsTableRows
             add("Grid Definitions - General", new() { ["Tower"] = "T1", ["Name"] = name, ["Type"] = "Cartesian", ["Ux"] = "0", ["Uy"] = "0", ["Rz"] = "0", ["StoryRange"] = user ? "User" : "Default",
                 ["TopStory"] = user ? d["TOPSTORY"] : "", ["BotStory"] = user ? d["BOTTOMSTORY"] : "", ["BubbleSize"] = Val(d, "BUBBLESIZE") });
         }
+        // Grid lines of a Cartesian system: GRID "G1" LABEL "A" DIR "X" COORD 0 VISIBLE "Yes" BUBBLELOC "End" (tables-a, 2026-12-04).
+        foreach (var g in m.Grids)
+        {
+            var d = Pairs(g.Extra, 0);
+            if (!d.Keys.All(k => k is "VISIBLE" or "BUBBLELOC") || g.Direction is not ("X" or "Y")) continue;
+            add("Grid Definitions - Grid Lines", new() { ["Name"] = g.System ?? m.GridSystem, ["LineType"] = g.Direction + " (Cartesian)", ["ID"] = g.Label, ["Ordinate"] = N(g.Coordinate),
+                ["Angle"] = "", ["X1"] = "", ["Y1"] = "", ["X2"] = "", ["Y2"] = "", ["BubbleLoc"] = d.GetValueOrDefault("BUBBLELOC", ""), ["Visible"] = d.GetValueOrDefault("VISIBLE", "") });
+        }
         foreach (var w in Raw(m, "PROJECT INFORMATION"))
             if (w[0] == "PROJECTINFO" && Pairs(w, 1) is var d && d.Keys.All(k => k is "COMPANYNAME" or "MODELNAME"))
                 add("Project Information", new() { ["ClientName"] = "", ["ProjectName"] = "", ["ProjectNum"] = "", ["CompanyName"] = d.GetValueOrDefault("COMPANYNAME", ""), ["CompanyLogo"] = "",
@@ -655,6 +679,14 @@ public static class EtabsTableRows
                     add("Load Case Definitions - Damping - Modal", r);
                 }
             }
+            else if (type == "Modal - Eigen" && words.IsSubsetOf(["TYPE", "INITCOND", "MAXMODES", "MINMODES", "EIGENSHIFTFREQ", "EIGENCUTOFF", "EIGENTOL"]) && Token(c.Lines, "INITCOND") == "PRESET")
+            {
+                // LOADCASE "Modal" MAXMODES 12 MINMODES 1 EIGENSHIFTFREQ 0 EIGENCUTOFF 0 EIGENTOL 1E-09 (tables-a, ao-1, ao-2, 2026-12-04).
+                string Num(string k) => Token(c.Lines, k) is { } v && E2kText.TryNumber(v, out var x) ? N(x) : "";
+                add("Modal Case Definitions - Eigen", Row(c.Name, ("Group", "None"), ("StiffType", "P-Delta"), ("NonlinCase", ""), ("LoadType", ""), ("LoadName", ""), ("TargetRatio", ""), ("StatCorr", ""),
+                    ("MaxModes", Num("MAXMODES")), ("MinModes", Num("MINMODES")), ("FreqShift", Num("EIGENSHIFTFREQ")), ("CutoffFreq", Num("EIGENCUTOFF")), ("ConvTol", Num("EIGENTOL")),
+                    ("AutoShift", "Yes"), ("DesignType", "Program Determined"), ("UserDesType", ""), ("Notes", "")));
+            }
             else if (type == "Modal - Ritz" && words.IsSubsetOf(["TYPE", "INITCOND", "ACCEL", "MAXMODES", "MINMODES"]) && Token(c.Lines, "INITCOND") == "PRESET")
             {
                 // A modal case from the preset P-delta stiffness (INITCOND "PRESET"), as both models' are.
@@ -674,7 +706,7 @@ public static class EtabsTableRows
             }
             else if (type == "Nonlinear Static Staged Construction" && words.IsSubsetOf(["TYPE", "INITCOND", "MASSSOURCE", "STAGE", "DURATION", "PROVIDEOUTPUT", "USERCOMMENT", "OPERATION", "OBJECTTYPE", "OBJECTNAME", "AGE",
                          "LOADTYPE", "LOADNAME", "SF", "RESULTSSAVEDSTAGED", "SOLUTIONSCHEME", "MAXTOTALSTEPS", "MAXNULLSTEPS", "MAXEVENTSPERSTEP"])
-                     && Token(c.Lines, "INITCOND") == "NONE" && Token(c.Lines, "RESULTSSAVEDSTAGED") == "FinalStageEnd" && Token(c.Lines, "SOLUTIONSCHEME") == "Iterative Events")
+                     && Token(c.Lines, "INITCOND") == "NONE" && StagedResults(Token(c.Lines, "RESULTSSAVEDSTAGED")) is { } results && StagedScheme(Token(c.Lines, "SOLUTIONSCHEME")) is { } scheme)
             {
                 var stages = c.Lines.Where(l => l.Count >= 2 && l[0].Equals("STAGE", StringComparison.OrdinalIgnoreCase)).Select(l => E2kText.Unquote(l[1])).Distinct().ToList();
                 var first = true;
@@ -705,8 +737,8 @@ public static class EtabsTableRows
                         }
                         if (first)
                         {
-                            r["MassSource"] = Token(c.Lines, "MASSSOURCE") ?? ""; r["InitialCond"] = "Unstressed"; r["GeoNonlin"] = "None"; r["ResultsType"] = "End Final Stage";
-                            r["SolScheme"] = "Iterative Events"; r["MaxTotal"] = Token(c.Lines, "MAXTOTALSTEPS") ?? ""; r["MaxNull"] = Token(c.Lines, "MAXNULLSTEPS") ?? ""; r["EventTol"] = "0.01";
+                            r["MassSource"] = Token(c.Lines, "MASSSOURCE") ?? ""; r["InitialCond"] = "Unstressed"; r["GeoNonlin"] = "None"; r["ResultsType"] = results;
+                            r["SolScheme"] = scheme; r["MaxTotal"] = Token(c.Lines, "MAXTOTALSTEPS") ?? ""; r["MaxNull"] = Token(c.Lines, "MAXNULLSTEPS") ?? ""; r["EventTol"] = "0.01";
                             r["MaxEvents"] = Token(c.Lines, "MAXEVENTSPERSTEP") ?? ""; r["MaxCSIters"] = "10"; r["MaxNRIters"] = "40"; r["IterTol"] = "0.0001"; r["MatTimeDep"] = "No"; r["DesignType"] = "Program Determined";
                         }
                         newStage = first = false;
@@ -942,6 +974,21 @@ public static class EtabsTableRows
         names.Open?.FirstOrDefault(kv => kv.Key.Equals(table, StringComparison.OrdinalIgnoreCase)).Value?.Exists(r => r.GetValueOrDefault("UniqueName") == unique) == true;
 
     // The .e2k's load direction as ETABS's tables name it.
+    /// <summary>The table and its abscissa field of a user function of a kind other than a time history, when the
+    /// function's line holds only the words seen for it (tables-a, 2026-12-04).</summary>
+    private static (string Table, string X)? UserTable(Dictionary<string, string> d) => d.GetValueOrDefault("FUNCTYPE") switch
+    {
+        "SPECTRUM" when d.GetValueOrDefault("SPECTYPE") == "USER" && d.Keys.All(k => k is "FUNCTYPE" or "SPECTYPE" or "DAMPRATIO" or "TIMEVAL") => ("Functions - Response Spectrum - User Defined", "Period"),
+        "POWERSPECDENSITY" when d.GetValueOrDefault("PSDTYPE") == "USER" && d.GetValueOrDefault("FREQUNIT") == "HZ" && d.Keys.All(k => k is "FUNCTYPE" or "PSDTYPE" or "FREQUNIT" or "TIMEVAL") => ("Functions - Power Spectral Density - User Defined", "Frequency"),
+        "STEADYSTATE" when d.GetValueOrDefault("SSTYPE") == "USER" && d.GetValueOrDefault("FREQUNIT") == "HZ" && d.Keys.All(k => k is "FUNCTYPE" or "SSTYPE" or "FREQUNIT" or "TIMEVAL") => ("Functions - Steady State - User Defined", "Frequency"),
+        _ => null,
+    };
+
+    /// <summary>A staged case's results saved and solution scheme in its table's words (tables-a-SC-A/B/C, 2026-12-04);
+    /// null for one no capture has shown.</summary>
+    private static string? StagedResults(string? word) => word switch { "FinalStageEnd" => "End Final Stage", "EachStageEnd" => "End Each Stage", "StartAndEndEachStage" => "Start and End Each Stage", _ => null };
+    private static string? StagedScheme(string? word) => word switch { "Iterative Events" => "Iterative Events", "Events Only" => "Events Only", _ => null };
+
     private static string? Direction(string? dir) => dir?.ToUpperInvariant() switch
     {
         "GRAV" => "Gravity", "X" => "X", "Y" => "Y", "Z" => "Z", "1" => "Local-1", "2" => "Local-2", "3" => "Local-3",
