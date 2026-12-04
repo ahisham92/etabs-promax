@@ -24,8 +24,10 @@ namespace CsiProMax.Assistant.Tools;
 ///    edit_table: Ahmed 2026-11-25 "Ask me before each save"). Then the tables are read back: each added row must be
 ///    there and each removed row gone, or the answer says what did not go in.
 ///
-/// ETABS first (its API exports its text file). SAP2000 and SAFE have no text export through their API, so the tools
-/// say so there until their tables are read the same way.
+/// The same in ETABS, SAP2000 and SAFE (Ahmed 2026-12-04: "anything I ask for etabs should be for sap and safe as
+/// well"): ETABS exports its .e2k through its API; SAP2000's and SAFE's importable tables are read as their .s2k and
+/// .f2k. SAP2000 26 empties its load patterns on a refused import of "Load Pattern Definitions", so a change that
+/// needs that table is refused there before anything is saved or written (MeshedDelta.NeverWritten).
 /// </summary>
 public static class LiveBridge
 {
@@ -41,7 +43,6 @@ public static class LiveBridge
     /// name the program already has a tool of its own for (<paramref name="taken"/>).</summary>
     public static IReadOnlyList<Tool> For(CsiProgram program, IEnumerable<Tool> engine, ICollection<string> taken)
     {
-        if (program.Key != CsiProgram.Etabs.Key) return [];
         return engine.Where(t => !EngineOnly.Contains(t.Name) && !taken.Contains(t.Name)).DistinctBy(t => t.Name).Select(Wrap).ToList();
     }
 
@@ -71,24 +72,20 @@ public static class LiveBridge
     /// <summary>The program and its text file: what the open model is read from and written to.</summary>
     internal static JsonNode Run(Tool engine, JsonElement a, ICsiLink live)
     {
-        if (live.Program.Key != CsiProgram.Etabs.Key)
-            throw new ToolInputException($"{engine.Name} works on the Engine's model and, through CSI ProMax's link, on ETABS's; {live.Program.Name}'s API has no text export yet, so use its own tools or edit_table here."); // ETABS itself
         var folder = Path.Combine(Path.GetTempPath(), "CsiProMax", "live " + DateTime.Now.ToString("yyyyMMdd-HHmmss-fff"));
         Directory.CreateDirectory(folder);
         try
         {
-            var exported = Path.Combine(folder, "open model.e2k");
-            if (MeshedDelta.ExportText(live, exported) is null) throw new EtabsException($"{live.Program.Name} did not export the open model as text.");
-            var model = E2k.E2kReader.ReadFile(exported);
-            model.Target = live.Program.Key;
+            var extension = Extension(live.Program);
+            var model = ReadModel(live.Program, OpenText(live, Path.Combine(folder, "open model" + extension)));
             var own = new OfflineEtabs(model, "");
             if (engine.Ask == Ask.Never) return engine.Run(a, own);
 
-            var before = Path.Combine(folder, "b.e2k");
-            E2k.E2kWriter.WriteFile(own.ForSave, before);
+            var before = Path.Combine(folder, "b" + extension);
+            File.WriteAllText(before, Text(own.ForSave));
             var answer = engine.Run(a, own);
-            var after = Path.Combine(folder, "e.e2k");
-            E2k.E2kWriter.WriteFile(own.ForSave, after);
+            var after = Path.Combine(folder, "e" + extension);
+            File.WriteAllText(after, Text(own.ForSave));
             if (MeshedDelta.Normal(File.ReadAllText(before)) == MeshedDelta.Normal(File.ReadAllText(after)))
                 return With(answer, "nothing changed in the model, so nothing went into the program");
 
@@ -98,6 +95,7 @@ public static class LiveBridge
             if (patch.Keys.FirstOrDefault(k => MeshedDelta.NeverWritten(live.Program, k)) is { } never)
                 throw new EtabsException($"The change needs the table '{never}', which {live.Program.Name} cannot take back safely. Nothing was changed.");
 
+            // The model is saved first (the engineer said yes to that save), so a refused change is undone by opening it.
             live.Save();
             var present = Read(live, patch.Keys);
             var merged = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -125,6 +123,42 @@ public static class LiveBridge
             try { Directory.Delete(folder, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
     }
+
+    /// <summary>The program's own text file: .e2k for ETABS, .s2k for SAP2000, .f2k for SAFE.</summary>
+    internal static string Extension(CsiProgram program) => program.Key switch { "sap2000" => ".s2k", "safe" => ".f2k", _ => ".e2k" };
+
+    /// <summary>The open model as the program's text file. ETABS exports its .e2k through its API; SAP2000 and SAFE
+    /// have no text export there, so their importable tables are read and written as their text file (SapTablesText,
+    /// as the Engine opens a real SAP2000 model).</summary>
+    private static string OpenText(ICsiLink live, string file)
+    {
+        if (live.Program.Key == CsiProgram.Etabs.Key)
+            return MeshedDelta.ExportText(live, file) ?? throw new EtabsException($"{live.Program.Name} did not export the open model as text.");
+        var text = Sap2000.SapTablesText.Read(live);
+        File.WriteAllText(file, text);
+        return text;
+    }
+
+    /// <summary>CSI ProMax's model of a program's text file.</summary>
+    internal static StructuralModel ReadModel(CsiProgram program, string text)
+    {
+        var model = program.Key switch
+        {
+            "sap2000" => S2k.S2kReader.Read(text).Model,
+            "safe" => F2k.F2kReader.Read(text).Model,
+            _ => E2k.E2kReader.Read(text),
+        };
+        model.Target = program.Key;
+        return model;
+    }
+
+    /// <summary>CSI ProMax's text file of the model, for the program it is for (the same writers as the Engine's run).</summary>
+    internal static string Text(StructuralModel m) => m.Target switch
+    {
+        "sap2000" => S2k.S2kWriter.Write(m, "model.s2k").Text,
+        "safe" => F2k.F2kWriter.Write(m).Text,
+        _ => E2k.E2kWriter.Write(m),
+    };
 
     /// <summary>A hidden window of the program reads CSI ProMax's text file before and after the change.</summary>
     private static (Dictionary<string, string> Before, Dictionary<string, string> After) Translate(CsiProgram program, string folder, string before, string after)

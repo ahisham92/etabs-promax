@@ -1306,7 +1306,22 @@ static class TesterBugTests
             Check(!bridged.Any(t => taken.Contains(t.Name)), "a bridged tool takes the place of ETABS's own tool of that name");
             Check(LiveBridge.Saves("define_load_case") && !LiveBridge.Saves("model_definitions"), "a change is not asked as a save, or a read is");
             Check(CsiProMax.Tools.OutputPaths.AlwaysAskReason("define_load_case", new Dictionary<string, System.Text.Json.JsonElement>()) is { } why && why.Contains("If you say no", StringComparison.Ordinal), "a bridged change does not ask before it saves");
-            Equal(0, LiveBridge.For(CsiProgram.Sap2000, LiveBridge.Engine, new HashSet<string>()).Count, "SAP2000 has no text export through its API yet, so nothing is bridged there");
+            // SAP2000 and SAFE as well (Ahmed 2026-12-04: "anything I ask for etabs should be for sap and safe as well").
+            foreach (var program in new[] { CsiProgram.Sap2000, CsiProgram.Safe })
+            {
+                var own = new HashSet<string>(ProgramTools.Chat(program).Select(t => t.Name), StringComparer.Ordinal);
+                var theirs = LiveBridge.For(program, LiveBridge.Engine, own);
+                Check(theirs.Any(t => t.Name == "define_load_case") && !theirs.Any(t => own.Contains(t.Name)), $"{program.Name}: the Engine's tools are not given, or take the place of its own");
+            }
+            foreach (var (program, ext) in new[] { (CsiProgram.Etabs, ".e2k"), (CsiProgram.Sap2000, ".s2k"), (CsiProgram.Safe, ".f2k") })
+            {
+                Equal(ext, LiveBridge.Extension(program), program.Name + "'s text file");
+                var m = CsiProMax.Model.ModelEdit.New("Bridge");
+                m.Target = program.Key;
+                var back = LiveBridge.ReadModel(program, LiveBridge.Text(m));
+                Equal(program.Key, back.Target, program.Name + ": the model read back is not for the program");
+                Equal(LiveBridge.Text(back), LiveBridge.Text(LiveBridge.ReadModel(program, LiveBridge.Text(back))), program.Name + ": CSI ProMax's text of the model is not steady through a read, so a change would carry more than the tool did");
+            }
             var defs = bridged.First(t => t.Name == "model_definitions");
             Check(defs.Run(System.Text.Json.JsonDocument.Parse("{}").RootElement, new OfflineEtabs()) is not null, "in the Engine the bridged tool does not run as the Engine's own");
         });
