@@ -298,15 +298,36 @@ public static partial class EdbModel
 
         string Material(long oneBased) => oneBased > 0 && oneBased <= materials.Count ? materials[(int)oneBased - 1] : "";
 
+        /// <summary>Frame sections: a section from a property file is written by its name in the file, with the file's name
+        /// when it is not the one of the section before; an auto select list by its kind; the others by their shape and
+        /// sizes. Field 6 is the material (1-based); the shape's words take Steel or Concrete from its type.</summary>
         void FrameSections()
         {
             Heading("FRAME SECTIONS");
             var all = Records(s2, 2);
+            string? file = null;
             foreach (var f in all)
             {
                 var name = Q(f.Field("Name")!.Text);
-                var words = new List<string> { "FRAMESECTION", name, "MATERIAL", Q(Material(I(f, 6))), "SHAPE", Q(ShapeName(f)) };
-                words.AddRange(ShapeSizes(f));
+                var shape = f.Field("Shape")!.Number;
+                if (shape == 12)
+                {
+                    Line("FRAMESECTION", name, "SHAPE", Q("Auto Select"), "AUTOSELECTDESIGNTYPE", Q(MaterialType(I(f, 6)) == 2 ? "Concrete" : "Steel"));
+                    continue;
+                }
+                var words = new List<string> { "FRAMESECTION", name, "MATERIAL", Q(Material(I(f, 6))) };
+                if (Text(f.Field("FileSection")) is { } fromFile)
+                {
+                    words.AddRange(["SHAPE", Q(fromFile)]);
+                    var library = Path.GetFileNameWithoutExtension((Text(f.Field("LibraryFile")) ?? "").Replace('\\', '/'));
+                    if (library.Length > 0 && library != file) words.AddRange(["FILE", Q(library)]);
+                    file = library;
+                }
+                else
+                {
+                    words.AddRange(["SHAPE", Q(ShapeName(f, MaterialType(I(f, 6))))]);
+                    words.AddRange(ShapeSizes(f));
+                }
                 if (f.Field("TimeDependent") is { Items: not null } td && td.Items[0].Number == 1) words.AddRange(["NOTIONALUSERVALUE", N(td.Items[1].Double)]);
                 Line([.. words]);
             }
@@ -318,15 +339,26 @@ public static partial class EdbModel
                     if (mods[i].Double != 1) words.AddRange([FrameModifiers[i], N(mods[i].Double)]);
                 if (words.Count > 0) Line(["FRAMESECTION", Q(f.Field("Name")!.Text), .. words]);
             }
+            Heading("AUTO SELECT SECTION LISTS");
+            foreach (var f in all.Where(f => f.Field("Shape")!.Number == 12))
+            {
+                var members = f.Field("AutoSelectList")!.Items ?? [];
+                for (var i = 0; i < members.Count; i += 8)
+                    Line(["AUTOSECTION", Q(f.Field("Name")!.Text), .. members.Skip(i).Take(8).Select(m => Q(Name(frameSections, m.Number)))]);
+            }
         }
 
-        static string ShapeName(Value f)
+        /// <summary>The type of a material by its 1-based place (1 steel, 2 concrete, ...), 0 when there is none.</summary>
+        long MaterialType(long oneBased) => oneBased > 0 && oneBased <= materials.Count ? Records(s2, 0)[(int)oneBased - 1].Field("Type")!.Number : 0;
+
+        static string ShapeName(Value f, long materialType)
         {
-            var concrete = true;
+            var steel = materialType != 2;
             return f.Field("Shape")!.Number switch
             {
-                8 => concrete ? "Concrete Rectangular" : "Steel Rectangular",
-                9 => "Concrete Circle",
+                1 => steel ? "Steel I/Wide Flange" : "Concrete I",
+                8 => steel ? "Steel Rectangular" : "Concrete Rectangular",
+                9 => steel ? "Steel Circle" : "Concrete Circle",
                 var s => "Shape" + s,
             };
         }
@@ -336,6 +368,9 @@ public static partial class EdbModel
             var t3 = f.Field("T3")!.Double; var t2 = f.Field("T2")!.Double;
             return f.Field("Shape")!.Number switch
             {
+                // I: depth, top width, top flange, web; the bottom flange (fields 17 and 18) only when it differs.
+                1 when D(f, 17) == t2 && D(f, 18) == D(f, 14) => ["D", N(t3), "B", N(t2), "TF", N(D(f, 14)), "TW", N(D(f, 15))],
+                1 => ["D", N(t3), "B", N(t2), "TF", N(D(f, 14)), "TW", N(D(f, 15)), "BB", N(D(f, 17)), "TFB", N(D(f, 18))],
                 8 => ["D", N(t3), "B", N(t2)],
                 9 => ["D", N(t3)],
                 _ => ["D", N(t3), "B", N(t2)],
