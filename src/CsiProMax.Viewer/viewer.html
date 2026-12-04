@@ -732,7 +732,7 @@ function engineVersions(st, name) {
   const list = ((st.installs || {})[program]) || [], at = (st.install || {})[program], mv = String(st.model_version || "").split(".").map(Number);
   if (list.length < 2) return "";
   const older = v => { const n = String(v || "").split(".").map(Number); return mv[0] > 0 && n[0] > 0 && (n[0] < mv[0] || (n[0] === mv[0] && (n[1] || 0) < (mv[1] || 0))); };
-  return `<fieldset><legend>${esc(name)} version</legend>` + list.map(i => `<label class="kv" style="display:block"><input type="radio" name="rV" value="${esc(i.folder)}" ${i.folder === at ? "checked" : ""}> ${esc(i.label)}${older(i.version) ? ` <span class="kv" style="opacity:.75">(older than the model's ${esc(st.model_version)}: it reads the model's text file and names anything it does not have)</span>` : ""}</label>`).join("") + `</fieldset>`;
+  return `<fieldset><legend>${esc(name)} version</legend>` + list.map(i => `<label class="kv" style="display:block"><input type="radio" name="rV" value="${esc(i.folder)}" ${i.folder === at ? "checked" : ""}> ${esc(i.label)}${older(i.version) ? ` <span class="kv" style="opacity:.75">(older than the model's ${esc(st.model_version)}: before it runs, anything of the model it does not keep is listed and you are asked)</span>` : ""}</label>`).join("") + `</fieldset>`;
 }
 async function engineRun(mode) {
   // Analyze > Run Analysis (F5), Run Analysis and Design, Design > Start Design/Check: one form, as the programs ask
@@ -779,6 +779,17 @@ async function engineRun(mode) {
   const all = v => d.querySelectorAll("[data-kind]").forEach(x => { x.checked = v; });
   const ba = d.querySelector("#rAll"), bn = d.querySelector("#rNone"); if (ba) ba.onclick = () => all(true); if (bn) bn.onclick = () => all(false);
   sync();
+}
+// A question the run puts and waits on (Ahmed 2026-12-04, no silent loss: an older version of the program than the
+// model's lists what it did not keep, and the run goes on only if the engineer says so).
+let engineAsking_ = null;
+function engineAskShow(st) {
+  const a = st && st.ask;
+  if (!a) { if (engineAsking_ && engineAsking_.isConnected) engineAsking_.remove(); engineAsking_ = null; return; }
+  if (engineAsking_ && engineAsking_.isConnected) return;
+  const items = a.items || [];
+  engineAsking_ = dialog("Before the run", `<p style="max-width:560px">${esc(a.question)}</p>` + (items.length ? `<div class="pgwrap" style="max-height:320px;overflow:auto;font-size:12px"><ol style="margin:0;padding-left:22px">${items.map(i => `<li>${esc(i)}</li>`).join("")}</ol></div>${a.count > items.length ? `<p class="kv">and ${a.count - items.length} more, listed in the Run messages.</p>` : ""}` : ""),
+    [[a.go || "Run anyway", () => { enginePost({answer: "go"}).catch(() => {}); }], ["Do not run", () => { enginePost({answer: "stop"}).catch(() => {}); }]], {width: 620});
 }
 async function engineStart(ask) {
   let j; try { j = await enginePost(ask); } catch (e) { return hmSay("The Engine could not be reached: " + e.message, true); }
@@ -844,7 +855,7 @@ async function engineMonitor(ask, what, prog) {
   for (;;) {
     await new Promise(r => setTimeout(r, 1000));
     let st; try { st = await enginePost({take: true}); } catch (e) { continue; }
-    last = st; paint();
+    last = st; paint(); engineAskShow(st);
     // A large model's first results (stories, modes, base reactions, design) go on the model while the rest are read.
     if (st.first_pack && !st.done && !st.model_changed) {
       engine.res = st.first_pack; engine.from = st.pack_file || "the run"; load(engine.base || P, true); buildTree();
@@ -8217,6 +8228,7 @@ async function etnMonitor(ask, what, prog) {
     for (;;) {
       await new Promise(r => setTimeout(r, 1000));
       let st; try { st = await enginePost({take: true}); } catch (e) { continue; }
+      engineAskShow(st);
       run.st = st; if (!st.done) { st.running = true; etnRunWindow(run); continue; }
       st.running = false; run.finished = Date.now(); etn.last = run;
       const mon = st.monitor || {};

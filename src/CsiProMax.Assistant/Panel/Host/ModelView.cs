@@ -54,6 +54,9 @@ internal static class ModelView
         }
         // The Run Monitor's and the Run Report's buttons.
         else if (Flag("cancel")) answer = await Task.Run(EngineRun.Cancel).ConfigureAwait(false);
+        // The Run Monitor's answer to a question the run put ({"answer":"go"} or "stop").
+        else if (root.ValueKind == System.Text.Json.JsonValueKind.Object && root.TryGetProperty("answer", out var said) && said.ValueKind == System.Text.Json.JsonValueKind.String)
+            answer = EngineRun.Answer(said.GetString() == "go");
         else if (Flag("show_program")) answer = await Task.Run(EngineRun.ShowProgram).ConfigureAwait(false);
         else if (Flag("open_in_program")) answer = await Task.Run(() => EngineRun.OpenInProgram()).ConfigureAwait(false);
         else if (Flag("open_folder")) answer = EngineRun.OpenFolder();

@@ -70,6 +70,10 @@ public static class EngineRun
     private static OfflineEtabs? _analysedModel;
     private static int _analysedRevision = -1;
     private static string _analysedFile = "", _analysedProgram = "";
+
+    // The question the run is waiting on (an older version that would leave part of the model out), and its answer.
+    private static JsonObject? _ask;
+    private static bool? _answer;
     private static int _starts;
     /// <summary>Whether the last job's program was seen to end (its process gone), so its licence is free.</summary>
     private static bool _closed, _keptOpen;
@@ -152,7 +156,7 @@ public static class EngineRun
             if (!current)
                 try { file = model.WriteForRun(Path.Combine(folder, RunName(model) + ".e2k")); }
                 catch (EtabsException ex) { return new JsonObject { ["ok"] = false, ["error"] = ex.Message }; }
-            Lines.Clear(); _error = ""; _pack = null; _first = null; _lost = null; _probe = null; _done = false; _running = true; _closed = false; _keptOpen = false; _cancel = false; _window = null; _seenNotices = 0;
+            Lines.Clear(); _ask = null; _answer = null; _error = ""; _pack = null; _first = null; _lost = null; _probe = null; _done = false; _running = true; _closed = false; _keptOpen = false; _cancel = false; _window = null; _seenNotices = 0;
             _mon = new RunMonitor(program) { CaseCount = CasesOf(model), SourceFile = model.Path };
             // The model as the instability check reads it, taken here on the window's thread; checked in the background.
             AnalysisModel? check = null;
@@ -349,6 +353,30 @@ public static class EngineRun
             mon.End("start", "done", $"{program.Name} opened {Path.GetFileName(mon.ModelFile)}");
             if (Cancelled()) return;
             ctx.Link = window.Link;
+            // An older version than the model's: what it did not keep is listed and the engineer is asked before it runs
+            // (Ahmed 2026-12-04: no silent loss). Nothing lost, and checked: the run goes on.
+            if (mustAnalyse && meshed is null && CsiInstalls.Chosen(program) is { } olderOne && Older(olderOne, _model!.Model.ProgramVersion) is not null)
+            {
+                Say($"Checking what {olderOne.Label} kept of the model");
+                Notices(mon, window);
+                var (items, checkedAll) = KeptByOlder(window, file, Path.Combine(folder, "version check" + Path.GetExtension(file)));
+                if (checkedAll && items.Count == 0) lock (Gate) Lines.Add($"{olderOne.Label} kept every line of the model's text file, so nothing is lost by running in it.");
+                else
+                {
+                    var question = items.Count == 0
+                        ? $"{olderOne.Label} is older than the model ({_model!.Model.ProgramVersion}), and what it kept could not be checked line by line. Run in it anyway?"
+                        : $"{olderOne.Label} is older than the model ({_model!.Model.ProgramVersion}) and did not keep {items.Count} item{(items.Count == 1 ? "" : "s")} of it{(checkedAll ? "" : " (its import messages; the rest could not be checked line by line)")}. Run in it anyway, without them?";
+                    lock (Gate) Lines.Add(question);
+                    foreach (var item in items.Take(50)) lock (Gate) Lines.Add("  not kept: " + item);
+                    if (!AskFirst(mon, question, items, $"Run in {olderOne.Label} anyway"))
+                    {
+                        lock (Gate) _cancel = true;
+                        Fail($"Not run: {olderOne.Label} would leave out what is listed above. Pick a newer version in the Run form to keep the whole model.");
+                        return;
+                    }
+                    lock (Gate) Lines.Add($"Run in {olderOne.Label} as you chose, without what is listed above.");
+                }
+            }
             if (!mustAnalyse && !Locked(window.Link))
             {
                 // The saved analysis did not come back with the file: it is run again rather than designing without one.
@@ -1138,6 +1166,65 @@ public static class EngineRun
     /// <summary>The file beside the run copy that says which model the mesh saved in the copy was built for.</summary>
     internal static string MeshStampFile(string folder, string copyName) => Path.Combine(folder, copyName + ".cpm-mesh");
 
+    /// <summary>
+    /// What the older version did not keep of the model it opened from <paramref name="textFile"/>: the errors of its import
+    /// boxes, and, where its API exports the model as text (ETABS), every line and setting the Engine's file has and its
+    /// export does not (VersionLoss). Checked: whether the line-by-line comparison was made.
+    /// </summary>
+    private static (List<string> Items, bool Checked) KeptByOlder(IScratchWindow window, string textFile, string exportTo)
+    {
+        var items = new List<string>();
+        if (window is ScratchProgram sp)
+            foreach (var n in sp.Answered().Where(n => n.Contains("errors:", StringComparison.OrdinalIgnoreCase) || n.StartsWith("Log", StringComparison.OrdinalIgnoreCase)))
+                items.Add("import message: " + n);
+        string? theirs = null;
+        try { theirs = File.Exists(textFile) ? MeshedDelta.ExportText(window.Link, exportTo) : null; }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { lock (Gate) Lines.Add("The model could not be exported back as text to check it line by line: " + ex.Message); }
+        if (theirs is null) return (items, false);
+        items.AddRange(VersionLoss.Lost(File.ReadAllText(textFile), theirs));
+        return (items, true);
+    }
+
+    /// <summary>
+    /// Puts a question to the engineer in the Run Monitor and waits for the answer (EngineRun.Answer): true to go on.
+    /// Cancel Run answers no.
+    /// </summary>
+    private static bool AskFirst(RunMonitor mon, string question, IReadOnlyList<string> items, string go)
+    {
+        lock (Gate)
+        {
+            _answer = null;
+            _ask = new JsonObject
+            {
+                ["question"] = question, ["go"] = go, ["count"] = items.Count,
+                ["items"] = new JsonArray(items.Take(500).Select(i => (JsonNode)i).ToArray()),
+            };
+            _phase = "Waiting for your answer";
+        }
+        mon.Wait(question);
+        try
+        {
+            while (true)
+            {
+                lock (Gate) if (_answer is bool said) return said;
+                if (_cancel) return false;
+                Thread.Sleep(250);
+            }
+        }
+        finally { lock (Gate) { _ask = null; _answer = null; } mon.Wait(""); }
+    }
+
+    /// <summary>The engineer's answer to the question the run put (the Run Monitor's buttons).</summary>
+    public static JsonObject Answer(bool go)
+    {
+        lock (Gate)
+        {
+            if (_ask is null) return new JsonObject { ["ok"] = false, ["error"] = "The run is not asking anything now." };
+            _answer = go;
+        }
+        return new JsonObject { ["ok"] = true };
+    }
+
     /// <summary>The file beside the run copy that names the program version it was saved by (when a version was chosen).</summary>
     internal static string VersionFile(string folder, string copyName) => Path.Combine(folder, copyName + ".cpm-version");
 
@@ -1178,7 +1265,7 @@ public static class EngineRun
     internal static string? Older(CsiInstall? install, string? modelVersion)
     {
         if (install?.Number is not { } now || CsiInstalls.ModelVersion(modelVersion) is not { } saved || Major(now) >= Major(saved)) return null;
-        return $"The model was last saved by version {saved.ToString(3)}, and this run starts in {install.Label}: the model goes in from its text file, and anything that version does not have is named in its import messages in the Run Report.";
+        return $"The model was last saved by version {saved.ToString(3)}, and this run starts in {install.Label}: the model goes in from its text file, and before the analysis anything that version did not keep is listed and you are asked whether to run.";
     }
 
     /// <summary>The versions of the program installed here (empty when they cannot be listed).</summary>
@@ -1506,6 +1593,7 @@ public static class EngineRun
                 ["kept_open"] = _keptOpen,
                 ["monitor"] = _mon?.Json(),
                 ["keep_open"] = KeepOpenSetting(),
+                ["ask"] = _ask?.DeepClone(),
                 ["kinds"] = new JsonObject(Kinds.Select(p => KeyValuePair.Create(p.Key, (JsonNode?)new JsonArray(p.Value.Select(k => (JsonNode)new JsonObject { ["kind"] = k.Kind, ["name"] = k.Name }).ToArray())))),
             };
             if (take && _done && _pack is not null) { o["pack"] = Pack.ForWindow(_pack); _pack = null; _first = null; }
