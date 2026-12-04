@@ -51,7 +51,7 @@ public static class EditTools
             "{\"type\":\"object\",\"required\":[\"objects\"],\"properties\":{" + Objects + ",\"dx\":{\"type\":\"number\"},\"dy\":{\"type\":\"number\"},\"dz\":{\"type\":\"number\"}}}",
             Ask.Changes, MoveObjects, a => $"Move {a.Texts("objects").Count} objects"),
         new("add_wall_openings",
-            "Draw > Draw Floor/Wall Objects > Draw Wall Openings: openings in walls, as ETABS has them (an area in the wall's plane marked an opening). Each is either 'corners' [[x, y, z], ...] in one upright plane, or in a wall: 'wall' (label@story) with 'from' (along the wall from its first corner), 'sill' (up from its bottom), 'width' and 'height'. Edit > Edit Shells > Divide Walls for Openings then meshes the wall round them.",
+            "Draw > Draw Floor/Wall Objects > Draw Wall Openings: openings in walls (an area in the wall's plane marked an opening). Each is either 'corners' [[x, y, z], ...] in one upright plane, or in a wall: 'wall' (label@story) with 'from' (along the wall from its first corner), 'sill' (up from its bottom), 'width' and 'height'. Edit > Edit Shells > Divide Walls for Openings then meshes the wall round them.",
             """{"type":"object","required":["openings"],"properties":{"openings":{"type":"array","items":{"type":"object","properties":{"corners":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"wall":{"type":"string"},"from":{"type":"number"},"sill":{"type":"number"},"width":{"type":"number"},"height":{"type":"number"}}}}}}""",
             Ask.Changes, AddWallOpenings, a => $"Draw {a.Items("openings").Count()} wall openings"),
         new("divide_walls_for_openings",
