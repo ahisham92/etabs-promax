@@ -457,6 +457,21 @@ static class EditCarryTests
     };
 
     /// <summary>
+    /// Losses excused only for the part of an edit the program has no place for, so the rest of the same tool's edits are
+    /// still checked (random edits on PR 431, 2026-12-04): the tool, a text the edit's input holds ("" for any), and a text
+    /// each lost line holds.
+    /// </summary>
+    static readonly (string Key, string Args, string Lost, string Why)[] KnownLoss =
+    [
+        ("sap2000 define_grids", "", "model_definitions.grid_system.", "SAP2000's grid lines belong to its GLOBAL coordinate system: the Engine's grid system name and bubble size have no place in the .s2k; the grid lines go across"),
+        ("safe define_grids", "", "model_definitions.grid_system.", "GAP: the .f2k's grid lines belong to GLOBAL; the Engine's grid system name and bubble size are not read back from it yet; the grid lines go across"),
+        ("safe convert_combo_to_nonlinear", "", "-NL", "GAP: the nonlinear static case made from a combination is not written to the .f2k yet; the combination itself goes across"),
+        ("safe assign_group_data", "@Base", "structure_definitions.groups[", "SAFE supports the far end of a column or wall and names its points afresh, so a point at the base drops out of the group"),
+    ];
+
+    static bool Excused(Finding f) => f.Lost.All(l => KnownLoss.Any(k => k.Key == f.Program + " " + f.Tool && f.Args.Contains(k.Args) && l.Contains(k.Lost)));
+
+    /// <summary>
     /// SAFE's two samples have no beams, so every beam edit was refused on them and never checked for SAFE (the audit of
     /// 2026-12-04). Two beams in a row are drawn along the slab's edge, and the model goes through SAFE's file once, so it
     /// starts as a SAFE file with beams.
@@ -509,7 +524,7 @@ static class EditCarryTests
                 Console.WriteLine($"      {all.Count} findings in {all.Select(f => (f.Program, f.Tool)).Distinct().Count()} program/tool pairs; written to {outFile}");
             }
             // Every edit not on the known list must reach the program whole: a new loss fails here.
-            var fresh = all.Where(f => !Known.ContainsKey(f.Program + " " + f.Tool)).ToList();
+            var fresh = all.Where(f => !Known.ContainsKey(f.Program + " " + f.Tool) && !Excused(f)).ToList();
             if (fresh.Count > 0)
                 throw new Exception("edits the program file does not carry: " + string.Join("; ", fresh.Take(4).Select(f => $"{f.Program} {f.Tool} {f.Args} on {f.Sample}: {string.Join(", ", f.Lost.Take(3))}")));
         });
