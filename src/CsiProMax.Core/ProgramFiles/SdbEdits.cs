@@ -74,7 +74,7 @@ public sealed class SdbEdits
     // Area (S_AREAOBJECTS@8) fields by place.
     const int AName = 0, ANumJoints = 4, AJoints = 5, ASection = 7, ACentre = 9, APerimeter = 10, AArea = 11, AFlags = 15, AFlags2 = 16, AAnalysed = 27, AAngle = 17, AAxes = 20, AAxes2 = 21;
     // A joint's connected object kinds.
-    const int FrameObject = 2, AreaObject = 3;
+    const int JointObject = 1, FrameObject = 2, AreaObject = 3;
     // A load case's hysteretic damping record: its "has results" byte, run state byte, the run block, its own place.
     const int CaseHasResults = 70, CaseRunState = 71, CaseRunEnd = 80, CaseRunId = 100, CasePlace = 104, CaseRecordLength = 142;
     const byte RunDone = 0x15, RunCleared = 0x12;
@@ -394,6 +394,91 @@ public sealed class SdbEdits
         Recount("RebarSizes");
     }
 
+    /// <summary>The function types SAP2000 keeps in field 2 (Type) of a function record, by the Func.Func..SetUser call that
+    /// makes a user function (sap-writer x034 to x037).</summary>
+    static readonly Dictionary<string, int> FunctionTypes = new(StringComparer.OrdinalIgnoreCase) { ["RS"] = 1, ["TH"] = 2, ["PSD"] = 3, ["SS"] = 4 };
+
+    /// <summary>Adds a user function given by its points, as Func.FuncTH/FuncPSD/FuncSS.SetUser do (sap-writer x035 time
+    /// history TH2, x036 power spectral density PSD2, x037 steady state SS2). The record is a copy of the model's first
+    /// function of the same type with the name set and byte 4 of field 6 set to 1, as SAP2000 sets it on a user
+    /// function (x034 response spectrum RS2 likewise, with its damping ratio); the points go after the last ones in the TimeVaryings list, each holding the new function's place.</summary>
+    public void AddFunction(string name, string type, double[] x, double[] y, double? damping = null)
+    {
+        if (damping is not null && !type.Equals("RS", StringComparison.OrdinalIgnoreCase)) throw new ArgumentException("Only a response spectrum function has a damping ratio.");
+        if (!FunctionTypes.TryGetValue(type, out var code)) throw Refused($"a function of type {type}; the saves showed {string.Join(", ", FunctionTypes.Keys)}");
+        if (x.Length != y.Length || x.Length == 0) throw new ArgumentException("A function needs the same number of X and value points, at least one.");
+        var functions = List("Functions");
+        if (functions.Any(f => f.Field("Name")?.Text.Equals(name, StringComparison.OrdinalIgnoreCase) == true))
+            throw new InvalidDataException($"The model already has a function {name}.");
+        var template = functions.FirstOrDefault(f => Is(f, "FUNCSHUNARRAY", 8) && f.Field("Type")?.Number == code) ?? throw NoTemplate($"a {type} function");
+        var points = List("TimeVaryings");
+        var point = points.LastOrDefault(p => Is(p, "TVARRAY", 1)) ?? throw NoTemplate("a function point");
+        var fn = Clone(template);
+        SetText(fn.Field("Name")!, name);
+        var flags = fn.Items![6];
+        if (flags.Kind != Kind.Raw || flags.Bytes.Length < 6) throw Refused("a function record of a shape not seen");
+        var b = (byte[])flags.Bytes.Clone();
+        b[4] = 1;
+        flags.Bytes = b;
+        if (damping is { } d) SetDouble(fn.Field("DampingRatio")!, d); // x034: RS2 at 0.05
+        // The new function's auto seismic blocks start empty where the model's own functions hold values (x034 to x037,
+        // the same in all four): NBCC95 bytes 4-7, 12-15 and the double at 16; IBC2003 the doubles at 12 and 20.
+        Clear(fn.Field("NBCC95"), 112 / 2, (4, 4), (12, 4), (16, 8));
+        Clear(fn.Field("IBC2003"), 610 / 2, (12, 8), (20, 8));
+        functions.Add(fn);
+        Recount("Functions");
+        var place = functions.Count;
+        for (var i = 0; i < x.Length; i++)
+        {
+            var p = Clone(point);
+            p.Field("Function")!.Number = place;
+            SetDouble(p.Field("X")!, x[i]);
+            SetDouble(p.Field("Value")!, y[i]);
+            points.Add(p);
+        }
+        Recount("TimeVaryings");
+    }
+
+    static void Clear(Value? block, int length, params (int At, int Count)[] spans)
+    {
+        if (block?.Items is not [{ Kind: Kind.Raw } raw] || raw.Bytes.Length != length) throw Refused("a function's auto seismic block of a shape not seen");
+        var b = (byte[])raw.Bytes.Clone();
+        foreach (var (at, count) in spans) Array.Clear(b, at, count);
+        raw.Bytes = b;
+    }
+
+    /// <summary>Deletes the last material when nothing refers to it, as PropMaterial.Delete does (sap-writer x015: tendon
+    /// material A416Gr270, the last of four, goes and nothing else changes). A material before the last would move the
+    /// places after it, which the saves did not show, and a model with tendons or cables is refused, since what those
+    /// refer to was not in the saves.</summary>
+    public void DeleteMaterial(string name)
+    {
+        Unlocked();
+        var materials = List("Materials");
+        var m = materials.FirstOrDefault(v => v.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no material {name}.");
+        if (m != materials[^1]) throw Refused($"deleting material {name}, which is not the last material; the places after it would move, which the saves did not show");
+        var place = materials.Count;
+        foreach (var list in new[] { "Tendons", "TendonSections", "Cables", "CableSections" })
+            if (root.Field(list)?.Items is { Count: > 0 }) throw Refused($"deleting a material in a model with {list}, whose references were not in the saves");
+        if (References(root, place, "Material", "RebarMaterial", "RebarMatL", "RebarMatC", "Mat", "MatProp"))
+            throw Refused($"deleting material {name}, which something refers to");
+        materials.RemoveAt(place - 1);
+        Recount("Materials");
+    }
+
+    /// <summary>The project information items SAP2000 keeps by place in the ProjectInfo record (sap-writer x038,
+    /// SetProjectInfo): only the three the save set are known.</summary>
+    static readonly Dictionary<string, int> ProjectItems = new(StringComparer.OrdinalIgnoreCase) { ["Client Name"] = 1, ["Project Name"] = 2, ["Engineer"] = 8 };
+
+    /// <summary>Sets one project information item, as SapModel.SetProjectInfo does (sap-writer x038).</summary>
+    public void SetProjectInfo(string item, string text)
+    {
+        if (!ProjectItems.TryGetValue(item, out var field)) throw Refused($"the project information item {item}; the saves showed {string.Join(", ", ProjectItems.Keys)}");
+        var info = root.Field("ProjectInfo");
+        if (info is null || !Is(info, "S_ProjectInfo", 1) || info.Items!.Count <= field) throw NoTemplate("the project information");
+        SetText(info.Items[field], text);
+    }
+
     // ---------------------------------------------------------------- frame and area assignments
 
     /// <summary>Releases a frame's end actions at both ends, as FrameObj.SetReleases does with no springs (sap-writer x045:
@@ -706,6 +791,61 @@ public sealed class SdbEdits
         Recount("Points");
     }
 
+    /// <summary>Deletes the last area when nothing loads it and no group lists it, as AreaObj.Delete does (sap-writer
+    /// x043: area 1, the only one, leaves no list): its joints no longer list it.</summary>
+    public void DeleteArea(string name)
+    {
+        Unlocked();
+        var points = List("Points");
+        var areas = List("Areas");
+        var a = Find(areas, AName, name, "area", "S_AREAOBJECTS", 8);
+        var place = areas.IndexOf(a) + 1;
+        if (place != areas.Count) throw Refused($"deleting area {name}, which is not the last area; the areas after it would be renumbered");
+        if ((root.Field("AreaUniformLoads")?.Items ?? []).Any(l => l.Field("Area")?.Number == place)) throw Refused($"deleting area {name}, which carries a load");
+        if (GroupLists(AreaObject).Any(l => l.Contains(place))) throw Refused($"deleting area {name}, which a group lists");
+        var joints = (a.Items![AJoints].Items ?? throw NoTemplate("an area's joints")).Select(j => j.Number).Distinct().ToList();
+        foreach (var j in joints)
+            if (Item(points, (int)j, "joint").Items![JTypes].Items?.Count == 1)
+                throw Refused($"deleting area {name}, which would leave a joint with nothing connected");
+        foreach (var j in joints) Disconnect(Item(points, (int)j, "joint"), AreaObject, place);
+        areas.RemoveAt(place - 1);
+        var list = root.Field("Areas")!;
+        if (areas.Count == 0) { list.Items = null; list.Rows = list.Columns = 0; }
+        else Recount("Areas");
+    }
+
+    /// <summary>The object lists of every group for one kind of object (joints 19, frames 20, areas 21: x004).</summary>
+    IEnumerable<List<long>> GroupLists(int kind) =>
+        (root.Field("Groups")?.Items ?? []).Select(g => g.Items?[GroupObjects(kind)].Items is [_, { Items: { } l }] ? l.Select(v => v.Number).ToList() : []);
+
+    static int GroupObjects(int kind) => kind switch { JointObject => 19, FrameObject => 20, AreaObject => 21, _ => throw new ArgumentOutOfRangeException(nameof(kind)) };
+
+    /// <summary>Puts a joint, frame or area in a group, as PointObj/FrameObj/AreaObj.SetGroupAssign do (x004: joint 14,
+    /// frame 31 and area 1 in G2): the group's list for that kind keeps the object's 1-based place, in order, and its count.
+    /// Group ALL is kept by SAP2000 itself and is refused.</summary>
+    public void AddToGroup(string group, string kind, string name)
+    {
+        if (group.Equals("ALL", StringComparison.OrdinalIgnoreCase)) throw Refused("adding to group ALL, which SAP2000 keeps itself");
+        var g = List("Groups").FirstOrDefault(x => x.Field("Name")?.Text == group) ?? throw new InvalidDataException($"The model has no group {group}.");
+        if (!Is(g, "GROUPARRAY", 3)) throw Refused("a group record of a shape not seen");
+        var (k, place) = kind.ToLowerInvariant() switch
+        {
+            "joint" => (JointObject, List("Points").IndexOf(Find(List("Points"), JName, name, "joint", "S_POINTOBJECTS", 3)) + 1),
+            "frame" => (FrameObject, List("Frames").IndexOf(Find(List("Frames"), FName, name, "frame", "S_LINEOBJECTS", 4)) + 1),
+            "area" => (AreaObject, List("Areas").IndexOf(Find(List("Areas"), AName, name, "area", "S_AREAOBJECTS", 8)) + 1),
+            _ => throw new ArgumentException("A group takes a joint, frame or area here.", nameof(kind)),
+        };
+        if (g.Items![GroupObjects(k)] is not { Kind: Kind.Group, Items: [{ } count, { } objects] }) throw Refused("a group record of a shape not seen");
+        var list = objects.Items ?? [];
+        if (list.Any(v => v.Number == place)) return;
+        var item = new Value { Kind = Kind.Int32, Number = place };
+        var at = list.FindIndex(v => v.Number > place);
+        if (at < 0) list.Add(item); else list.Insert(at, item);
+        objects.Items = list;
+        Count(objects);
+        count.Number = list.Count;
+    }
+
     /// <summary>Deletes the last coordinate system but GLOBAL, as CoordSys.Delete does (x060a, x060). Joints are kept in
     /// global coordinates, so none moves.</summary>
     public void DeleteCoordinateSystem(string name)
@@ -821,9 +961,14 @@ public sealed class SdbEdits
     /// <summary>Adds an empty group after the last one, as SAP2000's GroupDef.SetGroup does (sap-vars v089: group G2 in a
     /// model with only ALL). The record is a copy of the first group with its object lists emptied, the name and colour
     /// set and the default switches. SAP2000 picks a colour of its own for a group given none, so the colour is asked for
-    /// (a Windows BGR number, as the file keeps it).</summary>
-    public void AddGroup(string name, long color)
+    /// (a Windows BGR number, as the file keeps it). The switches to turn on can be given: SAP2000's own default depends
+    /// on how the group was made (v089 has auto seismic and auto wind off, sap-writer x004 and x061a, made with every
+    /// switch given, have them on); left out, the new group has v089's.</summary>
+    public void AddGroup(string name, long color, IEnumerable<string>? switchesOn = null)
     {
+        var on = switchesOn?.ToArray() ?? GroupSwitchesOn;
+        foreach (var key in on)
+            if (!GroupSwitches.ContainsKey(key)) throw Refused($"the group switch {key}; the saves showed {string.Join(", ", GroupSwitches.Keys)}");
         var groups = List("Groups");
         if (groups.Any(g => g.Field("Name")?.Text.Equals(name, StringComparison.OrdinalIgnoreCase) == true))
             throw new InvalidDataException($"The model already has a group {name}.");
@@ -841,7 +986,7 @@ public sealed class SdbEdits
             objects.Rows = objects.Columns = 0;
         }
         foreach (var flag in f[28].Items ?? []) flag.Number = 0;
-        foreach (var (key, _) in GroupSwitches) SetSwitch(g, key, GroupSwitchesOn.Contains(key));
+        foreach (var (key, _) in GroupSwitches) SetSwitch(g, key, on.Contains(key, StringComparer.OrdinalIgnoreCase));
         groups.Add(g);
         Recount("Groups");
     }
@@ -1284,6 +1429,46 @@ public sealed class SdbEdits
         if (color is { } c) section.Field("Color")!.Number = c;
         sections.Add(section);
         Recount("FrameSections");
+    }
+
+    /// <summary>Adds a solid circular concrete section, as PropFrame.SetCircle does (sap-writer x019: CIRC500, 0.5 m of
+    /// 4000Psi, in a model whose sections are rectangles). The record is a copy of a rectangular concrete section with
+    /// shape 9, the diameter in T3 and T2, the circle's properties and reinforcement layout 2 (circular); the rest of its
+    /// rebar data stayed as the copied section's in the save.</summary>
+    public void AddCircleSection(string name, string like, double diameter, long? color = null)
+    {
+        Unlocked();
+        var sections = List("FrameSections");
+        if (sections.Any(s => s.Field("Name")?.Text == name)) throw Refused($"a second frame section named {name}");
+        var sibling = sections.FirstOrDefault(s => s.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no frame section {like}.");
+        if (!Is(sibling, "SECTIONARRAY", 7) || sibling.Field("Shape")!.Number != 8 || sibling.Field("Concrete")?.Class is null)
+            throw Refused($"a section like {like}, which is not a rectangular concrete section");
+        if (diameter <= 0) throw Refused($"a circle of diameter {N(diameter)}");
+        var section = Clone(sibling);
+        SetText(section.Field("Name")!, name);
+        section.Field("Shape")!.Number = 9;
+        section.Field("Concrete")!.Field("ReinfConfig")!.Number = 2;
+        foreach (var (field, value) in CircleProperties(diameter)) SetDouble(section.Field(field)!, value);
+        var time = section.Field("TimeDependent") ?? throw NoTemplate("a section's time-dependent record");
+        if (time.Items is not { Count: > 1 } || time.Items[1].Kind != Kind.Double) throw NoTemplate("a section's notional size");
+        SetDouble(time.Items[1], diameter / 2);
+        if (color is { } c) section.Field("Color")!.Number = c;
+        sections.Add(section);
+        Recount("FrameSections");
+    }
+
+    /// <summary>A solid circle's properties as SAP2000 keeps them (x019): shear areas are 0.9 of the area.</summary>
+    public static IReadOnlyList<(string Field, double Value)> CircleProperties(double d)
+    {
+        var area = Math.PI * d * d / 4;
+        var i = Math.PI * Math.Pow(d, 4) / 64;
+        var s = Math.PI * Math.Pow(d, 3) / 32;
+        return
+        [
+            ("T3", d), ("T2", d), ("Area", area), ("J", Math.PI * Math.Pow(d, 4) / 32), ("I33", i), ("I22", i), ("As2", 0.9 * area), ("As3", 0.9 * area),
+            ("Z33", d * d * d / 6), ("Z22", d * d * d / 6), ("R33", d / 4), ("R22", d / 4),
+            ("S33Top", s), ("S33Bot", s), ("S22Left", s), ("S22Right", s),
+        ];
     }
 
     /// <summary>A rectangle's properties as SAP2000 keeps them, depth d (along 2) and width b (along 3).</summary>

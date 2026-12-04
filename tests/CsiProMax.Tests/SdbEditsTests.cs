@@ -685,6 +685,31 @@ static class SdbEditsTests
                     e.AddFrameSection("COL600", "COL400", 0.6, 0.6, SectionColour(sap, "FrameSections", 3));
                     e.SetColumnRebar("COL600", "A615Gr60", "A615Gr60", 0.04, 4, 4, "#9", "#4", 0.15, 2, 2, false);
                 }, folder: writer);
+                // x043: the last area deleted. x004: group G2 made with every switch given (so auto seismic and auto
+                // wind on), then frame 31, joint 14 and area 1 put in it.
+                // x034 to x037: one user function of each type; x015: the last material deleted; x038: project
+                // information; x019: a circular concrete section.
+                Same("x034", (e, _) => e.AddFunction("RS2", "RS", [0, 1, 2], [0.5, 1, 0.3], 0.05), folder: writer);
+                Same("x035", (e, _) => e.AddFunction("TH2", "TH", [0, 1, 2], [0, 1, 0]), folder: writer);
+                Same("x036", (e, _) => e.AddFunction("PSD2", "PSD", [1, 10], [0.1, 0.2]), folder: writer);
+                Same("x037", (e, _) => e.AddFunction("SS2", "SS", [1, 10], [1, 2]), folder: writer);
+                Same("x015", (e, _) => e.DeleteMaterial("A416Gr270"), folder: writer);
+                Same("x038", (e, _) =>
+                {
+                    e.SetProjectInfo("Client Name", "TEST CLIENT");
+                    e.SetProjectInfo("Project Name", "TEST PROJECT");
+                    e.SetProjectInfo("Engineer", "ENG");
+                }, folder: writer);
+                Same("x019", (e, sap) => e.AddCircleSection("CIRC500", "BM300x500", 0.5, SectionColour(sap, "FrameSections", 3)), folder: writer);
+                Same("x043", (e, _) => e.DeleteArea("1"), folder: writer);
+                Same("x004", (e, sap) =>
+                {
+                    e.AddGroup("G2", SectionColour(sap, "Groups", 1),
+                        ["Selection", "SectionCut", "Steel", "Concrete", "Aluminum", "ColdFormed", "Stage", "Bridge", "AutoSeismic", "AutoWind", "MassWeight"]);
+                    e.AddToGroup("G2", "frame", "31");
+                    e.AddToGroup("G2", "joint", "14");
+                    e.AddToGroup("G2", "area", "1");
+                }, folder: writer);
             }
             foreach (var (folder, id) in singles)
                 Same(id, (e, _) =>
