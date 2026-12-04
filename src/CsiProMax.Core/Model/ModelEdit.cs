@@ -207,6 +207,14 @@ public static class ModelEdit
         return m.AssignArea(AreaKind.Wall, [i, j, j, i], [1, 1, 0, 0], "W", story, section, null);
     }
 
+    /// <summary>A wall panel on its corner points as named, each so many stories below the story (0 or 1), as a wall
+    /// stack's panels are (a corner may sit below its level by the point's own <see cref="PlanPoint.Below"/>).</summary>
+    public static AreaAssign AddWallPanel(this StructuralModel m, List<string> points, List<int> storiesBelow, string story, string section)
+    {
+        m.RequireStory(story, storiesBelow.Max());
+        return m.AssignArea(AreaKind.Wall, points, storiesBelow, "W", story, section, null);
+    }
+
     /// <summary>
     /// Options > Tolerances' two inclinations in degrees (ETABS's MaxInclVertCol and MaxInclHorzBmFlr; blank is its
     /// default, 1 and 20). A frame within the first of vertical is a column, one within the second of horizontal a

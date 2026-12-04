@@ -1,0 +1,418 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using CsiProMax.Assistant.Etabs;
+using CsiProMax.Assistant.Tools;
+using CsiProMax.E2k;
+using CsiProMax.Model;
+
+/// <summary>
+/// ETABS's link objects, curved beams and floor edges, reference points and planes, dimension lines, developed
+/// elevations, user meshes, wall stacks and cladding, made in the Engine and carried to the .e2k and back exactly as
+/// ETABS 23.2 writes them (captured on Ahmed's PC 2026-12-04; samples/etabs23-objects-forms-scratch.e2k is that file).
+/// Ahmed 2026-12-04: "the modelling itself and going into the csi program should be complete".
+/// </summary>
+static class EtabsObjectsTests
+{
+    static void Check(bool condition, string what) { if (!condition) throw new Exception(what); }
+
+    static string Sample(string name) => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "samples", name));
+
+    static JsonObject Run(OfflineEtabs link, string tool, object args) =>
+        (JsonObject)EtabsObjectTools.All.Single(x => x.Name == tool).Invoke(JsonDocument.Parse(JsonSerializer.Serialize(args)).RootElement, link);
+
+    static StructuralModel Again(StructuralModel m) => E2kReader.Read(E2kWriter.Write(m));
+
+    // The model of an export of ETABS's wall stacks without them: no joints, walls, supports, stack groups, the wall
+    // sections and pier labels the stacks made.
+    static StructuralModel StackBase(string text)
+    {
+        var m = E2kReader.Read(text);
+        m.Points.Clear(); m.Areas.Clear(); m.AreaAssigns.Clear(); m.PointAssigns.Clear();
+        m.ShellSections.RemoveAll(s => s.IsWall && s.Name != "Wall1");
+        foreach (var r in m.Passthrough)
+            r.Lines.RemoveAll(l => l.Contains("\"Wallstack", StringComparison.Ordinal) || (l.Contains("PIERNAME", StringComparison.Ordinal) && !l.Contains("\"P1\"", StringComparison.Ordinal)));
+        return m;
+    }
+
+    // A stack as lines without joint names: each panel of its group in the group's order (story, corners x y below
+    // and stories below, section and its thickness, the rest of the assignment), then its supports.
+    static List<string> StackLines(StructuralModel m, string group)
+    {
+        var members = GroupDefs.Groups(m).Single(g => g.Name == group).Members;
+        var lines = new List<string>();
+        var used = new HashSet<string>();
+        foreach (var (_, label, story) in members)
+        {
+            var area = m.Area(label)!;
+            var assign = m.AreaAssigns.Single(a => a.Label == label && a.Story == story);
+            var section = m.ShellSections.Single(s => s.Name == assign.Section);
+            var corners = area.PointNames.Select((p, i) => { used.Add(p); var q = m.Point(p)!; return $"({E2kText.Number(q.X)} {E2kText.Number(q.Y)} {E2kText.Number(q.Below)}|{area.StoriesBelow[i]})"; });
+            lines.Add($"{story} {area.Kind} {string.Join(" ", corners)} {assign.Section} {section.Thickness} {section.Material} {string.Join(" ", assign.Extra.SelectMany(x => x))}");
+        }
+        foreach (var a in m.PointAssigns.Where(a => used.Contains(a.Point)).OrderBy(a => m.Point(a.Point)!.X).ThenBy(a => m.Point(a.Point)!.Y))
+        {
+            var q = m.Point(a.Point)!;
+            lines.Add($"support {E2kText.Number(q.X)} {E2kText.Number(q.Y)} {E2kText.Number(q.Below)} {a.Story} {a.Restraint}");
+        }
+        return lines;
+    }
+
+    static bool Has(string text, string line) => text.Split('\n').Any(l => System.Text.RegularExpressions.Regex.Replace(l.Trim(), @"\s+", " ") == line);
+
+    // The lines ETABS 23.2 wrote for the objects the scratch file has not, put into it where ETABS puts them.
+    const string AreaPart = """
+$ AREA CONNECTIVITIES
+  AREA "F1"  FLOOR  4  "1"  "2"  "4"  "3"  0 0 0 0
+""";
+    const string AreaAssigns = """
+$ AREA ASSIGNS
+  AREAASSIGN  "F1"  "Story1"  SECTION "Slab1"  OBJMESHTYPE "DEFAULT"  ADDRESTRAINT "No"  CARDINALPOINT "TOP"  TRANSFORMSTIFFNESSFOROFFSETS "No"
+  AREAUSERMESH  "F1"  "Story1"  NUMPOINTS 6  NUMQUADS 2
+  AREAUSERMESH  "F1"  "Story1"  POINT 1  0  0  3000
+  AREAUSERMESH  "F1"  "Story1"  POINT 2  3000  0  3000
+  AREAUSERMESH  "F1"  "Story1"  POINT 3  3000  6000  3000
+  AREAUSERMESH  "F1"  "Story1"  POINT 4  0  6000  3000
+  AREAUSERMESH  "F1"  "Story1"  POINT 5  6000  0  3000
+  AREAUSERMESH  "F1"  "Story1"  POINT 6  6000  6000  3000
+  AREAUSERMESH  "F1"  "Story1"  QUAD 1  1  2  3  4
+  AREAUSERMESH  "F1"  "Story1"  QUAD 2  2  5  6  3
+
+$ AREA CURVE DATA
+  AREACURVEDATA  "F1"  "Story1"  EDGENUM 2  CURVETYPE "Circular Curve"  NUMCURVEPTS 3
+  AREACURVEDATA  "F1"  "Story1"  EDGENUM 2  POINT 1  GLOBALX 6000  GLOBALY 0  GLOBALZ 3000
+  AREACURVEDATA  "F1"  "Story1"  EDGENUM 2  POINT 2  GLOBALX 6000  GLOBALY 6000  GLOBALZ 3000
+  AREACURVEDATA  "F1"  "Story1"  EDGENUM 2  POINT 3  GLOBALX 7000  GLOBALY 3000  GLOBALZ 3000
+""";
+
+    static string Full()
+    {
+        var t = Sample("etabs23-objects-forms-scratch.e2k");
+        t = t.Replace("$ LINK CONNECTIVITIES", AreaPart + "\n$ LINK CONNECTIVITIES");
+        t = t.Replace("$ LINK ASSIGNS", AreaAssigns + "\n$ LINK ASSIGNS");
+        t = t.Replace("  DIMLINE DEFAULTSYSTEM G1", "  DIMLINE DEFAULTSYSTEM G1\n  DIMLINE GX1 0 GY1 0 GX2 6000 GY2 0 PX1 0 PY1 -1000 PX2 6000 PY2 -1000\n\n$ DEVELOPED ELEVATIONS\n  ELEVATION \"Elev1\"  PTCOORDS \"0  0    6000  0    6000  6000\"");
+        return t;
+    }
+
+    public static IEnumerable<(string Name, Action Body)> All()
+    {
+        yield return ("etabs objects: every object ETABS 23.2 wrote is read into the model, not left as unread lines", () =>
+        {
+            var m = E2kReader.Read(Full());
+            var k = EtabsObjects.Link(m, "K1")!;
+            Check(k is { StoryI: "Story1", PointI: "1", StoryJ: "Story1", PointJ: "2", Property: "LinCap" } && k.Angle == 30, "link K1 and its assignment");
+            var beam = m.Curves!.Single(c => c.Kind == "line");
+            Check(beam is { Label: "B1", Story: "Story2", Type: "Circular Curve" } && beam.Points.Count == 3 && beam.Points[2][1] == 7500, "curved beam B1");
+            var edge = m.Curves!.Single(c => c.Kind == "area");
+            Check(edge is { Label: "F1", Story: "Story1", Edge: 2 } && edge.Points[2][0] == 7000, "curved floor edge 2 of F1");
+            Check(m.ReferencePlanes!.Single() is { Label: "RP1", Z: 4500 } && m.ReferencePoints!.Single() is { X: 3000, Y: 3000 }, "reference plane and point");
+            Check(m.DimensionLines!.Count == 2 && m.DimensionLines[0].DefaultSystem == "G1" && m.DimensionLines[1].DrawY1 == -1000, "dimension lines");
+            Check(m.DevelopedElevations!.Single() is { Name: "Elev1" } d && d.Points.Count == 3, "developed elevation");
+            var u = m.UserMeshes!.Single();
+            Check(u.Points.Count == 6 && u.Quads.Count == 2 && u.Quads[1].SequenceEqual([2, 5, 6, 3]), "user mesh");
+            var unread = string.Join("\n", m.UnparsedLines);
+            foreach (var word in new[] { "LINK ", "LINKASSIGN", "CURVEDATA", "AREAUSERMESH", "DIMLINE", "ELEVATION", "REFERENCE" })
+                Check(!unread.Contains(word), "left unread: " + word);
+        });
+
+        yield return ("etabs objects: written back line for line as ETABS writes them, in its section order, and read again the same", () =>
+        {
+            var m = E2kReader.Read(Full());
+            var text = E2kWriter.Write(m);
+            foreach (var line in new[]
+            {
+                "LINK \"K1\" POINT1 \"Story1\" \"1\" POINT2 \"Story1\" \"2\"",
+                "LINKASSIGN \"K1\" PROPERTY \"LinCap\" ANG 30",
+                "LINECURVEDATA \"B1\" \"Story2\" CURVETYPE \"Circular Curve\" NUMCURVEPTS 3",
+                "LINECURVEDATA \"B1\" \"Story2\" POINT 3 GLOBALX 3000 GLOBALY 7500 GLOBALZ 6000",
+                "AREACURVEDATA \"F1\" \"Story1\" EDGENUM 2 POINT 3 GLOBALX 7000 GLOBALY 3000 GLOBALZ 3000",
+                "AREAUSERMESH \"F1\" \"Story1\" NUMPOINTS 6 NUMQUADS 2",
+                "AREAUSERMESH \"F1\" \"Story1\" QUAD 2 2 5 6 3",
+                "REFERENCEPLANE \"G1\" Z 4500 VISIBLE \"Yes\" LABEL \"RP1\"",
+                "REFERENCEPOINT \"G1\" X 3000 Y 3000 VISIBLE \"Yes\"",
+                "DIMLINE DEFAULTSYSTEM G1",
+                "DIMLINE GX1 0 GY1 0 GX2 6000 GY2 0 PX1 0 PY1 -1000 PX2 6000 PY2 -1000",
+            }) Check(Has(text, line), "not written: " + line);
+            Check(Has(text, "ELEVATION \"Elev1\" PTCOORDS \"0 0 6000 0 6000 6000\"") && text.Contains("\"0  0    6000  0    6000  6000\""), "developed elevation, its points spaced as ETABS spaces them");
+            int At(string h) => text.IndexOf("$ " + h + "\n", StringComparison.Ordinal) is var i and >= 0 ? i : text.IndexOf("$ " + h + "\r", StringComparison.Ordinal);
+            var order = new[] { "POINT COORDINATES", "LINE CONNECTIVITIES", "AREA CONNECTIVITIES", "LINK CONNECTIVITIES", "POINT ASSIGNS", "LINE ASSIGNS", "LINE CURVE DATA", "AREA ASSIGNS", "AREA CURVE DATA", "LINK ASSIGNS", "LOAD PATTERNS", "DIMENSION LINES", "DEVELOPED ELEVATIONS" };
+            for (var i = 1; i < order.Length; i++) Check(At(order[i - 1]) >= 0 && At(order[i - 1]) < At(order[i]), $"{order[i - 1]} comes before {order[i]}");
+            var mesh = text.IndexOf("AREAUSERMESH", StringComparison.Ordinal);
+            Check(mesh > text.IndexOf("AREAASSIGN  \"F1\"", StringComparison.Ordinal) || mesh > text.IndexOf("AREAASSIGN \"F1\"", StringComparison.Ordinal), "the user mesh follows its floor's assignment");
+            Check(E2kWriter.Write(Again(m)) == text, "written twice, the same");
+            Check(ModelFile.ToJson(ModelFile.FromJson(ModelFile.ToJson(m))) == ModelFile.ToJson(m), "the .cpm keeps them");
+        });
+
+        yield return ("etabs objects: a units change scales every coordinate, and back again gives the same file", () =>
+        {
+            var m = E2kReader.Read(Full());
+            var mm = E2kWriter.Write(m);
+            var metres = ModelUnits.Convert(m, new CsiProMax.Model.Units { Force = "KN", Length = "m", Temperature = "C" });
+            Check(metres.Curves!.Single(c => c.Kind == "line").Points[2][1] == 7.5, "curve point in metres");
+            Check(metres.UserMeshes![0].Points[4][0] == 6 && metres.ReferencePlanes![0].Z == 4.5 && metres.DimensionLines![1].X2 == 6 && metres.DevelopedElevations![0].Points[2][1] == 6, "the others in metres");
+            var back = ModelUnits.Convert(metres, m.Units);
+            var again = E2kWriter.Write(back);
+            var diff = again.Split('\n').Zip(mm.Split('\n')).FirstOrDefault(p => p.First != p.Second);
+            Check(again == mm, $"back to N-mm, the same file: {diff.Second?.Trim()} became {diff.First?.Trim()}");
+        });
+
+        yield return ("etabs objects: links drawn, assigned, reversed, divided and deleted in the Engine, and to the .e2k", () =>
+        {
+            var link = new OfflineEtabs(E2kReader.Read(Sample("etabs23-objects-forms-scratch.e2k")));
+            var m = link.Model;
+            var made = Run(link, "add_links", new { links = new[] { new[] { 0.0, 0, 0, 6000 } }, stories = new[] { "Story2" }, property = "Link1" })["links"]!.AsArray().Select(x => x!.GetValue<string>()).ToList();
+            Check(made.SequenceEqual(["K2"]), "K2 drawn: " + string.Join(",", made));
+            Run(link, "assign_links", new { links = new[] { "K2" }, property = "LinCap", angle = 45.0 });
+            Check(EtabsObjects.Link(m, "K2") is { Property: "LinCap", Angle: 45 }, "assigned");
+            var before = EtabsObjects.Link(m, "K2")!;
+            var (i, j) = (before.PointI, before.PointJ);
+            Run(link, "edit_links", new { links = new[] { "K2" }, action = "reverse" });
+            Check(EtabsObjects.Link(m, "K2") is { } r && r.PointI == j && r.PointJ == i, "reversed");
+            var parts = Run(link, "edit_links", new { links = new[] { "K2" }, action = "divide", parts = 3 })["links"]!.AsArray();
+            Check(parts.Count == 3 && EtabsObjects.Links(m).Count == 4, "divided into three");
+            Check(EtabsObjects.Links(m).All(k => k.Property is not null), "each part keeps the property");
+            var text = E2kWriter.Write(m);
+            Check(Again(m).Links!.Count == 4 && Has(text, "LINKASSIGN \"K2\" PROPERTY \"LinCap\" ANG 45"), "to the .e2k and back");
+            Run(link, "edit_links", new { links = parts.Select(x => x!.GetValue<string>()).ToArray(), action = "delete" });
+            Check(EtabsObjects.Links(m).Count == 1, "deleted");
+            try { Run(link, "add_links", new { links = new[] { new[] { 0.0, 0, 0, 0 } }, stories = new[] { "Story2" } }); throw new Exception("a link with both ends at one joint was drawn"); }
+            catch (ToolInputException) { }
+        });
+
+        yield return ("etabs objects: a beam made a circular, multilinear or straight line, kept through a story rename and the .e2k", () =>
+        {
+            var link = new OfflineEtabs(Templates.ConcreteFrame("Curves", [6], [6], 2, 3));
+            var m = link.Model;
+            var beam = m.LineAssigns.First(a => m.Line(a.Label)!.Kind == LineKind.Beam && a.Story == "Story1");
+            var f = Physical.Frames(m).First(x => x.Label == beam.Label && x.Story == "Story1");
+            var mid = ((f.I.X + f.J.X) / 2, (f.I.Y + f.J.Y) / 2);
+            var (dx, dy) = (-(f.J.Y - f.I.Y) / f.Length, (f.J.X - f.I.X) / f.Length);
+            Run(link, "set_curve", new { @object = beam.Label + "@Story1", type = "Circular Curve", through = new[] { new[] { mid.Item1 + dx, mid.Item2 + dy } } });
+            var c = EtabsObjects.Curve(m, "line", beam.Label, "Story1", 0)!;
+            Check(c.Points.Count == 3 && c.Points.All(p => Math.Abs(p[2] - f.I.Z) < 1e-9), "an arc through three points at the level");
+            Check(EtabsObjects.Length(c) > f.Length, "the arc is longer than its chord");
+            try { Run(link, "set_curve", new { @object = beam.Label + "@Story1", type = "Circular Curve", through = new[] { new[] { mid.Item1, mid.Item2 } } }); throw new Exception("a straight 'arc' was taken"); }
+            catch (ToolInputException) { }
+            var text = E2kWriter.Write(m);
+            Check(text.Contains("$ LINE CURVE DATA") && Again(m).Curves!.Count == 1, "to the .e2k and back");
+            m.Stories.First(x => x.Name == "Story1").Name = "L1";
+            foreach (var x in m.LineAssigns.Where(x => x.Story == "Story1")) x.Story = "L1";
+            CsiProMax.Model.EtabsObjects.StoriesChanged(m, new Dictionary<string, string> { ["Story1"] = "L1" }, new HashSet<string>());
+            Check(m.Curves!.Single().Story == "L1", "follows a story rename");
+            Run(link, "set_curve", new { @object = beam.Label + "@L1", type = "Straight Line" });
+            Check(m.Curves is null || m.Curves.Count == 0, "straight again: no curve data");
+        });
+
+        yield return ("etabs objects: reference points and planes, dimension lines and developed elevations drawn in the Engine", () =>
+        {
+            var link = new OfflineEtabs(Templates.ConcreteFrame("Refs", [6], [6], 2, 3));
+            var m = link.Model;
+            Run(link, "set_reference_geometry", new { points = new[] { new { x = 1.0, y = 2.0, visible = true } }, planes = new[] { new { z = 4.5, label = "", visible = true } } });
+            Check(m.ReferencePoints!.Single() is { X: 1, Y: 2 } && m.ReferencePlanes!.Single() is { Z: 4.5, Label: "RP1" }, "reference geometry");
+            Run(link, "add_dimension_lines", new { lines = new[] { new[] { 0.0, 0, 6, 0 } }, offset = 1.0 });
+            var d = m.DimensionLines!.Single(x => x.DefaultSystem is null);
+            Check(Math.Abs(d.DrawY1 - 1) < 1e-9 && Math.Abs(d.DrawY2 - 1) < 1e-9, "drawn 1 to the left of the line");
+            Run(link, "set_developed_elevation", new { name = "Elev1", points = new[] { new[] { 0.0, 0 }, new[] { 6.0, 0 } } });
+            var back = Again(m);
+            Check(back.ReferencePoints!.Count == 1 && back.ReferencePlanes!.Count == 1 && back.DimensionLines!.Any(x => x.DefaultSystem is null) && back.DevelopedElevations!.Count == 1, "to the .e2k and back");
+            Run(link, "delete_dimension_lines", new { numbers = new[] { 1 } });
+            Check(!(m.DimensionLines ?? []).Any(x => x.DefaultSystem is null), "deleted");
+        });
+
+        yield return ("etabs objects: floors merged into one with a user mesh and exploded back, to the .e2k between", () =>
+        {
+            var link = new OfflineEtabs(Templates.ConcreteFrame("Mesh", [6, 6], [6], 1, 3));
+            var m = link.Model;
+            var floors = m.AreaAssigns.Where(a => m.Area(a.Label)!.Kind == AreaKind.Floor && a.Story == "Story1").Select(a => a.Label + "@Story1").ToList();
+            Check(floors.Count == 2, "two floors to merge: " + string.Join(",", floors));
+            var merged = Run(link, "user_mesh", new { action = "merge", objects = floors });
+            var one = m.AreaAssigns.Where(a => m.Area(a.Label)!.Kind == AreaKind.Floor && a.Story == "Story1").ToList();
+            Check(one.Count == 1 && m.UserMeshes!.Single().Quads.Count == 2 && m.Area(one[0].Label)!.PointNames.Count == 6, "one floor, its outline round both, a mesh of two");
+            var text = E2kWriter.Write(m);
+            Check(text.Contains("AREAUSERMESH") && Again(m).UserMeshes!.Single().Points.Count == 6, "to the .e2k and back");
+            Run(link, "user_mesh", new { action = "explode", objects = new[] { one[0].Label + "@Story1" } });
+            Check(m.AreaAssigns.Count(a => m.Area(a.Label)!.Kind == AreaKind.Floor && a.Story == "Story1") == 2 && (m.UserMeshes ?? []).Count == 0, "two floors again, no mesh");
+        });
+
+        yield return ("etabs objects: a wall stack is walls on each story in a Wallstack group; cladding is null walls round the floors", () =>
+        {
+            var link = new OfflineEtabs(Templates.ConcreteFrame("Stack", [6, 6], [6], 2, 3));
+            var m = link.Model;
+            var r = Run(link, "add_wall_stack", new { shape = "C", at = new[] { 3.0, 3.0 }, fields = new Dictionary<string, object> { ["LY"] = 3, ["LX"] = 2, ["T1"] = 250, ["T2"] = 250 } });
+            Check(r["walls"]!.AsArray().Count == 6 && r["group"]!.GetValue<string>() == "Wallstack1", "three walls on two stories, group Wallstack1");
+            Check(m.ShellSections.Single(x => x.Name == r["sections"]![0]!.GetValue<string>()).Thickness == 0.25, "a 250 mm wall section in a model in m");
+            Check(GroupDefs.Groups(m).Single(g => g.Name == "Wallstack1").Members.Count == 6, "the group holds them");
+            var text = E2kWriter.Write(m);
+            Check(text.Contains("GROUP \"Wallstack1\""), "the group goes to the .e2k");
+            var before = m.AreaAssigns.Count;
+            var c = Run(link, "auto_draw_cladding", new { use = "floors" });
+            var n = c["panels"]!.GetValue<int>();
+            Check(n == 12 && m.AreaAssigns.Count == before + 12, "six outside edges on two stories: " + n);
+            Check(m.AreaAssigns.Skip(before).All(a => a.Section == "None"), "null panels");
+            Check(Run(link, "auto_draw_cladding", new { use = "floors" })["panels"]!.GetValue<int>() == 0, "not made twice");
+        });
+
+        // Draw > Draw Wall Stacks, each of the 18 shapes with the New Wall Stack form's defaults, clicked where Ahmed
+        // clicked them on ETABS 23.2 (2026-12-04): shapes 1 to 16 at A1, B1, ... D4 of etabs23-wallstacks-forms-scratch.e2k,
+        // 17 and 18 at A1 and B1 of etabs23-wallstacks2-forms-scratch.e2k (grid 0/10/20/30 m, Story1 and Story2 3 m, N-mm).
+        // Each is drawn on the base model (the export without its stacks) after the stacks ETABS drew before it, and its
+        // panels, joints, sections, pier label, group and supports must be what ETABS wrote.
+        foreach (var (file, keys) in new[] { ("etabs23-wallstacks-forms-scratch.e2k", WallStacks.Shapes.Take(16).ToList()), ("etabs23-wallstacks2-forms-scratch.e2k", WallStacks.Shapes.Skip(16).ToList()) })
+            for (var k = 0; k < keys.Count; k++)
+            {
+                var (n, upTo) = (k, keys.Take(k + 1).ToList());
+                yield return ($"etabs objects: wall stack {keys[n].Number} {keys[n].Name} ({keys[n].Key}) with its defaults is what ETABS 23.2 drew", () =>
+                {
+                    var captured = E2kReader.Read(Sample(file));
+                    var m = StackBase(Sample(file));
+                    for (var i = 0; i < upTo.Count; i++)
+                    {
+                        var r = WallStacks.Add(m, upTo[i].Key, 10000 * (i % 4), 10000 * (i / 4), 0, null, null, null, false, false);
+                        Check(r.Group == "Wallstack" + (i + 1), "group " + r.Group);
+                    }
+                    var group = "Wallstack" + (n + 1);
+                    var (want, got) = (StackLines(captured, group), StackLines(Again(m), group));
+                    Check(want.Count >= 3 && want.Any(l => l.StartsWith("support", StringComparison.Ordinal)), "the capture has the stack's panels and supports");
+                    var diff = want.Except(got).Take(6).Select(x => "ETABS: " + x).Concat(got.Except(want).Take(6).Select(x => "made: " + x)).ToList();
+                    Check(want.SequenceEqual(got), $"{group} differs from ETABS 23.2 ({want.Count} lines, {got.Count} made):\n" + string.Join("\n", diff.Count > 0 ? diff : ["(same lines, another order)"]));
+                });
+            }
+
+        yield return ("etabs objects: the 16 wall stacks drawn as ETABS 23.2 drew them give its own .e2k lines, joint names and all, on a German Windows too", () =>
+        {
+            var culture = System.Globalization.CultureInfo.CurrentCulture;
+            System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo("de-DE"); // 8612.5, never 8612,5
+            try
+            {
+                foreach (var (file, count) in new[] { ("etabs23-wallstacks-forms-scratch.e2k", 16), ("etabs23-wallstacks2-forms-scratch.e2k", 2) })
+                {
+                    var m = StackBase(Sample(file));
+                    var shapes = WallStacks.Shapes.Skip(count == 16 ? 0 : 16).Take(count).ToList();
+                    for (var i = 0; i < count; i++) WallStacks.Add(m, shapes[i].Key, 10000 * (i % 4), 10000 * (i / 4), 0, null, null, null, false, false);
+                    var (want, got) = (Sample(file).Replace("\r", "").Split('\n'), E2kWriter.Write(m).Replace("\r", "").Split('\n'));
+                    string Squash(string l) => System.Text.RegularExpressions.Regex.Replace(l.Trim(), @"\s+", " ");
+                    foreach (var head in new[] { "$ WALL PROPERTIES", "$ PIER/SPANDREL NAMES", "$ POINT COORDINATES", "$ AREA CONNECTIVITIES", "$ GROUPS", "$ POINT ASSIGNS", "$ AREA ASSIGNS" })
+                    {
+                        List<string> Part(string[] lines) => lines.SkipWhile(l => l.Trim() != head).Skip(1).TakeWhile(l => !l.StartsWith('$')).Select(Squash).Where(l => l.Length > 0).ToList();
+                        var (a, b) = (Part(want), Part(got));
+                        var at = Enumerable.Range(0, Math.Min(a.Count, b.Count)).FirstOrDefault(i => a[i] != b[i], -1);
+                        Check(a.SequenceEqual(b), $"{file} {head}: {a.Count} lines from ETABS, {b.Count} made; first difference: " + (at >= 0 ? $"ETABS '{a[at]}', made '{b[at]}'" : "one is longer"));
+                    }
+                }
+            }
+            finally { System.Globalization.CultureInfo.CurrentCulture = culture; }
+        });
+
+        yield return ("etabs objects: a wall stack turned, mirrored, on part of the building, and its fields checked", () =>
+        {
+            var m = StackBase(Sample("etabs23-wallstacks-forms-scratch.e2k"));
+            var r = WallStacks.Add(m, "L", 5000, 5000, 90, new Dictionary<string, double> { ["LX"] = 2, ["LY"] = 4 }, "Story2", "Story2", false, false);
+            Check(r.Walls.All(w => w.EndsWith("@Story2")) && r.Walls.Count == 2, "only on Story2: " + string.Join(",", r.Walls));
+            Check(!m.PointAssigns.Any(), "no supports: the stack does not reach the base");
+            // L-Shaped Wall with LX 2, LY 4, T 300: the corner at (-(2000 - 150) / 2, -(4000 + 150) / 2) = (-925, -2075), turned 90 degrees.
+            var corner = m.Point(m.Area(r.Walls[0].Split('@')[0])!.PointNames[0])!;
+            Check(Math.Abs(corner.X - (5000 + 2075)) < 1e-6 && Math.Abs(corner.Y - (5000 - 925)) < 1e-6, $"corner turned: {corner.X}, {corner.Y}");
+            // Mirror About 3 turns it over its 3 axis: the default L's corner (-1575, -1725) goes to (+1575, -1725).
+            var m3 = WallStacks.Add(m, "L", 20000, 20000, 0, null, "Story1", "Story1", false, true);
+            var c3 = m.Point(m.Area(m3.Walls[0].Split('@')[0])!.PointNames[0])!;
+            Check(Math.Abs(c3.X - 21575) < 1e-6 && Math.Abs(c3.Y - 18275) < 1e-6 && m.PointAssigns.Count == 3, $"mirrored about 3: {c3.X}, {c3.Y}; supports at its three base joints");
+            Check(WallStacks.Layout("straight", new Dictionary<string, double> { ["L"] = 5 }).Single() is { Ax: -2500, Bx: 2500 }, "a 5 m straight wall from -2500 to 2500 mm");
+            foreach (var (shape, fields, why) in new[]
+            {
+                ("opening", new Dictionary<string, double> { ["L1"] = 3, ["L2"] = 2 }, "the piers longer than the wall"),
+                ("straight", new Dictionary<string, double> { ["L"] = 0 }, "a length of 0"),
+                ("straight", new Dictionary<string, double> { ["B"] = 2 }, "a field the shape has not"),
+                ("multi-cell", new Dictionary<string, double> { ["N"] = 1.5 }, "half a core"),
+            })
+            {
+                var threw = false;
+                try { WallStacks.Layout(shape, fields); } catch (ArgumentException) { threw = true; }
+                Check(threw, "refused: " + why);
+            }
+            // Three cores in one row: four cross walls, three openings.
+            var three = WallStacks.Layout("multi-cell", new Dictionary<string, double> { ["N"] = 3 });
+            Check(three.Count(w => w.Opening is not null) == 3 && three.Count(w => w.Ax == w.Bx) == 4, "three cores");
+            var link = new OfflineEtabs(m);
+            var shapes = (JsonArray)((JsonObject)EtabsObjectTools.All.Single(x => x.Name == "wall_stack_shapes").Invoke(JsonDocument.Parse("{}").RootElement, link))["shapes"]!;
+            Check(shapes.Count == 18 && shapes[16]!["fields"]!.AsArray().Count == 12, "18 shapes, C-Shaped Wall Zones with 12 fields");
+            var schema = JsonNode.Parse(EtabsObjectTools.All.Single(x => x.Name == "add_wall_stack").Schema)!["properties"]!["shape"]!["enum"]!.AsArray().Select(x => x!.GetValue<string>());
+            Check(schema.SequenceEqual(WallStacks.Shapes.Select(x => x.Key)), "add_wall_stack offers every shape by its key");
+        });
+
+        yield return ("etabs objects: a curved wall is written as ETABS 23.2 writes it, bottom edge 1 and top edge 3 reversed; multilinear, spline and Bezier beams read and written", () =>
+        {
+            // Captured on Ahmed's PC 2026-12-04 (scratch2.e2k): Wall Object Curve Data [W1 | Circular | 3 | 13.5].
+            var link = new OfflineEtabs(E2kReader.Read(Sample("etabs23-objects-forms-scratch.e2k")));
+            var m = link.Model;
+            m.AddWallSection("Wall1", "4000Psi", 250);
+            var w = m.AddWall(0, 12000, 6000, 12000, "Story1", "Wall1");
+            Run(link, "set_curve", new { @object = w.Label + "@Story1", type = "Circular Curve", through = new[] { new[] { 3000.0, 13500 } } });
+            var text = E2kWriter.Write(m);
+            var l = w.Label;
+            foreach (var line in new[]
+            {
+                $"AREACURVEDATA \"{l}\" \"Story1\" EDGENUM 1 CURVETYPE \"Circular Curve\" NUMCURVEPTS 3",
+                $"AREACURVEDATA \"{l}\" \"Story1\" EDGENUM 1 POINT 1 GLOBALX 0 GLOBALY 12000 GLOBALZ 0",
+                $"AREACURVEDATA \"{l}\" \"Story1\" EDGENUM 1 POINT 2 GLOBALX 6000 GLOBALY 12000 GLOBALZ 0",
+                $"AREACURVEDATA \"{l}\" \"Story1\" EDGENUM 1 POINT 3 GLOBALX 3000 GLOBALY 13500 GLOBALZ 0",
+                $"AREACURVEDATA \"{l}\" \"Story1\" EDGENUM 3 CURVETYPE \"Circular Curve\" NUMCURVEPTS 3",
+                $"AREACURVEDATA \"{l}\" \"Story1\" EDGENUM 3 POINT 1 GLOBALX 6000 GLOBALY 12000 GLOBALZ 3000",
+                $"AREACURVEDATA \"{l}\" \"Story1\" EDGENUM 3 POINT 2 GLOBALX 0 GLOBALY 12000 GLOBALZ 3000",
+                $"AREACURVEDATA \"{l}\" \"Story1\" EDGENUM 3 POINT 3 GLOBALX 3000 GLOBALY 13500 GLOBALZ 3000",
+            }) Check(Has(text, line), "not written as ETABS writes it: " + line);
+            Run(link, "set_curve", new { @object = l + "@Story1", type = "Straight Line" });
+            Check(!(m.Curves ?? []).Any(c => c.Label == l), "straight again: both edges' curves gone");
+
+            const string beams = """
+  LINECURVEDATA  "B1"  "Story2"  CURVETYPE "Multilinear Curve"  NUMCURVEPTS 4
+  LINECURVEDATA  "B1"  "Story2"  POINT 1  GLOBALX 0  GLOBALY 6000  GLOBALZ 6000
+  LINECURVEDATA  "B1"  "Story2"  POINT 2  GLOBALX 2000  GLOBALY 7000  GLOBALZ 6000
+  LINECURVEDATA  "B1"  "Story2"  POINT 3  GLOBALX 4000  GLOBALY 7000  GLOBALZ 6000
+  LINECURVEDATA  "B1"  "Story2"  POINT 4  GLOBALX 6000  GLOBALY 6000  GLOBALZ 6000
+""";
+            foreach (var (type, head) in new[] { ("Multilinear Curve", ""), ("Spline Curve", "  TENSION 0"), ("Bezier Curve", "") })
+            {
+                var src = Sample("etabs23-objects-forms-scratch.e2k");
+                var a = src.IndexOf("  LINECURVEDATA", StringComparison.Ordinal); var b = src.IndexOf("\n\n$ LINK ASSIGNS", StringComparison.Ordinal);
+                if (b < 0) b = src.IndexOf("\r\n\r\n$ LINK ASSIGNS", StringComparison.Ordinal);
+                var body = beams.Replace("Multilinear Curve\"  NUMCURVEPTS 4", type + "\"  NUMCURVEPTS 4" + head);
+                var mm = E2kReader.Read(src[..a] + body + src[b..]);
+                var c = mm.Curves!.Single();
+                Check(c.Type == type && c.Points.Count == 4 && (type != "Spline Curve" || c.Extra.SequenceEqual(["TENSION", "0"])), type + " read");
+                var poly = EtabsObjects.Polyline(c);
+                Check(poly[0].SequenceEqual(c.Points[0]) && poly[^1].SequenceEqual(c.Points[^1]), type + " drawn from I to J");
+                var outText = E2kWriter.Write(mm);
+                Check(Has(outText, $"LINECURVEDATA \"B1\" \"Story2\" CURVETYPE \"{type}\" NUMCURVEPTS 4" + head.Replace("  ", " ")), type + " written: " + string.Join(" | ", outText.Split('\n').Where(x => x.Contains("CURVETYPE"))));
+            }
+        });
+
+        yield return ("etabs objects: Auto Draw Cladding with floors, beams and columns writes the null areas, assignments and groups ETABS 23.2 wrote", () =>
+        {
+            // samples/etabs23-cladding-*.e2k: ETABS 23.2's own exports before and after each run (Ahmed's PC 2026-12-04).
+            static string Norm(string l) => System.Text.RegularExpressions.Regex.Replace(l.Trim(), @"\s+", " ");
+            static List<string> Of(string text, Func<string, bool> keep) => text.Split('\n').Select(Norm).Where(keep).ToList();
+            static bool Ours(string l) => System.Text.RegularExpressions.Regex.IsMatch(l, @"^(AREA|AREAASSIGN|GROUP) ""(A\d+|Cladding -A\d+)""");
+            foreach (var (use, file) in new[] { ("floors", "floors"), ("beams", "beams"), ("columns", "columns") })
+            {
+                var m = E2kReader.Read(Sample("etabs23-cladding-base-forms-scratch.e2k"));
+                Cladding.Draw(m, use, null);
+                var got = Of(E2kWriter.Write(m), Ours);
+                var want = Of(Sample($"etabs23-cladding-{file}-forms-scratch.e2k"), Ours);
+                Check(got.SequenceEqual(want), $"Use {use}: first difference at {got.Zip(want).TakeWhile(x => x.First == x.Second).Count()}: {got.Zip(want).SkipWhile(x => x.First == x.Second).Select(x => x.First + " <> " + x.Second).FirstOrDefault()}; only ours: {string.Join(" | ", got.Except(want))}; only ETABS: {string.Join(" | ", want.Except(got))}; counts {got.Count}/{want.Count}");
+                var back = E2kReader.Read(Sample($"etabs23-cladding-{file}-forms-scratch.e2k"));
+                Check(back.Areas.Count(a => a.Kind == AreaKind.Null) == (use == "columns" ? 4 : 6), "ETABS's null areas are read as null areas");
+            }
+        });
+
+        yield return ("etabs objects: Quick Draw Area Around Point gives the floor ETABS 23.2 gave: square to the axes, the local axis as ANG", () =>
+        {
+            // pc-captures/etabs-objects/quick-area: X 2000, Y 1000 at (3000, 3000), Story2; Local Axis 30 adds ANG 30 only.
+            var link = new OfflineEtabs(E2kReader.Read(Full()));
+            var m = link.Model;
+            var made = Run(link, "quick_area_around_point", new { at = new[] { 3000.0, 3000 }, x = 2000.0, y = 1000.0, angle = 30.0, stories = new[] { "Story2" }, section = "Slab1" })["floors"]!.AsArray();
+            var label = made[0]!.GetValue<string>().Split('@')[0];
+            var corners = Physical.Areas(m).Single(a => a.Label == label).Corners.Select(c => (c.X, c.Y)).ToList();
+            Check(corners.SequenceEqual([(2000.0, 2500.0), (4000.0, 2500.0), (4000.0, 3500.0), (2000.0, 3500.0)]), "the corners ETABS drew: " + string.Join(" ", corners));
+            Check(Has(E2kWriter.Write(m), $"AREAASSIGN \"{label}\" \"Story2\" SECTION \"Slab1\" ANG 30 OBJMESHTYPE \"DEFAULT\" ADDRESTRAINT \"No\" CARDINALPOINT \"TOP\" TRANSFORMSTIFFNESSFOROFFSETS \"No\""), "the assignment as ETABS wrote it");
+        });
+    }
+}

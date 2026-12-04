@@ -150,7 +150,7 @@ public static class S2kWriter
             else notes.Add($"Frame {name} has no section that went across ({f.Section ?? "none"}); SAP2000 gives it its default.");
         }
 
-        var areas = Physical.Areas(m).ToList();
+        var areas = Physical.Areas(m).Where(a => a.Kind != AreaKind.Null).ToList(); // a null area (cladding) has no shell to send, as before it was read
         var areaNames = new Dictionary<(string Label, string Story), string>();
         var areaConnect = new List<IReadOnlyList<(string, string)>>();
         var areaSections = new List<IReadOnlyList<(string, string)>>();
