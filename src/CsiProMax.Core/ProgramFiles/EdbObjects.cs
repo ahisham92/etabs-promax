@@ -71,6 +71,8 @@ public static partial class EdbModel
         "AREAASSIGN ADDRESTRAINT on floors and TRANSFORMSTIFFNESSFOROFFSETS: only one value of each seen in a way that ties it to no field",
         "LINEASSIGN COLSPLICEHEIGHT: only 0 seen, so the height field (the double after ColumnSplice) is not proven by a value",
         "line, area and point loads in directions other than those seen (local 1 2 3 and gravity)",
+        "LOADCASE MAXMODES ... EIGENSHIFTFREQ EIGENCUTOFF EIGENTOL of an eigen case: the shift and cutoff are fields 4 and 5 of SolutionControl in an order no file proves (both 0 everywhere)",
+        "SHELLPROP ONEWAYLOADDIST \"No\": only the \"Yes\" of a membrane slab is seen (field 5 of the shell property)",
     ];
 
     sealed partial class Writer

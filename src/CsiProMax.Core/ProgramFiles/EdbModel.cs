@@ -140,7 +140,8 @@ public static partial class EdbModel
             if (Text(info.Field("Title2")) is { } title2) Line("TITLE2", Q(title2));
             Line("PREFERENCE", "MERGETOL", N(D(Record(s1, 7), 1)));
             var llrf = Record(s1, 31);
-            var method = I(llrf, 2) switch { 3 => "ASCE7-10", 12 => "UBC97", var m => "Method" + m };
+            // 0 is a new model's preference not set yet (00-base, 23.2): the program writes its default, ASCE7-10.
+            var method = I(llrf, 2) switch { 0 or 3 => "ASCE7-10", 12 => "UBC97", var m => "Method" + m };
             if (I(llrf, 11) == 1) Line("RLLF", "METHOD", Q(method), "USEDEFAULTMIN", Q("YES"));
             else Line("RLLF", "METHOD", Q(method), "USEDEFAULTMIN", Q("NO"), "MINSINGLE", N(D(llrf, 5)), "MINMULTI", N(D(llrf, 6)));
         }
@@ -189,12 +190,12 @@ public static partial class EdbModel
                 foreach (var (dir, list) in new[] { ("X", 7), ("Y", 8) })
                     foreach (var guide in List(g, list).Where(x => x.Class is not null))
                     {
-                        // The coordinate is the second double of the guide's raw bytes (learnt from the program's
+                        // The coordinate is the second double of the guide's raw bytes; the bubble's bytes are a flag, its size, then its end (byte 9: 1 start, 2 end; learnt from 00-base, X grids at the end, Y at the start) and whether it shows (byte 13) (learnt from the program's
                         // default model only: none of the three files compared has grid lines).
                         var raw = guide.Items![2].Bytes;
                         var bubble = guide.Items[4].Bytes;
                         Line("GRID", Q(g.Field("Name")!.Text), "LABEL", Q(guide.Field("Name")!.Text), "DIR", Q(dir), "COORD", N(BitConverter.ToDouble(raw, 8)),
-                            "VISIBLE", Q(bubble[13] != 0 ? "Yes" : "No"), "BUBBLELOC", Q(bubble[8] == 2 ? "End" : "Start"));
+                            "VISIBLE", Q(bubble[13] != 0 ? "Yes" : "No"), "BUBBLELOC", Q(bubble[9] == 2 ? "End" : "Start"));
                     }
             }
         }
@@ -436,6 +437,9 @@ public static partial class EdbModel
                     else
                     {
                         words.AddRange(["MATERIAL", Q(Material(I(s, 3))), "MODELINGTYPE", Q(Word(ModelingTypes, I(s, 6)))]);
+                        // Field 5 is one-way load distribution (00-base: only the membrane slab Plank1 has 1, and only it has
+                        // the word). What a membrane slab with 0 writes is not seen yet, so nothing is written then.
+                        if (kind == 1 && I(s, 5) == 1) words.AddRange(["ONEWAYLOADDIST", Q("Yes")]);
                         if (kind == 1) words.AddRange(["SLABTYPE", Q(Word(SlabTypes, I(deck, 19))), "SLABTHICKNESS", N(s.Field("SlabThickness")!.Double)]);
                         else words.AddRange(["WALLTHICKNESS", N(wallThickness)]);
                         if (s.Field("TimeDependent") is { Items: not null } td && td.Items[0].Number == 1) words.AddRange(["NOTIONALUSERVALUE", N(td.Items[1].Double)]);
@@ -635,6 +639,12 @@ public static partial class EdbModel
                         Line("LOADCASE", name, "TYPE", Q("Linear Static"), "INITCOND", init);
                         foreach (var l in loads.Where(l => l.Field("LoadType")!.Number == 1))
                             Line("LOADCASE", name, "LOADPAT", Q(Name(patterns, l.Field("LoadName")!.Number)), "SF", N(D(l, 18)));
+                        break;
+                    case 6:
+                        // Eigen (00-base). MAXMODES and MINMODES are written as for Ritz; EIGENSHIFTFREQ and EIGENCUTOFF are
+                        // fields 4 and 5 of SolutionControl in some order, both 0 in every file seen, so the line is not
+                        // written until a file tells them apart (see Unread).
+                        Line("LOADCASE", name, "TYPE", Q("Modal - Eigen"), "INITCOND", init);
                         break;
                     case 7:
                         Line("LOADCASE", name, "TYPE", Q(I(c, 6) == 1 ? "Modal - Ritz" : "Modal - Eigen"), "INITCOND", init);
