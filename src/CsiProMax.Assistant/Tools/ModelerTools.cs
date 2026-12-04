@@ -24,7 +24,8 @@ public static class ModelerTools
             {"type":"object","required":["title"],"properties":{
               "title":{"type":"string"},
               "program":{"type":"string","enum":["etabs","sap2000","safe"],"description":"The CSI program the model is for (default etabs): the Modeler then offers what that program has, and saving writes its file (.e2k, .s2k or .f2k) beside the Modeler's own file (.cpme, .cpms or .cpmf)."},
-              "template":{"type":"string","enum":["empty","concrete_frame","blank","grid_only","beam","steel_deck","staggered_truss","flat_slab","flat_slab_perimeter_beams","waffle_slab","two_way_or_ribbed_slab"],"description":"empty or concrete_frame; or one of the program's New Model Quick Templates (blank ... two_way_or_ribbed_slab), built from x_grids, y_grids, story_data and 'quick'."},
+              "template":{"type":"string","enum":["empty","concrete_frame","blank","grid_only","beam","steel_deck","staggered_truss","flat_slab","flat_slab_perimeter_beams","waffle_slab","two_way_or_ribbed_slab","sap_2d_trusses","sap_3d_trusses","sap_2d_frames","sap_3d_frames","sap_wall","sap_flat_slab","sap_shells","sap_staircases","sap_storage"],"description":"empty or concrete_frame; or one of the program's New Model Quick Templates (blank ... two_way_or_ribbed_slab), built from x_grids, y_grids, story_data and 'quick'; or one of SAP2000's New Model templates (sap_...), built in 3D from 'sap' (the model is for SAP2000)."},
+              "sap":{"type":"object","description":"SAP2000 templates: {type, values, sections, restraints, gridlines, rows}. type is one of the template form's types (2D Trusses: Sloped Truss, Vertical Truss, Pratt Truss; 3D Trusses: Roof Truss, Transmission Tower 1-4; 2D Frames: Portal, Braced (Concentric), Braced (Eccentric); 3D Frames: Open Frame Building, Perimeter Frame Building, Beam-Slab Building, Flat Plate Building; Shells: Cylinder, Barrel Shell, Multi-Bay Cylindrical Shell, Hyperbolic Paraboloid, Partial Sphere, Spherical Dome, Parabolic Dome; Staircases: Staircase 1, Staircase 2, Spiral Staircase; Storage Structures: Water Tower Type 1, Water Tower Type 2, Circular Silo). values: the form's boxes in m and degrees, by key (divisions, division_length, height, l1 n1 l2 n2 h1 h2 h3, bays_x bays_y span_x span_y divisions_x divisions_y, stories story_height bays bay_width gap_width bay_width_x bay_width_y, width_x width_z divisions_z middle_strip_x middle_strip_y, radius divisions_angular length divisions_axial roll_down_angle ty1 ty2 tz1 tz2 start_x end_x c, left_width stair_length right_width opening width_1 width_2 max_mesh t1 t2 inner_radius outer_radius total_height divisions_radial, max_spacing_z). sections: chords, braces, beams, columns, areas (the model's section names). rows: [[elevation, width or diameter]] for storage structures; towers [[elevation, width, a, b]] as SAP2000's Elevation / Width / a[H] / b[W] table (a: where on the leg the panel's braces start, as a part of its height; b: where on the side above they end, as a part of the width)."},
               "x_grids":{"type":"array","items":{"type":"object","properties":{"label":{"type":"string"},"at":{"type":"number"},"visible":{"type":"boolean"},"bubble":{"type":"string"}}},"description":"Quick templates: the grid lines spaced along X (a line at x = at), in m."},
               "y_grids":{"type":"array","items":{"type":"object","properties":{"label":{"type":"string"},"at":{"type":"number"},"visible":{"type":"boolean"},"bubble":{"type":"string"}}}},
               "story_data":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"height":{"type":"number"}}},"description":"Quick templates: the stories from the lowest up, heights in m."},
@@ -110,6 +111,7 @@ public static class ModelerTools
         {
             var template = a.Text("template", "empty");
             if (QuickTemplates.Kinds.Contains(template)) model = QuickTemplates.Build(Quick(a, title, template));
+            else if (SapTemplates.Kinds.Contains(template)) model = SapTemplates.Build(SapForm(a, title, template));
             else if (template == "concrete_frame")
             {
                 var xs = a.Items("x_spans").Select(v => v.GetDouble()).ToArray();
@@ -119,9 +121,35 @@ public static class ModelerTools
             else model = ModelEdit.New(title);
         }
         catch (Exception ex) when (ex is ArgumentException or KeyNotFoundException or InvalidOperationException or FormatException) { throw new ToolInputException(ex.Message); }
-        model.Target = Target(a.Text("program", "etabs"));
+        model.Target = SapTemplates.Kinds.Contains(a.Text("template", "empty")) ? "sap2000" : Target(a.Text("program", "etabs"));
         o.Replace(model, "");
         return Summary(o);
+    }
+
+    /// <summary>A SAP2000 template form's values from the tool's 'sap' object.</summary>
+    internal static SapTemplates.Form SapForm(JsonElement a, string title, string kind)
+    {
+        var f = new SapTemplates.Form { Kind = kind, Title = title };
+        if (!a.TryGetProperty("sap", out var s) || s.ValueKind != JsonValueKind.Object) return f;
+        if (s.TryGetProperty("type", out var t) && t.ValueKind == JsonValueKind.String) f.Type = t.GetString() ?? "";
+        if (s.TryGetProperty("values", out var v) && v.ValueKind == JsonValueKind.Object)
+            foreach (var p in v.EnumerateObject())
+                if (p.Value.ValueKind == JsonValueKind.Number) f.Values[p.Name] = p.Value.GetDouble();
+                else throw new ToolInputException($"'{p.Name}' is a number.");
+        if (s.TryGetProperty("sections", out var sec) && sec.ValueKind == JsonValueKind.Object)
+            foreach (var p in sec.EnumerateObject()) if (p.Value.ValueKind == JsonValueKind.String) f.Sections[p.Name] = p.Value.GetString() ?? "";
+        if (s.TryGetProperty("restraints", out var r) && r.ValueKind is JsonValueKind.True or JsonValueKind.False) f.Restraints = r.GetBoolean();
+        if (s.TryGetProperty("gridlines", out var gl) && gl.ValueKind is JsonValueKind.True or JsonValueKind.False) f.Gridlines = gl.GetBoolean();
+        if (s.TryGetProperty("rows", out var rows) && rows.ValueKind == JsonValueKind.Array)
+            foreach (var row in rows.EnumerateArray())
+            {
+                if (row.ValueKind != JsonValueKind.Array || row.GetArrayLength() < 2 || row[0].ValueKind != JsonValueKind.Number || row[1].ValueKind != JsonValueKind.Number)
+                    throw new ToolInputException("Each row is [elevation, width or diameter] (towers: [elevation, width, a, b]).");
+                f.Profile.Add((row[0].GetDouble(), row[1].GetDouble()));
+                if (row.GetArrayLength() >= 4 && row[2].ValueKind == JsonValueKind.Number && row[3].ValueKind == JsonValueKind.Number)
+                    f.Fractions.Add((row[2].GetDouble(), row[3].GetDouble()));
+            }
+        return f;
     }
 
     internal static QuickTemplate Quick(JsonElement a, string title, string kind)
@@ -309,7 +337,7 @@ public static class ModelerTools
         var o = Offline(e);
         var name = a.Need("name");
         var kind = a.Need("kind");
-        var material = a.Text("material", ModelEdit.DefaultConcrete);
+        var material = a.Text("material", ModelEdit.ConcreteOf(o.Model));
         material = e.Materials().FirstOrDefault(m => string.Equals(m, material, StringComparison.OrdinalIgnoreCase))
             ?? throw new ToolInputException($"There is no material '{material}'. The model has: {string.Join(", ", e.Materials())}.");
         switch (kind)

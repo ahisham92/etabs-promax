@@ -148,6 +148,7 @@ public static class ProgramTables
                 {
                     var full = new Dictionary<string, string>(StringComparer.Ordinal) { ["Material"] = mat.Name };
                     foreach (var (k, v) in row) full[k] = v;
+                    KeepOwn(mat, table, full);
                     (all.TryGetValue(MaterialGroup + table, out var list) ? list : all[MaterialGroup + table] = []).Add(full);
                 }
         return all;
@@ -185,8 +186,38 @@ public static class ProgramTables
             if (ManyRows.Contains(table, StringComparer.OrdinalIgnoreCase) || !o.TryGetValue(table, out var have)) { o[table] = rows.Select(r => new Dictionary<string, string>(r, StringComparer.Ordinal)).ToList(); continue; }
             foreach (var (k, v) in rows[0]) have[0][k] = v;
         }
+        // The fields the material's own keywords hold are the material's, not the rows kept from the file it came from:
+        // an Fc changed in the Engine went into SAP2000's "03b - Concrete Data" with the file's old value, because the
+        // kept row was written over it (live-link thread on Ahmed's SAP2000 model, 2026-12-04). So the keywords win, and a
+        // shear modulus or unit mass kept from a row whose modulus or weight has since changed is left for the program to
+        // work out again.
+        foreach (var (table, rows) in o) if (rows.Count > 0) KeepOwn(mat, table, rows[0]);
         return o;
     }
+
+    private static readonly Dictionary<string, (string Field, string Key)[]> Owned = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Basic Mechanical Properties"] = [("UnitWeight", "WEIGHTPERVOLUME"), ("E1", "E"), ("U12", "U"), ("A1", "A")],
+        ["Concrete Data"] = [("Fc", "FC")],
+        ["Steel Data"] = [("Fy", "FY"), ("Fu", "FU"), ("Fye", "FYE"), ("Fue", "FUE"), ("EffFy", "FYE"), ("EffFu", "FUE")],
+        ["Rebar Data"] = [("Fy", "FY"), ("Fu", "FU"), ("Fye", "FYE"), ("Fue", "FUE"), ("EffFy", "FYE"), ("EffFu", "FUE")],
+        ["Tendon Data"] = [("Fy", "FY"), ("Fu", "FU")],
+    };
+
+    /// <summary>Puts the material's own keyword values over a kept row of one of its tables (see <see cref="MaterialData"/>).</summary>
+    private static void KeepOwn(Material mat, string table, Dictionary<string, string> row)
+    {
+        if (!Owned.TryGetValue(table, out var map)) return;
+        var changed = false;
+        foreach (var (field, key) in map)
+            if (mat.Get(key) is { } v && row.TryGetValue(field, out var kept) && !SameNumber(kept, v)) { row[field] = v; changed = true; }
+        if (changed && table.Equals("Basic Mechanical Properties", StringComparison.OrdinalIgnoreCase)) { row.Remove("G12"); row.Remove("UnitMass"); }
+    }
+
+    private static bool SameNumber(string a, string b) =>
+        double.TryParse(a, NumberStyles.Float, CultureInfo.InvariantCulture, out var x) && double.TryParse(b, NumberStyles.Float, CultureInfo.InvariantCulture, out var y)
+            ? x == y || Math.Abs(x - y) <= 1e-9 * Math.Max(Math.Abs(x), Math.Abs(y))
+            : a == b;
 
     /// <summary>A row of a writer's table with the fields of <paramref name="extra"/> put in (renamed by <paramref name="rename"/>).</summary>
     public static List<(string, string)> With(IEnumerable<(string, string)> row, IReadOnlyDictionary<string, string>? extra, Func<string, string>? rename = null)

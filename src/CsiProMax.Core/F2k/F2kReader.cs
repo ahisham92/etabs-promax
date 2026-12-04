@@ -100,7 +100,8 @@ public static class F2kReader
             if (!named.Add(n)) n = n + " " + i.ToString(CultureInfo.InvariantCulture);
             return R(("AxisDir", "Z"), ("GridID", n), ("XRYZCoord", N(z)));
         }));
-        Put("GRID LINES", T("GRID DEFINITIONS - GRID LINES").Select(g => R(("AxisDir", S(g, "Grid Line Type").StartsWith("Y", StringComparison.OrdinalIgnoreCase) ? "Y" : "X"), ("GridID", S(g, "ID")), ("XRYZCoord", S(g, "Ordinate")))));
+        Put("GRID LINES", T("GRID DEFINITIONS - GRID LINES").Select(g => R(("AxisDir", S(g, "Grid Line Type").StartsWith("Y", StringComparison.OrdinalIgnoreCase) ? "Y" : "X"), ("GridID", S(g, "ID")), ("XRYZCoord", S(g, "Ordinate")),
+            ("Visible", S(g, "Visible", "Yes")), ("BubbleLoc", S(g, "Bubble Location")))));
 
         // Materials: the same fields as SAP2000's, in tables of other names.
         Put("MATERIAL PROPERTIES 01 - GENERAL", T("MATERIAL PROPERTIES - GENERAL"));
@@ -120,6 +121,10 @@ public static class F2kReader
             ("t3", S(r, "Depth")), ("t2", S(r, "Width")), ("ConcBeam", S(r, "Design Type") == "Beam" ? "Yes" : "No"), .. Mods(r)])));
         Put("FRAME SECTION PROPERTIES 01 - GENERAL", T("FRAME SECTION PROPERTY DEFINITIONS - CONCRETE CIRCLE").Select(r => R([("SectionName", S(r, "Name")), ("Material", S(r, "Material")), ("Shape", "Circle"),
             ("t3", S(r, "Diameter")), .. Mods(r)])));
+        Put("FRAME SECTION PROPERTIES 01 - GENERAL", T("FRAME SECTION PROPERTY DEFINITIONS - CONCRETE TEE").Select(r => R([("SectionName", S(r, "Name")), ("Material", S(r, "Material")), ("Shape", "Tee"),
+            ("t3", S(r, "Total Depth")), ("t2", S(r, "Total Width")), ("tf", S(r, "Flange Thickness")), ("tw", S(r, "Web Thickness at Flange")), ("ConcBeam", S(r, "Design Type") == "Beam" ? "Yes" : "No"), .. Mods(r)])));
+        Put("FRAME SECTION PROPERTIES 01 - GENERAL", T("FRAME SECTION PROPERTY DEFINITIONS - CONCRETE L").Select(r => R([("SectionName", S(r, "Name")), ("Material", S(r, "Material")), ("Shape", "Concrete L"),
+            ("t3", S(r, "Total Depth")), ("t2", S(r, "Total Width")), ("tf", S(r, "Horizontal Leg Thickness")), ("tw", S(r, "Vertical Leg Thickness at Corner")), ("ConcBeam", S(r, "Design Type") == "Beam" ? "Yes" : "No"), .. Mods(r)])));
         Put("FRAME SECTION PROPERTIES 01 - GENERAL", T("FRAME SECTION PROPERTY DEFINITIONS - STEEL I/WIDE FLANGE").Select(r => R([("SectionName", S(r, "Name")), ("Material", S(r, "Material")), ("Shape", "I/Wide Flange"),
             ("t3", S(r, "Total Depth")), ("t2", S(r, "Top Flange Width")), ("tf", S(r, "Top Flange Thickness")), ("tw", S(r, "Web Thickness")),
             ("t2b", S(r, "Bottom Flange Width")), ("tfb", S(r, "Bottom Flange Thickness")), .. Mods(r)])));
@@ -326,6 +331,20 @@ public static class F2kReader
             catch (ArgumentException ex) { notes.Add($"Design strip {g.Key}: {ex.Message}"); }
         }
         SlabObjects(m, T, points, floorStory, notes);
+
+        // Wall sections and one-way slabs: SAP2000's area sections, which the file is read through, have no wall kind and
+        // no one-way load, so SAFE's own rows give them back (Ahmed 2026-12-04: nothing lost going in or out).
+        foreach (var r in T("WALL PROPERTY DEFINITIONS - SPECIFIED"))
+            if (m.ShellSections.Find(x => x.Name == S(r, "Name")) is { IsWall: false } wall)
+                try { PropertyDefs.SetShellType(m, wall.Name, wall.Name, true, "Slab", wall.Get("MODELINGTYPE") ?? "ShellThin", wall.Thickness ?? D(r, "Wall Thickness"), wall.Material, false); }
+                catch (ArgumentException ex) { notes.Add($"Wall section {wall.Name}: {ex.Message}"); }
+        foreach (var r in T("SLAB PROPERTY DEFINITIONS").Where(r => S(r, "One Way Load Distribution?").Equals("Yes", StringComparison.OrdinalIgnoreCase)))
+            if (m.ShellSections.Find(x => x.Name == S(r, "Name")) is { IsWall: false } slab && slab.Lines.Count > 0 && slab.Get("ONEWAYLOADDIST") is null)
+            {
+                var line = slab.Lines[0];
+                var at = line.FindIndex(t => t.Equals("MODELINGTYPE", StringComparison.OrdinalIgnoreCase));
+                line.InsertRange(at >= 0 && at + 2 <= line.Count ? at + 2 : line.Count, ["ONEWAYLOADDIST", E2kText.Quote("Yes")]);
+            }
     }
 
     /// <summary>
