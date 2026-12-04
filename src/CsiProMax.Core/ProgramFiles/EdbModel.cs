@@ -632,6 +632,77 @@ public static partial class EdbModel
         static readonly Dictionary<long, string> WindCodes = new() { [16] = "EUROCODE1 2005", [18] = "ASCE 7-10", [27] = "ASCE 7-16" };
         static readonly Dictionary<long, string> Ec8Countries = new() { [1] = "CEN Default", [10] = "Portugal" };
 
+        /// <summary>The other seismic codes, each its name in the text file and its words after the stories, learnt from
+        /// capture b13-autocodes (ETABS 23.2 on Ahmed's PC, 2026-12-04: every number set once, every option to a value
+        /// other than its default, read back from the saved file). A word list says, in order:
+        /// <c>?F=V</c> the record is written only when field F holds V (an option seen only at that value);
+        /// <c>T</c> / <c>T1</c> the user period (field 15 is 3, PERIODTYPE "USER" then USERT or USERT1 from field 18);
+        /// <c>=W</c> the word W as it is; <c>K:F</c> the word K then field F's number;
+        /// <c>K:F'A,B</c> / <c>K:F^A,B</c> the word K then field F's option, quoted or not, from a list counted from 0
+        /// where <c>_</c> is an option not seen (a <c>~</c> is a space). A value not on the list writes no line: an option
+        /// is only listed when the capture shows it, or both its default and the value set fit the code's own order
+        /// (site class C 3 and D 4 give A to E).</summary>
+        static readonly Dictionary<long, (string Code, string Words)> SeismicSpecs = new()
+        {
+            [2] = ("UBC 97", "?29=2 ?30=3 T Ca:32 Cv:33 SOURCETYPE:35'_,A,B,C SOURCEDIST:36 I:39 R:40"),
+            [5] = ("NBCC 95", "?43=2 TYPE:41'_,_,OTHER DS:49 T Za:42 Zv:44 USERZVR:45 I:46 F:47 R:48"),
+            [6] = ("ASCE 7-02", "?50=2 T SEISMICGROUP:51'_,I,II,III Ss:53 S1:54 Fa:55 Fv:56 R:57"),
+            [8] = ("Chinese 2010", "T1 ALPHAMAX:68 SI:69'_,_,_,_,8~(0.20g),8~(0.30g) DAMPRATIO:70 TG:71 PTDF:72 ENHANCEFAC:73"),
+            [12] = ("IS1893 2002", "?74=2 T Z:75 I:76 S:77'_,I,II,III R:78"),
+            [13] = ("ASCE 7-05", "?86=2 T =OPTION =USER R:82 OMEGA:83 CD:84 I:85 SITECLASS:93'_,A,B,C,D,E,F Ss:90 S1:91 TL:92"),
+            [14] = ("NBCC 2005", "T STRUCTURETYPE:133'_,CMF Rd:134 Ro:135 IE:136 Mv:142 SITECLASS:144'_,A,B,C,D,E PGA:137 S02:138 S05:139 S1:140 S2:141"),
+            [16] = ("AS 1170 2007", "T SITECLASS:175^_,A,B,C,D,E KP:176 Z:177 SP:178 MU:179"),
+            [19] = ("NBCC 2010", "T STRUCTURETYPE:148'_,CMF Rd:157 Ro:158 IE:159 Mv:160 SITECLASS:147'_,A,B,C,D,E PGA:149 S02:150 S05:151 S1:152 S2:153 S4:154"),
+            [20] = ("Italian NTC 2008", ItalianNtc),
+            [24] = ("Dominican Republic R-001", "T1 Ss:232 S1:233 Fa:234 Fv:235 U:236 R:237"),
+            [26] = ("NBCC 2015", "T STRUCTURETYPE:243'_,CMF Rd:259 Ro:260 IE:261 Mv:262 SITECLASS:242'_,A,B,C,D,E PGA:244 S02:245 S05:246 S1:247 S2:248 S5:250 S10:251"),
+            [28] = ("IS 1893:2016", "?74=2 T Z:75 I:76 S:77'_,I,II,III R:78"),
+            [29] = ("ASCE 7-16", "?111=2 T R:121 OMEGA:122 CD:123 I:124 SITECLASS:112'_,A,B,C,D,E,F Ss:116 S1:117 TL:118"),
+            [32] = ("Italian NTC 2018", ItalianNtc),
+            [34] = ("ASCE 7-22", "T METHODTYPE:125'_,2 SITECLASS:130'_,DEFAULT Sds:127 Sd1:128 TL:129 S1:117 R:121 I:124 OMEGA:122 CD:123"),
+            [35] = ("NBCC 2020", "T STRUCTURETYPE:243'_,CMF Rd:259 Ro:260 IE:261 Mv:262 S02:245 S05:246 S1:247 S2:248 S5:250 S10:251"),
+            [36] = ("AS 1170.4:2024", "T SITECLASS:175^_,A,B,C,D,E KP:176 Z:177 SP:178 MU:179"),
+            [37] = ("NBCC 2025", "T STRUCTURETYPE:243'_,CMF Rd:259 Ro:260 IE:261 Mv:262 S02:245 S05:246 S1:247 S2:248 S5:250 S10:251"),
+        };
+
+        const string ItalianNtc = "?189=2 T =OPTION =USER PGA:193 F0:194 TCS:195 LIMITSTATE:196'_,_,_,SLV USAGECLASS:197'_,_,II NOMINALLIFE:199 "
+            + "SPECTYPE:198'_,EH SOILTYPE:202'_,A,B,C,D,E TOPOGRAPHY:203'_,T1,T2,T3,T4 HOVERHRATIO:204 XI:208 Q:209 LAMBDA:210";
+
+        /// <summary>The words of a code's word list (see <see cref="SeismicSpecs"/>) for one record, or null when the record
+        /// holds a value the list does not know, so no line is written rather than a wrong one.</summary>
+        static List<string>? SpecWords(Value a, string spec)
+        {
+            var words = new List<string>();
+            foreach (var token in spec.Split(' '))
+            {
+                if (token[0] == '?')
+                {
+                    var (f, v) = (token[1..].Split('=')[0], token.Split('=')[1]);
+                    if (I(a, int.Parse(f, CultureInfo.InvariantCulture)) != long.Parse(v, CultureInfo.InvariantCulture)) return null;
+                }
+                else if (token is "T" or "T1")
+                {
+                    if (I(a, 15) != 3) return null;
+                    words.AddRange(["PERIODTYPE", Q("USER"), token == "T" ? "USERT" : "USERT1", N(D(a, 18))]);
+                }
+                else if (token[0] == '=') words.Add(token[1..]);
+                else
+                {
+                    var colon = token.IndexOf(':');
+                    var mark = token.IndexOfAny(['\'', '^'], colon);
+                    var field = int.Parse(mark < 0 ? token[(colon + 1)..] : token[(colon + 1)..mark], CultureInfo.InvariantCulture);
+                    words.Add(token[..colon]);
+                    if (mark < 0) { words.Add(a.Items![field].Kind == Kind.Double ? N(D(a, field)) : N(I(a, field))); continue; }
+                    var options = token[(mark + 1)..].Split(',');
+                    var at = I(a, field);
+                    if (at < 0 || at >= options.Length || options[at] == "_") return null;
+                    var word = options[at].Replace('~', ' ');
+                    words.Add(token[mark] == '\'' ? Q(word) : word);
+                }
+            }
+            return words;
+        }
+
         /// <summary>The stories of an automatic load, as 1-based places in the stories top first: the bottom story in
         /// field 22 of a seismic record and 13 of a wind (b11's bottom Story1 is 2, a model's base is the last story), the
         /// top story two fields before it, 20 and 11 (b12's top Story1 is 2).</summary>
@@ -639,14 +710,22 @@ public static partial class EdbModel
 
         void Seismic(Value a)
         {
-            if (a.Format != 10 || !SeismicCodes.TryGetValue(I(a, 1), out var code)) return;
+            if (a.Format != 10) return;
+            var spec = SeismicSpecs.TryGetValue(I(a, 1), out var other) ? other.Words : null;
+            if (!SeismicCodes.TryGetValue(I(a, 1), out var code) && spec is null) return;
+            code ??= other.Code;
             string[] dirs = ["X", "Y", "X+ECC", "Y+ECC", "X-ECC", "Y-ECC"];
             var words = new List<string> { "SEISMIC", Q(Name(patterns, I(a, 4))), Q(code), "DIR", Q(string.Join(" ", dirs.Where((_, k) => I(a, 8 + k) != 0))) };
             // ECC only with an eccentric direction: b12's DIR "X" writes none, though the ratio stays in field 27.
             if (Enumerable.Range(10, 4).Any(k => I(a, k) != 0)) words.AddRange(["ECC", N(D(a, 27))]);
             words.AddRange(AutoStories(a, 22));
             var period = I(a, 15);
-            switch (I(a, 1))
+            if (spec is not null)
+            {
+                if (SpecWords(a, spec) is not { } more) return;
+                words.AddRange(more);
+            }
+            else switch (I(a, 1))
             {
                 case 9:
                     // User Coefficient writes no period (b11's SUC has field 15 2, FIXED05's 0).

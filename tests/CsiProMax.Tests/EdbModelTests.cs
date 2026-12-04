@@ -381,6 +381,25 @@ static class EdbModelTests
             var noEcc = Rec("AutoSeismicLoad", 10, 230, (1, Int(9)), (4, Int(2)), (8, Int(1)), (20, Int(1)), (22, Int(2)), (27, Dbl(0.05)), (219, Dbl(0.037)), (220, Dbl(1.6)));
             Check(Has(Objects(seismic: noEcc), "SEISMIC \"EQ\" \"User Coefficient\" DIR \"X\" TOPSTORY \"Story1\" BOTTOMSTORY \"Base\" SHEARCOEFF 0.037 HEIGHTEXPONENT 1.6"), "no ECC without an eccentric direction (b12)");
 
+            // The other codes from b13-autocodes (2026-12-04): a code's word list, an option by its place, an unseen one refused.
+            var nbcc = Rec("AutoSeismicLoad", 10, 265, (1, Int(26)), (4, Int(2)), (10, Int(1)), (15, Int(3)), (18, Dbl(0.51)), (20, Int(1)), (22, Int(2)), (27, Dbl(0.058)),
+                (242, Int(4)), (243, Int(1)), (244, Dbl(0.511)), (245, Dbl(1.18)), (246, Dbl(0.683)), (247, Dbl(0.343)), (248, Dbl(0.183)), (250, Dbl(0.026)), (251, Dbl(0.0093)),
+                (259, Dbl(5.05)), (260, Dbl(1.53)), (261, Dbl(1.25)), (262, Dbl(1.26)));
+            Check(Has(Objects(seismic: nbcc), "SEISMIC \"EQ\" \"NBCC 2015\" DIR \"X+ECC\" ECC 0.058 TOPSTORY \"Story1\" BOTTOMSTORY \"Base\" PERIODTYPE \"USER\" USERT 0.51 " +
+                "STRUCTURETYPE \"CMF\" Rd 5.05 Ro 1.53 IE 1.25 Mv 1.26 SITECLASS \"D\" PGA 0.511 S02 1.18 S05 0.683 S1 0.343 S2 0.183 S5 0.026 S10 0.0093"), "NBCC 2015 as b13-1 writes it");
+            var as1170 = Rec("AutoSeismicLoad", 10, 265, (1, Int(16)), (4, Int(2)), (10, Int(1)), (15, Int(3)), (18, Dbl(0.502)), (20, Int(1)), (22, Int(2)), (27, Dbl(0.052)),
+                (175, Int(4)), (176, Dbl(1.32)), (177, Dbl(0.091)), (178, Dbl(0.771)), (179, Dbl(2.01)));
+            Check(Has(Objects(seismic: as1170), "SEISMIC \"EQ\" \"AS 1170 2007\" DIR \"X+ECC\" ECC 0.052 TOPSTORY \"Story1\" BOTTOMSTORY \"Base\" PERIODTYPE \"USER\" USERT 0.502 " +
+                "SITECLASS D KP 1.32 Z 0.091 SP 0.771 MU 2.01"), "AS 1170 2007's site class unquoted, as ETABS writes it");
+            var chinese = Rec("AutoSeismicLoad", 10, 265, (1, Int(8)), (4, Int(2)), (8, Int(1)), (15, Int(3)), (18, Dbl(0.601)), (20, Int(1)), (22, Int(2)),
+                (68, Dbl(0.161)), (69, Int(5)), (70, Dbl(0.057)), (71, Dbl(0.402)), (72, Dbl(1)), (73, Dbl(1.09)));
+            Check(Has(Objects(seismic: chinese), "SEISMIC \"EQ\" \"Chinese 2010\" DIR \"X\" TOPSTORY \"Story1\" BOTTOMSTORY \"Base\" PERIODTYPE \"USER\" USERT1 0.601 " +
+                "ALPHAMAX 0.161 SI \"8 (0.30g)\" DAMPRATIO 0.057 TG 0.402 PTDF 1 ENHANCEFAC 1.09"), "Chinese 2010 with its intensity");
+            chinese.Items![69] = Int(2);
+            Check(!Objects(seismic: chinese).Contains("SEISMIC"), "an intensity not seen writes no line");
+            nbcc.Items![15] = Int(2);
+            Check(!Objects(seismic: nbcc).Contains("SEISMIC"), "a period type not seen for the code writes no line");
+
             var exposure = Rec("WindExposure", 1, 2, (0, Int(1)), (1, List(Rec("WindExposureSet", 1, 10, (0, Dbl(90))))));
             var a710 = Rec("AutoWindLoad", 11, 113, (1, Int(18)), (4, Int(3)), (11, Int(1)), (13, Int(2)), (19, Int(1)), (20, Dbl(0.75)), (21, Dbl(0.45)), (27, exposure),
                 (36, Int(1)), (40, Dbl(91)), (41, Int(1)), (44, Dbl(1.07)), (45, Dbl(0.88)), (46, Dbl(0.83)), (48, Int(2)), (49, Dbl(0.12)), (50, Dbl(0.17)));
