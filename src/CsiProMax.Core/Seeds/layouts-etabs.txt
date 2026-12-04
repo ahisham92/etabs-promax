@@ -364,12 +364,12 @@ PunchResult@1: o b*202 L(i) L(i) o o
 PunchResults@2: b*4 i b*4 i:Index b*12 i d d d:Z d d d b*4 d o o b*6 d i o
 Joint@8: s:Name i:Number i:Story i i i:Flags i d:X d:Y d:Z d d d d i:NumConnected b b b b L(b) L(b) d d d d o o M(d) d d d b i s:Guid b o L(o) b*10 i b b b o b b
 Section@4: L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o)
-FrameHingeAssign@2: s:Guid i i L(o):Auto o:Overwrite o:Property
+FrameHingeAssign@2: s:Guid i i b o:Overwrite o:Property
 FrameHingeAssign@1: s:Guid i b o:Overwrite b
 HingeOverwrite@3: b d b b d
 HingeOverwrite@2: b d b d
-HingeProperty.23.05@10: d d d:0.1 d:1.0 i i d:0.1 d:1.0 o:ASCE4123 o:ASCE4117 o:ASCE4113 o:Caltrans d*5 o:BRB b d o:Degrading b d d Z(d d b i i d i b)   # the fields after a byte 1 only (an auto hinge in edits4/410 has 0 there and ends); ETABS 23.2 files: one byte fewer, the owner frame or area keeps it after its own fields (edits2/36)
-HingeProperty@10: d d d:0.1 d:1.0 i i d:0.1 d:1.0 o:ASCE4123 o:ASCE4117 o:ASCE4113 o:Caltrans d*5 o:BRB b d o:Degrading b d d Z(d d b i i d i b b)
+HingeProperty.23.05@10: d d d:0.1 d:1.0 i i d:0.1 d:1.0 o:ASCE4123 o:ASCE4117 o:ASCE4113 o:Caltrans d*5 o:BRB b d o:Degrading b d d b d d b i i d i b   # ETABS 23.2 files: one byte fewer, the owner frame or area keeps it after its own fields (edits2/36)
+HingeProperty@10: d d d:0.1 d:1.0 i i d:0.1 d:1.0 o:ASCE4123 o:ASCE4117 o:ASCE4113 o:Caltrans d*5 o:BRB b d o:Degrading b d d b d d b i i d i b b
 HingeASCE4123@1: i*2 d*9 i d*7 i d i d i d i d i b*2 d*4 b d*3 i b d i b*3 i*3 b*2 d b*3
 HingeASCE4117@5: i*2 d*7 i d*3 i d*2 i*2 b d*5 i d*4 i d*2 i b d i d b d
 HingeASCE4113@3: i*2 d*6 i d*4 i d*2 i b i d i*3 b d i d b

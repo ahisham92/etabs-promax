@@ -368,15 +368,11 @@ static class ProgramFileTests
             var safe = RecordLayouts.Shipped("SAFE");
             Check(safe.Count > RecordLayouts.Shipped("ETABS").Count && safe.OfSection(4) is not null, "SAFE has the shared layouts and its own"); // ETABS itself
         });
-        yield return ("ETABS 23.2 hinges and section designer polygons: an auto hinge list, a hinge's optional tail, the polygon's last text (edits4 410-414)", () =>
+        yield return ("a section designer polygon ends with a text (edits4 412-414)", () =>
         {
-            // 410 to 414 (2026-12-04) stopped in section 4 at the frame hinge and in section 2 at the SD section: the hinge
-            // assignment holds a list of auto hinges (a flag, a count, records), a hinge's last fields are there only after
-            // a byte 1, and a polygon ends with a text (an empty one is the single byte 0 read before as a byte).
-            var layouts = RecordLayouts.Shipped("ETABS"); // ETABS itself
-            Check(layouts.Of("FrameHingeAssign", 2)![3].Kind == RecordLayouts.Kind.List, "the auto hinges are a list");
-            Check(layouts.Of("HingeProperty", 10)![^1].Kind == RecordLayouts.Kind.Present && layouts.Of("HingeProperty", 10, 2305)![^1].Kind == RecordLayouts.Kind.Present, "a hinge's tail after a byte 1");
-            Check(layouts.Of("SectionPolygon", 1)![^1].Kind == RecordLayouts.Kind.Text, "a polygon's last field is a text");
+            // 412 (2026-12-04) stopped in section 2 at its SD section: the polygon's last field is a text
+            // ("~NothingString~" there); an empty one is the single byte 0 that was read as a byte before.
+            Check(RecordLayouts.Shipped("ETABS").Of("SectionPolygon", 1)![^1].Kind == RecordLayouts.Kind.Text, "a polygon's last field is a text"); // ETABS itself
         });
     }
 }
