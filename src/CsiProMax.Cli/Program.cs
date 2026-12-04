@@ -179,6 +179,7 @@ try
                     "add-wall-panel" => "area " + edits.AddWall([S(1), S(2), S(3), S(4)], S(5)),
                     "release-m3" => Do(() => edits.SetFrameMomentRelease(S(1), S(2))),
                     "add-th-function" => Do(() => edits.AddTimeHistoryFunction(S(1), w.Skip(2).Select(t => t.Split(':')).Select(t => (Number(t[0], w[0]), Number(t.ElementAtOrDefault(1) ?? throw new UserError($"'{args[a]}' needs time:value pairs."), w[0]))).ToList())),
+                    "add-sd-section" => Do(() => edits.AddSdSection(S(1), S(2))),
                     "add-pier-section" => Do(() => edits.AddPierSection(S(1), S(2))),
                     "set-auto-seismic" or "set-auto-wind" => Do(() => edits.SetAutoLateralLoad(S(1), w[0] == "set-auto-wind", string.Join(' ', w.Skip(3)), S(2))),
                     "set-ss-curve" => Do(() => edits.SetUserStressStrain(S(1), w.Skip(2).Select(t => t.Split(':')).Select(t => (Number(t[0], w[0]), Number(t.ElementAtOrDefault(1) ?? throw new UserError($"'{args[a]}' needs strain:stress pairs."), w[0]))).ToList())),
