@@ -69,19 +69,19 @@ public sealed class SdbEdits
         JRestraint = 17, JFlags = 20, JFlags2 = 21, JX4 = 29, JY4 = 30, JZ4 = 31, JNumber = 34, JTypes = 35, JObjects = 36;
     // Frame (S_LINEOBJECTS@4) fields by place.
     const int FName = 0, FJointI = 6, FJointJ = 7, FSection = 8, FStations = 13, FUseMaxSpacing = 14, FMaxSpacing = 15, FMinStations = 16, FLength = 18,
-        FLength2 = 19, FMeshed = 12, FAnalysed = 26, FFlags = 32, FFlags2 = 33, FAxes = 37, FAxes2 = 38, FOrientation = 51, FMesh = 53, FMesh2 = 55, FMesh3 = 56, FRef = 22, FOverwrite = 52;
+        FLength2 = 19, FMeshed = 12, FAnalysed = 26, FFlags = 32, FFlags2 = 33, FAxes = 37, FAxes2 = 38, FOrientation = 51, FMesh = 53, FMesh2 = 55, FMesh3 = 56, FRef = 22, FOverwrite = 52, FOptions = 17, FReleases = 29, FAngle = 34;
     const int Vertical = 1, Level = 2;
     // Area (S_AREAOBJECTS@8) fields by place.
-    const int AName = 0, ANumJoints = 4, AJoints = 5, ASection = 7, ACentre = 9, APerimeter = 10, AArea = 11, AFlags = 15, AFlags2 = 16, AAnalysed = 27;
+    const int AName = 0, ANumJoints = 4, AJoints = 5, ASection = 7, ACentre = 9, APerimeter = 10, AArea = 11, AFlags = 15, AFlags2 = 16, AAnalysed = 27, AAngle = 17, AAxes = 20, AAxes2 = 21;
     // A joint's connected object kinds.
-    const int FrameObject = 2, AreaObject = 3;
+    const int JointObject = 1, FrameObject = 2, AreaObject = 3;
     // A load case's hysteretic damping record: its "has results" byte, run state byte, the run block, its own place.
     const int CaseHasResults = 70, CaseRunState = 71, CaseRunEnd = 80, CaseRunId = 100, CasePlace = 104, CaseRecordLength = 142;
     const byte RunDone = 0x15, RunCleared = 0x12;
     const int CaseType = 35, CaseType2 = 43;
-    /// <summary>The two codes a linear static case keeps for its pattern's design type (Dead 1 1, Live 3 2, Other 8 5 in
-    /// the files).</summary>
-    static readonly Dictionary<long, (long Type, long Second)> CaseCodes = new() { [1] = (1, 1), [3] = (3, 2), [8] = (8, 5) };
+    /// <summary>The two codes a linear static case keeps for its pattern's design type (Dead 1 1, Super Dead 2 3 (sap-writer
+    /// x023), Live 3 2, Other 8 5 in the files).</summary>
+    static readonly Dictionary<long, (long Type, long Second)> CaseCodes = new() { [1] = (1, 1), [2] = (2, 3), [3] = (3, 2), [8] = (8, 5) };
     // A load pattern's own 0-based place.
     const int PatternPlace = 19;
     const long Gravity = 10;
@@ -101,6 +101,1015 @@ public sealed class SdbEdits
 
     static void Count(Value list) { list.Rows = 1; list.Columns = list.Items!.Count; }
     void Recount(string name) => Count(root.Field(name)!);
+
+    // ---------------------------------------------------------------- any field of SAP2000's table text
+
+    /// <summary>The table text the file gives now (<see cref="SdbModel"/>), with where each value is kept.</summary>
+    SdbModel.Result Tables() => SdbModel.S2k(root, Model.File.Program, Model.File.Version);
+
+    /// <summary>Sets one value of SAP2000's table text in the file, as SAP2000's own Interactive Database Editing does for
+    /// one field of one row (Ahmed 2026-12-04: the writer toward every table of SAP2000's export). The place of the value is
+    /// the one the reader takes it from (<see cref="SdbModel.Result.Sources"/>), so the writer knows exactly what the reader
+    /// knows and no more. The new value is written in the record's own kind (a number, a text, a code, the place of a named
+    /// item, a slice of a block of bytes) and kept only if reading the file back gives that value in that row and
+    /// nothing else changes outside the row; otherwise the file is left as it was and the change is refused. A value read
+    /// from more than one place, worked out from others, or whose place is not proven yet is refused too.</summary>
+    /// <param name="row">The 0-based row of the table, in SAP2000's order (see <see cref="FindRow"/>).</param>
+    /// <returns>The record path written.</returns>
+    public string SetField(string table, int row, string field, string text)
+    {
+        if (!ProvenFields.TryGetValue(table, out var proven) || !proven.Contains(field, StringComparer.OrdinalIgnoreCase))
+            throw Refused($"{table} {field}: no SAP2000 save has shown this field changed alone yet");
+        var before = Tables();
+        var source = before.Sources.FirstOrDefault(s => s.Table.Equals(table, StringComparison.OrdinalIgnoreCase) && s.Row == row
+            && s.Field.Equals(field, StringComparison.OrdinalIgnoreCase))
+            ?? throw Refused($"{table} row {row + 1} {field}: its place in the file is not read yet");
+        var wanted = CsiTables.CsiTableText.Parse(before.Text)[source.Table];
+        var place = Locate(source.From) ?? throw Refused($"{source.Table} {field}: it is read from \"{source.From}\", not from one place");
+        var (leaf, from, length, shift, list) = place;
+        var kept = leaf.Bytes;
+        var keptNumber = leaf.Number;
+        foreach (var write in shift > 0 ? Shifted(leaf, shift, text) : Candidates(leaf, from, length, list, text))
+        {
+            write();
+            if (Gives(before.Text, source.Table, row, field, text)) return source.From;
+            leaf.Bytes = kept;
+            leaf.Number = keptNumber;
+        }
+        throw Refused($"{source.Table} {field} = {text}: the value is not one the file's {source.From} is known to hold");
+    }
+
+    /// <summary>The fields <see cref="SetField"/> writes: each one changed alone by SAP2000 26.3 in a save of its own
+    /// (sap-vars and sap-writer, 2026-12-04) and written by the Engine to the very same records. A field the reader reads but no save
+    /// has shown is refused, because SAP2000 may keep the value in a second place the reader does not need (a joint's
+    /// coordinates are kept four times) or set another field with it (a combination's design flags set the field
+    /// before the code to -1, v071 to v075).</summary>
+    public static readonly IReadOnlyDictionary<string, string[]> ProvenFields = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
+    {
+        // Table = fields, // the saves (sap-vars vNNN and wNNN, sap-writer xNNN) that proved them
+        ["ACTIVE DEGREES OF FREEDOM"] = ["UY", "RX", "RZ"], // x039
+        ["ANALYSIS OPTIONS"] = ["Solver", "SolverProc", "NumAThreads", "MaxFileSize", "NumDThreads", "NumRThreads", "UseMMFiles", "AllowDiff"], // v001, v002, v003, v008, v009, v010, v011, v012, v013
+        ["AREA DESIGN PROCEDURES"] = ["DesignProc"], // v020
+        ["AREA SECTION ASSIGNMENTS"] = ["MatProp"], // v052
+        ["AREA SECTION PROPERTIES"] = ["Type"], // v025
+        ["AREA SECTION PROPERTY - TIME DEPENDENT"] = ["TypeSize", "UserValSize", "AutoSFSize"], // v026, v026b
+        ["AREA SECTION PROPERTY DESIGN PARAMETERS"] = ["RebarMat"], // v021
+        ["CASE - MODAL 1 - GENERAL"] = ["ModeType"], // v066
+        ["COMBINATION DEFINITIONS"] = ["ScaleFactor"], // x030
+        ["FRAME AUTO MESH ASSIGNMENTS"] = ["AutoMesh", "AtJoints", "AtFrames", "NumSegments", "MaxLength", "MaxDegrees"], // v040, v041, v042, v043
+        ["FRAME SECTION PROPERTIES 01 - GENERAL"] = ["I2Mod", "I3Mod"], // x020
+        ["FRAME SECTION PROPERTIES 13 - TIME DEPENDENT"] = ["TypeSize", "UserValSize", "AutoSFSize"], // v122, v122b
+        ["LOAD CASE DEFINITIONS"] = ["RunCase", "DesTypeOpt", "DesignType", "DesActOpt", "DesignAct"], // v060, v061, w004
+        ["LOAD PATTERN DEFINITIONS"] = ["SelfWtMult"], // x022
+        ["MATERIAL PROPERTIES 06 - DAMPING PARAMETERS"] = ["ModalRatio"], // x013
+        ["OPTIONS - COLORS - DISPLAY"] = ["Selection", "AreaFillTop", "Darkness"], // v221
+        ["PREFERENCES - ALUMINUM DESIGN - AA 2015"] = ["SRatioLimit", "LatFact", "PhiTy", "PhiTr", "PhiC", "PhiBo", "PhiBr", "PhiVo", "PhiVr", "THDesign", "Provision", "OmegaTy", "OmegaTr", "OmegaC", "OmegaBo", "OmegaBr", "OmegaVo", "OmegaVr", "AMethod", "SOMethod", "SRMethod"], // v180, v181, v182, w010, w011, w012
+        ["PREFERENCES - COLD FORMED DESIGN - AISI-16"] = ["SRatioLimit", "LatFact", "PhiTy", "PhiTr", "PhiC", "PhiB", "PhiBPipe", "PhiV", "THDesign", "FrameType", "SOMethod", "Provision", "OmegaTy", "OmegaTr", "OmegaC", "OmegaB", "OmegaBPipe", "OmegaV"], // v190, v191, v192, v193, v194
+        ["PREFERENCES - CONCRETE DESIGN - ACI 318-19"] = ["NumCurves", "NumPoints", "PatLLF", "UFLimit", "Rho", "Sds", "PhiT", "PhiCTied", "PhiCSpiral", "PhiV", "PhiVSeismic", "PhiVJoint", "TanTheta", "THDesign", "SeisCat"], // v170, v171, v176
+        ["PREFERENCES - CONCRETE SHELL DESIGN - EUROCODE 2-2004"] = ["GammaS", "GammaC", "AlphaCC", "AlphaCT", "CotTheta", "Country", "CrackCond", "ShrDesMet"], // v200, v201, v202, v203
+        ["PREFERENCES - STEEL DESIGN - AISC 360-16"] = ["PatLLF", "SRatioLimit", "MaxIter", "ImpFactor", "SystemRho", "SystemSds", "SystemR", "SystemCd", "Omega0", "NLCoeff", "PhiB", "PhiC", "PhiTY", "PhiTF", "PhiV", "PhiVRolledI", "PhiVT", "DLRat", "SDLAndLLRat", "LLRat", "TotalRat", "NetRat", "THDesign", "FrameType", "SDC", "Provision", "OmegaB", "OmegaC", "OmegaTY", "OmegaTF", "OmegaV", "OmegaVRolledI", "OmegaVT", "AMethod", "SOMethod", "SRMethod", "HSSWelding"], // v150, v151, v152, v153, v156, v157, v158, v159, v161
+    };
+
+    /// <summary>The 0-based row of a table whose field <paramref name="key"/> is <paramref name="value"/>, as the reader
+    /// lists it (rows of the same key, as a combination's cases, give the first).</summary>
+    /// <param name="occurrence">Which of the rows with that value, from 0 (a combination's second case is occurrence 1).</param>
+    public int FindRow(string table, string key, string value, int occurrence = 0)
+    {
+        var rows = CsiTables.CsiTableText.Parse(Tables().Text).GetValueOrDefault(table.ToUpperInvariant())
+            ?? throw Refused($"the table {table}: it is not read from the file yet");
+        for (var i = 0; i < rows.Count; i++)
+            if (rows[i].TryGetValue(key, out var v) && v == value && occurrence-- == 0) return i;
+        throw new InvalidDataException($"{table} has no row with {key} = {value}.");
+    }
+
+    /// <summary>True when the file now reads as before with only the one value (and values of the same row worked out from
+    /// it) different.</summary>
+    bool Gives(string before, string table, int row, string field, string text)
+    {
+        var now = CsiTables.CsiTableText.Parse(Tables().Text);
+        var was = CsiTables.CsiTableText.Parse(before);
+        if (now.Count != was.Count) return false;
+        foreach (var (name, rows) in was)
+        {
+            if (!now.TryGetValue(name, out var got) || got.Count != rows.Count) return false;
+            for (var i = 0; i < rows.Count; i++)
+            {
+                if (name == table && i == row)
+                {
+                    if (!got[i].TryGetValue(field, out var value) || !Same(value, text)) return false;
+                    continue;
+                }
+                if (got[i].Count != rows[i].Count || got[i].Any(c => !rows[i].TryGetValue(c.Key, out var v) || v != c.Value)) return false;
+            }
+        }
+        return true;
+    }
+
+    /// <summary>The same value: the same text, or the same number however it is written (0.15 and 1.5E-01).</summary>
+    static bool Same(string a, string b) =>
+        a == b || (double.TryParse(a, NumberStyles.Float, CultureInfo.InvariantCulture, out var x)
+                   && double.TryParse(b, NumberStyles.Float, CultureInfo.InvariantCulture, out var y) && x == y);
+
+    /// <summary>The value a reader's path names: <c>List[i].Field</c>, <c>Record.n</c> for the n-th item, an optional
+    /// <c> bytes a-b</c> or <c> byte k</c> slice of a block of bytes, or <c> &gt;&gt; n</c> for a code in a number's high bits, and an optional <c> -&gt; List</c> for the place of a named item. Null
+    /// for a path with more than that (a value read from two places, or worked out).</summary>
+    (Value Leaf, int From, int Length, int Shift, List<Value>? Named)? Locate(string path)
+    {
+        List<Value>? named = null;
+        var arrow = path.IndexOf(" -> ", StringComparison.Ordinal);
+        if (arrow >= 0)
+        {
+            named = root.Field(path[(arrow + 4)..].Trim())?.Items;
+            if (named is null) return null;
+            path = path[..arrow];
+        }
+        int from = -1, length = 0, shift = 0;
+        var m = System.Text.RegularExpressions.Regex.Match(path, @"^(\S+) bytes (\d+)-(\d+)$");
+        var one = System.Text.RegularExpressions.Regex.Match(path, @"^(\S+) byte (\d+)$");
+        var shifted = System.Text.RegularExpressions.Regex.Match(path, @"^(\S+) >> (\d+)$");
+        if (m.Success)
+        {
+            path = m.Groups[1].Value;
+            from = int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture);
+            length = int.Parse(m.Groups[3].Value, CultureInfo.InvariantCulture) - from + 1;
+        }
+        else if (one.Success)
+        {
+            path = one.Groups[1].Value;
+            from = int.Parse(one.Groups[2].Value, CultureInfo.InvariantCulture);
+            length = 1;
+        }
+        else if (shifted.Success)
+        {
+            path = shifted.Groups[1].Value;
+            shift = int.Parse(shifted.Groups[2].Value, CultureInfo.InvariantCulture);
+            if (shift is < 1 or > 31) return null;
+        }
+        if (!System.Text.RegularExpressions.Regex.IsMatch(path, @"^[A-Za-z_]\w*(\[\d+\])?(\.\w+(\[\d+\])?)*$")) return null;
+        Value? at = root;
+        foreach (var part in path.Split('.'))
+        {
+            var p = System.Text.RegularExpressions.Regex.Match(part, @"^(\w+)(?:\[(\d+)\])?$");
+            var name = p.Groups[1].Value;
+            at = int.TryParse(name, NumberStyles.None, CultureInfo.InvariantCulture, out var n)
+                ? (at!.Items is { } items && n < items.Count ? items[n] : null)
+                : Nested(at!, name);
+            if (at is null) return null;
+            if (p.Groups[2].Success)
+            {
+                var i = int.Parse(p.Groups[2].Value, CultureInfo.InvariantCulture);
+                if (at.Items is not { } list || i >= list.Count) return null;
+                at = list[i];
+            }
+        }
+        if (at!.Items is not null) return null;
+        if (from >= 0 && (at.Kind != Kind.Raw || from + length > at.Bytes.Length || length is not (1 or 2 or 4 or 8))) return null;
+        if (shift > 0 && at.Kind is not (Kind.Int32 or Kind.Int64)) return null;
+        return (at, from, length, shift, named);
+    }
+
+    /// <summary>The ways to write a value into the record's own kind, the likeliest first; each is checked by reading back.</summary>
+    static IEnumerable<Action> Candidates(Value leaf, int from, int length, List<Value>? named, string text)
+    {
+        var isNumber = double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var d);
+        if (named is not null)
+        {
+            var i = named.FindIndex(v => v.Field("Name")?.Text == text);
+            if (i < 0) yield break;
+            foreach (var n in new long[] { i + 1, i }) yield return SetCode(leaf, from, length, n);
+            yield break;
+        }
+        if (from >= 0)
+        {
+            if (length == 8 && isNumber) yield return () => { var b = (byte[])leaf.Bytes.Clone(); BinaryPrimitives.WriteDoubleLittleEndian(b.AsSpan(from), d); leaf.Bytes = b; };
+            foreach (var n in Codes(text)) yield return SetCode(leaf, from, length, n);
+            yield break;
+        }
+        switch (leaf.Kind)
+        {
+            case Kind.Double:
+                if (isNumber) yield return () => SetDouble(leaf, d);
+                yield break;
+            case Kind.Single:
+                if (isNumber) yield return () => { var b = new byte[4]; BinaryPrimitives.WriteSingleLittleEndian(b, (float)d); leaf.Bytes = b; };
+                yield break;
+            case Kind.Text:
+                yield return () => SetText(leaf, text);
+                yield break;
+            case Kind.Raw or Kind.Group or Kind.Present or Kind.Since or Kind.Before or Kind.Named or Kind.GuidRecord or Kind.RawToRecord or Kind.Tail:
+                yield break;
+            default:
+                foreach (var n in Codes(text)) yield return () => leaf.Number = n;
+                yield break;
+        }
+    }
+
+    /// <summary>A code kept in the high bits of a number (the reader's <c>&gt;&gt; n</c>): the low bits are kept.</summary>
+    static IEnumerable<Action> Shifted(Value leaf, int shift, string text)
+    {
+        var low = leaf.Number & ((1L << shift) - 1);
+        foreach (var n in Codes(text)) yield return () => leaf.Number = low | (n << shift);
+    }
+
+    static Action SetCode(Value leaf, int from, int length, long n) => from < 0
+        ? () => leaf.Number = n
+        : () =>
+        {
+            var b = (byte[])leaf.Bytes.Clone();
+            switch (length)
+            {
+                case 1: b[from] = unchecked((byte)n); break;
+                case 2: BinaryPrimitives.WriteInt16LittleEndian(b.AsSpan(from), unchecked((short)n)); break;
+                case 4: BinaryPrimitives.WriteInt32LittleEndian(b.AsSpan(from), unchecked((int)n)); break;
+                default: BinaryPrimitives.WriteInt64LittleEndian(b.AsSpan(from), n); break;
+            }
+            leaf.Bytes = b;
+        };
+
+    /// <summary>The codes a word or a whole number may be kept as: the number itself; Yes and No as 1, -1 and 0; any other
+    /// word as each small code in turn, kept only when the reader gives that word for it.</summary>
+    static IEnumerable<long> Codes(string text)
+    {
+        if (long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var whole)) { yield return whole; yield break; }
+        if (text == "Yes") { yield return 1; yield return -1; yield break; }
+        if (text == "No") { yield return 0; yield break; }
+        for (long n = -2; n <= 64; n++) yield return n;
+    }
+
+    // ---------------------------------------------------------------- restraints and rebar sizes
+
+    /// <summary>The restraints SAP2000's saves showed with the code it keeps beside them: all six fixed (32) and the three
+    /// translations pinned (33) (sap-writer x001, x003).</summary>
+    static long? RestraintCode(bool[] r) =>
+        r.All(x => x) ? 32 : r.Take(3).All(x => x) && !r.Skip(3).Any(x => x) ? 33 : null;
+
+    /// <summary>Restrains a joint, or frees it, as PointObj.SetRestraint does: a fixed or pinned joint with no restraint gets a
+    /// restraint record after the last one and the record's 1-based place (x001, x003); freeing a restrained joint takes its
+    /// record out and every later joint's place moves down one (x002). Changing one restraint to another was not in the
+    /// saves and is refused.</summary>
+    public void SetRestraint(string joint, bool[] restrained)
+    {
+        if (restrained.Length != 6) throw new ArgumentException("A restraint is six switches: U1 U2 U3 R1 R2 R3.", nameof(restrained));
+        Unlocked();
+        var points = List("Points");
+        var p = Find(points, JName, joint, "joint", "S_POINTOBJECTS", 3);
+        var list = List("Restraints", create: true);
+        var place = p.Items![JRestraint].Number;
+        if (place > 0)
+        {
+            if (restrained.Any(x => x)) throw Refused($"a change to joint {joint}'s restraint; only adding one to a free joint and freeing a joint were in the saves");
+            list.RemoveAt((int)place - 1);
+            p.Items[JRestraint].Number = 0;
+            foreach (var other in points)
+                if (other.Items?[JRestraint] is { Number: var n } f && n > place) f.Number = n - 1;
+            Recount("Restraints");
+            return;
+        }
+        if (!restrained.Any(x => x)) return;
+        var code = RestraintCode(restrained) ?? throw Refused("a restraint other than fixed or pinned; the code SAP2000 keeps for it is not known yet");
+        var template = list.LastOrDefault(r => Is(r, "TYRestraint", 1)) ?? throw NoTemplate("a restraint");
+        var record = Clone(template);
+        record.Field("Point")!.Number = points.IndexOf(p) + 1;
+        var switches = record.Field("Restrained")!.Items ?? throw NoTemplate("a restraint's six switches");
+        for (var i = 0; i < 6; i++) switches[i].Number = restrained[i] ? 1 : 0;
+        record.Items![3].Number = code;
+        list.Add(record);
+        Recount("Restraints");
+        p.Items[JRestraint].Number = list.Count;
+    }
+
+    /// <summary>Adds a rebar size after the last one, as PropRebar.SetProp does (x016: #20, 0.000314 m2, 0.02 m).</summary>
+    public void AddRebarSize(string name, double area, double diameter)
+    {
+        var sizes = List("RebarSizes");
+        if (sizes.Any(r => r.Field("Name")?.Text == name)) throw new InvalidDataException($"The model already has a rebar size {name}.");
+        var template = sizes.LastOrDefault(r => Is(r, "REBARARRAY", 2)) ?? throw NoTemplate("a rebar size");
+        var r = Clone(template);
+        SetText(r.Field("Name")!, name);
+        r.Items![1].Number = 1;
+        SetDouble(r.Field("Area")!, area);
+        SetDouble(r.Field("Diameter")!, diameter);
+        SetText(r.Field("Units")!, "");
+        sizes.Add(r);
+        Recount("RebarSizes");
+    }
+
+    /// <summary>The function types SAP2000 keeps in field 2 (Type) of a function record, by the Func.Func..SetUser call that
+    /// makes a user function (sap-writer x034 to x037).</summary>
+    static readonly Dictionary<string, int> FunctionTypes = new(StringComparer.OrdinalIgnoreCase) { ["RS"] = 1, ["TH"] = 2, ["PSD"] = 3, ["SS"] = 4 };
+
+    /// <summary>Adds a user function given by its points, as Func.FuncTH/FuncPSD/FuncSS.SetUser do (sap-writer x035 time
+    /// history TH2, x036 power spectral density PSD2, x037 steady state SS2). The record is a copy of the model's first
+    /// function of the same type with the name set and byte 4 of field 6 set to 1, as SAP2000 sets it on a user
+    /// function (x034 response spectrum RS2 likewise, with its damping ratio); the points go after the last ones in the TimeVaryings list, each holding the new function's place.</summary>
+    public void AddFunction(string name, string type, double[] x, double[] y, double? damping = null)
+    {
+        if (damping is not null && !type.Equals("RS", StringComparison.OrdinalIgnoreCase)) throw new ArgumentException("Only a response spectrum function has a damping ratio.");
+        if (!FunctionTypes.TryGetValue(type, out var code)) throw Refused($"a function of type {type}; the saves showed {string.Join(", ", FunctionTypes.Keys)}");
+        if (x.Length != y.Length || x.Length == 0) throw new ArgumentException("A function needs the same number of X and value points, at least one.");
+        var functions = List("Functions");
+        if (functions.Any(f => f.Field("Name")?.Text.Equals(name, StringComparison.OrdinalIgnoreCase) == true))
+            throw new InvalidDataException($"The model already has a function {name}.");
+        var template = functions.FirstOrDefault(f => Is(f, "FUNCSHUNARRAY", 8) && f.Field("Type")?.Number == code) ?? throw NoTemplate($"a {type} function");
+        var points = List("TimeVaryings");
+        var point = points.LastOrDefault(p => Is(p, "TVARRAY", 1)) ?? throw NoTemplate("a function point");
+        var fn = Clone(template);
+        SetText(fn.Field("Name")!, name);
+        var flags = fn.Items![6];
+        if (flags.Kind != Kind.Raw || flags.Bytes.Length < 6) throw Refused("a function record of a shape not seen");
+        var b = (byte[])flags.Bytes.Clone();
+        b[4] = 1;
+        flags.Bytes = b;
+        if (damping is { } d) SetDouble(fn.Field("DampingRatio")!, d); // x034: RS2 at 0.05
+        // The new function's auto seismic blocks start empty where the model's own functions hold values (x034 to x037,
+        // the same in all four): NBCC95 bytes 4-7, 12-15 and the double at 16; IBC2003 the doubles at 12 and 20.
+        Clear(fn.Field("NBCC95"), 112 / 2, (4, 4), (12, 4), (16, 8));
+        Clear(fn.Field("IBC2003"), 610 / 2, (12, 8), (20, 8));
+        functions.Add(fn);
+        Recount("Functions");
+        var place = functions.Count;
+        for (var i = 0; i < x.Length; i++)
+        {
+            var p = Clone(point);
+            p.Field("Function")!.Number = place;
+            SetDouble(p.Field("X")!, x[i]);
+            SetDouble(p.Field("Value")!, y[i]);
+            points.Add(p);
+        }
+        Recount("TimeVaryings");
+    }
+
+    static void Clear(Value? block, int length, params (int At, int Count)[] spans)
+    {
+        if (block?.Items is not [{ Kind: Kind.Raw } raw] || raw.Bytes.Length != length) throw Refused("a function's auto seismic block of a shape not seen");
+        var b = (byte[])raw.Bytes.Clone();
+        foreach (var (at, count) in spans) Array.Clear(b, at, count);
+        raw.Bytes = b;
+    }
+
+    /// <summary>Deletes the last material when nothing refers to it, as PropMaterial.Delete does (sap-writer x015: tendon
+    /// material A416Gr270, the last of four, goes and nothing else changes). A material before the last would move the
+    /// places after it, which the saves did not show, and a model with tendons or cables is refused, since what those
+    /// refer to was not in the saves.</summary>
+    public void DeleteMaterial(string name)
+    {
+        Unlocked();
+        var materials = List("Materials");
+        var m = materials.FirstOrDefault(v => v.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no material {name}.");
+        if (m != materials[^1]) throw Refused($"deleting material {name}, which is not the last material; the places after it would move, which the saves did not show");
+        var place = materials.Count;
+        foreach (var list in new[] { "Tendons", "TendonSections", "Cables", "CableSections" })
+            if (root.Field(list)?.Items is { Count: > 0 }) throw Refused($"deleting a material in a model with {list}, whose references were not in the saves");
+        if (References(root, place, "Material", "RebarMaterial", "RebarMatL", "RebarMatC", "Mat", "MatProp"))
+            throw Refused($"deleting material {name}, which something refers to");
+        materials.RemoveAt(place - 1);
+        Recount("Materials");
+    }
+
+    /// <summary>The project information items SAP2000 keeps by place in the ProjectInfo record (sap-writer x038,
+    /// SetProjectInfo): only the three the save set are known.</summary>
+    static readonly Dictionary<string, int> ProjectItems = new(StringComparer.OrdinalIgnoreCase) { ["Client Name"] = 1, ["Project Name"] = 2, ["Engineer"] = 8 };
+
+    /// <summary>Sets one project information item, as SapModel.SetProjectInfo does (sap-writer x038).</summary>
+    public void SetProjectInfo(string item, string text)
+    {
+        if (!ProjectItems.TryGetValue(item, out var field)) throw Refused($"the project information item {item}; the saves showed {string.Join(", ", ProjectItems.Keys)}");
+        var info = root.Field("ProjectInfo");
+        if (info is null || !Is(info, "S_ProjectInfo", 1) || info.Items!.Count <= field) throw NoTemplate("the project information");
+        SetText(info.Items[field], text);
+    }
+
+    // ---------------------------------------------------------------- frame and area assignments
+
+    /// <summary>Releases a frame's end actions at both ends, as FrameObj.SetReleases does with no springs (sap-writer x045:
+    /// M3 at both ends of frame 31): each of the six actions (P V2 V3 T M2 M3) keeps 3 when released at both ends and 0
+    /// when held. A release at one end only was not in the saves and is refused.</summary>
+    public void SetFrameReleases(string frame, bool[] iEnd, bool[] jEnd)
+    {
+        if (iEnd.Length != 6 || jEnd.Length != 6) throw new ArgumentException("Releases are six switches per end: P V2 V3 T M2 M3.");
+        if (!iEnd.SequenceEqual(jEnd)) throw Refused("a release at one end only; only the same release at both ends was in the saves");
+        Unlocked();
+        var f = Find(List("Frames"), FName, frame, "frame", "S_LINEOBJECTS", 4);
+        var codes = f.Items![FReleases].Items ?? throw NoTemplate("a frame's releases");
+        if (codes.Count != 6 || codes.Any(c => c.Number is not (0 or 3))) throw Refused($"frame {frame}'s releases, which hold codes not seen");
+        for (var i = 0; i < 6; i++) codes[i].Number = iEnd[i] ? 3 : 0;
+    }
+
+    /// <summary>Gives a frame end length offsets in metres and a rigid zone factor, as FrameObj.SetEndLengthOffset does
+    /// with no automatic offsets (x049: 0.2 and 0.2 on the 6 m frame 31, factor 0.5): the block of field 17 keeps them as
+    /// parts of the length from byte 3 and the factor from byte 19.</summary>
+    public void SetFrameEndOffsets(string frame, double lengthI, double lengthJ, double rigidFactor)
+    {
+        Unlocked();
+        var f = Find(List("Frames"), FName, frame, "frame", "S_LINEOBJECTS", 4);
+        var block = f.Items![FOptions];
+        if (block.Kind != Kind.Raw || block.Bytes.Length != 27 || block.Bytes[2] != 0) throw Refused($"frame {frame}'s end offsets, kept in a block not seen or set automatically");
+        var length = f.Items[FLength].Double;
+        if (lengthI < 0 || lengthJ < 0 || lengthI + lengthJ >= length) throw Refused($"end offsets of {N(lengthI)} and {N(lengthJ)} on a frame {N(length)} long");
+        var b = (byte[])block.Bytes.Clone();
+        BinaryPrimitives.WriteDoubleLittleEndian(b.AsSpan(3), lengthI / length);
+        BinaryPrimitives.WriteDoubleLittleEndian(b.AsSpan(11), lengthJ / length);
+        BinaryPrimitives.WriteDoubleLittleEndian(b.AsSpan(19), rigidFactor);
+        block.Bytes = b;
+    }
+
+    /// <summary>Turns a frame's local axes 2 and 3 about axis 1 by an angle in degrees, as FrameObj.SetLocalAxes does on a
+    /// frame not turned before (x047: 30 degrees on frame 31): the angle is kept in the first 8 bytes of field 34 and both axes
+    /// tables turn, axis 2 to cos a2 + sin a3 and axis 3 to cos a3 - sin a2.</summary>
+    public void SetFrameLocalAngle(string frame, double degrees)
+    {
+        Unlocked();
+        var f = Find(List("Frames"), FName, frame, "frame", "S_LINEOBJECTS", 4);
+        var block = f.Items![FAngle];
+        if (block.Kind != Kind.Raw || block.Bytes.Length != 9 || block.Bytes.Any(x => x != 0)) throw Refused($"frame {frame}'s local axes, which are turned already");
+        var b = (byte[])block.Bytes.Clone();
+        BinaryPrimitives.WriteDoubleLittleEndian(b.AsSpan(0), degrees);
+        block.Bytes = b;
+        double c = Math.Cos(degrees * Math.PI / 180), s = Math.Sin(degrees * Math.PI / 180);
+        foreach (var at in new[] { FAxes, FAxes2 })
+        {
+            var m = f.Items[at].Items ?? throw NoTemplate("a frame's local axes");
+            // Rows X, Y, Z; columns axis 1, 2, 3.
+            for (var row = 0; row < 3; row++)
+            {
+                double a2 = m[row * 3 + 1].Double, a3 = m[row * 3 + 2].Double;
+                SetDouble(m[row * 3 + 1], c * a2 + s * a3);
+                SetDouble(m[row * 3 + 2], c * a3 - s * a2);
+            }
+        }
+    }
+
+    /// <summary>Turns a level area's local axes 1 and 2 about Z by an angle in degrees, as AreaObj.SetLocalAxes does on an
+    /// area not turned before (x051: 45 degrees on area 1): the angle is kept in the first 8 bytes of field 17 and both axes tables
+    /// become cos -sin 0 / sin cos 0 / 0 0 1 by rows.</summary>
+    public void SetAreaLocalAngle(string area, double degrees)
+    {
+        Unlocked();
+        var areas = List("Areas");
+        var a = Find(areas, AName, area, "area", "S_AREAOBJECTS", 8);
+        if (!IsLevel(a, List("Points"))) throw Refused($"turning area {area}'s axes; only a level area was in the saves");
+        var block = a.Items![AAngle];
+        if (block.Kind != Kind.Raw || block.Bytes.Length != 9 || block.Bytes.Any(x => x != 0)) throw Refused($"area {area}'s local axes, which are turned already");
+        var b = (byte[])block.Bytes.Clone();
+        BinaryPrimitives.WriteDoubleLittleEndian(b.AsSpan(0), degrees);
+        block.Bytes = b;
+        double c = Math.Cos(degrees * Math.PI / 180), s = Math.Sin(degrees * Math.PI / 180);
+        foreach (var at in new[] { AAxes, AAxes2 })
+        {
+            var m = a.Items[at].Items ?? throw NoTemplate("an area's local axes");
+            if (m.Count != 9 || m[8].Double != 1) throw Refused($"area {area}'s local axes, which are not level");
+            double[] turned = [c, -s, 0, s, c, 0, 0, 0, 1];
+            for (var i = 0; i < 9; i++) SetDouble(m[i], turned[i]);
+        }
+    }
+
+    // ---------------------------------------------------------------- concrete section rebar
+
+    Value ConcreteData(string section)
+    {
+        var s = List("FrameSections").FirstOrDefault(x => x.Field("Name")?.Text == section) ?? throw new InvalidDataException($"The model has no frame section {section}.");
+        return s.Field("Concrete") is { Class: "S_CP", Format: 1, Items: not null } c ? c : throw Refused($"rebar of section {section}, which has no concrete data as the saves showed");
+    }
+
+    long RebarSize(string name)
+    {
+        var place = List("RebarSizes").FindIndex(r => r.Field("Name")?.Text == name);
+        return place >= 0 ? place + 1 : throw new InvalidDataException($"The model has no rebar size {name}.");
+    }
+
+    long MaterialPlace(string name)
+    {
+        var place = List("Materials").FindIndex(r => r.Field("Name")?.Text == name);
+        return place >= 0 ? place + 1 : throw new InvalidDataException($"The model has no material {name}.");
+    }
+
+    /// <summary>Makes a concrete section a beam with its top and bottom covers, as PropFrame.SetRebarBeam does with no
+    /// rebar areas given (sap-writer x017: BM300x700, 0.04 and 0.04): the design type field becomes 2 (a beam) and the
+    /// column data the section had stays.</summary>
+    public void SetBeamRebar(string section, string longitudinal, string confinement, double coverTop, double coverBottom)
+    {
+        Unlocked();
+        var c = ConcreteData(section);
+        c.Field("RebarMatL")!.Number = MaterialPlace(longitudinal);
+        c.Field("RebarMatC")!.Number = MaterialPlace(confinement);
+        c.Items![3].Number = 2;
+        SetDouble(c.Items[4], coverTop);
+        SetDouble(c.Items[5], coverBottom);
+        for (var i = 6; i <= 9; i++) SetDouble(c.Items[i], 0);
+    }
+
+    /// <summary>Gives a concrete column rectangular rebar with ties, as PropFrame.SetRebarColumn does (x018: COL600, cover
+    /// 0.04, 4 and 4 bars of #9, #4 ties at 0.15 with 2 and 2 legs, to be checked): the design type field becomes 1 (a
+    /// column), the last switch 1 to be designed and 0 to be checked.</summary>
+    public void SetColumnRebar(string section, string longitudinal, string confinement, double cover, long bars3, long bars2,
+        string barSize, string tieSize, double tieSpacing, long tieLegs2, long tieLegs3, bool toBeDesigned)
+    {
+        Unlocked();
+        var c = ConcreteData(section);
+        c.Field("RebarMatL")!.Number = MaterialPlace(longitudinal);
+        c.Field("RebarMatC")!.Number = MaterialPlace(confinement);
+        if (c.Field("ReinfConfig")!.Number != 1 || c.Field("LateralReinf")!.Number != 1)
+            throw Refused($"column rebar for {section}, which is not rectangular with ties; only that was in the saves");
+        c.Items![3].Number = 1;
+        SetDouble(c.Field("Cover")!, cover);
+        c.Field("NumBars3Dir")!.Number = bars3;
+        c.Field("NumBars2Dir")!.Number = bars2;
+        c.Items[16].Number = toBeDesigned ? 1 : 0;
+        c.Field("BarSizeL")!.Number = RebarSize(barSize);
+        c.Field("BarSizeC")!.Number = RebarSize(tieSize);
+        SetDouble(c.Field("SpacingC")!, tieSpacing);
+        c.Field("NumCBars2")!.Number = tieLegs2;
+        c.Field("NumCBars3")!.Number = tieLegs3;
+    }
+
+    // ---------------------------------------------------------------- area sections
+
+    /// <summary>Adds a shell section after the last one, a copy of another with a new name and thickness (membrane and
+    /// bending the same), as PropArea.SetShell_1 does for a section of the same shell type and material (sap-writer x006,
+    /// x007: SLAB250 like SLAB200, 0.25 m; SAP2000 kept the material and every modifier of the copy). SAP2000 picks a
+    /// colour of its own for a section given none, so the colour is asked for (a Windows BGR number).</summary>
+    public void AddShellSection(string name, string like, double thickness, long color)
+    {
+        var shells = List("ShellSections");
+        if (shells.Any(x => x.Field("Name")?.Text == name)) throw new InvalidDataException($"The model already has an area section {name}.");
+        var template = shells.FirstOrDefault(x => x.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no area section {like}.");
+        if (!Is(template, "SHELLSECTIONARRAY", 1)) throw Refused($"an area section like {like}, a {template.Class} of format {template.Format}");
+        var copy = Fresh(template);
+        SetText(copy.Field("Name")!, name);
+        SetDouble(copy.Field("Thickness")!, thickness);
+        SetDouble(copy.Field("BendThick")!, thickness);
+        copy.Field("Color")!.Number = color;
+        shells.Add(copy);
+        Recount("ShellSections");
+    }
+
+    /// <summary>Gives an area another area section, as AreaObj.SetProperty does (x007).</summary>
+    public void SetAreaSection(string area, string section)
+    {
+        Unlocked();
+        var a = Find(List("Areas"), AName, area, "area", "S_AREAOBJECTS", 8);
+        var place = List("ShellSections").FindIndex(x => x.Field("Name")?.Text == section);
+        if (place < 0) throw new InvalidDataException($"The model has no area section {section}.");
+        a.Items![ASection].Number = place + 1;
+    }
+
+    // ---------------------------------------------------------------- modal cases and mass sources
+
+    /// <summary>Adds an eigen modal case after the last case, a copy of a modal case of the model with its number of modes,
+    /// as LoadCases.ModalEigen.SetCase and SetNumberModes do (sap-writer x026: MODAL2 with 20 and 1 modes): no name of
+    /// a pattern beside it (Name2 empty, field 5 0), no run block, its own place.</summary>
+    public void AddModalCase(string name, string like, int maxModes, int minModes)
+    {
+        Unlocked();
+        var cases = List("LoadCases");
+        if (cases.Any(c => c.Field("Name")?.Text == name)) throw new InvalidDataException($"The model already has a load case {name}.");
+        var template = cases.FirstOrDefault(c => c.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no load case {like}.");
+        if (!Is(template, "ANALYSISCASEARRAY", 9) || template.Field("Type")!.Number != 3) throw Refused($"a modal case like {like}, which is not a modal case");
+        var control = template.Field("SolutionControl") is { Class: "SOLUTIONCONTROLARRAY", Format: 5, Items: [{ Kind: Kind.Raw } raw] } ? raw : throw NoTemplate("a modal case's solution control");
+        if (BinaryPrimitives.ReadInt32LittleEndian(control.Bytes.AsSpan(8)) != 1) throw Refused($"a modal case like {like}, which is not an eigen case");
+        if (minModes < 1 || maxModes < minModes) throw Refused($"{minModes} to {maxModes} modes");
+        var c = Fresh(template);
+        SetText(c.Field("Name")!, name);
+        SetText(c.Field("Name2")!, "");
+        c.Items![5].Number = 0;
+        var sc = c.Field("SolutionControl")!.Items![0];
+        var b = (byte[])sc.Bytes.Clone();
+        BinaryPrimitives.WriteInt32LittleEndian(b.AsSpan(0), maxModes);
+        BinaryPrimitives.WriteInt32LittleEndian(b.AsSpan(4), minModes);
+        sc.Bytes = b;
+        var bytes = CaseBytes(c);
+        Array.Clear(bytes, CaseHasResults, CaseRunEnd - CaseHasResults);
+        Array.Clear(bytes, CaseRunId, 4);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CasePlace), cases.Count);
+        cases.Add(c);
+        Recount("LoadCases");
+    }
+
+    /// <summary>Adds a mass source after the last one, as SourceMass.SetMassSource does (x032: MSSRC2 from elements,
+    /// added masses and DEAD 1 + LIVE 0.25, made the default). A new default takes the old one's place in every load case
+    /// that used it (field 7, the 1-based place).</summary>
+    public void AddMassSource(string name, bool elements, bool masses, IReadOnlyList<(string Pattern, double Factor)> loads, bool makeDefault)
+    {
+        Unlocked();
+        var sources = List("MassSources");
+        if (sources.Any(m => m.Field("Name")?.Text == name)) throw new InvalidDataException($"The model already has a mass source {name}.");
+        var template = sources.FirstOrDefault(m => Is(m, "S_MassSource", 1)) ?? throw NoTemplate("a mass source");
+        var patterns = List("LoadPatterns");
+        var m = Clone(template);
+        SetText(m.Field("Name")!, name);
+        m.Field("Elements")!.Number = elements ? 1 : 0;
+        m.Field("Masses")!.Number = masses ? 1 : 0;
+        m.Field("Loads")!.Number = loads.Count > 0 ? 1 : 0;
+        m.Field("NumLoads")!.Number = loads.Count;
+        var places = loads.Select(l =>
+        {
+            var p = patterns.FindIndex(x => x.Field("Name")?.Text == l.Pattern);
+            return p >= 0 ? (long)p + 1 : throw new InvalidDataException($"The model has no load pattern {l.Pattern}.");
+        }).ToList();
+        // The lists keep 4-byte places and 8-byte factors (x032); an empty list is none.
+        var pl = m.Field("LoadPatterns")!;
+        var sf = m.Field("ScaleFactors")!;
+        if (loads.Count == 0) { pl.Items = null; sf.Items = null; pl.Rows = pl.Columns = sf.Rows = sf.Columns = 0; }
+        else
+        {
+            pl.Items = places.Select(n => new Value { Kind = Kind.Int32, Number = n }).ToList();
+            sf.Items = loads.Select(l => { var v = new Value { Kind = Kind.Double }; SetDouble(v, l.Factor); return v; }).ToList();
+            Count(pl);
+            Count(sf);
+        }
+        var oldDefault = sources.FindIndex(x => x.Field("IsDefault")?.Number == 1) + 1;
+        m.Field("IsDefault")!.Number = makeDefault ? 1 : 0;
+        sources.Add(m);
+        Recount("MassSources");
+        if (!makeDefault) return;
+        if (oldDefault > 0) sources[oldDefault - 1].Field("IsDefault")!.Number = 0;
+        foreach (var c in List("LoadCases"))
+            if (c.Items?[7] is { } used && used.Number == oldDefault) used.Number = sources.Count;
+    }
+
+    // ---------------------------------------------------------------- combinations
+
+    /// <summary>Adds a combination after the last one, as RespCombo.Add and SetCaseList do: linear (x028: COMB2 = 1.2 DEAD +
+    /// 1.6 LIVE) or envelope (x029: ENV1 of case DEAD and combination COMB1). The record is a copy of a combination with no
+    /// design flags and no results (the base's COMB1); each entry names a load case or, in an envelope, a combination.</summary>
+    public void AddCombination(string name, bool envelope, IReadOnlyList<(string Name, bool IsCombination, double Factor)> entries)
+    {
+        Unlocked();
+        if (entries.Count == 0) throw Refused("a combination with nothing in it");
+        var combos = List("Combinations");
+        if (combos.Any(c => c.Field("Name")?.Text == name)) throw new InvalidDataException($"The model already has a combination {name}.");
+        var cases = List("LoadCases");
+        if (cases.Any(c => c.Field("Name")?.Text == name)) throw Refused($"a combination named {name}, which a load case is named already");
+        var template = combos.FirstOrDefault(c => Is(c, "COMBOARRAY", 4) && c.Field("Type")!.Number == 0
+                && Enumerable.Range(7, 9).All(i => c.Items![i].Number == 0) && c.Items![26].Number == 1 && c.Field("Cases")?.Items is { Count: > 0 })
+            ?? throw NoTemplate("a linear combination with no design flags and no results");
+        var c = Fresh(template);
+        SetText(c.Field("Name")!, name);
+        c.Field("Type")!.Number = envelope ? 256 : 0;
+        var like = template.Field("Cases")!.Items!.First(e => Is(e, "CLARRAY", 1) && e.Items![0].Number == 0);
+        var list = new List<Value>();
+        foreach (var (entry, isCombination, factor) in entries)
+        {
+            if (isCombination && !envelope) throw Refused("a combination in a linear combination; only one in an envelope was in the saves");
+            var place = isCombination ? combos.FindIndex(x => x.Field("Name")?.Text == entry) : cases.FindIndex(x => x.Field("Name")?.Text == entry);
+            if (place < 0) throw new InvalidDataException($"The model has no {(isCombination ? "combination" : "load case")} {entry}.");
+            var e = Clone(like);
+            e.Items![0].Number = isCombination ? 1 : 0;
+            e.Field("Case")!.Number = place + 1;
+            e.Items[2].Number = envelope ? 4 : 0;
+            e.Items[4].Number = isCombination ? -1 : 0;
+            SetDouble(e.Field("ScaleFactor")!, factor);
+            list.Add(e);
+        }
+        var cl = c.Field("Cases")!;
+        cl.Items = list;
+        Count(cl);
+        c.Field("NumCases")!.Number = list.Count;
+        // Field 23's middle byte and field 24 tell an envelope (1 and 0) from a linear combination (0 and 1).
+        var b23 = (byte[])c.Items![23].Bytes.Clone();
+        b23[1] = (byte)(envelope ? 1 : 0);
+        c.Items[23].Bytes = b23;
+        c.Items[24].Number = envelope ? 0 : 1;
+        combos.Add(c);
+        Recount("Combinations");
+    }
+
+    // ---------------------------------------------------------------- deleting
+
+    /// <summary>Deletes the last joint when nothing refers to it (no object, restraint, load or group), as
+    /// PointObj.DeleteSpecialPoint does: the file is the one before the joint was added (sap-writer x044a, x044).</summary>
+    public void DeleteJoint(string name)
+    {
+        Unlocked();
+        var points = List("Points");
+        var p = Find(points, JName, name, "joint", "S_POINTOBJECTS", 3);
+        if (p != points[^1]) throw Refused($"deleting joint {name}, which is not the last one; the places of the joints after it would move, which the saves did not show");
+        if (p.Items![JConnected].Number != 0 || p.Items[JRestraint].Number != 0) throw Refused($"deleting joint {name}, which has objects or a restraint");
+        var place = points.Count;
+        if (References(root, place, "Point", "Joint")) throw Refused($"deleting joint {name}, which a load or assignment refers to");
+        points.RemoveAt(points.Count - 1);
+        Recount("Points");
+    }
+
+    /// <summary>Deletes the last area when nothing loads it and no group lists it, as AreaObj.Delete does (sap-writer
+    /// x043: area 1, the only one, leaves no list): its joints no longer list it.</summary>
+    public void DeleteArea(string name)
+    {
+        Unlocked();
+        var points = List("Points");
+        var areas = List("Areas");
+        var a = Find(areas, AName, name, "area", "S_AREAOBJECTS", 8);
+        var place = areas.IndexOf(a) + 1;
+        if (place != areas.Count) throw Refused($"deleting area {name}, which is not the last area; the areas after it would be renumbered");
+        if ((root.Field("AreaUniformLoads")?.Items ?? []).Any(l => l.Field("Area")?.Number == place)) throw Refused($"deleting area {name}, which carries a load");
+        if (GroupLists(AreaObject).Any(l => l.Contains(place))) throw Refused($"deleting area {name}, which a group lists");
+        var joints = (a.Items![AJoints].Items ?? throw NoTemplate("an area's joints")).Select(j => j.Number).Distinct().ToList();
+        foreach (var j in joints)
+            if (Item(points, (int)j, "joint").Items![JTypes].Items?.Count == 1)
+                throw Refused($"deleting area {name}, which would leave a joint with nothing connected");
+        foreach (var j in joints) Disconnect(Item(points, (int)j, "joint"), AreaObject, place);
+        areas.RemoveAt(place - 1);
+        var list = root.Field("Areas")!;
+        if (areas.Count == 0) { list.Items = null; list.Rows = list.Columns = 0; }
+        else Recount("Areas");
+    }
+
+    /// <summary>The object lists of every group for one kind of object (joints 19, frames 20, areas 21: x004).</summary>
+    IEnumerable<List<long>> GroupLists(int kind) =>
+        (root.Field("Groups")?.Items ?? []).Select(g => g.Items?[GroupObjects(kind)].Items is [_, { Items: { } l }] ? l.Select(v => v.Number).ToList() : []);
+
+    static int GroupObjects(int kind) => kind switch { JointObject => 19, FrameObject => 20, AreaObject => 21, _ => throw new ArgumentOutOfRangeException(nameof(kind)) };
+
+    /// <summary>Puts a joint, frame or area in a group, as PointObj/FrameObj/AreaObj.SetGroupAssign do (x004: joint 14,
+    /// frame 31 and area 1 in G2): the group's list for that kind keeps the object's 1-based place, in order, and its count.
+    /// Group ALL is kept by SAP2000 itself and is refused.</summary>
+    public void AddToGroup(string group, string kind, string name)
+    {
+        if (group.Equals("ALL", StringComparison.OrdinalIgnoreCase)) throw Refused("adding to group ALL, which SAP2000 keeps itself");
+        var g = List("Groups").FirstOrDefault(x => x.Field("Name")?.Text == group) ?? throw new InvalidDataException($"The model has no group {group}.");
+        if (!Is(g, "GROUPARRAY", 3)) throw Refused("a group record of a shape not seen");
+        var (k, place) = kind.ToLowerInvariant() switch
+        {
+            "joint" => (JointObject, List("Points").IndexOf(Find(List("Points"), JName, name, "joint", "S_POINTOBJECTS", 3)) + 1),
+            "frame" => (FrameObject, List("Frames").IndexOf(Find(List("Frames"), FName, name, "frame", "S_LINEOBJECTS", 4)) + 1),
+            "area" => (AreaObject, List("Areas").IndexOf(Find(List("Areas"), AName, name, "area", "S_AREAOBJECTS", 8)) + 1),
+            _ => throw new ArgumentException("A group takes a joint, frame or area here.", nameof(kind)),
+        };
+        if (g.Items![GroupObjects(k)] is not { Kind: Kind.Group, Items: [{ } count, { } objects] }) throw Refused("a group record of a shape not seen");
+        var list = objects.Items ?? [];
+        if (list.Any(v => v.Number == place)) return;
+        var item = new Value { Kind = Kind.Int32, Number = place };
+        var at = list.FindIndex(v => v.Number > place);
+        if (at < 0) list.Add(item); else list.Insert(at, item);
+        objects.Items = list;
+        Count(objects);
+        count.Number = list.Count;
+    }
+
+    /// <summary>Deletes the last coordinate system but GLOBAL, as CoordSys.Delete does (x060a, x060). Joints are kept in
+    /// global coordinates, so none moves.</summary>
+    public void DeleteCoordinateSystem(string name)
+    {
+        var systems = List("CoordSystems");
+        var c = systems.FirstOrDefault(v => v.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no coordinate system {name}.");
+        if (systems.IndexOf(c) == 0) throw Refused("deleting the global system");
+        if (c != systems[^1]) throw Refused($"deleting {name}, which is not the last system; the places after it would move, which the saves did not show");
+        systems.RemoveAt(systems.Count - 1);
+        Recount("CoordSystems");
+    }
+
+    /// <summary>Deletes the last group when it holds nothing, as GroupDef.Delete does (x061a, x061).</summary>
+    public void DeleteGroup(string name)
+    {
+        var groups = List("Groups");
+        var g = groups.FirstOrDefault(v => v.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no group {name}.");
+        if (groups.IndexOf(g) == 0) throw Refused("deleting group ALL");
+        if (g != groups[^1]) throw Refused($"deleting group {name}, which is not the last group; the places after it would move, which the saves did not show");
+        for (var i = 18; i <= 27; i++)
+            if (g.Items![i].Items is [{ Number: > 0 }, ..]) throw Refused($"deleting group {name}, which holds objects");
+        groups.RemoveAt(groups.Count - 1);
+        Recount("Groups");
+    }
+
+    /// <summary>Deletes the last frame section when no frame uses it, as PropFrame.Delete does (x021: BM300x600).</summary>
+    public void DeleteFrameSection(string name)
+    {
+        Unlocked();
+        var sections = List("FrameSections");
+        var s = sections.FirstOrDefault(v => v.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no frame section {name}.");
+        if (s != sections[^1]) throw Refused($"deleting section {name}, which is not the last section; the places after it would move, which the saves did not show");
+        var place = sections.Count;
+        if (List("Frames").Any(f => f.Items?[FSection].Number == place)) throw Refused($"deleting section {name}, which a frame uses");
+        if (References(root, place, "Section", "AnalSect", "DesignSect")) throw Refused($"deleting section {name}, which something refers to");
+        sections.RemoveAt(sections.Count - 1);
+        Recount("FrameSections");
+    }
+
+    /// <summary>Deletes a load case, as LoadCases.Delete does (x027: MODAL, the second of three): the cases after it move
+    /// up one place, each keeping its own 0-based place in its hysteretic damping record, and combinations' case places
+    /// after it move down one. A case a combination uses, or the case the analysis takes its stiffness from, is refused.</summary>
+    public void DeleteLoadCase(string name)
+    {
+        Unlocked();
+        var cases = List("LoadCases");
+        var c = cases.FirstOrDefault(v => v.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no load case {name}.");
+        if (!Is(c, "ANALYSISCASEARRAY", 9)) throw Refused($"deleting case {name}, a {c.Class} of format {c.Format}");
+        var place = cases.IndexOf(c) + 1;
+        if (root.Field("RunOptions")?.Items?[2] is { Number: var stiff } && stiff >> 16 != 0)
+            throw Refused("deleting a load case while the analysis takes its stiffness from a case, whose place would move");
+        var entries = CaseEntries().ToList();
+        if (entries.Any(e => e.Field("Case")!.Number == place)) throw Refused($"deleting case {name}, which a combination uses");
+        cases.RemoveAt(place - 1);
+        Recount("LoadCases");
+        for (var k = place - 1; k < cases.Count; k++)
+        {
+            var bytes = CaseBytes(cases[k]);
+            BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CasePlace), k);
+        }
+        foreach (var e in entries)
+            if (e.Field("Case")!.Number > place) e.Field("Case")!.Number--;
+    }
+
+    /// <summary>Every combination's entries that name a load case (CLARRAY field 0 is 0 for a case, 1 for a combination;
+    /// sap-writer x029).</summary>
+    IEnumerable<Value> CaseEntries() =>
+        (root.Field("Combinations")?.Items ?? []).SelectMany(c => c.Field("Cases")?.Items ?? []).Where(e => e.Items?[0].Number == 0);
+
+    /// <summary>Deletes a combination no other combination uses, as RespCombo.Delete does (x031: COMB1, the only one, leaves
+    /// no list). Only the last combination is deleted, while combinations that use combinations would move.</summary>
+    public void DeleteCombination(string name)
+    {
+        Unlocked();
+        var combos = List("Combinations");
+        var c = combos.FirstOrDefault(v => v.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no combination {name}.");
+        var place = combos.IndexOf(c) + 1;
+        var comboEntries = combos.SelectMany(x => x.Field("Cases")?.Items ?? []).Where(e => e.Items?[0].Number == 1).ToList();
+        if (comboEntries.Any(e => e.Field("Case")!.Number == place)) throw Refused($"deleting combination {name}, which another combination uses");
+        if (c != combos[^1] && comboEntries.Count > 0) throw Refused($"deleting combination {name} while combinations use combinations whose places would move");
+        combos.RemoveAt(place - 1);
+        var list = root.Field("Combinations")!;
+        if (combos.Count == 0) { list.Items = null; list.Rows = list.Columns = 0; }
+        else Recount("Combinations");
+    }
+
+    /// <summary>True when an integer field of one of the given names anywhere in the model holds the place.</summary>
+    static bool References(Value v, long place, params string[] names)
+    {
+        foreach (var item in v.Items ?? [])
+        {
+            if (item.Items is null && item.Name is { } n && names.Contains(n) && item.Kind is Kind.Int32 or Kind.Int16 or Kind.Int64 && item.Number == place) return true;
+            if (References(item, place, names)) return true;
+        }
+        return false;
+    }
+
+    // ---------------------------------------------------------------- groups and coordinate systems
+
+    /// <summary>The fields of a group (GROUPARRAY@3) SAP2000 26.3 sets for each "used for" switch, one switch per save
+    /// (sap-vars v089 to v103, 2026-12-04): a field of 1 or 0, or a 4-byte slot of field 5 that is -1 when on.</summary>
+    static readonly Dictionary<string, (int Field, int Slot)> GroupSwitches = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Selection"] = (14, -1), ["SectionCut"] = (13, -1), ["Steel"] = (15, -1), ["Concrete"] = (11, -1), ["Aluminum"] = (6, -1),
+        ["ColdFormed"] = (10, -1), ["Stage"] = (16, -1), ["Bridge"] = (9, -1), ["AutoSeismic"] = (7, -1), ["AutoWind"] = (8, -1),
+        ["MassWeight"] = (12, -1), ["SelDesSteel"] = (5, 0), ["SelDesAlum"] = (5, 8), ["SelDesCold"] = (5, 12),
+    };
+
+    /// <summary>The switches a new group has, as SAP2000's GroupDef.SetGroup gives them (v089): every "used for" switch on
+    /// but auto seismic, auto wind and the three design selections.</summary>
+    static readonly string[] GroupSwitchesOn = ["Selection", "SectionCut", "Steel", "Concrete", "Aluminum", "ColdFormed", "Stage", "Bridge", "MassWeight"];
+
+    /// <summary>Adds an empty group after the last one, as SAP2000's GroupDef.SetGroup does (sap-vars v089: group G2 in a
+    /// model with only ALL). The record is a copy of the first group with its object lists emptied, the name and colour
+    /// set and the default switches. SAP2000 picks a colour of its own for a group given none, so the colour is asked for
+    /// (a Windows BGR number, as the file keeps it). The switches to turn on can be given: SAP2000's own default depends
+    /// on how the group was made (v089 has auto seismic and auto wind off, sap-writer x004 and x061a, made with every
+    /// switch given, have them on); left out, the new group has v089's.</summary>
+    public void AddGroup(string name, long color, IEnumerable<string>? switchesOn = null)
+    {
+        var on = switchesOn?.ToArray() ?? GroupSwitchesOn;
+        foreach (var key in on)
+            if (!GroupSwitches.ContainsKey(key)) throw Refused($"the group switch {key}; the saves showed {string.Join(", ", GroupSwitches.Keys)}");
+        var groups = List("Groups");
+        if (groups.Any(g => g.Field("Name")?.Text.Equals(name, StringComparison.OrdinalIgnoreCase) == true))
+            throw new InvalidDataException($"The model already has a group {name}.");
+        var template = groups.FirstOrDefault(g => Is(g, "GROUPARRAY", 3)) ?? throw NoTemplate("a group");
+        var g = Clone(template);
+        SetText(g.Field("Name")!, name);
+        g.Field("Color")!.Number = color;
+        var f = g.Items!;
+        // The object lists (fields 18 to 27): a count and a list each, empty in the new group.
+        for (var i = 18; i <= 27; i++)
+        {
+            if (f[i].Kind != Kind.Group || f[i].Items is not [{ } count, { } objects]) throw Refused("a group record of a shape not seen");
+            count.Number = 0;
+            objects.Items = null;
+            objects.Rows = objects.Columns = 0;
+        }
+        foreach (var flag in f[28].Items ?? []) flag.Number = 0;
+        foreach (var (key, _) in GroupSwitches) SetSwitch(g, key, on.Contains(key, StringComparer.OrdinalIgnoreCase));
+        groups.Add(g);
+        Recount("Groups");
+    }
+
+    /// <summary>Turns one of a group's "used for" switches on or off (v090 to v103; the names are those of SAP2000's
+    /// GROUPS 1 - DEFINITIONS table). Group ALL keeps its switches: SAP2000 refuses to change them.</summary>
+    public void SetGroupSwitch(string group, string key, bool on)
+    {
+        if (!GroupSwitches.ContainsKey(key)) throw Refused($"the group switch {key}; the saves showed {string.Join(", ", GroupSwitches.Keys)}");
+        if (group.Equals("ALL", StringComparison.OrdinalIgnoreCase)) throw Refused("a switch of group ALL, which SAP2000 keeps as it is");
+        var g = List("Groups").FirstOrDefault(x => x.Field("Name")?.Text == group) ?? throw new InvalidDataException($"The model has no group {group}.");
+        if (!Is(g, "GROUPARRAY", 3)) throw Refused("a group record of a shape not seen");
+        SetSwitch(g, key, on);
+    }
+
+    static void SetSwitch(Value group, string key, bool on)
+    {
+        var (field, slot) = GroupSwitches[key];
+        var v = group.Items![field];
+        if (slot < 0) { v.Number = on ? 1 : 0; return; }
+        var b = (byte[])v.Bytes.Clone();
+        BinaryPrimitives.WriteInt32LittleEndian(b.AsSpan(slot), on ? -1 : 0);
+        v.Bytes = b;
+    }
+
+    /// <summary>Adds a Cartesian coordinate system with no grid lines, as SAP2000's CoordSys.SetCoordSys does (sap-vars
+    /// v080: CSYS2 at (1, 2, 3) turned 10 degrees about Z, 20 about Y, 30 about X). The record is a copy of the first
+    /// system with its grids emptied, its own 1-based place kept, the origin, the angles in degrees and the turn matrix
+    /// R = Rz Ry Rx by rows.</summary>
+    public void AddCoordinateSystem(string name, double x, double y, double z, double aboutZ, double aboutY, double aboutX)
+    {
+        var systems = List("CoordSystems");
+        if (systems.Any(c => c.Field("Name")?.Text.Equals(name, StringComparison.OrdinalIgnoreCase) == true))
+            throw new InvalidDataException($"The model already has a coordinate system {name}.");
+        var template = systems.FirstOrDefault(c => Is(c, "COORDSYSTEMARRAY", 1)) ?? throw NoTemplate("a coordinate system");
+        var c = Clone(template);
+        var f = c.Items!;
+        SetText(c.Field("Name")!, name);
+        if (f[1].Number != 1) throw Refused("a coordinate system that is not Cartesian to copy");
+        // Grid counts and lists (2 to 4, XGrids, YGrids, ZGrids): none, each list one empty record.
+        foreach (var i in new[] { 2, 3, 4 }) f[i].Number = 0;
+        foreach (var list in new[] { "XGrids", "YGrids", "ZGrids" })
+        {
+            var grids = c.Field(list)!;
+            if (grids.Items is not { Count: > 0 } items) throw Refused("a coordinate system with no grid list to copy");
+            grids.Items = [new Value { Kind = items[0].Kind, Name = items[0].Name }];
+            grids.Rows = 1;
+            grids.Columns = 1;
+        }
+        foreach (var i in new[] { 18, 19, 20 }) SetDouble(f[i], 0);
+        f[30].Number = 0;
+        if (c.Field("GeneralGrids") is { } general) general.Items = null;
+        SetDouble(c.Field("X")!, x);
+        SetDouble(c.Field("Y")!, y);
+        SetDouble(c.Field("Z")!, z);
+        // The angles are kept about X, Y, Z in fields 11, 12, 13 (v080: 30, 20, 10 for SAP2000's AboutZ=10 AboutY=20
+        // AboutX=30); taken by place, as the layout's names for them were corrected on the same save.
+        SetDouble(f[11], aboutX);
+        SetDouble(f[12], aboutY);
+        SetDouble(f[13], aboutZ);
+        var m = Turn(aboutZ, aboutY, aboutX);
+        var table = f[29].Items ?? throw Refused("a coordinate system with no turn matrix");
+        for (var i = 0; i < 9; i++) SetDouble(table[i], m[i]);
+        f[33].Number = systems.Count + 1;
+        systems.Add(c);
+        Recount("CoordSystems");
+    }
+
+    /// <summary>Adds a joint given in a coordinate system of the model, as PointObj.AddCartesian with a system name does
+    /// (sap-vars v083: (1, 1, 1) in CSYS2). The joint is kept in global coordinates, origin + R p, the sum taken as
+    /// SAP2000 takes it to the last bit.</summary>
+    public string AddJointIn(string system, double x, double y, double z, string? name = null)
+    {
+        var c = List("CoordSystems").FirstOrDefault(v => v.Field("Name")?.Text == system)
+            ?? throw new InvalidDataException($"The model has no coordinate system {system}.");
+        if (!Is(c, "COORDSYSTEMARRAY", 1) || c.Items![1].Number != 1) throw Refused($"a joint in {system}, which is not a Cartesian system as the saves showed");
+        var r = (c.Items[29].Items ?? throw Refused("a coordinate system with no turn matrix")).Select(v => v.Double).ToArray();
+        double gx = c.Field("X")!.Double + (r[0] * x + r[1] * y + r[2] * z);
+        double gy = c.Field("Y")!.Double + (r[3] * x + r[4] * y + r[5] * z);
+        double gz = c.Field("Z")!.Double + (r[6] * x + r[7] * y + r[8] * z);
+        return AddJoint(gx, gy, gz, name);
+    }
+
+    /// <summary>The turn matrix R = Rz(a) Ry(b) Rx(c) by rows, angles in degrees (v080 gives these bits).</summary>
+    public static double[] Turn(double aboutZ, double aboutY, double aboutX)
+    {
+        double a = aboutZ * Math.PI / 180, b = aboutY * Math.PI / 180, g = aboutX * Math.PI / 180;
+        double ca = Math.Cos(a), sa = Math.Sin(a), cb = Math.Cos(b), sb = Math.Sin(b), cg = Math.Cos(g), sg = Math.Sin(g);
+        return [ca * cb, ca * sb * sg - sa * cg, ca * sb * cg + sa * sg,
+                sa * cb, sa * sb * sg + ca * cg, sa * sb * cg - ca * sg,
+                -sb, cb * sg, cb * cg];
+    }
+
+    // ---------------------------------------------------------------- area loads
+
+    /// <summary>Adds a uniform load on an area in a load pattern, after the last one, as SAP2000's AreaObj.SetLoadUniform
+    /// does: gravity (10) in the global system (every area load of the real pile model) or local 3 (sap-vars v051: 2.5 on
+    /// area 1 in DEAD). The record is a copy of an area load of the model, or of the shapes file when the model has none.</summary>
+    public void AddAreaLoad(string area, string pattern, double value, long direction = Gravity)
+    {
+        if (direction is not (3 or Gravity)) throw Refused($"an area load in direction {direction}; only local 3 and gravity (10) were in the files");
+        Unlocked();
+        var areas = List("Areas");
+        var patterns = List("LoadPatterns");
+        var a = Find(areas, AName, area, "area", "S_AREAOBJECTS", 8);
+        var p = patterns.FindIndex(x => x.Field("Name")?.Text == pattern);
+        if (p < 0) throw new InvalidDataException($"The model has no load pattern {pattern}.");
+        var loads = List("AreaUniformLoads", create: true);
+        if (loads.Any(l => l.Field("Area")?.Number == areas.IndexOf(a) + 1 && l.Field("LoadPattern")?.Number == p + 1))
+            throw Refused($"a second uniform load on area {area} in {pattern}; SAP2000 replaces or adds to one, which the saves did not show");
+        static bool Fits(Value l) => Is(l, "TYShULoad", 1);
+        var template = loads.LastOrDefault(Fits) ?? (shapes?.Section(1).Field("AreaUniformLoads")?.Items ?? []).LastOrDefault(Fits)
+            ?? throw NoTemplate("an area load (give a file that has one)");
+        var load = Fresh(template);
+        load.Field("Area")!.Number = areas.IndexOf(a) + 1;
+        load.Field("LoadPattern")!.Number = p + 1;
+        load.Field("Direction")!.Number = direction;
+        // Field 1 is the system: 1 the global one (pile model), -1 the area's own (v051).
+        load.Items![1].Number = direction == Gravity ? 1 : -1;
+        SetDouble(load.Field("Value")!, value);
+        loads.Add(load);
+        Recount("AreaUniformLoads");
+    }
 
     // ---------------------------------------------------------------- state
 
@@ -235,9 +1244,9 @@ public sealed class SdbEdits
         f[FMesh].Number = 0;
         f[FMesh2].Number = 0;
         f[FMesh3].Number = 0;
-        // A model with concrete design overwrites keeps one per frame; SAP2000 adds none for a new frame and marks it with
-        // a 1 in field 52 (the real pile model, B01), where a frame with its overwrite, or any frame of a model with none,
-        // has 2. A 2 there sends SAP2000 to an overwrite that is not there ("an indexing error in the Concrete Design
+        // A model with concrete design overwrites keeps one per frame (field 53 its 1-based place, 0 for none); SAP2000
+        // adds none for a new frame and puts 1 in the design procedure field 52 (the real pile model, B01), where a frame
+        // with its overwrite, or any frame of a model with none, has 2 (From Material). A 2 there sends SAP2000 to an overwrite that is not there ("an indexing error in the Concrete Design
         // Overwrites was detected and corrected", on opening the Engine's pile file, 2026-12-04).
         if (Nested(root, "ConcreteOverwrites") is { Items: not null }) f[FOverwrite].Number = 1;
         NewObject(frame, FFlags, FFlags2);
@@ -422,6 +1431,46 @@ public sealed class SdbEdits
         Recount("FrameSections");
     }
 
+    /// <summary>Adds a solid circular concrete section, as PropFrame.SetCircle does (sap-writer x019: CIRC500, 0.5 m of
+    /// 4000Psi, in a model whose sections are rectangles). The record is a copy of a rectangular concrete section with
+    /// shape 9, the diameter in T3 and T2, the circle's properties and reinforcement layout 2 (circular); the rest of its
+    /// rebar data stayed as the copied section's in the save.</summary>
+    public void AddCircleSection(string name, string like, double diameter, long? color = null)
+    {
+        Unlocked();
+        var sections = List("FrameSections");
+        if (sections.Any(s => s.Field("Name")?.Text == name)) throw Refused($"a second frame section named {name}");
+        var sibling = sections.FirstOrDefault(s => s.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no frame section {like}.");
+        if (!Is(sibling, "SECTIONARRAY", 7) || sibling.Field("Shape")!.Number != 8 || sibling.Field("Concrete")?.Class is null)
+            throw Refused($"a section like {like}, which is not a rectangular concrete section");
+        if (diameter <= 0) throw Refused($"a circle of diameter {N(diameter)}");
+        var section = Clone(sibling);
+        SetText(section.Field("Name")!, name);
+        section.Field("Shape")!.Number = 9;
+        section.Field("Concrete")!.Field("ReinfConfig")!.Number = 2;
+        foreach (var (field, value) in CircleProperties(diameter)) SetDouble(section.Field(field)!, value);
+        var time = section.Field("TimeDependent") ?? throw NoTemplate("a section's time-dependent record");
+        if (time.Items is not { Count: > 1 } || time.Items[1].Kind != Kind.Double) throw NoTemplate("a section's notional size");
+        SetDouble(time.Items[1], diameter / 2);
+        if (color is { } c) section.Field("Color")!.Number = c;
+        sections.Add(section);
+        Recount("FrameSections");
+    }
+
+    /// <summary>A solid circle's properties as SAP2000 keeps them (x019): shear areas are 0.9 of the area.</summary>
+    public static IReadOnlyList<(string Field, double Value)> CircleProperties(double d)
+    {
+        var area = Math.PI * d * d / 4;
+        var i = Math.PI * Math.Pow(d, 4) / 64;
+        var s = Math.PI * Math.Pow(d, 3) / 32;
+        return
+        [
+            ("T3", d), ("T2", d), ("Area", area), ("J", Math.PI * Math.Pow(d, 4) / 32), ("I33", i), ("I22", i), ("As2", 0.9 * area), ("As3", 0.9 * area),
+            ("Z33", d * d * d / 6), ("Z22", d * d * d / 6), ("R33", d / 4), ("R22", d / 4),
+            ("S33Top", s), ("S33Bot", s), ("S22Left", s), ("S22Right", s),
+        ];
+    }
+
     /// <summary>A rectangle's properties as SAP2000 keeps them, depth d (along 2) and width b (along 3).</summary>
     public static IReadOnlyList<(string Field, double Value)> RectangleProperties(double d, double b)
     {
@@ -432,7 +1481,7 @@ public sealed class SdbEdits
         var i22 = d * Math.Pow(b, 3) / 12;
         return
         [
-            ("T3", d), ("T2", b), ("Area", area), ("J", j), ("I33", i33), ("I22", i22), ("As2", 5 * d * b / 6), ("As3", 5 * d * b / 6),
+            ("T3", d), ("T2", b), ("Area", area), ("J", j), ("I33", i33), ("I22", i22), ("As2", 5 * b * d / 6), ("As3", 5 * b * d / 6), // in this order: x017's 0.7 x 0.3 gives 0.17499999999999996
             ("Z33", b * d * d / 4), ("Z22", d * b * b / 4), ("R33", Math.Sqrt(i33 / area)), ("R22", Math.Sqrt(i22 / area)),
             ("S33Top", i33 / (d / 2)), ("S33Bot", i33 / (d / 2)), ("S22Left", i22 / (b / 2)), ("S22Right", i22 / (b / 2)),
         ];
@@ -472,8 +1521,9 @@ public sealed class SdbEdits
         if (!Is(template, "LOADPATTERNARRAY", 3)) throw Refused($"a load pattern like {like}, a {template.Class} of format {template.Format}");
         var templatePlace = patterns.IndexOf(template) + 1;
         var type = designType ?? template.Field("DesignType")!.Number;
-        if (type != template.Field("DesignType")!.Number && !(type is 3 or 8 && template.Field("DesignType")!.Number is 3 or 8))
-            throw Refused($"a load pattern of design type {type} made from {like}; only Live (3) and Other (8) from one another were in the series");
+        var likeType = template.Field("DesignType")!.Number;
+        if (type != likeType && !(type is 2 or 3 or 8 && likeType is 2 or 3 or 8))
+            throw Refused($"a load pattern of design type {type} made from {like}; only Super Dead (2), Live (3) and Other (8) from one another were in the saves");
         var caseTemplate = cases.FirstOrDefault(c => Is(c, "ANALYSISCASEARRAY", 9) && c.Field("Name")?.Text == like && c.Field("NumLoads")?.Number == 1
                 && c.Field("Loads")?.Items is [{ } load] && load.Field("LoadPattern")?.Number == templatePlace && load.Field("LoadType")?.Number == 1)
             ?? throw NoTemplate($"the linear static case of load pattern {like}");
@@ -522,13 +1572,14 @@ public sealed class SdbEdits
     }
 
     /// <summary>Adds a line load on a frame in a load pattern, from relative distance a to b, in global X (4), Y (5) or
-    /// gravity (10), after the last line load (the series: 5 kN/m gravity on frame 31 in LL2, the whole length). The record
+    /// gravity (10), or a line moment about the frame's local 2 axis (sap-vars v050), after the last line load (the series: 5 kN/m gravity on frame 31 in LL2, the whole length). The record
     /// is copied from a line load in one of those directions in the model, or in the shapes file when the model has none:
     /// SAP2000 writes the same fields around the direction for all three (the series' gravity load and the real pile
     /// model's X loads).</summary>
-    public void AddFrameLoad(string frame, string pattern, double valueA, double? valueB = null, double relA = 0, double relB = 1, long direction = Gravity)
+    public void AddFrameLoad(string frame, string pattern, double valueA, double? valueB = null, double relA = 0, double relB = 1, long direction = Gravity, bool moment = false)
     {
-        if (direction is not (4 or 5 or Gravity)) throw Refused($"a line load in direction {direction}; only global X (4), Y (5) and gravity (10) were in the files");
+        if (moment ? direction != 2 : direction is not (4 or 5 or Gravity))
+            throw Refused($"a line {(moment ? "moment" : "load")} in direction {direction}; only forces in global X (4), Y (5) and gravity (10) and a moment about local 2 were in the files");
         Unlocked();
         var frames = List("Frames");
         var patterns = List("LoadPatterns");
@@ -539,13 +1590,16 @@ public sealed class SdbEdits
         var loads = List("FrameDistributedLoads", create: true);
         if (loads.Any(l => l.Field("Frame")?.Number == frames.IndexOf(f) + 1 && l.Field("LoadPattern")?.Number == p + 1))
             throw Refused($"a second line load on frame {frame} in {pattern}; SAP2000 replaces or adds to one, which the series did not show");
-        static bool Fits(Value l) => Is(l, "TYFDLoad", 1) && l.Field("Direction")?.Number is 4 or 5 or Gravity;
+        static bool Fits(Value l) => Is(l, "TYFDLoad", 1) && l.Field("Direction")?.Number is 2 or 4 or 5 or Gravity;
         var template = loads.LastOrDefault(Fits) ?? (shapes?.Section(1).Field("FrameDistributedLoads")?.Items ?? []).LastOrDefault(Fits)
             ?? throw NoTemplate("a line load (give a file that has one)");
         var load = Fresh(template);
         load.Field("Frame")!.Number = frames.IndexOf(f) + 1;
         load.Field("LoadPattern")!.Number = p + 1;
         load.Field("Direction")!.Number = direction;
+        // Field 1 is the system (1 global, -1 the frame's own) and field 5 a force (1) or a moment (2): sap-vars v049, v050.
+        load.Items![1].Number = direction <= 3 ? -1 : 1;
+        load.Items![5].Number = moment ? 2 : 1;
         SetDouble(load.Field("RelDistA")!, relA);
         SetDouble(load.Field("RelDistB")!, relB);
         SetDouble(load.Field("ValueA")!, valueA);
