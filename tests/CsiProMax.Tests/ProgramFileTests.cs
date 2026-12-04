@@ -210,5 +210,10 @@ static class ProgramFileTests
             foreach (var n in Enumerable.Range(1, 11)) Check(layouts.OfSection(n) is not null, $"section {n} has a layout");
             Check(layouts.Of("Story", 3) is not null && layouts.Of("GridLine", 3) is not null && layouts.Of("LoadPattern", 4) is not null, "stories, grid lines and load patterns known");
         });
+        yield return ("the record layouts that ship for SAP2000 read: a file with no section table is one Section@1", () =>
+        {
+            var layouts = RecordLayouts.Shipped("SAP2000");
+            Check(layouts.Count > 50 && layouts.OfSection(1) is not null, $"{layouts.Count} record layouts and a section line");
+        });
     }
 }
