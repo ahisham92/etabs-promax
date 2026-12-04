@@ -90,6 +90,8 @@ public static partial class S2kReader
         // Grids and levels: the Z grid lines are the levels; without them, every height a joint is at.
         var levels = new List<(string Name, double Z)>();
         var gridRows = Use("GRID LINES").ToList();
+        if (gridRows.FirstOrDefault(gl => gl.ContainsKey("BubbleSize")) is { } sized && D(sized, "BubbleSize") > 0)
+            StoryGridOptions.Set(m.GridSystemExtra, "BUBBLESIZE", Number(D(sized, "BubbleSize")), quoted: false);
         KeepSap("Grid Lines", gridRows.Where(gl => otherSystems.Any(o => S(o, "Name").Equals(S(gl, "CoordSys"), StringComparison.OrdinalIgnoreCase))));
         foreach (var r in gridRows.Where(gl => !otherSystems.Any(o => S(o, "Name").Equals(S(gl, "CoordSys"), StringComparison.OrdinalIgnoreCase))))
         {
