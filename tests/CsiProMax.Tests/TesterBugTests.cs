@@ -1352,6 +1352,19 @@ static class TesterBugTests
             Equal("ALL|PILES", string.Join("|", withGroup!.Rows.Select(r => r[0])), "the new group is not the one row added");
             Check(withGroup.Rows[0].SequenceEqual(tables["Groups 1 - Definitions"].Rows[0]), "the group the engineer had is touched");
 
+            // ETABS the same way, by ETABS 23.2's own table rows of the model (EtabsTableRows): a new material is only
+            // the material tables' rows; the rows the engineer had are kept as they were.
+            Check(LiveBridge.EtabsRows is not null, "ETABS has no table rows of the model, so its changes cannot go in");
+            var etabs = CsiProMax.Model.ModelEdit.New("Bridge");
+            etabs.Target = CsiProgram.Etabs.Key;
+            var etabsModel = new OfflineEtabs(LiveBridge.ReadModel(CsiProgram.Etabs, LiveBridge.Text(etabs)), "");
+            var noTables = new Dictionary<string, List<Dictionary<string, string>>>();
+            var eb = LiveBridge.EtabsRows!(etabsModel.ForSave, noTables);
+            LiveBridge.Engine.First(t => t.Name == "define_material").Run(System.Text.Json.JsonDocument.Parse("""{"name":"C50","fc":50000,"elastic_modulus":33000000}""").RootElement, etabsModel);
+            var etabsChange = LiveBridge.Changes(eb, LiveBridge.EtabsRows!(etabsModel.ForSave, noTables));
+            Check(etabsChange.Count > 0 && etabsChange.Keys.All(k => k.StartsWith("Material Properties", StringComparison.OrdinalIgnoreCase)), "a new material in ETABS changes other tables: " + string.Join(", ", etabsChange.Keys));
+            Check(etabsChange.Values.SelectMany(c => c).All(c => c.Before is null && c.After!["Material"] == "C50"), "a new material in ETABS changes a row the engineer had");
+
             // No second program and no import of a text file: the change goes into the window that is open.
             var source = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Assistant", "Tools", "LiveBridge.cs"));
             Check(!source.Contains("ScratchProgram", StringComparison.Ordinal) && !source.Contains("OpenFile(", StringComparison.Ordinal), "the link opens a second program window or imports a text file (Ahmed 2026-12-04: no extra licence, no loss)");
@@ -1359,7 +1372,7 @@ static class TesterBugTests
             // In ETABS: the Engine's Define, Edit and Assign tools, not its file tools, never in place of ETABS's own tool.
             var taken = new HashSet<string>(ProgramTools.Chat(CsiProgram.Etabs).Select(t => t.Name), StringComparer.Ordinal);
             var bridged = LiveBridge.For(CsiProgram.Etabs, LiveBridge.Engine, taken);
-            // Until ETABS's table rows of the model exist, ETABS gets the Engine's reading tools only (a change could only refuse).
+            // Without ETABS's table rows of the model, ETABS would get the Engine's reading tools only (a change could only refuse).
             Check(LiveBridge.EtabsRows is not null || bridged.All(t => t.Ask == Ask.Never) && bridged.Any(t => t.Name == "model_definitions"), "ETABS is given Engine tools that can only refuse");
             var saved = LiveBridge.EtabsRows;
             LiveBridge.EtabsRows = (_, _) => new();

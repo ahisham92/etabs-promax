@@ -124,8 +124,10 @@ public static class LiveBridge
 
     /// <summary>ETABS's table rows of CSI ProMax's model, by ETABS 23.2's own table and field keys, given the open
     /// model's own tables (its objects' unique names, which the .e2k does not carry, come from its connectivity tables).
-    /// Null until that writer exists; then ETABS changes go the same way as SAP2000's and SAFE's.</summary>
+    /// EtabsTableRows writes them by ETABS 23.2's own keys, taken from ETABS 23.2 on Ahmed's PC (PR 433); a table it does
+    /// not cover is not given, so a tool's change there does not go in and is not touched. Null leaves ETABS reading only.</summary>
     public static Func<StructuralModel, IReadOnlyDictionary<string, List<Dictionary<string, string>>>, Dictionary<string, List<Dictionary<string, string>>>>? EtabsRows { get; set; }
+        = (m, open) => EtabsTableRows.Of(m, EtabsTableRows.UniqueNames(m, open));
 
     /// <summary>A table's rows as field key to value.</summary>
     internal static List<Dictionary<string, string>> AsRows(Csv table) =>
