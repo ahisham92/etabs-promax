@@ -35,11 +35,6 @@ const string Help = """
                                  delete-area name |
                                  clear-results (in the file's own units). --shapes: a file of the same
                                  version to copy the shape of a record the model has none of.
-      cpm file-formats <file>    The record classes and format numbers in a program's model file, as one line of the
-                                 versions seed (how each version writes its records, learnt from its own files).
-      cpm file-save-as <in> <out> --version 22.7 [--check]
-                                 Saves the model for an older version of its program, record by record; refused, with
-                                 every record that version cannot take named, until pairs of files have shown how.
       cpm file-dump <file> <section> [path]
                                  Every value of one section of a program's model file with its path (only under path).
       cpm file-diff <ours> <theirs> [--show n] [--skip 9,10,11]
@@ -197,32 +192,6 @@ try
             if (done == 0) throw new UserError("Give at least one edit.");
             model.Write(output);
             Console.WriteLine($"Wrote {output}: {done} edit(s), read back whole by the layouts.");
-            return 0;
-        }
-        case "file-formats":
-        {
-            Console.WriteLine(CsiProMax.ProgramFiles.OlderVersion.FormatsLine(CsiProMax.ProgramFiles.ProgramModel.Open(Positional(1, "the program's model file"))));
-            return 0;
-        }
-        case "file-save-as":
-        {
-            var input = Positional(1, "the program's model file");
-            var model = CsiProMax.ProgramFiles.ProgramModel.Open(input);
-            var asked = Option("--version") ?? throw new UserError("Give the version to save for, e.g. --version 22.7.");
-            if (!Version.TryParse(asked.Contains('.') ? asked : asked + ".0", out var version)) throw new UserError($"'{asked}' is not a version.");
-            var target = CsiProMax.ProgramFiles.OlderVersion.For(model.File.Program, version)
-                ?? throw new UserError($"No file saved by {model.File.Program} {asked} has been read yet, so how it writes its records is not known. Known: "
-                    + string.Join(", ", CsiProMax.ProgramFiles.OlderVersion.Known(model.File.Program).Select(t => t.ProgramVersion)) + ".");
-            var blockers = CsiProMax.ProgramFiles.OlderVersion.Check(model, target);
-            foreach (var b in blockers) Console.WriteLine("  " + b);
-            if (args.Contains("--check") || blockers.Count > 0)
-            {
-                Console.WriteLine(blockers.Count == 0 ? $"Nothing stops saving it for {target.Label}." : $"{blockers.Count} thing(s) stop saving it for {target.Label}; nothing was written.");
-                return blockers.Count == 0 ? 0 : 1;
-            }
-            var output = Positional(2, "the file to write");
-            File.WriteAllBytes(output, CsiProMax.ProgramFiles.OlderVersion.Write(model, target));
-            Console.WriteLine($"Wrote {output} for {target.Label}.");
             return 0;
         }
         case "file-dump":

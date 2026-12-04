@@ -22,6 +22,5 @@
     <!-- The record layouts of the programs' own model files (.edb ...), learnt from files saved by the programs. -->
     <EmbeddedResource Include="Seeds/layouts-etabs.txt" LogicalName="layouts-etabs.txt" />
     <EmbeddedResource Include="Seeds/layouts-sap2000.txt" LogicalName="layouts-sap2000.txt" />
-    <EmbeddedResource Include="Seeds/formats-etabs.txt" LogicalName="formats-etabs.txt" />
   </ItemGroup>
 </Project>
