@@ -70,6 +70,10 @@ public static class EngineRun
     private static OfflineEtabs? _analysedModel;
     private static int _analysedRevision = -1;
     private static string _analysedFile = "", _analysedProgram = "";
+
+    // The question the run is waiting on (an older version that would leave part of the model out), and its answer.
+    private static JsonObject? _ask;
+    private static bool? _answer;
     private static int _starts;
     /// <summary>Whether the last job's program was seen to end (its process gone), so its licence is free.</summary>
     private static bool _closed, _keptOpen;
@@ -120,7 +124,9 @@ public static class EngineRun
     /// this a model it finds errors in is not given to the program at all (no licence used); the Run Report lists them,
     /// and Run anyway runs it.
     /// </summary>
-    public static JsonObject Start(OfflineEtabs model, bool analyse, IReadOnlyList<string> kinds, Func<CsiProgram, string>? apiFile = null, IReadOnlyList<string>? selected = null, bool? keepOpen = null, bool stopOnErrors = false)
+    /// <paramref name="install"/>: the folder of the program version to run in (the Run form's choice when more than one
+    /// version is installed, Ahmed 2026-12-04); null takes the last one picked, else the newest.
+    public static JsonObject Start(OfflineEtabs model, bool analyse, IReadOnlyList<string> kinds, Func<CsiProgram, string>? apiFile = null, IReadOnlyList<string>? selected = null, bool? keepOpen = null, bool stopOnErrors = false, string? install = null)
     {
         var program = ProgramOf(model);
         var unknown = kinds.Where(k => !Kinds[program.Key].Any(x => x.Kind == k)).ToList();
@@ -132,7 +138,15 @@ public static class EngineRun
         lock (Gate)
         {
             if (_running) return new JsonObject { ["ok"] = false, ["error"] = $"A run in {_program} is still going ({_phase})." };
-            var api = (apiFile ?? (p => EtabsApi.FindApiFile(p)))(program);
+            // More than one version installed: the one asked for, else the last one picked, else the newest; its own API
+            // file and program file are used for every window of this run. One version (or none found by folder): the
+            // program as its API finds it, as before.
+            var installs = apiFile is null ? InstallsOf(program) : [];
+            if (install is { Length: > 0 } && installs.Count > 0 && CsiInstalls.Pick(installs, install, null) is { } p0 && !string.Equals(p0.Folder.TrimEnd('\\', '/'), install.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase))
+                return new JsonObject { ["ok"] = false, ["error"] = $"{program.Name} is not installed in {install}. Installed: {string.Join(", ", installs.Select(i => i.Label))}." };
+            var chosen = installs.Count > 1 ? CsiInstalls.Pick(installs, install, LastInstall(program)) : null;
+            CsiInstalls.Choose(program, chosen);
+            var api = chosen?.ApiFile ?? (apiFile ?? (p => EtabsApi.FindApiFile(p)))(program);
             if (!File.Exists(api))
                 return new JsonObject { ["ok"] = false, ["error"] = $"{program.Name} is not installed on this PC, so the model cannot be run here. Save it (File > Save) and open the {(program.Key == "etabs" ? ".e2k" : program.Key == "sap2000" ? ".s2k" : ".f2k")} on a PC with {program.Name}, or run it there and open its review pack with File > Import > Results." };
             var keep = keepOpen ?? KeepOpenSetting();
@@ -142,7 +156,7 @@ public static class EngineRun
             if (!current)
                 try { file = model.WriteForRun(Path.Combine(folder, RunName(model) + ".e2k")); }
                 catch (EtabsException ex) { return new JsonObject { ["ok"] = false, ["error"] = ex.Message }; }
-            Lines.Clear(); _error = ""; _pack = null; _first = null; _lost = null; _probe = null; _done = false; _running = true; _closed = false; _keptOpen = false; _cancel = false; _window = null; _seenNotices = 0;
+            Lines.Clear(); _ask = null; _answer = null; _error = ""; _pack = null; _first = null; _lost = null; _probe = null; _done = false; _running = true; _closed = false; _keptOpen = false; _cancel = false; _window = null; _seenNotices = 0;
             _mon = new RunMonitor(program) { CaseCount = CasesOf(model), SourceFile = model.Path };
             // The model as the instability check reads it, taken here on the window's thread; checked in the background.
             AnalysisModel? check = null;
@@ -151,6 +165,12 @@ public static class EngineRun
             _startStamp = startStamp;
             _phase = $"Starting {program.Name} in the background";
             if (file.Length > 0) Lines.Add($"The model was written for {program.Name}: {file}");
+            if (chosen is not null)
+            {
+                Lines.Add($"Runs in {chosen.Label} ({installs.Count} versions of {program.Name} are installed: {string.Join(", ", installs.Select(i => i.Label))}).");
+                if (Older(chosen, model.Model.ProgramVersion) is { } said) Lines.Add(said);
+                if (install is { Length: > 0 }) RememberInstall(program, chosen.Folder);
+            }
             // A design on its own still needs the analysis behind it: a model not analysed as it is now is analysed first.
             var mustAnalyse = !current;
             var analysed = _analysedFile;
@@ -166,7 +186,7 @@ public static class EngineRun
     private static int CasesOf(OfflineEtabs model) { try { return model.Model.LoadCases.Count; } catch (Exception ex) when (ex is not OutOfMemoryException) { return 0; } }
 
     private static bool AnalysedNow(OfflineEtabs model, CsiProgram program) =>
-        ReferenceEquals(_analysedModel, model) && _analysedRevision == model.Revision && _analysedProgram == program.Key && File.Exists(_analysedFile);
+        ReferenceEquals(_analysedModel, model) && _analysedRevision == model.Revision && _analysedProgram == ProgramKey(program) && File.Exists(_analysedFile);
 
     private static CsiProgram ProgramOf(OfflineEtabs model) => model.Model.Target switch { "sap2000" => CsiProgram.Sap2000, "safe" => CsiProgram.Safe, _ => CsiProgram.Etabs };
 
@@ -273,7 +293,11 @@ public static class EngineRun
             // stamped again the new way (Ahmed 2026-11-29 14:19, "fix that mesh thing": the model opened again from its
             // .cpme gave another stamp than the same model in memory, so ETABS imported and meshed it again, 8 minutes).
             if (copyName is not null && stamp is not null) foreach (var line in AdoptOldStamps(folder, copyName, stamp, OldMeshStamp(file, _model!))) lock (Gate) Lines.Add(line);
-            var meshed = copyName is null || stamp is null ? null : MeshedCopy(folder, copyName, stamp, ScratchProgram.ModelExtension(program));
+            // A copy saved by a newer version than the one this run starts in is not opened again: an older version cannot
+            // open it (Ahmed 2026-12-04, ETABS 22 and 23 installed). The model goes in from its text file instead.
+            var newer = copyName is null ? null : SavedByNewer(folder, copyName, CsiInstalls.Chosen(program));
+            if (newer is not null) lock (Gate) Lines.Add($"The copy an earlier run left was saved by {newer}, newer than the version this run starts in, so the model goes in from its text file and the mesh is built again.");
+            var meshed = copyName is null || stamp is null || newer is not null ? null : MeshedCopy(folder, copyName, stamp, ScratchProgram.ModelExtension(program));
             if (copyName is not null && meshed is null && WhyNotReused(folder, copyName, ScratchProgram.ModelExtension(program)) is { } notReused) lock (Gate) Lines.Add(notReused);
             // An edited model: the copy an earlier run left with its mesh is kept aside as the base the edits go into
             // (MeshedDelta, Ahmed 2026-11-28 "Build it, with a check"), before the copy's own files are cleared.
@@ -288,7 +312,7 @@ public static class EngineRun
             if (meshed is not null) Say($"Opening the copy an earlier run of this same model left in {program.Name}, with its mesh already built ({Path.GetFileName(meshed)})");
             // A model opened from the engineer's own .EDB and not changed since: the run starts from a copy of that file,
             // with the mesh ETABS saved in it (Ahmed 2026-11-28: "if the mesh is created why it is not saved").
-            if (meshed is null && copyName is not null && SourceToRunFrom(_model!.Model, program) is { } source
+            if (meshed is null && copyName is not null && Older(CsiInstalls.Chosen(program), _model!.Model.ProgramVersion) is null && SourceToRunFrom(_model!.Model, program) is { } source
                 && SeedCopy(source, Path.Combine(folder, copyName + ScratchProgram.ModelExtension(program))) is { } seeded)
             {
                 meshed = seeded;
@@ -315,6 +339,8 @@ public static class EngineRun
                 return;
             }
             lock (Gate) { _starts++; _window = window; }
+            // The version this copy is saved by, so a later run in an older version does not open it again (SavedByNewer).
+            if (copyName is not null) KeepVersion(folder, copyName, CsiInstalls.Chosen(program));
             // The engineer's real model may take hours; Cancel Run stops it (the scratch link's 10 minutes gave Ahmed's run up).
             if (window is ScratchProgram longRun) longRun.LongRuns(TimeSpan.FromHours(12));
             if (window.ModelPath.Length > 0) mon.ModelFile = window.ModelPath;
@@ -327,6 +353,30 @@ public static class EngineRun
             mon.End("start", "done", $"{program.Name} opened {Path.GetFileName(mon.ModelFile)}");
             if (Cancelled()) return;
             ctx.Link = window.Link;
+            // An older version than the model's: what it did not keep is listed and the engineer is asked before it runs
+            // (Ahmed 2026-12-04: no silent loss). Nothing lost, and checked: the run goes on.
+            if (mustAnalyse && meshed is null && CsiInstalls.Chosen(program) is { } olderOne && Older(olderOne, _model!.Model.ProgramVersion) is not null)
+            {
+                Say($"Checking what {olderOne.Label} kept of the model");
+                Notices(mon, window);
+                var (items, checkedAll) = KeptByOlder(window, file, Path.Combine(folder, "version check" + Path.GetExtension(file)));
+                if (checkedAll && items.Count == 0) lock (Gate) Lines.Add($"{olderOne.Label} kept every line of the model's text file, so nothing is lost by running in it.");
+                else
+                {
+                    var question = items.Count == 0
+                        ? $"{olderOne.Label} is older than the model ({_model!.Model.ProgramVersion}), and what it kept could not be checked line by line. Run in it anyway?"
+                        : $"{olderOne.Label} is older than the model ({_model!.Model.ProgramVersion}) and did not keep {items.Count} item{(items.Count == 1 ? "" : "s")} of it{(checkedAll ? "" : " (its import messages; the rest could not be checked line by line)")}. Run in it anyway, without them?";
+                    lock (Gate) Lines.Add(question);
+                    foreach (var item in items.Take(50)) lock (Gate) Lines.Add("  not kept: " + item);
+                    if (!AskFirst(mon, question, items, $"Run in {olderOne.Label} anyway"))
+                    {
+                        lock (Gate) _cancel = true;
+                        Fail($"Not run: {olderOne.Label} would leave out what is listed above. Pick a newer version in the Run form to keep the whole model.");
+                        return;
+                    }
+                    lock (Gate) Lines.Add($"Run in {olderOne.Label} as you chose, without what is listed above.");
+                }
+            }
             if (!mustAnalyse && !Locked(window.Link))
             {
                 // The saved analysis did not come back with the file: it is run again rather than designing without one.
@@ -341,7 +391,7 @@ public static class EngineRun
                 lock (Gate)
                 {
                     Lines.Add($"{program.Name} already analysed this same model in the kept copy, and it is still locked with those results, so they are read again with no new analysis. Analyze > Unlock Model, then Run, analyses it afresh.");
-                    before = _analysedFile; _analysedModel = _model; _analysedRevision = _startRevision; _analysedFile = saved; _analysedProgram = program.Key;
+                    before = _analysedFile; _analysedModel = _model; _analysedRevision = _startRevision; _analysedFile = saved; _analysedProgram = ProgramKey(program);
                 }
                 Forget(before, saved);
             }
@@ -406,7 +456,7 @@ public static class EngineRun
                     trouble.Count > 0 ? string.Join("; ", trouble.Select(t => t?["meaning"]?.GetValue<string>())) : RunLog.Complete(mon.LogLines) ? "analysis complete" : "");
                 var saved = window is ScratchProgram s2 ? s2.ModelPath : "";
                 string before;
-                lock (Gate) { before = _analysedFile; _analysedModel = _model; _analysedRevision = _startRevision; _analysedFile = saved; _analysedProgram = program.Key; }
+                lock (Gate) { before = _analysedFile; _analysedModel = _model; _analysedRevision = _startRevision; _analysedFile = saved; _analysedProgram = ProgramKey(program); }
                 Forget(before, saved);
             }
             else
@@ -1117,6 +1167,155 @@ public static class EngineRun
     internal static string MeshStampFile(string folder, string copyName) => Path.Combine(folder, copyName + ".cpm-mesh");
 
     /// <summary>
+    /// What the older version did not keep of the model it opened from <paramref name="textFile"/>: the errors of its import
+    /// boxes, and, where its API exports the model as text (ETABS), every line and setting the Engine's file has and its
+    /// export does not (VersionLoss). Checked: whether the line-by-line comparison was made.
+    /// </summary>
+    private static (List<string> Items, bool Checked) KeptByOlder(IScratchWindow window, string textFile, string exportTo)
+    {
+        var items = new List<string>();
+        if (window is ScratchProgram sp)
+            foreach (var n in sp.Answered().Where(n => n.Contains("errors:", StringComparison.OrdinalIgnoreCase) || n.StartsWith("Log", StringComparison.OrdinalIgnoreCase)))
+                items.Add("import message: " + n);
+        string? theirs = null;
+        try { theirs = File.Exists(textFile) ? MeshedDelta.ExportText(window.Link, exportTo) : null; }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { lock (Gate) Lines.Add("The model could not be exported back as text to check it line by line: " + ex.Message); }
+        if (theirs is null) return (items, false);
+        items.AddRange(VersionLoss.Lost(File.ReadAllText(textFile), theirs));
+        return (items, true);
+    }
+
+    /// <summary>
+    /// Puts a question to the engineer in the Run Monitor and waits for the answer (EngineRun.Answer): true to go on.
+    /// Cancel Run answers no.
+    /// </summary>
+    private static bool AskFirst(RunMonitor mon, string question, IReadOnlyList<string> items, string go)
+    {
+        lock (Gate)
+        {
+            _answer = null;
+            _ask = new JsonObject
+            {
+                ["question"] = question, ["go"] = go, ["count"] = items.Count,
+                ["items"] = new JsonArray(items.Take(500).Select(i => (JsonNode)i).ToArray()),
+            };
+            _phase = "Waiting for your answer";
+        }
+        mon.Wait(question);
+        try
+        {
+            while (true)
+            {
+                lock (Gate) if (_answer is bool said) return said;
+                if (_cancel) return false;
+                Thread.Sleep(250);
+            }
+        }
+        finally { lock (Gate) { _ask = null; _answer = null; } mon.Wait(""); }
+    }
+
+    /// <summary>The engineer's answer to the question the run put (the Run Monitor's buttons).</summary>
+    public static JsonObject Answer(bool go)
+    {
+        lock (Gate)
+        {
+            if (_ask is null) return new JsonObject { ["ok"] = false, ["error"] = "The run is not asking anything now." };
+            _answer = go;
+        }
+        return new JsonObject { ["ok"] = true };
+    }
+
+    /// <summary>The file beside the run copy that names the program version it was saved by (when a version was chosen).</summary>
+    internal static string VersionFile(string folder, string copyName) => Path.Combine(folder, copyName + ".cpm-version");
+
+    /// <summary>Notes the version the run copy is opened in, or removes the note when none was chosen (one version installed).</summary>
+    internal static void KeepVersion(string folder, string copyName, CsiInstall? install)
+    {
+        try
+        {
+            var file = VersionFile(folder, copyName);
+            if (install?.Number is { } n) File.WriteAllText(file, n.ToString() + "\n" + install.Name + "\n");
+            else if (File.Exists(file)) File.Delete(file);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
+    /// <summary>
+    /// The version that saved the run copy (its name), when it is newer than <paramref name="install"/>, the version this
+    /// run starts in: an older version cannot open it. Null when it is not newer, or either is not known.
+    /// </summary>
+    internal static string? SavedByNewer(string folder, string copyName, CsiInstall? install)
+    {
+        if (install?.Number is not { } now) return null;
+        try
+        {
+            var lines = File.Exists(VersionFile(folder, copyName)) ? File.ReadAllLines(VersionFile(folder, copyName)) : [];
+            return lines.Length > 0 && Version.TryParse(lines[0].Trim(), out var saved) && Major(saved) > Major(now) ? (lines.Length > 1 && lines[1].Trim().Length > 0 ? lines[1].Trim() : saved.ToString()) : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    private static Version Major(Version v) => new(v.Major, Math.Max(v.Minor, 0));
+
+    /// <summary>
+    /// What to say when the version a run starts in is older than the one the model was last saved by (its text file's
+    /// PROGRAM VERSION): the older version reads the Engine's text file and skips what it does not know, and its import
+    /// messages name each line it skipped. Null when it is not older.
+    /// </summary>
+    internal static string? Older(CsiInstall? install, string? modelVersion)
+    {
+        if (install?.Number is not { } now || CsiInstalls.ModelVersion(modelVersion) is not { } saved || Major(now) >= Major(saved)) return null;
+        return $"The model was last saved by version {saved.ToString(3)}, and this run starts in {install.Label}: the model goes in from its text file, and before the analysis anything that version did not keep is listed and you are asked whether to run.";
+    }
+
+    /// <summary>The versions of the program installed here (empty when they cannot be listed).</summary>
+    private static IReadOnlyList<CsiInstall> InstallsOf(CsiProgram program)
+    {
+        try { return CsiInstalls.Of(program); }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { return []; }
+    }
+
+    /// <summary>The program and the version it runs in, for the in-memory "analysed as it is now".</summary>
+    private static string ProgramKey(CsiProgram program) => program.Key + "|" + (CsiInstalls.Chosen(program)?.Folder ?? "");
+
+    /// <summary>The version last picked in the Run form for this program (Settings), or null.</summary>
+    internal static Func<CsiProgram, string?> LastInstall { get; set; } = program =>
+    {
+        try { return CsiProMax.Settings.AgentSettings.Load().RunInstalls.TryGetValue(program.Key, out var f) ? f : null; }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { return null; }
+    };
+
+    /// <summary>Keeps the version picked in the Run form as the next run's default.</summary>
+    private static void RememberInstall(CsiProgram program, string folder)
+    {
+        try
+        {
+            var st = CsiProMax.Settings.AgentSettings.Load();
+            if (st.RunInstalls.TryGetValue(program.Key, out var was) && string.Equals(was, folder, StringComparison.OrdinalIgnoreCase)) return;
+            st.RunInstalls[program.Key] = folder;
+            st.Save();
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { }
+    }
+
+    /// <summary>
+    /// The versions of each program installed here, for the Run form: {"etabs":[{name, label, folder}]}, and the one a
+    /// run takes when nothing is picked ({"etabs": folder}).
+    /// </summary>
+    public static JsonObject Installs()
+    {
+        var all = new JsonObject();
+        var pick = new JsonObject();
+        foreach (var program in CsiProgram.All)
+        {
+            var list = InstallsOf(program);
+            all[program.Key] = new JsonArray(list.Select(i => (JsonNode)new JsonObject { ["name"] = i.Name, ["label"] = i.Label, ["folder"] = i.Folder, ["version"] = i.Number?.ToString() }).ToArray());
+            if (CsiInstalls.Pick(list, null, LastInstall(program)) is { } p) pick[program.Key] = p.Folder;
+        }
+        return new JsonObject { ["installs"] = all, ["install"] = pick };
+    }
+
+    /// <summary>
     /// What the run copy is made from: the text file the program opens (without its "$ File ... saved" line, which
     /// changes with every write) and the Modeler's whole model (what goes in through the program's tables). Null when
     /// either cannot be read, and then the copy is always made afresh.
@@ -1394,6 +1593,7 @@ public static class EngineRun
                 ["kept_open"] = _keptOpen,
                 ["monitor"] = _mon?.Json(),
                 ["keep_open"] = KeepOpenSetting(),
+                ["ask"] = _ask?.DeepClone(),
                 ["kinds"] = new JsonObject(Kinds.Select(p => KeyValuePair.Create(p.Key, (JsonNode?)new JsonArray(p.Value.Select(k => (JsonNode)new JsonObject { ["kind"] = k.Kind, ["name"] = k.Name }).ToArray())))),
             };
             if (take && _done && _pack is not null) { o["pack"] = Pack.ForWindow(_pack); _pack = null; _first = null; }

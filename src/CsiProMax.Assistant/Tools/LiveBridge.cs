@@ -112,7 +112,14 @@ public static class LiveBridge
             var open = ReadOpen(live);
             var tables = open.Tables.ToDictionary(kv => kv.Key, kv => AsRows(kv.Value), StringComparer.OrdinalIgnoreCase);
             var before = rows(own.ForSave, tables);
+            var beforeText = Text(own.ForSave);
             var answer = engine.Run(a, own);
+            var afterText = Text(own.ForSave);
+            if (Same(beforeText, afterText)) return With(answer, "nothing changed in the model, so nothing went into the program");
+            // All of the change goes in, or none of it (Ahmed 2026-12-04: zero gaps, no silent loss).
+            var uncarried = EtabsTableCover.Uncarried(beforeText, afterText, EtabsTableRows.UniqueNames(own.ForSave, tables));
+            if (uncarried.Count > 0)
+                throw new EtabsException($"This change cannot go into the model open in {live.Program.Name} through its tables yet, so none of it was put in and nothing was saved or changed. Not carried yet: {string.Join("; ", uncarried.Take(8))}{(uncarried.Count > 8 ? $" and {uncarried.Count - 8} more" : "")}. Use {live.Program.Name}'s own tools for it.");
             var after = rows(own.ForSave, tables);
             return With(answer, PutChange(live, open, before, after));
         }

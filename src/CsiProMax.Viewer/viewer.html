@@ -726,11 +726,19 @@ function engineSelected() {
   // The objects selected on the model, by their names (frames first, then areas), for a design of the selection only.
   return [...sel].map(i => i <= frames.length ? frames[i - 1] && frames[i - 1].name : areas[i - frames.length - 1] && areas[i - frames.length - 1].name).filter(Boolean);
 }
+function engineVersions(st, name) {
+  // Ahmed 2026-12-04: with more than one version of the program installed (ETABS 22 and 23), Run asks which one to run
+  // in; the last one picked is ticked. A version older than the one the model was saved by is said beside it.
+  const list = ((st.installs || {})[program]) || [], at = (st.install || {})[program], mv = String(st.model_version || "").split(".").map(Number);
+  if (list.length < 2) return "";
+  const older = v => { const n = String(v || "").split(".").map(Number); return mv[0] > 0 && n[0] > 0 && (n[0] < mv[0] || (n[0] === mv[0] && (n[1] || 0) < (mv[1] || 0))); };
+  return `<fieldset><legend>${esc(name)} version</legend>` + list.map(i => `<label class="kv" style="display:block"><input type="radio" name="rV" value="${esc(i.folder)}" ${i.folder === at ? "checked" : ""}> ${esc(i.label)}${older(i.version) ? ` <span class="kv" style="opacity:.75">(older than the model's ${esc(st.model_version)}: before it runs, anything of the model it does not keep is listed and you are asked)</span>` : ""}</label>`).join("") + `</fieldset>`;
+}
 async function engineRun(mode) {
   // Analyze > Run Analysis (F5), Run Analysis and Design, Design > Start Design/Check: one form, as the programs ask
   // before a run, for the analysis, the designs and whether the design is of the selection only. Each job starts the
   // model's program hidden and closes it as soon as it is done (Ahmed 2026-11-26): its licence is used only meanwhile.
-  let st; try { st = await enginePost({status: true}); } catch (e) { return hmSay("The Engine could not be reached: " + e.message, true); }
+  let st; try { st = await enginePost({status: true, installs: true}); } catch (e) { return hmSay("The Engine could not be reached: " + e.message, true); }
   const kinds = (st.kinds || {})[program] || [], picked = engineSelected(), name = {etabs: "ETABS", sap2000: "SAP2000", safe: "SAFE"}[program] || "the program";
   const analysed = !!st.analysed, start = mode === "analysis" ? "a" : mode === "design" ? "d" : "ad";
   // Ahmed 2026-11-27: Run asks first what to do (Analyze only, or Analyze and Design, or Design only on the analysis
@@ -744,6 +752,7 @@ async function engineRun(mode) {
       ${kinds.length ? kinds.map(k => `<label class="kv" style="display:block"><input type="checkbox" data-kind="${esc(k.kind)}" checked> ${esc(k.name)}</label>`).join("") + `<div style="margin:4px 0"><button type="button" id="rAll">Select All</button> <button type="button" id="rNone">Clear All</button></div>` : `<p class="kv">${esc(name)} has no design to run from here.</p>`}
       <div style="margin-top:6px"><label class="kv"><input type="radio" name="rS" value="all" checked> All objects</label>
       <label class="kv" style="margin-left:12px"><input type="radio" name="rS" value="sel" ${picked.length ? "" : "disabled"}> Selected objects only (${picked.length})</label></div></fieldset>
+    ${engineVersions(st, name)}
     <fieldset><legend>Before the run</legend><label class="kv"><input type="checkbox" id="rChk" checked> Check the model for instabilities, and stop before ${esc(name)} starts if it finds errors</label></fieldset>
     <label class="kv" style="display:block;margin-top:6px"><input type="checkbox" id="rKeep" ${st.keep_open ? "checked" : ""}> Keep ${esc(name)} open with the analysed model after the run (Settings &gt; Runs)</label>
     <p class="kv" id="rKeepNote" style="margin:6px 0 0;max-width:460px"></p>`;
@@ -752,7 +761,8 @@ async function engineRun(mode) {
     const ks = m === "a" ? [] : [...d.querySelectorAll("[data-kind]")].filter(x => x.checked).map(x => x.dataset.kind);
     if (m !== "a" && !ks.length) { hmSay("Tick at least one design to run.", true); return false; }
     const only = ks.length && (d.querySelector("input[name=rS]:checked") || {}).value === "sel" ? picked : [];
-    engineStart({analyse: m !== "d", kinds: ks, selected: only, keep_open: !!(q(d, "#rKeep") || {}).checked, stop_on_errors: q(d, "#rChk").checked});
+    const ver = d.querySelector("input[name=rV]:checked");
+    engineStart({analyse: m !== "d", kinds: ks, selected: only, keep_open: !!(q(d, "#rKeep") || {}).checked, stop_on_errors: q(d, "#rChk").checked, ...(ver ? {install: ver.value} : {})});
   }], ["Cancel"]], {width: 520});
   const sync = () => {
     const m = (d.querySelector("input[name=rM]:checked") || {}).value || "a";
@@ -769,6 +779,17 @@ async function engineRun(mode) {
   const all = v => d.querySelectorAll("[data-kind]").forEach(x => { x.checked = v; });
   const ba = d.querySelector("#rAll"), bn = d.querySelector("#rNone"); if (ba) ba.onclick = () => all(true); if (bn) bn.onclick = () => all(false);
   sync();
+}
+// A question the run puts and waits on (Ahmed 2026-12-04, no silent loss: an older version of the program than the
+// model's lists what it did not keep, and the run goes on only if the engineer says so).
+let engineAsking_ = null;
+function engineAskShow(st) {
+  const a = st && st.ask;
+  if (!a) { if (engineAsking_ && engineAsking_.isConnected) engineAsking_.remove(); engineAsking_ = null; return; }
+  if (engineAsking_ && engineAsking_.isConnected) return;
+  const items = a.items || [];
+  engineAsking_ = dialog("Before the run", `<p style="max-width:560px">${esc(a.question)}</p>` + (items.length ? `<div class="pgwrap" style="max-height:320px;overflow:auto;font-size:12px"><ol style="margin:0;padding-left:22px">${items.map(i => `<li>${esc(i)}</li>`).join("")}</ol></div>${a.count > items.length ? `<p class="kv">and ${a.count - items.length} more, listed in the Run messages.</p>` : ""}` : ""),
+    [[a.go || "Run anyway", () => { enginePost({answer: "go"}).catch(() => {}); }], ["Do not run", () => { enginePost({answer: "stop"}).catch(() => {}); }]], {width: 620});
 }
 async function engineStart(ask) {
   let j; try { j = await enginePost(ask); } catch (e) { return hmSay("The Engine could not be reached: " + e.message, true); }
@@ -834,7 +855,7 @@ async function engineMonitor(ask, what, prog) {
   for (;;) {
     await new Promise(r => setTimeout(r, 1000));
     let st; try { st = await enginePost({take: true}); } catch (e) { continue; }
-    last = st; paint();
+    last = st; paint(); engineAskShow(st);
     // A large model's first results (stories, modes, base reactions, design) go on the model while the rest are read.
     if (st.first_pack && !st.done && !st.model_changed) {
       engine.res = st.first_pack; engine.from = st.pack_file || "the run"; load(engine.base || P, true); buildTree();
@@ -8216,6 +8237,7 @@ async function etnMonitor(ask, what, prog) {
     for (;;) {
       await new Promise(r => setTimeout(r, 1000));
       let st; try { st = await enginePost({take: true}); } catch (e) { continue; }
+      engineAskShow(st);
       run.st = st; if (!st.done) { st.running = true; etnRunWindow(run); continue; }
       st.running = false; run.finished = Date.now(); etn.last = run;
       const mon = st.monitor || {};
@@ -27968,19 +27990,19 @@ const sapTpls = {
     f: [sapN("stories", "Number of Stories", 2), sapL("story_height", "Story Height", 3), sapN("bays", "Number of Bays", t === "Portal" ? 2 : 3), sapL("bay_width", "Bay Width", 6), ...(t === "Braced (Eccentric)" ? [sapL("gap_width", "Gap Width", 1)] : [])],
     s: [["beams", "Beams", "f"], ["columns", "Columns", "f"], ...(t === "Portal" ? [] : [["braces", "Braces", "f"]])]}]))},
   "3D Frames": {k: "sap_3d_frames", label: "3D Frames Type", grid: false, types: Object.fromEntries(["Open Frame Building", "Perimeter Frame Building", "Beam-Slab Building", "Flat Plate Building"].map(t => [t, {
-    f: [sapN("stories", "Number of Stories", t === "Open Frame Building" ? 2 : 3), sapL("story_height", "Story Height", 3), sapN("bays_x", "Number of Bays, X", 3), sapL("bay_width_x", "Bay Width, X", 6), sapN("bays_y", "Number of Bays, Y", t === "Open Frame Building" ? 2 : 3), sapL("bay_width_y", "Bay Width, Y", 6),
+    f: [sapN("stories", "Number of Stories", t === "Open Frame Building" ? 2 : 10), sapL("story_height", "Story Height", 3), sapN("bays_x", "Number of Bays, X", t === "Open Frame Building" ? 3 : 5), sapL("bay_width_x", "Bay Width, X", 6), sapN("bays_y", "Number of Bays, Y", t === "Open Frame Building" ? 2 : 3), sapL("bay_width_y", "Bay Width, Y", 6),
       ...(/Slab|Plate/.test(t) ? [sapN("divisions_x", "Number of Divisions, X", 4), sapN("divisions_y", "Number of Divisions, Y", 4)] : [])],
     s: [...(t === "Flat Plate Building" ? [] : [["beams", "Beams", "f"]]), ["columns", "Columns", "f"], ...(/Slab|Plate/.test(t) ? [["areas", "Areas", "a"]] : [])]}]))},
-  "Wall": {k: "sap_wall", label: "", grid: false, title: "Shear Wall", types: {"Shear Wall": {f: [sapN("divisions_x", "Number of Divisions, X", 4), sapL("width_x", "Division Width, X", 1), sapN("divisions_z", "Number of Divisions, Z", 4), sapL("width_z", "Division Width, Z", 1)], s: [["areas", "Areas", "w"]]}}},
-  "Flat Slab": {k: "sap_flat_slab", label: "", grid: false, title: "Slab", types: {"Slab": {f: [sapN("divisions_x", "Number of Divisions, X", 3), sapL("width_x", "Division Width, X", 6), sapN("divisions_y", "Number of Divisions, Y", 3), sapL("width_y", "Division Width, Y", 6), sapL("middle_strip_x", "Middle Strip Width, X", 3), sapL("middle_strip_y", "Middle Strip Width, Y", 3)], s: [["areas", "Areas", "a"]]}}},
+  "Wall": {k: "sap_wall", label: "", grid: false, title: "Shear Wall", types: {"Shear Wall": {f: [sapN("divisions_x", "Number of Divisions, X", 6), sapL("width_x", "Division Width, X", 1), sapN("divisions_z", "Number of Divisions, Z", 6), sapL("width_z", "Division Width, Z", 1)], s: [["areas", "Areas", "w"]]}}},
+  "Flat Slab": {k: "sap_flat_slab", label: "", grid: false, title: "Slab", types: {"Slab": {f: [sapN("divisions_x", "Number of Divisions, X", 3), sapL("width_x", "Division Width, X", 8), sapN("divisions_y", "Number of Divisions, Y", 3), sapL("width_y", "Division Width, Y", 8), sapL("middle_strip_x", "Middle Strip Width, X", 4), sapL("middle_strip_y", "Middle Strip Width, Y", 4)], s: [["areas", "Areas", "a"]]}}},
   "Shells": {k: "sap_shells", label: "Shell Type", grid: true, types: {
-    "Cylinder": {grid: false, f: [sapL("height", "Cylinder Height", 10), sapN("divisions_z", "Num. of Divisions, Z", 8), sapL("radius", "Radius", 5), sapN("divisions_angular", "Num. of Divisions, Angular", 16)], s: [["areas", "Areas", "a"]]},
-    "Barrel Shell": {f: [sapL("length", "Length, L", 12), sapN("divisions_axial", "Num. of Divisions, Axial", 8), sapA("roll_down_angle", "Roll Down Angle, T", 40), sapN("divisions_angular", "Num. of Divisions, Angular", 8), sapL("radius", "Radius, R", 8)], s: [["areas", "Areas", "a"]]},
-    "Multi-Bay Cylindrical Shell": {f: [sapL("length", "Length, L", 12), sapN("divisions_axial", "Num. of Divisions, Axial", 8), sapA("roll_down_angle", "Roll Down Angle, T", 40), sapN("divisions_angular", "Num. of Divisions, Angular", 8), sapL("radius", "Radius, R", 8), sapN("bays_y", "Number of Bays, Y", 3)], s: [["areas", "Areas", "a"]]},
-    "Hyperbolic Paraboloid": {f: [sapL("span_x", "Span Length, Lx", 10), sapN("divisions_x", "Number of Divisions, X", 8), sapL("span_y", "Span Length, Ly", 10), sapN("divisions_y", "Number of Divisions, Y", 8), sapL("h1", "Height, H1", 3), sapL("h2", "Height, H2", 5)], s: [["areas", "Areas", "a"], ["columns", "Columns", "f"]]},
-    "Partial Sphere": {f: [sapA("ty1", "Start Angle, Ty1", 30), sapA("ty2", "End Angle, Ty2", 90), sapA("tz1", "Start Angle, Tz1", 0), sapA("tz2", "End Angle, Tz2", 180), sapL("radius", "Radius, R", 8), sapN("divisions_angular", "Num of Divisions, Angular", 12), sapN("divisions_z", "Num of Divisions, Z", 6)], s: [["areas", "Areas", "a"]]},
-    "Spherical Dome": {f: [sapL("radius", "Radius, R", 10), sapN("divisions_angular", "Num of Divisions, Angular", 16), sapA("roll_down_angle", "Roll Down Angle, T", 60), sapN("divisions_z", "Num of Divisions, Z", 6)], s: [["areas", "Areas", "a"]]},
-    "Parabolic Dome": {f: [sapL("start_x", "Start X", 0), sapL("end_x", "End X", 10), sapA("tz1", "Start Angle, Tz1", 0), sapA("tz2", "End Angle, Tz2", 360), ["c", "Constant, C (C.z = X²)", "L", 10], sapN("divisions_angular", "Num of Divisions, Angular", 16), sapN("divisions_z", "Num of Divisions, Z", 6)], s: [["areas", "Areas", "a"]]}}},
+    "Cylinder": {grid: false, f: [sapL("height", "Cylinder Height", 4), sapN("divisions_z", "Num. of Divisions, Z", 4), sapL("radius", "Radius", 2), sapN("divisions_angular", "Num. of Divisions, Angular", 16)], s: [["areas", "Areas", "a"]]},
+    "Barrel Shell": {f: [sapL("length", "Length, L", 8), sapN("divisions_axial", "Num. of Divisions, Axial", 8), sapA("roll_down_angle", "Roll Down Angle, T", 90), sapN("divisions_angular", "Num. of Divisions, Angular", 8), sapL("radius", "Radius, R", 1)], s: [["areas", "Areas", "a"]]},
+    "Multi-Bay Cylindrical Shell": {f: [sapL("length", "Length, L", 8), sapN("divisions_axial", "Num. of Divisions, Axial", 8), sapA("roll_down_angle", "Roll Down Angle, T", 90), sapN("divisions_angular", "Num. of Divisions, Angular", 8), sapL("radius", "Radius, R", 1), sapN("bays_y", "Number of Bays, Y", 3)], s: [["areas", "Areas", "a"]]},
+    "Hyperbolic Paraboloid": {f: [sapL("span_x", "Span Length, Lx", 20), sapN("divisions_x", "Number of Divisions, X", 8), sapL("span_y", "Span Length, Ly", 20), sapN("divisions_y", "Number of Divisions, Y", 8), sapL("h1", "Height, H1", 10), sapL("h2", "Height, H2", 15)], s: [["areas", "Areas", "a"], ["columns", "Columns", "f"]]},
+    "Partial Sphere": {f: [sapA("ty1", "Start Angle, Ty1", 30), sapA("ty2", "End Angle, Ty2", 135), sapA("tz1", "Start Angle, Tz1", 0), sapA("tz2", "End Angle, Tz2", 270), sapL("radius", "Radius, R", 20), sapN("divisions_angular", "Num of Divisions, Angular", 30), sapN("divisions_z", "Num of Divisions, Z", 10)], s: [["areas", "Areas", "a"]]},
+    "Spherical Dome": {f: [sapL("radius", "Radius, R", 10), sapN("divisions_angular", "Num of Divisions, Angular", 16), sapA("roll_down_angle", "Roll Down Angle, T", 90), sapN("divisions_z", "Num of Divisions, Z", 8)], s: [["areas", "Areas", "a"]]},
+    "Parabolic Dome": {f: [sapL("start_x", "Start X", 5), sapL("end_x", "End X", 20), sapA("tz1", "Start Angle, Tz1", 0), sapA("tz2", "End Angle, Tz2", 360), ["c", "Constant, C (C.z = X²)", "L", 30], sapN("divisions_angular", "Num of Divisions, Angular", 15), sapN("divisions_z", "Num of Divisions, Z", 10)], s: [["areas", "Areas", "a"]]}}},
   "Staircases": {k: "sap_staircases", label: "Staircase Type", grid: true, types: {
     ...Object.fromEntries(["Staircase 1", "Staircase 2"].map(t => [t, {f: [sapN("stories", "Number of Stories", 2), sapL("story_height", "Story Height, +/-", 3), sapL("left_width", "Left Level Width, -X", 1.5), sapL("stair_length", "Stair Projected Length", 3), sapL("right_width", "Right Level Width, +X", 1.5),
       sapL("opening", "Opening Btw. Stairs", 0.2), sapL("width_1", t === "Staircase 1" ? "Width 1, -Y" : "Stair Width 1, -Y", 1.2), sapL("width_2", "Stair Width 2, +Y", 1.2), sapL("max_mesh", "Max Mesh Spacing", 0.5)], s: [["areas", "Areas", "a"]]}])),
