@@ -41,11 +41,11 @@ public sealed class RunFieldTestTool : IEtabsTool
         "up to an hour and runs in the background: it answers at once, a message on the screen says when it is done, " +
         "and scope \"status\" says where it is and, when it is done, what failed and which file to send. scope " +
         "\"changed\" is the full test without the parts that already passed on this PC and have not changed. program \"etabs\", " +
-        "\"sap2000\" or \"safe\" tests that one program alone (with full or changed), when the user asks for one program. scope \"quick\" checks this PC, the install and the open model in a minute or two. Use it when the user asks for " +
+        "\"sap2000\" or \"safe\" tests that one program alone (with full, changed or modelling), when the user asks for one program. scope \"modelling\" is the full test of modelling only: the model files in and out, edits read back, the runs and the real models' round trips, without the Viewer, the pack and CSI ProMax's own features; use it when the user asks to test modelling. scope \"quick\" checks this PC, the install and the open model in a minute or two. Use it when the user asks for " +
         "the field test, or is asked to send one.";
     public string PropertiesJson => """
     {
-      "scope": {"type": "string", "enum": ["full", "changed", "quick", "status"], "description": "full (default): everything, on scratch models, in the background. changed: like full, but a program's part or CSI ProMax's own features is left out when all of it passed on this PC and its code is unchanged since; use it after an update or a fix. quick: this PC, the install and the open model, reading only. status: how the field test started last is doing, or what it found."},
+      "scope": {"type": "string", "enum": ["full", "changed", "modelling", "quick", "status"], "description": "full (default): everything, on scratch models, in the background. changed: like full, but a program's part or CSI ProMax's own features is left out when all of it passed on this PC and its code is unchanged since; use it after an update or a fix. modelling: like full, modelling only (files in and out, edits read back, runs, real-model round trips). quick: this PC, the install and the open model, reading only. status: how the field test started last is doing, or what it found."},
       "program": {"type": "string", "enum": ["etabs", "sap2000", "safe"], "description": "Optional, with full or changed: test only this program (its window on the scratch model the Modeler writes), not the other programs."}
     }
     """;
@@ -56,7 +56,7 @@ public sealed class RunFieldTestTool : IEtabsTool
     {
         var scope = (args.OptString("scope") ?? "full").Trim().ToLowerInvariant();
         if (scope == "status") return Status();
-        if (scope is not ("full" or "changed" or "quick")) return ToolResult.Error($"scope is full, changed, quick or status, not '{scope}'.");
+        if (scope is not ("full" or "changed" or "modelling" or "quick")) return ToolResult.Error($"scope is full, changed, modelling, quick or status, not '{scope}'.");
         if (Stale.Refusal() is { } old) return ToolResult.Error(old);
         if (FieldTest.IsRunning || SelfTest.IsRunning)
             return ToolResult.Error("A test is already running. Call run_field_test with scope \"status\" to see where it is.");
@@ -74,7 +74,7 @@ public sealed class RunFieldTestTool : IEtabsTool
         try
         {
             var programs = only is { } one ? [one] : FieldTest.Installed(app.Link.Program);
-            FieldTestRuns.StartFull(app.Link, "the chat", retest: scope == "changed", only);
+            FieldTestRuns.StartFull(app.Link, "the chat", retest: scope == "changed", only, modelling: scope == "modelling");
             return ToolResult.Ok(new
             {
                 status = "started",
@@ -143,10 +143,10 @@ public sealed class RunFieldTestTool : IEtabsTool
 /// </summary>
 public static class FieldTestRuns
 {
-    public static FieldTest.Running StartFull(CsiProMax.Assistant.Etabs.ICsiLink link, string from, bool retest = false, CsiProMax.Assistant.Etabs.CsiProgram? only = null)
+    public static FieldTest.Running StartFull(CsiProMax.Assistant.Etabs.ICsiLink link, string from, bool retest = false, CsiProMax.Assistant.Etabs.CsiProgram? only = null, bool modelling = false)
     {
         // only: one program's part alone (Ahmed, 2026-11-26: "an option to just test sap etabs safe one by one").
-        var run = FieldTest.Start(link, new FieldTest.Options { Full = true, Retest = retest, StartedFrom = from, OnlyProgram = only });
+        var run = FieldTest.Start(link, new FieldTest.Options { Full = true, Retest = retest, StartedFrom = from, OnlyProgram = only, Modelling = modelling });
         run.Task.ContinueWith(Announce, TaskScheduler.Default);
         // Live progress while it runs (Ahmed, 2026-11-26: it "needs urgently to show progress").
         CsiProMax.UI.FieldProgressWindow.Show(run);
