@@ -18,6 +18,9 @@ Standing rules: never change or remove anything another user added unless Ahmed 
 
 ## Releases
 
+### 0.4.104 (2026-12-04, the chat in the programs uses the ready tools before code; Settings, Runs can run the analysis and design after the chat changes the model; on Ahmed's standing rule to merge and publish): PR 422
+- The chat in ETABS, SAP2000 and SAFE uses the ready tools before writing code, and Settings, Runs has "Run the analysis and the design after the chat changes the model", off by default as Ahmed chose (PR 422).
+
 ### 0.4.103 (2026-12-04, a field test of modelling only; on Ahmed's standing rule to merge and publish): PR 421
 - The field test can check modelling only: --modelling on the command line, or scope modelling in run_field_test, as Ahmed asked on 2026-12-04 (PR 421).
 
