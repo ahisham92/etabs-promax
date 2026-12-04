@@ -15,7 +15,7 @@ public static partial class EdbModel
         if (file.Sections is not { Length: >= 2 }) return rows;
         var reader = new RecordReader(file.Data, RecordLayouts.Shipped(file.Program), RecordCoverage.FormatVersion(file));
         var s1 = reader.ReadSection(1, (int)file.Sections[0], (int)file.Sections[1]);
-        foreach (var (table, row) in OptionRows(s1)) rows[table] = [row];
+        foreach (var (table, row) in OptionRows(s1)) { if (!rows.TryGetValue(table, out var list)) rows[table] = list = []; list.Add(row); }
         return rows;
     }
 
@@ -114,6 +114,94 @@ public static partial class EdbModel
                 ["MaxFontSize"] = N(dims.Items![14].Number), ["MinFontSize"] = N(dims.Items[15].Number), ["MinPLineThick"] = N(dims.Items[11].Number),
                 ["AutoZoomStep"] = N(dims.Items[13].Number), ["ShrinkFactor"] = N(dims.Items[16].Number),
             });
+        foreach (var row in ColourRows(s1)) yield return row;
+    }
+
+    /// <summary>The colour a whole number stands for where ETABS 23.2's tables show a name for it: every name its colour
+    /// tables of A36-Part4, P0155, tables-a, b8, b14 and b15 showed, at the number the file held there (2026-12-04). Any
+    /// other number is shown as the number.</summary>
+    static readonly Dictionary<int, string> ColourNames = new()
+    {
+        [0] = "Black", [255] = "Red", [33023] = "Orange", [65280] = "Green", [65535] = "Yellow", [8421376] = "DarkCyan",
+        [8421504] = "Gray8Dark", [9474192] = "Gray7", [10526880] = "Gray6", [11579568] = "Gray5", [12632256] = "Gray4",
+        [13684944] = "Gray3", [14737632] = "Gray2", [15790320] = "Gray1Light", [16711680] = "Blue", [16711935] = "Magenta",
+        [16776960] = "Cyan", [16777215] = "White",
+    };
+
+    /// <summary>"Options - Colors - Display" and "Options - Colors - Output", one row per device, from the four Colors,
+    /// ContourColors and SteelColors records (one per device, in the order screen, screen grey scale, printer, colour
+    /// printer). Where each field is was found by tables-b b14 and b15 (ETABS 23.2, Ahmed's PC 2026-12-04: every cell
+    /// given its own number through ETABS's tables, then saved) and checked on the defaults of A36-Part4, P0155, tables-a
+    /// and b8. The places are byte offsets in the record as the file writes it.</summary>
+    static IEnumerable<(string Table, Dictionary<string, string> Row)> ColourRows(Value s1)
+    {
+        byte[] Raw(Value v) { var m = new MemoryStream(); RecordReader.Write(v, m); return m.ToArray(); }
+        var items = s1.Items ?? [];
+        var colours = items.Where(v => v.Class == "Colors").Select(Raw).ToList();
+        var steel = items.Where(v => v.Class == "SteelColors").Select(Raw).ToList();
+        var contours = items.Where(v => v.Class == "ContourColors").Select(Raw).ToList();
+        return ColourRows(colours, steel, contours);
+    }
+
+    /// <summary>The same rows from the records as the file writes them (their bytes, in file order).</summary>
+    public static IEnumerable<(string Table, Dictionary<string, string> Row)> ColourRows(IReadOnlyList<byte[]> colours, IReadOnlyList<byte[]> steel, IReadOnlyList<byte[]> contours)
+    {
+        if (colours.Count != 4 || steel.Count != 4 || contours.Count != 12 || colours.Any(c => c.Length < 506)) yield break;
+        static int I(byte[] b, int at) => BitConverter.ToInt32(b, at);
+        static string D(byte[] b, int at) => N(BitConverter.ToDouble(b, at));
+        static string C(int v) => ColourNames.TryGetValue(v, out var name) ? name : N(v);
+        // Display (b14): the colours' places in the order of the table's columns, then the transparencies and darkness.
+        int[] display = [342, 346, 350, 354, 161, 289, 470, 358, 362, 366, 370, 297, 301, 305, 309, 293, 313, 474, 321, 197, 201, 49, 502, 374, 382, 378, 386];
+        string[] displayKeys = ["ColorColumns", "ColorBeams", "ColorBraces", "ColorLinks", "ColorSprings", "ColorTendons", "ColorSlabPanels", "ColorWalls", "ColorFloors",
+            "ColorNullObjects", "ColorOpenings", "ColorColStripA", "ColorColStripB", "ColorMidStripA", "ColorMidStripB", "ColorStripEdge", "ColorOtherStripFill",
+            "ColorSupportLines", "ColorDimLines", "ColorText", "ColorGridLines", "ColorBackground", "ColorUserMeshEdge", "ColorStlDesign", "ColorCompDesign",
+            "ColorConcDesign", "ColorNoDesign"];
+        (string Key, int At)[] shades = [("TransColumns", 398), ("TransBeams", 406), ("TransBraces", 414), ("TransFloors", 438), ("TransWalls", 430), ("TransLinks", 422), ("Darkness", 217)];
+        foreach (var (device, at) in new[] { ("Screen", 0), ("Printer", 2), ("Color Printer", 3) })
+        {
+            var b = colours[at];
+            var r = new Dictionary<string, string> { ["DeviceType"] = device };
+            for (var i = 0; i < display.Length; i++) r[displayKeys[i]] = C(I(b, display[i]));
+            foreach (var (key, place) in shades) r[key] = D(b, place);
+            yield return ("Options - Colors - Display", r);
+        }
+        // Output (b15): the contour colours and their transparencies in the 15-colour contour records, the ratio values
+        // and colours in the steel colour records, the hinge states and statuses in the 6- and 3-colour contour records
+        // (the first of each after its list; a record of an older version, whose list is shorter, has no first and its
+        // states are not the ones shown), the diagram fills in the colours record.
+        var fifteen = contours.Where(c => I(c, 40) == 15).ToList();
+        var states = contours.Where(c => I(c, 40) is 4 or 6).ToList();
+        var statuses = contours.Where(c => I(c, 40) == 3).ToList();
+        if (fifteen.Count != 4 || states.Count != 4 || statuses.Count != 4) yield break;
+        string[] devices = ["Screen Classic", "Screen GrayScale", "Printer", "Color Printer"];
+        for (var d = 0; d < 4; d++)
+        {
+            var r = new Dictionary<string, string> { ["DeviceType"] = devices[d] };
+            var c = fifteen[d];
+            for (var i = 0; i < 15; i++) r["Contour" + (i + 1)] = C(I(c, 44 + 4 * i));
+            r["TransContours"] = D(c, 23);
+            r["TransDiag"] = D(c, 31);
+            var s = steel[d];
+            var ratios = I(s, 67);
+            if (ratios == 5)
+            {
+                for (var i = 0; i < 5; i++) r["Ratio" + (i + 1)] = C(I(s, 71 + 4 * i));
+                r["RatioNotD"] = C(I(s, 91));
+                for (var i = 1; i <= 4; i++) r["RatioVal" + i] = D(s, 26 + 8 * i);
+            }
+            var st = states[d];
+            if (I(st, 40) == 6 && st.Length == 44 + 24 + 15)
+            {
+                r["HState1"] = C(I(st, 68));
+                for (var i = 0; i < 4; i++) r["HState" + (i + 2)] = C(I(st, 44 + 4 * i));
+            }
+            var su = statuses[d];
+            for (var i = 0; i < 3; i++) r["HStatus" + (i + 2)] = C(I(su, 44 + 4 * i));
+            if (su.Length == 44 + 12 + 15) r["HStatus1"] = C(I(su, 56));
+            var fills = colours[d];
+            r["DFillPos"] = C(I(fills, 177)); r["DFillNeg"] = C(I(fills, 181)); r["DFillRange"] = C(I(fills, 185));
+            yield return ("Options - Colors - Output", r);
+        }
     }
 
     /// <summary>The run record's fields after its first two as the bytes the file holds; a model first made in an older

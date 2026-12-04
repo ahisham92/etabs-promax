@@ -167,6 +167,27 @@ static class EdbModelTests
 
     public static IEnumerable<(string Name, Action Body)> All()
     {
+        yield return ("an .edb's colour records give ETABS 23.2's Options - Colors - Display and Output rows (tables-b b14, b15)", () =>
+        {
+            // b14 and b15 (Ahmed's PC, 2026-12-04) gave every cell its own number; these places are where the file held them.
+            byte[] Bytes(int length, params (int At, int Value)[] ints) { var b = new byte[length]; foreach (var (at, v) in ints) BitConverter.GetBytes(v).CopyTo(b, at); return b; }
+            byte[] Double(byte[] b, int at, double v) { BitConverter.GetBytes(v).CopyTo(b, at); return b; }
+            var colours = Enumerable.Range(0, 4).Select(d => Double(Bytes(542, (342, 1001 + d), (346, 255), (49, 16777215), (177, 8001 + d)), 398, 0.11)).ToList();
+            var steel = Enumerable.Range(0, 4).Select(d => Double(Bytes(99, (67, 5), (71, 4016), (91, 4021)), 34, 0.51)).ToList();
+            var contours = new List<byte[]>();
+            for (var d = 0; d < 4; d++) contours.Add(Double(Bytes(115, (40, 15), (44, 4001 + d)), 23, 0.15));
+            for (var d = 0; d < 4; d++) contours.Add(Bytes(83, (40, 6), (44, 4023), (68, 4022)));
+            for (var d = 0; d < 4; d++) contours.Add(Bytes(67, (40, 3), (44, 65280)));
+            var rows = EdbModel.ColourRows(colours, steel, contours).ToList();
+            var display = rows.Where(r => r.Table == "Options - Colors - Display").Select(r => r.Row).ToList();
+            Check(display.Count == 3 && display[0]["DeviceType"] == "Screen" && display[0]["ColorColumns"] == "1001" && display[1]["ColorColumns"] == "1003"
+                && display[0]["ColorBeams"] == "Red" && display[0]["ColorBackground"] == "White" && display[0]["TransColumns"] == "0.11", "display: " + string.Join("; ", display.Select(r => string.Join(",", r))));
+            var output = rows.Where(r => r.Table == "Options - Colors - Output").Select(r => r.Row).ToList();
+            Check(output.Count == 4 && output[1]["DeviceType"] == "Screen GrayScale" && output[1]["Contour1"] == "4002" && output[0]["TransContours"] == "0.15"
+                && output[0]["Ratio1"] == "4016" && output[0]["RatioNotD"] == "4021" && output[0]["RatioVal1"] == "0.51" && output[0]["HState1"] == "4022" && output[0]["HState2"] == "4023"
+                && output[0]["HStatus2"] == "Green" && !output[0].ContainsKey("HStatus1") && output[2]["DFillPos"] == "8003", "output: " + string.Join("; ", output.Select(r => string.Join(",", r))));
+        });
+
         yield return ("an .edb's objects give the program's own lines (points, lines, areas, assigns, loads, group members)", () =>
         {
             var text = Objects();
