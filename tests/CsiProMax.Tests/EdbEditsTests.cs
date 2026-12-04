@@ -899,6 +899,23 @@ static class EdbEditsTests
             Refused(() => new EdbEdits(again).AddPierSection("PS1", "4000Psi"), "a second pier section named PS1", "a name used already");
         });
 
+        yield return ("EDB edits (series 3): a time history function of the user's", () =>
+        {
+            var m = Open(Model());
+            var ramp = Rec("Function", 13);
+            Txt(ramp.Field("Guid")!, G()); Txt(ramp.Field("Name")!, "RampTH"); ramp.Field("FuncType")!.Number = 2; ramp.Field("NPoints")!.Number = 2;
+            ramp.Items![161].Items = new[] { (0.0, 0.0), (1.0, 1.0) }.Select(p => { var pair = Rec("TimeValuePair", 2); Dbl(pair.Field("Time")!, p.Item1); Dbl(pair.Field("Value")!, p.Item2); return pair; }).ToList();
+            m.Section(6).Items![9].Items = [ramp];
+            var back = Open(m.Write());
+            new EdbEdits(back).AddTimeHistoryFunction("TH1", [(0, 0), (1, 1), (2, 0), (3, 0.5)]);
+            var again = Open(back.Write());
+            var functions = again.Section(6).Items![9].Items!;
+            var th = functions[1];
+            Check(th.Field("Name")!.Text == "TH1" && th.Field("NPoints")!.Number == 4 && th.Items![161].Items![3].Field("Value")!.Double == 0.5, "TH1 of four points");
+            Check(functions.All(f => f.Items![10].Number == 10 && BitConverter.ToInt64(f.Items[5].Bytes) == 2), "fields 5 and 10 filled on both time histories");
+            Refused(() => new EdbEdits(again).AddTimeHistoryFunction("TH2", [(1, 0), (0, 1)]), "times not rising", "times going back");
+        });
+
         yield return ("EDB edits: a load pattern brings its linear static case, and a line load is added from a file that has one", () =>
         {
             var m = Open(Model());

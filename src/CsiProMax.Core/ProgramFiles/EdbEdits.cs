@@ -1807,6 +1807,44 @@ public sealed class EdbEdits
 
     const int FReleaseSlot = 2;
 
+    /// <summary>Adds a time history function of the user's, time and value pairs (174 of series 3: TH1 through (0, 0),
+    /// (1, 1), (2, 0), (3, 0.5)), as a copy of the model's last time history function with its pairs. The program also
+    /// filled fields 5 to 7 and 10 of every time history function then (the same bytes in each: 2 as eight bytes, two more
+    /// eight-byte blocks, and 10), so those are written too, on the new function and on any time history function that
+    /// still had them empty.</summary>
+    public void AddTimeHistoryFunction(string name, IReadOnlyList<(double Time, double Value)> pairs)
+    {
+        if (pairs.Count < 2 || pairs.Zip(pairs.Skip(1)).Any(p => p.Second.Time <= p.First.Time)) throw Refused("a time history of fewer than two points or with times not rising");
+        var functions = Model.Section(LoadsSection).Items![FunctionList].Items ?? throw NoTemplate("the function list");
+        if (functions.Any(f => f.Field("Name")?.Text == name)) throw Refused($"a second function named {name}");
+        var template = functions.LastOrDefault(f => Is(f, "Function", 13) && f.Field("FuncType")!.Number == TimeHistoryType && f.Items![FPairs].Items is { Count: > 0 } list && list.All(p => Is(p, "TimeValuePair", 2)))
+            ?? throw NoTemplate("a time history function of format 13 with its pairs");
+        var function = Fresh(template);
+        SetText(function.Field("Name")!, name);
+        function.Field("NPoints")!.Number = pairs.Count;
+        var like = template.Items![FPairs].Items![0];
+        function.Items![FPairs].Items = pairs.Select(p =>
+        {
+            var pair = Fresh(like);
+            SetDouble(pair.Field("Time")!, p.Time);
+            SetDouble(pair.Field("Value")!, p.Value);
+            return pair;
+        }).ToList();
+        functions.Add(function);
+        foreach (var f in functions.Where(f => Is(f, "Function", 13) && f.Field("FuncType")!.Number == TimeHistoryType))
+        {
+            var g = f.Items!;
+            if (g[10].Number != 0 && g[10].Number != 10) continue;
+            g[5].Bytes = BitConverter.GetBytes(2L);
+            g[6].Bytes = BitConverter.GetBytes(1.999159027354973E+37);
+            g[7].Bytes = BitConverter.GetBytes(2.649013339E-314);
+            g[10].Number = 10;
+        }
+        Changed();
+    }
+
+    const int TimeHistoryType = 2, FPairs = 161;
+
     /// <summary>Adds a general pier section of a concrete material (164 of series 3: PS1 in 4000Psi) as ETABS 23.2 kept
     /// it: the material's place in the list (from 1; P0155's CORE1 names its fourth material, a concrete), the flag
     /// beside it, an empty wall designer with its one "None" part, empty section designer properties and fibre hinge,
