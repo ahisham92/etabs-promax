@@ -653,6 +653,78 @@ public sealed class EdbEdits
         Changed();
     }
 
+    /// <summary>Makes the mass source take load patterns too, with their scale factors (23 of series 2: Live times 0.25
+    /// added to a mass source of elements and added mass only).</summary>
+    public void SetMassSourceLoads(IReadOnlyList<(string Pattern, double Scale)> loads)
+    {
+        var sources = Model.Section(1).All("S_MassSource").ToList();
+        if (sources.Count != 1 || sources[0].Format != 4) throw Refused($"a model with {sources.Count} mass sources; the series had one of format 4");
+        var f = sources[0].Items!;
+        if (f[4].Number != 0 || f[6].Items?.Count > 0) throw Refused("a mass source that takes load patterns already; the series added them to one that took none");
+        if (loads.Count == 0) throw Refused("a mass source with no load patterns");
+        f[4].Number = 1;
+        f[5].Number = loads.Count;
+        f[6].Items = loads.Select(l => new Value { Kind = Kind.Int32, Number = PatternIndex(l.Pattern) }).ToList();
+        f[7].Items = loads.Select(l => DoubleValue(l.Scale)).ToList();
+        Changed();
+    }
+
+    /// <summary>Adds a group of joints and frames, as the program did for G1 with beam 31 and joint 28 (25 of series 2):
+    /// a copy of the group of everything with its own name, the program's colour for it, the joints and frames by
+    /// their places in the lists, and no design group.</summary>
+    public void AddGroup(string name, IReadOnlyList<string> joints, IReadOnlyList<string> frames)
+    {
+        var groups = List(GroupsSection, 0, "groups");
+        if (groups.Any(g => g.Field("Name")?.Text == name)) throw Refused($"a second group named {name}");
+        var all = groups.FirstOrDefault(g => Is(g, "Group", 7) && g.Field("IsAll")!.Number == 1) ?? throw NoTemplate("the group of everything, of format 7");
+        var jointList = List(ObjectsSection, JointList, "joints");
+        var frameList = List(ObjectsSection, FrameList, "frames");
+        var group = Fresh(all);
+        var f = group.Items!;
+        SetText(group.Field("Name")!, name);
+        group.Field("IsAll")!.Number = 0;
+        group.Field("Color")!.Number = 16776960; // the program's colour for G1 (series 2, 25)
+        group.Field("SteelDesign")!.Number = -1;
+        group.Field("ConcreteDesign")!.Number = -1;
+        group.Field("NPoints")!.Number = joints.Count;
+        f[f.IndexOf(group.Field("NPoints")!) + 1].Items = joints.Count == 0 ? null : joints.Select(j => new Value { Kind = Kind.Int32, Number = jointList.IndexOf(Find(jointList, JName, j, "joint", "Joint", 8)) + 1 }).ToList();
+        group.Field("NLines")!.Number = frames.Count;
+        f[f.IndexOf(group.Field("NLines")!) + 1].Items = frames.Count == 0 ? null : frames.Select(n => new Value { Kind = Kind.Int32, Number = frameList.IndexOf(Find(frameList, FName, n, "frame", "Frame", 17)) + 1 }).ToList();
+        groups.Add(group);
+        Changed();
+    }
+
+    /// <summary>Adds a linear additive combination of load cases with scale factors, as the program did for COMB1 = 1.2
+    /// Dead + 1.6 Live (22 of series 2). Only the first combination of a model is proven: the record's other values
+    /// are the ones the program wrote for it.</summary>
+    public void AddCombination(string name, IReadOnlyList<(string Case, double Scale)> cases)
+    {
+        var loadCases = List(LoadsSection, LoadCaseList, "load cases");
+        var items = Model.Section(LoadsSection).Items!;
+        if (items.Count <= ComboList || items[ComboList].Kind is not (Kind.List or Kind.ListNoFlag)) throw NoTemplate("the list of combinations");
+        if (items[ComboList].Items?.Count > 0) throw Refused("a combination in a model that has some already; the series added the first");
+        if (cases.Count == 0) throw Refused("a combination of nothing");
+        var combo = Blank("Combo", 10);
+        var f = combo.Items!;
+        SetText(f[0], name);
+        SetText(f[1], Guid.NewGuid().ToString("D"));
+        f[5].Number = cases.Count;
+        f[6].Items = cases.Select(c =>
+        {
+            var load = Blank("ComboLoad", 2);
+            var index = loadCases.FindIndex(l => l.Items![0].Text == c.Case) + 1;
+            load.Items![1].Number = index > 0 ? index : throw new InvalidDataException($"The model has no load case {c.Case}.");
+            load.Items[2].Number = -1;
+            SetDouble(load.Items[8], c.Scale);
+            return load;
+        }).ToList();
+        foreach (var (i, v) in new[] { (36, 1), (37, 3), (42, 1), (47, 1), (49, 1), (50, 4), (51, 1), (52, -1) }) f[i].Number = v;
+        items[ComboList].Items = [combo];
+        Changed();
+    }
+
+    const int ComboList = 5;
+
     /// <summary>The program's colour for a new item it gives no colour of its own (grey, 13 of series 2).</summary>
     const int NewColour = 8421504;
 

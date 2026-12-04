@@ -78,6 +78,9 @@ static class EdbEditsTests
             return story;
         }).ToList();
         sections[0].Items![33].Items = [tower];
+        var mass = Rec("S_MassSource", 4);
+        Txt(mass.Items![0], "MsSrc1"); mass.Items[1].Number = 1; mass.Items[2].Number = 1; Txt(mass.Items[^1], G());
+        sections[0].Items![5] = new Value { Kind = Kind.Record, Name = sections[0].Items![5].Name, Class = mass.Class, Format = mass.Format, Items = mass.Items };
 
         // Frame sections, slab properties.
         var frameSections = sections[1].Field("FrameSections")!;
@@ -448,6 +451,22 @@ static class EdbEditsTests
             Check(c.Items![0].Text == "LC1" && c.Items[4].Text == "" && c.Items[8].Number == -1 && c.Field("NLoads")!.Number == 2 && c.Field("CaseIndex")!.Number == 3, "case LC1, index 3");
             Check(string.Join(" ", c.Items[18].Items!.Select(l => l.Field("LoadName")!.Number + ":" + l.Items![18].Double)) == "1:1 2:0.5", "Dead 1, Live 0.5");
             Refused(() => new EdbEdits(back).AddLinearStaticCase("LC1", [("Dead", 1)]), "a second load case named LC1", "a name used already");
+        });
+
+        yield return ("EDB edits (series 2): a combination, mass from a load pattern and a group of a joint and a beam", () =>
+        {
+            var m = Open(Model());
+            var edits = new EdbEdits(m);
+            edits.AddCombination("COMB1", [("Dead", 1.2), ("Live", 1.6)]);
+            edits.SetMassSourceLoads([("Live", 0.25)]);
+            var back = Open(m.Write());
+            var combo = back.Section(6).Items![5].Items![0];
+            Check(combo.Class == "Combo" && combo.Items![0].Text == "COMB1" && combo.Items[5].Number == 2, "COMB1 of two cases");
+            Check(string.Join(" ", combo.Items[6].Items!.Select(l => l.Items![1].Number + ":" + l.Items[8].Double)) == "1:1.2 2:1.6", "1.2 Dead + 1.6 Live");
+            var mass = back.Section(1).All("S_MassSource").Single().Items!;
+            Check(mass[4].Number == 1 && mass[5].Number == 1 && Numbers(mass[6]) == "2" && Numbers(mass[7]) == "0.25", "Live times 0.25");
+            Refused(() => new EdbEdits(back).AddCombination("COMB2", [("Dead", 1)]), "has some already", "a second combination");
+            Refused(() => new EdbEdits(back).SetMassSourceLoads([("Dead", 1)]), "takes load patterns already", "loads twice");
         });
 
         yield return ("EDB edits: a load pattern brings its linear static case, and a line load is added from a file that has one", () =>

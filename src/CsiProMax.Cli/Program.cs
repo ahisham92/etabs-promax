@@ -30,6 +30,8 @@ const string Help = """
                                  fx fy fz mx my mz | add-concrete name like fc | set-frame-modifiers frame m1..m8 |
                                  set-frame-angle frame degrees | add-area-load area pattern value | add-slab name like
                                  thickness | set-area-property area property | add-static-case name pattern:scale ... |
+                                 set-mass-loads pattern:scale ... | add-group name joint:j frame:f ... |
+                                 add-combination name case:scale ... |
                                  clear-results (in the file's own units). --shapes: a file of the same
                                  version to copy the shape of a record the model has none of.
       cpm file-formats <file>    The record classes and format numbers in a program's model file, as one line of the
@@ -180,6 +182,9 @@ try
                     "add-slab" => Do(() => edits.AddSlabProperty(S(1), S(2), D(3))),
                     "set-area-property" => Do(() => edits.SetAreaProperty(S(1), S(2))),
                     "add-static-case" => Do(() => edits.AddLinearStaticCase(S(1), w.Skip(2).Select(t => t.Split(':')).Select(p => (p[0], Number(p[1], "scale"))).ToList())),
+                    "set-mass-loads" => Do(() => edits.SetMassSourceLoads(w.Skip(1).Select(t => t.Split(':')).Select(p => (p[0], Number(p[1], "scale"))).ToList())),
+                    "add-group" => Do(() => edits.AddGroup(S(1), w.Skip(2).Where(t => t.StartsWith("joint:")).Select(t => t[6..]).ToList(), w.Skip(2).Where(t => t.StartsWith("frame:")).Select(t => t[6..]).ToList())),
+                    "add-combination" => Do(() => edits.AddCombination(S(1), w.Skip(2).Select(t => t.Split(':')).Select(p => (p[0], Number(p[1], "scale"))).ToList())),
                     "clear-results" => string.Join("; ", CsiProMax.ProgramFiles.AnalysisResults.Clear(model)) is { Length: > 0 } c ? c : "no results to clear",
                     _ => throw new UserError($"There is no edit '{w[0]}'."),
                 };
@@ -219,7 +224,7 @@ try
         }
         case "file-dump":
         {
-            var model = CsiProMax.ProgramFiles.ProgramModel.Open(Positional(1, "the program's model file"));
+            var model = CsiProMax.ProgramFiles.ProgramModel.ReadOnly(CsiProMax.ProgramFiles.ProgramFile.Read(Positional(1, "the program's model file")));
             var section = (int)Number(Positional(2, "the section number"), "section");
             foreach (var line in CsiProMax.ProgramFiles.ProgramFileDiff.Dump(model, section, args.Length > 3 ? args[3] : null)) Console.WriteLine(line);
             return 0;

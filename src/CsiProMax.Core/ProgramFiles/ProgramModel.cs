@@ -43,6 +43,11 @@ public sealed class ProgramModel
 
     public static ProgramModel Open(string path) => Open(ProgramFile.Read(path));
 
+    /// <summary>Opens a file only to read the sections the layouts know, without first proving the whole file: for
+    /// learning from files (a pair saved by two versions) while some section of one is not known yet. Writing it still
+    /// re-checks every section and refuses.</summary>
+    public static ProgramModel ReadOnly(ProgramFile file, RecordLayouts? layouts = null) => new(file, layouts ?? RecordLayouts.Shipped(file.Program));
+
     (int Start, int End) Bounds(int section)
     {
         if (section < 1 || section > starts.Length) throw new ArgumentOutOfRangeException(nameof(section), $"The file has sections 1 to {starts.Length}.");
