@@ -290,6 +290,31 @@ static class SdbModelTests
             Check(Has(t, "LOAD PATTERN DEFINITIONS", ("LoadPat", "WIND1"), ("DesignType", "Wind")), "a wind pattern");
         });
 
+        yield return ("an .sdb's automatic design combinations, wave settings and plot function type are read where sap-vars y002 and y005 showed them", () =>
+        {
+            var model = Model();
+            // Concrete, automatic, one limit state (Strength) using DEAD (2) and not MODAL (0): Design > Concrete Frame
+            // Design > Select Design Combos (sap-vars y002b); a case moved out is 1 (y002).
+            var strength = Rec("S_LimitStates", 1, 4, null, (0, Int(1)), (1, Byte(1)), (2, Int(2)),
+                (3, List("CaseSelection", Rec("S_ComboLoadCaseSelectionState", 1, 2, null, (1, Int(2))), Rec("S_ComboLoadCaseSelectionState", 1, 2, null, (1, Int(0))))));
+            var deflection = Rec("S_LimitStates", 1, 4, null, (0, Int(2)), (1, Byte(1)), (2, Int(2)),
+                (3, List("CaseSelection", Rec("S_ComboLoadCaseSelectionState", 1, 2, null, (1, Int(1))), Rec("S_ComboLoadCaseSelectionState", 1, 2, null, (1, Int(0))))));
+            model.Items!.Add(List("ComboOptions", Rec("S_ComboOptions", 2, 10, null, (0, Int(2)), (1, Byte(1)), (2, Int(2)), (3, List("LimitStates", strength, deflection)))));
+            // The default wave, kinematics 0.9, Stokes of order 5 (sap-vars y005, the wave form).
+            model.Items.Add(List("WaveCharacteristics", Rec("S_WaveCharacteristics", 1, 15, null, (0, Byte(1)), (1, Txt("Default", "Name")), (2, Dbl(0.9)), (3, Int(1)),
+                (4, Dbl(18, "WaveHeight")), (5, Dbl(45, "WaterDepth")), (6, Dbl(12, "WavePeriod")), (7, Int(2)), (8, Int(1)), (9, Int(5)))));
+            var plot = new byte[107];
+            BitConverter.GetBytes(1).CopyTo(plot, 20);
+            model.Items.Add(List("TimeFunctions", Rec("TIMEFUNCTIONARRAY", 3, 2, null, (0, Txt("Input Energy", "Name")), (1, Raw(plot)))));
+            var t = CsiTableText.Parse(SdbModel.S2k(model, "SAP2000", "26.3.0").Text);
+            Check(Has(t, "AUTO COMBINATION OPTION DATA 01 - GENERAL", ("DesignType", "Concrete"), ("AutoGen", "Yes")), "the design and its automatic flag");
+            Check(Has(t, "AUTO COMBINATION OPTION DATA 02 - USER DATA", ("DesignType", "Concrete"), ("LSType", "Strength"), ("LCName", "DEAD")), "a case used for a limit state");
+            Check(t["AUTO COMBINATION OPTION DATA 02 - USER DATA"].Count == 1, "only cases marked 2 are used: one moved out (1) and one not offered (0) are not");
+            Check(Has(t, "AUTO WAVE 3 - WAVE CHARACTERISTICS - GENERAL", ("WaveChar", "Default"), ("WaveType", "From Theory"), ("KinFactor", "0.9"), ("WaveTheory", "Stokes"), ("TheoryOrd", "5")), "a wave's type, factor, theory and order");
+            Check(Has(t, "FUNCTION - PLOT FUNCTIONS", ("PlotFunc", "Input Energy"), ("Type", "Energy"), ("Component", "Input"), ("Mode", "All")), "an energy plot function's type and mode");
+            Check(!SdbModel.LeftOut.ContainsKey("FUNCTION - PLOT FUNCTIONS") && SdbModel.TablesNotWritten.Count == 0, "no table is left unwritten");
+        });
+
         yield return ("an .sdb's preferences, analysis options and colours are read by byte, only on the format they were learnt on", () =>
         {
             var steel = new byte[1207];
@@ -395,15 +420,19 @@ static class SdbModelTests
             Check(layouts.Of("S_LINEOBJECTS", 4)![16].Name == "MinNumStations" && layouts.Of("S_LINEOBJECTS", 4)![13].Name is null, "a frame's minimum stations, at the place the .sdb writer uses");
             // The writer batch's records (sap-writer x033 to x062, 2026-12-04): each class has its layout, and the model's
             // lists that hold them are named, so a model with springs, masses, modifiers, loads or a section cut is read.
-            foreach (var (cls, format) in new[] { ("TYFModifier", 1), ("TYShModifier", 1), ("TYFOffset", 1), ("TYMass", 1), ("TYSpring", 1), ("TYCJoint", 1), ("CONSTRAINTARRAY", 2), ("TYJFLoad", 1), ("TYFCLoad", 2), ("TYTLoad", 1), ("SECTIONCUTARRAY", 1), ("AUTOARRAY", 1), ("AutoWind", 14), ("AutoExposure", 1), ("S_WindBridgeAngles", 2), ("AutoSeismic", 8), ("UserSeismicLoads", 1) })
+            foreach (var (cls, format) in new[] { ("TYFModifier", 1), ("TYShModifier", 1), ("TYFOffset", 1), ("TYMass", 1), ("TYSpring", 1), ("TYCJoint", 1), ("CONSTRAINTARRAY", 2), ("TYJFLoad", 1), ("TYFCLoad", 2), ("TYTLoad", 1), ("SECTIONCUTARRAY", 1), ("AUTOARRAY", 1), ("AutoWind", 14), ("AutoExposure", 1), ("S_WindBridgeAngles", 2), ("AutoSeismic", 8), ("UserSeismicLoads", 1), ("S_AutoWave", 1) })
                 Check(layouts.Of(cls, format) is not null, $"{cls}@{format} has a layout");
             var section = layouts.OfSection(1, 2622)!;
             string Names(IReadOnlyList<RecordLayouts.Field> fields) => string.Join(" ", fields.SelectMany(f => new[] { f.Name ?? "", f.Items is { } inner ? Names(inner) : "" }));
             var names = Names(section);
-            foreach (var list in new[] { "Constraints", "ConstraintJoints", "JointSprings", "JointMasses", "FrameModifiers", "FrameOffsets", "AreaModifiers", "JointForceLoads", "FramePointLoads", "FrameTemperatureLoads", "SectionCuts", "AutoSelectLists", "AutoSeismicLoads", "AutoWindLoads" })
+            foreach (var list in new[] { "Constraints", "ConstraintJoints", "JointSprings", "JointMasses", "FrameModifiers", "FrameOffsets", "AreaModifiers", "JointForceLoads", "FramePointLoads", "FrameTemperatureLoads", "SectionCuts", "AutoSelectLists", "AutoSeismicLoads", "AutoWindLoads", "AutoWaveLoads" })
                 Check(names.Contains(list, StringComparison.Ordinal), $"the model's list {list}");
             // A frame point load's relative distance and value start 4 bytes after the last named int (sap-writer x057:
             // 0.5 and 20 read as 5.3E-315 before; the writer thread saw it, 2026-12-04).
+            // A combination SAP2000 made from Add Default Design Combos keeps its name a second time after the notes
+            // (sap-vars y001: UDCON1); an ordinary one has an empty text there, the byte read as a flag before.
+            var combo = layouts.Of("COMBOARRAY", 4)!;
+            Check(combo[3] is { Kind: RecordLayouts.Kind.Text, Name: null } && combo[4].Name == "Type" && combo[5].Name == "NumCases" && combo.Count == layouts.Of("COMBOARRAY", 3)!.Count + 1, "a combination's second name");
             var point = layouts.Of("TYFCLoad", 2)!;
             Check(point.Count == 14 && point[9].Name == "RelDist" && point[10].Name == "Value" && point[8].Name is null, "a frame point load's distance and value");
             Check(layouts.Of("S_Material", 2)![32].Name == "YieldStress" && layouts.Of("S_Material", 2)![31].Name is null, "the von Mises yield stress");
