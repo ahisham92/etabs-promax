@@ -1,10 +1,10 @@
-# Record layouts of ETABS model files (.edb), learnt only from files saved by ETABS 20.2, 22.7 and 23.2
+# Record layouts of ETABS model files (.edb), learnt only from files saved by ETABS 19.1, 20.2, 22.7 and 23.2
 # (Ahmed 2026-12-04: read and write .EDB/.SDB/.FDB without the program). See ProgramFiles/RecordLayouts.cs for the
 # field types. Each Section line was proven by reading the section to its end and writing it back byte for byte
 # on every sample file; the notes on what each field means are kept with the project's findings, not here.
 
 # Section 1: project, units, options, diaphragms, towers, stories, grids
-Section@1: o*32 L(o) L(o) i L(o) M(i)*11 i
+Section@1: o*32 L(o) L(o) i L(o) M(i)*11 V2001(i)
 UsageInfo@1: b b s
 ProjectStartup@1: s:Guid i i i i O i O
 CSI.CSICommon.cDisplayUnitSet@3: i i s:Guid b i s:DictType N(O) b
@@ -16,7 +16,7 @@ RunArray@11: s L(i) i i i i b i b i i i i i i i i i i i i i d i i i i i i b i i 
 S_AnalysisModelInfo@4: b s s i i i i i b i b i b b i b b
 S_MassSource@4: s:Name b b b b i:Count L(i) L(d) b b b b b d d s:Guid
 ProjectEnvironment@1: s s
-DimensionData@2: s d d d i i d d d i d i i i i i i i i i i b d d d d d d d d d i
+DimensionData@2: s:Guid d*7 i i f i*9 b i f*18 i
 Colors@6: s:Guid x493
 Colors@5: s:Guid x457
 ContourColors@3: i i i d L(i) b q i b b
@@ -38,6 +38,12 @@ GridArea@1: s i*5 L(d) L(d) L(d) L(i) L(d) L(d) b
 Grid@1: x10 i L(o) i L(o) i L(o) i L(o)
 Standard@1: s:Guid b s:Kind i i s:Body i:Year d s:Grade x20
 ContourColors@2: i i i d L(i) b q b b
+ProjectInformation@4: s:Guid s s s s:Title1 s s s s s:Title2 s s s s i*9 b b L(o)
+RunArray@10: s L(i) i i i i i b i i i i i i i i i i i i i d i i i i i i b i i i i i b b d i d d i i i i i i i b i b b
+S_AnalysisModelInfo@3: b s s i i i i i b i b i b b i b b
+DimensionData@1: s:Guid d*7 i*12 b i i
+Tower@1: s:Guid s:Name b i:Colour b L(b) i i L(o) i L(o)
+Story@2: s:Guid s:Name i d:Height d:Elevation b i i L(i) L(i) L(d)*11 L(o) x10
 
 # Sections 5 to 7: constraints, loads, cases, combinations, functions, groups
 Section@5: L(o) L(o) b
@@ -47,14 +53,14 @@ Section@7: L(o) b
 Group@7: s:Name b:IsAll i:Color b b i:SteelDesign i:ConcreteDesign i i i i i b b i:NPoints L(i) i:NLines L(i) i:NAreas L(i) (i L(i))*9 s:Guid b*28
 Group@6: s:Name b:IsAll i:Color b b i:SteelDesign i:ConcreteDesign i i i i i b b i:NPoints L(i) i:NLines L(i) i:NAreas L(i) (i L(i))*9 s:Guid b*24
 Group@5: s:Name b:IsAll i:Color b b i:SteelDesign i:ConcreteDesign i i i i i b b i:NPoints L(i) i:NLines L(i) i:NAreas L(i) (i L(i))*9 s:Guid b*20
-Section@6: L(o) L(o) o L(o) o L(o) L(o) L(o) L(o) L(o) b b
+Section@6: L(o) L(o) o L(o) o L(o) L(o) L(o) L(o) L(o) b L(o)
 LoadPattern@4: s:Name s:Guid b i:Type i i i i i:AutoSeismic i:AutoWind i i i d b d d:SelfWeight d:PDeltaFactor i:NUserLateral L(i) b b b b b i
 ShellUniformLoadSet@1: s:Guid b s:Name i:NLoads L(o)
 ShellUniformLoadSetLoad@1: i:LoadPattern d:Value
 UndeformedGeometryData@2: b i i:Case d:ScaleFactor b i d i
 LoadCase@13: s:Name s:Guid s:MassSourceGuid b s:DesignName i:Type i i i i i i d d d b d i:NLoads L(o) i:NControlDisp L(o) i i b d d i i o o o o o o o d d b b b b b b d i o o d d d d b i i i b i i i b b i i i i b b i i:CaseIndex i i b b o o o
 LoadAssignment@2: i i:LoadType i:LoadName i:NLateralSets L(i) b b b b b b d:ScaleFactor b i i b b b d d d:TargetMassRatio i i i b
-ControlDisplacement@1: i i:Point i:DOF d:Target b b i i d b i i d d d
+ControlDisplacement@1: i i:Point i:DOF d:Target i:NStages L(o) b i d b i i d d d
 TimeIntegration@1: i:Method d:NewmarkGamma d:NewmarkBeta d:WilsonTheta d:CollocationGamma d:CollocationBeta d:CollocationTheta d:HHTAlpha d d d:ChungHulbertGamma d:ChungHulbertBeta d*11
 SolutionControl@6: i:MaxModes i:MinModes i d:EigenTolerance d d i i i d d d i i d d d d i i b i d d i b i i b b b b b b b i d d d d d d i i d i i i b b b i d i
 Nonlinearity@2: i:Type b
@@ -69,55 +75,86 @@ LinStaticFromRespSpec@1: i i b b b b
 StoryStiffness@1: i i
 Combo@10: s:Name s:Guid s:Notes b i:Type i:NLoads L(o) b*9 i*9 d d d i b b b b i b b b i b b b b b b i i b b b b i i i i i i b b
 Combo@9: s:Name s:Guid s:Notes b i:Type i:NLoads L(o) b*9 i*9 d d d i b b b b i b b b i b b b b b b i i b b b b i i i i i:Index b
+Combo@8: s:Name s:Guid s:Notes b i:Type i:NLoads L(o) b*8 i*9 i i i i b b i i b b b b b b i b b b i b b b b b b i i b b b b i i i i i:Index b
 ComboLoad@2: i:Kind i:Case i i i i i i d:ScaleFactor
-AutoSeismicLoad@10: s:Guid i:Code b b i:LoadPattern i b i b:DirX b:DirY b:DirXPlusEcc b:DirYPlusEcc b:DirXMinusEcc b:DirYMinusEcc d i b d*2 i*4 d*2 b i d*2 i*2 d*3 i*2 d*5 i d i d*6 i*3 d*7 i*3 d*6 i d*4 i d*2 i d*3 i d*4 i d*2 s d*3 i d*2 s d*12 i s i*2 b d b*3 d*10 i*2 d*3 i d*2 i d*10 i d*2 i*2 d*14 i*3 d*9 i d*4 i d*5 b d b i d*2 s d*3 i*3 d*2 i*3 d*7 i*2 d*5 d:Ecc d:ShearCoeff d:HeightExponent o d*5 i*5 d*10 i i d*21
+AutoSeismicLoad@10: s:Guid i:Code b b i:LoadPattern i b i b:DirX b:DirY b:DirXPlusEcc b:DirYPlusEcc b:DirXMinusEcc b:DirYMinusEcc b i d*3 i*4 d*2 i b d*2 i*2 d*3 i*2 d*5 i d i d*6 i*3 d*7 i*3 d*6 i d*4 i d*2 i d*3 i d*4 i d*2 s d*3 i d*2 s d*12 i s:ZipCode i*3 d:SiteLatitude d:SiteLongitude d:Ss d:S1 d:TL d:Fa d:Fv d:R d:Omega d:Cd d:I i*2 d*3 i d*2 i d*10 i d*2 i*2 d*14 i*3 d*9 i d*4 i d*5 b d b i d*2 s d*3 i*3 d*2 i*3 d*7 i*2 d*5 d:Ecc d:ShearCoeff d:HeightExponent o d*5 i*5 d*10 i i d*21
+AutoSeismicLoad@8: s:Guid i:Code b b i:LoadPattern i b i b:DirX b:DirY b:DirXPlusEcc b:DirYPlusEcc b:DirXMinusEcc b:DirYMinusEcc b i d*3 i*4 d*2 i b d*2 i*2 d*3 i*2 d*5 i d i d*6 i*3 d*7 i*3 d*6 i d*4 i d*2 i d*3 i d*4 i d*2 s d*3 i d*2 s d*12 i s:ZipCode i*3 d:SiteLatitude d:SiteLongitude d:Ss d:S1 d:TL d:Fa d:Fv d:R d:Omega d:Cd d:I i d*10 i d*2 i*2 d*14 i*3 d*9 i d*4 i d*5 i d*2 s d*3 i*3 d*2 i*3 d*7 i*2 d*5 d:Ecc d:ShearCoeff d:HeightExponent o d*5 i*5 d*10 i i d*21
 UserLateralLoadSet@1: i b b
-AutoWindLoad@11: s:Guid i:Code b b i:LoadPattern i b b b b i i i i d b b d d i d*6 b o o d*3 i d*5 b d i d*6 i d*9 i d*4 i b*2 d i d b i*2 d*2 b i d b d*2 i*2 d*7 i d*5 i d*8 b d i d*3 i*3
+AutoWindLoad@11: s:Guid i:Code b b i:LoadPattern i b b b b i i i i b:IncludeParapet d:ParapetHeight b d d i d*6 b o o d d d i d d d i d i b d:WindSpeed i:ExposureType d:Kzt d d d:GustFactor d:Kd d i d*9 i d*4 i b*2 d i d b i*2 d*2 b i d b d*2 i*2 d*7 i d*5 i d*8 b d i d*3 i*3
+AutoWindLoad@9: s:Guid i:Code b b i:LoadPattern i b b b b i i i i b:IncludeParapet d:ParapetHeight b d d i d d b o o d d d i d d d i d i b d:WindSpeed i:ExposureType d:Kzt d d d:GustFactor d:Kd d i d*9 i d*4 i b*2 d i d b i*2 d*2 b i d b d*2 i*2 d*7 i d*5 i d*8 b i d*3 i*3
 WindExposure@1: i:NSets L(o)
 WindExposureSet@1: d:Angle i:NPoints L(i) L(i) L(i) L(d) L(d) L(d) L(d) b
-Function@13: s:Guid s:Name b i:FuncType i d*3 i:FreqUnit d:DampRatio i*2 d*51 i d i*4 d*15 i b d*12 i b*2 d*3 i d*2 i*2 d*3 i d*45 i b i:NPoints L(o) o d d d
-Function@11: s:Guid s:Name b i:FuncType i d*3 i:FreqUnit d:DampRatio i*2 d*51 i d i*4 d*15 i b d*12 i b*2 d*3 i d*47 i b i:NPoints L(o) o
+Function@13: s:Guid s:Name b i:FuncType i d*3 i:FreqUnit d:DampRatio i*2 d*51 i d i*4 d*15 i b d d*9 b i:SsS1From d d b d:Ss d:S1 d:TL i:SiteClass d:Fa d:Fv i i d d d i d*45 i b i:NPoints L(o) o d d d
+Function@11: s:Guid s:Name b i:FuncType i d*3 i:FreqUnit d:DampRatio i*2 d*51 i d i*4 d*15 i b d d*9 b i:SsS1From d d b d:Ss d:S1 d:TL i:SiteClass d:Fa d:Fv d*45 i b i:NPoints L(o) o
+Function@10: s:Guid s:Name b i:FuncType i d*3 i:FreqUnit d:DampRatio i*2 d*51 i d i*4 d*15 d*9 b i:SsS1From d d b d:Ss d:S1 d:TL i:SiteClass d:Fa d:Fv d*45 i b i:NPoints L(o) o
 TimeValuePair@2: d:Time d:Value
 THSCALING@3: i i i d*5 b b i d*5 i d*32
+HingeProperty@3: s:Guid s:Name i i o
+HingeNonlinearProperty@5: b b i:NPoints i b:IsSymmetric b d d d d d b i b i o o o o o o o o o o o o d*5 i b b
+HingeSSCurve@2: L(d) L(d) L(d) L(i) L(d) L(d) L(d) L(d) N(b (i i L(d) L(d))*4 i i d*10)
+BRBHardeningHysteresisParameters@1: d:TensionHardeningFactor d:TensionMaxPlasticDeformationRatio d:TensionAccumulatedPlasticDeformationRatio d:TensionProportion d:CompressionHardeningFactor d:CompressionMaxPlasticDeformationRatio d:CompressionAccumulatedPlasticDeformationRatio d:CompressionProportion b:IsSymmetric d
+DegradingHysteresisParameters@1: d:TensionF0 d:TensionF1 d:TensionF2 d:TensionX1 d:TensionX2 d:TensionAccumulation d:CompressionF0 d:CompressionF1 d:CompressionF2 d:CompressionX1 d:CompressionX2 d:CompressionAccumulation b:IsSymmetric d:StiffnessWeighting d:LargerSmallerWeighting
+HingeInteractionSurface@1: i i:NCurves i:NPoints b b b M(d) M(d) M(d) d*9 i d
+FiberHinge@1: i d b b
+HingeParametricPM2M3Concrete@2: b d*8 d*4 d d b i d*15 i d*6 d*5 i d*17
+HingeParametricPM2M3Steel@2: b d*4 b d*4 d*4 d d b i b b b d*21 i d*6 d*5 i d*9
+HingeCurveData@1: b
+CrackSec@4: i i d d d d d b b d d b b
+Stage@1: d b b s:Name i:NOperations L(i) L(i) L(i) L(d) L(i) L(i) L(d)
+Group@4: s:Name b:IsAll i:Color b b i:SteelDesign i:ConcreteDesign i i i i i b b i:NPoints L(i) i:NLines L(i) i:NAreas L(i) (i L(i))*9 s:Guid b*15
 
-# Sections 8 to 11: design preferences, piers, wall sections, window state, connection settings, the log of saves
+# Sections 8 to 11: design preferences and overwrites, piers, wall sections, window state, connection settings, the log of saves
 SteelPreferences@15: s:Guid s:Code i*5 d i*2 d:ImportanceFactor d:SystemRho d:SystemSDS d:SystemR d:Omega0 d:SystemCd d*3 i*2 d*2 i d*2 i*7 d:PhiB d:PhiC d:PhiTY d:PhiTF d:PhiV d:PhiVRolledI d:PhiTorsion d*7 i*3 d:Beta d:BetaOmega d*17 i*2 d*5 i d*13 i d*20 i*4 d*3 i*2 d*4 i*4 d i*6 d:DLDeflectionLimit d:SLDeflectionLimit d:LLDeflectionLimit d:TLDeflectionLimit d:TLMCDeflectionLimit d*5 i d*5 i d:PatternLLF i:MaxIteration d:SRLimit i*2
 SteelPreferences@14: s*2 i*5 d i*2 d*9 i*2 d*2 i d*2 i*7 d*14 i*3 d*19 i*2 d*5 i d*13 i d*20 i*4 d*3 i*2 d*4 i*4 d i*6 d*10 i d*5 i d i d i
 SteelPreferences@13: s*2 i*5 d i*2 d*9 i*2 d*2 i d*2 i*7 d*14 i*3 d*19 i*2 d*5 i d*13 i d*16 i*4 d*3 i*2 d*4 i*4 d i*6 d*10 i d*5 i d i d i b
+SteelPreferences@12: s:Guid s:Code i*5 d i*2 d*9 i*2 d*2 i d*2 i*7 d*14 i*3 d*19 i*2 d*5 i d*13 i d*12 i*4 d*3 i*2 d*4 i*4 d i*6 d*10 i d*5 i d i d i b
 SteelJoistPreferences@4: s*2 i b d*2 b*3
 SteelJoistPreferences@1: s*2 i b*3
 ConcretePreferences@18: s:Code i i i i:NumInterCurves i:NumInterPoints d d i*5 d*8 d:SDS i d:Omega0 d:PhiTensionCtrl d:PhiCompressionCtrlTied d:PhiCompressionCtrlSpiral d:PhiShearTorsion d:PhiShearSeismic d:PhiShearJoint d*23 i*4 d*8 i d*3 i*2 d*33 i*2 d*2 i*3 d*3 i*5 d i d*2 i*2 d*17 i*2 b*3
 ConcretePreferences@15: s i*5 d*2 i*5 d*9 i d*30 i*4 d*8 i*2 d*33 i*2 d*2 i*3 d*3 i*5 d i d*2 i*2 d*17 i*2 b*3
 ConcretePreferences@14: s i*5 d*2 i*5 d*9 i d*30 i*4 d*8 i*2 d*33 i*2 d*2 i*3 d*3 i*5 d i d*2 i*2 d*13 i*2 b*3
+ConcretePreferences@11: s:Code i*5 d*2 i*5 d*9 i d*30 i*4 d*7 i*2 d*33 i*2 d*2 i*3 d*3 i*5 d i d i*2 d*11 i*2 b*3
+ConcreteOverwrite@9: s:Guid i*14 d*12 i*3 d*6 i*12 d*9 i d*2 i*3 d*8 i*9 d i*7 b*2
+ConcreteEnvelope@2: s:Guid i i b*5 i:StationCount L(o:ConcreteEnvelopeData) d*20
+ConcreteEnvelopeData@9: i*4 b*4 d i*4 b d*7 i*4 b i*9 b d i*14 b d i*23 d i*17 d i*4 b d*5 i*4 b d*5 i*4 b d*2 i*8 d*2 i*17 d i*6 b i*18 b*2 d*4 i*3 b*2 i:CheckCount L(o:S_PTStressCheck)
+S_PTStressCheck@1: b b o o o o b
+S_PTStressCheckData@1: i*6 b
 S_RebarSelectionRules@1: s*30 i*14 d*6 s*33 i*16 d*6 s*3 i*3 s*3 d*2 s*3 i*3 s*3 d*2 s*3 d*2 s*3 d*2 s*4 d*2 s*4 d*2 s*3 d*2 i s*3 d*2 i s*4 d*2 s*4 d*2 s d*2 s*2 i d*4 s*4 b d*4 s d s i s i b s d s i d
 CompositePreferences@26: s:Code d:PhiB d:PhiBCNE d:PhiBCNP d:PhiBCPP d:PhiV d d d d i i i d d d d d b:Shored d:MiddleRange d:SRLimit b d i d:MinLongSpacing d:MaxLongSpacing d:MinTransSpacing i:MaxStudsPerRow i i b d:DLLimit d:SLLimit d:LLLimit d:TLLimit d:CreepFactor d:DLCamber d:MinDepthForCamber d:MinWebThickForCamber d:MinSpanForCamber d:CamberIgnore d:CamberElMin d:CamberAbsMax d:CamberRelMax d:CamberInterval b:CamberRoundDown d d d d d d d:VibLL b:ConsiderFreq d:MinFreq b:ConsiderDamp d:InherentDamp i:VibrationCriterion i:OccupancyCategory d:DampingRatio d:P0 d:Q d:WalkingAccelerationLimit i:RhythmicActivity i:AffectedOccupancyCategory d:RhythmicAccelerationLimit d:UpperStepFrequency d:LowerStepFrequency i:NumberFrequencies i:EquipmentCategory d:VibVelocityLimit i:WalkingSpeed d:SensVibFL d:SensVibFU d:SensVibFStep d:SensVibGamma b:OptimizePrice d:SteelPrice d:ConnectorPrice d:CamberPrice d d d d d d b b b b b b d d b*13
 CompositePreferences@25: s d*9 i*3 d*5 b d*3 i b*2 i b d*2 b*2 d i*6 b*2 i*6 b*3 d*9 i b*5 d*6 i b*2 i d i*2 d*4 i*2 d*3 i*2 d i d*4 i b*2 i*4 b*3 d*6 b i*2 b*2 i*6
+CompositePreferences@18: s:Code d*9 i*4 d*6 b d*3 i b*2 i b d*2 b*2 d i*5 d*13 i b*5 d*7 i b*2 i d i*2 d*2 i*2 d*3 i*2 d i d*4 i b*2 i*4 b*3 d*6 i d i b*2 i*7 b
 CompositePreferences@19: s d*9 i*4 d*6 b d*3 i b*2 i*7 b i*8 b*3 i*4 b*3 d*9 i b*5 d*7 i b*2 i d i*2 d*2 i*2 d*3 i*2 d i d*4 i b*2 i*2 b*3 d*7 b i*2 b*2 i*4 b
 CompositeColumnPreferences@4: s*2 i*4 d i*2 d*6 i*5 d*2 i*4 d*14 i*2 o:Eurocode4
 CompositeColumnPreferences@1: s*2 i*4 d i*2 d*6 i*5 d*2 i*4 d*14 i*3 d i d
 S_CompositeColumnPreferencesEurocode4@1: i*4 d*2 i d*8 i d i d*7
 WallPier@3: s:Guid s:Name b b
-WallSpandrel@3: s:Guid s:Name b b
+WallSpandrel@3: s:Guid s:Name b i
 WallPreferences@11: s:Guid s:Code i*4 d:ImportanceFactor d:Rho d:SDS d:R d:Omega0 d:Cd d*3 i*4 d*8 i d*4 i d*4 i*2 d*4 i d*18 i*5 d*10 i*2 d*6 i d*24 i d*2 i*3 d*3 i d*2 i*3 d*4 i:NumCurves i:NumPoints d:PTMax d:PCMax d:IPMax d:IPMin d:UFLimit
 WallPreferences@7: s*2 i*4 d*9 i*3 d*8 i d*4 i d*4 i d*4 i d*18 i*5 d*10 i*2 d*6 i d*24 i d*2 i*3 d*3 i d*2 i*4 d*5 i b*2
+WallPreferences@6: s:Guid s:Code i*4 d*9 i*3 d*8 i d*4 i d*4 i d*4 i d*18 i*4 d*10 i*2 d*6 i d*24 i d*2 i*3 d*3 i d*2 i*4 d*5
 WallSection@3: s:Guid b b L(b) i i i i i L(i) L(i) L(d)*7 L(i) L(d) d M(d) L(d) L(d) i i d i i o:Acceptance
-S_WallPierAcceptance@1: i b L(L(d)) b d d d d i
+WallSection@2: s:Guid b b L(b) i i i i i L(i) L(i) L(d)*7 L(i) L(d) d M(d) L(d) L(d) i i d d o:Acceptance
+S_WallPierAcceptance@1: i b L(L(d)) b d d d d V2001(i)
 WallOverwrite@10: s:Name i i:StoryNumber i:PierNumber b i:Colour d*5 i i d d i d d i i i i i d i i d i i i i L(i) L(i) L(d)*12 i L(d)*8 d d d*4 d d d*4 i d d i i d:EdgeSpacing d:ClearCover i d i d d i i i i d d d i i d d d i i L(o:CompositeWallData) i i i d d d d d
+WallOverwrite@5: s:Name i i:StoryNumber i:PierNumber b i:Colour d*5 i i d d i d d i i i i i d i i d i i i i L(i) L(i) L(d)*12 i L(d)*8 d d d*4 d d d*4 i d d i i d:EdgeSpacing d:ClearCover i d i d d i i i i d d d i i
 CompositeWallData@2: d*5 b i i d*3
 ChineseSpecialData@4: s i L(i) b i*2 b*3 d i*6 d i*6 b
 ChineseStoryModifyData@2: i*5 L(i) i*5
 ConcreteSlabPreferences@16: s d*3 i d*3 i*2 d*3 i d*7 i*22 d i*6 d*8 i*3 d*16 i d*36 i d*3 i d*2 i*2 d*2 i*2 b*2 i*2 b*3 d*7 i*3 b i*2 b*2
 ConcreteSlabPreferences@13: s d*3 i d*3 i*2 d*3 i d*7 i*22 d i*6 d*3 i*3 d*16 i d*36 i d*3 i d*2 i*2 d*2 i*2 b*2 i*2 b*3 d*7 i*3 b i b*2
-SelectedStoryList@1: i b V2301(d b) b*5
+ConcreteSlabPreferences@8: s:Code d*3 i d*3 i*2 d*3 i d*7 i*22 d i*6 d*3 i*3 d*15 i d*35 i d*3 i d*2 i*2 d*2 i*2 b*2 i*2 b*3 d*7 i*11 b*3
+SelectedStoryList@1: i V2001(b) V2301(d b) W2001(L(o:SelectedStory)) V2001(b*5)
+SelectedStory@1: i:Story i i b
 S_ConcreteShellPreferences@1: s:Code i i i i d:PatternLLF d:UFLimit o:Eurocode2
 S_ConcreteShellPreferencesEurocode2@1: i:Country i:CombosFrom i:ReliabilityClass d:GammaC d:GammaS d:AlphaCC d:AlphaCT i:CrackCondition i:ShearDesignMethod d:CotTheta i i b*6
-Section@8: o:Steel o:SteelJoist o:Concrete o:RebarRules o:Composite o:CompositeColumn b b b L(o:WallPier) L(o:WallSpandrel) b b b o:WallPreferences V2301(o:MasonryWallPreferences o:SteelWallPreferences b b b L(o:WallSection) L(o:WallOverwrite) b b) o:ChineseSpecial o:ChineseStoryModify o:ConcreteSlab o:SelectedStories V2305(o:ConcreteShell)
-Section@9: i:WindowCount L(o) i b (s:TypeGuid i i s:Name i i i s:Guid b i i i b i b)*6 i b b b
+Section@8: o:Steel o:SteelJoist o:Concrete W2001(L(o:ConcreteOverwrite) L(o:ConcreteEnvelope)) o:RebarRules o:Composite o:CompositeColumn b b b L(o:WallPier) L(o:WallSpandrel) o:WallPreferences W2001(b b b L(o:WallSection) L(o:WallOverwrite) b b) V2301(o:MasonryWallPreferences o:SteelWallPreferences b b b L(o:WallSection) L(o:WallOverwrite) b b) o:ChineseSpecial o:ChineseStoryModify o:ConcreteSlab o:SelectedStories V2305(o:ConcreteShell)
+Section@9: i:WindowCount L(o) i L(o:DevelopedElevation) (s:TypeGuid i i s:Name i i i s:Guid b i i i b i b)*6 i b W2001(i) b b
 WindowState@10: s:Guid i i i o:Display o:Limits o:Show o:StaticShape o:ModeShape o:MemberForce o:DiaphragmForce o:CrackWidth o:MaxMin o:Energy o:WallDesign o:CompositeDesign o:SteelJoistDesign o:PerformanceCheck o:BeamRebar o:SlabDesign o:DXSettings
 Display@3: i d d d i:PlanAngle i:ElevationAngle i:Aperture i b b i i i L(d)*5 d L(d) i i i b L(d) d*16 d b
 Limits@2: b b d:XMin d:XMax b d:YMin d:YMax b i i i i d
 Show@25: i L(i) b*94 i b*28 i b*6
 Show@24: i L(i) b*93 i b*28 i b*6
+Show@22: i L(i) b*132
 StaticShape@3: i i i i i i i d i i i i i i i b b
 ModeShape@1: i d b b
 MemberForce@9: i*8 d b i*5 b*49 i b*26 i*3 (d b)*3 b L(b)
@@ -131,14 +168,18 @@ CompositeDesign@1: i*3 b*3
 SteelJoistDesign@1: i b*6
 PerformanceCheckDisplay@2: i*4
 BEAMREBAR@1: i b i*3 s d i*4 b*2
-SlabDesign@2: i d b*7 b*21 b d b b b d i s:BarA s:BarB d d b b s s d d d d d b b d i d d b b b*15 d d b*16 d:XMin d:XMax d:YMin d:YMax i i b*24 L(i) b*10 d b b*52 b i i L(o) i b
+SlabDesign@2: i d b*11 d d b b d b b b d i s:BarA s:BarB d d b b s s d d d d d b b d i d d b b b*5 L(o:DevelopedLine) i L(o:DevelopedLine) i d d d d d:XMin d:XMax d:YMin d:YMax i i b*12 i i i L(i) b*10 d b b*52 b i i L(o) i b
+SlabDesign@1: i d b*11 d d b b d b b b d i s:BarA s:BarB d d b b s s d d d d d b b d i d d b b b*3 L(o:DevelopedLine) i L(o:DevelopedLine) i d d d d d:XMin d:XMax d:YMin d:YMax i i b*12 i i i L(i) b*10 d b b*52 b i i L(o) i b
 ReactionTable@3: i*24
 ReactionTable@2: i*23 b*3
 S_DXSettings@1: b b b b d*4 d d b b b
+DevelopedLine@1: d d d i i b*22 i b*10
+DevelopedElevation@2: s:Guid b s:Name b i b L(d) L(d) i i i i d L(d) L(b)
 Section@10: b b o:AutoDB
-S_AutoDB@2: b*5 o:Model b*20
-AutoDeskModel@13: b*52 s:Program s:ProgramVersion b*362 i s s s s:SteelCode s:DepthOption d d i i &ConnShearMajor &ConnShearMinor &ConnMomentMajor &ConnMomentMinor &ConnFooting &ConnBeamBeam &ConnPlate &ConnPlate &ConnPlate &ConnPlateLast &Components b*27 s:ColumnDesignerJson s:WallDesignerJson s:SteelColumnDesignerJson
-AutoDeskModel@12: b*52 s:Program s:ProgramVersion b*354 &Components b*15 s:ColumnDesignerJson s:WallDesignerJson s:SteelColumnDesignerJson
+S_AutoDB@2: b*5 o:Model b b
+AutoDeskModel@13: b*52 s:Program s:ProgramVersion b*350 L(o:Layer) L(o:Point) L(o:Line) L(o:Area) b L(o:Display) L(o:Snap) L(o:Snap) b*4 i s s s s:SteelCode s:DepthOption d d i i &ConnShearMajor &ConnShearMinor &ConnMomentMajor &ConnMomentMinor &ConnFooting &ConnBeamBeam &ConnPlate &ConnPlate &ConnPlate &ConnPlateLast &Components (b b s)*9 s:ColumnDesignerJson s:WallDesignerJson s:SteelColumnDesignerJson b*18
+AutoDeskModel@12: b*52 s:Program s:ProgramVersion b*354 &Components (b b s)*5 s:ColumnDesignerJson s:WallDesignerJson s:SteelColumnDesignerJson b*18
+AutoDeskModel@11: b*52 s:Program s:ProgramVersion b*347 &Components s:SlabDesignerJson
 Components@0: s:TypeGuid i i s:Guid i b i b i b b b i i i i s:Blank s:Guid
 ConnHead@0: i i s:PrefName s:ConnectionName i s:Member i &BoltPart
 BoltPart@0: s:BoltClass i i s:BoltName N(i s:Key b d:Value) s:WeldElectrode d s:Material s:Guid d d s:ScheduleClass i i i s:ScheduleGuid s:Obj i b d:Pitch N(d:Depth i:Rows d:Spacing)
@@ -153,3 +194,11 @@ ConnBeamBeam@0: &ConnHead &ConnPlateTail i
 ConnPlate@0: &ConnHead &ConnPlateTail i
 ConnPlateLast@0: &ConnHead &ConnPlateTail
 Section@11: s:SaveLog i:Footer h
+ALayer@1: s:Name i:Colour b
+APointObject@1: s:Name b d:X d:Y d:Z i b b b L(b) L(b) i s:Layer o:Extended i
+AExtendedData@1: b*26 i
+ALineObject@1: s:Name b L(i) d:Length b b L(b) L(b) o:Curve i s:Layer o:Extended i i
+CurveData@1: b*12 i L(d) L(d) L(d) L(d) L(d) L(d) M(d)
+AAreabject@1: s:Name b i L(i) b b L(b) L(b) L(b) i s:Layer b i i L(o:CurveData) o:Extended i
+Display@2: i d:X d:Y d:Z b*20 s s b i i b*28
+Snap XYZ@1: d:X d:Y d:Z s:Layer i i
