@@ -746,18 +746,21 @@ static class SdbEditsTests
                 {
                     // sap-materials (2026-12-04): materials from SAP2000's own library files (in the capture's
                     // library-xml folder), each from the same base; the note's time and the colour come from the save.
-                    // Aluminum and cold formed are refused (SAP2000 builds their stress-strain curve).
+                    // Aluminum and cold formed carry a 13-point stress-strain curve SAP2000 builds from Fy, Fu and E; the base
+                    // has no record of that kind, so the other save of the same kind lends its shape (m019 and m032 cold
+                    // formed, m024 and m031 aluminum).
                     foreach (var line in File.ReadAllLines(Path.Combine(materials, "log-b.txt")).Where(l => l.Contains(" OK ")))
                     {
                         var m = System.Text.RegularExpressions.Regex.Match(line, @"^(m\d+) OK type=(\d) (.*?) \| (.*?) \| (.*?) -> name=");
-                        if (m.Groups[2].Value is "4" or "5") continue;
+                        var other = m.Groups[1].Value switch { "m019" => "m032", "m032" => "m019", "m024" => "m031", "m031" => "m024", _ => null };
+                        var shapes = other is null ? null : ProgramModel.Open(Path.Combine(materials, other + ".sdb"));
                         Same(m.Groups[1].Value, (e, sap) =>
                         {
                             var added = sap.Section(1).Field("Materials")!.Items![4];
                             var note = added.Field("Notes")!.Text;
                             var when = DateTime.ParseExact(note[(note.IndexOf(" added ") + 7)..], "M/d/yyyy h:mm:ss tt", System.Globalization.CultureInfo.InvariantCulture);
                             e.AddLibraryMaterial(Path.Combine(materials, "library-xml"), m.Groups[3].Value, m.Groups[4].Value, m.Groups[5].Value, added.Field("Color")!.Number, when);
-                        }, folder: materials, from: null);
+                        }, shapes, folder: materials, from: null);
                     }
                     foreach (var (id, type) in new[] { ("m001", 1), ("m002", 2), ("m006", 6), ("m007", 7) })
                         Same(id, (e, sap) =>
@@ -766,6 +769,71 @@ static class SdbEditsTests
                             e.AddUserMaterial(added.Field("Name")!.Text, type, added.Field("Color")!.Number);
                         }, folder: materials);
                 }
+                var materials2 = Environment.GetEnvironmentVariable("CPM_SAP_MATERIALS2");
+                if (!string.IsNullOrEmpty(materials) && !string.IsNullOrEmpty(materials2) && Directory.Exists(materials2))
+                {
+                    // sap-materials-2 (2026-12-04): library aluminum and cold formed (n020 to n027), library files in kN
+                    // and m (New Zealand, Russia, Vietnam: n022, n023, n025 to n027, n030 to n037), and the engineer's own
+                    // values on a new material (n001 to n009) and on the model's library material (n010 to n013).
+                    foreach (var line in File.ReadAllLines(Path.Combine(materials2, "log.txt")).Where(l => l.Contains("AddMaterial(type")))
+                    {
+                        var m = System.Text.RegularExpressions.Regex.Match(line, @"^(n\d+) open=0 AddMaterial\(type (\d), (.*?) \| (.*?) \| (.*?)\)=0 name=");
+                        var shapes = m.Groups[2].Value switch
+                        {
+                            "4" => ProgramModel.Open(Path.Combine(materials, "m024.sdb")),
+                            "5" => ProgramModel.Open(Path.Combine(materials, "m019.sdb")),
+                            _ => null,
+                        };
+                        Same(m.Groups[1].Value, (e, sap) =>
+                        {
+                            var added = sap.Section(1).Field("Materials")!.Items![4];
+                            var note = added.Field("Notes")!.Text;
+                            var when = DateTime.ParseExact(note[(note.IndexOf(" added ") + 7)..], "M/d/yyyy h:mm:ss tt", System.Globalization.CultureInfo.InvariantCulture);
+                            e.AddLibraryMaterial(Path.Combine(materials, "library-xml"), m.Groups[3].Value, m.Groups[4].Value, m.Groups[5].Value, added.Field("Color")!.Number, when);
+                        }, shapes, folder: materials2);
+                    }
+                    foreach (var (id, name, type, set) in new (string, string, int, Action<SdbEdits>)[]
+                    {
+                        ("n001", "U_S", 1, e => e.SetMaterialIsotropic("U_S", 200000000, 0.3, 0.000012)),
+                        ("n002", "U_S", 1, e => e.SetMaterialWeightAndMass("U_S", 1, 78.5)),
+                        ("n003", "U_S", 1, e => e.SetMaterialWeightAndMass("U_S", 2, 8)),
+                        ("n004", "U_S", 1, e => e.SetSteelStrengths("U_S", 355000, 510000, 390500, 561000)),
+                        ("n005", "U_C", 2, e => e.SetConcreteStrength("U_C", 30000)),
+                        ("n006", "U_C", 2, e => e.SetMaterialIsotropic("U_C", 33000000, 0.2, 0.00001)),
+                        ("n007", "U_R", 6, e => e.SetMaterialUniaxial("U_R", 200000000, 0.0000117)),
+                        ("n008", "U_R", 6, e => e.SetRebarStrengths("U_R", 500000, 550000, 550000, 605000)),
+                        ("n009", "U_T", 7, e => e.SetTendonStrengths("U_T", 1674000, 1860000)),
+                    })
+                        Same(id, (e, sap) => { e.AddUserMaterial(name, type, sap.Section(1).Field("Materials")!.Items![4].Field("Color")!.Number); set(e); }, folder: materials2);
+                    Same("n010", (e, _) => e.SetMaterialIsotropic("4000Psi", 30000000, 0.2, 0.0000099), folder: materials2);
+                    Same("n011", (e, _) => e.SetConcreteStrength("4000Psi", 30000), folder: materials2);
+                    Same("n012", (e, _) => e.SetSteelStrengths("A992Fy50", 380000, 448159.2628185256, 379211.6839233678, 492975.1891003782), folder: materials2);
+                    Same("n013", (e, _) => e.SetMaterialWeightAndMass("4000Psi", 1, 25), folder: materials2);
+                }
+                // sap-writer x009 to x012: the engineer's own values on a new material, with more of the curve's values.
+                long NewColour(ProgramModel sap) => sap.Section(1).Field("Materials")!.Items![4].Field("Color")!.Number;
+                if (!string.IsNullOrEmpty(materials))
+                    Same("x008", (e, sap) =>
+                    {
+                        var note = sap.Section(1).Field("Materials")!.Items![4].Field("Notes")!.Text;
+                        var when = DateTime.ParseExact(note[(note.IndexOf(" added ") + 7)..], "M/d/yyyy h:mm:ss tt", System.Globalization.CultureInfo.InvariantCulture);
+                        e.AddLibraryMaterial(Path.Combine(materials, "library-xml"), "United States", "Customary", "f'c 5000 psi", NewColour(sap), when);
+                    }, folder: writer);
+                Same("x009", (e, sap) =>
+                {
+                    e.AddUserMaterial("C50", 2, NewColour(sap));
+                    e.SetMaterialIsotropic("C50", 3.5E7, 0.2, 9.9E-06);
+                    e.SetMaterialWeightAndMass("C50", 1, 24);
+                    e.SetConcreteStrength("C50", 50000, 0.002, 0.005);
+                }, folder: writer);
+                Same("x010", (e, sap) =>
+                {
+                    e.AddUserMaterial("S355", 1, NewColour(sap));
+                    e.SetMaterialIsotropic("S355", 2.0E8, 0.3, 1.17E-05);
+                    e.SetSteelStrengths("S355", 355000, 510000, 355000, 510000, 2, 0.02, 0.14, 0.2);
+                }, folder: writer);
+                Same("x011", (e, sap) => { e.AddUserMaterial("B500", 6, NewColour(sap)); e.SetRebarStrengths("B500", 500000, 550000, 455054.02070804144, 682581.0310620621); }, folder: writer);
+                Same("x012", (e, sap) => { e.AddUserMaterial("T1860", 7, NewColour(sap)); e.SetTendonStrengths("T1860", 1674000, 1860000); }, folder: writer);
                 Same("x043", (e, _) => e.DeleteArea("1"), folder: writer);
                 Same("x004", (e, sap) =>
                 {
