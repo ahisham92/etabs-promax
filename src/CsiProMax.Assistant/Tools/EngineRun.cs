@@ -576,7 +576,9 @@ public static class EngineRun
                     Say($"Reading the joint and member results of {caseNames.Count} load cases with {program.Name}'s numeric results calls");
                     var analysedFile = AnalysedStampFile(folder, copyName);
                     DateTime? analysedAt = File.Exists(analysedFile) ? File.GetLastWriteTimeUtc(analysedFile) : null;
-                    numeric = new NumericResults.Writer(resultsFolder, AnalysedStampOf(folder, copyName) ?? stamp, caseNames, what => mon.Progress("results", what), analysedAt, Path.Combine(folder, "results read trace.txt"));
+                    numeric = new NumericResults.Writer(resultsFolder, AnalysedStampOf(folder, copyName) ?? stamp, caseNames, what => mon.Progress("results", what), analysedAt, Path.Combine(folder, "results read trace.txt"),
+                        // Joint displacements and reactions from the engine's own files beside the run copy, once proven (Ahmed 2026-12-04).
+                        Path.Combine(folder, copyName + ScratchProgram.ModelExtension(program)));
                     try
                     {
                         numericCalls = numeric.Probe(window.Link, wantedCalls);
@@ -618,6 +620,8 @@ public static class EngineRun
             try
             {
                 var whole = ResultsCheck.Run(window.Link, built.Content, numeric?.Missing ?? [], numeric?.Failures ?? [], numericCalls);
+                // Which joint results came from the analysis files, and the load cases that proved them against the program.
+                if (numeric is not null) whole.Lines.AddRange(numeric.SolverLines);
                 // The combinations the Engine builds from the load cases, checked against the program's own (Ahmed 2026-11-29: "100% the same").
                 if (numeric is not null && copyName is not null && numericCalls.Count > 0)
                 {
