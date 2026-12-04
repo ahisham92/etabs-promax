@@ -578,5 +578,159 @@ static class SdbEditsTests
             }
             Check(failures.Count == 0, string.Join("\n", failures));
         });
+        yield return ("SDB edits: a coordinate system's turn matrix is Rz Ry Rx by rows, with SAP2000's bits", () =>
+        {
+            // SAP2000 26.3 saved CSYS2 turned 10 about Z, 20 about Y, 30 about X with these nine numbers (sap-vars v080).
+            double[] sap = [0.9254165783983234, 0.01802831123629725, 0.37852230636979245, 0.16317591116653482, 0.8825641192593856,
+                -0.44096961052988237, -0.3420201433256687, 0.46984631039295416, 0.8137976813493738];
+            var m = SdbEdits.Turn(10, 20, 30);
+            for (var i = 0; i < 9; i++) Check(BitConverter.DoubleToInt64Bits(m[i]) == BitConverter.DoubleToInt64Bits(sap[i]), $"item {i}: {m[i]:R} not {sap[i]:R}");
+        });
+
+        yield return ("SDB edits: a table field is written only when a SAP2000 save has proven it", () =>
+        {
+            var e = new SdbEdits(Open(Model()));
+            Refused(() => e.SetField("JOINT COORDINATES", 0, "XorR", "1"), "no SAP2000 save has shown", "coordinates are kept four times; the field is not written alone");
+            Refused(() => e.SetField("COMBINATION DEFINITIONS", 0, "SteelDesign", "Strength"), "no SAP2000 save has shown", "a combination's design flag sets a second field");
+            Check(SdbEdits.ProvenFields.Count > 0, "the proven fields are listed");
+        });
+
+        yield return ("SDB edits: groups, coordinate systems, area loads, line loads and single fields give the records SAP2000 saved (CPM_SAP_VARS)", () =>
+        {
+            // The sap-vars series (2026-12-04): each file is 00-base opened fresh, one change, saved. v005's change was not
+            // kept by SAP2000, so it is the base as SAP2000 saves it. SAP2000 gives the tendon material and the solid
+            // property a new GUID, note and colour on each open; those are left out.
+            var dir = Environment.GetEnvironmentVariable("CPM_SAP_VARS");
+            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return;
+            var edits = Environment.GetEnvironmentVariable("CPM_SAP_EDITS");
+            var edits2 = Environment.GetEnvironmentVariable("CPM_SAP_EDITS2");
+            ProgramModel Var(string id) => ProgramModel.Open(Path.Combine(dir, id + ".sdb"));
+            static bool Noise(string line) => System.Text.RegularExpressions.Regex.IsMatch(line, @"^(Materials\[3\]\.(Guid|Notes|Color) |SolidProperties\[0\]\.(1|Color) )");
+            var failures = new List<string>();
+            void Same(string id, Action<SdbEdits, ProgramModel> edit, ProgramModel? shapes = null, string? folder = null, string? from = null)
+            {
+                var m = from is null ? Var("v005") : ProgramModel.Open(Path.Combine(folder ?? dir, from + ".sdb"));
+                var sap = ProgramModel.Open(Path.Combine(folder ?? dir, id + ".sdb"));
+                try { edit(new SdbEdits(m, shapes), sap); }
+                catch (InvalidDataException ex) { failures.Add($"{id}: refused: {ex.Message}"); return; }
+                var diff = Differences(Flatten(sap.Section(1)).Where(l => !Noise(l)).ToList(), Flatten(Open(m.Write()).Section(1)).Where(l => !Noise(l)).ToList());
+                if (diff.Length > 0) failures.Add($"{id}: {diff}");
+            }
+            // SAP2000 gives a new group a colour of its own; the test takes it from its save.
+            long Colour(ProgramModel sap) => sap.Section(1).Field("Groups")!.Items![1].Field("Color")!.Number;
+            Same("v089", (e, sap) => e.AddGroup("G2", Colour(sap)));
+            foreach (var (id, key, on) in new[] { ("v090", "Selection", false), ("v091", "SectionCut", false), ("v092", "Steel", false), ("v093", "Concrete", false),
+                ("v094", "Aluminum", false), ("v095", "ColdFormed", false), ("v096", "Stage", false), ("v097", "Bridge", false), ("v098", "AutoSeismic", true),
+                ("v099", "AutoWind", true), ("v100", "SelDesSteel", true), ("v101", "SelDesAlum", true), ("v102", "SelDesCold", true), ("v103", "MassWeight", false) })
+                Same(id, (e, sap) => { e.AddGroup("G2", Colour(sap)); e.SetGroupSwitch("G2", key, on); });
+            Same("v080", (e, _) => e.AddCoordinateSystem("CSYS2", 1, 2, 3, 10, 20, 30));
+            Same("v082", (e, _) => e.AddJoint(5 * Math.Cos(30 * Math.PI / 180), 5 * Math.Sin(30 * Math.PI / 180), 2)); // r 5, theta 30, z 2
+            Same("v083", (e, _) => { e.AddCoordinateSystem("CSYS2", 1, 2, 3, 10, 20, 30); e.AddJointIn("CSYS2", 1, 1, 1); });
+            if (!string.IsNullOrEmpty(edits2) && File.Exists(Path.Combine(edits2, "B00-pile-26.sdb")))
+                Same("v051", (e, _) => e.AddAreaLoad("1", "DEAD", 2.5, 3), ProgramModel.Open(Path.Combine(edits2, "B00-pile-26.sdb")));
+            if (!string.IsNullOrEmpty(edits) && File.Exists(Path.Combine(edits, "08-load-pattern.sdb")))
+            {
+                var lineLoad = ProgramModel.Open(Path.Combine(edits, "08-load-pattern.sdb"));
+                Same("v049", (e, _) => e.AddFrameLoad("31", "DEAD", 3, 4, 0.2 / 6, 0.7 / 6), lineLoad);
+                Same("v050", (e, _) => e.AddFrameLoad("31", "DEAD", 1, 1, 0, 1, 2, moment: true), lineLoad);
+            }
+
+            // Single fields: the values SAP2000's own text file of each save changed, written by SetField into the row
+            // with the same first value (the reader's row order is not always SAP2000's).
+            var was = CsiProMax.CsiTables.CsiTableText.Parse(File.ReadAllText(Path.Combine(dir, "v005.$2k")));
+            var writer = Environment.GetEnvironmentVariable("CPM_SAP_WRITER");
+            var singles = new List<(string Folder, string Id)>();
+            foreach (var id in new[] { "v001", "v002", "v003", "v008", "v009", "v010", "v011", "v012", "v013", "v020", "v021", "v025", "v026", "v026b", "v040", "v041", "v042", "v043", "v052", "v060", "v061", "v066", "v122", "v122b", "v150", "v151", "v152", "v153", "v156", "v157", "v158", "v159", "v161", "v170", "v171", "v176", "v180", "v181", "v182", "v190", "v191", "v192", "v193", "v194", "v200", "v201", "v202", "v203", "v221" })
+                singles.Add((dir, id));
+            if (!string.IsNullOrEmpty(writer) && Directory.Exists(writer))
+                foreach (var id in new[] { "x013", "x020", "x022", "x030", "x039" }) singles.Add((writer, id));
+            if (!string.IsNullOrEmpty(writer) && Directory.Exists(writer))
+            {
+                // The sap-writer batch (2026-12-04): restraints, a rebar size, a Super Dead pattern, and deletes; a delete
+                // starts from the save that added the item (x044a, x060a, x061a).
+                Same("x001", (e, _) => e.SetRestraint("14", [true, true, true, false, false, false]), folder: writer);
+                Same("x002", (e, _) => e.SetRestraint("1", [false, false, false, false, false, false]), folder: writer);
+                Same("x003", (e, _) => e.SetRestraint("14", [true, true, true, true, true, true]), folder: writer);
+                Same("x016", (e, _) => e.AddRebarSize("#20", 0.000314, 0.02), folder: writer);
+                Same("x023", (e, _) => e.AddLoadPattern("SDL", "LIVE", 2), folder: writer);
+                Same("x044", (e, _) => e.DeleteJoint("28"), folder: writer, from: "x044a");
+                Same("x060", (e, _) => e.DeleteCoordinateSystem("CSYS2"), folder: writer, from: "x060a");
+                Same("x061", (e, _) => e.DeleteGroup("G2"), folder: writer, from: "x061a");
+                Same("x021", (e, _) => e.DeleteFrameSection("BM300x600"), folder: writer);
+                Same("x027", (e, _) => e.DeleteLoadCase("MODAL"), folder: writer);
+                Same("x031", (e, _) => e.DeleteCombination("COMB1"), folder: writer);
+                Same("x045", (e, _) => e.SetFrameReleases("31", [false, false, false, false, false, true], [false, false, false, false, false, true]), folder: writer);
+                Same("x049", (e, _) => e.SetFrameEndOffsets("31", 0.2, 0.2, 0.5), folder: writer);
+                Same("x047", (e, _) => e.SetFrameLocalAngle("31", 30), folder: writer);
+                Same("x051", (e, _) => e.SetAreaLocalAngle("1", 45), folder: writer);
+                Same("x026", (e, _) => e.AddModalCase("MODAL2", "MODAL", 20, 1), folder: writer);
+                Same("x032", (e, _) => e.AddMassSource("MSSRC2", true, true, [("DEAD", 1), ("LIVE", 0.25)], true), folder: writer);
+                if (!string.IsNullOrEmpty(edits2) && File.Exists(Path.Combine(edits2, "B00-pile-26.sdb")))
+                    Same("x056", (e, _) => e.AddAreaLoad("1", "LIVE", 3), ProgramModel.Open(Path.Combine(edits2, "B00-pile-26.sdb")), folder: writer);
+                if (!string.IsNullOrEmpty(edits) && File.Exists(Path.Combine(edits, "08-load-pattern.sdb")))
+                    Same("x058", (e, _) => e.AddFrameLoad("31", "LIVE", 5, 5), ProgramModel.Open(Path.Combine(edits, "08-load-pattern.sdb")), folder: writer);
+                Same("x028", (e, _) => e.AddCombination("COMB2", false, [("DEAD", false, 1.2), ("LIVE", false, 1.6)]), folder: writer);
+                Same("x029", (e, _) => e.AddCombination("ENV1", true, [("DEAD", false, 1), ("COMB1", true, 1)]), folder: writer);
+                // SAP2000 gives a new section a colour of its own; the test takes it from the save.
+                long SectionColour(ProgramModel sap, string list, int i) => sap.Section(1).Field(list)!.Items![i].Field("Color")!.Number;
+                Same("x006", (e, sap) => e.AddShellSection("SLAB250", "SLAB200", 0.25, SectionColour(sap, "ShellSections", 1)), folder: writer);
+                Same("x007", (e, sap) => { e.AddShellSection("SLAB250", "SLAB200", 0.25, SectionColour(sap, "ShellSections", 1)); e.SetAreaSection("1", "SLAB250"); }, folder: writer);
+                Same("x017", (e, sap) =>
+                {
+                    e.AddFrameSection("BM300x700", "BM300x500", 0.7, 0.3, SectionColour(sap, "FrameSections", 3));
+                    e.SetBeamRebar("BM300x700", "A615Gr60", "A615Gr60", 0.04, 0.04);
+                }, folder: writer);
+                Same("x018", (e, sap) =>
+                {
+                    e.AddFrameSection("COL600", "COL400", 0.6, 0.6, SectionColour(sap, "FrameSections", 3));
+                    e.SetColumnRebar("COL600", "A615Gr60", "A615Gr60", 0.04, 4, 4, "#9", "#4", 0.15, 2, 2, false);
+                }, folder: writer);
+                // x043: the last area deleted. x004: group G2 made with every switch given (so auto seismic and auto
+                // wind on), then frame 31, joint 14 and area 1 put in it.
+                // x034 to x037: one user function of each type; x015: the last material deleted; x038: project
+                // information; x019: a circular concrete section.
+                Same("x034", (e, _) => e.AddFunction("RS2", "RS", [0, 1, 2], [0.5, 1, 0.3], 0.05), folder: writer);
+                Same("x035", (e, _) => e.AddFunction("TH2", "TH", [0, 1, 2], [0, 1, 0]), folder: writer);
+                Same("x036", (e, _) => e.AddFunction("PSD2", "PSD", [1, 10], [0.1, 0.2]), folder: writer);
+                Same("x037", (e, _) => e.AddFunction("SS2", "SS", [1, 10], [1, 2]), folder: writer);
+                Same("x015", (e, _) => e.DeleteMaterial("A416Gr270"), folder: writer);
+                Same("x038", (e, _) =>
+                {
+                    e.SetProjectInfo("Client Name", "TEST CLIENT");
+                    e.SetProjectInfo("Project Name", "TEST PROJECT");
+                    e.SetProjectInfo("Engineer", "ENG");
+                }, folder: writer);
+                Same("x019", (e, sap) => e.AddCircleSection("CIRC500", "BM300x500", 0.5, SectionColour(sap, "FrameSections", 3)), folder: writer);
+                Same("x043", (e, _) => e.DeleteArea("1"), folder: writer);
+                Same("x004", (e, sap) =>
+                {
+                    e.AddGroup("G2", SectionColour(sap, "Groups", 1),
+                        ["Selection", "SectionCut", "Steel", "Concrete", "Aluminum", "ColdFormed", "Stage", "Bridge", "AutoSeismic", "AutoWind", "MassWeight"]);
+                    e.AddToGroup("G2", "frame", "31");
+                    e.AddToGroup("G2", "joint", "14");
+                    e.AddToGroup("G2", "area", "1");
+                }, folder: writer);
+            }
+            foreach (var (folder, id) in singles)
+                Same(id, (e, _) =>
+                {
+                    var now = CsiProMax.CsiTables.CsiTableText.Parse(File.ReadAllText(Path.Combine(folder, id + ".$2k")));
+                    foreach (var (table, rows) in now)
+                    {
+                        if (table == "PROGRAM CONTROL" || !SdbEdits.ProvenFields.ContainsKey(table)) continue;
+                        for (var i = 0; i < rows.Count; i++)
+                            foreach (var (field, value) in rows[i])
+                            {
+                                if (was[table][i].GetValueOrDefault(field) == value) continue;
+                                // The row with the same first value as before (the reader's order is not always SAP2000's).
+                                var key = rows[i].Keys.First();
+                                var before = was[table][i][key];
+                                var row = rows.Count == 1 ? 0 : e.FindRow(table, key, before, was[table].Take(i).Count(r => r.GetValueOrDefault(key) == before));
+                                e.SetField(table, row, field, value);
+                            }
+                    }
+                }, folder: folder);
+            Check(failures.Count == 0, string.Join("\n", failures));
+        });
     }
 }

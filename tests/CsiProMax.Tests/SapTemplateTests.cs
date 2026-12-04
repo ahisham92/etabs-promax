@@ -70,7 +70,8 @@ static class SapTemplateTests
                     var m = link.Model;
                     Check(m.Target == "sap2000", $"{type}: the model is for SAP2000");
                     var g = RoundTrip(m, type);
-                    Check(g.Joints.Count >= 3 && g.Frames.Count + g.Areas.Count > 0 && g.Restrained.Count > 0, $"{type}: it made joints, members and supports ({g.Joints.Count}, {g.Frames.Count}, {g.Areas.Count}, {g.Restrained.Count})");
+                    // SAP2000's Straight pipe has no supports (its export, 2026-12-04); every other template has some.
+                    Check(g.Joints.Count >= 3 && g.Frames.Count + g.Areas.Count > 0 && (g.Restrained.Count > 0 || kind == SapPipesPlates.Kind), $"{type}: it made joints, members and supports ({g.Joints.Count}, {g.Frames.Count}, {g.Areas.Count}, {g.Restrained.Count})");
                 }
         });
 
@@ -237,9 +238,41 @@ static class SapTemplateTests
             var dry = Tables(S2kWriter.Write(Model(link, "sap_underground", new { type = "Bottom Section", values = new { water_table = 0 } }), "a.s2k").Text);
             Check(!dry.ContainsKey("AREA LOADS - SURFACE PRESSURE") || dry["AREA LOADS - SURFACE PRESSURE"].All(r => r["LoadPat"] == "LATSOIL"), "no water pressures without the water table");
             Check(link.Model.LoadPatterns.Select(p => p.Name).SequenceEqual(["SELF", "TRAFFIC", "LATSOIL", "LAT_UNI", "COVSOIL"]), "no WATER or LAT_SUBM_SOIL patterns without the water table");
-            foreach (var refused in new object[] { new { type = "3-Sided Bridge", values = new { haunch = 0.2 } }, new { type = "Top Slab", values = new { holes = 1 } } })
+            // The 3-Sided Bridge open along Y: walls at the X ends, 3.81 by 1.8288 (SAP2000's export, 2026-12-04).
+            var openY = Tables(S2kWriter.Write(Model(link, "sap_underground", new { type = "3-Sided Bridge", values = new { opening_axis_y = 1 } }), "a.s2k").Text);
+            Check(openY["JOINT COORDINATES"].Count == 147 && openY["CONNECTIVITY - AREA"].Count == 120 && openY["JOINT PATTERN ASSIGNMENTS"].Count == 441 && openY["AREA LOADS - SURFACE PRESSURE"].Count == 144, "the Y opening's joints, shells and soil as SAP2000 has them");
+            Check(openY["JOINT COORDINATES"].Any(r => Math.Abs(V(r["XorR"]) - 3.81) < 1e-9 && Math.Abs(V(r["Y"]) - 1.8288) < 1e-9), "the Y opening's far corner at 3.81, 1.8288");
+            // A 0.3048 m haunch: sloped WALL plates across the top corners without loads, the spacing round them SAP2000's.
+            var haunch = Tables(S2kWriter.Write(Model(link, "sap_underground", new { type = "3-Sided Bridge", values = new { haunch = 0.3048 } }), "a.s2k").Text);
+            Check(haunch["JOINT COORDINATES"].Count == 247 && haunch["CONNECTIVITY - AREA"].Count == 240 && haunch["JOINT RESTRAINT ASSIGNMENTS"].Count == 26 && haunch["AREA LOADS - SURFACE PRESSURE"].Count == 360 && haunch["AREA LOADS - UNIFORM"].Count == 312, "the haunch's joints, shells and loads as SAP2000 has them");
+            Check(haunch["JOINT COORDINATES"].Any(r => Math.Abs(V(r["Y"]) - 0.381) < 1e-9 && Math.Abs(V(r["Z"]) - 1.2954) < 1e-9) && haunch["JOINT COORDINATES"].Any(r => Math.Abs(V(r["Y"])) < 1e-9 && Math.Abs(V(r["Z"]) - 0.9144) < 1e-9), "the haunch reaches 0.381 into the top and down to 0.9144");
+            // Both default trucks on the Top Slab: TRAFFIC-1 (Other) as joint forces, 12.3252786 kN at each truck's middle joint per plate.
+            var trucks = Tables(S2kWriter.Write(Model(link, "sap_underground", new { type = "Top Slab", values = new { truck1_active = 1, truck2_active = 1 } }), "a.s2k").Text);
+            Check(trucks["JOINT LOADS - FORCE"].Count == 32 && trucks["JOINT LOADS - FORCE"].Count(r => Math.Abs(V(r["F3"]) + 12.3252786) < 1e-6) == 8 && trucks["JOINT COORDINATES"].Count == 107, "the trucks' joint forces and joints as SAP2000 has them");
+            Check(trucks["LOAD PATTERN DEFINITIONS"].Any(r => r["LoadPat"] == "TRAFFIC-1" && r["DesignType"] == "Other") && !trucks["COMBINATION DEFINITIONS"].Any(r => r["CaseName"] == "TRAFFIC-1"), "TRAFFIC-1 of design type Other, not in COMB1");
+            var sectionTrucks = Tables(S2kWriter.Write(Model(link, "sap_underground", new { type = "Top Section", values = new { truck1_active = 1, truck2_active = 1 } }), "a.s2k").Text);
+            Check(sectionTrucks["JOINT LOADS - FORCE"].Count == 40 && sectionTrucks["JOINT LOADS - FORCE"].All(r => Math.Abs(V(r["M1"]) - 31.284968418) < 1e-6), "the Top Section's truck rows carry M1 as SAP2000 writes it");
+            foreach (var refused in new object[] { new { type = "3-Sided Bridge", values = new { haunch = 0.2, opening_axis_y = 1 } }, new { type = "Top Section", values = new { haunch = 0.2 } },
+                new { type = "Top Slab", values = new { holes = 1 } }, new { type = "Bottom Slab", values = new { truck1_active = 1 } }, new { type = "Top Slab", values = new { truck1_active = 1, truck1_x = 3.5 } } })
             {
                 try { New(link, "sap_underground", refused); throw new Exception($"{JsonSerializer.Serialize(refused)} was not refused"); }
+                catch (ToolInputException) { }
+            }
+        });
+
+        yield return ("sap2000 templates: Pipes and Plates' Straight pipe is SAP2000 26.3's own (its export, 2026-12-04)", () =>
+        {
+            var link = new OfflineEtabs(ModelEdit.New("x"));
+            var t = Tables(S2kWriter.Write(Model(link, "sap_pipes_plates", new { type = "Straight Pipe" }), "a.s2k").Text);
+            double V(string s) => double.Parse(s, CultureInfo.InvariantCulture);
+            // D 0.3, L 0.6, 24 radial meshes, 0.06 along: 264 joints, 240 shells of T0.01 (A992Fy50), no supports, DEAD.
+            Check(t["JOINT COORDINATES"].Count == 264 && t["CONNECTIVITY - AREA"].Count == 240 && !t.ContainsKey("JOINT RESTRAINT ASSIGNMENTS"), $"the pipe's joints and shells ({t["JOINT COORDINATES"].Count}, {t["CONNECTIVITY - AREA"].Count})");
+            Check(t["AREA SECTION PROPERTIES"].Single() is var sec && sec["Section"] == "T0.01" && sec["Material"] == "A992Fy50", "one section T0.01 of A992Fy50");
+            Check(t["JOINT COORDINATES"].All(r => Math.Abs(Math.Sqrt(V(r["Y"]) * V(r["Y"]) + V(r["Z"]) * V(r["Z"])) - 0.15) < 1e-9 && V(r["XorR"]) > -1e-9 && V(r["XorR"]) < 0.6 + 1e-9), "every joint on the 0.15 m ring between x 0 and 0.6");
+            Check(link.Model.LoadPatterns.Select(p => p.Name).SequenceEqual(["DEAD"]), "load pattern DEAD");
+            foreach (var refused in new object[] { new { values = new { close_ends = 1 } }, new { values = new { mesh_size = 0.07 } } })
+            {
+                try { New(link, "sap_pipes_plates", refused); throw new Exception($"{JsonSerializer.Serialize(refused)} was not refused"); }
                 catch (ToolInputException) { }
             }
         });
