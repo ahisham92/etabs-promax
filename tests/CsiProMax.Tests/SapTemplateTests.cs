@@ -1,0 +1,164 @@
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using CsiProMax.Assistant.Etabs;
+using CsiProMax.Assistant.Tools;
+using CsiProMax.Model;
+using CsiProMax.S2k;
+
+/// <summary>
+/// SAP2000's File > New Model templates (Ahmed 2026-12-04: every modelling command does the real work, as the program
+/// does, and the model goes into the program complete): every type of 2D/3D Trusses, 2D/3D Frames, Wall, Flat Slab,
+/// Shells, Staircases and Storage Structures builds its model, and the .s2k it writes reads back to the same joints,
+/// frames, shells and restraints.
+/// </summary>
+static class SapTemplateTests
+{
+    static void Check(bool condition, string what) { if (!condition) throw new Exception(what); }
+
+    static JsonObject New(OfflineEtabs link, string template, object sap) =>
+        (JsonObject)ModelerTools.All.Single(x => x.Name == "new_model").Invoke(JsonDocument.Parse(JsonSerializer.Serialize(new { title = "T", template, sap })).RootElement, link);
+
+    static Dictionary<string, string> Row(string line) =>
+        Regex.Matches(line, @"(\w+)=(""[^""]*""|\S+)").ToDictionary(x => x.Groups[1].Value, x => x.Groups[2].Value.Trim('"'));
+
+    /// <summary>The .s2k's joints (by name, rounded), frames and areas as sets of joint coordinates, and the restrained joints.</summary>
+    static (HashSet<string> Joints, HashSet<string> Frames, HashSet<string> Areas, HashSet<string> Restrained) Geometry(string s2k)
+    {
+        var tables = new Dictionary<string, List<Dictionary<string, string>>>();
+        List<Dictionary<string, string>>? now = null; var row = "";
+        foreach (var raw in s2k.Split('\n'))
+        {
+            var line = raw.TrimEnd('\r');
+            if (line.StartsWith("TABLE:")) { tables[line[6..].Trim().Trim('"')] = now = []; row = ""; continue; }
+            if (now is null || line.Trim().Length == 0) continue;
+            row += " " + line.TrimEnd('_');
+            if (line.EndsWith('_')) continue;
+            now.Add(Row(row)); row = "";
+        }
+        string R(string v) => Math.Round(double.Parse(v, CultureInfo.InvariantCulture), 4).ToString("0.####", CultureInfo.InvariantCulture);
+        var at = tables["JOINT COORDINATES"].ToDictionary(r => r["Joint"], r => $"({R(r.GetValueOrDefault("GlobalX", r.GetValueOrDefault("XorR", "0")))},{R(r.GetValueOrDefault("GlobalY", r.GetValueOrDefault("Y", "0")))},{R(r.GetValueOrDefault("GlobalZ", r.GetValueOrDefault("Z", "0")))})");
+        var frames = (tables.GetValueOrDefault("CONNECTIVITY - FRAME") ?? []).Select(r => string.Join("-", new[] { at[r["JointI"]], at[r["JointJ"]] }.Order())).ToHashSet();
+        var areas = (tables.GetValueOrDefault("CONNECTIVITY - AREA") ?? []).Select(r => string.Join("-", r.Where(kv => Regex.IsMatch(kv.Key, @"^Joint\d+$")).Select(kv => at[kv.Value]).Order())).ToHashSet();
+        var restrained = (tables.GetValueOrDefault("JOINT RESTRAINT ASSIGNMENTS") ?? []).Select(r => at[r["Joint"]] + (r.GetValueOrDefault("R1") == "Yes" ? "F" : "P")).ToHashSet();
+        return (at.Values.ToHashSet(), frames, areas, restrained);
+    }
+
+    static (HashSet<string> Joints, HashSet<string> Frames, HashSet<string> Areas, HashSet<string> Restrained) RoundTrip(StructuralModel m, string what)
+    {
+        var text = S2kWriter.Write(m, "t.s2k").Text;
+        var first = Geometry(text);
+        var back = S2kReader.Read(text, "t").Model;
+        var again = Geometry(S2kWriter.Write(back, "u.s2k").Text);
+        Check(first.Joints.SetEquals(again.Joints), $"{what}: the joints come back ({first.Joints.Count} vs {again.Joints.Count}: {string.Join(" ", first.Joints.Except(again.Joints).Take(5))} | {string.Join(" ", again.Joints.Except(first.Joints).Take(5))})");
+        Check(first.Frames.SetEquals(again.Frames), $"{what}: the frames come back ({first.Frames.Count} vs {again.Frames.Count})");
+        Check(first.Areas.SetEquals(again.Areas), $"{what}: the shells come back ({first.Areas.Count} vs {again.Areas.Count})");
+        Check(first.Restrained.SetEquals(again.Restrained), $"{what}: the restraints come back ({first.Restrained.Count} vs {again.Restrained.Count})");
+        return first;
+    }
+
+    public static IEnumerable<(string Name, Action Body)> All()
+    {
+        yield return ("sap2000 templates: every type of every template builds a model that goes out as .s2k and comes back the same", () =>
+        {
+            foreach (var (kind, types) in SapTemplates.Types)
+                foreach (var type in types)
+                {
+                    var link = new OfflineEtabs(ModelEdit.New("x"));
+                    New(link, kind, new { type });
+                    var m = link.Model;
+                    Check(m.Target == "sap2000", $"{type}: the model is for SAP2000");
+                    var g = RoundTrip(m, type);
+                    Check(g.Joints.Count >= 3 && g.Frames.Count + g.Areas.Count > 0 && g.Restrained.Count > 0, $"{type}: it made joints, members and supports ({g.Joints.Count}, {g.Frames.Count}, {g.Areas.Count}, {g.Restrained.Count})");
+                }
+        });
+
+        yield return ("sap2000 templates: 2D Frames, 3D Frames, Wall and Flat Slab make SAP2000's counts", () =>
+        {
+            var link = new OfflineEtabs(ModelEdit.New("x"));
+            var g = Geometry(S2kWriter.Write(Model(link, "sap_2d_frames", new { type = "Portal", values = new { stories = 3, bays = 2, story_height = 3.0, bay_width = 6.0 } }), "a.s2k").Text);
+            Check(g.Joints.Count == 12 && g.Frames.Count == 9 + 6 && g.Restrained.Count == 3 && g.Restrained.All(r => r.EndsWith('F')), $"portal 3x2: 12 joints, 15 frames, 3 fixed ({g.Joints.Count}, {g.Frames.Count}, {g.Restrained.Count})");
+            Check(g.Joints.Contains("(12,0,9)"), "the top right corner at (12, 0, 9)");
+            g = Geometry(S2kWriter.Write(Model(link, "sap_2d_frames", new { type = "Braced (Eccentric)", values = new { stories = 1, bays = 1, story_height = 3.0, bay_width = 6.0, gap_width = 1.0 } }), "a.s2k").Text);
+            Check(g.Frames.Contains("(0,0,0)-(2.5,0,3)") && g.Frames.Contains("(3.5,0,3)-(6,0,0)") && g.Frames.Contains("(2.5,0,3)-(3.5,0,3)"), "eccentric braces meet the beam either side of a 1 m link");
+
+            g = Geometry(S2kWriter.Write(Model(link, "sap_3d_frames", new { type = "Open Frame Building", values = new { stories = 2, bays_x = 2, bays_y = 1, story_height = 3.0, bay_width_x = 5.0, bay_width_y = 4.0 } }), "a.s2k").Text);
+            Check(g.Frames.Count == 2 * 6 + 2 * 7 && g.Restrained.Count == 6, $"open frame 2x1, 2 stories: 12 columns and 14 beams, 6 supports ({g.Frames.Count}, {g.Restrained.Count})");
+            g = Geometry(S2kWriter.Write(Model(link, "sap_3d_frames", new { type = "Perimeter Frame Building", values = new { stories = 1, bays_x = 3, bays_y = 3 } }), "a.s2k").Text);
+            Check(g.Frames.Count == 12 + 12 && g.Restrained.Count == 12, $"perimeter 3x3: 12 columns and 12 beams on the edges ({g.Frames.Count})");
+            g = Geometry(S2kWriter.Write(Model(link, "sap_3d_frames", new { type = "Flat Plate Building", values = new { stories = 1, bays_x = 2, bays_y = 2, divisions_x = 3, divisions_y = 2 } }), "a.s2k").Text);
+            Check(g.Areas.Count == 6 * 4 && g.Frames.Count == 9, $"flat plate 2x2 bays of 3x2 shells: 24 shells and 9 columns ({g.Areas.Count}, {g.Frames.Count})");
+            g = Geometry(S2kWriter.Write(Model(link, "sap_3d_frames", new { type = "Beam-Slab Building", values = new { stories = 1, bays_x = 1, bays_y = 1, divisions_x = 2, divisions_y = 2 } }), "a.s2k").Text);
+            Check(g.Areas.Count == 4 && g.Frames.Count == 4 + 8, $"beam-slab: 4 shells, 4 columns and 8 beam pieces meshed with the slab ({g.Areas.Count}, {g.Frames.Count})");
+
+            var wall = Model(link, "sap_wall", new { values = new { divisions_x = 3, divisions_z = 2, width_x = 2.0, width_z = 1.5 } });
+            Check(wall.Areas.Count == 6 && wall.Areas.All(a => a.Kind == AreaKind.Wall), "a 3x2 wall: 6 wall shells");
+            g = Geometry(S2kWriter.Write(wall, "a.s2k").Text);
+            Check(g.Joints.Contains("(6,0,3)") && g.Restrained.Count == 4, "the wall reaches (6, 0, 3) and its 4 base joints are fixed");
+
+            var slab = Model(link, "sap_flat_slab", new { values = new { divisions_x = 2, divisions_y = 1, width_x = 6.0, width_y = 5.0, middle_strip_x = 3.0, middle_strip_y = 2.0 } });
+            Check(slab.Areas.Count == 6 * 3 && slab.PointAssigns.Count(p => p.Restraint == "UX UY UZ") == 6, $"flat slab 2x1 spans with strips: 18 shells, 6 pinned column joints ({slab.Areas.Count})");
+            g = Geometry(S2kWriter.Write(slab, "a.s2k").Text);
+            Check(g.Joints.Contains("(1.5,1.5,0)") && g.Joints.Contains("(4.5,3.5,0)"), "the strips' edges are at 1.5 and 4.5 m, 1.5 and 3.5 m");
+        });
+
+        yield return ("sap2000 templates: shells, trusses, stairs and storage have SAP2000's shapes", () =>
+        {
+            var link = new OfflineEtabs(ModelEdit.New("x"));
+            var dome = Geometry(S2kWriter.Write(Model(link, "sap_shells", new { type = "Spherical Dome", values = new { radius = 10.0, roll_down_angle = 90.0, divisions_angular = 8, divisions_z = 4 } }), "a.s2k").Text);
+            Check(dome.Joints.Contains("(0,0,10)") && dome.Joints.Contains("(10,0,0)") && dome.Restrained.Count == 8, "a hemisphere: crown at 10 m, edge ring of 8 pinned joints at z 0");
+            Check(dome.Areas.Count == 32, $"8 x 4 shells, triangles at the crown ({dome.Areas.Count})");
+            var cyl = Geometry(S2kWriter.Write(Model(link, "sap_shells", new { type = "Cylinder", values = new { height = 6.0, radius = 3.0, divisions_z = 3, divisions_angular = 12 } }), "a.s2k").Text);
+            Check(cyl.Areas.Count == 36 && cyl.Joints.Count == 48 && cyl.Joints.Contains("(-3,0,6)"), $"cylinder 12 x 3: 36 shells, 48 joints ({cyl.Areas.Count}, {cyl.Joints.Count})");
+            var hp = Geometry(S2kWriter.Write(Model(link, "sap_shells", new { type = "Hyperbolic Paraboloid", values = new { span_x = 8.0, span_y = 8.0, h1 = 3.0, h2 = 5.0, divisions_x = 4, divisions_y = 4 } }), "a.s2k").Text);
+            Check(hp.Joints.Contains("(0,0,3)") && hp.Joints.Contains("(8,0,5)") && hp.Joints.Contains("(8,8,3)") && hp.Joints.Contains("(4,4,4)") && hp.Frames.Count == 4, "hypar: H1 and H2 at opposite corners, 4 at the middle, 4 columns");
+            var barrel = Model(link, "sap_shells", new { type = "Multi-Bay Cylindrical Shell", values = new { length = 10.0, radius = 5.0, roll_down_angle = 30.0, divisions_axial = 5, divisions_angular = 4, bays_y = 2 } });
+            Check(barrel.Areas.Count == 40, "two barrels of 5 x 4 shells");
+
+            var sloped = Geometry(S2kWriter.Write(Model(link, "sap_2d_trusses", new { type = "Sloped Truss", values = new { divisions = 4, division_length = 3.0, height = 2.0 } }), "a.s2k").Text);
+            Check(sloped.Joints.Contains("(6,0,2)") && sloped.Joints.Contains("(3,0,1)") && sloped.Restrained.SetEquals(["(0,0,0)P", "(12,0,0)P"]), "a gable truss: ridge 2 m high at mid span, pinned at its ends");
+            var pratt = Geometry(S2kWriter.Write(Model(link, "sap_2d_trusses", new { type = "Pratt Truss", values = new { l1 = 8.0, n1 = 4, l2 = 6.0, n2 = 3, h1 = 1.0, h2 = 3.0, h3 = 2.0 } }), "a.s2k").Text);
+            Check(pratt.Joints.Contains("(0,0,1)") && pratt.Joints.Contains("(8,0,3)") && pratt.Joints.Contains("(14,0,2)"), "pratt: H1, H2 and H3 at the left end, between the spans and the right end");
+            var roof = Model(link, "sap_3d_trusses", new { type = "Roof Truss", values = new { bays_x = 1, bays_y = 1, span_x = 8.0, span_y = 8.0, divisions_x = 2, divisions_y = 2, height = 1.0 } });
+            Check(roof.LineAssigns.Count == 12 + 4 + 16 && roof.PointAssigns.Count == 4, $"a 2x2 space truss: 12 top chords, 4 bottom chords, 16 diagonals, 4 supports ({roof.LineAssigns.Count})");
+            var tower = Geometry(S2kWriter.Write(Model(link, "sap_3d_trusses", new { type = "Transmission Tower 2", rows = new[] { new[] { 0.0, 6 }, new[] { 10.0, 2 } } }), "a.s2k").Text);
+            Check(tower.Joints.Contains("(0,-1,10)") && tower.Frames.Contains("(-3,-3,0)-(0,-1,10)") && tower.Restrained.Count == 4, "K bracing meets the middle of the ring above; 4 legs pinned");
+
+            var stairs = Model(link, "sap_staircases", new { type = "Staircase 2", values = new { stories = 1, story_height = 3.0, stair_length = 3.0, left_width = 1.0, right_width = 1.0, opening = 0.0, width_1 = 1.0, width_2 = 1.0, max_mesh = 1.0 } });
+            var sg = Geometry(S2kWriter.Write(stairs, "a.s2k").Text);
+            Check(sg.Joints.Contains("(3,-1,1.5)") && sg.Joints.Contains("(4,1,1.5)") && sg.Joints.Contains("(-1,1,3)"), "two flights to a half landing at 1.5 m and back to the floor at 3 m");
+            Check(stairs.Areas.Any(a => a.Kind == AreaKind.Ramp), "the flights are sloped shells");
+            var spiral = Geometry(S2kWriter.Write(Model(link, "sap_staircases", new { type = "Spiral Staircase", values = new { t1 = 0.0, t2 = 360.0, inner_radius = 0.5, outer_radius = 2.0, total_height = 4.0, divisions_angular = 8, divisions_radial = 1 } }), "a.s2k").Text);
+            Check(spiral.Joints.Contains("(2,0,4)") && spiral.Joints.Contains("(2,0,0)") && spiral.Areas.Count == 8, "a full turn rising 4 m");
+
+            var silo = Model(link, "sap_storage", new { type = "Circular Silo", values = new { divisions_angular = 8, max_spacing_z = 5.0 }, rows = new[] { new[] { 0.0, 2 }, new[] { 5.0, 8 }, new[] { 20.0, 8 } } });
+            var si = Geometry(S2kWriter.Write(silo, "a.s2k").Text);
+            Check(si.Joints.Contains("(4,0,20)") && si.Joints.Contains("(1,0,0)") && si.Areas.Count == 8 * (2 + 3), $"silo: hopper from 2 to 8 m, 15 m wall meshed at 5 m ({si.Areas.Count})");
+            Check(silo.Stories.Select(s => s.Name).SequenceEqual(["Z1", "Z2", "Z3"]), "the levels are the rows' elevations, Z1 to Z3");
+        });
+
+        yield return ("sap2000 templates: wrong numbers and unknown sections are refused", () =>
+        {
+            var link = new OfflineEtabs(ModelEdit.New("x"));
+            foreach (var (kind, sap) in new (string, object)[]
+            {
+                ("sap_2d_frames", new { values = new { bays = 0 } }),
+                ("sap_2d_frames", new { values = new { bays = 1.5 } }),
+                ("sap_wall", new { values = new { width_x = -1.0 } }),
+                ("sap_shells", new { type = "Spherical Dome", values = new { roll_down_angle = 200.0 } }),
+                ("sap_shells", new { type = "Pyramid" }),
+                ("sap_3d_frames", new { sections = new { columns = "NoSuch" } }),
+                ("sap_storage", new { rows = new[] { new[] { 0.0, 4 }, new[] { 0.0, 6 } } }),
+            })
+            {
+                try { New(link, kind, sap); }
+                catch (ToolInputException) { continue; }
+                throw new Exception($"{kind} {JsonSerializer.Serialize(sap)} was not refused");
+            }
+            Check(link.Model.Title == "x", "the model is untouched after a refused template");
+        });
+    }
+
+    static StructuralModel Model(OfflineEtabs link, string kind, object sap) { New(link, kind, sap); return link.Model; }
+}
