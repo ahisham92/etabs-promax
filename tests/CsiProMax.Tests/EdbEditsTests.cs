@@ -760,6 +760,47 @@ static class EdbEditsTests
             Refused(() => new EdbEdits(again).AddColumn(24000, 0, 0, 6000, "COL400"), "more or less than one story", "a column over two stories");
         });
 
+        yield return ("EDB edits (series 3): a wall panel and an opening added by coordinates", () =>
+        {
+            var m = Open(Model());
+            var joints = List(m, 4, 0);
+            joints[6] = Joint("7", 1, 3, 0, 0, 0, [(2, 8)], true);
+            joints.Add(Joint("8", 2, 3, 6000, 0, 0, [(2, 9)], true));
+            joints.Add(Joint("9", 3, 2, 12000, 0, 3000, [(2, 3)], false));
+            var slab = List(m, 4, 2)[0];
+            var inner = new Value { Kind = Kind.GuidRecord, Class = "19f8b16d-8238-4c68-9c16-2ab5e4ecb4e3", Format = 1, Items = Fields(Layouts.Of("G_19f8b16d_8238_4c68_9c16_2ab5e4ecb4e3", 1, Version)!) };
+            inner.Items![3].Number = 5;
+            var outer = new Value { Kind = Kind.GuidRecord, Class = "45fd7830-79d6-4613-8ba5-bbc84ba41b9b", Format = 1, Items = Fields(Layouts.Of("G_45fd7830_79d6_4613_8ba5_bbc84ba41b9b", 1, Version)!) };
+            outer.Items![3] = inner;
+            var at = slab.Items!.IndexOf(slab.Field("SlabDesign")!);
+            slab.Items[at] = new Value { Kind = Kind.GuidRecord, Name = "SlabDesign", Class = outer.Class, Format = 1, Items = outer.Items };
+            slab.Items[64].Items = Ints(Kind.Byte, 0);
+            slab.Items[20] = new Value { Kind = Kind.Table, Rows = 3, Columns = 3, Items = Doubles(1, 0, 0, 0, 1, 0, 0, 0, 1) };
+            var back = Open(m.Write());
+
+            var edits = new EdbEdits(back);
+            var wall = edits.AddWall(["7", "8", "2", "1"], "Wall1");
+            var opening = edits.AddOpening([(2000, 2000), (4000, 2000), (4000, 4000), (2000, 4000)], 3000);
+            var again = Open(back.Write());
+            var shells = List(again, 4, 2);
+            var w = shells[1].Items!;
+            Check(wall == "2" && w[1].Text == "2" && w[11].Number == 1 && w[12].Number == 1 && w[3].Number == 2 && w[27].Number == 2 && w[29].Number == 2, "wall 2, a wall on Story1 in Wall1");
+            Check(Numbers(w[6]) == "7 8 2 1" && w[22].Double == 18000000 && w[23].Double == 18000 && w[24].Double == 3000 && w[25].Double == 0 && w[26].Double == 67500000000000, "its joints, 6 x 3 m, centred at (3, 0) m");
+            Check(Numbers(w[20]) == "1 0 0 0 0 -1 0 1 0" && w[7].Items![1].Items![6].Items![1].Double == 3000, "axis 1 along X, 2 up; the second edge going up");
+            Check(w[68].Class is null && w[79].Items is null && w[178].Items![3].Items![3].Number == 1 && w[178].Items![3].Items![5].Double == 25.4, "no modifiers or loads, the slab design defaults");
+            var wallBay = List(again, 3, 6)[0].Items!;
+            Check(wallBay[1].Text == "W1" && Numbers(wallBay[5]) == "1 2 2 1" && Numbers(wallBay[6]) == "1 1 0 0", "bay W1 over plan points 1 and 2");
+            var j = List(again, 4, 0);
+            Check(Connected(j[6]) == ("2 3", "8 2") && j[6].Items![20].Items![2].Number == 1, "base joint 7 lists the wall");
+            var o = shells[2].Items!;
+            Check(opening == "3" && o[17].Number == 1 && o[12].Number == 4 && o[27].Number == 0 && o[178].Class == RecordReader.NothingObject && o[64].Items![0].Number == 1, "opening 3 with no property and no slab design");
+            Check(Math.Abs(o[22].Double - 4000000) < 1e-6 && j.Count == 13 && j[12].Items![0].Text == "13" && Connected(j[12]) == ("3", "3"), "2 x 2 m, four new joints 10 to 13 listing area 3");
+            var points = List(again, 3, 0);
+            Check(points.Count == 10 && points[6].Items![1].Text == "7" && points[6].Field("Selected")!.Number == 1 && List(again, 3, 8)[0].Items![1].Text == "A1", "plan points 7 to 10 and bay A1");
+            Refused(() => new EdbEdits(again).AddWall(["7", "8", "1", "2"], "Wall1"), "base, base, top, top", "corners in another order");
+            Refused(() => new EdbEdits(again).AddOpening([(2000, 2000), (4000, 2000), (4000, 4000), (2000, 4000)], 3000), "which is there already", "an opening on plan points used already");
+        });
+
         yield return ("EDB edits: a load pattern brings its linear static case, and a line load is added from a file that has one", () =>
         {
             var m = Open(Model());

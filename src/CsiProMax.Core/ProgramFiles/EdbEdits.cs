@@ -459,6 +459,194 @@ public sealed class EdbEdits
         return name;
     }
 
+    /// <summary>Adds a straight wall panel over four joints, two on one level and the two above them on the next level,
+    /// in the order base, base, top, top, with a wall property by name, as ETABS 23.2 did for a wall added by coordinates
+    /// (119 of series 3: wall 2 on grid A from (0, 0) to (0, 6) m, z = 0 to 3 m, WALL200, bay W1). Copied from a floor of
+    /// the model, since the series had no wall before: a wall bay (left selected) over the two plan points, the shell
+    /// after the last with its edges, its area, perimeter, centroid in plan, polar moment and the area each corner carries
+    /// worked in the wall's own plane, its local axes (1 along the wall, 2 up), each joint's connected objects, and the
+    /// values the program gave a new wall: no slab mesh, no modifiers or loads, and its slab design record's defaults.</summary>
+    /// <returns>The area's name.</returns>
+    public string AddWall(IReadOnlyList<string> jointNames, string property, string? name = null)
+    {
+        if (jointNames.Count != 4) throw Refused($"a wall of {jointNames.Count} joints; the series added one of four");
+        var joints = List(ObjectsSection, JointList, "joints");
+        var shells = List(ObjectsSection, ShellList, "areas");
+        var corners = jointNames.Select(n => Find(joints, JName, n, "joint", "Joint", 8)).ToList();
+        if (corners.Distinct().Count() != 4) throw Refused("a wall with a joint twice");
+        var c = corners.Select(j => (Point: j.Items![JNumber].Number, Story: j.Items[JStory].Number, X: j.Items[JX].Double, Y: j.Items[JY].Double, Z: j.Items[JZ].Double)).ToArray();
+        if (c[0].Point != c[3].Point || c[1].Point != c[2].Point || c[0].Point == c[1].Point || c[0].Story != c[1].Story || c[2].Story != c[3].Story
+            || c[2].Story != c[0].Story - 1 || c[0].Z != c[1].Z || c[2].Z != c[3].Z)
+            throw Refused("a wall whose joints are not base, base, top, top over two plan points from one level to the next");
+        var length = Math.Sqrt((c[1].X - c[0].X) * (c[1].X - c[0].X) + (c[1].Y - c[0].Y) * (c[1].Y - c[0].Y));
+        double cx = (c[1].X - c[0].X) / length, cy = (c[1].Y - c[0].Y) / length;
+        var propertyIndex = ShellPropertyIndex(property);
+        name ??= FirstFreeNumber(shells, SName);
+        Unique(shells, SName, name, "area");
+        var template = shells.LastOrDefault(s => Is(s, "Shell", 30) && s.Items![SKind].Number == FloorKind && s.Items[SNumPoints].Number == 4)
+            ?? throw NoTemplate("a four-joint floor");
+        var bays = Model.Section(BaysSection).Items![WallBayList];
+        bays.Items ??= [];
+        if (bays.Items.Any(b => Is(b, "AreaBay", 1) && b.Items![5].Items!.Select(v => v.Number).ToHashSet().SetEquals([c[0].Point, c[1].Point])))
+            throw Refused("a wall over a wall bay that exists already");
+
+        var bay = Blank("AreaBay", 1);
+        var b = bay.Items!;
+        SetText(b[0], Guid.NewGuid().ToString("D"));
+        SetText(b[1], NextLabel(bays.Items, "W"));
+        b[2].Number = 1;
+        bay.Field("Selected")!.Number = 1;
+        bay.Field("NumPoints")!.Number = 4;
+        b[5].Items = new[] { c[0].Point, c[1].Point, c[1].Point, c[0].Point }.Select(n => new Value { Kind = Kind.Int32, Number = n }).ToList();
+        b[6].Items = new long[] { 1, 1, 0, 0 }.Select(n => new Value { Kind = Kind.Int32, Number = n }).ToList();
+        bay.Field("PanelPointI")!.Number = c[0].Point;
+        bay.Field("PanelPointJ")!.Number = c[1].Point;
+        bays.Items.Add(bay);
+
+        var shell = Fresh(template);
+        var f = shell.Items!;
+        SetText(f[SName], name);
+        f[SBay].Number = bays.Items.Count;
+        f[SStory].Number = c[2].Story;
+        f[SKind].Number = WallKind;
+        f[SBayList].Number = WallBayKind;
+        f[SNewAreaFlag].Number = 7;
+        SetInts(f[SJoints], corners.Select(j => (long)(joints.IndexOf(j) + 1)).ToArray());
+        var edges = f[SCurves].Items ?? throw NoTemplate("the edges of a floor");
+        for (var e = 0; e < 4; e++) StraightCurve(edges[e], c[e].X, c[e].Y, c[e].Z, c[(e + 1) % 4].X, c[(e + 1) % 4].Y, c[(e + 1) % 4].Z);
+        // The wall in its own plane: along it from the first joint, and up.
+        var plane = c.Select(p => (X: (p.X - c[0].X) * cx + (p.Y - c[0].Y) * cy, Y: p.Z - c[0].Z)).ToArray();
+        var shape = Polygon(plane);
+        var tributary = Tributary(plane);
+        for (var e = 0; e < 4; e++) SetDouble(f[STributary].Items![e], tributary[e]);
+        SetDouble(f[SArea], shape.Area);
+        SetDouble(f[SPerimeter], shape.Perimeter);
+        SetDouble(f[SCentreX], (c[0].X + c[1].X) / 2);
+        SetDouble(f[SCentreY], (c[0].Y + c[1].Y) / 2);
+        SetDouble(f[SPolar], shape.Polar);
+        // Local axes as a 3 x 3 table whose columns are axes 1, 2, 3: 1 along the wall, 2 up, 3 = 1 x 2.
+        if (f[SAxes].Kind != Kind.Table || f[SAxes].Items?.Count != 9) throw NoTemplate("an area's local axes");
+        double[] axes = [cx, 0, cy * 1 - 0 * 0, cy, 0, 0 * 0 - cx * 1, 0, 1, 0];
+        for (var k = 0; k < 9; k++) SetDouble(f[SAxes].Items![k], axes[k]);
+        f[SProperty].Number = propertyIndex;
+        f[SProperty2].Number = propertyIndex;
+        f[SFloorMesh].Number = 0;
+        f[66].Number = 0; f[67].Number = 0;
+        var modifiers = shell.Field("Modifiers")!;
+        f[f.IndexOf(modifiers)] = new Value { Kind = modifiers.Kind, Name = modifiers.Name };
+        foreach (var k in new[] { SUniformLoads, SNonUniformLoads, STemperatureLoads }) f[k].Items = null;
+        var design = shell.Field("SlabDesign")?.Items?.ElementAtOrDefault(3)?.Items;
+        if (design is not { Count: > 8 }) throw NoTemplate("an area's slab design record");
+        design[2].Number = 0; design[3].Number = 1;
+        for (var k = 5; k <= 8; k++) SetDouble(design[k], 25.4);
+        shells.Add(shell);
+        foreach (var j in corners)
+        {
+            Connect(j, AreaObject, shells.Count);
+            // Field 20's flags 2 to 9: 1 on a joint with a wall or a frame above the base (the base joints of 119 turned
+            // to 1 with the wall).
+            if (j.Items![20].Items is { Count: 10 } flags) for (var k = 2; k < 10; k++) flags[k].Number = 1;
+        }
+        // The program dropped every story diaphragm's joint list when the wall came (119), to fill them on the next save.
+        foreach (var d in Model.Section(1).All("StoryDiaphragm")) if (d.Items is { Count: > 2 }) d.Items[2].Items = null;
+        Changed();
+        return name;
+    }
+
+    /// <summary>Adds an opening (a null area) over four new plan points on one level, counter-clockwise, as ETABS 23.2 did
+    /// for an area added by coordinates with no property and then made an opening (120 of series 3: area 3 from (2, 2) to
+    /// (4, 4) m at z = 6.5 m, bay A1): four plan points and joints named by the lowest free numbers (left selected), an
+    /// opening bay, and the shell copied from a floor with no property, the opening flag, no slab design record, no
+    /// modifiers or loads, its edges, area, perimeter, centroid, polar moment and the area each corner carries.</summary>
+    /// <returns>The area's name.</returns>
+    public string AddOpening(IReadOnlyList<(double X, double Y)> corners, double z, string? name = null)
+    {
+        if (corners.Count != 4) throw Refused($"an opening of {corners.Count} corners; the series added one of four");
+        var shape = Polygon(corners);
+        if (shape.Area <= 0) throw Refused("an opening whose corners are not counter-clockwise");
+        var joints = List(ObjectsSection, JointList, "joints");
+        var shells = List(ObjectsSection, ShellList, "areas");
+        var points = List(BaysSection, PointNameList, "plan points");
+        var story = StoryAt(Stories(), z);
+        foreach (var (x, y) in corners)
+            if (PointAt(points, x, y) is { } existing) throw Refused($"an opening corner at plan point {existing.Field("Name")!.Text}, which is there already; the series added one at new plan points");
+        name ??= FirstFreeNumber(shells, SName);
+        Unique(shells, SName, name, "area");
+        var template = shells.LastOrDefault(s => Is(s, "Shell", 30) && s.Items![SKind].Number == FloorKind && s.Items[SNumPoints].Number == 4 && s.Items[SOpening].Number == 0)
+            ?? throw NoTemplate("a four-joint floor");
+        var jointTemplate = joints.LastOrDefault(j => Is(j, "Joint", 8) && j.Items![JStory].Number == story && j.Items[JRestraint].Class is null && j.Items[JForces].Items is null
+            && j.Items[JConnected].Number == 1 && Connections(j).Types.Items?.Count == 1) ?? throw NoTemplate($"a joint with one object connected at z = {N(z)}");
+
+        var planPoints = new List<long>();
+        var corner = new List<Value>();
+        foreach (var (x, y) in corners)
+        {
+            var point = AppendPoint(points, x, y, FirstFreeNumber(points, 1));
+            points[point - 1].Field("Selected")!.Number = 1;
+            planPoints.Add(point);
+            var joint = Fresh(jointTemplate);
+            var f = joint.Items!;
+            SetText(f[JName], FirstFreeNumber(joints, JName));
+            f[JNumber].Number = point;
+            foreach (var (i, v) in new[] { (JX, x), (JY, y), (JZ, z), (JX2, x), (JY2, y), (JZ2, z) }) SetDouble(f[i], v);
+            var (types, numbers) = Connections(joint);
+            types.Items![0].Number = AreaObject;
+            numbers.Items![0].Number = shells.Count + 1;
+            joints.Add(joint);
+            corner.Add(joint);
+        }
+
+        var bays = Model.Section(BaysSection).Items![OpeningBayList];
+        bays.Items ??= [];
+        var bay = Blank("AreaBay", 1);
+        var b = bay.Items!;
+        SetText(b[0], Guid.NewGuid().ToString("D"));
+        SetText(b[1], NextLabel(bays.Items, "A"));
+        b[2].Number = 1;
+        bay.Field("Selected")!.Number = 1;
+        bay.Field("NumPoints")!.Number = 4;
+        b[5].Items = planPoints.Select(n => new Value { Kind = Kind.Int32, Number = n }).ToList();
+        b[6].Items = planPoints.Select(_ => new Value { Kind = Kind.Int32, Number = 0 }).ToList();
+        bays.Items.Add(bay);
+
+        var shell = Fresh(template);
+        var g = shell.Items!;
+        SetText(g[SName], name);
+        g[SBay].Number = bays.Items.Count;
+        g[SStory].Number = story;
+        g[SBayList].Number = OpeningBayKind;
+        g[SNewAreaFlag].Number = 7;
+        g[SOpening].Number = 1;
+        SetInts(g[SJoints], corner.Select(j => (long)(joints.IndexOf(j) + 1)).ToArray());
+        var edges = g[SCurves].Items ?? throw NoTemplate("the edges of a floor");
+        for (var e = 0; e < 4; e++) StraightCurve(edges[e], corners[e].X, corners[e].Y, z, corners[(e + 1) % 4].X, corners[(e + 1) % 4].Y, z);
+        var tributary = Tributary(corners);
+        for (var e = 0; e < 4; e++) SetDouble(g[STributary].Items![e], tributary[e]);
+        SetDouble(g[SArea], shape.Area);
+        SetDouble(g[SPerimeter], shape.Perimeter);
+        SetDouble(g[SCentreX], shape.X);
+        SetDouble(g[SCentreY], shape.Y);
+        SetDouble(g[SPolar], shape.Polar);
+        g[SProperty].Number = 0;
+        g[SProperty2].Number = 0;
+        g[SFloorMesh].Number = 0;
+        if (g[64].Items is not { Count: > 0 } opening) throw NoTemplate("an area's field 64");
+        opening[0].Number = 1;
+        g[66].Number = 0; g[67].Number = 0;
+        var modifiers = shell.Field("Modifiers")!;
+        g[g.IndexOf(modifiers)] = new Value { Kind = modifiers.Kind, Name = modifiers.Name };
+        foreach (var k in new[] { SUniformLoads, SNonUniformLoads, STemperatureLoads }) g[k].Items = null;
+        var design = shell.Field("SlabDesign")!;
+        g[g.IndexOf(design)] = new Value { Kind = design.Kind, Name = design.Name, Class = RecordReader.NothingObject };
+        shells.Add(shell);
+        Changed();
+        return name;
+    }
+
+    const int OpeningBayList = 8, OpeningBayKind = 4, SOpening = 17;
+
+    const int WallBayList = 6, WallKind = 1, WallBayKind = 1, SBayList = 12, SNewAreaFlag = 13, SAxes = 20;
+
     /// <summary>Area, perimeter, centroid and polar moment about the centroid of a polygon, as the program keeps them
     /// for a floor (checked on the series and on real models to 1e-9).</summary>
     public static (double Area, double Perimeter, double X, double Y, double Polar) Polygon(IReadOnlyList<(double X, double Y)> p)
