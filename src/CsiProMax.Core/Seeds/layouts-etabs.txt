@@ -45,7 +45,148 @@ DimensionData@1: s:Guid d*7 i*12 b i i
 Tower@1: s:Guid s:Name b i:Colour b L(b) i i L(o) i L(o)
 Story@2: s:Guid s:Name i d:Height d:Elevation b i i L(i) L(i) L(d)*11 L(o) x10
 
-# Sections 5 to 7: constraints, loads, cases, combinations, functions, groups
+# Section 2: materials, rebar, frame sections, section designer and pier sections, tendons, shells, links, springs, panel zones; sections 5 to 7: constraints, loads, cases, combinations, functions, hinges, groups
+Section@2: L(o):Materials L(o):Rebars L(o):FrameSections L(o):Unknown1 L(o):SDSections L(o):PierSections L(o):Unknown4 L(o):Tendons L(o):Shells L(o):Links L(o):PointSprings L(o):Unknown8 L(o):AreaSprings L(o):PanelZones T(L(o):Unknown5 L(o):Unknown6 L(o):Unknown7)
+MaterialProperty@3: b s:Name s:Guid b i:Color i:Type s:Grade i:SymType b b d:MassPerVolume d:WeightPerVolume i L(o):Temperatures o:Steel o:Concrete o:Aluminum o:ColdFormed o:Rebar o:Tendon o:Masonry o:Other L(o):SSCurves o:SSCurve2 o:Damping o:HeatTransfer o:Standards b b
+MaterialTemperature@4: d:Temperature L(d):E L(d):G L(d):U L(d):A
+MaterialPropertySteel@4: d:Fy d:Fu d:Fye d:Fue i i o:Hysteresis d d d d o:Acceptance g g g g
+MaterialPropertyHysteresisParameters@4: d*5 o:BRB b d o:Degrading b d d
+BRBHardeningHysteresisParameters@1: d:TensionHardeningFactor d:TensionMaxPlasticDeformationRatio d:TensionAccumulatedPlasticDeformationRatio d:TensionProportion d:CompressionHardeningFactor d:CompressionMaxPlasticDeformationRatio d:CompressionAccumulatedPlasticDeformationRatio d:CompressionProportion
+DegradingHysteresisParameters@1: d:TensionF0 d:TensionF1 d:TensionF2 d:TensionX1 d:TensionX2 d:TensionAccumulation d:CompressionF0 d:CompressionF1 d:CompressionF2 d:CompressionX1 d:CompressionX2 d:CompressionAccumulation
+MaterialAcceptanceCriteria@2: d*6 i
+G_80FE9519_ED62_4773_B828_3496B87E2A4A@1: i i i i s:Guid b i i b g
+G_BE99F9DD_F8C4_469E_A35C_7BA4CCAC4AF7@1: i i i i s:Guid b i i b g*5
+G_32377ABD_78AC_472B_8B8D_EC9ADDC89CFD@1: i i i i s:Guid b i i b g*5
+G_87ED9463_767E_4988_8756_16D5BDC1491D@1: i i i i s:Guid b i i b g*5
+G_0C07D036_83A4_4203_A363_D00523683BC9@1: i i i i s:Guid b i i b g
+G_545DE6FA_A009_4BAA_99C6_2076D955D6EE@1: i i i i s:Guid b i i b g*2
+G_F97AD992_EE92_4809_A7B6_7C4FE93EAAE4@1: i i i i s:Guid b i i b g*5
+G_3FD9E739_FF59_46F6_87B0_730BD77CF748@1: i i i i s:Guid b i i b g*5
+G_ADD6B8AD_8B78_4DFC_A48A_E1ACAD1CF551@1: i i i i s:Guid b i i b g*5
+G_1D58FC6B_0BDF_454A_8B4C_E27EFCE6319C@1: i i i s:Guid b b d*13
+G_A61C0BCC_5FA8_431D_B343_C1804EF1093D@1: i i i s:Guid i b d*9
+G_58DF6AD1_C0E5_4E60_A275_E0B7DE15634E@1: i i i s:Guid b d*7 b
+G_4D759E42_161B_4F14_A97F_52BC426F1929@1: i i i s:Guid b d*10
+G_428F03DE_0777_4334_81A8_8AB4C3037DA7@1: i i i s:Guid i d*17
+G_B1BB09B3_E857_453D_857A_07089768DB42@1: i i i s:Guid b d*6 i*4 b d d
+G_6166742D_6F1D_44FE_8A2A_25EF97D8BB30@1: i i i s:Guid i d*5
+G_0D180C71_E653_4D89_A39B_CDB20117FFFA@1: i i i s:Guid b d*3
+G_0C871567_D0DE_4245_BEB2_04C68250D41C@1: i i i s:Guid b d*10
+G_6F6D9E9E_61A2_498F_A214_69170FCDD41B@1: i i i s:Guid i d*8
+G_3623B1B5_B84B_43AA_BDD0_EEB764AB4B24@1: i i i s:Guid b d*6 i*4 b d d
+G_39FC064F_2101_4EBF_8331_C6B469F0BC82@1: i i i s:Guid d*5
+G_ED6A2725_F65A_4223_A91E_7F400AEFAC3D@1: i i i s:Guid b d*7
+G_DCCEEA51_997C_4CF1_8A05_CD487C619EB7@1: i i i s:Guid b d*10
+G_5279926D_2192_4023_8719_CC8002E16D58@1: i i i s:Guid d*5
+G_B17EB283_E896_4787_BEDF_8E4BA86146AD@1: i i i s:Guid b d*6 i*3 b d d
+G_4F99157A_E82F_4978_A9D3_23DE9285D4E3@1: i i i s:Guid i d*4
+G_994094B0_F24A_4E7E_AA0C_FECF0CE13BAC@1: i i i s:Guid b b d*11
+G_D5190918_4283_4F3B_9D13_D043F248A1F3@1: i i i s:Guid b d*10
+G_1891DB0C_5C57_4401_A07B_4D6927C35BE6@1: i i i s:Guid i b d*9
+G_45FCB300_9C18_4D18_A5E3_DFB60DEC7BFF@1: i i i s:Guid b d*6
+G_1849D76B_28ED_4213_8717_835A107F3462@1: i i i s:Guid b d*10
+G_93DA8A96_465F_4000_877B_3600CF6DA899@1: i i i s:Guid i d*8
+G_FB07C3FD_9C3A_469C_93B3_1F88503CC15C@1: i i i s:Guid b d*6 i*4 b d d
+G_9B124E82_D257_4A52_AD35_7603DF5224FE@1: i i i s:Guid i d*5
+G_6020812F_6E60_47A2_A58A_575EC0137407@1: i i i s:Guid b d*3
+G_08D3C76A_2416_445C_AB86_A0457F4CC691@1: i i i s:Guid b d*10
+G_D588EEB7_F62B_472E_8355_17A58E8E3B1B@1: i i i s:Guid i d*8
+G_F2F4F23A_EF9F_47E4_9E93_C8520B52F7C0@1: i i i s:Guid b d*6 i*4 b d d
+G_4AEAE584_05BD_4AC7_9CFD_4F70D22BADE4@1: i i i s:Guid i d*5
+G_E5FC5AC8_12F7_4596_8CEA_4465ED1B49CB@1: i i i s:Guid b d*4 b
+G_9D2326EC_C20A_4720_BB19_F7F7FF119C29@1: i i i s:Guid b d*5
+G_EFBC1204_6530_4115_B186_AD9130FBACC0@1: i i i s:Guid i d*9
+G_4D37B440_E083_4D5D_88D5_368059E212E1@1: i i i s:Guid b d*4 i*4 b d d
+MaterialPropertyConcrete@11: d:Fc b:IsLightweight d:LightweightFactor i:SSCurveType i:HysType o:Hysteresis d d d o:Acceptance b b o:MC1 b d o:MC2 o:MC3 o:Creep b o:MC4 d d g g g g g g i:TimeDepType o:CEBFIP90 o:CEBFIP2010 o:ACI209 o:EC2 o:AS3600 o:GL2000 o:NZS3101 o:User d d d d b d d d o:AS3600b
+MaterialCurve@1: i b b
+CreepTimeIntegrationControl@1: i i:Steps b b
+S_TimeDependentConcreteCEBFIP90@1: d d d d
+S_TimeDependentConcreteCEBFIP2010@1: d d i i d
+S_TimeDependentConcreteACI209R92@1: d d d d i d d d d
+S_TimeDependentConcreteEurocode22004@1: d d i i d
+S_TimeDependentConcreteAS36002009@2: d i d d d
+S_TimeDependentConcreteGL2000@1: d d i d d
+S_TimeDependentConcreteNZS31012006@2: d d d d d i
+S_TimeDependentConcreteUser@3: o:Stiffness o:Shrinkage i L(o):Creep
+S_TimeDependentConcreteUserStiffness@1: i L(o)
+S_TimeDependentConcreteUserShrinkage@1: d d d i L(o)
+S_TimeDependentConcreteUserCreep@1: d i L(o)
+S_TimeDependentConcreteUserCurvePoint@1: d:Time d:Value
+MaterialPropertyAluminum@3: i s s s d d d d i i o:Hysteresis o:Acceptance
+MaterialPropertyColdFormed@3: d:Fy d:Fu i i o:Hysteresis o:Acceptance
+MaterialPropertyRebar@4: d:Fy d:Fu d:Fye d:Fue i i o:Hysteresis b d d d b b o:Acceptance g g
+MaterialPropertyTendon@5: d:Fy d:Fu i i o:Hysteresis d o:Acceptance b d o:Creep o:MC1 o:MC2 g g d
+MaterialPropertyMasonry@2: d:Fm i i o:Hysteresis d d d o:Acceptance b d d
+MaterialPropertyOther@3: d o:Hysteresis o:Acceptance b d d
+StressStrainCurve@7: b s:Name i L(i) L(d):Strain L(d):Stress d o:Hysteresis d d d d d d i b s s d o:Acceptance b i b b b
+StressStrainCurve@5: b s:Name i L(i) L(d):Strain L(d):Stress d o:Hysteresis d d d d d d i b s s d o:Acceptance b i
+MaterialDamping@1: d:ModalRatio d:ViscousMass d:ViscousStiff d:HystereticMass d:HystereticStiff
+MaterialHeatTransfer@1: d L(d) L(d) d L(d)
+Standards@1: i b b b d
+RebarProperty@1: s:Guid s:Name b d:Area d:Diameter
+FrameSection@19: s:Name s:ImportName s s:Guid s s:FileSection i:ShapeType o:Concrete i:Shape i s:LibraryFile s:Library d:T3 d:T2 d*19 d:Area d d:J d:I33 d:I22 d:I23 d:As2 d:As3 d:S33_1 d:S33_2 d:S22_1 d:S22_2 d:Z33 d:Z22 d:R33 d:R22 d d:IMajor d:IMinor d:PrincipalAngle d d d L(d):Modifiers i i i L(i):AutoSelectList b i i:Color b i b i d d*11 b b b i i L(o):Polygons i L(o):Rebars b b i i i b i b i g i o:CoreBraceBRB o:TimeDependent d d o:CompositeWall
+FrameSection@14: s:Name s:ImportName s s:Guid s s:FileSection i:ShapeType o:Concrete i:Shape i s:LibraryFile s:Library d:T3 d:T2 d:Tf d:Tw d*18 d:Area d d:J d:I33 d:I22 d:I23 d:As2 d:As3 d:S33_1 d:S33_2 d:S22_1 d:S22_2 d:Z33 d:Z22 d:R33 d:R22 d d:IMajor d:IMinor d:PrincipalAngle d d d L(d):Modifiers i i i L(i):AutoSelectList b i i:Color b i b i d d*11 b b b i L(o):Polygons i L(o):Rebars b b i i i b i g i o:CoreBraceBRB o:TimeDependent
+ConcreteProperties@6: b i i i d d d d d d i i d:Cover i:NumBars i i b i i i d:LongBarArea d d:ConfineBarArea d:ConfineSpacing i i d d b b o:Layer1 d b b o:Layer2 d d b b o:Layer3 i L(o):Layers
+S_RebarLayer@2: d d d d d
+S_RebarLayerNew@2: i i i i i i d d d i
+SectionPolygon@1: i d d d i i L(o):Points L(o):Curves i i i b
+SectionPolygonPoint@1: d:X d:Y d:Radius
+CurveData@1: i i i i L(d) L(d) L(d) L(d) L(d) L(d) M(d)
+SectionRebar@2: i d:X d:Y d:Area d:Diameter b i
+G_43A92BE7_84CE_4281_A456_796051A6602B@4: i i s:Guid i g g g g
+G_DA5E29C0_C49C_46B8_A901_9B20E4540F04@2: i i s:Guid i b d*12
+G_21EB3D2B_443B_4A48_B6C1_A5C8AA40ED18@1: i i s:Guid i d*5
+G_CA431345_41E3_453A_9197_9516C7443659@2: i i s:Guid d*9
+G_2F0C058C_D819_4ADF_AD3C_E8F29020FBBD@1: i i s:Guid d*15
+S_CoreBraceBRBx@2: b b b
+S_SectTimeDependentParam@1: i d d d Z(i d d d b b b d d i i i s d d d d d)
+CompositeWallData@2: d d d d d b i i d d d
+G_DA5E29C0_C49C_46B8_A901_9B20E4540F04@1: i i s:Guid i b d*12
+TendonProp@1: s:Name b b s:Guid b i:Color i:Material d:Area
+ShellProperty@10: s:Name s:Guid b i:Type i b i i d:MembraneThickness d:BendingThickness d d i:Color d d L(d):Modifiers b i d d d d d d b b o:Deck d:SlabThickness d*5 i d d d d d b i d d b b i b o:TimeDependent b o:CompositeWall
+ShellProperty@8: s:Name s:Guid b i:Type i b i i d:MembraneThickness d:BendingThickness d d i:Color d d L(d):Modifiers b i d d d d d d b b o:Deck d:SlabThickness d*5 i d d d b i d d b b i b o:TimeDependent b
+DeckInfo@1: s:Name i i b i i d d d d d d d d d d:StudDiameter d:StudHeight d:StudFu d i
+LinkProperty@8: s:Name s:Guid b i d L(d) d d d L(d) L(d) L(d) L(b) L(d) L(d) L(d) L(d) L(b) L(b) L(i) L(d) L(d) L(d) L(d) L(d) L(o b) L(d) L(o b d d) i Z(i b) i b L(d) b d d i i d i L(b) b L(o):Acceptance
+NLLinkAcceptanceCriteria@1: d*6
+AreaSpringProperty@7: s:Name s:Guid b i:Color b i b d:U1 d:U2 d:U3 i i i d d d d d d
+PanelZoneProperty@7: b s:Name i i i d i b i i d d d i b s:Guid g i i d*6 b i d N(d o) N(d o) i
+G_E0A70D20_360D_4391_8756_F84FC0C1076E@2: i i s:Guid i g g g g
+G_702F2BE7_E157_4099_9E09_3EC88D7942C2@1: i i s:Guid d d b i b d d b d d d d d d d d d
+G_ABD88D05_F1AC_46A6_BD9C_A0544B7F2F7F@1: i i s:Guid b d*7
+G_87E9C3F0_CB5B_4C73_9973_933A6C55B9F6@2: i i s:Guid d*6
+G_0BD9375E_3F92_468C_87F5_BD475D10D38C@1: i i s:Guid i d*16
+HingeNonlinearProperty@5: b b i:NPoints i b:IsSymmetric b d d d d d L(L(o)):Curves
+HingeSSCurve@2: L(d):Displacement L(d):Force L(d) L(i) L(d):PositiveAcceptance L(d):NegativeAcceptance L(d) L(d) N(b (i i L(d) L(d))*4 i i d*10 o:BRB b:BRBIsSymmetric d o:Degrading b:DegradingIsSymmetric d:StiffnessWeighting d:LargerSmallerWeighting)
+S_SDSection@5: s:Name b i i i:NumShapes L(o):Shapes d d b i b b i L(d) d d i i i i b*3 d d o:Properties b L(o):InteractionCurves b*9 o:FiberLayout o:FiberHinge L(o):RebarEuro2004 i
+S_SDSectionObject@2: b s:Name h:ShapeType i i:Color i i i L(o):Material L(o):RebarMaterial i i i d:X d:Y b i:ZOrder i i o:Caltrans o:StructSteel o:RebarObject o:Solid o:PieArc o:Ref o:Properties b i b i i:Index b
+S_SDMaterialModel@1: i i:Color i o:Rebar1 d*5 i o:Rebar2 d*3
+S_SDRebar@2: i i:BarSize d:Area d:Diameter d*5 b*7
+S_SDCaltransObject@1: d*8 i b L(d) i i i
+S_SDStructSteelObject@2: d*12
+S_SDRebarObject@3: d d i L(d):X L(d):Y b L(o):Bars1 L(o):Bars2 L(d) L(i) L(i) i:NumBars b*8 o:Rebar
+S_SDSolidObject@6: d:Width d:Depth d*8 i:NumPoints L(d):X L(d):Y L(d) d d d L(d) L(o):PointRebars1 L(o):PointRebars2 L(d) L(i) L(i) i i i o o o o i
+S_SDPiePieArcObject@1: d*3
+S_SDRefObject@1: d d b*6
+S_SDProperties@3: d*34
+S_SDFiberLayout@1: i i d b b L(d) L(d)
+S_SDFiberHinge@1: d*3 b b d d d*4 d i d d d d
+S_SDInteractionCurves@2: d d d d L(d) K(d) K(d) K(d) K(d) K(d)
+S_SDRebarEuro2004@1: L(d):X L(d):Y L(d):Area i:NumBars L(i)
+PierSection@5: s:Guid s:Name i i d i i o:WallDesigner o:SDProperties o:SDFiberHinge o:WallLegs o:WallLegMaterials
+WallDesignerObject@2: d*6 b o:EditedParts i d*4 b b
+WDEditedParts@1: b b o
+ju+i@1: b*9 N(i s s s s) d*4 b*5
+SDProperties@1: d*37
+SDFiberHinge@1: d d
+WallLegArray@4: b b i i
+WallLegMaterialArray@1: d*5 b*8
+MaterialPropertyConcrete@9: d:Fc b:IsLightweight d:LightweightFactor i:SSCurveType i:HysType o:Hysteresis d d d o:Acceptance b b o:MC1 b d o:MC2 o:MC3 o:Creep b o:MC4 d d g g g g g g i:TimeDepType o:CEBFIP90 o:CEBFIP2010 o:ACI209 o:EC2 o:AS3600 o:GL2000 o:NZS3101 o:User d d d d b
+MaterialPropertyTendon@4: d:Fy d:Fu i i o:Hysteresis d o:Acceptance b d o:Creep o:MC1 o:MC2 g g
+FrameSection@13: s:Name s:ImportName s s:Guid s s:FileSection i:ShapeType o:Concrete i:Shape i s:LibraryFile s:Library d:T3 d:T2 d*20 d:Area d d:J d:I33 d:I22 d:I23 d:As2 d:As3 d:S33_1 d:S33_2 d:S22_1 d:S22_2 d:Z33 d:Z22 d:R33 d:R22 d d:IMajor d:IMinor d:PrincipalAngle L(d):Modifiers i i i L(i):AutoSelectList b i i:Color b i b i d d*11 b b b i L(o):Polygons i L(o):Rebars b b i i i b i g i o:CoreBraceBRB o:TimeDependent
+ShellProperty@7: s:Name s:Guid b i:Type i b i i d:MembraneThickness d:BendingThickness d d i:Color d d L(d):Modifiers b i d d d d d d b b o:Deck d:SlabThickness d*6 i d d d b i d d b b b i o:TimeDependent b
+PointSpringProperty@4: s:Name s:Guid b i:Color b b L(o):Links
+PointSpringPropertyLink@1: i i d L(d) i i d d i d d d d i
+AreaSpringProperty@6: s:Name s:Guid b i:Color b i b d:U1 d:U2 d:U3 i i i d d d i i d d d d
 Section@5: L(o) L(o) b
 Constraint@1: s:Guid s:Name i:Type i:Axis L(b) d d d b b b b b b b b
 ConstraintJoint@1: s:Guid b i:Point i:Constraint
@@ -89,11 +230,7 @@ Function@11: s:Guid s:Name b i:FuncType i d*3 i:FreqUnit d:DampRatio i*2 d*51 i 
 Function@10: s:Guid s:Name b i:FuncType i d*3 i:FreqUnit d:DampRatio i*2 d*51 i d i*4 d*15 d*9 b i:SsS1From d d b d:Ss d:S1 d:TL i:SiteClass d:Fa d:Fv d*45 i b i:NPoints L(o) o
 TimeValuePair@2: d:Time d:Value
 THSCALING@3: i i i d*5 b b i d*5 i d*32
-HingeProperty@3: s:Guid s:Name i i o
-HingeNonlinearProperty@5: b b i:NPoints i b:IsSymmetric b d d d d d b i b i o o o o o o o o o o o o d*5 i b b
-HingeSSCurve@2: L(d) L(d) L(d) L(i) L(d) L(d) L(d) L(d) N(b (i i L(d) L(d))*4 i i d*10)
-BRBHardeningHysteresisParameters@1: d:TensionHardeningFactor d:TensionMaxPlasticDeformationRatio d:TensionAccumulatedPlasticDeformationRatio d:TensionProportion d:CompressionHardeningFactor d:CompressionMaxPlasticDeformationRatio d:CompressionAccumulatedPlasticDeformationRatio d:CompressionProportion b:IsSymmetric d
-DegradingHysteresisParameters@1: d:TensionF0 d:TensionF1 d:TensionF2 d:TensionX1 d:TensionX2 d:TensionAccumulation d:CompressionF0 d:CompressionF1 d:CompressionF2 d:CompressionX1 d:CompressionX2 d:CompressionAccumulation b:IsSymmetric d:StiffnessWeighting d:LargerSmallerWeighting
+HingeProperty@3: s:Guid s:Name i i o:Nonlinear o:Interaction1 o:Interaction2 o:Interaction3 o:Interaction4 o:FiberHinge o:ParametricConcrete o:ParametricSteel o:CurveData o:Curve d*5 i b b
 HingeInteractionSurface@1: i i:NCurves i:NPoints b b b M(d) M(d) M(d) d*9 i d
 FiberHinge@1: i d b b
 HingeParametricPM2M3Concrete@2: b d*8 d*4 d d b i d*15 i d*6 d*5 i d*17
@@ -137,7 +274,6 @@ WallSection@2: s:Guid b b L(b) i i i i i L(i) L(i) L(d)*7 L(i) L(d) d M(d) L(d) 
 S_WallPierAcceptance@1: i b L(L(d)) b d d d d V2001(i)
 WallOverwrite@10: s:Name i i:StoryNumber i:PierNumber b i:Colour d*5 i i d d i d d i i i i i d i i d i i i i L(i) L(i) L(d)*12 i L(d)*8 d d d*4 d d d*4 i d d i i d:EdgeSpacing d:ClearCover i d i d d i i i i d d d i i d d d i i L(o:CompositeWallData) i i i d d d d d
 WallOverwrite@5: s:Name i i:StoryNumber i:PierNumber b i:Colour d*5 i i d d i d d i i i i i d i i d i i i i L(i) L(i) L(d)*12 i L(d)*8 d d d*4 d d d*4 i d d i i d:EdgeSpacing d:ClearCover i d i d d i i i i d d d i i
-CompositeWallData@2: d*5 b i i d*3
 ChineseSpecialData@4: s i L(i) b i*2 b*3 d i*6 d i*6 b
 ChineseStoryModifyData@2: i*5 L(i) i*5
 ConcreteSlabPreferences@16: s d*3 i d*3 i*2 d*3 i d*7 i*22 d i*6 d*8 i*3 d*16 i d*36 i d*3 i d*2 i*2 d*2 i*2 b*2 i*2 b*3 d*7 i*3 b i*2 b*2
@@ -198,7 +334,6 @@ ALayer@1: s:Name i:Colour b
 APointObject@1: s:Name b d:X d:Y d:Z i b b b L(b) L(b) i s:Layer o:Extended i
 AExtendedData@1: b*26 i
 ALineObject@1: s:Name b L(i) d:Length b b L(b) L(b) o:Curve i s:Layer o:Extended i i
-CurveData@1: b*12 i L(d) L(d) L(d) L(d) L(d) L(d) M(d)
 AAreabject@1: s:Name b i L(i) b b L(b) L(b) L(b) i s:Layer b i i L(o:CurveData) o:Extended i
 Display@2: i d:X d:Y d:Z b*20 s s b i i b*28
 Snap XYZ@1: d:X d:Y d:Z s:Layer i i
