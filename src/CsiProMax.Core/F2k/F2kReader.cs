@@ -57,7 +57,7 @@ public static class F2kReader
         table.StartsWith("PREFERENCES", StringComparison.Ordinal) || table.StartsWith("OPTIONS", StringComparison.Ordinal) || table.StartsWith("ANALYSIS OPTIONS", StringComparison.Ordinal)
         || table.EndsWith("SUMMARY", StringComparison.Ordinal) || table.StartsWith("MATERIAL LIST", StringComparison.Ordinal)
         || table is "MISCELLANEOUS OPTIONS" or "PROJECT INFORMATION" or "DATABASE TABLE NAMED SET DEFINITIONS" or "DIMENSION LINE OBJECT GEOMETRY" or "ANALYSIS MODELING OPTIONS"
-            or "TENDON DISCRETIZED POINTS" or "TENDON - TOTAL ELONGATION" or "REINFORCING BAR SIZES" or "MASS SOURCE DEFINITION" or "GRID DEFINITIONS - GENERAL"
+            or "TENDON DISCRETIZED POINTS" or "TENDON - TOTAL ELONGATION" or "GRID DEFINITIONS - GENERAL"
             or "FRAME SECTION PROPERTY DEFINITIONS - AUTO SELECT LIST" or "FRAME ASSIGNMENTS - OUTPUT STATIONS" or "FRAME ASSIGNMENTS - FRAME AUTO MESH OPTIONS"
             or "FRAME ASSIGNMENTS - FRAME FLOOR MESHING OPTION" or "AREA ASSIGNMENTS - FLOOR AUTO MESH OPTIONS" or "AREA ASSIGNMENTS - AUTO EDGE CONSTRAINTS";
 
@@ -168,6 +168,29 @@ public static class F2kReader
         Put("FRAME SECTION ASSIGNMENTS", T("FRAME ASSIGNMENTS - SECTION PROPERTIES").Select(r => R(("Frame", Name(r)), ("AnalSect", S(r, "Section Property")))));
         Put("AREA SECTION ASSIGNMENTS", T("AREA ASSIGNMENTS - SECTION PROPERTIES").Select(r => R(("Area", Name(r)), ("Section", S(r, "Section Property")))));
 
+        // Property modifiers of slabs, walls and frames (Assign > Shell/Frame > Property Modifiers), in SAP2000's tables.
+        // Before, SAFE's were not read, so the Engine showed none (Ahmed 2026-12-04: no modelling gap).
+        Put("AREA STIFFNESS MODIFIERS", T("AREA ASSIGNMENTS - STIFFNESS MODIFIERS").Select(r => R(("Area", Name(r)), ("f11", S(r, "f11 Modifier", "1")), ("f22", S(r, "f22 Modifier", "1")),
+            ("f12", S(r, "f12 Modifier", "1")), ("m11", S(r, "m11 Modifier", "1")), ("m22", S(r, "m22 Modifier", "1")), ("m12", S(r, "m12 Modifier", "1")), ("v13", S(r, "v13 Modifier", "1")),
+            ("v23", S(r, "v23 Modifier", "1")), ("MassMod", S(r, "Mass Modifier", "1")), ("WeightMod", S(r, "Weight Modifier", "1")))));
+        Put("FRAME PROPERTY MODIFIERS", T("FRAME ASSIGNMENTS - PROPERTY MODIFIERS").Select(r => R(("Frame", Name(r)), ("AMod", S(r, "Area Modifier", "1")), ("AS2Mod", S(r, "As2 Modifier", "1")),
+            ("AS3Mod", S(r, "As3 Modifier", "1")), ("JMod", S(r, "J Modifier", "1")), ("I22Mod", S(r, "I22 Modifier", "1")), ("I33Mod", S(r, "I33 Modifier", "1")),
+            ("MassMod", S(r, "Mass Modifier", "1")), ("WeightMod", S(r, "Weight Modifier", "1")))));
+
+        // Section cuts by group, in SAP2000's tables (S2kReaderExtras reads them).
+        Put("SECTION CUTS 1 - GENERAL", T("SECTION CUT DEFINITIONS").Where(r => !S(r, "Defined By", "Group").StartsWith("Quad", StringComparison.OrdinalIgnoreCase)).Select(r => R(("CutName", S(r, "Name")),
+            ("DefinedBy", "Group"), ("Group", S(r, "Group")), ("ResultType", S(r, "Result Type", "Analysis")), ("DefaultLoc", S(r, "Result Location", "Default").StartsWith("Default", StringComparison.OrdinalIgnoreCase) ? "Yes" : "No"),
+            ("GlobalX", S(r, "Location X", "0")), ("GlobalY", S(r, "Location Y", "0")), ("GlobalZ", S(r, "Location Z", "0")),
+            ("AngleA", S(r, "Rotation About Z", "0")), ("AngleB", S(r, "Rotation About Y", "0")), ("AngleC", S(r, "Rotation About X", "0")))));
+
+        // Frame end releases with their partial fixity springs, and local axis angles, in SAP2000's tables.
+        var releases = T("FRAME ASSIGNMENTS - RELEASES AND PARTIAL FIXITY");
+        string[] dofs = ["P", "V2", "V3", "T", "M2", "M3"];
+        Put("FRAME RELEASE ASSIGNMENTS 1 - GENERAL", releases.Select(r => R([("Frame", Name(r)), .. dofs.SelectMany(d => new[] { (d + "I", S(r, d + "I", "No")), (d + "J", S(r, d + "J", "No")) })])));
+        Put("FRAME RELEASE ASSIGNMENTS 2 - PARTIAL FIXITY", releases.Where(r => dofs.Any(d => D(r, d + "I Spring") != 0 || D(r, d + "J Spring") != 0))
+            .Select(r => R([("Frame", Name(r)), .. dofs.SelectMany(d => new[] { (d + "I", S(r, d + "I Spring", "0")), (d + "J", S(r, d + "J Spring", "0")) })])));
+        Put("FRAME LOCAL AXES ASSIGNMENTS 1 - TYPICAL", T("FRAME ASSIGNMENTS - LOCAL AXES").Select(r => R(("Frame", Name(r)), ("Angle", S(r, "Angle", "0")))));
+
         // Patterns, cases and combinations.
         Put("LOAD PATTERN DEFINITIONS", T("LOAD PATTERN DEFINITIONS").Select(r => R(("LoadPat", S(r, "Name")), ("DesignType", S(r, "Type")), ("SelfWtMult", S(r, "Self Weight Multiplier", "0")))));
         var summary = T("LOAD CASE DEFINITIONS - SUMMARY");
@@ -210,10 +233,13 @@ public static class F2kReader
     [
         "LOAD CASE DEFINITIONS - HYPERSTATIC", "SPRING PROPERTY DEFINITIONS - AREA SPRINGS", "AREA ASSIGNMENTS - AREA SPRINGS", "TENDON SECTION PROPERTIES",
         "TENDON ASSIGNMENTS - PROPERTIES", "TENDON LOAD ASSIGNMENTS - JACKING STRESS", "TENDON LOAD ASSIGNMENTS - LOSS OPTIONS", "TENDON OBJECT CONNECTIVITY",
-        "CONCRETE SLAB DESIGN OVERWRITES - STRIP BASED", "STRIP OBJECT CONNECTIVITY",
+        "CONCRETE SLAB DESIGN OVERWRITES - STRIP BASED", "STRIP OBJECT CONNECTIVITY", "NULL LINE OBJECT CONNECTIVITY", "AREA ASSIGNMENTS - SLAB LINE RELEASES",
+        "NULL AREA OBJECT CONNECTIVITY", "CONCRETE SLAB DESIGN OVERWRITES - PUNCHING SHEAR - GENERAL", "CONCRETE SLAB DESIGN OVERWRITES - PUNCHING SHEAR - PERIMETER",
+        "SLAB REBAR OBJECT GEOMETRY", "SLAB REBAR PROPERTY ASSIGNMENTS", "REINFORCING BAR SIZES", "MASS SOURCE DEFINITION",
     ];
 
-    /// <summary>What SAFE has that SAP2000's tables do not: hyperstatic cases, soil, tendons and design strips.</summary>
+    /// <summary>What SAFE has that SAP2000's tables do not: hyperstatic cases, soil, tendons, design strips, null lines with
+    /// their slab line releases, openings, punching overwrites, slab rebar, bar sizes and the mass source.</summary>
     private static void SafeOnly(StructuralModel m, Dictionary<string, List<Dictionary<string, string>>> f, List<string> notes)
     {
         List<Dictionary<string, string>> T(string name) => f.TryGetValue(name, out var rows) ? rows : [];
@@ -298,6 +324,102 @@ public static class F2kReader
                     ow is null ? "" : S(ow, "Rebar Material"), ow is null ? 1 : D(ow, "LLRF", 1));
             }
             catch (ArgumentException ex) { notes.Add($"Design strip {g.Key}: {ex.Message}"); }
+        }
+        SlabObjects(m, T, points, floorStory, notes);
+    }
+
+    /// <summary>
+    /// SAFE's own slab objects and definitions, read into the model as the Engine's tools make them, so the Engine shows
+    /// them and an edit to one reaches SAFE. Before, they were only kept as SAFE wrote them: the Engine had none, and a
+    /// null line, release, opening, punching overwrite, slab rebar, bar size or mass source made in the Engine came back
+    /// missing (Ahmed 2026-12-04: "make sure that we don't have any modelling gap in the three programs").
+    /// </summary>
+    private static void SlabObjects(StructuralModel m, Func<string, List<Dictionary<string, string>>> T, Dictionary<string, double[]> points, string floorStory, List<string> notes)
+    {
+        double[]? At(string name) => points.TryGetValue(name, out var p) ? p : null;
+        static bool Yes(Dictionary<string, string> r, string key) => S(r, key).Equals("Yes", StringComparison.OrdinalIgnoreCase);
+
+        // Bar sizes: SAFE's list replaces the Modeler's own.
+        var bars = T("REINFORCING BAR SIZES");
+        if (bars.Count > 0)
+        {
+            m.Passthrough.Find(x => x.Heading == "REBAR DEFINITIONS")?.Lines.Clear();
+            foreach (var r in bars.Where(r => S(r, "Name").Length > 0))
+                try { DefineTables.SetRebarSize(m, S(r, "Name"), D(r, "Area"), D(r, "Diameter")); }
+                catch (ArgumentException ex) { notes.Add($"Bar size {S(r, "Name")}: {ex.Message}"); }
+        }
+
+        // The mass source: SAFE's default one (or its first), with the load patterns it takes.
+        var mass = T("MASS SOURCE DEFINITION");
+        if (mass.Count > 0)
+        {
+            var name = S(mass.FirstOrDefault(r => Yes(r, "Is Default")) ?? mass[0], "Name");
+            var mine = mass.Where(r => S(r, "Name") == name || S(r, "Name").Length == 0).ToList();
+            var first = mine[0];
+            var loads = mine.Where(r => S(r, "Load Pattern").Length > 0).Select(r => (S(r, "Load Pattern"), D(r, "Multiplier", 1))).ToList();
+            var move = Yes(first, "Move Mass Centroid?");
+            new Lateral.MassSource(name.Length > 0 ? name : "MsSrc1", S(first, "Source Self Mass?", "Yes") != "No", S(first, "Source Added Mass?", "Yes") != "No",
+                S(first, "Source Load Patterns?", "No") == "Yes" ? loads : [], S(first, "Include Lateral Mass?", "Yes") != "No", Yes(first, "Include Vertical Mass?"),
+                S(first, "Lump Mass?", "Yes") != "No", move, move ? D(first, "Move Ratio X") : 0, move ? D(first, "Move Ratio Y") : 0).WriteTo(m);
+        }
+
+        // Null lines, and the slab line releases on them.
+        foreach (var r in T("NULL LINE OBJECT CONNECTIVITY"))
+        {
+            var name = S(r, "Unique Name", S(r, "UniqueName"));
+            if (At(S(r, "UniquePtI")) is not { } i || At(S(r, "UniquePtJ")) is not { } j) { notes.Add($"Null line {name}: its points are not in the file."); continue; }
+            try { SlabDefs.SetNullLine(m, name, floorStory, i, j); }
+            catch (ArgumentException ex) { notes.Add($"Null line {name}: {ex.Message}"); }
+        }
+        foreach (var r in T("AREA ASSIGNMENTS - SLAB LINE RELEASES"))
+        {
+            var name = S(r, "UniqueName", S(r, "Unique Name"));
+            try { SlabDefs.SetLineRelease(m, new SlabDefs.LineRelease(name, floorStory, Yes(r, "Shear Left"), Yes(r, "Moment Left"), Yes(r, "Shear Right"), Yes(r, "Moment Right"))); }
+            catch (ArgumentException ex) { notes.Add($"Slab line release on {name}: {ex.Message}"); }
+        }
+
+        // Openings (null areas).
+        foreach (var r in T("NULL AREA OBJECT CONNECTIVITY"))
+        {
+            var name = S(r, "Unique Name", S(r, "UniqueName"));
+            var plan = Enumerable.Range(1, 64).Select(k => S(r, "UniquePt" + k.ToString(CultureInfo.InvariantCulture))).TakeWhile(c => c.Length > 0).Select(At).ToList();
+            if (plan.Any(p => p is null)) { notes.Add($"Opening {name}: its points are not in the file."); continue; }
+            try { SlabDefs.SetOpening(m, name, floorStory, plan!); }
+            catch (ArgumentException ex) { notes.Add($"Opening {name}: {ex.Message}"); }
+        }
+
+        // Punching shear overwrites, at the model's point where SAFE's point is. SAFE (as ETABS 23.2's table keys) keeps
+        // the yield stress under "Reinforcement Diameter" and the diameter under "Reinforcement Fy" (F2kWriter writes them so).
+        var corners = T("CONCRETE SLAB DESIGN OVERWRITES - PUNCHING SHEAR - PERIMETER").GroupBy(r => S(r, "Unique Name", S(r, "UniqueName")))
+            .ToDictionary(g => g.Key, g => g.OrderBy(r => D(r, "Point Number")).Select(r => new[] { D(r, "X Coord"), D(r, "Y Coord"), D(r, "Radius") }).ToList(), StringComparer.Ordinal);
+        foreach (var r in T("CONCRETE SLAB DESIGN OVERWRITES - PUNCHING SHEAR - GENERAL"))
+        {
+            var name = S(r, "Unique Name", S(r, "UniqueName"));
+            if (At(name) is not { } xy) { notes.Add($"Punching overwrite at {name}: the point is not in the file."); continue; }
+            var point = m.Points.FirstOrDefault(p => Math.Abs(p.X - xy[0]) < 1e-6 && Math.Abs(p.Y - xy[1]) < 1e-6)?.Name ?? m.PointAt(xy[0], xy[1]).Name;
+            var user = S(r, "Perimeter Type").Equals("User Perimeter", StringComparison.OrdinalIgnoreCase);
+            try
+            {
+                SlabDefs.SetPunching(m, new SlabDefs.Punching(point, floorStory, S(r, "Check Punching Shear?", "Program Determined"), S(r, "Location Type", "Auto"),
+                    user ? corners.GetValueOrDefault(name) : null, S(r, "Reinforcement Type", "None"), S(r, "Reinforcement Pattern", "Radial"),
+                    D(r, "Reinforcement Diameter"), D(r, "Reinforcement Fy"), D(r, "Reinforcement Spacing")));
+            }
+            catch (ArgumentException ex) { notes.Add($"Punching overwrite at {name}: {ex.Message}"); }
+        }
+
+        // Slab rebar: its band, and its bars.
+        var props = T("SLAB REBAR PROPERTY ASSIGNMENTS").GroupBy(r => S(r, "Name")).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+        foreach (var r in T("SLAB REBAR OBJECT GEOMETRY"))
+        {
+            var name = S(r, "Name");
+            var p = props.GetValueOrDefault(name) ?? [];
+            var total = S(p, "Bar Number Type").Equals("Total Bars", StringComparison.OrdinalIgnoreCase);
+            try
+            {
+                SlabDefs.SetSlabRebar(m, new SlabDefs.SlabRebar(name, floorStory, [D(r, "X1"), D(r, "Y1")], [D(r, "X2"), D(r, "Y2")], D(r, "Width Left"), D(r, "Width Right"),
+                    D(r, "Vertical Offset"), S(r, "Layer", "A"), S(p, "Rebar Size"), S(p, "Material"), total ? (int)D(p, "Total Bars") : 0, total ? 0 : D(p, "Max Spacing")));
+            }
+            catch (ArgumentException ex) { notes.Add($"Slab rebar {name}: {ex.Message}"); }
         }
     }
 }
