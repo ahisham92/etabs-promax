@@ -561,7 +561,7 @@ internal static class ModellingCaptures
 
     private static List<(string Name, int Value)> TextTypes(CsiProgram program)
     {
-        try { return SafeRoundTrip.FileTypes(program).Where(t => SafeRoundTrip.Texty(t.Name)).ToList(); }
+        try { return ProgramFileSamples.FileTypes(program).Where(t => SafeRoundTrip.Texty(t.Name)).ToList(); }
         catch (Exception ex) when (ex is not OutOfMemoryException) { return []; }
     }
 
