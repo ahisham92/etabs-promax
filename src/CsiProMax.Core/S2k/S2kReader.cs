@@ -90,6 +90,8 @@ public static partial class S2kReader
         // Grids and levels: the Z grid lines are the levels; without them, every height a joint is at.
         var levels = new List<(string Name, double Z)>();
         var gridRows = Use("GRID LINES").ToList();
+        if (gridRows.FirstOrDefault(gl => gl.ContainsKey("BubbleSize")) is { } sized && D(sized, "BubbleSize") > 0)
+            StoryGridOptions.Set(m.GridSystemExtra, "BUBBLESIZE", Number(D(sized, "BubbleSize")), quoted: false);
         KeepSap("Grid Lines", gridRows.Where(gl => otherSystems.Any(o => S(o, "Name").Equals(S(gl, "CoordSys"), StringComparison.OrdinalIgnoreCase))));
         foreach (var r in gridRows.Where(gl => !otherSystems.Any(o => S(o, "Name").Equals(S(gl, "CoordSys"), StringComparison.OrdinalIgnoreCase))))
         {
@@ -529,7 +531,8 @@ public static partial class S2kReader
     private static void ShellSections(StructuralModel m, Func<string, List<Dictionary<string, string>>> use, Dictionary<string, List<Dictionary<string, string>>> t,
         Dictionary<string, Xyz> joints, List<string> notes)
     {
-        // A section is a wall's when an upright area uses it.
+        // A section is a wall's when an upright area uses it; one no area uses is a wall's when it has the wall's colour
+        // the .s2k writer gives it (Red), so an unused wall section comes back a wall.
         var upright = new HashSet<string>(StringComparer.Ordinal);
         var sectionOf = T(t, "AREA SECTION ASSIGNMENTS").GroupBy(r => S(r, "Area")).ToDictionary(g => g.Key, g => S(g.First(), "Section"), StringComparer.OrdinalIgnoreCase);
         foreach (var r in T(t, "CONNECTIVITY - AREA"))
@@ -556,7 +559,7 @@ public static partial class S2kReader
             }
             try
             {
-                var sec = PropertyDefs.SetShellType(m, name, m.ShellSections.Exists(x => x.Name == name) ? name : null, upright.Contains(name), PropertyDefs.SlabTypes.FirstOrDefault(x => x.Equals(S(r, "SlabType"), StringComparison.OrdinalIgnoreCase)) ?? "Slab", modelling, thickness, S(r, "Material"), false);
+                var sec = PropertyDefs.SetShellType(m, name, m.ShellSections.Exists(x => x.Name == name) ? name : null, upright.Contains(name) || !sectionOf.ContainsValue(name) && S(r, "Color") == "Red", PropertyDefs.SlabTypes.FirstOrDefault(x => x.Equals(S(r, "SlabType"), StringComparison.OrdinalIgnoreCase)) ?? "Slab", modelling, thickness, S(r, "Material"), false);
                 var mods = new Dictionary<string, double>();
                 foreach (var (k, key) in new[] { ("F11MOD", "F11Mod"), ("F22MOD", "F22Mod"), ("F12MOD", "F12Mod"), ("M11MOD", "M11Mod"), ("M22MOD", "M22Mod"), ("M12MOD", "M12Mod"), ("V13MOD", "V13Mod"), ("V23MOD", "V23Mod"), ("MMOD", "MMod"), ("WMOD", "WMod") })
                     mods[k] = D(r, key, 1);

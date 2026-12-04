@@ -309,6 +309,8 @@ public static class ModelerTools
         var o = Offline(e);
         var items = a.Items("grids").Select(g => (Label: g.Need("label"), Direction: g.Need("direction").ToUpperInvariant(), At: g.Number("coordinate"))).ToList();
         if (items.Any(g => g.Direction is not ("X" or "Y"))) throw new ToolInputException("A grid's direction is X or Y.");
+        // A name is written in double quotes in the program's text file, so it cannot hold one.
+        if (items.FirstOrDefault(g => g.Label.Contains('"')) is { Label: { } bad }) throw new ToolInputException($"A grid's label cannot hold a double quote: {bad}.");
         var have = o.Model.Grids.Select(g => g.Label).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var twice = items.Where(g => !have.Add(g.Label)).Select(g => g.Label).ToList();
         if (twice.Count > 0) throw new ToolInputException($"There is already a grid named {string.Join(", ", twice)}.");

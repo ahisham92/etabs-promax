@@ -149,7 +149,15 @@ static class SapTemplateTests
 
             var stairs = Model(link, "sap_staircases", new { type = "Staircase 2", values = new { stories = 1, story_height = 3.0, stair_length = 3.0, left_width = 1.0, right_width = 1.0, opening = 0.0, width_1 = 1.0, width_2 = 1.0, max_mesh = 1.0 } });
             var sg = Geometry(S2kWriter.Write(stairs, "a.s2k").Text);
-            Check(sg.Joints.Contains("(3,-1,1.5)") && sg.Joints.Contains("(4,1,1.5)") && sg.Joints.Contains("(-1,1,3)"), "two flights to a half landing at 1.5 m and back to the floor at 3 m");
+            Check(sg.Joints.Contains("(-2.5,1,1.5)") && sg.Joints.Contains("(1.5,-1,3)") && sg.Joints.Contains("(2.5,1,3)") && sg.Joints.Contains("(1.5,1,0)"),
+                "centred: up the +Y lane to a left landing at 1.5 m, then up the -Y lane to a right landing at 3 m");
+            // Each staircase and storage structure's SAP2000 26.3 default model: joint and shell counts from its own export.
+            foreach (var (kind, type, joints, shells) in new[] { ("sap_staircases", "Staircase 1", 1061, 864), ("sap_staircases", "Staircase 2", 1061, 864), ("sap_staircases", "Spiral Staircase", 365, 288),
+                ("sap_storage", "Water Tower Type 1", 480, 464), ("sap_storage", "Water Tower Type 2", 528, 512), ("sap_storage", "Circular Silo", 528, 512) })
+            {
+                var d = Geometry(S2kWriter.Write(Model(link, kind, new { type }), "a.s2k").Text);
+                Check(d.Joints.Count == joints && d.Areas.Count == shells, $"{type}: {joints} joints and {shells} shells as SAP2000 makes it ({d.Joints.Count}, {d.Areas.Count})");
+            }
             Check(stairs.Areas.Any(a => a.Kind == AreaKind.Ramp), "the flights are sloped shells");
             var spiral = Geometry(S2kWriter.Write(Model(link, "sap_staircases", new { type = "Spiral Staircase", values = new { t1 = 0.0, t2 = 360.0, inner_radius = 0.5, outer_radius = 2.0, total_height = 4.0, divisions_angular = 8, divisions_radial = 1 } }), "a.s2k").Text);
             Check(spiral.Joints.Contains("(2,0,4)") && spiral.Joints.Contains("(2,0,0)") && spiral.Areas.Count == 8, "a full turn rising 4 m");
