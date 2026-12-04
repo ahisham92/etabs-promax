@@ -121,6 +121,7 @@ public static partial class EdbModel
             FrameLoads();
             ShellUniformLoadSets();
             ShellLoads();
+            AnalysisOptions();
             MassSource();
             LoadCases();
             Combinations();
