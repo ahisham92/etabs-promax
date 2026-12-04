@@ -1280,6 +1280,36 @@ static class TesterBugTests
                 Check(File.ReadAllText(Path.Combine(root, "src", "CsiProMax.Assistant", file)).Contains("AgentSettings.Load().RunAfterChanges", StringComparison.Ordinal), file + " does not pass the setting to the prompt");
             Check(File.ReadAllText(Path.Combine(root, "src", "CsiProMax.Assistant", "Panel", "Bridge", "Approvals.cs")).Contains("OutputRoots, RunAfterChanges)", StringComparison.Ordinal), "the approvals do not take the setting");
         });
+        yield return ("Ahmed 2026-12-04: the Engine's own tools work on the open model; only the rows a tool changed go back, and the text round trip's own changes never do", () =>
+        {
+            // The hidden window's tables before and after the change, and the open model's: a row the text file does not
+            // carry (FromHand) must stay as it is.
+            var before = new Dictionary<string, string> { ["Load Case Definitions"] = "Name,Type\nDead,Linear Static\nLive,Linear Static\n", ["Frame Assignments - Modifiers"] = "Frame,M3\nB1,0.35\n" };
+            var after = new Dictionary<string, string> { ["Load Case Definitions"] = "Name,Type\nDead,Linear Static\nLive,Linear Static\nWind,Linear Static\n", ["Frame Assignments - Modifiers"] = "Frame,M3\nB1,0.35\n" };
+            var patch = LiveBridge.Patch(before, after);
+            Equal("Load Case Definitions", string.Join(",", patch.Keys), "the tables the tool changed");
+            Equal("Wind,Linear Static|", string.Join(",", patch["Load Case Definitions"].Added) + "|" + string.Join(",", patch["Load Case Definitions"].Removed), "the rows added and removed");
+            var (same, n1) = LiveBridge.Merge("Name,Type\nDead,Linear Static\nLive,Linear Static\n", patch["Load Case Definitions"]);
+            Equal(after["Load Case Definitions"], same, "an open table as the file had it takes the changed table whole");
+            Check(n1 is null, "a note for a clean change");
+            var (kept, _) = LiveBridge.Merge("Name,Type\nDead,Linear Static\nFromHand,Linear Static\nLive,Linear Static\n", patch["Load Case Definitions"]);
+            Equal("Name,Type\nDead,Linear Static\nFromHand,Linear Static\nLive,Linear Static\nWind,Linear Static\n", kept, "a row only the open model has is kept and the new row added");
+            var removal = LiveBridge.Patch(after, before)["Load Case Definitions"];
+            var (less, n3) = LiveBridge.Merge("Name,Type\nLive,Linear Static\n", removal);
+            Equal("Name,Type\nLive,Linear Static\n", less, "a row to remove that the open model does not have is not guessed");
+            Check(n3 is not null && n3.Contains("were left", StringComparison.Ordinal), "the row not removed is not said");
+            // In ETABS: the Engine's Define, Edit and Assign tools, not its file tools, never in place of ETABS's own tool.
+            var taken = new HashSet<string>(ProgramTools.Chat(CsiProgram.Etabs).Select(t => t.Name), StringComparer.Ordinal);
+            var bridged = LiveBridge.For(CsiProgram.Etabs, LiveBridge.Engine, taken);
+            Check(bridged.Any(t => t.Name == "define_load_case") && bridged.Any(t => t.Name == "replicate_objects") && bridged.Any(t => t.Name == "assign_frame_data"), "the Engine's Define, Edit and Assign tools are not given in ETABS");
+            Check(!bridged.Any(t => t.Name is "new_model" or "open_model_file" or "save_model_as" or "set_display_units"), "the Engine's file tools are given in ETABS");
+            Check(!bridged.Any(t => taken.Contains(t.Name)), "a bridged tool takes the place of ETABS's own tool of that name");
+            Check(LiveBridge.Saves("define_load_case") && !LiveBridge.Saves("model_definitions"), "a change is not asked as a save, or a read is");
+            Check(CsiProMax.Tools.OutputPaths.AlwaysAskReason("define_load_case", new Dictionary<string, System.Text.Json.JsonElement>()) is { } why && why.Contains("If you say no", StringComparison.Ordinal), "a bridged change does not ask before it saves");
+            Equal(0, LiveBridge.For(CsiProgram.Sap2000, LiveBridge.Engine, new HashSet<string>()).Count, "SAP2000 has no text export through its API yet, so nothing is bridged there");
+            var defs = bridged.First(t => t.Name == "model_definitions");
+            Check(defs.Run(System.Text.Json.JsonDocument.Parse("{}").RootElement, new OfflineEtabs()) is not null, "in the Engine the bridged tool does not run as the Engine's own");
+        });
         yield return ("edit_table asks before it saves the model, each time and at every approval level", () =>
         {
             // Ahmed, 2026-11-25, on whether a table edit may save his model first: "Ask me before each save".
