@@ -1258,7 +1258,8 @@ public sealed class SdbEdits
 
     /// <summary>A point force on a frame at a relative distance, in the global system, as FrameObj.SetLoadPoint does
     /// (x057: frame 31 in DEAD, 20 down (gravity, 10) at 0.5). The reader's layout splits the doubles 4 bytes off, so the
-    /// distance and value are written by their place in the bytes after field 7: the distance at 4, the value at 12.</summary>
+    /// distance and value are written by their place in the bytes after field 7: the distance at 4, the value at 12. With
+    /// the reader's corrected layout (PR 471) they are written by name.</summary>
     public void AddFramePointForce(string frame, string pattern, double relativeDistance, double value, long direction = Gravity)
     {
         if (direction != Gravity) throw Refused($"a frame point load in direction {direction}; only gravity (10) was in the saves");
@@ -1266,7 +1267,9 @@ public sealed class SdbEdits
         Unlocked();
         var r = Blank("TYFCLoad", 2);
         var f = r.Items!;
-        if (f.Count != 14 || f[8..12].Any(x => x.Kind != Kind.Double) || f[12].Kind != Kind.Raw) throw Refused("a frame point load record of a shape not seen");
+        var named = r.Field("RelDist") is { Kind: Kind.Double } && r.Field("Value") is { Kind: Kind.Double };
+        if (f.Count != 14 || f[12].Kind != Kind.Raw || (!named && f[8..12].Any(x => x.Kind != Kind.Double)))
+            throw Refused("a frame point load record of a shape not seen");
         f[0].Number = 1;
         f[1].Number = PatternPlace1(pattern);
         var place = FramePlace(frame);
@@ -1274,11 +1277,20 @@ public sealed class SdbEdits
         f[4].Number = 1; // a force
         f[6].Number = 1; // the global system
         f[7].Number = direction;
-        var bytes = new byte[39];
-        BinaryPrimitives.WriteDoubleLittleEndian(bytes.AsSpan(4), relativeDistance);
-        BinaryPrimitives.WriteDoubleLittleEndian(bytes.AsSpan(12), value);
-        for (var i = 0; i < 4; i++) f[8 + i].Bytes = bytes[(i * 8)..(i * 8 + 8)];
-        f[12].Bytes = bytes[32..];
+        if (named)
+        {
+            // The reader's layout since PR 471: an int, then RelDist and Value by name.
+            SetDouble(r.Field("RelDist")!, relativeDistance);
+            SetDouble(r.Field("Value")!, value);
+        }
+        else
+        {
+            var bytes = new byte[39];
+            BinaryPrimitives.WriteDoubleLittleEndian(bytes.AsSpan(4), relativeDistance);
+            BinaryPrimitives.WriteDoubleLittleEndian(bytes.AsSpan(12), value);
+            for (var i = 0; i < 4; i++) f[8 + i].Bytes = bytes[(i * 8)..(i * 8 + 8)];
+            f[12].Bytes = bytes[32..];
+        }
         SetText(r.Field("Guid")!, Guid.NewGuid().ToString("D"));
         Append("FramePointLoads", r, "Frame", place, "a frame point load");
     }
