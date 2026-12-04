@@ -746,18 +746,21 @@ static class SdbEditsTests
                 {
                     // sap-materials (2026-12-04): materials from SAP2000's own library files (in the capture's
                     // library-xml folder), each from the same base; the note's time and the colour come from the save.
-                    // Aluminum and cold formed are refused (SAP2000 builds their stress-strain curve).
+                    // Aluminum and cold formed carry a 13-point stress-strain curve SAP2000 builds from Fy, Fu and E; the base
+                    // has no record of that kind, so the other save of the same kind lends its shape (m019 and m032 cold
+                    // formed, m024 and m031 aluminum).
                     foreach (var line in File.ReadAllLines(Path.Combine(materials, "log-b.txt")).Where(l => l.Contains(" OK ")))
                     {
                         var m = System.Text.RegularExpressions.Regex.Match(line, @"^(m\d+) OK type=(\d) (.*?) \| (.*?) \| (.*?) -> name=");
-                        if (m.Groups[2].Value is "4" or "5") continue;
+                        var other = m.Groups[1].Value switch { "m019" => "m032", "m032" => "m019", "m024" => "m031", "m031" => "m024", _ => null };
+                        var shapes = other is null ? null : ProgramModel.Open(Path.Combine(materials, other + ".sdb"));
                         Same(m.Groups[1].Value, (e, sap) =>
                         {
                             var added = sap.Section(1).Field("Materials")!.Items![4];
                             var note = added.Field("Notes")!.Text;
                             var when = DateTime.ParseExact(note[(note.IndexOf(" added ") + 7)..], "M/d/yyyy h:mm:ss tt", System.Globalization.CultureInfo.InvariantCulture);
                             e.AddLibraryMaterial(Path.Combine(materials, "library-xml"), m.Groups[3].Value, m.Groups[4].Value, m.Groups[5].Value, added.Field("Color")!.Number, when);
-                        }, folder: materials, from: null);
+                        }, shapes, folder: materials, from: null);
                     }
                     foreach (var (id, type) in new[] { ("m001", 1), ("m002", 2), ("m006", 6), ("m007", 7) })
                         Same(id, (e, sap) =>

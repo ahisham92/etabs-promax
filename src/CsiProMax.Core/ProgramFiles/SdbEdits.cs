@@ -463,7 +463,7 @@ public sealed class SdbEdits
         [("mm", "N")] = (999.9999999999999, 999999.9999999998, 999999999.9999996, false),
     };
 
-    static readonly Dictionary<string, int> LibraryTypes = new(StringComparer.OrdinalIgnoreCase) { ["Steel"] = 1, ["Concrete"] = 2, ["Rebar"] = 6, ["Tendon"] = 7 };
+    static readonly Dictionary<string, int> LibraryTypes = new(StringComparer.OrdinalIgnoreCase) { ["Steel"] = 1, ["Concrete"] = 2, ["Aluminum"] = 4, ["ColdFormed"] = 5, ["Rebar"] = 6, ["Tendon"] = 7 };
 
     /// <summary>Finds a material in SAP2000's library files in a folder: the material's own name, type, values, and the
     /// file's units.</summary>
@@ -477,7 +477,7 @@ public sealed class SdbEdits
                     foreach (var m in std.Elements().Where(e => e.Name.LocalName == "material" && (string?)e.Attribute("grade") == grade))
                     {
                         var kind = (string?)m.Attribute("type") ?? "";
-                        if (!LibraryTypes.TryGetValue(kind, out var type)) throw Refused($"a library material of type {kind}; SAP2000 builds an aluminum or cold formed material's stress-strain curve from its values (m019, m024, m031, m032), which is not written yet");
+                        if (!LibraryTypes.TryGetValue(kind, out var type)) throw Refused($"a library material of type {kind}; the saves had steel, concrete, aluminum, cold formed, rebar and tendon");
                         return ((string?)m.Attribute("name") ?? grade, type, m.Elements().ToDictionary(e => e.Name.LocalName, e => e.Value.Trim()),
                             (string?)reg.Attribute("lengthUnits") ?? "", (string?)reg.Attribute("forceUnits") ?? "");
                     }
@@ -548,6 +548,33 @@ public sealed class SdbEdits
                 SetDouble(c.Field("UltimateStrain")!, D("strainAtUltimate"));
                 break;
             }
+            case 4:
+            {
+                // m024, m031: the reader's names Fcy, Fty, Ftu hold the tensile ultimate, the compressive yield and the
+                // tensile yield, in that order; both yields were equal in the saves, so a pair that differs is refused.
+                var al = m.Field("Aluminum")!;
+                if (D("compressiveYieldStrength") != D("tensileYieldStrength")) throw Refused("a library aluminum whose compressive and tensile yields differ; the saves had them equal");
+                al.Field("AlloyType")!.Number = (long)D("aluminumType");
+                SetText(al.Field("Alloy")!, x["aluminumAlloy"]);
+                SetText(al.Field("Temper")!, x["temperDesignationAlpha"]);
+                SetText(al.Items![3], x["temperDesignationNumeric"]);
+                SetDouble(al.Field("Fcy")!, Stress("tensileUltimateStrength"));
+                SetDouble(al.Field("Fty")!, Stress("compressiveYieldStrength"));
+                SetDouble(al.Field("Ftu")!, Stress("tensileYieldStrength"));
+                SetDouble(al.Field("Fsu")!, Stress("shearUltimateStrength"));
+                SetDouble(m.Field("YieldStress")!, Stress("tensileYieldStrength"));
+                YieldCurve(m, e, Stress("tensileYieldStrength"), Stress("tensileUltimateStrength"));
+                break;
+            }
+            case 5:
+            {
+                var cf = m.Field("ColdFormed")!;
+                SetDouble(cf.Field("Fy")!, Stress("minimumYieldStress"));
+                SetDouble(cf.Field("Fu")!, Stress("minimumTensileStress"));
+                SetDouble(m.Field("YieldStress")!, Stress("minimumYieldStress"));
+                YieldCurve(m, e, Stress("minimumYieldStress"), Stress("minimumTensileStress"));
+                break;
+            }
             case 6:
             {
                 var r = m.Field("Rebar")!;
@@ -573,6 +600,30 @@ public sealed class SdbEdits
         materials.Add(m);
         Recount("Materials");
         return name;
+    }
+
+    /// <summary>The stress-strain curve SAP2000 keeps with an aluminum or cold formed material, as strain over the yield
+    /// strain and stress over the yield stress (m019, m024, m031, m032): 13 points, the tension side 0, 1, then the
+    /// strains 0.02, 0.05, 0.08 and 0.1 over Fy/E at 1, Fu/Fy, Fu/Fy and 1, and 10 further at 0; the compression side
+    /// mirrors it. The point ids are SAP2000's own, the same in every save.</summary>
+    static void YieldCurve(Value material, double e, double fy, double fu)
+    {
+        var curve = material.Field("SSCurve");
+        if (curve is not { Class: "S_SSCurve", Format: 3 } || curve.Field("PointIds") is not { } ids || curve.Field("Strain") is not { } strain || curve.Field("Stress") is not { } stress)
+            throw NoTemplate("a material's stress-strain curve");
+        var ey = fy / e;
+        var r = fu / fy;
+        double[] ts = [0, 1, 0.02 / ey, 0.05 / ey, 0.08 / ey, 0.1 / ey, 0.1 / ey + 10];
+        double[] tf = [0, 1, 1, r, r, 1, 0];
+        var strains = ts.Skip(1).Reverse().Select(v => -v).Concat(ts).ToArray();
+        var stresses = tf.Skip(1).Reverse().Select(v => -v).Concat(tf).ToArray();
+        long[] pointIds = [0, -5, -4, -3, 0, -2, 1, 2, 0, 3, 4, 5, 0];
+        var like = ids.Items is { Count: > 0 } has ? has[0] : throw NoTemplate("a material's stress-strain point ids");
+        ids.Items = pointIds.Select(n => new Value { Kind = like.Kind, Number = n }).ToList();
+        ids.Rows = 1; ids.Columns = 13;
+        SetDoubles(strain, strains);
+        SetDoubles(stress, stresses);
+        curve.Items![0].Number = 13;
     }
 
     /// <summary>The values SAP2000 26.3 gives a material made with PropMaterial.SetMaterial and nothing else, per type, in
@@ -926,12 +977,15 @@ public sealed class SdbEdits
         if (combos.Any(c => c.Field("Name")?.Text == name)) throw new InvalidDataException($"The model already has a combination {name}.");
         var cases = List("LoadCases");
         if (cases.Any(c => c.Field("Name")?.Text == name)) throw Refused($"a combination named {name}, which a load case is named already");
+        // Since PR 473 the reader puts an empty text at field 3 and Type after it, so an envelope reads 1; the layout before
+        // read the same bytes as one number, 256. The template must have that text empty (the base's COMB1 does).
         var template = combos.FirstOrDefault(c => Is(c, "COMBOARRAY", 4) && c.Field("Type")!.Number == 0
+                && (c.Items![3].Kind != Kind.Text || c.Items[3].Bytes.Length == 0)
                 && Enumerable.Range(7, 9).All(i => c.Items![i].Number == 0) && c.Items![26].Number == 1 && c.Field("Cases")?.Items is { Count: > 0 })
             ?? throw NoTemplate("a linear combination with no design flags and no results");
         var c = Fresh(template);
         SetText(c.Field("Name")!, name);
-        c.Field("Type")!.Number = envelope ? 256 : 0;
+        c.Field("Type")!.Number = envelope ? (c.Items![3].Kind == Kind.Text ? 1 : 256) : 0;
         var like = template.Field("Cases")!.Items!.First(e => Is(e, "CLARRAY", 1) && e.Items![0].Number == 0);
         var list = new List<Value>();
         foreach (var (entry, isCombination, factor) in entries)
