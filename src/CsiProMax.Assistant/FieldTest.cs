@@ -83,8 +83,10 @@ public static class FieldTest
         /// Modelling only (Ahmed 2026-12-04: "we need the testing just for the part of modelling importing exporting running
         /// in updating changing of things ... same for etabs and safe"): the Modeler's model and its files, each program's
         /// scratch model edited and read back, its analysis, the Engine's run and the real models' round trips with their
-        /// instability checks. Left out: the form pictures, the Viewer, the review pack, CSI ProMax's own features, the
-        /// chat and window checks and the reference data. Command line: --modelling; chat: run_field_test scope "modelling".
+        /// instability checks. Left out: the form pictures, the Viewer, the review pack, CSI ProMax's own features and the
+        /// chat and window checks. Of the reference data, only what modelling needs (ReferenceData.Item.Modelling: the
+        /// program's own files, tables, one-change saves and samples for CSI ProMax's file reader and writer, Ahmed
+        /// 2026-12-04). Command line: --modelling; chat: run_field_test scope "modelling".
         /// </summary>
         public bool Modelling { get; init; }
         /// <summary>Where each part's last result is kept. Left out: this PC's own file, and nothing for a stand-in run.</summary>
@@ -157,8 +159,6 @@ public static class FieldTest
     public static Outcome Run(ICsiLink link, Options o)
     {
         if (Interlocked.Exchange(ref _running, 1) == 1) throw new InvalidOperationException("A field test is already running.");
-        // The reference data is not modelling: the modelling-only test leaves it out (Ahmed 2026-12-04).
-        if (o.Modelling) o = o with { ReferenceData = false };
         FileStream? only = null;
         try
         {
@@ -453,6 +453,8 @@ public static class FieldTest
     private static void Full(FieldContext ctx, ICsiLink link, Options o, Dictionary<string, string> ran, bool standIn = false)
     {
         ModelerFieldSteps.Run(ctx); // it writes the file each program's scratch window opens, one program alone too
+        // Every ETABS, SAP2000 and SAFE version on this PC, for the older-version proof of CSI ProMax's file reader (not a step).
+        if (o.ReferenceData) ModellingCaptures.Installed(ctx.Folder);
         var last = o.Retest && ResultsFile(o) is { } kept ? FieldRetest.Load(kept) : [];
         (bool Run, string Why) Choice(string part) => o.Retest ? FieldRetest.Decide(last.GetValueOrDefault(part), PrintOf(o, part)) : (true, "");
 
@@ -688,7 +690,7 @@ public static class FieldTest
     internal static void GatherReference(FieldContext ctx, Options o, CsiProgram program, IScratchWindow? open)
     {
         // A test's stand-in window is no program: a fresh one is started only on a real PC.
-        if (open is not null && (Answers(open.Link) || o.StartScratch.Method.DeclaringType != typeof(ScratchProgram))) { ReferenceData.Run(ctx.Folder, program, open.Link, open.ModelPath, (open as ScratchProgram)?.ProcessId ?? 0); return; }
+        if (open is not null && (Answers(open.Link) || o.StartScratch.Method.DeclaringType != typeof(ScratchProgram))) { ReferenceData.Run(ctx.Folder, program, open.Link, open.ModelPath, (open as ScratchProgram)?.ProcessId ?? 0, modelling: ctx.Modelling); return; }
         var file = ctx.Files.GetValueOrDefault(program.Key, "");
         var lines = new List<string>();
         IScratchWindow? fresh = null;
@@ -702,7 +704,7 @@ public static class FieldTest
             var quiet = new FieldContext(program, folder, ctx.Link);
             fresh = o.StartScratch(program, quiet, copy);
             if (fresh is null || !Answers(fresh.Link)) throw new EtabsException($"a fresh hidden {program.Name} could not be started ({string.Join("; ", quiet.Steps.Where(st => !st.Ok).Select(st => st.Name + ": " + st.Detail).Take(2))})");
-            lines.AddRange(ReferenceData.Run(ctx.Folder, program, fresh.Link, fresh.ModelPath, (fresh as ScratchProgram)?.ProcessId ?? 0, $"The scratch window {(open is null ? "could not be started" : "stopped answering")}, so these come from a fresh hidden {program.Name} started for them."));
+            lines.AddRange(ReferenceData.Run(ctx.Folder, program, fresh.Link, fresh.ModelPath, (fresh as ScratchProgram)?.ProcessId ?? 0, $"The scratch window {(open is null ? "could not be started" : "stopped answering")}, so these come from a fresh hidden {program.Name} started for them.", modelling: ctx.Modelling));
         }
         catch (Exception ex) when (ex is not (OutOfMemoryException or OperationCanceledException))
         {

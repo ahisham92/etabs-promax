@@ -51,11 +51,13 @@ internal static class VersionPickerField
                         FieldContext.Expect(string.Equals(Path.GetFullPath(started), Path.GetFullPath(install.Exe), StringComparison.OrdinalIgnoreCase),
                             $"{install.Label} was picked, but the program that started is {(started.Length > 0 ? started : "not known")}");
                         var version = FileVersionInfo.GetVersionInfo(install.Exe).FileVersion;
+                        var messages = window is ScratchProgram had ? had.Answered() : [];
                         return new
                         {
                             picked = install.Label, started, file_version = version,
                             other_version_than_model = EngineRun.Differs(install, ReadVersion(modelFile)),
-                            import_messages = window is ScratchProgram had ? had.Answered() : [],
+                            import_messages = messages,
+                            own_file = OwnFile(ctx, program, window),
                         };
                     }
                     finally
@@ -67,6 +69,23 @@ internal static class VersionPickerField
                 });
         }
         finally { CsiInstalls.Choose(program, was); }
+    }
+
+    /// <summary>
+    /// The scratch model saved by this version itself, with its text and tables exports, into program-files (the .FDB
+    /// reader thread's ask, 2026-12-04: a save from each installed version gives that version's file layout). Not a
+    /// check: what could not be saved is said. A version whose sample the scratch part already saved is left as it is.
+    /// </summary>
+    private static string OwnFile(FieldContext ctx, CsiProgram program, IScratchWindow window)
+    {
+        try
+        {
+            var version = window.Link.Info().Version;
+            if (Directory.Exists(ProgramFileSamples.FolderFor(ctx.Folder, program, version))) return $"{program.Name} {version}: saved already by the scratch part";
+            var gather = new ReferenceData.Gather(program, window.Link, Path.Combine(ctx.Folder, ReferenceData.FolderName, program.Name), window.ModelPath, (window as ScratchProgram)?.ProcessId ?? 0);
+            return ProgramFileSamples.Gather(gather);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { return $"not saved ({ex.GetType().Name}: {ex.Message})"; }
     }
 
     private static string ExeOf(int processId)
