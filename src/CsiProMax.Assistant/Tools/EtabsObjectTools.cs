@@ -81,9 +81,13 @@ public static class EtabsObjectTools
             """{"type":"object","required":["shape","at","lengths","thickness","stories"],"properties":{"shape":{"type":"string","enum":["straight","L","C","T","I","box"]},"at":{"type":"array","items":{"type":"number"}},"angle":{"type":"number"},"lengths":{"type":"array","items":{"type":"number"}},"thickness":{"type":"number"},"stories":{"type":"array","items":{"type":"string"}},"mirror2":{"type":"boolean"},"mirror3":{"type":"boolean"},"section":{"type":"string"}}}""",
             Ask.Changes, AddWallStack, a => $"Draw a {a.Text("shape")} wall stack"),
         new("auto_draw_cladding",
-            "Draw > Auto Draw Cladding: null (section None) wall panels round the building's outside on every story, along the edges of its floors ('use' floors), its outside beams ('beams') or between its outside columns ('columns'); with 'selected', only round the objects named.",
+            "Draw > Auto Draw Cladding: null areas (section None, no stiffness or mass) round the outermost perimeter of every story, one per edge: along the outline of its floors ('use' floors, the default) or beams ('beams'), each panel in a group of its own (Cladding -A1, ...), or round the outer columns ('columns', no groups); with 'selected', only the objects named count.",
             """{"type":"object","properties":{"use":{"type":"string","enum":["floors","beams","columns"]},"selected":{"type":"array","items":{"type":"string"}}}}""",
             Ask.Changes, AutoCladding, a => $"Auto draw cladding using {a.Text("use", "floors")}"),
+        new("quick_area_around_point",
+            "Draw > Draw Floor/Wall Objects > Quick Draw Area Around Point (Plan): a rectangular floor 'x' by 'y' centred on 'at' [x, y] on each story given, of the slab 'section' (or None). As ETABS 23.2 does it, the rectangle stays square to the global axes; 'angle' (Local Axis) only turns the floor's local axes (ANG on its assignment).",
+            """{"type":"object","required":["at","x","y","stories","section"],"properties":{"at":{"type":"array","items":{"type":"number"}},"x":{"type":"number"},"y":{"type":"number"},"angle":{"type":"number"},"stories":{"type":"array","items":{"type":"string"}},"section":{"type":"string"}}}""",
+            Ask.Changes, QuickArea, a => "Quick draw an area around a point"),
     ];
 
     // ---- list ----
@@ -352,6 +356,39 @@ public static class EtabsObjectTools
         }));
     }
 
+    // Captured on Ahmed's PC 2026-12-04 (pc-captures/etabs-objects/quick-area): X 2000, Y 1000 clicked at (3000, 3000)
+    // gives corners (2000 2500) (4000 2500) (4000 3500) (2000 3500) whatever the Local Axis; 30 adds ANG 30 after SECTION.
+    private static JsonNode QuickArea(JsonElement a, ICsiLink e)
+    {
+        var link = Offline(e);
+        var at = a.TryGetProperty("at", out var av) ? Nums(av) : [double.NaN];
+        if (at.Length != 2 || !at.All(double.IsFinite)) throw new ToolInputException("'at' is [x, y].");
+        double Num(string k, double d) => a.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : d;
+        var (x, y, angle) = (Num("x", 0), Num("y", 0), Num("angle", 0));
+        if (!(x > 0 && y > 0 && double.IsFinite(x) && double.IsFinite(y))) throw new ToolInputException("X and Y Dimension are above 0.");
+        if (!double.IsFinite(angle)) throw new ToolInputException("The local axis angle is a number.");
+        var stories = a.Texts("stories");
+        if (stories.Count == 0) throw new ToolInputException("Give the stories.");
+        var section = a.Need("section");
+        return Core(() => link.Edit(m =>
+        {
+            if (section != "None" && !m.ShellSections.Any(s => s.Name == section)) throw new ArgumentException($"There is no slab section '{section}'.");
+            var made = new List<string>();
+            foreach (var story in stories)
+            {
+                var floor = m.AddSlab([(at[0] - x / 2, at[1] - y / 2), (at[0] + x / 2, at[1] - y / 2), (at[0] + x / 2, at[1] + y / 2), (at[0] - x / 2, at[1] + y / 2)], story, section);
+                if (Math.Abs(angle % 360) > 1e-12)
+                {
+                    PropertyDefs.Put(floor.Extra, "ANG", null);
+                    if (floor.Extra.Count == 0) floor.Extra.Add([]);
+                    floor.Extra[0].InsertRange(0, ["ANG", E2k.E2kText.Number(angle)]);
+                }
+                made.Add(floor.Label + "@" + story);
+            }
+            return (JsonNode)new JsonObject { ["floors"] = new JsonArray(made.Select(n => (JsonNode)n).ToArray()) };
+        }));
+    }
+
     private static JsonNode AutoCladding(JsonElement a, ICsiLink e)
     {
         var link = Offline(e);
@@ -359,7 +396,7 @@ public static class EtabsObjectTools
         var selected = a.Texts("selected");
         return Core(() => link.Edit(m =>
         {
-            var made = WallStacks.Cladding(m, use, selected.Count > 0 ? selected : null);
+            var made = Cladding.Draw(m, use, selected.Count > 0 ? selected : null);
             return (JsonNode)new JsonObject { ["panels"] = made.Count, ["names"] = new JsonArray(made.Take(50).Select(x => (JsonNode)x).ToArray()) };
         }));
     }

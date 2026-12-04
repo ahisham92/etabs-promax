@@ -259,5 +259,35 @@ $ AREA CURVE DATA
                 Check(Has(outText, $"LINECURVEDATA \"B1\" \"Story2\" CURVETYPE \"{type}\" NUMCURVEPTS 4" + head.Replace("  ", " ")), type + " written: " + string.Join(" | ", outText.Split('\n').Where(x => x.Contains("CURVETYPE"))));
             }
         });
+
+        yield return ("etabs objects: Auto Draw Cladding with floors, beams and columns writes the null areas, assignments and groups ETABS 23.2 wrote", () =>
+        {
+            // samples/etabs23-cladding-*.e2k: ETABS 23.2's own exports before and after each run (Ahmed's PC 2026-12-04).
+            static string Norm(string l) => System.Text.RegularExpressions.Regex.Replace(l.Trim(), @"\s+", " ");
+            static List<string> Of(string text, Func<string, bool> keep) => text.Split('\n').Select(Norm).Where(keep).ToList();
+            static bool Ours(string l) => System.Text.RegularExpressions.Regex.IsMatch(l, @"^(AREA|AREAASSIGN|GROUP) ""(A\d+|Cladding -A\d+)""");
+            foreach (var (use, file) in new[] { ("floors", "floors"), ("beams", "beams"), ("columns", "columns") })
+            {
+                var m = E2kReader.Read(Sample("etabs23-cladding-base-forms-scratch.e2k"));
+                Cladding.Draw(m, use, null);
+                var got = Of(E2kWriter.Write(m), Ours);
+                var want = Of(Sample($"etabs23-cladding-{file}-forms-scratch.e2k"), Ours);
+                Check(got.SequenceEqual(want), $"Use {use}: first difference at {got.Zip(want).TakeWhile(x => x.First == x.Second).Count()}: {got.Zip(want).SkipWhile(x => x.First == x.Second).Select(x => x.First + " <> " + x.Second).FirstOrDefault()}; only ours: {string.Join(" | ", got.Except(want))}; only ETABS: {string.Join(" | ", want.Except(got))}; counts {got.Count}/{want.Count}");
+                var back = E2kReader.Read(Sample($"etabs23-cladding-{file}-forms-scratch.e2k"));
+                Check(back.Areas.Count(a => a.Kind == AreaKind.Null) == (use == "columns" ? 4 : 6), "ETABS's null areas are read as null areas");
+            }
+        });
+
+        yield return ("etabs objects: Quick Draw Area Around Point gives the floor ETABS 23.2 gave: square to the axes, the local axis as ANG", () =>
+        {
+            // pc-captures/etabs-objects/quick-area: X 2000, Y 1000 at (3000, 3000), Story2; Local Axis 30 adds ANG 30 only.
+            var link = new OfflineEtabs(E2kReader.Read(Full()));
+            var m = link.Model;
+            var made = Run(link, "quick_area_around_point", new { at = new[] { 3000.0, 3000 }, x = 2000.0, y = 1000.0, angle = 30.0, stories = new[] { "Story2" }, section = "Slab1" })["floors"]!.AsArray();
+            var label = made[0]!.GetValue<string>().Split('@')[0];
+            var corners = Physical.Areas(m).Single(a => a.Label == label).Corners.Select(c => (c.X, c.Y)).ToList();
+            Check(corners.SequenceEqual([(2000.0, 2500.0), (4000.0, 2500.0), (4000.0, 3500.0), (2000.0, 3500.0)]), "the corners ETABS drew: " + string.Join(" ", corners));
+            Check(Has(E2kWriter.Write(m), $"AREAASSIGN \"{label}\" \"Story2\" SECTION \"Slab1\" ANG 30 OBJMESHTYPE \"DEFAULT\" ADDRESTRAINT \"No\" CARDINALPOINT \"TOP\" TRANSFORMSTIFFNESSFOROFFSETS \"No\""), "the assignment as ETABS wrote it");
+        });
     }
 }

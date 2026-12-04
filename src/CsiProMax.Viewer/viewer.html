@@ -29237,7 +29237,7 @@ async function showObjBox() {
     ${kind === "joint" ? "" : `<span>Section</span><select id="pobjS">${s.list.length ? opts(s.list, s.now) : `<option value="">(define one first)</option>`}</select>`}
     ${ws ? `<span title="The section of an area that comes out a wall">Wall Section</span><select id="pobjWS">${ws.list.length ? opts(ws.list, ws.now) : `<option value="">(define one first)</option>`}</select>` : ""}
     ${ctlOn() ? `<span>Drawing Control Type</span><select id="pobjDC">${opts(ctlList, drawCtl.k)}</select><span id="pobjCV" style="display:contents">${ctlRows()}</span>` : ""}
-    ${program === "etabs" && (drawKind() === "beam" || drawKind() === "wall") ? `<span title="A curve is drawn by its points: the first and last are its ends (a circular curve: start, a point on the arc, end)">Line Drawing Type</span><select id="pobjLT">${opts(edxCurveTypes, hm.lineType || "Straight Line")}</select>` : ""}
+    ${program === "etabs" && (drawKind() === "beam" || drawKind() === "wall") ? `<span title="A curve is drawn by its points: the first and last are its ends (Arc (3 Points): start, a point on the arc, end; Arc (Center &amp; 2 Points): the centre, then the two ends)">Line Drawing Type</span><select id="pobjLT">${opts(edxLineTypes, hm.lineType || "Straight Line")}</select>` : ""}
     ${drawKind() === "qbrace" ? `<span>Bracing Type</span><select id="pobjB">${opts(braceTypes, hm.brace || "x")}</select>` : ""}
     ${drawKind() === "qsec" ? `<span>No. of Beams</span><input id="pobjN" type="number" min="1" max="20" value="${hm.secN}"><span>Approx. Orientation</span><select id="pobjD">${opts([["X", "Parallel to X"], ["Y", "Parallel to Y"]], hm.secDir)}</select>` : ""}
     ${drawKind() === "circ" ? `<span>Sides</span><input id="pobjC" type="number" min="8" max="72" value="${hm.circN}">` : ""}
@@ -29741,6 +29741,9 @@ const edx = {curves: [], refPts: [], refPlanes: [], dims: [], devs: [], umesh: [
 const edxS = {linkProp: "", linkOff: 0, dimOff: 0, rpX: 0, rpY: 0, rpZ: 0, rplZ: 0, qaProp: "", qaAng: 0, qaX: 0, qaY: 0, stackAng: 0};
 const edxKinds = ["link", "dim", "refpt", "refpl", "devel", "stack", "qarea"];
 const edxCurveTypes = ["Straight Line", "Circular Curve", "Multilinear Curve", "Spline Curve", "Bezier Curve"];
+// Draw Beam's Line Drawing Type as ETABS 23.2 lists it (pc-captures/etabs-objects/misc, 2026-12-04), and the curve each makes.
+const edxLineTypes = ["Arc (3 Points)", "Arc (Center & 2 Points)", "Bezier", "Multilinear", "Spline", "Straight Line"];
+const edxLineCurve = {"Arc (3 Points)": "Circular Curve", "Arc (Center & 2 Points)": "Circular Curve", "Bezier": "Bezier Curve", "Multilinear": "Multilinear Curve", "Spline": "Spline Curve"};
 function edxLoad(m) {
   const on = program === "etabs";
   edx.curves = on ? m.curves || [] : []; edx.linkProps = null;
@@ -29900,11 +29903,13 @@ async function edxClick(p, x, y, dbl) {
   if (k === "qarea") {
     const sec = (await drawSection("slab")).now; if (!sec) return hmSay("Define a slab section first (Define menu).", true);
     if (!(edxS.qaX > 0 && edxS.qaY > 0)) return hmSay("Give an X and a Y Dimension above 0 in Properties of Object.", true);
-    return hmRun("add_slabs", {outlines: [edxRect(q, edxS.qaX, edxS.qaY, edxS.qaAng).map(c => [+c[0].toPrecision(12), +c[1].toPrecision(12)])], stories: st, section: sec});
+    return hmRun("quick_area_around_point", {at: [+q[0].toPrecision(12), +q[1].toPrecision(12)], x: edxS.qaX, y: edxS.qaY, angle: edxS.qaAng, stories: st, section: edxS.qaProp || sec});
   }
 }
-// Quick Draw Area Around Point: the X by Y rectangle centred on the point, turned by the local axis angle (degrees).
+// Quick Draw Area Around Point: the X by Y rectangle centred on the point. ETABS 23.2 keeps it square to the global axes
+// whatever the Local Axis (that only turns the floor's local axes; captured 2026-12-04), so the preview is not turned.
 function edxRect(c, X, Y, ang) {
+  ang = 0;
   const t = ang * Math.PI / 180, co = Math.cos(t), si = Math.sin(t);
   return [[-X / 2, -Y / 2], [X / 2, -Y / 2], [X / 2, Y / 2], [-X / 2, Y / 2]].map(([u, v]) => [c[0] + u * co - v * si, c[1] + u * si + v * co, c[2] ?? 0]);
 }
@@ -29927,13 +29932,20 @@ async function edxCurveClick(p, s, st, sec) {
   const k = drawKind(), last = hm.chain[hm.chain.length - 1];
   if (last && Math.hypot(last[0] - s.q[0], last[1] - s.q[1]) < 1e-6) return;
   hm.chain.push(s.q); draw();
-  if (hm.lineType === "Circular Curve" && hm.chain.length >= 3) return edxCurveDone(p, st, sec);
+  if (hm.lineType.startsWith("Arc") && hm.chain.length >= 3) return edxCurveDone(p, st, sec);
   $("hint").textContent = `${hm.lineType}: click the next point; Enter or a right click ends it at the last point.`;
 }
 async function edxCurveDone(p, st, sec) {
   const k = drawKind(), pts = hm.chain.slice(); hm.chain = []; draw();
   st = st || drawStories(p); sec = sec || (await drawSection(drawKinds[k])).now;
-  const a = pts[0], b = pts[pts.length - 1], through = pts.slice(1, -1).map(q => [q[0], q[1]]), type = hm.lineType;
+  // Arc (Center & 2 Points): the centre, then the two ends; the arc goes the short way round, through its middle point.
+  if (hm.lineType === "Arc (Center & 2 Points)" && pts.length === 3) {
+    const [c, s0, e0] = pts, r = Math.hypot(s0[0] - c[0], s0[1] - c[1]), t0 = Math.atan2(s0[1] - c[1], s0[0] - c[0]);
+    let dt = Math.atan2(e0[1] - c[1], e0[0] - c[0]) - t0; while (dt > Math.PI) dt -= 2 * Math.PI; while (dt < -Math.PI) dt += 2 * Math.PI;
+    const r1 = Math.hypot(e0[0] - c[0], e0[1] - c[1]), e1 = [c[0] + r * (e0[0] - c[0]) / (r1 || 1), c[1] + r * (e0[1] - c[1]) / (r1 || 1), e0[2]];
+    pts.splice(0, 3, s0, [c[0] + r * Math.cos(t0 + dt / 2), c[1] + r * Math.sin(t0 + dt / 2), s0[2]], e1);
+  }
+  const a = pts[0], b = pts[pts.length - 1], through = pts.slice(1, -1).map(q => [q[0], q[1]]), type = edxLineCurve[hm.lineType] || hm.lineType;
   if (Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-6) return hmSay("The curve's two ends are at one place.", true);
   if (type === "Circular Curve" && through.length !== 1) return hmSay("A circular curve takes three clicks: its start, a point on the arc, its end.", true);
   const j = await hmRun(k === "beam" ? "add_beams" : "add_walls", {lines: [[a[0], a[1], b[0], b[1]]], stories: st, section: sec});
@@ -29959,7 +29971,7 @@ async function edxBox(box) {
   else if (k === "stack") rows = ro("Wall Stack", edx.stack ? edx.stack.name : "") + row("Angle", "exA", edxS.stackAng) + stories;
   else if (k === "qarea") {
     const s = await drawSection("slab"); if (!edxS.qaProp || !s.list.includes(edxS.qaProp)) edxS.qaProp = s.now;
-    if (!(edxS.qaX > 0)) edxS.qaX = edxS.qaY = +(48 * 0.0254 * perM()).toPrecision(4); // ETABS's 48 in
+    if (!(edxS.qaX > 0)) edxS.qaX = edxS.qaY = +(1 * perM()).toPrecision(4); // ETABS 23.2's 1000 mm
     rows = ro("Shape of Object", "Rectangular") + `<span>Property</span><select id="exP">${s.list.length ? opts(s.list, edxS.qaProp) : `<option value="">(define one first)</option>`}</select>` + row("Local Axis", "exA", edxS.qaAng)
       + row(`X Dimension, ${U}`, "exX", edxS.qaX) + row(`Y Dimension, ${U}`, "exY", edxS.qaY) + `<span title="The Engine draws the whole rectangle; trim it with Edit > Edit Shells">Trim at Slab Edges?</span><select disabled><option>No</option></select>` + stories;
   }
