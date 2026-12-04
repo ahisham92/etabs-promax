@@ -85,8 +85,12 @@ static class SapTemplateTests
             g = Geometry(S2kWriter.Write(Model(link, "sap_2d_frames", new { type = "Braced (Concentric)" }), "a.s2k").Text);
             Check(g.Joints.Count == 12 && g.Frames.Count == 18 && Has(g, "(-3,0,0)", "(3,0,3)") && Has(g, "(-3,0,3)", "(3,0,0)") && Has(g, "(-3,0,3)", "(3,0,6)")
                 && !Has(g, "(-9,0,0)", "(-3,0,3)") && g.Restrained.Count == 4, $"concentric default: 3 bays, an X of whole braces in the middle bay only ({g.Joints.Count}, {g.Frames.Count})");
-            g = Geometry(S2kWriter.Write(Model(link, "sap_2d_frames", new { type = "Braced (Eccentric)", values = new { stories = 1, bays = 1, story_height = 3.0, bay_width = 6.0, gap_width = 1.0 } }), "a.s2k").Text);
-            Check(Has(g, "(-3,0,0)", "(-0.5,0,3)") && Has(g, "(0.5,0,3)", "(3,0,0)") && Has(g, "(-0.5,0,3)", "(0.5,0,3)"), "eccentric braces meet the beam either side of a 1 m link");
+            g = Geometry(S2kWriter.Write(Model(link, "sap_2d_frames", new { type = "Braced (Concentric)", values = new { bays = 4 } }), "a.s2k").Text);
+            Check(g.Frames.Count == 26 && Has(g, "(-6,0,0)", "(0,0,3)") && Has(g, "(6,0,3)", "(12,0,0)") && !Has(g, "(-12,0,0)", "(-6,0,3)") && !Has(g, "(0,0,0)", "(6,0,3)"),
+                $"concentric 4 bays: X braces in the 2nd and 4th bays only ({g.Frames.Count})");
+            g = Geometry(S2kWriter.Write(Model(link, "sap_2d_frames", new { type = "Braced (Eccentric)" }), "a.s2k").Text);
+            Check(g.Joints.Count == 16 && g.Frames.Count == 18 && Has(g, "(-3,0,0)", "(-0.5,0,3)") && Has(g, "(0.5,0,3)", "(3,0,0)") && Has(g, "(-3,0,3)", "(3,0,3)"),
+                $"eccentric default: braces meet the whole beam either side of a 1 m gap in the middle bay ({g.Joints.Count}, {g.Frames.Count})");
 
             g = Geometry(S2kWriter.Write(Model(link, "sap_3d_frames", new { type = "Open Frame Building" }), "a.s2k").Text);
             Check(g.Joints.Count == 36 && g.Frames.Count == 58 && g.Restrained.Count == 12 && g.Restrained.All(r => r.EndsWith('P')) && g.Joints.Contains("(-9,-6,0)") && g.Joints.Contains("(9,6,6)"),

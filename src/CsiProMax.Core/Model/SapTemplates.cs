@@ -263,14 +263,15 @@ public static class SapTemplates
     private static void Frame2D(Geo g, Form f, string type, string beams, string columns, string braces)
     {
         // SAP2000 26.3's own models (exported on Ahmed's PC, 2026-12-04): centred on the origin, a 2D pin (U1 U2 U3 R1 R3)
-        // under every column, no releases anywhere. Portal: 2 stories, 2 bays. Braced (Concentric): 2 stories, 3 bays,
-        // only the middle bay braced, by an X of two whole braces in each story.
-        bool portal = type == "Portal";
+        // under every column, beams whole from column to column, no releases anywhere. Portal: 2 stories, 2 bays. The
+        // braced frames: 2 stories, 3 bays, braces in every second bay (the 2nd, 4th, ...). Concentric: an X of two whole
+        // braces in each story. Eccentric: a chevron from the bay's bottom corners to the beam above, either side of the
+        // gap; the beam stays whole and SAP2000 meshes it at those points (its frames auto-mesh at joints).
+        bool portal = type == "Portal", eccentric = type == "Braced (Eccentric)";
         int stories = f.Count("stories", 2), bays = f.Count("bays", portal ? 2 : 3);
         double h = f.Len("story_height", 3), w = f.Len("bay_width", 6), gap = f.N("gap_width", 1);
-        if (type == "Braced (Eccentric)" && !(gap >= 0 && gap < w)) throw new ArgumentException("The gap width is 0 or more and less than the bay width.");
+        if (eccentric && !(gap >= 0 && gap < w)) throw new ArgumentException("The gap width is 0 or more and less than the bay width.");
         double x0 = -bays * w / 2;
-        int braced = bays / 2;
         var at = new int[bays + 1, stories + 1];
         for (var i = 0; i <= bays; i++) for (var s = 0; s <= stories; s++) at[i, s] = g.J(x0 + i * w, 0, s * h);
         for (var s = 1; s <= stories; s++)
@@ -278,17 +279,12 @@ public static class SapTemplates
             for (var i = 0; i <= bays; i++) g.F(at[i, s - 1], at[i, s], columns);
             for (var i = 0; i < bays; i++)
             {
-                if (type != "Braced (Eccentric)")
-                {
-                    g.F(at[i, s], at[i + 1, s], beams);
-                    if (type == "Braced (Concentric)" && i == braced) { g.F(at[i, s - 1], at[i + 1, s], braces); g.F(at[i, s], at[i + 1, s - 1], braces); }
-                    continue;
-                }
-                // Chevron braces from the bay's bottom corners up to the beam either side of the gap.
-                double half = gap / 2, mid = x0 + (i + 0.5) * w;
-                int l = g.J(mid - half, 0, s * h), r = half > 1e-9 ? g.J(mid + half, 0, s * h) : l;
-                g.F(at[i, s], l, beams); if (r != l) g.F(l, r, beams); g.F(r, at[i + 1, s], beams);
-                g.F(at[i, s - 1], l, braces, Rel.Pinned); g.F(at[i + 1, s - 1], r, braces, Rel.Pinned);
+                g.F(at[i, s], at[i + 1, s], beams);
+                if (portal || i % 2 == 0) continue;
+                if (!eccentric) { g.F(at[i, s - 1], at[i + 1, s], braces); g.F(at[i, s], at[i + 1, s - 1], braces); continue; }
+                double mid = x0 + (i + 0.5) * w;
+                g.F(at[i, s - 1], g.J(mid - gap / 2, 0, s * h), braces);
+                g.F(g.J(mid + gap / 2, 0, s * h), at[i + 1, s - 1], braces);
             }
         }
         for (var i = 0; i <= bays; i++) g.Hold(at[i, 0], Pin2D);
