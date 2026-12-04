@@ -23,7 +23,7 @@ const string Help = """
       cpm file-edit <in> <out> [--shapes <file>] "<edit>" ...
                                  Changes an ETABS model file without the program, record by record, as ETABS saves the
                                  same change; an edit not proven yet is refused by name and nothing is written. Edits:
-                                 add-joint x y z | move-joint name dx dy dz | add-frame i j section | add-column x y z1 z2 section | add-wall-panel j1 j2 j3 j4 property | add-opening x1 y1 .. x4 y4 z | set-frame-section
+                                 add-joint x y z | move-joint name dx dy dz | add-frame i j section | add-column x y z1 z2 section | add-wall-panel j1 j2 j3 j4 property | add-opening x1 y1 .. x4 y4 z | release-m3 frame i|j|both | set-end-offsets frame i j rigid | set-frame-mesh frame segments | set-frame-wind frame ice coefficient | set-frame-section
                                  frame section | delete-frame name | add-frame-section name like depth width |
                                  add-area j1 j2 j3 j4 property | add-load-pattern name type | add-frame-load frame
                                  pattern value | set-restraint joint fixed|pinned | add-joint-force joint pattern
@@ -177,6 +177,10 @@ try
                     "add-frame" => "frame " + edits.AddFrame(S(1), S(2), S(3)),
                     "add-column" => "frame " + edits.AddColumn(D(1), D(2), D(3), D(4), S(5)),
                     "add-wall-panel" => "area " + edits.AddWall([S(1), S(2), S(3), S(4)], S(5)),
+                    "release-m3" => Do(() => edits.SetFrameMomentRelease(S(1), S(2))),
+                    "set-frame-wind" => Do(() => edits.SetOpenStructureWind(S(1), D(2), D(3))),
+                    "set-frame-mesh" => Do(() => edits.SetFrameMeshSegments(S(1), (int)D(2))),
+                    "set-end-offsets" => Do(() => edits.SetEndOffsets(S(1), D(2), D(3), D(4))),
                     "add-opening" => "area " + edits.AddOpening([(D(1), D(2)), (D(3), D(4)), (D(5), D(6)), (D(7), D(8))], D(9)),
                     "set-frame-section" => Do(() => edits.SetFrameSection(S(1), S(2))),
                     "delete-frame" => Do(() => edits.DeleteFrame(S(1))),

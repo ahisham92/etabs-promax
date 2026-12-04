@@ -1790,6 +1790,81 @@ public sealed class EdbEdits
 
     const int PierList = 9, FLabels = 64, FPierSlot = 5;
 
+    /// <summary>Releases a beam's major moment (M3) at its I end, its J end or both, with no partial fixity: the program
+    /// keeps the ends in the upper half of the third of field 64's eight-byte slots, 1 for I, 2 for J, 3 for both (16 of
+    /// series 2: beam 31 at both ends; 139 of series 3: beam 32 at I only). Releases of other directions are not
+    /// proven, so a beam with a release already is refused.</summary>
+    public void SetFrameMomentRelease(string frame, string ends)
+    {
+        var mask = ends switch { "i" => 1L, "j" => 2L, "both" => 3L, _ => throw Refused($"M3 released at '{ends}'; the series released i, j or both") };
+        var record = Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", 17);
+        if (record.Items![FKind].Number != BeamKind) throw Refused($"releasing frame {frame}, which is not a beam");
+        if (record.Items[FLabels].Items is not { Count: 6 } slots || slots[FReleaseSlot].Kind != Kind.Double) throw NoTemplate("a frame's label list of six");
+        if (BitConverter.ToInt64(slots[FReleaseSlot].Bytes) != 0) throw Refused($"frame {frame}, which has releases already; the series released a beam with none");
+        slots[FReleaseSlot].Bytes = BitConverter.GetBytes(mask << 32);
+        Changed();
+    }
+
+    const int FReleaseSlot = 2;
+
+    /// <summary>A frame's open structure wind with ice and a drag coefficient of the user's (138 of series 3: beam 31,
+    /// ice 0.01 m, coefficient 1.6). The layouts read the record as b d i b b d, but the ice thickness is the eight bytes
+    /// that end on the fourth field's byte (10 mm is 00 00 00 00 00 00 24 40 there), so it is written into those bytes;
+    /// then 0 for the user's coefficient (1 is the program's) and the coefficient.</summary>
+    public void SetOpenStructureWind(string frame, double iceThickness, double coefficient)
+    {
+        if (iceThickness < 0 || coefficient <= 0) throw Refused($"ice {N(iceThickness)} and a coefficient of {N(coefficient)}");
+        var record = Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", 17);
+        var wind = record.Field("Wind")!;
+        if (!Is(wind, "WindOverwrite", 1) || wind.Items!.Count != 6 || wind.Items[1].Kind != Kind.Double || wind.Items[2].Kind != Kind.Int32 || wind.Items[3].Kind != Kind.Byte)
+            throw NoTemplate($"frame {frame}'s open structure wind record");
+        var w = wind.Items;
+        if (w[0].Number != 1) throw Refused($"frame {frame}, which takes no open structure wind; the series changed a frame that did");
+        var block = w[1].Bytes.Concat(BitConverter.GetBytes((int)w[2].Number)).Append((byte)w[3].Number).ToArray();
+        BitConverter.GetBytes(iceThickness).CopyTo(block, 5);
+        w[1].Bytes = block[..8];
+        w[2].Number = BitConverter.ToInt32(block, 8);
+        w[3].Number = block[12];
+        w[4].Number = 0;
+        SetDouble(w[5], coefficient);
+        Changed();
+    }
+
+    /// <summary>A frame's auto mesh with a least number of segments (134 of series 3: beam 31, meshed at joints and
+    /// frames as before, at least 4 pieces): the auto mesh record's flag for the least number, and the number.</summary>
+    public void SetFrameMeshSegments(string frame, int segments)
+    {
+        if (segments is < 1 or > 1000) throw Refused($"{segments} mesh segments");
+        var record = Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", 17);
+        var mesh = record.Items![FAutoMesh];
+        if (!Is(mesh, "S_FrameAutoMesh", 1)) throw NoTemplate($"frame {frame}'s auto mesh record");
+        if (mesh.Items![0].Number != 1) throw Refused($"frame {frame}, which is not meshed automatically; the series set the segments of a frame that was");
+        mesh.Items[3].Number = 1;
+        mesh.Items[5].Number = segments;
+        Changed();
+    }
+
+    /// <summary>Gives a beam end offsets of its own instead of the automatic ones (133 of series 3: beam 31, 0.2 m at each
+    /// end, rigid zone factor 0.5): automatic off, and three doubles in the bytes after it, each offset as a part of the
+    /// beam's length (0.2 / 6 m), then the rigid zone factor. Series 2's 17 asked for automatic offsets with a factor of
+    /// 0.5 and the program kept nothing, so only offsets of the user's are written.</summary>
+    public void SetEndOffsets(string frame, double offsetI, double offsetJ, double rigidFactor)
+    {
+        if (rigidFactor is < 0 or > 1) throw Refused($"a rigid zone factor of {rigidFactor}");
+        var record = Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", 17);
+        var f = record.Items!;
+        if (f[FKind].Number != BeamKind) throw Refused($"end offsets on frame {frame}, which is not a beam; the series gave them to a beam");
+        var length = f[FLength].Double;
+        if (offsetI < 0 || offsetJ < 0 || offsetI + offsetJ >= length) throw Refused($"end offsets of {N(offsetI)} and {N(offsetJ)} on a frame {N(length)} long");
+        var auto = record.Field("AutoOffset")!;
+        var at = f.IndexOf(auto) + 1;
+        if (f.Skip(at).Take(24).Any(v => v.Kind != Kind.Byte)) throw NoTemplate("the bytes after a frame's automatic offset flag");
+        auto.Number = 0;
+        var bytes = new[] { offsetI / length, offsetJ / length, rigidFactor }.SelectMany(BitConverter.GetBytes).ToArray();
+        for (var k = 0; k < 24; k++) f[at + k].Number = bytes[k];
+        Changed();
+    }
+
     // ---------------------------------------------------------------- edit series 3 (ETABS 23.2, 2026-12-04 17:12-17:45 Cairo)
 
     /// <summary>The record field at a path as <see cref="ProgramFileDiff.Dump"/> writes it ("/29/MiscOptions@6/17"): item

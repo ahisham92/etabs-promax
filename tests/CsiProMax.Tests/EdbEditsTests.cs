@@ -801,6 +801,45 @@ static class EdbEditsTests
             Refused(() => new EdbEdits(again).AddOpening([(2000, 2000), (4000, 2000), (4000, 4000), (2000, 4000)], 3000), "which is there already", "an opening on plan points used already");
         });
 
+        yield return ("EDB edits (series 3): a beam's moment release, end offsets, mesh segments and open structure wind", () =>
+        {
+            var m = Open(Model());
+            var beam = List(m, 4, 1)[1];
+            var mesh = Rec("S_FrameAutoMesh", 1);
+            mesh.Items![0].Number = 1; mesh.Items[5].Number = 2;
+            var at = beam.Items!.IndexOf(beam.Field("AutoMesh")!);
+            beam.Items[at] = new Value { Kind = Kind.Record, Name = "AutoMesh", Class = mesh.Class, Format = mesh.Format, Items = mesh.Items };
+            var wind = Rec("WindOverwrite", 1);
+            wind.Items![0].Number = 1; wind.Items[4].Number = 1; Dbl(wind.Items[5], 1);
+            at = beam.Items.IndexOf(beam.Field("Wind")!);
+            beam.Items[at] = new Value { Kind = Kind.Record, Name = "Wind", Class = wind.Class, Format = wind.Format, Items = wind.Items };
+            beam.Field("AutoOffset")!.Number = 1;
+            var back = Open(m.Write());
+
+            var edits = new EdbEdits(back);
+            edits.SetFrameMomentRelease("1", "i");
+            edits.SetFrameMomentRelease("2", "both");
+            edits.SetEndOffsets("2", 200, 200, 0.5);
+            edits.SetFrameMeshSegments("2", 4);
+            edits.SetOpenStructureWind("2", 10, 1.6);
+            var again = Open(back.Write());
+            var frames = List(again, 4, 1);
+            Check(BitConverter.ToInt64(frames[0].Items![64].Items![2].Bytes) == 1L << 32 && BitConverter.ToInt64(frames[1].Items![64].Items![2].Bytes) == 3L << 32, "M3 released at I on beam 1, at both ends on beam 2");
+            var f = frames[1].Items!;
+            var auto = f.IndexOf(frames[1].Field("AutoOffset")!);
+            var bytes = f.Skip(auto + 1).Take(24).Select(v => (byte)v.Number).ToArray();
+            Check(frames[1].Field("AutoOffset")!.Number == 0 && BitConverter.ToDouble(bytes, 0) == 200.0 / 6000 && BitConverter.ToDouble(bytes, 8) == 200.0 / 6000 && BitConverter.ToDouble(bytes, 16) == 0.5, "0.2 m offsets as parts of 6 m, factor 0.5");
+            var m2 = frames[1].Field("AutoMesh")!.Items!;
+            Check(m2[3].Number == 1 && m2[5].Number == 4, "at least 4 segments");
+            var w = frames[1].Field("Wind")!.Items!;
+            var block = w[1].Bytes.Concat(BitConverter.GetBytes((int)w[2].Number)).Append((byte)w[3].Number).ToArray();
+            Check(BitConverter.ToDouble(block, 5) == 10 && w[4].Number == 0 && w[5].Double == 1.6, "ice 10 mm and the user's coefficient 1.6");
+            Refused(() => new EdbEdits(again).SetFrameMomentRelease("2", "i"), "has releases already", "a second release");
+            Refused(() => new EdbEdits(again).SetEndOffsets("3", 4000, 3000, 0.5), "on a frame 6000 long", "offsets longer than the beam");
+            Refused(() => new EdbEdits(again).SetFrameMeshSegments("3", 4), "auto mesh record", "a frame without its auto mesh record");
+            Refused(() => new EdbEdits(again).SetOpenStructureWind("3", 10, 1.6), "open structure wind record", "a frame without its wind record");
+        });
+
         yield return ("EDB edits: a load pattern brings its linear static case, and a line load is added from a file that has one", () =>
         {
             var m = Open(Model());
