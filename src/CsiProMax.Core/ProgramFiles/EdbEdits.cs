@@ -1807,6 +1807,34 @@ public sealed class EdbEdits
 
     const int FReleaseSlot = 2;
 
+    /// <summary>A concrete material's stress-strain curve of the user's (151c of series 3: C40 through (-0.0035, -40 MPa),
+    /// (0, 0) and (0.0001, 3 MPa)): the curve type 0, and the points kept as parts of the strain at f'c (strain x E / f'c)
+    /// and of f'c, each with the program's point name (-5 the last point in compression, 1 the origin, 5 the last in
+    /// tension, as 151b and 151c showed). Only curves of an origin and at most one point each side are proven.</summary>
+    public void SetUserStressStrain(string material, IReadOnlyList<(double Strain, double Stress)> points)
+    {
+        var record = Model.Section(PropertiesSection).Field("Materials")?.Items?.FirstOrDefault(m => m.Field("Name")?.Text == material)
+            ?? throw new InvalidDataException($"The model has no material {material}.");
+        var concrete = record.Field("Concrete");
+        var curve = record.Field("SSCurve2");
+        if (!Is(record, "MaterialProperty", 3) || concrete is null || !Is(concrete, "MaterialPropertyConcrete", 11) || curve is null || !Is(curve, "StressStrainCurve", 7))
+            throw Refused($"material {material}, which is not a concrete of the proven format with its curve record");
+        var sorted = points.OrderBy(p => p.Strain).ToList();
+        if (sorted.Count(p => p.Strain == 0 && p.Stress == 0) != 1 || sorted.Count(p => p.Strain < 0) > 1 || sorted.Count(p => p.Strain > 0) > 1
+            || sorted.Any(p => Math.Sign(p.Strain) != Math.Sign(p.Stress)))
+            throw Refused("a curve other than the origin and at most one point in compression and one in tension");
+        var fc = concrete.Field("Fc")!.Double;
+        var e = record.Field("Temperatures")?.Items?.FirstOrDefault()?.Field("E")?.Items?.FirstOrDefault()?.Double ?? throw NoTemplate($"material {material}'s modulus");
+        concrete.Field("SSCurveType")!.Number = 0;
+        var c = curve.Items!;
+        if (curve.Field("Name")!.Text.Length == 0) SetText(curve.Field("Name")!, "SSC1");
+        c[2].Number = sorted.Count;
+        c[3].Items = sorted.Select(p => new Value { Kind = Kind.Int32, Number = p.Strain < 0 ? -5 : p.Strain == 0 ? 1 : 5 }).ToList();
+        curve.Field("Strain")!.Items = sorted.Select(p => DoubleValue(p.Strain * e / fc)).ToList();
+        curve.Field("Stress")!.Items = sorted.Select(p => DoubleValue(p.Stress / fc)).ToList();
+        Changed();
+    }
+
     /// <summary>Gives a joint a panel zone with its properties from the column, no link, beams to the other object, axes
     /// from the column (161 of series 3: joint 22): the program added a panel zone property after the last (PZone2 beside
     /// the template's PZone1), a copy of one with those options with new GUIDs, and the joint's field 39 names it. Only

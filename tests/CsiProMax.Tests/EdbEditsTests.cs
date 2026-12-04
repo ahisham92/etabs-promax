@@ -858,6 +858,30 @@ static class EdbEditsTests
             Refused(() => new EdbEdits(Open(m.Write())).AddPanelZone("2"), "not the ones from the column", "a panel zone property with other options");
         });
 
+        yield return ("EDB edits (series 3): a concrete's stress-strain curve of the user's", () =>
+        {
+            var m = Open(Model());
+            var material = m.Section(2).Field("Materials")!.Items![0];
+            Value Put(string field, Value record)
+            {
+                var at = material.Items!.IndexOf(material.Field(field)!);
+                return material.Items[at] = new Value { Kind = Kind.Record, Name = field, Class = record.Class, Format = record.Format, Items = record.Items };
+            }
+            var concrete = Rec("MaterialPropertyConcrete", 11);
+            Dbl(concrete.Field("Fc")!, 40); concrete.Field("SSCurveType")!.Number = 2;
+            Put("Concrete", concrete);
+            Put("SSCurve2", Rec("StressStrainCurve", 7));
+            var back = Open(m.Write());
+            new EdbEdits(back).SetUserStressStrain("4000Psi", [(-0.0035, -40), (0, 0), (0.0001, 3)]);
+            var again = Open(back.Write());
+            var mat = again.Section(2).Field("Materials")!.Items![0];
+            var curve = mat.Field("SSCurve2")!;
+            var e = 24855.578060051776;
+            Check(mat.Field("Concrete")!.Field("SSCurveType")!.Number == 0 && curve.Field("Name")!.Text == "SSC1" && curve.Items![2].Number == 3 && Numbers(curve.Items[3]) == "-5 1 5", "a user curve SSC1 of three points named -5, 1, 5");
+            Check(curve.Field("Strain")!.Items![0].Double == -0.0035 * e / 40 && curve.Field("Stress")!.Items![2].Double == 3.0 / 40, "kept as parts of the strain at f'c and of f'c");
+            Refused(() => new EdbEdits(again).SetUserStressStrain("4000Psi", [(-0.002, -30), (-0.0035, -40), (0, 0)]), "at most one point", "two points in compression");
+        });
+
         yield return ("EDB edits: a load pattern brings its linear static case, and a line load is added from a file that has one", () =>
         {
             var m = Open(Model());
