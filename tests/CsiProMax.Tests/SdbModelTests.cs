@@ -275,6 +275,7 @@ static class SdbModelTests
             var t = CsiTableText.Parse(result.Text);
             Check(Has(t, "PREFERENCES - STEEL DESIGN - AISC 360-16", ("THDesign", "Step-by-Step"), ("Provision", "ASD"), ("OmegaTF", "2"), ("SRatioLimit", "0.91")), "steel preferences, safety factors under ASD");
             Check(!Row(t, "PREFERENCES - STEEL DESIGN - AISC 360-16", _ => true)!.ContainsKey("PhiB"), "no resistance factors under ASD");
+            Check(result.Sources.Any(s => s.Field == "THDesign" && s.From == "SteelPreferences.1 bytes 0-3" && s.Words is { } w && w.Contains((2, "Step-by-Step"))), "a preference names its record's field, with its words");
             Check(!t.ContainsKey("PREFERENCES - CONCRETE DESIGN - ACI 318-19") && result.Notes.Any(n => n.Contains("ConcretePreferences format 15", StringComparison.Ordinal)), "a format not learnt is left out with a note");
             Check(Has(t, "ANALYSIS OPTIONS", ("Solver", "Multithreaded"), ("HingeOpt", "As Links"), ("MaxFileSize", "77"), ("StiffCase", "DEAD")), "analysis options");
             Check(Has(t, "OPTIONS - COLORS - DISPLAY", ("DeviceType", "Screen"), ("Points", "Red"), ("Selection", "10504778"), ("Darkness", "0.37")), "screen colours, a mixed colour as its number");
@@ -298,6 +299,12 @@ static class SdbModelTests
             Check(result.Sources.Any(s => s.Table == "CONNECTIVITY - FRAME" && s.Row == 1 && s.Field == "JointI" && s.From == "Frames[1].JointI -> Points"), "a reference");
             Check(result.Sources.Any(s => s.Table == "JOINT COORDINATES" && s.Field == "XorR" && s.From == "Points[2].X"), "a coordinate");
             Check(result.Sources.Any(s => s.Table == "CASE - MODAL 1 - GENERAL" && s.Field == "MaxNumModes" && s.From.Contains("SolutionControl", StringComparison.Ordinal)), "bytes inside a raw block");
+            // One place for each value, and the word list for a code, so the writer can put a word back as its code
+            // (asked by the SAP2000 writer thread, 2026-12-04).
+            Check(result.Sources.Where(s => !s.From.StartsWith("fixed", StringComparison.Ordinal)).All(s => !s.From.Contains(" block ", StringComparison.Ordinal) && !System.Text.RegularExpressions.Regex.IsMatch(s.From, @"\.\d+-\d+ ")), "no source spans fields or names a block");
+            Check(result.Sources.Any(s => s.Field == "RebarOpt" && s.From.EndsWith(".RebarOpt", StringComparison.Ordinal) && s.Words is { } w && w.Contains((1, "One Layer"))), "a code keeps its word list");
+            Check(result.Sources.Any(s => s.Field == "RebarMat" && s.From.EndsWith(".RebarMaterial -> Materials", StringComparison.Ordinal)), "the rebar material is a field of its own");
+            Check(result.Sources.Where(s => s.Field is "XorR" or "GroupName").All(s => s.Words is null), "a number or a name has no word list");
             var t = CsiTableText.Parse(result.Text);
             var cells = t.Values.Sum(rows => rows.Sum(r => r.Count));
             Check(cells == result.Sources.Count, $"every value has its source ({cells} values, {result.Sources.Count} sources)");
