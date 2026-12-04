@@ -669,6 +669,49 @@ static class EdbEditsTests
             Refused(() => new EdbEdits(back).AddWallProperty("W2", "SLAB200", 200), "not a wall of one thickness", "a slab as the wall's model");
         });
 
+        yield return ("EDB edits (series 3): grid lines moved and added, a response spectrum case, Ritz modes", () =>
+        {
+            var m = Open(Model());
+            Value Guide(string name, double at)
+            {
+                var g = Rec("Guide", 2);
+                Txt(g.Items![0], name); Txt(g.Items[1], G()); g.Items[2].Bytes = new byte[72]; BitConverter.GetBytes(at).CopyTo(g.Items[2].Bytes, 8);
+                return g;
+            }
+            var grid = Rec("GridSystem", 2);
+            Txt(grid.Items![0], "G1"); Txt(grid.Items[2], G());
+            grid.Items[7].Items = [Guide("A", 0), Guide("B", 6000), Guide("C", 12000)]; grid.Items[4].Number = 3;
+            grid.Items[8].Items = [Guide("1", 0), Guide("2", 6000)]; grid.Items[5].Number = 2;
+            m.Section(1).Items![35].Items = [grid];
+            var function = Rec("Function", 13);
+            Txt(function.Field("Guid")!, G()); Txt(function.Field("Name")!, "RSASCE");
+            m.Section(6).Items![9].Items = [Rec("Function", 13), function];
+            Txt(m.Section(6).Items![9].Items![0].Field("Name")!, "RampTH");
+            var rsx = Case("RSX", 8, 1, 3);
+            rsx.Field("NLoads")!.Number = 1; rsx.Items![18].Items![0].Items![5].Number = 1;
+            List(m, 6, 3).Add(rsx);
+            var edits = new EdbEdits(m);
+            edits.SetGridOrdinate("B", 6500);
+            edits.AddGridLine("D", "C", 18000);
+            edits.AddResponseSpectrumCase("RSA", "RSX", "RSASCE");
+            edits.SetModalRitz("Modal", "Dead");
+            var back = Open(m.Write());
+            var g1 = back.Section(1).Items![35].Items![0].Items!;
+            var x = g1[7].Items!;
+            Check(BitConverter.ToDouble(x[1].Items![2].Bytes, 8) == 6500 && x.Count == 4 && g1[4].Number == 4, "B at 6.5 m, four X lines counted");
+            Check(x[3].Field("Name")!.Text == "D" && BitConverter.ToDouble(x[3].Items![2].Bytes, 8) == 18000 && x[3].Items[1].Text != x[2].Items[1].Text, "D at 18 m with its own GUID");
+            var cases = List(back, 6, 3);
+            var rsa = cases[^1];
+            Check(rsa.Items![0].Text == "RSA" && rsa.Items[18].Items![0].Items![5].Number == 2 && rsa.Field("CaseIndex")!.Number == 4 && rsa.Field("RunState")!.Number == 0, "RSA on the second function, case index 4");
+            var modal = cases.First(c => c.Items![0].Text == "Modal");
+            var load = modal.Items![18].Items![0];
+            Check(modal.Field("Type")!.Number == 7 && modal.Field("NLoads")!.Number == 1 && load.Field("LoadName")!.Number == 1 && load.Field("TargetMassRatio")!.Double == 99, "Ritz on Dead to 99 %");
+            Refused(() => new EdbEdits(back).AddGridLine("D", "A", 24000), "a second grid line D", "a grid name used already");
+            Refused(() => new EdbEdits(back).SetModalRitz("Modal", "Dead"), "not an eigen modal case", "Ritz twice");
+            Refused(() => new EdbEdits(back).AddResponseSpectrumCase("RS2", "Dead", "RSASCE"), "not a response spectrum case", "a static case as the model");
+            Refused(() => new EdbEdits(back).SetWallCreepRebarRatio("1", 0.004), "a floor", "a creep ratio on a floor");
+        });
+
         yield return ("EDB edits: a load pattern brings its linear static case, and a line load is added from a file that has one", () =>
         {
             var m = Open(Model());
