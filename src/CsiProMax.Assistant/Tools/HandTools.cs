@@ -199,6 +199,12 @@ public static class HandTools
             Visible: g.TryGetProperty("visible", out var v) && v.ValueKind is JsonValueKind.True or JsonValueKind.False ? v.GetBoolean() : (bool?)null, Bubble: Opt(g, "bubble"))).ToList();
         if (rows.FirstOrDefault(r => r.Dir is not ("X" or "Y")) is { Label.Length: > 0 } bad) throw new ToolInputException($"Grid {bad.Label}: the direction is X or Y.");
         if (rows.GroupBy(r => r.Label, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1) is { } twice) throw new ToolInputException($"Two grid lines are labelled '{twice.Key}'.");
+        // The program files hold a label in double quotes, so one with a double quote in it cannot be written (edit carry, 2026-12-04).
+        if (rows.FirstOrDefault(r => r.Label.Contains('"')) is { Label.Length: > 0 } quoted) throw new ToolInputException($"Grid {quoted.Label}: a grid label cannot hold a double quote.");
+        // SAP2000 keeps the bubble size on each grid line (GRID LINES BubbleSize), so with no lines it has nowhere to go
+        // (edit carry, 2026-12-04).
+        if (Num(a, "bubble_size") is > 0 && Offline(e).Model.Target == "sap2000" && rows.Count == 0)
+            throw new ToolInputException("SAP2000 keeps the bubble size on each grid line; with no grid lines there is no bubble size to set.");
         return Offline(e).Edit(m =>
         {
             var old = m.Grids.ToDictionary(g => g.Label + "|" + g.Direction, StringComparer.Ordinal);

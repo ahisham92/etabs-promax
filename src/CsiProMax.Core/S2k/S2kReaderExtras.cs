@@ -85,8 +85,19 @@ public static partial class S2kReader
     private static void Groups(StructuralModel m, List<Dictionary<string, string>> defs, List<Dictionary<string, string>> members, Dictionary<string, Xyz> joints,
         Func<string, string> jointAt, Dictionary<string, (string Label, string Story)> frameAt, Dictionary<string, (string Label, string Story)> areaAt, List<string> stories)
     {
-        // "ALL" is SAP2000's own; a group named for a story is the one CSI ProMax writes for it.
-        bool Skip(string g) => g.Length == 0 || g.Equals("ALL", StringComparison.OrdinalIgnoreCase) || stories.Exists(s => s.Equals(g, StringComparison.OrdinalIgnoreCase));
+        // "ALL" is SAP2000's own; a group named for a story is the one CSI ProMax writes for it when it has members and all
+        // of them are on that story. An empty one, or one reaching other stories, is the engineer's own (edit carry,
+        // 2026-12-04: define_group "Story1" was dropped from SAP2000's and SAFE's files).
+        string? On(Dictionary<string, string> r) => S(r, "ObjectType").ToUpperInvariant() switch
+        {
+            "FRAME" => frameAt.TryGetValue(S(r, "ObjectLabel"), out var f) ? f.Story : null,
+            "AREA" => areaAt.TryGetValue(S(r, "ObjectLabel"), out var a) ? a.Story : null,
+            "JOINT" when joints.ContainsKey(S(r, "ObjectLabel")) => jointAt(S(r, "ObjectLabel")).Split('@') is { Length: 2 } j ? j[1] : null,
+            _ => null,
+        };
+        var own = new HashSet<string>(stories.Where(s => members.Where(r => S(r, "GroupName").Equals(s, StringComparison.OrdinalIgnoreCase)).ToList() is { Count: > 0 } held
+            && held.All(r => string.Equals(On(r), s, StringComparison.OrdinalIgnoreCase))), StringComparer.OrdinalIgnoreCase);
+        bool Skip(string g) => g.Length == 0 || g.Equals("ALL", StringComparison.OrdinalIgnoreCase) || own.Contains(g);
         var lines = new List<string>();
         var names = defs.Select(r => S(r, "GroupName")).Concat(members.Select(r => S(r, "GroupName"))).Where(g => !Skip(g)).Distinct(StringComparer.Ordinal).ToList();
         foreach (var g in names)
