@@ -8,7 +8,7 @@ namespace CsiProMax.ProgramFiles;
 public sealed partial class EdbEdits
 {
     // FrameSection@19 fields the section designer's new section sets.
-    const int FsMaterial = 6, FsShape = 8, FsT3 = 12, FsT2 = 13, FsWidth = 17, FsDesign = 57, FsPolygonCount = 88, FsRebarCount = 90, FsOutlines = 93;
+    const int FsMaterial = 6, FsShape = 8, FsT3 = 12, FsT2 = 13, FsWidth = 17, FsSdIndex = 57, FsPolygonCount = 88, FsRebarCount = 90, FsOutlines = 93;
     const int SdShape = 13, RectangleShape = 8;
 
     /// <summary>The values ETABS 23.2 gave a new, empty section designer section (155b of series 3: SD1 in 4000Psi
@@ -56,7 +56,8 @@ public sealed partial class EdbEdits
         f[FsMaterial].Number = index;
         f[FsShape].Number = SdShape;
         SetDoubles(f, SdPlaceholder);
-        f[FsDesign].Number = 0;
+        // No place in the section designer list: an empty section has no shapes (155b).
+        f[FsSdIndex].Number = 0;
         f[FsPolygonCount].Number = 0;
         section.Field("Polygons")!.Items = null;
         f[FsRebarCount].Number = 0;
@@ -86,7 +87,7 @@ public sealed partial class EdbEdits
     /// section copied with GUIDs of its own, and the other's shapes in the section designer list copied after the last,
     /// renamed. The program computes an SD section's properties (torsion constant, shear areas) by its own method, so a
     /// section with shapes is only ever written as a copy of one it computed (412 of series 4: SD2, a 400 x 400 C40
-    /// rectangle).</summary>
+    /// rectangle). The copy gets its own place in the list in field 57, as ETABS gave SD3 (415).</summary>
     public void AddSdSectionLike(string name, string like)
     {
         var sections = Model.Section(PropertiesSection).Field("FrameSections")?.Items ?? throw NoTemplate("the frame section list");
@@ -98,14 +99,19 @@ public sealed partial class EdbEdits
         if (shapes.Count > 1) throw Refused($"{like}, which the section designer list holds twice");
         if (shapes.Count == 0 && source.Items[FsPolygonCount].Number != 0) throw NoTemplate($"the section designer shapes of {like}");
 
+        if (shapes.Count == 1 && source.Items[FsSdIndex].Number != list.Items!.IndexOf(shapes[0]) + 1)
+            throw NoTemplate($"{like}'s place in the section designer list");
         var section = Fresh(source);
         SetText(section.Items![0], name);
         sections.Add(section);
         if (shapes.Count == 1)
         {
+            // Field 57 is the section's place in the section designer list, from 1 (415 of series 4: SD2 1, SD3 2).
+            // A copy left pointing at the original's place makes the program keep one entry on its next save.
             var copy = Fresh(shapes[0]);
             SetText(copy.Field("Name")!, name);
             list.Items!.Add(copy);
+            section.Items![FsSdIndex].Number = list.Items.Count;
         }
         Changed();
     }
