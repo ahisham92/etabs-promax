@@ -423,8 +423,8 @@ public sealed class SdbEdits
         if (damping is { } d) SetDouble(fn.Field("DampingRatio")!, d); // x034: RS2 at 0.05
         // The new function's auto seismic blocks start empty where the model's own functions hold values (x034 to x037,
         // the same in all four): NBCC95 bytes 4-7, 12-15 and the double at 16; IBC2003 the doubles at 12 and 20.
-        Clear(fn.Field("NBCC95"), 112 / 2, (4, 4), (12, 4), (16, 8));
-        Clear(fn.Field("IBC2003"), 610 / 2, (12, 8), (20, 8));
+        Clear(fn.Field("NBCC95"), 56, (4, 4), (12, 4), (16, 8));
+        Clear(fn.Field("IBC2003"), 212, (12, 8), (20, 8)); // 212 bytes since PR 460 (305 before, with the next 93)
         functions.Add(fn);
         Recount("Functions");
         var place = functions.Count;
@@ -1109,6 +1109,346 @@ public sealed class SdbEdits
         SetDouble(load.Field("Value")!, value);
         loads.Add(load);
         Recount("AreaUniformLoads");
+    }
+
+    // ---------------------------------------------------------------- joint and frame assignments in lists of their own
+    // Each of these lists was empty in the model SAP2000 started from, so a new record is built from the layout
+    // (every field 0 or empty) with the values the save showed set (sap-writer x033 to x062, SAP2000 26.3, 2026-12-04).
+    // A record goes after the last one; one for an object before the last object listed is refused, since the order
+    // SAP2000 keeps for several records was not in the saves.
+
+    /// <summary>A record of a class and format with every field as the layout reads it, 0 or empty.</summary>
+    Value Blank(string cls, int format)
+    {
+        var fields = Model.Layouts.Of(cls, format, Model.Version) ?? throw NoTemplate($"the layout of {cls} format {format}");
+        return new Value { Kind = Kind.Record, Class = cls, Format = format, Items = BlankFields(fields) };
+    }
+
+    static List<Value> BlankFields(IReadOnlyList<Field> fields)
+    {
+        var list = new List<Value>();
+        foreach (var f in fields)
+        {
+            list.Add(f.Kind switch
+            {
+                Kind.Double => new Value { Kind = f.Kind, Name = f.Name, Bytes = new byte[8] },
+                Kind.Text => new Value { Kind = f.Kind, Name = f.Name, Bytes = [] },
+                Kind.Raw => new Value { Kind = f.Kind, Name = f.Name, Bytes = new byte[f.Size] },
+                Kind.Byte or Kind.Int16 or Kind.Int32 or Kind.Int64 or Kind.List or Kind.Record => new Value { Kind = f.Kind, Name = f.Name },
+                _ => throw NoTemplate($"a blank field of kind {f.Kind}"),
+            });
+        }
+        return list;
+    }
+
+    static void SetDoubles(Value list, IReadOnlyList<double> values)
+    {
+        if (list.Kind != Kind.List) throw NoTemplate("a list of numbers");
+        list.Items = values.Select(v => { var d = new Value { Kind = Kind.Double, Bytes = new byte[8] }; SetDouble(d, v); return d; }).ToList();
+        list.Rows = 1;
+        list.Columns = values.Count;
+    }
+
+    static void SetBytes(Value raw, int at, ReadOnlySpan<byte> bytes)
+    {
+        if (raw.Kind != Kind.Raw || raw.Bytes.Length < at + bytes.Length) throw NoTemplate("a raw block of the size the saves showed");
+        var b = (byte[])raw.Bytes.Clone();
+        bytes.CopyTo(b.AsSpan(at));
+        raw.Bytes = b;
+    }
+
+    /// <summary>Adds a record to one of these lists after checking the object comes after every object listed.</summary>
+    void Append(string listName, Value record, string objectField, long objectPlace, string what)
+    {
+        var list = List(listName, create: true);
+        if (list.Any(r => r.Field(objectField)?.Number >= objectPlace))
+            throw Refused($"{what} for an object at or before one already listed; the order SAP2000 keeps was not in the saves");
+        list.Add(record);
+        Recount(listName);
+    }
+
+    int PointPlace(string joint) { var points = List("Points"); return points.IndexOf(Find(points, JName, joint, "joint", "S_POINTOBJECTS", 3)) + 1; }
+    int FramePlace(string frame) { var frames = List("Frames"); return frames.IndexOf(Find(frames, FName, frame, "frame", "S_LINEOBJECTS", 4)) + 1; }
+    int AreaPlace(string area) { var areas = List("Areas"); return areas.IndexOf(Find(areas, AName, area, "area", "S_AREAOBJECTS", 8)) + 1; }
+
+    int PatternPlace1(string pattern)
+    {
+        var p = List("LoadPatterns").FindIndex(x => x.Field("Name")?.Text == pattern);
+        return p < 0 ? throw new InvalidDataException($"The model has no load pattern {pattern}.") : p + 1;
+    }
+
+    /// <summary>A joint force in the global system, as PointObj.SetLoadForce does (x052: joint 14 in DEAD, F1 10, F3 -20,
+    /// M3 5): the six values, and fields 5 to 7 as 0, 1, 0, as the save had them.</summary>
+    public void AddJointForce(string joint, string pattern, double[] values)
+    {
+        if (values.Length != 6) throw new ArgumentException("A joint force is six values: F1 F2 F3 M1 M2 M3.");
+        Unlocked();
+        var r = Blank("TYJFLoad", 1);
+        r.Items![0].Number = 1;
+        var place = PointPlace(joint);
+        r.Field("Point")!.Number = place;
+        r.Field("Pattern")!.Number = PatternPlace1(pattern);
+        SetDoubles(r.Field("Values")!, values);
+        r.Items[6].Number = 1;
+        SetText(r.Field("Guid")!, Guid.NewGuid().ToString("D"));
+        Append("JointForceLoads", r, "Point", place, "a joint force");
+    }
+
+    /// <summary>A joint's added mass, as PointObj.SetMass does in the joint's own system (x053: joint 14, 1 and 1 in U1 and
+    /// U2): the 20 bytes after the masses start with a 1, as the save had them.</summary>
+    public void AddJointMass(string joint, double[] masses)
+    {
+        if (masses.Length != 6) throw new ArgumentException("A joint mass is six values: U1 U2 U3 R1 R2 R3.");
+        Unlocked();
+        var r = Blank("TYMass", 1);
+        r.Items![0].Number = 1;
+        var place = PointPlace(joint);
+        r.Field("Point")!.Number = place;
+        SetDoubles(r.Field("Mass")!, masses);
+        SetBytes(r.Items[3], 0, [1]);
+        Append("JointMasses", r, "Point", place, "a joint mass");
+    }
+
+    /// <summary>A joint's uncoupled springs, as PointObj.SetSpring does (x054: joint 1, 1000, 1000, 5000 in U1 to U3): the
+    /// 21 numbers are the upper triangle of the 6 x 6 stiffness by columns, the six given on its diagonal (places 0, 2, 5,
+    /// 9, 14, 20); the last field is 1, as the save had it.</summary>
+    public void AddJointSprings(string joint, double[] springs)
+    {
+        if (springs.Length != 6) throw new ArgumentException("Uncoupled springs are six values: U1 U2 U3 R1 R2 R3.");
+        Unlocked();
+        var r = Blank("TYSpring", 1);
+        r.Items![0].Number = 1;
+        var place = PointPlace(joint);
+        r.Field("Point")!.Number = place;
+        var all = new double[21];
+        int[] diagonal = [0, 2, 5, 9, 14, 20];
+        for (var i = 0; i < 6; i++) all[diagonal[i]] = springs[i];
+        SetDoubles(r.Field("Springs")!, all);
+        r.Items[3].Number = 1;
+        Append("JointSprings", r, "Point", place, "joint springs");
+    }
+
+    /// <summary>A frame's property modifiers, as FrameObj.SetModifiers does (x048: frame 31, 0.35 for I22 and I33): eight
+    /// values, area, shear 2, shear 3, torsion, I22, I33, mass, weight.</summary>
+    public void SetFrameModifiers(string frame, double[] modifiers)
+    {
+        if (modifiers.Length != 8) throw new ArgumentException("Frame modifiers are eight values.");
+        Unlocked();
+        var r = Blank("TYFModifier", 1);
+        r.Items![0].Number = 1;
+        var place = FramePlace(frame);
+        r.Field("Frame")!.Number = place;
+        SetDoubles(r.Field("Modifiers")!, modifiers);
+        Append("FrameModifiers", r, "Frame", place, "frame modifiers");
+    }
+
+    /// <summary>An area's stiffness modifiers, as AreaObj.SetModifiers does (x050: area 1, 0.25 for the first six): ten
+    /// values, f11 f22 f12 m11 m22 m12 v13 v23, mass, weight.</summary>
+    public void SetAreaModifiers(string area, double[] modifiers)
+    {
+        if (modifiers.Length != 10) throw new ArgumentException("Area modifiers are ten values.");
+        Unlocked();
+        var r = Blank("TYShModifier", 1);
+        r.Items![0].Number = 1;
+        var place = AreaPlace(area);
+        r.Field("Area")!.Number = place;
+        SetDoubles(r.Field("Modifiers")!, modifiers);
+        Append("AreaModifiers", r, "Area", place, "area modifiers");
+    }
+
+    /// <summary>A point force on a frame at a relative distance, in the global system, as FrameObj.SetLoadPoint does
+    /// (x057: frame 31 in DEAD, 20 down (gravity, 10) at 0.5). The reader's layout splits the doubles 4 bytes off, so the
+    /// distance and value are written by their place in the bytes after field 7: the distance at 4, the value at 12. With
+    /// the reader's corrected layout (PR 471) they are written by name.</summary>
+    public void AddFramePointForce(string frame, string pattern, double relativeDistance, double value, long direction = Gravity)
+    {
+        if (direction != Gravity) throw Refused($"a frame point load in direction {direction}; only gravity (10) was in the saves");
+        if (relativeDistance is < 0 or > 1) throw new ArgumentException("A relative distance is from 0 to 1.");
+        Unlocked();
+        var r = Blank("TYFCLoad", 2);
+        var f = r.Items!;
+        var named = r.Field("RelDist") is { Kind: Kind.Double } && r.Field("Value") is { Kind: Kind.Double };
+        if (f.Count != 14 || f[12].Kind != Kind.Raw || (!named && f[8..12].Any(x => x.Kind != Kind.Double)))
+            throw Refused("a frame point load record of a shape not seen");
+        f[0].Number = 1;
+        f[1].Number = PatternPlace1(pattern);
+        var place = FramePlace(frame);
+        r.Field("Frame")!.Number = place;
+        f[4].Number = 1; // a force
+        f[6].Number = 1; // the global system
+        f[7].Number = direction;
+        if (named)
+        {
+            // The reader's layout since PR 471: an int, then RelDist and Value by name.
+            SetDouble(r.Field("RelDist")!, relativeDistance);
+            SetDouble(r.Field("Value")!, value);
+        }
+        else
+        {
+            var bytes = new byte[39];
+            BinaryPrimitives.WriteDoubleLittleEndian(bytes.AsSpan(4), relativeDistance);
+            BinaryPrimitives.WriteDoubleLittleEndian(bytes.AsSpan(12), value);
+            for (var i = 0; i < 4; i++) f[8 + i].Bytes = bytes[(i * 8)..(i * 8 + 8)];
+            f[12].Bytes = bytes[32..];
+        }
+        SetText(r.Field("Guid")!, Guid.NewGuid().ToString("D"));
+        Append("FramePointLoads", r, "Frame", place, "a frame point load");
+    }
+
+    /// <summary>A uniform temperature change on a frame, as FrameObj.SetLoadTemperature does with no joint pattern (x059:
+    /// frame 31 in DEAD, 20): the pattern, 0, type 1 and the value.</summary>
+    public void AddFrameTemperature(string frame, string pattern, double value)
+    {
+        Unlocked();
+        var r = Blank("TYTLoad", 1);
+        var f = r.Items!;
+        f[0].Number = 1;
+        var place = FramePlace(frame);
+        r.Field("Frame")!.Number = place;
+        f[2].Number = PatternPlace1(pattern);
+        f[4].Number = 1;
+        SetDouble(f[5], value);
+        Append("FrameTemperatureLoads", r, "Frame", place, "a frame temperature load");
+    }
+
+    /// <summary>The bytes of a frame's insertion point record with no mirror, the stiffness transformed and no offsets in
+    /// the frame's own system, as x046 saved them; the cardinal point itself is the frame's field 40 (10 by default).</summary>
+    static readonly byte[] InsertionNoOffsets = Convert.FromHexString("010300000002000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000FFFFFFFF000000000000000000");
+
+    const int FCardinal = 40;
+
+    /// <summary>A frame's cardinal point, as FrameObj.SetInsertionPoint does with no mirror, the stiffness transformed and
+    /// no end offsets (x046: frame 31, point 8, top centre). Other choices were not in the saves and are refused.</summary>
+    public void SetFrameInsertionPoint(string frame, int cardinal)
+    {
+        if (cardinal is < 1 or > 11) throw new ArgumentException("A cardinal point is 1 to 11.");
+        Unlocked();
+        var frames = List("Frames");
+        var fr = Find(frames, FName, frame, "frame", "S_LINEOBJECTS", 4);
+        if (fr.Items![FCardinal].Number != 10) throw Refused($"frame {frame}, whose cardinal point is set already");
+        var r = Blank("TYFOffset", 1);
+        r.Items![0].Number = 1;
+        r.Field("Frame")!.Number = frames.IndexOf(fr) + 1;
+        SetBytes(r.Items[2], 0, InsertionNoOffsets);
+        Append("FrameOffsets", r, "Frame", frames.IndexOf(fr) + 1, "an insertion point");
+        fr.Items[FCardinal].Number = cardinal;
+    }
+
+    /// <summary>The bytes after a diaphragm constraint's axis about global Z, as x055 saved them.</summary>
+    static readonly byte[] DiaphragmZ = Convert.FromHexString("0000000000000000000000000000000000000100000000000000000000000001000000000000000000000000000000000000000000000000000000000000000000000000000000000000");
+
+    /// <summary>Adds a diaphragm constraint about global Z, as ConstraintDef.SetDiaphragm does (x055: D1): type 2, axis 3,
+    /// six zero switches. Joints are put in it with <see cref="AddToConstraint"/>.</summary>
+    public void AddDiaphragm(string name)
+    {
+        Unlocked();
+        var list = List("Constraints", create: true);
+        if (list.Any(c => c.Field("Name")?.Text.Equals(name, StringComparison.OrdinalIgnoreCase) == true)) throw new InvalidDataException($"The model already has a constraint {name}.");
+        var c = Blank("CONSTRAINTARRAY", 2);
+        SetText(c.Field("Name")!, name);
+        c.Field("Type")!.Number = 2;
+        c.Field("Axis")!.Number = 3;
+        var switches = c.Items![3];
+        switches.Items = Enumerable.Range(0, 6).Select(_ => new Value { Kind = Kind.Byte }).ToList();
+        switches.Rows = 1; switches.Columns = 6;
+        SetBytes(c.Items[4], 0, DiaphragmZ);
+        list.Add(c);
+        Recount("Constraints");
+    }
+
+    /// <summary>Puts a joint in a constraint, as PointObj.SetConstraint does (x055: joints 14 and 15 in D1).</summary>
+    public void AddToConstraint(string joint, string constraint)
+    {
+        Unlocked();
+        var c = List("Constraints").FindIndex(x => x.Field("Name")?.Text == constraint);
+        if (c < 0) throw new InvalidDataException($"The model has no constraint {constraint}.");
+        var r = Blank("TYCJoint", 1);
+        r.Items![0].Number = 1;
+        var place = PointPlace(joint);
+        r.Field("Point")!.Number = place;
+        r.Field("Constraint")!.Number = c + 1;
+        Append("ConstraintJoints", r, "Point", place, "a joint constraint");
+    }
+
+    /// <summary>Adds a joint pattern, as PatternDef.SetPattern does (x033: JP2 after Default): a copy of the first one.</summary>
+    public void AddJointPattern(string name)
+    {
+        var list = List("JointPatterns");
+        if (list.Any(x => x.Field("Name")?.Text.Equals(name, StringComparison.OrdinalIgnoreCase) == true)) throw new InvalidDataException($"The model already has a joint pattern {name}.");
+        var template = list.FirstOrDefault(x => Is(x, "PATTERNARRAY", 2)) ?? throw NoTemplate("a joint pattern");
+        var p = Clone(template);
+        SetText(p.Field("Name")!, name);
+        list.Add(p);
+        Recount("JointPatterns");
+    }
+
+    /// <summary>The bytes of a section cut by group, analysis results, default location, as x062 saved them for group G2
+    /// at place 2; the group's place is bytes 6 to 9.</summary>
+    static readonly byte[] CutByGroup = Convert.FromHexString("01010000000002000000010000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000");
+    static readonly byte[] CutTail = Convert.FromHexString("010300000003000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000");
+
+    /// <summary>Adds a section cut defined by a group, for analysis results at the default location, as the Section Cuts
+    /// 1 - General table import does (x062: SCUT1 by G2). Only a group at place 2 was in the saves (G2), so a group
+    /// elsewhere is refused until a save shows where its place goes.</summary>
+    public void AddSectionCut(string name, string group)
+    {
+        Unlocked();
+        var g = List("Groups").FindIndex(x => x.Field("Name")?.Text == group);
+        if (g < 0) throw new InvalidDataException($"The model has no group {group}.");
+        if (g + 1 != 2) throw Refused($"a section cut by group {group} at place {g + 1}; only a group at place 2 was in the saves");
+        var list = List("SectionCuts", create: true);
+        if (list.Any(c => c.Field("Name")?.Text.Equals(name, StringComparison.OrdinalIgnoreCase) == true)) throw new InvalidDataException($"The model already has a section cut {name}.");
+        var c = Blank("SECTIONCUTARRAY", 1);
+        SetText(c.Field("Name")!, name);
+        SetBytes(c.Items![1], 0, CutByGroup);
+        foreach (var v in new[] { "Vector1", "Vector2" })
+        {
+            var vec = Blank("TYVectorSpecification", 1);
+            vec.Items![1].Number = 1;
+            c.Items[c.Items.FindIndex(x => x.Name == v)] = new Value { Kind = Kind.Record, Name = v, Class = vec.Class, Format = vec.Format, Items = vec.Items };
+        }
+        SetBytes(c.Items[^1], 0, CutTail);
+        list.Add(c);
+        Recount("SectionCuts");
+    }
+
+    /// <summary>Adds a solid property, as PropSolid.SetProp does (x042: SOLID2 of 4000Psi, no angles, incompatible modes):
+    /// a copy of a solid property of the model with the name set, its GUID empty and the colour given.</summary>
+    public void AddSolidProperty(string name, string like, long color)
+    {
+        var list = List("SolidProperties");
+        if (list.Any(x => x.Field("Name")?.Text.Equals(name, StringComparison.OrdinalIgnoreCase) == true)) throw new InvalidDataException($"The model already has a solid property {name}.");
+        var template = list.FirstOrDefault(x => x.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no solid property {like}.");
+        if (!Is(template, "SOLIDPROPERTYARRAY", 1) || template.Items![1].Kind != Kind.Text) throw Refused("a solid property record of a shape not seen");
+        var sp = Clone(template);
+        SetText(sp.Field("Name")!, name);
+        SetText(sp.Items![1], "");
+        sp.Field("Color")!.Number = color;
+        list.Add(sp);
+        Recount("SolidProperties");
+    }
+
+    /// <summary>The dimension preferences by their byte place in the Dimensions record (x040: the five changed in one
+    /// save through the Preferences - Dimensional table): doubles, or whole numbers of 4 bytes.</summary>
+    static readonly Dictionary<string, (int At, bool Whole)> Dimensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["MergeTol"] = (0, false), ["FineGrid"] = (16, false), ["Nudge"] = (24, false), ["SelectTol"] = (32, true), ["SnapTol"] = (36, true),
+    };
+
+    /// <summary>Sets one dimension preference (x040).</summary>
+    public void SetDimension(string field, double value)
+    {
+        if (!Dimensions.TryGetValue(field, out var d)) throw Refused($"the dimension preference {field}; the saves showed {string.Join(", ", Dimensions.Keys)}");
+        var rec = root.Field("Dimensions");
+        if (rec is null || !Is(rec, "S_Dimensions", 1) || rec.Items is not [{ Kind: Kind.Raw } raw] || raw.Bytes.Length != 80) throw NoTemplate("the dimension preferences");
+        var bytes = new byte[d.Whole ? 4 : 8];
+        if (d.Whole)
+        {
+            if (value != Math.Round(value) || value < 0) throw new ArgumentException($"{field} is a whole number.");
+            BinaryPrimitives.WriteInt32LittleEndian(bytes, (int)value);
+        }
+        else BinaryPrimitives.WriteDoubleLittleEndian(bytes, value);
+        SetBytes(raw, d.At, bytes);
     }
 
     // ---------------------------------------------------------------- state

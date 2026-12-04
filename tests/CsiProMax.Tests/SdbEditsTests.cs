@@ -701,6 +701,35 @@ static class SdbEditsTests
                     e.SetProjectInfo("Engineer", "ENG");
                 }, folder: writer);
                 Same("x019", (e, sap) => e.AddCircleSection("CIRC500", "BM300x500", 0.5, SectionColour(sap, "FrameSections", 3)), folder: writer);
+                // Records in lists the base model had empty (built from the layout): joint force, mass and springs,
+                // frame and area modifiers, frame point and temperature loads, insertion point, diaphragm, joint
+                // pattern and a section cut by group.
+                Same("x052", (e, _) => e.AddJointForce("14", "DEAD", [10, 0, -20, 0, 0, 5]), folder: writer);
+                Same("x053", (e, _) => e.AddJointMass("14", [1, 1, 0, 0, 0, 0]), folder: writer);
+                Same("x054", (e, _) => e.AddJointSprings("1", [1000, 1000, 5000, 0, 0, 0]), folder: writer);
+                Same("x048", (e, _) => e.SetFrameModifiers("31", [1, 1, 1, 1, 0.35, 0.35, 1, 1]), folder: writer);
+                Same("x050", (e, _) => e.SetAreaModifiers("1", [0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 1, 1, 1, 1]), folder: writer);
+                Same("x057", (e, _) => e.AddFramePointForce("31", "DEAD", 0.5, 20), folder: writer);
+                Same("x059", (e, _) => e.AddFrameTemperature("31", "DEAD", 20), folder: writer);
+                Same("x046", (e, _) => e.SetFrameInsertionPoint("31", 8), folder: writer);
+                Same("x055", (e, _) => { e.AddDiaphragm("D1"); e.AddToConstraint("14", "D1"); e.AddToConstraint("15", "D1"); }, folder: writer);
+                Same("x033", (e, _) => e.AddJointPattern("JP2"), folder: writer);
+                Same("x062", (e, sap) =>
+                {
+                    e.AddGroup("G2", SectionColour(sap, "Groups", 1),
+                        ["Selection", "SectionCut", "Steel", "Concrete", "Aluminum", "ColdFormed", "Stage", "Bridge", "AutoSeismic", "AutoWind", "MassWeight"]);
+                    e.AddToGroup("G2", "frame", "31");
+                    e.AddToGroup("G2", "joint", "14");
+                    e.AddToGroup("G2", "area", "1");
+                    e.AddSectionCut("SCUT1", "G2");
+                }, folder: writer);
+                // x042: a solid property; x040: five dimension preferences.
+                Same("x042", (e, sap) => e.AddSolidProperty("SOLID2", "Solid1", SectionColour(sap, "SolidProperties", 1)), folder: writer);
+                Same("x040", (e, _) =>
+                {
+                    e.SetDimension("MergeTol", 0.002); e.SetDimension("FineGrid", 0.3); e.SetDimension("Nudge", 0.4);
+                    e.SetDimension("SelectTol", 4); e.SetDimension("SnapTol", 13);
+                }, folder: writer);
                 Same("x043", (e, _) => e.DeleteArea("1"), folder: writer);
                 Same("x004", (e, sap) =>
                 {
