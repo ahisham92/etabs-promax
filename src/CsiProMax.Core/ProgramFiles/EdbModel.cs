@@ -45,14 +45,14 @@ public static partial class EdbModel
 
     /// <summary>Whether a line of the program's own text file under <paramref name="heading"/> is one this version reads
     /// from the .edb: which objects a group holds (sections 3 and 4), the automatic seismic and wind loads of a pattern
-    /// and the stages of a staged construction case are not read yet.</summary>
+    /// and how a staged construction case saves results and is solved are not read yet.</summary>
     public static bool Reads(string heading, string line)
     {
         var words = E2kText.Tokenize(line);
         return heading switch
         {
             "LOAD PATTERNS" => words.Count > 0 && words[0] == "LOADPATTERN",
-            "LOAD CASES" => words.Count < 3 || words[2] is not ("STAGE" or "RESULTSSAVEDSTAGED" or "SOLUTIONSCHEME"),
+            "LOAD CASES" => words.Count < 3 || words[2] is not ("RESULTSSAVEDSTAGED" or "SOLUTIONSCHEME"),
             _ => true,
         };
     }
@@ -662,13 +662,45 @@ public static partial class EdbModel
                         Line("LOADCASE", name, "ECCENRATIOTYPICAL", N(BitConverter.ToDouble(Bytes(c.Items![47], c.Items![48]), 4)));
                         break;
                     case 3:
-                        // Staged construction: its stages (STAGE lines) are not read yet.
                         Line("LOADCASE", name, "TYPE", Q("Nonlinear Static Staged Construction"), "INITCOND", I(c, 8) == -1 ? Q("NONE") : init,
                             "MASSSOURCE", Q(MassSourceName(Text(c.Field("MassSourceGuid"))) ?? "Previous"));
+                        Stages(name, c);
                         break;
                     default:
                         Line("LOADCASE", name, "TYPE", Q("Type" + type), "INITCOND", init);
                         break;
+                }
+            }
+        }
+
+        /// <summary>The stages of a staged construction case, kept in its displacement control record (Stage: a duration,
+        /// a byte, whether it gives output, the name, then one list per operation field). Learnt from A36-Part4 (saved by
+        /// 19.1) against the program's own .e2k (Ahmed 2026-12-04): operation 1 adds structure and 4 loads objects, object
+        /// type 9 is a story named 10000 + its place from the top, load type 1 a load pattern. An operation, object or load
+        /// kind not seen yet, or a stage with a duration, is left out rather than guessed (its line then shows as missing).</summary>
+        void Stages(string name, Value c)
+        {
+            var control = c.Items!.Where(v => v.Kind == Kind.List && v.Items is { Count: > 0 } items && items[0].Class == "ControlDisplacement")
+                .SelectMany(v => v.Items!).FirstOrDefault();
+            if (control is null) return;
+            foreach (var stage in Records(control, 5).Where(s => s.Class == "Stage"))
+            {
+                var stageName = Q(stage.Field("Name")!.Text);
+                if (D(stage, 0) != 0) continue;
+                Line("LOADCASE", name, "STAGE", stageName, "PROVIDEOUTPUT", Q(I(stage, 2) != 0 ? "Yes" : "No"));
+                var (ops, kinds, objects, ages, loadTypes, loadNames, factors) = (List(stage, 5), List(stage, 6), List(stage, 7), List(stage, 8), List(stage, 9), List(stage, 10), List(stage, 11));
+                for (var k = 0; k < ops.Count; k++)
+                {
+                    if (kinds[k].Number != 9 || objects[k].Number <= 10000) continue;
+                    var words = new List<string> { "LOADCASE", name, "STAGE", stageName, "OPERATION" };
+                    var target = new[] { "OBJECTTYPE", Q("Story"), "OBJECTNAME", Q(Name(stories, objects[k].Number - 10000)) };
+                    switch (ops[k].Number)
+                    {
+                        case 1: Line([.. words, Q("Add Structure"), .. target, "AGE", N(ages[k].Double)]); break;
+                        case 4 when loadTypes[k].Number == 1:
+                            Line([.. words, Q("Load Objects"), .. target, "LOADTYPE", Q("Load Pattern"), "LOADNAME", Q(Name(patterns, loadNames[k].Number)), "SF", N(factors[k].Double)]);
+                            break;
+                    }
                 }
             }
         }
