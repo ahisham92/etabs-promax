@@ -124,6 +124,7 @@ public static partial class EdbModel
             MassSource();
             LoadCases();
             Combinations();
+            DesignSections();
             Tail();
             return text.ToString();
         }

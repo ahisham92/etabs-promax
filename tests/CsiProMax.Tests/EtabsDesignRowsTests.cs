@@ -164,12 +164,27 @@ static class EtabsDesignRowsTests
             Check(!concrete.ContainsKey("MultiMethod") && concrete["NumCurves"] == "24", "a word not seen leaves its field out: " + string.Join(", ", concrete));
         });
 
+        foreach (var t in FromEdb()) yield return t;
         yield return ("etabs design rows: every row matches ETABS 23.2's own design table rows of the same model (CPM_ETABS_TABLES)", () =>
         {
             var root = Environment.GetEnvironmentVariable("CPM_ETABS_TABLES");
             if (string.IsNullOrEmpty(root) || !Directory.Exists(root)) return;
             var report = Compare(root);
             if (Environment.GetEnvironmentVariable("CPM_ETABS_TABLES_REPORT") is { Length: > 0 } file) File.WriteAllLines(Path.ChangeExtension(file, ".design.txt"), report);
+            var bad = report.Where(r => r.StartsWith("DIFF", StringComparison.Ordinal)).ToList();
+            Check(bad.Count == 0, $"{bad.Count} differences:\n" + string.Join("\n", bad.Take(40)));
+        });
+    }
+
+    /// <summary>The same check on the model read from the .edb without the program.</summary>
+    public static IEnumerable<(string, Action)> FromEdb()
+    {
+        yield return ("etabs design rows: the .edb read without the program gives ETABS 23.2's own design table rows of the same file (CPM_ETABS_TABLES)", () =>
+        {
+            var root = Environment.GetEnvironmentVariable("CPM_ETABS_TABLES");
+            if (string.IsNullOrEmpty(root) || !Directory.Exists(root)) return;
+            var report = Compare(root, fromEdb: true);
+            if (Environment.GetEnvironmentVariable("CPM_ETABS_TABLES_REPORT") is { Length: > 0 } file) File.WriteAllLines(Path.ChangeExtension(file, ".design.edb.txt"), report);
             var bad = report.Where(r => r.StartsWith("DIFF", StringComparison.Ordinal)).ToList();
             Check(bad.Count == 0, $"{bad.Count} differences:\n" + string.Join("\n", bad.Take(40)));
         });
@@ -188,7 +203,7 @@ static class EtabsDesignRowsTests
     }
 
     /// <summary>Compares EtabsDesignRows of each model's .e2k with ETABS's own CSV rows of the same model.</summary>
-    static List<string> Compare(string root)
+    static List<string> Compare(string root, bool fromEdb = false)
     {
         var keyOf = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
         foreach (var line in File.ReadLines(Path.Combine(root, "etabs23-editable-fields.txt")))
@@ -202,9 +217,9 @@ static class EtabsDesignRowsTests
         foreach (var dir in Directory.GetDirectories(Path.Combine(root, "csv", "etabs23")))
         {
             var model = Path.GetFileName(dir);
-            var e2k = Directory.GetFiles(root, "*.e2k", new EnumerationOptions { RecurseSubdirectories = true, MatchCasing = MatchCasing.CaseInsensitive })
+            var e2k = Directory.GetFiles(root, fromEdb ? "*.edb" : "*.e2k", new EnumerationOptions { RecurseSubdirectories = true, MatchCasing = MatchCasing.CaseInsensitive })
                 .FirstOrDefault(f => model.StartsWith(Path.GetFileNameWithoutExtension(f)[..Math.Min(5, Path.GetFileNameWithoutExtension(f).Length)], StringComparison.OrdinalIgnoreCase));
-            if (e2k is null) { report.Add($"SKIP {model}: no .e2k"); continue; }
+            if (e2k is null) { report.Add($"SKIP {model}: no {(fromEdb ? ".edb" : ".e2k")}"); continue; }
             var open = new Dictionary<string, List<Dictionary<string, string>>>(StringComparer.OrdinalIgnoreCase);
             foreach (var csv in Directory.GetFiles(dir, "*.csv"))
             {
@@ -215,7 +230,7 @@ static class EtabsDesignRowsTests
                 var head = Header(lines[0], map, lines.Count > 1 ? lines[1].Count : lines[0].Count).Select(h => map?.GetValueOrDefault(h) ?? h).ToList();
                 open[table] = lines.Skip(1).Select(l => head.Zip(l).GroupBy(x => x.First).ToDictionary(g => g.Key, g => g.First().Second)).ToList();
             }
-            var m = E2kReader.Read(File.ReadAllText(e2k));
+            var m = fromEdb ? CsiProMax.ProgramFiles.EdbModel.Read(CsiProMax.ProgramFiles.ProgramFile.Read(e2k)) : E2kReader.Read(File.ReadAllText(e2k));
             var names = EtabsTableRows.UniqueNames(m, open);
             foreach (var (table, rows) in EtabsDesignRows.Of(m, names).OrderBy(kv => kv.Key, StringComparer.Ordinal))
             {
