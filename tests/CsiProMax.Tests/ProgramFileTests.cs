@@ -181,6 +181,45 @@ static class ProgramFileTests
                 try { RecordLayouts.Parse(text); } catch (FormatException) { bad++; }
             Check(bad == 5, $"{bad} of 5 bad layout lines refused");
         });
+        yield return ("analysis results are cleared the way the program unlocks a model: cases not run, ~LLRF removed, the window off", () =>
+        {
+            var layouts = RecordLayouts.Parse("""
+                Section@1: L(o) L(o) o
+                LoadPattern@4: s:Name
+                LoadCase@13: s:Name b:HasResults i:RunState i:RunOrder
+                WindowState@10: i:ShowsResults
+                """);
+            byte[] text(string t) => [(byte)t.Length, .. Encoding.ASCII.GetBytes(t)];
+            byte[] lcase(string name, bool run, int order) => Record("LoadCase", 13, [.. text(name), (byte)(run ? 1 : 0), .. BitConverter.GetBytes(run ? 10005 : 0), .. BitConverter.GetBytes(order)]);
+            var s1 = new MemoryStream();
+            s1.WriteByte(1); s1.Write(BitConverter.GetBytes(2)); s1.Write(Record("LoadPattern", 4, text("Dead"))); s1.Write(Record("LoadPattern", 4, text("~LLRF")));
+            s1.WriteByte(1); s1.Write(BitConverter.GetBytes(2)); s1.Write(lcase("Dead", true, 1)); s1.Write(lcase("~LLRF", true, 2));
+            s1.Write(Record("WindowState", 10, BitConverter.GetBytes(1)));
+            var data = Data("ETABS", "23.05", "23.2.0", s1.ToArray());
+            var model = ProgramModel.Open(ProgramFile.Read(File("ETABS", "23.05", "23.2.0", null, null, data, os: 10)), layouts);
+            Check(AnalysisResults.Has(model), "the analysed file has results");
+            var done = AnalysisResults.Clear(model);
+            var back = ProgramModel.Open(ProgramFile.Read(model.Write()), layouts);
+            Check(!AnalysisResults.Has(back), "no results after: " + string.Join("; ", done));
+            var dead = back.Section(1).All("LoadCase").Single();
+            Check(dead.Field("Name")!.Text == "Dead" && dead.Field("RunState")!.Number == 10002 && dead.Field("RunOrder")!.Number == 0, "the case is marked run before, results gone");
+            Check(back.Section(1).All("LoadPattern").Single().Field("Name")!.Text == "Dead", "the analysis's own ~LLRF pattern removed");
+            Check(back.Section(1).All("WindowState").Single().Field("ShowsResults")!.Number == 0, "the window no longer shows results");
+            Check(AnalysisResults.Clear(back).Count == 0, "a file with no results is left as it is");
+        });
+        yield return ("record layouts: a GUID-named record that is not there is the text ~NothingObject~ alone, read and written back", () =>
+        {
+            var layouts = RecordLayouts.Parse("Section@1: g g\nG_ab_cd@1: i");
+            var body = new MemoryStream();
+            body.WriteByte(15); body.Write(Encoding.ASCII.GetBytes("~NothingObject~"));
+            body.WriteByte(5); body.Write(Encoding.ASCII.GetBytes("ab-cd")); body.Write(BitConverter.GetBytes(1)); body.Write(BitConverter.GetBytes(3));
+            var data = body.ToArray();
+            var section = new RecordReader(data, layouts).ReadSection(1, 0, data.Length);
+            Check(section.Items![0].Class == RecordReader.NothingObject && section.Items[0].Items is null && section.Items[1].Items![0].Number == 3, "no record, then a record");
+            var written = new MemoryStream();
+            RecordReader.Write(section, written);
+            Check(written.ToArray().AsSpan().SequenceEqual(data), "written back byte for byte");
+        });
         yield return ("record layouts: a GUID-named record, a 3-D table, a section tail older files leave out, and named lists", () =>
         {
             var layouts = RecordLayouts.Parse("""
