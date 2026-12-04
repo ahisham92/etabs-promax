@@ -33,6 +33,8 @@ const string Help = """
                                  set-mass-loads pattern:scale ... | add-group name joint:j frame:f ... |
                                  add-combination name case:scale ... | set-area-modifiers area m1..m10 |
                                  delete-area name | add-diaphragm name [semi-rigid] | set-area-diaphragm area d |
+                                 add-frame-point-load frame pattern reldist value | add-frame-temperature frame pattern t |
+                                 set-material-e material e | delete-joint name | set-story-height story h | set-frame-pier frame pier |
                                  clear-results (in the file's own units). --shapes: a file of the same
                                  version to copy the shape of a record the model has none of.
       cpm file-dump <file> <section> [path]
@@ -185,6 +187,12 @@ try
                     "delete-area" => Do(() => edits.DeleteArea(S(1))),
                     "add-diaphragm" => Do(() => edits.AddDiaphragm(S(1), w.Length > 2 && w[2] == "semi-rigid")),
                     "set-area-diaphragm" => Do(() => edits.SetAreaDiaphragm(S(1), S(2))),
+                    "add-frame-point-load" => Do(() => edits.AddFramePointLoad(S(1), S(2), D(3), D(4))),
+                    "add-frame-temperature" => Do(() => edits.AddFrameTemperatureLoad(S(1), S(2), D(3))),
+                    "delete-joint" => Do(() => edits.DeleteJoint(S(1))),
+                    "set-story-height" => Do(() => edits.SetStoryHeight(S(1), D(2))),
+                    "set-frame-pier" => Do(() => edits.SetFramePier(S(1), S(2))),
+                    "set-material-e" => Do(() => edits.SetMaterialModulus(S(1), D(2))),
                     "clear-results" => string.Join("; ", CsiProMax.ProgramFiles.AnalysisResults.Clear(model)) is { Length: > 0 } c ? c : "no results to clear",
                     _ => throw new UserError($"There is no edit '{w[0]}'."),
                 };

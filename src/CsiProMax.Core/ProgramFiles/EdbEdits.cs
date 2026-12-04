@@ -830,6 +830,217 @@ public sealed class EdbEdits
         Changed();
     }
 
+    /// <summary>Adds a point force on a frame in the gravity direction at a relative distance along it, the value kept as
+    /// given in the file's own units (36 of series 2: 20 kN at mid-span of beam 31 in Live, kept as -20000 N). Only one
+    /// point load on a frame that had none is proven.</summary>
+    public void AddFramePointLoad(string frame, string pattern, double relativeDistance, double value)
+    {
+        if (relativeDistance is < 0 or > 1) throw Refused($"a point load at relative distance {relativeDistance}; it runs from 0 to 1");
+        var record = Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", 17);
+        var loads = record.Items![FPointLoads];
+        if (loads.Kind is not (Kind.List or Kind.ListNoFlag)) throw NoTemplate("a frame's list of point loads");
+        if (loads.Items?.Count > 0) throw Refused($"a second point load on frame {frame}; the series added one to a frame with none");
+        var load = Blank("FrameConcentratedLoad", 1);
+        var f = load.Items!;
+        f[0].Number = 1;
+        f[1].Number = 1;
+        load.Field("LoadPattern")!.Number = PatternIndex(pattern);
+        load.Field("ForceOrMoment")!.Number = 1;
+        load.Field("Dir")!.Number = 6;
+        SetDouble(load.Field("RelDist")!, relativeDistance);
+        SetDouble(load.Field("Value")!, value);
+        SetText(load.Field("Guid")!, Guid.NewGuid().ToString("D"));
+        loads.Items = [load];
+        Changed();
+    }
+
+    /// <summary>Adds a uniform temperature change on a frame (37 of series 2: 20 degrees on beam 31 in Dead). Only one
+    /// temperature load on a frame that had none is proven.</summary>
+    public void AddFrameTemperatureLoad(string frame, string pattern, double temperature)
+    {
+        var record = Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", 17);
+        var loads = record.Field("TemperatureLoads") ?? throw NoTemplate("a frame's list of temperature loads");
+        if (loads.Kind is not (Kind.List or Kind.ListNoFlag)) throw NoTemplate("a frame's list of temperature loads");
+        if (loads.Items?.Count > 0) throw Refused($"a second temperature load on frame {frame}; the series added one to a frame with none");
+        var load = Blank("TemperatureLoad", 2);
+        var f = load.Items!;
+        f[0].Number = 1;
+        load.Field("LoadPattern")!.Number = PatternIndex(pattern);
+        f[4].Number = 1;
+        SetDouble(load.Field("T")!, temperature);
+        SetText(load.Field("Guid")!, Guid.NewGuid().ToString("D"));
+        loads.Items = [load];
+        Changed();
+    }
+
+    /// <summary>Sets the elastic modulus of an isotropic material, in the file's own units (38 of series 2: 4000Psi to
+    /// 26000 N/mm2). The program changed only the first of the three moduli and left the shear modulus as it was, so the
+    /// writer does the same.</summary>
+    public void SetMaterialModulus(string material, double modulus)
+    {
+        if (modulus <= 0) throw Refused($"an elastic modulus of {modulus}");
+        var materials = Model.Section(PropertiesSection).Field("Materials")?.Items ?? throw NoTemplate("the material list");
+        var record = materials.FirstOrDefault(m => m.Field("Name")?.Text == material) ?? throw new InvalidDataException($"The model has no material {material}.");
+        if (!Is(record, "MaterialProperty", 3)) throw Refused($"material {material} of format {record.Format}; the series had format 3");
+        var temperatures = record.Field("Temperatures")?.Items;
+        if (temperatures is not { Count: 1 } || !Is(temperatures[0], "MaterialTemperature", 4)) throw Refused($"material {material} with {temperatures?.Count ?? 0} temperatures; the series had one");
+        var moduli = temperatures[0].Field("E")?.Items;
+        if (moduli is not { Count: 3 } || moduli[0].Double != moduli[1].Double || moduli[1].Double != moduli[2].Double)
+            throw Refused($"material {material}, which is not isotropic");
+        SetDouble(moduli[0], modulus);
+        Changed();
+    }
+
+    /// <summary>Deletes a joint with nothing connected to it, as the program did for joint 28 (35 of series 2, a pinned
+    /// base joint with a spring, in group G1): the joint, its point bay when no other joint stands on it, and every
+    /// number after them moved one down: joints in frames, areas and groups, point bays in joints, line bays and floor
+    /// bays. Joints after it that carry loads or an analysis number are refused, since the series showed neither.</summary>
+    public void DeleteJoint(string name)
+    {
+        var joints = List(ObjectsSection, JointList, "joints");
+        var joint = Find(joints, JName, name, "joint", "Joint", 8);
+        var number = joints.IndexOf(joint) + 1;
+        if (joint.Items![JConnected].Number != 0) throw Refused($"deleting joint {name}, which has objects connected; the series deleted a joint with none");
+        foreach (var later in joints.Skip(number))
+        {
+            if (!Is(later, "Joint", 8)) throw Refused($"joint {later.Items![JName].Text} of format {later.Format}; the series had format 8");
+            if (later.Items![JForces].Items?.Count > 0) throw Refused($"deleting joint {name} before joint {later.Items[JName].Text}, which carries loads that name it by number");
+            if (later.Items[JAnalysisNumber].Number != 0) throw Refused($"deleting joint {name} before joint {later.Items[JName].Text}, which has an analysis number");
+        }
+        var frames = List(ObjectsSection, FrameList, "frames");
+        var shells = List(ObjectsSection, ShellList, "areas");
+        var references = frames.Select(f => f.Items![FJoints]).Concat(shells.Select(a => a.Items![SJoints])).SelectMany(l => l.Items ?? []).ToList();
+        if (references.Any(r => r.Number == number)) throw new InvalidDataException($"Joint {name} has no objects connected, yet an object names it.");
+        var groups = Model.Section(GroupsSection).All("Group").Where(g => g.Field("IsAll")?.Number == 0).ToList();
+        foreach (var group in groups)
+            if (!Is(group, "Group", 7)) throw Refused($"group {group.Field("Name")?.Text} of format {group.Format}; the series had format 7");
+
+        var pointBays = List(BaysSection, PointNameList, "point bays");
+        var bay = (int)joint.Items[JNumber].Number;
+        var ownBay = !joints.Any(j => j != joint && j.Items![JNumber].Number == bay);
+        var lineBays = Model.Section(BaysSection).Items!.Where(l => l.Items is not null).SelectMany(l => l.Items!).Where(b => Is(b, "LineBay", 1)).ToList();
+        var areaBays = Model.Section(BaysSection).Items!.Where(l => l.Items is not null).SelectMany(l => l.Items!).Where(b => Is(b, "AreaBay", 1)).ToList();
+        var bayReferences = lineBays.SelectMany(b => new[] { b.Field("PointI")!, b.Field("PointJ")! }).Concat(areaBays.SelectMany(b => b.Items![5].Items ?? [])).ToList();
+        if (ownBay)
+        {
+            if (bayReferences.Any(r => r.Number == bay)) throw Refused($"deleting joint {name}, whose point bay a line or floor bay still uses");
+            if (areaBays.Any(b => b.Field("PanelPointI")!.Number != 0 || b.Field("PanelPointJ")!.Number != 0)) throw Refused("a floor bay with panel points, which the series did not show");
+        }
+
+        joints.RemoveAt(number - 1);
+        foreach (var r in references) if (r.Number > number) r.Number--;
+        foreach (var group in groups)
+        {
+            var count = group.Field("NPoints")!;
+            var f = group.Items!;
+            var list = f[f.IndexOf(count) + 1];
+            if (list.Items is null) continue;
+            list.Items.RemoveAll(i => i.Number == number);
+            foreach (var i in list.Items) if (i.Number > number) i.Number--;
+            count.Number = list.Items.Count;
+            if (list.Items.Count == 0) list.Items = null;
+        }
+        if (ownBay)
+        {
+            pointBays.RemoveAt(bay - 1);
+            foreach (var j in joints) if (j.Items![JNumber].Number > bay) j.Items[JNumber].Number--;
+            foreach (var r in bayReferences) if (r.Number > bay) r.Number--;
+        }
+        Changed();
+    }
+
+    const int JAnalysisNumber = 32;
+
+    /// <summary>Sets a story's height, as the program did for Story2 from 3 m to 3.5 m (33 of series 2): the story and the
+    /// stories above it rise by the change, with their joints, the ends of the frames and the edges of the areas on them,
+    /// and a column that spans the story gets its new length. A sloping frame or a wall that spans the story is refused,
+    /// since the series showed neither.</summary>
+    public void SetStoryHeight(string story, double height)
+    {
+        if (height <= 0) throw Refused($"a story height of {N(height)}");
+        var stories = Stories();
+        var record = stories.FirstOrDefault(s => s.Field("Name")?.Text == story) ?? throw new InvalidDataException($"The model has no story {story}.");
+        var number = stories.IndexOf(record) + 1;
+        if (number == stories.Count) throw Refused("the base, which has no height");
+        if (!stories.All(s => Is(s, "Story", 3))) throw Refused("stories not of format 3, the one the series had");
+        var delta = height - record.Field("Height")!.Double;
+        var joints = List(ObjectsSection, JointList, "joints");
+        foreach (var j in joints) if (!Is(j, "Joint", 8)) throw Refused($"joint {j.Items![JName].Text} of format {j.Format}");
+        bool Moves(Value j) => j.Items![JStory].Number <= number;
+        var z = joints.Select(j => j.Items![JZ].Double + (Moves(j) ? delta : 0)).ToList();
+        double Old(int joint) => joints[joint - 1].Items![JZ].Double;
+
+        var frames = List(ObjectsSection, FrameList, "frames");
+        var shells = List(ObjectsSection, ShellList, "areas");
+        var frameZ = new List<(Value Frame, List<Value> Ends)>();
+        foreach (var frame in frames)
+        {
+            if (!Is(frame, "Frame", 17)) throw Refused($"frame {frame.Items![FName].Text} of format {frame.Format}");
+            var f = frame.Items!;
+            var ends = f[FJoints].Items!.Select(e => (int)e.Number).ToList();
+            var curve = f[FCurve];
+            if (ends.Count != 2 || !Is(curve, "CurveData", 1) || curve.Items![6].Items is not { Count: 2 } zs) throw Refused($"frame {f[FName].Text}, which is not a straight frame between two joints");
+            if (zs[0].Double != Old(ends[0]) || zs[1].Double != Old(ends[1])) throw Refused($"frame {f[FName].Text}, whose ends are not at its joints' heights");
+            var (xi, yi, xj, yj) = (joints[ends[0] - 1].Items![JX].Double, joints[ends[0] - 1].Items![JY].Double, joints[ends[1] - 1].Items![JX].Double, joints[ends[1] - 1].Items![JY].Double);
+            var stretched = z[ends[1] - 1] - z[ends[0] - 1] != Old(ends[1]) - Old(ends[0]);
+            if (stretched && (xi != xj || yi != yj)) throw Refused($"frame {f[FName].Text}, a sloping frame across the story");
+            if (stretched) frameZ.Add((frame, ends.Select(e => DoubleValue(z[e - 1])).ToList()));
+            else if (z[ends[0] - 1] != Old(ends[0])) frameZ.Add((frame, ends.Select(e => DoubleValue(z[e - 1])).ToList()));
+        }
+        foreach (var shell in shells)
+        {
+            if (!Is(shell, "Shell", 30)) throw Refused($"area {shell.Items![SName].Text} of format {shell.Format}");
+            var corners = shell.Items![SJoints].Items!.Select(c => (int)c.Number).ToList();
+            if (corners.Select(c => z[c - 1] - Old(c)).Distinct().Count() > 1) throw Refused($"area {shell.Items[SName].Text}, which spans the story");
+        }
+
+        foreach (var s in stories.Take(number)) SetDouble(s.Field("Elevation")!, s.Field("Elevation")!.Double + delta);
+        SetDouble(record.Field("Height")!, height);
+        for (var i = 0; i < joints.Count; i++) if (Moves(joints[i])) SetDouble(joints[i].Items![JZ], z[i]);
+        foreach (var (frame, ends) in frameZ)
+        {
+            var f = frame.Items!;
+            var zs = f[FCurve].Items![6].Items!;
+            var stretched = ends[1].Double - ends[0].Double != zs[1].Double - zs[0].Double;
+            if (stretched) SetDouble(f[FLength], Math.Abs(ends[1].Double - ends[0].Double));
+            SetDouble(zs[0], ends[0].Double);
+            SetDouble(zs[1], ends[1].Double);
+        }
+        foreach (var shell in shells)
+        {
+            var corners = shell.Items![SJoints].Items!.Select(c => (int)c.Number).ToList();
+            var edges = shell.Items[SCurves].Items ?? [];
+            if (edges.Count != corners.Count) continue;
+            for (var k = 0; k < corners.Count; k++)
+            {
+                var zs = edges[k].Items?[6].Items;
+                if (zs is not { Count: 2 }) continue;
+                SetDouble(zs[0], z[corners[k] - 1]);
+                SetDouble(zs[1], z[corners[(k + 1) % corners.Count] - 1]);
+            }
+        }
+        Changed();
+    }
+
+    /// <summary>Gives a frame a pier label that the model has, as the program did for column 1 and P1 (34 of series 2): the
+    /// label's place in the pier list, kept in the sixth slot of the frame's label list. The program fills in the pier's
+    /// design records on its next save (35 of series 2), as it does for its own pier assignment.</summary>
+    public void SetFramePier(string frame, string pier)
+    {
+        var record = Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", 17);
+        var piers = Model.Section(DesignSection).Items is { Count: > PierList } design && design[PierList].Items is { } list && list.All(p => Is(p, "WallPier", 3))
+            ? list : throw NoTemplate("the pier label list of format 3");
+        var index = piers.FindIndex(p => p.Field("Name")?.Text == pier) + 1;
+        if (index == 0) throw new InvalidDataException($"The model has no pier label {pier}.");
+        var labels = record.Items![FLabels];
+        if (labels.Items is not { Count: 6 } slots || slots[FPierSlot].Kind != Kind.Double) throw NoTemplate("a frame's label list of six");
+        if (BitConverter.ToInt64(slots[FPierSlot].Bytes) != 0) throw Refused($"frame {frame}, which has a pier label already; the series gave one to a frame with none");
+        slots[FPierSlot].Bytes = BitConverter.GetBytes((long)index);
+        Changed();
+    }
+
+    const int PierList = 9, FLabels = 64, FPierSlot = 5;
+
     const int DiaphragmList = 32, StoryDiaphragmFirst = 8, StoryDiaphragmLast = 20, StoryDiaphragms = 21;
 
     /// <summary>The program's colour for a new item it gives no colour of its own (grey, 13 of series 2).</summary>
