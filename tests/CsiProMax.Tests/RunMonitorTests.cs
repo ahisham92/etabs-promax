@@ -35,6 +35,65 @@ static class RunMonitorTests
 
     public static IEnumerable<(string Name, Action Body)> All()
     {
+        yield return ("run version: every installed version of a program is found, newest first, and Run takes the one asked, else the last picked, else the newest", () =>
+        {
+            var root = Path.Combine(Path.GetTempPath(), "cpm-installs-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                void Make(string folder, params string[] files) { Directory.CreateDirectory(Path.Combine(root, folder)); foreach (var f in files) File.WriteAllText(Path.Combine(root, folder, f), ""); }
+                Make("ETABS 22", "ETABS.exe", "ETABSv1.dll");
+                Make("ETABS 23", "ETABS.exe", "CSiAPIv1.dll");          // the common API file only
+                Make("ETABS 21", "ETABSv1.dll");                         // no program file: not installed
+                Make("ETABS Report Viewer 1", "ETABS.exe", "ETABSv1.dll"); // another product
+                Make("SAP2000 26", "SAP2000.exe", "SAP2000v1.dll");
+                var etabs = CsiInstalls.Of(CsiProgram.Etabs, root);
+                Check(etabs.Select(i => i.Name).SequenceEqual(["ETABS 23", "ETABS 22"]), "ETABS versions: " + string.Join(", ", etabs.Select(i => i.Name)));
+                Check(etabs[0].ApiFile.EndsWith("CSiAPIv1.dll", StringComparison.Ordinal) && etabs[1].ApiFile.EndsWith("ETABSv1.dll", StringComparison.Ordinal), "each version's own API file");
+                Check(etabs[0].Exe == Path.Combine(root, "ETABS 23", "ETABS.exe"), "the program file of the version");
+                Check(CsiInstalls.Of(CsiProgram.Sap2000, root).Count == 1 && CsiInstalls.Of(CsiProgram.Safe, root).Count == 0, "other programs apart");
+                Check(CsiInstalls.Pick(etabs, Path.Combine(root, "ETABS 22") + "\\", null)?.Name == "ETABS 22", "the version asked");
+                Check(CsiInstalls.Pick(etabs, null, Path.Combine(root, "ETABS 22"))?.Name == "ETABS 22", "the last one picked");
+                Check(CsiInstalls.Pick(etabs, null, Path.Combine(root, "ETABS 19"))?.Name == "ETABS 23", "the newest when the last one is gone");
+                Check(CsiInstalls.Pick([], null, null) is null, "nothing found by folder");
+            }
+            finally { try { Directory.Delete(root, true); } catch (IOException) { } }
+        });
+
+        yield return ("run version: a copy saved by a newer version is not opened by an older one, and an older version than the model's is said", () =>
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "cpm-version-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(folder);
+            try
+            {
+                var v23 = new CsiInstall("ETABS 23", "C:/CSI/ETABS 23", "C:/CSI/ETABS 23/ETABS.exe", "C:/CSI/ETABS 23/ETABSv1.dll", new Version(23, 2, 0));
+                var v22 = new CsiInstall("ETABS 22", "C:/CSI/ETABS 22", "C:/CSI/ETABS 22/ETABS.exe", "C:/CSI/ETABS 22/ETABSv1.dll", new Version(22, 1, 0));
+                Check(EngineRun.SavedByNewer(folder, "m", v22) is null, "no note: nothing to say");
+                EngineRun.KeepVersion(folder, "m", v23);
+                Check(EngineRun.SavedByNewer(folder, "m", v22) == "ETABS 23", "an ETABS 23 copy is not opened in ETABS 22");
+                Check(EngineRun.SavedByNewer(folder, "m", v23) is null, "the same version opens it");
+                Check(EngineRun.SavedByNewer(folder, "m", null) is null, "one version installed: as before");
+                EngineRun.KeepVersion(folder, "m", v22);
+                Check(EngineRun.SavedByNewer(folder, "m", v23) is null, "a newer version opens an older copy");
+                EngineRun.KeepVersion(folder, "m", null);
+                Check(!File.Exists(EngineRun.VersionFile(folder, "m")), "no version chosen: no note");
+                Check(EngineRun.Older(v22, "23.2.0") is { } said && said.Contains("23.2.0") && said.Contains("ETABS 22"), "older than the model is said");
+                Check(EngineRun.Older(v23, "23.2.0") is null && EngineRun.Older(v23, "22.0.0") is null && EngineRun.Older(null, "23.2.0") is null, "not older: nothing said");
+            }
+            finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
+        });
+
+        yield return ("run version: the Run form offers the versions, and the chosen one starts from its own program file", () =>
+        {
+            var root = SourceText.Root();
+            var page = File.ReadAllText(Path.Combine(root, "src/CsiProMax.Viewer/viewer.html"));
+            Check(page.Contains("enginePost({status: true, installs: true})") && page.Contains("${engineVersions(st, name)}") && page.Contains("install: ver.value"), "the Run form asks and sends the version");
+            var scratch = File.ReadAllText(Path.Combine(root, "src/CsiProMax.Assistant/Field/ScratchProgram.cs"));
+            Check(scratch.Contains("CsiInstalls.Chosen(_program)") && scratch.Contains("GetMethod(\"CreateObject\", [typeof(string)])!.Invoke(helper, [chosen.Exe])"), "the window starts the chosen version");
+            var bridge = File.ReadAllText(Path.Combine(root, "src/CsiProMax.Plugin/ApiBridge.cs"));
+            Check(bridge.Contains("progId.EndsWith(\".exe\"") && bridge.Contains("GetMethod(\"CreateObject\""), "older programs through PowerShell start the chosen version too");
+            Check(ApiPipe.HostCommand("p.dll", "a.dll", "C:/CSI/ETABS 22/ETABS.exe", "pipe", "start", 0).Contains("'C:/CSI/ETABS 22/ETABS.exe'"), "the program file goes to the bridge");
+        });
+
         yield return ("run monitor: the program's log of an unstable model is said in plain words, with what to do and the joint it names", () =>
         {
             var t = RunLog.Trouble(Unstable);

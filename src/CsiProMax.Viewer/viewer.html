@@ -726,11 +726,19 @@ function engineSelected() {
   // The objects selected on the model, by their names (frames first, then areas), for a design of the selection only.
   return [...sel].map(i => i <= frames.length ? frames[i - 1] && frames[i - 1].name : areas[i - frames.length - 1] && areas[i - frames.length - 1].name).filter(Boolean);
 }
+function engineVersions(st, name) {
+  // Ahmed 2026-12-04: with more than one version of the program installed (ETABS 22 and 23), Run asks which one to run
+  // in; the last one picked is ticked. A version older than the one the model was saved by is said beside it.
+  const list = ((st.installs || {})[program]) || [], at = (st.install || {})[program], mv = String(st.model_version || "").split(".").map(Number);
+  if (list.length < 2) return "";
+  const older = v => { const n = String(v || "").split(".").map(Number); return mv[0] > 0 && n[0] > 0 && (n[0] < mv[0] || (n[0] === mv[0] && (n[1] || 0) < (mv[1] || 0))); };
+  return `<fieldset><legend>${esc(name)} version</legend>` + list.map(i => `<label class="kv" style="display:block"><input type="radio" name="rV" value="${esc(i.folder)}" ${i.folder === at ? "checked" : ""}> ${esc(i.label)}${older(i.version) ? ` <span class="kv" style="opacity:.75">(older than the model's ${esc(st.model_version)}: it reads the model's text file and names anything it does not have)</span>` : ""}</label>`).join("") + `</fieldset>`;
+}
 async function engineRun(mode) {
   // Analyze > Run Analysis (F5), Run Analysis and Design, Design > Start Design/Check: one form, as the programs ask
   // before a run, for the analysis, the designs and whether the design is of the selection only. Each job starts the
   // model's program hidden and closes it as soon as it is done (Ahmed 2026-11-26): its licence is used only meanwhile.
-  let st; try { st = await enginePost({status: true}); } catch (e) { return hmSay("The Engine could not be reached: " + e.message, true); }
+  let st; try { st = await enginePost({status: true, installs: true}); } catch (e) { return hmSay("The Engine could not be reached: " + e.message, true); }
   const kinds = (st.kinds || {})[program] || [], picked = engineSelected(), name = {etabs: "ETABS", sap2000: "SAP2000", safe: "SAFE"}[program] || "the program";
   const analysed = !!st.analysed, start = mode === "analysis" ? "a" : mode === "design" ? "d" : "ad";
   // Ahmed 2026-11-27: Run asks first what to do (Analyze only, or Analyze and Design, or Design only on the analysis
@@ -744,6 +752,7 @@ async function engineRun(mode) {
       ${kinds.length ? kinds.map(k => `<label class="kv" style="display:block"><input type="checkbox" data-kind="${esc(k.kind)}" checked> ${esc(k.name)}</label>`).join("") + `<div style="margin:4px 0"><button type="button" id="rAll">Select All</button> <button type="button" id="rNone">Clear All</button></div>` : `<p class="kv">${esc(name)} has no design to run from here.</p>`}
       <div style="margin-top:6px"><label class="kv"><input type="radio" name="rS" value="all" checked> All objects</label>
       <label class="kv" style="margin-left:12px"><input type="radio" name="rS" value="sel" ${picked.length ? "" : "disabled"}> Selected objects only (${picked.length})</label></div></fieldset>
+    ${engineVersions(st, name)}
     <fieldset><legend>Before the run</legend><label class="kv"><input type="checkbox" id="rChk" checked> Check the model for instabilities, and stop before ${esc(name)} starts if it finds errors</label></fieldset>
     <label class="kv" style="display:block;margin-top:6px"><input type="checkbox" id="rKeep" ${st.keep_open ? "checked" : ""}> Keep ${esc(name)} open with the analysed model after the run (Settings &gt; Runs)</label>
     <p class="kv" id="rKeepNote" style="margin:6px 0 0;max-width:460px"></p>`;
@@ -752,7 +761,8 @@ async function engineRun(mode) {
     const ks = m === "a" ? [] : [...d.querySelectorAll("[data-kind]")].filter(x => x.checked).map(x => x.dataset.kind);
     if (m !== "a" && !ks.length) { hmSay("Tick at least one design to run.", true); return false; }
     const only = ks.length && (d.querySelector("input[name=rS]:checked") || {}).value === "sel" ? picked : [];
-    engineStart({analyse: m !== "d", kinds: ks, selected: only, keep_open: !!(q(d, "#rKeep") || {}).checked, stop_on_errors: q(d, "#rChk").checked});
+    const ver = d.querySelector("input[name=rV]:checked");
+    engineStart({analyse: m !== "d", kinds: ks, selected: only, keep_open: !!(q(d, "#rKeep") || {}).checked, stop_on_errors: q(d, "#rChk").checked, ...(ver ? {install: ver.value} : {})});
   }], ["Cancel"]], {width: 520});
   const sync = () => {
     const m = (d.querySelector("input[name=rM]:checked") || {}).value || "a";

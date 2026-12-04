@@ -42,7 +42,16 @@ internal static class ModelView
         var root = request.RootElement;
         bool Flag(string name) => root.ValueKind == System.Text.Json.JsonValueKind.Object && root.TryGetProperty(name, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.True;
         JsonObject answer;
-        if (Flag("status") || Flag("take")) answer = EngineRun.Status(Flag("take"));
+        if (Flag("status") || Flag("take"))
+        {
+            answer = EngineRun.Status(Flag("take"));
+            // The Run form asks for the versions installed, to offer the choice when there is more than one.
+            if (Flag("installs"))
+            {
+                foreach (var kv in await Task.Run(EngineRun.Installs).ConfigureAwait(false)) answer[kv.Key] = kv.Value?.DeepClone();
+                answer["model_version"] = await App.Dispatcher.InvokeAsync(app => (app.Link as OfflineEtabs)?.Model.ProgramVersion).ConfigureAwait(false);
+            }
+        }
         // The Run Monitor's and the Run Report's buttons.
         else if (Flag("cancel")) answer = await Task.Run(EngineRun.Cancel).ConfigureAwait(false);
         else if (Flag("show_program")) answer = await Task.Run(EngineRun.ShowProgram).ConfigureAwait(false);
@@ -92,8 +101,10 @@ internal static class ModelView
             if (keepOpen is bool kv)
                 try { var st = CsiProMax.Settings.AgentSettings.Load(); if (st.KeepProgramOpenAfterRun != kv) { st.KeepProgramOpenAfterRun = kv; st.KeepProgramOpenChosen = true; st.Save(); } }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            // The Run form's program version, when more than one is installed: its folder.
+            var install = root.ValueKind == System.Text.Json.JsonValueKind.Object && root.TryGetProperty("install", out var iv) && iv.ValueKind == System.Text.Json.JsonValueKind.String ? iv.GetString() : null;
             answer = await App.Dispatcher.InvokeAsync(app => app.Link is OfflineEtabs offline
-                ? form ? EngineRun.Start(offline, analyse, kinds, selected: selected, keepOpen: keepOpen, stopOnErrors: Flag("stop_on_errors")) : EngineRun.Start(offline, design)
+                ? form ? EngineRun.Start(offline, analyse, kinds, selected: selected, keepOpen: keepOpen, stopOnErrors: Flag("stop_on_errors"), install: install) : EngineRun.Start(offline, design)
                 : new JsonObject { ["ok"] = false, ["error"] = "Run is the Engine's own: in a CSI program, run the analysis there." }).ConfigureAwait(false);
         }
         return (Encoding.UTF8.GetBytes(answer.ToJsonString()), "application/json");

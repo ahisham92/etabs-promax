@@ -67,6 +67,12 @@ public sealed class AgentSettings
     public bool KeepProgramOpenChosen { get; set; }
 
     /// <summary>
+    /// The program version the Engine's Run last ran in, by program ("etabs" to its folder): the Run form's default
+    /// when more than one version is installed (Ahmed 2026-12-04, ETABS 22 and 23).
+    /// </summary>
+    public Dictionary<string, string> RunInstalls { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
     /// Settings > Runs: after a chat task changes the model, the chat runs the analysis and then the design by itself,
     /// without asking first, and says what came out (Ahmed 2026-12-04, his choice on the card: "Yes, as a setting I turn
     /// on"). A run saves the model and locks it, so it is off by default; turning it on is the engineer's yes to those
