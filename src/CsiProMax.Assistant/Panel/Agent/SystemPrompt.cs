@@ -141,11 +141,23 @@ internal static class SystemPrompt
         - The engineer sees the model in the 3D view (View menu). model_quantities gives quantities.
         """;
 
-    public static string Build(string firmStandards)
+    /// <summary>What the chat is told when the engineer turned on Settings > Runs "run after changes" (Ahmed 2026-12-04).</summary>
+    public const string RunAfter = """
+
+        Run after changes is ON (the engineer chose it in Settings > Runs): when a task has changed the model, finish it
+        by calling run_analysis and then run_design yourself, without asking or offering first; they are not asked about.
+        Then read results_overview and give the main points (and design_ratios when there was a design). Not after a task
+        that only read the model, and not when the engineer says not to run this time. One run at the end of a task,
+        not one after every change in it.
+        """;
+
+    public static string Build(string firmStandards, bool runAfterChanges = false)
     {
         // The CSI program the window works in: the shared text in its words, then its own (ProgramPrompt).
         var program = App.Etabs?.Link.Program ?? CsiProMax.Assistant.Etabs.CsiProgram.Etabs;
         var start = App.Modeler ? Base + Modeler + ProgramPrompt.Modeler : ProgramPrompt.Reword(Base, program) + ProgramPrompt.For(program);
+        // The Engine runs through its own Run (no analysis in the chat there), so the switch is for the programs only.
+        if (runAfterChanges && !App.Modeler) start += ProgramPrompt.Reword(RunAfter, program);
         return start + "\n" + Practice +
             (string.IsNullOrWhiteSpace(firmStandards) ? "" : "\n\nFirm standards to follow (from the firm's settings):\n" + firmStandards.Trim());
     }

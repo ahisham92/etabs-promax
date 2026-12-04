@@ -1255,6 +1255,31 @@ static class TesterBugTests
             var tool = ProgramTools.Chat(CsiProgram.Sap2000).First(x => x.Name == "edit_table");
             Check(tool.Description.Contains("first saves the model", StringComparison.Ordinal), "edit_table's description does not say that a change saves the model");
         });
+        yield return ("Ahmed 2026-12-04 (card: Yes, as a setting I turn on): Settings > Runs can make the chat run the analysis and the design by itself after it changes the model; off by default", () =>
+        {
+            Check(!new CsiProMax.Settings.AgentSettings().RunAfterChanges, "running after changes is on by default, so a run saves and locks the model unasked");
+            Check(CsiProMax.UI.SettingsLayout.Settings.TryGetValue("RunAfterChanges", out var tab) && tab == CsiProMax.UI.SettingsLayout.Runs, "the setting is not on the Runs tab");
+            Dictionary<string, System.Text.Json.JsonElement> none = [];
+            foreach (var tool in new[] { "run_analysis", "run_design" })
+                foreach (var level in Enum.GetValues<CsiProMax.Tools.ApprovalLevel>())
+                {
+                    var off = CsiProMax.Tools.ApprovalPolicy.Decide(tool, true, false, none, true, new CsiProMax.Tools.ApprovalFacts(), level, new List<string>(), false, _ => CsiProMax.Tools.PathState.Missing, []);
+                    Check(off.Ask || level == CsiProMax.Tools.ApprovalLevel.AlwaysAllow, $"{tool} at {level} is not asked with the setting off");
+                    var on = CsiProMax.Tools.ApprovalPolicy.Decide(tool, true, false, none, true, new CsiProMax.Tools.ApprovalFacts(), level, new List<string>(), false, _ => CsiProMax.Tools.PathState.Missing, [], runAfterChanges: true);
+                    Check(!on.Ask, $"{tool} at {level} is still asked from the chat with the setting on");
+                    var app = CsiProMax.Tools.ApprovalPolicy.Decide(tool, true, false, none, false, new CsiProMax.Tools.ApprovalFacts(), level, new List<string>(), false, _ => CsiProMax.Tools.PathState.Missing, [], runAfterChanges: true);
+                    Check(app.Ask || level == CsiProMax.Tools.ApprovalLevel.AlwaysAllow, $"{tool} at {level} from outside the chat is no longer asked");
+                }
+            foreach (var tool in new[] { "save_model", "delete_objects" })
+                Check(CsiProMax.Tools.ApprovalPolicy.Decide(tool, true, false, none, true, new CsiProMax.Tools.ApprovalFacts(), CsiProMax.Tools.ApprovalLevel.RiskyOnly, new List<string>(), false, _ => CsiProMax.Tools.PathState.Missing, [], runAfterChanges: true).Ask,
+                    $"{tool} stopped asking with run after changes on");
+            var root = SourceText.Root();
+            var prompt = File.ReadAllText(Path.Combine(root, "src", "CsiProMax.Assistant", "Panel", "Agent", "SystemPrompt.cs"));
+            Check(prompt.Contains("if (runAfterChanges && !App.Modeler) start += ProgramPrompt.Reword(RunAfter, program);", StringComparison.Ordinal), "the chat is not told to run after changes");
+            foreach (var file in new[] { Path.Combine("Panel", "Chat", "ClaudeCli.cs"), Path.Combine("Panel", "Bridge", "ChatMcp.cs") })
+                Check(File.ReadAllText(Path.Combine(root, "src", "CsiProMax.Assistant", file)).Contains("AgentSettings.Load().RunAfterChanges", StringComparison.Ordinal), file + " does not pass the setting to the prompt");
+            Check(File.ReadAllText(Path.Combine(root, "src", "CsiProMax.Assistant", "Panel", "Bridge", "Approvals.cs")).Contains("OutputRoots, RunAfterChanges)", StringComparison.Ordinal), "the approvals do not take the setting");
+        });
         yield return ("edit_table asks before it saves the model, each time and at every approval level", () =>
         {
             // Ahmed, 2026-11-25, on whether a table edit may save his model first: "Ask me before each save".

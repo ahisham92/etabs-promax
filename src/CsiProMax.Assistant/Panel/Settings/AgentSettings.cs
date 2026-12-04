@@ -66,6 +66,14 @@ public sealed class AgentSettings
     /// </summary>
     public bool KeepProgramOpenChosen { get; set; }
 
+    /// <summary>
+    /// Settings > Runs: after a chat task changes the model, the chat runs the analysis and then the design by itself,
+    /// without asking first, and says what came out (Ahmed 2026-12-04, his choice on the card: "Yes, as a setting I turn
+    /// on"). A run saves the model and locks it, so it is off by default; turning it on is the engineer's yes to those
+    /// saves. Only run_analysis and run_design stop asking: deletes, save_model and table edits still ask.
+    /// </summary>
+    public bool RunAfterChanges { get; set; }
+
     /// <summary>How much the chat pane moves: full (the default), reduced or off (Chat.MotionLevels). Empty in older files: full.</summary>
     public string? ChatAnimations { get; set; }
 

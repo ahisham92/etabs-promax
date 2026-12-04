@@ -84,7 +84,7 @@ internal static class ChatMcp
         var etabsTools = new Lazy<List<ConnectorTools.Def>>(() => registry.All.Select(t => new ConnectorTools.Def(
             t.Name, ToolSchema.Description(t), JsonSerializer.SerializeToElement(ToolSchema.InputSchema(t)))).ToList());
         var endpoint = new McpEndpoint("csi-promax", Update.Updater.CurrentText,
-            () => Agent.SystemPrompt.Build(AgentSettings.Load().FirmStandards),
+            () => Agent.SystemPrompt.Build(AgentSettings.Load().FirmStandards, AgentSettings.Load().RunAfterChanges),
             _ => ConnectorTools.Compose(etabsTools.Value, LearnedTools.Folder),
             (session, name, args, ct) => Targets(session, bridge).CallAsync(name, args, ct));
         var server = new McpHttpServer(endpoint);
