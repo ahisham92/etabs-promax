@@ -181,6 +181,19 @@ static class ProgramFileTests
                 try { RecordLayouts.Parse(text); } catch (FormatException) { bad++; }
             Check(bad == 5, $"{bad} of 5 bad layout lines refused");
         });
+        yield return ("record layouts: a GUID-named record that is not there is the text ~NothingObject~ alone, read and written back", () =>
+        {
+            var layouts = RecordLayouts.Parse("Section@1: g g\nG_ab_cd@1: i");
+            var body = new MemoryStream();
+            body.WriteByte(15); body.Write(Encoding.ASCII.GetBytes("~NothingObject~"));
+            body.WriteByte(5); body.Write(Encoding.ASCII.GetBytes("ab-cd")); body.Write(BitConverter.GetBytes(1)); body.Write(BitConverter.GetBytes(3));
+            var data = body.ToArray();
+            var section = new RecordReader(data, layouts).ReadSection(1, 0, data.Length);
+            Check(section.Items![0].Class == RecordReader.NothingObject && section.Items[0].Items is null && section.Items[1].Items![0].Number == 3, "no record, then a record");
+            var written = new MemoryStream();
+            RecordReader.Write(section, written);
+            Check(written.ToArray().AsSpan().SequenceEqual(data), "written back byte for byte");
+        });
         yield return ("record layouts: a GUID-named record, a 3-D table, a section tail older files leave out, and named lists", () =>
         {
             var layouts = RecordLayouts.Parse("""

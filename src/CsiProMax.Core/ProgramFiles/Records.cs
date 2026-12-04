@@ -158,6 +158,9 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 var (length, after) = Length(at, end);
                 Need(after, length + 4, end);
                 var guid = Encoding.UTF8.GetString(data, after, length);
+                // A record that is not there (a frame never designed) is the text "~NothingObject~" alone: no format, no
+                // fields (ETABS 23.2 files of 2026-12-04).
+                if (guid == NothingObject) { output.Add(new Value { Kind = f.Kind, Name = f.Name, Class = guid }); return after + length; }
                 var format = Int(after + length);
                 var layout = layouts.Of(GuidLayout(guid), format, version) ?? throw UnknownRecord.At(GuidLayout(guid), format, start);
                 var fields = new List<Value>();
@@ -287,6 +290,9 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
     /// <summary>An item of one field that always gives one value, kept as it is rather than in a group.</summary>
     static bool Single(IReadOnlyList<Field> items) => items.Count == 1 && items[0].Kind is not (Kind.Named or Kind.Since or Kind.Before or Kind.Tail);
 
+    /// <summary>What the programs write in place of a GUID-named record that is not there.</summary>
+    public const string NothingObject = "~NothingObject~";
+
     /// <summary>The layout line of a record named by a type GUID: G_ and the GUID with _ for -.</summary>
     public static string GuidLayout(string guid) => "G_" + guid.Replace('-', '_');
 
@@ -337,6 +343,7 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
             {
                 var guid = Encoding.UTF8.GetBytes(value.Class!);
                 WriteLength(guid.Length, output); output.Write(guid);
+                if (value.Class == NothingObject) return;
                 BinaryPrimitives.WriteInt32LittleEndian(buffer, value.Format); output.Write(buffer[..4]);
                 foreach (var v in value.Items!) Write(v, output);
                 return;
