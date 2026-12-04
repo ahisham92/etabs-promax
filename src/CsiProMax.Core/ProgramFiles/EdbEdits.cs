@@ -1805,6 +1805,41 @@ public sealed class EdbEdits
         Changed();
     }
 
+    const int AutoSeismicList = 6, AutoWindList = 7, SeismicPatternType = 5, WindPatternType = 6;
+
+    /// <summary>The code numbers the file stores, as ETABS 23.2 saved them (168b to 171b of series 3, 2026-12-04). Only
+    /// codes a saved file has shown are named; others are refused until a capture shows their number.</summary>
+    static readonly Dictionary<string, int> SeismicCodes = new(StringComparer.OrdinalIgnoreCase) { ["ASCE 7-10"] = 18, ["Eurocode 8 2004"] = 15 };
+    static readonly Dictionary<string, int> WindCodes = new(StringComparer.OrdinalIgnoreCase) { ["ASCE 7-10"] = 18, ["Eurocode 1 2005"] = 16 };
+
+    /// <summary>Gives a seismic (or wind) load pattern an automatic lateral load of the named code, its other settings
+    /// taken from another pattern that already has one (Ahmed 2026-12-04: the writer keeps the definition, the program
+    /// builds the loads on its next run). ETABS 23.2's own save of this (168b to 171b of series 3) added only the record,
+    /// the same for every code but its code number and pattern, and the pattern's number of it; nothing is worked out.
+    /// The record holds every code's settings at once, so a pattern with none to copy from is refused for now.</summary>
+    public void SetAutoLateralLoad(string pattern, bool wind, string code, string like)
+    {
+        var codes = wind ? WindCodes : SeismicCodes;
+        if (!codes.TryGetValue(code, out var number))
+            throw Refused($"the {(wind ? "wind" : "seismic")} code {code}: only {string.Join(", ", codes.Keys)} are known from the program's own files so far");
+        var patterns = List(LoadsSection, LoadPatternList, "load patterns");
+        var field = wind ? "AutoWind" : "AutoSeismic";
+        var target = patterns.FirstOrDefault(p => p.Field("Name")?.Text == pattern) ?? throw new InvalidDataException($"The model has no load pattern {pattern}.");
+        if (target.Field("Type")?.Number != (wind ? WindPatternType : SeismicPatternType))
+            throw Refused($"an automatic {(wind ? "wind" : "seismic")} load on {pattern}, which is not a {(wind ? "wind" : "seismic")} pattern");
+        if (target.Field(field)!.Number != 0) throw Refused($"a second automatic load on {pattern}");
+        var source = patterns.FirstOrDefault(p => p.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no load pattern {like}.");
+        var records = List(LoadsSection, wind ? AutoWindList : AutoSeismicList, wind ? "automatic wind loads" : "automatic seismic loads");
+        var at = (int)source.Field(field)!.Number;
+        if (at < 1 || at > records.Count) throw NoTemplate($"the automatic load of {like}");
+        var record = Fresh(records[at - 1]);
+        record.Field("Code")!.Number = number;
+        record.Field("LoadPattern")!.Number = PatternIndex(pattern);
+        records.Add(record);
+        target.Field(field)!.Number = records.Count;
+        Changed();
+    }
+
     const int FReleaseSlot = 2;
 
     /// <summary>Adds a time history function of the user's, time and value pairs (174 of series 3: TH1 through (0, 0),
