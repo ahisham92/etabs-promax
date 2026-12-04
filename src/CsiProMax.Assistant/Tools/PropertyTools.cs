@@ -218,9 +218,13 @@ public static class PropertyTools
             """{"type":"object","required":["kind","objects","tables"],"properties":{"kind":{"type":"string","enum":["cable","tendon","solid","link"]},"objects":{"type":"array","items":{"type":"string"}},"tables":{"type":"object"}}}""",
             Ask.Changes, AssignSapObjects, a => $"Assign {a.Text("kind", "object")} data"),
         new("sap_object_data",
-            "SAP2000's cables, tendons, solids and links of a model opened from a .s2k: each with its joints and where they are, SAP2000's assignment tables of each kind with their fields, and with objects (and kind) each object's rows.",
+            "SAP2000's cables, tendons, solids and links (opened from a .s2k or drawn with draw_sap_object): each with its joints and where they are, the properties each kind can be drawn with, SAP2000's assignment tables of each kind with their fields, and with objects (and kind) each object's rows.",
             """{"type":"object","properties":{"kind":{"type":"string","enum":["cable","tendon","solid","link"]},"objects":{"type":"array","items":{"type":"string"}}}}""",
             Ask.Never, (a, e) => SapObjectData(Offline(e).Model, a)),
+        new("draw_sap_object",
+            DrawSapObjectText,
+            DrawSapObjectSchema,
+            Ask.Changes, DrawSapObject, DrawSapObjectSays),
         new("switch_solid_faces",
             "SAP2000's Assign > Solid > Switch Faces (Modify Solid Faces): the solids' corners renumbered so face and with (1 to 6) change places; move (default true) moves the face assignments (surface springs) with their face.",
             """{"type":"object","required":["objects","face","with"],"properties":{"objects":{"type":"array","items":{"type":"string"}},"face":{"type":"integer"},"with":{"type":"integer"},"move":{"type":"boolean"}}}""",
@@ -519,6 +523,8 @@ public static class PropertyTools
                 ["name"] = x.Name, ["joints"] = new JsonArray(x.Joints.Select(j => (JsonNode)j).ToArray()),
                 ["points"] = new JsonArray(x.Points.Select(p => (JsonNode)new JsonArray(p[0], p[1], p[2])).ToArray()),
             }).ToArray())))),
+            // The properties each kind can be drawn with (Draw Frame/Cable/Tendon, Draw 1/2 Joint Link, solids).
+            ["properties"] = new JsonObject(SapOtherObjects.Kinds.Select(k => KeyValuePair.Create(k, (JsonNode?)new JsonArray(SapOtherObjects.Properties(m, k).Select(n => (JsonNode)n).ToArray())))),
             ["tables"] = new JsonObject(SapOtherObjects.Tables.Select(t => KeyValuePair.Create(t.Key, (JsonNode?)new JsonObject
             {
                 ["kind"] = t.Value.Kind, ["many"] = t.Value.Many, ["fields"] = new JsonArray(t.Value.Fields.Select(f => (JsonNode)f).ToArray()),
@@ -531,6 +537,76 @@ public static class PropertyTools
                 ["tables"] = new JsonObject(SapOtherObjects.RowsOf(m, kind, n).Select(t => KeyValuePair.Create(t.Key, (JsonNode?)new JsonArray(t.Value.Select(r => (JsonNode)new JsonObject(r.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value)))).ToArray())))),
             }).ToArray());
         return o;
+    }
+
+    internal const string DrawSapObjectText =
+        "SAP2000's Draw > Draw Frame/Cable/Tendon (as a cable or tendon), Draw 1 Joint Link and Draw 2 Joint Link, and a solid by its 8 corners (Edit > Extrude Areas to Solids, SolidObj.AddByCoord): " +
+        "kind cable or tendon with points [[xi, yi, zi], [xj, yj, zj]]; kind link with one point (1 Joint Link) or two (2 Joint Link); kind solid with 8 corners in SAP2000's order (corner = 1 + x + 2y + 4z: 1 2 along local 1, 1 3 along 2, 1 5 along 3). " +
+        "property: a cable section, tendon section, solid property or link/support property the model has. name: optional (the next number). An end on a joint takes that joint. " +
+        "delete with objects (names) takes them off with their assignments and loads. In the Engine it goes into the .s2k; in a live SAP2000 through its API.";
+    internal const string DrawSapObjectSchema = """{"type":"object","required":["kind"],"properties":{"kind":{"type":"string","enum":["cable","tendon","link","solid"]},"points":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"property":{"type":"string"},"name":{"type":"string"},"delete":{"type":"boolean"},"objects":{"type":"array","items":{"type":"string"}}}}""";
+    internal static string DrawSapObjectSays(JsonElement a) => a.Flag("delete") ? $"Delete {a.Texts("objects").Count} {a.Text("kind")} objects" : $"Draw a {a.Text("kind")}";
+
+    /// <summary>draw_sap_object: SapOtherObjects.Draw/Delete on the Engine's model, or the program's own AddByCoord in a live SAP2000.</summary>
+    internal static JsonNode DrawSapObject(JsonElement a, ICsiLink e)
+    {
+        var kind = a.Need("kind");
+        if (!SapOtherObjects.Kinds.Contains(kind)) throw new ToolInputException("kind is cable, tendon, link or solid.");
+        var points = a.ValueKind == JsonValueKind.Object && a.TryGetProperty("points", out var pts) && pts.ValueKind == JsonValueKind.Array
+            ? pts.EnumerateArray().Select(p => p.ValueKind == JsonValueKind.Array ? p.EnumerateArray().Select(v => v.GetDouble()).ToArray() : []).ToList() : [];
+        if (e is OfflineEtabs link)
+        {
+            if (a.Flag("delete"))
+            {
+                var names = a.Texts("objects");
+                if (names.Count == 0) throw new ToolInputException("Give the objects to delete.");
+                var have = SapOtherObjects.List(link.Model).Where(o => o.Kind == kind).Select(o => o.Name).ToHashSet(StringComparer.Ordinal);
+                if (names.FirstOrDefault(n => !have.Contains(n)) is { } missing) throw new ToolInputException($"There is no {kind} '{missing}'.");
+                return Core(() => link.Edit(m => (JsonNode)new JsonObject { ["deleted"] = SapOtherObjects.Delete(m, kind, names), ["kind"] = kind }));
+            }
+            var property = a.Text("property");
+            if (property.Length == 0) property = SapOtherObjects.Properties(link.Model, kind).FirstOrDefault() ?? "";
+            return Core(() => link.Edit(m =>
+            {
+                var name = SapOtherObjects.Draw(m, kind, points, property, a.Text("name") is { Length: > 0 } n ? n : null);
+                var row = SapOtherObjects.Kept(m, SapOtherObjects.Connectivity(kind)).Last();
+                return (JsonNode)new JsonObject
+                {
+                    ["drawn"] = name, ["kind"] = kind, ["property"] = property,
+                    ["joints"] = new JsonArray(SapOtherObjects.JointsOf(kind, row).Select(j => (JsonNode)(SapOtherObjects.IsPlaceholder(j) ? "new joint" : j)).ToArray()),
+                };
+            }));
+        }
+        if (e.Program.Key != CsiProgram.Sap2000.Key) throw new ToolInputException($"Cables, tendons, links and solids drawn this way are SAP2000's; {e.Program.Name} has its own Draw menu.");
+        // A live SAP2000: its own calls, as its Draw menu makes them.
+        string Call(string what, string path, params (string Name, object? Value)[] values) =>
+            (string?)ApiCall.Value((JsonObject)e.Raw(what, m => ApiCall.Must((object)m, path, CsiTools.D(values), what))!, "Name") ?? "";
+        var obj = kind switch { "cable" => "CableObj", "tendon" => "TendonObj", "link" => "LinkObj", _ => "SolidObj" };
+        if (a.Flag("delete"))
+        {
+            var names = a.Texts("objects");
+            if (names.Count == 0) throw new ToolInputException("Give the objects to delete.");
+            foreach (var n in names) e.Raw($"delete the {kind} {n}", m => ApiCall.Must((object)m, obj + ".Delete", CsiTools.D(("Name", n)), $"delete the {kind} {n}"));
+            e.Refresh();
+            return new JsonObject { ["deleted"] = names.Count, ["kind"] = kind };
+        }
+        var prop = a.Need("property");
+        var need = kind == "solid" ? 8 : kind == "link" ? points.Count is 1 or 2 ? points.Count : 2 : 2;
+        if (points.Count != need || points.Exists(p => p.Length < 3)) throw new ToolInputException(kind == "solid" ? "A solid is drawn by its 8 corners, each [x, y, z]." : kind == "link" ? "A link is drawn by one point or two, each [x, y, z]." : $"A {kind} is drawn by its two ends, each [x, y, z].");
+        var user = a.Text("name");
+        string made;
+        if (kind == "solid")
+            made = Call("draw a solid", "SolidObj.AddByCoord", ("x", points.Select(p => p[0]).ToArray()), ("y", points.Select(p => p[1]).ToArray()), ("z", points.Select(p => p[2]).ToArray()), ("Name", ""), ("PropName", prop), ("UserName", user), ("CSys", "Global"));
+        else
+        {
+            var (i, j) = (points[0], points.Count > 1 ? points[1] : points[0]);
+            var ends = new (string, object?)[] { ("XI", i[0]), ("YI", i[1]), ("ZI", i[2]), ("XJ", j[0]), ("YJ", j[1]), ("ZJ", j[2]), ("Name", "") };
+            made = kind == "link"
+                ? Call("draw a link", "LinkObj.AddByCoord", [.. ends, ("IsSingleJoint", points.Count == 1), ("PropName", prop), ("UserName", user), ("CSys", "Global")])
+                : Call($"draw a {kind}", obj + ".AddByCoord", [.. ends, ("PropName", prop), ("UserName", user), ("CSys", "Global")]);
+        }
+        e.Refresh();
+        return new JsonObject { ["drawn"] = made, ["kind"] = kind, ["property"] = prop };
     }
 
     private static JsonNode SwitchSolidFaces(JsonElement a, ICsiLink e)

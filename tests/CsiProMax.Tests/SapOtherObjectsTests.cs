@@ -167,5 +167,98 @@ static class SapOtherObjectsTests
                 try { Set(table, obj, "replace", R(("CoordSys", "GLOBAL"))); throw new Exception("not refused: " + table); }
                 catch (Exception ex) when (ex is ToolInputException or ArgumentException) { Check(ex.Message.Contains(says), $"'{says}' expected in: {ex.Message}"); }
         });
+
+        yield return ("sap2000 Draw: a cable, tendon, 1 and 2 joint link and solid drawn in the Engine of a model opened from a .s2k go into the .s2k with new joints (D1...), join the file's joints they end on, and come back from it; the file's other rows stay word for word", () =>
+        {
+            var text = WithOthers();
+            var m = S2kReader.Read(text, "Others").Model;
+            Properties(m);
+            var link = new OfflineEtabs(m);
+            var cable = Run(link, "draw_sap_object", new { kind = "cable", points = new[] { new[] { 0.0, 0, 3.5 }, new[] { 3.0, 2.5, 7 } }, property = "CAB1" });
+            Check(cable["drawn"]!.GetValue<string>() == "1" && cable["joints"]![0]!.GetValue<string>() == "2" && cable["joints"]![1]!.GetValue<string>() == "new joint", "the cable: " + cable.ToJsonString());
+            Run(link, "draw_sap_object", new { kind = "tendon", points = new[] { new[] { 0.0, 0, 0 }, new[] { 6.0, 0, 0 } }, property = "TEN1", name = "T9" });
+            Run(link, "draw_sap_object", new { kind = "link", points = new[] { new[] { 3.0, 2.5, 7 }, new[] { 3.0, 2.5, 9 } }, property = "LIN1" });
+            Run(link, "draw_sap_object", new { kind = "link", points = new[] { new[] { 6.0, 5, 0 } }, property = "LIN1" });
+            var corners = Enumerable.Range(0, 8).Select(c => new[] { 10.0 + (c & 1), 0.0 + ((c >> 1) & 1), 0.0 + ((c >> 2) & 1) }).ToArray();
+            Run(link, "draw_sap_object", new { kind = "solid", points = corners, property = "SOL1" });
+            var back = S2kWriter.Write(link.Model).Text;
+            var joints = Rows(back, "JOINT COORDINATES");
+            Check(Rows(text, "JOINT COORDINATES").All(o => joints.Exists(j => j["Joint"] == o["Joint"] && j["GlobalZ"] == o["GlobalZ"])), "the file's joints are all there as they were");
+            string At(string j) { var r = joints.Single(x => x["Joint"] == j); return r["GlobalX"] + "," + r["GlobalY"] + "," + r["GlobalZ"]; }
+            var cables = Rows(back, "CONNECTIVITY - CABLE");
+            Check(cables.Count == 3 && cables[0].GetValueOrDefault("GUID") == "c-1" && cables[1].GetValueOrDefault("GUID") == "c-2", "the file's cables word for word, then the new one");
+            Check(cables[2]["Cable"] == "1" && cables[2]["JointI"] == "2" && cables[2]["JointJ"].StartsWith('D') && At(cables[2]["JointJ"]) == "3,2.5,7", "the new cable on joint 2 and a new joint at (3, 2.5, 7): " + string.Join(" ", cables[2]));
+            var links = Rows(back, "CONNECTIVITY - LINK");
+            Check(links.Count == 3 && links[1]["JointI"] == cables[2]["JointJ"], "the 2 joint link starts on the cable's new joint (one joint, shared)");
+            Check(!links[2].ContainsKey("JointJ") && links[2]["JointI"] == "7", "the 1 joint link is on joint 7, the file's joint there");
+            Check(Rows(back, "CONNECTIVITY - TENDON").Exists(r => r["Tendon"] == "T9" && r["JointI"] == "1" && r["JointJ"] == "5"), "the tendon on joints 1 and 5");
+            var solid = Rows(back, "CONNECTIVITY - SOLID").Last();
+            Check(Enumerable.Range(1, 8).Select(c => At(solid["Joint" + c])).SequenceEqual(corners.Select(p => string.Join(",", p.Select(v => v.ToString(System.Globalization.CultureInfo.InvariantCulture))))), "the solid's 8 corners in order: " + string.Join(" ", solid));
+            Check(Rows(back, "CABLE SECTION ASSIGNMENTS").Last() is var cs && cs["Cable"] == "1" && cs["CableSect"] == "CAB1" && cs["MatProp"] == "Default", "the cable's section row");
+            Check(Rows(back, "TENDON SECTION ASSIGNMENTS").Single() is var ts && ts["Tendon"] == "T9" && ts["TendonSect"] == "TEN1", "the tendon's section row");
+            var lp = Rows(back, "LINK PROPERTY ASSIGNMENTS");
+            Check(lp.Count == 2 && lp[0]["LinkProp"] == "LIN1" && lp[0]["LinkType"] == "Linear" && lp[0]["LinkJoints"] == "TwoJoint" && lp[1]["LinkJoints"] == "SingleJoint", "the links' property rows: " + string.Join(" | ", lp.Select(r => string.Join(" ", r))));
+            Check(Rows(back, "SOLID PROPERTY ASSIGNMENTS").Single()["SolidProp"] == "SOL1", "the solid's property row");
+            Check(!back.Contains('@'), "no drawn joint is left unnamed in the file");
+            // Read back: every object is there again, at the same points.
+            var again = SapOtherObjects.List(S2kReader.Read(back, "Again").Model);
+            var before = SapOtherObjects.List(link.Model);
+            Check(again.Count == before.Count && again.Count == 10, $"{again.Count} objects came back of {before.Count}");
+            foreach (var o in before)
+                Check(again.Exists(x => x.Kind == o.Kind && x.Name == o.Name && x.Points.Zip(o.Points).All(p => p.First.Zip(p.Second).All(v => Math.Abs(v.First - v.Second) < 1e-9))), $"{o.Kind} {o.Name} came back at its points");
+        });
+
+        yield return ("sap2000 Draw: in a model made in the Engine (no .s2k behind it) drawn objects get joints D1, D2..., a frame drawn to the same point shares the joint, and delete takes an object off with its rows; bad input is refused", () =>
+        {
+            var m = S2kReader.Read(Sample("sap2000-test-frame.s2k"), "Frame").Model;
+            m.Source = null;
+            Properties(m);
+            var link = new OfflineEtabs(m);
+            // A cable from the top of column C1 (0, 0, 3.5): the Engine's own joint there, named when written.
+            Run(link, "draw_sap_object", new { kind = "cable", points = new[] { new[] { 0.0, 0, 3.5 }, new[] { 0.0, 0, 8 } }, property = "CAB1" });
+            Run(link, "draw_sap_object", new { kind = "link", points = new[] { new[] { 0.0, 0, 8 } }, property = "LIN1" });
+            var text = S2kWriter.Write(link.Model).Text;
+            var joints = Rows(text, "JOINT COORDINATES");
+            var c = Rows(text, "CONNECTIVITY - CABLE").Single();
+            var top = Rows(text, "CONNECTIVITY - FRAME").Select(r => r["JointJ"]).Where(j => joints.Single(x => x["Joint"] == j) is var r && r["GlobalX"] == "0" && r["GlobalY"] == "0" && r["GlobalZ"] == "3.5").ToList();
+            Check(top.Count == 1 && c["JointI"] == top[0], $"the cable and column C1 share the joint at its top ({c["JointI"]} and {string.Join(",", top)})");
+            Check(joints.Count(j => j["Joint"] == c["JointJ"]) == 1 && Rows(text, "CONNECTIVITY - LINK").Single()["JointI"] == c["JointJ"], "the link sits on the cable's other end, one joint");
+            Check(joints.Select(j => j["Joint"]).Distinct().Count() == joints.Count, "every joint named once");
+            var again = SapOtherObjects.List(S2kReader.Read(text, "Again").Model);
+            Check(again.Count(o => o.Kind == "cable") == 1 && again.Count(o => o.Kind == "link") == 1, "both came back from the .s2k");
+
+            Run(link, "assign_sap_object_data", new { kind = "cable", objects = new[] { "1" }, tables = new Dictionary<string, object> { ["Cable Property Modifiers"] = new[] { new { AMod = "0.5" } } } });
+            var gone = Run(link, "draw_sap_object", new { kind = "cable", delete = true, objects = new[] { "1" } });
+            Check(gone["deleted"]!.GetValue<int>() == 1 && SapOtherObjects.List(link.Model).All(o => o.Kind != "cable"), "the cable is deleted");
+            var after = S2kWriter.Write(link.Model).Text;
+            Check(Rows(after, "CONNECTIVITY - CABLE").Count == 0 && Rows(after, "CABLE SECTION ASSIGNMENTS").Count == 0 && Rows(after, "CABLE PROPERTY MODIFIERS").Count == 0, "with its section and modifier rows");
+
+            foreach (var (args, says) in new (object, string)[]
+            {
+                (new { kind = "cable", points = new[] { new[] { 0.0, 0, 0 } }, property = "CAB1" }, "2 points"),
+                (new { kind = "link", points = new[] { new[] { 1.0, 1, 1 }, new[] { 1.0, 1, 1 } }, property = "LIN1" }, "1 Joint Link"),
+                (new { kind = "solid", points = new[] { new[] { 0.0, 0, 0 }, new[] { 1.0, 0, 0 } }, property = "SOL1" }, "8 corners"),
+                (new { kind = "tendon", points = new[] { new[] { 0.0, 0, 0 }, new[] { 1.0, 0, 0 } }, property = "NOPE" }, "There is no tendon section 'NOPE'"),
+                (new { kind = "cable", points = new[] { new[] { 0.0, 0, 0 }, new[] { 1.0, 0, 0 } }, property = "CAB1", name = "1x" }, ""),
+            })
+            {
+                if (says.Length == 0) { Run(link, "draw_sap_object", args); try { Run(link, "draw_sap_object", args); throw new Exception("a second cable '1x' was taken"); } catch (ToolInputException ex) { Check(ex.Message.Contains("already"), ex.Message); } continue; }
+                try { Run(link, "draw_sap_object", args); throw new Exception("took " + JsonSerializer.Serialize(args)); }
+                catch (ToolInputException ex) { Check(ex.Message.Contains(says, StringComparison.OrdinalIgnoreCase), $"'{says}' expected in: {ex.Message}"); }
+            }
+            var bare = S2kReader.Read(Sample("sap2000-test-frame.s2k"), "Bare").Model;
+            try { Run(new OfflineEtabs(bare), "draw_sap_object", new { kind = "solid", points = Enumerable.Range(0, 8).Select(i => new[] { 0.0 + (i & 1), (i >> 1) & 1, (i >> 2) & 1 }).ToArray() }); throw new Exception("drew a solid with no solid property"); }
+            catch (ToolInputException ex) { Check(ex.Message.Contains("Solid Properties"), ex.Message); }
+        });
+    }
+
+    /// <summary>A cable section, a tendon section, a solid property and a linear link property, as SAP2000's Define forms keep them.</summary>
+    static void Properties(StructuralModel m)
+    {
+        m.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase);
+        m.DefinitionTables["Cable Section Definitions"] = [new() { ["CableSect"] = "CAB1", ["Material"] = "A416Gr270", ["Specify"] = "Diameter", ["Diameter"] = "0.025" }];
+        m.DefinitionTables["Tendon Section Definitions"] = [new() { ["TendonSect"] = "TEN1", ["ModelOpt"] = "Loads", ["Material"] = "A416Gr270", ["Specify"] = "Area", ["Area"] = "0.0001" }];
+        m.DefinitionTables["Solid Property Definitions"] = [new() { ["SolidProp"] = "SOL1", ["Material"] = "4000Psi" }];
+        m.DefinitionTables[DefineTables.SapLinkGeneral] = [new() { ["Link"] = "LIN1", ["LinkType"] = "Linear", ["Mass"] = "0", ["Weight"] = "0" }];
     }
 }
