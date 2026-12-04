@@ -44,14 +44,13 @@ public static partial class EdbModel
         new Writer(program, version, s1, s2, s5, s6, s7, s8, s3, s4).Write();
 
     /// <summary>Whether a line of the program's own text file under <paramref name="heading"/> is one this version reads
-    /// from the .edb: which objects a group holds (sections 3 and 4) and the automatic seismic and wind loads of a pattern
-    /// are not read yet.</summary>
+    /// from the .edb: under LOAD PATTERNS, the patterns and their automatic seismic and wind load definitions.</summary>
     public static bool Reads(string heading, string line)
     {
         var words = E2kText.Tokenize(line);
         return heading switch
         {
-            "LOAD PATTERNS" => words.Count > 0 && words[0] == "LOADPATTERN",
+            "LOAD PATTERNS" => words.Count > 0 && words[0] is "LOADPATTERN" or "SEISMIC" or "WIND" or "WINDEXPOSURE",
             _ => true,
         };
     }
@@ -606,8 +605,8 @@ public static partial class EdbModel
 
         static readonly string[] PatternTypes = ["", "Dead", "Super Dead", "Live", "Reducible Live", "Seismic", "Wind", "Snow", "Other", "", "Temperature", "Roof Live"];
 
-        /// <summary>Load patterns, not the program's own (a name starting "~"). The automatic seismic and wind loads of a
-        /// pattern (its SEISMIC and WIND lines) are not written yet.</summary>
+        /// <summary>Load patterns, not the program's own (a name starting "~"), then the definitions of their automatic
+        /// seismic and wind loads (SEISMIC, WIND and WINDEXPOSURE lines).</summary>
         void LoadPatterns()
         {
             Heading("LOAD PATTERNS");
@@ -616,6 +615,94 @@ public static partial class EdbModel
             var parts = all.SelectMany((p, i) => List(p, 19).Select(v => v.Number).Where(n => n != i + 1)).ToHashSet();
             foreach (var p in all.Where((p, i) => !p.Field("Name")!.Text.StartsWith('~') && !parts.Contains(i + 1)))
                 Line("LOADPATTERN", Q(p.Field("Name")!.Text), "TYPE", Q(Word(PatternTypes, p.Field("Type")!.Number)), "SELFWEIGHT", N(p.Field("SelfWeight")!.Double));
+            bool Written(long pattern) => pattern >= 1 && pattern <= all.Count && !parts.Contains((int)pattern) && !all[(int)pattern - 1].Field("Name")!.Text.StartsWith('~');
+            foreach (var a in Records(s6, 6).Where(a => Written(I(a, 4)))) Seismic(a);
+            foreach (var a in Records(s6, 7).Where(a => Written(I(a, 4)))) Wind(a);
+        }
+
+        // ---- automatic seismic and wind loads ----
+        // Only the definitions are read (Ahmed 2026-12-04: "we just need the definition and etabs will handle the
+        // generation"): one record per pattern, field 4 its pattern; the parts ETABS generates (EQX(1/2), WIND(n/12)) have
+        // records of their own, carried byte for byte and not written. A record holds every code's values; field 1 picks the
+        // code. Fields learnt from ETABS 23.2 files whose values differ (tables-a, edits3/168b-171b, A36, P0155, FIXED05 and
+        // capture b11 that sets each value once, 2026-12-04). A code, period type or option not in those files writes no
+        // line (see Unread).
+
+        static readonly Dictionary<long, string> SeismicCodes = new() { [9] = "User Coefficient", [15] = "EUROCODE8 2004", [18] = "ASCE 7-10" };
+        static readonly Dictionary<long, string> WindCodes = new() { [16] = "EUROCODE1 2005", [18] = "ASCE 7-10", [27] = "ASCE 7-16" };
+        static readonly Dictionary<long, string> Ec8Countries = new() { [1] = "CEN Default", [10] = "Portugal" };
+
+        /// <summary>The stories of an automatic load: the bottom story as a 1-based place in the stories top first (field
+        /// 22 of a seismic record, 13 of a wind: b11's bottom Story1 is 2, a model's base is the last story) and the top
+        /// story in the field before it (1, the top story, in every file seen).</summary>
+        string[] AutoStories(Value a, int bottom) => ["TOPSTORY", Q(Name(stories, I(a, bottom - 1))), "BOTTOMSTORY", Q(Name(stories, I(a, bottom)))];
+
+        void Seismic(Value a)
+        {
+            if (a.Format != 10 || !SeismicCodes.TryGetValue(I(a, 1), out var code)) return;
+            string[] dirs = ["X", "Y", "X+ECC", "Y+ECC", "X-ECC", "Y-ECC"];
+            var words = new List<string> { "SEISMIC", Q(Name(patterns, I(a, 4))), Q(code), "DIR", Q(string.Join(" ", dirs.Where((_, k) => I(a, 8 + k) != 0))), "ECC", N(D(a, 27)) };
+            words.AddRange(AutoStories(a, 22));
+            var period = I(a, 15);
+            switch (I(a, 1))
+            {
+                case 9:
+                    // User Coefficient writes no period (b11's SUC has field 15 2, FIXED05's 0).
+                    words.AddRange(["SHEARCOEFF", N(D(a, 219)), "HEIGHTEXPONENT", N(D(a, 220))]);
+                    break;
+                case 15:
+                    if (period is not (1 or 2) || !Ec8Countries.TryGetValue(I(a, 163), out var country) || I(a, 165) is < 1 or > 5) return;
+                    words.AddRange(["PERIODTYPE", Q(period == 1 ? "APPROXIMATE" : "PROGCALC")]);
+                    if (period == 1) words.AddRange(["CT", N(D(a, 173))]);
+                    words.AddRange(["COUNTRY", Q(country), "AG", N(D(a, 162)), "SPECTRUMTYPE", N(I(a, 164)), "GROUNDTYPE", "ABCDE"[(int)I(a, 165) - 1].ToString(),
+                        "Q", N(D(a, 171)), "LAMBDA", N(D(a, 172))]);
+                    break;
+                case 18:
+                    // Period 2 program calculated with its CTTYPE (field 113), 3 user with its period (field 18). OPTION 2 is
+                    // the user's Ss and S1, the only one seen. Site class A to F is field 112 (2 B, 3 C, 4 D).
+                    if (period is not (2 or 3) || I(a, 111) != 2 || I(a, 112) is < 1 or > 6) return;
+                    words.AddRange(["PERIODTYPE", Q(period == 2 ? "PROGCALC" : "USER")]);
+                    words.AddRange(period == 2 ? ["CTTYPE", N(I(a, 113))] : ["USERT", N(D(a, 18))]);
+                    words.AddRange(["OPTION", "USER", "R", N(D(a, 121)), "OMEGA", N(D(a, 122)), "CD", N(D(a, 123)), "I", N(D(a, 124)),
+                        "SITECLASS", Q("ABCDEF"[(int)I(a, 112) - 1].ToString()), "Ss", N(D(a, 116)), "S1", N(D(a, 117)), "TL", N(D(a, 118))]);
+                    break;
+            }
+            Line([.. words]);
+        }
+
+        void Wind(Value a)
+        {
+            if (a.Format != 11 || !WindCodes.TryGetValue(I(a, 1), out var code)) return;
+            var name = Q(Name(patterns, I(a, 4)));
+            // Field 19: 1 exposure from the diaphragms, 2 from the area objects (b11's WAREA).
+            var areas = I(a, 19) == 2;
+            if (I(a, 19) is not (1 or 2) || areas && (I(a, 1) != 18 || I(a, 14) != 0)) return;
+            var words = new List<string> { "WIND", name, Q(code), "EXPOSUREFROM", Q(areas ? "AREAS" : "DIAPHRAGMS") };
+            var cps = new[] { "WINDWARDCP", N(D(a, 20)), "LEEWARDCP", N(D(a, 21)) };
+            var asce = I(a, 1) != 16;
+            // ASCE: field 36 1 is the user's Cp (b11's WA710), else USERCP "No"; Eurocode 1 always writes its Cp.
+            if (!areas) words.AddRange(!asce || I(a, 36) != 0 ? cps : ["USERCP", Q("No")]);
+            words.AddRange(AutoStories(a, 13));
+            if (I(a, 14) != 0) words.AddRange(["PARAPETHEIGHT", N(D(a, 15))]);
+            if (asce)
+            {
+                if (I(a, 41) is < 1 or > 3 || I(a, 48) is < 1 or > 5) return;
+                words.AddRange(["SPEED", N(D(a, 40)), "EXPOSURE", Q("BCD"[(int)I(a, 41) - 1].ToString())]);
+                if (I(a, 1) == 27) words.AddRange(["KE", N(D(a, 42))]);
+                words.AddRange(["KZT", N(D(a, 44)), "GUSTFACTOR", N(D(a, 46)), "KD", N(D(a, 45))]);
+                if (!areas) words.AddRange(["CASE", I(a, 48) == 5 ? "ALL" : N(I(a, 48)), "E1", N(D(a, 49)), "E2", N(D(a, 50))]);
+            }
+            else
+            {
+                // Terrain 0, I, II, III, IV (field 89: 2 II, 3 III).
+                if (I(a, 89) is < 0 or > 4) return;
+                words.AddRange(["VB", N(D(a, 88)), "TERRAIN", Q(new[] { "0", "I", "II", "III", "IV" }[I(a, 89)]), "ORO", N(D(a, 90)), "K11", N(D(a, 91)), "CSCD", N(D(a, 92)), "RHO", N(D(a, 87))]);
+            }
+            Line([.. words]);
+            // Each exposure set of the diaphragms: its 1-based place and its angle (the set's first number).
+            if (!areas && a.Items![27].Items is { } exposure && exposure.Count > 1)
+                foreach (var (set, k) in (exposure[1].Items ?? []).Select((x, k) => (x, k)))
+                    Line("WINDEXPOSURE", name, Q("SET"), Q((k + 1).ToString(CultureInfo.InvariantCulture)), "ANGLE", N(set.Items![0].Double));
         }
 
         void ShellUniformLoadSets()

@@ -115,7 +115,7 @@ static class EdbModelTests
 
     /// <summary>A small model's objects: two points, a column between stories, a beam with a uniform load, a floor with a
     /// load set and a uniform load, a fixed joint with a point load and a group holding the beam.</summary>
-    static string Objects(Action<Value>? floorEdit = null, int floorFormat = 30)
+    static string Objects(Action<Value>? floorEdit = null, int floorFormat = 30, Value? seismic = null, Value? wind = null)
     {
         var tower = Blank("Tower", 3);
         tower.Items![10] = List(Blank("Story", 3, ("Name", Txt("Story1")), ("Height", Dbl(3)), ("Elevation", Dbl(3))),
@@ -153,6 +153,13 @@ static class EdbModelTests
         var s4 = Section(3, (0, List(joint)), (1, List(column, beam)), (2, List(floor)));
         var s6 = Section(12, (0, List(Rec("LoadPattern", 4, 26, (0, Txt("Dead", "Name")), (3, Int(1, "Type")), (16, Dbl(1, "SelfWeight")), (19, List())))),
             (1, List(Rec("ShellUniformLoadSet", 1, 5, (2, Txt("Offices", "Name")), (4, List())))));
+        if (seismic is not null || wind is not null)
+        {
+            s6.Items![0].Items!.Add(Rec("LoadPattern", 4, 26, (0, Txt("EQ", "Name")), (3, Int(5, "Type")), (16, Dbl(0, "SelfWeight")), (19, List())));
+            s6.Items[0].Items!.Add(Rec("LoadPattern", 4, 26, (0, Txt("W", "Name")), (3, Int(6, "Type")), (16, Dbl(0, "SelfWeight")), (19, List())));
+            s6.Items[6] = seismic is null ? List() : List(seismic);
+            s6.Items[7] = wind is null ? List() : List(wind);
+        }
         var group = Rec("Group", 6, 30, (0, Txt("Beams", "Name")), (1, Int(0, "IsAll")), (5, Int(1, "SteelDesign")), (6, Int(0, "ConcreteDesign")),
             (14, Int(0, "NPoints")), (16, Int(1, "NLines")), (17, List(Int(2))), (18, Int(0, "NAreas")));
         return EdbModel.E2k("ETABS", "23.2.0", s1, Section(14), Section(1), s6, List(List(group)), Section(1), s3, s4); // ETABS itself
@@ -355,6 +362,46 @@ static class EdbModelTests
             Check(Has(Floor(5, 0, format: 26), Head + "ADDRESTRAINT \"Yes\"" + Tail), "a floor of format 26 is always Yes");
         });
 
+        yield return ("an .edb's automatic seismic and wind definitions give the program's own lines (tables-b b11)", () =>
+        {
+            // Stories top first: Story1 (1), Base (2). Patterns: Dead (1), EQ (2), W (3).
+            var asce = Rec("AutoSeismicLoad", 10, 230, (1, Int(18)), (4, Int(2)), (8, Int(1)), (10, Int(1)), (12, Int(1)), (15, Int(3)), (18, Dbl(0.83)),
+                (21, Int(1)), (22, Int(2)), (27, Dbl(0.051)), (111, Int(2)), (112, Int(4)), (116, Dbl(1.11)), (117, Dbl(0.41)), (118, Dbl(12)),
+                (121, Dbl(6.5)), (122, Dbl(2.75)), (123, Dbl(4.25)), (124, Dbl(1.5)));
+            var text = Objects(seismic: asce);
+            Check(Has(text, "SEISMIC \"EQ\" \"ASCE 7-10\" DIR \"X X+ECC X-ECC\" ECC 0.051 TOPSTORY \"Story1\" BOTTOMSTORY \"Base\" PERIODTYPE \"USER\" USERT 0.83 " +
+                "OPTION USER R 6.5 OMEGA 2.75 CD 4.25 I 1.5 SITECLASS \"D\" Ss 1.11 S1 0.41 TL 12"), "ASCE 7-10 with a user period and site class D");
+            var ec8 = Rec("AutoSeismicLoad", 10, 230, (1, Int(15)), (4, Int(2)), (9, Int(1)), (15, Int(1)), (21, Int(1)), (22, Int(2)), (27, Dbl(0.052)),
+                (162, Dbl(0.23)), (163, Int(10)), (164, Int(1)), (165, Int(4)), (171, Dbl(3.3)), (172, Dbl(0.85)), (173, Dbl(0.065)));
+            Check(Has(Objects(seismic: ec8), "SEISMIC \"EQ\" \"EUROCODE8 2004\" DIR \"Y\" ECC 0.052 TOPSTORY \"Story1\" BOTTOMSTORY \"Base\" PERIODTYPE \"APPROXIMATE\" CT 0.065 " +
+                "COUNTRY \"Portugal\" AG 0.23 SPECTRUMTYPE 1 GROUNDTYPE D Q 3.3 LAMBDA 0.85"), "Eurocode 8 approximate, Portugal, ground D");
+            var user = Rec("AutoSeismicLoad", 10, 230, (1, Int(9)), (4, Int(2)), (8, Int(1)), (15, Int(2)), (21, Int(1)), (22, Int(2)), (27, Dbl(0.053)), (219, Dbl(0.037)), (220, Dbl(1.6)));
+            Check(Has(Objects(seismic: user), "SEISMIC \"EQ\" \"User Coefficient\" DIR \"X\" ECC 0.053 TOPSTORY \"Story1\" BOTTOMSTORY \"Base\" SHEARCOEFF 0.037 HEIGHTEXPONENT 1.6"), "user coefficient, no period");
+            Check(!Objects(seismic: Rec("AutoSeismicLoad", 10, 230, (1, Int(3)), (4, Int(2)))).Contains("SEISMIC"), "a code not learnt writes no line");
+
+            var exposure = Rec("WindExposure", 1, 2, (0, Int(1)), (1, List(Rec("WindExposureSet", 1, 10, (0, Dbl(90))))));
+            var a710 = Rec("AutoWindLoad", 11, 113, (1, Int(18)), (4, Int(3)), (12, Int(1)), (13, Int(2)), (19, Int(1)), (20, Dbl(0.75)), (21, Dbl(0.45)), (27, exposure),
+                (36, Int(1)), (40, Dbl(91)), (41, Int(1)), (44, Dbl(1.07)), (45, Dbl(0.88)), (46, Dbl(0.83)), (48, Int(2)), (49, Dbl(0.12)), (50, Dbl(0.17)));
+            text = Objects(wind: a710);
+            Check(Has(text, "WIND \"W\" \"ASCE 7-10\" EXPOSUREFROM \"DIAPHRAGMS\" WINDWARDCP 0.75 LEEWARDCP 0.45 TOPSTORY \"Story1\" BOTTOMSTORY \"Base\" " +
+                "SPEED 91 EXPOSURE \"B\" KZT 1.07 GUSTFACTOR 0.83 KD 0.88 CASE 2 E1 0.12 E2 0.17"), "ASCE 7-10 wind with the user's Cp");
+            Check(Has(text, "WINDEXPOSURE \"W\" \"SET\" \"1\" ANGLE 90"), "its exposure set and angle");
+            var a716 = Rec("AutoWindLoad", 11, 113, (1, Int(27)), (4, Int(3)), (12, Int(1)), (13, Int(2)), (14, Int(1)), (15, Dbl(2.5)), (19, Int(1)), (27, exposure),
+                (40, Dbl(103)), (41, Int(2)), (42, Dbl(0.93)), (44, Dbl(1.04)), (45, Dbl(0.86)), (46, Dbl(0.84)), (48, Int(5)), (49, Dbl(0.13)), (50, Dbl(0.16)));
+            Check(Has(Objects(wind: a716), "WIND \"W\" \"ASCE 7-16\" EXPOSUREFROM \"DIAPHRAGMS\" USERCP \"No\" TOPSTORY \"Story1\" BOTTOMSTORY \"Base\" PARAPETHEIGHT 2.5 " +
+                "SPEED 103 EXPOSURE \"C\" KE 0.93 KZT 1.04 GUSTFACTOR 0.84 KD 0.86 CASE ALL E1 0.13 E2 0.16"), "ASCE 7-16 with a parapet, all cases");
+            var area = Rec("AutoWindLoad", 11, 113, (1, Int(18)), (4, Int(3)), (12, Int(1)), (13, Int(2)), (19, Int(2)), (27, exposure),
+                (40, Dbl(97)), (41, Int(3)), (44, Dbl(1.03)), (45, Dbl(0.82)), (46, Dbl(0.86)), (48, Int(1)));
+            text = Objects(wind: area);
+            Check(Has(text, "WIND \"W\" \"ASCE 7-10\" EXPOSUREFROM \"AREAS\" TOPSTORY \"Story1\" BOTTOMSTORY \"Base\" SPEED 97 EXPOSURE \"D\" KZT 1.03 GUSTFACTOR 0.86 KD 0.82")
+                && !text.Contains("WINDEXPOSURE"), "exposure from the areas: no Cp, case or exposure sets");
+            var ec1 = Rec("AutoWindLoad", 11, 113, (1, Int(16)), (4, Int(3)), (12, Int(1)), (13, Int(2)), (19, Int(1)), (20, Dbl(0.7)), (21, Dbl(0.4)), (27, exposure),
+                (87, Dbl(1.2)), (88, Dbl(31)), (89, Int(3)), (90, Dbl(1.15)), (91, Dbl(0.9)), (92, Dbl(0.95)));
+            Check(Has(Objects(wind: ec1), "WIND \"W\" \"EUROCODE1 2005\" EXPOSUREFROM \"DIAPHRAGMS\" WINDWARDCP 0.7 LEEWARDCP 0.4 TOPSTORY \"Story1\" BOTTOMSTORY \"Base\" " +
+                "VB 31 TERRAIN \"III\" ORO 1.15 K11 0.9 CSCD 0.95 RHO 1.2"), "Eurocode 1 terrain III");
+            Check(EdbModel.Reads("LOAD PATTERNS", "SEISMIC \"EQ\" \"ASCE 7-10\"") && EdbModel.Reads("LOAD PATTERNS", "WINDEXPOSURE \"W\" \"SET\" \"1\" ANGLE 0"), "the lines are compared");
+        });
+
         yield return ("an .edb's eigen modal case gives its modes, shift, cutoff and tolerance (tables-b b7)", () =>
         {
             var control = Rec("SolutionControl", 6, 6, (0, Int(15)), (1, Int(2)), (3, Dbl(1e-8)), (4, Dbl(0.3)), (5, Dbl(0.7)));
@@ -411,7 +458,8 @@ static class EdbModelTests
             var actual = "$ LOAD PATTERNS\r\n LOADPATTERN \"A\" TYPE \"Dead\" SELFWEIGHT 1.0000000001\r\n$ GROUPS\r\n GROUP \"G\"\r\n GROUP \"H\"\r\n";
             var results = E2kSectionDiff.Compare(expected, actual, null, EdbModel.Reads);
             var loads = results.Single(r => r.Heading == "LOAD PATTERNS");
-            Check(loads is { Expected: 2, Matched: 1 } && loads.Missing.Count == 1, "the second line is missing; the SEISMIC line is not compared");
+            // The automatic load lines are compared since they are read (2026-12-04): a code not learnt shows as missing.
+            Check(loads is { Expected: 3, Matched: 1 } && loads.Missing.Count == 2, "the second line and the SEISMIC line are missing");
             var groups = results.Single(r => r.Heading == "GROUPS");
             Check(groups is { Expected: 2, Matched: 1 } && groups.Missing.Single().Contains("LINE") && groups.Extra.Single().Contains("\"H\""), "a group's members are compared; an extra group is named");
             Check(E2kSectionDiff.Normal("SF  2.000000") == E2kSectionDiff.Normal("SF 2") && E2kSectionDiff.Normal("\"2.0\"") != E2kSectionDiff.Normal("\"2\""), "numbers by value, quoted names whole");
