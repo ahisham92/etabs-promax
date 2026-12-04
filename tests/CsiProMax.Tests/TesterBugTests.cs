@@ -1296,8 +1296,9 @@ static class TesterBugTests
             Equal("Name,Type\nDead,Linear Static\nFromHand,Linear Static\nLive,Linear Static\nWind,Linear Static\n", kept, "a row only the open model has is kept and the new row added");
             var removal = LiveBridge.Patch(after, before)["Load Case Definitions"];
             var (less, n3) = LiveBridge.Merge("Name,Type\nLive,Linear Static\n", removal);
-            Equal("Name,Type\nLive,Linear Static\n", less, "a row to remove that the open model does not have is not guessed");
-            Check(n3 is not null && n3.Contains("were left", StringComparison.Ordinal), "the row not removed is not said");
+            Check(less is null && n3 is not null && n3.Contains("not in the open model", StringComparison.Ordinal), "a row to change that the open model holds another way is guessed, not refused");
+            var (other, n4) = LiveBridge.Merge("Name,Type,Notes\nDead,Linear Static,\nLive,Linear Static,\n", patch["Load Case Definitions"]);
+            Check(other is null && n4 is not null, "a table whose fields differ from CSI ProMax's file gets rows put in at the wrong fields");
             // In ETABS: the Engine's Define, Edit and Assign tools, not its file tools, never in place of ETABS's own tool.
             var taken = new HashSet<string>(ProgramTools.Chat(CsiProgram.Etabs).Select(t => t.Name), StringComparer.Ordinal);
             var bridged = LiveBridge.For(CsiProgram.Etabs, LiveBridge.Engine, taken);

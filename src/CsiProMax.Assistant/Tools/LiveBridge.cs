@@ -95,17 +95,22 @@ public static class LiveBridge
             if (patch.Keys.FirstOrDefault(k => MeshedDelta.NeverWritten(live.Program, k)) is { } never)
                 throw new EtabsException($"The change needs the table '{never}', which {live.Program.Name} cannot take back safely. Nothing was changed.");
 
-            // The model is saved first (the engineer said yes to that save), so a refused change is undone by opening it.
-            live.Save();
             var present = ReadTables(live, patch.Keys);
             var merged = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            var notes = new List<string>();
+            var refused = new List<string>();
             foreach (var (key, p) in patch)
             {
                 var (text, note) = Merge(present.TryGetValue(key, out var now) ? now : "", p);
-                merged[key] = text;
-                if (note is not null) notes.Add($"{key}: {note}");
+                if (text is null) refused.Add($"{key}: {note}");
+                else merged[key] = text;
             }
+            // A row to change that the open model holds another way would be put in twice: nothing goes in then.
+            if (refused.Count > 0)
+                throw new EtabsException($"{live.Program.Name}'s open model holds these rows another way than CSI ProMax's file of it, so the change was not put in and nothing was saved or changed: {string.Join("; ", refused.Take(6))}");
+            var notes = new List<string>();
+
+            // The model is saved first (the engineer said yes to that save), so a refused change is undone by opening it.
+            live.Save();
             PutTables(live, merged);
             var check = ReadTables(live, patch.Keys);
             var missing = patch.SelectMany(kv => Lines(check.TryGetValue(kv.Key, out var t) ? t : "") is var got
@@ -170,12 +175,41 @@ public static class LiveBridge
                 string.Join(" ", ctx.Steps.Where(s => !s.Ok && !s.Skipped).Select(s => s.Name + ": " + s.Detail)));
         try
         {
-            var b = MeshedDelta.Tables(window.Link);
+            var b = Filled(window.Link);
             CsiTools.OpenFile(window.Link, "open the changed model", after);
-            var e = MeshedDelta.Tables(window.Link);
+            var e = Filled(window.Link);
             return (b, e);
         }
         finally { window.Close(); }
+    }
+
+    /// <summary>
+    /// Every editable table that holds rows, as its editing text. On a real ETABS 23.2 model (2026-12-04) all 785
+    /// editable tables took 35 to 51 s at 40 to 65 ms each, though only about 107 held rows, so the empty ones
+    /// (GetAllTables' IsEmpty) are left out: a table empty on one side and filled on the other still counts as changed.
+    /// </summary>
+    internal static Dictionary<string, string> Filled(ICsiLink link)
+    {
+        var program = link.Program.Name;
+        return (Dictionary<string, string>)link.Raw("read every editable table that holds rows", m =>
+        {
+            EditableTables.PresentAsDatabase(m);
+            EditableTables.ShowEveryPattern(m);
+            int n = 0; string[] keys = [], names = []; int[] import = []; bool[] empty = [];
+            var listed = Convert.ToInt32(m.DatabaseTables.GetAllTables(ref n, ref keys, ref names, ref import, ref empty));
+            if (listed != 0) throw new EtabsException($"{program} refused to list its tables (GetAllTables answered {listed})");
+            keys ??= []; import ??= []; empty ??= [];
+            var all = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            for (var i = 0; i < keys.Length; i++)
+            {
+                if (i >= import.Length || import[i] < 2 || string.IsNullOrEmpty(keys[i]) || i < empty.Length && empty[i]) continue;
+                int version = 0; string csv = "";
+                var answer = Convert.ToInt32(m.DatabaseTables.GetTableForEditingCSVString(keys[i], "", ref version, ref csv));
+                if (answer != 0) throw new EtabsException($"{program} would not give its table '{keys[i]}' (answer {answer})");
+                all[keys[i]] = csv ?? "";
+            }
+            return all;
+        })!;
     }
 
     /// <summary>What a tool changed in one table: the lines only the changed model has, the lines only the model before
@@ -202,10 +236,12 @@ public static class LiveBridge
     /// The open model's table with the patch on it. When the open table holds the same rows as the hidden window's
     /// table before the change, the changed table is taken whole, so the order of rows (stories above all) is the
     /// program's own. Otherwise (rows the text file does not carry, or added by hand since the export) the open table
-    /// keeps its own rows, the removed ones are taken out and the added ones put at the end. A removed row the open
-    /// model does not have is said, never guessed.
+    /// keeps its own rows, the removed ones are taken out and the added ones put at the end. When a row to remove is not
+    /// in the open model word for word, or its fields differ, nothing is guessed: Text is null and Note says why (the
+    /// .e2k round trip is not lossless: ETABS 23.2 on a real model, 2026-12-04, imported its own export with 6 points
+    /// fewer, so a changed row could otherwise go in beside the old one).
     /// </summary>
-    internal static (string Text, string? Note) Merge(string present, TablePatch patch)
+    internal static (string? Text, string? Note) Merge(string present, TablePatch patch)
     {
         var lines = Lines(present);
         if (lines.Count == 0) return (patch.After, null);
@@ -213,11 +249,12 @@ public static class LiveBridge
         var before = Rows(patch.Before);
         if (lines[0] == Lines(patch.Before).FirstOrDefault() && Without(rows, before).Count == 0 && Without(before, rows).Count == 0)
             return (patch.After, null);
+        if (lines[0] != Lines(patch.Before).FirstOrDefault()) return (null, "its fields are not the same as in CSI ProMax's file");
         var gone = Without(patch.Removed, rows);
+        if (gone.Count > 0) return (null, $"{gone.Count} row(s) to change or remove are not in the open model as written, e.g. {gone[0]}");
         foreach (var r in patch.Removed) rows.Remove(r);
         rows.AddRange(patch.Added);
-        var note = gone.Count > 0 ? $"{gone.Count} row(s) to remove were not in the open model as read, so they were left" : null;
-        return (string.Join("\n", new[] { lines[0] }.Concat(rows)) + "\n", note);
+        return (string.Join("\n", new[] { lines[0] }.Concat(rows)) + "\n", null);
     }
 
     private static List<string> Lines(string text) => MeshedDelta.Normal(text).Split('\n').Where(l => l.Length > 0).ToList();
