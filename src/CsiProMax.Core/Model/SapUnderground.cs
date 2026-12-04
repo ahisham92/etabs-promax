@@ -192,6 +192,7 @@ public static class SapUnderground
                 return fallback ?? throw new ArgumentException($"Truck {i} needs truck{i}_{name}: only the two trucks SAP2000 starts with have defaults.");
             }
             if (TruckN("active", 0) == 0) continue;
+            if (holes.Count > 0) throw new ArgumentException("Trucks on a plate with holes are not matched to SAP2000 yet; leave the trucks or the holes inactive.");
             if (!top) throw new ArgumentException($"A {type} has no top plate for a truck; leave the trucks inactive.");
             double xc = TruckN("x", Row(0.9144, 2.7432)), yc = TruckN("y", Row(0.9144, 0.9144)), sx = TruckN("size_x", Row(0.508, 0.508)),
                 sy = TruckN("size_y", Row(0.254, 0.254)), load = TruckN("load", Row(106.7573, 106.7573)), pat = TruckN("pattern", 1);
