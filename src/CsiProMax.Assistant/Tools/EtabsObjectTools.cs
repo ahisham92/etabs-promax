@@ -15,8 +15,14 @@ namespace CsiProMax.Assistant.Tools;
 /// </summary>
 public static class EtabsObjectTools
 {
-    private static OfflineEtabs Offline(ICsiLink e) => e as OfflineEtabs
-        ?? throw new ToolInputException("This is the Engine's own Draw, Assign or Edit item (no CSI program behind it). In a live program use its own menus.");
+    private static OfflineEtabs Offline(ICsiLink e)
+    {
+        var o = e as OfflineEtabs ?? throw new ToolInputException("This is the Engine's own Draw, Assign or Edit item (no CSI program behind it). In a live program use its own menus.");
+        // These are one program's own objects (its .e2k has them); SAP2000's and SAFE's models have their own tools.
+        if (o.Model.Target is "sap2000" or "safe")
+            throw new ToolInputException($"These objects are {StructuralModel.TargetName("etabs")}'s own; this model is a {StructuralModel.TargetName(o.Model.Target)} model: use its own Draw and Assign items.");
+        return o;
+    }
 
     private static T Core<T>(Func<T> work)
     {
