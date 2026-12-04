@@ -132,11 +132,30 @@ public sealed class SdbEdits
         foreach (var write in shift > 0 ? Shifted(leaf, shift, text) : Candidates(leaf, from, length, list, text))
         {
             write();
-            if (Gives(before.Text, source.Table, row, field, text)) return source.From;
+            if (Gives(before.Text, source.Table, row, field, text))
+            {
+                if (source.Table.Equals("MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES", StringComparison.OrdinalIgnoreCase)) UniaxialAsTableImport();
+                return source.From;
+            }
             leaf.Bytes = kept;
             leaf.Number = keptNumber;
         }
         throw Refused($"{source.Table} {field} = {text}: the value is not one the file's {source.From} is known to hold");
+    }
+
+    /// <summary>SAP2000 26.3 writes back every row of Material Properties 02 when one is edited (sap-writer x014: "4 of 4
+    /// records successfully read"). A rebar or tendon row has only E1 and A1, so their second and third E and A, and their
+    /// G and U, become 0; the table text reads the same.</summary>
+    void UniaxialAsTableImport()
+    {
+        foreach (var m in List("Materials"))
+        {
+            if (m.Field("Type")?.Number is not (6 or 7) || m.Field("Temperatures")?.Items is not { } temps) continue;
+            foreach (var t in temps)
+                foreach (var (field, from) in new[] { ("E", 1), ("A", 1), ("G", 0), ("U", 0) })
+                    if (t.Field(field)?.Items is { Count: >= 3 } list)
+                        for (var i = from; i < 3; i++) SetDouble(list[i], 0);
+        }
     }
 
     /// <summary>The fields <see cref="SetField"/> writes: each one changed alone by SAP2000 26.3 in a save of its own
@@ -161,6 +180,7 @@ public sealed class SdbEdits
         ["FRAME SECTION PROPERTIES 13 - TIME DEPENDENT"] = ["TypeSize", "UserValSize", "AutoSFSize"], // v122, v122b
         ["LOAD CASE DEFINITIONS"] = ["RunCase", "DesTypeOpt", "DesignType", "DesActOpt", "DesignAct"], // v060, v061, w004
         ["LOAD PATTERN DEFINITIONS"] = ["SelfWtMult"], // x022
+        ["MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES"] = ["UnitWeight"], // x014: the table edit keeps the mass as it was
         ["MATERIAL PROPERTIES 06 - DAMPING PARAMETERS"] = ["ModalRatio"], // x013
         ["OPTIONS - COLORS - DISPLAY"] = ["Selection", "AreaFillTop", "Darkness"], // v221
         ["PREFERENCES - ALUMINUM DESIGN - AA 2015"] = ["SRatioLimit", "LatFact", "PhiTy", "PhiTr", "PhiC", "PhiBo", "PhiBr", "PhiVo", "PhiVr", "THDesign", "Provision", "OmegaTy", "OmegaTr", "OmegaC", "OmegaBo", "OmegaBr", "OmegaVo", "OmegaVr", "AMethod", "SOMethod", "SRMethod"], // v180, v181, v182, w010, w011, w012

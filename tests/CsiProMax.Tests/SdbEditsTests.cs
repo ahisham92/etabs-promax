@@ -643,7 +643,7 @@ static class SdbEditsTests
             foreach (var id in new[] { "v001", "v002", "v003", "v008", "v009", "v010", "v011", "v012", "v013", "v020", "v021", "v025", "v026", "v026b", "v040", "v041", "v042", "v043", "v052", "v060", "v061", "v066", "v122", "v122b", "v150", "v151", "v152", "v153", "v156", "v157", "v158", "v159", "v161", "v170", "v171", "v176", "v180", "v181", "v182", "v190", "v191", "v192", "v193", "v194", "v200", "v201", "v202", "v203", "v221" })
                 singles.Add((dir, id));
             if (!string.IsNullOrEmpty(writer) && Directory.Exists(writer))
-                foreach (var id in new[] { "x013", "x020", "x022", "x030", "x039" }) singles.Add((writer, id));
+                foreach (var id in new[] { "x013", "x014", "x020", "x022", "x030", "x039" }) singles.Add((writer, id));
             if (!string.IsNullOrEmpty(writer) && Directory.Exists(writer))
             {
                 // The sap-writer batch (2026-12-04): restraints, a rebar size, a Super Dead pattern, and deletes; a delete
