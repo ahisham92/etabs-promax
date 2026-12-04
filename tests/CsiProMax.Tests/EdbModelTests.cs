@@ -236,6 +236,36 @@ static class EdbModelTests
             Check(Has(text, "LOADCASE \"SC\" STAGE \"Stage1\" OPERATION \"Add Structure\" OBJECTTYPE \"Story\" OBJECTNAME \"Story1\" AGE 1"), "structure added on the second story from the top");
             Check(Has(text, "LOADCASE \"SC\" STAGE \"Stage1\" OPERATION \"Load Objects\" OBJECTTYPE \"Story\" OBJECTNAME \"Story1\" LOADTYPE \"Load Pattern\" LOADNAME \"OW\" SF 1.1"), "its load");
         });
+        yield return ("an .edb's analysis options give the active DOF, hinges, P-delta and auto mesh as the program's own text", () =>
+        {
+            // The run record's bytes after its DOF list as ETABS 23.2 saved them in the analysis-options capture
+            // (edb-older-versions/samples/analysis-options ao-1 and ao-2, Ahmed 2026-12-04), with the lines its .e2k holds.
+            const string ao1 = "00000000000100000001400000000100000000010000000001000000010000000300000006000000010000000000000000000000002077400000000000e07a40000000000000e03f010056f146e6913f383f02000000000000000000000000000000000000000000000000000102000000000000000000000001000000060000000000000000c07240060000000000000000c0724092cb7f48bf7d5d3f0000000000000000000000000000000000000000000000000000000000000101000000";
+            const string ao2 = "00000000000100000001400000000100000000010000000001000000030000000300000006000000010000000000000000000000001083400000000000207240000000000000e03f01002d431cebe2361a3f01000000000000000000000000000000000000000000000000000002000000000000000000000001000000060000000000000000c07240060000000000000000c0724092cb7f48bf7d5d3f0000000000000000000000000000000000000000000000000000000000000101000000";
+            string Text(string hex, params long[] dof)
+            {
+                var run = new Value { Kind = Kind.Record, Class = "RunArray", Format = 11, Items =
+                    [Txt("23522838-af53-4ec4-a481-a4e3065680f4"), List([.. dof.Select(d => Int(d))]), new Value { Kind = Kind.Raw, Bytes = Convert.FromHexString(hex) }] };
+                var s1 = Section(36,
+                    (1, Rec("ProjectStartup", 1, 8, (1, Int(6)), (2, Int(4)), (3, Int(2)))),
+                    (2, Rec("ProjectInformation", 1, 4, (0, Txt("", "Title1")), (1, Txt("", "Title2")))),
+                    (7, Rec("DimensionData", 1, 2, (1, Dbl(0.001)))),
+                    (11, run),
+                    (31, Rec("LLRFPreferences", 1, 12, (2, Int(3)), (11, Int(1)))));
+                var patterns = List(Blank("LoadPattern", 4, ("Name", Txt("Dead")), ("Type", Int(1)), ("SelfWeight", Dbl(1)), ("PDeltaFactor", Dbl(1.3))),
+                    Blank("LoadPattern", 4, ("Name", Txt("Live")), ("Type", Int(3)), ("PDeltaFactor", Dbl(0.7))));
+                return EdbModel.E2k("ETABS", "23.2.0", s1, Section(14), Section(1), Section(12, (0, patterns)), List(List()), Section(1)); // ETABS itself
+            }
+            var one = Text(ao1, 1, 1, 1, 0, 0, 1);
+            Check(Has(one, "ACTIVEDOF \"UX UY UZ RZ\""), "the active DOF");
+            Check(Has(one, "MODELHINGESINLINKS \"Yes\" HINGEDAMPINGOPTION \"KT\""), "hinges in links");
+            Check(Has(one, "PDELTA METHOD \"ITERATIVE\" TOL 0.00037") && Has(one, "PDELTA LOAD \"Dead\" FACTOR 1.3") && Has(one, "PDELTA LOAD \"Live\" FACTOR 0.7"), "iterative P-delta with its loads");
+            Check(Has(one, "AUTOMESHOPTIONS MESHTYPE \"RECTANGULAR\" LOCALIZEDFLOORMESHING \"Yes\" FLOORMESHMERGEJOINTS \"Yes\" FLOORMESHMAXSIZE 370 WALLMESHMAXSIZE 430"), "rectangular mesh");
+            var two = Text(ao2, 1, 1, 1, 1, 1, 1);
+            Check(Has(two, "ACTIVEDOF \"UX UY UZ RX RY RZ\"") && Has(two, "MODELHINGESINLINKS \"No\""), "all DOF, hinges within elements");
+            Check(Has(two, "PDELTA METHOD \"NONITERATIVE\"") && !two.Contains("PDELTA  LOAD"), "non-iterative P-delta, no loads");
+            Check(Has(two, "AUTOMESHOPTIONS MESHTYPE \"GENERAL\" FLOORMESHMAXSIZE 610 WALLMESHMAXSIZE 290"), "general mesh");
+        });
         yield return ("an .edb's numbers are written the same on a German or Arabic Windows", () =>
         {
             var before = CultureInfo.CurrentCulture;
