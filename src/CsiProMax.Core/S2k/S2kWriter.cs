@@ -98,6 +98,32 @@ public static class S2kWriter
             return name;
         }
 
+        // Cables, tendons, links and solids drawn in the Engine at points the file has no joint (SapOtherObjects.Draw):
+        // their joints come first, named D1, D2 ... (never a name the file gives a joint), so frames and areas ending
+        // there share them; an end on a joint the file has takes the file's joint.
+        var drawnJoints = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (SapOtherObjects.Placeholders(m) is { Count: > 0 } placeholders)
+        {
+            var fileJoints = SapOtherObjects.Joints(m);
+            // SAP2000 makes a link's own new joint a special joint (SpecialJt=Yes, captured on Ahmed's PC 2026-12-04); a
+            // cable's, tendon's or solid's stays No.
+            var linkJoints = SapOtherObjects.Kept(m, SapOtherObjects.Connectivity("link")).SelectMany(r => SapOtherObjects.JointsOf("link", r)).ToHashSet(StringComparer.Ordinal);
+            var d = 0;
+            foreach (var ph in placeholders)
+            {
+                var spot = SapOtherObjects.PlaceholderAt(ph)!;
+                if (SapOtherObjects.FileJointAt(fileJoints, spot) is { } fileJoint) { drawnJoints[ph] = fileJoint; continue; }
+                var key = (Key(spot[0]), Key(spot[1]), Key(spot[2]));
+                if (joints.TryGetValue(key, out var had)) { drawnJoints[ph] = had; continue; }
+                string name;
+                do name = "D" + (++d).ToString(CultureInfo.InvariantCulture); while (fileJoints.ContainsKey(name));
+                joints[key] = name;
+                jointRows.Add(Row(("Joint", name), ("CoordSys", "GLOBAL"), ("CoordType", "Cartesian"), ("XorR", N(spot[0])), ("Y", N(spot[1])), ("Z", N(spot[2])),
+                    ("SpecialJt", linkJoints.Contains(ph) ? "Yes" : "No"), ("GlobalX", N(spot[0])), ("GlobalY", N(spot[1])), ("GlobalZ", N(spot[2]))));
+                drawnJoints[ph] = name;
+            }
+        }
+
         var groups = new Dictionary<string, List<(string Type, string Label)>>(StringComparer.Ordinal);
         void Group(string story, string type, string label)
         {
@@ -162,7 +188,7 @@ public static class S2kWriter
             var story = m.StoryIndex(pa.Story);
             if (story < 0 || !points.TryGetValue(pa.Point, out var p)) continue;
             var joint = Joint(Physical.At(m, p, story));
-            if (pa.Restraint is null && pa.Diaphragm is null && int.Parse(joint, CultureInfo.InvariantCulture) > objectJoints) loose.Add(joint);
+            if (pa.Restraint is null && pa.Diaphragm is null && int.TryParse(joint, NumberStyles.None, CultureInfo.InvariantCulture, out var jointNumber) && jointNumber > objectJoints) loose.Add(joint);
             Group(pa.Story, "Joint", joint);
             if (pa.Restraint is { Length: > 0 } r)
             {
@@ -633,7 +659,19 @@ public static class S2kWriter
             Add(tables, t.ToUpperInvariant(), rows.Take(1).Select(r => (IReadOnlyList<(string, string)>)ProgramForms.Fields(ProgramOptions.Sap2000, t).Where(f => r.ContainsKey(f.Key)).Select(f => (f.Key, r[f.Key])).ToList()).Where(r => r.Count > 0));
         // SAP2000's own load tables: every Load Pattern, Load Case and Load Combination field its forms have.
         SapLoadTables.MergeInto(m, tables);
+        // The connectivity of objects drawn in the Engine, with their joints named as above; the other rows as the file had them.
+        var drawnTables = new List<string>();
+        if (drawnJoints.Count > 0)
+            foreach (var kind in SapOtherObjects.Kinds)
+            {
+                var connectivity = SapOtherObjects.Connectivity(kind);
+                var rows = SapOtherObjects.Kept(m, connectivity);
+                if (!rows.Exists(r => r.Values.Any(SapOtherObjects.IsPlaceholder))) continue;
+                Add(tables, connectivity, rows.Select(r => (IReadOnlyList<(string, string)>)r.Select(kv => (kv.Key, kv.Key.StartsWith("Joint", StringComparison.Ordinal) && drawnJoints.TryGetValue(kv.Value, out var real) ? real : kv.Value)).ToList()).ToList());
+                drawnTables.Add(connectivity);
+            }
         var asFiled = KeptTables.WriteInto(m, "sap2000", tables);
+        asFiled.AddRange(drawnTables);
 
         var at = SavedAt ?? DateTime.Now;
         var header = $"File {fileName} was saved on {at.ToString("M/d/yy", CultureInfo.InvariantCulture)} at {at.ToString("H:mm:ss", CultureInfo.InvariantCulture)} by CSI ProMax";

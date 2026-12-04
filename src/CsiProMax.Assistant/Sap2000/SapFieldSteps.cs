@@ -34,6 +34,8 @@ public static class SapFieldSteps
         SapFormRoundTrip.DefineLoads(ctx);
         SapFormRoundTrip.AssignAreas(ctx);
         SapAssignRoundTrip.Define(ctx);
+        // Draw: a cable, a tendon, a 1 and a 2 joint link and a solid, so SAP2000 reads them back (Scratch).
+        SapObjectsRoundTrip.Define(ctx);
         // The SAP2000 function forms' functions, so SAP2000 reads them back (Scratch: "SAP2000 read the function forms' tables").
         foreach (var (name, kind, table, values, points) in Functions)
             ctx.Tool("define_function", new JsonObject
@@ -179,6 +181,7 @@ public static class SapFieldSteps
         SapFormRoundTrip.CheckLoads(ctx);
         SapFormRoundTrip.CheckAssigns(ctx);
         SapAssignRoundTrip.Check(ctx);
+        SapObjectsRoundTrip.Check(ctx);
 
         // ---- every read of the link ----
         LinkReads(ctx, stories: false);
