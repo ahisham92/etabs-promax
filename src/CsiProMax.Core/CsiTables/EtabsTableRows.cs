@@ -420,7 +420,7 @@ public static class EtabsTableRows
             if (type == "Beam" && d.Count == 9)
                 add("Frame Section Property Definitions - Concrete Beam Reinforcing", new() { ["Name"] = name, ["RebarMatL"] = d.GetValueOrDefault("LONGBARMATERIAL", ""), ["RebarMatC"] = d.GetValueOrDefault("CONFINEBARMATERIAL", ""),
                     ["TopCover"] = Val(d, "COVERTOP"), ["BotCover"] = Val(d, "COVERBOTTOM"), ["TopIEndArea"] = Val(d, "ATI"), ["TopJEndArea"] = Val(d, "ATJ"), ["BotIEndArea"] = Val(d, "ABI"), ["BotJEndArea"] = Val(d, "ABJ") });
-            else if (type == "Column" && d.Count == 13 && d.GetValueOrDefault("PATTERN") is { } pattern && pattern.Split('-') is ["R", var n2, var n3]
+            else if (type == "Column" && d.Count == 12 && d.GetValueOrDefault("PATTERN") is { } pattern && pattern.Split('-') is ["R", var n2, var n3]
                      && d.GetValueOrDefault("TRANSREINF") == "TIES" && d.GetValueOrDefault("DESIGNCHECK") == "CHECK" && Bar(d.GetValueOrDefault("LONGBARAREA")) is { } longBar && Bar(d.GetValueOrDefault("CONFINEBARAREA")) is { } tie)
                 // PATTERN "R-6-3": 6 bars along the 2 direction, 3 along the 3 direction (A36-Part4's C300X600 (14T20) has Number Bars 3-Dir 3, 2-Dir 6).
                 add("Frame Section Property Definitions - Concrete Column Reinforcing", new() { ["Name"] = name, ["RebarMatL"] = d.GetValueOrDefault("LONGBARMATERIAL", ""), ["RebarMatC"] = d.GetValueOrDefault("CONFINEBARMATERIAL", ""),
@@ -554,8 +554,17 @@ public static class EtabsTableRows
         }
 
         // ---- preferences, grids and project information ----
-        foreach (var c in m.Controls.Select(E2kText.Tokenize))
+        foreach (var c in Raw(m, "CONTROLS"))
             if (c is ["PREFERENCE", "MERGETOL", var t] && E2kText.TryNumber(t, out var mergeTol)) add("Preferences - Tolerance", new() { ["MergeTol"] = N(mergeTol) });
+        // Grid systems: one tower, "T1", as both models have; the story range is the program's own unless the line gives one.
+        foreach (var (name, extra) in new[] { (m.GridSystem, m.GridSystemExtra) }.Concat(m.MoreGridSystems.Select(g => (g.Name, g.Extra))))
+        {
+            var d = Pairs(extra, 0);
+            if (!d.Keys.All(k => k is "TYPE" or "BUBBLESIZE" or "TOPSTORY" or "BOTTOMSTORY") || !string.Equals(d.GetValueOrDefault("TYPE"), "CARTESIAN", StringComparison.OrdinalIgnoreCase)) continue;
+            var user = d.ContainsKey("TOPSTORY") && d.ContainsKey("BOTTOMSTORY");
+            add("Grid Definitions - General", new() { ["Tower"] = "T1", ["Name"] = name, ["Type"] = "Cartesian", ["Ux"] = "0", ["Uy"] = "0", ["Rz"] = "0", ["StoryRange"] = user ? "User" : "Default",
+                ["TopStory"] = user ? d["TOPSTORY"] : "", ["BotStory"] = user ? d["BOTTOMSTORY"] : "", ["BubbleSize"] = Val(d, "BUBBLESIZE") });
+        }
         foreach (var w in Raw(m, "PROJECT INFORMATION"))
             if (w[0] == "PROJECTINFO" && Pairs(w, 1) is var d && d.Keys.All(k => k is "COMPANYNAME" or "MODELNAME"))
                 add("Project Information", new() { ["ClientName"] = "", ["ProjectName"] = "", ["ProjectNum"] = "", ["CompanyName"] = d.GetValueOrDefault("COMPANYNAME", ""), ["CompanyLogo"] = "",
