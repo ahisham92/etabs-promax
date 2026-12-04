@@ -282,7 +282,7 @@ static class EtabsTableRowsTests
                 "$ POINT COORDINATES", "  POINT \"1\" 0 0", "  POINT \"2\" 6 0", "  POINT \"3\" 6 6", "  POINT \"4\" 0 6",
                 "$ AREA CONNECTIVITIES", "  AREA \"F1\" FLOOR 4 \"1\" \"2\" \"3\" \"4\" 0 0 0 0",
                 "$ AREA ASSIGNS", "  AREAASSIGN  \"F1\"  \"Story2\"  SECTION \"SLAB200\"  OBJMESHTYPE \"AUTOMESH\"  MESHAT \"BEAMS\"  MESHAT \"WALLS\"  MAXMESHSIZE 0.37 ADDRESTRAINT \"Yes\"  CARDINALPOINT \"MIDDLE\"  TRANSFORMSTIFFNESSFOROFFSETS \"No\"  ",
-                "$ ANALYSIS OPTIONS", "  MODELHINGESINLINKS \"Yes\"  HINGEDAMPINGOPTION \"KT\"  ",
+                "$ ANALYSIS OPTIONS", "  MODELHINGESINLINKS \"Yes\"  HINGEDAMPINGOPTION \"KT\"  ", "  PDELTA  METHOD \"NONITERATIVE\"  ",
                 "$ LOAD CASES",
                 "  LOADCASE \"SC\"  TYPE  \"Nonlinear Static Staged Construction\"  INITCOND  \"NONE\"  MASSSOURCE  \"Previous\"  ",
                 "  LOADCASE \"SC\"  STAGE  \"Stage 1\"  DURATION  5 PROVIDEOUTPUT  \"Yes\"  USERCOMMENT  \"Story 1\"  ",
@@ -299,6 +299,7 @@ static class EtabsTableRowsTests
             Check(mesh["MeshOption"] == "Auto Cookie Cut" && mesh["AtBeams"] == "Yes" && mesh["AtWalls"] == "Yes" && mesh["AtGrids"] == "No" && mesh["Submesh"] == "Yes" && mesh["SubmeshSize"] == "0.37" && mesh["Restraints"] == "Yes",
                 "the cookie-cut floor: " + string.Join(", ", mesh.Select(kv => kv.Key + "=" + kv.Value)));
             Check(t["Analysis Options - Analysis Model for Nonlinear Hinges"][0] is var h && h["ModelOpt"] == "SeparateLink" && h["PropDampOpt"] == "TangentStiff", "hinges in links are SeparateLink, damping KT TangentStiff");
+            Check(t["P-Delta Option Definition"].Single() is var pd && pd["AutoMethod"] == "Non-iterative Based on Mass" && pd["LoadPattern"] == "", "non-iterative P-delta is one row with its method");
             var stage = t["Load Case Definitions - Nonlinear Staged Construction"][0];
             Check(stage["Duration"] == "5" && stage["Comments"] == "Story 1" && stage["ObjectType"] == "Group" && stage["AgeAtAdd"] == "0", "the stage's duration and comment: " + string.Join(", ", stage.Select(kv => kv.Key + "=" + kv.Value)));
         });

@@ -211,7 +211,9 @@ public static class EtabsTableRows
 
         // ---- load patterns ----
         foreach (var p in m.LoadPatterns)
-            Add("Load Pattern Definitions", new() { ["Name"] = p.Name, ["Type"] = p.Type, ["SelfWtMult"] = N(p.SelfWeight) });
+            // "Is Auto Load" is Yes for the program's own patterns (named "~...", A36-Part4) and No for the user's, auto lateral
+            // loads included (tables-a, P0155, 2026-12-04).
+            Add("Load Pattern Definitions", new() { ["Name"] = p.Name, ["IsAuto"] = p.Name.StartsWith('~') ? "Yes" : "No", ["Type"] = p.Type, ["SelfWtMult"] = N(p.SelfWeight) });
 
         // ---- load combinations: a row for each case or combination in it, the combination's type on the first, as
         // ETABS 23.2's "Load Combination Definitions" holds them (A36-Part4, P0155) ----
@@ -332,14 +334,43 @@ public static class EtabsTableRows
                 continue;
             }
             if (Temperature(l) is { } temp) { Add("Area Load Assignments - Temperature", new() { ["UniqueName"] = u, ["LoadPattern"] = temp.Pattern, ["TempType"] = "Temperature", ["TempChange"] = N(temp.T) }); continue; }
+            if (type == "NONUNIF")
+            {
+                // AREALOAD "F1" "Story2" TYPE "NONUNIF" DIR "GRAV" LC "Live" A .. B .. C .. D .. RESTRICTION "Zero Negative"
+                // (tables-a capture, 2026-12-04). Another restriction is not given until a capture shows its table words.
+                if (Token([l.Tokens], "LC") is not { } lc || Direction(Token([l.Tokens], "DIR")) is not { } d) continue;
+                var restriction = Token([l.Tokens], "RESTRICTION") switch { "Zero Negative" => "Zero Negative Values", null => "", _ => null };
+                if (restriction is null) continue;
+                var r = new Dictionary<string, string> { ["UniqueName"] = u, ["LoadPattern"] = lc, ["Dir"] = d, ["Restriction"] = restriction };
+                var all = true;
+                foreach (var k in new[] { "A", "B", "C", "D" })
+                    if (Token([l.Tokens], k) is { } v && E2kText.TryNumber(v, out var x)) r[k] = N(x); else all = false;
+                if (all) Add("Area Load Assignments - Non-uniform", r);
+                continue;
+            }
             if (type != "UNIFF") continue;
             if (Token([l.Tokens], "LC") is not { } pattern || Token([l.Tokens], "FVAL") is not { } value || !E2kText.TryNumber(value, out var load)) continue;
             if (Direction(Token([l.Tokens], "DIR")) is not { } dir) continue;
             Add("Area Load Assignments - Uniform", new() { ["UniqueName"] = u, ["LoadPattern"] = pattern, ["Dir"] = dir, ["Load"] = N(load) });
         }
+        var lengths = Physical.Frames(m).GroupBy(f => (f.Label, f.Story)).ToDictionary(g => g.Key, g => g.First().Length);
         foreach (var l in m.LineLoads)
-            if (names.Frames.TryGetValue((l.Object, l.Story), out var u) && Temperature(l) is { } temp)
+        {
+            if (!names.Frames.TryGetValue((l.Object, l.Story), out var u)) continue;
+            if (Temperature(l) is { } temp)
+            {
                 Add("Frame Loads Assignments - Temperature", new() { ["UniqueName"] = u, ["LoadPattern"] = temp.Pattern, ["TempType"] = "Temperature", ["Temp"] = N(temp.T) });
+                continue;
+            }
+            // LINELOAD "B2" "Story2" TYPE "TRAPF" DIR "GRAV" LC "Dead" FSTART 2.1 FEND 4.3 RDSTART 0.2 RDEND 0.8: a force by
+            // relative distance, the absolute ones the frame's length times those (tables-a capture, 2026-12-04).
+            if (!string.Equals(Token([l.Tokens], "TYPE"), "TRAPF", StringComparison.OrdinalIgnoreCase)) continue;
+            if (Token([l.Tokens], "LC") is not { } lp || Direction(Token([l.Tokens], "DIR")) is not { } dir || !lengths.TryGetValue((l.Object, l.Story), out var length)) continue;
+            double? Num(string k) => Token([l.Tokens], k) is { } v && E2kText.TryNumber(v, out var x) ? x : null;
+            if (Num("FSTART") is not { } fa || Num("FEND") is not { } fb || Num("RDSTART") is not { } ra || Num("RDEND") is not { } rb) continue;
+            Add("Frame Loads Assignments - Distributed", new() { ["UniqueName"] = u, ["LoadPattern"] = lp, ["LoadType"] = "Force", ["Dir"] = dir, ["DistType"] = "Relative",
+                ["RelDistA"] = N(ra), ["RelDistB"] = N(rb), ["AbsDistA"] = N(ra * length), ["AbsDistB"] = N(rb * length), ["ForceA"] = N(fa), ["ForceB"] = N(fb), ["MomentA"] = "", ["MomentB"] = "" });
+        }
         Objects(m, names, Add);
         }
         finally { if (names.Open is { } open) KeepExact(t, open); }
@@ -556,6 +587,9 @@ public static class EtabsTableRows
             for (var i = 1; i < pdelta.Count; i++) { pdelta[i]["RelConTol"] = ""; pdelta[i]["AutoMethod"] = ""; }
             foreach (var r in pdelta) add("P-Delta Option Definition", r);
         }
+        // Non-iterative on mass: one row with the method only (ao-2, tables-a, 2026-12-04).
+        else if (method == "NONITERATIVE")
+            add("P-Delta Option Definition", new() { ["LoadPattern"] = "", ["ScaleFactor"] = "", ["RelConTol"] = "", ["AutoMethod"] = "Non-iterative Based on Mass" });
 
         // ---- preferences, grids and project information ----
         foreach (var c in Raw(m, "CONTROLS"))
