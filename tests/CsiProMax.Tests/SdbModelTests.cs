@@ -42,13 +42,13 @@ static class SdbModelTests
         (4, Dbl(-0.01, "LSCompression")), (5, Dbl(-0.02, "CPCompression")), (6, Int(ignoreTension, "IgnoreTension")));
 
     static Value Material(string name, int type, int sym, long color, Value? steel = null) =>
-        Rec("S_Material", 2, 37, null, (1, Txt(name, "Name")), (2, Txt("", "Guid")), (3, Txt("Added by a test", "Notes")), (4, Int(color, "Color")), (5, Int(type, "Type")),
+        Rec("S_Material", 2, 36, null, (1, Txt(name, "Name")), (2, Txt("", "Guid")), (3, Txt("Added by a test", "Notes")), (4, Int(color, "Color")), (5, Int(type, "Type")),
             (6, Txt("Grade 50", "Grade")), (7, Int(sym, "SymType")), (8, Byte(0, "TempDepend")),
             (10, List("Temperatures", Rec("S_MT", 5, 7, null, (0, Dbl(0, "Temperature")), (1, Dbl(0.8, "UnitMass")), (2, Dbl(7.85, "UnitWeight")),
                 (3, List("E", Dbl(2e7), Dbl(2e7), Dbl(2e7))), (4, List("G", Dbl(7.7e6))), (5, List("U", Dbl(0.3))), (6, List("A", Dbl(1.17e-5)))))),
             (11, steel ?? None("Steel")),
             (21, Rec("S_MaterialDamping", 1, 5, "Damping", (0, Dbl(0, "ModalRatio")), (1, Dbl(0, "ViscousMass")), (2, Dbl(0, "ViscousStiff")), (3, Dbl(0, "HystereticMass")), (4, Dbl(0, "HystereticStiff")))),
-            (33, Dbl(38668.8, "YieldStress")));
+            (32, Dbl(38668.8, "YieldStress")));
 
     static Value Steel() => Rec("S_MaterialPropertiesSteel", 3, 12, "Steel", (0, Dbl(35153.5, "Fy")), (1, Dbl(45699.5, "Fu")), (2, Dbl(38668.8, "EffFy")), (3, Dbl(50269.5, "EffFu")),
         (4, Int(1, "SSCurveOpt")), (5, Int(1, "SSHysType")), (7, Dbl(0.015, "StrainHardening")), (8, Dbl(0.11, "StrainMax")), (9, Dbl(0.17, "StrainRupture")), (10, Dbl(-0.1, "FinalSlope")),
@@ -231,7 +231,7 @@ static class SdbModelTests
         {
             var layouts = RecordLayouts.Shipped("SAP2000");
             Check(layouts.Of("S_LINEOBJECTS", 4)![16].Name == "MinNumStations" && layouts.Of("S_LINEOBJECTS", 4)![13].Name is null, "a frame's minimum stations");
-            Check(layouts.Of("S_Material", 2)![33].Name == "YieldStress" && layouts.Of("S_Material", 2)![32].Name is null, "the von Mises yield stress");
+            Check(layouts.Of("S_Material", 2)![32].Name == "YieldStress" && layouts.Of("S_Material", 2)![31].Name is null, "the von Mises yield stress");
             Check(layouts.Of("TVARRAY", 1)!.Select(f => f.Name).SequenceEqual(["Function", "X", "Value"]), "a function's points");
         });
     }
