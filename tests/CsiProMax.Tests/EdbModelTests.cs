@@ -265,6 +265,23 @@ static class EdbModelTests
             Check(Has(two, "ACTIVEDOF \"UX UY UZ RX RY RZ\"") && Has(two, "MODELHINGESINLINKS \"No\""), "all DOF, hinges within elements");
             Check(Has(two, "PDELTA METHOD \"NONITERATIVE\"") && !two.Contains("PDELTA  LOAD"), "non-iterative P-delta, no loads");
             Check(Has(two, "AUTOMESHOPTIONS MESHTYPE \"GENERAL\" FLOORMESHMAXSIZE 610 WALLMESHMAXSIZE 290"), "general mesh");
+            // A model first made in ETABS 2016 holds two texts at bytes 100 and 103 where a 23.2 model holds a 0 byte each
+            // (Example01, reader thread 2026-12-04); the places after them are still read as the program's own saves.
+            var raw = Convert.FromHexString(ao1);
+            Value Raw(int from, int to) => new() { Kind = Kind.Raw, Bytes = raw[from..to] };
+            var older = new Value { Kind = Kind.Record, Class = "RunArray", Format = 11, Items =
+                [Txt("23522838-af53-4ec4-a481-a4e3065680f4"), List(Int(1), Int(1), Int(1), Int(0), Int(0), Int(1)),
+                 Raw(0, 100), Txt("~NothingString~"), Raw(101, 103), Txt("C:\\Program Files\\ETABS\\Example.xml"), Raw(104, raw.Length)] };
+            var s1Older = Section(36,
+                (1, Rec("ProjectStartup", 1, 8, (1, Int(6)), (2, Int(4)), (3, Int(2)))),
+                (2, Rec("ProjectInformation", 1, 4, (0, Txt("", "Title1")), (1, Txt("", "Title2")))),
+                (7, Rec("DimensionData", 1, 2, (1, Dbl(0.001)))),
+                (11, older),
+                (31, Rec("LLRFPreferences", 1, 12, (2, Int(3)), (11, Int(1)))));
+            var three = EdbModel.E2k("ETABS", "23.2.0", s1Older, Section(14), Section(1), Section(12), List(List()), Section(1)); // ETABS itself
+            Check(Has(three, "MODELHINGESINLINKS \"Yes\" HINGEDAMPINGOPTION \"KT\"")
+                && Has(three, "AUTOMESHOPTIONS MESHTYPE \"RECTANGULAR\" LOCALIZEDFLOORMESHING \"Yes\" FLOORMESHMERGEJOINTS \"Yes\" FLOORMESHMAXSIZE 370 WALLMESHMAXSIZE 430"),
+                "a model from an older version, its texts counted as one byte each");
         });
         yield return ("an .edb's numbers are written the same on a German or Arabic Windows", () =>
         {
