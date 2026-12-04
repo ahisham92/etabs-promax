@@ -701,13 +701,20 @@ public sealed partial class EdbEdits
         Unique(cases, 0, name, "load case");
         // A pattern of a type the model has none of is a copy of one added later, with the type set: ETABS 23.2's own
         // first seismic pattern (401 of series 4) was LL2's records but for the type and the case's kind.
-        var template = patterns.LastOrDefault(p => Is(p, "LoadPattern", 4) && p.Field("Type")!.Number == type)
-            ?? (type is SeismicPatternType or WindPatternType ? patterns.LastOrDefault(p => Is(p, "LoadPattern", 4) && p.Items![20].Number == 0 && p.Field("Type")!.Number == LivePatternType) : null)
-            ?? throw NoTemplate($"a load pattern of type {type}");
-        var templateIndex = patterns.IndexOf(template) + 1;
-        var caseTemplate = cases.LastOrDefault(c => Is(c, "LoadCase", 13) && c.Field("Type")!.Number == 1 && c.Field("NLoads")!.Number == 1
-            && c.Items![18].Items is [{ Class: "LoadAssignment" } load] && load.Field("LoadType")!.Number == 1 && load.Field("LoadName")!.Number == templateIndex)
-            ?? throw NoTemplate($"the linear static case of load pattern {template.Field("Name")!.Text}");
+        // The pattern copied is one with a linear static case of its own: generated patterns (EQX(1/2) on A36-Part4) have none.
+        Value? CaseOf(Value p)
+        {
+            var at = patterns.IndexOf(p) + 1;
+            return cases.LastOrDefault(c => Is(c, "LoadCase", 13) && c.Field("Type")!.Number == 1 && c.Field("NLoads")!.Number == 1
+                && c.Items![18].Items is [{ Class: "LoadAssignment" } load] && load.Field("LoadType")!.Number == 1 && load.Field("LoadName")!.Number == at);
+        }
+        var candidates = patterns.Where(p => Is(p, "LoadPattern", 4) && p.Field("Type")!.Number == type).ToList();
+        if (candidates.Count == 0 && type is SeismicPatternType or WindPatternType)
+            candidates = patterns.Where(p => Is(p, "LoadPattern", 4) && p.Items![20].Number == 0 && p.Field("Type")!.Number == LivePatternType).ToList();
+        if (candidates.Count == 0) throw NoTemplate($"a load pattern of type {type}");
+        var template = Enumerable.Reverse(candidates).FirstOrDefault(p => CaseOf(p) is not null)
+            ?? throw NoTemplate($"the linear static case of load pattern {candidates[^1].Field("Name")!.Text}");
+        var caseTemplate = CaseOf(template)!;
         if (caseTemplate.Field("CaseIndex")!.Number != cases.IndexOf(caseTemplate)) throw NoTemplate("a load case whose index is its place in the list");
 
         var pattern = Fresh(template);
@@ -1872,10 +1879,13 @@ public sealed partial class EdbEdits
             // The first one in a model: the record ETABS 23.2 made for a new pattern with every default (402 of series 4, the
             // same on 168b, a model of other stories), with the model's own top story and base (A36-Part4, b12: fields 20 and 22).
             if (wind) throw Refused("a first automatic wind load in a model: its exposure widths come from the model, so copy one from another wind pattern for now");
+            if (records.FirstOrDefault(r => !Is(r, "AutoSeismicLoad", 10)) is { } older)
+                throw Refused($"a new automatic seismic load beside ones of format {older.Format}; the program's own save of this file turns them to format 10 first");
             record = Seeded("AutoSeismicLoad", 10);
+            // The base is the last story with a name: a file first made in ETABS 19.1 keeps an empty one after it (A36-Part4).
             var stories = Stories();
             record.Items![SeismicTopStory].Number = 1;
-            record.Items[SeismicBottomStory].Number = stories.Count;
+            record.Items[SeismicBottomStory].Number = stories.FindLastIndex(st => st.Field("Name") is { } n && n.Text != "~NothingString~") + 1;
         }
         else
         {
