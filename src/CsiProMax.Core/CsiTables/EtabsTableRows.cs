@@ -525,9 +525,12 @@ public static class EtabsTableRows
                     foreach (var dof in new[] { "UX", "UY", "UZ", "RX", "RY", "RZ" }) r[dof] = dofs.Contains(dof) ? "Yes" : "No";
                     add("Analysis Options - Active Degrees of Freedom", r);
                     break;
-                case "MODELHINGESINLINKS" when w.Count == 2:
-                    // "Yes" is the table's SeparateLink (analysis-options capture ao-1, 2026-12-04); a damping option after it is not given.
-                    add("Analysis Options - Analysis Model for Nonlinear Hinges", new() { ["ModelingOpt"] = Yes(E2kText.Unquote(w[1])) ? "SeparateLink" : "WithinElements" });
+                case "MODELHINGESINLINKS" when w.Count == 2 || (w.Count == 4 && w[2] == "HINGEDAMPINGOPTION" && E2kText.Unquote(w[3]) == "KT"):
+                    // "Yes" is the table's SeparateLink and damping "KT" its TangentStiff (analysis-options capture ao-1, 2026-12-04);
+                    // another damping option is not given until a capture shows its table form.
+                    var hinges = new Dictionary<string, string> { ["ModelOpt"] = Yes(E2kText.Unquote(w[1])) ? "SeparateLink" : "WithinElements" };
+                    if (w.Count == 4) hinges["PropDampOpt"] = "TangentStiff";
+                    add("Analysis Options - Analysis Model for Nonlinear Hinges", hinges);
                     break;
                 case "PDELTA" when d.TryGetValue("METHOD", out var mth):
                     method = mth; tol = Val(d, "TOL");
@@ -750,14 +753,18 @@ public static class EtabsTableRows
                 for (var i = 0; i < na.Points.Count; i++) used.Add((na.Points[i], s - (i < na.Below.Count ? na.Below[i] : 0)));
         }
         var points = m.Points.GroupBy(p => p.Name).ToDictionary(g => g.Key, g => g.First());
+        var ownDiaphragm = m.PointAssigns.Any(a => !string.IsNullOrEmpty(a.Diaphragm))
+            || m.Diaphragms.Any(d => d.Type.Equals("SEMIRIGID", StringComparison.OrdinalIgnoreCase));
         var done = new HashSet<string>(StringComparer.Ordinal);
         foreach (var (point, s) in used.OrderBy(x => x.Item2).ThenBy(x => x.Item1, StringComparer.Ordinal))
         {
             if (Pt(point, s) is not { } u || !points.TryGetValue(point, out var p) || !done.Add(u)) continue;
             var at = Physical.At(m, p, s);
             add("Point Object Connectivity", new() { ["UniqueName"] = u, ["IsAuto"] = "No", ["IsSpecial"] = "No", ["X"] = N(at.X), ["Y"] = N(at.Y), ["Z"] = N(at.Z) });
-            // A joint takes its diaphragm from the floors it is in, unless the .e2k gives it one of its own.
-            add("Joint Assignments - Diaphragms", new() { ["UniqueName"] = u, ["Diaphragm"] = "From Shell Object" });
+            // A joint takes its diaphragm from the floors it is in. ETABS 23.2 lists every joint so only in a model with a
+            // semi-rigid diaphragm (A36-Part4, P0155, whose special joints hold one of their own) or a joint with its own; a
+            // model with rigid diaphragms only has no rows (ao-1, ao-2, tables-a, 2026-12-04).
+            if (ownDiaphragm) add("Joint Assignments - Diaphragms", new() { ["UniqueName"] = u, ["Diaphragm"] = "From Shell Object" });
         }
         foreach (var a in m.PointAssigns)
             if (Pt(a.Point, m.StoryIndex(a.Story)) is { } u && Token(a.Extra, "INCLUDEINANALYSISMESH") is { } mesh)
