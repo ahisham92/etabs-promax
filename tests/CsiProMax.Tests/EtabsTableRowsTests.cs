@@ -86,10 +86,23 @@ static class EtabsTableRowsTests
             if (Environment.GetEnvironmentVariable("CPM_ETABS_TABLES_REPORT") is { Length: > 0 } file) File.WriteAllLines(file, report);
             Check(bad.Count == 0, $"{bad.Count} differences:\n" + string.Join("\n", bad.Take(40)));
         });
+
+        yield return ("etabs table rows: the .edb read without the program gives ETABS 23.2's own table rows of the same file (CPM_ETABS_TABLES)", () =>
+        {
+            // The .edb copies the tables were read from sit beside the CSVs (models/etabs23). Every row the .edb's model
+            // gives must match ETABS's own; a table the reader does not reach yet gives no rows, and is listed in the report.
+            var root = Environment.GetEnvironmentVariable("CPM_ETABS_TABLES");
+            if (string.IsNullOrEmpty(root) || !Directory.Exists(root)) return;
+            var report = Compare(root, fromEdb: true);
+            var bad = report.Where(r => r.StartsWith("DIFF", StringComparison.Ordinal)).ToList();
+            if (Environment.GetEnvironmentVariable("CPM_ETABS_TABLES_REPORT") is { Length: > 0 } file) File.WriteAllLines(Path.ChangeExtension(file, ".edb.txt"), report);
+            Check(bad.Count == 0, $"{bad.Count} differences:\n" + string.Join("\n", bad.Take(40)));
+        });
     }
 
-    /// <summary>Compares EtabsTableRows with ETABS's own CSV rows of each model under the dump folder.</summary>
-    static List<string> Compare(string root)
+    /// <summary>Compares EtabsTableRows (of the .e2k's model, or of the .edb's model read without the program when
+    /// <paramref name="fromEdb"/>) with ETABS's own CSV rows of each model under the dump folder.</summary>
+    static List<string> Compare(string root, bool fromEdb = false)
     {
         // Field names (the CSV headers) to field keys, per table, from ETABS's own GetAllFieldsInTable.
         var keyOf = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
@@ -104,9 +117,9 @@ static class EtabsTableRowsTests
         foreach (var dir in Directory.GetDirectories(Path.Combine(root, "csv", "etabs23")))
         {
             var model = Path.GetFileName(dir);
-            var e2k = Directory.GetFiles(root, "*.e2k", SearchOption.AllDirectories)
+            var e2k = Directory.GetFiles(root, fromEdb ? "*.edb" : "*.e2k", new EnumerationOptions { RecurseSubdirectories = true, MatchCasing = MatchCasing.CaseInsensitive })
                 .FirstOrDefault(f => model.StartsWith(Path.GetFileNameWithoutExtension(f)[..Math.Min(5, Path.GetFileNameWithoutExtension(f).Length)], StringComparison.OrdinalIgnoreCase));
-            if (e2k is null) { report.Add($"SKIP {model}: no .e2k"); continue; }
+            if (e2k is null) { report.Add($"SKIP {model}: no {(fromEdb ? ".edb" : ".e2k")}"); continue; }
             var open = new Dictionary<string, List<Dictionary<string, string>>>(StringComparer.OrdinalIgnoreCase);
             foreach (var csv in Directory.GetFiles(dir, "*.csv"))
             {
@@ -117,7 +130,7 @@ static class EtabsTableRowsTests
                 var head = lines[0].Select(h => map?.GetValueOrDefault(h) ?? h).ToList();
                 open[table] = lines.Skip(1).Select(l => head.Zip(l).GroupBy(x => x.First).ToDictionary(g => g.Key, g => g.First().Second)).ToList();
             }
-            var m = E2kReader.Read(File.ReadAllText(e2k));
+            var m = fromEdb ? CsiProMax.ProgramFiles.EdbModel.Read(CsiProMax.ProgramFiles.ProgramFile.Read(e2k)) : E2kReader.Read(File.ReadAllText(e2k));
             var names = EtabsTableRows.UniqueNames(m, open);
             foreach (var f in Physical.Frames(m).Where(f => !names.Frames.ContainsKey((f.Label, f.Story))).Take(15)) report.Add($"lost frame {f.Label} {f.Story} {f.I} {f.J}");
             foreach (var a in Physical.Areas(m).Where(a => !names.Areas.ContainsKey((a.Label, a.Story))).Take(15)) report.Add($"lost area {a.Label} {a.Story} {string.Join(" ", a.Corners)}");
