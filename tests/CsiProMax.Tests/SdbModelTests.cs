@@ -277,6 +277,17 @@ static class SdbModelTests
             Check(Has(t, "FRAME SECTION PROPERTIES 04 - AUTO SELECT", ("ListName", "BEAM"), ("SectionName", "COL")), "the list's sections");
             Check(Has(t, "OVERWRITES - CONCRETE DESIGN - ACI 318-19", ("Frame", "B1"), ("DesignSect", "COL"), ("FrameType", "Sway Special"), ("RLLF", "0.6"), ("XLMajor", "0"), ("DsMinor", "0")), "an overwrite: set values are kept as minus themselves");
             Check(Has(t, "FUNCTION - PLOT FUNCTIONS", ("PlotFunc", "PF2"), ("Component", "Kinetic")), "a plot function's component");
+
+            // A General section with I23, centre of gravity offsets and eccentricities, and a wind pattern (sap-vars x001, x008).
+            model = Model();
+            var general = Section("GEN1", 1, 10, 0.5, 0.3);
+            foreach (var (at, v) in new[] { (22, 0.01), (23, 0.02), (24, 0.03), (25, 0.04), (47, 0.001) }) general.Items![at] = Dbl(v);
+            model.Field("FrameSections")!.Items!.Add(general);
+            model.Field("LoadPatterns")!.Items!.Add(Rec("LOADPATTERNARRAY", 3, 20, null, (0, Txt("WIND1", "Name")), (1, Txt("g-WIND1", "Guid")), (2, Txt("", "Notes")), (3, Int(6, "DesignType")), (12, Dbl(0, "SelfWeightMultiplier"))));
+            t = CsiTableText.Parse(SdbModel.S2k(model, "SAP2000", "26.3.0").Text);
+            Check(Has(t, "FRAME SECTION PROPERTIES 01 - GENERAL", ("SectionName", "GEN1"), ("Shape", "General"), ("I23", "0.001"), ("CGOffset3", "0.01"), ("CGOffset2", "0.02"), ("EccV2", "0.03"), ("EccV3", "0.04")), "a General section's I23, offsets and eccentricities");
+            Check(Has(t, "FRAME SECTION PROPERTIES 13 - TIME DEPENDENT", ("SectionName", "GEN1"), ("TypeSize", "None")), "a General section has no notional size");
+            Check(Has(t, "LOAD PATTERN DEFINITIONS", ("LoadPat", "WIND1"), ("DesignType", "Wind")), "a wind pattern");
         });
 
         yield return ("an .sdb's preferences, analysis options and colours are read by byte, only on the format they were learnt on", () =>
@@ -384,12 +395,12 @@ static class SdbModelTests
             Check(layouts.Of("S_LINEOBJECTS", 4)![16].Name == "MinNumStations" && layouts.Of("S_LINEOBJECTS", 4)![13].Name is null, "a frame's minimum stations, at the place the .sdb writer uses");
             // The writer batch's records (sap-writer x033 to x062, 2026-12-04): each class has its layout, and the model's
             // lists that hold them are named, so a model with springs, masses, modifiers, loads or a section cut is read.
-            foreach (var (cls, format) in new[] { ("TYFModifier", 1), ("TYShModifier", 1), ("TYFOffset", 1), ("TYMass", 1), ("TYSpring", 1), ("TYCJoint", 1), ("CONSTRAINTARRAY", 2), ("TYJFLoad", 1), ("TYFCLoad", 2), ("TYTLoad", 1), ("SECTIONCUTARRAY", 1), ("AUTOARRAY", 1) })
+            foreach (var (cls, format) in new[] { ("TYFModifier", 1), ("TYShModifier", 1), ("TYFOffset", 1), ("TYMass", 1), ("TYSpring", 1), ("TYCJoint", 1), ("CONSTRAINTARRAY", 2), ("TYJFLoad", 1), ("TYFCLoad", 2), ("TYTLoad", 1), ("SECTIONCUTARRAY", 1), ("AUTOARRAY", 1), ("AutoWind", 14), ("AutoExposure", 1), ("S_WindBridgeAngles", 2), ("AutoSeismic", 8), ("UserSeismicLoads", 1) })
                 Check(layouts.Of(cls, format) is not null, $"{cls}@{format} has a layout");
             var section = layouts.OfSection(1, 2622)!;
             string Names(IReadOnlyList<RecordLayouts.Field> fields) => string.Join(" ", fields.SelectMany(f => new[] { f.Name ?? "", f.Items is { } inner ? Names(inner) : "" }));
             var names = Names(section);
-            foreach (var list in new[] { "Constraints", "ConstraintJoints", "JointSprings", "JointMasses", "FrameModifiers", "FrameOffsets", "AreaModifiers", "JointForceLoads", "FramePointLoads", "FrameTemperatureLoads", "SectionCuts", "AutoSelectLists" })
+            foreach (var list in new[] { "Constraints", "ConstraintJoints", "JointSprings", "JointMasses", "FrameModifiers", "FrameOffsets", "AreaModifiers", "JointForceLoads", "FramePointLoads", "FrameTemperatureLoads", "SectionCuts", "AutoSelectLists", "AutoSeismicLoads", "AutoWindLoads" })
                 Check(names.Contains(list, StringComparison.Ordinal), $"the model's list {list}");
             Check(layouts.Of("S_Material", 2)![32].Name == "YieldStress" && layouts.Of("S_Material", 2)![31].Name is null, "the von Mises yield stress");
             Check(layouts.Of("TVARRAY", 1)!.Select(f => f.Name).SequenceEqual(["Function", "X", "Value"]), "a function's points");

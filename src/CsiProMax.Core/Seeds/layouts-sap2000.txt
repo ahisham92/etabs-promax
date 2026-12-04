@@ -8,7 +8,7 @@
 # von Mises yield stress is the double after the one named YieldStress before (that one is the same on every
 # material); the time-dependent section's second field is not the AutoSFSize the export shows. Names only: no
 # layout's shape changed.
-Section@1: o:StartUp o:ProjectInfo L(o):ProjectInfoByUser L(o):Standards o:DateTimeStamp o:RunOptions L(o):CoordSystems L(o):DevelopedElevations b b b L(o):Materials L(o):FrameSections L(o):AutoSelectLists b b L(o):RebarSizes b b L(o):ShellSections L(o):SolidProperties V2600(x6) b b L(o):Points L(o):Frames b L(o):Areas b b b L(o):Restraints L(o):Constraints L(o):ConstraintJoints L(o):JointPatterns b L(o):JointSprings L(o):JointMasses b*5 L(o):FrameModifiers b L(o):FrameOffsets b b b L(o):AreaModifiers b*4 L(o):LoadPatterns b b b o:UndeformedGeometry L(o):LoadCases b L(o):MassSources L(o):Combinations L(o):ComboOptions V2600(L(o):JointForceLoads b b L(o):FramePointLoads) L(o):FrameDistributedLoads L(o):FrameTemperatureLoads x6 L(o):AreaUniformLoads x17 L(o):WaveCharacteristics L(o):Functions L(o):TimeVaryings o:BridgeMisc o:BR o:SteelPreferences o:ConcretePreferences W2600(L(o):ConcreteOverwrites) V2600(Z(L(o):ConcreteOverwrites)) o:ConcreteShellPreferences o:ConcreteShellEurocode2 V2600(o:ConcreteShellACI) o:AluminumPreferences o:ColdFormedPreferences o:ChineseItems o:BridgeDesignPreferences V2600(b) L(o):Groups L(o):SectionCuts i L(o):Windows o:InDBFormat o:InDBZeroFormat o:NamedSetTable o:JobDataSet o:JobDataSet2 o:GeomControl o:NamedSetTable2 o:QuickReport o:AutoDB o:ProjectEnvironment o:Dimensions o:Colors o:Colors2 o:ContourColors o:ContourColors2 o:SteelColors o:SteelColors2 o:Colors3 o:ContourColors3 o:SteelColors3 o:SteelColors4 o:SteelColors5 o:SteelColors6 o:ContourColors4 o:ContourColors5 o:PrinterInfo o:DecimalPoint o:MiscOptions L(o):TimeFunctions o:CalculatorTendon o:SASSIControl N(s:Key N(s:Guid N(s))):MeshedObjectGuids s:SaveLog i
+Section@1: o:StartUp o:ProjectInfo L(o):ProjectInfoByUser L(o):Standards o:DateTimeStamp o:RunOptions L(o):CoordSystems L(o):DevelopedElevations b b b L(o):Materials L(o):FrameSections L(o):AutoSelectLists b b L(o):RebarSizes b b L(o):ShellSections L(o):SolidProperties V2600(x6) b b L(o):Points L(o):Frames b L(o):Areas b b b L(o):Restraints L(o):Constraints L(o):ConstraintJoints L(o):JointPatterns b L(o):JointSprings L(o):JointMasses b*5 L(o):FrameModifiers b L(o):FrameOffsets b b b L(o):AreaModifiers b*4 L(o):LoadPatterns L(o):AutoSeismicLoads L(o):AutoWindLoads b o:UndeformedGeometry L(o):LoadCases b L(o):MassSources L(o):Combinations L(o):ComboOptions V2600(L(o):JointForceLoads b b L(o):FramePointLoads) L(o):FrameDistributedLoads L(o):FrameTemperatureLoads x6 L(o):AreaUniformLoads x17 L(o):WaveCharacteristics L(o):Functions L(o):TimeVaryings o:BridgeMisc o:BR o:SteelPreferences o:ConcretePreferences W2600(L(o):ConcreteOverwrites) V2600(Z(L(o):ConcreteOverwrites)) o:ConcreteShellPreferences o:ConcreteShellEurocode2 V2600(o:ConcreteShellACI) o:AluminumPreferences o:ColdFormedPreferences o:ChineseItems o:BridgeDesignPreferences V2600(b) L(o):Groups L(o):SectionCuts i L(o):Windows o:InDBFormat o:InDBZeroFormat o:NamedSetTable o:JobDataSet o:JobDataSet2 o:GeomControl o:NamedSetTable2 o:QuickReport o:AutoDB o:ProjectEnvironment o:Dimensions o:Colors o:Colors2 o:ContourColors o:ContourColors2 o:SteelColors o:SteelColors2 o:Colors3 o:ContourColors3 o:SteelColors3 o:SteelColors4 o:SteelColors5 o:SteelColors6 o:ContourColors4 o:ContourColors5 o:PrinterInfo o:DecimalPoint o:MiscOptions L(o):TimeFunctions o:CalculatorTendon o:SASSIControl N(s:Key N(s:Guid N(s))):MeshedObjectGuids s:SaveLog i
 S_ProjectStartUp@1: i i
 S_ProjectInfo@1: s:CompanyName s*16
 S_ProjectInfoByUser@1: s s
@@ -118,17 +118,17 @@ S_ConcreteData@9: i:Frame i i i i i d*11 i i i d*6 d*4 d*11 i d d i i i L(d) L(i
 S_WaveCharacteristics@1: b s:Name d i d:WaveHeight d:WaterDepth d:WavePeriod i i i i i L(d) L(d) L(o):HorizUserValues
 S_WaveCharacteristicsHorizUserValue@1: d L(o):VertUserValues
 S_WaveCharacteristicsVertUserValue@1: x63
-FUNCSHUNARRAY@8: s:Name b i:Type i x28 d:DampingRatio x66 o:NBCC95 o:IBC2003 o:IBC2006 o:NBCC2005 o:IBC2009 o:NBCC2010 o:IBC2012 o:NBCC2015 o:ASCE716 x44 o:THScaling   # SAP2000 26: 44 bytes before the time-history scaling, 0 on every sample function
-FUNCSHUNARRAY@7: s:Name b i:Type i x28 d:DampingRatio x66 o:NBCC95 o:IBC2003 o:IBC2006 o:NBCC2005 o:IBC2009 o:NBCC2010 o:IBC2012 o:NBCC2015 o:ASCE716 o:THScaling
+FUNCSHUNARRAY@8: s:Name b i:Type i x28 d:DampingRatio x66 o:NBCC95 o:IBC2003 x93 o:IBC2006 o:NBCC2005 x48 o:IBC2009 o:NBCC2010 x194 o:IBC2012 o:NBCC2015 o:ASCE716 x63 x44 o:THScaling   # SAP2000 26: 44 bytes before the time-history scaling, 0 on every sample function
+FUNCSHUNARRAY@7: s:Name b i:Type i x28 d:DampingRatio x66 o:NBCC95 o:IBC2003 x93 o:IBC2006 o:NBCC2005 x48 o:IBC2009 o:NBCC2010 x194 o:IBC2012 o:NBCC2015 o:ASCE716 x63 o:THScaling
 AutoSeismic_NBCC95@1: x56
-AutoSeismic_IBC2003@1: x305
+AutoSeismic_IBC2003@1: x212
 AutoSeismic_IBC2006@1: x106
-AutoSeismic_NBCC2005@1: x334
+AutoSeismic_NBCC2005@1: x286
 AutoSeismic_IBC2009@1: x106
-AutoSeismic_NBCC2010@1: x306
+AutoSeismic_NBCC2010@1: x112
 AutoSeismic_IBC2012@1: x294
 AutoSeismic_NBCC2015@1: x152
-AutoSeismic_ASCE716@1: x204
+AutoSeismic_ASCE716@1: x141
 THSCALING@3: x110
 TVARRAY@1: i:Function d:X d:Value
 S_BridgeMiscParameters@4: x47   # SAP2000 26: four more bytes
@@ -220,3 +220,13 @@ TYJFLoad@1: b i:Point i:Pattern i:CoordSys L(d):Values b i i s:Guid   # x052: jo
 TYFCLoad@2: b i i:Frame i i i i i d d d d x7 s:Guid   # x057: frame 31, DEAD, force 20 at 0.5 (relative), gravity
 TYTLoad@1: b i:Frame i i i d x13   # x059: frame 31, DEAD, temperature 20
 SECTIONCUTARRAY@1: s:Name x88 o:Vector1 o:Vector2 x81   # x062: SCUT1 by group G2, analysis
+# Automatic lateral loads (sap-vars x001 to x007, SAP2000 26.3, 2026-12-04). Every code's record is kept whatever code
+# is chosen, so the sizes are the same for each code tried (ASCE 7-16 and 7-10 wind, ASCE 7-16 quake, other speeds,
+# exposures, angles and site values). The fields inside the blocks are not split yet.
+AutoWind@14: i s:Code x96 o:Exposure o:BridgeAngles
+AutoExposure@1: x693
+S_WindBridgeAngles@2: x121
+# The code records are shared with response spectrum functions (FUNCSHUNARRAY); each is given the smaller of the two
+# sizes seen and the parent keeps the rest as a raw block after it.
+AutoSeismic@8: i s:Code x322 o:NBCC95 o:IBC2003 o:IBC2006 o:NBCC2005 o:IBC2009 o:NBCC2010 o:IBC2012 x128 o:NBCC2015 o:ASCE716 o:User
+UserSeismicLoads@1: x51

@@ -43,7 +43,7 @@ public static class SdbModel
     {
         ["LOAD CASE DEFINITIONS"] = ["AutoType"],
         ["MATERIAL PROPERTIES 01 - GENERAL"] = ["GUID (SAP2000 24 leaves it empty)"],
-        ["FRAME SECTION PROPERTIES 01 - GENERAL"] = ["AutoType", "I23", "CGOffset3", "CGOffset2", "EccV2", "EccV3"],
+        ["FRAME SECTION PROPERTIES 01 - GENERAL"] = ["AutoType", "IncludeSCAn"],
         ["FUNCTION - PLOT FUNCTIONS"] = ["Type", "Mode"],
         ["AUTO WAVE 3 - WAVE CHARACTERISTICS - GENERAL"] = ["WaveType", "KinFactor", "WaveTheory"],
     };
@@ -774,7 +774,7 @@ public static class SdbModel
                     continue;
                 }
                 Add(row, "Material", Name(materials, s.Field("Material")!.Number, $"Section {name}'s material"), from + ".Material -> Materials");
-                Add(row, "Shape", Word($"Section {name} shape", shape, (1, "I/Wide Flange"), (7, "Pipe"), (8, "Rectangular"), (9, "Circle")), from + ".Shape");
+                Add(row, "Shape", Word($"Section {name} shape", shape, (1, "I/Wide Flange"), (7, "Pipe"), (8, "Rectangular"), (9, "Circle"), (10, "General")), from + ".Shape");
                 // The dimensions each shape's row gives, as the export writes them.
                 string[] dims = shape switch
                 {
@@ -782,6 +782,7 @@ public static class SdbModel
                     7 => ["T3", "Tw"],
                     8 => ["T3", "T2"],
                     9 => ["T3"],
+                    10 => ["T3", "T2"],
                     _ => [],
                 };
                 foreach (var d in dims) Add(row, d.ToLowerInvariant(), N(s.Field(d)!.Double), $"{from}.{d}");
@@ -789,6 +790,10 @@ public static class SdbModel
                 foreach (var (k, f) in new[] { ("Area", "Area"), ("TorsConst", "J"), ("I33", "I33"), ("I22", "I22"), ("AS2", "As2"), ("AS3", "As3"), ("S33Top", "S33Top"), ("S33Bot", "S33Bot"),
                     ("S22Left", "S22Left"), ("S22Right", "S22Right"), ("Z33", "Z33"), ("Z22", "Z22"), ("R33", "R33"), ("R22", "R22"), ("Cw", "Cw") })
                     Add(row, k, N(s.Field(f)!.Double), $"{from}.{f}");
+                // The product of inertia, centre of gravity offsets and shear centre eccentricities (sap-vars x008: a General
+                // section with I23 0.001 and the four 0.01 to 0.04, set by table).
+                foreach (var (k, at) in new[] { ("I23", 47), ("CGOffset3", 22), ("CGOffset2", 23), ("EccV2", 24), ("EccV3", 25) })
+                    Add(row, k, N(At(s, at).Double), $"{from}.{at}");
                 Add(row, "Color", Color($"Section {name}", s.Field("Color")!.Number), from + ".Color");
                 var file = s.Field("LibraryFile")!.Text;
                 Add(row, "FromFile", file.Length > 0 ? "Yes" : "No", from + ".LibraryFile");
@@ -834,7 +839,9 @@ public static class SdbModel
                 {
                     var r = Row("FRAME SECTION PROPERTIES 13 - TIME DEPENDENT");
                     Add(r, "SectionName", name, from + ".Name");
-                    TimeDependent(r, td, from + ".TimeDependent");
+                    // A General section has no notional size: the export says None where the record keeps 0 (sap-vars x008).
+                    if (shape == 10) Add(r, "TypeSize", "None", from + ".TimeDependent.TypeSize (None for a General section)");
+                    else TimeDependent(r, td, from + ".TimeDependent");
                 }
             }
         }
@@ -1067,7 +1074,7 @@ public static class SdbModel
                 var name = p.Field("Name")!.Text;
                 var row = Row("LOAD PATTERN DEFINITIONS");
                 Add(row, "LoadPat", name, from + ".Name");
-                Add(row, "DesignType", Word($"Load pattern {name} type", p.Field("DesignType")!.Number, (1, "Dead"), (3, "Live"), (8, "Other")), from + ".DesignType");
+                Add(row, "DesignType", Word($"Load pattern {name} type", p.Field("DesignType")!.Number, (1, "Dead"), (3, "Live"), (5, "Quake"), (6, "Wind"), (8, "Other")), from + ".DesignType"); // 5, 6: sap-vars w005, x001, x005
                 Add(row, "SelfWtMult", N(p.Field("SelfWeightMultiplier")!.Double), from + ".SelfWeightMultiplier");
                 Add(row, "GUID", p.Field("Guid")!.Text, from + ".Guid");
                 if (p.Field("Notes")!.Text is { Length: > 0 } note) Add(row, "Notes", note, from + ".Notes");
@@ -1096,7 +1103,7 @@ public static class SdbModel
                 {
                     var b = hd.Bytes;
                     Add(row, "DesTypeOpt", Word($"Load case {name} design type option", BitConverter.ToInt32(b, 39), (0, "Prog Det"), (1, "User")), from + ".HystereticDamping[0] bytes 39-42");
-                    Add(row, "DesignType", Word($"Load case {name} design type", BitConverter.ToInt32(b, 35), (1, "Dead"), (3, "Live"), (8, "Other")), from + ".HystereticDamping[0] bytes 35-38");
+                    Add(row, "DesignType", Word($"Load case {name} design type", BitConverter.ToInt32(b, 35), (1, "Dead"), (3, "Live"), (6, "Wind"), (8, "Other")), from + ".HystereticDamping[0] bytes 35-38");
                     // Whether the design action is the program's or the user's: the whole number at byte 47 (sap-vars w004, User with Short-Term Composite).
                     Add(row, "DesActOpt", Word($"Load case {name} design action option", BitConverter.ToInt32(b, 47), (0, "Prog Det"), (1, "User")), from + ".HystereticDamping[0] bytes 47-50");
                     Add(row, "DesignAct", Word($"Load case {name} design action", BitConverter.ToInt32(b, 43), (1, "Non-Composite"), (2, "Short-Term Composite"), (5, "Other")), from + ".HystereticDamping[0] bytes 43-46");
