@@ -5,8 +5,8 @@ namespace CsiProMax.ProgramFiles;
 
 /// <summary>
 /// Compares two program text files section by section: which lines one has and the other has not. Lines are compared
-/// word by word, numbers by value to seven significant digits (the program's own text file rounds some, the model
-/// file keeps them whole), so a difference is one of meaning, never of spacing. Used to prove the model read from an
+/// word by word, numbers by value as single-precision numbers (the program's own text file writes singles, the model
+/// file keeps doubles), so a difference is one of meaning, never of spacing. Used to prove the model read from an
 /// .edb is the one the program's own export of the same file gives (Ahmed 2026-12-04).
 /// </summary>
 public static class E2kSectionDiff
@@ -68,8 +68,9 @@ public static class E2kSectionDiff
         return result;
     }
 
-    /// <summary>A line's words with each number written to seven significant digits.</summary>
+    /// <summary>A line's words with each number as the nearest single-precision number: the program writes the numbers
+    /// of its text file as singles (214.0245 for 214.02451264977879), so two numbers are the same when their singles are.</summary>
     public static string Normal(string line) => string.Join(" ", E2kText.Tokenize(line).Select(t =>
         !E2kText.IsQuoted(t) && double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out var v)
-            ? (v == 0 ? "0" : v.ToString("G7", CultureInfo.InvariantCulture)) : t));
+            ? (v == 0 ? "0" : ((float)v).ToString("R", CultureInfo.InvariantCulture)) : t));
 }

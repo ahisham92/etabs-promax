@@ -19,7 +19,7 @@ namespace CsiProMax.ProgramFiles;
 /// Sections 3 and 4 (point names, objects and their assignments) are not read yet: a model read from a file holds no
 /// objects until they are.
 /// </summary>
-public static class EdbModel
+public static partial class EdbModel
 {
     /// <summary>The model in the file, as far as the sections this version knows go.</summary>
     public static StructuralModel Read(ProgramFile file) => E2kReader.Read(E2k(file));
@@ -36,12 +36,12 @@ public static class EdbModel
             var end = n < file.Sections.Length ? (int)file.Sections[n] : file.Data.Length;
             return reader.ReadSection(n, start, end);
         }
-        return E2k(file.Program, file.Version2, Section(1), Section(2), Section(5), Section(6), Section(7), Section(8));
+        return new Writer(file.Program, file.Version2, Section(1), Section(2), Section(5), Section(6), Section(7), Section(8), Section(3), Section(4)).Write();
     }
 
     /// <summary>The text file lines of sections already read (1, 2 and 5 to 8, in that order).</summary>
-    public static string E2k(string program, string version, Value s1, Value s2, Value s5, Value s6, Value s7, Value s8) =>
-        new Writer(program, version, s1, s2, s5, s6, s7, s8).Write();
+    public static string E2k(string program, string version, Value s1, Value s2, Value s5, Value s6, Value s7, Value s8, Value? s3 = null, Value? s4 = null) =>
+        new Writer(program, version, s1, s2, s5, s6, s7, s8, s3, s4).Write();
 
     /// <summary>Whether a line of the program's own text file under <paramref name="heading"/> is one this version reads
     /// from the .edb: which objects a group holds (sections 3 and 4), the automatic seismic and wind loads of a pattern
@@ -51,7 +51,6 @@ public static class EdbModel
         var words = E2kText.Tokenize(line);
         return heading switch
         {
-            "GROUPS" => words.Count == 2,
             "LOAD PATTERNS" => words.Count > 0 && words[0] == "LOADPATTERN",
             "LOAD CASES" => words.Count < 3 || words[2] is not ("STAGE" or "RESULTSSAVEDSTAGED" or "SOLUTIONSCHEME"),
             _ => true,
@@ -64,7 +63,7 @@ public static class EdbModel
     internal static readonly string[] ForceUnits = ["", "LB", "KIP", "N", "KN", "KGF", "TONF"];
     internal static readonly string[] TemperatureUnits = ["", "F", "C"];
 
-    sealed class Writer
+    sealed partial class Writer
     {
         readonly string program, version;
         readonly Value s1, s2, s5, s6, s7, s8;
@@ -72,8 +71,9 @@ public static class EdbModel
         List<string> materials = [], frameSections = [], shells = [], links = [], stories = [], patterns = [],
             cases = [], combos = [], functions = [], rebars = [], diaphragms = [];
 
-        public Writer(string program, string version, Value s1, Value s2, Value s5, Value s6, Value s7, Value s8)
+        public Writer(string program, string version, Value s1, Value s2, Value s5, Value s6, Value s7, Value s8, Value? s3 = null, Value? s4 = null)
         {
+            this.s3 = s3; this.s4 = s4;
             this.program = program; this.version = version;
             this.s1 = s1; this.s2 = s2; this.s5 = s5; this.s6 = s6; this.s7 = s7; this.s8 = s8;
             materials = Records(s2, 0).Select(r => r.Field("Name")!.Text).ToList();
@@ -107,10 +107,20 @@ public static class EdbModel
             PointSprings();
             AreaSprings();
             PierSpandrelNames();
+            Objects();
+            PointCoordinates();
+            LineConnectivities();
+            AreaConnectivities();
             Groups();
+            PointAssigns();
+            LineAssigns();
+            AreaAssigns();
             Functions();
             LoadPatterns();
+            PointLoads();
+            FrameLoads();
             ShellUniformLoadSets();
+            ShellLoads();
             MassSource();
             LoadCases();
             Combinations();
@@ -478,15 +488,6 @@ public static class EdbModel
         }
 
         // ---- sections 1, 6 and 7: groups, functions, load patterns, mass source, load cases, combinations ----
-
-        /// <summary>The group names (the program's own "All" group is not written). Which objects a group holds is in
-        /// sections 3 and 4, not read yet.</summary>
-        void Groups()
-        {
-            Heading("GROUPS");
-            foreach (var g in AllRecords(s7).Where(r => r.Class == "Group" && I(r, 1) == 0))
-                Line("GROUP", Q(g.Field("Name")!.Text));
-        }
 
         /// <summary>Functions: FuncType 1 spectrum, 2 time history, 3 power spectral density, 4 steady state; the field
         /// after it is the code (1 user, 15 Eurocode 8 2004, 18 ASCE 7-10). Values a user typed are time and value

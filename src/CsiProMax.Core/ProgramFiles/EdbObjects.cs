@@ -1,0 +1,319 @@
+using System.Globalization;
+using static CsiProMax.ProgramFiles.RecordLayouts;
+
+namespace CsiProMax.ProgramFiles;
+
+/// <summary>
+/// Sections 3 and 4 of an .edb: the plan objects (point names, line and area bays) and the objects at each story
+/// (joints, frames, shells) with their assignments and loads, written as the program's own text lines (Ahmed
+/// 2026-12-04: the Engine works on the .edb itself, with no loss). Every rule was learnt by comparing the records of
+/// P0155 (saved by 22.7), A36-Part4 (19.1) and 2222 (23.2) with the text file the program wrote from the same file, and
+/// with the program's own table dumps of the first two; a value whose field was not proven stays out and is named in
+/// <see cref="Unread"/>.
+/// </summary>
+public static partial class EdbModel
+{
+    /// <summary>Where each item of the text file comes from: the heading, the line's first word, the item's word, the
+    /// record class and its field (a name from the layouts, or a place), and how the value is turned. A writer of the
+    /// .edb reads this the other way round.</summary>
+    public sealed record Source(string Heading, string Line, string Item, string Class, string Field, string How);
+
+    public static readonly IReadOnlyList<Source> Sources =
+    [
+        new("POINT COORDINATES", "POINT", "name", "PointName", "Name", "text; a point whose byte 11 is 1 is the program's own and not written"),
+        new("POINT COORDINATES", "POINT", "x y", "PointName", "X, Y", "numbers"),
+        new("POINT COORDINATES", "POINT", "dz", "PointName", "DZ", "written when not 0"),
+        new("LINE CONNECTIVITIES", "LINE", "name", "LineBay", "Name", "section 3 lists 2 to 4: COLUMN, BEAM, BRACE"),
+        new("LINE CONNECTIVITIES", "LINE", "points", "LineBay", "PointI, PointJ", "1-based places in the PointName list"),
+        new("LINE CONNECTIVITIES", "LINE", "story delta", "LineBay", "JStoryDelta", "whole number"),
+        new("AREA CONNECTIVITIES", "AREA", "name", "AreaBay", "Name", "the last three lists of section 3: PANEL, FLOOR, AREA"),
+        new("AREA CONNECTIVITIES", "AREA", "points", "AreaBay", "field 5", "1-based places in the PointName list"),
+        new("AREA CONNECTIVITIES", "AREA", "story deltas", "AreaBay", "field 6", "one whole number a point"),
+        new("POINT ASSIGNS", "POINTASSIGN", "point story", "Joint", "Number, Story", "point place; story 1-based from the top"),
+        new("POINT ASSIGNS", "POINTASSIGN", "RESTRAINT", "JointRestraint", "field 2", "six flags UX UY UZ RX RY RZ"),
+        new("POINT ASSIGNS", "POINTASSIGN", "INCLUDEINANALYSISMESH", "Joint", "field 48", "1 Yes; a joint with 0 and no restraint is not written"),
+        new("POINT ASSIGNS", "POINTASSIGN", "USERJOINT", "Joint", "field 15", "1 Yes"),
+        new("POINT OBJECT LOADS", "POINTLOAD", "FORCE", "JointForceLoad", "field 2, field 4, field 5", "pattern place; FX FY FZ MX MY MZ (those not 0); field 5 1 is the program's own (automatic wind) and not written"),
+        new("LINE ASSIGNS", "LINEASSIGN", "line story", "Frame", "LineBay, Story, Kind2", "bay place in the list Kind2 names (1 column, 2 beam, 3 brace)"),
+        new("LINE ASSIGNS", "LINEASSIGN", "SECTION", "Frame", "Section", "1-based place in the frame sections"),
+        new("LINE ASSIGNS", "LINEASSIGN", "PROPMOD*", "FrameModifier", "field 10", "A As2 As3 J I22 I33 M W, those not 1"),
+        new("LINE ASSIGNS", "LINEASSIGN", "LENGTHOFFI LENGTHOFFJ", "Frame", "AutoOffset, the 8 bytes after it, OffsetJ", "written when AutoOffset is 0; the bytes and OffsetJ are ratios of Length"),
+        new("LINE ASSIGNS", "LINEASSIGN", "ANG", "Frame", "Angle", "degrees, written when not 0"),
+        new("LINE ASSIGNS", "LINEASSIGN", "CARDINALPT", "Frame", "CardinalPoint", "written when not 10"),
+        new("LINE ASSIGNS", "LINEASSIGN", "MAXSTASPC / MINNUMSTA", "Frame", "StationBySpacing, MaxStaSpacing, MinNumSta", "1 spacing, 0 number"),
+        new("LINE ASSIGNS", "LINEASSIGN", "AUTOMESH MESHATINTERSECTIONS", "S_FrameAutoMesh", "field 0", "1 YES (both: no file has them apart)"),
+        new("LINE ASSIGNS", "LINEASSIGN", "OFFSETSYS", "FrameOffset", "the record", "LOCAL when there, on a line of its own"),
+        new("AREA ASSIGNS", "AREAASSIGN", "area story", "Shell", "AreaBay, Story, BayList", "BayList 1 panel, 2 floor, 4 null area"),
+        new("AREA ASSIGNS", "AREAASSIGN", "OPENING", "Shell", "Opening", "1 Yes, and nothing else is written"),
+        new("AREA ASSIGNS", "AREAASSIGN", "SECTION", "Shell", "Section", "1-based place in the shell properties"),
+        new("AREA ASSIGNS", "AREAASSIGN", "PIER", "Shell", "Pier", "1-based place in the piers"),
+        new("AREA ASSIGNS", "AREAASSIGN", "DIAPH", "Shell", "Diaphragm", "1-based place in the diaphragms"),
+        new("AREA ASSIGNS", "AREAASSIGN", "ANG", "Shell", "Angle", "degrees, written when not 0"),
+        new("AREA ASSIGNS", "AREAASSIGN", "OBJMESHTYPE", "Shell", "WallMesh, field 40", "-2 AUTOMESH; a floor with field 40 not 0 writes none; else DEFAULT"),
+        new("AREA ASSIGNS", "AREAASSIGN", "CARDINALPOINT", "Shell", "InsertionTop", "1 TOP, 0 MIDDLE"),
+        new("FRAME OBJECT LOADS", "LINELOAD", "TEMP", "TemperatureLoad", "LoadPattern, T", "LC pattern, T"),
+        new("FRAME OBJECT LOADS", "LINELOAD", "UNIFF UNIFM TRAPF TRAPM", "FrameDistributedLoad", "ForceOrMoment, Dir, field 7, RDStart, RDEnd, FStart, FEnd", "1 force 2 moment; Dir 1 2 3 local, 6 GRAV; field 7 1 uniform"),
+        new("SHELL OBJECT LOADS", "AREALOAD", "TEMP", "ShellTemperatureLoad", "LoadPattern, T", "LC pattern, T"),
+        new("SHELL OBJECT LOADS", "AREALOAD", "UNIFF", "ShellUniformLoad", "LoadPattern, Dir, Load", "Dir 6 GRAV"),
+        new("SHELL OBJECT LOADS", "AREALOAD", "NONUNIF", "ShellNonUniformLoad", "LoadPattern, A, B, C, D, Dir, Restriction", "Restriction 0 All"),
+        new("GROUPS", "GROUP", "POINT LINE AREA", "Group", "the three lists after NPoints, NLines, NAreas", "1-based places in the joints, frames and shells"),
+    ];
+
+    /// <summary>Items of the program's text file this version does not read from the .edb yet, with why.</summary>
+    public static readonly IReadOnlyList<string> Unread =
+    [
+        "LINEASSIGN LENGTHOFFI/J in Frame format 17 (23.x): no file of that format has a user offset, so the place of OffsetJ is not proven",
+        "AREAASSIGN ADDRESTRAINT on floors and TRANSFORMSTIFFNESSFOROFFSETS: only one value of each seen in a way that ties it to no field",
+        "line, area and point loads in directions other than those seen (local 1 2 3 and gravity)",
+    ];
+
+    sealed partial class Writer
+    {
+        readonly Value? s3, s4;
+        List<Value> pointNames = [], joints = [], frames = [], shells4 = [];
+        List<List<Value>> lineBays = [], areaBays = [];
+        List<string> piers = [];
+
+        static readonly string[] LineKinds = ["COLUMN", "BEAM", "BRACE"];
+        static readonly string[] AreaKinds = ["PANEL", "FLOOR", "AREA"];
+
+        void Objects()
+        {
+            piers = s8.Items!.Where(v => v.Kind == Kind.List && v.Items is not null).SelectMany(v => v.Items!).Where(v => v.Class == "WallPier").Select(p => p.Field("Name")!.Text).ToList();
+            if (s3?.Items is null || s4?.Items is null) return;
+            pointNames = Records(s3, 0);
+            lineBays = [Records(s3, 1), Records(s3, 2), Records(s3, 3)];
+            var n = s3.Items.Count;
+            areaBays = [Records(s3, n - 3), Records(s3, n - 2), Records(s3, n - 1)];
+            joints = Records(s4, 0);
+            frames = Records(s4, 1);
+            shells4 = Records(s4, 2);
+        }
+
+        string PointName(long oneBased) => oneBased >= 1 && oneBased <= pointNames.Count ? pointNames[(int)oneBased - 1].Field("Name")!.Text : "#" + oneBased;
+        string Story(long oneBased) => Name(stories, oneBased);
+
+        void PointCoordinates()
+        {
+            Heading("POINT COORDINATES");
+            foreach (var p in pointNames)
+            {
+                if (I(p, 11) != 0) continue;
+                var dz = p.Field("DZ")!.Double;
+                Line(["POINT", Q(p.Field("Name")!.Text), N(p.Field("X")!.Double), N(p.Field("Y")!.Double), .. dz != 0 ? [N(dz)] : Array.Empty<string>()]);
+            }
+        }
+
+        void LineConnectivities()
+        {
+            Heading("LINE CONNECTIVITIES");
+            for (var k = 0; k < lineBays.Count; k++)
+                foreach (var b in lineBays[k])
+                    Line("LINE", Q(b.Field("Name")!.Text), LineKinds[k], Q(PointName(b.Field("PointI")!.Number)), Q(PointName(b.Field("PointJ")!.Number)), Whole(b.Field("JStoryDelta")!.Number));
+        }
+
+        void AreaConnectivities()
+        {
+            Heading("AREA CONNECTIVITIES");
+            for (var k = 0; k < areaBays.Count; k++)
+                foreach (var b in areaBays[k])
+                {
+                    var points = List(b, 5);
+                    var deltas = List(b, 6);
+                    Line(["AREA", Q(b.Field("Name")!.Text), AreaKinds[k], Whole(points.Count), .. points.Select(p => Q(PointName(p.Number))), .. deltas.Select(d => Whole(d.Number))]);
+                }
+        }
+
+        /// <summary>A joint's point and story names.</summary>
+        (string Point, string Story) Where(Value joint) => (PointName(joint.Field("Number")!.Number), Story(joint.Field("Story")!.Number));
+
+        string LineName(Value frame)
+        {
+            var list = (int)frame.Field("Kind2")!.Number - 1;
+            var bay = frame.Field("LineBay")!.Number;
+            return list >= 0 && list < lineBays.Count && bay >= 1 && bay <= lineBays[list].Count ? lineBays[list][(int)bay - 1].Field("Name")!.Text : "#" + bay;
+        }
+
+        static readonly Dictionary<long, int> AreaListOf = new() { [1] = 0, [2] = 1, [4] = 2 };
+
+        string AreaName(Value shell)
+        {
+            var list = AreaListOf.GetValueOrDefault(shell.Field("BayList")!.Number, -1);
+            var bay = shell.Field("AreaBay")!.Number;
+            return list >= 0 && bay >= 1 && bay <= areaBays[list].Count ? areaBays[list][(int)bay - 1].Field("Name")!.Text : "#" + bay;
+        }
+
+        /// <summary>The groups (not the program's own "All"), their design flags and the objects they hold.</summary>
+        void Groups()
+        {
+            Heading("GROUPS");
+            foreach (var g in AllRecords(s7).Where(r => r.Class == "Group" && I(r, 1) == 0))
+            {
+                var name = Q(g.Field("Name")!.Text);
+                Line("GROUP", name);
+                if (g.Field("SteelDesign")!.Number != 0) Line("GROUP", name, "STEELDESIGN");
+                if (g.Field("ConcreteDesign")!.Number != 0) Line("GROUP", name, "CONCRETEDESIGN");
+                if (joints.Count == 0) continue;
+                var at = g.Items!.IndexOf(g.Field("NPoints")!);
+                foreach (var j in List(g, at + 1))
+                    if (j.Number >= 1 && j.Number <= joints.Count) { var (p, s) = Where(joints[(int)j.Number - 1]); Line("GROUP", name, "POINT", Q(p), Q(s)); }
+                at = g.Items.IndexOf(g.Field("NLines")!);
+                foreach (var f in List(g, at + 1))
+                    if (f.Number >= 1 && f.Number <= frames.Count) { var fr = frames[(int)f.Number - 1]; Line("GROUP", name, "LINE", Q(LineName(fr)), Q(Story(fr.Field("Story")!.Number))); }
+                at = g.Items.IndexOf(g.Field("NAreas")!);
+                foreach (var a in List(g, at + 1))
+                    if (a.Number >= 1 && a.Number <= shells4.Count) { var sh = shells4[(int)a.Number - 1]; Line("GROUP", name, "AREA", Q(AreaName(sh)), Q(Story(sh.Field("Story")!.Number))); }
+            }
+        }
+
+        static readonly string[] Restraints = ["UX", "UY", "UZ", "RX", "RY", "RZ"];
+
+        void PointAssigns()
+        {
+            Heading("POINT ASSIGNS");
+            foreach (var j in joints)
+            {
+                var restraint = j.Items![35];
+                var flags = restraint.Class is null ? [] : List(restraint, 2);
+                var fixedDofs = Restraints.Where((_, i) => i < flags.Count && flags[i].Number != 0).ToList();
+                var inMesh = I(j, 48) != 0;
+                if (!inMesh && fixedDofs.Count == 0) continue;
+                var (p, s) = Where(j);
+                var words = new List<string> { "POINTASSIGN", Q(p), Q(s) };
+                if (fixedDofs.Count > 0) words.AddRange(["RESTRAINT", Q(string.Join(" ", fixedDofs))]);
+                if (inMesh) words.AddRange(["INCLUDEINANALYSISMESH", Q("Yes")]);
+                if (I(j, 15) != 0) words.AddRange(["USERJOINT", Q("Yes")]);
+                Line([.. words]);
+            }
+        }
+
+        static readonly string[] Forces = ["FX", "FY", "FZ", "MX", "MY", "MZ"];
+
+        void PointLoads()
+        {
+            Heading("POINT OBJECT LOADS");
+            foreach (var j in joints)
+                foreach (var load in Records(j, 36).Where(l => l.Class == "JointForceLoad" && I(l, 5) == 0))
+                {
+                    var (p, s) = Where(j);
+                    var values = List(load, 4);
+                    var words = new List<string> { "POINTLOAD", Q(p), Q(s), "TYPE", Q("FORCE"), "LC", Q(Name(patterns, I(load, 2))) };
+                    for (var i = 0; i < Forces.Length && i < values.Count; i++)
+                        if (values[i].Double != 0) words.AddRange([Forces[i], N(values[i].Double)]);
+                    Line([.. words]);
+                }
+        }
+
+        static readonly string[] FrameModifierWords = ["PROPMODA", "PROPMODA2", "PROPMODA3", "PROPMODT", "PROPMODI22", "PROPMODI33", "PROPMODM", "PROPMODW"];
+
+        void LineAssigns()
+        {
+            Heading("LINE ASSIGNS");
+            foreach (var f in frames)
+            {
+                var words = new List<string> { "LINEASSIGN", Q(LineName(f)), Q(Story(f.Field("Story")!.Number)) };
+                var section = f.Field("Section")!.Number;
+                if (section > 0)
+                {
+                    words.AddRange(["SECTION", Q(Name(frameSections, section))]);
+                    if (Child(f, "FrameModifier") is { } modifier)
+                    {
+                        var mods = List(modifier, 10);
+                        for (var i = 0; i < mods.Count && i < FrameModifierWords.Length; i++)
+                            if (mods[i].Double != 1) words.AddRange([FrameModifierWords[i], N(mods[i].Double)]);
+                    }
+                    var auto = f.Field("AutoOffset")!;
+                    var at = f.Items!.IndexOf(auto);
+                    if (auto.Number == 0 && f.Format <= 16)
+                    {
+                        var length = f.Field("Length")!.Double;
+                        var ratioI = BitConverter.ToDouble(Bytes([.. f.Items.GetRange(at + 1, 8)]));
+                        words.AddRange(["LENGTHOFFI", N(ratioI * length), "LENGTHOFFJ", N(f.Field("OffsetJ")!.Double * length)]);
+                    }
+                    var angle = f.Field("Angle")!.Double;
+                    if (angle != 0) words.AddRange(["ANG", N(angle)]);
+                    var cardinal = f.Field("CardinalPoint")!.Number;
+                    if (cardinal != 10) words.AddRange(["CARDINALPT", Whole(cardinal)]);
+                    if (f.Field("StationBySpacing")!.Number != 0) words.AddRange(["MAXSTASPC", N(f.Field("MaxStaSpacing")!.Double)]);
+                    else words.AddRange(["MINNUMSTA", Whole(f.Field("MinNumSta")!.Number)]);
+                    if (Child(f, "S_FrameAutoMesh") is { } mesh && I(mesh, 0) != 0) words.AddRange(["AUTOMESH", Q("YES"), "MESHATINTERSECTIONS", Q("YES")]);
+                }
+                Line([.. words]);
+                if (Child(f, "FrameOffset") is not null) Line("LINEASSIGN", Q(LineName(f)), Q(Story(f.Field("Story")!.Number)), "OFFSETSYS", "LOCAL");
+            }
+        }
+
+        void AreaAssigns()
+        {
+            Heading("AREA ASSIGNS");
+            foreach (var s in shells4)
+            {
+                var words = new List<string> { "AREAASSIGN", Q(AreaName(s)), Q(Story(s.Field("Story")!.Number)) };
+                if (s.Field("Opening")!.Number != 0) { Line([.. words, "OPENING", Q("Yes")]); continue; }
+                words.AddRange(["SECTION", Q(Name(shells, s.Field("Section")!.Number))]);
+                if (s.Field("Pier")!.Number is var pier && pier > 0) words.AddRange(["PIER", Q(Name(piers, pier))]);
+                if (s.Field("Diaphragm")!.Number is var d && d > 0) words.AddRange(["DIAPH", Q(Name(diaphragms, d))]);
+                var angle = s.Field("Angle")!.Double;
+                if (angle != 0) words.AddRange(["ANG", N(angle)]);
+                var wall = s.Field("BayList")!.Number == 1;
+                if (s.Field("WallMesh")!.Number == -2) words.AddRange(["OBJMESHTYPE", Q("AUTOMESH")]);
+                else if (wall || I(s, 40) == 0) words.AddRange(["OBJMESHTYPE", Q("DEFAULT")]);
+                words.AddRange(["ADDRESTRAINT", Q(wall ? "Yes" : "No"), "CARDINALPOINT", Q(s.Field("InsertionTop")!.Number != 0 ? "TOP" : "MIDDLE"), "TRANSFORMSTIFFNESSFOROFFSETS", Q("No")]);
+                Line([.. words]);
+            }
+        }
+
+        static string? Direction(long dir) => dir switch { 1 => "1", 2 => "2", 3 => "3", 6 => "GRAV", _ => null };
+
+        void FrameLoads()
+        {
+            Heading("FRAME OBJECT LOADS");
+            foreach (var f in frames)
+            {
+                var (line, story) = (Q(LineName(f)), Q(Story(f.Field("Story")!.Number)));
+                foreach (var l in Children(f, "TemperatureLoad"))
+                    Line("LINELOAD", line, story, "TYPE", Q("TEMP"), "LC", Q(Name(patterns, l.Field("LoadPattern")!.Number)), "T", N(l.Field("T")!.Double));
+                foreach (var l in Children(f, "FrameDistributedLoad"))
+                {
+                    var dir = Direction(l.Field("Dir")!.Number);
+                    if (dir is null) continue;
+                    var moment = l.Field("ForceOrMoment")!.Number == 2;
+                    var lc = Q(Name(patterns, l.Field("LoadPattern")!.Number));
+                    if (I(l, 7) != 0)
+                        Line("LINELOAD", line, story, "TYPE", Q(moment ? "UNIFM" : "UNIFF"), "DIR", Q(dir), "LC", lc, moment ? "MVAL" : "FVAL", N(l.Field("FStart")!.Double));
+                    else
+                        Line("LINELOAD", line, story, "TYPE", Q(moment ? "TRAPM" : "TRAPF"), "DIR", Q(dir), "LC", lc, moment ? "MSTART" : "FSTART", N(l.Field("FStart")!.Double),
+                            moment ? "MEND" : "FEND", N(l.Field("FEnd")!.Double), "RDSTART", N(l.Field("RDStart")!.Double), "RDEND", N(l.Field("RDEnd")!.Double));
+                }
+            }
+        }
+
+        void ShellLoads()
+        {
+            Heading("SHELL OBJECT LOADS");
+            foreach (var s in shells4)
+            {
+                var (area, story) = (Q(AreaName(s)), Q(Story(s.Field("Story")!.Number)));
+                foreach (var l in Children(s, "ShellTemperatureLoad"))
+                    Line("AREALOAD", area, story, "TYPE", Q("TEMP"), "LC", Q(Name(patterns, l.Field("LoadPattern")!.Number)), "T", N(l.Field("T")!.Double));
+                foreach (var l in Children(s, "ShellUniformLoad"))
+                    if (Direction(l.Field("Dir")!.Number) is { } dir)
+                        Line("AREALOAD", area, story, "TYPE", Q("UNIFF"), "DIR", Q(dir), "LC", Q(Name(patterns, l.Field("LoadPattern")!.Number)), "FVAL", N(l.Field("Load")!.Double));
+                foreach (var l in Children(s, "ShellNonUniformLoad"))
+                    if (Direction(l.Field("Dir")!.Number) is { } dir)
+                        Line("AREALOAD", area, story, "TYPE", Q("NONUNIF"), "DIR", Q(dir), "LC", Q(Name(patterns, l.Field("LoadPattern")!.Number)),
+                            "A", N(l.Field("A")!.Double), "B", N(l.Field("B")!.Double), "C", N(l.Field("C")!.Double), "D", N(l.Field("D")!.Double),
+                            "RESTRICTION", Q(l.Field("Restriction")!.Number == 0 ? "All" : "Restriction" + l.Field("Restriction")!.Number));
+            }
+        }
+
+        /// <summary>The first record of a class among an object's fields (not inside lists).</summary>
+        static Value? Child(Value v, string cls) => v.Items!.FirstOrDefault(x => x.Class == cls);
+
+        /// <summary>The records of a class in an object's top-level lists.</summary>
+        static IEnumerable<Value> Children(Value v, string cls) =>
+            v.Items!.Where(x => x.Kind is Kind.List && x.Items is not null).SelectMany(x => x.Items!).Where(x => x.Class == cls);
+
+        static string Whole(long n) => n.ToString(CultureInfo.InvariantCulture);
+    }
+}
