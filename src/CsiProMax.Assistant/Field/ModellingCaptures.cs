@@ -398,8 +398,12 @@ internal static class ModellingCaptures
         })!;
 
     /// <summary>The rows put into the table and applied; on a refusal the editing is cancelled and the rows before are put back.</summary>
-    internal static (bool Ok, string Said) Apply(ReferenceData.Gather g, string key, string[] fields, List<string[]> rows, List<string[]> before) =>
-        ((bool, string))g.Link.Raw("apply " + key, m =>
+    internal static (bool Ok, string Said) Apply(ReferenceData.Gather g, string key, string[] fields, List<string[]> rows, List<string[]> before)
+    {
+        // SAP2000 loses its patterns on its import of this table (0.4.22 and 0.4.34 field tests): never written here.
+        if (g.Program.Key == CsiProgram.Sap2000.Key && string.Equals(key, "Load Pattern Definitions", StringComparison.OrdinalIgnoreCase))
+            return (false, "not written: SAP2000 empties its load patterns on an import of this table");
+        return ((bool, string))g.Link.Raw("apply " + key, m =>
         {
             int version = 0;
             var f = fields.ToArray();
@@ -420,6 +424,7 @@ internal static class ModellingCaptures
             }
             return (ok, $"applied {applied}, {fatal} fatal, {errors} errors, {warnings} warnings; log: {EditableTables.LogCut(log)}");
         })!;
+    }
 
     private static string TableCsv(ReferenceData.Gather g, string key)
     {

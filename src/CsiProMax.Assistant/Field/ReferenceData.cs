@@ -94,7 +94,7 @@ public static class ReferenceData
         // Last: it replaces the scratch model in the scratch window with a new blank one (never saved).
         // ETABS 23.2 opened its own "New Model Quick Templates" form on this and waited for a person, so the whole test
         // waited (0.4.68 and 0.4.73 full tests): it is given 2 minutes, and nothing after it needs the window.
-        new("the program's defaults, from a new blank model", null, BlankDefaults, TimeSpan.FromMinutes(2), Modelling: true),
+        new("the program's defaults, from a new blank model", null, BlankDefaults, TimeSpan.FromMinutes(2)) { Modelling = true },
     ];
 
     /// <summary>Longest one item may take before it is left unanswered (Item.Limit when it has its own).</summary>
