@@ -69,7 +69,7 @@ public sealed class SdbEdits
         JRestraint = 17, JFlags = 20, JFlags2 = 21, JX4 = 29, JY4 = 30, JZ4 = 31, JNumber = 34, JTypes = 35, JObjects = 36;
     // Frame (S_LINEOBJECTS@4) fields by place.
     const int FName = 0, FJointI = 6, FJointJ = 7, FSection = 8, FStations = 13, FUseMaxSpacing = 14, FMaxSpacing = 15, FMinStations = 16, FLength = 18,
-        FLength2 = 19, FMeshed = 12, FAnalysed = 26, FFlags = 32, FFlags2 = 33, FAxes = 37, FAxes2 = 38, FOrientation = 51, FMesh = 53, FMesh2 = 55, FMesh3 = 56, FRef = 22;
+        FLength2 = 19, FMeshed = 12, FAnalysed = 26, FFlags = 32, FFlags2 = 33, FAxes = 37, FAxes2 = 38, FOrientation = 51, FMesh = 53, FMesh2 = 55, FMesh3 = 56, FRef = 22, FOverwrite = 52;
     const int Vertical = 1, Level = 2;
     // Area (S_AREAOBJECTS@8) fields by place.
     const int AName = 0, ANumJoints = 4, AJoints = 5, ASection = 7, ACentre = 9, APerimeter = 10, AArea = 11, AFlags = 15, AFlags2 = 16, AAnalysed = 27;
@@ -235,6 +235,11 @@ public sealed class SdbEdits
         f[FMesh].Number = 0;
         f[FMesh2].Number = 0;
         f[FMesh3].Number = 0;
+        // A model with concrete design overwrites keeps one per frame; SAP2000 adds none for a new frame and marks it with
+        // a 1 in field 52 (the real pile model, B01), where a frame with its overwrite, or any frame of a model with none,
+        // has 2. A 2 there sends SAP2000 to an overwrite that is not there ("an indexing error in the Concrete Design
+        // Overwrites was detected and corrected", on opening the Engine's pile file, 2026-12-04).
+        if (Nested(root, "ConcreteOverwrites") is { Items: not null }) f[FOverwrite].Number = 1;
         NewObject(frame, FFlags, FFlags2);
         SetDouble(f[FLength], length);
         SetDouble(f[FLength2], length);
@@ -713,6 +718,17 @@ public sealed class SdbEdits
             if (item.Kind == Kind.Text && item.Name == "Guid" && Guid.TryParse(item.Text, out _)) SetText(item, Guid.NewGuid().ToString("D"));
             else NewGuids(item);
         }
+    }
+
+    /// <summary>The first value of this name under a value's own fields, groups and blocks (not inside lists or records).</summary>
+    static Value? Nested(Value v, string name)
+    {
+        foreach (var item in v.Items ?? [])
+        {
+            if (item.Name == name) return item;
+            if (item.Kind is Kind.Group or Kind.Present && Nested(item, name) is { } inner) return inner;
+        }
+        return null;
     }
 
     static void ZeroRaw(Value v)
