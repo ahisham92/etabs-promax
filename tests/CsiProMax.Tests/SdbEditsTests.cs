@@ -659,6 +659,16 @@ static class SdbEditsTests
                 Same("x021", (e, _) => e.DeleteFrameSection("BM300x600"), folder: writer);
                 Same("x027", (e, _) => e.DeleteLoadCase("MODAL"), folder: writer);
                 Same("x031", (e, _) => e.DeleteCombination("COMB1"), folder: writer);
+                Same("x045", (e, _) => e.SetFrameReleases("31", [false, false, false, false, false, true], [false, false, false, false, false, true]), folder: writer);
+                Same("x049", (e, _) => e.SetFrameEndOffsets("31", 0.2, 0.2, 0.5), folder: writer);
+                Same("x047", (e, _) => e.SetFrameLocalAngle("31", 30), folder: writer);
+                Same("x051", (e, _) => e.SetAreaLocalAngle("1", 45), folder: writer);
+                Same("x026", (e, _) => e.AddModalCase("MODAL2", "MODAL", 20, 1), folder: writer);
+                Same("x032", (e, _) => e.AddMassSource("MSSRC2", true, true, [("DEAD", 1), ("LIVE", 0.25)], true), folder: writer);
+                if (!string.IsNullOrEmpty(edits2) && File.Exists(Path.Combine(edits2, "B00-pile-26.sdb")))
+                    Same("x056", (e, _) => e.AddAreaLoad("1", "LIVE", 3), ProgramModel.Open(Path.Combine(edits2, "B00-pile-26.sdb")), folder: writer);
+                if (!string.IsNullOrEmpty(edits) && File.Exists(Path.Combine(edits, "08-load-pattern.sdb")))
+                    Same("x058", (e, _) => e.AddFrameLoad("31", "LIVE", 5, 5), ProgramModel.Open(Path.Combine(edits, "08-load-pattern.sdb")), folder: writer);
                 Same("x028", (e, _) => e.AddCombination("COMB2", false, [("DEAD", false, 1.2), ("LIVE", false, 1.6)]), folder: writer);
                 Same("x029", (e, _) => e.AddCombination("ENV1", true, [("DEAD", false, 1), ("COMB1", true, 1)]), folder: writer);
                 // SAP2000 gives a new section a colour of its own; the test takes it from the save.

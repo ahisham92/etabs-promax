@@ -69,10 +69,10 @@ public sealed class SdbEdits
         JRestraint = 17, JFlags = 20, JFlags2 = 21, JX4 = 29, JY4 = 30, JZ4 = 31, JNumber = 34, JTypes = 35, JObjects = 36;
     // Frame (S_LINEOBJECTS@4) fields by place.
     const int FName = 0, FJointI = 6, FJointJ = 7, FSection = 8, FStations = 13, FUseMaxSpacing = 14, FMaxSpacing = 15, FMinStations = 16, FLength = 18,
-        FLength2 = 19, FMeshed = 12, FAnalysed = 26, FFlags = 32, FFlags2 = 33, FAxes = 37, FAxes2 = 38, FOrientation = 51, FMesh = 53, FMesh2 = 55, FMesh3 = 56, FRef = 22, FOverwrite = 52;
+        FLength2 = 19, FMeshed = 12, FAnalysed = 26, FFlags = 32, FFlags2 = 33, FAxes = 37, FAxes2 = 38, FOrientation = 51, FMesh = 53, FMesh2 = 55, FMesh3 = 56, FRef = 22, FOverwrite = 52, FOptions = 17, FReleases = 29, FAngle = 34;
     const int Vertical = 1, Level = 2;
     // Area (S_AREAOBJECTS@8) fields by place.
-    const int AName = 0, ANumJoints = 4, AJoints = 5, ASection = 7, ACentre = 9, APerimeter = 10, AArea = 11, AFlags = 15, AFlags2 = 16, AAnalysed = 27;
+    const int AName = 0, ANumJoints = 4, AJoints = 5, ASection = 7, ACentre = 9, APerimeter = 10, AArea = 11, AFlags = 15, AFlags2 = 16, AAnalysed = 27, AAngle = 17, AAxes = 20, AAxes2 = 21;
     // A joint's connected object kinds.
     const int FrameObject = 2, AreaObject = 3;
     // A load case's hysteretic damping record: its "has results" byte, run state byte, the run block, its own place.
@@ -394,6 +394,90 @@ public sealed class SdbEdits
         Recount("RebarSizes");
     }
 
+    // ---------------------------------------------------------------- frame and area assignments
+
+    /// <summary>Releases a frame's end actions at both ends, as FrameObj.SetReleases does with no springs (sap-writer x045:
+    /// M3 at both ends of frame 31): each of the six actions (P V2 V3 T M2 M3) keeps 3 when released at both ends and 0
+    /// when held. A release at one end only was not in the saves and is refused.</summary>
+    public void SetFrameReleases(string frame, bool[] iEnd, bool[] jEnd)
+    {
+        if (iEnd.Length != 6 || jEnd.Length != 6) throw new ArgumentException("Releases are six switches per end: P V2 V3 T M2 M3.");
+        if (!iEnd.SequenceEqual(jEnd)) throw Refused("a release at one end only; only the same release at both ends was in the saves");
+        Unlocked();
+        var f = Find(List("Frames"), FName, frame, "frame", "S_LINEOBJECTS", 4);
+        var codes = f.Items![FReleases].Items ?? throw NoTemplate("a frame's releases");
+        if (codes.Count != 6 || codes.Any(c => c.Number is not (0 or 3))) throw Refused($"frame {frame}'s releases, which hold codes not seen");
+        for (var i = 0; i < 6; i++) codes[i].Number = iEnd[i] ? 3 : 0;
+    }
+
+    /// <summary>Gives a frame end length offsets in metres and a rigid zone factor, as FrameObj.SetEndLengthOffset does
+    /// with no automatic offsets (x049: 0.2 and 0.2 on the 6 m frame 31, factor 0.5): the block of field 17 keeps them as
+    /// parts of the length from byte 3 and the factor from byte 19.</summary>
+    public void SetFrameEndOffsets(string frame, double lengthI, double lengthJ, double rigidFactor)
+    {
+        Unlocked();
+        var f = Find(List("Frames"), FName, frame, "frame", "S_LINEOBJECTS", 4);
+        var block = f.Items![FOptions];
+        if (block.Kind != Kind.Raw || block.Bytes.Length != 27 || block.Bytes[2] != 0) throw Refused($"frame {frame}'s end offsets, kept in a block not seen or set automatically");
+        var length = f.Items[FLength].Double;
+        if (lengthI < 0 || lengthJ < 0 || lengthI + lengthJ >= length) throw Refused($"end offsets of {N(lengthI)} and {N(lengthJ)} on a frame {N(length)} long");
+        var b = (byte[])block.Bytes.Clone();
+        BinaryPrimitives.WriteDoubleLittleEndian(b.AsSpan(3), lengthI / length);
+        BinaryPrimitives.WriteDoubleLittleEndian(b.AsSpan(11), lengthJ / length);
+        BinaryPrimitives.WriteDoubleLittleEndian(b.AsSpan(19), rigidFactor);
+        block.Bytes = b;
+    }
+
+    /// <summary>Turns a frame's local axes 2 and 3 about axis 1 by an angle in degrees, as FrameObj.SetLocalAxes does on a
+    /// frame not turned before (x047: 30 degrees on frame 31): the angle is kept in the first 8 bytes of field 34 and both axes
+    /// tables turn, axis 2 to cos a2 + sin a3 and axis 3 to cos a3 - sin a2.</summary>
+    public void SetFrameLocalAngle(string frame, double degrees)
+    {
+        Unlocked();
+        var f = Find(List("Frames"), FName, frame, "frame", "S_LINEOBJECTS", 4);
+        var block = f.Items![FAngle];
+        if (block.Kind != Kind.Raw || block.Bytes.Length != 9 || block.Bytes.Any(x => x != 0)) throw Refused($"frame {frame}'s local axes, which are turned already");
+        var b = (byte[])block.Bytes.Clone();
+        BinaryPrimitives.WriteDoubleLittleEndian(b.AsSpan(0), degrees);
+        block.Bytes = b;
+        double c = Math.Cos(degrees * Math.PI / 180), s = Math.Sin(degrees * Math.PI / 180);
+        foreach (var at in new[] { FAxes, FAxes2 })
+        {
+            var m = f.Items[at].Items ?? throw NoTemplate("a frame's local axes");
+            // Rows X, Y, Z; columns axis 1, 2, 3.
+            for (var row = 0; row < 3; row++)
+            {
+                double a2 = m[row * 3 + 1].Double, a3 = m[row * 3 + 2].Double;
+                SetDouble(m[row * 3 + 1], c * a2 + s * a3);
+                SetDouble(m[row * 3 + 2], c * a3 - s * a2);
+            }
+        }
+    }
+
+    /// <summary>Turns a level area's local axes 1 and 2 about Z by an angle in degrees, as AreaObj.SetLocalAxes does on an
+    /// area not turned before (x051: 45 degrees on area 1): the angle is kept in the first 8 bytes of field 17 and both axes tables
+    /// become cos -sin 0 / sin cos 0 / 0 0 1 by rows.</summary>
+    public void SetAreaLocalAngle(string area, double degrees)
+    {
+        Unlocked();
+        var areas = List("Areas");
+        var a = Find(areas, AName, area, "area", "S_AREAOBJECTS", 8);
+        if (!IsLevel(a, List("Points"))) throw Refused($"turning area {area}'s axes; only a level area was in the saves");
+        var block = a.Items![AAngle];
+        if (block.Kind != Kind.Raw || block.Bytes.Length != 9 || block.Bytes.Any(x => x != 0)) throw Refused($"area {area}'s local axes, which are turned already");
+        var b = (byte[])block.Bytes.Clone();
+        BinaryPrimitives.WriteDoubleLittleEndian(b.AsSpan(0), degrees);
+        block.Bytes = b;
+        double c = Math.Cos(degrees * Math.PI / 180), s = Math.Sin(degrees * Math.PI / 180);
+        foreach (var at in new[] { AAxes, AAxes2 })
+        {
+            var m = a.Items[at].Items ?? throw NoTemplate("an area's local axes");
+            if (m.Count != 9 || m[8].Double != 1) throw Refused($"area {area}'s local axes, which are not level");
+            double[] turned = [c, -s, 0, s, c, 0, 0, 0, 1];
+            for (var i = 0; i < 9; i++) SetDouble(m[i], turned[i]);
+        }
+    }
+
     // ---------------------------------------------------------------- concrete section rebar
 
     Value ConcreteData(string section)
@@ -482,6 +566,80 @@ public sealed class SdbEdits
         var place = List("ShellSections").FindIndex(x => x.Field("Name")?.Text == section);
         if (place < 0) throw new InvalidDataException($"The model has no area section {section}.");
         a.Items![ASection].Number = place + 1;
+    }
+
+    // ---------------------------------------------------------------- modal cases and mass sources
+
+    /// <summary>Adds an eigen modal case after the last case, a copy of a modal case of the model with its number of modes,
+    /// as LoadCases.ModalEigen.SetCase and SetNumberModes do (sap-writer x026: MODAL2 with 20 and 1 modes): no name of
+    /// a pattern beside it (Name2 empty, field 5 0), no run block, its own place.</summary>
+    public void AddModalCase(string name, string like, int maxModes, int minModes)
+    {
+        Unlocked();
+        var cases = List("LoadCases");
+        if (cases.Any(c => c.Field("Name")?.Text == name)) throw new InvalidDataException($"The model already has a load case {name}.");
+        var template = cases.FirstOrDefault(c => c.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no load case {like}.");
+        if (!Is(template, "ANALYSISCASEARRAY", 9) || template.Field("Type")!.Number != 3) throw Refused($"a modal case like {like}, which is not a modal case");
+        var control = template.Field("SolutionControl") is { Class: "SOLUTIONCONTROLARRAY", Format: 5, Items: [{ Kind: Kind.Raw } raw] } ? raw : throw NoTemplate("a modal case's solution control");
+        if (BinaryPrimitives.ReadInt32LittleEndian(control.Bytes.AsSpan(8)) != 1) throw Refused($"a modal case like {like}, which is not an eigen case");
+        if (minModes < 1 || maxModes < minModes) throw Refused($"{minModes} to {maxModes} modes");
+        var c = Fresh(template);
+        SetText(c.Field("Name")!, name);
+        SetText(c.Field("Name2")!, "");
+        c.Items![5].Number = 0;
+        var sc = c.Field("SolutionControl")!.Items![0];
+        var b = (byte[])sc.Bytes.Clone();
+        BinaryPrimitives.WriteInt32LittleEndian(b.AsSpan(0), maxModes);
+        BinaryPrimitives.WriteInt32LittleEndian(b.AsSpan(4), minModes);
+        sc.Bytes = b;
+        var bytes = CaseBytes(c);
+        Array.Clear(bytes, CaseHasResults, CaseRunEnd - CaseHasResults);
+        Array.Clear(bytes, CaseRunId, 4);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CasePlace), cases.Count);
+        cases.Add(c);
+        Recount("LoadCases");
+    }
+
+    /// <summary>Adds a mass source after the last one, as SourceMass.SetMassSource does (x032: MSSRC2 from elements,
+    /// added masses and DEAD 1 + LIVE 0.25, made the default). A new default takes the old one's place in every load case
+    /// that used it (field 7, the 1-based place).</summary>
+    public void AddMassSource(string name, bool elements, bool masses, IReadOnlyList<(string Pattern, double Factor)> loads, bool makeDefault)
+    {
+        Unlocked();
+        var sources = List("MassSources");
+        if (sources.Any(m => m.Field("Name")?.Text == name)) throw new InvalidDataException($"The model already has a mass source {name}.");
+        var template = sources.FirstOrDefault(m => Is(m, "S_MassSource", 1)) ?? throw NoTemplate("a mass source");
+        var patterns = List("LoadPatterns");
+        var m = Clone(template);
+        SetText(m.Field("Name")!, name);
+        m.Field("Elements")!.Number = elements ? 1 : 0;
+        m.Field("Masses")!.Number = masses ? 1 : 0;
+        m.Field("Loads")!.Number = loads.Count > 0 ? 1 : 0;
+        m.Field("NumLoads")!.Number = loads.Count;
+        var places = loads.Select(l =>
+        {
+            var p = patterns.FindIndex(x => x.Field("Name")?.Text == l.Pattern);
+            return p >= 0 ? (long)p + 1 : throw new InvalidDataException($"The model has no load pattern {l.Pattern}.");
+        }).ToList();
+        // The lists keep 4-byte places and 8-byte factors (x032); an empty list is none.
+        var pl = m.Field("LoadPatterns")!;
+        var sf = m.Field("ScaleFactors")!;
+        if (loads.Count == 0) { pl.Items = null; sf.Items = null; pl.Rows = pl.Columns = sf.Rows = sf.Columns = 0; }
+        else
+        {
+            pl.Items = places.Select(n => new Value { Kind = Kind.Int32, Number = n }).ToList();
+            sf.Items = loads.Select(l => { var v = new Value { Kind = Kind.Double }; SetDouble(v, l.Factor); return v; }).ToList();
+            Count(pl);
+            Count(sf);
+        }
+        var oldDefault = sources.FindIndex(x => x.Field("IsDefault")?.Number == 1) + 1;
+        m.Field("IsDefault")!.Number = makeDefault ? 1 : 0;
+        sources.Add(m);
+        Recount("MassSources");
+        if (!makeDefault) return;
+        if (oldDefault > 0) sources[oldDefault - 1].Field("IsDefault")!.Number = 0;
+        foreach (var c in List("LoadCases"))
+            if (c.Items?[7] is { } used && used.Number == oldDefault) used.Number = sources.Count;
     }
 
     // ---------------------------------------------------------------- combinations
