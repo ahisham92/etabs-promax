@@ -712,18 +712,18 @@ static class RunMonitorTests
             }
             finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
         });
-        yield return ("numeric results: shells are read five load cases a call and split by load case, exact to the program's double, names kept once (Ahmed 2026-12-02: 'without missing anything')", () =>
+        yield return ("numeric results: shells are read ten load cases a call and split by load case, exact to the program's double, names kept once (Ahmed 2026-12-02: 'without missing anything')", () =>
         {
             var folder = Path.Combine(Path.GetTempPath(), "cpm-numeric-batch-" + Guid.NewGuid().ToString("N")[..6]);
             try
             {
                 var model = new ETABSv1.NumFakeModel();
                 var link = new WrappedApi(new MemoryEtabs(), new CsiProMax.Assistant.Etabs.EtabsApi(model, typeof(ETABSv1.cNumSapModel)));
-                string[] cases = ["DEAD", "LIVE", "SDL", "WX", "WY", "EX", "SPEC"];
+                string[] cases = ["DEAD", "LIVE", "SDL", "WX", "WY", "EX", "SPEC", "EY", "W1", "W2", "W3", "W4", "W5"];
                 var w = new NumericResults.Writer(folder, "S", cases, _ => { });
                 Check(w.Probe(link, ["AreaForceShell"]).Contains("AreaForceShell"), "read by numbers");
                 w.Finish(link, []);
-                Check(model.Results.Sizes.SequenceEqual([1, 5, 1]), "the first load case alone, then five a call: " + string.Join(",", model.Results.Sizes));
+                Check(model.Results.Sizes.SequenceEqual([1, 10, 2]), "the first load case alone, then ten a call: " + string.Join(",", model.Results.Sizes));
                 for (var i = 0; i < cases.Length; i++)
                 {
                     var back = NumericResults.Load(folder, "AreaForceShell", i);
