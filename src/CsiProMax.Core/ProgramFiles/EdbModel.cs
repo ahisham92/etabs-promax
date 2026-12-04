@@ -506,7 +506,23 @@ public static partial class EdbModel
             Heading("POINT SPRING PROPERTIES");
             foreach (var p in all)
             {
-                var name = Q(p.Field("Name")!.Text);
+                var name = Q(Text(p.Field("Name")) ?? " ");
+                if (p.Field("Links") is null)
+                {
+                    // A spring given by its stiffness, not by links (format 5 with its first byte 0, edits2/28 and its
+                    // .$et, 2026-12-04): 21 numbers, the upper half of the 6 x 6 matrix column by column, so UX UY UZ
+                    // RX RY RZ are numbers 0, 2, 5, 9, 14 and 20. The program saves them through its units, so 100
+                    // comes back as 100.00000000000003; 15 digits is what it writes.
+                    var k = p.Items!.FirstOrDefault(v => v.Kind == Kind.Otherwise)?.Items?[0].Items ?? [];
+                    var words = new List<string> { "POINTSPRING", name, "NONLINEARSPECOPTION", Q("QUICK") };
+                    string[] dofs = ["UX", "UY", "UZ", "RX", "RY", "RZ"];
+                    for (var d = 0; d < 6; d++)
+                        if (d * (d + 3) / 2 is var at && at < k.Count && k[at].Double != 0)
+                            words.AddRange([dofs[d], N(double.Parse(k[at].Double.ToString("G15", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture))]);
+                    Line([.. words]);
+                    Line("POINTSPRING", name, "NONLINEAROPTION", Q("NONE"));
+                    continue;
+                }
                 Line("POINTSPRING", name, "NONLINEARSPECOPTION", Q("LINKS"), "UZ", "0");
                 foreach (var link in p.Field("Links")!.Items ?? [])
                     Line("POINTSPRING", name, "LINKPROP", Q(I(link, 0) > 0 && I(link, 0) <= links.Count ? links[(int)I(link, 0) - 1] : ""), "AXIALDIR", Q("+Z"), "ANGLE", N(D(link, 6)));
@@ -654,10 +670,12 @@ public static partial class EdbModel
                             Line("LOADCASE", name, "LOADPAT", Q(Name(patterns, l.Field("LoadName")!.Number)), "SF", N(D(l, 18)));
                         break;
                     case 6:
-                        // Eigen (00-base). MAXMODES and MINMODES are written as for Ritz; EIGENSHIFTFREQ and EIGENCUTOFF are
-                        // fields 4 and 5 of SolutionControl in some order, both 0 in every file seen, so the line is not
-                        // written until a file tells them apart (see Unread).
+                        // Eigen (00-base). SolutionControl holds MAXMODES (field 0), MINMODES (1), EIGENTOL (3), EIGENCUTOFF (4)
+                        // and EIGENSHIFTFREQ (5): capture b7 sets them to 15, 2, 1E-08, 0.3 and 0.7 (table-reading thread
+                        // 2026-12-04, ETABS 23.2).
                         Line("LOADCASE", name, "TYPE", Q("Modal - Eigen"), "INITCOND", init);
+                        if (c.Items!.FirstOrDefault(v => v.Class == "SolutionControl") is { } eigen)
+                            Line("LOADCASE", name, "MAXMODES", N(I(eigen, 0)), "MINMODES", N(I(eigen, 1)), "EIGENSHIFTFREQ", N(D(eigen, 5)), "EIGENCUTOFF", N(D(eigen, 4)), "EIGENTOL", N(D(eigen, 3)));
                         break;
                     case 7:
                         Line("LOADCASE", name, "TYPE", Q(I(c, 6) == 1 ? "Modal - Ritz" : "Modal - Eigen"), "INITCOND", init);
