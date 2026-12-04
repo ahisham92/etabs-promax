@@ -325,10 +325,10 @@ static class ProgramFileTests
             RecordReader.Write(new RecordReader(data, layouts).ReadSection(1, 0, data.Length), written);
             Check(written.ToArray().AsSpan().SequenceEqual(data), "written back byte for byte");
         });
-        yield return ("a SAFE file is read by the layouts of the platform it shares with the newer ETABS until a SAFE file is checked", () =>
+        yield return ("a SAFE file is read by the layouts of the platform it shares with the newer ETABS, with SAFE's own records over them", () =>
         {
             var safe = RecordLayouts.Shipped("SAFE");
-            Check(safe.Count == RecordLayouts.Shipped("ETABS").Count && safe.OfSection(4) is not null, "SAFE has the shared layouts");
+            Check(safe.Count > RecordLayouts.Shipped("ETABS").Count && safe.OfSection(4) is not null, "SAFE has the shared layouts and its own"); // ETABS itself
         });
     }
 }
