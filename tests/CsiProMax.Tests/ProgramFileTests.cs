@@ -102,5 +102,150 @@ static class ProgramFileTests
             Check(kinds.Any(k => k is { Class: "Shell", Format: 30 }) && kinds.Any(k => k.Class == "CSI.CSICommon.cUnits"), "Shell 30 and a .NET class name");
             Check(!kinds.Any(k => k.Class.StartsWith("ETABS")), "the header texts are not records");
         });
+        yield return ("record layouts: a section is read by its layout to the end and written back byte for byte", () =>
+        {
+            var layouts = RecordLayouts.Parse("""
+                Section@1: L(o) i M(i) b   # stories, a count, a table, one byte
+                Story@3: s:Name d:Height L(d) Z(i i) x3 (b b)*2
+                """);
+            var story = (byte[] name, double height, bool extra) =>
+            {
+                var r = new MemoryStream();
+                r.WriteByte((byte)name.Length); r.Write(name); r.Write(BitConverter.GetBytes(height));
+                r.WriteByte(1); r.Write(BitConverter.GetBytes(2)); r.Write(BitConverter.GetBytes(1.5)); r.Write(BitConverter.GetBytes(-0.0));
+                if (extra) { r.WriteByte(1); r.Write(BitConverter.GetBytes(7)); r.Write(BitConverter.GetBytes(8)); } else r.WriteByte(0);
+                r.Write([9, 9, 9, 1, 0, 0, 1]);
+                return Record("Story", 3, r.ToArray());
+            };
+            var body = new MemoryStream();
+            body.WriteByte(1); body.Write(BitConverter.GetBytes(2));
+            body.Write(story(Encoding.UTF8.GetBytes("ROOF"), 3.5, true)); body.Write(story(Encoding.UTF8.GetBytes("Base é"), 0, false));
+            body.Write(BitConverter.GetBytes(5));
+            body.WriteByte(1); body.Write(BitConverter.GetBytes(2)); body.Write(BitConverter.GetBytes(2)); foreach (var n in new[] { 1, 2, 3, 4 }) body.Write(BitConverter.GetBytes(n));
+            body.WriteByte(0);
+            var data = body.ToArray();
+            var section = new RecordReader(data, layouts).ReadSection(1, 0, data.Length);
+            var stories = section.Items![0].Items!;
+            Check(stories.Count == 2 && stories[0].Class == "Story" && stories[0].Field("Name")!.Text == "ROOF" && stories[0].Field("Height")!.Double == 3.5, "first story read by name");
+            Check(stories[1].Field("Name")!.Text == "Base é" && stories[1].Items![3].Items is null, "a text in UTF-8 and a missing Z(...)");
+            Check(section.Items[2] is { Rows: 2, Columns: 2 } && section.Items[2].Items![3].Number == 4, "a 2 x 2 table");
+            var written = new MemoryStream();
+            RecordReader.Write(section, written);
+            Check(written.ToArray().AsSpan().SequenceEqual(data), "written back byte for byte (a -0 kept)");
+            stories[0].Field("Height")!.Bytes = BitConverter.GetBytes(4.0);
+            written.SetLength(0); RecordReader.Write(section, written);
+            Check(new RecordReader(written.ToArray(), layouts).ReadSection(1, 0, (int)written.Length).Items![0].Items![0].Field("Height")!.Double == 4.0, "a changed value is written and read again");
+        });
+        yield return ("a model file opened for change: a list item removed, the section table moved, the other sections kept as read", () =>
+        {
+            var layouts = RecordLayouts.Parse("""
+                Section@1: L(o)
+                Section@2: i b
+                Story@3: s:Name d:Height
+                """);
+            byte[] story(string name, double h) { var r = new MemoryStream(); r.WriteByte((byte)name.Length); r.Write(Encoding.ASCII.GetBytes(name)); r.Write(BitConverter.GetBytes(h)); return Record("Story", 3, r.ToArray()); }
+            var s1 = new MemoryStream(); s1.WriteByte(1); s1.Write(BitConverter.GetBytes(2)); s1.Write(story("ROOF", 3.5)); s1.Write(story("L1", 3));
+            var s2 = new byte[] { 42, 0, 0, 0, 7 };
+            var data = Data("ETABS", "23.05", "23.2.0", s1.ToArray(), s2);
+            var file = ProgramFile.Read(File("ETABS", "23.05", "23.2.0", null, [51, 51 + s1.Length], data, os: 10));
+            var model = ProgramModel.Open(file, layouts);
+            Check(ProgramFile.Read(model.Write()).Data.AsSpan().SequenceEqual(data), "opened and written unchanged: the same model data");
+            var stories = model.Section(1).Items![0].Items!;
+            stories.RemoveAt(1);
+            stories[0].Field("Height")!.Bytes = BitConverter.GetBytes(4.0);
+            var back = ProgramFile.Read(model.Write());
+            Check(back.Sections![1] == 51 + s1.Length - story("L1", 3).Length, "section 2 starts where section 1 now ends");
+            Check(back.Section(0).Span[0] == 1 && BitConverter.ToInt32(back.Section(0).Span[1..]) == 1, "the list now holds one story (the file's own sections count from 0)");
+            Check(back.Section(1).Span.SequenceEqual(s2), "section 2 kept as read");
+            Check(ProgramModel.Open(back, layouts).Section(1).Items![0].Items![0].Field("Height")!.Double == 4.0, "the changed height reads back");
+            var bad = RecordLayouts.Parse("Section@1: L(o)\nSection@2: i\nStory@3: s:Name d:Height");
+            var refused = false;
+            try { ProgramModel.Open(file, bad); } catch (InvalidDataException ex) { refused = ex.Message.Contains("section 2"); }
+            Check(refused, "a file not fully known is refused for change, naming the section");
+        });
+        yield return ("record layouts: a record with no layout, or a layout that does not fit, stops the read; nothing is read in part", () =>
+        {
+            var layouts = RecordLayouts.Parse("Section@1: L(o)\nStory@3: i");
+            var unknown = new MemoryStream();
+            unknown.WriteByte(1); unknown.Write(BitConverter.GetBytes(1)); unknown.Write(Record("Story", 4, 0, 0, 0, 0));
+            var stopped = "";
+            try { new RecordReader(unknown.ToArray(), layouts).ReadSection(1, 0, (int)unknown.Length); } catch (InvalidDataException ex) { stopped = ex.Message; }
+            Check(stopped.StartsWith("Story format 4 is not known yet"), "an unknown format is named: " + stopped);
+            var tooLong = new MemoryStream();
+            tooLong.WriteByte(1); tooLong.Write(BitConverter.GetBytes(1)); tooLong.Write(Record("Story", 3, 0, 0, 0, 0, 99));
+            stopped = "";
+            try { new RecordReader(tooLong.ToArray(), layouts).ReadSection(1, 0, (int)tooLong.Length); } catch (InvalidDataException ex) { stopped = ex.Message; }
+            Check(stopped.Contains("its layout is not complete"), "bytes left over are refused: " + stopped);
+            var bad = 0;
+            foreach (var text in new[] { "Story: i", "Story@3: i L(i", "Story@3: w", "Story@3: *2", "Story@3: i\nStory@3: b" })
+                try { RecordLayouts.Parse(text); } catch (FormatException) { bad++; }
+            Check(bad == 5, $"{bad} of 5 bad layout lines refused");
+        });
+        yield return ("record layouts: a GUID-named record, a 3-D table, a section tail older files leave out, and named lists", () =>
+        {
+            var layouts = RecordLayouts.Parse("""
+                Section@2: g K(b) L(i):Counts T(i:Extra)
+                G_ab_cd@1: d:Value
+                """);
+            var body = new MemoryStream();
+            body.WriteByte(5); body.Write(Encoding.ASCII.GetBytes("ab-cd")); body.Write(BitConverter.GetBytes(1)); body.Write(BitConverter.GetBytes(2.5));
+            body.WriteByte(1); foreach (var n in new[] { 1, 2, 2 }) body.Write(BitConverter.GetBytes(n)); body.Write([1, 2, 3, 4]);
+            body.WriteByte(1); body.Write(BitConverter.GetBytes(1)); body.Write(BitConverter.GetBytes(9));
+            var older = body.ToArray();
+            body.Write(BitConverter.GetBytes(7));
+            var newer = body.ToArray();
+            foreach (var (data, extra) in new[] { (older, false), (newer, true) })
+            {
+                var section = new RecordReader(data, layouts).ReadSection(2, 0, data.Length);
+                Check(section.Items![0] is { Class: "ab-cd", Format: 1 } g && g.Field("Value")!.Double == 2.5, "the GUID-named record");
+                Check(section.Items[1] is { Rows: 1, Columns: 2, Depth: 2 } k && k.Items![3].Number == 4, "the 3-D table");
+                Check(section.Items[2].Name == "Counts" && section.Items[2].Items![0].Number == 9, "a named list");
+                Check((section.Items[3].Items is not null) == extra, "the tail is there only in the newer file");
+                var written = new MemoryStream();
+                RecordReader.Write(section, written);
+                Check(written.ToArray().AsSpan().SequenceEqual(data), "written back byte for byte");
+            }
+        });
+        yield return ("record layouts: a line for one file version wins there, and a section is checked one list item at a time", () =>
+        {
+            var layouts = RecordLayouts.Parse("""
+                Section@1: L(o) b
+                Section.19.04@1: L(o)
+                Story@3: i
+                Story.19.04@3: b
+                """);
+            Check(layouts.Of("Story", 3, 1904)![0].Kind == RecordLayouts.Kind.Byte && layouts.Of("Story", 3, 2305)![0].Kind == RecordLayouts.Kind.Int32, "the 19.04 line only in 19.04 files");
+            Check(layouts.Of("Story", 3)![0].Kind == RecordLayouts.Kind.Int32 && layouts.OfSection(1, 1904)!.Count == 1 && layouts.OfSection(1, 2001)!.Count == 2, "a section line for one version");
+            foreach (var (version, value, tail) in new[] { (2305, new byte[] { 7, 0, 0, 0 }, new byte[] { 5 }), (1904, new byte[] { 7 }, Array.Empty<byte>()) })
+            {
+                var data = new MemoryStream();
+                data.WriteByte(1); data.Write(BitConverter.GetBytes(2));
+                data.Write(Record("Story", 3, value)); data.Write(Record("Story", 3, value));
+                data.Write(tail);
+                var bytes = data.ToArray();
+                var reader = new RecordReader(bytes, layouts, version);
+                Check(reader.CheckSection(1, 0, bytes.Length), $"version {version}: checked item by item");
+                var whole = new MemoryStream();
+                RecordReader.Write(reader.ReadSection(1, 0, bytes.Length), whole);
+                Check(whole.ToArray().AsSpan().SequenceEqual(bytes), $"version {version}: read whole gives the same");
+            }
+        });
+        yield return ("the record layouts that ship for ETABS read: every section line and record line parses", () =>
+        {
+            var layouts = RecordLayouts.Shipped("ETABS");
+            Check(layouts.Count > 50, $"{layouts.Count} record layouts");
+            foreach (var n in Enumerable.Range(1, 11)) Check(layouts.OfSection(n) is not null, $"section {n} has a layout");
+            Check(layouts.Of("Story", 3) is not null && layouts.Of("GridLine", 3) is not null && layouts.Of("LoadPattern", 4) is not null, "stories, grid lines and load patterns known");
+        });
+        yield return ("the record layouts that ship for SAP2000 read: a file with no section table is one Section@1", () =>
+        {
+            var layouts = RecordLayouts.Shipped("SAP2000");
+            Check(layouts.Count > 50 && layouts.OfSection(1) is not null, $"{layouts.Count} record layouts and a section line");
+        });
+        yield return ("a SAFE file is read by the layouts of the platform it shares with the newer ETABS until a SAFE file is checked", () =>
+        {
+            var safe = RecordLayouts.Shipped("SAFE");
+            Check(safe.Count == RecordLayouts.Shipped("ETABS").Count && safe.OfSection(4) is not null, "SAFE has the shared layouts");
+        });
     }
 }
