@@ -12,7 +12,7 @@ CSI.CSICommon.cDisplayUnit@1: i s:Guid i:Kind O b i
 CSI.CSICommon.cUnits@1: i s:Guid i i i i i i d d
 CSI.CSICommon.cDisplayUnitSetCollection@1: i s:Name i i i s:Guid b i i i b i b
 ProjectInformation@6: s:Guid s s s s:Title1 s s s s s:Title2 s s s s i i*9 b L(o)
-RunArray@11: s L(i) i i i i b i b i i i i i i i i i i i i i d i i i i i i b i i i i i b b d i d d i i i i i i i b i b b
+RunArray@11: s L(i) i i i i b i b i i i i i i i i i i i i i d i i i i b b s b b s i b i i i i i d i d d i i i i i i i b i b b   # the two texts hold "~NothingString~" and the .xml a model first made in ETABS 2016 came from (Example01 saved by 23.2)
 S_AnalysisModelInfo@4: b s s i i i i i b i b i b b i b b
 S_MassSource@4: s:Name b b b b i:Count L(i) L(d) b b b b b d d s:Guid
 ProjectEnvironment@1: s s
@@ -25,7 +25,7 @@ PrinterInfo@1: s b i b b
 MiscOptions@6: b b b b b b i b b b b i i b i b b b i
 S_ADXF@2: s*34 L(M(s)) r
 LLRFPreferences@1: s:Guid i i d d d d L(d) b b b i i i L(o) i b b
-LLRFCurve@1: x6 d
+LLRFCurve@1: i L(d) L(d) d   # the two lists hold the curve of a model first made in ETABS 2016 (Example01 saved by 23.2)
 Diaphragm@1: s:Guid s:Name b:SemiRigid b
 Guide@2: s:Name s x72 i:Colour x20
 Tower@3: s:Guid s:Name b i:Colour b L(b) i i L(o) i L(o)
@@ -36,7 +36,7 @@ GridLine@3: s:Name i i i i i d i i i i:Colour d*8 b b
 GridPoint@1: s s i*6 d*5 b
 GridArea@1: s i*5 L(d) L(d) L(d) L(i) L(d) L(d) b
 Grid@1: x10 i L(o) i L(o) i L(o) i L(o)
-Standard@1: s:Guid b s:Kind i i s:Body i:Year d s:Grade x20
+Standard@1: s:Guid b s:Kind i i s:Body i:Year d s:Grade s*5 x15
 ContourColors@2: i i i d L(i) b q b b
 ProjectInformation@4: s:Guid s s s s:Title1 s s s s s:Title2 s s s s i*9 b b L(o)
 RunArray@10: s L(i) i i i i i b i i i i i i i i i i i i i d i i i i i i b i i i i i b b d i d d i i i i i i i b i b b
@@ -124,7 +124,7 @@ MaterialDamping@1: d:ModalRatio d:ViscousMass d:ViscousStiff d:HystereticMass d:
 MaterialHeatTransfer@1: d L(d) L(d) d L(d)
 Standards@1: i b b b d
 RebarProperty@1: s:Guid s:Name b d:Area d:Diameter
-FrameSection@19: s:Name s:ImportName s s:Guid s s:FileSection i:ShapeType o:Concrete i:Shape i s:LibraryFile s:Library d:T3 d:T2 d*19 d:Area d d:J d:I33 d:I22 d:I23 d:As2 d:As3 d:S33_1 d:S33_2 d:S22_1 d:S22_2 d:Z33 d:Z22 d:R33 d:R22 d d:IMajor d:IMinor d:PrincipalAngle d d d L(d):Modifiers i i i L(i):AutoSelectList b i i:Color b i b i d d*11 b b b i i L(o):Polygons i L(o):Rebars b b i i i b i b i g i o:CoreBraceBRB o:TimeDependent d d o:CompositeWall
+FrameSection@19: s:Name s:ImportName s s:Guid s s:FileSection i:ShapeType o:Concrete i:Shape i s:LibraryFile s:Library d:T3 d:T2 d*19 d:Area d d:J d:I33 d:I22 d:I23 d:As2 d:As3 d:S33_1 d:S33_2 d:S22_1 d:S22_2 d:Z33 d:Z22 d:R33 d:R22 d d:IMajor d:IMinor d:PrincipalAngle d d d L(d):Modifiers i i i L(i):AutoSelectList b i i:Color b i b i d s i s d*10 b b b b b i i L(o):Polygons i L(o):Rebars b b i i i L(d) b i g i o:CoreBraceBRB o:TimeDependent d d o:CompositeWall
 FrameSection@14: s:Name s:ImportName s s:Guid s s:FileSection i:ShapeType o:Concrete i:Shape i s:LibraryFile s:Library d:T3 d:T2 d:Tf d:Tw d*18 d:Area d d:J d:I33 d:I22 d:I23 d:As2 d:As3 d:S33_1 d:S33_2 d:S22_1 d:S22_2 d:Z33 d:Z22 d:R33 d:R22 d d:IMajor d:IMinor d:PrincipalAngle d d d L(d):Modifiers i i i L(i):AutoSelectList b i i:Color b i b i d d*11 b b b i L(o):Polygons i L(o):Rebars b b i i i b i g i o:CoreBraceBRB o:TimeDependent
 ConcreteProperties@6: b i i i d d d d d d i i d:Cover i:NumBars i i b i i i d:LongBarArea d d:ConfineBarArea d:ConfineSpacing i i d d b b o:Layer1 d b b o:Layer2 d d b b o:Layer3 i L(o):Layers
 S_RebarLayer@2: d d d d d
@@ -186,7 +186,7 @@ FrameSection@13: s:Name s:ImportName s s:Guid s s:FileSection i:ShapeType o:Conc
 ShellProperty@7: s:Name s:Guid b i:Type i b i i d:MembraneThickness d:BendingThickness d d i:Color d d L(d):Modifiers b i d d d d d d b b o:Deck d:SlabThickness d*6 i d d d b i d d b b b i o:TimeDependent b
 PointSpringProperty@4: s:Name s:Guid b i:Color b b L(o):Links
 PointSpringPropertyLink@1: i i d L(d) i i d d i d d d d i
-PointSpringProperty@5: s:Name s:Guid b i:Color b b b L(d):Stiffness i i d d i d d d d i i   # one spring with its 21-term stiffness inline, the rest as PointSpringPropertyLink (edits2/28, ETABS 23.2)
+PointSpringProperty@5: s:Name s:Guid b i:Color b b Z(N(o):Links) Y(L(d):Stiffness i i d d i d d d d i) i   # either links (A36 saved by 23.2) or one spring inline (edits2/28); the last number 1 inline, 2 links
 AreaSpringProperty@6: s:Name s:Guid b i:Color b i b d:U1 d:U2 d:U3 i i i d d d i i d d d d
 Section@5: L(o) L(o) b
 Constraint@1: s:Guid s:Name i:Type i:Axis L(b) d d d b b b b b b b b
@@ -215,7 +215,7 @@ HystereticDamping@1: i d d:DampingRatio i i b b b b:CaseKind i b b b L(b)
 AutoConstructionCaseFlags@2: i b b b i b i i b b b b b b
 LinStaticFromRespSpec@1: i i b b b b
 StoryStiffness@1: i i
-Combo@10: s:Name s:Guid s:Notes b i:Type i:NLoads L(o) b*9 i*9 d d d i b b b b i b b b i b b b b b b i i b b b b i i i i i i b b
+Combo@10: s:Name s:Guid s:Notes s i:Type i:NLoads L(o) b*9 i*9 d d d i b b b b i b b b i b b b b b b i i b b b b i i i i i i b b
 Combo@9: s:Name s:Guid s:Notes b i:Type i:NLoads L(o) b*9 i*9 d d d i b b b b i b b b i b b b b b b i i b b b b i i i i i:Index b
 Combo@8: s:Name s:Guid s:Notes b i:Type i:NLoads L(o) b*8 i*9 i i i i b b i i b b b b b b i b b b i b b b b b b i i b b b b i i i i i:Index b
 ComboLoad@2: i:Kind i:Case i i i i i i d:ScaleFactor
@@ -238,7 +238,7 @@ HingeParametricPM2M3Concrete@2: b d*8 d*4 d d b i d*15 i d*6 d*5 i d*17
 HingeParametricPM2M3Steel@2: b d*4 b d*4 d*4 d d b i b b b d*21 i d*6 d*5 i d*9
 HingeCurveData@1: b
 CrackSec@4: i i d d d d d b b d d b b
-Stage@1: d b b s:Name i:NOperations L(i) L(i) L(i) L(d) L(i) L(i) L(d)
+Stage@1: d:Duration s:Comment b:Output s:Name i:NOperations L(i) L(i) L(i) L(d) L(i) L(i) L(d)
 Group@4: s:Name b:IsAll i:Color b b i:SteelDesign i:ConcreteDesign i i i i i b b i:NPoints L(i) i:NLines L(i) i:NAreas L(i) (i L(i))*9 s:Guid b*15
 
 # Sections 8 to 11: design preferences and overwrites, piers, wall sections, window state, connection settings, the log of saves
@@ -275,17 +275,21 @@ WallSection@2: s:Guid b b L(b) i i i i i L(i) L(i) L(d)*7 L(i) L(d) d M(d) L(d) 
 S_WallPierAcceptance@1: i b L(L(d)) b d d d d V2001(i)
 WallOverwrite@10: s:Name i i:StoryNumber i:PierNumber b i:Colour d*5 i i d d i d d i i i i i d i i d i i i i L(i) L(i) L(d)*12 i L(d)*8 d d d*4 d d d*4 i d d i i d:EdgeSpacing d:ClearCover i d i d d i i i i d d d i i d d d i i L(o:CompositeWallData) i i i d d d d d
 WallOverwrite@5: s:Name i i:StoryNumber i:PierNumber b i:Colour d*5 i i d d i d d i i i i i d i i d i i i i L(i) L(i) L(d)*12 i L(d)*8 d d d*4 d d d*4 i d d i i d:EdgeSpacing d:ClearCover i d i d d i i i i d d d i i
-ChineseSpecialData@4: s i L(i) b i*2 b*3 d i*6 d i*6 b
+ChineseSpecialData@4: s i b i i b i*2 b*3 d i*6 d i*6 b
 ChineseStoryModifyData@2: i*5 L(i) i*5
 ConcreteSlabPreferences@16: s d*3 i d*3 i*2 d*3 i d*7 i*22 d i*6 d*8 i*3 d*16 i d*36 i d*3 i d*2 i*2 d*2 i*2 b*2 i*2 b*3 d*7 i*3 b i*2 b*2
 ConcreteSlabPreferences@13: s d*3 i d*3 i*2 d*3 i d*7 i*22 d i*6 d*3 i*3 d*16 i d*36 i d*3 i d*2 i*2 d*2 i*2 b*2 i*2 b*3 d*7 i*3 b i b*2
 ConcreteSlabPreferences@8: s:Code d*3 i d*3 i*2 d*3 i d*7 i*22 d i*6 d*3 i*3 d*15 i d*35 i d*3 i d*2 i*2 d*2 i*2 b*2 i*2 b*3 d*7 i*11 b*3
+SelectedStoryList.23.05@1: i L(o:SelectedStory) d b*6   # ETABS 23.2: a count, then the stories when some are chosen (A36 saved by 23.2)
 SelectedStoryList@1: i V2001(b) V2301(d b) W2001(L(o:SelectedStory)) V2001(b*5)
 SelectedStory@1: i:Story i i b
+SelectedStory@2: i:Story i b
 S_ConcreteShellPreferences@1: s:Code i i i i d:PatternLLF d:UFLimit o:Eurocode2
 S_ConcreteShellPreferencesEurocode2@1: i:Country i:CombosFrom i:ReliabilityClass d:GammaC d:GammaS d:AlphaCC d:AlphaCT i:CrackCondition i:ShearDesignMethod d:CotTheta i i b*6
 Section@8: o:Steel o:SteelJoist o:Concrete W2001(L(o:ConcreteOverwrite) L(o:ConcreteEnvelope)) o:RebarRules o:Composite o:CompositeColumn b b b L(o:WallPier) L(o:WallSpandrel) o:WallPreferences W2001(b b Z(L(o:WallSection)) L(o:WallOverwrite) b b) V2301(o:MasonryWallPreferences o:SteelWallPreferences b b b L(o:WallSection) Z(N(o:WallOverwrite) b) b) o:ChineseSpecial o:ChineseStoryModify o:ConcreteSlab o:SelectedStories V2305(o:ConcreteShell)
-Section@9: i:WindowCount L(o) i L(o:DevelopedElevation) (s:TypeGuid i i s:Name i i i s:Guid b i i i b i b)*6 i b W2001(i) b b
+Section@9: i:WindowCount L(o) i L(o:DevelopedElevation) (s:TypeGuid i i s:Name i i i s:Guid b i i i b i b)*6 L(g) L(g):Reports b   # the reports a model first made in ETABS 2016 keeps (Example01 saved by 23.2); the first list is empty in every sample
+G_9E2E7529_254B_420F_A4A4_9B596B08BB1B@16: i s:Guid b i s:Name b b b b g:Contents   # a report definition (Example01, first made in ETABS 2016, saved by 23.2)
+G_1896236C_06D1_4544_9578_BAE198EB6404@3: i s:Guid i b*4 i L(s) L(s) L(s) i b b i i i i i L(i i b b) x216 L(s)*6   # a report's contents; x216 not split yet, one sample only
 WindowState@10: s:Guid i i i:ShowsResults o:Display o:Limits o:Show o:StaticShape o:ModeShape o:MemberForce o:DiaphragmForce o:CrackWidth o:MaxMin o:Energy o:WallDesign o:CompositeDesign o:SteelJoistDesign o:PerformanceCheck o:BeamRebar o:SlabDesign o:DXSettings
 Display@3: i d d d i:PlanAngle i:ElevationAngle i:Aperture i b b i i i L(d)*5 d L(d) i i i b L(d) d*16 d b
 Limits@2: b b d:XMin d:XMax b d:YMin d:YMax b i i i i d
@@ -312,8 +316,10 @@ ReactionTable@2: i*23 b*3
 S_DXSettings@1: b b b b d*4 d d b b b
 DevelopedLine@1: d d d i i b*22 i b*10
 DevelopedElevation@2: s:Guid b s:Name b i b L(d) L(d) i i i i d L(d) L(b)
-Section@10: b b o:AutoDB T(b b)   # T: S_AutoDB's last two bytes, which AutoDeskModel@13's r already keeps
-S_AutoDB@2: b*5 o:Model
+Section@10: b L(o):TableSets o:AutoDB T(b b)   # T: S_AutoDB's last two bytes, which AutoDeskModel@13's r already keeps
+S_DBTableNamedSet@2: b s:Name L(s):Tables L(i) L(i) L(i) L(i) L(d) L(i) L(i) i*5 b b s:Guid   # a named set of tables to show (Example01, first made in ETABS 2016, saved by 23.2)
+S_AutoDB@2: i L(o):Items o:Model
+S_AutoDBItem@1: s:File i i   # a database file the model was made from (Example01, first made in ETABS 2016, saved by 23.2)
 AutoDeskModel@13: b*52 s:Program s:ProgramVersion b*350 L(o:Layer) L(o:Point) L(o:Line) L(o:Area) b L(o:Display) L(o:Snap) L(o:Snap) b*4 i s s s s:SteelCode s:DepthOption d d i i &ConnShearMajor &ConnShearMinor &ConnMomentMajor &ConnMomentMinor &ConnFooting &ConnBeamBeam &ConnPlate &ConnPlate &ConnPlate &ConnPlateLast &Components r   # r: one (b b s) per story (9 in 2222 and P0155, 3 in the 23.2 edit series, 5 in Default), with no count of its own, then s:ColumnDesignerJson s:WallDesignerJson s:SteelColumnDesignerJson b*18 and S_AutoDB's last two bytes (read back by T in Section@10 for older formats)
 AutoDeskModel@12: b*52 s:Program s:ProgramVersion b*354 &Components (b b s)*5 s:ColumnDesignerJson s:WallDesignerJson s:SteelColumnDesignerJson b*18
 AutoDeskModel@11: b*52 s:Program s:ProgramVersion b*347 &Components s:SlabDesignerJson
@@ -388,18 +394,21 @@ ShellJointOffset@2: d d d b
 ShellEdgeRelease@1: b L(b) L(b) d d d d b b b
 ShellTemperatureLoad@2: b i:Shell i:LoadPattern i i i i d:T d d s:Guid
 ShellNonUniformLoad@2: b i:Shell i:LoadPattern i i d:A d:B d:C d:D i:Dir i:Restriction s:Guid
-Shell@30: s:Guid s:Name i:AreaBay i:Story i i:NumPoints L(i) L(o) b b b i:Kind i:BayList i d d b i:Opening d:Angle i M(d) L(d) d*5 i:Section i i d i i i:Diaphragm i i:Pier i i i i i b*4 d i i i:WallMesh i i b*6 L(i) b*4 L(i) L(b) L(b) i i i o:Modifiers b o:RebarRatio b o:Hinge b o:WallHinge b:LoadSet b b b L(o) b L(o) L(o) b*13 i i:NumMeshPoints L(o) i:NumMeshElements L(o) o:WallReinforcement o:Legs o:LegMaterials V2001(i) L(d):LegMaterialValues i:InsertionTop i L(o) b L(o) d*6 b i b*56 g:SlabDesign
+Shell@30: s:Guid s:Name i:AreaBay i:Story i i:NumPoints L(i) L(o) b b b i:Kind i:BayList i d d b i:Opening d:Angle i M(d) L(d) d*5 i:Section i i d i i i:Diaphragm i i:Pier i i i i i b*4 d i i i:WallMesh i i b*6 L(i) b*4 L(i) L(b) L(b) i i i o:Modifiers b o:RebarRatio b o:Hinge b o:WallHinge b:LoadSet b b b L(o) b L(o) L(o) b*13 i i:NumMeshPoints L(o) i:NumMeshElements L(o) o:WallReinforcement o:Legs o:LegMaterials V2001(i) L(d):LegMaterialValues i:InsertionTop i L(o) b L(o) d*6 b b b L(o):SlabDesignData b*57 g:SlabDesign
 G_45fd7830_79d6_4613_8ba5_bbc84ba41b9b@1: i s:Guid b g
 G_19f8b16d_8238_4c68_9c16_2ab5e4ecb4e3@1: i s:Guid i i i d d d d i i b
-Shell@29: s:Guid s:Name i:AreaBay i:Story i i:NumPoints L(i) L(o) b b b i:Kind i:BayList i d d b i:Opening d:Angle i M(d) L(d) d*5 i:Section i i d i i i:Diaphragm i i:Pier i i i i i b*4 d i i i:WallMesh i i b*6 L(i) b*4 L(i) L(b) L(b) i i i o:Modifiers b o:RebarRatio b o:Hinge o:WallHinge b:LoadSet b b b L(o) b L(o) L(o) b*13 i i:NumMeshPoints L(o) i:NumMeshElements L(o) o:WallReinforcement o:Legs o:LegMaterials V2001(i) L(d):LegMaterialValues i:InsertionTop i L(o) b L(o) d*6 b i b*56
-Shell@28: s:Guid s:Name i:AreaBay i:Story i i:NumPoints L(i) L(o) b b b i:Kind i:BayList i d d b i:Opening d:Angle i M(d) L(d) d*5 i:Section i i d i i i:Diaphragm i i:Pier i i i i i b*4 d i i i:WallMesh i i b*6 L(i) b*4 L(i) L(b) L(b) i i i o:Modifiers b o:RebarRatio b o:Hinge o:WallHinge b:LoadSet b b b L(o) b L(o) L(o) b*26 o:WallReinforcement o:Legs o:LegMaterials V2001(i) L(d):LegMaterialValues i:InsertionTop i L(o) b L(o) d*6 b i b*56
+Shell@29: s:Guid s:Name i:AreaBay i:Story i i:NumPoints L(i) L(o) b b b i:Kind i:BayList i d d b i:Opening d:Angle i M(d) L(d) d*5 i:Section i i d i i i:Diaphragm i i:Pier i i i i i b*4 d i i i:WallMesh i i b*6 L(i) b*4 L(i) L(b) L(b) i i i o:Modifiers b o:RebarRatio b o:Hinge o:WallHinge b:LoadSet b b b L(o) b L(o) L(o) b*13 i i:NumMeshPoints L(o) i:NumMeshElements L(o) o:WallReinforcement o:Legs o:LegMaterials V2001(i) L(d):LegMaterialValues i:InsertionTop i L(o) b L(o) d*6 b b b L(o):SlabDesignData b*57
+Shell@28: s:Guid s:Name i:AreaBay i:Story i i:NumPoints L(i) L(o) b b b i:Kind i:BayList i d d b i:Opening d:Angle i M(d) L(d) d*5 i:Section i i d i i i:Diaphragm i i:Pier i i i i i b*4 d i i i:WallMesh i i b*6 L(i) b*4 L(i) L(b) L(b) i i i o:Modifiers b o:RebarRatio b o:Hinge o:WallHinge b:LoadSet b b b L(o) b L(o) L(o) b*26 o:WallReinforcement o:Legs o:LegMaterials V2001(i) L(d):LegMaterialValues i:InsertionTop i L(o) b L(o) d*6 b b b L(o):SlabDesignData b*57
 Shell@26: s:Guid s:Name i:AreaBay i:Story i i:NumPoints L(i) L(o) b b b i:Kind i:BayList i d d b i:Opening d:Angle i M(d) L(d) d*5 i:Section i i d i i i:Diaphragm i i:Pier i i i i i b*4 d i i i:WallMesh i i b*5 L(i) b*4 L(i) L(b) L(b) i i i o:Modifiers b o:RebarRatio b o:Hinge o:WallHinge b b L(o) b b L(o) b*13 i i:NumMeshPoints L(o) i:NumMeshElements L(o) o:WallReinforcement o:Legs o:LegMaterials V2001(i) L(d):LegMaterialValues i:InsertionTop i L(o) b L(o) d*6 b b b L(o) b*57
 
 FrameModifier@2: b b*8 d L(d)
 ShellModifier@1: s:Guid b i L(d):Values   # an area object's stiffness modifiers f11 f22 f12 m11 m22 m12 v13 v23 mass weight (edits2/27, ETABS 23.2)
-S_PTStressCheckData@2: b*29
+S_PTStressCheckData<S_PTStressCheck@2: b*29   # inside a strip station's check (P0155); a strip of its own below
+S_PTStressCheckData<S_StripSpanResult@2: b*29   # a span result's checks (A36 saved by 23.2)
+S_PTStressCheckData@2: s:Name s:Guid i i i L(o) d d L(i) b*6 d i b*4 d d b*12 L(b) L(b) b b d b i L(o) L(o) i i b   # a strip, as 19.1 writes it (A36 saved by 23.2)
 ConcreteEnvelopeData@12: i b*8 i b*4 d*2 b*4 i b d*7 b*10 d i b*26 i b*2 d b*32 d b*12 i b d b*32 d b*18 d b*26 d b*34 d b*26 d i b*8 i b d*6 i b*8 i b d*6 i b*8 i b d b*6 i b*30 d*2 b*20 i*2 b*17 i b*42 i b*17 d b*12 i b*16 d b*32 d*4 b*14 i L(o) b*56 o
 S_ConcreteDesignEC2Serviceability@1: b*172 i b d*2 b*224 d*4 b*24
+S_ConcreteDesignEC2Serviceability@2: b*172 i b d*2 b*224 d*4 b*24 d*7   # ETABS 23.2 adds 7 numbers (4 of -1e-6, 3 of 0 in every P0155 record, older-pairs)
 ShellRebarRatio@2: s:Guid b b*29 L(d) L(d)
 ShellUniformLoad@1: b i i:Shell i:LoadPattern i i:Dir d:Load b*25 s:Guid
 Internal Mesh Point@1: d:X d:Y d:Z
@@ -414,10 +423,12 @@ S_PTStressCheckData.19.04@2: s:Name s:Guid i i i L(o) d d L(i) b*6 d i b*4 d d b
 S_StripSegment@2: d d d d d b d d d d i L(o)
 S_StripStation@2: d d:X d:Y d:Z i i i i o o
 S_StripStationCut@1: d b*16 o
+S_StripStationCutDesign@6: d d d d d d b b i b*194 i L(o)   # ETABS 23.2: 32 bytes more than 5 (A36 saved by 23.2)
 S_StripStationCutDesign@5: d d d d d d b b i b*162 i L(o)
 S_Support@1: b*12
 S_Span@1: b*12 o
 S_StripSpanDesignData@1: i L(o)
 S_StripSpan@1: s:Name d d d d:X1 d:Y1 d:X2 d:Y2 i i i i i:NumPoints L(o) o o o
 S_StripSpanPoint@1: i i:Point b i
+S_StripSpanResult@3: b*96 L(o) L(o) L(o) L(o) d   # ETABS 23.2: 8 bytes more than 2 at the end (A36 saved by 23.2)
 S_StripSpanResult@2: b*96 L(o) L(o) L(o) L(o)
