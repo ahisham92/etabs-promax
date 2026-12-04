@@ -1732,6 +1732,47 @@ Test("field test: the panel's own tools are each run or listed as not tested, an
     finally { Directory.Delete(folder, true); }
 });
 
+Test("field test: the modelling-only test runs the Modeler and the scratch model's edits, and leaves out the pack, the Viewer and CSI ProMax's own features (Ahmed 2026-12-04)", () =>
+{
+    var root = Path.Combine(Path.GetTempPath(), "cpm-modelling-" + Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(root);
+    var snapshots = ResultTools.SnapshotRoot;
+    try
+    {
+        var open = new MemoryEtabs();
+        open.AddFrame(0, 0, 0, 0, 0, 3, open.FrameSections()[0]);
+        var install = Path.Combine(root, "install");
+        Directory.CreateDirectory(install);
+        foreach (var plugIn in new[] { "CsiProMaxPlugin.dll", "CsiProMaxSafePlugin.dll", "CsiProMaxSapPlugin.dll" }) File.WriteAllText(Path.Combine(install, plugIn), "");
+        CsiProMax.Tests.StandInWindow? window = null;
+        var options = new FieldTest.Options
+        {
+            Full = true, Modelling = true, StartedFrom = "the chat", Folder = Path.Combine(root, "out"), WorkFolder = Path.Combine(root, "work"), At = new DateTime(2026, 12, 4, 9, 30, 0),
+            SettingsRoot = Path.Combine(root, "nowhere"), InstallFolder = install, Programs = [CsiProgram.Etabs], LiveScratch = false, ResultsFile = Path.Combine(root, "last-results.json"), Print = _ => "same",
+            StartScratch = (program, ctx, file) =>
+            {
+                var path = Path.Combine(ctx.Folder, "cpm-field-test.edb");
+                return window = new CsiProMax.Tests.StandInWindow(new OfflineEtabs(OfflineEtabs.Load(file), path), path);
+            },
+        };
+        var outcome = FieldTest.Run(open, options);
+        if (Environment.GetEnvironmentVariable("CPM_FIELD_DUMP") == "1")
+            foreach (var s in outcome.Steps) Console.WriteLine($"      {(s.Skipped ? "skip" : s.Ok ? "ok  " : "FAIL")} [{s.Section}] {s.Name}: {(s.Detail.Length > 160 ? s.Detail[..160] : s.Detail)}");
+        Check(outcome.Steps.Any(s => s.Section == ModelerFieldSteps.Section && s.Ok), "the Modeler's part did not run");
+        Check(outcome.Steps.Any(s => s.Name == "ETABS read every story, frame and area the Modeler wrote" && s.Ok), "the scratch model's edits were not run");
+        var panel = outcome.Steps.Where(s => s.Section == PanelFieldSteps.Section).ToList();
+        Check(panel.Count == 1 && panel[0].Skipped && panel[0].Detail == "skipped: " + FieldContext.ModellingWhy, "CSI ProMax's own features ran in the modelling-only test: " + string.Join(" | ", panel.Select(s => s.Name)));
+        Check(!outcome.Steps.Any(s => s.Name.StartsWith("Viewer", StringComparison.Ordinal) && !s.Skipped), "the Viewer was checked in the modelling-only test");
+        Check(!outcome.Steps.Any(s => s.Section == "Chat: defaults, autopilot and phone"), "the chat's checks ran in the modelling-only test");
+        var failures = outcome.Steps.Where(s => !s.Ok).Select(s => $"[{s.Section}] {s.Name}: {s.Detail}").ToList();
+        Check(failures.Count == 1 && failures[0].Contains("tool run_analysis"), $"{failures.Count} steps failed, and only the analysis should (a stand-in cannot analyse):\n      - " + string.Join("\n      - ", failures));
+        Check(window is { Closed: true }, "the scratch window is not closed");
+        Equal(SkipAudit.Why.ModellingOnly, SkipAudit.Of(FieldContext.ModellingWhy), "the modelling-only reason");
+        Check(SkipAudit.Allowed(SkipAudit.Why.ModellingOnly), "a step the modelling-only test leaves out counts as failed");
+    }
+    finally { ResultTools.SnapshotRoot = snapshots; try { Directory.Delete(root, true); } catch (IOException) { } }
+});
+
 Test("field test: the full test runs every part, closes its window, and leaves the open model as it was", () =>
 {
     var root = Path.Combine(Path.GetTempPath(), "cpm-full-" + Guid.NewGuid().ToString("N"));

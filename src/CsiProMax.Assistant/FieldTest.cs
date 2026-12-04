@@ -79,6 +79,14 @@ public static class FieldTest
         /// <summary>A rerun of what failed that leaves out the steps writing the review pack (Ahmed 2026-11-27: no full
         /// runs while the issues are known; the pack is tested again once it is fast). Command line: --no-pack.</summary>
         public bool NoPack { get; init; }
+        /// <summary>
+        /// Modelling only (Ahmed 2026-12-04: "we need the testing just for the part of modelling importing exporting running
+        /// in updating changing of things ... same for etabs and safe"): the Modeler's model and its files, each program's
+        /// scratch model edited and read back, its analysis, the Engine's run and the real models' round trips with their
+        /// instability checks. Left out: the form pictures, the Viewer, the review pack, CSI ProMax's own features, the
+        /// chat and window checks and the reference data. Command line: --modelling; chat: run_field_test scope "modelling".
+        /// </summary>
+        public bool Modelling { get; init; }
         /// <summary>Where each part's last result is kept. Left out: this PC's own file, and nothing for a stand-in run.</summary>
         public string? ResultsFile { get; init; }
         /// <summary>For tests: the value that stands for a part's code. Left out: from the source hashes in this build.</summary>
@@ -149,6 +157,8 @@ public static class FieldTest
     public static Outcome Run(ICsiLink link, Options o)
     {
         if (Interlocked.Exchange(ref _running, 1) == 1) throw new InvalidOperationException("A field test is already running.");
+        // The reference data is not modelling: the modelling-only test leaves it out (Ahmed 2026-12-04).
+        if (o.Modelling) o = o with { ReferenceData = false };
         FileStream? only = null;
         try
         {
@@ -328,7 +338,7 @@ public static class FieldTest
         var work = o.WorkFolder ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CsiProMax", "Field test", $"{ReportName(link.Program, o.OnlyProgram)} {now:yyyy-MM-dd HHmmss}");
         if (o.Full) Directory.CreateDirectory(work);
         if (o.Full && o.SettingsRoot is null) Tools.Pack.TraceFile = Path.Combine(work, "pack trace.txt");
-        var ctx = new FieldContext(link.Program, work, link) { Progress = o.Progress, Outcome = o.Outcome, NoPack = o.NoPack };
+        var ctx = new FieldContext(link.Program, work, link) { Progress = o.Progress, Outcome = o.Outcome, NoPack = o.NoPack || o.Modelling, Modelling = o.Modelling };
         try { o.OnWorkFolder?.Invoke(work); } catch (Exception ex) when (ex is not OutOfMemoryException) { }
         // Test copies an earlier run left open go first: they would count as the program being open below.
         var left = new List<string>();
@@ -342,17 +352,9 @@ public static class FieldTest
         var plugIns = PlugInLists(o.SettingsRoot);
 
         PcFieldSteps.Run(ctx, o.InstallFolder ?? AppContext.BaseDirectory, plugIns, o.Full ? [target, work] : [target], menus);
-        // With the AI chat and without it (install-no-ai.ps1): both ways, whichever this PC has.
-        AiModeFieldSteps.Run(ctx);
-        // The Modeler and the Viewer in CSI ProMax windows of their own, never a browser tab.
-        WebWindowFieldSteps.Run(ctx);
-        // The Modeler from its desktop shortcut: it opens, and a second double-click is answered (2026-11-26).
-        ModelerStartFieldSteps.Run(ctx, o.Full && (o.LiveScratch && o.SettingsRoot is null));
-        // The real window, opened a second time on the demo model, with the chat and without it (the full test on a real PC).
-        if (o.Full && (o.OpenWindow is not null || (o.LiveScratch && o.SettingsRoot is null))) WindowFieldSteps.Run(ctx, o.OpenWindow);
-        if (left.Count > 0) ctx.Step("test copies an earlier run left open are closed", () => string.Join("; ", left));
-        // The chat's defaults (Pitso and his workers, Simple chat), the autopilot's rules and the chat from the phone (2026-11-26).
-        ChatFieldSteps.Run(ctx);
+        // The window and chat checks are not modelling: the modelling-only test leaves them out.
+        if (!o.Modelling) WindowAndChat(ctx, o, left);
+        else if (left.Count > 0) ctx.Step("test copies an earlier run left open are closed", () => string.Join("; ", left));
 
         ctx.Section(OpenSection);
         o.Progress?.Invoke("reading the open model");
@@ -426,6 +428,23 @@ public static class FieldTest
         return new Outcome(file, steps, report, o.Full ? Pack(file, report, work) : null, o.Full ? work : null);
     }
 
+    /// <summary>The CSI ProMax windows and the chat: with the AI chat and without it, the Modeler and Viewer windows, the
+    /// Modeler's shortcut, a second window and the chat's defaults. Not modelling (Options.Modelling leaves them out).</summary>
+    private static void WindowAndChat(FieldContext ctx, Options o, List<string> left)
+    {
+        // With the AI chat and without it (install-no-ai.ps1): both ways, whichever this PC has.
+        AiModeFieldSteps.Run(ctx);
+        // The Modeler and the Viewer in CSI ProMax windows of their own, never a browser tab.
+        WebWindowFieldSteps.Run(ctx);
+        // The Modeler from its desktop shortcut: it opens, and a second double-click is answered (2026-11-26).
+        ModelerStartFieldSteps.Run(ctx, o.Full && (o.LiveScratch && o.SettingsRoot is null));
+        // The real window, opened a second time on the demo model, with the chat and without it (the full test on a real PC).
+        if (o.Full && (o.OpenWindow is not null || (o.LiveScratch && o.SettingsRoot is null))) WindowFieldSteps.Run(ctx, o.OpenWindow);
+        if (left.Count > 0) ctx.Step("test copies an earlier run left open are closed", () => string.Join("; ", left));
+        // The chat's defaults (Pitso and his workers, Simple chat), the autopilot's rules and the chat from the phone (2026-11-26).
+        ChatFieldSteps.Run(ctx);
+    }
+
     /// <summary>The full test's parts after the open model: the Modeler, a scratch window of each program, CSI ProMax's own features.</summary>
     private static string? ResultsFile(Options o) => o.ResultsFile ?? (o.LiveScratch ? FieldRetest.File : null);
 
@@ -446,7 +465,14 @@ public static class FieldTest
         }
         var panelDone = false;
         var panel = Choice(FieldRetest.Panel);
-        if (!panel.Run)
+        if (o.Modelling)
+        {
+            // CSI ProMax's own features are not modelling: said once, as left out of this test.
+            panelDone = true;
+            ctx.Section(PanelFieldSteps.Section);
+            ctx.Skip("CSI ProMax's own features", ctx.LeftOutWhy);
+        }
+        else if (!panel.Run)
         {
             panelDone = true;
             ctx.Section(PanelFieldSteps.Section);
@@ -487,7 +513,7 @@ public static class FieldTest
                 ctx.WhileAnalysed = () =>
                 {
                     // The Viewer's pack and the watcher's are of the same analysed model: its tables are read once.
-                    if (o.NoPack) { ctx.Skip($"the Viewer and the review pack watcher on the scratch {program.Name} model", FieldContext.NoPackWhy); return; }
+                    if (ctx.NoPack) { ctx.Skip($"the Viewer and the review pack watcher on the scratch {program.Name} model", ctx.LeftOutWhy); return; }
                     // Both read the pack from a copy of the saved scratch model in a hidden program of its own, closed after, as
                     // a pack is written after a run: SAP2000 26.3 corrupted its heap and died reading tables in the long, much
                     // edited scratch session five times (0.4.58 to 0.4.67-test1, the last on "Mass Source", a definition
@@ -529,7 +555,7 @@ public static class FieldTest
                 ctx.Section(FieldParts.ScratchSection(program));
                 ctx.WithResults();
                 // Learned tools are shared by the three programs (and the team): one made elsewhere must run here too.
-                PanelFieldSteps.InProgram(ctx, window.Link, program, o.LiveScratch);
+                if (!o.Modelling) PanelFieldSteps.InProgram(ctx, window.Link, program, o.LiveScratch);
                 if (panelDone) return;
                 // CSI ProMax's own features need a window that still answers: one that stopped (a call that never came
                 // back) is left out, and the next program's window, or the open model, takes that part instead.
@@ -595,7 +621,7 @@ public static class FieldTest
             if (finished && o.StartScratch.Method.DeclaringType == typeof(ScratchProgram)) {
                 // Every run checks that its results came back whole (Ahmed 2026-11-27), only while the field test runs.
                 EngineRun.CheckLoss = true;
-                try { EngineRunStep(ctx, program); PackSpeedField.Large(ctx, program); RealModelField.Run(ctx, program); }
+                try { EngineRunStep(ctx, program); if (!o.Modelling) PackSpeedField.Large(ctx, program); RealModelField.Run(ctx, program); }
                 finally { EngineRun.CheckLoss = false; }
             }
         }
