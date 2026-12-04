@@ -632,16 +632,18 @@ public static partial class EdbModel
         static readonly Dictionary<long, string> WindCodes = new() { [16] = "EUROCODE1 2005", [18] = "ASCE 7-10", [27] = "ASCE 7-16" };
         static readonly Dictionary<long, string> Ec8Countries = new() { [1] = "CEN Default", [10] = "Portugal" };
 
-        /// <summary>The stories of an automatic load: the bottom story as a 1-based place in the stories top first (field
-        /// 22 of a seismic record, 13 of a wind: b11's bottom Story1 is 2, a model's base is the last story) and the top
-        /// story in the field before it (1, the top story, in every file seen).</summary>
-        string[] AutoStories(Value a, int bottom) => ["TOPSTORY", Q(Name(stories, I(a, bottom - 1))), "BOTTOMSTORY", Q(Name(stories, I(a, bottom)))];
+        /// <summary>The stories of an automatic load, as 1-based places in the stories top first: the bottom story in
+        /// field 22 of a seismic record and 13 of a wind (b11's bottom Story1 is 2, a model's base is the last story), the
+        /// top story two fields before it, 20 and 11 (b12's top Story1 is 2).</summary>
+        string[] AutoStories(Value a, int bottom) => ["TOPSTORY", Q(Name(stories, I(a, bottom - 2))), "BOTTOMSTORY", Q(Name(stories, I(a, bottom)))];
 
         void Seismic(Value a)
         {
             if (a.Format != 10 || !SeismicCodes.TryGetValue(I(a, 1), out var code)) return;
             string[] dirs = ["X", "Y", "X+ECC", "Y+ECC", "X-ECC", "Y-ECC"];
-            var words = new List<string> { "SEISMIC", Q(Name(patterns, I(a, 4))), Q(code), "DIR", Q(string.Join(" ", dirs.Where((_, k) => I(a, 8 + k) != 0))), "ECC", N(D(a, 27)) };
+            var words = new List<string> { "SEISMIC", Q(Name(patterns, I(a, 4))), Q(code), "DIR", Q(string.Join(" ", dirs.Where((_, k) => I(a, 8 + k) != 0))) };
+            // ECC only with an eccentric direction: b12's DIR "X" writes none, though the ratio stays in field 27.
+            if (Enumerable.Range(10, 4).Any(k => I(a, k) != 0)) words.AddRange(["ECC", N(D(a, 27))]);
             words.AddRange(AutoStories(a, 22));
             var period = I(a, 15);
             switch (I(a, 1))
