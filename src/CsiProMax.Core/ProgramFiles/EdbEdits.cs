@@ -1807,6 +1807,56 @@ public sealed class EdbEdits
 
     const int FReleaseSlot = 2;
 
+    /// <summary>Adds a general pier section of a concrete material (164 of series 3: PS1 in 4000Psi) as ETABS 23.2 kept
+    /// it: the material's place in the list (from 1; P0155's CORE1 names its fourth material, a concrete), the flag
+    /// beside it, an empty wall designer with its one "None" part, empty section designer properties and fibre hinge,
+    /// one wall leg (1, 3, 3) and the leg materials' flag; and in section 1 the table at item 44 one column wider, of
+    /// zeros (it held one column of 0 1 0 for no pier sections, then two for one).</summary>
+    public void AddPierSection(string name, string material)
+    {
+        var list = Model.Section(PropertiesSection).Field("PierSections") ?? throw NoTemplate("the pier section list");
+        list.Items ??= [];
+        if (list.Items.Any(p => p.Field("Name")?.Text == name)) throw Refused($"a second pier section named {name}");
+        var materials = Model.Section(PropertiesSection).Field("Materials")?.Items ?? throw NoTemplate("the material list");
+        var index = materials.FindIndex(m => m.Field("Name")?.Text == material) + 1;
+        if (index == 0) throw new InvalidDataException($"The model has no material {material}.");
+        if (materials[index - 1].Field("Type")?.Number != 2) throw Refused($"a pier section of {material}, which is not a concrete; the series used a concrete");
+        var table = Model.Section(1).Items is { Count: > PierTable } s1 ? s1[PierTable] : throw NoTemplate("section 1's item 44");
+        if (table.Kind != Kind.Table || table.Items is null || table.Rows != 3 || table.Columns != list.Items.Count + 1)
+            throw NoTemplate("section 1's table at item 44 with three rows and a column for each pier section and one more");
+
+        var section = Blank("PierSection", 5);
+        var f = section.Items!;
+        SetText(f[0], Guid.NewGuid().ToString("D"));
+        SetText(f[1], name);
+        f[3].Number = index;
+        f[5].Number = 1;
+        var part = Blank("ju+i", 1);
+        part.Items![9].Items = [new Value { Kind = Kind.Group, Items = [new Value { Kind = Kind.Int32, Number = 2 }, Text(""), Text(""), Text(""), Text("None")] }];
+        var edited = Blank("WDEditedParts", 1);
+        edited.Items![2] = Named(part, edited.Items[2].Name);
+        var designer = Blank("WallDesignerObject", 2);
+        designer.Items![designer.Items.IndexOf(designer.Field("EditedParts")!)] = Named(edited, "EditedParts");
+        designer.Items[8].Number = 1;
+        var legs = Blank("WallLegArray", 4);
+        legs.Items![0].Number = 1; legs.Items[2].Number = 3; legs.Items[3].Number = 3;
+        var legMaterials = Blank("WallLegMaterialArray", 1);
+        legMaterials.Items![6].Number = 1;
+        foreach (var (field, record) in new[] { ("WallDesigner", designer), ("SDProperties", Blank("SDProperties", 1)), ("SDFiberHinge", Blank("SDFiberHinge", 1)), ("WallLegs", legs), ("WallLegMaterials", legMaterials) })
+            f[f.IndexOf(section.Field(field)!)] = Named(record, field);
+        list.Items.Add(section);
+
+        var cells = table.Items;
+        var like = cells[0];
+        for (var r = table.Rows - 1; r >= 0; r--) cells.Insert((r + 1) * table.Columns, new Value { Kind = like.Kind, Name = like.Name, Number = 0 });
+        table.Columns++;
+        Changed();
+
+        static Value Text(string text) => new() { Kind = Kind.Text, Bytes = System.Text.Encoding.UTF8.GetBytes(text) };
+    }
+
+    const int PierTable = 44;
+
     /// <summary>A concrete material's stress-strain curve of the user's (151c of series 3: C40 through (-0.0035, -40 MPa),
     /// (0, 0) and (0.0001, 3 MPa)): the curve type 0, and the points kept as parts of the strain at f'c (strain x E / f'c)
     /// and of f'c, each with the program's point name (-5 the last point in compression, 1 the origin, 5 the last in

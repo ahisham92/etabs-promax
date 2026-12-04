@@ -882,6 +882,23 @@ static class EdbEditsTests
             Refused(() => new EdbEdits(again).SetUserStressStrain("4000Psi", [(-0.002, -30), (-0.0035, -40), (0, 0)]), "at most one point", "two points in compression");
         });
 
+        yield return ("EDB edits (series 3): a general pier section", () =>
+        {
+            var m = Open(Model());
+            m.Section(2).Field("Materials")!.Items![0].Field("Type")!.Number = 2;
+            var t = m.Section(1).Items![44];
+            t.Rows = 3; t.Columns = 1; t.Items = Ints(Kind.Int32, 0, 1, 0);
+            var back = Open(m.Write());
+            new EdbEdits(back).AddPierSection("PS1", "4000Psi");
+            var again = Open(back.Write());
+            var ps = again.Section(2).Field("PierSections")!.Items![0];
+            Check(ps.Field("Name")!.Text == "PS1" && ps.Items![3].Number == 1 && ps.Items[5].Number == 1, "PS1 of material 1");
+            Check(ps.Field("WallLegs")!.Items![2].Number == 3 && ps.Field("WallDesigner")!.Items![8].Number == 1, "one wall leg, the designer's flag");
+            var table = again.Section(1).Items![44];
+            Check(table.Columns == 2 && Numbers(table) == "0 0 1 0 0 0", "item 44 one column of zeros wider");
+            Refused(() => new EdbEdits(again).AddPierSection("PS1", "4000Psi"), "a second pier section named PS1", "a name used already");
+        });
+
         yield return ("EDB edits: a load pattern brings its linear static case, and a line load is added from a file that has one", () =>
         {
             var m = Open(Model());
