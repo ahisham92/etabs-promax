@@ -114,7 +114,7 @@ public static class F2kWriter
     public static IReadOnlyList<F2kResult> WriteEveryFloor(StructuralModel m, F2kOptions? options = null)
     {
         options ??= new F2kOptions();
-        var areas = Physical.Areas(m).ToList();
+        var areas = Physical.Areas(m).Where(a => a.Kind != AreaKind.Null).ToList(); // a null area (cladding) has no shell to send
         var busiest = BusiestStory(m, areas);
         var floors = m.Stories.Select((s, i) => (s.Name, Z: m.Elevation(i)))
             .Where(s => areas.Any(a => a.Kind == AreaKind.Floor && a.Corners.All(c => Math.Abs(c.Z - s.Z) < 1e-6)))
@@ -128,7 +128,7 @@ public static class F2kWriter
         options ??= new F2kOptions();
         var notes = new List<string>();
         var frames = Physical.Frames(m).ToList();
-        var areas = Physical.Areas(m).ToList();
+        var areas = Physical.Areas(m).Where(a => a.Kind != AreaKind.Null).ToList();
         var story = options.Story ?? BusiestStory(m, areas);
         var level = m.StoryIndex(story);
         if (level < 0) throw new ArgumentException($"There is no story named '{story}'. Stories: {string.Join(", ", m.Stories.Select(s => s.Name))}.");
@@ -308,11 +308,13 @@ public static class F2kWriter
 
         // Grids, with the level as the model's datum.
         var belowName = level > 0 ? m.Stories[level - 1].Name : "Base";
-        tables.Add(CsiTableText.Table("GRID DEFINITIONS - GENERAL", [Row(("Name", "G1"), ("Type", "Cartesian"), ("Ux", "0"), ("Uy", "0"), ("Rz", "0"),
-            ("Datum Name", story), ("Story Name Below", belowName), ("Model Datum", N(z)), ("Story Height Below", N(StoryHeight(m, level))))]));
+        // The grid system's own name and bubble size, as SAFE's own .f2k has them ("Bubble Size"=60; Ahmed 2026-12-04:
+        // nothing lost going in or out).
+        tables.Add(CsiTableText.Table("GRID DEFINITIONS - GENERAL", [Row(("Name", m.GridSystem), ("Type", "Cartesian"), ("Ux", "0"), ("Uy", "0"), ("Rz", "0"),
+            ("Datum Name", story), ("Story Name Below", belowName), ("Model Datum", N(z)), ("Story Height Below", N(StoryHeight(m, level))), ("Bubble Size", N(F2kSafeTables.BubbleSize(m))))]));
         if (m.Grids.Count > 0)
             tables.Add(CsiTableText.Table("GRID DEFINITIONS - GRID LINES", m.Grids.OrderBy(g => g.Direction).ThenBy(g => g.Coordinate).Select(g => (IReadOnlyList<(string, string)>)Row(
-                ("Name", "G1"), ("Grid Line Type", g.Direction == "Y" ? "Y (Cartesian)" : "X (Cartesian)"), ("ID", g.Label), ("Ordinate", N(g.Coordinate)),
+                ("Name", m.GridSystem), ("Grid Line Type", g.Direction == "Y" ? "Y (Cartesian)" : "X (Cartesian)"), ("ID", g.Label), ("Ordinate", N(g.Coordinate)),
                 ("Bubble Location", GridWord(g, "BUBBLELOC", g.Direction == "Y" ? "Start" : "End")), ("Visible", GridWord(g, "VISIBLE", "Yes"))))));
 
         // Materials: the ones the used sections name, plus every concrete and rebar (SAFE designs with them) and tendon steel.
@@ -543,10 +545,14 @@ public static class F2kWriter
         }
         // A pattern with no case of its own (an older model) still gets its linear static case, as SAFE makes one.
         foreach (var p in m.LoadPatterns.Where(p => !m.LoadCases.Exists(c => c.Name == p.Name))) statics.Add((p.Name, [(p.Name, 1)]));
-        var other = m.LoadCases.Where(c => AnalysisDefs.CaseType(c) is not ("Linear Static" or "Hyperstatic" or "Modal - Eigen")).ToList();
+        // Nonlinear static cases (SAFE's cracked and long-term analyses run in them; Convert Combos to Nonlinear Cases makes
+        // them), in the fields of ETABS 23.2's "Load Case Definitions - Nonlinear Static" table, which SAFE shares. Before,
+        // they were left out of the file (ETABS objects thread, 2026-12-04). The SAFE field test brings back SAFE's own rows.
+        var nlCases = m.LoadCases.Where(c => AnalysisDefs.CaseType(c) == "Nonlinear Static").Select(AnalysisDefs.ReadCase).ToList();
+        var other = m.LoadCases.Where(c => AnalysisDefs.CaseType(c) is not ("Linear Static" or "Hyperstatic" or "Modal - Eigen" or "Nonlinear Static")).ToList();
         // Not yet in SAFE's own table and field names (no SAFE export with them to copy from): named, never dropped silently.
         if (other.Count > 0) notes.Add($"{other.Count} load case(s) of a kind this .f2k does not write yet ({string.Join(", ", other.Select(c => $"{c.Name}: {AnalysisDefs.CaseType(c)}").Take(6))}{(other.Count > 6 ? ", ..." : "")}); they are in the .e2k and .cpm.");
-        var caseNames = statics.Select(c => c.Name).Concat(hyper.Select(h => h.Name)).Concat(modal.Select(c => c.Name)).ToHashSet(StringComparer.Ordinal);
+        var caseNames = statics.Select(c => c.Name).Concat(hyper.Select(h => h.Name)).Concat(modal.Select(c => c.Name)).Concat(nlCases.Select(c => c.Name)).ToHashSet(StringComparer.Ordinal);
         // The model's mass source (Define > Mass Source), in the fields of ETABS 23.2's "Mass Source Definition" table, which
         // SAFE shares: a row for each load pattern it takes. Before, SAFE always got MsSrc1 of the elements and the added
         // mass, whatever the Engine's mass source said (Ahmed 2026-12-04: no modelling gap).
@@ -572,8 +578,9 @@ public static class F2kWriter
             }
             tables.Add(CsiTableText.Table("MASS SOURCE DEFINITION", massRows));
         }
-        if (statics.Count + hyper.Count + modal.Count > 0)
+        if (statics.Count + hyper.Count + modal.Count + nlCases.Count > 0)
             tables.Add(CsiTableText.Table("LOAD CASE DEFINITIONS - SUMMARY", statics.Select(c => (IReadOnlyList<(string, string)>)Row(("Name", c.Name), ("Type", "Linear Static")))
+                .Concat(nlCases.Select(c => (IReadOnlyList<(string, string)>)Row(("Name", c.Name), ("Type", "Nonlinear Static"))))
                 .Concat(modal.Select(c => (IReadOnlyList<(string, string)>)Row(("Name", c.Name), ("Type", "Modal - Eigen"))))
                 .Concat(hyper.Select(h => (IReadOnlyList<(string, string)>)Row(("Name", h.Name), ("Type", "Hyperstatic"))))));
         if (modal.Count > 0)
@@ -583,6 +590,11 @@ public static class F2kWriter
             tables.Add(CsiTableText.Table("LOAD CASE DEFINITIONS - LINEAR STATIC", statics.SelectMany(c => c.Loads.Select((l, n) => (IReadOnlyList<(string, string)>)(n == 0
                 ? Row(("Name", c.Name), ("Exclude Group", "None"), ("Initial Condition", "Unstressed"), ("Load Type", "Load"), ("Load Name", l.Pattern), ("Load SF", N(l.Sf)), ("Design Type", "Program Determined"))
                 : Row(("Name", c.Name), ("Load Type", "Load"), ("Load Name", l.Pattern), ("Load SF", N(l.Sf))))))));
+        if (nlCases.Count > 0)
+            tables.Add(CsiTableText.Table("LOAD CASE DEFINITIONS - NONLINEAR STATIC", nlCases.SelectMany(c => (c.Loads.Count > 0 ? c.Loads : [new CaseLoad("pattern", "", 0, null, 0, 0)]).Select((l, n) => (IReadOnlyList<(string, string)>)(n == 0
+                ? Row([("Name", c.Name), ("Initial Condition", c.InitialCase ?? "Unstressed"), .. l.Name.Length > 0 ? new[] { ("Load Type", "Load"), ("Load Name", l.Name), ("Load SF", N(l.Factor)) } : [],
+                    ("Geometric Nonlinearity", c.Geometric), ("Design Type", "Program Determined")])
+                : Row(("Name", c.Name), ("Load Type", "Load"), ("Load Name", l.Name), ("Load SF", N(l.Factor))))))));
         if (hyper.Count > 0)
             tables.Add(CsiTableText.Table("LOAD CASE DEFINITIONS - HYPERSTATIC", hyper.Select(h => (IReadOnlyList<(string, string)>)Row(("Name", h.Name), ("Base Case", h.Base), ("Support Type", h.Support), ("Relative SF", N(h.Sf)), ("Design Type", "Program Determined")))));
 
@@ -853,7 +865,9 @@ public static class F2kWriter
                     string? name = null, kind = null;
                     if (type == "AREA" && areaRows.Find(r => r.Source.Label == label && string.Equals(r.Source.Story, at, StringComparison.OrdinalIgnoreCase)) is { Label: { } an }) (name, kind) = (an, "Area");
                     else if (type == "LINE" && lineRows.Find(r => r.Source.Label == label && string.Equals(r.Source.Story, at, StringComparison.OrdinalIgnoreCase)) is { Label: { } ln } lr) (name, kind) = (ln, lr.Type);
-                    else if (type == "POINT" && string.Equals(at, story, StringComparison.OrdinalIgnoreCase) && m.Point(label) is { } gp && index.TryGetValue(PointKey(gp.X, gp.Y, z - gp.Below), out var pn)) (name, kind) = (pn, "Point");
+                    // A joint at any level the file has points at (a support at the base too, not only the slab's level).
+                    else if (type == "POINT" && m.Stories.FindIndex(s => string.Equals(s.Name, at, StringComparison.OrdinalIgnoreCase)) is var si and >= 0
+                             && m.Point(label) is { } gp && index.TryGetValue(PointKey(gp.X, gp.Y, m.Elevation(si) - gp.Below), out var pn)) (name, kind) = (pn, "Point");
                     if (name is not null) members.Add(Row(("Group Name", g.Name), ("Object Type", kind!), ("Object Unique Name", name)));
                 }
             if (members.Count > 0) tables.Add(CsiTableText.Table("GROUP ASSIGNMENTS", members));
@@ -947,7 +961,7 @@ public static class F2kWriter
     /// <summary>The story with the most slab area: the floor an engineer most likely means.</summary>
     public static string BusiestStory(StructuralModel m, IReadOnlyList<PhysicalArea>? areas = null)
     {
-        areas ??= Physical.Areas(m).ToList();
+        areas ??= Physical.Areas(m).Where(a => a.Kind != AreaKind.Null).ToList();
         var best = areas.Where(a => a.Kind == AreaKind.Floor).GroupBy(a => a.Story).OrderByDescending(g => g.Sum(a => a.Area)).FirstOrDefault()?.Key;
         return best ?? (m.Stories.Count > 1 ? m.Stories[^1].Name : m.Stories[0].Name);
     }

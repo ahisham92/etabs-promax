@@ -91,6 +91,7 @@ public static class ModelOps
             foreach (var l in m.LineLoads.Where(l => l.Object == o.Label && l.Story == o.Story).ToList()) { var c = Clone(l); c.Object = target.Label; c.Story = story; m.LineLoads.Add(c); }
             var hinges = PropertyDefs.HingesOf(m, o.Label, o.Story);
             if (hinges.Count > 0) PropertyDefs.SetHinges(m, target.Label, story, hinges);
+            CarryCurves(m, "line", o, target.Label, story, [line.PointI, line.PointJ], [i.Name, j.Name]);
             return new Obj(true, target.Label, story);
         }
         var area = m.Area(o.Label)!;
@@ -107,7 +108,39 @@ public static class ModelOps
         aa.Label = a2.Label; aa.Story = story;
         m.AreaAssigns.Add(aa);
         foreach (var l in m.AreaLoads.Where(l => l.Object == o.Label && l.Story == o.Story).ToList()) { var c = Clone(l); c.Object = a2.Label; c.Story = story; m.AreaLoads.Add(c); }
+        CarryCurves(m, "area", o, a2.Label, story, area.PointNames, names);
         return new Obj(false, a2.Label, story);
+    }
+
+    /// <summary>A copied, moved or reshaped object keeps its curves (and a shell its user mesh): moved with it where every
+    /// point moved alike, else with the ends put where the object's ends now are and the points between kept.</summary>
+    private static void CarryCurves(StructuralModel m, string kind, Obj o, string label, string story, IReadOnlyList<string> was, IReadOnlyList<string> now)
+    {
+        var curves = (m.Curves ?? []).Where(c => c.Kind == kind && c.Label == o.Label && c.Story == o.Story).ToList();
+        var meshes = kind == "area" ? (m.UserMeshes ?? []).Where(u => u.Label == o.Label && u.Story == o.Story).ToList() : [];
+        if (curves.Count == 0 && meshes.Count == 0) return;
+        var dz = m.Elevation(m.StoryIndex(story)) - m.Elevation(m.StoryIndex(o.Story));
+        var shifts = was.Zip(now, (a, b) => (A: m.Point(a)!, B: m.Point(b)!)).Select(x => (X: x.B.X - x.A.X, Y: x.B.Y - x.A.Y)).ToList();
+        var uniform = shifts.All(d => Math.Abs(d.X - shifts[0].X) <= ModelEdit.Tolerance && Math.Abs(d.Y - shifts[0].Y) <= ModelEdit.Tolerance);
+        if (label == o.Label && story == o.Story && uniform && Math.Abs(shifts[0].X) <= ModelEdit.Tolerance && Math.Abs(shifts[0].Y) <= ModelEdit.Tolerance) return;
+        foreach (var c in curves)
+        {
+            CurveData made;
+            if (uniform) made = EtabsObjects.Moved(c, label, story, shifts[0].X, shifts[0].Y, dz);
+            else
+            {
+                made = EtabsObjects.Moved(c, label, story, 0, 0, dz);
+                var (si, sj) = kind == "line" ? (shifts[0], shifts[1]) : (shifts[c.Edge - 1], shifts[c.Edge % shifts.Count]);
+                var jAt = c.Type == "Circular Curve" ? 1 : made.Points.Count - 1;
+                made.Points[0] = [made.Points[0][0] + si.X, made.Points[0][1] + si.Y, made.Points[0][2]];
+                made.Points[jAt] = [made.Points[jAt][0] + sj.X, made.Points[jAt][1] + sj.Y, made.Points[jAt][2]];
+            }
+            m.Curves!.Add(made);
+        }
+        foreach (var u in meshes)
+            if (uniform) m.UserMeshes!.Add(new UserMesh { Label = label, Story = story, Extra = [.. u.Extra], Quads = u.Quads.Select(q => q.ToArray()).ToList(),
+                Points = u.Points.Select(p => new[] { p[0] + shifts[0].X, p[1] + shifts[0].Y, p[2] + dz }).ToList() });
+        // A shell reshaped loses its user mesh, which no longer fits it; ETABS meshes it again by itself.
     }
 
     /// <summary>The letters a label starts with (B12 gives B), or the kind's own when it has none.</summary>
@@ -120,6 +153,9 @@ public static class ModelOps
     /// <summary>Takes an object off its story: its assignment, loads and hinges; the object itself when no story has it any more.</summary>
     public static void Remove(StructuralModel m, Obj o)
     {
+        m.Curves?.RemoveAll(c => c.Kind == (o.Line ? "line" : "area") && c.Label == o.Label && c.Story == o.Story);
+        if (m.Curves is { Count: 0 }) m.Curves = null;
+        if (!o.Line) { m.UserMeshes?.RemoveAll(u => u.Label == o.Label && u.Story == o.Story); if (m.UserMeshes is { Count: 0 }) m.UserMeshes = null; }
         if (o.Line)
         {
             PropertyDefs.SetHinges(m, o.Label, o.Story, []);
@@ -196,7 +232,13 @@ public static class ModelOps
         if (PropertyDefs.HingesOf(m, o.Label, o.Story).Count > 0) throw new ArgumentException($"{o} has hinges at places along it: take them off first.");
         var (i, j) = (m.Point(line.PointI)!, m.Point(line.PointJ)!);
         var assign = m.LineAssigns.First(a => a.Label == o.Label && a.Story == o.Story);
-        var points = Enumerable.Range(0, parts + 1).Select(k => k == 0 ? i : k == parts ? j : m.PointAt(i.X + (j.X - i.X) * cuts[k - 1], i.Y + (j.Y - i.Y) * cuts[k - 1])).ToList();
+        // A curved beam is divided along its curve, each part a curve of the same kind (ETABS's Divide Frames on a curved beam).
+        var curve = EtabsObjects.Curve(m, "line", o.Label, o.Story);
+        if (curve is not null && curve.Type != "Circular Curve" && curve.Type != "Multilinear Curve")
+            throw new ArgumentException($"{o} is a {curve.Type.ToLowerInvariant()}: change it to a circular or multilinear curve to divide it (Modify/Show Frame Type).");
+        double[] Along(double t) => curve is null ? [i.X + (j.X - i.X) * t, i.Y + (j.Y - i.Y) * t] : EtabsObjects.At(curve, t);
+        var points = Enumerable.Range(0, parts + 1).Select(k => k == 0 ? i : k == parts ? j : Along(cuts[k - 1]) is var q ? m.PointAt(q[0], q[1]) : null!).ToList();
+        var bounds = new[] { 0.0 }.Concat(cuts).Append(1.0).ToList();
         var (ri, rj) = PropertyDefs.ReleasesOf(assign);
         var made = new List<Obj>();
         for (var k = 0; k < parts; k++)
@@ -210,6 +252,7 @@ public static class ModelOps
             if (k < parts - 1) PropertyDefs.Remove(a.Extra, "LENGTHOFFJ");
             m.LineAssigns.Add(a);
             foreach (var l in loads) { var c = Clone(l); c.Object = part.Label; m.LineLoads.Add(c); }
+            if (curve is not null) m.Curves!.Add(EtabsObjects.Part(curve, part.Label, bounds[k], bounds[k + 1]));
             made.Add(new Obj(true, part.Label, o.Story));
         }
         Remove(m, o);
@@ -412,6 +455,7 @@ public static class ModelOps
             if (m.PointAssigns.Exists(x => x.Point == map[g.Point] && x.Story == g.Story)) m.PointAssigns.Remove(g); else g.Point = map[g.Point];
         }
         foreach (var l in m.PointLoads) if (map.TryGetValue(l.Object, out var t)) l.Object = t;
+        EtabsObjects.PointsMerged(m, map);
         var removed = new List<Obj>();
         foreach (var l in m.Lines.Where(l => l.PointI == l.PointJ && l.StoriesBelowI == 0).ToList())
             foreach (var a in m.LineAssigns.Where(a => a.Label == l.Label).ToList()) { var o = new Obj(true, l.Label, a.Story); Remove(m, o); removed.Add(o); }

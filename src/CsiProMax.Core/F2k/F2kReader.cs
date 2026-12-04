@@ -203,8 +203,18 @@ public static class F2kReader
         var modal = T("MODAL CASE DEFINITIONS - EIGEN");
         var cases = new List<Dictionary<string, string>>();
         foreach (var name in statics.Select(r => S(r, "Name")).Distinct()) cases.Add(R(("Case", name), ("Type", "LinStatic")));
+        // Nonlinear static cases, through SAP2000's tables of the same (written from ETABS 23.2's field names, which SAFE shares).
+        var nonlinearCases = T("LOAD CASE DEFINITIONS - NONLINEAR STATIC");
+        foreach (var g in nonlinearCases.GroupBy(r => S(r, "Name")))
+        {
+            var first = g.First();
+            var init = S(first, "Initial Condition", "Unstressed");
+            cases.Add(R(("Case", g.Key), ("Type", "NonStatic"), ("InitialCond", init.Equals("Unstressed", StringComparison.OrdinalIgnoreCase) ? "Zero" : init)));
+        }
+        Put("CASE - STATIC 4 - NONLINEAR PARAMETERS", nonlinearCases.GroupBy(r => S(r, "Name")).Select(g => R(("Case", g.Key), ("GeoNonLin", S(g.First(), "Geometric Nonlinearity", "None")))));
+        Put("CASE - STATIC 1 - LOAD ASSIGNMENTS", nonlinearCases.Where(r => S(r, "Load Name").Length > 0).Select(r => R(("Case", S(r, "Name")), ("LoadType", "Load pattern"), ("LoadName", S(r, "Load Name")), ("LoadSF", S(r, "Load SF", "1")))));
         foreach (var r in modal) cases.Add(R(("Case", S(r, "Name")), ("Type", "LinModal")));
-        foreach (var r in summary.Where(r => S(r, "Type") is not ("Linear Static" or "Modal - Eigen" or "Hyperstatic")))
+        foreach (var r in summary.Where(r => S(r, "Type") is not ("Linear Static" or "Modal - Eigen" or "Hyperstatic" or "Nonlinear Static")))
             notes.Add($"Load case {S(r, "Name")} is SAFE's {S(r, "Type")} case, which this reader does not take yet; it was not read.");
         Put("LOAD CASE DEFINITIONS", cases);
         Put("CASE - STATIC 1 - LOAD ASSIGNMENTS", statics.Where(r => S(r, "Load Type", "Load") == "Load").Select(r => R(("Case", S(r, "Name")), ("LoadType", "Load pattern"), ("LoadName", S(r, "Load Name")), ("LoadSF", S(r, "Load SF", "1")))));
@@ -331,6 +341,13 @@ public static class F2kReader
             catch (ArgumentException ex) { notes.Add($"Design strip {g.Key}: {ex.Message}"); }
         }
         SlabObjects(m, T, points, floorStory, notes);
+
+        // The grid system's name and bubble size (SAP2000's tables, which the file is read through, have no name for it).
+        if (T("GRID DEFINITIONS - GENERAL").FirstOrDefault() is { } grid)
+        {
+            if (S(grid, "Name") is { Length: > 0 } gridName) m.GridSystem = gridName;
+            if (grid.ContainsKey("Bubble Size") && D(grid, "Bubble Size") > 0) StoryGridOptions.Set(m.GridSystemExtra, "BUBBLESIZE", E2kText.Number(D(grid, "Bubble Size")), quoted: false);
+        }
 
         // Wall sections and one-way slabs: SAP2000's area sections, which the file is read through, have no wall kind and
         // no one-way load, so SAFE's own rows give them back (Ahmed 2026-12-04: nothing lost going in or out).

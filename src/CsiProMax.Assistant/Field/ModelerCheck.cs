@@ -429,6 +429,86 @@ public static class ModelerCheck
           await act("m:undo"); await wait(1200);
           return {ok: `a ${kind} drawn and undone; a joint placed and undone`};
         });
+        // The program's other objects (Ahmed 2026-12-04: the Engine models everything the program does): each drawn by its clicks
+        // or form reaches the model, the link is edited and assigned on the page, and Edit > Undo takes all of it back.
+        await step("Draw > Draw Links, Dimension Lines, Reference Points and Planes, Area Around Point, Wall Stacks and Developed Elevation, Edit Links, Assign > Link and a curved beam reach the model, and Edit > Undo takes them back", async () => {
+          if (program !== "etabs") { await hmRun("set_model_program", {program: "etabs"}, true); for (let i = 0; i < 30 && program !== "etabs"; i++) { if (window.cpmPull) await window.cpmPull(); await wait(200); } }
+          const p = panes.find(x => x.mode === "plan");
+          if (!p) return {fail: "no plan view is open"};
+          active = panes.indexOf(p); draw();
+          for (let i = 0; i < 20 && !(p.M && p.M.to); i++) await wait(100);
+          if (!(p.M && p.M.to)) { const r = p.hold.getBoundingClientRect(); if (r.width < 4 || r.height < 4) return {fail: `the plan view has no room (${r.width} x ${r.height})`}; p.M = matrices(p, r.width, r.height); }
+          const z = elevationOf(p.story) ?? 0, click = async (x, y) => { const s = p.M.to([x, y, z]); await drawClick(p, s[0], s[1], false); await wait(300); };
+          const hint = () => document.getElementById("hint").textContent + " " + (hm.lastError || ""), m = () => P.model, areasBefore = areas.length, framesBefore = frames.length;
+          let undo = 0;
+          const pd = await hmRun("define_link", {name: "CPM-CHKL", type: "LINEAR", dofs: {U1: {stiffness: 1000}}}, true); if (!pd.ok) return {fail: "define_link: " + pd.error}; undo++;
+          act("d:link"); await wait(300); await click(0, 0); await click(6, 0); await wait(600);
+          let lk = frames.filter(f => f.other === "link"); if (lk.length !== 1) return {fail: `two clicks made ${lk.length} links: ` + hint()}; undo++;
+          sel.clear(); sel.add(lk[0].id); selChanged(); act("t:select");
+          if (offNow("m:ete:revLinks")) return {fail: "Reverse Link Connectivity is greyed with a link selected"};
+          await act("m:ete:revLinks"); await wait(900); undo++;
+          lk = frames.filter(f => f.other === "link"); if (lk.length !== 1 || Math.abs(lk[0].a[0] - 6) > 1e-6) return {fail: "Reverse Link Connectivity left end I at " + (lk[0] && lk[0].a)};
+          sel.clear(); sel.add(lk[0].id); selChanged();
+          etaLinkAxes(); await wait(300); document.querySelector(".dlg #laA").value = "30"; formOk("OK"); await wait(1200); undo++;
+          lk = frames.filter(f => f.other === "link"); if (!lk.length || Math.abs(lk[0].angle - 30) > 1e-6) return {fail: "Assign > Link > Local Axes left the angle at " + (lk[0] && lk[0].angle) + ": " + hint()};
+          act("d:dim"); await wait(300); await click(0, 0); await click(6, 0); await click(3, 1); await wait(600);
+          const dl = (m().dim_lines || [])[0]; if (!dl || Math.abs(dl[5] - 1) > 1e-6) return {fail: "Draw Dimension Lines made " + JSON.stringify(m().dim_lines || []) + ": " + hint()}; undo++;
+          act("d:refpt"); await wait(300); await click(3, 2.5); await wait(600);
+          if ((m().ref_points || []).length !== 1) return {fail: "Draw Reference Points made " + JSON.stringify(m().ref_points || []) + ": " + hint()}; undo++;
+          act("d:refpl"); await wait(300); await click(3, 2.5); await wait(600);
+          if (!(m().ref_planes || []).some(r => Math.abs(r[1] - z) < 1e-6)) return {fail: "Draw Reference Planes made " + JSON.stringify(m().ref_planes || []) + ": " + hint()}; undo++;
+          act("d:qarea"); await wait(300); edxS.qaX = 2; edxS.qaY = 1; edxS.qaAng = 0; await click(3, 2.5); await wait(600);
+          const qa = areas.length > areasBefore ? areas[areas.length - 1] : null, xs = qa ? qa.pts.map(q => q[0]) : [];
+          if (!qa || Math.abs(Math.max(...xs) - Math.min(...xs) - 2) > 1e-6) return {fail: "Quick Draw Area Around Point made no 2 by 1 floor: " + hint()}; undo++;
+          const walls = areas.filter(a => a.kind === "wall").length;
+          edx.stack = {key: "L", name: "L-Shaped Wall", fields: {LX: 2, LY: 2, T1: 200, T2: 200}, walls: [], m2: false, m3: false}; edxS.stackTop = edxS.stackBot = p.story; act("d:stack"); await wait(300); await click(3, 2.5); await wait(600);
+          if (areas.filter(a => a.kind === "wall").length !== walls + 2) return {fail: "Draw Wall Stacks (an L) made " + (areas.filter(a => a.kind === "wall").length - walls) + " walls: " + hint()}; undo++;
+          edx.devName = "CPM-CHKE"; act("d:devel"); await wait(300); await click(0, 0); await click(6, 0); drawEnter(p); await wait(1500);
+          if (!(m().dev_elevations || []).some(x => x[0] === "CPM-CHKE")) return {fail: "Draw Developed Elevation Definition made " + JSON.stringify(m().dev_elevations || []) + ": " + hint()}; undo++;
+          act("t:select");
+          const b = frames.findIndex(f => f.kind === "beam" && !f.other); if (b < 0) return {fail: "the model has no beam"};
+          sel.clear(); sel.add(b + 1); selChanged(); const bn = frames[b].name;
+          await act("m:ete:frameType"); await wait(1200);
+          const t = document.querySelector(".dlg #ctT"); if (!t) return {fail: "Modify/Show Frame Type... opened no form"};
+          t.value = "Circular Curve"; t.dispatchEvent(new Event("change")); await wait(200); formOk("OK"); await wait(1500);
+          const fb = frames.find(f => f.name === bn); if (!fb || !fb.curve || !(m().curves || []).some(c => c[0] === bn && c[3] === "Circular Curve")) return {fail: "Modify/Show Frame Type left " + bn + " straight: " + (formErr() || hint())}; undo++;
+          // A wall of the stack curved (Modify/Show Wall Curve Type, Spline) and a floor's edge (Slab Edge Type, Multilinear).
+          const wl = areas.find(a => a.kind === "wall" && a.story === p.story); if (!wl) return {fail: "the wall stack left no wall on " + p.story};
+          sel.clear(); sel.add(wl.id); selChanged(); const wn = wl.name;
+          await act("m:ete:wallCurve"); await wait(1200);
+          let ct = document.querySelector(".dlg #ctT"); if (!ct) return {fail: "Modify/Show Wall Curve Type... opened no form: " + hint()};
+          ct.value = "Spline Curve"; ct.dispatchEvent(new Event("change")); await wait(200); formOk("OK"); await wait(1500);
+          if (!(m().curves || []).some(c => c[0] === wn && c[3] === "Spline Curve") || !(areas.find(a => a.name === wn) || {}).wstrip) return {fail: "Modify/Show Wall Curve Type left " + wn + " straight: " + (formErr() || hint())}; undo++;
+          // Merge Shells to Create User Mesh on the story's floors, drawn with Shell User Mesh on, then exploded again.
+          const two = areas.filter(a => a.kind === "floor" && a.story === p.story && a.name !== qa.name);
+          if (two.length >= 2) {
+            sel.clear(); two.slice(0, 2).forEach(a => sel.add(a.id)); selChanged();
+            await act("m:ete:userMesh"); await wait(1500);
+            if ((m().user_mesh || []).length !== 1) return {fail: "Merge Shells to Create User Mesh made " + JSON.stringify((m().user_mesh || []).map(u => u[0])) + ": " + hint()}; undo++;
+            opt.umesh = true; draw(); await wait(300); opt.umesh = false;
+            const um = areas.find(a => a.name === m().user_mesh[0][0]); sel.clear(); if (um) sel.add(um.id); selChanged();
+            await act("m:ete:explode"); await wait(1500);
+            if ((m().user_mesh || []).length) return {fail: "Explode User Mesh to Shells left the user mesh: " + hint()}; undo++;
+          }
+          const fl = areas.find(a => a.kind === "floor" && a.name !== qa.name && a.story === p.story && a.pts.length === 4); if (!fl) return {fail: "no floor on " + p.story};
+          sel.clear(); sel.add(fl.id); selChanged(); const fn = fl.name;
+          await act("m:ete:edgeType"); await wait(1200);
+          ct = document.querySelector(".dlg #ctT"); if (!ct) return {fail: "Modify/Show Slab Edge Type... opened no form"};
+          ct.value = "Multilinear Curve"; ct.dispatchEvent(new Event("change")); await wait(200);
+          const ip = document.querySelector('.dlg [data-y="0"]'); if (!ip) return {fail: "the Multilinear Curve table has no internal point"};
+          ip.value = String(+ip.value + 0.5); formOk("OK"); await wait(1500);
+          if (!(m().curves || []).some(c => c[0] === fn && c[1] === "area" && c[3] === "Multilinear Curve") || !(areas.find(a => a.name === fn) || {}).draw) return {fail: "Modify/Show Slab Edge Type left " + fn + " straight: " + (formErr() || hint())}; undo++;
+          sel.clear(); selChanged();
+          const clad = areas.length; await act("m:edx:clad"); await wait(400); formOk("OK"); await wait(1800);
+          if (!(areas.length > clad)) return {fail: "Auto Draw Cladding drew no panel: " + hint()}; undo++;
+          sel.clear(); lk = frames.filter(f => f.other === "link"); sel.add(lk[0].id); selChanged();
+          await act("m:delete"); await wait(1200); undo++;
+          if (frames.some(f => f.other === "link")) return {fail: "Delete left the link: " + hint()};
+          sel.clear(); selChanged();
+          for (let i = 0; i < undo; i++) { await act("m:undo"); await wait(700); }
+          const left = [frames.some(f => f.other === "link") && "a link", (m().dim_lines || []).length && "a dimension line", (m().ref_points || []).length && "a reference point", (m().curves || []).length && "a curve", (m().dev_elevations || []).length && "a developed elevation", areas.length !== areasBefore && `${areas.length - areasBefore} areas`, frames.length !== framesBefore && `${frames.length - framesBefore} frames`].filter(Boolean);
+          return left.length ? {fail: `after ${undo} Undo steps the model still has ` + left.join(", ")} : {ok: `${undo} changes made on the page and undone`};
+        });
         await step("Edit > Replicate, Move and Divide Frames: each form on a selected beam reaches the model, and Edit > Undo takes it back", async () => {
           const b = frames.findIndex(f => f.kind === "beam");
           if (b < 0) return {fail: "the model has no beam"};
@@ -669,7 +749,7 @@ public static class ModelerCheck
           const m = programMenus(), words = l => (l || []).filter(Boolean).map(x => x[0]);
           const an = words(m.Analyze), dr = words(m.Draw), sub = (l, n) => words(((l || []).find(x => x && x[0] === n) || [])[1]);
           const want = {Analyze: ["Check Model...", "Set Active Degrees of Freedom...", "Set Load Cases To Run...", "Advanced SAPFire Options...", "Advanced Design and Response Recovery Options...", "Automatic Mesh Settings for Floors...", "Automatic Rectangular Mesh Settings for Walls...", "Analysis Model for Nonlinear Hinges...", "Cracking Analysis Options...", "Run Analysis", "Model Alive", "Merge Analysis Results", "Modify Undeformed Geometry...", "Show Analysis Messages...", "Last Analysis Run Log...", engine.res || hm.userLock ? "Unlock Model" : "Lock Model"],
-            Draw: ["Select Object", "Reshape Object", "Draw Joint Objects", "Draw Beam/Column/Brace Objects", "Draw Floor/Wall Objects", "Draw Grids", "Draw Section Cut...", "Snap Options...", "Draw Using Snap Only"],
+            Draw: ["Select Object", "Reshape Object", "Draw Joint Objects", "Draw Beam/Column/Brace Objects", "Draw Floor/Wall Objects", "Draw Links", "Draw Grids", "Draw Dimension Lines", "Draw Reference Points", "Draw Reference Planes", "Draw Section Cut...", "Draw Developed Elevation Definition...", "Draw Wall Stacks (Plan, Elev, 3D)...", "Auto Draw Cladding...", "Snap Options...", "Draw Using Snap Only", "Working Planes..."],
             "Draw Beam/Column/Brace Objects": ["Draw Beam/Column/Brace (Plan, Elev, 3D)", "Quick Draw Beams/Columns (Plan, Elev, 3D)", "Quick Draw Columns (Plan, 3D)", "Quick Draw Secondary Beams (Plan, 3D)", "Quick Draw Braces (Plan, Elev, 3D)"],
             "Draw Floor/Wall Objects": ["Draw Floor/Wall (Plan, Elev, 3D)", "Draw Rectangular Floor/Wall (Plan, Elev)", "Quick Draw Floor/Wall (Plan, Elev, 3D)", "Quick Draw Area Around Point (Plan)", "Draw Walls (Plan)", "Quick Draw Walls (Plan)", "Draw Wall Openings (Plan, Elev, 3D)"]};
           const got = {Analyze: an.filter(x => x !== "Engine Extras"), Draw: dr.filter(x => x !== "Engine Extras"), "Draw Beam/Column/Brace Objects": sub(m.Draw, "Draw Beam/Column/Brace Objects"), "Draw Floor/Wall Objects": sub(m.Draw, "Draw Floor/Wall Objects")};
