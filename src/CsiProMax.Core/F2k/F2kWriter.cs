@@ -224,8 +224,16 @@ public static class F2kWriter
             if (m.Point(pa.Point) is { } rp && m.StoryIndex(pa.Story) is var rsi && rsi >= 0 && Physical.At(m, rp, rsi) is var at)
                 restraintAt.TryAdd(PointKey(at.X, at.Y, at.Z), pa.Restraint!);
         var keyOf = index.ToDictionary(kv => kv.Value, kv => kv.Key, StringComparer.Ordinal);
+        // A far end that SAFE's own file has as a point, with no restraint in the model, is free: SAFE lists only restrained
+        // joints in JOINT ASSIGNMENTS - RESTRAINTS (each restrained far end has its row in safe-RC-PN-v23.f2k), so a far end
+        // set free in the Engine is left out of it rather than written fixed again (the random edits of PR 467, 2026-12-04).
+        // A far end SAFE's file did not have (a column added in the Engine) is fixed, as before.
         foreach (var far in farEnds.Distinct())
-            supports.Add((far, keyOf.TryGetValue(far, out var fk) && restraintAt.TryGetValue(fk, out var fr) ? fr : "UX UY UZ RX RY RZ"));
+        {
+            var known = keyOf.TryGetValue(far, out var fk);
+            if (known && restraintAt.TryGetValue(fk!, out var fr)) supports.Add((far, fr));
+            else if (!(known && m.Target == "safe" && safeNames.ContainsKey(fk!))) supports.Add((far, "UX UY UZ RX RY RZ"));
+        }
         if (below.Count + above.Count + wallRows.Count + supports.Count == 0 && options.Subgrade is null && !slabs.Any(sl => m.AreaAssigns.Find(x => x.Label == sl.Label && x.Story == sl.Story) is { } aa && PropertyDefs.Value(aa.Extra, "SPRINGPROP") is not null))
             notes.Add("Nothing holds the slab up: no columns, walls, supports or soil. Add supports or give a subgrade modulus before analysing in SAFE.");
 
