@@ -370,13 +370,15 @@ public static class RecordCoverage
 
     public static IReadOnlyList<SectionResult> Check(ProgramFile file, RecordLayouts layouts)
     {
-        if (file.Sections is null) throw new InvalidDataException("This file has no section table; files saved before version 20 are not read by layout yet.");
+        // A file with no section table (SAP2000 up to at least 24, ETABS 16) is one section: all the data after the
+        // three header texts (51 bytes), read by the layouts' Section@1 line.
+        var starts = file.Sections ?? [51];
         var results = new List<SectionResult>();
         var reader = new RecordReader(file.Data, layouts, FormatVersion(file));
-        for (var i = 0; i < file.Sections.Length; i++)
+        for (var i = 0; i < starts.Length; i++)
         {
-            var start = (int)file.Sections[i];
-            var end = i + 1 < file.Sections.Length ? (int)file.Sections[i + 1] : file.Data.Length;
+            var start = (int)starts[i];
+            var end = i + 1 < starts.Length ? (int)starts[i + 1] : file.Data.Length;
             try
             {
                 var section = reader.ReadSection(i + 1, start, end);

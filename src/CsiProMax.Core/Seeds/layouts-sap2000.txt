@@ -1,0 +1,3 @@
+# Record layouts of SAP2000 model files (.sdb), learnt only from files saved by SAP2000 (Ahmed 2026-12-04).
+# See ProgramFiles/RecordLayouts.cs for the field types. SAP2000 files up to 24 have no section table: the whole
+# model data after the header texts is Section@1.
