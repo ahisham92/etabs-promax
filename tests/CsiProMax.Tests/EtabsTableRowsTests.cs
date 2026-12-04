@@ -273,6 +273,35 @@ static class EtabsTableRowsTests
             Check(One("Group Assignments", "21")["GroupName"] == "B2" && One("Group Assignments", "21")["ObjectType"] == "Line", "a frame in a group");
         });
 
+        yield return ("etabs table rows: a cookie-cut floor, hinges in links and staged durations as the analysis-options capture holds them (ETABS 23.2, 2026-12-04)", () =>
+        {
+            // Lines from ao-1 and ao-2 (edb-older-versions/samples/analysis-options), with the table values set there.
+            var m = E2kReader.Read(string.Join("\n",
+                "$ STORIES - IN SEQUENCE FROM TOP", "  STORY \"Story2\" HEIGHT 3", "  STORY \"Base\" ELEV 0",
+                "$ POINT COORDINATES", "  POINT \"1\" 0 0", "  POINT \"2\" 6 0", "  POINT \"3\" 6 6", "  POINT \"4\" 0 6",
+                "$ AREA CONNECTIVITIES", "  AREA \"F1\" FLOOR 4 \"1\" \"2\" \"3\" \"4\" 0 0 0 0",
+                "$ AREA ASSIGNS", "  AREAASSIGN  \"F1\"  \"Story2\"  SECTION \"SLAB200\"  OBJMESHTYPE \"AUTOMESH\"  MESHAT \"BEAMS\"  MESHAT \"WALLS\"  MAXMESHSIZE 0.37 ADDRESTRAINT \"Yes\"  CARDINALPOINT \"MIDDLE\"  TRANSFORMSTIFFNESSFOROFFSETS \"No\"  ",
+                "$ ANALYSIS OPTIONS", "  MODELHINGESINLINKS \"Yes\"  ",
+                "$ LOAD CASES",
+                "  LOADCASE \"SC\"  TYPE  \"Nonlinear Static Staged Construction\"  INITCOND  \"NONE\"  MASSSOURCE  \"Previous\"  ",
+                "  LOADCASE \"SC\"  STAGE  \"Stage 1\"  DURATION  5 PROVIDEOUTPUT  \"Yes\"  USERCOMMENT  \"Story 1\"  ",
+                "  LOADCASE \"SC\"  STAGE  \"Stage 1\"  OPERATION  \"Add Structure\"  OBJECTTYPE  \"Group\"  OBJECTNAME  \"ST1\"  AGE  0 ",
+                "  LOADCASE \"SC\"  RESULTSSAVEDSTAGED  \"FinalStageEnd\"  ",
+                "  LOADCASE \"SC\"  SOLUTIONSCHEME  \"Iterative Events\"  MAXTOTALSTEPS  200 MAXNULLSTEPS  50 MAXEVENTSPERSTEP  24", ""));
+            var open = new Dictionary<string, List<Dictionary<string, string>>>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["Point Object Connectivity"] = [.. new[] { (0, 0), (6, 0), (6, 6), (0, 6) }.Select((p, i) => new Dictionary<string, string> { ["UniqueName"] = (i + 1).ToString(CultureInfo.InvariantCulture), ["X"] = p.Item1.ToString(CultureInfo.InvariantCulture), ["Y"] = p.Item2.ToString(CultureInfo.InvariantCulture), ["Z"] = "3" })],
+                ["Floor Object Connectivity"] = [new() { ["UniqueName"] = "9", ["UniquePt1"] = "1", ["UniquePt2"] = "2", ["UniquePt3"] = "3", ["UniquePt4"] = "4" }],
+            };
+            var t = EtabsTableRows.Of(m, EtabsTableRows.UniqueNames(m, open));
+            var mesh = t["Area Assignments - Floor Auto Mesh Options"].Single();
+            Check(mesh["MeshOption"] == "Auto Cookie Cut" && mesh["AtBeams"] == "Yes" && mesh["AtWalls"] == "Yes" && mesh["AtGrids"] == "No" && mesh["Submesh"] == "Yes" && mesh["SubmeshSize"] == "0.37" && mesh["Restraints"] == "Yes",
+                "the cookie-cut floor: " + string.Join(", ", mesh.Select(kv => kv.Key + "=" + kv.Value)));
+            Check(t["Analysis Options - Analysis Model for Nonlinear Hinges"][0]["ModelingOpt"] == "SeparateLink", "hinges in links are SeparateLink");
+            var stage = t["Load Case Definitions - Nonlinear Staged Construction"][0];
+            Check(stage["Duration"] == "5" && stage["Comments"] == "Story 1" && stage["ObjectType"] == "Group" && stage["AgeAtAdd"] == "0", "the stage's duration and comment: " + string.Join(", ", stage.Select(kv => kv.Key + "=" + kv.Value)));
+        });
+
         yield return ("etabs table rows: every row matches ETABS 23.2's own table rows of the same model (CPM_ETABS_TABLES)", () =>
         {
             var root = Environment.GetEnvironmentVariable("CPM_ETABS_TABLES");
