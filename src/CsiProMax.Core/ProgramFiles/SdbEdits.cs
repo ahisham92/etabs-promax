@@ -456,11 +456,13 @@ public sealed class SdbEdits
     /// <summary>The factors SAP2000 multiplies a library value by, per the file's units: stress, weight per volume and
     /// mass per volume (measured on 37, 11 and 11 values in kip and inch, 74, 21 and 21 in N and mm). A thermal
     /// coefficient in a kip and inch file is per degree F and is divided by 5/9 held as a 4-byte number; in an N and mm
-    /// file it is kept as it is. Files in other units (m and kN: New Zealand, Russia, Vietnam) were not in the saves.</summary>
+    /// file it is kept as it is. A file in m and kN (New Zealand, Russia, Vietnam: sap-materials-2 n022, n023, n025 to n027,
+    /// n030 to n037) is kept as it is in the kN and m model.</summary>
     static readonly Dictionary<(string Length, string Force), (double Stress, double Weight, double Mass, bool Fahrenheit)> LibraryUnits = new()
     {
         [("in", "Kip")] = (6894.7578895157785, 271447.1610045582, 10686896.102541663, true),
         [("mm", "N")] = (999.9999999999999, 999999.9999999998, 999999999.9999996, false),
+        [("m", "kN")] = (1, 1, 1, false),
     };
 
     static readonly Dictionary<string, int> LibraryTypes = new(StringComparer.OrdinalIgnoreCase) { ["Steel"] = 1, ["Concrete"] = 2, ["Aluminum"] = 4, ["ColdFormed"] = 5, ["Rebar"] = 6, ["Tendon"] = 7 };
@@ -493,7 +495,7 @@ public sealed class SdbEdits
     {
         Unlocked();
         var (libName, type, x, length, force) = LibraryMaterial(folder, region, standard, grade);
-        if (!LibraryUnits.TryGetValue((length, force), out var units)) throw Refused($"a library file in {length} and {force}; only kip and inch, and N and mm were in the saves");
+        if (!LibraryUnits.TryGetValue((length, force), out var units)) throw Refused($"a library file in {length} and {force}; only kip and inch, N and mm, and kN and m were in the saves");
         var materials = List("Materials");
         var name = libName;
         for (var k = 1; materials.Any(m => m.Field("Name")?.Text.Equals(name, StringComparison.OrdinalIgnoreCase) == true); k++) name = $"{libName}-{k}";
@@ -550,20 +552,25 @@ public sealed class SdbEdits
             }
             case 4:
             {
-                // m024, m031: the reader's names Fcy, Fty, Ftu hold the tensile ultimate, the compressive yield and the
-                // tensile yield, in that order; both yields were equal in the saves, so a pair that differs is refused.
+                // m024, m031, n021: the reader's names Fcy, Fty, Ftu hold the tensile ultimate, the tensile yield and
+                // the compressive yield, in that order. YieldStress and the curve's unit are the compressive yield (n021,
+                // 5052 H34: 24 ksi compressive, 26 tensile); with the compressive yield higher it could be the smaller
+                // one instead, which no save showed, so that is refused. A library aluminum with no temper (n023,
+                // Russia АД1М) has SAP2000's "~NothingString~" in both temper texts.
                 var al = m.Field("Aluminum")!;
-                if (D("compressiveYieldStrength") != D("tensileYieldStrength")) throw Refused("a library aluminum whose compressive and tensile yields differ; the saves had them equal");
+                var fcy = Stress("compressiveYieldStrength");
+                var fty = Stress("tensileYieldStrength");
+                if (fcy > fty) throw Refused("a library aluminum whose compressive yield is above its tensile yield; the saves had it equal or below");
                 al.Field("AlloyType")!.Number = (long)D("aluminumType");
                 SetText(al.Field("Alloy")!, x["aluminumAlloy"]);
-                SetText(al.Field("Temper")!, x["temperDesignationAlpha"]);
-                SetText(al.Items![3], x["temperDesignationNumeric"]);
+                SetText(al.Field("Temper")!, x.GetValueOrDefault("temperDesignationAlpha", "~NothingString~"));
+                SetText(al.Items![3], x.GetValueOrDefault("temperDesignationNumeric", "~NothingString~"));
                 SetDouble(al.Field("Fcy")!, Stress("tensileUltimateStrength"));
-                SetDouble(al.Field("Fty")!, Stress("compressiveYieldStrength"));
-                SetDouble(al.Field("Ftu")!, Stress("tensileYieldStrength"));
+                SetDouble(al.Field("Fty")!, fty);
+                SetDouble(al.Field("Ftu")!, fcy);
                 SetDouble(al.Field("Fsu")!, Stress("shearUltimateStrength"));
-                SetDouble(m.Field("YieldStress")!, Stress("tensileYieldStrength"));
-                YieldCurve(m, e, Stress("tensileYieldStrength"), Stress("tensileUltimateStrength"));
+                SetDouble(m.Field("YieldStress")!, fcy);
+                YieldCurve(m, e, fcy, fty, Stress("tensileUltimateStrength"));
                 break;
             }
             case 5:
@@ -572,7 +579,7 @@ public sealed class SdbEdits
                 SetDouble(cf.Field("Fy")!, Stress("minimumYieldStress"));
                 SetDouble(cf.Field("Fu")!, Stress("minimumTensileStress"));
                 SetDouble(m.Field("YieldStress")!, Stress("minimumYieldStress"));
-                YieldCurve(m, e, Stress("minimumYieldStress"), Stress("minimumTensileStress"));
+                YieldCurve(m, e, Stress("minimumYieldStress"), Stress("minimumYieldStress"), Stress("minimumTensileStress"));
                 break;
             }
             case 6:
@@ -606,15 +613,18 @@ public sealed class SdbEdits
     /// strain and stress over the yield stress (m019, m024, m031, m032): 13 points, the tension side 0, 1, then the
     /// strains 0.02, 0.05, 0.08 and 0.1 over Fy/E at 1, Fu/Fy, Fu/Fy and 1, and 10 further at 0; the compression side
     /// mirrors it. The point ids are SAP2000's own, the same in every save.</summary>
-    static void YieldCurve(Value material, double e, double fy, double fu)
+    static void YieldCurve(Value material, double e, double fy, double fy2, double fu)
     {
         var curve = material.Field("SSCurve");
         if (curve is not { Class: "S_SSCurve", Format: 3 } || curve.Field("PointIds") is not { } ids || curve.Field("Strain") is not { } strain || curve.Field("Stress") is not { } stress)
             throw NoTemplate("a material's stress-strain curve");
+        // Strains are in yield strains (fy / E) and stresses in fy. fy2 is the tensile yield where it differs from fy
+        // (n021 aluminum 5052 H34: 26 / 24 gives points B and E at 1.0833 and the last strain 0.1 / ey + 10 x 1.0833).
         var ey = fy / e;
         var r = fu / fy;
-        double[] ts = [0, 1, 0.02 / ey, 0.05 / ey, 0.08 / ey, 0.1 / ey, 0.1 / ey + 10];
-        double[] tf = [0, 1, 1, r, r, 1, 0];
+        var r1 = fy2 / fy;
+        double[] ts = [0, r1, 0.02 / ey, 0.05 / ey, 0.08 / ey, 0.1 / ey, 0.1 / ey + 10 * r1];
+        double[] tf = [0, r1, r1, r, r, r1, 0];
         var strains = ts.Skip(1).Reverse().Select(v => -v).Concat(ts).ToArray();
         var stresses = tf.Skip(1).Reverse().Select(v => -v).Concat(tf).ToArray();
         long[] pointIds = [0, -5, -4, -3, 0, -2, 1, 2, 0, 3, 4, 5, 0];
@@ -682,6 +692,112 @@ public sealed class SdbEdits
         SetDouble(mat.Field("YieldStress")!, d.Yield);
         materials.Add(mat);
         Recount("Materials");
+    }
+
+    // ---------------------------------------------------------------- the engineer's own material values
+    // pc-captures/sap-materials-2 (2026-12-04, SAP2000 26.3, a kN and m model): each call after SetMaterial (n001 to n009)
+    // and on the model's own library material (n010 to n013) changes only the values below. The note, GUID, colour,
+    // YieldStress, G and the second and third directions stay as they were.
+
+    Value MaterialNamed(string name, int? type = null)
+    {
+        Unlocked();
+        var m = List("Materials").FirstOrDefault(v => v.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no material {name}.");
+        if (!Is(m, "S_Material", 2)) throw Refused($"material {name}, a {m.Class} of format {m.Format}");
+        if (type is { } t && m.Field("Type")?.Number != t) throw Refused($"material {name} as type {t}; it is type {m.Field("Type")?.Number}");
+        if (m.Field("Temperatures")!.Items is not [_]) throw Refused("a material with more than one temperature");
+        return m;
+    }
+
+    Value MaterialTemperature(Value m) => m.Field("Temperatures")!.Items![0];
+
+    /// <summary>Sets an isotropic material's E, Poisson's ratio and thermal coefficient, as PropMaterial.SetMPIsotropic
+    /// does (n001 steel, n006 concrete, n010 library 4000Psi): SAP2000 writes the first direction's E and A only and
+    /// leaves G as it was. Every save kept the ratio it had, so a new ratio is refused (what G would get is not shown).</summary>
+    public void SetMaterialIsotropic(string name, double e, double u, double a)
+    {
+        var m = MaterialNamed(name);
+        if (m.Field("Type")?.Number is not (1 or 2)) throw Refused($"SetMPIsotropic on a material of type {m.Field("Type")?.Number}; the saves had steel and concrete");
+        var t0 = MaterialTemperature(m);
+        if (t0.Field("U")!.Items![0].Double != u) throw Refused($"a new Poisson's ratio for {name}; the saves kept the ratio, so what G becomes is not known");
+        SetDouble(t0.Field("E")!.Items![0], e);
+        SetDouble(t0.Field("A")!.Items![0], a);
+    }
+
+    /// <summary>Sets a rebar's E and thermal coefficient, as PropMaterial.SetMPUniaxial does (n007): the first
+    /// direction's E and A.</summary>
+    public void SetMaterialUniaxial(string name, double e, double a)
+    {
+        var t0 = MaterialTemperature(MaterialNamed(name, 6));
+        SetDouble(t0.Field("E")!.Items![0], e);
+        SetDouble(t0.Field("A")!.Items![0], a);
+    }
+
+    /// <summary>The gravity SAP2000 26.3 turns weight into mass with in a kN and m model, measured to the bit on three
+    /// saves (n002: 78.5 kN/m3, n003: 8 kN-s2/m4, n013: 25 kN/m3).</summary>
+    const double MaterialGravity = 9.80665019960652;
+
+    /// <summary>Sets a material's weight or mass per volume, as PropMaterial.SetWeightAndMass does: option 1 gives the
+    /// weight and SAP2000 works out the mass (n002, n013), option 2 the mass and SAP2000 works out the weight (n003).
+    /// Only a kN and m model was in the saves.</summary>
+    public void SetMaterialWeightAndMass(string name, int option, double value)
+    {
+        var m = MaterialNamed(name);
+        if (root.Field("StartUp")?.Items?[0].Number != 6) throw Refused("a material's weight in a model not in kN and m; only kN, m (6) were in the saves");
+        var t0 = MaterialTemperature(m);
+        switch (option)
+        {
+            case 1: SetDouble(t0.Field("UnitWeight")!, value); SetDouble(t0.Field("UnitMass")!, value / MaterialGravity); break;
+            case 2: SetDouble(t0.Field("UnitMass")!, value); SetDouble(t0.Field("UnitWeight")!, value * MaterialGravity); break;
+            default: throw Refused($"SetWeightAndMass option {option}; 1 (weight) and 2 (mass) were in the saves");
+        }
+    }
+
+    /// <summary>Sets a steel's strengths, as PropMaterial.SetOSteel_1 does (n004 and the library A992Fy50 in n012, with
+    /// its curve values as they were): Fy, Fu and the expected Fy and Fu. YieldStress stays. sap-writer x010 gave the
+    /// hysteresis type (2) and the strains at hardening, at the largest stress and at rupture too.</summary>
+    public void SetSteelStrengths(string name, double fy, double fu, double effFy, double effFu,
+        int? hysteresis = null, double? strainHardening = null, double? strainMax = null, double? strainRupture = null)
+    {
+        var st = MaterialNamed(name, 1).Field("Steel")!;
+        SetDouble(st.Field("Fy")!, fy);
+        SetDouble(st.Field("Fu")!, fu);
+        SetDouble(st.Field("EffFy")!, effFy);
+        SetDouble(st.Field("EffFu")!, effFu);
+        if (hysteresis is { } h) st.Field("SSHysType")!.Number = h;
+        if (strainHardening is { } s1) SetDouble(st.Field("StrainHardening")!, s1);
+        if (strainMax is { } s2) SetDouble(st.Field("StrainMax")!, s2);
+        if (strainRupture is { } s3) SetDouble(st.Field("StrainRupture")!, s3);
+    }
+
+    /// <summary>Sets a concrete's strength, as PropMaterial.SetOConcrete_1 does with its other values as they were (n005,
+    /// and the library 4000Psi in n011): Fc, and the expected Fc with it. sap-writer x009 gave the strain at Fc (0.002)
+    /// and the ultimate strain too.</summary>
+    public void SetConcreteStrength(string name, double fc, double? strainAtFc = null, double? ultimateStrain = null)
+    {
+        var c = MaterialNamed(name, 2).Field("Concrete")!;
+        SetDouble(c.Field("Fc")!, fc);
+        SetDouble(c.Field("EffFc")!, fc);
+        if (strainAtFc is { } s1) SetDouble(c.Field("StrainAtFc")!, s1);
+        if (ultimateStrain is { } s2) SetDouble(c.Field("UltimateStrain")!, s2);
+    }
+
+    /// <summary>Sets a rebar's strengths, as PropMaterial.SetORebar_1 does with its curve values as they were (n008).</summary>
+    public void SetRebarStrengths(string name, double fy, double fu, double effFy, double effFu)
+    {
+        var r = MaterialNamed(name, 6).Field("Rebar")!;
+        SetDouble(r.Field("Fy")!, fy);
+        SetDouble(r.Field("Fu")!, fu);
+        SetDouble(r.Field("EffFy")!, effFy);
+        SetDouble(r.Field("EffFu")!, effFu);
+    }
+
+    /// <summary>Sets a tendon's strengths, as PropMaterial.SetOTendon_1 does with its curve values as they were (n009).</summary>
+    public void SetTendonStrengths(string name, double fy, double fu)
+    {
+        var t = MaterialNamed(name, 7).Field("Tendon")!;
+        SetDouble(t.Field("Fy")!, fy);
+        SetDouble(t.Field("Fu")!, fu);
     }
 
     /// <summary>Deletes the last material when nothing refers to it, as PropMaterial.Delete does (sap-writer x015: tendon
