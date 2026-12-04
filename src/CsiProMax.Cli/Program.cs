@@ -20,6 +20,10 @@ const string Help = """
                                  The model in an .edb read without the program (units, stories, grids, properties,
                                  groups, functions, loads, cases, combinations; objects not yet), written as a text
                                  file; --compare says, section by section, whether it is the program's own export.
+      cpm file-model <sdb> <out.s2k> [--compare <export.s2k>] [--show n]
+                                 The same for a SAP2000 .sdb (saved by SAP2000 up to 24): its model as SAP2000's table
+                                 text, joints, frames, areas and their loads included; --compare says, table by table
+                                 and row by row, whether it is SAP2000's own export, and which fields are not read yet.
       cpm check <file>           Completeness and connectivity checks. Exit code 1 when there are errors.
       cpm quantities <file>      Lengths, areas and concrete volumes by section.
       cpm instabilities <file> [--program etabs|sap2000|safe]
@@ -101,6 +105,7 @@ try
             var input = Positional(1, "the program's model file to read");
             var output = Positional(2, "the text file to write");
             var file = CsiProMax.ProgramFiles.ProgramFile.Read(input);
+            if (file.Program.Equals("SAP2000", StringComparison.OrdinalIgnoreCase)) return SdbFileModel(file, output);
             var model = CsiProMax.ProgramFiles.EdbModel.Read(file);
             E2kWriter.WriteFile(model, output);
             Console.WriteLine($"Wrote {output}: {Summary(model)}");
@@ -182,6 +187,34 @@ string? Option(string name)
     var at = Array.IndexOf(args, name);
     if (at < 0) return null;
     return at + 1 < args.Length ? args[at + 1] : throw new UserError($"{name} needs a value.");
+}
+
+// Ahmed 2026-12-04: the model of a SAP2000 .sdb read without SAP2000, written as SAP2000's own table text (.s2k); with
+// --compare, each table written is compared with SAP2000's export of the same model, row by row.
+int SdbFileModel(CsiProMax.ProgramFiles.ProgramFile file, string output)
+{
+    var result = CsiProMax.ProgramFiles.SdbModel.S2k(file);
+    File.WriteAllText(output, result.Text);
+    var model = CsiProMax.S2k.S2kReader.Read(result.Text, Path.GetFileNameWithoutExtension(output)).Model;
+    Console.WriteLine($"Wrote {output}: {CsiProMax.CsiTables.CsiTableText.Names(result.Text).Count} tables, {result.Sources.Count:N0} values, each with the record it came from. {Summary(model)}");
+    foreach (var note in result.Notes) Console.WriteLine("  left out: " + note);
+    if (Option("--compare") is not { } reference) return 0;
+    var results = CsiProMax.ProgramFiles.S2kTableDiff.Compare(File.ReadAllText(reference), result.Text);
+    var show = Option("--show") is { } s ? int.Parse(s, CultureInfo.InvariantCulture) : 3;
+    foreach (var r in results)
+    {
+        Console.WriteLine($"  {r.Table,-58} {r.Matched,6} of {r.Expected,6} rows the same{(r.SameOnRead ? "" : $", {r.Missing.Count} missing, {r.Extra.Count} not in the export")}");
+        if (r.NotRead.Count > 0) Console.WriteLine("      fields not read: " + string.Join(", ", r.NotRead));
+        foreach (var m in r.Missing.Take(show)) Console.WriteLine("      export:  " + m);
+        foreach (var m in r.Extra.Take(show)) Console.WriteLine("      read:    " + m);
+    }
+    var exported = CsiProMax.CsiTables.CsiTableText.Names(File.ReadAllText(reference)).Distinct().ToList();
+    var notWritten = exported.Except(results.Select(r => r.Table), StringComparer.OrdinalIgnoreCase).ToList();
+    if (notWritten.Count > 0) Console.WriteLine($"  tables of the export not written: {string.Join(", ", notWritten)}");
+    var same = results.Count(r => r.Same);
+    var sameOnRead = results.Count(r => r.SameOnRead);
+    Console.WriteLine($"{same} of {exported.Count} tables the same as the program's export; {sameOnRead} of {results.Count} written the same on the fields read.");
+    return same == exported.Count ? 0 : 1;
 }
 
 static double Number(string text, string name) =>
