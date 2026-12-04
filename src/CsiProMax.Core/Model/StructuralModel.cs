@@ -34,6 +34,19 @@ public sealed class StructuralModel
     public List<PointAssign> PointAssigns { get; set; } = [];
     public List<LineAssign> LineAssigns { get; set; } = [];
     public List<AreaAssign> AreaAssigns { get; set; } = [];
+    /// <summary>ETABS's link objects ($ LINK CONNECTIVITIES and $ LINK ASSIGNS); null when there are none.</summary>
+    public List<LinkObject>? Links { get; set; }
+    /// <summary>Curved beams and floor edges ($ LINE CURVE DATA, $ AREA CURVE DATA); null when every one is straight.</summary>
+    public List<CurveData>? Curves { get; set; }
+    /// <summary>Shells meshed by the user (AREAUSERMESH lines under each area's assignment); null when there are none.</summary>
+    public List<UserMesh>? UserMeshes { get; set; }
+    /// <summary>Reference points and planes (REFERENCEPOINT, REFERENCEPLANE in $ GRIDS); null when there are none.</summary>
+    public List<ReferencePoint>? ReferencePoints { get; set; }
+    public List<ReferencePlane>? ReferencePlanes { get; set; }
+    /// <summary>$ DIMENSION LINES: ETABS's default line per grid system and the lines drawn by the user; null when there are none.</summary>
+    public List<DimensionLine>? DimensionLines { get; set; }
+    /// <summary>$ DEVELOPED ELEVATIONS; null when there are none.</summary>
+    public List<DevelopedElevation>? DevelopedElevations { get; set; }
     public List<LoadPattern> LoadPatterns { get; set; } = [];
     public List<PointLoad> PointLoads { get; set; } = [];
     public List<LineLoad> LineLoads { get; set; } = [];
@@ -224,7 +237,9 @@ public sealed class LineObject
     public List<string> Extra { get; set; } = [];
 }
 
-public enum AreaKind { Floor, Wall, Ramp }
+/// <summary>An area object's kind as the .e2k names it: FLOOR, PANEL (a wall), RAMP, or AREA, a null area of no stiffness
+/// (ETABS 23.2's Auto Draw Cladding makes these, section None; captured on Ahmed's PC 2026-12-04).</summary>
+public enum AreaKind { Floor, Wall, Ramp, Null }
 
 public sealed class AreaObject
 {

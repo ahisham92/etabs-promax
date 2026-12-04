@@ -55,6 +55,15 @@ public static class E2kReader
         }
 
         if (!sawHeading) throw new E2kFormatException("This is not an ETABS text file: it has no '$' section headings.");
+        // A null area that is an opening (AREAASSIGN ... OPENING "Yes") stays the line it was: the slab openings
+        // (SlabDefs.Openings) keep it so. The others (cladding) are null area objects.
+        foreach (var (label, nullLine) in state.NullAreas)
+            if (model.AreaAssigns.Any(a => a.Label == label && SlabDefs.IsOpening(a)))
+            {
+                model.Areas.RemoveAll(a => a.Label == label && a.Kind == AreaKind.Null);
+                if (!model.UnparsedLines.TryGetValue(S.Areas, out var kept)) model.UnparsedLines[S.Areas] = kept = [];
+                kept.Add(nullLine);
+            }
         SlabDefs.FromEtabs(model);
         storiesTopFirst.Reverse();
         model.Stories = storiesTopFirst;
@@ -168,10 +177,12 @@ public static class E2kReader
                     case "FLOOR": kind = AreaKind.Floor; break;
                     case "PANEL": kind = AreaKind.Wall; break;
                     case "RAMP": kind = AreaKind.Ramp; break;
+                    case "AREA": kind = AreaKind.Null; break;
                     default: return false;
                 }
                 var count = (int)ToNumber(rest[2], line);
                 if (rest.Count < 3 + 2 * count) throw new E2kFormatException($"An area needs {count} points and {count} story offsets: {line.Trim()}");
+                if (kind == AreaKind.Null) state.NullAreas[Name(0)] = line;
                 model.Areas.Add(new AreaObject
                 {
                     Label = Name(0), Kind = kind,
@@ -221,6 +232,120 @@ public static class E2kReader
                 if (extra.Count > 0) assign.Extra.Add(extra);
                 return true;
             }
+            case "REFERENCEPLANE" when rest.Count >= 1:
+            {
+                var extra = rest.Skip(1).ToList();
+                var z = Take(extra, "Z"); var vis = Take(extra, "VISIBLE"); var label = Take(extra, "LABEL");
+                (model.ReferencePlanes ??= []).Add(new ReferencePlane
+                {
+                    System = Name(0), Z = z is null ? 0 : ToNumber(z, line), Visible = vis is null || Yes(vis), Label = label ?? "", Extra = extra,
+                });
+                return true;
+            }
+            case "REFERENCEPOINT" when rest.Count >= 1:
+            {
+                var extra = rest.Skip(1).ToList();
+                var x = Take(extra, "X"); var y = Take(extra, "Y"); var vis = Take(extra, "VISIBLE");
+                (model.ReferencePoints ??= []).Add(new ReferencePoint
+                {
+                    System = Name(0), X = x is null ? 0 : ToNumber(x, line), Y = y is null ? 0 : ToNumber(y, line), Visible = vis is null || Yes(vis), Extra = extra,
+                });
+                return true;
+            }
+            case "LINK" when rest.Count >= 7 && rest[1] == "POINT1" && rest[4] == "POINT2":
+            {
+                var k = new LinkObject { Label = Name(0), StoryI = Name(2), PointI = Name(3), StoryJ = Name(5), PointJ = Name(6), Extra = rest.Skip(7).ToList() };
+                (model.Links ??= []).Add(k);
+                state.Links[k.Label] = k;
+                return true;
+            }
+            case "LINKASSIGN" when rest.Count >= 1:
+            {
+                if (!state.Links.TryGetValue(Name(0), out var k)) return false;
+                var extra = rest.Skip(1).ToList();
+                k.Property = Take(extra, "PROPERTY") ?? k.Property;
+                if (Take(extra, "ANG") is { } ang) k.Angle = ToNumber(ang, line);
+                if (extra.Count > 0) k.AssignExtra.Add(extra);
+                return true;
+            }
+            case "LINECURVEDATA" or "AREACURVEDATA" when rest.Count >= 4:
+            {
+                var area = t[0] == "AREACURVEDATA";
+                var at = 2;
+                var edge = 0;
+                if (area)
+                {
+                    if (rest[2] != "EDGENUM" || rest.Count < 6) return false;
+                    edge = (int)ToNumber(rest[3], line); at = 4;
+                }
+                var key = (area ? "area" : "line", Name(0), Name(1), edge);
+                var tail = rest.Skip(at).ToList();
+                if (tail[0] == "CURVETYPE")
+                {
+                    var type = Take(tail, "CURVETYPE") ?? ""; Take(tail, "NUMCURVEPTS");
+                    var c = new CurveData { Kind = key.Item1, Label = key.Item2, Story = key.Item3, Edge = edge, Type = type, Extra = tail };
+                    (model.Curves ??= []).Add(c);
+                    state.Curves[key] = c;
+                    return true;
+                }
+                if (tail[0] == "POINT" && state.Curves.TryGetValue(key, out var curve))
+                {
+                    var gx = Value(tail, "GLOBALX"); var gy = Value(tail, "GLOBALY"); var gz = Value(tail, "GLOBALZ");
+                    if (gx is null || gy is null || gz is null || tail.Count != 8) return false;
+                    curve.Points.Add([ToNumber(gx, line), ToNumber(gy, line), ToNumber(gz, line)]);
+                    return true;
+                }
+                return false;
+            }
+            case "AREAUSERMESH" when rest.Count >= 4:
+            {
+                var key = (Name(0), Name(1));
+                var tail = rest.Skip(2).ToList();
+                if (tail[0] == "NUMPOINTS")
+                {
+                    Take(tail, "NUMPOINTS"); Take(tail, "NUMQUADS");
+                    var u = new UserMesh { Label = key.Item1, Story = key.Item2, Extra = tail };
+                    (model.UserMeshes ??= []).Add(u);
+                    state.Meshes[key] = u;
+                    return true;
+                }
+                if (!state.Meshes.TryGetValue(key, out var mesh)) return false;
+                if (tail[0] == "POINT" && tail.Count == 5 && (int)ToNumber(tail[1], line) == mesh.Points.Count + 1)
+                {
+                    mesh.Points.Add([ToNumber(tail[2], line), ToNumber(tail[3], line), ToNumber(tail[4], line)]);
+                    return true;
+                }
+                if (tail[0] == "QUAD" && tail.Count == 6 && (int)ToNumber(tail[1], line) == mesh.Quads.Count + 1)
+                {
+                    mesh.Quads.Add([.. tail.Skip(2).Select(q => (int)ToNumber(q, line))]);
+                    return true;
+                }
+                return false;
+            }
+            case "DIMLINE" when rest.Count >= 2:
+            {
+                if (rest[0] == "DEFAULTSYSTEM")
+                {
+                    (model.DimensionLines ??= []).Add(new DimensionLine { DefaultSystem = Unquote(rest[1]), Extra = rest.Skip(2).ToList() });
+                    return true;
+                }
+                var extra = rest.ToList();
+                double N(string k) => Take(extra, k) is { } v ? ToNumber(v, line) : throw new E2kFormatException($"{k} is missing in: {line.Trim()}");
+                var d = new DimensionLine { X1 = N("GX1"), Y1 = N("GY1"), X2 = N("GX2"), Y2 = N("GY2"), DrawX1 = N("PX1"), DrawY1 = N("PY1"), DrawX2 = N("PX2"), DrawY2 = N("PY2") };
+                d.Extra = extra;
+                (model.DimensionLines ??= []).Add(d);
+                return true;
+            }
+            case "ELEVATION" when rest.Count >= 3 && rest[1] == "PTCOORDS":
+            {
+                var nums = Unquote(rest[2]).Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(v => ToNumber(v, line)).ToList();
+                if (nums.Count % 2 != 0) return false;
+                (model.DevelopedElevations ??= []).Add(new DevelopedElevation
+                {
+                    Name = Name(0), Points = Enumerable.Range(0, nums.Count / 2).Select(i => new[] { nums[2 * i], nums[2 * i + 1] }).ToList(), Extra = rest.Skip(3).ToList(),
+                });
+                return true;
+            }
             case "LOADPATTERN":
             {
                 var extra = rest.Skip(1).ToList();
@@ -267,7 +392,14 @@ public static class E2kReader
         public readonly Dictionary<(string, string), PointAssign> PointAssigns = [];
         public readonly Dictionary<(string, string), LineAssign> LineAssigns = [];
         public readonly Dictionary<(string, string), AreaAssign> AreaAssigns = [];
+        public readonly Dictionary<string, LinkObject> Links = [];
+        /// <summary>Null areas (AREA "A1" AREA ...) as read, by label.</summary>
+        public readonly Dictionary<string, string> NullAreas = [];
+        public readonly Dictionary<(string, string, string, int), CurveData> Curves = [];
+        public readonly Dictionary<(string, string), UserMesh> Meshes = [];
     }
+
+    private static bool Yes(string v) => v.Equals("Yes", StringComparison.OrdinalIgnoreCase);
 
     private static T Definition<T>(List<T> list, string name) where T : Definition, new()
     {

@@ -991,6 +991,9 @@ function load(pack, keep) {
   frames = (m.frames || []).map((f, i) => ({id: i + 1, type: "f", name: String(f[0]), kind: f[1], section: f[2], story: f[3], a: [f[4], f[5], f[6]], b: [f[7], f[8], f[9]]}));
   // SAP2000's cables, tendons and links (kept as its tables) drawn and picked as lines, marked with what they are.
   for (const o of m.sap_objects || []) if (o[0] !== "solid" && (o[2] || []).length) frames.push({id: frames.length + 1, type: "f", name: String(o[1]), kind: o[0], section: "", story: "", a: o[2][0], b: o[2][1] || o[2][0], other: o[0]});
+  // ETABS's link objects of the Engine's model (Draw > Draw Links), drawn and picked as lines as ETABS draws them, by
+  // their label, with their link property as the section (Select by Link/Support Property finds them).
+  if (program === "etabs") for (const k of m.links || []) frames.push({id: frames.length + 1, type: "f", name: String(k[0]), kind: "link", section: String(k[1] || ""), story: "", a: k[2], b: k[3], angle: +k[4] || 0, other: "link"});
   frames.forEach(f => { f.ia = idxAt(f.a); f.ib = idxAt(f.b); });
   assign = Object.assign({f: {}, a: {}, j: {}}, m.assign || {});
   // An area assigned as an opening, or a ramp, keeps its own kind: the form turns each on and off (ETABS's Object Present in View).
@@ -999,6 +1002,7 @@ function load(pack, keep) {
   for (const o of m.sap_objects || []) if (o[0] === "solid" && (o[2] || []).length === 8)
     for (const f of [[1, 3, 5, 7], [2, 4, 6, 8], [1, 2, 5, 6], [3, 4, 7, 8], [1, 2, 3, 4], [5, 6, 7, 8]]) areas.push({id: frames.length + areas.length + 1, type: "a", name: String(o[1]), kind: "solid", section: "", pts: [0, 1, 3, 2].map(k => o[2][f[k] - 1]), other: "solid"});
   areas.forEach(a => { a.idx = a.pts.map(idxAt); a.story = storyAt(a, m.stories || []); });
+  edxLoad(m);
   stories = (m.stories || []).slice().sort((a, b) => a.elevation - b.elevation);
   sizes = m.frame_sizes || {}; slabT = m.area_sizes || {};
   sectionMat = new Map(Object.entries(m.section_materials || {}));
@@ -2246,7 +2250,8 @@ function buildGeometry() {
   const tri = (L, p, n, id, pi, pw) => L.push(p[0], p[1], p[2], n[0], n[1], n[2], id, pi[0], pi[1], pi[2], pi[3], pw[0], pw[1], pw[2], pw[3]);
   const seg = (A, B, ia, ib, id, w, dash, L) => { for (const [e, s] of [[0, -1], [0, 1], [1, 1], [0, -1], [1, 1], [1, -1]]) (L || lines).push(A[0], A[1], A[2], B[0], B[1], B[2], ia, ib, e, s, w, id, dash || 0, 0, 0, 0, 0); };
   const edge = (p, pi, q, qi, id) => edges.push(p[0], p[1], p[2], pi, id, q[0], q[1], q[2], qi, id);
-  for (const f0 of frames) {
+  // A curved beam (Line Drawing Type, Modify/Show Frame Type) is drawn piece by piece along its curve.
+  for (const f0 of frames.flatMap(edxPieces)) {
     const mid = mul(add(f0.a, f0.b), 0.5), f = opt.shrink ? Object.assign(Object.create(f0), {a: shrinkTo(f0.a, mid), b: shrinkTo(f0.b, mid)}) : f0;
     seg(f.a, f.b, f.ia, f.ib, f.id, f.kind === "column" ? 3 : 2.2);
     if (!extrude) continue;
@@ -2271,7 +2276,10 @@ function buildGeometry() {
   const fine = areas.length > 6000 ? 1 : areas.length > 2000 ? 3 : 5;
   meshDrawn = meshWanted(); if (meshDrawn) meshIndex();
   const mxyz = n => pointXyz.has(n) ? pointXyz.get(n) : meshPts.get(n), midx = n => pointIdx.has(n) ? pointIdx.get(n) : meshIdx.has(n) ? meshIdx.get(n) : -1;
-  for (const a of areas) {
+  for (const a0 of areas) {
+    // A curved wall is drawn as strips along its curve; a floor with curved edges by its outline along them (edxLoad).
+    if (a0.wstrip) { edxWallStrips(a0, tri, edge, solidA); continue; }
+    const a = a0.draw ? Object.assign(Object.create(a0), {pts: a0.draw, idx: a0.didx}) : a0;
     const cen = mul(a.pts.reduce(add, [0, 0, 0]), 1 / (a.pts.length || 1)), pts = opt.shrink ? a.pts.map(q => shrinkTo(q, cen)) : a.pts, n0 = newell(pts), n = a.kind === "wall" ? n0 : (n0[2] < 0 ? mul(n0, -1) : n0), m = pts.length;
     if (m < 3) continue;
     // An opening is not filled: its outline crossed corner to corner, as ETABS draws one.
@@ -2824,8 +2832,8 @@ function drawWire2D(p, g, M, T) {
   g.lineJoin = "round"; g.lineCap = "round";
   if (p.auxInfo) { g.strokeStyle = css(T.grid); g.globalAlpha = GRID_ALPHA; g.lineWidth = 1; g.setLineDash([9, 4, 2, 4]); const s = gridSpan(); for (const b of p.auxInfo.bub) { const a = to(b.at), c = to(b.from); g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(c[0], c[1]); g.stroke(); } g.setLineDash([]); g.globalAlpha = 1; }
   const hex = id => "#" + [0, 1, 2].map(k => baseColour[id * 3 + k].toString(16).padStart(2, "0")).join("");
-  for (const a of areas) { if (!p.vis[a.id]) continue; const pts = a.pts.map((q, i) => to(shiftOf(q, a.idx[i]))); g.beginPath(); pts.forEach((q, i) => i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1])); g.closePath(); g.globalAlpha = 0.3; g.fillStyle = hex(a.id); g.fill(); g.globalAlpha = 1; g.strokeStyle = sel.has(a.id) ? T.pick : hex(a.id); g.lineWidth = 1; g.stroke(); }
-  for (const f of frames) { if (!p.vis[f.id]) continue; const a = to(shiftOf(f.a, f.ia)), b = to(shiftOf(f.b, f.ib)); g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.strokeStyle = sel.has(f.id) ? T.pick : hover === f.id ? T.lit : hex(f.id); g.lineWidth = f.kind === "column" ? 1.5 : 1.1; g.stroke(); }
+  for (const a of areas) { if (!p.vis[a.id]) continue; const pts = a.wstrip ? a.wstrip.bot.concat(a.wstrip.top.slice().reverse()).map(to) : (a.draw || a.pts).map((q, i) => to(shiftOf(q, (a.draw ? a.didx : a.idx)[i]))); g.beginPath(); pts.forEach((q, i) => i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1])); g.closePath(); g.globalAlpha = 0.3; g.fillStyle = hex(a.id); g.fill(); g.globalAlpha = 1; g.strokeStyle = sel.has(a.id) ? T.pick : hex(a.id); g.lineWidth = 1; g.stroke(); }
+  for (const f of frames) { if (!p.vis[f.id]) continue; const a = to(shiftOf(f.a, f.ia)), b = to(shiftOf(f.b, f.ib)); g.beginPath(); g.moveTo(a[0], a[1]); if (f.curve) for (const q of f.curve.slice(1, -1)) { const c = to(q); g.lineTo(c[0], c[1]); } g.lineTo(b[0], b[1]); g.strokeStyle = sel.has(f.id) ? T.pick : hover === f.id ? T.lit : hex(f.id); g.lineWidth = f.kind === "column" ? 1.5 : 1.1; g.stroke(); }
 }
 function drawDiag2D(g, M, d) {
   const to = M.to;
@@ -2888,6 +2896,7 @@ function overlay(p, g, M, T, w, h) {
     for (const [i, j] of [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]]) if (c[i][3] && c[j][3]) { g.beginPath(); g.moveTo(c[i][0], c[i][1]); g.lineTo(c[j][0], c[j][1]); g.stroke(); } g.setLineDash([]); }
   if (opt.supports && !gl) drawSupports(p, g, to, T);
   if (opt.pt !== false) drawPT(p, g, to, T);
+  edxDraw(p, g, to, T);
   drawMarks(p, g, to, T);
   drawSelJoints(p, g, to, T);
   drawInst(p, g, to, T);
@@ -3650,7 +3659,7 @@ function wire(p) {
     if (d.act === "measure") { if (!d.moved && d.button === 0) etvMeasureClick(p, x, y, false); else if (d.button === 2) { if (etv.measure && etv.measure.cancel) etv.measure.cancel(); etv.measure = null; } return; }
     if (d.act === "walk") return;
     if (d.act === "iline") { p.iline = null; if (d.moved) { const n = lineSelect(p, [d.x0, d.y0], [x, y]); $("hint").textContent = n + " objects crossed by the line selected."; } else draw(); return; }
-    if (!d.moved && d.button === 2 && tool.startsWith("d:") && hm.chain.length) { drawEnd(p); return; } // ends the line as Esc does
+    if (!d.moved && d.button === 2 && tool.startsWith("d:") && hm.chain.length) { if (!edxEnter(p)) drawEnd(p); return; } // ends the line as Esc does
     if (!d.moved) {
       if (d.button === 2) return rightClick(p, x, y, e.shiftKey, e.clientX, e.clientY);
       if (d.button === 0 && (d.act === "box" || d.act === "orbit" || d.act === "pan")) {
@@ -3672,7 +3681,7 @@ function wire(p) {
       else boxSelect(p, r, x < d.x0, true);
     }
   });
-  cv.addEventListener("dblclick", e => { const [x, y] = local(e); if (tool.startsWith("measure:")) { if (etv.measure && etv.measure.kind === "area" && etv.measure.pts.length > 3) { etv.measure.pts.pop(); etvMeasureClick(p, x, y, true); } return; } if (tool === "walk") return; if (tool.startsWith("d:")) { if (drawKind() === "floor") drawClick(p, x, y, true); return; } const {j, id} = pickAt(p, x, y, 5); if (j) return jointInfo(j); if (id) infoWindow(id); });
+  cv.addEventListener("dblclick", e => { const [x, y] = local(e); if (tool.startsWith("measure:")) { if (etv.measure && etv.measure.kind === "area" && etv.measure.pts.length > 3) { etv.measure.pts.pop(); etvMeasureClick(p, x, y, true); } return; } if (tool === "walk") return; if (tool.startsWith("d:")) { if (drawKind() === "floor" || drawKind() === "devel") drawClick(p, x, y, true); return; } const {j, id} = pickAt(p, x, y, 5); if (j) return jointInfo(j); if (id) infoWindow(id); });
   cv.addEventListener("pointerleave", () => { $("coords").textContent = ""; hideTip(); if (hover) { hover = 0; draw(); } if (snapHover) { snapHover = null; draw(); } });
   cv.addEventListener("contextmenu", e => e.preventDefault());
   cv.addEventListener("auxclick", e => e.preventDefault());
@@ -5450,10 +5459,10 @@ async function infoWindow(id) {
   let geo;
   if (o.type === "f") {
     const c = mul(add(o.a, o.b), 0.5);
-    geo = [pr("Line Type", "Straight"), pr("Joints", names.join("; "), jointKids), pr("Length", num(len(sub(o.b, o.a))), null, null, {unit: l}), pr("Centroid X", num(c[0]), null, null, {unit: l}), pr("Centroid Y", num(c[1]), null, null, {unit: l}), pr("Centroid Z", num(c[2]), null, null, {unit: l})];
+    geo = [pr("Line Type", o.curveType || "Straight"), pr("Joints", names.join("; "), jointKids), pr("Length", num(o.curve ? o.curve.slice(1).reduce((t, q, i) => t + len(sub(q, o.curve[i])), 0) : len(sub(o.b, o.a))), null, null, {unit: l}), pr("Centroid X", num(c[0]), null, null, {unit: l}), pr("Centroid Y", num(c[1]), null, null, {unit: l}), pr("Centroid Z", num(c[2]), null, null, {unit: l})];
   } else {
     const g = shellGeometry(o.pts), wall = o.kind === "wall" || Math.abs(Math.max(...o.pts.map(p => p[2])) - Math.min(...o.pts.map(p => p[2]))) > tol() * 10;
-    geo = [pr("Number of Joints/Edges", o.pts.length), pr("Edge Type", "Straight", o.pts.map((_, i) => pr("Edge " + (i + 1), "Straight"))), pr("Joints", names.join("; "), jointKids),
+    geo = [pr("Number of Joints/Edges", o.pts.length), pr("Edge Type", (t => t.length ? (t.length === o.pts.length && t.every(x => x === t[0]) ? t[0] : "Varies") : "Straight")(Object.values(o.edgeTypes || {})), o.pts.map((_, i) => pr("Edge " + (i + 1), (o.edgeTypes || {})[i + 1] || "Straight"))), pr("Joints", names.join("; "), jointKids),
       pr("Total Area", num(g.area), null, null, {unit: l + "²"}), pr("Centroid X", num(g.centroid[0]), null, null, {unit: l}), pr("Centroid Y", num(g.centroid[1]), null, null, {unit: l})];
     if (wall) geo.push(pr("Centroid Z", num(g.centroid[2]), null, null, {unit: l}));
     geo.push(pr("Perimeter", num(g.perimeter), null, null, {unit: l}), pr("Polar Inertia (Ix + Iy)", fmt(g.polar), null, null, {unit: l + "⁴"}));
@@ -8284,16 +8293,22 @@ function etnMessages() {
 }
 // ETABS 23.2's Draw menu in its order and words (pictures "00 Draw menu", "01 Draw Floor-Wall submenu", "02 Draw
 // Beam-Column-Brace submenu"). Draw Section Cut is greyed until there are results, as ETABS greys it. Design strips,
-// tendons and slab rebar are not in ETABS's Draw menu: they are the Engine's, under Engine Extras.
+// tendons and slab rebar are not in ETABS's Draw menu: they are the Engine's, under Engine Extras. Links, dimension
+// lines, reference points and planes, developed elevations, wall stacks and cladding go into the model through
+// EtabsObjectTools (Ahmed 2026-12-04); Working Planes... opens the work planes (Define > Engine Extras > Work Planes).
 function etnDrawMenu() {
   const any = sel.size > 0;
   return [["Select Object", "t:select", "Esc"], ["Reshape Object", "d:reshape"], 0,
     ["Draw Joint Objects", "d:joint"],
     ["Draw Beam/Column/Brace Objects", [["Draw Beam/Column/Brace (Plan, Elev, 3D)", "d:beam"], ["Quick Draw Beams/Columns (Plan, Elev, 3D)", "d:qbeam"], ["Quick Draw Columns (Plan, 3D)", "d:column"], ["Quick Draw Secondary Beams (Plan, 3D)", "d:qsec"], ["Quick Draw Braces (Plan, Elev, 3D)", "d:qbrace"]]],
-    ["Draw Floor/Wall Objects", [["Draw Floor/Wall (Plan, Elev, 3D)", "d:floor"], ["Draw Rectangular Floor/Wall (Plan, Elev)", "d:rect"], ["Quick Draw Floor/Wall (Plan, Elev, 3D)", "d:qfloor"], ["Quick Draw Area Around Point (Plan)", "d:qfloor"], ["Draw Walls (Plan)", "d:wall"], ["Quick Draw Walls (Plan)", "d:qwall"], ["Draw Wall Openings (Plan, Elev, 3D)", "m:ete:drawWallOpening"]]], 0,
-    ["Draw Grids", "m:storyGrid"], 0,
+    ["Draw Floor/Wall Objects", [["Draw Floor/Wall (Plan, Elev, 3D)", "d:floor"], ["Draw Rectangular Floor/Wall (Plan, Elev)", "d:rect"], ["Quick Draw Floor/Wall (Plan, Elev, 3D)", "d:qfloor"], ["Quick Draw Area Around Point (Plan)", "d:qarea"], ["Draw Walls (Plan)", "d:wall"], ["Quick Draw Walls (Plan)", "d:qwall"], ["Draw Wall Openings (Plan, Elev, 3D)", "m:ete:drawWallOpening"]]], 0,
+    ["Draw Links", "d:link"], 0,
+    ["Draw Grids", "m:storyGrid"], ["Draw Dimension Lines", "d:dim"], ["Draw Reference Points", "d:refpt"], ["Draw Reference Planes", "d:refpl"], 0,
     ["Draw Section Cut...", "m:st:cut", "", !engine.res], 0,
+    ["Draw Developed Elevation Definition...", "m:edx:devel"], 0,
+    ["Draw Wall Stacks (Plan, Elev, 3D)...", "m:edx:stack"], ["Auto Draw Cladding...", "m:edx:clad"], 0,
     ["Snap Options...", "m:snapOpts"], ["Draw Using Snap Only", "m:etn:snapOnly"], 0,
+    ["Working Planes...", "m:workPlanes"], 0,
     ["Engine Extras", [["Draw Circular Floors (centre, then edge)", "d:circ"], 0, ["Design Strips...", "m:ex:strips"], ["Tendons...", "m:ex:tendons"], ["Slab Rebar...", "m:ex:slabrebar"]]]];
 }
 // ---- SAP2000 26.3's Draw menu and its cables, tendons, links and solids (Ahmed 2026-12-04: "the modelling itself and
@@ -9599,11 +9614,11 @@ function eteJoints() {
   return [...out];
 }
 function eteEditMenu() {
-  const s = hm.state || {}, objs = eteObjects().length, any = objs || selJ.size, fr = hmSelected("f"), ar = hmSelected("a");
+  const s = hm.state || {}, links = edxSelLinks().length, objs = eteObjects().length, any = objs || selJ.size, fr = hmSelected("f"), ar = hmSelected("a");
   const beams = fr.filter(n => { const o = [...sel].map(objOf).find(x => x && x.name === n); return o && o.kind === "beam"; });
   const walls = ar.filter(n => { const o = [...sel].map(objOf).find(x => x && x.name === n); return o && o.kind === "wall"; });
   return [[s.undo ? "Undo " + s.undo : "Undo", "m:undo", "Ctrl+Z", !s.undo], [s.redo ? "Redo " + s.redo : "Redo", "m:redo", "Ctrl+Y", !s.redo], 0,
-    ["Cut", "m:ete:cut", "Ctrl+X", !objs], ["Copy", "m:ete:copy", "Ctrl+C", !objs], ["Paste...", "m:ete:paste", "Ctrl+V"], ["Delete", "m:delete", "Delete", !objs], 0,
+    ["Cut", "m:ete:cut", "Ctrl+X", !objs], ["Copy", "m:ete:copy", "Ctrl+C", !objs], ["Paste...", "m:ete:paste", "Ctrl+V"], ["Delete", "m:delete", "Delete", !objs && !links], 0,
     ["Add to Model from Template", [["2D Structure...", "m:ete:tpl2d"], ["3D Structure...", "m:ete:tpl3d"]]], 0,
     ["Edit Stories and Grid Systems...", "m:storyGrid"], ["Add Grid Lines at Selected Joints...", "m:ete:gridAtJoints"], ["Grid Options", [["Glue Joints to Grids", "m:ete:glue"], ["Lock Onscreen Grid System Edit", "m:ete:lockGrid"]]], 0,
     ["Interactive Database...", "m:ete:idb", "Ctrl+E"], 0,
@@ -9613,7 +9628,7 @@ function eteEditMenu() {
     ["Edit Shells", [["Divide Shells...", "m:ete:divShells"], ["Merge Shells", "m:ete:mergeShells", "", !ar.length], ["Expand/Shrink Shells...", "m:ete:expand"], 0, ["Split Shell Edges", "m:ete:splitEdges", "", !ar.length], ["Remove Joints from Shells", "m:ete:removeJoints", "", !(ar.length && selJ.size)], 0, ["Chamfer Slab Corners...", "m:ete:chamfer"], 0,
       ["Explode User Mesh to Shells", "m:ete:explode", "", !ar.length], ["Merge Shells to Create User Mesh", "m:ete:userMesh", "", !ar.length], ["Remove User Mesh From Shell Object", "m:ete:removeMesh", "", !ar.length], ["Convert Current Mesh to User Mesh", "m:ete:convertMesh", "", true], 0,
       ["Reverse Wall Local 3 Axis", "m:ete:reverseWall", "", !walls.length], ["Divide Walls for Openings", "m:ete:wallOpenings", "", !walls.length], 0, ["Modify/Show Slab Edge Type...", "m:ete:edgeType", "", !ar.length], ["Modify/Show Wall Curve Type...", "m:ete:wallCurve", "", !walls.length]]],
-    ["Edit Links", [["Divide Links...", "m:ete:divLinks", "", true], ["Reverse Link Connectivity", "m:ete:revLinks", "", true]], "", true], 0,
+    ["Edit Links", [["Divide Links...", "m:ete:divLinks", "", !links], ["Reverse Link Connectivity", "m:ete:revLinks", "", !links]], "", !frames.some(f => f.other === "link")], 0,
     ["Auto Relabel All", "m:ete:relabel"]];
 }
 function etePick(d, n, done) {
@@ -10018,8 +10033,10 @@ async function eteShellEdit(a) {
     if (!pairs.length) return hmSay("None of the selected joints is a corner of the selected floors.", true); return eteReplace(null, pairs, false);
   }
   if (a === "mergeShells") return eteMergeShells(false);
-  if (a === "userMesh") return eteMergeShells(true);
-  if (a === "explode" || a === "removeMesh") return hmSay(fl.length ? `The selected floors have no user mesh: they are ${a === "explode" ? "already single shells" : "meshed by Floor Auto Mesh Options"}.` : "Select the floors first.", !fl.length);
+  // Merge Shells to Create User Mesh, Explode User Mesh to Shells, Remove User Mesh From Shell Object: the floor's
+  // user mesh as ETABS keeps it (SHELLUSERMESH in the .e2k), through the user_mesh tool.
+  if (a === "userMesh") return edxUserMesh("merge");
+  if (a === "explode" || a === "removeMesh") return edxUserMesh(a === "explode" ? "explode" : "remove");
   if (a === "reverseWall") { const walls = [...sel].map(objOf).filter(o => o && o.kind === "wall").map(o => o.name); if (!walls.length) return hmSay("Select the walls first.", true); const j = await hmRun("reverse_objects", {kind: "area", objects: walls}); if (j.ok) hmSay(`Local 3 axis reversed on ${walls.length} wall${walls.length === 1 ? "" : "s"}. Edit > Undo steps back.`); return; }
   // Draw Wall Openings and Divide Walls for Openings (2026-12-04; before, the first opened the floor openings list and
   // the second only showed a message): an opening is drawn in each selected wall at From along it and Sill up from its
@@ -10248,23 +10265,15 @@ function eteTpl3dForm(chooser, t, kind, closeChooser) {
   return f;
 }
 function eteIdb() { if (typeof etrChooseTables === "function" && P) return etrChooseTables(); return act("tables"); }
-function eteCurveForm(title, legendInfo, label, objName, types, ends) {
-  const U = esc(hmU().l), row = (t, v) => `<span>${t}</span><span><input value="${esc(v)}" readonly style="width:90px"> ${U}</span>`;
-  return dialog(title, `<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div><fieldset><legend>${esc(legendInfo)}</legend><div class="g2"><span>Story; Label</span><select>${opts([objName], objName)}</select><span>${esc(label)}</span><select id="ctT">${opts(types, types[0])}</select></div></fieldset>
-    <fieldset><legend>Start Joint Object</legend><div class="g2"><span>Name</span><input value="${esc(ends[0].name)}" readonly>${row("Global X", num(ends[0].at[0]))}${row("Global Y", num(ends[0].at[1]))}</div></fieldset>
-    <fieldset><legend>End Joint Object</legend><div class="g2"><span>Name</span><input value="${esc(ends[1].name)}" readonly>${row("Global X", num(ends[1].at[0]))}${row("Global Y", num(ends[1].at[1]))}</div></fieldset></div>
-    <div><fieldset><legend id="ctL">Straight Line Data</legend><p class="kv" id="ctP">No Additional Parameters Required For Straight Lines</p></fieldset></div></div>`,
-    [["OK", d => { if (q(d, "#ctT").value !== types[0]) { formError(d, q(d, "#ctT").value + " comes with the next update; the object stays straight."); return false; } }], ["Cancel"]], {width: 640});
-}
 function eteFrameType() {
-  const o = [...sel].map(objOf).find(x => x && x.type === "f"); if (!o) return hmSay("Select a frame first.", true);
-  const end = q0 => ({name: String(pointAt.get(key(q0[0], q0[1], q0[2])) ?? ""), at: q0});
-  return eteCurveForm("Frame Object Type Options", "Frame Object Information", "Frame Type", (o.story || "") + "; " + o.name.split("@")[0], ["Straight Frame", "Circular Curve", "Multilinear Curve", "Bezier Curve", "Spline Curve"], [end(o.a), end(o.b)]);
+  const o = [...sel].map(objOf).find(x => x && x.type === "f" && !x.other); if (!o) return hmSay("Select a frame first.", true);
+  if (o.kind !== "beam") return hmSay("ETABS curves beams: select a beam (Modify/Show Frame Type).", true);
+  return edxCurveForm(o, "frame");
 }
 function eteEdgeType(wall) {
-  const o = [...sel].map(objOf).find(x => x && x.type === "a" && (wall ? x.kind === "wall" : x.kind !== "wall")); if (!o) return hmSay(`Select a ${wall ? "wall" : "slab"} first.`, true);
-  const end = q0 => ({name: String(pointAt.get(key(q0[0], q0[1], q0[2])) ?? ""), at: q0});
-  return eteCurveForm(wall ? "Wall Shell Object Curve Type Options" : "Slab Shell Object Edge Type Options", "Shell Object Information", "Edge Type", (o.story || "") + "; " + o.name.split("@")[0], ["Straight", "Circular Curve", "Multilinear Curve", "Bezier Curve", "Spline Curve"], [end(o.pts[0]), end(o.pts[1 % o.pts.length])]);
+  const o = [...sel].map(objOf).find(x => x && x.type === "a" && !x.other && (wall ? x.kind === "wall" : x.kind !== "wall")); if (!o) return hmSay(`Select a ${wall ? "wall" : "slab"} first.`, true);
+  if (wall && o.pts.length !== 4) return hmSay("A curved wall is a wall of one bay (four corners).", true);
+  return edxCurveForm(o, wall ? "wall" : "slab");
 }
 function eteWallCurve() { return eteEdgeType(true); }
 async function eteRelabel() {
@@ -10288,7 +10297,7 @@ function eteMore(a) {
     case "relabel": return eteRelabel();
     case "beamsToSlab": return hmSay("Convert Beams to Slab Areas works on beams that close an outline; the program greys it otherwise.");
     case "convertMesh": return hmSay("The selected floors have no current mesh to convert.");
-    case "divLinks": case "revLinks": return hmSay("The model has no links.");
+    case "divLinks": case "revLinks": return edxAct(a);
     default: return eteShellEdit(a);
   }
 }
@@ -10301,6 +10310,7 @@ document.addEventListener("keydown", e => {
 async function modelAct(a) {
   hideMenus();
   if (a.startsWith("etn:")) return etnAct(a.slice(4));
+  if (a.startsWith("edx:")) return edxAct(a.slice(4));
   if (a.startsWith("etq:")) return etqAct(a.slice(4));
   if (a.startsWith("etc:")) return etcAct(a.slice(4));
   if (a.startsWith("ets:")) return etsForm(a.slice(4));
@@ -10387,8 +10397,10 @@ const hmSelected = t => [...sel].map(objOf).filter(o => o && o.type === t && !o.
 // The selected SAP2000 cables, tendons, solids or links (each once, a solid picked by any face).
 const sapOtherSelected = kind => [...new Set([...sel].map(objOf).filter(o => o && o.other === kind).map(o => o.name))];
 async function hmDelete() {
-  const frames_ = hmSelected("f"), areas_ = hmSelected("a");
-  if (!frames_.length && !areas_.length) return hmSay("Select the objects to delete first.", true);
+  const frames_ = hmSelected("f"), areas_ = hmSelected("a"), links_ = edxSelLinks();
+  // ETABS's links (Draw > Draw Links) go through edit_links; the other objects after them.
+  if (links_.length && !(await edxLinks("delete"))) return;
+  if (!frames_.length && !areas_.length) return links_.length ? undefined : hmSay("Select the objects to delete first.", true);
   const j = await hmRun("delete_objects", {frames: frames_, areas: areas_});
   if (j.ok) { sel.clear(); selChanged(); hmSay(`Deleted ${frames_.length + areas_.length} objects. Edit > Undo brings them back.`); }
 }
@@ -12186,15 +12198,16 @@ async function etaJointFloorMesh() {
     sapOkCloseApply(async d => { const n = hmJoints(); if (!etaNeed(n, "joints")) return false; return etaDone(await hmRun("assign_joint_data", {objects: n, tables: {[T]: q(d, "#jfM").checked ? [{IncludeInMesh: "Yes"}] : []}})); }), {width: 340});
 }
 
-// Assign > Link > Link Properties and Local Axes. The Engine has no link objects of its own: a link drawn in ETABS
-// stays in the .e2k as ETABS wrote it, so these forms take the selected links when the model has them.
+// Assign > Link > Link Properties and Local Axes, on the selected links (Draw > Draw Links), through assign_links.
 async function etaLinkProperty() {
   const list = async () => [...((await hmRun("property_definitions", {}, true)).result || {}).links || [], "None"].map(x => typeof x === "string" ? x : x.name);
-  return etaListForm("Link Assignment - Link Property", "Links", list, "", () => modelAct("links"), async () => etaNeed([], "links"));
+  const now = (frames.find(f => f.other === "link" && edxSelLinks().includes(f.name)) || {}).section || "";
+  return etaListForm("Link Assignment - Link Property", "Links", list, now, () => modelAct("links"), async v => { const n = edxSelLinks(); if (!etaNeed(n, "links")) return false; return etaDone(await hmRun("assign_links", {links: n, property: v})); });
 }
 function etaLinkAxes() {
-  return dialog("Link Assignment - Local Axes", `${etaCss}<div class="etaF"><fieldset><legend>Angle from Default Direction</legend><div class="g3">${etaRow("Local Axes Angle", "laA", 0, "deg")}</div></fieldset></div>`,
-    sapOkCloseApply(async () => etaNeed([], "links")), {width: 300});
+  const now = (frames.find(f => f.other === "link" && edxSelLinks().includes(f.name)) || {}).angle || 0;
+  return dialog("Link Assignment - Local Axes", `${etaCss}<div class="etaF"><fieldset><legend>Angle from Default Direction</legend><div class="g3">${etaRow("Local Axes Angle", "laA", now, "deg")}</div></fieldset></div>`,
+    sapOkCloseApply(async d => { const n = edxSelLinks(); if (!etaNeed(n, "links")) return false; const v = parseFloat(q(d, "#laA").value); if (!isFinite(v)) { hmSay("Give the angle in degrees.", true); return false; } return etaDone(await hmRun("assign_links", {links: n, angle: v})); }), {width: 300});
 }
 
 // Assign > Joint Loads > Force, Ground Displacement and Temperature: Load Pattern Name, the values in Global
@@ -28662,12 +28675,14 @@ function hmImportReport(r) {
 }
 
 // ---- Draw: clicks in a plan view, snapped to grid crossings, joints and grid lines ----
-const drawKinds = {reshape: "reshape", qsec: "beam", circ: "slab", column: "column", beam: "beam", qbeam: "beam", wall: "wall", qwall: "wall", floor: "slab", rect: "slab", qfloor: "slab", brace: "brace", qbrace: "brace", joint: "joint"};
+const drawKinds = {reshape: "reshape", qsec: "beam", circ: "slab", column: "column", beam: "beam", qbeam: "beam", wall: "wall", qwall: "wall", floor: "slab", rect: "slab", qfloor: "slab", brace: "brace", qbrace: "brace", joint: "joint",
+  link: "link", dim: "dim", refpt: "refpt", refpl: "refpl", devel: "devel", stack: "stack", qarea: "slab"};
 const drawing = () => tool.startsWith("d:");
 const drawKind = () => tool.slice(2);
 function drawHint() {
   if (program === "sap2000" && sapDrawKinds[sapDrawK()]) return sapDrawHint();
   const k = drawKind(), p = panes[active];
+  if (edxKinds.includes(k)) return edxHint(p);
   if (p && (p.mode === "3d" && program === "etabs" || elevDraws(p))) return draw3dHint();
   if (!p || p.mode !== "plan") return program === "etabs" ? "Drawing is done in a plan view, an elevation of a grid line or the 3-D view: click one of them." : "Drawing is done in a plan view: click a Plan View window, or press the plan button on the toolbar.";
   const where = storiesWhere(p.story);
@@ -29002,6 +29017,7 @@ function drawEnd(p) { hm.chain = []; hm.reshape = null; if (!drawCtl.keep) drawC
 // Enter, as ETABS's help says: it ends the line of frames or walls being drawn, and closes a floor or wall drawn by its
 // corners once it has three.
 function drawEnter(p) {
+  if (edxEnter(p)) return;
   if (drawKind() !== "floor") return drawEnd(p);
   if (hm.chain.length < 3) return hmSay("A floor or wall has three corners at least: click another, then Enter.", true);
   floorClose(p);
@@ -29232,6 +29248,7 @@ async function showObjBox() {
   const box = $("pobj"); if (!box) return;
   if (tool !== hm.pobjTool) { hm.pobjTool = tool; hm.pobjShut = false; drawCtl.k = ""; drawCtl.keep = false; } // a draw command started again shows the box again, with no drawing lock
   if (!window.cpmLive || !drawing() || hm.pobjShut) { box.hidden = true; return; }
+  if (edxKinds.includes(drawKind())) return edxBox(box);
   if (program === "sap2000" && (sapDrawKinds[drawKind()] || drawKind() === "beam")) return sapObjBox(box);
   const kind = drawKinds[drawKind()], s = await drawSection(kind);
   if (kind === "reshape") { box.hidden = true; return; }
@@ -29242,6 +29259,7 @@ async function showObjBox() {
     ${kind === "joint" ? "" : `<span>Section</span><select id="pobjS">${s.list.length ? opts(s.list, s.now) : `<option value="">(define one first)</option>`}</select>`}
     ${ws ? `<span title="The section of an area that comes out a wall">Wall Section</span><select id="pobjWS">${ws.list.length ? opts(ws.list, ws.now) : `<option value="">(define one first)</option>`}</select>` : ""}
     ${ctlOn() ? `<span>Drawing Control Type</span><select id="pobjDC">${opts(ctlList, drawCtl.k)}</select><span id="pobjCV" style="display:contents">${ctlRows()}</span>` : ""}
+    ${program === "etabs" && (drawKind() === "beam" || drawKind() === "wall") ? `<span title="A curve is drawn by its points: the first and last are its ends (Arc (3 Points): start, a point on the arc, end; Arc (Center &amp; 2 Points): the centre, then the two ends)">Line Drawing Type</span><select id="pobjLT">${opts(edxLineTypes, hm.lineType || "Straight Line")}</select>` : ""}
     ${drawKind() === "qbrace" ? `<span>Bracing Type</span><select id="pobjB">${opts(braceTypes, hm.brace || "x")}</select>` : ""}
     ${drawKind() === "qsec" ? `<span>No. of Beams</span><input id="pobjN" type="number" min="1" max="20" value="${hm.secN}"><span>Approx. Orientation</span><select id="pobjD">${opts([["X", "Parallel to X"], ["Y", "Parallel to Y"]], hm.secDir)}</select>` : ""}
     ${drawKind() === "circ" ? `<span>Sides</span><input id="pobjC" type="number" min="8" max="72" value="${hm.circN}">` : ""}
@@ -29255,6 +29273,7 @@ async function showObjBox() {
   if (q(box, "#pobjC")) q(box, "#pobjC").onchange = e => { hm.circN = Math.max(8, Math.min(72, Math.round(+e.target.value) || 24)); e.target.value = hm.circN; };
   q(box, "#pobjW").onchange = e => { hm.similar = e.target.value; $("similar").value = hm.similar; $("hint").textContent = hintText(); };
   if (q(box, "#pobjP")) q(box, "#pobjP").onchange = e => wpSet(e.target.value);
+  if (q(box, "#pobjLT")) q(box, "#pobjLT").onchange = e => { hm.lineType = e.target.value; hm.chain = []; e.target.blur(); draw(); };
   if (q(box, "#pobjDC")) q(box, "#pobjDC").onchange = e => { e.target.blur(); ctlPick(e.target.value, true); }; // blurred, so the keys work again
   if (q(box, "#pobjCV")) ctlWire(q(box, "#pobjCV"));
   if (q(box, "#pobjB")) q(box, "#pobjB").onchange = e => { hm.brace = e.target.value; e.target.blur(); $("hint").textContent = hintText(); const at = drawCtl.at; if (at) drawMove(at.p, at.x, at.y); };
@@ -29275,6 +29294,7 @@ function pobjWire(box) {
   };
 }
 async function drawClick(p, x, y, dbl) {
+  if (edxKinds.includes(drawKind())) return edxClick(p, x, y, dbl);
   if (program === "sap2000" && sapDrawKinds[sapDrawK()]) return sapDrawClick(p, x, y);
   if (qdClicks(p, drawKind())) return qdClick(p, x, y);
   if (p.mode === "3d" && program === "etabs" || elevDraws(p)) return draw3dClick(p, x, y, dbl);
@@ -29297,6 +29317,7 @@ async function drawClick(p, x, y, dbl) {
     if (r < 1e-3) return hmSay("Click a point away from the centre for the radius.", true);
     return hmRun("add_slabs", {outlines: [circleOutline(c, r, hm.circN)], stories: st, section: sec});
   }
+  if ((k === "beam" || k === "wall") && edxCurving()) return edxCurveClick(p, s, st, sec);
   if (k === "beam" || k === "wall") {
     if (!hm.chain.length) { hm.chain = [s.q]; draw(); return; }
     const a = hm.chain[hm.chain.length - 1]; if (Math.hypot(a[0] - s.q[0], a[1] - s.q[1]) < 1e-6) return;
@@ -29423,6 +29444,7 @@ function drawPreview(p, g, M) {
     const c = chain[0], pw = elevDraws(a) ? elevPlane(a) : a.mode === "3d" ? wpOf(hm.wp) : null;
     const box = pw ? rectCorners(c, next, pw) || [] : [c, [next[0], c[1], c[2]], [next[0], next[1], c[2]], [c[0], next[1], c[2]]];
     if (box.length && path(box, true)) { g.fill(); g.stroke(); }
+  } else if (next && !chain.length && edxPreview(k, next, path, g)) {
   } else if (chain.length) {
     if (path(chain)) g.stroke();
     // A floor's next edge that would cross another shows red: that click is refused.
@@ -29439,8 +29461,8 @@ function drawPreview(p, g, M) {
 function drawMove(p, x, y) {
   const k = drawKind(); drawCtl.at = {p, x, y};
   if (qdClicks(p, k)) { const it = qdPick(p, x, y, k); hm.hover = {qd: it ? [it] : [], p}; draw(); return; }
-  if (elevDraws(p)) { hm.hover = elevKinds.includes(k) ? {snap: elevSnap(p, x, y), p} : null; draw(); return; }
-  if (p.mode === "3d" && program === "etabs") { hm.hover = draw3dKinds.includes(k) ? {snap: snap3d(p, x, y), p} : null; draw(); return; }
+  if (elevDraws(p)) { hm.hover = elevKinds.includes(k) || ["link", "refpl", "stack"].includes(k) ? {snap: elevSnap(p, x, y), p} : null; draw(); return; }
+  if (p.mode === "3d" && program === "etabs") { hm.hover = draw3dKinds.includes(k) || k === "link" || k === "stack" ? {snap: snap3d(p, x, y), p} : null; draw(); return; }
   if (p.mode === "3d" && program === "sap2000" && sapDrawKinds[sapDrawK()]) { hm.hover = {snap: snap3d(p, x, y), p}; draw(); return; }
   if (p.mode !== "plan") { hm.hover = null; return; }
   hm.hover = k === "reshape" && !hm.chain.length ? (() => { const r = reshapeAt(p, x, y); return r ? {snap: {q: r.from, what: "reshape " + r.name.replace(/@.*$/, "")}, p} : null; })() : {snap: ctlPoint(snapAt(p, x, y)), p};
@@ -29731,6 +29753,483 @@ async function draw3dClick(p, x, y, dbl) {
   }
 }
 
+// ---- ETABS's other objects in the Engine (Ahmed 2026-12-04: the Engine models everything ETABS 23.2 does): link
+// objects, curved beams, walls and floor edges, reference points and planes, dimension lines, developed elevations,
+// user meshes, wall stacks and cladding. The model keeps each as ETABS writes it in its .e2k (EtabsObjectTools); the
+// page draws them from the pack (Drawing.cs) and draws, assigns and edits them through those tools, from ETABS's own
+// menus and forms (pictures in field/reference-forms/etabs/Draw and Edit). ETABS mode only. ----
+const edx = {curves: [], refPts: [], refPlanes: [], dims: [], devs: [], umesh: [], devName: "", stack: null, stackShapes: null, linkProps: null};
+// What the Properties of Object box keeps for these draw commands, in the model's length unit.
+const edxS = {linkProp: "", linkOff: 0, dimOff: 0, rpX: 0, rpY: 0, rpZ: 0, rplZ: 0, qaProp: "", qaAng: 0, qaX: 0, qaY: 0, stackAng: 0, stackTop: "", stackBot: ""};
+const edxKinds = ["link", "dim", "refpt", "refpl", "devel", "stack", "qarea"];
+const edxCurveTypes = ["Straight Line", "Circular Curve", "Multilinear Curve", "Spline Curve", "Bezier Curve"];
+// Draw Beam's Line Drawing Type as ETABS 23.2 lists it (pc-captures/etabs-objects/misc, 2026-12-04), and the curve each makes.
+const edxLineTypes = ["Arc (3 Points)", "Arc (Center & 2 Points)", "Bezier", "Multilinear", "Spline", "Straight Line"];
+const edxLineCurve = {"Arc (3 Points)": "Circular Curve", "Arc (Center & 2 Points)": "Circular Curve", "Bezier": "Bezier Curve", "Multilinear": "Multilinear Curve", "Spline": "Spline Curve"};
+function edxLoad(m) {
+  const on = program === "etabs";
+  edx.curves = on ? m.curves || [] : []; edx.linkProps = null;
+  edx.refPts = on ? (m.ref_points || []).map(r => ({x: +r[0], y: +r[1], vis: r[2] !== false})) : [];
+  edx.refPlanes = on ? (m.ref_planes || []).map(r => ({label: String(r[0]), z: +r[1], vis: r[2] !== false})) : [];
+  edx.dims = on ? (m.dim_lines || []).map(d => d.map(Number)) : [];
+  edx.devs = on ? (m.dev_elevations || []).map(d => ({name: String(d[0]), pts: d[1] || []})) : [];
+  const aBy = new Map(areas.map(a => [a.name, a])), fBy = new Map(frames.filter(f => !f.other).map(f => [f.name, f]));
+  edx.umesh = on ? (m.user_mesh || []).map(u => ({name: String(u[0]), pts: Array.isArray(u[1]) ? u[1] : [], quads: Array.isArray(u[2]) ? u[2] : [], area: aBy.get(String(u[0]))})) : [];
+  for (const [name, kind, edge, type, poly] of edx.curves) {
+    if (!poly || poly.length < 2) continue;
+    if (kind === "line") { const f = fBy.get(String(name)); if (f) { f.curve = edxOrient(poly, f.a); f.curveType = type; } continue; }
+    const a = aBy.get(String(name)); if (!a) continue;
+    (a.edgeTypes = a.edgeTypes || {})[edge] = type;
+    // A wall's curve is its plan line, written along its bottom (edge 1) and its top (edge 3).
+    if (a.kind === "wall") { if (!a.wcurve || edge === 1) a.wcurve = poly; continue; }
+    (a.ecurves = a.ecurves || {})[edge] = poly;
+  }
+  for (const a of areas) {
+    if (a.wcurve) { const zs = a.pts.map(q => q[2]), z0 = Math.min(...zs), z1 = Math.max(...zs); a.wstrip = {bot: a.wcurve.map(q => [q[0], q[1], z0]), top: a.wcurve.map(q => [q[0], q[1], z1])}; delete a.wcurve; }
+    if (a.ecurves) {
+      // Floor edge n runs from corner n to corner n + 1: its curve's inner points go between them.
+      const n = a.pts.length, out = [], idx = [];
+      for (let i = 0; i < n; i++) {
+        out.push(a.pts[i]); idx.push(a.idx[i] ?? -1);
+        const c = a.ecurves[i + 1]; if (!c) continue;
+        for (const q of edxOrient(c, a.pts[i]).slice(1, -1)) { out.push([q[0], q[1], a.pts[i][2]]); idx.push(-1); }
+      }
+      a.draw = out; a.didx = idx; delete a.ecurves;
+    }
+  }
+}
+const edxOrient = (poly, start) => { const d = q => Math.hypot(q[0] - start[0], q[1] - start[1]); return d(poly[0]) <= d(poly[poly.length - 1]) ? poly : poly.slice().reverse(); };
+// A frame as the pieces it is drawn by: itself, or the straight pieces along its curve.
+function edxPieces(f) {
+  const c = f.curve; if (!c || c.length < 3) return [f];
+  return c.slice(1).map((q, i) => Object.assign(Object.create(f), {a: c[i], b: q, ia: i ? -1 : f.ia, ib: i === c.length - 2 ? f.ib : -1}));
+}
+// A curved wall: a strip of panels along its plan curve, from its bottom to its top, with its outline.
+function edxWallStrips(a, tri, edge, L) {
+  const B = a.wstrip.bot, U = a.wstrip.top, pi = [-1, -1, -1, -1], W = [1, 0, 0, 0];
+  for (let i = 0; i + 1 < B.length; i++) {
+    const q = [B[i], B[i + 1], U[i + 1], U[i]], n = newell(q);
+    for (const k of [0, 1, 2, 0, 2, 3]) tri(L, q[k], n, a.id, pi, W);
+    edge(B[i], -1, B[i + 1], -1, a.id); edge(U[i], -1, U[i + 1], -1, a.id);
+  }
+  edge(B[0], -1, U[0], -1, a.id); edge(B[B.length - 1], -1, U[U.length - 1], -1, a.id);
+}
+// Drawn over the model, as ETABS draws them: reference points as small crosses in plan, reference planes as level lines
+// in elevation and outlines in 3-D, the user's dimension lines with their length (Set View Options > Dimension Lines),
+// developed elevation lines in plan, and the shells' user mesh (Set View Options > Shell User Mesh).
+function edxDraw(p, g, to, T) {
+  if (program !== "etabs") return;
+  const zPlan = p.mode === "plan" ? elevationOf(p.story) : null, line = pts => { const s = pts.map(to); if (s.some(v => !v[3])) return false; g.beginPath(); s.forEach((v, i) => i ? g.lineTo(v[0], v[1]) : g.moveTo(v[0], v[1])); return true; };
+  g.save(); g.setLineDash([]); g.font = "10.5px Segoe UI, sans-serif";
+  const ink = T.dark ? "#ffd83c" : "#b07800";
+  if (opt.umesh) {
+    g.strokeStyle = T.dark ? "#9fd3ff" : "#2a6fb0"; g.lineWidth = 0.8;
+    for (const u of edx.umesh) {
+      if (!u.area || !p.vis || !p.vis[u.area.id]) continue;
+      for (const qd of u.quads) { const c = [...new Set(qd)].map(i => u.pts[i - 1]).filter(Boolean); if (c.length >= 3 && line(c)) { g.closePath(); g.stroke(); } }
+    }
+  }
+  if (zPlan !== null) {
+    g.strokeStyle = ink; g.lineWidth = 1.5;
+    for (const r of edx.refPts) { if (!r.vis) continue; const s = to([r.x, r.y, zPlan]); if (!s[3]) continue; g.beginPath(); g.moveTo(s[0] - 5, s[1] - 5); g.lineTo(s[0] + 5, s[1] + 5); g.moveTo(s[0] - 5, s[1] + 5); g.lineTo(s[0] + 5, s[1] - 5); g.stroke(); }
+    g.lineWidth = 1.2; g.setLineDash([10, 4, 2, 4]); g.fillStyle = ink; g.textAlign = "left"; g.textBaseline = "bottom";
+    for (const d of edx.devs) { if (d.pts.length < 2) continue; if (line(d.pts.map(q => [q[0], q[1], zPlan]))) g.stroke(); const s = to([d.pts[0][0], d.pts[0][1], zPlan]); if (s[3]) g.fillText(d.name, s[0] + 4, s[1] - 4); }
+    g.setLineDash([]);
+    if (opt.dims) {
+      g.strokeStyle = css(T.grid); g.fillStyle = T.gridText; g.lineWidth = 1; g.textAlign = "center"; g.textBaseline = "bottom";
+      for (const d of edx.dims) {
+        const [x1, y1, x2, y2, a1, b1, a2, b2] = d, P = (x, y) => [x, y, zPlan];
+        if (line([P(x1, y1), P(a1, b1)])) g.stroke(); if (line([P(x2, y2), P(a2, b2)])) g.stroke();
+        const s = to(P(a1, b1)), e = to(P(a2, b2)); if (!s[3] || !e[3]) continue;
+        g.beginPath(); g.moveTo(s[0], s[1]); g.lineTo(e[0], e[1]); g.stroke();
+        for (const t of [s, e]) { g.beginPath(); g.moveTo(t[0] - 4, t[1] + 4); g.lineTo(t[0] + 4, t[1] - 4); g.stroke(); }
+        let ang = Math.atan2(e[1] - s[1], e[0] - s[0]); if (ang > Math.PI / 2) ang -= Math.PI; if (ang < -Math.PI / 2) ang += Math.PI;
+        g.save(); g.translate((s[0] + e[0]) / 2, (s[1] + e[1]) / 2); g.rotate(ang); g.fillText(num(Math.hypot(x2 - x1, y2 - y1)) + (unit ? " (" + unit + ")" : ""), 0, -3); g.restore();
+      }
+    }
+  } else if (edx.refPlanes.length) {
+    const s = gridSpan(); g.strokeStyle = ink; g.fillStyle = ink; g.lineWidth = 1; g.setLineDash([8, 4]); g.textAlign = "left"; g.textBaseline = "bottom";
+    for (const r of edx.refPlanes) {
+      if (!r.vis) continue;
+      let pts;
+      if (p.mode === "elev" && p.line) { const ax = p.line.dir === "X" ? 1 : 0, q = c => { const v = [p.line.at, p.line.at, r.z]; v[ax] = c; return v; }; pts = [q(ax ? s.y0 : s.x0), q(ax ? s.y1 : s.x1)]; }
+      else if (p.mode === "3d") pts = [[s.x0, s.y0, r.z], [s.x1, s.y0, r.z], [s.x1, s.y1, r.z], [s.x0, s.y1, r.z], [s.x0, s.y0, r.z]];
+      if (!pts || !line(pts)) continue;
+      g.stroke(); const e = to(pts[pts.length > 2 ? 2 : 1]); g.fillText(r.label, e[0] + 4, e[1] - 2);
+    }
+  }
+  g.restore();
+}
+// ---- the Draw commands ----
+function edxHint(p) {
+  const k = drawKind(), where = p && p.mode === "plan" ? storiesWhere(p.story) : "";
+  if (k === "link") return hm.chain.length ? "Click the link's second joint." : `Click the link's first joint, then its second, in a plan view ${where} or by points in an elevation or the 3-D view.`;
+  if (k === "dim") return ["Click the first point the dimension line measures.", "Click the second point.", "Click where the dimension line is drawn (its offset from the two points)."][Math.min(2, hm.chain.length)];
+  if (k === "refpt") return "Click a point in a plan view: a reference point goes there (with the Plan Offsets of Properties of Object).";
+  if (k === "refpl") return "Click a story level in a plan or an elevation view: a reference plane goes at its height plus the Vertical Offset Z.";
+  if (k === "devel") return `Click the points of developed elevation ${edx.devName} in order in a plan view; Enter, a right click or a double click ends it.`;
+  if (k === "stack") return `Click the point the wall stack stands on (its local origin) ${where || "at a story level"}.`;
+  if (k === "qarea") return `Click a point: a rectangular floor ${num(edxS.qaX)} × ${num(edxS.qaY)}${unit ? " " + unit : ""} is drawn round it ${where}.`;
+  return "";
+}
+// Where a click lands: a plan's snapped point at its story, or a point at a story level in an elevation or the 3-D view.
+function edxPoint(p, x, y) {
+  if (drawCtl.typed) return {q: drawCtl.typed};
+  if (p.mode === "plan") { const s = ctlPoint(snapAt(p, x, y)); return {q: [s.q[0], s.q[1], elevationOf(p.story) ?? 0], plan: true, what: s.what}; }
+  if (elevDraws(p)) return elevSnap(p, x, y);
+  if (p.mode === "3d") return snap3d(p, x, y);
+  return null;
+}
+async function edxClick(p, x, y, dbl) {
+  const k = drawKind();
+  if (dbl) return k === "devel" ? edxEnter(p) : undefined;
+  const s = edxPoint(p, x, y);
+  if (!s) return hmSay(p.mode === "plan" || elevDraws(p) || p.mode === "3d" ? "Click a grid crossing, a joint or a point on a grid line." : edxHint(p), true);
+  const st = p.mode === "plan" ? drawStories(p) : s.story ? [s.story] : [], q = s.q;
+  if (k === "link") {
+    if (!hm.chain.length) { hm.chain = [q]; draw(); $("hint").textContent = edxHint(p); return; }
+    const a = hm.chain[0]; hm.chain = []; $("hint").textContent = edxHint(p);
+    if (Math.hypot(a[0] - q[0], a[1] - q[1], a[2] - q[2]) < 1e-6) return hmSay("A link joins two joints: click a second point away from the first. (A support at one joint is a point spring.)", true);
+    const prop = await edxLinkProp(); if (!prop) return hmSay("Define a link property first (Define > Link/Support Properties).", true);
+    const o = edxS.linkOff, L = Math.hypot(q[0] - a[0], q[1] - a[1]), nx = L > 1e-9 ? -(q[1] - a[1]) / L * o : 0, ny = L > 1e-9 ? (q[0] - a[0]) / L * o : 0;
+    const flat = p.mode === "plan" && Math.abs(a[2] - q[2]) < 1e-9;
+    return hmRun("add_links", flat ? {links: [[a[0] + nx, a[1] + ny, q[0] + nx, q[1] + ny]], stories: st, property: prop} : {links: [[a[0] + nx, a[1] + ny, a[2], q[0] + nx, q[1] + ny, q[2]]], property: prop});
+  }
+  if (p.mode !== "plan" && k !== "refpl" && k !== "stack") return hmSay(edxHint(p) + " (in a plan view)", true);
+  if (k === "dim") {
+    if (hm.chain.length < 2) { hm.chain.push(q); draw(); $("hint").textContent = edxHint(p); return; }
+    const [a, b] = hm.chain; hm.chain = []; $("hint").textContent = edxHint(p);
+    const L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 1e-9) return hmSay("The two points measured are at one place.", true);
+    const off = ((b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0])) / L + edxS.dimOff;
+    return hmRun("add_dimension_lines", {lines: [[a[0], a[1], b[0], b[1]]], offset: +off.toPrecision(10)});
+  }
+  if (k === "refpt") {
+    const pts = edx.refPts.map(r => ({x: r.x, y: r.y, visible: r.vis})).concat([{x: q[0] + edxS.rpX, y: q[1] + edxS.rpY, visible: true}]);
+    return hmRun("set_reference_geometry", {points: pts});
+  }
+  if (k === "refpl") {
+    if (p.mode === "3d") return hmSay("Click a story level in a plan view or an elevation.", true);
+    const z = q[2] + edxS.rplZ, used = new Set(edx.refPlanes.map(r => r.label)); let n = edx.refPlanes.length + 1; while (used.has("RP" + n)) n++;
+    return hmRun("set_reference_geometry", {planes: edx.refPlanes.map(r => ({z: r.z, label: r.label, visible: r.vis})).concat([{z: +z.toPrecision(12), label: "RP" + n, visible: true}])});
+  }
+  if (k === "devel") {
+    const last = hm.chain[hm.chain.length - 1];
+    if (!last || Math.hypot(last[0] - q[0], last[1] - q[1]) > 1e-6) hm.chain.push(q);
+    draw(); return;
+  }
+  if (k === "stack") {
+    const w = edx.stack; if (!w) return act("m:edx:stack");
+    const [top, bottom] = edxStackStories();
+    return hmRun("add_wall_stack", {shape: w.key, at: [q[0], q[1]], angle: edxS.stackAng, top_story: top, bottom_story: bottom, fields: w.fields, mirror2: w.m2, mirror3: w.m3});
+  }
+  if (k === "qarea") {
+    const sec = (await drawSection("slab")).now; if (!sec) return hmSay("Define a slab section first (Define menu).", true);
+    if (!(edxS.qaX > 0 && edxS.qaY > 0)) return hmSay("Give an X and a Y Dimension above 0 in Properties of Object.", true);
+    return hmRun("quick_area_around_point", {at: [+q[0].toPrecision(12), +q[1].toPrecision(12)], x: edxS.qaX, y: edxS.qaY, angle: edxS.qaAng, stories: st, section: edxS.qaProp || sec});
+  }
+}
+// Quick Draw Area Around Point: the X by Y rectangle centred on the point. ETABS 23.2 keeps it square to the global axes
+// whatever the Local Axis (that only turns the floor's local axes; captured 2026-12-04), so the preview is not turned.
+function edxRect(c, X, Y, ang) {
+  ang = 0;
+  const t = ang * Math.PI / 180, co = Math.cos(t), si = Math.sin(t);
+  return [[-X / 2, -Y / 2], [X / 2, -Y / 2], [X / 2, Y / 2], [-X / 2, Y / 2]].map(([u, v]) => [c[0] + u * co - v * si, c[1] + u * si + v * co, c[2] ?? 0]);
+}
+// Enter, a right click or a double click: ends a developed elevation, or a curved beam or wall drawn by its points.
+function edxEnter(p) {
+  const k = drawKind();
+  if (k === "devel") {
+    if (hm.chain.length < 2) { hm.chain = []; draw(); hmSay("A developed elevation runs through two points at least.", true); return true; }
+    const pts = hm.chain.map(q => [q[0], q[1]]); hm.chain = []; draw();
+    hmRun("set_developed_elevation", {name: edx.devName || "Elev1", points: pts}).then(j => { if (j.ok) { hmSay(`Developed elevation ${edx.devName} defined. Edit > Undo steps back.`); act("t:select"); } });
+    return true;
+  }
+  if ((k === "beam" || k === "wall") && edxCurving() && hm.chain.length >= 2) { edxCurveDone(p); return true; }
+  return false;
+}
+// The Line Drawing Type of Draw Beam/Column/Brace and Draw Walls (Properties of Object): a curve is drawn by its points,
+// the first and the last its ends; a circular curve takes three clicks (start, a point on the arc, end).
+const edxCurving = () => program === "etabs" && hm.lineType && hm.lineType !== "Straight Line";
+async function edxCurveClick(p, s, st, sec) {
+  const k = drawKind(), last = hm.chain[hm.chain.length - 1];
+  if (last && Math.hypot(last[0] - s.q[0], last[1] - s.q[1]) < 1e-6) return;
+  hm.chain.push(s.q); draw();
+  if (hm.lineType.startsWith("Arc") && hm.chain.length >= 3) return edxCurveDone(p, st, sec);
+  $("hint").textContent = `${hm.lineType}: click the next point; Enter or a right click ends it at the last point.`;
+}
+async function edxCurveDone(p, st, sec) {
+  const k = drawKind(), pts = hm.chain.slice(); hm.chain = []; draw();
+  st = st || drawStories(p); sec = sec || (await drawSection(drawKinds[k])).now;
+  // Arc (Center & 2 Points): the centre, then the two ends; the arc goes the short way round, through its middle point.
+  if (hm.lineType === "Arc (Center & 2 Points)" && pts.length === 3) {
+    const [c, s0, e0] = pts, r = Math.hypot(s0[0] - c[0], s0[1] - c[1]), t0 = Math.atan2(s0[1] - c[1], s0[0] - c[0]);
+    let dt = Math.atan2(e0[1] - c[1], e0[0] - c[0]) - t0; while (dt > Math.PI) dt -= 2 * Math.PI; while (dt < -Math.PI) dt += 2 * Math.PI;
+    const r1 = Math.hypot(e0[0] - c[0], e0[1] - c[1]), e1 = [c[0] + r * (e0[0] - c[0]) / (r1 || 1), c[1] + r * (e0[1] - c[1]) / (r1 || 1), e0[2]];
+    pts.splice(0, 3, s0, [c[0] + r * Math.cos(t0 + dt / 2), c[1] + r * Math.sin(t0 + dt / 2), s0[2]], e1);
+  }
+  const a = pts[0], b = pts[pts.length - 1], through = pts.slice(1, -1).map(q => [q[0], q[1]]), type = edxLineCurve[hm.lineType] || hm.lineType;
+  if (Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-6) return hmSay("The curve's two ends are at one place.", true);
+  if (type === "Circular Curve" && through.length !== 1) return hmSay("A circular curve takes three clicks: its start, a point on the arc, its end.", true);
+  const j = await hmRun(k === "beam" ? "add_beams" : "add_walls", {lines: [[a[0], a[1], b[0], b[1]]], stories: st, section: sec});
+  if (!j.ok || !through.length) return;
+  for (const name of (j.result || {}).names || []) { const c = await hmRun("set_curve", {object: name, type, through}); if (!c.ok) return; }
+  hmSay(`${(j.result.names || []).length} curved ${k === "beam" ? "beams" : "walls"} drawn (${type}). Edit > Undo steps back.`);
+}
+async function edxLinkProp() {
+  if (!edx.linkProps) { const j = await hmPost({tool: "property_definitions", args: {}}).catch(() => null); edx.linkProps = ((j && j.ok && j.result && j.result.links) || []).map(l => l.name); }
+  if (!edx.linkProps.includes(edxS.linkProp)) edxS.linkProp = edx.linkProps[0] || "";
+  return edxS.linkProp;
+}
+// The Properties of Object box of these commands, with ETABS's rows (pictures in Draw/Properties of Object).
+async function edxBox(box) {
+  const k = drawKind(), U = esc(hmU().l), row = (l, id, v) => `<span>${l}</span><input id="${id}" value="${esc(String(v))}">`, ro = (l, v) => `<span>${l}</span><b style="font-weight:400">${esc(v)}</b>`;
+  const stories = `<span>Stories</span><select id="pobjW">${opts([["one", "One Story"], ["all", "All Stories"], ["similar", "Similar Stories"]], hm.similar)}</select>`, grid = ro("Grid System", (hm.defs && hm.defs.grid_system) || "G1");
+  let rows = "";
+  if (k === "link") { await edxLinkProp(); rows = ro("Type of Line", "Link") + `<span>Property</span><select id="exP">${edx.linkProps.length ? opts(edx.linkProps, edxS.linkProp) : `<option value="">(define one first)</option>`}</select>` + row(`Plan Offset Normal, ${U}`, "exO", edxS.linkOff) + stories; }
+  else if (k === "dim") rows = ro("Type of Line", "Dimension") + row(`Plan Offset Normal, ${U}`, "exO", edxS.dimOff);
+  else if (k === "refpt") rows = row(`Plan Offset X, ${U}`, "exX", edxS.rpX) + row(`Plan Offset Y, ${U}`, "exY", edxS.rpY) + row(`Plan Offset Z, ${U}`, "exZ", edxS.rpZ) + grid;
+  else if (k === "refpl") rows = row(`Vertical Offset Z, ${U}`, "exZ", edxS.rplZ) + grid;
+  else if (k === "devel") rows = ro("Developed Elevation", edx.devName || "Elev1");
+  else if (k === "stack") { const [top, bottom, all] = edxStackStories(), names = all.slice().reverse();
+    rows = ro("Wall Stack", edx.stack ? edx.stack.name : "") + row("Angle, deg", "exA", edxS.stackAng) + `<span>Top Story</span><select id="exT">${opts(names, top)}</select><span>Bottom Story</span><select id="exB">${opts(names, bottom)}</select>`; }
+  else if (k === "qarea") {
+    const s = await drawSection("slab"); if (!edxS.qaProp || !s.list.includes(edxS.qaProp)) edxS.qaProp = s.now;
+    if (!(edxS.qaX > 0)) edxS.qaX = edxS.qaY = +(1 * perM()).toPrecision(4); // ETABS 23.2's 1000 mm
+    rows = ro("Shape of Object", "Rectangular") + `<span>Property</span><select id="exP">${s.list.length ? opts(s.list, edxS.qaProp) : `<option value="">(define one first)</option>`}</select>` + row("Local Axis", "exA", edxS.qaAng)
+      + row(`X Dimension, ${U}`, "exX", edxS.qaX) + row(`Y Dimension, ${U}`, "exY", edxS.qaY) + `<span title="The Engine draws the whole rectangle; trim it with Edit > Edit Shells">Trim at Slab Edges?</span><select disabled><option>No</option></select>` + stories;
+  }
+  box.hidden = false; $("similar").value = hm.similar;
+  box.innerHTML = `<div class="dt"><b>Properties of Object</b><button class="x" title="Close">&#10005;</button></div><div class="g2" style="padding:6px 8px">${rows}</div>`;
+  const numIn = (id, set) => { const e = q(box, id); if (e) e.onchange = () => { const v = parseFloat(e.value); if (isFinite(v)) set(v); else e.value = 0; $("hint").textContent = hintText(); draw(); }; };
+  if (q(box, "#exP")) q(box, "#exP").onchange = e => { if (k === "link") edxS.linkProp = e.target.value; else edxS.qaProp = hm.sec.slab = e.target.value; };
+  if (k === "link" || k === "dim") numIn("#exO", v => k === "link" ? edxS.linkOff = v : edxS.dimOff = v);
+  if (k === "refpt") { numIn("#exX", v => edxS.rpX = v); numIn("#exY", v => edxS.rpY = v); numIn("#exZ", v => edxS.rpZ = v); }
+  if (k === "refpl") numIn("#exZ", v => edxS.rplZ = v);
+  if (k === "stack") { numIn("#exA", v => edxS.stackAng = v); q(box, "#exT").onchange = e => edxS.stackTop = e.target.value; q(box, "#exB").onchange = e => edxS.stackBot = e.target.value; }
+  if (k === "qarea") { numIn("#exA", v => edxS.qaAng = v); numIn("#exX", v => edxS.qaX = v); numIn("#exY", v => edxS.qaY = v); }
+  if (q(box, "#pobjW")) q(box, "#pobjW").onchange = e => { hm.similar = e.target.value; $("similar").value = hm.similar; $("hint").textContent = hintText(); };
+  pobjWire(box);
+}
+// What a stack or an area round the point will be, drawn where the pointer is.
+function edxPreview(k, next, path, g) {
+  if (k === "qarea") { if (edxS.qaX > 0 && edxS.qaY > 0 && path(edxRect(next, edxS.qaX, edxS.qaY, edxS.qaAng), true)) { g.fill(); g.stroke(); } return true; }
+  if (k === "stack" && edx.stack) { for (const l of edxStackLines(edx.stack, next, edxS.stackAng)) if (path(l)) g.stroke(); return true; }
+  return false;
+}
+// The wall stack's centre lines at a point: the walls WallStacks.Layout gives for the shape (wall_stack_shapes, in m
+// from the stack's origin), mirrored, turned and put at the point in the model's unit.
+function edxStackLines(w, at, ang) {
+  const t = ang * Math.PI / 180, co = Math.cos(t), si = Math.sin(t), k = perM();
+  const put = (u, v) => { if (w.m3) u = -u; if (w.m2) v = -v; u *= k; v *= k; return [at[0] + u * co - v * si, at[1] + u * si + v * co, at[2] ?? 0]; };
+  return (w.walls || []).map(r => [put(r[0], r[1]), put(r[2], r[3])]);
+}
+// Properties of Object's Top Story and Bottom Story (ETABS 23.2: the whole building when the stack is placed).
+function edxStackStories() {
+  const names = stories.slice(1).map(s => s.name);
+  if (!names.includes(edxS.stackTop)) edxS.stackTop = names[names.length - 1] || "";
+  if (!names.includes(edxS.stackBot)) edxS.stackBot = names[0] || "";
+  return [edxS.stackTop, edxS.stackBot, names];
+}
+// ---- Draw menu forms ----
+function edxAct(a) {
+  if (a === "devel") return edxDevelName();
+  if (a === "stack") return edxStackForm();
+  if (a === "clad") return edxCladding();
+  if (a === "divLinks") return edxDivideLinks();
+  if (a === "revLinks") return edxLinks("reverse");
+}
+// Draw > Draw Developed Elevation Definition: ETABS's Developed Elevation Name form, then the points in plan.
+function edxDevelName() {
+  const have = edx.devs.map(d => d.name); let n = 1; while (have.includes("Elev" + n)) n++;
+  const d = dialog("Developed Elevation Name", `<fieldset><legend style="color:#1f3fbf">New Developed Elevation Name</legend><input id="dvN" value="Elev${n}" style="width:100%"></fieldset>
+    <fieldset><legend style="color:#1f3fbf">Existing Developed Elevation Names</legend><select id="dvL" size="8" style="width:100%;height:140px">${opts(have, "")}</select></fieldset>`,
+    [["OK", d => { const v = q(d, "#dvN").value.trim(); if (!v) { formError(d, "Give the developed elevation a name."); return false; } edx.devName = v; act("d:devel"); }], ["Cancel"]], {width: 300});
+  q(d, "#dvL").onchange = e => q(d, "#dvN").value = e.target.value;
+  return d;
+}
+// Draw > Draw Wall Stacks: ETABS 23.2's New Wall Stack form, its 18 shapes that place walls (General Wall Section, the
+// 19th, opens a custom section editor and is not here), each with its Layout Data fields and defaults as the form shows
+// them (lengths in m, thicknesses in mm; WallStacks.Shapes), then a click places the stack with its origin there.
+async function edxStackForm() {
+  if (!edx.stackShapes) { const j = await hmPost({tool: "wall_stack_shapes", args: {}}).catch(() => null); if (!j || !j.ok) return hmSay((j && j.error) || "The wall stack shapes could not be read.", true); edx.stackShapes = j.result.shapes; }
+  const all = edx.stackShapes, find = key => all.find(s => s.key === key) || all[0];
+  const fresh = s => ({key: s.key, name: s.name, fields: Object.fromEntries(s.fields.map(f => [f.key, f.default])), walls: s.walls, m2: false, m3: false});
+  let w = edx.stack && edx.stack.key ? {...edx.stack, fields: {...edx.stack.fields}} : fresh(all[0]);
+  const icon = (walls, size) => {
+    const m = Math.max(1e-9, ...walls.flatMap(r => [Math.abs(r[0]), Math.abs(r[1]), Math.abs(r[2]), Math.abs(r[3])])), k = size / 2.4 / m;
+    return walls.map(r => `<line x1="${r[0] * k}" y1="${-r[1] * k}" x2="${r[2] * k}" y2="${-r[3] * k}" stroke="${r.length > 5 ? "#c9d3de" : "#5b6f86"}" stroke-width="${Math.max(1.5, r[4] / 1000 * k)}" stroke-linecap="square"/>`).join("");
+  };
+  const d = dialog("New Wall Stack", `<style>.wsS{display:flex;flex-wrap:wrap;gap:6px;padding:6px;border:1px solid var(--line,#ccc);max-height:142px;overflow-y:auto}.wsS button{width:64px;height:58px;padding:2px}.wsS button.on{outline:2px solid #1f6fd6}.wsS svg{width:52px;height:52px}.wsG{display:grid;grid-template-columns:170px 1fr;gap:2px 8px;align-items:center}.wsG b{grid-column:1/3;background:var(--head,#eef1f4);padding:1px 4px}.wsG input,.wsG select{width:100%}</style>
+    <div class="wsS">${all.map(s => `<button type="button" data-ws="${esc(s.key)}" title="${esc(s.name)}"><svg viewBox="-26 -26 52 52">${icon(s.walls, 52)}</svg></button>`).join("")}</div>
+    <div style="display:grid;grid-template-columns:300px 1fr;gap:10px;margin-top:8px"><fieldset><legend>Layout Data</legend><div class="wsG" id="wsP"></div></fieldset><fieldset><svg id="wsV" viewBox="-60 -60 120 120" style="width:100%;height:260px"></svg></fieldset></div>`,
+    [["OK", async d => { if (!read(d)) return false; const j = await layout(); if (!j.ok) { formError(d, j.error); return false; } w.walls = j.result.walls; edx.stack = w; act("d:stack"); }], ["Cancel"]], {width: 720});
+  const shape = () => find(w.key);
+  // The form's groups: Length Dimensions (lengths, counts, Uniform Width), Thicknesses (mm), Opening Dimensions.
+  const group = f => f.unit === "mm" ? "Thicknesses" : /^(Opening|Height, H)/.test(f.label) ? "Opening Dimensions" : "Length Dimensions";
+  const paint = () => {
+    d.querySelectorAll("[data-ws]").forEach(b => b.classList.toggle("on", b.dataset.ws === w.key));
+    const yn = (id, v) => `<select id="${id}">${opts(["Yes", "No"], v ? "Yes" : "No")}</select>`;
+    let html = `<b>Name</b><span>Name</span><input id="wsN" value="${esc(w.name)}">`;
+    for (const g of ["Length Dimensions", "Thicknesses", "Opening Dimensions"]) {
+      const fs = shape().fields.filter(f => group(f) === g); if (!fs.length) continue;
+      html += `<b>${g}</b>` + fs.map(f => `<span>${esc(f.label)}</span>` + (f.unit === "yes/no" ? yn("wsF" + f.key.replace(/\W/g, ""), w.fields[f.key]).replace("<select", `<select data-f="${esc(f.key)}"`) : `<input data-f="${esc(f.key)}" value="${w.fields[f.key]}">`)).join("");
+      // Uniform Width No: a width for each core.
+      if (g === "Length Dimensions" && "Uniform Width" in w.fields && !w.fields["Uniform Width"])
+        for (let i = 1; i <= Math.max(1, Math.round(w.fields.N || 1)); i++) html += `<span>Core Width, LX${i} (m)</span><input data-f="LX${i}" value="${w.fields["LX" + i] ?? w.fields.Lx}">`;
+    }
+    html += `<b>Mirror</b><span>Mirror About 2</span>${yn("wsM2", w.m2)}<span>Mirror About 3</span>${yn("wsM3", w.m3)}`;
+    q(d, "#wsP").innerHTML = html;
+    q(d, "#wsP").onchange = () => { const n = w.fields.N, u = w.fields["Uniform Width"]; read(d, true); if (w.fields.N !== n || w.fields["Uniform Width"] !== u) paint(); else view(); };
+    view();
+  };
+  const layout = () => hmPost({tool: "wall_stack_shapes", args: {shape: w.key, fields: w.fields}}).catch(() => ({ok: false, error: "The Modeler is not answering."}));
+  const view = async () => {
+    const j = await layout(); if (!j.ok || !(j.result && j.result.walls)) { formError(d, j.error || "Pick a shape."); return; } formError(d, "");
+    const walls = j.result.walls.map(r => { const v = r.slice(); if (w.m3) { v[0] = -v[0]; v[2] = -v[2]; } if (w.m2) { v[1] = -v[1]; v[3] = -v[3]; } return v; });
+    q(d, "#wsV").innerHTML = icon(walls, 110) + `<line x1="0" y1="0" x2="12" y2="0" stroke="#1f6fd6"/><line x1="0" y1="0" x2="0" y2="-12" stroke="#1f6fd6"/><text x="13" y="3" font-size="7" fill="#1f6fd6">x</text><text x="-2" y="-14" font-size="7" fill="#1f6fd6">y</text>`;
+  };
+  function read(d, quiet) {
+    const fields = {};
+    for (const e of d.querySelectorAll("[data-f]")) {
+      const v = e.tagName === "SELECT" ? (e.value === "Yes" ? 1 : 0) : parseFloat(e.value);
+      if (!isFinite(v)) { if (!quiet) formError(d, `${e.previousElementSibling.textContent} is a number.`); return false; }
+      fields[e.dataset.f] = v;
+    }
+    w = {...w, name: q(d, "#wsN").value.trim() || shape().name, fields, m2: q(d, "#wsM2").value === "Yes", m3: q(d, "#wsM3").value === "Yes"}; formError(d, ""); return true;
+  }
+  d.querySelectorAll("[data-ws]").forEach(b => b.onclick = () => { w = {...fresh(find(b.dataset.ws)), m2: w.m2, m3: w.m3}; paint(); });
+  paint();
+  return d;
+}
+// Draw > Auto Draw Cladding: ETABS's Cladding Options form.
+function edxCladding() {
+  return dialog("Cladding Options", `<fieldset style="padding:8px 16px"><label style="display:block;margin:4px 0"><input type="radio" name="clU" value="floors" checked> Use Floors</label><label style="display:block;margin:4px 0"><input type="radio" name="clU" value="beams"> Use Beams</label><label style="display:block;margin:4px 0"><input type="radio" name="clU" value="columns"> Use Columns</label>
+    <label style="display:block;margin:10px 0 4px"><input type="checkbox" id="clS"> Use Selected Objects only</label></fieldset>`,
+    [["OK", d => { const use = q(d, "[name=clU]:checked").value, only = q(d, "#clS").checked, picked = hmEditObjects();
+      if (only && !picked.length) { formError(d, "Select the objects first, or clear Use Selected Objects only."); return false; }
+      hmRun("auto_draw_cladding", only ? {use, selected: picked} : {use}).then(j => { if (j.ok) hmSay(`${(j.result || {}).panels || 0} cladding panels drawn. Edit > Undo steps back.`); }); }], ["Cancel"]], {width: 300});
+}
+// ---- Edit > Edit Links and Assign > Link, on the selected links ----
+const edxSelLinks = () => program === "etabs" ? sapOtherSelected("link") : [];
+async function edxLinks(action, parts) {
+  const links = edxSelLinks(); if (!links.length) return hmSay("Select the links first.", true);
+  const j = await hmRun("edit_links", {links, action, ...(parts ? {parts} : {})});
+  if (j.ok) { if (action !== "reverse") { sel.clear(); selChanged(); } hmSay(`${links.length} link${links.length === 1 ? "" : "s"} ${{reverse: "reversed", divide: "divided", delete: "deleted"}[action]}. Edit > Undo steps back.`); }
+  return j.ok;
+}
+function edxDivideLinks() {
+  if (!edxSelLinks().length) return hmSay("Select the links first.", true);
+  return dialog("Divide Selected Links", `<fieldset><legend>Divide Into</legend><div class="g2"><span>Number of Links</span><input id="dlN" value="2" style="width:80px"></div></fieldset>`,
+    [["OK", d => { const n = parseInt(q(d, "#dlN").value); if (!(n >= 2 && n <= 100)) { formError(d, "Divide into 2 links or more."); return false; } edxLinks("divide", n); }], ["Cancel"]], {width: 300});
+}
+// ---- Edit > Edit Shells: the user mesh of the selected floors ----
+async function edxUserMesh(action) {
+  const fl = eteFloors().map(o => o.name);
+  if (!fl.length || (action === "merge" && fl.length < 2)) return hmSay(action === "merge" ? "Select two floors or more on one story that share edges." : "Select the floors first.", true);
+  if (action !== "merge") { const have = new Set(edx.umesh.map(u => u.name)), none = fl.filter(n => !have.has(n)); if (none.length === fl.length) return hmSay(`The selected floors have no user mesh: they are ${action === "explode" ? "already single shells" : "meshed by Floor Auto Mesh Options"}.`); }
+  const j = await hmRun("user_mesh", {action, objects: fl});
+  if (j.ok) { sel.clear(); selChanged(); hmSay({merge: `${fl.length} floors merged into one floor whose user mesh is those floors.`, explode: "Each element of the user mesh is a floor now.", remove: "The user mesh is taken off; Floor Auto Mesh Options meshes the floors."}[action] + " Edit > Undo steps back."); }
+}
+// ---- Edit > Edit Frames > Modify/Show Frame Type and Edit > Edit Shells > Modify/Show Slab Edge Type and Wall Curve
+// Type: ETABS's Frame Object Type Options, Slab and Wall Shell Object Type Options forms (pictures in Edit) ----
+async function edxCurveForm(o, kind) {
+  const U = esc(hmU().l), wall = kind === "wall", slab = kind === "slab", label = o.name.replace(/@[^@]*$/, "");
+  const types = ["Straight", "Circular Curve", "Multilinear Curve", "Bezier Curve", "Spline Curve"];
+  const j = await hmPost({tool: "etabs_objects", args: {}}).catch(() => null), have = ((j && j.ok && j.result) || {}).curves || [];
+  const curveOf = edge => have.find(c => c.object === o.name && (slab ? c.kind === "floor edge " + edge : wall ? c.kind === "floor edge 1" : c.kind === "beam"));
+  const P = q0 => [q0[0], q0[1]], jn = q0 => String(pointAt.get(key(q0[0], q0[1], q0[2])) ?? "");
+  const ends = edge => { if (o.type === "f") return [o.a, o.b]; const n = o.pts.length; return [o.pts[(edge - 1) % n], o.pts[edge % n]]; };
+  const st = {edge: 1, type: "Straight", circ: "radius", radius: 0, cSide: "Left", aSide: "Right", third: [0, 0], rows: [], tension: 0};
+  const load = () => {
+    const [a, b] = ends(st.edge), c = curveOf(st.edge), L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    st.type = c ? c.type : "Straight"; st.tension = 0; st.radius = +(L / 2).toPrecision(6); st.cSide = "Left"; st.aSide = "Right"; st.circ = "radius";
+    const left = [-(b[1] - a[1]) / (L || 1), (b[0] - a[0]) / (L || 1)];
+    st.third = [(a[0] + b[0]) / 2 - left[0] * L / 2, (a[1] + b[1]) / 2 - left[1] * L / 2];
+    st.rows = [];
+    if (c && c.type === "Circular Curve") { st.circ = "third"; st.third = P(c.points[2]); }
+    else if (c) st.rows = c.points.slice(1, -1).map(P);
+  };
+  const defRows = n => { const [a, b] = ends(st.edge); return Array.from({length: n}, (_, i) => [a[0] + (b[0] - a[0]) * (i + 1) / (n + 1), a[1] + (b[1] - a[1]) * (i + 1) / (n + 1)].map(v => +v.toPrecision(10))); };
+  load();
+  const title = slab ? "Slab Shell Object Edge Type Options" : wall ? "Wall Shell Object Curve Type Options" : "Frame Object Type Options";
+  const ro = (t, v) => `<span>${t}</span><span><input value="${esc(num(v))}" readonly style="width:90px"> ${U}</span>`;
+  const d = dialog(title, `<style>.ctF legend{color:#1f3fbf}.ctT{border-collapse:collapse;background:#fff;color:#000}.ctT td,.ctT th{border:1px solid #888;padding:1px 6px;text-align:center}.ctT input{width:80px;text-align:center;border:0}.ctT tr.on td{background:#cfe3ff}</style>
+    <div class="ctF" style="display:grid;grid-template-columns:330px 1fr;gap:10px"><div><fieldset><legend>${slab || wall ? "Shell" : "Frame"} Object Information</legend><div class="g2"><span>Story; Label</span><select>${opts([(o.story || "") + "; " + label], (o.story || "") + "; " + label)}</select>
+      ${slab ? `<span>Edge</span><select id="ctE">${opts(o.pts.map((_, i) => String(i + 1)), "1")}</select>` : ""}<span>${slab ? "Edge Type" : wall ? "Curve Type" : "Frame Type"}</span><select id="ctT">${opts(types, st.type)}</select></div></fieldset>
+      <fieldset><legend>Start Joint Object</legend><div class="g2" id="ctS"></div></fieldset><fieldset><legend>End Joint Object</legend><div class="g2" id="ctJ"></div></fieldset></div>
+      <div><fieldset style="min-height:230px"><legend id="ctL"></legend><div id="ctP"></div></fieldset><fieldset><legend id="ctML"></legend><div class="g2" id="ctM" style="grid-template-columns:auto 1fr auto 1fr"></div></fieldset>
+      <div style="text-align:center;margin-top:6px"><button type="button" id="ctR">Refresh Window</button></div></div></div>`,
+    [["OK", d => { go(d); return false; }, true], ["Cancel"]], {width: 820});
+  const endRows = () => { const [a, b] = ends(st.edge); q(d, "#ctS").innerHTML = `<span>Name</span><input value="${esc(jn(a))}" readonly>` + ro("Global X", a[0]) + ro("Global Y", a[1]); q(d, "#ctJ").innerHTML = `<span>Name</span><input value="${esc(jn(b))}" readonly>` + ro("Global X", b[0]) + ro("Global Y", b[1]); };
+  const centre = () => {
+    // The circle through the ends and the third point (Specify Third Point), or by the radius and its sides.
+    const [a, b] = ends(st.edge), L = Math.hypot(b[0] - a[0], b[1] - a[1]), n = [-(b[1] - a[1]) / (L || 1), (b[0] - a[0]) / (L || 1)], m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    if (st.circ === "radius") {
+      if (!(st.radius >= L / 2 - 1e-9)) return null;
+      const h = Math.sqrt(Math.max(0, st.radius * st.radius - L * L / 4)), sc = st.cSide === "Left" ? 1 : -1, sa = st.aSide === "Left" ? 1 : -1, c = [m[0] + n[0] * h * sc, m[1] + n[1] * h * sc];
+      return {c, third: [c[0] + n[0] * st.radius * sa, c[1] + n[1] * st.radius * sa]};
+    }
+    const [x1, y1] = a, [x2, y2] = b, [x3, y3] = st.third, D = 2 * (x1 * (y2 - y3) + x2 * (y3 - y1) + x3 * (y1 - y2)); if (Math.abs(D) < 1e-12) return null;
+    const s1 = x1 * x1 + y1 * y1, s2 = x2 * x2 + y2 * y2, s3 = x3 * x3 + y3 * y3;
+    return {c: [(s1 * (y2 - y3) + s2 * (y3 - y1) + s3 * (y1 - y2)) / D, (s1 * (x3 - x2) + s2 * (x1 - x3) + s3 * (x2 - x1)) / D], third: st.third};
+  };
+  const paint = () => {
+    endRows();
+    const t = st.type, [a, b] = ends(st.edge), mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], word = t.split(" ")[0];
+    q(d, "#ctL").textContent = t === "Straight" ? "Straight Line Data" : word + " Curve Definition";
+    const P0 = q(d, "#ctP");
+    if (t === "Straight") P0.innerHTML = `<p class="kv">No Additional Parameters Required For Straight Lines</p>`;
+    else if (t === "Circular Curve") {
+      const r = st.circ === "radius", side = (id, v) => `<select id="${id}" ${r ? "" : "disabled"}>${opts(["Left", "Right"], v)}</select>`, inp = (id, v, on) => `<span><input id="${id}" value="${esc(String(v))}" ${on ? "" : "disabled"} style="width:90px"> ${U}</span>`;
+      P0.innerHTML = `<label><input type="radio" name="ctC" value="radius" ${r ? "checked" : ""}> Specify Radius</label><div class="g2" style="margin-left:22px"><span>Radius</span>${inp("ctRad", st.radius, r)}<span>Center Point On This Side of Line</span>${side("ctCS", st.cSide)}<span>Curve On This Side of Line</span>${side("ctAS", st.aSide)}</div>
+        <label><input type="radio" name="ctC" value="third" ${r ? "" : "checked"}> Specify Third Point On Curve</label><div class="g2" style="margin-left:22px"><span>Third Point Global X Coordinate</span>${inp("ctX3", num(st.third[0]), !r)}<span>Third Point Global Y Coordinate</span>${inp("ctY3", num(st.third[1]), !r)}</div>`;
+    } else {
+      const ip = t === "Multilinear Curve" ? "IP" : "ICP", lab = t === "Multilinear Curve" ? "Number Internal Points  (Excludes Start and End)" : "Num. Internal Control Pts  (Excludes Start and End)";
+      if (!st.rows.length) st.rows = defRows(t === "Bezier Curve" ? 2 : 1);
+      P0.innerHTML = `<div class="g2"><span>${lab}</span><input id="ctN" value="${st.rows.length}" style="width:80px">${t === "Spline Curve" ? `<span>Spline Curve Tension</span><input id="ctTen" value="${st.tension}" style="width:80px">` : ""}</div>
+        <div style="display:flex;gap:10px;margin-top:6px"><div style="max-height:190px;overflow:auto"><table class="ctT"><tr><th>Point</th><th>Global X (${U})</th><th>Global Y (${U})</th></tr><tr><td>Start</td><td>${num(a[0])}</td><td>${num(a[1])}</td></tr>
+        ${st.rows.map((r, i) => `<tr data-r="${i}" class="${st.at === i ? "on" : ""}"><td>${ip} ${i + 1}</td><td><input data-x="${i}" value="${num(r[0])}"></td><td><input data-y="${i}" value="${num(r[1])}"></td></tr>`).join("")}<tr><td>End</td><td>${num(b[0])}</td><td>${num(b[1])}</td></tr></table></div>
+        <div style="display:grid;gap:4px;align-content:start"><button type="button" data-mv="-1">&#9650;</button><button type="button" data-mv="1">&#9660;</button><button type="button" id="ctAdd">Add Row</button><button type="button" id="ctIns" ${t === "Multilinear Curve" ? "" : "disabled"}>Insert Row</button><button type="button" id="ctDel" ${t === "Multilinear Curve" ? "" : "disabled"}>Delete Row</button><button type="button" id="ctRes" style="margin-top:12px">Reset Points</button></div></div>`;
+    }
+    const c = t === "Circular Curve" ? centre() : null;
+    q(d, "#ctML").textContent = t === "Circular Curve" ? "Circle Center Point Coordinates" : slab ? "Area Edge Midpoint Coordinates" : "Line Midpoint Coordinates";
+    const at = t === "Circular Curve" ? (c ? c.c : [NaN, NaN]) : mid;
+    q(d, "#ctM").innerHTML = `<span>Global X</span><span><input value="${isFinite(at[0]) ? num(at[0]) : ""}" readonly style="width:80px"> ${U}</span><span>Global Y</span><span><input value="${isFinite(at[1]) ? num(at[1]) : ""}" readonly style="width:80px"> ${U}</span>`;
+    wire();
+  };
+  const grab = () => {
+    const n = id => { const e = q(d, id); return e ? parseFloat(e.value) : NaN; };
+    if (st.type === "Circular Curve") { const r = q(d, "[name=ctC]:checked"); if (r) st.circ = r.value; if (isFinite(n("#ctRad"))) st.radius = n("#ctRad"); if (q(d, "#ctCS")) st.cSide = q(d, "#ctCS").value; if (q(d, "#ctAS")) st.aSide = q(d, "#ctAS").value; if (isFinite(n("#ctX3"))) st.third = [n("#ctX3"), n("#ctY3")]; }
+    else if (st.type !== "Straight") { d.querySelectorAll("[data-x]").forEach(e => { const i = +e.dataset.x, x = parseFloat(e.value), y = parseFloat(q(d, `[data-y="${i}"]`).value); if (isFinite(x) && isFinite(y)) st.rows[i] = [x, y]; }); if (isFinite(n("#ctTen"))) st.tension = n("#ctTen"); }
+  };
+  function wire() {
+    d.querySelectorAll("[name=ctC]").forEach(r => r.onchange = () => { grab(); st.circ = r.value; paint(); });
+    for (const id of ["#ctRad", "#ctCS", "#ctAS", "#ctX3", "#ctY3", "#ctTen"]) { const e = q(d, id); if (e) e.onchange = () => { grab(); paint(); }; }
+    const nIn = q(d, "#ctN"); if (nIn) nIn.onchange = () => { grab(); const k = Math.max(st.type === "Multilinear Curve" ? 1 : 1, Math.min(50, parseInt(nIn.value) || 1)); st.rows = st.rows.length === k ? st.rows : defRows(k); paint(); };
+    d.querySelectorAll("[data-r]").forEach(tr => tr.onclick = () => { grab(); st.at = +tr.dataset.r; d.querySelectorAll("[data-r]").forEach(x => x.classList.toggle("on", x === tr)); });
+    d.querySelectorAll("[data-mv]").forEach(b => b.onclick = () => { grab(); const i = st.at, j2 = i + +b.dataset.mv; if (i === undefined || j2 < 0 || j2 >= st.rows.length) return; [st.rows[i], st.rows[j2]] = [st.rows[j2], st.rows[i]]; st.at = j2; paint(); });
+    const on = (id, f) => { const e = q(d, id); if (e) e.onclick = () => { grab(); f(); paint(); }; };
+    on("#ctAdd", () => { const [, b] = ends(st.edge), l = st.rows[st.rows.length - 1] || ends(st.edge)[0]; st.rows.push([(l[0] + b[0]) / 2, (l[1] + b[1]) / 2]); });
+    on("#ctIns", () => { const i = st.at ?? 0, [a] = ends(st.edge), p0 = i ? st.rows[i - 1] : a, p1 = st.rows[i]; st.rows.splice(i, 0, [(p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2]); });
+    on("#ctDel", () => { if (st.rows.length > 1) st.rows.splice(st.at ?? st.rows.length - 1, 1); st.at = undefined; });
+    on("#ctRes", () => { st.rows = defRows(st.rows.length || 1); });
+  }
+  q(d, "#ctT").onchange = e => { grab(); st.type = e.target.value; if (st.type !== "Circular Curve") st.rows = st.rows.length ? st.rows : []; paint(); };
+  if (q(d, "#ctE")) q(d, "#ctE").onchange = e => { st.edge = +e.target.value; load(); q(d, "#ctT").value = st.type; paint(); };
+  q(d, "#ctR").onclick = () => { grab(); paint(); };
+  paint();
+  async function go(d) {
+    grab(); formError(d, "");
+    let through = [];
+    if (st.type === "Circular Curve") { const c = centre(); if (!c) return formError(d, st.circ === "radius" ? "The radius is at least half the distance between the ends." : "The third point is on the line between the ends."); through = [c.third.map(v => +v.toPrecision(12))]; }
+    else if (st.type !== "Straight") through = st.rows.map(r => r.map(v => +v.toPrecision(12)));
+    const args = {object: o.name, type: st.type === "Straight" ? "Straight Line" : st.type, through, ...(slab ? {edge: st.edge} : {}), ...(st.type === "Spline Curve" ? {tension: st.tension} : {})};
+    const r = await hmRun("set_curve", args, true);
+    if (!r.ok) return formError(d, r.error);
+    hmSay(`${label} is a${/^[AEIOU]/.test(args.type) ? "n" : ""} ${args.type.toLowerCase()} now. Edit > Undo steps back.`); d.close();
+  }
+  return d;
+}
 // ---- Define > Engine Extras > Work Planes ----
 // Add a plane by picking, in any view: three points; two frames; a frame and a point off it; or an area. Rename and
 // Delete; Draw on It makes it the plane the 3-D view draws on. The planes are saved with the model, in the Modeler's file.
