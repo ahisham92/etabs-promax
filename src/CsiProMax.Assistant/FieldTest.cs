@@ -1208,7 +1208,11 @@ public static class FieldTest
             using (var writer = new StreamWriter(archive.CreateEntry(Path.GetFileName(reportFile)).Open(), new UTF8Encoding(false))) writer.Write(report);
             long total = 0;
             if (!Directory.Exists(work)) return zip;
-            foreach (var path in Directory.EnumerateFiles(work, "*", SearchOption.AllDirectories).OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
+            // The program's own model files first (Ahmed 2026-12-04, for CSI ProMax's own file reader): small, and the
+            // one thing of a run that cannot be made again without that colleague's program version.
+            foreach (var path in Directory.EnumerateFiles(work, "*", SearchOption.AllDirectories)
+                         .OrderBy(p => Path.GetRelativePath(work, p).Replace('\\', '/').StartsWith(ProgramFileSamples.FolderName + "/", StringComparison.OrdinalIgnoreCase) ? 0 : 1)
+                         .ThenBy(p => p, StringComparer.OrdinalIgnoreCase))
             {
                 var inside = Path.GetRelativePath(work, path).Replace('\\', '/');
                 if (inside.StartsWith("Bugs/", StringComparison.OrdinalIgnoreCase) || !Small.Contains(Path.GetExtension(path))) continue;
