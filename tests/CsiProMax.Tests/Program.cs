@@ -1006,6 +1006,7 @@ foreach (var (name, body) in PackSpeedTests.All()) Test(name, body);
 foreach (var (name, body) in LargeModelTests.All()) Test(name, body);
 foreach (var (name, body) in EditCarryTests.All()) Test(name, body);
 foreach (var (name, body) in EtabsTableRowsTests.All()) Test(name, body);
+foreach (var (name, body) in EtabsDesignRowsTests.All()) Test(name, body);
 foreach (var (name, body) in OpenFileTests.All()) Test(name, body);
 foreach (var (name, body) in LosslessTests.All()) Test(name, body);
 foreach (var (name, body) in CarryTests.All()) Test(name, body);
