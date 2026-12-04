@@ -304,6 +304,34 @@ static class EtabsTableRowsTests
             Check(stage["Duration"] == "5" && stage["Comments"] == "Story 1" && stage["ObjectType"] == "Group" && stage["AgeAtAdd"] == "0", "the stage's duration and comment: " + string.Join(", ", stage.Select(kv => kv.Key + "=" + kv.Value)));
         });
 
+        yield return ("etabs table rows: frame distributed and non-uniform area loads and pattern rows as the tables-a capture holds them (ETABS 23.2, 2026-12-04)", () =>
+        {
+            // Lines from tables-a.$et (pc-captures/etabs-tables-a), with the values its table dump holds.
+            var m = E2kReader.Read(string.Join("\n",
+                "$ STORIES - IN SEQUENCE FROM TOP", "  STORY \"Story2\" HEIGHT 3", "  STORY \"Base\" ELEV 0",
+                "$ POINT COORDINATES", "  POINT \"1\" 0 0", "  POINT \"2\" 6 0", "  POINT \"3\" 6 6", "  POINT \"4\" 0 6",
+                "$ LINE CONNECTIVITIES", "  LINE  \"B2\"  BEAM  \"1\"  \"2\"  0",
+                "$ AREA CONNECTIVITIES", "  AREA \"F1\" FLOOR 4 \"1\" \"2\" \"3\" \"4\" 0 0 0 0",
+                "$ LINE ASSIGNS", "  LINEASSIGN  \"B2\"  \"Story2\"  SECTION \"BM300x500\"",
+                "$ AREA ASSIGNS", "  AREAASSIGN  \"F1\"  \"Story2\"  SECTION \"SLAB200\"  DIAPH  \"D1\"",
+                "$ LOAD PATTERNS", "  LOADPATTERN \"Dead\"  TYPE  \"Dead\"  SELFWEIGHT  1", "  LOADPATTERN \"EQEC8\"  TYPE  \"Seismic\"  SELFWEIGHT  0",
+                "$ FRAME OBJECT LOADS", "  LINELOAD  \"B2\"  \"Story2\"  TYPE \"TRAPF\"  DIR \"GRAV\"  LC \"Dead\"  FSTART 2.1  FEND 4.3  RDSTART 0.2  RDEND 0.8  ",
+                "$ SHELL OBJECT LOADS", "  AREALOAD  \"F1\"  \"Story2\"  TYPE \"NONUNIF\"  DIR \"GRAV\"  LC \"Live\"  A 0.3  B 0.4  C 0  D 1.1  RESTRICTION \"Zero Negative\"  ", ""));
+            var open = new Dictionary<string, List<Dictionary<string, string>>>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["Point Object Connectivity"] = [.. new[] { (0, 0), (6, 0), (6, 6), (0, 6) }.Select((p, i) => new Dictionary<string, string> { ["UniqueName"] = (i + 1).ToString(CultureInfo.InvariantCulture), ["X"] = p.Item1.ToString(CultureInfo.InvariantCulture), ["Y"] = p.Item2.ToString(CultureInfo.InvariantCulture), ["Z"] = "3" })],
+                ["Beam Object Connectivity"] = [new() { ["UniqueName"] = "32", ["UniquePtI"] = "1", ["UniquePtJ"] = "2" }],
+                ["Floor Object Connectivity"] = [new() { ["UniqueName"] = "1", ["UniquePt1"] = "1", ["UniquePt2"] = "2", ["UniquePt3"] = "3", ["UniquePt4"] = "4" }],
+            };
+            var t = EtabsTableRows.Of(m, EtabsTableRows.UniqueNames(m, open));
+            var frame = t["Frame Loads Assignments - Distributed"].Single();
+            Check(frame["UniqueName"] == "32" && frame["LoadType"] == "Force" && frame["Dir"] == "Gravity" && frame["DistType"] == "Relative" && frame["RelDistA"] == "0.2" && frame["RelDistB"] == "0.8"
+                && frame["AbsDistA"] == "1.2" && frame["AbsDistB"] == "4.8" && frame["ForceA"] == "2.1" && frame["ForceB"] == "4.3", "the trapezoid on beam 32: " + string.Join(", ", frame.Select(kv => kv.Key + "=" + kv.Value)));
+            var area = t["Area Load Assignments - Non-uniform"].Single();
+            Check(area["UniqueName"] == "1" && area["Dir"] == "Gravity" && area["A"] == "0.3" && area["B"] == "0.4" && area["C"] == "0" && area["D"] == "1.1" && area["Restriction"] == "Zero Negative Values", "the non-uniform floor load");
+            Check(t["Load Pattern Definitions"].All(r => r["IsAuto"] == "No"), "the user's patterns, auto lateral ones too, are not auto loads");
+        });
+
         yield return ("etabs table rows: every row matches ETABS 23.2's own table rows of the same model (CPM_ETABS_TABLES)", () =>
         {
             var root = Environment.GetEnvironmentVariable("CPM_ETABS_TABLES");
