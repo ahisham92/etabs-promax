@@ -402,6 +402,10 @@ static class SdbModelTests
             var names = Names(section);
             foreach (var list in new[] { "Constraints", "ConstraintJoints", "JointSprings", "JointMasses", "FrameModifiers", "FrameOffsets", "AreaModifiers", "JointForceLoads", "FramePointLoads", "FrameTemperatureLoads", "SectionCuts", "AutoSelectLists", "AutoSeismicLoads", "AutoWindLoads" })
                 Check(names.Contains(list, StringComparison.Ordinal), $"the model's list {list}");
+            // A frame point load's relative distance and value start 4 bytes after the last named int (sap-writer x057:
+            // 0.5 and 20 read as 5.3E-315 before; the writer thread saw it, 2026-12-04).
+            var point = layouts.Of("TYFCLoad", 2)!;
+            Check(point.Count == 14 && point[9].Name == "RelDist" && point[10].Name == "Value" && point[8].Name is null, "a frame point load's distance and value");
             Check(layouts.Of("S_Material", 2)![32].Name == "YieldStress" && layouts.Of("S_Material", 2)![31].Name is null, "the von Mises yield stress");
             Check(layouts.Of("TVARRAY", 1)!.Select(f => f.Name).SequenceEqual(["Function", "X", "Value"]), "a function's points");
         });

@@ -12,7 +12,7 @@ CSI.CSICommon.cDisplayUnit@1: i s:Guid i:Kind O b i
 CSI.CSICommon.cUnits@1: i s:Guid i i i i i i d d
 CSI.CSICommon.cDisplayUnitSetCollection@1: i s:Name i i i s:Guid b i i i b i b
 ProjectInformation@6: s:Guid s s s s:Title1 s s s s s:Title2 s s s s i i*9 b L(o)
-RunArray@11: s L(i) i i i i b i b i i i i i i i i i i i i i d i i i i b b s b b s i b i i i i i d i d d i i i i i i i b i b b   # the two texts hold "~NothingString~" and the .xml a model first made in ETABS 2016 came from (Example01 saved by 23.2)
+RunArray@11: s L(i):ActiveDOF i b i:Solver b i i b i b i i:MeshType i i i i d:FloorMeshSize d:WallMeshSize d b:MergeJoints b d:PDeltaTolerance b:PDeltaMethod i i i i b s b b s i b:HingesInLinks i i i i i d i d d:CrackingMinTension i i i i b i:DesignThreads i i b b b b b b   # split by edits3/101-111 (Ahmed 2026-12-04): each named field is the one ETABS changed for that option; the two texts are ~NothingString~ and an .xml in a model first made in ETABS 2016
 S_AnalysisModelInfo@4: b s s i i i i i b i b i b b i b b
 S_MassSource@4: s:Name b b b b i:Count L(i) L(d) b b b b b d d s:Guid
 ProjectEnvironment@1: s s
@@ -46,7 +46,7 @@ Tower@1: s:Guid s:Name b i:Colour b L(b) i i L(o) i L(o)
 Story@2: s:Guid s:Name i d:Height d:Elevation b i i L(i) L(i) L(d)*11 L(o) x10
 
 # Section 2: materials, rebar, frame sections, section designer and pier sections, tendons, shells, links, springs, panel zones; sections 5 to 7: constraints, loads, cases, combinations, functions, hinges, groups
-Section@2: L(o):Materials L(o):Rebars L(o):FrameSections L(o):Unknown1 L(o):SDSections L(o):PierSections L(o):Unknown4 L(o):Tendons L(o):Shells L(o):Links L(o):PointSprings L(o):Unknown8 L(o):AreaSprings L(o):PanelZones T(L(o):Unknown5 L(o):Unknown6 L(o):Unknown7)
+Section@2: L(o):Materials L(o):Rebars L(o):FrameSections L(o):Unknown1 L(o):SDSections L(o):PierSections L(o):Unknown4 L(o):Tendons L(o):Shells L(o):Links L(o):PointSprings L(o):Unknown8 L(o):AreaSprings L(o):PanelZones i T(L(o):Unknown5 L(o):Unknown6 L(o):Unknown7)
 MaterialProperty@3: b s:Name s:Guid b i:Color i:Type s:Grade i:SymType b b d:MassPerVolume d:WeightPerVolume i L(o):Temperatures o:Steel o:Concrete o:Aluminum o:ColdFormed o:Rebar o:Tendon o:Masonry o:Other L(o):SSCurves o:SSCurve2 o:Damping o:HeatTransfer o:Standards b b
 MaterialTemperature@4: d:Temperature L(d):E L(d):G L(d):U L(d):A
 MaterialPropertySteel@4: d:Fy d:Fu d:Fye d:Fue i i o:Hysteresis d d d d o:Acceptance g g g g
@@ -149,7 +149,7 @@ DeckInfo@1: s:Name i i b i i d d d d d d d d d d:StudDiameter d:StudHeight d:Stu
 LinkProperty@8: s:Name s:Guid b i d L(d) d d d L(d) L(d) L(d) L(b) L(d) L(d) L(d) L(d) L(b) L(b) L(i) L(d) L(d) L(d) L(d) L(d) L(o b) L(d) L(o b d d) i Z(i b) i b L(d) b d d i i d i L(b) b L(o):Acceptance
 NLLinkAcceptanceCriteria@1: d*6
 AreaSpringProperty@7: s:Name s:Guid b i:Color b i b d:U1 d:U2 d:U3 i i i d d d d d d
-PanelZoneProperty@7: b s:Name i i i d i b i i d d d i b s:Guid g i i d*6 b i d N(d o) N(d o) i
+PanelZoneProperty@7: b s:Name i i i d i b i i d d d i b s:Guid g i i d*6 b i d N(d o) N(d o)
 G_E0A70D20_360D_4391_8756_F84FC0C1076E@2: i i s:Guid i g g g g
 G_702F2BE7_E157_4099_9E09_3EC88D7942C2@1: i i s:Guid d d b i b d d b d d d d d d d d d
 G_ABD88D05_F1AC_46A6_BD9C_A0544B7F2F7F@1: i i s:Guid b d*7
@@ -158,11 +158,13 @@ G_0BD9375E_3F92_468C_87F5_BD475D10D38C@1: i i s:Guid i d*16
 HingeNonlinearProperty@5: b b i:NPoints i b:IsSymmetric b d d d d d L(L(o)):Curves
 HingeSSCurve@2: L(d):Displacement L(d):Force L(d) L(i) L(d):PositiveAcceptance L(d):NegativeAcceptance L(d) L(d) N(b (i i L(d) L(d))*4 i i d*10 o:BRB b:BRBIsSymmetric d o:Degrading b:DegradingIsSymmetric d:StiffnessWeighting d:LargerSmallerWeighting)
 S_SDSection@5: s:Name b i i i:NumShapes L(o):Shapes d d b i b b i L(d) d d i i i i b*3 d d o:Properties b L(o):InteractionCurves b*9 o:FiberLayout o:FiberHinge L(o):RebarEuro2004 i
-S_SDSectionObject@2: b s:Name h:ShapeType i i:Color i i i L(o):Material L(o):RebarMaterial i i i d:X d:Y b i:ZOrder i i o:Caltrans o:StructSteel o:RebarObject o:Solid o:PieArc o:Ref o:Properties b i b i i:Index b
+S_SDSectionObject@2: b s:Name h:ShapeType i i:Color i i i L(o):Material L(o):RebarMaterial i i i d:X d:Y b i:ZOrder i i o:Caltrans o:StructSteel o:RebarObject o:Solid o:PieArc o:Ref o:Properties b i Z(i i:Index) b
 S_SDMaterialModel@1: i i:Color i o:Rebar1 d*5 i o:Rebar2 d*3
 S_SDRebar@2: i i:BarSize d:Area d:Diameter d*5 b*7
-S_SDCaltransObject@1: d*8 i b L(d) i i i
-S_SDStructSteelObject@2: d*12
+S_SDCaltransObject@1: d*7 i i i L(o):Regions L(d) i i i   # regions and rings: edits3/162 (a Caltrans section made with a hinge, Ahmed 2026-12-04)
+S_SDCaltransConcreteRegion@1: L(o):Rings
+S_SDCaltransConcreteRing@1: i:NumBars i o:LongBar i d o:Spiral i d o:Hoop b b s:Type d L(d) L(d) d L(d) L(d)
+S_SDStructSteelObject@2: d*11 b L(o) L(o) Z(i d) i   # the lists and Z hold its bars (edits3/162)
 S_SDRebarObject@3: d d i L(d):X L(d):Y b L(o):Bars1 L(o):Bars2 L(d) L(i) L(i) i:NumBars b*8 o:Rebar
 S_SDSolidObject@6: d:Width d:Depth d*8 i:NumPoints L(d):X L(d):Y L(d) d d d L(d) L(o):PointRebars1 L(o):PointRebars2 L(d) L(i) L(i) i i i o o o o i
 S_SDPiePieArcObject@1: d*3
