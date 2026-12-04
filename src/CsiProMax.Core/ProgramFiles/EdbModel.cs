@@ -649,39 +649,49 @@ public static partial class EdbModel
         /// (site class C 3 and D 4 give A to E).</summary>
         static readonly Dictionary<long, (string Code, string Words)> SeismicSpecs = new()
         {
-            [2] = ("UBC 97", "?29=2 ?30=3 T Ca:32 Cv:33 SOURCETYPE:35'_,A,B,C SOURCEDIST:36 I:39 R:40"),
-            [5] = ("NBCC 95", "?43=2 TYPE:41'_,_,OTHER DS:49 T Za:42 Zv:44 USERZVR:45 I:46 F:47 R:48"),
-            [6] = ("ASCE 7-02", "?50=2 T SEISMICGROUP:51'_,I,II,III Ss:53 S1:54 Fa:55 Fv:56 R:57"),
-            [7] = ("NEHRP 97", "?60=2 T SEISMICGROUP:61'_,I,II,III Ss:63 S1:64 Fa:65 Fv:66 R:67"),
-            [8] = ("Chinese 2010", "T1 ALPHAMAX:68 SI:69'_,_,_,_,8~(0.20g),8~(0.30g) DAMPRATIO:70 TG:71 PTDF:72 ENHANCEFAC:73"),
-            [12] = ("IS1893 2002", "?74=2 T Z:75 I:76 S:77'_,I,II,III R:78"),
-            [13] = ("ASCE 7-05", "?86=2 T =OPTION =USER R:82 OMEGA:83 CD:84 I:85 SITECLASS:93'_,A,B,C,D,E,F Ss:90 S1:91 TL:92"),
-            [14] = ("NBCC 2005", "T STRUCTURETYPE:133'_,CMF Rd:134 Ro:135 IE:136 Mv:142 SITECLASS:144'_,A,B,C,D,E PGA:137 S02:138 S05:139 S1:140 S2:141"),
-            [16] = ("AS 1170 2007", "T SITECLASS:175^_,A,B,C,D,E KP:176 Z:177 SP:178 MU:179"),
-            [17] = ("NZS 1170 2004", "T SITECLASS:180^_,A,B,C,D,E Z:181 R:182 D:183 SP:184 MU:185 CONSIDERSP:186^_,YES TSITE:187 CONSSSTORY:188^_,YES"),
-            [19] = ("NBCC 2010", "T STRUCTURETYPE:148'_,CMF Rd:157 Ro:158 IE:159 Mv:160 SITECLASS:147'_,A,B,C,D,E PGA:149 S02:150 S05:151 S1:152 S2:153 S4:154"),
+            [2] = ("UBC 97", "PERIODTYPE:15'_,METHODA,PROGCALC,USER [15=1|2 CT:17] [15=3 USERT:18] [29=1 SOIL:30'_,SA,SB,SC,SD,SE Z:31] [29=2 Ca:32 Cv:33] "
+                + "SOURCETYPE:35'_,A,B,C SOURCEDIST:36 I:39 R:40"),
+            [5] = ("NBCC 95", "TYPE:41'_,MOMFRAME,OTHER [41=2 DS:49] PERIODTYPE:15'_,CODE,PROGCALC,USER [15=3 USERT:18] Za:42 Zv:44 [43=2 USERZVR:45] I:46 F:47 R:48"),
+            [6] = ("ASCE 7-02", Ct17 + " SEISMICGROUP:51'_,I,II,III [50=1 SITECLASS:52'_,A,B,C,D,E] Ss:53 S1:54 [50=2 Fa:55 Fv:56] R:57"),
+            [7] = ("NEHRP 97", Ct17 + " SEISMICGROUP:61'_,I,II,III [60=1 SITECLASS:62'_,A,B,C,D,E] Ss:63 S1:64 [60=2 Fa:65 Fv:66] R:67"),
+            [8] = ("Chinese 2010", "PERIODTYPE:15'_,_,PROGCALC,USER [15=3 USERT1:18] ALPHAMAX:68 SI:69'_,_,_,_,8~(0.20g),8~(0.30g) DAMPRATIO:70 TG:71 PTDF:72 [15=3 ENHANCEFAC:73]"),
+            [12] = ("IS1893 2002", Is1893),
+            [13] = ("ASCE 7-05", CtType + " ?86=2 =OPTION =USER R:82 OMEGA:83 CD:84 I:85 SITECLASS:93'_,A,B,C,D,E,F Ss:90 S1:91 TL:92"),
+            [14] = ("NBCC 2005", CtType + " STRUCTURETYPE:133'SMF,CMF Rd:134 Ro:135 IE:136 Mv:142 SITECLASS:144'_,A,B,C,D,E PGA:137 S02:138 S05:139 S1:140 S2:141"),
+            [16] = ("AS 1170 2007", As1170),
+            [17] = ("NZS 1170 2004", "PERIODTYPE:15'_,_,PROGCALC,USER [15=3 USERT:18] SITECLASS:180^_,A,B,C,D,E Z:181 R:182 D:183 SP:184 MU:185 CONSIDERSP:186^NO,YES [186=1 TSITE:187] CONSSSTORY:188^NO,YES"),
+            [19] = ("NBCC 2010", CtType + " STRUCTURETYPE:148'SMF,CMF Rd:157 Ro:158 IE:159 Mv:160 SITECLASS:147'_,A,B,C,D,E PGA:149 S02:150 S05:151 S1:152 S2:153 S4:154"),
             [20] = ("Italian NTC 2008", ItalianNtc),
-            [21] = ("TSC-2007", "T SEISMICZONE:211'_,Zone~1,Zone~2,Zone~3,Zone~4 SITECLASS:212'_,Z1,Z2,Z3,Z4 AO:217 I:213 R:214"),
-            [23] = ("KBC 2009", "?111=2 T R:121 OMEGA:122 CD:123 I:124 SITECLASS:112'_,SA,SB,SC,SD,SE Ss:116 S1:117"),
-            [24] = ("Dominican Republic R-001", "T1 Ss:232 S1:233 Fa:234 Fv:235 U:236 R:237"),
-            [26] = ("NBCC 2015", "T STRUCTURETYPE:243'_,CMF Rd:259 Ro:260 IE:261 Mv:262 SITECLASS:242'_,A,B,C,D,E PGA:244 S02:245 S05:246 S1:247 S2:248 S5:250 S10:251"),
-            [27] = ("TCVN 9386:2012", "T AG:162 GROUNDTYPE:165^_,A,B,C,D,E Q:171 LAMBDA:172"),
-            [28] = ("IS 1893:2016", "?74=2 T Z:75 I:76 S:77'_,I,II,III R:78"),
-            [29] = ("ASCE 7-16", "?111=2 T R:121 OMEGA:122 CD:123 I:124 SITECLASS:112'_,A,B,C,D,E,F Ss:116 S1:117 TL:118"),
-            [30] = ("KBC 2016", "?111=2 T R:121 OMEGA:122 CD:123 I:124 SOILDEPTH:227'_,_,LT20M SITECLASS:112'_,SA,SB,SC,SD,SE Ss:116 S1:117"),
-            [31] = ("TSC-2018", "?111=2 T R:121 D:122 I:124 SITECLASS:112'_,ZA,ZB,ZC,ZD,ZE Ss:116 S1:117 TL:118"),
+            [21] = ("TSC-2007", "PERIODTYPE:15'_,APPROXIMATE,PROGCALC,USER [15=1|2 Ct:218] [15=3 USERT:18] SEISMICZONE:211'_,Zone~1,Zone~2,Zone~3,Zone~4 SITECLASS:212'_,Z1,Z2,Z3,Z4 AO:217 I:213 R:214"),
+            [23] = ("KBC 2009", CtType + " ?111=2 R:121 OMEGA:122 CD:123 I:124 SITECLASS:112'_,SA,SB,SC,SD,SE Ss:116 S1:117"),
+            [24] = ("Dominican Republic R-001", "PERIODTYPE:15'_,_,PROGCALC,USER [15=3 USERT1:18] Ss:232 S1:233 Fa:234 Fv:235 U:236 R:237"),
+            [26] = ("NBCC 2015", CtType + " STRUCTURETYPE:243'SMF,CMF Rd:259 Ro:260 IE:261 Mv:262 SITECLASS:242'_,A,B,C,D,E PGA:244 S02:245 S05:246 S1:247 S2:248 S5:250 S10:251"),
+            [27] = ("TCVN 9386:2012", "PERIODTYPE:15'_,APPROXIMATE,PROGCALC,USER [15=1 CT:173] [15=3 USERT:18] AG:162 GROUNDTYPE:165^_,A,B,C,D,E Q:171 LAMBDA:172"),
+            [28] = ("IS 1893:2016", Is1893),
+            [29] = ("ASCE 7-16", CtType + " ?111=2 R:121 OMEGA:122 CD:123 I:124 SITECLASS:112'_,A,B,C,D,E,F Ss:116 S1:117 TL:118"),
+            [30] = ("KBC 2016", CtType + " ?111=2 R:121 OMEGA:122 CD:123 I:124 SOILDEPTH:227'_,GE20M,LT20M SITECLASS:112'_,SA,SB,SC,SD,SE Ss:116 S1:117"),
+            [31] = ("TSC-2018", CtType + " ?111=2 R:121 D:122 I:124 SITECLASS:112'_,ZA,ZB,ZC,ZD,ZE Ss:116 S1:117 TL:118"),
             [32] = ("Italian NTC 2018", ItalianNtc),
             [33] = ("KDS 41 17 00:2019", Kds),
-            [34] = ("ASCE 7-22", "T METHODTYPE:125'_,2 SITECLASS:130'_,DEFAULT Sds:127 Sd1:128 TL:129 S1:117 R:121 I:124 OMEGA:122 CD:123"),
-            [35] = ("NBCC 2020", "T STRUCTURETYPE:243'_,CMF Rd:259 Ro:260 IE:261 Mv:262 S02:245 S05:246 S1:247 S2:248 S5:250 S10:251"),
-            [36] = ("AS 1170.4:2024", "T SITECLASS:175^_,A,B,C,D,E KP:176 Z:177 SP:178 MU:179"),
-            [37] = ("NBCC 2025", "T STRUCTURETYPE:243'_,CMF Rd:259 Ro:260 IE:261 Mv:262 S02:245 S05:246 S1:247 S2:248 S5:250 S10:251"),
+            // METHODTYPE is "2" in ETABS's own file for method 1 (b13, field 125 1) and method 2 (b16, 125 2) alike.
+            [34] = ("ASCE 7-22", CtType + " =METHODTYPE =\"2\" SITECLASS:130'_,DEFAULT Sds:127 Sd1:128 TL:129 S1:117 R:121 I:124 OMEGA:122 CD:123"),
+            [35] = ("NBCC 2020", CtType + " STRUCTURETYPE:243'SMF,CMF Rd:259 Ro:260 IE:261 Mv:262 S02:245 S05:246 S1:247 S2:248 S5:250 S10:251"),
+            [36] = ("AS 1170.4:2024", As1170),
+            [37] = ("NBCC 2025", CtType + " STRUCTURETYPE:243'SMF,CMF Rd:259 Ro:260 IE:261 Mv:262 S02:245 S05:246 S1:247 S2:248 S5:250 S10:251"),
             [38] = ("KDS 41 17 00:2024", Kds),
         };
 
+        // The period: field 15 1 approximate (b17), 2 program calculated (b16, the default), 3 the user's (b13), each with
+        // the words ETABS writes for it in that code. Chinese 2010, Dominican R-001 and NZS 1170 refuse Approximate (b17 log).
+        const string CtType = "PERIODTYPE:15'_,APPROXIMATE,PROGCALC,USER [15=1|2 CTTYPE:113] [15=3 USERT:18]";
+        const string Ct17 = "PERIODTYPE:15'_,APPROXIMATE,PROGCALC,USER [15=1|2 CT:17] [15=3 USERT:18]";
+        const string Is1893 = "PERIODTYPE:15'_,APPROXIMATE,PROGCALC,USER [15=1 CT:79] [15=3 USERT:18] Z:75 I:76 S:77'_,I,II,III R:78";
+        // kt 0.075 is in fields 173 and 174 of every file; 174 stands next to AS 1170's own fields (175 on).
+        const string As1170 = "PERIODTYPE:15'_,APPROXIMATE,PROGCALC,USER [15=1|2 KT:174] [15=3 USERT:18] SITECLASS:175^_,A,B,C,D,E KP:176 Z:177 SP:178 MU:179";
+
         // KDS: ETABS refuses its TL from the table (b13-3 "Error reading field TL") and keeps 8, also in field 118 where
         // ASCE 7-16, KBC and TSC-2018 keep theirs.
-        const string Kds = "?111=2 T R:121 OMEGA:122 CD:123 I:124 SWAVE:228'_,_,NO SITECLASS:112'_,S1,S2,S3,S4,S5 ZONE:227'_,I,II S:232 TL:118";
+        const string Kds = CtType + " ?111=2 R:121 OMEGA:122 CD:123 I:124 SWAVE:228'_,YES,NO SITECLASS:112'_,S1,S2,S3,S4,S5 ZONE:227'_,I,II S:232 TL:118";
 
         /// <summary>The other wind codes from b13-autocodes (b13-4, b13-5), exposure from the diaphragms only. The words
         /// before "|" stand where the Cp go (<c>U</c>: the user's Cp when field 36 is set, else USERCP "No", as ASCE 7-10);
@@ -694,22 +704,23 @@ public static partial class EdbModel
             [7] = ("ASCE 7-95", "SPEED:40 EXPOSURE:41'_,A,B,C,D I:42 KZT:44 GUSTFACTOR:46"),
             [8] = ("ASCE 7-02", AsceWind.Replace("'_,B,C,D", "'_,A,B,C,D")),
             [9] = ("Mexican", "VELOCITY:54"),
-            [10] = ("Chinese 2010", "BLDGWIDTH:56 SHAPECOEFUS:57 | BLDGDEPTH:68 CONSIDERACROSSWIND:69'_,Yes RATIOB:73 LATERALPERIOD:72 "
-                + "CONSIDERTORSIONWIND:74'_,Yes TORSIONPERIOD:76 BASICPRES:55 GRNDROUGH:58'_,A,B,C,D PHIZOPT:60.lo'MODAL~ANALYSIS T1OPT:60.hi'_,USER DAMPRATIO:59 USERT1:61"),
+            // Across and torsion wind both on (b13) or both off (b16) only; the building depth goes with them.
+            [10] = ("Chinese 2010", "BLDGWIDTH:56 SHAPECOEFUS:57 | [69=1 ?74=1 BLDGDEPTH:68 =CONSIDERACROSSWIND =\"Yes\" RATIOB:73 LATERALPERIOD:72 =CONSIDERTORSIONWIND =\"Yes\" TORSIONPERIOD:76] "
+                + "[69=0 ?74=0] BASICPRES:55 GRNDROUGH:58'_,A,B,C,D PHIZOPT:60.lo'MODAL~ANALYSIS T1OPT:60.hi'MODAL~ANALYSIS,USER DAMPRATIO:59 [60.hi=1 USERT1:61]"),
             [13] = ("Indian IS875:1987", "VB:78 TERRAIN:80'_,1,2,3,4 CLASS:81'_,A,B,C K1:79 K3:83"),
             [14] = ("ASCE 7-05", AsceWind),
             [15] = ("NBCC 2005", "VELOCITYPRESSURE:30 GUSTFACTOR:31 IW:29"),
-            [17] = ("AS/NZS 1170.2:2002", "VR:93 TERRAIN:95'_,_,2 MD:94 MZ:96 MS:97 MT:98 CDYN:99 KA:100 KC:101 KL:102 KP:103 CYCLONE:104^_,YES"),
-            [19] = ("NBCC 2010", "VELOCITYPRESSURE:30 GUSTFACTOR:31 IW:29 TERRAINTYPE:32'_,_,ROUGH"),
+            [17] = ("AS/NZS 1170.2:2002", "VR:93 TERRAIN:95'_,1,2,3,4 MD:94 MZ:96 MS:97 MT:98 CDYN:99 KA:100 KC:101 KL:102 KP:103 [104=1 =CYCLONE =YES]"),
+            [19] = ("NBCC 2010", "VELOCITYPRESSURE:30 GUSTFACTOR:31 IW:29 TERRAINTYPE:32'_,OPEN,ROUGH"),
             [20] = ("Italian NTC 2008", "VB:88 TERRAIN:89'I,II,III,IV,V TOP:90 DYN:91"),
             [21] = ("Turkish TS 498-97", "V:51 CR:52"),
-            [22] = ("AS/NZS 1170.2:2011", "VR:93 TERRAIN:95'_,_,_,_,_,TC3 MD:94 MZ:96 MS:97 MT:98 CDYN:99 KA:100 KC:101 KL:102 KP:103 CASE:48^_,1"),
+            [22] = ("AS/NZS 1170.2:2011", "VR:93 TERRAIN:95'_,_,_,TC2,TC2.5,TC3 MD:94 MZ:96 MS:97 MT:98 CDYN:99 KA:100 KC:101 KL:102 KP:103 CASE:48^_,1"),
             [24] = ("NBCC 2015", NbccWind),
             [25] = ("Indian IS 875:2015", "VB:78 TERRAIN:80'_,1,2,3,4 CLASS:81'_,A,B,C K1:79 K3:83"),
             [26] = ("TCVN 2737:1995", "WPRESSURE:55 TERRAIN:111'_,A,B,C XI:107 ZETA:108 V:109"),
             [28] = ("KBC 2016", "V0:88 EXPOSURE:89'A,B,C,D GUSTFACTOR:90 KZT:91 IW:92"),
             [29] = ("Italian NTC 2018", "VB:88 TERRAIN:89'I,II,III,IV,V TOP:90 DYN:91"),
-            [30] = ("AS/NZS 1170.2:2021", "VR:93 TERRAIN:95'_,_,_,_,_,TC3 MD:94 MC:105 MZ:96 MS:97 MT:98 CDYN:99 KA:100 KC:101 KL:102 KP:103 CASE:48^_,1"),
+            [30] = ("AS/NZS 1170.2:2021", "VR:93 TERRAIN:95'_,_,_,TC2,TC2.5,TC3 MD:94 MC:105 MZ:96 MS:97 MT:98 CDYN:99 KA:100 KC:101 KL:102 KP:103 CASE:48^_,1"),
             [31] = ("ASCE 7-22", "U | SPEED:40 EXPOSURE:41'_,B,C,D KE:42 KZT:44 GUSTFACTOR:46 KD:45 CASE:48^_,1,2,3,4,ALL E1:49 E2:50"),
             [32] = ("NBCC 2020", NbccWind),
             [33] = ("TCVN 2737:2023", "WPRESSURE:55 TERRAIN:111'_,_,C Gf:46"),
@@ -718,23 +729,35 @@ public static partial class EdbModel
 
         // Case 5 is ALL, as ASCE 7-10's (b11); exposure B is 1 from ASCE 7-05 on (7-05 C 2, D 3), A 1 in 7-02 (B 2, C 3).
         const string AsceWind = "U | SPEED:40 EXPOSURE:41'_,B,C,D I:42 KZT:44 GUSTFACTOR:46 KD:45 CASE:48^_,1,2,3,4,ALL E1:49 E2:50";
-        const string NbccWind = "VELOCITYPRESSURE:30 CG:31 CT:35 IW:29 TERRAINTYPE:32'_,_,ROUGH CASE:48^_,1,2 E1:49 E2:50";
+        const string NbccWind = "VELOCITYPRESSURE:30 CG:31 CT:35 IW:29 TERRAINTYPE:32'_,OPEN,ROUGH CASE:48^_,1,2 E1:49 E2:50";
 
-        const string ItalianNtc = "?189=2 T =OPTION =USER PGA:193 F0:194 TCS:195 LIMITSTATE:196'_,_,_,SLV USAGECLASS:197'_,_,II NOMINALLIFE:199 "
-            + "SPECTYPE:198'_,EH SOILTYPE:202'_,A,B,C,D,E TOPOGRAPHY:203'_,T1,T2,T3,T4 HOVERHRATIO:204 XI:208 Q:209 LAMBDA:210";
+        const string ItalianNtc = Ct17 + " ?189=2 =OPTION =USER PGA:193 F0:194 TCS:195 LIMITSTATE:196'_,_,_,SLV USAGECLASS:197'_,_,II NOMINALLIFE:199 "
+            + "SPECTYPE:198'_,EH,_,DH SOILTYPE:202'_,A,B,C,D,E TOPOGRAPHY:203'_,T1,T2,T3,T4 HOVERHRATIO:204 XI:208 Q:209 LAMBDA:210";
 
         /// <summary>The words of a code's word list (see <see cref="SeismicSpecs"/>) for one record, or null when the record
         /// holds a value the list does not know, so no line is written rather than a wrong one.</summary>
         static List<string>? SpecWords(Value a, string spec)
         {
             var words = new List<string>();
-            foreach (var token in spec.Split(' '))
+            var tokens = spec.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            for (var k = 0; k < tokens.Length; k++)
             {
-                if (token[0] == '?')
+                var token = tokens[k];
+                if (token[0] == '[')
                 {
-                    var (f, v) = (token[1..].Split('=')[0], token.Split('=')[1]);
-                    if (I(a, int.Parse(f, CultureInfo.InvariantCulture)) != long.Parse(v, CultureInfo.InvariantCulture)) return null;
+                    // [F=V|W ... ]: the words inside only when field F holds V or W (an option's own words).
+                    var end = k;
+                    while (!tokens[end].EndsWith(']')) end++;
+                    var inner = string.Join(' ', tokens[k..(end + 1)])[1..^1];
+                    var space = inner.IndexOf(' ');
+                    if (Holds(a, inner[..space]))
+                    {
+                        if (SpecWords(a, inner[(space + 1)..]) is not { } more) return null;
+                        words.AddRange(more);
+                    }
+                    k = end;
                 }
+                else if (token[0] == '?') { if (!Holds(a, token[1..])) return null; }
                 else if (token is "T" or "T1")
                 {
                     if (I(a, 15) != 3) return null;
@@ -746,20 +769,38 @@ public static partial class EdbModel
                     var colon = token.IndexOf(':');
                     var mark = token.IndexOfAny(['\'', '^'], colon);
                     var place = mark < 0 ? token[(colon + 1)..] : token[(colon + 1)..mark];
-                    var half = place.EndsWith(".lo", StringComparison.Ordinal) ? 0 : place.EndsWith(".hi", StringComparison.Ordinal) ? 4 : -1;
-                    var field = int.Parse(half < 0 ? place : place[..^3], CultureInfo.InvariantCulture);
                     words.Add(token[..colon]);
-                    if (mark < 0) { words.Add(a.Items![field].Kind == Kind.Double ? N(D(a, field)) : N(I(a, field))); continue; }
+                    if (mark < 0)
+                    {
+                        var field = int.Parse(place, CultureInfo.InvariantCulture);
+                        words.Add(a.Items![field].Kind == Kind.Double ? N(D(a, field)) : N(I(a, field)));
+                        continue;
+                    }
                     var options = token[(mark + 1)..].Split(',');
-                    // ".lo" / ".hi": the first or second whole number of an 8-byte field (Chinese 2010 wind field 60 holds
-                    // its PhiZ and T1 options, b13-4).
-                    var at = half < 0 ? I(a, field) : a.Items![field].Bytes is { Length: 8 } raw ? BitConverter.ToInt32(raw, half) : -1;
+                    var at = Whole(a, place);
                     if (at < 0 || at >= options.Length || options[at] == "_") return null;
                     var word = options[at].Replace('~', ' ');
                     words.Add(token[mark] == '\'' ? Q(word) : word);
                 }
             }
             return words;
+        }
+
+        /// <summary>A field's whole number. "60.lo" / "60.hi": the first or second whole number of an 8-byte field
+        /// (Chinese 2010 wind field 60 holds its PhiZ and T1 options, b13-4).</summary>
+        static long Whole(Value a, string place)
+        {
+            var half = place.EndsWith(".lo", StringComparison.Ordinal) ? 0 : place.EndsWith(".hi", StringComparison.Ordinal) ? 4 : -1;
+            if (half < 0) return I(a, int.Parse(place, CultureInfo.InvariantCulture));
+            return a.Items![int.Parse(place[..^3], CultureInfo.InvariantCulture)].Bytes is { Length: 8 } raw ? BitConverter.ToInt32(raw, half) : -1;
+        }
+
+        /// <summary>"F=V|W": field F holds one of the values.</summary>
+        static bool Holds(Value a, string condition)
+        {
+            var equals = condition.IndexOf('=');
+            var value = Whole(a, condition[..equals]);
+            return condition[(equals + 1)..].Split('|').Any(v => long.Parse(v, CultureInfo.InvariantCulture) == value);
         }
 
         /// <summary>The stories of an automatic load, as 1-based places in the stories top first: the bottom story in
