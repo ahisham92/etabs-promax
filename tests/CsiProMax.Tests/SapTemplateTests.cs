@@ -77,12 +77,20 @@ static class SapTemplateTests
         yield return ("sap2000 templates: 2D Frames, 3D Frames, Wall and Flat Slab make SAP2000's counts", () =>
         {
             var link = new OfflineEtabs(ModelEdit.New("x"));
-            var g = Geometry(S2kWriter.Write(Model(link, "sap_2d_frames", new { type = "Portal", values = new { stories = 3, bays = 2, story_height = 3.0, bay_width = 6.0 } }), "a.s2k").Text);
-            Check(g.Joints.Count == 12 && g.Frames.Count == 9 + 6 && g.Restrained.Count == 3 && g.Restrained.All(r => r.EndsWith('F')), $"portal 3x2: 12 joints, 15 frames, 3 fixed ({g.Joints.Count}, {g.Frames.Count}, {g.Restrained.Count})");
-            Check(g.Joints.Contains("(12,0,9)"), "the top right corner at (12, 0, 9)");
+            // SAP2000 26.3's own Portal, Concentric and Open Frame models (exported on Ahmed's PC, 2026-12-04).
+            var g = Geometry(S2kWriter.Write(Model(link, "sap_2d_frames", new { type = "Portal" }), "a.s2k").Text);
+            Check(g.Joints.Count == 9 && g.Frames.Count == 10 && g.Restrained.SetEquals(["(-6,0,0)F", "(0,0,0)F", "(6,0,0)F"]), $"portal default: 9 joints, 10 frames, centred, 2D pins ({g.Joints.Count}, {g.Frames.Count}, {string.Join(" ", g.Restrained)})");
+            g = Geometry(S2kWriter.Write(Model(link, "sap_2d_frames", new { type = "Portal", values = new { stories = 3, bays = 2, story_height = 3.0, bay_width = 6.0 } }), "a.s2k").Text);
+            Check(g.Joints.Count == 12 && g.Frames.Count == 9 + 6 && g.Joints.Contains("(6,0,9)"), $"portal 3x2: 12 joints, 15 frames, top right corner at (6, 0, 9) ({g.Joints.Count}, {g.Frames.Count})");
+            g = Geometry(S2kWriter.Write(Model(link, "sap_2d_frames", new { type = "Braced (Concentric)" }), "a.s2k").Text);
+            Check(g.Joints.Count == 12 && g.Frames.Count == 18 && Has(g, "(-3,0,0)", "(3,0,3)") && Has(g, "(-3,0,3)", "(3,0,0)") && Has(g, "(-3,0,3)", "(3,0,6)")
+                && !Has(g, "(-9,0,0)", "(-3,0,3)") && g.Restrained.Count == 4, $"concentric default: 3 bays, an X of whole braces in the middle bay only ({g.Joints.Count}, {g.Frames.Count})");
             g = Geometry(S2kWriter.Write(Model(link, "sap_2d_frames", new { type = "Braced (Eccentric)", values = new { stories = 1, bays = 1, story_height = 3.0, bay_width = 6.0, gap_width = 1.0 } }), "a.s2k").Text);
-            Check(g.Frames.Contains("(0,0,0)-(2.5,0,3)") && g.Frames.Contains("(3.5,0,3)-(6,0,0)") && g.Frames.Contains("(2.5,0,3)-(3.5,0,3)"), "eccentric braces meet the beam either side of a 1 m link");
+            Check(Has(g, "(-3,0,0)", "(-0.5,0,3)") && Has(g, "(0.5,0,3)", "(3,0,0)") && Has(g, "(-0.5,0,3)", "(0.5,0,3)"), "eccentric braces meet the beam either side of a 1 m link");
 
+            g = Geometry(S2kWriter.Write(Model(link, "sap_3d_frames", new { type = "Open Frame Building" }), "a.s2k").Text);
+            Check(g.Joints.Count == 36 && g.Frames.Count == 58 && g.Restrained.Count == 12 && g.Restrained.All(r => r.EndsWith('P')) && g.Joints.Contains("(-9,-6,0)") && g.Joints.Contains("(9,6,6)"),
+                $"open frame default: 2 stories, 3 x 2 bays, centred, pinned ({g.Joints.Count}, {g.Frames.Count}, {g.Restrained.Count})");
             g = Geometry(S2kWriter.Write(Model(link, "sap_3d_frames", new { type = "Open Frame Building", values = new { stories = 2, bays_x = 2, bays_y = 1, story_height = 3.0, bay_width_x = 5.0, bay_width_y = 4.0 } }), "a.s2k").Text);
             Check(g.Frames.Count == 2 * 6 + 2 * 7 && g.Restrained.Count == 6, $"open frame 2x1, 2 stories: 12 columns and 14 beams, 6 supports ({g.Frames.Count}, {g.Restrained.Count})");
             g = Geometry(S2kWriter.Write(Model(link, "sap_3d_frames", new { type = "Perimeter Frame Building", values = new { stories = 1, bays_x = 3, bays_y = 3 } }), "a.s2k").Text);
@@ -133,10 +141,10 @@ static class SapTemplateTests
         {
             var link = new OfflineEtabs(ModelEdit.New("x"));
             // Joint and frame counts of SAP2000 26.3's default model of each type, exported on Ahmed's PC.
-            foreach (var (type, joints, frames) in new[] { ("Sloped Truss", 7, 11), ("Roof Truss", 761, 2888), ("Transmission Tower 1", 72, 132),
+            foreach (var (type, joints, frames) in new[] { ("Sloped Truss", 7, 11), ("Vertical Truss", 8, 16), ("Pratt Truss", 22, 41), ("Roof Truss", 761, 2888), ("Transmission Tower 1", 72, 132),
                 ("Transmission Tower 2", 20, 72), ("Transmission Tower 3", 36, 80), ("Transmission Tower 4", 39, 60) })
             {
-                var g = Geometry(S2kWriter.Write(Model(link, type == "Sloped Truss" ? "sap_2d_trusses" : "sap_3d_trusses", new { type }), "a.s2k").Text);
+                var g = Geometry(S2kWriter.Write(Model(link, type.EndsWith("Truss") && type != "Roof Truss" ? "sap_2d_trusses" : "sap_3d_trusses", new { type }), "a.s2k").Text);
                 Check(g.Joints.Count == joints && g.Frames.Count == frames, $"{type}: {joints} joints and {frames} frames as SAP2000 makes it ({g.Joints.Count}, {g.Frames.Count})");
             }
 
@@ -149,6 +157,9 @@ static class SapTemplateTests
             Check(sloped.PointAssigns.Select(p => p.Restraint).Order().SequenceEqual(["UX UY UZ RX RZ", "UY UZ RX RZ"]), "sloped: a pin and a roller, each with R1 and R3 held");
             var text = S2kWriter.Write(sloped, "a.s2k").Text;
             Check(text.Split('\n').Count(l => l.Contains("TI=Yes") && l.Contains("M3I=Yes") && l.Contains("M3J=Yes") && !l.Contains("M2I=Yes")) == 6, "sloped: the 6 diagonals released T, M3 at the start and M3 at the end");
+            // Pratt Truss: 10 diagonals released (T and M3 at the bottom end, M3 at the top); the 11 verticals carry no releases.
+            var pratt = S2kWriter.Write(Model(link, "sap_2d_trusses", new { type = "Pratt Truss" }), "a.s2k").Text;
+            Check(pratt.Split('\n').Count(l => l.Contains("TI=Yes") && l.Contains("M3I=Yes") && l.Contains("M3J=Yes")) == 10, "pratt: only the 10 diagonals are released");
 
             // Roof Truss: bottom layer at z 0 pinned at the 16 bay corners, top layer at 1.5 m reaching half a cell past the edge.
             var roof = Model(link, "sap_3d_trusses", new { type = "Roof Truss" });

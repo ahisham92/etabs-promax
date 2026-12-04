@@ -125,7 +125,8 @@ public static class SapTemplates
             var top = xs.Select((x, k) => g.J(x, 0, hs[k])).ToList();
             for (var k = 0; k + 1 < xs.Count; k++) g.F(bot[k], bot[k + 1], chords);
             for (var k = 0; k + 1 < xs.Count; k++) g.F(top[k], top[k + 1], chords);
-            for (var k = 0; k < xs.Count; k++) g.F(bot[k], top[k], braces, Rel.Truss2D);
+            // The verticals carry no releases, only the diagonals do (SAP2000 26.3's export, 2026-12-04).
+            for (var k = 0; k < xs.Count; k++) g.F(bot[k], top[k], braces);
             for (var k = 0; k + 1 < xs.Count; k++)
                 if (k < n1) g.F(bot[k], top[k + 1], braces, Rel.Truss2D); else g.F(bot[k + 1], top[k], braces, Rel.Truss2D);
             g.Hold(bot[0], Pin2D); g.Hold(bot[^1], Roller2D);
@@ -148,11 +149,11 @@ public static class SapTemplates
             g.GridX(Enumerable.Range(0, 2 * n + 1).Select(k => x0 + k * len / 2));
             return;
         }
-        // Vertical Truss: both chords level, a vertical at every node (the ends too), X bracing in every division
-        // (the two diagonals cross without a joint).
+        // Vertical Truss: both chords level, a vertical at every node (the ends too, not released), X bracing in every
+        // division (the two diagonals cross without a joint).
         var u = Enumerable.Range(0, n + 1).Select(k => g.J(x0 + k * len, 0, h)).ToList();
         for (var k = 0; k < n; k++) g.F(u[k], u[k + 1], chords);
-        for (var k = 0; k <= n; k++) g.F(b[k], u[k], braces, Rel.Truss2D);
+        for (var k = 0; k <= n; k++) g.F(b[k], u[k], braces); // the verticals have no releases (SAP2000's export)
         for (var k = 0; k < n; k++) { g.F(b[k], u[k + 1], braces, Rel.Truss2D); g.F(b[k + 1], u[k], braces, Rel.Truss2D); }
         g.Hold(b[0], Pin2D); g.Hold(b[^1], Roller2D);
         g.GridX(Enumerable.Range(0, n + 1).Select(k => x0 + k * len));
@@ -261,27 +262,37 @@ public static class SapTemplates
 
     private static void Frame2D(Geo g, Form f, string type, string beams, string columns, string braces)
     {
-        int stories = f.Count("stories", 3), bays = f.Count("bays", 3);
+        // SAP2000 26.3's own models (exported on Ahmed's PC, 2026-12-04): centred on the origin, a 2D pin (U1 U2 U3 R1 R3)
+        // under every column, no releases anywhere. Portal: 2 stories, 2 bays. Braced (Concentric): 2 stories, 3 bays,
+        // only the middle bay braced, by an X of two whole braces in each story.
+        bool portal = type == "Portal";
+        int stories = f.Count("stories", 2), bays = f.Count("bays", portal ? 2 : 3);
         double h = f.Len("story_height", 3), w = f.Len("bay_width", 6), gap = f.N("gap_width", 1);
         if (type == "Braced (Eccentric)" && !(gap >= 0 && gap < w)) throw new ArgumentException("The gap width is 0 or more and less than the bay width.");
+        double x0 = -bays * w / 2;
+        int braced = bays / 2;
         var at = new int[bays + 1, stories + 1];
-        for (var i = 0; i <= bays; i++) for (var s = 0; s <= stories; s++) at[i, s] = g.J(i * w, 0, s * h);
+        for (var i = 0; i <= bays; i++) for (var s = 0; s <= stories; s++) at[i, s] = g.J(x0 + i * w, 0, s * h);
         for (var s = 1; s <= stories; s++)
         {
             for (var i = 0; i <= bays; i++) g.F(at[i, s - 1], at[i, s], columns);
             for (var i = 0; i < bays; i++)
             {
-                if (type == "Portal") { g.F(at[i, s], at[i + 1, s], beams); continue; }
-                // Chevron braces from the bay's bottom corners up to the beam: to its middle, or either side of the gap
-                // (as the Engine's ETABS 2D frame template draws them).
-                double half = type == "Braced (Eccentric)" ? gap / 2 : 0, mid = (i + 0.5) * w;
+                if (type != "Braced (Eccentric)")
+                {
+                    g.F(at[i, s], at[i + 1, s], beams);
+                    if (type == "Braced (Concentric)" && i == braced) { g.F(at[i, s - 1], at[i + 1, s], braces); g.F(at[i, s], at[i + 1, s - 1], braces); }
+                    continue;
+                }
+                // Chevron braces from the bay's bottom corners up to the beam either side of the gap.
+                double half = gap / 2, mid = x0 + (i + 0.5) * w;
                 int l = g.J(mid - half, 0, s * h), r = half > 1e-9 ? g.J(mid + half, 0, s * h) : l;
                 g.F(at[i, s], l, beams); if (r != l) g.F(l, r, beams); g.F(r, at[i + 1, s], beams);
                 g.F(at[i, s - 1], l, braces, Rel.Pinned); g.F(at[i + 1, s - 1], r, braces, Rel.Pinned);
             }
         }
-        for (var i = 0; i <= bays; i++) g.Fix(at[i, 0]);
-        g.GridX(Enumerable.Range(0, bays + 1).Select(i => i * w));
+        for (var i = 0; i <= bays; i++) g.Hold(at[i, 0], Pin2D);
+        g.GridX(Enumerable.Range(0, bays + 1).Select(i => x0 + i * w));
         g.Levels.AddRange(Enumerable.Range(0, stories + 1).Select(s => s * h));
     }
 
@@ -289,8 +300,12 @@ public static class SapTemplates
 
     private static void Frame3D(Geo g, Form f, string type, string beams, string columns, string areas)
     {
-        int stories = f.Count("stories", 3), bx = f.Count("bays_x", 3), by = f.Count("bays_y", 3);
+        // Open Frame Building as SAP2000 26.3 makes it (exported on Ahmed's PC, 2026-12-04): 2 stories, 3 x 2 bays of 6 m,
+        // centred on the origin, pinned (U1 U2 U3) under every column, beams whole between columns.
+        bool open = type == "Open Frame Building";
+        int stories = f.Count("stories", open ? 2 : 3), bx = f.Count("bays_x", 3), by = f.Count("bays_y", open ? 2 : 3);
         double h = f.Len("story_height", 3), wx = f.Len("bay_width_x", 6), wy = f.Len("bay_width_y", 6);
+        double ox = open ? -bx * wx / 2 : 0, oy = open ? -by * wy / 2 : 0;
         bool slabs = areas.Length > 0;
         int dx = slabs ? f.Count("divisions_x", 4) : 1, dy = slabs ? f.Count("divisions_y", 4) : 1;
         bool perimeter = type == "Perimeter Frame Building";
@@ -299,24 +314,24 @@ public static class SapTemplates
         {
             double z0 = (s - 1) * h, z = s * h;
             for (var i = 0; i <= bx; i++) for (var j = 0; j <= by; j++)
-                if (!perimeter || Edge(i, j)) g.F(g.J(i * wx, j * wy, z0), g.J(i * wx, j * wy, z), columns);
+                if (!perimeter || Edge(i, j)) g.F(g.J(ox + i * wx, oy + j * wy, z0), g.J(ox + i * wx, oy + j * wy, z), columns);
             if (beams.Length > 0)
             {
                 // Beams on every grid line (perimeter: the outer ones), split where the slab mesh meets them.
                 for (var j = 0; j <= by; j++) if (!perimeter || j == 0 || j == by)
-                    for (var i = 0; i < bx; i++) for (var k = 0; k < dx; k++) g.F(g.J((i + (double)k / dx) * wx, j * wy, z), g.J((i + (k + 1.0) / dx) * wx, j * wy, z), beams);
+                    for (var i = 0; i < bx; i++) for (var k = 0; k < dx; k++) g.F(g.J(ox + (i + (double)k / dx) * wx, oy + j * wy, z), g.J(ox + (i + (k + 1.0) / dx) * wx, oy + j * wy, z), beams);
                 for (var i = 0; i <= bx; i++) if (!perimeter || i == 0 || i == bx)
-                    for (var j = 0; j < by; j++) for (var k = 0; k < dy; k++) g.F(g.J(i * wx, (j + (double)k / dy) * wy, z), g.J(i * wx, (j + (k + 1.0) / dy) * wy, z), beams);
+                    for (var j = 0; j < by; j++) for (var k = 0; k < dy; k++) g.F(g.J(ox + i * wx, oy + (j + (double)k / dy) * wy, z), g.J(ox + i * wx, oy + (j + (k + 1.0) / dy) * wy, z), beams);
             }
             if (slabs)
                 for (var i = 0; i < bx * dx; i++) for (var j = 0; j < by * dy; j++)
                 {
                     double x0 = i * wx / dx, x1 = (i + 1) * wx / dx, y0 = j * wy / dy, y1 = (j + 1) * wy / dy;
-                    g.A([g.J(x0, y0, z), g.J(x1, y0, z), g.J(x1, y1, z), g.J(x0, y1, z)], areas);
+                    g.A([g.J(ox + x0, oy + y0, z), g.J(ox + x1, oy + y0, z), g.J(ox + x1, oy + y1, z), g.J(ox + x0, oy + y1, z)], areas);
                 }
         }
-        for (var i = 0; i <= bx; i++) for (var j = 0; j <= by; j++) if (!perimeter || Edge(i, j)) g.Fix(g.J(i * wx, j * wy, 0));
-        g.GridX(Enumerable.Range(0, bx + 1).Select(i => i * wx)); g.GridY(Enumerable.Range(0, by + 1).Select(j => j * wy));
+        for (var i = 0; i <= bx; i++) for (var j = 0; j <= by; j++) if (!perimeter || Edge(i, j)) { var b = g.J(ox + i * wx, oy + j * wy, 0); if (open) g.Pin(b); else g.Fix(b); }
+        g.GridX(Enumerable.Range(0, bx + 1).Select(i => ox + i * wx)); g.GridY(Enumerable.Range(0, by + 1).Select(j => oy + j * wy));
         g.Levels.AddRange(Enumerable.Range(0, stories + 1).Select(s => s * h));
     }
 
