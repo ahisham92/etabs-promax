@@ -27958,9 +27958,22 @@ function hmNewSap() {
 // SAP2000's template forms past Beam (2026-12-04). The trusses' and towers' defaults are those SAP2000 26.3's own forms
 // show (read on Ahmed's PC); the other templates' are still the help's until they are read there too. Each box:
 // [key, label, kind, default] (L a length in the form's units, n a whole number, a an angle in degrees, x a plain number);
-// the model is built by new_model's sap_ templates in 3D. Underground Concrete and Pipes and Plates come next; Solid
-// Models with SAP2000's solid objects.
+// the model is built by new_model's sap_ templates in 3D. Pipes and Plates comes next (it starts a program of its own
+// that froze SAP2000 on Ahmed's PC); Solid Models with SAP2000's solid objects.
+// Underground Concrete (2026-12-04): its boxes and defaults as SAP2000 26.3's form shows them in kN, m; the soil and
+// load boxes take force units too: w a unit weight (force/length³), p a pressure (force/length²), q a load along a
+// length (force/length).
 const sapL = (k, l, v) => [k, l, "L", v], sapN = (k, l, v) => [k, l, "n", v], sapA = (k, l, v) => [k, l, "a", v];
+const sapForce = {kN: 1, N: 0.001, Kip: 4.4482216152605, lb: 0.0044482216152605, kgf: 0.00980665, Tonf: 9.80665};
+const sapPer = {w: 3, p: 2, q: 1};
+const sapUnit = (u, kind) => kind === "L" ? u.L : kind === "a" ? "deg" : sapPer[kind] ? `${u.force}/${u.L}${["", "", "²", "³"][sapPer[kind]]}` : "";
+const sapScale = (u, kind) => kind === "L" ? u.l : sapPer[kind] ? (sapForce[u.force] || 1) / Math.pow(u.l, sapPer[kind]) : 1;
+const ugSoil = [["soil_unit_weight", "Unit Weight of Soil", "w", 18.8505], sapL("overburden", "Depth of Overburden", 3.6576), ["ka", "ka", "x", 0.33],
+  ["water_table", "Consider Water Table", "b", 1], ["water_unit_weight", "Unit Weight of Water", "w", 9.8023], sapL("water_depth", "Water Distance Below Grade", 3.048), ["traffic_q", "Traffic Equivalent Surcharge, q", "p", 3.8304],
+  ["surcharge_p", "LL Surcharge Pressure, p", "p", 3.8304], ["top_structure_w", "Top Structure Distributed Load, w", "q", 14.5939]];
+const ugPlan = [sapL("length", "Length along X", 3.6576), sapN("spaces_x", "Number of Spaces along X", 12), sapL("width", "Width along Y", 1.8288), sapN("spaces_y", "Number of Spaces along Y", 6)];
+const ugBox = [sapL("height", "Height along Z", 1.2192), sapN("spaces_z", "Number of Spaces along Z", 4)];
+const ugT = {top: sapL("top_thickness", "Top Thickness", 0.1524), bottom: sapL("bottom_thickness", "Bottom Thickness", 0.1524), wall: sapL("wall_thickness", "Wall Thickness", 0.1524), k: ["k_spring", "K spring", "w", 15708.748]};
 const sapTpls = {
   "2D Trusses": {k: "sap_2d_trusses", label: "2D Truss Type", grid: false, types: {
     "Sloped Truss": {f: [sapN("divisions", "Number of Divisions", 3), sapL("division_length", "Division Length", 3), sapL("height", "Height", 3)], s: [["chords", "Chords", "f"], ["braces", "Braces", "f"]]},
@@ -27996,17 +28009,25 @@ const sapTpls = {
     "Spiral Staircase": {f: [sapA("t1", "Start Angle, T1", 45), sapA("t2", "End Angle, T2", 765), sapN("divisions_angular", "Num. of Divisions, Angular", 72), sapN("divisions_radial", "Num. of Divisions, Radial", 4), sapL("inner_radius", "Inner Radius, Ri", 3), sapL("outer_radius", "Outer Radius, Ro", 6), sapL("total_height", "Total Height, +/-", 12)], s: [["areas", "Areas", "a"]]}}},
   "Storage Structures": {k: "sap_storage", label: "Storage Structure Type", grid: true, types: Object.fromEntries([["Water Tower Type 1", [[0, 3], [15, 3], [16, 10], [21, 10], [23, 2]]], ["Water Tower Type 2", [[0, 6], [5, 3], [15, 3], [18, 15], [19, 15], [23, 2]]], ["Circular Silo", [[0, 3], [8, 10], [27, 10], [30, 8]]]].map(([t, def]) => [t, {
     f: [sapN("divisions_angular", "Num of Divisions, Angular", 16), sapL("max_spacing_z", "Max Spacing, Surface Z", 1)], rows: ["Elevation", "Diameter"], def, s: [["areas", "Areas", "w"]]}]))},
+  "Underground Concrete": {k: "sap_underground", label: "Underground Concrete Structures", grid: true, title: "Underground Concrete Structures", types: {
+    "Top Slab": {f: [...ugPlan, ugT.top, ...ugSoil], s: []},
+    "Bottom Slab": {f: [...ugPlan, ugT.bottom, ugT.k, ...ugSoil], s: []},
+    "Riser": {f: [...ugPlan, ...ugBox, ugT.wall, ...ugSoil], s: []},
+    "Top Section": {f: [...ugPlan, ...ugBox, ugT.top, ugT.wall, ...ugSoil], s: []},
+    "Bottom Section": {f: [...ugPlan, ...ugBox, ugT.bottom, ugT.wall, ugT.k, ...ugSoil], s: []},
+    "3-Sided Bridge": {f: [...ugPlan, ...ugBox, ugT.top, ugT.wall, sapL("haunch", "Haunch Size", 0), ...ugSoil], s: []}}},
 };
 function sapTplForm(parent, name, u) {
   const tpl = sapTpls[name], types = Object.keys(tpl.types);
   const frames = ["Default", "SteelBm", "SteelCol", "ConcBm", "ConcCol", "ConcBm1", "ConcCol1"], shells = ["Default", "Slab1", "Wall1", "Drop1", "Plank1"];
-  const shown = (v, kind) => kind === "L" ? +(v / u.l).toFixed(4) : v;
+  const shown = (v, kind) => kind === "L" || sapPer[kind] ? +(v / sapScale(u, kind)).toFixed(4) : v;
   const body = () => {
     const t = q(f, "#stT") ? q(f, "#stT").value : types[0], ty = tpl.types[t], grid = "grid" in ty ? ty.grid : tpl.grid;
-    q(f, "#stP").innerHTML = `<div class="nmf">${ty.f.map(([k, l, kind, v]) => `<span>${esc(l)}</span><input data-sk="${k}" data-kind="${kind}" type="number" step="${kind === "n" ? 1 : "any"}" value="${shown(v, kind)}"><span>${kind === "L" ? u.L : kind === "a" ? "deg" : ""}</span>`).join("")}</div>
+    q(f, "#stP").innerHTML = `<div class="nmf">${ty.f.map(([k, l, kind, v]) => `<span>${esc(l)}</span>${kind === "b" ? `<input data-sk="${k}" data-kind="b" type="checkbox"${v ? " checked" : ""}>` : `<input data-sk="${k}" data-kind="${kind}" type="number" step="${kind === "n" ? 1 : "any"}" value="${shown(v, kind)}">`}<span>${sapUnit(u, kind)}</span>`).join("")}</div>
       ${ty.rows ? `<table class="grid" id="stR"><tr>${ty.rows.map((h, c) => `<th>${h}${c < 2 ? ` (${u.L})` : ""}</th>`).join("")}</tr>${ty.def.map(r => `<tr>${r.map((v, c) => `<td><input type="number" step="any" value="${c < 2 ? shown(v, "L") : v}"></td>`).join("")}</tr>`).join("")}</table>
         <div class="nmrow"><button type="button" id="stAdd">Add Row</button><button type="button" id="stDel">Delete Last Row</button></div>` : ""}`;
     q(f, "#stS").innerHTML = `<div class="nmf">${ty.s.map(([k, l, kind]) => `<span>${esc(l)}</span><select data-ss="${k}">${opts(kind === "f" ? frames : shells, "Default")}</select><span></span>`).join("")}</div>`;
+    q(f, "#stS").closest("fieldset").hidden = !ty.s.length;
     q(f, "#stG").hidden = !grid;
     if (q(f, "#stAdd")) { q(f, "#stAdd").onclick = () => q(f, "#stR").insertAdjacentHTML("beforeend", `<tr>${ty.rows.map(() => `<td><input type="number" step="any"></td>`).join("")}</tr>`); q(f, "#stDel").onclick = () => { const r = f.querySelectorAll("#stR tr"); if (r.length > 3) r[r.length - 1].remove(); }; }
   };
@@ -28021,8 +28042,9 @@ async function sapTplOk(parent, f, tpl, u) {
   formError(f, "");
   const values = {}, sections = {}, rows = [];
   for (const x of f.querySelectorAll("[data-sk]")) {
+    if (x.dataset.kind === "b") { values[x.dataset.sk] = x.checked ? 1 : 0; continue; }
     const n = parseFloat(x.value); if (!isFinite(n)) return formError(f, "Give a number in every box.");
-    values[x.dataset.sk] = x.dataset.kind === "L" ? n * u.l : n;
+    values[x.dataset.sk] = n * sapScale(u, x.dataset.kind);
   }
   for (const x of f.querySelectorAll("[data-ss]")) sections[x.dataset.ss] = x.value;
   for (const tr of f.querySelectorAll("#stR tr")) { const i = tr.querySelectorAll("input"); if (i.length < 2 || (i[0].value === "" && i[1].value === "")) continue; const v = [...i].map(x => parseFloat(x.value)); if (!v.every(isFinite)) return formError(f, "Give a number in each box of each row."); rows.push(v.map((x, c) => c < 2 ? x * u.l : x)); }
