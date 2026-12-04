@@ -136,6 +136,33 @@ static class ProgramFileTests
             written.SetLength(0); RecordReader.Write(section, written);
             Check(new RecordReader(written.ToArray(), layouts).ReadSection(1, 0, (int)written.Length).Items![0].Items![0].Field("Height")!.Double == 4.0, "a changed value is written and read again");
         });
+        yield return ("a model file opened for change: a list item removed, the section table moved, the other sections kept as read", () =>
+        {
+            var layouts = RecordLayouts.Parse("""
+                Section@1: L(o)
+                Section@2: i b
+                Story@3: s:Name d:Height
+                """);
+            byte[] story(string name, double h) { var r = new MemoryStream(); r.WriteByte((byte)name.Length); r.Write(Encoding.ASCII.GetBytes(name)); r.Write(BitConverter.GetBytes(h)); return Record("Story", 3, r.ToArray()); }
+            var s1 = new MemoryStream(); s1.WriteByte(1); s1.Write(BitConverter.GetBytes(2)); s1.Write(story("ROOF", 3.5)); s1.Write(story("L1", 3));
+            var s2 = new byte[] { 42, 0, 0, 0, 7 };
+            var data = Data("ETABS", "23.05", "23.2.0", s1.ToArray(), s2);
+            var file = ProgramFile.Read(File("ETABS", "23.05", "23.2.0", null, [51, 51 + s1.Length], data, os: 10));
+            var model = ProgramModel.Open(file, layouts);
+            Check(ProgramFile.Read(model.Write()).Data.AsSpan().SequenceEqual(data), "opened and written unchanged: the same model data");
+            var stories = model.Section(1).Items![0].Items!;
+            stories.RemoveAt(1);
+            stories[0].Field("Height")!.Bytes = BitConverter.GetBytes(4.0);
+            var back = ProgramFile.Read(model.Write());
+            Check(back.Sections![1] == 51 + s1.Length - story("L1", 3).Length, "section 2 starts where section 1 now ends");
+            Check(back.Section(0).Span[0] == 1 && BitConverter.ToInt32(back.Section(0).Span[1..]) == 1, "the list now holds one story (the file's own sections count from 0)");
+            Check(back.Section(1).Span.SequenceEqual(s2), "section 2 kept as read");
+            Check(ProgramModel.Open(back, layouts).Section(1).Items![0].Items![0].Field("Height")!.Double == 4.0, "the changed height reads back");
+            var bad = RecordLayouts.Parse("Section@1: L(o)\nSection@2: i\nStory@3: s:Name d:Height");
+            var refused = false;
+            try { ProgramModel.Open(file, bad); } catch (InvalidDataException ex) { refused = ex.Message.Contains("section 2"); }
+            Check(refused, "a file not fully known is refused for change, naming the section");
+        });
         yield return ("record layouts: a record with no layout, or a layout that does not fit, stops the read; nothing is read in part", () =>
         {
             var layouts = RecordLayouts.Parse("Section@1: L(o)\nStory@3: i");
