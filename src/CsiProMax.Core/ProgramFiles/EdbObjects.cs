@@ -50,7 +50,8 @@ public static partial class EdbModel
         new("AREA ASSIGNS", "AREAASSIGN", "PIER", "Shell", "Pier", "1-based place in the piers"),
         new("AREA ASSIGNS", "AREAASSIGN", "DIAPH", "Shell", "Diaphragm", "1-based place in the diaphragms"),
         new("AREA ASSIGNS", "AREAASSIGN", "ANG", "Shell", "Angle", "degrees, written when not 0"),
-        new("AREA ASSIGNS", "AREAASSIGN", "OBJMESHTYPE", "Shell", "WallMesh, field 40", "-2 AUTOMESH; a floor with field 40 not 0 writes none; else DEFAULT"),
+        new("AREA ASSIGNS", "AREAASSIGN", "OBJMESHTYPE", "Shell", "WallMesh, field 40", "wall: -2 AUTOMESH, -1 AUTOMESH MESHVERT field 50 MESHHORIZ field 49, else DEFAULT; floor field 40: 0 DEFAULT, -2 NOAUTOMESH, -3 MESHN1XN2 fields 46 47, -4 AUTOMESH MESHAT fields 41 42, MAXMESHSIZE field 45 when field 44 is 1, 5 none"),
+        new("AREA ASSIGNS", "AREAASSIGN", "ADDRESTRAINT", "Shell", "field 52", "a floor 1 Yes, 0 No; a wall always Yes"),
         new("AREA ASSIGNS", "AREAASSIGN", "CARDINALPOINT", "Shell", "InsertionTop", "1 TOP, 0 MIDDLE"),
         new("FRAME OBJECT LOADS", "LINELOAD", "TEMP", "TemperatureLoad", "LoadPattern, T", "LC pattern, T"),
         new("FRAME OBJECT LOADS", "LINELOAD", "UNIFF UNIFM TRAPF TRAPM", "FrameDistributedLoad", "ForceOrMoment, Dir, field 7, RDStart, RDEnd, FStart, FEnd", "1 force 2 moment; Dir 1 2 3 local, 6 GRAV; field 7 1 uniform"),
@@ -68,10 +69,10 @@ public static partial class EdbModel
     public static readonly IReadOnlyList<string> Unread =
     [
         "LINEASSIGN RIGIDZONE in Frame format 16 and older: only format 17 has shown a user rigid zone factor (tables-a)",
-        "AREAASSIGN ADDRESTRAINT on floors and TRANSFORMSTIFFNESSFOROFFSETS: only one value of each seen in a way that ties it to no field",
+        "AREAASSIGN TRANSFORMSTIFFNESSFOROFFSETS: only \"No\" seen, so it ties to no field",
+        "AREAASSIGN MESHAT of a floor's auto mesh: fields 41 and 42 are 1 in every file seen, so which is BEAMS and which WALLS, and whether field 43 is GRIDS, is not proven by a 0",
         "LINEASSIGN COLSPLICEHEIGHT: only 0 seen, so the height field (the double after ColumnSplice) is not proven by a value",
         "line, area and point loads in directions other than those seen (local 1 2 3 and gravity)",
-        "LOADCASE MAXMODES ... EIGENSHIFTFREQ EIGENCUTOFF EIGENTOL of an eigen case: the shift and cutoff are fields 4 and 5 of SolutionControl in an order no file proves (both 0 everywhere)",
         "SHELLPROP ONEWAYLOADDIST \"No\": only the \"Yes\" of a membrane slab is seen (field 5 of the shell property)",
         "DIMLINE DEFAULTSYSTEM when a model has more than one grid system: written as the first, as every file seen has it; the field that picks another is not proven",
         "DIMLINE lines of the dimension lines themselves (DimensionLine records): no export with one drawn yet",
@@ -284,9 +285,30 @@ public static partial class EdbModel
                 var angle = s.Field("Angle")!.Double;
                 if (angle != 0) words.AddRange(["ANG", N(angle)]);
                 var wall = s.Field("BayList")!.Number == 1;
-                if (s.Field("WallMesh")!.Number == -2) words.AddRange(["OBJMESHTYPE", Q("AUTOMESH")]);
-                else if (wall || I(s, 40) == 0) words.AddRange(["OBJMESHTYPE", Q("DEFAULT")]);
-                words.AddRange(["ADDRESTRAINT", Q(wall ? "Yes" : "No"), "CARDINALPOINT", Q(s.Field("InsertionTop")!.Number != 0 ? "TOP" : "MIDDLE"), "TRANSFORMSTIFFNESSFOROFFSETS", Q("No")]);
+                // A wall's mesh is WallMesh: -2 auto, -1 auto into MESHVERT (field 50) by MESHHORIZ (field 49) (edits3/125), else
+                // default. A floor's is field 40: 0 default, -2 no auto mesh (edits3/123), -3 N1 x N2 with N1 and N2 in fields 46
+                // and 47 (tables-b b1), -4 auto at beams (field 41) and walls (field 42) with a largest size (field 45) when
+                // field 44 is 1 (ao-1, ETABS 20.2's default model); 5, a floor from before these options, writes none. Field 52
+                // is the floor's Add Restraints tick (b1 and b2 differ in that one byte); a wall is always "Yes" (P0155,
+                // FIXED05). Table-reading thread 2026-12-04, ETABS 23.2.
+                string Whole(int field) => I(s, field).ToString(CultureInfo.InvariantCulture);
+                var wallMesh = s.Field("WallMesh")!.Number;
+                if (wallMesh == -2) words.AddRange(["OBJMESHTYPE", Q("AUTOMESH")]);
+                else if (wall && wallMesh == -1) words.AddRange(["OBJMESHTYPE", Q("AUTOMESH"), "MESHVERT", Whole(50), "MESHHORIZ", Whole(49)]);
+                else if (wall) words.AddRange(["OBJMESHTYPE", Q("DEFAULT")]);
+                else switch (I(s, 40))
+                {
+                    case 0: words.AddRange(["OBJMESHTYPE", Q("DEFAULT")]); break;
+                    case -2: words.AddRange(["OBJMESHTYPE", Q("NOAUTOMESH")]); break;
+                    case -3: words.AddRange(["OBJMESHTYPE", Q("MESHN1XN2"), "MESHFLOORN1", Whole(46), "MESHFLOORN2", Whole(47)]); break;
+                    case -4:
+                        words.AddRange(["OBJMESHTYPE", Q("AUTOMESH")]);
+                        if (I(s, 41) != 0) words.AddRange(["MESHAT", Q("BEAMS")]);
+                        if (I(s, 42) != 0) words.AddRange(["MESHAT", Q("WALLS")]);
+                        if (I(s, 44) != 0) words.AddRange(["MAXMESHSIZE", N(D(s, 45))]);
+                        break;
+                }
+                words.AddRange(["ADDRESTRAINT", Q(wall || I(s, 52) != 0 ? "Yes" : "No"), "CARDINALPOINT", Q(s.Field("InsertionTop")!.Number != 0 ? "TOP" : "MIDDLE"), "TRANSFORMSTIFFNESSFOROFFSETS", Q("No")]);
                 Line([.. words]);
             }
         }
