@@ -284,7 +284,7 @@ SelectedStoryList@1: i V2001(b) V2301(d b) W2001(L(o:SelectedStory)) V2001(b*5)
 SelectedStory@1: i:Story i i b
 S_ConcreteShellPreferences@1: s:Code i i i i d:PatternLLF d:UFLimit o:Eurocode2
 S_ConcreteShellPreferencesEurocode2@1: i:Country i:CombosFrom i:ReliabilityClass d:GammaC d:GammaS d:AlphaCC d:AlphaCT i:CrackCondition i:ShearDesignMethod d:CotTheta i i b*6
-Section@8: o:Steel o:SteelJoist o:Concrete W2001(L(o:ConcreteOverwrite) L(o:ConcreteEnvelope)) o:RebarRules o:Composite o:CompositeColumn b b b L(o:WallPier) L(o:WallSpandrel) o:WallPreferences W2001(b b Z(L(o:WallSection)) L(o:WallOverwrite) b b) V2301(o:MasonryWallPreferences o:SteelWallPreferences b b Z(L(o:WallSection)) L(o:WallOverwrite) b b) o:ChineseSpecial o:ChineseStoryModify o:ConcreteSlab o:SelectedStories V2305(o:ConcreteShell)
+Section@8: o:Steel o:SteelJoist o:Concrete W2001(L(o:ConcreteOverwrite) L(o:ConcreteEnvelope)) o:RebarRules o:Composite o:CompositeColumn b b b L(o:WallPier) L(o:WallSpandrel) o:WallPreferences W2001(b b Z(L(o:WallSection)) L(o:WallOverwrite) b b) V2301(o:MasonryWallPreferences o:SteelWallPreferences b b b L(o:WallSection) Z(N(o:WallOverwrite) b) b) o:ChineseSpecial o:ChineseStoryModify o:ConcreteSlab o:SelectedStories V2305(o:ConcreteShell)
 Section@9: i:WindowCount L(o) i L(o:DevelopedElevation) (s:TypeGuid i i s:Name i i i s:Guid b i i i b i b)*6 i b W2001(i) b b
 WindowState@10: s:Guid i i i:ShowsResults o:Display o:Limits o:Show o:StaticShape o:ModeShape o:MemberForce o:DiaphragmForce o:CrackWidth o:MaxMin o:Energy o:WallDesign o:CompositeDesign o:SteelJoistDesign o:PerformanceCheck o:BeamRebar o:SlabDesign o:DXSettings
 Display@3: i d d d i:PlanAngle i:ElevationAngle i:Aperture i b b i i i L(d)*5 d L(d) i i i b L(d) d*16 d b
@@ -358,6 +358,7 @@ FrameHingeAssign@2: s:Guid i i b o:Overwrite o:Property
 FrameHingeAssign@1: s:Guid i b o:Overwrite b
 HingeOverwrite@3: b d b b d
 HingeOverwrite@2: b d b d
+HingeProperty.23.05@10: d d d:0.1 d:1.0 i i d:0.1 d:1.0 o:ASCE4123 o:ASCE4117 o:ASCE4113 o:Caltrans d*5 o:BRB b d o:Degrading b d d b d d b i i d i b   # ETABS 23.2 files: one byte fewer, the owner frame or area keeps it after its own fields (edits2/36)
 HingeProperty@10: d d d:0.1 d:1.0 i i d:0.1 d:1.0 o:ASCE4123 o:ASCE4117 o:ASCE4113 o:Caltrans d*5 o:BRB b d o:Degrading b d d b d d b i i d i b b
 HingeASCE4123@1: i*2 d*9 i d*7 i d i d i d i d i b*2 d*4 b d*3 i b d i b*3 i*3 b*2 d b*3
 HingeASCE4117@5: i*2 d*7 i d*3 i d*2 i*2 b d*5 i d*4 i d*2 i b d i d b d
@@ -365,11 +366,12 @@ HingeASCE4113@3: i*2 d*6 i d*4 i d*2 i b i d i*3 b d i d b
 HingeCaltrans@1: i d i d*4 i*3 d*2 b d b
 TemperatureLoad@2: b i:Frame i:LoadPattern i b i d:T d d i s:Guid
 FrameDistributedLoad@1: b i i:Frame i:LoadPattern i i:ForceOrMoment i:Dir b d:RDStart d:RDEnd d:FStart d:FEnd b s:Guid
+FrameConcentratedLoad@1: b i i:Frame i:LoadPattern i i:ForceOrMoment i:Dir i d:RelDist d:Value b s:Guid   # a point load on a frame (edits2/36, ETABS 23.2)
 FrameOffset@1: b i L(i) d d d d d i
 WindOverwrite@1: b d i b b d
 S_CoreBraceBRBo@1: b b b b b
 S_FrameAutoMesh@1: b b b b b i d i d d b g
-Frame@17: s:Guid s:Name i:LineBay i:Story i L(i) o:Curve i:Kind i:Kind2 b b i d d d d b d:Angle i M(d) d:Length i:Section d d d i i b:StationBySpacing d:MaxStaSpacing i:MinNumSta b:AutoOffset b*29 i:CardinalPoint b b b L(d) b*59 b b L(b) L(b) i L(b) L(b) i i:One i:Number i:ColumnSplice d:ColumnSpliceHeight o:Modifier o:Offset b b o:RebarRatio b b b o:Hinge L(o) L(o) o:Wind o:CoreBraceBRB o:AutoMesh g
+Frame@17: s:Guid s:Name i:LineBay i:Story i L(i) o:Curve i:Kind i:Kind2 b b i d d d d b d:Angle i M(d) d:Length i:Section d d d i i b:StationBySpacing d:MaxStaSpacing i:MinNumSta b:AutoOffset b*29 i:CardinalPoint b b b L(d) b*59 b b L(b) L(b) i L(b) L(b) i i:One i:Number i:ColumnSplice d:ColumnSpliceHeight o:Modifier o:Offset b b o:RebarRatio b b b o:Hinge L(o):PointLoads L(o):DistributedLoads L(o):TemperatureLoads o:Wind o:CoreBraceBRB o:AutoMesh g
 Frame@16: s:Guid s:Name i:LineBay i:Story i L(i) o:Curve i:Kind i:Kind2 b b i d d d d b d:Angle i M(d) d:Length i:Section d d d i i b:StationBySpacing d:MaxStaSpacing i:MinNumSta b:AutoOffset b*8 d:OffsetJ b*12 i:CardinalPoint b b b L(d) b*59 b b L(b) L(b) i L(b) L(b) i i:One i:Number i:ColumnSplice d:ColumnSpliceHeight o:Modifier o:Offset b b o:RebarRatio b b b o:Hinge L(o) L(o) o:Wind o:CoreBraceBRB o:AutoMesh g
 Frame@15: s:Guid s:Name i:LineBay i:Story i L(i) o:Curve i:Kind i:Kind2 b b i d d d d b d:Angle i M(d) d:Length i:Section d d d i i b:StationBySpacing d:MaxStaSpacing i:MinNumSta b:AutoOffset b*8 d:OffsetJ b*12 i:CardinalPoint b b b L(d) b*59 b b L(b) L(b) i L(b) L(b) i i:One i:Number i:ColumnSplice d:ColumnSpliceHeight o:Modifier o:Offset b b o:RebarRatio b b b o:Hinge L(o) L(o) o:Wind o:CoreBraceBRB o:AutoMesh
 Frame@14: s:Guid s:Name i:LineBay i:Story i L(i) o:Curve i:Kind i:Kind2 b b i d d d d b d:Angle i M(d) d:Length i:Section d d d i i b:StationBySpacing d:MaxStaSpacing i:MinNumSta b:AutoOffset b*8 d:OffsetJ b*12 i:CardinalPoint b b b L(d) b*59 b b L(b) L(b) i L(b) L(b) i i:One i:Number i:ColumnSplice d:ColumnSpliceHeight o:Modifier o:Offset b b o:RebarRatio b b b o:Hinge L(o) L(o) o:Wind o:CoreBraceBRB o:AutoMesh
@@ -386,7 +388,7 @@ ShellJointOffset@2: d d d b
 ShellEdgeRelease@1: b L(b) L(b) d d d d b b b
 ShellTemperatureLoad@2: b i:Shell i:LoadPattern i i i i d:T d d s:Guid
 ShellNonUniformLoad@2: b i:Shell i:LoadPattern i i d:A d:B d:C d:D i:Dir i:Restriction s:Guid
-Shell@30: s:Guid s:Name i:AreaBay i:Story i i:NumPoints L(i) L(o) b b b i:Kind i:BayList i d d b i:Opening d:Angle i M(d) L(d) d*5 i:Section i i d i i i:Diaphragm i i:Pier i i i i i b*4 d i i i:WallMesh i i b*6 L(i) b*4 L(i) L(b) L(b) i i i o:Modifiers b o:RebarRatio b o:Hinge o:WallHinge b:LoadSet b b b L(o) b L(o) L(o) b*13 i i:NumMeshPoints L(o) i:NumMeshElements L(o) o:WallReinforcement o:Legs o:LegMaterials V2001(i) L(d):LegMaterialValues i:InsertionTop i L(o) b L(o) d*6 b i b*56 g:SlabDesign
+Shell@30: s:Guid s:Name i:AreaBay i:Story i i:NumPoints L(i) L(o) b b b i:Kind i:BayList i d d b i:Opening d:Angle i M(d) L(d) d*5 i:Section i i d i i i:Diaphragm i i:Pier i i i i i b*4 d i i i:WallMesh i i b*6 L(i) b*4 L(i) L(b) L(b) i i i o:Modifiers b o:RebarRatio b o:Hinge b o:WallHinge b:LoadSet b b b L(o) b L(o) L(o) b*13 i i:NumMeshPoints L(o) i:NumMeshElements L(o) o:WallReinforcement o:Legs o:LegMaterials V2001(i) L(d):LegMaterialValues i:InsertionTop i L(o) b L(o) d*6 b i b*56 g:SlabDesign
 G_45fd7830_79d6_4613_8ba5_bbc84ba41b9b@1: i s:Guid b g
 G_19f8b16d_8238_4c68_9c16_2ab5e4ecb4e3@1: i s:Guid i i i d d d d i i b
 Shell@29: s:Guid s:Name i:AreaBay i:Story i i:NumPoints L(i) L(o) b b b i:Kind i:BayList i d d b i:Opening d:Angle i M(d) L(d) d*5 i:Section i i d i i i:Diaphragm i i:Pier i i i i i b*4 d i i i:WallMesh i i b*6 L(i) b*4 L(i) L(b) L(b) i i i o:Modifiers b o:RebarRatio b o:Hinge o:WallHinge b:LoadSet b b b L(o) b L(o) L(o) b*13 i i:NumMeshPoints L(o) i:NumMeshElements L(o) o:WallReinforcement o:Legs o:LegMaterials V2001(i) L(d):LegMaterialValues i:InsertionTop i L(o) b L(o) d*6 b i b*56
