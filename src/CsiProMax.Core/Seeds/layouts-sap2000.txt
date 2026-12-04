@@ -8,14 +8,14 @@
 # von Mises yield stress is the double after the one named YieldStress before (that one is the same on every
 # material); the time-dependent section's second field is not the AutoSFSize the export shows. Names only: no
 # layout's shape changed.
-Section@1: o:StartUp o:ProjectInfo L(o):ProjectInfoByUser L(o):Standards o:DateTimeStamp o:RunOptions L(o):CoordSystems L(o):DevelopedElevations b b b L(o):Materials L(o):FrameSections b b b L(o):RebarSizes b b L(o):ShellSections L(o):SolidProperties V2600(x6) b b L(o):Points L(o):Frames b L(o):Areas b b b L(o):Restraints b b L(o):JointPatterns L(o):LoadPatterns b b b o:UndeformedGeometry L(o):LoadCases b L(o):MassSources L(o):Combinations L(o):ComboOptions V2600(x4) L(o):FrameDistributedLoads x7 L(o):AreaUniformLoads x17 L(o):WaveCharacteristics L(o):Functions L(o):TimeVaryings o:BridgeMisc o:BR o:SteelPreferences o:ConcretePreferences W2600(L(o):ConcreteOverwrites) V2600(Z(L(o):ConcreteOverwrites)) o:ConcreteShellPreferences o:ConcreteShellEurocode2 V2600(o:ConcreteShellACI) o:AluminumPreferences o:ColdFormedPreferences o:ChineseItems o:BridgeDesignPreferences V2600(b) L(o):Groups b i L(o):Windows o:InDBFormat o:InDBZeroFormat o:NamedSetTable o:JobDataSet o:JobDataSet2 o:GeomControl o:NamedSetTable2 o:QuickReport o:AutoDB o:ProjectEnvironment o:Dimensions o:Colors o:Colors2 o:ContourColors o:ContourColors2 o:SteelColors o:SteelColors2 o:Colors3 o:ContourColors3 o:SteelColors3 o:SteelColors4 o:SteelColors5 o:SteelColors6 o:ContourColors4 o:ContourColors5 o:PrinterInfo o:DecimalPoint o:MiscOptions L(o):TimeFunctions o:CalculatorTendon o:SASSIControl N(s:Key N(s:Guid N(s))):MeshedObjectGuids s:SaveLog i
+Section@1: o:StartUp o:ProjectInfo L(o):ProjectInfoByUser L(o):Standards o:DateTimeStamp o:RunOptions L(o):CoordSystems L(o):DevelopedElevations b b b L(o):Materials L(o):FrameSections L(o):AutoSelectLists b b L(o):RebarSizes b b L(o):ShellSections L(o):SolidProperties V2600(x6) b b L(o):Points L(o):Frames b L(o):Areas b b b L(o):Restraints L(o):Constraints L(o):ConstraintJoints L(o):JointPatterns b L(o):JointSprings L(o):JointMasses b*5 L(o):FrameModifiers b L(o):FrameOffsets b b b L(o):AreaModifiers b*4 L(o):LoadPatterns L(o):AutoSeismicLoads L(o):AutoWindLoads b o:UndeformedGeometry L(o):LoadCases b L(o):MassSources L(o):Combinations L(o):ComboOptions V2600(L(o):JointForceLoads b b L(o):FramePointLoads) L(o):FrameDistributedLoads L(o):FrameTemperatureLoads x6 L(o):AreaUniformLoads x17 L(o):WaveCharacteristics L(o):Functions L(o):TimeVaryings o:BridgeMisc o:BR o:SteelPreferences o:ConcretePreferences W2600(L(o):ConcreteOverwrites) V2600(Z(L(o):ConcreteOverwrites)) o:ConcreteShellPreferences o:ConcreteShellEurocode2 V2600(o:ConcreteShellACI) o:AluminumPreferences o:ColdFormedPreferences o:ChineseItems o:BridgeDesignPreferences V2600(b) L(o):Groups L(o):SectionCuts i L(o):Windows o:InDBFormat o:InDBZeroFormat o:NamedSetTable o:JobDataSet o:JobDataSet2 o:GeomControl o:NamedSetTable2 o:QuickReport o:AutoDB o:ProjectEnvironment o:Dimensions o:Colors o:Colors2 o:ContourColors o:ContourColors2 o:SteelColors o:SteelColors2 o:Colors3 o:ContourColors3 o:SteelColors3 o:SteelColors4 o:SteelColors5 o:SteelColors6 o:ContourColors4 o:ContourColors5 o:PrinterInfo o:DecimalPoint o:MiscOptions L(o):TimeFunctions o:CalculatorTendon o:SASSIControl N(s:Key N(s:Guid N(s))):MeshedObjectGuids s:SaveLog i
 S_ProjectStartUp@1: i i
 S_ProjectInfo@1: s:CompanyName s*16
 S_ProjectInfoByUser@1: s s
 TYStandards@1: b s:Name d s:Organization i:Year d s:Edition d d i
 S_DateTimeStamp@1: s:Format
 RUNARRAY@7: L(i):ActiveDOF i i b b b b d:Gravity x63
-COORDSYSTEMARRAY@1: s:Name i i i i L(o):XGrids L(o):YGrids L(o):ZGrids d:X d:Y d:Z d:AboutZ d:AboutY d:AboutX d:BubbleSize i i i d d d i i b d d d o o M(d) i i L(o):GeneralGrids i b
+COORDSYSTEMARRAY@1: s:Name i i i i L(o):XGrids L(o):YGrids L(o):ZGrids d:X d:Y d:Z d:AboutX d:AboutY d:AboutZ d:BubbleSize i i i d d d i i b d d d o o M(d) i i L(o):GeneralGrids i b
 S_GUIDE@2: s:GridID i i d:Coordinate d*6 i i i:Color b d b i i i b b b
 DEVELEVARRAY@1: b s:Name i i b L(d):X L(d):Y i i i:Axis d:Coordinate L(d) L(b) o:Display
 DISPLAYARRAY@2: x61 L(d) L(d) L(d) L(d) L(d) d L(d) x132 o
@@ -65,7 +65,8 @@ S_TendonLayoutData@4: i b b b b d*12 b d o:Pick
 S_TendonPickData@2: d d d b b b b b i L(b) b
 REBARARRAY@2: s:Name b d:Area d:Diameter s:Units   # SAP2000 26: the bar's unit system (US Customary, SI)
 REBARARRAY@1: s:Name b d:Area d:Diameter
-SHELLSECTIONARRAY@1: s:Name s s:Notes i:Material d:MatAngle b i:Type d:Thickness d:BendThick d d i:Color d i i L(d):Modifiers b b L(d) L(d) d*6 b b i b o:TimeDependent
+AUTOARRAY@1: i:AutoSection i:Section   # SAP2000 26.3: one per section in an auto select list, both by their 1-based place in the sections (sap-vars w014)
+SHELLSECTIONARRAY@1: s:Name s s:Notes i:Material d:MatAngle b i:Type d:Thickness d:BendThick d d i:Color d i i L(d):Modifiers b b L(d) L(d) x10 b:RebarOpt x3 x8 x8 x8 x8 i:RebarMaterial i b o:TimeDependent
 SOLIDPROPERTYARRAY@1: s:Name s s:Notes i i:Material L(d):MaterialAngles i:Color b b:IncompatibleModes L(d) L(d) W2600(d b b b) V2600(b*5)   # SAP2000 26: six of these bytes come after the list instead (written even when there is no solid property)
 TYVectorSpecification@1: i i i i d d d d
 S_POINTOBJECTS@3: s:Name x38 s:Guid i d:X d:Y d:Z d d d d:R d:Theta d d d i:NumConnected i i:Restraint b b L(b) L(b) x28 i o o M(d) M(d) i d d d i x37 i:Number L(i):ConnectedTypes L(i):ConnectedObjects x8
@@ -78,7 +79,7 @@ S_AREAOBJECTS@8: s:Name x120 s:Guid i i:NumJoints L(i):Joints L(o):EdgeReleases 
 S_AREAOBJECTS@5: s:Name x120 s:Guid i i:NumJoints L(i):Joints L(o):EdgeReleases i:Section i L(d) d d b b L(b) L(b) L(b) x9 i:Number o M(d) M(d) x20 L(d) x16 L(d) x45 i i:Number2 x9
 ShellEdgeRelease@1: b L(b) L(d)
 TYRestraint@1: b i:Point L(b):Restrained i
-PATTERNARRAY@2: s:Name b d d d d b   # SAP2000 26: one more byte at the end, 0 here
+PATTERNARRAY@2: s:Name b d x6   # SAP2000 26.3: 15 bytes after the name (sap-writer x033: two patterns, Default and JP2)
 PATTERNARRAY@1: s:Name b d d d d
 LOADPATTERNARRAY@3: s:Name s:Guid s:Notes i:DesignType d*7 b d:SelfWeightMultiplier d i i i i b i
 S_UndeformedGeometryData@4: b i i d i b b b b i d b
@@ -117,17 +118,17 @@ S_ConcreteData@9: i:Frame i i i i i d*11 i i i d*6 d*4 d*11 i d d i i i L(d) L(i
 S_WaveCharacteristics@1: b s:Name d i d:WaveHeight d:WaterDepth d:WavePeriod i i i i i L(d) L(d) L(o):HorizUserValues
 S_WaveCharacteristicsHorizUserValue@1: d L(o):VertUserValues
 S_WaveCharacteristicsVertUserValue@1: x63
-FUNCSHUNARRAY@8: s:Name b i:Type i x28 d:DampingRatio x66 o:NBCC95 o:IBC2003 o:IBC2006 o:NBCC2005 o:IBC2009 o:NBCC2010 o:IBC2012 o:NBCC2015 o:ASCE716 x44 o:THScaling   # SAP2000 26: 44 bytes before the time-history scaling, 0 on every sample function
-FUNCSHUNARRAY@7: s:Name b i:Type i x28 d:DampingRatio x66 o:NBCC95 o:IBC2003 o:IBC2006 o:NBCC2005 o:IBC2009 o:NBCC2010 o:IBC2012 o:NBCC2015 o:ASCE716 o:THScaling
+FUNCSHUNARRAY@8: s:Name b i:Type i x28 d:DampingRatio x66 o:NBCC95 o:IBC2003 x93 o:IBC2006 o:NBCC2005 x48 o:IBC2009 o:NBCC2010 x194 o:IBC2012 o:NBCC2015 o:ASCE716 x63 x44 o:THScaling   # SAP2000 26: 44 bytes before the time-history scaling, 0 on every sample function
+FUNCSHUNARRAY@7: s:Name b i:Type i x28 d:DampingRatio x66 o:NBCC95 o:IBC2003 x93 o:IBC2006 o:NBCC2005 x48 o:IBC2009 o:NBCC2010 x194 o:IBC2012 o:NBCC2015 o:ASCE716 x63 o:THScaling
 AutoSeismic_NBCC95@1: x56
-AutoSeismic_IBC2003@1: x305
+AutoSeismic_IBC2003@1: x212
 AutoSeismic_IBC2006@1: x106
-AutoSeismic_NBCC2005@1: x334
+AutoSeismic_NBCC2005@1: x286
 AutoSeismic_IBC2009@1: x106
-AutoSeismic_NBCC2010@1: x306
+AutoSeismic_NBCC2010@1: x112
 AutoSeismic_IBC2012@1: x294
 AutoSeismic_NBCC2015@1: x152
-AutoSeismic_ASCE716@1: x204
+AutoSeismic_ASCE716@1: x141
 THSCALING@3: x110
 TVARRAY@1: i:Function d:X d:Value
 S_BridgeMiscParameters@4: x47   # SAP2000 26: four more bytes
@@ -206,3 +207,26 @@ S_HingeFEMA356@1: x125
 S_HingeCaltrans@2: x126
 S_ConcreteShellPreferencesACI@1: x28   # SAP2000 26: new, after the Eurocode 2 shell preferences
 S_GeomCntrlDataSet@1: x13   # SAP2000 26: new, where the 24 file has a null record
+# SAP2000 26.3 assignment, load and constraint records, each from one save of the writer batch (sap-writer, 2026-12-04).
+# A raw block (x) is a run of bytes whose fields are not split yet; its size is the size seen in that save.
+TYFModifier@1: b i:Frame L(d):Modifiers   # x048: frame 31, eight modifiers
+TYShModifier@1: b i:Area L(d):Modifiers   # x050: area 1, ten modifiers
+TYFOffset@1: b i:Frame x70   # x046: frame 31, insertion point 8 with stiffness transform
+TYMass@1: b i:Point L(d):Mass x20   # x053: joint 14, masses 1, 1, 0, 0, 0, 0
+TYSpring@1: b i:Point L(d):Springs i   # x054: joint 1, 21 numbers (1000, 1000, 5000 on the diagonal)
+TYCJoint@1: b i:Point i:Constraint   # x055: joints 14 and 15 in constraint 1
+CONSTRAINTARRAY@2: s:Name i:Type i:Axis L(b) x74   # x055: diaphragm D1 about Z
+TYJFLoad@1: b i:Point i:Pattern i:CoordSys L(d):Values b i i s:Guid   # x052: joint 14, DEAD, 10, 0, -20, 0, 0, 5
+TYFCLoad@2: b i i:Frame i i i i i d d d d x7 s:Guid   # x057: frame 31, DEAD, force 20 at 0.5 (relative), gravity
+TYTLoad@1: b i:Frame i i i d x13   # x059: frame 31, DEAD, temperature 20
+SECTIONCUTARRAY@1: s:Name x88 o:Vector1 o:Vector2 x81   # x062: SCUT1 by group G2, analysis
+# Automatic lateral loads (sap-vars x001 to x007, SAP2000 26.3, 2026-12-04). Every code's record is kept whatever code
+# is chosen, so the sizes are the same for each code tried (ASCE 7-16 and 7-10 wind, ASCE 7-16 quake, other speeds,
+# exposures, angles and site values). The fields inside the blocks are not split yet.
+AutoWind@14: i s:Code x96 o:Exposure o:BridgeAngles
+AutoExposure@1: x693
+S_WindBridgeAngles@2: x121
+# The code records are shared with response spectrum functions (FUNCSHUNARRAY); each is given the smaller of the two
+# sizes seen and the parent keeps the rest as a raw block after it.
+AutoSeismic@8: i s:Code x322 o:NBCC95 o:IBC2003 o:IBC2006 o:NBCC2005 o:IBC2009 o:NBCC2010 o:IBC2012 x128 o:NBCC2015 o:ASCE716 o:User
+UserSeismicLoads@1: x51
