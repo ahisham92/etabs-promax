@@ -51,11 +51,14 @@ internal static class NumericResults
     private static readonly string[] Order = ["JointDispl", "JointReact", "FrameForce", "FrameJointForce", "AreaForceShell", "AreaStressShell", "AreaStrainShell", "AreaJointForceShell"];
 
     /// <summary>
-    /// How many load cases a shell call reads at once (measured on Ahmed's model, 2026-11-29: AreaForceShell 10.5 s for
-    /// one load case, 51.8 s for 10 in one call, so about twice as fast). Five keeps a call near 2.3 million rows, half of
-    /// what came back whole; a call that fails is read again a load case at a time.
+    /// How many load cases a shell call reads at once. Measured on Ahmed's model (467,854 shell rows a case): 2026-11-29,
+    /// AreaForceShell 10.5 s for one load case, 51.8 s for 10 in one call; 2026-12-04 on the 29 Nov run copy, 13-15 s for
+    /// one case whatever the recovery threads (ETABS used about 1 s of CPU and read nothing from disk), 19.5-23 s for 3,
+    /// and about 5.2 s a case for all 111 in one call: a fixed cost a call plus moving the arrays, so cases per call is
+    /// the lever, not threads. Ten (4.7 million rows, which came back whole) is about 5.2 s a case against about 6.5 s at
+    /// five, with a call's arrays near 2 GB on a 64 GB PC; a call that fails is read again a load case at a time.
     /// </summary>
-    internal static int ShellCasesPerCall { get; set; } = 5;
+    internal static int ShellCasesPerCall { get; set; } = 10;
 
     /// <summary>
     /// The bytes each number of a shell call is kept in: 8, the program's own double, exactly as it gives it (Ahmed

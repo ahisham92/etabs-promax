@@ -82,6 +82,38 @@ static class EtabsTableRowsTests
             Check(names.Areas.TryGetValue(("F1", "S1"), out var u) && u == "9", "the five-corner floor is found: " + string.Join(", ", names.Areas));
         });
 
+        yield return ("etabs table rows: an opening is found in the Null Area table, its section is None, and a floor with no diaphragm has a None row", () =>
+        {
+            // As P0155's 51 openings: AREA "A1" AREA 4 ... and AREAASSIGN "A1" "B02" OPENING "Yes", which ETABS 23.2
+            // lists as section "None" with the floors' temperature loads.
+            var m = E2kReader.Read(string.Join("\n",
+                "$ STORIES - IN SEQUENCE FROM TOP", "  STORY \"S1\" HEIGHT 3", "  STORY \"Base\" ELEV 0",
+                "$ POINT COORDINATES", "  POINT \"1\" 0 0", "  POINT \"2\" 6 0", "  POINT \"3\" 6 4", "  POINT \"4\" 0 4",
+                "$ AREA CONNECTIVITIES", "  AREA \"F1\" FLOOR 4 \"1\" \"2\" \"3\" \"4\" 0 0 0 0", "  AREA \"A1\" AREA 4 \"1\" \"2\" \"3\" \"4\" 0 0 0 0",
+                "$ AREA ASSIGNS", "  AREAASSIGN \"F1\" \"S1\" SECTION \"Slab1\"", "  AREAASSIGN \"A1\" \"S1\" OPENING \"Yes\"",
+                "$ AREA OBJECT LOADS", "  AREALOAD \"A1\" \"S1\" TYPE \"TEMP\" LC \"T\" T 22", ""));
+            var points = new List<Dictionary<string, string>>();
+            var at = new[] { (0, 0), (6, 0), (6, 4), (0, 4) };
+            for (var i = 0; i < at.Length; i++)
+                points.Add(new() { ["UniqueName"] = (i + 1).ToString(CultureInfo.InvariantCulture), ["X"] = E2kText.Number(at[i].Item1), ["Y"] = E2kText.Number(at[i].Item2), ["Z"] = "3" });
+            var corners = new Dictionary<string, string> { ["UniquePt1"] = "1", ["UniquePt2"] = "2", ["UniquePt3"] = "3", ["UniquePt4"] = "4" };
+            var open = new Dictionary<string, List<Dictionary<string, string>>>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["Point Object Connectivity"] = points,
+                ["Floor Object Connectivity"] = [new(corners) { ["UniqueName"] = "7" }],
+                ["Null Area Object Connectivity"] = [new(corners) { ["UniqueName"] = "8" }],
+            };
+            var names = EtabsTableRows.UniqueNames(m, open);
+            Check(names.Areas.TryGetValue(("A1", "S1"), out var u) && u == "8", "the opening is found: " + string.Join(", ", names.Areas));
+            var rows = EtabsTableRows.Of(m, names);
+            var sections = rows["Area Assignments - Section Properties"];
+            Check(sections.Any(r => r["UniqueName"] == "8" && r["SectProp"] == "None"), "the opening's section is None: " + string.Join("; ", sections.Select(r => string.Join(",", r))));
+            Check(rows["Area Load Assignments - Temperature"].Any(r => r["UniqueName"] == "8"), "the opening's temperature load has its row");
+            var diaphragms = rows["Area Assignments - Diaphragms"];
+            Check(diaphragms.Any(r => r["UniqueName"] == "7" && r["Diaphragm"] == "None"), "the floor with no diaphragm has a None row");
+            Check(!diaphragms.Any(r => r["UniqueName"] == "8"), "the opening's diaphragm is not in the .e2k, so it has no row");
+        });
+
         yield return ("material edits: a changed fc and modulus win over the rows kept from the file, in SAP2000's .s2k and ETABS's table rows", () =>
         {
             // The live-link thread on Ahmed's SAP2000 model, 2026-12-04: define_material changed E1 but "03b - Concrete Data"

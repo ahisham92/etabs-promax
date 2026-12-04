@@ -230,7 +230,10 @@ public static class AnalysisDefs
         var geo = V("GEONONLIN");
         return new CaseDef(c.Name, CaseType(c), loads)
         {
-            InitialCase = init is null or "PRESET" ? null : init, MaxModes = I("MAXMODES", I("NUMMODES", I("NUMBUCKLINGMODES", 12))), MinModes = I("MINMODES", 1),
+            // "NONE" is how ETABS 23.2 writes a nonlinear case that starts from zero (Convert Combos to Nonlinear Cases), as
+            // "PRESET" is for a linear one: no case to start from either way. Taken as a case's name, SAP2000's file named a
+            // case "NONE" that does not exist and the case was lost (ETABS objects thread, 2026-12-04).
+            InitialCase = init is null or "PRESET" or "NONE" ? null : init, MaxModes = I("MAXMODES", I("NUMMODES", I("NUMBUCKLINGMODES", 12))), MinModes = I("MINMODES", 1),
             ModalCase = V("MODALCASE") ?? "Modal", ModalCombo = V("MODALCOMBO") ?? "CQC", DirCombo = V("DIRCOMBO") ?? "SRSS",
             Damping = D("DAMPING", 0.05), Eccentricity = D("ECCRATIO", 0), Steps = I("NUMSTEPS", 100), StepSize = D("STEPSIZE", 0.01),
             Geometric = geo is null ? "None" : geo.Contains("LARGE") ? "P-Delta and Large Displacements" : "P-Delta",

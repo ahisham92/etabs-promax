@@ -156,7 +156,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
 
     // An opening is drawn as ETABS draws one (Drawing: "openings"), not as a floor with no section.
     public IReadOnlyList<AreaRow> Areas() => Physical.Areas(Model).Where(a => !OpeningAt(a.Label, a.Story))
-        .Select(a => new AreaRow(Name(a.Label, a.Story), a.Section ?? "", a.Kind == AreaKind.Wall ? "wall" : "floor", a.Corners.Select(c => (c.X, c.Y, c.Z)).ToList())).ToList();
+        .Select(a => new AreaRow(Name(a.Label, a.Story), a.Section ?? "", a.Kind == AreaKind.Wall || a.Kind == AreaKind.Null && a.Corners.Select(c => c.Z).Distinct().Count() > 1 ? "wall" : "floor", a.Corners.Select(c => (c.X, c.Y, c.Z)).ToList())).ToList();
 
     private bool OpeningAt(string label, string story) => Model.AreaAssigns.Any(x => x.Label == label && x.Story == story && SlabDefs.IsOpening(x));
 

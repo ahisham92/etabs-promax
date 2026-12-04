@@ -78,6 +78,8 @@ public static class S2kWriter
         // The other systems' grid lines, as their Define Grid System Data form keeps them.
         foreach (var gr in (m.DefinitionTables?.GetValueOrDefault("Grid Lines") ?? []).Where(gl => otherSystems.Any(o => o.GetValueOrDefault("Name") == gl.GetValueOrDefault("CoordSys"))))
             grids.Add(DefineTables.SapHinges["Grid Lines"].Where(gr.ContainsKey).Select(f => (f, gr[f])).ToList());
+        // SAP2000 26.3 puts the grids' bubble size on the first row, with AllVisible (its own .s2k of "PILE 1200 MM").
+        if (grids.Count > 0) grids[0] = [.. grids[0], ("AllVisible", "Yes"), ("BubbleSize", N(F2k.F2kSafeTables.BubbleSize(m)))];
         Add(tables, "GRID LINES", grids);
 
         Materials(m, tables, notes, m.Units.Length);
@@ -148,7 +150,7 @@ public static class S2kWriter
             else notes.Add($"Frame {name} has no section that went across ({f.Section ?? "none"}); SAP2000 gives it its default.");
         }
 
-        var areas = Physical.Areas(m).ToList();
+        var areas = Physical.Areas(m).Where(a => a.Kind != AreaKind.Null).ToList(); // a null area (cladding) has no shell to send, as before it was read
         var areaNames = new Dictionary<(string Label, string Story), string>();
         var areaConnect = new List<IReadOnlyList<(string, string)>>();
         var areaSections = new List<IReadOnlyList<(string, string)>>();

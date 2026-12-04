@@ -164,6 +164,18 @@ public static partial class ModelUnits
         }
         foreach (var p in m.Points) { p.X = S(p.X, Dim.Len); p.Y = S(p.Y, Dim.Len); p.Below = S(p.Below, Dim.Len); }
         foreach (var w in m.WorkPlanes ?? []) w.Points = w.Points.Select(p => p.Select(v => S(v, Dim.Len)).ToArray()).ToList();
+        // ETABS's other objects: curves, user meshes, reference points and planes, dimension lines, developed elevations.
+        double[] L(double[] p) => p.Select(v => S(v, Dim.Len)).ToArray();
+        foreach (var c in m.Curves ?? []) c.Points = c.Points.Select(L).ToList();
+        foreach (var u in m.UserMeshes ?? []) u.Points = u.Points.Select(L).ToList();
+        foreach (var r in m.ReferencePoints ?? []) { r.X = S(r.X, Dim.Len); r.Y = S(r.Y, Dim.Len); }
+        foreach (var r in m.ReferencePlanes ?? []) r.Z = S(r.Z, Dim.Len);
+        foreach (var d in m.DimensionLines ?? [])
+        {
+            d.X1 = S(d.X1, Dim.Len); d.Y1 = S(d.Y1, Dim.Len); d.X2 = S(d.X2, Dim.Len); d.Y2 = S(d.Y2, Dim.Len);
+            d.DrawX1 = S(d.DrawX1, Dim.Len); d.DrawY1 = S(d.DrawY1, Dim.Len); d.DrawX2 = S(d.DrawX2, Dim.Len); d.DrawY2 = S(d.DrawY2, Dim.Len);
+        }
+        foreach (var e in m.DevelopedElevations ?? []) e.Points = e.Points.Select(L).ToList();
         foreach (var d in m.Materials.Cast<Definition>().Concat(m.FrameSections).Concat(m.ShellSections))
         {
             foreach (var line in d.Lines) Tokens(line, k => NotInDefinitions.Contains(k) ? Dim.None : KeywordDim(k), K);

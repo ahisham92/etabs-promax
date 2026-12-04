@@ -232,6 +232,7 @@ public static class SafeFieldSteps
             ctx.Step("a temperature load on a beam, for SAFE's own rows below", () => Try("assign_object_loads", $$$"""{"kind":"frame_temperature","pattern":"CPM-TEST","objects":[{{{Q(heated.Name)}}}],"values":{"temperature":20}}"""));
         if (slabs.Count > 0)
             ctx.Step("a temperature load on a slab, for SAFE's own rows below", () => Try("assign_object_loads", $$$"""{"kind":"shell_temperature","pattern":"CPM-TEST","objects":{{{List(slabs)}}},"values":{"temperature":15}}"""));
+        ctx.Step("a nonlinear static case, for SAFE's own rows below", () => Try("define_load_case", """{"name":"CPM-TEST-NL","type":"Nonlinear Static","loads":[{"pattern":"CPM-TEST","factor":1.2}],"geometric":"P-Delta"}"""));
         ctx.Step("SAFE's own rows of every table with data, every field (to match the .f2k to SAFE)", () =>
         {
             var rows = new JsonObject();
