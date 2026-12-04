@@ -25,37 +25,61 @@ public static partial class EdbModel
         if (s1.Items?.FirstOrDefault(v => v.Class == "RunArray") is { } run && RunBytes(run) is { Length: >= 189 } b)
         {
             // The solver is the whole number at byte 5 (0 Standard, 1 Advanced, 2 Multithreaded: edits3/108, tables-a), the
-            // analysis process at 20 (0 Auto, 2 Separate Process: tables-a), the number of parallel solvers at 24 (shown
-            // only for the multithreaded solver: ao-1 holds 1 and shows none) and the analysis threads at 166.
+            // analysis process at 20 (0 Auto, 1 GUI Process, 2 Separate Process: tables-b b9, tables-a), the number of
+            // parallel solvers at 24 (shown only for the multithreaded solver in a separate process: ao-1 holds 1 and b9,
+            // multithreaded in the GUI process, holds 1 and shows none), the analysis threads at 166 and the largest file
+            // size at 170 (b9: 500).
             var sapfire = new Dictionary<string, string>();
-            if (BitConverter.ToInt32(b, 5) is var solver && solver is >= 0 and <= 2) sapfire["SolverOpt"] = new[] { "Standard", "Advanced", "Multithreaded" }[solver];
-            if (BitConverter.ToInt32(b, 20) switch { 0 => "Auto", 2 => "Separate Process", _ => null } is { } process) sapfire["AnalysisPro"] = process;
-            if (sapfire.ContainsKey("SolverOpt")) sapfire["NumParallel"] = solver == 2 ? N(BitConverter.ToInt32(b, 24)) : "";
+            var solver = BitConverter.ToInt32(b, 5);
+            var process = BitConverter.ToInt32(b, 20);
+            if (solver is >= 0 and <= 2) sapfire["SolverOpt"] = new[] { "Standard", "Advanced", "Multithreaded" }[solver];
+            if (process is >= 0 and <= 2) sapfire["AnalysisPro"] = new[] { "Auto", "GUI Process", "Separate Process" }[process];
+            if (sapfire.Count == 2) sapfire["NumParallel"] = solver == 2 && process == 2 ? N(BitConverter.ToInt32(b, 24)) : "";
             sapfire["NumAThreads"] = N(BitConverter.ToInt32(b, 166));
+            sapfire["MaxFileSize"] = N(BitConverter.ToInt32(b, 170));
             yield return ("Analysis Options - SAPFire Options", sapfire);
-            // The smallest tension and compression rebar ratios for cracking are the doubles at 149 (edits3/106) and 157 (tables-a).
-            yield return ("Analysis Options - Cracking Analysis Options", new() { ["MinTenRat"] = N(BitConverter.ToDouble(b, 149)), ["MinCompRat"] = N(BitConverter.ToDouble(b, 157)) });
+            // Cracking: the reinforcement source is byte 121 (1 User and Designed, 2 Quick: b9), the top and bottom bar spacings
+            // the doubles at 129 and 141 (b9: 200 and 250), shown only for Quick, and the smallest tension and compression
+            // rebar ratios the doubles at 149 (edits3/106) and 157 (tables-a). The bar sizes are left out: b9's two sizes
+            // changed one byte only.
+            var cracking = new Dictionary<string, string> { ["MinTenRat"] = N(BitConverter.ToDouble(b, 149)), ["MinCompRat"] = N(BitConverter.ToDouble(b, 157)) };
+            if (b[121] is 1 or 2)
+            {
+                var quick = b[121] == 2;
+                cracking["ReinfSource"] = quick ? "Quick" : "User and Designed";
+                cracking["TopSpacing"] = quick ? N(BitConverter.ToDouble(b, 129)) : "";
+                cracking["BotSpacing"] = quick ? N(BitConverter.ToDouble(b, 141)) : "";
+            }
+            yield return ("Analysis Options - Cracking Analysis Options", cracking);
             // Design and response recovery: the design threads are the whole number at 174 (edits3/107), the recovery threads
-            // at 178 and memory-mapped files byte 182 (0 Program Determined, 1 Yes: tables-b b6, 3 and 5 and Yes). Allow
-            // model differences (b6 byte 186 Yes) is left out: A36-Part4, first made in an older version, holds 1 there
-            // and shows No.
+            // at 178 (tables-b b6: 3 and 5). Memory-mapped files (0 Program Determined, 1 Yes, -1 No: b6, b10) and allow
+            // model differences (b10: 1 Yes) are the whole number 10 bytes and the byte 6 bytes from the end: a 23.2 model's
+            // run holds 192 bytes, with them at 182 and 186, and A36-Part4, first made in an older version, one byte fewer
+            // before them (its 1 one place early, showing No).
             var recovery = new Dictionary<string, string> { ["NumDThreads"] = N(BitConverter.ToInt32(b, 174)), ["NumRThreads"] = N(BitConverter.ToInt32(b, 178)) };
-            if (b[182] switch { 0 => "Program Determined", 1 => "Yes", _ => null } is { } mapped) recovery["UseMMFiles"] = mapped;
+            if (BitConverter.ToInt32(b, b.Length - 10) switch { 0 => "Program Determined", 1 => "Yes", -1 => "No", _ => null } is { } mapped) recovery["UseMMFiles"] = mapped;
+            if (b[^6] is 0 or 1) recovery["AllowDiff"] = b[^6] == 1 ? "Yes" : "No";
             yield return ("Analysis Options - Design and Response Recovery Options", recovery);
         }
         string YesNo(long v) => v == 1 ? "Yes" : "No";
-        // Miscellaneous options: field 17 is the crosshairs (edits3/110); 3 the moments on the tension side, 5 the animation
-        // sound and the low byte of 18 the model explorer (A36-Part4 against ao-1 and P0155, where each differs).
+        // Miscellaneous options: field 17 is the crosshairs (edits3/110, tables-b b8); 3 the moments on the tension side and
+        // the low byte of 18 the model explorer (A36-Part4 against ao-1 and P0155, and b8, where each differs). The rest
+        // are left out: b8 flipped them all at once, and its animation sound shows Yes with the byte A36-Part4 and P0155
+        // tie to it unchanged, so those options look to be the program's own, not the model's.
         if (s1.Items?.FirstOrDefault(v => v.Class == "MiscOptions") is { Items.Count: >= 19 } misc && misc.Items!.Take(19).All(v => v.Items is null))
             yield return ("Miscellaneous Options", new()
             {
-                ["MomentTens"] = YesNo(misc.Items[3].Number), ["AniSound"] = YesNo(misc.Items[5].Number),
-                ["Crosshairs"] = YesNo(misc.Items[17].Number), ["ModelExp"] = YesNo(misc.Items[18].Number & 0xFF),
+                ["MomentTens"] = YesNo(misc.Items[3].Number), ["Crosshairs"] = YesNo(misc.Items[17].Number), ["ModelExp"] = YesNo(misc.Items[18].Number & 0xFF),
             });
-        // Graphics: the largest and smallest font sizes are fields 14 (edits3/112) and 15 (A36-Part4 3 and 6) of the
-        // dimension record.
-        if (s1.Items?.FirstOrDefault(v => v.Class == "DimensionData") is { Items.Count: >= 16 } dims)
-            yield return ("Preferences - Graphics", new() { ["MaxFontSize"] = N(dims.Items![14].Number), ["MinFontSize"] = N(dims.Items[15].Number) });
+        // Graphics, fields of the dimension record: 14 and 15 the largest and smallest font sizes (edits3/112, A36-Part4 3
+        // and 6), 11 the smallest printer line thickness, 13 the auto zoom step and 16 the shrink factor (b8: 5, 15, 60).
+        // b8's screen line thickness and on/off options are not in the file.
+        if (s1.Items?.FirstOrDefault(v => v.Class == "DimensionData") is { Items.Count: >= 17 } dims)
+            yield return ("Preferences - Graphics", new()
+            {
+                ["MaxFontSize"] = N(dims.Items![14].Number), ["MinFontSize"] = N(dims.Items[15].Number), ["MinPLineThick"] = N(dims.Items[11].Number),
+                ["AutoZoomStep"] = N(dims.Items[13].Number), ["ShrinkFactor"] = N(dims.Items[16].Number),
+            });
     }
 
     /// <summary>The run record's fields after its first two as the bytes the file holds; a model first made in an older
@@ -105,10 +129,10 @@ public static partial class EdbModel
             {
                 case 3: Line("AUTOMESHOPTIONS", "MESHTYPE", Q("GENERAL"), "FLOORMESHMAXSIZE", N(floor), "WALLMESHMAXSIZE", N(wall)); break;
                 // Rectangular: whether floor meshing is localized and joints merged. Merging is byte 72 or byte 188 (A36-Part4
-                // has both 0 with "No", ao-1 both 1 with "Yes"); localizing is "Yes" in every file seen, with bytes 121 and
-                // 187 both 1. Written only while those agree, until a capture tells them apart. (Byte 24, also 1 in each, is
-                // the SAPFire number of parallel solvers: tables-a holds 2.)
-                case 1 when bytes[72] == bytes[188] && bytes[72] <= 1 && bytes[121] == 1 && bytes[187] == 1:
+                // has both 0 with "No", ao-1 both 1 with "Yes"); localizing is "Yes" in every file seen, with byte 187 1.
+                // Written only while those agree, until a capture tells them apart. (Bytes 24 and 121, also 1 in each, are
+                // the SAPFire parallel solvers and the cracking reinforcement source: tables-a and tables-b b9 hold 2.)
+                case 1 when bytes[72] == bytes[188] && bytes[72] <= 1 && bytes[187] == 1:
                     Line("AUTOMESHOPTIONS", "MESHTYPE", Q("RECTANGULAR"), "LOCALIZEDFLOORMESHING", Q("Yes"), "FLOORMESHMERGEJOINTS", Q(bytes[72] == 1 ? "Yes" : "No"),
                         "FLOORMESHMAXSIZE", N(floor), "WALLMESHMAXSIZE", N(wall));
                     break;

@@ -302,23 +302,32 @@ static class EdbModelTests
             {
                 var run = new Value { Kind = Kind.Record, Class = "RunArray", Format = 11, Items =
                     [Txt("23522838-af53-4ec4-a481-a4e3065680f4"), List(Int(1), Int(1), Int(1), Int(0), Int(0), Int(1)), new Value { Kind = Kind.Raw, Bytes = Convert.FromHexString(hex) }] };
-                var s1 = Section(36, (7, Rec("DimensionData", 1, 22, (14, Int(10)), (15, Int(3)))), (11, run),
+                var s1 = Section(36, (7, Rec("DimensionData", 1, 22, (11, Int(5)), (13, Int(15)), (14, Int(10)), (15, Int(3)), (16, Int(60)))), (11, run),
                     (12, Rec("MiscOptions", 6, 19, misc.Select((v, i) => (i, Int(v))).ToArray())));
                 return EdbModel.OptionRows(s1).ToDictionary(x => x.Table, x => x.Row);
             }
             var a = Rows(tablesA, 1, 0, 1, 1, 0, 0, 196865, 0, 0, 1, 1, 65793, 0, 0, 131072, 0, 0, 1, 65793);
             var sap = a["Analysis Options - SAPFire Options"];
-            Check(sap["SolverOpt"] == "Multithreaded" && sap["AnalysisPro"] == "Separate Process" && sap["NumParallel"] == "2" && sap["NumAThreads"] == "4", "SAPFire options");
+            Check(sap["SolverOpt"] == "Multithreaded" && sap["AnalysisPro"] == "Separate Process" && sap["NumParallel"] == "2" && sap["NumAThreads"] == "4" && sap["MaxFileSize"] == "0", "SAPFire options");
+            Check(a["Analysis Options - Cracking Analysis Options"]["ReinfSource"] == "User and Designed" && a["Analysis Options - Cracking Analysis Options"]["TopSpacing"] == "", "cracking from user and designed rebar");
             var crack = a["Analysis Options - Cracking Analysis Options"];
             Check(crack["MinTenRat"] == "0.003" && crack["MinCompRat"] == "0.001", "cracking ratios");
             var misc = a["Miscellaneous Options"];
-            Check(misc["Crosshairs"] == "Yes" && misc["MomentTens"] == "Yes" && misc["AniSound"] == "No" && misc["ModelExp"] == "Yes", "miscellaneous options");
-            Check(a["Preferences - Graphics"]["MaxFontSize"] == "10" && a["Preferences - Graphics"]["MinFontSize"] == "3", "graphic font sizes");
+            Check(misc["Crosshairs"] == "Yes" && misc["MomentTens"] == "Yes" && misc["ModelExp"] == "Yes" && !misc.ContainsKey("AniSound"), "miscellaneous options");
+            var graphics = a["Preferences - Graphics"];
+            Check(graphics["MaxFontSize"] == "10" && graphics["MinFontSize"] == "3" && graphics["MinPLineThick"] == "5" && graphics["AutoZoomStep"] == "15" && graphics["ShrinkFactor"] == "60", "graphics");
             var b = Rows(b6, 1, 0, 1, 0, 1, 1, 196865, 0, 0, 1, 1, 65793, 0, 0, 131072, 0, 0, 0, 65792);
             var recovery = b["Analysis Options - Design and Response Recovery Options"];
-            Check(recovery["NumDThreads"] == "3" && recovery["NumRThreads"] == "5" && recovery["UseMMFiles"] == "Yes" && !recovery.ContainsKey("AllowDiff"), "design and recovery threads");
+            Check(recovery["NumDThreads"] == "3" && recovery["NumRThreads"] == "5" && recovery["UseMMFiles"] == "Yes" && recovery["AllowDiff"] == "Yes", "design and recovery threads");
             Check(b["Analysis Options - SAPFire Options"] is { } adv && adv["SolverOpt"] == "Advanced" && adv["AnalysisPro"] == "Auto" && adv["NumParallel"] == "", "the advanced solver shows no parallel count");
-            Check(b["Miscellaneous Options"]["MomentTens"] == "No" && b["Miscellaneous Options"]["AniSound"] == "Yes" && b["Miscellaneous Options"]["ModelExp"] == "No", "A36-Part4's options");
+            // tables-b b9 (multithreaded in the GUI process, max file size 500, Quick cracking rebar at 200 and 250) and b10
+            // (memory-mapped files No, allow model differences Yes).
+            var nine = Rows("00000000000200000001400000000100000000010100000001000000030000000300000006000000010000000000000000000000008893400000000000889340000000000000e03f01002d431cebe2361a3f00000000000000000000000000000000000000000000000000000102000000000000000000000002000000060000000000000000006940080000000000000000406f4092cb7f48bf7d5d3f00000000000000000000000000f4010000000000000000000000000000000101000000", 1, 0, 1, 1, 1, 0, 196865, 0, 0, 1, 1, 65793, 0, 0, 131072, 0, 0, 0, 65793);
+            Check(nine["Analysis Options - SAPFire Options"] is { } gui && gui["SolverOpt"] == "Multithreaded" && gui["AnalysisPro"] == "GUI Process" && gui["NumParallel"] == "" && gui["MaxFileSize"] == "500", "SAPFire in the GUI process");
+            Check(nine["Analysis Options - Cracking Analysis Options"] is { } quick && quick["ReinfSource"] == "Quick" && quick["TopSpacing"] == "200" && quick["BotSpacing"] == "250", "quick cracking rebar");
+            var ten = Rows("00000000000100000001400000000100000000010000000001000000030000000300000006000000010000000000000000000000008893400000000000889340000000000000e03f01002d431cebe2361a3f00000000000000000000000000000000000000000000000000000102000000000000000000000001000000060000000000000000c07240060000000000000000c0724092cb7f48bf7d5d3f00000000000000000000000000000000000000000000000000ffffffff010101000000", 1, 0, 1, 1, 1, 0, 196865, 0, 0, 1, 1, 65793, 0, 0, 131072, 0, 0, 0, 65793)["Analysis Options - Design and Response Recovery Options"];
+            Check(ten["UseMMFiles"] == "No" && ten["AllowDiff"] == "Yes" && ten["NumDThreads"] == "0", "memory-mapped files no, model differences allowed");
+            Check(b["Miscellaneous Options"]["MomentTens"] == "No" && b["Miscellaneous Options"]["ModelExp"] == "No", "A36-Part4's options");
         });
         yield return ("an .edb's staged construction case gives how it saves results and is solved", () =>
         {
