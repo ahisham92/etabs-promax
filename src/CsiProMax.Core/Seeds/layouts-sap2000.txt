@@ -8,7 +8,7 @@
 # von Mises yield stress is the double after the one named YieldStress before (that one is the same on every
 # material); the time-dependent section's second field is not the AutoSFSize the export shows. Names only: no
 # layout's shape changed.
-Section@1: o:StartUp o:ProjectInfo L(o):ProjectInfoByUser L(o):Standards o:DateTimeStamp o:RunOptions L(o):CoordSystems L(o):DevelopedElevations b b b L(o):Materials L(o):FrameSections L(o):AutoSelectLists b b L(o):RebarSizes b b L(o):ShellSections L(o):SolidProperties V2600(x6) b b L(o):Points L(o):Frames b L(o):Areas b b b L(o):Restraints L(o):Constraints L(o):ConstraintJoints L(o):JointPatterns b L(o):JointSprings L(o):JointMasses b*5 L(o):FrameModifiers b L(o):FrameOffsets b b b L(o):AreaModifiers b*4 L(o):LoadPatterns L(o):AutoSeismicLoads L(o):AutoWindLoads b o:UndeformedGeometry L(o):LoadCases b L(o):MassSources L(o):Combinations L(o):ComboOptions V2600(L(o):JointForceLoads b b L(o):FramePointLoads) L(o):FrameDistributedLoads L(o):FrameTemperatureLoads x6 L(o):AreaUniformLoads x17 L(o):WaveCharacteristics L(o):Functions L(o):TimeVaryings o:BridgeMisc o:BR o:SteelPreferences o:ConcretePreferences W2600(L(o):ConcreteOverwrites) V2600(Z(L(o):ConcreteOverwrites)) o:ConcreteShellPreferences o:ConcreteShellEurocode2 V2600(o:ConcreteShellACI) o:AluminumPreferences o:ColdFormedPreferences o:ChineseItems o:BridgeDesignPreferences V2600(b) L(o):Groups L(o):SectionCuts i L(o):Windows o:InDBFormat o:InDBZeroFormat o:NamedSetTable o:JobDataSet o:JobDataSet2 o:GeomControl o:NamedSetTable2 o:QuickReport o:AutoDB o:ProjectEnvironment o:Dimensions o:Colors o:Colors2 o:ContourColors o:ContourColors2 o:SteelColors o:SteelColors2 o:Colors3 o:ContourColors3 o:SteelColors3 o:SteelColors4 o:SteelColors5 o:SteelColors6 o:ContourColors4 o:ContourColors5 o:PrinterInfo o:DecimalPoint o:MiscOptions L(o):TimeFunctions o:CalculatorTendon o:SASSIControl N(s:Key N(s:Guid N(s))):MeshedObjectGuids s:SaveLog i
+Section@1: o:StartUp o:ProjectInfo L(o):ProjectInfoByUser L(o):Standards o:DateTimeStamp o:RunOptions L(o):CoordSystems L(o):DevelopedElevations b b b L(o):Materials L(o):FrameSections L(o):AutoSelectLists b b L(o):RebarSizes b b L(o):ShellSections L(o):SolidProperties V2600(x6) b b L(o):Points L(o):Frames b L(o):Areas b b b L(o):Restraints L(o):Constraints L(o):ConstraintJoints L(o):JointPatterns b L(o):JointSprings L(o):JointMasses b*5 L(o):FrameModifiers b L(o):FrameOffsets b b b L(o):AreaModifiers b*4 L(o):LoadPatterns L(o):AutoSeismicLoads L(o):AutoWindLoads b o:UndeformedGeometry L(o):LoadCases b L(o):MassSources L(o):Combinations L(o):ComboOptions V2600(L(o):JointForceLoads b b L(o):FramePointLoads) L(o):FrameDistributedLoads L(o):FrameTemperatureLoads x6 L(o):AreaUniformLoads x16 L(o):AutoWaveLoads L(o):WaveCharacteristics L(o):Functions L(o):TimeVaryings o:BridgeMisc o:BR o:SteelPreferences o:ConcretePreferences W2600(L(o):ConcreteOverwrites) V2600(Z(L(o):ConcreteOverwrites)) o:ConcreteShellPreferences o:ConcreteShellEurocode2 V2600(o:ConcreteShellACI) o:AluminumPreferences o:ColdFormedPreferences o:ChineseItems o:BridgeDesignPreferences V2600(b) L(o):Groups L(o):SectionCuts i L(o):Windows o:InDBFormat o:InDBZeroFormat o:NamedSetTable o:JobDataSet o:JobDataSet2 o:GeomControl o:NamedSetTable2 o:QuickReport o:AutoDB o:ProjectEnvironment o:Dimensions o:Colors o:Colors2 o:ContourColors o:ContourColors2 o:SteelColors o:SteelColors2 o:Colors3 o:ContourColors3 o:SteelColors3 o:SteelColors4 o:SteelColors5 o:SteelColors6 o:ContourColors4 o:ContourColors5 o:PrinterInfo o:DecimalPoint o:MiscOptions L(o):TimeFunctions o:CalculatorTendon o:SASSIControl N(s:Key N(s:Guid N(s))):MeshedObjectGuids s:SaveLog i
 S_ProjectStartUp@1: i i
 S_ProjectInfo@1: s:CompanyName s*16
 S_ProjectInfoByUser@1: s s
@@ -99,8 +99,8 @@ S_WaveFieldParameters@1: x45 L(o):CompositionRatios
 S_WaveCompositionRatio@1: d*6
 S_SSIFrequencyResponseInterpolation@1: x48
 S_MassSource@1: s:Name b b:Elements b:Masses b:Loads i:NumLoads L(i):LoadPatterns L(d):ScaleFactors b:IsDefault   # a mass source from loads lists its patterns and factors (SAP2000 26 sample)
-COMBOARRAY@4: s:Name s:Guid s:Notes i:Type b i:NumCases L(o):Cases b i*15 x3 i x9 i x2 i x8   # SAP2000 26: eight more bytes
-COMBOARRAY@3: s:Name s:Guid s:Notes i:Type b i:NumCases L(o):Cases b i*15 x3 i x9 i x2 i
+COMBOARRAY@4: s:Name s:Guid s:Notes s i:Type i:NumCases L(o):Cases b i*15 x3 i x9 i x2 i x8   # SAP2000 26: eight more bytes
+COMBOARRAY@3: s:Name s:Guid s:Notes s i:Type i:NumCases L(o):Cases b i*15 x3 i x9 i x2 i
 CLARRAY@1: i i:Case i i i d:ScaleFactor
 S_ComboOptions@2: i b i L(o):LimitStates o:AASHTO07 o:JTG o:AASHTOSTD02 o:CANCSAS606 o:Eurocode o:NZTA
 S_LimitStates@1: i b i L(o):CaseSelection
@@ -115,6 +115,7 @@ TYFDLoad@1: b i i:Frame i:LoadPattern i i i:Direction d:RelDistA d:RelDistB d:Va
 TYShULoad@1: b i i:Area i:LoadPattern i i:Direction d:Value i
 S_ConcreteData@12: x830   # SAP2000 26: a frame's concrete design overwrites
 S_ConcreteData@9: i:Frame i i i i i d*11 i i i d*6 d*4 d*11 i d d i i i L(d) L(i) d d d*12 d d d d d*11 d d d i d d i i i i i i i
+S_AutoWave@1: b i s:Code x94   # y005 (2026-12-04): wave pattern WAVE1, API RP2A-WSD2000; 1.524 segment, -45 mudline, -1 high tide, 10.0536 water weight in the raw part
 S_WaveCharacteristics@1: b s:Name d i d:WaveHeight d:WaterDepth d:WavePeriod i i i i i L(d) L(d) L(o):HorizUserValues
 S_WaveCharacteristicsHorizUserValue@1: d L(o):VertUserValues
 S_WaveCharacteristicsVertUserValue@1: x63

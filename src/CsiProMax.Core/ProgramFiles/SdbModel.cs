@@ -44,16 +44,11 @@ public static class SdbModel
         ["LOAD CASE DEFINITIONS"] = ["AutoType"],
         ["MATERIAL PROPERTIES 01 - GENERAL"] = ["GUID (SAP2000 24 leaves it empty)"],
         ["FRAME SECTION PROPERTIES 01 - GENERAL"] = ["AutoType", "IncludeSCAn"],
-        ["FUNCTION - PLOT FUNCTIONS"] = ["Type", "Mode"],
-        ["AUTO WAVE 3 - WAVE CHARACTERISTICS - GENERAL"] = ["WaveType", "KinFactor", "WaveTheory"],
     };
 
     /// <summary>Tables of SAP2000's export this version does not write at all yet: design settings, preferences,
     /// colours and per-object design defaults kept in records whose bytes are not read field by field yet.</summary>
-    public static readonly IReadOnlyList<string> TablesNotWritten =
-    [
-        "AUTO COMBINATION OPTION DATA 01 - GENERAL", "AUTO COMBINATION OPTION DATA 02 - USER DATA",
-    ];
+    public static readonly IReadOnlyList<string> TablesNotWritten = [];
 
     /// <summary>The model in the file, as SAP2000's text file of it gives it.</summary>
     public static StructuralModel Read(ProgramFile file, string title = "Model") => S2kReader.Read(S2k(file).Text, title).Model;
@@ -199,6 +194,7 @@ public static class SdbModel
             Patterns();
             Cases();
             Combinations();
+            ComboOptions();
             MassSource();
             FrameLoads();
             AreaLoads();
@@ -339,7 +335,14 @@ public static class SdbModel
                 var name = f.Field("Name")!.Text;
                 var row = Row("FUNCTION - PLOT FUNCTIONS");
                 Add(row, "PlotFunc", name, $"TimeFunctions[{i}].Name");
-                Add(row, "Component", Word($"Plot function {name} component", BitConverter.ToInt32(raw.Bytes, 20), (1, "Input"), (2, "Kinetic")), $"TimeFunctions[{i}].1 bytes 20-23");
+                var component = BitConverter.ToInt32(raw.Bytes, 20);
+                // Input and Kinetic are energy components, so the type is Energy (sap-vars w013). SAP2000 26.3 made no
+                // other plot function on the PC (the API has none; Display > Show Plot Functions is greyed before analysis,
+                // and the table edit refused every other component, sap-vars y003, 2026-12-04), and the mode was All on
+                // every one, so the mode is written as SAP2000 shows it and the Engine keeps these read-only.
+                if (component is 1 or 2) Add(row, "Type", "Energy", $"TimeFunctions[{i}].1 bytes 20-23");
+                Add(row, "Component", Word($"Plot function {name} component", component, (1, "Input"), (2, "Kinetic")), $"TimeFunctions[{i}].1 bytes 20-23");
+                if (component is 1 or 2) Add(row, "Mode", "All", "fixed: All on every plot function SAP2000 26.3 made (sap-vars w013, y003)");
             }
         }
 
@@ -1074,7 +1077,7 @@ public static class SdbModel
                 var name = p.Field("Name")!.Text;
                 var row = Row("LOAD PATTERN DEFINITIONS");
                 Add(row, "LoadPat", name, from + ".Name");
-                Add(row, "DesignType", Word($"Load pattern {name} type", p.Field("DesignType")!.Number, (1, "Dead"), (3, "Live"), (5, "Quake"), (6, "Wind"), (8, "Other")), from + ".DesignType"); // 5, 6: sap-vars w005, x001, x005
+                Add(row, "DesignType", Word($"Load pattern {name} type", p.Field("DesignType")!.Number, (1, "Dead"), (3, "Live"), (5, "Quake"), (6, "Wind"), (8, "Other"), (14, "Wave")), from + ".DesignType"); // 5, 6: sap-vars w005, x001, x005; 14: y005
                 Add(row, "SelfWtMult", N(p.Field("SelfWeightMultiplier")!.Double), from + ".SelfWeightMultiplier");
                 Add(row, "GUID", p.Field("Guid")!.Text, from + ".Guid");
                 if (p.Field("Notes")!.Text is { Length: > 0 } note) Add(row, "Notes", note, from + ".Notes");
@@ -1091,7 +1094,7 @@ public static class SdbModel
                 var type = c.Field("Type")!.Number;
                 var row = Row("LOAD CASE DEFINITIONS");
                 Add(row, "Case", name, from + ".Name");
-                Add(row, "Type", Word($"Load case {name} type", type, (1, "LinStatic"), (2, "NonStatic"), (3, "LinModal")), from + ".Type");
+                Add(row, "Type", Word($"Load case {name} type", type, (1, "LinStatic"), (2, "NonStatic"), (3, "LinModal"), (13, "LinMSStat")), from + ".Type"); // 13: a wave pattern's own case (sap-vars y005)
                 // The initial condition: the first number of the block after the type, the case it starts from (1-based),
                 // 0 for zero (sap-vars v063: LS2 from NL1).
                 var initial = BitConverter.ToInt32(At(c, 6).Bytes, 0);
@@ -1103,11 +1106,13 @@ public static class SdbModel
                 {
                     var b = hd.Bytes;
                     Add(row, "DesTypeOpt", Word($"Load case {name} design type option", BitConverter.ToInt32(b, 39), (0, "Prog Det"), (1, "User")), from + ".HystereticDamping[0] bytes 39-42");
-                    Add(row, "DesignType", Word($"Load case {name} design type", BitConverter.ToInt32(b, 35), (1, "Dead"), (3, "Live"), (6, "Wind"), (8, "Other")), from + ".HystereticDamping[0] bytes 35-38");
+                    Add(row, "DesignType", Word($"Load case {name} design type", BitConverter.ToInt32(b, 35), (1, "Dead"), (3, "Live"), (6, "Wind"), (8, "Other"), (14, "Wave")), from + ".HystereticDamping[0] bytes 35-38");
                     // Whether the design action is the program's or the user's: the whole number at byte 47 (sap-vars w004, User with Short-Term Composite).
                     Add(row, "DesActOpt", Word($"Load case {name} design action option", BitConverter.ToInt32(b, 47), (0, "Prog Det"), (1, "User")), from + ".HystereticDamping[0] bytes 47-50");
                     Add(row, "DesignAct", Word($"Load case {name} design action", BitConverter.ToInt32(b, 43), (1, "Non-Composite"), (2, "Short-Term Composite"), (5, "Other")), from + ".HystereticDamping[0] bytes 43-46");
-                    Add(row, "RunCase", b[92] != 0 ? "Yes" : "No", from + ".HystereticDamping[0] byte 92");
+                    // Byte 92 is proven for the static, nonlinear and modal cases only: the wave pattern's own multi-step
+                    // case has 1 there too while SAP2000 shows it not run (sap-vars y005), so its run flag is elsewhere.
+                    if (type is 1 or 2 or 3) Add(row, "RunCase", b[92] != 0 ? "Yes" : "No", from + ".HystereticDamping[0] byte 92");
                 }
                 Add(row, "GUID", c.Field("Guid")!.Text, from + ".Guid");
                 if (c.Field("Notes")!.Text is { Length: > 0 } note) Add(row, "Notes", note, from + ".Notes");
@@ -1175,6 +1180,41 @@ public static class SdbModel
                             Add(row, key, Word($"Combination {name} {key}", At(c, at).Number, (0, "None"), (1, "Strength"), (2, "Deflection")), $"{from}.{at}");
                         Add(row, "GUID", c.Field("Guid")!.Text, from + ".Guid");
                         if (c.Field("Notes")!.Text is { Length: > 0 } note) Add(row, "Notes", note, from + ".Notes");
+                    }
+                }
+            }
+        }
+
+        /// <summary>The automatic design combination options, which SAP2000 writes once Design > (a design) > Select
+        /// Design Combos is OK'd (sap-vars y002, y002b, 2026-12-04; the pile model has steel). Per design: field 0 the
+        /// design (1 Steel, 2 Concrete), field 1 the automatic flag; per limit state: field 0 the kind (1 Strength,
+        /// 2 Deflection) and one selection per load case in the model's case order, 2 where the case is used (y002 moved
+        /// LIVE out: 2 -> 1; MODAL, not offered, is 0).</summary>
+        void ComboOptions()
+        {
+            var all = List(model, "ComboOptions");
+            for (var i = 0; i < all.Count; i++)
+            {
+                var o = all[i];
+                var from = $"ComboOptions[{i}]";
+                var design = At(o, 0).Number;
+                string? Design() => Word($"Automatic combinations design", design, (1, "Steel"), (2, "Concrete"));
+                var row = Row("AUTO COMBINATION OPTION DATA 01 - GENERAL");
+                Add(row, "DesignType", Design(), from + ".0");
+                Add(row, "AutoGen", Word("Automatic combinations flag", At(o, 1).Number, (1, "Yes")), from + ".1");
+                var states = List(o, "LimitStates");
+                for (var k = 0; k < states.Count; k++)
+                {
+                    var ls = states[k];
+                    var lf = $"{from}.LimitStates[{k}]";
+                    var picks = List(ls, "CaseSelection");
+                    for (var c = 0; c < picks.Count; c++)
+                    {
+                        if (At(picks[c], 1).Number != 2) continue;
+                        var r = Row("AUTO COMBINATION OPTION DATA 02 - USER DATA");
+                        Add(r, "DesignType", Design(), from + ".0");
+                        Add(r, "LSType", Word("Automatic combinations limit state", At(ls, 0).Number, (1, "Strength"), (2, "Deflection")), lf + ".0");
+                        Add(r, "LCName", Name(cases, c + 1, "Automatic combinations case"), $"{lf}.CaseSelection[{c}] -> LoadCases");
                     }
                 }
             }
@@ -1389,9 +1429,17 @@ public static class SdbModel
                 var from = $"WaveCharacteristics[{i}]";
                 var row = Row("AUTO WAVE 3 - WAVE CHARACTERISTICS - GENERAL");
                 Add(row, "WaveChar", w.Field("Name")!.Text, from + ".Name");
+                // Wave type, kinematics factor, theory and its order (sap-vars y005, the wave form, 2026-12-04): field 2
+                // the factor (1 -> 0.9), field 7 the theory (1 Linear, 2 Stokes), field 9 the order, written by the export
+                // only for Stokes. Field 3 is the type; only From Theory (1) has been seen.
+                Add(row, "WaveType", Word($"Wave {w.Field("Name")!.Text} type", At(w, 3).Number, (1, "From Theory")), from + ".3");
+                Add(row, "KinFactor", N(At(w, 2).Double), from + ".2");
                 Add(row, "SWaterDepth", N(w.Field("WaterDepth")!.Double), from + ".WaterDepth");
                 Add(row, "WaveHeight", N(w.Field("WaveHeight")!.Double), from + ".WaveHeight");
                 Add(row, "WavePeriod", N(w.Field("WavePeriod")!.Double), from + ".WavePeriod");
+                var theory = At(w, 7).Number;
+                Add(row, "WaveTheory", Word($"Wave {w.Field("Name")!.Text} theory", theory, (1, "Linear"), (2, "Stokes")), from + ".7");
+                if (theory == 2) Add(row, "TheoryOrd", At(w, 9).Number.ToString(CultureInfo.InvariantCulture), from + ".9");
             }
         }
     }
