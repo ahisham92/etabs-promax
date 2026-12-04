@@ -71,7 +71,7 @@ public static class S2kWriter
         var grids = new List<IReadOnlyList<(string, string)>>();
         foreach (var g in m.Grids)
             grids.Add(Row(("CoordSys", "GLOBAL"), ("AxisDir", g.Direction == "Y" ? "Y" : "X"), ("GridID", g.Label), ("XRYZCoord", N(g.Coordinate)),
-                ("LineType", "Primary"), ("LineColor", "Gray8Dark"), ("Visible", "Yes"), ("BubbleLoc", g.Direction == "Y" ? "Start" : "End")));
+                ("LineType", "Primary"), ("LineColor", "Gray8Dark"), ("Visible", GridWord(g, "VISIBLE", "Yes")), ("BubbleLoc", GridWord(g, "BUBBLELOC", g.Direction == "Y" ? "Start" : "End"))));
         for (var i = 0; i < m.Stories.Count; i++)
             grids.Add(Row(("CoordSys", "GLOBAL"), ("AxisDir", "Z"), ("GridID", m.Stories[i].Name), ("XRYZCoord", N(m.Elevation(i))),
                 ("LineType", "Primary"), ("LineColor", "Gray8Dark"), ("Visible", "Yes"), ("BubbleLoc", "End")));
@@ -96,6 +96,32 @@ public static class S2kWriter
             jointRows.Add(Row(("Joint", name), ("CoordSys", "GLOBAL"), ("CoordType", "Cartesian"), ("XorR", N(p.X)), ("Y", N(p.Y)), ("Z", N(p.Z)),
                 ("SpecialJt", "No"), ("GlobalX", N(p.X)), ("GlobalY", N(p.Y)), ("GlobalZ", N(p.Z))));
             return name;
+        }
+
+        // Cables, tendons, links and solids drawn in the Engine at points the file has no joint (SapOtherObjects.Draw):
+        // their joints come first, named D1, D2 ... (never a name the file gives a joint), so frames and areas ending
+        // there share them; an end on a joint the file has takes the file's joint.
+        var drawnJoints = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (SapOtherObjects.Placeholders(m) is { Count: > 0 } placeholders)
+        {
+            var fileJoints = SapOtherObjects.Joints(m);
+            // SAP2000 makes a link's own new joint a special joint (SpecialJt=Yes, captured on Ahmed's PC 2026-12-04); a
+            // cable's, tendon's or solid's stays No.
+            var linkJoints = SapOtherObjects.Kept(m, SapOtherObjects.Connectivity("link")).SelectMany(r => SapOtherObjects.JointsOf("link", r)).ToHashSet(StringComparer.Ordinal);
+            var d = 0;
+            foreach (var ph in placeholders)
+            {
+                var spot = SapOtherObjects.PlaceholderAt(ph)!;
+                if (SapOtherObjects.FileJointAt(fileJoints, spot) is { } fileJoint) { drawnJoints[ph] = fileJoint; continue; }
+                var key = (Key(spot[0]), Key(spot[1]), Key(spot[2]));
+                if (joints.TryGetValue(key, out var had)) { drawnJoints[ph] = had; continue; }
+                string name;
+                do name = "D" + (++d).ToString(CultureInfo.InvariantCulture); while (fileJoints.ContainsKey(name));
+                joints[key] = name;
+                jointRows.Add(Row(("Joint", name), ("CoordSys", "GLOBAL"), ("CoordType", "Cartesian"), ("XorR", N(spot[0])), ("Y", N(spot[1])), ("Z", N(spot[2])),
+                    ("SpecialJt", linkJoints.Contains(ph) ? "Yes" : "No"), ("GlobalX", N(spot[0])), ("GlobalY", N(spot[1])), ("GlobalZ", N(spot[2]))));
+                drawnJoints[ph] = name;
+            }
         }
 
         var groups = new Dictionary<string, List<(string Type, string Label)>>(StringComparer.Ordinal);
@@ -162,7 +188,7 @@ public static class S2kWriter
             var story = m.StoryIndex(pa.Story);
             if (story < 0 || !points.TryGetValue(pa.Point, out var p)) continue;
             var joint = Joint(Physical.At(m, p, story));
-            if (pa.Restraint is null && pa.Diaphragm is null && int.Parse(joint, CultureInfo.InvariantCulture) > objectJoints) loose.Add(joint);
+            if (pa.Restraint is null && pa.Diaphragm is null && int.TryParse(joint, NumberStyles.None, CultureInfo.InvariantCulture, out var jointNumber) && jointNumber > objectJoints) loose.Add(joint);
             Group(pa.Story, "Joint", joint);
             if (pa.Restraint is { Length: > 0 } r)
             {
@@ -618,10 +644,16 @@ public static class S2kWriter
         Functions(m, tables);
         LoadCases(m, tables, notes, patternTypes);
         Combinations(m, tables, notes);
+        // Bar sizes (Define > Section Properties > Reinforcement Bar Sizes), from the model: before, a size added in the
+        // Engine never reached SAP2000 (the audit of 2026-12-04; Ahmed: no modelling gap).
+        var barSizes = (m.Passthrough.Find(x => x.Heading == "REBAR DEFINITIONS")?.Lines ?? []).Select(E2kText.Tokenize).Where(t => t.Count >= 2 && t[0] == "REBARDEFINITION").ToList();
+        Add(tables, "REBAR SIZES", barSizes.Select(t => Row(("RebarID", E2kText.Unquote(t[1])), ("Area", E2kText.Unquote(E2kText.Value(t, "AREA") ?? "0")), ("Diameter", E2kText.Unquote(E2kText.Value(t, "DIA") ?? "0")))));
         var source = CsiProMax.Lateral.MassSource.Of(m);
+        // The mass source keeps its own name; the Modeler's default (ETABS's MsSrc1) is SAP2000's default MSSSRC1.
+        var massName = source.Name.Equals("MsSrc1", StringComparison.OrdinalIgnoreCase) ? "MSSSRC1" : source.Name;
         Add(tables, "MASS SOURCE", source.Loads.Count == 0
-            ? [Row(("MassSource", "MSSSRC1"), ("Elements", source.Elements ? "Yes" : "No"), ("Masses", source.AddedMass ? "Yes" : "No"), ("Loads", "No"), ("IsDefault", "Yes"))]
-            : source.Loads.Select(l => Row(("MassSource", "MSSSRC1"), ("Elements", source.Elements ? "Yes" : "No"), ("Masses", source.AddedMass ? "Yes" : "No"), ("Loads", "Yes"), ("IsDefault", "Yes"), ("LoadPat", l.Pattern), ("Multiplier", N(l.Factor)))).ToList());
+            ? [Row(("MassSource", massName), ("Elements", source.Elements ? "Yes" : "No"), ("Masses", source.AddedMass ? "Yes" : "No"), ("Loads", "No"), ("IsDefault", "Yes"))]
+            : source.Loads.Select(l => Row(("MassSource", massName), ("Elements", source.Elements ? "Yes" : "No"), ("Masses", source.AddedMass ? "Yes" : "No"), ("Loads", "Yes"), ("IsDefault", "Yes"), ("LoadPat", l.Pattern), ("Multiplier", N(l.Factor)))).ToList());
 
 
         // The tables of a SAP2000 file the Modeler opened that it has no form for, as the file had them.
@@ -633,7 +665,19 @@ public static class S2kWriter
             Add(tables, t.ToUpperInvariant(), rows.Take(1).Select(r => (IReadOnlyList<(string, string)>)ProgramForms.Fields(ProgramOptions.Sap2000, t).Where(f => r.ContainsKey(f.Key)).Select(f => (f.Key, r[f.Key])).ToList()).Where(r => r.Count > 0));
         // SAP2000's own load tables: every Load Pattern, Load Case and Load Combination field its forms have.
         SapLoadTables.MergeInto(m, tables);
+        // The connectivity of objects drawn in the Engine, with their joints named as above; the other rows as the file had them.
+        var drawnTables = new List<string>();
+        if (drawnJoints.Count > 0)
+            foreach (var kind in SapOtherObjects.Kinds)
+            {
+                var connectivity = SapOtherObjects.Connectivity(kind);
+                var rows = SapOtherObjects.Kept(m, connectivity);
+                if (!rows.Exists(r => r.Values.Any(SapOtherObjects.IsPlaceholder))) continue;
+                Add(tables, connectivity, rows.Select(r => (IReadOnlyList<(string, string)>)r.Select(kv => (kv.Key, kv.Key.StartsWith("Joint", StringComparison.Ordinal) && drawnJoints.TryGetValue(kv.Value, out var real) ? real : kv.Value)).ToList()).ToList());
+                drawnTables.Add(connectivity);
+            }
         var asFiled = KeptTables.WriteInto(m, "sap2000", tables);
+        asFiled.AddRange(drawnTables);
 
         var at = SavedAt ?? DateTime.Now;
         var header = $"File {fileName} was saved on {at.ToString("M/d/yy", CultureInfo.InvariantCulture)} at {at.ToString("H:mm:ss", CultureInfo.InvariantCulture)} by CSI ProMax";
@@ -1145,6 +1189,11 @@ public static class S2kWriter
     };
 
     private static string N(double v) => CsiTableText.Number(v);
+    /// <summary>A grid line's visibility or bubble place as Define > Grids set it (the audit of 2026-12-04: a grid line
+    /// hidden in the Engine came back shown).</summary>
+    private static string GridWord(GridLine g, string key, string fallback) =>
+        E2kText.Value(g.Extra, key) is { } v && E2kText.Unquote(v) is { Length: > 0 } w ? w : fallback;
+
     private static string YesNo(bool v) => v ? "Yes" : "No";
     private static IReadOnlyList<(string, string)> Row(params (string, string)[] pairs) => pairs;
 

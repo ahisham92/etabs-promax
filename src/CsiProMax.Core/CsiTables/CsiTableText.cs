@@ -20,8 +20,10 @@ public static class CsiTableText
     /// <summary>A number as the table text writes it: invariant culture, up to 10 significant digits, no exponent for ordinary sizes.</summary>
     public static string Number(double value)
     {
+        // Twelve decimals, as the .e2k writes numbers: ten lost a slab's load of 0.1388888888888889 kN/m2 on its way to
+        // SAFE (0.1388888889, random edits 2026-12-04).
         if (Math.Abs(value) < 1e-12) return "0";
-        return value.ToString("0.##########", CultureInfo.InvariantCulture);
+        return value.ToString("0.############", CultureInfo.InvariantCulture);
     }
 
     /// <summary>A field name as the table text writes it: in double quotes when it has a space ("Unique Name"), as SAFE 20 writes them.</summary>
