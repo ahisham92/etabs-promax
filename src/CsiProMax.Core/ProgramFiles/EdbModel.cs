@@ -1,0 +1,773 @@
+using System.Globalization;
+using System.Text;
+using CsiProMax.E2k;
+using CsiProMax.Model;
+using static CsiProMax.ProgramFiles.RecordLayouts;
+
+namespace CsiProMax.ProgramFiles;
+
+/// <summary>
+/// The model held in an ETABS .edb, read without ETABS into the Engine's own model (Ahmed 2026-12-04: the .edb must be
+/// read complete and perfect, so all modelling lives in the Engine; only the analysis still runs in ETABS).
+///
+/// The records are read by <see cref="RecordReader"/>; this class turns what sections 1, 2 and 5 to 8 hold (units,
+/// stories, grids, diaphragms, materials, rebar, frame, shell, link and spring properties, pier and spandrel names,
+/// groups, functions, load patterns, cases, combinations, mass source) into the lines of an ETABS text file, in the
+/// program's own order and words, and reads those with <see cref="E2kReader"/>: the model it gives is the same one an
+/// .e2k export of the same file gives. Every rule here was learnt by comparing a file's records with the .e2k the
+/// program exported from the same file (P0155 saved by 22.7, A36-Part4 by 19.1, 2222 by 23.2), never from program code.
+/// Sections 3 and 4 (point names, objects and their assignments) are not read yet: a model read from a file holds no
+/// objects until they are.
+/// </summary>
+public static partial class EdbModel
+{
+    /// <summary>The model in the file, as far as the sections this version knows go.</summary>
+    public static StructuralModel Read(ProgramFile file) => E2kReader.Read(E2k(file));
+
+    /// <summary>The covered sections of the file as the lines of the program's text file.</summary>
+    public static string E2k(ProgramFile file)
+    {
+        var layouts = RecordLayouts.Shipped(file.Program);
+        var reader = new RecordReader(file.Data, layouts, RecordCoverage.FormatVersion(file));
+        Value Section(int n)
+        {
+            if (file.Sections is null || n > file.Sections.Length) throw new InvalidDataException($"The file has no section {n}.");
+            var start = (int)file.Sections[n - 1];
+            var end = n < file.Sections.Length ? (int)file.Sections[n] : file.Data.Length;
+            return reader.ReadSection(n, start, end);
+        }
+        return new Writer(file.Program, file.Version2, Section(1), Section(2), Section(5), Section(6), Section(7), Section(8), Section(3), Section(4)) { S9 = Section(9), S11 = Section(11) }.Write();
+    }
+
+    /// <summary>The text file lines of sections already read (1, 2 and 5 to 8, in that order).</summary>
+    public static string E2k(string program, string version, Value s1, Value s2, Value s5, Value s6, Value s7, Value s8, Value? s3 = null, Value? s4 = null) =>
+        new Writer(program, version, s1, s2, s5, s6, s7, s8, s3, s4).Write();
+
+    /// <summary>Whether a line of the program's own text file under <paramref name="heading"/> is one this version reads
+    /// from the .edb: which objects a group holds (sections 3 and 4), the automatic seismic and wind loads of a pattern
+    /// and the stages of a staged construction case are not read yet.</summary>
+    public static bool Reads(string heading, string line)
+    {
+        var words = E2kText.Tokenize(line);
+        return heading switch
+        {
+            "LOAD PATTERNS" => words.Count > 0 && words[0] == "LOADPATTERN",
+            "LOAD CASES" => words.Count < 3 || words[2] is not ("STAGE" or "RESULTSSAVEDSTAGED" or "SOLUTIONSCHEME"),
+            _ => true,
+        };
+    }
+
+    /// <summary>The ETABS words for the units the file's values are in (ProjectStartup: length, force, temperature),
+    /// in the order of the program's own lists (eLength, eForce, eTemperature).</summary>
+    internal static readonly string[] LengthUnits = ["", "IN", "FT", "MICRON", "MM", "CM", "M"];
+    internal static readonly string[] ForceUnits = ["", "LB", "KIP", "N", "KN", "KGF", "TONF"];
+    internal static readonly string[] TemperatureUnits = ["", "F", "C"];
+
+    sealed partial class Writer
+    {
+        readonly string program, version;
+        readonly Value s1, s2, s5, s6, s7, s8;
+        readonly StringBuilder text = new();
+        List<string> materials = [], frameSections = [], shells = [], links = [], stories = [], patterns = [],
+            cases = [], combos = [], functions = [], rebars = [], diaphragms = [];
+
+        public Writer(string program, string version, Value s1, Value s2, Value s5, Value s6, Value s7, Value s8, Value? s3 = null, Value? s4 = null)
+        {
+            this.s3 = s3; this.s4 = s4;
+            this.program = program; this.version = version;
+            this.s1 = s1; this.s2 = s2; this.s5 = s5; this.s6 = s6; this.s7 = s7; this.s8 = s8;
+            materials = Records(s2, 0).Select(r => r.Field("Name")!.Text).ToList();
+            rebars = Records(s2, 1).Select(r => r.Field("Name")!.Text).ToList();
+            frameSections = Records(s2, 2).Select(r => r.Field("Name")!.Text).ToList();
+            shells = Records(s2, 8).Select(r => r.Field("Name")!.Text).ToList();
+            links = Records(s2, 9).Select(r => r.Field("Name")!.Text).ToList();
+            diaphragms = Records(s1, 32).Select(r => r.Field("Name")!.Text).ToList();
+            patterns = Records(s6, 0).Select(r => r.Field("Name")!.Text).ToList();
+            cases = Records(s6, 3).Select(r => r.Field("Name")!.Text).ToList();
+            combos = Records(s6, 5).Select(r => r.Field("Name")!.Text).ToList();
+            functions = Records(s6, 9).Select(r => r.Field("Name")!.Text).ToList();
+        }
+
+        public string Write()
+        {
+            Heading("PROGRAM INFORMATION");
+            Line("PROGRAM", Q(program), "VERSION", Q(version));
+            Controls();
+            Stories();
+            Grids();
+            Diaphragms();
+            Materials();
+            Rebars();
+            FrameSections();
+            ConcreteSections();
+            Tendons();
+            Shells();
+            Links();
+            PanelZones();
+            PointSprings();
+            AreaSprings();
+            PierSpandrelNames();
+            Objects();
+            PointCoordinates();
+            LineConnectivities();
+            AreaConnectivities();
+            Groups();
+            PointAssigns();
+            LineAssigns();
+            AreaAssigns();
+            Functions();
+            LoadPatterns();
+            PointLoads();
+            FrameLoads();
+            ShellUniformLoadSets();
+            ShellLoads();
+            MassSource();
+            LoadCases();
+            Combinations();
+            Tail();
+            return text.ToString();
+        }
+
+        // ---- section 1: units, titles, stories, grids, diaphragms ----
+
+        void Controls()
+        {
+            Heading("CONTROLS");
+            var startup = Record(s1, 1);
+            Line("UNITS", Q(Word(ForceUnits, I(startup, 2))), Q(Word(LengthUnits, I(startup, 1))), Q(Word(TemperatureUnits, I(startup, 3))));
+            var info = Record(s1, 2);
+            if (Text(info.Field("Title1")) is { } title1) Line("TITLE1", Q(title1));
+            if (Text(info.Field("Title2")) is { } title2) Line("TITLE2", Q(title2));
+            Line("PREFERENCE", "MERGETOL", N(D(Record(s1, 7), 1)));
+            var llrf = Record(s1, 31);
+            // 0 is a new model's preference not set yet (00-base, 23.2): the program writes its default, ASCE7-10.
+            var method = I(llrf, 2) switch { 0 or 3 => "ASCE7-10", 12 => "UBC97", var m => "Method" + m };
+            if (I(llrf, 11) == 1) Line("RLLF", "METHOD", Q(method), "USEDEFAULTMIN", Q("YES"));
+            else Line("RLLF", "METHOD", Q(method), "USEDEFAULTMIN", Q("NO"), "MINSINGLE", N(D(llrf, 5)), "MINMULTI", N(D(llrf, 6)));
+        }
+
+        /// <summary>The stories of the first tower, top first. A story's similar-to is its 1-based place in that list;
+        /// the master story flag is the top byte of the whole number after the elevation.</summary>
+        List<Value> StoryRecords()
+        {
+            var tower = Records(s1, 33).FirstOrDefault();
+            if (tower is null) return [];
+            return List(tower, 10).Where(s => s.Class is not null && s.Field("Name")!.Text != Nothing).ToList();
+        }
+
+        void Stories()
+        {
+            Heading("STORIES - IN SEQUENCE FROM TOP");
+            var all = StoryRecords();
+            for (var i = 0; i < all.Count; i++)
+            {
+                var s = all[i];
+                var name = s.Field("Name")!.Text;
+                if (i == all.Count - 1) { Line("STORY", Q(name), "ELEV", N(s.Field("Elevation")!.Double)); continue; }
+                var words = new List<string> { "STORY", Q(name), "HEIGHT", N(s.Field("Height")!.Double) };
+                var master = (I(s, 7) >> 24 & 0xFF) != 0;
+                var similar = (int)I(s, 2);
+                if (master) words.AddRange(["MASTERSTORY", Q("Yes")]);
+                else if (similar > 0 && similar <= all.Count) words.AddRange(["SIMILARTO", Q(all[similar - 1].Field("Name")!.Text)]);
+                Line([.. words]);
+            }
+            stories = all.Select(s => s.Field("Name")!.Text).ToList();
+        }
+
+        void Grids()
+        {
+            Heading("GRIDS");
+            var storyNames = StoryRecords().Select(s => s.Field("Name")!.Text).ToList();
+            foreach (var g in Records(s1, 35))
+            {
+                var words = new List<string> { "GRIDSYSTEM", Q(g.Field("Name")!.Text), "TYPE", Q(I(g, 3) == 2 ? "CYLINDRICAL" : "CARTESIAN"), "BUBBLESIZE", N(g.Field("Bubble")!.Double) };
+                // The last nine bytes: a flag (all stories), then the top and bottom stories as 1-based places, top first.
+                var tail = Bytes(g.Items![27], g.Items[28], g.Items[29]);
+                int top = BitConverter.ToInt32(tail, 1), bottom = BitConverter.ToInt32(tail, 5);
+                if (tail[0] == 0 && top > 0 && top <= storyNames.Count && bottom > 0 && bottom <= storyNames.Count)
+                    words.AddRange(["TOPSTORY", Q(storyNames[top - 1]), "BOTTOMSTORY", Q(storyNames[bottom - 1])]);
+                Line([.. words]);
+                foreach (var (dir, list) in new[] { ("X", 7), ("Y", 8) })
+                    foreach (var guide in List(g, list).Where(x => x.Class is not null))
+                    {
+                        // The coordinate is the second double of the guide's raw bytes; the bubble's bytes are a flag, its size, then its end (byte 9: 1 start, 2 end; learnt from 00-base, X grids at the end, Y at the start) and whether it shows (byte 13) (learnt from the program's
+                        // default model only: none of the three files compared has grid lines).
+                        var raw = guide.Items![2].Bytes;
+                        var bubble = guide.Items[4].Bytes;
+                        Line("GRID", Q(g.Field("Name")!.Text), "LABEL", Q(guide.Field("Name")!.Text), "DIR", Q(dir), "COORD", N(BitConverter.ToDouble(raw, 8)),
+                            "VISIBLE", Q(bubble[13] != 0 ? "Yes" : "No"), "BUBBLELOC", Q(bubble[9] == 2 ? "End" : "Start"));
+                    }
+            }
+        }
+
+        void Diaphragms()
+        {
+            Heading("DIAPHRAGM NAMES");
+            foreach (var d in Records(s1, 32))
+                Line("DIAPHRAGM", Q(d.Field("Name")!.Text), "", "TYPE", d.Field("SemiRigid")!.Number != 0 ? "SEMIRIGID" : "RIGID");
+        }
+
+        // ---- section 2: materials, rebar, sections, shells, links, springs ----
+
+        static readonly string[] MaterialTypes = ["", "Steel", "Concrete", "Other", "Aluminum", "ColdFormed", "Rebar", "Tendon", "Masonry"];
+        static readonly string[] SymTypes = ["Isotropic", "Orthotropic", "Anisotropic", "Uniaxial"];
+        static readonly string[] HysTypes = ["Elastic", "Kinematic", "Takeda", "Pivot", "Concrete", "BRB Hardening", "Degrading", "Isotropic"];
+
+        void Materials()
+        {
+            Heading("MATERIAL PROPERTIES");
+            foreach (var m in Records(s2, 0))
+            {
+                var name = Q(m.Field("Name")!.Text);
+                var type = (int)m.Field("Type")!.Number;
+                var grade = Text(m.Field("Grade"));
+                Line(["MATERIAL", name, "", "TYPE", Q(Word(MaterialTypes, type)), "", .. grade is null ? Array.Empty<string>() : ["GRADE", Q(grade), ""], "WEIGHTPERVOLUME", N(m.Field("WeightPerVolume")!.Double)]);
+                var t = List(m, 13).First();
+                var sym = (int)m.Field("SymType")!.Number;
+                var e = List(t, 1)[0].Double; var u = List(t, 3)[0].Double; var a = List(t, 4)[0].Double;
+                if (sym == 3) Line("MATERIAL", name, "", "SYMTYPE", Q(SymTypes[sym]), "E", N(e), "A", N(a));
+                else Line("MATERIAL", name, "", "SYMTYPE", Q(Word(SymTypes, sym)), "E", N(e), "U", N(u), "A", N(a));
+                switch (type)
+                {
+                    case 1: Steel(name, m.Field("Steel")!); break;
+                    case 2: Concrete(name, m.Field("Concrete")!, m); break;
+                    case 3: Other(name, m); break;
+                    case 6: Rebar(name, m.Field("Rebar")!); break;
+                    case 7: Tendon(name, m.Field("Tendon")!); break;
+                }
+            }
+        }
+
+        void Steel(string name, Value s)
+        {
+            Line("MATERIAL", name, "FY", N(D(s, 0)), "FU", N(D(s, 1)), "FYE", N(D(s, 2)), "FUE", N(D(s, 3)));
+            Line(["MATERIAL", name, "HYSTYPE", Q(Word(HysTypes, I(s, 5))), "SSTYPE", Q(I(s, 4) == 1 ? "Simple" : "User"),
+                "STRAINATHARDENING", N(D(s, 7)), "STRAINATMAXSTRESS", N(D(s, 8)), "STRAINATRUPTURE", N(D(s, 9)), "FINALSLOPE", N(D(s, 10)), .. Acceptance(s.Field("Acceptance")!)]);
+        }
+
+        void Rebar(string name, Value s)
+        {
+            Line("MATERIAL", name, "FY", N(D(s, 0)), "FU", N(D(s, 1)), "FYE", N(D(s, 2)), "FUE", N(D(s, 3)));
+            Line(["MATERIAL", name, "HYSTYPE", Q(Word(HysTypes, I(s, 5))), "SSTYPE", Q(I(s, 4) switch { 1 => "Simple", 2 => "Park", _ => "User" }),
+                "STRAINATHARDENING", N(D(s, 8)), "STRAINATULTIMATE", N(D(s, 9)), "FINALSLOPE", N(D(s, 10)), .. Acceptance(s.Field("Acceptance")!)]);
+        }
+
+        void Tendon(string name, Value s)
+        {
+            Line("MATERIAL", name, "FY", N(D(s, 0)), "FU", N(D(s, 1)));
+            Line(["MATERIAL", name, "HYSTYPE", Q(Word(HysTypes, I(s, 3))), "SSTYPE", Q(I(s, 2) switch { 1 => "250ksi", 2 => "270ksi", _ => "User" }),
+                "FINALSLOPE", N(D(s, 5)), .. Acceptance(s.Field("Acceptance")!)]);
+        }
+
+        void Concrete(string name, Value c, Value m)
+        {
+            Line("MATERIAL", name, "", "FC", N(c.Field("Fc")!.Double));
+            if (m.Field("Damping") is { Items: not null } damping && damping.Items[0].Double != 0) Line("MATERIAL", name, "MODALRATIO", N(damping.Items[0].Double));
+            var timeDep = c.Field("TimeDepType")!.Number switch { 1 => "CEBFIP90", 2 => "CEBFIP2010", 3 => "ACI209R-92", 4 => "EUROCODE2-2004", 5 => "AS3600-2009", 6 => "GL2000", 7 => "NZS3101-2006", 8 => "USER", _ => null };
+            if (timeDep is not null) Line("MATERIAL", name, "TIMEDEPCONCCODE", Q(timeDep));
+            var hys = c.Field("HysType")!.Number;
+            Line(["MATERIAL", name, "HYSTYPE", Q(Word(HysTypes, hys)), .. hys == 4 ? ["ENERGYDEGFACT", N(D(c.Field("Hysteresis")!, 4))] : Array.Empty<string>(), "SSTYPE", Q(c.Field("SSCurveType")!.Number switch { 1 => "Simple", 2 => "Mander", _ => "User" }),
+                "STRAINATFC", N(D(c, 6)), "STRAINATULTIMATE", N(D(c, 7)), "FINALSLOPE", N(D(c, 8)), .. Acceptance(c.Field("Acceptance")!)]);
+        }
+
+        void Other(string name, Value m)
+        {
+            var o = m.Field("Other")!;
+            Line("MATERIAL", name, "DESIGNTYPE", Q("OTHER"));
+            Line(["MATERIAL", name, "HYSTYPE", Q("Elastic"), .. Acceptance(o.Field("Acceptance")!), "IGNORETENSIONACCEPTANCE", Q(o.Field("Acceptance")!.Items![6].Number != 0 ? "Yes" : "No")]);
+            var curve = m.Field("SSCurve2");
+            if (curve?.Items is null) return;
+            var strain = curve.Field("Strain")!.Items!; var stress = curve.Field("Stress")!.Items!; var ids = curve.Items[3].Items ?? [];
+            for (var i = 0; i < strain.Count; i++)
+            {
+                var id = i < ids.Count ? ids[i].Number : 0;
+                Line(["MATERIAL", name, "STRAIN", N(strain[i].Double), "STRESS", N(stress[i].Double), .. id > 0 ? ["POINTID", Q(((char)('A' + id - 1)).ToString())] : Array.Empty<string>()]);
+            }
+        }
+
+        static string[] Acceptance(Value a) =>
+            ["IOTENSION", N(D(a, 0)), "LSTENSION", N(D(a, 1)), "CPTENSION", N(D(a, 2)), "IOCOMPRESSION", N(-D(a, 3)), "LSCOMPRESSION", N(-D(a, 4)), "CPCOMPRESSION", N(-D(a, 5))];
+
+        void Rebars()
+        {
+            Heading("REBAR DEFINITIONS");
+            foreach (var r in Records(s2, 1))
+                Line("REBARDEFINITION", Q(r.Field("Name")!.Text), "AREA", N(r.Field("Area")!.Double), "DIA", N(r.Field("Diameter")!.Double));
+        }
+
+        static readonly string[] FrameModifiers = ["AMOD", "A2MOD", "A3MOD", "JMOD", "I2MOD", "I3MOD", "MMOD", "WMOD"];
+
+        string Material(long oneBased) => oneBased > 0 && oneBased <= materials.Count ? materials[(int)oneBased - 1] : "";
+
+        /// <summary>Frame sections: a section from a property file is written by its name in the file, with the file's name
+        /// when it is not the one of the section before; an auto select list by its kind; the others by their shape and
+        /// sizes. Field 6 is the material (1-based); the shape's words take Steel or Concrete from its type.</summary>
+        void FrameSections()
+        {
+            Heading("FRAME SECTIONS");
+            var all = Records(s2, 2);
+            string? file = null;
+            foreach (var f in all)
+            {
+                var name = Q(f.Field("Name")!.Text);
+                var shape = f.Field("Shape")!.Number;
+                if (shape == 12)
+                {
+                    Line("FRAMESECTION", name, "SHAPE", Q("Auto Select"), "AUTOSELECTDESIGNTYPE", Q(MaterialType(I(f, 6)) == 2 ? "Concrete" : "Steel"));
+                    continue;
+                }
+                var words = new List<string> { "FRAMESECTION", name, "MATERIAL", Q(Material(I(f, 6))) };
+                if (Text(f.Field("FileSection")) is { } fromFile)
+                {
+                    words.AddRange(["SHAPE", Q(fromFile)]);
+                    var library = Path.GetFileNameWithoutExtension((Text(f.Field("LibraryFile")) ?? "").Replace('\\', '/'));
+                    if (library.Length > 0 && library != file) words.AddRange(["FILE", Q(library)]);
+                    file = library;
+                }
+                else
+                {
+                    words.AddRange(["SHAPE", Q(ShapeName(f, MaterialType(I(f, 6))))]);
+                    words.AddRange(ShapeSizes(f));
+                }
+                if (f.Field("TimeDependent") is { Items: not null } td && td.Items[0].Number == 1) words.AddRange(["NOTIONALUSERVALUE", N(td.Items[1].Double)]);
+                Line([.. words]);
+            }
+            foreach (var f in all)
+            {
+                var mods = f.Field("Modifiers")!.Items!;
+                var words = new List<string>();
+                for (var i = 0; i < FrameModifiers.Length && i < mods.Count; i++)
+                    if (mods[i].Double != 1) words.AddRange([FrameModifiers[i], N(mods[i].Double)]);
+                if (words.Count > 0) Line(["FRAMESECTION", Q(f.Field("Name")!.Text), .. words]);
+            }
+            Heading("AUTO SELECT SECTION LISTS");
+            foreach (var f in all.Where(f => f.Field("Shape")!.Number == 12))
+            {
+                var members = f.Field("AutoSelectList")!.Items ?? [];
+                for (var i = 0; i < members.Count; i += 8)
+                    Line(["AUTOSECTION", Q(f.Field("Name")!.Text), .. members.Skip(i).Take(8).Select(m => Q(Name(frameSections, m.Number)))]);
+            }
+        }
+
+        /// <summary>The type of a material by its 1-based place (1 steel, 2 concrete, ...), 0 when there is none.</summary>
+        long MaterialType(long oneBased) => oneBased > 0 && oneBased <= materials.Count ? Records(s2, 0)[(int)oneBased - 1].Field("Type")!.Number : 0;
+
+        static string ShapeName(Value f, long materialType)
+        {
+            var steel = materialType != 2;
+            return f.Field("Shape")!.Number switch
+            {
+                1 => steel ? "Steel I/Wide Flange" : "Concrete I",
+                8 => steel ? "Steel Rectangular" : "Concrete Rectangular",
+                9 => steel ? "Steel Circle" : "Concrete Circle",
+                var s => "Shape" + s,
+            };
+        }
+
+        static IEnumerable<string> ShapeSizes(Value f)
+        {
+            var t3 = f.Field("T3")!.Double; var t2 = f.Field("T2")!.Double;
+            return f.Field("Shape")!.Number switch
+            {
+                // I: depth, top width, top flange, web; the bottom flange (fields 17 and 18) only when it differs.
+                1 when D(f, 17) == t2 && D(f, 18) == D(f, 14) => ["D", N(t3), "B", N(t2), "TF", N(D(f, 14)), "TW", N(D(f, 15))],
+                1 => ["D", N(t3), "B", N(t2), "TF", N(D(f, 14)), "TW", N(D(f, 15)), "BB", N(D(f, 17)), "TFB", N(D(f, 18))],
+                8 => ["D", N(t3), "B", N(t2)],
+                9 => ["D", N(t3)],
+                _ => ["D", N(t3), "B", N(t2)],
+            };
+        }
+
+        void ConcreteSections()
+        {
+            Heading("CONCRETE SECTIONS");
+            foreach (var f in Records(s2, 2))
+            {
+                var c = f.Field("Concrete");
+                if (c?.Items is null || f.Field("Shape")!.Number is not (8 or 9)) continue;
+                var name = Q(f.Field("Name")!.Text);
+                var words = new List<string> { "CONCRETESECTION", name, "LONGBARMATERIAL", Q(Material(I(c, 1))), "CONFINEBARMATERIAL", Q(Material(I(c, 2))) };
+                if (I(c, 3) == 1)
+                {
+                    var circle = f.Field("Shape")!.Number == 9;
+                    words.AddRange(["TYPE", Q("Column"), "PATTERN", Q(circle ? $"C-{I(c, 13)}" : $"R-{I(c, 15)}-{I(c, 14)}"), "TRANSREINF", Q("TIES"),
+                        "DESIGNCHECK", Q(I(c, 16) == 1 ? "DESIGN" : "CHECK"), "COVER", N(D(c, 12)), "LONGBARAREA", N(D(c, 20)), "CONFINEBARAREA", N(D(c, 22)), "CONFINEBARSPACING", N(D(c, 23))]);
+                    if (!circle) words.AddRange(["NUMCONFINEBARS3", I(c, 24).ToString(CultureInfo.InvariantCulture), "NUMCONFINEBARS2", I(c, 25).ToString(CultureInfo.InvariantCulture)]);
+                }
+                else
+                    words.AddRange(["TYPE", Q("Beam"), "COVERTOP", N(D(c, 4)), "COVERBOTTOM", N(D(c, 5)), "ATI", N(D(c, 6)), "ABI", N(D(c, 7)), "ATJ", N(D(c, 8)), "ABJ", N(D(c, 9))]);
+                Line([.. words]);
+            }
+        }
+
+        void Tendons()
+        {
+            Heading("TENDON SECTIONS");
+            foreach (var t in Records(s2, 7))
+                Line("TENDONSECTION", Q(t.Field("Name")!.Text), "MATERIAL", Q(Material(t.Field("Material")!.Number)), "STRANDAREA", N(t.Field("Area")!.Double));
+        }
+
+        static readonly string[] ShellModifiers = ["F11MOD", "F22MOD", "F12MOD", "M11MOD", "M22MOD", "M12MOD", "V13MOD", "V23MOD", "MMOD", "WMOD"];
+        static readonly string[] SlabTypes = ["Slab", "Drop", "Stiff", "Ribbed", "Waffle", "Mat", "Footing"];
+        static readonly string[] ModelingTypes = ["", "ShellThin", "ShellThick", "Membrane", "Layered"];
+
+        void Shells()
+        {
+            var all = Records(s2, 8);
+            foreach (var (heading, kind) in new[] { ("SLAB PROPERTIES", 1L), ("DECK PROPERTIES", 2L), ("WALL PROPERTIES", 3L) })
+            {
+                Heading(heading);
+                foreach (var s in all.Where(s => I(s, 4) == kind))
+                {
+                    var name = Q(s.Field("Name")!.Text);
+                    var deck = s.Field("Deck")!;
+                    var words = new List<string> { "SHELLPROP", name, "PROPTYPE", Q(kind switch { 1 => "Slab", 2 => "Deck", _ => "Wall" }) };
+                    var wallThickness = s.Format >= 10 ? D(s, 41) : D(s, 40);
+                    if (kind == 2)
+                    {
+                        // The deck's own record: its type (1 unfilled, 2 filled, 3 solid slab), deck material, slab depth,
+                        // sheet thickness, rib depth, rib widths and spacing, unit weight; a solid slab's depth is the shell's.
+                        var deckType = I(deck, 4);
+                        words.AddRange(["DECKTYPE", Q(deckType switch { 1 => "Unfilled", 2 => "Filled", _ => "Solid Slab" }), "CONCMATERIAL", Q(Material(I(s, 3)))]);
+                        if (deckType == 3) words.AddRange(["DECKSLABDEPTH", N(D(s, 8))]);
+                        else words.AddRange(["DECKMATERIAL", Q(Material(I(deck, 5))), "DECKSLABDEPTH", N(D(deck, 6)), "DECKRIBDEPTH", N(D(deck, 8)), "DECKRIBWIDTHTOP", N(D(deck, 9)),
+                            "DECKRIBWIDTHBOTTOM", N(D(deck, 10)), "DECKRIBSPACING", N(D(deck, 11)), "DECKSHEARTHICKNESS", N(D(deck, 7)), "DECKUNITWEIGHT", N(D(deck, 18))]);
+                        words.AddRange(["SHEARSTUDDIAM", N(deck.Field("StudDiameter")!.Double), "SHEARSTUDHEIGHT", N(deck.Field("StudHeight")!.Double), "SHEARSTUDFU", N(deck.Field("StudFu")!.Double)]);
+                    }
+                    else
+                    {
+                        words.AddRange(["MATERIAL", Q(Material(I(s, 3))), "MODELINGTYPE", Q(Word(ModelingTypes, I(s, 6)))]);
+                        // Field 5 is one-way load distribution (00-base: only the membrane slab Plank1 has 1, and only it has
+                        // the word). What a membrane slab with 0 writes is not seen yet, so nothing is written then.
+                        if (kind == 1 && I(s, 5) == 1) words.AddRange(["ONEWAYLOADDIST", Q("Yes")]);
+                        if (kind == 1) words.AddRange(["SLABTYPE", Q(Word(SlabTypes, I(deck, 19))), "SLABTHICKNESS", N(s.Field("SlabThickness")!.Double)]);
+                        else words.AddRange(["WALLTHICKNESS", N(wallThickness)]);
+                        if (s.Field("TimeDependent") is { Items: not null } td && td.Items[0].Number == 1) words.AddRange(["NOTIONALUSERVALUE", N(td.Items[1].Double)]);
+                    }
+                    Line([.. words]);
+                    var mods = s.Field("Modifiers")!.Items!;
+                    var m = new List<string>();
+                    for (var i = 0; i < ShellModifiers.Length && i < mods.Count; i++)
+                        if (mods[i].Double != 1) m.AddRange([ShellModifiers[i], N(mods[i].Double)]);
+                    if (m.Count > 0) Line(["SHELLPROP", name, .. m]);
+                }
+            }
+        }
+
+        static readonly string[] Dofs = ["U1", "U2", "U3", "R1", "R2", "R3"];
+
+        void Links()
+        {
+            Heading("LINK PROPERTIES");
+            foreach (var l in Records(s2, 9))
+            {
+                var name = Q(l.Field("Name")!.Text);
+                Line("LINKPROP", name, "TYPE", Q(I(l, 3) switch { 1 => "LINEAR", 2 => "DAMPER", 3 => "GAP", 4 => "HOOK", 5 => "PLASTIC (WEN)", 6 => "RUBBER ISOLATOR", 7 => "FRICTION ISOLATOR", 8 => "T/C FRICTION ISOLATOR", var t => "TYPE" + t }));
+                // Per degree of freedom: fixed (list 12), or active (list 17) with its stiffness on the diagonal of the
+                // coupled 6 x 6 matrix (list 13, the upper triangle column by column: U1, U1U2, U2, U1U3, ...).
+                var fixedDofs = List(l, 12); var active = List(l, 17); var k = List(l, 13);
+                int[] diagonal = [0, 2, 5, 9, 14, 20];
+                for (var i = 0; i < 6 && i < fixedDofs.Count; i++)
+                {
+                    if (fixedDofs[i].Number != 0) Line("LINKPROP", name, "DOF", Q(Dofs[i]), "FIXED", Q("Yes"));
+                    else if (i < active.Count && active[i].Number != 0) Line("LINKPROP", name, "DOF", Q(Dofs[i]));
+                }
+                for (var i = 0; i < 6 && i < active.Count; i++)
+                    if (fixedDofs[i].Number == 0 && active[i].Number != 0 && diagonal[i] < k.Count) Line("LINKPROP", name, Dofs[i] + "STIFF", N(k[diagonal[i]].Double));
+            }
+        }
+
+        void PanelZones()
+        {
+            Heading("PANEL ZONE PROPERTIES");
+            foreach (var p in Records(s2, 13))
+            {
+                var name = Q(p.Field("Name")!.Text);
+                Line("PANELZONE", name, "PZENDOFFSETSRIGID", Q(I(p, 25) != 0 ? "Yes" : "No"), "PZACTIVEDIRECTIONS", Q(I(p, 26) switch { 1 => "Major", 2 => "Minor", _ => "Both" }), "PZTYPE", Q(I(p, 3) == 1 ? "From Column" : "Other"));
+                Line("PANELZONE", name, "PZDOUBLER", N(D(p, 5)));
+            }
+        }
+
+        void PointSprings()
+        {
+            var all = Records(s2, 10);
+            if (all.Count == 0) return;
+            Heading("POINT SPRING PROPERTIES");
+            foreach (var p in all)
+            {
+                var name = Q(p.Field("Name")!.Text);
+                Line("POINTSPRING", name, "NONLINEARSPECOPTION", Q("LINKS"), "UZ", "0");
+                foreach (var link in p.Field("Links")!.Items ?? [])
+                    Line("POINTSPRING", name, "LINKPROP", Q(I(link, 0) > 0 && I(link, 0) <= links.Count ? links[(int)I(link, 0) - 1] : ""), "AXIALDIR", Q("+Z"), "ANGLE", N(D(link, 6)));
+            }
+        }
+
+        void AreaSprings()
+        {
+            var all = Records(s2, 12);
+            if (all.Count == 0) return;
+            Heading("AREA SPRING PROPERTIES");
+            foreach (var a in all)
+            {
+                var words = new List<string> { "AREASPRING", Q(a.Field("Name")!.Text) };
+                foreach (var u in new[] { "U1", "U2", "U3" })
+                    if (a.Field(u)!.Double != 0) words.AddRange([u, N(a.Field(u)!.Double)]);
+                Line([.. words]);
+            }
+        }
+
+        // ---- section 8: pier and spandrel names ----
+
+        void PierSpandrelNames()
+        {
+            Heading("PIER/SPANDREL NAMES ");
+            foreach (var p in s8.Items!.Where(v => v.Kind == Kind.List && v.Items is not null).SelectMany(v => v.Items!).Where(v => v.Class == "WallPier"))
+                Line("PIERNAME", Q(p.Field("Name")!.Text));
+            foreach (var p in s8.Items!.Where(v => v.Kind == Kind.List && v.Items is not null).SelectMany(v => v.Items!).Where(v => v.Class == "WallSpandrel"))
+                Line("SPANDRELNAME", Q(p.Field("Name")!.Text));
+        }
+
+        // ---- sections 1, 6 and 7: groups, functions, load patterns, mass source, load cases, combinations ----
+
+        /// <summary>Functions: FuncType 1 spectrum, 2 time history, 3 power spectral density, 4 steady state; the field
+        /// after it is the code (1 user, 15 Eurocode 8 2004, 18 ASCE 7-10). Values a user typed are time and value
+        /// pairs.</summary>
+        void Functions()
+        {
+            Heading("FUNCTIONS");
+            foreach (var f in Records(s6, 9))
+            {
+                var name = Q(f.Field("Name")!.Text);
+                var type = I(f, 3);
+                var code = I(f, 4);
+                var hz = I(f, 8) == 1 ? "HZ" : "CPS";
+                switch (type)
+                {
+                    case 2: Line("FUNCTION", name, "FUNCTYPE", Q("HISTORY"), "HISTTYPE", Q(code == 1 ? "USER" : "Code" + code)); break;
+                    case 3: Line("FUNCTION", name, "FUNCTYPE", Q("POWERSPECDENSITY"), "PSDTYPE", Q(code == 1 ? "USER" : "Code" + code), "FREQUNIT", Q(hz)); break;
+                    case 4: Line("FUNCTION", name, "FUNCTYPE", Q("STEADYSTATE"), "SSTYPE", Q(code == 1 ? "USER" : "Code" + code), "FREQUNIT", Q(hz)); break;
+                    case 1:
+                        var words = new List<string> { "FUNCTION", name, "FUNCTYPE", Q("SPECTRUM"), "DAMPRATIO", N(f.Field("DampRatio")!.Double) };
+                        if (code == 1) words.AddRange(["SPECTYPE", Q("USER")]);
+                        else if (code == 15)
+                        {
+                            // Eurocode 8 2004: ag, country, direction, spectrum type, ground type, vertical ratio, q.
+                            var vertical = I(f, 66) == 2;
+                            words.AddRange(["SPECTYPE", Q("EUROCODE8-2004"), "COUNTRY", Q(I(f, 65) == 1 ? "CEN Default" : "Country" + I(f, 65)),
+                                "DIRECTION", Q(vertical ? "Vertical" : "Horizontal"), "AG", N(D(f, 64)), "SPECTRUMTYPE", Q(N(I(f, 67)))]);
+                            if (vertical) words.AddRange(["ACCRATIO", N(D(f, 70))]);
+                            else words.AddRange(["GROUNDTYPE", Q(Word(["", "A", "B", "C", "D", "E"], I(f, 68)))]);
+                            words.AddRange(["Q", N(D(f, 75))]);
+                        }
+                        else if (code == 18)
+                        {
+                            // ASCE 7-10: Ss and S1 the user's (SsS1From 2), long period, site class A to F.
+                            words.AddRange(["SPECTYPE", Q("ASCE710"), "OPTION", f.Field("SsS1From")!.Number == 2 ? "USER" : "Option" + f.Field("SsS1From")!.Number,
+                                "SS", N(f.Field("Ss")!.Double), "S1", N(f.Field("S1")!.Double), "TL", N(f.Field("TL")!.Double),
+                                "SITECLASS", Word(["", "A", "B", "C", "D", "E", "F"], f.Field("SiteClass")!.Number)]);
+                        }
+                        else words.AddRange(["SPECTYPE", Q("Code" + code)]);
+                        Line([.. words]);
+                        break;
+                    default: Line("FUNCTION", name, "FUNCTYPE", Q("Type" + type)); break;
+                }
+                var points = f.Field("NPoints") is { } n ? Records(f, f.Items!.IndexOf(n) + 1) : [];
+                if (points.Count > 0)
+                    Line("FUNCTION", name, "TIMEVAL", Q(string.Join("  ", points.Select(p => N(p.Field("Time")!.Double) + "  " + N(p.Field("Value")!.Double)))));
+            }
+        }
+
+        static readonly string[] PatternTypes = ["", "Dead", "Super Dead", "Live", "Reducible Live", "Seismic", "Wind", "Snow", "Other", "", "Temperature", "Roof Live"];
+
+        /// <summary>Load patterns, not the program's own (a name starting "~"). The automatic seismic and wind loads of a
+        /// pattern (its SEISMIC and WIND lines) are not written yet.</summary>
+        void LoadPatterns()
+        {
+            Heading("LOAD PATTERNS");
+            // A pattern listed by another (an automatic load's parts, "EQX(1/2)") is the program's own, not written.
+            var all = Records(s6, 0);
+            var parts = all.SelectMany((p, i) => List(p, 19).Select(v => v.Number).Where(n => n != i + 1)).ToHashSet();
+            foreach (var p in all.Where((p, i) => !p.Field("Name")!.Text.StartsWith('~') && !parts.Contains(i + 1)))
+                Line("LOADPATTERN", Q(p.Field("Name")!.Text), "TYPE", Q(Word(PatternTypes, p.Field("Type")!.Number)), "SELFWEIGHT", N(p.Field("SelfWeight")!.Double));
+        }
+
+        void ShellUniformLoadSets()
+        {
+            Heading("SHELL UNIFORM LOAD SETS");
+            foreach (var set in Records(s6, 1))
+                foreach (var load in Records(set, 4))
+                    Line("SHELLUNIFORMLOADSET", Q(set.Field("Name")!.Text), "LOADPAT", Q(Name(patterns, load.Field("LoadPattern")!.Number)), "VALUE", N(load.Field("Value")!.Double));
+        }
+
+        /// <summary>The mass source: elements, added mass and loads (fields 2 to 4), lateral, vertical and lumped at
+        /// stories (8 to 10), default (11), move (12, not set in any file seen), then the patterns and their factors.</summary>
+        void MassSource()
+        {
+            Heading("MASS SOURCE");
+            var item = s1.Items![5];
+            var sources = item.Kind == Kind.List ? Records(s1, 5) : item.Class is not null ? [item] : [];
+            static string YesNo(long v) => Q(v != 0 ? "Yes" : "No");
+            foreach (var m in sources)
+            {
+                var name = Q(m.Field("Name")!.Text);
+                Line("MASSSOURCE", name, "INCLUDEELEMENTS", YesNo(I(m, 2)), "INCLUDEADDEDMASS", YesNo(I(m, 3)), "INCLUDELOADS", YesNo(I(m, 4)),
+                    "INCLUDEMOVE", YesNo(I(m, 12)), "INCLUDELATERALMASS", YesNo(I(m, 8)), "INCLUDEVERTICALMASS", YesNo(I(m, 9)),
+                    "LUMPATSTORIES", YesNo(I(m, 10)), "ISDEFAULT", YesNo(I(m, 11)));
+                if (I(m, 4) == 0) continue;
+                var which = List(m, 6);
+                var factors = List(m, 7);
+                for (var i = 0; i < which.Count && i < factors.Count; i++)
+                    Line("MASSSOURCELOAD", name, Q(Name(patterns, which[i].Number)), N(factors[i].Double));
+            }
+        }
+
+        /// <summary>Load cases, not the program's own. Type 1 linear static, 3 staged construction, 7 modal (Ritz when
+        /// the next field is 1), 8 response spectrum. A load is a pattern (load type 1) or an acceleration (2: UX, UY, UZ
+        /// for a modal case, U1, U2, U3 for a spectrum), with its function and scale factor.</summary>
+        void LoadCases()
+        {
+            Heading("LOAD CASES");
+            foreach (var c in Records(s6, 3).Where(c => !c.Field("Name")!.Text.StartsWith('~')))
+            {
+                var name = Q(c.Field("Name")!.Text);
+                var type = c.Field("Type")!.Number;
+                var loads = Records(c, 18);
+                var init = I(c, 8) is var ic && ic > 0 ? Q(Name(cases, ic)) : Q("PRESET");
+                switch (type)
+                {
+                    case 1:
+                        Line("LOADCASE", name, "TYPE", Q("Linear Static"), "INITCOND", init);
+                        foreach (var l in loads.Where(l => l.Field("LoadType")!.Number == 1))
+                            Line("LOADCASE", name, "LOADPAT", Q(Name(patterns, l.Field("LoadName")!.Number)), "SF", N(D(l, 18)));
+                        break;
+                    case 6:
+                        // Eigen (00-base). MAXMODES and MINMODES are written as for Ritz; EIGENSHIFTFREQ and EIGENCUTOFF are
+                        // fields 4 and 5 of SolutionControl in some order, both 0 in every file seen, so the line is not
+                        // written until a file tells them apart (see Unread).
+                        Line("LOADCASE", name, "TYPE", Q("Modal - Eigen"), "INITCOND", init);
+                        break;
+                    case 7:
+                        Line("LOADCASE", name, "TYPE", Q(I(c, 6) == 1 ? "Modal - Ritz" : "Modal - Eigen"), "INITCOND", init);
+                        foreach (var l in loads.Where(l => l.Field("LoadType")!.Number == 2))
+                            Line("LOADCASE", name, "ACCEL", Q(Word(["", "UX", "UY", "UZ"], l.Field("LoadName")!.Number)));
+                        var control = c.Items!.FirstOrDefault(v => v.Class == "SolutionControl");
+                        if (control is not null) Line("LOADCASE", name, "MAXMODES", N(control.Field("MaxModes")!.Number), "MINMODES", N(control.Field("MinModes")!.Number));
+                        break;
+                    case 8:
+                        Line("LOADCASE", name, "TYPE", Q("Response Spectrum"), "MODALCASE", Q(Name(cases, I(c, 9))));
+                        foreach (var l in loads.Where(l => l.Field("LoadType")!.Number == 2))
+                            Line("LOADCASE", name, "ACCEL", Q(Word(["", "U1", "U2", "U3"], l.Field("LoadName")!.Number)), "FUNC", Q(Name(functions, I(l, 5))), "SF", N(D(l, 18)));
+                        if (c.Items!.FirstOrDefault(v => v.Class == "HystereticDamping") is { } damping)
+                            Line("LOADCASE", name, "MODALDAMPTYPE", Q("Constant"), "CONSTDAMP", N(damping.Field("DampingRatio")!.Double));
+                        Line("LOADCASE", name, "ECCENRATIOTYPICAL", N(BitConverter.ToDouble(Bytes(c.Items![47], c.Items![48]), 4)));
+                        break;
+                    case 3:
+                        // Staged construction: its stages (STAGE lines) are not read yet.
+                        Line("LOADCASE", name, "TYPE", Q("Nonlinear Static Staged Construction"), "INITCOND", I(c, 8) == -1 ? Q("NONE") : init,
+                            "MASSSOURCE", Q(MassSourceName(Text(c.Field("MassSourceGuid"))) ?? "Previous"));
+                        break;
+                    default:
+                        Line("LOADCASE", name, "TYPE", Q("Type" + type), "INITCOND", init);
+                        break;
+                }
+            }
+        }
+
+        /// <summary>Load combinations: type 0 linear add, 1 envelope; each load a case (kind 0) or a combination (1).
+        /// The design a combination is for: per design kind a combination type (1 strength, 2 deflection); kinds seen
+        /// are 2 composite, 6 concrete, 7 wall, 8 slab. In the older record (Combo@8) the first of those numbers is not a
+        /// design kind.</summary>
+        void Combinations()
+        {
+            Heading("LOAD COMBINATIONS");
+            string[] designs = ["", "", "Composite", "", "", "", "Concrete", "Wall", "Slab"];
+            string[] combos2 = ["", "Strength", "Deflection"];
+            foreach (var c in Records(s6, 5))
+            {
+                var name = Q(c.Field("Name")!.Text);
+                var type = c.Field("Type")!.Number;
+                var notes = Text(c.Field("Notes"));
+                Line("COMBO", name, "TYPE", Q(type switch { 0 => "Linear Add", 1 => "Envelope", 2 => "Absolute Add", 3 => "SRSS", _ => "Type" + type }),
+                    notes is null ? "" : "NOTES", notes is null ? "" : Q(notes));
+                var first = c.Format == 8 ? 15 : 16;
+                for (var k = c.Format == 8 ? 1 : 0; k < 9; k++)
+                {
+                    var kind = I(c, first + k);
+                    if (kind == 0) continue;
+                    Line("COMBO", name, "DESIGN", Q(designs[k].Length > 0 ? designs[k] : "Design" + k), "COMBOTYPE", Q(Word(combos2, kind)));
+                }
+                foreach (var l in Records(c, 6))
+                {
+                    var combo = l.Field("Kind")!.Number == 1;
+                    Line("COMBO", name, combo ? "LOADCOMBO" : "LOADCASE", Q(Name(combo ? combos : cases, l.Field("Case")!.Number)), "SF", N(l.Field("ScaleFactor")!.Double));
+                }
+            }
+        }
+
+        /// <summary>The name of the mass source with this GUID, or null when none has it (the case then takes the mass of
+        /// the case before it: "Previous").</summary>
+        string? MassSourceName(string? guid)
+        {
+            if (guid is null) return null;
+            var item = s1.Items![5];
+            var sources = item.Kind == Kind.List ? Records(s1, 5) : item.Class is not null ? [item] : [];
+            return sources.FirstOrDefault(m => string.Equals(Text(m.Field("Guid")), guid, StringComparison.OrdinalIgnoreCase))?.Field("Name")!.Text;
+        }
+
+        static string Name(List<string> names, long index) => index >= 1 && index <= names.Count ? names[(int)index - 1] : "#" + index;
+
+        /// <summary>Every record in a section's lists, at any depth of list.</summary>
+        static IEnumerable<Value> AllRecords(Value v)
+        {
+            foreach (var item in v.Items ?? [])
+            {
+                if (item.Class is not null) yield return item;
+                else if (item.Kind == Kind.List) foreach (var r in AllRecords(item)) yield return r;
+            }
+        }
+
+        // ---- writing ----
+
+        void Heading(string name) => text.Append("\r\n$ ").Append(name).Append("\r\n");
+
+        void Line(params string[] words)
+        {
+            text.Append(' ');
+            foreach (var w in words) { if (w.Length == 0) continue; text.Append(' ').Append(' ').Append(w); }
+            text.Append("\r\n");
+        }
+    }
+
+    internal const string Nothing = "~NothingString~";
+
+    // ---- reading values ----
+
+    /// <summary>The records of list <paramref name="field"/> of a section or record (none when the list is empty).</summary>
+    internal static List<Value> Records(Value v, int field) => List(v, field).Where(r => r.Class is not null).ToList();
+    internal static List<Value> List(Value v, int field) => v.Items![field].Items ?? [];
+    internal static Value Record(Value v, int field) => v.Items![field];
+    internal static long I(Value v, int field) => v.Items![field].Number;
+    internal static double D(Value v, int field) => v.Items![field].Double;
+    /// <summary>A text the program wrote, or null when it wrote none ("" or its own "nothing" mark).</summary>
+    internal static string? Text(Value? v) => v is null || v.Bytes.Length == 0 || v.Text == Nothing ? null : v.Text;
+    internal static string Word(string[] words, long index) => index >= 0 && index < words.Length && words[index].Length > 0 ? words[index] : index.ToString(CultureInfo.InvariantCulture);
+    internal static string Q(string text) => E2kText.Quote(text);
+
+    /// <summary>A number as the program writes it in its text file: the shortest text that reads back as the same
+    /// double, never with a thousands separator or a decimal comma (whatever the PC's culture).</summary>
+    internal static string N(double value)
+    {
+        if (value == 0) return "0";
+        var text = value.ToString("R", CultureInfo.InvariantCulture);
+        return text;
+    }
+
+    /// <summary>The bytes of whole-number fields as the file holds them (for a run of fields whose split is not the
+    /// layout's: a byte then two whole numbers read as two whole numbers and a byte).</summary>
+    internal static byte[] Bytes(params Value[] values)
+    {
+        using var stream = new MemoryStream();
+        foreach (var v in values) RecordReader.Write(v, stream);
+        return stream.ToArray();
+    }
+}

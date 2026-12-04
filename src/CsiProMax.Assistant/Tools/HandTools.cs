@@ -208,7 +208,12 @@ public static class HandTools
                 if (r.Visible is not null || r.Bubble is not null)
                     StoryGridOptions.SetGrid(m.Grids[^1], r.Visible ?? StoryGridOptions.Visible(m.Grids[^1]), r.Bubble ?? StoryGridOptions.Bubble(m.Grids[^1]));
             }
-            if (Opt(a, "system_name") is { } sys) m.GridSystem = sys;
+            if (Opt(a, "system_name") is { } sys && sys != m.GridSystem)
+            {
+                // SAP2000's grids belong to a coordinate system (GLOBAL), which has no grid system name to keep.
+                if (m.Target == "sap2000") throw new ToolInputException("SAP2000 has no grid system name: its grid lines belong to the GLOBAL coordinate system.");
+                m.GridSystem = sys;
+            }
             if (Num(a, "bubble_size") is double size && size > 0) StoryGridOptions.Set(m.GridSystemExtra, "BUBBLESIZE", E2kText.Number(size), quoted: false);
             return Done($"{rows.Count(r => r.Dir == "X")} X and {rows.Count(r => r.Dir == "Y")} Y grid lines");
         });
