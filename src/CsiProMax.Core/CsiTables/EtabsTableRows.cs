@@ -88,8 +88,10 @@ public static class EtabsTableRows
         // An area with more than four corners takes more rows: the program repeats its unique name with the next four
         // corners and no GUID (A36-Part4's floor 117 has 42 corners over 11 rows), so the rows of a name are joined first.
         var areaAt = new Dictionary<string, string>();
+        var nullAt = new Dictionary<string, string>();
         foreach (var table in new[] { "Floor Object Connectivity", "Wall Object Connectivity", "Null Area Object Connectivity" })
         {
+            var into = table.StartsWith("Null", StringComparison.Ordinal) ? nullAt : areaAt;
             var cornersOf = new Dictionary<string, List<string>>(StringComparer.Ordinal);
             foreach (var r in T(table))
                 if (r.TryGetValue("UniqueName", out var u))
@@ -98,17 +100,53 @@ public static class EtabsTableRows
                     list.AddRange(r.Where(kv => kv.Key.StartsWith("UniquePt", StringComparison.Ordinal) && kv.Value.Length > 0).Select(kv => kv.Value));
                 }
             foreach (var (u, corners) in cornersOf)
-                if (corners.Count >= 3) areaAt.TryAdd(Set(corners), u);
+                if (corners.Count >= 3) into.TryAdd(Set(corners), u);
         }
         foreach (var a in Physical.Areas(m))
         {
             var corners = a.Corners.Select(PointOf).ToList();
             if (corners.All(c => c is not null) && areaAt.TryGetValue(Set(corners!), out var u)) names.Areas.TryAdd((a.Label, a.Story), u);
         }
+        // Openings and other null areas: the Engine's model has no kind for them, so the .e2k reader keeps their AREA
+        // lines as read, and they are found here from those lines, in the open model's Null Area connectivity table.
+        var nullAreas = NullAreas(m);
+        var points = m.Points.GroupBy(p => p.Name).ToDictionary(g => g.Key, g => g.First());
+        foreach (var a in m.AreaAssigns)
+        {
+            var story = m.StoryIndex(a.Story);
+            if (story < 0 || !nullAreas.TryGetValue(a.Label, out var area)) continue;
+            var corners = new List<string?>();
+            for (var i = 0; i < area.Points.Count; i++)
+            {
+                var below = i < area.Below.Count ? area.Below[i] : 0;
+                if (!points.TryGetValue(area.Points[i], out var p) || story - below < 0) { corners.Clear(); break; }
+                corners.Add(PointOf(Physical.At(m, p, story - below)));
+            }
+            if (corners.Count >= 3 && corners.All(c => c is not null) && nullAt.TryGetValue(Set(corners), out var u)) names.Areas.TryAdd((a.Label, a.Story), u);
+        }
         return names;
 
         static string Pair(string a, string b) => string.CompareOrdinal(a, b) <= 0 ? a + "|" + b : b + "|" + a;
         static string Set(IEnumerable<string?> c) => string.Join("|", c.OrderBy(x => x, StringComparer.Ordinal));
+    }
+
+    /// <summary>The null areas (openings among them) by label, from the AREA lines of kind AREA that the .e2k reader
+    /// keeps as read: AREA "A1" AREA 4 "345" "346" "347" "348" 0 0 0 0.</summary>
+    static Dictionary<string, (List<string> Points, List<int> Below)> NullAreas(StructuralModel m)
+    {
+        var found = new Dictionary<string, (List<string>, List<int>)>(StringComparer.Ordinal);
+        if (!m.UnparsedLines.TryGetValue(E2kSections.Areas, out var lines)) return found;
+        foreach (var line in lines)
+        {
+            var t = E2kText.Tokenize(line);
+            if (t.Count < 4 || t[0] != "AREA" || !E2kText.Unquote(t[2]).Equals("AREA", StringComparison.OrdinalIgnoreCase)) continue;
+            if (!int.TryParse(t[3], System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var count) || t.Count < 4 + 2 * count) continue;
+            var below = new List<int>();
+            foreach (var o in t.Skip(4 + count).Take(count))
+                below.Add(int.TryParse(o, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var b) ? b : 0);
+            found.TryAdd(E2kText.Unquote(t[1]), (t.Skip(4).Take(count).Select(E2kText.Unquote).ToList(), below));
+        }
+        return found;
     }
 
     /// <summary>The model's rows of ETABS 23.2's editable tables, by table key; each row by field key.</summary>
@@ -257,11 +295,18 @@ public static class EtabsTableRows
                 Add("Frame Assignments - Property Modifiers", r);
             }
         }
+        var floors = m.Areas.Where(a => a.Kind == AreaKind.Floor).Select(a => a.Label).ToHashSet(StringComparer.Ordinal);
         foreach (var a in m.AreaAssigns)
         {
             if (!names.Areas.TryGetValue((a.Label, a.Story), out var u)) continue;
+            // An opening has no section: ETABS 23.2 lists it as "None" (P0155's 51 openings, A36-Part4's 68).
+            var opening = Token(a.Extra, "OPENING") is { } o && o.Equals("Yes", StringComparison.OrdinalIgnoreCase);
             if (a.Section is { Length: > 0 } section) Add("Area Assignments - Section Properties", new() { ["UniqueName"] = u, ["SectProp"] = section });
+            else if (opening) Add("Area Assignments - Section Properties", new() { ["UniqueName"] = u, ["SectProp"] = "None" });
+            // Every floor has a diaphragm row, "None" when it has none; walls only when they have one. An opening has one
+            // too, but its diaphragm is not in the .e2k (OPENING "Yes" and nothing else), so its row is not given.
             if (a.Diaphragm is { Length: > 0 } diaphragm) Add("Area Assignments - Diaphragms", new() { ["UniqueName"] = u, ["Diaphragm"] = diaphragm });
+            else if (!opening && floors.Contains(a.Label)) Add("Area Assignments - Diaphragms", new() { ["UniqueName"] = u, ["Diaphragm"] = "None" });
             if (Token(a.Extra, "PIER") is { Length: > 0 } pier) Add("Area Assignments - Pier Labels", new() { ["UniqueName"] = u, ["PierName"] = pier });
         }
         foreach (var a in m.PointAssigns)
