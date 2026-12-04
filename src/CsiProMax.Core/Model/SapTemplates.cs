@@ -491,12 +491,13 @@ public static class SapTemplates
 
     private static void Stairs(Geo g, Form f, string type, string areas)
     {
+        // Every default and shape below is SAP2000 26.3's own (its forms and .s2k exports on Ahmed's PC, 2026-12-04).
         if (type == "Spiral Staircase")
         {
             // A helicoid: from T1 to T2 about Z, between the inner and outer radius, rising the total height; pinned
-            // along its bottom edge.
-            double t1 = f.N("t1", 0), t2 = f.N("t2", 270), ri = f.N("inner_radius", 0.5), ro = f.Len("outer_radius", 2), rise = f.N("total_height", 3.5);
-            int na = f.Count("divisions_angular", 12), nr = f.Count("divisions_radial", 2);
+            // along its first and last radial edges.
+            double t1 = f.N("t1", 45), t2 = f.N("t2", 765), ri = f.N("inner_radius", 3), ro = f.Len("outer_radius", 6), rise = f.N("total_height", 12);
+            int na = f.Count("divisions_angular", 72), nr = f.Count("divisions_radial", 4);
             if (!(t2 > t1)) throw new ArgumentException("The end angle T2 is above the start angle T1.");
             if (!(ri >= 0 && ri < ro)) throw new ArgumentException("The inner radius is 0 or more and below the outer radius.");
             if (Math.Abs(rise) < 1e-9) throw new ArgumentException("The total height is not 0.");
@@ -506,59 +507,56 @@ public static class SapTemplates
                 return g.J(rad * Math.Cos(ang), rad * Math.Sin(ang), rise * a / na);
             }
             for (var a = 0; a < na; a++) for (var r = 0; r < nr; r++) g.A([Pt(a, r), Pt(a, r + 1), Pt(a + 1, r + 1), Pt(a + 1, r)], areas);
-            for (var r = 0; r <= nr; r++) g.Pin(Pt(0, r));
+            for (var r = 0; r <= nr; r++) { g.Pin(Pt(0, r)); g.Pin(Pt(na, r)); }
             return;
         }
-        // Staircase 1: one flight a story, the flights turning back each story (the next one beside it). Staircase 2:
-        // two flights a story, along +X in the -Y lane up to a half landing at +X, then back along -X in the +Y lane. The landings at the floor
-        // levels reach Left Level Width toward -X; the half landings Right Level Width toward +X. Story Height can be
-        // negative (the stair goes down). Every flight and landing is meshed at Max Mesh Spacing or finer; the first
-        // landing's outer edge is pinned.
-        int n = f.Count("stories", 2);
-        double h = f.N("story_height", 3), left = f.N("left_width", 1.5), run = f.Len("stair_length", 3), right = f.N("right_width", 1.5),
-            gap = f.N("opening", 0.2), w1 = f.Len("width_1", 1.2), w2 = f.Len("width_2", 1.2), mesh = f.Len("max_mesh", 0.5);
+        // In plan, centred on the origin: the flights run between x = -L/2 and +L/2, the left levels reach Left Level
+        // Width beyond -L/2 and the right levels Right Level Width beyond +L/2; across Y the -Y lane (Width 1), the
+        // opening, and the +Y lane (Width 2). Staircase 1: one flight a story in the +Y lane, from +L/2 up toward -L/2,
+        // and a floor at every story level round the hole the flight and the opening leave. Staircase 2: up the +Y lane
+        // to a left landing at half height, then up the -Y lane to a right landing at the story level. Everything is
+        // meshed at Max Mesh Spacing (in plan); pinned at the first flight's foot, at the outer corners of every floor
+        // and landing, and at the top's corner (+L/2, +Y edge).
+        int n = f.Count("stories", 4);
+        double h = f.N("story_height", 3), left = f.N("left_width", 3), run = f.Len("stair_length", 6), right = f.N("right_width", 3),
+            gap = f.N("opening", 1), w1 = f.Len("width_1", 2), w2 = f.Len("width_2", 2), mesh = f.Len("max_mesh", 0.5);
         if (Math.Abs(h) < 1e-9) throw new ArgumentException("The story height is not 0.");
         if (left < 0 || right < 0 || gap < 0) throw new ArgumentException("The level widths and the opening are 0 or more.");
+        double xa = -run / 2, xb = run / 2, xl = xa - left, xr = xb + right;
         double ya0 = -gap / 2 - w1, ya1 = -gap / 2, yb0 = gap / 2, yb1 = gap / 2 + w2;
+        void Box(double x0, double y0, double x1, double y1, double z)
+        {
+            if (x1 - x0 < 1e-9 || y1 - y0 < 1e-9) return;
+            Plate(g, x0, y0, x1, y1, z, mesh, areas);
+            foreach (var x in new[] { x0, x1 }) foreach (var y in new[] { y0, y1 }) if (x == xl || x == xr) g.Pin(g.J(x, y, z));
+        }
         for (var s = 0; s < n; s++)
         {
             double z0 = s * h, z1 = (s + 1) * h;
             if (type == "Staircase 1")
             {
-                // Even stories go up along +X in the -Y lane to the landing at +X; odd ones come back along -X in the
-                // +Y lane to the landing at -X.
-                if (s == 0 && left > 1e-9) Plate(g, -left, ya0, 0, yb1, z0, mesh, areas);
-                if (s % 2 == 0)
-                {
-                    Flight(g, 0, ya0, z0, run, ya1, z1, mesh, areas);
-                    if (right > 1e-9) Plate(g, run, ya0, run + right, yb1, z1, mesh, areas);
-                }
-                else
-                {
-                    Flight(g, run, yb0, z0, 0, yb1, z1, mesh, areas);
-                    if (left > 1e-9) Plate(g, -left, ya0, 0, yb1, z1, mesh, areas);
-                }
+                Flight(g, xb, yb0, z0, xa, yb1, z1, mesh, areas);
+                Box(xl, ya0, xa, yb1, z1); Box(xb, ya0, xr, yb1, z1); Box(xa, ya0, xb, ya1, z1);
             }
             else
             {
                 double zm = (z0 + z1) / 2;
-                if (left > 1e-9 && s == 0) Plate(g, -left, ya0, 0, yb1, z0, mesh, areas);
-                Flight(g, 0, ya0, z0, run, ya1, zm, mesh, areas);
-                if (right > 1e-9) Plate(g, run, ya0, run + right, yb1, zm, mesh, areas);
-                Flight(g, run, yb0, zm, 0, yb1, z1, mesh, areas);
-                if (left > 1e-9) Plate(g, -left, ya0, 0, yb1, z1, mesh, areas);
+                Flight(g, xb, yb0, z0, xa, yb1, zm, mesh, areas);
+                Box(xl, ya0, xa, yb1, zm);
+                Flight(g, xa, ya0, zm, xb, ya1, z1, mesh, areas);
+                Box(xb, ya0, xr, yb1, z1);
             }
         }
-        var edge = left > 1e-9 ? -left : 0;
-        foreach (var y in Steps(ya0, yb1, mesh)) g.Pin(g.J(edge, y, 0));
+        foreach (var y in Steps(yb0, yb1, mesh)) g.Pin(g.J(xb, y, 0));
+        g.Pin(g.J(xb, yb1, n * h));
         g.Levels.AddRange(Enumerable.Range(0, n + 1).Select(s => s * h));
     }
 
     /// <summary>A sloped flight from (x0, y0) at z0 to (x1, y1) at z1, its slope along X, meshed.</summary>
     private static void Flight(Geo g, double x0, double y0, double z0, double x1, double y1, double z1, double mesh, string areas)
     {
-        var len = Math.Sqrt((x1 - x0) * (x1 - x0) + (z1 - z0) * (z1 - z0));
-        int nu = Math.Max(1, (int)Math.Ceiling(len / mesh - 1e-9));
+        // Meshed by its length in plan, as SAP2000 does.
+        int nu = Math.Max(1, (int)Math.Ceiling(Math.Abs(x1 - x0) / mesh - 1e-9));
         var vs = Steps(y0, y1, mesh);
         for (var i = 0; i < nu; i++) for (var j = 0; j + 1 < vs.Count; j++)
         {
@@ -586,13 +584,13 @@ public static class SapTemplates
     private static void Storage(Geo g, Form f, string type, string areas)
     {
         // A shell turned about Z through the Elevation/Diameter rows (the lowest first), each stretch between two rows
-        // meshed at Max Spacing, Surface Z or finer; pinned round the lowest ring. The rows SAP2000 fills in are not
-        // in its help, so the Engine's own rows stand in until they are read from SAP2000.
+        // meshed at Max Spacing, Surface Z or finer (measured along the surface); pinned round the lowest ring. The
+        // default rows and spacing are SAP2000 26.3's own (read from its forms and exports on Ahmed's PC, 2026-12-04).
         var rows = f.Profile.Count > 0 ? f.Profile.OrderBy(p => p.Elevation).ToList() : type switch
         {
-            "Water Tower Type 1" => [(0, 3), (20, 3), (23, 10), (29, 10), (30, 0)],
-            "Water Tower Type 2" => [(0, 8), (4, 3), (20, 3), (23, 10), (29, 10), (30, 0)],
-            _ => [(0, 0.6), (4, 8), (24, 8), (25, 0)],
+            "Water Tower Type 1" => [(0, 3), (15, 3), (16, 10), (21, 10), (23, 2)],
+            "Water Tower Type 2" => [(0, 6), (5, 3), (15, 3), (18, 15), (19, 15), (23, 2)],
+            _ => [(0, 3), (8, 10), (27, 10), (30, 8)],
         };
         if (rows.Count < 2) throw new ArgumentException("Give two Elevation/Diameter rows or more.");
         for (var r = 0; r < rows.Count; r++)
@@ -600,7 +598,7 @@ public static class SapTemplates
             if (rows[r].Size < 0) throw new ArgumentException("A diameter is 0 or more.");
             if (r > 0 && !(rows[r].Elevation > rows[r - 1].Elevation + 1e-9)) throw new ArgumentException("The elevations rise from row to row.");
         }
-        int na = f.Count("divisions_angular", 16, 3); double max = f.Len("max_spacing_z", 2);
+        int na = f.Count("divisions_angular", 16, 3); double max = f.Len("max_spacing_z", 1);
         var profile = new List<(double R, double Z)> { (rows[0].Size / 2, rows[0].Elevation) };
         for (var r = 1; r < rows.Count; r++)
         {
