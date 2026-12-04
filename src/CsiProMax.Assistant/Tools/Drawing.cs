@@ -74,7 +74,8 @@ public static class Drawing
         if (slabLines is { Count: > 0 }) model["slab_lines"] = new JsonArray(slabLines.ToArray());
         // ETABS's other objects, from the Engine's own model: link objects [name, property, [x, y, z], [x, y, z]]; curved
         // beams and floor edges [object, "line" | "area", edge, [[x, y, z], ...]] along the curve; reference points
-        // [x, y], planes [label, z]; dimension lines [x1, y1, x2, y2, drawn x1, y1, x2, y2]; developed elevations [name, [[x, y], ...]].
+        // [x, y], planes [label, z]; dimension lines [x1, y1, x2, y2, drawn x1, y1, x2, y2]; developed elevations [name, [[x, y], ...]];
+        // user meshes [object, [[x, y, z], ...], [[n1, n2, n3, n4], ...]] (point numbers from 1), for the views' Shell User Mesh.
         if (e is OfflineEtabs oe)
         {
             var mo = oe.Model;
@@ -93,7 +94,8 @@ public static class Drawing
             if (mo.DevelopedElevations is { Count: > 0 } de)
                 model["dev_elevations"] = new JsonArray(de.Select(x => (JsonNode)new JsonArray(x.Name, new JsonArray(x.Points.Select(p => (JsonNode)new JsonArray(R(p[0]), R(p[1]))).ToArray()))).ToArray());
             if (mo.UserMeshes is { Count: > 0 } um)
-                model["user_mesh"] = new JsonArray(um.Select(u => (JsonNode)new JsonArray(u.Label + "@" + u.Story, u.Points.Count, u.Quads.Count)).ToArray());
+                model["user_mesh"] = new JsonArray(um.Select(u => (JsonNode)new JsonArray(u.Label + "@" + u.Story, new JsonArray(u.Points.Select(P3).ToArray()),
+                    new JsonArray(u.Quads.Select(q => (JsonNode)new JsonArray(q.Select(v => (JsonNode)v).ToArray())).ToArray()))).ToArray());
         }
         // What the Set Display Options form shows on each object (releases, local axes, modifiers, offsets, hinges,
         // springs, diaphragms, pier and spandrel labels), and which areas are openings or ramps.

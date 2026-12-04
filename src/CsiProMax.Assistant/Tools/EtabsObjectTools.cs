@@ -25,28 +25,23 @@ public static class EtabsObjectTools
         catch (EtabsException ex) { throw new ToolInputException(ex.Message); }
     }
 
-    /// <summary>A list of numbers, or a refusal in words.</summary>
-    private static double[] Nums(JsonElement x) =>
-        x.ValueKind == JsonValueKind.Array && x.EnumerateArray().All(v => v.ValueKind == JsonValueKind.Number && double.IsFinite(v.GetDouble()))
-            ? x.EnumerateArray().Select(v => v.GetDouble()).ToArray()
-            : throw new ToolInputException("Give each point or size as a list of numbers.");
-
-    /// <summary>A list of objects, or a refusal in words.</summary>
-    private static IEnumerable<JsonElement> Objects(JsonElement x, string name) =>
-        x.ValueKind == JsonValueKind.Array && x.EnumerateArray().All(v => v.ValueKind == JsonValueKind.Object)
-            ? x.EnumerateArray().ToList()
-            : throw new ToolInputException($"'{name}' is a list of objects.");
+    // Numbers read from the call, bent input refused in words rather than thrown (a list that is not one, a value
+    // that is no number, a count that is no whole number).
+    private static double[] Nums(JsonElement x) => x.ValueKind == JsonValueKind.Array ? x.EnumerateArray().Select(Num).ToArray() : [double.NaN];
+    private static double Num(JsonElement v) => v.ValueKind == JsonValueKind.Number ? v.GetDouble() : double.NaN;
+    private static int Int(JsonElement a, string k, int d) => a.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var n) ? n : d;
+    private static bool Finite(IEnumerable<double[]> rows) => rows.All(r => r.All(double.IsFinite));
 
     private const string Links = "\"links\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"Link labels (K1, ...).\"}";
 
     public static IReadOnlyList<Tool> All { get; } =
     [
         new("etabs_objects",
-            "The model's link objects, curved beams and floor edges, user meshes, reference points and planes, dimension lines and developed elevations, as ETABS keeps them.",
+            "The model's link objects, curved beams and floor edges, user meshes, reference points and planes, dimension lines and developed elevations, as ETABS keeps them.", // ETABS itself
             """{"type":"object","properties":{}}""",
             Ask.Never, List, _ => "List the links, curves and drawing objects"),
         new("add_links",
-            "Draw > Draw Links: two-joint links, each [x1, y1, x2, y2] in plan on each story given (both ends on that story), or [x1, y1, z1, x2, y2, z2] in space (each end at a story level or between two, a joint set below the story above). ETABS has no one-joint link object: a support at one joint is a point spring.",
+            "Draw > Draw Links: two-joint links, each [x1, y1, x2, y2] in plan on each story given (both ends on that story), or [x1, y1, z1, x2, y2, z2] in space (each end at a story level or between two, a joint set below the story above). ETABS has no one-joint link object: a support at one joint is a point spring.", // ETABS itself
             """{"type":"object","required":["links"],"properties":{"links":{"type":"array","items":{"type":"array","items":{"type":"number"}},"description":"[x1, y1, x2, y2] with stories, or [x1, y1, z1, x2, y2, z2]"},"stories":{"type":"array","items":{"type":"string"}},"property":{"type":"string","description":"Link property; the first defined when left out."},"angle":{"type":"number"}}}""",
             Ask.Changes, AddLinks, a => $"Draw {a.Items("links").Count()} links"),
         new("assign_links",
@@ -58,7 +53,7 @@ public static class EtabsObjectTools
             "{\"type\":\"object\",\"required\":[\"links\",\"action\"],\"properties\":{" + Links + ",\"action\":{\"type\":\"string\",\"enum\":[\"reverse\",\"divide\",\"delete\"]},\"parts\":{\"type\":\"integer\"}}}",
             Ask.Changes, EditLinks, a => $"{a.Text("action")} {a.Texts("links").Count} links"),
         new("set_curve",
-            "Draw Beam (Line Drawing Type), Assign > Frame > Modify/Show Frame Type, Assign > Shell > Modify/Show Slab Edge Type: makes a beam ('object' label@story), a wall (Wall Object Curve Data: its plan line, top and bottom) or a floor's edge ('edge' n, from corner n to n + 1) curved, as ETABS: 'type' Straight Line, Circular Curve (one 'through' point on the arc), Multilinear Curve, Spline Curve or Bezier Curve ('through' points in order from I to J), in plan at the level.",
+            "Draw Beam (Line Drawing Type), Assign > Frame > Modify/Show Frame Type, Assign > Shell > Modify/Show Slab Edge Type: makes a beam ('object' label@story), a wall (Wall Object Curve Data: its plan line, top and bottom) or a floor's edge ('edge' n, from corner n to n + 1) curved, as ETABS: 'type' Straight Line, Circular Curve (one 'through' point on the arc), Multilinear Curve, Spline Curve or Bezier Curve ('through' points in order from I to J), in plan at the level.", // ETABS itself
             """{"type":"object","required":["object","type"],"properties":{"object":{"type":"string"},"edge":{"type":"integer"},"type":{"type":"string","enum":["Straight Line","Circular Curve","Multilinear Curve","Spline Curve","Bezier Curve"]},"through":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"tension":{"type":"number"}}}""",
             Ask.Changes, SetCurve, a => $"Make {a.Text("object")} a {a.Text("type")}"),
         new("set_reference_geometry",
@@ -70,7 +65,7 @@ public static class EtabsObjectTools
             """{"type":"object","required":["lines"],"properties":{"lines":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"offset":{"type":"number"}}}""",
             Ask.Changes, AddDimensions, a => $"Draw {a.Items("lines").Count()} dimension lines"),
         new("delete_dimension_lines",
-            "Deletes the user's dimension lines by their number in etabs_objects (from 1); ETABS's default lines of a grid system stay.",
+            "Deletes the user's dimension lines by their number in etabs_objects (from 1); ETABS's default lines of a grid system stay.", // ETABS itself
             """{"type":"object","required":["numbers"],"properties":{"numbers":{"type":"array","items":{"type":"integer"}}}}""",
             Ask.Changes, DeleteDimensions, a => $"Delete {a.Items("numbers").Count()} dimension lines"),
         new("set_developed_elevation",
@@ -82,7 +77,7 @@ public static class EtabsObjectTools
             "{\"type\":\"object\",\"required\":[\"action\",\"objects\"],\"properties\":{\"action\":{\"type\":\"string\",\"enum\":[\"merge\",\"explode\",\"remove\"]},\"objects\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"Floors as label@story.\"}}}",
             Ask.Changes, UserMeshTool, a => $"{a.Text("action")} user mesh of {a.Texts("objects").Count} floors"),
         new("add_wall_stack",
-            "Draw > Draw Wall Stacks: a wall stack of ETABS's New Wall Stack shapes ('shape': straight, L, C, T, I, box) placed at [x, y] (its local origin) turned 'angle' degrees, with 'lengths' (straight: [L]; L: [L2, L3]; C, T, I, box: [width along 2, depth along 3]) and 'thickness', on each story given, mirrored about axis 2 or 3 when asked. The walls are ordinary walls of a wall section of that thickness (made when there is none), grouped as Wallstack<n>, as ETABS keeps them.",
+            "Draw > Draw Wall Stacks: a wall stack of ETABS's New Wall Stack shapes ('shape': straight, L, C, T, I, box) placed at [x, y] (its local origin) turned 'angle' degrees, with 'lengths' (straight: [L]; L: [L2, L3]; C, T, I, box: [width along 2, depth along 3]) and 'thickness', on each story given, mirrored about axis 2 or 3 when asked. The walls are ordinary walls of a wall section of that thickness (made when there is none), grouped as Wallstack<n>, as ETABS keeps them.", // ETABS itself
             """{"type":"object","required":["shape","at","lengths","thickness","stories"],"properties":{"shape":{"type":"string","enum":["straight","L","C","T","I","box"]},"at":{"type":"array","items":{"type":"number"}},"angle":{"type":"number"},"lengths":{"type":"array","items":{"type":"number"}},"thickness":{"type":"number"},"stories":{"type":"array","items":{"type":"string"}},"mirror2":{"type":"boolean"},"mirror3":{"type":"boolean"},"section":{"type":"string"}}}""",
             Ask.Changes, AddWallStack, a => $"Draw a {a.Text("shape")} wall stack"),
         new("auto_draw_cladding",
@@ -126,6 +121,7 @@ public static class EtabsObjectTools
     {
         var link = Offline(e);
         var rows = a.Items("links").Select(Nums).ToList();
+        if (!Finite(rows)) throw new ToolInputException("Each link is [x1, y1, x2, y2] (with stories) or [x1, y1, z1, x2, y2, z2], in numbers.");
         if (rows.Count == 0) throw new ToolInputException("Give links.");
         if (rows.Any(r => r.Length is not (4 or 6))) throw new ToolInputException("Each link is [x1, y1, x2, y2] (with stories) or [x1, y1, z1, x2, y2, z2].");
         var stories = a.Texts("stories");
@@ -142,7 +138,7 @@ public static class EtabsObjectTools
                 {
                     var (pi, si) = EtabsObjects.JointAt(m, r[0], r[1], r[2]);
                     var (pj, sj) = EtabsObjects.JointAt(m, r[3], r[4], r[5]);
-                    if (pi == pj && si == sj) throw new ArgumentException("A link joins two joints: its two ends are at one place. (ETABS has no one-joint link object; a support at one joint is a point spring.)");
+                    if (pi == pj && si == sj) throw new ArgumentException("A link joins two joints: its two ends are at one place. (ETABS has no one-joint link object; a support at one joint is a point spring.)"); // ETABS itself
                     var k = EtabsObjects.Add(m, m.Point(pi)!.X, m.Point(pi)!.Y, si, m.Point(pj)!.X, m.Point(pj)!.Y, sj, property, angle);
                     // A joint below a story level keeps its own plan point.
                     k.PointI = pi; k.PointJ = pj;
@@ -220,8 +216,9 @@ public static class EtabsObjectTools
     {
         var link = Offline(e);
         var (label, story) = LabelAt(a.Need("object"));
-        var edge = a.TryGetProperty("edge", out var ed) && ed.ValueKind == JsonValueKind.Number && ed.TryGetInt32(out var en) ? en : 0;
+        var edge = Int(a, "edge", 0);
         var through = (a.TryGetProperty("through", out _) ? a.Items("through") : []).Select(Nums).ToList();
+        if (!Finite(through)) throw new ToolInputException("Each 'through' point is [x, y], in numbers.");
         if (through.Any(p => p.Length is < 2 or > 3)) throw new ToolInputException("Each 'through' point is [x, y].");
         var tension = a.TryGetProperty("tension", out var t) && t.ValueKind == JsonValueKind.Number ? E2k.E2kText.Number(t.GetDouble()) : null;
         return Core(() => link.Edit(m =>
@@ -240,19 +237,24 @@ public static class EtabsObjectTools
     {
         var link = Offline(e);
         static bool Vis(JsonElement x) => !x.TryGetProperty("visible", out var v) || v.ValueKind != JsonValueKind.False;
-        static double N(JsonElement x, string k) => x.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : throw new ToolInputException($"Each item needs '{k}'.");
+        static double N(JsonElement x, string k) => x.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number && double.IsFinite(v.GetDouble()) ? v.GetDouble() : throw new ToolInputException($"Each item needs '{k}'.");
+        // A list of objects, checked before the model is touched: bent input is refused in words.
+        static List<JsonElement> Objects(JsonElement a, string k) => a.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Array && v.EnumerateArray().All(x => x.ValueKind == JsonValueKind.Object)
+            ? v.EnumerateArray().ToList() : throw new ToolInputException($"'{k}' is a list of {{{(k == "points" ? "x, y" : "z, label")}, visible}}.");
+        var points = a.TryGetProperty("points", out _) ? Objects(a, "points") : null;
+        var planes = a.TryGetProperty("planes", out _) ? Objects(a, "planes") : null;
         return Core(() => link.Edit(m =>
         {
             var sys = m.GridSystem.Length > 0 ? m.GridSystem : "G1";
-            if (a.TryGetProperty("points", out var pts))
+            if (points is { } pts)
             {
-                var list = Objects(pts, "points").Select(x => new ReferencePoint { System = sys, X = N(x, "x"), Y = N(x, "y"), Visible = Vis(x) }).ToList();
+                var list = pts.Select(x => new ReferencePoint { System = sys, X = N(x, "x"), Y = N(x, "y"), Visible = Vis(x) }).ToList();
                 m.ReferencePoints = list.Count > 0 ? list : null;
             }
-            if (a.TryGetProperty("planes", out var pls))
+            if (planes is { } pls)
             {
                 var list = new List<ReferencePlane>();
-                foreach (var x in Objects(pls, "planes"))
+                foreach (var x in pls)
                 {
                     var label = x.TryGetProperty("label", out var l) && l.ValueKind == JsonValueKind.String && l.GetString() is { Length: > 0 } s ? s : "RP" + (list.Count + 1);
                     if (list.Exists(p => p.Label == label)) throw new ArgumentException($"Two reference planes are labelled '{label}'.");
@@ -268,7 +270,7 @@ public static class EtabsObjectTools
     {
         var link = Offline(e);
         var rows = a.Items("lines").Select(Nums).ToList();
-        if (rows.Count == 0 || rows.Any(r => r.Length != 4)) throw new ToolInputException("Each dimension line is [x1, y1, x2, y2].");
+        if (rows.Count == 0 || rows.Any(r => r.Length != 4) || !Finite(rows)) throw new ToolInputException("Each dimension line is [x1, y1, x2, y2].");
         var offset = a.TryGetProperty("offset", out var o) && o.ValueKind == JsonValueKind.Number ? o.GetDouble() : 0;
         return Core(() => link.Edit(m =>
         {
@@ -280,7 +282,7 @@ public static class EtabsObjectTools
     private static JsonNode DeleteDimensions(JsonElement a, ICsiLink e)
     {
         var link = Offline(e);
-        var numbers = a.Items("numbers").Select(x => x.ValueKind == JsonValueKind.Number && x.TryGetInt32(out var n) ? n : throw new ToolInputException("Dimension line numbers are whole numbers.")).ToHashSet();
+        var numbers = a.Items("numbers").Select(x => x.ValueKind == JsonValueKind.Number && x.TryGetInt32(out var n) ? n : 0).ToHashSet();
         return Core(() => link.Edit(m =>
         {
             var user = (m.DimensionLines ?? []).Where(d => d.DefaultSystem is null).ToList();
@@ -297,8 +299,8 @@ public static class EtabsObjectTools
         var link = Offline(e);
         var name = a.Need("name");
         var delete = a.TryGetProperty("delete", out var d) && d.ValueKind == JsonValueKind.True;
-        var pts = delete ? [] : a.Items("points").Select(Nums).ToList();
-        if (pts.Any(p => p.Length != 2)) throw new ToolInputException("Each developed elevation point is [x, y].");
+        var pts = delete ? [] : a.Items("points").Select(x => x.ValueKind == JsonValueKind.Array ? x.EnumerateArray().Select(v => v.ValueKind == JsonValueKind.Number ? v.GetDouble() : double.NaN).ToArray() : []).ToList();
+        if (pts.Any(p => p.Length != 2 || !p.All(double.IsFinite))) throw new ToolInputException("Each point of a developed elevation is [x, y].");
         return Core(() => link.Edit(m =>
         {
             if (delete)
@@ -335,9 +337,10 @@ public static class EtabsObjectTools
     private static JsonNode AddWallStack(JsonElement a, ICsiLink e)
     {
         var link = Offline(e);
-        var at = Nums(a.TryGetProperty("at", out var atv) ? atv : default);
-        if (at.Length != 2) throw new ToolInputException("'at' is [x, y].");
-        var lengths = Nums(a.TryGetProperty("lengths", out var lv) ? lv : default);
+        var at = a.Items("at").Select(EtabsObjectTools.Num).ToArray();
+        if (at.Length != 2 || !at.All(double.IsFinite)) throw new ToolInputException("'at' is [x, y].");
+        var lengths = a.Items("lengths").Select(EtabsObjectTools.Num).ToArray();
+        if (!lengths.All(double.IsFinite)) throw new ToolInputException("'lengths' are numbers.");
         var stories = a.Texts("stories");
         if (stories.Count == 0) throw new ToolInputException("Give the stories.");
         double Num(string k, double d) => a.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : d;
