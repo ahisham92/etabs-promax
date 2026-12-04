@@ -29,6 +29,11 @@ public static class ModelEdit
 
     /// <summary>The concrete ETABS's default model comes with.</summary>
     public const string DefaultConcrete = "C30/37";
+
+    /// <summary>The concrete a tool takes when none is named: ETABS's default one when the model has it, else the model's
+    /// own first concrete (a model read from SAP2000 or SAFE has only the file's materials, the audit of 2026-12-04).</summary>
+    public static string ConcreteOf(StructuralModel m) =>
+        m.Materials.Exists(x => x.Name == DefaultConcrete) ? DefaultConcrete : m.Materials.Find(x => x.IsConcrete)?.Name ?? DefaultConcrete;
     private const string DefaultRebar = "DefaultRebar_500";
 
     public static Story AddStory(this StructuralModel m, string name, double height)

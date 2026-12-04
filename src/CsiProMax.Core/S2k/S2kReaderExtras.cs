@@ -16,6 +16,7 @@ public static partial class S2kReader
         Dictionary<string, (string Label, string Story)> areaAt, List<string> stories, List<string> notes)
     {
         MassSourceOf(m, use("MASS SOURCE"));
+        RebarSizes(m, use("REBAR SIZES"), notes);
         Groups(m, use("GROUPS 1 - DEFINITIONS"), use("GROUPS 2 - ASSIGNMENTS"), joints, jointAt, frameAt, areaAt, stories);
         Cuts(m, use("SECTION CUTS 1 - GENERAL"), use("SECTION CUTS 3 - QUADRILATERAL DEFINITIONS"));
         Constraints(m, use, t, joints, jointAt, notes);
@@ -57,6 +58,16 @@ public static partial class S2kReader
             foreach (var k in new[] { "DesignType", "DesignAngle", "ElemSide" }) if (S(r, k).Length > 0) values[k] = S(r, k);
             StructureExtras.Set(m, StructureExtras.CutTable, name, values);
         }
+    }
+
+    /// <summary>SAP2000's bar sizes replace the Modeler's own, so an edit to one reaches SAP2000 again (the audit of 2026-12-04).</summary>
+    private static void RebarSizes(StructuralModel m, List<Dictionary<string, string>> rows, List<string> notes)
+    {
+        if (rows.Count == 0) return;
+        m.Passthrough.Find(x => x.Heading == "REBAR DEFINITIONS")?.Lines.Clear();
+        foreach (var r in rows.Where(r => S(r, "RebarID").Length > 0))
+            try { DefineTables.SetRebarSize(m, S(r, "RebarID"), D(r, "Area", 0), D(r, "Diameter", 0)); }
+            catch (ArgumentException ex) { notes.Add($"Bar size {S(r, "RebarID")}: {ex.Message}"); }
     }
 
     private static void MassSourceOf(StructuralModel m, List<Dictionary<string, string>> rows)
