@@ -71,9 +71,8 @@ public static class EngineRun
     private static int _analysedRevision = -1;
     private static string _analysedFile = "", _analysedProgram = "";
 
-    // The question the run is waiting on (an older version that would leave part of the model out), and its answer.
-    private static JsonObject? _ask;
-    private static bool? _answer;
+    // What the run tells the engineer once, without stopping (a model run in an older version than its own).
+    private static JsonObject? _notice;
     private static int _starts;
     /// <summary>Whether the last job's program was seen to end (its process gone), so its licence is free.</summary>
     private static bool _closed, _keptOpen;
@@ -156,7 +155,7 @@ public static class EngineRun
             if (!current)
                 try { file = model.WriteForRun(Path.Combine(folder, RunName(model) + ".e2k")); }
                 catch (EtabsException ex) { return new JsonObject { ["ok"] = false, ["error"] = ex.Message }; }
-            Lines.Clear(); _ask = null; _answer = null; _error = ""; _pack = null; _first = null; _lost = null; _probe = null; _done = false; _running = true; _closed = false; _keptOpen = false; _cancel = false; _window = null; _seenNotices = 0;
+            Lines.Clear(); _notice = null; _error = ""; _pack = null; _first = null; _lost = null; _probe = null; _done = false; _running = true; _closed = false; _keptOpen = false; _cancel = false; _window = null; _seenNotices = 0;
             _mon = new RunMonitor(program) { CaseCount = CasesOf(model), SourceFile = model.Path };
             // The model as the instability check reads it, taken here on the window's thread; checked in the background.
             AnalysisModel? check = null;
@@ -168,7 +167,7 @@ public static class EngineRun
             if (chosen is not null)
             {
                 Lines.Add($"Runs in {chosen.Label} ({installs.Count} versions of {program.Name} are installed: {string.Join(", ", installs.Select(i => i.Label))}).");
-                if (Older(chosen, model.Model.ProgramVersion) is { } said) Lines.Add(said);
+                if (Differs(chosen, model.Model.ProgramVersion) is { } said) Lines.Add(said);
                 if (install is { Length: > 0 }) RememberInstall(program, chosen.Folder);
             }
             // A design on its own still needs the analysis behind it: a model not analysed as it is now is analysed first.
@@ -293,11 +292,11 @@ public static class EngineRun
             // stamped again the new way (Ahmed 2026-11-29 14:19, "fix that mesh thing": the model opened again from its
             // .cpme gave another stamp than the same model in memory, so ETABS imported and meshed it again, 8 minutes).
             if (copyName is not null && stamp is not null) foreach (var line in AdoptOldStamps(folder, copyName, stamp, OldMeshStamp(file, _model!))) lock (Gate) Lines.Add(line);
-            // A copy saved by a newer version than the one this run starts in is not opened again: an older version cannot
-            // open it (Ahmed 2026-12-04, ETABS 22 and 23 installed). The model goes in from its text file instead.
-            var newer = copyName is null ? null : SavedByNewer(folder, copyName, CsiInstalls.Chosen(program));
-            if (newer is not null) lock (Gate) Lines.Add($"The copy an earlier run left was saved by {newer}, newer than the version this run starts in, so the model goes in from its text file and the mesh is built again.");
-            var meshed = copyName is null || stamp is null || newer is not null ? null : MeshedCopy(folder, copyName, stamp, ScratchProgram.ModelExtension(program));
+            // A copy saved by another version than the one this run starts in is not opened again: the model goes in as its
+            // text file (Ahmed 2026-12-04: export and import for upgrading and downgrading alike).
+            var other = copyName is null ? null : SavedByOther(folder, copyName, CsiInstalls.Chosen(program));
+            if (other is not null) lock (Gate) Lines.Add($"The copy an earlier run left was saved by {other}, another version than this run starts in, so the model goes in as its text file and the mesh is built again.");
+            var meshed = copyName is null || stamp is null || other is not null ? null : MeshedCopy(folder, copyName, stamp, ScratchProgram.ModelExtension(program));
             if (copyName is not null && meshed is null && WhyNotReused(folder, copyName, ScratchProgram.ModelExtension(program)) is { } notReused) lock (Gate) Lines.Add(notReused);
             // An edited model: the copy an earlier run left with its mesh is kept aside as the base the edits go into
             // (MeshedDelta, Ahmed 2026-11-28 "Build it, with a check"), before the copy's own files are cleared.
@@ -312,7 +311,7 @@ public static class EngineRun
             if (meshed is not null) Say($"Opening the copy an earlier run of this same model left in {program.Name}, with its mesh already built ({Path.GetFileName(meshed)})");
             // A model opened from the engineer's own .EDB and not changed since: the run starts from a copy of that file,
             // with the mesh ETABS saved in it (Ahmed 2026-11-28: "if the mesh is created why it is not saved").
-            if (meshed is null && copyName is not null && Older(CsiInstalls.Chosen(program), _model!.Model.ProgramVersion) is null && SourceToRunFrom(_model!.Model, program) is { } source
+            if (meshed is null && copyName is not null && Differs(CsiInstalls.Chosen(program), _model!.Model.ProgramVersion) is null && SourceToRunFrom(_model!.Model, program) is { } source
                 && SeedCopy(source, Path.Combine(folder, copyName + ScratchProgram.ModelExtension(program))) is { } seeded)
             {
                 meshed = seeded;
@@ -339,7 +338,7 @@ public static class EngineRun
                 return;
             }
             lock (Gate) { _starts++; _window = window; }
-            // The version this copy is saved by, so a later run in an older version does not open it again (SavedByNewer).
+            // The version this copy is saved by, so a later run in another version does not open it again (SavedByOther).
             if (copyName is not null) KeepVersion(folder, copyName, CsiInstalls.Chosen(program));
             // The engineer's real model may take hours; Cancel Run stops it (the scratch link's 10 minutes gave Ahmed's run up).
             if (window is ScratchProgram longRun) longRun.LongRuns(TimeSpan.FromHours(12));
@@ -353,29 +352,25 @@ public static class EngineRun
             mon.End("start", "done", $"{program.Name} opened {Path.GetFileName(mon.ModelFile)}");
             if (Cancelled()) return;
             ctx.Link = window.Link;
-            // An older version than the model's: what it did not keep is listed and the engineer is asked before it runs
-            // (Ahmed 2026-12-04: no silent loss). Nothing lost, and checked: the run goes on.
-            if (mustAnalyse && meshed is null && CsiInstalls.Chosen(program) is { } olderOne && Older(olderOne, _model!.Model.ProgramVersion) is not null)
+            // Another version than the model's, newer or older: the model went in as its text file (the Engine's export,
+            // that version's import), and the run goes on with a notice saying so and what the program said on the import
+            // (Ahmed 2026-12-04: "with giving the user a notification about that").
+            if (mustAnalyse && meshed is null && CsiInstalls.Chosen(program) is { } other2 && Differs(other2, _model!.Model.ProgramVersion) is { } differs)
             {
-                Say($"Checking what {olderOne.Label} kept of the model");
                 Notices(mon, window);
-                var (items, checkedAll) = KeptByOlder(window, file, Path.Combine(folder, "version check" + Path.GetExtension(file)));
-                if (checkedAll && items.Count == 0) lock (Gate) Lines.Add($"{olderOne.Label} kept every line of the model's text file, so nothing is lost by running in it.");
-                else
+                var messages = ImportMessages(window);
+                var said = differs + (messages.Count == 0 ? $" {other2.Label} showed no import errors." : $" {other2.Label}'s import messages are listed below.");
+                lock (Gate)
                 {
-                    var question = items.Count == 0
-                        ? $"{olderOne.Label} is older than the model ({_model!.Model.ProgramVersion}), and what it kept could not be checked line by line. Run in it anyway?"
-                        : $"{olderOne.Label} is older than the model ({_model!.Model.ProgramVersion}) and did not keep {items.Count} item{(items.Count == 1 ? "" : "s")} of it{(checkedAll ? "" : " (its import messages; the rest could not be checked line by line)")}. Run in it anyway, without them?";
-                    lock (Gate) Lines.Add(question);
-                    foreach (var item in items.Take(50)) lock (Gate) Lines.Add("  not kept: " + item);
-                    if (!AskFirst(mon, question, items, $"Run in {olderOne.Label} anyway"))
+                    Lines.Add(said);
+                    foreach (var m in messages) Lines.Add("  import message: " + m);
+                    _notice = new JsonObject
                     {
-                        lock (Gate) _cancel = true;
-                        Fail($"Not run: {olderOne.Label} would leave out what is listed above. Pick a newer version in the Run form to keep the whole model.");
-                        return;
-                    }
-                    lock (Gate) Lines.Add($"Run in {olderOne.Label} as you chose, without what is listed above.");
+                        ["title"] = $"Run in {other2.Label}", ["text"] = said, ["count"] = messages.Count,
+                        ["items"] = new JsonArray(messages.Select(i => (JsonNode)i).ToArray()),
+                    };
                 }
+                mon.Notice(said);
             }
             if (!mustAnalyse && !Locked(window.Link))
             {
@@ -1166,64 +1161,11 @@ public static class EngineRun
     /// <summary>The file beside the run copy that says which model the mesh saved in the copy was built for.</summary>
     internal static string MeshStampFile(string folder, string copyName) => Path.Combine(folder, copyName + ".cpm-mesh");
 
-    /// <summary>
-    /// What the older version did not keep of the model it opened from <paramref name="textFile"/>: the errors of its import
-    /// boxes, and, where its API exports the model as text (ETABS), every line and setting the Engine's file has and its
-    /// export does not (VersionLoss). Checked: whether the line-by-line comparison was made.
-    /// </summary>
-    private static (List<string> Items, bool Checked) KeptByOlder(IScratchWindow window, string textFile, string exportTo)
-    {
-        var items = new List<string>();
-        if (window is ScratchProgram sp)
-            foreach (var n in sp.Answered().Where(n => n.Contains("errors:", StringComparison.OrdinalIgnoreCase) || n.StartsWith("Log", StringComparison.OrdinalIgnoreCase)))
-                items.Add("import message: " + n);
-        string? theirs = null;
-        try { theirs = File.Exists(textFile) ? MeshedDelta.ExportText(window.Link, exportTo) : null; }
-        catch (Exception ex) when (ex is not OutOfMemoryException) { lock (Gate) Lines.Add("The model could not be exported back as text to check it line by line: " + ex.Message); }
-        if (theirs is null) return (items, false);
-        items.AddRange(VersionLoss.Lost(File.ReadAllText(textFile), theirs));
-        return (items, true);
-    }
-
-    /// <summary>
-    /// Puts a question to the engineer in the Run Monitor and waits for the answer (EngineRun.Answer): true to go on.
-    /// Cancel Run answers no.
-    /// </summary>
-    private static bool AskFirst(RunMonitor mon, string question, IReadOnlyList<string> items, string go)
-    {
-        lock (Gate)
-        {
-            _answer = null;
-            _ask = new JsonObject
-            {
-                ["question"] = question, ["go"] = go, ["count"] = items.Count,
-                ["items"] = new JsonArray(items.Take(500).Select(i => (JsonNode)i).ToArray()),
-            };
-            _phase = "Waiting for your answer";
-        }
-        mon.Wait(question);
-        try
-        {
-            while (true)
-            {
-                lock (Gate) if (_answer is bool said) return said;
-                if (_cancel) return false;
-                Thread.Sleep(250);
-            }
-        }
-        finally { lock (Gate) { _ask = null; _answer = null; } mon.Wait(""); }
-    }
-
-    /// <summary>The engineer's answer to the question the run put (the Run Monitor's buttons).</summary>
-    public static JsonObject Answer(bool go)
-    {
-        lock (Gate)
-        {
-            if (_ask is null) return new JsonObject { ["ok"] = false, ["error"] = "The run is not asking anything now." };
-            _answer = go;
-        }
-        return new JsonObject { ["ok"] = true };
-    }
+    /// <summary>What the program said while it imported the model's text file: the errors of its import boxes, in its own words.</summary>
+    private static List<string> ImportMessages(IScratchWindow window) =>
+        window is ScratchProgram sp
+            ? sp.Answered().Where(n => n.Contains("errors:", StringComparison.OrdinalIgnoreCase) || n.StartsWith("Log", StringComparison.OrdinalIgnoreCase)).ToList()
+            : [];
 
     /// <summary>The file beside the run copy that names the program version it was saved by (when a version was chosen).</summary>
     internal static string VersionFile(string folder, string copyName) => Path.Combine(folder, copyName + ".cpm-version");
@@ -1241,16 +1183,18 @@ public static class EngineRun
     }
 
     /// <summary>
-    /// The version that saved the run copy (its name), when it is newer than <paramref name="install"/>, the version this
-    /// run starts in: an older version cannot open it. Null when it is not newer, or either is not known.
+    /// The version that saved the run copy (its name), when it is another version than <paramref name="install"/>, the one
+    /// this run starts in: the copy is then not opened again, and the model goes in as its text file (Ahmed 2026-12-04:
+    /// the text file's export and import is the way for upgrading and downgrading alike). Null when it is the same, or
+    /// either is not known.
     /// </summary>
-    internal static string? SavedByNewer(string folder, string copyName, CsiInstall? install)
+    internal static string? SavedByOther(string folder, string copyName, CsiInstall? install)
     {
         if (install?.Number is not { } now) return null;
         try
         {
             var lines = File.Exists(VersionFile(folder, copyName)) ? File.ReadAllLines(VersionFile(folder, copyName)) : [];
-            return lines.Length > 0 && Version.TryParse(lines[0].Trim(), out var saved) && Major(saved) > Major(now) ? (lines.Length > 1 && lines[1].Trim().Length > 0 ? lines[1].Trim() : saved.ToString()) : null;
+            return lines.Length > 0 && Version.TryParse(lines[0].Trim(), out var saved) && Major(saved) != Major(now) ? (lines.Length > 1 && lines[1].Trim().Length > 0 ? lines[1].Trim() : saved.ToString()) : null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }
@@ -1258,14 +1202,15 @@ public static class EngineRun
     private static Version Major(Version v) => new(v.Major, Math.Max(v.Minor, 0));
 
     /// <summary>
-    /// What to say when the version a run starts in is older than the one the model was last saved by (its text file's
-    /// PROGRAM VERSION): the older version reads the Engine's text file and skips what it does not know, and its import
-    /// messages name each line it skipped. Null when it is not older.
+    /// What to say when the version a run starts in is another one than the model was last saved by (its PROGRAM
+    /// VERSION), newer or older: the model goes in as its text file, exported by the Engine and imported by that version
+    /// (Ahmed 2026-12-04: "it goes without saying as an export and import e2k ... with giving the user a notification").
+    /// Null when they are the same version, or either is not known.
     /// </summary>
-    internal static string? Older(CsiInstall? install, string? modelVersion)
+    internal static string? Differs(CsiInstall? install, string? modelVersion)
     {
-        if (install?.Number is not { } now || CsiInstalls.ModelVersion(modelVersion) is not { } saved || Major(now) >= Major(saved)) return null;
-        return $"The model was last saved by version {saved.ToString(3)}, and this run starts in {install.Label}: the model goes in from its text file, and before the analysis anything that version did not keep is listed and you are asked whether to run.";
+        if (install?.Number is not { } now || CsiInstalls.ModelVersion(modelVersion) is not { } saved || Major(now) == Major(saved)) return null;
+        return $"The model is from version {saved.ToString(3)} and runs in {install.Label}, so it goes in as its text file, exported by the Engine and imported by {install.Label}.";
     }
 
     /// <summary>The versions of the program installed here (empty when they cannot be listed).</summary>
@@ -1593,7 +1538,7 @@ public static class EngineRun
                 ["kept_open"] = _keptOpen,
                 ["monitor"] = _mon?.Json(),
                 ["keep_open"] = KeepOpenSetting(),
-                ["ask"] = _ask?.DeepClone(),
+                ["notice"] = _notice?.DeepClone(),
                 ["kinds"] = new JsonObject(Kinds.Select(p => KeyValuePair.Create(p.Key, (JsonNode?)new JsonArray(p.Value.Select(k => (JsonNode)new JsonObject { ["kind"] = k.Kind, ["name"] = k.Name }).ToArray())))),
             };
             if (take && _done && _pack is not null) { o["pack"] = Pack.ForWindow(_pack); _pack = null; _first = null; }

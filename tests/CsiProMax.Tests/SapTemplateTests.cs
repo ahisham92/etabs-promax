@@ -10,7 +10,7 @@ using CsiProMax.S2k;
 /// <summary>
 /// SAP2000's File > New Model templates (Ahmed 2026-12-04: every modelling command does the real work, as the program
 /// does, and the model goes into the program complete): every type of 2D/3D Trusses, 2D/3D Frames, Wall, Flat Slab,
-/// Shells, Staircases and Storage Structures builds its model, and the .s2k it writes reads back to the same joints,
+/// Shells, Staircases, Storage Structures and Underground Concrete builds its model, and the .s2k it writes reads back to the same joints,
 /// frames, shells and restraints.
 /// </summary>
 static class SapTemplateTests
@@ -207,6 +207,43 @@ static class SapTemplateTests
             Check(Has(own, "(-2,-2,5)", "(-1,1,10)") && Has(own, "(-1,1,10)", "(1,-1,10)"), "the table's own rows: a brace from half up the leg to the next corner, plan diagonals");
         });
 
+        yield return ("sap2000 templates: Underground Concrete is SAP2000 26.3's own six models, loads and soil included (its exports, 2026-12-04)", () =>
+        {
+            var link = new OfflineEtabs(ModelEdit.New("x"));
+            // Joints, shells, restrained joints, uniform and surface pressure load rows, joint forces, joint pattern
+            // values and area springs, as each type's export has them.
+            foreach (var (type, joints, shells, held, uniform, surface, forces, patterns, springs) in new[] {
+                ("Top Slab", 91, 72, 36, 144, 0, 0, 0, 0), ("Bottom Slab", 91, 72, 4, 0, 0, 108, 0, 72), ("Riser", 180, 144, 36, 144, 432, 0, 540, 0),
+                ("Top Section", 235, 216, 36, 288, 432, 0, 705, 0), ("Bottom Section", 235, 216, 4, 144, 432, 72, 705, 72), ("3-Sided Bridge", 195, 168, 26, 240, 288, 0, 585, 0) })
+            {
+                var t = Tables(S2kWriter.Write(Model(link, "sap_underground", new { type }), "a.s2k").Text);
+                int N(string table) => t.GetValueOrDefault(table)?.Count ?? 0;
+                Check(N("JOINT COORDINATES") == joints && N("CONNECTIVITY - AREA") == shells && N("JOINT RESTRAINT ASSIGNMENTS") == held, $"{type}: {joints} joints, {shells} shells, {held} restrained ({N("JOINT COORDINATES")}, {N("CONNECTIVITY - AREA")}, {N("JOINT RESTRAINT ASSIGNMENTS")})");
+                Check(N("AREA LOADS - UNIFORM") == uniform && N("AREA LOADS - SURFACE PRESSURE") == surface && N("JOINT LOADS - FORCE") == forces, $"{type}: its load rows ({N("AREA LOADS - UNIFORM")}, {N("AREA LOADS - SURFACE PRESSURE")}, {N("JOINT LOADS - FORCE")})");
+                Check(N("JOINT PATTERN ASSIGNMENTS") == patterns && N("AREA SPRING ASSIGNMENTS") == springs, $"{type}: joint patterns and springs ({N("JOINT PATTERN ASSIGNMENTS")}, {N("AREA SPRING ASSIGNMENTS")})");
+            }
+            double V(string s) => double.Parse(s, CultureInfo.InvariantCulture);
+            var top = Tables(S2kWriter.Write(Model(link, "sap_underground", new { type = "Top Section" }), "a.s2k").Text);
+            // Cover soil at 3.6576 m, the 0.6096 m below the water table at 3.048 m submerged: SAP2000's 62.97210672 kN/m².
+            Check(top["AREA LOADS - UNIFORM"].Any(r => r["LoadPat"] == "COVSOIL" && Math.Abs(V(r["UnifLoad"]) + 62.97210672) < 1e-6), "cover soil as SAP2000 has it");
+            Check(top["COMBINATION DEFINITIONS"].Any(r => r["CaseName"] == "LAT_SUBM_SOIL" && V(r["ScaleFactor"]) == 0), "COMB1 leaves the submerged soil out, as SAP2000's does");
+            var bottom = Tables(S2kWriter.Write(Model(link, "sap_underground", new { type = "Bottom Section" }), "a.s2k").Text);
+            // Joint forces round the top edge: each joint its share of the edge; a long-side joint 0.3175 m of 11.5824 m.
+            Check(bottom["JOINT LOADS - FORCE"].Count(r => r["LoadPat"] == "TRAFFIC" && Math.Abs(V(r["F3"]) + 0.79257906) < 1e-6) == 22, "traffic on the long sides' joints as SAP2000 has it");
+            Check(bottom["JOINT LOADS - FORCE"].Count(r => r["LoadPat"] == "COVSOIL" && Math.Abs(V(r["F3"]) + 14.5936763598) < 1e-6) == 22, "cover soil on the long sides' joints as SAP2000 has it");
+            Check(bottom["JOINT PATTERN ASSIGNMENTS"].Any(r => r["Pattern"] == "LatSubmSoil" && Math.Abs(V(r["Value"]) - 43.32211935) < 1e-6), "the submerged soil at the floor as SAP2000 has it");
+            Check(link.Model.LoadPatterns.Select(p => p.Name).SequenceEqual(["SELF", "WATER", "LAT_SUBM_SOIL", "TRAFFIC", "LATSOIL", "LAT_UNI", "COVSOIL"]), "SAP2000's load patterns, in its order");
+            // Without the water table: no WATER or LAT_SUBM_SOIL, the soil dry (SAP2000's export without it).
+            var dry = Tables(S2kWriter.Write(Model(link, "sap_underground", new { type = "Bottom Section", values = new { water_table = 0 } }), "a.s2k").Text);
+            Check(!dry.ContainsKey("AREA LOADS - SURFACE PRESSURE") || dry["AREA LOADS - SURFACE PRESSURE"].All(r => r["LoadPat"] == "LATSOIL"), "no water pressures without the water table");
+            Check(link.Model.LoadPatterns.Select(p => p.Name).SequenceEqual(["SELF", "TRAFFIC", "LATSOIL", "LAT_UNI", "COVSOIL"]), "no WATER or LAT_SUBM_SOIL patterns without the water table");
+            foreach (var refused in new object[] { new { type = "3-Sided Bridge", values = new { haunch = 0.2 } }, new { type = "Top Slab", values = new { holes = 1 } } })
+            {
+                try { New(link, "sap_underground", refused); throw new Exception($"{JsonSerializer.Serialize(refused)} was not refused"); }
+                catch (ToolInputException) { }
+            }
+        });
+
         yield return ("sap2000 templates: wrong numbers and unknown sections are refused", () =>
         {
             var link = new OfflineEtabs(ModelEdit.New("x"));
@@ -233,4 +270,21 @@ static class SapTemplateTests
         g.Frames.Contains(string.Join("-", new[] { a, b }.Order()));
 
     static StructuralModel Model(OfflineEtabs link, string kind, object sap) { New(link, kind, sap); return link.Model; }
+
+    /// <summary>An .s2k's tables, each row as its fields.</summary>
+    static Dictionary<string, List<Dictionary<string, string>>> Tables(string s2k)
+    {
+        var tables = new Dictionary<string, List<Dictionary<string, string>>>();
+        List<Dictionary<string, string>>? now = null; var row = "";
+        foreach (var raw in s2k.Split('\n'))
+        {
+            var line = raw.TrimEnd('\r');
+            if (line.StartsWith("TABLE:")) { tables[line[6..].Trim().Trim('"')] = now = []; row = ""; continue; }
+            if (now is null || line.Trim().Length == 0) continue;
+            row += " " + line.TrimEnd('_');
+            if (line.EndsWith('_')) continue;
+            now.Add(Row(row)); row = "";
+        }
+        return tables;
+    }
 }

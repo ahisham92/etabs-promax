@@ -1,0 +1,768 @@
+using System.Buffers.Binary;
+using System.Globalization;
+using System.Text;
+using static CsiProMax.ProgramFiles.RecordLayouts;
+
+namespace CsiProMax.ProgramFiles;
+
+/// <summary>
+/// Changes to a SAP2000 model file (.sdb) made at the record level, without SAP2000 (Ahmed 2026-12-04: the Engine
+/// changes the program's own file itself, with zero loss, and SAP2000 opens the result as if it had made the change).
+/// This is for SAP2000 what <c>EdbEdits</c> is for ETABS.
+///
+/// Every change copies what SAP2000 26.3 wrote when it made the same change, one change per save (the sap-edits series
+/// of 2026-12-04 on Ahmed's PC: add a joint, add a beam, change its section, delete it, add a floor area, move a joint,
+/// add a section, add a load pattern with a line load, analyse, unlock). A new record is a copy of a record of the same
+/// class SAP2000 wrote in the same file, with only the fields the series showed changing set; nothing is made up byte by
+/// byte. The references SAP2000 keeps are kept: list places (1-based), each joint's sorted list of connected objects,
+/// each frame's hinge assignment, each load case's own place. A change the series did not show, or a record with no copy
+/// to take, is refused with an <see cref="InvalidDataException"/> naming what is missing, never guessed.
+///
+/// What the series showed and these rules follow:
+/// <list type="bullet">
+/// <item>A joint keeps its coordinates four times (X Y Z and three copies), its plan radius and angle in degrees, the
+/// number and the sorted list (kind, place) of the objects connected to it (2 a frame, 3 an area); a joint with nothing
+/// connected has -1 in the field after the count, and SAP2000 marks it a special joint.</item>
+/// <item>A frame keeps its two joints' places, its section's place, its length twice, its local axes twice (columns are
+/// axes 1, 2, 3 as X Y Z rows, with the -0 SAP2000's cross products give), a 1 for a vertical frame and a 2 for a level
+/// one, and its number of output stations: the minimum for a column, the spacing count plus two for a beam. Each frame
+/// has a hinge assignment record in the same place of the bridge/hinge list.</item>
+/// <item>An area keeps its joints' places, its section's place, its centre, perimeter and area.</item>
+/// <item>A rectangular concrete section keeps its area, torsion constant, moments, shear areas, moduli and radii, worked
+/// out with the very operations that give SAP2000's bits on all four sections of the series (J = d t^3/3 - 0.21 t^4 +
+/// 0.0175 t^8/d^4 for t the smaller side).</item>
+/// <item>A load pattern brings a linear static case of its own name; the case keeps its own 0-based place in its
+/// hysteretic damping record. Analysis results are marked in each case (has results, run state) and each combination.</item>
+/// </list>
+/// Values are in the file's own units (kN and m in the series). The display state SAP2000 keeps per window (the list of
+/// objects drawn) is left as it is: SAP2000 redraws it, and the series shows it changing even when only a section was
+/// changed.
+/// </summary>
+public sealed class SdbEdits
+{
+    public ProgramModel Model { get; }
+    readonly ProgramModel? shapes;
+    readonly Value root;
+
+    /// <summary>The file format these rules were learnt on: SAP2000 26.3 writes "26.22".</summary>
+    public const int ProvenVersion = 2622;
+
+    /// <param name="model">The file to change, opened by <see cref="ProgramModel.Open(ProgramFile, RecordLayouts?)"/>.</param>
+    /// <param name="shapes">Another file the same SAP2000 version saved, used only for the shape of a record the model has
+    /// none of yet (a model with no line load yet); its values are never kept.</param>
+    public SdbEdits(ProgramModel model, ProgramModel? shapes = null)
+    {
+        if (!model.File.Program.Equals("SAP2000", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException($"{nameof(SdbEdits)} changes SAP2000 files, not {model.File.Program} ones.");
+        if (model.Version != ProvenVersion)
+            throw Refused($"a file of format {model.Version / 100}.{model.Version % 100:00}; the rules were learnt on SAP2000 26.3's format 26.22 only");
+        if (model.SectionCount != 1) throw Refused("a SAP2000 file with a section table");
+        if (shapes is not null && shapes.Version != model.Version)
+            throw new InvalidDataException($"The file given for record shapes is format {shapes.Version}, the model {model.Version}.");
+        Model = model;
+        this.shapes = shapes;
+        root = model.Section(1);
+    }
+
+    // Joint (S_POINTOBJECTS@3) fields by place.
+    const int JName = 0, JX = 4, JY = 5, JZ = 6, JX2 = 7, JY2 = 8, JZ2 = 9, JR = 10, JTheta = 11, JX3 = 12, JY3 = 13, JZ3 = 14, JConnected = 15, JFree = 16,
+        JRestraint = 17, JFlags = 20, JFlags2 = 21, JX4 = 29, JY4 = 30, JZ4 = 31, JNumber = 34, JTypes = 35, JObjects = 36;
+    // Frame (S_LINEOBJECTS@4) fields by place.
+    const int FName = 0, FJointI = 6, FJointJ = 7, FSection = 8, FStations = 13, FUseMaxSpacing = 14, FMaxSpacing = 15, FMinStations = 16, FLength = 18,
+        FLength2 = 19, FMeshed = 12, FAnalysed = 26, FFlags = 32, FFlags2 = 33, FAxes = 37, FAxes2 = 38, FOrientation = 51, FMesh = 53, FMesh2 = 55, FMesh3 = 56, FRef = 22, FOverwrite = 52;
+    const int Vertical = 1, Level = 2;
+    // Area (S_AREAOBJECTS@8) fields by place.
+    const int AName = 0, ANumJoints = 4, AJoints = 5, ASection = 7, ACentre = 9, APerimeter = 10, AArea = 11, AFlags = 15, AFlags2 = 16, AAnalysed = 27;
+    // A joint's connected object kinds.
+    const int FrameObject = 2, AreaObject = 3;
+    // A load case's hysteretic damping record: its "has results" byte, run state byte, the run block, its own place.
+    const int CaseHasResults = 70, CaseRunState = 71, CaseRunEnd = 80, CaseRunId = 100, CasePlace = 104, CaseRecordLength = 142;
+    const byte RunDone = 0x15, RunCleared = 0x12;
+    const int CaseType = 35, CaseType2 = 43;
+    /// <summary>The two codes a linear static case keeps for its pattern's design type (Dead 1 1, Live 3 2, Other 8 5 in
+    /// the files).</summary>
+    static readonly Dictionary<long, (long Type, long Second)> CaseCodes = new() { [1] = (1, 1), [3] = (3, 2), [8] = (8, 5) };
+    // A load pattern's own 0-based place.
+    const int PatternPlace = 19;
+    const long Gravity = 10;
+
+    List<Value> List(string name, bool create = false)
+    {
+        var list = root.Field(name) ?? throw new InvalidDataException($"The model has no {name} list.");
+        if (list.Items is null)
+        {
+            if (!create) throw new InvalidDataException($"The model's {name} list is empty.");
+            list.Items = [];
+            list.Columns = 0;
+            list.Rows = 1;
+        }
+        return list.Items;
+    }
+
+    static void Count(Value list) { list.Rows = 1; list.Columns = list.Items!.Count; }
+    void Recount(string name) => Count(root.Field(name)!);
+
+    // ---------------------------------------------------------------- state
+
+    /// <summary>True when the file holds analysis results (SAP2000 locks such a model): a load case says it has them.</summary>
+    public bool HasResults => (root.Field("LoadCases")?.Items ?? []).Any(c => CaseBytes(c)[CaseHasResults] != 0);
+
+    /// <summary>True when the model has been analysed at some time: SAP2000 then keeps mesh numbers in every joint, frame
+    /// and area, and keeps them after unlocking. The series added objects only to a model never analysed, so those
+    /// numbers for a new object are not known yet.</summary>
+    public bool AnalysedBefore =>
+        (root.Field("Points")?.Items ?? []).Any(p => p.Items?[JNumber].Number != 0)
+        || (root.Field("Frames")?.Items ?? []).Any(f => f.Items?[FAnalysed].Number != 0)
+        || (root.Field("Areas")?.Items ?? []).Any(a => a.Items?[AAnalysed].Number != 0);
+
+    void Unlocked()
+    {
+        if (HasResults) throw Refused("a model with analysis results; clear them first (ClearResults), as SAP2000 does when it unlocks a model");
+    }
+
+    /// <summary>A new object's mesh numbers are those of an object never analysed, and its two lists of ten display flags
+    /// are all 1: what SAP2000 gave the joint, frame and area added to a model analysed before (series 2, A01 to A03, and
+    /// the real pile model, B01 and B02), and what every object of the first series has.</summary>
+    static void NewObject(Value record, params int[] flagLists)
+    {
+        foreach (var at in flagLists)
+            foreach (var flag in record.Items![at].Items ?? throw NoTemplate("an object's display flags")) flag.Number = 1;
+    }
+
+    // ---------------------------------------------------------------- joints
+
+    /// <summary>Adds a joint with nothing connected, as SAP2000's PointObj.AddCartesian does (the series added joint 28 at
+    /// (15, 0, 0)): the next number name, no restraint, a special joint.</summary>
+    /// <returns>The joint's name.</returns>
+    public string AddJoint(double x, double y, double z, string? name = null)
+    {
+        Unlocked();
+        var points = List("Points");
+        name ??= NextNumber(points, JName);
+        Unique(points, JName, name, "joint");
+        if (points.Any(p => Is(p, "S_POINTOBJECTS", 3) && p.Items![JX].Double == x && p.Items[JY].Double == y && p.Items[JZ].Double == z))
+            throw Refused($"a joint at ({N(x)}, {N(y)}, {N(z)}), where there is one already");
+        var template = points.LastOrDefault(p => Is(p, "S_POINTOBJECTS", 3) && p.Items![JRestraint].Number == 0 && p.Items[JTypes].Items is not null)
+            ?? points.LastOrDefault(p => Is(p, "S_POINTOBJECTS", 3)) ?? throw NoTemplate("a joint");
+        var joint = Fresh(template);
+        var f = joint.Items!;
+        SetText(f[JName], name);
+        SetPlace(f, x, y, z);
+        f[JConnected].Number = 0;
+        f[JFree].Number = -1;
+        f[JRestraint].Number = 0;
+        f[JTypes].Items = null;
+        f[JObjects].Items = null;
+        f[JNumber].Number = 0;
+        NewObject(joint, JFlags, JFlags2);
+        points.Add(joint);
+        Recount("Points");
+        return name;
+    }
+
+    /// <summary>Moves a joint with nothing connected (the series moved joint 28 by 0.5 m in X with EditGeneral.Move): its
+    /// four copies of the coordinates and its plan radius and angle. A joint with objects connected is refused: their
+    /// lengths, axes and centres would change too, which the series did not show.</summary>
+    public void MoveJoint(string name, double dx, double dy, double dz)
+    {
+        Unlocked();
+        var joint = Find(List("Points"), JName, name, "joint", "S_POINTOBJECTS", 3);
+        var f = joint.Items!;
+        if (f[JConnected].Number != 0 || f[JTypes].Items is not null)
+            throw Refused($"moving joint {name}, which has objects connected; the series moved only a joint with none");
+        double x = f[JX].Double + dx, y = f[JY].Double + dy, z = f[JZ].Double + dz;
+        if (List("Points").Any(p => p != joint && p.Items![JX].Double == x && p.Items[JY].Double == y && p.Items[JZ].Double == z))
+            throw Refused($"joint {name} moved onto another joint");
+        SetPlace(f, x, y, z);
+    }
+
+    static void SetPlace(List<Value> f, double x, double y, double z)
+    {
+        foreach (var (i, v) in new[] { (JX, x), (JY, y), (JZ, z), (JX2, x), (JY2, y), (JZ2, z), (JX3, x), (JY3, y), (JZ3, z), (JX4, x), (JY4, y), (JZ4, z) })
+            SetDouble(f[i], v);
+        var (r, theta) = Polar(x, y);
+        SetDouble(f[JR], r);
+        SetDouble(f[JTheta], theta);
+    }
+
+    /// <summary>A joint's plan radius and its angle from X in degrees, as SAP2000 keeps them (every joint of the series
+    /// matches to the bit).</summary>
+    public static (double R, double Theta) Polar(double x, double y) => (Math.Sqrt(x * x + y * y), Math.Atan2(y, x) * 180 / Math.PI);
+
+    // ---------------------------------------------------------------- frames
+
+    /// <summary>Adds a level beam or a column between two joints that have objects connected, with a frame section by
+    /// name, as SAP2000's FrameObj.AddByPoint does (the series added frame 43 from joint 12 to 24 with BM300x500): the next
+    /// number name, the output stations, length and axes of its kind, a hinge assignment record, and both joints'
+    /// connected objects. A sloping frame is refused: its axes were not in the series.</summary>
+    /// <returns>The frame's name.</returns>
+    public string AddFrame(string jointI, string jointJ, string section, string? name = null)
+    {
+        Unlocked();
+        var points = List("Points");
+        var frames = List("Frames");
+        var i = Find(points, JName, jointI, "joint", "S_POINTOBJECTS", 3);
+        var j = Find(points, JName, jointJ, "joint", "S_POINTOBJECTS", 3);
+        if (i == j) throw Refused("a frame from a joint to itself");
+        foreach (var joint in new[] { i, j })
+            if (joint.Items![JTypes].Items is null || joint.Items[JFree].Number != 0)
+                throw Refused($"a frame to joint {joint.Items[JName].Text}, which has nothing connected yet; the series connected a frame only to joints with objects");
+        var sectionPlace = SectionPlace(section);
+        name ??= NextNumber(frames, FName);
+        Unique(frames, FName, name, "frame");
+        var (fi, fj) = (i.Items!, j.Items!);
+        double xi = fi[JX].Double, yi = fi[JY].Double, zi = fi[JZ].Double, xj = fj[JX].Double, yj = fj[JY].Double, zj = fj[JZ].Double;
+        double dx = xj - xi, dy = yj - yi, dz = zj - zi;
+        var kind = dz == 0 ? Level : dx == 0 && dy == 0 && dz > 0 ? Vertical
+            : throw Refused($"a frame from joint {jointI} to {jointJ}, which is neither level nor a column drawn upwards; only those were in the series");
+        // A frame with none of the three references after its lengths set, as a new frame has them (the real pile model's
+        // last beam has a 1 there, its new beam 0).
+        var template = frames.LastOrDefault(f => Is(f, "S_LINEOBJECTS", 4) && f.Items![FOrientation].Number == kind && f.Items[FAxes].Items?.Count == 9
+                && f.Items[FRef].Number == 0 && f.Items[FRef + 1].Number == 0 && f.Items[FRef + 2].Number == 0)
+            ?? throw NoTemplate(kind == Level ? "a level frame" : "a column");
+        var hinges = HingeList();
+        if (hinges.Count != frames.Count) throw NoTemplate("a hinge assignment for every frame");
+
+        var length = Math.Sqrt(dx * dx + dy * dy + dz * dz);
+        var frame = Fresh(template);
+        var f = frame.Items!;
+        SetText(f[FName], name);
+        f[FJointI].Number = points.IndexOf(i) + 1;
+        f[FJointJ].Number = points.IndexOf(j) + 1;
+        f[FSection].Number = sectionPlace;
+        f[FMeshed].Number = 2;
+        f[FAnalysed].Number = 0;
+        f[FMesh].Number = 0;
+        f[FMesh2].Number = 0;
+        f[FMesh3].Number = 0;
+        // A model with concrete design overwrites keeps one per frame; SAP2000 adds none for a new frame and marks it with
+        // a 1 in field 52 (the real pile model, B01), where a frame with its overwrite, or any frame of a model with none,
+        // has 2. A 2 there sends SAP2000 to an overwrite that is not there ("an indexing error in the Concrete Design
+        // Overwrites was detected and corrected", on opening the Engine's pile file, 2026-12-04).
+        if (Nested(root, "ConcreteOverwrites") is { Items: not null }) f[FOverwrite].Number = 1;
+        NewObject(frame, FFlags, FFlags2);
+        SetDouble(f[FLength], length);
+        SetDouble(f[FLength2], length);
+        var axes = kind == Level ? LevelAxes(dx / length, dy / length) : [0, 1, 0, 0, 0, 1, 1, 0, 0];
+        SetAxes(f[FAxes], axes);
+        SetAxes(f[FAxes2], axes);
+        if (f[FUseMaxSpacing].Number == 0) f[FStations].Number = f[FMinStations].Number;
+        else
+        {
+            // The series: 6 m beams 14 stations, the 8.49 m beam 19, at 0.5 m.
+            var stations = (long)Math.Ceiling(length / f[FMaxSpacing].Double) + 2;
+            if (stations < f[FMinStations].Number)
+                throw Refused($"a frame of {N(length)} whose stations by spacing ({stations}) are fewer than its minimum ({f[FMinStations].Number}); the series had none so short");
+            f[FStations].Number = stations;
+        }
+        frames.Add(frame);
+        Recount("Frames");
+        // A new frame's hinge assignment: a copy of the others' in a model never analysed (series 1), but blank (every
+        // raw block 0, the overwrites kept) in a model analysed before (series 2, A02, and the real pile model, B01).
+        var hinge = Clone(hinges[^1]);
+        if (AnalysedBefore) ZeroRaw(hinge);
+        hinges.Add(hinge);
+        Count(Hinges());
+        Connect(i, FrameObject, frames.Count);
+        Connect(j, FrameObject, frames.Count);
+        return name;
+    }
+
+    /// <summary>A level frame's axes as SAP2000 keeps them: rows X, Y, Z of axes 1 (along), 2 (up) and 3 = 1 x 2, worked
+    /// in the order that gives SAP2000's -0 (along X the series has 1, -0, 0, 0, 0, -1, 0, 1, 0).</summary>
+    public static double[] LevelAxes(double cx, double cy)
+    {
+        // Axis 3 = axis 1 x Z, then axis 2 = axis 3 x axis 1.
+        double ax = cy * 1 - 0 * 0, ay = 0 * 0 - cx * 1, az = cx * 0 - cy * 0;
+        double bx = ay * 0 - az * cy, by = az * cx - ax * 0, bz = ax * cy - ay * cx;
+        // Axis 2 is made a unit vector (the series' diagonal beam has 1 where the cross product gives 1.0000000000000002).
+        var nb = Math.Sqrt(bx * bx + by * by + bz * bz);
+        bx /= nb; by /= nb; bz /= nb;
+        return [cx, bx, ax, cy, by, ay, 0, bz, az];
+    }
+
+    static void SetAxes(Value table, double[] m)
+    {
+        if (table.Items?.Count != 9) throw NoTemplate("a frame's local axes");
+        for (var k = 0; k < 9; k++) SetDouble(table.Items[k], m[k]);
+    }
+
+    /// <summary>Gives a frame another frame section, by name: the one field the series changed (frame 43 to BM300x600).</summary>
+    public void SetFrameSection(string frame, string section)
+    {
+        Unlocked();
+        var record = Find(List("Frames"), FName, frame, "frame", "S_LINEOBJECTS", 4);
+        record.Items![FSection].Number = SectionPlace(section);
+    }
+
+    /// <summary>Deletes a frame as SAP2000 did in the series (frame 43): the frame, its hinge assignment, and its place in
+    /// both joints' connected objects. Proven only for the last frame of the list, with no load on it, in a model whose
+    /// groups list no objects by name: deleting another would renumber every later frame, which the series did not show.</summary>
+    public void DeleteFrame(string name)
+    {
+        Unlocked();
+        var points = List("Points");
+        var frames = List("Frames");
+        var frame = Find(frames, FName, name, "frame", "S_LINEOBJECTS", 4);
+        var place = frames.IndexOf(frame) + 1;
+        if (place != frames.Count) throw Refused($"deleting frame {name}, which is not the last frame; the frames after it would be renumbered");
+        if ((root.Field("FrameDistributedLoads")?.Items ?? []).Any(l => l.Field("Frame")?.Number == place))
+            throw Refused($"deleting frame {name}, which carries a line load");
+        foreach (var group in root.Field("Groups")?.Items ?? [])
+            if (group.Items?.Any(g => g.Kind == Kind.Group && g.Items?.Any(v => v.Kind == Kind.List && v.Items is { Count: > 0 }) == true) == true)
+                throw Refused($"deleting a frame in a model whose group {group.Field("Name")?.Text} lists objects");
+        var hinges = HingeList();
+        if (hinges.Count != frames.Count) throw NoTemplate("a hinge assignment for every frame");
+        var ends = new[] { frame.Items![FJointI].Number, frame.Items[FJointJ].Number };
+        foreach (var end in ends)
+            if (Item(points, (int)end, "joint").Items![JTypes].Items?.Count == 1)
+                throw Refused($"deleting frame {name}, which would leave joint {Item(points, (int)end, "joint").Items![JName].Text} with nothing connected");
+        foreach (var end in ends) Disconnect(Item(points, (int)end, "joint"), FrameObject, place);
+        frames.RemoveAt(place - 1);
+        Recount("Frames");
+        hinges.RemoveAt(hinges.Count - 1);
+        Count(Hinges());
+    }
+
+    Value Hinges()
+    {
+        // BR keeps the list after a byte 1 (a Z(...) block): look inside it as well as in the record's own fields.
+        var br = root.Field("BR") ?? throw NoTemplate("the frame hinge assignments");
+        return br.Field("FrameHinges") ?? br.Items?.Where(v => v.Kind == Kind.Present).Select(v => v.Field("FrameHinges")).FirstOrDefault(v => v is not null)
+            ?? throw NoTemplate("the frame hinge assignments");
+    }
+
+    List<Value> HingeList() => Hinges().Items ?? throw NoTemplate("the frame hinge assignments");
+
+    // ---------------------------------------------------------------- areas
+
+    /// <summary>Adds a level four-joint area over joints that have objects connected, with an area section by name, as
+    /// SAP2000's AreaObj.AddByPoint does (the series added area 2 over joints 12, 21, 24, 15 with SLAB200): the next number
+    /// name, its centre, perimeter and area, and the joints' connected objects. Only a rectangle with sides along X and Y,
+    /// its joints counter-clockwise seen from above, is proven (an area's axes follow the order of its joints).</summary>
+    /// <returns>The area's name.</returns>
+    public string AddArea(IReadOnlyList<string> joints, string section, string? name = null)
+    {
+        Unlocked();
+        var points = List("Points");
+        var areas = List("Areas");
+        if (joints.Count != 4) throw Refused($"an area of {joints.Count} joints; the series added one of four");
+        var corners = joints.Select(n => Find(points, JName, n, "joint", "S_POINTOBJECTS", 3)).ToList();
+        if (corners.Distinct().Count() != 4) throw Refused("an area with a joint twice");
+        foreach (var c in corners)
+            if (c.Items![JTypes].Items is null || c.Items[JFree].Number != 0)
+                throw Refused($"an area on joint {c.Items[JName].Text}, which has nothing connected yet; the series used only joints with objects");
+        var xyz = corners.Select(c => (X: c.Items![JX].Double, Y: c.Items[JY].Double, Z: c.Items[JZ].Double)).ToList();
+        if (xyz.Any(p => p.Z != xyz[0].Z)) throw Refused("an area that is not level");
+        var rectangle = (xyz[0].Y == xyz[1].Y && xyz[1].X == xyz[2].X && xyz[2].Y == xyz[3].Y && xyz[3].X == xyz[0].X)
+            || (xyz[0].X == xyz[1].X && xyz[1].Y == xyz[2].Y && xyz[2].X == xyz[3].X && xyz[3].Y == xyz[0].Y);
+        double signed = 0;
+        for (var k = 0; k < 4; k++) signed += xyz[k].X * xyz[(k + 1) % 4].Y - xyz[(k + 1) % 4].X * xyz[k].Y;
+        if (!rectangle || signed <= 0) throw Refused("an area that is not a rectangle along X and Y with its joints counter-clockwise from above");
+        var shellPlace = ShellSectionPlace(section);
+        name ??= NextNumber(areas, AName);
+        Unique(areas, AName, name, "area");
+        var template = areas.LastOrDefault(a => Is(a, "S_AREAOBJECTS", 8) && a.Items![ANumJoints].Number == 4 && IsLevel(a, points))
+            ?? throw NoTemplate("a level four-joint area");
+
+        double sx = Math.Abs(xyz[2].X - xyz[0].X), sy = Math.Abs(xyz[2].Y - xyz[0].Y);
+        var area = Fresh(template);
+        var f = area.Items!;
+        SetText(f[AName], name);
+        SetIntList(f[AJoints], corners.Select(c => (long)(points.IndexOf(c) + 1)).ToArray());
+        f[ASection].Number = shellPlace;
+        f[AAnalysed].Number = 0;
+        area.Field("Number2")!.Number = 0;
+        NewObject(area, AFlags, AFlags2);
+        if (f[ACentre].Items?.Count != 3) throw NoTemplate("an area's centre");
+        SetDouble(f[ACentre].Items![0], (xyz[0].X + xyz[1].X + xyz[2].X + xyz[3].X) / 4);
+        SetDouble(f[ACentre].Items![1], (xyz[0].Y + xyz[1].Y + xyz[2].Y + xyz[3].Y) / 4);
+        SetDouble(f[ACentre].Items![2], xyz[0].Z);
+        SetDouble(f[APerimeter], 2 * (sx + sy));
+        SetDouble(f[AArea], sx * sy);
+        areas.Add(area);
+        Recount("Areas");
+        foreach (var c in corners) Connect(c, AreaObject, areas.Count);
+        return name;
+    }
+
+    static bool IsLevel(Value area, List<Value> points)
+    {
+        var joints = area.Items![AJoints].Items;
+        if (joints is null) return false;
+        var z = joints.Select(j => j.Number >= 1 && j.Number <= points.Count ? points[(int)j.Number - 1].Items![JZ].Double : double.NaN).ToList();
+        return z.All(v => v == z[0]);
+    }
+
+    // ---------------------------------------------------------------- sections
+
+    /// <summary>Adds a rectangular concrete frame section like another (its material, bars, cover, modifiers and design
+    /// type), of another depth and width (the series added COL500 beside COL400). Its properties are worked out with the
+    /// operations that give SAP2000's own bits on every section of the series. SAP2000 picks a colour of its own for a new
+    /// section; the colour given is used, or the other section's when none is.</summary>
+    public void AddFrameSection(string name, string like, double depth, double width, long? color = null)
+    {
+        Unlocked();
+        var sections = List("FrameSections");
+        if (sections.Any(s => s.Field("Name")?.Text == name)) throw Refused($"a second frame section named {name}");
+        var sibling = sections.FirstOrDefault(s => s.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no frame section {like}.");
+        if (!Is(sibling, "SECTIONARRAY", 7) || sibling.Field("Shape")!.Number != 8 || sibling.Field("Concrete")?.Class is null)
+            throw Refused($"a section like {like}, which is not a rectangular concrete section");
+        if (depth <= 0 || width <= 0) throw Refused($"a section {N(depth)} x {N(width)}");
+        if (width > depth) throw Refused($"a section wider ({N(width)}) than deep ({N(depth)}); the series had none");
+
+        var section = Clone(sibling);
+        SetText(section.Field("Name")!, name);
+        foreach (var (field, value) in RectangleProperties(depth, width)) SetDouble(section.Field(field)!, value);
+        var time = section.Field("TimeDependent") ?? throw NoTemplate("a section's time-dependent record");
+        if (time.Items is not { Count: > 1 } || time.Items[1].Kind != Kind.Double) throw NoTemplate("a section's notional size");
+        SetDouble(time.Items[1], 2 * (depth * width) / (2 * (width + depth)));
+        if (color is { } c) section.Field("Color")!.Number = c;
+        sections.Add(section);
+        Recount("FrameSections");
+    }
+
+    /// <summary>A rectangle's properties as SAP2000 keeps them, depth d (along 2) and width b (along 3).</summary>
+    public static IReadOnlyList<(string Field, double Value)> RectangleProperties(double d, double b)
+    {
+        var area = d * b;
+        double s = Math.Max(d, b), t = Math.Min(d, b);
+        var j = s * Math.Pow(t, 3) / 3 - 0.21 * Math.Pow(t, 4) + 0.0175 * Math.Pow(t, 8) / Math.Pow(s, 4);
+        var i33 = b * Math.Pow(d, 3) / 12;
+        var i22 = d * Math.Pow(b, 3) / 12;
+        return
+        [
+            ("T3", d), ("T2", b), ("Area", area), ("J", j), ("I33", i33), ("I22", i22), ("As2", 5 * d * b / 6), ("As3", 5 * d * b / 6),
+            ("Z33", b * d * d / 4), ("Z22", d * b * b / 4), ("R33", Math.Sqrt(i33 / area)), ("R22", Math.Sqrt(i22 / area)),
+            ("S33Top", i33 / (d / 2)), ("S33Bot", i33 / (d / 2)), ("S22Left", i22 / (b / 2)), ("S22Right", i22 / (b / 2)),
+        ];
+    }
+
+    int SectionPlace(string section)
+    {
+        var sections = List("FrameSections");
+        var at = sections.FindIndex(s => s.Field("Name")?.Text == section);
+        return at >= 0 ? at + 1 : throw new InvalidDataException($"The model has no frame section {section}.");
+    }
+
+    int ShellSectionPlace(string section)
+    {
+        var sections = List("ShellSections");
+        var at = sections.FindIndex(s => s.Field("Name")?.Text == section);
+        return at >= 0 ? at + 1 : throw new InvalidDataException($"The model has no area section {section}.");
+    }
+
+    // ---------------------------------------------------------------- loads
+
+    /// <summary>Adds a load pattern of the same kind as another (its design type and self weight), with the linear static
+    /// case of the same name SAP2000 adds with it (the series added LL2 like LIVE). SAP2000 puts a new pattern second, right
+    /// after the first (LL2 after DEAD; then AAA and ZZZ each second in series 2), and every pattern after it moves down
+    /// one: so each pattern's own place, each case load's and line load's pattern and each mass source's patterns are
+    /// renumbered. The new case goes after the last case.</summary>
+    /// <param name="designType">Another design type for the new pattern: Live (3) or Other (8), from a pattern of one of
+    /// those (series 2 added ZZZ as Other; it differs from a Live pattern only in its type, and its case in two codes).</param>
+    public void AddLoadPattern(string name, string like, long? designType = null)
+    {
+        Unlocked();
+        var patterns = List("LoadPatterns");
+        var cases = List("LoadCases");
+        if (patterns.Any(p => p.Field("Name")?.Text == name)) throw Refused($"a second load pattern named {name}");
+        if (cases.Any(c => c.Field("Name")?.Text == name)) throw Refused($"a load pattern named {name}, which a load case is named already");
+        var template = patterns.FirstOrDefault(p => p.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no load pattern {like}.");
+        if (!Is(template, "LOADPATTERNARRAY", 3)) throw Refused($"a load pattern like {like}, a {template.Class} of format {template.Format}");
+        var templatePlace = patterns.IndexOf(template) + 1;
+        var type = designType ?? template.Field("DesignType")!.Number;
+        if (type != template.Field("DesignType")!.Number && !(type is 3 or 8 && template.Field("DesignType")!.Number is 3 or 8))
+            throw Refused($"a load pattern of design type {type} made from {like}; only Live (3) and Other (8) from one another were in the series");
+        var caseTemplate = cases.FirstOrDefault(c => Is(c, "ANALYSISCASEARRAY", 9) && c.Field("Name")?.Text == like && c.Field("NumLoads")?.Number == 1
+                && c.Field("Loads")?.Items is [{ } load] && load.Field("LoadPattern")?.Number == templatePlace && load.Field("LoadType")?.Number == 1)
+            ?? throw NoTemplate($"the linear static case of load pattern {like}");
+
+        // Patterns are referred to by place: every reference past the first moves down one.
+        void Renumber(Value v)
+        {
+            if (v.Items is null) return;
+            foreach (var item in v.Items)
+            {
+                if (item.Name == "LoadPattern" && item.Items is null && item.Kind is Kind.Int32 && item.Number >= 2) item.Number++;
+                Renumber(item);
+            }
+        }
+        foreach (var list in new[] { "LoadCases", "FrameDistributedLoads", "AreaUniformLoads" }) Renumber(root.Field(list)!);
+        foreach (var source in root.Field("MassSources")?.Items ?? [])
+            foreach (var p in source.Field("LoadPatterns")?.Items ?? [])
+                if (p.Number >= 2) p.Number++;
+        var pattern = Fresh(template);
+        SetText(pattern.Field("Name")!, name);
+        pattern.Field("DesignType")!.Number = type;
+        patterns.Insert(1, pattern);
+        for (var k = 0; k < patterns.Count; k++) patterns[k].Items![PatternPlace].Number = k;
+        Recount("LoadPatterns");
+        var place = 2;
+
+        var loadCase = Fresh(caseTemplate);
+        SetText(loadCase.Field("Name")!, name);
+        SetText(loadCase.Field("Name2")!, name);
+        loadCase.Field("Loads")!.Items![0].Field("LoadPattern")!.Number = place;
+        var bytes = CaseBytes(loadCase);
+        if (BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(CasePlace)) != cases.IndexOf(caseTemplate))
+            throw NoTemplate($"load case {like}'s own place in its record");
+        // A new case has no run block (the bytes an analysis set in the series: 70 to 79 and 100 to 103; LL2, and
+        // NLSTAT added after an analysis) and its own place.
+        Array.Clear(bytes, CaseHasResults, CaseRunEnd - CaseHasResults);
+        Array.Clear(bytes, CaseRunId, 4);
+        var codes = CaseCodes.TryGetValue(type, out var known) ? known : throw NoTemplate($"the case codes of design type {type}");
+        if (BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(CaseType)) != CaseCodes[template.Field("DesignType")!.Number].Type)
+            throw NoTemplate($"load case {like}'s design type in its record");
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CaseType), (int)codes.Type);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CaseType2), (int)codes.Second);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CasePlace), cases.Count);
+        cases.Add(loadCase);
+        Recount("LoadCases");
+    }
+
+    /// <summary>Adds a line load on a frame in a load pattern, from relative distance a to b, in global X (4), Y (5) or
+    /// gravity (10), after the last line load (the series: 5 kN/m gravity on frame 31 in LL2, the whole length). The record
+    /// is copied from a line load in one of those directions in the model, or in the shapes file when the model has none:
+    /// SAP2000 writes the same fields around the direction for all three (the series' gravity load and the real pile
+    /// model's X loads).</summary>
+    public void AddFrameLoad(string frame, string pattern, double valueA, double? valueB = null, double relA = 0, double relB = 1, long direction = Gravity)
+    {
+        if (direction is not (4 or 5 or Gravity)) throw Refused($"a line load in direction {direction}; only global X (4), Y (5) and gravity (10) were in the files");
+        Unlocked();
+        var frames = List("Frames");
+        var patterns = List("LoadPatterns");
+        var f = Find(frames, FName, frame, "frame", "S_LINEOBJECTS", 4);
+        var p = patterns.FindIndex(x => x.Field("Name")?.Text == pattern);
+        if (p < 0) throw new InvalidDataException($"The model has no load pattern {pattern}.");
+        if (relA < 0 || relB > 1 || relA >= relB) throw Refused($"a line load from {N(relA)} to {N(relB)} of the length");
+        var loads = List("FrameDistributedLoads", create: true);
+        if (loads.Any(l => l.Field("Frame")?.Number == frames.IndexOf(f) + 1 && l.Field("LoadPattern")?.Number == p + 1))
+            throw Refused($"a second line load on frame {frame} in {pattern}; SAP2000 replaces or adds to one, which the series did not show");
+        static bool Fits(Value l) => Is(l, "TYFDLoad", 1) && l.Field("Direction")?.Number is 4 or 5 or Gravity;
+        var template = loads.LastOrDefault(Fits) ?? (shapes?.Section(1).Field("FrameDistributedLoads")?.Items ?? []).LastOrDefault(Fits)
+            ?? throw NoTemplate("a line load (give a file that has one)");
+        var load = Fresh(template);
+        load.Field("Frame")!.Number = frames.IndexOf(f) + 1;
+        load.Field("LoadPattern")!.Number = p + 1;
+        load.Field("Direction")!.Number = direction;
+        SetDouble(load.Field("RelDistA")!, relA);
+        SetDouble(load.Field("RelDistB")!, relB);
+        SetDouble(load.Field("ValueA")!, valueA);
+        SetDouble(load.Field("ValueB")!, valueB ?? valueA);
+        loads.Add(load);
+        Recount("FrameDistributedLoads");
+    }
+
+    // ---------------------------------------------------------------- results
+
+    /// <summary>Clears the analysis results the way SAP2000 26.3 does when it unlocks a model (09 to 10 of the series):
+    /// each case's "has results" byte 1 to 0 and its run state 0x15 to 0x12, and each combination's run marks (the two
+    /// after each case's place, and the one after the case list) to 0. The mesh numbers in joints, frames and areas stay,
+    /// as SAP2000 keeps them. A file with no results is left as it is. The solver's files beside the model are removed by
+    /// <see cref="DeleteResultFiles"/>.</summary>
+    /// <returns>What was changed.</returns>
+    public IReadOnlyList<string> ClearResults()
+    {
+        if (!HasResults) return [];
+        var cases = List("LoadCases");
+        foreach (var c in cases)
+        {
+            var bytes = CaseBytes(c);
+            if (bytes[CaseHasResults] is not (0 or 1)) throw Refused($"load case {c.Field("Name")?.Text}, whose results mark is {bytes[CaseHasResults]}");
+            if (bytes[CaseHasResults] == 1 && bytes[CaseRunState] != RunDone)
+                throw Refused($"load case {c.Field("Name")?.Text}, whose run state is 0x{bytes[CaseRunState]:X2}; only 0x15 (run) was in the series");
+        }
+        var done = 0;
+        foreach (var c in cases)
+        {
+            var bytes = CaseBytes(c);
+            if (bytes[CaseHasResults] == 0) continue;
+            bytes[CaseHasResults] = 0;
+            bytes[CaseRunState] = RunCleared;
+            done++;
+        }
+        var combos = root.Field("Combinations")?.Items ?? [];
+        foreach (var combo in combos)
+        {
+            if (!Is(combo, "COMBOARRAY", 4)) throw Refused($"combination {combo.Field("Name")?.Text}, a {combo.Class} of format {combo.Format}");
+            foreach (var entry in combo.Field("Cases")?.Items ?? [])
+            {
+                if (!Is(entry, "CLARRAY", 1)) throw Refused($"a case of combination {combo.Field("Name")?.Text}, a {entry.Class}");
+                entry.Items![3].Number = 0;
+                entry.Items[4].Number = 0;
+            }
+            combo.Items![7].Number = 0;
+        }
+        return [$"{done} load cases marked not run", $"{combos.Count} combinations marked not run"];
+    }
+
+    /// <summary>The solver's files beside a model that SAP2000 deletes when it unlocks it (the series: .K_0, .K_I, .K_J,
+    /// .K_M, .msh, .Y, .Y$$, .Y00 to .Y05, .Y_, .Y_1; the .LOG and .OUT stay).</summary>
+    public static IReadOnlyList<string> ResultFiles(string modelPath)
+    {
+        var folder = Path.GetDirectoryName(Path.GetFullPath(modelPath))!;
+        var stem = Path.GetFileNameWithoutExtension(modelPath);
+        if (!Directory.Exists(folder)) return [];
+        return Directory.EnumerateFiles(folder, stem + ".*")
+            .Where(p => Path.GetFileNameWithoutExtension(p).Equals(stem, StringComparison.OrdinalIgnoreCase))
+            .Where(p =>
+            {
+                var ext = Path.GetExtension(p).TrimStart('.').ToUpperInvariant();
+                return ext == "MSH" || ext.StartsWith("K_", StringComparison.Ordinal) || ext == "Y" || ext.StartsWith("Y$", StringComparison.Ordinal)
+                    || ext.StartsWith("Y_", StringComparison.Ordinal) || (ext.Length == 3 && ext[0] == 'Y' && char.IsDigit(ext[1]) && char.IsDigit(ext[2]));
+            })
+            .OrderBy(p => p, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    /// <summary>Deletes <see cref="ResultFiles"/> and returns them.</summary>
+    public static IReadOnlyList<string> DeleteResultFiles(string modelPath)
+    {
+        var files = ResultFiles(modelPath);
+        foreach (var f in files) File.Delete(f);
+        return files;
+    }
+
+    static byte[] CaseBytes(Value loadCase)
+    {
+        var record = loadCase.Field("HystereticDamping");
+        if (record is not { Class: "HYSTERETICDAMPINGARRAY", Format: 1 } || record.Items is not [{ Kind: Kind.Raw } raw] || raw.Bytes.Length != CaseRecordLength)
+            throw NoTemplate($"load case {loadCase.Field("Name")?.Text}'s run record");
+        return raw.Bytes;
+    }
+
+    // ---------------------------------------------------------------- shared
+
+    /// <summary>A joint's list of connected objects: kinds (2 a frame, 3 an area) and 1-based places, sorted by kind and
+    /// then place (the series put frame 43 before area 1 at joint 12).</summary>
+    static void Connect(Value joint, int type, int number)
+    {
+        var f = joint.Items!;
+        var (types, numbers) = (f[JTypes], f[JObjects]);
+        if (types.Items is null || numbers.Items is null || types.Items.Count != numbers.Items.Count) throw NoTemplate($"joint {f[JName].Text}'s connected objects");
+        var at = 0;
+        while (at < types.Items.Count && (types.Items[at].Number < type || (types.Items[at].Number == type && numbers.Items[at].Number < number))) at++;
+        types.Items.Insert(at, Int(types.Items[0], type));
+        numbers.Items.Insert(at, Int(numbers.Items[0], number));
+        Count(types);
+        Count(numbers);
+        f[JConnected].Number = types.Items.Count;
+    }
+
+    static void Disconnect(Value joint, int type, int number)
+    {
+        var f = joint.Items!;
+        var (types, numbers) = (f[JTypes], f[JObjects]);
+        var at = -1;
+        for (var k = 0; k < (types.Items?.Count ?? 0); k++)
+            if (types.Items![k].Number == type && numbers.Items![k].Number == number) { at = k; break; }
+        if (at < 0) throw new InvalidDataException($"Joint {f[JName].Text} does not list object {type} {number}.");
+        types.Items!.RemoveAt(at);
+        numbers.Items!.RemoveAt(at);
+        Count(types);
+        Count(numbers);
+        f[JConnected].Number = types.Items.Count;
+    }
+
+    static Value Find(List<Value> list, int field, string name, string what, string cls, int format)
+    {
+        var found = list.FirstOrDefault(v => v.Items?[field].Text == name) ?? throw new InvalidDataException($"The model has no {what} {name}.");
+        if (!Is(found, cls, format)) throw Refused($"{what} {name}, a {found.Class} of format {found.Format} (proven on {cls} format {format})");
+        return found;
+    }
+
+    static Value Item(List<Value> list, int number, string what) =>
+        number >= 1 && number <= list.Count ? list[number - 1] : throw new InvalidDataException($"A reference to {what} {number} is outside the list of {list.Count}.");
+
+    static void Unique(List<Value> list, int field, string name, string what)
+    {
+        if (string.IsNullOrWhiteSpace(name)) throw Refused($"a {what} with no name");
+        if (list.Any(v => v.Items?[field].Text == name)) throw Refused($"a second {what} named {name}");
+    }
+
+    /// <summary>The next free number name: SAP2000 gives a new object the lowest whole number no object of its kind has
+    /// (28 after 1 to 27; 139 for a new frame in the real pile model, whose frames run to 2878 with 139 free).</summary>
+    static string NextNumber(List<Value> list, int field)
+    {
+        var used = new HashSet<long>();
+        foreach (var v in list)
+            if (long.TryParse(v.Items?[field].Text, NumberStyles.None, CultureInfo.InvariantCulture, out var n)) used.Add(n);
+        long next = 1;
+        while (used.Contains(next)) next++;
+        return next.ToString(CultureInfo.InvariantCulture);
+    }
+
+    static bool Is(Value v, string cls, int format) => v.Class == cls && v.Format == format && v.Items is not null;
+
+    /// <summary>A deep copy of a value: a new record never shares a value with the one it was copied from.</summary>
+    static Value Clone(Value v) => new()
+    {
+        Kind = v.Kind, Name = v.Name, Number = v.Number, Bytes = (byte[])v.Bytes.Clone(), Class = v.Class, Format = v.Format,
+        Items = v.Items?.Select(Clone).ToList(), Rows = v.Rows, Columns = v.Columns, Depth = v.Depth,
+    };
+
+    /// <summary>A copy of a record SAP2000 wrote, with a new GUID in every field named Guid in it (SAP2000 gave the new
+    /// joint, frame, area, pattern, case and load new GUIDs, and the new area's hinge too).</summary>
+    static Value Fresh(Value template)
+    {
+        var copy = Clone(template);
+        NewGuids(copy);
+        return copy;
+    }
+
+    static void NewGuids(Value v)
+    {
+        if (v.Items is null) return;
+        foreach (var item in v.Items)
+        {
+            if (item.Kind == Kind.Text && item.Name == "Guid" && Guid.TryParse(item.Text, out _)) SetText(item, Guid.NewGuid().ToString("D"));
+            else NewGuids(item);
+        }
+    }
+
+    /// <summary>The first value of this name under a value's own fields, groups and blocks (not inside lists or records).</summary>
+    static Value? Nested(Value v, string name)
+    {
+        foreach (var item in v.Items ?? [])
+        {
+            if (item.Name == name) return item;
+            if (item.Kind is Kind.Group or Kind.Present && Nested(item, name) is { } inner) return inner;
+        }
+        return null;
+    }
+
+    static void ZeroRaw(Value v)
+    {
+        if (v.Kind == Kind.Raw) Array.Clear(v.Bytes);
+        foreach (var item in v.Items ?? []) ZeroRaw(item);
+    }
+
+    static Value Int(Value like, long n) => new() { Kind = like.Kind, Name = like.Name, Number = n };
+
+    static void SetIntList(Value list, long[] values)
+    {
+        if (list.Items is not { Count: > 0 } items) throw NoTemplate("a list of numbers");
+        var like = items[0];
+        list.Items = values.Select(n => Int(like, n)).ToList();
+        Count(list);
+    }
+
+    static void SetDouble(Value v, double d)
+    {
+        if (v.Kind != Kind.Double) throw new InvalidDataException($"Field {v.Name} is a {v.Kind}, not a double.");
+        var bytes = new byte[8];
+        BinaryPrimitives.WriteDoubleLittleEndian(bytes, d);
+        v.Bytes = bytes;
+    }
+
+    static void SetText(Value v, string text)
+    {
+        if (v.Kind != Kind.Text) throw new InvalidDataException($"Field {v.Name} is a {v.Kind}, not a text.");
+        v.Bytes = Encoding.UTF8.GetBytes(text);
+    }
+
+    static string N(double d) => d.ToString("R", CultureInfo.InvariantCulture);
+
+    static InvalidDataException Refused(string what) => new($"Not changed without SAP2000: {what}.");
+    static InvalidDataException NoTemplate(string what) => new($"Not changed without SAP2000: the model has nothing to copy for {what}.");
+}

@@ -728,11 +728,11 @@ function engineSelected() {
 }
 function engineVersions(st, name) {
   // Ahmed 2026-12-04: with more than one version of the program installed (ETABS 22 and 23), Run asks which one to run
-  // in; the last one picked is ticked. A version older than the one the model was saved by is said beside it.
+  // in; the last one picked is ticked. Another version than the one the model was saved by is said beside it.
   const list = ((st.installs || {})[program]) || [], at = (st.install || {})[program], mv = String(st.model_version || "").split(".").map(Number);
   if (list.length < 2) return "";
-  const older = v => { const n = String(v || "").split(".").map(Number); return mv[0] > 0 && n[0] > 0 && (n[0] < mv[0] || (n[0] === mv[0] && (n[1] || 0) < (mv[1] || 0))); };
-  return `<fieldset><legend>${esc(name)} version</legend>` + list.map(i => `<label class="kv" style="display:block"><input type="radio" name="rV" value="${esc(i.folder)}" ${i.folder === at ? "checked" : ""}> ${esc(i.label)}${older(i.version) ? ` <span class="kv" style="opacity:.75">(older than the model's ${esc(st.model_version)}: before it runs, anything of the model it does not keep is listed and you are asked)</span>` : ""}</label>`).join("") + `</fieldset>`;
+  const other = v => { const n = String(v || "").split(".").map(Number); return mv[0] > 0 && n[0] > 0 && (n[0] !== mv[0] || (n[1] || 0) !== (mv[1] || 0)); };
+  return `<fieldset><legend>${esc(name)} version</legend>` + list.map(i => `<label class="kv" style="display:block"><input type="radio" name="rV" value="${esc(i.folder)}" ${i.folder === at ? "checked" : ""}> ${esc(i.label)}${other(i.version) ? ` <span class="kv" style="opacity:.75">(the model is from ${esc(st.model_version)}: it goes in as its .e2k, and you are told)</span>` : ""}</label>`).join("") + `</fieldset>`;
 }
 async function engineRun(mode) {
   // Analyze > Run Analysis (F5), Run Analysis and Design, Design > Start Design/Check: one form, as the programs ask
@@ -780,16 +780,17 @@ async function engineRun(mode) {
   const ba = d.querySelector("#rAll"), bn = d.querySelector("#rNone"); if (ba) ba.onclick = () => all(true); if (bn) bn.onclick = () => all(false);
   sync();
 }
-// A question the run puts and waits on (Ahmed 2026-12-04, no silent loss: an older version of the program than the
-// model's lists what it did not keep, and the run goes on only if the engineer says so).
-let engineAsking_ = null;
-function engineAskShow(st) {
-  const a = st && st.ask;
-  if (!a) { if (engineAsking_ && engineAsking_.isConnected) engineAsking_.remove(); engineAsking_ = null; return; }
-  if (engineAsking_ && engineAsking_.isConnected) return;
-  const items = a.items || [];
-  engineAsking_ = dialog("Before the run", `<p style="max-width:560px">${esc(a.question)}</p>` + (items.length ? `<div class="pgwrap" style="max-height:320px;overflow:auto;font-size:12px"><ol style="margin:0;padding-left:22px">${items.map(i => `<li>${esc(i)}</li>`).join("")}</ol></div>${a.count > items.length ? `<p class="kv">and ${a.count - items.length} more, listed in the Run messages.</p>` : ""}` : ""),
-    [[a.go || "Run anyway", () => { enginePost({answer: "go"}).catch(() => {}); }], ["Do not run", () => { enginePost({answer: "stop"}).catch(() => {}); }]], {width: 620});
+// A notice the run gives once without stopping (Ahmed 2026-12-04: a model run in another version than its own, newer or
+// older, goes in as its text file, "with giving the user a notification about that", with the program's import messages).
+let engineNoticed_ = "";
+function engineNoticeShow(st) {
+  const n = st && st.notice;
+  if (!n || engineNoticed_ === n.text) return;
+  engineNoticed_ = n.text;
+  const items = n.items || [];
+  hmSay(n.text);
+  dialog(n.title || "Run", `<p style="max-width:560px">${esc(n.text)}</p>` + (items.length ? `<div class="pgwrap" style="max-height:320px;overflow:auto;font-size:12px"><ol style="margin:0;padding-left:22px">${items.map(i => `<li>${esc(i)}</li>`).join("")}</ol></div>${n.count > items.length ? `<p class="kv">and ${n.count - items.length} more, listed in the Run messages.</p>` : ""}` : ""),
+    [["OK"]], {width: 620, float: true});
 }
 async function engineStart(ask) {
   let j; try { j = await enginePost(ask); } catch (e) { return hmSay("The Engine could not be reached: " + e.message, true); }
@@ -855,7 +856,7 @@ async function engineMonitor(ask, what, prog) {
   for (;;) {
     await new Promise(r => setTimeout(r, 1000));
     let st; try { st = await enginePost({take: true}); } catch (e) { continue; }
-    last = st; paint(); engineAskShow(st);
+    last = st; paint(); engineNoticeShow(st);
     // A large model's first results (stories, modes, base reactions, design) go on the model while the rest are read.
     if (st.first_pack && !st.done && !st.model_changed) {
       engine.res = st.first_pack; engine.from = st.pack_file || "the run"; load(engine.base || P, true); buildTree();
@@ -8237,7 +8238,7 @@ async function etnMonitor(ask, what, prog) {
     for (;;) {
       await new Promise(r => setTimeout(r, 1000));
       let st; try { st = await enginePost({take: true}); } catch (e) { continue; }
-      engineAskShow(st);
+      engineNoticeShow(st);
       run.st = st; if (!st.done) { st.running = true; etnRunWindow(run); continue; }
       st.running = false; run.finished = Date.now(); etn.last = run;
       const mon = st.monitor || {};
@@ -27971,9 +27972,22 @@ function hmNewSap() {
 // SAP2000's template forms past Beam (2026-12-04). The trusses' and towers' defaults are those SAP2000 26.3's own forms
 // show (read on Ahmed's PC); the other templates' are still the help's until they are read there too. Each box:
 // [key, label, kind, default] (L a length in the form's units, n a whole number, a an angle in degrees, x a plain number);
-// the model is built by new_model's sap_ templates in 3D. Underground Concrete and Pipes and Plates come next; Solid
-// Models with SAP2000's solid objects.
+// the model is built by new_model's sap_ templates in 3D. Pipes and Plates comes next (it starts a program of its own
+// that froze SAP2000 on Ahmed's PC); Solid Models with SAP2000's solid objects.
+// Underground Concrete (2026-12-04): its boxes and defaults as SAP2000 26.3's form shows them in kN, m; the soil and
+// load boxes take force units too: w a unit weight (force/length³), p a pressure (force/length²), q a load along a
+// length (force/length).
 const sapL = (k, l, v) => [k, l, "L", v], sapN = (k, l, v) => [k, l, "n", v], sapA = (k, l, v) => [k, l, "a", v];
+const sapForce = {kN: 1, N: 0.001, Kip: 4.4482216152605, lb: 0.0044482216152605, kgf: 0.00980665, Tonf: 9.80665};
+const sapPer = {w: 3, p: 2, q: 1};
+const sapUnit = (u, kind) => kind === "L" ? u.L : kind === "a" ? "deg" : sapPer[kind] ? `${u.force}/${u.L}${["", "", "²", "³"][sapPer[kind]]}` : "";
+const sapScale = (u, kind) => kind === "L" ? u.l : sapPer[kind] ? (sapForce[u.force] || 1) / Math.pow(u.l, sapPer[kind]) : 1;
+const ugSoil = [["soil_unit_weight", "Unit Weight of Soil", "w", 18.8505], sapL("overburden", "Depth of Overburden", 3.6576), ["ka", "ka", "x", 0.33],
+  ["water_table", "Consider Water Table", "b", 1], ["water_unit_weight", "Unit Weight of Water", "w", 9.8023], sapL("water_depth", "Water Distance Below Grade", 3.048), ["traffic_q", "Traffic Equivalent Surcharge, q", "p", 3.8304],
+  ["surcharge_p", "LL Surcharge Pressure, p", "p", 3.8304], ["top_structure_w", "Top Structure Distributed Load, w", "q", 14.5939]];
+const ugPlan = [sapL("length", "Length along X", 3.6576), sapN("spaces_x", "Number of Spaces along X", 12), sapL("width", "Width along Y", 1.8288), sapN("spaces_y", "Number of Spaces along Y", 6)];
+const ugBox = [sapL("height", "Height along Z", 1.2192), sapN("spaces_z", "Number of Spaces along Z", 4)];
+const ugT = {top: sapL("top_thickness", "Top Thickness", 0.1524), bottom: sapL("bottom_thickness", "Bottom Thickness", 0.1524), wall: sapL("wall_thickness", "Wall Thickness", 0.1524), k: ["k_spring", "K spring", "w", 15708.748]};
 const sapTpls = {
   "2D Trusses": {k: "sap_2d_trusses", label: "2D Truss Type", grid: false, types: {
     "Sloped Truss": {f: [sapN("divisions", "Number of Divisions", 3), sapL("division_length", "Division Length", 3), sapL("height", "Height", 3)], s: [["chords", "Chords", "f"], ["braces", "Braces", "f"]]},
@@ -28009,17 +28023,25 @@ const sapTpls = {
     "Spiral Staircase": {f: [sapA("t1", "Start Angle, T1", 45), sapA("t2", "End Angle, T2", 765), sapN("divisions_angular", "Num. of Divisions, Angular", 72), sapN("divisions_radial", "Num. of Divisions, Radial", 4), sapL("inner_radius", "Inner Radius, Ri", 3), sapL("outer_radius", "Outer Radius, Ro", 6), sapL("total_height", "Total Height, +/-", 12)], s: [["areas", "Areas", "a"]]}}},
   "Storage Structures": {k: "sap_storage", label: "Storage Structure Type", grid: true, types: Object.fromEntries([["Water Tower Type 1", [[0, 3], [15, 3], [16, 10], [21, 10], [23, 2]]], ["Water Tower Type 2", [[0, 6], [5, 3], [15, 3], [18, 15], [19, 15], [23, 2]]], ["Circular Silo", [[0, 3], [8, 10], [27, 10], [30, 8]]]].map(([t, def]) => [t, {
     f: [sapN("divisions_angular", "Num of Divisions, Angular", 16), sapL("max_spacing_z", "Max Spacing, Surface Z", 1)], rows: ["Elevation", "Diameter"], def, s: [["areas", "Areas", "w"]]}]))},
+  "Underground Concrete": {k: "sap_underground", label: "Underground Concrete Structures", grid: true, title: "Underground Concrete Structures", types: {
+    "Top Slab": {f: [...ugPlan, ugT.top, ...ugSoil], s: []},
+    "Bottom Slab": {f: [...ugPlan, ugT.bottom, ugT.k, ...ugSoil], s: []},
+    "Riser": {f: [...ugPlan, ...ugBox, ugT.wall, ...ugSoil], s: []},
+    "Top Section": {f: [...ugPlan, ...ugBox, ugT.top, ugT.wall, ...ugSoil], s: []},
+    "Bottom Section": {f: [...ugPlan, ...ugBox, ugT.bottom, ugT.wall, ugT.k, ...ugSoil], s: []},
+    "3-Sided Bridge": {f: [...ugPlan, ...ugBox, ugT.top, ugT.wall, sapL("haunch", "Haunch Size", 0), ...ugSoil], s: []}}},
 };
 function sapTplForm(parent, name, u) {
   const tpl = sapTpls[name], types = Object.keys(tpl.types);
   const frames = ["Default", "SteelBm", "SteelCol", "ConcBm", "ConcCol", "ConcBm1", "ConcCol1"], shells = ["Default", "Slab1", "Wall1", "Drop1", "Plank1"];
-  const shown = (v, kind) => kind === "L" ? +(v / u.l).toFixed(4) : v;
+  const shown = (v, kind) => kind === "L" || sapPer[kind] ? +(v / sapScale(u, kind)).toFixed(4) : v;
   const body = () => {
     const t = q(f, "#stT") ? q(f, "#stT").value : types[0], ty = tpl.types[t], grid = "grid" in ty ? ty.grid : tpl.grid;
-    q(f, "#stP").innerHTML = `<div class="nmf">${ty.f.map(([k, l, kind, v]) => `<span>${esc(l)}</span><input data-sk="${k}" data-kind="${kind}" type="number" step="${kind === "n" ? 1 : "any"}" value="${shown(v, kind)}"><span>${kind === "L" ? u.L : kind === "a" ? "deg" : ""}</span>`).join("")}</div>
+    q(f, "#stP").innerHTML = `<div class="nmf">${ty.f.map(([k, l, kind, v]) => `<span>${esc(l)}</span>${kind === "b" ? `<input data-sk="${k}" data-kind="b" type="checkbox"${v ? " checked" : ""}>` : `<input data-sk="${k}" data-kind="${kind}" type="number" step="${kind === "n" ? 1 : "any"}" value="${shown(v, kind)}">`}<span>${sapUnit(u, kind)}</span>`).join("")}</div>
       ${ty.rows ? `<table class="grid" id="stR"><tr>${ty.rows.map((h, c) => `<th>${h}${c < 2 ? ` (${u.L})` : ""}</th>`).join("")}</tr>${ty.def.map(r => `<tr>${r.map((v, c) => `<td><input type="number" step="any" value="${c < 2 ? shown(v, "L") : v}"></td>`).join("")}</tr>`).join("")}</table>
         <div class="nmrow"><button type="button" id="stAdd">Add Row</button><button type="button" id="stDel">Delete Last Row</button></div>` : ""}`;
     q(f, "#stS").innerHTML = `<div class="nmf">${ty.s.map(([k, l, kind]) => `<span>${esc(l)}</span><select data-ss="${k}">${opts(kind === "f" ? frames : shells, "Default")}</select><span></span>`).join("")}</div>`;
+    q(f, "#stS").closest("fieldset").hidden = !ty.s.length;
     q(f, "#stG").hidden = !grid;
     if (q(f, "#stAdd")) { q(f, "#stAdd").onclick = () => q(f, "#stR").insertAdjacentHTML("beforeend", `<tr>${ty.rows.map(() => `<td><input type="number" step="any"></td>`).join("")}</tr>`); q(f, "#stDel").onclick = () => { const r = f.querySelectorAll("#stR tr"); if (r.length > 3) r[r.length - 1].remove(); }; }
   };
@@ -28034,8 +28056,9 @@ async function sapTplOk(parent, f, tpl, u) {
   formError(f, "");
   const values = {}, sections = {}, rows = [];
   for (const x of f.querySelectorAll("[data-sk]")) {
+    if (x.dataset.kind === "b") { values[x.dataset.sk] = x.checked ? 1 : 0; continue; }
     const n = parseFloat(x.value); if (!isFinite(n)) return formError(f, "Give a number in every box.");
-    values[x.dataset.sk] = x.dataset.kind === "L" ? n * u.l : n;
+    values[x.dataset.sk] = n * sapScale(u, x.dataset.kind);
   }
   for (const x of f.querySelectorAll("[data-ss]")) sections[x.dataset.ss] = x.value;
   for (const tr of f.querySelectorAll("#stR tr")) { const i = tr.querySelectorAll("input"); if (i.length < 2 || (i[0].value === "" && i[1].value === "")) continue; const v = [...i].map(x => parseFloat(x.value)); if (!v.every(isFinite)) return formError(f, "Give a number in each box of each row."); rows.push(v.map((x, c) => c < 2 ? x * u.l : x)); }
