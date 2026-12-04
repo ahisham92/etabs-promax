@@ -2,6 +2,7 @@ using System.IO;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using CsiProMax.Assistant.Etabs;
+using CsiProMax.CsiTables;
 using CsiProMax.Model;
 
 namespace CsiProMax.Assistant.Tools;
@@ -12,21 +13,21 @@ namespace CsiProMax.Assistant.Tools;
 /// code each time for work CSI ProMax already does (Ahmed 2026-12-04: "why is it inside the AI tool itself although we
 /// have the coding of modelling itself... I feel we already have the capabilities yet it is far").
 ///
-/// How a call goes, with nothing new in how a model is read or written:
-/// 1. The open model is exported as the program's text file (File.ExportFile) and read into CSI ProMax's model.
+/// How a call goes, all in the window that is open (its own licence, no second program, no text file imported:
+/// Ahmed 2026-12-04, no extra licence and "no way to accept any loss"):
+/// 1. The open model's editable tables are read once (ReadOpen) and read as CSI ProMax's model, as the Engine opens a
+///    real SAP2000 or SAFE model (ETABS: from its own .e2k export).
 /// 2. A tool that only reads answers from that model, and that is all.
-/// 3. A tool that changes the model runs on it, as in the Engine. CSI ProMax writes its text file of the model before
-///    the change (b) and after it (e). If the two are the same, nothing goes back.
-/// 4. A hidden window of the program opens b and then e and gives its editable tables each time (the same reading as
-///    the Engine's run, MeshedDelta). What differs between b and e is exactly what the tool changed; anything the text
-///    round trip itself changes is in both, so it never reaches the engineer's model.
-/// 5. Only those rows go into the open model, by its own table editing, after the model is saved (asked first, like
-///    edit_table: Ahmed 2026-11-25 "Ask me before each save"). Then the tables are read back: each added row must be
-///    there and each removed row gone, or the answer says what did not go in.
+/// 3. A tool that changes the model runs on it, as in the Engine. CSI ProMax's own writer gives the model's table rows
+///    before the change and after it; what differs is exactly what the tool changed, since anything the reading or
+///    writing itself changes is in both.
+/// 4. Only those rows go into the open model's own tables, matched there field by field; the fields the tool did not
+///    change (GUIDs, notes, fields CSI ProMax does not carry) and every other row stay as the program had them. The
+///    model is saved first (asked each time, like edit_table: Ahmed 2026-11-25 "Ask me before each save"), the tables
+///    go in in one apply, and they are read back: each changed or added row must be there and each removed row gone.
 ///
 /// The same in ETABS, SAP2000 and SAFE (Ahmed 2026-12-04: "anything I ask for etabs should be for sap and safe as
-/// well"): ETABS exports its .e2k through its API; SAP2000's and SAFE's importable tables are read as their .s2k and
-/// .f2k. SAP2000 26 empties its load patterns on a refused import of "Load Pattern Definitions", so a change that
+/// well"). SAP2000 26 empties its load patterns on a refused import of "Load Pattern Definitions", so a change that
 /// needs that table is refused there before anything is saved or written (MeshedDelta.NeverWritten).
 /// </summary>
 public static class LiveBridge
@@ -43,7 +44,10 @@ public static class LiveBridge
     /// name the program already has a tool of its own for (<paramref name="taken"/>).</summary>
     public static IReadOnlyList<Tool> For(CsiProgram program, IEnumerable<Tool> engine, ICollection<string> taken)
     {
-        return engine.Where(t => !EngineOnly.Contains(t.Name) && !taken.Contains(t.Name)).DistinctBy(t => t.Name).Select(Wrap).ToList();
+        // In ETABS a change needs ETABS's table rows of the model (EtabsRows): until they exist only the reading tools
+        // are given, so the chat never picks a tool that can only refuse.
+        var changes = program.Key != CsiProgram.Etabs.Key || EtabsRows is not null;
+        return engine.Where(t => !EngineOnly.Contains(t.Name) && !taken.Contains(t.Name) && (changes || t.Ask == Ask.Never)).DistinctBy(t => t.Name).Select(Wrap).ToList();
     }
 
     /// <summary>Every modelling tool the Engine's chat has, in the order the Engine gives them.</summary>
@@ -72,61 +76,349 @@ public static class LiveBridge
     /// <summary>The program and its text file: what the open model is read from and written to.</summary>
     internal static JsonNode Run(Tool engine, JsonElement a, ICsiLink live)
     {
+        if (live.Program.Key == CsiProgram.Etabs.Key) return RunEtabs(engine, a, live);
+
+        // SAP2000 and SAFE: the open model's editable tables are the model (read once, in its database units).
+        var open = ReadOpen(live);
+        var model = ReadModel(live.Program, Sap2000.SapTablesText.Write(open.Info, open.Tables.Select(kv => (kv.Key, new TableData(kv.Value.Fields, kv.Value.Rows)))));
+        var own = new OfflineEtabs(model, "");
+        if (engine.Ask == Ask.Never) return engine.Run(a, own);
+
+        var before = Text(own.ForSave);
+        var answer = engine.Run(a, own);
+        var after = Text(own.ForSave);
+        if (Same(before, after)) return With(answer, "nothing changed in the model, so nothing went into the program");
+        return With(answer, PutChange(live, open, TableRows(before), TableRows(after)));
+    }
+
+    /// <summary>
+    /// ETABS: the open model is read from its own .e2k export (no second window, no licence of its own), so every tool
+    /// that only reads works. A change needs ETABS's table rows of CSI ProMax's model (the .e2k is not table text):
+    /// until those rows are written from ETABS 23.2's own tables (the modelling work of 2026-12-04), a change is not
+    /// made here at all, rather than through a second ETABS window and an .e2k import that lost 6 points of a real
+    /// model (Ahmed 2026-12-04: no extra licence, "no way to accept any loss").
+    /// </summary>
+    private static JsonNode RunEtabs(Tool engine, JsonElement a, ICsiLink live)
+    {
         var folder = Path.Combine(Path.GetTempPath(), "CsiProMax", "live " + DateTime.Now.ToString("yyyyMMdd-HHmmss-fff"));
         Directory.CreateDirectory(folder);
         try
         {
-            var extension = Extension(live.Program);
-            var model = ReadModel(live.Program, OpenText(live, Path.Combine(folder, "open model" + extension)));
-            var own = new OfflineEtabs(model, "");
+            var text = MeshedDelta.ExportText(live, Path.Combine(folder, "open model.e2k")) ?? throw new EtabsException($"{live.Program.Name} did not export the open model as text.");
+            var own = new OfflineEtabs(ReadModel(live.Program, text), "");
             if (engine.Ask == Ask.Never) return engine.Run(a, own);
-
-            var before = Path.Combine(folder, "b" + extension);
-            File.WriteAllText(before, Text(own.ForSave));
+            if (EtabsRows is not { } rows)
+                throw new EtabsException($"This Engine tool cannot change the model open in {live.Program.Name} yet. Use {live.Program.Name}'s own tools for this change; nothing was changed.");
+            var open = ReadOpen(live);
+            var tables = open.Tables.ToDictionary(kv => kv.Key, kv => AsRows(kv.Value), StringComparer.OrdinalIgnoreCase);
+            var before = rows(own.ForSave, tables);
             var answer = engine.Run(a, own);
-            var after = Path.Combine(folder, "e" + extension);
-            File.WriteAllText(after, Text(own.ForSave));
-            if (Same(File.ReadAllText(before), File.ReadAllText(after)))
-                return With(answer, "nothing changed in the model, so nothing went into the program");
-
-            var (b, e) = Translate(live.Program, folder, before, after);
-            var patch = Patch(b, e);
-            if (patch.Count == 0) return With(answer, $"{live.Program.Name} reads the change as no change in its tables, so nothing went in");
-            if (patch.Keys.FirstOrDefault(k => MeshedDelta.NeverWritten(live.Program, k)) is { } never)
-                throw new EtabsException($"The change needs the table '{never}', which {live.Program.Name} cannot take back safely. Nothing was changed.");
-
-            var present = ReadTables(live, patch.Keys);
-            var merged = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            var refused = new List<string>();
-            foreach (var (key, p) in patch)
-            {
-                var (text, note) = Merge(present.TryGetValue(key, out var now) ? now : "", p);
-                if (text is null) refused.Add($"{key}: {note}");
-                else merged[key] = text;
-            }
-            // A row to change that the open model holds another way would be put in twice: nothing goes in then.
-            if (refused.Count > 0)
-                throw new EtabsException($"{live.Program.Name}'s open model holds these rows another way than CSI ProMax's file of it, so the change was not put in and nothing was saved or changed: {string.Join("; ", refused.Take(6))}");
-            var notes = new List<string>();
-
-            // The model is saved first (the engineer said yes to that save), so a refused change is undone by opening it.
-            live.Save();
-            PutTables(live, merged);
-            var check = ReadTables(live, patch.Keys);
-            var missing = patch.SelectMany(kv => Lines(check.TryGetValue(kv.Key, out var t) ? t : "") is var got
-                ? kv.Value.Added.Where(l => !got.Contains(l)).Select(l => $"{kv.Key}: not added: {l}")
-                    .Concat(kv.Value.Removed.Where(got.Contains).Select(l => $"{kv.Key}: not removed: {l}"))
-                : []).Take(8).ToList();
-            try { live.Refresh(); } catch (Exception ex) when (ex is not OutOfMemoryException) { }
-            var said = $"{patch.Count} table{(patch.Count == 1 ? "" : "s")} changed in {live.Program.Name} ({string.Join(", ", patch.Keys.Take(10))}), the model saved first";
-            if (missing.Count > 0) said += $"; {live.Program.Name} did not take everything: " + string.Join("; ", missing);
-            if (notes.Count > 0) said += "; " + string.Join("; ", notes);
-            return With(answer, said);
+            var after = rows(own.ForSave, tables);
+            return With(answer, PutChange(live, open, before, after));
         }
         finally
         {
             try { Directory.Delete(folder, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
+    }
+
+    /// <summary>ETABS's table rows of CSI ProMax's model, by ETABS 23.2's own table and field keys, given the open
+    /// model's own tables (its objects' unique names, which the .e2k does not carry, come from its connectivity tables).
+    /// Null until that writer exists; then ETABS changes go the same way as SAP2000's and SAFE's.</summary>
+    public static Func<StructuralModel, IReadOnlyDictionary<string, List<Dictionary<string, string>>>, Dictionary<string, List<Dictionary<string, string>>>>? EtabsRows { get; set; }
+
+    /// <summary>A table's rows as field key to value.</summary>
+    internal static List<Dictionary<string, string>> AsRows(Csv table) =>
+        table.Rows.Select(r => table.Fields.Select((f, i) => (f, i)).GroupBy(p => p.f, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First().i < r.Length ? r[g.First().i] : "", StringComparer.OrdinalIgnoreCase)).ToList();
+
+    /// <summary>
+    /// What a tool changed, put into the open model. The rows before and after come from CSI ProMax's own writer on the
+    /// one model, so what differs between them is exactly the tool's change: anything the reading or writing itself
+    /// changes is in both and never reaches the program. Each changed row is found in the open table by every field it
+    /// has (numbers as numbers), and only its changed fields are written; every other field of that row (its GUID,
+    /// notes, fields CSI ProMax does not carry) stays as the program had it, and every other row stays as it is. A row
+    /// that cannot be found that way, or a field the program's table does not have, stops the change before anything is
+    /// saved. Then the model is saved (asked first: Ahmed 2026-11-25 "Ask me before each save"), the tables go in in one
+    /// apply in the window that is open (its licence, no other), and are read back: each changed or added row must be
+    /// there and each removed row gone.
+    /// </summary>
+    internal static string PutChange(ICsiLink live, OpenModel open, Dictionary<string, List<Dictionary<string, string>>> before, Dictionary<string, List<Dictionary<string, string>>> after)
+    {
+        var program = live.Program.Name;
+        var changes = Changes(before, after);
+        if (changes.Count == 0) return $"{program} reads the change as no change in its tables, so nothing went in";
+        if (changes.Keys.FirstOrDefault(k => MeshedDelta.NeverWritten(live.Program, k)) is { } never)
+            throw new EtabsException($"The change needs the table '{never}', which {program} cannot take back safely. Nothing was changed.");
+        var unknown = changes.Keys.Where(k => !open.Editable.Contains(k)).ToList();
+        if (unknown.Count > 0)
+            throw new EtabsException($"{program} has no editable table '{string.Join("', '", unknown)}', so the change was not put in and nothing was saved or changed.");
+
+        var empty = changes.Keys.Where(k => !open.Tables.ContainsKey(k)).ToList();
+        var headers = empty.Count == 0 ? new Dictionary<string, string>() : ReadTables(live, empty);
+        var tables = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var refused = new List<string>();
+        var ignored = new List<string>();
+        foreach (var (key, change) in changes)
+        {
+            var present = open.Tables.TryGetValue(key, out var t) ? t
+                : ParseCsv(headers.TryGetValue(key, out var h) ? h : "") is { Fields.Length: > 0 } got ? got
+                : new Csv(change.SelectMany(c => (c.After ?? c.Before)!.Keys).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(), []);
+            var (merged, note, left) = Apply(present, change);
+            if (merged is null) refused.Add($"{key}: {note}");
+            else tables[ProgramKey(open, key)] = WriteCsv(merged);
+            ignored.AddRange(left.Select(f => $"{key}: {f}"));
+        }
+        if (refused.Count > 0)
+            throw new EtabsException($"{program}'s open model does not hold these rows as CSI ProMax read them, so the change was not put in and nothing was saved or changed: {string.Join("; ", refused.Take(6))}");
+
+        live.Save();
+        PutTables(live, tables);
+        var back = ReadTables(live, tables.Keys);
+        var missing = new List<string>();
+        foreach (var (key, change) in changes)
+        {
+            var got = ParseCsv(back.TryGetValue(ProgramKey(open, key), out var b) ? b : "");
+            foreach (var c in change)
+                if (c.After is { } e && Find(got, e, []) < 0) missing.Add($"{key}: not in: {Show(e)}");
+                else if (c.After is null && c.Before is { } r && Count(got, r) >= Count(open.Tables.TryGetValue(key, out var was) ? was : got, r)) missing.Add($"{key}: not removed: {Show(r)}");
+        }
+        try { live.Refresh(); } catch (Exception ex) when (ex is not OutOfMemoryException) { }
+        var rows = changes.Values.Sum(c => c.Count);
+        var said = $"{rows} row{(rows == 1 ? "" : "s")} changed in {changes.Count} table{(changes.Count == 1 ? "" : "s")} of {program} ({string.Join(", ", changes.Keys.Take(10))}), the model saved first";
+        if (missing.Count > 0) said += $"; {program} did not take everything: " + string.Join("; ", missing.Take(8));
+        if (ignored.Count > 0) said += $"; fields {program} works out itself and does not import, so left to it: " + string.Join(", ", ignored.Distinct().Take(8));
+        return said;
+    }
+
+    /// <summary>The open model: its editable tables that hold rows (editing text, database units), the keys of every
+    /// editable table, and the units the rows are in.</summary>
+    internal sealed record OpenModel(Dictionary<string, Csv> Tables, HashSet<string> Editable, ModelInfo Info);
+
+    /// <summary>One editable table as the program gives it for editing: its field keys and its rows.</summary>
+    internal sealed record Csv(string[] Fields, List<string[]> Rows);
+
+    /// <summary>
+    /// Every editable table of the open model that holds rows, read once. On a real ETABS 23.2 model (2026-12-04) all
+    /// 785 editable tables took 35 to 51 s at 40 to 65 ms each, though only about 107 held rows, so the empty ones
+    /// (GetAllTables' IsEmpty) are left out. The rows are read in the model's database units, which the patch is written
+    /// in too; the units the engineer had are put back at the end.
+    /// </summary>
+    internal static OpenModel ReadOpen(ICsiLink live)
+    {
+        var program = live.Program.Name;
+        var version = "";
+        try { version = live.Info().Version; } catch (Exception ex) when (ex is EtabsException or InvalidOperationException) { }
+        var file = "";
+        try { file = live.Info().File; } catch (Exception ex) when (ex is EtabsException or InvalidOperationException) { }
+        return (OpenModel)live.Raw("read the open model's tables", m =>
+        {
+            var had = EditableTables.PresentUnits(m);
+            try
+            {
+                EditableTables.PresentAsDatabase(m);
+                EditableTables.ShowEveryPattern(m);
+                (string force, string length, string temperature) = ComEtabs.Units((object?)EditableTables.PresentUnits(m));
+                int n = 0; string[] keys = [], names = []; int[] import = []; bool[] empty = [];
+                var listed = Convert.ToInt32(m.DatabaseTables.GetAllTables(ref n, ref keys, ref names, ref import, ref empty));
+                if (listed != 0) throw new EtabsException($"{program} refused to list its tables (GetAllTables answered {listed})");
+                keys ??= []; import ??= []; empty ??= [];
+                var editable = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var tables = new Dictionary<string, Csv>(StringComparer.OrdinalIgnoreCase);
+                for (var i = 0; i < keys.Length; i++)
+                {
+                    if (i >= import.Length || import[i] < 2 || string.IsNullOrEmpty(keys[i])) continue;
+                    editable.Add(keys[i]);
+                    if (i < empty.Length && empty[i]) continue;
+                    int v = 0; string csv = "";
+                    var answer = Convert.ToInt32(m.DatabaseTables.GetTableForEditingCSVString(keys[i], "", ref v, ref csv));
+                    if (answer != 0) throw new EtabsException($"{program} would not give its table '{keys[i]}' (answer {answer})");
+                    if (ParseCsv(csv ?? "") is { Fields.Length: > 0, Rows.Count: > 0 } t) tables[keys[i]] = t;
+                }
+                return new OpenModel(tables, editable, new ModelInfo(file, version, force.Length > 0 ? force : "kN", length.Length > 0 ? length : "m", temperature.Length > 0 ? temperature : "C", false));
+            }
+            finally { EditableTables.KeepUnits(m, had); }
+        })!;
+    }
+
+    /// <summary>The tables of CSI ProMax's SAP2000 or SAFE text file, each as its rows of field to value.</summary>
+    internal static Dictionary<string, List<Dictionary<string, string>>> TableRows(string text) => CsiTableText.Parse(text);
+
+    /// <summary>One changed row: Before is the row as it was (null for a new row), After the row as it is now (null for
+    /// a removed row).</summary>
+    internal sealed record RowChange(Dictionary<string, string>? Before, Dictionary<string, string>? After);
+
+    /// <summary>
+    /// The rows that differ between before and after, table by table. A row taken away and a row put in with the same
+    /// first field (a joint's, frame's or pattern's name) are one row changed, in the order they come; the others are
+    /// rows removed or added.
+    /// </summary>
+    internal static Dictionary<string, List<RowChange>> Changes(Dictionary<string, List<Dictionary<string, string>>> before, Dictionary<string, List<Dictionary<string, string>>> after)
+    {
+        var changes = new Dictionary<string, List<RowChange>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var key in before.Keys.Concat(after.Keys).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            var b = before.TryGetValue(key, out var x) ? x : [];
+            var e = after.TryGetValue(key, out var y) ? y : [];
+            var removed = Without(b, e);
+            var added = Without(e, b);
+            if (removed.Count + added.Count == 0) continue;
+            var list = new List<RowChange>();
+            foreach (var r in removed)
+            {
+                var first = r.FirstOrDefault();
+                var pair = added.FindIndex(n => n.FirstOrDefault() is var f && f.Key is not null && f.Key.Equals(first.Key, StringComparison.OrdinalIgnoreCase) && f.Value == first.Value);
+                if (pair >= 0) { list.Add(new RowChange(r, added[pair])); added.RemoveAt(pair); }
+                else list.Add(new RowChange(r, null));
+            }
+            list.AddRange(added.Select(n => new RowChange(null, n)));
+            changes[key] = list;
+        }
+        return changes;
+    }
+
+    /// <summary>The rows of <paramref name="a"/> not in <paramref name="b"/>, each row counted as often as it comes.</summary>
+    private static List<Dictionary<string, string>> Without(List<Dictionary<string, string>> a, List<Dictionary<string, string>> b)
+    {
+        var left = b.GroupBy(Show).ToDictionary(g => g.Key, g => g.Count());
+        var only = new List<Dictionary<string, string>>();
+        foreach (var row in a)
+            if (left.TryGetValue(Show(row), out var n) && n > 0) left[Show(row)] = n - 1;
+            else only.Add(row);
+        return only;
+    }
+
+    private static string Show(Dictionary<string, string> row) => string.Join("  ", row.Select(p => p.Key + "=" + p.Value));
+
+    /// <summary>
+    /// The open table with the changes on it, or null and why. A changed row keeps the open row's place and every field
+    /// the change does not touch; a removed row is taken out; a new row goes at the end with only its own fields (the
+    /// program fills the rest with its defaults, as on its own import). A field the table's editing text does not have
+    /// is one the program does not import (SAP2000 26.3's "Combination Definitions" CaseType: GetAllFieldsInTable says
+    /// not importable, on Ahmed's PC 2026-12-04): the program works it out itself, so it is left out and named in Ignored.
+    /// </summary>
+    internal static (Csv? Table, string? Note, List<string> Ignored) Apply(Csv open, List<RowChange> changes)
+    {
+        var ignored = new List<string>();
+        var index = open.Fields.Select((f, i) => (f, i)).GroupBy(p => p.f, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First().i, StringComparer.OrdinalIgnoreCase);
+        var rows = open.Rows.Select(r => r.Length >= open.Fields.Length ? (string[])r.Clone() : r.Concat(Enumerable.Repeat("", open.Fields.Length - r.Length)).ToArray()).ToList();
+        var gone = new HashSet<int>();
+        var added = new List<string[]>();
+        foreach (var c in changes)
+        {
+            var fields = (c.After ?? c.Before)!;
+            foreach (var f in (c.After?.Keys ?? Enumerable.Empty<string>()).Concat(c.Before?.Keys ?? Enumerable.Empty<string>()))
+                if (!index.ContainsKey(f) && Changed(c, f) && !ignored.Contains(f, StringComparer.OrdinalIgnoreCase))
+                    ignored.Add(f);
+            if (c.Before is { } was)
+            {
+                var at = Find(new Csv(open.Fields, rows), was, gone);
+                if (at < 0) return (null, $"the row {Show(was)} is not in the open model", ignored);
+                if (c.After is { } now)
+                {
+                    foreach (var f in now.Keys.Concat(was.Keys).Distinct(StringComparer.OrdinalIgnoreCase))
+                        if (index.TryGetValue(f, out var i) && Changed(c, f)) rows[at][i] = now.TryGetValue(f, out var v) ? v : "";
+                }
+                gone.Add(at);
+                if (c.After is null) rows[at] = null!;
+            }
+            else
+            {
+                var row = new string[open.Fields.Length];
+                for (var i = 0; i < row.Length; i++) row[i] = fields.TryGetValue(open.Fields[i], out var v) ? v : "";
+                added.Add(row);
+            }
+        }
+        return (new Csv(open.Fields, rows.Where(r => r is not null).Concat(added).ToList()), null, ignored);
+    }
+
+    private static bool Changed(RowChange c, string field)
+    {
+        var b = c.Before is { } x && x.TryGetValue(field, out var v1) ? v1 : null;
+        var e = c.After is { } y && y.TryGetValue(field, out var v2) ? v2 : null;
+        if (c.Before is null || c.After is null) return (b ?? e) is { Length: > 0 };
+        return !(b is null && e is null) && !(b is not null && e is not null && SameValue(b, e)) && !((b ?? "").Length == 0 && (e ?? "").Length == 0);
+    }
+
+    /// <summary>The first open row (not one already taken) that holds every field of <paramref name="row"/> the table
+    /// has, numbers compared as numbers; -1 when none does.</summary>
+    internal static int Find(Csv table, Dictionary<string, string> row, HashSet<int> taken)
+    {
+        var index = table.Fields.Select((f, i) => (f, i)).GroupBy(p => p.f, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First().i, StringComparer.OrdinalIgnoreCase);
+        var wanted = row.Where(p => index.ContainsKey(p.Key)).Select(p => (index[p.Key], p.Value)).ToList();
+        if (wanted.Count == 0) return -1;
+        for (var r = 0; r < table.Rows.Count; r++)
+        {
+            if (taken.Contains(r) || table.Rows[r] is not { } cells) continue;
+            if (wanted.All(w => SameValue(w.Item1 < cells.Length ? cells[w.Item1] : "", w.Value))) return r;
+        }
+        return -1;
+    }
+
+    private static int Count(Csv table, Dictionary<string, string> row)
+    {
+        var taken = new HashSet<int>();
+        int n = 0, at;
+        while ((at = Find(table, row, taken)) >= 0) { taken.Add(at); n++; }
+        return n;
+    }
+
+    /// <summary>Two values of one field are the same: as text, or as numbers to 9 significant digits (the program's
+    /// own 28.755000000000003 is CSI ProMax's 28.755).</summary>
+    internal static bool SameValue(string a, string b)
+    {
+        if (string.Equals(a, b, StringComparison.OrdinalIgnoreCase)) return true;
+        const System.Globalization.NumberStyles style = System.Globalization.NumberStyles.Float;
+        var c = System.Globalization.CultureInfo.InvariantCulture;
+        return double.TryParse(a, style, c, out var x) && double.TryParse(b, style, c, out var y)
+            && Math.Abs(x - y) <= 1e-9 * Math.Max(1, Math.Max(Math.Abs(x), Math.Abs(y)));
+    }
+
+    /// <summary>The program's own spelling of a table key (CSI ProMax's text file writes table names in capitals).</summary>
+    private static string ProgramKey(OpenModel open, string key) => open.Editable.FirstOrDefault(k => k.Equals(key, StringComparison.OrdinalIgnoreCase)) ?? key;
+
+    /// <summary>The program's editing text of a table: a line of field keys, then a line per row, comma separated, a
+    /// value with a comma, quote or line break in double quotes.</summary>
+    internal static Csv ParseCsv(string text)
+    {
+        var rows = new List<string[]>();
+        var row = new List<string>();
+        var cell = new System.Text.StringBuilder();
+        var quoted = false;
+        for (var i = 0; i < text.Length; i++)
+        {
+            var ch = text[i];
+            if (quoted)
+            {
+                if (ch != '"') cell.Append(ch);
+                else if (i + 1 < text.Length && text[i + 1] == '"') { cell.Append('"'); i++; }
+                else quoted = false;
+                continue;
+            }
+            switch (ch)
+            {
+                case '"': quoted = true; break;
+                case ',': row.Add(cell.ToString()); cell.Clear(); break;
+                case '\r': break;
+                case '\n':
+                    row.Add(cell.ToString()); cell.Clear();
+                    if (row.Count > 1 || row[0].Length > 0) rows.Add(row.ToArray());
+                    row.Clear();
+                    break;
+                default: cell.Append(ch); break;
+            }
+        }
+        if (cell.Length > 0 || row.Count > 0) { row.Add(cell.ToString()); rows.Add(row.ToArray()); }
+        return rows.Count == 0 ? new Csv([], []) : new Csv(rows[0], rows.Skip(1).ToList());
+    }
+
+    internal static string WriteCsv(Csv table)
+    {
+        static string Cell(string v) => v.IndexOfAny([',', '"', '\n', '\r']) >= 0 ? "\"" + v.Replace("\"", "\"\"") + "\"" : v;
+        var text = new System.Text.StringBuilder();
+        text.Append(string.Join(",", table.Fields.Select(Cell))).Append('\n');
+        foreach (var r in table.Rows) text.Append(string.Join(",", r.Select(v => Cell(v ?? "")))).Append('\n');
+        return text.ToString();
     }
 
     /// <summary>Two of CSI ProMax's text files of a model hold the same model: the line that names the time they were
@@ -139,18 +431,6 @@ public static class LiveBridge
 
     /// <summary>The program's own text file: .e2k for ETABS, .s2k for SAP2000, .f2k for SAFE.</summary>
     internal static string Extension(CsiProgram program) => program.Key switch { "sap2000" => ".s2k", "safe" => ".f2k", _ => ".e2k" };
-
-    /// <summary>The open model as the program's text file. ETABS exports its .e2k through its API; SAP2000 and SAFE
-    /// have no text export there, so their importable tables are read and written as their text file (SapTablesText,
-    /// as the Engine opens a real SAP2000 model).</summary>
-    private static string OpenText(ICsiLink live, string file)
-    {
-        if (live.Program.Key == CsiProgram.Etabs.Key)
-            return MeshedDelta.ExportText(live, file) ?? throw new EtabsException($"{live.Program.Name} did not export the open model as text.");
-        var text = Sap2000.SapTablesText.Read(live);
-        File.WriteAllText(file, text);
-        return text;
-    }
 
     /// <summary>CSI ProMax's model of a program's text file.</summary>
     internal static StructuralModel ReadModel(CsiProgram program, string text)
@@ -172,113 +452,6 @@ public static class LiveBridge
         "safe" => F2k.F2kWriter.Write(m).Text,
         _ => E2k.E2kWriter.Write(m),
     };
-
-    /// <summary>A hidden window of the program reads CSI ProMax's text file before and after the change.</summary>
-    private static (Dictionary<string, string> Before, Dictionary<string, string> After) Translate(CsiProgram program, string folder, string before, string after)
-    {
-        var ctx = new FieldContext(program, Path.Combine(folder, "hidden"), new OfflineEtabs());
-        Directory.CreateDirectory(ctx.Folder);
-        using var window = ScratchProgram.Start(program, ctx, before)
-            ?? throw new EtabsException($"A hidden {program.Name} window could not be started to read the change: " +
-                string.Join(" ", ctx.Steps.Where(s => !s.Ok && !s.Skipped).Select(s => s.Name + ": " + s.Detail)));
-        try
-        {
-            var b = Filled(window.Link);
-            CsiTools.OpenFile(window.Link, "open the changed model", after);
-            var e = Filled(window.Link);
-            return (b, e);
-        }
-        finally { window.Close(); }
-    }
-
-    /// <summary>
-    /// Every editable table that holds rows, as its editing text. On a real ETABS 23.2 model (2026-12-04) all 785
-    /// editable tables took 35 to 51 s at 40 to 65 ms each, though only about 107 held rows, so the empty ones
-    /// (GetAllTables' IsEmpty) are left out: a table empty on one side and filled on the other still counts as changed.
-    /// </summary>
-    internal static Dictionary<string, string> Filled(ICsiLink link)
-    {
-        var program = link.Program.Name;
-        return (Dictionary<string, string>)link.Raw("read every editable table that holds rows", m =>
-        {
-            EditableTables.PresentAsDatabase(m);
-            EditableTables.ShowEveryPattern(m);
-            int n = 0; string[] keys = [], names = []; int[] import = []; bool[] empty = [];
-            var listed = Convert.ToInt32(m.DatabaseTables.GetAllTables(ref n, ref keys, ref names, ref import, ref empty));
-            if (listed != 0) throw new EtabsException($"{program} refused to list its tables (GetAllTables answered {listed})");
-            keys ??= []; import ??= []; empty ??= [];
-            var all = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            for (var i = 0; i < keys.Length; i++)
-            {
-                if (i >= import.Length || import[i] < 2 || string.IsNullOrEmpty(keys[i]) || i < empty.Length && empty[i]) continue;
-                int version = 0; string csv = "";
-                var answer = Convert.ToInt32(m.DatabaseTables.GetTableForEditingCSVString(keys[i], "", ref version, ref csv));
-                if (answer != 0) throw new EtabsException($"{program} would not give its table '{keys[i]}' (answer {answer})");
-                all[keys[i]] = csv ?? "";
-            }
-            return all;
-        })!;
-    }
-
-    /// <summary>What a tool changed in one table: the lines only the changed model has, the lines only the model before
-    /// it had, and both whole tables as the hidden window gave them.</summary>
-    internal sealed record TablePatch(List<string> Added, List<string> Removed, string Before, string After);
-
-    /// <summary>The tables whose text differs between before and after, as line patches. A table only one side has is
-    /// all added or all removed.</summary>
-    internal static Dictionary<string, TablePatch> Patch(IReadOnlyDictionary<string, string> before, IReadOnlyDictionary<string, string> after)
-    {
-        var patch = new Dictionary<string, TablePatch>(StringComparer.OrdinalIgnoreCase);
-        foreach (var key in MeshedDelta.Changed(after, before))
-        {
-            var bt = before.TryGetValue(key, out var x) ? x : "";
-            var et = after.TryGetValue(key, out var y) ? y : "";
-            var added = Without(Rows(et), Rows(bt));
-            var removed = Without(Rows(bt), Rows(et));
-            if (added.Count + removed.Count > 0) patch[key] = new TablePatch(added, removed, bt, et);
-        }
-        return patch;
-    }
-
-    /// <summary>
-    /// The open model's table with the patch on it. When the open table holds the same rows as the hidden window's
-    /// table before the change, the changed table is taken whole, so the order of rows (stories above all) is the
-    /// program's own. Otherwise (rows the text file does not carry, or added by hand since the export) the open table
-    /// keeps its own rows, the removed ones are taken out and the added ones put at the end. When a row to remove is not
-    /// in the open model word for word, or its fields differ, nothing is guessed: Text is null and Note says why (the
-    /// .e2k round trip is not lossless: ETABS 23.2 on a real model, 2026-12-04, imported its own export with 6 points
-    /// fewer, so a changed row could otherwise go in beside the old one).
-    /// </summary>
-    internal static (string? Text, string? Note) Merge(string present, TablePatch patch)
-    {
-        var lines = Lines(present);
-        if (lines.Count == 0) return (patch.After, null);
-        var rows = lines.Skip(1).ToList();
-        var before = Rows(patch.Before);
-        if (lines[0] == Lines(patch.Before).FirstOrDefault() && Without(rows, before).Count == 0 && Without(before, rows).Count == 0)
-            return (patch.After, null);
-        if (lines[0] != Lines(patch.Before).FirstOrDefault()) return (null, "its fields are not the same as in CSI ProMax's file");
-        var gone = Without(patch.Removed, rows);
-        if (gone.Count > 0) return (null, $"{gone.Count} row(s) to change or remove are not in the open model as written, e.g. {gone[0]}");
-        foreach (var r in patch.Removed) rows.Remove(r);
-        rows.AddRange(patch.Added);
-        return (string.Join("\n", new[] { lines[0] }.Concat(rows)) + "\n", null);
-    }
-
-    private static List<string> Lines(string text) => MeshedDelta.Normal(text).Split('\n').Where(l => l.Length > 0).ToList();
-
-    private static List<string> Rows(string text) => Lines(text).Skip(1).ToList();
-
-    /// <summary>The lines of <paramref name="a"/> not in <paramref name="b"/>, each line counted as often as it comes.</summary>
-    private static List<string> Without(List<string> a, List<string> b)
-    {
-        var left = b.GroupBy(x => x).ToDictionary(g => g.Key, g => g.Count());
-        var only = new List<string>();
-        foreach (var line in a)
-            if (left.TryGetValue(line, out var n) && n > 0) left[line] = n - 1;
-            else only.Add(line);
-        return only;
-    }
 
     /// <summary>The open model's editing text of these tables, in its database units ("" for one it does not give).</summary>
     internal static Dictionary<string, string> ReadTables(ICsiLink live, IEnumerable<string> keys)
