@@ -66,6 +66,9 @@ internal static class ApprovalPolicy
     private static readonly HashSet<string> AsksEachTime = new(
         CsiProMax.Assistant.Tools.EtabsTools.All.Concat(CsiProMax.Assistant.Tools.ModelerTools.All).Concat(CsiProMax.Assistant.Tools.ProgramTools.Every).Where(t => t.Ask == CsiProMax.Assistant.Tools.Ask.Always).Select(t => t.Name), StringComparer.Ordinal);
 
+    /// <summary>The runs the chat starts by itself when the engineer turned on Settings > Runs "Run ... after changes".</summary>
+    private static readonly HashSet<string> RunsAfterChanges = new(StringComparer.Ordinal) { "run_analysis", "run_design" };
+
     /// <summary>Tools that run a saved recipe: asked when its steps are new to this PC (<see cref="ApprovalFacts.NewCode"/>).</summary>
     private static readonly HashSet<string> RunsRecipe = new(StringComparer.Ordinal) { "run_recipe" };
 
@@ -76,12 +79,16 @@ internal static class ApprovalPolicy
     /// </summary>
     public static ApprovalDecision Decide(
         string tool, bool modifiesModel, bool isLearned, IReadOnlyDictionary<string, JsonElement> args, bool fromChat, ApprovalFacts facts,
-        ApprovalLevel level, ICollection<string> remembered, bool taskApproved, Func<string, PathState> probe, IReadOnlyList<string> outputRoots)
+        ApprovalLevel level, ICollection<string> remembered, bool taskApproved, Func<string, PathState> probe, IReadOnlyList<string> outputRoots,
+        bool runAfterChanges = false)
     {
         // Whatever the level, wherever it comes from: a table edit, which saves the model first.
         if (OutputPaths.AlwaysAskReason(tool, args) is { } always)
             return new(true, AskKind.Always, always);
         if (level == ApprovalLevel.AlwaysAllow) return ApprovalDecision.No;
+        // The engineer turned on "run after changes" (Ahmed 2026-12-04): the chat's own analysis and design runs are
+        // their yes already. Only those two, and only from the chat.
+        if (runAfterChanges && fromChat && RunsAfterChanges.Contains(tool)) return ApprovalDecision.No;
 
         var risks = new List<string>();
         if (fromChat && RunsNewCode.Contains(tool))
