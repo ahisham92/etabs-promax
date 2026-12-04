@@ -114,6 +114,7 @@ static class EdbEditsTests
         Put(1, 7, Rec("DimensionData", 2));
         var contours = Rec("ContourColors", 3); contours.Items![4].Items = Ints(Kind.Int32, 13107400); Put(1, 11, contours);
         Put(1, 29, Rec("MiscOptions", 6));
+        var colours = Rec("Colors", 6); colours.Items![1].Bytes = Enumerable.Repeat((byte)0xFF, 493).ToArray(); Put(1, 8, colours);
         var steel = Rec("SteelPreferences", 15); Txt(steel.Items![0], G()); Txt(steel.Field("Code")!, "AISC 360-16"); Put(8, 0, steel);
         var wall = Rec("ShellProperty", 10);
         Txt(wall.Items![0], "Wall1"); Txt(wall.Items[1], G()); Dbl(wall.Field("MembraneThickness")!, 250); Dbl(wall.Field("BendingThickness")!, 250); Dbl(wall.Items[41], 250);
@@ -605,11 +606,15 @@ static class EdbEditsTests
             edits.SetOption("contour-colour-1", "16711935");
             edits.SetOption("steel-code", "AISC 360-10");
             edits.SetOption("company", "Test Co");
+            edits.SetOption("background-colour", "15790320");
             var back = Open(m.Write());
             var s1 = back.Section(1).Items!;
             Check(s1[29].Items![17].Number == 1 && s1[7].Items![14].Number == 9 && s1[11].Items![4].Items![0].Number == 16711935, "crosshairs on, font 9, magenta");
             Check(back.Section(8).All("SteelPreferences").Single().Field("Code")!.Text == "AISC 360-10" && s1[2].Field("Title1")!.Text == "Test Co", "the steel code and the company");
+            Check(s1[8].Items![1].Bytes.Take(5).SequenceEqual(new byte[] { 0xF0, 0xF0, 0xF0, 0, 0xFF }), "the background Gray1Light, the rest of the block kept");
             Refused(() => new EdbEdits(back).SetOption("steel-code", "AISC 360-22"), "AISC 360-10 only", "a code no save showed");
+            Refused(() => new EdbEdits(back).SetWallMesh("1", 2, 3), "a floor", "meshing a floor as a wall");
+            Refused(() => new EdbEdits(back).SetConcreteSectionRebar("BM300x500", "beam-cover-top", 50), "not a concrete section", "a section without its concrete data");
             Refused(() => new EdbEdits(back).SetOption("units", "kN"), "the proven ones", "an option not proven");
         });
 
