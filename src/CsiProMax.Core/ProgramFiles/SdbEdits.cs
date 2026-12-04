@@ -423,8 +423,8 @@ public sealed class SdbEdits
         if (damping is { } d) SetDouble(fn.Field("DampingRatio")!, d); // x034: RS2 at 0.05
         // The new function's auto seismic blocks start empty where the model's own functions hold values (x034 to x037,
         // the same in all four): NBCC95 bytes 4-7, 12-15 and the double at 16; IBC2003 the doubles at 12 and 20.
-        Clear(fn.Field("NBCC95"), 112 / 2, (4, 4), (12, 4), (16, 8));
-        Clear(fn.Field("IBC2003"), 610 / 2, (12, 8), (20, 8));
+        Clear(fn.Field("NBCC95"), 56, (4, 4), (12, 4), (16, 8));
+        Clear(fn.Field("IBC2003"), 212, (12, 8), (20, 8)); // 212 bytes since PR 460 (305 before, with the next 93)
         functions.Add(fn);
         Recount("Functions");
         var place = functions.Count;
