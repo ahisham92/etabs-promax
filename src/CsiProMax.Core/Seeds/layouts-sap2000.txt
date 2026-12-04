@@ -3,6 +3,11 @@
 # model data after the header texts is Section@1.
 # Learnt from one SAP2000 24.2.0 file (17.5 MB of model data); field names checked against the same model's .s2k
 # export and CSV tables. A raw block xN keeps bytes whose meaning is not proven yet, byte for byte.
+# 2026-12-04 (SdbModel, every field compared with the 26.3 export row by row): a frame's minimum number of output
+# stations is the field after MaxStationSpacing (the one named MinStations before is 2 on every frame); the coupled
+# von Mises yield stress is the double after the one named YieldStress before (that one is the same on every
+# material); the time-dependent section's second field is not the AutoSFSize the export shows. Names only: no
+# layout's shape changed.
 Section@1: o:StartUp o:ProjectInfo L(o):ProjectInfoByUser L(o):Standards o:DateTimeStamp o:RunOptions L(o):CoordSystems L(o):DevelopedElevations b b b L(o):Materials L(o):FrameSections b b b L(o):RebarSizes b b L(o):ShellSections L(o):SolidProperties b b L(o):Points L(o):Frames b L(o):Areas b b b L(o):Restraints b b L(o):JointPatterns L(o):LoadPatterns b b b o:UndeformedGeometry L(o):LoadCases b L(o):MassSources L(o):Combinations L(o):ComboOptions L(o):FrameDistributedLoads x7 L(o):AreaUniformLoads x17 L(o):WaveCharacteristics L(o):Functions L(o):TimeVaryings o:BridgeMisc o:BR o:SteelPreferences o:ConcretePreferences L(o):ConcreteOverwrites o:ConcreteShellPreferences o:ConcreteShellEurocode2 o:AluminumPreferences o:ColdFormedPreferences o:ChineseItems o:BridgeDesignPreferences L(o):Groups b i L(o):Windows o:BridgeObjectLoad i L(o):ObjectList b b L(i) b i L(o):ObjectList2 b b L(i) L(o):DevelopedLines i L(o):DevelopedLines2 i*5 L(o):Lines L(o):Points L(o):Lines2 L(o):Areas x94 i x12 i x9 L(i) L(i) x20 i x8 i x2 i i x21 b b o:DXSettings o:InDBFormat o:InDBZeroFormat o:NamedSetTable o:JobDataSet o:JobDataSet2 b o:NamedSetTable2 o:QuickReport o:AutoDB o:ProjectEnvironment o:Dimensions o:Colors o:Colors2 o:ContourColors o:ContourColors2 o:SteelColors o:SteelColors2 o:Colors3 o:ContourColors3 o:SteelColors3 o:SteelColors4 o:SteelColors5 o:SteelColors6 o:ContourColors4 o:ContourColors5 o:PrinterInfo o:DecimalPoint o:MiscOptions L(o):TimeFunctions o:CalculatorTendon o:SASSIControl N(s:Key N(s:Guid N(s))):MeshedObjectGuids s:SaveLog i
 S_ProjectStartUp@1: i i
 S_ProjectInfo@1: s:CompanyName s*16
@@ -15,7 +20,7 @@ S_GUIDE@2: s:GridID i i d:Coordinate d*6 i i i:Color b d b i i i b b b
 DEVELEVARRAY@1: b s:Name i i b L(d):X L(d):Y i i i:Axis d:Coordinate L(d) L(b) o:Display
 DISPLAYARRAY@2: x61 L(d) L(d) L(d) L(d) L(d) d L(d) x132 o
 S_LoadPatternObjectAssignData@2: x163
-S_Material@2: b s:Name s:Guid s:Notes i:Color i:Type s:Grade i:SymType b:TempDepend i L(o):Temperatures o:Steel o:Concrete o:Aluminum o:ColdFormed o:Rebar o:Tendon o:Other o:Soil o:SSCurve b o:Damping o:HeatTransfer i o:CoupledVonMises i b d b d d b d:YieldStress d o:CoupledVonMises2 b o:Standards
+S_Material@2: b s:Name s:Guid s:Notes i:Color i:Type s:Grade i:SymType b:TempDepend i L(o):Temperatures o:Steel o:Concrete o:Aluminum o:ColdFormed o:Rebar o:Tendon o:Other o:Soil o:SSCurve b o:Damping o:HeatTransfer i o:CoupledVonMises i b d b d d b d d:YieldStress o:CoupledVonMises2 b o:Standards
 S_MT@5: d:Temperature d:UnitMass d:UnitWeight L(d):E L(d):G L(d):U L(d):A
 S_MaterialPropertiesSteel@3: d:Fy d:Fu d:EffFy d:EffFu i:SSCurveOpt i:SSHysType o:Hysteresis d:StrainHardening d:StrainMax d:StrainRupture d:FinalSlope o:Acceptance
 MaterialPropertyHysteresisParameters@1: d*5 o:BRB b d o:Degrading b d d
@@ -53,7 +58,7 @@ S_StandardsData@1: i b b
 SECTIONARRAY@6: s:Name s s:Notes s:LibraryFile s:FileSection i:Material i o:Concrete i:Shape i s d:T3 d:T2 d:Tf d:Tw d:T2b d:Tfb d*10 d:Area d:J d:I33 d:I22 d:As2 d:As3 d:Z33 d:Z22 d:R33 d:R22 d d d d d d d:S33Top d:S33Bot d:S22Left d:S22Right d*8 L(d):Modifiers d i b i:Color b b d d:Cw d*5 b b b o:Bridge o:TimeDependent i L(o):Tendons b b b b
 S_CP@1: b i:RebarMatL i:RebarMatC i d d d d d d i:ReinfConfig i:LateralReinf d:Cover i:NumBarsCirc i:NumBars3Dir i:NumBars2Dir b i:BarSizeL i:BarSizeC d:SpacingC i:NumCBars2 i:NumCBars3 i
 S_SectionBridge@1: i i i i i b b b b i i
-S_SectTimeDependentParam@1: i:TypeSize d:AutoSFSize d d
+S_SectTimeDependentParam@1: i:TypeSize d d d
 S_TendonLayoutData@4: i b b b b d*12 b d o:Pick
 S_TendonPickData@2: d d d b b b b b i L(b) b
 REBARARRAY@1: s:Name b d:Area d:Diameter
@@ -61,7 +66,7 @@ SHELLSECTIONARRAY@1: s:Name s s:Notes i:Material d:MatAngle b i:Type d:Thickness
 SOLIDPROPERTYARRAY@1: s:Name s s:Notes i i:Material L(d):MaterialAngles i:Color b b:IncompatibleModes L(d) L(d) d b b b
 TYVectorSpecification@1: i i i i d d d d
 S_POINTOBJECTS@3: s:Name x38 s:Guid i d:X d:Y d:Z d d d d:R d:Theta d d d i:NumConnected i i:Restraint b b L(b) L(b) x28 i o o M(d) M(d) i d d d i x37 i:Number L(i):ConnectedTypes L(i):ConnectedObjects x8
-S_LINEOBJECTS@4: s:Name x60 s:Guid i b i i:JointI i:JointJ i:Section d d d i i:MinStations b:UseMaxSpacing d:MaxStationSpacing i x27 d d b b i i i b b b x30 L(i) b b L(b) L(b) x9 i:Number o M(d) M(d) L(i) o:PTTendon o:Cable x49 o:Curve i i i x83 i i x77
+S_LINEOBJECTS@4: s:Name x60 s:Guid i b i i:JointI i:JointJ i:Section d d d i i b:UseMaxSpacing d:MaxStationSpacing i:MinNumStations x27 d d b b i i i b b b x30 L(i) b b L(b) L(b) x9 i:Number o M(d) M(d) L(i) o:PTTendon o:Cable x49 o:Curve i i i x83 i i x77
 S_PTTendonData@1: i b d b d i b
 S_CableData@1: i b i d d d d d
 S_CurveData@1: d*7
@@ -100,7 +105,7 @@ S_ComboOptionsParamsNZTA_BM@1: d i
 TYFDLoad@1: b i i:Frame i:LoadPattern i i i:Direction d:RelDistA d:RelDistB d:ValueA d:ValueB d d b b b s:Guid
 TYShULoad@1: b i i:Area i:LoadPattern i i:Direction d:Value i
 S_ConcreteData@9: i:Frame i i i i i d*11 i i i d*6 d*4 d*11 i d d i i i L(d) L(i) d d d*12 d d d d d*11 d d d i d d i i i i i i i
-S_WaveCharacteristics@1: b s:Name d i d d d i i i i i L(d) L(d) L(o):HorizUserValues
+S_WaveCharacteristics@1: b s:Name d i d:WaveHeight d:WaterDepth d:WavePeriod i i i i i L(d) L(d) L(o):HorizUserValues
 S_WaveCharacteristicsHorizUserValue@1: d L(o):VertUserValues
 S_WaveCharacteristicsVertUserValue@1: x63
 FUNCSHUNARRAY@7: s:Name b i:Type i x28 d:DampingRatio x66 o:NBCC95 o:IBC2003 o:IBC2006 o:NBCC2005 o:IBC2009 o:NBCC2010 o:IBC2012 o:NBCC2015 o:ASCE716 o:THScaling
@@ -114,7 +119,7 @@ AutoSeismic_IBC2012@1: x294
 AutoSeismic_NBCC2015@1: x152
 AutoSeismic_ASCE716@1: x204
 THSCALING@3: x110
-TVARRAY@1: i d d
+TVARRAY@1: i:Function d:X d:Value
 S_BridgeMiscParameters@3: x43
 S_BR@2: x71
 S_SteelPreferences@8: s:Code x1199
