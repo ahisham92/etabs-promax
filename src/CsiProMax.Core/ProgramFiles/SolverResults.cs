@@ -66,21 +66,33 @@ public sealed class SolverResults
     public static bool Takes(string model) =>
         File.Exists(PathOf(model, ".Y$$")) && File.Exists(PathOf(model, ".Y")) && File.Exists(PathOf(model, ".msh"));
 
+    // The program may still hold its run's files open (the Engine reads them before it closes the program): read
+    // beside it, never locking them.
+    static FileStream OpenShared(string path) => new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+
+    static byte[] Shared(string path)
+    {
+        using var f = OpenShared(path);
+        var bytes = new byte[f.Length];
+        f.ReadExactly(bytes);
+        return bytes;
+    }
+
     static string PathOf(string model, string ext) =>
         Path.Combine(Path.GetDirectoryName(Path.GetFullPath(model)) ?? "", Path.GetFileNameWithoutExtension(model) + ext);
 
     /// <summary>Reads the index, the family list, the joint names and the units of the run beside <paramref name="model"/>.</summary>
     public static SolverResults Open(string model)
     {
-        var families = ReadFamilies(File.ReadAllText(PathOf(model, ".Y$$"), Encoding.Latin1), out var version);
+        var families = ReadFamilies(Encoding.Latin1.GetString(Shared(PathOf(model, ".Y$$"))), out var version);
         var log = PathOf(model, ".LOG");
-        var (force, length) = File.Exists(log) ? ReadUnits(File.ReadAllText(log, Encoding.Latin1)) : ("", "");
+        var (force, length) = File.Exists(log) ? ReadUnits(Encoding.Latin1.GetString(Shared(log))) : ("", "");
         return new SolverResults
         {
             Version = version,
             Families = families,
-            Cases = ReadCases(File.ReadAllBytes(PathOf(model, ".Y"))),
-            Joints = ReadJoints(File.ReadAllBytes(PathOf(model, ".msh"))),
+            Cases = ReadCases(Shared(PathOf(model, ".Y"))),
+            Joints = ReadJoints(Shared(PathOf(model, ".msh"))),
             ForceUnit = force,
             LengthUnit = length,
             _folder = Path.GetDirectoryName(Path.GetFullPath(model)) ?? "",
@@ -200,7 +212,7 @@ public sealed class SolverResults
             ?? throw new InvalidDataException($"The run has no load case {caseName}.");
         if (!Families.TryGetValue("Displ", out var file) || !c.Steps.TryGetValue(file, out var steps))
             throw new InvalidDataException($"Load case {caseName} has no modes.");
-        var y = File.ReadAllBytes(Path.Combine(_folder, _name + ".Y"));
+        var y = Shared(Path.Combine(_folder, _name + ".Y"));
         for (var p = c.IndexStart; p + 8 <= Math.Min(c.IndexEnd, y.Length); p++)
         {
             if (BitConverter.ToInt32(y, p) != 1001) continue;
@@ -238,7 +250,7 @@ public sealed class SolverResults
             ?? throw new InvalidDataException($"The run has no load case {caseName}.");
         if (!c.Steps.TryGetValue(file, out var steps)) throw new InvalidDataException($"Load case {caseName} has no {family} results.");
         var rows = new List<JointRow>(steps.Count * Joints.Count);
-        using var f = File.OpenRead(Path.Combine(_folder, _name + file));
+        using var f = OpenShared(Path.Combine(_folder, _name + file));
         var buffer = new byte[Joints.Count * 48];
         for (var s = 0; s < steps.Count; s++)
         {

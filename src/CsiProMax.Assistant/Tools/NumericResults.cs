@@ -206,8 +206,12 @@ internal static class NumericResults
     /// it reads the others; <see cref="Helpers"/> lets helper windows start on the rest while that window reads the story,
     /// modal and design tables; <see cref="Finish"/> has it join them and waits.
     /// </summary>
-    internal sealed class Writer(string folder, string stamp, IReadOnlyList<string> cases, Action<string> say, DateTime? analysedUtc = null, string? trace = null)
+    internal sealed class Writer(string folder, string stamp, IReadOnlyList<string> cases, Action<string> say, DateTime? analysedUtc = null, string? trace = null, string? solverModel = null)
     {
+        // The joint results from the analysis engine's own files beside the run copy, where a load case of the same kind
+        // read by the program matched them bit for bit (Ahmed 2026-12-04: "Files where possible, the program the rest").
+        private readonly (NumericFromFiles? Files, string? Why) _solver = (NumericFromFiles.Open(solverModel, folder, out var why), why);
+
         private sealed record Job(string Call, int[] Cases, int Tried);
 
         private readonly ConcurrentQueue<Job> _work = new();
@@ -338,8 +342,12 @@ internal static class NumericResults
                 lines.Add($"Joint and member results for {cases.Count} load cases read with the numeric results calls by {by} in {_watch.Elapsed.TotalMinutes:0.0} min ({string.Join(", ", ok)}), kept in \"{Path.GetFileName(folder)}\" beside the run copy" +
                           (missing.Count == 0 ? ", every load case whole." : $"; {missing.Count} not read: {string.Join("; ", missing.Take(6))}{(missing.Count > 6 ? "; ..." : "")}."));
             foreach (var (call, why) in _stopped) lines.Add($"{call} was stopped after {MostFailuresInARow} load cases failed in a row: {why}");
+            lines.AddRange(SolverLines);
             return ok;
         }
+
+        /// <summary>What the run took from the analysis files and how it was proven, or why it took nothing from them.</summary>
+        public IReadOnlyList<string> SolverLines => _solver.Files?.Lines() ?? (_solver.Why is { } why ? [$"Joint results were read from the program only, not the analysis files: {why}."] : []);
 
         private void WriteIndex(bool complete)
         {
@@ -408,9 +416,23 @@ internal static class NumericResults
                     TraceLine($"{call} for {string.Join(", ", names)}: not read, {_diskFull}");
                     return true;
                 }
+                // A joint load case from the analysis files, once one of its kind matched the program in this run.
+                var files = at.Length == 1 && NumericFromFiles.FamilyOf(call) is not null ? _solver.Files : null;
+                if (files is not null && files.TryRead(call, names[0], out var fromFiles, out _))
+                {
+                    Keep(folder, call, at[0], fromFiles);
+                    _missing.TryRemove((call, at[0]), out _);
+                    _inARow[call] = 0;
+                    var m = Interlocked.Increment(ref _done);
+                    say($"{call} for {names[0]} ({m} of {_total}, {_watch.Elapsed.TotalMinutes:0.0} min)");
+                    TraceLine($"{call} for {names[0]}: {watch.ElapsedMilliseconds} ms, {fromFiles.Rows} rows from the solver's files");
+                    return true;
+                }
                 var read = Call(link, call, names);
                 var parts = at.Length == 1 && read.Texts.All(t => t.Name != "LoadCase") ? new Dictionary<string, Read> { [names[0]] = read } : Split(read, names);
                 foreach (var i in at) { Keep(folder, call, i, parts[cases[i]]); _missing.TryRemove((call, i), out _); }
+                // What the program gave, against the files: a match lets the rest of its kind come from the files.
+                if (files?.Prove(call, names[0], parts[names[0]]) is { } differs) TraceLine($"{call} for {names[0]}: the solver's files differ from the program, read by the program from now on: {differs}");
                 _inARow[call] = 0;
                 var n = Interlocked.Add(ref _done, at.Length);
                 say($"{call} for {(names.Count == 1 ? names[0] : $"{names.Count} load cases")} ({n} of {_total}, {_watch.Elapsed.TotalMinutes:0.0} min)");
