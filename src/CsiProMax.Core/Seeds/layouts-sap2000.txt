@@ -15,7 +15,7 @@ S_ProjectInfoByUser@1: s s
 TYStandards@1: b s:Name d s:Organization i:Year d s:Edition d d i
 S_DateTimeStamp@1: s:Format
 RUNARRAY@7: L(i):ActiveDOF i i b b b b d:Gravity x63
-COORDSYSTEMARRAY@1: s:Name i i i i L(o):XGrids L(o):YGrids L(o):ZGrids d:X d:Y d:Z d:AboutZ d:AboutY d:AboutX d:BubbleSize i i i d d d i i b d d d o o M(d) i i L(o):GeneralGrids i b
+COORDSYSTEMARRAY@1: s:Name i i i i L(o):XGrids L(o):YGrids L(o):ZGrids d:X d:Y d:Z d:AboutX d:AboutY d:AboutZ d:BubbleSize i i i d d d i i b d d d o o M(d) i i L(o):GeneralGrids i b
 S_GUIDE@2: s:GridID i i d:Coordinate d*6 i i i:Color b d b i i i b b b
 DEVELEVARRAY@1: b s:Name i i b L(d):X L(d):Y i i i:Axis d:Coordinate L(d) L(b) o:Display
 DISPLAYARRAY@2: x61 L(d) L(d) L(d) L(d) L(d) d L(d) x132 o
