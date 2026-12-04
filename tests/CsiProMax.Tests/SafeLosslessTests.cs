@@ -26,7 +26,7 @@ static class SafeLosslessTests
         {
             if (!b.TryGetValue(t, out var w)) { lost.Add(t + " LOST"); continue; }
             foreach (var r in rows)
-                if (!w.Exists(x => r.All(kv => x.TryGetValue(kv.Key, out var v) && v == kv.Value))) { lost.Add(t + ": " + string.Join(" ", r.Take(4).Select(kv => kv.Key + "=" + kv.Value))); break; }
+                if (!w.Exists(x => r.All(kv => x.TryGetValue(kv.Key, out var v) && v == kv.Value))) { lost.Add(t + ": " + string.Join(" ", r.Take(4).Select(kv => kv.Key + "=" + kv.Value)) + " (written: " + string.Join(" / ", w.Take(2).Select(x => string.Join(" ", x.Select(kv => kv.Key + "=" + kv.Value)))) + ")"); break; }
         }
         return lost;
     }
@@ -83,6 +83,10 @@ static class SafeLosslessTests
             }
             var tester = CsiTableText.Parse(Sample(Tester));
             var tm = F2kReader.Read(Sample(Tester), Tester).Model;
+            // The model carried inside takes Live x 0.25 into its mass source; the older CSI ProMax that wrote this file always
+            // wrote a bare MsSrc1 row whatever the model said, so that one table now carries the model's own mass source
+            // (Ahmed 2026-12-04: every Engine change reaches the program).
+            tester.Remove("MASS SOURCE DEFINITION");
             var lost = Lost(tester, CsiTableText.Parse(F2kWriter.WriteEveryFloor(tm)[0].Text));
             Check(lost.Count == 0, Tester + ": saved again loses nothing: " + string.Join(" | ", lost.Take(6)));
         });
