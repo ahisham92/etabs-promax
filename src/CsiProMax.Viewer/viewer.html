@@ -3682,7 +3682,7 @@ function wire(p) {
       else boxSelect(p, r, x < d.x0, true);
     }
   });
-  cv.addEventListener("dblclick", e => { const [x, y] = local(e); if (tool.startsWith("measure:")) { if (etv.measure && etv.measure.kind === "area" && etv.measure.pts.length > 3) { etv.measure.pts.pop(); etvMeasureClick(p, x, y, true); } return; } if (tool === "walk") return; if (tool.startsWith("d:")) { if (drawKind() === "floor" || drawKind() === "devel") drawClick(p, x, y, true); return; } const {j, id} = pickAt(p, x, y, 5); if (j) return jointInfo(j); if (id) infoWindow(id); });
+  cv.addEventListener("dblclick", e => { const [x, y] = local(e); if (tool.startsWith("measure:")) { if (etv.measure && etv.measure.kind === "area" && etv.measure.pts.length > 3) { etv.measure.pts.pop(); etvMeasureClick(p, x, y, true); } return; } if (tool === "walk") return; if (tool.startsWith("d:")) { if (program === "sap2000" && drawKind() === "sfoundS") { sapStripEnd(); return; } if (drawKind() === "floor" || drawKind() === "devel") drawClick(p, x, y, true); return; } const {j, id} = pickAt(p, x, y, 5); if (j) return jointInfo(j); if (id) infoWindow(id); });
   cv.addEventListener("pointerleave", () => { $("coords").textContent = ""; hideTip(); if (hover) { hover = 0; draw(); } if (snapHover) { snapHover = null; draw(); } });
   cv.addEventListener("contextmenu", e => e.preventDefault());
   cv.addEventListener("auxclick", e => e.preventDefault());
@@ -7585,7 +7585,7 @@ function hmDefineMenu() {
   if (program === "sap2000") return [["Materials...", "m:materials"],
     ["Section Properties", [["Frame Sections...", "m:frameSections"], ["Tendon Sections...", "m:ex:tendonsections"], tab("Cable Sections...", "Cable Section Definitions"), 0, ["Area Sections...", "m:shellSections"], 0, tab("Solid Properties...", "Solid Property Definitions"), 0,
       ["Reinforcement Bar Sizes...", "m:rebarSizes"], 0, ["Link/Support Properties...", "m:links"], ["Frequency Dep. Link Props...", "m:sapFreqLinks"], 0, ["Hinge Properties...", "m:sapHinges"]]], 0,
-    tab("Foundation Properties...", "Foundation Property Definitions"), tab("Foundation Assemblies...", "Foundation Assemblies 1 - Definitions", "Foundation Assemblies 2 - Connection Points"), 0, ["Mass Source...", "m:mass"], 0, ["Coordinate Systems/Grids...", "m:grids"], 0,
+    ["Foundation Properties...", "m:sapFoundProps"], tab("Foundation Assemblies...", "Foundation Assemblies 1 - Definitions", "Foundation Assemblies 2 - Connection Points"), 0, ["Mass Source...", "m:mass"], 0, ["Coordinate Systems/Grids...", "m:grids"], 0,
     ["Joint Constraints...", "m:ex:constraints"], tab("Joint Patterns...", "Joint Pattern Definitions"), 0,
     ["Groups...", "m:st:group"], ["Section Cuts...", "m:st:cut"], dt("Generalized Displacements..."), 0, fns, 0, ["Load Patterns...", "m:patterns"], ["Load Cases...", "m:cases"], ["Load Combinations...", "m:combos"], 0,
     ["Moving Loads", [["Lanes...", "m:ex:lanes"], ["Vehicles...", "m:ex:vehicles"], ["Vehicle Classes...", "m:ex:classes"], ["Moving Load Cases...", "m:ex:mcases"]]], ["Floor Vibration", [tab("Excitation Sets...", "Floor Vibration Excitation Sets")]], 0,
@@ -8319,21 +8319,23 @@ function etnDrawMenu() {
 // draws one by its 8 corners, under Engine Extras). They go in with draw_sap_object, as SAP2000's own rows, so they reach
 // the .s2k and come back from it. Points are picked in a plan view (at its story's level) or in the 3-D view. The items
 // the Engine has not got yet are greyed (SAP2000 greys some of them too until a plan view or results allow them). ----
-const sapDrawKinds = {scable: "cable", stendon: "tendon", slink1: "link", slink2: "link", ssolid: "solid", sqlink: "link", sgrl: "grl"};
+const sapDrawKinds = {scable: "cable", stendon: "tendon", slink1: "link", slink2: "link", ssolid: "solid", sqlink: "link", sgrl: "grl", sfoundI: "foundation", sfoundS: "foundation"};
 const sapDrawNeed = {scable: 2, stendon: 2, slink1: 1, slink2: 2, ssolid: 8};
 const sapDrawWhat = {cable: "cable section", tendon: "tendon section", link: "link/support property", solid: "solid property"};
 const sapDrawDefine = {cable: "Define > Section Properties > Cable Sections", tendon: "Define > Section Properties > Tendon Sections", link: "Define > Section Properties > Link/Support Properties", solid: "Define > Section Properties > Solid Properties"};
 function sapDrawMenu() {
-  // SAP2000's items the Engine has not got yet are left out until they are built (Draw Isolated Foundation, Draw Strip
-  // Foundation, Draw Developed Elevation Definition...): a greyed item would read as done. Draw Reference Point is greyed
-  // as SAP2000 26.3 greys it in every view (picture 04a).
+  // SAP2000 26.3's Draw menu in a plan view (part 1 pictures 02a, 02h). Draw Isolated and Strip Foundation are greyed
+  // until a foundation property of their type exists, as SAP2000 greys them. Draw Reference Point: SAP2000 has it on in a
+  // plan view (02a) and greyed in a developed view (04a); what it draws is not captured yet, so the Engine greys it.
+  if (hm.sapFoundRev !== (hm.state || {}).rev) sapFoundProps();
   return [["Set Select Mode", "t:select", "Esc"], ["Set Reshape Element Mode", "d:reshape"], 0,
     ["Draw Special Joint", "d:joint"],
     ["Draw Frame/Cable/Tendon", "d:beam"], ["Quick Draw Frame/Cable/Tendon", "d:qbeam"], ["Quick Draw Braces", "d:qbrace"], ["Quick Draw Secondary Beams", "d:qsec"], 0,
     ["Draw Poly Area", "d:floor"], ["Draw Rectangular Area", "d:rect"], ["Quick Draw Area", "d:qfloor"], 0,
     ["Draw 1 Joint Link", "d:slink1"], ["Draw 2 Joint Link", "d:slink2"], ["Quick Draw Link", "d:sqlink"], 0,
+    ["Draw Isolated Foundation", "d:sfoundI", "", !sapFoundHas("Isolated Footing")], ["Draw Strip Foundation", "d:sfoundS", "", !sapFoundHas("Combined Footing")], 0,
     ["Draw Section Cut...", "m:st:cut", "", !engine.res], 0,
-    ["Draw Reference Point", "m:sapRefPoint", "", true], ["Draw/Edit General Reference Line", "m:sapGrl"], 0,
+    ["Draw Developed Elevation Definition...", "m:sapDevel"], ["Draw Reference Point", "m:sapRefPoint", "", true], ["Draw/Edit General Reference Line", "m:sapGrl"], 0,
     // Snap to (picture 05a): SAP2000 shows no ticks here; its snap buttons show which are on.
     ["Snap to", sapSnapItems.map(([label, key]) => [label, "m:sapSnap:" + key])], 0,
     ["New Labels...", "m:sapLabels"], 0,
@@ -8416,6 +8418,8 @@ function sapDrawHint() {
   const k = sapDrawK(), p = panes[active], got = hm.chain.length;
   if (k === "sgrl") return p && p.mode === "plan" ? `Click the points of ${(hm.grl || {}).name || "the line"} in plan (${got} so far), then OK in the box.` : "A general reference line is drawn in a plan view: click one.";
   if (k === "sqlink") return "Click a joint (a 1 Joint Link there) or a frame (a link along it).";
+  if (k === "sfoundI") return "Click a joint or point: an isolated footing goes there, with the property in the Properties of Object box.";
+  if (k === "sfoundS") return `Click the strip's column points in order along one line (${got} so far); Enter, or a double click, ends it.`;
   if (!p || (p.mode !== "plan" && p.mode !== "3d")) return "Drawing is done in a plan view (at its level) or the 3-D view: click one of them.";
   return {scable: got ? "Click the cable's J end. Esc ends." : "Click the cable's I end.", stendon: got ? "Click the tendon's J end. Esc ends." : "Click the tendon's I end.",
     slink1: "Click a point: a 1 Joint Link (a support link) goes there.", slink2: got ? "Click the link's J end." : "Click the link's I end.",
@@ -8423,6 +8427,7 @@ function sapDrawHint() {
 }
 async function sapDrawClick(p, x, y) {
   const k = sapDrawK(), kind = sapDrawKinds[k];
+  if (sapFoundKind[k]) return sapFoundClick(p, x, y);
   if (k === "sgrl") {
     if (p.mode !== "plan") return hmSay(sapDrawHint(), true);
     const s = snapAt(p, x, y); hm.chain.push([s.q[0], s.q[1]]); draw(); $("hint").textContent = hintText(); return;
@@ -8456,8 +8461,8 @@ async function sapDrawClick(p, x, y) {
 // 06o-06s and 07c-07e). Extrude Areas to Solids: Linear tab (Property For Added Objects; Direction of Extrusion Normal to
 // Area Surface or User Defined, the default; dx 0, dy 3, dz 0, Number 2; or +3/-3 Dir Thickness 0.125 and Number 1),
 // Radial tab (Rotate About Axis X, the default, Y or Z; the point's two other coordinates; Angle 10, Number 9, Total Rise
-// along the axis), Advanced tab (an extrusion path: the Engine has not got it yet, so its Define/Modify Path and OK are
-// greyed), and Delete Source Objects. Defaults are SAP2000's metres, shown in the model's units. Four-sided areas only:
+// along the axis), Advanced tab (an extrusion path, Define/Modify Path: sapPathForm; OK is greyed until a path is defined, as
+// SAP2000 greys it), and Delete Source Objects. Defaults are SAP2000's metres, shown in the model's units. Four-sided areas only:
 // SAP2000's solid has 8 corners.
 const sapM = v => +sapConv(v, {f: "kN", l: "m"}, hmU(), 0, 1, 0);
 async function sapExtrudeForm() {
@@ -8474,18 +8479,17 @@ async function sapExtrudeForm() {
       <fieldset><legend>Rotate About Axis</legend>${["X", "Y", "Z"].map(x => `<label style="margin-right:18px"><input type="radio" name="sxA" value="${x}" ${x === "X" ? "checked" : ""}> ${x}</label>`).join("")}</fieldset>
       <fieldset><legend>Rotate About Point</legend><div class="g2"><span id="sxL1">Point Y</span>${num("sxC1", 0, 1)}<span id="sxL2">Point Z</span>${num("sxC2", 0, 1)}</div></fieldset>
       <fieldset><legend>Increment Data</legend><div class="g2"><span>Angle</span>${num("sxAng", 10)}<span>Number</span>${num("sxRN", 9)}<span id="sxLR">Total Rise (X)</span>${num("sxRise", 0, 1)}</div></fieldset></div>
-    <div class="ipage" data-page="adv">${prop("sxAP")}<div style="text-align:center;margin:18px 0"><button type="button" disabled title="Extrusion along a path: not in the Engine yet">Define/Modify Path...</button></div></div>
+    <div class="ipage" data-page="adv">${prop("sxAP")}<div style="text-align:center;margin:18px 0"><button type="button" id="sxPath">Define/Modify Path...</button><p class="kv" id="sxPathN"></p></div></div>
     <label style="display:block;margin-top:6px"><input type="checkbox" id="sxDel"> Delete Source Objects</label>`,
     [["OK", d => {
       const page = (d.querySelector(".itabs button.on") || {}).dataset?.page || "lin";
-      if (page === "adv") { formError(d, "Extrusion along a path is not in the Engine yet: use the Linear or Radial tab."); return false; }
       const areas = hmSelected("a"); if (!areas.length) { formError(d, "Select the areas to extrude first."); return false; }
-      const property = q(d, page === "rad" ? "#sxRP" : "#sxP").value;
+      const property = q(d, page === "rad" ? "#sxRP" : page === "adv" ? "#sxAP" : "#sxP").value;
       if (!property) { formError(d, `Define a solid property first (${sapDrawDefine.solid}).`); return false; }
       const n = id => parseFloat(q(d, id).value) || 0, whole = id => Math.round(n(id));
       const axis = q(d, 'input[name="sxA"]:checked').value, c1 = n("#sxC1"), c2 = n("#sxC2");
       const args = {areas, property, delete_source: q(d, "#sxDel").checked,
-        ...(page === "rad" ? {mode: "radial", axis, cx: axis === "X" ? 0 : c1, cy: axis === "X" ? c1 : axis === "Y" ? 0 : c2, cz: axis === "Z" ? 0 : c2, angle: n("#sxAng"), number: whole("#sxRN") || 1, total_rise: n("#sxRise")}
+        ...(page === "adv" ? {mode: "path", path: (hm.sapPath || []).map(r => r.map(sapM))} : page === "rad" ? {mode: "radial", axis, cx: axis === "X" ? 0 : c1, cy: axis === "X" ? c1 : axis === "Y" ? 0 : c2, cz: axis === "Z" ? 0 : c2, angle: n("#sxAng"), number: whole("#sxRN") || 1, total_rise: n("#sxRise")}
           : q(d, 'input[name="sxD"]:checked').value === "normal" ? {mode: "normal", plus_thickness: n("#sxPT"), plus_number: whole("#sxPN"), minus_thickness: n("#sxMT"), minus_number: whole("#sxMN")}
           : {mode: "linear", dx: n("#sxDx"), dy: n("#sxDy"), dz: n("#sxDz"), number: whole("#sxN") || 1})};
       return submit(d, "extrude_areas_to_solids", args, () => { sel.clear(); selChanged(); });
@@ -8495,9 +8499,12 @@ async function sapExtrudeForm() {
   // The point's two coordinates across the axis, and the rise along it, are labelled by the axis.
   d.querySelectorAll('input[name="sxA"]').forEach(r => r.onchange = () => { const a = q(d, 'input[name="sxA"]:checked').value, [p1, p2] = {X: ["Y", "Z"], Y: ["X", "Z"], Z: ["X", "Y"]}[a];
     q(d, "#sxL1").textContent = "Point " + p1; q(d, "#sxL2").textContent = "Point " + p2; q(d, "#sxLR").textContent = `Total Rise (${a})`; });
-  // The Advanced tab's OK is greyed, as SAP2000 greys it until a path is defined.
+  // The Advanced tab's OK is greyed, as SAP2000 greys it, until a path is defined (Define/Modify Path...).
   const ok = [...d.querySelectorAll(".df button")].find(x => x.textContent === "OK");
-  d.querySelectorAll(".itabs button").forEach(t => t.addEventListener("click", () => { if (ok) ok.disabled = t.dataset.page === "adv"; }));
+  const pathSays = () => { q(d, "#sxPathN").textContent = hm.sapPath ? `A path of ${hm.sapPath.length} points.` : "No path defined."; };
+  d.querySelectorAll(".itabs button").forEach(t => t.addEventListener("click", () => { if (ok) ok.disabled = t.dataset.page === "adv" && !hm.sapPath; }));
+  q(d, "#sxPath").onclick = () => sapPathForm(() => { pathSays(); if (ok) ok.disabled = false; });
+  pathSays();
 }
 // Edit > Extrude > Convert Areas To Solids: no form in SAP2000 26.3; each selected area becomes two solids through its
 // thickness and goes.
@@ -8512,6 +8519,176 @@ async function sapConvertAreas() {
 function sapConvertLines() {
   sel.clear(); selChanged(); draw();
   hmSay("Convert Lines To Areas: SAP2000 makes no area from these lines (it only clears the selection), and neither does the Engine. Use Add Areas between Lines or Extrude Lines to Areas.");
+}
+// ---- SAP2000 26.3's foundations, from the pictures and files taken on Ahmed's PC 2026-12-04
+// (pc-captures/sap2000-objects part1 02a-02p, part3 A0-B2). Define > Foundation Properties opens "Define Foundation
+// Properties" (Foundations: Name, Type; Add New Foundation..., Add Copy of Foundation..., Modify/Show Foundation...,
+// Delete Foundation). Add New opens "Advanced Foundation Properties": Shallow Footings Isolated Footing and Combined
+// Footing, Deep Footings Pile Group, Pile Pier and Pile Shaft (the Engine has the shallow ones). Each property form has
+// General Name; Footing Material, Total Length Lx and Total Width Ly (isolated) or Total Width Ly, Left and Right
+// Cantilever L1 and L2 and Spacing S "Set at column points" (combined), Thickness T and Max Mesh Size; Soil Cover Sc and
+// Layer Properties (Soil Layer Properties: Layer Thickness, Ks, Shear Factor; 2/18000/0.1 and 2/36000/0.1). The form's
+// Parametric Definitions picture and Model 3D view are not drawn. SAP2000's .s2k holds no rows of these properties, so
+// the Engine keeps them with its model (sap_foundation_properties). Draw Isolated Foundation and Draw Strip Foundation are
+// greyed until a property of their type exists (02a, 02h); their Properties of Object box has Property and Rotation about
+// Global Z (isolated) or Intermediate Points Yes (strip). Values are kept in m and kN and shown in the model's units.
+const sapFoundKind = {sfoundI: "Isolated Footing", sfoundS: "Combined Footing"};
+async function sapFoundProps(fresh) {
+  if (fresh || !hm.sapFound || hm.sapFoundRev !== (hm.state || {}).rev) { hm.sapFound = (((await hmRun("sap_foundation_properties", {}, true)) || {}).result || {}).properties || []; hm.sapFoundRev = (hm.state || {}).rev; }
+  return hm.sapFound;
+}
+const sapFoundHas = type => (hm.sapFound || []).some(r => r.Type === type);
+const sapKs = v => +sapConv(v, {f: "kN", l: "m"}, hmU(), 1, -3, 0);
+async function sapFoundListForm() {
+  const rows = await sapFoundProps(true), again = () => { const x = document.querySelector(".dlg:last-of-type"); if (x) x.close(); sapFoundListForm(); };
+  const save = (row, was) => hmRun("sap_foundation_properties", {set: row, ...(was ? {was} : {})}, true).then(j => { if (j.ok) again(); return j; });
+  const d = listForm("Define Foundation Properties", "Foundations", rows.map(r => r.Name), [
+    ["Add New Foundation...", () => sapFoundTypeForm(type => sapFoundForm(null, type, save))],
+    ["Add Copy of Foundation...", n => { const r = rows.find(x => x.Name === n); if (r) sapFoundForm(Object.assign({}, r, {Name: r.Name + " 1"}), r.Type, save); }],
+    ["Modify/Show Foundation...", n => { const r = rows.find(x => x.Name === n); if (r) sapFoundForm(r, r.Type, (row, _) => save(row, r.Name)); }],
+    ["Delete Foundation", n => n && hmRun("sap_foundation_properties", {delete: n}, true).then(j => j.ok && again())],
+  ], n => { const r = rows.find(x => x.Name === n); if (r) sapFoundForm(r, r.Type, row => save(row, r.Name)); });
+  // The Type column beside each name.
+  const list = q(d, "#hmList"); [...list.options].forEach((o, i) => o.textContent = `${rows[i].Name}    (${rows[i].Type})`);
+  return d;
+}
+function sapFoundTypeForm(then) {
+  const tile = (t, on) => `<button type="button" data-t="${t}" ${on ? "" : 'disabled title="Not in the Engine yet"'} style="width:120px;height:80px;margin:6px">${t}</button>`;
+  const d = dialog("Advanced Foundation Properties", `<fieldset><legend>Shallow Footings</legend>${tile("Isolated Footing", 1)}${tile("Combined Footing", 1)}</fieldset>
+    <fieldset><legend>Deep Footings</legend>${tile("Pile Group")}${tile("Pile Pier")}${tile("Pile Shaft")}</fieldset>`,
+    [["OK", d => { const t = (d.querySelector("[data-t].on") || {}).dataset?.t; if (!t) { formError(d, "Click a footing type."); return false; } then(t); }], ["Cancel"]], {width: 460});
+  d.querySelectorAll("[data-t]").forEach(b => b.onclick = () => { d.querySelectorAll("[data-t]").forEach(x => x.classList.toggle("on", x === b)); });
+  return d;
+}
+async function sapFoundForm(row, type, save) {
+  const strip = type === "Combined Footing", r = row || {}, defs = await hmDefs(), U = esc(hmU().l);
+  const def = strip ? {Name: "Combined Footing", Ly: 4.5, L1: 2.5, L2: 2.5, T: 1, MeshSize: 1, SoilCover: 1} : {Name: "Isolated Footing", Lx: 4, Ly: 4, T: 1, MeshSize: 1, SoilCover: 1};
+  const si = k => r[k] !== undefined && r[k] !== "" ? +r[k] : def[k];
+  let layers = (r.Layers || "2,18000,0.1;2,36000,0.1").split(";").map(l => l.split(",").map(Number));
+  const box = (id, k, label) => `<span>${label} (${U})</span><input id="${id}" type="number" step="any" value="${+sapM(si(k)).toPrecision(8)}" style="width:110px">`;
+  const mats = defs.materials.map(m => m.name);
+  const layerText = () => `<Click to Modify (${layers.length} values)>`;
+  const d = dialog(`${strip ? "Combined" : "Isolated"} Footing Foundation Property`, `<fieldset><legend>Parameters</legend><div class="g2">
+      <b style="grid-column:1/3">General</b><span>Name</span><input id="sfName" value="${esc(r.Name || def.Name)}" style="width:180px">
+      <b style="grid-column:1/3">Footing</b><span>Footing Material</span><select id="sfMat">${opts(mats, r.Material && mats.includes(r.Material) ? r.Material : mats.includes("4000Psi") ? "4000Psi" : mats[0])}</select>
+      ${strip ? box("sfLy", "Ly", "Total Width, Ly") + box("sfL1", "L1", "Left Cantilever, L1") + box("sfL2", "L2", "Right Cantilever, L2") : box("sfLx", "Lx", "Total Length, Lx") + box("sfLy", "Ly", "Total Width, Ly")}
+      ${box("sfT", "T", "Thickness, T")}${box("sfMesh", "MeshSize", "Max Mesh Size")}
+      ${strip ? `<span>Spacing, S (${U})</span><input value="Set at column points" disabled style="width:180px">` : ""}
+      <b style="grid-column:1/3">Soil Properties</b>${box("sfSc", "SoilCover", "Soil Cover, Sc")}<span>Layer Properties</span><button type="button" id="sfLay">${esc(layerText())}</button></div></fieldset>`,
+    [["OK", d => {
+      const n = id => parseFloat(q(d, id).value), m = id => n(id) / sapM(1), name = q(d, "#sfName").value.trim();
+      if (!name) { formError(d, "Give the foundation a name."); return false; }
+      const vals = strip ? {ly: m("#sfLy"), l1: m("#sfL1"), l2: m("#sfL2")} : {lx: m("#sfLx"), ly: m("#sfLy")};
+      Object.assign(vals, {t: m("#sfT"), mesh_size: m("#sfMesh"), soil_cover: m("#sfSc")});
+      if (!Object.values(vals).every(isFinite)) { formError(d, "Enter a number in each box."); return false; }
+      save(Object.assign({name, type, material: q(d, "#sfMat").value, layers}, vals)).then(j => { if (j && j.ok) d.close(); else if (j) formError(d, j.error); });
+      return false;
+    }, true], ["Cancel"]], {width: 420});
+  q(d, "#sfLay").onclick = () => sapLayersForm(layers, l => { layers = l; q(d, "#sfLay").textContent = layerText(); });
+  return d;
+}
+// Soil Layer Properties (A0a): Layer Thickness (m), Ks (kN/m3), Shear Factor; Add Row, Delete Row. Quick Start... is not
+// in the Engine (greyed).
+function sapLayersForm(layers, then) {
+  let rows = layers.map(l => l.slice()), at = 0;
+  const d = dialog("Soil Layer Properties", `<table class="grid" id="slT" style="width:100%"></table><div style="text-align:center;margin:8px 0">
+      <button type="button" id="slAdd">Add Row</button> <button type="button" id="slDel">Delete Row</button><br><button type="button" disabled title="Not in the Engine yet" style="margin-top:6px">Quick Start...</button></div>`,
+    [["OK", d => { read(); if (!rows.length || rows.some(r => !(r[0] > 0) || !(r[1] > 0) || !isFinite(r[2]))) { formError(d, "Each layer has a thickness and Ks more than 0, and a shear factor."); return false; } then(rows); }], ["Cancel"]], {width: 420});
+  const L = esc(hmU().l), F = esc(hmU().f);
+  function read() { d.querySelectorAll("#slT tr[data-i]").forEach(tr => { const i = +tr.dataset.i, v = [...tr.querySelectorAll("input")].map(x => parseFloat(x.value)); rows[i] = [v[0] / sapM(1), v[1] / sapKs(1), v[2]]; }); }
+  function paint() {
+    q(d, "#slT").innerHTML = `<tr><th></th><th>Layer Thickness, ${L}</th><th>Ks, ${F}/${L}3</th><th>Shear Factor</th></tr>` + rows.map((r, i) => `<tr data-i="${i}"${i === at ? ' class="on"' : ""}><td>${i + 1}</td>
+      <td><input type="number" step="any" value="${+sapM(r[0]).toPrecision(8)}" style="width:90px"></td><td><input type="number" step="any" value="${+sapKs(r[1]).toPrecision(8)}" style="width:90px"></td><td><input type="number" step="any" value="${r[2]}" style="width:70px"></td></tr>`).join("");
+    d.querySelectorAll("#slT tr[data-i]").forEach(tr => tr.onclick = () => { at = +tr.dataset.i; });
+  }
+  q(d, "#slAdd").onclick = () => { read(); rows.push(rows.length ? rows[rows.length - 1].slice() : [2, 18000, 0.1]); at = rows.length - 1; paint(); };
+  q(d, "#slDel").onclick = () => { read(); if (rows.length > 1) { rows.splice(at, 1); at = Math.max(0, at - 1); } paint(); };
+  paint();
+  return d;
+}
+// Draw > Draw Isolated Foundation: a click on a joint or point puts the footing there; Draw Strip Foundation: the column
+// points in order, Enter, a right click or a double click ends it. Both run draw_sap_foundation.
+async function sapFoundClick(p, x, y) {
+  const k = sapDrawK(), type = sapFoundKind[k], props = (await sapFoundProps()).filter(r => r.Type === type);
+  const prop = props.find(r => r.Name === (hm.sapFoundProp || {})[k]) || props[0];
+  if (!prop) return hmSay(`Define a ${type} property first (Define > Foundation Properties).`, true);
+  const q3 = sapDrawPoint(p, x, y);
+  if (!q3) return hmSay(sapDrawHint(), true);
+  if (k === "sfoundI") { const j = await hmRun("draw_sap_foundation", {kind: "isolated", property: prop.Name, points: [q3], rotation: +(hm.sapFoundRot || 0)}); draw(); return j; }
+  if (hm.chain.some(c => Math.hypot(c[0] - q3[0], c[1] - q3[1], c[2] - q3[2]) < 1e-9)) return hmSay("That point is taken already: click another.", true);
+  hm.chain.push(q3); draw(); $("hint").textContent = hintText();
+}
+async function sapStripEnd() {
+  const pts = hm.chain; hm.chain = [];
+  if (pts.length < 2) { draw(); return hmSay("A strip foundation runs through two column points at least.", true); }
+  const props = (await sapFoundProps()).filter(r => r.Type === "Combined Footing"), prop = props.find(r => r.Name === (hm.sapFoundProp || {}).sfoundS) || props[0];
+  if (!prop) return hmSay("Define a Combined Footing property first (Define > Foundation Properties).", true);
+  const j = await hmRun("draw_sap_foundation", {kind: "strip", property: prop.Name, points: pts});
+  draw(); $("hint").textContent = hintText(); return j;
+}
+async function sapFoundBox(box) {
+  const k = drawKind(), type = sapFoundKind[k], list = (await sapFoundProps()).filter(r => r.Type === type).map(r => r.Name), now = (hm.sapFoundProp || {})[k];
+  box.hidden = false;
+  box.innerHTML = `<div class="dt"><b>Properties of Object</b><button class="x" title="Close">&#10005;</button></div><div class="g2" style="padding:6px 8px">
+    <span>Property</span><select id="pobjS">${list.length ? opts(list, list.includes(now) ? now : list[0]) : `<option value="">(define one first)</option>`}</select>
+    ${k === "sfoundI" ? `<span>Rotation about Global Z</span><input id="pobjR" type="number" step="any" value="${+(hm.sapFoundRot || 0)}" style="width:80px">` : `<span>Intermediate Points</span><select disabled><option>Yes</option></select>`}</div>`;
+  q(box, "#pobjS").onchange = e => { (hm.sapFoundProp = hm.sapFoundProp || {})[k] = e.target.value; e.target.blur(); };
+  if (q(box, "#pobjR")) q(box, "#pobjR").onchange = e => { hm.sapFoundRot = parseFloat(e.target.value) || 0; e.target.blur(); };
+  pobjWire(box);
+}
+// Draw > Draw Developed Elevation Definition...: on Ahmed's PC SAP2000 26.3 showed no form for it, its clicks read
+// "Grid Point L=0.", Enter did nothing and a double click opened Named Displays and Views, so no developed elevation was
+// ever defined (part 3, C0a-C0d; View > Set 2D View offers none, C4). The Engine says so; the developed views SAP2000
+// makes come from Draw/Edit General Reference Line.
+function sapDevelItem() {
+  hmSay("Draw Developed Elevation Definition: SAP2000 26.3 defines no developed elevation from this item (it shows no form), so neither does the Engine. A developed view along a line comes from Draw > Draw/Edit General Reference Line.");
+}
+// ---- Edit > Extrude, Advanced tab: SAP2000 26.3's "Define Extrusion Path" form (part 3 D1, 06f-06h): Extrusion Path
+// rows No., X, Y, Z, Twist about 1, Skew about 2, Skew about 3, Scale 2, Scale 3 (Add New Row); Quick Paths with Type of
+// Quick Path (Straight Line; 3D Circular Arc (center given), 3D Circular Arc (3rd point given), Bezier Curve, B Splines,
+// From General Ref Line), Start and End X Y Z, Number of Divisions and Insert. The path is remembered for the next
+// extrude form, as SAP2000 remembers it. Each path point after the first is where the objects move to, less the first
+// (part 3 05-07). The Engine takes twist and skew 0 and scale 1 only (what was captured), the Straight Line quick path
+// only, and has no Edit menu (Cut, Copy, Paste, Delete, Select All, Interpolate Range) on this form.
+function sapPathForm(then) {
+  // The rows are shown and typed in the model's units; hm.sapPath keeps them in metres.
+  const toU = v => +sapM(v).toPrecision(10), toM = v => v / sapM(1);
+  let rows = (hm.sapPath || []).map(r => [toU(r[0]), toU(r[1]), toU(r[2]), 0, 0, 0, 1, 1]);
+  while (rows.length < 8) rows.push([]);
+  const L = esc(hmU().l), cols = ["X", "Y", "Z", "Twist about 1", "Skew about 2", "Skew about 3", "Scale 2", "Scale 3"];
+  const d = dialog("Define Extrusion Path", `<fieldset><legend>Extrusion Path</legend><div style="max-height:220px;overflow:auto"><table class="grid" id="epT"></table></div>
+      <div style="text-align:right;margin-top:6px"><button type="button" id="epAdd">Add New Row</button></div></fieldset>
+    <fieldset><legend>Quick Paths</legend><div class="g2"><span>Type of Quick Path</span><select id="epQ">${["Straight Line", "3D Circular Arc (center given)", "3D Circular Arc (3rd point given)", "Bezier Curve", "B Splines", "From General Ref Line"].map((t, i) => `<option${i ? ' disabled title="Not in the Engine yet"' : ""}>${t}</option>`).join("")}</select></div>
+      <div style="display:grid;grid-template-columns:auto 1fr 1fr 1fr;gap:4px 6px;margin-top:6px"><span></span><b>X</b><b>Y</b><b>Z</b>
+        <span>Start</span><input id="epS0" value="0"><input id="epS1" value="0"><input id="epS2" value="0"><span>End</span><input id="epE0" value="${toU(6)}"><input id="epE1" value="${toU(3)}"><input id="epE2" value="0"></div>
+      <div class="g2" style="margin-top:6px"><span>Number of Divisions</span><span><input id="epN" type="number" min="1" value="20" style="width:70px"> <button type="button" id="epIns">Insert</button></span></div></fieldset>`,
+    [["OK", d => {
+      read(); const pts = rows.filter(r => r.length);
+      if (pts.some(r => r.slice(0, 3).some(v => !isFinite(v)))) { formError(d, "Enter X, Y and Z in each row used."); return false; }
+      if (pts.some(r => r[3] !== 0 || r[4] !== 0 || r[5] !== 0 || r[6] !== 1 || r[7] !== 1)) { formError(d, "Twist and skew other than 0, and scale other than 1, are not in the Engine yet."); return false; }
+      if (pts.length < 2) { formError(d, "A path has two points at least."); return false; }
+      hm.sapPath = pts.map(r => r.slice(0, 3).map(toM)); if (then) then(hm.sapPath);
+    }, true], ["Cancel"]], {width: 640});
+  function read() {
+    d.querySelectorAll("#epT tr[data-i]").forEach(tr => {
+      const v = [...tr.querySelectorAll("input")].map(x => x.value.trim());
+      rows[+tr.dataset.i] = v.slice(0, 3).every(x => x === "") ? [] : v.map((x, c) => x === "" ? (c >= 6 ? 1 : 0) : parseFloat(x));
+    });
+  }
+  function paint() {
+    q(d, "#epT").innerHTML = `<tr><th>No.</th>${cols.map(c => `<th>${c}${c.length === 1 ? ` (${L})` : ""}</th>`).join("")}</tr>` +
+      rows.map((r, i) => `<tr data-i="${i}"><td>${i + 1}</td>${cols.map((_, c) => `<td><input style="width:56px" value="${r.length ? r[c] : ""}"></td>`).join("")}</tr>`).join("");
+  }
+  q(d, "#epAdd").onclick = () => { read(); rows.push([]); paint(); };
+  // Insert (Straight Line): the points from Start to End in Number of Divisions, after the rows already filled.
+  q(d, "#epIns").onclick = () => {
+    read(); const n = Math.round(parseFloat(q(d, "#epN").value)), s = [0, 1, 2].map(i => parseFloat(q(d, "#epS" + i).value)), e = [0, 1, 2].map(i => parseFloat(q(d, "#epE" + i).value));
+    if (!(n >= 1) || ![...s, ...e].every(isFinite)) { formError(d, "Enter the Start and End and a Number of Divisions of 1 or more."); return; }
+    rows = rows.filter(r => r.length).concat(Array.from({length: n + 1}, (_, k) => s.map((v, i) => +(v + (e[i] - v) * k / n).toPrecision(10)).concat([0, 0, 0, 1, 1])));
+    while (rows.length < 8) rows.push([]); paint();
+  };
+  paint();
+  return d;
 }
 // Edit > Extrude > Add Solids between Areas: SAP2000's "Area to Area Extrusion" form (07c): Number of Subdivisions
 // Along Direction 1, 2 and 3 (2, 2, 2), Make Best Shape, Regular Shape (Block) and its Normal Direction (greyed until
@@ -8569,6 +8746,7 @@ function sapGrlBox(box) {
 async function sapObjBox(box) {
   const k = drawKind();
   if (k === "sgrl") return sapGrlBox(box);
+  if (sapFoundKind[k]) return sapFoundBox(box);
   const line = k === "beam", type = line ? (hm.sapLine || "frame") : sapDrawKinds[k];
   const list = type === "frame" ? (await drawSection("beam")).list : await sapProps(type), now = type === "frame" ? hm.sec.beam : (hm.sapProp || {})[type];
   box.hidden = false;
@@ -10001,8 +10179,12 @@ function eteAlign() {
 }
 function eteExtrude(what) {
   // Extrude Joints to Frames / Frames to Shells: Linear (dx, dy, dz, Number) or Radial (about a point, Angle, Number, Total Drop).
-  const U = esc(hmU().l), frames_ = what === "frames", box = (id, v) => `<span><input id="${id}" value="${v}" style="width:100px"> ${U}</span>`;
-  const d = dialog(frames_ ? "Extrude Frames to Shells" : "Extrude Joints to Frames", `<div class="itabs"><button class="on" data-page="lin">Linear Extrusion</button><button data-page="rad">Radial Extrusion</button></div>
+  // In SAP2000 (Extrude Points to Frames/Cables, Extrude Lines to Areas) there is a third tab, Advanced: an extrusion path
+  // (Define/Modify Path, sapPathForm), each step one frame or area with the section drawn with (part 3 05-06, Ahmed's PC
+  // 2026-12-04).
+  const U = esc(hmU().l), frames_ = what === "frames", sap = program === "sap2000", box = (id, v) => `<span><input id="${id}" value="${v}" style="width:100px"> ${U}</span>`;
+  const d = dialog(frames_ ? (sap ? "Extrude Lines to Areas" : "Extrude Frames to Shells") : (sap ? "Extrude Points to Frames/Cables" : "Extrude Joints to Frames"), `<div class="itabs"><button class="on" data-page="lin">Linear Extrusion</button><button data-page="rad">Radial Extrusion</button>${sap ? '<button data-page="adv">Advanced</button>' : ""}</div>
+    ${sap ? `<div class="ipage" data-page="adv"><div style="text-align:center;margin:18px 0"><button type="button" id="exPath">Define/Modify Path...</button><p class="kv" id="exPathN"></p></div></div>` : ""}
     <div class="ipage on" data-page="lin"><fieldset><legend>Increment Data</legend><div class="g2"><span>dx</span>${box("exX", 0)}<span>dy</span>${box("exY", 0)}<span>dz</span>${box("exZ", 0)}</div><div style="text-align:center;margin:8px 0"><button type="button" id="exP">Pick Two Points on Model</button></div><div class="g2"><span>Number</span><input id="exN" value="1" style="width:100px"></div></fieldset></div>
     <div class="ipage" data-page="rad"><fieldset><legend>Rotate About Point with:</legend><div class="g2"><span>X-Coordinate</span>${box("exCX", 0)}<span>Y-Coordinate</span>${box("exCY", 0)}</div><div style="text-align:center;margin:8px 0"><button type="button" id="exP1">Pick One Point on Model</button></div></fieldset>
       <fieldset><legend>Increment Data</legend><div class="g2"><span>Angle</span><span><input id="exA" value="0" style="width:100px"> deg</span><span>Number</span><input id="exRN" value="0" style="width:100px"><span>Total Drop</span>${box("exD", 0)}</div></fieldset></div>
@@ -10010,8 +10192,18 @@ function eteExtrude(what) {
     [["OK", d => { go(d, true); return false; }], ["Close"], ["Apply", d => { go(d, false); return false; }, true]], {width: 330});
   q(d, "#exP").onclick = () => etePick(d, 2, pts => { q(d, "#exX").value = num(pts[1][0] - pts[0][0]); q(d, "#exY").value = num(pts[1][1] - pts[0][1]); q(d, "#exZ").value = num(pts[1][2] - pts[0][2]); });
   q(d, "#exP1").onclick = () => etePick(d, 1, pts => { q(d, "#exCX").value = num(pts[0][0]); q(d, "#exCY").value = num(pts[0][1]); });
+  if (sap) { const says = () => { q(d, "#exPathN").textContent = hm.sapPath ? `A path of ${hm.sapPath.length} points.` : "No path defined."; }; q(d, "#exPath").onclick = () => sapPathForm(says); says(); }
   async function go(d, close) {
     const lin = q(d, ".itabs button.on").dataset.page === "lin", n = s => fnum(d, s);
+    if (q(d, ".itabs button.on").dataset.page === "adv") {
+      if (!hm.sapPath) { formError(d, "Define the path first (Define/Modify Path...)."); return; }
+      const path = hm.sapPath.map(r => r.map(sapM)), args = {what: frames_ ? "lines" : "points", path};
+      if (!frames_) { args.points = [...selJ].map(x => pointXyz.get(String(x))).filter(Boolean); if (!args.points.length) { formError(d, "Select the joints to extrude."); return; } args.section = (await drawSection("beam")).now; }
+      else { const fs = [...sel].map(objOf).filter(o => o && o.type === "f"); if (!fs.length) { formError(d, "Select the frames to extrude."); return; } args.lines = fs.map(o => [...o.a, ...o.b]); args.section = (await drawSection("slab")).now; }
+      const j = await hmRun("extrude_along_path", args, true); if (!j.ok) { formError(d, j.error); return; }
+      if (frames_ && q(d, "#exDel").checked) await hmRun("delete_objects", {frames: hmSelected("f"), areas: []}, true);
+      formError(d, ""); hmSay("Extruded along the path. Edit > Undo steps back."); if (close) d.close(); return;
+    }
     const steps = [];
     if (lin) { const v = [n("#exX"), n("#exY"), n("#exZ"), n("#exN")]; if (!v.every(isFinite) || !(v[3] >= 1)) { formError(d, "Enter numbers for dx, dy, dz and a Number of 1 or more."); return; } for (let k = 1; k <= Math.round(v[3]); k++) steps.push(p => [p[0] + v[0] * k, p[1] + v[1] * k, p[2] + v[2] * k]); }
     else { const v = [n("#exCX"), n("#exCY"), n("#exA"), n("#exRN"), n("#exD")]; if (!v.every(isFinite) || !(v[3] >= 1)) { formError(d, "Enter the point, an Angle, a Number of 1 or more and the Total Drop."); return; } const N = Math.round(v[3]); for (let k = 1; k <= N; k++) { const t = v[2] * k * Math.PI / 180, c = Math.cos(t), s = Math.sin(t); steps.push(p => [v[0] + (p[0] - v[0]) * c - (p[1] - v[1]) * s, v[1] + (p[0] - v[0]) * s + (p[1] - v[1]) * c, p[2] - v[4] * k / N]); } }
@@ -10556,7 +10748,9 @@ async function modelAct(a) {
     case "sapConvertAreas": return sapConvertAreas();
     case "sapGrl": return sapGrlForm();
     case "sapLabels": return sapLabelsForm();
-    case "sapRefPoint": return hmSay("Draw Reference Point is greyed in SAP2000 26.3 in every view.", true);
+    case "sapRefPoint": return hmSay("Draw Reference Point is not in the Engine yet: what SAP2000 26.3 draws with it is still to be captured.", true);
+    case "sapFoundProps": return sapFoundListForm();
+    case "sapDevel": return sapDevelItem();
     case "sapConvertLines": return sapConvertLines();
     case "sapAreaToArea": return sapAreaToAreaForm();
     case "sapLineToLine": return sapLineToLineForm();
@@ -29210,6 +29404,7 @@ function drawEnd(p) { hm.chain = []; hm.reshape = null; if (!drawCtl.keep) drawC
 // Enter, as ETABS's help says: it ends the line of frames or walls being drawn, and closes a floor or wall drawn by its
 // corners once it has three.
 function drawEnter(p) {
+  if (program === "sap2000" && sapDrawK() === "sfoundS") return sapStripEnd();
   if (edxEnter(p)) return;
   if (drawKind() !== "floor") return drawEnd(p);
   if (hm.chain.length < 3) return hmSay("A floor or wall has three corners at least: click another, then Enter.", true);
