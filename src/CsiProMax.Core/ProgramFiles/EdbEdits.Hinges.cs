@@ -46,7 +46,7 @@ public sealed partial class EdbEdits
         (double F, double D) b = points[1], c = points[2], d = points[3], e = points[4];
         (double F, double D) Half((double F, double D) p, (double F, double D) q) => ((p.F + q.F) / 2, (p.D + q.D) / 2);
         var side = new[] { b, Half(b, c), c, Half(c, d), d, e };
-        var all = side.Reverse().Select(p => (F: -p.F, D: -p.D)).Append((F: 0.0, D: 0.0)).Concat(side).ToList();
+        var all = Enumerable.Reverse(side).Select(p => (F: -p.F, D: -p.D)).Append((F: 0.0, D: 0.0)).Concat(side).ToList();
         Doubles(curve.Field("Displacement")!, all.Select(p => p.D));
         Doubles(curve.Field("Force")!, all.Select(p => p.F));
         Doubles(curve.Field("PositiveAcceptance")!, [io, ls, cp]);
