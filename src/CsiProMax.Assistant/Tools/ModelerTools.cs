@@ -309,7 +309,7 @@ public static class ModelerTools
         var o = Offline(e);
         var name = a.Need("name");
         var kind = a.Need("kind");
-        var material = a.Text("material", ModelEdit.DefaultConcrete);
+        var material = a.Text("material", ModelEdit.ConcreteOf(o.Model));
         material = e.Materials().FirstOrDefault(m => string.Equals(m, material, StringComparison.OrdinalIgnoreCase))
             ?? throw new ToolInputException($"There is no material '{material}'. The model has: {string.Join(", ", e.Materials())}.");
         switch (kind)
