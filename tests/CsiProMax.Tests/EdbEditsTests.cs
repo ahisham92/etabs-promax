@@ -140,6 +140,7 @@ static class EdbEditsTests
         Txt(f[0], name); f[1].Number = point; f[2].Number = story; f[5].Number = fixedBase ? 12 : 7;
         foreach (var (i, v) in new[] { (7, x), (8, y), (9, z), (10, x), (11, y), (12, z) }) Dbl(f[i], v);
         f[14].Number = connected.Count;
+        f[20].Items = Ints(Kind.Byte, connected.Count > 0 ? 1 : 0, 1, 0, 0, 0, 0, 0, 0, 0, 0);
         Txt(f[33], G());
         if (fixedBase)
         {
@@ -292,7 +293,7 @@ static class EdbEditsTests
             Check(Numbers(f[35].Items![2]) == "1 1 1 0 0 0" && f[35].Items![3].Number == 33, "pinned: UX UY UZ, and 33");
             Check(Connected(joint) == ("", ""), "no connected objects");
             Check(f[33].Text != List(back, 4, 0)[6].Items![33].Text, "a new GUID, not the copied joint's");
-            Refused(() => new EdbEdits(back).AddJoint(20000, 0, 3000), "above the base", "a joint above the base");
+            Refused(() => new EdbEdits(back).AddJoint(20000, 0, 1500), "not a story level", "a joint between levels");
             Refused(() => new EdbEdits(back).AddJoint(0, 0, 0), "there already", "a joint on a plan point used already");
             Refused(() => new EdbEdits(back).AddJoint(20000, 0, 0, "8"), "a second joint named 8", "a name used already");
         });
@@ -467,6 +468,24 @@ static class EdbEditsTests
             Check(mass[4].Number == 1 && mass[5].Number == 1 && Numbers(mass[6]) == "2" && Numbers(mass[7]) == "0.25", "Live times 0.25");
             Refused(() => new EdbEdits(back).AddCombination("COMB2", [("Dead", 1)]), "has some already", "a second combination");
             Refused(() => new EdbEdits(back).SetMassSourceLoads([("Dead", 1)]), "takes load patterns already", "loads twice");
+        });
+
+        yield return ("EDB edits (series 2): a joint on a story above the base has no restraint, and deleting the slab just added gives back the very same file", () =>
+        {
+            var before = Open(Model()).Write();
+            var m = Open(before);
+            var edits = new EdbEdits(m);
+            Check(edits.AddJoint(20000, 0, 3000) == "8", "joint 8");
+            var back = Open(m.Write());
+            var joint = List(back, 4, 0)[^1].Items!;
+            Check(joint[2].Number == 2 && joint[9].Double == 3000 && joint[35].Class is null && joint[14].Number == 0 && joint[15].Number == 1, "on Story1, no restraint, nothing connected, a user joint");
+            Check(joint[20].Items![0].Number == 0 && List(back, 4, 0)[5].Items![20].Items![0].Number == 1, "flag 20 off on the joint on its own only");
+            var m2 = Open(before);
+            new EdbEdits(m2).AddArea(["2", "3", "6", "5"], "SLAB200");
+            var added = Open(m2.Write());
+            new EdbEdits(added).DeleteArea("2");
+            Check(added.Write().AsSpan().SequenceEqual(before), "the area, its floor bay and the joints' connections gone, nothing else changed");
+            Refused(() => new EdbEdits(Open(before)).DeleteArea("9"), "no area 9", "an area the model has not");
         });
 
         yield return ("EDB edits: a load pattern brings its linear static case, and a line load is added from a file that has one", () =>

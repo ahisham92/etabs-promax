@@ -31,7 +31,8 @@ const string Help = """
                                  set-frame-angle frame degrees | add-area-load area pattern value | add-slab name like
                                  thickness | set-area-property area property | add-static-case name pattern:scale ... |
                                  set-mass-loads pattern:scale ... | add-group name joint:j frame:f ... |
-                                 add-combination name case:scale ... |
+                                 add-combination name case:scale ... | set-area-modifiers area m1..m10 |
+                                 delete-area name |
                                  clear-results (in the file's own units). --shapes: a file of the same
                                  version to copy the shape of a record the model has none of.
       cpm file-formats <file>    The record classes and format numbers in a program's model file, as one line of the
@@ -185,6 +186,8 @@ try
                     "set-mass-loads" => Do(() => edits.SetMassSourceLoads(w.Skip(1).Select(t => t.Split(':')).Select(p => (p[0], Number(p[1], "scale"))).ToList())),
                     "add-group" => Do(() => edits.AddGroup(S(1), w.Skip(2).Where(t => t.StartsWith("joint:")).Select(t => t[6..]).ToList(), w.Skip(2).Where(t => t.StartsWith("frame:")).Select(t => t[6..]).ToList())),
                     "add-combination" => Do(() => edits.AddCombination(S(1), w.Skip(2).Select(t => t.Split(':')).Select(p => (p[0], Number(p[1], "scale"))).ToList())),
+                    "set-area-modifiers" => Do(() => edits.SetAreaModifiers(S(1), Enumerable.Range(2, 10).Select(D).ToList())),
+                    "delete-area" => Do(() => edits.DeleteArea(S(1))),
                     "clear-results" => string.Join("; ", CsiProMax.ProgramFiles.AnalysisResults.Clear(model)) is { Length: > 0 } c ? c : "no results to clear",
                     _ => throw new UserError($"There is no edit '{w[0]}'."),
                 };

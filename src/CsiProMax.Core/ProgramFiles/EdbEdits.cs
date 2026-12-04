@@ -69,16 +69,20 @@ public sealed class EdbEdits
         var joints = List(ObjectsSection, JointList, "joints");
         var stories = Stories();
         var story = StoryAt(stories, z);
-        if (story != stories.Count)
-            throw Refused($"a joint above the base level (z = {N(z)}); the series added one only at the base");
+        var atBase = story == stories.Count;
         var points = List(BaysSection, PointNameList, "plan points");
         if (PointAt(points, x, y) is { } existing)
             throw Refused($"a joint at plan point {existing.Field("Name")!.Text}, which is there already; the series added a joint only at a new plan point");
         name ??= NextNumber(joints, JName);
         Unique(joints, JName, name, "joint");
 
-        var template = joints.LastOrDefault(j => Is(j, "Joint", 8) && j.Items![JStory].Number == story && j.Items[JRestraint].Class == "JointRestraint" && j.Items[JRestraint].Format == 1)
-            ?? throw NoTemplate("a restrained joint at the base level");
+        // At the base the program gave the new joint a pinned restraint; on a story above (30 of series 2: joint 31 at
+        // (9, 9, 3) m) none, like the other joints there.
+        var template = atBase
+            ? joints.LastOrDefault(j => Is(j, "Joint", 8) && j.Items![JStory].Number == story && j.Items[JRestraint].Class == "JointRestraint" && j.Items[JRestraint].Format == 1)
+                ?? throw NoTemplate("a restrained joint at the base level")
+            : joints.LastOrDefault(j => Is(j, "Joint", 8) && j.Items![JStory].Number == story && j.Items[JRestraint].Class is null && j.Items[JForces].Items is null)
+                ?? throw NoTemplate($"a joint with no restraint or load at z = {N(z)}");
         var point = AppendPoint(points, x, y, NextNumber(points, 1));
 
         var joint = Fresh(template);
@@ -91,6 +95,15 @@ public sealed class EdbEdits
         var (types, numbers) = Connections(joint);
         types.Items = null;
         numbers.Items = null;
+        if (!atBase)
+        {
+            // The first of field 20's flags: 1 on a joint with a column, 0 on a joint on its own (series 2, 30).
+            if (f[20].Items is not { Count: > 0 } flags) throw NoTemplate("a joint's flags");
+            flags[0].Number = 0;
+            joints.Add(joint);
+            Changed();
+            return name;
+        }
         // The restraint ETABS gave the new base joint: UX UY UZ, and 33 where a fixed base joint has 32.
         var restraint = f[JRestraint].Items!;
         var dofs = restraint[2].Items ?? throw NoTemplate("a joint restraint with its six directions");
@@ -724,6 +737,46 @@ public sealed class EdbEdits
     }
 
     const int ComboList = 5;
+
+    /// <summary>Sets an area's stiffness modifiers (f11, f22, f12, m11, m22, m12, v13, v23, mass, weight), as 27 of
+    /// series 2 did on slab 1 (m11 and m22 at 0.25).</summary>
+    public void SetAreaModifiers(string area, IReadOnlyList<double> modifiers)
+    {
+        if (modifiers.Count != 10) throw Refused($"{modifiers.Count} area modifiers; the program keeps 10");
+        var record = Find(List(ObjectsSection, ShellList, "areas"), SName, area, "area", "Shell", 30);
+        var field = record.Field("Modifiers") ?? throw NoTemplate("an area's modifiers in its layout");
+        if (field.Class is not null) throw Refused($"area {area}, which has modifiers already; the series set them on an area with none");
+        var modifier = Blank("ShellModifier", 1);
+        SetText(modifier.Field("Guid")!, Guid.NewGuid().ToString("D"));
+        modifier.Items![1].Number = 1;
+        modifier.Field("Values")!.Items = modifiers.Select(DoubleValue).ToList();
+        record.Items![record.Items.IndexOf(field)] = Named(modifier, field.Name);
+        Changed();
+    }
+
+    /// <summary>Deletes an area as ETABS did in the series (slab 2, 31 of series 2): the area, its place in its joints'
+    /// connected objects, and its floor bay. Proven only for the last area of the list, whose bay is the last floor bay,
+    /// in a model whose groups list no areas.</summary>
+    public void DeleteArea(string name)
+    {
+        var joints = List(ObjectsSection, JointList, "joints");
+        var shells = List(ObjectsSection, ShellList, "areas");
+        var shell = Find(shells, SName, name, "area", "Shell", 30);
+        var number = shells.IndexOf(shell) + 1;
+        if (number != shells.Count) throw Refused($"deleting area {name}, which is not the last area; the areas after it would be renumbered");
+        foreach (var group in Model.Section(GroupsSection).All("Group"))
+            if (group.Field("IsAll")?.Number == 0 && (group.Field("NAreas")?.Number ?? 0) != 0)
+                throw Refused($"deleting an area in a model whose group {group.Field("Name")?.Text} lists areas");
+        var bays = FloorBays();
+        var bay = (int)shell.Items![SBay].Number;
+        if (shells.Any(o => o != shell && o.Items![SBay].Number == bay)) throw Refused($"deleting area {name}, whose floor bay another area uses");
+        if (bay != bays.Count) throw Refused($"deleting area {name}, whose floor bay is not the last; the bays after it would be renumbered");
+        foreach (var corner in shell.Items[SJoints].Items!)
+            Disconnect(Item(joints, (int)corner.Number, "joint"), AreaObject, number);
+        shells.RemoveAt(number - 1);
+        bays.RemoveAt(bay - 1);
+        Changed();
+    }
 
     /// <summary>The program's colour for a new item it gives no colour of its own (grey, 13 of series 2).</summary>
     const int NewColour = 8421504;
