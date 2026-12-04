@@ -363,7 +363,9 @@ public static class S2kWriter
         // The model's own groups (Define > Groups), by the SAP2000 names of their objects.
         foreach (var g in GroupDefs.Groups(m))
         {
-            if (!groups.ContainsKey(g.Name)) groups[g.Name] = [];
+            // A group of the engineer's named as a story is theirs alone: the story's own group is left out, so the file
+            // reads back as they made it (edit carry, 2026-12-04: define_group "Story1" was read back as the story's).
+            if (!groups.ContainsKey(g.Name) || m.Stories.Exists(s => s.Name.Equals(g.Name, StringComparison.Ordinal))) groups[g.Name] = [];
             foreach (var (type, label, story) in g.Members)
             {
                 if (type == "LINE" && frameNames.TryGetValue((label, story), out var f)) groups[g.Name].Add(("Frame", f));

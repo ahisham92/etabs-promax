@@ -59,7 +59,7 @@ static class RunMonitorTests
             finally { try { Directory.Delete(root, true); } catch (IOException) { } }
         });
 
-        yield return ("run version: a copy saved by a newer version is not opened by an older one, and an older version than the model's is said", () =>
+        yield return ("run version: a copy saved by another version is not opened again, and another version than the model's is said, newer or older", () =>
         {
             var folder = Path.Combine(Path.GetTempPath(), "cpm-version-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(folder);
@@ -67,37 +67,20 @@ static class RunMonitorTests
             {
                 var v23 = new CsiInstall("ETABS 23", "C:/CSI/ETABS 23", "C:/CSI/ETABS 23/ETABS.exe", "C:/CSI/ETABS 23/ETABSv1.dll", new Version(23, 2, 0));
                 var v22 = new CsiInstall("ETABS 22", "C:/CSI/ETABS 22", "C:/CSI/ETABS 22/ETABS.exe", "C:/CSI/ETABS 22/ETABSv1.dll", new Version(22, 1, 0));
-                Check(EngineRun.SavedByNewer(folder, "m", v22) is null, "no note: nothing to say");
+                Check(EngineRun.SavedByOther(folder, "m", v22) is null, "no note: nothing to say");
                 EngineRun.KeepVersion(folder, "m", v23);
-                Check(EngineRun.SavedByNewer(folder, "m", v22) == "ETABS 23", "an ETABS 23 copy is not opened in ETABS 22");
-                Check(EngineRun.SavedByNewer(folder, "m", v23) is null, "the same version opens it");
-                Check(EngineRun.SavedByNewer(folder, "m", null) is null, "one version installed: as before");
+                Check(EngineRun.SavedByOther(folder, "m", v22) == "ETABS 23", "an ETABS 23 copy is not opened in ETABS 22");
+                Check(EngineRun.SavedByOther(folder, "m", v23) is null, "the same version opens it");
+                Check(EngineRun.SavedByOther(folder, "m", null) is null, "one version installed: as before");
                 EngineRun.KeepVersion(folder, "m", v22);
-                Check(EngineRun.SavedByNewer(folder, "m", v23) is null, "a newer version opens an older copy");
+                Check(EngineRun.SavedByOther(folder, "m", v23) == "ETABS 22", "an ETABS 22 copy is not opened in ETABS 23 either: the text file goes in");
                 EngineRun.KeepVersion(folder, "m", null);
                 Check(!File.Exists(EngineRun.VersionFile(folder, "m")), "no version chosen: no note");
-                Check(EngineRun.Older(v22, "23.2.0") is { } said && said.Contains("23.2.0") && said.Contains("ETABS 22"), "older than the model is said");
-                Check(EngineRun.Older(v23, "23.2.0") is null && EngineRun.Older(v23, "22.0.0") is null && EngineRun.Older(null, "23.2.0") is null, "not older: nothing said");
+                Check(EngineRun.Differs(v22, "23.2.0") is { } down && down.Contains("23.2.0") && down.Contains("ETABS 22") && down.Contains("text file"), "an older version than the model is said");
+                Check(EngineRun.Differs(v23, "22.0.0") is { } up && up.Contains("text file"), "a newer one too");
+                Check(EngineRun.Differs(v23, "23.2.0") is null && EngineRun.Differs(null, "23.2.0") is null, "the same version: nothing said");
             }
             finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
-        });
-
-        yield return ("run version: what an older version did not keep of the model's text file is listed, line by line and setting by setting", () =>
-        {
-            var ours = string.Join("\n",
-                "$ PROGRAM INFORMATION", "  PROGRAM  \"ETABS\"  VERSION \"23.2.0\"",
-                "$ LOAD PATTERNS", "  LOADPATTERN \"DEAD\"  TYPE  \"Dead\"  SELFWEIGHT  1", "  LOADPATTERN \"W1\"  TYPE  \"Wind\"  SELFWEIGHT  0  NOTIONALLOAD  0.002",
-                "$ AUTO WIND LOADS", "  WINDLOAD \"W1\" TYPE \"ASCE 7-22\" EXPOSURE \"C\"");
-            var theirs = string.Join("\n",
-                "$ PROGRAM INFORMATION", "  PROGRAM  \"ETABS\"  VERSION \"22.1.0\"",
-                "$ LOAD PATTERNS", "  LOADPATTERN \"DEAD\"  TYPE  \"Dead\"  SELFWEIGHT  1.0000", "  LOADPATTERN \"W1\"  TYPE  \"Wind\"  SELFWEIGHT  0",
-                "  LOADPATTERN \"LIVE\"  TYPE  \"Live\"  SELFWEIGHT  0");
-            var lost = VersionLoss.Lost(ours, theirs);
-            Check(lost.Count == 2, "two items: " + string.Join(" | ", lost));
-            Check(lost.Any(l => l.Contains("LOADPATTERN \"W1\" lost NOTIONALLOAD")), "a setting it dropped");
-            Check(lost.Any(l => l.StartsWith("AUTO WIND LOADS: WINDLOAD \"W1\" is gone")), "a line it dropped");
-            Check(!lost.Any(l => l.Contains("PROGRAM") || l.Contains("LIVE") || l.Contains("DEAD")), "its own version line, a line it added and a number written another way are not losses");
-            Check(VersionLoss.Lost(ours, ours).Count == 0, "the same text loses nothing");
         });
 
         yield return ("run version: the Run form offers the versions, and the chosen one starts from its own program file", () =>
@@ -109,9 +92,9 @@ static class RunMonitorTests
             Check(scratch.Contains("CsiInstalls.Chosen(_program)") && scratch.Contains("GetMethod(\"CreateObject\", [typeof(string)])!.Invoke(helper, [chosen.Exe])"), "the window starts the chosen version");
             var bridge = File.ReadAllText(Path.Combine(root, "src/CsiProMax.Plugin/ApiBridge.cs"));
             Check(bridge.Contains("progId.EndsWith(\".exe\"") && bridge.Contains("GetMethod(\"CreateObject\""), "older programs through PowerShell start the chosen version too");
-            Check(page.Contains("function engineAskShow(st)") && page.Contains("enginePost({answer: \"go\"})") && page.Contains("enginePost({answer: \"stop\"})"), "the Run Monitor asks before an older version runs");
+            Check(page.Contains("function engineNoticeShow(st)") && page.Contains("last = st; paint(); engineNoticeShow(st);"), "the Run Monitor shows the notice of another version");
             var run = File.ReadAllText(Path.Combine(root, "src/CsiProMax.Assistant/Tools/EngineRun.cs"));
-            Check(run.Contains("if (!AskFirst(mon, question, items,") && run.Contains("[\"ask\"] = _ask?.DeepClone()"), "the run waits for the answer");
+            Check(run.Contains("[\"notice\"] = _notice?.DeepClone()") && run.Contains("so it goes in as its text file"), "the run goes on and says so, with the import messages");
             var field = File.ReadAllText(Path.Combine(root, "src/CsiProMax.Assistant/FieldTest.cs"));
             Check(field.Contains("VersionPickerField.Run(ctx, program, file)"), "the field test tries each installed version");
             Check(ApiPipe.HostCommand("p.dll", "a.dll", "C:/CSI/ETABS 22/ETABS.exe", "pipe", "start", 0).Contains("'C:/CSI/ETABS 22/ETABS.exe'"), "the program file goes to the bridge");

@@ -525,8 +525,9 @@ public static class EtabsTableRows
                     foreach (var dof in new[] { "UX", "UY", "UZ", "RX", "RY", "RZ" }) r[dof] = dofs.Contains(dof) ? "Yes" : "No";
                     add("Analysis Options - Active Degrees of Freedom", r);
                     break;
-                case "MODELHINGESINLINKS" when w.Count == 2 && !Yes(E2kText.Unquote(w[1])):
-                    add("Analysis Options - Analysis Model for Nonlinear Hinges", new() { ["ModelingOpt"] = "WithinElements" });
+                case "MODELHINGESINLINKS" when w.Count == 2:
+                    // "Yes" is the table's SeparateLink (analysis-options capture ao-1, 2026-12-04); a damping option after it is not given.
+                    add("Analysis Options - Analysis Model for Nonlinear Hinges", new() { ["ModelingOpt"] = Yes(E2kText.Unquote(w[1])) ? "SeparateLink" : "WithinElements" });
                     break;
                 case "PDELTA" when d.TryGetValue("METHOD", out var mth):
                     method = mth; tol = Val(d, "TOL");
@@ -631,7 +632,7 @@ public static class EtabsTableRows
                     add("Modal Case Definitions - Ritz", r);
                 }
             }
-            else if (type == "Nonlinear Static Staged Construction" && words.IsSubsetOf(["TYPE", "INITCOND", "MASSSOURCE", "STAGE", "PROVIDEOUTPUT", "OPERATION", "OBJECTTYPE", "OBJECTNAME", "AGE",
+            else if (type == "Nonlinear Static Staged Construction" && words.IsSubsetOf(["TYPE", "INITCOND", "MASSSOURCE", "STAGE", "DURATION", "PROVIDEOUTPUT", "USERCOMMENT", "OPERATION", "OBJECTTYPE", "OBJECTNAME", "AGE",
                          "LOADTYPE", "LOADNAME", "SF", "RESULTSSAVEDSTAGED", "SOLUTIONSCHEME", "MAXTOTALSTEPS", "MAXNULLSTEPS", "MAXEVENTSPERSTEP"])
                      && Token(c.Lines, "INITCOND") == "NONE" && Token(c.Lines, "RESULTSSAVEDSTAGED") == "FinalStageEnd" && Token(c.Lines, "SOLUTIONSCHEME") == "Iterative Events")
             {
@@ -656,7 +657,10 @@ public static class EtabsTableRows
                         else continue;
                         if (newStage)
                         {
-                            r["StageName"] = stages[s]; r["Duration"] = "0";
+                            r["StageName"] = stages[s];
+                            var head = c.Lines.FirstOrDefault(x => Token([x], "STAGE") == stages[s] && Token([x], "OPERATION") is null);
+                            r["Duration"] = head is not null && Token([head], "DURATION") is { } dur && E2kText.TryNumber(dur, out var days) ? N(days) : "0";
+                            r["Comments"] = head is not null ? Token([head], "USERCOMMENT") ?? "" : "";
                             r["Output"] = c.Lines.Any(x => Token([x], "STAGE") == stages[s] && Yes(Token([x], "PROVIDEOUTPUT"))) ? "Yes" : "No";
                         }
                         if (first)
@@ -826,9 +830,19 @@ public static class EtabsTableRows
                     add("Area Assignments - Wall Auto Mesh Options", new() { ["UniqueName"] = u, ["MeshOption"] = mesh, ["Nv"] = "", ["Nh"] = "", ["Restraints"] = restraints });
                 add("Area Assignments - Wall Rebar Ratio for Creep Analysis", new() { ["UniqueName"] = u, ["RebarOption"] = "Default", ["UserRatio"] = "" });
             }
-            else if (restraints is not null && Token(a.Extra, "OBJMESHTYPE") is null)
+            else if (restraints is not null && Token(a.Extra, "OBJMESHTYPE") is null or "DEFAULT")
                 add("Area Assignments - Floor Auto Mesh Options", new() { ["UniqueName"] = u, ["MeshOption"] = "Default", ["N1"] = "", ["N2"] = "", ["AtBeams"] = "", ["AtWalls"] = "",
                     ["AtGrids"] = "", ["Submesh"] = "", ["SubmeshSize"] = "", ["Restraints"] = restraints });
+            // A floor meshed by cookie cut at beams and walls with a submesh size, as the analysis-options capture's ao-1 holds it
+            // (ETABS 23.2, 2026-12-04): OBJMESHTYPE "AUTOMESH" MESHAT "BEAMS" MESHAT "WALLS" MAXMESHSIZE 370.
+            else if (restraints is not null && Token(a.Extra, "OBJMESHTYPE") == "AUTOMESH" && Token(a.Extra, "MAXMESHSIZE") is { } size && E2kText.TryNumber(size, out var submesh))
+            {
+                var at = a.Extra.SelectMany(x => x.Select((w, i) => (w, i, x))).Where(z => z.w.Equals("MESHAT", StringComparison.OrdinalIgnoreCase) && z.i + 1 < z.x.Count)
+                    .Select(z => E2kText.Unquote(z.x[z.i + 1]).ToUpperInvariant()).ToHashSet();
+                if (at.IsSubsetOf(["BEAMS", "WALLS", "GRIDS"]))
+                    add("Area Assignments - Floor Auto Mesh Options", new() { ["UniqueName"] = u, ["MeshOption"] = "Auto Cookie Cut", ["N1"] = "", ["N2"] = "", ["AtBeams"] = at.Contains("BEAMS") ? "Yes" : "No",
+                        ["AtWalls"] = at.Contains("WALLS") ? "Yes" : "No", ["AtGrids"] = at.Contains("GRIDS") ? "Yes" : "No", ["Submesh"] = "Yes", ["SubmeshSize"] = N(submesh), ["Restraints"] = restraints });
+            }
         }
 
         // ---- groups: the objects in them ----
