@@ -45,6 +45,9 @@ public sealed class SolverResults
     {
         /// <summary>The second 128 characters of the name field: another case kept with it (a linear case: the P-delta case it starts from; a P-delta case: the modal case), or empty.</summary>
         public string Second { get; init; } = "";
+        /// <summary>Where the case's record starts and ends in the .Y index.</summary>
+        public int IndexStart { get; init; }
+        public int IndexEnd { get; init; }
     }
 
     public int Version { get; private init; }
@@ -142,7 +145,7 @@ public sealed class SolverResults
                 p += 22;
             }
             cases.Add(new Case(starts[c].Name, starts[c].Number, starts[c].Kind,
-                steps.ToDictionary(k => k.Key, k => (IReadOnlyList<(long, long)>)k.Value, StringComparer.OrdinalIgnoreCase)) { Second = starts[c].Second });
+                steps.ToDictionary(k => k.Key, k => (IReadOnlyList<(long, long)>)k.Value, StringComparer.OrdinalIgnoreCase)) { Second = starts[c].Second, IndexStart = starts[c].At, IndexEnd = to });
         }
         return cases;
     }
@@ -179,6 +182,46 @@ public sealed class SolverResults
         }
         if (names.Count == 0) throw new InvalidDataException("The analysis model (.msh) lists no joints.");
         return names;
+    }
+
+    /// <summary>One mode of a modal case, as the program's Modal Periods give it (eigenvalue in rad/s squared).</summary>
+    public readonly record struct Mode(int Number, double Eigenvalue, double Period, double Frequency, double CircularFrequency);
+
+    /// <summary>
+    /// The modes of a modal case, from the .Y index: after the whole numbers 1001 and the modes sought, a 20-byte record
+    /// per mode (the eigenvalue, 1.0, a whole number) from 48 bytes on. As many modes are read as the case has steps
+    /// (the modes found). From the stored eigenvalue: period 2 pi / sqrt(eigenvalue), frequency 1 / period, circular
+    /// frequency 2 pi x frequency, and the eigenvalue shown as its square: the program's own digits (proven on five
+    /// runs, 38 modes, 2026-12-04). Throws when the records are not there as learnt.
+    /// </summary>
+    public List<Mode> Modes(string caseName)
+    {
+        var c = Cases.FirstOrDefault(x => x.Name.Equals(caseName, StringComparison.OrdinalIgnoreCase))
+            ?? throw new InvalidDataException($"The run has no load case {caseName}.");
+        if (!Families.TryGetValue("Displ", out var file) || !c.Steps.TryGetValue(file, out var steps))
+            throw new InvalidDataException($"Load case {caseName} has no modes.");
+        var y = File.ReadAllBytes(Path.Combine(_folder, _name + ".Y"));
+        for (var p = c.IndexStart; p + 8 <= Math.Min(c.IndexEnd, y.Length); p++)
+        {
+            if (BitConverter.ToInt32(y, p) != 1001) continue;
+            var sought = BitConverter.ToInt32(y, p + 4);
+            if (sought < steps.Count || p + 48 + 20 * steps.Count > y.Length) continue;
+            var modes = new List<Mode>();
+            for (var k = 0; k < steps.Count; k++)
+            {
+                var at = p + 48 + 20 * k;
+                var ev = BitConverter.ToDouble(y, at);
+                if (BitConverter.ToDouble(y, at + 8) != 1.0 || !(ev > 0) || double.IsInfinity(ev)) { modes.Clear(); break; }
+                // The program's own order of steps, found by trying them on five runs: every period, frequency,
+                // circular frequency and eigenvalue of 38 modes came out with the same digits as its Modal Periods.
+                var period = 2 * Math.PI / Math.Sqrt(ev);
+                var frequency = 1 / period;
+                var circular = 2 * Math.PI * frequency;
+                modes.Add(new Mode(k + 1, circular * circular, period, frequency, circular));
+            }
+            if (modes.Count == steps.Count) return modes;
+        }
+        throw new InvalidDataException($"The modes of {caseName} are not in the run's index as learnt.");
     }
 
     /// <summary>One joint result: the joint's name, the case, the step (1 for a single-step case) and its six values.</summary>

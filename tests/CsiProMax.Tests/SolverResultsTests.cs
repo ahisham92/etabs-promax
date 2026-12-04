@@ -34,6 +34,15 @@ static class SolverResultsTests
         return r.ToArray();
     }
 
+    // The modal case's modes: 1001, the modes sought, 40 bytes, then per mode the eigenvalue, 1.0 and a whole number.
+    static byte[] ModeRecords(int sought, params double[] eigenvalues)
+    {
+        var r = new MemoryStream();
+        r.Write(BitConverter.GetBytes(1001)); r.Write(BitConverter.GetBytes(sought)); r.Write(new byte[40]);
+        foreach (var e in eigenvalues) { r.Write(BitConverter.GetBytes(e)); r.Write(BitConverter.GetBytes(1.0)); r.Write(BitConverter.GetBytes(0)); }
+        return r.ToArray();
+    }
+
     static byte[] YFile(params byte[][] cases)
     {
         var r = new MemoryStream();
@@ -89,7 +98,8 @@ static class SolverResultsTests
             const int step = 3 * 48;
             var y = YFile(
                 CaseRecord("DEAD", "P-DELTA", 1, 501, (".Y00", [(0, step)]), (".Y03", [(0, step)])),
-                CaseRecord("MODAL", 2, 503, (".Y00", [(step, 2 * step), (2 * step, 3 * step)]), (".Y03", [(step, 2 * step), (2 * step, 3 * step)])));
+                CaseRecord("MODAL", 2, 503, (".Y00", [(step, 2 * step), (2 * step, 3 * step)]), (".Y03", [(step, 2 * step), (2 * step, 3 * step)])),
+                ModeRecords(12, 581.061462343913, 1070.4453767564562));
             var model = Run("m", Index(("Displ", ".Y00", displ.Length), ("React", ".Y03", react.Length)), y, Msh(joints),
                 " UNITS (FORCE, LENGTH, TEMPERATURE, TIME)  = N, mm, C, sec\r\n", (".Y00", displ), (".Y03", react));
             Check(SolverResults.Takes(model), "the run's files are seen beside the model");
@@ -103,6 +113,9 @@ static class SolverResultsTests
             Check(d.Count == 3 && d[1].Joint == "2" && d[1].V1 == -1.5 && d[1].V3 == -3e-5 && d[1].V6 == 6, "DEAD joint 2 displacement, every digit");
             var m = run.JointResults("Displ", "MODAL");
             Check(m.Count == 6 && m[3].Step == 2 && m[3].Joint == "1" && m[3].V1 == 200.125, "the second mode's first joint");
+            var modes = run.Modes("MODAL");
+            Check(modes.Count == 2 && modes[0].Period == 2 * Math.PI / Math.Sqrt(581.061462343913), "the first period from its eigenvalue");
+            Check(Math.Abs(modes[1].Period - 0.192043) < 1e-6 && modes[1].Frequency == 1 / modes[1].Period, "the second mode as the program's Modal Periods give it");
             var r = run.JointResults("React", "DEAD");
             Check(r[0].V1 == 1000 && r[0].V6 == 1005 && r[2].V1 == 0, "reactions");
         });
