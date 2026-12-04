@@ -2,6 +2,7 @@ using System.Globalization;
 using CsiProMax.CsiTables;
 using CsiProMax.E2k;
 using CsiProMax.Model;
+using CsiProMax.S2k;
 
 /// <summary>
 /// EtabsTableRows: the Engine's model as rows of ETABS 23.2's editable tables, for saving into the model open in ETABS
@@ -56,6 +57,26 @@ static class EtabsTableRowsTests
             Check(rows2.ContainsKey("Joint Assignments - Restraints"), "the supports have their restraint rows");
         });
 
+        yield return ("material edits: a changed fc and modulus win over the rows kept from the file, in SAP2000's .s2k and ETABS's table rows", () =>
+        {
+            // The live-link thread on Ahmed's SAP2000 model, 2026-12-04: define_material changed E1 but "03b - Concrete Data"
+            // kept the file's old Fc.
+            var m = S2kReader.Read(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "samples", "sap2000-test-frame.s2k"))).Model;
+            Check(m.Materials.Find(x => x.Name == "C30/37")?.Tables?.ContainsKey("Concrete Data") == true, "the sample keeps SAP2000's Concrete Data row");
+            var link = new CsiProMax.Assistant.Etabs.OfflineEtabs(m);
+            CsiProMax.Assistant.Tools.HandTools.All.Single(t => t.Name == "define_material")
+                .Run(System.Text.Json.JsonDocument.Parse("""{"name":"C30/37","was":"C30/37","fc":45000,"elastic_modulus":34000000}""").RootElement, link);
+            var text = CsiProMax.S2k.S2kWriter.Write(link.Model).Text;
+            var concrete = text.Split('\n').First(l => l.Contains("Material=C30/37") && l.Contains("Fc="));
+            Check(concrete.Contains("Fc=45000 "), "SAP2000's Concrete Data has the new Fc: " + concrete.Trim());
+            var basic = text.Split('\n').First(l => l.Contains("Material=C30/37") && l.Contains("E1="));
+            Check(basic.Contains("E1=34000000 "), "SAP2000's Basic Mechanical Properties has the new E1: " + basic.Trim());
+            var rows = ProgramTables.MaterialRows(link.Model);
+            foreach (var (table, field, want) in new[] { ("Material Properties - Concrete Data", "Fc", 45000.0), ("Material Properties - Basic Mechanical Properties", "E1", 34000000.0) })
+                if (rows.TryGetValue(table, out var list) && list.Find(r => r["Material"] == "C30/37") is { } r && r.TryGetValue(field, out var v))
+                    Check(E2kText.TryNumber(v, out var d) && d == want, $"ETABS's {table} row: {field} {v}, not {want}");
+        });
+
         yield return ("etabs table rows: every row matches ETABS 23.2's own table rows of the same model (CPM_ETABS_TABLES)", () =>
         {
             var root = Environment.GetEnvironmentVariable("CPM_ETABS_TABLES");
@@ -104,8 +125,8 @@ static class EtabsTableRowsTests
             foreach (var (table, rows) in EtabsTableRows.Of(m, names))
             {
                 if (!open.TryGetValue(table, out var theirs)) { report.Add($"DIFF {model} / {table}: ETABS has no rows in this table"); continue; }
-                // ETABS 23.2 itself gave 1 row of P0155's 15 load patterns in its editable table (the dump of 2026-12-04, 0
-                // failed calls): the save has to tell a new pattern from one the table hides by the program's own list.
+                // ETABS 23.2's editable load pattern table lists only the patterns selected for display: the dump of 2026-12-04
+                // did not select them all first and got 1 of P0155's 15. The live read selects every one first.
                 var hidden = table.Equals("Load Pattern Definitions", StringComparison.OrdinalIgnoreCase) && theirs.Count < m.LoadPatterns.Count(p => !p.Name.StartsWith('~'));
                 var idKey = rows[0].ContainsKey("UniqueName") ? "UniqueName" : rows[0].ContainsKey("Name") ? "Name" : "Material";
                 // Load rows are one per object and pattern.
