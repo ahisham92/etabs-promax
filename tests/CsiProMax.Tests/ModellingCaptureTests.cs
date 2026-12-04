@@ -37,6 +37,17 @@ static class ModellingCaptureTests
             Check(!test.Contains("o with { ReferenceData = false }"), "the modelling-only test still leaves out every needed thing");
         });
 
+        yield return ("modelling captures: Help has one click per program, \"Run modelling field test for SAFE\", that starts the modelling-only test of that program (Ahmed 2026-12-04)", () =>
+        {
+            var window = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Panel/Host/MainWindow.cs"));
+            Check(window.Contains("$\"Run _modelling field test for {program.Name}…\"", StringComparison.Ordinal), "no Help item named Run modelling field test for <program>");
+            Check(window.Contains("Add(help, ModellingTestTitle(program), () => RunFieldTest(full: true, only: program, modelling: true));", StringComparison.Ordinal), "the Help item does not start the modelling test of that program");
+            Check(window.Contains("StartFull(etabs.Link, \"the Help menu\", retest, only, modelling)", StringComparison.Ordinal), "the Help menu's start does not pass modelling on");
+            Check(window.Contains("new[] { here }.Concat(installed)", StringComparison.Ordinal), "the program the window is in is not always offered");
+            var runs = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Panel/Tools/SelfTestTools.cs"));
+            Check(runs.Contains("Modelling = modelling", StringComparison.Ordinal), "StartFull does not start a modelling-only test");
+        });
+
         yield return ("modelling captures: fields that name something are never changed, and every value is used once", () =>
         {
             foreach (var f in new[] { "Name", "Material", "UniqueName", "UniquePtI", "PointBay", "Story", "GUID", "ID", "Label", "Joint", "LoadPat", "Notes", "Color" })
