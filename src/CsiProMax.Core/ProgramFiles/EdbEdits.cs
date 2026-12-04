@@ -51,11 +51,11 @@ public sealed class EdbEdits
     const int JName = 0, JNumber = 1, JStory = 2, JX = 7, JY = 8, JZ = 9, JX2 = 10, JY2 = 11, JZ2 = 12, JConnected = 14, JUserJoint = 15, JRestraint = 35, JForces = 36, JPunch = 51;
     // Frame@17 fields.
     const int FAngle = 17, FName = 1, FBay = 2, FStory = 3, FJoints = 5, FCurve = 6, FKind = 7, FAxes = 19, FLength = 20, FSection = 21, FStations = 26, FStationsByLength = 27,
-        FMaxStation = 28, FMinStations = 29, FModifier = 136, FOffset = 137, FRebarRatio = 140, FLoads = 145, FLoads2 = 146;
+        FMaxStation = 28, FMinStations = 29, FModifier = 136, FOffset = 137, FRebarRatio = 140, FPointLoads = 145, FLoads = 146, FLoads2 = 147;
     const int BeamKind = 5;
     // Shell@30 fields.
     const int SName = 1, SBay = 2, SStory = 3, SNumPoints = 5, SJoints = 6, SCurves = 7, SKind = 11, STributary = 21, SArea = 22, SPerimeter = 23, SCentreX = 24,
-        SCentreY = 25, SPolar = 26, SProperty = 27, SProperty2 = 29, SUniformLoads = 78;
+        SCentreY = 25, SPolar = 26, SProperty = 27, SProperty2 = 29, SUniformLoads = 79;
     const int FloorKind = 3;
 
     // ---------------------------------------------------------------- joints
@@ -944,7 +944,7 @@ public sealed class EdbEdits
     Value FrameTemplate(List<Value> frames, int section)
     {
         bool Plain(Value f) => Is(f, "Frame", 17) && f.Items![FKind].Number == BeamKind && f.Items[FModifier].Class is null && f.Items[FOffset].Class is null
-            && f.Items[FRebarRatio].Class is null && f.Items[FLoads].Items is null && f.Items[FLoads2].Items is null
+            && f.Items[FRebarRatio].Class is null && f.Items[FPointLoads].Items is null && f.Items[FLoads].Items is null && f.Items[FLoads2].Items is null
             && f.Items[FJoints].Items?.Count == 2 && f.Items[FCurve].Class == "CurveData";
         return frames.LastOrDefault(f => Plain(f) && f.Items![FSection].Number == section) ?? frames.LastOrDefault(Plain)
             ?? throw NoTemplate("a beam with no loads, modifiers or offsets");
