@@ -16,6 +16,10 @@ const string Help = """
                                  keeps every byte of the model; the program opens the copy as the original).
       cpm file-check <file>      Read every section of a program's own model file by the record layouts CSI ProMax knows,
                                  write each back and say whether it is the same bytes, or which record is not known yet.
+      cpm file-model <edb> <out.e2k> [--compare <export.e2k>] [--show n]
+                                 The model in an .edb read without the program (units, stories, grids, properties,
+                                 groups, functions, loads, cases, combinations; objects not yet), written as a text
+                                 file; --compare says, section by section, whether it is the program's own export.
       cpm check <file>           Completeness and connectivity checks. Exit code 1 when there are errors.
       cpm quantities <file>      Lengths, areas and concrete volumes by section.
       cpm instabilities <file> [--program etabs|sap2000|safe]
@@ -89,6 +93,31 @@ try
             var done = results.Count(r => r.Same);
             Console.WriteLine($"{done} of {results.Count} sections read whole and written back byte for byte.");
             return done == results.Count ? 0 : 1;
+        }
+        case "file-model":
+        {
+            // Ahmed 2026-12-04: the model of an .edb read without the program, written as its text file; with
+            // --compare, each section this version reads is compared with the program's own export of the same file.
+            var input = Positional(1, "the program's model file to read");
+            var output = Positional(2, "the text file to write");
+            var file = CsiProMax.ProgramFiles.ProgramFile.Read(input);
+            var model = CsiProMax.ProgramFiles.EdbModel.Read(file);
+            E2kWriter.WriteFile(model, output);
+            Console.WriteLine($"Wrote {output}: {Summary(model)}");
+            if (Option("--compare") is not { } reference) return 0;
+            var written = File.ReadAllText(output);
+            var results = CsiProMax.ProgramFiles.E2kSectionDiff.Compare(File.ReadAllText(reference), written,
+                null, CsiProMax.ProgramFiles.EdbModel.Reads);
+            var show = Option("--show") is { } s ? int.Parse(s, CultureInfo.InvariantCulture) : 5;
+            foreach (var r in results)
+            {
+                Console.WriteLine($"  {r.Heading,-36} {r.Matched,6} of {r.Expected,6} lines the same{(r.Same ? "" : $", {r.Missing.Count} missing, {r.Extra.Count} not in the export")}");
+                foreach (var m in r.Missing.Take(show)) Console.WriteLine("      export:  " + m);
+                foreach (var m in r.Extra.Take(show)) Console.WriteLine("      read:    " + m);
+            }
+            var same = results.Count(r => r.Same);
+            Console.WriteLine($"{same} of {results.Count} sections the same as the program's export.");
+            return same == results.Count ? 0 : 1;
         }
         case "file-repack":
         {

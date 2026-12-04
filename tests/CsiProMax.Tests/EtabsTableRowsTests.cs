@@ -57,6 +57,63 @@ static class EtabsTableRowsTests
             Check(rows2.ContainsKey("Joint Assignments - Restraints"), "the supports have their restraint rows");
         });
 
+        yield return ("etabs table rows: an area of more than four corners is found from its rows joined (the program writes four corners a row)", () =>
+        {
+            var m = E2kReader.Read(string.Join("\n",
+                "$ STORIES - IN SEQUENCE FROM TOP", "  STORY \"S1\" HEIGHT 3", "  STORY \"Base\" ELEV 0",
+                "$ POINT COORDINATES", "  POINT \"1\" 0 0", "  POINT \"2\" 6 0", "  POINT \"3\" 6 4", "  POINT \"4\" 3 6", "  POINT \"5\" 0 4",
+                "$ AREA CONNECTIVITIES", "  AREA \"F1\" FLOOR 5 \"1\" \"2\" \"3\" \"4\" \"5\" 0 0 0 0 0",
+                "$ AREA ASSIGNS", "  AREAASSIGN \"F1\" \"S1\" SECTION \"Slab1\"", ""));
+            var points = new List<Dictionary<string, string>>();
+            var at = new[] { (0, 0), (6, 0), (6, 4), (3, 6), (0, 4) };
+            for (var i = 0; i < at.Length; i++)
+                points.Add(new() { ["UniqueName"] = (i + 1).ToString(CultureInfo.InvariantCulture), ["X"] = E2kText.Number(at[i].Item1), ["Y"] = E2kText.Number(at[i].Item2), ["Z"] = "3" });
+            var open = new Dictionary<string, List<Dictionary<string, string>>>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["Point Object Connectivity"] = points,
+                // As A36-Part4's floor 117: the name again on the next row, with the next corners and no GUID.
+                ["Floor Object Connectivity"] =
+                [
+                    new() { ["UniqueName"] = "9", ["UniquePt1"] = "1", ["UniquePt2"] = "2", ["UniquePt3"] = "3", ["UniquePt4"] = "4", ["GUID"] = "g" },
+                    new() { ["UniqueName"] = "9", ["UniquePt1"] = "5", ["UniquePt2"] = "", ["UniquePt3"] = "", ["UniquePt4"] = "", ["GUID"] = "" },
+                ],
+            };
+            var names = EtabsTableRows.UniqueNames(m, open);
+            Check(names.Areas.TryGetValue(("F1", "S1"), out var u) && u == "9", "the five-corner floor is found: " + string.Join(", ", names.Areas));
+        });
+
+        yield return ("etabs table rows: an opening is found in the Null Area table, its section is None, and a floor with no diaphragm has a None row", () =>
+        {
+            // As P0155's 51 openings: AREA "A1" AREA 4 ... and AREAASSIGN "A1" "B02" OPENING "Yes", which ETABS 23.2
+            // lists as section "None" with the floors' temperature loads.
+            var m = E2kReader.Read(string.Join("\n",
+                "$ STORIES - IN SEQUENCE FROM TOP", "  STORY \"S1\" HEIGHT 3", "  STORY \"Base\" ELEV 0",
+                "$ POINT COORDINATES", "  POINT \"1\" 0 0", "  POINT \"2\" 6 0", "  POINT \"3\" 6 4", "  POINT \"4\" 0 4",
+                "$ AREA CONNECTIVITIES", "  AREA \"F1\" FLOOR 4 \"1\" \"2\" \"3\" \"4\" 0 0 0 0", "  AREA \"A1\" AREA 4 \"1\" \"2\" \"3\" \"4\" 0 0 0 0",
+                "$ AREA ASSIGNS", "  AREAASSIGN \"F1\" \"S1\" SECTION \"Slab1\"", "  AREAASSIGN \"A1\" \"S1\" OPENING \"Yes\"",
+                "$ AREA OBJECT LOADS", "  AREALOAD \"A1\" \"S1\" TYPE \"TEMP\" LC \"T\" T 22", ""));
+            var points = new List<Dictionary<string, string>>();
+            var at = new[] { (0, 0), (6, 0), (6, 4), (0, 4) };
+            for (var i = 0; i < at.Length; i++)
+                points.Add(new() { ["UniqueName"] = (i + 1).ToString(CultureInfo.InvariantCulture), ["X"] = E2kText.Number(at[i].Item1), ["Y"] = E2kText.Number(at[i].Item2), ["Z"] = "3" });
+            var corners = new Dictionary<string, string> { ["UniquePt1"] = "1", ["UniquePt2"] = "2", ["UniquePt3"] = "3", ["UniquePt4"] = "4" };
+            var open = new Dictionary<string, List<Dictionary<string, string>>>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["Point Object Connectivity"] = points,
+                ["Floor Object Connectivity"] = [new(corners) { ["UniqueName"] = "7" }],
+                ["Null Area Object Connectivity"] = [new(corners) { ["UniqueName"] = "8" }],
+            };
+            var names = EtabsTableRows.UniqueNames(m, open);
+            Check(names.Areas.TryGetValue(("A1", "S1"), out var u) && u == "8", "the opening is found: " + string.Join(", ", names.Areas));
+            var rows = EtabsTableRows.Of(m, names);
+            var sections = rows["Area Assignments - Section Properties"];
+            Check(sections.Any(r => r["UniqueName"] == "8" && r["SectProp"] == "None"), "the opening's section is None: " + string.Join("; ", sections.Select(r => string.Join(",", r))));
+            Check(rows["Area Load Assignments - Temperature"].Any(r => r["UniqueName"] == "8"), "the opening's temperature load has its row");
+            var diaphragms = rows["Area Assignments - Diaphragms"];
+            Check(diaphragms.Any(r => r["UniqueName"] == "7" && r["Diaphragm"] == "None"), "the floor with no diaphragm has a None row");
+            Check(!diaphragms.Any(r => r["UniqueName"] == "8"), "the opening's diaphragm is not in the .e2k, so it has no row");
+        });
+
         yield return ("material edits: a changed fc and modulus win over the rows kept from the file, in SAP2000's .s2k and ETABS's table rows", () =>
         {
             // The live-link thread on Ahmed's SAP2000 model, 2026-12-04: define_material changed E1 but "03b - Concrete Data"
@@ -86,10 +143,23 @@ static class EtabsTableRowsTests
             if (Environment.GetEnvironmentVariable("CPM_ETABS_TABLES_REPORT") is { Length: > 0 } file) File.WriteAllLines(file, report);
             Check(bad.Count == 0, $"{bad.Count} differences:\n" + string.Join("\n", bad.Take(40)));
         });
+
+        yield return ("etabs table rows: the .edb read without the program gives ETABS 23.2's own table rows of the same file (CPM_ETABS_TABLES)", () =>
+        {
+            // The .edb copies the tables were read from sit beside the CSVs (models/etabs23). Every row the .edb's model
+            // gives must match ETABS's own; a table the reader does not reach yet gives no rows, and is listed in the report.
+            var root = Environment.GetEnvironmentVariable("CPM_ETABS_TABLES");
+            if (string.IsNullOrEmpty(root) || !Directory.Exists(root)) return;
+            var report = Compare(root, fromEdb: true);
+            var bad = report.Where(r => r.StartsWith("DIFF", StringComparison.Ordinal)).ToList();
+            if (Environment.GetEnvironmentVariable("CPM_ETABS_TABLES_REPORT") is { Length: > 0 } file) File.WriteAllLines(Path.ChangeExtension(file, ".edb.txt"), report);
+            Check(bad.Count == 0, $"{bad.Count} differences:\n" + string.Join("\n", bad.Take(40)));
+        });
     }
 
-    /// <summary>Compares EtabsTableRows with ETABS's own CSV rows of each model under the dump folder.</summary>
-    static List<string> Compare(string root)
+    /// <summary>Compares EtabsTableRows (of the .e2k's model, or of the .edb's model read without the program when
+    /// <paramref name="fromEdb"/>) with ETABS's own CSV rows of each model under the dump folder.</summary>
+    static List<string> Compare(string root, bool fromEdb = false)
     {
         // Field names (the CSV headers) to field keys, per table, from ETABS's own GetAllFieldsInTable.
         var keyOf = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
@@ -104,9 +174,9 @@ static class EtabsTableRowsTests
         foreach (var dir in Directory.GetDirectories(Path.Combine(root, "csv", "etabs23")))
         {
             var model = Path.GetFileName(dir);
-            var e2k = Directory.GetFiles(root, "*.e2k", SearchOption.AllDirectories)
+            var e2k = Directory.GetFiles(root, fromEdb ? "*.edb" : "*.e2k", new EnumerationOptions { RecurseSubdirectories = true, MatchCasing = MatchCasing.CaseInsensitive })
                 .FirstOrDefault(f => model.StartsWith(Path.GetFileNameWithoutExtension(f)[..Math.Min(5, Path.GetFileNameWithoutExtension(f).Length)], StringComparison.OrdinalIgnoreCase));
-            if (e2k is null) { report.Add($"SKIP {model}: no .e2k"); continue; }
+            if (e2k is null) { report.Add($"SKIP {model}: no {(fromEdb ? ".edb" : ".e2k")}"); continue; }
             var open = new Dictionary<string, List<Dictionary<string, string>>>(StringComparer.OrdinalIgnoreCase);
             foreach (var csv in Directory.GetFiles(dir, "*.csv"))
             {
@@ -117,7 +187,7 @@ static class EtabsTableRowsTests
                 var head = lines[0].Select(h => map?.GetValueOrDefault(h) ?? h).ToList();
                 open[table] = lines.Skip(1).Select(l => head.Zip(l).GroupBy(x => x.First).ToDictionary(g => g.Key, g => g.First().Second)).ToList();
             }
-            var m = E2kReader.Read(File.ReadAllText(e2k));
+            var m = fromEdb ? CsiProMax.ProgramFiles.EdbModel.Read(CsiProMax.ProgramFiles.ProgramFile.Read(e2k)) : E2kReader.Read(File.ReadAllText(e2k));
             var names = EtabsTableRows.UniqueNames(m, open);
             foreach (var f in Physical.Frames(m).Where(f => !names.Frames.ContainsKey((f.Label, f.Story))).Take(15)) report.Add($"lost frame {f.Label} {f.Story} {f.I} {f.J}");
             foreach (var a in Physical.Areas(m).Where(a => !names.Areas.ContainsKey((a.Label, a.Story))).Take(15)) report.Add($"lost area {a.Label} {a.Story} {string.Join(" ", a.Corners)}");
