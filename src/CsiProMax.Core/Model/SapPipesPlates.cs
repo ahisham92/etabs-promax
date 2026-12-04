@@ -1,0 +1,110 @@
+using System.Globalization;
+using System.Text;
+using CsiProMax.S2k;
+
+namespace CsiProMax.Model;
+
+/// <summary>
+/// SAP2000 26.3's File > New Model > Pipes and Plates (its "Plates and Pipes Templates" form, which SAP2000 runs in a
+/// second window of its own). Only what was captured on Ahmed's PC is built: a Straight pipe (2026-12-04,
+/// pc-captures/templates/batch3/tpl-pipesplates.s2k and the form pictures beside it). The pipe runs along X from 0 to
+/// its length; its rings are in the Y-Z plane, starting at the top (0, 0, D/2) and turning towards +Y; each ring has the
+/// radial meshes, each length the mesh size along it; one shell section T{thickness} of A992Fy50, load pattern DEAD,
+/// no supports. The other pipe types, tubes, transitions, plates and connections are refused until SAP2000's own
+/// output of each is captured (Ahmed 2026-12-04: no formats from memory). Lengths in m.
+/// </summary>
+public static class SapPipesPlates
+{
+    public const string Kind = "sap_pipes_plates";
+    public static readonly string[] Types = ["Straight Pipe"];
+
+    public static StructuralModel Build(SapTemplates.Form f, string type)
+    {
+        double d = f.Len("diameter", 0.3), length = f.Len("length", 0.6), t = f.Len("thickness", 0.01), size = f.Len("mesh_size", 0.06);
+        var radial = f.Count("radial_meshes", 24, 3);
+        // Close Ends was captured as No only.
+        if (f.N("close_ends", 0) != 0) throw new ArgumentException("Close Ends is not matched to SAP2000 yet; leave it at No (its default).");
+        // The pipe is cut into whole spaces of the mesh size (0.6 / 0.06 = 10 in the export); a length that is not a whole
+        // number of them was not captured, so it is refused rather than rounded a guessed way.
+        var along = length / size;
+        if (Math.Abs(along - Math.Round(along)) > 1e-6 || along < 0.5) throw new ArgumentException("The pipe's length must be a whole number of mesh sizes along it.");
+        var n = (int)Math.Round(along);
+        var r = d / 2;
+
+        var joints = new Dictionary<(long, long, long), (int N, double X, double Y, double Z)>();
+        int J(double x, double y, double z)
+        {
+            var key = ((long)Math.Round(x * 1e9), (long)Math.Round(y * 1e9), (long)Math.Round(z * 1e9));
+            if (!joints.TryGetValue(key, out var j)) joints[key] = j = (joints.Count + 1, x, y, z);
+            return j.N;
+        }
+        (double Y, double Z) Ring(int k) { var a = 2 * Math.PI * (k % radial) / radial; return (r * Math.Sin(a), r * Math.Cos(a)); }
+        double X(int i) => i == n ? length : i * (length / n);
+        // Each area as SAP2000 orders its corners: along the pipe, then round the ring.
+        var areas = new List<int[]>();
+        for (var i = 0; i < n; i++)
+            for (var k = 0; k < radial; k++)
+            {
+                var (y0, z0) = Ring(k);
+                var (y1, z1) = Ring(k + 1);
+                areas.Add([J(X(i), y0, z0), J(X(i + 1), y0, z0), J(X(i + 1), y1, z1), J(X(i), y1, z1)]);
+            }
+
+        var section = "T" + Num(t);
+        var tb = new Tables();
+        tb.Add("PROGRAM CONTROL", "ProgramName=SAP2000   Version=26.3.0   CurrUnits=\"KN, m, C\"");
+        tb.Add("ACTIVE DEGREES OF FREEDOM", "UX=Yes   UY=Yes   UZ=Yes   RX=Yes   RY=Yes   RZ=Yes");
+        tb.Add("COORDINATE SYSTEMS", "Name=GLOBAL   Type=Cartesian   X=0   Y=0   Z=0   AboutZ=0   AboutY=0   AboutX=0");
+        if (f.Gridlines)
+        {
+            // Its grid: X at both ends, Y and Z at -r, 0 and r, without grid IDs (as the export has them).
+            var g = new List<string>();
+            foreach (var x in new[] { 0, length }) g.Add($"CoordSys=GLOBAL   AxisDir=X   XRYZCoord={Num(x)}   LineType=Primary   LineColor=Gray8Dark   Visible=Yes   BubbleLoc=End");
+            foreach (var axis in new[] { "Y", "Z" })
+                foreach (var v in new[] { -r, 0, r }) g.Add($"CoordSys=GLOBAL   AxisDir={axis}   XRYZCoord={Num(v)}   LineType=Primary   LineColor=Gray8Dark   Visible=Yes   BubbleLoc=End");
+            tb.Add("GRID LINES", [.. g]);
+        }
+        tb.Add("MATERIAL PROPERTIES 01 - GENERAL",
+            "Material=4000Psi   Type=Concrete   Grade=\"f'c 4000 psi\"   SymType=Isotropic   TempDepend=No   Color=Gray8Dark",
+            "Material=A992Fy50   Type=Steel   Grade=\"Grade 50\"   SymType=Isotropic   TempDepend=No   Color=Yellow");
+        tb.Add("MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES",
+            "Material=4000Psi   UnitWeight=23.563121616185445   UnitMass=2.402769605589257   E1=24855578.06005177   G12=10356490.858354904   U12=0.2   A1=9.899999527931235E-06",
+            "Material=A992Fy50   UnitWeight=76.97286394226482   UnitMass=7.849047379959921   E1=199947978.79595757   G12=76903068.76767598   U12=0.3   A1=1.1699999442100551E-05");
+        tb.Add("MATERIAL PROPERTIES 03A - STEEL DATA",
+            "Material=A992Fy50   Fy=344737.8944757889   Fu=448159.2628185256   EffFy=379211.6839233678   EffFu=492975.1891003782   SSCurveOpt=Simple   SSHysType=Kinematic   SHard=0.015   SMax=0.11   SRup=0.17   FinalSlope=-0.1   CoupModType=\"Von Mises\"");
+        tb.Add("MATERIAL PROPERTIES 03B - CONCRETE DATA",
+            "Material=4000Psi   Fc=27579.031558063114   eFc=27579.031558063114   LtWtConc=No   SSCurveOpt=Mander   SSHysType=Takeda   SFc=0.00221914   SCap=0.005   FinalSlope=-0.1   FAngle=0   DAngle=0   CoupModType=\"Modified Darwin-Pecknold\"");
+        tb.Add("AREA SECTION PROPERTIES", $"Section={section}   Material=A992Fy50   MatAngle=0   AreaType=Shell   Type=Shell-Thin   DrillDOF=Yes   Thickness={Num(t)}   BendThick={Num(t)}   Color=Blue   F11Mod=1   F22Mod=1   F12Mod=1   M11Mod=1   M22Mod=1   M12Mod=1   V13Mod=1   V23Mod=1   MMod=1   WMod=1");
+        tb.Add("LOAD PATTERN DEFINITIONS", "LoadPat=DEAD   DesignType=Dead   SelfWtMult=1");
+        tb.Add("LOAD CASE DEFINITIONS",
+            "Case=DEAD   Type=LinStatic   InitialCond=Zero   DesTypeOpt=\"Prog Det\"   DesignType=Dead   DesActOpt=\"Prog Det\"   DesignAct=Non-Composite   AutoType=None   RunCase=Yes   CaseStatus=\"Not Run\"",
+            "Case=MODAL   Type=LinModal   InitialCond=Zero   DesTypeOpt=\"Prog Det\"   DesignType=Other   DesActOpt=\"Prog Det\"   DesignAct=Other   AutoType=None   RunCase=Yes   CaseStatus=\"Not Run\"");
+        tb.Add("CASE - STATIC 1 - LOAD ASSIGNMENTS", "Case=DEAD   LoadType=\"Load pattern\"   LoadName=DEAD   LoadSF=1");
+        tb.Add("CASE - MODAL 1 - GENERAL", "Case=MODAL   ModeType=Eigen   MaxNumModes=12   MinNumModes=1   EigenShift=0   EigenCutoff=0   EigenTol=1E-09   AutoShift=Yes");
+        tb.Add("GROUPS 1 - DEFINITIONS", "GroupName=ALL   Selection=Yes   SectionCut=Yes   Steel=Yes   Concrete=Yes   Aluminum=Yes   ColdFormed=Yes   Stage=Yes   Bridge=Yes   AutoSeismic=No   AutoWind=No   SelDesSteel=No   SelDesAlum=No   SelDesCold=No   MassWeight=Yes   Color=Red");
+        tb.Add("MASS SOURCE", "MassSource=MSSSRC1   Elements=Yes   Masses=Yes   Loads=No   IsDefault=Yes");
+        tb.Add("JOINT PATTERN DEFINITIONS", "Pattern=Default");
+        tb.Add("JOINT COORDINATES", [.. joints.Values.OrderBy(j => j.N).Select(j => $"Joint={j.N}   CoordSys=GLOBAL   CoordType=Cartesian   XorR={Num(j.X)}   Y={Num(j.Y)}   Z={Num(j.Z)}   SpecialJt=No   GlobalX={Num(j.X)}   GlobalY={Num(j.Y)}   GlobalZ={Num(j.Z)}")]);
+        tb.Add("CONNECTIVITY - AREA", [.. areas.Select((c, i) => $"Area={i + 1}   NumJoints=4   " + string.Join("   ", c.Select((j, k) => $"Joint{k + 1}={j}")))]);
+        tb.Add("AREA SECTION ASSIGNMENTS", [.. areas.Select((_, i) => $"Area={i + 1}   Section={section}   MatProp=Default")]);
+
+        var m = S2kReader.Read(tb.Text(), string.IsNullOrWhiteSpace(f.Title) ? "Model" : f.Title.Trim()).Model;
+        m.Source = null;
+        m.Target = "sap2000";
+        return m;
+    }
+
+    private static string Num(double v) => (Math.Abs(v) < 1e-15 ? 0 : v).ToString("R", CultureInfo.InvariantCulture);
+
+    private sealed class Tables
+    {
+        private readonly StringBuilder sb = new("File CSI ProMax template\r\n \r\n");
+        public void Add(string name, params string[] rows)
+        {
+            sb.Append("TABLE:  \"").Append(name).Append("\"\r\n");
+            foreach (var r in rows) sb.Append("   ").Append(r).Append("\r\n");
+            sb.Append(" \r\n");
+        }
+        public string Text() => sb.ToString() + "END TABLE DATA\r\n";
+    }
+}
