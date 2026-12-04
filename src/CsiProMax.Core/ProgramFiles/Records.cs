@@ -76,12 +76,56 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
     /// stretch must be read: a layout that stops short or runs past the end is refused.</summary>
     public Value ReadSection(int section, int start, int end)
     {
-        var fields = layouts.OfSection(section) ?? throw new InvalidDataException($"No layout says what section {section} holds.");
+        var fields = layouts.OfSection(section, version) ?? throw new InvalidDataException($"No layout says what section {section} holds.");
         var items = new List<Value>();
         var at = start;
         foreach (var f in fields) at = Read(f, at, items, end);
         if (at != end) throw new InvalidDataException($"Section {section} was read to byte {at - start:N0} of its {end - start:N0}: its layout is not complete.");
         return new Value { Kind = Kind.Group, Name = "Section " + section, Items = items };
+    }
+
+    /// <summary>Reads section n as <see cref="ReadSection"/> does and writes it back, one item of each top-level list
+    /// at a time, comparing every item's bytes with the file's as it goes. True when the whole section is the same.
+    /// Keeping only one item in memory lets a section of hundreds of megabytes (a model's strips and their design) be
+    /// checked in a few hundred megabytes; the result is the same as reading it whole, since writing joins the items.</summary>
+    public bool CheckSection(int section, int start, int end)
+    {
+        var fields = layouts.OfSection(section, version) ?? throw new InvalidDataException($"No layout says what section {section} holds.");
+        var at = start;
+        var same = true;
+        using var written = new MemoryStream();
+        bool Same(int from, int to, List<Value> values)
+        {
+            written.SetLength(0);
+            foreach (var v in values) Write(v, written);
+            return written.Length == to - from && written.GetBuffer().AsSpan(0, to - from).SequenceEqual(data.AsSpan(from, to - from));
+        }
+        foreach (var f in fields)
+        {
+            if (f.Kind is not (Kind.List or Kind.ListNoFlag) || (f.Kind == Kind.List && Flag(at, end, "list") == 0))
+            {
+                var values = new List<Value>();
+                var from = at;
+                at = Read(f, at, values, end);
+                same &= Same(from, at, values);
+                continue;
+            }
+            if (f.Kind == Kind.List) at++;
+            Need(at, 4, end);
+            var count = Int(at);
+            at += 4;
+            if (count < 0 || count > Math.Min(MaxCount, end - at))
+                throw new InvalidDataException($"A list at byte {at:N0} says it holds {count} items; its layout is not right.");
+            for (var k = 0; k < count; k++)
+            {
+                var values = new List<Value>();
+                var from = at;
+                foreach (var inner in f.Items!) at = Read(inner, at, values, end);
+                same &= Same(from, at, values);
+            }
+        }
+        if (at != end) throw new InvalidDataException($"Section {section} was read to byte {at - start:N0} of its {end - start:N0}: its layout is not complete.");
+        return same;
     }
 
     int Read(Field f, int at, List<Value> output, int end)
@@ -115,7 +159,7 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 Need(after, length + 4, end);
                 var guid = Encoding.UTF8.GetString(data, after, length);
                 var format = Int(after + length);
-                var layout = layouts.Of(GuidLayout(guid), format) ?? throw UnknownRecord.At(GuidLayout(guid), format, start);
+                var layout = layouts.Of(GuidLayout(guid), format, version) ?? throw UnknownRecord.At(GuidLayout(guid), format, start);
                 var fields = new List<Value>();
                 at = after + length + 4;
                 foreach (var inner in layout) at = Read(inner, at, fields, end);
@@ -161,7 +205,7 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 Need(after, length + 4, end);
                 var cls = Encoding.UTF8.GetString(data, after, length);
                 var format = Int(after + length);
-                var layout = layouts.Of(cls, format) ?? throw UnknownRecord.At(cls, format, start);
+                var layout = layouts.Of(cls, format, version) ?? throw UnknownRecord.At(cls, format, start);
                 var fields = new List<Value>();
                 at = after + length + 4;
                 foreach (var inner in layout) at = Read(inner, at, fields, end);
@@ -211,7 +255,7 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 return at;
             }
             case Kind.Named:
-                foreach (var inner in layouts.Of(f.Name!, 0)!) at = Read(inner, at, output, end);
+                foreach (var inner in layouts.Of(f.Name!, 0, version)!) at = Read(inner, at, output, end);
                 return at;
             case Kind.Group:
             {
@@ -235,7 +279,7 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
             var name = data.AsSpan(q + 2, length);
             var plain = true;
             foreach (var c in name) if (!(char.IsAsciiLetterOrDigit((char)c) || c == '_')) { plain = false; break; }
-            if (plain && layouts.Of(Encoding.ASCII.GetString(name), Int(q + 2 + length)) is not null) return q;
+            if (plain && layouts.Of(Encoding.ASCII.GetString(name), Int(q + 2 + length), version) is not null) return q;
         }
         return end;
     }
@@ -370,19 +414,18 @@ public static class RecordCoverage
 
     public static IReadOnlyList<SectionResult> Check(ProgramFile file, RecordLayouts layouts)
     {
-        if (file.Sections is null) throw new InvalidDataException("This file has no section table; files saved before version 20 are not read by layout yet.");
+        // A file with no section table (SAP2000 up to at least 24, ETABS 16) is one section: all the data after the
+        // three header texts (51 bytes), read by the layouts' Section@1 line.
+        var starts = file.Sections ?? [51];
         var results = new List<SectionResult>();
         var reader = new RecordReader(file.Data, layouts, FormatVersion(file));
-        for (var i = 0; i < file.Sections.Length; i++)
+        for (var i = 0; i < starts.Length; i++)
         {
-            var start = (int)file.Sections[i];
-            var end = i + 1 < file.Sections.Length ? (int)file.Sections[i + 1] : file.Data.Length;
+            var start = (int)starts[i];
+            var end = i + 1 < starts.Length ? (int)starts[i + 1] : file.Data.Length;
             try
             {
-                var section = reader.ReadSection(i + 1, start, end);
-                using var written = new MemoryStream();
-                RecordReader.Write(section, written);
-                results.Add(new SectionResult(i + 1, end - start, true, written.ToArray().AsSpan().SequenceEqual(file.Data.AsSpan(start, end - start)), null));
+                results.Add(new SectionResult(i + 1, end - start, true, reader.CheckSection(i + 1, start, end), null));
             }
             catch (InvalidDataException ex)
             {

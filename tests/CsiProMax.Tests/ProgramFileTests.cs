@@ -179,12 +179,41 @@ static class ProgramFileTests
                 Check(written.ToArray().AsSpan().SequenceEqual(data), "written back byte for byte");
             }
         });
+        yield return ("record layouts: a line for one file version wins there, and a section is checked one list item at a time", () =>
+        {
+            var layouts = RecordLayouts.Parse("""
+                Section@1: L(o) b
+                Section.19.04@1: L(o)
+                Story@3: i
+                Story.19.04@3: b
+                """);
+            Check(layouts.Of("Story", 3, 1904)![0].Kind == RecordLayouts.Kind.Byte && layouts.Of("Story", 3, 2305)![0].Kind == RecordLayouts.Kind.Int32, "the 19.04 line only in 19.04 files");
+            Check(layouts.Of("Story", 3)![0].Kind == RecordLayouts.Kind.Int32 && layouts.OfSection(1, 1904)!.Count == 1 && layouts.OfSection(1, 2001)!.Count == 2, "a section line for one version");
+            foreach (var (version, value, tail) in new[] { (2305, new byte[] { 7, 0, 0, 0 }, new byte[] { 5 }), (1904, new byte[] { 7 }, Array.Empty<byte>()) })
+            {
+                var data = new MemoryStream();
+                data.WriteByte(1); data.Write(BitConverter.GetBytes(2));
+                data.Write(Record("Story", 3, value)); data.Write(Record("Story", 3, value));
+                data.Write(tail);
+                var bytes = data.ToArray();
+                var reader = new RecordReader(bytes, layouts, version);
+                Check(reader.CheckSection(1, 0, bytes.Length), $"version {version}: checked item by item");
+                var whole = new MemoryStream();
+                RecordReader.Write(reader.ReadSection(1, 0, bytes.Length), whole);
+                Check(whole.ToArray().AsSpan().SequenceEqual(bytes), $"version {version}: read whole gives the same");
+            }
+        });
         yield return ("the record layouts that ship for ETABS read: every section line and record line parses", () =>
         {
             var layouts = RecordLayouts.Shipped("ETABS");
             Check(layouts.Count > 50, $"{layouts.Count} record layouts");
-            foreach (var n in new[] { 1, 5, 6, 7 }) Check(layouts.OfSection(n) is not null, $"section {n} has a layout");
+            foreach (var n in Enumerable.Range(1, 11)) Check(layouts.OfSection(n) is not null, $"section {n} has a layout");
             Check(layouts.Of("Story", 3) is not null && layouts.Of("GridLine", 3) is not null && layouts.Of("LoadPattern", 4) is not null, "stories, grid lines and load patterns known");
+        });
+        yield return ("the record layouts that ship for SAP2000 read: a file with no section table is one Section@1", () =>
+        {
+            var layouts = RecordLayouts.Shipped("SAP2000");
+            Check(layouts.Count > 50 && layouts.OfSection(1) is not null, $"{layouts.Count} record layouts and a section line");
         });
     }
 }
