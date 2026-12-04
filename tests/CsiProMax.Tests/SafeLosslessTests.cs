@@ -197,5 +197,21 @@ static class SafeLosslessTests
             F2kSource.Forget(safe);
             Check(!F2kSource.Has(safe) && !(safe.Kept ?? []).Keys.Any(k => k.StartsWith("model|SAFE", StringComparison.Ordinal)), "forgotten, nothing of it is left");
         });
+    
+
+        yield return ("SAFE lossless: a column's far end set free stays free; one SAFE's file has restrained keeps its row", () =>
+        {
+            static int Restrained(string text) => CsiTableText.Parse(text).GetValueOrDefault("JOINT ASSIGNMENTS - RESTRAINTS")?.Count ?? 0;
+            foreach (var file in new[] { "safe-RC-PN-v23.f2k", "safe-RC-PN-v20.f2k" })
+            {
+                var m = F2kReader.Read(Sample(file)).Model;
+                var before = Restrained(Sample(file));
+                Check(before > 0 && Restrained(F2kWriter.Write(m).Text) == before, file + ": every far end SAFE restrained is written as it was");
+                m.PointAssigns.First(p => p.Restraint is { Length: > 0 }).Restraint = null;
+                var freed = F2kWriter.Write(m).Text;
+                Check(Restrained(freed) == before - 1, file + ": the far end set free is no longer restrained (it was written fixed again, PR 467's random edits 2026-12-04)");
+                Check(Restrained(F2kWriter.Write(F2kReader.Read(freed).Model).Text) == before - 1, file + ": and stays free when read back and saved again");
+            }
+        });
     }
 }
