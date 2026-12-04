@@ -44,6 +44,13 @@ public sealed class Value
         return null;
     }
 
+    /// <summary>A deep copy: a new record built from one the program wrote (EdbEdits) never shares a value with it.</summary>
+    public Value Clone() => new()
+    {
+        Kind = Kind, Name = Name, Number = Number, Bytes = (byte[])Bytes.Clone(), Class = Class, Format = Format,
+        Items = Items?.Select(v => v.Clone()).ToList(), Rows = Rows, Columns = Columns, Depth = Depth,
+    };
+
     /// <summary>Every record of a class anywhere under this value (lists and records included).</summary>
     public IEnumerable<Value> All(string cls)
     {

@@ -105,6 +105,8 @@ public static class FromStructural
             if (story < 0 || !areas.TryGetValue(aa.Label, out var area)) continue;
             // An opening is a hole, not a shell (ETABS: AREAASSIGN ... OPENING "Yes", no section): nothing to analyse.
             if (Yes(Find(aa.Extra, "OPENING"))) continue;
+            // A null area (AREA, section None: cladding) has no stiffness either.
+            if (area.Kind == AreaKind.Null) continue;
             var corners = new List<string>();
             for (var k = 0; k < area.PointNames.Count; k++)
             {
