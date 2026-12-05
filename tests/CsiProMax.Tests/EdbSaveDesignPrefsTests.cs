@@ -30,14 +30,14 @@ static class EdbSaveDesignPrefsTests
             return diffs;
         }
 
-        // J01: the AISC 360-16 table applied with PatLLF 0.75. ETABS also swapped fields 60 and 62 (0.9 and 0.85, in no
-        // table) and changed a concrete preference flag and item 4 of the 2001 group on its save; the rest is equal.
+        // J01: the AISC 360-16 table applied with PatLLF 0.75. Fields 60 and 62 (in no table) become 0.85 and 0.9 as in every
+        // file ETABS saved after applying the table; ETABS also changed a concrete preference flag and item 4 of the 2001 group on its save; the rest is equal.
         yield return ("edb save: steel design preferences from the form's rows as ETABS saved J01", () =>
         {
             var etabs = Path.Combine(samples, "defs-J", "J01-steel-patllf.EDB");
             if (!File.Exists(etabs)) return;
             var diffs = Written(Path.Combine(samples, "edits", "00-base.EDB"), "Steel Frame Design Preferences - AISC 360-16", new() { ["PatLLF"] = "0.75" }, etabs)
-                .Where(d => d.Path.Contains("SteelPreferences") && !d.Path.EndsWith("Guid") && !d.Path.EndsWith("/60") && !d.Path.EndsWith("/62")).ToList();
+                .Where(d => d.Path.Contains("SteelPreferences") && !d.Path.EndsWith("Guid")).ToList();
             Check(diffs.Count == 0, string.Join(" | ", diffs.Take(6).Select(d => $"{d.Path}: {d.Ours} / {d.Theirs}")));
         });
 
