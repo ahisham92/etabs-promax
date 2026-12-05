@@ -1992,20 +1992,76 @@ public sealed class SdbEdits
         return name;
     }
 
-    /// <summary>Moves a joint with nothing connected (the series moved joint 28 by 0.5 m in X with EditGeneral.Move): its
-    /// four copies of the coordinates and its plan radius and angle. A joint with objects connected is refused: their
-    /// lengths, axes and centres would change too, which the series did not show.</summary>
+    /// <summary>A frame's local axes from its I to J vector, by rows X, Y, Z and columns axis 1, 2, 3, as SAP2000 26.3 keeps
+    /// them for a frame not turned: axis 1 along the frame, axis 3 = 1 x Z (1 x X for a vertical frame) and axis 2 = 3 x 1, each
+    /// scaled by the reciprocal of its length. Every frame of the pile model and D19011 matches to the bit (2026-12-05;
+    /// dividing instead came out 1 ulp off on pile P04).</summary>
+    public static double[] FrameAxes(double dx, double dy, double dz)
+    {
+        var r1 = 1 / Math.Sqrt(dx * dx + dy * dy + dz * dz);
+        double[] a1 = [dx * r1, dy * r1, dz * r1];
+        // Axis 3 = 1 x Z; within SAP2000's vertical tolerance (the sine of axis 1 from Z under 0.001) 1 x X instead.
+        var vertical = Math.Sqrt(a1[0] * a1[0] + a1[1] * a1[1]) < 1e-3;
+        double[] a3 = vertical
+            ? [a1[1] * 0 - a1[2] * 0, a1[2] * 1 - a1[0] * 0, a1[0] * 0 - a1[1] * 1]
+            : [a1[1] * 1 - a1[2] * 0, a1[2] * 0 - a1[0] * 1, a1[0] * 0 - a1[1] * 0];
+        var r3 = 1 / Math.Sqrt(a3[0] * a3[0] + a3[1] * a3[1] + a3[2] * a3[2]);
+        a3 = [a3[0] * r3, a3[1] * r3, a3[2] * r3];
+        double[] a2 = [a3[1] * a1[2] - a3[2] * a1[1], a3[2] * a1[0] - a3[0] * a1[2], a3[0] * a1[1] - a3[1] * a1[0]];
+        var r2 = 1 / Math.Sqrt(a2[0] * a2[0] + a2[1] * a2[1] + a2[2] * a2[2]);
+        a2 = [a2[0] * r2, a2[1] * r2, a2[2] * r2];
+        return [a1[0], a2[0], a3[0], a1[1], a2[1], a3[1], a1[2], a2[2], a3[2]];
+    }
+
+    /// <summary>Moves a joint (the series moved free joint 28 by 0.5 m in X with EditGeneral.Move; pile P04 a joint between
+    /// two columns): its four copies of the coordinates, its plan radius and angle, and the lengths and axes of the frames
+    /// connected to it.</summary>
     public void MoveJoint(string name, double dx, double dy, double dz)
     {
         Unlocked();
         var joint = Find(List("Points"), JName, name, "joint", "S_POINTOBJECTS", 3);
         var f = joint.Items!;
-        if (f[JConnected].Number != 0 || f[JTypes].Items is not null)
-            throw Refused($"moving joint {name}, which has objects connected; the series moved only a joint with none");
+        var points = List("Points");
         double x = f[JX].Double + dx, y = f[JY].Double + dy, z = f[JZ].Double + dz;
-        if (List("Points").Any(p => p != joint && p.Items![JX].Double == x && p.Items[JY].Double == y && p.Items[JZ].Double == z))
+        if (points.Any(p => p != joint && p.Items![JX].Double == x && p.Items[JY].Double == y && p.Items[JZ].Double == z))
             throw Refused($"joint {name} moved onto another joint");
+        // big-test pile P04 (2026-12-05): moving joint 7292 between two columns rewrote only each frame's two lengths and
+        // two axes tables (FrameAxes). Anything else connected, a turned frame, end offsets, or a frame whose orientation
+        // code might change is refused: none was in the saves.
+        var frames = new List<Value>();
+        var types = f[JTypes].Items ?? [];
+        for (var k = 0; k < types.Count; k++)
+        {
+            if (types[k].Number != FrameObject) throw Refused($"moving joint {name}, which has an object other than a frame connected");
+            frames.Add(Item(List("Frames"), (int)f[JObjects].Items![k].Number, "frame"));
+        }
+        var moved = new List<(Value Frame, double Length, double[] Axes)>();
+        foreach (var fr in frames)
+        {
+            var g = fr.Items!;
+            var frameName = g[FName].Text;
+            if (!Is(fr, "S_LINEOBJECTS", 4) || g[FAxes].Items?.Count != 9 || g[FAxes2].Items?.Count != 9) throw NoTemplate("a frame's local axes");
+            if (g[FAngle].Bytes.Any(b => b != 0)) throw Refused($"moving joint {name}, which turned frame {frameName} is connected to");
+            if (g[FOptions].Bytes.Any(b => b != 0)) throw Refused($"moving joint {name}, which frame {frameName} with end offsets is connected to");
+            if (g[FUseMaxSpacing].Number != 0) throw Refused($"moving joint {name}, which frame {frameName} with stations by spacing is connected to");
+            Value Other(int at) => Item(points, (int)g[at].Number, "joint");
+            (double X, double Y, double Z) End(int at) => Other(at) == joint ? (x, y, z) : (Other(at).Items![JX].Double, Other(at).Items![JY].Double, Other(at).Items![JZ].Double);
+            var (i, j) = (End(FJointI), End(FJointJ));
+            double ex = j.X - i.X, ey = j.Y - i.Y, ez = j.Z - i.Z;
+            var length = Math.Sqrt(ex * ex + ey * ey + ez * ez);
+            var sine = Math.Sqrt(ex * ex + ey * ey) / length;
+            var stays = g[FOrientation].Number switch { Vertical => sine <= 0.1, Level => ez == 0, _ => false };
+            if (!stays) throw Refused($"moving joint {name}, which turns frame {frameName} further than the saves showed");
+            moved.Add((fr, length, FrameAxes(ex, ey, ez)));
+        }
         SetPlace(f, x, y, z);
+        foreach (var (fr, length, axes) in moved)
+        {
+            SetDouble(fr.Items![FLength], length);
+            SetDouble(fr.Items[FLength2], length);
+            SetAxes(fr.Items[FAxes], axes);
+            SetAxes(fr.Items[FAxes2], axes);
+        }
     }
 
     static void SetPlace(List<Value> f, double x, double y, double z)
@@ -2017,9 +2073,14 @@ public sealed class SdbEdits
         SetDouble(f[JTheta], theta);
     }
 
-    /// <summary>A joint's plan radius and its angle from X in degrees, as SAP2000 keeps them (every joint of the series
-    /// matches to the bit).</summary>
-    public static (double R, double Theta) Polar(double x, double y) => (Math.Sqrt(x * x + y * y), Math.Atan2(y, x) * 180 / Math.PI);
+    /// <summary>A joint's plan radius and its angle from X in degrees, 0 to 360, as SAP2000 keeps them (every joint of the
+    /// series matches to the bit; D19011 keeps 270 for a joint on -Y, 2026-12-05). The angle can be 1 ulp off SAP2000's on a
+    /// machine whose atan2 rounds differently: Linux's differs on about 1 joint in 8 of the pile model.</summary>
+    public static (double R, double Theta) Polar(double x, double y)
+    {
+        var t = Math.Atan2(y, x);
+        return (Math.Sqrt(x * x + y * y), (t < 0 ? t + 2 * Math.PI : t) * 180 / Math.PI);
+    }
 
     // ---------------------------------------------------------------- frames
 

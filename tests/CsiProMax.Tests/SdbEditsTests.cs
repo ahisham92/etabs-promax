@@ -379,7 +379,7 @@ static class SdbEditsTests
             e.MoveJoint("13", 0.5, 2, 0);
             var f = List(Open(m.Write()), "Points")[^1].Items!;
             Check(f[4].Double == 15.5 && f[5].Double == 2 && f[12].Double == 15.5 && f[30].Double == 2 && f[10].Double == SdbEdits.Polar(15.5, 2).R, "moved to (15.5, 2, 0)");
-            Refused(() => e.MoveJoint("7", 1, 0, 0), "objects connected", "a joint with objects");
+            Refused(() => e.MoveJoint("7", 1, 0, 0), "an object other than a frame connected", "a joint with an area");
         });
 
         yield return ("SDB edits: a rectangular concrete section gets SAP2000's own properties, to the bit, for every section of the series", () =>
@@ -839,21 +839,42 @@ static class SdbEditsTests
                 }, folder: writer);
                 Same("x011", (e, sap) => { e.AddUserMaterial("B500", 6, NewColour(sap)); e.SetRebarStrengths("B500", 500000, 550000, 455054.02070804144, 682581.0310620621); }, folder: writer);
                 Same("x012", (e, sap) => { e.AddUserMaterial("T1860", 7, NewColour(sap)); e.SetTendonStrengths("T1860", 1674000, 1860000); }, folder: writer);
+                // Every frame not turned keeps the axes FrameAxes gives, to the bit (2,837 frames of the pile model, 416 of D19011).
+                void AllFrameAxes(string file)
+                {
+                    var r = ProgramModel.Open(file).Section(1);
+                    var pts = r.Field("Points")!.Items!;
+                    var bad = 0;
+                    foreach (var fr in r.Field("Frames")!.Items!)
+                    {
+                        var f = fr.Items!;
+                        if (f[34].Bytes.Any(b => b != 0)) continue;
+                        var (i, j) = (pts[(int)f[6].Number - 1].Items!, pts[(int)f[7].Number - 1].Items!);
+                        var a = SdbEdits.FrameAxes(j[4].Double - i[4].Double, j[5].Double - i[5].Double, j[6].Double - i[6].Double);
+                        if (!Enumerable.Range(0, 9).All(k => BitConverter.DoubleToInt64Bits(a[k]) == BitConverter.DoubleToInt64Bits(f[37].Items![k].Double))) bad++;
+                    }
+                    Check(bad == 0, $"{Path.GetFileName(file)}: {bad} frames' axes differ from FrameAxes");
+                }
                 var big = Environment.GetEnvironmentVariable("CPM_SAP_BIG");
                 if (!string.IsNullOrEmpty(big) && File.Exists(Path.Combine(big, "P01.sdb")))
                 {
                     // big-test pile (2026-12-05): SAP2000 26.3's own one-change saves on Ahmed's real pile model (Tonf, m), each
                     // against P01, the same model opened and saved with no change. The display flags of the joints that
                     // existed (rewritten on every open) are left out; a new joint's own flags are kept.
-                    void Pile(string id, Action<SdbEdits, ProgramModel> edit, string from = "P01")
+                    void Pile(string id, Action<SdbEdits, ProgramModel> edit, string from = "P01", string? movedJoint = null)
                     {
                         var m = ProgramModel.Open(Path.Combine(big, from + ".sdb"));
                         var sap = ProgramModel.Open(Path.Combine(big, id + ".sdb"));
                         try { edit(new SdbEdits(m), sap); }
                         catch (InvalidDataException ex) { failures.Add($"{id}: refused: {ex.Message}"); return; }
-                        bool Kept(string l) => !Noise(l) && !FlagLine(l);
-                        var diff = Differences(Flatten(sap.Section(1)).Where(Kept).ToList(), Flatten(Open(m.Write()).Section(1)).Where(Kept).ToList());
+                        var back = Open(m.Write());
+                        // A moved joint's plan angle comes from atan2, which rounds 1 ulp apart on some machines (Polar).
+                        bool Kept(string l) => !Noise(l) && !FlagLine(l) && !(movedJoint is not null && l.Contains(".Theta = ", StringComparison.Ordinal));
+                        var diff = Differences(Flatten(sap.Section(1)).Where(Kept).ToList(), Flatten(back.Section(1)).Where(Kept).ToList());
                         if (diff.Length > 0) failures.Add($"{id}: {diff}");
+                        if (movedJoint is null) return;
+                        double Theta(ProgramModel pm) => pm.Section(1).Field("Points")!.Items!.First(p => p.Items![0].Text == movedJoint).Items![11].Double;
+                        Check(Math.Abs(BitConverter.DoubleToInt64Bits(Theta(sap)) - BitConverter.DoubleToInt64Bits(Theta(back))) <= 1, $"{id}: joint {movedJoint}'s plan angle within 1 ulp");
                     }
                     long Last(ProgramModel sap, string list) => sap.Section(1).Field(list)!.Items![^1].Field("Color")!.Number;
                     Pile("P06", (e, sap) => e.AddCircleSection("BT-CIR", "TRANSVERSE BEAMS", 1.0, Last(sap, "FrameSections")));
@@ -872,6 +893,9 @@ static class SdbEditsTests
                     Pile("P16", (e, _) => e.AddAreaLoad("62", "DEAD", 0.33));
                     Pile("P17", (e, _) => e.AddFrameLoad("213", "DEAD", 0.55));
                     Pile("P18", (e, _) => e.AddCombination("BT-COMB", false, [("DEAD", false, 1.4)]));
+                    AllFrameAxes(Path.Combine(big, "P01.sdb"));
+                    // P04: a joint between two columns moved 0.1 m in X: both columns' lengths and axes (FrameAxes).
+                    Pile("P04", (e, _) => e.MoveJoint("7292", 0.1, 0, 0), movedJoint: "7292");
                 }
                 var d19011 = Environment.GetEnvironmentVariable("CPM_SAP_BIG_D19011");
                 if (!string.IsNullOrEmpty(d19011) && File.Exists(Path.Combine(d19011, "S00-26.sdb")))
@@ -886,6 +910,7 @@ static class SdbEditsTests
                         var diff = Differences(Flatten(sap.Section(1)).Where(l => !Noise(l)).ToList(), Flatten(Open(m.Write()).Section(1)).Where(l => !Noise(l)).ToList());
                         if (diff.Length > 0) failures.Add($"{id}: {diff}");
                     }
+                    AllFrameAxes(Path.Combine(d19011, "S00-26.sdb"));
                     D("D01", e => e.AddFrameLoad("41", "OW", 5));                              // a first line load, no template in the model
                     D("D02", e => e.AddJointForce("76", "OW", [1, 2, -3, 0, 0, 0]));           // goes to the end of the joint loads
                     D("D03", e => e.SetRestraint("76", [true, true, true, false, false, false])); // an existing restraint changed in place
