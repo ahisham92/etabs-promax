@@ -320,7 +320,10 @@ public static class EdbSave
             if (joints.Any(j => j is null)) { No($"{label} (a corner joint not in the file yet)"); continue; }
             var list = joints.Select(j => j!).ToList();
             if (area.Kind == AreaKind.Floor && area.StoriesBelow.All(b => b == 0))
-                Do($"{label}: floor {prop}", e => { e.NewLabel = lab; newAreas[(lab, astory)] = e.AddArea(list, prop); e.NewLabel = null; });
+            {
+                var top = Text(a.Extra, "CARDINALPOINT") is not { } cp || cp == "TOP";
+                Do($"{label}: floor {prop}", e => { e.NewLabel = lab; var made = newAreas[(lab, astory)] = e.AddArea(list, prop); e.NewLabel = null; e.SetAreaInsertionTop(made, top); });
+            }
             else if (area.Kind == AreaKind.Wall && area.StoriesBelow.SequenceEqual([1, 1, 0, 0]))
                 Do($"{label}: wall {prop}", e => { e.NewLabel = lab; newAreas[(lab, astory)] = e.AddWall(list, prop); e.NewLabel = null; });
             else No($"{label} ({area.Kind})");

@@ -117,4 +117,11 @@ public sealed partial class EdbEdits
             SetDouble(m[row * 3 + 2], c * a3[row] - s * a2[row]);
         }
     }
+
+    /// <summary>A floor's insertion point: at its top (1) or middle (0), the shell's InsertionTop field.</summary>
+    public void SetAreaInsertionTop(string area, bool top)
+    {
+        var shell = Find(List(ObjectsSection, ShellList, "areas"), SName, area, "area", "Shell", 30);
+        shell.Field("InsertionTop")!.Number = top ? 1 : 0;
+    }
 }

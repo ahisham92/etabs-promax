@@ -77,5 +77,21 @@ static class EdbSaveObjects2Tests
             var left = EdbSave.Differences(back, etabs).Where(d => !d.Contains("File saved as")).ToList();
             Check(left.Count == 0, "story: " + string.Join(" | ", left.Take(8)));
         });
+    
+        yield return ("edb save objects2: a slab over three columns, as ETABS saved it (R13)", () =>
+        {
+            // R13: AreaObj.AddByCoord over three column points on LVL 02-TOC with D600; ETABS labelled it F66.
+            var back = Written("slab3", m =>
+            {
+                m.AddSlab([(-14.780479, 161.23415), (-10.955718, 163.07182), (-9.568694, 159.33904)], "LVL 02-TOC", "D600");
+                // The API call's own insertion point (MIDDLE); the Engine's draw tool gives TOP, which is written as it is.
+                foreach (var l in m.AreaAssigns.Last().Extra) for (var i = 0; i + 1 < l.Count; i++) if (l[i] == "CARDINALPOINT") l[i + 1] = "\"MIDDLE\"";
+            });
+            var etabs = EdbSave.Open(Path.Combine(saves, "R13-slab-3-corners.EDB"));
+            var label = back.AreaAssigns.Last().Label;
+            var diff = EdbSave.Differences(back, etabs).Where(d => !d.Contains("File saved as")).Select(d => d.Replace('"' + label + '"', "\"F66\"")).ToList();
+            var left = diff.Where(d => !diff.Contains(d.StartsWith("only in the file: ") ? "only in the Engine: " + d[18..] : "only in the file: " + d[20..])).ToList();
+            Check(left.Count == 0, "slab: " + string.Join(" | ", left.Take(8)));
+        });
     }
 }

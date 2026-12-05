@@ -555,11 +555,14 @@ public sealed partial class EdbEdits
     /// <returns>The area's name.</returns>
     public string AddArea(IReadOnlyList<string> jointNames, string property, string? name = null)
     {
-        if (jointNames.Count != 4) throw Refused($"an area of {jointNames.Count} joints; the series added one of four (the corner areas of other shapes are not proven)");
+        // Four corners as the series added them, or three as ETABS 23.2 saved R13 on Ahmed's run copy (2026-12-05): the
+        // shell keeps four slots, the last joint twice, the first edge again as the fourth, an empty fourth edge release.
+        if (jointNames.Count is not (3 or 4)) throw Refused($"an area of {jointNames.Count} joints; three and four are proven");
+        var three = jointNames.Count == 3;
         var joints = List(ObjectsSection, JointList, "joints");
         var shells = List(ObjectsSection, ShellList, "areas");
         var corners = jointNames.Select(n => Find(joints, JName, n, "joint", "Joint", 8)).ToList();
-        if (corners.Distinct().Count() != 4) throw Refused("an area with a joint twice");
+        if (corners.Distinct().Count() != jointNames.Count) throw Refused("an area with a joint twice");
         var story = corners[0].Items![JStory].Number;
         var z = corners[0].Items![JZ].Double;
         if (corners.Any(c => c.Items![JStory].Number != story || c.Items[JZ].Double != z)) throw Refused("an area not flat on one level");
@@ -567,7 +570,8 @@ public sealed partial class EdbEdits
             if (Connections(c).Types.Items is null) throw Refused($"an area at joint {c.Items![JName].Text}, which has nothing connected yet");
         var pts = corners.Select(c => (X: c.Items![JX].Double, Y: c.Items[JY].Double)).ToArray();
         var shape = Polygon(pts);
-        if (shape.Area <= 0) throw Refused("an area whose joints are not counter-clockwise");
+        if (shape.Area == 0 || shape.Area < 0 && !three) throw Refused("an area whose joints are not counter-clockwise");
+        var clockwise = shape.Area < 0;
         var propertyIndex = ShellPropertyIndex(property);
         name ??= NextNumber(shells, SName);
         Unique(shells, SName, name, "area");
@@ -579,8 +583,15 @@ public sealed partial class EdbEdits
         if (bays.Any(b => b.Items![5].Items!.Select(v => v.Number).ToHashSet().SetEquals(planPoints)))
             throw Refused("an area over a floor bay that exists already (a second level of the same panel)");
         var bayTemplate = bays.LastOrDefault(b => Is(b, "AreaBay", 1) && b.Items![4].Number == 4) ?? throw NoTemplate("a four-point floor bay");
+        if (three) bayTemplate = Fresh(bayTemplate);
         var bay = Fresh(bayTemplate);
         SetText(bay.Items![1], BayLabel(bays, "F"));
+        if (three)
+        {
+            bay.Items[4].Number = 3;
+            bay.Items[5].Items = bay.Items[5].Items!.Take(3).ToList();
+            bay.Items[6].Items = bay.Items[6].Items!.Take(3).ToList();
+        }
         SetInts(bay.Items[5], planPoints);
         foreach (var v in bay.Items[6].Items!) v.Number = 0;
         bays.Add(bay);
@@ -590,16 +601,37 @@ public sealed partial class EdbEdits
         SetText(f[SName], name);
         f[SBay].Number = bays.Count;
         f[SStory].Number = story;
-        SetInts(f[SJoints], corners.Select(c => (long)(joints.IndexOf(c) + 1)).ToArray());
+        var slots = corners.Select(c => (long)(joints.IndexOf(c) + 1)).ToList();
+        if (three) slots.Add(slots[2]);
+        SetInts(f[SJoints], slots.ToArray());
         var edges = f[SCurves].Items ?? throw NoTemplate("the edges of a floor");
-        for (var e = 0; e < 4; e++) StraightCurve(edges[e], pts[e].X, pts[e].Y, z, pts[(e + 1) % 4].X, pts[(e + 1) % 4].Y, z);
-        var tributary = Tributary(pts);
+        var n = pts.Length;
+        for (var e = 0; e < 4; e++) StraightCurve(edges[e], pts[e % n].X, pts[e % n].Y, z, pts[(e + 1) % n].X, pts[(e + 1) % n].Y, z);
+        var tributary = three ? [Math.Abs(shape.Area) / 3, Math.Abs(shape.Area) / 3, Math.Abs(shape.Area) / 3, 0] : Tributary(pts);
         for (var e = 0; e < 4; e++) SetDouble(f[STributary].Items![e], tributary[e]);
-        SetDouble(f[SArea], shape.Area);
+        if (three)
+        {
+            f[SNumPoints].Number = 3;
+            f[SFloorMesh].Number = 0; // the default mesh, as a new floor has (R13)
+            // Axes 1 and 3 turned over for corners clockwise in plan (R13), and the empty fourth edge release.
+            if (f[SAxes].Items is { Count: 9 } ax)
+            {
+                double[] m = clockwise ? [-1, 0, 0, 0, 1, 0, 0, 0, -1] : [1, 0, 0, 0, 1, 0, 0, 0, 1];
+                for (var k = 0; k < 9; k++) SetDouble(ax[k], m[k]);
+            }
+            SetDouble(shell.Field("Angle")!, 0);
+            if (f.ElementAtOrDefault(110)?.Items is { Count: 4 } releases && releases[3].Items is { Count: 3 } r)
+            {
+                r[1] = new Value { Kind = r[1].Kind, Name = r[1].Name };
+                r[2] = new Value { Kind = r[2].Kind, Name = r[2].Name, Items = [new Value { Kind = Kind.Byte }] };
+            }
+            else throw NoTemplate("a floor's four edge releases");
+        }
+        SetDouble(f[SArea], Math.Abs(shape.Area));
         SetDouble(f[SPerimeter], shape.Perimeter);
         SetDouble(f[SCentreX], shape.X);
         SetDouble(f[SCentreY], shape.Y);
-        SetDouble(f[SPolar], shape.Polar);
+        SetDouble(f[SPolar], Math.Abs(shape.Polar));
         shells.Add(shell);
         foreach (var c in corners) Connect(c, AreaObject, shells.Count);
         return name;
