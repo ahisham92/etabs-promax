@@ -140,3 +140,70 @@ static class EdbSaveProbe
         });
     }
 }
+
+/// <summary>The tables a Run puts into ETABS for the change kinds the file writer does not make yet (LiveBridge.PutModel),
+/// written as the CSV text it would set, for the PC operator to apply in ETABS 23.2 and prove (CPM_EDBSAVE_TABLES = an
+/// output folder, with CPM_BIG_TEST; the open model's tables are the run copy's ETABS dump).</summary>
+static class EdbSaveTablesProbe
+{
+    public static IEnumerable<(string, Action)> All()
+    {
+        var folder = Environment.GetEnvironmentVariable("CPM_BIG_TEST");
+        var output = Environment.GetEnvironmentVariable("CPM_EDBSAVE_TABLES");
+        if (string.IsNullOrEmpty(folder) || string.IsNullOrEmpty(output)) yield break;
+        var copy = Path.Combine(folder, "models", "run-copy.EDB");
+        yield return ("edb save tables probe: the rows a Run puts into ETABS", () =>
+        {
+            const string S = "LVL 02-TOC";
+            var dump = Path.Combine(folder, "etabs-dump", "run-copy");
+            var openTables = Directory.GetFiles(dump, "*.csv").ToDictionary(f => Path.GetFileNameWithoutExtension(f), f => CsiProMax.Assistant.Tools.LiveBridge.ParseCsv(File.ReadAllText(f)), StringComparer.OrdinalIgnoreCase);
+            var rowsOpen = openTables.ToDictionary(kv => kv.Key, kv => CsiProMax.Assistant.Tools.LiveBridge.AsRows(kv.Value), StringComparer.OrdinalIgnoreCase);
+            var m0 = EdbSave.Open(copy);
+            var cols = m0.LineAssigns.Where(a => a.Story == S && m0.Line(a.Label)?.Kind == LineKind.Column).Select(a => m0.Point(m0.Line(a.Label)!.PointI)!).ToList();
+            var (c1, c2) = (cols[0], cols.OrderBy(p => Math.Abs(p.X - cols[0].X) + Math.Abs(p.Y - cols[0].Y)).Skip(1).First());
+            var c3 = cols.Where(p => p != c1 && p != c2).OrderBy(p => Math.Abs(p.X - c1.X) + Math.Abs(p.Y - c1.Y)).First();
+            var conc = m0.Materials.First(x => x.IsConcrete).Name;
+            var kinds = new (string, Action<StructuralModel>)[]
+            {
+                ("T10-delete-middle-beam", m => m.LineAssigns.RemoveAll(a => a.Label == "B612" && a.Story == S)),
+                ("T11-delete-middle-slab", m => m.AreaAssigns.RemoveAll(a => a.Label == "F57" && a.Story == S)),
+                ("T13-slab-3-corners", m => m.AddSlab([(c1.X, c1.Y), (c2.X, c2.Y), (c3.X, c3.Y)], S, "D600")),
+                ("T14-wall-two-columns", m => m.AddWall(c1.X, c1.Y, c2.X, c2.Y, S, "W300")),
+                ("T15-new-concrete", m => m.AddConcrete("C 60 ENGINE", 60000, 36000000, 25)),
+                ("T17-new-rectangle", m => m.AddRectangularSection("R 450x750", conc, 0.75, 0.45, true)),
+                ("T18-new-slab-property", m => m.AddSlabSection("S 275 ENGINE", conc, 0.275)),
+                ("T16-story-height", m => m.Stories.First(x => x.Name == S).Height = 5.0),
+            };
+            var report = new List<string>();
+            foreach (var (name, change) in kinds)
+            {
+                var was = EdbSave.Open(copy);
+                var now = EdbSave.Open(copy);
+                change(now);
+                var dir = Path.Combine(output, name);
+                Directory.CreateDirectory(dir);
+                try
+                {
+                    var (wt, nt) = (CsiProMax.Assistant.Tools.LiveBridge.Text(was), CsiProMax.Assistant.Tools.LiveBridge.Text(now));
+                    var uncarried = CsiProMax.CsiTables.EtabsTableCover.Uncarried(wt, nt, CsiProMax.CsiTables.EtabsTableRows.UniqueNames(now, rowsOpen));
+                    var before = CsiProMax.Assistant.Tools.LiveBridge.EtabsRows!(was, rowsOpen);
+                    var after = CsiProMax.Assistant.Tools.LiveBridge.EtabsRows!(now, rowsOpen);
+                    var changes = CsiProMax.Assistant.Tools.LiveBridge.Changes(before, after);
+                    var lines = new List<string> { $"uncarried: {string.Join("; ", uncarried)}" };
+                    foreach (var (key, ch) in changes)
+                    {
+                        var present = openTables.TryGetValue(key, out var t) ? t : new CsiProMax.Assistant.Tools.LiveBridge.Csv(ch.SelectMany(c => (c.After ?? c.Before)!.Keys).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(), []);
+                        var (merged, note, left) = CsiProMax.Assistant.Tools.LiveBridge.Apply(present, ch);
+                        lines.Add($"{key}: {ch.Count} row change(s){(merged is null ? " REFUSED " + note : "")}{(left.Count > 0 ? " ignored " + string.Join(",", left) : "")}");
+                        if (merged is not null) File.WriteAllText(Path.Combine(dir, key + ".csv"), CsiProMax.Assistant.Tools.LiveBridge.WriteCsv(merged));
+                    }
+                    File.WriteAllLines(Path.Combine(dir, "changes.txt"), lines);
+                    report.Add($"{name}: " + string.Join(" | ", lines));
+                }
+                catch (Exception ex) { report.Add($"{name}: ERROR {ex.GetType().Name}: {ex.Message}"); }
+            }
+            File.WriteAllLines(Path.Combine(output, "index.txt"), report);
+            foreach (var r in report) Console.WriteLine("  TABLES " + r);
+        });
+    }
+}
