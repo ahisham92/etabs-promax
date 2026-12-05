@@ -406,17 +406,30 @@ public static class EdbSave
                 var (zb, zt) = (now.Elevation(si - 1), now.Elevation(si));
                 var pointName = was.Point(p.Name) is null ? p.Name : null;
                 var below = now.Stories[si - 1].Name;
+                // ETABS gives a new base joint the pinned restraint (R02); a copy (Replicate radial or mirror of a column
+                // standing on the base) keeps what the Engine gave it, free or otherwise, and its local axis angle.
+                var baseRestraint = si - 1 == 0 ? (now.PointAssigns.Find(x => x.Point == p.Name && x.Story == below)?.Restraint ?? "") : null;
+                var angle = Number(a.Extra, "ANG") ?? 0;
                 Do($"{label}: {section}", e =>
                 {
                     e.NewLabel = lab; e.NewPointName = pointName;
-                    newFrames[(lab, story)] = e.AddColumn(p.X, p.Y, zb, zt, section);
+                    var made = newFrames[(lab, story)] = e.AddColumn(p.X, p.Y, zb, zt, section);
                     e.NewLabel = null; e.NewPointName = null;
+                    if (angle != 0) e.SetFrameAngle(made, angle);
+                    if (baseRestraint is not null && e.LastColumnBase is { } bj)
+                    {
+                        var set = baseRestraint.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                        if (set.Count == 0) e.RemoveRestraint(bj);
+                        else if (set.SetEquals(["UX", "UY", "UZ", "RX", "RY", "RZ"])) e.SetRestraint(bj, false);
+                        else if (!set.SetEquals(["UX", "UY", "UZ"])) throw new NotSupportedException($"restraint {baseRestraint} on a new column's base joint is not written into the .EDB by the Engine yet");
+                    }
                 });
                 continue;
             }
             if (line.Kind == LineKind.Beam && line.StoriesBelowI == 0 && Joint(line.PointI, story) is { } ji && Joint(line.PointJ, story) is { } jj)
             {
-                Do($"{label}: {section}", e => { e.NewLabel = lab; newFrames[(lab, story)] = e.AddFrame(ji, jj, section); e.NewLabel = null; });
+                var beamAngle = Number(a.Extra, "ANG") ?? 0;
+                Do($"{label}: {section}", e => { e.NewLabel = lab; var made = newFrames[(lab, story)] = e.AddFrame(ji, jj, section); e.NewLabel = null; if (beamAngle != 0) e.SetFrameAngle(made, beamAngle); });
                 continue;
             }
             // A beam whose ends are not joints in the file yet: the joints are added first, at the story's level, on the
@@ -439,6 +452,28 @@ public static class EdbSave
                 });
                 continue;
             }
+            // A brace from the level below to this story's level: its joints are added first where the file has none.
+            if (line.Kind == LineKind.Brace && line.StoriesBelowI == 1 && si > 0 && now.Point(line.PointI) is { } bi && now.Point(line.PointJ) is { } bj2)
+            {
+                var below = now.Stories[si - 1].Name;
+                var (zb, zt) = (now.Elevation(si - 1), now.Elevation(si));
+                var braceAngle = Number(a.Extra, "ANG") ?? 0;
+                Do($"{label}: {section} (brace)", e =>
+                {
+                    string End(PlanPoint p, string st, double z)
+                    {
+                        if (Joint(p.Name, st) is { } j) return j;
+                        e.NewPointName = was.Point(p.Name) is null && !newJoints.Keys.Any(k => k.Item1 == p.Name) ? p.Name : null;
+                        j = e.AddJoint(p.X, p.Y, z);
+                        e.NewPointName = null;
+                        return newJoints[(p.Name, st)] = j;
+                    }
+                    var (j1, j2) = (End(bi, below, zb), End(bj2, story, zt));
+                    e.NewLabel = lab; var made = newFrames[(lab, story)] = e.AddBrace(j1, j2, section); e.NewLabel = null;
+                    if (braceAngle != 0) throw new NotSupportedException($"a turned brace ({braceAngle} degrees) is not written into the .EDB by the Engine yet");
+                });
+                continue;
+            }
             No($"{label} ({line.Kind}, its joints not in the file yet or over more than one level)");
         }
         foreach (var a in now.AreaAssigns)
@@ -451,6 +486,32 @@ public static class EdbSave
             var (lab, astory) = (a.Label, a.Story);
             planned.Add(("area", lab, astory));
             var joints = area.PointNames.Select((pt, k) => si - area.StoriesBelow.ElementAtOrDefault(k) is var at && at >= 0 ? Joint(pt, now.Stories[at].Name) : null).ToList();
+            // A floor whose corners are not joints in the file yet (replace floors, a slab drawn on new points): the
+            // joints are added first at the story's level, on the Engine's plan points, as a new beam's ends are.
+            if (joints.Any(j => j is null) && area.Kind == AreaKind.Floor && area.StoriesBelow.All(b => b == 0) && si >= 0
+                && area.PointNames.All(n => now.Point(n) is not null))
+            {
+                var top = Text(a.Extra, "CARDINALPOINT") is not { } cp0 || cp0 == "TOP";
+                var z = now.Elevation(si);
+                var corners = area.PointNames.Select(n => now.Point(n)!).ToList();
+                var floorAngle = Number(a.Extra, "ANG") ?? 0;
+                var floorDiaphragm = a.Diaphragm;
+                Do($"{label}: floor {prop} (with its new corner joints)", e =>
+                {
+                    var list = corners.Select(p =>
+                    {
+                        if (Joint(p.Name, astory) is { } j) return j;
+                        e.NewPointName = was.Point(p.Name) is null ? p.Name : null;
+                        j = e.AddJoint(p.X, p.Y, z);
+                        e.NewPointName = null;
+                        return newJoints[(p.Name, astory)] = j;
+                    }).ToList();
+                    e.NewLabel = lab; var made = newAreas[(lab, astory)] = e.AddArea(list, prop); e.NewLabel = null; e.SetAreaInsertionTop(made, top);
+                    e.SetFloorAngle(made, floorAngle);
+                    if (floorDiaphragm is { Length: > 0 } d) e.SetAreaDiaphragm(made, d);
+                });
+                continue;
+            }
             if (joints.Any(j => j is null)) { No($"{label} (a corner joint not in the file yet)"); continue; }
             var list = joints.Select(j => j!).ToList();
             if (area.Kind == AreaKind.Floor && area.StoriesBelow.All(b => b == 0))
