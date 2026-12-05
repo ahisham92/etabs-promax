@@ -156,32 +156,10 @@ static class EdbEditsSectionDesignerTests
             var before = (joints[0].Items![14].Number, joints[2].Items![14].Number);
             Refused(() => new EdbEdits(back).AddStrip("CSA2", "1", "7", 1000, 1000), "on another level", "a strip from one level to another");
             Refused(() => new EdbEdits(back).AddStrip("CSA2", "1", "2", 1000, 1000), "no column stands", "a strip ending where no column is");
-            new EdbEdits(back).AddStrip("CSA1", "1", "3", 1000, 1000);
-            var again = Open(back.Write());
-            var strip = again.Section(4).Items![5].Items!.Single();
-            var f = strip.Items!;
-            Check(f[0].Text == "CSA1" && f[1].Text == "" && f[2].Number == 1 && f[14].Number == 2, "CSA1, no GUID, the model's rebar material (2)");
-            Check(string.Join(" ", f[6].Items!.Select(v => v.Number)) == "1 3", "from joint 1 to joint 3 by their places");
-            Check(D(f[13]) == 750 && D(f[19]) == 24 && D(f[20]) == 24 && D(f[37]) == 1 && f[39].Number == 2 && f[40].Items!.Count == 2 && f[41].Items!.Count == 1, "the series' design values, two supports, one span");
-            Check(f[33].Items!.Count == 10 && f[33].Items!.All(v => v.Number == 1), "ten flags set");
-            var g = f[5].Items!.Single().Items!;
-            Check(D(g[0]) == 0 && D(g[2]) == 12000 && D(g[4]) == 12000 && D(g[6]) == 1000 && D(g[9]) == 1000 && D(g[12]) == 3000 && D(g[13]) == 3000, "one segment, 12 m long, 1 m each side, at the level");
-            // Columns at 0 and 12 m; the slab's corners at 6 m: two parts of 6 m, each in eight of 750.
-            var st = g[11].Items!;
-            Check(g[10].Number == 17 && st.Count == 17, "17 stations");
-            Check(string.Join(" ", st.Select(s => D(s.Items![0]))) == string.Join(" ", Enumerable.Range(0, 17).Select(k => k * 750.0)), "every 750 from 0 to 12000");
-            Check(string.Join(" ", st.Select(s => s.Items![7].Number)) == "6 0 0 0 0 0 0 0 2 0 0 0 0 0 0 0 6", "supports at the ends (6), the slab corner at 6 m (2)");
-            Check(st[0].Items![4].Number == 1 && st[0].Items[5].Number == -1 && st[0].Items[6].Number == 1 && st[16].Items![4].Number == 2 && st[16].Items[5].Number == 1 && st[16].Items[6].Number == 2 && st[8].Items![5].Number == 1, "supports 1 and 2, span 1 between");
-            var cut = st[1].Items![8].Items!;
-            var e = cut[17].Items!;
-            Check(D(cut[0]) == 746 && D(e[0]) == 746 && D(e[1]) == -1000 && D(e[3]) == 746 && D(e[4]) == 1000 && D(e[2]) == 3000, "a cut 4 before the station, from the right side to the left");
-            Check(e[6].Number == 0 && e[7].Number == 0 && e[8].Number == 17658 && e[203].Number == 3 && e[204].Items!.Count == 3, "the whole width as a float (2000f), three empty checks");
-            Check(D(st[1].Items![9].Items![0]) == 754, "the second cut 4 after");
-            var j = again.Section(4).Items![0].Items!;
-            Check(j[0].Items![14].Number == before.Item1 + 1 && j[2].Items![14].Number == before.Item2 + 1, "each end joint one connected object more");
-            Check(j[0].Items![51].Items![44].Items![276].Items!.Last().Number == 43, "connected as a strip (43)");
-            Refused(() => new EdbEdits(again).AddStrip("CSA1", "1", "3", 1000, 1000), "a second strip named CSA1", "a name used already");
-            Refused(() => new EdbEdits(again).AddStrip("CSA2", "1", "3", 0, 1000), "no width", "a strip with no width");
+            // The stations follow the model's floor mesh, merge tolerance and slab preferences (N07-N11, 2026-12-05):
+            // a model without its run options is refused; the series and the run copy are checked record for record
+            // against ETABS's own saves in the big test (EdbSaveObjects2Tests).
+            Refused(() => new EdbEdits(back).AddStrip("CSA1", "1", "3", 1000, 1000), "run options", "a model with no run options");
         });
     }
 }
