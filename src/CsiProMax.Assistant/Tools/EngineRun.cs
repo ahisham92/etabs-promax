@@ -317,6 +317,21 @@ public static class EngineRun
                 meshed = seeded;
                 Say($"The model is as it was opened from {Path.GetFileName(source)}, so {program.Name} starts from a copy of that file, with the mesh it saved");
             }
+            // Opened from the engineer's .EDB and edited since, run in the version that file is of: the Engine writes the
+            // edits into a copy of it itself, with no import (Ahmed 2026-12-05 "proceed accordingly": the Engine works on
+            // the .EDB directly; another version keeps the text file). Anything the writer does not make is named and the
+            // text file goes in, as before.
+            if (meshed is null && copyName is not null && Differs(CsiInstalls.Chosen(program), _model!.Model.ProgramVersion) is null
+                && EditedSource(_model!.Model, program) is { } toEdit)
+            {
+                var (written, said) = EditIntoCopy(program, toEdit, _model!.Model, Path.Combine(folder, copyName + ScratchProgram.ModelExtension(program)));
+                lock (Gate) Lines.AddRange(said);
+                if (written is not null)
+                {
+                    meshed = written;
+                    Say($"The edits went straight into a copy of {Path.GetFileName(toEdit)}, so {program.Name} opens it with no import");
+                }
+            }
             // Opened from the engineer's .EDB and edited since: that file, with its mesh, is the base the edits go into.
             if (meshed is null && meshBase is not null && !File.Exists(meshBase) && EditedSource(_model!.Model, program) is { } edited) SeedCopy(edited, meshBase);
             if (meshed is not null && meshBase is not null) MeshedDelta.Remove(meshBase);
@@ -1393,6 +1408,26 @@ public static class EngineRun
             return ModelFile.Stamp(model) == from.Stamp ? null : from.Path;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or JsonException) { return null; }
+    }
+
+    /// <summary>
+    /// Writes the edited model into a copy of the engineer's own model file, with no program (ETABS .EDB only, in the
+    /// format the writer knows): the copy is read back and must be the model, or nothing is kept. The path is null when
+    /// the writer does not make every change, and the lines then say which, for the run's report.
+    /// </summary>
+    internal static (string? Path, List<string> Lines) EditIntoCopy(CsiProgram program, string source, StructuralModel model, string copy)
+    {
+        if (program != CsiProgram.Etabs) return (null, []);
+        try
+        {
+            var r = CsiProMax.ProgramFiles.EdbSave.Save(source, model, copy);
+            if (r.Written) return (copy, [$"The Engine wrote {r.Edits.Count} change(s) into a copy of {Path.GetFileName(source)} itself: {string.Join("; ", r.Edits.Take(8))}{(r.Edits.Count > 8 ? " ..." : "")}"]);
+            return (null, r.Refused.Count == 0 ? [] : [$"The Engine could not write every change into {Path.GetFileName(source)} itself ({string.Join("; ", r.Refused.Take(4))}{(r.Refused.Count > 4 ? " ..." : "")}), so the model goes in as its text file."]);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException or InvalidOperationException or ArgumentException)
+        {
+            return (null, [$"The Engine could not write the changes into {Path.GetFileName(source)} itself ({ex.Message}), so the model goes in as its text file."]);
+        }
     }
 
     /// <summary>Copies the engineer's file to the run copy's name (the engineer's file is only read); null when it cannot.</summary>

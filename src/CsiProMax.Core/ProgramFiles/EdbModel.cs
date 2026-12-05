@@ -39,6 +39,28 @@ public static partial class EdbModel
         return new Writer(file.Program, file.Version2, Section(1), Section(2), Section(5), Section(6), Section(7), Section(8), Section(3), Section(4)) { S9 = Section(9), S11 = Section(11) }.Write();
     }
 
+    /// <summary>The program's unique name of each joint (by point and story), frame (by label and story) and area (by
+    /// label and story), as the .e2k names them: what an edit of the file needs to find the object a text line means.</summary>
+    public sealed record ObjectNames(Dictionary<(string Point, string Story), string> Joints,
+        Dictionary<(string Label, string Story), string> Frames, Dictionary<(string Label, string Story), string> Areas);
+
+    /// <summary>The text file of the file's model, with the unique names of its objects.</summary>
+    public static (string Text, ObjectNames Names) E2kWithNames(ProgramFile file)
+    {
+        var layouts = RecordLayouts.Shipped(file.Program);
+        var reader = new RecordReader(file.Data, layouts, RecordCoverage.FormatVersion(file));
+        Value Section(int n)
+        {
+            if (file.Sections is null || n > file.Sections.Length) throw new InvalidDataException($"The file has no section {n}.");
+            var start = (int)file.Sections[n - 1];
+            var end = n < file.Sections.Length ? (int)file.Sections[n] : file.Data.Length;
+            return reader.ReadSection(n, start, end);
+        }
+        var writer = new Writer(file.Program, file.Version2, Section(1), Section(2), Section(5), Section(6), Section(7), Section(8), Section(3), Section(4)) { S9 = Section(9), S11 = Section(11) };
+        var text = writer.Write();
+        return (text, writer.Names());
+    }
+
     /// <summary>The text file lines of sections already read (1, 2 and 5 to 8, in that order).</summary>
     public static string E2k(string program, string version, Value s1, Value s2, Value s5, Value s6, Value s7, Value s8, Value? s3 = null, Value? s4 = null) =>
         new Writer(program, version, s1, s2, s5, s6, s7, s8, s3, s4).Write();

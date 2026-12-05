@@ -17,6 +17,34 @@ public static class ProgramModelOpen
 
     public static Result Open(string path, Action<string>? say = null)
     {
+        if (ReadItself(path, say) is { } own) return own;
+        return OpenInProgram(path, say);
+    }
+
+    /// <summary>
+    /// The file read by CSI ProMax itself, with no program and no licence (Ahmed 2026-12-05 "proceed accordingly": the
+    /// Engine works on the .EDB directly). Only a file of ETABS 20 or newer whose every record CSI ProMax knows (Ahmed
+    /// 2026-12-05 08:47: older versions are not covered); null otherwise, and the program opens it as before.
+    /// </summary>
+    internal static Result? ReadItself(string path, Action<string>? say = null)
+    {
+        try
+        {
+            var file = CsiProMax.ProgramFiles.ProgramFile.Read(path);
+            CsiProMax.ProgramFiles.ProgramModel.Open(file);
+            var model = E2k.E2kReader.Read(CsiProMax.ProgramFiles.EdbModel.E2k(file));
+            if (!int.TryParse(model.ProgramVersion.Split('.')[0], out var major) || major < 20) return null;
+            model.Target = CsiProgram.Etabs.Key;
+            model.OpenedFrom = new OpenedFromFile { Path = Path.GetFullPath(path), WrittenUtc = File.GetLastWriteTimeUtc(path), Stamp = ModelFile.Stamp(model) };
+            say?.Invoke($"Read {Path.GetFileName(path)} itself, with no {CsiProgram.Etabs.Name} window");
+            return new Result(model, [$"{Path.GetFileName(path)} ({CsiProgram.Etabs.Name} {model.ProgramVersion}) was read by CSI ProMax itself; a run in that version takes the edits straight into a copy of it."]);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException or InvalidOperationException or ArgumentException or FormatException or KeyNotFoundException or IndexOutOfRangeException or NullReferenceException) { return null; }
+    }
+
+    /// <summary>The file opened in the program, hidden, as before: for files CSI ProMax cannot read itself.</summary>
+    public static Result OpenInProgram(string path, Action<string>? say = null)
+    {
         var program = CsiProgram.Etabs;
         var folder = Path.Combine(Path.GetTempPath(), "CsiProMax", "open " + DateTime.Now.ToString("yyyyMMdd-HHmmss"));
         Directory.CreateDirectory(folder);

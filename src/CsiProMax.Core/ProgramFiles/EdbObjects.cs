@@ -105,6 +105,18 @@ public static partial class EdbModel
             shells4 = Records(s4, 2);
         }
 
+        /// <summary>After <see cref="Write"/>: each object's unique name (its record's Name) by the .e2k's names.</summary>
+        public ObjectNames Names()
+        {
+            var j = new Dictionary<(string, string), string>();
+            foreach (var x in joints) j.TryAdd(Where(x), x.Field("Name")!.Text);
+            var f = new Dictionary<(string, string), string>();
+            foreach (var x in frames) f.TryAdd((LineName(x), Story(x.Field("Story")!.Number)), x.Field("Name")!.Text);
+            var a = new Dictionary<(string, string), string>();
+            foreach (var x in shells4) a.TryAdd((AreaName(x), Story(x.Field("Story")!.Number)), x.Field("Name")!.Text);
+            return new ObjectNames(j, f, a);
+        }
+
         string PointName(long oneBased) => oneBased >= 1 && oneBased <= pointNames.Count ? pointNames[(int)oneBased - 1].Field("Name")!.Text : "#" + oneBased;
         string Story(long oneBased) => Name(stories, oneBased);
 
