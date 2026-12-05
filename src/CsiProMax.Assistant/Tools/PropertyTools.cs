@@ -161,6 +161,10 @@ public static class PropertyTools
             Ask.Changes, (a, e) =>
             {
                 var link = Offline(e);
+                // SAP2000 26.3 has no named spring properties: its table list (sap26-editable-fields) has joint, frame, area
+                // and solid spring assignments only, so a property would reach no SAP2000 file (button test, 2026-12-05).
+                if (link.Model.Target == "sap2000")
+                    throw new ToolInputException("SAP2000 has no Spring Properties form; springs are given on the objects themselves (Assign > Joint > Springs, Frame > Line Springs, Area > Area Springs).");
                 var kind = a.Need("kind").ToLowerInvariant(); var name = a.Need("name");
                 var table = StructureExtras.SpringTable(kind);
                 if (a.Flag("delete")) { Core(() => link.Edit(m => { PropertyDefs.DeleteSpring(m, kind, name); StructureExtras.Remove(m, table, name); return 0; })); return new JsonObject { ["deleted"] = name }; }

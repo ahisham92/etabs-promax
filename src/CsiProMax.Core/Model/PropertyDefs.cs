@@ -134,7 +134,8 @@ public static class PropertyDefs
         {
             var fy = Get("FY", 0); var fu = Get("FU", 0);
             if (fy <= 0 || fu < fy) throw new ArgumentException($"A {type.ToLowerInvariant()} needs Fy above 0 and Fu at least Fy.");
-            lines.Add(["FY", Number(fy), "FU", Number(fu), "FYE", Number(Get("FYE", fy * 1.1)), "FUE", Number(Get("FUE", fu * 1.1))]);
+            // A tendon has no expected strengths: ETABS 23.2's own .e2k writes FY and FU only (A416Gr270 in batch H, 2026-12-05).
+            lines.Add(type == "Tendon" ? ["FY", Number(fy), "FU", Number(fu)] : ["FY", Number(fy), "FU", Number(fu), "FYE", Number(Get("FYE", fy * 1.1)), "FUE", Number(Get("FUE", fu * 1.1))]);
         }
         // Time dependence (Define > Material > Time Dependent Properties): ETABS's .e2k names the CEB-FIP 90 code; the
         // other codes and every code's values go in its tables (Concrete Data's TimeType and the code's own table).

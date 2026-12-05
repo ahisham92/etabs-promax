@@ -608,7 +608,12 @@ public sealed partial class EdbEdits
                 c.Items![JUserJoint].Number = 0;
             }
         var pts = corners.Select(c => (X: c.Items![JX].Double, Y: c.Items[JY].Double)).ToArray();
-        var shape = Polygon(pts);
+        // Worked from the first corner, as far out as a real model's plan can be (R24: a 5 m square at x = 990 m gives
+        // ETABS's 6.25 and 104.1666666666667 only so), and moved back for the centroid.
+        var (ox, oy) = pts[0];
+        var local = pts.Select(p => (X: p.X - ox, Y: p.Y - oy)).ToArray();
+        var shape = Polygon(local);
+        shape = (shape.Area, shape.Perimeter, shape.X + ox, shape.Y + oy, shape.Polar);
         if (shape.Area == 0 || shape.Area < 0 && !three) throw Refused("an area whose joints are not counter-clockwise");
         var clockwise = shape.Area < 0;
         var propertyIndex = ShellPropertyIndex(property);
@@ -646,7 +651,7 @@ public sealed partial class EdbEdits
         var edges = f[SCurves].Items ?? throw NoTemplate("the edges of a floor");
         var n = pts.Length;
         for (var e = 0; e < 4; e++) StraightCurve(edges[e], pts[e % n].X, pts[e % n].Y, z, pts[(e + 1) % n].X, pts[(e + 1) % n].Y, z);
-        var tributary = three ? [Math.Abs(shape.Area) / 3, Math.Abs(shape.Area) / 3, Math.Abs(shape.Area) / 3, 0] : Tributary(pts);
+        var tributary = three ? [Math.Abs(shape.Area) / 3, Math.Abs(shape.Area) / 3, Math.Abs(shape.Area) / 3, 0] : Tributary(local);
         for (var e = 0; e < 4; e++) SetDouble(f[STributary].Items![e], tributary[e]);
         if (three)
         {
@@ -671,8 +676,11 @@ public sealed partial class EdbEdits
         SetDouble(f[SCentreX], shape.X);
         SetDouble(f[SCentreY], shape.Y);
         SetDouble(f[SPolar], Math.Abs(shape.Polar));
+        NewFloorDefaults(shell, bay, clockwise);
         shells.Add(shell);
         foreach (var c in corners) Connect(c, AreaObject, shells.Count);
+        ClearStoryDiaphragms();
+        Changed();
         return name;
     }
 
@@ -786,7 +794,7 @@ public sealed partial class EdbEdits
     /// opening bay, and the shell copied from a floor with no property, the opening flag, no slab design record, no
     /// modifiers or loads, its edges, area, perimeter, centroid, polar moment and the area each corner carries.</summary>
     /// <returns>The area's name.</returns>
-    public string AddOpening(IReadOnlyList<(double X, double Y)> corners, double z, string? name = null)
+    public string AddOpening(IReadOnlyList<(double X, double Y)> corners, double z, string? name = null, IReadOnlyList<string?>? pointNames = null)
     {
         if (corners.Count != 4) throw Refused($"an opening of {corners.Count} corners; the series added one of four");
         var shape = Polygon(corners);
@@ -806,8 +814,10 @@ public sealed partial class EdbEdits
 
         var planPoints = new List<long>();
         var corner = new List<Value>();
+        var at = 0;
         foreach (var (x, y) in corners)
         {
+            NewPointName = pointNames?.ElementAtOrDefault(at++);
             var point = AppendPoint(points, x, y, PointName(points));
             points[point - 1].Field("Selected")!.Number = 1;
             planPoints.Add(point);
@@ -837,6 +847,8 @@ public sealed partial class EdbEdits
         bays.Items.Add(bay);
 
         var shell = Fresh(template);
+        // An opening carries no load set of its own, whatever the floor copied had (every-button test, run copy 2026-12-05).
+        if (shell.Field("LoadSet") is { } openingLoadSet) openingLoadSet.Number = 0;
         var g = shell.Items!;
         SetText(g[SName], name);
         g[SBay].Number = bays.Items.Count;
@@ -1530,12 +1542,19 @@ public sealed partial class EdbEdits
 
     /// <summary>Adds a tendon section as a copy of another with its own area (156 of series 3: TEN1, 100 mm2). The program
     /// gives it a colour of its own; the writer gives grey.</summary>
-    public void AddTendonProperty(string name, string like, double area)
+    public void AddTendonProperty(string name, string like, double area, string? material = null)
     {
         if (area <= 0) throw Refused($"a tendon area of {N(area)}");
         var list = PropertyList("Tendons", "the tendon section list");
         var copy = CopyNamed(list, name, like, "tendon section", "TendonProp", 1);
         SetDouble(copy.Field("Area")!, area);
+        // Another tendon material: the section's material is the material's place in the list (156: 4 = A416Gr270).
+        if (material is not null)
+        {
+            var (number, type) = MaterialOf(material);
+            if (type != TendonType) throw Refused($"tendon section {name} in {material}, which is not a tendon material");
+            copy.Field("Material")!.Number = number;
+        }
         copy.Field("Color")!.Number = NewColour;
         list.Add(copy);
         Changed();
@@ -2448,12 +2467,8 @@ public sealed partial class EdbEdits
                 At(1, "/11/ContourColors@3/4/0").Number = int.TryParse(value, out var c) && c is >= 0 and <= 0xFFFFFF ? c : throw Refused($"a colour {value}; give the program's number for it (16711935 is magenta)");
                 break;
             case "steel-code":
-                // Only the codes a save showed; another code may bring preferences of its own.
-                if (value is not ("AISC 360-16" or "AISC 360-10")) throw Refused($"steel code {value}; the series changed AISC 360-16 to AISC 360-10 only");
-                var preferences = Model.Section(DesignSection).All("SteelPreferences").ToList();
-                if (preferences.Count != 1 || preferences[0].Format != 15) throw NoTemplate("one steel design preference of format 15");
-                SetText(preferences[0].Field("Code")!, value);
-                break;
+                SetSteelCode(value);
+                return;
             case "background-colour":
                 // The screen colours are one block of bytes; the background is its first four (113 of series 3:
                 // White FFFFFF to Gray1Light F0F0F0).

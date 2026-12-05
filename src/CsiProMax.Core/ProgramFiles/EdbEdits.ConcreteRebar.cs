@@ -1,0 +1,55 @@
+using System.Globalization;
+using static CsiProMax.ProgramFiles.RecordLayouts;
+
+namespace CsiProMax.ProgramFiles;
+
+/// <summary>A concrete section's rebar written as the Engine has it (every-button test on Ahmed's run copy,
+/// 2026-12-05: add_section's column bars, define_frame_rebar's cover). The fields are the ones the reader takes the
+/// CONCRETESECTION words from (EdbModel.ConcreteSections); the save's read back proves each one.</summary>
+public sealed partial class EdbEdits
+{
+    public void SetConcreteRebar(string name, IReadOnlyDictionary<string, string> words)
+    {
+        var s = FrameSectionRecord(name);
+        var c = s.Field("Concrete") is { Class: "ConcreteProperties", Format: 6 } own ? own.Items! : throw NoTemplate($"the rebar of frame section {name}");
+        var materials = Model.Section(PropertiesSection).Field("Materials")!.Items!;
+        int Index(string material) => materials.FindIndex(x => x.Field("Name")?.Text == material) is var i and >= 0 ? i + 1 : throw new InvalidDataException($"The model has no material {material}.");
+        double Num(string key) => double.Parse(words[key], NumberStyles.Float, CultureInfo.InvariantCulture);
+        long Whole(string key) => long.Parse(words[key], NumberStyles.Integer, CultureInfo.InvariantCulture);
+        var column = words.GetValueOrDefault("TYPE") == "Column";
+        if (column != (c[3].Number == 1)) throw Refused($"section {name}'s rebar changed between beam and column");
+        foreach (var (key, value) in words)
+        {
+            switch (key)
+            {
+                case "TYPE": case "TRANSREINF" when value == "TIES": break;
+                case "LONGBARMATERIAL": c[1].Number = Index(value); break;
+                case "CONFINEBARMATERIAL": c[2].Number = Index(value); break;
+                case "COVERTOP" when !column: SetDouble(c[4], Num(key)); break;
+                case "COVERBOTTOM" when !column: SetDouble(c[5], Num(key)); break;
+                case "ATI" when !column: SetDouble(c[6], Num(key)); break;
+                case "ABI" when !column: SetDouble(c[7], Num(key)); break;
+                case "ATJ" when !column: SetDouble(c[8], Num(key)); break;
+                case "ABJ" when !column: SetDouble(c[9], Num(key)); break;
+                case "COVER" when column: SetDouble(c[12], Num(key)); break;
+                case "LONGBARAREA" when column: SetDouble(c[20], Num(key)); break;
+                case "CONFINEBARAREA" when column: SetDouble(c[22], Num(key)); break;
+                case "CONFINEBARSPACING" when column: SetDouble(c[23], Num(key)); break;
+                case "NUMCONFINEBARS3" when column: c[24].Number = Whole(key); break;
+                case "NUMCONFINEBARS2" when column: c[25].Number = Whole(key); break;
+                case "DESIGNCHECK" when column && value == "DESIGN": c[16].Number = 1; break;
+                case "PATTERN" when column:
+                    var p = value.Split('-');
+                    if (p is ["C", var n] && long.TryParse(n, out var bars)) c[13].Number = bars;
+                    else if (p is ["R", var n3, var n2] && long.TryParse(n3, out var b3) && long.TryParse(n2, out var b2)) { c[15].Number = b3; c[14].Number = b2; }
+                    else throw Refused($"bar pattern {value}");
+                    break;
+                default:
+                    // Read back would show anything else; a word the reader never writes is refused here by name.
+                    if (key is "DESIGNCHECK" or "TRANSREINF") throw Refused($"{key} {value} on section {name}");
+                    break;
+            }
+        }
+        Changed();
+    }
+}

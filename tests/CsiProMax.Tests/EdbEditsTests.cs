@@ -471,6 +471,7 @@ static class EdbEditsTests
             edits.AddAreaGravityLoad("1", "P2", 0.002);
             edits.AddFrameDistributedLoad("2", "P2", 5);
             edits.SetMassSourceLoads([("Dead", 1), ("P2", 0.5)]);
+            edits.AddUniformLoadSet("LS1", [("P2", 0.002)]);
             edits.AddCombination("C1", [("Dead", 1)]);
             edits.AddCombination("C2", [("Live", 1)]);
             edits.AddCombination("C3", [("Live", 1)]);
@@ -478,6 +479,8 @@ static class EdbEditsTests
             var c3 = back.Section(6).Items![5].Items![2].Items![6].Items![0];
             c3.Field("Kind")!.Number = 1;
             c3.Field("Case")!.Number = 2;
+            // Case P2 (place 5) starting from itself stands for a case after the deleted one that starts from a later one (G5).
+            List(back, 6, 3)[4].Items![8].Number = 5;
             back = Open(back.Write());
             Refused(() => new EdbEdits(back).DeleteCombination("C2"), "which combination C3 takes", "a combination another takes");
             var d = new EdbEdits(back);
@@ -490,6 +493,9 @@ static class EdbEditsTests
             Check(Numbers(after.Section(1).All("S_MassSource").Single().Items![6]) == "1 3", "mass from Dead and pattern 3");
             var combos = after.Section(6).Items![5].Items!;
             Check(combos.Count == 2 && combos[1].Items![6].Items![0].Field("Case")!.Number == 1, "C3 takes combination 1");
+            Check(after.Section(6).All("ShellUniformLoadSetLoad").Single().Field("LoadPattern")!.Number == 3, "LS1's load in pattern 3");
+            var p2 = List(after, 6, 3)[3];
+            Check(p2.Items![0].Text == "P2" && p2.Items[8].Number == 4 && p2.Field("CaseIndex")!.Number == 3 && p2.Field("RunState")!.Number == 10002, "case P2: initial case 4, index 3, marked changed");
             Refused(() => new EdbEdits(after).DeleteLoadPattern("P2"), "still loads", "P2, which its case loads");
         });
 
@@ -682,7 +688,11 @@ static class EdbEditsTests
             new EdbEdits(m2).AddArea(["2", "3", "6", "5"], "SLAB200");
             var added = Open(m2.Write());
             new EdbEdits(added).DeleteArea("2");
-            Check(added.Write().AsSpan().SequenceEqual(before), "the area, its floor bay and the joints' connections gone, nothing else changed");
+            // Adding an area empties every story's diaphragm data, as ETABS does (R14, R24 on Ahmed's run copy), so the
+            // file to get back is the first one with that data emptied.
+            var expected = Open(before);
+            new EdbEdits(expected).ClearStoryDiaphragmData();
+            Check(added.Write().AsSpan().SequenceEqual(expected.Write()), "the area, its floor bay and the joints' connections gone, nothing else changed");
             Refused(() => new EdbEdits(Open(before)).DeleteArea("9"), "no area 9", "an area the model has not");
         });
 
@@ -762,6 +772,114 @@ static class EdbEditsTests
             Refused(() => new EdbEdits(back).DeleteJoint("1"), "has objects connected", "a joint with beams on it");
         });
 
+        yield return ("EDB edits: a new tendon section in another tendon material takes that material's place in the list (156 of series 3)", () =>
+        {
+            var m = Open(Model());
+            var props = m.Section(2);
+            var tendonMaterial = Rec("MaterialProperty", 3);
+            Txt(tendonMaterial.Field("Name")!, "CPM-A416"); Txt(tendonMaterial.Field("Guid")!, G()); tendonMaterial.Field("Type")!.Number = 7;
+            props.Field("Materials")!.Items!.Add(tendonMaterial);
+            var tendon = Rec("TendonProp", 1);
+            Txt(tendon.Field("Name")!, "Tendon1"); Txt(tendon.Field("Guid")!, G()); tendon.Field("Material")!.Number = 1; Dbl(tendon.Field("Area")!, 98.70948);
+            props.Field("Tendons")!.Items = [tendon];
+            var back = Open(m.Write());
+            new EdbEdits(back).AddTendonProperty("CPM-T15", "Tendon1", 140, "CPM-A416");
+            back = Open(back.Write());
+            var made = back.Section(2).Field("Tendons")!.Items!.Single(t => t.Field("Name")!.Text == "CPM-T15");
+            Check(made.Field("Material")!.Number == 2 && made.Field("Area")!.Double == 140, "CPM-T15 in material 2 (CPM-A416), 140 mm2");
+            Refused(() => new EdbEdits(back).AddTendonProperty("CPM-T16", "Tendon1", 140, "4000Psi"), "not a tendon material", "a tendon in a concrete");
+        });
+
+        yield return ("EDB edits: a new rebar material is a copy of one with its curve emptied, then the Engine's values (H09 of batch H)", () =>
+        {
+            var m = Open(Model());
+            var rebar = Rec("MaterialProperty", 3);
+            Txt(rebar.Field("Name")!, "A615Gr60"); Txt(rebar.Field("Guid")!, G()); rebar.Field("Type")!.Number = 6; rebar.Field("SymType")!.Number = 3;
+            Txt(rebar.Field("Grade")!, "Grade 60"); Dbl(rebar.Field("MassPerVolume")!, 7.849047572366074e-09); Dbl(rebar.Field("WeightPerVolume")!, 7.697286394226484e-05);
+            var temperature = Rec("MaterialTemperature", 4);
+            temperature.Field("E")!.Items = Doubles(199947.97879595764, 0, 0); temperature.Field("G")!.Items = Doubles(0, 0, 0);
+            temperature.Field("U")!.Items = Doubles(new double[15]); temperature.Field("A")!.Items = Doubles(1.17e-05, 0, 0, 0, 0, 0);
+            rebar.Field("Temperatures")!.Items = [temperature];
+            var data = Rec("MaterialPropertyRebar", 4);
+            Dbl(data.Field("Fy")!, 413.6855); Dbl(data.Field("Fu")!, 620.5282); Dbl(data.Field("Fye")!, 455.05402); Dbl(data.Field("Fue")!, 682.58105);
+            rebar.Items![rebar.Items.IndexOf(rebar.Field("Rebar")!)] = new Value { Kind = Kind.Record, Name = "Rebar", Class = data.Class, Format = data.Format, Items = data.Items };
+            var curve = Rec("StressStrainCurve", 7);
+            curve.Items![2].Number = 3; curve.Items[3].Items = Ints(Kind.Int32, 0, 1, 0); curve.Field("Strain")!.Items = Doubles(-1, 0, 1); curve.Field("Stress")!.Items = Doubles(-1, 0, 1);
+            rebar.Field("SSCurves")!.Items = [curve];
+            m.Section(2).Field("Materials")!.Items!.Add(rebar);
+            var back = Open(m.Write());
+            var edits = new EdbEdits(back);
+            edits.AddUniaxialMaterial("CPM-REBAR", "A615Gr60");
+            edits.SetUniaxialMaterial("CPM-REBAR", "Rebar", 0, 200000, 1.17e-05, 420, 620, 462, 682);
+            back = Open(back.Write());
+            var made = back.Section(2).Field("Materials")!.Items!.Single(x => x.Field("Name")!.Text == "CPM-REBAR");
+            var c = made.Field("SSCurves")!.Items![0];
+            Check(c.Items![1].Text == "SSC1" && c.Items[2].Number == 0 && c.Field("Strain")!.Items is null or { Count: 0 }, "the copy's curve named SSC1 with no points, as H09");
+            Check(made.Field("Grade")!.Text == "Rebar" && made.Field("WeightPerVolume")!.Double == 0 && made.Field("MassPerVolume")!.Double == 0, "grade and weight");
+            Check(made.Field("Temperatures")!.Items![0].Field("E")!.Items![0].Double == 200000 && made.Field("Rebar")!.Field("Fye")!.Double == 462, "E and Fye");
+            Refused(() => new EdbEdits(back).AddUniaxialMaterial("CPM-C", "4000Psi"), "not a rebar or tendon", "a copy of a concrete");
+            Refused(() => new EdbEdits(back).SetUniaxialMaterial("4000Psi", null, null, 1, null, null, null, null, null), "not a rebar or tendon", "a concrete's values");
+        });
+
+        yield return ("EDB edits: a new linear link with U1, U2 and R3 on the matrices' diagonals, as ETABS 23.2 saved H01 of batch H", () =>
+        {
+            var m = Open(Model());
+            var link = Rec("LinkProperty", 8);
+            var f = link.Items!;
+            Txt(f[0], "Link1"); Txt(f[1], G()); f[3].Number = 1;
+            foreach (var k in new[] { 9, 10, 11 }) f[k].Items = Doubles(1, 0, 0, 0, 0, 0);
+            f[13].Items = Doubles(new double[21]); Dbl(f[13].Items![0], 1); f[14].Items = Doubles(new double[21]);
+            foreach (var k in new[] { 12, 17, 18 }) f[k].Items = Ints(Kind.Byte, 0, 0, 0, 0, 0, 0);
+            f[17].Items![0].Number = 1;
+            m.Section(2).Field("Links")!.Items = [link];
+            var back = Open(m.Write());
+            new EdbEdits(back).AddLinearLink("CPM-LLIN", "Link1", [(0, 1000, 2), (1, 1000, 5), (5, 1e9, 0)]);
+            back = Open(back.Write());
+            var g = back.Section(2).Field("Links")!.Items!.Single(x => x.Items![0].Text == "CPM-LLIN").Items!;
+            Check(g[9].Items![0].Double == 0 && g[13].Items![0].Double == 1000 && g[13].Items[2].Double == 1000 && g[13].Items[20].Double == 1e9, "stiffness on 0, 2 and 20, field 9 cleared");
+            Check(g[14].Items![0].Double == 2 && g[14].Items[2].Double == 5 && string.Join("", g[17].Items!.Select(x => x.Number)) == "110001", "damping and the active directions");
+            Refused(() => new EdbEdits(back).AddLinearLink("CPM-L2", "Link1", []), "without its directions", "no direction");
+            // A rubber isolator with linear values only: its type, KE and CE per direction in fields 9 and 10 (H06).
+            new EdbEdits(back).AddLinearLink("CPM-LINK", "Link1", [(0, 500000, 0), (1, 1000, 20)], 6);
+            back = Open(back.Write());
+            var r = back.Section(2).Field("Links")!.Items!.Single(x => x.Items![0].Text == "CPM-LINK").Items!;
+            Check(r[3].Number == 6 && r[9].Items![0].Double == 500000 && r[9].Items[1].Double == 1000 && r[10].Items![1].Double == 20 && r[13].Items!.All(x => x.Double == 0), "the rubber isolator's KE and CE, the matrix 0");
+            Refused(() => new EdbEdits(back).AddLinearLink("CPM-L3", "Link1", [(0, 1, 0)], 7), "the proven ones", "a friction isolator, not saved without nonlinear data");
+        });
+
+        yield return ("EDB save: forms' table rows the text model says in full are no loss; any other is named by its table (every-button test 2026-12-05)", () =>
+        {
+            var before = new CsiProMax.Model.StructuralModel();
+            var target = new CsiProMax.Model.StructuralModel();
+            target.Passthrough.Add(new CsiProMax.Model.RawSection { Heading = "SHELL UNIFORM LOAD SETS", Lines = ["  SHELLUNIFORMLOADSET \"SET1\" LOADPAT \"Dead\" VALUE 1.5"] });
+            target.DefinitionTables = new(StringComparer.OrdinalIgnoreCase)
+            {
+                ["Shell Uniform Load Sets"] = [new() { ["Name"] = "SET1", ["LoadPattern"] = "Dead", ["LoadValue"] = "1.50" }],
+            };
+            Check(EdbSave.TableRowRefusals(before, target).Count == 0, "a load set row the text says: " + string.Join("; ", EdbSave.TableRowRefusals(before, target)));
+            target.DefinitionTables!["Shell Uniform Load Sets"][0]["LoadValue"] = "2";
+            target.DefinitionTables["Engine - Detailing Drawing Sheet Setup"] = [new() { ["Name"] = "Drawing Sheet Setup", ["SheetNoPrefix"] = "CPM-" }];
+            var said = EdbSave.TableRowRefusals(before, target);
+            Check(said.Count == 2 && said[0].Contains("Detailing Drawing Sheet Setup rows (Drawing Sheet Setup)") && said[0].Contains("no place for")
+                && said[1].Contains("the Shell Uniform Load Sets rows (SET1)"), "named: " + string.Join("; ", said));
+        });
+
+        yield return ("EDB edits (H15a, H15b): steel code 360-22 to 360-16 puts back 360-16's defaults; the limit is read and set", () =>
+        {
+            var m = Open(Model());
+            var pref = m.Section(8).All("SteelPreferences").Single();
+            pref.Field("Code")!.Bytes = System.Text.Encoding.UTF8.GetBytes("AISC 360-22");
+            pref.Items![6].Number = 3;
+            var edits = new EdbEdits(m);
+            edits.SetSteelCode("AISC 360-16");
+            edits.SetSteelRatioLimit(0.9);
+            var back = Open(m.Write());
+            var p = back.Section(8).All("SteelPreferences").Single();
+            Check(p.Field("Code")!.Text == "AISC 360-16" && p.Items![6].Number == 1 && p.Items[9].Number == 4 && p.Field("SystemR")!.Double == 8
+                && p.Field("SystemCd")!.Double == 5.5 && p.Field("SRLimit")!.Double == 0.9, "360-16's frame type, category, R, Cd; the limit set after");
+            Refused(() => new EdbEdits(back).SetSteelCode("Eurocode 3-2005"), "360-22 to 360-16", "a code pair no save showed");
+        });
+
         yield return ("EDB edits (series 3): program options, one by one, as ETABS 23.2 kept them", () =>
         {
             var m = Open(Model());
@@ -777,7 +895,7 @@ static class EdbEditsTests
             Check(s1[29].Items![17].Number == 1 && s1[7].Items![14].Number == 9 && s1[11].Items![4].Items![0].Number == 16711935, "crosshairs on, font 9, magenta");
             Check(back.Section(8).All("SteelPreferences").Single().Field("Code")!.Text == "AISC 360-10" && s1[2].Field("Title1")!.Text == "Test Co", "the steel code and the company");
             Check(s1[8].Items![1].Bytes.Take(5).SequenceEqual(new byte[] { 0xF0, 0xF0, 0xF0, 0, 0xFF }), "the background Gray1Light, the rest of the block kept");
-            Refused(() => new EdbEdits(back).SetOption("steel-code", "AISC 360-22"), "AISC 360-10 only", "a code no save showed");
+            Refused(() => new EdbEdits(back).SetOption("steel-code", "AISC 360-22"), "360-22 to 360-16", "a code no save showed");
             Refused(() => new EdbEdits(back).SetWallMesh("1", 2, 3), "a floor", "meshing a floor as a wall");
             Refused(() => new EdbEdits(back).SetConcreteSectionRebar("BM300x500", "beam-cover-top", 50), "not a concrete section", "a section without its concrete data");
             Refused(() => new EdbEdits(back).SetOption("units", "kN"), "the proven ones", "an option not proven");
