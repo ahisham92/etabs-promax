@@ -1049,6 +1049,35 @@ static class EdbEditsTests
             Refused(() => new EdbEdits(again).AddTimeHistoryFunction("TH2", [(1, 0), (0, 1)]), "times not rising", "times going back");
         });
 
+        yield return ("EDB edits: a response spectrum function of the user's, and new points for a user function", () =>
+        {
+            // ETABS 23.2's RS1 and RS2 (series 2 32, series 4 409): the model's user spectrum with its own name, GUID and pairs.
+            var m = Open(Model());
+            Value function(string name, int type, params (double, double)[] points)
+            {
+                var f = Rec("Function", 13);
+                Txt(f.Field("Guid")!, G()); Txt(f.Field("Name")!, name); f.Field("FuncType")!.Number = type; f.Items![4].Number = 1;
+                Dbl(f.Field("DampRatio")!, 0.05); f.Field("NPoints")!.Number = points.Length;
+                f.Items[161].Items = points.Select(p => { var pair = Rec("TimeValuePair", 2); Dbl(pair.Field("Time")!, p.Item1); Dbl(pair.Field("Value")!, p.Item2); return pair; }).ToList();
+                return f;
+            }
+            m.Section(6).Items![9].Items = [function("UnifTH", 2, (0, 1), (1, 1)), function("UnifRS", 1, (0, 1), (1, 1))];
+            var back = Open(m.Write());
+            new EdbEdits(back).AddUserSpectrumFunction("RS2", 0.03, [(0, 0.2), (0.5, 0.5), (1, 0.3), (2, 0.1)]);
+            var again = Open(back.Write());
+            var functions = again.Section(6).Items![9].Items!;
+            var rs = functions[2];
+            Check(functions.Count == 3 && rs.Field("Name")!.Text == "RS2" && rs.Field("FuncType")!.Number == 1 && rs.Field("NPoints")!.Number == 4
+                && rs.Items![161].Items![3].Field("Time")!.Double == 2 && rs.Field("DampRatio")!.Double == 0.03 && rs.Field("Guid")!.Text != functions[1].Field("Guid")!.Text, "RS2 of four points, its own damping and GUID");
+            new EdbEdits(again).SetUserFunctionPoints("UnifTH", [(0, 0), (1, 1), (4, 1)]);
+            var third = Open(again.Write());
+            var th = third.Section(6).Items![9].Items![0];
+            Check(th.Field("NPoints")!.Number == 3 && th.Items![161].Items![2].Field("Time")!.Double == 4, "UnifTH has three points");
+            Refused(() => new EdbEdits(third).AddUserSpectrumFunction("RS3", 0.05, [(1, 1), (0.5, 1)]), "not rising", "periods going back");
+            Refused(() => new EdbEdits(third).AddUserSpectrumFunction("RS2", 0.05, [(0, 1), (1, 1)]), "a second function named RS2", "a name used already");
+            Refused(() => new EdbEdits(third).SetUserFunctionPoints("UnifTH", [(0, 0), (1, 1)], 0.02), "a damping ratio for the time history", "damping on a history");
+        });
+
         yield return ("EDB edits (series 3): an automatic seismic and wind load copied from another pattern, with the code changed", () =>
         {
             // 168b to 169b and 170b to 171b of series 3 (ETABS 23.2, 2026-12-04): only the record and the pattern's number of it.

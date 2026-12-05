@@ -210,12 +210,22 @@ public static class EdbSave
         // a line of its own, the file's reading on the section's line): each object's assignment is compared as its
         // keyword-value pairs, sorted, so only a real difference counts.
         var assigns = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        var points = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         foreach (var raw in E2kWriter.Write(m).Split('\n'))
         {
             var line = Regex.Replace(raw.Trim(), @"\s+", " ");
             if (line.Length == 0 || line.StartsWith('$') || line.StartsWith("PROGRAM ", StringComparison.Ordinal)) continue;
             // A number is compared by its value, not its spelling (0.0000099 and 9.9E-06).
             line = string.Join(" ", E2kText.Tokenize(line).Select(t => !t.StartsWith('"') && double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? E2kText.Number(v) : t));
+            // A function's points may be written over several lines (the Engine puts 50 on a line, the file's reading all
+            // on one): compared as one list per function.
+            if (line.StartsWith("FUNCTION ", StringComparison.Ordinal) && E2kText.Tokenize(line) is { Count: 4 } ft && ft[2] == "TIMEVAL")
+            {
+                var key = "FUNCTION " + ft[1] + " TIMEVAL";
+                if (!points.TryGetValue(key, out var list)) points[key] = list = [];
+                list.Add(ft[3].Trim('"'));
+                continue;
+            }
             if (line.StartsWith("LINEASSIGN ", StringComparison.Ordinal) || line.StartsWith("AREAASSIGN ", StringComparison.Ordinal) || line.StartsWith("POINTASSIGN ", StringComparison.Ordinal))
             {
                 var t = E2kText.Tokenize(line);
@@ -228,6 +238,13 @@ public static class EdbSave
                     continue;
                 }
             }
+            count[line] = count.GetValueOrDefault(line) + 1;
+        }
+        foreach (var (key, values) in points)
+        {
+            var numbers = string.Join(" ", values.SelectMany(v => v.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+                .Select(v => double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var x) ? E2kText.Number(x) : v));
+            var line = key + " \"" + numbers + "\"";
             count[line] = count.GetValueOrDefault(line) + 1;
         }
         foreach (var (key, pairs) in assigns)
@@ -343,6 +360,10 @@ public static class EdbSave
         // and deleted lines of the systems the file has, each by its system, direction and label.
         if (now.MoreGridSystems.Count != was.MoreGridSystems.Count || now.MoreGridSystems.Any(x => was.MoreGridSystems.All(w => w.Name != x.Name))) No("adding or removing a grid system");
         else GridPlan(was, now, Do, No);
+
+        // Functions of the user's (Ahmed 2026-12-05, define_function in the every-button test): new response spectra and
+        // time histories of points, and new points for one the file has.
+        FunctionPlan(was, now, Do, No);
 
         // Linear static load cases.
         foreach (var c in now.LoadCases.Where(c => was.LoadCases.All(w => w.Name != c.Name) && now.LoadPatterns.All(p => p.Name != c.Name)))
@@ -601,7 +622,7 @@ public static class EdbSave
 
         // Everything else the two models hold, compared as text: any other difference is named.
         var covered = new HashSet<string>(StringComparer.Ordinal) { "REBARDEFINITION", "LOADPATTERN", "COMBO", "LINEASSIGN", "AREAASSIGN", "POINTASSIGN", "LINELOAD", "SHELLUNIFORMLOAD", "AREALOAD", "POINTLOAD",
-            "MATERIAL", "FRAMESECTION", "CONCRETESECTION", "SHELLPROP", "STORY", "LOADCASE", "LINE", "AREA", "POINT", "GRID" };
+            "MATERIAL", "FRAMESECTION", "CONCRETESECTION", "SHELLPROP", "STORY", "LOADCASE", "LINE", "AREA", "POINT", "GRID", "FUNCTION" };
         foreach (var d in Differences(was, now))
         {
             var word = d.Split(": ", 2)[1].Split(' ')[0];
@@ -615,6 +636,62 @@ public static class EdbSave
 
     /// <summary>Each grid line the Engine added, moved, re-bubbled or deleted, as the writer's edit; a line with words
     /// the writer does not set (a general or cylindrical line) is named.</summary>
+    /// <summary>A model's functions as its FUNCTIONS lines give them: the words of the line that names its type, and its
+    /// points over every TIMEVAL line, in order.</summary>
+    static List<(string Name, List<string> Head, List<(double X, double Y)> Points)> FunctionsOf(StructuralModel m)
+    {
+        var list = new List<(string Name, List<string> Head, List<(double X, double Y)> Points)>();
+        foreach (var raw in m.Passthrough.Find(x => x.Heading == AnalysisDefs.Functions)?.Lines ?? [])
+        {
+            var t = E2kText.Tokenize(raw);
+            if (t.Count < 3 || t[0] != "FUNCTION") continue;
+            var name = t[1].Trim('"');
+            var at = list.FindIndex(f => f.Name == name);
+            if (at < 0) { list.Add((name, [], [])); at = list.Count - 1; }
+            if (E2kText.Value(t, "TIMEVAL") is { } values)
+            {
+                var n = values.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(v => E2kText.TryNumber(v, out var x) ? x : double.NaN).ToArray();
+                for (var i = 0; i + 1 < n.Length; i += 2) list[at].Points.Add((n[i], n[i + 1]));
+            }
+            else list[at].Head.AddRange(t.Skip(2));
+        }
+        return list;
+    }
+
+    /// <summary>User functions added or given other points: a response spectrum (SPECTYPE "USER", with its damping ratio)
+    /// or a time history (HISTTYPE "USER") of points. Any other function change is named.</summary>
+    static void FunctionPlan(StructuralModel was, StructuralModel now, Action<string, Action<EdbEdits>> Do, Action<string> No)
+    {
+        var before = FunctionsOf(was);
+        var after = FunctionsOf(now);
+        static string? Kind(List<string> head) =>
+            E2kText.Value(head, "FUNCTYPE") is "SPECTRUM" && E2kText.Value(head, "SPECTYPE") is "USER" ? "spectrum"
+            : E2kText.Value(head, "FUNCTYPE") is "HISTORY" && E2kText.Value(head, "HISTTYPE") is "USER" ? "history" : null;
+        static double Damping(List<string> head) => E2kText.TryNumber(E2kText.Value(head, "DAMPRATIO"), out var d) ? d : 0.05;
+        foreach (var (name, head, points) in after)
+        {
+            var kind = Kind(head);
+            var old = before.FindIndex(f => f.Name == name) is var i && i >= 0 ? before[i] : default;
+            if (old.Name is null)
+            {
+                if (kind == "spectrum") { var d = Damping(head); Do($"add response spectrum function {name} ({points.Count} points)", e => e.AddUserSpectrumFunction(name, d, points)); }
+                else if (kind == "history") Do($"add time history function {name} ({points.Count} points)", e => e.AddTimeHistoryFunction(name, points));
+                else No($"function {name} ({string.Join(" ", head)})");
+                continue;
+            }
+            var samePoints = old.Points.SequenceEqual(points);
+            var sameHead = string.Join(" ", old.Head) == string.Join(" ", head);
+            if (samePoints && sameHead) continue;
+            if (kind is null || Kind(old.Head) != kind || kind == "history" && !sameHead) { No($"changing function {name} ({string.Join(" ", head)})"); continue; }
+            double? damping = kind == "spectrum" && Damping(old.Head) != Damping(head) ? Damping(head) : null;
+            // A spectrum's line may differ by its damping ratio only.
+            static string Rest(List<string> h) => string.Join(" ", h.Where((_, j) => !(j % 2 == 0 && h[j] == "DAMPRATIO" || j % 2 == 1 && h[j - 1] == "DAMPRATIO")));
+            if (Rest(old.Head) != Rest(head)) { No($"changing function {name} ({string.Join(" ", head)})"); continue; }
+            Do($"function {name}: {points.Count} points{(damping is { } dd ? $", damping {E2kText.Number(dd)}" : "")}", e => e.SetUserFunctionPoints(name, points, damping));
+        }
+        foreach (var f in before.Where(f => after.All(a => a.Name != f.Name))) No($"deleting function {f.Name}");
+    }
+
     static void GridPlan(StructuralModel was, StructuralModel now, Action<string, Action<EdbEdits>> Do, Action<string> No)
     {
         static (string System, string Label, string Dir) Key(GridLine g) => (g.System ?? "", g.Label, g.Direction.ToUpperInvariant());
