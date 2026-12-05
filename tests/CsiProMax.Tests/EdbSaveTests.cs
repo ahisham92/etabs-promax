@@ -140,6 +140,19 @@ static class EdbSaveTests
                 Check(r.Written, "refused: " + string.Join("; ", r.Refused));
             });
 
+        // Edit Shells > Divide into 2 by 1 (replace_floors): the two new floors' middle corners are new joints.
+        yield return ("edb save: a floor replaced by two on new corner joints is written", () =>
+        {
+            var model = EdbSave.Open(copy);
+            var floor = model.AreaAssigns.First(x => model.Area(x.Label) is { Kind: not AreaKind.Wall } fa && fa.StoriesBelow.All(b => b == 0) && fa.PointNames.Count == 4);
+            var pts = model.Area(floor.Label)!.PointNames.Select(n => model.Point(n)!).ToList();
+            var (x0, x1, y0, y1) = (pts.Min(p => p.X), pts.Max(p => p.X), pts.Min(p => p.Y), pts.Max(p => p.Y)); var xm = (x0 + x1) / 2;
+            var made = ModelOps.ReplaceFloors(model, [new ModelOps.Obj(false, floor.Label, floor.Story)], [[(x0, y0), (xm, y0), (xm, y1), (x0, y1)], [(xm, y0), (x1, y0), (x1, y1), (xm, y1)]]);
+            Check(made.Count == 2, "not two floors");
+            var r = EdbSave.Save(copy, model, Out("replace-floors"));
+            Check(r.Written, "refused: " + string.Join("; ", r.Refused));
+        });
+
         yield return ("edb save: the run copy opened and saved unchanged writes nothing", () =>
         {
             var model = EdbSave.Open(copy);

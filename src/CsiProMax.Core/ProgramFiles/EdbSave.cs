@@ -422,6 +422,32 @@ public static class EdbSave
             var (lab, astory) = (a.Label, a.Story);
             planned.Add(("area", lab, astory));
             var joints = area.PointNames.Select((pt, k) => si - area.StoriesBelow.ElementAtOrDefault(k) is var at && at >= 0 ? Joint(pt, now.Stories[at].Name) : null).ToList();
+            // A floor whose corners are not joints in the file yet (replace floors, a slab drawn on new points): the
+            // joints are added first at the story's level, on the Engine's plan points, as a new beam's ends are.
+            if (joints.Any(j => j is null) && area.Kind == AreaKind.Floor && area.StoriesBelow.All(b => b == 0) && si >= 0
+                && area.PointNames.All(n => now.Point(n) is not null))
+            {
+                var top = Text(a.Extra, "CARDINALPOINT") is not { } cp0 || cp0 == "TOP";
+                var z = now.Elevation(si);
+                var corners = area.PointNames.Select(n => now.Point(n)!).ToList();
+                var floorAngle = Number(a.Extra, "ANG") ?? 0;
+                var floorDiaphragm = a.Diaphragm;
+                Do($"{label}: floor {prop} (with its new corner joints)", e =>
+                {
+                    var list = corners.Select(p =>
+                    {
+                        if (Joint(p.Name, astory) is { } j) return j;
+                        e.NewPointName = was.Point(p.Name) is null ? p.Name : null;
+                        j = e.AddJoint(p.X, p.Y, z);
+                        e.NewPointName = null;
+                        return newJoints[(p.Name, astory)] = j;
+                    }).ToList();
+                    e.NewLabel = lab; var made = newAreas[(lab, astory)] = e.AddArea(list, prop); e.NewLabel = null; e.SetAreaInsertionTop(made, top);
+                    e.SetFloorAngle(made, floorAngle);
+                    if (floorDiaphragm is { Length: > 0 } d) e.SetAreaDiaphragm(made, d);
+                });
+                continue;
+            }
             if (joints.Any(j => j is null)) { No($"{label} (a corner joint not in the file yet)"); continue; }
             var list = joints.Select(j => j!).ToList();
             if (area.Kind == AreaKind.Floor && area.StoriesBelow.All(b => b == 0))

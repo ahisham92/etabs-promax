@@ -590,8 +590,18 @@ public sealed partial class EdbEdits
         var story = corners[0].Items![JStory].Number;
         var z = corners[0].Items![JZ].Double;
         if (corners.Any(c => c.Items![JStory].Number != story || c.Items[JZ].Double != z)) throw Refused("an area not flat on one level");
+        // A corner with nothing connected yet (just added for this floor: replace floors, a slab on new corners) gets
+        // its lists of connected objects, as a new beam's ends do (AddFrame).
         foreach (var c in corners)
-            if (Connections(c).Types.Items is null) throw Refused($"an area at joint {c.Items![JName].Text}, which has nothing connected yet");
+            if (Connections(c).Types.Items is null)
+            {
+                var like = joints.Select(Connections).FirstOrDefault(x => x.Types.Items is { Count: > 0 } && x.Numbers.Items is { Count: > 0 });
+                if (like.Types is null) throw NoTemplate("a joint with something connected");
+                var (types, numbers) = Connections(c);
+                types.Items = []; numbers.Items = [];
+                lonely.Add((c, like.Types.Items![0], like.Numbers.Items![0]));
+                c.Items![JUserJoint].Number = 0;
+            }
         var pts = corners.Select(c => (X: c.Items![JX].Double, Y: c.Items[JY].Double)).ToArray();
         var shape = Polygon(pts);
         if (shape.Area == 0 || shape.Area < 0 && !three) throw Refused("an area whose joints are not counter-clockwise");
