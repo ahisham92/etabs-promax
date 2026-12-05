@@ -620,7 +620,7 @@ public sealed class ComEtabs : ICsiLink, IDisposable
             int available;
             try { available = Convert.ToInt32(tables.GetAvailableTables(ref n, ref keys, ref names, ref import)); }
             catch (Exception ex) when (ex is Microsoft.CSharp.RuntimeBinder.RuntimeBinderException or MissingMethodException) { available = -1; }
-            if (available != 0) throw new EtabsException($"{program} refused to list the tables (GetAllTables answered {all}, GetAvailableTables {available}).");
+            if (available != 0) throw new EtabsException($"{program} refused to list the tables (GetAllTables answered {all}, GetAvailableTables {available}). A new model not saved yet lists none (SAFE 22.7 and 23.1 did, and listed all once saved): save the model and run it again.");
         }
         keys ??= None; names ??= None; empty ??= []; import ??= [];
         // The arrays are what the program filled; a count below them is not trusted (ETABS 23 listed no table from

@@ -904,7 +904,7 @@ public sealed class ScratchProgram : IScratchWindow
                 }, $"{name} did not finish starting a blank model within {FileTimeout.TotalMinutes:0} minutes. A message may be waiting in its window.");
                 // NewBlank takes no story height in SAFE: the one story is moved to the file's level when it is not there.
                 var level = F2kRebuild.FloorLevelOf(text);
-                var stories = level is null ? "" : Convert.ToString(Ask(FileTimeout, "put the story at the file's level", m => SafeStory.AtLevel(m, level.Value, height),
+                var stories = level is null ? "" : Convert.ToString(Ask(FileTimeout, "put the story at the file's level", m => SafeStory.AtLevel(m, level.Value, height) + (_program.Key == CsiProgram.Safe.Key ? SafeStory.Datum(m, level.Value) : ""),
                     $"{name} did not answer within {FileTimeout.TotalMinutes:0} minutes. A message may be waiting in its window.")) ?? "";
                 return $"blank, in {ComEtabs.UnitNames[units - 1]}{BlankUnits}, {stories}";
             }
@@ -1072,7 +1072,7 @@ public sealed class ScratchProgram : IScratchWindow
                 if (held > 0) again = StartBlank();
                 if (tables is not null) { tables["objects"] = held; tables["of_the_file"] = wanted; if (again.Length > 0) tables["started_again"] = again; }
                 try { built = F2kRebuild.Build(Link, text); }
-                catch (EtabsException ex) { throw new EtabsException($"{ex.Message} Before that, {name}'s tables did not bring in every object: {tables?.ToJsonString()}"); }
+                catch (EtabsException ex) { throw new EtabsException($"{ex.Message} Before that, {name}'s tables did not bring in every object: {F2kRebuild.ImportVerdict(tables)}"); }
                 if (built is JsonObject o) o["tables_first"] = tables;
             }
             ctx.Facts["safe.built"] = 1;

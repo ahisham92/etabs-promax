@@ -83,6 +83,7 @@ public static class F2kRebuild
             keys ??= []; import ??= [];
             var byName = new Dictionary<string, (string Key, int Import)>(StringComparer.OrdinalIgnoreCase);
             for (var i = 0; i < keys.Length; i++) byName.TryAdd(keys[i] ?? "", (keys[i] ?? "", i < import.Length ? import[i] : 0));
+            var staged = new List<(string Key, string[] Fields, int Rows, string[] Data)>();
             var sent = new JsonArray(); var notThere = new JsonArray(); var notImported = new JsonArray(); var leftOut = new JsonArray();
             try { m.DatabaseTables.CancelTableEditing(); } catch { /* nothing staged */ }
             foreach (var (table, rows) in file)
@@ -108,19 +109,56 @@ public static class F2kRebuild
                 var answer = Convert.ToInt32(m.DatabaseTables.SetTableForEditingArray(have.Key, ref version, ref fields, rows.Count, ref data));
                 if (answer != 0) { notImported.Add($"{have.Key} (SetTableForEditingArray answered {answer})"); continue; }
                 sent.Add($"{have.Key} ({rows.Count})");
+                staged.Add((have.Key, fields, rows.Count, data));
             }
             int fatal = 0, errors = 0, warnings = 0, info = 0; string log = "";
             var before = EditableTables.PresentUnits(m);
             var applied = sent.Count == 0 ? -1 : Convert.ToInt32(m.DatabaseTables.ApplyEditedTables(true, ref fatal, ref errors, ref warnings, ref info, ref log));
             EditableTables.KeepUnits(m, before);
             if (applied != 0) try { m.DatabaseTables.CancelTableEditing(); } catch { /* nothing more to undo */ }
+            // SAFE 22.7 answered 1 to the one apply of every table, with no error counted and so nothing came in
+            // (colleague's SAFE field test, 0.4.110, 2026-12-05): the tables then go in one at a time, in the file's
+            // order, so one table the program refuses no longer keeps the others out, and the refused one is named.
+            JsonArray? oneByOne = null;
+            if (applied > 0 && staged.Count > 1)
+            {
+                oneByOne = new JsonArray();
+                foreach (var (key, fields, count, data) in staged)
+                {
+                    int version = 0, f2 = 0, e2 = 0, w2 = 0, i2 = 0; string log2 = "";
+                    var f = fields; var d = data;
+                    var set = Convert.ToInt32(m.DatabaseTables.SetTableForEditingArray(key, ref version, ref f, count, ref d));
+                    var one = set != 0 ? set : Convert.ToInt32(m.DatabaseTables.ApplyEditedTables(true, ref f2, ref e2, ref w2, ref i2, ref log2));
+                    EditableTables.KeepUnits(m, before);
+                    if (one != 0 || f2 > 0 || e2 > 0)
+                    {
+                        try { m.DatabaseTables.CancelTableEditing(); } catch { /* nothing more to undo */ }
+                        oneByOne.Add($"{key}: refused ({(set != 0 ? "SetTableForEditingArray" : "ApplyEditedTables")} answered {one}, {e2} errors) {EditableTables.LogCut(log2 ?? "", 200)}".TrimEnd());
+                    }
+                }
+            }
             return new JsonObject
             {
+                ["one_by_one_refused"] = oneByOne,
                 ["applied"] = applied, ["fatal"] = fatal, ["errors"] = errors, ["warnings"] = warnings,
                 ["tables"] = sent, ["not_in_program"] = notThere, ["not_importable"] = notImported, ["fields_left_out"] = leftOut,
                 ["log"] = EditableTables.LogCut(log ?? "", 1500),
             };
         })!;
+    }
+
+    /// <summary>
+    /// What a table import did, verdict first: the report cut the whole answer at its table list and the import's own
+    /// log never showed (colleague's SAFE field test, 0.4.110, 2026-12-05).
+    /// </summary>
+    internal static string ImportVerdict(JsonObject? tables)
+    {
+        if (tables is null) return "(no import)";
+        var o = new JsonObject();
+        foreach (var k in new[] { "error", "applied", "fatal", "errors", "warnings", "objects", "of_the_file", "one_by_one_refused", "log", "not_importable", "fields_left_out", "not_in_program", "started_again" })
+            if (tables[k] is { } v) o[k] = v.DeepClone();
+        if (tables["tables"] is JsonArray sent) o["tables_sent"] = sent.Count;
+        return o.ToJsonString();
     }
 
     /// <summary>
