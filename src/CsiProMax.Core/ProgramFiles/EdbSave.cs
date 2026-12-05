@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
 using CsiProMax.E2k;
+using CsiProMax.Lateral;
 using CsiProMax.Model;
 
 namespace CsiProMax.ProgramFiles;
@@ -47,7 +48,7 @@ public static class EdbSave
 
     static readonly string[] LinkDofNames = ["U1", "U2", "U3", "R1", "R2", "R3"];
 
-    static readonly string[] PatternTypes = ["", "Dead", "Super Dead", "Live", "Reducible Live", "Seismic", "Wind", "Snow", "Other", "", "Temperature", "Roof Live"];
+    static string[] PatternTypes => EdbModel.Writer.PatternTypes;
 
     /// <summary>The file's model, read without the program, as the Engine opens it.</summary>
     public static StructuralModel Open(string path)
@@ -93,7 +94,8 @@ public static class EdbSave
             foreach (var (from, to) in renamed) renamedText = renamedText.Replace(E2kText.Quote(to), E2kText.Quote("\u0001" + from));
             planned = E2kReader.Read(renamedText.Replace("\u0001", ""));
         }
-        var plan = Plan(before, planned, names, refused, edits);
+        var autos = new Dictionary<string, string>(StringComparer.Ordinal);
+        var plan = Plan(before, planned, names, refused, edits, autos);
         foreach (var (from, to) in Enumerable.Reverse(renamed)) { plan.Insert(0, ($"rename story {from} to {to}", e => e.RenameStory(from, to))); edits.Insert(0, $"rename story {from} to {to}"); }
         if (refused.Count > 0) return new Result(false, edits, refused);
         if (plan.Count == 0) return new Result(false, edits, []);
@@ -161,6 +163,13 @@ public static class EdbSave
             // ETABS's own case in other words: the file's is taken (OfflineEtabs adopts the saved cases).
             && !(d.StartsWith("only in the Engine: LOADCASE ", StringComparison.Ordinal) && added.Any(a => d["only in the Engine: ".Length..].StartsWith("LOADCASE " + a + " ", StringComparison.Ordinal)))).ToList();
         }
+        // A code load reads back as ETABS's own automatic load line, not as the Engine's story forces: the forces are the
+        // Engine's preview of what ETABS works out on its run, and its line must be in the file as planned.
+        differ = differ.Where(d => !AutoDifference(d, target, autos)).ToList();
+        var backAuto = AutoLines(back);
+        foreach (var (pattern, expected) in autos)
+            if (expected.Length > 0 ? !(backAuto.TryGetValue(pattern, out var got) && Covers(got, expected)) : backAuto.ContainsKey(pattern))
+                differ.Add(expected.Length > 0 ? $"the code load of {pattern} did not read back as {expected}" : $"the code load of {pattern} is still in the file");
         static string Releases(StructuralModel m) => string.Join("\n", SlabDefs.LineReleases(m).Select(r => r.ToString()).Order(StringComparer.Ordinal));
         if (Releases(back) != Releases(target)) differ.Add("slab line releases: the file reads back " + Releases(back).Replace("\n", "; ") + ", the Engine has " + Releases(target).Replace("\n", "; "));
         if (differ.Count > 0) return new Result(false, edits, differ.Select(d => "read back: " + d).OrderBy(d => d.Contains("Engine") ? 0 : 1).Take(12).ToList());
@@ -168,6 +177,40 @@ public static class EdbSave
         File.WriteAllBytes(temp, bytes);
         File.Move(temp, output, overwrite: true);
         return new Result(true, edits, [], back, dropped);
+    }
+
+    /// <summary>The file's lines of a pattern's code load hold every word the Engine's give, with the same value (ETABS
+    /// keeps the other codes' and options' values in the record; those the Engine does not give are its own).</summary>
+    static bool Covers(List<string> file, string expected)
+    {
+        foreach (var line in expected.Split('\n'))
+        {
+            var want = E2kText.Tokenize(line);
+            var head = want[0] == "WINDEXPOSURE" ? 4 : 3;
+            bool Has(string have)
+            {
+                var t = E2kText.Tokenize(have);
+                if (t.Count < head || !t.Take(head).SequenceEqual(want.Take(head))) return false;
+                var pairs = new Dictionary<string, string>(StringComparer.Ordinal);
+                for (var i = head; i + 1 < t.Count; i += 2) pairs[t[i]] = t[i + 1];
+                for (var i = head; i + 1 < want.Count; i += 2) if (pairs.GetValueOrDefault(want[i]) != want[i + 1]) return false;
+                return true;
+            }
+            if (!file.Any(Has)) return false;
+        }
+        return true;
+    }
+
+    /// <summary>A read-back difference that is a code load's: the Engine's story forces of a pattern with a code load, the
+    /// file's own line for it (checked on its own), or an older line of it the Engine still holds.</summary>
+    static bool AutoDifference(string d, StructuralModel target, Dictionary<string, string> autos)
+    {
+        if (autos.Count == 0) return false;
+        var line = d.Split(": ", 2)[1];
+        var t = E2kText.Tokenize(line);
+        if (t.Count < 2) return false;
+        if (t[0] == "POINTLOAD") return E2kText.Value(t, "LC") is { } lc && autos.ContainsKey(lc) && target.LoadPatterns.Find(p => p.Name == lc)?.Auto is not null;
+        return t[0] is "SEISMIC" or "WIND" or "WINDEXPOSURE" && autos.ContainsKey(E2kText.Unquote(t[1]));
     }
 
     /// <summary>The plan points at the ends and corners of the frames and areas the Engine deleted, and the objects
@@ -238,8 +281,7 @@ public static class EdbSave
         {
             var line = Regex.Replace(raw.Trim(), @"\s+", " ");
             if (line.Length == 0 || line.StartsWith('$') || line.StartsWith("PROGRAM ", StringComparison.Ordinal)) continue;
-            // A number is compared by its value, not its spelling (0.0000099 and 9.9E-06).
-            line = string.Join(" ", E2kText.Tokenize(line).Select(t => !t.StartsWith('"') && double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? E2kText.Number(v) : t));
+            line = Normal(line);
             if (line.StartsWith("LINEASSIGN ", StringComparison.Ordinal) || line.StartsWith("AREAASSIGN ", StringComparison.Ordinal) || line.StartsWith("POINTASSIGN ", StringComparison.Ordinal))
             {
                 var t = E2kText.Tokenize(line);
@@ -263,8 +305,29 @@ public static class EdbSave
         return count;
     }
 
+    /// <summary>A line as the comparison holds it: one space between words, a number by its value, not its spelling
+    /// (0.0000099 and 9.9E-06).</summary>
+    static string Normal(string line) =>
+        string.Join(" ", E2kText.Tokenize(Regex.Replace(line.Trim(), @"\s+", " ")).Select(t => !t.StartsWith('"') && double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? E2kText.Number(v) : t));
+
+    /// <summary>The automatic lateral load lines a model holds for each pattern (SEISMIC, WIND and WINDEXPOSURE "pattern"
+    /// ...), as kept from the file it was read from.</summary>
+    static Dictionary<string, List<string>> AutoLines(StructuralModel m)
+    {
+        var map = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        foreach (var line in m.UnparsedLines.Values.SelectMany(l => l))
+        {
+            var t = E2kText.Tokenize(line.Trim());
+            if (t.Count < 2 || t[0] is not ("SEISMIC" or "WIND" or "WINDEXPOSURE")) continue;
+            var pattern = E2kText.Unquote(t[1]);
+            if (!map.TryGetValue(pattern, out var list)) map[pattern] = list = [];
+            list.Add(Normal(line));
+        }
+        return map;
+    }
+
     /// <summary>Each difference between the two models as the writer's edit, or a refusal naming it.</summary>
-    static List<(string What, Action<EdbEdits> Step)> Plan(StructuralModel was, StructuralModel now, EdbModel.ObjectNames names, List<string> refused, List<string> edits)
+    static List<(string What, Action<EdbEdits> Step)> Plan(StructuralModel was, StructuralModel now, EdbModel.ObjectNames names, List<string> refused, List<string> edits, Dictionary<string, string> autos)
     {
         var plan = new List<(string, Action<EdbEdits>)>();
         void Do(string what, Action<EdbEdits> step) { plan.Add((what, step)); edits.Add(what); }
@@ -281,9 +344,37 @@ public static class EdbSave
         foreach (var p in now.LoadPatterns.Where(p => !patterns.Contains(p.Name)))
         {
             var type = Array.FindIndex(PatternTypes, t => t.Equals(p.Type, StringComparison.OrdinalIgnoreCase));
-            if (type <= 0 || p.Extra.Count > 0 || p.Auto is not null) { No($"load pattern {p.Name} ({p.Type})"); continue; }
+            // A notional pattern carries its base pattern, ratio and direction (L08); no other pattern has words of its own.
+            var notional = type == 12 && p.Extra.Count == 6 && E2kText.Value(p.Extra, "NOTIONALLOAD") is { } nb && Number(p.Extra, "NOTIONALFACTOR") is { } nr
+                && E2kText.Value(p.Extra, "NOTIONALDIR") is { } nd ? (Base: nb, Ratio: nr, Dir: nd) : ((string Base, double Ratio, string Dir)?)null;
+            if (type <= 0 || p.Extra.Count > 0 && notional is null) { No($"load pattern {p.Name} ({p.Type})"); continue; }
             var sw = p.SelfWeight;
-            Do($"add load pattern {p.Name} ({p.Type})", e => e.AddLoadPattern(p.Name, type, sw));
+            Do($"add load pattern {p.Name} ({p.Type})", e => { e.AddLoadPattern(p.Name, type, sw); if (notional is { } n) e.SetNotional(p.Name, n.Base, n.Ratio, n.Dir); });
+        }
+
+        // Code loads on patterns (set_lateral_load): ETABS's own automatic lateral load record, written when the line it
+        // reads back to is not the file's already; one the file has that the Engine took off is taken off. The Engine's
+        // story forces (the pattern's joint loads) are its preview and are not written: ETABS works them out on its run.
+        var fileAuto = AutoLines(was);
+        var nowAuto = AutoLines(now);
+        foreach (var p in now.LoadPatterns.Where(p => p.Auto is not null))
+        {
+            if (EdbAutoLoads.Line(now, p, out var why) is not { } line) { No($"the {p.Auto!.Kind.ToLowerInvariant()} code {p.Auto.Code} on {p.Name} ({why})"); continue; }
+            var normal = string.Join("\n", line.Split('\n').Select(Normal));
+            autos[p.Name] = normal;
+            if (fileAuto.TryGetValue(p.Name, out var have) && Covers(have, normal)) continue;
+            var parts = normal.Split('\n');
+            var (name, tokens) = (p.Name, E2kText.Tokenize(parts[0]));
+            double? angle = parts.Length > 1 && E2kText.TryNumber(E2kText.Value(E2kText.Tokenize(parts[1]), "ANGLE"), out var an) ? an : null;
+            Do($"{name}: {p.Auto!.Code} {p.Auto.Kind.ToLowerInvariant()}, as ETABS's own automatic load {E2kText.Unquote(tokens[2])}", e => e.SetAutoLateral(name, tokens, angle));
+        }
+        foreach (var (pattern, lines) in fileAuto)
+        {
+            if (now.LoadPatterns.Find(x => x.Name == pattern) is not { Auto: null }) continue;
+            if (nowAuto.TryGetValue(pattern, out var keptAuto) && keptAuto.SequenceEqual(lines)) continue;
+            if (nowAuto.ContainsKey(pattern)) { No($"a change to the automatic load lines of {pattern}"); continue; }
+            autos[pattern] = "";
+            Do($"{pattern}: its code load taken off", e => e.RemoveAutoLateral(pattern));
         }
         foreach (var p in Enumerable.Reverse(was.LoadPatterns).Where(p => now.LoadPatterns.All(q => q.Name != p.Name))) Delete(3, $"delete load pattern {p.Name}", e => e.DeleteLoadPattern(p.Name));
 
@@ -784,10 +875,18 @@ public static class EdbSave
             var a = was.PointLoads.Select(Key).GroupBy(k => k).ToDictionary(g => g.Key, g => g.Count());
             foreach (var l in now.PointLoads)
             {
+                if (autos.ContainsKey(l.Pattern)) continue;
                 var key = Key(l);
                 if (a.GetValueOrDefault(key) > 0) { a[key]--; continue; }
                 var label = $"joint {l.Object} at {l.Story}";
                 var unique = Joint(l.Object, l.Story);
+                if (unique is not null && E2kText.Value(l.Tokens, "TYPE") == "GROUNDDISP")
+                {
+                    var u = new[] { "UX", "UY", "UZ", "RX", "RY", "RZ" }.Select(k => Number(l.Tokens, k) ?? 0).ToArray();
+                    var shifted = l.Pattern;
+                    Do($"{label}: ground displacement in {shifted}", e => e.AddJointGroundDisplacement(unique, shifted, u[0], u[1], u[2], u[3], u[4], u[5]));
+                    continue;
+                }
                 if (unique is null || E2kText.Value(l.Tokens, "TYPE") != "FORCE") { No($"{label}: load {string.Join(" ", l.Tokens)}"); continue; }
                 var v = new[] { "FX", "FY", "FZ", "MX", "MY", "MZ" }.Select(k => Number(l.Tokens, k) ?? 0).ToArray();
                 var pattern = l.Pattern;
@@ -809,6 +908,29 @@ public static class EdbSave
             Do($"add rebar size {barName}", e => e.AddRebarSize(barName, area, dia));
         }
         foreach (var line in wasBars.Where(l => !Lines(now).ContainsKey(l))) No($"deleting or changing rebar size ({line})");
+
+        // P-Delta (Define > P-Delta Options): none, non-iterative from the mass, or iterative from patterns with a tolerance.
+        var (pdWas, pdNow) = (AnalysisDefs.PDelta(was), AnalysisDefs.PDelta(now));
+        if (pdWas.Method != pdNow.Method || pdNow.Method == "iterative" && (pdWas.Tolerance != pdNow.Tolerance || !pdWas.Loads.SequenceEqual(pdNow.Loads)))
+        {
+            var method = pdNow.Method switch { "iterative" => 2, "non-iterative" => 1, _ => 0 };
+            var (pdLoads, tol) = (pdNow.Loads, pdNow.Tolerance);
+            Do($"P-Delta {pdNow.Method}", e => e.SetPDelta(method, pdLoads, tol));
+        }
+
+        // The mass source (Define > Mass Source): its switches and its load patterns.
+        var (msWas, msNow) = (MassSource.Of(was), MassSource.Of(now));
+        if (msWas != msNow && !(msWas.Name == msNow.Name && msWas.Elements == msNow.Elements && msWas.AddedMass == msNow.AddedMass && msWas.Loads.SequenceEqual(msNow.Loads)
+                                && msWas.Lateral == msNow.Lateral && msWas.Vertical == msNow.Vertical && msWas.Lump == msNow.Lump && msWas.Move == msNow.Move))
+        {
+            if (msWas.Name != msNow.Name || msNow.Move || msWas.Move) No($"mass source {msNow.Name}{(msNow.Move || msWas.Move ? " with its mass moved" : " renamed")}");
+            else
+            {
+                var ms = msNow;
+                Do($"mass source {ms.Name}: elements {ms.Elements}, added mass {ms.AddedMass}, {ms.Loads.Count} pattern(s)",
+                    e => e.SetMassSource(ms.Elements, ms.AddedMass, ms.Loads, ms.Lateral, ms.Vertical, ms.Lump));
+            }
+        }
 
         // New tendon sections (Define > Section Properties > Tendon Sections): a copy of a tendon section the file has, with
         // the Engine's material and strand area (156 of series 3: TEN1).
@@ -876,7 +998,7 @@ public static class EdbSave
 
         // Everything else the two models hold, compared as text: any other difference is named.
         var covered = new HashSet<string>(StringComparer.Ordinal) { "STEELPREFERENCE", "REBARDEFINITION", "TENDONSECTION", "LINKPROP", "LOADPATTERN", "COMBO", "LINEASSIGN", "AREAASSIGN", "POINTASSIGN", "LINELOAD", "SHELLUNIFORMLOAD", "AREALOAD", "POINTLOAD",
-            "MATERIAL", "FRAMESECTION", "CONCRETESECTION", "SHELLPROP", "STORY", "LOADCASE", "LINE", "AREA", "POINT", "GRID" };
+            "MATERIAL", "FRAMESECTION", "CONCRETESECTION", "SHELLPROP", "STORY", "LOADCASE", "LINE", "AREA", "POINT", "GRID", "PDELTA", "MASSSOURCE", "MASSSOURCELOAD" };
         // An auto seismic or wind load whose top or bottom story is deleted follows it to the nearest story kept (S04):
         // DeleteStory writes that, and the read-back checks it.
         var storiesGone = was.Stories.Where(w => now.Stories.All(st => st.Name != w.Name)).Select(w => w.Name).ToList();
@@ -902,6 +1024,7 @@ public static class EdbSave
         {
             var word = d.Split(": ", 2)[1].Split(' ')[0];
             if (covered.Contains(word) || followed.Contains(d)) continue;
+            if (word is "SEISMIC" or "WIND" or "WINDEXPOSURE" && E2kText.Tokenize(d.Split(": ", 2)[1]) is { Count: > 1 } at && autos.ContainsKey(E2kText.Unquote(at[1]))) continue;
             refused.Add(d.Replace("only in the Engine: ", "the Engine's line ").Replace("only in the file: ", "the file's line ") + " is not written into the .EDB yet");
             if (refused.Count > 20) break;
         }

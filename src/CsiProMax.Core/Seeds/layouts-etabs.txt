@@ -357,12 +357,13 @@ AreaBay@1: s:Guid s:Name b b:Selected i:NumPoints L(i) L(i) i:PanelPointI i:Pane
 VectorSpecification@1: d d d d d d
 JointRestraint@1: i b L(b) i
 JointForceLoad@1: b i i i L(d) b d d d s:Guid
+JointGroundDisplacementLoad@2: b i i i L(d) b x7 s:Guid   # field 1 the joint's place, 2 the pattern's, 4 UX UY UZ RX RY RZ (L09)
 PunchPerimeter@1: i:NumPoints L(d) L(d) L(d) L(d) L(b) L(d) L(d) d d i b*14
 PunchOpenings@1: b*19 d d
 PunchResult@3: o b*275 L(i) L(i) o o
 PunchResult@1: o b*202 L(i) L(i) o o
 PunchResults@2: b*4 i b*4 i:Index b*12 i d d d:Z d d d b*4 d o o b*6 d i o
-Joint@8: s:Name i:Number i:Story i i i:Flags i d:X d:Y d:Z d d d d i:NumConnected b b b b L(b) L(b) d d d d o o M(d) d d d b i s:Guid b o L(o) b*10 i b b b o b b
+Joint@8: s:Name i:Number i:Story i i i:Flags i d:X d:Y d:Z d d d d i:NumConnected b b b b L(b) L(b) d d d d o o M(d) d d d b i s:Guid b o L(o) L(o) b*9 i b b b o b b   # the second list holds the joint's ground displacements (L09, run copy saved by 23.2, 2026-12-05)
 Section@4: L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o)
 FrameHingeAssign@2: s:Guid i i b o:Overwrite o:Property
 FrameHingeAssign.23.05@2: s:Guid i i L(o):Hinges o:Overwrite o:Property d d b i i d i b   # the hinges assigned to the frame: 410 of edits4 (an auto M3 hinge on beam 31), 410b; the last eight fields were read as the property's until then
