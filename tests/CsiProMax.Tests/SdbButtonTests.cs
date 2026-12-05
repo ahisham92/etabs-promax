@@ -148,7 +148,7 @@ static class SdbButtonTests
             ("add_grids", """{"grids":[{"label":"BTN","direction":"X","coordinate":123.5}]}"""),
             ("move_objects", $$$"""{"objects":[{{{f}}}],"dx":0.1}"""),
             ("replicate_objects", $$$"""{"objects":[{{{f}}}],"mode":"linear","dx":0.5,"number":1}"""),
-            ("divide_frames", $$$"""{"objects":[{{{f}}}],"parts":2}"""),
+            ("divide_frames", $$$"""{"objects":[{{{beam}}}],"parts":2}"""),
             ("reverse_frames", $$$"""{"objects":[{{{beam}}}]}"""),
             ("delete_objects", $$$"""{"frames":[{{{f}}}]}"""),
             ("delete_definition", """{"kind":"combination","name":"__FIRST_COMBO__"}"""),
