@@ -55,6 +55,8 @@ static class EdbSaveTests
             ("R10-delete-middle-beam", e => e.DeleteFrame("711")),
             ("R11-delete-middle-slab", e => e.DeleteArea("1")),
             ("R12-delete-grouped-slab", e => e.DeleteArea("1380")),
+            // New joints first, then the object, as ETABS's own AddByCoord saved them (request 08, 2026-12-05).
+            ("R23-brace", e => { var a = e.AddJoint(990, 990, 6.6000000000000005); var b = e.AddJoint(995, 990, 11.4); e.AddBrace(a, b, "dummy"); }),
         })
             yield return ($"edb save: {file} written as ETABS deletes it", () =>
             {
@@ -70,7 +72,15 @@ static class EdbSaveTests
                 var left = ProgramFileDiff.Of(model, theirs, new HashSet<int> { 9, 10, 11 })
                     .Where(d => !(d.Section == 1 && d.Path.EndsWith("/ProjectInformation@6/14")))
                     .Where(d => !mesh.Any(d.Path.Contains))
+                    // R23 and R24 (request 08) both carry the same 557 changes to the shear wall design sections, whatever
+                    // object was added: ETABS's own design records from that PC session, not the edit.
+                    .Where(d => !(file.StartsWith("R2", StringComparison.Ordinal) && d.Section == 8 && d.Path.Contains("/WallSection/")))
+                    // Ahmed 2026-12-05: differences in the 16th-17th digit only are accepted.
+                    .Where(d => !(double.TryParse(d.Ours, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var o)
+                        && double.TryParse(d.Theirs, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var t)
+                        && Math.Abs(o - t) <= 4e-16 * Math.Max(1, Math.Max(Math.Abs(o), Math.Abs(t)))))
                     .ToList();
+                if (Environment.GetEnvironmentVariable("CPM_DIFF_DUMP") is { Length: > 0 } dump) File.WriteAllLines(Path.Combine(dump, file + ".diff.txt"), left.Select(d => $"{d.Section}{d.Path}: {d.Ours} | {d.Theirs}"));
                 Check(left.Count == 0, $"{left.Count} differences, first {string.Join("; ", left.Take(5).Select(d => $"{d.Section}{d.Path}: {d.Ours} | {d.Theirs}"))}");
             });
 
@@ -129,6 +139,49 @@ static class EdbSaveTests
                 var bad = rows.Where(r => r.Outcome is "REFUSED" or "NOT ON THE EDB").ToList();
                 Check(bad.Count == 0, $"{bad.Count} commands not written: " + string.Join("; ", bad.Take(8).Select(r => r.Tool + ": " + r.Detail)));
             });
+
+        // Replicate radial and mirror of a column standing on the base (every-button test, 2026-12-05): the copy's base
+        // joint keeps the restraint the Engine gave it and the column its local axis angle, as read back.
+        foreach (var mode in new[] { "radial", "mirror" })
+            yield return ($"edb save: a base column replicated {mode} is written with its own base restraint and angle", () =>
+            {
+                var model = EdbSave.Open(copy);
+                var column = model.LineAssigns.First(x => model.Line(x.Label) is { Kind: LineKind.Column, StoriesBelowI: 1 } && model.StoryIndex(x.Story) == 1);
+                var (minX, minY) = (model.Points.Min(p => p.X), model.Points.Min(p => p.Y));
+                var o = new ModelOps.Obj(true, column.Label, column.Story);
+                var made = mode == "radial" ? ModelOps.ReplicateRadial(model, [o], minX - 20, minY - 20, 180, 1) : ModelOps.ReplicateMirror(model, [o], minX - 30, 0, minX - 30, 1);
+                Check(made.Count == 1, "no copy");
+                var r = EdbSave.Save(copy, model, Out("replicate-" + mode));
+                Check(r.Written, "refused: " + string.Join("; ", r.Refused));
+            });
+
+        // Edit Shells > Divide into 2 by 1 (replace_floors): the two new floors' middle corners are new joints.
+        yield return ("edb save: a floor replaced by two on new corner joints is written", () =>
+        {
+            var model = EdbSave.Open(copy);
+            var floor = model.AreaAssigns.First(x => model.Area(x.Label) is { Kind: not AreaKind.Wall } fa && fa.StoriesBelow.All(b => b == 0) && fa.PointNames.Count == 4);
+            var pts = model.Area(floor.Label)!.PointNames.Select(n => model.Point(n)!).ToList();
+            var (x0, x1, y0, y1) = (pts.Min(p => p.X), pts.Max(p => p.X), pts.Min(p => p.Y), pts.Max(p => p.Y)); var xm = (x0 + x1) / 2;
+            var made = ModelOps.ReplaceFloors(model, [new ModelOps.Obj(false, floor.Label, floor.Story)], [[(x0, y0), (xm, y0), (xm, y1), (x0, y1)], [(xm, y0), (x1, y0), (x1, y1), (xm, y1)]]);
+            Check(made.Count == 2, "not two floors");
+            var r = EdbSave.Save(copy, model, Out("replace-floors"));
+            Check(r.Written, "refused: " + string.Join("; ", r.Refused));
+        });
+
+        // Draw > Draw Braces (add_braces) on the top story across the model's plan, as the every-button test draws it.
+        yield return ("edb save: a new brace on new joints is written", () =>
+        {
+            var model = EdbSave.Open(copy);
+            var top = model.Stories[^1].Name;
+            var section = model.LineAssigns.First(x => model.Line(x.Label)?.Kind == LineKind.Brace).Section!;
+            var (minX, maxX, minY) = (model.Points.Min(p => p.X), model.Points.Max(p => p.X), model.Points.Min(p => p.Y));
+            var (pi, pj) = (model.PointAt(minX, minY), model.PointAt(maxX, minY));
+            var label = "D" + (model.Lines.Count + 1000);
+            model.Lines.Add(new LineObject { Label = label, Kind = LineKind.Brace, PointI = pi.Name, PointJ = pj.Name, StoriesBelowI = 1 });
+            model.LineAssigns.Add(new LineAssign { Label = label, Story = top, Section = section, Extra = [ModelEdit.LineAssignDefaults(LineKind.Brace)] });
+            var r = EdbSave.Save(copy, model, Out("brace"));
+            Check(r.Written, "refused: " + string.Join("; ", r.Refused));
+        });
 
         yield return ("edb save: the run copy opened and saved unchanged writes nothing", () =>
         {
