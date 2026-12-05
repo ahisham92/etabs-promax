@@ -199,6 +199,7 @@ public static partial class EdbSave
         differ.AddRange(HingeRowDifferences(target, RowHinges(before, target), bytes));
         differ.AddRange(ParametricRowDifferences(target, RowParametricHinges(before, target), bytes));
         differ.AddRange(ForceControlledRowDifferences(target, RowForceControlled(before, target), bytes));
+        differ.AddRange(InteractingRowDifferences(target, RowInteractingHinges(before, target), bytes));
         if (Releases(back) != Releases(target)) differ.Add("slab line releases: the file reads back " + Releases(back).Replace("\n", "; ") + ", the Engine has " + Releases(target).Replace("\n", "; "));
         // A joint with nothing but USERJOINT "Yes" (add_joints) has no line in the program's own text: ETABS 23.2 writes
         // none for the 16 lone user joints of its G01-L04 saves of Ahmed's run copy. Such a line is the Engine's only,
@@ -1371,6 +1372,7 @@ public static partial class EdbSave
         HingeDefinitionPlan(was, now, Do);
         ParametricHingePlan(was, now, Do);
         ForceControlledPlan(was, now, Do);
+        InteractingHingePlan(was, now, Do);
 
         // Everything else the two models hold, compared as text: any other difference is named.
         var covered = new HashSet<string>(StringComparer.Ordinal) { "FUNCTION", "SECTIONCUT", "STEELPREFERENCE", "WALKINGVIBRATION", "WALKINGVIBRATIONPOINT", "DBTABLESET", "DBTABLESETTABLEKEY", "DBTABLESETLOADPATTERN", "DBTABLESETLOADCASE", "DBTABLESETCOMBO", "AUTOCONSTRUCTIONCASE", "REBARDEFINITION", "TENDONSECTION", "LINKPROP", "LOADPATTERN", "COMBO", "LINEASSIGN", "AREAASSIGN", "POINTASSIGN", "LINELOAD", "SHELLUNIFORMLOAD", "AREALOAD", "POINTLOAD",
@@ -1704,6 +1706,10 @@ public static partial class EdbSave
             {
                 var fc = RowForceControlled(before, target);
                 shown = shown.Where(r => !fc.Contains(r.GetValueOrDefault("Name") ?? "")).ToList();
+            if (EdbEdits.InteractingHingeTables.ContainsKey(table))
+            {
+                var interacting = RowInteractingHinges(before, target);
+                shown = shown.Where(r => !interacting.Contains(r.GetValueOrDefault("Name") ?? "")).ToList();
             }
             // A nonlinear link written from its rows (AddNonlinearLink) is proven row by row on the written file.
             if (EtabsLinkTables.IsTypeTable(table))
