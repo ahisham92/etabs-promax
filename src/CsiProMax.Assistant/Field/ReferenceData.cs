@@ -80,7 +80,9 @@ public static class ReferenceData
         // The .FDB reader thread's asks (2026-12-04): the writer's copy opened in the program, one change at a time saved
         // with every number a value used nowhere else, and the engineer's own sample files. Each opens the scratch model again.
         new("the scratch model's file written by CSI ProMax's own writer, opened in the program and exported (program-files\\...\\writer)", null, ModellingCaptures.WriterCopy, TimeSpan.FromMinutes(10), Modelling: true),
-        new("the scratch model saved after each one change to a table or an object, with its text export (program-files\\...\\edits)", p => p.Key == "safe", ModellingCaptures.FileEdits, ModellingCaptures.EditsTime + TimeSpan.FromMinutes(5), Modelling: true),
+        // Every program, not SAFE alone (Ahmed 2026-12-05: a colleague with ETABS 20, SAP2000 and SAFE 20 runs it once and
+        // puts no files in, so the test makes each program's own one-change saves of its own scratch model).
+        new("the scratch model saved after each one change to a table or an object, with its text export (program-files\\...\\edits)", null, ModellingCaptures.FileEdits, ModellingCaptures.EditsTime + TimeSpan.FromMinutes(5), Modelling: true),
         new("the model files in Documents\\CSI ProMax\\Field samples, opened as copies, exported and taken through the writer (program-files\\...\\samples)", null, ModellingCaptures.Samples, ModellingCaptures.SamplesTime + TimeSpan.FromMinutes(5), Modelling: true),
         new("the files of the scratch folder", null, ScratchFiles),
         new("what the program holds of the Modeler's file", null, Holds),

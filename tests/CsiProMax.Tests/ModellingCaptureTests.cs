@@ -32,7 +32,7 @@ static class ModellingCaptureTests
             // After the program's own file, which saves the scratch model the writer reads.
             var at = ReferenceData.Items.FindIndex(i => i.Run == ProgramFileSamples.Gather);
             Check(ReferenceData.Items.FindIndex(i => i.Run == ModellingCaptures.WriterCopy) > at && ReferenceData.Items.FindIndex(i => i.Run == ModellingCaptures.FileEdits) > at, "the writer's copy and the edits come before the scratch model is saved");
-            Check(ReferenceData.Items.Single(i => i.Run == ModellingCaptures.FileEdits).For!(CsiProgram.Safe) && !ReferenceData.Items.Single(i => i.Run == ModellingCaptures.FileEdits).For!(CsiProgram.Etabs), "the one-change saves are SAFE's");
+            Check(ReferenceData.Items.Single(i => i.Run == ModellingCaptures.FileEdits).For is null, "the one-change saves are made in every program (Ahmed 2026-12-05: no sample files from the colleague)");
             var test = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/FieldTest.cs"));
             Check(!test.Contains("o with { ReferenceData = false }"), "the modelling-only test still leaves out every needed thing");
         });

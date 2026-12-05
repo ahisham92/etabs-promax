@@ -13,7 +13,7 @@ namespace CsiProMax.Assistant;
 /// modelling capabilities and grabs what you want"). Layouts are learnt only from files the programs save themselves,
 /// never from memory, so each item here makes the program save, export and show its own tables:
 ///
-/// - <see cref="FileEdits"/>: the scratch model saved once, then one change at a time, each saved as the program's own
+/// - <see cref="FileEdits"/> (every program, Ahmed 2026-12-05): the scratch model saved once, then one change at a time, each saved as the program's own
 ///   file with its text export and the changed table, in "program-files\&lt;program&gt;-&lt;version&gt;\edits". Every
 ///   number changed gets a value used nowhere else, and every Yes/No is turned over, so each field can be found in the
 ///   file (the reader thread's ask, as captures b11/b12 were made in ETABS).
