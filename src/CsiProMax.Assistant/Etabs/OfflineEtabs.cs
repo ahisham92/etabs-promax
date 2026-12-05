@@ -433,8 +433,16 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
     /// A model read from an ETABS .EDB (and never saved elsewhere) is saved into that file itself (SaveIntoOpenedFile).</summary>
     public void Save()
     {
-        if (Path.Length == 0 && SaveIntoOpenedFile() is not null) return;
-        SaveAs(Path.Length > 0 ? Path : System.IO.Path.Combine(DefaultFolder, FileName(Model.Title) + ".e2k"));
+        string? notInFile = null;
+        if (Path.Length == 0)
+        {
+            try { if (SaveIntoOpenedFile() is not null) return; }
+            // The .EDB is left as it was; the model is still saved, as its text file (Ahmed 2026-12-05 09:46: files the
+            // writer does not take, such as an older ETABS's, keep the .e2k route).
+            catch (EtabsException ex) { notInFile = ex.Message; }
+        }
+        var saved = SaveAs(Path.Length > 0 ? Path : System.IO.Path.Combine(DefaultFolder, FileName(Model.Title) + ".e2k"));
+        LastSave = notInFile is null ? "" : $"{notInFile} The model was saved as its text file: {saved}";
     }
 
     /// <summary>What the last save into the program's own file did, for the Engine's message line.</summary>
@@ -453,7 +461,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
             || !System.IO.Path.GetExtension(from.Path).Equals(".edb", StringComparison.OrdinalIgnoreCase)) return null;
         var name = System.IO.Path.GetFileName(from.Path);
         var program = CsiProgram.Etabs.Name;
-        if (!File.Exists(from.Path)) throw new EtabsException($"{name} is no longer at {from.Path}. Save As writes the model to a new file.");
+        if (!File.Exists(from.Path)) throw new EtabsException($"{name} is no longer at {from.Path}.");
         if (Math.Abs((File.GetLastWriteTimeUtc(from.Path) - from.WrittenUtc.ToUniversalTime()).TotalSeconds) > 2)
             throw new EtabsException($"{name} was changed by someone else since the Engine read it (saved in {program}?), so it is not written over. Open it again, or Save As.");
         if (OpenIn(from.Path) is { } window)
@@ -461,12 +469,12 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         CsiProMax.ProgramFiles.EdbSave.Result r;
         try { r = CsiProMax.ProgramFiles.EdbSave.Save(from.Path, ForSave, from.Path); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException or InvalidOperationException or ArgumentException)
-        { throw new EtabsException($"The model could not be saved into {name}: {ex.Message}. Save As writes its text file (.e2k) instead."); }
+        { throw new EtabsException($"The model could not be saved into {name}: {ex.Message}."); }
         if (!r.Written && r.Refused.Count > 0)
-            throw new EtabsException($"Not saved into {name}: {string.Join("; ", r.Refused.Take(6))}{(r.Refused.Count > 6 ? $" and {r.Refused.Count - 6} more" : "")}. Save As writes its text file (.e2k) instead.");
-        // What ETABS adds of itself with a change (the load case of a new load pattern) is the model's from now on.
-        // (the load case of a new load pattern, a gravity pattern in the P-Delta set: the read-back differs from the
-        // model only by those, so the file's cases and its text kept word for word are taken as they are).
+            throw new EtabsException($"Not saved into {name}: {string.Join("; ", r.Refused.Take(6))}{(r.Refused.Count > 6 ? $" and {r.Refused.Count - 6} more" : "")}.");
+        // What ETABS adds of itself with a change is the model's from now on (the load case of a new load pattern, a
+        // gravity pattern in the P-Delta set: the read-back differs from the model only by those, so the file's cases
+        // and its text kept word for word are taken as they are).
         if (r.Saved is { } saved) { Model.LoadCases = saved.LoadCases; Model.Passthrough = saved.Passthrough; }
         Model.OpenedFrom = new OpenedFromFile { Path = from.Path, WrittenUtc = File.GetLastWriteTimeUtc(from.Path), Stamp = ModelFile.Stamp(Model) };
         Unsaved = false; Revision++;

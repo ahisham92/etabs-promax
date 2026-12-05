@@ -155,7 +155,15 @@ public static class EtabsTools
         new("save_model",
             $"Saves the model in {Csi.Name} under its current file name. The engineer is always asked first.",
             """{"type":"object","properties":{}}""", Ask.Always,
-            (_, e) => { e.Save(); return new JsonObject { ["saved"] = e.Info().File }; }, _ => "Save the model"),
+            (_, e) =>
+            {
+                e.Save();
+                // The Engine's model read from an .EDB is saved into that file itself (OfflineEtabs.SaveIntoOpenedFile).
+                var into = e is OfflineEtabs { Path.Length: 0, Model.OpenedFrom.Path: { Length: > 0 } edb } ? edb : null;
+                var result = new JsonObject { ["saved"] = into ?? e.Info().File };
+                if (e is OfflineEtabs { LastSave.Length: > 0 } o) result["note"] = o.LastSave;
+                return result;
+            }, _ => "Save the model"),
 
         .. ResultTools.All,
         .. StabilityTools.All,
