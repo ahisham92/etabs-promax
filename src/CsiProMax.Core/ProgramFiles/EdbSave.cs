@@ -1181,10 +1181,10 @@ public static partial class EdbSave
             var t = E2kText.Tokenize(line);
             var tendon = t.Count > 1 ? t[1].Trim('"') : "";
             if (wasTendons.Any(w => E2kText.Tokenize(w) is { Count: > 1 } wt && wt[1] == t[1]) || tendonLike is null || Number(t, "STRANDAREA") is not { } strand
-                || E2kText.Value(t, "MATERIAL") is not { } material || t.Count != 6)
+                || E2kText.Value(t, "MATERIAL") is not { } material || !(t.Count == 6 || t.Count == 8 && t[6] == "NOTES"))
             { No($"tendon section {tendon}"); continue; }
             var mat = material.Trim('"');
-            Do($"add tendon section {tendon}", e => e.AddTendonProperty(tendon, tendonLike, strand, mat));
+            Do($"add tendon section {tendon}", e => e.AddTendonProperty(tendon, tendonLike, strand, mat, t.Count == 8 ? t[7].Trim('"') : null));
         }
         foreach (var line in wasTendons.Where(l => !nowText.ContainsKey(l))) No($"deleting or changing tendon section ({line})");
 

@@ -39,6 +39,11 @@ public static class SapObjectLoads
     {
         option = option.ToLowerInvariant();
         if (option is not ("add" or "replace" or "delete")) throw new ArgumentException("option is add, replace or delete.");
+        // ETABS 23.2 has no joint patterns: no Define or Assign item, no API setter and no table (checked on Ahmed's PC,
+        // samples defs-L, 2026-12-05). The Engine's input is exactly ETABS's (Ahmed 2026-12-05), so an ETABS model takes none.
+        if (m.Target == ProgramOptions.Etabs && option != "delete" && (table.Equals("Joint Pattern Assignments", StringComparison.OrdinalIgnoreCase)
+            || rows.Any(r => r.Any(kv => kv.Key.Equals("JtPattern", StringComparison.OrdinalIgnoreCase) && kv.Value.Length > 0))))
+            throw new ArgumentException($"{StructuralModel.TargetName(ProgramOptions.Etabs)} has no joint patterns: they are SAP2000's. Make the model for SAP2000 first (set_model_program).");
         if (SapOtherObjects.IsLoad(table)) return AssignOther(m, table, objects, pattern, rows, option);
         var native = Own.ContainsKey(table);
         var store = native ? Own.Keys.First(k => k.Equals(table, StringComparison.OrdinalIgnoreCase)) + SapObjectTables.Kept : table;

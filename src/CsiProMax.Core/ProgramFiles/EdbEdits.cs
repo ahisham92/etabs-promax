@@ -1715,7 +1715,7 @@ public sealed partial class EdbEdits
 
     /// <summary>Adds a tendon section as a copy of another with its own area (156 of series 3: TEN1, 100 mm2). The program
     /// gives it a colour of its own; the writer gives grey.</summary>
-    public void AddTendonProperty(string name, string like, double area, string? material = null)
+    public void AddTendonProperty(string name, string like, double area, string? material = null, string? notes = null)
     {
         if (area <= 0) throw Refused($"a tendon area of {N(area)}");
         var list = PropertyList("Tendons", "the tendon section list");
@@ -1729,6 +1729,8 @@ public sealed partial class EdbEdits
             copy.Field("Material")!.Number = number;
         }
         copy.Field("Color")!.Number = NewColour;
+        // Notes as ETABS 23.2 kept them in L05 of batch L (CPM-TEN2 "cpm").
+        SetText(copy.Field("Notes")!, notes ?? "");
         list.Add(copy);
         Changed();
     }

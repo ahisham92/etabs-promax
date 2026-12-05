@@ -474,7 +474,10 @@ public static partial class EdbModel
         {
             Heading("TENDON SECTIONS");
             foreach (var t in Records(s2, 7))
-                Line("TENDONSECTION", Q(t.Field("Name")!.Text), "MATERIAL", Q(Material(t.Field("Material")!.Number)), "STRANDAREA", N(t.Field("Area")!.Double));
+                if (t.Field("Notes")?.Text is { Length: > 0 } notes)
+                    Line("TENDONSECTION", Q(t.Field("Name")!.Text), "MATERIAL", Q(Material(t.Field("Material")!.Number)), "STRANDAREA", N(t.Field("Area")!.Double), "NOTES", Q(notes));
+                else
+                    Line("TENDONSECTION", Q(t.Field("Name")!.Text), "MATERIAL", Q(Material(t.Field("Material")!.Number)), "STRANDAREA", N(t.Field("Area")!.Double));
         }
 
         static readonly string[] ShellModifiers = ["F11MOD", "F22MOD", "F12MOD", "M11MOD", "M22MOD", "M12MOD", "V13MOD", "V23MOD", "MMOD", "WMOD"];
