@@ -75,11 +75,14 @@ static class SdbButtonTests
         var material = m.Materials.FirstOrDefault()?.Name ?? "";
         var mat = m.Materials.Select(q => q.Name).FirstOrDefault(n => n.Length > 0) ?? "";
         var groupName = "BTN GROUP";
+        var concrete = m.Materials.FirstOrDefault(q => q.IsConcrete)?.Name ?? mat;
+        var tendon = m.Materials.FirstOrDefault(q => q.Type.Equals("Tendon", StringComparison.OrdinalIgnoreCase))?.Name ?? mat;
+        var zTop = m.Stories[0].Elevation + m.Stories.Skip(1).Sum(q => q.Height);
         var calls = new List<(string, string)>
         {
             ("set_section", $$$"""{"frames":[{{{f}}}],"section":"{{{otherSection}}}"}"""),
             ("set_supports", $$$"""{"type":"pinned","points":[{{{j}}}]}"""),
-            ("set_supports", $$$"""{"type":"roller","points":[{{{j}}}]}"""),
+            ("set_supports", $$$"""{"type":"free","points":[{{{j}}}]}"""),
             ("add_load_pattern", """{"name":"BTN LIVE","type":"Live"}"""),
             ("add_load_pattern", """{"name":"BTN DEAD","type":"Dead","self_weight":0}"""),
             ("define_load_pattern", """{"name":"BTN OTHER","type":"Other","self_weight":0}"""),
@@ -87,11 +90,11 @@ static class SdbButtonTests
             ("define_combination", $$$"""{"name":"BTN ENV","type":"Envelope","cases":[{"case":"{{{pattern}}}","factor":1}]}"""),
             ("set_loads", $$$"""{"frames":[{{{f}}}],"pattern":"{{{pattern}}}","value":2.5,"add":true}"""),
             ("assign_object_loads", $$$"""{"kind":"joint_force","pattern":"{{{pattern}}}","objects":[{{{j}}}],"values":{"F1":1,"F2":2,"F3":-3}}"""),
-            ("assign_object_loads", $$$"""{"kind":"frame_point","pattern":"{{{pattern}}}","objects":[{{{f}}}],"values":{"RelDist":0.5,"Force":20},"dir":"Gravity"}"""),
-            ("assign_object_loads", $$$"""{"kind":"frame_temperature","pattern":"{{{pattern}}}","objects":[{{{f}}}],"values":{"Temp":20}}"""),
+            ("assign_object_loads", $$$"""{"kind":"frame_point","pattern":"{{{pattern}}}","objects":[{{{f}}}],"values":{"value":20,"distance":0.5},"dir":"GRAV"}"""),
+            ("assign_object_loads", $$$"""{"kind":"frame_temperature","pattern":"{{{pattern}}}","objects":[{{{f}}}],"values":{"temperature":20}}"""),
             ("define_frame_section", $$$"""{"name":"BTN B300X600","kind":"beam","depth":0.6,"width":0.3}"""),
             ("add_section", """{"name":"BTN C400X400","kind":"column","depth":0.4,"width":0.4}"""),
-            ("define_frame_shape", $$$"""{"name":"BTN CIRC","shape":"Circle","material":"{{{mat}}}","dims":{"t3":0.5}}"""),
+            ("define_frame_shape", $$$"""{"name":"BTN CIRC","shape":"Concrete Circle","material":"{{{concrete}}}","dims":{"t3":0.5}}"""),
             ("define_shell_section", """{"name":"BTN SLAB250","kind":"slab","thickness":0.25}"""),
             ("define_material", """{"name":"BTN C40","fc":40000,"elastic_modulus":30000000,"unit_weight":25}"""),
             ("add_concrete", """{"name":"BTN C35","fc":35000,"elastic_modulus":28000000,"unit_weight":25}"""),
@@ -110,21 +113,21 @@ static class SdbButtonTests
             ("define_load_case", $$$"""{"name":"BTN LS","type":"Linear Static","loads":[{"pattern":"{{{pattern}}}","factor":1}]}"""),
             ("define_rebar_size", """{"name":"BTN 25","area":0.000491,"diameter":0.025}"""),
             ("define_mass_source", $$$"""{"name":"BTN MASS","elements":true,"added_mass":true}"""),
-            ("define_spring", """{"kind":"point","name":"BTN SPR","values":{"U1":1000,"U2":1000,"U3":5000}}"""),
+            ("define_spring", """{"kind":"point","name":"BTN SPR","values":{"UX":1000,"UY":1000,"UZ":5000}}"""),
             ("define_section_cut", $$$"""{"name":"BTN CUT","group":"ALL"}"""),
             ("define_function", """{"name":"BTN RS","kind":"spectrum","points":[[0,0.5],[1,1]]}"""),
             ("define_function", """{"name":"BTN TH","kind":"history","points":[[0,0],[1,1]]}"""),
             ("define_link", """{"name":"BTN LINK","type":"Linear","dofs":{"U1":{"stiffness":1000}}}"""),
-            ("define_tendon_section", """{"name":"BTN TENDON","strand_area":0.0001}"""),
+            ("define_tendon_section", $$$"""{"name":"BTN TENDON","material":"{{{tendon}}}","strand_area":0.0001}"""),
             ("define_pdelta", $$$"""{"method":"non-iterative"}"""),
             ("set_live_load_reduction", """{"method":"None"}"""),
             ("set_load_cases_to_run", $$$"""{"not_run":["{{{c}}}"]}"""),
             ("add_joints", $$$"""{"points":[[{{{N(x + 0.5)}}},{{{N(y + 0.5)}}}]],"stories":["{{{top}}}"]}"""),
-            ("add_frames_by_points", $$$"""{"frames":[[{{{N(x)}}},{{{N(y)}}},100,{{{N(x + 3)}}},{{{N(y)}}},100]],"section":"{{{frame.Section}}}"}"""),
+            ("add_frames_by_points", $$$"""{"frames":[[{{{N(x)}}},{{{N(y)}}},{{{N(zTop)}}},{{{N(x + 3)}}},{{{N(y)}}},{{{N(zTop)}}}]],"section":"{{{frame.Section}}}"}"""),
             ("add_columns", $$$"""{"points":[[{{{N(x + 0.25)}}},{{{N(y + 0.25)}}}]],"stories":["{{{top}}}"],"section":"{{{frame.Section}}}"}"""),
             ("add_beams", $$$"""{"lines":[[{{{N(x)}}},{{{N(y)}}},{{{N(x + 2)}}},{{{N(y)}}}]],"stories":["{{{top}}}"],"section":"{{{frame.Section}}}"}"""),
             ("add_braces", $$$"""{"braces":[[{{{N(x)}}},{{{N(y)}}},{{{N(x + 2)}}},{{{N(y)}}}]],"stories":["{{{top}}}"],"section":"{{{frame.Section}}}"}"""),
-            ("add_areas_by_points", $$$"""{"areas":[[[{{{N(x)}}},{{{N(y)}}},100],[{{{N(x + 2)}}},{{{N(y)}}},100],[{{{N(x + 2)}}},{{{N(y + 2)}}},100],[{{{N(x)}}},{{{N(y + 2)}}},100]]],"section":"{{{shell}}}"}"""),
+            ("add_areas_by_points", $$$"""{"areas":[[[{{{N(x)}}},{{{N(y)}}},{{{N(zTop)}}}],[{{{N(x + 2)}}},{{{N(y)}}},{{{N(zTop)}}}],[{{{N(x + 2)}}},{{{N(y + 2)}}},{{{N(zTop)}}}],[{{{N(x)}}},{{{N(y + 2)}}},{{{N(zTop)}}}]]],"section":"{{{shell}}}"}"""),
             ("add_slabs", $$$"""{"outlines":[[[{{{N(x)}}},{{{N(y)}}}],[{{{N(x + 2)}}},{{{N(y)}}}],[{{{N(x + 2)}}},{{{N(y + 2)}}}],[{{{N(x)}}},{{{N(y + 2)}}}]]],"stories":["{{{top}}}"],"section":"{{{shell}}}"}"""),
             ("add_walls", $$$"""{"lines":[[{{{N(x)}}},{{{N(y)}}},{{{N(x + 2)}}},{{{N(y)}}}]],"stories":["{{{top}}}"],"section":"{{{shell}}}"}"""),
             ("add_grids", """{"grids":[{"label":"BTN","direction":"X","coordinate":123.5}]}"""),
@@ -139,7 +142,7 @@ static class SdbButtonTests
         {
             calls.Add(("set_section", $$$"""{"areas":[{{{a}}}],"section":"{{{shell}}}"}"""));
             calls.Add(("set_loads", $$$"""{"areas":[{{{a}}}],"pattern":"{{{pattern}}}","value":1.5,"add":true}"""));
-            calls.Add(("assign_shell_data", $$$"""{"objects":[{{{a}}}],"modifiers":{"f11":0.25,"f22":0.25,"m11":0.25,"m22":0.25}}"""));
+            calls.Add(("assign_shell_data", $$$"""{"objects":[{{{a}}}],"modifiers":{"F11MOD":0.25,"F22MOD":0.25,"M11MOD":0.25,"M22MOD":0.25}}"""));
             calls.Add(("assign_diaphragm_data", $$$"""{"objects":[{{{a}}}],"diaphragm":"BTN D1"}"""));
             calls.Add(("reverse_objects", $$$"""{"kind":"area","objects":[{{{a}}}]}"""));
             calls.Add(("delete_objects", $$$"""{"areas":[{{{a}}}]}"""));
