@@ -200,6 +200,48 @@ static class EdbEditsHingeTests
             Check(EdbSave.HingeFromRows(model, "K-M3-DEGSYM", out var sym) is null && sym!.Contains("symmetric degrading"), "symmetric degrading with other compression: " + sym);
         });
 
+        yield return ("EDB hinges: force-controlled M3 and P-M2-M3 written as K02's own, RatioPos and CapFactor where ETABS 23.2 keeps them (K02 of batch K)", () =>
+        {
+            var m = Open(EdbEditsTests.Model());
+            var model = new CsiProMax.Model.StructuralModel();
+            const string M3 = "Hinge Definitions - Force Controlled - Moment M3", Pmm = "Hinge Definitions - Force Controlled - Interacting PM2M3";
+            Dictionary<string, string> Fc(string name, params (string, string)[] more)
+            {
+                var r = new Dictionary<string, string> { ["Name"] = name, ["IsSymmetric"] = "Yes", ["MaxType"] = "Proportion", ["RatioPos"] = "1", ["RatioNeg"] = "-1", ["ForcePos"] = "0", ["ForceNeg"] = "0",
+                    ["DropLoad"] = "No", ["IOPos"] = "1", ["LSPos"] = "1", ["CPPos"] = "1", ["IONeg"] = "-1", ["LSNeg"] = "-1", ["CPNeg"] = "-1" };
+                foreach (var (k, v) in more) r[k] = v;
+                return r;
+            }
+            Dictionary<string, string> Pm(string name, params (string, string)[] more)
+            {
+                // As ETABS's own table save reads K-FC-PMM-B back.
+                var r = new Dictionary<string, string> { ["Name"] = name, ["CapFactor"] = "1.1", ["DropLoad"] = "No", ["IO"] = "1", ["LS"] = "1", ["CP"] = "1", ["IntSurfType"] = "ASCE 41-13", ["AxLoadDisp"] = "EPP" };
+                foreach (var (k, v) in more) r[k] = v;
+                return r;
+            }
+            model.DefinitionTables = new(StringComparer.OrdinalIgnoreCase)
+            {
+                [M3] = [Fc("FC-M3"), Fc("FC-M3-B", ("RatioPos", "1.1")), Fc("FC-M3-DROP", ("DropLoad", "Yes")), Fc("FC-M3-FORCE", ("MaxType", "Force"))],
+                [Pmm] = [Pm("FC-PMM"), Pm("FC-PMM-USER", ("IntSurfType", "User Defined"))],
+            };
+            foreach (var name in new[] { "FC-M3", "FC-M3-B", "FC-PMM" })
+            {
+                var h = EdbSave.ForceControlledFromRows(model, name, out var why);
+                Check(h is not null, name + ": " + why);
+                new EdbEdits(m).AddForceControlledHinge(h!.Value.Table, name, h.Value.Value);
+            }
+            var back = Open(m.Write());
+            Value H(string n) => Hinges(back)!.Single(x => x.Field("Name")!.Text == n);
+            List<Value> Hyst(string n) => H(n).Field("Nonlinear")!.Items![^1].Items![0].Items!;
+            Check(H("FC-M3").Items![2].Number == 6 && H("FC-PMM").Items![2].Number == 10, "M3 and P-M2-M3 (6 and 10)");
+            Check(Hyst("FC-M3")[7].Double == 1 && Hyst("FC-M3-B")[7].Double == 1.1 && Hyst("FC-M3-B")[8].Double == 1.1 && Hyst("FC-M3-B")[10].Double == -1, "RatioPos in fields 7 and 8");
+            Check(Hyst("FC-PMM")[7].Double == 1.1 && Hyst("FC-PMM")[8].Double == 1, "CapFactor in field 7");
+            Check(H("FC-M3").Field("Guid")!.Text != H("FC-M3-B").Field("Guid")!.Text, "a GUID of its own");
+            Check(EdbSave.ForceControlledFromRows(model, "FC-M3-DROP", out var drop) is null && drop!.Contains("DropLoad"), "DropLoad Yes refused: " + drop);
+            Check(EdbSave.ForceControlledFromRows(model, "FC-M3-FORCE", out var force) is null && force!.Contains("MaxType"), "MaxType Force refused: " + force);
+            Check(EdbSave.ForceControlledFromRows(model, "FC-PMM-USER", out var user) is null && user!.Contains("IntSurfType"), "a user surface refused: " + user);
+        });
+
         yield return ("EDB hinges: the first hinge of a model needs another file's hinge to copy, and other shapes are refused", () =>
         {
             var m = Open(EdbEditsTests.Model());
