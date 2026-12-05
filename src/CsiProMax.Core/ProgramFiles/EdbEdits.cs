@@ -83,12 +83,18 @@ public sealed partial class EdbEdits
                 ?? throw NoTemplate("a restrained joint at the base level")
             : joints.LastOrDefault(j => Is(j, "Joint", 8) && j.Items![JStory].Number == story && j.Items[JRestraint].Class is null && j.Items[JForces].Items is null)
                 ?? throw NoTemplate($"a joint with no restraint or load at z = {N(z)}");
-        var point = AppendPoint(points, x, y, NextNumber(points, 1));
+        var point = AppendPoint(points, x, y, FirstFreeNumber(points, 1));
+        points[point - 1].Field("Selected")!.Number = 1; // ETABS leaves the new plan point selected (R01)
 
         var joint = Fresh(template);
         var f = joint.Items!;
         SetText(f[JName], name);
         f[JNumber].Number = point;
+        // A joint with nothing connected holds 0 in fields 29, 30, 32 and 47, whatever the joint copied held (Ahmed's run
+        // copy R01, 2026-12-05: the base joint copied held 1, 5.67, 4501 and -1).
+        foreach (var k in new[] { 29, 30, 32, 47 })
+            if (f[k].Kind == Kind.Double) SetDouble(f[k], 0);
+            else if (f[k].Kind is Kind.Byte or Kind.Int16 or Kind.Int32 or Kind.Int64) f[k].Number = 0;
         foreach (var (i, v) in new[] { (JX, x), (JY, y), (JZ, z), (JX2, x), (JY2, y), (JZ2, z) }) SetDouble(f[i], v);
         f[JConnected].Number = 0;
         f[JUserJoint].Number = 1;
@@ -230,14 +236,20 @@ public sealed partial class EdbEdits
         name ??= FirstFreeNumber(frames, FName);
         Unique(frames, FName, name, "frame");
 
-        bool Alone(Value j, int story) => Is(j, "Joint", 8) && j.Items![JStory].Number == story && j.Items[JRestraint].Class is null && j.Items[JForces].Items is null
+        // At the base the joint copied is a restrained one (Ahmed's run copy R02, 2026-12-05: ETABS gives the new base
+        // joint the pinned restraint UX UY UZ, as for a joint added there alone).
+        var baseLevel = stories.Count;
+        bool Alone(Value j, int story) => Is(j, "Joint", 8) && j.Items![JStory].Number == story && j.Items[JForces].Items is null
+            && (story == baseLevel ? j.Items[JRestraint].Class == "JointRestraint" && j.Items[JRestraint].Format == 1 && j.Items[JRestraint].Items![2].Items?.Count == 6 : j.Items[JRestraint].Class is null)
             && j.Items[JConnected].Number == 1 && Connections(j).Types.Items is [{ Number: FrameObject }];
         var jointTemplates = new[] { bottom, top }.Select(story => joints.LastOrDefault(j => Alone(j, story))
             ?? throw NoTemplate($"a joint of a column alone on story level {story}")).ToList();
-        bool Plain(Value f) => Is(f, "Frame", 17) && f.Items![FKind].Number == ColumnKind && f.Items[FModifier].Class is null && f.Items[FOffset].Class is null
-            && f.Items[FRebarRatio].Class is null && f.Items[FPointLoads].Items is null && f.Items[FLoads].Items is null && f.Items[FLoads2].Items is null
+        bool Plain(Value f, bool strict) => Is(f, "Frame", 17) && f.Items![FKind].Number == ColumnKind && f.Items[FModifier].Class is null && (!strict || f.Items[FOffset].Class is null)
+            && (!strict || f.Items[FRebarRatio].Class is null) && (!strict || f.Items[FPointLoads].Items is null && f.Items[FLoads].Items is null && f.Items[FLoads2].Items is null)
             && f.Items[FJoints].Items?.Count == 2 && f.Items[FCurve].Class == "CurveData" && f.Items[FAutoMesh].Class == "S_FrameAutoMesh";
-        var template = frames.LastOrDefault(Plain) ?? throw NoTemplate("a column with nothing assigned");
+        // A real model's columns all carry an insertion offset, a creep ratio record or loads (Ahmed's run copy, 2026-12-05:
+        // every column has a temperature load); a new column has none of them (R02), so one is copied without them.
+        var template = frames.LastOrDefault(f => Plain(f, true)) ?? frames.LastOrDefault(f => Plain(f, false)) ?? throw NoTemplate("a column with nothing assigned");
         var columnBays = List(BaysSection, ColumnBayList, "column bays");
         var bayTemplate = columnBays.LastOrDefault(b => Is(b, "LineBay", 1) && b.Items![4].Number == b.Items[5].Number && b.Items[6].Number == 1)
             ?? throw NoTemplate("a column bay");
@@ -260,18 +272,38 @@ public sealed partial class EdbEdits
             SetText(f[JName], FirstFreeNumber(joints, JName));
             f[JNumber].Number = point;
             foreach (var (i, v) in new[] { (JX, x), (JY, y), (JZ, z), (JX2, x), (JY2, y), (JZ2, z) }) SetDouble(f[i], v);
+            // ETABS keeps the level's own elevation as Z, and 0 in fields 15, 29, 30, 32, 47 and 48 of a new column's
+            // joints, whatever the joint copied held (Ahmed's run copy R02, 2026-12-05).
+            SetDouble(f[JZ], stories[story - 1].Field("Elevation")!.Double);
+            foreach (var k in new[] { JUserJoint, 29, 30, 32, 47, 48 })
+                if (f[k].Kind == Kind.Double) SetDouble(f[k], 0);
+                else if (f[k].Kind is Kind.Byte or Kind.Int16 or Kind.Int32 or Kind.Int64) f[k].Number = 0;
             Connections(joint).Numbers.Items![0].Number = frameNumber;
+            if (story == baseLevel)
+            {
+                var restraint = f[JRestraint].Items!;
+                for (var k = 0; k < 6; k++) restraint[2].Items![k].Number = k < 3 ? 1 : 0;
+                restraint[1].Number = 0;
+                restraint[3].Number = 33;
+            }
             joints.Add(joint);
             ends.Add(joints.Count);
         }
 
         var frame = Fresh(template);
         var g = frame.Items!;
+        foreach (var k in new[] { FOffset, FRebarRatio }) if (g[k].Class is not null) g[k] = new Value { Kind = g[k].Kind, Name = g[k].Name };
+        foreach (var k in new[] { FPointLoads, FLoads, FLoads2 }) g[k].Items = null;
         SetText(g[FName], name);
         g[FBay].Number = columnBays.Count;
         g[FStory].Number = top;
         SetInts(g[FJoints], ends[0], ends[1]);
-        StraightCurve(g[FCurve], x, y, zBottom, x, y, zTop);
+        StraightCurve(g[FCurve], x, y, stories[bottom - 1].Field("Elevation")!.Double, x, y, stories[top - 1].Field("Elevation")!.Double);
+        // A new column is not turned and holds 0 in fields 15 and 128, whatever the column copied held (R02).
+        SetDouble(g[FAngle], 0);
+        if (g[FAxes].Items is { Count: 9 } ax) { SetDouble(ax[1], 1); SetDouble(ax[2], 0); SetDouble(ax[4], 0); SetDouble(ax[5], 1); }
+        if (g[15].Kind == Kind.Double) SetDouble(g[15], 0);
+        if (g[128].Kind is Kind.Byte or Kind.Int16 or Kind.Int32 or Kind.Int64) g[128].Number = 0;
         var curve = g[FCurve].Items!;
         if (curve[8].Items is not { Count: 3 } atI || curve[9].Items is not { Count: 3 } atJ) throw NoTemplate("a column curve's end flags");
         SetDouble(atI[0], 1); SetDouble(atJ[1], 1);
@@ -284,8 +316,16 @@ public sealed partial class EdbEdits
         frame.Field("Number")!.Number = 0;
         var mesh = g[FAutoMesh].Items![11].Items?.ElementAtOrDefault(3)?.Items;
         if (mesh is not { Count: > 94 }) throw NoTemplate("a column's auto mesh record");
-        SetDouble(mesh[15], 1); SetDouble(mesh[16], 1); SetDouble(mesh[33], 31.75);
+        // 31.75 mm in the file's length unit: the auto mesh record's field 8 holds 76.2 mm (3 in) in every model seen, 76.2
+        // in a millimetre file and 0.0762 in Ahmed's run copy, in metres (R02, 2026-12-05).
+        var meshRecord = g[FAutoMesh].Items!;
+        // Millimetres per file length unit, a power of ten (1 or 1000), so 31.75 / 1000 gives ETABS's 0.03175 exactly.
+        var perUnit = meshRecord[8].Kind == Kind.Double && meshRecord[8].Double > 0 ? Math.Pow(10, Math.Round(Math.Log10(76.2 / meshRecord[8].Double))) : 1;
+        SetDouble(mesh[15], 1); SetDouble(mesh[16], 1); SetDouble(mesh[33], 31.75 / perUnit);
         mesh[74].Number = 1; mesh[94].Number = 256;
+        // The record's own section and field 9 (R02: the column's section, and 1 where the column copied held -3).
+        if (meshRecord[11].Items?.ElementAtOrDefault(3)?.Field("Section") is { } meshSection) meshSection.Number = sectionIndex;
+        if (mesh[9].Kind is Kind.Byte or Kind.Int16 or Kind.Int32 or Kind.Int64) mesh[9].Number = 1;
         frames.Add(frame);
         Changed();
         return name;
@@ -353,9 +393,11 @@ public sealed partial class EdbEdits
         var f = sibling.Items!;
         double t3 = f[12].Double, t2 = f[13].Double;
         if (f[17].Double != t2) throw NoTemplate($"a rectangular section whose width is written twice ({like})");
-        var k = depth / t3;
-        if (depth <= 0 || width <= 0 || Math.Abs(width / t2 - k) > 1e-12 * Math.Max(1, k))
-            throw Refused($"a section {N(depth)} x {N(width)}, not in the proportions of {like} ({N(t3)} x {N(t2)})");
+        if (depth <= 0 || width <= 0) throw Refused($"a section {N(depth)} x {N(width)}");
+        double k = depth / t3, kx = width / t2;
+        var proportional = Math.Abs(kx - k) <= 1e-12 * Math.Max(1, k);
+        if (!proportional && (depth > width && t3 < t2 || depth < width && t3 > t2))
+            throw Refused($"a section {N(depth)} x {N(width)} turned the other way from {like} ({N(t3)} x {N(t2)})");
 
         var section = Fresh(sibling);
         var s = section.Items!;
@@ -363,16 +405,41 @@ public sealed partial class EdbEdits
         SetDouble(s[12], depth);
         SetDouble(s[13], width);
         SetDouble(s[17], width);
-        // Area, torsion, inertia, shear areas, section moduli, plastic moduli, radii of gyration, principal inertia.
-        foreach (var (index, power) in new[] { (33, 2), (34, 2), (35, 4), (36, 4), (37, 4), (38, 4), (39, 2), (40, 2), (41, 3), (42, 3), (43, 3), (44, 3), (45, 3), (46, 3), (47, 1), (48, 1), (50, 4), (51, 4) })
-            SetDouble(s[index], s[index].Double * Math.Pow(k, power));
+        if (proportional)
+        {
+            // Area, torsion, inertia, shear areas, section moduli, plastic moduli, radii of gyration, principal inertia.
+            foreach (var (index, power) in new[] { (33, 2), (34, 2), (35, 4), (36, 4), (37, 4), (38, 4), (39, 2), (40, 2), (41, 3), (42, 3), (43, 3), (44, 3), (45, 3), (46, 3), (47, 1), (48, 1), (50, 4), (51, 4) })
+                SetDouble(s[index], s[index].Double * Math.Pow(k, power));
+        }
+        else
+        {
+            // Another shape of rectangle (R03 of the big test on Ahmed's run copy, 2026-12-05: 0.65 x 0.35 from
+            // B1000x1700-T). The closed forms for area, inertia, moduli and radii; the shear areas keep the sibling's
+            // share of the area (ETABS gives every rectangle 0.833333216667 of it); the torsion constant from
+            // RectangleTorsion, the mesh ETABS 23.2 uses (it reproduces all 30 rectangles of the run copy).
+            double area = depth * width, i33 = width * depth * depth * depth / 12, i22 = depth * width * width * width / 12;
+            double shear2 = f[39].Double / f[33].Double, shear3 = f[40].Double / f[33].Double;
+            var values = new (int, double)[]
+            {
+                (33, area), (34, area), (35, RectangleTorsion(depth, width)), (36, i33), (37, i22), (38, 0),
+                (39, shear2 * area), (40, shear3 * area), (41, width * depth * depth / 6), (42, width * depth * depth / 6),
+                (43, depth * width * width / 6), (44, depth * width * width / 6), (45, width * depth * depth / 4), (46, depth * width * width / 4),
+                (47, depth / Math.Sqrt(12)), (48, width / Math.Sqrt(12)), (50, Math.Max(i33, i22)), (51, Math.Min(i33, i22)),
+            };
+            foreach (var (index, value) in values) SetDouble(s[index], value);
+        }
         var polygons = section.Field("Polygons")?.Items ?? throw NoTemplate($"the outline of {like}");
         foreach (var polygon in polygons)
         {
             foreach (var point in polygon.Field("Points")?.Items ?? [])
-                foreach (var axis in new[] { "X", "Y" }) SetDouble(point.Field(axis)!, point.Field(axis)!.Double * k);
+            {
+                SetDouble(point.Field("X")!, point.Field("X")!.Double * kx);
+                SetDouble(point.Field("Y")!, point.Field("Y")!.Double * k);
+            }
+            // A curve's x values (field 4) and y values (field 5).
             foreach (var curve in polygon.Field("Curves")?.Items ?? [])
-                for (var c = 4; c <= 5; c++) foreach (var v in curve.Items![c].Items!) SetDouble(v, v.Double * k);
+                for (var c = 4; c <= 5; c++)
+                    foreach (var v in curve.Items![c].Items!) SetDouble(v, v.Double * (c == 4 ? kx : k));
         }
         var rebars = section.Field("Rebars")?.Items ?? [];
         if (rebars.Count > 0)
@@ -388,8 +455,72 @@ public sealed partial class EdbEdits
         }
         // The notional size for creep and shrinkage, twice the area over the perimeter.
         if (section.Field("TimeDependent") is { Items: { Count: > 1 } time } && time[1].Kind == Kind.Double)
-            SetDouble(time[1], time[1].Double * k);
+            SetDouble(time[1], proportional ? time[1].Double * k : depth * width / (depth + width));
         sections.Add(section);
+    }
+
+    /// <summary>The torsion constant of a solid rectangle as ETABS 23.2 works it out: the warping function on a mesh
+    /// of four-node squares, about 400 of them, ceil(sqrt(400 r)) along the long side and ceil(sqrt(400 / r)) along the
+    /// short one (r the long side over the short), two by two Gauss points. Found from the 30 rectangles of Ahmed's run
+    /// copy (2026-12-05); every one agrees to the last digit or two (C900x900 0.09243490272, 20 x 20).</summary>
+    public static double RectangleTorsion(double depth, double width)
+    {
+        double a = Math.Max(depth, width), b = Math.Min(depth, width), r = a / b;
+        int nb = (int)Math.Ceiling(Math.Sqrt(400 / r) - 1e-9), na = (int)Math.Ceiling(Math.Sqrt(400 * r) - 1e-9);
+        // Nodes numbered across the short side first, so the stiffness is banded with half width nb + 2.
+        int row = nb + 1, n = row * (na + 1), band = row + 2;
+        var k = new double[n, band];
+        var load = new double[n];
+        double polar = 0, hx = b / nb, hy = a / na, g = 1 / Math.Sqrt(3);
+        double[] gp = [-g, g];
+        for (var j = 0; j < na; j++)
+            for (var i = 0; i < nb; i++)
+            {
+                int[] ids = [j * row + i, j * row + i + 1, (j + 1) * row + i + 1, (j + 1) * row + i];
+                double x0 = -b / 2 + i * hx, y0 = -a / 2 + j * hy;
+                foreach (var xi in gp)
+                    foreach (var eta in gp)
+                    {
+                        double[] dx = [-(1 - eta) / 2 / hx, (1 - eta) / 2 / hx, (1 + eta) / 2 / hx, -(1 + eta) / 2 / hx];
+                        double[] dy = [-(1 - xi) / 2 / hy, -(1 + xi) / 2 / hy, (1 + xi) / 2 / hy, (1 - xi) / 2 / hy];
+                        double x = x0 + (1 + xi) / 2 * hx, y = y0 + (1 + eta) / 2 * hy, w = hx * hy / 4;
+                        polar += (x * x + y * y) * w;
+                        for (var p = 0; p < 4; p++)
+                        {
+                            load[ids[p]] += (dx[p] * y - dy[p] * x) * w;
+                            for (var q = 0; q < 4; q++)
+                                if (ids[q] >= ids[p]) k[ids[p], ids[q] - ids[p]] += (dx[p] * dx[q] + dy[p] * dy[q]) * w;
+                        }
+                    }
+            }
+        // The warping function is free to within a constant: hold the first node.
+        k[0, 0] += 1e10;
+        // Banded Cholesky, then forward and back substitution.
+        for (var i = 0; i < n; i++)
+        {
+            for (var m = Math.Max(0, i - band + 1); m < i; m++)
+            {
+                var lmi = k[m, i - m];
+                for (var c = i; c < Math.Min(n, m + band); c++) k[i, c - i] -= lmi * k[m, c - m];
+            }
+            var d = Math.Sqrt(k[i, 0]);
+            k[i, 0] = d;
+            for (var c = i + 1; c < Math.Min(n, i + band); c++) k[i, c - i] /= d;
+        }
+        var z = (double[])load.Clone();
+        for (var i = 0; i < n; i++)
+        {
+            for (var m = Math.Max(0, i - band + 1); m < i; m++) z[i] -= k[m, i - m] * z[m];
+            z[i] /= k[i, 0];
+        }
+        for (var i = n - 1; i >= 0; i--)
+        {
+            for (var c = i + 1; c < Math.Min(n, i + band); c++) z[i] -= k[i, c - i] * z[c];
+            z[i] /= k[i, 0];
+        }
+        var work = 0.0;
+        for (var i = 0; i < n; i++) work += z[i] * load[i];
+        return polar - work;
     }
 
     static double Spread(double c, double cover, double size, double newSize)
@@ -866,7 +997,22 @@ public sealed partial class EdbEdits
     {
         var record = Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", 17);
         var f = record.Items!;
-        if (f[FKind].Number != BeamKind) throw Refused($"turning frame {frame}, which is not a beam");
+        if (f[FKind].Number != BeamKind)
+        {
+            // A vertical column, at any angle before (Ahmed's run copy R04, 2026-12-05: column 681 from 167.197 to 30
+            // degrees): axis 1 stays up, axis 2 is (cos, sin, 0) and axis 3 (-sin, cos, 0) in plan, nothing else changes.
+            var cv = f[FCurve];
+            if (cv.Items![4].Items![0].Double != cv.Items[4].Items![1].Double || cv.Items[5].Items![0].Double != cv.Items[5].Items![1].Double)
+                throw Refused($"turning frame {frame}, which is neither a beam nor a vertical column");
+            var axes = f[FAxes].Items!;
+            if (axes.Count != 9 || axes[6].Double != 1 || axes[0].Double != 0 || axes[3].Double != 0) throw Refused($"turning column {frame}, whose axis 1 is not straight up");
+            var t = Math.PI * degrees / 180;
+            SetDouble(axes[1], Math.Cos(t)); SetDouble(axes[2], -Math.Sin(t));
+            SetDouble(axes[4], Math.Sin(t)); SetDouble(axes[5], Math.Cos(t));
+            SetDouble(f[FAngle], degrees);
+            Changed();
+            return;
+        }
         if (f[FAngle].Double != 0) throw Refused($"frame {frame}, turned already; the series turned a beam at 0");
         var curve = f[FCurve];
         double x1 = curve.Items![4].Items![0].Double, x2 = curve.Items[4].Items![1].Double, y1 = curve.Items[5].Items![0].Double, y2 = curve.Items[5].Items![1].Double;
@@ -1107,7 +1253,16 @@ public sealed partial class EdbEdits
         var record = Find(List(ObjectsSection, ShellList, "areas"), SName, area, "area", "Shell", 30);
         if (record.Items![SKind].Number == FloorKind) throw Refused($"area {area}, a floor; the series gave the ratio to a wall");
         var field = record.Field("RebarRatio")!;
-        if (field.Class is not null) throw Refused($"area {area}, which has a creep rebar ratio already");
+        if (field.Class is not null)
+        {
+            // A wall that has a ratio record already (From Design) turns to User Ratio in it: field 6 to 1 and the
+            // first ratio set, the rest kept (R09 of the big test on Ahmed's run copy, 2026-12-05, ETABS 23.2 wall 240).
+            if (!Is(field, "ShellRebarRatio", 2) || field.Items![31].Items is not { Count: > 0 } ratios) throw Refused($"area {area}, whose creep rebar ratio record is not of the proven format");
+            field.Items[6].Number = 1;
+            SetDouble(ratios[0], ratio);
+            Changed();
+            return;
+        }
         var run = Model.Section(1).All("RunArray").SingleOrDefault(r => r.Format == 11)?.Field("CrackingMinTension") ?? throw NoTemplate("the run options' least tension ratio for cracking");
         var data = Blank("ShellRebarRatio", 2);
         var f = data.Items!;
@@ -1482,7 +1637,7 @@ public sealed partial class EdbEdits
         var loadCases = List(LoadsSection, LoadCaseList, "load cases");
         var items = Model.Section(LoadsSection).Items!;
         if (items.Count <= ComboList || items[ComboList].Kind is not (Kind.List or Kind.ListNoFlag)) throw NoTemplate("the list of combinations");
-        if (items[ComboList].Items?.Count > 0) throw Refused("a combination in a model that has some already; the series added the first");
+        if (items[ComboList].Items?.Any(c => c.Items?[0].Text == name) == true) throw new InvalidDataException($"The model has a combination {name} already.");
         if (cases.Count == 0) throw Refused("a combination of nothing");
         var combo = Blank("Combo", 10);
         var f = combo.Items!;
@@ -1499,7 +1654,8 @@ public sealed partial class EdbEdits
             return load;
         }).ToList();
         foreach (var (i, v) in new[] { (36, 1), (37, 3), (42, 1), (47, 1), (49, 1), (50, 4), (51, 1), (52, -1) }) f[i].Number = v;
-        items[ComboList].Items = [combo];
+        // After the last one in a model with combinations (Ahmed's run copy R05, 2026-12-05: BT-COMB after 497).
+        if (items[ComboList].Items is { Count: > 0 } existing) existing.Add(combo); else items[ComboList].Items = [combo];
         Changed();
     }
 
@@ -2248,12 +2404,13 @@ public sealed partial class EdbEdits
 
     const int SFloorMesh = 40;
 
-    /// <summary>Gives an area a pier label (127 of series 3: wall 2 to P1), the label's place in the pier list.</summary>
+    /// <summary>Gives an area a pier label (127 of series 3: wall 2 to P1), the label's place in the pier list. A wall
+    /// that has a label already gets the new one in the same field (R08 of the big test on Ahmed's run copy,
+    /// 2026-12-05: ETABS 23.2 moved wall 240 from C4 to BT-P by changing only this number, 5 to 27).</summary>
     public void SetAreaPier(string area, string pier)
     {
         var record = Find(List(ObjectsSection, ShellList, "areas"), SName, area, "area", "Shell", 30);
         var field = record.Field("Pier")!;
-        if (field.Number != 0) throw Refused($"area {area}, which has a pier label already");
         field.Number = PierIndex(pier);
         Changed();
     }
@@ -2497,8 +2654,11 @@ public sealed partial class EdbEdits
     {
         var towers = Model.Section(1).All("Tower").ToList();
         if (towers.Count != 1) throw Refused($"a model with {towers.Count} towers; the series had one");
-        return towers[0].Items!.FirstOrDefault(v => v.Items is { Count: > 0 } list && list.All(s => s.Class == "Story"))?.Items
+        var all = towers[0].Items!.FirstOrDefault(v => v.Items is { Count: > 0 } list && list.All(s => s.Class == "Story"))?.Items
             ?? throw NoTemplate("the tower's stories");
+        // A model made in an older version can end its list with an empty story named ~NothingString~ below the base
+        // (Ahmed's run copy, 2026-12-05); ETABS leaves it as it is, so it is not one of the model's stories.
+        return all.Count > 1 && all[^1].Field("Name")?.Text == "~NothingString~" ? all.GetRange(0, all.Count - 1) : all;
     }
 
     static int StoryAt(List<Value> stories, double z)
@@ -2516,6 +2676,8 @@ public sealed partial class EdbEdits
         var template = points.LastOrDefault(p => Is(p, "PointName", 1) && p.Field("DZ")!.Double == 0) ?? throw NoTemplate("a plan point");
         var point = Fresh(template);
         SetText(point.Field("Name")!, name);
+        // Field 11 is 0 on a new plan point (R01 of Ahmed's run copy, where the point copied held 1).
+        if (point.Items![11].Kind is Kind.Byte or Kind.Int16 or Kind.Int32 or Kind.Int64) point.Items[11].Number = 0;
         SetDouble(point.Field("X")!, x);
         SetDouble(point.Field("Y")!, y);
         points.Add(point);
@@ -2627,17 +2789,21 @@ public sealed partial class EdbEdits
         return (max + 1).ToString(CultureInfo.InvariantCulture);
     }
 
-    /// <summary>The next bay label: the prefix and one past its highest number (B13 after B12, F2 after F1).</summary>
+    /// <summary>The next bay label for a prefix (B13 after B12, F2 after F1).</summary>
     static string NextLabel(List<Value> bays, string prefix)
     {
-        long max = 0;
+        // The lowest number free after the prefix, as ETABS names a new bay (Ahmed's run copy R02, 2026-12-05: column bay
+        // C114, the first gap below C375). With no gap it is one past the highest (B13 after B12, series 2).
+        var used = new HashSet<long>();
         foreach (var b in bays)
         {
             var label = b.Items![1].Text;
             if (label.StartsWith(prefix, StringComparison.Ordinal) && long.TryParse(label.AsSpan(prefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out var n))
-                max = Math.Max(max, n);
+                used.Add(n);
         }
-        return prefix + (max + 1).ToString(CultureInfo.InvariantCulture);
+        long next = 1;
+        while (used.Contains(next)) next++;
+        return prefix + next.ToString(CultureInfo.InvariantCulture);
     }
 
     static bool Is(Value v, string cls, int format) => v.Class == cls && v.Format == format && v.Items is not null;

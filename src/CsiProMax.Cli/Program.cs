@@ -168,7 +168,8 @@ try
             for (var a = 3; a < args.Length; a++)
             {
                 if (args[a] == "--shapes") { a++; continue; }
-                var w = args[a].Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                // Names with spaces, as real models have them ("Fcp =40", "TOP ROOF"), go in double quotes (big modelling test, 2026-12-05).
+                var w = EditWords(args[a]);
                 double D(int k) => Number(w.Length > k ? w[k] : throw new UserError($"'{args[a]}' needs more values."), w[0]);
                 string S(int k) => w.Length > k ? w[k] : throw new UserError($"'{args[a]}' needs more values.");
                 var said = w[0] switch
@@ -383,6 +384,25 @@ int SdbFileModel(CsiProMax.ProgramFiles.ProgramFile file, string output)
 
 static double Number(string text, string name) =>
     double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) ? value : throw new UserError($"{name}: '{text}' is not a number.");
+
+/// <summary>The words of one file-edit step: split at spaces, except inside double quotes, which are taken off
+/// ("add-concrete C35 \"Fcp =40\" 35000" gives four words, and \"DL 1\":1.4 gives DL 1:1.4).</summary>
+static string[] EditWords(string text)
+{
+    var words = new List<string>();
+    var word = new System.Text.StringBuilder();
+    var quoted = false;
+    var any = false;
+    foreach (var c in text)
+    {
+        if (c == '"') { quoted = !quoted; any = true; }
+        else if (c == ' ' && !quoted) { if (word.Length > 0 || any) words.Add(word.ToString()); word.Clear(); any = false; }
+        else word.Append(c);
+    }
+    if (quoted) throw new UserError($"'{text}' has a quote that is not closed.");
+    if (word.Length > 0 || any) words.Add(word.ToString());
+    return words.ToArray();
+}
 
 static double[] Numbers(string text) => text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(t => Number(t, "bay size")).ToArray();
 

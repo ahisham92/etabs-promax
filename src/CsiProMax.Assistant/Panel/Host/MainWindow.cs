@@ -348,7 +348,11 @@ internal sealed class MainWindow : Window
         // Modelling only, one click per program (Ahmed 2026-12-04: a colleague with SAFE clicks Help, then "Run modelling
         // field test for SAFE", with no typing in the chat). The program this window is in is always offered.
         var here = CsiProMax.App.Etabs?.Link.Program ?? CsiProMax.Assistant.Etabs.CsiProgram.Etabs;
-        foreach (var program in ModellingTestPrograms(here, CsiProMax.Assistant.FieldTest.Installed(here)))
+        // One click for every program installed (Ahmed 2026-12-05: a colleague with ETABS, SAP2000 and SAFE runs it once and
+        // sends one zip), then one item per program.
+        var modellingPrograms = ModellingTestPrograms(here, CsiProMax.Assistant.FieldTest.Installed(here));
+        if (modellingPrograms.Count > 1) Add(help, ModellingAllTitle, () => RunFieldTest(full: true, modelling: true));
+        foreach (var program in modellingPrograms)
             Add(help, ModellingTestTitle(program), () => RunFieldTest(full: true, only: program, modelling: true));
         Add(help, "Field test, _quick: this PC and the open model", () => RunFieldTest(full: false));
         return menu;
@@ -437,6 +441,9 @@ internal sealed class MainWindow : Window
     /// <summary>The Help menu's item that starts the modelling-only field test of one program.</summary>
     internal static string ModellingTestTitle(CsiProMax.Assistant.Etabs.CsiProgram program) => $"Run _modelling field test for {program.Name}…";
 
+    /// <summary>The Help menu's item that starts the modelling-only field test of every program installed, one after another, into one report and zip.</summary>
+    internal const string ModellingAllTitle = "Run modelling field test for _all programs…";
+
     /// <summary>The programs the Help menu offers a modelling field test for: the one this window is in first, then the others installed.</summary>
     internal static List<CsiProMax.Assistant.Etabs.CsiProgram> ModellingTestPrograms(CsiProMax.Assistant.Etabs.CsiProgram here, IEnumerable<CsiProMax.Assistant.Etabs.CsiProgram> installed) =>
         new[] { here }.Concat(installed).GroupBy(p => p.Key).Select(g => g.First()).ToList();
@@ -458,8 +465,10 @@ internal sealed class MainWindow : Window
                 : $"Then it opens a second window of {string.Join(", ", programs.Select(p => p.Name))} on that test model, runs every tool and check there " +
                   "(the analysis and design too), and closes each window again without saving. Each window takes a licence as usual.";
             if (TaskDialog.Show("CSI ProMax",
-                    (modelling && only is { } m ? $"This field test checks {m.Name}'s modelling only: the test model built by CSI ProMax goes into {m.Name}, is changed, saved and read back, and {m.Name}'s own files and tables are saved for CSI ProMax's file reader. "
-                        + "Model files you put in Documents\\CSI ProMax\\Field samples are opened as copies and exported too. The report and a zip to send back are saved at the end.\n\n" : "") +
+                    (modelling ? (only is { } m
+                            ? $"This field test checks {m.Name}'s modelling only: the test model built by CSI ProMax goes into {m.Name}, is changed, saved and read back, and {m.Name}'s own files and tables are saved for CSI ProMax's file reader. "
+                            : $"This field test checks the modelling only of every program on this PC ({string.Join(", ", programs.Select(p => p.Name))}), one after another: the test model built by CSI ProMax goes into each, is changed, saved and read back, and each program's own files and tables are saved for CSI ProMax's file reader. ")
+                        + "Model files you put in Documents\\CSI ProMax\\Field samples are opened as copies and exported too. The report and one zip to send back are saved at the end.\n\n" : "") +
                     (retest ? "This field test runs only what is new, changed or failed: a program's part, or CSI ProMax's own features, is left out when all of it passed on this PC and its code is unchanged since. The report names what was left out. Otherwise it is the full test.\n\n" : "") +
                     (only is { } alone ? $"This field test checks {alone.Name} alone: this PC and the install, your open model (reading only), builds the test model with the Modeler, then opens {alone.Name} on it. The other programs are left out. "
                         : "The full field test checks everything CSI ProMax does. It checks this PC and the install, reads your open model, and builds a test model of its own with every Modeler tool. ") +
