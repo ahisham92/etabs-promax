@@ -166,3 +166,74 @@ public sealed partial class EdbEdits
         Changed();
     }
 }
+
+public sealed partial class EdbEdits
+{
+    /// <summary>Adds a story above the top story with no objects on it, as ETABS 23.2 saved S01 of Ahmed's run copy
+    /// (Edit Stories > Add Story above ROOF-TOC, 3 m, replicate none, 2026-12-05). Stories are numbered from the top, so
+    /// every place that keeps a story by its number moves down one: each joint, frame and area, each wall's design
+    /// overwrite, the auto seismic and wind loads' top and bottom stories, a grid system's own story range, a staged
+    /// construction step on a story, and the tower's counts. The new story is a copy of the top one with its own name,
+    /// height, elevation and GUID, not similar to any story and not a master, its diaphragm lists empty; its level guide
+    /// is the top story's, at its own elevation. What was on the old top story stops being on the top (the first of a
+    /// joint's field 20 flags, a frame's 127 and an area's 64 go to 0).</summary>
+    public void AddStoryOnTop(string name, double height)
+    {
+        if (height <= 0) throw Refused($"a story height of {N(height)}");
+        var stories = Stories();
+        if (!stories.All(s => Is(s, "Story", 3))) throw Refused("stories not of format 3, the one S01 had");
+        if (stories.Any(s => s.Field("Name")?.Text == name)) throw Refused($"a second story named {name}");
+        var tower = Model.Section(1).All("Tower").Single();
+        var t = tower.Items!;
+        var top = stories[0];
+        var topName = top.Field("Name")!.Text;
+        var guides = t[8].Items ?? throw NoTemplate("the tower's level guides");
+        var topGuide = guides.FirstOrDefault(g => g.Class == "Guide" && g.Field("Name")?.Text == topName) ?? throw NoTemplate($"the level guide of {topName}");
+        if (!IsGuide(topGuide) || guides[^1].Class is not null) throw Refused("a tower whose level guides are not as S01 had them");
+
+        // Every check first, then the changes: a refusal leaves the model as it was.
+        var joints = List(ObjectsSection, JointList, "joints");
+        var frames = List(ObjectsSection, FrameList, "frames");
+        var shells = List(ObjectsSection, ShellList, "areas");
+        foreach (var j in joints) if (!Is(j, "Joint", 8)) throw Refused($"joint {j.Items![JName].Text} of format {j.Format}");
+        foreach (var f in frames) if (!Is(f, "Frame", 17)) throw Refused($"frame {f.Items![FName].Text} of format {f.Format}");
+        foreach (var s in shells) if (!Is(s, "Shell", 30)) throw Refused($"area {s.Items![SName].Text} of format {s.Format}");
+
+        var story = Fresh(top);
+        SetText(story.Field("Name")!, name);
+        SetDouble(story.Field("Height")!, height);
+        SetDouble(story.Field("Elevation")!, top.Field("Elevation")!.Double + height);
+        story.Items![2].Number = 0;
+        story.Items[7].Number = 0;
+        foreach (var d in story.Items[21].Items ?? [])
+            if (Is(d, "StoryDiaphragm", 1) && d.Items![2].Items is { Count: > 0 } list)
+            {
+                d.Items[0].Number = 0;
+                d.Items[1].Number = 1;
+                list.RemoveRange(1, list.Count - 1);
+                list[0].Number = 0;
+            }
+        foreach (var s in stories) if (s.Items![2].Number > 0) s.Items[2].Number++;
+        var storyList = t[10].Items ?? throw NoTemplate("the tower's stories");
+        storyList.Insert(0, story);
+        // The empty story an older version left below the base goes when a story is added (S01: 10 records, not 11).
+        if (storyList.Count > 1 && storyList[^1].Field("Name")?.Text == "~NothingString~") storyList.RemoveAt(storyList.Count - 1);
+
+        var guide = topGuide.Clone();
+        SetText(guide.Field("Name")!, name);
+        BitConverter.GetBytes(story.Field("Elevation")!.Double).CopyTo(guide.Items![2].Bytes, GuideOrdinate);
+        guides.Insert(guides.Count - 1, guide);
+        t[6].Number++;
+        t[7].Number = guides.Count;
+        t[9].Number++;
+
+        foreach (var j in joints) { j.Items![JStory].Number++; if (j.Items[20].Items is { Count: > 0 } flags) flags[0].Number = 0; }
+        foreach (var f in frames) { f.Items![FStory].Number++; if (f.Items[127].Items is { Count: > 0 } flags) flags[0].Number = 0; }
+        foreach (var s in shells) { s.Items![SStory].Number++; if (s.Items[64].Items is { Count: > 0 } flags) flags[0].Number = 0; }
+        foreach (var w in Model.Section(DesignSection).All("WallOverwrite")) if (w.Field("StoryNumber") is { Number: > 0 } n) n.Number++;
+        foreach (var a in Model.Section(LoadsSection).All("AutoSeismicLoad")) { if (a.Format != 10) throw Refused($"an auto seismic load of format {a.Format}"); a.Items![20].Number++; a.Items[22].Number++; }
+        foreach (var a in Model.Section(LoadsSection).All("AutoWindLoad")) { if (a.Format != 11) throw Refused($"an auto wind load of format {a.Format}"); a.Items![11].Number++; a.Items[13].Number++; }
+        foreach (var s in Model.Section(LoadsSection).All("SelectedStory").Concat(Model.Section(DesignSection).All("SelectedStory"))) if (s.Items![0].Number > 0) s.Items[0].Number++;
+        Changed();
+    }
+}

@@ -144,7 +144,7 @@ public static class EdbSave
             DropLoneJoints(target, dropped);
             differ = Differences(back, target).Where(d => !(d.StartsWith(fileOnly, StringComparison.Ordinal) && (added.Any(a => Own(d[fileOnly.Length..], a)) || Default(d[fileOnly.Length..])))).ToList();
         }
-        if (differ.Count > 0) return new Result(false, edits, differ.Select(d => "read back: " + d).Take(12).ToList());
+        if (differ.Count > 0) return new Result(false, edits, differ.Select(d => "read back: " + d).OrderBy(d => d.Contains("Engine") ? 0 : 1).Take(12).ToList());
         var temp = output + ".writing";
         File.WriteAllBytes(temp, bytes);
         File.Move(temp, output, overwrite: true);
@@ -334,7 +334,15 @@ public static class EdbSave
         foreach (var st in now.Stories)
             if (was.Stories.FirstOrDefault(w => w.Name == st.Name) is { } ws && ws.Height != st.Height && st.Height > 0)
                 Do($"story {st.Name} height {N(st.Height)}", e => e.SetStoryHeight(st.Name, st.Height));
-        if (now.Stories.Count != was.Stories.Count || now.Stories.Any(st => was.Stories.All(w => w.Name != st.Name))) No("adding, removing or reordering stories");
+        // New stories above the top (add_stories), lowest first, as ETABS saved S01; the file's stories keep their order.
+        var onTop = now.Stories.Count > was.Stories.Count && was.Stories.Select(x => x.Name).SequenceEqual(now.Stories.Take(was.Stories.Count).Select(x => x.Name));
+        if (onTop)
+            foreach (var st in now.Stories.Skip(was.Stories.Count))
+            {
+                var (name, height) = (st.Name, st.Height);
+                Do($"add story {name} on top, height {N(height)}", e => e.AddStoryOnTop(name, height));
+            }
+        else if (now.Stories.Count != was.Stories.Count || now.Stories.Any(st => was.Stories.All(w => w.Name != st.Name))) No("adding, removing or reordering stories");
 
         // Grid lines (Ahmed 2026-12-05, add_grids and define_grids in the every-button test): new, moved, re-bubbled
         // and deleted lines of the systems the file has, each by its system, direction and label.

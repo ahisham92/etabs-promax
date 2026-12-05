@@ -121,6 +121,15 @@ static class EdbSaveObjects2Tests
             Check(left.Count == 0, "rename: " + string.Join(" | ", left.Take(8)));
         });
 
+        yield return ("edb save objects2: a story added on top, as ETABS saved it (S01)", () =>
+        {
+            // S01: Edit Stories > Add Story above ROOF-TOC, CPM-S1, 3 m, replicate none, not master, similar to none.
+            var back = Written("story-top", m => m.AddStory("CPM-S1", 3));
+            var etabs = EdbSave.Open(Path.Combine(saves, "S01-story-top.EDB"));
+            var left = EdbSave.Differences(back, etabs).Where(d => !d.Contains("File saved as")).ToList();
+            Check(left.Count == 0, "story on top: " + string.Join(" | ", left.Take(8)));
+        });
+
         yield return ("edb save objects2: grid lines added, moved, re-bubbled and deleted in a system with none (add_grids, define_grids)", () =>
         {
             // The every-button test's add_grids on the run copy: G1 holds no X or Y line, only its own guide.
