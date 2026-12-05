@@ -76,6 +76,7 @@ public static partial class EdbSave
         // A function of a code or a generated time history goes to the file as ETABS's own (batch I): its lines first.
         CodeFunctions(target);
         CutWords(target);
+        LayerLines(target);
         // A notional pattern's row (Auto Notional Loads) goes on the pattern's line, as ETABS's .e2k says it (J02).
         NotionalWords(target);
         refused.AddRange(TableRowRefusals(before, target));
@@ -611,9 +612,11 @@ public static partial class EdbSave
         foreach (var f in Enumerable.Reverse(was.FrameSections).Where(f => now.FrameSections.All(w => w.Name != f.Name))) Delete(4, $"delete frame section {f.Name}", e => e.DeleteFrameSection(f.Name));
 
         // Slab and wall properties: a new one of a kind the file has, with its own thickness.
-        foreach (var sp in now.ShellSections.Where(x => was.ShellSections.All(w => w.Name != x.Name)))
+        foreach (var sp in now.ShellSections.Where(x => was.ShellSections.All(w => w.Name != x.Name) && !IsWallAutoSelect(x)))
         {
             var kind = sp.Get("PROPTYPE");
+            // A layered slab or wall: from the file's default slab or wall, given its layers (defs-L L10-L12).
+            if (Layered(sp)) { LayeredPlan(now, sp, AreaModifiers(sp.Lines), Do, No); continue; }
             // From one of the same kind, material, modelling type and slab type, so the copy's other values are the Engine's.
             var kin = was.ShellSections.Where(w => w.Get("PROPTYPE") == kind && w.Material == sp.Material && w.Get("MODELINGTYPE") == sp.Get("MODELINGTYPE") && w.Get("SLABTYPE") == sp.Get("SLABTYPE")).ToList();
             var like = Like(kin, sp, ["SLABTHICKNESS", "WALLTHICKNESS"]) ?? kin.LastOrDefault();
@@ -658,6 +661,17 @@ public static partial class EdbSave
             var spMaterial = sp.Material;
             if (kind == "Slab") Do($"add slab property {sp.Name} {N(t)}", e => { e.AddSlabProperty(sp.Name, like.Name, t); if (shellOther) e.SetSectionMaterial(sp.Name, spMaterial, frame: false); e.SetShellPropertyModifiers(sp.Name, shellMods); });
             else Do($"add wall property {sp.Name} {N(t)}", e => { e.AddWallProperty(sp.Name, like.Name, t); if (shellOther) e.SetSectionMaterial(sp.Name, spMaterial, frame: false); e.SetShellPropertyModifiers(sp.Name, shellMods); });
+        }
+        // Wall auto select lists, after the walls they name (L13 of samples/defs-L, 2026-12-05). A changed list is not
+        // written yet; the read-back comparison says so.
+        foreach (var sp in now.ShellSections.Where(x => was.ShellSections.All(w => w.Name != x.Name) && IsWallAutoSelect(x)))
+        {
+            var start = sp.Get("AUTOSELECTWALLSTARTPROP");
+            var walls = sp.Lines.Where(l => l.Count > 0 && l[0] == "AUTOSELECTWALLSECTION").SelectMany(l => l.Skip(1)).Select(E2kText.Unquote).ToList();
+            var other = sp.Lines.SelectMany(l => l.Where((w, i) => i % 2 == 0 && !E2kText.IsQuoted(w))).Where(w => w is not ("PROPTYPE" or "AUTOSELECTLIST" or "AUTOSELECTWALLSTARTPROP" or "AUTOSELECTWALLSECTION")).ToList();
+            if (start is null || walls.Count == 0 || !sp.IsWall || other.Count > 0) { No($"wall auto select list {sp.Name}{(other.Count > 0 ? " with " + string.Join(", ", other.Distinct()) : "")}"); continue; }
+            var (n, s0) = (sp.Name, start);
+            Do($"add wall auto select list {n} of {string.Join(", ", walls)}", e => e.AddWallAutoSelectList(n, s0, walls));
         }
         foreach (var x in Enumerable.Reverse(was.ShellSections).Where(x => now.ShellSections.All(w => w.Name != x.Name))) Delete(5, $"delete shell property {x.Name}", e => e.DeleteShellProperty(x.Name));
 
@@ -1700,6 +1714,9 @@ public static partial class EdbSave
     /// are what is written and read back (a user-defined function's points, a shell load set, a tendon section). Every
     /// other changed row is named, table by table, in place of one refusal for all (every-button test, 2026-12-05).
     /// </summary>
+    /// <summary>A wall auto select list in the text model: SHELLPROP ... AUTOSELECTLIST "Yes" (L13).</summary>
+    static bool IsWallAutoSelect(ShellSection s) => s.Get("AUTOSELECTLIST") == "Yes";
+
     public static List<string> TableRowRefusals(StructuralModel before, StructuralModel target)
     {
         var said = new List<string>();
@@ -1731,6 +1748,9 @@ public static partial class EdbSave
                     && (f.Words.GetValueOrDefault("SPECTYPE") ?? f.Words.GetValueOrDefault("HISTTYPE")) == coded.Words)).ToList();
             }
             shown = shown.Where(r => !CaseRow(table, r, before, target)).ToList();
+            // A wall auto select list sent Cyan is kept Gray8Dark (L13, 2026-12-05); another colour is not captured.
+            if (table.Equals("Wall Property Definitions - Auto Select List", StringComparison.OrdinalIgnoreCase))
+                shown = shown.Where(r => !(r.GetValueOrDefault("Color") == "Cyan" && said1.Any(t => Holds(t, new Dictionary<string, string>(r) { ["Color"] = "Gray8Dark" })))).ToList();
             if (table.Equals(StructureExtras.CutTable, StringComparison.OrdinalIgnoreCase)) shown = shown.Where(r => !CutRowSaid(target, r)).ToList();
             if (table.Equals(NotionalTable, StringComparison.OrdinalIgnoreCase)) shown = shown.Where(r => !NotionalRowSaid(target, r)).ToList();
             if (FiberHingeTables.ContainsKey(table)) { var fiberHinges = RowFiberHinges(before, target); shown = shown.Where(r => !fiberHinges.Contains(r.GetValueOrDefault("Name") ?? "")).ToList(); }
@@ -1753,6 +1773,12 @@ public static partial class EdbSave
             {
                 var interacting = RowInteractingHinges(before, target);
                 shown = shown.Where(r => !interacting.Contains(r.GetValueOrDefault("Name") ?? "")).ToList();
+            }
+            // A layered slab or wall whose rows its lines say in full (written from the lines, LayeredPlan).
+            if (LayeredTables.Any(t => t.Main.Equals(table, StringComparison.OrdinalIgnoreCase) || t.Layers.Equals(table, StringComparison.OrdinalIgnoreCase)))
+            {
+                var layered = RowLayered(target);
+                shown = shown.Where(r => !layered.Contains(r.GetValueOrDefault("Name") ?? "")).ToList();
             }
             // A nonlinear link written from its rows (AddNonlinearLink) is proven row by row on the written file.
             if (EtabsLinkTables.IsTypeTable(table))

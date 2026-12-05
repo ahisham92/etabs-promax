@@ -139,7 +139,7 @@ public static partial class EdbModel
     /// <summary>The colour a whole number stands for where ETABS 23.2's tables show a name for it: every name its colour
     /// tables of A36-Part4, P0155, tables-a, b8, b14 and b15 showed, at the number the file held there (2026-12-04). Any
     /// other number is shown as the number.</summary>
-    static readonly Dictionary<int, string> ColourNames = new()
+    internal static readonly Dictionary<int, string> ColourNames = new()
     {
         [0] = "Black", [255] = "Red", [33023] = "Orange", [65280] = "Green", [65535] = "Yellow", [8421376] = "DarkCyan",
         [8421504] = "Gray8Dark", [9474192] = "Gray7", [10526880] = "Gray6", [11579568] = "Gray5", [12632256] = "Gray4",

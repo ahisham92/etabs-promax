@@ -496,6 +496,19 @@ public static partial class EdbModel
                     var name = Q(s.Field("Name")!.Text);
                     var deck = s.Field("Deck")!;
                     var words = new List<string> { "SHELLPROP", name, "PROPTYPE", Q(kind switch { 1 => "Slab", 2 => "Deck", _ => "Wall" }) };
+                    // A wall auto select list: its start and its walls, by 1-based place, in the words ETABS 23.2's own .e2k
+                    // gives them (L13 of samples/defs-L, 2026-12-05: AUTOSELECTLIST "Yes" AUTOSELECTWALLSTARTPROP "Wall1", then
+                    // AUTOSELECTWALLSECTION "Wall1" "CPM-W250"). Eight walls a line, as the frame lists' AUTOSECTION; a longer
+                    // wall list is not captured yet.
+                    if (kind == 3 && s.Field("AutoSelect")?.Number == 1)
+                    {
+                        string ShellName(long place) => place > 0 && place <= all.Count ? Q(all[(int)place - 1].Field("Name")!.Text) : Q("");
+                        Line([.. words, "AUTOSELECTLIST", Q("Yes"), "AUTOSELECTWALLSTARTPROP", ShellName(s.Field("AutoSelectStart")!.Number)]);
+                        var members = s.Field("AutoSelectList")!.Items ?? [];
+                        for (var i = 0; i < members.Count; i += 8)
+                            Line(["SHELLPROP", name, "AUTOSELECTWALLSECTION", .. members.Skip(i).Take(8).Select(m => ShellName(m.Number))]);
+                        continue;
+                    }
                     var wallThickness = s.Format >= 10 ? D(s, 41) : D(s, 40);
                     if (kind == 2)
                     {
@@ -507,6 +520,18 @@ public static partial class EdbModel
                         else words.AddRange(["DECKMATERIAL", Q(Material(I(deck, 5))), "DECKSLABDEPTH", N(D(deck, 6)), "DECKRIBDEPTH", N(D(deck, 8)), "DECKRIBWIDTHTOP", N(D(deck, 9)),
                             "DECKRIBWIDTHBOTTOM", N(D(deck, 10)), "DECKRIBSPACING", N(D(deck, 11)), "DECKSHEARTHICKNESS", N(D(deck, 7)), "DECKUNITWEIGHT", N(D(deck, 18))]);
                         words.AddRange(["SHEARSTUDDIAM", N(deck.Field("StudDiameter")!.Double), "SHEARSTUDHEIGHT", N(deck.Field("StudHeight")!.Double), "SHEARSTUDFU", N(deck.Field("StudFu")!.Double)]);
+                    }
+                    else if (I(s, 6) == 6 && s.Field("Layers") is { } layerList)
+                    {
+                        // A layered slab or wall (defs-L L10-L12, ETABS 23.2): the property's line says only its material
+                        // and modelling type, then one line per layer; the layer keeps its material's place from 0.
+                        words.AddRange(["MATERIAL", Q(Material(I(s, 3))), "MODELINGTYPE", Q("Layered")]);
+                        Line([.. words]);
+                        foreach (var l in layerList.Items ?? [])
+                            Line(["SHELLPROP", name, .. EdbEdits.LayerWords(new EdbEdits.ShellLayer(l.Field("Name")!.Text, Material(l.Field("Material")!.Number + 1),
+                                l.Field("Distance")!.Double, l.Field("Thickness")!.Double, (int)l.Field("ModelType")!.Number, (int)l.Field("IntegrationPoints")!.Number,
+                                l.Field("MaterialAngle")!.Double, (int)l.Field("Behavior")!.Number, (int)l.Field("S11")!.Number, (int)l.Field("S22")!.Number, (int)l.Field("S12")!.Number))]);
+                        words.Clear();
                     }
                     else
                     {
@@ -524,7 +549,7 @@ public static partial class EdbModel
                         else words.AddRange(["WALLTHICKNESS", N(wallThickness)]);
                         if (s.Field("TimeDependent") is { Items: not null } td && td.Items[0].Number == 1) words.AddRange(["NOTIONALUSERVALUE", N(td.Items[1].Double)]);
                     }
-                    Line([.. words]);
+                    if (words.Count > 0) Line([.. words]);
                     var mods = s.Field("Modifiers")!.Items!;
                     var m = new List<string>();
                     for (var i = 0; i < ShellModifiers.Length && i < mods.Count; i++)
