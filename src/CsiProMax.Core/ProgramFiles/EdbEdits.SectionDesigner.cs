@@ -116,6 +116,213 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    // ---------------------------------------------------------------- design strips
+
+    const int StripList = 5, StripObject = 43, RebarMaterialType = 6;
+
+    /// <summary>Adds a design strip of one segment between two joints of one level, the same width on each side, the
+    /// width at the end may differ from the start (a taper), as ETABS 23.2 kept strips made through its 'Strip Object
+    /// Connectivity' table (121 of series 3; 501-507 of the strip series, 2026-12-05: widths 0.5, 1, 3 and 1 to 2 m,
+    /// along x and y, reversed, two strips): a strip after the last with the series' design values (design type Column,
+    /// RLLF 1, design Yes, ignore PT No, cover from the preferences, the model's only rebar material), its two supports
+    /// and one span, each end joint's connected objects (43, the strip's place), and the design stations and cuts the
+    /// program computes along it. ETABS 23.2 does not rebuild the stations on open or save (PC proof 2026-12-04), so
+    /// they are written here as its saves hold them. Widths in the file's units.</summary>
+    public void AddStrip(string name, string jointI, string jointJ, double width, double endWidth)
+    {
+        var items = Model.Section(ObjectsSection).Items;
+        if (items is null || items.Count <= StripList || items[StripList].Kind is not (Kind.List or Kind.ListNoFlag))
+            throw new InvalidDataException($"Section {ObjectsSection} has no list of strips where the program keeps it.");
+        var strips = items[StripList].Items ??= [];
+        if (strips.Any(s => s.Field("Name")?.Text == name)) throw Refused($"a second strip named {name}");
+        if (width <= 0 || endWidth <= 0) throw Refused("a strip with no width");
+        var joints = List(ObjectsSection, JointList, "joints");
+        var a = Find(joints, JName, jointI, "joint", "Joint", 8);
+        var b = Find(joints, JName, jointJ, "joint", "Joint", 8);
+        if (a == b) throw Refused("a strip from a joint to itself");
+        var fa = a.Items!; var fb = b.Items!;
+        if (fa[JStory].Number != fb[JStory].Number || fa[JZ].Double != fb[JZ].Double)
+            throw Refused($"a strip from joint {jointI} to joint {jointJ} on another level; the series drew one on a level");
+        var materials = Model.Section(PropertiesSection).Field("Materials")?.Items ?? throw NoTemplate("the material list");
+        var rebars = materials.Select((m, k) => (m, k)).Where(t => t.m.Field("Type")?.Number == RebarMaterialType).ToList();
+        if (rebars.Count != 1) throw Refused($"a strip in a model with {rebars.Count} rebar materials; the series' model had one, which the strip took");
+
+        double x1 = fa[JX].Double, y1 = fa[JY].Double, x2 = fb[JX].Double, y2 = fb[JY].Double, z = fa[JZ].Double;
+        var length = Math.Sqrt((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1));
+        var segment = Blank("S_StripSegment", 2);
+        var g = segment.Items!;
+        SetDoubles(g, (0, x1), (1, y1), (2, x2), (3, y2), (4, length), (6, width), (7, width), (8, endWidth), (9, endWidth), (12, z), (13, z));
+        var stations = StripStations(fa[JStory].Number, x1, y1, x2, y2, z, length, width, endWidth, joints);
+        g[10].Number = stations.Count;
+        g[11].Items = stations;
+
+        var strip = Blank("S_PTStressCheckData", 2);
+        var f = strip.Items!;
+        SetText(f[0], name);
+        f[2].Number = 1; f[3].Number = 1; f[4].Number = 1;
+        f[5].Items = [segment];
+        var ia = joints.IndexOf(a) + 1; var ib = joints.IndexOf(b) + 1;
+        f[6].Items = [new Value { Kind = Kind.Int32, Number = ia }, new Value { Kind = Kind.Int32, Number = ib }];
+        foreach (var k in new[] { 7, 9, 10, 11, 12, 31, 35 }) f[k].Number = 1;
+        SetDouble(f[13], StationSpacing);
+        f[14].Number = rebars[0].k + 1;
+        SetDouble(f[19], 24); SetDouble(f[20], 24);
+        f[33].Items = Enumerable.Range(0, 10).Select(_ => new Value { Kind = Kind.Byte, Number = 1 }).ToList();
+        f[34].Items = Enumerable.Range(0, 10).Select(_ => new Value { Kind = Kind.Byte, Number = 1 }).ToList();
+        SetDouble(f[37], 1);
+        // Two supports and one span whatever the columns along it (501 with a column half way holds the same).
+        f[39].Number = 2;
+        f[40].Items = [Blank("S_Support", 1), Blank("S_Support", 1)];
+        var span = Blank("S_Span", 1);
+        span.Items![12] = Named(Blank("S_StripSpanDesignData", 1), span.Items[12].Name);
+        f[41].Items = [span];
+        f[42].Number = 1; f[43].Number = 1;
+        strips.Add(strip);
+        Connect(a, StripObject, strips.Count);
+        Connect(b, StripObject, strips.Count);
+        Changed();
+    }
+
+    const double StationSpacing = 750, CutOffset = 4, OnLine = 1e-6;
+    const int MarkNormal = 0, MarkAreaCorner = 2, MarkSupport = 6;
+
+    /// <summary>The design stations of a one-segment strip as ETABS 23.2 saves them (121, 414, 501-507). The strip is
+    /// broken at its ends and at each column on its line (supports, numbered from 1, mark 6) and where a corner of a
+    /// floor or opening of its level falls along it (mark 2, also for corners away from the strip: CSA2 of 507 on
+    /// y = 6 m breaks at 2 and 4 m from the opening at y 2-4 m). Each part is split into equal parts no longer than
+    /// 750. Each station has two cuts 4 before and after it, across the strip's width there. What the series did not
+    /// show is refused: an end without a column, a column within the strip's width off its line, a wall corner or a
+    /// beam crossing inside it.</summary>
+    List<Value> StripStations(long story, double x1, double y1, double x2, double y2, double z, double length, double width, double endWidth, List<Value> joints)
+    {
+        double ux = (x2 - x1) / length, uy = (y2 - y1) / length;
+        double Along(Value j) => (j.Items![JX].Double - x1) * ux + (j.Items[JY].Double - y1) * uy;
+        double Across(Value j) => -(j.Items![JX].Double - x1) * uy + (j.Items[JY].Double - y1) * ux;
+        Value Joint(Value position) => joints[(int)position.Number - 1];
+        bool OnLevel(Value j) => j.Items![JStory].Number == story && Math.Abs(j.Items[JZ].Double - z) <= OnLine * Math.Max(1, Math.Abs(z));
+        var tolerance = OnLine * Math.Max(1, length);
+
+        var supports = new List<double>();
+        foreach (var frame in List(ObjectsSection, FrameList, "frames"))
+        {
+            var ff = frame.Items!;
+            var ends = (ff[FJoints].Items ?? []).Select(Joint).Where(OnLevel).ToList();
+            if (ends.Count == 0) continue;
+            if (ff[FKind].Number == ColumnKind)
+            {
+                foreach (var j in ends)
+                {
+                    double t = Along(j), c = Math.Abs(Across(j));
+                    if (t < -tolerance || t > length + tolerance) continue;
+                    if (c <= tolerance) supports.Add(Math.Clamp(t, 0, length));
+                    else if (c < Math.Max(width, endWidth)) throw Refused("a strip with a column within its width off its line; the series' columns were on the line");
+                }
+            }
+            else if (ends.Count == 2)
+            {
+                // A beam whose ends lie on two sides of the strip line crosses it.
+                double c0 = Across(ends[0]), c1 = Across(ends[1]);
+                if (Math.Abs(c0) > tolerance && Math.Abs(c1) > tolerance && Math.Sign(c0) != Math.Sign(c1))
+                {
+                    var t = Along(ends[0]) + (Along(ends[1]) - Along(ends[0])) * c0 / (c0 - c1);
+                    if (t > tolerance && t < length - tolerance) throw Refused("a strip that a beam crosses; the series' beams met it at columns");
+                }
+            }
+        }
+        if (!supports.Any(t => t <= tolerance) || !supports.Any(t => t >= length - tolerance))
+            throw Refused("a strip with an end where no column stands; the series' strips ended at columns");
+
+        var corners = new List<double>();
+        foreach (var shell in List(ObjectsSection, ShellList, "shells"))
+        {
+            var sf = shell.Items!;
+            if (sf[SStory].Number != story) continue;
+            foreach (var j in (sf[SJoints].Items ?? []).Select(Joint))
+            {
+                var t = Along(j);
+                if (t <= tolerance || t >= length - tolerance) continue;
+                if (sf[SKind].Number == FloorKind) corners.Add(t);
+                else if (!supports.Any(s => Math.Abs(s - t) <= tolerance)) throw Refused("a strip along which a wall corner falls; the series had none");
+            }
+        }
+
+        // Break points in order, a support winning over a corner at the same place.
+        var breaks = supports.Select(t => (t, mark: MarkSupport)).Concat(corners.Select(t => (t, mark: MarkAreaCorner)))
+            .OrderBy(p => p.t).ThenByDescending(p => p.mark).ToList();
+        var points = new List<(double t, int mark)>();
+        foreach (var p in breaks)
+            if (points.Count == 0 || p.t - points[^1].t > tolerance) points.Add(p);
+        points[0] = (0, MarkSupport);
+        points[^1] = (length, MarkSupport);
+
+        var stations = new List<(double d, int mark)> { points[0] };
+        for (var k = 1; k < points.Count; k++)
+        {
+            double from = points[k - 1].t, to = points[k].t;
+            var parts = (int)Math.Ceiling((to - from) / StationSpacing - 1e-9);
+            for (var p = 1; p < parts; p++) stations.Add((from + p * (to - from) / parts, MarkNormal));
+            stations.Add((to, points[k].mark));
+        }
+
+        var theta = Math.Atan2(y2 - y1, x2 - x1);
+        double sin = Math.Sin(theta), cos = Math.Cos(theta);
+        var list = new List<Value>();
+        var support = 0;
+        foreach (var (d, mark) in stations)
+        {
+            var station = Blank("S_StripStation", 2);
+            var s = station.Items!;
+            SetDoubles(s, (0, d), (1, x1 + d / length * (x2 - x1)), (2, y1 + d / length * (y2 - y1)), (3, z));
+            if (mark == MarkSupport)
+            {
+                support++;
+                s[4].Number = support;
+                s[5].Number = support == 1 ? -1 : support - 1;
+                s[6].Number = support;
+            }
+            else
+            {
+                s[4].Number = 0;
+                s[5].Number = support;
+                s[6].Number = support;
+            }
+            s[7].Number = mark;
+            var w = width + d / length * (endWidth - width);
+            s[8] = Named(StripCut(d - CutOffset), s[8].Name);
+            s[9] = Named(StripCut(d + CutOffset), s[9].Name);
+            list.Add(station);
+
+            Value StripCut(double c)
+            {
+                double cx = x1 + c / length * (x2 - x1), cy = y1 + c / length * (y2 - y1);
+                var cut = Blank("S_StripStationCut", 1);
+                SetDouble(cut.Items![0], c);
+                var design = Blank("S_StripStationCutDesign", 6);
+                var e = design.Items!;
+                // From the right side of the strip to its left (502 along y: x +1 m first; 505 reversed: y +1 m first).
+                SetDoubles(e, (0, cx + w * sin), (1, cy - w * cos), (2, z), (3, cx - w * sin), (4, cy + w * cos), (5, z));
+                // The whole width as a 4-byte float over fields 6 to 8 (17530 = the high half of 1000f, 17658 of 2000f).
+                var total = BitConverter.GetBytes((float)(2 * w));
+                e[6].Number = total[0]; e[7].Number = total[1]; e[8].Number = BitConverter.ToUInt16(total, 2);
+                e[203].Number = 3;
+                e[204].Items = Enumerable.Range(0, 3).Select(_ => StressCheck()).ToList();
+                cut.Items[17] = Named(design, cut.Items[17].Name);
+                return cut;
+            }
+        }
+        return list;
+    }
+
+    /// <summary>One of a cut's three empty stress checks: four zero records of 29 bytes (121, 501-507).</summary>
+    Value StressCheck()
+    {
+        var check = Blank("S_PTStressCheck", 1);
+        var fields = Model.Layouts.Of("S_PTStressCheckData<S_PTStressCheck", 2, Model.Version) ?? throw NoTemplate("the layout of a stress check's data");
+        for (var k = 2; k <= 5; k++)
+            check.Items![k] = new Value { Kind = check.Items[k].Kind, Name = check.Items[k].Name, Class = "S_PTStressCheckData", Format = 2, Items = BlankFields(fields) };
+        return check;
+    }
+
     /// <summary>Sets an integer or double field as the template holds it.</summary>
     static void SetNumber(Value v, double d)
     {

@@ -181,6 +181,7 @@ try
                     "release-m3" => Do(() => edits.SetFrameMomentRelease(S(1), S(2))),
                     "add-th-function" => Do(() => edits.AddTimeHistoryFunction(S(1), w.Skip(2).Select(t => t.Split(':')).Select(t => (Number(t[0], w[0]), Number(t.ElementAtOrDefault(1) ?? throw new UserError($"'{args[a]}' needs time:value pairs."), w[0]))).ToList())),
                     "add-sd-section" => Do(() => { if (w.Length > 3 && w[2] == "like") edits.AddSdSectionLike(S(1), S(3)); else edits.AddSdSection(S(1), S(2)); }),
+                    "add-strip" => Do(() => edits.AddStrip(S(1), S(2), S(3), D(4), w.Length > 5 ? D(5) : D(4))),
                     "add-pier-section" => Do(() => edits.AddPierSection(S(1), S(2))),
                     "add-rs-function" => Do(() => edits.AddResponseSpectrumFunction(S(1), string.Join(' ', w.Skip(3)), S(2))),
                     "add-frame-hinge" => Do(() => edits.AddFrameHinge(S(1), D(2), S(3))),
