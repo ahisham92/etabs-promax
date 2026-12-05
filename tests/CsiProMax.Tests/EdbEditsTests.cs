@@ -844,7 +844,7 @@ static class EdbEditsTests
             back = Open(back.Write());
             var r = back.Section(2).Field("Links")!.Items!.Single(x => x.Items![0].Text == "CPM-LINK").Items!;
             Check(r[3].Number == 6 && r[9].Items![0].Double == 500000 && r[9].Items[1].Double == 1000 && r[10].Items![1].Double == 20 && r[13].Items!.All(x => x.Double == 0), "the rubber isolator's KE and CE, the matrix 0");
-            Refused(() => new EdbEdits(back).AddLinearLink("CPM-L3", "Link1", [(0, 1, 0)], 7), "the proven ones", "a friction isolator, not saved without nonlinear data");
+            Refused(() => new EdbEdits(back).AddLinearLink("CPM-L3", "Link1", [(0, 1, 0)], 7), "other than U1 and U2", "a friction isolator with U1 only refused");
         });
 
         yield return ("EDB save: forms' table rows the text model says in full are no loss; any other is named by its table (every-button test 2026-12-05)", () =>
@@ -862,6 +862,21 @@ static class EdbEditsTests
             var said = EdbSave.TableRowRefusals(before, target);
             Check(said.Count == 2 && said[0].Contains("Detailing Drawing Sheet Setup rows (Drawing Sheet Setup)") && said[0].Contains("no place for")
                 && said[1].Contains("the Shell Uniform Load Sets rows (SET1)"), "named: " + string.Join("; ", said));
+        });
+
+        yield return ("EDB edits (H17, H18 of batch H): a walking vibration and a table set made as ETABS 23.2 saved them", () =>
+        {
+            var m = Open(Model());
+            var edits = new EdbEdits(m);
+            edits.AddWalkingVibration("CPM-WALK", "Story2", "Modal", 0.03, 734, 1.4, 2, 1524, 0.45, "User", 1, [(0, 0), (3000, 0)]);
+            edits.AddTableSet("CPM-DBSET", ["Story Definitions"], [], [], ["Dead"], new EdbEdits.TableSetOptions(true, 0, 0, 0, false, 1, 12, false, 1, 6, "Stepped", "Envelopes", false, false));
+            var back = Open(m.Write());
+            var w = back.Section(6).Items![8].Items!.Single().Items!;
+            Check(w[1].Text == "CPM-WALK" && w[6].Number == 1 && w[15].Number == 4 && w[17].Number == 0 && w[19].Number > 0 && w[21].Double == 0.03 && w[8].Items![1].Double == 3000, "story from the top, user threshold, the modal case, the path");
+            var t = back.Section(10).Field("TableSets")!.Items!.Single().Items!;
+            Check(t[1].Text == "CPM-DBSET" && t[2].Items!.Single().Text == "Story Definitions" && t[5].Items!.Single().Number == 1 && t[6].Number == 1 && t[18].Number == 2 && t[16].Number == 1, "the table, Dead from 1, user base reaction, multistep Stepped");
+            Refused(() => new EdbEdits(back).AddWalkingVibration("CPM-W2", "Story1", null, 0.03, 734, 1.4, 2, 1524, 0.45, "Residential", 1, [(0, 0), (1, 0)]), "User and Office", "a threshold option no save showed");
+            Refused(() => new EdbEdits(back).AddTableSet("CPM-S2", ["Story Definitions"], [], [], [], new EdbEdits.TableSetOptions(false, 0, 0, 0, true, 1, 12, false, 1, 6, "Last Step", "Envelopes", false, false)), "Envelopes and Stepped", "a multistep option no save showed");
         });
 
         yield return ("EDB edits (H15a, H15b): steel code 360-22 to 360-16 puts back 360-16's defaults; the limit is read and set", () =>

@@ -199,7 +199,7 @@ Group@7: s:Name b:IsAll i:Color b b i:SteelDesign i:ConcreteDesign i i i i i b b
 Group@6: s:Name b:IsAll i:Color b b i:SteelDesign i:ConcreteDesign i i i i i b b i:NPoints L(i) i:NLines L(i) i:NAreas L(i) (i L(i))*9 s:Guid b*24
 Group@5: s:Name b:IsAll i:Color b b i:SteelDesign i:ConcreteDesign i i i i i b b i:NPoints L(i) i:NLines L(i) i:NAreas L(i) (i L(i))*9 s:Guid b*20
 Section@6: L(o) L(o) o L(o) o L(o) L(o) L(o) L(o) L(o) b L(o)
-WalkingVibration@3: b s:Name s:Guid b i:Color i i i:Story L(d):X L(d):Y d:Weight d:LoadFactor d:Frequency d:Speed d:Duration i d:UserThreshold b i i:ModalCase i d:Damping d i   # Define > Walking Vibrations, one sample (H17 of batch H 2026-12-05)
+WalkingVibration@3: b s:Name s:Guid b i:Color i i:Story i:ModesPerStep L(d):X L(d):Y d:Weight d:LoadFactor d:Frequency d:Speed d:Duration i d:UserThreshold b:ProgramModal i i:ModalCase i d:Damping d i   # Define > Walking Vibrations, one sample (H17 of batch H 2026-12-05)
 LoadPattern@4: s:Name s:Guid b i:Type i i i i i:AutoSeismic i:AutoWind i i i d b d d:SelfWeight d:PDeltaFactor i:NUserLateral L(i) b b b b b i
 ShellUniformLoadSet@1: s:Guid b s:Name i:NLoads L(o)
 ShellUniformLoadSetLoad@1: i:LoadPattern d:Value
@@ -216,7 +216,7 @@ CrackSec@5: i i d d d d d b b d d d b b
 ProportionalDampingData@2: d d d d d d b i
 AdditionalFrequency@1: d i b
 HystereticDamping@1: i d d:DampingRatio i i b b b b:CaseKind i b b b L(b)
-AutoConstructionCaseFlags@2: b s:Name i i:Stories b:Active i i b i L(i):LoadPatterns L(d):ScaleFactors   # Auto Construction Sequence (H19 of batch H 2026-12-05: AutoSeq, 1 story, Dead x1)
+AutoConstructionCaseFlags@2: b:Active s:Name i:NLGeom i:Stories b:Excluded i:ExcludedGroup i:UseInDesignCombos b i:NLoads L(i):LoadPatterns L(d):ScaleFactors   # Auto Construction Sequence (H19 of batch H 2026-12-05: AutoSeq, 1 story, Dead x1)
 LinStaticFromRespSpec@1: i i b b b b
 StoryStiffness@1: i i
 Combo@10: s:Name s:Guid s:Notes s i:Type i:NLoads L(o) b*9 i*9 d d d i b b b b i b b b i b b b b b b i i b b b b i i i i i i b b
@@ -225,7 +225,8 @@ Combo@8: s:Name s:Guid s:Notes b i:Type i:NLoads L(o) b*8 i*9 i i i i b b i i b 
 ComboLoad@2: i:Kind i:Case i i i i i i d:ScaleFactor
 AutoSeismicLoad@10: s:Guid i:Code b b i:LoadPattern i b i b:DirX b:DirY b:DirXPlusEcc b:DirYPlusEcc b:DirXMinusEcc b:DirYMinusEcc b i d*3 i*4 d*2 i b d*2 i*2 d*3 i*2 d*5 i d i d*6 i*3 d*7 i*3 d*6 i d*4 i d*2 i d*3 i d*4 i d*2 s d*3 i d*2 s d*12 i s:ZipCode i*3 d:SiteLatitude d:SiteLongitude d:Ss d:S1 d:TL d:Fa d:Fv d:R d:Omega d:Cd d:I i*2 d*3 i d*2 i d*10 i d*2 i*2 d*14 i*3 d*9 i d*4 i d*5 b d b i d*2 s d*3 i*3 d*2 i*3 d*7 i*2 d*5 d:Ecc d:ShearCoeff d:HeightExponent o d*5 i*5 d*10 i i d*21
 AutoSeismicLoad@8: s:Guid i:Code b b i:LoadPattern i b i b:DirX b:DirY b:DirXPlusEcc b:DirYPlusEcc b:DirXMinusEcc b:DirYMinusEcc b i d*3 i*4 d*2 i b d*2 i*2 d*3 i*2 d*5 i d i d*6 i*3 d*7 i*3 d*6 i d*4 i d*2 i d*3 i d*4 i d*2 s d*3 i d*2 s d*12 i s:ZipCode i*3 d:SiteLatitude d:SiteLongitude d:Ss d:S1 d:TL d:Fa d:Fv d:R d:Omega d:Cd d:I i d*10 i d*2 i*2 d*14 i*3 d*9 i d*4 i d*5 i d*2 s d*3 i*3 d*2 i*3 d*7 i*2 d*5 d:Ecc d:ShearCoeff d:HeightExponent o d*5 i*5 d*10 i i d*21
-UserLateralLoadSet@1: i b b
+UserLateralLoadSet@1: i:NSets L(o):Sets b   # User Loads (L05, run copy saved by 23.2, 2026-12-05): the last byte is Load at CM (seismic) / Reversible (wind); with no set the list is its empty flag
+UserLateralLoadSet<UserLateralLoadSet@1: i:NRows L(i):Set L(i):Story L(i):Diaphragm L(d):FX L(d):FY L(d):MZ L(d):X L(d):Y d:Ecc b   # one load set's rows (L05): story places from 1 top first, diaphragm places from 1
 AutoWindLoad@11: s:Guid i:Code b b i:LoadPattern i b b b b i i i i b:IncludeParapet d:ParapetHeight b d d i d*6 b o o d d d i d d d i d i b d:WindSpeed i:ExposureType d:Kzt d d d:GustFactor d:Kd d i d*9 i d*4 i b*2 d i d b i*2 d*2 b i d b d*2 i*2 d*7 i d*5 i d*8 b d i d*3 i*3
 AutoWindLoad@9: s:Guid i:Code b b i:LoadPattern i b b b b i i i i b:IncludeParapet d:ParapetHeight b d d i d d b o o d d d i d d d i d i b d:WindSpeed i:ExposureType d:Kzt d d d:GustFactor d:Kd d i d*9 i d*4 i b*2 d i d b i*2 d*2 b i d b d*2 i*2 d*7 i d*5 i d*8 b i d*3 i*3
 WindExposure@1: i:NSets L(o)

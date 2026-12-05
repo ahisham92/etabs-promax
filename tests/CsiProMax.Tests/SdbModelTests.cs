@@ -131,7 +131,7 @@ static class SdbModelTests
             Rec("S_ProjectInfo", 1, 17, "ProjectInfo", Enumerable.Range(0, 17).Select(i => (i, Txt(i == 0 ? "ACME" : ""))).ToArray()),
             Rec("RUNARRAY", 7, 9, "RunOptions", (0, List("ActiveDOF", Int(1), Int(1), Int(1), Int(1), Int(1), Int(0)))),
             List("CoordSystems", Rec("COORDSYSTEMARRAY", 1, 35, null, (0, Txt("GLOBAL", "Name")), (1, Int(1)),
-                (5, List("XGrids", Rec("S_GUIDE", 2, 22, null, (0, Txt("A", "GridID")), (3, Dbl(0, "Coordinate")), (11, Int(2)), (12, Int(8421504, "Color")), (16, Int(1)), (19, Byte(0))))),
+                (5, List("XGrids", Rec("S_GUIDE", 2, 22, null, (0, Txt("A", "GridID")), (3, Dbl(0, "Coordinate")), (11, Int(2)), (12, Int(8421504, "Color")), (15, Byte(1)), (16, Int(1)), (19, Byte(0))))),
                 (6, List("YGrids")), (7, List("ZGrids")),
                 (8, Dbl(0, "X")), (9, Dbl(0, "Y")), (10, Dbl(0, "Z")), (11, Dbl(0, "AboutX")), (12, Dbl(0, "AboutY")), (13, Dbl(30, "AboutZ")), (14, Dbl(3.25, "BubbleSize")), (34, Byte(0)))),
             List("Materials", Material("S50", 1, 0, 255, Steel()), Material("Glass", 99, 0, 255)),

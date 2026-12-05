@@ -575,7 +575,9 @@ public static class SdbModel
                         Add(r, "LineType", Word("Grid line type", At(guide, 11).Number, (1, "Primary"), (2, "Secondary")), at + ".11");
                         Add(r, "LineColor", Color("Grid line", guide.Field("Color")!.Number), at + ".Color");
                         Add(r, "Visible", Yes(At(guide, 19).Number), at + ".19");
-                        Add(r, "BubbleLoc", Word("Grid bubble place", At(guide, 16).Number, (1, "Start"), (2, "End")), at + ".16 (byte 15 is 1 with Start, 0 with End, on every sample)");
+                        // Field 15 decides it: a line added in SAP2000's Grids form has 16 = 2 whatever its end, and 15 = 1 is exported
+                        // Start (sap-writer-z z003g); on every older sample 16 went with 15.
+                        Add(r, "BubbleLoc", Word("Grid bubble place", At(guide, 15).Number, (1, "Start"), (0, "End")), at + ".15");
                         // The system's bubble size is given on its first grid line (sap-vars v131: 3.25).
                         // Whether all lines are shown is a flag of the system, given on its first line (sap-vars w003: No is 0).
                         if (first) Add(r, "AllVisible", Yes(At(cs, 34).Number), from + ".34");
