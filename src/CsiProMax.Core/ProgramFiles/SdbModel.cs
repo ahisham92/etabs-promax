@@ -205,6 +205,7 @@ public static class SdbModel
             MassSource();
             JointLoads();
             FrameLoads();
+            FramePointAndTemperatureLoads();
             AreaLoads();
             Functions();
             Groups();
@@ -1461,6 +1462,43 @@ public static class SdbModel
                 Add(row, per + "A", N(l.Field("ValueA")!.Double), from + ".ValueA");
                 Add(row, per + "B", N(l.Field("ValueB")!.Double), from + ".ValueB");
                 Add(row, "GUID", l.Field("Guid")!.Text, from + ".Guid");
+            }
+        }
+
+        /// <summary>Frame point forces and uniform temperatures, as SdbEdits AddFramePointForce/AddFrameTemperature write them
+        /// (sap-writer x057, x059), so an Engine point or temperature load reads back (button test, 2026-12-05).</summary>
+        void FramePointAndTemperatureLoads()
+        {
+            var points = List(model, "FramePointLoads");
+            for (var i = 0; i < points.Count; i++)
+            {
+                var l = points[i];
+                if (l.Field("RelDist") is not { Kind: Kind.Double } rel || l.Field("Value") is not { Kind: Kind.Double } value || l.Items is not { Count: 14 } f) continue;
+                var from = $"FramePointLoads[{i}]";
+                var n = l.Field("Frame")!.Number;
+                var row = Row("FRAME LOADS - POINT");
+                Add(row, "Frame", Object(frames, n, "Loaded frame"), from + ".Frame -> Frames");
+                Add(row, "LoadPat", Name(patterns, f[1].Number, "A frame point load's pattern"), from + ".1 -> LoadPatterns");
+                Add(row, "CoordSys", LoadSystem(f[6].Number, "A frame point load's coordinate system"), from + ".6 -> CoordSystems");
+                Add(row, "Type", Word("Frame point load type", f[4].Number, (1, "Force"), (2, "Moment")), from + ".4");
+                Add(row, "Dir", Word("Frame point load direction", f[7].Number, Directions), from + ".7");
+                Add(row, "DistType", "RelDist", "fixed (sap-vars v049)");
+                Add(row, "RelDist", N(rel.Double), from + ".RelDist");
+                if (Length(n) is { } length) Add(row, "AbsDist", N(rel.Double * length), from + ".RelDist x length");
+                Add(row, f[4].Number == 2 ? "Moment" : "Force", N(value.Double), from + ".Value");
+                if (l.Field("Guid") is { } g) Add(row, "GUID", g.Text, from + ".Guid");
+            }
+            var temps = List(model, "FrameTemperatureLoads");
+            for (var i = 0; i < temps.Count; i++)
+            {
+                var l = temps[i];
+                if (l.Items is not { Count: > 5 } f || f[5].Kind != Kind.Double) continue;
+                var from = $"FrameTemperatureLoads[{i}]";
+                var row = Row("FRAME LOADS - TEMPERATURE");
+                Add(row, "Frame", Object(frames, l.Field("Frame")!.Number, "Heated frame"), from + ".Frame -> Frames");
+                Add(row, "LoadPat", Name(patterns, f[2].Number, "A frame temperature load's pattern"), from + ".2 -> LoadPatterns");
+                Add(row, "Type", "Temperature", from + ".4");
+                Add(row, "Temp", N(f[5].Double), from + ".5");
             }
         }
 
