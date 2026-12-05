@@ -28,8 +28,8 @@ public sealed partial class EdbEdits
             throw Refused("a brace over more than one story; the run copy's braces each span one story or stay on one");
         double xi = fi[JX].Double, yi = fi[JY].Double, zi = fi[JZ].Double, xj = fj[JX].Double, yj = fj[JY].Double, zj = fj[JZ].Double;
         var h = Math.Sqrt((xj - xi) * (xj - xi) + (yj - yi) * (yj - yi));
-        if (h == 0 && delta == 1) throw Refused("a brace straight up from one level to the next (that is a column)");
-        if (h == 0 && zi == zj) throw Refused("a brace with both ends at one place");
+        // ETABS makes a vertical member drawn with a brace section a column (R32 on Ahmed's run copy, 2026-12-05).
+        if (h == 0) throw Refused("a vertical brace; ETABS makes it a column (R32)");
         foreach (var joint in new[] { i, j })
             if (Connections(joint).Types.Items is null)
             {
@@ -83,8 +83,7 @@ public sealed partial class EdbEdits
         if (f[FAxes].Items is not { Count: 9 } ax) throw NoTemplate("a brace's local axes");
         var a = new[] { (xj - xi) / length, (yj - yi) / length, (zj - zi) / length };
         var hn = Math.Sqrt(a[0] * a[0] + a[1] * a[1]);
-        // A vertical member takes local 2 along +X (the program's rule for vertical frames, as its columns have it).
-        var b = hn == 0 ? new[] { 1.0, 0, 0 } : new[] { -a[0] * a[2] / hn, -a[1] * a[2] / hn, hn };
+        var b = new[] { -a[0] * a[2] / hn, -a[1] * a[2] / hn, hn };
         var c = new[] { a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0] };
         // + 0.0 keeps a zero positive, as ETABS writes it (R23).
         for (var r = 0; r < 3; r++) { SetDouble(ax[3 * r], a[r] + 0.0); SetDouble(ax[3 * r + 1], b[r] + 0.0); SetDouble(ax[3 * r + 2], c[r] + 0.0); }

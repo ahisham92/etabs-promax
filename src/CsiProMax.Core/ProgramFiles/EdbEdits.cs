@@ -299,6 +299,8 @@ public sealed partial class EdbEdits
             points[point - 1].Field("Selected")!.Number = 1;
         }
         var bayAt = existing is null ? 0 : columnBays.FindIndex(b => Is(b, "LineBay", 1) && b.Items![4].Number == point && b.Items[5].Number == point && b.Items[6].Number == 1) + 1;
+        if (bayAt > 0 && frames.Any(f => Is(f, "Frame", 17) && f.Items![FKind].Number == ColumnKind && f.Items[FBay].Number == bayAt && f.Items[FStory].Number == top))
+            throw Refused($"a second column at plan point {existing!.Field("Name")!.Text} on the same story");
         if (bayAt > 0)
         {
             if (NewLabel is { Length: > 0 } wanted && columnBays[bayAt - 1].Items![1].Text != wanted)
