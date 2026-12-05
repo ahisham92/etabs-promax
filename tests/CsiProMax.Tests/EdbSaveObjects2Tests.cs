@@ -107,6 +107,20 @@ static class EdbSaveObjects2Tests
             }
         });
 
+        yield return ("edb save objects2: a story renamed, as ETABS saved it (S03)", () =>
+        {
+            // S03: ST-00-GF-TOC typed over as CPM-R in Edit Stories; every line naming the story follows it.
+            var model = CsiProMax.E2k.E2kReader.Read(CsiProMax.E2k.E2kWriter.Write(EdbSave.Open(copy)).Replace("\"ST-00-GF-TOC\"", "\"CPM-R\""));
+            var output = Path.Combine(Path.GetTempPath(), "cpm-objects2-rename.EDB");
+            var r = EdbSave.Save(copy, model, output);
+            Check(r.Written, "rename not written: " + string.Join(" | ", r.Refused));
+            var back = EdbSave.Open(output);
+            File.Delete(output);
+            var etabs = EdbSave.Open(Path.Combine(saves, "S03-story-rename.EDB"));
+            var left = EdbSave.Differences(back, etabs).Where(d => !d.Contains("File saved as")).ToList();
+            Check(left.Count == 0, "rename: " + string.Join(" | ", left.Take(8)));
+        });
+
         yield return ("edb save objects2: grid lines added, moved, re-bubbled and deleted in a system with none (add_grids, define_grids)", () =>
         {
             // The every-button test's add_grids on the run copy: G1 holds no X or Y line, only its own guide.

@@ -78,7 +78,18 @@ public static class EdbSave
             foreach (var l in a.Extra)
                 for (var i = 0; i + 1 < l.Count; i += 2)
                     if (l[i] == "ADDRESTRAINT") l[i + 1] = "\"Yes\"";
-        var plan = Plan(before, target, names, refused, edits);
+        // Stories renamed in place: the rest of the plan sees the Engine's model under the file's story names, and the
+        // renames go first (the read-back is still compared with the Engine's own model).
+        var renamed = StoryRenames(before, target);
+        var planned = target;
+        if (renamed.Count > 0)
+        {
+            var renamedText = E2kWriter.Write(target);
+            foreach (var (from, to) in renamed) renamedText = renamedText.Replace(E2kText.Quote(to), E2kText.Quote("\u0001" + from));
+            planned = E2kReader.Read(renamedText.Replace("\u0001", ""));
+        }
+        var plan = Plan(before, planned, names, refused, edits);
+        foreach (var (from, to) in Enumerable.Reverse(renamed)) { plan.Insert(0, ($"rename story {from} to {to}", e => e.RenameStory(from, to))); edits.Insert(0, $"rename story {from} to {to}"); }
         if (refused.Count > 0) return new Result(false, edits, refused);
         if (plan.Count == 0) return new Result(false, edits, []);
 
@@ -323,7 +334,7 @@ public static class EdbSave
         foreach (var st in now.Stories)
             if (was.Stories.FirstOrDefault(w => w.Name == st.Name) is { } ws && ws.Height != st.Height && st.Height > 0)
                 Do($"story {st.Name} height {N(st.Height)}", e => e.SetStoryHeight(st.Name, st.Height));
-        if (now.Stories.Count != was.Stories.Count || now.Stories.Any(st => was.Stories.All(w => w.Name != st.Name))) No("adding, removing or renaming stories");
+        if (now.Stories.Count != was.Stories.Count || now.Stories.Any(st => was.Stories.All(w => w.Name != st.Name))) No("adding, removing or reordering stories");
 
         // Grid lines (Ahmed 2026-12-05, add_grids and define_grids in the every-button test): new, moved, re-bubbled
         // and deleted lines of the systems the file has, each by its system, direction and label.
@@ -564,6 +575,22 @@ public static class EdbSave
         }
         plan.InsertRange(0, deletes.OrderBy(d => d.Order).Select(d => (d.What, d.Step)));
         return plan;
+    }
+
+    /// <summary>The stories the Engine renamed in place: as many stories, each name at its place, the new name not one
+    /// the file has.</summary>
+    static List<(string From, string To)> StoryRenames(StructuralModel was, StructuralModel now)
+    {
+        var list = new List<(string, string)>();
+        if (now.Stories.Count != was.Stories.Count) return list;
+        for (var k = 0; k < now.Stories.Count; k++)
+        {
+            var (from, to) = (was.Stories[k].Name, now.Stories[k].Name);
+            if (from == to) continue;
+            if (was.Stories.Any(w => w.Name == to) || now.Stories.Any(n => n.Name == from)) return [];
+            list.Add((from, to));
+        }
+        return list;
     }
 
     /// <summary>Each grid line the Engine added, moved, re-bubbled or deleted, as the writer's edit; a line with words

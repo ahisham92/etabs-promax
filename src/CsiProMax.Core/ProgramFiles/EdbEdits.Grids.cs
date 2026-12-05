@@ -148,3 +148,21 @@ public sealed partial class EdbEdits
         Changed();
     }
 }
+
+public sealed partial class EdbEdits
+{
+    /// <summary>Renames a story: its Story@3 record and its level guide in the tower (field 8), as ETABS 23.2 saved S03 of
+    /// Ahmed's run copy (ST-00-GF-TOC typed over as CPM-R in Edit Stories, 2026-12-05). Objects keep the story by its place.</summary>
+    public void RenameStory(string story, string name)
+    {
+        var stories = Stories();
+        if (stories.Any(s => s.Field("Name")?.Text == name)) throw Refused($"a second story named {name}");
+        var record = stories.FirstOrDefault(s => s.Field("Name")?.Text == story) ?? throw new InvalidDataException($"The model has no story {story}.");
+        var tower = Model.Section(1).All("Tower").Single();
+        var guides = tower.Items![8].Items?.Where(g => g.Class == "Guide" && g.Field("Name")?.Text == story).ToList() ?? [];
+        if (guides.Count != 1) throw Refused($"story {story}, whose level guide is not found once in the tower");
+        SetText(record.Field("Name")!, name);
+        SetText(guides[0].Field("Name")!, name);
+        Changed();
+    }
+}
