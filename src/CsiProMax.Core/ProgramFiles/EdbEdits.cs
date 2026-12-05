@@ -83,7 +83,7 @@ public sealed partial class EdbEdits
                 ?? throw NoTemplate("a restrained joint at the base level")
             : joints.LastOrDefault(j => Is(j, "Joint", 8) && j.Items![JStory].Number == story && j.Items[JRestraint].Class is null && j.Items[JForces].Items is null)
                 ?? throw NoTemplate($"a joint with no restraint or load at z = {N(z)}");
-        var point = AppendPoint(points, x, y, FirstFreeNumber(points, 1));
+        var point = AppendPoint(points, x, y, PointName(points));
         points[point - 1].Field("Selected")!.Number = 1; // ETABS leaves the new plan point selected (R01)
 
         var joint = Fresh(template);
@@ -186,7 +186,7 @@ public sealed partial class EdbEdits
         {
             var bayTemplate = bays.LastOrDefault(b => Is(b, "LineBay", 1) && b.Items![6].Number == 0) ?? throw NoTemplate("a beam bay");
             var newBay = Fresh(bayTemplate);
-            SetText(newBay.Items![1], NextLabel(bays, "B"));
+            SetText(newBay.Items![1], BayLabel(bays, "B"));
             newBay.Items[4].Number = pi;
             newBay.Items[5].Number = pj;
             bays.Add(newBay);
@@ -254,10 +254,10 @@ public sealed partial class EdbEdits
         var bayTemplate = columnBays.LastOrDefault(b => Is(b, "LineBay", 1) && b.Items![4].Number == b.Items[5].Number && b.Items[6].Number == 1)
             ?? throw NoTemplate("a column bay");
 
-        var point = AppendPoint(points, x, y, FirstFreeNumber(points, 1));
+        var point = AppendPoint(points, x, y, PointName(points));
         points[point - 1].Field("Selected")!.Number = 1;
         var bay = Fresh(bayTemplate);
-        SetText(bay.Items![1], NextLabel(columnBays, "C"));
+        SetText(bay.Items![1], BayLabel(columnBays, "C"));
         bay.Items[4].Number = point;
         bay.Items[5].Number = point;
         bay.Field("Selected")!.Number = 1;
@@ -332,6 +332,30 @@ public sealed partial class EdbEdits
     }
 
     const int ColumnKind = 1, ColumnBayList = 1, FMadeByCoordinates = 127, FAutoMesh = 150;
+
+    /// <summary>The label the next new bay gets, when the caller names it (the Engine's own label for a beam, column, floor
+    /// or wall it made: EdbSave); null gives the program's own, the lowest free number (NextLabel). Taken once.</summary>
+    public string? NewLabel { get; set; }
+
+    /// <summary>The name the next new plan point gets, when the caller names it (the Engine's own point name); null
+    /// gives the program's own, the lowest free number. Taken once.</summary>
+    public string? NewPointName { get; set; }
+
+    string BayLabel(List<Value> bays, string prefix)
+    {
+        if (NewLabel is not { Length: > 0 } wanted) return NextLabel(bays, prefix);
+        NewLabel = null;
+        if (bays.Any(b => b.Items![1].Text == wanted)) throw Refused($"label {wanted}, which another bay has");
+        return wanted;
+    }
+
+    string PointName(List<Value> points)
+    {
+        if (NewPointName is not { Length: > 0 } wanted) return FirstFreeNumber(points, 1);
+        NewPointName = null;
+        if (points.Any(p => p.Items?[1].Text == wanted)) throw Refused($"plan point name {wanted}, which another plan point has");
+        return wanted;
+    }
 
     /// <summary>The lowest number name not used yet: the program's name for a joint, plan point or frame made by
     /// coordinates (117 of series 3: plan point 11 beside 12, joints 28 and then 32).</summary>
@@ -565,7 +589,7 @@ public sealed partial class EdbEdits
             throw Refused("an area over a floor bay that exists already (a second level of the same panel)");
         var bayTemplate = bays.LastOrDefault(b => Is(b, "AreaBay", 1) && b.Items![4].Number == 4) ?? throw NoTemplate("a four-point floor bay");
         var bay = Fresh(bayTemplate);
-        SetText(bay.Items![1], NextLabel(bays, "F"));
+        SetText(bay.Items![1], BayLabel(bays, "F"));
         SetInts(bay.Items[5], planPoints);
         foreach (var v in bay.Items[6].Items!) v.Number = 0;
         bays.Add(bay);
@@ -624,7 +648,7 @@ public sealed partial class EdbEdits
         var bay = Blank("AreaBay", 1);
         var b = bay.Items!;
         SetText(b[0], Guid.NewGuid().ToString("D"));
-        SetText(b[1], NextLabel(bays.Items, "W"));
+        SetText(b[1], BayLabel(bays.Items, "W"));
         b[2].Number = 1;
         bay.Field("Selected")!.Number = 1;
         bay.Field("NumPoints")!.Number = 4;
@@ -712,7 +736,7 @@ public sealed partial class EdbEdits
         var corner = new List<Value>();
         foreach (var (x, y) in corners)
         {
-            var point = AppendPoint(points, x, y, FirstFreeNumber(points, 1));
+            var point = AppendPoint(points, x, y, PointName(points));
             points[point - 1].Field("Selected")!.Number = 1;
             planPoints.Add(point);
             var joint = Fresh(jointTemplate);
@@ -732,7 +756,7 @@ public sealed partial class EdbEdits
         var bay = Blank("AreaBay", 1);
         var b = bay.Items!;
         SetText(b[0], Guid.NewGuid().ToString("D"));
-        SetText(b[1], NextLabel(bays.Items, "A"));
+        SetText(b[1], BayLabel(bays.Items, "A"));
         b[2].Number = 1;
         bay.Field("Selected")!.Number = 1;
         bay.Field("NumPoints")!.Number = 4;

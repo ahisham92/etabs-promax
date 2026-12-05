@@ -43,6 +43,8 @@ public static class EdbSave
         // read-back comparison, so a change to it is refused here rather than left out unsaid.
         foreach (var (what, a, b) in new (string, object?, object?)[] { ("definition table rows", before.DefinitionTables, target.DefinitionTables), ("program extras", before.Extras, target.Extras) })
             if (System.Text.Json.JsonSerializer.Serialize(a) != System.Text.Json.JsonSerializer.Serialize(b)) refused.Add($"a change to {what} is not written into the .EDB by the Engine yet");
+        foreach (var (what, a, b) in new (string, string, string)[] { ("definition", TablesOf(before), TablesOf(target)) })
+            if (a != b) refused.Add($"a change to {what} rows the text file has no place for (forms' table rows) is not written into the .EDB by the Engine yet");
         foreach (var c in target.Combos.Where(c => c.Notes is not null || c.Auto)) if (before.Combos.FirstOrDefault(b => b.Name == c.Name) is not { } was || was.Notes != c.Notes || was.Auto != c.Auto) refused.Add($"combination {c.Name}: notes or auto design combination are not written into the .EDB by the Engine yet");
         var plan = Plan(before, target, names, refused, edits);
         if (refused.Count > 0) return new Result(false, edits, refused);
@@ -98,10 +100,32 @@ public static class EdbSave
     static Dictionary<string, int> Lines(StructuralModel m)
     {
         var count = new Dictionary<string, int>(StringComparer.Ordinal);
+        // An assignment can be written over one line or several, its words in any order (the Engine puts a release on
+        // a line of its own, the file's reading on the section's line): each object's assignment is compared as its
+        // keyword-value pairs, sorted, so only a real difference counts.
+        var assigns = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         foreach (var raw in E2kWriter.Write(m).Split('\n'))
         {
             var line = Regex.Replace(raw.Trim(), @"\s+", " ");
             if (line.Length == 0 || line.StartsWith('$') || line.StartsWith("PROGRAM ", StringComparison.Ordinal)) continue;
+            if (line.StartsWith("LINEASSIGN ", StringComparison.Ordinal) || line.StartsWith("AREAASSIGN ", StringComparison.Ordinal) || line.StartsWith("POINTASSIGN ", StringComparison.Ordinal))
+            {
+                var t = E2kText.Tokenize(line);
+                if (t.Count >= 3)
+                {
+                    var key = string.Join(" ", t.Take(3));
+                    if (!assigns.TryGetValue(key, out var pairs)) assigns[key] = pairs = [];
+                    for (var i = 3; i + 1 < t.Count; i += 2) pairs.Add(t[i] + " " + t[i + 1]);
+                    if ((t.Count - 3) % 2 == 1) pairs.Add(t[^1]);
+                    continue;
+                }
+            }
+            count[line] = count.GetValueOrDefault(line) + 1;
+        }
+        foreach (var (key, pairs) in assigns)
+        {
+            pairs.Sort(StringComparer.Ordinal);
+            var line = key + " " + string.Join(" ", pairs);
             count[line] = count.GetValueOrDefault(line) + 1;
         }
         return count;
@@ -143,6 +167,119 @@ public static class EdbSave
         }
         foreach (var c in was.Combos.Where(c => now.Combos.All(q => q.Name != c.Name))) No($"deleting combination {c.Name}");
 
+        // Materials: a new concrete, copied from a concrete the file has, with its own strength.
+        foreach (var m in now.Materials.Where(m => was.Materials.All(w => w.Name != m.Name)))
+        {
+            var like = Like(was.Materials.Where(w => w.IsConcrete), m, ["FC", "GRADE"]) ?? was.Materials.LastOrDefault(w => w.IsConcrete);
+            if (!m.IsConcrete || like is null || m.Number("FC") is not { } fc) { No($"material {m.Name} ({m.Type})"); continue; }
+            Do($"add concrete {m.Name}", e => e.AddConcreteMaterial(m.Name, like.Name, fc));
+        }
+        foreach (var m in was.Materials.Where(m => now.Materials.All(w => w.Name != m.Name))) No($"deleting material {m.Name}");
+
+        // Frame sections: a new concrete rectangle, from a rectangle of the same material the file has.
+        foreach (var f in now.FrameSections.Where(f => was.FrameSections.All(w => w.Name != f.Name)))
+        {
+            static bool Rect(FrameSection x) => x.Shape.Equals("Concrete Rectangular", StringComparison.OrdinalIgnoreCase);
+            var like = Like(was.FrameSections.Where(Rect), f, ["D", "B"]) ?? was.FrameSections.LastOrDefault(w => Rect(w) && w.Material == f.Material) ?? was.FrameSections.LastOrDefault(Rect);
+            if (!Rect(f) || like is null || f.Number("D") is not { } d || f.Number("B") is not { } b) { No($"frame section {f.Name} ({f.Shape})"); continue; }
+            Do($"add frame section {f.Name} {N(d)} x {N(b)}", e => e.AddFrameSection(f.Name, like.Name, d, b));
+        }
+        foreach (var f in was.FrameSections.Where(f => now.FrameSections.All(w => w.Name != f.Name))) No($"deleting frame section {f.Name}");
+
+        // Slab and wall properties: a new one of a kind the file has, with its own thickness.
+        foreach (var sp in now.ShellSections.Where(x => was.ShellSections.All(w => w.Name != x.Name)))
+        {
+            var kind = sp.Get("PROPTYPE");
+            var like = Like(was.ShellSections.Where(w => w.Get("PROPTYPE") == kind), sp, ["SLABTHICKNESS", "WALLTHICKNESS"])
+                ?? was.ShellSections.LastOrDefault(w => w.Get("PROPTYPE") == kind && w.Material == sp.Material) ?? was.ShellSections.LastOrDefault(w => w.Get("PROPTYPE") == kind);
+            if (like is null || sp.Thickness is not { } t || kind is not ("Slab" or "Wall")) { No($"shell property {sp.Name} ({kind})"); continue; }
+            if (kind == "Slab") Do($"add slab property {sp.Name} {N(t)}", e => e.AddSlabProperty(sp.Name, like.Name, t));
+            else Do($"add wall property {sp.Name} {N(t)}", e => e.AddWallProperty(sp.Name, like.Name, t));
+        }
+        foreach (var x in was.ShellSections.Where(x => now.ShellSections.All(w => w.Name != x.Name))) No($"deleting shell property {x.Name}");
+
+        // Story heights.
+        foreach (var st in now.Stories)
+            if (was.Stories.FirstOrDefault(w => w.Name == st.Name) is { } ws && ws.Height != st.Height && st.Height > 0)
+                Do($"story {st.Name} height {N(st.Height)}", e => e.SetStoryHeight(st.Name, st.Height));
+        if (now.Stories.Count != was.Stories.Count || now.Stories.Any(st => was.Stories.All(w => w.Name != st.Name))) No("adding, removing or renaming stories");
+
+        // Linear static load cases.
+        foreach (var c in now.LoadCases.Where(c => was.LoadCases.All(w => w.Name != c.Name) && now.LoadPatterns.All(p => p.Name != c.Name)))
+        {
+            var loads = new List<(string, double)>();
+            var ok = true;
+            foreach (var l in c.Lines)
+            {
+                if (E2kText.Value(l, "TYPE") is { } type) { ok &= type == "Linear Static"; continue; }
+                if (E2kText.Value(l, "LOADPAT") is { } pat && Number(l, "SF") is { } sf) loads.Add((pat, sf));
+            }
+            if (!ok || loads.Count == 0) { No($"load case {c.Name}"); continue; }
+            Do($"add linear static case {c.Name}", e => e.AddLinearStaticCase(c.Name, loads));
+        }
+        foreach (var c in was.LoadCases.Where(c => now.LoadCases.All(w => w.Name != c.Name))) No($"deleting load case {c.Name}");
+
+        // New objects: beams and columns, floors and walls, each with the Engine's own label and the section it has.
+        var newJoints = new Dictionary<(string, string), string>();
+        var newFrames = new Dictionary<(string, string), string>();
+        var newAreas = new Dictionary<(string, string), string>();
+        var planned = new HashSet<(string, string, string)>();
+        string? Joint(string point, string story) => names.Joints.GetValueOrDefault((point, story)) ?? newJoints.GetValueOrDefault((point, story));
+        int StoryIndex(string story) => now.Stories.FindIndex(x => x.Name == story);
+        foreach (var a in now.LineAssigns)
+        {
+            if (names.Frames.ContainsKey((a.Label, a.Story))) continue;
+            var line = now.Line(a.Label);
+            var label = $"new {line?.Kind.ToString().ToLowerInvariant() ?? "frame"} {a.Label} at {a.Story}";
+            if (line is null || a.Section is not { Length: > 0 } section) { No(label); continue; }
+            var si = StoryIndex(a.Story);
+            var (lab, story) = (a.Label, a.Story);
+            planned.Add(("frame", lab, story));
+            if (line.Kind == LineKind.Column && line.PointI == line.PointJ && line.StoriesBelowI == 1 && si > 0 && now.Point(line.PointI) is { } p)
+            {
+                var (zb, zt) = (now.Elevation(si - 1), now.Elevation(si));
+                var pointName = was.Point(p.Name) is null ? p.Name : null;
+                var below = now.Stories[si - 1].Name;
+                Do($"{label}: {section}", e =>
+                {
+                    e.NewLabel = lab; e.NewPointName = pointName;
+                    newFrames[(lab, story)] = e.AddColumn(p.X, p.Y, zb, zt, section);
+                    e.NewLabel = null; e.NewPointName = null;
+                });
+                continue;
+            }
+            if (line.Kind == LineKind.Beam && line.StoriesBelowI == 0 && Joint(line.PointI, story) is { } ji && Joint(line.PointJ, story) is { } jj)
+            {
+                Do($"{label}: {section}", e => { e.NewLabel = lab; newFrames[(lab, story)] = e.AddFrame(ji, jj, section); e.NewLabel = null; });
+                continue;
+            }
+            No($"{label} ({line.Kind}, its joints not in the file yet or over more than one level)");
+        }
+        foreach (var a in now.AreaAssigns)
+        {
+            if (names.Areas.ContainsKey((a.Label, a.Story))) continue;
+            var area = now.Areas.Find(x => x.Label == a.Label);
+            var label = $"new area {a.Label} at {a.Story}";
+            if (area is null || a.Section is not { Length: > 0 } prop) { No(label); continue; }
+            var si = StoryIndex(a.Story);
+            var (lab, astory) = (a.Label, a.Story);
+            planned.Add(("area", lab, astory));
+            var joints = area.PointNames.Select((pt, k) => si - area.StoriesBelow.ElementAtOrDefault(k) is var at && at >= 0 ? Joint(pt, now.Stories[at].Name) : null).ToList();
+            if (joints.Any(j => j is null)) { No($"{label} (a corner joint not in the file yet)"); continue; }
+            var list = joints.Select(j => j!).ToList();
+            if (area.Kind == AreaKind.Floor && area.StoriesBelow.All(b => b == 0))
+                Do($"{label}: floor {prop}", e => { e.NewLabel = lab; newAreas[(lab, astory)] = e.AddArea(list, prop); e.NewLabel = null; });
+            else if (area.Kind == AreaKind.Wall && area.StoriesBelow.SequenceEqual([1, 1, 0, 0]))
+                Do($"{label}: wall {prop}", e => { e.NewLabel = lab; newAreas[(lab, astory)] = e.AddWall(list, prop); e.NewLabel = null; });
+            else No($"{label} ({area.Kind})");
+        }
+
+        // Deleted objects.
+        foreach (var a in was.LineAssigns.Where(a => !now.LineAssigns.Any(b => b.Label == a.Label && b.Story == a.Story)))
+            if (names.Frames.TryGetValue((a.Label, a.Story), out var u)) Do($"delete frame {a.Label} at {a.Story}", e => e.DeleteFrame(u));
+        foreach (var a in was.AreaAssigns.Where(a => !now.AreaAssigns.Any(b => b.Label == a.Label && b.Story == a.Story)))
+            if (names.Areas.TryGetValue((a.Label, a.Story), out var u)) Do($"delete area {a.Label} at {a.Story}", e => e.DeleteArea(u));
+
         // Frames: section, angle and modifiers on frames the file has.
         var wasLines = was.LineAssigns.GroupBy(a => (a.Label, a.Story)).ToDictionary(g => g.Key, g => g.First());
         foreach (var a in now.LineAssigns)
@@ -155,8 +292,27 @@ public static class EdbSave
             if (angleWas != angleNow) Do($"{label}: angle {N(angleNow)}", e => e.SetFrameAngle(unique, angleNow));
             var (modsWas, modsNow) = (FrameModifiers(old.Extra), FrameModifiers(a.Extra));
             if (!modsWas.SequenceEqual(modsNow)) Do($"{label}: modifiers {string.Join(" ", modsNow.Select(N))}", e => e.SetFrameModifiers(unique, modsNow));
-            var restWas = Rest(old.Extra, "ANG", FrameModifierKeys);
-            if (restWas != Rest(a.Extra, "ANG", FrameModifierKeys)) No($"{label}: other assignments");
+            var (relWas, relNow) = (Text(old.Extra, "RELEASE"), Text(a.Extra, "RELEASE"));
+            if (relWas != relNow)
+            {
+                var ends = relNow switch { "M3I" => "i", "M3J" => "j", "M3I M3J" => "both", _ => null };
+                if (relWas is null && ends is not null) Do($"{label}: release {relNow}", e => e.SetFrameMomentRelease(unique, ends));
+                else No($"{label}: release {relNow ?? "none"} (was {relWas ?? "none"})");
+            }
+            var (pierWas, pierNow) = (Text(old.Extra, "PIER"), Text(a.Extra, "PIER"));
+            if (pierWas != pierNow)
+            {
+                if (pierNow is { Length: > 0 } pier) Do($"{label}: pier {pier}", e => e.SetFramePier(unique, pier));
+                else No($"{label}: removing its pier label");
+            }
+            var (cpWas, cpNow) = (Number(old.Extra, "CARDINALPT"), Number(a.Extra, "CARDINALPT"));
+            if (cpWas != cpNow)
+            {
+                if (cpWas is null && cpNow is { } cp) Do($"{label}: cardinal point {N(cp)}", e => e.SetCardinalPoint(unique, (int)cp));
+                else No($"{label}: cardinal point {(cpNow is { } x ? N(x) : "10")}");
+            }
+            string[] handled = [.. FrameModifierKeys, "RELEASE", "PIER", "CARDINALPT"];
+            if (Rest(old.Extra, "ANG", handled) != Rest(a.Extra, "ANG", handled)) No($"{label}: other assignments ({Rest(a.Extra, "ANG", handled)})");
         }
 
         // Areas: property, diaphragm and pier label on areas the file has.
@@ -178,7 +334,13 @@ public static class EdbSave
                 if (pierNow is { Length: > 0 } p) Do($"{label}: pier {p}", e => e.SetAreaPier(unique, p));
                 else No($"{label}: removing its pier label");
             }
-            if (Rest(old.Extra, "PIER", []) != Rest(a.Extra, "PIER", [])) No($"{label}: other assignments");
+            var (modsWas, modsNow) = (AreaModifiers(old.Extra), AreaModifiers(a.Extra));
+            if (!modsWas.SequenceEqual(modsNow))
+            {
+                if (modsWas.All(m => m == 1)) Do($"{label}: modifiers {string.Join(" ", modsNow.Select(N))}", e => e.SetAreaModifiers(unique, modsNow));
+                else No($"{label}: changing modifiers it has already");
+            }
+            if (Rest(old.Extra, "PIER", AreaModifierKeys) != Rest(a.Extra, "PIER", AreaModifierKeys)) No($"{label}: other assignments ({Rest(a.Extra, "PIER", AreaModifierKeys)})");
         }
 
         // Joint restraints: fixed or pinned.
@@ -186,6 +348,11 @@ public static class EdbSave
         foreach (var a in now.PointAssigns)
         {
             var old = wasJoints.GetValueOrDefault((a.Point, a.Story));
+            if ((old?.Diaphragm ?? "") != (a.Diaphragm ?? "") && names.Joints.TryGetValue((a.Point, a.Story), out var dj))
+            {
+                if (old?.Diaphragm is not { Length: > 0 } && a.Diaphragm is { Length: > 0 } d) Do($"joint {a.Point} at {a.Story}: diaphragm {d}", e => e.SetJointDiaphragm(dj, d));
+                else No($"joint {a.Point} at {a.Story}: diaphragm {a.Diaphragm ?? "none"}");
+            }
             if ((old?.Restraint ?? "") == (a.Restraint ?? "")) continue;
             if (!names.Joints.TryGetValue((a.Point, a.Story), out var unique)) { No($"joint {a.Point} at {a.Story} (not found in the file)"); continue; }
             var set = (a.Restraint ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -207,32 +374,100 @@ public static class EdbSave
                 if (a.GetValueOrDefault(key) >= b[key]) continue;
                 a[key] = a.GetValueOrDefault(key) + 1;
                 var label = $"{kind} {l.Object} at {l.Story}";
-                var unique = kind == "frame" ? names.Frames.GetValueOrDefault((l.Object, l.Story)) : names.Areas.GetValueOrDefault((l.Object, l.Story));
+                var (obj, ost) = (l.Object, l.Story);
+                var known = (kind == "frame" ? names.Frames : names.Areas).ContainsKey((obj, ost)) || planned.Contains((kind, obj, ost));
+                // A load on an object made in this same save is put on it by the name the writer gave it.
+                var lookup = kind == "frame" ? names.Frames : names.Areas;
+                var made = kind == "frame" ? newFrames : newAreas;
+                var unique = known ? obj : null;
+                string U() => lookup.GetValueOrDefault((obj, ost)) ?? made[(obj, ost)];
                 var type = E2kText.Value(l.Tokens, "TYPE");
                 var dir = E2kText.Value(l.Tokens, "DIR");
-                var value = Number(l.Tokens, kind == "frame" ? "FVAL" : "FVAL");
-                if (unique is null || type is not "UNIFF" || dir is not "GRAV" || value is null || l.Tokens.Count != 8) { No($"{label}: load {string.Join(" ", l.Tokens)}"); continue; }
-                var (pattern, v) = (l.Pattern, value.Value);
-                if (kind == "frame") Do($"{label}: {N(v)} in {pattern}", e => e.AddFrameDistributedLoad(unique, pattern, v));
-                else Do($"{label}: {N(v)} in {pattern}", e => e.AddAreaGravityLoad(unique, pattern, v));
+                var pattern = l.Pattern;
+                if (unique is null) { No($"{label}: load {string.Join(" ", l.Tokens)}"); continue; }
+                if (type == "UNIFF" && dir == "GRAV" && Number(l.Tokens, "FVAL") is { } v && l.Tokens.Count == 8)
+                {
+                    if (kind == "frame") Do($"{label}: {N(v)} in {pattern}", e => e.AddFrameDistributedLoad(U(), pattern, v));
+                    else Do($"{label}: {N(v)} in {pattern}", e => e.AddAreaGravityLoad(U(), pattern, -v)); // the writer takes the load down as positive and keeps it with its sign, as the file has it
+                }
+                else if (type == "TEMP" && Number(l.Tokens, "T") is { } t && l.Tokens.Count == 6)
+                {
+                    if (kind == "frame") Do($"{label}: temperature {N(t)} in {pattern}", e => e.AddFrameTemperatureLoad(U(), pattern, t));
+                    else Do($"{label}: temperature {N(t)} in {pattern}", e => e.AddAreaTemperatureLoad(U(), pattern, t));
+                }
+                else if (kind == "frame" && type == "POINTF" && dir == "GRAV" && Number(l.Tokens, "FVAL") is { } f && Number(l.Tokens, "RDIST") is { } rd && l.Tokens.Count == 10)
+                    Do($"{label}: point load {N(f)} at {N(rd)} in {pattern}", e => e.AddFramePointLoad(U(), pattern, rd, f));
+                else No($"{label}: load {string.Join(" ", l.Tokens)}");
             }
             foreach (var (key, n) in a) if (b.GetValueOrDefault(key) < n) No($"deleting or changing a {kind} load ({key})");
         }
         static string Key(ObjectLoad l) => l.Object + "|" + l.Story + "|" + string.Join(" ", l.Tokens);
 
+        // Joint forces, one new load where the joint had none in that pattern.
+        {
+            var a = was.PointLoads.Select(Key).GroupBy(k => k).ToDictionary(g => g.Key, g => g.Count());
+            foreach (var l in now.PointLoads)
+            {
+                var key = Key(l);
+                if (a.GetValueOrDefault(key) > 0) { a[key]--; continue; }
+                var label = $"joint {l.Object} at {l.Story}";
+                var unique = Joint(l.Object, l.Story);
+                if (unique is null || E2kText.Value(l.Tokens, "TYPE") != "FORCE") { No($"{label}: load {string.Join(" ", l.Tokens)}"); continue; }
+                var v = new[] { "FX", "FY", "FZ", "MX", "MY", "MZ" }.Select(k => Number(l.Tokens, k) ?? 0).ToArray();
+                var pattern = l.Pattern;
+                Do($"{label}: force in {pattern}", e => e.AddJointForce(unique, pattern, v[0], v[1], v[2], v[3], v[4], v[5]));
+            }
+            foreach (var (key, n) in a) if (n > 0) No($"deleting or changing a joint load ({key})");
+        }
+
         // Everything else the two models hold, compared as text: any other difference is named.
-        var covered = new HashSet<string>(StringComparer.Ordinal) { "LOADPATTERN", "COMBO", "LINEASSIGN", "AREAASSIGN", "POINTASSIGN", "LINELOAD", "SHELLUNIFORMLOAD", "AREALOAD" };
+        var covered = new HashSet<string>(StringComparer.Ordinal) { "LOADPATTERN", "COMBO", "LINEASSIGN", "AREAASSIGN", "POINTASSIGN", "LINELOAD", "SHELLUNIFORMLOAD", "AREALOAD", "POINTLOAD",
+            "MATERIAL", "FRAMESECTION", "CONCRETESECTION", "SHELLPROP", "STORY", "LOADCASE", "LINE", "AREA", "POINT" };
         foreach (var d in Differences(was, now))
         {
             var word = d.Split(": ", 2)[1].Split(' ')[0];
-            if (covered.Contains(word) || word == "LOADCASE" && plan.Any(p => p.Item1.StartsWith("add load pattern", StringComparison.Ordinal))) continue;
+            if (covered.Contains(word)) continue;
             refused.Add(d.Replace("only in the Engine: ", "the Engine's line ").Replace("only in the file: ", "the file's line ") + " is not written into the .EDB yet");
             if (refused.Count > 20) break;
         }
         return plan;
     }
 
+    /// <summary>The definition the file has that is the Engine's new one but for the given values (a size, a thickness, a
+    /// strength), so the copy the writer makes of it differs only by those; the last such, or null.</summary>
+    static T? Like<T>(IEnumerable<T> candidates, T wanted, string[] apart) where T : Definition
+    {
+        string Words(Definition d) => string.Join(" | ", d.Lines.Select(l =>
+        {
+            var o = new List<string>();
+            for (var i = 0; i < l.Count; i++) { if (apart.Contains(l[i]) && i + 1 < l.Count) { i++; continue; } o.Add(l[i]); }
+            return string.Join(" ", o);
+        }));
+        var want = Words(wanted);
+        return candidates.LastOrDefault(c => Words(c) == want);
+    }
+
+    /// <summary>The forms' table rows of every definition and assignment, by name, as one text to compare.</summary>
+    static string TablesOf(StructuralModel m)
+    {
+        var parts = new List<string>();
+        void Add(string kind, string name, object? tables) { if (tables is not null) parts.Add(kind + "|" + name + "|" + System.Text.Json.JsonSerializer.Serialize(tables)); }
+        foreach (var d in m.Materials) Add("material", d.Name, d.Tables);
+        foreach (var d in m.FrameSections) Add("frame section", d.Name, d.Tables);
+        foreach (var d in m.ShellSections) Add("shell property", d.Name, d.Tables);
+        foreach (var a in m.PointAssigns) Add("joint", a.Point + "@" + a.Story, a.Tables);
+        foreach (var a in m.LineAssigns) Add("frame", a.Label + "@" + a.Story, a.Tables);
+        foreach (var a in m.AreaAssigns) Add("area", a.Label + "@" + a.Story, a.Tables);
+        parts.Sort(StringComparer.Ordinal);
+        return string.Join("\n", parts);
+    }
+
     static readonly string[] FrameModifierKeys = ["AMOD", "A2MOD", "A3MOD", "JMOD", "I2MOD", "I3MOD", "MMOD", "WMOD"];
+
+    // An area's modifiers as the program keeps them (f11, f22, f12, m11, m22, m12, v13, v23, mass, weight).
+    static readonly string[] AreaModifierKeys = ["F11MOD", "F22MOD", "F12MOD", "M11MOD", "M22MOD", "M12MOD", "V13MOD", "V23MOD", "MMOD", "WMOD"];
+
+    static List<double> AreaModifiers(List<List<string>> extra) => AreaModifierKeys.Select(k => Number(extra, k) ?? 1).ToList();
 
     static List<double> FrameModifiers(List<List<string>> extra) => FrameModifierKeys.Select(k => Number(extra, k) ?? 1).ToList();
 

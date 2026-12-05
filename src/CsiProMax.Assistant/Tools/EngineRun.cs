@@ -317,6 +317,7 @@ public static class EngineRun
                 meshed = seeded;
                 Say($"The model is as it was opened from {Path.GetFileName(source)}, so {program.Name} starts from a copy of that file, with the mesh it saved");
             }
+            string? tablesFrom = null;
             // Opened from the engineer's .EDB and edited since, run in the version that file is of: the Engine writes the
             // edits into a copy of it itself, with no import (Ahmed 2026-12-05 "proceed accordingly": the Engine works on
             // the .EDB directly; another version keeps the text file). Anything the writer does not make is named and the
@@ -330,6 +331,14 @@ public static class EngineRun
                 {
                     meshed = written;
                     Say($"The edits went straight into a copy of {Path.GetFileName(toEdit)}, so {program.Name} opens it with no import");
+                }
+                // What the file writer does not make yet goes into a copy of the engineer's file through the program's
+                // own tables once it has opened it (Ahmed 2026-12-05: no text file import for the same version).
+                else if (SeedCopy(toEdit, Path.Combine(folder, copyName + ScratchProgram.ModelExtension(program))) is { } seededForTables)
+                {
+                    meshed = seededForTables;
+                    tablesFrom = toEdit;
+                    Say($"{program.Name} opens a copy of {Path.GetFileName(toEdit)}, and the edits go into it through its own tables, with no import");
                 }
             }
             // Opened from the engineer's .EDB and edited since: that file, with its mesh, is the base the edits go into.
@@ -351,6 +360,25 @@ public static class EngineRun
                 var open = ctx.Steps.FirstOrDefault(s => !s.Ok && !s.Skipped && s.Name.StartsWith("open ", StringComparison.Ordinal));
                 Fail(open is not null ? $"{program.Name} could not open the model: {open.Detail}" : $"{program.Name} could not be started with the model. {Failed(ctx)}");
                 return;
+            }
+            if (tablesFrom is not null && !Cancelled())
+            {
+                try
+                {
+                    Say($"Putting the edits into {program.Name}'s tables");
+                    var said = LiveBridge.PutModel(window.Link, CsiProMax.ProgramFiles.EdbSave.Open(tablesFrom), _model!.Model);
+                    lock (Gate) Lines.Add($"The edits went into a copy of {Path.GetFileName(tablesFrom)} through {program.Name}'s own tables: {said}.");
+                }
+                catch (Exception ex) when (ex is EtabsException or IOException or InvalidDataException or InvalidOperationException or ArgumentException)
+                {
+                    // Never a run with part of the edits: the text file goes in, whole, and the report says why.
+                    lock (Gate) Lines.Add($"NOT DIRECT: the edits could not go into {Path.GetFileName(tablesFrom)} through {program.Name}'s tables ({ex.Message}), so the model went in as its text file. Please report this.");
+                    try { window.Close(); } catch (Exception closeEx) when (closeEx is not OutOfMemoryException) { }
+                    meshed = null;
+                    foreach (var line in ClearCopy(folder, copyName!)) lock (Gate) Lines.Add(line);
+                    window = ScratchProgram.Start(program, ctx, file, asIs: false, name: copyName);
+                    if (window is null) { Fail($"{program.Name} could not be started with the model. {Failed(ctx)}"); return; }
+                }
             }
             lock (Gate) { _starts++; _window = window; }
             // The version this copy is saved by, so a later run in another version does not open it again (SavedByOther).

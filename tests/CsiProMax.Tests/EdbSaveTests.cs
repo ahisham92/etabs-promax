@@ -79,3 +79,64 @@ static class EdbSaveTests
         });
     }
 }
+
+/// <summary>Each kind of Engine change on Ahmed's run copy on its own, written into the .EDB or refused, printed
+/// (CPM_EDBSAVE_PROBE=1 with CPM_BIG_TEST). A survey for the work, not a check.</summary>
+static class EdbSaveProbe
+{
+    public static IEnumerable<(string, Action)> All()
+    {
+        var folder = Environment.GetEnvironmentVariable("CPM_BIG_TEST");
+        if (string.IsNullOrEmpty(folder) || Environment.GetEnvironmentVariable("CPM_EDBSAVE_PROBE") != "1") yield break;
+        var copy = Path.Combine(folder, "models", "run-copy.EDB");
+        yield return ("edb save probe: every kind of change", () =>
+        {
+            const string S = "LVL 02-TOC";
+            var m0 = EdbSave.Open(copy);
+            var cols = m0.LineAssigns.Where(a => a.Story == S && m0.Line(a.Label)?.Kind == LineKind.Column).Select(a => m0.Point(m0.Line(a.Label)!.PointI)!).ToList();
+            var (c1, c2) = (cols[0], cols.OrderBy(p => Math.Abs(p.X - cols[0].X) + Math.Abs(p.Y - cols[0].Y)).Skip(1).First());
+            var c3 = cols.Where(p => p != c1 && p != c2).OrderBy(p => Math.Abs(p.X - c1.X) + Math.Abs(p.Y - c1.Y)).First();
+            var beam = m0.LineAssigns.First(a => a.Story == S && m0.Line(a.Label)?.Kind == LineKind.Beam);
+            var slab = m0.AreaAssigns.First(a => a.Story == S && m0.Areas.Find(x => x.Label == a.Label)?.Kind == AreaKind.Floor);
+            var conc = m0.Materials.First(x => x.IsConcrete).Name;
+            var pattern = m0.LoadPatterns[0].Name;
+            var joint = m0.PointAssigns.First(a => a.Story == S);
+            var kinds = new (string, Action<StructuralModel>)[]
+            {
+                ("new beam between two columns", m => m.AddBeam(c1.X, c1.Y, c2.X, c2.Y, S, beam.Section!)),
+                ("new column at a new point", m => m.AddColumn(999, 999, S, m.LineAssigns.First(a => m.Line(a.Label)?.Kind == LineKind.Column).Section!)),
+                ("new slab over three columns", m => m.AddSlab([(c1.X, c1.Y), (c2.X, c2.Y), (c3.X, c3.Y)], S, slab.Section!)),
+                ("new wall between two columns", m => m.AddWall(c1.X, c1.Y, c2.X, c2.Y, S, m.ShellSections.First(x => x.IsWall).Name)),
+                ("delete the last beam", m => { var l = m.LineAssigns.Last(a => m.Line(a.Label)?.Kind == LineKind.Beam); m.LineAssigns.Remove(l); }),
+                ("delete a beam in the middle", m => m.LineAssigns.Remove(m.LineAssigns.First(a => a.Story == S && m.Line(a.Label)?.Kind == LineKind.Beam))),
+                ("delete the last slab", m => m.AreaAssigns.Remove(m.AreaAssigns.Last(a => m.Areas.Find(x => x.Label == a.Label)?.Kind == AreaKind.Floor))),
+                ("new concrete", m => m.AddConcrete("C 60 ENGINE", 60000, 36000000, 25)),
+                ("new rectangle section", m => m.AddRectangularSection("R 450x750", conc, 0.75, 0.45, true)),
+                ("new slab property", m => m.AddSlabSection("S 275 ENGINE", conc, 0.275)),
+                ("new wall property", m => m.AddWallSection("W 325 ENGINE", conc, 0.325)),
+                ("story height", m => m.Stories.First(x => x.Name == S).Height = 5.0),
+                ("linear static case", m => m.LoadCases.Add(new LoadCase { Name = "ENGINE CASE", Lines = [["TYPE", "\"Linear Static\"", "INITCOND", "\"PRESET\""], ["LOADPAT", $"\"{pattern}\"", "SF", "1.5"]] })),
+                ("frame uniform load", m => m.AddLineLoad(beam.Label, S, pattern, 7)),
+                ("area uniform load", m => m.AddAreaLoad(slab.Label, S, pattern, 2)),
+                ("frame temperature", m => m.LineLoads.Add(new LineLoad { Object = beam.Label, Story = S, Tokens = ["TYPE", "\"TEMP\"", "LC", $"\"{pattern}\"", "T", "15"] })),
+                ("frame point load", m => m.LineLoads.Add(new LineLoad { Object = beam.Label, Story = S, Tokens = ["TYPE", "\"POINTF\"", "DIR", "\"GRAV\"", "LC", $"\"{pattern}\"", "FVAL", "20", "RDIST", "0.5"] })),
+                ("joint force", m => m.PointLoads.Add(new PointLoad { Object = joint.Point, Story = S, Tokens = ["TYPE", "\"FORCE\"", "LC", $"\"{pattern}\"", "FZ", "-10"] })),
+                ("beam release", m => m.LineAssigns.First(a => a.Label == beam.Label && a.Story == S).Extra.Add(["RELEASE", "\"M3I M3J\""])),
+                ("area modifiers", m => m.AreaAssigns.First(a => a.Label == slab.Label && a.Story == S).Extra.Add(["M11MOD", "0.25", "M22MOD", "0.25"])),
+            };
+            foreach (var (name, change) in kinds)
+            {
+                var m = EdbSave.Open(copy);
+                string result;
+                try
+                {
+                    change(m);
+                    var r = EdbSave.Save(copy, m, Path.Combine(Path.GetTempPath(), "cpm-probe.EDB"));
+                    result = r.Written ? "WRITTEN " + string.Join("; ", r.Edits.Where(e => !e.StartsWith("results"))) : "REFUSED " + string.Join(" | ", r.Refused.Take(4));
+                }
+                catch (Exception ex) { result = "ERROR " + ex.GetType().Name + ": " + ex.Message; }
+                Console.WriteLine($"  PROBE {name}: {result}");
+            }
+        });
+    }
+}
