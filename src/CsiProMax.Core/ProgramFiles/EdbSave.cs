@@ -203,6 +203,7 @@ public static partial class EdbSave
         differ.AddRange(ForceControlledRowDifferences(target, RowForceControlled(before, target), bytes));
         differ.AddRange(InteractingRowDifferences(target, RowInteractingHinges(before, target), bytes));
         differ.AddRange(FiberHingeRowDifferences(target, RowFiberHinges(before, target), bytes));
+        differ.AddRange(DesignPrefRowDifferences(before, target, bytes));
         differ.AddRange(TargetRowDifferences(before, target, bytes));
         if (Releases(back) != Releases(target)) differ.Add("slab line releases: the file reads back " + Releases(back).Replace("\n", "; ") + ", the Engine has " + Releases(target).Replace("\n", "; "));
         // A joint with nothing but USERJOINT "Yes" (add_joints) has no line in the program's own text: ETABS 23.2 writes
@@ -1403,6 +1404,7 @@ public static partial class EdbSave
         ForceControlledPlan(was, now, Do);
         InteractingHingePlan(was, now, Do);
         FiberHingePlan(was, now, Do);
+        DesignPrefPlan(was, now, Do);
         TargetPlan(was, now, Do);
 
         // Everything else the two models hold, compared as text: any other difference is named.
@@ -1714,6 +1716,8 @@ public static partial class EdbSave
             var gone = Unmatched(was, now);
             var added = Unmatched(now, was);
             if (gone.Count == 0 && added.Count == 0) continue;
+            // Steel preferences and pier overwrites are written from their rows (DesignPrefPlan) and read back field by field.
+            if (DesignPrefTable(table) && b.ContainsKey(table)) continue;
             fromText ??= CsiProMax.CsiTables.EtabsTableRows.Of(target);
             var said1 = fromText.FirstOrDefault(kv => kv.Key.Equals(table, StringComparison.OrdinalIgnoreCase)).Value ?? [];
             var shown = added.Where(r => !said1.Any(t => Holds(t, r)))
