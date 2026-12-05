@@ -1646,8 +1646,8 @@ public static class SdbModel
         }
 
         /// <summary>Section cuts by a group, for analysis results at the default location (sap-writer x062: SCUT1 by G2, from
-        /// the Section Cuts 1 - General table): the group's place is bytes 6 to 9 of the record's first block, every other byte
-        /// as x062 saved them. The location SAP2000 exports for such a cut (GlobalX, Y, Z) is worked out from the group's
+        /// the Section Cuts 1 - General table; sdb-buttons-2 Q06-Q08 from the window): the group's place is bytes 6 to 9 of
+        /// the record's first block, the rest as those saved them. The location SAP2000 exports for such a cut (GlobalX, Y, Z) is worked out from the group's
         /// objects, not kept, so it is left out. A cut of any other shape is not learnt yet and left out, with a note.</summary>
         void SectionCuts()
         {
@@ -1659,8 +1659,12 @@ public static class SdbModel
                 var from = $"SectionCuts[{i}]";
                 var name = c.Field("Name")!.Text;
                 var block = c.Items is { Count: > 2 } ? c.Items[1].Bytes : [];
+                // Bytes 32 to 55: the default location the window worked out (the import keeps zeros); the tail: zero axes
+                // from the import, unit axes from the window (Q06-Q08). Neither is exported apart from that location.
+                var tail = c.Items![^1].Bytes.AsSpan();
                 var byGroup = block.Length == SdbEdits.CutByGroup.Length && block.AsSpan(0, 6).SequenceEqual(SdbEdits.CutByGroup.AsSpan(0, 6))
-                    && block.AsSpan(10).SequenceEqual(SdbEdits.CutByGroup.AsSpan(10)) && c.Items![^1].Bytes.AsSpan().SequenceEqual(SdbEdits.CutTail);
+                    && block.AsSpan(10, 22).SequenceEqual(SdbEdits.CutByGroup.AsSpan(10, 22)) && block.AsSpan(56).SequenceEqual(SdbEdits.CutByGroup.AsSpan(56))
+                    && (tail.SequenceEqual(SdbEdits.CutTail) || tail.SequenceEqual(SdbEdits.CutTailWindow));
                 var group = byGroup ? Name(groups, BitConverter.ToInt32(block, 6), $"Section cut {name}'s group") : null;
                 if (group is null)
                 {

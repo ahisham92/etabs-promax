@@ -155,7 +155,9 @@ static class SdbButtonTests
             calls.Add(("set_section", $$$"""{"areas":[{{{a}}}],"section":"{{{shell}}}"}"""));
             calls.Add(("set_loads", $$$"""{"areas":[{{{a}}}],"pattern":"{{{pattern}}}","value":1.5,"add":true}"""));
             calls.Add(("assign_shell_data", $$$"""{"objects":[{{{a}}}],"modifiers":{"F11MOD":0.25,"F22MOD":0.25,"M11MOD":0.25,"M22MOD":0.25}}"""));
-            calls.Add(("assign_diaphragm_data", $$$"""{"objects":[{{{a}}}],"diaphragm":"BTN D1"}"""));
+            // A diaphragm goes on a floor (D19011's first area is a wall).
+            if (m.AreaAssigns.FirstOrDefault(x => m.Area(x.Label)?.Kind == CsiProMax.Model.AreaKind.Floor) is { } floor)
+                calls.Add(("assign_diaphragm_data", $$$"""{"objects":["{{{floor.Label}}}@{{{floor.Story}}}"],"diaphragm":"BTN D1"}"""));
             calls.Add(("reverse_objects", $$$"""{"kind":"area","objects":[{{{a}}}]}"""));
             calls.Add(("delete_objects", $$$"""{"areas":[{{{a}}}]}"""));
         }

@@ -124,6 +124,12 @@ public static class SdbSave
                 if (!readBack) c["RigidFactor"] = r.TryGetValue("RigidFactor", out var rf) ? rf : S(r, "RZ") is { Length: > 0 } rz ? rz : "0";
                 return c;
             }).ToList();
+        // A frame the file gives a centroid insertion row (D19011 frame 41: it has an offsets record) keeps that row beside
+        // the Engine's new one when the Engine sets a cardinal point (the merge keeps the file's row the Engine never
+        // wrote): one row per frame, the one that says something (button test, 2026-12-05).
+        foreach (var table in new[] { "FRAME INSERTION POINT ASSIGNMENTS", "FRAME OFFSET ALONG LENGTH ASSIGNMENTS" })
+            if (engine.TryGetValue(table, out var per))
+                engine[table] = per.GroupBy(r => S(r, "Frame")).Select(g => g.LastOrDefault(r => !Plain(table, r)) ?? g.Last()).ToList();
         var gone = new HashSet<(string, string)>();
         foreach (var (table, key) in new[] { ("CONNECTIVITY - FRAME", "Frame"), ("CONNECTIVITY - AREA", "Area"), ("JOINT COORDINATES", "Joint") })
         {
