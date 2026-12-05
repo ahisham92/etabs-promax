@@ -89,7 +89,7 @@ public static partial class EdbModel
         public Value? S11 { get; init; }
         List<Value> pointNames = [], joints = [], frames = [], shells4 = [];
         List<List<Value>> lineBays = [], areaBays = [];
-        List<string> piers = [], loadSets = [];
+        List<string> piers = [], spandrels = [], loadSets = [];
 
         // List 4 holds the null lines (Draw > Draw Null Lines): LINE "L1" LINE "830" "1027" 0 in ETABS 23.2's .$et of
         // R26 on Ahmed's run copy (2026-12-05), Kind2 4 on the frame record.
@@ -99,6 +99,7 @@ public static partial class EdbModel
         void Objects()
         {
             piers = s8.Items!.Where(v => v.Kind == Kind.List && v.Items is not null).SelectMany(v => v.Items!).Where(v => v.Class == "WallPier").Select(p => p.Field("Name")!.Text).ToList();
+            spandrels = s8.Items!.Where(v => v.Kind == Kind.List && v.Items is not null).SelectMany(v => v.Items!).Where(v => v.Class == "WallSpandrel").Select(p => p.Field("Name")!.Text).ToList();
             loadSets = Records(s6, 1).Select(r => r.Field("Name")!.Text).ToList();
             if (s3?.Items is null || s4?.Items is null) return;
             pointNames = Records(s3, 0);
@@ -367,7 +368,12 @@ public static partial class EdbModel
                     if (I(f, 61) == 1) words.AddRange(["TRANSFORMSTIFF", Q("Yes")]);
                     if (f.Field("StationBySpacing")!.Number != 0) words.AddRange(["MAXSTASPC", N(f.Field("MaxStaSpacing")!.Double)]);
                     else words.AddRange(["MINNUMSTA", Whole(f.Field("MinNumSta")!.Number)]);
-                    if (slots is not null && BitConverter.ToInt64(slots[5].Bytes) is var pier && pier > 0 && pier <= piers.Count) words.AddRange(["PIER", Q(piers[(int)pier - 1])]);
+                    // The sixth slot: the pier label's place in the lower half, the spandrel label's in the upper (R33, SP1).
+                    if (slots is not null && BitConverter.ToInt64(slots[5].Bytes) is var label5)
+                    {
+                        if ((label5 & 0xFFFFFFFF) is var pier && pier > 0 && pier <= piers.Count) words.AddRange(["PIER", Q(piers[(int)pier - 1])]);
+                        if ((label5 >> 32) is var spandrel && spandrel > 0 && spandrel <= spandrels.Count) words.AddRange(["SPANDREL", Q(spandrels[(int)spandrel - 1])]);
+                    }
                     if (Child(f, "S_FrameAutoMesh") is { } mesh && I(mesh, 0) != 0)
                     {
                         words.AddRange(["AUTOMESH", Q("YES"), "MESHATINTERSECTIONS", Q("YES")]);

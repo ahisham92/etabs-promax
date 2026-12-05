@@ -322,6 +322,7 @@ public sealed partial class EdbEdits
         var frameNumber = frames.Count + 1;
         var ends = new List<int>();
         LastColumnBase = null;
+        LastColumnJoints = [];
         foreach (var (story, z, like) in new[] { (bottom, zBottom, jointTemplates[0]), (top, zTop, jointTemplates[1]) })
         {
             if (joints.FindIndex(j => Is(j, "Joint", 8) && j.Items![JNumber].Number == point && j.Items[JStory].Number == story) is var there && there >= 0)
@@ -353,6 +354,7 @@ public sealed partial class EdbEdits
             joints.Add(joint);
             ends.Add(joints.Count);
             if (story == baseLevel) LastColumnBase = f[JName].Text;
+            LastColumnJoints.Add(f[JName].Text);
         }
 
         var frame = Fresh(template);
@@ -399,6 +401,9 @@ public sealed partial class EdbEdits
     /// <summary>The joint the last AddColumn made at the base level (null when its bottom is on a story above), so a
     /// save can give it the restraint the Engine has (a replicated column keeps its own).</summary>
     public string? LastColumnBase { get; private set; }
+
+    /// <summary>The joints the last AddColumn made, bottom then top, so a beam added in the same save can end on them.</summary>
+    public List<string> LastColumnJoints { get; private set; } = [];
 
     const int ColumnKind = 1, ColumnBayList = 1, FMadeByCoordinates = 127, FAutoMesh = 150;
 
@@ -2275,8 +2280,27 @@ public sealed partial class EdbEdits
         if (index == 0) throw new InvalidDataException($"The model has no pier label {pier}.");
         var labels = record.Items![FLabels];
         if (labels.Items is not { Count: 6 } slots || slots[FPierSlot].Kind != Kind.Double) throw NoTemplate("a frame's label list of six");
-        if (BitConverter.ToInt64(slots[FPierSlot].Bytes) != 0) throw Refused($"frame {frame}, which has a pier label already; the series gave one to a frame with none");
-        slots[FPierSlot].Bytes = BitConverter.GetBytes((long)index);
+        var held = BitConverter.ToInt64(slots[FPierSlot].Bytes);
+        if ((held & 0xFFFFFFFF) != 0) throw Refused($"frame {frame}, which has a pier label already; the series gave one to a frame with none");
+        slots[FPierSlot].Bytes = BitConverter.GetBytes(held | (long)(uint)index);
+        Changed();
+    }
+
+    /// <summary>Gives a frame a spandrel label that the model has, as ETABS did for beam B612 and S1 (R33 of the run copy)
+    /// and B608 and CPM-S1 (SP1, 2026-12-05): the label's place in the spandrel list, in the upper half of the sixth slot
+    /// of the frame's label list (the pier's place is the lower half).</summary>
+    public void SetFrameSpandrel(string frame, string spandrel)
+    {
+        var record = Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", 17);
+        var spandrels = Model.Section(DesignSection).Items is { Count: > SpandrelList } design && design[SpandrelList].Items is { } list && list.All(p => Is(p, "WallSpandrel", 3))
+            ? list : throw NoTemplate("the spandrel label list of format 3");
+        var index = spandrels.FindIndex(p => p.Field("Name")?.Text == spandrel) + 1;
+        if (index == 0) throw new InvalidDataException($"The model has no spandrel label {spandrel}.");
+        var labels = record.Items![FLabels];
+        if (labels.Items is not { Count: 6 } slots || slots[FPierSlot].Kind != Kind.Double) throw NoTemplate("a frame's label list of six");
+        var held = BitConverter.ToInt64(slots[FPierSlot].Bytes);
+        if (held >> 32 != 0) throw Refused($"frame {frame}, which has a spandrel label already; the saves gave one to a frame with none");
+        slots[FPierSlot].Bytes = BitConverter.GetBytes(held | ((long)index << 32));
         Changed();
     }
 
