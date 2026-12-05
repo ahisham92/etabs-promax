@@ -798,6 +798,15 @@ public static class SdbSave
             var from = S(like, "Section"); var t = D(r, "Thickness"); var colour = S(r, "Color");
             Do($"add shell section {name} {N(t)} like {from}{(material is null ? "" : " in " + material)}", e => e.AddShellSection(name, from, t, Color(colour), material));
         }
+        // New tendon sections (by strand area, as PropTendon.SetProp option 1 saves them: sdb-buttons-2 Q12).
+        var wasTendons = ByKey(was, "TENDON SECTION DEFINITIONS", "TendonSect");
+        foreach (var (name, r) in ByKey(now, "TENDON SECTION DEFINITIONS", "TendonSect").Where(kv => !wasTendons.ContainsKey(kv.Key)))
+        {
+            Handled("TENDON SECTION DEFINITIONS", r);
+            if (S(r, "Specify") != "Area" || S(r, "ModelOpt") != "Loads") { No($"tendon section {name}"); continue; }
+            var (material, area) = (S(r, "Material"), D(r, "Area"));
+            Do($"add tendon section {name} {N(area)} of {material}", e => e.AddTendonSection(name, material, area));
+        }
 
 
         // New materials: SAP2000's own defaults for the type (PropMaterial.SetMaterial), then the Engine's values where
