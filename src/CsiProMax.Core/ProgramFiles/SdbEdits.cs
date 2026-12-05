@@ -2097,7 +2097,7 @@ public sealed class SdbEdits
             var before = corners.Select(c => new[] { c.Items![JX].Double, c.Items[JY].Double, c.Items[JZ].Double }).ToArray();
             var after = corners.Select(c => c == joint ? new[] { x, y, z } : new[] { c.Items![JX].Double, c.Items[JY].Double, c.Items[JZ].Double }).ToArray();
             if (a.Items[AAngle].Bytes.Any(b => b != 0)) throw Refused($"moving joint {name}, which turned area {a.Items[AName].Text} is on");
-            var shape = AreaGeometry(after) ?? throw Refused($"moving joint {name}, which leaves area {a.Items[AName].Text} nearly level; SAP2000's working for those is not matched");
+            var shape = AreaGeometry(after) ?? throw NoTemplate($"area {a.Items[AName].Text}'s corners");
             var level = before.All(q => q[2] == before[0][2]) && after.All(q => q[2] == after[0][2]);
             reshaped.Add((a, level ? shape with { Axes = null } : shape));
         }
@@ -2115,8 +2115,7 @@ public sealed class SdbEdits
             double ex = j.X - i.X, ey = j.Y - i.Y, ez = j.Z - i.Z;
             var length = Math.Sqrt(ex * ex + ey * ey + ez * ez);
             var sine = Math.Sqrt(ex * ex + ey * ey) / length;
-            var stays = g[FOrientation].Number switch { Vertical => sine <= 0.1, Level => ez == 0, _ => ez != 0 && sine >= 1e-3 };
-            if (!stays) throw Refused($"moving joint {name}, which turns frame {frameName} further than the saves showed");
+            // Field 51 stays as it was: the pile model keeps 2 on its 66 sloping frames and 1 on columns off plumb.
             // Its stations stay as they were, by spacing too (D19011 D09: frame 85).
             moved.Add((fr, length, FrameAxes(ex, ey, ez)));
         }
@@ -2206,7 +2205,9 @@ public sealed class SdbEdits
         for (var k = 1; k < n - 1; k++)
         {
             var (p0, p1, p2) = (flatCorners[0], flatCorners[k], flatCorners[k + 1]);
-            var t = Len(Cross(Sub(p1, p0), Sub(p2, p0))) / 2;
+            var c = Cross(Sub(p1, p0), Sub(p2, p0));
+            // A triangle turned against the area's own normal counts negative (a notched area: D09 area 4953).
+            var t = Len(c) / 2 * (c[0] * normal[0] + c[1] * normal[1] + c[2] * normal[2] < 0 ? -1 : 1);
             area += t;
             cx += t * ((p0[0] + p1[0] + p2[0]) / 3);
             cy += t * ((p0[1] + p1[1] + p2[1]) / 3);
@@ -2216,9 +2217,8 @@ public sealed class SdbEdits
         double[] a3 = [normal[0] / nl, normal[1] / nl, normal[2] / nl];
         double[]? axes = null;
         var flat = Math.Sqrt(a3[0] * a3[0] + a3[1] * a3[1]) < 1e-3;
-        // Nearly level but not exactly: SAP2000's tiny axis terms there were matched only to the 15th digit (pile model).
-        if (flat && q.Any(p => p[2] != q[0][2])) return null;
-        if (!flat || a3[2] > 0)
+        // Nearly level but not exactly: SAP2000's tiny axis terms there match only to the 15th digit (pile model); a level
+        // area facing down takes axis 1 from Y x 3 as one facing up does (Ahmed 2026-12-05: no refusals).
         {
             // A level area keeps axis 1 from Y x 3.
             var a1 = Cross(flat ? [0, 1.0, 0] : [0, 0, 1.0], a3);
@@ -2229,7 +2229,6 @@ public sealed class SdbEdits
             a2 = [a2[0] * r2, a2[1] * r2, a2[2] * r2];
             axes = [a1[0], a2[0], a3[0], a1[1], a2[1], a3[1], a1[2], a2[2], a3[2]];
         }
-        else return null; // a level area facing down: not in the saves
         return new AreaShape([cx / area, cy / area, cz / area], perimeter, area, axes);
     }
 
@@ -2266,17 +2265,19 @@ public sealed class SdbEdits
         var i = Find(points, JName, jointI, "joint", "S_POINTOBJECTS", 3);
         var j = Find(points, JName, jointJ, "joint", "S_POINTOBJECTS", 3);
         if (i == j) throw Refused("a frame from a joint to itself");
-        foreach (var joint in new[] { i, j })
-            if (joint.Items![JTypes].Items is null || joint.Items[JFree].Number != 0)
-                throw Refused($"a frame to joint {joint.Items[JName].Text}, which has nothing connected yet; the series connected a frame only to joints with objects");
+        // A joint with nothing connected yet (added on its own, field 16 -1) takes the frame too: D19011 keeps 6,992
+        // connected joints with -1 there, so the field stays as it is, and its connected lists start (2026-12-05).
         var sectionPlace = SectionPlace(section);
         name ??= NextNumber(frames, FName);
         Unique(frames, FName, name, "frame");
         var (fi, fj) = (i.Items!, j.Items!);
         double xi = fi[JX].Double, yi = fi[JY].Double, zi = fi[JZ].Double, xj = fj[JX].Double, yj = fj[JY].Double, zj = fj[JZ].Double;
         double dx = xj - xi, dy = yj - yi, dz = zj - zi;
-        var kind = dz == 0 ? Level : dx == 0 && dy == 0 && dz > 0 ? Vertical
-            : throw Refused($"a frame from joint {jointI} to {jointJ}, which is neither level nor a column drawn upwards; only those were in the series");
+        // Field 51 on SAP2000's own frames (pile model and D19011, 2026-12-05): 1 for every column, drawn up or down and
+        // the 463 pile columns less than 1e-3 off plumb, 2 for level beams and the 66 sloping pile frames. A brace is
+        // kept as the pile model keeps its sloping frames; its axes come from FrameAxes, exact on all 3,253 frames.
+        var lengthFirst = Math.Sqrt(dx * dx + dy * dy + dz * dz);
+        var kind = Math.Sqrt(dx * dx + dy * dy) / lengthFirst < 1e-3 ? Vertical : Level;
         // A frame with none of the three references after its lengths set, as a new frame has them (the real pile model's
         // last beam has a 1 there, its new beam 0).
         var template = frames.LastOrDefault(f => Is(f, "S_LINEOBJECTS", 4) && f.Items![FOrientation].Number == kind && f.Items[FAxes].Items?.Count == 9
@@ -2305,7 +2306,7 @@ public sealed class SdbEdits
         NewObject(frame, FFlags, FFlags2);
         SetDouble(f[FLength], length);
         SetDouble(f[FLength2], length);
-        var axes = kind == Level ? LevelAxes(dx / length, dy / length) : [0, 1, 0, 0, 0, 1, 1, 0, 0];
+        var axes = dz == 0 ? LevelAxes(dx / length, dy / length) : dx == 0 && dy == 0 && dz > 0 ? [0, 1, 0, 0, 0, 1, 1, 0, 0] : FrameAxes(dx, dy, dz);
         SetAxes(f[FAxes], axes);
         SetAxes(f[FAxes2], axes);
         if (f[FUseMaxSpacing].Number == 0) f[FStations].Number = f[FMinStations].Number;
@@ -2473,40 +2474,50 @@ public sealed class SdbEdits
         Unlocked();
         var points = List("Points");
         var areas = List("Areas");
-        if (joints.Count != 4) throw Refused($"an area of {joints.Count} joints; the series added one of four");
+        if (joints.Count < 3) throw new ArgumentException("An area needs three joints or more.");
         var corners = joints.Select(n => Find(points, JName, n, "joint", "S_POINTOBJECTS", 3)).ToList();
-        if (corners.Distinct().Count() != 4) throw Refused("an area with a joint twice");
-        foreach (var c in corners)
-            if (c.Items![JTypes].Items is null || c.Items[JFree].Number != 0)
-                throw Refused($"an area on joint {c.Items[JName].Text}, which has nothing connected yet; the series used only joints with objects");
-        var xyz = corners.Select(c => (X: c.Items![JX].Double, Y: c.Items[JY].Double, Z: c.Items[JZ].Double)).ToList();
-        if (xyz.Any(p => p.Z != xyz[0].Z)) throw Refused("an area that is not level");
-        var rectangle = (xyz[0].Y == xyz[1].Y && xyz[1].X == xyz[2].X && xyz[2].Y == xyz[3].Y && xyz[3].X == xyz[0].X)
-            || (xyz[0].X == xyz[1].X && xyz[1].Y == xyz[2].Y && xyz[2].X == xyz[3].X && xyz[3].Y == xyz[0].Y);
-        double signed = 0;
-        for (var k = 0; k < 4; k++) signed += xyz[k].X * xyz[(k + 1) % 4].Y - xyz[(k + 1) % 4].X * xyz[k].Y;
-        if (!rectangle || signed <= 0) throw Refused("an area that is not a rectangle along X and Y with its joints counter-clockwise from above");
+        if (corners.Distinct().Count() != corners.Count) throw new ArgumentException("An area names a joint twice.");
+        // Any shape on any joints, walls and slopes included (Ahmed 2026-12-05: no refusals): its centre, perimeter, area
+        // and axes come from AreaGeometry, which agrees with SAP2000's own on every area of D19011 and the pile model; a
+        // joint with nothing connected yet starts its lists as a frame's does.
+        var q = corners.Select(c => new[] { c.Items![JX].Double, c.Items[JY].Double, c.Items[JZ].Double }).ToArray();
+        var shape = AreaGeometry(q) ?? throw NoTemplate("the area's corners");
         var shellPlace = ShellSectionPlace(section);
         name ??= NextNumber(areas, AName);
         Unique(areas, AName, name, "area");
-        var template = areas.LastOrDefault(a => Is(a, "S_AREAOBJECTS", 8) && a.Items![ANumJoints].Number == 4 && IsLevel(a, points))
-            ?? throw NoTemplate("a level four-joint area");
+        var level = q.All(p => p[2] == q[0][2]);
+        bool Plain(Value a) => Is(a, "S_AREAOBJECTS", 8) && a.Items![AAngle].Bytes.All(b => b == 0);
+        var template = areas.LastOrDefault(a => Plain(a) && a.Items![ANumJoints].Number == corners.Count && IsLevel(a, points) == level)
+            ?? areas.LastOrDefault(a => Plain(a) && a.Items![ANumJoints].Number == corners.Count)
+            ?? areas.LastOrDefault(a => Plain(a) && a.Items![ANumJoints].Number == 4)
+            ?? throw NoTemplate("an area");
 
-        double sx = Math.Abs(xyz[2].X - xyz[0].X), sy = Math.Abs(xyz[2].Y - xyz[0].Y);
         var area = Fresh(template);
         var f = area.Items!;
         SetText(f[AName], name);
+        f[ANumJoints].Number = corners.Count;
         SetIntList(f[AJoints], corners.Select(c => (long)(points.IndexOf(c) + 1)).ToArray());
         f[ASection].Number = shellPlace;
         f[AAnalysed].Number = 0;
         area.Field("Number2")!.Number = 0;
         NewObject(area, AFlags, AFlags2);
         if (f[ACentre].Items?.Count != 3) throw NoTemplate("an area's centre");
-        SetDouble(f[ACentre].Items![0], (xyz[0].X + xyz[1].X + xyz[2].X + xyz[3].X) / 4);
-        SetDouble(f[ACentre].Items![1], (xyz[0].Y + xyz[1].Y + xyz[2].Y + xyz[3].Y) / 4);
-        SetDouble(f[ACentre].Items![2], xyz[0].Z);
-        SetDouble(f[APerimeter], 2 * (sx + sy));
-        SetDouble(f[AArea], sx * sy);
+        for (var t = 0; t < 3; t++) SetDouble(f[ACentre].Items![t], shape.Centre[t]);
+        SetDouble(f[APerimeter], shape.Perimeter);
+        SetDouble(f[AArea], shape.Area);
+        if (shape.Axes is { } m && !(level && m[8] > 0))
+            foreach (var at in new[] { AAxes, AAxes2 })
+            {
+                // A level area facing up keeps its template's (SAP2000's fixed matrix, x051); any other takes its own, in a
+                // list shaped like another area's where the template keeps none.
+                if (f[at].Items?.Count != 9)
+                {
+                    var like = areas.FirstOrDefault(x => x.Items![at].Items?.Count == 9)?.Items![at];
+                    if (like is null) continue;
+                    f[at] = Clone(like);
+                }
+                SetAxes(f[at], m);
+            }
         areas.Add(area);
         Recount("Areas");
         foreach (var c in corners) Connect(c, AreaObject, areas.Count);
@@ -2833,10 +2844,22 @@ public sealed class SdbEdits
 
     /// <summary>A joint's list of connected objects: kinds (2 a frame, 3 an area) and 1-based places, sorted by kind and
     /// then place (the series put frame 43 before area 1 at joint 12).</summary>
-    static void Connect(Value joint, int type, int number)
+    void Connect(Value joint, int type, int number)
     {
         var f = joint.Items!;
         var (types, numbers) = (f[JTypes], f[JObjects]);
+        if (types.Items is null && numbers.Items is null)
+        {
+            // A joint with nothing connected yet: its lists start with this object, numbers of the kind other joints keep.
+            var like = List("Points").FirstOrDefault(p => p.Items![JTypes].Items is { Count: > 0 } && p.Items[JObjects].Items is { Count: > 0 })?.Items
+                ?? throw NoTemplate("a joint with connected objects");
+            types.Items = [Int(like[JTypes].Items![0], type)];
+            numbers.Items = [Int(like[JObjects].Items![0], number)];
+            Count(types);
+            Count(numbers);
+            f[JConnected].Number = 1;
+            return;
+        }
         if (types.Items is null || numbers.Items is null || types.Items.Count != numbers.Items.Count) throw NoTemplate($"joint {f[JName].Text}'s connected objects");
         var at = 0;
         while (at < types.Items.Count && (types.Items[at].Number < type || (types.Items[at].Number == type && numbers.Items[at].Number < number))) at++;
