@@ -192,6 +192,9 @@ public static partial class EdbModel
                 var flags = restraint.Class is null ? [] : List(restraint, 2);
                 var fixedDofs = Restraints.Where((_, i) => i < flags.Count && flags[i].Number != 0).ToList();
                 var inMesh = I(j, 48) != 0;
+                // A panel zone (field 39, the 1-based place in the panel zone properties) on a line of its own, as ETABS
+                // 23.2 writes it (POINTASSIGN "756" "ROOF-TOC" PANELZONE "PZone2", big test on Ahmed's run copy 2026-12-05).
+                if (I(j, 39) is var zone && zone > 0) { var (zp, zs) = Where(j); Line("POINTASSIGN", Q(zp), Q(zs), "PANELZONE", Q(Name(Records(s2, 13).Select(z => z.Field("Name")!.Text).ToList(), zone))); }
                 if (!inMesh && fixedDofs.Count == 0) continue;
                 var (p, s) = Where(j);
                 var words = new List<string> { "POINTASSIGN", Q(p), Q(s) };
@@ -254,23 +257,47 @@ public static partial class EdbModel
                         words.AddRange(["LENGTHOFFI", N(Ratio(0) * length), "LENGTHOFFJ", N(Ratio(1) * length)]);
                         if (Ratio(2) != 0) words.AddRange(["RIGIDZONE", N(Ratio(2))]);
                     }
+                    // The labels list of six eight-byte slots (field 64): M3 releases in the upper half of the third (1 I,
+                    // 2 J, 3 both), the pier label's place in the sixth. Other releases are not proven, so not written.
+                    var slots = f.Items[64].Items is { Count: 6 } six && six.All(v => v.Kind == Kind.Double) ? six : null;
+                    if (slots is not null && BitConverter.ToInt64(slots[2].Bytes) is var release && release != 0 && (release & 0xFFFFFFFF) == 0)
+                        switch (release >> 32)
+                        {
+                            case 1: words.AddRange(["RELEASE", Q("M3I")]); break;
+                            case 2: words.AddRange(["RELEASE", Q("M3J")]); break;
+                            case 3: words.AddRange(["RELEASE", Q("M3I M3J")]); break;
+                        }
                     var angle = f.Field("Angle")!.Double;
                     if (angle != 0) words.AddRange(["ANG", N(angle)]);
                     var cardinal = f.Field("CardinalPoint")!.Number;
                     if (cardinal != 10) words.AddRange(["CARDINALPT", Whole(cardinal)]);
+                    // The flag beside the cardinal point (field 61): 1 transforms the stiffness for the offsets.
+                    if (I(f, 61) == 1) words.AddRange(["TRANSFORMSTIFF", Q("Yes")]);
                     if (f.Field("StationBySpacing")!.Number != 0) words.AddRange(["MAXSTASPC", N(f.Field("MaxStaSpacing")!.Double)]);
                     else words.AddRange(["MINNUMSTA", Whole(f.Field("MinNumSta")!.Number)]);
-                    if (Child(f, "S_FrameAutoMesh") is { } mesh && I(mesh, 0) != 0) words.AddRange(["AUTOMESH", Q("YES"), "MESHATINTERSECTIONS", Q("YES")]);
+                    if (slots is not null && BitConverter.ToInt64(slots[5].Bytes) is var pier && pier > 0 && pier <= piers.Count) words.AddRange(["PIER", Q(piers[(int)pier - 1])]);
+                    if (Child(f, "S_FrameAutoMesh") is { } mesh && I(mesh, 0) != 0)
+                    {
+                        words.AddRange(["AUTOMESH", Q("YES"), "MESHATINTERSECTIONS", Q("YES")]);
+                        // A least number of segments: field 3 the flag, field 5 the number (MESHMINSEGMENTS "YES"
+                        // MINMESHSEGMENTS 4 in ETABS 23.2's .e2k of the big test's frame 1140).
+                        if (I(mesh, 3) == 1) words.AddRange(["MESHMINSEGMENTS", Q("YES"), "MINMESHSEGMENTS", Whole(I(mesh, 5))]);
+                    }
                     switch (f.Field("ColumnSplice")!.Number)
                     {
                         case 2: words.AddRange(["COLSPLICEOVERWRITE", Q("None")]); break;
                         case 3: words.AddRange(["COLSPLICEOVERWRITE", Q("At Height"), "COLSPLICEHEIGHT", N(f.Field("ColumnSpliceHeight")!.Double)]); break;
                     }
+                    // A user rebar ratio for creep: FrameRebarRatio field 5 is 1, the ratio the first of field 22.
+                    if (f.Field("RebarRatio") is { Class: "FrameRebarRatio" } creep && I(creep, 5) == 1 && List(creep, 22) is { Count: > 0 } ratios)
+                        words.AddRange(["REBARRATIOUSER", N(ratios[0].Double)]);
                 }
                 Line([.. words]);
                 if (Child(f, "FrameOffset") is not null) Line("LINEASSIGN", Q(LineName(f)), Q(Story(f.Field("Story")!.Number)), "OFFSETSYS", "LOCAL");
             }
         }
+
+        static readonly string[] AreaModifierWords = ["PROPMODF11", "PROPMODF22", "PROPMODF12", "PROPMODM11", "PROPMODM22", "PROPMODM12", "PROPMODV13", "PROPMODV23", "PROPMODM", "PROPMODW"];
 
         void AreaAssigns()
         {
@@ -280,6 +307,10 @@ public static partial class EdbModel
                 var words = new List<string> { "AREAASSIGN", Q(AreaName(s)), Q(Story(s.Field("Story")!.Number)) };
                 if (s.Field("Opening")!.Number != 0) { Line([.. words, "OPENING", Q("Yes")]); continue; }
                 words.AddRange(["SECTION", Q(Name(shells, s.Field("Section")!.Number))]);
+                // Stiffness modifiers (ShellModifier "Values": f11 f22 f12 m11 m22 m12 v13 v23 mass weight), those not 1.
+                if (s.Field("Modifiers") is { Class: "ShellModifier" } modifier && modifier.Field("Values")?.Items is { } mods)
+                    for (var i = 0; i < mods.Count && i < AreaModifierWords.Length; i++)
+                        if (mods[i].Double != 1) words.AddRange([AreaModifierWords[i], N(mods[i].Double)]);
                 if (s.Field("Pier")!.Number is var pier && pier > 0) words.AddRange(["PIER", Q(Name(piers, pier))]);
                 if (s.Field("Diaphragm")!.Number is var d && d > 0) words.AddRange(["DIAPH", Q(Name(diaphragms, d))]);
                 var angle = s.Field("Angle")!.Double;
@@ -310,7 +341,12 @@ public static partial class EdbModel
                         if (I(s, 44) != 0) words.AddRange(["MAXMESHSIZE", N(D(s, 45))]);
                         break;
                 }
-                words.AddRange(["ADDRESTRAINT", Q(wall || s.Format < 28 || I(s, 52) != 0 ? "Yes" : "No"), "CARDINALPOINT", Q(s.Field("InsertionTop")!.Number != 0 ? "TOP" : "MIDDLE"), "TRANSFORMSTIFFNESSFOROFFSETS", Q("No")]);
+                words.AddRange(["ADDRESTRAINT", Q(wall || s.Format < 28 || I(s, 52) != 0 ? "Yes" : "No")]);
+                // A wall's user rebar ratio for creep: ShellRebarRatio field 6 is 1, the ratio the first of field 31
+                // (REBARRATIOUSER 0.004 after ADDRESTRAINT in ETABS 23.2's .e2k, wall 240 of the big test, 2026-12-05).
+                if (s.Field("RebarRatio") is { Class: "ShellRebarRatio" } wallRatio && I(wallRatio, 6) == 1 && List(wallRatio, 31) is { Count: > 0 } wr)
+                    words.AddRange(["REBARRATIOUSER", N(wr[0].Double)]);
+                words.AddRange(["CARDINALPOINT", Q(s.Field("InsertionTop")!.Number != 0 ? "TOP" : "MIDDLE"), "TRANSFORMSTIFFNESSFOROFFSETS", Q("No")]);
                 Line([.. words]);
             }
         }
@@ -325,6 +361,29 @@ public static partial class EdbModel
                 var (line, story) = (Q(LineName(f)), Q(Story(f.Field("Story")!.Number)));
                 foreach (var l in Children(f, "TemperatureLoad"))
                     Line("LINELOAD", line, story, "TYPE", Q("TEMP"), "LC", Q(Name(patterns, l.Field("LoadPattern")!.Number)), "T", N(l.Field("T")!.Double));
+                // Point loads (FrameConcentratedLoad): a force or moment, its direction, relative distance and value.
+                foreach (var l in Children(f, "FrameConcentratedLoad"))
+                {
+                    var dir = Direction(l.Field("Dir")!.Number);
+                    if (dir is null) continue;
+                    var moment = l.Field("ForceOrMoment")!.Number == 2;
+                    Line("LINELOAD", line, story, "TYPE", Q(moment ? "POINTM" : "POINTF"), "DIR", Q(dir), "LC", Q(Name(patterns, l.Field("LoadPattern")!.Number)),
+                        moment ? "MVAL" : "FVAL", N(l.Field("Value")!.Double), "RDIST", N(l.Field("RelDist")!.Double));
+                }
+                // Open structure wind of the user's: the ice thickness in the eight bytes that end on the fourth field's
+                // byte, field 4 0 for a user coefficient in field 5 (ETABS 23.2: ICETHICKNESS 0.01 CF 1.6).
+                if (f.Field("Wind") is { Class: "WindOverwrite" } wind && wind.Items is { Count: 6 } w && w[0].Number == 1 && w[1].Kind == Kind.Double && w[2].Kind == Kind.Int32 && w[3].Kind == Kind.Byte)
+                {
+                    var block = w[1].Bytes.Concat(BitConverter.GetBytes((int)w[2].Number)).Append((byte)w[3].Number).ToArray();
+                    var ice = BitConverter.ToDouble(block, 5);
+                    if (ice != 0 || w[4].Number == 0)
+                    {
+                        var words = new List<string> { "LINELOAD", line, story, "TYPE", Q("OPENSTRUCTWIND") };
+                        if (ice != 0) words.AddRange(["ICETHICKNESS", N(ice)]);
+                        if (w[4].Number == 0) words.AddRange(["CF", N(w[5].Double)]);
+                        Line([.. words]);
+                    }
+                }
                 foreach (var l in Children(f, "FrameDistributedLoad"))
                 {
                     var dir = Direction(l.Field("Dir")!.Number);
