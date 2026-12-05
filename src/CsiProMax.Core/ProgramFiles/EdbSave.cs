@@ -17,7 +17,30 @@ public static class EdbSave
 {
     /// <summary><paramref name="Saved"/> is the written file's model, read back: what the Engine holds from then on
     /// (ETABS's own consequences of an edit, such as the load case a new pattern gets, are in it).</summary>
-    public sealed record Result(bool Written, IReadOnlyList<string> Edits, IReadOnlyList<string> Refused, StructuralModel? Saved = null);
+    /// <paramref name="Dropped"/> lists the joints a delete left alone, which ETABS takes away with the object (R10-R12):
+    /// the Engine drops them too (<see cref="DropLoneJoints"/>).</summary>
+    public sealed record Result(bool Written, IReadOnlyList<string> Edits, IReadOnlyList<string> Refused, StructuralModel? Saved = null, IReadOnlyList<string>? Dropped = null);
+
+    /// <summary>Takes out of the Engine's model what ETABS deleted with the objects: the lines read back without them
+    /// (plan points, joint assignments, joint loads, group entries) of the deleted objects' ends.</summary>
+    public static void DropLoneJoints(StructuralModel m, IReadOnlyList<string> dropped)
+    {
+        foreach (var line in dropped)
+        {
+            var t = E2kText.Tokenize(line);
+            string U(int i) => t.Count > i ? t[i].Trim('"') : "";
+            switch (t[0])
+            {
+                case "POINT": m.Points.RemoveAll(p => p.Name == U(1)); break;
+                case "POINTASSIGN": m.PointAssigns.RemoveAll(a => a.Point == U(1) && a.Story == U(2)); break;
+                case "POINTLOAD": m.PointLoads.RemoveAll(l => l.Object == U(1) && l.Story == U(2)); break;
+                case "GROUP":
+                    foreach (var r in m.Passthrough)
+                        r.Lines.RemoveAll(l => Regex.Replace(l.Trim(), @"\s+", " ") == line);
+                    break;
+            }
+        }
+    }
 
     static readonly string[] PatternTypes = ["", "Dead", "Super Dead", "Live", "Reducible Live", "Seismic", "Wind", "Snow", "Other", "", "Temperature", "Roof Live"];
 
@@ -100,11 +123,52 @@ public static class EdbSave
             return true;
         }
         var differ = Differences(back, target).Where(d => !(d.StartsWith(fileOnly, StringComparison.Ordinal) && (added.Any(a => Own(d[fileOnly.Length..], a)) || Default(d[fileOnly.Length..])))).ToList();
+        // A deleted object's ends that nothing else holds go with it in ETABS, with their assignments, loads and group
+        // places (R10-R12): read back without them is right, and the Engine drops them the same way.
+        const string engineOnly = "only in the Engine: ";
+        var ends = DeletedEnds(before, target);
+        var dropped = differ.Where(d => d.StartsWith(engineOnly, StringComparison.Ordinal) && LoneEnd(d[engineOnly.Length..], ends)).Select(d => d[engineOnly.Length..]).ToList();
+        if (dropped.Count > 0)
+        {
+            DropLoneJoints(target, dropped);
+            differ = Differences(back, target).Where(d => !(d.StartsWith(fileOnly, StringComparison.Ordinal) && (added.Any(a => Own(d[fileOnly.Length..], a)) || Default(d[fileOnly.Length..])))).ToList();
+        }
         if (differ.Count > 0) return new Result(false, edits, differ.Select(d => "read back: " + d).Take(12).ToList());
         var temp = output + ".writing";
         File.WriteAllBytes(temp, bytes);
         File.Move(temp, output, overwrite: true);
-        return new Result(true, edits, [], back);
+        return new Result(true, edits, [], back, dropped);
+    }
+
+    /// <summary>The plan points at the ends and corners of the frames and areas the Engine deleted, and the objects
+    /// themselves as LINE|label|story and AREA|label|story (their places in groups go with them).</summary>
+    static HashSet<string> DeletedEnds(StructuralModel was, StructuralModel now)
+    {
+        var ends = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var a in was.LineAssigns.Where(a => !now.LineAssigns.Any(b => b.Label == a.Label && b.Story == a.Story)))
+        {
+            ends.Add($"LINE|{a.Label}|{a.Story}");
+            if (was.Lines.Find(l => l.Label == a.Label) is { } l) { ends.Add(l.PointI); ends.Add(l.PointJ); }
+        }
+        foreach (var a in was.AreaAssigns.Where(a => !now.AreaAssigns.Any(b => b.Label == a.Label && b.Story == a.Story)))
+        {
+            ends.Add($"AREA|{a.Label}|{a.Story}");
+            if (was.Areas.Find(x => x.Label == a.Label) is { } area) ends.UnionWith(area.PointNames);
+        }
+        return ends;
+    }
+
+    static bool LoneEnd(string line, HashSet<string> ends)
+    {
+        if (ends.Count == 0) return false;
+        var t = E2kText.Tokenize(line);
+        if (t.Count < 2) return false;
+        return t[0] switch
+        {
+            "POINT" or "POINTASSIGN" or "POINTLOAD" => ends.Contains(t[1].Trim('"')),
+            "GROUP" => t.Count >= 4 && (t[2] == "POINT" && ends.Contains(t[3].Trim('"')) || t[2] is "LINE" or "AREA" && t.Count >= 5 && ends.Contains(t[2] + "|" + t[3].Trim('"') + "|" + t[4].Trim('"'))),
+            _ => false,
+        };
     }
 
     /// <summary>For each definition the Engine added ("MATERIAL \"name\""), the keywords the Engine's own lines give it.</summary>
@@ -454,7 +518,10 @@ public static class EdbSave
                     Do($"{label}: point load {N(f)} at {N(rd)} in {pattern}", e => e.AddFramePointLoad(U(), pattern, rd, f));
                 else No($"{label}: load {string.Join(" ", l.Tokens)}");
             }
-            foreach (var (key, n) in a) if (b.GetValueOrDefault(key) < n) No($"deleting or changing a {kind} load ({key})");
+            // A deleted object's loads go with it (ETABS keeps them in the object's own record).
+            var gone = (kind == "frame" ? was.LineAssigns.Where(x => !now.LineAssigns.Any(y => y.Label == x.Label && y.Story == x.Story)).Select(x => $"{x.Label}|{x.Story}|")
+                : was.AreaAssigns.Where(x => !now.AreaAssigns.Any(y => y.Label == x.Label && y.Story == x.Story)).Select(x => $"{x.Label}|{x.Story}|")).ToList();
+            foreach (var (key, n) in a) if (b.GetValueOrDefault(key) < n && !gone.Any(g => key.StartsWith(g, StringComparison.Ordinal))) No($"deleting or changing a {kind} load ({key})");
         }
         static string Key(ObjectLoad l) => l.Object + "|" + l.Story + "|" + string.Join(" ", l.Tokens);
 

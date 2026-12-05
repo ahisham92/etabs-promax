@@ -46,6 +46,8 @@ public sealed partial class EdbEdits
         var bays = Bays();
         var bay = (int)f[FBay].Number;
         var shared = frames.Any(o => o != frame && o.Items![FKind].Number == BeamKind && o.Items[FBay].Number == bay);
+        // Its ends that stay list it no more (as the last-frame delete of the series, and the area delete of R11).
+        foreach (var end in ends.Where(e => !orphans.Contains(e))) Disconnect(joints[end - 1], FrameObject, number);
         frames.RemoveAt(number - 1);
         RenumberInGroups(groups, "NLines", number);
         if (!shared)
@@ -57,22 +59,83 @@ public sealed partial class EdbEdits
         // The joints nothing uses any more, last first so the numbers below stay right.
         foreach (var joint in orphans.OrderByDescending(n => n)) RemoveJoint(joint, joints, frames, shells, groups);
 
-        // Plan points no joint or bay uses any more.
+        // Plan points no joint or bay uses any more (only those the frame stood on).
+        DropOrphanPoints(joints);
+        Changed();
+    }
+
+    /// <summary>Deletes a floor, wall or opening anywhere in the area list, as ETABS 23.2 did with F57 (area 1 of 1380,
+    /// in groups All and Drop, R11) and F664 (R12): later areas move up one, groups drop it, its bay goes when no other
+    /// area of the same bay list uses it, and corners nothing else uses go as the beam's ends did.</summary>
+    void DeleteAreaAnywhere(string name)
+    {
+        var joints = List(ObjectsSection, JointList, "joints");
+        var frames = List(ObjectsSection, FrameList, "frames");
+        var shells = List(ObjectsSection, ShellList, "areas");
+        var shell = Find(shells, SName, name, "area", "Shell", 30);
+        var number = shells.IndexOf(shell) + 1;
+        var a = shell.Items!;
+        foreach (var o in shells) if (!Is(o, "Shell", 30)) throw Refused($"area {o.Items![SName].Text} of format {o.Format}");
+        foreach (var j in joints) if (!Is(j, "Joint", 8)) throw Refused($"joint {j.Items![JName].Text} of format {j.Format}");
+        var groups = Model.Section(GroupsSection).All("Group").Where(g => g.Field("IsAll")?.Number == 0).ToList();
+        foreach (var g in groups) if (!Is(g, "Group", 7)) throw Refused($"group {g.Field("Name")?.Text} of format {g.Format}");
+
+        var corners = (a[SJoints].Items ?? []).Select(e => (int)e.Number).Distinct().ToList();
+        var used = shells.Where(o => o != shell).SelectMany(o => o.Items![SJoints].Items ?? []).Concat(frames.SelectMany(f => f.Items![FJoints].Items ?? []))
+            .Select(v => (int)v.Number).ToHashSet();
+        var orphans = new List<int>();
+        foreach (var c in corners.Where(c => !used.Contains(c)))
+        {
+            var j = joints[c - 1].Items!;
+            if (j[JRestraint].Class is not null)
+                throw Refused($"deleting area {name}, whose corner joint {j[JName].Text} would be left alone with a restraint; ETABS's own delete of such a joint is not proven");
+            orphans.Add(c);
+        }
+
+        // Its bay list: an opening's (8), a wall's (6) or a floor's (7).
+        static int ListOf(List<Value> f) => f[SOpening].Number != 0 ? OpeningBayList : f[SKind].Number == WallKind ? WallBayList : FloorBayList;
+        var bayList = ListOf(a);
+        if (bayList == FloorBayList && a[SKind].Number != FloorKind) throw Refused($"deleting area {name} of kind {a[SKind].Number}; floors, walls and openings are proven");
+        var bays = Model.Section(BaysSection).Items![bayList].Items
+            ?? throw Refused($"deleting area {name}, whose bay list {bayList} is empty");
+        var bay = (int)a[SBay].Number;
+        var shared = shells.Any(o => o != shell && ListOf(o.Items!) == bayList && o.Items![SBay].Number == bay);
+        // Unlike a beam's delete, ETABS takes the area out of its other corners' connection lists (R11: joints 920-924),
+        // leaving the later area numbers there as they were.
+        foreach (var c in corners.Where(c => !orphans.Contains(c))) Disconnect(joints[c - 1], AreaObject, number);
+        shells.RemoveAt(number - 1);
+        RenumberInGroups(groups, "NAreas", number);
+        // Each wall section's list of the areas that use it (field 10) is renumbered (R11).
+        foreach (var w in Enumerable.Range(1, Model.SectionCount).SelectMany(n => Model.Section(n).All("WallSection")))
+            if (w.Format == 3 && w.Items!.Count > 10 && w.Items[10].Items is { } users)
+            {
+                users.RemoveAll(u => u.Number == number);
+                foreach (var u in users) if (u.Number > number) u.Number--;
+            }
+        if (!shared)
+        {
+            bays.RemoveAt(bay - 1);
+            foreach (var o in shells) if (ListOf(o.Items!) == bayList && o.Items![SBay].Number > bay) o.Items[SBay].Number--;
+        }
+        foreach (var joint in orphans.OrderByDescending(n => n)) RemoveJoint(joint, joints, frames, shells, groups);
+        DropOrphanPoints(joints);
+        Changed();
+    }
+
+    void DropOrphanPoints(List<Value> joints)
+    {
         var points = List(BaysSection, PointNameList, "plan points");
         var bayLists = Model.Section(BaysSection).Items!.Where(l => l.Items is not null).SelectMany(l => l.Items!).ToList();
         var bayRefs = bayLists.Where(b => Is(b, "LineBay", 1)).SelectMany(b => new[] { b.Field("PointI")!, b.Field("PointJ")! })
             .Concat(bayLists.Where(b => Is(b, "AreaBay", 1)).SelectMany(b => (b.Items![5].Items ?? []).Concat([b.Field("PanelPointI")!, b.Field("PanelPointJ")!]))).ToList();
         var pointsUsed = joints.Select(j => (int)j.Items![JNumber].Number).Concat(bayRefs.Select(r => (int)r.Number)).ToHashSet();
-        foreach (var p in Enumerable.Range(1, points.Count).Where(p => !pointsUsed.Contains(p)).OrderByDescending(p => p).ToList())
+        foreach (var p in orphanPoints.Where(p => !pointsUsed.Contains(p)).OrderByDescending(p => p).ToList())
         {
-            // Only the points the deleted frame stood on are taken away: other unused points were there before.
-            if (!orphanPoints.Contains(p)) continue;
             points.RemoveAt(p - 1);
             foreach (var j in joints) if (j.Items![JNumber].Number > p) j.Items[JNumber].Number--;
             foreach (var r in bayRefs) if (r.Number > p) r.Number--;
         }
         orphanPoints.Clear();
-        Changed();
     }
 
     readonly HashSet<int> orphanPoints = [];

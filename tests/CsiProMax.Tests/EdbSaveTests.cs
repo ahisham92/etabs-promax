@@ -47,6 +47,33 @@ static class EdbSaveTests
         var copy = Path.Combine(folder, "models", "run-copy.EDB");
         string Out(string name) => Path.Combine(Path.GetTempPath(), "cpm-edbsave-" + name + ".EDB");
 
+        // Deletes in the middle of the lists, against ETABS 23.2's own deletes of the same objects (R10-R12, 2026-12-05):
+        // only the mesh may differ (the writer drops every mesh; ETABS makes it again), and the save marks.
+        var saves = Path.Combine(folder, "etabs-saves", "run-copy");
+        foreach (var (file, delete) in new (string, Action<EdbEdits>)[]
+        {
+            ("R10-delete-middle-beam", e => e.DeleteFrame("711")),
+            ("R11-delete-middle-slab", e => e.DeleteArea("1")),
+            ("R12-delete-grouped-slab", e => e.DeleteArea("1380")),
+        })
+            yield return ($"edb save: {file} written as ETABS deletes it", () =>
+            {
+                var model = ProgramModel.Open(Path.Combine(saves, "R00-resave-unchanged.EDB"));
+                delete(new EdbEdits(model));
+                AnalysisResults.ModelChanged(model);
+                var written = Out(file);
+                model.Write(written);
+                model = ProgramModel.Open(written);
+                File.Delete(written);
+                var theirs = ProgramModel.Open(Path.Combine(saves, file + ".EDB"));
+                var mesh = new[] { "/Shell@30/96", "/Shell@30/98", "/Shell@30/100", "/NumMeshPoints", "/NumMeshElements", "/S_FrameAutoMesh@1/" };
+                var left = ProgramFileDiff.Of(model, theirs, new HashSet<int> { 9, 10, 11 })
+                    .Where(d => !(d.Section == 1 && d.Path.EndsWith("/ProjectInformation@6/14")))
+                    .Where(d => !mesh.Any(d.Path.Contains))
+                    .ToList();
+                Check(left.Count == 0, $"{left.Count} differences, first {string.Join("; ", left.Take(5).Select(d => $"{d.Section}{d.Path}: {d.Ours} | {d.Theirs}"))}");
+            });
+
         yield return ("edb save: the run copy opened and saved unchanged writes nothing", () =>
         {
             var model = EdbSave.Open(copy);
@@ -136,9 +163,10 @@ static class EdbSaveProbe
                 ("new column at a new point", m => m.AddColumn(999, 999, S, m.LineAssigns.First(a => m.Line(a.Label)?.Kind == LineKind.Column).Section!)),
                 ("new slab over three columns", m => m.AddSlab([(c1.X, c1.Y), (c2.X, c2.Y), (c3.X, c3.Y)], S, slab.Section!)),
                 ("new wall between two columns", m => m.AddWall(c1.X, c1.Y, c2.X, c2.Y, S, m.ShellSections.First(x => x.IsWall).Name)),
-                ("delete the last beam", m => { var l = m.LineAssigns.Last(a => m.Line(a.Label)?.Kind == LineKind.Beam); m.LineAssigns.Remove(l); }),
-                ("delete a beam in the middle", m => m.LineAssigns.Remove(m.LineAssigns.First(a => a.Story == S && m.Line(a.Label)?.Kind == LineKind.Beam))),
-                ("delete the last slab", m => m.AreaAssigns.Remove(m.AreaAssigns.Last(a => m.Areas.Find(x => x.Label == a.Label)?.Kind == AreaKind.Floor))),
+                ("delete the last beam", m => { var l = m.LineAssigns.Last(a => m.Line(a.Label)?.Kind == LineKind.Beam); ModelOps.Remove(m, new ModelOps.Obj(true, l.Label, l.Story)); }),
+                ("delete a beam in the middle", m => { var l = m.LineAssigns.First(a => a.Story == S && m.Line(a.Label)?.Kind == LineKind.Beam); ModelOps.Remove(m, new ModelOps.Obj(true, l.Label, l.Story)); }),
+                ("delete the last slab", m => { var a = m.AreaAssigns.Last(a => m.Areas.Find(x => x.Label == a.Label)?.Kind == AreaKind.Floor); ModelOps.Remove(m, new ModelOps.Obj(false, a.Label, a.Story)); }),
+                ("delete a slab in the middle", m => { var a = m.AreaAssigns.First(a => a.Story == S && m.Areas.Find(x => x.Label == a.Label)?.Kind == AreaKind.Floor); ModelOps.Remove(m, new ModelOps.Obj(false, a.Label, a.Story)); }),
                 ("new concrete", m => m.AddConcrete("C 60 ENGINE", 60000, 36000000, 25)),
                 ("new rectangle section", m => m.AddRectangularSection("R 450x750", conc, 0.75, 0.45, true)),
                 ("new slab property", m => m.AddSlabSection("S 275 ENGINE", conc, 0.275)),

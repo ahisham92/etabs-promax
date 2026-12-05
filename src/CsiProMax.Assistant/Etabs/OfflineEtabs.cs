@@ -479,6 +479,8 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         // gravity pattern in the P-Delta set: the read-back differs from the model only by those, so the file's cases
         // and its text kept word for word are taken as they are).
         if (r.Saved is { } saved) { Model.LoadCases = saved.LoadCases; Model.Passthrough = saved.Passthrough; }
+        // The joints a delete left alone, which the program deletes with the object.
+        if (r.Dropped is { Count: > 0 } dropped) CsiProMax.ProgramFiles.EdbSave.DropLoneJoints(Model, dropped);
         Model.OpenedFrom = new OpenedFromFile { Path = from.Path, WrittenUtc = File.GetLastWriteTimeUtc(from.Path), Stamp = ModelFile.Stamp(Model) };
         Unsaved = false; Revision++;
         var changes = r.Edits.Count(e => !e.StartsWith("results cleared", StringComparison.Ordinal));
