@@ -42,6 +42,9 @@ static class ModellingCaptureTests
             var window = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Panel/Host/MainWindow.cs"));
             Check(window.Contains("$\"Run _modelling field test for {program.Name}…\"", StringComparison.Ordinal), "no Help item named Run modelling field test for <program>");
             Check(window.Contains("Add(help, ModellingTestTitle(program), () => RunFieldTest(full: true, only: program, modelling: true));", StringComparison.Ordinal), "the Help item does not start the modelling test of that program");
+            // One click for all the programs installed (Ahmed 2026-12-05), shown when there is more than one.
+            Check(window.Contains("if (modellingPrograms.Count > 1) Add(help, ModellingAllTitle, () => RunFieldTest(full: true, modelling: true));", StringComparison.Ordinal)
+                && window.Contains("ModellingAllTitle = \"Run modelling field test for _all programs…\";", StringComparison.Ordinal), "no one click for every program's modelling test");
             Check(window.Contains("StartFull(etabs.Link, \"the Help menu\", retest, only, modelling)", StringComparison.Ordinal), "the Help menu's start does not pass modelling on");
             Check(window.Contains("new[] { here }.Concat(installed)", StringComparison.Ordinal), "the program the window is in is not always offered");
             var runs = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Panel/Tools/SelfTestTools.cs"));
