@@ -663,7 +663,7 @@ public static partial class EdbModel
             }
         }
 
-        static readonly string[] PatternTypes = ["", "Dead", "Super Dead", "Live", "Reducible Live", "Seismic", "Wind", "Snow", "Other", "", "Temperature", "Roof Live"];
+        static readonly string[] PatternTypes = ["", "Dead", "Super Dead", "Live", "Reducible Live", "Seismic", "Wind", "Snow", "Other", "", "Temperature", "Roof Live", .. Enumerable.Repeat("", 20), "Prestress-Final"];
 
         /// <summary>Load patterns, not the program's own (a name starting "~"), then the definitions of their automatic
         /// seismic and wind loads (SEISMIC, WIND and WINDEXPOSURE lines).</summary>
@@ -1038,8 +1038,10 @@ public static partial class EdbModel
                         break;
                     case 2:
                         // Nonlinear static, as ETABS 23.2's own .e2k of CPM-NLS and CPM-NLS2 (request 10, C01 and C05).
-                        Line("LOADCASE", name, "TYPE", Q("Nonlinear Static"), "INITCOND", I(c, 8) > 0 ? init : Q("NONE"), "MODALCASE", Q(Name(cases, I(c, 9))),
-                            "MASSSOURCE", Q(MassSourceName(Text(c.Field("MassSourceGuid"))) ?? "Previous"));
+                        // A case Convert Combos to Nonlinear Cases made has no modal case (request 12, N01): no MODALCASE.
+                        Line([.. new[] { "LOADCASE", name, "TYPE", Q("Nonlinear Static"), "INITCOND", I(c, 8) > 0 ? init : Q("NONE") },
+                            .. I(c, 9) > 0 ? new[] { "MODALCASE", Q(Name(cases, I(c, 9))) } : [],
+                            "MASSSOURCE", Q(MassSourceName(Text(c.Field("MassSourceGuid"))) ?? "Previous")]);
                         foreach (var l in loads.Where(l => l.Field("LoadType")!.Number == 1))
                             Line("LOADCASE", name, "LOADPAT", Q(Name(patterns, l.Field("LoadName")!.Number)), "SF", N(D(l, 18)));
                         if (c.Items![30] is { Class: "Nonlinearity" } nl && nl.Field("Type")!.Number == 256) Line("LOADCASE", name, "NLGEOMTYPE", Q("PDelta"));
@@ -1054,6 +1056,10 @@ public static partial class EdbModel
                             if (nls.Items![44].Bytes is { Length: >= 4 } rb ? BitConverter.ToInt32(rb, 0) == 0 : nls.Items[44].Number == 0) Line("LOADCASE", name, "RESULTSSAVED", Q("Final"));
                             if (I(nls, 48) == 1) Line("LOADCASE", name, "SOLUTIONSCHEME", Q("Iterative Events"), "MAXTOTALSTEPS", N(I(nls, 13)), "MAXNULLSTEPS", N(I(nls, 12)), "MAXEVENTSPERSTEP", N(I(nls, 47)));
                         }
+                        break;
+                    case 5:
+                        // Hyperstatic (request 12, H01): the base case's place from 1 in field 10, support 1 "Springs", scale in field 12.
+                        Line("LOADCASE", name, "TYPE", Q("Hyperstatic"), "HYPERSTATICCASE", Q(Name(cases, I(c, 10))), "HYPERSTATICSUPPORT", Q(c.Items![16].Bytes is { Length: >= 4 } sb && BitConverter.ToInt32(sb, 0) == 1 ? "Springs" : "Support" + Convert.ToHexString(c.Items[16].Bytes ?? [])), "HYPERSTATICSF", N(D(c, 12)));
                         break;
                     case 13:
                         // Buckling (request 10, C02).

@@ -204,6 +204,9 @@ public static class ModelTextTools
         // model was read from: an edit of the text keeps them, so the Engine saves the edit into that .EDB (or .SDB) as the
         // difference from the file, like any other command (Ahmed 2026-12-05, every Engine button writes the program's
         // file directly; edit_model_text was "not on the .EDB" in the every-command test).
+        // Only for a model read from the program's own file: a model from a text file is its text alone, as before
+        // (the edit-carry test's SAP2000 and SAFE samples).
+        if (from.OpenedFrom is null) return;
         to.Target = from.Target;
         to.DefinitionTables ??= from.DefinitionTables;
         to.Kept ??= from.Kept;

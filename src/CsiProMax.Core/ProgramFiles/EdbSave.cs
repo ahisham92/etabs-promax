@@ -42,7 +42,8 @@ public static class EdbSave
         }
     }
 
-    static readonly string[] PatternTypes = ["", "Dead", "Super Dead", "Live", "Reducible Live", "Seismic", "Wind", "Snow", "Other", "", "Temperature", "Roof Live"];
+    // 32 Prestress-Final: request 12, H00 (the API's PrestressFinal type 34 is 32 in the file).
+    static readonly string[] PatternTypes = ["", "Dead", "Super Dead", "Live", "Reducible Live", "Seismic", "Wind", "Snow", "Other", "", "Temperature", "Roof Live", .. Enumerable.Repeat("", 20), "Prestress-Final"];
 
     /// <summary>The file's model, read without the program, as the Engine opens it.</summary>
     public static StructuralModel Open(string path)
@@ -306,7 +307,7 @@ public static class EdbSave
             var type = Array.FindIndex(PatternTypes, t => t.Equals(p.Type, StringComparison.OrdinalIgnoreCase));
             if (type <= 0 || p.Extra.Count > 0 || p.Auto is not null) { No($"load pattern {p.Name} ({p.Type})"); continue; }
             var sw = p.SelfWeight;
-            Do($"add load pattern {p.Name} ({p.Type})", e => e.AddLoadPattern(p.Name, type, sw));
+            Do($"add load pattern {p.Name} ({p.Type})", e => { if (type == EdbEdits.PrestressFinalPattern) e.AddPrestressFinalPattern(p.Name, sw); else e.AddLoadPattern(p.Name, type, sw); });
         }
         foreach (var p in Enumerable.Reverse(was.LoadPatterns).Where(p => now.LoadPatterns.All(q => q.Name != p.Name))) Delete(3, $"delete load pattern {p.Name}", e => e.DeleteLoadPattern(p.Name));
 
@@ -416,7 +417,7 @@ public static class EdbSave
                 if (E2kText.Value(l, "TYPE") is { } type) { ok &= type == "Linear Static"; continue; }
                 if (E2kText.Value(l, "LOADPAT") is { } pat && Number(l, "SF") is { } sf) loads.Add((pat, sf));
             }
-            if (!ok) { CasePlan(was, c, Do, No); continue; }
+            if (!ok) { CasePlan(was, now, c, Do, No); continue; }
             if (loads.Count == 0) { No($"load case {c.Name}"); continue; }
             Do($"add linear static case {c.Name}", e => e.AddLinearStaticCase(c.Name, loads));
         }
@@ -900,14 +901,23 @@ public static class EdbSave
     /// every-button test), each as ETABS 23.2 saved it (request 10, C01-C05): nonlinear static from zero with P-Delta or
     /// none, buckling, response spectrum and linear modal history on the model's first modal case. What ETABS's save
     /// did not show (large displacements, a case to start from, other combinations, angles) is named.</summary>
-    static readonly string[] CaseKinds = ["Nonlinear Static", "Buckling", "Response Spectrum", "Linear Modal History"];
+    static readonly string[] CaseKinds = ["Nonlinear Static", "Buckling", "Response Spectrum", "Linear Modal History", "Hyperstatic"];
 
-    static void CasePlan(StructuralModel was, LoadCase c, Action<string, Action<EdbEdits>> Do, Action<string> No)
+    static void CasePlan(StructuralModel was, StructuralModel now, LoadCase c, Action<string, Action<EdbEdits>> Do, Action<string> No)
     {
         var d = AnalysisDefs.ReadCase(c);
         var name = c.Name;
         var what = $"{d.Type} case {name}";
         if (!CaseKinds.Contains(d.Type)) { No(what); return; }
+        if (d.Type == "Hyperstatic")
+        {
+            // Define > Load Cases > Hyperstatic (request 12, H01): a base case the file has, scale 1, on springs.
+            var (baseCase, sf, support) = Hyperstatic(c);
+            if (baseCase is null || sf != 1 || support is not (null or "Springs") || was.LoadCases.All(x => x.Name != baseCase) && now.LoadPatterns.All(p => p.Name != baseCase))
+            { No($"{what} (base {baseCase ?? "none"}, scale {sf}, {support})"); return; }
+            Do($"add hyperstatic case {name} of {baseCase}", e => e.AddHyperstaticCase(name, baseCase));
+            return;
+        }
         if (d.InitialCase is not null) { No($"{what} starting from {d.InitialCase}"); return; }
         var patterns = d.Loads.Where(l => l.Kind == "pattern").Select(l => (l.Name, l.Factor)).ToList();
         var accels = d.Loads.Where(l => l.Kind == "accel").Select(l => (Direction: l.Name, Function: l.Function ?? "", Scale: l.Factor)).ToList();
@@ -917,6 +927,14 @@ public static class EdbSave
             case "Nonlinear Static":
                 if (accels.Count > 0 || patterns.Count == 0 || d.Geometric is not ("None" or "P-Delta")) { No($"{what} ({d.Geometric}, {accels.Count} accelerations)"); return; }
                 var pDelta = d.Geometric == "P-Delta";
+                // Convert Combos to Nonlinear Cases (request 12, N01): the combination the file has now takes this case alone.
+                if (pDelta && now.Combos.FirstOrDefault(x => x.Lines.Where(l => l.Count > 0 && l[0] is "LOADCASE" or "LOADCOMBO").Select(l => string.Join(" ", l.Select(Norm))).SequenceEqual(["LOADCASE " + E2kText.Quote(name) + " SF 1"])) is { } converted
+                    && was.Combos.Find(x => x.Name == converted.Name) is { } before && before.Lines.All(l => !l.Contains(E2kText.Quote(name))))
+                {
+                    var combo = converted.Name;
+                    Do($"convert combination {combo} to the nonlinear static case {name}", e => e.ConvertComboToNonlinear(combo, name, patterns));
+                    return;
+                }
                 Do($"add nonlinear static case {name}{(pDelta ? " with P-Delta" : "")}", e => e.AddNonlinearStaticCase(name, patterns, pDelta));
                 return;
             case "Buckling":
@@ -944,6 +962,7 @@ public static class EdbSave
     /// ETABS's own words (C06-all), the Engine in its own.</summary>
     static string Meaning(LoadCase c)
     {
+        if (AnalysisDefs.CaseType(c) == "Hyperstatic") { var (b, sf, support) = Hyperstatic(c); return $"Hyperstatic of {b} x {E2kText.Number(sf)} on {support ?? "Springs"}"; }
         var d = AnalysisDefs.ReadCase(c);
         var loads = string.Join(", ", d.Loads.Select(l => $"{l.Kind} {l.Name} {l.Function} {E2kText.Number(l.Factor)} {E2kText.Number(l.Angle)} {E2kText.Number(l.Arrival)}"));
         var more = d.Type switch
@@ -955,6 +974,12 @@ public static class EdbSave
             _ => "",
         };
         return $"{d.Type} from {d.InitialCase ?? "zero"}: {loads}; {more}";
+    }
+
+    static (string? Base, double Scale, string? Support) Hyperstatic(LoadCase c)
+    {
+        string? V(string key) => c.Lines.Select(l => E2kText.Value(l, key)).FirstOrDefault(v => v is not null);
+        return (V("HYPERSTATICCASE") is { } b ? E2kText.Unquote(b) : null, E2kText.TryNumber(V("HYPERSTATICSF"), out var sf) ? sf : 1, V("HYPERSTATICSUPPORT") is { } s ? E2kText.Unquote(s) : null);
     }
 
     static void GridPlan(StructuralModel was, StructuralModel now, Action<string, Action<EdbEdits>> Do, Action<string> No)

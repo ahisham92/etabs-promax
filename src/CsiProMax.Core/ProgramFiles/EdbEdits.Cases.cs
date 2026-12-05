@@ -181,7 +181,7 @@ public sealed partial class EdbEdits
 
     // ---- load cases beyond linear static ----
 
-    const int LinearModalHistoryType = 9, BucklingType = 13; // NonlinearStaticType 2 is in EdbEdits.DefinitionDeletes
+    const int LinearModalHistoryType = 9, BucklingType = 13, HyperstaticType = 5, HyperstaticCaseKind = 34; // NonlinearStaticType 2 is in EdbEdits.DefinitionDeletes
     const int CaseInitial = 8, CaseModal = 9, CaseEccentricity = 47, CaseKindPatternAccel = 5;
     const int PDeltaNonlinearity = 256;
 
@@ -204,6 +204,57 @@ public sealed partial class EdbEdits
         var nonlinearity = c[30].Class == "Nonlinearity" ? c[30] : throw NoTemplate("a load case's geometric nonlinearity");
         nonlinearity.Field("Type")!.Number = pDelta ? PDeltaNonlinearity : 0;
         SetCaseKind(c, loads[0].Pattern);
+        Changed();
+    }
+
+    /// <summary>Adds a Prestress-Final load pattern (file type 32), as ETABS 23.2 saved CPM-PTF (request 12, H00): a pattern
+    /// like any other, its own linear static case with field 7 set to 1.</summary>
+    public void AddPrestressFinalPattern(string name, double selfWeight)
+    {
+        AddLoadPattern(name, PrestressFinalPattern, selfWeight);
+        List(LoadsSection, LoadCaseList, "load cases")[^1].Items![7].Number = 1;
+        Changed();
+    }
+
+    public const int PrestressFinalPattern = 32;
+
+    /// <summary>Define > Load Combinations > Convert Combos to Nonlinear Cases, as ETABS 23.2 did it on CPM-CNV (request 12,
+    /// N01): a nonlinear static case of the combination's patterns with P-Delta, from unstressed (-1) and on no modal
+    /// case (0), at the end of the list; the combination then takes that case alone, scale 1 (field 37 then 1, not 3).</summary>
+    public void ConvertComboToNonlinear(string combo, string name, IReadOnlyList<(string Pattern, double Scale)> loads)
+    {
+        var items = Model.Section(LoadsSection).Items!;
+        var record = items.Count > ComboList ? items[ComboList].Items?.FirstOrDefault(c => c.Items?[0].Text == combo) : null;
+        if (record is null) throw new InvalidDataException($"The model has no combination {combo}.");
+        if (record.Items![6].Items is not [{ } first, ..]) throw NoTemplate($"a load of combination {combo}");
+        AddNonlinearStaticCase(name, loads, pDelta: true);
+        var cases = List(LoadsSection, LoadCaseList, "load cases");
+        var c = cases[^1].Items!;
+        c[CaseInitial].Number = -1;
+        c[CaseModal].Number = 0;
+        var load = first.Clone();
+        load.Items![1].Number = cases.Count;
+        SetDouble(load.Items[8], 1);
+        record.Items[5].Number = 1;
+        record.Items[6].Items = [load];
+        record.Items[37].Number = 1;
+        Changed();
+    }
+
+    /// <summary>Adds a hyperstatic case of a linear static case, as ETABS 23.2 saved CPM-PTF-HP on CPM-PTF (request 12, H01).</summary>
+    public void AddHyperstaticCase(string name, string baseCase)
+    {
+        var cases = List(LoadsSection, LoadCaseList, "load cases");
+        var at = cases.FindIndex(c => c.Items![0].Text == baseCase);
+        if (at < 0) throw new InvalidDataException($"The model has no load case {baseCase}.");
+        var (_, c) = NewCase(name, HyperstaticType, []);
+        // No loads (the list itself absent), the base case's place from 1 in field 10, scale 1 and "Springs" as ETABS's
+        // defaults (fields 12 and 16 of the template), case kind 34; ETABS marks the base case's RunState 10002.
+        c[18].Items = null;
+        c[CaseInitial].Number = 0;
+        c[10].Number = at + 1;
+        c[46].Field("CaseKind")!.Number = HyperstaticCaseKind;
+        cases[at].Field("RunState")!.Number = 10002;
         Changed();
     }
 

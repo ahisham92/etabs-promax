@@ -84,6 +84,10 @@ static class EdbSaveAnalysisTests
             ("C01-case-nls-pdelta", "R00-resave-unchanged", e => e.AddNonlinearStaticCase("CPM-NLS", [("Dead", 1.2), ("Live", 0.5)], pDelta: true), ""),
             ("C05-case-nls-nopdelta", "R00-resave-unchanged", e => e.AddNonlinearStaticCase("CPM-NLS2", [("Dead", 1)], pDelta: false), ""),
             ("C03-case-rs", "F01-func-rs-user", e => e.AddSpectrumCase("CPM-RSX", [("U1", "CPM-URS", 9.80665)], 0.05, 0.05), ""),
+            // Request 12: a Prestress-Final pattern, a hyperstatic case of its case, and Convert Combos to Nonlinear Cases.
+            ("H00-pattern-ptf", "R00-resave-unchanged", e => e.AddPrestressFinalPattern("CPM-PTF", 0), ""),
+            ("H01-case-hyperstatic", "H00-pattern-ptf", e => e.AddHyperstaticCase("CPM-PTF-HP", "CPM-PTF"), ""),
+            ("N01-combo-converted", "N00-combo", e => e.ConvertComboToNonlinear("CPM-CNV", "CPM-CNV-NL", [("Dead", 1.2), ("Live", 1.6)]), ""),
         })
             yield return ($"edb cases: {file} written as ETABS 23.2 saved it on the run copy", () =>
             {
@@ -191,6 +195,8 @@ static class EdbSaveAnalysisTests
                 ctx.Offer(CsiProMax.Assistant.Tools.CaseTools.All);
                 ctx.Offer(CsiProMax.Assistant.Tools.DefineTools.All);
                 ctx.Offer(CsiProMax.Assistant.Tools.EtabsDefineTools.All);
+                ctx.Offer(CsiProMax.Assistant.Tools.ExtraTools.All);
+                ctx.Offer(CsiProMax.Assistant.Tools.HandTools.All);
                 string Save(string what)
                 {
                     try { return engine.SaveIntoOpenedFile() ?? "not from the file"; }
@@ -216,6 +222,18 @@ static class EdbSaveAnalysisTests
                     var name = System.Text.Json.Nodes.JsonNode.Parse(call)!["name"]!.GetValue<string>();
                     Check(Save(name).StartsWith("Saved 1 change", StringComparison.Ordinal), name + ": " + engine.LastSave);
                 }
+                // The post-tensioning steps' pattern and hyperstatic case, and the combination converted (request 12).
+                ctx.Tool("add_load_pattern", """{"name":"CPM-PTF","type":"Prestress-Final","self_weight":0}""");
+                Check(Save("CPM-PTF").StartsWith("Saved 1 change", StringComparison.Ordinal), "CPM-PTF: " + engine.LastSave);
+                ctx.Tool("define_hyperstatic_case", """{"name":"CPM-PTF-HP","base_case":"CPM-PTF"}""");
+                Check(ctx.Steps[^1].Ok, "define_hyperstatic_case: " + ctx.Steps[^1].Detail);
+                Check(Save("CPM-PTF-HP").StartsWith("Saved 1 change", StringComparison.Ordinal), "CPM-PTF-HP: " + engine.LastSave);
+                ctx.Tool("define_combination", """{"name":"CPM-CNV","type":"Linear Add","cases":[{"case":"Dead","factor":1.2},{"case":"Live","factor":1.6}]}""");
+                Check(ctx.Steps[^1].Ok, "define_combination: " + ctx.Steps[^1].Detail);
+                Check(Save("CPM-CNV").StartsWith("Saved 1 change", StringComparison.Ordinal), "CPM-CNV: " + engine.LastSave);
+                ctx.Tool("convert_combo_to_nonlinear", """{"name":"CPM-CNV"}""");
+                Check(ctx.Steps[^1].Ok, "convert_combo_to_nonlinear: " + ctx.Steps[^1].Detail);
+                Check(Save("CPM-CNV-NL").StartsWith("Saved 1 change", StringComparison.Ordinal), "CPM-CNV-NL: " + engine.LastSave);
                 Check(Save("again").Contains("nothing to save", StringComparison.Ordinal), "a second save: " + engine.LastSave);
                 Check(ctx.Steps.All(s => s.Ok), string.Join("; ", ctx.Steps.Where(s => !s.Ok).Select(s => s.Name + ": " + s.Detail)));
                 // Read back as ETABS 23.2's own .e2k says the same (C06-all).
@@ -229,6 +247,9 @@ static class EdbSaveAnalysisTests
                     "LOADCASE \"CPM-BUCK\"  NUMBUCKLINGMODES  3",
                     "LOADCASE \"CPM-THX\"  NUMBEROUTPUTSTEPS  100 OUTPUTSTEPSIZE  0.02",
                     "LOADCASE \"CPM-RSX\"  ECCENRATIOTYPICAL  0.05",
+                    "LOADCASE \"CPM-PTF-HP\"  TYPE  \"Hyperstatic\"  HYPERSTATICCASE  \"CPM-PTF\"  HYPERSTATICSUPPORT  \"Springs\"  HYPERSTATICSF  1",
+                    "LOADCASE \"CPM-CNV-NL\"  TYPE  \"Nonlinear Static\"  INITCOND  \"NONE\"  MASSSOURCE  \"Previous\"",
+                    "COMBO \"CPM-CNV\"  LOADCASE \"CPM-CNV-NL\"  SF 1",
                 })
                     Check(text.Contains(Spaced(want), StringComparison.Ordinal), "not in the file: " + want + " (it has " + string.Join(" | ", text.Split('\n').Where(l => l.Contains(want.Split('"')[1], StringComparison.Ordinal)).Take(3)) + ")");
             }
