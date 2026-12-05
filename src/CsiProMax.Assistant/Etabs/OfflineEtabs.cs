@@ -492,6 +492,15 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
             // starts from exactly what the file holds.
             if (sap) { saved.Target = Model.Target; saved.ProgramVersion = Model.ProgramVersion; Model = saved; } else Model.Passthrough = saved.Passthrough;
         }
+        // A new material or section gets the lines the program keeps for every one (a concrete's time dependence and
+        // hysteresis): the read-back took them as the program's defaults, and the model takes them now, so the next save
+        // compares like with like (every-command test, run copy 2026-12-05: add_concrete, then add_section).
+        if (!sap && saved is not null && SavedUnits is null)
+        {
+            Model.Materials = saved.Materials;
+            Model.FrameSections = saved.FrameSections;
+            Model.ShellSections = saved.ShellSections;
+        }
         // The joints a delete left alone, which the program deletes with the object.
         if (dropped is { Count: > 0 }) CsiProMax.ProgramFiles.EdbSave.DropLoneJoints(Model, dropped);
         Model.OpenedFrom = new OpenedFromFile { Path = from.Path, WrittenUtc = File.GetLastWriteTimeUtc(from.Path), Stamp = ModelFile.Stamp(Model) };

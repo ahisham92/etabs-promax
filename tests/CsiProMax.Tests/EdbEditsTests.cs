@@ -331,7 +331,7 @@ static class EdbEditsTests
             Check(Connected(joint) == ("", ""), "no connected objects");
             Check(f[33].Text != List(back, 4, 0)[6].Items![33].Text, "a new GUID, not the copied joint's");
             Refused(() => new EdbEdits(back).AddJoint(20000, 0, 1500), "not a story level", "a joint between levels");
-            Refused(() => new EdbEdits(back).AddJoint(0, 0, 0), "there already", "a joint on a plan point used already");
+            Refused(() => new EdbEdits(back).AddJoint(0, 0, 0), "on the same story", "a second joint on a plan point on the same story");
             Refused(() => new EdbEdits(back).AddJoint(20000, 0, 0, "8"), "a second joint named 8", "a name used already");
         });
 
@@ -1200,7 +1200,9 @@ static class EdbEditsTests
             var load = List(back, 4, 1)[1].Items![146].Items![0].Items!;
             Check(load[3].Number == 3 && load[5].Number == 1 && load[6].Number == 6 && load[8].Double == 0 && load[9].Double == 1 && load[10].Double == 5 && load[11].Double == 5, "5 N/mm by gravity over the whole frame in LL2");
             Refused(() => new EdbEdits(Open(Model())).AddFrameDistributedLoad("2", "Live", 5), "nothing to copy for a frame line load", "no line load to copy");
-            Refused(() => new EdbEdits(back).AddLoadPattern("N", 8), "type 8", "a pattern type the model has none of (seismic and wind copy a live one)");
+            // A type the model has none of is copied from a live one with its type set (Super Dead on the run copy, 2026-12-05).
+            new EdbEdits(back).AddLoadPattern("N", 8);
+            Check(List(back, 6, 0)[^1].Field("Type")!.Number == 8, "the new pattern of type 8");
             Refused(() => new EdbEdits(back).AddLoadPattern("LL2", 3), "a second load pattern named LL2", "a name used already");
         });
     }
