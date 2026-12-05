@@ -107,6 +107,40 @@ static class EdbSaveObjects2Tests
             }
         });
 
+        yield return ("edb save objects2: a story renamed, as ETABS saved it (S03)", () =>
+        {
+            // S03: ST-00-GF-TOC typed over as CPM-R in Edit Stories; every line naming the story follows it.
+            var model = CsiProMax.E2k.E2kReader.Read(CsiProMax.E2k.E2kWriter.Write(EdbSave.Open(copy)).Replace("\"ST-00-GF-TOC\"", "\"CPM-R\""));
+            var output = Path.Combine(Path.GetTempPath(), "cpm-objects2-rename.EDB");
+            var r = EdbSave.Save(copy, model, output);
+            Check(r.Written, "rename not written: " + string.Join(" | ", r.Refused));
+            var back = EdbSave.Open(output);
+            File.Delete(output);
+            var etabs = EdbSave.Open(Path.Combine(saves, "S03-story-rename.EDB"));
+            var left = EdbSave.Differences(back, etabs).Where(d => !d.Contains("File saved as")).ToList();
+            Check(left.Count == 0, "rename: " + string.Join(" | ", left.Take(8)));
+        });
+
+        yield return ("edb save objects2: a story added on top, as ETABS saved it (S01)", () =>
+        {
+            // S01: Edit Stories > Add Story above ROOF-TOC, CPM-S1, 3 m, replicate none, not master, similar to none.
+            var back = Written("story-top", m => m.AddStory("CPM-S1", 3));
+            var etabs = EdbSave.Open(Path.Combine(saves, "S01-story-top.EDB"));
+            var left = EdbSave.Differences(back, etabs).Where(d => !d.Contains("File saved as")).ToList();
+            Check(left.Count == 0, "story on top: " + string.Join(" | ", left.Take(8)));
+        });
+
+        yield return ("edb save objects2: a story inserted under columns that cross its level is refused by name (S02)", () =>
+        {
+            // S02: ETABS keeps the run copy's columns from Tunnel ROOF up over two stories and relabels their bays; until
+            // that is written, the insert is refused rather than saved with the columns cut at the new level.
+            var model = EdbSave.Open(copy);
+            model.Stories.Insert(model.Stories.FindIndex(x => x.Name == "Tunnel ROOF") + 1, new Story { Name = "CPM-S2", Height = 3 });
+            var output = Path.Combine(Path.GetTempPath(), "cpm-objects2-story-middle.EDB");
+            var r = EdbSave.Save(copy, model, output);
+            Check(!r.Written && !File.Exists(output) && r.Refused.Any(x => x.Contains("crosses its level")), "insert: " + string.Join(" | ", r.Refused));
+        });
+
         yield return ("edb save objects2: grid lines added, moved, re-bubbled and deleted in a system with none (add_grids, define_grids)", () =>
         {
             // The every-button test's add_grids on the run copy: G1 holds no X or Y line, only its own guide.
