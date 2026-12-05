@@ -2078,11 +2078,28 @@ public sealed class SdbEdits
         // two axes tables (FrameAxes); D19011 D10 the same for a level beam with end offsets. Anything else connected, a
         // turned frame, or a frame whose orientation code might change is refused: none was in the saves.
         var frames = new List<Value>();
+        var shells = new List<Value>();
         var types = f[JTypes].Items ?? [];
         for (var k = 0; k < types.Count; k++)
         {
-            if (types[k].Number != FrameObject) throw Refused($"moving joint {name}, which has an object other than a frame connected");
-            frames.Add(Item(List("Frames"), (int)f[JObjects].Items![k].Number, "frame"));
+            var at = (int)f[JObjects].Items![k].Number;
+            if (types[k].Number == FrameObject) frames.Add(Item(List("Frames"), at, "frame"));
+            else if (types[k].Number == AreaObject) shells.Add(Item(List("Areas"), at, "area"));
+            else throw Refused($"moving joint {name}, which has an object other than a frame or an area connected");
+        }
+        // Areas (D19011 D09): each flat area's centre, perimeter, area and axes are worked out again (AreaGeometry). A
+        // warped area (its corners off one plane) or a turned one is refused: SAP2000's working for those is not matched.
+        var reshaped = new List<(Value Area, AreaShape Shape)>();
+        foreach (var a in shells)
+        {
+            if (!Is(a, "S_AREAOBJECTS", 8)) throw NoTemplate("an area");
+            var corners = (a.Items![AJoints].Items ?? throw NoTemplate("an area's joints")).Select(j => Item(points, (int)j.Number, "joint")).ToList();
+            var before = corners.Select(c => new[] { c.Items![JX].Double, c.Items[JY].Double, c.Items[JZ].Double }).ToArray();
+            var after = corners.Select(c => c == joint ? new[] { x, y, z } : new[] { c.Items![JX].Double, c.Items[JY].Double, c.Items[JZ].Double }).ToArray();
+            if (a.Items[AAngle].Bytes.Any(b => b != 0)) throw Refused($"moving joint {name}, which turned area {a.Items[AName].Text} is on");
+            var shape = AreaGeometry(after) ?? throw Refused($"moving joint {name}, which leaves area {a.Items[AName].Text} warped or nearly level; SAP2000's working for those is not matched");
+            var level = before.All(q => q[2] == before[0][2]) && after.All(q => q[2] == after[0][2]);
+            reshaped.Add((a, level ? shape with { Axes = null } : shape));
         }
         var moved = new List<(Value Frame, double Length, double[] Axes)>();
         foreach (var fr in frames)
@@ -2111,6 +2128,67 @@ public sealed class SdbEdits
             SetAxes(fr.Items[FAxes], axes);
             SetAxes(fr.Items[FAxes2], axes);
         }
+        foreach (var (a, shape) in reshaped)
+        {
+            var g = a.Items!;
+            if (g[ACentre].Items?.Count != 3) throw NoTemplate("an area's centre");
+            for (var t = 0; t < 3; t++) SetDouble(g[ACentre].Items![t], shape.Centre[t]);
+            SetDouble(g[APerimeter], shape.Perimeter);
+            SetDouble(g[AArea], shape.Area);
+            if (shape.Axes is { } m) { SetAxes(g[AAxes], m); SetAxes(g[AAxes2], m); }
+        }
+    }
+
+    /// <summary>A flat area's centre, perimeter, area and (sloped) axes, as SAP2000 keeps them.</summary>
+    public sealed record AreaShape(double[] Centre, double Perimeter, double Area, double[]? Axes);
+
+    /// <summary>Works out a flat area's shape from its corners: the area and centre from the triangles fanned from the
+    /// first corner, the perimeter from its sides, and axis 3 along (P1 - P0) x (P2 - P0), axis 1 = Z x 3 and axis 2 = 3 x 1
+    /// (both scaled by the reciprocal of their length). On D19011's 6,649 flat areas these agree with SAP2000's to the
+    /// 16th significant digit (2026-12-05; Ahmed 2026-12-04: a 16th or 17th digit difference counts as written). Null for
+    /// a warped area or a nearly-but-not-exactly level one, whose working is not matched.</summary>
+    public static AreaShape? AreaGeometry(double[][] q)
+    {
+        static double[] Sub(double[] a, double[] b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+        static double[] Cross(double[] a, double[] b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+        static double Len(double[] v) => Math.Sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+        var n = q.Length;
+        if (n < 3) return null;
+        var normal = Cross(Sub(q[1], q[0]), Sub(q[2], q[0]));
+        var nl = Len(normal);
+        for (var k = 3; k < n; k++)
+        {
+            var d = Sub(q[k], q[0]);
+            if (Math.Abs(normal[0] * d[0] + normal[1] * d[1] + normal[2] * d[2]) / nl > 1e-9) return null;
+        }
+        double area = 0, cx = 0, cy = 0, cz = 0, perimeter = 0;
+        for (var k = 1; k < n - 1; k++)
+        {
+            var t = Len(Cross(Sub(q[k], q[0]), Sub(q[k + 1], q[0]))) / 2;
+            area += t;
+            cx += t * ((q[0][0] + q[k][0] + q[k + 1][0]) / 3);
+            cy += t * ((q[0][1] + q[k][1] + q[k + 1][1]) / 3);
+            cz += t * ((q[0][2] + q[k][2] + q[k + 1][2]) / 3);
+        }
+        for (var k = 0; k < n; k++) perimeter += Len(Sub(q[(k + 1) % n], q[k]));
+        double[] a3 = [normal[0] / nl, normal[1] / nl, normal[2] / nl];
+        double[]? axes = null;
+        var flat = Math.Sqrt(a3[0] * a3[0] + a3[1] * a3[1]) < 1e-3;
+        // Nearly level but not exactly: SAP2000's tiny axis terms there were matched only to the 15th digit (pile model).
+        if (flat && q.Any(p => p[2] != q[0][2])) return null;
+        if (!flat || a3[2] > 0)
+        {
+            // A level area keeps axis 1 from Y x 3.
+            var a1 = Cross(flat ? [0, 1.0, 0] : [0, 0, 1.0], a3);
+            var r1 = 1 / Len(a1);
+            a1 = [a1[0] * r1, a1[1] * r1, a1[2] * r1];
+            var a2 = Cross(a3, a1);
+            var r2 = 1 / Len(a2);
+            a2 = [a2[0] * r2, a2[1] * r2, a2[2] * r2];
+            axes = [a1[0], a2[0], a3[0], a1[1], a2[1], a3[1], a1[2], a2[2], a3[2]];
+        }
+        else return null; // a level area facing down: not in the saves
+        return new AreaShape([cx / area, cy / area, cz / area], perimeter, area, axes);
     }
 
     static void SetPlace(List<Value> f, double x, double y, double z)

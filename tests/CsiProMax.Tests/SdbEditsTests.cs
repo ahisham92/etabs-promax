@@ -382,7 +382,7 @@ static class SdbEditsTests
             e.MoveJoint("13", 0.5, 2, 0);
             var f = List(Open(m.Write()), "Points")[^1].Items!;
             Check(f[4].Double == 15.5 && f[5].Double == 2 && f[12].Double == 15.5 && f[30].Double == 2 && f[10].Double == SdbEdits.Polar(15.5, 2).R, "moved to (15.5, 2, 0)");
-            Refused(() => e.MoveJoint("7", 1, 0, 0), "an object other than a frame connected", "a joint with an area");
+            Refused(() => e.MoveJoint("7", 1, 0, 0), "turns frame 1 further", "a joint whose column would lean 45 degrees");
         });
 
         yield return ("SDB edits: a rectangular concrete section gets SAP2000's own properties, to the bit, for every section of the series", () =>
@@ -858,6 +858,27 @@ static class SdbEditsTests
                     }
                     Check(bad == 0, $"{Path.GetFileName(file)}: {bad} frames' axes differ from FrameAxes");
                 }
+                // Every flat area's centre, perimeter, area and axes from AreaGeometry agree with SAP2000's to the 16th digit
+                // (scaled by the model's size); warped and nearly-level areas give none (2026-12-05).
+                void AllAreaShapes(string file)
+                {
+                    var r = ProgramModel.Open(file).Section(1);
+                    var pts = r.Field("Points")!.Items!;
+                    int bad = 0, flat = 0;
+                    foreach (var a in r.Field("Areas")!.Items!)
+                    {
+                        if (a.Items![17].Bytes.Any(b => b != 0)) continue;
+                        var q = a.Items[5].Items!.Select(j => pts[(int)j.Number - 1].Items!).Select(p => new[] { p[4].Double, p[5].Double, p[6].Double }).ToArray();
+                        if (SdbEdits.AreaGeometry(q) is not { } sh) continue;
+                        flat++;
+                        var scale = q.SelectMany(p => p).Max(Math.Abs);
+                        bool Near(double g, double w) => Math.Abs(g - w) <= 2e-15 * Math.Max(Math.Abs(w), scale);
+                        var c = a.Items[9].Items!;
+                        if (!Near(sh.Area, a.Items[11].Double) || !Near(sh.Perimeter, a.Items[10].Double) || Enumerable.Range(0, 3).Any(t => !Near(sh.Centre[t], c[t].Double))
+                            || sh.Axes is { } m && Enumerable.Range(0, 9).Any(k => Math.Abs(m[k] - a.Items[20].Items![k].Double) > 2.3e-16)) bad++;
+                    }
+                    Check(flat > 3000 && bad == 0, $"{Path.GetFileName(file)}: {bad} of {flat} flat areas differ from AreaGeometry");
+                }
                 var big = Environment.GetEnvironmentVariable("CPM_SAP_BIG");
                 if (!string.IsNullOrEmpty(big) && File.Exists(Path.Combine(big, "P01.sdb")))
                 {
@@ -897,6 +918,7 @@ static class SdbEditsTests
                     Pile("P17", (e, _) => e.AddFrameLoad("213", "DEAD", 0.55));
                     Pile("P18", (e, _) => e.AddCombination("BT-COMB", false, [("DEAD", false, 1.4)]));
                     AllFrameAxes(Path.Combine(big, "P01.sdb"));
+                    AllAreaShapes(Path.Combine(big, "P01.sdb"));
                     // P04: a joint between two columns moved 0.1 m in X: both columns' lengths and axes (FrameAxes).
                     Pile("P04", (e, _) => e.MoveJoint("7292", 0.1, 0, 0), movedJoint: "7292");
                     // Deletes in the middle of the lists: later frames, areas and joints move down everywhere they are named.
@@ -918,6 +940,8 @@ static class SdbEditsTests
                         if (diff.Length > 0) failures.Add($"{id}: {diff}");
                     }
                     AllFrameAxes(Path.Combine(d19011, "S00-26.sdb"));
+                    AllAreaShapes(Path.Combine(d19011, "D09.sdb"));
+                    Refused(() => new SdbEdits(ProgramModel.Open(Path.Combine(d19011, "S00-26.sdb"))).MoveJoint("147", 0.1, 0, 0), "warped or nearly level", "D09 a joint of warped area 10");
                     D("D01", e => e.AddFrameLoad("41", "OW", 5));                              // a first line load, no template in the model
                     D("D02", e => e.AddJointForce("76", "OW", [1, 2, -3, 0, 0, 0]));           // goes to the end of the joint loads
                     D("D03", e => e.SetRestraint("76", [true, true, true, false, false, false])); // an existing restraint changed in place
