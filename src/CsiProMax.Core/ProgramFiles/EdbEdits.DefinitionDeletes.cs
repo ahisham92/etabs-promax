@@ -60,9 +60,12 @@ public sealed partial class EdbEdits
         // Before the end of the list: every frame on a later section moves down one (E2 of 2026-12-05, ETABS 23.2 deleting
         // S1 of S1, S2: beam 10 on S2 went from 131 to 130, nothing else changed). An auto select list taking a later
         // section would move too; that is not read yet.
-        var autoLater = list.Any(f => f.Field("AutoSelectList")?.Items?.Any(m => m.Number > at) == true);
-        RemoveLast(list, at, name, "frame section", autoLater ? null : () =>
+        // F2 of 2026-12-05: auto select list AUTO1 holding S2 went from 131 to 130 too.
+        RemoveLast(list, at, name, "frame section", () =>
         {
+            foreach (var f in list)
+                foreach (var m in f.Field("AutoSelectList")?.Items ?? [])
+                    if (m.Number > at) m.Number--;
             foreach (var f in List(ObjectsSection, FrameList, "frames"))
                 if (f.Items is { Count: > FSection } fi && fi[FSection].Number > at) fi[FSection].Number--;
         });
@@ -100,11 +103,15 @@ public sealed partial class EdbEdits
         // 2026-12-05, ETABS 23.2 deleting P1 of P1, P2: case P2 and the force at joint 1 went from pattern 4 to 3). Frame
         // and area loads, load sets, mass and automatic lateral loads name patterns too and are not read so: a model
         // with any of them is refused.
-        var other = ItemsAt(ObjectsSection, FrameList).Any(f => f.Items is { Count: > FLoads2 } fi && (fi[FPointLoads].Items?.Count > 0 || fi[FLoads].Items?.Count > 0 || fi[FLoads2].Items?.Count > 0))
-            || ItemsAt(ObjectsSection, ShellList).Any(a => a.Items is { } ai && new[] { SUniformLoads, SNonUniformLoads, STemperatureLoads }.Any(k => ai.Count > k && ai[k].Items?.Count > 0))
-            || ItemsAt(LoadsSection, LoadSetList).Count > 0
-            || Model.Section(1).All("S_MassSource").Any(m => m.Items is { Count: > 6 } mi && mi[6].Items?.Count > 0)
-            || list.Skip(at).Any(p => p.Field("AutoSeismic")?.Number > 0 || p.Field("AutoWind")?.Number > 0 || p.Field("NUserLateral")?.Number > 0);
+        // F1 and F5 of 2026-12-05 (ETABS 23.2, P1 of P1, P2 deleted): the area's gravity load, the beam's distributed and
+        // point loads in P2, the mass source's P2 and the automatic seismic load of EQX went from pattern 4 to 3 too. Load
+        // sets, automatic wind and user lateral loads are not read so and are refused.
+        foreach (var load in PatternLoads())
+            if (load.Field("LoadPattern")?.Number == at) throw Refused($"deleting load pattern {name}, which a frame or area load is in");
+        if (Model.Section(1).All("S_MassSource").Any(m => m.Items is { Count: > 6 } mi && mi[6].Items?.Any(v => v.Number == at) == true))
+            throw Refused($"deleting load pattern {name}, which the mass source takes");
+        var other = ItemsAt(LoadsSection, LoadSetList).Count > 0
+            || list.Skip(at).Any(p => p.Field("AutoWind")?.Number > 0 || p.Field("NUserLateral")?.Number > 0);
         RemoveLast(list, at, name, "load pattern", other ? null : () =>
         {
             foreach (var c in List(LoadsSection, LoadCaseList, "load cases"))
@@ -113,6 +120,11 @@ public sealed partial class EdbEdits
             foreach (var j in ItemsAt(ObjectsSection, JointList))
                 foreach (var f in j.Items is { Count: > JForces } ji && ji[JForces].Items is { } forces ? forces : new List<Value>())
                     if (f.Items is { Count: > 2 } fi && fi[2].Number > at) fi[2].Number--;
+            foreach (var load in PatternLoads().Concat(Model.Section(LoadsSection).All("AutoSeismicLoad")))
+                if (load.Field("LoadPattern") is { } n && n.Number > at) n.Number--;
+            foreach (var m in Model.Section(1).All("S_MassSource"))
+                foreach (var v in m.Items is { Count: > 6 } mi && mi[6].Items is { } patterns ? patterns : new List<Value>())
+                    if (v.Number > at) v.Number--;
         });
     }
 
@@ -122,14 +134,22 @@ public sealed partial class EdbEdits
         var list = List(LoadsSection, LoadCaseList, "load cases");
         var at = DefinitionAt(list, d => d.Items?[0].Text, name, "load case");
         foreach (var combo in ItemsAt(LoadsSection, ComboList))
-            if (combo.Items is { Count: > 6 } ci && ci[6].Items is { } loads && loads.Any(l => l.Items is { Count: > 2 } li && li[1].Number == at && li[2].Number == -1))
+            if (combo.Items is { Count: > 6 } ci && ci[6].Items is { } loads && loads.Any(l => l.Field("Kind")?.Number == 0 && l.Field("Case")?.Number == at))
                 throw Refused($"deleting load case {name}, which combination {ci[0].Text} takes");
         if (list[at - 1].Field("CaseIndex") is { } index && index.Number != at - 1) throw NoTemplate("a load case whose index is its place in the list");
+        // A case names another as its initial conditions (field 8) or its modal case (field 9 of a nonlinear static case,
+        // type 2, as NL1 of F4 names Modal 3, or of a response spectrum case, type 8): one that names this case uses it.
+        foreach (var c in list)
+            if (c != list[at - 1] && c.Items is { Count: > 9 } ci && (ci[8].Number == at || ci[9].Number == at && c.Field("Type")?.Number is NonlinearStaticType or ResponseSpectrumType))
+                throw Refused($"deleting load case {name}, which load case {ci[0].Text} starts from or takes as its modal case");
         // Before the end of the list: each later case's index and each combination's place for a later case move down
-        // one (E3 and E4 of 2026-12-05, ETABS 23.2 deleting P1's case and LC1: CP2 and CL2 went from case 5 to 4). Only
-        // linear static cases after it are read so: another kind may name cases by place.
-        var plainAfter = list.Skip(at).All(c => Is(c, "LoadCase", 13) && c.Field("Type")?.Number == 1);
-        RemoveLast(list, at, name, "load case", !plainAfter ? null : () =>
+        // one (E3, E4 and F4 of 2026-12-05, ETABS 23.2 deleting P1's case and LC1, also with nonlinear case NL1 after it:
+        // CP2, CL2 and CN's places went down one, NL1's index too, and NL1 itself named no case). A case that starts
+        // from a later case, a staged construction case, or a later case of another kind naming a later modal case,
+        // is not read so and is refused.
+        var unread = list.Any(c => c.Items is { Count: > 9 } ci && (ci[8].Number > at || c.Field("Type")?.Number == 3
+            || c.Field("Type")?.Number is NonlinearStaticType or ResponseSpectrumType && ci[9].Number > at));
+        RemoveLast(list, at, name, "load case", unread ? null : () =>
         {
             foreach (var c in list) if (c.Field("CaseIndex") is { } i && i.Number >= at) i.Number--;
             foreach (var combo in ItemsAt(LoadsSection, ComboList))
@@ -149,13 +169,32 @@ public sealed partial class EdbEdits
         // A combination's loads name a combination by its place when their kind is 1 (EdbModel's LOADCOMBO).
         foreach (var combo in list)
             foreach (var load in combo.Items is { Count: > 6 } ci && ci[6].Items is { } loads ? loads : new List<Value>())
-                if (load.Field("Kind")?.Number == 1 && load.Field("Case")?.Number is { } place && place >= at)
-                    throw Refused(place == at ? $"deleting combination {name}, which combination {combo.Items![0].Text} takes"
-                        : $"deleting combination {name} while combination {combo.Items![0].Text} takes a later combination, whose place would move; ETABS's own save of that is not read yet"); // ETABS itself
-        // Before the end of the list, with no combination taking a later one: the combination goes and nothing else
-        // changes (D7b of 2026-12-05, ETABS 23.2 deleting C1 of C1, C2: only C1's record left the file).
-        RemoveLast(list, at, name, "combination", () => { });
+                if (load.Field("Kind")?.Number == 1 && load.Field("Case")?.Number == at)
+                    throw Refused($"deleting combination {name}, which combination {combo.Items![0].Text} takes");
+        // Before the end of the list: the combination goes, and a combination taking a later one moves its place down one
+        // (D7b and F3 of 2026-12-05, ETABS 23.2 deleting C1: C3 = C2 x1 went from combination 2 to 1).
+        RemoveLast(list, at, name, "combination", () =>
+        {
+            foreach (var combo in list)
+                foreach (var load in combo.Items is { Count: > 6 } ci && ci[6].Items is { } loads ? loads : new List<Value>())
+                    if (load.Field("Kind")?.Number == 1 && load.Field("Case") is { } place && place.Number > at) place.Number--;
+        });
         if (list.Count == 0 && items[ComboList].Kind == Kind.List) items[ComboList].Items = null;
+    }
+
+    const int NonlinearStaticType = 2;
+
+    /// <summary>Every frame and area load record (distributed, point, temperature; uniform, non-uniform, temperature).</summary>
+    IEnumerable<Value> PatternLoads()
+    {
+        foreach (var f in ItemsAt(ObjectsSection, FrameList))
+            if (f.Items is { Count: > FLoads2 } fi)
+                foreach (var k in new[] { FPointLoads, FLoads, FLoads2 })
+                    foreach (var load in fi[k].Items ?? []) yield return load;
+        foreach (var a in ItemsAt(ObjectsSection, ShellList))
+            if (a.Items is { } ai)
+                foreach (var k in new[] { SUniformLoads, SNonUniformLoads, STemperatureLoads })
+                    if (ai.Count > k) foreach (var load in ai[k].Items ?? []) yield return load;
     }
 
     /// <summary>A list of a section, empty where the section keeps none.</summary>
