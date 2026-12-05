@@ -860,6 +860,18 @@ public static class SdbSave
             var from = S(like, "Section"); var t = D(r, "Thickness"); var colour = S(r, "Color");
             Do($"add shell section {name} {N(t)} like {from}{(material is null ? "" : " in " + material)}", e => e.AddShellSection(name, from, t, Color(colour), material));
         }
+        // New tendon sections (by strand area, as PropTendon.SetProp option 1 saves them: sdb-buttons-2 Q12).
+        var wasTendons = ByKey(was, "TENDON SECTION DEFINITIONS", "TendonSect");
+        foreach (var (name, r) in ByKey(now, "TENDON SECTION DEFINITIONS", "TendonSect").Where(kv => !wasTendons.ContainsKey(kv.Key)))
+        {
+            Handled("TENDON SECTION DEFINITIONS", r);
+            // The read SAP2000 file keeps no ModelOpt, PreType, Specify or Diameter (SdbModel leaves them out), so a merged row
+            // may lack them; one that has them must be the strand-area kind PropTendon.SetProp option 1 makes.
+            if (S(r, "Specify") is not ("" or "Area") || S(r, "ModelOpt") is not ("" or "Loads")) { No($"tendon section {name}"); continue; }
+            var area = D(r, "Area");
+            var material = T(was, "MATERIAL PROPERTIES 01 - GENERAL").Select(m => S(m, "Material")).FirstOrDefault(m => m.Equals(S(r, "Material"), StringComparison.OrdinalIgnoreCase)) ?? S(r, "Material");
+            Do($"add tendon section {name} {N(area)} of {material}", e => e.AddTendonSection(name, material, area));
+        }
 
 
         // New materials: SAP2000's own defaults for the type (PropMaterial.SetMaterial), then the Engine's values where

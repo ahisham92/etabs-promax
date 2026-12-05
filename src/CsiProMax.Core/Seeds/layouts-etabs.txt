@@ -46,7 +46,7 @@ Tower@1: s:Guid s:Name b i:Colour b L(b) i i L(o) i L(o)
 Story@2: s:Guid s:Name i d:Height d:Elevation b i i L(i) L(i) L(d)*11 L(o) x10
 
 # Section 2: materials, rebar, frame sections, section designer and pier sections, tendons, shells, links, springs, panel zones; sections 5 to 7: constraints, loads, cases, combinations, functions, hinges, groups
-Section@2: L(o):Materials L(o):Rebars L(o):FrameSections L(o):Unknown1 L(o):SDSections L(o):PierSections L(o):Unknown4 L(o):Tendons L(o):Shells L(o):Links L(o):PointSprings L(o):Unknown8 L(o):AreaSprings L(o):PanelZones i T(L(o):Unknown5 L(o):Unknown6 L(o):Unknown7)
+Section@2: L(o):Materials L(o):Rebars L(o):FrameSections L(o):Unknown1 L(o):SDSections L(o):PierSections L(o):Unknown4 L(o):Tendons L(o):Shells L(o):Links L(o):PointSprings L(o):Unknown8 L(o):AreaSprings L(o):PanelZones i T(L(o):NamedFModifiers L(o):NamedFReleases L(o):NamedShModifiers)
 MaterialProperty@3: b s:Name s:Guid s:Notes i:Color i:Type s:Grade i:SymType b b d:MassPerVolume d:WeightPerVolume i L(o):Temperatures o:Steel o:Concrete o:Aluminum o:ColdFormed o:Rebar o:Tendon o:Masonry o:Other L(o):SSCurves o:SSCurve2 o:Damping o:HeatTransfer o:Standards b b
 MaterialTemperature@4: d:Temperature L(d):E L(d):G L(d):U L(d):A
 MaterialPropertySteel@4: d:Fy d:Fu d:Fye d:Fue i i o:Hysteresis d d d d o:Acceptance g g g g
@@ -416,6 +416,9 @@ Shell@28: s:Guid s:Name i:AreaBay i:Story i i:NumPoints L(i) L(o) b b b i:Kind i
 Shell@26: s:Guid s:Name i:AreaBay i:Story i i:NumPoints L(i) L(o) b b b i:Kind i:BayList i d d b i:Opening d:Angle i M(d) L(d) d*5 i:Section i i d i i i:Diaphragm i i:Pier i i i i i b*4 d i i i:WallMesh i i b*5 L(i) b*4 L(i) L(b) L(b) i i i o:Modifiers b o:RebarRatio b o:Hinge o:WallHinge b b L(o) b b L(o) b*13 i i:NumMeshPoints L(o) i:NumMeshElements L(o) o:WallReinforcement o:Legs o:LegMaterials V2001(i) L(d):LegMaterialValues i:InsertionTop i L(o) b L(o) d*6 b b b L(o) b*57
 
 FrameModifier@2: b b*8 d L(d)
+NamedFModifier@1: b s:Name L(d):Values   # Define > Named Property Sets > Frame Modifiers: area As2 As3 J I22 I33 mass weight (pc-captures/edb-named-sets N02, ETABS 23.2)
+NamedShModifier@1: b s:Name L(d):Values   # Shell Modifiers: f11 f22 f12 m11 m22 m12 v13 v23 mass weight (N03)
+NamedFRelease@1: b s:Name L(i):Ends L(i) x76   # Frame Releases: per P V2 V3 T M2 M3, 1 end I, 2 end J (N01: M3 at J); the rest as N01 held it
 ShellModifier@1: s:Guid b i L(d):Values   # an area object's stiffness modifiers f11 f22 f12 m11 m22 m12 v13 v23 mass weight (edits2/27, ETABS 23.2)
 S_PTStressCheckData<S_PTStressCheck@2: b*29   # inside a strip station's check (P0155); a strip of its own below
 S_PTStressCheckData<S_StripSpanResult@2: b*29   # a span result's checks (A36 saved by 23.2)

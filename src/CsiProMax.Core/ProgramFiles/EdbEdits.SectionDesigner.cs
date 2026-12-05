@@ -124,7 +124,7 @@ public sealed partial class EdbEdits
     /// width at the end may differ from the start (a taper), as ETABS 23.2 kept strips made through its 'Strip Object
     /// Connectivity' table (121 of series 3; 501-507 of the strip series, 2026-12-05: widths 0.5, 1, 3 and 1 to 2 m,
     /// along x and y, reversed, two strips): a strip after the last with the series' design values (design type Column,
-    /// RLLF 1, design Yes, ignore PT No, cover from the preferences, the model's only rebar material), its two supports
+    /// RLLF 1, design Yes, ignore PT No, cover from the preferences, the model's first rebar material), its two supports
     /// and one span, each end joint's connected objects (43, the strip's place), and the design stations and cuts the
     /// program computes along it. ETABS 23.2 does not rebuild the stations on open or save (PC proof 2026-12-04), so
     /// they are written here as its saves hold them. Widths in the file's units.</summary>
@@ -145,7 +145,8 @@ public sealed partial class EdbEdits
             throw Refused($"a strip from joint {jointI} to joint {jointJ} on another level; the series drew one on a level");
         var materials = Model.Section(PropertiesSection).Field("Materials")?.Items ?? throw NoTemplate("the material list");
         var rebars = materials.Select((m, k) => (m, k)).Where(t => t.m.Field("Type")?.Number == RebarMaterialType).ToList();
-        if (rebars.Count != 1) throw Refused($"a strip in a model with {rebars.Count} rebar materials; the series' model had one, which the strip took");
+        // The first rebar material in the model's list: the run copy's N06 (2026-12-05), with FY 550 then FY 420, took FY 550.
+        if (rebars.Count == 0) throw Refused("a strip in a model with no rebar material; the strips of ETABS's saves took the first one");
 
         double x1 = fa[JX].Double, y1 = fa[JY].Double, x2 = fb[JX].Double, y2 = fb[JY].Double, z = fa[JZ].Double;
         var length = Math.Sqrt((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1));

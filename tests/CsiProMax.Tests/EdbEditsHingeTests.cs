@@ -153,11 +153,13 @@ static class EdbEditsHingeTests
             Check(Assign(back, "3").Items![2].Number == 0 && Assign(back, "3").Field("Hinges")!.Items is null, "other frames keep none");
         });
 
-        yield return ("EDB hinges: a second hinge on a frame, a degree of freedom not proven for the frame, a steel frame and a place off the frame are refused", () =>
+        yield return ("EDB hinges: a second hinge follows the first (N04); a degree of freedom not proven for the frame, a steel frame and a place off the frame are refused", () =>
         {
             var m = Frames();
             new EdbEdits(m).AddFrameHinge("1", 0.1, "M3");
-            Refused(() => new EdbEdits(m).AddFrameHinge("1", 0.9, "M3"), "a second hinge on frame 1", "two hinges on one frame");
+            new EdbEdits(m).AddFrameHinge("1", 0.9, "M3");
+            var two = Assign(m, "1");
+            Check(two.Items![2].Number == 2 && two.Field("Hinges")!.Items!.Select(h => h.Items![2].Double).SequenceEqual([0.1, 0.9]), "two hinges on frame 1, in the order given");
             Refused(() => new EdbEdits(m).AddFrameHinge("2", 0.5, "M3"), "the M3 hinge on frame 2, a column", "M3 on a column");
             Refused(() => new EdbEdits(m).AddFrameHinge("3", 0.5, "P-M2-M3"), "the P-M2-M3 hinge on frame 3, a beam", "P-M2-M3 on a beam");
             Refused(() => new EdbEdits(m).AddFrameHinge("3", 1.5, "M3"), "relative distance 1.5", "beyond the end");
