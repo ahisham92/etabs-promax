@@ -184,6 +184,17 @@ static class EdbSaveTests
             Check(r.Written, "refused: " + string.Join("; ", r.Refused));
         });
 
+        // Define > Frame Sections > Rebar (define_frame_rebar): a column section's cover and tie material, as read back.
+        yield return ("edb save: a column section's rebar changed is written", () =>
+        {
+            var model = EdbSave.Open(copy);
+            var section = model.FrameSections.First(f => DefineTables.Rebar(model, f.Name)?.GetValueOrDefault("TYPE") == "Column").Name;
+            var bars = DefineTables.Rebar(model, section)!;
+            DefineTables.SetRebar(model, section, new Dictionary<string, string> { ["TYPE"] = "Column", ["COVER"] = "0.045", ["CONFINEBARMATERIAL"] = bars["LONGBARMATERIAL"] });
+            var r = EdbSave.Save(copy, model, Out("rebar"));
+            Check(r.Written, "refused: " + string.Join("; ", r.Refused));
+        });
+
         yield return ("edb save: the run copy opened and saved unchanged writes nothing", () =>
         {
             var model = EdbSave.Open(copy);

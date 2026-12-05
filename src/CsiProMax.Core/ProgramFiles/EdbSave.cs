@@ -324,6 +324,16 @@ public static class EdbSave
                     e.SetBeamRebar(f.Name, bars["LONGBARMATERIAL"], bars["CONFINEBARMATERIAL"], top, bottom);
             });
         }
+        // Concrete section rebar the Engine changed or gave a new section (bar materials, cover, bars, areas), as read back.
+        foreach (var f in now.FrameSections)
+        {
+            var bars = DefineTables.Rebar(now, f.Name);
+            if (bars is null) continue;
+            var old = was.FrameSections.Any(w => w.Name == f.Name) ? DefineTables.Rebar(was, f.Name) : null;
+            if (old is not null && old.Count == bars.Count && old.All(kv => bars.GetValueOrDefault(kv.Key) == kv.Value)) continue;
+            var (fn, words) = (f.Name, bars);
+            Do($"section {fn}: rebar", e => e.SetConcreteRebar(fn, words));
+        }
         foreach (var f in Enumerable.Reverse(was.FrameSections).Where(f => now.FrameSections.All(w => w.Name != f.Name))) Delete(4, $"delete frame section {f.Name}", e => e.DeleteFrameSection(f.Name));
 
         // Slab and wall properties: a new one of a kind the file has, with its own thickness.
