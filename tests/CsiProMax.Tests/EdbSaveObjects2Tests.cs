@@ -1,3 +1,4 @@
+using CsiProMax.E2k;
 using CsiProMax.Model;
 using CsiProMax.ProgramFiles;
 
@@ -130,6 +131,21 @@ static class EdbSaveObjects2Tests
             Check(left.Count == 0, "story on top: " + string.Join(" | ", left.Take(8)));
         });
 
+        // The every-button run adds a story on top and then objects on it (CPM-Roof, 2026-12-05): a story with no joint
+        // yet takes its joints from the nearest story's.
+        yield return ("edb save objects2: a column and a beam on a story just added on top (every-button run)", () =>
+        {
+            var back = Written("story-top-objects", m =>
+            {
+                m.AddStory("CPM-S1", 3);
+                var column = m.LineAssigns.First(a => m.Lines.Any(l => l.Label == a.Label && l.Kind == LineKind.Column) && a.Section is not null).Section!;
+                var beam = m.LineAssigns.First(a => m.Lines.Any(l => l.Label == a.Label && l.Kind == LineKind.Beam) && a.Section is not null).Section!;
+                m.AddColumn(400, 400, "CPM-S1", column);
+                m.AddBeam(410, 400, 416, 400, "CPM-S1", beam);
+            });
+            Check(back.LineAssigns.Count(a => a.Story == "CPM-S1") == 2, "objects on CPM-S1: " + back.LineAssigns.Count(a => a.Story == "CPM-S1"));
+        });
+
         yield return ("edb save objects2: a story inserted under columns that cross its level, as ETABS saved it (S02)", () =>
         {
             // S02: Edit Stories > Add Story, insert above Tunnel ROOF, CPM-S2, 3 m, replicate none. Everything above rises
@@ -170,6 +186,78 @@ static class EdbSaveObjects2Tests
                 $"objects: {back.Lines.Count}/{etabs.Lines.Count} lines, {back.Areas.Count}/{etabs.Areas.Count} areas, {back.LineAssigns.Count}/{etabs.LineAssigns.Count}, {back.AreaAssigns.Count}/{etabs.AreaAssigns.Count}");
             var left = EdbSave.Differences(back, etabs).Where(d => !d.Contains("File saved as")).ToList();
             Check(left.Count == 0, "story deleted: " + string.Join(" | ", left.Take(8)));
+        });
+
+        // The every-button run's definitions kept as lines of their own (2026-12-05 refusal list): each added to the run
+        // copy's text, saved into the .EDB and read back as the Engine has it.
+        foreach (var (what, heading, lines) in new (string, string, string[])[]
+        {
+            ("a pier label", "PIER/SPANDREL NAMES", ["PIERNAME \"CPM-P1\""]),
+            ("a spandrel label", "PIER/SPANDREL NAMES", ["SPANDRELNAME \"CPM-S1\""]),
+            ("a semi-rigid diaphragm", "DIAPHRAGM NAMES", ["DIAPHRAGM \"CPM-D2\" TYPE SEMIRIGID"]),
+            ("an area spring", "AREA SPRING PROPERTIES", ["AREASPRING \"CPM-AS\" STIFFNESSOPTION \"USERDEFINED\" U1 0 U2 0 U3 20000"]),
+            ("a group of frames", "GROUPS", ["GROUP \"CPM-G\"", "GROUP \"CPM-G\" LINE \"B608\" \"LVL 03-TOC\"", "GROUP \"CPM-G\" LINE \"B611\" \"LVL 03-TOC\""]),
+            ("the first point spring (N05)", "POINT SPRING PROPERTIES", ["POINTSPRING \"CPM-PS\" STIFFNESSOPTION \"USERDEFINED\" UX 1000 UY 1000 UZ 50000 RX 0 RY 0 RZ 0"]),
+            ("a named frame modifier set (N02)", "NAMED FRAME MODIFIERS", ["NAMEDFMODIFIER \"CPM-FMOD\" PROPMODI33 0.35"]),
+            ("a named shell modifier set (N03)", "NAMED SHELL MODIFIERS", ["NAMEDSHMODIFIER \"CPM-SMOD\" PROPMODM11 0.5"]),
+            ("a named frame release set (N01)", "NAMED FRAME RELEASES", ["NAMEDFRELEASE \"CPM-FREL\" RELEASE \"M3J\"", "NAMEDFRELEASE \"CPM-FREL\""]),
+        })
+            yield return ($"edb save objects2: {what} written into the run copy (every-button run)", () =>
+            {
+                var model = EdbSave.Open(copy);
+                var text = E2kWriter.Write(model).Split('\n').ToList();
+                var at = text.FindIndex(l => l.TrimEnd() == "$ " + heading);
+                // A kind the run copy has none of: its heading goes in before the pier and spandrel names, where ETABS writes it.
+                if (at < 0) { at = text.FindIndex(l => l.TrimEnd() == "$ PIER/SPANDREL NAMES"); text.Insert(at, "$ " + heading); }
+                text.InsertRange(at + 1, lines.Select(l => "   " + l));
+                var changed = E2kReader.Read(string.Join("\n", text));
+                var output = Path.Combine(Path.GetTempPath(), "cpm-objects2-defs.EDB");
+                var r = EdbSave.Save(copy, changed, output);
+                Check(r.Written, what + " not written: " + string.Join(" | ", r.Refused));
+                File.Delete(output);
+            });
+
+        // The named sets as ETABS saved them record for record (N01-N03 on edits/00-base, 2026-12-05), GUIDs aside.
+        var named = Path.Combine(Path.GetDirectoryName(folder)!, "edb-named-sets");
+        var baseFile = Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(folder)!)!, "edb-older-versions", "samples", "edits", "00-base.EDB");
+        foreach (var (file, edit) in new (string, Action<EdbEdits>)[]
+        {
+            ("N01-named-frame-release", e => e.AddNamedFrameRelease("CPM-FREL", "M3J")),
+            ("N02-named-frame-modifier", e => e.AddNamedFrameModifier("CPM-FMOD", [1, 1, 1, 1, 1, 0.35, 1, 1])),
+            ("N03-named-shell-modifier", e => e.AddNamedShellModifier("CPM-SMOD", [1, 1, 1, 0.5, 1, 1, 1, 1, 1, 1])),
+        })
+            yield return ($"edb edits: {file} written as ETABS saved it", () =>
+            {
+                if (!File.Exists(baseFile)) return;
+                var model = ProgramModel.Open(baseFile);
+                edit(new EdbEdits(model));
+                var output = Path.Combine(Path.GetTempPath(), "cpm-" + file + ".EDB");
+                model.Write(output);
+                var diffs = ProgramFileDiff.Of(ProgramModel.Open(output), ProgramModel.Open(Path.Combine(named, file + ".EDB")), new HashSet<int> { 9, 10, 11 })
+                    .Where(d => d.Section == 2 && !d.Path.StartsWith("/Materials", StringComparison.Ordinal) && !d.Path.StartsWith("/FrameSections", StringComparison.Ordinal)).ToList(); // what ETABS works out again on a table save (section 1 story diaphragm lists, material curves, frame section colours) aside
+                File.Delete(output);
+                Check(diffs.Count == 0, string.Join(" | ", diffs.Take(6).Select(d => $"{d.Section} {d.Path}: {d.Ours} / {d.Theirs}")));
+            });
+
+        // Two auto hinges on one beam (N04 on the run copy, 2026-12-05): B608 at LVL 03-TOC, M3 at 0.05 and 0.95.
+        yield return ("edb save objects2: two hinges on one beam, as ETABS saved it (N04)", () =>
+        {
+            var etabsFile = Path.Combine(named, "N04-two-hinges-B608.EDB");
+            if (!File.Exists(etabsFile)) return;
+            var hinges = File.ReadAllLines(Path.ChangeExtension(etabsFile, ".e2k")).Where(l => l.TrimStart().StartsWith("HINGEASSIGN \"B608\"", StringComparison.Ordinal)).ToList();
+            Check(hinges.Count == 5, "N04 hinge lines: " + hinges.Count);
+            var model = EdbSave.Open(copy);
+            var text = E2kWriter.Write(model).Split('\n').ToList();
+            var at = text.FindIndex(l => l.TrimEnd() == "$ FRAME HINGE ASSIGNMENTS");
+            if (at < 0) { at = text.FindIndex(l => l.TrimEnd() == "$ PIER/SPANDREL NAMES"); text.Insert(at, "$ FRAME HINGE ASSIGNMENTS"); }
+            text.InsertRange(at + 1, hinges);
+            var output = Path.Combine(Path.GetTempPath(), "cpm-objects2-n04.EDB");
+            var r = EdbSave.Save(copy, E2kReader.Read(string.Join("\n", text)), output);
+            Check(r.Written, "N04 not written: " + string.Join(" | ", r.Refused));
+            var diffs = ProgramFileDiff.Of(ProgramModel.Open(output), ProgramModel.Open(etabsFile), new HashSet<int> { 9, 10, 11 })
+                .Where(d => d.Path.Contains("FrameHingeAssign", StringComparison.Ordinal)).ToList();
+            File.Delete(output);
+            Check(diffs.Count == 0, string.Join(" | ", diffs.Take(6).Select(d => $"{d.Section} {d.Path}: {d.Ours} / {d.Theirs}")));
         });
 
         yield return ("edb save objects2: grid lines added, moved, re-bubbled and deleted in a system with none (add_grids, define_grids)", () =>
