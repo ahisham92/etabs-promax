@@ -1705,10 +1705,12 @@ public static partial class EdbSave
             {
                 var parametric = RowParametricHinges(before, target);
                 shown = shown.Where(r => !parametric.Contains(r.GetValueOrDefault("Name") ?? "")).ToList();
+            }
             if (EdbEdits.ForceControlledTables.ContainsKey(table))
             {
                 var fc = RowForceControlled(before, target);
                 shown = shown.Where(r => !fc.Contains(r.GetValueOrDefault("Name") ?? "")).ToList();
+            }
             if (EdbEdits.InteractingHingeTables.ContainsKey(table))
             {
                 var interacting = RowInteractingHinges(before, target);
