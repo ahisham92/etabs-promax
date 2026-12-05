@@ -160,14 +160,6 @@ public static partial class EdbSave
             if (target.LineAssigns.Find(x => x.Label == n.Name && x.Story == n.Story) is { Extra.Count: 0 } mine
                 && back.LineAssigns.Find(x => x.Label == n.Name && x.Story == n.Story) is { } theirs && theirs.Section == mine.Section)
                 mine.Extra = theirs.Extra.Select(x => x.ToList()).ToList();
-        // A new group is a design group for steel and concrete in ETABS 23.2 (G1 of series 2 saved STEELDESIGN and
-        // CONCRETEDESIGN): the Engine takes the file's design flags for a group it added.
-        var newGroups = GroupNames(target).Except(GroupNames(before)).ToHashSet(StringComparer.Ordinal);
-        if (newGroups.Count > 0 && target.Passthrough.FirstOrDefault(r => r.Heading == GroupDefs.Heading)?.Lines is { } groupLines)
-            foreach (var l in E2kWriter.Write(back).Split('\n').Select(x => x.Trim()))
-                if (E2kText.Tokenize(l) is ["GROUP", var g, "STEELDESIGN" or "CONCRETEDESIGN"] && newGroups.Contains(E2kText.Unquote(g))
-                    && !groupLines.Any(x => E2kText.Tokenize(x) is var gt && gt.SequenceEqual(E2kText.Tokenize(l))))
-                    groupLines.Add(l);
         var differ = Differences(back, target).Where(d => !(d.StartsWith(fileOnly, StringComparison.Ordinal) && (added.Any(a => Own(d[fileOnly.Length..], a)) || Default(d[fileOnly.Length..])))
             // The Engine's own case for its new pattern (add_load_pattern makes one, linear static of that pattern) is
             // ETABS's own case in other words: the file's is taken (OfflineEtabs adopts the saved cases).
@@ -1290,33 +1282,6 @@ public static partial class EdbSave
                 if (moved != "only in the Engine: " + d["only in the file: ".Length..] && diffs.Contains(moved)) { followed.Add(d); followed.Add(moved); }
             }
         }
-        // New pier labels (define_pier_spandrel) and new groups of joints and frames (define_group, assign_group_data), as
-        // the series saved P2 (163 of series 3) and G1 (25 of series 2): EdbEdits.AddPierLabel, AddGroup.
-        const string engineSide = "only in the Engine: ";
-        var engineLines = diffs.Where(d => d.StartsWith(engineSide, StringComparison.Ordinal)).Select(d => (Line: d, T: E2kText.Tokenize(d[engineSide.Length..]))).ToList();
-        foreach (var (d, t) in engineLines.Where(x => x.T is ["PIERNAME", _]))
-        {
-            var pier = E2kText.Unquote(t[1]);
-            if (was.UnparsedLines.Values.Any(ls => ls.Any(l => E2kText.Tokenize(l) is ["PIERNAME", var n, ..] && E2kText.Unquote(n) == pier))) continue;
-            Do($"pier label {pier}", e => e.AddPierLabel(pier));
-            followed.Add(d);
-        }
-        HashSet<string>? fileGroups = null;
-        bool FileHasGroup(string g) => (fileGroups ??= E2kWriter.Write(was).Split('\n').Select(E2kText.Tokenize).Where(l => l is ["GROUP", _, ..]).Select(l => E2kText.Unquote(l[1])).ToHashSet(StringComparer.Ordinal)).Contains(g);
-        foreach (var (d, t) in engineLines.Where(x => x.T is ["GROUP", _]))
-        {
-            var group = E2kText.Unquote(t[1]);
-            if (FileHasGroup(group)) continue;
-            var members = engineLines.Where(x => x.T.Count >= 5 && x.T[0] == "GROUP" && E2kText.Unquote(x.T[1]) == group).ToList();
-            if (engineLines.Any(x => x.T.Count >= 3 && x.T[0] == "GROUP" && E2kText.Unquote(x.T[1]) == group && x.T[2] is not ("LINE" or "POINT"))) continue;
-            var lines = members.Where(x => x.T[2] == "LINE").Select(x => (E2kText.Unquote(x.T[3]), E2kText.Unquote(x.T[4]))).ToList();
-            var points = members.Where(x => x.T[2] == "POINT").Select(x => (E2kText.Unquote(x.T[3]), E2kText.Unquote(x.T[4]))).ToList();
-            Do($"group {group} ({points.Count} joints, {lines.Count} frames)", e => e.AddGroup(group,
-                points.Select(p => names.Joints.GetValueOrDefault(p) ?? newJoints.GetValueOrDefault(p) ?? throw new NotSupportedException($"group {group}: joint {p.Item1} at {p.Item2}, which the file has not got")).ToList(),
-                lines.Select(l => names.Frames.GetValueOrDefault(l) ?? newFrames.GetValueOrDefault(l) ?? throw new NotSupportedException($"group {group}: frame {l.Item1} at {l.Item2}, which the file has not got")).ToList()));
-            followed.Add(d);
-            foreach (var m in members) followed.Add(m.Line);
-        }
         foreach (var d in diffs)
         {
             var word = d.Split(": ", 2)[1].Split(' ')[0];
@@ -1332,9 +1297,6 @@ public static partial class EdbSave
 
     /// <summary>A model read again from text with the assignment table rows <paramref name="from"/> holds (the text file
     /// has no place for them), object by object in the same order.</summary>
-    static IEnumerable<string> GroupNames(StructuralModel m) =>
-        m.Passthrough.Where(r => r.Heading == GroupDefs.Heading).SelectMany(r => r.Lines).Select(E2kText.Tokenize).Where(t => t is ["GROUP", _, ..]).Select(t => E2kText.Unquote(t[1])).Distinct();
-
     static StructuralModel WithTables(StructuralModel copy, StructuralModel from)
     {
         if (copy.LineAssigns.Count == from.LineAssigns.Count) for (var i = 0; i < copy.LineAssigns.Count; i++) copy.LineAssigns[i].Tables = from.LineAssigns[i].Tables;
