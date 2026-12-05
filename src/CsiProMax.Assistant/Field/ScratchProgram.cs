@@ -532,6 +532,9 @@ public sealed class ScratchProgram : IScratchWindow
     /// <summary>How long opening the model file, or saving the scratch model, may take.</summary>
     public static TimeSpan FileTimeout { get; set; } = TimeSpan.FromMinutes(3);
 
+    /// <summary>How long a text model file (.e2k, .s2k, .f2k) may take to open: it is imported, not just read.</summary>
+    public static TimeSpan TextOpenTimeout { get; set; } = TimeSpan.FromMinutes(10);
+
     private readonly CsiProgram _program;
     private ComEtabs? _com;
     private dynamic? _app;
@@ -914,8 +917,11 @@ public sealed class ScratchProgram : IScratchWindow
             // The program that saved it may still hold it for a moment (0.4.60 full test: the second SAP2000 asked for a file
             // to open, for the .sdb the first had just written): it is opened only once no one holds it, at most 60 s.
             ScratchDialogs.WaitUntilFree(modelFile, TimeSpan.FromSeconds(60));
-            var answer = Convert.ToInt32(Ask(FileTimeout, "open the file", m => m.File.OpenFile(Path.GetFullPath(modelFile)),
-                $"{name} did not finish opening the file within {FileTimeout.TotalMinutes:0} minutes. A message may be waiting in its window."));
+            // A text file is imported, which takes an older program on a slow PC longer than its own file (SAP2000 24 had not
+            // finished the Modeler's .s2k after 3 minutes, colleague's run 2026-12-05, its start alone took 162 s).
+            var openLimit = string.Equals(Path.GetExtension(modelFile), ModelExtension(_program), StringComparison.OrdinalIgnoreCase) || FileTimeout >= TextOpenTimeout ? FileTimeout : TextOpenTimeout;
+            var answer = Convert.ToInt32(Ask(openLimit, "open the file", m => m.File.OpenFile(Path.GetFullPath(modelFile)),
+                $"{name} did not finish opening the file within {openLimit.TotalMinutes:0} minutes. A message may be waiting in its window."));
             // The .sdb the first SAP2000 saved from the Modeler's .s2k may still be held for a moment after that SAP2000
             // closed (0.4.57 candidate run, 2026-11-26: answer 1 once, the run before took it): it is tried again.
             for (var again = 0; answer != 0 && again < 3 && string.Equals(Path.GetExtension(modelFile), ModelExtension(_program), StringComparison.OrdinalIgnoreCase); again++)
@@ -1083,7 +1089,9 @@ public sealed class ScratchProgram : IScratchWindow
         {
             var strips = F2kRebuild.BuildStrips(Link, text);
             ctx.Facts["safe.strips_built"] = strips;
-            var answer = Convert.ToInt32(Ask(FileTimeout, "save the scratch model", m => m.File.Save(target),
+            // Saved in the file's units here too: the strips go in through the tables, which may leave other present units
+            // (SAFE 20.1, the colleague's 2026-12-05 run: the engineer's "lb, in, F" came back "kip, in, F" in Program Control).
+            var answer = Convert.ToInt32(Ask(FileTimeout, "save the scratch model", m => { UnitsAsFile((object)m, F2kRebuild.UnitsOf(text)); return m.File.Save(target); },
                 $"{name} did not finish saving the scratch model within {FileTimeout.TotalMinutes:0} minutes. A message may be waiting in its window."));
             if (answer != 0) throw new EtabsException($"{name} could not save the scratch model after the strips (it answered {answer}).");
             return $"{name} lists {strips} design strips";
@@ -1160,7 +1168,12 @@ public sealed class ScratchProgram : IScratchWindow
         _left = true;
         // A picture of this very window while whatever holds it is still showing, before the step gives up on it.
         if (FailurePictures.WorkFolder is { } folder && ProcessId > 0) FailurePictures.Take(folder, _program, ProcessId, what + " did not answer");
-        throw new EtabsException(late);
+        // The windows the program shows then, by their titles, so the report names the box that held it (SAP2000 24 did
+        // not finish opening the Modeler's .s2k within 3 minutes, colleague's run 2026-12-05, and nothing said why).
+        var shown = "";
+        try { shown = ProcessId > 0 ? string.Join("; ", ScratchDialogs.Of(ProcessId).Select(w => $"'{w.Title}'").Distinct()) : ""; }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { }
+        throw new EtabsException(late + (shown.Length > 0 ? $" {_program.Name}'s windows then: {shown}." : ""));
     }
 
     /// <summary>

@@ -251,7 +251,7 @@ public static class F2kRebuild
             if (corners.Count < 3) { notes.Add($"The area {name} has fewer than 3 points and was left out."); continue; }
             var section = areaSection.GetValueOrDefault(name, firstSlab);
             string made;
-            try { made = e.AddArea(corners, section); }
+            try { made = AddArea(e, corners, section); }
             catch (EtabsException ex)
             {
                 // Said with what the program has, so the next report shows why (the section, the story levels).
@@ -549,6 +549,42 @@ public static class F2kRebuild
             notes.Add($"The frame section {name} was not defined ({ex.Message}); its frames take another section.");
             refused.Add(name);
             return false;
+        }
+    }
+
+    /// <summary>
+    /// An area by its corners; when the program refuses that, by its points first (PointObj.AddCartesian), then
+    /// AreaObj.AddByPoint, as <see cref="AddFrame"/> does for frames. SAFE 20.1 refused the Modeler's floors at
+    /// Z = 3.2 by coordinates although its story was there and S200 was defined, while the beams at the same level went
+    /// in by their points (colleague's SAFE-only field test, 0.4.106, 2026-12-05). The first refusal stands when this
+    /// way is refused too.
+    /// </summary>
+    internal static string AddArea(ICsiLink e, IReadOnlyList<(double X, double Y, double Z)> corners, string section)
+    {
+        try { return e.AddArea(corners, section); }
+        catch (EtabsException first)
+        {
+            string? made = null;
+            string? second = null;
+            try
+            {
+                made = e.Raw("add an area by its points", m =>
+                {
+                    object model = m;
+                    var points = corners.Select(p =>
+                    {
+                        var call = ApiCall.Must(model, "PointObj.AddCartesian", CsiTools.D(("x", p.X), ("y", p.Y), ("z", p.Z)), "add a point");
+                        return ApiCall.Value(call, "Name")?.ToString() ?? throw new EtabsException("the program gave the point no name");
+                    }).ToArray();
+                    string name = "";
+                    var answer = Convert.ToInt32(m.AreaObj.AddByPoint(points.Length, ref points, ref name, section, ""), CultureInfo.InvariantCulture);
+                    if (answer != 0 || string.IsNullOrEmpty(name)) throw new EtabsException($"AreaObj.AddByPoint answered {answer}");
+                    return (object?)name;
+                }) as string;
+            }
+            catch (Exception ex) when (ex is EtabsException or ToolInputException or MissingMethodException or InvalidOperationException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException) { second = ex.Message; }
+            if (!string.IsNullOrEmpty(made)) return made;
+            throw new EtabsException(first.Message + (second is null ? "" : $" By its points too: {second}."));
         }
     }
 

@@ -408,6 +408,13 @@ public static class RealModelField
                     {
                         var va = ia[k] < rowsA[n].Length ? rowsA[n][ia[k]] : ""; var vb = ib[k] < rowsB[n].Length ? rowsB[n][ib[k]] : "";
                         if (modal) { va = va.TrimStart('-'); vb = vb.TrimStart('-'); }
+                        // At the other sign a mode's largest and smallest values change places (SAFE 20.1, the colleague's
+                        // 2026-12-05 run: "FMax is '10.75', not '64.69'" with "FMin is '64.69', not '10.75'").
+                        if (modal && !Same(va, vb, scale[k], model) && Partner(common, k) is { } p && p >= 0)
+                        {
+                            var pb = ib[p] < rowsB[n].Length ? rowsB[n][ib[p]].TrimStart('-') : "";
+                            if (Same(va, pb, scale[k], model)) continue;
+                        }
                         if (!Same(va, vb, scale[k], model)) out_.Add($"{key}: {Show(g.Key)} {common[k]} is '{vb}', not '{va}'");
                     }
                 }
@@ -417,6 +424,17 @@ public static class RealModelField
         }
         if (model) foreach (var key in b.Keys.Where(k => !a.ContainsKey(k) && !DesignOnly(k))) out_.Add($"{key}: a table the original does not have ({b[key].Rows.Count} rows)");
         return out_;
+    }
+
+    /// <summary>The field that pairs with a ...Max field (its ...Min), or a ...Min field's ...Max; -1 when none.</summary>
+    internal static int Partner(IReadOnlyList<string> fields, int k)
+    {
+        var f = fields[k];
+        string? other = f.EndsWith("Max", StringComparison.OrdinalIgnoreCase) ? f[..^3] + "Min"
+            : f.EndsWith("Min", StringComparison.OrdinalIgnoreCase) ? f[..^3] + "Max" : null;
+        if (other is null) return -1;
+        for (var i = 0; i < fields.Count; i++) if (fields[i].Equals(other, StringComparison.OrdinalIgnoreCase)) return i;
+        return -1;
     }
 
     /// <summary>The points ETABS makes itself (a rigid diaphragm's centre point, "Is Auto Point" Yes), as story|label:
