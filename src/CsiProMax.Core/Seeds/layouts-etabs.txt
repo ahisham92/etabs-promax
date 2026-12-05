@@ -396,7 +396,8 @@ GenWallHingeAssign@3: s:Guid b b b b o o o o i i i o:Overwrite b
 AreaHingeProperty@3: d d d i
 S_WallHingeReinforcement@2: i d d i i
 ShellJointOffset@2: d d d b
-ShellEdgeRelease@1: b L(b) L(b) d d d d b b b
+# Both lists null (the 4th edge of a 3-corner floor, R13 on Ahmed's run copy, 2026-12-05): the record stops after them.
+ShellEdgeRelease@1: b Z(N(b) L(b) d d d d b b b) Y(b)
 ShellTemperatureLoad@2: b i:Shell i:LoadPattern i i i i d:T d d s:Guid
 ShellNonUniformLoad@2: b i:Shell i:LoadPattern i i d:A d:B d:C d:D i:Dir i:Restriction s:Guid
 Shell@30: s:Guid s:Name i:AreaBay i:Story i i:NumPoints L(i) L(o) b b b i:Kind i:BayList i d d b i:Opening d:Angle i M(d) L(d) d*5 i:Section i i d i i i:Diaphragm i i:Pier i i i i i b*4 d i i i:WallMesh i i b*6 L(i) b*4 L(i) L(b) L(b) i i i o:Modifiers b o:RebarRatio b o:Hinge b o:WallHinge b:LoadSet b b b L(o) b L(o) L(o) b*13 i i:NumMeshPoints L(o) i:NumMeshElements L(o) o:WallReinforcement o:Legs o:LegMaterials V2001(i) L(d):LegMaterialValues i:InsertionTop i L(o) b L(o) d*6 b b b L(o):SlabDesignData b*57 g:SlabDesign
