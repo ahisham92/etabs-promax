@@ -472,11 +472,11 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
             throw new EtabsException($"{name} was changed by someone else since the Engine read it (saved in {program}?), so it is not written over. Open it again, or Save As.");
         if (OpenIn(from.Path, own) is { } window)
             throw new EtabsException($"{name} is open in {window}, so the Engine does not write the file. Make the change in that window (CSI ProMax's tools there put it in through {program}'s own tables), or close the model there and save again.");
-        bool written; IReadOnlyList<string> edits, refused; StructuralModel? saved;
+        bool written; IReadOnlyList<string> edits, refused; StructuralModel? saved; IReadOnlyList<string>? dropped = null;
         try
         {
             if (sap) { var r = CsiProMax.ProgramFiles.SdbSave.Save(from.Path, ForSave, from.Path); (written, edits, refused, saved) = (r.Written, r.Edits, r.Refused, r.Saved); }
-            else { var r = CsiProMax.ProgramFiles.EdbSave.Save(from.Path, ForSave, from.Path); (written, edits, refused, saved) = (r.Written, r.Edits, r.Refused, r.Saved); }
+            else { var r = CsiProMax.ProgramFiles.EdbSave.Save(from.Path, ForSave, from.Path); (written, edits, refused, saved) = (r.Written, r.Edits, r.Refused, r.Saved); dropped = r.Dropped; }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException or InvalidOperationException or ArgumentException or KeyNotFoundException)
         { throw new EtabsException($"The model could not be saved into {name}: {ex.Message}."); }
@@ -492,6 +492,8 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
             // starts from exactly what the file holds.
             if (sap) { saved.Target = Model.Target; saved.ProgramVersion = Model.ProgramVersion; Model = saved; } else Model.Passthrough = saved.Passthrough;
         }
+        // The joints a delete left alone, which the program deletes with the object.
+        if (dropped is { Count: > 0 }) CsiProMax.ProgramFiles.EdbSave.DropLoneJoints(Model, dropped);
         Model.OpenedFrom = new OpenedFromFile { Path = from.Path, WrittenUtc = File.GetLastWriteTimeUtc(from.Path), Stamp = ModelFile.Stamp(Model) };
         Unsaved = false; Revision++;
         var changes = edits.Count(e => !e.StartsWith("results cleared", StringComparison.Ordinal));

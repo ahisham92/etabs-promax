@@ -142,6 +142,25 @@ public static class LiveBridge
             .ToDictionary(g => g.Key, g => g.First().i < r.Length ? r[g.First().i] : "", StringComparer.OrdinalIgnoreCase)).ToList();
 
     /// <summary>
+    /// The whole difference between two of CSI ProMax's models of the same file (as the program has it, and as the Engine
+    /// has it now) put into the model open in the program, through its own tables: the Engine's run of a model the file
+    /// writer could not write all of (Ahmed 2026-12-05: no text file import for the same version), and a save while the
+    /// program has the file open. All of it goes in, or none.
+    /// </summary>
+    internal static string PutModel(ICsiLink live, StructuralModel was, StructuralModel now)
+    {
+        if (EtabsRows is not { } rows) throw new EtabsException($"CSI ProMax cannot write {live.Program.Name}'s table rows of a model yet.");
+        var open = ReadOpen(live);
+        var tables = open.Tables.ToDictionary(kv => kv.Key, kv => AsRows(kv.Value), StringComparer.OrdinalIgnoreCase);
+        var (wasText, nowText) = (Text(was), Text(now));
+        if (Same(wasText, nowText)) return "nothing to change";
+        var uncarried = EtabsTableCover.Uncarried(wasText, nowText, EtabsTableRows.UniqueNames(now, tables));
+        if (uncarried.Count > 0)
+            throw new EtabsException($"not carried through the tables yet: {string.Join("; ", uncarried.Take(8))}{(uncarried.Count > 8 ? $" and {uncarried.Count - 8} more" : "")}");
+        return PutChange(live, open, rows(was, tables), rows(now, tables));
+    }
+
+    /// <summary>
     /// What a tool changed, put into the open model. The rows before and after come from CSI ProMax's own writer on the
     /// one model, so what differs between them is exactly the tool's change: anything the reading or writing itself
     /// changes is in both and never reaches the program. Each changed row is found in the open table by every field it

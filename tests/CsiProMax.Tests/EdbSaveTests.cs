@@ -47,6 +47,81 @@ static class EdbSaveTests
         var copy = Path.Combine(folder, "models", "run-copy.EDB");
         string Out(string name) => Path.Combine(Path.GetTempPath(), "cpm-edbsave-" + name + ".EDB");
 
+        // Deletes in the middle of the lists, against ETABS 23.2's own deletes of the same objects (R10-R12, 2026-12-05):
+        // only the mesh may differ (the writer drops every mesh; ETABS makes it again), and the save marks.
+        var saves = Path.Combine(folder, "etabs-saves", "run-copy");
+        foreach (var (file, delete) in new (string, Action<EdbEdits>)[]
+        {
+            ("R10-delete-middle-beam", e => e.DeleteFrame("711")),
+            ("R11-delete-middle-slab", e => e.DeleteArea("1")),
+            ("R12-delete-grouped-slab", e => e.DeleteArea("1380")),
+        })
+            yield return ($"edb save: {file} written as ETABS deletes it", () =>
+            {
+                var model = ProgramModel.Open(Path.Combine(saves, "R00-resave-unchanged.EDB"));
+                delete(new EdbEdits(model));
+                AnalysisResults.ModelChanged(model);
+                var written = Out(file);
+                model.Write(written);
+                model = ProgramModel.Open(written);
+                File.Delete(written);
+                var theirs = ProgramModel.Open(Path.Combine(saves, file + ".EDB"));
+                var mesh = new[] { "/Shell@30/96", "/Shell@30/98", "/Shell@30/100", "/NumMeshPoints", "/NumMeshElements", "/S_FrameAutoMesh@1/" };
+                var left = ProgramFileDiff.Of(model, theirs, new HashSet<int> { 9, 10, 11 })
+                    .Where(d => !(d.Section == 1 && d.Path.EndsWith("/ProjectInformation@6/14")))
+                    .Where(d => !mesh.Any(d.Path.Contains))
+                    .ToList();
+                Check(left.Count == 0, $"{left.Count} differences, first {string.Join("; ", left.Take(5).Select(d => $"{d.Section}{d.Path}: {d.Ours} | {d.Theirs}"))}");
+            });
+
+        // Every Engine command that changes the model, on the run copy (Ahmed 2026-12-05: every Engine button writes the
+        // .EDB directly on real models). The Modeler's field steps run every tool with their own arguments; here they run
+        // on the run copy read by CSI ProMax itself instead of a new model, and after each tool that changes the model
+        // the Engine saves into the .EDB: written, nothing to write, or refused (then the model goes back to the file).
+        // CPM_ENGINE_COMMANDS = a folder for the report (engine-commands.md). Slow: one save per command.
+        if (Environment.GetEnvironmentVariable("CPM_ENGINE_COMMANDS") is { Length: > 0 } reportFolder)
+            yield return ("edb save: every Engine command that changes the model saves into the run copy's .EDB", () =>
+            {
+                var work = Out("commands");
+                File.Copy(copy, work, overwrite: true);
+                var engine = new CsiProMax.Assistant.Etabs.OfflineEtabs();
+                void Reload() => engine.Replace((CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read")).Model, "");
+                var folderRun = Path.Combine(Path.GetTempPath(), "cpm-commands-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(folderRun);
+                var rows = new List<(string Tool, string Outcome, string Detail)>();
+                var ctx = new CsiProMax.Assistant.FieldContext(CsiProMax.Assistant.Etabs.CsiProgram.Etabs, folderRun, new CsiProMax.Assistant.Etabs.MemoryEtabs());
+                var started = false;
+                ctx.AfterTool = (name, tool) =>
+                {
+                    if (name == "new_model" && !started) { started = true; Reload(); rows.Add((name, "run copy", "the run copy read in place of a new model")); return; }
+                    if (!started || tool.Ask == CsiProMax.Assistant.Tools.Ask.Never) return;
+                    if (engine.Model.OpenedFrom is null) { rows.Add((name, "NOT ON THE EDB", "the model is no longer the one read from the .EDB")); return; }
+                    var watch = System.Diagnostics.Stopwatch.StartNew();
+                    try
+                    {
+                        var said = engine.SaveIntoOpenedFile();
+                        rows.Add((name, said is not null && said.Contains("already holds") ? "nothing to write" : "WRITTEN", $"{said} ({watch.Elapsed.TotalSeconds:0.0} s)"));
+                    }
+                    catch (Exception ex)
+                    {
+                        rows.Add((name, "REFUSED", ex.Message.Replace('\n', ' ')));
+                        Reload();
+                    }
+                };
+                try { CsiProMax.Assistant.ModelerFieldSteps.Run(ctx, engine); }
+                finally
+                {
+                    var report = new System.Text.StringBuilder("# Engine commands saved into the run copy's .EDB\n\n| Tool | Outcome | Detail |\n| --- | --- | --- |\n");
+                    foreach (var (t, o, d) in rows) report.Append($"| {t} | {o} | {d.Replace("|", "/")} |\n");
+                    report.Append($"\nWritten {rows.Count(r => r.Outcome == "WRITTEN")}, nothing to write {rows.Count(r => r.Outcome == "nothing to write")}, refused {rows.Count(r => r.Outcome == "REFUSED")}, off the .EDB {rows.Count(r => r.Outcome == "NOT ON THE EDB")}.\n");
+                    File.WriteAllText(Path.Combine(reportFolder, "engine-commands.md"), report.ToString());
+                    Directory.Delete(folderRun, true);
+                    File.Delete(work);
+                }
+                var bad = rows.Where(r => r.Outcome is "REFUSED" or "NOT ON THE EDB").ToList();
+                Check(bad.Count == 0, $"{bad.Count} commands not written: " + string.Join("; ", bad.Take(8).Select(r => r.Tool + ": " + r.Detail)));
+            });
+
         yield return ("edb save: the run copy opened and saved unchanged writes nothing", () =>
         {
             var model = EdbSave.Open(copy);
@@ -105,6 +180,135 @@ static class EdbSaveTests
             var r = EdbSave.Save(copy, model, output);
             Check(!r.Written && r.Refused.Any(x => x.Contains("deleting combination")), "refusal: " + string.Join("; ", r.Refused));
             Check(!File.Exists(output), "a file was written");
+        });
+    }
+}
+
+/// <summary>Each kind of Engine change on Ahmed's run copy on its own, written into the .EDB or refused, printed
+/// (CPM_EDBSAVE_PROBE=1 with CPM_BIG_TEST). A survey for the work, not a check.</summary>
+static class EdbSaveProbe
+{
+    public static IEnumerable<(string, Action)> All()
+    {
+        var folder = Environment.GetEnvironmentVariable("CPM_BIG_TEST");
+        if (string.IsNullOrEmpty(folder) || Environment.GetEnvironmentVariable("CPM_EDBSAVE_PROBE") != "1") yield break;
+        var copy = Path.Combine(folder, "models", "run-copy.EDB");
+        yield return ("edb save probe: every kind of change", () =>
+        {
+            const string S = "LVL 02-TOC";
+            var m0 = EdbSave.Open(copy);
+            var cols = m0.LineAssigns.Where(a => a.Story == S && m0.Line(a.Label)?.Kind == LineKind.Column).Select(a => m0.Point(m0.Line(a.Label)!.PointI)!).ToList();
+            var (c1, c2) = (cols[0], cols.OrderBy(p => Math.Abs(p.X - cols[0].X) + Math.Abs(p.Y - cols[0].Y)).Skip(1).First());
+            var c3 = cols.Where(p => p != c1 && p != c2).OrderBy(p => Math.Abs(p.X - c1.X) + Math.Abs(p.Y - c1.Y)).First();
+            var beam = m0.LineAssigns.First(a => a.Story == S && m0.Line(a.Label)?.Kind == LineKind.Beam);
+            var slab = m0.AreaAssigns.First(a => a.Story == S && m0.Areas.Find(x => x.Label == a.Label)?.Kind == AreaKind.Floor);
+            var conc = m0.Materials.First(x => x.IsConcrete).Name;
+            var pattern = m0.LoadPatterns[0].Name;
+            var joint = m0.PointAssigns.First(a => a.Story == S);
+            var kinds = new (string, Action<StructuralModel>)[]
+            {
+                ("new beam between two columns", m => m.AddBeam(c1.X, c1.Y, c2.X, c2.Y, S, beam.Section!)),
+                ("new column at a new point", m => m.AddColumn(999, 999, S, m.LineAssigns.First(a => m.Line(a.Label)?.Kind == LineKind.Column).Section!)),
+                ("new slab over three columns", m => m.AddSlab([(c1.X, c1.Y), (c2.X, c2.Y), (c3.X, c3.Y)], S, slab.Section!)),
+                ("new wall between two columns", m => m.AddWall(c1.X, c1.Y, c2.X, c2.Y, S, m.ShellSections.First(x => x.IsWall).Name)),
+                ("delete the last beam", m => { var l = m.LineAssigns.Last(a => m.Line(a.Label)?.Kind == LineKind.Beam); ModelOps.Remove(m, new ModelOps.Obj(true, l.Label, l.Story)); }),
+                ("delete a beam in the middle", m => { var l = m.LineAssigns.First(a => a.Story == S && m.Line(a.Label)?.Kind == LineKind.Beam); ModelOps.Remove(m, new ModelOps.Obj(true, l.Label, l.Story)); }),
+                ("delete the last slab", m => { var a = m.AreaAssigns.Last(a => m.Areas.Find(x => x.Label == a.Label)?.Kind == AreaKind.Floor); ModelOps.Remove(m, new ModelOps.Obj(false, a.Label, a.Story)); }),
+                ("delete a slab in the middle", m => { var a = m.AreaAssigns.First(a => a.Story == S && m.Areas.Find(x => x.Label == a.Label)?.Kind == AreaKind.Floor); ModelOps.Remove(m, new ModelOps.Obj(false, a.Label, a.Story)); }),
+                ("new concrete", m => m.AddConcrete("C 60 ENGINE", 60000, 36000000, 25)),
+                ("new rectangle section", m => m.AddRectangularSection("R 450x750", conc, 0.75, 0.45, true)),
+                ("new slab property", m => m.AddSlabSection("S 275 ENGINE", conc, 0.275)),
+                ("new wall property", m => m.AddWallSection("W 325 ENGINE", conc, 0.325)),
+                ("story height", m => m.Stories.First(x => x.Name == S).Height = 5.0),
+                ("linear static case", m => m.LoadCases.Add(new LoadCase { Name = "ENGINE CASE", Lines = [["TYPE", "\"Linear Static\"", "INITCOND", "\"PRESET\""], ["LOADPAT", $"\"{pattern}\"", "SF", "1.5"]] })),
+                ("frame uniform load", m => m.AddLineLoad(beam.Label, S, pattern, 7)),
+                ("area uniform load", m => m.AddAreaLoad(slab.Label, S, pattern, 2)),
+                ("frame temperature", m => m.LineLoads.Add(new LineLoad { Object = beam.Label, Story = S, Tokens = ["TYPE", "\"TEMP\"", "LC", $"\"{pattern}\"", "T", "15"] })),
+                ("frame point load", m => m.LineLoads.Add(new LineLoad { Object = beam.Label, Story = S, Tokens = ["TYPE", "\"POINTF\"", "DIR", "\"GRAV\"", "LC", $"\"{pattern}\"", "FVAL", "20", "RDIST", "0.5"] })),
+                ("joint force", m => m.PointLoads.Add(new PointLoad { Object = joint.Point, Story = S, Tokens = ["TYPE", "\"FORCE\"", "LC", $"\"{pattern}\"", "FZ", "-10"] })),
+                ("beam release", m => m.LineAssigns.First(a => a.Label == beam.Label && a.Story == S).Extra.Add(["RELEASE", "\"M3I M3J\""])),
+                ("area modifiers", m => m.AreaAssigns.First(a => a.Label == slab.Label && a.Story == S).Extra.Add(["M11MOD", "0.25", "M22MOD", "0.25"])),
+            };
+            foreach (var (name, change) in kinds)
+            {
+                var m = EdbSave.Open(copy);
+                string result;
+                try
+                {
+                    change(m);
+                    var r = EdbSave.Save(copy, m, Path.Combine(Path.GetTempPath(), "cpm-probe.EDB"));
+                    result = r.Written ? "WRITTEN " + string.Join("; ", r.Edits.Where(e => !e.StartsWith("results"))) : "REFUSED " + string.Join(" | ", r.Refused.Take(4));
+                }
+                catch (Exception ex) { result = "ERROR " + ex.GetType().Name + ": " + ex.Message; }
+                Console.WriteLine($"  PROBE {name}: {result}");
+            }
+        });
+    }
+}
+
+/// <summary>The tables a Run puts into ETABS for the change kinds the file writer does not make yet (LiveBridge.PutModel),
+/// written as the CSV text it would set, for the PC operator to apply in ETABS 23.2 and prove (CPM_EDBSAVE_TABLES = an
+/// output folder, with CPM_BIG_TEST; the open model's tables are the run copy's ETABS dump).</summary>
+static class EdbSaveTablesProbe
+{
+    public static IEnumerable<(string, Action)> All()
+    {
+        var folder = Environment.GetEnvironmentVariable("CPM_BIG_TEST");
+        var output = Environment.GetEnvironmentVariable("CPM_EDBSAVE_TABLES");
+        if (string.IsNullOrEmpty(folder) || string.IsNullOrEmpty(output)) yield break;
+        var copy = Path.Combine(folder, "models", "run-copy.EDB");
+        yield return ("edb save tables probe: the rows a Run puts into ETABS", () =>
+        {
+            const string S = "LVL 02-TOC";
+            var dump = Path.Combine(folder, "etabs-dump", "run-copy");
+            var openTables = Directory.GetFiles(dump, "*.csv").ToDictionary(f => Path.GetFileNameWithoutExtension(f), f => CsiProMax.Assistant.Tools.LiveBridge.ParseCsv(File.ReadAllText(f)), StringComparer.OrdinalIgnoreCase);
+            var rowsOpen = openTables.ToDictionary(kv => kv.Key, kv => CsiProMax.Assistant.Tools.LiveBridge.AsRows(kv.Value), StringComparer.OrdinalIgnoreCase);
+            var m0 = EdbSave.Open(copy);
+            var cols = m0.LineAssigns.Where(a => a.Story == S && m0.Line(a.Label)?.Kind == LineKind.Column).Select(a => m0.Point(m0.Line(a.Label)!.PointI)!).ToList();
+            var (c1, c2) = (cols[0], cols.OrderBy(p => Math.Abs(p.X - cols[0].X) + Math.Abs(p.Y - cols[0].Y)).Skip(1).First());
+            var c3 = cols.Where(p => p != c1 && p != c2).OrderBy(p => Math.Abs(p.X - c1.X) + Math.Abs(p.Y - c1.Y)).First();
+            var conc = m0.Materials.First(x => x.IsConcrete).Name;
+            var kinds = new (string, Action<StructuralModel>)[]
+            {
+                ("T10-delete-middle-beam", m => m.LineAssigns.RemoveAll(a => a.Label == "B612" && a.Story == S)),
+                ("T11-delete-middle-slab", m => m.AreaAssigns.RemoveAll(a => a.Label == "F57" && a.Story == S)),
+                ("T13-slab-3-corners", m => m.AddSlab([(c1.X, c1.Y), (c2.X, c2.Y), (c3.X, c3.Y)], S, "D600")),
+                ("T14-wall-two-columns", m => m.AddWall(c1.X, c1.Y, c2.X, c2.Y, S, "W300")),
+                ("T15-new-concrete", m => m.AddConcrete("C 60 ENGINE", 60000, 36000000, 25)),
+                ("T17-new-rectangle", m => m.AddRectangularSection("R 450x750", conc, 0.75, 0.45, true)),
+                ("T18-new-slab-property", m => m.AddSlabSection("S 275 ENGINE", conc, 0.275)),
+                ("T16-story-height", m => m.Stories.First(x => x.Name == S).Height = 5.0),
+            };
+            var report = new List<string>();
+            foreach (var (name, change) in kinds)
+            {
+                var was = EdbSave.Open(copy);
+                var now = EdbSave.Open(copy);
+                change(now);
+                var dir = Path.Combine(output, name);
+                Directory.CreateDirectory(dir);
+                try
+                {
+                    var (wt, nt) = (CsiProMax.Assistant.Tools.LiveBridge.Text(was), CsiProMax.Assistant.Tools.LiveBridge.Text(now));
+                    var uncarried = CsiProMax.CsiTables.EtabsTableCover.Uncarried(wt, nt, CsiProMax.CsiTables.EtabsTableRows.UniqueNames(now, rowsOpen));
+                    var before = CsiProMax.Assistant.Tools.LiveBridge.EtabsRows!(was, rowsOpen);
+                    var after = CsiProMax.Assistant.Tools.LiveBridge.EtabsRows!(now, rowsOpen);
+                    var changes = CsiProMax.Assistant.Tools.LiveBridge.Changes(before, after);
+                    var lines = new List<string> { $"uncarried: {string.Join("; ", uncarried)}" };
+                    foreach (var (key, ch) in changes)
+                    {
+                        var present = openTables.TryGetValue(key, out var t) ? t : new CsiProMax.Assistant.Tools.LiveBridge.Csv(ch.SelectMany(c => (c.After ?? c.Before)!.Keys).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(), []);
+                        var (merged, note, left) = CsiProMax.Assistant.Tools.LiveBridge.Apply(present, ch);
+                        lines.Add($"{key}: {ch.Count} row change(s){(merged is null ? " REFUSED " + note : "")}{(left.Count > 0 ? " ignored " + string.Join(",", left) : "")}");
+                        if (merged is not null) File.WriteAllText(Path.Combine(dir, key + ".csv"), CsiProMax.Assistant.Tools.LiveBridge.WriteCsv(merged));
+                    }
+                    File.WriteAllLines(Path.Combine(dir, "changes.txt"), lines);
+                    report.Add($"{name}: " + string.Join(" | ", lines));
+                }
+                catch (Exception ex) { report.Add($"{name}: ERROR {ex.GetType().Name}: {ex.Message}"); }
+            }
+            File.WriteAllLines(Path.Combine(output, "index.txt"), report);
+            foreach (var r in report) Console.WriteLine("  TABLES " + r);
         });
     }
 }

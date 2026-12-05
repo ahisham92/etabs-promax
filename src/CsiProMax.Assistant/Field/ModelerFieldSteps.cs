@@ -18,10 +18,11 @@ public static class ModelerFieldSteps
     /// <summary>The scratch model's name: its files, in every program, start with this.</summary>
     public const string ModelName = "cpm-field-test";
 
-    public static void Run(FieldContext ctx)
+    /// <param name="modeler">The Engine model to work on (the command test gives one read from a real .EDB); a new one when null.</param>
+    public static void Run(FieldContext ctx, OfflineEtabs? modeler = null)
     {
         ctx.Section(Section);
-        var modeler = new OfflineEtabs();
+        modeler ??= new OfflineEtabs();
         var open = ctx.Link;
         var program = ctx.Program;
         var snapshots = ResultTools.SnapshotRoot;
@@ -102,7 +103,7 @@ public static class ModelerFieldSteps
             foreach (var key in new[] { "file", "program", "version", "locked", "stories", "frame_sections", "slab_and_wall_sections", "materials", "load_patterns", "load_cases", "combinations", "selected", "selected_count" })
                 FieldContext.Expect(a[key] is not null, $"the answer has no '{key}'");
         });
-        if (context is null) { ctx.Fail("the Modeler's model", "the model could not be started, so the Modeler's other tools were not run"); ctx.Coverage("every Modeler tool was run"); return; }
+        if (context is null && modeler.Stories().Count == 0) { ctx.Fail("the Modeler's model", "the model could not be started, so the Modeler's other tools were not run"); ctx.Coverage("every Modeler tool was run"); return; }
         var beamSection = modeler.Frames().First(f => f.Kind == "beam").Section;
         var cases = modeler.LoadCases();
 

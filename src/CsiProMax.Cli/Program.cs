@@ -258,6 +258,7 @@ try
                     "set-creep-rebar-ratio" => Do(() => edits.SetColumnCreepRebarRatio(S(1), D(2))),
                     "set-material-e" => Do(() => edits.SetMaterialModulus(S(1), D(2))),
                     "clear-results" => string.Join("; ", CsiProMax.ProgramFiles.AnalysisResults.Clear(model)) is { Length: > 0 } c ? c : "no results to clear",
+                    "model-changed" => string.Join("; ", CsiProMax.ProgramFiles.AnalysisResults.ModelChanged(model)) is { Length: > 0 } m ? m : "nothing generated to drop",
                     _ => throw new UserError($"There is no edit '{w[0]}'."),
                 };
                 Console.WriteLine($"{args[a]}: {said}");
