@@ -636,7 +636,9 @@ public static partial class EdbModel
             }
         }
 
-        static readonly string[] PatternTypes = ["", "Dead", "Super Dead", "Live", "Reducible Live", "Seismic", "Wind", "Snow", "Other", "", "Temperature", "Roof Live"];
+        // 12, 32 and 35 from ETABS 23.2's own save of Notional, Prestress-Final and Prestress-Transfer patterns (L08, 2026-12-05).
+        internal static readonly string[] PatternTypes = [.. new[] { "", "Dead", "Super Dead", "Live", "Reducible Live", "Seismic", "Wind", "Snow", "Other", "", "Temperature", "Roof Live", "Notional" },
+            .. Enumerable.Repeat("", 19), "Prestress-Final", "", "", "Prestress-Transfer"];
 
         /// <summary>Load patterns, not the program's own (a name starting "~"), then the definitions of their automatic
         /// seismic and wind loads (SEISMIC, WIND and WINDEXPOSURE lines).</summary>
@@ -651,7 +653,13 @@ public static partial class EdbModel
             var parts = all.SelectMany((p, i) => List(p, 19).Select(v => v.Number).Where(n => n != i + 1 && n >= 1 && n <= all.Count
                 && all[(int)n - 1].Field("Name")!.Text is var part && part.StartsWith(p.Field("Name")!.Text + "(", StringComparison.Ordinal) && part.EndsWith(')'))).ToHashSet();
             foreach (var p in all.Where((p, i) => !p.Field("Name")!.Text.StartsWith('~') && !parts.Contains(i + 1)))
-                Line("LOADPATTERN", Q(p.Field("Name")!.Text), "TYPE", Q(Word(PatternTypes, p.Field("Type")!.Number)), "SELFWEIGHT", N(p.Field("SelfWeight")!.Double));
+            {
+                var words = new List<string> { "LOADPATTERN", Q(p.Field("Name")!.Text), "TYPE", Q(Word(PatternTypes, p.Field("Type")!.Number)), "SELFWEIGHT", N(p.Field("SelfWeight")!.Double) };
+                // A notional pattern's base pattern, ratio and direction: fields 12-14 (L08: Dead, 0.002, X as 1, 0.002, 1).
+                if (p.Field("Type")!.Number == 12 && I(p, 12) is var b && b >= 1 && b <= all.Count)
+                    words.AddRange(["NOTIONALLOAD", Q(all[(int)b - 1].Field("Name")!.Text), "NOTIONALFACTOR", N(p.Items![13].Double), "NOTIONALDIR", Q(Word(["", "X"], I(p, 14)))]);
+                Line([.. words]);
+            }
             bool Written(long pattern) => pattern >= 1 && pattern <= all.Count && !parts.Contains((int)pattern) && !all[(int)pattern - 1].Field("Name")!.Text.StartsWith('~');
             // A record is a pattern's own when the pattern names it (AutoSeismic / AutoWind): an unlocked model can keep the
             // records of parts that are gone, still naming the places of patterns added since (run copy, 2026-12-05).

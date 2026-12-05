@@ -92,5 +92,36 @@ static class EdbSaveLateralTests
             Check(back.UnparsedLines.Values.SelectMany(l => l).Any(l => l.Contains("\"CPM-W1\"") && l.Contains("WINDEXPOSURE") && System.Text.RegularExpressions.Regex.IsMatch(l, @"ANGLE\s+90")), "the angle of CPM-W1");
             Check(EdbSave.Save(file, EdbSave.Open(file), file + ".again") is { Written: false, Refused.Count: 0 }, "a second save wrote something");
         });
-    }
+    
+        // ETABS 23.2's own saves of the same changes (request 12, 2026-12-05): L08 notional and prestress patterns, L09 a
+        // ground displacement at joint 12.
+        var saves = Path.Combine(folder, "etabs-saves", "run-copy");
+        static List<string> Lines(string file, string word) => EdbModel.E2k(ProgramFile.Read(file)).Split('\n')
+            .Select(l => System.Text.RegularExpressions.Regex.Replace(l.Trim(), @"\s+", " ")).Where(l => l.StartsWith(word) && l.Contains("CPM-") || word == "POINTLOAD" && l.Contains("GROUNDDISP")).ToList();
+
+        yield return ("edb save lateral: notional, prestress-transfer and prestress-final patterns as ETABS's own save (L08)", () =>
+        {
+            var (_, _, file) = Written("patterns", m =>
+            {
+                m.AddLoadPattern("CPM-NOTX", "Notional", 0).Extra.AddRange(["NOTIONALLOAD", "\"Dead\"", "NOTIONALFACTOR", "0.002", "NOTIONALDIR", "\"X\""]);
+                m.AddLoadPattern("CPM-PTT", "Prestress-Transfer", 0);
+                m.AddLoadPattern("CPM-PTF", "Prestress-Final", 0);
+            });
+            var (ours, etabs) = (Lines(file, "LOADPATTERN"), Lines(Path.Combine(saves, "L08-patterns.EDB"), "LOADPATTERN"));
+            Check(ours.SequenceEqual(etabs), string.Join(" | ", ours) + " against " + string.Join(" | ", etabs));
+            Check(Lines(file, "LOADCASE").SequenceEqual(Lines(Path.Combine(saves, "L08-patterns.EDB"), "LOADCASE")), "the cases differ");
+            Check(ours[0].Contains("NOTIONALLOAD \"Dead\" NOTIONALFACTOR 0.002 NOTIONALDIR \"X\""), ours[0]);
+        });
+
+        yield return ("edb save lateral: a joint ground displacement as ETABS's own save (L09)", () =>
+        {
+            var etabs = Lines(Path.Combine(saves, "L09-joint-disp.EDB"), "POINTLOAD");
+            Check(etabs.SequenceEqual(["POINTLOAD \"12\" \"LVL 05-TOC\" TYPE \"GROUNDDISP\" LC \"Dead\" UX 0.01"]), "ETABS's save reads as " + string.Join(" | ", etabs));
+            var (_, _, file) = Written("joint-disp", m => m.PointLoads.Add(new PointLoad { Object = "12", Story = "LVL 05-TOC", Tokens = ["TYPE", "\"GROUNDDISP\"", "LC", "\"Dead\"", "UX", "0.01"] }));
+            Check(Lines(file, "POINTLOAD").SequenceEqual(etabs), string.Join(" | ", Lines(file, "POINTLOAD")));
+            // Byte for byte but the GUID: the joint's record of ETABS's save and of ours.
+            static string Joint(string f) => string.Join(",", ProgramModel.Open(f).Section(4).All("JointGroundDisplacementLoad").Select(r => string.Join(" ", r.Items!.Take(7).Select(v => v.Kind is RecordLayouts.Kind.List ? string.Join(";", v.Items!.Select(x => x.Double)) : v.Bytes.Length > 0 ? Convert.ToHexString(v.Bytes) : v.Number.ToString()))));
+            Check(Joint(file) == Joint(Path.Combine(saves, "L09-joint-disp.EDB")), Joint(file) + " against " + Joint(Path.Combine(saves, "L09-joint-disp.EDB")));
+        });
+}
 }

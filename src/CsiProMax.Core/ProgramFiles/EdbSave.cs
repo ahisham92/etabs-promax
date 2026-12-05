@@ -43,7 +43,7 @@ public static class EdbSave
         }
     }
 
-    static readonly string[] PatternTypes = ["", "Dead", "Super Dead", "Live", "Reducible Live", "Seismic", "Wind", "Snow", "Other", "", "Temperature", "Roof Live"];
+    static string[] PatternTypes => EdbModel.Writer.PatternTypes;
 
     /// <summary>The file's model, read without the program, as the Engine opens it.</summary>
     public static StructuralModel Open(string path)
@@ -330,9 +330,12 @@ public static class EdbSave
         foreach (var p in now.LoadPatterns.Where(p => !patterns.Contains(p.Name)))
         {
             var type = Array.FindIndex(PatternTypes, t => t.Equals(p.Type, StringComparison.OrdinalIgnoreCase));
-            if (type <= 0 || p.Extra.Count > 0) { No($"load pattern {p.Name} ({p.Type})"); continue; }
+            // A notional pattern carries its base pattern, ratio and direction (L08); no other pattern has words of its own.
+            var notional = type == 12 && p.Extra.Count == 6 && E2kText.Value(p.Extra, "NOTIONALLOAD") is { } nb && Number(p.Extra, "NOTIONALFACTOR") is { } nr
+                && E2kText.Value(p.Extra, "NOTIONALDIR") is { } nd ? (Base: nb, Ratio: nr, Dir: nd) : ((string Base, double Ratio, string Dir)?)null;
+            if (type <= 0 || p.Extra.Count > 0 && notional is null) { No($"load pattern {p.Name} ({p.Type})"); continue; }
             var sw = p.SelfWeight;
-            Do($"add load pattern {p.Name} ({p.Type})", e => e.AddLoadPattern(p.Name, type, sw));
+            Do($"add load pattern {p.Name} ({p.Type})", e => { e.AddLoadPattern(p.Name, type, sw); if (notional is { } n) e.SetNotional(p.Name, n.Base, n.Ratio, n.Dir); });
         }
 
         // Code loads on patterns (set_lateral_load): ETABS's own automatic lateral load record, written when the line it
@@ -750,6 +753,13 @@ public static class EdbSave
                 if (a.GetValueOrDefault(key) > 0) { a[key]--; continue; }
                 var label = $"joint {l.Object} at {l.Story}";
                 var unique = Joint(l.Object, l.Story);
+                if (unique is not null && E2kText.Value(l.Tokens, "TYPE") == "GROUNDDISP")
+                {
+                    var u = new[] { "UX", "UY", "UZ", "RX", "RY", "RZ" }.Select(k => Number(l.Tokens, k) ?? 0).ToArray();
+                    var shifted = l.Pattern;
+                    Do($"{label}: ground displacement in {shifted}", e => e.AddJointGroundDisplacement(unique, shifted, u[0], u[1], u[2], u[3], u[4], u[5]));
+                    continue;
+                }
                 if (unique is null || E2kText.Value(l.Tokens, "TYPE") != "FORCE") { No($"{label}: load {string.Join(" ", l.Tokens)}"); continue; }
                 var v = new[] { "FX", "FY", "FZ", "MX", "MY", "MZ" }.Select(k => Number(l.Tokens, k) ?? 0).ToArray();
                 var pattern = l.Pattern;

@@ -108,6 +108,9 @@ public sealed partial class EdbEdits
         // sets, automatic wind and user lateral loads are not read so and are refused.
         foreach (var load in PatternLoads())
             if (load.Field("LoadPattern")?.Number == at) throw Refused($"deleting load pattern {name}, which a frame or area load is in");
+        // A notional pattern names its base pattern in field 12 (L08): the base is not deleted, a later one moves down.
+        if (list.Any(p => Is(p, "LoadPattern", 4) && p.Field("Type")!.Number == NotionalPatternType && p.Items![12].Number == at))
+            throw Refused($"deleting load pattern {name}, which a notional pattern is based on");
         if (Model.Section(1).All("S_MassSource").Any(m => m.Items is { Count: > 6 } mi && mi[6].Items?.Any(v => v.Number == at) == true))
             throw Refused($"deleting load pattern {name}, which the mass source takes");
         var other = ItemsAt(LoadsSection, LoadSetList).Count > 0
@@ -119,6 +122,10 @@ public sealed partial class EdbEdits
                     if (l.Field("LoadType")?.Number == 1 && l.Field("LoadName") is { } n && n.Number > at) n.Number--;
             foreach (var j in ItemsAt(ObjectsSection, JointList))
                 foreach (var f in j.Items is { Count: > JForces } ji && ji[JForces].Items is { } forces ? forces : new List<Value>())
+                    if (f.Items is { Count: > 2 } fi && fi[2].Number > at) fi[2].Number--;
+            foreach (var p in list.Where(p => Is(p, "LoadPattern", 4) && p.Field("Type")!.Number == NotionalPatternType && p.Items![12].Number > at)) p.Items![12].Number--;
+            foreach (var j in ItemsAt(ObjectsSection, JointList))
+                foreach (var f in j.Items is { Count: > JDisplacements } ji && ji[JDisplacements].Items is { } shifts ? shifts : new List<Value>())
                     if (f.Items is { Count: > 2 } fi && fi[2].Number > at) fi[2].Number--;
             foreach (var load in PatternLoads().Concat(Model.Section(LoadsSection).All("AutoSeismicLoad")))
                 if (load.Field("LoadPattern") is { } n && n.Number > at) n.Number--;

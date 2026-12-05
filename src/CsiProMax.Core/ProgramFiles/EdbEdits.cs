@@ -60,7 +60,7 @@ public sealed partial class EdbEdits
     const int FrameObject = 2, AreaObject = 3;
 
     // Joint@8 fields.
-    const int JName = 0, JNumber = 1, JStory = 2, JX = 7, JY = 8, JZ = 9, JX2 = 10, JY2 = 11, JZ2 = 12, JConnected = 14, JUserJoint = 15, JRestraint = 35, JForces = 36, JPunch = 51;
+    const int JName = 0, JNumber = 1, JStory = 2, JX = 7, JY = 8, JZ = 9, JX2 = 10, JY2 = 11, JZ2 = 12, JConnected = 14, JUserJoint = 15, JRestraint = 35, JForces = 36, JDisplacements = 37, JPunch = 51;
     // Frame@17 fields.
     const int FAngle = 17, FName = 1, FBay = 2, FStory = 3, FJoints = 5, FCurve = 6, FKind = 7, FAxes = 19, FLength = 20, FSection = 21, FStations = 26, FStationsByLength = 27,
         FMaxStation = 28, FMinStations = 29, FModifier = 136, FOffset = 137, FRebarRatio = 140, FPointLoads = 145, FLoads = 146, FLoads2 = 147;
@@ -1050,6 +1050,42 @@ public sealed partial class EdbEdits
         f[6].Bytes = [1, 0, 0, 0, 0, 0, 0, 0]; // as the program wrote it (series 2, 12)
         SetText(f[9], Guid.NewGuid().ToString("D"));
         loads.Items = [load];
+        Changed();
+    }
+
+    /// <summary>Adds a ground displacement to a joint in a pattern (Assign > Joint Loads > Displacement), as ETABS 23.2
+    /// wrote 0.01 UX at joint 12 in Dead (L09, run copy, 2026-12-05): a JointGroundDisplacementLoad in the joint's
+    /// second list, with the joint's and the pattern's places and the six values.</summary>
+    public void AddJointGroundDisplacement(string joint, string pattern, double ux, double uy, double uz, double rx, double ry, double rz)
+    {
+        var joints = List(ObjectsSection, JointList, "joints");
+        var record = Find(joints, JName, joint, "joint", "Joint", 8);
+        var loads = record.Items![JDisplacements];
+        if (loads.Kind is not (Kind.List or Kind.ListNoFlag)) throw NoTemplate("a joint's list of ground displacements");
+        if (loads.Items?.Count > 0) throw Refused($"a second ground displacement at joint {joint}; ETABS's own save added one to a joint with none");
+        var load = Blank("JointGroundDisplacementLoad", 2);
+        var f = load.Items!;
+        f[0].Number = 1;
+        f[1].Number = joints.IndexOf(record) + 1;
+        f[2].Number = PatternIndex(pattern);
+        f[4].Items = new[] { ux, uy, uz, rx, ry, rz }.Select(d => DoubleValue(d)).ToList();
+        f[5].Number = 1;
+        f[6].Bytes = new byte[7];
+        SetText(f[7], Guid.NewGuid().ToString("D"));
+        loads.Items = [load];
+        Changed();
+    }
+
+    /// <summary>A notional load pattern's data (Define > Load Patterns, Notional): its base pattern, ratio and direction,
+    /// fields 12-14 of the pattern as ETABS 23.2 wrote Dead, 0.002, X (L08, run copy, 2026-12-05). Only X was saved.</summary>
+    public void SetNotional(string name, string basePattern, double ratio, string direction)
+    {
+        var patterns = List(LoadsSection, LoadPatternList, "load patterns");
+        var p = patterns.FirstOrDefault(x => x.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no load pattern {name}.");
+        if (direction != "X") throw Refused($"notional direction {direction}; ETABS's own save showed only X");
+        p.Items![12].Number = PatternIndex(basePattern);
+        SetDouble(p.Items[13], ratio);
+        p.Items[14].Number = 1;
         Changed();
     }
 
@@ -2122,7 +2158,7 @@ public sealed partial class EdbEdits
         Changed();
     }
 
-    const int LivePatternType = 3;
+    const int LivePatternType = 3, NotionalPatternType = 12;
     const int WTopElevation = 17, WTopStory = 11, WBottomStory = 13, WBottomElevation = 18, WExposure = 27, SlabStoryMoved = 110, SeismicTopStory = 20, SeismicBottomStory = 22;
     const int AutoSeismicList = 6, AutoWindList = 7, SeismicPatternType = 5, WindPatternType = 6;
 
