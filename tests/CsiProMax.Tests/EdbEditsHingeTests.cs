@@ -200,6 +200,31 @@ static class EdbEditsHingeTests
             Check(EdbSave.HingeFromRows(model, "K-M3-DEGSYM", out var sym) is null && sym!.Contains("symmetric degrading"), "symmetric degrading with other compression: " + sym);
         });
 
+        yield return ("EDB hinges: parametric concrete and steel PM2M3 hinges from the every-button test's rows are K02's own records; other values are refused by key (K02 of batch K)", () =>
+        {
+            var m = Open(EdbEditsTests.Model());
+            var model = new CsiProMax.Model.StructuralModel { DefinitionTables = new(StringComparer.OrdinalIgnoreCase) };
+            foreach (var (table, name, rows) in CsiProMax.Assistant.Etabs.EtabsHingeRoundTrip.All().Where(h => h.Name is "CPM-FH-PC" or "CPM-FH-PS"))
+            {
+                var named = rows.Select(r => new Dictionary<string, string>(r) { ["Name"] = name }).ToList();
+                var beta = new Dictionary<string, string>(named[0]) { ["Name"] = name + "-BETA", ["Beta"] = "1.2" };
+                var extra = new Dictionary<string, string>(named[0]) { ["Name"] = name + "-FSF", ["FSFTens"] = "2", ["SSRelLen"] = "0.11" };
+                model.DefinitionTables[table] = [.. named, beta, extra];
+            }
+            foreach (var (name, dof) in new[] { ("CPM-FH-PC", 13), ("CPM-FH-PS", 14) })
+            {
+                Check(EdbSave.ParametricHingeFromRows(model, name, out var why) == dof, name + ": " + why);
+                new EdbEdits(m).AddParametricHinge(name, dof);
+                Check(EdbSave.ParametricHingeFromRows(model, name + "-BETA", out var beta) is null && beta!.StartsWith("Beta 1.2"), name + ": a Beta other than K02's refused: " + beta);
+                Check(EdbSave.ParametricHingeFromRows(model, name + "-FSF", out var fsf) is null && fsf!.StartsWith("FSFTens"), name + ": a key K02 did not set refused: " + fsf);
+            }
+            var back = Open(m.Write());
+            Value H(string n) => Hinges(back)!.Single(x => x.Field("Name")!.Text == n);
+            Check(H("CPM-FH-PC").Items![2].Number == 13 && H("CPM-FH-PS").Items![2].Number == 14, "degrees of freedom 13 and 14");
+            Check(H("CPM-FH-PC").Field("ParametricConcrete")!.Items![13].Double == 1.1 && H("CPM-FH-PS").Field("ParametricSteel")!.Items![14].Double == 1.1, "Beta 1.1 where K02 keeps it");
+            Check(H("CPM-FH-PC").Field("Guid")!.Text != H("CPM-FH-PS").Field("Guid")!.Text, "a GUID of its own");
+        });
+
         yield return ("EDB hinges: the first hinge of a model needs another file's hinge to copy, and other shapes are refused", () =>
         {
             var m = Open(EdbEditsTests.Model());
