@@ -1293,7 +1293,7 @@ public sealed partial class EdbEdits
         SetText(copy.Field("Name")!, name);
         foreach (var field in new[] { "MembraneThickness", "BendingThickness", "SlabThickness" }) SetDouble(copy.Field(field)!, thickness);
         copy.Field("Color")!.Number = 16711935; // the program's colour for SLAB250 (series 2, 19)
-        copy.Items![45].Number = 0;
+        copy.Items![ShellFilledLater].Number = 0;
         if (copy.Field("TimeDependent") is { Items: { Count: > 1 } time } && time[1].Kind == Kind.Double) SetDouble(time[1], 1);
         shells.Add(copy);
         Changed();
@@ -1307,22 +1307,31 @@ public sealed partial class EdbEdits
         if (shells.Any(s => s.Field("Name")?.Text == name)) throw Refused($"a second slab or wall property named {name}");
         var sibling = shells.FirstOrDefault(s => s.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no slab or wall property {like}.");
         if (!Is(sibling, "ShellProperty", 10)) throw Refused($"a property like {like}, which is not of the proven format");
-        if (sibling.Items![WallThickness].Double != sibling.Field("MembraneThickness")!.Double || sibling.Items[WallThickness].Double == 0)
+        // A wall of one thickness keeps it three times (series 3); one saved from the program's tables keeps only the wall
+        // thickness, with membrane and bending 0 (00-base's Wall1, and CPM-W250 ETABS 23.2 added to it in L13a, 2026-12-05).
+        var tableWall = sibling.Field("MembraneThickness")!.Double == 0 && sibling.Field("BendingThickness")!.Double == 0;
+        if (sibling.Items![WallThickness].Double == 0 || !tableWall && sibling.Items[WallThickness].Double != sibling.Field("MembraneThickness")!.Double
+            || IsWallAutoSelect(sibling))
             throw Refused($"a wall like {like}, which is not a wall of one thickness");
         if (thickness <= 0) throw Refused($"a thickness of {N(thickness)}");
         var copy = Fresh(sibling);
         SetText(copy.Field("Name")!, name);
-        SetDouble(copy.Field("MembraneThickness")!, thickness);
-        SetDouble(copy.Field("BendingThickness")!, thickness);
+        if (!tableWall)
+        {
+            SetDouble(copy.Field("MembraneThickness")!, thickness);
+            SetDouble(copy.Field("BendingThickness")!, thickness);
+        }
         SetDouble(copy.Items![WallThickness], thickness);
         copy.Field("Color")!.Number = NewColour;
-        copy.Items[45].Number = 0;
+        copy.Items[ShellFilledLater].Number = 0;
         if (copy.Field("TimeDependent") is { Items: { Count: > 1 } time } && time[1].Kind == Kind.Double) SetDouble(time[1], 1);
         shells.Add(copy);
         Changed();
     }
 
     const int WallThickness = 41;
+    /// <summary>The shell property's whole number the program fills in later (0 in a new one, series 2 and 3).</summary>
+    const int ShellFilledLater = 47;
 
     /// <summary>Adds a uniform temperature change on an area (129 of series 3: 25 degrees on slab 1 in Dead). Only one on
     /// an area that had none is proven.</summary>

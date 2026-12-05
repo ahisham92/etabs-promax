@@ -144,7 +144,7 @@ S_SectTimeDependentParam<ShellProperty@1: i d d d b   # in a shell property the 
 CompositeWallData@2: d d d d d b i i d d d
 G_DA5E29C0_C49C_46B8_A901_9B20E4540F04@1: i i s:Guid i b d*12
 TendonProp@1: s:Name b b s:Guid b i:Color i:Material d:Area
-ShellProperty@10: s:Name s:Guid b i:Type i b i i d:MembraneThickness d:BendingThickness d d i:Color d d L(d):Modifiers b i d d d d d d b b o:Deck d:SlabThickness d*5 i d d d d d b i d d b b i b o:TimeDependent b o:CompositeWall
+ShellProperty@10: s:Name s:Guid b i:Type i b i i d:MembraneThickness d:BendingThickness d d i:Color d d L(d):Modifiers b i d d d d d d b b o:Deck d:SlabThickness d*5 i d d d d d b i d i:AutoSelectStart i:AutoSelectCount L(i):AutoSelectList b:AutoSelect i b o:TimeDependent b o:CompositeWall   # a wall auto select list (L13, 2026-12-05): its start and members by 1-based place among the shell properties, the count of members and 1; 0 and an empty list in every other property
 ShellProperty@8: s:Name s:Guid b i:Type i b i i d:MembraneThickness d:BendingThickness d d i:Color d d L(d):Modifiers b i d d d d d d b b o:Deck d:SlabThickness d*5 i d d d b i d d b b i b o:TimeDependent b
 DeckInfo@1: s:Name i i b i i d d d d d d d d d d:StudDiameter d:StudHeight d:StudFu d i
 LinkProperty@8: s:Name s:Guid s:Notes i d L(d) d d d L(d) L(d) L(d) L(b) L(d) L(d) L(d) L(d) L(b) L(b) L(i) L(d) L(d) L(d) L(d) L(d) L(o b) L(d) L(o b d d) i:NPoints L(o):Points i b L(d) b d d i i d i L(b) b L(o):Acceptance

@@ -79,6 +79,12 @@ public sealed partial class EdbEdits
         foreach (var a in ItemsAt(ObjectsSection, ShellList))
             if (a.Items is { Count: > SProperty2 } ai && (ai[SProperty].Number == at || ai[SProperty2].Number == at))
                 throw Refused($"deleting slab or wall property {name}, which area {ai[SName].Text} uses");
+        // Wall auto select lists name walls by place (L13); deleting a list, or a wall at or before one a list names, is not
+        // captured yet.
+        if (IsWallAutoSelect(list[(int)at - 1])) throw Refused($"deleting wall auto select list {name}");
+        foreach (var s in list.Where(IsWallAutoSelect))
+            if (s.Field("AutoSelectList")?.Items?.Any(m => m.Number >= at) == true)
+                throw Refused($"deleting slab or wall property {name}, at or before a wall of auto select list {s.Field("Name")?.Text}");
         // Before the end of the list: every area on a later property moves down one, both property fields (D4 of
         // 2026-12-05, ETABS 23.2 deleting Plank1, 4 of 5: the area on SLAB200 went from 5 to 4 in fields 27 and 29, nothing
         // else in the file changed).
