@@ -507,7 +507,11 @@ static class EdbEditsTests
             Check(string.Join(" ", combo.Items[6].Items!.Select(l => l.Items![1].Number + ":" + l.Items[8].Double)) == "1:1.2 2:1.6", "1.2 Dead + 1.6 Live");
             var mass = back.Section(1).All("S_MassSource").Single().Items!;
             Check(mass[4].Number == 1 && mass[5].Number == 1 && Numbers(mass[6]) == "2" && Numbers(mass[7]) == "0.25", "Live times 0.25");
-            Refused(() => new EdbEdits(back).AddCombination("COMB2", [("Dead", 1)]), "has some already", "a second combination");
+            // A second combination goes after the first (R05 of the big test on Ahmed's run copy, 2026-12-05); a name used is refused.
+            var two = Open(back.Write());
+            new EdbEdits(two).AddCombination("COMB2", [("Dead", 1)]);
+            Check(Open(two.Write()).Section(6).Items![5].Items! is { Count: 2 } combos && combos[1].Items![0].Text == "COMB2", "COMB2 after COMB1");
+            Refused(() => new EdbEdits(back).AddCombination("COMB1", [("Dead", 1)]), "COMB1", "a combination name used already");
             Refused(() => new EdbEdits(back).SetMassSourceLoads([("Dead", 1)]), "takes load patterns already", "loads twice");
         });
 
@@ -670,7 +674,8 @@ static class EdbEditsTests
             Check(again.Section(2).Field("Materials")!.Items![0].Field("Damping")!.Field("ModalRatio")!.Double == 0.05, "modal damping 0.05");
             Refused(() => new EdbEdits(again).AddPierLabel("P1"), "a second pier label named P1", "a pier name used already");
             Refused(() => new EdbEdits(again).SetAnalysisOption("dof", "XZ"), "run options", "options on a model without the run options record");
-            Refused(() => new EdbEdits(back).SetAreaPier("1", "P1"), "has a pier label already", "a second pier");
+            // A wall that has a pier label takes another in the same field (R08 of the big test, 2026-12-05).
+            new EdbEdits(Open(back.Write())).SetAreaPier("1", "P1");
             Refused(() => new EdbEdits(back).SetAreaOption("1", "floor-mesh", "fine"), "default or none", "a mesh option not proven");
             Refused(() => new EdbEdits(back).AddAreaTemperatureLoad("1", "Dead", 5), "a second temperature load", "a second temperature load");
             Refused(() => new EdbEdits(back).SetCardinalPoint("3", 10), "has an insertion offset already", "a second offset");

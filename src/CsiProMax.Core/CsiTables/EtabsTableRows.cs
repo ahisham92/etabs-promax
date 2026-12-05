@@ -438,6 +438,15 @@ public static class EtabsTableRows
             else if (opening && names.File?.OpeningDiaphragms.TryGetValue((a.Label, a.Story), out var od) == true) Add("Area Assignments - Diaphragms", new() { ["UniqueName"] = u, ["Diaphragm"] = od });
             else if (!opening && floors.Contains(a.Label) && anyDiaphragm) Add("Area Assignments - Diaphragms", new() { ["UniqueName"] = u, ["Diaphragm"] = "None" });
             if (Token(a.Extra, "PIER") is { Length: > 0 } pier) Add("Area Assignments - Pier Labels", new() { ["UniqueName"] = u, ["PierName"] = pier });
+            // Stiffness modifiers: a row for an area with any (ETABS 23.2, slab 1102 of the big test on Ahmed's run copy,
+            // 2026-12-05: PROPMODM11 0.25 PROPMODM22 0.25 PROPMODM12 0.25 lists all ten, the others 1).
+            var mods = AreaModifiers.Select(k => Token(a.Extra, k.Word) ?? Token(a.Extra, EtabsModifiers.Area.First(e => e.Value == k.Word).Key)).ToList();
+            if (mods.Any(v => v is not null))
+            {
+                var r = new Dictionary<string, string> { ["UniqueName"] = u };
+                for (var i = 0; i < AreaModifiers.Length; i++) r[AreaModifiers[i].Field] = mods[i] is { } v && E2kText.TryNumber(v, out var x) ? N(x) : "1";
+                Add("Area Assignments - Stiffness Modifiers", r);
+            }
         }
         foreach (var a in m.PointAssigns)
             if (names.Points.TryGetValue((a.Point, a.Story), out var u) && a.Restraint is { Length: > 0 } restraint)
@@ -487,6 +496,16 @@ public static class EtabsTableRows
                 Add("Frame Loads Assignments - Temperature", new() { ["UniqueName"] = u, ["LoadPattern"] = temp.Pattern, ["TempType"] = "Temperature", ["Temp"] = N(temp.T) });
                 continue;
             }
+            // LINELOAD "B499" "ROOF-TOC" TYPE "POINTF" DIR "GRAV" LC "Canopy _DEAD_" FVAL 11 RDIST 0.5: a point force by
+            // relative distance, the absolute one the frame's length times it (big test on Ahmed's run copy, 2026-12-05).
+            if (string.Equals(Token([l.Tokens], "TYPE"), "POINTF", StringComparison.OrdinalIgnoreCase))
+            {
+                if (Token([l.Tokens], "LC") is { } plc && Direction(Token([l.Tokens], "DIR")) is { } pdir && lengths.TryGetValue((l.Object, l.Story), out var plen)
+                    && Token([l.Tokens], "FVAL") is { } fv && E2kText.TryNumber(fv, out var force) && Token([l.Tokens], "RDIST") is { } rd && E2kText.TryNumber(rd, out var rel))
+                    Add("Frame Loads Assignments - Point", new() { ["UniqueName"] = u, ["LoadPattern"] = plc, ["LoadType"] = "Force", ["Dir"] = pdir, ["DistType"] = "Relative",
+                        ["RelDist"] = N(rel), ["AbsDist"] = N(rel * plen), ["Force"] = N(force), ["Moment"] = "" });
+                continue;
+            }
             // LINELOAD "B2" "Story2" TYPE "TRAPF" DIR "GRAV" LC "Dead" FSTART 2.1 FEND 4.3 RDSTART 0.2 RDEND 0.8: a force by
             // relative distance, the absolute ones the frame's length times those (tables-a capture, 2026-12-04).
             if (!string.Equals(Token([l.Tokens], "TYPE"), "TRAPF", StringComparison.OrdinalIgnoreCase)) continue;
@@ -501,6 +520,9 @@ public static class EtabsTableRows
         finally { if (names.Open is { } open) KeepExact(t, open); }
         return t;
     }
+
+    static readonly (string Word, string Field)[] AreaModifiers = [("PROPMODF11", "f11Mod"), ("PROPMODF22", "f22Mod"), ("PROPMODF12", "f12Mod"), ("PROPMODM11", "m11Mod"),
+        ("PROPMODM22", "m22Mod"), ("PROPMODM12", "m12Mod"), ("PROPMODV13", "v13Mod"), ("PROPMODV23", "v23Mod"), ("PROPMODM", "MMod"), ("PROPMODW", "WMod")];
 
     /// <summary>The lines of a section of the .e2k that the reader keeps as read (a section it has no model for, and
     /// the lines of a known section it does not understand), each split into words.</summary>
@@ -1018,8 +1040,14 @@ public static class EtabsTableRows
             if (ownDiaphragm) add("Joint Assignments - Diaphragms", new() { ["UniqueName"] = u, ["Diaphragm"] = "From Shell Object" });
         }
         foreach (var a in m.PointAssigns)
-            if (Pt(a.Point, m.StoryIndex(a.Story)) is { } u && Token(a.Extra, "INCLUDEINANALYSISMESH") is { } mesh)
+        {
+            if (Pt(a.Point, m.StoryIndex(a.Story)) is not { } u) continue;
+            if (Token(a.Extra, "INCLUDEINANALYSISMESH") is { } mesh)
                 add("Joint Assignments - Floor Meshing Option", new() { ["UniqueName"] = u, ["IncludeInMesh"] = YesNo(mesh) });
+            // POINTASSIGN "756" "ROOF-TOC" PANELZONE "PZone2" (big test on Ahmed's run copy, ETABS 23.2, 2026-12-05).
+            if (Token(a.Extra, "PANELZONE") is { Length: > 0 } zone)
+                add("Joint Assignments - Panel Zone", new() { ["UniqueName"] = u, ["PanelZone"] = zone });
+        }
 
         // ---- frames ----
         foreach (var a in m.LineAssigns)
@@ -1037,14 +1065,35 @@ public static class EtabsTableRows
             var z = local ? "0" : "";
             if (cardinal switch { "8" => "8 (Top Center)", "10" => "10 (Centroid)", _ => null } is { } cp)
                 add("Frame Assignments - Insertion Point", new() { ["UniqueName"] = u, ["CardinalPt"] = cp, ["Mirror2"] = "No", ["Mirror3"] = "No", ["OffsetCSys"] = local ? "Local" : "",
-                    ["XI"] = z, ["YI"] = z, ["ZI"] = z, ["XJ"] = z, ["YJ"] = z, ["ZJ"] = z, ["NoTransform"] = "Yes" });
+                    ["XI"] = z, ["YI"] = z, ["ZI"] = z, ["XJ"] = z, ["YJ"] = z, ["ZJ"] = z, ["NoTransform"] = Yes(Token(a.Extra, "TRANSFORMSTIFF")) ? "No" : "Yes" });
             if (Token(a.Extra, "MAXSTASPC") is { } spacing && E2kText.TryNumber(spacing, out var sp))
                 add("Frame Assignments - Output Stations", new() { ["UniqueName"] = u, ["StationOpt"] = "Max Spacing", ["MaxSpacing"] = N(sp), ["MinStations"] = "" });
             else if (Token(a.Extra, "MINNUMSTA") is { } count && E2kText.TryNumber(count, out var n))
                 add("Frame Assignments - Output Stations", new() { ["UniqueName"] = u, ["StationOpt"] = "Min Stations", ["MaxSpacing"] = "", ["MinStations"] = N(n) });
             if (Yes(Token(a.Extra, "AUTOMESH")) && Yes(Token(a.Extra, "MESHATINTERSECTIONS")))
                 add("Frame Assignments - Frame Auto Mesh Options", new() { ["UniqueName"] = u, ["AutoMesh"] = "Yes", ["AtIntJoints"] = "Yes", ["AtIntersect"] = "Yes",
-                    ["MinNumber"] = "No", ["NumSegments"] = "", ["MaxLength"] = "No", ["SegLength"] = "" });
+                    ["MinNumber"] = Yes(Token(a.Extra, "MESHMINSEGMENTS")) ? "Yes" : "No", ["NumSegments"] = Yes(Token(a.Extra, "MESHMINSEGMENTS")) ? Token(a.Extra, "MINMESHSEGMENTS") ?? "" : "",
+                    ["MaxLength"] = "No", ["SegLength"] = "" });
+            // Releases (RELEASE "M3I M3J"): Yes for each named end, no partial fixity springs.
+            if (Token(a.Extra, "RELEASE") is { Length: > 0 } released)
+            {
+                var ends = released.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                string[] keys = ["PI", "PJ", "V2I", "V2J", "V3I", "V3J", "TI", "TJ", "M2I", "M2J", "M3I", "M3J"];
+                if (ends.IsSubsetOf(keys))
+                {
+                    var r = new Dictionary<string, string> { ["UniqueName"] = u };
+                    foreach (var k in keys) r[k] = ends.Contains(k) ? "Yes" : "No";
+                    foreach (var k in keys) r[k + "Spring"] = "";
+                    add("Frame Assignments - Releases and Partial Fixity", r);
+                }
+            }
+            if (Token(a.Extra, "PIER") is { Length: > 0 } framePier) add("Frame Assignments - Pier Labels", new() { ["UniqueName"] = u, ["PierLabel"] = framePier });
+            switch (Token(a.Extra, "COLSPLICEOVERWRITE"))
+            {
+                case "None": add("Frame Assignments - Column Splice Overwrites", new() { ["UniqueName"] = u, ["SpliceOpt"] = "No Splice", ["SpliceHt"] = "" }); break;
+                case "At Height" when Token(a.Extra, "COLSPLICEHEIGHT") is { } h && E2kText.TryNumber(h, out var height):
+                    add("Frame Assignments - Column Splice Overwrites", new() { ["UniqueName"] = u, ["SpliceOpt"] = "User Splice Height", ["SpliceHt"] = N(height) }); break;
+            }
             // Rebar ratio for creep: a user ratio on any frame (tables-b b3: beam B1, REBARRATIOUSER 0.0137 shows "User
             // Specified"); otherwise a row "From Design" only for a column whose concrete section's rebar is to be checked.
             // A36-Part4 and P0155 (sections CHECK) list every column; ao-1, ao-2, tables-a and 00-base (sections DESIGN) none.
@@ -1057,7 +1106,11 @@ public static class EtabsTableRows
                 add("Frame Assignments - Rebar Ratio For Creep Analysis", new() { ["UniqueName"] = u, ["RebarOpt"] = "User Specified", ["UserRatio"] = N(ratio) });
             else if (line.Kind == LineKind.Column && a.Section is { } section && checkedColumns.Contains(section))
                 add("Frame Assignments - Rebar Ratio For Creep Analysis", new() { ["UniqueName"] = u, ["RebarOpt"] = "From Design", ["UserRatio"] = "" });
-            add("Frame Loads Assignments - Open Structure Wind Parameters", new() { ["UniqueName"] = u, ["IsLoaded"] = "Yes", ["IceThick"] = "0", ["CoeffType"] = "Program Calculated", ["UserCoeff"] = "" });
+            // LINELOAD ... TYPE "OPENSTRUCTWIND" ICETHICKNESS 0.01 CF 1.6: the ice and a user coefficient (big test, 1141).
+            var osw = m.LineLoads.FirstOrDefault(l => l.Object == a.Label && l.Story == a.Story && string.Equals(Token([l.Tokens], "TYPE"), "OPENSTRUCTWIND", StringComparison.OrdinalIgnoreCase));
+            var ice = osw is not null && Token([osw.Tokens], "ICETHICKNESS") is { } it && E2kText.TryNumber(it, out var iv) ? N(iv) : "0";
+            var cf = osw is not null && Token([osw.Tokens], "CF") is { } ct && E2kText.TryNumber(ct, out var cv) ? N(cv) : null;
+            add("Frame Loads Assignments - Open Structure Wind Parameters", new() { ["UniqueName"] = u, ["IsLoaded"] = "Yes", ["IceThick"] = ice, ["CoeffType"] = cf is null ? "Program Calculated" : "User", ["UserCoeff"] = cf ?? "" });
         }
 
         // ---- joint forces the user gave (POINTLOAD TYPE "FORCE"; Ahmed's run copy holds 938, ETABS 23.2 table dump
@@ -1113,9 +1166,16 @@ public static class EtabsTableRows
                 add("Area Assignments - Insertion Point", new() { ["UniqueName"] = u, ["CardinalPt"] = cp, ["CoordSys"] = "", ["PointNumber"] = "", ["Offset1"] = "", ["Offset2"] = "", ["Offset3"] = "", ["Transform"] = YesNo(transform) });
             if (wall)
             {
-                if (restraints is not null && Token(a.Extra, "OBJMESHTYPE")?.ToUpperInvariant() switch { "AUTOMESH" => "Auto Rectangular", "DEFAULT" => "Default", _ => null } is { } mesh)
+                // OBJMESHTYPE "AUTOMESH" MESHVERT 3 MESHHORIZ 2 is "Mesh Nv x Nh" (wall 240 of the big test, ETABS 23.2).
+                var (nv, nh) = (Token(a.Extra, "MESHVERT"), Token(a.Extra, "MESHHORIZ"));
+                if (restraints is not null && nv is not null && nh is not null)
+                    add("Area Assignments - Wall Auto Mesh Options", new() { ["UniqueName"] = u, ["MeshOption"] = "Mesh Nv x Nh", ["Nv"] = nv, ["Nh"] = nh, ["Restraints"] = restraints });
+                else if (restraints is not null && Token(a.Extra, "OBJMESHTYPE")?.ToUpperInvariant() switch { "AUTOMESH" => "Auto Rectangular", "DEFAULT" => "Default", _ => null } is { } mesh)
                     add("Area Assignments - Wall Auto Mesh Options", new() { ["UniqueName"] = u, ["MeshOption"] = mesh, ["Nv"] = "", ["Nh"] = "", ["Restraints"] = restraints });
-                add("Area Assignments - Wall Rebar Ratio for Creep Analysis", new() { ["UniqueName"] = u, ["RebarOption"] = "Default", ["UserRatio"] = "" });
+                // REBARRATIOUSER 0.004 on the wall's line is a user ratio (wall 240 of the big test, ETABS 23.2's .e2k).
+                if (Token(a.Extra, "REBARRATIOUSER") is { } wr && E2kText.TryNumber(wr, out var wallRatio))
+                    add("Area Assignments - Wall Rebar Ratio for Creep Analysis", new() { ["UniqueName"] = u, ["RebarOption"] = "User Ratio", ["UserRatio"] = N(wallRatio) });
+                else add("Area Assignments - Wall Rebar Ratio for Creep Analysis", new() { ["UniqueName"] = u, ["RebarOption"] = "Default", ["UserRatio"] = "" });
             }
             else if (restraints is not null && Token(a.Extra, "OBJMESHTYPE") is null or "DEFAULT")
                 add("Area Assignments - Floor Auto Mesh Options", new() { ["UniqueName"] = u, ["MeshOption"] = "Default", ["N1"] = "", ["N2"] = "", ["AtBeams"] = "", ["AtWalls"] = "",
