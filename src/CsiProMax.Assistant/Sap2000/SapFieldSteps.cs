@@ -28,7 +28,11 @@ public static class SapFieldSteps
         ("CPM-SS", "steady", "Function - Steady State - User", new(), [[0.5, 1], [5, 1], [10, 0.5]]),
     ];
 
-    public static void Modeler(FieldContext ctx)
+    public static void Modeler(FieldContext ctx) =>
+        // SAP2000's own tables go only into a model made for SAP2000 (an ETABS model takes ETABS's input only, Ahmed 2026-12-05).
+        ModelerFieldSteps.ForProgram(ctx, "sap2000", () => DefineAndSave(ctx));
+
+    private static void DefineAndSave(FieldContext ctx)
     {
         SapFormRoundTrip.Define(ctx);
         SapFormRoundTrip.DefineLoads(ctx);

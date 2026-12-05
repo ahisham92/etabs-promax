@@ -161,6 +161,10 @@ public static class DefineTools
         if (!a.TryGetProperty("rows", out var r) || r.ValueKind != JsonValueKind.Array) throw new ToolInputException("rows is a list of {field: value}.");
         using var wrap = JsonDocument.Parse(new JsonObject { ["tables"] = new JsonObject { [table] = JsonNode.Parse(r.GetRawText()) } }.ToJsonString());
         var rows = PropertyTools.AssignRows(wrap.RootElement)![table];
+        // An ETABS model takes only ETABS's own tables (Ahmed 2026-12-05 "exactly the ETABS input as is"): SAP2000's and
+        // SAFE's own tables (cable, solid, area sections, joint patterns, "Hinges Def", "SAFE | ...") are refused on it.
+        if (DefineTables.FullName(table) is { } own && link.Model.Target is ProgramOptions.Etabs or "" && !ProgramOptions.HasDefinitionTable(ProgramOptions.Etabs, own))
+            throw new ToolInputException($"{StructuralModel.TargetName(ProgramOptions.Etabs)} has no table '{own}': it is another program's. Make the model for that program first (set_model_program).");
         return Core(() => link.Edit(m =>
         {
             DefineTables.Set(m, table, name, rows);

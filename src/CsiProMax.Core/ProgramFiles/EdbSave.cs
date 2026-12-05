@@ -202,6 +202,7 @@ public static partial class EdbSave
         differ.AddRange(InteractingRowDifferences(target, RowInteractingHinges(before, target), bytes));
         differ.AddRange(FiberHingeRowDifferences(target, RowFiberHinges(before, target), bytes));
         differ.AddRange(DesignPrefRowDifferences(before, target, bytes));
+        differ.AddRange(TargetRowDifferences(before, target, bytes));
         if (Releases(back) != Releases(target)) differ.Add("slab line releases: the file reads back " + Releases(back).Replace("\n", "; ") + ", the Engine has " + Releases(target).Replace("\n", "; "));
         // A joint with nothing but USERJOINT "Yes" (add_joints) has no line in the program's own text: ETABS 23.2 writes
         // none for the 16 lone user joints of its G01-L04 saves of Ahmed's run copy. Such a line is the Engine's only,
@@ -559,6 +560,22 @@ public static partial class EdbSave
             // A material with no rectangle of its own yet (just added): a rectangle of another concrete, given this material.
             var otherMaterial = like is null;
             like ??= was.FrameSections.LastOrDefault(w => Rect(w) && DefineTables.Rebar(was, w.Name)?.GetValueOrDefault("TYPE") == bars?.GetValueOrDefault("TYPE"));
+            // A concrete trapezoid (Ahmed 2026-12-05: accepted with the torsion constant not ETABS's own, EdbEdits.AddTrapezoidSection),
+            // from a column rectangle with bars, of the same material where the file has one.
+            if (f.Shape.Equals("Concrete Trapezoid", StringComparison.OrdinalIgnoreCase) && f.Number("D") is { } td && f.Number("B") is { } tb && f.Number("BB") is { } tbb)
+            {
+                var columns = was.FrameSections.Where(w => Rect(w) && DefineTables.Rebar(was, w.Name)?.GetValueOrDefault("TYPE") == "Column").ToList();
+                var column = columns.LastOrDefault(w => w.Material == f.Material) ?? columns.LastOrDefault();
+                if (column is null) { No($"frame section {f.Name} (a trapezoid, and the file has no concrete column rectangle to copy)"); continue; }
+                var (tmods, tother) = (FrameModifiers(f.Lines), column.Material != f.Material);
+                Do($"add trapezoid {f.Name} {N(td)} x {N(tb)} x {N(tbb)}", e =>
+                {
+                    e.AddTrapezoidSection(f.Name, column.Name, td, tb, tbb);
+                    if (tother) e.SetSectionMaterial(f.Name, f.Material, frame: true);
+                    e.SetFrameSectionModifiers(f.Name, tmods);
+                });
+                continue;
+            }
             if (!Rect(f) || like is null || f.Number("D") is not { } d || f.Number("B") is not { } b) { No($"frame section {f.Name} ({f.Shape})"); continue; }
             var mods = FrameModifiers(f.Lines);
             Do($"add frame section {f.Name} {N(d)} x {N(b)}", e =>
@@ -1377,6 +1394,7 @@ public static partial class EdbSave
         InteractingHingePlan(was, now, Do);
         FiberHingePlan(was, now, Do);
         DesignPrefPlan(was, now, Do);
+        TargetPlan(was, now, Do);
 
         // Everything else the two models hold, compared as text: any other difference is named.
         var covered = new HashSet<string>(StringComparer.Ordinal) { "FUNCTION", "SECTIONCUT", "STEELPREFERENCE", "WALKINGVIBRATION", "WALKINGVIBRATIONPOINT", "DBTABLESET", "DBTABLESETTABLEKEY", "DBTABLESETLOADPATTERN", "DBTABLESETLOADCASE", "DBTABLESETCOMBO", "AUTOCONSTRUCTIONCASE", "REBARDEFINITION", "TENDONSECTION", "LINKPROP", "LOADPATTERN", "COMBO", "LINEASSIGN", "AREAASSIGN", "POINTASSIGN", "LINELOAD", "SHELLUNIFORMLOAD", "AREALOAD", "POINTLOAD",
@@ -1679,6 +1697,9 @@ public static partial class EdbSave
         HashSet<string>? rowLinks = null, rowHinges = null;
         foreach (var table in a.Keys.Union(b.Keys, StringComparer.OrdinalIgnoreCase).OrderBy(t => t, StringComparer.Ordinal))
         {
+            // Another program's own table (SAP2000's or SAFE's, kept while the model was made for it, set_model_program) is
+            // not ETABS input: an ETABS model takes none (Ahmed 2026-12-05), so it is no change to the .EDB.
+            if (!ProgramOptions.HasDefinitionTable(ProgramOptions.Etabs, table)) continue;
             var (was, now) = (a.GetValueOrDefault(table) ?? [], b.GetValueOrDefault(table) ?? []);
             var gone = Unmatched(was, now);
             var added = Unmatched(now, was);
@@ -1726,6 +1747,8 @@ public static partial class EdbSave
                 rowLinks ??= RowLinks(before, target);
                 shown = shown.Where(r => !rowLinks.Contains(r.GetValueOrDefault("Name") ?? "")).ToList();
             }
+            // Design optimization targets written from their rows (EdbSave.Targets.cs, J03 and J04) or named with why.
+            if (TargetRefusal(table, before, target) is { } targetWhy) { if (targetWhy.Length > 0) said.Add(targetWhy); continue; }
             if (shown.Count == 0) continue;
             var names = shown.Select(r => r.GetValueOrDefault("Name") ?? r.Values.FirstOrDefault() ?? "").Where(n => n.Length > 0).Distinct().Take(4).ToList();
             var whose = names.Count > 0 ? " (" + string.Join(", ", names) + ")" : "";

@@ -2088,6 +2088,7 @@ public sealed partial class EdbEdits
     /// bays. Joints after it that carry loads or an analysis number are refused, since the series showed neither.</summary>
     public void DeleteJoint(string name)
     {
+        RefuseWithTargets($"deleting joint {name}");
         var joints = List(ObjectsSection, JointList, "joints");
         var joint = Find(joints, JName, name, "joint", "Joint", 8);
         var number = joints.IndexOf(joint) + 1;
