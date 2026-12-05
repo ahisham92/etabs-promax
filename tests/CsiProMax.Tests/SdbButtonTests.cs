@@ -96,7 +96,7 @@ static class SdbButtonTests
             ("assign_frame_data", $$$"""{"objects":[{{{f}}}],"angle":30}"""),
             ("assign_frame_data", $$$"""{"objects":[{{{f}}}],"cardinal":1}"""),
             ("assign_frame_data", $$$"""{"objects":[{{{f}}}],"offset_i":0.1,"offset_j":0.1,"rigid_zone":0.5}"""),
-            ("assign_frame_data", $$$"""{"objects":[{{{f}}}],"modifiers":{"I22":0.35,"I33":0.35,"J":0.5}}"""),
+            ("assign_frame_data", $$$"""{"objects":[{{{f}}}],"modifiers":{"I2MOD":0.35,"I3MOD":0.35,"JMOD":0.5}}"""),
             ("assign_frame_data", $$$"""{"objects":[{{{f}}}],"release_i":["M3"],"release_j":["M3"]}"""),
             ("assign_joint_data", $$$"""{"objects":[{{{j}}}],"restraint":["UX","UY","UZ"]}"""),
             ("define_diaphragm", """{"name":"BTN D1"}"""),
