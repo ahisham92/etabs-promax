@@ -324,6 +324,16 @@ public static class EdbSave
                     e.SetBeamRebar(f.Name, bars["LONGBARMATERIAL"], bars["CONFINEBARMATERIAL"], top, bottom);
             });
         }
+        // Concrete section rebar the Engine changed or gave a new section (bar materials, cover, bars, areas), as read back.
+        foreach (var f in now.FrameSections)
+        {
+            var bars = DefineTables.Rebar(now, f.Name);
+            if (bars is null) continue;
+            var old = was.FrameSections.Any(w => w.Name == f.Name) ? DefineTables.Rebar(was, f.Name) : null;
+            if (old is not null && old.Count == bars.Count && old.All(kv => bars.GetValueOrDefault(kv.Key) == kv.Value)) continue;
+            var (fn, words) = (f.Name, bars);
+            Do($"section {fn}: rebar", e => e.SetConcreteRebar(fn, words));
+        }
         foreach (var f in Enumerable.Reverse(was.FrameSections).Where(f => now.FrameSections.All(w => w.Name != f.Name))) Delete(4, $"delete frame section {f.Name}", e => e.DeleteFrameSection(f.Name));
 
         // Slab and wall properties: a new one of a kind the file has, with its own thickness.
@@ -476,6 +486,19 @@ public static class EdbSave
             if (names.Areas.ContainsKey((a.Label, a.Story))) continue;
             var area = now.Areas.Find(x => x.Label == a.Label);
             var label = $"new area {a.Label} at {a.Story}";
+            // An opening on four new plan points of one level (draw_opening), as series 3's 120 added one; the Engine and
+            // the reader both keep it as AREA "x" AREA n (SlabDefs.Openings).
+            var opening = area is null && SlabDefs.IsOpening(a) ? SlabDefs.Openings(now).Find(o => o.Name == a.Label && o.Story == a.Story) : null;
+            if (opening is not null && opening.Plan.Count == 4 && opening.Plan.All(p => was.Points.All(w => Math.Abs(w.X - p[0]) > 1e-9 || Math.Abs(w.Y - p[1]) > 1e-9))
+                && StoryIndex(a.Story) is var osi and > 0)
+            {
+                var corners = opening.Plan.Select(p => (p[0], p[1])).ToList();
+                var onames = corners.Select(c => (string?)now.Points.First(p => p.Below == 0 && p.X == c.Item1 && p.Y == c.Item2).Name).ToList();
+                var (olab, ost, oz) = (a.Label, a.Story, now.Elevation(osi));
+                planned.Add(("area", olab, ost));
+                Do($"{label}: opening", e => { e.NewLabel = olab; newAreas[(olab, ost)] = e.AddOpening(corners, oz, null, onames); e.NewLabel = null; });
+                continue;
+            }
             if (area is null || a.Section is not { Length: > 0 } prop) { No(label); continue; }
             var si = StoryIndex(a.Story);
             var (lab, astory) = (a.Label, a.Story);
@@ -491,6 +514,7 @@ public static class EdbSave
                 var corners = area.PointNames.Select(n => now.Point(n)!).ToList();
                 var floorAngle = Number(a.Extra, "ANG") ?? 0;
                 var floorDiaphragm = a.Diaphragm;
+                var floorMesh = Text(a.Extra, "OBJMESHTYPE");
                 Do($"{label}: floor {prop} (with its new corner joints)", e =>
                 {
                     var list = corners.Select(p =>
@@ -502,6 +526,7 @@ public static class EdbSave
                         return newJoints[(p.Name, astory)] = j;
                     }).ToList();
                     e.NewLabel = lab; var made = newAreas[(lab, astory)] = e.AddArea(list, prop); e.NewLabel = null; e.SetAreaInsertionTop(made, top);
+                    e.SetFloorMeshType(made, floorMesh);
                     e.SetFloorAngle(made, floorAngle);
                     if (floorDiaphragm is { Length: > 0 } d) e.SetAreaDiaphragm(made, d);
                 });
@@ -512,7 +537,14 @@ public static class EdbSave
             if (area.Kind == AreaKind.Floor && area.StoriesBelow.All(b => b == 0))
             {
                 var top = Text(a.Extra, "CARDINALPOINT") is not { } cp || cp == "TOP";
-                Do($"{label}: floor {prop}", e => { e.NewLabel = lab; var made = newAreas[(lab, astory)] = e.AddArea(list, prop); e.NewLabel = null; e.SetAreaInsertionTop(made, top); });
+                var (fa, fd, fm) = (Number(a.Extra, "ANG") ?? 0, a.Diaphragm, Text(a.Extra, "OBJMESHTYPE"));
+                Do($"{label}: floor {prop}", e =>
+                {
+                    e.NewLabel = lab; var made = newAreas[(lab, astory)] = e.AddArea(list, prop); e.NewLabel = null; e.SetAreaInsertionTop(made, top);
+                    e.SetFloorMeshType(made, fm);
+                    if (fa != 0) e.SetFloorAngle(made, fa);
+                    if (fd is { Length: > 0 } d) e.SetAreaDiaphragm(made, d);
+                });
             }
             else if (area.Kind == AreaKind.Wall && area.StoriesBelow.SequenceEqual([1, 1, 0, 0]))
                 Do($"{label}: wall {prop}", e => { e.NewLabel = lab; newAreas[(lab, astory)] = e.AddWall(list, prop); e.NewLabel = null; });
@@ -556,7 +588,16 @@ public static class EdbSave
                 if (cpWas is null && cpNow is { } cp) Do($"{label}: cardinal point {N(cp)}", e => e.SetCardinalPoint(unique, (int)cp));
                 else No($"{label}: cardinal point {(cpNow is { } x ? N(x) : "10")}");
             }
-            string[] handled = [.. FrameModifierKeys, "RELEASE", "PIER", "CARDINALPT"];
+            // End length offsets of the user's (assign_frame_data / assign_joint_data), where the frame had none.
+            var (offIWas, offINow) = (Number(old.Extra, "LENGTHOFFI"), Number(a.Extra, "LENGTHOFFI"));
+            var (offJNow, rigidNow) = (Number(a.Extra, "LENGTHOFFJ"), Number(a.Extra, "RIGIDZONE"));
+            if (offIWas != offINow || Number(old.Extra, "LENGTHOFFJ") != offJNow || Number(old.Extra, "RIGIDZONE") != rigidNow)
+            {
+                if (offIWas is null && Number(old.Extra, "LENGTHOFFJ") is null && Number(old.Extra, "RIGIDZONE") is null)
+                    Do($"{label}: end offsets {N(offINow ?? 0)} {N(offJNow ?? 0)} {N(rigidNow ?? 0)}", e => e.SetEndOffsets(unique, offINow ?? 0, offJNow ?? 0, rigidNow ?? 0));
+                else No($"{label}: changing end offsets it has already");
+            }
+            string[] handled = [.. FrameModifierKeys, "RELEASE", "PIER", "CARDINALPT", "LENGTHOFFI", "LENGTHOFFJ", "RIGIDZONE"];
             if (Rest(old.Extra, "ANG", handled) != Rest(a.Extra, "ANG", handled)) No($"{label}: other assignments ({Rest(a.Extra, "ANG", handled)})");
         }
 
