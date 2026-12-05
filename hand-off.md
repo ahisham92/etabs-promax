@@ -18,6 +18,13 @@ Standing rules: never change or remove anything another user added unless Ahmed 
 
 ## Releases
 
+### 0.4.106 (2026-12-05, interim release for a colleague's test, with Help > Run modelling field test for all programs; on Ahmed's urgent ask 2026-12-05 09:31 Cairo): PR 505, 506, 507, 508, 509
+- EDB writer: staged construction case, Other material, first automatic wind load (PR 505).
+- EDB writer: design strips with their stations and cuts (add-strip) (PR 506).
+- ETABS tables from Ahmed's run copy: 13 tables the samples never had (PR 507).
+- SAFE modelling test: save each kind of change the real ETABS model showed (PR 508).
+- SAP2000 .sdb: Ahmed's real model D19011 reads byte for byte (tendons, steel overwrites) (PR 509).
+
 ### 0.4.105 (2026-12-04, what is on main for the modelling field test, with Help > Run modelling field test for SAFE; on Ahmed's ask to publish what we have now and publish again once step 1 is finished): PR 426, 427, 429, 430, 431, 432, 433, 434, 435, 436, 437, 439, 440, 442, 443, 444, 445, 446, 447, 448, 449, 450, 451, 452, 453, 454, 455, 456, 457, 458, 459, 460, 461, 462, 463, 464, 465, 466, 468, 469, 470, 471, 472, 473, 474, 475, 476, 477, 478, 479, 480, 481, 482, 483, 484, 485, 486, 487, 488, 489, 490, 491, 492, 493, 494, 495, 496, 497, 498, 499, 501, 502, 503
 - Engine tools on the open ETABS/SAP2000/SAFE model: the change goes into its own tables, no second window (PR 426).
 - Engine: SAP2000's New Model templates build their models (PR 427).
