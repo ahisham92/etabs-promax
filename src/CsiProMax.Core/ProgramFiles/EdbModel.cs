@@ -446,6 +446,7 @@ public static partial class EdbModel
 
         static readonly string[] ShellModifiers = ["F11MOD", "F22MOD", "F12MOD", "M11MOD", "M22MOD", "M12MOD", "V13MOD", "V23MOD", "MMOD", "WMOD"];
         static readonly string[] SlabTypes = ["Slab", "Drop", "Stiff", "Ribbed", "Waffle", "Mat", "Footing"];
+        const int RibbedSlab = 3;
         static readonly string[] ModelingTypes = ["", "ShellThin", "ShellThick", "Membrane", "Layered"];
 
         void Shells()
@@ -477,7 +478,13 @@ public static partial class EdbModel
                         // Field 5 is one-way load distribution (00-base: only the membrane slab Plank1 has 1, and only it has
                         // the word). What a membrane slab with 0 writes is not seen yet, so nothing is written then.
                         if (kind == 1 && I(s, 5) == 1) words.AddRange(["ONEWAYLOADDIST", Q("Yes")]);
-                        if (kind == 1) words.AddRange(["SLABTYPE", Q(Word(SlabTypes, I(deck, 19))), "SLABTHICKNESS", N(s.Field("SlabThickness")!.Double)]);
+                        // A ribbed slab: its overall depth (SlabThickness), slab thickness, spacing, rib widths and the axis
+                        // its ribs run along (fields 27-33), in the words ETABS 23.2's own .e2k gives them (H11 of batch H,
+                        // 2026-12-05: OVERALLDEPTH 200 SLABTHICKNESS 100 SLABRIBWIDTHTOP 125 SLABRIBWIDTHBOTTOM 125 SLABRIBSPACING 900 SLABRIBPARALLELTOAXIS 1).
+                        if (kind == 1 && I(deck, 19) == RibbedSlab)
+                            words.AddRange(["SLABTYPE", Q("Ribbed"), "OVERALLDEPTH", N(s.Field("SlabThickness")!.Double), "SLABTHICKNESS", N(D(s, 28)), "SLABRIBWIDTHTOP", N(D(s, 31)),
+                                "SLABRIBWIDTHBOTTOM", N(D(s, 32)), "SLABRIBSPACING", N(D(s, 29)), "SLABRIBPARALLELTOAXIS", I(s, 33).ToString(CultureInfo.InvariantCulture)]);
+                        else if (kind == 1) words.AddRange(["SLABTYPE", Q(Word(SlabTypes, I(deck, 19))), "SLABTHICKNESS", N(s.Field("SlabThickness")!.Double)]);
                         else words.AddRange(["WALLTHICKNESS", N(wallThickness)]);
                         if (s.Field("TimeDependent") is { Items: not null } td && td.Items[0].Number == 1) words.AddRange(["NOTIONALUSERVALUE", N(td.Items[1].Double)]);
                     }

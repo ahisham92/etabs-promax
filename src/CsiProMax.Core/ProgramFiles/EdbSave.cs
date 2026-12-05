@@ -42,6 +42,8 @@ public static class EdbSave
         }
     }
 
+    static readonly string[] LinkDofNames = ["U1", "U2", "U3", "R1", "R2", "R3"];
+
     static readonly string[] PatternTypes = ["", "Dead", "Super Dead", "Live", "Reducible Live", "Seismic", "Wind", "Snow", "Other", "", "Temperature", "Roof Live"];
 
     /// <summary>The file's model, read without the program, as the Engine opens it.</summary>
@@ -294,6 +296,17 @@ public static class EdbSave
         // Materials: a new concrete, copied from a concrete the file has, with its own strength.
         foreach (var m in now.Materials.Where(m => was.Materials.All(w => w.Name != m.Name)))
         {
+            // A rebar or tendon: a copy of one of the file's of that type (H07, H09 of batch H), given the Engine's values.
+            if (m.Type is "Rebar" or "Tendon")
+            {
+                string[] values = ["GRADE", "WEIGHTPERVOLUME", "E", "A", "FY", "FU", "FYE", "FUE"];
+                var kin = was.Materials.Where(w => w.Type == m.Type).ToList();
+                var uni = Like(kin, m, values) ?? kin.FirstOrDefault();
+                if (uni is null || m.Number("E") is null) { No($"material {m.Name} ({m.Type})"); continue; }
+                var (g, wt, ev, av, fy, fu, fye, fue) = (m.Get("GRADE"), m.Number("WEIGHTPERVOLUME"), m.Number("E"), m.Number("A"), m.Number("FY"), m.Number("FU"), m.Number("FYE"), m.Number("FUE"));
+                Do($"add {m.Type.ToLowerInvariant()} {m.Name}", e => { e.AddUniaxialMaterial(m.Name, uni!.Name); e.SetUniaxialMaterial(m.Name, g, wt, ev, av, fy, fu, fye, fue); });
+                continue;
+            }
             var like = Like(was.Materials.Where(w => w.IsConcrete), m, ["FC", "GRADE"]) ?? was.Materials.LastOrDefault(w => w.IsConcrete);
             if (!m.IsConcrete || like is null || m.Number("FC") is not { } fc) { No($"material {m.Name} ({m.Type})"); continue; }
             var (grade, weight, em, um, am) = (m.Get("GRADE"), m.Number("WEIGHTPERVOLUME"), m.Number("E"), m.Number("U"), m.Number("A"));
@@ -337,6 +350,29 @@ public static class EdbSave
             var shellOther = like is null;
             like ??= was.ShellSections.LastOrDefault(w => w.Get("PROPTYPE") == kind && w.Get("MODELINGTYPE") == sp.Get("MODELINGTYPE") && w.Get("SLABTYPE") == sp.Get("SLABTYPE"));
             var shellMods = AreaModifiers(sp.Lines);
+            // A slab of a slab or modelling type the file has none of (a drop panel, a ribbed slab, a plate): from a plain
+            // slab, given its type, as ETABS 23.2 saved H11-H13 of batch H. A ribbed slab always so, for its ribs.
+            if (kind == "Slab" && (like is null || sp.Get("SLABTYPE") == "Ribbed") && sp.Thickness is { } st && sp.Get("SLABTYPE") is { } slabType && sp.Get("MODELINGTYPE") is { } modeling
+                && was.ShellSections.Where(w => w.Get("PROPTYPE") == "Slab" && w.Get("SLABTYPE") == "Slab" && w.Get("MODELINGTYPE") is "ShellThin" or "ShellThick" && w.Get("ONEWAYLOADDIST") is null)
+                    .OrderBy(w => w.Material == sp.Material ? 0 : 1).FirstOrDefault() is { } plain)
+            {
+                EdbEdits.Ribs? ribs = null;
+                if (slabType == "Ribbed")
+                {
+                    if (sp.Number("OVERALLDEPTH") is not { } depth || sp.Number("SLABRIBWIDTHTOP") is not { } top || sp.Number("SLABRIBWIDTHBOTTOM") is not { } bottom
+                        || sp.Number("SLABRIBSPACING") is not { } spacing || sp.Number("SLABRIBPARALLELTOAXIS") is not { } axis)
+                    { No($"shell property {sp.Name} (Ribbed)"); continue; }
+                    ribs = new EdbEdits.Ribs(depth, top, bottom, spacing, (int)axis);
+                }
+                var (spMat, otherMat) = (sp.Material, plain.Material != sp.Material);
+                Do($"add {slabType.ToLowerInvariant()} slab property {sp.Name} {N(st)}", e =>
+                {
+                    e.AddSlabPropertyOfType(sp.Name, plain.Name, slabType, modeling, st, ribs);
+                    if (otherMat) e.SetSectionMaterial(sp.Name, spMat, frame: false);
+                    e.SetShellPropertyModifiers(sp.Name, shellMods);
+                });
+                continue;
+            }
             if (like is null || sp.Thickness is not { } t || kind is not ("Slab" or "Wall")) { No($"shell property {sp.Name} ({kind})"); continue; }
             var spMaterial = sp.Material;
             if (kind == "Slab") Do($"add slab property {sp.Name} {N(t)}", e => { e.AddSlabProperty(sp.Name, like.Name, t); if (shellOther) e.SetSectionMaterial(sp.Name, spMaterial, frame: false); e.SetShellPropertyModifiers(sp.Name, shellMods); });
@@ -698,8 +734,35 @@ public static class EdbSave
         }
         foreach (var line in wasTendons.Where(l => !nowText.ContainsKey(l))) No($"deleting or changing tendon section ({line})");
 
+        // New linear links (Define > Section Properties > Link/Support Properties), uncoupled directions with stiffness and
+        // damping, as ETABS 23.2 saved H01 of batch H; any other new, changed or deleted link is named.
+        {
+            Dictionary<string, List<string>> ByLink(Dictionary<string, int> text)
+            {
+                var d = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+                foreach (var (l, n) in text)
+                    if (l.StartsWith("LINKPROP ", StringComparison.Ordinal) && E2kText.Tokenize(l) is { Count: > 1 } t)
+                        for (var i = 0; i < n; i++) (d.TryGetValue(t[1], out var x) ? x : d[t[1]] = []).Add(l);
+                foreach (var x in d.Values) x.Sort(StringComparer.Ordinal);
+                return d;
+            }
+            var (wasLinks, nowLinks) = (ByLink(wasText), ByLink(nowText));
+            var linearLike = PropertyDefs.Links(was).FirstOrDefault(x => x.Type == "LINEAR")?.Name;
+            foreach (var (key, lines) in nowLinks)
+            {
+                var link = key.Trim('"');
+                if (wasLinks.TryGetValue(key, out var old)) { if (!old.SequenceEqual(lines)) No($"changing link property {link}"); continue; }
+                var def = PropertyDefs.Links(now).Find(x => x.Name == link);
+                var dofs = def?.Dofs.Select(kv => (Dof: Array.IndexOf(LinkDofNames, kv.Key), kv.Value.Stiff, kv.Value.Damp)).ToList();
+                if (def is null || def.Type != "LINEAR" || linearLike is null || dofs!.Any(d => d.Dof < 0) || lines.Any(l => l.Contains(" FIXED ", StringComparison.Ordinal)))
+                { No($"link property {link} ({def?.Type ?? "?"})"); continue; }
+                Do($"add linear link {link}", e => e.AddLinearLink(link, linearLike!, dofs!));
+            }
+            foreach (var key in wasLinks.Keys.Where(k => !nowLinks.ContainsKey(k))) No($"deleting link property {key.Trim('"')}");
+        }
+
         // Everything else the two models hold, compared as text: any other difference is named.
-        var covered = new HashSet<string>(StringComparer.Ordinal) { "REBARDEFINITION", "TENDONSECTION", "LOADPATTERN", "COMBO", "LINEASSIGN", "AREAASSIGN", "POINTASSIGN", "LINELOAD", "SHELLUNIFORMLOAD", "AREALOAD", "POINTLOAD",
+        var covered = new HashSet<string>(StringComparer.Ordinal) { "REBARDEFINITION", "TENDONSECTION", "LINKPROP", "LOADPATTERN", "COMBO", "LINEASSIGN", "AREAASSIGN", "POINTASSIGN", "LINELOAD", "SHELLUNIFORMLOAD", "AREALOAD", "POINTLOAD",
             "MATERIAL", "FRAMESECTION", "CONCRETESECTION", "SHELLPROP", "STORY", "LOADCASE", "LINE", "AREA", "POINT", "GRID" };
         foreach (var d in Differences(was, now))
         {

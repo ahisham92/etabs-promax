@@ -780,6 +780,57 @@ static class EdbEditsTests
             Refused(() => new EdbEdits(back).AddTendonProperty("CPM-T16", "Tendon1", 140, "4000Psi"), "not a tendon material", "a tendon in a concrete");
         });
 
+        yield return ("EDB edits: a new rebar material is a copy of one with its curve emptied, then the Engine's values (H09 of batch H)", () =>
+        {
+            var m = Open(Model());
+            var rebar = Rec("MaterialProperty", 3);
+            Txt(rebar.Field("Name")!, "A615Gr60"); Txt(rebar.Field("Guid")!, G()); rebar.Field("Type")!.Number = 6; rebar.Field("SymType")!.Number = 3;
+            Txt(rebar.Field("Grade")!, "Grade 60"); Dbl(rebar.Field("MassPerVolume")!, 7.849047572366074e-09); Dbl(rebar.Field("WeightPerVolume")!, 7.697286394226484e-05);
+            var temperature = Rec("MaterialTemperature", 4);
+            temperature.Field("E")!.Items = Doubles(199947.97879595764, 0, 0); temperature.Field("G")!.Items = Doubles(0, 0, 0);
+            temperature.Field("U")!.Items = Doubles(new double[15]); temperature.Field("A")!.Items = Doubles(1.17e-05, 0, 0, 0, 0, 0);
+            rebar.Field("Temperatures")!.Items = [temperature];
+            var data = Rec("MaterialPropertyRebar", 4);
+            Dbl(data.Field("Fy")!, 413.6855); Dbl(data.Field("Fu")!, 620.5282); Dbl(data.Field("Fye")!, 455.05402); Dbl(data.Field("Fue")!, 682.58105);
+            rebar.Items![rebar.Items.IndexOf(rebar.Field("Rebar")!)] = new Value { Kind = Kind.Record, Name = "Rebar", Class = data.Class, Format = data.Format, Items = data.Items };
+            var curve = Rec("StressStrainCurve", 7);
+            curve.Items![2].Number = 3; curve.Items[3].Items = Ints(Kind.Int32, 0, 1, 0); curve.Field("Strain")!.Items = Doubles(-1, 0, 1); curve.Field("Stress")!.Items = Doubles(-1, 0, 1);
+            rebar.Field("SSCurves")!.Items = [curve];
+            m.Section(2).Field("Materials")!.Items!.Add(rebar);
+            var back = Open(m.Write());
+            var edits = new EdbEdits(back);
+            edits.AddUniaxialMaterial("CPM-REBAR", "A615Gr60");
+            edits.SetUniaxialMaterial("CPM-REBAR", "Rebar", 0, 200000, 1.17e-05, 420, 620, 462, 682);
+            back = Open(back.Write());
+            var made = back.Section(2).Field("Materials")!.Items!.Single(x => x.Field("Name")!.Text == "CPM-REBAR");
+            var c = made.Field("SSCurves")!.Items![0];
+            Check(c.Items![1].Text == "SSC1" && c.Items[2].Number == 0 && c.Field("Strain")!.Items is null or { Count: 0 }, "the copy's curve named SSC1 with no points, as H09");
+            Check(made.Field("Grade")!.Text == "Rebar" && made.Field("WeightPerVolume")!.Double == 0 && made.Field("MassPerVolume")!.Double == 0, "grade and weight");
+            Check(made.Field("Temperatures")!.Items![0].Field("E")!.Items![0].Double == 200000 && made.Field("Rebar")!.Field("Fye")!.Double == 462, "E and Fye");
+            Refused(() => new EdbEdits(back).AddUniaxialMaterial("CPM-C", "4000Psi"), "not a rebar or tendon", "a copy of a concrete");
+            Refused(() => new EdbEdits(back).SetUniaxialMaterial("4000Psi", null, null, 1, null, null, null, null, null), "not a rebar or tendon", "a concrete's values");
+        });
+
+        yield return ("EDB edits: a new linear link with U1, U2 and R3 on the matrices' diagonals, as ETABS 23.2 saved H01 of batch H", () =>
+        {
+            var m = Open(Model());
+            var link = Rec("LinkProperty", 8);
+            var f = link.Items!;
+            Txt(f[0], "Link1"); Txt(f[1], G()); f[3].Number = 1;
+            foreach (var k in new[] { 9, 10, 11 }) f[k].Items = Doubles(1, 0, 0, 0, 0, 0);
+            f[13].Items = Doubles(new double[21]); Dbl(f[13].Items![0], 1); f[14].Items = Doubles(new double[21]);
+            foreach (var k in new[] { 12, 17, 18 }) f[k].Items = Ints(Kind.Byte, 0, 0, 0, 0, 0, 0);
+            f[17].Items![0].Number = 1;
+            m.Section(2).Field("Links")!.Items = [link];
+            var back = Open(m.Write());
+            new EdbEdits(back).AddLinearLink("CPM-LLIN", "Link1", [(0, 1000, 2), (1, 1000, 5), (5, 1e9, 0)]);
+            back = Open(back.Write());
+            var g = back.Section(2).Field("Links")!.Items!.Single(x => x.Items![0].Text == "CPM-LLIN").Items!;
+            Check(g[9].Items![0].Double == 0 && g[13].Items![0].Double == 1000 && g[13].Items[2].Double == 1000 && g[13].Items[20].Double == 1e9, "stiffness on 0, 2 and 20, field 9 cleared");
+            Check(g[14].Items![0].Double == 2 && g[14].Items[2].Double == 5 && string.Join("", g[17].Items!.Select(x => x.Number)) == "110001", "damping and the active directions");
+            Refused(() => new EdbEdits(back).AddLinearLink("CPM-L2", "Link1", []), "without its directions", "no direction");
+        });
+
         yield return ("EDB save: forms' table rows the text model says in full are no loss; any other is named by its table (every-button test 2026-12-05)", () =>
         {
             var before = new CsiProMax.Model.StructuralModel();
@@ -790,7 +841,7 @@ static class EdbEditsTests
                 ["Shell Uniform Load Sets"] = [new() { ["Name"] = "SET1", ["LoadPattern"] = "Dead", ["LoadValue"] = "1.50" }],
             };
             Check(EdbSave.TableRowRefusals(before, target).Count == 0, "a load set row the text says: " + string.Join("; ", EdbSave.TableRowRefusals(before, target)));
-            target.DefinitionTables["Shell Uniform Load Sets"][0]["LoadValue"] = "2";
+            target.DefinitionTables!["Shell Uniform Load Sets"][0]["LoadValue"] = "2";
             target.DefinitionTables["Engine - Detailing Drawing Sheet Setup"] = [new() { ["Name"] = "Drawing Sheet Setup", ["SheetNoPrefix"] = "CPM-" }];
             var said = EdbSave.TableRowRefusals(before, target);
             Check(said.Count == 2 && said[0].Contains("Detailing Drawing Sheet Setup rows (Drawing Sheet Setup)") && said[0].Contains("no place for")
