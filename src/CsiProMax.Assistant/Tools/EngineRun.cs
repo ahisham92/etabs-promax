@@ -327,6 +327,9 @@ public static class EngineRun
             {
                 var (written, said) = EditIntoCopy(program, toEdit, _model!.Model, Path.Combine(folder, copyName + ScratchProgram.ModelExtension(program)));
                 lock (Gate) Lines.AddRange(said);
+                // A SAP2000 .SDB in its own version has no text-file route (Ahmed 2026-12-05 11:21 Cairo: same-version work
+                // goes into the program's file directly, with nothing missing): what the writer does not make stops the run.
+                if (written is null && program == CsiProgram.Sap2000) { Fail(said.Count > 0 ? said[0].Replace(", so the model goes in as its text file.", ", so the run is not started.") : $"The changes could not be written into a copy of {Path.GetFileName(toEdit)}, so the run is not started."); return; }
                 if (written is not null)
                 {
                     meshed = written;
@@ -1445,19 +1448,24 @@ public static class EngineRun
     /// </summary>
     internal static (string? Path, List<string> Lines) EditIntoCopy(CsiProgram program, string source, StructuralModel model, string copy)
     {
-        // ETABS, and SAFE once its own saves prove the writer (EdbEdits.SafeProven, Ahmed 2026-12-05).
-        if (program != CsiProgram.Etabs && !(program == CsiProgram.Safe && CsiProMax.ProgramFiles.EdbEdits.SafeProven)) return (null, []);
+        // ETABS and SAP2000, and SAFE once its own saves prove the writer (EdbEdits.SafeProven, Ahmed 2026-12-05).
+        if (program != CsiProgram.Etabs && program != CsiProgram.Sap2000 && !(program == CsiProgram.Safe && CsiProMax.ProgramFiles.EdbEdits.SafeProven)) return (null, []);
         try
         {
-            var r = CsiProMax.ProgramFiles.EdbSave.Save(source, model, copy);
+            var r = program == CsiProgram.Sap2000
+                ? Same(CsiProMax.ProgramFiles.SdbSave.Save(source, model, copy))
+                : Same(CsiProMax.ProgramFiles.EdbSave.Save(source, model, copy));
             if (r.Written) return (copy, [$"The Engine wrote {r.Edits.Count} change(s) into a copy of {Path.GetFileName(source)} itself: {string.Join("; ", r.Edits.Take(8))}{(r.Edits.Count > 8 ? " ..." : "")}"]);
             return (null, r.Refused.Count == 0 ? [] : [$"The Engine could not write every change into {Path.GetFileName(source)} itself ({string.Join("; ", r.Refused.Take(4))}{(r.Refused.Count > 4 ? " ..." : "")}), so the model goes in as its text file."]);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException or InvalidOperationException or ArgumentException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException or InvalidOperationException or ArgumentException or KeyNotFoundException)
         {
             return (null, [$"The Engine could not write the changes into {Path.GetFileName(source)} itself ({ex.Message}), so the model goes in as its text file."]);
         }
     }
+
+    private static (bool Written, IReadOnlyList<string> Edits, IReadOnlyList<string> Refused) Same(CsiProMax.ProgramFiles.EdbSave.Result r) => (r.Written, r.Edits, r.Refused);
+    private static (bool Written, IReadOnlyList<string> Edits, IReadOnlyList<string> Refused) Same(CsiProMax.ProgramFiles.SdbSave.Result r) => (r.Written, r.Edits, r.Refused);
 
     /// <summary>Copies the engineer's file to the run copy's name (the engineer's file is only read); null when it cannot.</summary>
     internal static string? SeedCopy(string source, string copy)

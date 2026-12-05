@@ -11,7 +11,7 @@ namespace CsiProMax.Assistant.Etabs;
 public static class ProgramModelOpen
 {
     /// <summary>The programs whose own model file this opens: those whose API exports their text file.</summary>
-    public static bool Takes(string path) => Path.GetExtension(path).ToLowerInvariant() is ".edb" or ".fdb";
+    public static bool Takes(string path) => Path.GetExtension(path).ToLowerInvariant() is ".edb" or ".sdb" or ".fdb";
 
     /// <summary>SAFE's own model file, read by CSI ProMax itself only (Ahmed 2026-12-05: the Engine opens the .FDB directly).</summary>
     static bool IsSafe(string path) => Path.GetExtension(path).Equals(".fdb", StringComparison.OrdinalIgnoreCase);
@@ -21,6 +21,9 @@ public static class ProgramModelOpen
     public static Result Open(string path, Action<string>? say = null)
     {
         if (ReadItself(path, say) is { } own) return own;
+        // A SAP2000 .SDB is read by CSI ProMax itself only (Ahmed 2026-12-05: the Engine works on the .SDB directly).
+        if (Path.GetExtension(path).Equals(".sdb", StringComparison.OrdinalIgnoreCase))
+            throw new EtabsException($"{Path.GetFileName(path)} could not be read by CSI ProMax itself (a {CsiProgram.Sap2000.Name} file older than version 20, or a record it does not know yet). Open it in {CsiProgram.Sap2000.Name} and export its .s2k to open it in the Engine.");
         // SAFE's file has no hidden-window route: only CSI ProMax's own reader opens it (SAFE 20 or newer, every record known).
         if (IsSafe(path)) throw new EtabsException($"{Path.GetFileName(path)} is not a {CsiProgram.Safe.Name} 20 or newer file whose every record CSI ProMax knows. Open its .f2k, exported from {CsiProgram.Safe.Name}, instead.");
         return OpenInProgram(path, say);
@@ -37,6 +40,7 @@ public static class ProgramModelOpen
         {
             var file = CsiProMax.ProgramFiles.ProgramFile.Read(path);
             CsiProMax.ProgramFiles.ProgramModel.Open(file);
+            if (file.Program.Equals("SAP2000", StringComparison.OrdinalIgnoreCase)) return ReadSdb(path, file, say);
             var model = E2k.E2kReader.Read(CsiProMax.ProgramFiles.EdbModel.E2k(file));
             // SAFE's file says its own version first (SAFE 23.01 over an analysis engine of 22.7.0); ETABS's text says its.
             var program = file.Program.StartsWith("SAFE", StringComparison.Ordinal) ? CsiProgram.Safe : CsiProgram.Etabs;
@@ -52,6 +56,19 @@ public static class ProgramModelOpen
             return new Result(model, [$"{Path.GetFileName(path)} ({program.Name} {version}) was read by CSI ProMax itself; {saved}."]);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException or InvalidOperationException or ArgumentException or FormatException or KeyNotFoundException or IndexOutOfRangeException or NullReferenceException) { return null; }
+    }
+
+    /// <summary>A SAP2000 .SDB of version 20 or newer, read by CSI ProMax itself: SAP2000's own tables, kept word for word,
+    /// so a save writes only the Engine's changes into the file (SdbSave).</summary>
+    static Result? ReadSdb(string path, CsiProMax.ProgramFiles.ProgramFile file, Action<string>? say)
+    {
+        if (!int.TryParse(file.Version.Split('.')[0], out var major) || major < 20) return null;
+        var model = CsiProMax.ProgramFiles.SdbModel.Read(file, Path.GetFileNameWithoutExtension(path));
+        model.Target = CsiProgram.Sap2000.Key;
+        model.ProgramVersion = file.Version;
+        model.OpenedFrom = new OpenedFromFile { Path = Path.GetFullPath(path), WrittenUtc = File.GetLastWriteTimeUtc(path), Stamp = ModelFile.Stamp(model) };
+        say?.Invoke($"Read {Path.GetFileName(path)} itself, with no {CsiProgram.Sap2000.Name} window");
+        return new Result(model, [$"{Path.GetFileName(path)} ({CsiProgram.Sap2000.Name} {file.Version}) was read by CSI ProMax itself; saving writes the changes into it, and a run in that version takes them straight into a copy of it."]);
     }
 
     /// <summary>The file opened in the program, hidden, as before: for files CSI ProMax cannot read itself.</summary>
