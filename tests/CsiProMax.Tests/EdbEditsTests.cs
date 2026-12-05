@@ -971,6 +971,17 @@ static class EdbEditsTests
             Check(auto.Field("Code")!.Number == 18 && auto.Field("LoadPattern")!.Number == List(back, 6, 0).Count && auto.Items![20].Number == 1 && auto.Items[22].Number == stories
                 && auto.Items[17].Double == 0.035 && auto.Field("ZipCode")!.Text == "94704" && auto.Items[221].Class == "UserLateralLoadSet", "ASCE 7-10 with the program's defaults, top story to the base");
             Refused(() => new EdbEdits(back).SetAutoLateralLoad("LL2", true, "ASCE 7-10", "-"), "not a wind pattern", "a live pattern");
+            // The first wind load (403 to 404 of series 4): the program's default record, top story to the base, with one
+            // empty exposure set that ETABS fills when it analyses (PC check 2026-12-05).
+            var e2 = new EdbEdits(back);
+            e2.AddLoadPattern("WX", 6);
+            e2.SetAutoLateralLoad("WX", true, "ASCE 7-10", "-");
+            var w = Open(back.Write());
+            var wind = w.Section(6).Items![7].Items!.Single();
+            var set = wind.Items![27].Items![1].Items!.Single();
+            Check(wind.Field("Code")!.Number == 18 && wind.Items[11].Number == 1 && wind.Items[13].Number == stories && wind.Field("WindSpeed")!.Double == 85
+                && w.Section(6).Items![0].Items![^1].Field("AutoWind")!.Number == 1, "WX: ASCE 7-10 defaults, top story to the base");
+            Check(wind.Items[27].Field("NSets")!.Number == 1 && set.Field("NPoints")!.Number == 0 && set.Items![5].Items is null, "one exposure set, left for ETABS to fill");
         });
 
         yield return ("EDB edits (series 4): a staged construction case goes after the first case and the others move down", () =>
