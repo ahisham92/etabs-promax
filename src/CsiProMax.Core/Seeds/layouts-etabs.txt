@@ -199,7 +199,7 @@ Group@7: s:Name b:IsAll i:Color b b i:SteelDesign i:ConcreteDesign i i i i i b b
 Group@6: s:Name b:IsAll i:Color b b i:SteelDesign i:ConcreteDesign i i i i i b b i:NPoints L(i) i:NLines L(i) i:NAreas L(i) (i L(i))*9 s:Guid b*24
 Group@5: s:Name b:IsAll i:Color b b i:SteelDesign i:ConcreteDesign i i i i i b b i:NPoints L(i) i:NLines L(i) i:NAreas L(i) (i L(i))*9 s:Guid b*20
 Section@6: L(o) L(o) o L(o) o L(o) L(o) L(o) L(o) L(o) b L(o)
-WalkingVibration@3: b s:Name s:Guid b i:Color i i i:Story L(d):X L(d):Y d:Weight d:LoadFactor d:Frequency d:Speed d:Duration i d:UserThreshold b i i:ModalCase i d:Damping d i   # Define > Walking Vibrations, one sample (H17 of batch H 2026-12-05)
+WalkingVibration@3: b s:Name s:Guid b i:Color i i:Story i:ModesPerStep L(d):X L(d):Y d:Weight d:LoadFactor d:Frequency d:Speed d:Duration i d:UserThreshold b:ProgramModal i i:ModalCase i d:Damping d i   # Define > Walking Vibrations, one sample (H17 of batch H 2026-12-05)
 LoadPattern@4: s:Name s:Guid b i:Type i i i i i:AutoSeismic i:AutoWind i i i d b d d:SelfWeight d:PDeltaFactor i:NUserLateral L(i) b b b b b i
 ShellUniformLoadSet@1: s:Guid b s:Name i:NLoads L(o)
 ShellUniformLoadSetLoad@1: i:LoadPattern d:Value
@@ -216,7 +216,7 @@ CrackSec@5: i i d d d d d b b d d d b b
 ProportionalDampingData@2: d d d d d d b i
 AdditionalFrequency@1: d i b
 HystereticDamping@1: i d d:DampingRatio i i b b b b:CaseKind i b b b L(b)
-AutoConstructionCaseFlags@2: b s:Name i i:Stories b:Active i i b i L(i):LoadPatterns L(d):ScaleFactors   # Auto Construction Sequence (H19 of batch H 2026-12-05: AutoSeq, 1 story, Dead x1)
+AutoConstructionCaseFlags@2: b:Active s:Name i:NLGeom i:Stories b:Excluded i:ExcludedGroup i:UseInDesignCombos b i:NLoads L(i):LoadPatterns L(d):ScaleFactors   # Auto Construction Sequence (H19 of batch H 2026-12-05: AutoSeq, 1 story, Dead x1)
 LinStaticFromRespSpec@1: i i b b b b
 StoryStiffness@1: i i
 Combo@10: s:Name s:Guid s:Notes s i:Type i:NLoads L(o) b*9 i*9 d d d i b b b b i b b b i b b b b b b i i b b b b i i i i i i b b

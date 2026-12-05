@@ -84,6 +84,7 @@ public static partial class EdbModel
         readonly Value? s3, s4;
         /// <summary>Sections 9 (views, developed elevations) and 11 (the log), when read.</summary>
         public Value? S9 { get; init; }
+        public Value? S10 { get; init; }
         public Value? S11 { get; init; }
         List<Value> pointNames = [], joints = [], frames = [], shells4 = [];
         List<List<Value>> lineBays = [], areaBays = [];
