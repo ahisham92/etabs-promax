@@ -1,3 +1,4 @@
+using System.Globalization;
 using static CsiProMax.ProgramFiles.RecordLayouts;
 
 namespace CsiProMax.ProgramFiles;
@@ -46,12 +47,109 @@ public sealed partial class SdbEdits
             if (c.Items?[7] is { } used && used.Number == oldDefault) used.Number = at + 1;
     }
 
-    /// <summary>A new grid line. SAP2000 26.3's own saves (sap-writer-z z001g to z003g, made in its Grids form on the pile
-    /// model) change more than the line: the system's line counts (fields 1 to 3), its plan line list GeneralGrids (field
-    /// 30, a line labelled like "X=123.50" with its extent, and the other lines' extents), field 17 of the new line, and
-    /// the developed elevations. Until all of those are written as SAP2000 writes them, a grid line is refused by name.</summary>
-    public void AddGridLine(string system, string axis, string id, double coordinate, bool primary, long color, bool visible, bool? bubbleAtStart) =>
-        throw Refused($"grid line {id} ({axis} {N(coordinate)}): SAP2000 also rewrites the system's plan lines and developed elevations, which the Engine does not write yet");
+    /// <summary>Adds an X or Y grid line to a coordinate system, as SAP2000 26.3's Grids form does (sap-writer-z z001g X
+    /// after the last line, z002g X between two lines, z003g Y after the last, on the pile model):
+    /// <list type="bullet">
+    /// <item>the line: a copy of the axis' last line with its label, coordinate, type (field 11), colour, shown flag (19)
+    /// and bubble end (15: 1 start, 0 end) set, 16 and 17 at 2 as the form leaves them, in coordinate order;</item>
+    /// <item>the system's count of lines on that axis (fields 2, 3, 4 for X, Y, Z);</item>
+    /// <item>its plan lines (GeneralGrids, count in field 30): one per X then Y line, labelled "X=40" or "X=123.50", with
+    /// its place on the axis, the axis, and its ends across the other axis' first and last lines, and 15 to 17 of the line;</item>
+    /// <item>the developed elevations SAP2000 keeps one per X then Y line ("X=123.5", its two end points, axis, coordinate
+    /// and normal), before the Z ones, which stay.</item>
+    /// </list>
+    /// A system whose plan lines or elevations are not those SAP2000 builds from its lines is refused by name.</summary>
+    public void AddGridLine(string system, string axis, string id, double coordinate, bool primary, long color, bool visible, bool? bubbleAtStart)
+    {
+        var cs = List("CoordSystems").FirstOrDefault(c => c.Field("Name")?.Text.Equals(system, StringComparison.OrdinalIgnoreCase) == true)
+            ?? throw new InvalidDataException($"The model has no coordinate system {system}.");
+        var a = axis.ToUpperInvariant() switch { "X" => 0, "Y" => 1, _ => throw Refused($"a {axis} grid line; only X and Y lines were in the saves") };
+        var holders = new[] { cs.Field("XGrids")!, cs.Field("YGrids")! };
+        List<Value> Lines(int k) => (holders[k].Items ?? []).Where(g => g.Class is not null).ToList();
+        if (Lines(0).Count == 0 || Lines(1).Count == 0) throw NoTemplate($"grid lines in both X and Y of {system}");
+        if (Lines(a).Any(g => g.Field("Coordinate")!.Double == coordinate)) throw new InvalidDataException($"{system} already has a {axis} grid line at {N(coordinate)}.");
+
+        // The plan lines and elevations must be SAP2000's own, built from the lines as they are now.
+        var general = cs.Field("GeneralGrids")!;
+        var elevations = List("DevelopedElevations", create: true);
+        string[] Wanted(Func<double, string> Format) => Lines(0).Select(g => "X=" + Format(g.Field("Coordinate")!.Double)).Concat(Lines(1).Select(g => "Y=" + Format(g.Field("Coordinate")!.Double))).ToArray();
+        if (!(general.Items ?? []).Select(g => g.Field("GridID")!.Text).SequenceEqual(Wanted(Label)))
+            throw Refused($"a grid line in {system}, whose plan lines are not the ones SAP2000 builds from its grid lines");
+        // SAP2000 keeps an elevation for a line only where the other axis spans something (D19011, one X and one Y
+        // line, has only its Z elevations).
+        string[] Elevations()
+        {
+            var xs = Lines(0).Select(l => l.Field("Coordinate")!.Double).ToList(); var ys = Lines(1).Select(l => l.Field("Coordinate")!.Double).ToList();
+            return (ys.Max() > ys.Min() ? xs.Select(c => "X=" + Elevation(c)) : []).Concat(xs.Max() > xs.Min() ? ys.Select(c => "Y=" + Elevation(c)) : []).ToArray();
+        }
+        var auto = Elevations();
+        if (elevations.Count < auto.Length || !elevations.Take(auto.Length).Select(e => e.Field("Name")!.Text).SequenceEqual(auto) || elevations.Skip(auto.Length).Any(e => e.Field("Axis")!.Number != 3))
+            throw Refused($"a grid line in {system}, whose developed elevations are not the ones SAP2000 builds from its grid lines");
+
+        // The line.
+        var lines = holders[a].Items!;
+        var g = Clone(lines.Last(l => l.Class is not null));
+        SetText(g.Field("GridID")!, id);
+        SetDouble(g.Field("Coordinate")!, coordinate);
+        g.Items![11].Number = primary ? 1 : 2;
+        g.Field("Color")!.Number = color;
+        g.Items[19].Number = visible ? 1 : 0;
+        if (bubbleAtStart is { } start) g.Items[15].Number = start ? 1 : 0;
+        g.Items[16].Number = 2;
+        g.Items[17].Number = 2;
+        var place = lines.FindIndex(l => l.Class is not null && l.Field("Coordinate")!.Double > coordinate);
+        if (place >= 0) lines.Insert(place, g); else lines.Add(g);
+        Count(holders[a]);
+        cs.Items![2 + a].Number = Lines(a).Count;
+
+        // The plan lines, each across the other axis' first and last lines.
+        var xs = Lines(0).Select(l => l.Field("Coordinate")!.Double).ToList();
+        var ys = Lines(1).Select(l => l.Field("Coordinate")!.Double).ToList();
+        var oldGeneral = general.Items!;
+        var newGeneral = new List<Value>();
+        var oldElevations = elevations.Take(auto.Length).ToList();
+        var newElevations = new List<Value>();
+        for (var k = 0; k < 2; k++)
+        {
+            var own = Lines(k);
+            var generalTemplate = oldGeneral.First(x => x.Items![2].Number == k + 1);
+            var elevationTemplate = oldElevations.FirstOrDefault(x => x.Field("Axis")!.Number == k + 1);
+            var (lo, hi) = k == 0 ? (ys.Min(), ys.Max()) : (xs.Min(), xs.Max());
+            for (var i = 0; i < own.Count; i++)
+            {
+                var c = own[i].Field("Coordinate")!.Double;
+                var (x0, y0, x1, y1) = k == 0 ? (c, lo, c, hi) : (lo, c, hi, c);
+                var p = Clone(generalTemplate);
+                SetText(p.Field("GridID")!, (k == 0 ? "X=" : "Y=") + Label(c));
+                p.Items![1].Number = i + 1;
+                SetDouble(p.Items[4], x0); SetDouble(p.Items[5], y0); SetDouble(p.Items[6], x1); SetDouble(p.Items[7], y1);
+                foreach (var f in new[] { 15, 16, 17 }) p.Items[f].Number = own[i].Items![f].Number;
+                p.Items[17].Number = 2;
+                newGeneral.Add(p);
+                if (x0 == x1 && y0 == y1) continue;
+                if (elevationTemplate is null) throw Refused($"the first developed elevation along {(k == 0 ? "X" : "Y")} in {system}; how SAP2000 makes it was not in the saves yet");
+                var e = Clone(elevationTemplate);
+                SetText(e.Field("Name")!, (k == 0 ? "X=" : "Y=") + Elevation(c));
+                var ex = e.Field("X")!.Items!; var ey = e.Field("Y")!.Items!;
+                SetDouble(ex[0], x0); SetDouble(ex[1], x1); SetDouble(ey[0], y0); SetDouble(ey[1], y1);
+                SetDouble(e.Field("Coordinate")!, c);
+                newElevations.Add(e);
+            }
+        }
+        general.Items = newGeneral;
+        Count(general);
+        cs.Items[30].Number = newGeneral.Count;
+        elevations.RemoveRange(0, auto.Length);
+        elevations.InsertRange(0, newElevations);
+        Recount("DevelopedElevations");
+    }
+
+    /// <summary>A plan line's label number as SAP2000 writes it: whole numbers bare ("X=40"), others with two decimals
+    /// ("X=123.50", "Y=77.25"; z001g, z003g).</summary>
+    static string Label(double v) => v == Math.Floor(v) ? v.ToString("0", CultureInfo.InvariantCulture) : v.ToString("0.00", CultureInfo.InvariantCulture);
+
+    /// <summary>A developed elevation's number as SAP2000 names it ("X=123.5", "Y=77.25"; z001g, z003g).</summary>
+    static string Elevation(double v) => v.ToString("R", CultureInfo.InvariantCulture);
 
     /// <summary>Adds a linear link property, as PropLink.SetLinear does (sap-writer-z z004: BTN LINK, U1 1000; z005: BTN LINK3,
     /// U1 to U3 stiffness 1000, 2000, 3000 and damping 10, 20, 30). The record is NLLINKPROPARRAY@5: a copy of the model's

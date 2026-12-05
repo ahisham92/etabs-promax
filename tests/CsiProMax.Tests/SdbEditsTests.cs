@@ -757,6 +757,15 @@ static class SdbEditsTests
                     // z004, z005: linear link properties (the base has none, so the first is SAP2000's own record; z005's colour from its save).
                     Same("z004", (e, _) => e.AddLinearLink("BTN LINK", [true, false, false, false, false, false], new bool[6], [1000, 0, 0, 0, 0, 0], new double[6], 8421504), folder: writerZ, from: Path.GetRelativePath(writerZ, Path.Combine(dir, "v005")));
                     Same("z005", (e, sap) => e.AddLinearLink("BTN LINK3", [true, true, true, false, false, false], new bool[6], [1000, 2000, 3000, 0, 0, 0], [10, 20, 30, 0, 0, 0], sap.Section(1).Field("LinkProperties")!.Items![0].Field("Color")!.Number), folder: writerZ, from: Path.GetRelativePath(writerZ, Path.Combine(dir, "v005")));
+                    // z001g to z003g: grid lines added in SAP2000's Grids form on the pile model (big-test P01): after the
+                    // last X line, between two X lines, and after the last Y line (bubble at the start, as the other Y lines).
+                    var pile = Path.Combine(writerZ, "..", "big-test", "sap-saves", "pile", "P01");
+                    if (File.Exists(pile + ".sdb"))
+                    {
+                        Same("z001g", (e, _) => e.AddGridLine("GLOBAL", "X", "BTN", 123.5, true, 8421504, true, false), folder: writerZ, from: Path.GetRelativePath(writerZ, pile));
+                        Same("z002g", (e, _) => e.AddGridLine("GLOBAL", "X", "MID", 20, true, 8421504, true, false), folder: writerZ, from: Path.GetRelativePath(writerZ, pile));
+                        Same("z003g", (e, _) => e.AddGridLine("GLOBAL", "Y", "BTNY", 77.25, true, 8421504, true, true), folder: writerZ, from: Path.GetRelativePath(writerZ, pile));
+                    }
                     Same("z008", (e, _) => e.AddMassSource("BTN MASS", true, true, [], true), folder: writerZ, from: Path.GetRelativePath(writerZ, Path.Combine(dir, "v005")));
                 }
                 var writer2 = Environment.GetEnvironmentVariable("CPM_SAP_WRITER2");
