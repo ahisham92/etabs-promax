@@ -81,5 +81,29 @@ static class EdbSaveAnalysisTests
             }
             finally { Directory.Delete(dir, true); File.Delete(work); }
         });
+
+        yield return ("edb save: edit_model_text on the run copy stays on its .EDB and is saved as the difference", () =>
+        {
+            var work = Path.Combine(Path.GetTempPath(), "cpm-edbsave-modeltext.EDB");
+            File.Copy(Path.Combine(folder, "models", "run-copy.EDB"), work, true);
+            var dir = Path.Combine(Path.GetTempPath(), "cpm-edbsave-modeltext-run");
+            Directory.CreateDirectory(dir);
+            try
+            {
+                var engine = new CsiProMax.Assistant.Etabs.OfflineEtabs((CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read")).Model);
+                var ctx = new CsiProMax.Assistant.FieldContext(CsiProMax.Assistant.Etabs.CsiProgram.Etabs, dir, engine);
+                ctx.Offer(CsiProMax.Assistant.Tools.ModelTextTools.All);
+                // The Modeler's field step (ModelerFieldSteps.ModelText): a combination written by hand.
+                var combos = ctx.Tool("model_text", """{"section":"LOAD COMBINATIONS"}""")!["text"]!.GetValue<string>();
+                var text = combos + "\n  COMBO \"CPM-TXT\"  TYPE \"Linear Add\"\n  COMBO \"CPM-TXT\"  LOADCASE \"Dead\"  SF 1.4";
+                ctx.Tool("edit_model_text", System.Text.Json.JsonSerializer.Serialize(new { section = "LOAD COMBINATIONS", text }));
+                Check(ctx.Steps.All(s => s.Ok), string.Join("; ", ctx.Steps.Where(s => !s.Ok).Select(s => s.Name + ": " + s.Detail)));
+                Check(engine.Model.OpenedFrom?.Path == Path.GetFullPath(work), "the edited model is no longer the one read from the .EDB");
+                var said = engine.SaveIntoOpenedFile();
+                Check(said?.StartsWith("Saved 1 change", StringComparison.Ordinal) == true, "saved: " + said);
+                Check(EdbSave.Open(work).Combos.Any(c => c.Name == "CPM-TXT"), "CPM-TXT is not in the file");
+            }
+            finally { Directory.Delete(dir, true); File.Delete(work); }
+        });
     }
 }
