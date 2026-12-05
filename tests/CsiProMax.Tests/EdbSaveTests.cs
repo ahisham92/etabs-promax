@@ -45,6 +45,54 @@ static class EdbSaveTests
                 Check(left.Count == 0, $"{left.Count} differences, first {string.Join("; ", left.Take(5).Select(d => $"{d.Section}{d.Path}: {d.Ours} | {d.Theirs}"))}");
             });
 
+        // Every Engine command that changes the model, on the run copy (Ahmed 2026-12-05: every Engine button writes the
+        // .EDB directly on real models). The Modeler's field steps run every tool with their own arguments; here they run
+        // on the run copy read by CSI ProMax itself instead of a new model, and after each tool that changes the model
+        // the Engine saves into the .EDB: written, nothing to write, or refused (then the model goes back to the file).
+        // CPM_ENGINE_COMMANDS = a folder for the report (engine-commands.md). Slow: one save per command.
+        if (Environment.GetEnvironmentVariable("CPM_ENGINE_COMMANDS") is { Length: > 0 } reportFolder)
+            yield return ("edb save: every Engine command that changes the model saves into the run copy's .EDB", () =>
+            {
+                var work = Out("commands");
+                File.Copy(copy, work, overwrite: true);
+                var engine = new CsiProMax.Assistant.Etabs.OfflineEtabs();
+                void Reload() => engine.Replace((CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read")).Model, "");
+                var folderRun = Path.Combine(Path.GetTempPath(), "cpm-commands-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(folderRun);
+                var rows = new List<(string Tool, string Outcome, string Detail)>();
+                var ctx = new CsiProMax.Assistant.FieldContext(CsiProMax.Assistant.Etabs.CsiProgram.Etabs, folderRun, new CsiProMax.Assistant.Etabs.MemoryEtabs());
+                var started = false;
+                ctx.AfterTool = (name, tool) =>
+                {
+                    if (name == "new_model" && !started) { started = true; Reload(); rows.Add((name, "run copy", "the run copy read in place of a new model")); return; }
+                    if (!started || tool.Ask == CsiProMax.Assistant.Tools.Ask.Never) return;
+                    if (engine.Model.OpenedFrom is null) { rows.Add((name, "NOT ON THE EDB", "the model is no longer the one read from the .EDB")); return; }
+                    var watch = System.Diagnostics.Stopwatch.StartNew();
+                    try
+                    {
+                        var said = engine.SaveIntoOpenedFile();
+                        rows.Add((name, said is not null && said.Contains("already holds") ? "nothing to write" : "WRITTEN", $"{said} ({watch.Elapsed.TotalSeconds:0.0} s)"));
+                    }
+                    catch (Exception ex)
+                    {
+                        rows.Add((name, "REFUSED", ex.Message.Replace('\n', ' ')));
+                        Reload();
+                    }
+                };
+                try { CsiProMax.Assistant.ModelerFieldSteps.Run(ctx, engine); }
+                finally
+                {
+                    var report = new System.Text.StringBuilder("# Engine commands saved into the run copy's .EDB\n\n| Tool | Outcome | Detail |\n| --- | --- | --- |\n");
+                    foreach (var (t, o, d) in rows) report.Append($"| {t} | {o} | {d.Replace("|", "/")} |\n");
+                    report.Append($"\nWritten {rows.Count(r => r.Outcome == "WRITTEN")}, nothing to write {rows.Count(r => r.Outcome == "nothing to write")}, refused {rows.Count(r => r.Outcome == "REFUSED")}, off the .EDB {rows.Count(r => r.Outcome == "NOT ON THE EDB")}.\n");
+                    File.WriteAllText(Path.Combine(reportFolder, "engine-commands.md"), report.ToString());
+                    Directory.Delete(folderRun, true);
+                    File.Delete(work);
+                }
+                var bad = rows.Where(r => r.Outcome is "REFUSED" or "NOT ON THE EDB").ToList();
+                Check(bad.Count == 0, $"{bad.Count} commands not written: " + string.Join("; ", bad.Take(8).Select(r => r.Tool + ": " + r.Detail)));
+            });
+
         yield return ("edb save: the run copy opened and saved unchanged writes nothing", () =>
         {
             var model = EdbSave.Open(copy);
