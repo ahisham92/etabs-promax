@@ -115,5 +115,27 @@ static class OlderVersionFieldTests
             data.Rows[2][6] = "1.4";
             Check(EtabsHingeRoundTrip.Compare(data, name, rows, older: true).Wrong.Count > 0, "a changed value is still found on ETABS 20");
         });
+        yield return ("SAFE 22.7/23.1 floors at 3.2: the blank model's grid datum goes to the floors' level, tables go in one at a time, the import's verdict leads", () =>
+        {
+            // Colleague's SAFE field test, 0.4.110, 2026-12-05: SAFE refused every floor at Z = 3.2 after the story was
+            // moved there; SAFE's own export puts its floors at the grid's "Model Datum". The one apply answered 1 and
+            // the report cut the answer at the table list, before the import's log.
+            var root = SourceText.Root();
+            var story = File.ReadAllText(Path.Combine(root, "src/CsiProMax.Assistant/Safe/SafeStory.cs"));
+            var scratch = File.ReadAllText(Path.Combine(root, "src/CsiProMax.Assistant/Field/ScratchProgram.cs"));
+            var rebuild = File.ReadAllText(Path.Combine(root, "src/CsiProMax.Assistant/Safe/F2kRebuild.cs"));
+            Check(story.Contains("public static string Datum(dynamic m, double level)") && story.Contains("\"modeldatum\"") && story.Contains("\"griddefinitionsgeneral\""), "SafeStory.Datum sets the grid's Model Datum, the table taken from the program's list");
+            Check(scratch.Contains("SafeStory.Datum(m, level.Value)"), "the blank SAFE model takes the datum after its story");
+            Check(rebuild.Contains("one_by_one_refused") && rebuild.Contains("staged.Add((have.Key, fields, rows.Count, data))"), "a refused one apply goes again table by table");
+            Check(scratch.Contains("F2kRebuild.ImportVerdict(tables)"), "the floor failure carries the import's verdict, not the table list");
+            var tables = new System.Text.Json.Nodes.JsonObject
+            {
+                ["applied"] = 1, ["fatal"] = 0, ["errors"] = 0, ["warnings"] = 0,
+                ["tables"] = new System.Text.Json.Nodes.JsonArray(Enumerable.Range(0, 70).Select(i => (System.Text.Json.Nodes.JsonNode?)("Table " + i)).ToArray()),
+                ["log"] = "its own log words",
+            };
+            var verdict = CsiProMax.Assistant.Safe.F2kRebuild.ImportVerdict(tables);
+            Check(verdict.StartsWith("{\"applied\":1", StringComparison.Ordinal) && verdict.Contains("its own log words") && verdict.Contains("\"tables_sent\":70") && !verdict.Contains("Table 5"), verdict);
+        });
     }
 }
