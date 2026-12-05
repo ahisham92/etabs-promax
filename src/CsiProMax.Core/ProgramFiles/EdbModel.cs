@@ -153,6 +153,7 @@ public static partial class EdbModel
             LineConnectivities();
             AreaConnectivities();
             Groups();
+            SectionCuts();
             PointAssigns();
             LineAssigns();
             FrameHinges();
