@@ -197,6 +197,7 @@ public static class SdbModel
             Frames();
             TendonSections();
             Areas();
+            ObjectModifiers();
             Patterns();
             Cases();
             Combinations();
@@ -953,6 +954,31 @@ public static class SdbModel
         }
 
         // ---- objects ----
+
+        /// <summary>Frame and area modifiers, one record per object with its place and the list of factors, as SdbEdits
+        /// SetFrameModifiers/SetAreaModifiers write them (button test on Ahmed's pile model, 2026-12-05: the Engine's area
+        /// modifiers did not read back).</summary>
+        void ObjectModifiers()
+        {
+            foreach (var (listName, table, key, objects, names) in new[]
+            {
+                ("FrameModifiers", "FRAME PROPERTY MODIFIERS", "Frame", frames, new[] { "AMod", "AS2Mod", "AS3Mod", "JMod", "I22Mod", "I33Mod", "MassMod", "WeightMod" }),
+                ("AreaModifiers", "AREA STIFFNESS MODIFIERS", "Area", areas, new[] { "f11", "f22", "f12", "m11", "m22", "m12", "v13", "v23", "MassMod", "WeightMod" }),
+            })
+            {
+                var all = Nested(model, listName)?.Items ?? [];
+                for (var i = 0; i < all.Count; i++)
+                {
+                    var r = all[i];
+                    if (r.Field(key) is not { } place || r.Field("Modifiers") is null) continue;
+                    var from = $"{listName}[{i}]";
+                    var row = Row(table);
+                    Add(row, key, Object(objects, place.Number, $"{key} modifiers' object"), from + "." + key + " -> " + key + "s");
+                    var mods = List(r, "Modifiers");
+                    for (var k = 0; k < names.Length && k < mods.Count; k++) Add(row, names[k], N(mods[k].Double), $"{from}.Modifiers[{k}]");
+                }
+            }
+        }
 
         /// <summary>Joints, frames and areas are named elsewhere in the file by their 1-based place in their list.</summary>
         string? Object(List<Value> list, long n, string what) =>
