@@ -370,6 +370,7 @@ public static class EdbSave
         // its list (EdbEdits.DeleteMaterial and the rest), so nothing added in the same save may come after it first.
         var deletes = new List<(int Order, string What, Action<EdbEdits> Step)>();
         var storyDeletes = new List<(string What, Action<EdbEdits> Step)>();
+        var afterLabels = new List<(string What, Action<EdbEdits> Step)>(); // assignments of labels defined in the same save
         void Delete(int order, string what, Action<EdbEdits> step) { deletes.Add((order, what, step)); edits.Add(what); }
 
         // Load patterns: new ones of a type the model has.
@@ -812,6 +813,12 @@ public static class EdbSave
                 if (pierNow is { Length: > 0 } pier) Do($"{label}: pier {pier}", e => e.SetFramePier(unique, pier));
                 else No($"{label}: removing its pier label");
             }
+            var (spWas, spNow) = (Text(old.Extra, "SPANDREL"), Text(a.Extra, "SPANDREL"));
+            if (spWas != spNow)
+            {
+                if (spNow is { Length: > 0 } spandrel) afterLabels.Add(($"{label}: spandrel {spandrel}", e => e.SetFrameSpandrel(unique, spandrel)));
+                else No($"{label}: removing its spandrel label");
+            }
             var (cpWas, cpNow) = (Number(old.Extra, "CARDINALPT"), Number(a.Extra, "CARDINALPT"));
             if (cpWas != cpNow)
             {
@@ -827,7 +834,7 @@ public static class EdbSave
                     Do($"{label}: end offsets {N(offINow ?? 0)} {N(offJNow ?? 0)} {N(rigidNow ?? 0)}", e => e.SetEndOffsets(unique, offINow ?? 0, offJNow ?? 0, rigidNow ?? 0));
                 else No($"{label}: changing end offsets it has already");
             }
-            string[] handled = [.. FrameModifierKeys, "RELEASE", "PIER", "CARDINALPT", "LENGTHOFFI", "LENGTHOFFJ", "RIGIDZONE"];
+            string[] handled = [.. FrameModifierKeys, "RELEASE", "PIER", "SPANDREL", "CARDINALPT", "LENGTHOFFI", "LENGTHOFFJ", "RIGIDZONE"];
             if (Rest(old.Extra, "ANG", handled) != Rest(a.Extra, "ANG", handled)) No($"{label}: other assignments ({Rest(a.Extra, "ANG", handled)})");
         }
 
@@ -1255,6 +1262,7 @@ public static class EdbSave
             if (refused.Count > 20) break;
         }
         plan.InsertRange(0, deletes.OrderBy(d => d.Order).Select(d => (d.What, d.Step)));
+        foreach (var d in afterLabels) { plan.Add(d); edits.Add(d.What); }
         foreach (var d in storyDeletes) { plan.Add(d); edits.Add(d.What); }
         return plan;
     }

@@ -149,6 +149,29 @@ static class EdbSaveObjects2Tests
             Check(bm.PointI == col.PointJ || bm.PointJ == col.PointJ, $"beam {bm.PointI}-{bm.PointJ} on the column's point {col.PointJ}");
         });
 
+        // A spandrel label on a beam (SP1 of the run copy, 2026-12-05: CPM-S1 defined, then given to B608 at LVL 03-TOC).
+        yield return ("edb save objects2: a spandrel label on a beam, as ETABS saved it (SP1)", () =>
+        {
+            var output = Path.Combine(Path.GetTempPath(), "cpm-objects2-sp1.EDB");
+            var model = EdbSave.Open(copy);
+            var text = E2kWriter.Write(model).Split('\n').ToList();
+            var at = text.FindIndex(l => l.TrimEnd() == "$ PIER/SPANDREL NAMES");
+            text.Insert(at + 1, "  SPANDRELNAME \"CPM-S1\"");
+            var b = text.FindIndex(l => l.TrimStart().StartsWith("LINEASSIGN \"B608\" \"LVL 03-TOC\"", StringComparison.Ordinal) || l.TrimStart().StartsWith("LINEASSIGN  \"B608\"  \"LVL 03-TOC\"", StringComparison.Ordinal));
+            Check(b >= 0, "B608 line");
+            text[b] += "  SPANDREL \"CPM-S1\"";
+            var r = EdbSave.Save(copy, E2kReader.Read(string.Join("\n", text)), output);
+            Check(r.Written, "SP1 not written: " + string.Join(" | ", r.Refused));
+            var ours = ProgramModel.Open(output);
+            var b608 = "/1/" + ours.Section(4).Items![1].Items!.FindIndex(f => f.Items![1].Text == "703") + "/";
+            // Beam B608 (frame 703) and the spandrel list; the API save also re-flags other frames and their auto mesh
+            // (field 127, 94), which ETABS works out again on every save.
+            var diffs = ProgramFileDiff.Of(ours, ProgramModel.Open(Path.Combine(saves, "SP1-spandrel-B608.EDB")), new HashSet<int> { 9, 10, 11 })
+                .Where(d => d.Section == 4 && d.Path.StartsWith(b608, StringComparison.Ordinal) && !d.Path.EndsWith("/94", StringComparison.Ordinal) || d.Section == 8 && !d.Path.StartsWith("/12/5/", StringComparison.Ordinal)).ToList(); // 12/5: wall design the writer drops with the results
+            File.Delete(output);
+            Check(diffs.Count == 0, diffs.Count + ": " + string.Join(" | ", diffs.Take(6).Select(d => $"{d.Section} {d.Path}: {d.Ours} / {d.Theirs}")));
+        });
+
         yield return ("edb save objects2: a story inserted under columns that cross its level, as ETABS saved it (S02)", () =>
         {
             // S02: Edit Stories > Add Story, insert above Tunnel ROOF, CPM-S2, 3 m, replicate none. Everything above rises
