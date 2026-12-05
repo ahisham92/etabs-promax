@@ -1915,7 +1915,7 @@ public sealed partial class SdbEdits
     }
 
     /// <summary>The bytes after a diaphragm constraint's axis about global Z, as x055 saved them.</summary>
-    static readonly byte[] DiaphragmZ = Convert.FromHexString("0000000000000000000000000000000000000100000000000000000000000001000000000000000000000000000000000000000000000000000000000000000000000000000000000000");
+    internal static readonly byte[] DiaphragmZ = Convert.FromHexString("0000000000000000000000000000000000000100000000000000000000000001000000000000000000000000000000000000000000000000000000000000000000000000000000000000");
 
     /// <summary>Adds a diaphragm constraint about global Z, as ConstraintDef.SetDiaphragm does (x055: D1): type 2, axis 3,
     /// six zero switches. Joints are put in it with <see cref="AddToConstraint"/>.</summary>
@@ -1964,23 +1964,27 @@ public sealed partial class SdbEdits
 
     /// <summary>The bytes of a section cut by group, analysis results, default location, as x062 saved them for group G2
     /// at place 2; the group's place is bytes 6 to 9.</summary>
-    static readonly byte[] CutByGroup = Convert.FromHexString("01010000000002000000010000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000");
-    static readonly byte[] CutTail = Convert.FromHexString("010300000003000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000");
+    internal static readonly byte[] CutByGroup = Convert.FromHexString("01010000000002000000010000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000");
+    /// <summary>The tail of a cut the Define > Section Cuts window saved: unit axes (sdb-buttons-2 Q06-Q08).</summary>
+    internal static readonly byte[] CutTailWindow = Convert.FromHexString("010300000003000000000000000000F03F000000000000000000000000000000000000000000000000000000000000F03F000000000000000000000000000000000000000000000000000000000000F03F");
+    internal static readonly byte[] CutTail = Convert.FromHexString("010300000003000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000");
 
     /// <summary>Adds a section cut defined by a group, for analysis results at the default location, as the Section Cuts
-    /// 1 - General table import does (x062: SCUT1 by G2). Only a group at place 2 was in the saves (G2), so a group
-    /// elsewhere is refused until a save shows where its place goes.</summary>
+    /// 1 - General table import does (x062: SCUT1 by G2). The group's place is bytes 6 to 9: SAP2000's own window saves
+    /// on the pile model put 1 there for ALL, 2 for TRANSVERSE BEAMS and 3 for LONGITUDAL BEAMS (sdb-buttons-2 Q06-Q08).
+    /// The window also keeps the default location it worked out and unit axes; the import keeps zeros, as here.</summary>
     public void AddSectionCut(string name, string group)
     {
         Unlocked();
         var g = List("Groups").FindIndex(x => x.Field("Name")?.Text == group);
         if (g < 0) throw new InvalidDataException($"The model has no group {group}.");
-        if (g + 1 != 2) throw Refused($"a section cut by group {group} at place {g + 1}; only a group at place 2 was in the saves");
         var list = List("SectionCuts", create: true);
         if (list.Any(c => c.Field("Name")?.Text.Equals(name, StringComparison.OrdinalIgnoreCase) == true)) throw new InvalidDataException($"The model already has a section cut {name}.");
         var c = Blank("SECTIONCUTARRAY", 1);
         SetText(c.Field("Name")!, name);
-        SetBytes(c.Items![1], 0, CutByGroup);
+        var block = (byte[])CutByGroup.Clone();
+        BinaryPrimitives.WriteInt32LittleEndian(block.AsSpan(6), g + 1);
+        SetBytes(c.Items![1], 0, block);
         foreach (var v in new[] { "Vector1", "Vector2" })
         {
             var vec = Blank("TYVectorSpecification", 1);
