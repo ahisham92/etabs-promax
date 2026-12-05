@@ -2737,6 +2737,45 @@ public sealed partial class SdbEdits
         }
     }
 
+    /// <summary>Adds a tendon section, as PropTendon.SetProp(name, material, 1, area) does (sdb-buttons-2 Q12 on the pile
+    /// model, 2026-12-05: "BTN TENDON", A416Gr270, modelled as loads, 0.0001): no GUID or note, the material's place, the
+    /// area, fields 5 to 7 1, 1, 2, eight modifiers of 1, the colour (Gray8Dark 8421504 by default), then 1, 0, 0. The list
+    /// is made when the model has none.</summary>
+    public void AddTendonSection(string name, string material, double area, long color = 8421504)
+    {
+        Unlocked();
+        if (area <= 0) throw new ArgumentException("A tendon's area is more than 0.");
+        var mat = List("Materials").FindIndex(m => m.Field("Name")?.Text == material);
+        if (mat < 0) throw new InvalidDataException($"The model has no material {material}.");
+        // The list sits, present or not, in the version block that holds the link properties.
+        var block = root.Items!.FirstOrDefault(v => v.Kind == Kind.Group && v.Items?.Any(x => x.Name == "LinkProperties") == true)
+            ?? throw NoTemplate("the block that holds tendon sections");
+        var present = block.Items!.FirstOrDefault(x => x.Kind == Kind.Present) ?? throw NoTemplate("the tendon sections' place");
+        var list = present.Items?.FirstOrDefault(x => x.Name == "TendonSections");
+        if (list is null)
+        {
+            list = new Value { Kind = Kind.ListNoFlag, Name = "TendonSections", Items = [] };
+            present.Items = [list];
+        }
+        list.Items ??= [];
+        if (list.Items.Any(t => t.Field("Name")?.Text == name)) throw new InvalidDataException($"The model already has a tendon section {name}.");
+        var t = Blank("TENDONPROPERTYARRAY", 1);
+        var f = t.Items!;
+        SetText(t.Field("Name")!, name);
+        SetText(t.Field("Guid")!, "");
+        SetText(t.Field("Notes")!, "");
+        t.Field("Material")!.Number = mat + 1;
+        SetDouble(t.Field("Area")!, area);
+        f[5].Number = 1;
+        f[6].Number = 1;
+        f[7].Number = 2;
+        SetDoubles(f[8], [1, 1, 1, 1, 1, 1, 1, 1]);
+        t.Field("Color")!.Number = color;
+        f[11].Number = 1;
+        list.Items.Add(t);
+        Count(list);
+    }
+
     /// <summary>Gives a section copied from another its own material by name, when one is given: the "Material" field holds
     /// the material's place, as the reader takes it (a model with no section of that material to copy, D19011 buttons,
     /// 2026-12-05).</summary>

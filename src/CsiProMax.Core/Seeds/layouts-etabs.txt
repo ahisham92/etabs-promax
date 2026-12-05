@@ -46,7 +46,7 @@ Tower@1: s:Guid s:Name b i:Colour b L(b) i i L(o) i L(o)
 Story@2: s:Guid s:Name i d:Height d:Elevation b i i L(i) L(i) L(d)*11 L(o) x10
 
 # Section 2: materials, rebar, frame sections, section designer and pier sections, tendons, shells, links, springs, panel zones; sections 5 to 7: constraints, loads, cases, combinations, functions, hinges, groups
-Section@2: L(o):Materials L(o):Rebars L(o):FrameSections L(o):Unknown1 L(o):SDSections L(o):PierSections L(o):Unknown4 L(o):Tendons L(o):Shells L(o):Links L(o):PointSprings L(o):Unknown8 L(o):AreaSprings L(o):PanelZones i T(L(o):Unknown5 L(o):Unknown6 L(o):Unknown7)
+Section@2: L(o):Materials L(o):Rebars L(o):FrameSections L(o):Unknown1 L(o):SDSections L(o):PierSections L(o):Unknown4 L(o):Tendons L(o):Shells L(o):Links L(o):PointSprings L(o):Unknown8 L(o):AreaSprings L(o):PanelZones i T(L(o):NamedFModifiers L(o):NamedFReleases L(o):NamedShModifiers)
 MaterialProperty@3: b s:Name s:Guid s:Notes i:Color i:Type s:Grade i:SymType b b d:MassPerVolume d:WeightPerVolume i L(o):Temperatures o:Steel o:Concrete o:Aluminum o:ColdFormed o:Rebar o:Tendon o:Masonry o:Other L(o):SSCurves o:SSCurve2 o:Damping o:HeatTransfer o:Standards b b
 MaterialTemperature@4: d:Temperature L(d):E L(d):G L(d):U L(d):A
 MaterialPropertySteel@4: d:Fy d:Fu d:Fye d:Fue i i o:Hysteresis d d d d o:Acceptance g g g g
@@ -199,7 +199,7 @@ Group@7: s:Name b:IsAll i:Color b b i:SteelDesign i:ConcreteDesign i i i i i b b
 Group@6: s:Name b:IsAll i:Color b b i:SteelDesign i:ConcreteDesign i i i i i b b i:NPoints L(i) i:NLines L(i) i:NAreas L(i) (i L(i))*9 s:Guid b*24
 Group@5: s:Name b:IsAll i:Color b b i:SteelDesign i:ConcreteDesign i i i i i b b i:NPoints L(i) i:NLines L(i) i:NAreas L(i) (i L(i))*9 s:Guid b*20
 Section@6: L(o) L(o) o L(o) o L(o) L(o) L(o) L(o) L(o) b L(o)
-WalkingVibration@3: b s:Name s:Guid b i:Color i i i:Story L(d):X L(d):Y d:Weight d:LoadFactor d:Frequency d:Speed d:Duration i d:UserThreshold b i i:ModalCase i d:Damping d i   # Define > Walking Vibrations, one sample (H17 of batch H 2026-12-05)
+WalkingVibration@3: b s:Name s:Guid b i:Color i i:Story i:ModesPerStep L(d):X L(d):Y d:Weight d:LoadFactor d:Frequency d:Speed d:Duration i d:UserThreshold b:ProgramModal i i:ModalCase i d:Damping d i   # Define > Walking Vibrations, one sample (H17 of batch H 2026-12-05)
 LoadPattern@4: s:Name s:Guid b i:Type i i i i i:AutoSeismic i:AutoWind i i i d b d d:SelfWeight d:PDeltaFactor i:NUserLateral L(i) b b b b b i
 ShellUniformLoadSet@1: s:Guid b s:Name i:NLoads L(o)
 ShellUniformLoadSetLoad@1: i:LoadPattern d:Value
@@ -216,7 +216,7 @@ CrackSec@5: i i d d d d d b b d d d b b
 ProportionalDampingData@2: d d d d d d b i
 AdditionalFrequency@1: d i b
 HystereticDamping@1: i d d:DampingRatio i i b b b b:CaseKind i b b b L(b)
-AutoConstructionCaseFlags@2: b s:Name i i:Stories b:Active i i b i L(i):LoadPatterns L(d):ScaleFactors   # Auto Construction Sequence (H19 of batch H 2026-12-05: AutoSeq, 1 story, Dead x1)
+AutoConstructionCaseFlags@2: b:Active s:Name i:NLGeom i:Stories b:Excluded i:ExcludedGroup i:UseInDesignCombos b i:NLoads L(i):LoadPatterns L(d):ScaleFactors   # Auto Construction Sequence (H19 of batch H 2026-12-05: AutoSeq, 1 story, Dead x1)
 LinStaticFromRespSpec@1: i i b b b b
 StoryStiffness@1: i i
 Combo@10: s:Name s:Guid s:Notes s i:Type i:NLoads L(o) b*9 i*9 d d d i b b b b i b b b i b b b b b b i i b b b b i i i i i i b b
@@ -225,7 +225,8 @@ Combo@8: s:Name s:Guid s:Notes b i:Type i:NLoads L(o) b*8 i*9 i i i i b b i i b 
 ComboLoad@2: i:Kind i:Case i i i i i i d:ScaleFactor
 AutoSeismicLoad@10: s:Guid i:Code b b i:LoadPattern i b i b:DirX b:DirY b:DirXPlusEcc b:DirYPlusEcc b:DirXMinusEcc b:DirYMinusEcc b i d*3 i*4 d*2 i b d*2 i*2 d*3 i*2 d*5 i d i d*6 i*3 d*7 i*3 d*6 i d*4 i d*2 i d*3 i d*4 i d*2 s d*3 i d*2 s d*12 i s:ZipCode i*3 d:SiteLatitude d:SiteLongitude d:Ss d:S1 d:TL d:Fa d:Fv d:R d:Omega d:Cd d:I i*2 d*3 i d*2 i d*10 i d*2 i*2 d*14 i*3 d*9 i d*4 i d*5 b d b i d*2 s d*3 i*3 d*2 i*3 d*7 i*2 d*5 d:Ecc d:ShearCoeff d:HeightExponent o d*5 i*5 d*10 i i d*21
 AutoSeismicLoad@8: s:Guid i:Code b b i:LoadPattern i b i b:DirX b:DirY b:DirXPlusEcc b:DirYPlusEcc b:DirXMinusEcc b:DirYMinusEcc b i d*3 i*4 d*2 i b d*2 i*2 d*3 i*2 d*5 i d i d*6 i*3 d*7 i*3 d*6 i d*4 i d*2 i d*3 i d*4 i d*2 s d*3 i d*2 s d*12 i s:ZipCode i*3 d:SiteLatitude d:SiteLongitude d:Ss d:S1 d:TL d:Fa d:Fv d:R d:Omega d:Cd d:I i d*10 i d*2 i*2 d*14 i*3 d*9 i d*4 i d*5 i d*2 s d*3 i*3 d*2 i*3 d*7 i*2 d*5 d:Ecc d:ShearCoeff d:HeightExponent o d*5 i*5 d*10 i i d*21
-UserLateralLoadSet@1: i b b
+UserLateralLoadSet@1: i:NSets L(o):Sets b   # User Loads (L05, run copy saved by 23.2, 2026-12-05): the last byte is Load at CM (seismic) / Reversible (wind); with no set the list is its empty flag
+UserLateralLoadSet<UserLateralLoadSet@1: i:NRows L(i):Set L(i):Story L(i):Diaphragm L(d):FX L(d):FY L(d):MZ L(d):X L(d):Y d:Ecc b   # one load set's rows (L05): story places from 1 top first, diaphragm places from 1
 AutoWindLoad@11: s:Guid i:Code b b i:LoadPattern i b b b b i i i i b:IncludeParapet d:ParapetHeight b d d i d*6 b o o d d d i d d d i d i b d:WindSpeed i:ExposureType d:Kzt d d d:GustFactor d:Kd d i d*9 i d*4 i b*2 d i d b i*2 d*2 b i d b d*2 i*2 d*7 i d*5 i d*8 b d i d*3 i*3
 AutoWindLoad@9: s:Guid i:Code b b i:LoadPattern i b b b b i i i i b:IncludeParapet d:ParapetHeight b d d i d d b o o d d d i d d d i d i b d:WindSpeed i:ExposureType d:Kzt d d d:GustFactor d:Kd d i d*9 i d*4 i b*2 d i d b i*2 d*2 b i d b d*2 i*2 d*7 i d*5 i d*8 b i d*3 i*3
 WindExposure@1: i:NSets L(o)
@@ -410,6 +411,9 @@ Shell@28: s:Guid s:Name i:AreaBay i:Story i i:NumPoints L(i) L(o) b b b i:Kind i
 Shell@26: s:Guid s:Name i:AreaBay i:Story i i:NumPoints L(i) L(o) b b b i:Kind i:BayList i d d b i:Opening d:Angle i M(d) L(d) d*5 i:Section i i d i i i:Diaphragm i i:Pier i i i i i b*4 d i i i:WallMesh i i b*5 L(i) b*4 L(i) L(b) L(b) i i i o:Modifiers b o:RebarRatio b o:Hinge o:WallHinge b b L(o) b b L(o) b*13 i i:NumMeshPoints L(o) i:NumMeshElements L(o) o:WallReinforcement o:Legs o:LegMaterials V2001(i) L(d):LegMaterialValues i:InsertionTop i L(o) b L(o) d*6 b b b L(o) b*57
 
 FrameModifier@2: b b*8 d L(d)
+NamedFModifier@1: b s:Name L(d):Values   # Define > Named Property Sets > Frame Modifiers: area As2 As3 J I22 I33 mass weight (pc-captures/edb-named-sets N02, ETABS 23.2)
+NamedShModifier@1: b s:Name L(d):Values   # Shell Modifiers: f11 f22 f12 m11 m22 m12 v13 v23 mass weight (N03)
+NamedFRelease@1: b s:Name L(i):Ends L(i) x76   # Frame Releases: per P V2 V3 T M2 M3, 1 end I, 2 end J (N01: M3 at J); the rest as N01 held it
 ShellModifier@1: s:Guid b i L(d):Values   # an area object's stiffness modifiers f11 f22 f12 m11 m22 m12 v13 v23 mass weight (edits2/27, ETABS 23.2)
 S_PTStressCheckData<S_PTStressCheck@2: b*29   # inside a strip station's check (P0155); a strip of its own below
 S_PTStressCheckData<S_StripSpanResult@2: b*29   # a span result's checks (A36 saved by 23.2)

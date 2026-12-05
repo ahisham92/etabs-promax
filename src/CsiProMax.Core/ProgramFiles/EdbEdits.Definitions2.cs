@@ -80,7 +80,10 @@ public sealed partial class EdbEdits
     /// isolator all linear; H02, H03 differ from it only by the nonlinear flags the Engine does not give).</remarks>
     public void AddLinearLink(string name, string like, IReadOnlyList<(int Dof, double Stiffness, double Damping)> dofs, int type = 1)
     {
-        if (type is not (1 or 3 or 4 or 6)) throw Refused($"link type {type}; the proven ones are linear, gap, hook and rubber isolator");
+        if (type is not (1 or 3 or 4 or 6 or 7)) throw Refused($"link type {type}; the proven ones are linear, gap, hook, rubber and friction isolator");
+        // A friction isolator made with U1 and U2 linear only: ETABS 23.2 still marks U2 nonlinear, with every friction
+        // value 0 and field 15's seventh value 0 (H05b of batch H); other directions were not saved.
+        if (type == 7 && !dofs.Select(d => d.Dof).OrderBy(x => x).SequenceEqual([0, 1])) throw Refused("a friction isolator other than U1 and U2; ETABS's save showed those two");
         if (dofs.Count == 0 || dofs.Any(d => d.Dof is < 0 or > 5 || d.Stiffness < 0 || d.Damping < 0) || dofs.Select(d => d.Dof).Distinct().Count() != dofs.Count)
             throw Refused("a linear link without its directions, or with a negative value");
         var list = PropertyList("Links", "the link property list");
@@ -99,6 +102,7 @@ public sealed partial class EdbEdits
             else { SetDouble(f[9].Items![dof], k); SetDouble(f[10].Items![dof], c); }
         }
         f[3].Number = type;
+        if (type == 7) { f[18].Items![1].Number = 1; SetDouble(f[15].Items![6], 0); }
         f[LinkColour].Number = BatchHLinkColour;
         list.Add(copy);
         Changed();
@@ -185,5 +189,37 @@ public sealed partial class EdbEdits
         var p = Model.Section(DesignSection).All("SteelPreferences").ToList();
         if (p.Count != 1 || p[0].Format != 15) throw NoTemplate("one steel design preference of format 15");
         return p[0];
+    }
+
+    /// <summary>A deck property's values as the .e2k gives them (DECKSLABDEPTH and the rest), in the file's units.</summary>
+    public sealed record DeckValues(string ConcreteMaterial, string DeckMaterial, double SlabDepth, double RibDepth, double RibWidthTop, double RibWidthBottom,
+        double RibSpacing, double ShearThickness, double UnitWeight, double StudDiameter, double StudHeight, double StudFu);
+
+    /// <summary>Adds a filled or unfilled deck as a copy of a deck of the same type with the Engine's values, as ETABS 23.2
+    /// saved H20 of batch H (CPM-DECK, Deck1's row with its depths and rib widths changed: only those fields and the
+    /// GUID differ, the colour is Deck1's). The deck sheet must be a steel material; the slab a concrete.</summary>
+    public void AddDeckProperty(string name, string like, DeckValues v)
+    {
+        var shells = Model.Section(PropertiesSection).Field("Shells")?.Items ?? throw NoTemplate("the slab and wall property list");
+        if (shells.Any(s => s.Field("Name")?.Text == name)) throw Refused($"a second slab, deck or wall property named {name}");
+        var sibling = shells.FirstOrDefault(s => s.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no deck property {like}.");
+        if (!Is(sibling, "ShellProperty", 10) || sibling.Items![4].Number != 2 || sibling.Field("Deck") is not { Items: { Count: > 18 } }) throw Refused($"a deck like {like}, which is not a deck of the proven format");
+        if (sibling.Field("Deck")!.Items![4].Number == 3) throw Refused($"a solid slab deck like {like}; filled and unfilled decks are proven");
+        var (concrete, concreteType) = MaterialOf(v.ConcreteMaterial);
+        var (sheet, sheetType) = MaterialOf(v.DeckMaterial);
+        if (concreteType != ConcreteType) throw Refused($"deck {name} with slab material {v.ConcreteMaterial}, which is not a concrete");
+        if (sheetType != 1) throw Refused($"deck {name} with deck material {v.DeckMaterial}, which is not a steel");
+        if (new[] { v.SlabDepth, v.RibDepth, v.RibWidthTop, v.RibWidthBottom, v.RibSpacing, v.ShearThickness }.Any(x => !(x > 0))) throw Refused($"deck {name} with a size of 0 or less");
+        var copy = Fresh(sibling);
+        SetText(copy.Field("Name")!, name);
+        copy.Items![ShellPropertyMaterial].Number = concrete;
+        var d = copy.Field("Deck")!.Items!;
+        d[5].Number = sheet;
+        foreach (var (k, x) in new[] { (6, v.SlabDepth), (7, v.ShearThickness), (8, v.RibDepth), (9, v.RibWidthTop), (10, v.RibWidthBottom), (11, v.RibSpacing), (18, v.UnitWeight) }) SetDouble(d[k], x);
+        SetDouble(copy.Field("Deck")!.Field("StudDiameter")!, v.StudDiameter);
+        SetDouble(copy.Field("Deck")!.Field("StudHeight")!, v.StudHeight);
+        SetDouble(copy.Field("Deck")!.Field("StudFu")!, v.StudFu);
+        shells.Add(copy);
+        Changed();
     }
 }

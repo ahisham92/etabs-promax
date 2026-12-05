@@ -115,6 +115,13 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
     /// leaves half an edit behind. The view redraws; the file's saved state is as it was.</summary>
     public void Rollback(StructuralModel model, bool unsaved)
     {
+        // The file the Engine itself saved into since the snapshot stays the one it knows: its write time is the
+        // current one, not the snapshot's, and the model put back now differs from that file (every-command test
+        // 2026-12-05: the save after a taken-back step said "changed by someone else").
+        var known = Model.OpenedFrom;
+        if (known is { Path.Length: > 0 } && model.OpenedFrom is { } was && string.Equals(was.Path, known.Path, StringComparison.OrdinalIgnoreCase)
+            && was.WrittenUtc != known.WrittenUtc)
+        { model.OpenedFrom = known; unsaved = true; }
         Model = Shown(model); Unsaved = unsaved; Revision++;
         CsiProMax.Lateral.LateralLoads.Refresh(Model);
     }

@@ -13,6 +13,19 @@ static class EdbSaveTests
 
     public static IEnumerable<(string, Action)> All()
     {
+        // Every-command test 2026-12-05: a step taken back after the Engine saved into the file then refused the next
+        // save as "changed by someone else"; the file the Engine wrote itself stays the one it knows.
+        yield return ("edb save: taking a step back keeps the write time of the Engine's own last save", () =>
+        {
+            var engine = new CsiProMax.Assistant.Etabs.OfflineEtabs();
+            var m = new StructuralModel { OpenedFrom = new OpenedFromFile { Path = "/x/run.EDB", WrittenUtc = new DateTime(2026, 12, 5, 10, 0, 0, DateTimeKind.Utc) } };
+            engine.Replace(m, "");
+            var before = ModelFile.ToJson(engine.Model);
+            engine.Model.OpenedFrom = new OpenedFromFile { Path = "/x/run.EDB", WrittenUtc = new DateTime(2026, 12, 5, 10, 5, 0, DateTimeKind.Utc) };
+            engine.Rollback(ModelFile.FromJson(before), false);
+            if (engine.Model.OpenedFrom?.WrittenUtc != new DateTime(2026, 12, 5, 10, 5, 0, DateTimeKind.Utc)) throw new Exception("write time went back: " + engine.Model.OpenedFrom?.WrittenUtc);
+            if (!engine.Unsaved) throw new Exception("the model put back differs from the file but is not marked unsaved");
+        });
         // SAFE's .FDB the same way (Ahmed 2026-12-05): opened by CSI ProMax itself, saved into itself only once SAFE's own
         // saves prove the writer (EdbEdits.SafeProven); until then refused by name, and the text file is saved instead.
         yield return ("fdb save: SAFE's file is opened only by CSI ProMax itself and written only once SAFE's saves prove the writer", () =>

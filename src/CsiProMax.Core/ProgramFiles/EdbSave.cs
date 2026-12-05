@@ -14,7 +14,7 @@ namespace CsiProMax.ProgramFiles;
 /// the writer does not know, or a read-back that differs, is named and nothing is written, so the caller falls back to
 /// the text file (.e2k) route.
 /// </summary>
-public static class EdbSave
+public static partial class EdbSave
 {
     /// <summary><paramref name="Saved"/> is the written file's model, read back: what the Engine holds from then on
     /// (ETABS's own consequences of an edit, such as the load case a new pattern gets, are in it).</summary>
@@ -73,6 +73,8 @@ public static class EdbSave
         var edits = new List<string>();
         // What the text file has no place for (rows of ETABS's own definition tables, SAP2000/SAFE extras) is not in the
         // read-back comparison, so a change to it is refused here rather than left out unsaid.
+        // A function of a code or a generated time history goes to the file as ETABS's own (batch I): its lines first.
+        CodeFunctions(target);
         refused.AddRange(TableRowRefusals(before, target));
         if (System.Text.Json.JsonSerializer.Serialize(before.Extras) != System.Text.Json.JsonSerializer.Serialize(target.Extras)) refused.Add("a change to program extras is not written into the .EDB by the Engine yet");
         foreach (var (what, a, b) in new (string, string, string)[] { ("definition", TablesOf(before), TablesOf(target)) })
@@ -215,6 +217,8 @@ public static class EdbSave
         foreach (var line in expected.Split('\n'))
         {
             var want = E2kText.Tokenize(line);
+            // A user load row names its story and diaphragm by place in the line: the whole line must be there.
+            if (want.Count > 2 && E2kText.Unquote(want[2]) == "USERLOAD") { if (!file.Any(f => E2kText.Tokenize(f).SequenceEqual(want))) return false; continue; }
             var head = want[0] == "WINDEXPOSURE" ? 4 : 3;
             bool Has(string have)
             {
@@ -306,11 +310,21 @@ public static class EdbSave
         // a line of its own, the file's reading on the section's line): each object's assignment is compared as its
         // keyword-value pairs, sorted, so only a real difference counts.
         var assigns = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-        foreach (var raw in E2kWriter.Write(m).Split('\n'))
+        foreach (var raw in JoinTimeValues(E2kWriter.Write(m).Split('\n').Select(l => Regex.Replace(l.Trim(), @"\s+", " "))))
         {
-            var line = Regex.Replace(raw.Trim(), @"\s+", " ");
+            var line = raw;
             if (line.Length == 0 || line.StartsWith('$') || line.StartsWith("PROGRAM ", StringComparison.Ordinal)) continue;
             line = Normal(line);
+            // An area spring as the Engine's form writes it and as the file reads (no user-defined option, no zero terms):
+            // the same spring (every-button run 2026-12-05).
+            if (line.StartsWith("AREASPRING ", StringComparison.Ordinal))
+                line = Regex.Replace(Regex.Replace(line, " STIFFNESSOPTION \"USERDEFINED\"", ""), " U[123] 0(?= |$)", "");
+            // A point spring the same way (N05 of 2026-12-05): the form's user stiffnesses are the file's quick linear spring.
+            if (line.StartsWith("POINTSPRING ", StringComparison.Ordinal))
+            {
+                if (line.EndsWith(" NONLINEAROPTION \"NONE\"", StringComparison.Ordinal)) continue;
+                line = Regex.Replace(Regex.Replace(line, " STIFFNESSOPTION \"USERDEFINED\"", " NONLINEARSPECOPTION \"QUICK\""), " [UR][XYZ] 0(?= |$)", "");
+            }
             if (line.StartsWith("LINEASSIGN ", StringComparison.Ordinal) || line.StartsWith("AREAASSIGN ", StringComparison.Ordinal) || line.StartsWith("POINTASSIGN ", StringComparison.Ordinal))
             {
                 var t = E2kText.Tokenize(line);
@@ -336,6 +350,15 @@ public static class EdbSave
 
     /// <summary>A line as the comparison holds it: one space between words, a number by its value, not its spelling
     /// (0.0000099 and 9.9E-06).</summary>
+    /// <summary>Whether an automatic load line differs from the file's only in a TOPSTORY or BOTTOMSTORY that named a
+    /// story the model no longer has.</summary>
+    static bool OnlyStoryGone(string file, string engine, HashSet<string> storyNow)
+    {
+        const string words = "(TOPSTORY|BOTTOMSTORY) (\"[^\"]*\"|\\S+)";
+        if (Regex.Replace(file, words, "$1 _") != Regex.Replace(engine, words, "$1 _")) return false;
+        return Regex.Matches(file, words).Zip(Regex.Matches(engine, words)).All(x => x.First.Value == x.Second.Value || !storyNow.Contains(E2kText.Unquote(x.First.Groups[2].Value)));
+    }
+
     static string Normal(string line) =>
         string.Join(" ", E2kText.Tokenize(Regex.Replace(line.Trim(), @"\s+", " ")).Select(t => !t.StartsWith('"') && double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? E2kText.Number(v) : t));
 
@@ -395,12 +418,20 @@ public static class EdbSave
             var parts = normal.Split('\n');
             var (name, tokens) = (p.Name, E2kText.Tokenize(parts[0]));
             double? angle = parts.Length > 1 && E2kText.TryNumber(E2kText.Value(E2kText.Tokenize(parts[1]), "ANGLE"), out var an) ? an : null;
+            if (E2kText.Unquote(tokens[2]) == "User Loads")
+            {
+                var all = parts.Select(x => (IReadOnlyList<string>)E2kText.Tokenize(x)).ToList();
+                Do($"{name}: user loads, as ETABS's own User Loads, one row per story and diaphragm", e => e.SetUserLoads(name, all));
+                continue;
+            }
             Do($"{name}: {p.Auto!.Code} {p.Auto.Kind.ToLowerInvariant()}, as ETABS's own automatic load {E2kText.Unquote(tokens[2])}", e => e.SetAutoLateral(name, tokens, angle));
         }
         foreach (var (pattern, lines) in fileAuto)
         {
             if (now.LoadPatterns.Find(x => x.Name == pattern) is not { Auto: null }) continue;
             if (nowAuto.TryGetValue(pattern, out var keptAuto) && keptAuto.SequenceEqual(lines)) continue;
+            // Only the top or bottom story moved off a story that is deleted (S04): the story delete moves it as ETABS did.
+            if (keptAuto is not null && keptAuto.Count == lines.Count && keptAuto.Zip(lines).All(x => x.First == x.Second || OnlyStoryGone(x.Second, x.First, now.Stories.Select(st => st.Name).ToHashSet(StringComparer.Ordinal)))) continue;
             if (nowAuto.ContainsKey(pattern)) { No($"a change to the automatic load lines of {pattern}"); continue; }
             autos[pattern] = "";
             Do($"{pattern}: its code load taken off", e => e.RemoveAutoLateral(pattern));
@@ -513,6 +544,16 @@ public static class EdbSave
                     if (otherMat) e.SetSectionMaterial(sp.Name, spMat, frame: false);
                     e.SetShellPropertyModifiers(sp.Name, shellMods);
                 });
+                continue;
+            }
+            // A deck: from a deck of the same type in the file, given every value the Engine holds (H20 of batch H).
+            if (kind == "Deck" && sp.Get("DECKTYPE") is "Filled" or "Unfilled"
+                && was.ShellSections.LastOrDefault(w => w.Get("PROPTYPE") == "Deck" && w.Get("DECKTYPE") == sp.Get("DECKTYPE")) is { } deckLike
+                && sp.Get("CONCMATERIAL") is { } conc && sp.Get("DECKMATERIAL") is { } sheet
+                && new[] { "DECKSLABDEPTH", "DECKRIBDEPTH", "DECKRIBWIDTHTOP", "DECKRIBWIDTHBOTTOM", "DECKRIBSPACING", "DECKSHEARTHICKNESS", "DECKUNITWEIGHT", "SHEARSTUDDIAM", "SHEARSTUDHEIGHT", "SHEARSTUDFU" }.Select(sp.Number).ToList() is var n && n.All(x => x is not null))
+            {
+                var values = new EdbEdits.DeckValues(conc, sheet, n[0]!.Value, n[1]!.Value, n[2]!.Value, n[3]!.Value, n[4]!.Value, n[5]!.Value, n[6]!.Value, n[7]!.Value, n[8]!.Value, n[9]!.Value);
+                Do($"add deck property {sp.Name}", e => { e.AddDeckProperty(sp.Name, deckLike.Name, values); e.SetShellPropertyModifiers(sp.Name, shellMods); });
                 continue;
             }
             if (like is null || sp.Thickness is not { } t || kind is not ("Slab" or "Wall")) { No($"shell property {sp.Name} ({kind})"); continue; }
@@ -1025,12 +1066,84 @@ public static class EdbSave
                 var dofs = def?.Dofs.Select(kv => (Dof: Array.IndexOf(LinkDofNames, kv.Key), kv.Value.Stiff, kv.Value.Damp)).ToList();
                 // A gap, hook or rubber isolator the Engine holds with linear values only (no nonlinear words) is
                 // ETABS's record of that type with its nonlinear flags off (H02, H03, H06).
-                var type = def?.Type switch { "LINEAR" => 1, "GAP" => 3, "HOOK" => 4, "RUBBER ISOLATOR" => 6, _ => 0 };
+                var type = def?.Type switch { "LINEAR" => 1, "GAP" => 3, "HOOK" => 4, "RUBBER ISOLATOR" => 6, "FRICTION ISOLATOR" => 7, _ => 0 };
                 if (def is null || type == 0 || linearLike is null || dofs!.Any(d => d.Dof < 0) || lines.Any(l => !LinkWords.IsMatch(l)))
                 { No($"link property {link} ({def?.Type ?? "?"})"); continue; }
                 Do($"add {def.Type.ToLowerInvariant()} link {link}", e => e.AddLinearLink(link, linearLike!, dofs!, type));
             }
             foreach (var key in wasLinks.Keys.Where(k => !nowLinks.ContainsKey(k))) No($"deleting link property {key.Trim('"')}");
+        }
+
+        // Walking vibrations, table sets and the auto construction case, by name, as ETABS 23.2 saved H17-H19 (batch H).
+        {
+            List<List<string>> Ordered(StructuralModel m, params string[] keys) =>
+                E2kWriter.Write(m).Split('\n').Select(l => E2kText.Tokenize(l.Trim())).Where(t => t.Count > 1 && keys.Contains(t[0])).ToList();
+            static Dictionary<string, string> Pairs(List<string> t, int from)
+            {
+                var d = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                for (var i = from; i + 1 < t.Count; i += 2) d[t[i]] = t[i + 1].Trim('"');
+                if ((t.Count - from) % 2 == 1) d["?"] = t[^1];
+                return d;
+            }
+            static string Joined(List<string> t) => string.Join(" ", t);
+            Dictionary<string, List<List<string>>> ByName(List<List<string>> lines) => lines.GroupBy(t => t[1].Trim('"')).ToDictionary(g => g.Key, g => g.ToList());
+
+            var (wasWalk, nowWalk) = (ByName(Ordered(was, "WALKINGVIBRATION", "WALKINGVIBRATIONPOINT")), ByName(Ordered(now, "WALKINGVIBRATION", "WALKINGVIBRATIONPOINT")));
+            foreach (var (name, lines) in nowWalk)
+            {
+                if (wasWalk.TryGetValue(name, out var old)) { if (!old.Select(Joined).SequenceEqual(lines.Select(Joined))) No($"changing walking vibration {name}"); continue; }
+                var main = lines.Where(t => t[0] == "WALKINGVIBRATION").ToList();
+                var points = lines.Where(t => t[0] == "WALKINGVIBRATIONPOINT" && t.Count == 4).Select(t => (X: E2kText.TryNumber(t[2], out var x) ? x : double.NaN, Y: E2kText.TryNumber(t[3], out var y) ? y : double.NaN)).ToList();
+                var w = main.Count == 1 ? Pairs(main[0], 2) : null;
+                double Num(string k) => w is not null && w.TryGetValue(k, out var v) && E2kText.TryNumber(v, out var x) ? x : double.NaN;
+                string[] known = ["STORY", "USERMODALCASE", "RITZMODESPERSTEP", "MODALDAMPING", "PERSONWEIGHT", "PEAKLOADFACTOR", "WALKINGFREQUENCY", "FORWARDSPEED", "DURATIONOFIMPACT", "PEAKACCELTHRESHHOLDOPTION", "PEAKACCELTHRESHHOLD"];
+                if (w is null || w.Keys.Any(k => !known.Contains(k)) || !w.ContainsKey("STORY") || w.ContainsKey("RITZMODESPERSTEP") && Num("RITZMODESPERSTEP") != 2
+                    || points.Count != lines.Count - 1 || points.Any(p => double.IsNaN(p.X + p.Y)) || new[] { "MODALDAMPING", "PERSONWEIGHT", "PEAKLOADFACTOR", "WALKINGFREQUENCY", "FORWARDSPEED", "DURATIONOFIMPACT" }.Any(k => double.IsNaN(Num(k))))
+                { No($"walking vibration {name}"); continue; }
+                var option = w.GetValueOrDefault("PEAKACCELTHRESHHOLDOPTION") ?? "Office";
+                var (story, modal, threshold) = (w["STORY"], w.GetValueOrDefault("USERMODALCASE"), option == "User" ? Num("PEAKACCELTHRESHHOLD") : 0);
+                var (damping, weight, factor, frequency, speed, duration) = (Num("MODALDAMPING"), Num("PERSONWEIGHT"), Num("PEAKLOADFACTOR"), Num("WALKINGFREQUENCY"), Num("FORWARDSPEED"), Num("DURATIONOFIMPACT"));
+                Do($"add walking vibration {name}", e => e.AddWalkingVibration(name, story, modal, damping, weight, factor, frequency, speed, duration, option, threshold, points));
+            }
+            foreach (var name in wasWalk.Keys.Where(k => !nowWalk.ContainsKey(k))) No($"deleting walking vibration {name}");
+
+            var (wasSets, nowSets) = (ByName(Ordered(was, "DBTABLESET", "DBTABLESETTABLEKEY", "DBTABLESETLOADPATTERN", "DBTABLESETLOADCASE", "DBTABLESETCOMBO")),
+                ByName(Ordered(now, "DBTABLESET", "DBTABLESETTABLEKEY", "DBTABLESETLOADPATTERN", "DBTABLESETLOADCASE", "DBTABLESETCOMBO")));
+            foreach (var (name, lines) in nowSets)
+            {
+                if (wasSets.TryGetValue(name, out var old)) { if (!old.Select(Joined).OrderBy(x => x).SequenceEqual(lines.Select(Joined).OrderBy(x => x))) No($"changing table set {name}"); continue; }
+                var main = lines.Where(t => t[0] == "DBTABLESET").ToList();
+                var o = main.Count == 1 ? Pairs(main[0], 2) : null;
+                List<string> Of(string k) => lines.Where(t => t[0] == k && t.Count == 3).Select(t => t[2].Trim('"')).ToList();
+                bool Yes(string k) => o?.GetValueOrDefault(k) is "Yes";
+                int Int(string k, int or) => o is not null && o.TryGetValue(k, out var v) && int.TryParse(v, out var n) ? n : or;
+                double Dbl(string k) => o is not null && o.TryGetValue(k, out var v) && E2kText.TryNumber(v, out var x) ? x : 0;
+                if (o is null || o.ContainsKey("?") || new[] { "MODALHIST", "DIRECTHIST", "LOADCOMBO" }.Any(k => o.GetValueOrDefault(k, "Envelopes") != "Envelopes")
+                    || lines.Any(t => t[0] != "DBTABLESET" && t.Count != 3))
+                { No($"table set {name}"); continue; }
+                var options = new EdbEdits.TableSetOptions(Yes("ISUSERBASEREAC"), Dbl("USERBASEREACX"), Dbl("USERBASEREACY"), Dbl("USERBASEREACZ"), Yes("ISALLMODES"), Int("STARTMODE", 1), Int("ENDMODE", 12),
+                    Yes("ISALLBUCKLINGMODES"), Int("STARTBUCKLINGMODE", 1), Int("ENDBUCKLINGMODE", 6), o.GetValueOrDefault("MULTISTEP", "Envelopes"), o.GetValueOrDefault("NLSTATIC", "Envelopes"), Yes("UNFORMATTED"), Yes("EXPOSEALL"));
+                var (setTables, setCases, setCombos, setPatterns) = (Of("DBTABLESETTABLEKEY"), Of("DBTABLESETLOADCASE"), Of("DBTABLESETCOMBO"), Of("DBTABLESETLOADPATTERN"));
+                Do($"add table set {name}", e => e.AddTableSet(name, setTables, setCases, setCombos, setPatterns, options));
+            }
+            foreach (var name in wasSets.Keys.Where(k => !nowSets.ContainsKey(k))) No($"deleting table set {name}");
+
+            var (wasSeq, nowSeq) = (Ordered(was, "AUTOCONSTRUCTIONCASE"), Ordered(now, "AUTOCONSTRUCTIONCASE"));
+            if (!wasSeq.Select(Joined).SequenceEqual(nowSeq.Select(Joined)))
+            {
+                var head = nowSeq.Where(t => t[1] == "NAME").ToList();
+                var a = head.Count == 1 ? Pairs(head[0], 1) : null;
+                var loads = nowSeq.Where(t => t[1] == "LOADPAT" && t.Count == 4).Select(t => (Pattern: t[2].Trim('"'), Factor: E2kText.TryNumber(t[3], out var x) ? x : double.NaN)).ToList();
+                if (a is null || a.Keys.Any(k => k is not ("NAME" or "NLGEOMTYPE" or "NUMBERSTORIES" or "EXCLUDEDGROUP" or "USEINDESIGNCOMBOS")) || a.GetValueOrDefault("NLGEOMTYPE", "None") is not ("None" or "PDelta")
+                    || a.GetValueOrDefault("EXCLUDEDGROUP", "None") is not ("None" or "All") || !int.TryParse(a.GetValueOrDefault("NUMBERSTORIES"), out var count)
+                    || loads.Count != nowSeq.Count - 1 || loads.Any(l => double.IsNaN(l.Factor)))
+                    No(nowSeq.Count == 0 ? "removing the auto construction case" : "the auto construction case");
+                else
+                {
+                    var (autoName, pDelta, all, design) = (a["NAME"], a.GetValueOrDefault("NLGEOMTYPE") == "PDelta", a.GetValueOrDefault("EXCLUDEDGROUP") == "All", a.GetValueOrDefault("USEINDESIGNCOMBOS") == "Yes");
+                    Do($"auto construction case {autoName}", e => e.SetAutoConstruction(autoName, pDelta, count, all, design, loads));
+                }
+            }
         }
 
         // The steel design code and its demand/capacity limit, the STEELPREFERENCE words the file is read with (H15a, H15b).
@@ -1049,9 +1162,112 @@ public static class EdbSave
                 else No($"the steel design preference {key} {to ?? "(removed)"}");
             }
         }
+        // Definitions the text file keeps as lines of their own (every-button test 2026-12-05): new pier and spandrel
+        // labels, diaphragms, area and point springs, groups of joints and frames, design strips and frame hinges, each
+        // written as ETABS saved the same kind (series 2 and 3, edits4, strips) and read back.
+        var lineDiffs = Differences(was, now);
+        var lineKeys = Lines(was);
+        var engineOnly = lineDiffs.Where(d => d.StartsWith("only in the Engine: ", StringComparison.Ordinal)).Select(d => (Text: d, Words: E2kText.Tokenize(d["only in the Engine: ".Length..]))).ToList();
+        var takenLines = new HashSet<string>(StringComparer.Ordinal);
+        bool FileHas(string word, string name) => lineKeys.Keys.Any(l => l == word + " " + name || l.StartsWith(word + " " + name + " ", StringComparison.Ordinal));
+        static string Uq(string t) => E2kText.Unquote(t);
+        foreach (var (text, w) in engineOnly)
+        {
+            if (w.Count < 2) continue;
+            var name = Uq(w[1]);
+            switch (w[0])
+            {
+                case "PIERNAME" when w.Count == 2 && !FileHas("PIERNAME", w[1]):
+                    Do($"add pier label {name}", e => e.AddPierLabel(name)); takenLines.Add(text); break;
+                case "SPANDRELNAME" when w.Count == 2 && !FileHas("SPANDRELNAME", w[1]):
+                    Do($"add spandrel label {name}", e => e.AddSpandrelLabel(name)); takenLines.Add(text); break;
+                case "DIAPHRAGM" when w.Count == 4 && w[2] == "TYPE" && (w[3] is "RIGID" or "SEMIRIGID") && !FileHas("DIAPHRAGM", w[1]):
+                {
+                    var semi = w[3] == "SEMIRIGID";
+                    Do($"add diaphragm {name}{(semi ? " (semi-rigid)" : "")}", e => e.AddDiaphragm(name, semi)); takenLines.Add(text); break;
+                }
+                case "NAMEDFMODIFIER" or "NAMEDSHMODIFIER" when !FileHas(w[0], w[1]):
+                {
+                    var words = w[0] == "NAMEDFMODIFIER" ? new[] { "PROPMODA", "PROPMODA2", "PROPMODA3", "PROPMODT", "PROPMODI22", "PROPMODI33", "PROPMODM", "PROPMODW" }
+                        : ["PROPMODF11", "PROPMODF22", "PROPMODF12", "PROPMODM11", "PROPMODM22", "PROPMODM12", "PROPMODV13", "PROPMODV23", "PROPMODM", "PROPMODW"];
+                    if ((w.Count - 2) % 2 != 0 || Enumerable.Range(0, (w.Count - 2) / 2).Any(k => !words.Contains(w[2 + 2 * k]))) break;
+                    var values = words.Select(k => Number(w, k) ?? 1).ToList();
+                    if (w[0] == "NAMEDFMODIFIER") Do($"add named frame modifiers {name}", e => e.AddNamedFrameModifier(name, values));
+                    else Do($"add named shell modifiers {name}", e => e.AddNamedShellModifier(name, values));
+                    takenLines.Add(text); break;
+                }
+                case "NAMEDFRELEASE" when w.Count == 4 && w[2] == "RELEASE" && !FileHas("NAMEDFRELEASE", w[1]):
+                {
+                    var release = Uq(w[3]);
+                    Do($"add named frame release {name} ({release})", e => e.AddNamedFrameRelease(name, release));
+                    takenLines.Add(text);
+                    foreach (var bare in engineOnly.Where(x => x.Words.Count == 2 && x.Words[0] == "NAMEDFRELEASE" && x.Words[1] == w[1])) takenLines.Add(bare.Text);
+                    break;
+                }
+                case "AREASPRING" when (w.Count == 10 && Uq(E2kText.Value(w, "STIFFNESSOPTION") ?? "") == "USERDEFINED" || w.Count is 4 or 6 or 8 && E2kText.Value(w, "STIFFNESSOPTION") is null) && !FileHas("AREASPRING", w[1])
+                    && (Number(w, "U1") ?? 0) is var u1 && (Number(w, "U2") ?? 0) is var u2 && (Number(w, "U3") ?? 0) is var u3:
+                    Do($"add area spring {name}", e => e.AddAreaSpring(name, u1, u2, u3)); takenLines.Add(text); break;
+                case "POINTSPRING" when Uq(E2kText.Value(w, "NONLINEARSPECOPTION") ?? "") == "QUICK" && !FileHas("POINTSPRING", w[1]):
+                {
+                    var stiffness = new[] { "UX", "UY", "UZ", "RX", "RY", "RZ" }.Select(k => Number(w, k) ?? 0).ToList();
+                    Do($"add point spring {name}", e => e.AddPointSpring(name, "first", stiffness)); takenLines.Add(text); break;
+                }
+            }
+        }
+        // A new group: its members by the file's own names (joints and frames; areas in a group are not proven yet).
+        foreach (var g in engineOnly.Where(x => x.Words.Count == 2 && x.Words[0] == "GROUP" && !FileHas("GROUP", x.Words[1])).ToList())
+        {
+            var gname = Uq(g.Words[1]);
+            var all = engineOnly.Where(x => x.Words.Count > 2 && x.Words[0] == "GROUP" && x.Words[1] == g.Words[1]).ToList();
+            var gj = new List<string>(); var gf = new List<string>(); var ga = new List<string>(); var ok = true;
+            var (steel, concrete) = (false, false);
+            foreach (var (_, m) in all)
+            {
+                var key = (m.Count > 3 ? Uq(m[3]) : "", m.Count > 4 ? Uq(m[4]) : "");
+                if (m.Count == 3 && m[2] == "STEELDESIGN") steel = true;
+                else if (m.Count == 3 && m[2] == "CONCRETEDESIGN") concrete = true;
+                else if (m.Count == 5 && m[2] == "LINE" && names.Frames.TryGetValue(key, out var fn)) gf.Add(fn);
+                else if (m.Count == 5 && m[2] == "POINT" && names.Joints.TryGetValue(key, out var jn)) gj.Add(jn);
+                else if (m.Count == 5 && m[2] == "AREA" && names.Areas.TryGetValue(key, out var an)) ga.Add(an);
+                else ok = false;
+            }
+            if (!ok) continue;
+            Do($"add group {gname} ({gj.Count} joints, {gf.Count} frames, {ga.Count} areas)", e => e.AddGroup(gname, gj, gf, ga, steel, concrete));
+            takenLines.Add(g.Text);
+            foreach (var m in all) takenLines.Add(m.Text);
+        }
+        // A new design strip of one span, the same width either side at each end, with the design values ETABS gives one.
+        foreach (var head in engineOnly.Where(x => x.Words.Count > 2 && x.Words[0] == "STRIP" && E2kText.Value(x.Words, "NUMSEGS") == "1" && !FileHas("STRIP", x.Words[1])).ToList())
+        {
+            var sname = Uq(head.Words[1]);
+            var tail = engineOnly.Where(x => x.Words.Count > 2 && x.Words[0] == "STRIP" && x.Words[1] == head.Words[1] && x.Words.Contains("WBLEFT")).ToList();
+            var story = E2kText.Value(head.Words, "STORY") is { } st ? Uq(st) : "";
+            if (tail.Count != 1 || Number(head.Words, "WALEFT") is not { } wa || Number(head.Words, "WARIGHT") != wa || Number(tail[0].Words, "WBLEFT") is not { } wb || Number(tail[0].Words, "WBRIGHT") != wb
+                || E2kText.Value(head.Words, "POINT") is not { } pa || E2kText.Value(tail[0].Words, "POINT") is not { } pb
+                || !names.Joints.TryGetValue((Uq(pa), story), out var ja) || !names.Joints.TryGetValue((Uq(pb), story), out var jb)) continue;
+            Do($"add strip {sname} on {story}", e => e.AddStrip(sname, ja, jb, wa, wb));
+            takenLines.Add(head.Text); takenLines.Add(tail[0].Text);
+            foreach (var o in engineOnly.Where(x => x.Words.Count > 1 && x.Words[0] == "SLABSTRIPDESIGNOVERWRITES" && x.Words[1] == head.Words[1])) takenLines.Add(o.Text);
+        }
+        // A frame's auto hinge (ASCE 41-17, concrete): as edits4 410 and 410b proved, several on one frame as N04 did.
+        foreach (var grp in engineOnly.Where(x => x.Words.Count > 3 && x.Words[0] == "HINGEASSIGN").GroupBy(x => (Uq(x.Words[1]), Uq(x.Words[2]))).ToList())
+        {
+            var hingeLines = grp.Where(x => E2kText.Value(x.Words, "AUTOHINGETYPE") is not null).ToList();
+            if (hingeLines.Count == 0 || !names.Frames.TryGetValue(grp.Key, out var fname)
+                || hingeLines.Any(a => Number(a.Words, "RDISTANCE") is null || E2kText.Value(a.Words, "DOF") is null)) continue;
+            foreach (var a in hingeLines)
+            {
+                var rd = Number(a.Words, "RDISTANCE")!.Value;
+                var dofName = Uq(E2kText.Value(a.Words, "DOF")!);
+                Do($"add hinge on frame {grp.Key.Item1} at {grp.Key.Item2}, {dofName} at {N(rd)}", e => e.AddFrameHinge(fname, rd, dofName));
+            }
+            foreach (var x in grp) takenLines.Add(x.Text);
+        }
+
+        FunctionPlan(was, now, Do, No);
 
         // Everything else the two models hold, compared as text: any other difference is named.
-        var covered = new HashSet<string>(StringComparer.Ordinal) { "STEELPREFERENCE", "REBARDEFINITION", "TENDONSECTION", "LINKPROP", "LOADPATTERN", "COMBO", "LINEASSIGN", "AREAASSIGN", "POINTASSIGN", "LINELOAD", "SHELLUNIFORMLOAD", "AREALOAD", "POINTLOAD",
+        var covered = new HashSet<string>(StringComparer.Ordinal) { "FUNCTION", "STEELPREFERENCE", "WALKINGVIBRATION", "WALKINGVIBRATIONPOINT", "DBTABLESET", "DBTABLESETTABLEKEY", "DBTABLESETLOADPATTERN", "DBTABLESETLOADCASE", "DBTABLESETCOMBO", "AUTOCONSTRUCTIONCASE", "REBARDEFINITION", "TENDONSECTION", "LINKPROP", "LOADPATTERN", "COMBO", "LINEASSIGN", "AREAASSIGN", "POINTASSIGN", "LINELOAD", "SHELLUNIFORMLOAD", "AREALOAD", "POINTLOAD",
             "MATERIAL", "FRAMESECTION", "CONCRETESECTION", "SHELLPROP", "STORY", "LOADCASE", "LINE", "AREA", "POINT", "GRID", "PDELTA", "MASSSOURCE", "MASSSOURCELOAD" };
         // An auto seismic or wind load whose top or bottom story is deleted follows it to the nearest story kept (S04):
         // DeleteStory writes that, and the read-back checks it.
@@ -1104,7 +1320,7 @@ public static class EdbSave
         foreach (var d in diffs)
         {
             var word = d.Split(": ", 2)[1].Split(' ')[0];
-            if (covered.Contains(word) || followed.Contains(d)) continue;
+            if (covered.Contains(word) || followed.Contains(d) || takenLines.Contains(d)) continue;
             if (word is "SEISMIC" or "WIND" or "WINDEXPOSURE" && E2kText.Tokenize(d.Split(": ", 2)[1]) is { Count: > 1 } at && autos.ContainsKey(E2kText.Unquote(at[1]))) continue;
             refused.Add(d.Replace("only in the Engine: ", "the Engine's line ").Replace("only in the file: ", "the file's line ") + " is not written into the .EDB yet");
             if (refused.Count > 20) break;
@@ -1251,6 +1467,13 @@ public static class EdbSave
             var shown = added.Where(r => !said1.Any(t => Holds(t, r)))
                 // A row taken away is no loss when the text model no longer says it either (the definition went with it).
                 .Concat(gone.Where(r => said1.Any(t => Holds(t, r)))).ToList();
+            // A code or generated function written as ETABS's own from these rows (CodeFunctions) is in the text model as ETABS words it.
+            if (EdbEdits.FunctionCodes.TryGetValue(table, out var coded))
+            {
+                var functions = FunctionsOf(target);
+                shown = shown.Where(r => !(functions.TryGetValue(r.GetValueOrDefault("Name") ?? "", out var f)
+                    && (f.Words.GetValueOrDefault("SPECTYPE") ?? f.Words.GetValueOrDefault("HISTTYPE")) == coded.Words)).ToList();
+            }
             if (shown.Count == 0) continue;
             var names = shown.Select(r => r.GetValueOrDefault("Name") ?? r.Values.FirstOrDefault() ?? "").Where(n => n.Length > 0).Distinct().Take(4).ToList();
             var whose = names.Count > 0 ? " (" + string.Join(", ", names) + ")" : "";

@@ -844,7 +844,7 @@ static class EdbEditsTests
             back = Open(back.Write());
             var r = back.Section(2).Field("Links")!.Items!.Single(x => x.Items![0].Text == "CPM-LINK").Items!;
             Check(r[3].Number == 6 && r[9].Items![0].Double == 500000 && r[9].Items[1].Double == 1000 && r[10].Items![1].Double == 20 && r[13].Items!.All(x => x.Double == 0), "the rubber isolator's KE and CE, the matrix 0");
-            Refused(() => new EdbEdits(back).AddLinearLink("CPM-L3", "Link1", [(0, 1, 0)], 7), "the proven ones", "a friction isolator, not saved without nonlinear data");
+            Refused(() => new EdbEdits(back).AddLinearLink("CPM-L3", "Link1", [(0, 1, 0)], 7), "other than U1 and U2", "a friction isolator with U1 only refused");
         });
 
         yield return ("EDB save: forms' table rows the text model says in full are no loss; any other is named by its table (every-button test 2026-12-05)", () =>
@@ -862,6 +862,21 @@ static class EdbEditsTests
             var said = EdbSave.TableRowRefusals(before, target);
             Check(said.Count == 2 && said[0].Contains("Detailing Drawing Sheet Setup rows (Drawing Sheet Setup)") && said[0].Contains("no place for")
                 && said[1].Contains("the Shell Uniform Load Sets rows (SET1)"), "named: " + string.Join("; ", said));
+        });
+
+        yield return ("EDB edits (H17, H18 of batch H): a walking vibration and a table set made as ETABS 23.2 saved them", () =>
+        {
+            var m = Open(Model());
+            var edits = new EdbEdits(m);
+            edits.AddWalkingVibration("CPM-WALK", "Story2", "Modal", 0.03, 734, 1.4, 2, 1524, 0.45, "User", 1, [(0, 0), (3000, 0)]);
+            edits.AddTableSet("CPM-DBSET", ["Story Definitions"], [], [], ["Dead"], new EdbEdits.TableSetOptions(true, 0, 0, 0, false, 1, 12, false, 1, 6, "Stepped", "Envelopes", false, false));
+            var back = Open(m.Write());
+            var w = back.Section(6).Items![8].Items!.Single().Items!;
+            Check(w[1].Text == "CPM-WALK" && w[6].Number == 1 && w[15].Number == 4 && w[17].Number == 0 && w[19].Number > 0 && w[21].Double == 0.03 && w[8].Items![1].Double == 3000, "story from the top, user threshold, the modal case, the path");
+            var t = back.Section(10).Field("TableSets")!.Items!.Single().Items!;
+            Check(t[1].Text == "CPM-DBSET" && t[2].Items!.Single().Text == "Story Definitions" && t[5].Items!.Single().Number == 1 && t[6].Number == 1 && t[18].Number == 2 && t[16].Number == 1, "the table, Dead from 1, user base reaction, multistep Stepped");
+            Refused(() => new EdbEdits(back).AddWalkingVibration("CPM-W2", "Story1", null, 0.03, 734, 1.4, 2, 1524, 0.45, "Residential", 1, [(0, 0), (1, 0)]), "User and Office", "a threshold option no save showed");
+            Refused(() => new EdbEdits(back).AddTableSet("CPM-S2", ["Story Definitions"], [], [], [], new EdbEdits.TableSetOptions(false, 0, 0, 0, true, 1, 12, false, 1, 6, "Last Step", "Envelopes", false, false)), "Envelopes and Stepped", "a multistep option no save showed");
         });
 
         yield return ("EDB edits (H15a, H15b): steel code 360-22 to 360-16 puts back 360-16's defaults; the limit is read and set", () =>
@@ -1313,6 +1328,38 @@ static class EdbEditsTests
                 && o2.Field("Notes")!.Text.StartsWith("   added ") && o2.Field("Guid")!.Text != other.Field("Guid")!.Text, "OTHER2: Other, white, no grade, the API's note, a new GUID");
             Check(t.Field("E")!.Items![0].Double == 24821.12840225681 && t.Field("U")!.Items![0].Double == 0.2 && o2.Field("WeightPerVolume")!.Double == 2.356312161497902E-05, "the program's default E, U and weight");
             Refused(() => new EdbEdits(again).AddOtherMaterial("OTHER3", materials[0].Field("Name")!.Text), "not an Other material", "a concrete material to copy");
+        });
+
+        yield return ("EDB edits (I03, I04 of batch I): sine, user periodic and UBC 97 functions and a user spectrum as ETABS 23.2 saved them", () =>
+        {
+            var m = Open(Model());
+            Value User(string name, int type, double damp)
+            {
+                var f = Rec("Function", 13);
+                Txt(f.Field("Guid")!, G()); Txt(f.Field("Name")!, name); f.Field("FuncType")!.Number = type; f.Items![4].Number = 1; f.Field("NPoints")!.Number = 2;
+                Dbl(f.Field("DampRatio")!, damp);
+                f.Items[161].Items = new[] { (0.0, 1.0), (1.0, 1.0) }.Select(p => { var pair = Rec("TimeValuePair", 2); Dbl(pair.Field("Time")!, p.Item1); Dbl(pair.Field("Value")!, p.Item2); return pair; }).ToList();
+                return f;
+            }
+            m.Section(6).Items![9].Items = [User("UnifTH", 2, 0), User("UnifRS", 1, 0.05)];
+            var back = Open(m.Write());
+            var edits = new EdbEdits(back);
+            edits.SetCodedFunction("CPM-SINE", "Functions - Time History - Sine", new Dictionary<string, string> { ["Period"] = "1", ["StepsPerCyc"] = "8", ["NumCycles"] = "2", ["Amplitude"] = "1" });
+            edits.SetCodedFunction("CPM-PER", "Functions - Time History - User Periodic", new Dictionary<string, string> { ["NumCycles"] = "3" }, [(0, 0), (0.5, 1), (1, 0)]);
+            edits.SetCodedFunction("CPM-UBC", "Functions - Response Spectrum - UBC 97", new Dictionary<string, string> { ["Ca"] = "0.4", ["Cv"] = "0.5", ["DampRatio"] = "0.05" });
+            edits.SetUserFunction("CPM-RS", 1, [(0, 0.2), (1, 0.3), (2, 0.1)], 0.04);
+            var again = Open(back.Write());
+            var f = again.Section(6).Items![9].Items!;
+            byte[] RunOf(Value r, int a, int b) => r.Items!.Skip(a).Take(b - a + 1).SelectMany(x => x.Kind == RecordLayouts.Kind.Int32 ? BitConverter.GetBytes((int)x.Number) : x.Kind == RecordLayouts.Kind.Byte ? [(byte)x.Number] : x.Bytes).ToArray();
+            var sine = RunOf(f[2], 113, 159);
+            Check(f[2].Items![4].Number == 2 && BitConverter.ToDouble(sine, 241) == 1 && BitConverter.ToInt32(sine, 249) == 8 && BitConverter.ToInt32(sine, 253) == 2 && BitConverter.ToDouble(sine, 257) == 1 && f[2].Items[161].Items is null,
+                "sine: code 2, period, steps, cycles and amplitude at I03's places, no points");
+            Check(f[3].Items![4].Number == 7 && BitConverter.ToInt32(RunOf(f[3], 113, 159), 361) == 3 && f[3].Field("NPoints")!.Number == 3, "user periodic: code 7, 3 cycles, its points");
+            var ubc = RunOf(f[4], 12, 14);
+            Check(f[4].Items![4].Number == 3 && BitConverter.ToDouble(ubc, 2) == 0.4 && BitConverter.ToDouble(ubc, 10) == 0.5, "UBC 97: code 3, Ca and Cv at I04's places");
+            Check(f[5].Items![4].Number == 1 && f[5].Field("DampRatio")!.Double == 0.04 && f[5].Field("NPoints")!.Number == 3, "the user spectrum, its damping and points");
+            Refused(() => new EdbEdits(again).SetCodedFunction("CPM-SAW", "Functions - Time History - Sawtooth", new Dictionary<string, string>()), "Sawtooth", "a type no save showed");
+            Refused(() => new EdbEdits(again).SetUserFunction("CPM-RS", 1, [(0, 1), (1, 1)]), "a second function named CPM-RS", "a name used already");
         });
 
         yield return ("EDB edits (series 3): a Eurocode 8 response spectrum function copied from a user one", () =>

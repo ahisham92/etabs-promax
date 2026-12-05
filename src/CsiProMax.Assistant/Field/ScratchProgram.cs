@@ -1452,20 +1452,12 @@ public sealed class ScratchProgram : IScratchWindow
     {
         var found = new HashSet<int>();
         if (!OperatingSystem.IsWindows()) return found;
-        try
-        {
-            var info = new ProcessStartInfo("powershell.exe") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true };
-            foreach (var a in new[] { "-NoProfile", "-NonInteractive", "-Command",
-                         "Get-CimInstance Win32_Process | Where-Object { $_.Name -in 'ETABS.exe','SAP2000.exe','SAFE.exe' } | ForEach-Object { \"$($_.ProcessId)|$($_.ParentProcessId)|$($_.CommandLine)\" }" }) // ETABS itself
-                info.ArgumentList.Add(a);
-            using var ps = Process.Start(info);
-            if (ps is null) return found;
-            var output = ps.StandardOutput.ReadToEnd();
-            ps.WaitForExit(15000);
-            foreach (var line in output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-                if (OrphanLine(line, ParentAlive) is { } pid) found.Add(pid);
-        }
-        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException) { }
+        // Within 30 seconds or not at all (HiddenPowerShell): a process list that never answered held a SAFE field test at Step 0.
+        var output = HiddenPowerShell.Output(
+            "Get-CimInstance Win32_Process -OperationTimeoutSec 20 | Where-Object { $_.Name -in 'ETABS.exe','SAP2000.exe','SAFE.exe' } | ForEach-Object { \"$($_.ProcessId)|$($_.ParentProcessId)|$($_.CommandLine)\" }", // ETABS itself
+            TimeSpan.FromSeconds(30));
+        foreach (var line in output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            if (OrphanLine(line, ParentAlive) is { } pid) found.Add(pid);
         return found;
     }
 

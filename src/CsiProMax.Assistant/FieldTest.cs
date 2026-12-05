@@ -342,11 +342,15 @@ public static class FieldTest
         try { o.OnWorkFolder?.Invoke(work); } catch (Exception ex) when (ex is not OutOfMemoryException) { }
         // Test copies an earlier run left open go first: they would count as the program being open below.
         var left = new List<string>();
+        // Each wait before the first step is named in the progress window (a colleague's SAFE test sat at "Now: starting"
+        // for 202 minutes, 2026-12-05, with nothing to say where it waited).
+        o.Progress?.Invoke("looking for test copies an earlier run left open");
         if (o.Full && o.SettingsRoot is null)
             try { left = o.EndLeftCopies(); }
             catch (Exception ex) when (ex is not OutOfMemoryException) { left.Add($"could not be looked for ({ex.Message})"); }
         // Tools > CSI ProMax in each program: put right where it may be, as at every start, then read as it stands.
         IReadOnlyList<ToolsMenu.Entry> menus = [];
+        o.Progress?.Invoke("reading Tools > CSI ProMax in each program's settings");
         try { menus = ToolsMenu.Repair(o.InstallFolder, o.SettingsRoot); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* the lists below still show what is there */ }
         var plugIns = PlugInLists(o.SettingsRoot);

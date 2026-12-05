@@ -98,7 +98,7 @@ public sealed partial class EdbEdits
         var template = atBase
             ? joints.LastOrDefault(j => Is(j, "Joint", 8) && j.Items![JStory].Number == story && j.Items[JRestraint].Class == "JointRestraint" && j.Items[JRestraint].Format == 1)
                 ?? throw NoTemplate("a restrained joint at the base level")
-            : joints.LastOrDefault(j => Is(j, "Joint", 8) && j.Items![JStory].Number == story && j.Items[JRestraint].Class is null && j.Items[JForces].Items is null)
+            : OnStoryOrNear(joints, story, (j, st) => Is(j, "Joint", 8) && j.Items![JStory].Number == st && j.Items[JRestraint].Class is null && j.Items[JForces].Items is null)
                 ?? throw NoTemplate($"a joint with no restraint or load at z = {N(z)}");
         int point;
         if (existing is not null) point = points.IndexOf(existing) + 1;
@@ -112,6 +112,7 @@ public sealed partial class EdbEdits
         var f = joint.Items!;
         SetText(f[JName], name);
         f[JNumber].Number = point;
+        f[JStory].Number = story;
         // A joint with nothing connected holds 0 in fields 29, 30, 32 and 47, whatever the joint copied held (Ahmed's run
         // copy R01, 2026-12-05: the base joint copied held 1, 5.67, 4501 and -1).
         // Fields 13 and 28 are 0 on a new joint too (R20).
@@ -279,7 +280,7 @@ public sealed partial class EdbEdits
         bool Alone(Value j, int story) => Is(j, "Joint", 8) && j.Items![JStory].Number == story && j.Items[JForces].Items is null
             && (story == baseLevel ? j.Items[JRestraint].Class == "JointRestraint" && j.Items[JRestraint].Format == 1 && j.Items[JRestraint].Items![2].Items?.Count == 6 : j.Items[JRestraint].Class is null)
             && j.Items[JConnected].Number == 1 && Connections(j).Types.Items is [{ Number: FrameObject }];
-        var jointTemplates = new[] { bottom, top }.Select(story => joints.LastOrDefault(j => Alone(j, story))
+        var jointTemplates = new[] { bottom, top }.Select(story => (story == baseLevel ? joints.LastOrDefault(j => Alone(j, story)) : OnStoryOrNear(joints, story, Alone))
             ?? throw NoTemplate($"a joint of a column alone on story level {story}")).ToList();
         bool Plain(Value f, bool strict) => Is(f, "Frame", 17) && f.Items![FKind].Number == ColumnKind && f.Items[FModifier].Class is null && (!strict || f.Items[FOffset].Class is null)
             && (!strict || f.Items[FRebarRatio].Class is null) && (!strict || f.Items[FPointLoads].Items is null && f.Items[FLoads].Items is null && f.Items[FLoads2].Items is null)
@@ -333,6 +334,7 @@ public sealed partial class EdbEdits
             var f = joint.Items!;
             SetText(f[JName], FirstFreeNumber(joints, JName));
             f[JNumber].Number = point;
+            f[JStory].Number = story;
             foreach (var (i, v) in new[] { (JX, x), (JY, y), (JZ, z), (JX2, x), (JY2, y), (JZ2, z) }) SetDouble(f[i], v);
             // ETABS keeps the level's own elevation as Z, and 0 in fields 15, 29, 30, 32, 47 and 48 of a new column's
             // joints, whatever the joint copied held (Ahmed's run copy R02, 2026-12-05).
@@ -836,7 +838,7 @@ public sealed partial class EdbEdits
         Unique(shells, SName, name, "area");
         var template = shells.LastOrDefault(s => Is(s, "Shell", 30) && s.Items![SKind].Number == FloorKind && s.Items[SNumPoints].Number == 4 && s.Items[SOpening].Number == 0)
             ?? throw NoTemplate("a four-joint floor");
-        var jointTemplate = joints.LastOrDefault(j => Is(j, "Joint", 8) && j.Items![JStory].Number == story && j.Items[JRestraint].Class is null && j.Items[JForces].Items is null
+        var jointTemplate = OnStoryOrNear(joints, story, (j, st) => Is(j, "Joint", 8) && j.Items![JStory].Number == st && j.Items[JRestraint].Class is null && j.Items[JForces].Items is null
             && j.Items[JConnected].Number == 1 && Connections(j).Types.Items?.Count == 1) ?? throw NoTemplate($"a joint with one object connected at z = {N(z)}");
 
         var planPoints = new List<long>();
@@ -852,6 +854,7 @@ public sealed partial class EdbEdits
             var f = joint.Items!;
             SetText(f[JName], FirstFreeNumber(joints, JName));
             f[JNumber].Number = point;
+            f[JStory].Number = story;
             foreach (var (i, v) in new[] { (JX, x), (JY, y), (JZ, z), (JX2, x), (JY2, y), (JZ2, z) }) SetDouble(f[i], v);
             var (types, numbers) = Connections(joint);
             types.Items![0].Number = AreaObject;
@@ -1348,6 +1351,26 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    /// <summary>Adds a spandrel label (165 of series 3: S1, SpandrelLabel.SetSpandrel with MultiStory false; the run copy
+    /// keeps the same record): a GUID, the name, 1 and 0, after the last in section 8's spandrel list.</summary>
+    public void AddSpandrelLabel(string name)
+    {
+        var design = Model.Section(DesignSection).Items;
+        if (design is not { Count: > SpandrelList } || design[SpandrelList].Kind != Kind.List) throw NoTemplate("the spandrel label list");
+        var list = design[SpandrelList].Items ??= [];
+        if (!list.All(p => Is(p, "WallSpandrel", 3))) throw NoTemplate("spandrel labels of format 3");
+        if (list.Any(p => p.Field("Name")?.Text == name)) throw Refused($"a second spandrel label named {name}");
+        var record = Blank("WallSpandrel", 3);
+        SetText(record.Field("Guid")!, Guid.NewGuid().ToString("D"));
+        SetText(record.Field("Name")!, name);
+        record.Items![2].Number = 1;
+        record.Items[3].Number = 0;
+        list.Add(record);
+        Changed();
+    }
+
+    const int SpandrelList = 10;
+
     /// <summary>A material's modal damping ratio (149b of series 3: 4000Psi to 0.05, the rest kept).</summary>
     public void SetMaterialModalDamping(string material, double ratio)
     {
@@ -1709,7 +1732,9 @@ public sealed partial class EdbEdits
     public void AddPointSpring(string name, string like, IReadOnlyList<double> stiffness)
     {
         if (stiffness.Count != 6) throw Refused($"{stiffness.Count} spring stiffnesses; give six");
-        var list = PropertyList("PointSprings", "the point spring list");
+        var field = Model.Section(PropertiesSection).Field("PointSprings") ?? throw NoTemplate("the point spring list");
+        if (field.Items is null or { Count: 0 }) { AddFirstPointSpring(field, name, stiffness); return; }
+        var list = field.Items;
         if (list.Any(p => p.Field("Name")?.Text == name)) throw Refused($"a second point spring named {name}");
         var sibling = like == "first" ? list.FirstOrDefault() : list.FirstOrDefault(p => p.Field("Name")?.Text == like);
         if (sibling is null || !Is(sibling, "PointSpringProperty", 5) || Stiffness(sibling)?.Items is not { Count: 21 }) throw Refused($"a point spring like {like}, which is not one kept inline");
@@ -1721,6 +1746,35 @@ public sealed partial class EdbEdits
         for (var k = 0; k < 6; k++) SetDouble(terms[diagonal[k]], stiffness[k]);
         copy.Field("Color")!.Number = -1; // what the program kept for PSP1
         list.Add(copy);
+        Changed();
+    }
+
+    /// <summary>The model's first point spring, as ETABS 23.2 saved N05 of the run copy (pc-captures/edb-named-sets,
+    /// 2026-12-05: CPM-PS, user stiffness 1000, 1000, 50000, no rotations, linear): the spring's numbers inline (no links),
+    /// colour 65280, and the values ETABS gave the rest.</summary>
+    void AddFirstPointSpring(Value field, string name, IReadOnlyList<double> stiffness)
+    {
+        static Value D(double x) => new() { Kind = Kind.Double, Bytes = BitConverter.GetBytes(x) };
+        static Value I(long n) => new() { Kind = Kind.Int32, Number = n };
+        static Value B(long n) => new() { Kind = Kind.Byte, Number = n };
+        var terms = Enumerable.Range(0, 21).Select(_ => D(0)).ToList();
+        int[] diagonal = [0, 2, 5, 9, 14, 20];
+        for (var k = 0; k < 6; k++) terms[diagonal[k]] = D(stiffness[k]);
+        var nameValue = new Value { Kind = Kind.Text, Name = "Name" }; SetText(nameValue, name);
+        var guid = new Value { Kind = Kind.Text, Name = "Guid" }; SetText(guid, Guid.NewGuid().ToString("D"));
+        var colour = new Value { Kind = Kind.Int32, Name = "Color", Number = 65280 };
+        var record = new Value
+        {
+            Kind = Kind.Record, Class = "PointSpringProperty", Format = 5, Items =
+            [
+                nameValue, guid, B(0), colour, B(0), B(1),
+                new Value { Kind = Kind.Present },
+                new Value { Kind = Kind.Otherwise, Items = [new Value { Kind = Kind.List, Name = "Stiffness", Items = terms }, I(1), I(1), D(0), D(0.1), I(0), D(1), D(1), D(1), D(1), I(0)] },
+                I(1),
+            ],
+        };
+        field.Items ??= [];
+        field.Items.Add(record);
         Changed();
     }
 
@@ -1825,7 +1879,11 @@ public sealed partial class EdbEdits
     /// <summary>Adds a group of joints and frames, as the program did for G1 with beam 31 and joint 28 (25 of series 2):
     /// a copy of the group of everything with its own name, the program's colour for it, the joints and frames by
     /// their places in the lists, and no design group.</summary>
-    public void AddGroup(string name, IReadOnlyList<string> joints, IReadOnlyList<string> frames)
+    public void AddGroup(string name, IReadOnlyList<string> joints, IReadOnlyList<string> frames) => AddGroup(name, joints, frames, [], true, true);
+
+    /// <summary>The same with areas, and with the steel and concrete design group flags as the Engine has them (-1 is
+    /// yes, as G1 of series 2 had them; 0 no, the text file then has no STEELDESIGN or CONCRETEDESIGN line).</summary>
+    public void AddGroup(string name, IReadOnlyList<string> joints, IReadOnlyList<string> frames, IReadOnlyList<string> areas, bool steelDesign, bool concreteDesign)
     {
         var groups = List(GroupsSection, 0, "groups");
         if (groups.Any(g => g.Field("Name")?.Text == name)) throw Refused($"a second group named {name}");
@@ -1837,12 +1895,15 @@ public sealed partial class EdbEdits
         SetText(group.Field("Name")!, name);
         group.Field("IsAll")!.Number = 0;
         group.Field("Color")!.Number = 16776960; // the program's colour for G1 (series 2, 25)
-        group.Field("SteelDesign")!.Number = -1;
-        group.Field("ConcreteDesign")!.Number = -1;
+        group.Field("SteelDesign")!.Number = steelDesign ? -1 : 0;
+        group.Field("ConcreteDesign")!.Number = concreteDesign ? -1 : 0;
         group.Field("NPoints")!.Number = joints.Count;
         f[f.IndexOf(group.Field("NPoints")!) + 1].Items = joints.Count == 0 ? null : joints.Select(j => new Value { Kind = Kind.Int32, Number = jointList.IndexOf(Find(jointList, JName, j, "joint", "Joint", 8)) + 1 }).ToList();
         group.Field("NLines")!.Number = frames.Count;
         f[f.IndexOf(group.Field("NLines")!) + 1].Items = frames.Count == 0 ? null : frames.Select(n => new Value { Kind = Kind.Int32, Number = frameList.IndexOf(Find(frameList, FName, n, "frame", "Frame", 17)) + 1 }).ToList();
+        var shellList = List(ObjectsSection, ShellList, "areas");
+        group.Field("NAreas")!.Number = areas.Count;
+        f[f.IndexOf(group.Field("NAreas")!) + 1].Items = areas.Count == 0 ? null : areas.Select(n => new Value { Kind = Kind.Int32, Number = shellList.IndexOf(Find(shellList, SName, n, "area", "Shell", 30)) + 1 }).ToList();
         groups.Add(group);
         Changed();
     }
@@ -3107,5 +3168,18 @@ public sealed partial class EdbEdits
     static string N(double d) => d.ToString("R", CultureInfo.InvariantCulture);
 
     static InvalidDataException Refused(string what) => new($"Not changed without the program: {what}.");
+    /// <summary>A joint to copy for a new one on a story: one of that story's own, or, on a story with none yet (a story
+    /// just added, as the every-button run's CPM-Roof, 2026-12-05), the nearest other story's above the base, the copy
+    /// then taking the new story's number and level.</summary>
+    static Value? OnStoryOrNear(List<Value> joints, int story, Func<Value, int, bool> ok)
+    {
+        if (joints.LastOrDefault(j => ok(j, story)) is { } own) return own;
+        if (joints.Any(j => Is(j, "Joint", 8) && j.Items![JStory].Number == story)) return null;
+        var baseLevel = joints.Where(j => Is(j, "Joint", 8)).Select(j => (int)j.Items![JStory].Number).DefaultIfEmpty(0).Max();
+        foreach (var other in Enumerable.Range(1, baseLevel - 1).Where(st => st != story).OrderBy(st => Math.Abs(st - story)))
+            if (joints.LastOrDefault(j => ok(j, other)) is { } near) return near;
+        return null;
+    }
+
     static InvalidDataException NoTemplate(string what) => new($"Not changed without the program: the model has nothing to copy for {what}.");
 }

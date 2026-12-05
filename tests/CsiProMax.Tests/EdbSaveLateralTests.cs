@@ -68,7 +68,8 @@ static class EdbSaveLateralTests
                 LateralLoads.Refresh(m);
             });
             Check(Auto(back, "CPM-UC").Contains("\"User Coefficient\"") && Auto(back, "CPM-UC").Contains("SHEARCOEFF 0.12") && Auto(back, "CPM-UC").Contains("HEIGHTEXPONENT 1.5") && Auto(back, "CPM-UC").Contains("\"Y+ECC\""), Auto(back, "CPM-UC"));
-            Check(Auto(back, "CPM-EQ").Length > 0, "no code load for CPM-EQ: " + string.Join(" | ", r.Edits.Where(e => e.Contains("CPM-EQ"))));
+            Check(Auto(back, "CPM-EQ").Contains("\"ASCE 7-16\"") && Auto(back, "CPM-EQ").Contains("PERIODTYPE \"APPROXIMATE\" CTTYPE 1") && Auto(back, "CPM-EQ").Contains("SITECLASS \"D\""),
+                "CPM-EQ: " + Auto(back, "CPM-EQ") + string.Join(" | ", r.Edits.Where(e => e.Contains("CPM-EQ"))));
             Check(!back.PointLoads.Any(l => l.Pattern is "CPM-UC" or "CPM-EQ"), "the Engine's story forces were written");
             // The same model saved again: nothing to write.
             var model = EdbSave.Open(file);
@@ -76,6 +77,62 @@ static class EdbSaveLateralTests
             // set_lateral_load None: the last one is taken off.
             var (off, _, _) = Written("seismic-off", m => EtabsLoadTables.ClearCode(m, "CPM-EQ"), file);
             Check(Auto(off, "CPM-EQ").Length == 0 && Auto(off, "CPM-UC").Length > 0, "taking off: " + Auto(off, "CPM-EQ"));
+        });
+
+        yield return ("edb save lateral: every Engine seismic code ETABS lists, as that code's own record", () =>
+        {
+            var codes = new (string Engine, string Etabs, Dictionary<string, string> Values)[]
+            {
+                ("ASCE 7-10", "ASCE 7-10", new() { ["System"] = "Steel moment frame" }), ("ASCE 7-05", "ASCE 7-05", new() { ["Period"] = "User", ["UserT"] = "1.2" }),
+                ("ASCE 7-22", "ASCE 7-22", new() { ["SDS"] = "1", ["SD1"] = "0.6" }), ("KBC 2016", "KBC 2016", new() { ["SiteClass"] = "C" }),
+                ("UBC 97", "UBC 97", new()), ("Eurocode 8 2004", "EUROCODE8 2004", new() { ["Ground"] = "B" }), ("IS 1893:2016", "IS 1893:2016", new()),
+                ("IS 1893:2002", "IS1893 2002", new()), ("NBCC 2005", "NBCC 2005", new()), ("NBCC 2010", "NBCC 2010", new()), ("NBCC 2015", "NBCC 2015", new()), ("NBCC 2020", "NBCC 2020", new()),
+            };
+            var (back, r, file) = Written("seismic-codes", m =>
+            {
+                for (var i = 0; i < codes.Length; i++)
+                    m.AddLoadPattern("CPM-S" + i, "Seismic", 0).Auto = new LateralDef { Kind = LateralCodes.Seismic, Code = codes[i].Engine, Values = codes[i].Values };
+                LateralLoads.Refresh(m);
+            });
+            for (var i = 0; i < codes.Length; i++) Check(Auto(back, "CPM-S" + i).Contains($"\"{codes[i].Etabs}\""), codes[i].Engine + ": " + Auto(back, "CPM-S" + i));
+            Check(Auto(back, "CPM-S0").Contains("CTTYPE 0") && Auto(back, "CPM-S1").Contains("USERT 1.2") && Auto(back, "CPM-S4").Contains("CT 0.0299"), Auto(back, "CPM-S0") + " / " + Auto(back, "CPM-S1") + " / " + Auto(back, "CPM-S4"));
+            Check(EdbSave.Save(file, EdbSave.Open(file), file + ".again") is { Written: false, Refused.Count: 0 }, "a second save wrote something");
+            // A code ETABS does not list is refused, not stood in for by another.
+            var model = EdbSave.Open(copy);
+            model.AddLoadPattern("CPM-IBC", "Seismic", 0).Auto = new LateralDef { Kind = LateralCodes.Seismic, Code = "IBC 2018" };
+            LateralLoads.Refresh(model);
+            Check(EdbSave.Save(copy, model, Path.Combine(Path.GetTempPath(), "cpm-lateral-ibc.EDB")) is { Written: false } ibc && ibc.Refused.Any(x => x.Contains("IBC 2018")), "IBC 2018 was not refused");
+        });
+
+        yield return ("edb save lateral: User Loads, seismic and wind, as ETABS's own save (L05)", () =>
+        {
+            var l05 = Path.Combine(folder, "etabs-saves", "run-copy", "L05-user-loads.EDB");
+            static List<string> UserLines(string text) => text.Split('\n').Select(l => System.Text.RegularExpressions.Regex.Replace(l.Trim(), @"\s+", " "))
+                .Where(l => l.StartsWith("SEISMIC \"SU\"") || l.StartsWith("WIND \"WU\"")).ToList();
+            var etabs = UserLines(EdbModel.E2k(ProgramFile.Read(l05)));
+            Check(etabs.Count == 6 && etabs.Contains("WIND \"WU\" \"USERLOAD\" SET \"1\" \"LVL 04-TOC\" \"D-L4-01\" FX 200 FY 50 MZ 10 XLOC 0 YLOC 0"), "ETABS's save reads as " + string.Join(" | ", etabs));
+            var model = ProgramModel.Open(copy);
+            var e = new EdbEdits(model);
+            e.AddLoadPattern("SU", 5);
+            e.AddLoadPattern("WU", 6);
+            e.SetUserLoads("SU", etabs.Where(l => l.StartsWith("SEISMIC")).Select(l => (IReadOnlyList<string>)E2kText.Tokenize(l)).ToList());
+            e.SetUserLoads("WU", etabs.Where(l => l.StartsWith("WIND")).Select(l => (IReadOnlyList<string>)E2kText.Tokenize(l)).ToList());
+            var ours = UserLines(EdbModel.E2k(ProgramFile.Read(model.Write())));
+            Check(ours.SequenceEqual(etabs), string.Join(" | ", ours));
+        });
+
+        yield return ("edb save lateral: the Engine's user loads on a story of two diaphragms, one row each", () =>
+        {
+            var (back, r, _) = Written("user-loads-diaphragms", m =>
+            {
+                m.AddLoadPattern("CPM-UL", "Seismic", 0).Auto = new LateralDef { Kind = LateralCodes.Seismic, Code = "User Loads", Values = new() { ["Loads"] = "ROOF-TOC 100 0 0" } };
+                LateralLoads.Refresh(m);
+            });
+            var rows = back.UnparsedLines.Values.SelectMany(l => l).Select(l => System.Text.RegularExpressions.Regex.Replace(l.Trim(), @"\s+", " "))
+                .Where(l => l.StartsWith("SEISMIC \"CPM-UL\" USERLOAD")).ToList();
+            Check(rows.Count == 2 && rows.All(x => x.Contains("\"ROOF-TOC\"")) && rows.Any(x => x.Contains("\"D-RF-01\"")) && rows.Any(x => x.Contains("\"D-RF-02\"")), string.Join(" | ", rows) + string.Join(" | ", r.Edits.Where(e => e.Contains("CPM-UL"))));
+            var fx = rows.Sum(x => double.Parse(System.Text.RegularExpressions.Regex.Match(x, @"FX (\S+)").Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture));
+            Check(Math.Abs(fx - 100) < 1e-6, "the rows add up to " + fx);
         });
 
         yield return ("edb save lateral: wind codes ETABS has, as its own automatic wind loads at the Engine's angle", () =>
