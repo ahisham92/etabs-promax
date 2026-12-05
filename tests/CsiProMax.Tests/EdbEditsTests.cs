@@ -941,6 +941,24 @@ static class EdbEditsTests
                 && said[1].Contains("the Shell Uniform Load Sets rows (SET1)"), "named: " + string.Join("; ", said));
         });
 
+        // SAP2000's own tables on a model for the .EDB's program (every-button test 2026-12-05: cable sections, solid
+        // properties, SAP2000's area sections, frequency dependent links): named as SAP2000's, a table the .EDB's program lacks.
+        yield return ("EDB save: SAP2000's cable, solid, area section and frequency dependent link rows are named as SAP2000's own", () =>
+        {
+            var before = new CsiProMax.Model.StructuralModel();
+            var target = new CsiProMax.Model.StructuralModel { DefinitionTables = new(StringComparer.OrdinalIgnoreCase) };
+            foreach (var t in new[] { "Cable Section Definitions", "Solid Property Definitions", "Area Section Properties", "Link Frequency Dependent Properties 01 - General", "Link Frequency Dependent Properties 02 - Details" })
+            {
+                Check(!CsiProMax.Model.ProgramOptions.HasDefinitionTable(CsiProMax.Model.ProgramOptions.Etabs, t), t + " is offered for the .EDB's program");
+                target.DefinitionTables[t] = [new() { ["Name"] = "CPM-X", ["Color"] = "Cyan" }];
+            }
+            var said = EdbSave.TableRowRefusals(before, target);
+            Check(said.Count == 5 && said.All(x => x.Contains("SAP2000's own") && x.Contains("does not have")), "named: " + string.Join("; ", said));
+            var steps = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Field/ModelerFieldSteps.cs"));
+            Check(steps.Contains("if (!ctx.OwnProgramOnly)") && File.ReadAllText(Path.Combine(SourceText.Root(), "tests/CsiProMax.Tests/EdbSaveTests.cs")).Contains("OwnProgramOnly = true"),
+                "the every-button test still presses SAP2000's and SAFE's forms on the run copy");
+        });
+
         yield return ("EDB edits (H17, H18 of batch H): a walking vibration and a table set made as ETABS 23.2 saved them", () =>
         {
             var m = Open(Model());

@@ -118,7 +118,7 @@ static class EdbSaveTests
                 var folderRun = Path.Combine(Path.GetTempPath(), "cpm-commands-" + Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(folderRun);
                 var rows = new List<(string Tool, string Outcome, string Detail)>();
-                var ctx = new CsiProMax.Assistant.FieldContext(CsiProMax.Assistant.Etabs.CsiProgram.Etabs, folderRun, new CsiProMax.Assistant.Etabs.MemoryEtabs());
+                var ctx = new CsiProMax.Assistant.FieldContext(CsiProMax.Assistant.Etabs.CsiProgram.Etabs, folderRun, new CsiProMax.Assistant.Etabs.MemoryEtabs()) { OwnProgramOnly = true };
                 var started = false;
                 var live = Path.Combine(reportFolder, $"engine-commands-live-{shard[0]}of{shard[1]}.txt");
                 File.WriteAllText(live, "");

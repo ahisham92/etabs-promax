@@ -58,6 +58,13 @@ public sealed class FieldContext(CsiProgram program, string folder, ICsiLink lin
 
     public CsiProgram Program { get; set; } = program;
 
+    /// <summary>
+    /// Runs only the steps of the program under test: the Modeler's part leaves out the other programs' forms (SAP2000's
+    /// cable, solid, area section and frequency dependent link rows, SAFE's own tables) and their .s2k/.f2k. The every-button
+    /// test on a real model sets it: those forms are not in that program's menus, so they are not its buttons (2026-12-05).
+    /// </summary>
+    public bool OwnProgramOnly { get; set; }
+
     /// <summary>Where the test puts the files it makes (the scratch model, packs, documents). Made by the runner.</summary>
     public string Folder { get; } = folder;
 

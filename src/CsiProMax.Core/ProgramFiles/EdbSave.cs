@@ -1725,8 +1725,14 @@ public static partial class EdbSave
             if (shown.Count == 0) continue;
             var names = shown.Select(r => r.GetValueOrDefault("Name") ?? r.Values.FirstOrDefault() ?? "").Where(n => n.Length > 0).Distinct().Take(4).ToList();
             var whose = names.Count > 0 ? " (" + string.Join(", ", names) + ")" : "";
+            // SAP2000's and SAFE's own tables (cable sections, solid properties, SAP2000's area sections, frequency dependent
+            // links, ...) are not the .EDB's program's: its Define menu and table list have none of them (field/reference-forms
+            // Define/01, field/table-keys), so there is nothing of its own to write them as (Ahmed 2026-12-05: the Engine's
+            // input is exactly the program's). Named as the other program's, not as a gap of the writer.
+            var other = DefineTables.IsSap(table) ? "SAP2000" : SafeTables.Has(table) ? "SAFE" : null;
             said.Add(table.StartsWith("Engine - ", StringComparison.Ordinal)
                 ? $"a change to the Engine's own {table[9..]} rows{whose}, which the program's file has no place for, is not written into the .EDB by the Engine yet"
+                : other is not null ? $"a change to {other}'s own {table} rows{whose}, a table the .EDB's program does not have, is not written into the .EDB"
                 : $"a change to the {table} rows{whose} is not written into the .EDB by the Engine yet");
         }
         return said;

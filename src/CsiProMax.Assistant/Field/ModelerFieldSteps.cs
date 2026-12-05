@@ -293,8 +293,11 @@ public static class ModelerFieldSteps
         }
 
         // The other programs' files, each written by that program's own part of the test.
-        Safe.SafeFieldSteps.Modeler(ctx);
-        Sap2000.SapFieldSteps.Modeler(ctx);
+        if (!ctx.OwnProgramOnly)
+        {
+            Safe.SafeFieldSteps.Modeler(ctx);
+            Sap2000.SapFieldSteps.Modeler(ctx);
+        }
 
         // Snapshots, a delete between them, and the files read back.
         ctx.Tool("model_snapshot", """{"name":"cpm-before"}""", a => FieldContext.Expect(Int(a["frames"]) == modeler.Frames().Count && Int(a["areas"]) == modeler.Areas().Count, "the snapshot does not hold every object: " + a.ToJsonString()));
