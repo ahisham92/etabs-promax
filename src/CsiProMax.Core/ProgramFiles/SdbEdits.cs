@@ -2642,10 +2642,10 @@ public sealed class SdbEdits
         if (patterns.Any(p => p.Field("Name")?.Text == name)) throw Refused($"a second load pattern named {name}");
         if (cases.Any(c => c.Field("Name")?.Text == name)) throw Refused($"a load pattern named {name}, which a load case is named already");
         // big-test D19011 E01 (2026-12-05): in a model with automatic multi-step wind, SAP2000 lists the generated step
-        // patterns ("W0+ve(1/12)") after the engineer's own, and joint loads name them by place. A pattern added after them
-        // made SAP2000 show those loads under other steps' names, so such a model is refused until a save shows the order.
-        if (patterns.Any(p => System.Text.RegularExpressions.Regex.IsMatch(p.Field("Name")?.Text ?? "", @"\(\d+/\d+\)$")))
-            throw Refused("a load pattern in a model with generated multi-step patterns; where SAP2000 puts the new one was not in the saves");
+        // patterns ("W0+ve(1/12)") after the engineer's own, and joint loads name them by place. The first try left the
+        // joint loads' places as they were, so SAP2000 showed them under the next step's name; every load list that names
+        // a pattern by place is renumbered below, joint forces, frame point and temperature loads included (Ahmed
+        // 2026-12-05: no refusals).
         var template = patterns.FirstOrDefault(p => p.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no load pattern {like}.");
         if (!Is(template, "LOADPATTERNARRAY", 3)) throw Refused($"a load pattern like {like}, a {template.Class} of format {template.Format}");
         var templatePlace = patterns.IndexOf(template) + 1;
@@ -2667,12 +2667,20 @@ public sealed class SdbEdits
                 Renumber(item);
             }
         }
-        foreach (var list in new[] { "LoadCases", "FrameDistributedLoads", "AreaUniformLoads" }) Renumber(root.Field(list)!);
+        foreach (var list in new[] { "LoadCases", "FrameDistributedLoads", "AreaUniformLoads" }) if (root.Field(list) is { } l) Renumber(l);
+        // Joint forces name their pattern in "Pattern"; frame point loads in their 2nd field, temperature loads in their 3rd.
+        foreach (var l in root.Field("JointForceLoads")?.Items ?? [])
+            if (l.Field("Pattern") is { Kind: Kind.Int32 } f && f.Number >= 2) f.Number++;
+        foreach (var (list, at) in new[] { ("FramePointLoads", 1), ("FrameTemperatureLoads", 2) })
+            foreach (var l in root.Field(list)?.Items ?? [])
+                if (l.Items is { } f && f.Count > at && f[at].Kind is Kind.Int32 && f[at].Number >= 2) f[at].Number++;
         foreach (var source in root.Field("MassSources")?.Items ?? [])
             foreach (var p in source.Field("LoadPatterns")?.Items ?? [])
                 if (p.Number >= 2) p.Number++;
         var pattern = Fresh(template);
         SetText(pattern.Field("Name")!, name);
+        // A new pattern has no notes of its own: the template's are not copied (.SDB thread, pile model, 2026-12-05).
+        if (pattern.Field("Notes") is { } notes) SetText(notes, "");
         pattern.Field("DesignType")!.Number = type;
         patterns.Insert(1, pattern);
         for (var k = 0; k < patterns.Count; k++) patterns[k].Items![PatternPlace].Number = k;

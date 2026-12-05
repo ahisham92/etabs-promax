@@ -953,12 +953,29 @@ static class SdbEditsTests
                     D("D08", e => e.DeleteArea("10"));                                         // a sloped area in the middle
                     D("D10", e => e.MoveJoint("76", 0.1, 0, 0));                               // a level beam with end offsets
                     D("D11", e => e.DeleteFrame("71"));                                        // joint 98, added on its own, stays
-                    // D09 (a joint of sloped areas moved) stays refused: SAP2000's area centres, areas and axes after a move
-                    // were not matched to the bit.
                     D("D04", e => e.SetAreaLocalAngle("10", 30));                              // a sloped area turned, one fused rounding
                     D("D12", e => e.SetAreaLocalAngle("10", 45));
                     D("D06", e => e.SetCaseLoads("OW", [("OW", 1), ("LL", 0.5)]));           // its type unchanged: combinations untouched
-                    Refused(() => new SdbEdits(ProgramModel.Open(Path.Combine(d19011, "S00-26.sdb"))).AddLoadPattern("BT-LP", "OW"), "generated multi-step patterns", "E01 a pattern after the generated wind steps");
+                    // E01: a pattern added in a model with generated wind steps goes second, and every load keeps its pattern's name.
+                    {
+                        var m = ProgramModel.Open(Path.Combine(d19011, "S00-26.sdb"));
+                        var r = m.Section(1);
+                        List<string> Names()
+                        {
+                            var pats = r.Field("LoadPatterns")!.Items!;
+                            string N(long k) => pats[(int)k - 1].Field("Name")!.Text!;
+                            var names = new List<string>();
+                            foreach (var l in r.Field("JointForceLoads")?.Items ?? []) names.Add(N(l.Field("Pattern")!.Number));
+                            foreach (var l in r.Field("FramePointLoads")?.Items ?? []) names.Add(N(l.Items![1].Number));
+                            foreach (var l in r.Field("FrameTemperatureLoads")?.Items ?? []) names.Add(N(l.Items![2].Number));
+                            return names;
+                        }
+                        var before = Names();
+                        new SdbEdits(m).AddLoadPattern("BT-LP", "OW");
+                        var after = Names();
+                        Check(before.Count > 0 && before.SequenceEqual(after) && r.Field("LoadPatterns")!.Items![1].Field("Name")!.Text == "BT-LP",
+                            $"E01: {before.Count} loads, {before.Zip(after).Count(t => t.First != t.Second)} changed pattern after AddLoadPattern");
+                    }
                 }
                 Same("x043", (e, _) => e.DeleteArea("1"), folder: writer);
                 Same("x004", (e, sap) =>
