@@ -377,7 +377,17 @@ public sealed class SdbEdits
         var place = p.Items![JRestraint].Number;
         if (place > 0)
         {
-            if (restrained.Any(x => x)) throw Refused($"a change to joint {joint}'s restraint; only adding one to a free joint and freeing a joint were in the saves");
+            if (restrained.Any(x => x))
+            {
+                // big-test D03 (D19011 joint 76, fixed to pinned): the joint's record keeps its place, with the new switches
+                // and code.
+                var had = list[(int)place - 1];
+                var code2 = RestraintCode(restrained) ?? throw Refused("a restraint other than fixed or pinned; the code SAP2000 keeps for it is not known yet");
+                var sw = had.Field("Restrained")!.Items ?? throw NoTemplate("a restraint's six switches");
+                for (var i = 0; i < 6; i++) sw[i].Number = restrained[i] ? 1 : 0;
+                had.Items![3].Number = code2;
+                return;
+            }
             list.RemoveAt((int)place - 1);
             p.Items[JRestraint].Number = 0;
             foreach (var other in points)
@@ -940,6 +950,8 @@ public sealed class SdbEdits
         BinaryPrimitives.WriteDoubleLittleEndian(b.AsSpan(0), degrees);
         block.Bytes = b;
         double c = Math.Cos(degrees * Math.PI / 180), s = Math.Sin(degrees * Math.PI / 180);
+        // big-test D04 (D19011 area 10, which slopes): SAP2000's turned axes differ from the matrix times Rz in the last bit
+        // of one value, so a sloping area stays refused until its exact working is known.
         foreach (var at in new[] { AAxes, AAxes2 })
         {
             var m = a.Items[at].Items ?? throw NoTemplate("an area's local axes");
@@ -1609,10 +1621,10 @@ public sealed class SdbEdits
     }
 
     /// <summary>Adds a record to one of these lists after checking the object comes after every object listed.</summary>
-    void Append(string listName, Value record, string objectField, long objectPlace, string what)
+    void Append(string listName, Value record, string objectField, long objectPlace, string what, bool atEnd = false)
     {
         var list = List(listName, create: true);
-        if (list.Any(r => r.Field(objectField)?.Number >= objectPlace))
+        if (!atEnd && list.Any(r => r.Field(objectField)?.Number >= objectPlace))
             throw Refused($"{what} for an object at or before one already listed; the order SAP2000 keeps was not in the saves");
         list.Add(record);
         Recount(listName);
@@ -1642,7 +1654,8 @@ public sealed class SdbEdits
         SetDoubles(r.Field("Values")!, values);
         r.Items[6].Number = 1;
         SetText(r.Field("Guid")!, Guid.NewGuid().ToString("D"));
-        Append("JointForceLoads", r, "Point", place, "a joint force");
+        // big-test D02 (D19011 joint 76, before joints that have forces): SAP2000 adds it at the end of the list.
+        Append("JointForceLoads", r, "Point", place, "a joint force", atEnd: true);
     }
 
     /// <summary>A joint's added mass, as PointObj.SetMass does in the joint's own system (x053: joint 14, 1 and 1 in U1 and
@@ -1783,6 +1796,19 @@ public sealed class SdbEdits
         var frames = List("Frames");
         var fr = Find(frames, FName, frame, "frame", "S_LINEOBJECTS", 4);
         if (fr.Items![FCardinal].Number != 10) throw Refused($"frame {frame}, whose cardinal point is set already");
+        // big-test D05 (D19011 frame 41, which has an offsets record already): SAP2000 moves the frame's record to the end
+        // of the list and sets field 39 (transform stiffness for offsets, True in the call) with the cardinal point.
+        var offsets = root.Field("FrameOffsets")?.Items;
+        if (offsets?.FirstOrDefault(x => x.Field("Frame")?.Number == frames.IndexOf(fr) + 1) is { } own)
+        {
+            if (!Is(own, "TYFOffset", 1) || own.Items![2].Kind != Kind.Raw || !own.Items[2].Bytes.AsSpan(0, InsertionNoOffsets.Length).SequenceEqual(InsertionNoOffsets))
+                throw Refused($"frame {frame}'s insertion point, whose offsets are not zero");
+            offsets.Remove(own);
+            offsets.Add(own);
+            fr.Items[39].Number = 1;
+            fr.Items[FCardinal].Number = cardinal;
+            return;
+        }
         var r = Blank("TYFOffset", 1);
         r.Items![0].Number = 1;
         r.Field("Frame")!.Number = frames.IndexOf(fr) + 1;
@@ -2320,6 +2346,11 @@ public sealed class SdbEdits
         var cases = List("LoadCases");
         if (patterns.Any(p => p.Field("Name")?.Text == name)) throw Refused($"a second load pattern named {name}");
         if (cases.Any(c => c.Field("Name")?.Text == name)) throw Refused($"a load pattern named {name}, which a load case is named already");
+        // big-test D19011 E01 (2026-12-05): in a model with automatic multi-step wind, SAP2000 lists the generated step
+        // patterns ("W0+ve(1/12)") after the engineer's own, and joint loads name them by place. A pattern added after them
+        // made SAP2000 show those loads under other steps' names, so such a model is refused until a save shows the order.
+        if (patterns.Any(p => System.Text.RegularExpressions.Regex.IsMatch(p.Field("Name")?.Text ?? "", @"\(\d+/\d+\)$")))
+            throw Refused("a load pattern in a model with generated multi-step patterns; where SAP2000 puts the new one was not in the saves");
         var template = patterns.FirstOrDefault(p => p.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no load pattern {like}.");
         if (!Is(template, "LOADPATTERNARRAY", 3)) throw Refused($"a load pattern like {like}, a {template.Class} of format {template.Format}");
         var templatePlace = patterns.IndexOf(template) + 1;
@@ -2394,9 +2425,16 @@ public sealed class SdbEdits
         // big-test pile P15: a further load on a frame that has some in the same pattern (SetLoadDistributed with Replace
         // False) is added at the end of the list, as any other line load is.
         static bool Fits(Value l) => Is(l, "TYFDLoad", 1) && l.Field("Direction")?.Number is 2 or 4 or 5 or Gravity;
-        var template = loads.LastOrDefault(Fits) ?? (shapes?.Section(1).Field("FrameDistributedLoads")?.Items ?? []).LastOrDefault(Fits)
-            ?? throw NoTemplate("a line load (give a file that has one)");
-        var load = Fresh(template);
+        var template = loads.LastOrDefault(Fits) ?? (shapes?.Section(1).Field("FrameDistributedLoads")?.Items ?? []).LastOrDefault(Fits);
+        Value load;
+        if (template is not null) load = Fresh(template);
+        else
+        {
+            // big-test D01 (D19011, which has no line load): the record built from its layout, as SAP2000 saved it.
+            load = Blank("TYFDLoad", 1);
+            load.Items![0].Number = 1;
+            SetText(load.Field("Guid")!, Guid.NewGuid().ToString("D"));
+        }
         load.Field("Frame")!.Number = frames.IndexOf(f) + 1;
         load.Field("LoadPattern")!.Number = p + 1;
         load.Field("Direction")!.Number = direction;

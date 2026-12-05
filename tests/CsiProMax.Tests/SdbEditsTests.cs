@@ -421,7 +421,9 @@ static class SdbEditsTests
             Check(BinaryPrimitives.ReadInt32LittleEndian(c.Field("HystereticDamping")!.Items![0].Bytes.AsSpan(104)) == 3, "its own place, 3");
             var l = List(back, "FrameDistributedLoads")[^1];
             Check(l.Field("Frame")!.Number == 10 && l.Field("LoadPattern")!.Number == 2 && l.Field("Direction")!.Number == 10 && l.Field("ValueA")!.Double == 5 && l.Field("ValueB")!.Double == 5, "5 on frame 10, gravity");
-            Refused(() => new SdbEdits(Open(Model())).AddFrameLoad("10", "LIVE", 5), "nothing to copy", "a line load with no record to copy");
+            // big-test D19011 D01 (2026-12-05): a first line load in a model with none is built from SAP2000's blank record.
+            var first = Open(Model()); new SdbEdits(first).AddFrameLoad("10", "LIVE", 5);
+            Check(List(Open(first.Write()), "FrameDistributedLoads").Count == 1, "a first line load, with no record to copy, is added");
             Refused(() => new SdbEdits(back).AddLoadPattern("LL2", "LIVE"), "a second load pattern named LL2", "a pattern name used already");
             // big-test pile P15 (2026-12-05): a further load on the same frame and pattern is added at the end of the list.
             var twice = Open(back.Write());
@@ -870,6 +872,29 @@ static class SdbEditsTests
                     Pile("P16", (e, _) => e.AddAreaLoad("62", "DEAD", 0.33));
                     Pile("P17", (e, _) => e.AddFrameLoad("213", "DEAD", 0.55));
                     Pile("P18", (e, _) => e.AddCombination("BT-COMB", false, [("DEAD", false, 1.4)]));
+                }
+                var d19011 = Environment.GetEnvironmentVariable("CPM_SAP_BIG_D19011");
+                if (!string.IsNullOrEmpty(d19011) && File.Exists(Path.Combine(d19011, "S00-26.sdb")))
+                {
+                    // big-test D19011 (2026-12-05): a SAP2000 20.0 model saved in 26.3 (S00-26), then one change each in 26.3.
+                    void D(string id, Action<SdbEdits> edit)
+                    {
+                        var m = ProgramModel.Open(Path.Combine(d19011, "S00-26.sdb"));
+                        var sap = ProgramModel.Open(Path.Combine(d19011, id + ".sdb"));
+                        try { edit(new SdbEdits(m)); }
+                        catch (InvalidDataException ex) { failures.Add($"{id}: refused: {ex.Message}"); return; }
+                        var diff = Differences(Flatten(sap.Section(1)).Where(l => !Noise(l)).ToList(), Flatten(Open(m.Write()).Section(1)).Where(l => !Noise(l)).ToList());
+                        if (diff.Length > 0) failures.Add($"{id}: {diff}");
+                    }
+                    D("D01", e => e.AddFrameLoad("41", "OW", 5));                              // a first line load, no template in the model
+                    D("D02", e => e.AddJointForce("76", "OW", [1, 2, -3, 0, 0, 0]));           // goes to the end of the joint loads
+                    D("D03", e => e.SetRestraint("76", [true, true, true, false, false, false])); // an existing restraint changed in place
+                    D("D05", e => e.SetFrameInsertionPoint("41", 8));                          // the frame's offsets record moves to the end
+                    // D04 (a sloped area's axes) came out 1 ulp off in one cosine; D06 (a case a combination of combinations uses)
+                    // was not matched: both stay refused.
+                    Refused(() => new SdbEdits(ProgramModel.Open(Path.Combine(d19011, "S00-26.sdb"))).SetAreaLocalAngle("10", 30), "turning area 10's axes", "D04 a sloped area");
+                    Refused(() => new SdbEdits(ProgramModel.Open(Path.Combine(d19011, "S00-26.sdb"))).SetCaseLoads("OW", [("OW", 1), ("LL", 0.5)]), "changing case OW", "D06 a case a combination of combinations uses");
+                    Refused(() => new SdbEdits(ProgramModel.Open(Path.Combine(d19011, "S00-26.sdb"))).AddLoadPattern("BT-LP", "OW"), "generated multi-step patterns", "E01 a pattern after the generated wind steps");
                 }
                 Same("x043", (e, _) => e.DeleteArea("1"), folder: writer);
                 Same("x004", (e, sap) =>
