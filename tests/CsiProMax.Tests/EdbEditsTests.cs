@@ -1330,6 +1330,38 @@ static class EdbEditsTests
             Refused(() => new EdbEdits(again).AddOtherMaterial("OTHER3", materials[0].Field("Name")!.Text), "not an Other material", "a concrete material to copy");
         });
 
+        yield return ("EDB edits (I03, I04 of batch I): sine, user periodic and UBC 97 functions and a user spectrum as ETABS 23.2 saved them", () =>
+        {
+            var m = Open(Model());
+            Value User(string name, int type, double damp)
+            {
+                var f = Rec("Function", 13);
+                Txt(f.Field("Guid")!, G()); Txt(f.Field("Name")!, name); f.Field("FuncType")!.Number = type; f.Items![4].Number = 1; f.Field("NPoints")!.Number = 2;
+                Dbl(f.Field("DampRatio")!, damp);
+                f.Items[161].Items = new[] { (0.0, 1.0), (1.0, 1.0) }.Select(p => { var pair = Rec("TimeValuePair", 2); Dbl(pair.Field("Time")!, p.Item1); Dbl(pair.Field("Value")!, p.Item2); return pair; }).ToList();
+                return f;
+            }
+            m.Section(6).Items![9].Items = [User("UnifTH", 2, 0), User("UnifRS", 1, 0.05)];
+            var back = Open(m.Write());
+            var edits = new EdbEdits(back);
+            edits.SetCodedFunction("CPM-SINE", "Functions - Time History - Sine", new Dictionary<string, string> { ["Period"] = "1", ["StepsPerCyc"] = "8", ["NumCycles"] = "2", ["Amplitude"] = "1" });
+            edits.SetCodedFunction("CPM-PER", "Functions - Time History - User Periodic", new Dictionary<string, string> { ["NumCycles"] = "3" }, [(0, 0), (0.5, 1), (1, 0)]);
+            edits.SetCodedFunction("CPM-UBC", "Functions - Response Spectrum - UBC 97", new Dictionary<string, string> { ["Ca"] = "0.4", ["Cv"] = "0.5", ["DampRatio"] = "0.05" });
+            edits.SetUserFunction("CPM-RS", 1, [(0, 0.2), (1, 0.3), (2, 0.1)], 0.04);
+            var again = Open(back.Write());
+            var f = again.Section(6).Items![9].Items!;
+            byte[] RunOf(Value r, int a, int b) => r.Items!.Skip(a).Take(b - a + 1).SelectMany(x => x.Kind == RecordLayouts.Kind.Int32 ? BitConverter.GetBytes((int)x.Number) : x.Kind == RecordLayouts.Kind.Byte ? [(byte)x.Number] : x.Bytes).ToArray();
+            var sine = RunOf(f[2], 113, 159);
+            Check(f[2].Items![4].Number == 2 && BitConverter.ToDouble(sine, 241) == 1 && BitConverter.ToInt32(sine, 249) == 8 && BitConverter.ToInt32(sine, 253) == 2 && BitConverter.ToDouble(sine, 257) == 1 && f[2].Items[161].Items is null,
+                "sine: code 2, period, steps, cycles and amplitude at I03's places, no points");
+            Check(f[3].Items![4].Number == 7 && BitConverter.ToInt32(RunOf(f[3], 113, 159), 361) == 3 && f[3].Field("NPoints")!.Number == 3, "user periodic: code 7, 3 cycles, its points");
+            var ubc = RunOf(f[4], 12, 14);
+            Check(f[4].Items![4].Number == 3 && BitConverter.ToDouble(ubc, 2) == 0.4 && BitConverter.ToDouble(ubc, 10) == 0.5, "UBC 97: code 3, Ca and Cv at I04's places");
+            Check(f[5].Items![4].Number == 1 && f[5].Field("DampRatio")!.Double == 0.04 && f[5].Field("NPoints")!.Number == 3, "the user spectrum, its damping and points");
+            Refused(() => new EdbEdits(again).SetCodedFunction("CPM-SAW", "Functions - Time History - Sawtooth", new Dictionary<string, string>()), "Sawtooth", "a type no save showed");
+            Refused(() => new EdbEdits(again).SetUserFunction("CPM-RS", 1, [(0, 1), (1, 1)]), "a second function named CPM-RS", "a name used already");
+        });
+
         yield return ("EDB edits (series 3): a Eurocode 8 response spectrum function copied from a user one", () =>
         {
             // 172 to 173 of series 3 (ETABS 23.2, 2026-12-04): the user function's record with the code number and no points.
