@@ -740,6 +740,15 @@ static class SdbEditsTests
                 }, folder: writer);
                 // x025: a linear static case's loads given again (the case's design type follows its patterns).
                 Same("x025", (e, _) => e.SetCaseLoads("LIVE", [("LIVE", 1), ("DEAD", 0.5)]), folder: writer);
+                var writerZ = Environment.GetEnvironmentVariable("CPM_SAP_WRITER_Z");
+                if (!string.IsNullOrEmpty(writerZ) && Directory.Exists(writerZ))
+                {
+                    // sap-writer-z (2026-12-05, for the every-button test): the default mass source changed in place
+                    // (z007 loads on, DEAD 1) and a new one made the default (z008), each from v005. (z006, added mass
+                    // off, came back unchanged from SAP2000, so it proves nothing.)
+                    Same("z007", (e, _) => e.SetMassSource("MSSSRC1", true, true, [("DEAD", 1)], true), folder: writerZ, from: Path.GetRelativePath(writerZ, Path.Combine(dir, "v005")));
+                    Same("z008", (e, _) => e.AddMassSource("BTN MASS", true, true, [], true), folder: writerZ, from: Path.GetRelativePath(writerZ, Path.Combine(dir, "v005")));
+                }
                 var writer2 = Environment.GetEnvironmentVariable("CPM_SAP_WRITER2");
                 if (!string.IsNullOrEmpty(writer2) && Directory.Exists(writer2))
                 {
