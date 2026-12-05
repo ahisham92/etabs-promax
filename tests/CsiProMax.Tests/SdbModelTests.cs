@@ -51,7 +51,8 @@ static class SdbModelTests
         BitConverter.GetBytes(material).CopyTo(overwrite, 4); // the material overwrite, in the last four bytes of field 11
         return Rec("S_LINEOBJECTS", 4, 58, null, (0, Txt(name, "Name")), (2, Txt("g-" + name, "Guid")), (6, Int(i, "JointI")), (7, Int(j, "JointJ")), (8, Int(section, "Section")),
             (11, new Value { Kind = Kind.Double, Bytes = overwrite }), (14, Byte(maxSpacing ? 1 : 0, "UseMaxSpacing")), (15, Dbl(0.5, "MaxStationSpacing")), (16, Int(9, "MinNumStations")),
-            (9, Dbl(0)), (17, Raw(stations)), (25, Byte(1)), (27, Byte(0)), (28, Raw(mesh)), (42, Int(curved ? 1 : 0)), (52, Int(noDesign ? -9 : 2)), (57, Raw(transfer)));
+            (9, Dbl(0)), (17, Raw(stations)), (25, Byte(1)), (27, Byte(0)), (28, Raw(mesh)), (42, Int(curved ? 1 : 0)), (52, Int(noDesign ? -9 : 2)), (57, Raw(transfer)),
+            (18, Dbl(4)), (29, List("Releases", Int(0), Int(0), Int(0), Int(0), Int(0), Int(0))), (34, Raw(new byte[9])), (40, Int(10)));
     }
 
     static Value Acceptance(int ignoreTension) => Rec("MaterialAcceptanceCriteria", 1, 7, "Acceptance",
@@ -340,6 +341,25 @@ static class SdbModelTests
             Check(Has(t, "TENDON LAYOUT DATA 02 - SEGMENTS", ("Tendon", "T1"), ("SegType", "Start of Tendon"), ("ZGlobal", "18")) && Has(t, "TENDON LAYOUT DATA 02 - SEGMENTS", ("SegType", "Parabola End Point"), ("YGlobal", "5")), "a tendon's segments");
             Check(Has(t, "TENDON SECTION DEFINITIONS", ("TendonSect", "6T22"), ("Material", "S50"), ("Area", "0.0185"), ("Color", "Green"), ("WMod", "1")) && !Has(t, "TENDON SECTION DEFINITIONS", ("Notes", "~NothingString~")), "a tendon section");
             Check(Has(t, "COMBINATION DEFINITIONS", ("ComboName", "ENV"), ("ComboType", "Envelope"), ("CaseName", "1.4D")), "a combination in a combination, and an envelope");
+            Check(!t.ContainsKey("FRAME INSERTION POINT ASSIGNMENTS") && !t.ContainsKey("FRAME OFFSET ALONG LENGTH ASSIGNMENTS") && !t.ContainsKey("FRAME RELEASE ASSIGNMENTS 1 - GENERAL"), "no insertion, offset or release table when every frame has the default");
+            // B1: top center, offsets of a quarter at I (of 4 m), turned 180 degrees, T, M2, M3 released at I and M3 at J.
+            var b1 = model.Field("Frames")!.Items![1];
+            b1.Items![40] = Int(8);
+            var stations = (byte[])b1.Items[17].Bytes.Clone();
+            BitConverter.GetBytes(0.25).CopyTo(stations, 3);
+            b1.Items[17] = Raw(stations);
+            var turned = new byte[9];
+            BitConverter.GetBytes(180.0).CopyTo(turned, 0);
+            b1.Items[34] = Raw(turned);
+            b1.Items[29] = List("Releases", Int(0), Int(0), Int(0), Int(1), Int(1), Int(3));
+            model.Items.Add(new Value { Kind = Kind.Group, Items = [List("JointForceLoads", Rec("TYJFLoad", 1, 9, null, (0, Byte(1)), (1, Int(2, "Point")), (2, Int(1, "Pattern")), (3, Int(0, "CoordSys")),
+                (4, List("Values", Dbl(10), Dbl(0), Dbl(-20), Dbl(0), Dbl(0), Dbl(5))), (8, Txt("g-jl", "Guid"))))] });
+            t = CsiTableText.Parse(SdbModel.S2k(model, "SAP2000", "26.3.0").Text);
+            Check(Has(t, "FRAME INSERTION POINT ASSIGNMENTS", ("Frame", "B1"), ("CardinalPt", "8 (top center)")) && Has(t, "FRAME INSERTION POINT ASSIGNMENTS", ("Frame", "C1"), ("CardinalPt", "10 (centroid)")), "insertion points, every frame once one differs");
+            Check(Has(t, "FRAME OFFSET ALONG LENGTH ASSIGNMENTS", ("Frame", "B1"), ("LengthI", "1"), ("LengthJ", "0")) && Has(t, "FRAME OFFSET ALONG LENGTH ASSIGNMENTS", ("Frame", "C1"), ("LengthI", "0")), "end offsets as lengths");
+            Check(Has(t, "FRAME LOCAL AXES ASSIGNMENTS 1 - TYPICAL", ("Frame", "B1"), ("Angle", "180")) && !Has(t, "FRAME LOCAL AXES ASSIGNMENTS 1 - TYPICAL", ("Frame", "C1")), "a turned frame's angle");
+            Check(Has(t, "FRAME RELEASE ASSIGNMENTS 1 - GENERAL", ("Frame", "B1"), ("TI", "Yes"), ("M3I", "Yes"), ("M3J", "Yes"), ("M2J", "No"), ("PI", "No")) && !Has(t, "FRAME RELEASE ASSIGNMENTS 1 - GENERAL", ("Frame", "C1")), "releases: bit 0 end I, bit 1 end J");
+            Check(Has(t, "JOINT LOADS - FORCE", ("Joint", "7"), ("LoadPat", "DEAD"), ("CoordSys", "GLOBAL"), ("F1", "10"), ("F3", "-20"), ("M3", "5")), "a joint force");
             Check(t["CONNECTIVITY - AREA"].Count(r => r["Area"] == "F1") == 2 && Has(t, "CONNECTIVITY - AREA", ("Area", "F1"), ("Joint1", "9")) , "a fifth joint on a row of its own");
         });
 

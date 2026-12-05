@@ -44,6 +44,9 @@ public static class SdbModel
         ["LOAD CASE DEFINITIONS"] = ["AutoType"],
         ["TENDON SECTION DEFINITIONS"] = ["ModelOpt", "PreType", "Specify", "Diameter"],
         ["TENDON LAYOUT DATA 01 - GENERAL"] = ["LoadGroup"],
+        ["MATERIAL PROPERTIES 03G - OTHER DATA"] = ["FAngle", "DAngle"],
+        ["FRAME INSERTION POINT ASSIGNMENTS"] = ["CoordSys", "JtOffsetXI", "JtOffsetYI", "JtOffsetZI", "JtOffsetXJ", "JtOffsetYJ", "JtOffsetZJ", "Mirror2", "Mirror3", "Transform"],
+        ["FRAME OFFSET ALONG LENGTH ASSIGNMENTS"] = ["Type", "RigidFactor"],
         ["MATERIAL PROPERTIES 01 - GENERAL"] = ["GUID (SAP2000 24 leaves it empty)"],
         ["FRAME SECTION PROPERTIES 01 - GENERAL"] = ["AutoType", "IncludeSCAn"],
     };
@@ -199,6 +202,7 @@ public static class SdbModel
             Combinations();
             ComboOptions();
             MassSource();
+            JointLoads();
             FrameLoads();
             AreaLoads();
             Functions();
@@ -693,6 +697,20 @@ public static class SdbModel
                         acceptance = s.Field("Acceptance"); accFrom = sf + ".Acceptance";
                         break;
                     }
+                    case 3:
+                    {
+                        // Other (big test D19011: "Default Material" and "Unknown", both Takeda): the hysteresis is the
+                        // whole number in bytes 4-7 of the first field (2, as concrete's Takeda). The two angles are 0
+                        // on both, so which is which is not proven yet.
+                        var o = m.Field("Other")!;
+                        var of = from + ".Other";
+                        var r = Row("MATERIAL PROPERTIES 03G - OTHER DATA");
+                        Add(r, "Material", name, from + ".Name");
+                        Add(r, "SSHysType", Word("Hysteresis", BitConverter.ToInt32(At(o, 0).Bytes, 4), (2, "Takeda")), of + ".0 bytes 4-7");
+                        Add(r, "CoupModType", coupled, from + ".22");
+                        acceptance = o.Field("Acceptance"); accFrom = of + ".Acceptance";
+                        break;
+                    }
                 }
 
                 // Coupled von Mises: the yield stress (the material record's 33rd field, 0-based); the export lists it for steel,
@@ -737,6 +755,8 @@ public static class SdbModel
                         Add(r, k, N(acceptance.Field(f)!.Double), $"{accFrom}.{f}");
                     // Ignore tension is a concrete setting: the export gives it for concrete only, and only when on
                     // (a tendon's record holds a 1 there that the export does not show).
+                    // An Other material gives it as Yes or No (D19011: No on both).
+                    if (type == 3) Add(r, "IgnoreTens", Yes(acceptance.Field("IgnoreTension")!.Number), accFrom + ".IgnoreTension");
                     if (type == 2)
                     {
                         if (acceptance.Field("IgnoreTension")!.Number != 0) Add(r, "IgnoreTens", "Yes", accFrom + ".IgnoreTension");
@@ -1027,13 +1047,18 @@ public static class SdbModel
 
         void Frames()
         {
+            // SAP2000 writes the insertion point and end offset tables only when some frame has one other than the
+            // default (centroid, no offsets), and then for every frame (D19011: 185 rows; the samples: no table).
+            static bool IsTendon(Value f) => f.Field("PTTendon") is { Items: not null } pt && pt.Field("Segments")?.Items is { Count: > 0 };
+            var anyInsertion = frames.Any(f => !IsTendon(f) && At(f, 40).Number != 10);
+            var anyOffset = frames.Any(f => !IsTendon(f) && (BitConverter.ToDouble(At(f, 17).Bytes, 3) != 0 || BitConverter.ToDouble(At(f, 17).Bytes, 11) != 0));
             for (var i = 0; i < frames.Count; i++)
             {
                 var f = frames[i];
                 var from = $"Frames[{i}]";
                 var name = f.Field("Name")!.Text;
                 // A tendon is kept in the frames' list, its tendon data holding segments (a frame's has none); SAP2000 writes it in the tendon tables.
-                if (f.Field("PTTendon") is { Items: not null } pt && pt.Field("Segments")?.Items is { Count: > 0 }) { Tendon(f, pt, from, name); continue; }
+                if (IsTendon(f)) { Tendon(f, f.Field("PTTendon")!, from, name); continue; }
                 var row = Row("CONNECTIVITY - FRAME");
                 Add(row, "Frame", name, from + ".Name");
                 Add(row, "JointI", Object(points, f.Field("JointI")!.Number, $"Frame {name}'s joint"), from + ".JointI -> Points");
@@ -1076,6 +1101,45 @@ public static class SdbModel
                 // writer uses).
                 var overwrite = BitConverter.ToInt32(At(f, 11).Bytes, 4);
                 Add(a, "MatProp", overwrite == 0 ? "Default" : Name(materials, overwrite, $"Frame {name}'s material overwrite"), from + ".11 bytes 4-7 -> Materials");
+
+                // Releases: one whole number per force (P, V2, V3, T, M2, M3), 1 at end I, 3 at both ends (sap-writer x045:
+                // M3 both ends; D19011: T, M2, M3 at I), so bit 0 is end I and bit 1 end J. A frame with none has no row.
+                var releases = List(f, "Releases");
+                if (releases.Count == 6 && releases.Any(v => v.Number != 0))
+                {
+                    var r = Row("FRAME RELEASE ASSIGNMENTS 1 - GENERAL");
+                    Add(r, "Frame", name, from + ".Name");
+                    string[] forces = ["P", "V2", "V3", "T", "M2", "M3"];
+                    foreach (var (end, bit) in new[] { ("I", 1L), ("J", 2L) })
+                        for (var k = 0; k < 6; k++) Add(r, forces[k] + end, Yes(releases[k].Number & bit), $"{from}.Releases[{k}] bit {(bit == 1 ? 0 : 1)}");
+                }
+                // Insertion point: the cardinal point is field 40 (D19011: 8 top center, 10 centroid). The joint offsets,
+                // mirrors and transform are 0 or No on every frame there, so not tied to bytes yet.
+                if (anyInsertion)
+                {
+                    var ip = Row("FRAME INSERTION POINT ASSIGNMENTS");
+                    Add(ip, "Frame", name, from + ".Name");
+                    Add(ip, "CardinalPt", Word($"Frame {name} cardinal point", At(f, 40).Number, (8, "8 (top center)"), (10, "10 (centroid)")), from + ".40");
+                }
+                // End offsets: relative to the length (field 18) in bytes 3-10 and 11-18 of field 17; the export gives
+                // them as lengths (D19011: frame 34, 0.0324 of 27 = 0.875; frame 60, J 1/6 of 6.8).
+                var offsets = At(f, 17).Bytes;
+                var length = At(f, 18).Double;
+                if (anyOffset)
+                {
+                    var o = Row("FRAME OFFSET ALONG LENGTH ASSIGNMENTS");
+                    Add(o, "Frame", name, from + ".Name");
+                    Add(o, "LengthI", N(BitConverter.ToDouble(offsets, 3) * length), from + ".17 bytes 3-10 x .18");
+                    Add(o, "LengthJ", N(BitConverter.ToDouble(offsets, 11) * length), from + ".17 bytes 11-18 x .18");
+                }
+                // Local axis angle: bytes 0-7 of field 34, in degrees; only a frame turned has a row (D19011: 60, 66 at 180).
+                var angle = BitConverter.ToDouble(At(f, 34).Bytes, 0);
+                if (angle != 0)
+                {
+                    var la = Row("FRAME LOCAL AXES ASSIGNMENTS 1 - TYPICAL");
+                    Add(la, "Frame", name, from + ".Name");
+                    Add(la, "Angle", N(angle), from + ".34 bytes 0-7");
+                }
 
                 var s = Row("FRAME OUTPUT STATION ASSIGNMENTS");
                 Add(s, "Frame", name, from + ".Name");
@@ -1288,6 +1352,26 @@ public static class SdbModel
                         Add(r, "LCName", Name(cases, c + 1, "Automatic combinations case"), $"{lf}.CaseSelection[{c}] -> LoadCases");
                     }
                 }
+            }
+        }
+
+        /// <summary>Joint forces (sap-writer x052, big test D19011's 144): the joint and pattern by place, the six values.
+        /// The system is 0 on every load seen, GLOBAL.</summary>
+        void JointLoads()
+        {
+            var all = Nested(model, "JointForceLoads")?.Items ?? [];
+            string[] keys = ["F1", "F2", "F3", "M1", "M2", "M3"];
+            for (var i = 0; i < all.Count; i++)
+            {
+                var l = all[i];
+                var from = $"JointForceLoads[{i}]";
+                var row = Row("JOINT LOADS - FORCE");
+                Add(row, "Joint", Object(points, l.Field("Point")!.Number, "A joint load's joint"), from + ".Point -> Points");
+                Add(row, "LoadPat", Name(patterns, l.Field("Pattern")!.Number, "A joint load's pattern"), from + ".Pattern -> LoadPatterns");
+                Add(row, "CoordSys", Word("Joint load system", l.Field("CoordSys")!.Number, (0, "GLOBAL")), from + ".CoordSys");
+                var values = List(l, "Values");
+                for (var k = 0; k < keys.Length && k < values.Count; k++) Add(row, keys[k], N(values[k].Double), $"{from}.Values[{k}]");
+                Add(row, "GUID", l.Field("Guid")!.Text, from + ".Guid");
             }
         }
 
