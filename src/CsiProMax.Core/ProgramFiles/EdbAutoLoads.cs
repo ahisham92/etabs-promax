@@ -27,6 +27,7 @@ public static class EdbAutoLoads
         if (m.Stories.Count < 2) { why = "the model has no stories above its base"; return null; }
         var top = Text("TopStory") is { Length: > 0 } t ? t : m.Stories[^1].Name;
         var bottom = Text("BottomStory") is { Length: > 0 } b ? b : m.Stories[0].Name;
+        if (code.Family == "user-loads") return UserLoads(m, p, code.Kind == LateralCodes.Wind, Text("Loads"), out why);
         if (code.Kind == LateralCodes.Wind) return Wind(p, code, Text, top, bottom, out why);
         var dir = Text("Dir").ToUpperInvariant().Replace(" ", "");
         if (dir is not ("X" or "Y" or "X+ECC" or "Y+ECC" or "X-ECC" or "Y-ECC")) { why = $"the direction {Text("Dir")}"; return null; }
@@ -189,6 +190,37 @@ public static class EdbAutoLoads
             "nbcc" => steel ? (0.085, 0.75) : concrete ? (0.075, 0.75) : braced ? (0.025, 1.0) : (0.05, 0.75),
             _ => steel ? (0.085, 0.75) : concrete || braced ? (0.075, 0.75) : (0.05, 0.75),
         };
+    }
+
+    /// <summary>The Engine's user loads ("story Fx Fy Mz; ...") as ETABS's own User Loads (L05): load set 1, each story's
+    /// force on the story's diaphragm, at its mass center (seismic, eccentricity 0: the Engine's Mz is the torsion) or at
+    /// 0, 0 (wind, not reversible). A story with no diaphragm, or more than one, has no single place in ETABS for the
+    /// Engine's story force and is refused.</summary>
+    static string? UserLoads(StructuralModel m, LoadPattern p, bool wind, string loads, out string why)
+    {
+        why = "";
+        var key = wind ? "WIND" : "SEISMIC";
+        var lines = new List<string> { E2kText.Line(wind ? [key, E2kText.Quote(p.Name), E2kText.Quote("User Loads"), "REVERSIBLE", E2kText.Quote("No")] : [key, E2kText.Quote(p.Name), E2kText.Quote("User Loads")]) };
+        foreach (var item in loads.Split(new[] { ';', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var text = item.Trim();
+            if (text.Length == 0) continue;
+            // The story is the longest story name the item starts with (a name may hold spaces).
+            var story = m.Stories.Select(st => st.Name).Where(n => text.StartsWith(n + " ", StringComparison.OrdinalIgnoreCase) || text.Equals(n, StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(n => n.Length).FirstOrDefault();
+            if (story is null) { why = $"the user loads name a story not in the model ({text})"; return null; }
+            var numbers = text[story.Length..].Split(new[] { ' ', '\t', ',' }, StringSplitOptions.RemoveEmptyEntries).Select(Number).ToList();
+            if (numbers.Any(n => n is null)) { why = $"the loads of {story} are not numbers"; return null; }
+            var diaphragms = m.AreaAssigns.Where(a => a.Story == story).Select(a => a.Diaphragm).Concat(m.PointAssigns.Where(a => a.Story == story).Select(a => a.Diaphragm))
+                .Where(d => d is { Length: > 0 } && d != "None").Distinct().ToList();
+            if (diaphragms.Count != 1) { why = $"story {story} has {diaphragms.Count} diaphragms; ETABS puts a user load on one"; return null; }
+            var words = new List<string> { key, E2kText.Quote(p.Name), wind ? E2kText.Quote("USERLOAD") : "USERLOAD", "SET", wind ? E2kText.Quote("1") : "1", E2kText.Quote(story), E2kText.Quote(diaphragms[0]!) };
+            foreach (var (word, at) in new[] { ("FX", 0), ("FY", 1), ("MZ", 2) }) if (numbers.ElementAtOrDefault(at) is { } v && v != 0) words.AddRange([word, E2kText.Number(v)]);
+            words.AddRange(wind ? ["XLOC", "0", "YLOC", "0"] : ["ECC", "0"]);
+            lines.Add(E2kText.Line(words));
+        }
+        if (lines.Count == 1) { why = "no story loads"; return null; }
+        return string.Join("\n", lines);
     }
 
     /// <summary>A wind code ETABS has, exposure from the diaphragms at the Engine's angle (a WINDEXPOSURE line after the

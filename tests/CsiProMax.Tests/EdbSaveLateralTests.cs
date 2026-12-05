@@ -104,6 +104,23 @@ static class EdbSaveLateralTests
             Check(EdbSave.Save(copy, model, Path.Combine(Path.GetTempPath(), "cpm-lateral-ibc.EDB")) is { Written: false } ibc && ibc.Refused.Any(x => x.Contains("IBC 2018")), "IBC 2018 was not refused");
         });
 
+        yield return ("edb save lateral: User Loads, seismic and wind, as ETABS's own save (L05)", () =>
+        {
+            var l05 = Path.Combine(folder, "etabs-saves", "run-copy", "L05-user-loads.EDB");
+            static List<string> UserLines(string text) => text.Split('\n').Select(l => System.Text.RegularExpressions.Regex.Replace(l.Trim(), @"\s+", " "))
+                .Where(l => l.StartsWith("SEISMIC \"SU\"") || l.StartsWith("WIND \"WU\"")).ToList();
+            var etabs = UserLines(EdbModel.E2k(ProgramFile.Read(l05)));
+            Check(etabs.Count == 6 && etabs.Contains("WIND \"WU\" \"USERLOAD\" SET \"1\" \"LVL 04-TOC\" \"D-L4-01\" FX 200 FY 50 MZ 10 XLOC 0 YLOC 0"), "ETABS's save reads as " + string.Join(" | ", etabs));
+            var model = ProgramModel.Open(copy);
+            var e = new EdbEdits(model);
+            e.AddLoadPattern("SU", 5);
+            e.AddLoadPattern("WU", 6);
+            e.SetUserLoads("SU", etabs.Where(l => l.StartsWith("SEISMIC")).Select(l => (IReadOnlyList<string>)E2kText.Tokenize(l)).ToList());
+            e.SetUserLoads("WU", etabs.Where(l => l.StartsWith("WIND")).Select(l => (IReadOnlyList<string>)E2kText.Tokenize(l)).ToList());
+            var ours = UserLines(EdbModel.E2k(ProgramFile.Read(model.Write())));
+            Check(ours.SequenceEqual(etabs), string.Join(" | ", ours));
+        });
+
         yield return ("edb save lateral: wind codes ETABS has, as its own automatic wind loads at the Engine's angle", () =>
         {
             var codes = new[] { "ASCE 7-22", "ASCE 7-16", "ASCE 7-10", "ASCE 7-05", "Eurocode 1 2005", "IS 875:2015", "IS 875:1987" };

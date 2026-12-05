@@ -897,9 +897,38 @@ public static partial class EdbModel
         /// top story two fields before it, 20 and 11 (b12's top Story1 is 2).</summary>
         string[] AutoStories(Value a, int bottom) => ["TOPSTORY", Q(Name(stories, I(a, bottom - 2))), "BOTTOMSTORY", Q(Name(stories, I(a, bottom)))];
 
+        /// <summary>User Loads (seismic code 10, wind code 11) in ETABS's own words (L05, run copy saved by ETABS 23.2,
+        /// 2026-12-05): the head line, then one row per story of each load set, with the story and diaphragm.</summary>
+        void UserLoads(Value a, bool wind)
+        {
+            var name = Q(Name(patterns, I(a, 4)));
+            if (a.Items!.FirstOrDefault(v => v.Class == "UserLateralLoadSet") is not { Items: { } outer }) return;
+            var key = wind ? "WIND" : "SEISMIC";
+            var flag = outer[^1].Number;
+            // Seismic Load at CM "No" (the rows then name a point) was not saved: no line rather than a wrong one.
+            if (!wind && flag != 1) return;
+            Line(wind ? [key, name, Q("User Loads"), "REVERSIBLE", Q(flag != 0 ? "Yes" : "No")] : [key, name, Q("User Loads")]);
+            foreach (var set in outer[1].Items ?? [])
+            {
+                var f = set.Items!;
+                for (var row = 0; row < f[0].Number; row++)
+                {
+                    long Whole(int k) => f[k].Items![row].Number;
+                    double Dbl(int k) => f[k].Items![row].Double;
+                    var setNumber = N(Whole(1));
+                    var words = new List<string> { key, name, wind ? Q("USERLOAD") : "USERLOAD", "SET", wind ? Q(setNumber) : setNumber,
+                        Q(Name(stories, Whole(2))), Q(Whole(3) >= 1 && Whole(3) <= diaphragms.Count ? diaphragms[(int)Whole(3) - 1] : "") };
+                    foreach (var (word, k) in new[] { ("FX", 4), ("FY", 5), ("MZ", 6) }) if (Dbl(k) != 0) words.AddRange([word, N(Dbl(k))]);
+                    words.AddRange(wind ? ["XLOC", N(Dbl(7)), "YLOC", N(Dbl(8))] : ["ECC", N(f[9].Double)]);
+                    Line([.. words]);
+                }
+            }
+        }
+
         void Seismic(Value a)
         {
             if (a.Format != 10) return;
+            if (I(a, 1) == 10) { UserLoads(a, false); return; }
             var spec = SeismicSpecs.TryGetValue(I(a, 1), out var other) ? other.Words : null;
             if (!SeismicCodes.TryGetValue(I(a, 1), out var code) && spec is null) return;
             code ??= other.Code;
@@ -944,6 +973,7 @@ public static partial class EdbModel
         void Wind(Value a)
         {
             if (a.Format != 11) return;
+            if (I(a, 1) == 11) { UserLoads(a, true); return; }
             var name = Q(Name(patterns, I(a, 4)));
             if (WindSpecs.TryGetValue(I(a, 1), out var other))
             {
