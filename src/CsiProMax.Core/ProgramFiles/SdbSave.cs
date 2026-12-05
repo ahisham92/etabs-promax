@@ -82,7 +82,7 @@ public static class SdbSave
 
         // The proof: the written file, read back, holds the Engine's tables.
         var back = Open(ProgramFile.Read(bytes), title);
-        var differ = Differences(Tables(back), AsExported(Tables(back), now, readBack: true), addedPatterns);
+        var differ = Differences(Tables(back), NewAsSaved(was, Tables(back), AsExported(Tables(back), now, readBack: true)), addedPatterns);
         // From SAP2000's own tables (no Engine model), the read-back is checked on SAP2000's tables too.
         if (differ.Count > 0) { var text = Differences(CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(bytes)).Text), now, addedPatterns); if (text.Count < differ.Count) differ = text; }
         if (differ.Count > 0) return new Result(false, edits, differ.Select(d => "read back: " + d).Take(12).ToList());
@@ -166,6 +166,38 @@ public static class SdbSave
 
     /// <summary>The rows only in one of two sets of tables, as "only in the file" / "only in the Engine". Rows of the load
     /// case tables that name a pattern added by the Engine are SAP2000's own (a new pattern brings its linear static case).</summary>
+    /// <summary>The rows of a section, case or other definition the Engine added, as SAP2000 saved them: SAP2000 fills in
+    /// the fields and companion rows the Engine does not hold (a new rectangle's concrete column row and time-dependent row,
+    /// a new modal case's design options) with its own defaults. Every value the Engine does give must be the same in the
+    /// file, so nothing of the Engine's is lost (button test, Ahmed 2026-12-05).</summary>
+    static Dictionary<string, List<Dictionary<string, string>>> NewAsSaved(Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> back, Dictionary<string, List<Dictionary<string, string>>> engine)
+    {
+        string[] keys = ["SectionName", "Section", "Case", "Name", "Material", "MassSource", "Link"];
+        string? KeyOf(Dictionary<string, string> r) => keys.FirstOrDefault(r.ContainsKey);
+        var known = was.Values.SelectMany(rows => rows).SelectMany(r => keys.Where(r.ContainsKey).Select(k => k + "=" + r[k])).ToHashSet(StringComparer.Ordinal);
+        var o = engine.ToDictionary(kv => kv.Key, kv => kv.Value.ToList(), StringComparer.OrdinalIgnoreCase);
+        foreach (var (table, rows) in back)
+        {
+            foreach (var g in rows.Where(r => KeyOf(r) is { } k && !known.Contains(k + "=" + r[k])).GroupBy(r => KeyOf(r) + "=" + r[KeyOf(r)!]))
+            {
+                var mine = (o.GetValueOrDefault(table) ?? []).Where(r => KeyOf(r) is { } k && k + "=" + r[k] == g.Key).ToList();
+                // A whole new definition's object rows (joints, frames) are not here: only rows keyed by the definition.
+                var engineHasDefinition = o.Values.SelectMany(x => x).Any(r => KeyOf(r) is { } k && k + "=" + r[k] == g.Key);
+                if (!engineHasDefinition) continue;
+                if (mine.Count == 0) { (o.TryGetValue(table, out var l) ? l : o[table] = []).AddRange(g); continue; }
+                if (mine.Count != g.Count()) continue;
+                var pairs = mine.Zip(g).ToList();
+                if (pairs.All(p => p.First.Keys.Intersect(p.Second.Keys, StringComparer.OrdinalIgnoreCase).Where(k => !k.Equals("GUID", StringComparison.OrdinalIgnoreCase) && !k.Equals("Notes", StringComparison.OrdinalIgnoreCase))
+                        .All(k => Value(S(p.First, k)) == Value(S(p.Second, k)))))
+                {
+                    var list = o[table];
+                    foreach (var (e, f) in pairs) list[list.IndexOf(e)] = f;
+                }
+            }
+        }
+        return o;
+    }
+
     /// <summary>A row that says only what a frame has anyway: offsets of 0 at both ends, or the centroid insertion point
     /// with no joint offsets. SAP2000's own save P07 (pile, end offsets on frame 213) reads with such rows for the frames
     /// after it, so they are not a difference (button test, 2026-12-05).</summary>
@@ -717,6 +749,9 @@ public static class SdbSave
             owned.Add(("Case", name));
             var from = S(like, "Case"); var (max, min) = ((int)D(r, "MaxNumModes"), (int)D(r, "MinNumModes"));
             Do($"add modal case {name} ({max} modes) like {from}", e => e.AddModalCase(name, from, max, min));
+            // The copy takes the like case's run flag; the Engine's own goes in after (button test on the pile: RunCase No).
+            if (nowCases.TryGetValue(name, out var def) && S(def, "RunCase") is { Length: > 0 } run && wasCases.TryGetValue(from, out var likeDef) && S(likeDef, "RunCase") != run)
+                Do($"modal case {name}: run {run}", e => e.SetField("LOAD CASE DEFINITIONS", e.FindRow("LOAD CASE DEFINITIONS", "Case", name), "RunCase", run));
         }
         foreach (var name in wasCases.Keys.Where(n => !nowCases.ContainsKey(n))) { owned.Add(("Case", name)); Delete($"delete load case {name}", e => e.DeleteLoadCase(name)); }
         {
