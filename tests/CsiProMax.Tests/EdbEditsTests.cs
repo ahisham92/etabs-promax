@@ -418,7 +418,11 @@ static class EdbEditsTests
             Check(bars[0] == (60, 440) && bars[1] == (250, 440) && bars[4] == (440, 60), "the bars keep 60 mm to their centres: " + string.Join(" ", bars));
             Check(s.Field("TimeDependent")!.Items![1].Double == 250, "notional size 2A/u");
             Check(f[3].Text != back.Section(2).Field("FrameSections")!.Items![0].Items![3].Text, "a new GUID");
-            Refused(() => new EdbEdits(back).AddFrameSection("C", "COL400", 500, 300), "not in the proportions", "another ratio of depth to width");
+            // Another ratio of depth to width works its properties out (the big test on Ahmed's run copy, 2026-12-05).
+            var other = Open(back.Write());
+            new EdbEdits(other).AddFrameSection("C", "COL400", 500, 300);
+            var c = Open(other.Write()).Section(2).Field("FrameSections")!.Items![^1].Items!;
+            Check(c[33].Double == 150000 && c[36].Double == 300 * 500.0 * 500 * 500 / 12 && c[35].Double == EdbEdits.RectangleTorsion(500, 300), "a 500 x 300 section from COL400");
             Refused(() => new EdbEdits(back).AddFrameSection("COL500", "COL400", 600, 600), "a second frame section named COL500", "a name used already");
         });
 
