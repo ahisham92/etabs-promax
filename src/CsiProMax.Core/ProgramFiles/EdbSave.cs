@@ -639,6 +639,8 @@ public static class EdbSave
                     e.NewLabel = lab; e.NewPointName = pointName;
                     var made = newFrames[(lab, story)] = e.AddColumn(p.X, p.Y, zb, zt, section);
                     e.NewLabel = null; e.NewPointName = null;
+                    // Its joints, for a beam of the same save that ends on them (every-button run, CPM-Roof 2026-12-05).
+                    if (e.LastColumnJoints is [var jb, var jt]) { newJoints.TryAdd((p.Name, below), jb); newJoints.TryAdd((p.Name, story), jt); }
                     if (angle != 0) e.SetFrameAngle(made, angle);
                     if (baseRestraint is not null && e.LastColumnBase is { } bj)
                     {

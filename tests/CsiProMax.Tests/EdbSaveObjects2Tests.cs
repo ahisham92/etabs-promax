@@ -141,9 +141,12 @@ static class EdbSaveObjects2Tests
                 var column = m.LineAssigns.First(a => m.Lines.Any(l => l.Label == a.Label && l.Kind == LineKind.Column) && a.Section is not null).Section!;
                 var beam = m.LineAssigns.First(a => m.Lines.Any(l => l.Label == a.Label && l.Kind == LineKind.Beam) && a.Section is not null).Section!;
                 m.AddColumn(400, 400, "CPM-S1", column);
-                m.AddBeam(410, 400, 416, 400, "CPM-S1", beam);
+                m.AddBeam(400, 400, 406, 400, "CPM-S1", beam); // on the column's new top joint
             });
             Check(back.LineAssigns.Count(a => a.Story == "CPM-S1") == 2, "objects on CPM-S1: " + back.LineAssigns.Count(a => a.Story == "CPM-S1"));
+            var onTop = back.LineAssigns.Where(a => a.Story == "CPM-S1").Select(a => back.Lines.First(l => l.Label == a.Label)).ToList();
+            var col = onTop.Single(l => l.Kind == LineKind.Column); var bm = onTop.Single(l => l.Kind == LineKind.Beam);
+            Check(bm.PointI == col.PointJ || bm.PointJ == col.PointJ, $"beam {bm.PointI}-{bm.PointJ} on the column's point {col.PointJ}");
         });
 
         yield return ("edb save objects2: a story inserted under columns that cross its level, as ETABS saved it (S02)", () =>
