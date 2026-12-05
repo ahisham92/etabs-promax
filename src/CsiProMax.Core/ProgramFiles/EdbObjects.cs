@@ -1,4 +1,5 @@
 using System.Globalization;
+using CsiProMax.Model;
 using static CsiProMax.ProgramFiles.RecordLayouts;
 
 namespace CsiProMax.ProgramFiles;
@@ -35,7 +36,7 @@ public static partial class EdbModel
         new("POINT ASSIGNS", "POINTASSIGN", "USERJOINT", "Joint", "field 15", "1 Yes"),
         new("POINT OBJECT LOADS", "POINTLOAD", "FORCE", "JointForceLoad", "field 2, field 4, field 5", "pattern place; FX FY FZ MX MY MZ (those not 0); field 5 1 is the program's own (automatic wind) and not written"),
         new("POINT OBJECT LOADS", "POINTLOAD", "GROUNDDISP", "JointGroundDisplacementLoad", "field 2, field 4", "pattern place; UX UY UZ RX RY RZ (those not 0), in the joint's second list (L09)"),
-        new("LINE ASSIGNS", "LINEASSIGN", "line story", "Frame", "LineBay, Story, Kind2", "bay place in the list Kind2 names (1 column, 2 beam, 3 brace)"),
+        new("LINE ASSIGNS", "LINEASSIGN", "line story", "Frame", "LineBay, Story, Kind2", "bay place in the list Kind2 names (1 column, 2 beam, 3 brace, 4 null line)"),
         new("LINE ASSIGNS", "LINEASSIGN", "SECTION", "Frame", "Section", "1-based place in the frame sections"),
         new("LINE ASSIGNS", "LINEASSIGN", "PROPMOD*", "FrameModifier", "field 10", "A As2 As3 J I22 I33 M W, those not 1"),
         new("LINE ASSIGNS", "LINEASSIGN", "LENGTHOFFI LENGTHOFFJ", "Frame", "AutoOffset, the 8 bytes after it, OffsetJ; format 17: the 24 bytes after it", "written when AutoOffset is 0; the bytes and OffsetJ are ratios of Length; format 17 also RIGIDZONE, the third double, when not 0"),
@@ -89,7 +90,9 @@ public static partial class EdbModel
         List<List<Value>> lineBays = [], areaBays = [];
         List<string> piers = [], loadSets = [];
 
-        static readonly string[] LineKinds = ["COLUMN", "BEAM", "BRACE"];
+        // List 4 holds the null lines (Draw > Draw Null Lines): LINE "L1" LINE "830" "1027" 0 in ETABS 23.2's .$et of
+        // R26 on Ahmed's run copy (2026-12-05), Kind2 4 on the frame record.
+        static readonly string[] LineKinds = ["COLUMN", "BEAM", "BRACE", "LINE"];
         static readonly string[] AreaKinds = ["PANEL", "FLOOR", "AREA"];
 
         void Objects()
@@ -98,7 +101,7 @@ public static partial class EdbModel
             loadSets = Records(s6, 1).Select(r => r.Field("Name")!.Text).ToList();
             if (s3?.Items is null || s4?.Items is null) return;
             pointNames = Records(s3, 0);
-            lineBays = [Records(s3, 1), Records(s3, 2), Records(s3, 3)];
+            lineBays = [Records(s3, 1), Records(s3, 2), Records(s3, 3), Records(s3, 4)];
             var n = s3.Items.Count;
             areaBays = [Records(s3, n - 3), Records(s3, n - 2), Records(s3, n - 1)];
             joints = Records(s4, 0);
@@ -116,6 +119,23 @@ public static partial class EdbModel
             var a = new Dictionary<(string, string), string>();
             foreach (var x in shells4) a.TryAdd((AreaName(x), Story(x.Field("Story")!.Number)), x.Field("Name")!.Text);
             return new ObjectNames(j, f, a);
+        }
+
+        /// <summary>Puts each frame's slab line release (fields 129 and 130, shear and moment, each [left, right]: R27 on
+        /// Ahmed's run copy, 2026-12-05, released shear and moment on the left) on its assignment, as the program's table
+        /// row: the .e2k has no keyword for it. Call after <see cref="Write"/>.</summary>
+        public void PutSlabLineReleases(StructuralModel model)
+        {
+            foreach (var f in frames)
+            {
+                if (f.Items is not { Count: > 130 } items || items[129].Items is not { Count: 2 } shear || items[130].Items is not { Count: 2 } moment) continue;
+                if (shear.All(v => v.Number == 0) && moment.All(v => v.Number == 0)) continue;
+                var (label, story) = (LineName(f), Story(f.Field("Story")!.Number));
+                if (model.LineAssigns.Find(a => a.Label == label && a.Story == story) is not { } assign) continue;
+                var row = SlabDefs.LineReleaseRow(new SlabDefs.LineRelease(label, story, shear[0].Number != 0, moment[0].Number != 0, shear[1].Number != 0, moment[1].Number != 0), "");
+                row.Remove("UniqueName");
+                AssignTables.Set(assign, new Dictionary<string, List<Dictionary<string, string>>> { [SlabDefs.LineReleaseTable] = [row] });
+            }
         }
 
         string PointName(long oneBased) => oneBased >= 1 && oneBased <= pointNames.Count ? pointNames[(int)oneBased - 1].Field("Name")!.Text : "#" + oneBased;
@@ -257,6 +277,14 @@ public static partial class EdbModel
             {
                 var words = new List<string> { "LINEASSIGN", Q(LineName(f)), Q(Story(f.Field("Story")!.Number)) };
                 var section = f.Field("Section")!.Number;
+                if (section == 0 && f.Field("Kind2")!.Number == 4)
+                {
+                    // A null line: SECTION "NONE" with its stations and mesh, as R26's .$et writes it.
+                    words.AddRange(["SECTION", Q("NONE")]);
+                    if (f.Field("StationBySpacing")!.Number != 0) words.AddRange(["MAXSTASPC", N(f.Field("MaxStaSpacing")!.Double)]);
+                    else words.AddRange(["MINNUMSTA", Whole(f.Field("MinNumSta")!.Number)]);
+                    if (Child(f, "S_FrameAutoMesh") is { } nullMesh && I(nullMesh, 0) != 0) words.AddRange(["AUTOMESH", Q("YES"), "MESHATINTERSECTIONS", Q("YES")]);
+                }
                 if (section > 0)
                 {
                     words.AddRange(["SECTION", Q(Name(frameSections, section))]);

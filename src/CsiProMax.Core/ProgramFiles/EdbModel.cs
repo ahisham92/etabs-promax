@@ -22,7 +22,27 @@ namespace CsiProMax.ProgramFiles;
 public static partial class EdbModel
 {
     /// <summary>The model in the file, as far as the sections this version knows go.</summary>
-    public static StructuralModel Read(ProgramFile file) => E2kReader.Read(E2k(file));
+    public static StructuralModel Read(ProgramFile file)
+    {
+        var writer = MakeWriter(file);
+        var model = E2kReader.Read(writer.Write());
+        writer.PutSlabLineReleases(model);
+        return model;
+    }
+
+    static Writer MakeWriter(ProgramFile file)
+    {
+        var layouts = RecordLayouts.Shipped(file.Program);
+        var reader = new RecordReader(file.Data, layouts, RecordCoverage.FormatVersion(file));
+        Value Section(int n)
+        {
+            if (file.Sections is null || n > file.Sections.Length) throw new InvalidDataException($"The file has no section {n}.");
+            var start = (int)file.Sections[n - 1];
+            var end = n < file.Sections.Length ? (int)file.Sections[n] : file.Data.Length;
+            return reader.ReadSection(n, start, end);
+        }
+        return new Writer(file.Program, file.Version2, Section(1), Section(2), Section(5), Section(6), Section(7), Section(8), Section(3), Section(4)) { S9 = Section(9), S11 = Section(11) };
+    }
 
     /// <summary>The covered sections of the file as the lines of the program's text file.</summary>
     public static string E2k(ProgramFile file)
