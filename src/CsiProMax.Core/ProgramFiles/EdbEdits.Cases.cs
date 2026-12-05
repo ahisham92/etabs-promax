@@ -218,6 +218,57 @@ public sealed partial class EdbEdits
 
     public const int PrestressFinalPattern = 32;
 
+    /// <summary>Adds a combination of load cases and other combinations, linear add or envelope, as ETABS 23.2 saved them
+    /// through its API on the run copy (request 13): K01/K02 cases only (fields 36 1, 37 3, 42 1), K03 an envelope of two
+    /// combinations (type 1; 36 0, 40 1, 42 0), K04 a linear add of a combination and a case (42 0). A load is kind 0 (a
+    /// case: 0, place, -1, 0, 0) or 1 (a combination: 1, place, -1, 1, -1), its place from 1 in its list, then its scale.</summary>
+    public void AddCombination(string name, IReadOnlyList<(string Name, bool Combo, double Scale)> loads, bool envelope)
+    {
+        if (loads.Count == 0) throw Refused("a combination of nothing");
+        var loadCases = List(LoadsSection, LoadCaseList, "load cases");
+        var first = loads.FirstOrDefault(l => !l.Combo).Name;
+        // The writer's own combination of cases (K01's record) is the start; its loads are then made again.
+        AddCombination(name, [(first ?? loadCases.First(c => !c.Items![0].Text.StartsWith('~')).Items![0].Text, 1)]);
+        var items = Model.Section(LoadsSection).Items!;
+        var combos = items[ComboList].Items!;
+        var f = combos[^1].Items!;
+        var template = f[6].Items![0];
+        f[4].Number = envelope ? 1 : 0;
+        f[5].Number = loads.Count;
+        f[6].Items = loads.Select(l =>
+        {
+            var load = template.Clone();
+            var place = (l.Combo ? combos.FindIndex(c => c.Items![0].Text == l.Name) : loadCases.FindIndex(c => c.Items![0].Text == l.Name)) + 1;
+            if (place <= 0) throw new InvalidDataException($"The model has no {(l.Combo ? "combination" : "load case")} {l.Name}.");
+            load.Items![0].Number = l.Combo ? 1 : 0;
+            load.Items[1].Number = place;
+            load.Items[3].Number = l.Combo ? 1 : 0;
+            load.Items[4].Number = l.Combo ? -1 : 0;
+            SetDouble(load.Items[8], l.Scale);
+            return load;
+        }).ToList();
+        f[36].Number = envelope ? 0 : 1;
+        f[40].Number = envelope ? 1 : 0;
+        f[42].Number = loads.Any(l => l.Combo) || envelope ? 0 : 1;
+        Changed();
+    }
+
+    /// <summary>A combination's notes (Modify/Show Notes): field 2, as ETABS 23.2 saved CPM-CMBN's (request 13, K05).</summary>
+    public void SetCombinationNotes(string name, string? notes)
+    {
+        var combo = Model.Section(LoadsSection).Items![ComboList].Items?.FirstOrDefault(c => c.Items![0].Text == name) ?? throw new InvalidDataException($"The model has no combination {name}.");
+        SetText(combo.Items![2], notes ?? "");
+        Changed();
+    }
+
+    /// <summary>A default design combination (Is Auto Yes): field 48 = 1, as ETABS 23.2 saved DConS99 (request 13, K06).</summary>
+    public void SetCombinationAuto(string name, bool auto)
+    {
+        var combo = Model.Section(LoadsSection).Items![ComboList].Items?.FirstOrDefault(c => c.Items![0].Text == name) ?? throw new InvalidDataException($"The model has no combination {name}.");
+        combo.Items![48].Number = auto ? 1 : 0;
+        Changed();
+    }
+
     /// <summary>Define > Load Combinations > Convert Combos to Nonlinear Cases, as ETABS 23.2 did it on CPM-CNV (request 12,
     /// N01): a nonlinear static case of the combination's patterns with P-Delta, from unstressed (-1) and on no modal
     /// case (0), at the end of the list; the combination then takes that case alone, scale 1 (field 37 then 1, not 3).</summary>

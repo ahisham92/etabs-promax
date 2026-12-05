@@ -119,7 +119,9 @@ public static partial class EdbModel
             foreach (var x in frames) f.TryAdd((LineName(x), Story(x.Field("Story")!.Number)), x.Field("Name")!.Text);
             var a = new Dictionary<(string, string), string>();
             foreach (var x in shells4) a.TryAdd((AreaName(x), Story(x.Field("Story")!.Number)), x.Field("Name")!.Text);
-            return new ObjectNames(j, f, a);
+            // The combinations ETABS's .e2k leaves out: its default design ones (request 13, K06).
+            var auto = Records(s6, 5).Where(c => c.Items is { Count: > 48 } ci && ci[48].Number == 1).Select(c => c.Field("Name")!.Text).ToHashSet(StringComparer.Ordinal);
+            return new ObjectNames(j, f, a) { AutoCombos = auto };
         }
 
         /// <summary>Puts each frame's slab line release (fields 129 and 130, shear and moment, each [left, right]: R27-R29 on

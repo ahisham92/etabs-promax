@@ -88,6 +88,11 @@ static class EdbSaveAnalysisTests
             ("H00-pattern-ptf", "R00-resave-unchanged", e => e.AddPrestressFinalPattern("CPM-PTF", 0), ""),
             ("H01-case-hyperstatic", "H00-pattern-ptf", e => e.AddHyperstaticCase("CPM-PTF-HP", "CPM-PTF"), ""),
             ("N01-combo-converted", "N00-combo", e => e.ConvertComboToNonlinear("CPM-CNV", "CPM-CNV-NL", [("Dead", 1.2), ("Live", 1.6)]), ""),
+            // Request 13: combinations of cases and of combinations, linear add and envelope.
+            ("K01-combo-linear", "R00-resave-unchanged", e => e.AddCombination("CPM-ULS", [("Dead", false, 1.2), ("Live", false, 1.6)], false), ""),
+            ("K02-combo-sls", "K01-combo-linear", e => e.AddCombination("CPM-SLS", [("Dead", false, 1), ("Live", false, 1)], false), ""),
+            ("K03-combo-envelope", "K02-combo-sls", e => e.AddCombination("CPM-ENV", [("CPM-ULS", true, 1), ("CPM-SLS", true, 1)], true), ""),
+            ("K04-combo-mixed", "K02-combo-sls", e => e.AddCombination("CPM-LAC", [("CPM-ULS", true, 0.5), ("Live", false, 1)], false), ""),
         })
             yield return ($"edb cases: {file} written as ETABS 23.2 saved it on the run copy", () =>
             {
@@ -112,6 +117,23 @@ static class EdbSaveAnalysisTests
                 // Compared as two one-record models' worth of fields: every field but the GUID and the place in the list.
                 var a = Fields(mine).Where(f => !f.Path.EndsWith("/CaseIndex") && !f.Path.EndsWith("/Guid")).ToList();
                 var b = Fields(it).Where(f => !f.Path.EndsWith("/CaseIndex") && !f.Path.EndsWith("/Guid")).ToList();
+                var differ = a.Zip(b).Where(p => p.First != p.Second).Select(p => $"{p.First.Path}: {p.First.Text} | {p.Second.Text}").ToList();
+                Check(a.Count == b.Count && differ.Count == 0, $"{a.Count} and {b.Count} fields; " + string.Join("; ", differ.Take(8)));
+            });
+        foreach (var (file, name, edit) in new (string, string, Action<EdbEdits>)[]
+        {
+            ("K05-combo-notes", "CPM-CMBN", e => { e.AddCombination("CPM-CMBN", [("Dead", false, 1.2)], false); e.SetCombinationNotes("CPM-CMBN", "CPM combination notes"); }),
+            ("K06-combo-isauto", "DConS99", e => { e.AddCombination("DConS99", [("Dead", false, 1.4)], false); e.SetCombinationAuto("DConS99", true); }),
+        })
+            yield return ($"edb combinations: {file}'s record written as ETABS 23.2 saved it on the run copy (its table route aside)", () =>
+            {
+                var model = Base("R00-resave-unchanged");
+                edit(new EdbEdits(model));
+                var mine = model.Section(6).Items![5].Items!.Single(c => c.Items![0].Text == name);
+                var it = Base(file).Section(6).Items![5].Items!.Single(c => c.Items![0].Text == name);
+                // ETABS's table route (Apply) also set fields 36, 37 and 39 the same way on both (K05, K06): not the change.
+                var a = Fields(mine).Where(f => !f.Path.EndsWith("/Guid") && f.Path is not ("/1" or "/36" or "/37" or "/39")).ToList();
+                var b = Fields(it).Where(f => !f.Path.EndsWith("/Guid") && f.Path is not ("/1" or "/36" or "/37" or "/39")).ToList();
                 var differ = a.Zip(b).Where(p => p.First != p.Second).Select(p => $"{p.First.Path}: {p.First.Text} | {p.Second.Text}").ToList();
                 Check(a.Count == b.Count && differ.Count == 0, $"{a.Count} and {b.Count} fields; " + string.Join("; ", differ.Take(8)));
             });
@@ -231,6 +253,22 @@ static class EdbSaveAnalysisTests
                 ctx.Tool("define_combination", """{"name":"CPM-CNV","type":"Linear Add","cases":[{"case":"Dead","factor":1.2},{"case":"Live","factor":1.6}]}""");
                 Check(ctx.Steps[^1].Ok, "define_combination: " + ctx.Steps[^1].Detail);
                 Check(Save("CPM-CNV").StartsWith("Saved 1 change", StringComparison.Ordinal), "CPM-CNV: " + engine.LastSave);
+                // The combinations of the field steps (ModelerFieldSteps, EtabsDefineRoundTrip), request 13.
+                foreach (var call in new[]
+                {
+                    """{"name":"CPM-ULS","type":"Linear Add","cases":[{"case":"Dead","factor":1.2},{"case":"Live","factor":1.6}]}""",
+                    """{"name":"CPM-SLS","type":"Linear Add","cases":[{"case":"Dead","factor":1},{"case":"Live","factor":1}]}""",
+                    """{"name":"CPM-ENV","type":"Envelope","cases":[{"case":"CPM-ULS","factor":1},{"case":"CPM-SLS","factor":1}]}""",
+                    """{"name":"CPM-CMBN","type":"Linear Add","notes":"CPM combination notes","cases":[{"case":"Dead","factor":1.2}]}""",
+                    """{"name":"DConS99","type":"Linear Add","auto":true,"cases":[{"case":"Dead","factor":1.4}]}""",
+                })
+                {
+                    ctx.Tool("define_combination", call);
+                    var name = System.Text.Json.Nodes.JsonNode.Parse(call)!["name"]!.GetValue<string>();
+                    Check(ctx.Steps[^1].Ok, name + ": " + ctx.Steps[^1].Detail);
+                    Check(Save(name).StartsWith("Saved 1 change", StringComparison.Ordinal), name + ": " + engine.LastSave);
+                }
+                Check(Save("again").Contains("nothing to save", StringComparison.Ordinal), "after the combinations: " + engine.LastSave);
                 ctx.Tool("convert_combo_to_nonlinear", """{"name":"CPM-CNV"}""");
                 Check(ctx.Steps[^1].Ok, "convert_combo_to_nonlinear: " + ctx.Steps[^1].Detail);
                 Check(Save("CPM-CNV-NL").StartsWith("Saved 1 change", StringComparison.Ordinal), "CPM-CNV-NL: " + engine.LastSave);
@@ -250,6 +288,9 @@ static class EdbSaveAnalysisTests
                     "LOADCASE \"CPM-PTF-HP\"  TYPE  \"Hyperstatic\"  HYPERSTATICCASE  \"CPM-PTF\"  HYPERSTATICSUPPORT  \"Springs\"  HYPERSTATICSF  1",
                     "LOADCASE \"CPM-CNV-NL\"  TYPE  \"Nonlinear Static\"  INITCOND  \"NONE\"  MASSSOURCE  \"Previous\"",
                     "COMBO \"CPM-CNV\"  LOADCASE \"CPM-CNV-NL\"  SF 1",
+                    "COMBO \"CPM-ENV\"  TYPE \"Envelope\"",
+                    "COMBO \"CPM-ENV\"  LOADCOMBO \"CPM-ULS\"  SF 1",
+                    "COMBO \"CPM-CMBN\"  TYPE \"Linear Add\"  NOTES \"CPM combination notes\"",
                 })
                     Check(text.Contains(Spaced(want), StringComparison.Ordinal), "not in the file: " + want + " (it has " + string.Join(" | ", text.Split('\n').Where(l => l.Contains(want.Split('"')[1], StringComparison.Ordinal)).Take(3)) + ")");
             }

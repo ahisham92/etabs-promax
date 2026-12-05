@@ -62,7 +62,11 @@ public static partial class EdbModel
     /// <summary>The program's unique name of each joint (by point and story), frame (by label and story) and area (by
     /// label and story), as the .e2k names them: what an edit of the file needs to find the object a text line means.</summary>
     public sealed record ObjectNames(Dictionary<(string Point, string Story), string> Joints,
-        Dictionary<(string Label, string Story), string> Frames, Dictionary<(string Label, string Story), string> Areas);
+        Dictionary<(string Label, string Story), string> Frames, Dictionary<(string Label, string Story), string> Areas)
+    {
+        /// <summary>The file's default design combinations (Is Auto, field 48), which ETABS's .e2k leaves out (K06).</summary>
+        public HashSet<string> AutoCombos { get; init; } = [];
+    }
 
     /// <summary>The text file of the file's model, with the unique names of its objects.</summary>
     public static (string Text, ObjectNames Names) E2kWithNames(ProgramFile file)
@@ -1317,6 +1321,8 @@ public static partial class EdbModel
             string[] combos2 = ["", "Strength", "Deflection"];
             foreach (var c in Records(s6, 5))
             {
+                // A default design combination (Is Auto Yes, field 48 = 1) is not in ETABS 23.2's own .e2k (request 13, K06).
+                if (c.Items is { Count: > 48 } ci && ci[48].Number == 1) continue;
                 var name = Q(c.Field("Name")!.Text);
                 var type = c.Field("Type")!.Number;
                 var notes = Text(c.Field("Notes"));

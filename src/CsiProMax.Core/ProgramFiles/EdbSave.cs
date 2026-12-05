@@ -77,7 +77,6 @@ public static class EdbSave
         if (System.Text.Json.JsonSerializer.Serialize(before.Extras) != System.Text.Json.JsonSerializer.Serialize(target.Extras)) refused.Add("a change to program extras is not written into the .EDB by the Engine yet");
         foreach (var (what, a, b) in new (string, string, string)[] { ("definition", TablesOf(before), TablesOf(target)) })
             if (a != b) refused.Add($"a change to {what} rows the text file has no place for (forms' table rows) is not written into the .EDB by the Engine yet");
-        foreach (var c in target.Combos.Where(c => c.Notes is not null || c.Auto)) if (before.Combos.FirstOrDefault(b => b.Name == c.Name) is not { } was || was.Notes != c.Notes || was.Auto != c.Auto) refused.Add($"combination {c.Name}: notes or auto design combination are not written into the .EDB by the Engine yet");
         // ETABS keeps every wall with joints added where restraints are (a wall has no such switch in the file): a new
         // wall the Engine gave "No" reads back "Yes", as each of the 481 walls of Ahmed's run copy does.
         foreach (var a in target.AreaAssigns.Where(a => !names.Areas.ContainsKey((a.Label, a.Story)) && target.Areas.Find(x => x.Label == a.Label)?.Kind == AreaKind.Wall))
@@ -305,8 +304,11 @@ public static class EdbSave
         var codes = new Dictionary<string, CodeFn>(StringComparer.Ordinal);
         foreach (var name in (m.DefinitionTables ?? []).Where(t => CodeTables.Contains(t.Key, StringComparer.OrdinalIgnoreCase)).SelectMany(t => t.Value.Select(r => r.GetValueOrDefault("Name") ?? "")).Distinct())
             if (CodeFunction(m, name) is { } code) codes[E2kText.Quote(name)] = code;
+        // A combination's notes are on its TYPE line in the file (K05): the Engine's (kept apart) are put there too.
+        var notes = m.Combos.Where(c => c.Notes is { Length: > 0 } && c.Lines.All(l => E2kText.Value(l, "NOTES") is null)).ToDictionary(c => E2kText.Quote(c.Name), c => c.Notes!);
         // The Engine's own lines of such a function are left out, and the code's words stand for them.
-        var lines = E2kWriter.Write(m).Split('\n').Where(raw => !(raw.TrimStart().StartsWith("FUNCTION ", StringComparison.Ordinal) && E2kText.Tokenize(raw.Trim()) is { Count: > 1 } fl && codes.ContainsKey(fl[1]))).ToList();
+        var lines = E2kWriter.Write(m).Split('\n').Select(raw => notes.Count > 0 && raw.TrimStart().StartsWith("COMBO ", StringComparison.Ordinal) && E2kText.Tokenize(raw.Trim()) is { Count: 4 } ct && ct[2] == "TYPE" && notes.TryGetValue(ct[1], out var cn)
+            ? raw.TrimEnd() + "  NOTES " + E2kText.Quote(cn) : raw).Where(raw => !(raw.TrimStart().StartsWith("FUNCTION ", StringComparison.Ordinal) && E2kText.Tokenize(raw.Trim()) is { Count: > 1 } fl && codes.ContainsKey(fl[1]))).ToList();
         foreach (var (quoted, code) in codes)
         {
             lines.Add("FUNCTION " + quoted + " " + string.Join(" ", code.Head));
@@ -435,22 +437,44 @@ public static class EdbSave
         }
         foreach (var p in Enumerable.Reverse(was.LoadPatterns).Where(p => now.LoadPatterns.All(q => q.Name != p.Name))) Delete(3, $"delete load pattern {p.Name}", e => e.DeleteLoadPattern(p.Name));
 
-        // Combinations: new linear-add ones.
-        var combos = was.Combos.Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
+        // Combinations: new linear-add or envelope ones of cases and other combinations, their notes and the default
+        // design ones (Is Auto), as ETABS 23.2 saved each (request 13, K01-K06). A default design combination is not in
+        // the text file (ETABS's .e2k leaves it out), so the file's are known by name (names.AutoCombos).
+        var combos = was.Combos.Select(c => c.Name).Concat(names.AutoCombos).ToHashSet(StringComparer.Ordinal);
         foreach (var c in now.Combos.Where(c => !combos.Contains(c.Name)))
         {
-            var cases = new List<(string, double)>();
-            var ok = !c.Auto && c.Notes is null;
+            var loads = new List<(string, bool, double)>();
+            var ok = true;
+            var envelope = false;
             foreach (var l in c.Lines)
             {
-                if (E2kText.Value(l, "TYPE") is { } type) { ok &= type.Equals("Linear Add", StringComparison.OrdinalIgnoreCase) && l.Count == 2; continue; }
-                if ((E2kText.Value(l, "LOADCASE") ?? E2kText.Value(l, "LOADCOMBO")) is { } name && E2kText.Value(l, "SF") is { } sf && E2kText.TryNumber(sf, out var scale)
-                    && E2kText.Value(l, "LOADCASE") is not null) cases.Add((name, scale));
+                if (E2kText.Value(l, "TYPE") is { } type)
+                {
+                    envelope = type.Equals("Envelope", StringComparison.OrdinalIgnoreCase);
+                    ok &= (envelope || type.Equals("Linear Add", StringComparison.OrdinalIgnoreCase)) && (l.Count == 2 || l.Count == 4 && l[2] == "NOTES");
+                    continue;
+                }
+                var combo = E2kText.Value(l, "LOADCOMBO");
+                if ((E2kText.Value(l, "LOADCASE") ?? combo) is { } name && E2kText.Value(l, "SF") is { } sf && E2kText.TryNumber(sf, out var scale) && l.Count == 4) loads.Add((name, combo is not null, scale));
                 else ok = false;
             }
-            if (!ok || cases.Count == 0) { No($"combination {c.Name}"); continue; }
-            Do($"add combination {c.Name}", e => e.AddCombination(c.Name, cases));
+            if (!ok || loads.Count == 0) { No($"combination {c.Name}"); continue; }
+            var (cn, notes, auto) = (c.Name, NotesOf(c), c.Auto);
+            Do($"add {(envelope ? "envelope" : "linear add")} combination {cn}{(auto ? " (default design)" : "")}", e =>
+            {
+                e.AddCombination(cn, loads, envelope);
+                if (notes is not null) e.SetCombinationNotes(cn, notes);
+                if (auto) e.SetCombinationAuto(cn, true);
+            });
         }
+        // Notes given to, or taken from, a combination the file has.
+        foreach (var c in now.Combos.Where(c => was.Combos.Any(w => w.Name == c.Name)))
+            if (NotesOf(c) != NotesOf(was.Combos.First(w => w.Name == c.Name)))
+            {
+                var (cn, notes) = (c.Name, NotesOf(c));
+                Do($"combination {cn}: notes", e => e.SetCombinationNotes(cn, notes));
+            }
+        foreach (var c in now.Combos.Where(c => c.Auto && was.Combos.Any(w => w.Name == c.Name))) No($"combination {c.Name} made a default design one");
         foreach (var c in Enumerable.Reverse(was.Combos).Where(c => now.Combos.All(q => q.Name != c.Name))) Delete(1, $"delete combination {c.Name}", e => e.DeleteCombination(c.Name));
 
         // Materials: a new concrete, copied from a concrete the file has, with its own strength.
@@ -1445,6 +1469,11 @@ public static class EdbSave
         string? V(string key) => c.Lines.Select(l => E2kText.Value(l, key)).FirstOrDefault(v => v is not null);
         return (V("HYPERSTATICCASE") is { } b ? E2kText.Unquote(b) : null, E2kText.TryNumber(V("HYPERSTATICSF"), out var sf) ? sf : 1, V("HYPERSTATICSUPPORT") is { } s ? E2kText.Unquote(s) : null);
     }
+
+    /// <summary>A combination's notes: the Engine's (LoadCombo.Notes), or the NOTES word ETABS 23.2's .e2k puts on its TYPE
+    /// line (K05).</summary>
+    static string? NotesOf(LoadCombo c) =>
+        c.Notes is { Length: > 0 } n ? n : c.Lines.Select(l => E2kText.Value(l, "NOTES")).FirstOrDefault(v => v is { Length: > 0 }) is { } w ? E2kText.Unquote(w) : null;
 
     static void GridPlan(StructuralModel was, StructuralModel now, Action<string, Action<EdbEdits>> Do, Action<string> No)
     {
