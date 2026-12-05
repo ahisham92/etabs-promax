@@ -55,6 +55,8 @@ static class EdbSaveTests
             ("R10-delete-middle-beam", e => e.DeleteFrame("711")),
             ("R11-delete-middle-slab", e => e.DeleteArea("1")),
             ("R12-delete-grouped-slab", e => e.DeleteArea("1380")),
+            // New joints first, then the object, as ETABS's own AddByCoord saved them (request 08, 2026-12-05).
+            ("R23-brace", e => { var a = e.AddJoint(990, 990, 6.6000000000000005); var b = e.AddJoint(995, 990, 11.4); e.AddBrace(a, b, "dummy"); }),
         })
             yield return ($"edb save: {file} written as ETABS deletes it", () =>
             {
@@ -70,7 +72,15 @@ static class EdbSaveTests
                 var left = ProgramFileDiff.Of(model, theirs, new HashSet<int> { 9, 10, 11 })
                     .Where(d => !(d.Section == 1 && d.Path.EndsWith("/ProjectInformation@6/14")))
                     .Where(d => !mesh.Any(d.Path.Contains))
+                    // R23 and R24 (request 08) both carry the same 557 changes to the shear wall design sections, whatever
+                    // object was added: ETABS's own design records from that PC session, not the edit.
+                    .Where(d => !(file.StartsWith("R2", StringComparison.Ordinal) && d.Section == 8 && d.Path.Contains("/WallSection/")))
+                    // Ahmed 2026-12-05: differences in the 16th-17th digit only are accepted.
+                    .Where(d => !(double.TryParse(d.Ours, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var o)
+                        && double.TryParse(d.Theirs, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var t)
+                        && Math.Abs(o - t) <= 4e-16 * Math.Max(1, Math.Max(Math.Abs(o), Math.Abs(t)))))
                     .ToList();
+                if (Environment.GetEnvironmentVariable("CPM_DIFF_DUMP") is { Length: > 0 } dump) File.WriteAllLines(Path.Combine(dump, file + ".diff.txt"), left.Select(d => $"{d.Section}{d.Path}: {d.Ours} | {d.Theirs}"));
                 Check(left.Count == 0, $"{left.Count} differences, first {string.Join("; ", left.Take(5).Select(d => $"{d.Section}{d.Path}: {d.Ours} | {d.Theirs}"))}");
             });
 

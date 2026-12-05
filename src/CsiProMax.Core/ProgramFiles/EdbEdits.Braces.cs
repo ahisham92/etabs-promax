@@ -56,13 +56,16 @@ public sealed partial class EdbEdits
             SetText(newBay.Items![1], BayLabel(braceBays, "D"));
             newBay.Items[4].Number = pi;
             newBay.Items[5].Number = pj;
+            newBay.Field("Selected")!.Number = 1; // ETABS leaves the new bay selected (R23)
             braceBays.Add(newBay);
             bay = braceBays.Count;
         }
 
         var frame = Fresh(template);
         var f = frame.Items!;
-        foreach (var k in new[] { FModifier, FOffset }) if (f[k].Class is not null) f[k] = new Value { Kind = f[k].Kind, Name = f[k].Name };
+        // A new brace has no creep/rebar ratio record, 0 in field 128 and no frame numbering yet, as ETABS saved R23
+        // (FrameObj.AddByCoord on Ahmed's run copy, 2026-12-05).
+        foreach (var k in new[] { FModifier, FOffset, FRebarRatio }) if (f[k].Class is not null) f[k] = new Value { Kind = f[k].Kind, Name = f[k].Name };
         foreach (var k in new[] { FPointLoads, FLoads, FLoads2 }) f[k].Items = null;
         SetText(f[FName], name);
         f[FBay].Number = bay;
@@ -77,7 +80,11 @@ public sealed partial class EdbEdits
         var hn = Math.Sqrt(a[0] * a[0] + a[1] * a[1]);
         var b = new[] { -a[0] * a[2] / hn, -a[1] * a[2] / hn, hn };
         var c = new[] { a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0] };
-        for (var r = 0; r < 3; r++) { SetDouble(ax[3 * r], a[r]); SetDouble(ax[3 * r + 1], b[r]); SetDouble(ax[3 * r + 2], c[r]); }
+        // + 0.0 keeps a zero positive, as ETABS writes it (R23).
+        for (var r = 0; r < 3; r++) { SetDouble(ax[3 * r], a[r] + 0.0); SetDouble(ax[3 * r + 1], b[r] + 0.0); SetDouble(ax[3 * r + 2], c[r] + 0.0); }
+        if (f[128].Kind is Kind.Byte or Kind.Int16 or Kind.Int32 or Kind.Int64) f[128].Number = 0;
+        frame.Field("One")!.Number = 0;
+        frame.Field("Number")!.Number = 0;
         f[FSection].Number = sectionIndex;
         if (f[FAutoMesh].Items?[11].Items?.ElementAtOrDefault(3)?.Field("Section") is { } meshSection) meshSection.Number = sectionIndex;
         if (f[FStationsByLength].Number == 1)
