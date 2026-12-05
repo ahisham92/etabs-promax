@@ -493,6 +493,19 @@ public static partial class EdbModel
                     var name = Q(s.Field("Name")!.Text);
                     var deck = s.Field("Deck")!;
                     var words = new List<string> { "SHELLPROP", name, "PROPTYPE", Q(kind switch { 1 => "Slab", 2 => "Deck", _ => "Wall" }) };
+                    // A wall auto select list: its start and its walls, by 1-based place, in the words ETABS 23.2's own .e2k
+                    // gives them (L13 of samples/defs-L, 2026-12-05: AUTOSELECTLIST "Yes" AUTOSELECTWALLSTARTPROP "Wall1", then
+                    // AUTOSELECTWALLSECTION "Wall1" "CPM-W250"). Eight walls a line, as the frame lists' AUTOSECTION; a longer
+                    // wall list is not captured yet.
+                    if (kind == 3 && s.Field("AutoSelect")?.Number == 1)
+                    {
+                        string ShellName(long place) => place > 0 && place <= all.Count ? Q(all[(int)place - 1].Field("Name")!.Text) : Q("");
+                        Line([.. words, "AUTOSELECTLIST", Q("Yes"), "AUTOSELECTWALLSTARTPROP", ShellName(s.Field("AutoSelectStart")!.Number)]);
+                        var members = s.Field("AutoSelectList")!.Items ?? [];
+                        for (var i = 0; i < members.Count; i += 8)
+                            Line(["SHELLPROP", name, "AUTOSELECTWALLSECTION", .. members.Skip(i).Take(8).Select(m => ShellName(m.Number))]);
+                        continue;
+                    }
                     var wallThickness = s.Format >= 10 ? D(s, 41) : D(s, 40);
                     if (kind == 2)
                     {

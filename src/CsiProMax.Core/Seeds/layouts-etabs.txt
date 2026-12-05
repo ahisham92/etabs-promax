@@ -144,7 +144,7 @@ S_SectTimeDependentParam<ShellProperty@1: i d d d b   # in a shell property the 
 CompositeWallData@2: d d d d d b i i d d d
 G_DA5E29C0_C49C_46B8_A901_9B20E4540F04@1: i i s:Guid i b d*12
 TendonProp@1: s:Name b b s:Guid b i:Color i:Material d:Area
-ShellProperty@10: s:Name s:Guid b i:Type i b i i d:MembraneThickness d:BendingThickness d d i:Color d d L(d):Modifiers b i (i i:LayerCount) L(o):Layers d d d d d b o:Deck d:SlabThickness d*5 i d d d d d b i d d b b i b o:TimeDependent b o:CompositeWall
+ShellProperty@10: s:Name s:Guid b i:Type i b i i d:MembraneThickness d:BendingThickness d d i:Color d d L(d):Modifiers b i (i i:LayerCount) L(o):Layers d d d d d b o:Deck d:SlabThickness d*5 i d d d d d b i d i:AutoSelectStart i:AutoSelectCount L(i):AutoSelectList b:AutoSelect i b o:TimeDependent b o:CompositeWall   # layers (defs-L L10-L12) and a wall auto select list (L13, 2026-12-05): its start and members by 1-based place among the shell properties, the count of members and 1; 0 and an empty list in every other property
 ShellPropertyLayer@4: s:Name d:Distance d:Thickness i:ModelType d:MaterialAngle i:Behavior i:Material i:S11 i:S22 i:S12 i:IntegrationPoints d*4 d d*2 i b   # a layered slab or wall's layer (defs-L L10-L12, ETABS 23.2, 2026-12-05): ModelType 2 Shell, 3 Membrane; Material 0-based; S11/S22/S12 0 Inactive, 2 Nonlinear
 ShellProperty@8: s:Name s:Guid b i:Type i b i i d:MembraneThickness d:BendingThickness d d i:Color d d L(d):Modifiers b i d d d d d d b b o:Deck d:SlabThickness d*5 i d d d b i d d b b i b o:TimeDependent b
 DeckInfo@1: s:Name i i b i i d d d d d d d d d d:StudDiameter d:StudHeight d:StudFu d i

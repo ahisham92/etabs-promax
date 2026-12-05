@@ -257,6 +257,19 @@ public static class EtabsTableRows
             Add(wall ? "Wall Property Definitions - Specified" : "Slab Property Definitions", r);
         }
 
+        // ---- wall auto select lists: one row a wall, the start and colour on the first (ETABS 23.2's table read back after
+        // L13 of samples/defs-L, 2026-12-05: CPM-WAS,Wall1,Wall1,Gray8Dark then CPM-WAS,CPM-W250; the list was sent Cyan) ----
+        foreach (var s in m.ShellSections.Where(s => s.IsWall && s.Get("AUTOSELECTLIST") == "Yes"))
+        {
+            var walls = s.Lines.Where(l => l.Count > 0 && l[0] == "AUTOSELECTWALLSECTION").SelectMany(l => l.Skip(1)).Select(E2kText.Unquote).ToList();
+            for (var i = 0; i < walls.Count; i++)
+            {
+                var r = new Dictionary<string, string> { ["Name"] = s.Name, ["IncludedPrp"] = walls[i] };
+                if (i == 0) { r["StartProp"] = s.Get("AUTOSELECTWALLSTARTPROP") ?? ""; r["Color"] = "Gray8Dark"; }
+                Add("Wall Property Definitions - Auto Select List", r);
+            }
+        }
+
         // ---- load patterns ----
         foreach (var p in m.LoadPatterns)
             // "Is Auto Load" is Yes for the program's own patterns (named "~...", A36-Part4) and No for the user's, auto lateral
