@@ -153,6 +153,21 @@ static class EdbSaveTests
             Check(r.Written, "refused: " + string.Join("; ", r.Refused));
         });
 
+        // Draw > Draw Braces (add_braces) on the top story across the model's plan, as the every-button test draws it.
+        yield return ("edb save: a new brace on new joints is written", () =>
+        {
+            var model = EdbSave.Open(copy);
+            var top = model.Stories[^1].Name;
+            var section = model.LineAssigns.First(x => model.Line(x.Label)?.Kind == LineKind.Brace).Section!;
+            var (minX, maxX, minY) = (model.Points.Min(p => p.X), model.Points.Max(p => p.X), model.Points.Min(p => p.Y));
+            var (pi, pj) = (model.PointAt(minX, minY), model.PointAt(maxX, minY));
+            var label = "D" + (model.Lines.Count + 1000);
+            model.Lines.Add(new LineObject { Label = label, Kind = LineKind.Brace, PointI = pi.Name, PointJ = pj.Name, StoriesBelowI = 1 });
+            model.LineAssigns.Add(new LineAssign { Label = label, Story = top, Section = section, Extra = [ModelEdit.LineAssignDefaults(LineKind.Brace)] });
+            var r = EdbSave.Save(copy, model, Out("brace"));
+            Check(r.Written, "refused: " + string.Join("; ", r.Refused));
+        });
+
         yield return ("edb save: the run copy opened and saved unchanged writes nothing", () =>
         {
             var model = EdbSave.Open(copy);

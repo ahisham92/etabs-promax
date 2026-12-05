@@ -410,6 +410,28 @@ public static class EdbSave
                 });
                 continue;
             }
+            // A brace from the level below to this story's level: its joints are added first where the file has none.
+            if (line.Kind == LineKind.Brace && line.StoriesBelowI == 1 && si > 0 && now.Point(line.PointI) is { } bi && now.Point(line.PointJ) is { } bj2)
+            {
+                var below = now.Stories[si - 1].Name;
+                var (zb, zt) = (now.Elevation(si - 1), now.Elevation(si));
+                var braceAngle = Number(a.Extra, "ANG") ?? 0;
+                Do($"{label}: {section} (brace)", e =>
+                {
+                    string End(PlanPoint p, string st, double z)
+                    {
+                        if (Joint(p.Name, st) is { } j) return j;
+                        e.NewPointName = was.Point(p.Name) is null && !newJoints.Keys.Any(k => k.Item1 == p.Name) ? p.Name : null;
+                        j = e.AddJoint(p.X, p.Y, z);
+                        e.NewPointName = null;
+                        return newJoints[(p.Name, st)] = j;
+                    }
+                    var (j1, j2) = (End(bi, below, zb), End(bj2, story, zt));
+                    e.NewLabel = lab; var made = newFrames[(lab, story)] = e.AddBrace(j1, j2, section); e.NewLabel = null;
+                    if (braceAngle != 0) throw new NotSupportedException($"a turned brace ({braceAngle} degrees) is not written into the .EDB by the Engine yet");
+                });
+                continue;
+            }
             No($"{label} ({line.Kind}, its joints not in the file yet or over more than one level)");
         }
         foreach (var a in now.AreaAssigns)
