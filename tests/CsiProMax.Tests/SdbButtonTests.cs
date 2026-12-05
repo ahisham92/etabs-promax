@@ -75,6 +75,9 @@ static class SdbButtonTests
         var material = m.Materials.FirstOrDefault()?.Name ?? "";
         var mat = m.Materials.Select(q => q.Name).FirstOrDefault(n => n.Length > 0) ?? "";
         var groupName = "BTN GROUP";
+        var beamLabels = m.Lines.Where(l => l.StoriesBelowI == 0).Select(l => l.Label).ToHashSet();
+        var beamAssign = m.LineAssigns.FirstOrDefault(q => beamLabels.Contains(q.Label) && q.Section is not null) ?? frame;
+        var fb = $"\"{beamAssign.Label}@{beamAssign.Story}\"";
         var concrete = m.Materials.FirstOrDefault(q => q.IsConcrete)?.Name ?? mat;
         var tendon = m.Materials.FirstOrDefault(q => q.Type.Equals("Tendon", StringComparison.OrdinalIgnoreCase))?.Name ?? mat;
         var zTop = m.Stories[0].Elevation + m.Stories.Skip(1).Sum(q => q.Height);
@@ -133,8 +136,8 @@ static class SdbButtonTests
             ("add_grids", """{"grids":[{"label":"BTN","direction":"X","coordinate":123.5}]}"""),
             ("move_objects", $$$"""{"objects":[{{{f}}}],"dx":0.1}"""),
             ("replicate_objects", $$$"""{"objects":[{{{f}}}],"mode":"linear","dx":0.5,"number":1}"""),
-            ("divide_frames", $$$"""{"objects":[{{{f}}}],"parts":2}"""),
-            ("reverse_frames", $$$"""{"objects":[{{{f}}}]}"""),
+            ("divide_frames", $$$"""{"objects":[{{{fb}}}],"parts":2}"""),
+            ("reverse_frames", $$$"""{"objects":[{{{fb}}}]}"""),
             ("delete_objects", $$$"""{"frames":[{{{f}}}]}"""),
             ("delete_definition", """{"kind":"combination","name":"__FIRST_COMBO__"}"""),
         };
