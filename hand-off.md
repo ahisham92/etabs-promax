@@ -18,6 +18,19 @@ Standing rules: never change or remove anything another user added unless Ahmed 
 
 ## Releases
 
+### 0.4.111 (2026-12-05, SAP2000 proven 123 of 123 with the modal run, and SAP2000 24 fixes, with everything merged since 0.4.110; on Ahmed's approval 2026-12-05 20:05 Cairo): PR 559, 560, 561, 563, 564, 565, 566, 567, 568, 569, 570
+- EDB: one-story and turned braces, stacked new columns, lone joints, groups and pier labels written (PR 559).
+- EDB save: functions from batch I (user, generated time histories, UBC 97, ASCE 7-16, Eurocode 8) (PR 560).
+- Engine ETABS input: only ETABS's own lateral codes; user loads per diaphragm (PR 561).
+- Field test on older programs: SAP2000 24 round-trip crash fixed, ETABS 20 gaps named (PR 563).
+- Engine .EDB save: spandrel labels on frames, beams on a new column's joints (PR 564).
+- SAFE 20.1 floors by their points, the file's units kept, modal max/min; SAP2000 24 .s2k open time (PR 565).
+- Engine offers every ETABS seismic (31) and wind (28) code, written as ETABS's own record (PR 566).
+- EDB: batch I files open; nonlinear links written from the form's rows (PR 567).
+- ETABS 20: functions kept as user points named, time history through its table, Sine with no period, per-story wind rows (PR 568).
+- EDB: section cut by group All written as ETABS saved I08 (PR 569).
+- Quotes in names as ETABS and SAP2000 write them; case run state and DALM combos are no loss (SAP2000 24) (PR 570).
+
 ### 0.4.110 (2026-12-05, SAFE 23.3 field test no longer hangs at start, with everything merged since 0.4.109; on Ahmed's approval 2026-12-05 18:33 Cairo): PR 525, 526, 527, 528, 529, 530, 531, 532, 533, 534, 535, 536, 537, 538, 539, 541, 542, 543, 544, 545, 546, 547, 548, 549, 550, 551, 552, 553, 554, 555, 556, 557, 558
 - Engine commands into the .EDB: every-command test on the run copy, and the first gaps it found (PR 525).
 - EDB writer: definition deletes written into the .EDB (PR 526).
