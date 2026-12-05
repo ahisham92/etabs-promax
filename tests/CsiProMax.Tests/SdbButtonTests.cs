@@ -94,7 +94,7 @@ static class SdbButtonTests
             ("assign_object_loads", $$$"""{"kind":"frame_temperature","pattern":"{{{pattern}}}","objects":[{{{f}}}],"values":{"temperature":20}}"""),
             ("define_frame_section", $$$"""{"name":"BTN B300X600","kind":"beam","depth":0.6,"width":0.3}"""),
             ("add_section", """{"name":"BTN C400X400","kind":"column","depth":0.4,"width":0.4}"""),
-            ("define_frame_shape", $$$"""{"name":"BTN CIRC","shape":"Concrete Circle","material":"{{{concrete}}}","dims":{"t3":0.5}}"""),
+            ("define_frame_shape", $$$"""{"name":"BTN CIRC","shape":"Concrete Circle","material":"{{{concrete}}}","dims":{"D":0.5}}"""),
             ("define_shell_section", """{"name":"BTN SLAB250","kind":"slab","thickness":0.25}"""),
             ("define_material", """{"name":"BTN C40","fc":40000,"elastic_modulus":30000000,"unit_weight":25}"""),
             ("add_concrete", """{"name":"BTN C35","fc":35000,"elastic_modulus":28000000,"unit_weight":25}"""),
