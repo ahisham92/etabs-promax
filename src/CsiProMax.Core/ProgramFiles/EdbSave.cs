@@ -198,6 +198,8 @@ public static class EdbSave
         foreach (var line in expected.Split('\n'))
         {
             var want = E2kText.Tokenize(line);
+            // A user load row names its story and diaphragm by place in the line: the whole line must be there.
+            if (want.Count > 2 && E2kText.Unquote(want[2]) == "USERLOAD") { if (!file.Any(f => E2kText.Tokenize(f).SequenceEqual(want))) return false; continue; }
             var head = want[0] == "WINDEXPOSURE" ? 4 : 3;
             bool Has(string have)
             {
@@ -378,6 +380,12 @@ public static class EdbSave
             var parts = normal.Split('\n');
             var (name, tokens) = (p.Name, E2kText.Tokenize(parts[0]));
             double? angle = parts.Length > 1 && E2kText.TryNumber(E2kText.Value(E2kText.Tokenize(parts[1]), "ANGLE"), out var an) ? an : null;
+            if (E2kText.Unquote(tokens[2]) == "User Loads")
+            {
+                var all = parts.Select(x => (IReadOnlyList<string>)E2kText.Tokenize(x)).ToList();
+                Do($"{name}: user loads, as ETABS's own User Loads", e => e.SetUserLoads(name, all));
+                continue;
+            }
             Do($"{name}: {p.Auto!.Code} {p.Auto.Kind.ToLowerInvariant()}, as ETABS's own automatic load {E2kText.Unquote(tokens[2])}", e => e.SetAutoLateral(name, tokens, angle));
         }
         foreach (var (pattern, lines) in fileAuto)

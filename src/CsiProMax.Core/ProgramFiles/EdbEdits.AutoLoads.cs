@@ -54,6 +54,71 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    /// <summary>
+    /// Gives a seismic or wind pattern ETABS's own User Loads (seismic code 10, wind 11), from the reader's lines for them:
+    /// the head line, then USERLOAD rows of load set 1, each with its story, diaphragm and FX FY MZ (seismic ECC at the
+    /// diaphragm's mass center, wind XLOC YLOC), as ETABS 23.2 saved them (L05, run copy, 2026-12-05).
+    /// </summary>
+    public void SetUserLoads(string pattern, IReadOnlyList<IReadOnlyList<string>> lines)
+    {
+        var wind = lines[0][0] == "WIND";
+        var patterns = List(LoadsSection, LoadPatternList, "load patterns");
+        var target = patterns.FirstOrDefault(p => p.Field("Name")?.Text == pattern) ?? throw new InvalidDataException($"The model has no load pattern {pattern}.");
+        if (target.Field("Type")?.Number != (wind ? WindPatternType : SeismicPatternType))
+            throw Refused($"user loads on {pattern}, which is not a {(wind ? "wind" : "seismic")} pattern");
+        var field = target.Field(wind ? "AutoWind" : "AutoSeismic")!;
+        var records = Model.Section(LoadsSection).Items![wind ? AutoWindList : AutoSeismicList].Items ??= [];
+        var at = (int)field.Number;
+        var record = at > 0 ? records[at - 1].Clone() : NewAutoRecord(wind, records);
+        var r = record.Items!;
+        r[1].Number = wind ? 11 : 10;
+        var stories = Stories();
+        var diaphragms = Model.Section(1).All("Diaphragm").Select(d => d.Field("Name")!.Text).ToList();
+        var rows = lines.Skip(1).Select(t =>
+        {
+            // KEY "pattern" USERLOAD SET n "story" "diaphragm" pairs...
+            if (t.Count < 7 || E2kText.Unquote(t[2]) != "USERLOAD" || E2kText.Unquote(t[4]) != "1") throw Refused($"a user load row {string.Join(" ", t)}; only load set 1 was saved");
+            var story = stories.FindIndex(st => st.Field("Name")?.Text == E2kText.Unquote(t[5]));
+            var diaphragm = diaphragms.IndexOf(E2kText.Unquote(t[6]));
+            if (story < 0 || diaphragm < 0) throw new InvalidDataException($"The model has no story {t[5]} or diaphragm {t[6]}.");
+            double V(string key) => E2kText.Value(t.Skip(7).ToList(), key) is { } v && E2kText.TryNumber(v, out var d) ? d : 0;
+            return (Story: story + 1, Diaphragm: diaphragm + 1, Fx: V("FX"), Fy: V("FY"), Mz: V("MZ"), X: V("XLOC"), Y: V("YLOC"), Ecc: V("ECC"));
+        }).ToList();
+        if (rows.Count == 0) throw Refused($"user loads on {pattern} with no row");
+        if (!wind && rows.Select(x => x.Ecc).Distinct().Count() > 1) throw Refused($"user loads on {pattern} with rows of different eccentricities; ETABS keeps one per load set");
+        var reversible = wind && E2kText.Value(lines[0], "REVERSIBLE") == "Yes";
+
+        var inner = Model.Layouts.Of("UserLateralLoadSet<UserLateralLoadSet", 1, Model.Version) ?? throw NoTemplate("the layout of a user load set");
+        var set = new Value { Kind = Kind.Record, Class = "UserLateralLoadSet", Format = 1, Items = BlankFields(inner) };
+        var f = set.Items!;
+        static Value Ints(IEnumerable<long> v) { var items = v.Select(n => new Value { Kind = Kind.Int32, Number = n }).ToList(); return new Value { Kind = Kind.List, Items = items, Rows = 1, Columns = items.Count }; }
+        static Value Doubles(IEnumerable<double> v) { var items = v.Select(DoubleValue).ToList(); return new Value { Kind = Kind.List, Items = items, Rows = 1, Columns = items.Count }; }
+        f[0].Number = rows.Count;
+        f[1] = Named(Ints(rows.Select(_ => 1L)), f[1].Name);
+        f[2] = Named(Ints(rows.Select(x => (long)x.Story)), f[2].Name);
+        f[3] = Named(Ints(rows.Select(x => (long)x.Diaphragm)), f[3].Name);
+        f[4] = Named(Doubles(rows.Select(x => x.Fx)), f[4].Name);
+        f[5] = Named(Doubles(rows.Select(x => x.Fy)), f[5].Name);
+        f[6] = Named(Doubles(rows.Select(x => x.Mz)), f[6].Name);
+        f[7] = Named(Doubles(rows.Select(x => x.X)), f[7].Name);
+        f[8] = Named(Doubles(rows.Select(x => x.Y)), f[8].Name);
+        SetDouble(f[9], wind ? 0.05 : rows[0].Ecc);
+        f[10].Number = 1;
+        var outerAt = r.FindIndex(v => v.Class == "UserLateralLoadSet");
+        if (outerAt < 0) throw NoTemplate("the user load sets of an automatic load record");
+        var outer = new Value { Kind = Kind.Record, Class = "UserLateralLoadSet", Format = 1, Items = BlankFields(Model.Layouts.Of("UserLateralLoadSet", 1, Model.Version)!) };
+        outer.Items![0].Number = 1;
+        outer.Items[1].Items = [set]; outer.Items[1].Rows = 1; outer.Items[1].Columns = 1;
+        // Seismic: Load at CM (the only one saved); wind: Reversible.
+        outer.Items[2].Number = wind ? (reversible ? 1 : 0) : 1;
+        r[outerAt] = Named(outer, r[outerAt].Name);
+        if (wind && r[WExposure].Items is { Count: > 1 } ex) { ex[0].Number = 0; ex[1].Items = null; }
+        record.Field("LoadPattern")!.Number = PatternIndex(pattern);
+        if (at > 0) records[at - 1] = record;
+        else { records.Add(record); field.Number = records.Count; }
+        Changed();
+    }
+
     /// <summary>Takes a pattern's automatic lateral load off (set_lateral_load with code None). Only the last record of
     /// its list is taken away, as a definition at the end of a list is removed (PR 526); one before others is refused,
     /// since the later patterns' places in the list would change.</summary>
