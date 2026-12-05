@@ -853,9 +853,9 @@ public static partial class EdbModel
             foreach (var p in all.Where((p, i) => !p.Field("Name")!.Text.StartsWith('~') && !parts.Contains(i + 1)))
             {
                 var words = new List<string> { "LOADPATTERN", Q(p.Field("Name")!.Text), "TYPE", Q(Word(PatternTypes, p.Field("Type")!.Number)), "SELFWEIGHT", N(p.Field("SelfWeight")!.Double) };
-                // A notional pattern's base pattern, ratio and direction: fields 12-14 (L08: Dead, 0.002, X as 1, 0.002, 1).
+                // A notional pattern's base pattern, ratio and direction: fields 12-14 (L08: Dead, 0.002, X as 1, 0.002, 1; J02b: Live, 0.003, Y as 2, 0.003, 2).
                 if (p.Field("Type")!.Number == 12 && I(p, 12) is var b && b >= 1 && b <= all.Count)
-                    words.AddRange(["NOTIONALLOAD", Q(all[(int)b - 1].Field("Name")!.Text), "NOTIONALFACTOR", N(p.Items![13].Double), "NOTIONALDIR", Q(Word(["", "X"], I(p, 14)))]);
+                    words.AddRange(["NOTIONALLOAD", Q(all[(int)b - 1].Field("Name")!.Text), "NOTIONALFACTOR", N(p.Items![13].Double), "NOTIONALDIR", Q(Word(EdbEdits.NotionalDirections, I(p, 14)))]);
                 Line([.. words]);
             }
             bool Written(long pattern) => pattern >= 1 && pattern <= all.Count && !parts.Contains((int)pattern) && !all[(int)pattern - 1].Field("Name")!.Text.StartsWith('~');
