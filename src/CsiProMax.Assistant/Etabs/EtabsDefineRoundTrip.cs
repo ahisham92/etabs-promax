@@ -130,7 +130,7 @@ public static class EtabsDefineRoundTrip
     /// </summary>
     private static readonly Dictionary<string, string[]> OtherKeys = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["Number Stories"] = ["NumStories"], ["Exclude Group"] = ["Group"],
+        ["Number Stories"] = ["NumStories"],
         ["Modal Case Option"] = ["ModalOpt"], ["Damping Ratio"] = ["DampRatio"], ["Threshold Option"] = ["ThreshOpt"], ["User Threshold"] = ["UserThresh"],
     };
 
