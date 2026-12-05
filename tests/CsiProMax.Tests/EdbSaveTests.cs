@@ -57,6 +57,7 @@ static class EdbSaveTests
             ("R12-delete-grouped-slab", e => e.DeleteArea("1380")),
             // New joints first, then the object, as ETABS's own AddByCoord saved them (request 08, 2026-12-05).
             ("R23-brace", e => { var a = e.AddJoint(990, 990, 6.6000000000000005); var b = e.AddJoint(995, 990, 11.4); e.AddBrace(a, b, "dummy"); }),
+            ("R24-slab-new-corners", e => { var c = new[] { (990.0, 990.0), (995.0, 990.0), (995.0, 995.0), (990.0, 995.0) }.Select(p => e.AddJoint(p.Item1, p.Item2, 11.4)).ToList(); e.AddArea(c, "D600"); }),
         })
             yield return ($"edb save: {file} written as ETABS deletes it", () =>
             {

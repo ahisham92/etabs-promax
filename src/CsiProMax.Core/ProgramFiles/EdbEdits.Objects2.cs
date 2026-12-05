@@ -145,4 +145,73 @@ public sealed partial class EdbEdits
         SetDouble(angle, degrees);
         Changed();
     }
+
+    /// <summary>What ETABS 23.2 gives a floor added by coordinates, whatever the floor copied for it held (R24 on Ahmed's
+    /// run copy, 2026-12-05: a 5 m square on four new corners at LVL 02-TOC, D600): its bay left selected, the new-area
+    /// flag 7, no angle (local axes along X and Y, or turned over for corners clockwise), insertion point not at the top,
+    /// 0 in fields 40, 66 and 67, no field 57, hinge reinforcement and legs at 1 and 5, no diaphragm, load set, modifiers
+    /// or loads of its own, and the slab design record's defaults (25.4 mm covers), as a new wall has them (R14).</summary>
+    void NewFloorDefaults(Value shell, Value bay, bool clockwise)
+    {
+        var f = shell.Items!;
+        bay.Field("Selected")!.Number = 1;
+        f[SNewAreaFlag].Number = 7;
+        SetDouble(shell.Field("Angle")!, 0);
+        if (f[SAxes].Items is { Count: 9 } ax)
+        {
+            double[] m = clockwise ? [-1, 0, 0, 0, 1, 0, 0, 0, -1] : [1, 0, 0, 0, 1, 0, 0, 0, 1];
+            for (var k = 0; k < 9; k++) SetDouble(ax[k], m[k]);
+        }
+        if (shell.Field("InsertionTop") is { } top) top.Number = 0;
+        foreach (var k in new[] { 40, 66, 67 })
+            if (f[k].Kind is Kind.Byte or Kind.Int16 or Kind.Int32 or Kind.Int64) f[k].Number = 0;
+        if (f[57].Items is { Count: 4 }) f[57].Items = null;
+        foreach (var (field, index) in new[] { ("WallReinforcement", 3), ("Legs", 2) })
+            if (shell.Field(field)?.Items is { } w && w.Count > index + 1) { w[index].Number = 1; w[index + 1].Number = 5; }
+        if (shell.Field("Diaphragm") is { } d) d.Number = 0;
+        if (shell.Field("LoadSet") is { } ls) ls.Number = 0;
+        if (shell.Field("Modifiers") is { Class: not null } modifiers) f[f.IndexOf(modifiers)] = new Value { Kind = modifiers.Kind, Name = modifiers.Name };
+        foreach (var k in new[] { SUniformLoads, SNonUniformLoads, STemperatureLoads }) f[k].Items = null;
+        if (shell.Field("SlabDesign")?.Items?.ElementAtOrDefault(3)?.Items is { Count: > 8 } design)
+        {
+            design[2].Number = 0; design[3].Number = 1;
+            for (var k = 5; k <= 8; k++) SetDouble(design[k], 25.4 / MillimetresPerUnit());
+        }
+    }
+
+    /// <summary>ETABS empties every story's diaphragm data when an area comes (R14 wall, R24 floor on Ahmed's run copy):
+    /// each per-diaphragm list (fields 8 to 20) holds 0, and each story diaphragm record 0, 1 and no joint list, to be
+    /// worked again on the next analysis.</summary>
+    void ClearStoryDiaphragms()
+    {
+        foreach (var story in Stories().Where(st => Is(st, "Story", 3)))
+        {
+            var f = story.Items!;
+            for (var k = StoryDiaphragmFirst; k <= StoryDiaphragmLast; k++)
+                foreach (var v in f[k].Items ?? [])
+                    if (v.Kind is Kind.Double or Kind.Single) v.Bytes = new byte[v.Bytes.Length];
+                    else if (v.Kind is Kind.Byte or Kind.Int16 or Kind.Int32 or Kind.Int64) v.Number = 0;
+            foreach (var d in f[StoryDiaphragms].Items ?? [])
+                if (Is(d, "StoryDiaphragm", 1)) { d.Items![0].Number = 0; d.Items[1].Number = 1; d.Items[2].Items = null; }
+        }
+    }
+
+    /// <summary>A floor's mesh option (field 40) as the Engine's assignment has it: DEFAULT 0, NOAUTOMESH -2, and no
+    /// OBJMESHTYPE word 5, as the reader takes them (EdbObjects). Other options are refused until a save shows them.</summary>
+    public void SetFloorMeshType(string area, string? type)
+    {
+        var shell = Find(List(ObjectsSection, ShellList, "areas"), SName, area, "area", "Shell", 30);
+        shell.Items![SFloorMesh].Number = type switch
+        {
+            null => 5,
+            "DEFAULT" => 0,
+            "NOAUTOMESH" => -2,
+            _ => throw Refused($"floor mesh option {type} on a new floor"),
+        };
+        Changed();
+    }
+
+    /// <summary>The story diaphragm data ETABS empties when an area comes (R14, R24), for a check that adds and takes
+    /// away an area.</summary>
+    public void ClearStoryDiaphragmData() => ClearStoryDiaphragms();
 }

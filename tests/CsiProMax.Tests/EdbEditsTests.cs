@@ -682,7 +682,11 @@ static class EdbEditsTests
             new EdbEdits(m2).AddArea(["2", "3", "6", "5"], "SLAB200");
             var added = Open(m2.Write());
             new EdbEdits(added).DeleteArea("2");
-            Check(added.Write().AsSpan().SequenceEqual(before), "the area, its floor bay and the joints' connections gone, nothing else changed");
+            // Adding an area empties every story's diaphragm data, as ETABS does (R14, R24 on Ahmed's run copy), so the
+            // file to get back is the first one with that data emptied.
+            var expected = Open(before);
+            new EdbEdits(expected).ClearStoryDiaphragmData();
+            Check(added.Write().AsSpan().SequenceEqual(expected.Write()), "the area, its floor bay and the joints' connections gone, nothing else changed");
             Refused(() => new EdbEdits(Open(before)).DeleteArea("9"), "no area 9", "an area the model has not");
         });
 

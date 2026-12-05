@@ -491,6 +491,7 @@ public static class EdbSave
                 var corners = area.PointNames.Select(n => now.Point(n)!).ToList();
                 var floorAngle = Number(a.Extra, "ANG") ?? 0;
                 var floorDiaphragm = a.Diaphragm;
+                var floorMesh = Text(a.Extra, "OBJMESHTYPE");
                 Do($"{label}: floor {prop} (with its new corner joints)", e =>
                 {
                     var list = corners.Select(p =>
@@ -502,6 +503,7 @@ public static class EdbSave
                         return newJoints[(p.Name, astory)] = j;
                     }).ToList();
                     e.NewLabel = lab; var made = newAreas[(lab, astory)] = e.AddArea(list, prop); e.NewLabel = null; e.SetAreaInsertionTop(made, top);
+                    e.SetFloorMeshType(made, floorMesh);
                     e.SetFloorAngle(made, floorAngle);
                     if (floorDiaphragm is { Length: > 0 } d) e.SetAreaDiaphragm(made, d);
                 });
@@ -512,7 +514,14 @@ public static class EdbSave
             if (area.Kind == AreaKind.Floor && area.StoriesBelow.All(b => b == 0))
             {
                 var top = Text(a.Extra, "CARDINALPOINT") is not { } cp || cp == "TOP";
-                Do($"{label}: floor {prop}", e => { e.NewLabel = lab; var made = newAreas[(lab, astory)] = e.AddArea(list, prop); e.NewLabel = null; e.SetAreaInsertionTop(made, top); });
+                var (fa, fd, fm) = (Number(a.Extra, "ANG") ?? 0, a.Diaphragm, Text(a.Extra, "OBJMESHTYPE"));
+                Do($"{label}: floor {prop}", e =>
+                {
+                    e.NewLabel = lab; var made = newAreas[(lab, astory)] = e.AddArea(list, prop); e.NewLabel = null; e.SetAreaInsertionTop(made, top);
+                    e.SetFloorMeshType(made, fm);
+                    if (fa != 0) e.SetFloorAngle(made, fa);
+                    if (fd is { Length: > 0 } d) e.SetAreaDiaphragm(made, d);
+                });
             }
             else if (area.Kind == AreaKind.Wall && area.StoriesBelow.SequenceEqual([1, 1, 0, 0]))
                 Do($"{label}: wall {prop}", e => { e.NewLabel = lab; newAreas[(lab, astory)] = e.AddWall(list, prop); e.NewLabel = null; });
