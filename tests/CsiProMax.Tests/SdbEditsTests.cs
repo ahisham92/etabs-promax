@@ -622,13 +622,14 @@ static class SdbEditsTests
             ProgramModel Var(string id) => ProgramModel.Open(Path.Combine(dir, id + ".sdb"));
             static bool Noise(string line) => System.Text.RegularExpressions.Regex.IsMatch(line, @"^(Materials\[3\]\.(Guid|Notes|Color) |SolidProperties\[0\]\.(1|Color) )");
             var failures = new List<string>();
-            void Same(string id, Action<SdbEdits, ProgramModel> edit, ProgramModel? shapes = null, string? folder = null, string? from = null)
+            void Same(string id, Action<SdbEdits, ProgramModel> edit, ProgramModel? shapes = null, string? folder = null, string? from = null, bool windows = true)
             {
                 var m = from is null ? Var("v005") : ProgramModel.Open(Path.Combine(folder ?? dir, from + ".sdb"));
                 var sap = ProgramModel.Open(Path.Combine(folder ?? dir, id + ".sdb"));
                 try { edit(new SdbEdits(m, shapes), sap); }
                 catch (InvalidDataException ex) { failures.Add($"{id}: refused: {ex.Message}"); return; }
-                var diff = Differences(Flatten(sap.Section(1)).Where(l => !Noise(l)).ToList(), Flatten(Open(m.Write()).Section(1)).Where(l => !Noise(l)).ToList());
+                bool Kept(string l) => !Noise(l) && (windows || !l.StartsWith("Windows", StringComparison.Ordinal));
+                var diff = Differences(Flatten(sap.Section(1)).Where(Kept).ToList(), Flatten(Open(m.Write()).Section(1)).Where(Kept).ToList());
                 if (diff.Length > 0) failures.Add($"{id}: {diff}");
             }
             // SAP2000 gives a new group a colour of its own; the test takes it from its save.
@@ -765,6 +766,14 @@ static class SdbEditsTests
                         Same("z001g", (e, _) => e.AddGridLine("GLOBAL", "X", "BTN", 123.5, true, 8421504, true, false), folder: writerZ, from: Path.GetRelativePath(writerZ, pile));
                         Same("z002g", (e, _) => e.AddGridLine("GLOBAL", "X", "MID", 20, true, 8421504, true, false), folder: writerZ, from: Path.GetRelativePath(writerZ, pile));
                         Same("z003g", (e, _) => e.AddGridLine("GLOBAL", "Y", "BTNY", 77.25, true, 8421504, true, true), folder: writerZ, from: Path.GetRelativePath(writerZ, pile));
+                    }
+                    // z004g, z005g: the same on D19011, one X and one Y line and no X/Y elevation before (SAP2000 makes the
+                    // first one). SAP2000 also redrew its window there (Windows: zoom), which is no part of the model.
+                    var bigD = Path.Combine(writerZ, "..", "big-test", "sap-saves", "D19011", "S00-26");
+                    if (File.Exists(bigD + ".sdb"))
+                    {
+                        Same("z004g", (e, _) => e.AddGridLine("GLOBAL", "X", "BTN", 123.5, true, 8421504, true, false), folder: writerZ, from: Path.GetRelativePath(writerZ, bigD), windows: false);
+                        Same("z005g", (e, _) => e.AddGridLine("GLOBAL", "Y", "BTNY", 77.25, true, 8421504, true, true), folder: writerZ, from: Path.GetRelativePath(writerZ, bigD), windows: false);
                     }
                     Same("z008", (e, _) => e.AddMassSource("BTN MASS", true, true, [], true), folder: writerZ, from: Path.GetRelativePath(writerZ, Path.Combine(dir, "v005")));
                 }

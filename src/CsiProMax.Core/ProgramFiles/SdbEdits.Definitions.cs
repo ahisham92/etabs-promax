@@ -95,8 +95,12 @@ public sealed partial class SdbEdits
         g.Field("Color")!.Number = color;
         g.Items[19].Number = visible ? 1 : 0;
         if (bubbleAtStart is { } start) g.Items[15].Number = start ? 1 : 0;
+        // As the form leaves a new line: 1 and 2 at 0, 16 at 2, and 17 as the system's plan lines have it (2 on the pile
+        // model, 3 on D19011; z001g, z004g).
+        g.Items[1].Number = 0;
+        g.Items[2].Number = 0;
         g.Items[16].Number = 2;
-        g.Items[17].Number = 2;
+        g.Items[17].Number = cs.Field("GeneralGrids")!.Items!.First().Items![17].Number;
         var place = lines.FindIndex(l => l.Class is not null && l.Field("Coordinate")!.Double > coordinate);
         if (place >= 0) lines.Insert(place, g); else lines.Add(g);
         Count(holders[a]);
@@ -115,6 +119,8 @@ public sealed partial class SdbEdits
             var generalTemplate = oldGeneral.First(x => x.Items![2].Number == k + 1);
             var elevationTemplate = oldElevations.FirstOrDefault(x => x.Field("Axis")!.Number == k + 1);
             var (lo, hi) = k == 0 ? (ys.Min(), ys.Max()) : (xs.Min(), xs.Max());
+            // Across a single line SAP2000 draws the plan line 0.125 each side (D19011, z004g, z005g).
+            var (plo, phi) = lo == hi ? (lo - 0.125, hi + 0.125) : (lo, hi);
             for (var i = 0; i < own.Count; i++)
             {
                 var c = own[i].Field("Coordinate")!.Double;
@@ -122,13 +128,12 @@ public sealed partial class SdbEdits
                 var p = Clone(generalTemplate);
                 SetText(p.Field("GridID")!, (k == 0 ? "X=" : "Y=") + Label(c));
                 p.Items![1].Number = i + 1;
-                SetDouble(p.Items[4], x0); SetDouble(p.Items[5], y0); SetDouble(p.Items[6], x1); SetDouble(p.Items[7], y1);
-                foreach (var f in new[] { 15, 16, 17 }) p.Items[f].Number = own[i].Items![f].Number;
-                p.Items[17].Number = 2;
+                var (px0, py0, px1, py1) = k == 0 ? (c, plo, c, phi) : (plo, c, phi, c);
+                SetDouble(p.Items[4], px0); SetDouble(p.Items[5], py0); SetDouble(p.Items[6], px1); SetDouble(p.Items[7], py1);
+                foreach (var f in new[] { 15, 16 }) p.Items[f].Number = own[i].Items![f].Number;
                 newGeneral.Add(p);
                 if (x0 == x1 && y0 == y1) continue;
-                if (elevationTemplate is null) throw Refused($"the first developed elevation along {(k == 0 ? "X" : "Y")} in {system}; how SAP2000 makes it was not in the saves yet");
-                var e = Clone(elevationTemplate);
+                var e = elevationTemplate is not null ? Clone(elevationTemplate) : FirstElevation(elevations, k);
                 SetText(e.Field("Name")!, (k == 0 ? "X=" : "Y=") + Elevation(c));
                 var ex = e.Field("X")!.Items!; var ey = e.Field("Y")!.Items!;
                 SetDouble(ex[0], x0); SetDouble(ex[1], x1); SetDouble(ey[0], y0); SetDouble(ey[1], y1);
@@ -142,6 +147,25 @@ public sealed partial class SdbEdits
         elevations.RemoveRange(0, auto.Length);
         elevations.InsertRange(0, newElevations);
         Recount("DevelopedElevations");
+    }
+
+    /// <summary>The first elevation along X (k 0) or Y (k 1) of a system that had none, as SAP2000 made it in D19011
+    /// (z004g "Y=0", z005g "X=0"): a copy of a Z elevation with two end points (field 7), the axis and the normal
+    /// (field 11: 0 1 1 for X, 1 0 1 for Y).</summary>
+    static Value FirstElevation(List<Value> elevations, int k)
+    {
+        var e = Clone(elevations.FirstOrDefault(x => Is(x, "DEVELEVARRAY", 1) && x.Field("Axis")!.Number == 3) ?? throw NoTemplate("a developed elevation"));
+        foreach (var f in new[] { "X", "Y" })
+        {
+            var list = e.Field(f)!;
+            list.Items = [new Value { Kind = Kind.Double, Bytes = new byte[8] }, new Value { Kind = Kind.Double, Bytes = new byte[8] }];
+            Count(list);
+        }
+        e.Items![7].Number = 2;
+        e.Field("Axis")!.Number = k + 1;
+        var normal = e.Items[11].Items!;
+        SetDouble(normal[0], k == 0 ? 0 : 1); SetDouble(normal[1], k == 0 ? 1 : 0); SetDouble(normal[2], 1);
+        return e;
     }
 
     /// <summary>A plan line's label number as SAP2000 writes it: whole numbers bare ("X=40"), others with two decimals
