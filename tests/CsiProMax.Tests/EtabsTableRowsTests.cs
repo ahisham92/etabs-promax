@@ -19,6 +19,20 @@ static class EtabsTableRowsTests
 
     public static IEnumerable<(string, Action)> All()
     {
+        yield return ("etabs table rows: a linear link with two directions gives one row (no same-key crash on DOF)", () =>
+        {
+            // Every-command test 2026-12-05: the save of a model with such a link crashed on "same key: DOF".
+            var whole = E2kWriter.Write(Templates.ConcreteFrame("T", [6], [5], 1, 3));
+            var at = whole.IndexOf("$ LOG", StringComparison.Ordinal) is var i and >= 0 ? i : whole.LastIndexOf("END", StringComparison.Ordinal);
+            var text = whole[..at] + "$ LINK PROPERTIES\n"
+                + "  LINKPROP  \"L2\"  TYPE \"LINEAR\"  \n  LINKPROP  \"L2\"  DOF \"U1\"  \n  LINKPROP  \"L2\"  DOF \"U2\"  \n"
+                + "  LINKPROP  \"L2\"  U1STIFF 1 U2STIFF 2 \n\n" + whole[at..];
+            var rows = EtabsTableRows.Of(E2kReader.Read(text));
+            var link = rows.GetValueOrDefault("Link Property Definitions - Linear")?.Find(r => r["Name"] == "L2");
+            Check(link is not null, "no linear link row");
+            Check(link!["U1Status"] == "Active" && link["U2Status"] == "Active" && link["U3Status"] == "Inactive", "directions");
+            Check(link["StiffU1"] == "1" && link["StiffU2"] == "2", "stiffness " + link["StiffU1"] + " " + link["StiffU2"]);
+        });
         yield return ("etabs table rows: objects are found by place in the open model's connectivity tables", () =>
         {
             var m = E2kReader.Read(E2kWriter.Write(Templates.ConcreteFrame("T", [6, 6], [5], 2, 3)));
