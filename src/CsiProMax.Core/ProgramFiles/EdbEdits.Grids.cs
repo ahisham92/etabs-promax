@@ -1,3 +1,4 @@
+using static CsiProMax.ProgramFiles.RecordLayouts;
 namespace CsiProMax.ProgramFiles;
 
 /// <summary>
@@ -211,16 +212,55 @@ public sealed partial class EdbEdits
         foreach (var a in Model.Section(LoadsSection).All("AutoSeismicLoad")) if (a.Format != 10) throw Refused($"an auto seismic load of format {a.Format}");
         foreach (var a in Model.Section(LoadsSection).All("AutoWindLoad")) if (a.Format != 11) throw Refused($"an auto wind load of format {a.Format}");
 
-        // A column or wall from the story below up across the new level stays one object over two stories in ETABS (S02:
-        // its bay's story span goes up one, and ETABS relabels the bays); that is not written yet, so it is refused by name.
+        // An object from the story below or lower up across the new level stays one object (S02 of the run copy, ETABS
+        // 23.2). An end on the story directly under the new one goes up onto the new story, on a joint of its own there,
+        // and its bay keeps its span (the 44 columns from Tunnel ROOF to ST-00-GF-TOC now stand on CPM-S2); a frame's end
+        // lower down stays where it is and the frame's bay spans one story more (the 110 columns from the base: 2 stories
+        // to 3). A bay whose span grows that a frame which does not cross shares is refused by name.
+        var spans = new List<Value>();
+        var lifted = new Dictionary<int, List<(int Type, int Number, Value End)>>(); // old joint (1-based) -> the ends that go up
         if (k > 0)
         {
-            bool Crosses(IEnumerable<long> ends) { var e = ends.ToList(); return e.Any(n => n < number) && e.Any(n => n >= number); }
             long JointStory(long j) => j >= 1 && j <= joints.Count ? joints[(int)j - 1].Items![JStory].Number : 0;
-            var frame = frames.FirstOrDefault(f => Crosses(f.Items![FJoints].Items!.Select(e => JointStory(e.Number))));
-            if (frame is not null) throw Refused($"a story inserted under frame {frame.Items![FName].Text}, which crosses its level (ETABS keeps it over two stories)");
-            var area = shells.FirstOrDefault(sh => Crosses(sh.Items![SJoints].Items!.Select(e => JointStory(e.Number))));
-            if (area is not null) throw Refused($"a story inserted under area {area.Items![SName].Text}, which crosses its level (ETABS keeps it over two stories)");
+            bool Crosses(IEnumerable<long> ends) { var e = ends.Select(JointStory).ToList(); return e.Any(n => n < number) && e.Any(n => n >= number); }
+            void Lift(Value end, int type, int objectNumber)
+            {
+                var j = (int)end.Number;
+                var joint = joints[j - 1];
+                if (joint.Items![JRestraint].Class is not null)
+                    throw Refused($"a story inserted above joint {joint.Items[JName].Text}, which has a support, under an object that crosses the new level");
+                if (!lifted.TryGetValue(j, out var ends)) lifted[j] = ends = [];
+                ends.Add((type, objectNumber, end));
+            }
+            var bayLists = Model.Section(BaysSection).Items!;
+            Value LineBayOf(Value f) => bayLists.ElementAtOrDefault((int)f.Items![8].Number)?.Items?.ElementAtOrDefault((int)f.Items[FBay].Number - 1) is { } bay && Is(bay, "LineBay", 1)
+                ? bay : throw Refused($"frame {f.Items[FName].Text}, whose bay is not found");
+            var grows = new List<Value>();
+            for (var i = 0; i < frames.Count; i++)
+            {
+                var ends = frames[i].Items![FJoints].Items!;
+                if (!Crosses(ends.Select(e => e.Number))) continue;
+                foreach (var e in ends.Where(e => JointStory(e.Number) == number)) Lift(e, FrameObject, i + 1);
+                if (ends.Any(e => JointStory(e.Number) > number)) grows.Add(frames[i]);
+            }
+            foreach (var f in grows)
+            {
+                var bay = LineBayOf(f);
+                if (spans.Contains(bay)) continue;
+                var fi = f.Items!;
+                if (frames.Any(o => !grows.Contains(o) && o.Items![8].Number == fi[8].Number && o.Items[FBay].Number == fi[FBay].Number))
+                    throw Refused($"a story inserted under frame {fi[FName].Text}, whose bay a frame that does not reach below the new level shares");
+                spans.Add(bay);
+            }
+            // An area's corners on the story under the new one go up onto it as a frame's ends do; a corner lower down
+            // stays, and ETABS leaves the area's bay as it was (S02: the 86 walls from the base up to ST-00-GF-TOC keep
+            // their bays' 2 stories below).
+            for (var i = 0; i < shells.Count; i++)
+            {
+                var corners = shells[i].Items![SJoints].Items!;
+                if (Crosses(corners.Select(e => e.Number))) foreach (var e in corners.Where(e => JointStory(e.Number) == number)) Lift(e, AreaObject, i + 1);
+            }
+            foreach (var j in lifted.Keys) Connections(joints[j - 1]);
         }
         var underElevation = under.Field("Elevation")!.Double;
         var story = Fresh(under);
@@ -250,6 +290,7 @@ public sealed partial class EdbEdits
         t[7].Number = guides.Count;
         t[9].Number++;
 
+        foreach (var bay in spans) bay.Items![6].Number++;
         foreach (var j in joints) { if (j.Items![JStory].Number >= number) j.Items[JStory].Number++; if (k == 0 && j.Items[20].Items is { Count: > 0 } flags) flags[0].Number = 0; }
         foreach (var f in frames) { if (f.Items![FStory].Number >= number) f.Items[FStory].Number++; if (k == 0 && f.Items[127].Items is { Count: > 0 } flags) flags[0].Number = 0; }
         foreach (var s in shells) { if (s.Items![SStory].Number >= number) s.Items[SStory].Number++; if (k == 0 && s.Items[64].Items is { Count: > 0 } flags) flags[0].Number = 0; }
@@ -257,6 +298,29 @@ public sealed partial class EdbEdits
         foreach (var a in Model.Section(LoadsSection).All("AutoSeismicLoad")) foreach (var i in new[] { 20, 22 }) if (a.Items![i].Number >= number) a.Items[i].Number++;
         foreach (var a in Model.Section(LoadsSection).All("AutoWindLoad")) foreach (var i in new[] { 11, 13 }) if (a.Items![i].Number >= number) a.Items[i].Number++;
         foreach (var s in Model.Section(LoadsSection).All("SelectedStory").Concat(Model.Section(DesignSection).All("SelectedStory"))) if (s.Items![0].Number >= number) s.Items[0].Number++;
+
+        // The joints the lifted ends go to: each a copy of the joint they stood on, named by the lowest free number, on
+        // the new story and still at the old level (the height change below lifts it), listing only the lifted objects
+        // (S02: 44 joints at the end of the list; fields 29, 32, 47 and 48 zero).
+        foreach (var (j, ends) in lifted.OrderBy(p => p.Key))
+        {
+            var old = joints[j - 1];
+            var joint = Fresh(old);
+            var f = joint.Items!;
+            SetText(f[JName], FirstFreeNumber(joints, JName));
+            f[JStory].Number = number;
+            f[JForces].Items = null; // the loads stay on the joint below (S02: joint 494's stay, 4793 has none)
+            foreach (var i in new[] { 29, JAnalysisNumber, 47, JFloorMesh }) if (f[i].Kind != Kind.List) f[i].Number = 0;
+            var (types, numbers) = Connections(joint);
+            var sorted = ends.OrderBy(e => e.Type).ThenBy(e => e.Number).Select(e => (e.Type, e.Number)).Distinct().ToList();
+            var (t0, n0) = (types.Items![0], numbers.Items![0]);
+            types.Items = sorted.Select(e => Int(t0, e.Type)).ToList();
+            numbers.Items = sorted.Select(e => Int(n0, e.Number)).ToList();
+            f[JConnected].Number = sorted.Count;
+            joints.Add(joint);
+            foreach (var (type, objectNumber) in sorted) DisconnectIfListed(old, type, objectNumber);
+            foreach (var e in ends) e.End.Number = joints.Count;
+        }
 
         if (k == 0)
         {
@@ -275,6 +339,62 @@ public sealed partial class EdbEdits
         }
         SetDouble(story.Field("Elevation")!, underElevation + height);
         BitConverter.GetBytes(underElevation + height).CopyTo(guide.Items![2].Bytes, GuideOrdinate);
+        Changed();
+    }
+    /// <summary>Deletes the top story once the objects on it are gone, as ETABS 23.2 saved S04 of Ahmed's run copy (Edit
+    /// Stories > Delete Story > Delete Existing Structure at Story, ROOF-TOC): the story record and its level guide go, the
+    /// tower's counts drop by one, every story number below goes one up, and what is on the new top story is on the top
+    /// (a joint's field 20 flag, an area's 64 and a beam's or column's 127 go to 1; a brace's stays 0). A story lower down
+    /// is refused by name until ETABS's own save of one is captured.</summary>
+    public void DeleteStory(string name)
+    {
+        var stories = Stories();
+        if (!stories.All(s => Is(s, "Story", 3))) throw Refused("stories not of format 3, the one S04 had");
+        var k = stories.FindIndex(s => s.Field("Name")?.Text == name);
+        if (k < 0) throw new InvalidDataException($"The model has no story {name}.");
+        if (k != 0) throw Refused($"deleting story {name}, which is not the top one (ETABS's save of a lower story deleted is not captured yet)");
+        if (stories.Count < 3) throw Refused("deleting the only story above the base");
+        var number = k + 1;
+        var tower = Model.Section(1).All("Tower").Single();
+        var t = tower.Items!;
+        var guides = t[8].Items ?? throw NoTemplate("the tower's level guides");
+        var guide = guides.FirstOrDefault(g => g.Class == "Guide" && g.Field("Name")?.Text == name) ?? throw NoTemplate($"the level guide of {name}");
+        var joints = List(ObjectsSection, JointList, "joints");
+        var frames = List(ObjectsSection, FrameList, "frames");
+        var shells = List(ObjectsSection, ShellList, "areas");
+        foreach (var j in joints) if (!Is(j, "Joint", 8)) throw Refused($"joint {j.Items![JName].Text} of format {j.Format}");
+        foreach (var f in frames) if (!Is(f, "Frame", 17)) throw Refused($"frame {f.Items![FName].Text} of format {f.Format}");
+        foreach (var sh in shells) if (!Is(sh, "Shell", 30)) throw Refused($"area {sh.Items![SName].Text} of format {sh.Format}");
+        // The joints left on it once its objects are gone (a joint drawn on its own, as joint 4772 of the run copy) go
+        // with it, as ETABS's Delete Existing Structure took them (S04: 4641 joints).
+        var used = frames.SelectMany(f => f.Items![FJoints].Items ?? []).Concat(shells.SelectMany(a => a.Items![SJoints].Items ?? [])).Select(v => (int)v.Number).ToHashSet();
+        var lone = Enumerable.Range(1, joints.Count).Where(n => joints[n - 1].Items![JStory].Number == number).ToList();
+        if (lone.FirstOrDefault(n => used.Contains(n)) is > 0 and var held) throw Refused($"deleting story {name} while joint {joints[held - 1].Items![JName].Text} is still used on it");
+        if (lone.FirstOrDefault(n => joints[n - 1].Items![JRestraint].Class is not null) is > 0 and var fixedJoint) throw Refused($"deleting story {name}, whose joint {joints[fixedJoint - 1].Items![JName].Text} has a support; ETABS's own delete of such a joint is not proven");
+        foreach (var a in Model.Section(LoadsSection).All("AutoSeismicLoad")) if (a.Format != 10) throw Refused($"an auto seismic load of format {a.Format}");
+        foreach (var a in Model.Section(LoadsSection).All("AutoWindLoad")) if (a.Format != 11) throw Refused($"an auto wind load of format {a.Format}");
+
+        if (lone.Count > 0)
+        {
+            var groups = Model.Section(GroupsSection).All("Group").Where(g => g.Field("IsAll")?.Number == 0).ToList();
+            foreach (var g in groups) if (!Is(g, "Group", 7)) throw Refused($"group {g.Field("Name")?.Text} of format {g.Format}");
+            foreach (var n in lone.OrderByDescending(n => n)) RemoveJoint(n, joints, frames, shells, groups);
+            DropOrphanPoints(joints);
+        }
+        var storyList = t[10].Items ?? throw NoTemplate("the tower's stories");
+        storyList.Remove(stories[k]);
+        foreach (var st in storyList) if (st.Items![2].Number == number) st.Items[2].Number = 0; else if (st.Items[2].Number > number) st.Items[2].Number--;
+        guides.Remove(guide);
+        t[6].Number--;
+        t[7].Number = guides.Count;
+        t[9].Number--;
+        foreach (var j in joints) { if (j.Items![JStory].Number > number) j.Items[JStory].Number--; if (j.Items[JStory].Number == 1 && j.Items[20].Items is { Count: > 0 } flags) flags[0].Number = 1; }
+        foreach (var f in frames) { if (f.Items![FStory].Number > number) f.Items[FStory].Number--; if (f.Items[FStory].Number == 1 && f.Items[8].Number != 3 && f.Items[127].Items is { Count: > 0 } flags) flags[0].Number = 1; }
+        foreach (var sh in shells) { if (sh.Items![SStory].Number > number) sh.Items[SStory].Number--; if (sh.Items[SStory].Number == 1 && sh.Items[64].Items is { Count: > 0 } flags) flags[0].Number = 1; }
+        foreach (var w in Model.Section(DesignSection).All("WallOverwrite")) if (w.Field("StoryNumber") is { Number: > 0 } n && n.Number > number) n.Number--;
+        foreach (var a in Model.Section(LoadsSection).All("AutoSeismicLoad")) foreach (var i in new[] { 20, 22 }) if (a.Items![i].Number > number) a.Items[i].Number--;
+        foreach (var a in Model.Section(LoadsSection).All("AutoWindLoad")) foreach (var i in new[] { 11, 13 }) if (a.Items![i].Number > number) a.Items[i].Number--;
+        foreach (var st in Model.Section(LoadsSection).All("SelectedStory").Concat(Model.Section(DesignSection).All("SelectedStory"))) if (st.Items![0].Number > number) st.Items[0].Number--;
         Changed();
     }
 }

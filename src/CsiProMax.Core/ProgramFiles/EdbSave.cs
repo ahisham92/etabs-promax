@@ -265,6 +265,7 @@ public static class EdbSave
         // slab/wall properties, frame sections, materials), each list from its end: a definition is taken from the end of
         // its list (EdbEdits.DeleteMaterial and the rest), so nothing added in the same save may come after it first.
         var deletes = new List<(int Order, string What, Action<EdbEdits> Step)>();
+        var storyDeletes = new List<(string What, Action<EdbEdits> Step)>();
         void Delete(int order, string what, Action<EdbEdits> step) { deletes.Add((order, what, step)); edits.Add(what); }
 
         // Load patterns: new ones of a type the model has.
@@ -407,6 +408,10 @@ public static class EdbSave
                 var (name, height, below) = (now.Stories[i].Name, now.Stories[i].Height, now.Stories[i - 1].Name);
                 Do($"add story {name} above {below}, height {N(height)}", e => e.InsertStory(name, height, below));
             }
+        // Stories deleted with what stood on them (define_stories, as ETABS saved S04): after the objects' deletes, top first.
+        else if (now.Stories.Count < was.Stories.Count && was.Stories.Where(w => now.Stories.Any(st => st.Name == w.Name)).Select(w => w.Name).SequenceEqual(now.Stories.Select(st => st.Name)))
+            foreach (var gone in Enumerable.Reverse(was.Stories).Where(w => now.Stories.All(st => st.Name != w.Name)).ToList())
+                storyDeletes.Add(($"delete story {gone.Name}", e => e.DeleteStory(gone.Name)));
         else if (now.Stories.Count != was.Stories.Count || now.Stories.Any(st => was.Stories.All(w => w.Name != st.Name))) No("adding, removing or reordering stories");
 
         // Grid lines (Ahmed 2026-12-05, add_grids and define_grids in the every-button test): new, moved, re-bubbled
@@ -746,7 +751,9 @@ public static class EdbSave
                 var pattern = l.Pattern;
                 Do($"{label}: force in {pattern}", e => e.AddJointForce(unique, pattern, v[0], v[1], v[2], v[3], v[4], v[5]));
             }
-            foreach (var (key, n) in a) if (n > 0) No($"deleting or changing a joint load ({key})");
+            // A joint load on a story deleted goes with the story's joints (S04).
+            var goneStories = was.Stories.Where(w => now.Stories.All(st => st.Name != w.Name)).Select(w => w.Name).ToHashSet(StringComparer.Ordinal);
+            foreach (var (key, n) in a) if (n > 0 && !goneStories.Contains(key.Split('|')[1])) No($"deleting or changing a joint load ({key})");
         }
 
         // New rebar sizes (Define > Reinforcing Bar Sizes): a name, an area and a diameter.
@@ -828,14 +835,36 @@ public static class EdbSave
         // Everything else the two models hold, compared as text: any other difference is named.
         var covered = new HashSet<string>(StringComparer.Ordinal) { "STEELPREFERENCE", "REBARDEFINITION", "TENDONSECTION", "LINKPROP", "LOADPATTERN", "COMBO", "LINEASSIGN", "AREAASSIGN", "POINTASSIGN", "LINELOAD", "SHELLUNIFORMLOAD", "AREALOAD", "POINTLOAD",
             "MATERIAL", "FRAMESECTION", "CONCRETESECTION", "SHELLPROP", "STORY", "LOADCASE", "LINE", "AREA", "POINT", "GRID" };
-        foreach (var d in Differences(was, now))
+        // An auto seismic or wind load whose top or bottom story is deleted follows it to the nearest story kept (S04):
+        // DeleteStory writes that, and the read-back checks it.
+        var storiesGone = was.Stories.Where(w => now.Stories.All(st => st.Name != w.Name)).Select(w => w.Name).ToList();
+        var diffs = Differences(was, now);
+        var followed = new HashSet<string>();
+        if (storiesGone.Count > 0)
+        {
+            var storyNames = was.Stories.Select(w => w.Name).ToList();
+            string? Near(string gone, int step)
+            {
+                for (var i = storyNames.IndexOf(gone) + step; i >= 0 && i < storyNames.Count; i += step) if (!storiesGone!.Contains(storyNames[i])) return storyNames[i];
+                return null;
+            }
+            string Follow(string line) => System.Text.RegularExpressions.Regex.Replace(line, "(TOPSTORY|BOTTOMSTORY)(\\s+)\"([^\"]*)\"", x =>
+                storiesGone.Contains(x.Groups[3].Value) && Near(x.Groups[3].Value, x.Groups[1].Value == "TOPSTORY" ? -1 : 1) is { } to ? $"{x.Groups[1].Value}{x.Groups[2].Value}\"{to}\"" : x.Value);
+            foreach (var d in diffs.Where(d => d.StartsWith("only in the file: SEISMIC ", StringComparison.Ordinal) || d.StartsWith("only in the file: WIND ", StringComparison.Ordinal)))
+            {
+                var moved = "only in the Engine: " + Follow(d["only in the file: ".Length..]);
+                if (moved != "only in the Engine: " + d["only in the file: ".Length..] && diffs.Contains(moved)) { followed.Add(d); followed.Add(moved); }
+            }
+        }
+        foreach (var d in diffs)
         {
             var word = d.Split(": ", 2)[1].Split(' ')[0];
-            if (covered.Contains(word)) continue;
+            if (covered.Contains(word) || followed.Contains(d)) continue;
             refused.Add(d.Replace("only in the Engine: ", "the Engine's line ").Replace("only in the file: ", "the file's line ") + " is not written into the .EDB yet");
             if (refused.Count > 20) break;
         }
         plan.InsertRange(0, deletes.OrderBy(d => d.Order).Select(d => (d.What, d.Step)));
+        foreach (var d in storyDeletes) { plan.Add(d); edits.Add(d.What); }
         return plan;
     }
 
