@@ -43,6 +43,13 @@ public sealed partial class EdbEdits
             if (v.Kind == Kind.Int32) { if (d != Math.Floor(d)) throw Refused($"the steel preference {key} {value}"); v.Number = (long)d; }
             else SetDouble(v, d);
         }
+        // Fields 60 and 62 (no table holds them): 00-base has 0.9 and 0.85, and every file ETABS 23.2 saved after applying
+        // this table has 0.85 and 0.9 (J01, H15a, H15b, I09; J05-resave and J05-pier-llrf too). Other values are unseen.
+        var (f60, f62) = (p.Items![60], p.Items[62]);
+        if (f60.Kind != Kind.Double || f62.Kind != Kind.Double || !((f60.Double, f62.Double) is (0.9, 0.85) or (0.85, 0.9)))
+            throw Refused($"steel preferences whose fields 60 and 62 are {N(f60.Double)} and {N(f62.Double)} (only 0.9/0.85 and 0.85/0.9 are seen)");
+        SetDouble(f60, 0.85);
+        SetDouble(f62, 0.9);
         SetText(p.Field("Guid")!, Guid.NewGuid().ToString("D"));
         Changed();
     }
