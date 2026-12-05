@@ -1,0 +1,127 @@
+using static CsiProMax.ProgramFiles.RecordLayouts;
+
+namespace CsiProMax.ProgramFiles;
+
+/// <summary>
+/// New definitions with the Engine's own values (Ahmed 2026-12-05: every Engine change saved straight into the .EDB of
+/// his real model). The writer copies a definition the file has, then gives it what the Engine set: a concrete's grade,
+/// weight, E, U and A; a frame section's or slab/wall property's stiffness modifiers; a concrete beam's bar materials and
+/// covers. Fields learnt from ETABS 23.2's own saves on his run copy (R03, R15 of the big test, 2026-12-05).
+/// </summary>
+public sealed partial class EdbEdits
+{
+    /// <summary>Gives a material the Engine's grade, weight per volume (mass kept at the file's own ratio of mass to
+    /// weight), and isotropic E, U and A, in all three directions, with G = E / 2(1 + U), as R15 holds them.</summary>
+    public void SetMaterialValues(string name, string? grade, double? weight, double? e, double? u, double? a)
+    {
+        var materials = Model.Section(PropertiesSection).Field("Materials")?.Items ?? throw NoTemplate("the material list");
+        var m = materials.FirstOrDefault(x => x.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no material {name}.");
+        if (!Is(m, "MaterialProperty", 3) || m.Field("SymType")!.Number != 0) throw Refused($"material {name}, which is not isotropic");
+        if (grade is not null) SetText(m.Field("Grade")!, grade);
+        if (weight is { } w)
+        {
+            var (mass, was) = (m.Field("MassPerVolume")!, m.Field("WeightPerVolume")!);
+            if (was.Double <= 0) throw Refused($"a weight on material {name}, whose weight is 0");
+            SetDouble(mass, mass.Double / was.Double * w);
+            SetDouble(was, w);
+        }
+        var temperatures = m.Field("Temperatures")?.Items;
+        if (temperatures is not { Count: 1 } || temperatures[0] is not { Class: "MaterialTemperature", Format: 4 } t) throw Refused($"material {name}, which has values at more than one temperature");
+        var (eList, gList, uList, aList) = (t.Field("E")!.Items!, t.Field("G")!.Items!, t.Field("U")!.Items!, t.Field("A")!.Items!);
+        double ev = e ?? eList[0].Double, uv = u ?? uList[0].Double;
+        for (var k = 0; k < 3; k++)
+        {
+            SetDouble(eList[k], ev);
+            SetDouble(uList[k], uv);
+            SetDouble(gList[k], ev / (2 * (1 + uv)));
+            if (a is { } av) SetDouble(aList[k], av);
+        }
+        Changed();
+    }
+
+    /// <summary>Sets a frame section's eight stiffness modifiers (area, As2, As3, J, I22, I33, mass, weight).</summary>
+    public void SetFrameSectionModifiers(string name, IReadOnlyList<double> modifiers)
+    {
+        var s = FrameSectionRecord(name);
+        var list = s.Field("Modifiers")?.Items;
+        if (list is not { Count: 8 } || modifiers.Count != 8) throw NoTemplate($"the modifiers of frame section {name}");
+        for (var k = 0; k < 8; k++) SetDouble(list[k], modifiers[k]);
+        Changed();
+    }
+
+    /// <summary>Sets a concrete beam section's bar materials and top and bottom covers (ConcreteProperties fields 1, 2: the
+    /// longitudinal and tie materials by place in the material list from 1; 4, 5: covers), as B1800x600 of the run copy holds them.</summary>
+    public void SetBeamRebar(string name, string longBars, string ties, double coverTop, double coverBottom)
+    {
+        var s = FrameSectionRecord(name);
+        var c = s.Field("Concrete") is { Class: "ConcreteProperties", Format: 6 } own ? own.Items! : throw NoTemplate($"the rebar of frame section {name}");
+        var materials = Model.Section(PropertiesSection).Field("Materials")!.Items!;
+        int Index(string material) => materials.FindIndex(x => x.Field("Name")?.Text == material) is var i and >= 0 ? i + 1 : throw new InvalidDataException($"The model has no material {material}.");
+        c[1].Number = Index(longBars);
+        c[2].Number = Index(ties);
+        SetDouble(c[4], coverTop);
+        SetDouble(c[5], coverBottom);
+        Changed();
+    }
+
+    /// <summary>Sets a slab or wall property's ten stiffness modifiers (f11 f22 f12 m11 m22 m12 v13 v23 mass weight).</summary>
+    public void SetShellPropertyModifiers(string name, IReadOnlyList<double> modifiers)
+    {
+        var shells = Model.Section(PropertiesSection).Field("Shells")?.Items ?? throw NoTemplate("the slab and wall property list");
+        var s = shells.FirstOrDefault(x => x.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no slab or wall property {name}.");
+        var list = s.Field("Modifiers")?.Items;
+        if (list is not { Count: 10 } || modifiers.Count != 10) throw NoTemplate($"the modifiers of {name}");
+        for (var k = 0; k < 10; k++) SetDouble(list[k], modifiers[k]);
+        Changed();
+    }
+
+    Value FrameSectionRecord(string name)
+    {
+        var sections = Model.Section(PropertiesSection).Field("FrameSections")?.Items ?? throw NoTemplate("the frame section list");
+        var s = sections.FirstOrDefault(x => x.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no frame section {name}.");
+        return Is(s, "FrameSection", 19) ? s : throw Refused($"frame section {name}, which is not of the proven format");
+    }
+
+    /// <summary>Millimetres per file length unit (1 or 1000): a frame's auto mesh record holds 76.2 mm in its field 8
+    /// in every model seen (as AddColumn reads it).</summary>
+    double MillimetresPerUnit()
+    {
+        foreach (var frame in List(ObjectsSection, FrameList, "frames"))
+            if (frame.Items!.ElementAtOrDefault(FAutoMesh)?.Items is { Count: > 8 } mesh && mesh[8].Kind == Kind.Double && mesh[8].Double > 0)
+                return Math.Pow(10, Math.Round(Math.Log10(76.2 / mesh[8].Double)));
+        return 1;
+    }
+
+    /// <summary>A frame's local axes from its I to J vector, by rows X, Y, Z and columns axis 1, 2, 3: axis 1 along it, axis
+    /// 3 = 1 x Z (1 x X within 0.001 of vertical) and 2 = 3 x 1, each scaled by the reciprocal of its length (as SdbEdits
+    /// does for SAP2000), then axes 2 and 3 turned about 1 by the frame's angle. Frame 0 of Ahmed's run copy at 89.9922
+    /// degrees comes out as ETABS 23.2 saved it in R16 to the last digit or so.</summary>
+    static void StretchedAxes(Value axes, double dx, double dy, double dz, double degrees)
+    {
+        if (axes.Items is not { Count: 9 } m) throw NoTemplate("a frame's local axes");
+        var r1 = 1 / Math.Sqrt(dx * dx + dy * dy + dz * dz);
+        double[] a1 = [dx * r1, dy * r1, dz * r1];
+        var vertical = Math.Sqrt(a1[0] * a1[0] + a1[1] * a1[1]) < 1e-3;
+        double[] a3 = vertical ? [0, a1[2], -a1[1]] : [a1[1], -a1[0], 0];
+        var r3 = 1 / Math.Sqrt(a3[0] * a3[0] + a3[1] * a3[1] + a3[2] * a3[2]);
+        a3 = [a3[0] * r3, a3[1] * r3, a3[2] * r3];
+        double[] a2 = [a3[1] * a1[2] - a3[2] * a1[1], a3[2] * a1[0] - a3[0] * a1[2], a3[0] * a1[1] - a3[1] * a1[0]];
+        var r2 = 1 / Math.Sqrt(a2[0] * a2[0] + a2[1] * a2[1] + a2[2] * a2[2]);
+        a2 = [a2[0] * r2, a2[1] * r2, a2[2] * r2];
+        var t = Math.PI * degrees / 180;
+        double c = Math.Cos(t), s = Math.Sin(t);
+        for (var row = 0; row < 3; row++)
+        {
+            SetDouble(m[row * 3], a1[row]);
+            SetDouble(m[row * 3 + 1], c * a2[row] + s * a3[row]);
+            SetDouble(m[row * 3 + 2], c * a3[row] - s * a2[row]);
+        }
+    }
+
+    /// <summary>A floor's insertion point: at its top (1) or middle (0), the shell's InsertionTop field.</summary>
+    public void SetAreaInsertionTop(string area, bool top)
+    {
+        var shell = Find(List(ObjectsSection, ShellList, "areas"), SName, area, "area", "Shell", 30);
+        shell.Field("InsertionTop")!.Number = top ? 1 : 0;
+    }
+}

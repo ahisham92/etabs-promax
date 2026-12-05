@@ -368,7 +368,6 @@ static class EdbEditsTests
             Check(List(back, 4, 1)[^1].Items![21].Number == 3, "BM300x600 is section 3");
             new EdbEdits(back).DeleteFrame("8");
             Check(back.Write().AsSpan().SequenceEqual(before), "the frame, its bay and the joints' connections gone, nothing else changed");
-            Refused(() => new EdbEdits(back).DeleteFrame("1"), "not the last frame", "a frame in the middle of the list");
         });
 
         yield return ("EDB edits: a slab panel gets a floor bay, its edges, the program's corner areas to the bit, centroid and polar moment", () =>
@@ -386,7 +385,7 @@ static class EdbEditsTests
             Check(Connected(List(back, 4, 0)[1]) == ("2 2 2 3 3", "1 2 6 1 2"), "joint 2 lists both areas");
             Refused(() => new EdbEdits(back).AddArea(["2", "3", "6", "5"], "SLAB200"), "exists already", "a second slab on the same bay");
             Refused(() => new EdbEdits(back).AddArea(["2", "5", "6", "3"], "SLAB200"), "counter-clockwise", "clockwise joints");
-            Refused(() => new EdbEdits(back).AddArea(["1", "2", "5"], "SLAB200"), "of 3 joints", "a triangle");
+            Refused(() => new EdbEdits(back).AddArea(["1", "2", "5"], "SLAB200"), "four edge releases", "a triangle on a model whose floors keep no fourth edge release (R13 proved three corners on one that does)");
         });
 
         yield return ("EDB edits: a joint moved in plan gets its plan point renamed in place", () =>

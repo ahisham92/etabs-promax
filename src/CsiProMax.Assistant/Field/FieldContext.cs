@@ -365,6 +365,9 @@ public sealed class FieldContext(CsiProgram program, string folder, ICsiLink lin
             throw new FieldCheckException("it should have refused, and went through");
         });
 
+    /// <summary>Called after each tool that went through (the Engine's command test saves the .EDB after each change).</summary>
+    public Action<string, Tool>? AfterTool { get; set; }
+
     /// <summary>Runs an offered tool without recording a step, for a step that looks at the outcome itself. It counts as run.</summary>
     public JsonNode Call(string name, string json)
     {
@@ -381,6 +384,7 @@ public sealed class FieldContext(CsiProgram program, string folder, ICsiLink lin
         }
         if (WordsOf(answer).Select(w => (Text: w, Other: NamesAnotherProgram(w))).FirstOrDefault(w => w.Other is not null) is { Other: { } named } wrong)
             throw new FieldCheckException($"{name} answered in {named}'s words, and this is {Link.Program.Name}: {wrong.Text}");
+        AfterTool?.Invoke(name, tool);
         return answer;
     }
 

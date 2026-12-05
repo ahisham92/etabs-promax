@@ -1,0 +1,97 @@
+using CsiProMax.Model;
+using CsiProMax.ProgramFiles;
+
+/// <summary>
+/// The Engine's new definitions, story heights and areas saved straight into Ahmed's run copy (Ahmed 2026-12-05, 13:00
+/// deadline): each kind is written, and the file read back holds every value the Engine gave. Where ETABS 23.2 saved the
+/// same change itself (etabs-saves/run-copy R13-R16), the written file is checked against that save. Needs the big-test
+/// folder (CPM_BIG_TEST), which is not in the public repo.
+/// </summary>
+static class EdbSaveObjects2Tests
+{
+    static void Check(bool condition, string what) { if (!condition) throw new Exception(what); }
+
+    public static IEnumerable<(string, Action)> All()
+    {
+        var folder = Environment.GetEnvironmentVariable("CPM_BIG_TEST");
+        if (string.IsNullOrEmpty(folder)) yield break;
+        var copy = Path.Combine(folder, "models", "run-copy.EDB");
+        var saves = Path.Combine(folder, "etabs-saves", "run-copy");
+
+        StructuralModel Written(string name, Action<StructuralModel> change)
+        {
+            var model = EdbSave.Open(copy);
+            change(model);
+            var output = Path.Combine(Path.GetTempPath(), "cpm-objects2-" + name + ".EDB");
+            var r = EdbSave.Save(copy, model, output);
+            Check(r.Written, name + " not written: " + string.Join(" | ", r.Refused));
+            var back = EdbSave.Open(output);
+            // CPM_OBJECTS2_KEEP: a folder the written file is kept in (for cpm file-diff against ETABS's own save).
+            if (Environment.GetEnvironmentVariable("CPM_OBJECTS2_KEEP") is { Length: > 0 } keep) File.Copy(output, Path.Combine(keep, name + ".EDB"), overwrite: true);
+            File.Delete(output);
+            return back;
+        }
+        static string Lines(Definition d) => string.Join(" / ", d.Lines.Select(l => string.Join(" ", l)));
+
+        yield return ("edb save objects2: a new concrete with the Engine's grade, E, U, A and weight (R15)", () =>
+        {
+            var back = Written("concrete", m => m.AddConcrete("C 60 ENGINE", 60000, 36000000, 25));
+            var c = back.Materials.Single(x => x.Name == "C 60 ENGINE");
+            Check(c.Number("FC") == 60000 && c.Number("E") == 36000000 && c.Number("U") == 0.2 && c.Number("WEIGHTPERVOLUME") == 25 && c.Get("GRADE") == "C 60 ENGINE", Lines(c));
+            // ETABS's own save of a new 60 MPa concrete with E 36000000 (R15): the same strength, E, U and weight.
+            var etabs = EdbSave.Open(Path.Combine(saves, "R15-new-concrete.EDB")).Materials.Single(x => x.Name == "C 60 ENGINE");
+            foreach (var key in new[] { "FC", "E", "U", "WEIGHTPERVOLUME" }) Check(etabs.Number(key) == c.Number(key), key + ": " + Lines(etabs));
+        });
+
+        yield return ("edb save objects2: a new concrete beam section, slab and wall property with the Engine's own values", () =>
+        {
+            var back = Written("definitions", m =>
+            {
+                var conc = m.Materials.First(x => x.IsConcrete).Name;
+                m.AddRectangularSection("R 450x750", conc, 0.75, 0.45, true);
+                m.AddSlabSection("S 275 ENGINE", conc, 0.275);
+                m.AddWallSection("W 325 ENGINE", conc, 0.325);
+            });
+            Check(back.FrameSections.Single(x => x.Name == "R 450x750").Number("D") == 0.75, "section");
+            Check(back.ShellSections.Single(x => x.Name == "S 275 ENGINE").Get("MODELINGTYPE") == "ShellThin", "slab");
+            Check(back.ShellSections.Single(x => x.Name == "W 325 ENGINE").Number("WALLTHICKNESS") == 0.325, "wall");
+        });
+    
+        yield return ("edb save objects2: the first wall between two columns on a level, as ETABS saved it (R14)", () =>
+        {
+            // R14: AreaObj.AddByCoord from (-14.780479, 161.23415) to (-10.955718, 163.07182), LVL 01-TOC to LVL 02-TOC, W300.
+            var back = Written("wall", m => m.AddWall(-14.780479, 161.23415, -10.955718, 163.07182, "LVL 02-TOC", "W300"));
+            var etabs = EdbSave.Open(Path.Combine(saves, "R14-wall-two-columns.EDB"));
+            // Apart from the label (the Engine keeps its own, ETABS took W226) and ETABS's save log line, the same model.
+            var label = back.AreaAssigns.Last().Label;
+            var diff = EdbSave.Differences(back, etabs).Where(d => !d.Contains("File saved as")).Select(d => d.Replace('"' + label + '"', "\"W226\"")).ToList();
+            var left = diff.Where(d => !diff.Contains(d.StartsWith("only in the file: ") ? "only in the Engine: " + d[18..] : "only in the file: " + d[20..])).ToList();
+            Check(left.Count == 0, "walls: " + string.Join(" | ", left.Take(8)));
+        });
+    
+        yield return ("edb save objects2: a story height with sloping frames and walls across it, as ETABS saved it (R16)", () =>
+        {
+            // R16: Story.SetHeight(LVL 02-TOC, 5.0) from 4.8, every story above rising 0.2 m.
+            var back = Written("story", m => m.Stories.First(x => x.Name == "LVL 02-TOC").Height = 5.0);
+            var etabs = EdbSave.Open(Path.Combine(saves, "R16-story-height.EDB"));
+            var left = EdbSave.Differences(back, etabs).Where(d => !d.Contains("File saved as")).ToList();
+            Check(left.Count == 0, "story: " + string.Join(" | ", left.Take(8)));
+        });
+    
+        yield return ("edb save objects2: a slab over three columns, as ETABS saved it (R13)", () =>
+        {
+            // R13: AreaObj.AddByCoord over three column points on LVL 02-TOC with D600; ETABS labelled it F66.
+            var back = Written("slab3", m =>
+            {
+                m.AddSlab([(-14.780479, 161.23415), (-10.955718, 163.07182), (-9.568694, 159.33904)], "LVL 02-TOC", "D600");
+                // The API call's own insertion point (MIDDLE); the Engine's draw tool gives TOP, which is written as it is.
+                foreach (var l in m.AreaAssigns.Last().Extra) for (var i = 0; i + 1 < l.Count; i++) if (l[i] == "CARDINALPOINT") l[i + 1] = "\"MIDDLE\"";
+            });
+            var etabs = EdbSave.Open(Path.Combine(saves, "R13-slab-3-corners.EDB"));
+            var label = back.AreaAssigns.Last().Label;
+            var diff = EdbSave.Differences(back, etabs).Where(d => !d.Contains("File saved as")).Select(d => d.Replace('"' + label + '"', "\"F66\"")).ToList();
+            var left = diff.Where(d => !diff.Contains(d.StartsWith("only in the file: ") ? "only in the Engine: " + d[18..] : "only in the file: " + d[20..])).ToList();
+            Check(left.Count == 0, "slab: " + string.Join(" | ", left.Take(8)));
+        });
+    }
+}

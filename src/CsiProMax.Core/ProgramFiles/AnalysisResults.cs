@@ -142,6 +142,53 @@ public static class AnalysisResults
         return done;
     }
 
+    /// <summary>
+    /// What ETABS 23.2 drops on any change to the model, results or not (Ahmed's run copy, 2026-12-05: R00 saved as it
+    /// was, R10 the same with one beam deleted): the floors' and walls' mesh and what the analysis works out
+    /// (ZeroComputed), the frame mesh pieces' flag 94 (256 to 0), and each wall section's design state (field 3's flag to
+    /// 0, field 26 to 1, fields 27 and 28 to 0). Says what it changed.
+    /// </summary>
+    public static IReadOnlyList<string> ModelChanged(ProgramModel model)
+    {
+        // Only the mesh goes: ETABS 23.2 kept cases, combos and story results when a beam was deleted (R00 to R10).
+        var done = new List<string>();
+        var shells = Enumerable.Range(1, model.SectionCount).Sum(n => DropShellMesh(model.Section(n)));
+        if (shells > 0) done.Add($"{shells} floor and wall meshes to be made again");
+        var pieces = 0;
+        foreach (var piece in Enumerable.Range(1, model.SectionCount).SelectMany(s => model.Section(s).All(FrameMeshPieceClass)))
+            if (piece.Format == 3 && piece.Items!.Count > 94 && piece.Items[94] is { Kind: RecordLayouts.Kind.Int32 or RecordLayouts.Kind.Int64 or RecordLayouts.Kind.Int16 } flag && flag.Number != 0)
+            { flag.Number = 0; pieces++; }
+        if (pieces > 0) done.Add($"{pieces} frame mesh pieces marked to be meshed again");
+        var walls = 0;
+        foreach (var w in Enumerable.Range(1, model.SectionCount).SelectMany(s => model.Section(s).All("WallSection")))
+        {
+            if (w.Format != 3 || w.Items!.Count <= 28 || w.Items[3].Items is not { Count: > 1 } state || state[1].Number == 0) continue;
+            state[0].Number = 0; state[1].Number = 0;
+            if (w.Items[26].Kind == RecordLayouts.Kind.Double) SetDouble(w.Items[26], 1);
+            w.Items[27].Number = 0;
+            w.Items[28].Number = 0;
+            walls++;
+        }
+        if (walls > 0) done.Add($"{walls} wall section designs cleared");
+        return done;
+    }
+
+    static int DropShellMesh(Value s)
+    {
+        var changed = 0;
+        foreach (var sh in s.All("Shell"))
+        {
+            if (sh.Items!.Count <= ShellMeshed || sh.Field("NumMeshPoints") is not { } points || sh.Field("NumMeshElements") is not { } elements) continue;
+            if (sh.Items[ShellMeshed].Number == 0 && points.Number == 0 && elements.Number == 0) continue;
+            sh.Items[ShellMeshed].Number = 0;
+            points.Number = 0; elements.Number = 0;
+            foreach (var list in new[] { sh.Items[sh.Items.IndexOf(points) + 1], sh.Items[sh.Items.IndexOf(elements) + 1] })
+            { list.Items = null; list.Rows = list.Columns = 0; }
+            changed++;
+        }
+        return changed;
+    }
+
     /// <summary>Puts back to 0 what the analysis works out and keeps in the model's own records, as 168c to 168d showed.</summary>
     static IEnumerable<string> ZeroComputed(ProgramModel model)
     {
@@ -166,16 +213,7 @@ public static class AnalysisResults
                 if (piece.Items!.Count > FrameCrackedRecord && piece.Items[FrameCrackedRecord] is { Kind: RecordLayouts.Kind.Double } factor && factor.Double != 1)
                 { SetDouble(factor, 1); changed++; }
             // A floor or wall's mesh made by the analysis.
-            foreach (var sh in s.All("Shell"))
-            {
-                if (sh.Items!.Count <= ShellMeshed || sh.Field("NumMeshPoints") is not { } points || sh.Field("NumMeshElements") is not { } elements) continue;
-                if (sh.Items[ShellMeshed].Number == 0 && points.Number == 0 && elements.Number == 0) continue;
-                sh.Items[ShellMeshed].Number = 0;
-                points.Number = 0; elements.Number = 0;
-                foreach (var list in new[] { sh.Items[sh.Items.IndexOf(points) + 1], sh.Items[sh.Items.IndexOf(elements) + 1] })
-                { list.Items = null; list.Rows = list.Columns = 0; }
-                changed++;
-            }
+            changed += DropShellMesh(s);
             // The wall design the analysis made for each wall section.
             foreach (var w in s.All("WallSection"))
             {
