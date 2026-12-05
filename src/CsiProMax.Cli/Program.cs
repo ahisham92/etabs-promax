@@ -24,7 +24,7 @@ const string Help = """
                                  Changes an ETABS model file without the program, record by record, as ETABS saves the
                                  same change; an edit not proven yet is refused by name and nothing is written. Edits:
                                  add-joint x y z | move-joint name dx dy dz | add-frame i j section | add-column x y z1 z2 section | add-wall-panel j1 j2 j3 j4 property | add-opening x1 y1 .. x4 y4 z | release-m3 frame i|j|both | set-end-offsets frame i j rigid | set-frame-mesh frame segments | set-frame-wind frame ice coefficient | add-panel-zone joint | set-ss-curve material strain:stress ... | add-pier-section name material | add-frame-hinge frame relative-distance M3|P-M2-M3 |
-                                 add-hinge-axial-p name like-hinge A B C D E (force:displacement) io ls cp | add-th-function name time:value ... | set-auto-seismic|set-auto-wind pattern like-pattern|- code | add-rs-function name like-function code | set-frame-section
+                                 add-hinge-axial-p name like-hinge A B C D E (force:displacement) io ls cp | add-th-function name time:value ... | set-auto-seismic|set-auto-wind pattern like-pattern|- code | add-staged-case name stage | add-other-material name [like] | add-rs-function name like-function code | set-frame-section
                                  frame section | delete-frame name | add-frame-section name like depth width |
                                  add-area j1 j2 j3 j4 property | add-load-pattern name type | add-frame-load frame
                                  pattern value | set-restraint joint fixed|pinned | add-joint-force joint pattern
@@ -182,6 +182,8 @@ try
                     "add-th-function" => Do(() => edits.AddTimeHistoryFunction(S(1), w.Skip(2).Select(t => t.Split(':')).Select(t => (Number(t[0], w[0]), Number(t.ElementAtOrDefault(1) ?? throw new UserError($"'{args[a]}' needs time:value pairs."), w[0]))).ToList())),
                     "add-sd-section" => Do(() => { if (w.Length > 3 && w[2] == "like") edits.AddSdSectionLike(S(1), S(3)); else edits.AddSdSection(S(1), S(2)); }),
                     "add-pier-section" => Do(() => edits.AddPierSection(S(1), S(2))),
+                    "add-staged-case" => Do(() => edits.AddStagedConstructionCase(S(1), S(2))),
+                    "add-other-material" => Do(() => edits.AddOtherMaterial(S(1), w.Length > 2 ? S(2) : "")),
                     "add-rs-function" => Do(() => edits.AddResponseSpectrumFunction(S(1), string.Join(' ', w.Skip(3)), S(2))),
                     "add-frame-hinge" => Do(() => edits.AddFrameHinge(S(1), D(2), S(3))),
                     "add-hinge-axial-p" => Do(() => edits.AddAxialPHinge(S(1), S(2), w.Skip(3).Take(5).Select(t => t.Split(':')).Select(t => (Number(t[0], w[0]), Number(t.ElementAtOrDefault(1) ?? throw new UserError($"'{args[a]}' needs force:displacement pairs A to E."), w[0]))).ToList(), D(8), D(9), D(10))),

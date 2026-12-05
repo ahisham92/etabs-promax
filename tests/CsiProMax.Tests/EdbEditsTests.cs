@@ -973,6 +973,57 @@ static class EdbEditsTests
             Refused(() => new EdbEdits(back).SetAutoLateralLoad("LL2", true, "ASCE 7-10", "-"), "not a wind pattern", "a live pattern");
         });
 
+        yield return ("EDB edits (series 4): a staged construction case goes after the first case and the others move down", () =>
+        {
+            // 410 to 411 of series 4 (ETABS 23.2, 2026-12-05 check): SC1 with Stage1 adding group All went right after Dead;
+            // the cases after it moved down one place, and the cases there were marked to run.
+            var m = Open(Model());
+            var edits = new EdbEdits(m);
+            edits.AddLoadPattern("LL2", 3);
+            edits.AddLoadPattern("LL3", 3);
+            // A linear case of the program keeps one control displacement record (Dead and Live of 410).
+            foreach (var c in List(m, 6, 3)) c.Items![20].Items = [Rec("ControlDisplacement", 1)];
+            var back = Open(m.Write());
+            var before = List(back, 6, 3).Select(c => c.Items![0].Text).ToList();
+            new EdbEdits(back).AddStagedConstructionCase("SC1", "Stage1");
+            var again = Open(back.Write());
+            var cases = List(again, 6, 3);
+            Check(cases.Select(c => c.Items![0].Text).SequenceEqual(before.Take(1).Append("SC1").Concat(before.Skip(1))), "SC1 right after the first case");
+            Check(cases.Select((c, i) => c.Field("CaseIndex")!.Number == i).All(b => b), "every case's index is its place");
+            var sc1 = cases[1];
+            var stage = sc1.Items![20].Items![0].Items![5].Items!.Single();
+            Check(sc1.Field("Type")!.Number == 3 && sc1.Field("NLoads")!.Number == 0 && sc1.Items[18].Items is null && sc1.Field("RunState")!.Number == 0
+                && sc1.Items[20].Items![0].Field("NStages")!.Number == 1, "SC1: staged construction, no loads, one stage, not run");
+            Check(stage.Field("Name")!.Text == "Stage1" && stage.Field("NOperations")!.Number == 1 && stage.Items![5].Items![0].Number == 1 && stage.Items[7].Items![0].Number == 1
+                && stage.Items[11].Items![0].Double == 1, "Stage1 adds group All");
+            Check(cases.Where(c => c != sc1).All(c => c.Field("RunState")!.Number != 0), "the other cases marked to run");
+            Refused(() => new EdbEdits(again).AddStagedConstructionCase("SC2", "Stage1"), "only linear static, modal and response spectrum", "a second staged case");
+            Refused(() => new EdbEdits(again).AddStagedConstructionCase("SC1", "Stage1"), "a second load case named SC1", "a name used already");
+        });
+
+        yield return ("EDB edits (series 4): an Other material with the program's defaults", () =>
+        {
+            // 412 to 413 of series 4 (PropMaterial.AddMaterial, type Other): OTHER1's records with a new name and GUIDs,
+            // the API's note, white, no grade, the default isotropic values and an empty stress-strain curve.
+            var m = Open(Model());
+            var materials = m.Section(2).Field("Materials")!.Items!;
+            Refused(() => new EdbEdits(m).AddOtherMaterial("OTHER2", ""), "nothing to copy for an Other material", "a model with no Other material");
+            var other = Open(m.Write()).Section(2).Field("Materials")!.Items![0];
+            Txt(other.Field("Name")!, "OTHER1"); other.Field("Type")!.Number = 3; other.Field("Color")!.Number = 255;
+            var ot = other.Field("Temperatures")!.Items![0];
+            ot.Field("U")!.Items = Doubles(0.3, 0.3, 0.3); ot.Field("A")!.Items = Doubles(1E-05, 1E-05, 1E-05);
+            materials.Add(other);
+            var back = Open(m.Write());
+            new EdbEdits(back).AddOtherMaterial("OTHER2", "");
+            var again = Open(back.Write());
+            var o2 = again.Section(2).Field("Materials")!.Items![^1];
+            var t = o2.Field("Temperatures")!.Items![0];
+            Check(o2.Field("Name")!.Text == "OTHER2" && o2.Field("Type")!.Number == 3 && o2.Field("Color")!.Number == 16777215 && o2.Field("Grade")!.Text == "~NothingString~"
+                && o2.Field("Notes")!.Text.StartsWith("   added ") && o2.Field("Guid")!.Text != other.Field("Guid")!.Text, "OTHER2: Other, white, no grade, the API's note, a new GUID");
+            Check(t.Field("E")!.Items![0].Double == 24821.12840225681 && t.Field("U")!.Items![0].Double == 0.2 && o2.Field("WeightPerVolume")!.Double == 2.356312161497902E-05, "the program's default E, U and weight");
+            Refused(() => new EdbEdits(again).AddOtherMaterial("OTHER3", materials[0].Field("Name")!.Text), "not an Other material", "a concrete material to copy");
+        });
+
         yield return ("EDB edits (series 3): a Eurocode 8 response spectrum function copied from a user one", () =>
         {
             // 172 to 173 of series 3 (ETABS 23.2, 2026-12-04): the user function's record with the code number and no points.
