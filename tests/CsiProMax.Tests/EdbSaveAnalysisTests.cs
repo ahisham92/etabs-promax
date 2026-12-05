@@ -24,6 +24,16 @@ static class EdbSaveAnalysisTests
         && double.TryParse(b, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var y)
         && Math.Abs(x - y) <= 1e-12 * Math.Max(Math.Abs(x), Math.Abs(y));
 
+    /// <summary>Every field of a record, by its path, as text (the GUIDs are records' own).</summary>
+    static List<(string Path, string Text)> Fields(Value v, string path = "")
+    {
+        var list = new List<(string, string)>();
+        if (v.Items is null) { list.Add((path, v.Kind is RecordLayouts.Kind.Double or RecordLayouts.Kind.Text or RecordLayouts.Kind.Raw ? Convert.ToHexString(v.Bytes) : v.Number.ToString())); return list; }
+        list.Add((path + "#", v.Items.Count.ToString()));
+        for (var i = 0; i < v.Items.Count; i++) list.AddRange(Fields(v.Items[i], path + "/" + (v.Items[i].Name ?? i.ToString())));
+        return list;
+    }
+
     static string Say(List<ProgramFileDiff.Difference> d) => $"{d.Count} differences, first {string.Join("; ", d.Take(6).Select(x => $"{x.Section}{x.Path}: {x.Ours} | {x.Theirs}"))}";
 
     public static IEnumerable<(string, Action)> All()
@@ -42,6 +52,65 @@ static class EdbSaveAnalysisTests
 
         var folder = Environment.GetEnvironmentVariable("CPM_BIG_TEST");
         if (string.IsNullOrEmpty(folder)) yield break;
+
+        // The writer's edits against ETABS 23.2's own one-change saves on the run copy (request 10, 2026-12-05). Saves made
+        // through ETABS's tables also re-make other things (wind exposures, meshes, story lists), so a function is compared
+        // by the function list alone; a case made through the API (C01, C03, C05) by the whole loads section; one ETABS's
+        // table put second in the list (C02, C04) by its own record.
+        var saves = Path.Combine(folder, "etabs-saves", "run-copy");
+        ProgramModel Base(string name) => ProgramModel.Open(Path.Combine(saves, name + ".EDB"));
+        List<ProgramFileDiff.Difference> Loads(ProgramModel ours, string theirs, string path) =>
+            Real(ProgramModel.Open(ProgramFile.Read(ours.Write())), Base(theirs)).Where(d => d.Section == 6 && d.Path.StartsWith(path, StringComparison.Ordinal)).ToList();
+        foreach (var (file, edit) in new (string, Action<EdbEdits>)[]
+        {
+            ("F01-func-rs-user", e => e.AddUserSpectrumFunction("CPM-URS", 0.05, [(0, 0.3), (0.5, 0.75), (1, 0.4), (3, 0.1)])),
+            ("F02-func-th-user", e => e.AddTimeHistoryFunction("CPM-UTH", [(0, 0), (0.25, 0.2), (0.5, 0), (0.75, -0.2), (1, 0)])),
+            ("F03b-func-rs-asce716-siteB", e => e.AddAsce716Spectrum("CPM-ERS-ASCE716", 2.29, 0.869, 8, "B", 0.9, 0.8, 0.05)),
+            ("F04-func-rs-ubc97", e => e.AddUbc97Spectrum("CPM-ERS-UBC97", 0.4, 0.4, 0.05)),
+            ("F05-func-th-sine", e => e.AddSineHistory("CPM-ETH-SINE", 1, 16, 2, 1)),
+            ("F06-func-th-ramp", e => e.AddRampHistory("CPM-ETH-RAMP", 1, 1, 20)),
+            ("F07-func-th-tri", e => e.AddTriangularHistory("CPM-ETH-TRI", 1, 2, 1)),
+            ("F08-func-th-periodic", e => e.AddUserPeriodicHistory("CPM-ETH-PER", 3, [(0, 0), (0.5, 1), (1, 0)])),
+        })
+            yield return ($"edb functions: {file} written as ETABS 23.2 saved it on the run copy", () =>
+            {
+                var model = Base("R00-resave-unchanged");
+                edit(new EdbEdits(model));
+                var left = Loads(model, file, "/9");
+                Check(left.Count == 0, Say(left));
+            });
+        foreach (var (file, from, edit, path) in new (string, string, Action<EdbEdits>, string)[]
+        {
+            ("C01-case-nls-pdelta", "R00-resave-unchanged", e => e.AddNonlinearStaticCase("CPM-NLS", [("Dead", 1.2), ("Live", 0.5)], pDelta: true), ""),
+            ("C05-case-nls-nopdelta", "R00-resave-unchanged", e => e.AddNonlinearStaticCase("CPM-NLS2", [("Dead", 1)], pDelta: false), ""),
+            ("C03-case-rs", "F01-func-rs-user", e => e.AddSpectrumCase("CPM-RSX", [("U1", "CPM-URS", 9.80665)], 0.05, 0.05), ""),
+        })
+            yield return ($"edb cases: {file} written as ETABS 23.2 saved it on the run copy", () =>
+            {
+                var model = Base(from);
+                edit(new EdbEdits(model));
+                var left = Loads(model, file, path);
+                Check(left.Count == 0, Say(left));
+            });
+        foreach (var (file, from, edit) in new (string, string, Action<EdbEdits>)[]
+        {
+            ("C02-case-buckling", "R00-resave-unchanged", e => e.AddBucklingCase("CPM-BUCK", [("Dead", 1)], 3)),
+            ("C04-case-modal-th", "F02-func-th-user", e => e.AddModalHistoryCase("CPM-THX", [("U1", "CPM-UTH", 9.80665)], 100, 0.02)),
+        })
+            yield return ($"edb cases: {file}'s record written as ETABS 23.2 saved it on the run copy", () =>
+            {
+                var model = Base(from);
+                edit(new EdbEdits(model));
+                var ours = model.Section(6).Items![3].Items!;
+                var theirs = Base(file).Section(6).Items![3].Items!;
+                var mine = ours[^1];
+                var it = theirs.Single(c => c.Items![0].Text == mine.Items![0].Text);
+                // Compared as two one-record models' worth of fields: every field but the GUID and the place in the list.
+                var a = Fields(mine).Where(f => !f.Path.EndsWith("/CaseIndex") && !f.Path.EndsWith("/Guid")).ToList();
+                var b = Fields(it).Where(f => !f.Path.EndsWith("/CaseIndex") && !f.Path.EndsWith("/Guid")).ToList();
+                var differ = a.Zip(b).Where(p => p.First != p.Second).Select(p => $"{p.First.Path}: {p.First.Text} | {p.Second.Text}").ToList();
+                Check(a.Count == b.Count && differ.Count == 0, $"{a.Count} and {b.Count} fields; " + string.Join("; ", differ.Take(8)));
+            });
         yield return ("edb save: define_function's user spectrum and history on the run copy are written into its .EDB", () =>
         {
             var work = Path.Combine(Path.GetTempPath(), "cpm-edbsave-functions.EDB");

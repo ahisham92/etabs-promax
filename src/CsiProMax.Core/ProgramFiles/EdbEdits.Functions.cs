@@ -4,7 +4,8 @@ namespace CsiProMax.ProgramFiles;
 /// Functions of the user's (Ahmed 2026-12-05, every Engine button writes the .EDB): a response spectrum of period and
 /// value pairs, and new points for a user function the model has. Learnt from ETABS 23.2's own saves: RS1 (32 of
 /// series 2) and RS2 (409 of series 4), each added through the "Functions - Response Spectrum - User Defined" table,
-/// are the model's UnifRS record with their own name, GUID, number of points and pairs, and nothing else changed.
+/// are the model's UnifRS record with their own name, GUID, number of points and pairs; F01 of request 10 (CPM-URS on
+/// Ahmed's run copy) showed field 7 filled as well.
 /// </summary>
 public sealed partial class EdbEdits
 {
@@ -25,6 +26,10 @@ public sealed partial class EdbEdits
         SetDouble(function.Field("DampRatio")!, damping);
         Pairs(function, template, pairs);
         functions.Add(function);
+        // ETABS 23.2's own save of a user spectrum (F01 of request 10) has field 7 filled on the new function and on every
+        // user spectrum that had it empty, as a time history's fields 5 to 7 and 10 are (AddTimeHistoryFunction).
+        foreach (var f in functions.Where(f => Is(f, "Function", 13) && f.Field("FuncType")!.Number == SpectrumType && f.Items![FSpectrumCode].Number == UserSpectrum))
+            if (f.Items![7].Bytes.All(b => b == 0)) f.Items[7].Bytes = (byte[])SpectrumField7.Clone();
         Changed();
     }
 
