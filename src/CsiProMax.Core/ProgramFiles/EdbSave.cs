@@ -377,6 +377,26 @@ public static class EdbSave
                 Do($"{label}: {section}", e => { e.NewLabel = lab; newFrames[(lab, story)] = e.AddFrame(ji, jj, section); e.NewLabel = null; });
                 continue;
             }
+            // A beam whose ends are not joints in the file yet: the joints are added first, at the story's level, on the
+            // Engine's plan points (a plan point the file has already is shared).
+            if (line.Kind == LineKind.Beam && line.StoriesBelowI == 0 && si >= 0 && now.Point(line.PointI) is { } pi && now.Point(line.PointJ) is { } pj)
+            {
+                var z = now.Elevation(si);
+                Do($"{label}: {section} (with its new joints)", e =>
+                {
+                    string End(PlanPoint p)
+                    {
+                        if (Joint(p.Name, story) is { } j) return j;
+                        e.NewPointName = was.Point(p.Name) is null ? p.Name : null;
+                        j = e.AddJoint(p.X, p.Y, z);
+                        e.NewPointName = null;
+                        return newJoints[(p.Name, story)] = j;
+                    }
+                    var (a1, a2) = (End(pi), End(pj));
+                    e.NewLabel = lab; newFrames[(lab, story)] = e.AddFrame(a1, a2, section); e.NewLabel = null;
+                });
+                continue;
+            }
             No($"{label} ({line.Kind}, its joints not in the file yet or over more than one level)");
         }
         foreach (var a in now.AreaAssigns)

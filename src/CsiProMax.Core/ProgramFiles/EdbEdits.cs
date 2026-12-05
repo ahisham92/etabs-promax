@@ -83,8 +83,11 @@ public sealed partial class EdbEdits
         var story = StoryAt(stories, z);
         var atBase = story == stories.Count;
         var points = List(BaysSection, PointNameList, "plan points");
-        if (PointAt(points, x, y) is { } existing)
-            throw Refused($"a joint at plan point {existing.Field("Name")!.Text}, which is there already; the series added a joint only at a new plan point");
+        // A plan point already there (another story's joint stands on it) is shared, as the text file has it: one POINT
+        // per plan place, a joint per story (every-command test, run copy 2026-12-05).
+        var existing = PointAt(points, x, y);
+        if (existing is not null && joints.Any(j => j.Items![JNumber].Number == points.IndexOf(existing) + 1 && j.Items[JStory].Number == story))
+            throw Refused($"a second joint at plan point {existing.Field("Name")!.Text} on the same story");
         name ??= NextNumber(joints, JName);
         Unique(joints, JName, name, "joint");
 
@@ -95,8 +98,13 @@ public sealed partial class EdbEdits
                 ?? throw NoTemplate("a restrained joint at the base level")
             : joints.LastOrDefault(j => Is(j, "Joint", 8) && j.Items![JStory].Number == story && j.Items[JRestraint].Class is null && j.Items[JForces].Items is null)
                 ?? throw NoTemplate($"a joint with no restraint or load at z = {N(z)}");
-        var point = AppendPoint(points, x, y, PointName(points));
-        points[point - 1].Field("Selected")!.Number = 1; // ETABS leaves the new plan point selected (R01)
+        int point;
+        if (existing is not null) point = points.IndexOf(existing) + 1;
+        else
+        {
+            point = AppendPoint(points, x, y, PointName(points));
+            points[point - 1].Field("Selected")!.Number = 1; // ETABS leaves the new plan point selected (R01)
+        }
 
         var joint = Fresh(template);
         var f = joint.Items!;
@@ -181,9 +189,18 @@ public sealed partial class EdbEdits
         var (fi, fj) = (i.Items!, j.Items!);
         if (fi[JStory].Number != fj[JStory].Number || fi[JZ].Double != fj[JZ].Double)
             throw Refused("a frame between two levels (a column or a brace); the series added only a beam on one level");
+        // A joint with nothing connected yet (just added for this frame) gets its lists of connected objects, of the
+        // kinds another joint's lists hold, and is no longer a joint on its own (field 15 at 0, as a new column's joints).
         foreach (var joint in new[] { i, j })
             if (Connections(joint).Types.Items is null)
-                throw Refused($"a frame to joint {joint.Items![JName].Text}, which has nothing connected yet; the series connected a beam only to joints with objects");
+            {
+                var like = joints.Select(Connections).FirstOrDefault(c => c.Types.Items is { Count: > 0 } && c.Numbers.Items is { Count: > 0 });
+                if (like.Types is null) throw NoTemplate("a joint with something connected");
+                var (types, numbers) = Connections(joint);
+                types.Items = []; numbers.Items = [];
+                lonely.Add((joint, like.Types.Items![0], like.Numbers.Items![0]));
+                joint.Items![JUserJoint].Number = 0;
+            }
         var sectionIndex = SectionIndex(section);
         name ??= NextNumber(frames, FName);
         Unique(frames, FName, name, "frame");
@@ -404,7 +421,7 @@ public sealed partial class EdbEdits
         if (sections.Any(s => s.Field("Name")?.Text == name)) throw Refused($"a second frame section named {name}");
         var sibling = sections.FirstOrDefault(s => s.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no frame section {like}.");
         // Field 6 is the material (EdbModel); the copy is of a concrete rectangle.
-        if (!Is(sibling, "FrameSection", 19) || MaterialTypeAt((int)sibling.Items![FrameSectionMaterial].Number) != ConcreteType || sibling.Field("Shape")!.Number != 8)
+        if (!Is(sibling, "FrameSection", 19) || sibling.Field("ShapeType")!.Number != 2 && MaterialTypeAt((int)sibling.Items![FrameSectionMaterial].Number) != ConcreteType || sibling.Field("Shape")!.Number != 8)
             throw Refused($"a section like {like}, which is not a rectangular concrete section");
         var f = sibling.Items!;
         double t3 = f[12].Double, t2 = f[13].Double;
@@ -2812,9 +2829,18 @@ public sealed partial class EdbEdits
         return (last.Items[276], last.Items[277]);
     }
 
-    static void Connect(Value joint, int type, int number)
+    readonly List<(Value Joint, Value Type, Value Number)> lonely = [];
+
+    void Connect(Value joint, int type, int number)
     {
         var (types, numbers) = Connections(joint);
+        if (types.Items is { Count: 0 } && lonely.FirstOrDefault(l => l.Joint == joint) is { Joint: not null } l)
+        {
+            types.Items.Add(Int(l.Type, type));
+            numbers.Items!.Add(Int(l.Number, number));
+            joint.Items![JConnected].Number = 1;
+            return;
+        }
         if (types.Items is null || numbers.Items is null || types.Items.Count != numbers.Items.Count) throw NoTemplate($"joint {joint.Items![JName].Text}'s connected objects");
         var at = 0;
         while (at < types.Items.Count && (types.Items[at].Number < type || (types.Items[at].Number == type && numbers.Items[at].Number < number))) at++;

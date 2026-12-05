@@ -211,6 +211,8 @@ static class EdbSaveProbe
             var kinds = new (string, Action<StructuralModel>)[]
             {
                 ("new beam between two columns", m => m.AddBeam(c1.X, c1.Y, c2.X, c2.Y, S, beam.Section!)),
+                ("new beam on two new points", m => m.AddBeam(990, 990, 995, 990, S, beam.Section!)),
+                ("new beam from a column to a new point", m => m.AddBeam(c1.X, c1.Y, 990, 995, S, beam.Section!)),
                 ("new column at a new point", m => m.AddColumn(999, 999, S, m.LineAssigns.First(a => m.Line(a.Label)?.Kind == LineKind.Column).Section!)),
                 ("new slab over three columns", m => m.AddSlab([(c1.X, c1.Y), (c2.X, c2.Y), (c3.X, c3.Y)], S, slab.Section!)),
                 ("new wall between two columns", m => m.AddWall(c1.X, c1.Y, c2.X, c2.Y, S, m.ShellSections.First(x => x.IsWall).Name)),
