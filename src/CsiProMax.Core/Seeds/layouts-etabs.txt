@@ -147,8 +147,9 @@ TendonProp@1: s:Name b b s:Guid b i:Color i:Material d:Area
 ShellProperty@10: s:Name s:Guid b i:Type i b i i d:MembraneThickness d:BendingThickness d d i:Color d d L(d):Modifiers b i d d d d d d b b o:Deck d:SlabThickness d*5 i d d d d d b i d d b b i b o:TimeDependent b o:CompositeWall
 ShellProperty@8: s:Name s:Guid b i:Type i b i i d:MembraneThickness d:BendingThickness d d i:Color d d L(d):Modifiers b i d d d d d d b b o:Deck d:SlabThickness d*5 i d d d b i d d b b i b o:TimeDependent b
 DeckInfo@1: s:Name i i b i i d d d d d d d d d d:StudDiameter d:StudHeight d:StudFu d i
-LinkProperty@8: s:Name s:Guid b i d L(d) d d d L(d) L(d) L(d) L(b) L(d) L(d) L(d) L(d) L(b) L(b) L(i) L(d) L(d) L(d) L(d) L(d) L(o b) L(d) L(o b d d) i Z(i b) i b L(d) b d d i i d i L(b) b L(o):Acceptance
+LinkProperty@8: s:Name s:Guid s:Notes i d L(d) d d d L(d) L(d) L(d) L(b) L(d) L(d) L(d) L(d) L(b) L(b) L(i) L(d) L(d) L(d) L(d) L(d) L(o b) L(d) L(o b d d) i:NPoints L(o):Points i b L(d) b d d i i d i L(b) b L(o):Acceptance
 NLLinkAcceptanceCriteria@1: d*6
+LinkMultiLinearPoint@1: b i d:Force d:Displ   # I01 of batch I: CPM-LMLE's five points (force, then deformation)
 AreaSpringProperty@7: s:Name s:Guid b i:Color b i b d:U1 d:U2 d:U3 i i i d d d d d d
 PanelZoneProperty@7: b s:Name i i i d i b i i d d d i b s:Guid g i i d*6 b i d N(d o) N(d o)
 G_E0A70D20_360D_4391_8756_F84FC0C1076E@2: i i s:Guid i g g g g
@@ -156,8 +157,9 @@ G_702F2BE7_E157_4099_9E09_3EC88D7942C2@1: i i s:Guid d d b i b d d b d d d d d d
 G_ABD88D05_F1AC_46A6_BD9C_A0544B7F2F7F@1: i i s:Guid b d*7
 G_87E9C3F0_CB5B_4C73_9973_933A6C55B9F6@2: i i s:Guid d*6
 G_0BD9375E_3F92_468C_87F5_BD475D10D38C@1: i i s:Guid i d*16
-HingeNonlinearProperty@5: b b i:NPoints i b:IsSymmetric b d d d d d L(L(o)):Curves
+HingeNonlinearProperty@5: b b i:NPoints i b:IsSymmetric b d d d d d L(L(o)):Curves N(b (i i L(d) L(d))*4 i i d*10 o:BRB b:BRBIsSymmetric d o:Degrading b:DegradingIsSymmetric d:StiffnessWeighting d:LargerSmallerWeighting)   # the curves' hysteresis after all of them (I02 of batch I: CPM-FH-PM2 has three curves); one curve reads the same
 HingeSSCurve@2: L(d):Displacement L(d):Force L(d) L(i) L(d):PositiveAcceptance L(d):NegativeAcceptance L(d) L(d) N(b (i i L(d) L(d))*4 i i d*10 o:BRB b:BRBIsSymmetric d o:Degrading b:DegradingIsSymmetric d:StiffnessWeighting d:LargerSmallerWeighting)
+HingeSSCurve<HingeNonlinearProperty@2: L(d):Displacement L(d):Force L(d) L(i) L(d):PositiveAcceptance L(d):NegativeAcceptance L(d) L(d)   # inside a nonlinear property the hysteresis is the property's (I02)
 S_SDSection@5: s:Name b i i i:NumShapes L(o):Shapes d d b i b b i L(d) d d i i i i b*3 d d o:Properties b L(o):InteractionCurves b*9 o:FiberLayout o:FiberHinge L(o):RebarEuro2004 i
 S_SDSectionObject@2: b s:Name h:ShapeType i i:Color i i i L(o):Material L(o):RebarMaterial i i i d:X d:Y b i:ZOrder i i o:Caltrans o:StructSteel o:RebarObject o:Solid o:PieArc o:Ref o:Properties b i Z(i i:Index) b
 S_SDMaterialModel@1: i i:Color i o:Rebar1 d*5 i o:Rebar2 d*3
@@ -194,7 +196,8 @@ AreaSpringProperty@6: s:Name s:Guid b i:Color b i b d:U1 d:U2 d:U3 i i i d d d i
 Section@5: L(o) L(o) b
 Constraint@1: s:Guid s:Name i:Type i:Axis L(b) d d d b b b b b b b b
 ConstraintJoint@1: s:Guid b i:Point i:Constraint
-Section@7: L(o) b
+Section@7: L(o) L(o):SectionCuts   # the section cuts after the groups (I08 of batch I: CPM-SC by group All); none is one 0
+SectionCut@1: s:Guid s:Name b i b i i d d b i d*6 b*5 o o M(d) d*6 b b b   # I08: CPM-SC, defined by group, for analysis, default location; the fields are not named yet
 Group@7: s:Name b:IsAll i:Color b b i:SteelDesign i:ConcreteDesign i i i i i b b i:NPoints L(i) i:NLines L(i) i:NAreas L(i) (i L(i))*9 s:Guid b*28
 Group@6: s:Name b:IsAll i:Color b b i:SteelDesign i:ConcreteDesign i i i i i b b i:NPoints L(i) i:NLines L(i) i:NAreas L(i) (i L(i))*9 s:Guid b*24
 Group@5: s:Name b:IsAll i:Color b b i:SteelDesign i:ConcreteDesign i i i i i b b i:NPoints L(i) i:NLines L(i) i:NAreas L(i) (i L(i))*9 s:Guid b*20
@@ -238,7 +241,8 @@ TimeValuePair@2: d:Time d:Value
 THSCALING@3: i i i d*5 b b i d*5 i d*32
 HingeProperty@3: s:Guid s:Name i i o:Nonlinear o:Interaction1 o:Interaction2 o:Interaction3 o:Interaction4 o:FiberHinge o:ParametricConcrete o:ParametricSteel o:CurveData o:Curve d*5 i b b
 HingeInteractionSurface@1: i i:NCurves i:NPoints b b b M(d) M(d) M(d) d*9 i d
-FiberHinge@1: i d b b
+FiberHinge@1: i b i i:NFibers L(o):Fibers   # I02 of batch I: CPM-FH-F3 (first 0, two fibers); a hinge without fibers has 1 and an empty list
+FiberFiber@1: i:Material i d:Area d:Coord2 d:Coord3 i b   # I02: material 2 (4000Psi), area 400 mm2, at -200 and 200 mm
 HingeParametricPM2M3Concrete@2: b d*8 d*4 d d b i d*15 i d*6 d*5 i d*17
 HingeParametricPM2M3Steel@2: b d*4 b d*4 d*4 d d b i b b b d*21 i d*6 d*5 i d*9
 HingeCurveData@1: b
@@ -247,7 +251,8 @@ Stage@1: d:Duration s:Comment b:Output s:Name i:NOperations L(i) L(i) L(i) L(d) 
 Group@4: s:Name b:IsAll i:Color b b i:SteelDesign i:ConcreteDesign i i i i i b b i:NPoints L(i) i:NLines L(i) i:NAreas L(i) (i L(i))*9 s:Guid b*15
 
 # Sections 8 to 11: design preferences and overwrites, piers, wall sections, window state, connection settings, the log of saves
-SteelPreferences@15: s:Guid s:Code i*5 d i*2 d:ImportanceFactor d:SystemRho d:SystemSDS d:SystemR d:Omega0 d:SystemCd d*3 i*2 d*2 i d*2 i*7 d:PhiB d:PhiC d:PhiTY d:PhiTF d:PhiV d:PhiVRolledI d:PhiTorsion d*7 i*3 d:Beta d:BetaOmega d*17 i*2 d*5 i d*13 i d*20 i*4 d*3 i*2 d*4 i*4 d i*6 d:DLDeflectionLimit d:SLDeflectionLimit d:LLDeflectionLimit d:TLDeflectionLimit d:TLMCDeflectionLimit d*5 i d*5 i d:PatternLLF i:MaxIteration d:SRLimit i*2
+SteelPreferences@15: s:Guid s:Code i*5 d i*2 d:ImportanceFactor d:SystemRho d:SystemSDS d:SystemR d:Omega0 d:SystemCd d*3 i*2 d*2 i d*2 i*7 d:PhiB d:PhiC d:PhiTY d:PhiTF d:PhiV d:PhiVRolledI d:PhiTorsion d*7 i*3 d:Beta d:BetaOmega d*17 i*2 d*5 i d*13 i d*20 i*4 d*3 i*2 d*4 i*4 d i*6 d:DLDeflectionLimit d:SLDeflectionLimit d:LLDeflectionLimit d:TLDeflectionLimit d:TLMCDeflectionLimit d*5 i d*5 i d:PatternLLF i:MaxIteration d:SRLimit i b b b L(o):TimePeriodTargets   # design optimization time period targets (I09 of batch I: Modal, mode 1, 0.75 s)
+TimeOptimization@2: s:Guid i:ModalCase i:Mode d:TargetPeriod b:Active   # I09: case 3 (Modal), mode 1, 0.75, active
 SteelPreferences@14: s*2 i*5 d i*2 d*9 i*2 d*2 i d*2 i*7 d*14 i*3 d*19 i*2 d*5 i d*13 i d*20 i*4 d*3 i*2 d*4 i*4 d i*6 d*10 i d*5 i d i d i
 SteelPreferences@13: s*2 i*5 d i*2 d*9 i*2 d*2 i d*2 i*7 d*14 i*3 d*19 i*2 d*5 i d*13 i d*16 i*4 d*3 i*2 d*4 i*4 d i*6 d*10 i d*5 i d i d i b
 SteelPreferences@12: s:Guid s:Code i*5 d i*2 d*9 i*2 d*2 i d*2 i*7 d*14 i*3 d*19 i*2 d*5 i d*13 i d*12 i*4 d*3 i*2 d*4 i*4 d i*6 d*10 i d*5 i d i d i b

@@ -532,7 +532,7 @@ public static partial class EdbModel
             foreach (var l in Records(s2, 9))
             {
                 var name = Q(l.Field("Name")!.Text);
-                Line("LINKPROP", name, "TYPE", Q(I(l, 3) switch { 1 => "LINEAR", 2 => "DAMPER", 3 => "GAP", 4 => "HOOK", 5 => "PLASTIC (WEN)", 6 => "RUBBER ISOLATOR", 7 => "FRICTION ISOLATOR", 8 => "T/C FRICTION ISOLATOR", var t => "TYPE" + t }));
+                Line("LINKPROP", name, "TYPE", Q(I(l, 3) switch { 1 => "LINEAR", 2 => "DAMPER", 3 => "GAP", 4 => "HOOK", 5 => "PLASTIC (WEN)", 6 => "RUBBER ISOLATOR", 7 => "FRICTION ISOLATOR", 8 => "MULTILINEAR ELASTIC", var t => "TYPE" + t }));
                 // Per degree of freedom: fixed (list 12), or active (list 17) with its stiffness on the diagonal of the
                 // coupled 6 x 6 matrix (list 13, the upper triangle column by column: U1, U1U2, U2, U1U3, ...).
                 var fixedDofs = List(l, 12); var active = List(l, 17); var k = List(l, 13);

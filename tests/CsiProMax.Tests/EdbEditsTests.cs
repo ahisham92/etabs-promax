@@ -847,6 +847,66 @@ static class EdbEditsTests
             Refused(() => new EdbEdits(back).AddLinearLink("CPM-L3", "Link1", [(0, 1, 0)], 7), "other than U1 and U2", "a friction isolator with U1 only refused");
         });
 
+        yield return ("EDB edits: nonlinear links from the form's rows (gap, Wen, friction, multilinear elastic), as ETABS 23.2 saved I01 of batch I", () =>
+        {
+            var m = Open(Model());
+            var link = Rec("LinkProperty", 8);
+            var f = link.Items!;
+            Txt(f[0], "Link1"); Txt(f[1], G()); f[3].Number = 1;
+            foreach (var k in new[] { 9, 10, 11 }) f[k].Items = Doubles(0, 0, 0, 0, 0, 0);
+            f[13].Items = Doubles(new double[21]); Dbl(f[13].Items![0], 1); f[14].Items = Doubles(new double[21]);
+            f[15].Items = Doubles(Enumerable.Range(0, 30).Select(i => i is >= 6 and < 12 ? 1.0 : 0).ToArray());
+            f[16].Items = Doubles(0, 0, 0, 0);
+            foreach (var k in new[] { 12, 17, 18 }) f[k].Items = Ints(Kind.Byte, 0, 0, 0, 0, 0, 0);
+            f[17].Items![0].Number = 1;
+            f[29].Items = [new Value { Kind = Kind.Record }];
+            Dbl(f[34], 1000); Dbl(f[35], 1e6);
+            m.Section(2).Field("Links")!.Items = [link];
+            var back = Open(m.Write());
+
+            // The Engine's rows, in the file's units (N, mm), as I01's spec gave them in kN, m.
+            var model = new CsiProMax.Model.StructuralModel();
+            Dictionary<string, string> First(string name, string notes) => new() { ["Name"] = name, ["Mass"] = "0.01", ["Weight"] = "200", ["DefLength"] = "1000", ["DefArea"] = "1000000", ["PDM2I"] = "0.25", ["PDM2J"] = "0.25",
+                ["RotInert1"] = "0", ["PDM3I"] = "0", ["StiffLOpt"] = "Effective from Zero", ["StiffDOpt"] = "Initial", ["StiffDFact"] = "1", ["Notes"] = notes, ["Fixed"] = "No" };
+            model.DefinitionTables = new(StringComparer.OrdinalIgnoreCase)
+            {
+                ["Link Property Definitions - Plastic Wen"] = [new(First("CPM-LWEN", "wen")) { ["Direction"] = "U1", ["TransKE"] = "0", ["TransCE"] = "0", ["TransK"] = "1000", ["TransYield"] = "50000", ["TransRatio"] = "0.05", ["TransExp"] = "2" }],
+                ["Link Property Definitions - Isolator - Friction"] =
+                [
+                    new(First("CPM-LFRI", "friction")) { ["Direction"] = "U1", ["TransKE"] = "10000", ["TransCE"] = "0", ["TransK"] = "10000", ["TransC"] = "0" },
+                    new() { ["Name"] = "CPM-LFRI", ["Direction"] = "U2", ["Fixed"] = "No", ["TransKE"] = "50", ["TransCE"] = "0", ["DJ"] = "0", ["TransK"] = "1000", ["Slow"] = "0.03", ["Fast"] = "0.06", ["Rate"] = "0.001", ["Radius"] = "6000" },
+                ],
+                ["Link Property Definitions - Multilinear - Elastic"] =
+                [
+                    new(First("CPM-LMLE", "mle")) { ["Direction"] = "U1", ["TransKE"] = "100", ["TransCE"] = "0", ["Displ"] = "-10000", ["Force"] = "-1000" },
+                    new() { ["Name"] = "CPM-LMLE", ["Direction"] = "U1", ["Displ"] = "0", ["Force"] = "0" },
+                    new() { ["Name"] = "CPM-LMLE", ["Direction"] = "U1", ["Displ"] = "10000", ["Force"] = "1000" },
+                ],
+                ["Link Property Definitions - Damper - Exponential"] = [new(First("CPM-LDMP", "damper")) { ["Direction"] = "U1", ["TransK"] = "500", ["TransC"] = "10", ["TransCExp"] = "0.5" }],
+                ["Link Property Definitions - Gap"] = [new(First("CPM-LGR", "gap")) { ["Direction"] = "R1", ["TransKE"] = "0" }],
+            };
+            foreach (var name in new[] { "CPM-LWEN", "CPM-LFRI", "CPM-LMLE" })
+            {
+                var spec = EdbSave.LinkFromRows(model, name, out var why);
+                Check(spec is not null, name + " parses: " + why);
+                new EdbEdits(back).AddNonlinearLink(name, "Link1", spec!.Value.Type, spec.Value.Common, spec.Value.Dirs);
+            }
+            back = Open(back.Write());
+            List<Value> L(string n) => back.Section(2).Field("Links")!.Items!.Single(x => x.Items![0].Text == n).Items!;
+            var w = L("CPM-LWEN");
+            Check(w[3].Number == 5 && w[11].Items![0].Double == 1000 && w[15].Items![0].Double == 50000 && w[15].Items[6].Double == 0.05 && w[15].Items[7].Double == 0 && w[15].Items[12].Double == 2 && w[15].Items[17].Double == 2, "Wen: yield, ratio, exponent at 0, 6, 12; the other directions ratio 0 and exponent 2");
+            Check(w[18].Items![0].Number == 1 && w[4].Double == 0.01 && w[6].Double == 200 && w[16].Items![1].Double == 0.25 && w[2].Text == "wen" && w[13].Items![0].Double == 0, "Wen: nonlinear flag, mass, weight, P-Delta, notes, matrix cleared");
+            var fr = L("CPM-LFRI");
+            Check(fr[3].Number == 7 && fr[9].Items![1].Double == 50 && fr[11].Items![1].Double == 1000 && fr[15].Items![0].Double == 0.03 && fr[15].Items[2].Double == 0.06 && fr[15].Items[4].Double == 0.001 && fr[15].Items[6].Double == 6000 && fr[15].Items[7].Double == 1, "friction U2: slow, fast, rate, radius at 0, 2, 4, 6");
+            Check(string.Join("", fr[17].Items!.Select(x => x.Number)) == "110000" && string.Join("", fr[18].Items!.Select(x => x.Number)) == "110000", "friction: U1 and U2 active and nonlinear");
+            var ml = L("CPM-LMLE");
+            Check(ml[3].Number == 8 && ml[28].Number == 3 && ml[29].Items!.Count == 3 && ml[29].Items[0].Items![2].Double == -1000 && ml[29].Items[0].Items![3].Double == -10000 && ml[9].Items![0].Double == 100 && ml[18].Items![0].Number == 1, "multilinear: three points, force then deformation, KE 100");
+            Check(EdbSave.LinkFromRows(model, "CPM-LDMP", out var damper) is null && damper!.Contains("the writer knows"), "a damper (ETABS's own table save garbled its C) is named: " + damper);
+            Check(EdbSave.LinkFromRows(model, "CPM-LGR", out var rot) is null && rot!.Contains("R1"), "a rotational direction is named: " + rot);
+            var lone = EdbSave.LinkFromRows(model, "CPM-LWEN", out _)!.Value;
+            Refused(() => new EdbEdits(back).AddNonlinearLink("CPM-L9", "Link1", 6, lone.Common, lone.Dirs), "rubber isolator", "a rubber isolator with U1 nonlinear refused");
+        });
+
         yield return ("EDB save: forms' table rows the text model says in full are no loss; any other is named by its table (every-button test 2026-12-05)", () =>
         {
             var before = new CsiProMax.Model.StructuralModel();
