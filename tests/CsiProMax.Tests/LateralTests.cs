@@ -137,10 +137,11 @@ static class LateralTests
                 Set(link, "L", code.Name, values, code.Kind.ToLowerInvariant());
                 var def = link.Model.LoadPatterns.Single(p => p.Name == "L").Auto!;
                 Check(def.Error is null, $"{code.Kind} {code.Name}: {def.Error}");
-                if (code.Family != "user-loads") Check(def.Results.GetValueOrDefault("V") > 0, $"{code.Kind} {code.Name} gives a base force");
+                if (code.Family is not ("user-loads" or LateralCodes.ProgramFamily)) Check(def.Results.GetValueOrDefault("V") > 0, $"{code.Kind} {code.Name} gives a base force");
             }
             Check(LateralCodes.Of("Seismic").Count() >= 25 && LateralCodes.Of("Wind").Count() >= 12, "the CSI programs' codes are listed");
-            Check(LateralCodes.Of("Seismic", "etabs").Count() == 17 && LateralCodes.Of("Wind", "etabs").Count() == 8 && LateralCodes.Find("Seismic", "IBC 2018", "etabs") is null,
+            Check(LateralCodes.Of("Seismic", "etabs").Count() == 31 && LateralCodes.Of("Wind", "etabs").Count() == 28 && LateralCodes.Find("Seismic", "IBC 2018", "etabs") is null
+                && LateralCodes.Find("Wind", "Mexican", "sap2000") is null,
                 "an ETABS model offers ETABS's own codes only");
         });
 
