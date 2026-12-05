@@ -931,7 +931,10 @@ public static class EtabsTableRows
             {
                 // Active directions with a stiffness each (Ahmed's run copy: Link1, DOF U1, U1STIFF 1; ETABS 23.2 shows U1
                 // Active with damping 0 and the rest Inactive, 2026-12-05).
-                var given = lines.Select(l => Pairs(l)).SelectMany(d => d).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase);
+                // Each direction has its own DOF line, so DOF comes once per line: the last one stands (the save crashed on
+                // "same key: DOF" for a link with two directions, every-button test 2026-12-05).
+                var given = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var kv in lines.Select(l => Pairs(l)).SelectMany(d => d)) given[kv.Key] = kv.Value;
                 var active = dofs.Select(d => d["DOF"]).ToHashSet(StringComparer.OrdinalIgnoreCase);
                 var dofNames = new[] { "U1", "U2", "U3", "R1", "R2", "R3" };
                 if (given.Keys.Any(k => k is not ("TYPE" or "DOF") && !dofNames.Any(n => k.Equals(n + "STIFF", StringComparison.OrdinalIgnoreCase) || k.Equals(n + "DAMP", StringComparison.OrdinalIgnoreCase)))) continue;
