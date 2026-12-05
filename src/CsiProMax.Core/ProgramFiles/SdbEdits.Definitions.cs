@@ -46,35 +46,12 @@ public sealed partial class SdbEdits
             if (c.Items?[7] is { } used && used.Number == oldDefault) used.Number = at + 1;
     }
 
-    /// <summary>Adds a grid line to a coordinate system the model has: a copy of the system's last line on that axis with
-    /// its label, coordinate, line type (field 11), colour, shown flag (field 19) and bubble end (field 16, byte 15) set,
-    /// as SdbModel reads them (sap-vars v131). The lines keep coordinate order; a line after the last one goes at the end.</summary>
-    public void AddGridLine(string system, string axis, string id, double coordinate, bool primary, long color, bool visible, bool? bubbleAtStart)
-    {
-        var cs = List("CoordSystems").FirstOrDefault(c => c.Field("Name")?.Text.Equals(system, StringComparison.OrdinalIgnoreCase) == true)
-            ?? throw new InvalidDataException($"The model has no coordinate system {system}.");
-        var listName = axis.ToUpperInvariant() switch { "X" => "XGrids", "Y" => "YGrids", "Z" => "ZGrids", _ => throw new ArgumentException($"A grid line runs in X, Y or Z, not {axis}.") };
-        var holder = cs.Field(listName)!;
-        var lines = holder.Items ?? throw NoTemplate($"a {axis} grid line in {system}");
-        var template = lines.LastOrDefault(g => Is(g, "S_GUIDE", 2)) ?? throw NoTemplate($"a {axis} grid line in {system}");
-        if (lines.Any(g => g.Class is not null && g.Field("Coordinate")!.Double == coordinate && g.Field("GridID")!.Text == id))
-            throw new InvalidDataException($"{system} already has grid line {id} at {N(coordinate)}.");
-        var place = lines.FindIndex(g => g.Class is not null && g.Field("Coordinate")!.Double > coordinate);
-        if (place >= 0) throw Refused($"a grid line before another one ({id} at {N(coordinate)}); where SAP2000 puts it was not in the saves yet");
-        var g = Clone(template);
-        SetText(g.Field("GridID")!, id);
-        SetDouble(g.Field("Coordinate")!, coordinate);
-        g.Items![11].Number = primary ? 1 : 2;
-        g.Field("Color")!.Number = color;
-        g.Items[19].Number = visible ? 1 : 0;
-        if (bubbleAtStart is { } start)
-        {
-            g.Items[16].Number = start ? 1 : 2;
-            g.Items[15].Number = start ? 1 : 0;
-        }
-        lines.Add(g);
-        Count(holder);
-    }
+    /// <summary>A new grid line. SAP2000 26.3's own saves (sap-writer-z z001g to z003g, made in its Grids form on the pile
+    /// model) change more than the line: the system's line counts (fields 1 to 3), its plan line list GeneralGrids (field
+    /// 30, a line labelled like "X=123.50" with its extent, and the other lines' extents), field 17 of the new line, and
+    /// the developed elevations. Until all of those are written as SAP2000 writes them, a grid line is refused by name.</summary>
+    public void AddGridLine(string system, string axis, string id, double coordinate, bool primary, long color, bool visible, bool? bubbleAtStart) =>
+        throw Refused($"grid line {id} ({axis} {N(coordinate)}): SAP2000 also rewrites the system's plan lines and developed elevations, which the Engine does not write yet");
 
     /// <summary>Adds a linear link property, as PropLink.SetLinear does (sap-writer-z z004: BTN LINK, U1 1000; z005: BTN LINK3,
     /// U1 to U3 stiffness 1000, 2000, 3000 and damping 10, 20, 30). The record is NLLINKPROPARRAY@5: a copy of the model's
