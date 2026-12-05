@@ -20,7 +20,7 @@ public sealed partial class EdbEdits
     /// away, which moves Z33 in the 9th digit); shear areas as I² over 50 equal strips of Q at the strip's centre squared
     /// times its height over its mean width (matches all of K04 to the 15th digit, the definitions thread 2026-12-05).
     /// The torsion constant is NOT ETABS's: its mesh for a trapezoid is not known, so the warping function on a mapped
-    /// mesh of about 450 four-node elements is used, within 2e-4 of ETABS on K04 (Ahmed accepted the gap, 2026-12-05).
+    /// mesh of about 470 four-node elements is used, within 8e-5 of ETABS on K04 (Ahmed accepted the gap, 2026-12-05).
     /// A wider bottom is refused: ETABS's As3 for K04's T4 is 1.4e-3 from the strip rule. A section stronger about axis 2
     /// is refused too, its principal angle being unseen.
     /// </summary>
@@ -159,13 +159,14 @@ public sealed partial class EdbEdits
     }
 
     /// <summary>A trapezoid's torsion constant from the warping function on a mapped mesh of four-node elements, two by two
-    /// Gauss points, ceil(sqrt(450 r)) along the longer of depth and widest width and ceil(sqrt(450 / r)) along the other.
-    /// NOT ETABS's own mesh, which is not known: within 2e-4 of ETABS 23.2 on K04's five trapezoids.</summary>
+    /// Gauss points, about 470 of them. NOT ETABS's own mesh, which is not known: within 8e-5 of ETABS 23.2 on K04's five
+    /// trapezoids; no general mesh rule tried came closer (mapped, triangles, clipped grids, 2026-12-05).</summary>
     public static double TrapezoidTorsion(double depth, double top, double bottom)
     {
-        double d = depth, w = Math.Max(top, bottom), r = Math.Max(d, w) / Math.Min(d, w);
-        int nShort = (int)Math.Ceiling(Math.Sqrt(450 / r) - 1e-9), nLong = (int)Math.Ceiling(Math.Sqrt(450 * r) - 1e-9);
-        var (nx, ny) = d >= w ? (nShort, nLong) : (nLong, nShort);
+        // Elements of about a 470th of the area, square-ish: across the mean width and along the depth (the best rule of
+        // those tried on K04: within 8e-5 of ETABS on all five).
+        double d = depth, mean = (top + bottom) / 2, size = Math.Sqrt(d * mean / 470);
+        int nx = (int)Math.Ceiling(mean / size - 1e-9), ny = (int)Math.Ceiling(d / size - 1e-9);
         var yc = d * (bottom + 2 * top) / (3 * (top + bottom));
         int row = nx + 1, n = row * (ny + 1), band = row + 2;
         double X(int i, int j) { var width = bottom + (top - bottom) * j / ny; return -width / 2 + width * i / nx; }
