@@ -32,7 +32,7 @@ public static class EtabsHingeRoundTrip
 
     private static string? material;
 
-    private static IEnumerable<(string Table, string Name, List<Dictionary<string, string>> Rows)> All() =>
+    internal static IEnumerable<(string Table, string Name, List<Dictionary<string, string>> Rows)> All() =>
         Hinges.Split((char)10, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(l => JsonNode.Parse(l)!).Select(h =>
             (h["table"]!.GetValue<string>(), h["name"]!.GetValue<string>(),
              h["rows"]!.AsArray().Select(r => r!.AsObject().ToDictionary(kv => kv.Key, kv => kv.Value!.GetValue<string>().Replace("{mat}", material ?? ""), StringComparer.Ordinal)).ToList()));
@@ -60,34 +60,55 @@ public static class EtabsHingeRoundTrip
         var link = ctx.Link;
         if (material is null) return;
         foreach (var (table, name, rows) in All())
-            ctx.Step($"ETABS form Hinge Property Data ({Form(table)}): ETABS holds every value the Engine's form set", () => // ETABS itself
+        {
+            var step = $"ETABS form Hinge Property Data ({Form(table)}): ETABS holds every value the Engine's form set"; // ETABS itself
+            ctx.Step(step, () =>
             {
                 if (!FieldTest.IsLive(link)) throw new FieldSkipException("no CSI program is behind this stand-in, so there is no ETABS table to read back"); // ETABS itself
                 TableData data;
                 try { data = link.ReadTable(table, null, null); }
                 catch (EtabsException ex) { throw new FieldCheckException($"{table}: ETABS did not read it back ({ex.Message})"); } // ETABS itself
-                var fields = data.Fields.ToArray();
-                string? Get(string[] r, string f) => Array.FindIndex(fields, x => x.Equals(f, StringComparison.OrdinalIgnoreCase)) is var at && at >= 0 && at < r.Length ? r[at] : null;
-                var mine = data.Rows.Where(r => Get(r, "Name") == name).ToList();
-                FieldContext.Expect(mine.Count > 0, $"{table}: ETABS has no row for {name}"); // ETABS itself
-                var wrong = new List<string>();
-                for (var i = 0; i < rows.Count; i++)
-                {
-                    // ETABS may order or split the rows its own way: the row of the hinge that holds most of what the form set.
-                    var best = mine.OrderByDescending(r => rows[i].Count(kv => Same(kv.Value, Get(r, kv.Key)))).First();
-                    foreach (var (field, value) in rows[i])
-                        if (!Same(value, Get(best, field))) wrong.Add($"row {i + 1} {field}: form {value}, ETABS {Get(best, field) ?? "(no field)"}"); // ETABS itself
-                }
+                var (wrong, absent) = Compare(data, name, rows, OlderProgram.IsOlder(link));
                 FieldContext.Expect(wrong.Count == 0, $"{table} {name}: " + string.Join("; ", wrong.Take(12)) + (wrong.Count > 12 ? $"; and {wrong.Count - 12} more" : ""));
-                return $"{rows.Count} rows, every field the same";
+                OlderProgram.Name(ctx, link, step, $"{table} {name}", absent);
+                return $"{rows.Count} rows, every field the same" + (absent.Count > 0 ? $"; {absent.Count} field(s) or row(s) this version does not have are named on their own line" : "");
             });
+        }
     }
 
-    private static bool Same(string want, string? got)
+    /// <summary>
+    /// The form's rows against the program's rows of the hinge: what differs, and (an older program only) what its table
+    /// has no field for, and the negative side of a symmetric hinge it does not list (ETABS 20.0.0 lists points A to E
+    /// only for a symmetric hinge, 2026-12-05 reference data), named instead of failed. On 23.2 and newer both are failures.
+    /// </summary>
+    internal static (List<string> Wrong, List<string> Absent) Compare(TableData data, string name, IReadOnlyList<Dictionary<string, string>> rows, bool older)
     {
-        if (got is null) return false;
-        if (double.TryParse(want, NumberStyles.Float, CultureInfo.InvariantCulture, out var a) && double.TryParse(got, NumberStyles.Float, CultureInfo.InvariantCulture, out var b))
-            return Math.Abs(a - b) <= 1e-6 * Math.Max(1, Math.Max(Math.Abs(a), Math.Abs(b)));
-        return string.Equals(want.Trim(), got.Trim(), StringComparison.OrdinalIgnoreCase);
+        var fields = data.Fields.ToArray();
+        string? Get(string[] r, string f) => Array.FindIndex(fields, x => x.Equals(f, StringComparison.OrdinalIgnoreCase)) is var at && at >= 0 && at < r.Length ? r[at] : null;
+        bool Has(string f) => Array.Exists(fields, x => x.Equals(f, StringComparison.OrdinalIgnoreCase));
+        var mine = data.Rows.Where(r => Get(r, "Name") == name).ToList();
+        FieldContext.Expect(mine.Count > 0, $"{data.Fields.Count} fields: no row for {name}");
+        var wrong = new List<string>(); var absent = new List<string>();
+        var symmetric = rows.Count > 0 && rows[0].TryGetValue("IsSymmetric", out var sym) && sym.Equals("Yes", StringComparison.OrdinalIgnoreCase);
+        var listsNegative = mine.Any(r => (Get(r, "Point") ?? "").EndsWith('-'));
+        for (var i = 0; i < rows.Count; i++)
+        {
+            var form = rows[i];
+            if (older && symmetric && !listsNegative && form.TryGetValue("Point", out var pt) && pt.EndsWith('-'))
+            {
+                // The point itself is not listed; the hinge's own settings the form wrote on that row still are.
+                absent.Add($"row {i + 1} (point {pt} of a symmetric hinge)");
+                form = form.Where(kv => kv.Key is not ("Point" or "Force" or "Displ")).ToDictionary(kv => kv.Key, kv => kv.Value);
+                if (form.Count == 0) continue;
+            }
+            // The program may order or split the rows its own way: the row of the hinge that holds most of what the form set.
+            var best = mine.OrderByDescending(r => form.Count(kv => OlderProgram.Same(kv.Value, Get(r, kv.Key), older))).First();
+            foreach (var (field, value) in form)
+            {
+                if (older && !Has(field)) { absent.Add(field); continue; }
+                if (!OlderProgram.Same(value, Get(best, field), older)) wrong.Add($"row {i + 1} {field}: form {value}, ETABS {Get(best, field) ?? "(no field)"}"); // ETABS itself
+            }
+        }
+        return (wrong, absent);
     }
 }

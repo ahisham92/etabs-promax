@@ -165,6 +165,8 @@ public static class RealModelField
             if (live is null) throw new FieldCheckException("the check could not read the model from the program: " + liveWhy);
             var errors = live.Findings.Where(f => f.Level == CsiProMax.Checks.Stability.Level.Error).ToList();
             File.WriteAllLines(Path.Combine(folder, "instability check (live).txt"), live.Findings.Select(f => $"{f.Level} {f.Check}: {f.Message} | at {string.Join(", ", f.Objects.Take(8).Select(o => o.Kind + " " + o.Name))}").Concat(live.Notes.Select(n => "note: " + n)));
+            if (errors.Count > 0 && ProgramSaysUnstable(Path.Combine(folder, "as is")) is { } said)
+                return $"{errors.Count} error(s), and {program.Name}'s own analysis of the model says the same: {said} ({string.Join(" | ", errors.Take(3).Select(f => f.Message))})";
             FieldContext.Expect(errors.Count == 0, $"{errors.Count} error(s) the program does not have: " + string.Join(" | ", errors.Take(10).Select(f => $"{f.Check}: {f.Message} (at {string.Join(", ", f.Objects.Take(6).Select(o => o.Kind + " " + o.Name))})")));
             return $"{live.Warnings} warning(s); {live.Joints} joints, stiffness check {(live.StiffnessRan ? "made" : "not made")}";
         });
@@ -187,6 +189,8 @@ public static class RealModelField
             var report = CsiProMax.Checks.Stability.StabilityCheck.Run(CsiProMax.Checks.Stability.FromStructural.Read(mine.Model, program.Key));
             var errors = report.Findings.Where(f => f.Level == CsiProMax.Checks.Stability.Level.Error).ToList();
             File.WriteAllLines(Path.Combine(folder, "instability check.txt"), report.Findings.Select(f => $"{f.Level} {f.Check}: {f.Message} | at {string.Join(", ", f.Objects.Take(8).Select(o => o.Kind + " " + o.Name))}").Concat(report.Notes.Select(n => "note: " + n)));
+            if (errors.Count > 0 && ProgramSaysUnstable(Path.Combine(folder, "as is")) is { } said)
+                return $"{errors.Count} error(s), and {program.Name}'s own analysis of the model says the same: {said} ({string.Join(" | ", errors.Take(3).Select(f => f.Message))})";
             FieldContext.Expect(errors.Count == 0, $"{errors.Count} error(s) the program does not have: " + string.Join(" | ", errors.Take(10).Select(f => $"{f.Check}: {f.Message} (at {string.Join(", ", f.Objects.Take(6).Select(o => o.Kind + " " + o.Name))})")));
             return $"{report.Warnings} warning(s); {report.Joints} joints, stiffness check {(report.StiffnessRan ? "made" : "not made")}";
         });
@@ -275,10 +279,36 @@ public static class RealModelField
         }
         var target = Path.Combine(folder, Path.GetFileNameWithoutExtension(copy) + ".e2k");
         var kinds = AppDomain.CurrentDomain.GetAssemblies().Where(x => !x.IsDynamic).Select(x => { try { return x.GetType("ETABSv1.eFileTypeIO") ?? x.GetType("CSiAPIv1.eFileTypeIO"); } catch (Exception) { return null; } }).FirstOrDefault(t => t is not null)
-            ?? throw new FieldCheckException($"{program.Name}'s API has no file export here (no eFileTypeIO), so the model cannot be given to CSI ProMax as text");
+            ?? throw (OlderProgram.IsOlder(link)
+                // ETABS 20.0.0 (API 1.19) has no eFileTypeIO, so no File > Export through its API (the colleague's
+                // 2026-12-05 run, four .edb samples): named as what that version cannot do, not failed (Ahmed: older
+                // versions go through the text file, and what they cannot take is named).
+                ? (Exception)new FieldSkipException(OlderProgram.Why(link, $"{program.Name}'s API file export of the model as text (eFileTypeIO, File.ExportFile)"))
+                : new FieldCheckException($"{program.Name}'s API has no file export here (no eFileTypeIO), so the model cannot be given to CSI ProMax as text"));
         var said = link.Raw("export the model as an .e2k", m => (object)Convert.ToInt32(m.File.ExportFile(target, Enum.Parse(kinds, "TextFile"))));
         FieldContext.Expect(Convert.ToInt32(said) == 0 && File.Exists(target), $"{program.Name} did not export the model as text (it answered {said})");
         return target;
+    }
+
+    /// <summary>
+    /// What the program's own analysis log (the .LOG beside the model it analysed as it is) says when it found the
+    /// structure unstable; null when it did not, or there is no log. SAP2000 24 analysed two Verification models (AISC
+    /// LRFD-93 SFD Ex002, a column pinned at both ends; TS 500-2000(R2018) CFD Ex001, a beam on two pins) and wrote "THE
+    /// STRUCTURE IS UNSTABLE OR ILL-CONDITIONED !!" for the free twist the check names (the colleague's 2026-12-05 run): the
+    /// check agrees with the program there, which is not an error the program does not have.
+    /// </summary>
+    internal static string? ProgramSaysUnstable(string folder)
+    {
+        try
+        {
+            if (!Directory.Exists(folder)) return null;
+            foreach (var log in Directory.EnumerateFiles(folder, "*.LOG").Concat(Directory.EnumerateFiles(folder, "*.log")).Distinct(StringComparer.OrdinalIgnoreCase))
+                foreach (var line in File.ReadLines(log))
+                    if (line.Contains("UNSTABLE OR ILL-CONDITIONED", StringComparison.OrdinalIgnoreCase))
+                        return $"its log {Path.GetFileName(log)} says \"{line.Trim()}\"";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        return null;
     }
 
     public sealed record Snapshot(Dictionary<string, TableData> Model, Dictionary<string, TableData> Results);
@@ -360,9 +390,12 @@ public static class RealModelField
             var common = fields.Except(missingFields).ToList();
             int[] ia = common.Select(f => IndexOf(ta.Fields, f)).ToArray(), ib = common.Select(f => IndexOf(tb.Fields, f)).ToArray();
             string KeyOf(string[] r, int[] idx) => string.Join("|", idx.Select(i => i < r.Length ? r[i] : "").Where(v => !IsNumber(v)));
-            var groupsB = tb.Rows.GroupBy(r => KeyOf(r, ib)).ToDictionary(g => g.Key, g => g.ToList());
+            // Names are matched as the programs match them, case aside: SAP2000 24 gives its own group "ALL" and joint
+            // pattern "DEFAULT" back as "All" and "Default" after it opens a .s2k that names them "ALL" and "DEFAULT"
+            // (the colleague's 2026-12-05 run: "row ALL is gone | row All was added"), and a value is compared case aside too.
+            var groupsB = tb.Rows.GroupBy(r => KeyOf(r, ib), StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
             var scale = common.Select((_, k) => ta.Rows.Select(r => Num(r, ia[k])).Where(v => !double.IsNaN(v)).Select(Math.Abs).DefaultIfEmpty(0).Max()).ToArray();
-            foreach (var g in ta.Rows.GroupBy(r => KeyOf(r, ia)))
+            foreach (var g in ta.Rows.GroupBy(r => KeyOf(r, ia), StringComparer.OrdinalIgnoreCase))
             {
                 if (!groupsB.TryGetValue(g.Key, out var rowsB)) { out_.Add($"{key}: row {Show(g.Key)} is gone"); continue; }
                 var rowsA = g.ToList();

@@ -56,6 +56,13 @@ The field test is inside CSI ProMax. It checks what it can by itself and saves o
    Nothing to install or turn on. The test drives one version of each program: the one that is open (else the one in
    its usual folder), so a colleague with two versions of a program (ETABS 22 and 23, say) runs the full test once
    from each version's own window, with only that version open, and sends both zips. These are needed things, not test results: a file the reader refuses is said, not failed.
+   **Older programs (Ahmed, 2026-12-05, a colleague's run on ETABS 20, SAP2000 24 and SAFE 20).** The Engine's ETABS
+   forms are ETABS 23.2's. On an older ETABS a table or field its own list (read at run time) does not have is listed
+   under "Not tested" as "not in this version of ETABS (20.0.0)", every field it does have is still compared, and a
+   choice it writes in its own shorter words (P-Delta for Preset P-Delta, EPP, Yield, X for Global X) is the same
+   value. An ETABS whose API has no file export (ETABS 20, API 1.19) names the real-model step the same way. On 23.2
+   and newer a missing field is still a failure. A real model the program's own analysis log calls unstable ("THE
+   STRUCTURE IS UNSTABLE OR ILL-CONDITIONED") is not an error of the instability check when the check says so too.
 4. **Check by hand.** The report ends its first part with a short list of what no test can do (the Tools menu entry,
    an answer in the chat, the picture in a bug report, the pack in a browser). Try each and say which did not work.
 5. **The quick test.** Help > Field test, quick: this PC and the open model, or "run the quick field test" in the
