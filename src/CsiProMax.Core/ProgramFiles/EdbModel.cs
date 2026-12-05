@@ -1248,8 +1248,8 @@ public static partial class EdbModel
                         Line("LOADCASE", name, "TYPE", Q("Response Spectrum"), "MODALCASE", Q(Name(cases, I(c, 9))));
                         foreach (var l in loads.Where(l => l.Field("LoadType")!.Number == 2))
                             Line("LOADCASE", name, "ACCEL", Q(Word(["", "U1", "U2", "U3"], l.Field("LoadName")!.Number)), "FUNC", Q(Name(functions, I(l, 5))), "SF", N(D(l, 18)));
-                        if (c.Items!.FirstOrDefault(v => v.Class == "HystereticDamping") is { } damping)
-                            Line("LOADCASE", name, "MODALDAMPTYPE", Q("Constant"), "CONSTDAMP", N(damping.Field("DampingRatio")!.Double));
+                        // The constant modal damping is field 25 (RSX of edits3/179: 0.03 there, the hysteretic record's 0.05 apart).
+                        Line("LOADCASE", name, "MODALDAMPTYPE", Q("Constant"), "CONSTDAMP", N(D(c, 25)));
                         Line("LOADCASE", name, "ECCENRATIOTYPICAL", N(BitConverter.ToDouble(Bytes(c.Items![47], c.Items![48]), 4)));
                         break;
                     case 2:

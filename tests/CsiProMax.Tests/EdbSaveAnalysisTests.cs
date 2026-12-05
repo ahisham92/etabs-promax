@@ -214,6 +214,21 @@ static class EdbSaveAnalysisTests
                     var name = System.Text.Json.Nodes.JsonNode.Parse(call)!["name"]!.GetValue<string>();
                     Check(Save(name).StartsWith("Saved 1 change", StringComparison.Ordinal), name + ": " + engine.LastSave);
                 }
+                // ETABS's Load Case Data forms (EtabsFormRoundTrip): a linear static case and a spectrum case, then their form rows.
+                ctx.Tool("define_function", """{"name":"CPM-RSF","kind":"spectrum","points":[[0,0.5],[0.5,1],[1,0.6],[4,0.15]]}""");
+                ctx.Tool("define_load_case", """{"name":"CPM-LS","type":"Linear Static","loads":[{"pattern":"Dead","factor":1.4}]}""");
+                ctx.Tool("define_load_case", """{"name":"CPM-RSE","type":"Response Spectrum","modal_case":"Modal","modal_combo":"CQC","dir_combo":"SRSS","damping":0.05,"eccentricity":0.05,"loads":[{"accel":"U1","factor":9.80665,"function":"CPM-RSF"}]}""");
+                Check(ctx.Steps.All(s => s.Ok), string.Join("; ", ctx.Steps.Where(s => !s.Ok).Select(s => s.Name + ": " + s.Detail)));
+                Check(Save("CPM-LS, CPM-RSE").StartsWith("Saved 3 change", StringComparison.Ordinal), "CPM-LS, CPM-RSE: " + engine.LastSave);
+                foreach (var (_, table, name, rows) in CsiProMax.Assistant.Etabs.EtabsFormRoundTrip.Forms("x", "y").Where(f => f.Table.StartsWith("Load Case Definitions", StringComparison.Ordinal)))
+                {
+                    var json = new System.Text.Json.Nodes.JsonObject { ["table"] = table, ["name"] = name, ["rows"] = new System.Text.Json.Nodes.JsonArray(rows.Select(r => (System.Text.Json.Nodes.JsonNode)new System.Text.Json.Nodes.JsonObject(r.Select(kv => KeyValuePair.Create(kv.Key, (System.Text.Json.Nodes.JsonNode?)kv.Value)))).ToArray()) };
+                    ctx.Tool("define_table_rows", json.ToJsonString());
+                    Check(ctx.Steps[^1].Ok, table + ": " + ctx.Steps[^1].Detail);
+                    var said = Save(table);
+                    Check(said.StartsWith("Saved", StringComparison.Ordinal) || said.Contains("nothing to save", StringComparison.Ordinal), table + ": " + said);
+                }
+                Check(EdbModel.E2k(ProgramFile.Read(work)).Contains("CONSTDAMP  0.04", StringComparison.Ordinal), "CPM-RSE's damping is not the form's 0.04");
                 // The post-tensioning steps' pattern and hyperstatic case, and the combination converted (request 12).
                 ctx.Tool("add_load_pattern", """{"name":"CPM-PTF","type":"Prestress-Final","self_weight":0}""");
                 Check(Save("CPM-PTF").StartsWith("Saved 1 change", StringComparison.Ordinal), "CPM-PTF: " + engine.LastSave);

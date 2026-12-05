@@ -243,7 +243,8 @@ public sealed partial class EdbEdits
     }
 
     /// <summary>The damping ratio a new case has (field 2 of its hysteretic damping: 0.05 in every case ETABS 23.2 made).</summary>
-    static double Damping(Value record) => record.Items![46].Field("DampingRatio")!.Double;
+    // A spectrum case's constant modal damping (field 25, what SetCaseModalDamping sets; RSX of edits3/179).
+    static double Damping(Value record) => BitConverter.ToDouble(record.Items![25].Bytes);
 
     /// <summary>A new case at the end of the list, copied from a linear static case of one load as AddLinearStaticCase does,
     /// with its type and loads (load type 1 a pattern, 2 an acceleration with its function), not run, and the next index.</summary>

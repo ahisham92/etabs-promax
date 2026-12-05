@@ -162,10 +162,11 @@ public static partial class EdbSave
         // A new case of a kind beyond linear static is said in ETABS's own words in the file (MASSSOURCE, LOADCONTROL,
         // CONSTDAMP...): its lines are compared by what they mean (OfflineEtabs adopts the saved cases, so the next save
         // compares the file's words with the file's).
-        var meant = target.LoadCases.Where(c => before.LoadCases.All(b => b.Name != c.Name) && CaseKinds.Contains(AnalysisDefs.CaseType(c))).ToList();
+        var meant = target.LoadCases.Where(c => before.LoadCases.All(b => b.Name != c.Name) && CaseKinds.Contains(AnalysisDefs.CaseType(c))
+            || AnalysisDefs.CaseType(c) == "Response Spectrum" && RowDamping(target, c.Name) is not null).ToList();
         foreach (var c in meant)
             if (back.LoadCases.Find(b => b.Name == c.Name) is not { } got) refused.Add($"read back: case {c.Name} is not in the file");
-            else if (Meaning(got) != Meaning(c)) refused.Add($"read back: case {c.Name} is {Meaning(got)}, the Engine's {Meaning(c)}");
+            else if (Meaning(got) != Meaning(c, RowDamping(target, c.Name))) refused.Add($"read back: case {c.Name} is {Meaning(got)}, the Engine's {Meaning(c, RowDamping(target, c.Name))}");
         if (refused.Count > 0) return new Result(false, edits, refused);
         bool Meant(string d) => meant.Any(c => d.Contains("LOADCASE " + E2kText.Quote(c.Name) + " ", StringComparison.Ordinal));
         var differ = Differences(back, target).Where(d => !Meant(d)).Where(d => !(d.StartsWith(fileOnly, StringComparison.Ordinal) && (added.Any(a => Own(d[fileOnly.Length..], a)) || Default(d[fileOnly.Length..])))
@@ -605,6 +606,9 @@ public static partial class EdbSave
         if (now.MoreGridSystems.Count != was.MoreGridSystems.Count || now.MoreGridSystems.Any(x => was.MoreGridSystems.All(w => w.Name != x.Name))) No("adding or removing a grid system");
         else GridPlan(was, now, Do, No);
 
+        // Functions before the cases that name them (a spectrum or history case of a new function).
+        FunctionPlan(was, now, Do, No);
+
         // Linear static load cases.
         foreach (var c in now.LoadCases.Where(c => was.LoadCases.All(w => w.Name != c.Name) && now.LoadPatterns.All(p => p.Name != c.Name)))
         {
@@ -619,6 +623,13 @@ public static partial class EdbSave
             if (loads.Count == 0) { No($"load case {c.Name}"); continue; }
             Do($"add linear static case {c.Name}", e => e.AddLinearStaticCase(c.Name, loads));
         }
+        // The Modal Damping form's constant damping on a response spectrum case the file has (the field test's CPM-RSE).
+        foreach (var c in now.LoadCases.Where(c => AnalysisDefs.CaseType(c) == "Response Spectrum"))
+            if (was.LoadCases.Find(w => w.Name == c.Name) is { } wc && RowDamping(now, c.Name) is { } rd && Math.Abs(AnalysisDefs.ReadCase(wc).Damping - rd) > 1e-12)
+            {
+                var cn = c.Name;
+                Do($"load case {cn}: constant damping {E2kText.Number(rd)}", e => e.SetCaseModalDamping(cn, rd));
+            }
         foreach (var c in Enumerable.Reverse(was.LoadCases).Where(c => now.LoadCases.All(w => w.Name != c.Name))) Delete(2, $"delete load case {c.Name}", e => e.DeleteLoadCase(c.Name));
 
         // New objects: beams and columns, floors and walls, each with the Engine's own label and the section it has.
@@ -1257,8 +1268,6 @@ public static partial class EdbSave
             foreach (var x in grp) takenLines.Add(x.Text);
         }
 
-        FunctionPlan(was, now, Do, No);
-
         // Everything else the two models hold, compared as text: any other difference is named.
         var covered = new HashSet<string>(StringComparer.Ordinal) { "FUNCTION", "STEELPREFERENCE", "WALKINGVIBRATION", "WALKINGVIBRATIONPOINT", "DBTABLESET", "DBTABLESETTABLEKEY", "DBTABLESETLOADPATTERN", "DBTABLESETLOADCASE", "DBTABLESETCOMBO", "AUTOCONSTRUCTIONCASE", "REBARDEFINITION", "TENDONSECTION", "LINKPROP", "LOADPATTERN", "COMBO", "LINEASSIGN", "AREAASSIGN", "POINTASSIGN", "LINELOAD", "SHELLUNIFORMLOAD", "AREALOAD", "POINTLOAD",
             "MATERIAL", "FRAMESECTION", "CONCRETESECTION", "SHELLPROP", "STORY", "LOADCASE", "LINE", "AREA", "POINT", "GRID", "PDELTA", "MASSSOURCE", "MASSSOURCELOAD" };
@@ -1396,21 +1405,22 @@ public static partial class EdbSave
         if (d.Type == "Response Spectrum")
         {
             if (d.ModalCombo != "CQC" || d.DirCombo != "SRSS") { No($"{what} combined {d.ModalCombo}/{d.DirCombo}"); return; }
-            var (ecc, damping) = (d.Eccentricity, d.Damping);
+            var (ecc, damping) = (d.Eccentricity, RowDamping(now, name) ?? d.Damping);
             Do($"add response spectrum case {name}", e => e.AddSpectrumCase(name, accels, ecc, damping));
             return;
         }
-        if (Math.Abs(d.Damping - 0.05) > 1e-12) { No($"{what} with damping {d.Damping}"); return; }
+        if (Math.Abs((RowDamping(now, name) ?? d.Damping) - 0.05) > 1e-12) { No($"{what} with damping {RowDamping(now, name) ?? d.Damping}"); return; }
         var (steps, size) = (d.Steps, d.StepSize);
         Do($"add linear modal history case {name} ({steps} x {N(size)})", e => e.AddModalHistoryCase(name, accels, steps, size));
     }
 
     /// <summary>A case's meaning as <see cref="AnalysisDefs.ReadCase"/> gives it, as text to compare: the file says a case in
     /// ETABS's own words (C06-all), the Engine in its own.</summary>
-    static string Meaning(LoadCase c)
+    static string Meaning(LoadCase c, double? damping = null)
     {
         if (AnalysisDefs.CaseType(c) == "Hyperstatic") { var (b, sf, support) = Hyperstatic(c); return $"Hyperstatic of {b} x {E2kText.Number(sf)} on {support ?? "Springs"}"; }
         var d = AnalysisDefs.ReadCase(c);
+        if (damping is { } dd) d = d with { Damping = dd };
         var loads = string.Join(", ", d.Loads.Select(l => $"{l.Kind} {l.Name} {l.Function} {E2kText.Number(l.Factor)} {E2kText.Number(l.Angle)} {E2kText.Number(l.Arrival)}"));
         var more = d.Type switch
         {
@@ -1421,6 +1431,40 @@ public static partial class EdbSave
             _ => "",
         };
         return $"{d.Type} from {d.InitialCase ?? "zero"}: {loads}; {more}";
+    }
+
+    /// <summary>The constant modal damping a case's form row gives it (Load Case Data > Modal Damping, the field test's
+    /// CPM-RSE: "Load Case Definitions - Damping - Modal", DampType "Constant Damping", ConstDamp), or null.</summary>
+    static double? RowDamping(StructuralModel m, string name) =>
+        m.DefinitionTables?.FirstOrDefault(t => t.Key.Equals(DampingRows, StringComparison.OrdinalIgnoreCase)).Value?.FirstOrDefault(r => r.GetValueOrDefault("Name") == name) is { } row
+            && row.GetValueOrDefault("DampType") is null or "Constant Damping" && E2kText.TryNumber(row.GetValueOrDefault("ConstDamp"), out var v) ? v : null;
+
+    const string DampingRows = "Load Case Definitions - Damping - Modal";
+
+    /// <summary>A new case's own form row the case's lines already say (Load Case Data: Linear Static's preset P-Delta
+    /// stiffness and loads, Response Spectrum's loads and options) or that the writer writes with the case (Modal
+    /// Damping's constant damping): no change of its own (Ahmed 2026-12-05, the field test's CPM-LS and CPM-RSE).</summary>
+    static bool CaseRow(string table, Dictionary<string, string> r, StructuralModel before, StructuralModel target)
+    {
+        if (r.GetValueOrDefault("Name") is not { } name || target.LoadCases.Find(c => c.Name == name) is not { } lc) return false;
+        var isNew = before.LoadCases.All(c => c.Name != name);
+        var d = AnalysisDefs.ReadCase(lc);
+        bool Num(string key, double want) => !r.TryGetValue(key, out var v) || E2kText.TryNumber(v, out var x) && Math.Abs(x - want) <= 1e-9 * Math.Max(1, Math.Abs(want));
+        bool Txt(string key, string want) => !r.TryGetValue(key, out var v) || v.Equals(want, StringComparison.OrdinalIgnoreCase);
+        switch (table.ToUpperInvariant())
+        {
+            case "LOAD CASE DEFINITIONS - LINEAR STATIC":
+                return d.Type == "Linear Static" && d.InitialCase is null && Txt("StiffType", "Preset P-Delta") && Txt("LoadType", "Load Pattern")
+                    && d.Loads.Any(l => l.Kind == "pattern" && Txt("LoadName", l.Name) && Num("LoadSF", l.Factor));
+            case "LOAD CASE DEFINITIONS - RESPONSE SPECTRUM":
+                return d.Type == "Response Spectrum" && Txt("ModalCase", d.ModalCase) && Txt("ModalCombo", d.ModalCombo) && Txt("DirCombo", d.DirCombo) && Num("EccenRatio", d.Eccentricity)
+                    && d.Loads.Any(l => l.Kind == "accel" && Txt("LoadName", l.Name) && Txt("Function", l.Function ?? "") && Num("TransAccSF", l.Factor) && Num("Angle", l.Angle));
+            case "LOAD CASE DEFINITIONS - DAMPING - MODAL":
+                // A new case is written with it; a case the file has holds it already once saved (OfflineEtabs takes the saved cases).
+                // Written with a new case, or onto a case the file has (CasePlan, SetCaseModalDamping).
+                return d.Type is "Response Spectrum" && RowDamping(target, name) is not null;
+            default: return false;
+        }
     }
 
     static string Norm(string word) => !word.StartsWith('"') && double.TryParse(word, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? E2kText.Number(v) : word;
@@ -1529,6 +1573,7 @@ public static partial class EdbSave
                 shown = shown.Where(r => !(functions.TryGetValue(r.GetValueOrDefault("Name") ?? "", out var f)
                     && (f.Words.GetValueOrDefault("SPECTYPE") ?? f.Words.GetValueOrDefault("HISTTYPE")) == coded.Words)).ToList();
             }
+            shown = shown.Where(r => !CaseRow(table, r, before, target)).ToList();
             if (shown.Count == 0) continue;
             var names = shown.Select(r => r.GetValueOrDefault("Name") ?? r.Values.FirstOrDefault() ?? "").Where(n => n.Length > 0).Distinct().Take(4).ToList();
             var whose = names.Count > 0 ? " (" + string.Join(", ", names) + ")" : "";
