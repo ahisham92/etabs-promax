@@ -18,8 +18,11 @@ public static class E2kText
             var start = i;
             if (line[i] == '"')
             {
-                i = line.IndexOf('"', i + 1);
-                i = i < 0 ? line.Length : i + 1;
+                // A quote inside quoted text is written twice, as the CSI programs write a name such as 1-1/2" x 3/8"
+                // ("1-1/2"" x 3/8""" in SAP2000 24's own .$2k, the colleague's 2026-12-05 run).
+                i++;
+                while (i < line.Length && !(line[i] == '"' && (i + 1 >= line.Length || line[i + 1] != '"'))) i += line[i] == '"' ? 2 : 1;
+                i = Math.Min(i + 1, line.Length);
             }
             else
             {
@@ -30,10 +33,12 @@ public static class E2kText
         return tokens;
     }
 
+    /// <summary>Text in double quotes. A quote in it is written as ' (the .e2k test holds that ETABS expects that); a
+    /// quote written twice in a file the programs wrote is still read as one (<see cref="Unquote"/>).</summary>
     public static string Quote(string text) => "\"" + text.Replace("\"", "'") + "\"";
 
     public static string Unquote(string token) =>
-        token.Length >= 2 && token[0] == '"' && token[^1] == '"' ? token[1..^1] : token.TrimStart('"');
+        token.Length >= 2 && token[0] == '"' && token[^1] == '"' ? token[1..^1].Replace("\"\"", "\"") : token.TrimStart('"');
 
     public static bool IsQuoted(string token) => token.Length > 0 && token[0] == '"';
 

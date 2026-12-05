@@ -4,124 +4,13 @@ using static CsiProMax.ProgramFiles.RecordLayouts;
 namespace CsiProMax.ProgramFiles;
 
 /// <summary>
-/// Functions of a code or a shape, and the load cases the Engine's Define > Load Cases makes beyond linear static
+/// The load cases the Engine's Define > Load Cases makes beyond linear static
 /// (Ahmed 2026-12-05, every Engine button writes the .EDB): each learnt from ETABS 23.2's own one-change saves on
 /// Ahmed's run copy (request 10, big-test/etabs-saves/run-copy F01-F08 and C01-C05, README-10.txt).
 /// </summary>
 public sealed partial class EdbEdits
 {
-    // ---- functions of a code or a shape ----
-
-    /// <summary>The bytes ETABS 23.2 keeps in field 7 of a response spectrum it made (CPM-URS of F01), and fields 5 to 7
-    /// and 10 of a time history it made (every new one of F02, F05-F08; 174 of series 3).</summary>
-    static readonly byte[] SpectrumField7 = BitConverter.GetBytes(0x4_0000_0000L);
-
-    /// <summary>The function's code (field 4) as ETABS 23.2 saved each (F03b-F08): spectra 44 ASCE 7-16 and 3 UBC 97;
-    /// histories 2 sine, 4 ramp, 6 triangular and 7 user periodic.</summary>
-    public const int Asce716 = 44, Ubc97 = 3, Sine = 2, Ramp = 4, Triangular = 6, UserPeriodic = 7;
-
-    /// <summary>Adds an ASCE 7-16 response spectrum function, as ETABS 23.2 saved CPM-ERS-ASCE716 (F03b): the model's user
-    /// spectrum record with code 44, Ss, S1, TL, the site class (A 1 to F 6), Fa and Fv, its damping, and no points.
-    /// ETABS works Fa and Fv out from the site class (B gave 0.9 and 0.8); they are written as the Engine has them.</summary>
-    public void AddAsce716Spectrum(string name, double ss, double s1, double tl, string siteClass, double fa, double fv, double damping)
-    {
-        var site = Array.IndexOf(["", "A", "B", "C", "D", "E", "F"], siteClass.Trim().ToUpperInvariant());
-        if (site <= 0) throw Refused($"site class {siteClass}; ASCE 7-16 has A to F");
-        var f = NewCodeFunction(name, SpectrumType, Asce716, damping);
-        SetDouble(f.Field("Ss")!, ss); SetDouble(f.Field("S1")!, s1); SetDouble(f.Field("TL")!, tl);
-        f.Field("SiteClass")!.Number = site;
-        SetDouble(f.Field("Fa")!, fa); SetDouble(f.Field("Fv")!, fv);
-        Changed();
-    }
-
-    /// <summary>Adds a UBC 97 response spectrum function, as ETABS 23.2 saved CPM-ERS-UBC97 (F04): code 3, Ca from byte 2 of
-    /// field 12 and Cv eight bytes on (the fields there do not fall on the record's own boundaries).</summary>
-    public void AddUbc97Spectrum(string name, double ca, double cv, double damping)
-    {
-        var f = NewCodeFunction(name, SpectrumType, Ubc97, damping);
-        Across(f.Items!, 12, 2, Doubles(ca, cv));
-        Changed();
-    }
-
-    /// <summary>Adds a sine time history function, as ETABS 23.2 saved CPM-ETH-SINE (F05): code 2; from byte 1 of field
-    /// 143 the period, the steps per cycle and the number of cycles as whole numbers, and the amplitude. ETABS takes 8
-    /// steps per cycle at least ("Value cannot be less than 8").</summary>
-    public void AddSineHistory(string name, double period, int steps, int cycles, double amplitude)
-    {
-        if (steps < 8) throw Refused($"a sine of {steps} steps per cycle; ETABS takes 8 at least");
-        if (period <= 0 || cycles < 1) throw Refused("a sine of no period or no cycle");
-        var f = NewCodeFunction(name, TimeHistoryType, Sine, null);
-        Across(f.Items!, 143, 1, [.. Doubles(period), .. Ints(steps, cycles), .. Doubles(amplitude)]);
-        Changed();
-    }
-
-    /// <summary>Adds a ramp time history function, as ETABS 23.2 saved CPM-ETH-RAMP (F06): code 4; from byte 1 of field 149
-    /// the ramp time, the amplitude and the maximum time.</summary>
-    public void AddRampHistory(string name, double rampTime, double amplitude, double maxTime)
-    {
-        if (rampTime <= 0 || maxTime < rampTime) throw Refused("a ramp of no ramp time or a maximum time before its end");
-        var f = NewCodeFunction(name, TimeHistoryType, Ramp, null);
-        Across(f.Items!, 149, 1, Doubles(rampTime, amplitude, maxTime));
-        Changed();
-    }
-
-    /// <summary>Adds a triangular time history function, as ETABS 23.2 saved CPM-ETH-TRI (F07): code 6; from byte 5 of
-    /// field 155 the period, the number of cycles as a whole number, and the amplitude.</summary>
-    public void AddTriangularHistory(string name, double period, int cycles, double amplitude)
-    {
-        if (period <= 0 || cycles < 1) throw Refused("a triangular history of no period or no cycle");
-        var f = NewCodeFunction(name, TimeHistoryType, Triangular, null);
-        Across(f.Items!, 155, 5, [.. Doubles(period), .. Ints(cycles), .. Doubles(amplitude)]);
-        Changed();
-    }
-
-    /// <summary>Adds a user periodic time history function, as ETABS 23.2 saved CPM-ETH-PER (F08): code 7, the number of
-    /// cycles as a whole number from byte 1 of field 158, and the points of one cycle.</summary>
-    public void AddUserPeriodicHistory(string name, int cycles, IReadOnlyList<(double Time, double Value)> pairs)
-    {
-        if (cycles < 1) throw Refused("a periodic history of no cycle");
-        Rising(pairs.Select(p => p.Time).ToList(), "times");
-        var f = NewCodeFunction(name, TimeHistoryType, UserPeriodic, null);
-        var template = Model.Section(LoadsSection).Items![FunctionList].Items!.Last(t => t != f && Is(t, "Function", 13) && t.Items![FPairs].Items is { Count: > 0 });
-        Pairs(f, template, pairs);
-        Across(f.Items!, 158, 1, Ints(cycles));
-        Changed();
-    }
-
-    /// <summary>A new function of a code: a copy of the model's user function of the same type (a spectrum's damping
-    /// given), its code, no points, and the fields ETABS fills in a function it made; added at the end of the list.</summary>
-    Value NewCodeFunction(string name, int type, int code, double? damping)
-    {
-        var functions = Model.Section(LoadsSection).Items![FunctionList].Items ?? throw NoTemplate("the function list");
-        if (functions.Any(f => f.Field("Name")?.Text == name)) throw Refused($"a second function named {name}");
-        if (damping is < 0 or >= 1) throw Refused($"a damping ratio of {damping}");
-        var template = functions.LastOrDefault(f => Is(f, "Function", 13) && f.Field("FuncType")!.Number == type && f.Items![FSpectrumCode].Number == UserSpectrum
-            && f.Items[FPairs].Items is { Count: > 0 } list && list.All(p => Is(p, "TimeValuePair", 2)))
-            ?? throw NoTemplate($"a user {(type == SpectrumType ? "response spectrum" : "time history")} function of format 13 with its pairs");
-        var function = Fresh(template);
-        SetText(function.Field("Name")!, name);
-        var g = function.Items!;
-        g[FSpectrumCode].Number = code;
-        function.Field("NPoints")!.Number = 0;
-        g[FPairs].Items = null;
-        if (type == SpectrumType)
-        {
-            SetDouble(function.Field("DampRatio")!, damping ?? 0.05);
-            g[7].Bytes = (byte[])SpectrumField7.Clone();
-        }
-        else MadeHistory(g);
-        functions.Add(function);
-        return function;
-    }
-
-    /// <summary>Fields 5 to 7 and 10 of a time history ETABS made (174 of series 3, F05-F08 of request 10).</summary>
-    static void MadeHistory(List<Value> g)
-    {
-        g[5].Bytes = BitConverter.GetBytes(2L);
-        g[6].Bytes = BitConverter.GetBytes(1.999159027354973E+37);
-        g[7].Bytes = BitConverter.GetBytes(2.649013339E-314);
-        g[10].Number = 10;
-    }
+    // ---- byte helpers ----
 
     static byte[] Doubles(params double[] values)
     {

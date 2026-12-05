@@ -38,18 +38,6 @@ static class EdbSaveAnalysisTests
 
     public static IEnumerable<(string, Action)> All()
     {
-        if (Environment.GetEnvironmentVariable("CPM_EDB_SAMPLES") is { Length: > 0 } samples)
-        {
-            yield return ("edb functions: a user response spectrum written as ETABS 23.2 saved RS2 (409 of series 4)", () =>
-            {
-                var model = ProgramModel.Open(Path.Combine(samples, "edits4", "408-WY-EC1-2005.EDB"));
-                new EdbEdits(model).AddUserSpectrumFunction("RS2", 0.05, [(0, 0.2), (0.5, 0.5), (1, 0.3), (2, 0.1)]);
-                var ours = ProgramModel.Open(ProgramFile.Read(model.Write()));
-                var left = Real(ours, ProgramModel.Open(Path.Combine(samples, "edits4", "409-RS2-user.EDB")));
-                Check(left.Count == 0, Say(left));
-            });
-        }
-
         var folder = Environment.GetEnvironmentVariable("CPM_BIG_TEST");
         if (string.IsNullOrEmpty(folder)) yield break;
 
@@ -61,24 +49,6 @@ static class EdbSaveAnalysisTests
         ProgramModel Base(string name) => ProgramModel.Open(Path.Combine(saves, name + ".EDB"));
         List<ProgramFileDiff.Difference> Loads(ProgramModel ours, string theirs, string path) =>
             Real(ProgramModel.Open(ProgramFile.Read(ours.Write())), Base(theirs)).Where(d => d.Section == 6 && d.Path.StartsWith(path, StringComparison.Ordinal)).ToList();
-        foreach (var (file, edit) in new (string, Action<EdbEdits>)[]
-        {
-            ("F01-func-rs-user", e => e.AddUserSpectrumFunction("CPM-URS", 0.05, [(0, 0.3), (0.5, 0.75), (1, 0.4), (3, 0.1)])),
-            ("F02-func-th-user", e => e.AddTimeHistoryFunction("CPM-UTH", [(0, 0), (0.25, 0.2), (0.5, 0), (0.75, -0.2), (1, 0)])),
-            ("F03b-func-rs-asce716-siteB", e => e.AddAsce716Spectrum("CPM-ERS-ASCE716", 2.29, 0.869, 8, "B", 0.9, 0.8, 0.05)),
-            ("F04-func-rs-ubc97", e => e.AddUbc97Spectrum("CPM-ERS-UBC97", 0.4, 0.4, 0.05)),
-            ("F05-func-th-sine", e => e.AddSineHistory("CPM-ETH-SINE", 1, 16, 2, 1)),
-            ("F06-func-th-ramp", e => e.AddRampHistory("CPM-ETH-RAMP", 1, 1, 20)),
-            ("F07-func-th-tri", e => e.AddTriangularHistory("CPM-ETH-TRI", 1, 2, 1)),
-            ("F08-func-th-periodic", e => e.AddUserPeriodicHistory("CPM-ETH-PER", 3, [(0, 0), (0.5, 1), (1, 0)])),
-        })
-            yield return ($"edb functions: {file} written as ETABS 23.2 saved it on the run copy", () =>
-            {
-                var model = Base("R00-resave-unchanged");
-                edit(new EdbEdits(model));
-                var left = Loads(model, file, "/9");
-                Check(left.Count == 0, Say(left));
-            });
         foreach (var (file, from, edit, path) in new (string, string, Action<EdbEdits>, string)[]
         {
             ("C01-case-nls-pdelta", "R00-resave-unchanged", e => e.AddNonlinearStaticCase("CPM-NLS", [("Dead", 1.2), ("Live", 0.5)], pDelta: true), ""),

@@ -27,7 +27,8 @@ public static class EdbAutoLoads
         if (m.Stories.Count < 2) { why = "the model has no stories above its base"; return null; }
         var top = Text("TopStory") is { Length: > 0 } t ? t : m.Stories[^1].Name;
         var bottom = Text("BottomStory") is { Length: > 0 } b ? b : m.Stories[0].Name;
-        if (code.Family == "user-loads") return UserLoads(m, p, code.Kind == LateralCodes.Wind, Text("Loads"), out why);
+        if (code.Family == "user-loads") return Forces(m, p, code, out why);
+        if (code.Family == LateralCodes.ProgramFamily) return Program(p, code, Text, top, bottom, out why);
         if (code.Kind == LateralCodes.Wind) return Wind(p, code, Text, top, bottom, out why);
         var dir = Text("Dir").ToUpperInvariant().Replace(" ", "");
         if (dir is not ("X" or "Y" or "X+ECC" or "Y+ECC" or "X-ECC" or "Y-ECC")) { why = $"the direction {Text("Dir")}"; return null; }
@@ -192,34 +193,60 @@ public static class EdbAutoLoads
         };
     }
 
-    /// <summary>The Engine's user loads ("story Fx Fy Mz; ...") as ETABS's own User Loads (L05): load set 1, each story's
-    /// force on the story's diaphragm, at its mass center (seismic, eccentricity 0: the Engine's Mz is the torsion) or at
-    /// 0, 0 (wind, not reversible). A story with no diaphragm, or more than one, has no single place in ETABS for the
-    /// Engine's story force and is refused.</summary>
-    static string? UserLoads(StructuralModel m, LoadPattern p, bool wind, string loads, out string why)
+    /// <summary>
+    /// The Engine's User Loads as ETABS's own User Loads. The Engine's joint loads of the pattern are summed per story and diaphragm, one row each
+    /// (L05: each row names its diaphragm), so a story with several diaphragms keeps each one's share as the Engine
+    /// spread it. Wind rows stand at the joints' centroid (XLOC, YLOC) with the moment about it; seismic rows go to the
+    /// diaphragm's mass center with eccentricity 0 and the moment about the joints' centroid.
+    /// </summary>
+    static string? Forces(StructuralModel m, LoadPattern p, LateralCode code, out string why)
     {
         why = "";
-        var key = wind ? "WIND" : "SEISMIC";
-        var lines = new List<string> { E2kText.Line(wind ? [key, E2kText.Quote(p.Name), E2kText.Quote("User Loads"), "REVERSIBLE", E2kText.Quote("No")] : [key, E2kText.Quote(p.Name), E2kText.Quote("User Loads")]) };
-        foreach (var item in loads.Split(new[] { ';', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+        if (p.Auto?.Error is { } error) { why = $"its forces could not be worked out ({error})"; return null; }
+        var wind = code.Kind == LateralCodes.Wind;
+        // Each joint's diaphragm at each story: its own assignment, else the floor's whose corner it is.
+        var diaphragm = new Dictionary<(string, string), string>();
+        foreach (var a in m.PointAssigns.Where(a => a.Diaphragm is { Length: > 0 } d && d != "None")) diaphragm[(a.Point, a.Story)] = a.Diaphragm!;
+        var areas = m.Areas.GroupBy(a => a.Label).ToDictionary(g => g.Key, g => g.First());
+        foreach (var a in m.AreaAssigns.Where(a => a.Diaphragm is { Length: > 0 } d && d != "None"))
+            if (areas.TryGetValue(a.Label, out var area))
+                for (var i = 0; i < area.PointNames.Count; i++)
+                    if (area.StoriesBelow.ElementAtOrDefault(i) == 0) diaphragm.TryAdd((area.PointNames[i], a.Story), a.Diaphragm!);
+        var points = m.Points.GroupBy(x => x.Name).ToDictionary(g => g.Key, g => g.First());
+        var known = diaphragm.Where(kv => points.ContainsKey(kv.Key.Item1)).GroupBy(kv => kv.Key.Item2)
+            .ToDictionary(g => g.Key, g => g.Select(kv => (points[kv.Key.Item1].X, points[kv.Key.Item1].Y, D: kv.Value)).ToList());
+        var groups = new Dictionary<(string Story, string Diaphragm), List<(double X, double Y, double Fx, double Fy)>>();
+        foreach (var l in m.PointLoads.Where(l => l.Pattern == p.Name))
         {
-            var text = item.Trim();
-            if (text.Length == 0) continue;
-            // The story is the longest story name the item starts with (a name may hold spaces).
-            var story = m.Stories.Select(st => st.Name).Where(n => text.StartsWith(n + " ", StringComparison.OrdinalIgnoreCase) || text.Equals(n, StringComparison.OrdinalIgnoreCase))
-                .OrderByDescending(n => n.Length).FirstOrDefault();
-            if (story is null) { why = $"the user loads name a story not in the model ({text})"; return null; }
-            var numbers = text[story.Length..].Split(new[] { ' ', '\t', ',' }, StringSplitOptions.RemoveEmptyEntries).Select(Number).ToList();
-            if (numbers.Any(n => n is null)) { why = $"the loads of {story} are not numbers"; return null; }
-            var diaphragms = m.AreaAssigns.Where(a => a.Story == story).Select(a => a.Diaphragm).Concat(m.PointAssigns.Where(a => a.Story == story).Select(a => a.Diaphragm))
-                .Where(d => d is { Length: > 0 } && d != "None").Distinct().ToList();
-            if (diaphragms.Count != 1) { why = $"story {story} has {diaphragms.Count} diaphragms; ETABS puts a user load on one"; return null; }
-            var words = new List<string> { key, E2kText.Quote(p.Name), wind ? E2kText.Quote("USERLOAD") : "USERLOAD", "SET", wind ? E2kText.Quote("1") : "1", E2kText.Quote(story), E2kText.Quote(diaphragms[0]!) };
-            foreach (var (word, at) in new[] { ("FX", 0), ("FY", 1), ("MZ", 2) }) if (numbers.ElementAtOrDefault(at) is { } v && v != 0) words.AddRange([word, E2kText.Number(v)]);
-            words.AddRange(wind ? ["XLOC", "0", "YLOC", "0"] : ["ECC", "0"]);
+            if (E2kText.Value(l.Tokens, "TYPE") != "FORCE" || !points.TryGetValue(l.Object, out var pt)) continue;
+            if (!diaphragm.TryGetValue((l.Object, l.Story), out var d))
+            {
+                // A joint no floor corner or assignment names (a column top inside a slab): the diaphragm of the nearest
+                // joint at that story that has one.
+                var near = known.TryGetValue(l.Story, out var there) && there.Count > 0
+                    ? there.MinBy(q => Math.Pow(q.X - pt.X, 2) + Math.Pow(q.Y - pt.Y, 2)).D : null;
+                if (near is null) { why = $"story {l.Story} takes a force of {p.Name} and has no diaphragm"; return null; }
+                d = near;
+            }
+            double V(string key) => E2kText.TryNumber(E2kText.Value(l.Tokens, key), out var v) ? v : 0;
+            if (V("FZ") != 0 || V("MX") != 0 || V("MY") != 0 || V("MZ") != 0) { why = $"joint {l.Object} at {l.Story} takes more than a horizontal force"; return null; }
+            (groups.TryGetValue((l.Story, d), out var list) ? list : groups[(l.Story, d)] = []).Add((pt.X, pt.Y, V("FX"), V("FY")));
+        }
+        if (groups.Count == 0) { why = "it has no forces"; return null; }
+        var key = wind ? "WIND" : "SEISMIC";
+        var name = E2kText.Quote(p.Name);
+        var lines = new List<string> { E2kText.Line(wind ? [key, name, E2kText.Quote("User Loads"), "REVERSIBLE", E2kText.Quote("No")] : [key, name, E2kText.Quote("User Loads")]) };
+        // Top story first, as ETABS lists its rows (L05).
+        foreach (var ((story, d), loads) in groups.OrderBy(g => -m.StoryIndex(g.Key.Story)).ThenBy(g => g.Key.Diaphragm, StringComparer.Ordinal))
+        {
+            double fx = loads.Sum(x => x.Fx), fy = loads.Sum(x => x.Fy), gx = loads.Average(x => x.X), gy = loads.Average(x => x.Y);
+            var mz = loads.Sum(x => (x.X - gx) * x.Fy - (x.Y - gy) * x.Fx);
+            static string R(double v) => E2kText.Number(Math.Abs(v) < 1e-9 ? 0 : Math.Round(v, 9));
+            var words = new List<string> { key, name, wind ? E2kText.Quote("USERLOAD") : "USERLOAD", "SET", wind ? E2kText.Quote("1") : "1", E2kText.Quote(story), E2kText.Quote(d) };
+            foreach (var (word, v) in new[] { ("FX", fx), ("FY", fy), ("MZ", mz) }) if (R(v) != "0") words.AddRange([word, R(v)]);
+            words.AddRange(wind ? ["XLOC", R(gx), "YLOC", R(gy)] : ["ECC", "0"]);
             lines.Add(E2kText.Line(words));
         }
-        if (lines.Count == 1) { why = "no story loads"; return null; }
         return string.Join("\n", lines);
     }
 
@@ -265,6 +292,52 @@ public static class EdbAutoLoads
                 return null;
         }
         return E2kText.Line(words) + "\n" + E2kText.Line(["WINDEXPOSURE", E2kText.Quote(p.Name), E2kText.Quote("SET"), E2kText.Quote("1"), "ANGLE", E2kText.Number(angle)]);
+    }
+
+    /// <summary>One of ETABS's own codes the Engine keeps as ETABS's words (<see cref="LateralCodes.ProgramCodes"/>): its
+    /// record's words at their defaults, each set to the Engine's input, the user period in place of the Ct words when
+    /// PERIODTYPE is USER.</summary>
+    static string? Program(LoadPattern p, LateralCode code, Func<string, string> text, string top, string bottom, out string why)
+    {
+        why = "";
+        var wind = code.Kind == LateralCodes.Wind;
+        var parts = LateralCodes.ProgramWords(code).Split('|');
+        var stories = new[] { "TOPSTORY", E2kText.Quote(top), "BOTTOMSTORY", E2kText.Quote(bottom) };
+        var words = new List<string> { wind ? "WIND" : "SEISMIC", E2kText.Quote(p.Name), E2kText.Quote(code.Name) };
+        if (!wind)
+        {
+            var dir = text("Dir").ToUpperInvariant().Replace(" ", "");
+            if (dir is not ("X" or "Y" or "X+ECC" or "Y+ECC" or "X-ECC" or "Y-ECC")) { why = $"the direction {text("Dir")}"; return null; }
+            words.AddRange(["DIR", E2kText.Quote(dir)]);
+            if (dir.Contains("ECC", StringComparison.Ordinal)) words.AddRange(["ECC", E2kText.Number(Number(text("Ecc")) ?? 0.05)]);
+            words.AddRange(stories);
+        }
+        var user = text("PERIODTYPE").Equals("USER", StringComparison.OrdinalIgnoreCase);
+        var userWord = LateralCodes.UserPeriodWord(LateralCodes.SpecOf(code.Kind, code.Name));
+        for (var part = 0; part < parts.Length; part++)
+        {
+            if (part == 1) words.AddRange(stories);
+            var w = E2kText.Tokenize(parts[part]);
+            for (var i = 0; i + 1 < w.Count; i += 2)
+            {
+                var key = w[i];
+                if (!wind && user && LateralCodes.PeriodWords.Contains(key)) continue;
+                var value = LateralCodes.FixedWords.Contains(key) ? E2kText.Unquote(w[i + 1]) : text(key);
+                if (value.Length == 0) { why = $"{key} has no value"; return null; }
+                if (code.Params.FirstOrDefault(x => x.Key == key)?.Choices is { } choices) value = choices.FirstOrDefault(c => c.Equals(value, StringComparison.OrdinalIgnoreCase)) ?? value;
+                else if (E2kText.TryNumber(value, out var d)) value = E2kText.Number(d);
+                var quoted = E2kText.IsQuoted(w[i + 1]);
+                if (!quoted && !E2kText.TryNumber(value, out _) && E2kText.TryNumber(E2kText.Unquote(w[i + 1]), out _)) { why = $"{key} needs a number: {value}"; return null; }
+                words.AddRange([key, quoted ? E2kText.Quote(value) : value]);
+                if (key == "PERIODTYPE" && user)
+                {
+                    if (userWord is null || Number(text(userWord)) is not { } t) { why = "a user period with no T"; return null; }
+                    words.AddRange([userWord, E2kText.Number(t)]);
+                }
+            }
+        }
+        var line = E2kText.Line(words);
+        return wind ? line + "\n" + E2kText.Line(["WINDEXPOSURE", E2kText.Quote(p.Name), E2kText.Quote("SET"), E2kText.Quote("1"), "ANGLE", E2kText.Number(Number(text("Angle")) ?? 0)]) : line;
     }
 
     static double? Number(string text) => double.TryParse(text, NumberStyles.Float, Inv, out var v) ? v : null;

@@ -600,9 +600,9 @@ public static class ModelerFieldSteps
     /// come out and add up. Ahmed: wind and seismic "should cover all options as csi programs gives them".</summary>
     private static void Lateral(FieldContext ctx, OfflineEtabs modeler)
     {
-        ctx.Tool("lateral_codes", """{"kind":"seismic"}""", a => FieldContext.Expect(a["codes"]!.AsArray().Count >= 25, "the seismic codes are missing: " + a["codes"]!.AsArray().Count));
+        ctx.Tool("lateral_codes", """{"kind":"seismic"}""", a => FieldContext.Expect(a["codes"]!.AsArray().Count >= (modeler.Model.Target == "etabs" ? 31 : 25), "the seismic codes are missing: " + a["codes"]!.AsArray().Count));
         ctx.Tool("lateral_codes", """{"kind":"wind","code":"ASCE 7-16"}""", a => FieldContext.Expect(a["inputs"]!.AsArray().Count > 5, "ASCE 7-16 wind has no inputs: " + a.ToJsonString()), "tool lateral_codes gives one code's inputs");
-        foreach (var code in CsiProMax.Lateral.LateralCodes.All)
+        foreach (var code in CsiProMax.Lateral.LateralCodes.All.Where(c => CsiProMax.Lateral.LateralCodes.Of(c.Kind, modeler.Model.Target).Contains(c)))
         {
             var name = code.Kind == CsiProMax.Lateral.LateralCodes.Wind ? "CPM-WIND" : "CPM-EQ";
             // ASCE 7-22 has no Fa and Fv tables: its SDS and SD1 are given (the USGS geodatabase's in a real model).
@@ -611,7 +611,7 @@ public static class ModelerFieldSteps
             {
                 FieldContext.Expect(a["error"] is null, $"{code.Name} could not be computed: {a["error"]}");
                 var forces = a["story_forces"]!.AsArray();
-                FieldContext.Expect(code.Family == "user-loads" || forces.Sum(f => Math.Abs(f!["fx"]!.GetValue<double>()) + Math.Abs(f["fy"]!.GetValue<double>())) > 0, $"{code.Name} gave no story forces: " + a.ToJsonString());
+                FieldContext.Expect(code.Family is "user-loads" or CsiProMax.Lateral.LateralCodes.ProgramFamily || forces.Sum(f => Math.Abs(f!["fx"]!.GetValue<double>()) + Math.Abs(f["fy"]!.GetValue<double>())) > 0, $"{code.Name} gave no story forces: " + a.ToJsonString());
                 var shear = modeler.Model.PointLoads.Where(l => l.Pattern == name).Sum(l => CsiProMax.E2k.E2kText.TryNumber(CsiProMax.E2k.E2kText.Value(l.Tokens, "FX"), out var v) ? v : 0);
                 var expected = forces.Sum(f => f!["fx"]!.GetValue<double>());
                 FieldContext.Expect(Math.Abs(shear - expected) <= 1e-3 * Math.Max(1, Math.Abs(expected)), $"the joint loads add up to {shear}, the story forces to {expected}");

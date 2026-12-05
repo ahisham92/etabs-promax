@@ -64,8 +64,8 @@ public static class LateralLoads
     /// <summary>Checks a definition before it is kept: the code is known, its numbers are numbers, its stories are there.</summary>
     public static LateralCode Check(StructuralModel m, LateralDef def)
     {
-        var code = LateralCodes.Find(def.Kind, def.Code)
-            ?? throw new ArgumentException($"There is no {def.Kind.ToLowerInvariant()} code '{def.Code}'. The codes: {string.Join(", ", LateralCodes.Of(def.Kind).Select(c => c.Name))}.");
+        var code = LateralCodes.Find(def.Kind, def.Code, m.Target)
+            ?? throw new ArgumentException($"There is no {def.Kind.ToLowerInvariant()} code '{def.Code}' in {StructuralModel.TargetName(m.Target)}. The codes: {string.Join(", ", LateralCodes.Of(def.Kind, m.Target).Select(c => c.Name))}.");
         def.Code = code.Name;
         foreach (var key in def.Values.Keys.ToList())
         {
@@ -199,6 +199,15 @@ public static class LateralLoads
         int top = a.Text("TopStory") is { Length: > 0 } t ? m.StoryIndex(t) : m.Stories.Count - 1;
         if (bottom < 0 || top < 0) throw new ArgumentException("A story of the range is not in the model.");
         if (top <= bottom) throw new ArgumentException("The top story must be above the bottom story.");
+        // An ETABS code the Engine has no method of its own for: the definition is kept and written as ETABS's own
+        // record, and ETABS works the forces out when it analyses (house rule: results come from the program).
+        if (code.Family == LateralCodes.ProgramFamily)
+        {
+            m.PointLoads.RemoveAll(l => l.Pattern == p.Name);
+            def.Forces = [];
+            def.Results = [];
+            return;
+        }
         var levels = Enumerable.Range(bottom + 1, top - bottom).ToList();
         var h = levels.Select(i => m.Elevation(i) - m.Elevation(bottom)).ToArray();
         var w = levels.Select(i => g.Stories[i].Weight).ToArray();

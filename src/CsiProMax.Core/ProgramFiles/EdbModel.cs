@@ -774,21 +774,22 @@ public static partial class EdbModel
                 switch (type)
                 {
                     case 2:
-                        // A history of a shape: its parameters as ETABS 23.2 saved them (request 10, F05-F08), across the record's
-                        // own field boundaries (EdbEdits.Across): sine P, STEPS, NCYC, A from byte 1 of field 143; ramp RAMPTIME,
-                        // A, MAXTIME from byte 1 of 149; triangular P, NCYC, A from byte 5 of 155; user periodic NCYC from byte 1 of 158.
-                        var head = new List<string> { "FUNCTION", name, "FUNCTYPE", Q("HISTORY"), "HISTTYPE" };
-                        switch (code)
+                    {
+                        // Generated time histories (I03 of batch I): their values in the run of bytes from field 113.
+                        var run = EdbEdits.Run(f.Items!, 113, 159);
+                        double Rd(int at) => BitConverter.ToDouble(run, at);
+                        int Ri(int at) => BitConverter.ToInt32(run, at);
+                        string[] more = code switch
                         {
-                            case 1: head.Add(Q("USER")); break;
-                            case 2: { var b = Bytes(f.Items!.Skip(143).Take(4).ToArray()); head.AddRange([Q("SINE"), "P", N(BitConverter.ToDouble(b, 1)), "STEPS", N(BitConverter.ToInt32(b, 9)), "NCYC", N(BitConverter.ToInt32(b, 13)), "A", N(BitConverter.ToDouble(b, 17))]); break; }
-                            case 4: { var b = Bytes(f.Items!.Skip(149).Take(4).ToArray()); head.AddRange([Q("RAMP"), "RAMPTIME", N(BitConverter.ToDouble(b, 1)), "A", N(BitConverter.ToDouble(b, 9)), "MAXTIME", N(BitConverter.ToDouble(b, 17))]); break; }
-                            case 6: { var b = Bytes(f.Items!.Skip(155).Take(4).ToArray()); head.AddRange([Q("TRIANGULAR"), "P", N(BitConverter.ToDouble(b, 5)), "NCYC", N(BitConverter.ToInt32(b, 13)), "A", N(BitConverter.ToDouble(b, 17))]); break; }
-                            case 7: { var b = Bytes(f.Items!.Skip(158).Take(2).ToArray()); head.AddRange([Q("USERPERIODIC"), "NCYC", N(BitConverter.ToInt32([.. b.Skip(1), .. new byte[4]], 0))]); break; }
-                            default: head.Add(Q("Code" + code)); break;
-                        }
-                        Line([.. head]);
+                            2 => ["HISTTYPE", Q("SINE"), "P", N(Rd(241)), "STEPS", N(Ri(249)), "NCYC", N(Ri(253)), "A", N(Rd(257))],
+                            4 => ["HISTTYPE", Q("RAMP"), "RAMPTIME", N(Rd(289)), "A", N(Rd(297)), "MAXTIME", N(Rd(305))],
+                            6 => ["HISTTYPE", Q("TRIANGULAR"), "P", N(Rd(341)), "NCYC", N(Ri(349)), "A", N(Rd(353))],
+                            7 => ["HISTTYPE", Q("USERPERIODIC"), "NCYC", N(Ri(361))],
+                            _ => ["HISTTYPE", Q(code == 1 ? "USER" : "Code" + code)],
+                        };
+                        Line(["FUNCTION", name, "FUNCTYPE", Q("HISTORY"), .. more]);
                         break;
+                    }
                     case 3: Line("FUNCTION", name, "FUNCTYPE", Q("POWERSPECDENSITY"), "PSDTYPE", Q(code == 1 ? "USER" : "Code" + code), "FREQUNIT", Q(hz)); break;
                     case 4: Line("FUNCTION", name, "FUNCTYPE", Q("STEADYSTATE"), "SSTYPE", Q(code == 1 ? "USER" : "Code" + code), "FREQUNIT", Q(hz)); break;
                     case 1:
@@ -811,18 +812,16 @@ public static partial class EdbModel
                                 "SS", N(f.Field("Ss")!.Double), "S1", N(f.Field("S1")!.Double), "TL", N(f.Field("TL")!.Double),
                                 "SITECLASS", Word(["", "A", "B", "C", "D", "E", "F"], f.Field("SiteClass")!.Number)]);
                         }
-                        else if (code == 44)
-                        {
-                            // ASCE 7-16 (request 10, F03b): Ss, S1, TL and the site class; ETABS's own .e2k leaves Fa and Fv out.
-                            words.AddRange(["SPECTYPE", Q("ASCE716"), "SS", N(f.Field("Ss")!.Double), "S1", N(f.Field("S1")!.Double), "TL", N(f.Field("TL")!.Double),
-                                "SITECLASS", Word(["", "A", "B", "C", "D", "E", "F"], f.Field("SiteClass")!.Number)]);
-                        }
                         else if (code == 3)
                         {
-                            // UBC 97 (request 10, F04): Ca and Cv from byte 2 of field 12.
-                            var b = Bytes(f.Items!.Skip(12).Take(3).ToArray());
-                            words.AddRange(["SPECTYPE", Q("UBC97"), "CA", N(BitConverter.ToDouble(b, 2)), "CV", N(BitConverter.ToDouble(b, 10))]);
+                            // UBC 97 (I04): Ca and Cv at bytes 2 and 10 of the run from field 12.
+                            var run = EdbEdits.Run(f.Items!, 12, 14);
+                            words.AddRange(["SPECTYPE", Q("UBC97"), "CA", N(BitConverter.ToDouble(run, 2)), "CV", N(BitConverter.ToDouble(run, 10))]);
                         }
+                        else if (code == 44)
+                            // ASCE 7-16 (I04): as ETABS writes it, without Fa and Fv.
+                            words.AddRange(["SPECTYPE", Q("ASCE716"), "SS", N(f.Field("Ss")!.Double), "S1", N(f.Field("S1")!.Double), "TL", N(f.Field("TL")!.Double),
+                                "SITECLASS", Word(["", "A", "B", "C", "D", "E", "F"], f.Field("SiteClass")!.Number)]);
                         else words.AddRange(["SPECTYPE", Q("Code" + code)]);
                         Line([.. words]);
                         break;

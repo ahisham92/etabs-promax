@@ -63,9 +63,11 @@ public static class EtabsDefineRoundTrip
         ("Auto Construction Sequence Load Case", "Auto Construction Sequence Definition", "AutoSeq", [("Is Active", "Yes"), ("Number Stories", "1"), ("Exclude Group", "All"), ("Replace Dead", "Yes")]),
         ("Walking Vibration Data", "Walking Vibration Definitions", "CPM-WALK", [("Modal Case Option", "User Specified"), ("Damping Ratio", "0.03"), ("Load Factor", "1.4"), ("Threshold Option", "User"), ("User Threshold", "1")]),
         ("Edit Excitation Set", "Floor Vibration Excitation Sets", "CPM-EX", [("Excitation Type", "Walking"), ("Function", "UnifSS"), ("Last Frequency", "20")]),
-        ("Named Frame Property Modifier Data", "*Named*Frame*Modifier*", "CPM-FMOD", []),
-        ("Named Shell Property Modifier Data", "*Named*Shell*Modifier*", "CPM-SHMOD", []),
-        ("Named Frame Release Data", "*Named*Release*", "CPM-FREL", []),
+        // ETABS 20.0.0 names these tables "Frame Property Modifier Definitions", "Shell Property Modifier Definitions" and
+        // "Frame Release Definitions" (the colleague's 2026-12-05 reference data, each with the scratch model's row).
+        ("Named Frame Property Modifier Data", "*Named*Frame*Modifier*|Frame Property Modifier Definitions", "CPM-FMOD", []),
+        ("Named Shell Property Modifier Data", "*Named*Shell*Modifier*|Shell Property Modifier Definitions", "CPM-SHMOD", []),
+        ("Named Frame Release Data", "*Named*Release*|Frame Release Definitions", "CPM-FREL", []),
         ("Define Database Table Named Sets", "Database Table Named Set Definitions", "CPM-DBSET", []),
     ];
 
@@ -74,14 +76,19 @@ public static class EtabsDefineRoundTrip
     {
         var link = ctx.Link;
         foreach (var (form, table, name, fields) in Checks)
-            ctx.Step($"ETABS form {form}: ETABS holds {name} as the Engine's form set it", () => // ETABS itself
+        {
+            var step = $"ETABS form {form}: ETABS holds {name} as the Engine's form set it"; // ETABS itself
+            ctx.Step(step, () =>
             {
                 if (!FieldTest.IsLive(link)) throw new FieldSkipException("no CSI program is behind this stand-in, so there is no ETABS table to read back"); // ETABS itself
                 var tables = link.Tables();
-                var words = table.Split('*', StringSplitOptions.RemoveEmptyEntries);
-                var found = table.Contains('*')
-                    ? tables.Where(t => words.All(w => t.Name.Contains(w, StringComparison.OrdinalIgnoreCase))).ToList()
-                    : tables.Where(t => t.Name.Equals(table, StringComparison.OrdinalIgnoreCase)).ToList();
+                var older = OlderProgram.IsOlder(link);
+                var found = Find(tables, table);
+                var words = table.Split('|')[0].Split('*', StringSplitOptions.RemoveEmptyEntries);
+                // An older program lists every table it has, empty ones too: one with no such table (ETABS 20.0.0 has no
+                // "Floor Vibration Excitation Sets") is named, not failed.
+                if (found.Count == 0 && older)
+                    throw new FieldSkipException(OlderProgram.Why(link, $"the table '{table.Split('|')[0]}' for {name}"));
                 if (found.Count == 0)
                     throw new FieldCheckException($"ETABS lists no table '{table}' now (it lists a table only once it holds data): {name} did not reach ETABS, or its table is named otherwise. Tables like it: {string.Join("; ", tables.Where(t => words.Any(w => w.Length > 4 && t.Name.Contains(w, StringComparison.OrdinalIgnoreCase))).Select(t => t.Name).Take(8))}"); // ETABS itself
                 foreach (var t in found)
@@ -92,29 +99,58 @@ public static class EtabsDefineRoundTrip
                     var f = data.Fields.ToArray();
                     var row = data.Rows.FirstOrDefault(r => r.Length > 0 && r.Contains(name));
                     if (row is null) continue;
-                    var wrong = new List<string>();
-                    foreach (var (field, value) in fields)
-                    {
-                        var i = Array.FindIndex(f, x => Same(x, field));
-                        var got = i >= 0 && i < row.Length ? row[i] : null;
-                        if (!SameValue(value, got)) wrong.Add($"{field}: form {value}, ETABS {got ?? "(no field; fields " + string.Join(", ", f) + ")"}"); // ETABS itself
-                    }
+                    var (wrong, absent) = Compare(f, row, fields, older);
                     FieldContext.Expect(wrong.Count == 0, $"{t.Name} {name}: " + string.Join("; ", wrong));
-                    return $"{t.Name}: {name}, {fields.Length} fields the same";
+                    OlderProgram.Name(ctx, link, step, $"{t.Name} {name}", absent);
+                    return $"{t.Name}: {name}, {fields.Length - absent.Count} fields the same" + (absent.Count > 0 ? $"; {absent.Count} this version does not have are named on their own line" : "");
                 }
                 throw new FieldCheckException($"ETABS's {string.Join(", ", found.Select(t => t.Name))} has no row for {name}"); // ETABS itself
             });
+        }
+    }
+
+    /// <summary>The tables a check names: "a|b", each a whole name or words with * between them.</summary>
+    internal static List<TableName> Find(IReadOnlyList<TableName> tables, string table)
+    {
+        var found = new List<TableName>();
+        foreach (var one in table.Split('|'))
+        {
+            var words = one.Split('*', StringSplitOptions.RemoveEmptyEntries);
+            found.AddRange(one.Contains('*')
+                ? tables.Where(t => words.All(w => t.Name.Contains(w, StringComparison.OrdinalIgnoreCase)))
+                : tables.Where(t => t.Name.Equals(one, StringComparison.OrdinalIgnoreCase)));
+        }
+        return found.Distinct().ToList();
+    }
+
+    /// <summary>
+    /// Other keys an older ETABS gives a field the 23.2 form names (ETABS 20.0.0's own field lists of "Auto Construction
+    /// Sequence Definition" and "Walking Vibration Definitions" in the 2026-12-05 reference data, each holding the value
+    /// the form set).
+    /// </summary>
+    private static readonly Dictionary<string, string[]> OtherKeys = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Number Stories"] = ["NumStories"],
+        ["Modal Case Option"] = ["ModalOpt"], ["Damping Ratio"] = ["DampRatio"], ["Threshold Option"] = ["ThreshOpt"], ["User Threshold"] = ["UserThresh"],
+    };
+
+    /// <summary>The fields the form set against the program's row: what differs, and (an older program only) what its table
+    /// has no field for, named instead of failed.</summary>
+    internal static (List<string> Wrong, List<string> Absent) Compare(string[] f, string[] row, (string Field, string Value)[] fields, bool older)
+    {
+        var wrong = new List<string>(); var absent = new List<string>();
+        foreach (var (field, value) in fields)
+        {
+            var i = Array.FindIndex(f, x => Same(x, field));
+            if (i < 0 && older && OtherKeys.TryGetValue(field, out var others)) i = Array.FindIndex(f, x => others.Any(o => Same(x, o)));
+            if (i < 0 && older) { absent.Add(field); continue; }
+            var got = i >= 0 && i < row.Length ? row[i] : null;
+            if (!OlderProgram.Same(value, got, older)) wrong.Add($"{field}: form {value}, ETABS {got ?? "(no field; fields " + string.Join(", ", f) + ")"}"); // ETABS itself
+        }
+        return (wrong, absent);
     }
 
     /// <summary>A field by its key or by the name Show Tables heads it with ("Is Auto" = IsAuto).</summary>
     private static bool Same(string field, string want) =>
         string.Equals(field.Replace(" ", ""), want.Replace(" ", ""), StringComparison.OrdinalIgnoreCase);
-
-    private static bool SameValue(string want, string? got)
-    {
-        if (got is null) return false;
-        if (double.TryParse(want, NumberStyles.Float, CultureInfo.InvariantCulture, out var a) && double.TryParse(got, NumberStyles.Float, CultureInfo.InvariantCulture, out var b))
-            return Math.Abs(a - b) <= 1e-6 * Math.Max(1, Math.Max(Math.Abs(a), Math.Abs(b)));
-        return string.Equals(want.Trim(), got.Trim(), StringComparison.OrdinalIgnoreCase);
-    }
 }
