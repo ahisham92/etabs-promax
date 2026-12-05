@@ -157,7 +157,7 @@ G_702F2BE7_E157_4099_9E09_3EC88D7942C2@1: i i s:Guid d d b i b d d b d d d d d d
 G_ABD88D05_F1AC_46A6_BD9C_A0544B7F2F7F@1: i i s:Guid b d*7
 G_87E9C3F0_CB5B_4C73_9973_933A6C55B9F6@2: i i s:Guid d*6
 G_0BD9375E_3F92_468C_87F5_BD475D10D38C@1: i i s:Guid i d*16
-HingeNonlinearProperty@5: b b i:NPoints i b:IsSymmetric b d d d d d L(L(o)):Curves N(b (i i L(d) L(d))*4 i i d*10 o:BRB b:BRBIsSymmetric d o:Degrading b:DegradingIsSymmetric d:StiffnessWeighting d:LargerSmallerWeighting)   # the curves' hysteresis after all of them (I02 of batch I: CPM-FH-PM2 has three curves); one curve reads the same
+HingeNonlinearProperty@5: b b i:NPoints i b:IsSymmetric b d d d d d b i:CurveType L(o):Curves N(b (i i L(d) L(d))*4 i i d*10 o:BRB b:BRBIsSymmetric d o:Degrading b:DegradingIsSymmetric d:StiffnessWeighting d:LargerSmallerWeighting)   # the curves' hysteresis after all of them (I02 of batch I: CPM-FH-PM2 has three curves); CurveType 1, 2 for moment-curvature (J01: J-M3-CURV)
 HingeSSCurve@2: L(d):Displacement L(d):Force L(d) L(i) L(d):PositiveAcceptance L(d):NegativeAcceptance L(d) L(d) N(b (i i L(d) L(d))*4 i i d*10 o:BRB b:BRBIsSymmetric d o:Degrading b:DegradingIsSymmetric d:StiffnessWeighting d:LargerSmallerWeighting)
 HingeSSCurve<HingeNonlinearProperty@2: L(d):Displacement L(d):Force L(d) L(i) L(d):PositiveAcceptance L(d):NegativeAcceptance L(d) L(d)   # inside a nonlinear property the hysteresis is the property's (I02)
 S_SDSection@5: s:Name b i i i:NumShapes L(o):Shapes d d b i b b i L(d) d d i i i i b*3 d d o:Properties b L(o):InteractionCurves b*9 o:FiberLayout o:FiberHinge L(o):RebarEuro2004 i

@@ -187,6 +187,7 @@ public static partial class EdbSave
                 differ.Add(expected.Length > 0 ? $"the code load of {pattern} did not read back as {expected}" : $"the code load of {pattern} is still in the file");
         static string Releases(StructuralModel m) => string.Join("\n", SlabDefs.LineReleases(m).Select(r => r.ToString()).Order(StringComparer.Ordinal));
         differ.AddRange(LinkRowDifferences(target, RowLinks(before, target), bytes));
+        differ.AddRange(HingeRowDifferences(target, RowHinges(before, target), bytes));
         if (Releases(back) != Releases(target)) differ.Add("slab line releases: the file reads back " + Releases(back).Replace("\n", "; ") + ", the Engine has " + Releases(target).Replace("\n", "; "));
         // A joint with nothing but USERJOINT "Yes" (add_joints) has no line in the program's own text: ETABS 23.2 writes
         // none for the 16 lone user joints of its G01-L04 saves of Ahmed's run copy. Such a line is the Engine's only,
@@ -1273,6 +1274,7 @@ public static partial class EdbSave
 
         FunctionPlan(was, now, Do, No);
         CutPlan(was, now, Do, No);
+        HingeDefinitionPlan(was, now, Do);
 
         // Everything else the two models hold, compared as text: any other difference is named.
         var covered = new HashSet<string>(StringComparer.Ordinal) { "FUNCTION", "SECTIONCUT", "STEELPREFERENCE", "WALKINGVIBRATION", "WALKINGVIBRATIONPOINT", "DBTABLESET", "DBTABLESETTABLEKEY", "DBTABLESETLOADPATTERN", "DBTABLESETLOADCASE", "DBTABLESETCOMBO", "AUTOCONSTRUCTIONCASE", "REBARDEFINITION", "TENDONSECTION", "LINKPROP", "LOADPATTERN", "COMBO", "LINEASSIGN", "AREAASSIGN", "POINTASSIGN", "LINELOAD", "SHELLUNIFORMLOAD", "AREALOAD", "POINTLOAD",
@@ -1435,7 +1437,7 @@ public static partial class EdbSave
         var said = new List<string>();
         var (a, b) = (before.DefinitionTables ?? [], target.DefinitionTables ?? []);
         Dictionary<string, List<Dictionary<string, string>>>? fromText = null;
-        HashSet<string>? rowLinks = null;
+        HashSet<string>? rowLinks = null, rowHinges = null;
         foreach (var table in a.Keys.Union(b.Keys, StringComparer.OrdinalIgnoreCase).OrderBy(t => t, StringComparer.Ordinal))
         {
             var (was, now) = (a.GetValueOrDefault(table) ?? [], b.GetValueOrDefault(table) ?? []);
@@ -1455,6 +1457,11 @@ public static partial class EdbSave
                     && (f.Words.GetValueOrDefault("SPECTYPE") ?? f.Words.GetValueOrDefault("HISTTYPE")) == coded.Words)).ToList();
             }
             if (table.Equals(StructureExtras.CutTable, StringComparison.OrdinalIgnoreCase)) shown = shown.Where(r => !CutRowSaid(target, r)).ToList();
+            if (EdbEdits.HingeDofTables.ContainsKey(table))
+            {
+                rowHinges ??= RowHinges(before, target);
+                shown = shown.Where(r => !rowHinges.Contains(r.GetValueOrDefault("Name") ?? "")).ToList();
+            }
             // A nonlinear link written from its rows (AddNonlinearLink) is proven row by row on the written file.
             if (EtabsLinkTables.IsTypeTable(table))
             {
