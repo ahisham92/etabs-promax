@@ -21,11 +21,15 @@ public sealed partial class EdbEdits
         var j = Find(joints, JName, jointAbove, "joint", "Joint", 8);
         var (fi, fj) = (i.Items!, j.Items!);
         var stories = Stories();
-        if (fi[JStory].Number != fj[JStory].Number + 1)
-            throw Refused("a brace not from one story level to the next above; the run copy's braces each span one story");
+        // A brace spans one story (I end on the level below), or stays on one story between points below its level (DZ),
+        // as the run copy's 8 roof braces D432, D444-D450 do (bay JStoryDelta 0).
+        var delta = fi[JStory].Number - fj[JStory].Number;
+        if (delta is not (0 or 1))
+            throw Refused("a brace over more than one story; the run copy's braces each span one story or stay on one");
         double xi = fi[JX].Double, yi = fi[JY].Double, zi = fi[JZ].Double, xj = fj[JX].Double, yj = fj[JY].Double, zj = fj[JZ].Double;
         var h = Math.Sqrt((xj - xi) * (xj - xi) + (yj - yi) * (yj - yi));
-        if (h == 0) throw Refused("a brace straight up (that is a column)");
+        if (h == 0 && delta == 1) throw Refused("a brace straight up from one level to the next (that is a column)");
+        if (h == 0 && zi == zj) throw Refused("a brace with both ends at one place");
         foreach (var joint in new[] { i, j })
             if (Connections(joint).Types.Items is null)
             {
@@ -48,14 +52,15 @@ public sealed partial class EdbEdits
             ?? throw NoTemplate("a brace");
         var braceBays = List(BaysSection, BraceBayList, "brace bays");
         int pi = (int)fi[JNumber].Number, pj = (int)fj[JNumber].Number;
-        var bay = braceBays.FindIndex(b => Is(b, "LineBay", 1) && b.Items![4].Number == pi && b.Items[5].Number == pj && b.Items[6].Number == 1) + 1;
+        var bay = braceBays.FindIndex(b => Is(b, "LineBay", 1) && b.Items![4].Number == pi && b.Items[5].Number == pj && b.Items[6].Number == delta) + 1;
         if (bay == 0)
         {
-            var bayTemplate = braceBays.LastOrDefault(b => Is(b, "LineBay", 1) && b.Items![6].Number == 1) ?? throw NoTemplate("a brace bay");
+            var bayTemplate = braceBays.LastOrDefault(b => Is(b, "LineBay", 1) && b.Items![6].Number == delta) ?? braceBays.LastOrDefault(b => Is(b, "LineBay", 1)) ?? throw NoTemplate("a brace bay");
             var newBay = Fresh(bayTemplate);
             SetText(newBay.Items![1], BayLabel(braceBays, "D"));
             newBay.Items[4].Number = pi;
             newBay.Items[5].Number = pj;
+            newBay.Items[6].Number = delta;
             newBay.Field("Selected")!.Number = 1; // ETABS leaves the new bay selected (R23)
             braceBays.Add(newBay);
             bay = braceBays.Count;
@@ -78,7 +83,8 @@ public sealed partial class EdbEdits
         if (f[FAxes].Items is not { Count: 9 } ax) throw NoTemplate("a brace's local axes");
         var a = new[] { (xj - xi) / length, (yj - yi) / length, (zj - zi) / length };
         var hn = Math.Sqrt(a[0] * a[0] + a[1] * a[1]);
-        var b = new[] { -a[0] * a[2] / hn, -a[1] * a[2] / hn, hn };
+        // A vertical member takes local 2 along +X (the program's rule for vertical frames, as its columns have it).
+        var b = hn == 0 ? new[] { 1.0, 0, 0 } : new[] { -a[0] * a[2] / hn, -a[1] * a[2] / hn, hn };
         var c = new[] { a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0] };
         // + 0.0 keeps a zero positive, as ETABS writes it (R23).
         for (var r = 0; r < 3; r++) { SetDouble(ax[3 * r], a[r] + 0.0); SetDouble(ax[3 * r + 1], b[r] + 0.0); SetDouble(ax[3 * r + 2], c[r] + 0.0); }
