@@ -1366,6 +1366,9 @@ public sealed partial class EdbEdits
         record.Items![2].Number = 1;
         record.Items[3].Number = 0;
         list.Add(record);
+        // The list is one row of labels (R33: 1x1 to 1x2).
+        design[SpandrelList].Rows = 1;
+        design[SpandrelList].Columns = list.Count;
         Changed();
     }
 
@@ -2275,8 +2278,27 @@ public sealed partial class EdbEdits
         if (index == 0) throw new InvalidDataException($"The model has no pier label {pier}.");
         var labels = record.Items![FLabels];
         if (labels.Items is not { Count: 6 } slots || slots[FPierSlot].Kind != Kind.Double) throw NoTemplate("a frame's label list of six");
-        if (BitConverter.ToInt64(slots[FPierSlot].Bytes) != 0) throw Refused($"frame {frame}, which has a pier label already; the series gave one to a frame with none");
-        slots[FPierSlot].Bytes = BitConverter.GetBytes((long)index);
+        var held = BitConverter.ToInt64(slots[FPierSlot].Bytes);
+        if ((held & 0xFFFFFFFF) != 0) throw Refused($"frame {frame}, which has a pier label already; the series gave one to a frame with none");
+        // The spandrel label's place is the slot's upper half (R33), kept.
+        slots[FPierSlot].Bytes = BitConverter.GetBytes(held | (long)index);
+        Changed();
+    }
+
+    /// <summary>Gives a frame a spandrel label that the model has, as ETABS 23.2 saved beam 711 (B612 at LVL 02-TOC) with
+    /// CPM-S1 in R33 (2026-12-05): the label's place in the spandrel list, from 1, in the upper half of the sixth slot of
+    /// the frame's label list, whose lower half holds the pier's place.</summary>
+    public void SetFrameSpandrel(string frame, string spandrel)
+    {
+        var record = Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", 17);
+        var spandrels = Model.Section(DesignSection).Items is { Count: > SpandrelList } design && design[SpandrelList].Items is { } list && list.All(p => Is(p, "WallSpandrel", 3))
+            ? list : throw NoTemplate("the spandrel label list of format 3");
+        var index = spandrels.FindIndex(p => p.Field("Name")?.Text == spandrel) + 1;
+        if (index == 0) throw new InvalidDataException($"The model has no spandrel label {spandrel}.");
+        if (record.Items![FLabels].Items is not { Count: 6 } slots || slots[FPierSlot].Kind != Kind.Double) throw NoTemplate("a frame's label list of six");
+        var held = BitConverter.ToInt64(slots[FPierSlot].Bytes);
+        if (held >> 32 != 0) throw Refused($"frame {frame}, which has a spandrel label already; R33 gave one to a frame with none");
+        slots[FPierSlot].Bytes = BitConverter.GetBytes(held | ((long)index << 32));
         Changed();
     }
 
@@ -2294,6 +2316,20 @@ public sealed partial class EdbEdits
         if (record.Items[FLabels].Items is not { Count: 6 } slots || slots[FReleaseSlot].Kind != Kind.Double) throw NoTemplate("a frame's label list of six");
         if (BitConverter.ToInt64(slots[FReleaseSlot].Bytes) != 0) throw Refused($"frame {frame}, which has releases already; the series released a beam with none");
         slots[FReleaseSlot].Bytes = BitConverter.GetBytes(mask << 32);
+        Changed();
+    }
+
+    /// <summary>Releases a frame's minor (M2) and major (M3) moments at its ends, with no partial fixity: the third of
+    /// field 64's eight-byte slots holds M2 in its lower half and M3 in its upper half, each 1 for I, 2 for J, 3 for
+    /// both (ETABS 23.2's saves of beam 711, 2026-12-05: R31 M2 at I = 1, R30 M2 and M3 at both ends = 3 and 3; M3 as
+    /// series 2 and 3 proved). Other directions are not proven, so they are not written.</summary>
+    public void SetFrameReleases(string frame, int m2, int m3)
+    {
+        if (m2 is < 0 or > 3 || m3 is < 0 or > 3 || m2 + m3 == 0) throw Refused($"releases M2 {m2} M3 {m3}; the saves released M2 and M3 at I, J or both");
+        var record = Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", 17);
+        if (record.Items![FLabels].Items is not { Count: 6 } slots || slots[FReleaseSlot].Kind != Kind.Double) throw NoTemplate("a frame's label list of six");
+        if (BitConverter.ToInt64(slots[FReleaseSlot].Bytes) != 0) throw Refused($"frame {frame}, which has releases already; the saves released a frame with none");
+        slots[FReleaseSlot].Bytes = BitConverter.GetBytes(((long)m3 << 32) | (long)m2);
         Changed();
     }
 

@@ -325,7 +325,8 @@ public static partial class EdbSave
                 {
                     var key = string.Join(" ", t.Take(3));
                     if (!assigns.TryGetValue(key, out var pairs)) assigns[key] = pairs = [];
-                    for (var i = 3; i + 1 < t.Count; i += 2) pairs.Add(t[i] + " " + t[i + 1]);
+                    for (var i = 3; i + 1 < t.Count; i += 2)
+                        pairs.Add(t[i] == "RELEASE" && ReleaseMasks(E2kText.Unquote(t[i + 1])) is { } rm ? "RELEASE \"" + ReleaseText(rm.M2, rm.M3) + "\"" : t[i] + " " + t[i + 1]);
                     if ((t.Count - 3) % 2 == 1) pairs.Add(t[^1]);
                     continue;
                 }
@@ -350,6 +351,38 @@ public static partial class EdbSave
         const string words = "(TOPSTORY|BOTTOMSTORY) (\"[^\"]*\"|\\S+)";
         if (Regex.Replace(file, words, "$1 _") != Regex.Replace(engine, words, "$1 _")) return false;
         return Regex.Matches(file, words).Zip(Regex.Matches(engine, words)).All(x => x.First.Value == x.Second.Value || !storyNow.Contains(E2kText.Unquote(x.First.Groups[2].Value)));
+    }
+
+    /// <summary>The moment releases a RELEASE word names as M2 and M3 end masks (1 I, 2 J, 3 both), or null for any other
+    /// direction. ETABS 23.2 writes M2 and M3 at both ends as "PINNED" (R30, 2026-12-05).</summary>
+    internal static (int M2, int M3)? ReleaseMasks(string? text)
+    {
+        if (text is not { Length: > 0 }) return null;
+        var (m2, m3) = (0, 0);
+        foreach (var w in text.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            switch (w.ToUpperInvariant())
+            {
+                case "PINNED": m2 |= 3; m3 |= 3; break;
+                case "M2I": m2 |= 1; break;
+                case "M2J": m2 |= 2; break;
+                case "M3I": m3 |= 1; break;
+                case "M3J": m3 |= 2; break;
+                default: return null;
+            }
+        return m2 + m3 == 0 ? null : (m2, m3);
+    }
+
+    /// <summary>A RELEASE word as ETABS 23.2 writes it: "PINNED" for M2 and M3 at both ends (R30), else the I end's then
+    /// the J end's, M2 before M3 ("M2I" in R31, "M3I M3J" in series 2).</summary>
+    internal static string ReleaseText(int m2, int m3)
+    {
+        if (m2 == 3 && m3 == 3) return "PINNED";
+        var words = new List<string>();
+        if ((m2 & 1) != 0) words.Add("M2I");
+        if ((m3 & 1) != 0) words.Add("M3I");
+        if ((m2 & 2) != 0) words.Add("M2J");
+        if ((m3 & 2) != 0) words.Add("M3J");
+        return string.Join(" ", words);
     }
 
     static string Normal(string line) =>
@@ -383,6 +416,8 @@ public static partial class EdbSave
         var deletes = new List<(int Order, string What, Action<EdbEdits> Step)>();
         var storyDeletes = new List<(string What, Action<EdbEdits> Step)>();
         void Delete(int order, string what, Action<EdbEdits> step) { deletes.Add((order, what, step)); edits.Add(what); }
+        var late = new List<(string What, Action<EdbEdits> Step)>();
+        void Late(string what, Action<EdbEdits> step) { late.Add((what, step)); edits.Add(what); }
 
         // Load patterns: new ones of a type the model has.
         var patterns = was.LoadPatterns.Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
@@ -713,6 +748,19 @@ public static partial class EdbSave
             }
             No($"{label} ({line.Kind}, its joints not in the file yet or over more than one level)");
         }
+        // Moment releases and spandrel labels of new frames (truss and eccentric frame templates, define_group): written
+        // once the frame is in, as R30, R31 and R33 saved them (2026-12-05).
+        foreach (var a in now.LineAssigns.Where(a => !names.Frames.ContainsKey((a.Label, a.Story))))
+        {
+            var key = (a.Label, a.Story);
+            if (Text(a.Extra, "RELEASE") is { } rel)
+            {
+                if (ReleaseMasks(rel) is { } m) Do($"new frame {a.Label} at {a.Story}: release {rel}", e => { if (newFrames.GetValueOrDefault(key) is { } f) e.SetFrameReleases(f, m.M2, m.M3); });
+                else No($"new frame {a.Label} at {a.Story}: release {rel}");
+            }
+            if (Text(a.Extra, "SPANDREL") is { } span) Late($"new frame {a.Label} at {a.Story}: spandrel {span}", e => { if (newFrames.GetValueOrDefault(key) is { } f) e.SetFrameSpandrel(f, span); });
+            if (Text(a.Extra, "PIER") is { } pier) Late($"new frame {a.Label} at {a.Story}: pier {pier}", e => { if (newFrames.GetValueOrDefault(key) is { } f) e.SetFramePier(f, pier); });
+        }
         // Slab line releases (set_slab_line_release) on null lines, new or in the file: R27 (2026-12-05).
         foreach (var r in SlabDefs.LineReleases(now).Concat(SlabDefs.LineReleases(was).Where(o => !SlabDefs.LineReleases(now).Any(n => n.Line == o.Line && n.Story == o.Story))
             .Where(o => now.LineAssigns.Any(a => a.Label == o.Line && a.Story == o.Story)).Select(o => o with { ShearLeft = false, MomentLeft = false, ShearRight = false, MomentRight = false })))
@@ -811,10 +859,10 @@ public static partial class EdbSave
             var (modsWas, modsNow) = (FrameModifiers(old.Extra), FrameModifiers(a.Extra));
             if (!modsWas.SequenceEqual(modsNow)) Do($"{label}: modifiers {string.Join(" ", modsNow.Select(N))}", e => e.SetFrameModifiers(unique, modsNow));
             var (relWas, relNow) = (Text(old.Extra, "RELEASE"), Text(a.Extra, "RELEASE"));
-            if (relWas != relNow)
+            var (masksWas, masksNow) = (ReleaseMasks(relWas), ReleaseMasks(relNow));
+            if (relWas != relNow && !(masksWas is not null && masksWas == masksNow))
             {
-                var ends = relNow switch { "M3I" => "i", "M3J" => "j", "M3I M3J" => "both", _ => null };
-                if (relWas is null && ends is not null) Do($"{label}: release {relNow}", e => e.SetFrameMomentRelease(unique, ends));
+                if (relWas is null && masksNow is { } m) Do($"{label}: release {relNow}", e => e.SetFrameReleases(unique, m.M2, m.M3));
                 else No($"{label}: release {relNow ?? "none"} (was {relWas ?? "none"})");
             }
             var (pierWas, pierNow) = (Text(old.Extra, "PIER"), Text(a.Extra, "PIER"));
@@ -838,7 +886,14 @@ public static partial class EdbSave
                     Do($"{label}: end offsets {N(offINow ?? 0)} {N(offJNow ?? 0)} {N(rigidNow ?? 0)}", e => e.SetEndOffsets(unique, offINow ?? 0, offJNow ?? 0, rigidNow ?? 0));
                 else No($"{label}: changing end offsets it has already");
             }
-            string[] handled = [.. FrameModifierKeys, "RELEASE", "PIER", "CARDINALPT", "LENGTHOFFI", "LENGTHOFFJ", "RIGIDZONE"];
+            var (spanWas, spanNow) = (Text(old.Extra, "SPANDREL"), Text(a.Extra, "SPANDREL"));
+            if (spanWas != spanNow)
+            {
+                // After the definitions, so a spandrel label new in this save is in the list first (R33).
+                if (spanWas is null && spanNow is { } span) Late($"{label}: spandrel {span}", e => e.SetFrameSpandrel(unique, span));
+                else No($"{label}: {(spanNow is null ? "removing its spandrel label" : $"spandrel {spanNow} (was {spanWas})")}");
+            }
+            string[] handled = [.. FrameModifierKeys, "RELEASE", "PIER", "SPANDREL", "CARDINALPT", "LENGTHOFFI", "LENGTHOFFJ", "RIGIDZONE"];
             if (Rest(old.Extra, "ANG", handled) != Rest(a.Extra, "ANG", handled)) No($"{label}: other assignments ({Rest(a.Extra, "ANG", handled)})");
         }
 
@@ -1296,6 +1351,7 @@ public static partial class EdbSave
             if (refused.Count > 20) break;
         }
         plan.InsertRange(0, deletes.OrderBy(d => d.Order).Select(d => (d.What, d.Step)));
+        plan.AddRange(late);
         foreach (var d in storyDeletes) { plan.Add(d); edits.Add(d.What); }
         return plan;
     }

@@ -249,6 +249,41 @@ static class EdbSaveTests
             Check(SlabDefs.NullLines(read).Any(n => n.Name == "L1"), "the null line L1 is not read");
         });
 
+        // Frame releases and a spandrel label on beam 711 (B612 at LVL 02-TOC), as ETABS 23.2 saved them from R00 (requests
+        // 14 and 15, 2026-12-05): R30 M2 and M3 at both ends ("PINNED"), R31 M2 at I, R33 spandrel CPM-S1 (a new label).
+        yield return ("edb save: R30, R31 releases and R33 spandrel written as ETABS saves them, and read", () =>
+        {
+            if (!File.Exists(Path.Combine(saves, "R33-spandrel-beam.EDB"))) return;
+            foreach (var (save, m2, m3) in new[] { ("R30-release-m2m3-both", 3, 3), ("R31-release-m2i", 1, 0), ("R33-spandrel-beam", 0, 0) })
+            {
+                var model = ProgramModel.Open(Path.Combine(saves, "R00-resave-unchanged.EDB"));
+                var edits = new EdbEdits(model);
+                if (m2 + m3 > 0) edits.SetFrameReleases("711", m2, m3);
+                else { edits.AddSpandrelLabel("CPM-S1"); edits.SetFrameSpandrel("711", "CPM-S1"); }
+                var theirs = ProgramModel.Open(Path.Combine(saves, save + ".EDB"));
+                var left = ProgramFileDiff.Of(model, theirs, new HashSet<int> { 9, 10, 11 }).Where(d => d.Section is 4 or 8).ToList();
+                Check(left.Count == 0, $"{save}: {left.Count} differences, first {string.Join("; ", left.Take(5).Select(d => $"{d.Section}{d.Path}: {d.Ours} | {d.Theirs}"))}");
+                var read = EdbModel.Read(ProgramFile.Read(Path.Combine(saves, save + ".EDB")));
+                var b612 = read.LineAssigns.First(x => x.Label == "B612" && x.Story == "LVL 02-TOC");
+                var want = save switch { "R30-release-m2m3-both" => ("RELEASE", "PINNED"), "R31-release-m2i" => ("RELEASE", "M2I"), _ => ("SPANDREL", "CPM-S1") };
+                Check(b612.Extra.Any(l => E2kText.Value(l, want.Item1) is { } v && E2kText.Unquote(v) == want.Item2), $"{save}: B612 reads {string.Join(" | ", b612.Extra.Select(l => string.Join(" ", l)))}");
+            }
+        });
+
+        // Assign > Frame > Releases (M2 and M3 at both ends, as the truss template's members) and a spandrel label of a
+        // new name on a beam of the run copy, through the Engine's save.
+        yield return ("edb save: pinned releases and a new spandrel on run-copy beams are written", () =>
+        {
+            var model = EdbSave.Open(copy);
+            var beams = model.LineAssigns.Where(x => model.Line(x.Label)?.Kind == LineKind.Beam && x.Extra.All(l => E2kText.Value(l, "RELEASE") is null && E2kText.Value(l, "SPANDREL") is null)).Take(2).ToList();
+            beams[0].Extra.Add(["RELEASE", "\"M2I M3I M2J M3J\""]);
+            beams[1].Extra.Add(["SPANDREL", "\"CPM-S1\""]);
+            var names = model.Passthrough.Find(x => x.Heading == "PIER/SPANDREL NAMES") ?? throw new Exception("the run copy has no pier/spandrel names");
+            names.Lines.Add("  SPANDRELNAME  \"CPM-S1\"");
+            var r = EdbSave.Save(copy, model, Out("pinned-spandrel"));
+            Check(r.Written, "refused: " + string.Join("; ", r.Refused));
+        });
+
         // Draw > Draw Null Lines (draw_null_line, CPM-LR in the every-button test) on two new plan points, as R26.
         yield return ("edb save: a null line on new plan points with a slab line release is written", () =>
         {
