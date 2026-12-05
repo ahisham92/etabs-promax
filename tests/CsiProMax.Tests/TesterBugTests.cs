@@ -189,6 +189,28 @@ static class TesterBugTests
             Equal("", string.Join("; ", steps.Where(s => (s.Detail + s.Full).Contains("\\u00", StringComparison.Ordinal) || s.Detail.StartsWith("\"{", StringComparison.Ordinal) || s.Detail.StartsWith("\"[", StringComparison.Ordinal)).Select(s => s.Name + ": " + s.Detail)), "answers that are not readable");
         });
 
+        yield return ("SAFE 20.1 colleague 2026-12-05: floors by their points, modal max/min at either sign, the file's units after the strips", () =>
+        {
+            // A floor refused by its corners is tried by its points (as frames are); the first refusal stands otherwise.
+            var rebuild = System.IO.File.ReadAllText(System.IO.Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Safe/F2kRebuild.cs"));
+            Check(rebuild.Contains("made = AddArea(e, corners, section)", StringComparison.Ordinal) && rebuild.Contains("m.AreaObj.AddByPoint(", StringComparison.Ordinal), "F2kRebuild adds a refused floor by its points");
+            // A mode's largest and smallest values change places at the other sign.
+            Equal(1, CsiProMax.Assistant.RealModelField.Partner(["Case", "FMax", "FMin"], 2), "FMin pairs with FMax");
+            Equal(-1, CsiProMax.Assistant.RealModelField.Partner(["Case", "F11"], 1), "F11 has no partner");
+            var a = new Dictionary<string, CsiProMax.Assistant.Etabs.TableData>
+            {
+                ["Element Forces - Area Shells"] = new(["Area", "OutputCase", "CaseType", "StepType", "FMax", "FMin"], [["1", "Modal", "LinModEigen", "Mode", "64.69", "10.75"]]),
+            };
+            var b = new Dictionary<string, CsiProMax.Assistant.Etabs.TableData>
+            {
+                ["Element Forces - Area Shells"] = new(["Area", "OutputCase", "CaseType", "StepType", "FMax", "FMin"], [["1", "Modal", "LinModEigen", "Mode", "10.75", "64.69"]]),
+            };
+            Equal("", string.Join(" | ", CsiProMax.Assistant.RealModelField.Compare(a, b, model: false)), "a mode at the other sign is the same result");
+            var scratch = System.IO.File.ReadAllText(System.IO.Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Field/ScratchProgram.cs"));
+            var strips = scratch.IndexOf("F2kRebuild.BuildStrips(Link, text)", StringComparison.Ordinal);
+            Check(strips > 0 && scratch.IndexOf("UnitsAsFile((object)m, F2kRebuild.UnitsOf(text)); return m.File.Save(target);", strips, StringComparison.Ordinal) is var u and > 0 && u - strips < 800, "the save after the strips keeps the file's units");
+        });
+
         yield return ("SAFE tester 2026-12-05: the field test never waits for ever on Windows' process list before its first step", () =>
         {
             // The kind of bug: a hidden PowerShell's output read to its end before the time limit, so a process list

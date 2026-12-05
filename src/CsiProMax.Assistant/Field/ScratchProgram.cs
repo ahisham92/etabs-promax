@@ -1083,7 +1083,9 @@ public sealed class ScratchProgram : IScratchWindow
         {
             var strips = F2kRebuild.BuildStrips(Link, text);
             ctx.Facts["safe.strips_built"] = strips;
-            var answer = Convert.ToInt32(Ask(FileTimeout, "save the scratch model", m => m.File.Save(target),
+            // Saved in the file's units here too: the strips go in through the tables, which may leave other present units
+            // (SAFE 20.1, the colleague's 2026-12-05 run: the engineer's "lb, in, F" came back "kip, in, F" in Program Control).
+            var answer = Convert.ToInt32(Ask(FileTimeout, "save the scratch model", m => { UnitsAsFile((object)m, F2kRebuild.UnitsOf(text)); return m.File.Save(target); },
                 $"{name} did not finish saving the scratch model within {FileTimeout.TotalMinutes:0} minutes. A message may be waiting in its window."));
             if (answer != 0) throw new EtabsException($"{name} could not save the scratch model after the strips (it answered {answer}).");
             return $"{name} lists {strips} design strips";
