@@ -844,7 +844,7 @@ static class EdbEditsTests
             back = Open(back.Write());
             var r = back.Section(2).Field("Links")!.Items!.Single(x => x.Items![0].Text == "CPM-LINK").Items!;
             Check(r[3].Number == 6 && r[9].Items![0].Double == 500000 && r[9].Items[1].Double == 1000 && r[10].Items![1].Double == 20 && r[13].Items!.All(x => x.Double == 0), "the rubber isolator's KE and CE, the matrix 0");
-            Refused(() => new EdbEdits(back).AddLinearLink("CPM-L3", "Link1", [(0, 1, 0)], 7), "the proven ones", "a friction isolator, not saved without nonlinear data");
+            Refused(() => new EdbEdits(back).AddLinearLink("CPM-L3", "Link1", [(0, 1, 0)], 7), "other than U1 and U2", "a friction isolator with U1 only refused");
         });
 
         yield return ("EDB save: forms' table rows the text model says in full are no loss; any other is named by its table (every-button test 2026-12-05)", () =>
