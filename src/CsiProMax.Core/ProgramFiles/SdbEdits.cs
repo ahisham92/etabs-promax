@@ -2097,7 +2097,7 @@ public sealed class SdbEdits
             var before = corners.Select(c => new[] { c.Items![JX].Double, c.Items[JY].Double, c.Items[JZ].Double }).ToArray();
             var after = corners.Select(c => c == joint ? new[] { x, y, z } : new[] { c.Items![JX].Double, c.Items[JY].Double, c.Items[JZ].Double }).ToArray();
             if (a.Items[AAngle].Bytes.Any(b => b != 0)) throw Refused($"moving joint {name}, which turned area {a.Items[AName].Text} is on");
-            var shape = AreaGeometry(after) ?? throw Refused($"moving joint {name}, which leaves area {a.Items[AName].Text} warped or nearly level; SAP2000's working for those is not matched");
+            var shape = AreaGeometry(after) ?? throw Refused($"moving joint {name}, which leaves area {a.Items[AName].Text} nearly level; SAP2000's working for those is not matched");
             var level = before.All(q => q[2] == before[0][2]) && after.All(q => q[2] == after[0][2]);
             reshaped.Add((a, level ? shape with { Axes = null } : shape));
         }
@@ -2109,15 +2109,15 @@ public sealed class SdbEdits
             if (!Is(fr, "S_LINEOBJECTS", 4) || g[FAxes].Items?.Count != 9 || g[FAxes2].Items?.Count != 9) throw NoTemplate("a frame's local axes");
             if (g[FAngle].Bytes.Any(b => b != 0)) throw Refused($"moving joint {name}, which turned frame {frameName} is connected to");
             // Field 17 (end offsets) stays as it was (D19011 D10: frame 41 with offsets).
-            if (g[FUseMaxSpacing].Number != 0) throw Refused($"moving joint {name}, which frame {frameName} with stations by spacing is connected to");
             Value Other(int at) => Item(points, (int)g[at].Number, "joint");
             (double X, double Y, double Z) End(int at) => Other(at) == joint ? (x, y, z) : (Other(at).Items![JX].Double, Other(at).Items![JY].Double, Other(at).Items![JZ].Double);
             var (i, j) = (End(FJointI), End(FJointJ));
             double ex = j.X - i.X, ey = j.Y - i.Y, ez = j.Z - i.Z;
             var length = Math.Sqrt(ex * ex + ey * ey + ez * ez);
             var sine = Math.Sqrt(ex * ex + ey * ey) / length;
-            var stays = g[FOrientation].Number switch { Vertical => sine <= 0.1, Level => ez == 0, _ => false };
+            var stays = g[FOrientation].Number switch { Vertical => sine <= 0.1, Level => ez == 0, _ => ez != 0 && sine >= 1e-3 };
             if (!stays) throw Refused($"moving joint {name}, which turns frame {frameName} further than the saves showed");
+            // Its stations stay as they were, by spacing too (D19011 D09: frame 85).
             moved.Add((fr, length, FrameAxes(ex, ey, ez)));
         }
         SetPlace(f, x, y, z);
@@ -2139,14 +2139,51 @@ public sealed class SdbEdits
         }
     }
 
+    /// <summary>The corners moved onto the plane through their mean that fits them best (least squares): its normal is the
+    /// covariance matrix's eigenvector of the smallest eigenvalue.</summary>
+    static double[][] OntoBestPlane(double[][] q)
+    {
+        var n = q.Length;
+        double[] m = [q.Average(p => p[0]), q.Average(p => p[1]), q.Average(p => p[2])];
+        var a = new double[3, 3];
+        foreach (var p in q)
+            for (var i = 0; i < 3; i++)
+                for (var j = 0; j < 3; j++) a[i, j] += (p[i] - m[i]) * (p[j] - m[j]);
+        // The adjugate of the covariance matrix maps any vector towards the eigenvector of the smallest eigenvalue (inverse
+        // iteration without dividing by the near-zero determinant); start from the diagonals' cross product.
+        var adj = new double[3, 3];
+        for (var i = 0; i < 3; i++)
+            for (var j = 0; j < 3; j++)
+            {
+                int i1 = (j + 1) % 3, i2 = (j + 2) % 3, j1 = (i + 1) % 3, j2 = (i + 2) % 3;
+                adj[i, j] = a[i1, j1] * a[i2, j2] - a[i1, j2] * a[i2, j1];
+            }
+        double[] d1 = [q[2][0] - q[0][0], q[2][1] - q[0][1], q[2][2] - q[0][2]], d2 = [q[3 % n][0] - q[1][0], q[3 % n][1] - q[1][1], q[3 % n][2] - q[1][2]];
+        double[] nv = [d1[1] * d2[2] - d1[2] * d2[1], d1[2] * d2[0] - d1[0] * d2[2], d1[0] * d2[1] - d1[1] * d2[0]];
+        for (var it = 0; it < 6; it++)
+        {
+            double[] x = [adj[0, 0] * nv[0] + adj[0, 1] * nv[1] + adj[0, 2] * nv[2], adj[1, 0] * nv[0] + adj[1, 1] * nv[1] + adj[1, 2] * nv[2], adj[2, 0] * nv[0] + adj[2, 1] * nv[1] + adj[2, 2] * nv[2]];
+            var xl = Math.Sqrt(x[0] * x[0] + x[1] * x[1] + x[2] * x[2]);
+            nv = [x[0] / xl, x[1] / xl, x[2] / xl];
+        }
+        var len = Math.Sqrt(nv[0] * nv[0] + nv[1] * nv[1] + nv[2] * nv[2]);
+        nv = [nv[0] / len, nv[1] / len, nv[2] / len];
+        return q.Select(p =>
+        {
+            var h = (p[0] - m[0]) * nv[0] + (p[1] - m[1]) * nv[1] + (p[2] - m[2]) * nv[2];
+            return new[] { p[0] - h * nv[0], p[1] - h * nv[1], p[2] - h * nv[2] };
+        }).ToArray();
+    }
+
     /// <summary>A flat area's centre, perimeter, area and (sloped) axes, as SAP2000 keeps them.</summary>
     public sealed record AreaShape(double[] Centre, double Perimeter, double Area, double[]? Axes);
 
     /// <summary>Works out a flat area's shape from its corners: the area and centre from the triangles fanned from the
     /// first corner, the perimeter from its sides, and axis 3 along (P1 - P0) x (P2 - P0), axis 1 = Z x 3 and axis 2 = 3 x 1
-    /// (both scaled by the reciprocal of their length). On D19011's 6,649 flat areas these agree with SAP2000's to the
-    /// 16th significant digit (2026-12-05; Ahmed 2026-12-04: a 16th or 17th digit difference counts as written). Null for
-    /// a warped area or a nearly-but-not-exactly level one, whose working is not matched.</summary>
+    /// (both scaled by the reciprocal of their length). A warped area's size and centre are taken on its least-squares plane.
+    /// On every area of D19011 and the pile model these agree with SAP2000's to the 15th-16th significant digit
+    /// (2026-12-05; Ahmed 2026-12-04: a 16th or 17th digit difference counts as written). Null for a nearly-but-not-exactly
+    /// level area, whose axes are not matched.</summary>
     public static AreaShape? AreaGeometry(double[][] q)
     {
         static double[] Sub(double[] a, double[] b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -2156,21 +2193,26 @@ public sealed class SdbEdits
         if (n < 3) return null;
         var normal = Cross(Sub(q[1], q[0]), Sub(q[2], q[0]));
         var nl = Len(normal);
+        var warped = false;
         for (var k = 3; k < n; k++)
         {
             var d = Sub(q[k], q[0]);
-            if (Math.Abs(normal[0] * d[0] + normal[1] * d[1] + normal[2] * d[2]) / nl > 1e-9) return null;
+            if (Math.Abs(normal[0] * d[0] + normal[1] * d[1] + normal[2] * d[2]) / nl > 1e-9) warped = true;
         }
+        // A warped area's size and centre are those of its corners projected onto their least-squares plane, and so is
+        // its perimeter (D19011's 24 warped areas, to the 16th digit, 2026-12-05); its axes come from the corners as they are.
+        var flatCorners = warped ? OntoBestPlane(q) : q;
         double area = 0, cx = 0, cy = 0, cz = 0, perimeter = 0;
         for (var k = 1; k < n - 1; k++)
         {
-            var t = Len(Cross(Sub(q[k], q[0]), Sub(q[k + 1], q[0]))) / 2;
+            var (p0, p1, p2) = (flatCorners[0], flatCorners[k], flatCorners[k + 1]);
+            var t = Len(Cross(Sub(p1, p0), Sub(p2, p0))) / 2;
             area += t;
-            cx += t * ((q[0][0] + q[k][0] + q[k + 1][0]) / 3);
-            cy += t * ((q[0][1] + q[k][1] + q[k + 1][1]) / 3);
-            cz += t * ((q[0][2] + q[k][2] + q[k + 1][2]) / 3);
+            cx += t * ((p0[0] + p1[0] + p2[0]) / 3);
+            cy += t * ((p0[1] + p1[1] + p2[1]) / 3);
+            cz += t * ((p0[2] + p1[2] + p2[2]) / 3);
         }
-        for (var k = 0; k < n; k++) perimeter += Len(Sub(q[(k + 1) % n], q[k]));
+        for (var k = 0; k < n; k++) perimeter += Len(Sub(flatCorners[(k + 1) % n], flatCorners[k]));
         double[] a3 = [normal[0] / nl, normal[1] / nl, normal[2] / nl];
         double[]? axes = null;
         var flat = Math.Sqrt(a3[0] * a3[0] + a3[1] * a3[1]) < 1e-3;
@@ -2600,10 +2642,10 @@ public sealed class SdbEdits
         if (patterns.Any(p => p.Field("Name")?.Text == name)) throw Refused($"a second load pattern named {name}");
         if (cases.Any(c => c.Field("Name")?.Text == name)) throw Refused($"a load pattern named {name}, which a load case is named already");
         // big-test D19011 E01 (2026-12-05): in a model with automatic multi-step wind, SAP2000 lists the generated step
-        // patterns ("W0+ve(1/12)") after the engineer's own, and joint loads name them by place. A pattern added after them
-        // made SAP2000 show those loads under other steps' names, so such a model is refused until a save shows the order.
-        if (patterns.Any(p => System.Text.RegularExpressions.Regex.IsMatch(p.Field("Name")?.Text ?? "", @"\(\d+/\d+\)$")))
-            throw Refused("a load pattern in a model with generated multi-step patterns; where SAP2000 puts the new one was not in the saves");
+        // patterns ("W0+ve(1/12)") after the engineer's own, and joint loads name them by place. The first try left the
+        // joint loads' places as they were, so SAP2000 showed them under the next step's name; every load list that names
+        // a pattern by place is renumbered below, joint forces, frame point and temperature loads included (Ahmed
+        // 2026-12-05: no refusals).
         var template = patterns.FirstOrDefault(p => p.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no load pattern {like}.");
         if (!Is(template, "LOADPATTERNARRAY", 3)) throw Refused($"a load pattern like {like}, a {template.Class} of format {template.Format}");
         var templatePlace = patterns.IndexOf(template) + 1;
@@ -2625,12 +2667,20 @@ public sealed class SdbEdits
                 Renumber(item);
             }
         }
-        foreach (var list in new[] { "LoadCases", "FrameDistributedLoads", "AreaUniformLoads" }) Renumber(root.Field(list)!);
+        foreach (var list in new[] { "LoadCases", "FrameDistributedLoads", "AreaUniformLoads" }) if (root.Field(list) is { } l) Renumber(l);
+        // Joint forces name their pattern in "Pattern"; frame point loads in their 2nd field, temperature loads in their 3rd.
+        foreach (var l in root.Field("JointForceLoads")?.Items ?? [])
+            if (l.Field("Pattern") is { Kind: Kind.Int32 } f && f.Number >= 2) f.Number++;
+        foreach (var (list, at) in new[] { ("FramePointLoads", 1), ("FrameTemperatureLoads", 2) })
+            foreach (var l in root.Field(list)?.Items ?? [])
+                if (l.Items is { } f && f.Count > at && f[at].Kind is Kind.Int32 && f[at].Number >= 2) f[at].Number++;
         foreach (var source in root.Field("MassSources")?.Items ?? [])
             foreach (var p in source.Field("LoadPatterns")?.Items ?? [])
                 if (p.Number >= 2) p.Number++;
         var pattern = Fresh(template);
         SetText(pattern.Field("Name")!, name);
+        // A new pattern has no notes of its own: the template's are not copied (.SDB thread, pile model, 2026-12-05).
+        if (pattern.Field("Notes") is { } notes) SetText(notes, "");
         pattern.Field("DesignType")!.Number = type;
         patterns.Insert(1, pattern);
         for (var k = 0; k < patterns.Count; k++) patterns[k].Items![PatternPlace].Number = k;

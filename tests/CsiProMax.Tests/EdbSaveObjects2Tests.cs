@@ -28,6 +28,7 @@ static class EdbSaveObjects2Tests
             var back = EdbSave.Open(output);
             // CPM_OBJECTS2_KEEP: a folder the written file is kept in (for cpm file-diff against ETABS's own save).
             if (Environment.GetEnvironmentVariable("CPM_OBJECTS2_KEEP") is { Length: > 0 } keep) File.Copy(output, Path.Combine(keep, name + ".EDB"), overwrite: true);
+            File.Copy(output, output + ".kept", overwrite: true);
             File.Delete(output);
             return back;
         }
@@ -92,6 +93,38 @@ static class EdbSaveObjects2Tests
             var diff = EdbSave.Differences(back, etabs).Where(d => !d.Contains("File saved as")).Select(d => d.Replace('"' + label + '"', "\"F66\"")).ToList();
             var left = diff.Where(d => !diff.Contains(d.StartsWith("only in the file: ") ? "only in the Engine: " + d[18..] : "only in the file: " + d[20..])).ToList();
             Check(left.Count == 0, "slab: " + string.Join(" | ", left.Take(8)));
+        });
+
+        yield return ("edb save objects2: a grid line in a system with none, as ETABS saved it (G01, G02)", () =>
+        {
+            // G01/G02: table 'Grid Definitions - Grid Lines' rows G1,X,CPM-X,18,End,Yes and G1,Y,CPM-Y,15,Start,Yes.
+            foreach (var (name, label, dir, at, bubble) in new[] { ("G01-grid-x-line", "CPM-X", "X", 18.0, "End"), ("G02-grid-y-line", "CPM-Y", "Y", 15.0, "Start") })
+            {
+                var back = Written(name, m => m.Grids.Add(new GridLine { Label = label, Direction = dir, Coordinate = at, Extra = ["VISIBLE", "\"Yes\"", "BUBBLELOC", $"\"{bubble}\""] }));
+                var etabs = EdbSave.Open(Path.Combine(saves, name + ".EDB"));
+                var left = EdbSave.Differences(back, etabs).Where(d => !d.Contains("File saved as")).ToList();
+                Check(left.Count == 0, name + ": " + string.Join(" | ", left.Take(8)));
+            }
+        });
+
+        yield return ("edb save objects2: grid lines added, moved, re-bubbled and deleted in a system with none (add_grids, define_grids)", () =>
+        {
+            // The every-button test's add_grids on the run copy: G1 holds no X or Y line, only its own guide.
+            static GridLine G(string label, string dir, double at, string bubble) => new() { Label = label, Direction = dir, Coordinate = at, Extra = ["VISIBLE", "\"Yes\"", "BUBBLELOC", $"\"{bubble}\""] };
+            var back = Written("grids", m => { m.Grids.Add(G("CPM-X", "X", 18, "End")); m.Grids.Add(G("CPM-Y", "Y", 15, "Start")); m.Grids.Add(G("CPM-X2", "X", 24, "Start")); });
+            string Text(StructuralModel m) => string.Join(" / ", m.Grids.Select(g => $"{g.Label} {g.Direction} {g.Coordinate} {string.Join(" ", g.Extra)}"));
+            Check(Text(back) == "CPM-X X 18 VISIBLE \"Yes\" BUBBLELOC \"End\" / CPM-X2 X 24 VISIBLE \"Yes\" BUBBLELOC \"Start\" / CPM-Y Y 15 VISIBLE \"Yes\" BUBBLELOC \"Start\"", Text(back));
+            var output = Path.Combine(Path.GetTempPath(), "cpm-objects2-grids2.EDB");
+            File.Copy(Path.Combine(Path.GetTempPath(), "cpm-objects2-grids.EDB.kept"), output, overwrite: true);
+            var model = EdbSave.Open(output);
+            model.Grids.First(g => g.Label == "CPM-X").Coordinate = 19.5;
+            model.Grids.First(g => g.Label == "CPM-Y").Extra = ["VISIBLE", "\"No\"", "BUBBLELOC", "\"End\""];
+            model.Grids.RemoveAll(g => g.Label == "CPM-X2");
+            var r = EdbSave.Save(output, model, output);
+            Check(r.Written, "second save: " + string.Join(" | ", r.Refused));
+            var again = EdbSave.Open(output);
+            Check(Text(again) == "CPM-X X 19.5 VISIBLE \"Yes\" BUBBLELOC \"End\" / CPM-Y Y 15 VISIBLE \"No\" BUBBLELOC \"End\"", Text(again));
+            File.Delete(output);
         });
     }
 }
