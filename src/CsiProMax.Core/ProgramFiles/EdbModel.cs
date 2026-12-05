@@ -769,7 +769,23 @@ public static partial class EdbModel
                 var hz = I(f, 8) == 1 ? "HZ" : "CPS";
                 switch (type)
                 {
-                    case 2: Line("FUNCTION", name, "FUNCTYPE", Q("HISTORY"), "HISTTYPE", Q(code == 1 ? "USER" : "Code" + code)); break;
+                    case 2:
+                    {
+                        // Generated time histories (I03 of batch I): their values in the run of bytes from field 113.
+                        var run = EdbEdits.Run(f.Items!, 113, 159);
+                        double Rd(int at) => BitConverter.ToDouble(run, at);
+                        int Ri(int at) => BitConverter.ToInt32(run, at);
+                        string[] more = code switch
+                        {
+                            2 => ["HISTTYPE", Q("SINE"), "P", N(Rd(241)), "STEPS", N(Ri(249)), "NCYC", N(Ri(253)), "A", N(Rd(257))],
+                            4 => ["HISTTYPE", Q("RAMP"), "RAMPTIME", N(Rd(289)), "A", N(Rd(297)), "MAXTIME", N(Rd(305))],
+                            6 => ["HISTTYPE", Q("TRIANGULAR"), "P", N(Rd(341)), "NCYC", N(Ri(349)), "A", N(Rd(353))],
+                            7 => ["HISTTYPE", Q("USERPERIODIC"), "NCYC", N(Ri(361))],
+                            _ => ["HISTTYPE", Q(code == 1 ? "USER" : "Code" + code)],
+                        };
+                        Line(["FUNCTION", name, "FUNCTYPE", Q("HISTORY"), .. more]);
+                        break;
+                    }
                     case 3: Line("FUNCTION", name, "FUNCTYPE", Q("POWERSPECDENSITY"), "PSDTYPE", Q(code == 1 ? "USER" : "Code" + code), "FREQUNIT", Q(hz)); break;
                     case 4: Line("FUNCTION", name, "FUNCTYPE", Q("STEADYSTATE"), "SSTYPE", Q(code == 1 ? "USER" : "Code" + code), "FREQUNIT", Q(hz)); break;
                     case 1:
@@ -792,6 +808,16 @@ public static partial class EdbModel
                                 "SS", N(f.Field("Ss")!.Double), "S1", N(f.Field("S1")!.Double), "TL", N(f.Field("TL")!.Double),
                                 "SITECLASS", Word(["", "A", "B", "C", "D", "E", "F"], f.Field("SiteClass")!.Number)]);
                         }
+                        else if (code == 3)
+                        {
+                            // UBC 97 (I04): Ca and Cv at bytes 2 and 10 of the run from field 12.
+                            var run = EdbEdits.Run(f.Items!, 12, 14);
+                            words.AddRange(["SPECTYPE", Q("UBC97"), "CA", N(BitConverter.ToDouble(run, 2)), "CV", N(BitConverter.ToDouble(run, 10))]);
+                        }
+                        else if (code == 44)
+                            // ASCE 7-16 (I04): as ETABS writes it, without Fa and Fv.
+                            words.AddRange(["SPECTYPE", Q("ASCE716"), "SS", N(f.Field("Ss")!.Double), "S1", N(f.Field("S1")!.Double), "TL", N(f.Field("TL")!.Double),
+                                "SITECLASS", Word(["", "A", "B", "C", "D", "E", "F"], f.Field("SiteClass")!.Number)]);
                         else words.AddRange(["SPECTYPE", Q("Code" + code)]);
                         Line([.. words]);
                         break;

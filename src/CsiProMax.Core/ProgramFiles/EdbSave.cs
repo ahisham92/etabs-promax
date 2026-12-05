@@ -14,7 +14,7 @@ namespace CsiProMax.ProgramFiles;
 /// the writer does not know, or a read-back that differs, is named and nothing is written, so the caller falls back to
 /// the text file (.e2k) route.
 /// </summary>
-public static class EdbSave
+public static partial class EdbSave
 {
     /// <summary><paramref name="Saved"/> is the written file's model, read back: what the Engine holds from then on
     /// (ETABS's own consequences of an edit, such as the load case a new pattern gets, are in it).</summary>
@@ -73,6 +73,8 @@ public static class EdbSave
         var edits = new List<string>();
         // What the text file has no place for (rows of ETABS's own definition tables, SAP2000/SAFE extras) is not in the
         // read-back comparison, so a change to it is refused here rather than left out unsaid.
+        // A function of a code or a generated time history goes to the file as ETABS's own (batch I): its lines first.
+        CodeFunctions(target);
         refused.AddRange(TableRowRefusals(before, target));
         if (System.Text.Json.JsonSerializer.Serialize(before.Extras) != System.Text.Json.JsonSerializer.Serialize(target.Extras)) refused.Add("a change to program extras is not written into the .EDB by the Engine yet");
         foreach (var (what, a, b) in new (string, string, string)[] { ("definition", TablesOf(before), TablesOf(target)) })
@@ -291,9 +293,9 @@ public static class EdbSave
         // a line of its own, the file's reading on the section's line): each object's assignment is compared as its
         // keyword-value pairs, sorted, so only a real difference counts.
         var assigns = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-        foreach (var raw in E2kWriter.Write(m).Split('\n'))
+        foreach (var raw in JoinTimeValues(E2kWriter.Write(m).Split('\n').Select(l => Regex.Replace(l.Trim(), @"\s+", " "))))
         {
-            var line = Regex.Replace(raw.Trim(), @"\s+", " ");
+            var line = raw;
             if (line.Length == 0 || line.StartsWith('$') || line.StartsWith("PROGRAM ", StringComparison.Ordinal)) continue;
             line = Normal(line);
             // An area spring as the Engine's form writes it and as the file reads (no user-defined option, no zero terms):
@@ -1220,8 +1222,10 @@ public static class EdbSave
             foreach (var x in grp) takenLines.Add(x.Text);
         }
 
+        FunctionPlan(was, now, Do, No);
+
         // Everything else the two models hold, compared as text: any other difference is named.
-        var covered = new HashSet<string>(StringComparer.Ordinal) { "STEELPREFERENCE", "WALKINGVIBRATION", "WALKINGVIBRATIONPOINT", "DBTABLESET", "DBTABLESETTABLEKEY", "DBTABLESETLOADPATTERN", "DBTABLESETLOADCASE", "DBTABLESETCOMBO", "AUTOCONSTRUCTIONCASE", "REBARDEFINITION", "TENDONSECTION", "LINKPROP", "LOADPATTERN", "COMBO", "LINEASSIGN", "AREAASSIGN", "POINTASSIGN", "LINELOAD", "SHELLUNIFORMLOAD", "AREALOAD", "POINTLOAD",
+        var covered = new HashSet<string>(StringComparer.Ordinal) { "FUNCTION", "STEELPREFERENCE", "WALKINGVIBRATION", "WALKINGVIBRATIONPOINT", "DBTABLESET", "DBTABLESETTABLEKEY", "DBTABLESETLOADPATTERN", "DBTABLESETLOADCASE", "DBTABLESETCOMBO", "AUTOCONSTRUCTIONCASE", "REBARDEFINITION", "TENDONSECTION", "LINKPROP", "LOADPATTERN", "COMBO", "LINEASSIGN", "AREAASSIGN", "POINTASSIGN", "LINELOAD", "SHELLUNIFORMLOAD", "AREALOAD", "POINTLOAD",
             "MATERIAL", "FRAMESECTION", "CONCRETESECTION", "SHELLPROP", "STORY", "LOADCASE", "LINE", "AREA", "POINT", "GRID", "PDELTA", "MASSSOURCE", "MASSSOURCELOAD" };
         // An auto seismic or wind load whose top or bottom story is deleted follows it to the nearest story kept (S04):
         // DeleteStory writes that, and the read-back checks it.
@@ -1391,6 +1395,13 @@ public static class EdbSave
             var shown = added.Where(r => !said1.Any(t => Holds(t, r)))
                 // A row taken away is no loss when the text model no longer says it either (the definition went with it).
                 .Concat(gone.Where(r => said1.Any(t => Holds(t, r)))).ToList();
+            // A code or generated function written as ETABS's own from these rows (CodeFunctions) is in the text model as ETABS words it.
+            if (EdbEdits.FunctionCodes.TryGetValue(table, out var coded))
+            {
+                var functions = FunctionsOf(target);
+                shown = shown.Where(r => !(functions.TryGetValue(r.GetValueOrDefault("Name") ?? "", out var f)
+                    && (f.Words.GetValueOrDefault("SPECTYPE") ?? f.Words.GetValueOrDefault("HISTTYPE")) == coded.Words)).ToList();
+            }
             if (shown.Count == 0) continue;
             var names = shown.Select(r => r.GetValueOrDefault("Name") ?? r.Values.FirstOrDefault() ?? "").Where(n => n.Length > 0).Distinct().Take(4).ToList();
             var whose = names.Count > 0 ? " (" + string.Join(", ", names) + ")" : "";
