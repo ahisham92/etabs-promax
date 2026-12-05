@@ -320,7 +320,19 @@ public static class SdbSave
                 continue;
             }
             Handled("CONNECTIVITY - FRAME", old);
-            if (Row(old) != Row(r)) { No($"a change to frame {name}'s joints"); continue; }
+            if (Row(old) != Row(r))
+            {
+                // Reverse (Edit > Reverse Frames): the same frame from its other end. Written as a delete and an add of the
+                // same name; whatever else the frame carried must read back, so a frame with loads or assignments that do
+                // not survive is refused by the read-back (button test, Ahmed 2026-12-05).
+                var swapped = S(old, "JointI") == S(r, "JointJ") && S(old, "JointJ") == S(r, "JointI")
+                    && Row(old.Where(kv => kv.Key is not ("JointI" or "JointJ")).ToDictionary()) == Row(r.Where(kv => kv.Key is not ("JointI" or "JointJ")).ToDictionary());
+                if (!swapped || section.Length == 0 || Yes(r, "IsCurved")) { No($"a change to frame {name}'s joints"); continue; }
+                var (ri, rj) = (S(r, "JointI"), S(r, "JointJ"));
+                if (wasSections.TryGetValue(name, out var olds2)) Handled("FRAME SECTION ASSIGNMENTS", olds2);
+                Do($"reverse frame {name} (joint {ri} to {rj})", e => { e.DeleteFrame(name); e.AddFrame(ri, rj, section, name); });
+                continue;
+            }
             if (wasSections.TryGetValue(name, out var olds)) Handled("FRAME SECTION ASSIGNMENTS", olds);
             if (olds is not null && s is not null && Row(olds) != Row(s))
             {
