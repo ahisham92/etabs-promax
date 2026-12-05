@@ -40,6 +40,12 @@ static class EdbSaveTests
             Check(r.Edits.Count(e => !e.StartsWith("results cleared")) == 3, "edits: " + string.Join("; ", r.Edits));
             var back = EdbSave.Open(output);
             Check(EdbSave.Differences(back, r.Saved!).Count == 0 && back.LoadPatterns.Any(p => p.Name == "ENGINE LIVE"), "read back differs");
+            // CPM_EDBSAVE_KEEP: a folder the written file is kept in, for the proof that ETABS opens it.
+            if (Environment.GetEnvironmentVariable("CPM_EDBSAVE_KEEP") is { Length: > 0 } keep)
+            {
+                File.Copy(output, Path.Combine(keep, "run-copy-engine-save.EDB"), overwrite: true);
+                File.WriteAllLines(Path.Combine(keep, "run-copy-engine-save.edits.txt"), r.Edits);
+            }
             File.Delete(output);
         });
 
