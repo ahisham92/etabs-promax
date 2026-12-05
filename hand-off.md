@@ -18,6 +18,41 @@ Standing rules: never change or remove anything another user added unless Ahmed 
 
 ## Releases
 
+### 0.4.110 (2026-12-05, SAFE 23.3 field test no longer hangs at start, with everything merged since 0.4.109; on Ahmed's approval 2026-12-05 18:33 Cairo): PR 525, 526, 527, 528, 529, 530, 531, 532, 533, 534, 535, 536, 537, 538, 539, 541, 542, 543, 544, 545, 546, 547, 548, 549, 550, 551, 552, 553, 554, 555, 556, 557, 558
+- Engine commands into the .EDB: every-command test on the run copy, and the first gaps it found (PR 525).
+- EDB writer: definition deletes written into the .EDB (PR 526).
+- SAP2000 .SDB: link properties and mass source changes written straight in (PR 527).
+- SAP2000 .SDB: more Engine buttons saved directly (definitions, modifiers, offsets) (PR 528).
+- Engine .EDB save: grid lines (add_grids, define_grids), no refusal (PR 529).
+- EDB writer: every definition delete before the end of its list, as ETABS 23.2 saves it (PR 530).
+- SAP2000 writer: frames and areas at free joints, braces, walls (no refusals) (PR 531).
+- EDB save: braces, replace floors on new corners, replicated base columns written straight into the .EDB (PR 532).
+- Engine .EDB save: story rename and story on top (define_stories, add_stories), no refusal (PR 533).
+- EDB writer: the last refused definition deletes, as ETABS 23.2 saves them (PR 534).
+- SAP2000 .SDB: new sections and modal cases save on the real pile model (PR 535).
+- SAP2000 .SDB: diaphragm constraints, section cuts, insertion points 1-11, cases to run saved directly (PR 536).
+- EDB writer: deletes with load sets, auto wind, staged and nonlinear chains after them (PR 537).
+- EDB writer: a floor on new corners as ETABS saves it (R24) (PR 538).
+- EDB save: auto seismic/wind as ETABS's own records, P-Delta, mass source, temperature (PR 539).
+- EDB save: forms' table rows named by table, not one refusal; new tendon sections (PR 541).
+- SAP2000 writer: new sections get SAP2000's defaults; delete a combination others use (PR 542).
+- Engine .EDB save: story inserted under crossing columns (S02), top story deleted (S04) (PR 543).
+- SAP2000 .SDB: new objects, static cases and reverse saved directly (PR 544).
+- EDB: null lines and slab line releases written and read (R26, R27) (PR 545).
+- SAP2000 .SDB: reversed areas and new concrete in Tonf models saved directly (PR 546).
+- EDB: read files with walking vibration, auto construction, table sets and RLLF set (PR 547).
+- Engine .EDB save: groups, springs, pier/spandrel names, diaphragms, strips, hinges, named modifiers and releases (PR 548).
+- SAP2000 writer: reversed area keeps its loads and the Engine's corner order (PR 549).
+- EDB: relabel_objects and one-action slab line releases written (R28, R29) (PR 550).
+- EDB save: deck, friction isolator, walking vibrations, table sets, auto construction (PR 551).
+- SAP2000 .SDB: grid lines written as SAP2000's Grids form writes them (PR 552).
+- SAP2000 .SDB: delete a combination other combinations use (PR 553).
+- EDB save: each seismic code as ETABS's own record, User Loads (PR 554).
+- SAP2000 writer: add a tendon section (Q12) (PR 555).
+- Engine save: no same-key crash on two-direction links; taken-back steps keep the save time (PR 556).
+- Field test: never hang at Step 0 on Windows' process list (SAFE 23.3 colleague) (PR 557).
+- SAP2000 .SDB: new tendon section saved straight into the .SDB (PR 558).
+
 ### 0.4.109 (2026-12-05, SAP2000 moving a joint on a warped area, and load patterns; closes the gap left in 0.4.108): PR 522, 523
 - SAP2000 writer: warped areas and load patterns with generated wind steps (no refusals) (PR 522).
 - SAP2000 .SDB: button-by-button save test on real models, fewer false refusals (PR 523).
