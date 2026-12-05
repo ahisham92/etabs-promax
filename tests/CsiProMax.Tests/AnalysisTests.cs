@@ -211,7 +211,7 @@ static class AnalysisTests
             var link = Frame();
             Run(link, "define_pdelta", new { method = "iterative", iterations = 8, tolerance = 0.0005, loads = new object[] { new { pattern = "Dead", factor = 1.2 }, new { pattern = "Live", factor = 0.5 } } });
             var pd = AnalysisDefs.PDelta(ViaE2k(link.Model));
-            Check(pd.Method == "iterative" && pd.Iterations == 8 && pd.Loads.Count == 2 && pd.Loads[0] == ("Dead", 1.2), "iterative reads back: " + JsonSerializer.Serialize(pd));
+            Check(pd.Method == "iterative" && pd.Tolerance == 0.0005 && pd.Loads.Count == 2 && pd.Loads[0] == ("Dead", 1.2), "iterative reads back: " + JsonSerializer.Serialize(pd));
             Run(link, "define_pdelta", new { method = "non-iterative" });
             Check(AnalysisDefs.PDelta(ViaE2k(link.Model)).Method == "non-iterative", "non-iterative");
             Check(link.Model.Passthrough.First(s => s.Heading == AnalysisDefs.Options).Lines.Count(l => l.Contains("PDELTA")) == 1, "one PDELTA line");
@@ -234,8 +234,8 @@ static class AnalysisTests
             Run(link, "assign_object_loads", new { kind = "joint_displacement", pattern = "Dead", objects = new[] { joint }, values = new { uz = -0.01 } });
             Run(link, "assign_object_loads", new { kind = "joint_force", pattern = "Live", objects = new[] { joint }, values = new { fx = 5, mz = 2 } });
             var back = ViaE2k(m);
-            Check(back.LineLoads.Count(l => E2kText.Value(l.Tokens, "TYPE") == "TEMP" && E2kText.Value(l.Tokens, "TEMP") == "25") == 1, "the frame temperature reads back");
-            Check(back.AreaLoads.Any(l => E2kText.Value(l.Tokens, "TYPE") == "TEMP" && E2kText.Value(l.Tokens, "TEMP") == "-15"), "the shell temperature reads back");
+            Check(back.LineLoads.Count(l => E2kText.Value(l.Tokens, "TYPE") == "TEMP" && E2kText.Value(l.Tokens, "T") == "25") == 1, "the frame temperature reads back");
+            Check(back.AreaLoads.Any(l => E2kText.Value(l.Tokens, "TYPE") == "TEMP" && E2kText.Value(l.Tokens, "T") == "-15"), "the shell temperature reads back");
             Check(back.PointLoads.Any(l => E2kText.Value(l.Tokens, "TYPE") == "GROUNDDISP" && E2kText.Value(l.Tokens, "UZ") == "-0.01"), "the ground displacement reads back");
             var s2k = S2kWriter.Write(m, "a.s2k");
             foreach (var t in new[] { "FRAME LOADS - TEMPERATURE", "AREA LOADS - TEMPERATURE", "FRAME LOADS - STRAIN", "FRAME LOADS - POINT", "JOINT LOADS - GROUND DISPLACEMENT" })

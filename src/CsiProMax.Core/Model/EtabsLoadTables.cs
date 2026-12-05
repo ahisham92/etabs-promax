@@ -133,18 +133,18 @@ public static class EtabsLoadTables
     /// <summary>A pattern's code rows taken out (Auto Lateral Load set to None or another code): every code table but <paramref name="keep"/>.</summary>
     public static void ClearCode(StructuralModel m, string pattern, string? keep = null)
     {
-        if (m.DefinitionTables is null) return;
-        foreach (var table in m.DefinitionTables.Keys.Where(t => Code(t) is not null && !t.Equals(keep, StringComparison.OrdinalIgnoreCase)).ToList())
-        {
-            m.DefinitionTables[table].RemoveAll(r => r.GetValueOrDefault("Name") == pattern);
-            if (m.DefinitionTables[table].Count == 0) m.DefinitionTables.Remove(table);
-        }
+        if (m.DefinitionTables is not null)
+            foreach (var table in m.DefinitionTables.Keys.Where(t => Code(t) is not null && !t.Equals(keep, StringComparison.OrdinalIgnoreCase)).ToList())
+            {
+                m.DefinitionTables[table].RemoveAll(r => r.GetValueOrDefault("Name") == pattern);
+                if (m.DefinitionTables[table].Count == 0) m.DefinitionTables.Remove(table);
+            }
         // The pattern's own auto load line of the .e2k it was read from (SEISMIC / WIND "pattern" ...) goes too: the
         // form set it anew, and ETABS would otherwise read the old code before the new table rows.
         if (m.UnparsedLines is { } lines)
             foreach (var list in lines.Values)
-                list.RemoveAll(l => Regex.IsMatch(l, "^\\s*(SEISMIC|WIND)\\s+\"" + Regex.Escape(pattern) + "\"", RegexOptions.IgnoreCase));
-        if (m.DefinitionTables.Count == 0) m.DefinitionTables = null;
+                list.RemoveAll(l => Regex.IsMatch(l, "^\\s*(SEISMIC|WIND|WINDEXPOSURE)\\s+\"" + Regex.Escape(pattern) + "\"", RegexOptions.IgnoreCase));
+        if (m.DefinitionTables is { Count: 0 }) m.DefinitionTables = null;
     }
 
     /// <summary>A pattern or case renamed ("pattern", "case"): its rows, and the rows naming it, follow.</summary>
