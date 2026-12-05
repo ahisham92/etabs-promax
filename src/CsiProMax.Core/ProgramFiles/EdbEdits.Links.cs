@@ -22,7 +22,7 @@ public sealed partial class EdbEdits
     /// friction isolator, 8 multilinear elastic.</summary>
     public static readonly IReadOnlyDictionary<string, int> NonlinearLinkTypes = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
     {
-        ["Gap"] = 3, ["Hook"] = 4, ["Plastic Wen"] = 5, ["Isolator - Rubber"] = 6, ["Isolator - Friction"] = 7, ["Multilinear - Elastic"] = 8,
+        ["Damper - Exponential"] = 2, ["Gap"] = 3, ["Hook"] = 4, ["Plastic Wen"] = 5, ["Isolator - Rubber"] = 6, ["Isolator - Friction"] = 7, ["Multilinear - Elastic"] = 8,
     };
 
     /// <summary>
@@ -35,13 +35,18 @@ public sealed partial class EdbEdits
     /// </summary>
     public void AddNonlinearLink(string name, string like, int type, LinkCommon common, IReadOnlyList<LinkDirection> dirs)
     {
-        if (type is < 3 or > 8) throw Refused($"link type {type}; the proven nonlinear ones are gap, hook, plastic (Wen), rubber and friction isolators and multilinear elastic");
+        if (type is < 2 or > 8) throw Refused($"link type {type}; the proven nonlinear ones are exponential damper, gap, hook, plastic (Wen), rubber and friction isolators and multilinear elastic");
         if (dirs.Count == 0 || dirs.Select(d => d.Dof).Distinct().Count() != dirs.Count || dirs.Any(d => d.Dof is < 0 or > 5))
             throw Refused("a link without its directions, or with one twice");
         var nonlinear = dirs.Where(d => d.K is not null).ToList();
         string Shape(string what) => $"a {what} link of this shape; ETABS's save (I01 of batch I) showed {type switch { 6 => "a rubber isolator with U2 nonlinear", 7 => "a friction isolator with U1 and U2, U2 nonlinear", 8 => "a multilinear elastic link with U1", _ => "translations" }}";
         switch (type)
         {
+            case 2:
+                // C, exponent, then the fixed length damper's flag (1 off, 2 on), length, modulus and area (I11, I01).
+                if (nonlinear.Any(d => d.Dof > 2 || d.Values.Count != 6 || d.Values[2] is not (1 or 2)) || nonlinear.Select(d => string.Join(",", d.Values.Skip(2))).Distinct().Count() > 1)
+                    throw Refused(Shape("exponential damper"));
+                break;
             case 3 or 4 or 5:
                 if (nonlinear.Any(d => d.Dof > 2 || d.Values.Count != (type == 5 ? 3 : 1))) throw Refused(Shape(type == 5 ? "plastic (Wen)" : type == 3 ? "gap" : "hook"));
                 break;
@@ -62,7 +67,7 @@ public sealed partial class EdbEdits
         var f = copy.Items!;
         if (f[3].Number != 1) throw Refused($"a link like {like}, which is not linear");
         if (f[12].Items!.Any(x => x.Number != 0)) throw Refused($"a link like {like}, which has fixed directions");
-        if (f[15].Items is not { Count: 30 } p || f[29].Items is not { Count: 1 } pts || pts[0].Items is not null || f[28].Number != 0)
+        if (f[15].Items is not { Count: 30 } p || f[29].Items is not (null or { Count: 0 } or [{ Items: null }]) || f[28].Number != 0)
             throw NoTemplate("a linear link of the proven format (I01)");
         if (!Same(f[34].Double, common.DefLength) || !Same(f[35].Double, common.DefArea))
             throw Refused($"a line or area spring length or area other than the linear link's ({N(f[34].Double)}, {N(f[35].Double)})");
@@ -85,7 +90,14 @@ public sealed partial class EdbEdits
             if (d.K is not { } k) continue;
             f[18].Items![d.Dof].Number = 1;
             SetDouble(f[11].Items![d.Dof], k);
-            if (type is 3 or 4 or 5) for (var v = 0; v < d.Values.Count; v++) SetDouble(p[v * 6 + d.Dof], d.Values[v]);
+            if (type == 2)
+            {
+                // I11 (ETABS's own form, 2026-12-05): C at the direction's place, the exponent six on, the fixed length
+                // damper in 12 to 15. C is in the file's units, N (s/mm)^exponent.
+                SetDouble(p[d.Dof], d.Values[0]); SetDouble(p[6 + d.Dof], d.Values[1]);
+                for (var v = 0; v < 4; v++) SetDouble(p[12 + v], d.Values[2 + v]);
+            }
+            else if (type is 3 or 4 or 5) for (var v = 0; v < d.Values.Count; v++) SetDouble(p[v * 6 + d.Dof], d.Values[v]);
             else for (var v = 0; v < d.Values.Count; v++) SetDouble(p[v * 2], d.Values[v]);
         }
         if (type == 8)
