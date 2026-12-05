@@ -366,7 +366,9 @@ public static class RealModelField
     }
 
     /// <summary>Fields that name an object for the program's own bookkeeping, not the model: left out of the comparison.</summary>
-    private static readonly HashSet<string> NotCompared = new(StringComparer.OrdinalIgnoreCase) { "GUID", "ObjGUID" };
+    // CaseStatus is the program's own run state ("Not Run" before its run, "Finished" after), not model data: SAP2000 24
+    // gives it in Load Case Definitions (the colleague's 2026-12-05 run, every sample "row ...|Not Run| is gone").
+    private static readonly HashSet<string> NotCompared = new(StringComparer.OrdinalIgnoreCase) { "GUID", "ObjGUID", "CaseStatus" };
 
     /// <summary>
     /// The differences between two sets of tables: a table only one has, and rows matched by their text fields (story,
@@ -420,7 +422,8 @@ public static class RealModelField
                 }
                 groupsB.Remove(g.Key);
             }
-            foreach (var extra in groupsB.Keys.Where(k => !model || !MadeByTheProgram(key, k)).Take(5)) out_.Add($"{key}: row {Show(extra)} was added");
+            // The design's own combinations (DCon1, DALM1...) are made by the Engine's design run: their result rows are no loss.
+            foreach (var extra in groupsB.Keys.Where(k => model ? !MadeByTheProgram(key, k) : !DesignCombination(k.Split('|')[0])).Take(5)) out_.Add($"{key}: row {Show(extra)} was added");
         }
         if (model) foreach (var key in b.Keys.Where(k => !a.ContainsKey(k) && !DesignOnly(k))) out_.Add($"{key}: a table the original does not have ({b[key].Rows.Count} rows)");
         return out_;
@@ -535,9 +538,12 @@ public static class RealModelField
         if (name.StartsWith('~')) return true;
         // ETABS's own default tendon material, added with the tendon tables above.
         if (name.Equals("A416Gr270", StringComparison.OrdinalIgnoreCase) && table.StartsWith("Material Properties", StringComparison.OrdinalIgnoreCase)) return true;
-        return table.Contains("Combination Definitions", StringComparison.OrdinalIgnoreCase)
-            && System.Text.RegularExpressions.Regex.IsMatch(name, @"^D(Con|Stl|Wal|Cmp|Alum|Cold|Slb)[A-Za-z]*\d+$");
+        return table.Contains("Combination Definitions", StringComparison.OrdinalIgnoreCase) && DesignCombination(name);
     }
+
+    /// <summary>A combination the program's design makes itself (DCon1, DStlS2, DALM1: SAP2000 24's aluminium, the colleague's 2026-12-05 run).</summary>
+    internal static bool DesignCombination(string name) =>
+        System.Text.RegularExpressions.Regex.IsMatch(name.Trim(), @"^D(Con|Stl|Wal|Cmp|Alum|Alm|Cold|Slb)[A-Za-z]*\d+$");
 
     /// <summary>A table the design run writes (design overwrites and design combination data the program fills in
     /// when it designs): the original model, read before its own design run, does not have it yet.</summary>

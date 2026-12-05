@@ -207,6 +207,19 @@ static class TesterBugTests
             Equal("", string.Join("; ", wrong), "a wind pattern's per-story rows are not more patterns");
         });
 
+        yield return ("SAP2000 24 colleague 2026-12-05: a case's run state and the design's own combinations are no difference", () =>
+        {
+            CsiProMax.Assistant.Etabs.TableData T(string[] f, params string[][] rows) => new(f.ToList(), rows.ToList());
+            var a = new Dictionary<string, CsiProMax.Assistant.Etabs.TableData> { ["Load Case Definitions"] = T(["Case", "Type", "CaseStatus"], ["DEAD", "LinStatic", "Not Run"]) };
+            var b = new Dictionary<string, CsiProMax.Assistant.Etabs.TableData> { ["Load Case Definitions"] = T(["Case", "Type", "CaseStatus"], ["DEAD", "LinStatic", "Finished"]) };
+            Equal("", string.Join(" | ", RealModelField.Compare(a, b, model: true)), "Not Run before the run and Finished after it");
+            var ra = new Dictionary<string, CsiProMax.Assistant.Etabs.TableData> { ["Base Reactions"] = T(["OutputCase", "CaseType", "GlobalFX"], ["DEAD", "LinStatic", "1"]) };
+            var rb = new Dictionary<string, CsiProMax.Assistant.Etabs.TableData> { ["Base Reactions"] = T(["OutputCase", "CaseType", "GlobalFX"], ["DEAD", "LinStatic", "1"], ["DALM1", "Combination", "2"]) };
+            Equal("", string.Join(" | ", RealModelField.Compare(ra, rb, model: false)), "the aluminium design's DALM1 rows are the design's own");
+            rb["Base Reactions"] = T(["OutputCase", "CaseType", "GlobalFX"], ["DEAD", "LinStatic", "1"], ["COMB9", "Combination", "2"]);
+            Equal(1, RealModelField.Compare(ra, rb, model: false).Count, "any other added row is still a difference");
+        });
+
         yield return ("SAFE 20.1 colleague 2026-12-05: floors by their points, modal max/min at either sign, the file's units after the strips", () =>
         {
             // A floor refused by its corners is tried by its points (as frames are); the first refusal stands otherwise.
