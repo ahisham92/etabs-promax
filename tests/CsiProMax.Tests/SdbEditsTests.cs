@@ -355,7 +355,10 @@ static class SdbEditsTests
             Check(List(Open(m.Write()), "Frames")[^1].Items![8].Number == 3, "section 3");
             e.DeleteFrame("13");
             Check(m.Write().AsSpan().SequenceEqual(Open(before).Write()), "the same file as before the frame was added");
-            Refused(() => new SdbEdits(Open(before)).DeleteFrame("7"), "not the last frame", "deleting a frame that is not the last");
+            // big-test P03 (2026-12-05): a frame that is not the last is deleted and the later ones move down.
+            var mid = Open(before); var frames = List(mid, "Frames").Count;
+            new SdbEdits(mid).DeleteFrame("7");
+            Check(List(Open(mid.Write()), "Frames").Count == frames - 1, "a frame that is not the last is deleted");
         });
 
         yield return ("SDB edits: a floor area gets its joints, section, centre, perimeter and area, and the joints' connections", () =>
@@ -379,7 +382,7 @@ static class SdbEditsTests
             e.MoveJoint("13", 0.5, 2, 0);
             var f = List(Open(m.Write()), "Points")[^1].Items!;
             Check(f[4].Double == 15.5 && f[5].Double == 2 && f[12].Double == 15.5 && f[30].Double == 2 && f[10].Double == SdbEdits.Polar(15.5, 2).R, "moved to (15.5, 2, 0)");
-            Refused(() => e.MoveJoint("7", 1, 0, 0), "objects connected", "a joint with objects");
+            Refused(() => e.MoveJoint("7", 1, 0, 0), "an object other than a frame connected", "a joint with an area");
         });
 
         yield return ("SDB edits: a rectangular concrete section gets SAP2000's own properties, to the bit, for every section of the series", () =>
@@ -421,9 +424,14 @@ static class SdbEditsTests
             Check(BinaryPrimitives.ReadInt32LittleEndian(c.Field("HystereticDamping")!.Items![0].Bytes.AsSpan(104)) == 3, "its own place, 3");
             var l = List(back, "FrameDistributedLoads")[^1];
             Check(l.Field("Frame")!.Number == 10 && l.Field("LoadPattern")!.Number == 2 && l.Field("Direction")!.Number == 10 && l.Field("ValueA")!.Double == 5 && l.Field("ValueB")!.Double == 5, "5 on frame 10, gravity");
-            Refused(() => new SdbEdits(Open(Model())).AddFrameLoad("10", "LIVE", 5), "nothing to copy", "a line load with no record to copy");
+            // big-test D19011 D01 (2026-12-05): a first line load in a model with none is built from SAP2000's blank record.
+            var first = Open(Model()); new SdbEdits(first).AddFrameLoad("10", "LIVE", 5);
+            Check(List(Open(first.Write()), "FrameDistributedLoads").Count == 1, "a first line load, with no record to copy, is added");
             Refused(() => new SdbEdits(back).AddLoadPattern("LL2", "LIVE"), "a second load pattern named LL2", "a pattern name used already");
-            Refused(() => new SdbEdits(back).AddFrameLoad("10", "LL2", 1), "a second line load", "a second load on the same frame and pattern");
+            // big-test pile P15 (2026-12-05): a further load on the same frame and pattern is added at the end of the list.
+            var twice = Open(back.Write());
+            new SdbEdits(twice).AddFrameLoad("10", "LL2", 1);
+            Check(List(twice, "FrameDistributedLoads").Count == List(back, "FrameDistributedLoads").Count + 1, "a second load on the same frame and pattern is added");
             Refused(() => new SdbEdits(back).AddLoadPattern("D2", "LIVE", 1), "design type 1", "a dead pattern made from a live one");
             var other = Open(Model());
             new SdbEdits(other).AddLoadPattern("W", "LIVE", 8);
@@ -834,6 +842,96 @@ static class SdbEditsTests
                 }, folder: writer);
                 Same("x011", (e, sap) => { e.AddUserMaterial("B500", 6, NewColour(sap)); e.SetRebarStrengths("B500", 500000, 550000, 455054.02070804144, 682581.0310620621); }, folder: writer);
                 Same("x012", (e, sap) => { e.AddUserMaterial("T1860", 7, NewColour(sap)); e.SetTendonStrengths("T1860", 1674000, 1860000); }, folder: writer);
+                // Every frame not turned keeps the axes FrameAxes gives, to the bit (2,837 frames of the pile model, 416 of D19011).
+                void AllFrameAxes(string file)
+                {
+                    var r = ProgramModel.Open(file).Section(1);
+                    var pts = r.Field("Points")!.Items!;
+                    var bad = 0;
+                    foreach (var fr in r.Field("Frames")!.Items!)
+                    {
+                        var f = fr.Items!;
+                        if (f[34].Bytes.Any(b => b != 0)) continue;
+                        var (i, j) = (pts[(int)f[6].Number - 1].Items!, pts[(int)f[7].Number - 1].Items!);
+                        var a = SdbEdits.FrameAxes(j[4].Double - i[4].Double, j[5].Double - i[5].Double, j[6].Double - i[6].Double);
+                        if (!Enumerable.Range(0, 9).All(k => BitConverter.DoubleToInt64Bits(a[k]) == BitConverter.DoubleToInt64Bits(f[37].Items![k].Double))) bad++;
+                    }
+                    Check(bad == 0, $"{Path.GetFileName(file)}: {bad} frames' axes differ from FrameAxes");
+                }
+                var big = Environment.GetEnvironmentVariable("CPM_SAP_BIG");
+                if (!string.IsNullOrEmpty(big) && File.Exists(Path.Combine(big, "P01.sdb")))
+                {
+                    // big-test pile (2026-12-05): SAP2000 26.3's own one-change saves on Ahmed's real pile model (Tonf, m), each
+                    // against P01, the same model opened and saved with no change. The display flags of the joints that
+                    // existed (rewritten on every open) are left out; a new joint's own flags are kept.
+                    void Pile(string id, Action<SdbEdits, ProgramModel> edit, string from = "P01", string? movedJoint = null)
+                    {
+                        var m = ProgramModel.Open(Path.Combine(big, from + ".sdb"));
+                        var sap = ProgramModel.Open(Path.Combine(big, id + ".sdb"));
+                        try { edit(new SdbEdits(m), sap); }
+                        catch (InvalidDataException ex) { failures.Add($"{id}: refused: {ex.Message}"); return; }
+                        var back = Open(m.Write());
+                        // A moved joint's plan angle comes from atan2, which rounds 1 ulp apart on some machines (Polar).
+                        bool Kept(string l) => !Noise(l) && !FlagLine(l) && !(movedJoint is not null && l.Contains(".Theta = ", StringComparison.Ordinal));
+                        var diff = Differences(Flatten(sap.Section(1)).Where(Kept).ToList(), Flatten(back.Section(1)).Where(Kept).ToList());
+                        if (diff.Length > 0) failures.Add($"{id}: {diff}");
+                        if (movedJoint is null) return;
+                        double Theta(ProgramModel pm) => pm.Section(1).Field("Points")!.Items!.First(p => p.Items![0].Text == movedJoint).Items![11].Double;
+                        Check(Math.Abs(BitConverter.DoubleToInt64Bits(Theta(sap)) - BitConverter.DoubleToInt64Bits(Theta(back))) <= 1, $"{id}: joint {movedJoint}'s plan angle within 1 ulp");
+                    }
+                    long Last(ProgramModel sap, string list) => sap.Section(1).Field(list)!.Items![^1].Field("Color")!.Number;
+                    Pile("P06", (e, sap) => e.AddCircleSection("BT-CIR", "TRANSVERSE BEAMS", 1.0, Last(sap, "FrameSections")));
+                    Pile("P07", (e, _) => e.SetFrameEndOffsets("213", 0.1, 0.1, 0.5));
+                    Pile("P08", (e, _) => e.SetCaseLoads("DEAD", [("DEAD", 1), ("Live", 0.5)]));
+                    Pile("P09", (e, sap) => e.AddUserMaterial("BT-S", 1, Last(sap, "Materials")));
+                    Pile("P11", (e, sap) =>
+                    {
+                        e.AddGroup("BT-G", Last(sap, "Groups"), ["Selection", "SectionCut", "Steel", "Concrete", "Aluminum", "ColdFormed", "Stage", "Bridge", "AutoSeismic", "AutoWind", "MassWeight"]);
+                        e.AddToGroup("BT-G", "frame", "213");
+                    });
+                    Pile("P13", (e, _) => Check(e.AddJoint(41, 31, 20) == "7293", "the new joint is 7293, the last plus 1"));
+                    Pile("P14a", (e, _) => e.SetFrameModifiers("213", [1, 1, 1, 0.5, 0.35, 0.35, 1, 1]));
+                    Pile("P14b", (e, _) => e.SetFrameModifiers("213", [1, 1, 1, 0.7, 0.7, 0.7, 1, 1]), "P14a");
+                    Pile("P15", (e, _) => e.AddFrameLoad("1", "Ft-x", 0.77, null, 0, 1, 4));
+                    Pile("P16", (e, _) => e.AddAreaLoad("62", "DEAD", 0.33));
+                    Pile("P17", (e, _) => e.AddFrameLoad("213", "DEAD", 0.55));
+                    Pile("P18", (e, _) => e.AddCombination("BT-COMB", false, [("DEAD", false, 1.4)]));
+                    AllFrameAxes(Path.Combine(big, "P01.sdb"));
+                    // P04: a joint between two columns moved 0.1 m in X: both columns' lengths and axes (FrameAxes).
+                    Pile("P04", (e, _) => e.MoveJoint("7292", 0.1, 0, 0), movedJoint: "7292");
+                    // Deletes in the middle of the lists: later frames, areas and joints move down everywhere they are named.
+                    Pile("P02", (e, _) => e.DeleteFrame("2878"));   // joint 153 left with nothing goes, with its restraint
+                    Pile("P03", (e, _) => e.DeleteFrame("213"));    // the first frame, with its concrete overwrite
+                    Pile("P12", (e, _) => e.DeleteArea("5227"));    // an area with a load
+                }
+                var d19011 = Environment.GetEnvironmentVariable("CPM_SAP_BIG_D19011");
+                if (!string.IsNullOrEmpty(d19011) && File.Exists(Path.Combine(d19011, "S00-26.sdb")))
+                {
+                    // big-test D19011 (2026-12-05): a SAP2000 20.0 model saved in 26.3 (S00-26), then one change each in 26.3.
+                    void D(string id, Action<SdbEdits> edit)
+                    {
+                        var m = ProgramModel.Open(Path.Combine(d19011, "S00-26.sdb"));
+                        var sap = ProgramModel.Open(Path.Combine(d19011, id + ".sdb"));
+                        try { edit(new SdbEdits(m)); }
+                        catch (InvalidDataException ex) { failures.Add($"{id}: refused: {ex.Message}"); return; }
+                        var diff = Differences(Flatten(sap.Section(1)).Where(l => !Noise(l)).ToList(), Flatten(Open(m.Write()).Section(1)).Where(l => !Noise(l)).ToList());
+                        if (diff.Length > 0) failures.Add($"{id}: {diff}");
+                    }
+                    AllFrameAxes(Path.Combine(d19011, "S00-26.sdb"));
+                    D("D01", e => e.AddFrameLoad("41", "OW", 5));                              // a first line load, no template in the model
+                    D("D02", e => e.AddJointForce("76", "OW", [1, 2, -3, 0, 0, 0]));           // goes to the end of the joint loads
+                    D("D03", e => e.SetRestraint("76", [true, true, true, false, false, false])); // an existing restraint changed in place
+                    D("D05", e => e.SetFrameInsertionPoint("41", 8));                          // the frame's offsets record moves to the end
+                    D("D07", e => e.DeleteFrame("41"));                                        // a concrete frame among steel overwrites
+                    D("D08", e => e.DeleteArea("10"));                                         // a sloped area in the middle
+                    D("D10", e => e.MoveJoint("76", 0.1, 0, 0));                               // a level beam with end offsets
+                    D("D11", e => e.DeleteFrame("71"));                                        // joint 98, added on its own, stays
+                    // D04 and D12 (a sloped area's axes) and D09 (a joint of a sloped area moved) stay refused: no formula gave
+                    // SAP2000's sloped-area axes to the bit.
+                    Refused(() => new SdbEdits(ProgramModel.Open(Path.Combine(d19011, "S00-26.sdb"))).SetAreaLocalAngle("10", 30), "turning area 10's axes", "D04 a sloped area");
+                    D("D06", e => e.SetCaseLoads("OW", [("OW", 1), ("LL", 0.5)]));           // its type unchanged: combinations untouched
+                    Refused(() => new SdbEdits(ProgramModel.Open(Path.Combine(d19011, "S00-26.sdb"))).AddLoadPattern("BT-LP", "OW"), "generated multi-step patterns", "E01 a pattern after the generated wind steps");
+                }
                 Same("x043", (e, _) => e.DeleteArea("1"), folder: writer);
                 Same("x004", (e, sap) =>
                 {
