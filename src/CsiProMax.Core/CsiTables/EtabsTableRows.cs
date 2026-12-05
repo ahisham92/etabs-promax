@@ -35,7 +35,11 @@ public static class EtabsTableRows
     /// <summary>What an .edb holds that ETABS's own .e2k does not write (EdbModel.Facts): each opening's diaphragm ("None"
     /// for none) and each joint's own coordinates, by the point and story names.</summary>
     public sealed record FileFacts(IReadOnlyDictionary<(string Label, string Story), string> OpeningDiaphragms,
-        IReadOnlyDictionary<(string Point, string Story), Xyz> Joints);
+        IReadOnlyDictionary<(string Point, string Story), Xyz> Joints)
+    {
+        /// <summary>The special joints (Joint field 15 is 1), by point and story names.</summary>
+        public HashSet<(string Point, string Story)>? Special { get; init; }
+    }
 
     /// <summary>Lengths closer than this are the same place (ETABS's merge tolerance is 0.001 m; coordinates come back
     /// rounded in the tables).</summary>
@@ -540,7 +544,10 @@ public static class EtabsTableRows
         // ---- groups: "All" is the program's own and always there ----
         var groups = Raw(m, "GROUPS").Where(w => w.Count == 2 && w[0] == "GROUP").Select(w => E2kText.Unquote(w[1])).Distinct(StringComparer.Ordinal).ToList();
         if (!groups.Contains("All", StringComparer.OrdinalIgnoreCase)) groups.Insert(0, "All");
-        foreach (var g in groups) add("Group Definitions", new() { ["Name"] = g, ["Steel"] = "No", ["Concrete"] = "No", ["Composite"] = "No" });
+        // A group's design flags are lines of their own (GROUP "900D" STEELDESIGN / CONCRETEDESIGN: Ahmed's run copy 2026-12-05).
+        var flags = Raw(m, "GROUPS").Where(w => w.Count == 3 && w[0] == "GROUP").Select(w => (E2kText.Unquote(w[1]), w[2].ToUpperInvariant())).ToHashSet();
+        string Flag(string g, string f) => flags.Contains((g, f)) ? "Yes" : "No";
+        foreach (var g in groups) add("Group Definitions", new() { ["Name"] = g, ["Steel"] = Flag(g, "STEELDESIGN"), ["Concrete"] = Flag(g, "CONCRETEDESIGN"), ["Composite"] = Flag(g, "COMPOSITEDESIGN") });
 
         // ---- rebar sizes ----
         var bars = new List<(string Name, double Area)>();
@@ -941,7 +948,9 @@ public static class EtabsTableRows
             // A joint the .edb places off its point label (P0155's 2206, 0.7 mm off label 825 on one story, which ETABS's
             // own .e2k cannot write) takes the .edb's own coordinates.
             var at = names.File?.Joints.TryGetValue((point, m.Stories[s].Name), out var own) == true ? own : Physical.At(m, p, s);
-            add("Point Object Connectivity", new() { ["UniqueName"] = u, ["IsAuto"] = "No", ["IsSpecial"] = "No", ["X"] = N(at.X), ["Y"] = N(at.Y), ["Z"] = N(at.Z) });
+            // A special joint (the Joint record's field 15 is 1: three in Ahmed's run copy, 2026-12-05) shows IsSpecial Yes.
+            var special = names.File?.Special?.Contains((point, m.Stories[s].Name)) == true ? "Yes" : "No";
+            add("Point Object Connectivity", new() { ["UniqueName"] = u, ["IsAuto"] = "No", ["IsSpecial"] = special, ["X"] = N(at.X), ["Y"] = N(at.Y), ["Z"] = N(at.Z) });
             // A joint takes its diaphragm from the floors it is in. ETABS 23.2 lists every joint so only in a model with a
             // semi-rigid diaphragm (A36-Part4, P0155, whose special joints hold one of their own) or a joint with its own; a
             // model with rigid diaphragms only has no rows (ao-1, ao-2, tables-a, 2026-12-04).
@@ -961,9 +970,13 @@ public static class EtabsTableRows
                 add(table, new() { ["UniqueName"] = u, ["UniquePtI"] = i, ["UniquePtJ"] = j });
             // Insertion point: ETABS 23.2's tables show cardinal points 8 and 10 only, with no offsets.
             var cardinal = Token(a.Extra, "CARDINALPT") ?? "10";
+            // A frame with an offset record (OFFSETSYS LOCAL, offsets all 0) shows Local and six zeros (Ahmed's run copy,
+            // 426 frames, ETABS 23.2 table dump 2026-12-05).
+            var local = Token(a.Extra, "OFFSETSYS") is { } sys && sys.Equals("LOCAL", StringComparison.OrdinalIgnoreCase);
+            var z = local ? "0" : "";
             if (cardinal switch { "8" => "8 (Top Center)", "10" => "10 (Centroid)", _ => null } is { } cp)
-                add("Frame Assignments - Insertion Point", new() { ["UniqueName"] = u, ["CardinalPt"] = cp, ["Mirror2"] = "No", ["Mirror3"] = "No", ["OffsetCSys"] = "",
-                    ["XI"] = "", ["YI"] = "", ["ZI"] = "", ["XJ"] = "", ["YJ"] = "", ["ZJ"] = "", ["NoTransform"] = "Yes" });
+                add("Frame Assignments - Insertion Point", new() { ["UniqueName"] = u, ["CardinalPt"] = cp, ["Mirror2"] = "No", ["Mirror3"] = "No", ["OffsetCSys"] = local ? "Local" : "",
+                    ["XI"] = z, ["YI"] = z, ["ZI"] = z, ["XJ"] = z, ["YJ"] = z, ["ZJ"] = z, ["NoTransform"] = "Yes" });
             if (Token(a.Extra, "MAXSTASPC") is { } spacing && E2kText.TryNumber(spacing, out var sp))
                 add("Frame Assignments - Output Stations", new() { ["UniqueName"] = u, ["StationOpt"] = "Max Spacing", ["MaxSpacing"] = N(sp), ["MinStations"] = "" });
             else if (Token(a.Extra, "MINNUMSTA") is { } count && E2kText.TryNumber(count, out var n))
@@ -1047,8 +1060,17 @@ public static class EtabsTableRows
         foreach (var x in m.Passthrough.Where(x => x.Heading.Equals("GROUPS", StringComparison.OrdinalIgnoreCase)).SelectMany(x => x.Lines))
         {
             var w = E2kText.Tokenize(x);
-            if (w.Count >= 5 && w[0] == "GROUP" && w[2].Equals("LINE", StringComparison.OrdinalIgnoreCase) && names.Frames.TryGetValue((E2kText.Unquote(w[3]), E2kText.Unquote(w[4])), out var u))
-                add("Group Assignments", new() { ["GroupName"] = E2kText.Unquote(w[1]), ["ObjectType"] = "Line", ["UniqueName"] = u });
+            if (w.Count < 5 || w[0] != "GROUP") continue;
+            var (label, story) = (E2kText.Unquote(w[3]), E2kText.Unquote(w[4]));
+            // Points and areas are group members too (Ahmed's run copy: 901 points and 568 areas beside 885 lines, 2026-12-05).
+            var (type, u) = w[2].ToUpperInvariant() switch
+            {
+                "LINE" => ("Line", names.Frames.GetValueOrDefault((label, story))),
+                "AREA" => ("Area", names.Areas.GetValueOrDefault((label, story))),
+                "POINT" => ("Point", m.StoryIndex(story) is var si && si >= 0 ? Pt(label, si) : null),
+                _ => ("", null),
+            };
+            if (u is not null) add("Group Assignments", new() { ["GroupName"] = E2kText.Unquote(w[1]), ["ObjectType"] = type, ["UniqueName"] = u });
         }
     }
 

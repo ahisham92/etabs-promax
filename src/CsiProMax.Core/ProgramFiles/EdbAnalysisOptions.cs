@@ -28,7 +28,8 @@ public static partial class EdbModel
     {
         var openings = new Dictionary<(string, string), string>();
         var joints = new Dictionary<(string, string), Model.Xyz>();
-        var facts = new CsiTables.EtabsTableRows.FileFacts(openings, joints);
+        var special = new HashSet<(string, string)>();
+        var facts = new CsiTables.EtabsTableRows.FileFacts(openings, joints) { Special = special };
         if (file.Sections is not { Length: >= 4 }) return facts;
         var reader = new RecordReader(file.Data, RecordLayouts.Shipped(file.Program), RecordCoverage.FormatVersion(file));
         Value Section(int n) => reader.ReadSection(n, (int)file.Sections[n - 1], n < file.Sections.Length ? (int)file.Sections[n] : file.Data.Length);
@@ -49,7 +50,12 @@ public static partial class EdbModel
             openings[(Named(bays[list], sh.Field("AreaBay")!.Number), Named(stories, sh.Field("Story")!.Number))] = d == 0 ? "None" : Named(diaphragms, d);
         }
         foreach (var j in Records(s4, 0))
-            joints[(Named(points, j.Field("Number")!.Number), Named(stories, j.Field("Story")!.Number))] = new Model.Xyz(j.Field("X")!.Double, j.Field("Y")!.Double, j.Field("Z")!.Double);
+        {
+            var key = (Named(points, j.Field("Number")!.Number), Named(stories, j.Field("Story")!.Number));
+            joints[key] = new Model.Xyz(j.Field("X")!.Double, j.Field("Y")!.Double, j.Field("Z")!.Double);
+            // Field 15 is 1 on a special joint (Ahmed's run copy: 4497, 4499, 4500 show IsSpecial Yes; ETABS 23.2, 2026-12-05).
+            if (j.Items is { Count: > 15 } f && f[15].Items is null && f[15].Number == 1) special.Add(key);
+        }
         return facts;
     }
 
