@@ -1683,26 +1683,7 @@ public sealed partial class EdbEdits
     /// <summary>Deletes an area as ETABS did in the series (slab 2, 31 of series 2): the area, its place in its joints'
     /// connected objects, and its floor bay. Proven only for the last area of the list, whose bay is the last floor bay,
     /// in a model whose groups list no areas.</summary>
-    public void DeleteArea(string name)
-    {
-        var joints = List(ObjectsSection, JointList, "joints");
-        var shells = List(ObjectsSection, ShellList, "areas");
-        var shell = Find(shells, SName, name, "area", "Shell", 30);
-        var number = shells.IndexOf(shell) + 1;
-        if (number != shells.Count) throw Refused($"deleting area {name}, which is not the last area; the areas after it would be renumbered");
-        foreach (var group in Model.Section(GroupsSection).All("Group"))
-            if (group.Field("IsAll")?.Number == 0 && (group.Field("NAreas")?.Number ?? 0) != 0)
-                throw Refused($"deleting an area in a model whose group {group.Field("Name")?.Text} lists areas");
-        var bays = FloorBays();
-        var bay = (int)shell.Items![SBay].Number;
-        if (shells.Any(o => o != shell && o.Items![SBay].Number == bay)) throw Refused($"deleting area {name}, whose floor bay another area uses");
-        if (bay != bays.Count) throw Refused($"deleting area {name}, whose floor bay is not the last; the bays after it would be renumbered");
-        foreach (var corner in shell.Items[SJoints].Items!)
-            Disconnect(Item(joints, (int)corner.Number, "joint"), AreaObject, number);
-        shells.RemoveAt(number - 1);
-        bays.RemoveAt(bay - 1);
-        Changed();
-    }
+    public void DeleteArea(string name) => DeleteAreaAnywhere(name);
 
     /// <summary>Adds a diaphragm, as the program did for D2 (24 of series 2): the definition after the last, and on every
     /// story one more entry in each of its per-diaphragm lists and one more story diaphragm record. The program also
