@@ -243,6 +243,8 @@ try
                     "set-section-rebar" => Do(() => edits.SetConcreteSectionRebar(S(1), S(2), D(3))),
                     "set-grid" => Do(() => edits.SetGridOrdinate(S(1), D(2))),
                     "add-grid" => Do(() => edits.AddGridLine(S(1), S(2), D(3))),
+                    "add-grid-line" => Do(() => edits.AddGridLine(S(1), S(2), S(3), D(4), w.Length > 5 ? S(5) == "end" : null, w.Length > 6 ? S(6) == "yes" : null)),
+                    "delete-grid-line" => Do(() => edits.DeleteGridLine(S(1), S(2), S(3))),
                     "add-rs-case" => Do(() => edits.AddResponseSpectrumCase(S(1), S(2), S(3))),
                     "set-modal-ritz" => Do(() => edits.SetModalRitz(S(1), S(2))),
                     "set-wall-creep-ratio" => Do(() => edits.SetWallCreepRebarRatio(S(1), D(2))),

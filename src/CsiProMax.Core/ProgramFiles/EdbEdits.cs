@@ -1208,50 +1208,6 @@ public sealed partial class EdbEdits
 
     const int CaseList = 3, ResponseSpectrumType = 8, CaseConstantDamping = 25;
 
-    /// <summary>The grid lines of the model's one grid system, X lines then Y lines, each with the place of its count.</summary>
-    (Value System, List<Value> Lines, int CountField) GridLines(string id)
-    {
-        var systems = Model.Section(1).All("GridSystem").ToList();
-        if (systems.Count != 1 || systems[0].Format != 2) throw Refused($"a model with {systems.Count} grid systems; the series had one of format 2");
-        var g = systems[0].Items!;
-        foreach (var (list, count) in new[] { (7, 4), (8, 5) })
-            if (g[list].Items is { } lines && lines.Any(l => l.Field("Name")?.Text == id)) return (systems[0], lines, count);
-        throw new InvalidDataException($"The model has no grid line {id}.");
-    }
-
-    static Value Guide(List<Value> lines, string id)
-    {
-        var guide = lines.First(l => l.Field("Name")?.Text == id);
-        if (!Is(guide, "Guide", 2) || guide.Items![2].Bytes.Length != 72) throw Refused($"grid line {id}, which is not a guide of format 2");
-        return guide;
-    }
-
-    /// <summary>Moves a grid line to another ordinate in the file's length (166 of series 3: B from 6 to 6.5 m), kept in
-    /// the guide's block of bytes from byte 8. Objects on the line stay where they are, as the program left them.</summary>
-    public void SetGridOrdinate(string id, double ordinate)
-    {
-        var (_, lines, _) = GridLines(id);
-        BitConverter.GetBytes(ordinate).CopyTo(Guide(lines, id).Items![2].Bytes, GuideOrdinate);
-        Changed();
-    }
-
-    /// <summary>Adds a grid line as a copy of another of the same direction at its own ordinate (167 of series 3: D at
-    /// 18 m after C), and counts it.</summary>
-    public void AddGridLine(string id, string like, double ordinate)
-    {
-        var (system, lines, count) = GridLines(like);
-        if (lines.Any(l => l.Field("Name")?.Text == id)) throw Refused($"a second grid line {id}");
-        var copy = Guide(lines, like).Clone();
-        SetText(copy.Items![0], id);
-        SetText(copy.Items[1], Guid.NewGuid().ToString("D"));
-        BitConverter.GetBytes(ordinate).CopyTo(copy.Items[2].Bytes, GuideOrdinate);
-        lines.Add(copy);
-        system.Items![count].Number = lines.Count;
-        Changed();
-    }
-
-    const int GuideOrdinate = 8;
-
     /// <summary>Adds a response spectrum case as a copy of one with a single U1 load, on another function (175 of series 3:
     /// RSA on RSASCE like RSX): its name, the function's place, not run, and the next case index.</summary>
     public void AddResponseSpectrumCase(string name, string like, string function)
