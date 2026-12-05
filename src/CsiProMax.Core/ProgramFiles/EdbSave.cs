@@ -67,7 +67,7 @@ public static class EdbSave
         var edits = new List<string>();
         // What the text file has no place for (rows of ETABS's own definition tables, SAP2000/SAFE extras) is not in the
         // read-back comparison, so a change to it is refused here rather than left out unsaid.
-        foreach (var (what, a, b) in new (string, object?, object?)[] { ("definition table rows", before.DefinitionTables, target.DefinitionTables), ("program extras", before.Extras, target.Extras) })
+        foreach (var (what, a, b) in new (string, object?, object?)[] { ("definition table rows", Rows(before), Rows(target)), ("program extras", before.Extras, target.Extras) })
             if (System.Text.Json.JsonSerializer.Serialize(a) != System.Text.Json.JsonSerializer.Serialize(b)) refused.Add($"a change to {what} is not written into the .EDB by the Engine yet");
         foreach (var (what, a, b) in new (string, string, string)[] { ("definition", TablesOf(before), TablesOf(target)) })
             if (a != b) refused.Add($"a change to {what} rows the text file has no place for (forms' table rows) is not written into the .EDB by the Engine yet");
@@ -122,7 +122,16 @@ public static class EdbSave
             for (var i = 2; i < t.Count; i += 2) if (keys.Contains(t[i])) return false;
             return true;
         }
-        var differ = Differences(back, target).Where(d => !(d.StartsWith(fileOnly, StringComparison.Ordinal) && (added.Any(a => Own(d[fileOnly.Length..], a)) || Default(d[fileOnly.Length..])))
+        // A new case of a kind beyond linear static is said in ETABS's own words in the file (MASSSOURCE, LOADCONTROL,
+        // CONSTDAMP...): its lines are compared by what they mean (OfflineEtabs adopts the saved cases, so the next save
+        // compares the file's words with the file's).
+        var meant = target.LoadCases.Where(c => before.LoadCases.All(b => b.Name != c.Name) && CaseKinds.Contains(AnalysisDefs.CaseType(c))).ToList();
+        foreach (var c in meant)
+            if (back.LoadCases.Find(b => b.Name == c.Name) is not { } got) refused.Add($"read back: case {c.Name} is not in the file");
+            else if (Meaning(got) != Meaning(c)) refused.Add($"read back: case {c.Name} is {Meaning(got)}, the Engine's {Meaning(c)}");
+        if (refused.Count > 0) return new Result(false, edits, refused);
+        bool Meant(string d) => meant.Any(c => d.Contains("LOADCASE " + E2kText.Quote(c.Name) + " ", StringComparison.Ordinal));
+        var differ = Differences(back, target).Where(d => !Meant(d)).Where(d => !(d.StartsWith(fileOnly, StringComparison.Ordinal) && (added.Any(a => Own(d[fileOnly.Length..], a)) || Default(d[fileOnly.Length..])))
             // The Engine's own case for its new pattern (add_load_pattern makes one, linear static of that pattern) is
             // ETABS's own case in other words: the file's is taken (OfflineEtabs adopts the saved cases).
             && !(d.StartsWith("only in the Engine: LOADCASE ", StringComparison.Ordinal) && added.Any(a => d["only in the Engine: ".Length..].StartsWith("LOADCASE " + a + " ", StringComparison.Ordinal)))).ToList();
@@ -134,7 +143,7 @@ public static class EdbSave
         if (dropped.Count > 0)
         {
             DropLoneJoints(target, dropped);
-            differ = Differences(back, target).Where(d => !(d.StartsWith(fileOnly, StringComparison.Ordinal) && (added.Any(a => Own(d[fileOnly.Length..], a)) || Default(d[fileOnly.Length..])))
+            differ = Differences(back, target).Where(d => !Meant(d)).Where(d => !(d.StartsWith(fileOnly, StringComparison.Ordinal) && (added.Any(a => Own(d[fileOnly.Length..], a)) || Default(d[fileOnly.Length..])))
             // The Engine's own case for its new pattern (add_load_pattern makes one, linear static of that pattern) is
             // ETABS's own case in other words: the file's is taken (OfflineEtabs adopts the saved cases).
             && !(d.StartsWith("only in the Engine: LOADCASE ", StringComparison.Ordinal) && added.Any(a => d["only in the Engine: ".Length..].StartsWith("LOADCASE " + a + " ", StringComparison.Ordinal)))).ToList();
@@ -211,7 +220,18 @@ public static class EdbSave
         // keyword-value pairs, sorted, so only a real difference counts.
         var assigns = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         var points = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-        foreach (var raw in E2kWriter.Write(m).Split('\n'))
+        // A function of one of ETABS's code or shape forms is compared as the words the file keeps for it.
+        var codes = new Dictionary<string, CodeFn>(StringComparer.Ordinal);
+        foreach (var name in (m.DefinitionTables ?? []).Where(t => CodeTables.Contains(t.Key, StringComparer.OrdinalIgnoreCase)).SelectMany(t => t.Value.Select(r => r.GetValueOrDefault("Name") ?? "")).Distinct())
+            if (CodeFunction(m, name) is { } code) codes[E2kText.Quote(name)] = code;
+        // The Engine's own lines of such a function are left out, and the code's words stand for them.
+        var lines = E2kWriter.Write(m).Split('\n').Where(raw => !(raw.TrimStart().StartsWith("FUNCTION ", StringComparison.Ordinal) && E2kText.Tokenize(raw.Trim()) is { Count: > 1 } fl && codes.ContainsKey(fl[1]))).ToList();
+        foreach (var (quoted, code) in codes)
+        {
+            lines.Add("FUNCTION " + quoted + " " + string.Join(" ", code.Head));
+            if (code.Points.Count > 0) lines.Add("FUNCTION " + quoted + " TIMEVAL \"" + string.Join(" ", code.Points.Select(x => E2kText.Number(x.X) + " " + E2kText.Number(x.Y))) + "\"");
+        }
+        foreach (var raw in lines)
         {
             var line = Regex.Replace(raw.Trim(), @"\s+", " ");
             if (line.Length == 0 || line.StartsWith('$') || line.StartsWith("PROGRAM ", StringComparison.Ordinal)) continue;
@@ -375,7 +395,8 @@ public static class EdbSave
                 if (E2kText.Value(l, "TYPE") is { } type) { ok &= type == "Linear Static"; continue; }
                 if (E2kText.Value(l, "LOADPAT") is { } pat && Number(l, "SF") is { } sf) loads.Add((pat, sf));
             }
-            if (!ok || loads.Count == 0) { No($"load case {c.Name}"); continue; }
+            if (!ok) { CasePlan(was, c, Do, No); continue; }
+            if (loads.Count == 0) { No($"load case {c.Name}"); continue; }
             Do($"add linear static case {c.Name}", e => e.AddLinearStaticCase(c.Name, loads));
         }
         foreach (var c in Enumerable.Reverse(was.LoadCases).Where(c => now.LoadCases.All(w => w.Name != c.Name))) Delete(2, $"delete load case {c.Name}", e => e.DeleteLoadCase(c.Name));
@@ -653,9 +674,89 @@ public static class EdbSave
                 var n = values.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(v => E2kText.TryNumber(v, out var x) ? x : double.NaN).ToArray();
                 for (var i = 0; i + 1 < n.Length; i += 2) list[at].Points.Add((n[i], n[i + 1]));
             }
-            else list[at].Head.AddRange(t.Skip(2));
+            else list[at].Head.AddRange(t.Skip(2).Select(Norm));
         }
+        // A function made in one of ETABS's own code or shape forms is the code's words, as the file keeps it.
+        for (var i = 0; i < list.Count; i++)
+            if (CodeFunction(m, list[i].Name) is { } code) list[i] = (list[i].Name, code.Head, code.Points);
         return list;
+    }
+
+    /// <summary>A model's definition table rows but those of the function forms the writer writes (FunctionPlan compares
+    /// those as the functions' own words).</summary>
+    static Dictionary<string, List<Dictionary<string, string>>>? Rows(StructuralModel m) =>
+        m.DefinitionTables?.Where(t => !CodeTables.Contains(t.Key, StringComparer.OrdinalIgnoreCase)).ToDictionary(t => t.Key, t => t.Value) is { Count: > 0 } rows ? rows : null;
+
+    static string Norm(string word) => !word.StartsWith('"') && double.TryParse(word, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? E2kText.Number(v) : word;
+
+    /// <summary>The ETABS function tables the writer writes a function of (request 10, F03b-F08).</summary>
+    static readonly string[] CodeTables =
+    [
+        "Functions - Response Spectrum - ASCE7-16", "Functions - Response Spectrum - UBC 97", "Functions - Time History - Sine",
+        "Functions - Time History - Ramp", "Functions - Time History - Triangular", "Functions - Time History - User Periodic",
+    ];
+
+    /// <summary>A function the Engine made in one of ETABS's own code or shape forms (define_function's etabs_table, the
+    /// field test's EtabsFunctionRoundTrip; Ahmed 2026-12-05 "No buttons should be missing"): the words ETABS 23.2's
+    /// .e2k gives it (C06-all), its points (a user periodic's one cycle) and the writer's edit, or what it lacks. The
+    /// Engine keeps the points it worked out as well; the file keeps the code, as ETABS does.</summary>
+    sealed record CodeFn(List<string> Head, List<(double X, double Y)> Points, Action<EdbEdits>? Write, string? Lacks);
+
+    static CodeFn? CodeFunction(StructuralModel m, string name)
+    {
+        if (EtabsFunctions.Find(m, name) is not { } table || !CodeTables.Contains(table, StringComparer.OrdinalIgnoreCase)) return null;
+        var p = EtabsFunctions.Parameters(m, table, name);
+        var lacks = new List<string>();
+        double Need(string key) { if (p.TryGetValue(key, out var v) && E2kText.TryNumber(v, out var d)) return d; lacks.Add(key); return 0; }
+        double? Maybe(string key) => p.TryGetValue(key, out var v) && E2kText.TryNumber(v, out var d) ? d : null;
+        static string W(double v) => E2kText.Number(v);
+        var damping = Maybe("DampRatio") ?? 0.05;
+        List<string> Spectrum(params string[] words) => ["FUNCTYPE", "\"SPECTRUM\"", "DAMPRATIO", W(damping), "SPECTYPE", .. words];
+        static List<string> History(params string[] words) => ["FUNCTYPE", "\"HISTORY\"", "HISTTYPE", .. words];
+        CodeFn Made(List<string> head, Action<EdbEdits> write, List<(double, double)>? points = null) =>
+            new(head, points ?? [], lacks.Count == 0 ? write : null, lacks.Count == 0 ? null : string.Join(", ", lacks) + " not given");
+        switch (table.ToUpperInvariant())
+        {
+            case "FUNCTIONS - RESPONSE SPECTRUM - ASCE7-16":
+            {
+                var (ss, s1, tl) = (Need("Ss"), Need("S1"), Need("TL"));
+                var site = (p.GetValueOrDefault("SiteClass") ?? "").Trim().ToUpperInvariant();
+                if (site.Length == 0) lacks.Add("SiteClass");
+                // ETABS works Fa and Fv out from the site class (F03b: B gave 0.9 and 0.8); a value the form gave is kept.
+                double fa = 0, fv = 0;
+                if (lacks.Count == 0)
+                    try { fa = Maybe("Fa") ?? Lateral.SiteCoefficients.Fa("ASCE 7-16", site, ss); fv = Maybe("Fv") ?? Lateral.SiteCoefficients.Fv("ASCE 7-16", site, s1); }
+                    catch (ArgumentException e) { lacks.Add(e.Message); }
+                return Made(Spectrum("\"ASCE716\"", "SS", W(ss), "S1", W(s1), "TL", W(tl), "SITECLASS", site),
+                    e => e.AddAsce716Spectrum(name, ss, s1, tl, site, fa, fv, damping));
+            }
+            case "FUNCTIONS - RESPONSE SPECTRUM - UBC 97":
+            {
+                var (ca, cv) = (Need("Ca"), Need("Cv"));
+                return Made(Spectrum("\"UBC97\"", "CA", W(ca), "CV", W(cv)), e => e.AddUbc97Spectrum(name, ca, cv, damping));
+            }
+            case "FUNCTIONS - TIME HISTORY - SINE":
+            {
+                var (period, steps, cycles, a) = (Need("Period"), Need("StepsPerCyc"), Need("NumCycles"), Need("Amplitude"));
+                return Made(History("\"SINE\"", "P", W(period), "STEPS", W(steps), "NCYC", W(cycles), "A", W(a)), e => e.AddSineHistory(name, period, (int)steps, (int)cycles, a));
+            }
+            case "FUNCTIONS - TIME HISTORY - RAMP":
+            {
+                var (ramp, a, max) = (Need("RampTime"), Need("Amplitude"), Need("MaxTime"));
+                return Made(History("\"RAMP\"", "RAMPTIME", W(ramp), "A", W(a), "MAXTIME", W(max)), e => e.AddRampHistory(name, ramp, a, max));
+            }
+            case "FUNCTIONS - TIME HISTORY - TRIANGULAR":
+            {
+                var (period, cycles, a) = (Need("Period"), Need("NumCycles"), Need("Amplitude"));
+                return Made(History("\"TRIANGULAR\"", "P", W(period), "NCYC", W(cycles), "A", W(a)), e => e.AddTriangularHistory(name, period, (int)cycles, a));
+            }
+            default:
+            {
+                var cycles = Need("NumCycles");
+                var points = EtabsFunctions.Points(m, table, name);
+                return Made(History("\"USERPERIODIC\"", "NCYC", W(cycles)), e => e.AddUserPeriodicHistory(name, (int)cycles, points), points);
+            }
+        }
     }
 
     /// <summary>User functions added or given other points: a response spectrum (SPECTYPE "USER", with its damping ratio)
@@ -676,6 +777,11 @@ public static class EdbSave
             {
                 if (kind == "spectrum") { var d = Damping(head); Do($"add response spectrum function {name} ({points.Count} points)", e => e.AddUserSpectrumFunction(name, d, points)); }
                 else if (kind == "history") Do($"add time history function {name} ({points.Count} points)", e => e.AddTimeHistoryFunction(name, points));
+                else if (CodeFunction(now, name) is { } code)
+                {
+                    if (code.Write is { } write) Do($"add function {name} ({string.Join(" ", head)})", write);
+                    else No($"function {name}: {code.Lacks}");
+                }
                 else No($"function {name} ({string.Join(" ", head)})");
                 continue;
             }
@@ -690,6 +796,67 @@ public static class EdbSave
             Do($"function {name}: {points.Count} points{(damping is { } dd ? $", damping {E2kText.Number(dd)}" : "")}", e => e.SetUserFunctionPoints(name, points, damping));
         }
         foreach (var f in before.Where(f => after.All(a => a.Name != f.Name))) No($"deleting function {f.Name}");
+    }
+
+    /// <summary>The kinds of new case the writer makes beyond linear static (Ahmed 2026-12-05, define_load_case in the
+    /// every-button test), each as ETABS 23.2 saved it (request 10, C01-C05): nonlinear static from zero with P-Delta or
+    /// none, buckling, response spectrum and linear modal history on the model's first modal case. What ETABS's save
+    /// did not show (large displacements, a case to start from, other combinations, angles) is named.</summary>
+    static readonly string[] CaseKinds = ["Nonlinear Static", "Buckling", "Response Spectrum", "Linear Modal History"];
+
+    static void CasePlan(StructuralModel was, LoadCase c, Action<string, Action<EdbEdits>> Do, Action<string> No)
+    {
+        var d = AnalysisDefs.ReadCase(c);
+        var name = c.Name;
+        var what = $"{d.Type} case {name}";
+        if (!CaseKinds.Contains(d.Type)) { No(what); return; }
+        if (d.InitialCase is not null) { No($"{what} starting from {d.InitialCase}"); return; }
+        var patterns = d.Loads.Where(l => l.Kind == "pattern").Select(l => (l.Name, l.Factor)).ToList();
+        var accels = d.Loads.Where(l => l.Kind == "accel").Select(l => (Direction: l.Name, Function: l.Function ?? "", Scale: l.Factor)).ToList();
+        var firstModal = was.LoadCases.FirstOrDefault(x => AnalysisDefs.CaseType(x).StartsWith("Modal", StringComparison.Ordinal))?.Name;
+        switch (d.Type)
+        {
+            case "Nonlinear Static":
+                if (accels.Count > 0 || patterns.Count == 0 || d.Geometric is not ("None" or "P-Delta")) { No($"{what} ({d.Geometric}, {accels.Count} accelerations)"); return; }
+                var pDelta = d.Geometric == "P-Delta";
+                Do($"add nonlinear static case {name}{(pDelta ? " with P-Delta" : "")}", e => e.AddNonlinearStaticCase(name, patterns, pDelta));
+                return;
+            case "Buckling":
+                if (accels.Count > 0 || patterns.Count == 0) { No(what); return; }
+                var modes = d.MaxModes;
+                Do($"add buckling case {name} ({modes} modes)", e => e.AddBucklingCase(name, patterns, modes));
+                return;
+        }
+        // A spectrum or modal history: accelerations on functions, on the model's first modal case.
+        if (patterns.Count > 0 || accels.Count == 0 || d.Loads.Any(l => l.Angle != 0 || l.Arrival != 0)) { No($"{what} (load patterns, angles or arrival times)"); return; }
+        if (d.ModalCase != firstModal) { No($"{what} on modal case {d.ModalCase} ({firstModal ?? "none"} is the model's first)"); return; }
+        if (d.Type == "Response Spectrum")
+        {
+            if (d.ModalCombo != "CQC" || d.DirCombo != "SRSS") { No($"{what} combined {d.ModalCombo}/{d.DirCombo}"); return; }
+            var (ecc, damping) = (d.Eccentricity, d.Damping);
+            Do($"add response spectrum case {name}", e => e.AddSpectrumCase(name, accels, ecc, damping));
+            return;
+        }
+        if (Math.Abs(d.Damping - 0.05) > 1e-12) { No($"{what} with damping {d.Damping}"); return; }
+        var (steps, size) = (d.Steps, d.StepSize);
+        Do($"add linear modal history case {name} ({steps} x {N(size)})", e => e.AddModalHistoryCase(name, accels, steps, size));
+    }
+
+    /// <summary>A case's meaning as <see cref="AnalysisDefs.ReadCase"/> gives it, as text to compare: the file says a case in
+    /// ETABS's own words (C06-all), the Engine in its own.</summary>
+    static string Meaning(LoadCase c)
+    {
+        var d = AnalysisDefs.ReadCase(c);
+        var loads = string.Join(", ", d.Loads.Select(l => $"{l.Kind} {l.Name} {l.Function} {E2kText.Number(l.Factor)} {E2kText.Number(l.Angle)} {E2kText.Number(l.Arrival)}"));
+        var more = d.Type switch
+        {
+            "Nonlinear Static" => d.Geometric,
+            "Buckling" => d.MaxModes.ToString(CultureInfo.InvariantCulture),
+            "Response Spectrum" => $"{d.ModalCase} {d.ModalCombo} {d.DirCombo} {E2kText.Number(d.Damping)} {E2kText.Number(d.Eccentricity)}",
+            "Linear Modal History" => $"{d.ModalCase} {d.Steps} {E2kText.Number(d.StepSize)} {E2kText.Number(d.Damping)}",
+            _ => "",
+        };
+        return $"{d.Type} from {d.InitialCase ?? "zero"}: {loads}; {more}";
     }
 
     static void GridPlan(StructuralModel was, StructuralModel now, Action<string, Action<EdbEdits>> Do, Action<string> No)

@@ -228,6 +228,9 @@ public static class AnalysisDefs
                 TryNumber(Value(l, "ANGLE"), out var a) ? a : 0, TryNumber(Value(l, "ARRIVALTIME"), out var t) ? t : 0)).ToList();
         var init = V("INITCOND");
         var geo = V("GEONONLIN");
+        // ETABS 23.2's own .e2k words for the same (request 10, C06-all): NLGEOMTYPE "PDelta", CONSTDAMP,
+        // ECCENRATIOTYPICAL, NUMBEROUTPUTSTEPS and OUTPUTSTEPSIZE.
+        if (geo is null && V("NLGEOMTYPE") is { } nl && !nl.Equals("None", StringComparison.OrdinalIgnoreCase)) geo = nl.Contains("Large", StringComparison.OrdinalIgnoreCase) ? "PDELTA LARGE DISP" : "PDELTA";
         return new CaseDef(c.Name, CaseType(c), loads)
         {
             // "NONE" is how ETABS 23.2 writes a nonlinear case that starts from zero (Convert Combos to Nonlinear Cases), as
@@ -235,7 +238,8 @@ public static class AnalysisDefs
             // case "NONE" that does not exist and the case was lost (ETABS objects thread, 2026-12-04).
             InitialCase = init is null or "PRESET" or "NONE" ? null : init, MaxModes = I("MAXMODES", I("NUMMODES", I("NUMBUCKLINGMODES", 12))), MinModes = I("MINMODES", 1),
             ModalCase = V("MODALCASE") ?? "Modal", ModalCombo = V("MODALCOMBO") ?? "CQC", DirCombo = V("DIRCOMBO") ?? "SRSS",
-            Damping = D("DAMPING", 0.05), Eccentricity = D("ECCRATIO", 0), Steps = I("NUMSTEPS", 100), StepSize = D("STEPSIZE", 0.01),
+            Damping = D("DAMPING", D("CONSTDAMP", 0.05)), Eccentricity = D("ECCRATIO", D("ECCENRATIOTYPICAL", 0)),
+            Steps = I("NUMSTEPS", I("NUMBEROUTPUTSTEPS", 100)), StepSize = D("STEPSIZE", D("OUTPUTSTEPSIZE", 0.01)),
             Geometric = geo is null ? "None" : geo.Contains("LARGE") ? "P-Delta and Large Displacements" : "P-Delta",
         };
     }

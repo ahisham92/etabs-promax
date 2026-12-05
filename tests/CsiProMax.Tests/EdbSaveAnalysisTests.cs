@@ -174,5 +174,65 @@ static class EdbSaveAnalysisTests
             }
             finally { Directory.Delete(dir, true); File.Delete(work); }
         });
+
+        yield return ("edb save: ETABS's function forms and the field steps' load cases on the run copy are written into its .EDB", () =>
+        {
+            var work = Path.Combine(Path.GetTempPath(), "cpm-edbsave-forms.EDB");
+            File.Copy(Path.Combine(folder, "models", "run-copy.EDB"), work, true);
+            var dir = Path.Combine(Path.GetTempPath(), "cpm-edbsave-forms-run");
+            Directory.CreateDirectory(dir);
+            try
+            {
+                var engine = new CsiProMax.Assistant.Etabs.OfflineEtabs((CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read")).Model);
+                var ctx = new CsiProMax.Assistant.FieldContext(CsiProMax.Assistant.Etabs.CsiProgram.Etabs, dir, engine);
+                ctx.Offer(CsiProMax.Assistant.Tools.EtabsTools.All);
+                ctx.Offer(CsiProMax.Assistant.Tools.ModelerTools.All);
+                ctx.Offer(CsiProMax.Assistant.Tools.ProgramTools.Modeler);
+                ctx.Offer(CsiProMax.Assistant.Tools.CaseTools.All);
+                ctx.Offer(CsiProMax.Assistant.Tools.DefineTools.All);
+                ctx.Offer(CsiProMax.Assistant.Tools.EtabsDefineTools.All);
+                string Save(string what)
+                {
+                    try { return engine.SaveIntoOpenedFile() ?? "not from the file"; }
+                    catch (Exception ex) { throw new Exception(what + ": " + ex.Message); }
+                }
+                // The same calls as the Modeler's field steps (ModelerFieldSteps.Analysis), a save after each.
+                ctx.Tool("define_function", """{"name":"CPM-RS","kind":"spectrum","from":"code","code":"ASCE 7-16","values":{"Ss":"1.0","S1":"0.4","SiteClass":"D"}}""");
+                ctx.Tool("define_function", """{"name":"CPM-TH","kind":"history","from":"sine","period":0.5,"cycles":4,"amplitude":0.2}""");
+                Check(Save("user functions").StartsWith("Saved 2 change", StringComparison.Ordinal), "user functions: " + engine.LastSave);
+                CsiProMax.Assistant.EtabsFunctionRoundTrip.Define(ctx);
+                Check(ctx.Steps.All(s => s.Ok), string.Join("; ", ctx.Steps.Where(s => !s.Ok).Select(s => s.Name + ": " + s.Detail)));
+                Check(Save("the function forms").StartsWith("Saved 6 change", StringComparison.Ordinal), "the function forms: " + engine.LastSave);
+                Check(Save("again").Contains("nothing to save", StringComparison.Ordinal), "a second save: " + engine.LastSave);
+                foreach (var call in new[]
+                {
+                    """{"name":"CPM-RSX","type":"Response Spectrum","modal_case":"Modal","modal_combo":"CQC","dir_combo":"SRSS","damping":0.05,"eccentricity":0.05,"loads":[{"accel":"U1","factor":9.80665,"function":"CPM-RS"}]}""",
+                    """{"name":"CPM-THX","type":"Linear Modal History","modal_case":"Modal","steps":100,"step_size":0.02,"loads":[{"accel":"U1","factor":9.80665,"function":"CPM-TH"}]}""",
+                    """{"name":"CPM-NLS","type":"Nonlinear Static","geometric":"P-Delta","loads":[{"pattern":"Dead","factor":1.2},{"pattern":"Live","factor":0.5}]}""",
+                    """{"name":"CPM-BUCK","type":"Buckling","max_modes":3,"loads":[{"pattern":"Dead","factor":1}]}""",
+                })
+                {
+                    ctx.Tool("define_load_case", call);
+                    var name = System.Text.Json.Nodes.JsonNode.Parse(call)!["name"]!.GetValue<string>();
+                    Check(Save(name).StartsWith("Saved 1 change", StringComparison.Ordinal), name + ": " + engine.LastSave);
+                }
+                Check(Save("again").Contains("nothing to save", StringComparison.Ordinal), "a second save: " + engine.LastSave);
+                Check(ctx.Steps.All(s => s.Ok), string.Join("; ", ctx.Steps.Where(s => !s.Ok).Select(s => s.Name + ": " + s.Detail)));
+                // Read back as ETABS 23.2's own .e2k says the same (C06-all).
+                static string Spaced(string t) => System.Text.RegularExpressions.Regex.Replace(t, @"[ \t]+", " ");
+                var text = Spaced(EdbModel.E2k(ProgramFile.Read(work)));
+                foreach (var want in new[]
+                {
+                    "FUNCTION \"CPM-ERS-ASCE716\"  FUNCTYPE \"SPECTRUM\"  DAMPRATIO 0.05  SPECTYPE \"ASCE716\"",
+                    "FUNCTION \"CPM-ETH-SINE\"  FUNCTYPE \"HISTORY\"  HISTTYPE \"SINE\"  P 1  STEPS 16  NCYC 2  A 1",
+                    "LOADCASE \"CPM-NLS\"  NLGEOMTYPE  \"PDelta\"",
+                    "LOADCASE \"CPM-BUCK\"  NUMBUCKLINGMODES  3",
+                    "LOADCASE \"CPM-THX\"  NUMBEROUTPUTSTEPS  100 OUTPUTSTEPSIZE  0.02",
+                    "LOADCASE \"CPM-RSX\"  ECCENRATIOTYPICAL  0.05",
+                })
+                    Check(text.Contains(Spaced(want), StringComparison.Ordinal), "not in the file: " + want + " (it has " + string.Join(" | ", text.Split('\n').Where(l => l.Contains(want.Split('"')[1], StringComparison.Ordinal)).Take(3)) + ")");
+            }
+            finally { Directory.Delete(dir, true); File.Delete(work); }
+        });
     }
 }

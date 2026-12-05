@@ -16,11 +16,16 @@ public static class EtabsFunctionRoundTrip
     [
         ("CPM-ERS-ASCE716", "spectrum", "Functions - Response Spectrum - ASCE7-16", new() { ["Ss"] = "2.29", ["S1"] = "0.869", ["TL"] = "8", ["SiteClass"] = "B", ["Fa"] = "0.9", ["Fv"] = "0.8", ["SDS"] = "1.374", ["SD1"] = "0.4635" }, [[0, 0.5496], [0.0675, 1.374], [0.3373, 1.374], [1, 0.4635], [8, 0.0579]]),
         ("CPM-ERS-UBC97", "spectrum", "Functions - Response Spectrum - UBC 97", new() { ["Ca"] = "0.4", ["Cv"] = "0.4" }, [[0, 0.4], [0.08, 1], [0.4, 1], [0.6, 0.6667], [0.8, 0.5], [1, 0.4], [1.2, 0.3333]]),
-        ("CPM-ETH-SINE", "history", "Functions - Time History - Sine", new() { ["Period"] = "1", ["StepsPerCyc"] = "4", ["NumCycles"] = "2", ["Amplitude"] = "1" }, [[0, 0], [0.25, 1], [0.5, 0], [0.75, -1], [1, 0], [1.25, 1], [1.5, 0], [1.75, -1], [2, 0]]),
+        ("CPM-ETH-SINE", "history", "Functions - Time History - Sine", new() { ["Period"] = "1", ["StepsPerCyc"] = "16", ["NumCycles"] = "2", ["Amplitude"] = "1" }, SinePoints(1, 16, 2, 1)),
         ("CPM-ETH-RAMP", "history", "Functions - Time History - Ramp", new() { ["RampTime"] = "1", ["Amplitude"] = "1", ["MaxTime"] = "20" }, [[0, 0], [1, 1], [20, 1]]),
         ("CPM-ETH-TRI", "history", "Functions - Time History - Triangular", new() { ["Period"] = "1", ["NumCycles"] = "2", ["Amplitude"] = "1" }, [[0, 0], [0.25, 1], [0.75, -1], [1, 0], [1.25, 1], [1.75, -1], [2, 0]]),
         ("CPM-ETH-PER", "history", "Functions - Time History - User Periodic", new() { ["NumCycles"] = "3" }, [[0, 0], [0.5, 1], [1, 0]]),
     ];
+
+    /// <summary>A sine's points, a step at a time. ETABS 23.2 takes 8 steps per cycle at least ("Value cannot be less than
+    /// 8", request 10 on the run copy, 2026-12-05), so the form's sine has 16.</summary>
+    static double[][] SinePoints(double period, int steps, int cycles, double amplitude) =>
+        Enumerable.Range(0, steps * cycles + 1).Select(i => new[] { i * period / steps, Math.Round(amplitude * Math.Sin(2 * Math.PI * i / steps), 12) }).ToArray();
 
     /// <summary>In the Modeler's part: the functions, written into the model the programs open.</summary>
     public static void Define(FieldContext ctx)
