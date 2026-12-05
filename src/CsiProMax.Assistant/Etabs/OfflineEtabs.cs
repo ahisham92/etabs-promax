@@ -457,14 +457,17 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
     /// </summary>
     public string? SaveIntoOpenedFile()
     {
-        if (Model.OpenedFrom is not { Path.Length: > 0 } from || Model.Target is not ("etabs" or "")
-            || !System.IO.Path.GetExtension(from.Path).Equals(".edb", StringComparison.OrdinalIgnoreCase)) return null;
+        if (Model.OpenedFrom is not { Path.Length: > 0 } from) return null;
+        // ETABS's .EDB, and SAFE's .FDB the same way (Ahmed 2026-12-05), each only for its own program's model.
+        var ext = System.IO.Path.GetExtension(from.Path).ToLowerInvariant();
+        var own = ext switch { ".edb" when Model.Target is "etabs" or "" => CsiProgram.Etabs, ".fdb" when Model.Target is "safe" => CsiProgram.Safe, _ => null };
+        if (own is null) return null;
         var name = System.IO.Path.GetFileName(from.Path);
-        var program = CsiProgram.Etabs.Name;
+        var program = own.Name;
         if (!File.Exists(from.Path)) throw new EtabsException($"{name} is no longer at {from.Path}.");
         if (Math.Abs((File.GetLastWriteTimeUtc(from.Path) - from.WrittenUtc.ToUniversalTime()).TotalSeconds) > 2)
             throw new EtabsException($"{name} was changed by someone else since the Engine read it (saved in {program}?), so it is not written over. Open it again, or Save As.");
-        if (OpenIn(from.Path) is { } window)
+        if (OpenIn(from.Path, own) is { } window)
             throw new EtabsException($"{name} is open in {window}, so the Engine does not write the file. Make the change in that window (CSI ProMax's tools there put it in through {program}'s own tables), or close the model there and save again.");
         CsiProMax.ProgramFiles.EdbSave.Result r;
         try { r = CsiProMax.ProgramFiles.EdbSave.Save(from.Path, ForSave, from.Path); }
@@ -484,11 +487,12 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
     }
 
     /// <summary>The program window ("ETABS") that has this file open, told by its title; null when none has.</summary>
-    internal static string? OpenIn(string path)
+    internal static string? OpenIn(string path, CsiProgram? program = null)
     {
+        program ??= CsiProgram.Etabs;
         var stem = System.IO.Path.GetFileNameWithoutExtension(path);
         System.Diagnostics.Process[] running;
-        try { running = System.Diagnostics.Process.GetProcessesByName(CsiProgram.Etabs.ProcessName); }
+        try { running = System.Diagnostics.Process.GetProcessesByName(program.ProcessName); }
         catch (InvalidOperationException) { return null; }
         try
         {
@@ -497,7 +501,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
                 string title;
                 try { title = p.MainWindowTitle; } catch (InvalidOperationException) { continue; }
                 if (title.Contains(stem, StringComparison.OrdinalIgnoreCase) && !title.Contains(ScratchProgram.RunMark, StringComparison.Ordinal))
-                    return CsiProgram.Etabs.Name;
+                    return program.Name;
             }
             return null;
         }
