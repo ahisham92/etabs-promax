@@ -302,6 +302,19 @@ public static class EtabsTableRows
                     r["SiteClass"] = d.GetValueOrDefault("SITECLASS", "");
                     Add("Load Pattern Definitions - Auto Seismic - ASCE 7-10", r);
                 }
+                else if (code == "ASCE 7-22" && d.GetValueOrDefault("SITECLASS") == "DEFAULT" && d.ContainsKey("SDS"))
+                {
+                    // As ETABS 23.2 read I06's row back after its save (defs-I, Ahmed's PC, 2026-12-05): Ct and x by ETABS's
+                    // list (L06: types 0 to 3), site class DEFAULT. MethodType is left out: the file's METHODTYPE is "2"
+                    // for method 1 and method 2 alike (b13, b16), so the line cannot say which.
+                    if (period == "User Defined") r["CtAndX"] = "";
+                    else if (d.GetValueOrDefault("CTTYPE") switch { "0" => "0.028; 0.8", "1" => "0.016; 0.9", "2" => "0.03; 0.75", "3" => "0.02; 0.75", _ => null } is { } ct) r["CtAndX"] = ct;
+                    r["RSFunc"] = "";
+                    foreach (var (k, key) in new[] { ("Sds", "SDS"), ("Sd1", "SD1"), ("TL", "TL") }) r[k] = Val(d, key);
+                    r["SiteClass"] = "DEFAULT";
+                    foreach (var (k, key) in new[] { ("S1", "S1"), ("R", "R"), ("I", "I"), ("Omega", "OMEGA"), ("Cd", "CD") }) r[k] = Val(d, key);
+                    Add("Load Pattern Definitions - Auto Seismic - ASCE 7-22", r);
+                }
                 else if (code == "EUROCODE8 2004" && d.ContainsKey("AG"))
                 {
                     r["Ct"] = period == "Approximate" ? Val(d, "CT") : ""; r["Country"] = d.GetValueOrDefault("COUNTRY", ""); r["Ag"] = Val(d, "AG");

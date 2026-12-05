@@ -410,9 +410,12 @@ public static partial class EdbSave
             }
             Do($"{name}: {p.Auto!.Code} {p.Auto.Kind.ToLowerInvariant()}, as ETABS's own automatic load {E2kText.Unquote(tokens[2])}", e => e.SetAutoLateral(name, tokens, angle));
         }
+        // A code load the forms set as rows of ETABS's auto load tables (EdbSave.AutoLoadRows.cs, Ahmed 2026-12-05).
+        AutoRowPlan(now, fileAuto, nowAuto, autos, Do);
         foreach (var (pattern, lines) in fileAuto)
         {
             if (now.LoadPatterns.Find(x => x.Name == pattern) is not { Auto: null }) continue;
+            if (autos.ContainsKey(pattern)) continue;
             if (nowAuto.TryGetValue(pattern, out var keptAuto) && keptAuto.SequenceEqual(lines)) continue;
             // Only the top or bottom story moved off a story that is deleted (S04): the story delete moves it as ETABS did.
             if (keptAuto is not null && keptAuto.Count == lines.Count && keptAuto.Zip(lines).All(x => x.First == x.Second || OnlyStoryGone(x.Second, x.First, now.Stories.Select(st => st.Name).ToHashSet(StringComparer.Ordinal)))) continue;
@@ -1390,6 +1393,7 @@ public static partial class EdbSave
         var (a, b) = (before.DefinitionTables ?? [], target.DefinitionTables ?? []);
         Dictionary<string, List<Dictionary<string, string>>>? fromText = null;
         HashSet<string>? rowLinks = null;
+        (HashSet<string> Written, Dictionary<string, string> Why)? autoRows = null;
         foreach (var table in a.Keys.Union(b.Keys, StringComparer.OrdinalIgnoreCase).OrderBy(t => t, StringComparer.Ordinal))
         {
             var (was, now) = (a.GetValueOrDefault(table) ?? [], b.GetValueOrDefault(table) ?? []);
@@ -1414,9 +1418,17 @@ public static partial class EdbSave
                 rowLinks ??= RowLinks(before, target);
                 shown = shown.Where(r => !rowLinks.Contains(r.GetValueOrDefault("Name") ?? "")).ToList();
             }
+            // A code load set by the forms' rows is written as ETABS's own automatic load record (AutoRowPlan).
+            var autoWhy = "";
+            if (IsAutoRowTable(table))
+            {
+                autoRows ??= AutoRowsWritten(target);
+                shown = shown.Where(r => !autoRows.Value.Written.Contains(r.GetValueOrDefault("Name") ?? "")).ToList();
+                autoWhy = string.Join("; ", shown.Select(r => autoRows.Value.Why.GetValueOrDefault(r.GetValueOrDefault("Name") ?? "")).Where(w => w is { Length: > 0 }).Distinct());
+            }
             if (shown.Count == 0) continue;
             var names = shown.Select(r => r.GetValueOrDefault("Name") ?? r.Values.FirstOrDefault() ?? "").Where(n => n.Length > 0).Distinct().Take(4).ToList();
-            var whose = names.Count > 0 ? " (" + string.Join(", ", names) + ")" : "";
+            var whose = names.Count > 0 ? " (" + string.Join(", ", names) + (autoWhy.Length > 0 ? ": " + autoWhy : "") + ")" : "";
             said.Add(table.StartsWith("Engine - ", StringComparison.Ordinal)
                 ? $"a change to the Engine's own {table[9..]} rows{whose}, which the program's file has no place for, is not written into the .EDB by the Engine yet"
                 : $"a change to the {table} rows{whose} is not written into the .EDB by the Engine yet");
