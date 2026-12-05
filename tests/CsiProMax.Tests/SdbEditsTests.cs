@@ -946,6 +946,15 @@ static class SdbEditsTests
                     Pile("P08", (e, _) => e.SetCaseLoads("DEAD", [("DEAD", 1), ("Live", 0.5)]));
                     Pile("P09", (e, sap) => e.AddUserMaterial("BT-S", 1, Last(sap, "Materials")));
                     Pile("P10", (e, _) => e.SetMaterialWeightAndMass("35/45", 1, 2.5));        // Tonf, m: the model's own units
+                    // sdb-buttons-2 Q12 (2026-12-05): a tendon section in a model that has none.
+                    var q12 = Path.Combine(big, "..", "..", "..", "sdb-buttons-2", "Q12.sdb");
+                    if (File.Exists(q12))
+                    {
+                        var m = ProgramModel.Open(Path.Combine(big, "P01.sdb"));
+                        new SdbEdits(m).AddTendonSection("BTN TENDON", "A416Gr270", 0.0001);
+                        var diff = Differences(Flatten(ProgramModel.Open(q12).Section(1)).Where(l => !Noise(l)).ToList(), Flatten(Open(m.Write()).Section(1)).Where(l => !Noise(l)).ToList());
+                        if (diff.Length > 0) failures.Add($"Q12: {diff}");
+                    }
                     Pile("P11", (e, sap) =>
                     {
                         e.AddGroup("BT-G", Last(sap, "Groups"), ["Selection", "SectionCut", "Steel", "Concrete", "Aluminum", "ColdFormed", "Stage", "Bridge", "AutoSeismic", "AutoWind", "MassWeight"]);
