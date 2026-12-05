@@ -377,7 +377,17 @@ public sealed class SdbEdits
         var place = p.Items![JRestraint].Number;
         if (place > 0)
         {
-            if (restrained.Any(x => x)) throw Refused($"a change to joint {joint}'s restraint; only adding one to a free joint and freeing a joint were in the saves");
+            if (restrained.Any(x => x))
+            {
+                // big-test D03 (D19011 joint 76, fixed to pinned): the joint's record keeps its place, with the new switches
+                // and code.
+                var had = list[(int)place - 1];
+                var code2 = RestraintCode(restrained) ?? throw Refused("a restraint other than fixed or pinned; the code SAP2000 keeps for it is not known yet");
+                var sw = had.Field("Restrained")!.Items ?? throw NoTemplate("a restraint's six switches");
+                for (var i = 0; i < 6; i++) sw[i].Number = restrained[i] ? 1 : 0;
+                had.Items![3].Number = code2;
+                return;
+            }
             list.RemoveAt((int)place - 1);
             p.Items[JRestraint].Number = 0;
             foreach (var other in points)
@@ -685,7 +695,10 @@ public sealed class SdbEdits
         Unlocked();
         if (!UserMaterials.TryGetValue(type, out var d)) throw Refused($"a material of type {type}; the saves had steel (1), concrete (2), rebar (6) and tendon (7)");
         var units = root.Field("StartUp")?.Items?[0].Number; // 6 in every save, all made in kN and m
-        if (units != 6) throw Refused($"a new material in a model whose units are {units}; only kN, m (6) were in the saves");
+        // big-test pile P09 (Tonf, m: units 12): a new steel has the kN values divided by the gravity SAP2000 uses
+        // (9.80665019960652, the gravity SetWeightAndMass uses), with G worked out again as E / (2 (1 + U)) and the
+        // expected strengths as 1.1 times the converted Fy and Fu.
+        var f = units switch { 6 => 1.0, 12 when type == 1 => MaterialGravity, _ => throw Refused($"a new material of type {type} in a model whose units are {units}; kN, m (6) and a steel in Tonf, m (12) were in the saves") };
         var materials = List("Materials");
         if (materials.Any(m => m.Field("Name")?.Text.Equals(name, StringComparison.OrdinalIgnoreCase) == true)) throw new InvalidDataException($"The model already has a material {name}.");
         var template = materials.LastOrDefault(m => Is(m, "S_Material", 2) && m.Field("Type")?.Number == type)
@@ -700,16 +713,26 @@ public sealed class SdbEdits
         if (mat.Items![31].Kind != Kind.Double) throw Refused("a material record of a shape not seen");
         SetDouble(mat.Items[31], 0);
         if (mat.Field("Temperatures")!.Items is not [{ } t0]) throw Refused("a material with more than one temperature");
-        SetDouble(t0.Field("UnitMass")!, d.Mass);
-        SetDouble(t0.Field("UnitWeight")!, d.Weight);
-        foreach (var (field, values) in new[] { ("E", d.E), ("G", d.G), ("U", d.U), ("A", d.A) })
+        SetDouble(t0.Field("UnitMass")!, d.Mass / f);
+        SetDouble(t0.Field("UnitWeight")!, d.Weight / f);
+        var e = d.E.Select(v => v / f).ToArray();
+        var g = f == 1 ? d.G : d.G.Select((v, i) => v == 0 ? 0 : e[i] / (2 * (1 + d.U[i]))).ToArray();
+        foreach (var (field, values) in new[] { ("E", e), ("G", g), ("U", d.U), ("A", d.A) })
             for (var i = 0; i < 3; i++) SetDouble(t0.Field(field)!.Items![i], values[i]);
         foreach (var (record, field, value) in d.Own)
         {
-            var f = mat.Field(record)!.Field(field)!;
-            if (f.Kind == Kind.Double) SetDouble(f, value); else f.Number = (long)value;
+            var own = mat.Field(record)!.Field(field)!;
+            var stress = !field.StartsWith("Strain") && field != "UltimateStrain" && field != "SSCurveOpt";
+            if (own.Kind == Kind.Double) SetDouble(own, stress ? value / f : value); else own.Number = (long)value;
         }
-        SetDouble(mat.Field("YieldStress")!, d.Yield);
+        SetDouble(mat.Field("YieldStress")!, d.Yield / f);
+        if (f != 1)
+        {
+            var st = mat.Field("Steel")!;
+            SetDouble(st.Field("EffFy")!, st.Field("Fy")!.Double * 1.1);
+            SetDouble(st.Field("EffFu")!, st.Field("Fu")!.Double * 1.1);
+            SetDouble(mat.Field("YieldStress")!, st.Field("EffFy")!.Double);
+        }
         materials.Add(mat);
         Recount("Materials");
     }
@@ -920,19 +943,32 @@ public sealed class SdbEdits
         Unlocked();
         var areas = List("Areas");
         var a = Find(areas, AName, area, "area", "S_AREAOBJECTS", 8);
-        if (!IsLevel(a, List("Points"))) throw Refused($"turning area {area}'s axes; only a level area was in the saves");
         var block = a.Items![AAngle];
         if (block.Kind != Kind.Raw || block.Bytes.Length != 9 || block.Bytes.Any(x => x != 0)) throw Refused($"area {area}'s local axes, which are turned already");
         var b = (byte[])block.Bytes.Clone();
         BinaryPrimitives.WriteDoubleLittleEndian(b.AsSpan(0), degrees);
         block.Bytes = b;
         double c = Math.Cos(degrees * Math.PI / 180), s = Math.Sin(degrees * Math.PI / 180);
+        // Axes 1 and 2 turn about axis 3 (rows X, Y, Z; columns axis 1, 2, 3): axis 1 to c a1 + s a2, axis 2 to c a2 - s a1
+        // with one rounding (a fused multiply-add), as SAP2000's bits show on sloping area 10 of D19011 at 30 and 45 degrees
+        // (D04, D12, 2026-12-05) and on level area 1 at 45 (x051).
         foreach (var at in new[] { AAxes, AAxes2 })
         {
             var m = a.Items[at].Items ?? throw NoTemplate("an area's local axes");
-            if (m.Count != 9 || m[8].Double != 1) throw Refused($"area {area}'s local axes, which are not level");
-            double[] turned = [c, -s, 0, s, c, 0, 0, 0, 1];
-            for (var i = 0; i < 9; i++) SetDouble(m[i], turned[i]);
+            if (m.Count != 9) throw NoTemplate("an area's local axes");
+            if (m[8].Double == 1)
+            {
+                // A level area: cos -sin 0 / sin cos 0 / 0 0 1 by rows, with +0 where the turn would give -0 (x051).
+                double[] turned = [c, -s, 0, s, c, 0, 0, 0, 1];
+                for (var i = 0; i < 9; i++) SetDouble(m[i], turned[i]);
+                continue;
+            }
+            for (var row = 0; row < 3; row++)
+            {
+                double a1 = m[row * 3].Double, a2 = m[row * 3 + 1].Double;
+                SetDouble(m[row * 3], c * a1 + s * a2);
+                SetDouble(m[row * 3 + 1], Math.FusedMultiplyAdd(c, a2, -(s * a1)));
+            }
         }
     }
 
@@ -1141,6 +1177,10 @@ public sealed class SdbEdits
         cl.Items = list;
         Count(cl);
         c.Field("NumCases")!.Number = list.Count;
+        // big-test pile P18 (BT-COMB = 1.4 DEAD in a model whose combinations carry design flags): a new combination has
+        // field 16 at 0 and field 22 at the largest case type among its cases, as SetCaseLoads keeps it.
+        if (c.Items![16].Kind is Kind.Int32 or Kind.Int16 or Kind.Byte) c.Items[16].Number = 0;
+        if (!envelope) c.Items[22].Number = list.Max(e => (long)BinaryPrimitives.ReadInt32LittleEndian(CaseBytes(cases[(int)e.Field("Case")!.Number - 1]).AsSpan(CaseType)));
         // Field 23's middle byte and field 24 tell an envelope (1 and 0) from a linear combination (0 and 1).
         var b23 = (byte[])c.Items![23].Bytes.Clone();
         b23[1] = (byte)(envelope ? 1 : 0);
@@ -1176,18 +1216,43 @@ public sealed class SdbEdits
         var areas = List("Areas");
         var a = Find(areas, AName, name, "area", "S_AREAOBJECTS", 8);
         var place = areas.IndexOf(a) + 1;
-        if (place != areas.Count) throw Refused($"deleting area {name}, which is not the last area; the areas after it would be renumbered");
-        if ((root.Field("AreaUniformLoads")?.Items ?? []).Any(l => l.Field("Area")?.Number == place)) throw Refused($"deleting area {name}, which carries a load");
-        if (GroupLists(AreaObject).Any(l => l.Contains(place))) throw Refused($"deleting area {name}, which a group lists");
         var joints = (a.Items![AJoints].Items ?? throw NoTemplate("an area's joints")).Select(j => j.Number).Distinct().ToList();
         foreach (var j in joints)
             if (Item(points, (int)j, "joint").Items![JTypes].Items?.Count == 1)
                 throw Refused($"deleting area {name}, which would leave a joint with nothing connected");
         foreach (var j in joints) Disconnect(Item(points, (int)j, "joint"), AreaObject, place);
         areas.RemoveAt(place - 1);
+        Renumbered(AreaObject, place);
         var list = root.Field("Areas")!;
         if (areas.Count == 0) { list.Items = null; list.Rows = list.Columns = 0; }
         else Recount("Areas");
+    }
+
+    /// <summary>After an object of a kind is removed from place <paramref name="place"/>: its own loads go, and every place
+    /// after it in the joints' connected objects, the loads and the groups moves down by one (pile P12, 2026-12-05).</summary>
+    void Renumbered(int kind, int place)
+    {
+        foreach (var p in List("Points"))
+        {
+            var (types, numbers) = (p.Items![JTypes].Items, p.Items[JObjects].Items);
+            for (var k = 0; k < (types?.Count ?? 0); k++)
+                if (types![k].Number == kind && numbers![k].Number > place) numbers[k].Number--;
+        }
+        if (kind == FrameObject) DropAndShift("Frame", place); // loads, offsets, steel overwrites (D19011 D07)
+        else if (root.Field("AreaUniformLoads") is { Items: { } loads } list)
+        {
+            loads.RemoveAll(l => l.Field("Area")?.Number == place);
+            foreach (var l in loads) if (l.Field("Area") is { } at && at.Number > place) at.Number--;
+            if (loads.Count == 0) { list.Items = null; list.Rows = list.Columns = 0; } else Count(list);
+        }
+        foreach (var g in root.Field("Groups")?.Items ?? [])
+            if (g.Items?[GroupObjects(kind)].Items is [var n, { Items: { } l } holder])
+            {
+                l.RemoveAll(v => v.Number == place);
+                foreach (var v in l) if (v.Number > place) v.Number--;
+                n.Number = l.Count;
+                Count(holder);
+            }
     }
 
     /// <summary>The object lists of every group for one kind of object (joints 19, frames 20, areas 21: x004).</summary>
@@ -1328,11 +1393,28 @@ public sealed class SdbEdits
         var place = cases.IndexOf(c) + 1;
         var combos = (root.Field("Combinations")?.Items ?? []).Where(x => (x.Field("Cases")?.Items ?? []).Any(e => e.Items?[0].Number == 0 && e.Field("Case")!.Number == place)).ToList();
         foreach (var combo in combos)
-            if ((combo.Field("Cases")!.Items ?? []).Any(e => e.Items?[0].Number != 0) || combo.Items![22].Kind != Kind.Int32 && combo.Items[22].Kind != Kind.Int16 && combo.Items[22].Kind != Kind.Byte)
-                throw Refused($"changing case {loadCase}, which combination {combo.Field("Name")?.Text} uses with other combinations");
-            else if (combo.Field("Cases")!.Items!.Select(e => BinaryPrimitives.ReadInt32LittleEndian(CaseBytes(cases[(int)e.Field("Case")!.Number - 1]).AsSpan(CaseType)))
-                     .Any(t => t is not (1 or 3)))
-                throw Refused($"changing case {loadCase}, which combination {combo.Field("Name")?.Text} uses with a case of a design type not in the saves");
+            if (combo.Items![22].Kind != Kind.Int32 && combo.Items[22].Kind != Kind.Int16 && combo.Items[22].Kind != Kind.Byte)
+                throw Refused($"changing case {loadCase}, which combination {combo.Field("Name")?.Text} uses, a combination of a shape not seen");
+        // Field 22 of a combination is the highest case type of its cases (P18). One that also uses combinations kept its
+        // value in D19011 D06 (DStlS1, the case's type unchanged); a case type change there is refused, unseen.
+        var kept = new List<(Value Combo, long Max)>();
+        var typeChanges = BinaryPrimitives.ReadInt32LittleEndian(CaseBytes(c).AsSpan(CaseType)) != CaseCodes[caseType].Type;
+        foreach (var combo in combos)
+        {
+            var max = 0L;
+            foreach (var e in combo.Field("Cases")!.Items!.Where(e => e.Items?[0].Number == 0))
+            {
+                var k = cases[(int)e.Field("Case")!.Number - 1];
+                max = Math.Max(max, k == c ? CaseCodes[caseType].Type : BinaryPrimitives.ReadInt32LittleEndian(CaseBytes(k).AsSpan(CaseType)));
+            }
+            if (combo.Field("Cases")!.Items!.Any(e => e.Items?[0].Number != 0))
+            {
+                if (typeChanges)
+                    throw Refused($"changing the case type of case {loadCase}, which combination {combo.Field("Name")?.Text} uses with other combinations");
+                continue;
+            }
+            kept.Add((combo, max));
+        }
         var bytes = CaseBytes(c);
         BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CaseType), (int)CaseCodes[caseType].Type);
         BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CaseType2), (int)CaseCodes[types[0]].Second);
@@ -1340,16 +1422,9 @@ public sealed class SdbEdits
         list.Rows = 1;
         list.Columns = entries.Count;
         c.Field("NumLoads")!.Number = entries.Count;
-        foreach (var combo in combos)
-        {
-            var max = 0L;
-            foreach (var e in combo.Field("Cases")!.Items!)
-            {
-                var k = cases[(int)e.Field("Case")!.Number - 1];
-                max = Math.Max(max, BinaryPrimitives.ReadInt32LittleEndian(CaseBytes(k).AsSpan(CaseType)));
-            }
-            combo.Items![22].Number = max;
-        }
+        // With the case's type unchanged SAP2000 leaves its combinations as they were (D19011 D06: 1 kept where the highest
+        // type of the cases is 2).
+        if (typeChanges) foreach (var (combo, max) in kept) combo.Items![22].Number = max;
     }
 
     /// <summary>Deletes a combination no other combination uses, as RespCombo.Delete does (x031: COMB1, the only one, leaves
@@ -1595,10 +1670,10 @@ public sealed class SdbEdits
     }
 
     /// <summary>Adds a record to one of these lists after checking the object comes after every object listed.</summary>
-    void Append(string listName, Value record, string objectField, long objectPlace, string what)
+    void Append(string listName, Value record, string objectField, long objectPlace, string what, bool atEnd = false)
     {
         var list = List(listName, create: true);
-        if (list.Any(r => r.Field(objectField)?.Number >= objectPlace))
+        if (!atEnd && list.Any(r => r.Field(objectField)?.Number >= objectPlace))
             throw Refused($"{what} for an object at or before one already listed; the order SAP2000 keeps was not in the saves");
         list.Add(record);
         Recount(listName);
@@ -1628,7 +1703,8 @@ public sealed class SdbEdits
         SetDoubles(r.Field("Values")!, values);
         r.Items[6].Number = 1;
         SetText(r.Field("Guid")!, Guid.NewGuid().ToString("D"));
-        Append("JointForceLoads", r, "Point", place, "a joint force");
+        // big-test D02 (D19011 joint 76, before joints that have forces): SAP2000 adds it at the end of the list.
+        Append("JointForceLoads", r, "Point", place, "a joint force", atEnd: true);
     }
 
     /// <summary>A joint's added mass, as PointObj.SetMass does in the joint's own system (x053: joint 14, 1 and 1 in U1 and
@@ -1674,6 +1750,12 @@ public sealed class SdbEdits
         var r = Blank("TYFModifier", 1);
         r.Items![0].Number = 1;
         var place = FramePlace(frame);
+        // big-test pile P14b: a frame that has modifiers already keeps its record, with the new values.
+        if (root.Field("FrameModifiers")?.Items?.FirstOrDefault(x => Is(x, "TYFModifier", 1) && x.Field("Frame")?.Number == place) is { } had)
+        {
+            SetDoubles(had.Field("Modifiers")!, modifiers);
+            return;
+        }
         r.Field("Frame")!.Number = place;
         SetDoubles(r.Field("Modifiers")!, modifiers);
         Append("FrameModifiers", r, "Frame", place, "frame modifiers");
@@ -1763,6 +1845,19 @@ public sealed class SdbEdits
         var frames = List("Frames");
         var fr = Find(frames, FName, frame, "frame", "S_LINEOBJECTS", 4);
         if (fr.Items![FCardinal].Number != 10) throw Refused($"frame {frame}, whose cardinal point is set already");
+        // big-test D05 (D19011 frame 41, which has an offsets record already): SAP2000 moves the frame's record to the end
+        // of the list and sets field 39 (transform stiffness for offsets, True in the call) with the cardinal point.
+        var offsets = root.Field("FrameOffsets")?.Items;
+        if (offsets?.FirstOrDefault(x => x.Field("Frame")?.Number == frames.IndexOf(fr) + 1) is { } own)
+        {
+            if (!Is(own, "TYFOffset", 1) || own.Items![2].Kind != Kind.Raw || !own.Items[2].Bytes.AsSpan(0, InsertionNoOffsets.Length).SequenceEqual(InsertionNoOffsets))
+                throw Refused($"frame {frame}'s insertion point, whose offsets are not zero");
+            offsets.Remove(own);
+            offsets.Add(own);
+            fr.Items[39].Number = 1;
+            fr.Items[FCardinal].Number = cardinal;
+            return;
+        }
         var r = Blank("TYFOffset", 1);
         r.Items![0].Number = 1;
         r.Field("Frame")!.Number = frames.IndexOf(fr) + 1;
@@ -1946,20 +2041,154 @@ public sealed class SdbEdits
         return name;
     }
 
-    /// <summary>Moves a joint with nothing connected (the series moved joint 28 by 0.5 m in X with EditGeneral.Move): its
-    /// four copies of the coordinates and its plan radius and angle. A joint with objects connected is refused: their
-    /// lengths, axes and centres would change too, which the series did not show.</summary>
+    /// <summary>A frame's local axes from its I to J vector, by rows X, Y, Z and columns axis 1, 2, 3, as SAP2000 26.3 keeps
+    /// them for a frame not turned: axis 1 along the frame, axis 3 = 1 x Z (1 x X for a vertical frame) and axis 2 = 3 x 1, each
+    /// scaled by the reciprocal of its length. Every frame of the pile model and D19011 matches to the bit (2026-12-05;
+    /// dividing instead came out 1 ulp off on pile P04).</summary>
+    public static double[] FrameAxes(double dx, double dy, double dz)
+    {
+        var r1 = 1 / Math.Sqrt(dx * dx + dy * dy + dz * dz);
+        double[] a1 = [dx * r1, dy * r1, dz * r1];
+        // Axis 3 = 1 x Z; within SAP2000's vertical tolerance (the sine of axis 1 from Z under 0.001) 1 x X instead.
+        var vertical = Math.Sqrt(a1[0] * a1[0] + a1[1] * a1[1]) < 1e-3;
+        double[] a3 = vertical
+            ? [a1[1] * 0 - a1[2] * 0, a1[2] * 1 - a1[0] * 0, a1[0] * 0 - a1[1] * 1]
+            : [a1[1] * 1 - a1[2] * 0, a1[2] * 0 - a1[0] * 1, a1[0] * 0 - a1[1] * 0];
+        var r3 = 1 / Math.Sqrt(a3[0] * a3[0] + a3[1] * a3[1] + a3[2] * a3[2]);
+        a3 = [a3[0] * r3, a3[1] * r3, a3[2] * r3];
+        double[] a2 = [a3[1] * a1[2] - a3[2] * a1[1], a3[2] * a1[0] - a3[0] * a1[2], a3[0] * a1[1] - a3[1] * a1[0]];
+        var r2 = 1 / Math.Sqrt(a2[0] * a2[0] + a2[1] * a2[1] + a2[2] * a2[2]);
+        a2 = [a2[0] * r2, a2[1] * r2, a2[2] * r2];
+        return [a1[0], a2[0], a3[0], a1[1], a2[1], a3[1], a1[2], a2[2], a3[2]];
+    }
+
+    /// <summary>Moves a joint (the series moved free joint 28 by 0.5 m in X with EditGeneral.Move; pile P04 a joint between
+    /// two columns): its four copies of the coordinates, its plan radius and angle, and the lengths and axes of the frames
+    /// connected to it.</summary>
     public void MoveJoint(string name, double dx, double dy, double dz)
     {
         Unlocked();
         var joint = Find(List("Points"), JName, name, "joint", "S_POINTOBJECTS", 3);
         var f = joint.Items!;
-        if (f[JConnected].Number != 0 || f[JTypes].Items is not null)
-            throw Refused($"moving joint {name}, which has objects connected; the series moved only a joint with none");
+        var points = List("Points");
         double x = f[JX].Double + dx, y = f[JY].Double + dy, z = f[JZ].Double + dz;
-        if (List("Points").Any(p => p != joint && p.Items![JX].Double == x && p.Items[JY].Double == y && p.Items[JZ].Double == z))
+        if (points.Any(p => p != joint && p.Items![JX].Double == x && p.Items[JY].Double == y && p.Items[JZ].Double == z))
             throw Refused($"joint {name} moved onto another joint");
+        // big-test pile P04 (2026-12-05): moving joint 7292 between two columns rewrote only each frame's two lengths and
+        // two axes tables (FrameAxes); D19011 D10 the same for a level beam with end offsets. Anything else connected, a
+        // turned frame, or a frame whose orientation code might change is refused: none was in the saves.
+        var frames = new List<Value>();
+        var shells = new List<Value>();
+        var types = f[JTypes].Items ?? [];
+        for (var k = 0; k < types.Count; k++)
+        {
+            var at = (int)f[JObjects].Items![k].Number;
+            if (types[k].Number == FrameObject) frames.Add(Item(List("Frames"), at, "frame"));
+            else if (types[k].Number == AreaObject) shells.Add(Item(List("Areas"), at, "area"));
+            else throw Refused($"moving joint {name}, which has an object other than a frame or an area connected");
+        }
+        // Areas (D19011 D09): each flat area's centre, perimeter, area and axes are worked out again (AreaGeometry). A
+        // warped area (its corners off one plane) or a turned one is refused: SAP2000's working for those is not matched.
+        var reshaped = new List<(Value Area, AreaShape Shape)>();
+        foreach (var a in shells)
+        {
+            if (!Is(a, "S_AREAOBJECTS", 8)) throw NoTemplate("an area");
+            var corners = (a.Items![AJoints].Items ?? throw NoTemplate("an area's joints")).Select(j => Item(points, (int)j.Number, "joint")).ToList();
+            var before = corners.Select(c => new[] { c.Items![JX].Double, c.Items[JY].Double, c.Items[JZ].Double }).ToArray();
+            var after = corners.Select(c => c == joint ? new[] { x, y, z } : new[] { c.Items![JX].Double, c.Items[JY].Double, c.Items[JZ].Double }).ToArray();
+            if (a.Items[AAngle].Bytes.Any(b => b != 0)) throw Refused($"moving joint {name}, which turned area {a.Items[AName].Text} is on");
+            var shape = AreaGeometry(after) ?? throw Refused($"moving joint {name}, which leaves area {a.Items[AName].Text} warped or nearly level; SAP2000's working for those is not matched");
+            var level = before.All(q => q[2] == before[0][2]) && after.All(q => q[2] == after[0][2]);
+            reshaped.Add((a, level ? shape with { Axes = null } : shape));
+        }
+        var moved = new List<(Value Frame, double Length, double[] Axes)>();
+        foreach (var fr in frames)
+        {
+            var g = fr.Items!;
+            var frameName = g[FName].Text;
+            if (!Is(fr, "S_LINEOBJECTS", 4) || g[FAxes].Items?.Count != 9 || g[FAxes2].Items?.Count != 9) throw NoTemplate("a frame's local axes");
+            if (g[FAngle].Bytes.Any(b => b != 0)) throw Refused($"moving joint {name}, which turned frame {frameName} is connected to");
+            // Field 17 (end offsets) stays as it was (D19011 D10: frame 41 with offsets).
+            if (g[FUseMaxSpacing].Number != 0) throw Refused($"moving joint {name}, which frame {frameName} with stations by spacing is connected to");
+            Value Other(int at) => Item(points, (int)g[at].Number, "joint");
+            (double X, double Y, double Z) End(int at) => Other(at) == joint ? (x, y, z) : (Other(at).Items![JX].Double, Other(at).Items![JY].Double, Other(at).Items![JZ].Double);
+            var (i, j) = (End(FJointI), End(FJointJ));
+            double ex = j.X - i.X, ey = j.Y - i.Y, ez = j.Z - i.Z;
+            var length = Math.Sqrt(ex * ex + ey * ey + ez * ez);
+            var sine = Math.Sqrt(ex * ex + ey * ey) / length;
+            var stays = g[FOrientation].Number switch { Vertical => sine <= 0.1, Level => ez == 0, _ => false };
+            if (!stays) throw Refused($"moving joint {name}, which turns frame {frameName} further than the saves showed");
+            moved.Add((fr, length, FrameAxes(ex, ey, ez)));
+        }
         SetPlace(f, x, y, z);
+        foreach (var (fr, length, axes) in moved)
+        {
+            SetDouble(fr.Items![FLength], length);
+            SetDouble(fr.Items[FLength2], length);
+            SetAxes(fr.Items[FAxes], axes);
+            SetAxes(fr.Items[FAxes2], axes);
+        }
+        foreach (var (a, shape) in reshaped)
+        {
+            var g = a.Items!;
+            if (g[ACentre].Items?.Count != 3) throw NoTemplate("an area's centre");
+            for (var t = 0; t < 3; t++) SetDouble(g[ACentre].Items![t], shape.Centre[t]);
+            SetDouble(g[APerimeter], shape.Perimeter);
+            SetDouble(g[AArea], shape.Area);
+            if (shape.Axes is { } m) { SetAxes(g[AAxes], m); SetAxes(g[AAxes2], m); }
+        }
+    }
+
+    /// <summary>A flat area's centre, perimeter, area and (sloped) axes, as SAP2000 keeps them.</summary>
+    public sealed record AreaShape(double[] Centre, double Perimeter, double Area, double[]? Axes);
+
+    /// <summary>Works out a flat area's shape from its corners: the area and centre from the triangles fanned from the
+    /// first corner, the perimeter from its sides, and axis 3 along (P1 - P0) x (P2 - P0), axis 1 = Z x 3 and axis 2 = 3 x 1
+    /// (both scaled by the reciprocal of their length). On D19011's 6,649 flat areas these agree with SAP2000's to the
+    /// 16th significant digit (2026-12-05; Ahmed 2026-12-04: a 16th or 17th digit difference counts as written). Null for
+    /// a warped area or a nearly-but-not-exactly level one, whose working is not matched.</summary>
+    public static AreaShape? AreaGeometry(double[][] q)
+    {
+        static double[] Sub(double[] a, double[] b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+        static double[] Cross(double[] a, double[] b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+        static double Len(double[] v) => Math.Sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+        var n = q.Length;
+        if (n < 3) return null;
+        var normal = Cross(Sub(q[1], q[0]), Sub(q[2], q[0]));
+        var nl = Len(normal);
+        for (var k = 3; k < n; k++)
+        {
+            var d = Sub(q[k], q[0]);
+            if (Math.Abs(normal[0] * d[0] + normal[1] * d[1] + normal[2] * d[2]) / nl > 1e-9) return null;
+        }
+        double area = 0, cx = 0, cy = 0, cz = 0, perimeter = 0;
+        for (var k = 1; k < n - 1; k++)
+        {
+            var t = Len(Cross(Sub(q[k], q[0]), Sub(q[k + 1], q[0]))) / 2;
+            area += t;
+            cx += t * ((q[0][0] + q[k][0] + q[k + 1][0]) / 3);
+            cy += t * ((q[0][1] + q[k][1] + q[k + 1][1]) / 3);
+            cz += t * ((q[0][2] + q[k][2] + q[k + 1][2]) / 3);
+        }
+        for (var k = 0; k < n; k++) perimeter += Len(Sub(q[(k + 1) % n], q[k]));
+        double[] a3 = [normal[0] / nl, normal[1] / nl, normal[2] / nl];
+        double[]? axes = null;
+        var flat = Math.Sqrt(a3[0] * a3[0] + a3[1] * a3[1]) < 1e-3;
+        // Nearly level but not exactly: SAP2000's tiny axis terms there were matched only to the 15th digit (pile model).
+        if (flat && q.Any(p => p[2] != q[0][2])) return null;
+        if (!flat || a3[2] > 0)
+        {
+            // A level area keeps axis 1 from Y x 3.
+            var a1 = Cross(flat ? [0, 1.0, 0] : [0, 0, 1.0], a3);
+            var r1 = 1 / Len(a1);
+            a1 = [a1[0] * r1, a1[1] * r1, a1[2] * r1];
+            var a2 = Cross(a3, a1);
+            var r2 = 1 / Len(a2);
+            a2 = [a2[0] * r2, a2[1] * r2, a2[2] * r2];
+            axes = [a1[0], a2[0], a3[0], a1[1], a2[1], a3[1], a1[2], a2[2], a3[2]];
+        }
+        else return null; // a level area facing down: not in the saves
+        return new AreaShape([cx / area, cy / area, cz / area], perimeter, area, axes);
     }
 
     static void SetPlace(List<Value> f, double x, double y, double z)
@@ -1971,9 +2200,14 @@ public sealed class SdbEdits
         SetDouble(f[JTheta], theta);
     }
 
-    /// <summary>A joint's plan radius and its angle from X in degrees, as SAP2000 keeps them (every joint of the series
-    /// matches to the bit).</summary>
-    public static (double R, double Theta) Polar(double x, double y) => (Math.Sqrt(x * x + y * y), Math.Atan2(y, x) * 180 / Math.PI);
+    /// <summary>A joint's plan radius and its angle from X in degrees, 0 to 360, as SAP2000 keeps them (every joint of the
+    /// series matches to the bit; D19011 keeps 270 for a joint on -Y, 2026-12-05). The angle can be 1 ulp off SAP2000's on a
+    /// machine whose atan2 rounds differently: Linux's differs on about 1 joint in 8 of the pile model.</summary>
+    public static (double R, double Theta) Polar(double x, double y)
+    {
+        var t = Math.Atan2(y, x);
+        return (Math.Sqrt(x * x + y * y), (t < 0 ? t + 2 * Math.PI : t) * 180 / Math.PI);
+    }
 
     // ---------------------------------------------------------------- frames
 
@@ -2091,23 +2325,88 @@ public sealed class SdbEdits
         var frames = List("Frames");
         var frame = Find(frames, FName, name, "frame", "S_LINEOBJECTS", 4);
         var place = frames.IndexOf(frame) + 1;
-        if (place != frames.Count) throw Refused($"deleting frame {name}, which is not the last frame; the frames after it would be renumbered");
-        if ((root.Field("FrameDistributedLoads")?.Items ?? []).Any(l => l.Field("Frame")?.Number == place))
-            throw Refused($"deleting frame {name}, which carries a line load");
-        foreach (var group in root.Field("Groups")?.Items ?? [])
-            if (group.Items?.Any(g => g.Kind == Kind.Group && g.Items?.Any(v => v.Kind == Kind.List && v.Items is { Count: > 0 }) == true) == true)
-                throw Refused($"deleting a frame in a model whose group {group.Field("Name")?.Text} lists objects");
         var hinges = HingeList();
         if (hinges.Count != frames.Count) throw NoTemplate("a hinge assignment for every frame");
         var ends = new[] { frame.Items![FJointI].Number, frame.Items[FJointJ].Number };
-        foreach (var end in ends)
-            if (Item(points, (int)end, "joint").Items![JTypes].Items?.Count == 1)
-                throw Refused($"deleting frame {name}, which would leave joint {Item(points, (int)end, "joint").Items![JName].Text} with nothing connected");
+        // A joint left with nothing connected is deleted with the frame, and every later joint moves down (pile P02). One
+        // with a load is refused: the saves showed none. Its restraint goes with it (P02: joint 153).
+        // Field 16 is -1 on a joint added on its own (PointObj.AddCartesian), which SAP2000 keeps with nothing connected
+        // (D19011 D11: joint 98 stayed); 0 on one made with its objects, which goes (pile P02: joint 153).
+        var orphans = ends.Distinct().Where(end => Item(points, (int)end, "joint").Items![JTypes].Items?.Count == 1
+            && Item(points, (int)end, "joint").Items![JFree].Number == 0).ToList();
+        foreach (var end in orphans)
+        {
+            var jn = Item(points, (int)end, "joint").Items![JName].Text;
+            if ((root.Field("JointForceLoads")?.Items ?? []).Any(r => r.Field("Point")?.Number == end))
+                throw Refused($"deleting frame {name}, which would delete joint {jn} with its load");
+        }
         foreach (var end in ends) Disconnect(Item(points, (int)end, "joint"), FrameObject, place);
+        // Its concrete design overwrite goes too, and the later frames' overwrite places move down (pile P03).
+        // Design overwrites: field 52 is the frame's design procedure (2 concrete, 1 steel, 9 none) and field 53 its place in
+        // that procedure's overwrite list. The frame's own overwrite goes, the later places of the same procedure move down,
+        // and every overwrite's frame place after this frame moves down (pile P03 concrete; D19011 D07 with steel).
+        var (procedure, overwrite) = (frame.Items[FOverwrite].Number, frame.Items[FMesh].Number);
+        if (overwrite > 0 && procedure is not (1 or 2)) throw Refused($"deleting frame {name}, whose design overwrite is of procedure {procedure}");
+        if (Nested(root, "ConcreteOverwrites") is { Items: { } concrete } concreteList)
+        {
+            if (procedure == 2 && overwrite > 0)
+            {
+                if (overwrite > concrete.Count) throw new InvalidDataException($"Frame {name} names concrete overwrite {overwrite}, which is not there.");
+                concrete.RemoveAt((int)overwrite - 1);
+                Count(concreteList);
+            }
+            // Each concrete overwrite starts with its frame's place, an int32.
+            foreach (var record in concrete)
+            {
+                if (record.Items is not [{ Kind: Kind.Raw, Bytes.Length: >= 4 } head, ..]) throw NoTemplate("a concrete design overwrite");
+                var at = BinaryPrimitives.ReadInt32LittleEndian(head.Bytes);
+                if (at == place) throw new InvalidDataException($"Frame {name} has a second concrete overwrite.");
+                if (at > place)
+                {
+                    var bytes = (byte[])head.Bytes.Clone();
+                    BinaryPrimitives.WriteInt32LittleEndian(bytes, at - 1);
+                    head.Bytes = bytes;
+                }
+            }
+        }
+        else if (procedure == 2 && overwrite > 0) throw NoTemplate("the concrete design overwrites");
+        // Steel overwrites name their frame in a Frame field: DropAndShift (in Renumbered) takes this one out.
+        if (overwrite > 0)
+            foreach (var other in frames)
+                if (other.Items![FOverwrite].Number == procedure && other.Items[FMesh].Number > overwrite) other.Items[FMesh].Number--;
         frames.RemoveAt(place - 1);
         Recount("Frames");
-        hinges.RemoveAt(hinges.Count - 1);
+        hinges.RemoveAt(place - 1);
         Count(Hinges());
+        Renumbered(FrameObject, place);
+        foreach (var end in orphans.OrderDescending()) RemoveJoint((int)end);
+    }
+
+    /// <summary>Removes a joint with nothing connected and no load, with its restraint, takes it out of its groups, and moves every later joint's place down by
+    /// one in the frames, areas, restraints, joint loads and groups (pile P02, 2026-12-05).</summary>
+    void RemoveJoint(int place)
+    {
+        var points = List("Points");
+        points.RemoveAt(place - 1);
+        Recount("Points");
+        void Down(Value? v) { if (v is not null && v.Number > place) v.Number--; }
+        foreach (var fr in List("Frames")) { Down(fr.Items![FJointI]); Down(fr.Items[FJointJ]); }
+        foreach (var a in root.Field("Areas")?.Items ?? []) foreach (var j in a.Items![AJoints].Items ?? []) Down(j);
+        if (root.Field("Restraints") is { Items: { } restraints } rl)
+        {
+            restraints.RemoveAll(r => r.Field("Point")?.Number == place);
+            foreach (var r in restraints) Down(r.Field("Point"));
+            if (restraints.Count == 0) { rl.Items = null; rl.Rows = rl.Columns = 0; } else Count(rl);
+        }
+        foreach (var r in root.Field("JointForceLoads")?.Items ?? []) Down(r.Field("Point"));
+        foreach (var g in root.Field("Groups")?.Items ?? [])
+            if (g.Items?[GroupObjects(JointObject)].Items is [var n, { Items: { } l } holder])
+            {
+                l.RemoveAll(v => v.Number == place);
+                foreach (var v in l) Down(v);
+                n.Number = l.Count;
+                Count(holder);
+            }
     }
 
     Value Hinges()
@@ -2225,6 +2524,12 @@ public sealed class SdbEdits
         SetText(section.Field("Name")!, name);
         section.Field("Shape")!.Number = 9;
         section.Field("Concrete")!.Field("ReinfConfig")!.Number = 2;
+        // big-test pile P06 (BT-CIR beside a section made in an older version): PropFrame.SetCircle gives the new section
+        // no GUID and no note, and sets the bridge flag 6 and field 76 (both 1 in x019's copied section already).
+        SetText(section.Items![1], "");
+        SetText(section.Field("Notes")!, "");
+        if (section.Field("Bridge")?.Items is { Count: > 6 } bridge) bridge[6].Number = 1;
+        if (section.Items.Count > 76 && section.Items[76].Kind is Kind.Int32 or Kind.Int16 or Kind.Byte) section.Items[76].Number = 1;
         foreach (var (field, value) in CircleProperties(diameter)) SetDouble(section.Field(field)!, value);
         var time = section.Field("TimeDependent") ?? throw NoTemplate("a section's time-dependent record");
         if (time.Items is not { Count: > 1 } || time.Items[1].Kind != Kind.Double) throw NoTemplate("a section's notional size");
@@ -2294,6 +2599,11 @@ public sealed class SdbEdits
         var cases = List("LoadCases");
         if (patterns.Any(p => p.Field("Name")?.Text == name)) throw Refused($"a second load pattern named {name}");
         if (cases.Any(c => c.Field("Name")?.Text == name)) throw Refused($"a load pattern named {name}, which a load case is named already");
+        // big-test D19011 E01 (2026-12-05): in a model with automatic multi-step wind, SAP2000 lists the generated step
+        // patterns ("W0+ve(1/12)") after the engineer's own, and joint loads name them by place. A pattern added after them
+        // made SAP2000 show those loads under other steps' names, so such a model is refused until a save shows the order.
+        if (patterns.Any(p => System.Text.RegularExpressions.Regex.IsMatch(p.Field("Name")?.Text ?? "", @"\(\d+/\d+\)$")))
+            throw Refused("a load pattern in a model with generated multi-step patterns; where SAP2000 puts the new one was not in the saves");
         var template = patterns.FirstOrDefault(p => p.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no load pattern {like}.");
         if (!Is(template, "LOADPATTERNARRAY", 3)) throw Refused($"a load pattern like {like}, a {template.Class} of format {template.Format}");
         var templatePlace = patterns.IndexOf(template) + 1;
@@ -2365,12 +2675,19 @@ public sealed class SdbEdits
         if (p < 0) throw new InvalidDataException($"The model has no load pattern {pattern}.");
         if (relA < 0 || relB > 1 || relA >= relB) throw Refused($"a line load from {N(relA)} to {N(relB)} of the length");
         var loads = List("FrameDistributedLoads", create: true);
-        if (loads.Any(l => l.Field("Frame")?.Number == frames.IndexOf(f) + 1 && l.Field("LoadPattern")?.Number == p + 1))
-            throw Refused($"a second line load on frame {frame} in {pattern}; SAP2000 replaces or adds to one, which the series did not show");
+        // big-test pile P15: a further load on a frame that has some in the same pattern (SetLoadDistributed with Replace
+        // False) is added at the end of the list, as any other line load is.
         static bool Fits(Value l) => Is(l, "TYFDLoad", 1) && l.Field("Direction")?.Number is 2 or 4 or 5 or Gravity;
-        var template = loads.LastOrDefault(Fits) ?? (shapes?.Section(1).Field("FrameDistributedLoads")?.Items ?? []).LastOrDefault(Fits)
-            ?? throw NoTemplate("a line load (give a file that has one)");
-        var load = Fresh(template);
+        var template = loads.LastOrDefault(Fits) ?? (shapes?.Section(1).Field("FrameDistributedLoads")?.Items ?? []).LastOrDefault(Fits);
+        Value load;
+        if (template is not null) load = Fresh(template);
+        else
+        {
+            // big-test D01 (D19011, which has no line load): the record built from its layout, as SAP2000 saved it.
+            load = Blank("TYFDLoad", 1);
+            load.Items![0].Number = 1;
+            SetText(load.Field("Guid")!, Guid.NewGuid().ToString("D"));
+        }
         load.Field("Frame")!.Number = frames.IndexOf(f) + 1;
         load.Field("LoadPattern")!.Number = p + 1;
         load.Field("Direction")!.Number = direction;
@@ -2490,9 +2807,11 @@ public sealed class SdbEdits
         if (at < 0) throw new InvalidDataException($"Joint {f[JName].Text} does not list object {type} {number}.");
         types.Items!.RemoveAt(at);
         numbers.Items!.RemoveAt(at);
+        f[JConnected].Number = types.Items.Count;
+        // A joint left with nothing keeps both lists empty, as a joint added on its own has them (D19011 D07).
+        if (types.Items.Count == 0) { types.Items = null; numbers.Items = null; return; }
         Count(types);
         Count(numbers);
-        f[JConnected].Number = types.Items.Count;
     }
 
     static Value Find(List<Value> list, int field, string name, string what, string cls, int format)
@@ -2552,6 +2871,33 @@ public sealed class SdbEdits
     }
 
     /// <summary>The first value of this name under a value's own fields, groups and blocks (not inside lists or records).</summary>
+    /// <summary>Every list, at any depth of groups, whose records have a field of this name.</summary>
+    static IEnumerable<Value> ListsWithField(Value v, string field)
+    {
+        foreach (var item in v.Items ?? [])
+        {
+            var listLike = item.Kind is Kind.List or Kind.ListNoFlag or Kind.Table;
+            if (listLike && item.Items is [{ } first, ..] && first.Field(field) is not null) yield return item;
+            // Into groups and records, and into a list of one record (SteelOverwrites sits in one, D19011 D07); not into
+            // the long object lists.
+            else if (item.Items is { Count: > 0 } && (!listLike || item.Items.Count == 1))
+                foreach (var inner in ListsWithField(item, field)) yield return inner;
+        }
+    }
+
+    /// <summary>Takes out the records of one object and moves later objects' places down by one, in every list whose
+    /// records name objects in this field.</summary>
+    void DropAndShift(string field, long place, Func<Value, bool>? onDropped = null)
+    {
+        foreach (var list in ListsWithField(root, field).ToList())
+        {
+            var items = list.Items!;
+            foreach (var r in items.Where(r => r.Field(field)!.Number == place).ToList()) { onDropped?.Invoke(r); items.Remove(r); }
+            foreach (var r in items) if (r.Field(field)!.Number > place) r.Field(field)!.Number--;
+            if (items.Count == 0) { list.Items = null; list.Rows = list.Columns = 0; } else Count(list);
+        }
+    }
+
     static Value? Nested(Value v, string name)
     {
         foreach (var item in v.Items ?? [])

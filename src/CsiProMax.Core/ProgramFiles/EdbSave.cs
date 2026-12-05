@@ -47,8 +47,9 @@ public static class EdbSave
     /// <summary>The file's model, read without the program, as the Engine opens it.</summary>
     public static StructuralModel Open(string path)
     {
-        var model = E2kReader.Read(EdbModel.E2k(ProgramFile.Read(path)));
-        model.Target = "etabs";
+        var file = ProgramFile.Read(path);
+        var model = E2kReader.Read(EdbModel.E2k(file));
+        model.Target = file.Program.StartsWith("SAFE", StringComparison.Ordinal) ? "safe" : "etabs";
         return model;
     }
 
@@ -58,6 +59,8 @@ public static class EdbSave
     public static Result Save(string source, StructuralModel target, string output)
     {
         var file = ProgramFile.Read(source);
+        if (!EdbEdits.Writes(file.Program))
+            return new Result(false, [], [$"{file.Program.Trim()}'s own file is not written by the Engine until {file.Program.Trim()}'s own saves of single changes prove each edit"]);
         var (text, names) = EdbModel.E2kWithNames(file);
         var before = E2kReader.Read(text);
         var refused = new List<string>();

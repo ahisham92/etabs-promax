@@ -13,6 +13,35 @@ static class EdbSaveTests
 
     public static IEnumerable<(string, Action)> All()
     {
+        // SAFE's .FDB the same way (Ahmed 2026-12-05): opened by CSI ProMax itself, saved into itself only once SAFE's own
+        // saves prove the writer (EdbEdits.SafeProven); until then refused by name, and the text file is saved instead.
+        yield return ("fdb save: SAFE's file is opened only by CSI ProMax itself and written only once SAFE's saves prove the writer", () =>
+        {
+            var path = Path.Combine(Path.GetTempPath(), "cpm-fdbsave-" + Guid.NewGuid().ToString("N") + ".fdb");
+            var data = new MemoryStream();
+            foreach (var t in new[] { "SAFE", "23.01", "22.7.0" }) { data.WriteByte(16); data.Write(System.Text.Encoding.ASCII.GetBytes(t.PadRight(16))); }
+            File.WriteAllBytes(path, new ProgramFile { Program = "SAFE", Version = "23.01", Version2 = "22.7.0", Data = data.ToArray() }.Write());
+            var was = EdbEdits.SafeProven;
+            try
+            {
+                Check(EdbEdits.Writes("ETABS           ") && !EdbEdits.Writes("SAFE            ") && !EdbEdits.Writes("SAP2000         "), "the writer takes SAFE before its saves prove it");
+                var r = EdbSave.Save(path, new StructuralModel(), path + ".out.fdb");
+                Check(!r.Written && r.Refused.Count == 1 && r.Refused[0].Contains("SAFE's own saves", StringComparison.Ordinal) && !File.Exists(path + ".out.fdb"), "SAFE's file not refused by name: " + string.Join("; ", r.Refused));
+                EdbEdits.SafeProven = true;
+                Check(EdbEdits.Writes("SAFE            ") && !EdbEdits.Writes("SAP2000         "), "the switch does not turn SAFE's writer on");
+                EdbEdits.SafeProven = false;
+                Check(CsiProMax.Assistant.Etabs.ProgramModelOpen.Takes(path) && CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(path) is null, "a .fdb is not taken, or a file with no model was read");
+                try { CsiProMax.Assistant.Etabs.ProgramModelOpen.Open(path); Check(false, "a SAFE file CSI ProMax cannot read went to a hidden program window"); }
+                catch (CsiProMax.Assistant.Etabs.EtabsException ex) { Check(ex.Message.Contains(".f2k", StringComparison.Ordinal), "the refusal does not say to open its .f2k: " + ex.Message); }
+                var root = SourceText.Root();
+                var offline = File.ReadAllText(Path.Combine(root, "src/CsiProMax.Assistant/Etabs/OfflineEtabs.cs"));
+                Check(offline.Contains("\".fdb\" when Model.Target is \"safe\" => CsiProgram.Safe", StringComparison.Ordinal) && offline.Contains("OpenIn(from.Path, own)", StringComparison.Ordinal), "Save does not write a SAFE model into its .FDB");
+                var run = File.ReadAllText(Path.Combine(root, "src/CsiProMax.Assistant/Tools/EngineRun.cs"));
+                Check(run.Contains("program == CsiProgram.Safe && CsiProMax.ProgramFiles.EdbEdits.SafeProven", StringComparison.Ordinal), "a SAFE run does not take the edits into a copy of its .FDB once proven");
+            }
+            finally { EdbEdits.SafeProven = was; File.Delete(path); }
+        });
+
         var folder = Environment.GetEnvironmentVariable("CPM_BIG_TEST");
         if (string.IsNullOrEmpty(folder)) yield break;
         var copy = Path.Combine(folder, "models", "run-copy.EDB");
