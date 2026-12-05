@@ -761,8 +761,25 @@ public static class EdbSave
             foreach (var key in wasLinks.Keys.Where(k => !nowLinks.ContainsKey(k))) No($"deleting link property {key.Trim('"')}");
         }
 
+        // The steel design code and its demand/capacity limit, the STEELPREFERENCE words the file is read with (H15a, H15b).
+        {
+            var (wasSteel, nowSteel) = (ProgramForms.E2kPreferences(was, "steel"), ProgramForms.E2kPreferences(now, "steel"));
+            foreach (var key in wasSteel.Keys.Union(nowSteel.Keys, StringComparer.OrdinalIgnoreCase).OrderBy(k => k.Equals("CODE", StringComparison.OrdinalIgnoreCase) ? 0 : 1))
+            {
+                var (from, to) = (wasSteel.GetValueOrDefault(key), nowSteel.GetValueOrDefault(key));
+                if (from == to) continue;
+                if (key.Equals("CODE", StringComparison.OrdinalIgnoreCase) && to is { Length: > 0 }) Do($"steel design code {to}", e => e.SetSteelCode(to));
+                else if (key.Equals("SRLIMIT", StringComparison.OrdinalIgnoreCase) && double.TryParse(to, NumberStyles.Float, CultureInfo.InvariantCulture, out var limit))
+                {
+                    // A code change puts back that code's own limit first; the Engine's value is set after it.
+                    Do($"steel design limit {to}", e => e.SetSteelRatioLimit(limit));
+                }
+                else No($"the steel design preference {key} {to ?? "(removed)"}");
+            }
+        }
+
         // Everything else the two models hold, compared as text: any other difference is named.
-        var covered = new HashSet<string>(StringComparer.Ordinal) { "REBARDEFINITION", "TENDONSECTION", "LINKPROP", "LOADPATTERN", "COMBO", "LINEASSIGN", "AREAASSIGN", "POINTASSIGN", "LINELOAD", "SHELLUNIFORMLOAD", "AREALOAD", "POINTLOAD",
+        var covered = new HashSet<string>(StringComparer.Ordinal) { "STEELPREFERENCE", "REBARDEFINITION", "TENDONSECTION", "LINKPROP", "LOADPATTERN", "COMBO", "LINEASSIGN", "AREAASSIGN", "POINTASSIGN", "LINELOAD", "SHELLUNIFORMLOAD", "AREALOAD", "POINTLOAD",
             "MATERIAL", "FRAMESECTION", "CONCRETESECTION", "SHELLPROP", "STORY", "LOADCASE", "LINE", "AREA", "POINT", "GRID" };
         foreach (var d in Differences(was, now))
         {

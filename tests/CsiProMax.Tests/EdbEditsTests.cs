@@ -848,6 +848,24 @@ static class EdbEditsTests
                 && said[1].Contains("the Shell Uniform Load Sets rows (SET1)"), "named: " + string.Join("; ", said));
         });
 
+        yield return ("EDB edits (H15a, H15b): steel code 360-22 to 360-16 puts back 360-16's defaults; the limit is read and set", () =>
+        {
+            var m = Open(Model());
+            var pref = m.Section(8).All("SteelPreferences").Single();
+            pref.Field("Code")!.Bytes = System.Text.Encoding.UTF8.GetBytes("AISC 360-22");
+            pref.Items![6].Number = 3;
+            var edits = new EdbEdits(m);
+            edits.SetSteelCode("AISC 360-16");
+            edits.SetSteelRatioLimit(0.9);
+            var back = Open(m.Write());
+            var p = back.Section(8).All("SteelPreferences").Single();
+            Check(p.Field("Code")!.Text == "AISC 360-16" && p.Items![6].Number == 1 && p.Items[9].Number == 4 && p.Field("SystemR")!.Double == 8
+                && p.Field("SystemCd")!.Double == 5.5 && p.Field("SRLimit")!.Double == 0.9, "360-16's frame type, category, R, Cd; the limit set after");
+            var text = EdbModel.E2k(ProgramFile.Read(back.Write()));
+            Check(text.Contains("STEELPREFERENCE  CODE \"AISC 360-16\"  SRLIMIT 0.9"), "the reader's steel preference line");
+            Refused(() => new EdbEdits(back).SetSteelCode("Eurocode 3-2005"), "360-22 to 360-16", "a code pair no save showed");
+        });
+
         yield return ("EDB edits (series 3): program options, one by one, as ETABS 23.2 kept them", () =>
         {
             var m = Open(Model());
@@ -863,7 +881,7 @@ static class EdbEditsTests
             Check(s1[29].Items![17].Number == 1 && s1[7].Items![14].Number == 9 && s1[11].Items![4].Items![0].Number == 16711935, "crosshairs on, font 9, magenta");
             Check(back.Section(8).All("SteelPreferences").Single().Field("Code")!.Text == "AISC 360-10" && s1[2].Field("Title1")!.Text == "Test Co", "the steel code and the company");
             Check(s1[8].Items![1].Bytes.Take(5).SequenceEqual(new byte[] { 0xF0, 0xF0, 0xF0, 0, 0xFF }), "the background Gray1Light, the rest of the block kept");
-            Refused(() => new EdbEdits(back).SetOption("steel-code", "AISC 360-22"), "AISC 360-10 only", "a code no save showed");
+            Refused(() => new EdbEdits(back).SetOption("steel-code", "AISC 360-22"), "360-22 to 360-16", "a code no save showed");
             Refused(() => new EdbEdits(back).SetWallMesh("1", 2, 3), "a floor", "meshing a floor as a wall");
             Refused(() => new EdbEdits(back).SetConcreteSectionRebar("BM300x500", "beam-cover-top", 50), "not a concrete section", "a section without its concrete data");
             Refused(() => new EdbEdits(back).SetOption("units", "kN"), "the proven ones", "an option not proven");

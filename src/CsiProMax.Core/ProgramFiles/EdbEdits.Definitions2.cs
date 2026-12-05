@@ -140,4 +140,45 @@ public sealed partial class EdbEdits
         }
         Changed();
     }
+
+    /// <summary>The steel frame design code (Design > Steel Frame Design > View/Revise Preferences), only between the
+    /// codes ETABS 23.2's own saves showed: AISC 360-16 and 360-10 change the code alone (series 3, 115); AISC 360-22 to
+    /// 360-16 also puts back the 360-16 defaults ETABS put back in H15a (frame type, seismic design category, R, Cd,
+    /// two options and the demand/capacity limit 0.95), copied from that save, never worked out.</summary>
+    public void SetSteelCode(string code)
+    {
+        var p = SteelPreference();
+        var now = p.Field("Code")!.Text;
+        if (now == code) return;
+        if ((now, code) is ("AISC 360-16", "AISC 360-10") or ("AISC 360-10", "AISC 360-16")) SetText(p.Field("Code")!, code);
+        else if ((now, code) is ("AISC 360-22", "AISC 360-16"))
+        {
+            SetText(p.Field("Code")!, code);
+            foreach (var (k, n) in new[] { (6, 1L), (9, 4L), (26, 1L), (27, 1L) })
+            {
+                if (p.Items![k].Kind != Kind.Int32) throw NoTemplate("the steel preference's options at their places");
+                p.Items[k].Number = n;
+            }
+            SetDouble(p.Field("SystemR")!, 8);
+            SetDouble(p.Field("SystemCd")!, 5.5);
+            SetDouble(p.Field("SRLimit")!, 0.95);
+        }
+        else throw Refused($"steel code {now} to {code}; ETABS's saves showed AISC 360-16 to 360-10 and back, and 360-22 to 360-16");
+        Changed();
+    }
+
+    /// <summary>The steel design demand/capacity limit (SRLimit, H15b).</summary>
+    public void SetSteelRatioLimit(double limit)
+    {
+        if (!(limit > 0 && limit <= 10)) throw Refused($"a demand/capacity limit of {limit}");
+        SetDouble(SteelPreference().Field("SRLimit")!, limit);
+        Changed();
+    }
+
+    Value SteelPreference()
+    {
+        var p = Model.Section(DesignSection).All("SteelPreferences").ToList();
+        if (p.Count != 1 || p[0].Format != 15) throw NoTemplate("one steel design preference of format 15");
+        return p[0];
+    }
 }

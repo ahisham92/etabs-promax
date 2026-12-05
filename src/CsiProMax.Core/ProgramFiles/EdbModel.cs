@@ -145,6 +145,7 @@ public static partial class EdbModel
             MassSource();
             LoadCases();
             Combinations();
+            SteelPreference();
             Tail();
             return text.ToString();
         }
@@ -591,6 +592,16 @@ public static partial class EdbModel
                 Line("PIERNAME", Q(p.Field("Name")!.Text));
             foreach (var p in s8.Items!.Where(v => v.Kind == Kind.List && v.Items is not null).SelectMany(v => v.Items!).Where(v => v.Class == "WallSpandrel"))
                 Line("SPANDRELNAME", Q(p.Field("Name")!.Text));
+        }
+
+        /// <summary>The steel frame design code and its demand/capacity limit (SteelPreferences@15 Code and SRLimit),
+        /// the two words of ETABS's STEELPREFERENCE lines the Engine's form changes and the writer sets (H15a, H15b).</summary>
+        void SteelPreference()
+        {
+            var p = s8.Items!.Where(v => v.Kind == Kind.List && v.Items is not null).SelectMany(v => v.Items!).Where(v => v.Class == "SteelPreferences").ToList();
+            if (p.Count != 1 || p[0].Format != 15) return;
+            Heading("STEEL DESIGN PREFERENCES");
+            Line("STEELPREFERENCE", "CODE", Q(p[0].Field("Code")!.Text), "SRLIMIT", N(p[0].Field("SRLimit")!.Double));
         }
 
         // ---- sections 1, 6 and 7: groups, functions, load patterns, mass source, load cases, combinations ----

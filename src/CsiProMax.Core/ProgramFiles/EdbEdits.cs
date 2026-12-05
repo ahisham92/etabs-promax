@@ -2455,12 +2455,8 @@ public sealed partial class EdbEdits
                 At(1, "/11/ContourColors@3/4/0").Number = int.TryParse(value, out var c) && c is >= 0 and <= 0xFFFFFF ? c : throw Refused($"a colour {value}; give the program's number for it (16711935 is magenta)");
                 break;
             case "steel-code":
-                // Only the codes a save showed; another code may bring preferences of its own.
-                if (value is not ("AISC 360-16" or "AISC 360-10")) throw Refused($"steel code {value}; the series changed AISC 360-16 to AISC 360-10 only");
-                var preferences = Model.Section(DesignSection).All("SteelPreferences").ToList();
-                if (preferences.Count != 1 || preferences[0].Format != 15) throw NoTemplate("one steel design preference of format 15");
-                SetText(preferences[0].Field("Code")!, value);
-                break;
+                SetSteelCode(value);
+                return;
             case "background-colour":
                 // The screen colours are one block of bytes; the background is its first four (113 of series 3:
                 // White FFFFFF to Gray1Light F0F0F0).
