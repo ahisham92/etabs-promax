@@ -2441,15 +2441,30 @@ public sealed partial class SdbEdits
     /// <summary>Reverses an area's joints, as SAP2000 does it by AreaObj.Delete then AddByPoint with the joints in reverse
     /// order (D19011 N09, 2026-12-05): the area goes to the end of the list under the same name and section, and its
     /// corners stay even when it was all they had.</summary>
-    public void ReverseArea(string name)
+    /// <param name="corners">The new corner order, when the Engine gives one (its own start corner); else the old order reversed.</param>
+    public void ReverseArea(string name, IReadOnlyList<string>? corners = null)
     {
         Unlocked();
         var points = List("Points");
-        var a = Find(List("Areas"), AName, name, "area", "S_AREAOBJECTS", 8).Items!;
-        var joints = (a[AJoints].Items ?? throw NoTemplate("an area's joints")).Select(j => Item(points, (int)j.Number, "joint").Items![JName].Text!).Reverse().ToList();
+        var areas = List("Areas");
+        var record = Find(areas, AName, name, "area", "S_AREAOBJECTS", 8);
+        var a = record.Items!;
+        var joints = (a[AJoints].Items ?? throw NoTemplate("an area's joints")).Select(j => Item(points, (int)j.Number, "joint").Items![JName].Text!).ToList();
+        if (corners is not null && (corners.Count != joints.Count || corners.Except(joints).Any())) throw new ArgumentException($"Area {name}'s new corners are not its own.");
+        var order = corners?.ToList() ?? Enumerable.Reverse(joints).ToList();
         var section = Item(List("ShellSections"), (int)a[ASection].Number, "area section").Field("Name")!.Text!;
+        // Its uniform loads stay with it (the Engine keeps them; pile area 62), moved to its new place at the end.
+        var place = areas.IndexOf(record) + 1;
+        var loads = (root.Field("AreaUniformLoads")?.Items ?? []).Where(l => l.Field("Area")?.Number == place).Select(Clone).ToList();
         DeleteArea(name, keepJoints: true);
-        AddArea(joints, section, name);
+        AddArea(order, section, name);
+        if (loads.Count > 0)
+        {
+            var list = root.Field("AreaUniformLoads")!;
+            list.Items ??= [];
+            foreach (var l in loads) { l.Field("Area")!.Number = areas.Count; list.Items.Add(l); }
+            Count(list);
+        }
     }
 
     /// <summary>The concrete design overwrite SAP2000 26.3 adds for a new frame (D19011 N01-N04, 2026-12-05), after its

@@ -493,15 +493,15 @@ public static class SdbSave
             Handled("CONNECTIVITY - AREA", old);
             if (Row(old) != Row(r))
             {
-                // Reverse (Edit > Reverse Objects): the same corners the other way round, written as a delete and an add of
-                // the same name, as SAP2000's own save N09 shows (writer thread, 2026-12-05).
-                List<string> Corners(Dictionary<string, string> x) => Enumerable.Range(1, x.TryGetValue("NumJoints", out var c) && int.TryParse(c, out var k) ? k : x.Keys.Count(q => q.StartsWith("Joint", StringComparison.OrdinalIgnoreCase)))
-                    .Select(i => S(x, "Joint" + i.ToString(CultureInfo.InvariantCulture))).ToList();
-                var (was1, now1) = (Corners(old), Corners(r));
-                var turned = was1.Count == now1.Count && was1.Count > 2 && Enumerable.Range(0, now1.Count).Any(k => now1.Skip(k).Concat(now1.Take(k)).Reverse().SequenceEqual(was1));
-                if (!turned || section.Length == 0) { No($"a change to area {name}'s joints"); continue; }
-                if (wasAreaSections.TryGetValue(name, out var olds2)) Handled("AREA SECTION ASSIGNMENTS", olds2);
-                Do($"reverse area {name} ({string.Join(" ", now1)})", e => e.ReverseArea(name));
+                // Reverse (Edit > Reverse Area Local 3 Axes): the same corners in the other order, as SAP2000 does it with a
+                // delete and an add of the same name (SdbEdits.ReverseArea, D19011 N09).
+                List<string> Corners(Dictionary<string, string> x) => x.Where(kv => kv.Key.StartsWith("Joint", StringComparison.OrdinalIgnoreCase)).OrderBy(kv => int.TryParse(kv.Key[5..], out var k) ? k : 0).Select(kv => kv.Value).ToList();
+                var (co, cn) = (Corners(old), Corners(r));
+                var rest = Row(old.Where(kv => !kv.Key.StartsWith("Joint", StringComparison.OrdinalIgnoreCase)).ToDictionary()) == Row(r.Where(kv => !kv.Key.StartsWith("Joint", StringComparison.OrdinalIgnoreCase)).ToDictionary());
+                var reversed = rest && co.Count == cn.Count && co.Count >= 3 && Enumerable.Range(0, co.Count).Any(shift => Enumerable.Range(0, co.Count).All(i => cn[i] == co[(shift - i + co.Count) % co.Count]));
+                if (!reversed) { No($"a change to area {name}'s joints"); continue; }
+                if (wasAreaSections.TryGetValue(name, out var oldsr)) Handled("AREA SECTION ASSIGNMENTS", oldsr);
+                Do($"reverse area {name}", e => e.ReverseArea(name, cn));
                 continue;
             }
             if (wasAreaSections.TryGetValue(name, out var olds)) Handled("AREA SECTION ASSIGNMENTS", olds);

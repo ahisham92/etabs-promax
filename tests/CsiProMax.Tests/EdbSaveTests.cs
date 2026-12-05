@@ -58,6 +58,7 @@ static class EdbSaveTests
             // New joints first, then the object, as ETABS's own AddByCoord saved them (request 08, 2026-12-05).
             ("R23-brace", e => { var a = e.AddJoint(990, 990, 6.6000000000000005); var b = e.AddJoint(995, 990, 11.4); e.AddBrace(a, b, "dummy"); }),
             ("R24-slab-new-corners", e => { var c = new[] { (990.0, 990.0), (995.0, 990.0), (995.0, 995.0), (990.0, 995.0) }.Select(p => e.AddJoint(p.Item1, p.Item2, 11.4)).ToList(); e.AddArea(c, "D600"); }),
+            ("R26-null-line", e => { var a = e.AddJoint(990, 990, 11.4); var b = e.AddJoint(990, 995, 11.4); e.AddNullLine(a, b); }),
         })
             yield return ($"edb save: {file} written as ETABS deletes it", () =>
             {
@@ -213,6 +214,35 @@ static class EdbSaveTests
             SlabDefs.SetOpening(model, "CPM-OPEN", story, [[994, 991], [995, 991], [995, 992], [994, 992]]);
             var r = EdbSave.Save(copy, model, Out("opening"));
             Check(r.Written, "refused: " + string.Join("; ", r.Refused));
+        });
+
+        // A slab line release (set_slab_line_release, CPM-LR): ETABS took it through its table on R26's null line and saved
+        // R27, which also rebuilt the mesh and story data on that table apply; the null line's frame and bay must match.
+        yield return ("edb save: R27-null-line-release written as ETABS saves it, and read", () =>
+        {
+            var model = ProgramModel.Open(Path.Combine(saves, "R26-null-line.EDB"));
+            new EdbEdits(model).SetSlabLineRelease("1722", true, true, false, false);
+            var theirs = ProgramModel.Open(Path.Combine(saves, "R27-null-line-release.EDB"));
+            var left = ProgramFileDiff.Of(model, theirs, new HashSet<int> { 9, 10, 11 })
+                .Where(d => d.Section == 4 && d.Path.StartsWith("/1/1721/") && !d.Path.Contains("/Curve/") || d.Section == 3 && d.Path.StartsWith("/4/")).ToList();
+            Check(left.Count == 0, $"{left.Count} differences, first {string.Join("; ", left.Take(5).Select(d => $"{d.Section}{d.Path}: {d.Ours} | {d.Theirs}"))}");
+            var read = EdbModel.Read(ProgramFile.Read(Path.Combine(saves, "R27-null-line-release.EDB")));
+            var r = SlabDefs.LineReleases(read);
+            Check(r.Count == 1 && r[0] is { Line: "L1", Story: "LVL 02-TOC", ShearLeft: true, MomentLeft: true, ShearRight: false, MomentRight: false }, "read: " + string.Join("; ", r));
+            Check(SlabDefs.NullLines(read).Any(n => n.Name == "L1"), "the null line L1 is not read");
+        });
+
+        // Draw > Draw Null Lines (draw_null_line, CPM-LR in the every-button test) on two new plan points, as R26.
+        yield return ("edb save: a null line on new plan points with a slab line release is written", () =>
+        {
+            var model = EdbSave.Open(copy);
+            var story = model.Stories[3].Name;
+            SlabDefs.SetNullLine(model, "CPM-LR", story, [994, 991], [994, 993]);
+            SlabDefs.SetLineRelease(model, new SlabDefs.LineRelease("CPM-LR", story, true, true, false, false));
+            var r = EdbSave.Save(copy, model, Out("null-line"));
+            Check(r.Written, "refused: " + string.Join("; ", r.Refused));
+            var back = EdbSave.Open(Out("null-line"));
+            Check(SlabDefs.LineReleases(back).Any(x => x is { Line: "CPM-LR", ShearLeft: true, MomentLeft: true, ShearRight: false }), "the release is not read back");
         });
 
         yield return ("edb save: the run copy opened and saved unchanged writes nothing", () =>
