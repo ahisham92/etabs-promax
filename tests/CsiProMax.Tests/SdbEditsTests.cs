@@ -622,13 +622,14 @@ static class SdbEditsTests
             ProgramModel Var(string id) => ProgramModel.Open(Path.Combine(dir, id + ".sdb"));
             static bool Noise(string line) => System.Text.RegularExpressions.Regex.IsMatch(line, @"^(Materials\[3\]\.(Guid|Notes|Color) |SolidProperties\[0\]\.(1|Color) )");
             var failures = new List<string>();
-            void Same(string id, Action<SdbEdits, ProgramModel> edit, ProgramModel? shapes = null, string? folder = null, string? from = null)
+            void Same(string id, Action<SdbEdits, ProgramModel> edit, ProgramModel? shapes = null, string? folder = null, string? from = null, bool windows = true)
             {
                 var m = from is null ? Var("v005") : ProgramModel.Open(Path.Combine(folder ?? dir, from + ".sdb"));
                 var sap = ProgramModel.Open(Path.Combine(folder ?? dir, id + ".sdb"));
                 try { edit(new SdbEdits(m, shapes), sap); }
                 catch (InvalidDataException ex) { failures.Add($"{id}: refused: {ex.Message}"); return; }
-                var diff = Differences(Flatten(sap.Section(1)).Where(l => !Noise(l)).ToList(), Flatten(Open(m.Write()).Section(1)).Where(l => !Noise(l)).ToList());
+                bool Kept(string l) => !Noise(l) && (windows || !l.StartsWith("Windows", StringComparison.Ordinal));
+                var diff = Differences(Flatten(sap.Section(1)).Where(Kept).ToList(), Flatten(Open(m.Write()).Section(1)).Where(Kept).ToList());
                 if (diff.Length > 0) failures.Add($"{id}: {diff}");
             }
             // SAP2000 gives a new group a colour of its own; the test takes it from its save.
@@ -757,6 +758,23 @@ static class SdbEditsTests
                     // z004, z005: linear link properties (the base has none, so the first is SAP2000's own record; z005's colour from its save).
                     Same("z004", (e, _) => e.AddLinearLink("BTN LINK", [true, false, false, false, false, false], new bool[6], [1000, 0, 0, 0, 0, 0], new double[6], 8421504), folder: writerZ, from: Path.GetRelativePath(writerZ, Path.Combine(dir, "v005")));
                     Same("z005", (e, sap) => e.AddLinearLink("BTN LINK3", [true, true, true, false, false, false], new bool[6], [1000, 2000, 3000, 0, 0, 0], [10, 20, 30, 0, 0, 0], sap.Section(1).Field("LinkProperties")!.Items![0].Field("Color")!.Number), folder: writerZ, from: Path.GetRelativePath(writerZ, Path.Combine(dir, "v005")));
+                    // z001g to z003g: grid lines added in SAP2000's Grids form on the pile model (big-test P01): after the
+                    // last X line, between two X lines, and after the last Y line (bubble at the start, as the other Y lines).
+                    var pile = Path.Combine(writerZ, "..", "big-test", "sap-saves", "pile", "P01");
+                    if (File.Exists(pile + ".sdb"))
+                    {
+                        Same("z001g", (e, _) => e.AddGridLine("GLOBAL", "X", "BTN", 123.5, true, 8421504, true, false), folder: writerZ, from: Path.GetRelativePath(writerZ, pile));
+                        Same("z002g", (e, _) => e.AddGridLine("GLOBAL", "X", "MID", 20, true, 8421504, true, false), folder: writerZ, from: Path.GetRelativePath(writerZ, pile));
+                        Same("z003g", (e, _) => e.AddGridLine("GLOBAL", "Y", "BTNY", 77.25, true, 8421504, true, true), folder: writerZ, from: Path.GetRelativePath(writerZ, pile));
+                    }
+                    // z004g, z005g: the same on D19011, one X and one Y line and no X/Y elevation before (SAP2000 makes the
+                    // first one). SAP2000 also redrew its window there (Windows: zoom), which is no part of the model.
+                    var bigD = Path.Combine(writerZ, "..", "big-test", "sap-saves", "D19011", "S00-26");
+                    if (File.Exists(bigD + ".sdb"))
+                    {
+                        Same("z004g", (e, _) => e.AddGridLine("GLOBAL", "X", "BTN", 123.5, true, 8421504, true, false), folder: writerZ, from: Path.GetRelativePath(writerZ, bigD), windows: false);
+                        Same("z005g", (e, _) => e.AddGridLine("GLOBAL", "Y", "BTNY", 77.25, true, 8421504, true, true), folder: writerZ, from: Path.GetRelativePath(writerZ, bigD), windows: false);
+                    }
                     Same("z008", (e, _) => e.AddMassSource("BTN MASS", true, true, [], true), folder: writerZ, from: Path.GetRelativePath(writerZ, Path.Combine(dir, "v005")));
                 }
                 var writer2 = Environment.GetEnvironmentVariable("CPM_SAP_WRITER2");
