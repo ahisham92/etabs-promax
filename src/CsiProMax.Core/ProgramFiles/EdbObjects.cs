@@ -350,16 +350,12 @@ public static partial class EdbModel
                         words.AddRange(["LENGTHOFFI", N(Ratio(0) * length), "LENGTHOFFJ", N(Ratio(1) * length)]);
                         if (Ratio(2) != 0) words.AddRange(["RIGIDZONE", N(Ratio(2))]);
                     }
-                    // The labels list of six eight-byte slots (field 64): M3 releases in the upper half of the third (1 I,
-                    // 2 J, 3 both), the pier label's place in the sixth. Other releases are not proven, so not written.
+                    // The labels list of six eight-byte slots (field 64): M2 releases in the lower half of the third and M3
+                    // in its upper half (1 I, 2 J, 3 both; R30, R31), the pier and spandrel labels in the sixth. Other
+                    // releases are not proven, so not written.
                     var slots = f.Items[64].Items is { Count: 6 } six && six.All(v => v.Kind == Kind.Double) ? six : null;
-                    if (slots is not null && BitConverter.ToInt64(slots[2].Bytes) is var release && release != 0 && (release & 0xFFFFFFFF) == 0)
-                        switch (release >> 32)
-                        {
-                            case 1: words.AddRange(["RELEASE", Q("M3I")]); break;
-                            case 2: words.AddRange(["RELEASE", Q("M3J")]); break;
-                            case 3: words.AddRange(["RELEASE", Q("M3I M3J")]); break;
-                        }
+                    if (slots is not null && BitConverter.ToInt64(slots[2].Bytes) is var release && release != 0 && (release & 0xFFFFFFFF) <= 3 && release >> 32 <= 3)
+                        words.AddRange(["RELEASE", Q(EdbSave.ReleaseText((int)(release & 0xFFFFFFFF), (int)(release >> 32)))]);
                     var angle = f.Field("Angle")!.Double;
                     if (angle != 0) words.AddRange(["ANG", N(angle)]);
                     var cardinal = f.Field("CardinalPoint")!.Number;
