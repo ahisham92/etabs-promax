@@ -441,7 +441,13 @@ public static class CsiFieldSteps
             FieldContext.Expect(Int(a["points"]) == 17, "2 cycles of 8 steps are 17 points; read back: " + a.ToJsonString()), "tool define_function, a sine as user points");
         var historyTypes = T(FunctionTools.Name, """{"kind":"history","preview":true}""", a =>
             FieldContext.Expect(a["types"] is JsonArray, "the program's own time history types were expected: " + a.ToJsonString()), "tool define_function lists the program's own time history types");
-        if (historyTypes?["types"] is JsonArray th && th.Any(t => t?.ToString() == "Sine"))
+        // ETABS 20's Sine has no period (its table: StepsPerCyc, NumCycles, Amplitude; the colleague's 2026-12-05 run):
+        // on an older program that lacks it, the form's sine is named, not failed.
+        var sineFields = historyTypes?["types"] is JsonArray th0 && th0.Any(t => t?.ToString() == "Sine") && OlderProgram.IsOlder(link)
+            ? T(FunctionTools.Name, """{"kind":"history","type":"Sine","preview":true}""", null, "tool define_function gives the fields of the program's own Sine")?["fields"] as JsonArray : null;
+        if (sineFields is not null && !sineFields.Any(f => string.Equals(f?.ToString(), "Period", StringComparison.OrdinalIgnoreCase)))
+            ctx.Skip("tool define_function, the program's own Sine", OlderProgram.Why(link, "the Sine's period (its own Sine table has " + string.Join(", ", sineFields.Select(f => f?.ToString())) + ")"));
+        else if (historyTypes?["types"] is JsonArray th && th.Any(t => t?.ToString() == "Sine"))
             T(FunctionTools.Name, """{"name":"CPM-FN-SINE","kind":"history","type":"Sine","values":{"Period":0.5,"Steps":8,"Cycles":2,"Amp":1}}""", a =>
                 FieldContext.Expect(Int(a["points"]) == 17, "the program's own sine of 2 cycles of 8 steps should have 17 points: " + a.ToJsonString()), "tool define_function, the program's own Sine");
 
