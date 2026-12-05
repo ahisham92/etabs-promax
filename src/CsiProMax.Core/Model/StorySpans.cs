@@ -8,6 +8,87 @@ namespace CsiProMax.Model;
 /// </summary>
 public static class StorySpans
 {
+    /// <summary>Before a story's objects go: the joints of it that objects above still end on come down to the story
+    /// under it, as ETABS's Delete Existing Structure did (S05 of the run copy, 2026-12-05: LVL 03-TOC's columns stood on
+    /// LVL 02-TOC; after it their joints, their point assignments and group places are LVL 01-TOC's, one joint where LVL
+    /// 01-TOC had one at the same plan point). Stories are bottom first, as the model keeps them.</summary>
+    public static void KeepJoints(StructuralModel m, string gone, string below)
+    {
+        var names = m.Stories.Select(st => st.Name).ToList();
+        var gi = names.IndexOf(gone);
+        if (gi < 0) return;
+        var kept = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var a in m.LineAssigns)
+            if (names.IndexOf(a.Story) is var si && si > gi && m.Lines.Find(l => l.Label == a.Label) is { } l && l.StoriesBelowI == si - gi) kept.Add(l.PointI);
+        foreach (var a in m.AreaAssigns)
+            if (names.IndexOf(a.Story) is var si && si > gi && m.Areas.Find(x => x.Label == a.Label) is { } ar)
+                for (var c = 0; c < ar.PointNames.Count && c < ar.StoriesBelow.Count; c++) if (ar.StoriesBelow[c] == si - gi) kept.Add(ar.PointNames[c]);
+        foreach (var p in m.PointAssigns.Where(x => x.Story == gone && kept.Contains(x.Point)).ToList())
+        {
+            if (m.PointAssigns.Exists(x => x.Point == p.Point && x.Story == below)) m.PointAssigns.Remove(p);
+            else p.Story = below;
+        }
+        foreach (var lines in m.Passthrough.Where(r => r.Heading == GroupDefs.Heading).Select(r => r.Lines))
+            for (var n = lines.Count - 1; n >= 0; n--)
+            {
+                var t = E2k.E2kText.Tokenize(lines[n].Trim());
+                if (t.Count != 5 || t[0] != "GROUP" || E2k.E2kText.Unquote(t[4]) != gone) continue;
+                var moved = t[2] == "POINT" && kept.Contains(E2k.E2kText.Unquote(t[3]))
+                    ? $"  GROUP {t[1]}  POINT {t[3]}  {E2k.E2kText.Quote(below)}  " : null;
+                if (moved is not null && !lines.Any(l => E2k.E2kText.Tokenize(l.Trim()).SequenceEqual(E2k.E2kText.Tokenize(moved.Trim())))) lines[n] = moved;
+                else if (moved is not null) lines.RemoveAt(n);
+            }
+    }
+
+    /// <summary>The plan points the objects on these stories stand on (its lines' ends, its areas' corners, its points).</summary>
+    public static HashSet<string> PointsOn(StructuralModel m, IReadOnlySet<string> stories)
+    {
+        var set = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var a in m.LineAssigns.Where(x => stories.Contains(x.Story)))
+            if (m.Lines.Find(l => l.Label == a.Label) is { } l) { set.Add(l.PointI); set.Add(l.PointJ); }
+        foreach (var a in m.AreaAssigns.Where(x => stories.Contains(x.Story)))
+            if (m.Areas.Find(x => x.Label == a.Label) is { } ar) set.UnionWith(ar.PointNames);
+        foreach (var p in m.PointAssigns.Where(x => stories.Contains(x.Story))) set.Add(p.Point);
+        foreach (var (label, points) in Openings(m))
+            if (m.AreaAssigns.Any(a => a.Label == label && stories.Contains(a.Story))) set.UnionWith(points);
+        return set;
+    }
+
+    // Openings stay the AREA lines they were read as (E2kReader keeps them under AREA CONNECTIVITIES): label and corners.
+    static IEnumerable<(string Label, List<string> Points)> Openings(StructuralModel m)
+    {
+        foreach (var line in m.UnparsedLines.GetValueOrDefault(E2k.E2kSections.Areas) ?? [])
+        {
+            var t = E2k.E2kText.Tokenize(line.Trim());
+            if (t.Count < 4 || t[0] != "AREA" || !int.TryParse(t[3], out var n) || t.Count < 4 + n) continue;
+            yield return (E2k.E2kText.Unquote(t[1]), t.Skip(4).Take(n).Select(E2k.E2kText.Unquote).ToList());
+        }
+    }
+
+    /// <summary>Takes away the openings no story holds any more (their AREA lines), as ETABS's Delete Existing Structure
+    /// at a story takes the story's openings (S05: A135 on LVL 02-TOC).</summary>
+    public static void DropOpenings(StructuralModel m)
+    {
+        if (m.UnparsedLines.GetValueOrDefault(E2k.E2kSections.Areas) is not { } lines) return;
+        lines.RemoveAll(line => E2k.E2kText.Tokenize(line.Trim()) is { Count: > 3 } t && t[0] == "AREA" && t[2] == "AREA"
+            && !m.AreaAssigns.Exists(a => a.Label == E2k.E2kText.Unquote(t[1])));
+    }
+
+    /// <summary>Takes away those of <paramref name="candidates"/> that nothing stands on any more, as ETABS's Delete
+    /// Existing Structure at a story does (S05 of the run copy, 2026-12-05: the plan points only LVL 02-TOC used went).</summary>
+    public static void DropPoints(StructuralModel m, IEnumerable<string> candidates)
+    {
+        var used = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var l in m.Lines) { used.Add(l.PointI); used.Add(l.PointJ); }
+        foreach (var a in m.Areas) used.UnionWith(a.PointNames);
+        foreach (var (_, points) in Openings(m)) used.UnionWith(points);
+        foreach (var p in m.PointAssigns) used.Add(p.Point);
+        foreach (var p in m.PointLoads) used.Add(p.Object);
+        foreach (var k in m.Links ?? []) { used.Add(k.PointI); used.Add(k.PointJ); }
+        var gone = candidates.Where(c => !used.Contains(c)).ToHashSet(StringComparer.Ordinal);
+        m.Points.RemoveAll(p => gone.Contains(p.Name));
+    }
+
     /// <param name="before">The story names before the change, bottom first (the base first).</param>
     /// <param name="after">The story names after it, bottom first.</param>
     /// <param name="rename">Old name to new name for the stories renamed.</param>

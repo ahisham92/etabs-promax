@@ -352,8 +352,8 @@ public sealed partial class EdbEdits
         if (!stories.All(s => Is(s, "Story", 3))) throw Refused("stories not of format 3, the one S04 had");
         var k = stories.FindIndex(s => s.Field("Name")?.Text == name);
         if (k < 0) throw new InvalidDataException($"The model has no story {name}.");
-        if (k != 0) throw Refused($"deleting story {name}, which is not the top one (ETABS's save of a lower story deleted is not captured yet)");
         if (stories.Count < 3) throw Refused("deleting the only story above the base");
+        if (k >= stories.Count - 2) throw Refused($"deleting story {name}, the lowest above the base (ETABS's save of that is not captured; S05 deleted one higher up)");
         var number = k + 1;
         var tower = Model.Section(1).All("Tower").Single();
         var t = tower.Items!;
@@ -368,8 +368,15 @@ public sealed partial class EdbEdits
         // The joints left on it once its objects are gone (a joint drawn on its own, as joint 4772 of the run copy) go
         // with it, as ETABS's Delete Existing Structure took them (S04: 4641 joints).
         var used = frames.SelectMany(f => f.Items![FJoints].Items ?? []).Concat(shells.SelectMany(a => a.Items![SJoints].Items ?? [])).Select(v => (int)v.Number).ToHashSet();
-        var lone = Enumerable.Range(1, joints.Count).Where(n => joints[n - 1].Items![JStory].Number == number).ToList();
+        var lone = Enumerable.Range(1, joints.Count).Where(n => joints[n - 1].Items![JStory].Number == number && (k == 0 || !used.Contains(n))).ToList();
         if (lone.FirstOrDefault(n => used.Contains(n)) is > 0 and var held) throw Refused($"deleting story {name} while joint {joints[held - 1].Items![JName].Text} is still used on it");
+        // A lower story (S05, LVL 02-TOC of the run copy, 2026-12-05): the stories above come down by its height. A joint
+        // of it that the story above still uses comes down to the story under it; where that story has a joint at the
+        // same plan point, the two are one: the upper joint stays, takes the lower one's objects, and the lower one goes
+        // (81 of 177 in S05). Field 12 (the joint's first Z) is kept, as ETABS kept it.
+        var height = k == 0 ? 0 : stories[k].Field("Elevation")!.Double - stories[k + 1].Field("Elevation")!.Double;
+        var kept = k == 0 ? [] : joints.Where(j => j.Items![JStory].Number == number && used.Contains(joints.IndexOf(j) + 1)).ToList();
+        if (kept.FirstOrDefault(j => j.Items![JRestraint].Class is not null) is { } supported) throw Refused($"deleting story {name}, whose joint {supported.Items![JName].Text} has a support; S05 had none");
         if (lone.FirstOrDefault(n => joints[n - 1].Items![JRestraint].Class is not null) is > 0 and var fixedJoint) throw Refused($"deleting story {name}, whose joint {joints[fixedJoint - 1].Items![JName].Text} has a support; ETABS's own delete of such a joint is not proven");
         foreach (var a in Model.Section(LoadsSection).All("AutoSeismicLoad")) if (a.Format != 10) throw Refused($"an auto seismic load of format {a.Format}");
         foreach (var a in Model.Section(LoadsSection).All("AutoWindLoad")) if (a.Format != 11) throw Refused($"an auto wind load of format {a.Format}");
@@ -381,6 +388,70 @@ public sealed partial class EdbEdits
             foreach (var n in lone.OrderByDescending(n => n)) RemoveJoint(n, joints, frames, shells, groups);
             DropOrphanPoints(joints);
         }
+        if (kept.Count > 0)
+        {
+            var groups = Model.Section(GroupsSection).All("Group").Where(g => g.Field("IsAll")?.Number == 0).ToList();
+            foreach (var g in groups) if (!Is(g, "Group", 7)) throw Refused($"group {g.Field("Name")?.Text} of format {g.Format}");
+            foreach (var j in kept)
+            {
+                var twin = joints.FirstOrDefault(x => x.Items![JStory].Number == number + 1 && x.Items[JNumber].Number == j.Items![JNumber].Number);
+                var z = twin is not null ? twin.Items![JZ].Double : j.Items![JZ].Double - height;
+                SetDouble(j.Items![JZ], z);
+                if (twin is null) continue;
+                var (from, to) = (joints.IndexOf(twin) + 1, joints.IndexOf(j) + 1);
+                var (types, numbers) = Connections(twin);
+                for (var c = 0; c < (types.Items?.Count ?? 0); c++) Connect(j, (int)types.Items![c].Number, (int)numbers.Items![c].Number);
+                foreach (var r in frames.SelectMany(o => o.Items![FJoints].Items ?? []).Concat(shells.SelectMany(a => a.Items![SJoints].Items ?? [])))
+                    if (r.Number == from) r.Number = to;
+                RemoveJoint(from, joints, frames, shells, groups);
+            }
+            DropOrphanPoints(joints);
+        }
+        if (height != 0)
+        {
+            foreach (var j in joints) if (j.Items![JStory].Number < number) SetDouble(j.Items[JZ], j.Items[JZ].Double - height);
+            foreach (var f in frames)
+                if (f.Items![FStory].Number < number && f.Field("Curve")?.Items?[6].Items is { } zs) foreach (var v in zs) SetDouble(v, v.Double - height);
+            foreach (var sh in shells)
+                if (sh.Items![SStory].Number < number && sh.Items[7].Items is { } curves)
+                    foreach (var c in curves) if (c.Items?[6].Items is { } zs) foreach (var v in zs) SetDouble(v, v.Double - height);
+            for (var i = 0; i < k; i++) SetDouble(stories[i].Field("Elevation")!, stories[i].Field("Elevation")!.Double - height);
+            var at = guides.IndexOf(guide);
+            foreach (var g in guides.Skip(at + 1).Where(g => g.Class == "Guide"))
+                BitConverter.GetBytes(BitConverter.ToDouble(g.Items![2].Bytes, GuideOrdinate) - height).CopyTo(g.Items[2].Bytes, GuideOrdinate);
+        }
+        if (kept.Count > 0)
+        {
+            var groups = Model.Section(GroupsSection).All("Group").Where(g => g.Field("IsAll")?.Number == 0).ToList();
+            foreach (var g in groups) if (!Is(g, "Group", 7)) throw Refused($"group {g.Field("Name")?.Text} of format {g.Format}");
+            foreach (var j in kept)
+            {
+                var twin = joints.FirstOrDefault(x => x.Items![JStory].Number == number + 1 && x.Items[JNumber].Number == j.Items![JNumber].Number);
+                var z = twin is not null ? twin.Items![JZ].Double : j.Items![JZ].Double - height;
+                SetDouble(j.Items![JZ], z);
+                if (twin is null) continue;
+                var (from, to) = (joints.IndexOf(twin) + 1, joints.IndexOf(j) + 1);
+                var (types, numbers) = Connections(twin);
+                for (var c = 0; c < (types.Items?.Count ?? 0); c++) Connect(j, (int)types.Items![c].Number, (int)numbers.Items![c].Number);
+                foreach (var r in frames.SelectMany(o => o.Items![FJoints].Items ?? []).Concat(shells.SelectMany(a => a.Items![SJoints].Items ?? [])))
+                    if (r.Number == from) r.Number = to;
+                RemoveJoint(from, joints, frames, shells, groups);
+            }
+            DropOrphanPoints(joints);
+        }
+        if (height != 0)
+        {
+            foreach (var j in joints) if (j.Items![JStory].Number < number) SetDouble(j.Items[JZ], j.Items[JZ].Double - height);
+            foreach (var f in frames)
+                if (f.Items![FStory].Number < number && f.Field("Curve")?.Items?[6].Items is { } zs) foreach (var v in zs) SetDouble(v, v.Double - height);
+            foreach (var sh in shells)
+                if (sh.Items![SStory].Number < number && sh.Items[7].Items is { } curves)
+                    foreach (var c in curves) if (c.Items?[6].Items is { } zs) foreach (var v in zs) SetDouble(v, v.Double - height);
+            for (var i = 0; i < k; i++) SetDouble(stories[i].Field("Elevation")!, stories[i].Field("Elevation")!.Double - height);
+            var at = guides.IndexOf(guide);
+            foreach (var g in guides.Skip(at + 1).Where(g => g.Class == "Guide"))
+                BitConverter.GetBytes(BitConverter.ToDouble(g.Items![2].Bytes, GuideOrdinate) - height).CopyTo(g.Items[2].Bytes, GuideOrdinate);
+        }
         var storyList = t[10].Items ?? throw NoTemplate("the tower's stories");
         storyList.Remove(stories[k]);
         foreach (var st in storyList) if (st.Items![2].Number == number) st.Items[2].Number = 0; else if (st.Items[2].Number > number) st.Items[2].Number--;
@@ -388,9 +459,9 @@ public sealed partial class EdbEdits
         t[6].Number--;
         t[7].Number = guides.Count;
         t[9].Number--;
-        foreach (var j in joints) { if (j.Items![JStory].Number > number) j.Items[JStory].Number--; if (j.Items[JStory].Number == 1 && j.Items[20].Items is { Count: > 0 } flags) flags[0].Number = 1; }
-        foreach (var f in frames) { if (f.Items![FStory].Number > number) f.Items[FStory].Number--; if (f.Items[FStory].Number == 1 && f.Items[8].Number != 3 && f.Items[127].Items is { Count: > 0 } flags) flags[0].Number = 1; }
-        foreach (var sh in shells) { if (sh.Items![SStory].Number > number) sh.Items[SStory].Number--; if (sh.Items[SStory].Number == 1 && sh.Items[64].Items is { Count: > 0 } flags) flags[0].Number = 1; }
+        foreach (var j in joints) { if (j.Items![JStory].Number > number) j.Items[JStory].Number--; if (k == 0 && j.Items[JStory].Number == 1 && j.Items[20].Items is { Count: > 0 } flags) flags[0].Number = 1; }
+        foreach (var f in frames) { if (f.Items![FStory].Number > number) f.Items[FStory].Number--; if (k == 0 && f.Items[FStory].Number == 1 && f.Items[8].Number != 3 && f.Items[127].Items is { Count: > 0 } flags) flags[0].Number = 1; }
+        foreach (var sh in shells) { if (sh.Items![SStory].Number > number) sh.Items[SStory].Number--; if (k == 0 && sh.Items[SStory].Number == 1 && sh.Items[64].Items is { Count: > 0 } flags) flags[0].Number = 1; }
         foreach (var w in Model.Section(DesignSection).All("WallOverwrite")) if (w.Field("StoryNumber") is { Number: > 0 } n && n.Number > number) n.Number--;
         foreach (var a in Model.Section(LoadsSection).All("AutoSeismicLoad")) foreach (var i in new[] { 20, 22 }) if (a.Items![i].Number > number) a.Items[i].Number--;
         foreach (var a in Model.Section(LoadsSection).All("AutoWindLoad")) foreach (var i in new[] { 11, 13 }) if (a.Items![i].Number > number) a.Items[i].Number--;

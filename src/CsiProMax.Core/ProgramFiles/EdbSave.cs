@@ -1346,6 +1346,16 @@ public static partial class EdbSave
                 var moved = "only in the Engine: " + Follow(d["only in the file: ".Length..]);
                 if (moved != "only in the Engine: " + d["only in the file: ".Length..] && diffs.Contains(moved)) { followed.Add(d); followed.Add(moved); }
             }
+            // A group's place on a deleted story: the story delete takes it with the object, or brings the joint (and its
+            // place) down to the story under it (S05); the read-back checks what it left.
+            foreach (var d in diffs.Where(d => d.StartsWith("only in the file: GROUP ", StringComparison.Ordinal)))
+            {
+                var t = E2kText.Tokenize(d["only in the file: ".Length..]);
+                if (t.Count != 5 || !storiesGone.Contains(E2kText.Unquote(t[4]))) continue;
+                followed.Add(d);
+                if (t[2] == "POINT" && Near(E2kText.Unquote(t[4]), -1) is { } under)
+                    followed.Add("only in the Engine: " + Normal($"GROUP {t[1]} POINT {t[3]} {E2kText.Quote(under)}"));
+            }
         }
         foreach (var d in diffs)
         {

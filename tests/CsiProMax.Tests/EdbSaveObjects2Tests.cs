@@ -214,6 +214,30 @@ static class EdbSaveObjects2Tests
             Check(left.Count == 0, "story deleted: " + string.Join(" | ", left.Take(8)));
         });
 
+        yield return ("edb save objects2: a middle story deleted with what stood on it, as ETABS saved it (S05)", () =>
+        {
+            // S05: Edit Stories > Delete Story > Delete Existing Structure at Story, LVL 02-TOC: the stories above come down.
+            var back = Written("story-delete-middle", m =>
+            {
+                const string gone = "LVL 02-TOC";
+                StorySpans.KeepJoints(m, gone, "LVL 01-TOC");
+                var standing = StorySpans.PointsOn(m, new HashSet<string> { gone });
+                m.LineAssigns.RemoveAll(x => x.Story == gone); m.AreaAssigns.RemoveAll(x => x.Story == gone); m.PointAssigns.RemoveAll(x => x.Story == gone);
+                m.LineLoads.RemoveAll(x => x.Story == gone); m.AreaLoads.RemoveAll(x => x.Story == gone); m.PointLoads.RemoveAll(x => x.Story == gone);
+                m.Lines.RemoveAll(l => !m.LineAssigns.Exists(x => x.Label == l.Label));
+                m.Areas.RemoveAll(l => !m.AreaAssigns.Exists(x => x.Label == l.Label));
+                StorySpans.DropOpenings(m);
+                StorySpans.DropPoints(m, standing);
+                StorySpans.Keep(m, m.Stories.Select(x => x.Name).ToList(), m.Stories.Select(x => x.Name).Where(x => x != gone).ToList(), new Dictionary<string, string>());
+                m.Stories.RemoveAll(x => x.Name == gone);
+            });
+            var etabs = EdbSave.Open(Path.Combine(saves, "S05-delete-middle-story.EDB"));
+            Check(back.Lines.Count == etabs.Lines.Count && back.Areas.Count == etabs.Areas.Count && back.LineAssigns.Count == etabs.LineAssigns.Count && back.AreaAssigns.Count == etabs.AreaAssigns.Count,
+                $"objects: {back.Lines.Count}/{etabs.Lines.Count} lines, {back.Areas.Count}/{etabs.Areas.Count} areas, {back.LineAssigns.Count}/{etabs.LineAssigns.Count}, {back.AreaAssigns.Count}/{etabs.AreaAssigns.Count}");
+            var left = EdbSave.Differences(back, etabs).Where(d => !d.Contains("File saved as")).ToList();
+            Check(left.Count == 0, "story deleted: " + string.Join(" | ", left.Take(8)));
+        });
+
         // The every-button run's definitions kept as lines of their own (2026-12-05 refusal list): each added to the run
         // copy's text, saved into the .EDB and read back as the Engine has it.
         foreach (var (what, heading, lines) in new (string, string, string[])[]
