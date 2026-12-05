@@ -24,7 +24,7 @@ SteelColors@1: i L(i) b b b b d d L(i) b i b b b
 PrinterInfo@1: s b i b b
 MiscOptions@6: b b b b b b i b b b b i i b i b b b i
 S_ADXF@2: s*34 L(M(s)) r
-LLRFPreferences@1: s:Guid i i d d d d L(d) b b b i i i L(o) i b b
+LLRFPreferences@1: s:Guid i i:Method d d d d L(d) b b b i i i L(o) i Z(L(d) b b b L(d)) Y(b)   # H16 of batch H (2026-12-05): OK on the RLLF form sets Method 3 and the Z block
 LLRFCurve@1: i L(d) L(d) d   # the two lists hold the curve of a model first made in ETABS 2016 (Example01 saved by 23.2)
 Diaphragm@1: s:Guid s:Name b:SemiRigid b
 Guide@2: s:Name s x72 i:Colour x20
@@ -199,6 +199,7 @@ Group@7: s:Name b:IsAll i:Color b b i:SteelDesign i:ConcreteDesign i i i i i b b
 Group@6: s:Name b:IsAll i:Color b b i:SteelDesign i:ConcreteDesign i i i i i b b i:NPoints L(i) i:NLines L(i) i:NAreas L(i) (i L(i))*9 s:Guid b*24
 Group@5: s:Name b:IsAll i:Color b b i:SteelDesign i:ConcreteDesign i i i i i b b i:NPoints L(i) i:NLines L(i) i:NAreas L(i) (i L(i))*9 s:Guid b*20
 Section@6: L(o) L(o) o L(o) o L(o) L(o) L(o) L(o) L(o) b L(o)
+WalkingVibration@3: b s:Name s:Guid b i:Color i i i:Story L(d):X L(d):Y d:Weight d:LoadFactor d:Frequency d:Speed d:Duration i d:UserThreshold b i i:ModalCase i d:Damping d i   # Define > Walking Vibrations, one sample (H17 of batch H 2026-12-05)
 LoadPattern@4: s:Name s:Guid b i:Type i i i i i:AutoSeismic i:AutoWind i i i d b d d:SelfWeight d:PDeltaFactor i:NUserLateral L(i) b b b b b i
 ShellUniformLoadSet@1: s:Guid b s:Name i:NLoads L(o)
 ShellUniformLoadSetLoad@1: i:LoadPattern d:Value
@@ -215,7 +216,7 @@ CrackSec@5: i i d d d d d b b d d d b b
 ProportionalDampingData@2: d d d d d d b i
 AdditionalFrequency@1: d i b
 HystereticDamping@1: i d d:DampingRatio i i b b b b:CaseKind i b b b L(b)
-AutoConstructionCaseFlags@2: i b b b i b i i b b b b b b
+AutoConstructionCaseFlags@2: b s:Name i i:Stories b:Active i i b i L(i):LoadPatterns L(d):ScaleFactors   # Auto Construction Sequence (H19 of batch H 2026-12-05: AutoSeq, 1 story, Dead x1)
 LinStaticFromRespSpec@1: i i b b b b
 StoryStiffness@1: i i
 Combo@10: s:Name s:Guid s:Notes s i:Type i:NLoads L(o) b*9 i*9 d d d i b b b b i b b b i b b b b b b i i b b b b i i i i i i b b
@@ -320,7 +321,7 @@ S_DXSettings@1: b b b b d*4 d d b b b
 DevelopedLine@1: d d d i i b*22 i b*10
 DevelopedElevation@2: s:Guid b s:Name b i b L(d) L(d) i i i i d L(d) L(b)
 Section@10: b L(o):TableSets o:AutoDB T(b b)   # T: S_AutoDB's last two bytes, which AutoDeskModel@13's r already keeps
-S_DBTableNamedSet@2: b s:Name L(s):Tables L(i) L(i) L(i) L(i) L(d) L(i) L(i) i*5 b b s:Guid   # a named set of tables to show (Example01, first made in ETABS 2016, saved by 23.2)
+S_DBTableNamedSet@2: b s:Name L(s):Tables L(i) L(i) L(i):LoadPatterns b:BaseReactionUser L(d):BaseReaction b:AllModes i:StartMode i:EndMode b:AllBucklingModes i:StartBucklingMode i:EndBucklingMode i*5 b:Unformatted b:ExposeAll s:Guid   # a named set of tables to show (Example01, first made in ETABS 2016, saved by 23.2)
 S_AutoDB@2: i L(o):Items o:Model
 S_AutoDBItem@1: s:File i i   # a database file the model was made from (Example01, first made in ETABS 2016, saved by 23.2)
 AutoDeskModel@13: b*52 s:Program s:ProgramVersion b*350 L(o:Layer) L(o:Point) L(o:Line) L(o:Area) L(o:Text) L(o:Display) L(o:Snap) L(o:Snap) b*4 i s s s s:SteelCode s:DepthOption d d i i &ConnShearMajor &ConnShearMinor &ConnMomentMajor &ConnMomentMinor &ConnFooting &ConnBeamBeam &ConnPlate &ConnPlate &ConnPlate &ConnPlateLast &Components r   # r: one (b b s) per story (9 in 2222 and P0155, 3 in the 23.2 edit series, 5 in Default), with no count of its own, then s:ColumnDesignerJson s:WallDesignerJson s:SteelColumnDesignerJson b*18 and S_AutoDB's last two bytes (read back by T in Section@10 for older formats)
@@ -357,12 +358,13 @@ AreaBay@1: s:Guid s:Name b b:Selected i:NumPoints L(i) L(i) i:PanelPointI i:Pane
 VectorSpecification@1: d d d d d d
 JointRestraint@1: i b L(b) i
 JointForceLoad@1: b i i i L(d) b d d d s:Guid
+JointGroundDisplacementLoad@2: b i i i L(d) b x7 s:Guid   # field 1 the joint's place, 2 the pattern's, 4 UX UY UZ RX RY RZ (L09)
 PunchPerimeter@1: i:NumPoints L(d) L(d) L(d) L(d) L(b) L(d) L(d) d d i b*14
 PunchOpenings@1: b*19 d d
 PunchResult@3: o b*275 L(i) L(i) o o
 PunchResult@1: o b*202 L(i) L(i) o o
 PunchResults@2: b*4 i b*4 i:Index b*12 i d d d:Z d d d b*4 d o o b*6 d i o
-Joint@8: s:Name i:Number i:Story i i i:Flags i d:X d:Y d:Z d d d d i:NumConnected b b b b L(b) L(b) d d d d o o M(d) d d d b i s:Guid b o L(o) b*10 i b b b o b b
+Joint@8: s:Name i:Number i:Story i i i:Flags i d:X d:Y d:Z d d d d i:NumConnected b b b b L(b) L(b) d d d d o o M(d) d d d b i s:Guid b o L(o) L(o) b*9 i b b b o b b   # the second list holds the joint's ground displacements (L09, run copy saved by 23.2, 2026-12-05)
 Section@4: L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o)
 FrameHingeAssign@2: s:Guid i i b o:Overwrite o:Property
 FrameHingeAssign.23.05@2: s:Guid i i L(o):Hinges o:Overwrite o:Property d d b i i d i b   # the hinges assigned to the frame: 410 of edits4 (an auto M3 hinge on beam 31), 410b; the last eight fields were read as the property's until then

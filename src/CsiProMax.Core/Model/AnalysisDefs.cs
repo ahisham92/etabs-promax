@@ -247,9 +247,12 @@ public static class AnalysisDefs
     {
         var lines = (m.Passthrough.Find(x => x.Heading == Options)?.Lines ?? []).Select(Tokenize).Where(t => t.Count > 0 && t[0] == "PDELTA").ToList();
         var method = lines.Select(t => Value(t, "METHOD")).FirstOrDefault(v => v is not null) ?? "NONE";
-        var loads = lines.Where(t => Value(t, "LOADPAT") is not null).Select(t => (Value(t, "LOADPAT")!, TryNumber(Value(t, "SF"), out var f) ? f : 1)).ToList();
+        // ETABS 23.2's own words are TOL, LOAD and FACTOR (edits3 109: PDELTA METHOD "ITERATIVE" TOL 0.001, PDELTA LOAD "Dead"
+        // FACTOR 1); the Engine wrote TOLERANCE, LOADPAT and SF before, so those are still read.
+        var loads = lines.Where(t => (Value(t, "LOAD") ?? Value(t, "LOADPAT")) is not null)
+            .Select(t => (Unquote(Value(t, "LOAD") ?? Value(t, "LOADPAT")!), TryNumber(Value(t, "FACTOR") ?? Value(t, "SF"), out var f) ? f : 1)).ToList();
         var it = lines.Select(t => Value(t, "MAXITER")).FirstOrDefault(v => v is not null);
-        var tol = lines.Select(t => Value(t, "TOLERANCE")).FirstOrDefault(v => v is not null);
+        var tol = lines.Select(t => Value(t, "TOL") ?? Value(t, "TOLERANCE")).FirstOrDefault(v => v is not null);
         return (method switch { "NONITERATIVE" => "non-iterative", "ITERATIVE" => "iterative", _ => "none" }, loads,
             TryNumber(it, out var i) ? (int)i : 1, TryNumber(tol, out var tl) ? tl : 0.001);
     }
@@ -270,8 +273,9 @@ public static class AnalysisDefs
         var add = new List<string>();
         if (method == "iterative")
         {
-            add.Add(Line(["PDELTA", "METHOD", Quote("ITERATIVE"), "MAXITER", iterations.ToString(), "TOLERANCE", Number(tolerance)]));
-            add.AddRange(loads.Select(l => Line(["PDELTA", "LOADPAT", Quote(l.Pattern), "SF", Number(l.Factor)])));
+            // As ETABS 23.2 writes it (edits3 109): the tolerance, then each pattern's factor. ETABS keeps no iteration count.
+            add.Add(Line(["PDELTA", "METHOD", Quote("ITERATIVE"), "TOL", Number(tolerance)]));
+            add.AddRange(loads.Select(l => Line(["PDELTA", "LOAD", Quote(l.Pattern), "FACTOR", Number(l.Factor)])));
         }
         else add.Add(Line(["PDELTA", "METHOD", Quote(method == "none" ? "NONE" : "NONITERATIVE")]));
         s.Lines.InsertRange(at < 0 ? s.Lines.Count : Math.Min(at, s.Lines.Count), add);
@@ -297,8 +301,10 @@ public static class AnalysisDefs
         {
             "joint_force" => [.. new[] { "TYPE", Quote("FORCE") }, .. lc, .. Pick("fx", "fy", "fz", "mx", "my", "mz")],
             "joint_displacement" => [.. new[] { "TYPE", Quote("GROUNDDISP") }, .. lc, .. Pick("ux", "uy", "uz", "rx", "ry", "rz")],
+            // A frame's or shell's temperature is "T" in ETABS 23.2's own .e2k (edits3 129: AREALOAD ... TYPE "TEMP" LC "Dead"
+            // T 25; series 2, 37: LINELOAD ... T 20), the word its .EDB reads back as (EdbObjects); a joint's stays "TEMP".
             "joint_temperature" or "frame_temperature" or "shell_temperature" =>
-                [.. new[] { "TYPE", Quote("TEMP") }, .. lc, "TEMP", Number(G("temperature")), .. v.ContainsKey("gradient") ? new[] { "TEMPGRAD", Number(G("gradient")) } : []],
+                [.. new[] { "TYPE", Quote("TEMP") }, .. lc, kind == "joint_temperature" ? "TEMP" : "T", Number(G("temperature")), .. v.ContainsKey("gradient") ? new[] { "TEMPGRAD", Number(G("gradient")) } : []],
             "frame_strain" or "shell_strain" => [.. new[] { "TYPE", Quote("STRAIN") }, .. lc, "STRAIN", Number(G("strain")), "COMPONENT", Quote(dir.Length > 0 ? dir : "11")],
             "frame_point" => [.. new[] { "TYPE", Quote(v.ContainsKey("moment") ? "POINTM" : "POINTF"), "DIR", Quote(dir) }, .. lc, "FVAL", Number(v.ContainsKey("moment") ? G("moment") : G("value")), "RDIST", Number(G("distance", 0.5))],
             // moments (any value): ETABS's Load Type "Moments" of Frame Load Assignment - Distributed (TRAPM, UNIFM).

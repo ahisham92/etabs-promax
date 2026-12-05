@@ -398,9 +398,9 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
                 ? Row(l, "Force", Dir(l), "RelDist", "0", "1", V(l, "FVAL"), V(l, "FVAL"))
                 : Row(l, "Force", Dir(l), "RelDist", V(l, "RDSTART"), V(l, "RDEND", "1"), V(l, "FSTART"), V(l, "FEND"))).ToList(),
             "Frame Loads - Point" => Model.LineLoads.Where(l => Is(l, "POINTF", "POINTM")).Select(l => Row(l, Is(l, "POINTM") ? "Moment" : "Force", Dir(l), V(l, "RDIST", "0.5"), V(l, "FVAL"))).ToList(),
-            "Frame Loads - Temperature" => Model.LineLoads.Where(l => Is(l, "TEMP")).Select(l => Row(l, "Temperature", V(l, "TEMP"), V(l, "TEMPGRAD", ""))).ToList(),
+            "Frame Loads - Temperature" => Model.LineLoads.Where(l => Is(l, "TEMP")).Select(l => Row(l, "Temperature", V(l, "T", V(l, "TEMP")), V(l, "TEMPGRAD", ""))).ToList(),
             "Shell Loads - Uniform" => LoadSets.Expanded(Model).Where(l => Is(l, "UNIFF")).Select(l => Row(l, Dir(l), V(l, "FVAL"))).ToList(),
-            "Shell Loads - Temperature" => Model.AreaLoads.Where(l => Is(l, "TEMP")).Select(l => Row(l, "Temperature", V(l, "TEMP"), V(l, "TEMPGRAD", ""))).ToList(),
+            "Shell Loads - Temperature" => Model.AreaLoads.Where(l => Is(l, "TEMP")).Select(l => Row(l, "Temperature", V(l, "T", V(l, "TEMP")), V(l, "TEMPGRAD", ""))).ToList(),
             "Joint Loads - Force" => Model.PointLoads.Where(l => T(l, "TYPE") is "" || Is(l, "FORCE")).Select(l => Row(l, V(l, "FX"), V(l, "FY"), V(l, "FZ"), V(l, "MX"), V(l, "MY"), V(l, "MZ"))).ToList(),
             "Joint Loads - Temperature" => Model.PointLoads.Where(l => Is(l, "TEMP")).Select(l => Row(l, V(l, "TEMP"))).ToList(),
             _ => [],

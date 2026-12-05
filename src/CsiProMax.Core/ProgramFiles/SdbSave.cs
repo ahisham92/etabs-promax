@@ -429,7 +429,19 @@ public static class SdbSave
                 continue;
             }
             Handled("CONNECTIVITY - AREA", old);
-            if (Row(old) != Row(r)) { No($"a change to area {name}'s joints"); continue; }
+            if (Row(old) != Row(r))
+            {
+                // Reverse (Edit > Reverse Area Local 3 Axes): the same corners in the other order, as SAP2000 does it with a
+                // delete and an add of the same name (SdbEdits.ReverseArea, D19011 N09).
+                List<string> Corners(Dictionary<string, string> x) => x.Where(kv => kv.Key.StartsWith("Joint", StringComparison.OrdinalIgnoreCase)).OrderBy(kv => int.TryParse(kv.Key[5..], out var k) ? k : 0).Select(kv => kv.Value).ToList();
+                var (co, cn) = (Corners(old), Corners(r));
+                var rest = Row(old.Where(kv => !kv.Key.StartsWith("Joint", StringComparison.OrdinalIgnoreCase)).ToDictionary()) == Row(r.Where(kv => !kv.Key.StartsWith("Joint", StringComparison.OrdinalIgnoreCase)).ToDictionary());
+                var reversed = rest && co.Count == cn.Count && co.Count >= 3 && Enumerable.Range(0, co.Count).Any(shift => Enumerable.Range(0, co.Count).All(i => cn[i] == co[(shift - i + co.Count) % co.Count]));
+                if (!reversed) { No($"a change to area {name}'s joints"); continue; }
+                if (wasAreaSections.TryGetValue(name, out var oldsr)) Handled("AREA SECTION ASSIGNMENTS", oldsr);
+                Do($"reverse area {name}", e => e.ReverseArea(name));
+                continue;
+            }
             if (wasAreaSections.TryGetValue(name, out var olds)) Handled("AREA SECTION ASSIGNMENTS", olds);
             if (olds is not null && s is not null && Row(olds) != Row(s))
             {

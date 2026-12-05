@@ -1040,6 +1040,12 @@ static class SdbEditsTests
                         {
                         var pile = ProgramModel.Open(Path.Combine(big, "P01.sdb"));
                         new SdbEdits(pile).AddUserMaterial("BT-C", 2, 255);
+                        var rev = ProgramModel.Open(Path.Combine(big, "P01.sdb"));
+                        var areaLoads = rev.Section(1).Field("AreaUniformLoads")?.Items?.Count ?? 0;
+                        new SdbEdits(rev).ReverseArea("62", ["138", "156", "155", "154"]);
+                        var revBack = ProgramModel.Open(ProgramFile.Read(rev.Write())).Section(1);
+                        Check(revBack.Field("Areas")!.Items![^1].Items![0].Text == "62" && (revBack.Field("AreaUniformLoads")?.Items?.Count ?? 0) == areaLoads
+                            && revBack.Field("AreaUniformLoads")!.Items!.Any(l => l.Field("Area")!.Number == revBack.Field("Areas")!.Items!.Count), "a reversed area keeps its uniform load");
                         Check(ProgramModel.Open(ProgramFile.Read(pile.Write())).Section(1).Field("Materials")!.Items!.Any(x => x.Field("Name")?.Text == "BT-C"), "a concrete in Tonf, m");
                         }
                     }

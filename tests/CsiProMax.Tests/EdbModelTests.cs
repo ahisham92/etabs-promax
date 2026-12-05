@@ -155,8 +155,9 @@ static class EdbModelTests
             (1, List(Rec("ShellUniformLoadSet", 1, 5, (2, Txt("Offices", "Name")), (4, List())))));
         if (seismic is not null || wind is not null)
         {
-            s6.Items![0].Items!.Add(Rec("LoadPattern", 4, 26, (0, Txt("EQ", "Name")), (3, Int(5, "Type")), (16, Dbl(0, "SelfWeight")), (19, List())));
-            s6.Items[0].Items!.Add(Rec("LoadPattern", 4, 26, (0, Txt("W", "Name")), (3, Int(6, "Type")), (16, Dbl(0, "SelfWeight")), (19, List())));
+            // Each pattern names its record (AutoSeismic, AutoWind), as ETABS's own files do.
+            s6.Items![0].Items!.Add(Rec("LoadPattern", 4, 26, (0, Txt("EQ", "Name")), (3, Int(5, "Type")), (8, Int(seismic is null ? 0 : 1, "AutoSeismic")), (16, Dbl(0, "SelfWeight")), (19, List())));
+            s6.Items[0].Items!.Add(Rec("LoadPattern", 4, 26, (0, Txt("W", "Name")), (3, Int(6, "Type")), (9, Int(wind is null ? 0 : 1, "AutoWind")), (16, Dbl(0, "SelfWeight")), (19, List())));
             s6.Items[6] = seismic is null ? List() : List(seismic);
             s6.Items[7] = wind is null ? List() : List(wind);
         }
