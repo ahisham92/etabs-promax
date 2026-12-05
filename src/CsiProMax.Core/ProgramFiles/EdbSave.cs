@@ -201,6 +201,7 @@ public static partial class EdbSave
         differ.AddRange(ForceControlledRowDifferences(target, RowForceControlled(before, target), bytes));
         differ.AddRange(InteractingRowDifferences(target, RowInteractingHinges(before, target), bytes));
         differ.AddRange(FiberHingeRowDifferences(target, RowFiberHinges(before, target), bytes));
+        differ.AddRange(TargetRowDifferences(before, target, bytes));
         if (Releases(back) != Releases(target)) differ.Add("slab line releases: the file reads back " + Releases(back).Replace("\n", "; ") + ", the Engine has " + Releases(target).Replace("\n", "; "));
         // A joint with nothing but USERJOINT "Yes" (add_joints) has no line in the program's own text: ETABS 23.2 writes
         // none for the 16 lone user joints of its G01-L04 saves of Ahmed's run copy. Such a line is the Engine's only,
@@ -1375,6 +1376,7 @@ public static partial class EdbSave
         ForceControlledPlan(was, now, Do);
         InteractingHingePlan(was, now, Do);
         FiberHingePlan(was, now, Do);
+        TargetPlan(was, now, Do);
 
         // Everything else the two models hold, compared as text: any other difference is named.
         var covered = new HashSet<string>(StringComparer.Ordinal) { "FUNCTION", "SECTIONCUT", "STEELPREFERENCE", "WALKINGVIBRATION", "WALKINGVIBRATIONPOINT", "DBTABLESET", "DBTABLESETTABLEKEY", "DBTABLESETLOADPATTERN", "DBTABLESETLOADCASE", "DBTABLESETCOMBO", "AUTOCONSTRUCTIONCASE", "REBARDEFINITION", "TENDONSECTION", "LINKPROP", "LOADPATTERN", "COMBO", "LINEASSIGN", "AREAASSIGN", "POINTASSIGN", "LINELOAD", "SHELLUNIFORMLOAD", "AREALOAD", "POINTLOAD",
@@ -1722,6 +1724,8 @@ public static partial class EdbSave
                 rowLinks ??= RowLinks(before, target);
                 shown = shown.Where(r => !rowLinks.Contains(r.GetValueOrDefault("Name") ?? "")).ToList();
             }
+            // Design optimization targets written from their rows (EdbSave.Targets.cs, J03 and J04) or named with why.
+            if (TargetRefusal(table, before, target) is { } targetWhy) { if (targetWhy.Length > 0) said.Add(targetWhy); continue; }
             if (shown.Count == 0) continue;
             var names = shown.Select(r => r.GetValueOrDefault("Name") ?? r.Values.FirstOrDefault() ?? "").Where(n => n.Length > 0).Distinct().Take(4).ToList();
             var whose = names.Count > 0 ? " (" + string.Join(", ", names) + ")" : "";
