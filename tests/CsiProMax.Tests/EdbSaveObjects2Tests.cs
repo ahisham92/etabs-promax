@@ -289,6 +289,57 @@ static class EdbSaveObjects2Tests
                 Check(diffs.Count == 0, string.Join(" | ", diffs.Take(6).Select(d => $"{d.Section} {d.Path}: {d.Ours} / {d.Theirs}")));
             });
 
+        // Strips on the run copy with wall and opening corners along them (N07-N11, 2026-12-05, through the strip table):
+        // stations every FLOORMESHMAXSIZE (1 m), cuts 2 x MERGETOL (0.002 m) either side, a break (mark 1) at each area
+        // corner of the level within the strip's width, even one 0.0038 m before its start (N10). The strip record as
+        // ETABS saved it, GUIDs and the last digit of a double aside.
+        foreach (var (file, name, a, b, w) in new[]
+        {
+            ("N07-strip-760-762", "CPM-STRIP2", "717", "722", 1.0), ("N08-strip-760-850", "CPM-N08", "717", "888", 1.0),
+            ("N09-strip-756-758", "CPM-N09", "878", "876", 1.0), ("N10-strip-572-600", "CPM-N10", "879", "880", 1.0),
+            ("N11-strip-760-762-w05", "CPM-N11", "717", "722", 0.5),
+        })
+            yield return ($"edb edits: {file} strip written as ETABS saved it", () =>
+            {
+                var etabsFile = Path.Combine(named, file + ".EDB");
+                if (!File.Exists(etabsFile)) return;
+                var model = ProgramModel.Open(copy);
+                new EdbEdits(model).AddStrip(name, a, b, w, w);
+                var output = Path.Combine(Path.GetTempPath(), "cpm-" + file + ".EDB");
+                model.Write(output);
+                static bool Same(string x, string y) => double.TryParse(x, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var p)
+                    && double.TryParse(y, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var q) && Math.Abs(p - q) <= 1e-14 * Math.Max(1, Math.Abs(p));
+                var diffs = ProgramFileDiff.Of(ProgramModel.Open(output), ProgramModel.Open(etabsFile), new HashSet<int> { 1, 2, 3, 5, 6, 7, 8, 9, 10, 11 })
+                    .Where(d => d.Path.StartsWith("/5/", StringComparison.Ordinal) && !d.Path.Contains("Guid", StringComparison.OrdinalIgnoreCase) && !Same(d.Ours, d.Theirs)).ToList();
+                File.Delete(output);
+                Check(diffs.Count == 0, diffs.Count + ": " + string.Join(" | ", diffs.Take(6).Select(d => $"{d.Path}: {d.Ours} / {d.Theirs}")));
+            });
+
+        // The strip series (samples/strips 501-507 on edits3/120, mm, general mesh 750, merge 2): every record of each
+        // strip as ETABS saved it, the slab corners projected along it (mark 2) and the covers from the preferences.
+        var samples = Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(folder)!)!, "edb-older-versions", "samples");
+        foreach (var (file, strips) in new (string, (string, string, string, double, double)[])[]
+        {
+            ("501-strip-w05", [("CSA1", "19", "22", 500, 500)]), ("502-strip-half", [("CSA1", "19", "20", 1000, 1000)]),
+            ("503-strip-w3", [("CSA1", "19", "22", 3000, 3000)]), ("504-strip-otherdir", [("CSA1", "19", "21", 1000, 1000)]),
+            ("505-strip-reversed", [("CSA1", "22", "19", 1000, 1000)]), ("506-strip-taper", [("CSA1", "19", "22", 1000, 2000)]),
+            ("507-two-strips", [("CSA1", "19", "22", 1000, 1000), ("CSA2", "20", "23", 1000, 1000)]),
+        })
+            yield return ($"edb edits: strip {file} written as ETABS saved it", () =>
+            {
+                var etabsFile = Path.Combine(samples, "strips", file + ".EDB");
+                var start = Path.Combine(samples, "edits3", "120-null-area-opening-slab1.EDB");
+                if (!File.Exists(etabsFile) || !File.Exists(start)) return;
+                var model = ProgramModel.Open(start);
+                foreach (var (name, a, b, w1, w2) in strips) new EdbEdits(model).AddStrip(name, a, b, w1, w2);
+                var output = Path.Combine(Path.GetTempPath(), "cpm-" + file + ".EDB");
+                model.Write(output);
+                var diffs = ProgramFileDiff.Of(ProgramModel.Open(output), ProgramModel.Open(etabsFile), new HashSet<int> { 1, 2, 3, 5, 6, 7, 8, 9, 10, 11 })
+                    .Where(d => d.Path.StartsWith("/5/", StringComparison.Ordinal) && !d.Path.Contains("Guid", StringComparison.OrdinalIgnoreCase)).ToList();
+                File.Delete(output);
+                Check(diffs.Count == 0, diffs.Count + ": " + string.Join(" | ", diffs.Take(6).Select(d => $"{d.Path}: {d.Ours} / {d.Theirs}")));
+            });
+
         // Two auto hinges on one beam (N04 on the run copy, 2026-12-05): B608 at LVL 03-TOC, M3 at 0.05 and 0.95.
         yield return ("edb save objects2: two hinges on one beam, as ETABS saved it (N04)", () =>
         {
