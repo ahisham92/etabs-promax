@@ -9,7 +9,7 @@ namespace CsiProMax.ProgramFiles;
 /// </summary>
 public sealed partial class EdbEdits
 {
-    const int FrameSectionMaterial = 6, ShellPropertyMaterial = 3, ConcreteType = 2;
+    const int FrameSectionMaterial = 6, ShellPropertyMaterial = 3, ConcreteType = 2, RebarType = 6, TendonType = 7;
 
     /// <summary>The material's place in the list from 1, and its type (2 concrete).</summary>
     (int Number, long Type) MaterialOf(string material)

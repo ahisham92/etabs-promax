@@ -1542,12 +1542,19 @@ public sealed partial class EdbEdits
 
     /// <summary>Adds a tendon section as a copy of another with its own area (156 of series 3: TEN1, 100 mm2). The program
     /// gives it a colour of its own; the writer gives grey.</summary>
-    public void AddTendonProperty(string name, string like, double area)
+    public void AddTendonProperty(string name, string like, double area, string? material = null)
     {
         if (area <= 0) throw Refused($"a tendon area of {N(area)}");
         var list = PropertyList("Tendons", "the tendon section list");
         var copy = CopyNamed(list, name, like, "tendon section", "TendonProp", 1);
         SetDouble(copy.Field("Area")!, area);
+        // Another tendon material: the section's material is the material's place in the list (156: 4 = A416Gr270).
+        if (material is not null)
+        {
+            var (number, type) = MaterialOf(material);
+            if (type != TendonType) throw Refused($"tendon section {name} in {material}, which is not a tendon material");
+            copy.Field("Material")!.Number = number;
+        }
         copy.Field("Color")!.Number = NewColour;
         list.Add(copy);
         Changed();
@@ -2460,12 +2467,8 @@ public sealed partial class EdbEdits
                 At(1, "/11/ContourColors@3/4/0").Number = int.TryParse(value, out var c) && c is >= 0 and <= 0xFFFFFF ? c : throw Refused($"a colour {value}; give the program's number for it (16711935 is magenta)");
                 break;
             case "steel-code":
-                // Only the codes a save showed; another code may bring preferences of its own.
-                if (value is not ("AISC 360-16" or "AISC 360-10")) throw Refused($"steel code {value}; the series changed AISC 360-16 to AISC 360-10 only");
-                var preferences = Model.Section(DesignSection).All("SteelPreferences").ToList();
-                if (preferences.Count != 1 || preferences[0].Format != 15) throw NoTemplate("one steel design preference of format 15");
-                SetText(preferences[0].Field("Code")!, value);
-                break;
+                SetSteelCode(value);
+                return;
             case "background-colour":
                 // The screen colours are one block of bytes; the background is its first four (113 of series 3:
                 // White FFFFFF to Gray1Light F0F0F0).
