@@ -1179,6 +1179,7 @@ foreach (var (name, body) in FuzzTests.All()) Test(name, body);
 foreach (var (name, body) in KeptPlugInsTests.All()) Test(name, body);
 foreach (var (name, body) in StabilityTests.All()) Test(name, body);
 foreach (var (name, body) in FieldRun048Tests.All()) Test(name, body);
+foreach (var (name, body) in OlderVersionFieldTests.All()) Test(name, body);
 foreach (var (name, body) in FieldQuietTests.All()) Test(name, body);
 foreach (var (name, body) in TeamLibraryTests.All()) Test(name, body);
 foreach (var (name, body) in ChatDefaultsTests.All()) Test(name, body);

@@ -59,7 +59,7 @@ public static class TableCarry
         // "lost" row that went in beside the program's own (0.4.73 Ex002: Bounding Plane Yes came back No).
         if (identity is null && t.Rows.Count <= 1) return [];
         if (identity is null)
-            return t.Fields.Select((f, i) => (f, i)).Where(x => !Bookkeeping.Contains(x.f) && TextEverywhere(x.i)).Select(x => x.f).ToList();
+            return t.Fields.Select((f, i) => (f, i)).Where(x => x.f.Trim().Length > 0 && !Bookkeeping.Contains(x.f) && TextEverywhere(x.i)).Select(x => x.f).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         foreach (var w in Within)
         {
             if (Unique(t, identity)) break;
@@ -86,7 +86,10 @@ public static class TableCarry
             if (a.Rows.Count == 0) continue;
             if (after.TryGetValue(key, out var listed) && SameLists(key, a, WithoutInternal(listed))) continue;
             var keys = KeyFields(a);
-            var fields = a.Fields.Where(f => !Bookkeeping.Contains(f)).ToList();
+            // A field with no name (SAP2000 24 and ETABS 23 give some tables' field lists with empty entries) holds nothing
+            // that can be put back by name, and two of them made the rows' dictionaries throw "An item with the same key
+            // has already been added. Key: " (the colleague's 2026-12-05 run, four SAP2000 24 Verification models).
+            var fields = a.Fields.Where(f => f.Trim().Length > 0 && !Bookkeeping.Contains(f)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             var rows = new List<Dictionary<string, string>>();
             Dictionary<string, string> Whole(string[] r) => fields.ToDictionary(f => f, f => Value(a, r, f), StringComparer.OrdinalIgnoreCase);
             if (!after.TryGetValue(key, out var b0) || WithoutInternal(WithoutAutoPoints(b0, autoAfter)) is not { Rows.Count: > 0 } b)
