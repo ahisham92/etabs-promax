@@ -600,9 +600,9 @@ public static class ModelerFieldSteps
     /// come out and add up. Ahmed: wind and seismic "should cover all options as csi programs gives them".</summary>
     private static void Lateral(FieldContext ctx, OfflineEtabs modeler)
     {
-        ctx.Tool("lateral_codes", """{"kind":"seismic"}""", a => FieldContext.Expect(a["codes"]!.AsArray().Count >= 25, "the seismic codes are missing: " + a["codes"]!.AsArray().Count));
+        ctx.Tool("lateral_codes", """{"kind":"seismic"}""", a => FieldContext.Expect(a["codes"]!.AsArray().Count >= (modeler.Model.Target == "etabs" ? 17 : 25), "the seismic codes are missing: " + a["codes"]!.AsArray().Count));
         ctx.Tool("lateral_codes", """{"kind":"wind","code":"ASCE 7-16"}""", a => FieldContext.Expect(a["inputs"]!.AsArray().Count > 5, "ASCE 7-16 wind has no inputs: " + a.ToJsonString()), "tool lateral_codes gives one code's inputs");
-        foreach (var code in CsiProMax.Lateral.LateralCodes.All)
+        foreach (var code in CsiProMax.Lateral.LateralCodes.All.Where(c => CsiProMax.Lateral.LateralCodes.Of(c.Kind, modeler.Model.Target).Contains(c)))
         {
             var name = code.Kind == CsiProMax.Lateral.LateralCodes.Wind ? "CPM-WIND" : "CPM-EQ";
             // ASCE 7-22 has no Fa and Fv tables: its SDS and SD1 are given (the USGS geodatabase's in a real model).

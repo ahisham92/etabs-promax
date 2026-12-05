@@ -121,6 +121,20 @@ static class EdbSaveLateralTests
             Check(ours.SequenceEqual(etabs), string.Join(" | ", ours));
         });
 
+        yield return ("edb save lateral: the Engine's user loads on a story of two diaphragms, one row each", () =>
+        {
+            var (back, r, _) = Written("user-loads-diaphragms", m =>
+            {
+                m.AddLoadPattern("CPM-UL", "Seismic", 0).Auto = new LateralDef { Kind = LateralCodes.Seismic, Code = "User Loads", Values = new() { ["Loads"] = "ROOF-TOC 100 0 0" } };
+                LateralLoads.Refresh(m);
+            });
+            var rows = back.UnparsedLines.Values.SelectMany(l => l).Select(l => System.Text.RegularExpressions.Regex.Replace(l.Trim(), @"\s+", " "))
+                .Where(l => l.StartsWith("SEISMIC \"CPM-UL\" USERLOAD")).ToList();
+            Check(rows.Count == 2 && rows.All(x => x.Contains("\"ROOF-TOC\"")) && rows.Any(x => x.Contains("\"D-RF-01\"")) && rows.Any(x => x.Contains("\"D-RF-02\"")), string.Join(" | ", rows) + string.Join(" | ", r.Edits.Where(e => e.Contains("CPM-UL"))));
+            var fx = rows.Sum(x => double.Parse(System.Text.RegularExpressions.Regex.Match(x, @"FX (\S+)").Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture));
+            Check(Math.Abs(fx - 100) < 1e-6, "the rows add up to " + fx);
+        });
+
         yield return ("edb save lateral: wind codes ETABS has, as its own automatic wind loads at the Engine's angle", () =>
         {
             var codes = new[] { "ASCE 7-22", "ASCE 7-16", "ASCE 7-10", "ASCE 7-05", "Eurocode 1 2005", "IS 875:2015", "IS 875:1987" };
