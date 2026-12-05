@@ -236,8 +236,34 @@ public static class SdbSave
         return false;
     }
 
+    /// <summary>A combination's options (type, design use) as on every one of its rows: SAP2000's export gives them on
+    /// some rows only, and a combination the Engine rewrites (one naming a deleted combination) gives them on its first
+    /// (button test, D19011 delete_definition, 2026-12-05).</summary>
+    // heads: the file's rows, whose header a combination keeps when the Engine's copy lost its first row (an entry naming
+    // a deleted combination; SAP2000 moves the header to the next entry, D19011 button test 2026-12-05).
+    static List<Dictionary<string, string>> CombosFilled(List<Dictionary<string, string>> rows, List<Dictionary<string, string>>? heads = null)
+    {
+        var first = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
+        foreach (var r in rows) if (S(r, "ComboType") != "") first.TryAdd(S(r, "ComboName"), r);
+        foreach (var r in heads ?? []) if (S(r, "ComboType") != "") first.TryAdd(S(r, "ComboName"), r);
+        foreach (var r in rows) first.TryAdd(S(r, "ComboName"), r);
+        return rows.Select(r =>
+        {
+            var head = first[S(r, "ComboName")];
+            var c = new Dictionary<string, string>(r, StringComparer.OrdinalIgnoreCase);
+            foreach (var (k, v) in head) if (k is not ("CaseName" or "ScaleFactor" or "CaseType" or "GUID" or "Notes") && !c.ContainsKey(k)) c[k] = v;
+            return c;
+        }).ToList();
+    }
+
     public static List<string> Differences(Dictionary<string, List<Dictionary<string, string>>> file, Dictionary<string, List<Dictionary<string, string>>> engine, IReadOnlyCollection<string>? addedPatterns = null)
     {
+        const string combos = "COMBINATION DEFINITIONS";
+        if (file.ContainsKey(combos) || engine.ContainsKey(combos))
+        {
+            file = new(file, StringComparer.OrdinalIgnoreCase) { [combos] = CombosFilled(file.GetValueOrDefault(combos) ?? []) };
+            engine = new(engine, StringComparer.OrdinalIgnoreCase) { [combos] = CombosFilled(engine.GetValueOrDefault(combos) ?? [], file.GetValueOrDefault(combos)) };
+        }
         var list = new List<string>();
         foreach (var table in file.Keys.Union(engine.Keys, StringComparer.OrdinalIgnoreCase).OrderBy(t => t, StringComparer.OrdinalIgnoreCase))
         {
@@ -439,7 +465,7 @@ public static class SdbSave
                 var reversed = rest && co.Count == cn.Count && co.Count >= 3 && Enumerable.Range(0, co.Count).Any(shift => Enumerable.Range(0, co.Count).All(i => cn[i] == co[(shift - i + co.Count) % co.Count]));
                 if (!reversed) { No($"a change to area {name}'s joints"); continue; }
                 if (wasAreaSections.TryGetValue(name, out var oldsr)) Handled("AREA SECTION ASSIGNMENTS", oldsr);
-                Do($"reverse area {name}", e => e.ReverseArea(name));
+                Do($"reverse area {name}", e => e.ReverseArea(name, cn));
                 continue;
             }
             if (wasAreaSections.TryGetValue(name, out var olds)) Handled("AREA SECTION ASSIGNMENTS", olds);
@@ -547,7 +573,13 @@ public static class SdbSave
         {
             if (wasCombos.TryGetValue(name, out var old))
             {
-                if (string.Join("\n", old.Select(Row)) != string.Join("\n", rows.Select(Row))) No($"a change to combination {name}");
+                // Entries naming a deleted combination: DeleteCombination takes them out of this one itself.
+                static string Entries(IEnumerable<Dictionary<string, string>> rs) => string.Join("\n", rs.Select(r => S(r, "CaseName") + "|" + S(r, "ScaleFactor")));
+                var kept = old.Where(r => !(wasCombos.ContainsKey(S(r, "CaseName")) && !nowCombos.ContainsKey(S(r, "CaseName")))).ToList();
+                var same = string.Join("\n", old.Select(Row)) == string.Join("\n", rows.Select(Row))
+                    || kept.Count < old.Count && kept.Count == rows.Count && Entries(kept) == Entries(rows) && Head(old) == Head(rows);
+                static string Head(List<Dictionary<string, string>> rs) => S(rs.FirstOrDefault(r => S(r, "ComboType") != "") ?? [], "ComboType") is { Length: > 0 } t ? t : "Linear Add";
+                if (!same) No($"a change to combination {name}");
                 continue;
             }
             var type = S(rows[0], "ComboType");
