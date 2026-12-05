@@ -928,13 +928,18 @@ public static class EdbSave
             takenLines.Add(head.Text); takenLines.Add(tail[0].Text);
             foreach (var o in engineOnly.Where(x => x.Words.Count > 1 && x.Words[0] == "SLABSTRIPDESIGNOVERWRITES" && x.Words[1] == head.Words[1])) takenLines.Add(o.Text);
         }
-        // A frame's auto hinge (ASCE 41-17, concrete): one per frame, as edits4 410 and 410b proved.
+        // A frame's auto hinge (ASCE 41-17, concrete): as edits4 410 and 410b proved, several on one frame as N04 did.
         foreach (var grp in engineOnly.Where(x => x.Words.Count > 3 && x.Words[0] == "HINGEASSIGN").GroupBy(x => (Uq(x.Words[1]), Uq(x.Words[2]))).ToList())
         {
             var autos = grp.Where(x => E2kText.Value(x.Words, "AUTOHINGETYPE") is not null).ToList();
-            if (autos.Count != 1 || !names.Frames.TryGetValue(grp.Key, out var fname) || Number(autos[0].Words, "RDISTANCE") is not { } rd || E2kText.Value(autos[0].Words, "DOF") is not { } dof) continue;
-            var dofName = Uq(dof);
-            Do($"add hinge on frame {grp.Key.Item1} at {grp.Key.Item2}, {dofName} at {N(rd)}", e => e.AddFrameHinge(fname, rd, dofName));
+            if (autos.Count == 0 || !names.Frames.TryGetValue(grp.Key, out var fname)
+                || autos.Any(a => Number(a.Words, "RDISTANCE") is null || E2kText.Value(a.Words, "DOF") is null)) continue;
+            foreach (var a in autos)
+            {
+                var rd = Number(a.Words, "RDISTANCE")!.Value;
+                var dofName = Uq(E2kText.Value(a.Words, "DOF")!);
+                Do($"add hinge on frame {grp.Key.Item1} at {grp.Key.Item2}, {dofName} at {N(rd)}", e => e.AddFrameHinge(fname, rd, dofName));
+            }
             foreach (var x in grp) takenLines.Add(x.Text);
         }
 

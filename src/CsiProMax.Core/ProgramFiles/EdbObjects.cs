@@ -236,6 +236,33 @@ public static partial class EdbModel
 
         static readonly string[] FrameModifierWords = ["PROPMODA", "PROPMODA2", "PROPMODA3", "PROPMODT", "PROPMODI22", "PROPMODI33", "PROPMODM", "PROPMODW"];
 
+        // A frame's automatic ASCE 41-17 hinges, as ETABS 23.2 writes them (edits4 410 beam, 410b column; N04 two on beam
+        // B608, 2026-12-05): a distribution line, then each hinge, a beam's followed by its hysteresis. A frame whose
+        // hinges are not all the auto hinge the writer makes is left out, as before.
+        void FrameHinges()
+        {
+            var lines = new List<string[]>();
+            foreach (var f in frames)
+            {
+                if (f.Items is not { Count: > EdbEdits.FHinge } || EdbEdits.AutoHinges(f.Items[EdbEdits.FHinge]) is not { } hinges) continue;
+                string[] Head(params string[] rest) => ["HINGEASSIGN", Q(LineName(f)), Q(Story(f.Field("Story")!.Number)), .. rest];
+                lines.Add(Head("HINGEDISTRTYPE", Q("User Defined")));
+                foreach (var (column, distance) in hinges)
+                    if (column)
+                        lines.Add(Head("AUTOHINGETYPE", Q("ASCE41-17"), "TABLEITEM", Q("Concrete Columns"), "DOF", Q("PM2M3"), "COLUMNBEHAVIOR", Q("Not Controlled"),
+                            "STRLIMRATIO", "1.1", "LOCATIONTYPE", Q("RelDist"), "RDISTANCE", N(distance), "LENGTHOWTYPE", Q("None"), "SAVEINDIVFIBER", Q("No")));
+                    else
+                    {
+                        lines.Add(Head("AUTOHINGETYPE", Q("ASCE41-17"), "TABLEITEM", Q("Concrete Beams"), "DOF", Q("M3"),
+                            "STRLIMRATIO", "1.1", "LOCATIONTYPE", Q("RelDist"), "RDISTANCE", N(distance), "LENGTHOWTYPE", Q("None"), "SAVEINDIVFIBER", Q("No")));
+                        lines.Add(Head("HYSTYPE", Q("Isotropic")));
+                    }
+            }
+            if (lines.Count == 0) return;
+            Heading("FRAME HINGE ASSIGNMENTS");
+            foreach (var l in lines) Line(l);
+        }
+
         void LineAssigns()
         {
             Heading("LINE ASSIGNS");

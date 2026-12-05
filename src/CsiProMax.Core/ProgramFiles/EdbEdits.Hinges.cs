@@ -64,7 +64,7 @@ public sealed partial class EdbEdits
     /// hinge record, with their count beside it: a copy of the frame's own default hinge (the record after the
     /// overwrites), its first eight bytes FF FF FF FF 0 0 0 0, the next 6, the relative distance, the next four values and
     /// the last 0, and in its ASCE 41-17 record the table (1 concrete beam, 2 concrete column) and the degree of freedom
-    /// (2 M3, 6 P-M2-M3). A second hinge on a frame, other degrees of freedom, steel frames and user hinges are refused
+    /// (2 M3, 6 P-M2-M3). Further hinges on a frame follow the first (N04). Other degrees of freedom, steel frames and user hinges are refused
     /// until a save of ETABS's shows them.</summary>
     public void AddFrameHinge(string frame, double relativeDistance, string dof)
     {
@@ -74,7 +74,7 @@ public sealed partial class EdbEdits
         var (table, code) = (f[FKind].Number, dof) switch
         {
             (BeamKind, "M3") => (1, 2),
-            (ColumnKind, "P-M2-M3") => (2, 6),
+            (ColumnKind, "P-M2-M3" or "PM2M3") => (2, 6),
             _ => throw Refused($"the {dof} hinge on frame {frame}, a {(f[FKind].Number == BeamKind ? "beam" : f[FKind].Number == ColumnKind ? "column" : "brace")}; the series proved M3 on a beam and P-M2-M3 on a column"),
         };
         var sections = PropertyList("FrameSections", "the frame section list");
@@ -90,8 +90,22 @@ public sealed partial class EdbEdits
         var own = hinge.Field("Property");
         if (list is null || own is null || !Is(own, "HingeProperty", 10) || h[HingeCount].Kind != Kind.Int32)
             throw NoTemplate($"frame {frame}'s hinge record of the 23.2 layout, with its list and its own default hinge");
-        if (h[HingeCount].Number != 0 || list.Items is { Count: > 0 }) throw Refused($"a second hinge on frame {frame}; the series added one to a frame with none");
+        var held = list.Items ?? [];
+        if (h[HingeCount].Number != held.Count) throw NoTemplate($"frame {frame}'s hinge count {N(h[HingeCount].Number)} beside a list of {held.Count}");
 
+        var item = AutoHinge(own, relativeDistance, table, code) ?? throw NoTemplate($"frame {frame}'s default hinge's ASCE 41-17 record");
+        // A further hinge goes after the frame's others, the count beside the list going up (N04, 2026-12-05: B608 with
+        // M3 at 0.05 and 0.95, two copies of the same record but for the distance).
+        list.Items = [.. held, Named(item, null)];
+        h[HingeCount].Number = held.Count + 1;
+        Changed();
+    }
+
+    /// <summary>ETABS's automatic ASCE 41-17 hinge on a frame, from the frame's own default hinge (its hinge record's
+    /// Property): table 1 concrete beam or 2 concrete column, degree of freedom 2 M3 or 6 P-M2-M3. Null when the default
+    /// hinge has no ASCE 41-17 record.</summary>
+    internal static Value? AutoHinge(Value own, double relativeDistance, int table, int code)
+    {
         var item = own.Clone();
         var p = item.Items!;
         p[0].Bytes = [0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0, 0];
@@ -103,16 +117,38 @@ public sealed partial class EdbEdits
         SetDouble(p[7], 0);
         p[^1].Number = 0;
         var asce = item.Field("ASCE4117");
-        if (asce is null || !Is(asce, "HingeASCE4117", 5)) throw NoTemplate($"frame {frame}'s default hinge's ASCE 41-17 record");
+        if (asce is null || !Is(asce, "HingeASCE4117", 5)) return null;
         asce.Items![0].Number = table;
         asce.Items[1].Number = code;
-        list.Items = [Named(item, null)];
-        h[HingeCount].Number = 1;
-        Changed();
+        return item;
+    }
+
+    /// <summary>The automatic hinges a frame's hinge record holds, as (column, relative distance), when every one of them
+    /// is the ASCE 41-17 hinge <see cref="AutoHinge"/> makes, value for value; null otherwise (a user hinge, other
+    /// values), so the reader writes nothing it cannot name.</summary>
+    internal static List<(bool Column, double Distance)>? AutoHinges(Value hinge)
+    {
+        if (!Is(hinge, "FrameHingeAssign", 2) || hinge.Field("Hinges")?.Items is not { Count: > 0 } held || hinge.Field("Property") is not { } own) return null;
+        var found = new List<(bool, double)>();
+        foreach (var item in held)
+        {
+            if (item.Items is not { Count: > 7 } p || item.Field("ASCE4117")?.Items is not { Count: > 1 } a) return null;
+            var (table, code) = ((int)a[0].Number, (int)a[1].Number);
+            if ((table, code) is not ((1, 2) or (2, 6))) return null;
+            if (AutoHinge(own, p[2].Double, table, code) is not { } made || !SameLeaves(made, item)) return null;
+            found.Add((table == 2, p[2].Double));
+        }
+        return found;
+    }
+
+    static bool SameLeaves(Value a, Value b)
+    {
+        if (a.Items is null || b.Items is null) return a.Items is null && b.Items is null && a.Number == b.Number && a.Bytes.AsSpan().SequenceEqual(b.Bytes);
+        return a.Items.Count == b.Items.Count && a.Items.Zip(b.Items).All(x => SameLeaves(x.First, x.Second));
     }
 
     // Frame@17's hinge record; FrameHingeAssign.23.05@2's count of hinges; FrameSection@19's material (1-based).
-    const int FHinge = 144, HingeCount = 2, MaterialOfSection = 6;
+    internal const int FHinge = 144, HingeCount = 2, MaterialOfSection = 6;
 
     static void Doubles(Value list, IEnumerable<double> values)
     {

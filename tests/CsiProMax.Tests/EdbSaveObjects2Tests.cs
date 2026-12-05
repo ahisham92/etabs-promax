@@ -224,6 +224,27 @@ static class EdbSaveObjects2Tests
                 Check(diffs.Count == 0, string.Join(" | ", diffs.Take(6).Select(d => $"{d.Section} {d.Path}: {d.Ours} / {d.Theirs}")));
             });
 
+        // Two auto hinges on one beam (N04 on the run copy, 2026-12-05): B608 at LVL 03-TOC, M3 at 0.05 and 0.95.
+        yield return ("edb save objects2: two hinges on one beam, as ETABS saved it (N04)", () =>
+        {
+            var etabsFile = Path.Combine(named, "N04-two-hinges-B608.EDB");
+            if (!File.Exists(etabsFile)) return;
+            var hinges = File.ReadAllLines(Path.ChangeExtension(etabsFile, ".e2k")).Where(l => l.TrimStart().StartsWith("HINGEASSIGN \"B608\"", StringComparison.Ordinal)).ToList();
+            Check(hinges.Count == 5, "N04 hinge lines: " + hinges.Count);
+            var model = EdbSave.Open(copy);
+            var text = E2kWriter.Write(model).Split('\n').ToList();
+            var at = text.FindIndex(l => l.TrimEnd() == "$ FRAME HINGE ASSIGNMENTS");
+            if (at < 0) { at = text.FindIndex(l => l.TrimEnd() == "$ PIER/SPANDREL NAMES"); text.Insert(at, "$ FRAME HINGE ASSIGNMENTS"); }
+            text.InsertRange(at + 1, hinges);
+            var output = Path.Combine(Path.GetTempPath(), "cpm-objects2-n04.EDB");
+            var r = EdbSave.Save(copy, E2kReader.Read(string.Join("\n", text)), output);
+            Check(r.Written, "N04 not written: " + string.Join(" | ", r.Refused));
+            var diffs = ProgramFileDiff.Of(ProgramModel.Open(output), ProgramModel.Open(etabsFile), new HashSet<int> { 9, 10, 11 })
+                .Where(d => d.Path.Contains("FrameHingeAssign", StringComparison.Ordinal)).ToList();
+            File.Delete(output);
+            Check(diffs.Count == 0, string.Join(" | ", diffs.Take(6).Select(d => $"{d.Section} {d.Path}: {d.Ours} / {d.Theirs}")));
+        });
+
         yield return ("edb save objects2: grid lines added, moved, re-bubbled and deleted in a system with none (add_grids, define_grids)", () =>
         {
             // The every-button test's add_grids on the run copy: G1 holds no X or Y line, only its own guide.

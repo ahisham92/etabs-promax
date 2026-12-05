@@ -135,6 +135,7 @@ public static partial class EdbModel
             Groups();
             PointAssigns();
             LineAssigns();
+            FrameHinges();
             AreaAssigns();
             Functions();
             LoadPatterns();
