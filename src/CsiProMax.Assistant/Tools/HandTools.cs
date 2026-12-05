@@ -157,11 +157,18 @@ public static class HandTools
             var rename = rows.Where(r => r.Was is not null && r.Was != r.Name).ToDictionary(r => r.Was!, r => r.Name, StringComparer.Ordinal);
             if (baseName != oldBase.Name) rename[oldBase.Name] = baseName;
             // What stood on a story that is gone goes with it, as it does in ETABS.
+            var bottomFirst = m.Stories.Select(s => s.Name).ToList();
+            foreach (var g in gone)
+                if (bottomFirst.Take(bottomFirst.IndexOf(g)).LastOrDefault(n => !gone.Contains(n)) is { } under)
+                    CsiProMax.Model.StorySpans.KeepJoints(m, g, under);
+            var standing = CsiProMax.Model.StorySpans.PointsOn(m, gone);
             var removed = m.LineAssigns.RemoveAll(x => gone.Contains(x.Story)) + m.AreaAssigns.RemoveAll(x => gone.Contains(x.Story));
             m.PointAssigns.RemoveAll(x => gone.Contains(x.Story));
             m.LineLoads.RemoveAll(x => gone.Contains(x.Story)); m.AreaLoads.RemoveAll(x => gone.Contains(x.Story)); m.PointLoads.RemoveAll(x => gone.Contains(x.Story));
             m.Lines.RemoveAll(l => !m.LineAssigns.Exists(x => x.Label == l.Label));
             m.Areas.RemoveAll(l => !m.AreaAssigns.Exists(x => x.Label == l.Label));
+            CsiProMax.Model.StorySpans.DropOpenings(m);
+            CsiProMax.Model.StorySpans.DropPoints(m, standing);
             string R(string s) => rename.TryGetValue(s, out var n) ? n : s;
             foreach (var x in m.LineAssigns) x.Story = R(x.Story);
             foreach (var x in m.AreaAssigns) x.Story = R(x.Story);
