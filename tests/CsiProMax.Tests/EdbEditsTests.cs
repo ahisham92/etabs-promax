@@ -396,6 +396,34 @@ static class EdbEditsTests
             Check(m2.Write().AsSpan().SequenceEqual(before), "material 6000Psi deleted, nothing else changed");
         });
 
+        // ETABS 23.2's own deletes before the end of the list (PC 2026-12-05): Plank1, 4 of 5 slab properties, moved the
+        // area on SLAB200 from 5 to 4 in both property fields; C1 of C1, C2 left only C2's record, unchanged.
+        yield return ("EDB edits: deleting a slab property or combination before the end of its list moves the later ones as ETABS does", () =>
+        {
+            var m = Open(Model());
+            var edits = new EdbEdits(m);
+            edits.AddSlabProperty("SLAB250", "SLAB200", 250);
+            edits.AddSlabProperty("SLAB300", "SLAB200", 300);
+            edits.SetAreaProperty("1", "SLAB300");
+            edits.AddCombination("COMB1", [("Dead", 1.4)]);
+            edits.AddCombination("COMB2", [("Dead", 1.2), ("Live", 1.6)]);
+            var added = Open(m.Write());
+            var comb2 = added.Section(6).Items![5].Items![1].Clone();
+            new EdbEdits(added).DeleteShellProperty("SLAB250");
+            new EdbEdits(added).DeleteCombination("COMB1");
+            var back = Open(added.Write());
+            var shells = back.Section(2).Field("Shells")!.Items!;
+            Check(shells.Count == 3 && shells[2].Field("Name")!.Text == "SLAB300", "SLAB300 is property 3");
+            var area = List(back, 4, 2)[0].Items!;
+            Check(area[27].Number == 3 && area[29].Number == 3, "the area on SLAB300 moved from 4 to 3 in both fields");
+            var combos = back.Section(6).Items![5].Items!;
+            Check(combos.Count == 1 && combos[0].Items![0].Text == "COMB2", "COMB2 left");
+            var one = Open(Model());
+            one.Section(6).Items![5].Items = [comb2];
+            var expected = Open(one.Write()).Section(6).Items![5].Items![0];
+            Check(Numbers(combos[0].Items![6].Items![1].Items![1]) == Numbers(expected.Items![6].Items![1].Items![1]) || combos[0].Items![6].Items![1].Items![1].Number == expected.Items![6].Items![1].Items![1].Number, "COMB2's loads unchanged");
+        });
+
         yield return ("EDB edits: a definition still used, or before the end of its list, is refused by name", () =>
         {
             var m = Open(Model());
@@ -411,7 +439,10 @@ static class EdbEditsTests
             Refused(() => new EdbEdits(back).DeleteFrameSection("COL500"), "which frame 1 uses", "a frame section a frame uses");
             Refused(() => new EdbEdits(back).DeleteLoadPattern("LL2"), "which load case LL2 still loads", "a pattern its case loads");
             Refused(() => new EdbEdits(back).DeleteLoadCase("LL2"), "which combination COMB1 takes", "a case a combination takes");
-            Refused(() => new EdbEdits(back).DeleteShellProperty("Wall1"), "renumbers every later", "a property before the end of the list");
+            var sections = Open(Model());
+            new EdbEdits(sections).AddFrameSection("COL500", "COL400", 500, 500);
+            new EdbEdits(sections).AddFrameSection("COL600", "COL400", 600, 600);
+            Refused(() => new EdbEdits(Open(sections.Write())).DeleteFrameSection("COL500"), "renumbers every later", "a frame section before the end of the list");
             Refused(() => new EdbEdits(back).DeleteCombination("NONE"), "no combination NONE", "a name the model has not");
         });
 

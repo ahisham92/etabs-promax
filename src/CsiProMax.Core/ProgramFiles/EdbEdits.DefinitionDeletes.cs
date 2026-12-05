@@ -7,8 +7,9 @@ namespace CsiProMax.ProgramFiles;
 /// run copy refused deleting shell property CPM-S170). Objects and other definitions name a definition by its place in
 /// its list, counted from 1, so taking one out of the end of its list changes no other record: the file is then the
 /// file before the definition was added, byte for byte (the tests add one and delete it again). A definition in the
-/// middle of its list would renumber every later one everywhere it is named; until ETABS 23.2's own save of such a
-/// delete is read (asked of the PC 2026-12-05), that one is refused by name rather than written wrong.
+/// middle of its list renumbers every later one everywhere it is named: that is written where ETABS 23.2's own save
+/// of such a delete has been read (slab/wall properties, combinations; PC 2026-12-05, samples/deletes D4, D7b), and
+/// refused by name for the rest rather than written wrong.
 /// </summary>
 public sealed partial class EdbEdits
 {
@@ -49,7 +50,16 @@ public sealed partial class EdbEdits
         foreach (var a in ItemsAt(ObjectsSection, ShellList))
             if (a.Items is { Count: > SProperty2 } ai && (ai[SProperty].Number == at || ai[SProperty2].Number == at))
                 throw Refused($"deleting slab or wall property {name}, which area {ai[SName].Text} uses");
-        RemoveLast(list, at, name, "slab or wall property");
+        // Before the end of the list: every area on a later property moves down one, both property fields (D4 of
+        // 2026-12-05, ETABS 23.2 deleting Plank1, 4 of 5: the area on SLAB200 went from 5 to 4 in fields 27 and 29, nothing
+        // else in the file changed).
+        RemoveLast(list, at, name, "slab or wall property", () =>
+        {
+            foreach (var a in ItemsAt(ObjectsSection, ShellList))
+                if (a.Items is { Count: > SProperty2 } ai)
+                    foreach (var k in new[] { SProperty, SProperty2 })
+                        if (ai[k].Number > at) ai[k].Number--;
+        });
     }
 
     /// <summary>Deletes a load pattern no load case loads (delete its own linear static case first, as ETABS does).</summary>
@@ -83,7 +93,15 @@ public sealed partial class EdbEdits
         if (items.Count <= ComboList || items[ComboList].Kind is not (Kind.List or Kind.ListNoFlag)) throw NoTemplate("the list of combinations");
         var list = items[ComboList].Items ?? throw new InvalidDataException($"The model has no combination {name}.");
         var at = DefinitionAt(list, d => d.Items?[0].Text, name, "combination");
-        RemoveLast(list, at, name, "combination");
+        // A combination's loads name a combination by its place when their kind is 1 (EdbModel's LOADCOMBO).
+        foreach (var combo in list)
+            foreach (var load in combo.Items is { Count: > 6 } ci && ci[6].Items is { } loads ? loads : new List<Value>())
+                if (load.Field("Kind")?.Number == 1 && load.Field("Case")?.Number is { } place && place >= at)
+                    throw Refused(place == at ? $"deleting combination {name}, which combination {combo.Items![0].Text} takes"
+                        : $"deleting combination {name} while combination {combo.Items![0].Text} takes a later combination, whose place would move; ETABS's own save of that is not read yet"); // ETABS itself
+        // Before the end of the list, with no combination taking a later one: the combination goes and nothing else
+        // changes (D7b of 2026-12-05, ETABS 23.2 deleting C1 of C1, C2: only C1's record left the file).
+        RemoveLast(list, at, name, "combination", () => { });
         if (list.Count == 0 && items[ComboList].Kind == Kind.List) items[ComboList].Items = null;
     }
 
@@ -98,8 +116,17 @@ public sealed partial class EdbEdits
         return at > 0 ? at : throw new InvalidDataException($"The model has no {kind} {name}.");
     }
 
-    void RemoveLast(List<Value> list, int at, string name, string kind)
+    /// <summary>Takes the definition out of its list. One before the end is taken only where <paramref name="renumber"/>
+    /// moves every later place it is named by, as ETABS's own save of such a delete showed.</summary>
+    void RemoveLast(List<Value> list, int at, string name, string kind, Action? renumber = null)
     {
+        if (at != list.Count && renumber is not null)
+        {
+            list.RemoveAt(at - 1);
+            renumber();
+            Changed();
+            return;
+        }
         if (at != list.Count)
             throw Refused($"deleting {kind} {name}, number {at} of {list.Count}: a delete before the end of the list renumbers every later {kind} wherever it is named, and ETABS's own save of that is not read yet"); // ETABS itself
         list.RemoveAt(at - 1);
