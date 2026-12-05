@@ -124,6 +124,23 @@ public static class SdbSave
                 if (!readBack) c["RigidFactor"] = r.TryGetValue("RigidFactor", out var rf) ? rf : S(r, "RZ") is { Length: > 0 } rz ? rz : "0";
                 return c;
             }).ToList();
+        // A frame the file gives a centroid insertion row (D19011 frame 41: it has an offsets record) keeps that row beside
+        // the Engine's new one when the Engine sets a cardinal point (the merge keeps the file's row the Engine never
+        // wrote): one row per frame, the one that says something (button test, 2026-12-05).
+        foreach (var table in new[] { "FRAME INSERTION POINT ASSIGNMENTS", "FRAME OFFSET ALONG LENGTH ASSIGNMENTS" })
+            if (engine.TryGetValue(table, out var per))
+                engine[table] = per.GroupBy(r => S(r, "Frame")).Select(g => g.LastOrDefault(r => !Plain(table, r)) ?? g.Last()).ToList();
+        // The rows of a frame or area the Engine deleted that the Engine never writes itself (its design procedure, its
+        // design overwrites) stay on the Engine's side from the file it was opened from; they go with the object
+        // (button test, delete_objects, 2026-12-05).
+        foreach (var (connectivity, key) in new[] { ("CONNECTIVITY - FRAME", "Frame"), ("CONNECTIVITY - AREA", "Area") })
+        {
+            if (!engine.TryGetValue(connectivity, out var objects)) continue;
+            var alive = objects.Select(r => S(r, key)).ToHashSet(StringComparer.Ordinal);
+            foreach (var table in engine.Keys.Where(t => !t.Equals(connectivity, StringComparison.OrdinalIgnoreCase)).ToList())
+                if (engine[table].Any(r => r.Keys.FirstOrDefault() is { } first && first.Equals(key, StringComparison.OrdinalIgnoreCase) && !alive.Contains(r[first])))
+                    engine[table] = engine[table].Where(r => !(r.Keys.FirstOrDefault() is { } first && first.Equals(key, StringComparison.OrdinalIgnoreCase) && !alive.Contains(r[first]))).ToList();
+        }
         var gone = new HashSet<(string, string)>();
         foreach (var (table, key) in new[] { ("CONNECTIVITY - FRAME", "Frame"), ("CONNECTIVITY - AREA", "Area"), ("JOINT COORDINATES", "Joint") })
         {
@@ -147,6 +164,26 @@ public static class SdbSave
         // defines is not a group in SAP2000 (button test on the pile model, 2026-12-05: group Z2).
         var groupNames = (o.GetValueOrDefault("GROUPS 1 - DEFINITIONS") ?? []).Concat(file.GetValueOrDefault("GROUPS 1 - DEFINITIONS") ?? []).Select(r => S(r, "GroupName")).ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (o.TryGetValue("GROUPS 2 - ASSIGNMENTS", out var members)) members.RemoveAll(r => !groupNames.Contains(S(r, "GroupName")));
+        // A combination the Engine deleted is taken out of the others too, as SAP2000 does; the header fields (type, design
+        // flags) then ride on the combination's next row (button test D19011, deleting Total Dead).
+        if (readBack && o.TryGetValue("COMBINATION DEFINITIONS", out var combos))
+        {
+            var valid = combos.Select(r => S(r, "ComboName")).Concat((o.GetValueOrDefault("LOAD CASE DEFINITIONS") ?? []).Select(r => S(r, "Case"))).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var deleted = combos.Select(r => S(r, "CaseName")).Where(n => n.Length > 0 && !valid.Contains(n)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (deleted.Count > 0 && o.ContainsKey("LOAD CASE DEFINITIONS"))
+            {
+                var kept = new List<Dictionary<string, string>>();
+                foreach (var g in combos.GroupBy(r => S(r, "ComboName")))
+                {
+                    var rows = g.ToList();
+                    var header = rows[0].Where(kv => kv.Key is not ("ComboName" or "CaseName" or "ScaleFactor" or "GUID")).ToList();
+                    rows = rows.Where(r => !deleted.Contains(S(r, "CaseName"))).Select(r => new Dictionary<string, string>(r, StringComparer.OrdinalIgnoreCase)).ToList();
+                    if (rows.Count > 0 && header.Count > 0) foreach (var (k, v) in header) rows[0][k] = v;
+                    kept.AddRange(rows);
+                }
+                o["COMBINATION DEFINITIONS"] = kept;
+            }
+        }
         // SAP2000 exports a response spectrum's damping on its first row only.
         foreach (var g in (o.GetValueOrDefault("FUNCTION - RESPONSE SPECTRUM - USER") ?? []).GroupBy(r => S(r, "Name")))
             foreach (var r in g.Skip(1)) r.Remove("FuncDamp");
@@ -172,6 +209,8 @@ public static class SdbSave
     /// file, so nothing of the Engine's is lost (button test, Ahmed 2026-12-05).</summary>
     static Dictionary<string, List<Dictionary<string, string>>> NewAsSaved(Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> back, Dictionary<string, List<Dictionary<string, string>>> engine)
     {
+        // A new frame or area gets SAP2000's own default rows too (design procedure, auto mesh, load transfer: button test
+        // add_beams, add_walls on the pile model): keyed by the object where no definition key comes first.
         string[] keys = ["SectionName", "Section", "Case", "Name", "Material", "MassSource", "Link", "Frame", "Area"];
         string? KeyOf(Dictionary<string, string> r) => keys.FirstOrDefault(r.ContainsKey);
         var known = was.Values.SelectMany(rows => rows).SelectMany(r => keys.Where(r.ContainsKey).Select(k => k + "=" + r[k])).ToHashSet(StringComparer.Ordinal);
@@ -203,6 +242,7 @@ public static class SdbSave
                 if (mine.Count != g.Count()) continue;
                 var pairs = mine.Zip(g).ToList();
                 if (pairs.All(p => p.First.Keys.Intersect(p.Second.Keys, StringComparer.OrdinalIgnoreCase).Where(k => !k.Equals("GUID", StringComparison.OrdinalIgnoreCase) && !k.Equals("Notes", StringComparison.OrdinalIgnoreCase))
+                        .Where(k => !(table.StartsWith("MATERIAL PROPERTIES", StringComparison.OrdinalIgnoreCase) && k is "SFc" or "UnitMass"))
                         .All(k => Value(S(p.First, k)) == Value(S(p.Second, k)))))
                 {
                     var list = o[table];
@@ -210,6 +250,19 @@ public static class SdbSave
                 }
             }
         }
+        return o;
+    }
+
+    /// <summary>An area's corners from the smallest name on, in the same order: SAP2000 may start a reversed area from
+    /// another corner (button test D19011 area 10), and it is the same area.</summary>
+    static Dictionary<string, string> Turned(Dictionary<string, string> r)
+    {
+        var keys = r.Keys.Where(k => k.StartsWith("Joint", StringComparison.OrdinalIgnoreCase) && int.TryParse(k.AsSpan(5), out _)).OrderBy(k => int.Parse(k.AsSpan(5), CultureInfo.InvariantCulture)).ToList();
+        if (keys.Count < 3) return r;
+        var joints = keys.Select(k => r[k]).ToList();
+        var first = joints.IndexOf(joints.Min(StringComparer.Ordinal)!);
+        var o = new Dictionary<string, string>(r, StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < keys.Count; i++) o[keys[i]] = joints[(first + i) % joints.Count];
         return o;
     }
 
@@ -224,6 +277,11 @@ public static class SdbSave
         if (table.Equals("FRAME INSERTION POINT ASSIGNMENTS", StringComparison.OrdinalIgnoreCase))
             return (S(r, "CardinalPt") is var c && (c.Length == 0 || c.StartsWith("10", StringComparison.Ordinal)))
                 && new[] { "JtOffsetXI", "JtOffsetYI", "JtOffsetZI", "JtOffsetXJ", "JtOffsetYJ", "JtOffsetZJ" }.All(Zero) && !Yes(r, "Mirror2") && !Yes(r, "Mirror3");
+        // A frame's design overwrites all left to the program (zeros, "Program Determined") say what no row says: a frame
+        // the Engine divides or replicates carries its source's such row, a frame SAP2000 adds has none (button test).
+        if (table.StartsWith("OVERWRITES - ", StringComparison.OrdinalIgnoreCase))
+            return r.Where(kv => !kv.Key.Equals("Frame", StringComparison.OrdinalIgnoreCase) && !kv.Key.Equals("Area", StringComparison.OrdinalIgnoreCase))
+                .All(kv => Value(kv.Value) == "0" || kv.Value is "Program Determined" or "Prog Det" or "No");
         return false;
     }
 
@@ -232,7 +290,9 @@ public static class SdbSave
         var list = new List<string>();
         foreach (var table in file.Keys.Union(engine.Keys, StringComparer.OrdinalIgnoreCase).OrderBy(t => t, StringComparer.OrdinalIgnoreCase))
         {
-            var (gone, added) = Diff(file.GetValueOrDefault(table) ?? [], engine.GetValueOrDefault(table) ?? []);
+            var (gone, added) = table.Equals("CONNECTIVITY - AREA", StringComparison.OrdinalIgnoreCase)
+                ? Diff((file.GetValueOrDefault(table) ?? []).Select(Turned).ToList(), (engine.GetValueOrDefault(table) ?? []).Select(Turned).ToList())
+                : Diff(file.GetValueOrDefault(table) ?? [], engine.GetValueOrDefault(table) ?? []);
             // The load case of a pattern the Engine added is SAP2000's own (EdbSave does the same for ETABS's LOADCASE line).
             bool Own(Dictionary<string, string> r) => addedPatterns is { Count: > 0 } && (table.StartsWith("LOAD CASE", StringComparison.OrdinalIgnoreCase) || table.StartsWith("CASE -", StringComparison.OrdinalIgnoreCase))
                 && addedPatterns.Any(p => r.Values.Contains(p, StringComparer.Ordinal));
@@ -306,7 +366,11 @@ public static class SdbSave
         // Objects the plan adds or deletes: their rows in the other tables (output stations, design procedures, the load
         // case of a new pattern...) are the writer's own consequences, checked by the read-back, not refused here.
         var owned = new HashSet<(string Key, string Name)>();
-        void Handled(string table, Dictionary<string, string> row) => handled.Add(table + "|" + Row(row));
+        void Handled(string table, Dictionary<string, string> row)
+        {
+            handled.Add(table + "|" + Row(row));
+            if (table.Equals("CONNECTIVITY - AREA", StringComparison.OrdinalIgnoreCase)) handled.Add(table + "|" + Row(Turned(row)));
+        }
 
         // Load patterns: new ones, like a pattern of the same design type the file has.
         var wasPatterns = ByKey(was, "LOAD PATTERN DEFINITIONS", "LoadPat");
@@ -382,9 +446,8 @@ public static class SdbSave
             Handled("CONNECTIVITY - FRAME", old);
             if (Row(old) != Row(r))
             {
-                // Reverse (Edit > Reverse Frames): the same frame from its other end. Written as a delete and an add of the
-                // same name; whatever else the frame carried must read back, so a frame with loads or assignments that do
-                // not survive is refused by the read-back (button test, Ahmed 2026-12-05).
+                // Reverse (Edit > Reverse Frames): the same frame from its other end, as SAP2000's ChangeConnectivity(J, I)
+                // does it in place (SdbEdits.ReverseFrame, D19011 N08): its groups, insertion point and loads stay.
                 var swapped = S(old, "JointI") == S(r, "JointJ") && S(old, "JointJ") == S(r, "JointI")
                     && Row(old.Where(kv => kv.Key is not ("JointI" or "JointJ")).ToDictionary()) == Row(r.Where(kv => kv.Key is not ("JointI" or "JointJ")).ToDictionary());
                 if (!swapped || section.Length == 0 || Yes(r, "IsCurved")) { No($"a change to frame {name}'s joints"); continue; }
@@ -438,7 +501,7 @@ public static class SdbSave
                 var turned = was1.Count == now1.Count && was1.Count > 2 && Enumerable.Range(0, now1.Count).Any(k => now1.Skip(k).Concat(now1.Take(k)).Reverse().SequenceEqual(was1));
                 if (!turned || section.Length == 0) { No($"a change to area {name}'s joints"); continue; }
                 if (wasAreaSections.TryGetValue(name, out var olds2)) Handled("AREA SECTION ASSIGNMENTS", olds2);
-                Do($"reverse area {name} ({string.Join(" ", now1)})", e => { e.DeleteArea(name); e.AddArea(now1, section, name); });
+                Do($"reverse area {name} ({string.Join(" ", now1)})", e => e.ReverseArea(name));
                 continue;
             }
             if (wasAreaSections.TryGetValue(name, out var olds)) Handled("AREA SECTION ASSIGNMENTS", olds);
@@ -716,6 +779,22 @@ public static class SdbSave
             }
         }
 
+        // Section cuts by a group, analysis results at the default location (x062), as Define > Section Cuts adds them, after
+        // the groups (a cut may be by a group the Engine added).
+        var wasCuts = ByKey(was, "SECTION CUTS 1 - GENERAL", "CutName");
+        var nowCuts = ByKey(now, "SECTION CUTS 1 - GENERAL", "CutName");
+        foreach (var (name, r) in nowCuts)
+        {
+            Handled("SECTION CUTS 1 - GENERAL", r);
+            if (wasCuts.TryGetValue(name, out var old)) { Handled("SECTION CUTS 1 - GENERAL", old); if (Row(old) != Row(r)) No($"a change to section cut {name}"); continue; }
+            bool Zero(string k) => !r.ContainsKey(k) || Value(S(r, k)) == "0";
+            if (S(r, "DefinedBy") != "Group" || S(r, "ResultType") != "Analysis" || !Yes(r, "DefaultLoc") || Yes(r, "AdvanceAxes")
+                || !new[] { "GlobalX", "GlobalY", "GlobalZ", "AngleA", "AngleB", "AngleC", "NumQuads" }.All(Zero) || new[] { "DesignType", "DesignAngle", "ElemSide" }.Any(r.ContainsKey))
+            { No($"section cut {name} ({Row(r)})"); continue; }
+            var group = S(r, "Group");
+            Do($"add section cut {name} by group {group}", e => e.AddSectionCut(name, group));
+        }
+        foreach (var (name, r) in wasCuts) if (!nowCuts.ContainsKey(name)) { Handled("SECTION CUTS 1 - GENERAL", r); No($"deleting section cut {name}"); }
         // New frame and shell sections, like one of the same shape and material.
         var wasFrameSections = ByKey(was, "FRAME SECTION PROPERTIES 01 - GENERAL", "SectionName");
         var nowFrameSections = ByKey(now, "FRAME SECTION PROPERTIES 01 - GENERAL", "SectionName");
@@ -724,27 +803,30 @@ public static class SdbSave
             owned.Add(("SectionName", name));
             var shape = S(r, "Shape");
             // The writer makes a circle from a rectangular concrete section of the same material (SdbEdits.AddCircleSection).
-            var like = (shape == "Circle" ? wasFrameSections.Values.FirstOrDefault(o => S(o, "Shape") == "Rectangular" && S(o, "Material") == S(r, "Material") && S(o, "FromFile") != "Yes") : null)
-                ?? wasFrameSections.Values.FirstOrDefault(o => S(o, "Shape") == shape && S(o, "Material") == S(r, "Material") && S(o, "ConcCol") == S(r, "ConcCol") && S(o, "ConcBeam") == S(r, "ConcBeam") && S(o, "FromFile") != "Yes")
-                // No section of that material: one of the same shape (or a rectangle for a circle), given the material (PR 531).
-                ?? wasFrameSections.Values.FirstOrDefault(o => S(o, "Shape") == (shape == "Circle" ? "Rectangular" : shape) && S(o, "FromFile") != "Yes");
-            var material = S(r, "Material");
+            // Like a section of the same material; else of the same shape in another material, which the writer then sets
+            // (D19011: a 4000Psi rectangle with no 4000Psi section to copy; SAP2000's saves sdb-buttons-2 Q09, Q10).
+            Dictionary<string, string>? Like(bool sameMaterial) =>
+                (shape == "Circle" ? wasFrameSections.Values.FirstOrDefault(o => S(o, "Shape") == "Rectangular" && (!sameMaterial || S(o, "Material") == S(r, "Material")) && S(o, "FromFile") != "Yes") : null)
+                ?? wasFrameSections.Values.FirstOrDefault(o => S(o, "Shape") == shape && (!sameMaterial || S(o, "Material") == S(r, "Material")) && S(o, "ConcCol") == S(r, "ConcCol") && S(o, "ConcBeam") == S(r, "ConcBeam") && S(o, "FromFile") != "Yes");
+            var like = Like(true);
+            var material = like is null ? S(r, "Material") : null;
+            like ??= Like(false);
             if (like is null || shape is not ("Rectangular" or "Circle")) { No($"frame section {name} ({shape})"); continue; }
             var from = S(like, "SectionName"); var colour = S(r, "Color");
-            if (shape == "Rectangular") { var (d, b) = (D(r, "t3"), D(r, "t2")); Do($"add frame section {name} {N(d)} x {N(b)} like {from}", e => e.AddFrameSection(name, from, d, b, Color(colour), material)); }
-            else { var d = D(r, "t3"); Do($"add frame section {name} diameter {N(d)} like {from}", e => e.AddCircleSection(name, from, d, Color(colour), material)); }
+            if (shape == "Rectangular") { var (d, b) = (D(r, "t3"), D(r, "t2")); Do($"add frame section {name} {N(d)} x {N(b)} like {from}{(material is null ? "" : " in " + material)}", e => e.AddFrameSection(name, from, d, b, Color(colour), material)); }
+            else { var d = D(r, "t3"); Do($"add frame section {name} diameter {N(d)} like {from}{(material is null ? "" : " in " + material)}", e => e.AddCircleSection(name, from, d, Color(colour), material)); }
         }
         foreach (var name in wasFrameSections.Keys.Where(n => !nowFrameSections.ContainsKey(n))) { owned.Add(("SectionName", name)); Delete($"delete frame section {name}", e => e.DeleteFrameSection(name)); }
         var wasShells = ByKey(was, "AREA SECTION PROPERTIES", "Section");
         foreach (var (name, r) in ByKey(now, "AREA SECTION PROPERTIES", "Section").Where(kv => !wasShells.ContainsKey(kv.Key)))
         {
             owned.Add(("Section", name));
-            var like = wasShells.Values.FirstOrDefault(o => S(o, "Type") == S(r, "Type") && S(o, "Material") == S(r, "Material") && S(o, "AreaType") == S(r, "AreaType"))
-                ?? wasShells.Values.FirstOrDefault(o => S(o, "Type") == S(r, "Type") && S(o, "AreaType") == S(r, "AreaType"));
-            var shellMaterial = S(r, "Material");
+            var like = wasShells.Values.FirstOrDefault(o => S(o, "Type") == S(r, "Type") && S(o, "Material") == S(r, "Material") && S(o, "AreaType") == S(r, "AreaType"));
+            var material = like is null ? S(r, "Material") : null;   // another material: sdb-buttons-2 Q11
+            like ??= wasShells.Values.FirstOrDefault(o => S(o, "Type") == S(r, "Type") && S(o, "AreaType") == S(r, "AreaType"));
             if (like is null || S(r, "Thickness") != S(r, "BendThick")) { No($"shell section {name}"); continue; }
             var from = S(like, "Section"); var t = D(r, "Thickness"); var colour = S(r, "Color");
-            Do($"add shell section {name} {N(t)} like {from}", e => e.AddShellSection(name, from, t, Color(colour), shellMaterial));
+            Do($"add shell section {name} {N(t)} like {from}{(material is null ? "" : " in " + material)}", e => e.AddShellSection(name, from, t, Color(colour), material));
         }
 
 
@@ -792,19 +874,23 @@ public static class SdbSave
                 Do($"modal case {name}: run {run}", e => e.SetField("LOAD CASE DEFINITIONS", e.FindRow("LOAD CASE DEFINITIONS", "Case", name), "RunCase", run));
         }
         foreach (var name in wasCases.Keys.Where(n => !nowCases.ContainsKey(n))) { owned.Add(("Case", name)); Delete($"delete load case {name}", e => e.DeleteLoadCase(name)); }
+        // A new linear static case with its own loads (not the case a new pattern brings): SdbEdits.AddStaticCase.
+        var newPatterns = addedPatterns.ToHashSet(StringComparer.Ordinal);
+        foreach (var (name, r) in nowCases.Where(kv => !wasCases.ContainsKey(kv.Key) && S(kv.Value, "Type") == "LinStatic" && !newPatterns.Contains(kv.Key)))
+        {
+            var rows = T(now, "CASE - STATIC 1 - LOAD ASSIGNMENTS").Where(x => S(x, "Case") == name).ToList();
+            Handled("LOAD CASE DEFINITIONS", r);
+            if (rows.Count == 0 || rows.Any(x => S(x, "LoadType") != "Load pattern") || S(r, "InitialCond") != "Zero") { No($"linear static case {name} ({Row(r)})"); continue; }
+            rows.ForEach(x => Handled("CASE - STATIC 1 - LOAD ASSIGNMENTS", x));
+            owned.Add(("Case", name));
+            var loads = rows.Select(x => (S(x, "LoadName"), D(x, "LoadSF"))).ToList();
+            Do($"add linear static case {name}: {string.Join(", ", loads.Select(l => N(l.Item2) + " " + l.Item1))}", e => e.AddStaticCase(name, loads));
+        }
         {
             var a = T(was, "CASE - STATIC 1 - LOAD ASSIGNMENTS").GroupBy(r => S(r, "Case")).ToDictionary(g => g.Key, g => g.ToList());
             foreach (var g in T(now, "CASE - STATIC 1 - LOAD ASSIGNMENTS").GroupBy(r => S(r, "Case")))
             {
-                if (!a.TryGetValue(g.Key, out var old) && !wasCases.ContainsKey(g.Key) && !(nowPatterns.ContainsKey(g.Key) && !wasPatterns.ContainsKey(g.Key)) && nowCases.TryGetValue(g.Key, out var def) && S(def, "Type") == "LinStatic" && g.All(r => S(r, "LoadType") == "Load pattern"))
-                {
-                    // A new linear static case with its own loads (PR 531 AddStaticCase).
-                    owned.Add(("Case", g.Key)); foreach (var r in g) Handled("CASE - STATIC 1 - LOAD ASSIGNMENTS", r); Handled("LOAD CASE DEFINITIONS", def);
-                    var newLoads = g.Select(r => (S(r, "LoadName"), D(r, "LoadSF"))).ToList(); var nc = g.Key;
-                    Do($"add linear static case {nc}: {string.Join(", ", newLoads.Select(l => N(l.Item2) + " " + l.Item1))}", e => e.AddStaticCase(nc, newLoads));
-                    continue;
-                }
-                if (old is null || owned.Contains(("Case", g.Key))) continue;
+                if (!a.TryGetValue(g.Key, out var old) || owned.Contains(("Case", g.Key))) continue;
                 foreach (var r in old.Concat(g)) Handled("CASE - STATIC 1 - LOAD ASSIGNMENTS", r);
                 if (string.Join("\n", old.Select(Row)) == string.Join("\n", g.Select(Row))) continue;
                 if (g.Any(r => S(r, "LoadType") != "Load pattern")) { No($"loads of case {g.Key}"); continue; }

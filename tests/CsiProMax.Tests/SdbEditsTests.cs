@@ -907,10 +907,10 @@ static class SdbEditsTests
                     // big-test pile (2026-12-05): SAP2000 26.3's own one-change saves on Ahmed's real pile model (Tonf, m), each
                     // against P01, the same model opened and saved with no change. The display flags of the joints that
                     // existed (rewritten on every open) are left out; a new joint's own flags are kept.
-                    void Pile(string id, Action<SdbEdits, ProgramModel> edit, string from = "P01", string? movedJoint = null)
+                    void Pile(string id, Action<SdbEdits, ProgramModel> edit, string from = "P01", string? movedJoint = null, string? folder = null)
                     {
                         var m = ProgramModel.Open(Path.Combine(big, from + ".sdb"));
-                        var sap = ProgramModel.Open(Path.Combine(big, id + ".sdb"));
+                        var sap = ProgramModel.Open(Path.Combine(folder ?? big, id + ".sdb"));
                         try { edit(new SdbEdits(m), sap); }
                         catch (InvalidDataException ex) { failures.Add($"{id}: refused: {ex.Message}"); return; }
                         var back = Open(m.Write());
@@ -927,6 +927,7 @@ static class SdbEditsTests
                     Pile("P07", (e, _) => e.SetFrameEndOffsets("213", 0.1, 0.1, 0.5));
                     Pile("P08", (e, _) => e.SetCaseLoads("DEAD", [("DEAD", 1), ("Live", 0.5)]));
                     Pile("P09", (e, sap) => e.AddUserMaterial("BT-S", 1, Last(sap, "Materials")));
+                    Pile("P10", (e, _) => e.SetMaterialWeightAndMass("35/45", 1, 2.5));        // Tonf, m: the model's own units
                     Pile("P11", (e, sap) =>
                     {
                         e.AddGroup("BT-G", Last(sap, "Groups"), ["Selection", "SectionCut", "Steel", "Concrete", "Aluminum", "ColdFormed", "Stage", "Bridge", "AutoSeismic", "AutoWind", "MassWeight"]);
@@ -939,6 +940,24 @@ static class SdbEditsTests
                     Pile("P16", (e, _) => e.AddAreaLoad("62", "DEAD", 0.33));
                     Pile("P17", (e, _) => e.AddFrameLoad("213", "DEAD", 0.55));
                     Pile("P18", (e, _) => e.AddCombination("BT-COMB", false, [("DEAD", false, 1.4)]));
+                    // sdb-buttons-2 (2026-12-05, fresh copies of P01): Q01 frame 213 at cardinal point 1, as SetInsertionPoint
+                    // with no mirror, the stiffness transformed and no offsets. CPM_SAP_BUTTONS2 = that folder.
+                    if (Environment.GetEnvironmentVariable("CPM_SAP_BUTTONS2") is { Length: > 0 } b2 && File.Exists(Path.Combine(b2, "Q01.sdb")))
+                    {
+                        Pile("Q01", (e, _) => e.SetFrameInsertionPoint("213", 1), folder: b2);
+                        // Q06-Q08: cuts SAP2000's window made by ALL (place 1), LONGITUDAL BEAMS (3) and TRANSVERSE BEAMS (2): the
+                        // reader gives each, and the writer's cut on the same group reads back as the same row.
+                        foreach (var (id, cut, group) in new[] { ("Q06", "BT-CUT1", "ALL"), ("Q07", "BT-CUT3", "LONGITUDAL BEAMS"), ("Q08", "BT-CUT2", "TRANSVERSE BEAMS") })
+                        {
+                            static string Cuts(ProgramModel pm) => string.Join(" | ", (CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(pm.Section(1), pm.File.Program, pm.File.Version).Text).GetValueOrDefault("SECTION CUTS 1 - GENERAL") ?? [])
+                                .Select(r => string.Join(" ", r.OrderBy(kv => kv.Key).Select(kv => kv.Key + "=" + kv.Value))));
+                            var sapCuts = Cuts(ProgramModel.Open(Path.Combine(b2, id + ".sdb")));
+                            var m = ProgramModel.Open(Path.Combine(big, "P01.sdb"));
+                            new SdbEdits(m).AddSectionCut(cut, group);
+                            var mine = Cuts(Open(m.Write()));
+                            Check(sapCuts.Contains("Group=" + group, StringComparison.Ordinal) && mine == sapCuts, $"{id}: section cut by {group}: SAP2000 [{sapCuts}], writer [{mine}]");
+                        }
+                    }
                     AllFrameAxes(Path.Combine(big, "P01.sdb"));
                     AllAreaShapes(Path.Combine(big, "P01.sdb"));
                     // P04: a joint between two columns moved 0.1 m in X: both columns' lengths and axes (FrameAxes).
@@ -972,7 +991,7 @@ static class SdbEditsTests
                     D("D07", e => e.DeleteFrame("41"));                                        // a concrete frame among steel overwrites
                     D("D08", e => e.DeleteArea("10"));                                         // a sloped area in the middle
                     D("D10", e => e.MoveJoint("76", 0.1, 0, 0));                               // a level beam with end offsets
-                    D("D11", e => e.DeleteFrame("71"));
+                    D("D11", e => e.DeleteFrame("71"));                                        // joint 98, added on its own, stays
                     // Request 09 (2026-12-05): objects at new joints, a brace, a column drawn down, a slab, a reversed frame, an
                     // area whose lone corner (field 16 -1) stays. N06 (a wall: one -0), N07 (a triangle) and N09 (warped area
                     // 10 re-added reversed) agree to the 16th digit, not the bit.
@@ -982,7 +1001,24 @@ static class SdbEditsTests
                     D("N04", e => { e.AddJoint(100, 100, 3, "26", true); e.AddJoint(100, 100, 0, "30", true); e.AddFrame("26", "30", "C1300D", "1"); });
                     D("N05", e => { e.AddJoint(100, 100, 3, "26", true); e.AddJoint(104, 100, 3, "30", true); e.AddJoint(104, 104, 3, "33", true); e.AddJoint(100, 104, 3, "34", true); e.AddArea(["26", "30", "33", "34"], "C50 0.600", "35"); });
                     D("N08", e => e.ReverseFrame("41"));
-                    D("N10", e => e.DeleteArea("117"));                                        // joint 98, added on its own, stays
+                    { var m9 = ProgramModel.Open(Path.Combine(d19011, "S00-26.sdb")); new SdbEdits(m9).ReverseArea("10"); Check(Open(m9.Write()).Section(1).Field("Areas")!.Items![^1].Items![0].Text == "10", "N09: area 10 reversed goes to the end (warped, so 16 digits)"); }
+                    D("N10", e => e.DeleteArea("117"));
+                    // sdb-buttons-2 (2026-12-05): new sections of a material no section of the model has, beside 20.0 sections.
+                    var q = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(d19011))!, "..", "..", "sdb-buttons-2");
+                    if (File.Exists(Path.Combine(q, "Q09.sdb")))
+                        foreach (var (id, edit) in new (string, Action<SdbEdits, ProgramModel>)[]
+                        {
+                            ("Q09", (e, w) => e.AddFrameSection("BTN B300X600", "B250X800", 0.6, 0.3, w.Section(1).Field("FrameSections")!.Items![^1].Field("Color")!.Number, "4000Psi")),
+                            ("Q10", (e, w) => e.AddCircleSection("BTN CIRC", "B250X800", 0.5, w.Section(1).Field("FrameSections")!.Items![^1].Field("Color")!.Number, "4000Psi")),
+                            ("Q11", (e, w) => e.AddShellSection("BTN SLAB250", "C50 0.600", 0.25, w.Section(1).Field("ShellSections")!.Items![^1].Field("Color")!.Number, "4000Psi")),
+                        })
+                        {
+                            var m = ProgramModel.Open(Path.Combine(d19011, "S00-26.sdb"));
+                            var sap = ProgramModel.Open(Path.Combine(q, id + ".sdb"));
+                            edit(new SdbEdits(m), sap);
+                            var diff = Differences(Flatten(sap.Section(1)).Where(l => !Noise(l)).ToList(), Flatten(Open(m.Write()).Section(1)).Where(l => !Noise(l)).ToList());
+                            if (diff.Length > 0) failures.Add($"{id}: {diff}");
+                        }
                     D("D04", e => e.SetAreaLocalAngle("10", 30));                              // a sloped area turned, one fused rounding
                     D("D12", e => e.SetAreaLocalAngle("10", 45));
                     D("D06", e => e.SetCaseLoads("OW", [("OW", 1), ("LL", 0.5)]));           // its type unchanged: combinations untouched
@@ -994,6 +1030,12 @@ static class SdbEditsTests
                         new SdbEdits(m).AddStaticCase("BT-CASE", [("OW", 1), ("LL", 0.5)]);
                         var back = ProgramModel.Open(ProgramFile.Read(m.Write())).Section(1).Field("LoadCases")!.Items!;
                         Check(back.Count == n + 1 && back[^1].Field("Name")!.Text == "BT-CASE" && back[^1].Field("Loads")!.Items!.Count == 2, "a new static case with two loads");
+                        var used = ProgramModel.Open(Path.Combine(d19011, "S00-26.sdb"));
+                        var combos = used.Section(1).Field("Combinations")!.Items!.Count;
+                        new SdbEdits(used).DeleteCombination("Total Dead");
+                        var left = ProgramModel.Open(ProgramFile.Read(used.Write())).Section(1).Field("Combinations")!.Items!;
+                        Check(left.Count == combos - 1 && left.All(x => (x.Field("Cases")?.Items ?? []).All(e => e.Items![0].Number != 1 || e.Field("Case")!.Number <= left.Count)),
+                            "a combination other combinations use is deleted, and taken out of theirs");
                         if (!string.IsNullOrEmpty(big) && File.Exists(Path.Combine(big, "P01.sdb")))
                         {
                         var pile = ProgramModel.Open(Path.Combine(big, "P01.sdb"));

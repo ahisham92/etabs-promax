@@ -349,9 +349,11 @@ public static class StructureTools
         }
         var group = a.Need("group");
         var quads = a.Text("defined_by", "Group").StartsWith("Quad", StringComparison.OrdinalIgnoreCase);
-        // SAP2000's own ALL group holds every object: a quadrilateral cut may name it.
+        // SAP2000's own ALL group holds every object: a quadrilateral cut may name it, and in a SAP2000 model a cut by
+        // group may too (every SAP2000 model has ALL; SAP2000 button test, Ahmed 2026-12-05).
         var g = Groups(link.Model).Find(x => x.Name == group);
-        if (g is null && !(quads && group.Equals("ALL", StringComparison.OrdinalIgnoreCase))) throw new ToolInputException($"There is no group '{group}'. Make it with define_group and put the objects to cut in it.");
+        var sapAll = group.Equals("ALL", StringComparison.OrdinalIgnoreCase) && (quads || link.Model.Target == "sap2000");
+        if (g is null && !sapAll) throw new ToolInputException($"There is no group '{group}'. Make it with define_group and put the objects to cut in it.");
         if (g is not null && g.Members.Count == 0 && !quads) throw new ToolInputException($"The group {group} is empty: put the objects to cut in it first.");
         // A quadrilateral is 4 points; kept as "x,y,z;x,y,z;x,y,z;x,y,z" with "|" between quadrilaterals.
         var quadText = "";

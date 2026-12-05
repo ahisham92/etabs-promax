@@ -36,10 +36,14 @@ static class SdbButtonTests
         var engine = Fresh(model, out var work);
         try
         {
-            var found = CsiProMax.Assistant.Tools.HandModel.Tools[tool];
-            var input = new CsiProMax.Tools.ToolArgs(JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(args)!);
-            var result = new CsiProMax.Tools.ModelTool(found).Execute(new CsiProMax.ETABS.EtabsApp(engine), input);
+            CsiProMax.Tools.ToolResult Call(string t, string json) =>
+                new CsiProMax.Tools.ModelTool(CsiProMax.Assistant.Tools.HandModel.Tools[t]).Execute(new CsiProMax.ETABS.EtabsApp(engine), new CsiProMax.Tools.ToolArgs(JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(json)!));
+            // A command that needs a definition first gets it in the same copy (each command runs on a fresh copy).
+            if (Before.TryGetValue(tool, out var before) && Call(before.Tool, before.Args) is { IsError: true } pre) throw new Exception($"{before.Tool} first failed: " + pre.Text[..Math.Min(300, pre.Text.Length)]);
+            var result = Call(tool, args);
             var (text, failed) = (result.Text, result.IsError);
+            // A form SAP2000 does not have (P-Delta Options, Live Load Reduction Factors, Spring Properties) answers so and changes nothing.
+            if (failed && tool is "define_pdelta" or "set_live_load_reduction" or "define_spring" && text.Contains("SAP2000 has no", StringComparison.Ordinal)) return;
             if (failed) throw new Exception("the command failed: " + text[..Math.Min(400, text.Length)]);
             if (!engine.Unsaved && engine.Revision == 0) throw new Exception("the command changed nothing: " + text[..Math.Min(300, text.Length)]);
             engine.Save();
@@ -49,6 +53,14 @@ static class SdbButtonTests
         finally { File.Delete(work); }
     }
 
+    /// <summary>The definition a command uses, made first in the same copy: SAP2000 keeps a floor diaphragm only on the
+    /// floors that use it, and a constraint is the joints' (button test, 2026-12-05).</summary>
+    static readonly Dictionary<string, (string Tool, string Args)> Before = new()
+    {
+        ["assign_joint_constraint"] = ("define_constraint", """{"name":"BTN D2","type":"Diaphragm","axis":"Z"}"""),
+        ["assign_diaphragm_data"] = ("define_diaphragm", """{"name":"BTN D1"}"""),
+    };
+
     /// <summary>The commands, with arguments on objects the model has.</summary>
     static IEnumerable<(string Tool, string Args)> Calls(string model)
     {
@@ -57,6 +69,9 @@ static class SdbButtonTests
         var m = e.Model;
         var frame = m.LineAssigns.First(a => a.Section is not null);
         var f = $"\"{frame.Label}@{frame.Story}\"";
+        // A frame that is not a column (the Modeler keeps a column running upward; D19011's first frame is one).
+        var beamAssign = m.LineAssigns.FirstOrDefault(x => x.Section is not null && m.Lines.FirstOrDefault(l => l.Label == x.Label) is { } ln && ln.Kind != CsiProMax.Model.LineKind.Column) ?? frame;
+        var beam = $"\"{beamAssign.Label}@{beamAssign.Story}\"";
         var otherSection = m.LineAssigns.Select(a => a.Section).First(s => s is not null && s != frame.Section);
         var area = m.AreaAssigns.FirstOrDefault(a => a.Section is not null);
         var a = area is null ? null : $"\"{area.Label}@{area.Story}\"";
@@ -64,7 +79,8 @@ static class SdbButtonTests
         var joint = m.PointAssigns.FirstOrDefault(p => string.IsNullOrEmpty(p.Restraint)) ?? m.PointAssigns.First();
         var j = $"\"{joint.Point}@{joint.Story}\"";
         var pattern = m.LoadPatterns[0].Name;
-        var c = m.LoadCases.FirstOrDefault()?.Name ?? pattern;
+        // A case that runs now (the pile model's MODAL is set not to run already, so leaving it out changes nothing).
+        var c = CsiProMax.Model.RunCases.List(m).FirstOrDefault(x => x.Run).Name ?? pattern;
         var story = frame.Story;
         var stories = m.Stories.Select(x => x.Name).ToList();
         var top = stories[^1];
@@ -75,9 +91,6 @@ static class SdbButtonTests
         var material = m.Materials.FirstOrDefault()?.Name ?? "";
         var mat = m.Materials.Select(q => q.Name).FirstOrDefault(n => n.Length > 0) ?? "";
         var groupName = "BTN GROUP";
-        var beamLabels = m.Lines.Where(l => l.StoriesBelowI == 0).Select(l => l.Label).ToHashSet();
-        var beamAssign = m.LineAssigns.FirstOrDefault(q => beamLabels.Contains(q.Label) && q.Section is not null) ?? frame;
-        var fb = $"\"{beamAssign.Label}@{beamAssign.Story}\"";
         var concrete = m.Materials.FirstOrDefault(q => q.IsConcrete)?.Name ?? mat;
         var tendon = m.Materials.FirstOrDefault(q => q.Type.Equals("Tendon", StringComparison.OrdinalIgnoreCase))?.Name ?? mat;
         var zTop = m.Stories[0].Elevation + m.Stories.Skip(1).Sum(q => q.Height);
@@ -109,7 +122,6 @@ static class SdbButtonTests
             ("assign_frame_data", $$$"""{"objects":[{{{f}}}],"modifiers":{"I2MOD":0.35,"I3MOD":0.35,"JMOD":0.5}}"""),
             ("assign_frame_data", $$$"""{"objects":[{{{f}}}],"release_i":["M3"],"release_j":["M3"]}"""),
             ("assign_joint_data", $$$"""{"objects":[{{{j}}}],"restraint":["UX","UY","UZ"]}"""),
-            ("define_diaphragm", """{"name":"BTN D1"}"""),
             ("define_constraint", """{"name":"BTN D2","type":"Diaphragm","axis":"Z"}"""),
             ("assign_joint_constraint", $$$"""{"objects":[{{{j}}}],"constraint":"BTN D2"}"""),
             ("define_load_case", """{"name":"BTN MODAL","type":"Modal - Eigen","max_modes":20,"min_modes":1}"""),
@@ -136,17 +148,20 @@ static class SdbButtonTests
             ("add_grids", """{"grids":[{"label":"BTN","direction":"X","coordinate":123.5}]}"""),
             ("move_objects", $$$"""{"objects":[{{{f}}}],"dx":0.1}"""),
             ("replicate_objects", $$$"""{"objects":[{{{f}}}],"mode":"linear","dx":0.5,"number":1}"""),
-            ("divide_frames", $$$"""{"objects":[{{{fb}}}],"parts":2}"""),
-            ("reverse_frames", $$$"""{"objects":[{{{fb}}}]}"""),
+            ("divide_frames", $$$"""{"objects":[{{{beam}}}],"parts":2}"""),
+            ("reverse_frames", $$$"""{"objects":[{{{beam}}}]}"""),
             ("delete_objects", $$$"""{"frames":[{{{f}}}]}"""),
             ("delete_definition", """{"kind":"combination","name":"__FIRST_COMBO__"}"""),
         };
         if (a is not null)
         {
-            calls.Add(("set_section", $$$"""{"areas":[{{{a}}}],"section":"{{{shell}}}"}"""));
+            // Only where the model has another shell section to change to (the pile model has one).
+            if (otherShell is not null) calls.Add(("set_section", $$$"""{"areas":[{{{a}}}],"section":"{{{shell}}}"}"""));
             calls.Add(("set_loads", $$$"""{"areas":[{{{a}}}],"pattern":"{{{pattern}}}","value":1.5,"add":true}"""));
             calls.Add(("assign_shell_data", $$$"""{"objects":[{{{a}}}],"modifiers":{"F11MOD":0.25,"F22MOD":0.25,"M11MOD":0.25,"M22MOD":0.25}}"""));
-            calls.Add(("assign_diaphragm_data", $$$"""{"objects":[{{{a}}}],"diaphragm":"BTN D1"}"""));
+            // A diaphragm goes on a floor (D19011's first area is a wall).
+            if (m.AreaAssigns.FirstOrDefault(x => m.Area(x.Label)?.Kind == CsiProMax.Model.AreaKind.Floor) is { } floor)
+                calls.Add(("assign_diaphragm_data", $$$"""{"objects":["{{{floor.Label}}}@{{{floor.Story}}}"],"diaphragm":"BTN D1"}"""));
             calls.Add(("reverse_objects", $$$"""{"kind":"area","objects":[{{{a}}}]}"""));
             calls.Add(("delete_objects", $$$"""{"areas":[{{{a}}}]}"""));
         }

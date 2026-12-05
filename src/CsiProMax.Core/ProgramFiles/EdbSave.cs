@@ -42,6 +42,11 @@ public static class EdbSave
         }
     }
 
+    /// <summary>The link lines the Engine's linear values make: its type, an active direction, a stiffness or damping.</summary>
+    static readonly Regex LinkWords = new(@"^LINKPROP ""[^""]*"" (TYPE ""[^""]*""|DOF ""[UR][123]""|[UR][123](STIFF|DAMP) \S+( [UR][123](STIFF|DAMP) \S+)*)$", RegexOptions.CultureInvariant);
+
+    static readonly string[] LinkDofNames = ["U1", "U2", "U3", "R1", "R2", "R3"];
+
     static readonly string[] PatternTypes = ["", "Dead", "Super Dead", "Live", "Reducible Live", "Seismic", "Wind", "Snow", "Other", "", "Temperature", "Roof Live"];
 
     /// <summary>The file's model, read without the program, as the Engine opens it.</summary>
@@ -67,8 +72,8 @@ public static class EdbSave
         var edits = new List<string>();
         // What the text file has no place for (rows of ETABS's own definition tables, SAP2000/SAFE extras) is not in the
         // read-back comparison, so a change to it is refused here rather than left out unsaid.
-        foreach (var (what, a, b) in new (string, object?, object?)[] { ("definition table rows", before.DefinitionTables, target.DefinitionTables), ("program extras", before.Extras, target.Extras) })
-            if (System.Text.Json.JsonSerializer.Serialize(a) != System.Text.Json.JsonSerializer.Serialize(b)) refused.Add($"a change to {what} is not written into the .EDB by the Engine yet");
+        refused.AddRange(TableRowRefusals(before, target));
+        if (System.Text.Json.JsonSerializer.Serialize(before.Extras) != System.Text.Json.JsonSerializer.Serialize(target.Extras)) refused.Add("a change to program extras is not written into the .EDB by the Engine yet");
         foreach (var (what, a, b) in new (string, string, string)[] { ("definition", TablesOf(before), TablesOf(target)) })
             if (a != b) refused.Add($"a change to {what} rows the text file has no place for (forms' table rows) is not written into the .EDB by the Engine yet");
         foreach (var c in target.Combos.Where(c => c.Notes is not null || c.Auto)) if (before.Combos.FirstOrDefault(b => b.Name == c.Name) is not { } was || was.Notes != c.Notes || was.Auto != c.Auto) refused.Add($"combination {c.Name}: notes or auto design combination are not written into the .EDB by the Engine yet");
@@ -294,6 +299,17 @@ public static class EdbSave
         // Materials: a new concrete, copied from a concrete the file has, with its own strength.
         foreach (var m in now.Materials.Where(m => was.Materials.All(w => w.Name != m.Name)))
         {
+            // A rebar or tendon: a copy of one of the file's of that type (H07, H09 of batch H), given the Engine's values.
+            if (m.Type is "Rebar" or "Tendon")
+            {
+                string[] values = ["GRADE", "WEIGHTPERVOLUME", "E", "A", "FY", "FU", "FYE", "FUE"];
+                var kin = was.Materials.Where(w => w.Type == m.Type).ToList();
+                var uni = Like(kin, m, values) ?? kin.FirstOrDefault();
+                if (uni is null || m.Number("E") is null) { No($"material {m.Name} ({m.Type})"); continue; }
+                var (g, wt, ev, av, fy, fu, fye, fue) = (m.Get("GRADE"), m.Number("WEIGHTPERVOLUME"), m.Number("E"), m.Number("A"), m.Number("FY"), m.Number("FU"), m.Number("FYE"), m.Number("FUE"));
+                Do($"add {m.Type.ToLowerInvariant()} {m.Name}", e => { e.AddUniaxialMaterial(m.Name, uni!.Name); e.SetUniaxialMaterial(m.Name, g, wt, ev, av, fy, fu, fye, fue); });
+                continue;
+            }
             var like = Like(was.Materials.Where(w => w.IsConcrete), m, ["FC", "GRADE"]) ?? was.Materials.LastOrDefault(w => w.IsConcrete);
             if (!m.IsConcrete || like is null || m.Number("FC") is not { } fc) { No($"material {m.Name} ({m.Type})"); continue; }
             var (grade, weight, em, um, am) = (m.Get("GRADE"), m.Number("WEIGHTPERVOLUME"), m.Number("E"), m.Number("U"), m.Number("A"));
@@ -347,6 +363,29 @@ public static class EdbSave
             var shellOther = like is null;
             like ??= was.ShellSections.LastOrDefault(w => w.Get("PROPTYPE") == kind && w.Get("MODELINGTYPE") == sp.Get("MODELINGTYPE") && w.Get("SLABTYPE") == sp.Get("SLABTYPE"));
             var shellMods = AreaModifiers(sp.Lines);
+            // A slab of a slab or modelling type the file has none of (a drop panel, a ribbed slab, a plate): from a plain
+            // slab, given its type, as ETABS 23.2 saved H11-H13 of batch H. A ribbed slab always so, for its ribs.
+            if (kind == "Slab" && (like is null || sp.Get("SLABTYPE") == "Ribbed") && sp.Thickness is { } st && sp.Get("SLABTYPE") is { } slabType && sp.Get("MODELINGTYPE") is { } modeling
+                && was.ShellSections.Where(w => w.Get("PROPTYPE") == "Slab" && w.Get("SLABTYPE") == "Slab" && w.Get("MODELINGTYPE") is "ShellThin" or "ShellThick" && w.Get("ONEWAYLOADDIST") is null)
+                    .OrderBy(w => w.Material == sp.Material ? 0 : 1).FirstOrDefault() is { } plain)
+            {
+                EdbEdits.Ribs? ribs = null;
+                if (slabType == "Ribbed")
+                {
+                    if (sp.Number("OVERALLDEPTH") is not { } depth || sp.Number("SLABRIBWIDTHTOP") is not { } top || sp.Number("SLABRIBWIDTHBOTTOM") is not { } bottom
+                        || sp.Number("SLABRIBSPACING") is not { } spacing || sp.Number("SLABRIBPARALLELTOAXIS") is not { } axis)
+                    { No($"shell property {sp.Name} (Ribbed)"); continue; }
+                    ribs = new EdbEdits.Ribs(depth, top, bottom, spacing, (int)axis);
+                }
+                var (spMat, otherMat) = (sp.Material, plain.Material != sp.Material);
+                Do($"add {slabType.ToLowerInvariant()} slab property {sp.Name} {N(st)}", e =>
+                {
+                    e.AddSlabPropertyOfType(sp.Name, plain.Name, slabType, modeling, st, ribs);
+                    if (otherMat) e.SetSectionMaterial(sp.Name, spMat, frame: false);
+                    e.SetShellPropertyModifiers(sp.Name, shellMods);
+                });
+                continue;
+            }
             if (like is null || sp.Thickness is not { } t || kind is not ("Slab" or "Wall")) { No($"shell property {sp.Name} ({kind})"); continue; }
             var spMaterial = sp.Material;
             if (kind == "Slab") Do($"add slab property {sp.Name} {N(t)}", e => { e.AddSlabProperty(sp.Name, like.Name, t); if (shellOther) e.SetSectionMaterial(sp.Name, spMaterial, frame: false); e.SetShellPropertyModifiers(sp.Name, shellMods); });
@@ -722,8 +761,72 @@ public static class EdbSave
         }
         foreach (var line in wasBars.Where(l => !Lines(now).ContainsKey(l))) No($"deleting or changing rebar size ({line})");
 
+        // New tendon sections (Define > Section Properties > Tendon Sections): a copy of a tendon section the file has, with
+        // the Engine's material and strand area (156 of series 3: TEN1).
+        var (wasText, nowText) = (Lines(was), Lines(now));
+        var wasTendons = wasText.Keys.Where(l => l.StartsWith("TENDONSECTION ", StringComparison.Ordinal)).ToHashSet();
+        var tendonLike = wasTendons.Select(l => E2kText.Tokenize(l)).Where(t => t.Count > 1).Select(t => t[1].Trim('"')).FirstOrDefault();
+        foreach (var line in nowText.Keys.Where(l => l.StartsWith("TENDONSECTION ", StringComparison.Ordinal) && !wasTendons.Contains(l)))
+        {
+            var t = E2kText.Tokenize(line);
+            var tendon = t.Count > 1 ? t[1].Trim('"') : "";
+            if (wasTendons.Any(w => E2kText.Tokenize(w) is { Count: > 1 } wt && wt[1] == t[1]) || tendonLike is null || Number(t, "STRANDAREA") is not { } strand
+                || E2kText.Value(t, "MATERIAL") is not { } material || t.Count != 6)
+            { No($"tendon section {tendon}"); continue; }
+            var mat = material.Trim('"');
+            Do($"add tendon section {tendon}", e => e.AddTendonProperty(tendon, tendonLike, strand, mat));
+        }
+        foreach (var line in wasTendons.Where(l => !nowText.ContainsKey(l))) No($"deleting or changing tendon section ({line})");
+
+        // New linear links (Define > Section Properties > Link/Support Properties), uncoupled directions with stiffness and
+        // damping, as ETABS 23.2 saved H01 of batch H; any other new, changed or deleted link is named.
+        {
+            Dictionary<string, List<string>> ByLink(Dictionary<string, int> text)
+            {
+                var d = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+                foreach (var (l, n) in text)
+                    if (l.StartsWith("LINKPROP ", StringComparison.Ordinal) && E2kText.Tokenize(l) is { Count: > 1 } t)
+                        for (var i = 0; i < n; i++) (d.TryGetValue(t[1], out var x) ? x : d[t[1]] = []).Add(l);
+                foreach (var x in d.Values) x.Sort(StringComparer.Ordinal);
+                return d;
+            }
+            var (wasLinks, nowLinks) = (ByLink(wasText), ByLink(nowText));
+            var linearLike = PropertyDefs.Links(was).FirstOrDefault(x => x.Type == "LINEAR")?.Name;
+            foreach (var (key, lines) in nowLinks)
+            {
+                var link = key.Trim('"');
+                if (wasLinks.TryGetValue(key, out var old)) { if (!old.SequenceEqual(lines)) No($"changing link property {link}"); continue; }
+                var def = PropertyDefs.Links(now).Find(x => x.Name == link);
+                var dofs = def?.Dofs.Select(kv => (Dof: Array.IndexOf(LinkDofNames, kv.Key), kv.Value.Stiff, kv.Value.Damp)).ToList();
+                // A gap, hook or rubber isolator the Engine holds with linear values only (no nonlinear words) is
+                // ETABS's record of that type with its nonlinear flags off (H02, H03, H06).
+                var type = def?.Type switch { "LINEAR" => 1, "GAP" => 3, "HOOK" => 4, "RUBBER ISOLATOR" => 6, _ => 0 };
+                if (def is null || type == 0 || linearLike is null || dofs!.Any(d => d.Dof < 0) || lines.Any(l => !LinkWords.IsMatch(l)))
+                { No($"link property {link} ({def?.Type ?? "?"})"); continue; }
+                Do($"add {def.Type.ToLowerInvariant()} link {link}", e => e.AddLinearLink(link, linearLike!, dofs!, type));
+            }
+            foreach (var key in wasLinks.Keys.Where(k => !nowLinks.ContainsKey(k))) No($"deleting link property {key.Trim('"')}");
+        }
+
+        // The steel design code and its demand/capacity limit, the STEELPREFERENCE words the file is read with (H15a, H15b).
+        {
+            var (wasSteel, nowSteel) = (ProgramForms.E2kPreferences(was, "steel"), ProgramForms.E2kPreferences(now, "steel"));
+            foreach (var key in wasSteel.Keys.Union(nowSteel.Keys, StringComparer.OrdinalIgnoreCase).OrderBy(k => k.Equals("CODE", StringComparison.OrdinalIgnoreCase) ? 0 : 1))
+            {
+                var (from, to) = (wasSteel.GetValueOrDefault(key), nowSteel.GetValueOrDefault(key));
+                if (from == to) continue;
+                if (key.Equals("CODE", StringComparison.OrdinalIgnoreCase) && to is { Length: > 0 }) Do($"steel design code {to}", e => e.SetSteelCode(to));
+                else if (key.Equals("SRLIMIT", StringComparison.OrdinalIgnoreCase) && double.TryParse(to, NumberStyles.Float, CultureInfo.InvariantCulture, out var limit))
+                {
+                    // A code change puts back that code's own limit first; the Engine's value is set after it.
+                    Do($"steel design limit {to}", e => e.SetSteelRatioLimit(limit));
+                }
+                else No($"the steel design preference {key} {to ?? "(removed)"}");
+            }
+        }
+
         // Everything else the two models hold, compared as text: any other difference is named.
-        var covered = new HashSet<string>(StringComparer.Ordinal) { "REBARDEFINITION", "LOADPATTERN", "COMBO", "LINEASSIGN", "AREAASSIGN", "POINTASSIGN", "LINELOAD", "SHELLUNIFORMLOAD", "AREALOAD", "POINTLOAD",
+        var covered = new HashSet<string>(StringComparer.Ordinal) { "STEELPREFERENCE", "REBARDEFINITION", "TENDONSECTION", "LINKPROP", "LOADPATTERN", "COMBO", "LINEASSIGN", "AREAASSIGN", "POINTASSIGN", "LINELOAD", "SHELLUNIFORMLOAD", "AREALOAD", "POINTLOAD",
             "MATERIAL", "FRAMESECTION", "CONCRETESECTION", "SHELLPROP", "STORY", "LOADCASE", "LINE", "AREA", "POINT", "GRID" };
         foreach (var d in Differences(was, now))
         {
@@ -815,6 +918,57 @@ public static class EdbSave
         }));
         var want = Words(wanted);
         return candidates.LastOrDefault(c => Words(c) == want);
+    }
+
+    /// <summary>
+    /// The changes to the program's own table rows the Engine keeps beside its text model (StructuralModel.DefinitionTables)
+    /// that the .EDB would lose, each by its table and names. A row the text model says in full is no loss: the same
+    /// table row comes out of the Engine's text model (EtabsTableRows, ETABS 23.2's own table forms), so the text lines
+    /// are what is written and read back (a user-defined function's points, a shell load set, a tendon section). Every
+    /// other changed row is named, table by table, in place of one refusal for all (every-button test, 2026-12-05).
+    /// </summary>
+    public static List<string> TableRowRefusals(StructuralModel before, StructuralModel target)
+    {
+        var said = new List<string>();
+        var (a, b) = (before.DefinitionTables ?? [], target.DefinitionTables ?? []);
+        Dictionary<string, List<Dictionary<string, string>>>? fromText = null;
+        foreach (var table in a.Keys.Union(b.Keys, StringComparer.OrdinalIgnoreCase).OrderBy(t => t, StringComparer.Ordinal))
+        {
+            var (was, now) = (a.GetValueOrDefault(table) ?? [], b.GetValueOrDefault(table) ?? []);
+            var gone = Unmatched(was, now);
+            var added = Unmatched(now, was);
+            if (gone.Count == 0 && added.Count == 0) continue;
+            fromText ??= CsiProMax.CsiTables.EtabsTableRows.Of(target);
+            var said1 = fromText.FirstOrDefault(kv => kv.Key.Equals(table, StringComparison.OrdinalIgnoreCase)).Value ?? [];
+            var shown = added.Where(r => !said1.Any(t => Holds(t, r)))
+                // A row taken away is no loss when the text model no longer says it either (the definition went with it).
+                .Concat(gone.Where(r => said1.Any(t => Holds(t, r)))).ToList();
+            if (shown.Count == 0) continue;
+            var names = shown.Select(r => r.GetValueOrDefault("Name") ?? r.Values.FirstOrDefault() ?? "").Where(n => n.Length > 0).Distinct().Take(4).ToList();
+            var whose = names.Count > 0 ? " (" + string.Join(", ", names) + ")" : "";
+            said.Add(table.StartsWith("Engine - ", StringComparison.Ordinal)
+                ? $"a change to the Engine's own {table[9..]} rows{whose}, which the program's file has no place for, is not written into the .EDB by the Engine yet"
+                : $"a change to the {table} rows{whose} is not written into the .EDB by the Engine yet");
+        }
+        return said;
+
+        static List<Dictionary<string, string>> Unmatched(List<Dictionary<string, string>> from, List<Dictionary<string, string>> other)
+        {
+            var left = other.Select(Row).GroupBy(x => x).ToDictionary(g => g.Key, g => g.Count());
+            var list = new List<Dictionary<string, string>>();
+            foreach (var r in from)
+            {
+                var key = Row(r);
+                if (left.GetValueOrDefault(key) > 0) left[key]--;
+                else list.Add(r);
+            }
+            return list;
+        }
+        static string Row(Dictionary<string, string> r) => string.Join("\u0001", r.Where(kv => kv.Value.Length > 0).OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key + "=" + kv.Value));
+        // The text model's row says every value the Engine's row gives (numbers by value).
+        static bool Holds(Dictionary<string, string> text, Dictionary<string, string> row) =>
+            row.All(kv => kv.Value.Length == 0 || kv.Key.Equals("GUID", StringComparison.OrdinalIgnoreCase)
+                || text.TryGetValue(kv.Key, out var v) && (v == kv.Value || E2kText.TryNumber(v, out var x) && E2kText.TryNumber(kv.Value, out var y) && Math.Abs(x - y) <= 1e-9 * Math.Max(1, Math.Abs(y))));
     }
 
     /// <summary>The forms' table rows of every definition and assignment, by name, as one text to compare.</summary>
