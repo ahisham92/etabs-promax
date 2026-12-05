@@ -205,6 +205,16 @@ static class EdbSaveTests
             Check(r.Written, "refused: " + string.Join("; ", r.Refused));
         });
 
+        // Draw > Draw Floor Openings (draw_opening, CPM-OPEN in the every-button test) on four new plan points.
+        yield return ("edb save: an opening on new plan points is written", () =>
+        {
+            var model = EdbSave.Open(copy);
+            var story = model.Stories[3].Name;
+            SlabDefs.SetOpening(model, "CPM-OPEN", story, [[994, 991], [995, 991], [995, 992], [994, 992]]);
+            var r = EdbSave.Save(copy, model, Out("opening"));
+            Check(r.Written, "refused: " + string.Join("; ", r.Refused));
+        });
+
         yield return ("edb save: the run copy opened and saved unchanged writes nothing", () =>
         {
             var model = EdbSave.Open(copy);

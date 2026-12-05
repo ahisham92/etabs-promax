@@ -794,7 +794,7 @@ public sealed partial class EdbEdits
     /// opening bay, and the shell copied from a floor with no property, the opening flag, no slab design record, no
     /// modifiers or loads, its edges, area, perimeter, centroid, polar moment and the area each corner carries.</summary>
     /// <returns>The area's name.</returns>
-    public string AddOpening(IReadOnlyList<(double X, double Y)> corners, double z, string? name = null)
+    public string AddOpening(IReadOnlyList<(double X, double Y)> corners, double z, string? name = null, IReadOnlyList<string?>? pointNames = null)
     {
         if (corners.Count != 4) throw Refused($"an opening of {corners.Count} corners; the series added one of four");
         var shape = Polygon(corners);
@@ -814,8 +814,10 @@ public sealed partial class EdbEdits
 
         var planPoints = new List<long>();
         var corner = new List<Value>();
+        var at = 0;
         foreach (var (x, y) in corners)
         {
+            NewPointName = pointNames?.ElementAtOrDefault(at++);
             var point = AppendPoint(points, x, y, PointName(points));
             points[point - 1].Field("Selected")!.Number = 1;
             planPoints.Add(point);
@@ -845,6 +847,8 @@ public sealed partial class EdbEdits
         bays.Items.Add(bay);
 
         var shell = Fresh(template);
+        // An opening carries no load set of its own, whatever the floor copied had (every-button test, run copy 2026-12-05).
+        if (shell.Field("LoadSet") is { } openingLoadSet) openingLoadSet.Number = 0;
         var g = shell.Items!;
         SetText(g[SName], name);
         g[SBay].Number = bays.Items.Count;

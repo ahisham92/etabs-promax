@@ -486,6 +486,19 @@ public static class EdbSave
             if (names.Areas.ContainsKey((a.Label, a.Story))) continue;
             var area = now.Areas.Find(x => x.Label == a.Label);
             var label = $"new area {a.Label} at {a.Story}";
+            // An opening on four new plan points of one level (draw_opening), as series 3's 120 added one; the Engine and
+            // the reader both keep it as AREA "x" AREA n (SlabDefs.Openings).
+            var opening = area is null && SlabDefs.IsOpening(a) ? SlabDefs.Openings(now).Find(o => o.Name == a.Label && o.Story == a.Story) : null;
+            if (opening is not null && opening.Plan.Count == 4 && opening.Plan.All(p => was.Points.All(w => Math.Abs(w.X - p[0]) > 1e-9 || Math.Abs(w.Y - p[1]) > 1e-9))
+                && StoryIndex(a.Story) is var osi and > 0)
+            {
+                var corners = opening.Plan.Select(p => (p[0], p[1])).ToList();
+                var onames = corners.Select(c => (string?)now.Points.First(p => p.Below == 0 && p.X == c.Item1 && p.Y == c.Item2).Name).ToList();
+                var (olab, ost, oz) = (a.Label, a.Story, now.Elevation(osi));
+                planned.Add(("area", olab, ost));
+                Do($"{label}: opening", e => { e.NewLabel = olab; newAreas[(olab, ost)] = e.AddOpening(corners, oz, null, onames); e.NewLabel = null; });
+                continue;
+            }
             if (area is null || a.Section is not { Length: > 0 } prop) { No(label); continue; }
             var si = StoryIndex(a.Story);
             var (lab, astory) = (a.Label, a.Story);
