@@ -146,13 +146,35 @@ public static class EdbSave
         differ = differ.Where(d => !AutoDifference(d, target, autos)).ToList();
         var backAuto = AutoLines(back);
         foreach (var (pattern, expected) in autos)
-            if (expected.Length > 0 ? !(backAuto.TryGetValue(pattern, out var got) && got.Contains(expected)) : backAuto.ContainsKey(pattern))
+            if (expected.Length > 0 ? !(backAuto.TryGetValue(pattern, out var got) && Covers(got, expected)) : backAuto.ContainsKey(pattern))
                 differ.Add(expected.Length > 0 ? $"the code load of {pattern} did not read back as {expected}" : $"the code load of {pattern} is still in the file");
         if (differ.Count > 0) return new Result(false, edits, differ.Select(d => "read back: " + d).Take(12).ToList());
         var temp = output + ".writing";
         File.WriteAllBytes(temp, bytes);
         File.Move(temp, output, overwrite: true);
         return new Result(true, edits, [], back, dropped);
+    }
+
+    /// <summary>The file's lines of a pattern's code load hold every word the Engine's give, with the same value (ETABS
+    /// keeps the other codes' and options' values in the record; those the Engine does not give are its own).</summary>
+    static bool Covers(List<string> file, string expected)
+    {
+        foreach (var line in expected.Split('\n'))
+        {
+            var want = E2kText.Tokenize(line);
+            var head = want[0] == "WINDEXPOSURE" ? 4 : 3;
+            bool Has(string have)
+            {
+                var t = E2kText.Tokenize(have);
+                if (t.Count < head || !t.Take(head).SequenceEqual(want.Take(head))) return false;
+                var pairs = new Dictionary<string, string>(StringComparer.Ordinal);
+                for (var i = head; i + 1 < t.Count; i += 2) pairs[t[i]] = t[i + 1];
+                for (var i = head; i + 1 < want.Count; i += 2) if (pairs.GetValueOrDefault(want[i]) != want[i + 1]) return false;
+                return true;
+            }
+            if (!file.Any(Has)) return false;
+        }
+        return true;
     }
 
     /// <summary>A read-back difference that is a code load's: the Engine's story forces of a pattern with a code load, the
@@ -310,11 +332,13 @@ public static class EdbSave
         foreach (var p in now.LoadPatterns.Where(p => p.Auto is not null))
         {
             if (EdbAutoLoads.Line(now, p, out var why) is not { } line) { No($"the {p.Auto!.Kind.ToLowerInvariant()} code {p.Auto.Code} on {p.Name} ({why})"); continue; }
-            var normal = Normal(line);
+            var normal = string.Join("\n", line.Split('\n').Select(Normal));
             autos[p.Name] = normal;
-            if (fileAuto.TryGetValue(p.Name, out var have) && have.Count == 1 && have[0] == normal) continue;
-            var (name, tokens) = (p.Name, E2kText.Tokenize(normal));
-            Do($"{name}: {p.Auto!.Code} {p.Auto.Kind.ToLowerInvariant()}, as ETABS's own automatic load {E2kText.Unquote(tokens[2])}", e => e.SetAutoLateral(name, tokens));
+            if (fileAuto.TryGetValue(p.Name, out var have) && Covers(have, normal)) continue;
+            var parts = normal.Split('\n');
+            var (name, tokens) = (p.Name, E2kText.Tokenize(parts[0]));
+            double? angle = parts.Length > 1 && E2kText.TryNumber(E2kText.Value(E2kText.Tokenize(parts[1]), "ANGLE"), out var an) ? an : null;
+            Do($"{name}: {p.Auto!.Code} {p.Auto.Kind.ToLowerInvariant()}, as ETABS's own automatic load {E2kText.Unquote(tokens[2])}", e => e.SetAutoLateral(name, tokens, angle));
         }
         foreach (var (pattern, lines) in fileAuto)
         {

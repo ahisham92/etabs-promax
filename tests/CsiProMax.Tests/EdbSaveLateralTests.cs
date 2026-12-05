@@ -77,5 +77,20 @@ static class EdbSaveLateralTests
             var (off, _, _) = Written("seismic-off", m => EtabsLoadTables.ClearCode(m, "CPM-EQ"), file);
             Check(Auto(off, "CPM-EQ").Length == 0 && Auto(off, "CPM-UC").Length > 0, "taking off: " + Auto(off, "CPM-EQ"));
         });
+
+        yield return ("edb save lateral: wind codes ETABS has, as its own automatic wind loads at the Engine's angle", () =>
+        {
+            var codes = new[] { "ASCE 7-22", "ASCE 7-16", "ASCE 7-10", "ASCE 7-05", "Eurocode 1 2005", "IS 875:2015", "IS 875:1987" };
+            var (back, r, file) = Written("wind", m =>
+            {
+                for (var i = 0; i < codes.Length; i++)
+                    m.AddLoadPattern("CPM-W" + i, "Wind", 0).Auto = new LateralDef { Kind = LateralCodes.Wind, Code = codes[i], Values = new() { ["Angle"] = i == 1 ? "90" : "0" } };
+                LateralLoads.Refresh(m);
+            });
+            for (var i = 0; i < codes.Length; i++) Check(Auto(back, "CPM-W" + i).Length > 0, codes[i] + ": no WIND line");
+            Check(Auto(back, "CPM-W1").Contains("SPEED 115") && Auto(back, "CPM-W1").Contains("EXPOSURE \"C\"") && Auto(back, "CPM-W1").Contains("CASE ALL"), Auto(back, "CPM-W1"));
+            Check(back.UnparsedLines.Values.SelectMany(l => l).Any(l => l.Contains("\"CPM-W1\"") && l.Contains("WINDEXPOSURE") && System.Text.RegularExpressions.Regex.IsMatch(l, @"ANGLE\s+90")), "the angle of CPM-W1");
+            Check(EdbSave.Save(file, EdbSave.Open(file), file + ".again") is { Written: false, Refused.Count: 0 }, "a second save wrote something");
+        });
     }
 }

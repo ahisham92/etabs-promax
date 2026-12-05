@@ -22,7 +22,7 @@ public static partial class EdbModel
         for (var i = 3; i + 1 < line.Count; i += 2) words[line[i]] = E2kText.Unquote(line[i + 1]);
         string Need(string key) => words.TryGetValue(key, out var v) ? v : throw new InvalidDataException($"The {code} line has no {key}.");
         double Num(string key) => E2kText.TryNumber(Need(key), out var d) ? d : throw new InvalidDataException($"{key} {Need(key)} is not a number.");
-        if (wind) throw new NotSupportedException($"Automatic wind loads by {code} are not written by the Engine yet.");
+        if (wind) { FillWind(a, code, words, storyPlace); return; }
 
         long number;
         string? spec = null;
@@ -144,5 +144,46 @@ public static partial class EdbModel
         var bytes = v.Bytes is { Length: 8 } b ? (byte[])b.Clone() : new byte[8];
         BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(half), (int)n);
         v.Bytes = bytes;
+    }
+
+    /// <summary>A wind record from its WIND line, exposure from the diaphragms: the reader's Wind words the other way round
+    /// (ASCE 7-10 and 7-16 b11, Eurocode 1 2005, and the codes of <see cref="Writer.WindSpecs"/>, b13-4/5).</summary>
+    static void FillWind(Value a, string code, Dictionary<string, string> words, Func<string, long> storyPlace)
+    {
+        string Need(string key) => words.TryGetValue(key, out var v) ? v : throw new InvalidDataException($"The {code} line has no {key}.");
+        double Num(string key) => E2kText.TryNumber(Need(key), out var d) ? d : throw new InvalidDataException($"{key} {Need(key)} is not a number.");
+        long number;
+        string? spec = null;
+        if (Writer.WindCodes.FirstOrDefault(c => c.Value == code) is { Value: not null } plain) number = plain.Key;
+        else if (Writer.WindSpecs.FirstOrDefault(c => c.Value.Code == code) is { Value.Code: not null } other) (number, spec) = (other.Key, other.Value.Words);
+        else throw new NotSupportedException($"the wind code {code} is not one ETABS 23.2's own files have shown");
+        if (Need("EXPOSUREFROM") != "DIAPHRAGMS") throw new NotSupportedException("wind exposure from area objects");
+        Set(a, 1, number);
+        Set(a, 19, 1);
+        if (words.ContainsKey("WINDWARDCP")) { SetD(a, 20, Num("WINDWARDCP")); SetD(a, 21, Num("LEEWARDCP")); Set(a, 36, 1); }
+        else if (words.ContainsKey("USERCP")) Set(a, 36, 0);
+        Set(a, 11, storyPlace(Need("TOPSTORY")));
+        Set(a, 13, storyPlace(Need("BOTTOMSTORY")));
+        if (words.ContainsKey("PARAPETHEIGHT")) { Set(a, 14, 1); SetD(a, 15, Num("PARAPETHEIGHT")); } else Set(a, 14, 0);
+        if (spec is not null)
+        {
+            var bar = spec.IndexOf(" | ", StringComparison.Ordinal);
+            if (bar >= 0 && spec[..bar] != "U") FillSpec(a, spec[..bar], words);
+            FillSpec(a, bar < 0 ? spec : spec[(bar + 3)..], words);
+            return;
+        }
+        if (number == 16)
+        {
+            SetD(a, 88, Num("VB"));
+            var terrain = Array.IndexOf(new[] { "0", "I", "II", "III", "IV" }, Need("TERRAIN"));
+            Set(a, 89, terrain >= 0 ? terrain : throw new InvalidDataException($"TERRAIN {Need("TERRAIN")}"));
+            foreach (var (key, field) in new[] { ("ORO", 90), ("K11", 91), ("CSCD", 92), ("RHO", 87) }) if (words.ContainsKey(key)) SetD(a, field, Num(key));
+            return;
+        }
+        SetD(a, 40, Num("SPEED"));
+        Set(a, 41, "BCD".IndexOf(Need("EXPOSURE"), StringComparison.Ordinal) + 1 is var e and > 0 ? e : throw new InvalidDataException($"EXPOSURE {Need("EXPOSURE")}"));
+        if (words.ContainsKey("KE")) SetD(a, 42, Num("KE"));
+        foreach (var (key, field) in new[] { ("KZT", 44), ("GUSTFACTOR", 46), ("KD", 45), ("E1", 49), ("E2", 50) }) if (words.ContainsKey(key)) SetD(a, field, Num(key));
+        if (words.TryGetValue("CASE", out var c)) Set(a, 48, c == "ALL" ? 5 : long.Parse(c, CultureInfo.InvariantCulture));
     }
 }
