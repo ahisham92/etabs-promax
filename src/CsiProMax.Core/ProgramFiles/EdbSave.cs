@@ -334,13 +334,15 @@ public static class EdbSave
         foreach (var st in now.Stories)
             if (was.Stories.FirstOrDefault(w => w.Name == st.Name) is { } ws && ws.Height != st.Height && st.Height > 0)
                 Do($"story {st.Name} height {N(st.Height)}", e => e.SetStoryHeight(st.Name, st.Height));
-        // New stories above the top (add_stories), lowest first, as ETABS saved S01; the file's stories keep their order.
-        var onTop = now.Stories.Count > was.Stories.Count && was.Stories.Select(x => x.Name).SequenceEqual(now.Stories.Take(was.Stories.Count).Select(x => x.Name));
-        if (onTop)
-            foreach (var st in now.Stories.Skip(was.Stories.Count))
+        // New stories (add_stories on top, or a story inserted lower down), each directly above the story under it, lowest
+        // first, as ETABS saved S01 and S02; the file's stories keep their order.
+        var kept = now.Stories.Where(st => was.Stories.Any(w => w.Name == st.Name)).Select(st => st.Name).ToList();
+        if (now.Stories.Count > was.Stories.Count && kept.SequenceEqual(was.Stories.Select(w => w.Name)) && now.Stories.Count > 0 && kept.Contains(now.Stories[0].Name))
+            for (var i = 1; i < now.Stories.Count; i++)
             {
-                var (name, height) = (st.Name, st.Height);
-                Do($"add story {name} on top, height {N(height)}", e => e.AddStoryOnTop(name, height));
+                if (kept.Contains(now.Stories[i].Name)) continue;
+                var (name, height, below) = (now.Stories[i].Name, now.Stories[i].Height, now.Stories[i - 1].Name);
+                Do($"add story {name} above {below}, height {N(height)}", e => e.InsertStory(name, height, below));
             }
         else if (now.Stories.Count != was.Stories.Count || now.Stories.Any(st => was.Stories.All(w => w.Name != st.Name))) No("adding, removing or reordering stories");
 

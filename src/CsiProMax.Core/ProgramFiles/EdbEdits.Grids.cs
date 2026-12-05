@@ -177,19 +177,29 @@ public sealed partial class EdbEdits
     /// height, elevation and GUID, not similar to any story and not a master, its diaphragm lists empty; its level guide
     /// is the top story's, at its own elevation. What was on the old top story stops being on the top (the first of a
     /// joint's field 20 flags, a frame's 127 and an area's 64 go to 0).</summary>
-    public void AddStoryOnTop(string name, double height)
+    public void AddStoryOnTop(string name, double height) => InsertStory(name, height, null);
+
+    /// <summary>Inserts a story directly above <paramref name="below"/> (null: above the top story), as ETABS 23.2 saved S02
+    /// of Ahmed's run copy (Edit Stories > Add Story, insert above Tunnel ROOF, 3 m, replicate none): the stories from
+    /// <paramref name="below"/> down are renumbered as on top, and everything above rises by the new story's height as a
+    /// story height change does (R16), the level guides of the stories above with it.</summary>
+    public void InsertStory(string name, double height, string? below)
     {
         if (height <= 0) throw Refused($"a story height of {N(height)}");
         var stories = Stories();
         if (!stories.All(s => Is(s, "Story", 3))) throw Refused("stories not of format 3, the one S01 had");
         if (stories.Any(s => s.Field("Name")?.Text == name)) throw Refused($"a second story named {name}");
+        var k = below is null ? 0 : stories.FindIndex(s => s.Field("Name")?.Text == below);
+        if (k < 0) throw new InvalidDataException($"The model has no story {below}.");
+        if (k == stories.Count - 1 && below is not null && k == 0) throw Refused("a model with only a base");
+        var number = k + 1; // the new story's number, from the top; the story below and every one under it go one down
         var tower = Model.Section(1).All("Tower").Single();
         var t = tower.Items!;
-        var top = stories[0];
-        var topName = top.Field("Name")!.Text;
+        var under = stories[k];
+        var underName = under.Field("Name")!.Text;
         var guides = t[8].Items ?? throw NoTemplate("the tower's level guides");
-        var topGuide = guides.FirstOrDefault(g => g.Class == "Guide" && g.Field("Name")?.Text == topName) ?? throw NoTemplate($"the level guide of {topName}");
-        if (!IsGuide(topGuide) || guides[^1].Class is not null) throw Refused("a tower whose level guides are not as S01 had them");
+        var underGuide = guides.FirstOrDefault(g => g.Class == "Guide" && g.Field("Name")?.Text == underName) ?? throw NoTemplate($"the level guide of {underName}");
+        if (!IsGuide(underGuide) || guides[^1].Class is not null) throw Refused("a tower whose level guides are not as S01 had them");
 
         // Every check first, then the changes: a refusal leaves the model as it was.
         var joints = List(ObjectsSection, JointList, "joints");
@@ -198,13 +208,27 @@ public sealed partial class EdbEdits
         foreach (var j in joints) if (!Is(j, "Joint", 8)) throw Refused($"joint {j.Items![JName].Text} of format {j.Format}");
         foreach (var f in frames) if (!Is(f, "Frame", 17)) throw Refused($"frame {f.Items![FName].Text} of format {f.Format}");
         foreach (var s in shells) if (!Is(s, "Shell", 30)) throw Refused($"area {s.Items![SName].Text} of format {s.Format}");
+        foreach (var a in Model.Section(LoadsSection).All("AutoSeismicLoad")) if (a.Format != 10) throw Refused($"an auto seismic load of format {a.Format}");
+        foreach (var a in Model.Section(LoadsSection).All("AutoWindLoad")) if (a.Format != 11) throw Refused($"an auto wind load of format {a.Format}");
 
-        var story = Fresh(top);
+        // A column or wall from the story below up across the new level stays one object over two stories in ETABS (S02:
+        // its bay's story span goes up one, and ETABS relabels the bays); that is not written yet, so it is refused by name.
+        if (k > 0)
+        {
+            bool Crosses(IEnumerable<long> ends) { var e = ends.ToList(); return e.Any(n => n < number) && e.Any(n => n >= number); }
+            long JointStory(long j) => j >= 1 && j <= joints.Count ? joints[(int)j - 1].Items![JStory].Number : 0;
+            var frame = frames.FirstOrDefault(f => Crosses(f.Items![FJoints].Items!.Select(e => JointStory(e.Number))));
+            if (frame is not null) throw Refused($"a story inserted under frame {frame.Items![FName].Text}, which crosses its level (ETABS keeps it over two stories)");
+            var area = shells.FirstOrDefault(sh => Crosses(sh.Items![SJoints].Items!.Select(e => JointStory(e.Number))));
+            if (area is not null) throw Refused($"a story inserted under area {area.Items![SName].Text}, which crosses its level (ETABS keeps it over two stories)");
+        }
+        var underElevation = under.Field("Elevation")!.Double;
+        var story = Fresh(under);
         SetText(story.Field("Name")!, name);
-        SetDouble(story.Field("Height")!, height);
-        SetDouble(story.Field("Elevation")!, top.Field("Elevation")!.Double + height);
         story.Items![2].Number = 0;
         story.Items[7].Number = 0;
+        // A new story's colour, the same yellow in S01 and S02 whatever the story copied had.
+        if (story.Items[22].Bytes is { Length: 10 } colour) { colour[6] = 0xFF; colour[7] = 0xFF; colour[8] = 0; }
         foreach (var d in story.Items[21].Items ?? [])
             if (Is(d, "StoryDiaphragm", 1) && d.Items![2].Items is { Count: > 0 } list)
             {
@@ -213,27 +237,44 @@ public sealed partial class EdbEdits
                 list.RemoveRange(1, list.Count - 1);
                 list[0].Number = 0;
             }
-        foreach (var s in stories) if (s.Items![2].Number > 0) s.Items[2].Number++;
+        foreach (var s in stories) if (s.Items![2].Number >= number) s.Items[2].Number++;
         var storyList = t[10].Items ?? throw NoTemplate("the tower's stories");
-        storyList.Insert(0, story);
+        storyList.Insert(k, story);
         // The empty story an older version left below the base goes when a story is added (S01: 10 records, not 11).
         if (storyList.Count > 1 && storyList[^1].Field("Name")?.Text == "~NothingString~") storyList.RemoveAt(storyList.Count - 1);
 
-        var guide = topGuide.Clone();
+        var guide = underGuide.Clone();
         SetText(guide.Field("Name")!, name);
-        BitConverter.GetBytes(story.Field("Elevation")!.Double).CopyTo(guide.Items![2].Bytes, GuideOrdinate);
-        guides.Insert(guides.Count - 1, guide);
+        guides.Insert(guides.IndexOf(underGuide) + 1, guide);
         t[6].Number++;
         t[7].Number = guides.Count;
         t[9].Number++;
 
-        foreach (var j in joints) { j.Items![JStory].Number++; if (j.Items[20].Items is { Count: > 0 } flags) flags[0].Number = 0; }
-        foreach (var f in frames) { f.Items![FStory].Number++; if (f.Items[127].Items is { Count: > 0 } flags) flags[0].Number = 0; }
-        foreach (var s in shells) { s.Items![SStory].Number++; if (s.Items[64].Items is { Count: > 0 } flags) flags[0].Number = 0; }
-        foreach (var w in Model.Section(DesignSection).All("WallOverwrite")) if (w.Field("StoryNumber") is { Number: > 0 } n) n.Number++;
-        foreach (var a in Model.Section(LoadsSection).All("AutoSeismicLoad")) { if (a.Format != 10) throw Refused($"an auto seismic load of format {a.Format}"); a.Items![20].Number++; a.Items[22].Number++; }
-        foreach (var a in Model.Section(LoadsSection).All("AutoWindLoad")) { if (a.Format != 11) throw Refused($"an auto wind load of format {a.Format}"); a.Items![11].Number++; a.Items[13].Number++; }
-        foreach (var s in Model.Section(LoadsSection).All("SelectedStory").Concat(Model.Section(DesignSection).All("SelectedStory"))) if (s.Items![0].Number > 0) s.Items[0].Number++;
+        foreach (var j in joints) { if (j.Items![JStory].Number >= number) j.Items[JStory].Number++; if (k == 0 && j.Items[20].Items is { Count: > 0 } flags) flags[0].Number = 0; }
+        foreach (var f in frames) { if (f.Items![FStory].Number >= number) f.Items[FStory].Number++; if (k == 0 && f.Items[127].Items is { Count: > 0 } flags) flags[0].Number = 0; }
+        foreach (var s in shells) { if (s.Items![SStory].Number >= number) s.Items[SStory].Number++; if (k == 0 && s.Items[64].Items is { Count: > 0 } flags) flags[0].Number = 0; }
+        foreach (var w in Model.Section(DesignSection).All("WallOverwrite")) if (w.Field("StoryNumber") is { Number: > 0 } n && n.Number >= number) n.Number++;
+        foreach (var a in Model.Section(LoadsSection).All("AutoSeismicLoad")) foreach (var i in new[] { 20, 22 }) if (a.Items![i].Number >= number) a.Items[i].Number++;
+        foreach (var a in Model.Section(LoadsSection).All("AutoWindLoad")) foreach (var i in new[] { 11, 13 }) if (a.Items![i].Number >= number) a.Items[i].Number++;
+        foreach (var s in Model.Section(LoadsSection).All("SelectedStory").Concat(Model.Section(DesignSection).All("SelectedStory"))) if (s.Items![0].Number >= number) s.Items[0].Number++;
+
+        if (k == 0)
+        {
+            SetDouble(story.Field("Height")!, height);
+            SetDouble(story.Field("Elevation")!, underElevation + height);
+        }
+        else
+        {
+            // Everything above rises as when the new story's height goes from 0 to its own (SetStoryHeight); its elevation
+            // is kept out of the levels that move while it does.
+            var above = guides.Where(g => g.Class == "Guide" && storyList.Take(k).Any(s => s.Field("Name")!.Text == g.Field("Name")?.Text)).ToList();
+            SetDouble(story.Field("Height")!, 0);
+            SetDouble(story.Field("Elevation")!, double.NaN);
+            SetStoryHeight(name, height);
+            foreach (var g in above) BitConverter.GetBytes(BitConverter.ToDouble(g.Items![2].Bytes, GuideOrdinate) + height).CopyTo(g.Items[2].Bytes, GuideOrdinate);
+        }
+        SetDouble(story.Field("Elevation")!, underElevation + height);
+        BitConverter.GetBytes(underElevation + height).CopyTo(guide.Items![2].Bytes, GuideOrdinate);
         Changed();
     }
 }

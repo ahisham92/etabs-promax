@@ -130,6 +130,17 @@ static class EdbSaveObjects2Tests
             Check(left.Count == 0, "story on top: " + string.Join(" | ", left.Take(8)));
         });
 
+        yield return ("edb save objects2: a story inserted under columns that cross its level is refused by name (S02)", () =>
+        {
+            // S02: ETABS keeps the run copy's columns from Tunnel ROOF up over two stories and relabels their bays; until
+            // that is written, the insert is refused rather than saved with the columns cut at the new level.
+            var model = EdbSave.Open(copy);
+            model.Stories.Insert(model.Stories.FindIndex(x => x.Name == "Tunnel ROOF") + 1, new Story { Name = "CPM-S2", Height = 3 });
+            var output = Path.Combine(Path.GetTempPath(), "cpm-objects2-story-middle.EDB");
+            var r = EdbSave.Save(copy, model, output);
+            Check(!r.Written && !File.Exists(output) && r.Refused.Any(x => x.Contains("crosses its level")), "insert: " + string.Join(" | ", r.Refused));
+        });
+
         yield return ("edb save objects2: grid lines added, moved, re-bubbled and deleted in a system with none (add_grids, define_grids)", () =>
         {
             // The every-button test's add_grids on the run copy: G1 holds no X or Y line, only its own guide.
