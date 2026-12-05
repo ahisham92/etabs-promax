@@ -124,4 +124,25 @@ public sealed partial class EdbEdits
         var shell = Find(List(ObjectsSection, ShellList, "areas"), SName, area, "area", "Shell", 30);
         shell.Field("InsertionTop")!.Number = top ? 1 : 0;
     }
+
+    /// <summary>Turns a flat floor's local axes 1 and 2 in plan to <paramref name="degrees"/> (axis 3 up): the angle
+    /// field and the axes held beside it, laid out as the floor already has them for its own angle (a floor copied for a
+    /// new one keeps its template's angle until this sets the Engine's; replace floors on Ahmed's run copy, 2026-12-05).</summary>
+    public void SetFloorAngle(string area, double degrees)
+    {
+        var shell = Find(List(ObjectsSection, ShellList, "areas"), SName, area, "area", "Shell", 30);
+        var f = shell.Items!;
+        var angle = shell.Field("Angle") ?? throw NoTemplate("a floor's angle");
+        if (f[SAxes].Items is not { Count: 9 } ax) throw NoTemplate("a floor's local axes");
+        static double[] Rows(double d) { var t = Math.PI * d / 180; var (c, s) = (Math.Cos(t), Math.Sin(t)); return [c, s, 0, -s, c, 0, 0, 0, 1]; }
+        static double[] Cols(double d) { var t = Math.PI * d / 180; var (c, s) = (Math.Cos(t), Math.Sin(t)); return [c, -s, 0, s, c, 0, 0, 0, 1]; }
+        bool Near(double[] m) => m.Select((v, k) => Math.Abs(v - ax[k].Double) < 1e-9).All(b => b);
+        var was = angle.Double;
+        double[] next = Near(Rows(was)) ? Rows(degrees) : Near(Cols(was)) ? Cols(degrees)
+            : throw Refused($"turning area {area}, whose local axes are not a plain turn in plan");
+        if (degrees == 0) next = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+        for (var k = 0; k < 9; k++) SetDouble(ax[k], next[k]);
+        SetDouble(angle, degrees);
+        Changed();
+    }
 }

@@ -78,7 +78,18 @@ public static class EdbSave
             foreach (var l in a.Extra)
                 for (var i = 0; i + 1 < l.Count; i += 2)
                     if (l[i] == "ADDRESTRAINT") l[i + 1] = "\"Yes\"";
-        var plan = Plan(before, target, names, refused, edits);
+        // Stories renamed in place: the rest of the plan sees the Engine's model under the file's story names, and the
+        // renames go first (the read-back is still compared with the Engine's own model).
+        var renamed = StoryRenames(before, target);
+        var planned = target;
+        if (renamed.Count > 0)
+        {
+            var renamedText = E2kWriter.Write(target);
+            foreach (var (from, to) in renamed) renamedText = renamedText.Replace(E2kText.Quote(to), E2kText.Quote("\u0001" + from));
+            planned = E2kReader.Read(renamedText.Replace("\u0001", ""));
+        }
+        var plan = Plan(before, planned, names, refused, edits);
+        foreach (var (from, to) in Enumerable.Reverse(renamed)) { plan.Insert(0, ($"rename story {from} to {to}", e => e.RenameStory(from, to))); edits.Insert(0, $"rename story {from} to {to}"); }
         if (refused.Count > 0) return new Result(false, edits, refused);
         if (plan.Count == 0) return new Result(false, edits, []);
 
@@ -139,7 +150,7 @@ public static class EdbSave
             // ETABS's own case in other words: the file's is taken (OfflineEtabs adopts the saved cases).
             && !(d.StartsWith("only in the Engine: LOADCASE ", StringComparison.Ordinal) && added.Any(a => d["only in the Engine: ".Length..].StartsWith("LOADCASE " + a + " ", StringComparison.Ordinal)))).ToList();
         }
-        if (differ.Count > 0) return new Result(false, edits, differ.Select(d => "read back: " + d).Take(12).ToList());
+        if (differ.Count > 0) return new Result(false, edits, differ.Select(d => "read back: " + d).OrderBy(d => d.Contains("Engine") ? 0 : 1).Take(12).ToList());
         var temp = output + ".writing";
         File.WriteAllBytes(temp, bytes);
         File.Move(temp, output, overwrite: true);
@@ -337,7 +348,17 @@ public static class EdbSave
         foreach (var st in now.Stories)
             if (was.Stories.FirstOrDefault(w => w.Name == st.Name) is { } ws && ws.Height != st.Height && st.Height > 0)
                 Do($"story {st.Name} height {N(st.Height)}", e => e.SetStoryHeight(st.Name, st.Height));
-        if (now.Stories.Count != was.Stories.Count || now.Stories.Any(st => was.Stories.All(w => w.Name != st.Name))) No("adding, removing or renaming stories");
+        // New stories (add_stories on top, or a story inserted lower down), each directly above the story under it, lowest
+        // first, as ETABS saved S01 and S02; the file's stories keep their order.
+        var kept = now.Stories.Where(st => was.Stories.Any(w => w.Name == st.Name)).Select(st => st.Name).ToList();
+        if (now.Stories.Count > was.Stories.Count && kept.SequenceEqual(was.Stories.Select(w => w.Name)) && now.Stories.Count > 0 && kept.Contains(now.Stories[0].Name))
+            for (var i = 1; i < now.Stories.Count; i++)
+            {
+                if (kept.Contains(now.Stories[i].Name)) continue;
+                var (name, height, below) = (now.Stories[i].Name, now.Stories[i].Height, now.Stories[i - 1].Name);
+                Do($"add story {name} above {below}, height {N(height)}", e => e.InsertStory(name, height, below));
+            }
+        else if (now.Stories.Count != was.Stories.Count || now.Stories.Any(st => was.Stories.All(w => w.Name != st.Name))) No("adding, removing or reordering stories");
 
         // Grid lines (Ahmed 2026-12-05, add_grids and define_grids in the every-button test): new, moved, re-bubbled
         // and deleted lines of the systems the file has, each by its system, direction and label.
@@ -380,17 +401,30 @@ public static class EdbSave
                 var (zb, zt) = (now.Elevation(si - 1), now.Elevation(si));
                 var pointName = was.Point(p.Name) is null ? p.Name : null;
                 var below = now.Stories[si - 1].Name;
+                // ETABS gives a new base joint the pinned restraint (R02); a copy (Replicate radial or mirror of a column
+                // standing on the base) keeps what the Engine gave it, free or otherwise, and its local axis angle.
+                var baseRestraint = si - 1 == 0 ? (now.PointAssigns.Find(x => x.Point == p.Name && x.Story == below)?.Restraint ?? "") : null;
+                var angle = Number(a.Extra, "ANG") ?? 0;
                 Do($"{label}: {section}", e =>
                 {
                     e.NewLabel = lab; e.NewPointName = pointName;
-                    newFrames[(lab, story)] = e.AddColumn(p.X, p.Y, zb, zt, section);
+                    var made = newFrames[(lab, story)] = e.AddColumn(p.X, p.Y, zb, zt, section);
                     e.NewLabel = null; e.NewPointName = null;
+                    if (angle != 0) e.SetFrameAngle(made, angle);
+                    if (baseRestraint is not null && e.LastColumnBase is { } bj)
+                    {
+                        var set = baseRestraint.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                        if (set.Count == 0) e.RemoveRestraint(bj);
+                        else if (set.SetEquals(["UX", "UY", "UZ", "RX", "RY", "RZ"])) e.SetRestraint(bj, false);
+                        else if (!set.SetEquals(["UX", "UY", "UZ"])) throw new NotSupportedException($"restraint {baseRestraint} on a new column's base joint is not written into the .EDB by the Engine yet");
+                    }
                 });
                 continue;
             }
             if (line.Kind == LineKind.Beam && line.StoriesBelowI == 0 && Joint(line.PointI, story) is { } ji && Joint(line.PointJ, story) is { } jj)
             {
-                Do($"{label}: {section}", e => { e.NewLabel = lab; newFrames[(lab, story)] = e.AddFrame(ji, jj, section); e.NewLabel = null; });
+                var beamAngle = Number(a.Extra, "ANG") ?? 0;
+                Do($"{label}: {section}", e => { e.NewLabel = lab; var made = newFrames[(lab, story)] = e.AddFrame(ji, jj, section); e.NewLabel = null; if (beamAngle != 0) e.SetFrameAngle(made, beamAngle); });
                 continue;
             }
             // A beam whose ends are not joints in the file yet: the joints are added first, at the story's level, on the
@@ -413,6 +447,28 @@ public static class EdbSave
                 });
                 continue;
             }
+            // A brace from the level below to this story's level: its joints are added first where the file has none.
+            if (line.Kind == LineKind.Brace && line.StoriesBelowI == 1 && si > 0 && now.Point(line.PointI) is { } bi && now.Point(line.PointJ) is { } bj2)
+            {
+                var below = now.Stories[si - 1].Name;
+                var (zb, zt) = (now.Elevation(si - 1), now.Elevation(si));
+                var braceAngle = Number(a.Extra, "ANG") ?? 0;
+                Do($"{label}: {section} (brace)", e =>
+                {
+                    string End(PlanPoint p, string st, double z)
+                    {
+                        if (Joint(p.Name, st) is { } j) return j;
+                        e.NewPointName = was.Point(p.Name) is null && !newJoints.Keys.Any(k => k.Item1 == p.Name) ? p.Name : null;
+                        j = e.AddJoint(p.X, p.Y, z);
+                        e.NewPointName = null;
+                        return newJoints[(p.Name, st)] = j;
+                    }
+                    var (j1, j2) = (End(bi, below, zb), End(bj2, story, zt));
+                    e.NewLabel = lab; var made = newFrames[(lab, story)] = e.AddBrace(j1, j2, section); e.NewLabel = null;
+                    if (braceAngle != 0) throw new NotSupportedException($"a turned brace ({braceAngle} degrees) is not written into the .EDB by the Engine yet");
+                });
+                continue;
+            }
             No($"{label} ({line.Kind}, its joints not in the file yet or over more than one level)");
         }
         foreach (var a in now.AreaAssigns)
@@ -425,6 +481,32 @@ public static class EdbSave
             var (lab, astory) = (a.Label, a.Story);
             planned.Add(("area", lab, astory));
             var joints = area.PointNames.Select((pt, k) => si - area.StoriesBelow.ElementAtOrDefault(k) is var at && at >= 0 ? Joint(pt, now.Stories[at].Name) : null).ToList();
+            // A floor whose corners are not joints in the file yet (replace floors, a slab drawn on new points): the
+            // joints are added first at the story's level, on the Engine's plan points, as a new beam's ends are.
+            if (joints.Any(j => j is null) && area.Kind == AreaKind.Floor && area.StoriesBelow.All(b => b == 0) && si >= 0
+                && area.PointNames.All(n => now.Point(n) is not null))
+            {
+                var top = Text(a.Extra, "CARDINALPOINT") is not { } cp0 || cp0 == "TOP";
+                var z = now.Elevation(si);
+                var corners = area.PointNames.Select(n => now.Point(n)!).ToList();
+                var floorAngle = Number(a.Extra, "ANG") ?? 0;
+                var floorDiaphragm = a.Diaphragm;
+                Do($"{label}: floor {prop} (with its new corner joints)", e =>
+                {
+                    var list = corners.Select(p =>
+                    {
+                        if (Joint(p.Name, astory) is { } j) return j;
+                        e.NewPointName = was.Point(p.Name) is null ? p.Name : null;
+                        j = e.AddJoint(p.X, p.Y, z);
+                        e.NewPointName = null;
+                        return newJoints[(p.Name, astory)] = j;
+                    }).ToList();
+                    e.NewLabel = lab; var made = newAreas[(lab, astory)] = e.AddArea(list, prop); e.NewLabel = null; e.SetAreaInsertionTop(made, top);
+                    e.SetFloorAngle(made, floorAngle);
+                    if (floorDiaphragm is { Length: > 0 } d) e.SetAreaDiaphragm(made, d);
+                });
+                continue;
+            }
             if (joints.Any(j => j is null)) { No($"{label} (a corner joint not in the file yet)"); continue; }
             var list = joints.Select(j => j!).ToList();
             if (area.Kind == AreaKind.Floor && area.StoriesBelow.All(b => b == 0))
@@ -611,6 +693,22 @@ public static class EdbSave
         }
         plan.InsertRange(0, deletes.OrderBy(d => d.Order).Select(d => (d.What, d.Step)));
         return plan;
+    }
+
+    /// <summary>The stories the Engine renamed in place: as many stories, each name at its place, the new name not one
+    /// the file has.</summary>
+    static List<(string From, string To)> StoryRenames(StructuralModel was, StructuralModel now)
+    {
+        var list = new List<(string, string)>();
+        if (now.Stories.Count != was.Stories.Count) return list;
+        for (var k = 0; k < now.Stories.Count; k++)
+        {
+            var (from, to) = (was.Stories[k].Name, now.Stories[k].Name);
+            if (from == to) continue;
+            if (was.Stories.Any(w => w.Name == to) || now.Stories.Any(n => n.Name == from)) return [];
+            list.Add((from, to));
+        }
+        return list;
     }
 
     /// <summary>Each grid line the Engine added, moved, re-bubbled or deleted, as the writer's edit; a line with words

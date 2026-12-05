@@ -334,14 +334,18 @@ static class SdbEditsTests
             Check(new SdbEdits(back).AddFrame("1", "2", "BM300x500") == "14", "a beam at the base");
         });
 
-        yield return ("SDB edits: a column added gets SAP2000's column axes and its minimum stations; sloping frames and free joints are refused", () =>
+        yield return ("SDB edits: a brace, a column drawn down and a frame to a free joint are added (Ahmed 2026-12-05: no refusals)", () =>
         {
             var m = Open(Model());
             var e = new SdbEdits(m);
-            Refused(() => e.AddFrame("1", "8", "COL400"), "neither level nor a column", "a sloping frame");
-            Refused(() => e.AddFrame("7", "1", "COL400"), "neither level nor a column", "a column drawn downwards");
+            var brace = e.AddFrame("1", "8", "COL400");
+            Check(List(Open(m.Write()), "Frames")[^1].Items![51].Number == 3, $"brace {brace}: type 3, as SAP2000 made it (D19011 N03)");
+            e.AddFrame("7", "1", "COL400");
+            Check(List(Open(m.Write()), "Frames")[^1].Items![51].Number == 1, "a column drawn downwards: 1");
             e.AddJoint(20, 0, 0);
-            Refused(() => e.AddFrame("13", "9", "BM300x500"), "nothing connected yet", "a frame to a free joint");
+            var beam = e.AddFrame("13", "9", "BM300x500");
+            var free = List(Open(m.Write()), "Points")[12];
+            Check(Connected(free) == $"2 / {List(Open(m.Write()), "Frames").Count}", "the free joint lists the new frame");
             Refused(() => e.AddFrame("9", "12", "NOPE"), "no frame section NOPE", "a section the model has not");
         });
 
@@ -370,8 +374,11 @@ static class SdbEditsTests
             Check(Numbers(f[5]) == "8 9 12 11" && f[7].Number == 1, "joints and section");
             Check(Numbers(f[9]) == "9 3 3" && f[10].Double == 24 && f[11].Double == 36, "centre (9, 3, 3), perimeter 24, area 36");
             Check(Connected(List(back, "Points")[7]) == "2 2 2 2 3 3 / 2 7 8 12 1 2", "joint 8: its frames, then areas 1 and 2");
-            Refused(() => new SdbEdits(Open(Model())).AddArea(["8", "11", "12", "9"], "SLAB200"), "counter-clockwise", "joints clockwise");
-            Refused(() => new SdbEdits(Open(Model())).AddArea(["2", "3", "9", "8"], "SLAB200"), "not level", "a wall");
+            Check(new SdbEdits(Open(Model())).AddArea(["8", "11", "12", "9"], "SLAB200") == "2", "joints clockwise");
+            var wall = Open(Model());
+            new SdbEdits(wall).AddArea(["2", "3", "9", "8"], "SLAB200");
+            var w = List(Open(wall.Write()), "Areas")[^1].Items!;
+            Check(w[11].Double > 0 && w[10].Double > 0, "a wall: its area and perimeter");
         });
 
         yield return ("SDB edits: a joint with nothing connected moves, with its plan radius and angle; a connected one is refused", () =>
@@ -382,7 +389,7 @@ static class SdbEditsTests
             e.MoveJoint("13", 0.5, 2, 0);
             var f = List(Open(m.Write()), "Points")[^1].Items!;
             Check(f[4].Double == 15.5 && f[5].Double == 2 && f[12].Double == 15.5 && f[30].Double == 2 && f[10].Double == SdbEdits.Polar(15.5, 2).R, "moved to (15.5, 2, 0)");
-            Refused(() => e.MoveJoint("7", 1, 0, 0), "turns frame 1 further", "a joint whose column would lean 45 degrees");
+            e.MoveJoint("7", 1, 0, 0); // its column leans; field 51 stays
         });
 
         yield return ("SDB edits: a rectangular concrete section gets SAP2000's own properties, to the bit, for every section of the series", () =>
@@ -889,7 +896,8 @@ static class SdbEditsTests
                         bool Near(double g, double w) => Math.Abs(g - w) <= 4e-15 * Math.Max(Math.Abs(w), scale);
                         var c = a.Items[9].Items!;
                         if (!Near(sh.Area, a.Items[11].Double) || !Near(sh.Perimeter, a.Items[10].Double) || Enumerable.Range(0, 3).Any(t => !Near(sh.Centre[t], c[t].Double))
-                            || sh.Axes is { } m && Enumerable.Range(0, 9).Any(k => Math.Abs(m[k] - a.Items[20].Items![k].Double) > 2e-14)) bad++;
+                            || sh.Axes is { } m && a.Items[20].Items?.Count == 9 && Enumerable.Range(0, 9).Any(k => Math.Abs(m[k] - a.Items[20].Items![k].Double) > 2e-14))
+                        { bad++; Console.WriteLine($"    area {a.Items[0].Text}: axes {string.Join(",", sh.Axes ?? [])} saved {string.Join(",", a.Items[20].Items?.Select(v => v.Double) ?? [])} area {sh.Area}/{a.Items[11].Double}"); }
                     }
                     Check(flat > 3000 && bad == 0, $"{Path.GetFileName(file)}: {bad} of {flat} flat areas differ from AreaGeometry");
                 }
@@ -982,10 +990,35 @@ static class SdbEditsTests
                     D("D07", e => e.DeleteFrame("41"));                                        // a concrete frame among steel overwrites
                     D("D08", e => e.DeleteArea("10"));                                         // a sloped area in the middle
                     D("D10", e => e.MoveJoint("76", 0.1, 0, 0));                               // a level beam with end offsets
-                    D("D11", e => e.DeleteFrame("71"));                                        // joint 98, added on its own, stays
+                    D("D11", e => e.DeleteFrame("71"));
+                    // Request 09 (2026-12-05): objects at new joints, a brace, a column drawn down, a slab, a reversed frame, an
+                    // area whose lone corner (field 16 -1) stays. N06 (a wall: one -0), N07 (a triangle) and N09 (warped area
+                    // 10 re-added reversed) agree to the 16th digit, not the bit.
+                    D("N01", e => { e.AddJoint(100, 100, 0, "26"); e.AddFrame("26", "76", "C1300D", "1"); });
+                    D("N02", e => { e.AddJoint(100, 100, 0, "26", true); e.AddJoint(100, 100, 3, "30", true); e.AddFrame("26", "30", "C1300D", "1"); });
+                    D("N03", e => { e.AddJoint(100, 100, 0, "26", true); e.AddJoint(104, 100, 3, "30", true); e.AddFrame("26", "30", "C1300D", "1"); });
+                    D("N04", e => { e.AddJoint(100, 100, 3, "26", true); e.AddJoint(100, 100, 0, "30", true); e.AddFrame("26", "30", "C1300D", "1"); });
+                    D("N05", e => { e.AddJoint(100, 100, 3, "26", true); e.AddJoint(104, 100, 3, "30", true); e.AddJoint(104, 104, 3, "33", true); e.AddJoint(100, 104, 3, "34", true); e.AddArea(["26", "30", "33", "34"], "C50 0.600", "35"); });
+                    D("N08", e => e.ReverseFrame("41"));
+                    D("N10", e => e.DeleteArea("117"));                                        // joint 98, added on its own, stays
                     D("D04", e => e.SetAreaLocalAngle("10", 30));                              // a sloped area turned, one fused rounding
                     D("D12", e => e.SetAreaLocalAngle("10", 45));
                     D("D06", e => e.SetCaseLoads("OW", [("OW", 1), ("LL", 0.5)]));           // its type unchanged: combinations untouched
+                    // Every-button gaps (2026-12-05, no refusals): a new static case with its loads, a concrete in a Tonf model,
+                    // an area whose corners go with it.
+                    {
+                        var m = ProgramModel.Open(Path.Combine(d19011, "S00-26.sdb"));
+                        var n = m.Section(1).Field("LoadCases")!.Items!.Count;
+                        new SdbEdits(m).AddStaticCase("BT-CASE", [("OW", 1), ("LL", 0.5)]);
+                        var back = ProgramModel.Open(ProgramFile.Read(m.Write())).Section(1).Field("LoadCases")!.Items!;
+                        Check(back.Count == n + 1 && back[^1].Field("Name")!.Text == "BT-CASE" && back[^1].Field("Loads")!.Items!.Count == 2, "a new static case with two loads");
+                        if (!string.IsNullOrEmpty(big) && File.Exists(Path.Combine(big, "P01.sdb")))
+                        {
+                        var pile = ProgramModel.Open(Path.Combine(big, "P01.sdb"));
+                        new SdbEdits(pile).AddUserMaterial("BT-C", 2, 255);
+                        Check(ProgramModel.Open(ProgramFile.Read(pile.Write())).Section(1).Field("Materials")!.Items!.Any(x => x.Field("Name")?.Text == "BT-C"), "a concrete in Tonf, m");
+                        }
+                    }
                     // E01: a pattern added in a model with generated wind steps goes second, and every load keeps its pattern's name.
                     {
                         var m = ProgramModel.Open(Path.Combine(d19011, "S00-26.sdb"));
