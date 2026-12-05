@@ -788,7 +788,8 @@ public sealed partial class SdbEdits
     public void SetMaterialWeightAndMass(string name, int option, double value)
     {
         var m = MaterialNamed(name);
-        if (root.Field("StartUp")?.Items?[0].Number != 6) throw Refused("a material's weight in a model not in kN and m; only kN, m (6) were in the saves");
+        // Weight and mass are kept in the model's own units, so Tonf, m works the same way (pile P10, 2026-12-05).
+        if (root.Field("StartUp")?.Items?[0].Number is not (6 or 12)) throw Refused("a material's weight in a model not in kN or Tonf and m; only units 6 and 12 were in the saves");
         var t0 = MaterialTemperature(m);
         switch (option)
         {
@@ -1050,6 +1051,7 @@ public sealed partial class SdbEdits
         SetDouble(copy.Field("Thickness")!, thickness);
         SetDouble(copy.Field("BendThick")!, thickness);
         SetMaterialOf(copy, material);
+        SetText(copy.Items![1], ""); // PropArea.SetShell_1 gives no GUID (D19011 Q11)
         copy.Field("Color")!.Number = color;
         shells.Add(copy);
         Recount("ShellSections");
@@ -1212,7 +1214,9 @@ public sealed partial class SdbEdits
 
     /// <summary>Deletes the last area when nothing loads it and no group lists it, as AreaObj.Delete does (sap-writer
     /// x043: area 1, the only one, leaves no list): its joints no longer list it.</summary>
-    public void DeleteArea(string name)
+    public void DeleteArea(string name) => DeleteArea(name, keepJoints: false);
+
+    void DeleteArea(string name, bool keepJoints)
     {
         Unlocked();
         var points = List("Points");
@@ -1222,7 +1226,7 @@ public sealed partial class SdbEdits
         var joints = (a.Items![AJoints].Items ?? throw NoTemplate("an area's joints")).Select(j => j.Number).Distinct().ToList();
         // A corner left with nothing connected goes with the area as a frame's end does (pile P02, D19011 D11): one made
         // with its objects (field 16 0) is deleted, one added on its own (-1) stays, and so does one with a joint load.
-        var orphans = joints.Where(j => Item(points, (int)j, "joint").Items![JTypes].Items?.Count == 1
+        var orphans = joints.Where(j => !keepJoints && Item(points, (int)j, "joint").Items![JTypes].Items?.Count == 1
             && Item(points, (int)j, "joint").Items![JFree].Number == 0
             && !(root.Field("JointForceLoads")?.Items ?? []).Any(r => r.Field("Point")?.Number == j)).ToList();
         foreach (var j in joints) Disconnect(Item(points, (int)j, "joint"), AreaObject, place);
@@ -1470,8 +1474,18 @@ public sealed partial class SdbEdits
         var c = combos.FirstOrDefault(v => v.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no combination {name}.");
         var place = combos.IndexOf(c) + 1;
         var comboEntries = combos.SelectMany(x => x.Field("Cases")?.Items ?? []).Where(e => e.Items?[0].Number == 1).ToList();
-        if (comboEntries.Any(e => e.Field("Case")!.Number == place)) throw Refused($"deleting combination {name}, which another combination uses");
-        if (c != combos[^1] && comboEntries.Count > 0) throw Refused($"deleting combination {name} while combinations use combinations whose places would move");
+        // A combination that another uses is taken out of that one's list, and later combination places move down
+        // (Ahmed 2026-12-05: no refusals; D19011 Total Dead).
+        foreach (var other in combos)
+        {
+            if (other == c || other.Field("Cases") is not { Items: { } entries } caseList) continue;
+            if (entries.RemoveAll(e => e.Items?[0].Number == 1 && e.Field("Case")!.Number == place) > 0)
+            {
+                if (entries.Count == 0) { caseList.Items = null; caseList.Rows = caseList.Columns = 0; } else Count(caseList);
+                if (other.Field("NumCases") is { } n) n.Number = entries.Count;
+            }
+            foreach (var e in entries) if (e.Items?[0].Number == 1 && e.Field("Case")!.Number > place) e.Field("Case")!.Number--;
+        }
         combos.RemoveAt(place - 1);
         var list = root.Field("Combinations")!;
         if (combos.Count == 0) { list.Items = null; list.Rows = list.Columns = 0; }
@@ -1901,7 +1915,7 @@ public sealed partial class SdbEdits
     }
 
     /// <summary>The bytes after a diaphragm constraint's axis about global Z, as x055 saved them.</summary>
-    static readonly byte[] DiaphragmZ = Convert.FromHexString("0000000000000000000000000000000000000100000000000000000000000001000000000000000000000000000000000000000000000000000000000000000000000000000000000000");
+    internal static readonly byte[] DiaphragmZ = Convert.FromHexString("0000000000000000000000000000000000000100000000000000000000000001000000000000000000000000000000000000000000000000000000000000000000000000000000000000");
 
     /// <summary>Adds a diaphragm constraint about global Z, as ConstraintDef.SetDiaphragm does (x055: D1): type 2, axis 3,
     /// six zero switches. Joints are put in it with <see cref="AddToConstraint"/>.</summary>
@@ -1950,23 +1964,27 @@ public sealed partial class SdbEdits
 
     /// <summary>The bytes of a section cut by group, analysis results, default location, as x062 saved them for group G2
     /// at place 2; the group's place is bytes 6 to 9.</summary>
-    static readonly byte[] CutByGroup = Convert.FromHexString("01010000000002000000010000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000");
-    static readonly byte[] CutTail = Convert.FromHexString("010300000003000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000");
+    internal static readonly byte[] CutByGroup = Convert.FromHexString("01010000000002000000010000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000");
+    /// <summary>The tail of a cut the Define > Section Cuts window saved: unit axes (sdb-buttons-2 Q06-Q08).</summary>
+    internal static readonly byte[] CutTailWindow = Convert.FromHexString("010300000003000000000000000000F03F000000000000000000000000000000000000000000000000000000000000F03F000000000000000000000000000000000000000000000000000000000000F03F");
+    internal static readonly byte[] CutTail = Convert.FromHexString("010300000003000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000");
 
     /// <summary>Adds a section cut defined by a group, for analysis results at the default location, as the Section Cuts
-    /// 1 - General table import does (x062: SCUT1 by G2). Only a group at place 2 was in the saves (G2), so a group
-    /// elsewhere is refused until a save shows where its place goes.</summary>
+    /// 1 - General table import does (x062: SCUT1 by G2). The group's place is bytes 6 to 9: SAP2000's own window saves
+    /// on the pile model put 1 there for ALL, 2 for TRANSVERSE BEAMS and 3 for LONGITUDAL BEAMS (sdb-buttons-2 Q06-Q08).
+    /// The window also keeps the default location it worked out and unit axes; the import keeps zeros, as here.</summary>
     public void AddSectionCut(string name, string group)
     {
         Unlocked();
         var g = List("Groups").FindIndex(x => x.Field("Name")?.Text == group);
         if (g < 0) throw new InvalidDataException($"The model has no group {group}.");
-        if (g + 1 != 2) throw Refused($"a section cut by group {group} at place {g + 1}; only a group at place 2 was in the saves");
         var list = List("SectionCuts", create: true);
         if (list.Any(c => c.Field("Name")?.Text.Equals(name, StringComparison.OrdinalIgnoreCase) == true)) throw new InvalidDataException($"The model already has a section cut {name}.");
         var c = Blank("SECTIONCUTARRAY", 1);
         SetText(c.Field("Name")!, name);
-        SetBytes(c.Items![1], 0, CutByGroup);
+        var block = (byte[])CutByGroup.Clone();
+        BinaryPrimitives.WriteInt32LittleEndian(block.AsSpan(6), g + 1);
+        SetBytes(c.Items![1], 0, block);
         foreach (var v in new[] { "Vector1", "Vector2" })
         {
             var vec = Blank("TYVectorSpecification", 1);
@@ -2420,6 +2438,20 @@ public sealed partial class SdbEdits
         SetAxes(f[FAxes2], axes);
     }
 
+    /// <summary>Reverses an area's joints, as SAP2000 does it by AreaObj.Delete then AddByPoint with the joints in reverse
+    /// order (D19011 N09, 2026-12-05): the area goes to the end of the list under the same name and section, and its
+    /// corners stay even when it was all they had.</summary>
+    public void ReverseArea(string name)
+    {
+        Unlocked();
+        var points = List("Points");
+        var a = Find(List("Areas"), AName, name, "area", "S_AREAOBJECTS", 8).Items!;
+        var joints = (a[AJoints].Items ?? throw NoTemplate("an area's joints")).Select(j => Item(points, (int)j.Number, "joint").Items![JName].Text!).Reverse().ToList();
+        var section = Item(List("ShellSections"), (int)a[ASection].Number, "area section").Field("Name")!.Text!;
+        DeleteArea(name, keepJoints: true);
+        AddArea(joints, section, name);
+    }
+
     /// <summary>The concrete design overwrite SAP2000 26.3 adds for a new frame (D19011 N01-N04, 2026-12-05), after its
     /// frame place and section place (bytes 0-7, set by <see cref="AddFrame"/>).</summary>
     static readonly byte[] NewConcreteOverwrite = Convert.FromHexString("A30100000100000001000000010000000100000001000000000000000000F03F000000000000F03F000000000000F03F000000000000F03F000000000000F03F000000000000F03F000000000000F03F000000000000F03F000000000000F03F000000000000F03F000000000000F03F020000000200000002000000000000000000F03F000000000000E03F000000000000E03F000000000000F03F000000000000F03FA8C64B378941A03F0000000000000000000000000000000000000000000000000000000000000000000000000000F03F000000000000F03F000000000000F03F000000000000F03F333333333333EB3F000000000000F03F000000000000F03F000000000000F03F000000000000F03F000000000000F03FCDCCCCCCCCCCEC3F010000009A9999999999D93F333333333333D33F040000000400000002000000010F000000000000000000F03F000000000000F03F000000000000F03F000000000000F03F000000000000F03F000000000000F03F000000000000F03F000000000000F03F0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010A0000000100000002000000030000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000A60A462575029A3F000000000000F03F000000000000F03F000000000000F03F000000000000F03F000000000000F03F000000000000F03F00000000000020400000000000002040000000000000F03F000000000000F03F333333333333D33F333333333333D33F5C8FC2F5285CF33F00000000000000000000000000000000000000000000F03F000000000000F03F000000000000F03F000000000000F03F00000000000020400000000000002040000000000000F03F000000000000F03F333333333333D33F333333333333D33F333333333333D33F00000000000000000000000000000000000000000000000000000000333333333333E33F9A9999999999E93F010000001FA2D11DC4CE843F0000000000003C400100000002000000000000000000000000000000A60A462575029A3F010000000000000000000000");
@@ -2645,6 +2677,7 @@ public sealed partial class SdbEdits
         var section = Clone(sibling);
         SetText(section.Field("Name")!, name);
         SetMaterialOf(section, material);
+        NewSectionDefaults(section);
         foreach (var (field, value) in RectangleProperties(depth, width)) SetDouble(section.Field(field)!, value);
         var time = section.Field("TimeDependent") ?? throw NoTemplate("a section's time-dependent record");
         if (time.Items is not { Count: > 1 } || time.Items[1].Kind != Kind.Double) throw NoTemplate("a section's notional size");
@@ -2652,6 +2685,41 @@ public sealed partial class SdbEdits
         if (color is { } c) section.Field("Color")!.Number = c;
         sections.Add(section);
         Recount("FrameSections");
+    }
+
+    /// <summary>What PropFrame.SetRectangle and SetCircle give a new concrete section whatever it is copied from (D19011
+    /// Q09, Q10, 2026-12-05, beside sections made in 20.0): no GUID, field 10 blank, fields 48-52 0, modifiers 1, bridge
+    /// flag 6 and field 74 1, and SAP2000's default tendon layout (in metres) where the copied section has none.</summary>
+    void NewSectionDefaults(Value section)
+    {
+        var f = section.Items!;
+        SetText(f[1], "");
+        if (f[10].Kind == Kind.Text && f[10].Text is { Length: 2 }) SetText(f[10], "  ");
+        foreach (var at in new[] { 48, 49, 50, 52 }) if (f[at].Kind == Kind.Double) SetDouble(f[at], 0);
+        foreach (var m in section.Field("Modifiers")?.Items ?? []) if (m.Kind == Kind.Double) SetDouble(m, 1);
+        if (section.Field("Bridge")?.Items is { Count: > 6 } bridge) bridge[6].Number = 1;
+        if (f.Count > 74 && f[74].Kind is Kind.Int32 or Kind.Int16 or Kind.Byte) f[74].Number = 1;
+        if (section.Field("Tendons") is { Items: null } tendons && Model.Layouts.Of("S_TendonLayoutData", 4, Model.Version) is not null)
+        {
+            var layout = Blank("S_TendonLayoutData", 4);
+            var t = layout.Items!;
+            long[] ints = [2, 1, 1, 1, 1];
+            for (var k = 0; k < 5; k++) t[k].Number = ints[k];
+            double[] metres = [0.2, 0.2, 0.1, 0.1, 0.0508, 0.0508, 0.0508, 0.0635, 0.49529999999999996, 0.0508, 0.0508, 0.0508];
+            for (var k = 0; k < metres.Length; k++) SetDouble(t[5 + k], metres[k]);
+            SetDouble(t[18], 1.524);
+            if (Model.Layouts.Of("S_TendonPickData", 2, Model.Version) is not null)
+            {
+                // Field 19 is present-or-not: its fields go straight in when present.
+                var pick = Blank("S_TendonPickData", 2).Items!;
+                pick[8].Number = 1;
+                pick[9].Items = [new Value { Kind = Kind.Byte, Number = 0 }];
+                Count(pick[9]);
+                t[19] = new Value { Kind = t[19].Kind, Name = t[19].Name, Class = "S_TendonPickData", Format = 2, Items = pick };
+            }
+            tendons.Items = [layout];
+            Count(tendons);
+        }
     }
 
     /// <summary>Gives a section copied from another its own material by name, when one is given: the "Material" field holds
@@ -2681,6 +2749,7 @@ public sealed partial class SdbEdits
         var section = Clone(sibling);
         SetText(section.Field("Name")!, name);
         SetMaterialOf(section, material);
+        NewSectionDefaults(section);
         section.Field("Shape")!.Number = 9;
         section.Field("Concrete")!.Field("ReinfConfig")!.Number = 2;
         // big-test pile P06 (BT-CIR beside a section made in an older version): PropFrame.SetCircle gives the new section

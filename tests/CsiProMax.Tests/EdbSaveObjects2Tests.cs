@@ -130,15 +130,46 @@ static class EdbSaveObjects2Tests
             Check(left.Count == 0, "story on top: " + string.Join(" | ", left.Take(8)));
         });
 
-        yield return ("edb save objects2: a story inserted under columns that cross its level is refused by name (S02)", () =>
+        yield return ("edb save objects2: a story inserted under columns that cross its level, as ETABS saved it (S02)", () =>
         {
-            // S02: ETABS keeps the run copy's columns from Tunnel ROOF up over two stories and relabels their bays; until
-            // that is written, the insert is refused rather than saved with the columns cut at the new level.
-            var model = EdbSave.Open(copy);
-            model.Stories.Insert(model.Stories.FindIndex(x => x.Name == "Tunnel ROOF") + 1, new Story { Name = "CPM-S2", Height = 3 });
-            var output = Path.Combine(Path.GetTempPath(), "cpm-objects2-story-middle.EDB");
-            var r = EdbSave.Save(copy, model, output);
-            Check(!r.Written && !File.Exists(output) && r.Refused.Any(x => x.Contains("crosses its level")), "insert: " + string.Join(" | ", r.Refused));
+            // S02: Edit Stories > Add Story, insert above Tunnel ROOF, CPM-S2, 3 m, replicate none. Everything above rises
+            // 3 m and the 110 columns from the base up to ST-00-GF-TOC stay one column each, now over three stories.
+            var back = Written("story-middle", m =>
+            {
+                var before = m.Stories.Select(x => x.Name).ToList();
+                var after = before.ToList();
+                after.Insert(after.IndexOf("Tunnel ROOF") + 1, "CPM-S2");
+                StorySpans.Keep(m, before, after, new Dictionary<string, string>());
+                m.Stories.Insert(m.Stories.FindIndex(x => x.Name == "Tunnel ROOF") + 1, new Story { Name = "CPM-S2", Height = 3 });
+            });
+            var etabs = EdbSave.Open(Path.Combine(saves, "S02-story-middle.EDB"));
+            // ETABS relabels the column bays it stretches (C3 became C199): the objects are compared by what they are, not by label.
+            static IEnumerable<string> Shapes(StructuralModel x) => x.Lines.Select(l => $"{l.Kind} {l.PointI} {l.PointJ} {l.StoriesBelowI}").Concat(x.Areas.Select(a => $"{a.Kind} {string.Join(" ", a.PointNames)} {string.Join(" ", a.StoriesBelow)}")).OrderBy(t => t, StringComparer.Ordinal);
+            Check(Shapes(back).SequenceEqual(Shapes(etabs)), "objects differ from S02");
+            Check(back.LineAssigns.Count == etabs.LineAssigns.Count && back.AreaAssigns.Count == etabs.AreaAssigns.Count, "assignments differ in number");
+            var left = EdbSave.Differences(back, etabs).Where(d => !d.Contains("File saved as") && !System.Text.RegularExpressions.Regex.IsMatch(d, @"^only in the (file|Engine): (LINE|LINEASSIGN|LINELOAD|GROUP|AREA|AREAASSIGN|AREALOAD|SHELLUNIFORMLOAD|POINTASSIGN|POINT) ")).ToList();
+            Check(left.Count == 0, "story inserted: " + string.Join(" | ", left.Take(8)));
+            Check(back.Stories.First(x => x.Name == "ROOF-TOC").Elevation == etabs.Stories.First(x => x.Name == "ROOF-TOC").Elevation || back.Stories.Select(x => x.Height).SequenceEqual(etabs.Stories.Select(x => x.Height)), "stories");
+        });
+
+        yield return ("edb save objects2: the top story deleted with what stood on it, as ETABS saved it (S04)", () =>
+        {
+            // S04: Edit Stories > Delete Story > Delete Existing Structure at Story, ROOF-TOC (define_stories leaves it out).
+            var back = Written("story-delete", m =>
+            {
+                const string gone = "ROOF-TOC";
+                m.LineAssigns.RemoveAll(x => x.Story == gone); m.AreaAssigns.RemoveAll(x => x.Story == gone); m.PointAssigns.RemoveAll(x => x.Story == gone);
+                m.LineLoads.RemoveAll(x => x.Story == gone); m.AreaLoads.RemoveAll(x => x.Story == gone); m.PointLoads.RemoveAll(x => x.Story == gone);
+                m.Lines.RemoveAll(l => !m.LineAssigns.Exists(x => x.Label == l.Label));
+                m.Areas.RemoveAll(l => !m.AreaAssigns.Exists(x => x.Label == l.Label));
+                StorySpans.Keep(m, m.Stories.Select(x => x.Name).ToList(), m.Stories.Select(x => x.Name).Where(x => x != gone).ToList(), new Dictionary<string, string>());
+                m.Stories.RemoveAll(x => x.Name == gone);
+            });
+            var etabs = EdbSave.Open(Path.Combine(saves, "S04-story-delete.EDB"));
+            Check(back.Lines.Count == etabs.Lines.Count && back.Areas.Count == etabs.Areas.Count && back.LineAssigns.Count == etabs.LineAssigns.Count && back.AreaAssigns.Count == etabs.AreaAssigns.Count,
+                $"objects: {back.Lines.Count}/{etabs.Lines.Count} lines, {back.Areas.Count}/{etabs.Areas.Count} areas, {back.LineAssigns.Count}/{etabs.LineAssigns.Count}, {back.AreaAssigns.Count}/{etabs.AreaAssigns.Count}");
+            var left = EdbSave.Differences(back, etabs).Where(d => !d.Contains("File saved as")).ToList();
+            Check(left.Count == 0, "story deleted: " + string.Join(" | ", left.Take(8)));
         });
 
         yield return ("edb save objects2: grid lines added, moved, re-bubbled and deleted in a system with none (add_grids, define_grids)", () =>

@@ -1185,11 +1185,12 @@ public static class S2kWriter
     public static string Name(string label, string story) => label + "_" + story;
 
     private static long Key(double v) => (long)Math.Round(v / Tol);
-    /// <summary>ETABS's insertion point number as SAP2000 names it.</summary>
+    /// <summary>ETABS's insertion point number as SAP2000 26.3's export names it, all lower case after the number
+    /// (pc-captures/sdb-buttons-2 Q02: frames 213 to 223 at points 1 to 11).</summary>
     private static string Cardinal(string number) => number switch
     {
-        "1" => "1 (Bottom left)", "2" => "2 (Bottom center)", "3" => "3 (Bottom right)", "4" => "4 (Middle left)", "5" => "5 (Middle center)",
-        "6" => "6 (Middle right)", "7" => "7 (Top left)", "8" => "8 (Top center)", "9" => "9 (Top right)", "11" => "11 (Shear center)", _ => "10 (Centroid)",
+        "1" => "1 (bottom left)", "2" => "2 (bottom center)", "3" => "3 (bottom right)", "4" => "4 (middle left)", "5" => "5 (middle center)",
+        "6" => "6 (middle right)", "7" => "7 (top left)", "8" => "8 (top center)", "9" => "9 (top right)", "11" => "11 (shear center)", _ => "10 (centroid)",
     };
 
     private static string N(double v) => CsiTableText.Number(v);

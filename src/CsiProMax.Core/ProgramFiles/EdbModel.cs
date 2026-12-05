@@ -145,6 +145,7 @@ public static partial class EdbModel
             MassSource();
             LoadCases();
             Combinations();
+            SteelPreference();
             Tail();
             return text.ToString();
         }
@@ -446,6 +447,7 @@ public static partial class EdbModel
 
         static readonly string[] ShellModifiers = ["F11MOD", "F22MOD", "F12MOD", "M11MOD", "M22MOD", "M12MOD", "V13MOD", "V23MOD", "MMOD", "WMOD"];
         static readonly string[] SlabTypes = ["Slab", "Drop", "Stiff", "Ribbed", "Waffle", "Mat", "Footing"];
+        const int RibbedSlab = 3;
         static readonly string[] ModelingTypes = ["", "ShellThin", "ShellThick", "Membrane", "Layered"];
 
         void Shells()
@@ -477,7 +479,13 @@ public static partial class EdbModel
                         // Field 5 is one-way load distribution (00-base: only the membrane slab Plank1 has 1, and only it has
                         // the word). What a membrane slab with 0 writes is not seen yet, so nothing is written then.
                         if (kind == 1 && I(s, 5) == 1) words.AddRange(["ONEWAYLOADDIST", Q("Yes")]);
-                        if (kind == 1) words.AddRange(["SLABTYPE", Q(Word(SlabTypes, I(deck, 19))), "SLABTHICKNESS", N(s.Field("SlabThickness")!.Double)]);
+                        // A ribbed slab: its overall depth (SlabThickness), slab thickness, spacing, rib widths and the axis
+                        // its ribs run along (fields 27-33), in the words ETABS 23.2's own .e2k gives them (H11 of batch H,
+                        // 2026-12-05: OVERALLDEPTH 200 SLABTHICKNESS 100 SLABRIBWIDTHTOP 125 SLABRIBWIDTHBOTTOM 125 SLABRIBSPACING 900 SLABRIBPARALLELTOAXIS 1).
+                        if (kind == 1 && I(deck, 19) == RibbedSlab)
+                            words.AddRange(["SLABTYPE", Q("Ribbed"), "OVERALLDEPTH", N(s.Field("SlabThickness")!.Double), "SLABTHICKNESS", N(D(s, 28)), "SLABRIBWIDTHTOP", N(D(s, 31)),
+                                "SLABRIBWIDTHBOTTOM", N(D(s, 32)), "SLABRIBSPACING", N(D(s, 29)), "SLABRIBPARALLELTOAXIS", I(s, 33).ToString(CultureInfo.InvariantCulture)]);
+                        else if (kind == 1) words.AddRange(["SLABTYPE", Q(Word(SlabTypes, I(deck, 19))), "SLABTHICKNESS", N(s.Field("SlabThickness")!.Double)]);
                         else words.AddRange(["WALLTHICKNESS", N(wallThickness)]);
                         if (s.Field("TimeDependent") is { Items: not null } td && td.Items[0].Number == 1) words.AddRange(["NOTIONALUSERVALUE", N(td.Items[1].Double)]);
                     }
@@ -512,6 +520,14 @@ public static partial class EdbModel
                 for (var i = 0; i < 6 && i < active.Count; i++)
                 {
                     if (fixedDofs[i].Number != 0 || active[i].Number == 0) continue;
+                    // Any other type keeps its effective stiffness and damping per direction in lists 9 and 10 and
+                    // leaves the matrix 0 (batch H 2026-12-05: H04-H06, ETABS's .e2k KE 100000 for the rubber isolator).
+                    if (I(l, 3) != 1)
+                    {
+                        if (List(l, 9) is { } ke && i < ke.Count) Line("LINKPROP", name, Dofs[i] + "STIFF", N(ke[i].Double));
+                        if (List(l, 10) is { } ce && i < ce.Count && ce[i].Double != 0) Line("LINKPROP", name, Dofs[i] + "DAMP", N(ce[i].Double));
+                        continue;
+                    }
                     if (diagonal[i] < k.Count) Line("LINKPROP", name, Dofs[i] + "STIFF", N(k[diagonal[i]].Double));
                     // The effective damping beside it (list 14, same shape), written only when not 0, as ETABS 23.2's
                     // own .e2k does (BT-LINK U1DAMP 500, big test on Ahmed's run copy 2026-12-05).
@@ -584,6 +600,16 @@ public static partial class EdbModel
                 Line("PIERNAME", Q(p.Field("Name")!.Text));
             foreach (var p in s8.Items!.Where(v => v.Kind == Kind.List && v.Items is not null).SelectMany(v => v.Items!).Where(v => v.Class == "WallSpandrel"))
                 Line("SPANDRELNAME", Q(p.Field("Name")!.Text));
+        }
+
+        /// <summary>The steel frame design code and its demand/capacity limit (SteelPreferences@15 Code and SRLimit),
+        /// the two words of ETABS's STEELPREFERENCE lines the Engine's form changes and the writer sets (H15a, H15b).</summary>
+        void SteelPreference()
+        {
+            var p = s8.Items!.Where(v => v.Kind == Kind.List && v.Items is not null).SelectMany(v => v.Items!).Where(v => v.Class == "SteelPreferences").ToList();
+            if (p.Count != 1 || p[0].Format != 15) return;
+            Heading("STEEL DESIGN PREFERENCES");
+            Line("STEELPREFERENCE", "CODE", Q(p[0].Field("Code")!.Text), "SRLIMIT", N(p[0].Field("SRLimit")!.Double));
         }
 
         // ---- sections 1, 6 and 7: groups, functions, load patterns, mass source, load cases, combinations ----
