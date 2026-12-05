@@ -788,6 +788,11 @@ static class EdbEditsTests
             var made = back.Section(2).Field("Tendons")!.Items!.Single(t => t.Field("Name")!.Text == "CPM-T15");
             Check(made.Field("Material")!.Number == 2 && made.Field("Area")!.Double == 140, "CPM-T15 in material 2 (CPM-A416), 140 mm2");
             Refused(() => new EdbEdits(back).AddTendonProperty("CPM-T16", "Tendon1", 140, "4000Psi"), "not a tendon material", "a tendon in a concrete");
+            // Notes where ETABS 23.2 keeps them (L05 of batch L: CPM-TEN2 "cpm"), empty by default.
+            new EdbEdits(back).AddTendonProperty("CPM-T17", "Tendon1", 100, "CPM-A416", "cpm");
+            back = Open(back.Write());
+            var tendons = back.Section(2).Field("Tendons")!.Items!;
+            Check(tendons.Single(t => t.Field("Name")!.Text == "CPM-T17").Field("Notes")!.Text == "cpm" && tendons.Single(t => t.Field("Name")!.Text == "CPM-T15").Field("Notes")!.Text == "", "notes cpm on CPM-T17, none on CPM-T15");
         });
 
         yield return ("EDB edits: a new rebar material is a copy of one with its curve emptied, then the Engine's values (H09 of batch H)", () =>
