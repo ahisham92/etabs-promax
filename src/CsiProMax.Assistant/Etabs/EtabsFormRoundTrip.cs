@@ -126,6 +126,15 @@ public static class EtabsFormRoundTrip
         var fields = data.Fields.ToArray();
         var at = Array.FindIndex(fields, f => f.Equals(DefineKey(table), StringComparison.OrdinalIgnoreCase));
         var mine = data.Rows.Where(r => at >= 0 && at < r.Length && r[at] == name).ToList();
+        // Rows that hold none of the form's fields are the item's own continuation rows, not more items: ETABS 20.0.0
+        // gives an ASCE 7-16 wind pattern one row of settings and then a row per story and diaphragm with only their
+        // widths filled in (the colleague's 2026-12-05 reference data: "5 rows for CPM-W16, the form set 1").
+        if (mine.Count > rows.Count)
+        {
+            var formFields = rows.SelectMany(r => r.Keys).Select(k => Array.FindIndex(fields, x => x.Equals(k, StringComparison.OrdinalIgnoreCase))).Where(i => i >= 0 && i != at).Distinct().ToArray();
+            var filled = mine.Where(r => formFields.Any(i => i < r.Length && r[i].Trim().Length > 0)).ToList();
+            if (filled.Count == rows.Count) mine = filled;
+        }
         if (mine.Count != rows.Count) { wrong.Add($"{table}: ETABS has {mine.Count} rows for {name}, the form set {rows.Count}"); return (wrong, absent); } // ETABS itself
         for (var i = 0; i < rows.Count; i++)
             foreach (var (field, value) in rows[i])

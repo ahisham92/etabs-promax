@@ -199,6 +199,12 @@ static class TesterBugTests
             var steps = Src("src/CsiProMax.Assistant/Field/CsiFieldSteps.cs");
             Check(steps.Contains("OlderProgram.Why(link, \"the Sine's period", StringComparison.Ordinal), "a Sine with no period on an older program is named");
             Check(OlderProgram.IsOlder("20.0.0") && !OlderProgram.IsOlder("23.2.0") && !OlderProgram.IsOlder(""), "20.0.0 is older than the forms' 23.2; an unknown version is not");
+            // ETABS 20's wind pattern: one row of settings, then a row per story and diaphragm with its widths only.
+            var wind = new TableData(["Name", "Exposure", "WindSpeed", "Story", "Diaphragm", "Width"],
+                [["CPM-W16", "Diaphragms", "85", "CPM-Roof", "D1", "0"], ["CPM-W16", "", "", "Story3", "D1", "0"], ["CPM-W16", "", "", "Story2", "D1", "0"]]);
+            var form = new List<IReadOnlyDictionary<string, string>> { new Dictionary<string, string> { ["Exposure"] = "Diaphragms", ["WindSpeed"] = "85" } };
+            var (wrong, _) = CsiProMax.Assistant.Etabs.EtabsFormRoundTrip.Compare(wind, "Load Pattern Definitions - Auto Wind - ASCE 7-16", "CPM-W16", form, older: true);
+            Equal("", string.Join("; ", wrong), "a wind pattern's per-story rows are not more patterns");
         });
 
         yield return ("SAFE 20.1 colleague 2026-12-05: floors by their points, modal max/min at either sign, the file's units after the strips", () =>
