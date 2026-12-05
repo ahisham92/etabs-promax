@@ -11,16 +11,28 @@ namespace CsiProMax.Assistant.Etabs;
 public static class ProgramModelOpen
 {
     /// <summary>The programs whose own model file this opens: those whose API exports their text file.</summary>
+<<<<<<< HEAD
     public static bool Takes(string path) => Path.GetExtension(path).ToLowerInvariant() is ".edb" or ".sdb";
+=======
+    public static bool Takes(string path) => Path.GetExtension(path).ToLowerInvariant() is ".edb" or ".fdb";
+
+    /// <summary>SAFE's own model file, read by CSI ProMax itself only (Ahmed 2026-12-05: the Engine opens the .FDB directly).</summary>
+    static bool IsSafe(string path) => Path.GetExtension(path).Equals(".fdb", StringComparison.OrdinalIgnoreCase);
+>>>>>>> origin/main
 
     public sealed record Result(StructuralModel Model, IReadOnlyList<string> Notes);
 
     public static Result Open(string path, Action<string>? say = null)
     {
         if (ReadItself(path, say) is { } own) return own;
+<<<<<<< HEAD
         // A SAP2000 .SDB is read by CSI ProMax itself only (Ahmed 2026-12-05: the Engine works on the .SDB directly).
         if (Path.GetExtension(path).Equals(".sdb", StringComparison.OrdinalIgnoreCase))
             throw new EtabsException($"{Path.GetFileName(path)} could not be read by CSI ProMax itself (a {CsiProgram.Sap2000.Name} file older than version 20, or a record it does not know yet). Open it in {CsiProgram.Sap2000.Name} and export its .s2k to open it in the Engine.");
+=======
+        // SAFE's file has no hidden-window route: only CSI ProMax's own reader opens it (SAFE 20 or newer, every record known).
+        if (IsSafe(path)) throw new EtabsException($"{Path.GetFileName(path)} is not a {CsiProgram.Safe.Name} 20 or newer file whose every record CSI ProMax knows. Open its .f2k, exported from {CsiProgram.Safe.Name}, instead.");
+>>>>>>> origin/main
         return OpenInProgram(path, say);
     }
 
@@ -37,11 +49,18 @@ public static class ProgramModelOpen
             CsiProMax.ProgramFiles.ProgramModel.Open(file);
             if (file.Program.Equals("SAP2000", StringComparison.OrdinalIgnoreCase)) return ReadSdb(path, file, say);
             var model = E2k.E2kReader.Read(CsiProMax.ProgramFiles.EdbModel.E2k(file));
-            if (!int.TryParse(model.ProgramVersion.Split('.')[0], out var major) || major < 20) return null;
-            model.Target = CsiProgram.Etabs.Key;
+            // SAFE's file says its own version first (SAFE 23.01 over an analysis engine of 22.7.0); ETABS's text says its.
+            var program = file.Program.StartsWith("SAFE", StringComparison.Ordinal) ? CsiProgram.Safe : CsiProgram.Etabs;
+            var version = program == CsiProgram.Safe ? file.Version.Trim() : model.ProgramVersion;
+            if (!int.TryParse(version.Split('.')[0], out var major) || major < 20) return null;
+            if (program == CsiProgram.Safe) model.ProgramVersion = version;
+            model.Target = program.Key;
             model.OpenedFrom = new OpenedFromFile { Path = Path.GetFullPath(path), WrittenUtc = File.GetLastWriteTimeUtc(path), Stamp = ModelFile.Stamp(model) };
-            say?.Invoke($"Read {Path.GetFileName(path)} itself, with no {CsiProgram.Etabs.Name} window");
-            return new Result(model, [$"{Path.GetFileName(path)} ({CsiProgram.Etabs.Name} {model.ProgramVersion}) was read by CSI ProMax itself; a run in that version takes the edits straight into a copy of it."]);
+            say?.Invoke($"Read {Path.GetFileName(path)} itself, with no {program.Name} window");
+            var saved = CsiProMax.ProgramFiles.EdbEdits.Writes(file.Program)
+                ? "a run in that version takes the edits straight into a copy of it"
+                : $"edits are saved as its text file until {program.Name}'s own saves prove the writer for its file";
+            return new Result(model, [$"{Path.GetFileName(path)} ({program.Name} {version}) was read by CSI ProMax itself; {saved}."]);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException or InvalidOperationException or ArgumentException or FormatException or KeyNotFoundException or IndexOutOfRangeException or NullReferenceException) { return null; }
     }

@@ -301,7 +301,8 @@ public static class SdbSave
         {
             Handled("JOINT COORDINATES", wasJoints[name]);
             owned.Add(("Joint", name));
-            Delete($"delete joint {name}", e => e.DeleteJoint(name));
+            // SAP2000 deletes a joint left with nothing connected when it deletes the frame or area (the writer does the same).
+            Delete($"delete joint {name}", e => { if (Has(e, "JOINT COORDINATES", "Joint", name)) e.DeleteJoint(name); });
         }
 
         // Joint restraints.
@@ -523,7 +524,10 @@ public static class SdbSave
         {
             owned.Add(("SectionName", name));
             var shape = S(r, "Shape");
-            var like = wasFrameSections.Values.FirstOrDefault(o => S(o, "Shape") == shape && S(o, "Material") == S(r, "Material") && S(o, "ConcCol") == S(r, "ConcCol") && S(o, "ConcBeam") == S(r, "ConcBeam"));
+            // The writer makes a circle from a rectangular concrete section of the same material (SdbEdits.AddCircleSection).
+            var like = (shape == "Circle" ? wasFrameSections.Values.FirstOrDefault(o => S(o, "Shape") == "Rectangular" && S(o, "Material") == S(r, "Material") && S(o, "FromFile") != "Yes") : null)
+                ?? wasFrameSections.Values.FirstOrDefault(o => S(o, "Shape") == shape && S(o, "Material") == S(r, "Material") && S(o, "ConcCol") == S(r, "ConcCol") && S(o, "ConcBeam") == S(r, "ConcBeam") && S(o, "FromFile") != "Yes")
+;
             if (like is null || shape is not ("Rectangular" or "Circle")) { No($"frame section {name} ({shape})"); continue; }
             var from = S(like, "SectionName"); var colour = S(r, "Color");
             if (shape == "Rectangular") { var (d, b) = (D(r, "t3"), D(r, "t2")); Do($"add frame section {name} {N(d)} x {N(b)} like {from}", e => e.AddFrameSection(name, from, d, b, Color(colour))); }
@@ -539,6 +543,36 @@ public static class SdbSave
             var from = S(like, "Section"); var t = D(r, "Thickness"); var colour = S(r, "Color");
             Do($"add shell section {name} {N(t)} like {from}", e => e.AddShellSection(name, from, t, Color(colour)));
         }
+
+
+        // New materials: SAP2000's own defaults for the type (PropMaterial.SetMaterial), then the Engine's values where
+        // they differ from those defaults.
+        var wasMaterials = ByKey(was, "MATERIAL PROPERTIES 01 - GENERAL", "Material");
+        foreach (var (name, r) in ByKey(now, "MATERIAL PROPERTIES 01 - GENERAL", "Material").Where(kv => !wasMaterials.ContainsKey(kv.Key)))
+        {
+            var type = S(r, "Type") switch { "Steel" => 1, "Concrete" => 2, "Rebar" => 6, "Tendon" => 7, _ => 0 };
+            if (type == 0 || S(r, "SymType") is { Length: > 0 } sym && sym != "Isotropic" && sym != "Uniaxial") { No($"material {name} ({S(r, "Type")})"); continue; }
+            owned.Add(("Material", name));
+            var colour = S(r, "Color");
+            Dictionary<string, string>? Want(string table) => ByKey(now, table, "Material").GetValueOrDefault(name);
+            Do($"add material {name} ({S(r, "Type")})", e =>
+            {
+                e.AddUserMaterial(name, type, Color(colour));
+                var got = CsiTableText.Parse(SdbModel.S2k(e.Model.Section(1), e.Model.File.Program, e.Model.File.Version).Text);
+                Dictionary<string, string>? Got(string table) => (got.GetValueOrDefault(table) ?? []).FirstOrDefault(x => S(x, "Material") == name);
+                bool Differs(string table, params string[] keys) => Want(table) is { } w && Got(table) is { } g && keys.Any(k => S(w, k) != S(g, k) && !(double.TryParse(S(w, k), NumberStyles.Float, CultureInfo.InvariantCulture, out var a) && double.TryParse(S(g, k), NumberStyles.Float, CultureInfo.InvariantCulture, out var b) && a == b));
+                const string basic = "MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES";
+                if (type is 1 or 2 && Differs(basic, "E1", "U12", "A1")) e.SetMaterialIsotropic(name, D(Want(basic)!, "E1"), D(Want(basic)!, "U12"), D(Want(basic)!, "A1"));
+                if (type is 6 or 7 && Differs(basic, "E1", "A1")) e.SetMaterialUniaxial(name, D(Want(basic)!, "E1"), D(Want(basic)!, "A1"));
+                if (Differs(basic, "UnitWeight")) e.SetMaterialWeightAndMass(name, 1, D(Want(basic)!, "UnitWeight"));
+                const string steel = "MATERIAL PROPERTIES 03A - STEEL DATA", concrete = "MATERIAL PROPERTIES 03B - CONCRETE DATA", rebar = "MATERIAL PROPERTIES 03E - REBAR DATA", tendon = "MATERIAL PROPERTIES 03F - TENDON DATA";
+                if (type == 1 && Differs(steel, "Fy", "Fu", "EffFy", "EffFu")) { var w = Want(steel)!; e.SetSteelStrengths(name, D(w, "Fy"), D(w, "Fu"), D(w, "EffFy"), D(w, "EffFu")); }
+                if (type == 2 && Differs(concrete, "Fc")) e.SetConcreteStrength(name, D(Want(concrete)!, "Fc"));
+                if (type == 6 && Differs(rebar, "Fy", "Fu", "EffFy", "EffFu")) { var w = Want(rebar)!; e.SetRebarStrengths(name, D(w, "Fy"), D(w, "Fu"), D(w, "EffFy"), D(w, "EffFu")); }
+                if (type == 7 && Differs(tendon, "Fy", "Fu")) { var w = Want(tendon)!; e.SetTendonStrengths(name, D(w, "Fy"), D(w, "Fu")); }
+            });
+        }
+        foreach (var name in wasMaterials.Keys.Where(n => !ByKey(now, "MATERIAL PROPERTIES 01 - GENERAL", "Material").ContainsKey(n))) { owned.Add(("Material", name)); Delete($"delete material {name}", e => e.DeleteMaterial(name)); }
 
         // Load cases: a new modal case, other loads in a linear static case, a deleted case.
         var wasCases = ByKey(was, "LOAD CASE DEFINITIONS", "Case");
@@ -601,6 +635,10 @@ public static class SdbSave
         plan.AddRange(deletes);
         return plan;
     }
+
+    /// <summary>True when the file being written has a row with that key in that table now.</summary>
+    static bool Has(SdbEdits e, string table, string key, string value) =>
+        (CsiTableText.Parse(SdbModel.S2k(e.Model.Section(1), e.Model.File.Program, e.Model.File.Version).Text).GetValueOrDefault(table) ?? []).Any(r => S(r, key) == value);
 
     /// <summary>SAP2000's object names in number order where they are numbers.</summary>
     static readonly IComparer<string> Numeric = Comparer<string>.Create((a, b) =>

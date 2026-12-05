@@ -18,6 +18,10 @@ Standing rules: never change or remove anything another user added unless Ahmed 
 
 ## Releases
 
+### 0.4.107 (2026-12-05, ETABS release: the Engine works on the .EDB directly, no .cpme; on Ahmed's ask 2026-12-05 11:10 Cairo): PR 511, 513
+- SAP2000 .sdb: Ahmed's model D19011, 66 of 73 tables as SAP2000 exports them (PR 511).
+- Engine works on the .EDB directly: open, save and same-version run (PR 513).
+
 ### 0.4.106 (2026-12-05, interim release for a colleague's test, with Help > Run modelling field test for all programs; on Ahmed's urgent ask 2026-12-05 09:31 Cairo): PR 505, 506, 507, 508, 509
 - EDB writer: staged construction case, Other material, first automatic wind load (PR 505).
 - EDB writer: design strips with their stations and cuts (add-strip) (PR 506).
