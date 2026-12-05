@@ -829,6 +829,14 @@ static class EdbEditsTests
             Check(g[9].Items![0].Double == 0 && g[13].Items![0].Double == 1000 && g[13].Items[2].Double == 1000 && g[13].Items[20].Double == 1e9, "stiffness on 0, 2 and 20, field 9 cleared");
             Check(g[14].Items![0].Double == 2 && g[14].Items[2].Double == 5 && string.Join("", g[17].Items!.Select(x => x.Number)) == "110001", "damping and the active directions");
             Refused(() => new EdbEdits(back).AddLinearLink("CPM-L2", "Link1", []), "without its directions", "no direction");
+            // A rubber isolator with linear values only: its type, KE and CE per direction in fields 9 and 10 (H06).
+            new EdbEdits(back).AddLinearLink("CPM-LINK", "Link1", [(0, 500000, 0), (1, 1000, 20)], 6);
+            back = Open(back.Write());
+            var r = back.Section(2).Field("Links")!.Items!.Single(x => x.Items![0].Text == "CPM-LINK").Items!;
+            Check(r[3].Number == 6 && r[9].Items![0].Double == 500000 && r[9].Items[1].Double == 1000 && r[10].Items![1].Double == 20 && r[13].Items!.All(x => x.Double == 0), "the rubber isolator's KE and CE, the matrix 0");
+            var text = EdbModel.E2k(ProgramFile.Read(back.Write()));
+            Check(text.Contains("LINKPROP  \"CPM-LINK\"  U1STIFF 500000") && text.Contains("LINKPROP  \"CPM-LINK\"  U2DAMP 20"), "read back as the Engine's words");
+            Refused(() => new EdbEdits(back).AddLinearLink("CPM-L3", "Link1", [(0, 1, 0)], 7), "the proven ones", "a friction isolator, not saved without nonlinear data");
         });
 
         yield return ("EDB save: forms' table rows the text model says in full are no loss; any other is named by its table (every-button test 2026-12-05)", () =>

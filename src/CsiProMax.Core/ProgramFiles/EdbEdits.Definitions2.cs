@@ -75,8 +75,12 @@ public sealed partial class EdbEdits
     /// batch H (CPM-LLIN: U1, U2 and R3 active): a copy of a linear link of the file's with the effective stiffness of the
     /// first direction (field 9) cleared, each active direction flagged (field 17) and its stiffness and damping on the
     /// diagonal of the 6 x 6 matrices (fields 13 and 14, the upper triangle column by column), the rest 0.</summary>
-    public void AddLinearLink(string name, string like, IReadOnlyList<(int Dof, double Stiffness, double Damping)> dofs)
+    /// <remarks>A gap (3), hook (4) or rubber isolator (6) with no nonlinear direction is the same record with its type
+    /// and the effective stiffness and damping per direction in fields 9 and 10, the coupled matrix left 0 (H06, a rubber
+    /// isolator all linear; H02, H03 differ from it only by the nonlinear flags the Engine does not give).</remarks>
+    public void AddLinearLink(string name, string like, IReadOnlyList<(int Dof, double Stiffness, double Damping)> dofs, int type = 1)
     {
+        if (type is not (1 or 3 or 4 or 6)) throw Refused($"link type {type}; the proven ones are linear, gap, hook and rubber isolator");
         if (dofs.Count == 0 || dofs.Any(d => d.Dof is < 0 or > 5 || d.Stiffness < 0 || d.Damping < 0) || dofs.Select(d => d.Dof).Distinct().Count() != dofs.Count)
             throw Refused("a linear link without its directions, or with a negative value");
         var list = PropertyList("Links", "the link property list");
@@ -91,9 +95,10 @@ public sealed partial class EdbEdits
         foreach (var (dof, k, c) in dofs)
         {
             f[17].Items![dof].Number = 1;
-            SetDouble(f[13].Items![diagonal[dof]], k);
-            SetDouble(f[14].Items![diagonal[dof]], c);
+            if (type == 1) { SetDouble(f[13].Items![diagonal[dof]], k); SetDouble(f[14].Items![diagonal[dof]], c); }
+            else { SetDouble(f[9].Items![dof], k); SetDouble(f[10].Items![dof], c); }
         }
+        f[3].Number = type;
         f[LinkColour].Number = BatchHLinkColour;
         list.Add(copy);
         Changed();

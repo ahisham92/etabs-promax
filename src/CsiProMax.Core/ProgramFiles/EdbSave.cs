@@ -42,6 +42,9 @@ public static class EdbSave
         }
     }
 
+    /// <summary>The link lines the Engine's linear values make: its type, an active direction, a stiffness or damping.</summary>
+    static readonly Regex LinkWords = new(@"^LINKPROP ""[^""]*"" (TYPE ""[^""]*""|DOF ""[UR][123]""|[UR][123](STIFF|DAMP) \S+( [UR][123](STIFF|DAMP) \S+)*)$", RegexOptions.CultureInvariant);
+
     static readonly string[] LinkDofNames = ["U1", "U2", "U3", "R1", "R2", "R3"];
 
     static readonly string[] PatternTypes = ["", "Dead", "Super Dead", "Live", "Reducible Live", "Seismic", "Wind", "Snow", "Other", "", "Temperature", "Roof Live"];
@@ -754,9 +757,12 @@ public static class EdbSave
                 if (wasLinks.TryGetValue(key, out var old)) { if (!old.SequenceEqual(lines)) No($"changing link property {link}"); continue; }
                 var def = PropertyDefs.Links(now).Find(x => x.Name == link);
                 var dofs = def?.Dofs.Select(kv => (Dof: Array.IndexOf(LinkDofNames, kv.Key), kv.Value.Stiff, kv.Value.Damp)).ToList();
-                if (def is null || def.Type != "LINEAR" || linearLike is null || dofs!.Any(d => d.Dof < 0) || lines.Any(l => l.Contains(" FIXED ", StringComparison.Ordinal)))
+                // A gap, hook or rubber isolator the Engine holds with linear values only (no nonlinear words) is
+                // ETABS's record of that type with its nonlinear flags off (H02, H03, H06).
+                var type = def?.Type switch { "LINEAR" => 1, "GAP" => 3, "HOOK" => 4, "RUBBER ISOLATOR" => 6, _ => 0 };
+                if (def is null || type == 0 || linearLike is null || dofs!.Any(d => d.Dof < 0) || lines.Any(l => !LinkWords.IsMatch(l)))
                 { No($"link property {link} ({def?.Type ?? "?"})"); continue; }
-                Do($"add linear link {link}", e => e.AddLinearLink(link, linearLike!, dofs!));
+                Do($"add {def.Type.ToLowerInvariant()} link {link}", e => e.AddLinearLink(link, linearLike!, dofs!, type));
             }
             foreach (var key in wasLinks.Keys.Where(k => !nowLinks.ContainsKey(k))) No($"deleting link property {key.Trim('"')}");
         }

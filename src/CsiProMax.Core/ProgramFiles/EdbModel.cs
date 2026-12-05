@@ -520,6 +520,14 @@ public static partial class EdbModel
                 for (var i = 0; i < 6 && i < active.Count; i++)
                 {
                     if (fixedDofs[i].Number != 0 || active[i].Number == 0) continue;
+                    // Any other type keeps its effective stiffness and damping per direction in lists 9 and 10 and
+                    // leaves the matrix 0 (batch H 2026-12-05: H04-H06, ETABS's .e2k KE 100000 for the rubber isolator).
+                    if (I(l, 3) != 1)
+                    {
+                        if (List(l, 9) is { } ke && i < ke.Count) Line("LINKPROP", name, Dofs[i] + "STIFF", N(ke[i].Double));
+                        if (List(l, 10) is { } ce && i < ce.Count && ce[i].Double != 0) Line("LINKPROP", name, Dofs[i] + "DAMP", N(ce[i].Double));
+                        continue;
+                    }
                     if (diagonal[i] < k.Count) Line("LINKPROP", name, Dofs[i] + "STIFF", N(k[diagonal[i]].Double));
                     // The effective damping beside it (list 14, same shape), written only when not 0, as ETABS 23.2's
                     // own .e2k does (BT-LINK U1DAMP 500, big test on Ahmed's run copy 2026-12-05).
