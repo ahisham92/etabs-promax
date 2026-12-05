@@ -95,7 +95,7 @@ public sealed partial class EdbEdits
                 ?? throw NoTemplate("a restrained joint at the base level")
             : joints.LastOrDefault(j => Is(j, "Joint", 8) && j.Items![JStory].Number == story && j.Items[JRestraint].Class is null && j.Items[JForces].Items is null)
                 ?? throw NoTemplate($"a joint with no restraint or load at z = {N(z)}");
-        var point = AppendPoint(points, x, y, FirstFreeNumber(points, 1));
+        var point = AppendPoint(points, x, y, PointName(points));
         points[point - 1].Field("Selected")!.Number = 1; // ETABS leaves the new plan point selected (R01)
 
         var joint = Fresh(template);
@@ -198,7 +198,7 @@ public sealed partial class EdbEdits
         {
             var bayTemplate = bays.LastOrDefault(b => Is(b, "LineBay", 1) && b.Items![6].Number == 0) ?? throw NoTemplate("a beam bay");
             var newBay = Fresh(bayTemplate);
-            SetText(newBay.Items![1], NextLabel(bays, "B"));
+            SetText(newBay.Items![1], BayLabel(bays, "B"));
             newBay.Items[4].Number = pi;
             newBay.Items[5].Number = pj;
             bays.Add(newBay);
@@ -266,10 +266,10 @@ public sealed partial class EdbEdits
         var bayTemplate = columnBays.LastOrDefault(b => Is(b, "LineBay", 1) && b.Items![4].Number == b.Items[5].Number && b.Items[6].Number == 1)
             ?? throw NoTemplate("a column bay");
 
-        var point = AppendPoint(points, x, y, FirstFreeNumber(points, 1));
+        var point = AppendPoint(points, x, y, PointName(points));
         points[point - 1].Field("Selected")!.Number = 1;
         var bay = Fresh(bayTemplate);
-        SetText(bay.Items![1], NextLabel(columnBays, "C"));
+        SetText(bay.Items![1], BayLabel(columnBays, "C"));
         bay.Items[4].Number = point;
         bay.Items[5].Number = point;
         bay.Field("Selected")!.Number = 1;
@@ -345,6 +345,30 @@ public sealed partial class EdbEdits
 
     const int ColumnKind = 1, ColumnBayList = 1, FMadeByCoordinates = 127, FAutoMesh = 150;
 
+    /// <summary>The label the next new bay gets, when the caller names it (the Engine's own label for a beam, column, floor
+    /// or wall it made: EdbSave); null gives the program's own, the lowest free number (NextLabel). Taken once.</summary>
+    public string? NewLabel { get; set; }
+
+    /// <summary>The name the next new plan point gets, when the caller names it (the Engine's own point name); null
+    /// gives the program's own, the lowest free number. Taken once.</summary>
+    public string? NewPointName { get; set; }
+
+    string BayLabel(List<Value> bays, string prefix)
+    {
+        if (NewLabel is not { Length: > 0 } wanted) return NextLabel(bays, prefix);
+        NewLabel = null;
+        if (bays.Any(b => b.Items![1].Text == wanted)) throw Refused($"label {wanted}, which another bay has");
+        return wanted;
+    }
+
+    string PointName(List<Value> points)
+    {
+        if (NewPointName is not { Length: > 0 } wanted) return FirstFreeNumber(points, 1);
+        NewPointName = null;
+        if (points.Any(p => p.Items?[1].Text == wanted)) throw Refused($"plan point name {wanted}, which another plan point has");
+        return wanted;
+    }
+
     /// <summary>The lowest number name not used yet: the program's name for a joint, plan point or frame made by
     /// coordinates (117 of series 3: plan point 11 beside 12, joints 28 and then 32).</summary>
     static string FirstFreeNumber(List<Value> list, int field)
@@ -368,28 +392,7 @@ public sealed partial class EdbEdits
     /// objects, and its bay when no other frame uses it. Proven only for the last frame of the list, whose bay is the
     /// last bay, in a model whose groups list no frames: deleting another would renumber every later frame and bay,
     /// which the series did not show.</summary>
-    public void DeleteFrame(string name)
-    {
-        var joints = List(ObjectsSection, JointList, "joints");
-        var frames = List(ObjectsSection, FrameList, "frames");
-        var frame = Find(frames, FName, name, "frame", "Frame", 17);
-        var number = frames.IndexOf(frame) + 1;
-        if (number != frames.Count) throw Refused($"deleting frame {name}, which is not the last frame; the frames after it would be renumbered");
-        var f = frame.Items!;
-        if (f[FKind].Number != BeamKind) throw Refused($"deleting frame {name}, which is not a beam");
-        foreach (var group in Model.Section(GroupsSection).All("Group"))
-            if (group.Field("IsAll")?.Number == 0 && (group.Field("NLines")?.Number ?? 0) != 0)
-                throw Refused($"deleting a frame in a model whose group {group.Field("Name")?.Text} lists frames");
-        var bays = Bays();
-        var bay = (int)f[FBay].Number;
-        var shared = frames.Any(o => o != frame && o.Items![FKind].Number == BeamKind && o.Items[FBay].Number == bay);
-        if (!shared && bay != bays.Count) throw Refused($"deleting frame {name}, whose bay is not the last; the bays after it would be renumbered");
-
-        foreach (var end in f[FJoints].Items!)
-            Disconnect(Item(joints, (int)end.Number, "joint"), FrameObject, number);
-        frames.RemoveAt(number - 1);
-        if (!shared) bays.RemoveAt(bay - 1);
-    }
+    public void DeleteFrame(string name) => DeleteFrameAnywhere(name);
 
     /// <summary>Adds a frame section the size of another rectangular concrete section times a scale (the series added
     /// COL500, 0.5 x 0.5 m, beside COL400): every property scales with the size, the bars keep their cover. Only a
@@ -577,7 +580,7 @@ public sealed partial class EdbEdits
             throw Refused("an area over a floor bay that exists already (a second level of the same panel)");
         var bayTemplate = bays.LastOrDefault(b => Is(b, "AreaBay", 1) && b.Items![4].Number == 4) ?? throw NoTemplate("a four-point floor bay");
         var bay = Fresh(bayTemplate);
-        SetText(bay.Items![1], NextLabel(bays, "F"));
+        SetText(bay.Items![1], BayLabel(bays, "F"));
         SetInts(bay.Items[5], planPoints);
         foreach (var v in bay.Items[6].Items!) v.Number = 0;
         bays.Add(bay);
@@ -636,7 +639,7 @@ public sealed partial class EdbEdits
         var bay = Blank("AreaBay", 1);
         var b = bay.Items!;
         SetText(b[0], Guid.NewGuid().ToString("D"));
-        SetText(b[1], NextLabel(bays.Items, "W"));
+        SetText(b[1], BayLabel(bays.Items, "W"));
         b[2].Number = 1;
         bay.Field("Selected")!.Number = 1;
         bay.Field("NumPoints")!.Number = 4;
@@ -724,7 +727,7 @@ public sealed partial class EdbEdits
         var corner = new List<Value>();
         foreach (var (x, y) in corners)
         {
-            var point = AppendPoint(points, x, y, FirstFreeNumber(points, 1));
+            var point = AppendPoint(points, x, y, PointName(points));
             points[point - 1].Field("Selected")!.Number = 1;
             planPoints.Add(point);
             var joint = Fresh(jointTemplate);
@@ -744,7 +747,7 @@ public sealed partial class EdbEdits
         var bay = Blank("AreaBay", 1);
         var b = bay.Items!;
         SetText(b[0], Guid.NewGuid().ToString("D"));
-        SetText(b[1], NextLabel(bays.Items, "A"));
+        SetText(b[1], BayLabel(bays.Items, "A"));
         b[2].Number = 1;
         bay.Field("Selected")!.Number = 1;
         bay.Field("NumPoints")!.Number = 4;
@@ -1692,26 +1695,7 @@ public sealed partial class EdbEdits
     /// <summary>Deletes an area as ETABS did in the series (slab 2, 31 of series 2): the area, its place in its joints'
     /// connected objects, and its floor bay. Proven only for the last area of the list, whose bay is the last floor bay,
     /// in a model whose groups list no areas.</summary>
-    public void DeleteArea(string name)
-    {
-        var joints = List(ObjectsSection, JointList, "joints");
-        var shells = List(ObjectsSection, ShellList, "areas");
-        var shell = Find(shells, SName, name, "area", "Shell", 30);
-        var number = shells.IndexOf(shell) + 1;
-        if (number != shells.Count) throw Refused($"deleting area {name}, which is not the last area; the areas after it would be renumbered");
-        foreach (var group in Model.Section(GroupsSection).All("Group"))
-            if (group.Field("IsAll")?.Number == 0 && (group.Field("NAreas")?.Number ?? 0) != 0)
-                throw Refused($"deleting an area in a model whose group {group.Field("Name")?.Text} lists areas");
-        var bays = FloorBays();
-        var bay = (int)shell.Items![SBay].Number;
-        if (shells.Any(o => o != shell && o.Items![SBay].Number == bay)) throw Refused($"deleting area {name}, whose floor bay another area uses");
-        if (bay != bays.Count) throw Refused($"deleting area {name}, whose floor bay is not the last; the bays after it would be renumbered");
-        foreach (var corner in shell.Items[SJoints].Items!)
-            Disconnect(Item(joints, (int)corner.Number, "joint"), AreaObject, number);
-        shells.RemoveAt(number - 1);
-        bays.RemoveAt(bay - 1);
-        Changed();
-    }
+    public void DeleteArea(string name) => DeleteAreaAnywhere(name);
 
     /// <summary>Adds a diaphragm, as the program did for D2 (24 of series 2): the definition after the last, and on every
     /// story one more entry in each of its per-diaphragm lists and one more story diaphragm record. The program also
