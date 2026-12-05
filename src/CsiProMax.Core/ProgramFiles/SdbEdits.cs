@@ -2048,7 +2048,7 @@ public sealed class SdbEdits
     /// <summary>Adds a joint with nothing connected, as SAP2000's PointObj.AddCartesian does (the series added joint 28 at
     /// (15, 0, 0)): the next number name, no restraint, a special joint.</summary>
     /// <returns>The joint's name.</returns>
-    public string AddJoint(double x, double y, double z, string? name = null)
+    public string AddJoint(double x, double y, double z, string? name = null, bool forObject = false)
     {
         Unlocked();
         var points = List("Points");
@@ -2063,7 +2063,8 @@ public sealed class SdbEdits
         SetText(f[JName], name);
         SetPlace(f, x, y, z);
         f[JConnected].Number = 0;
-        f[JFree].Number = -1;
+        // -1 for a joint added on its own; 0 for one made with a frame or area (FrameObj/AreaObj.AddByCoord, D19011 N02-N07).
+        f[JFree].Number = forObject ? 0 : -1;
         f[JRestraint].Number = 0;
         f[JTypes].Items = null;
         f[JObjects].Items = null;
@@ -2310,11 +2311,18 @@ public sealed class SdbEdits
         // the 463 pile columns less than 1e-3 off plumb, 2 for level beams and the 66 sloping pile frames. A brace is
         // kept as the pile model keeps its sloping frames; its axes come from FrameAxes, exact on all 3,253 frames.
         var lengthFirst = Math.Sqrt(dx * dx + dy * dy + dz * dz);
+        // SAP2000's own brace (D19011 N03, 2026-12-05: 4 across, 3 up) is type 3 with 3 output stations, none by spacing.
+        var brace = Math.Sqrt(dx * dx + dy * dy) / lengthFirst >= 1e-3 && Math.Abs(dz) / lengthFirst >= 1e-3;
         var kind = Math.Sqrt(dx * dx + dy * dy) / lengthFirst < 1e-3 ? Vertical : Level;
         // A frame with none of the three references after its lengths set, as a new frame has them (the real pile model's
         // last beam has a 1 there, its new beam 0).
-        var template = frames.LastOrDefault(f => Is(f, "S_LINEOBJECTS", 4) && f.Items![FOrientation].Number == kind && f.Items[FAxes].Items?.Count == 9
-                && f.Items[FRef].Number == 0 && f.Items[FRef + 1].Number == 0 && f.Items[FRef + 2].Number == 0)
+        bool Fits(Value f) => Is(f, "S_LINEOBJECTS", 4) && f.Items![FOrientation].Number == kind && f.Items[FAxes].Items?.Count == 9
+                && f.Items[FRef].Number == 0 && f.Items[FRef + 1].Number == 0 && f.Items[FRef + 2].Number == 0;
+        // A new frame has no end offsets, no releases and field 39 1 (D19011 N02, N04: the last column there had offsets,
+        // releases and 0), so a frame without them is taken when the model has one.
+        bool Plain(Value f) => f.Items![FOptions] is { Kind: Kind.Raw } o && o.Bytes.All(b => b == 0) && f.Items[39].Number == 1
+            && (f.Items[FReleases].Items ?? []).All(r => r.Items is not null || r.Number == 0);
+        var template = frames.LastOrDefault(f => Fits(f) && Plain(f)) ?? frames.LastOrDefault(Fits)
             ?? throw NoTemplate(kind == Level ? "a level frame" : "a column");
         var hinges = HingeList();
         if (hinges.Count != frames.Count) throw NoTemplate("a hinge assignment for every frame");
@@ -2335,24 +2343,54 @@ public sealed class SdbEdits
         // adds none for a new frame and puts 1 in the design procedure field 52 (the real pile model, B01), where a frame
         // with its overwrite, or any frame of a model with none, has 2 (From Material). A 2 there sends SAP2000 to an overwrite that is not there ("an indexing error in the Concrete Design
         // Overwrites was detected and corrected", on opening the Engine's pile file, 2026-12-04).
-        if (Nested(root, "ConcreteOverwrites") is { Items: not null }) f[FOverwrite].Number = 1;
+        // But in D19011 (N01-N04, 2026-12-05) a new frame of a section that other frames design as concrete (52 = 2) gets
+        // its own overwrite at the end of the list: its frame place, its section place, then SAP2000 26.3's own defaults
+        // (NewConcreteOverwrite, the same in all four saves; the 20.0 records there keep other values).
+        var concreteList = Nested(root, "ConcreteOverwrites");
+        Value? newOverwrite = null;
+        // The pile model, where every frame has an overwrite, got none for its new beam (B01); D19011, where 166 of 418
+        // have one, got one in each of N01-N04. That count is the line taken between them.
+        if (concreteList is { Items: { Count: > 0 } overwrites } && overwrites.Count < frames.Count
+            && frames.Any(x => x.Items![FSection].Number == sectionPlace && x.Items[FOverwrite].Number == 2 && x.Items[FMesh].Number > 0)
+            && overwrites[^1].Items is [{ Kind: Kind.Raw } last, ..] && last.Bytes.Length == NewConcreteOverwrite.Length)
+        {
+            newOverwrite = Clone(overwrites[^1]);
+            var b = (byte[])NewConcreteOverwrite.Clone();
+            BinaryPrimitives.WriteInt32LittleEndian(b, frames.Count + 1);
+            BinaryPrimitives.WriteInt32LittleEndian(b.AsSpan(4), sectionPlace);
+            newOverwrite.Items![0].Bytes = b;
+            f[FOverwrite].Number = 2;
+            f[FMesh].Number = overwrites.Count + 1;
+        }
+        else if (concreteList is { Items: not null }) f[FOverwrite].Number = 1;
         NewObject(frame, FFlags, FFlags2);
         SetDouble(f[FLength], length);
         SetDouble(f[FLength2], length);
-        var axes = dz == 0 ? LevelAxes(dx / length, dy / length) : dx == 0 && dy == 0 && dz > 0 ? [0, 1, 0, 0, 0, 1, 1, 0, 0] : FrameAxes(dx, dy, dz);
+        // FrameAxes is exact on every frame of the pile model and D19011; LevelAxes came out 1 ulp off on N01's diagonal.
+        var axes = FrameAxes(dx, dy, dz);
         SetAxes(f[FAxes], axes);
         SetAxes(f[FAxes2], axes);
+        // No end offsets, no releases, field 39 1, whatever the template had (D19011 N02, N04).
+        if (f[FOptions] is { Kind: Kind.Raw } options) options.Bytes = new byte[options.Bytes.Length];
+        foreach (var r in f[FReleases].Items ?? []) if (r.Items is null && r.Kind is Kind.Int32 or Kind.Int16 or Kind.Byte or Kind.Int64) r.Number = 0;
+        f[39].Number = 1;
+        if (brace)
+        {
+            f[FOrientation].Number = 3;
+            f[FUseMaxSpacing].Number = 0;
+            f[FMinStations].Number = 3;
+        }
         if (f[FUseMaxSpacing].Number == 0) f[FStations].Number = f[FMinStations].Number;
         else
         {
             // The series: 6 m beams 14 stations, the 8.49 m beam 19, at 0.5 m.
-            var stations = (long)Math.Ceiling(length / f[FMaxSpacing].Double) + 2;
-            if (stations < f[FMinStations].Number)
-                throw Refused($"a frame of {N(length)} whose stations by spacing ({stations}) are fewer than its minimum ({f[FMinStations].Number}); the series had none so short");
-            f[FStations].Number = stations;
+            // Rounded, not raised (D19011 N01: 126.15 m at 0.5 m has 254).
+            var stations = (long)Math.Round(length / f[FMaxSpacing].Double) + 2;
+            f[FStations].Number = Math.Max(stations, f[FMinStations].Number);
         }
         frames.Add(frame);
         Recount("Frames");
+        if (newOverwrite is not null) { concreteList!.Items!.Add(newOverwrite); Count(concreteList); }
         // A new frame's hinge assignment: a copy of the others' in a model never analysed (series 1), but blank (every
         // raw block 0, the overwrites kept) in a model analysed before (series 2, A02, and the real pile model, B01).
         var hinge = Clone(hinges[^1]);
@@ -2361,8 +2399,29 @@ public sealed class SdbEdits
         Count(Hinges());
         Connect(i, FrameObject, frames.Count);
         Connect(j, FrameObject, frames.Count);
+        // Both ends' display flags come on with it (D19011 N01: joint 76 had them off).
+        NewObject(i, JFlags, JFlags2);
+        NewObject(j, JFlags, JFlags2);
         return name;
     }
+
+    /// <summary>Reverses a frame's direction, as EditFrame.ChangeConnectivity(frame, J, I) does (D19011 N08, frame 41,
+    /// 2026-12-05): its two joints swap and both axes tables are worked again from J to I; nothing else changes.</summary>
+    public void ReverseFrame(string frame)
+    {
+        Unlocked();
+        var points = List("Points");
+        var f = Find(List("Frames"), FName, frame, "frame", "S_LINEOBJECTS", 4).Items!;
+        (f[FJointI].Number, f[FJointJ].Number) = (f[FJointJ].Number, f[FJointI].Number);
+        var (i, j) = (Item(points, (int)f[FJointI].Number, "joint").Items!, Item(points, (int)f[FJointJ].Number, "joint").Items!);
+        var axes = FrameAxes(j[JX].Double - i[JX].Double, j[JY].Double - i[JY].Double, j[JZ].Double - i[JZ].Double);
+        SetAxes(f[FAxes], axes);
+        SetAxes(f[FAxes2], axes);
+    }
+
+    /// <summary>The concrete design overwrite SAP2000 26.3 adds for a new frame (D19011 N01-N04, 2026-12-05), after its
+    /// frame place and section place (bytes 0-7, set by <see cref="AddFrame"/>).</summary>
+    static readonly byte[] NewConcreteOverwrite = Convert.FromHexString("A30100000100000001000000010000000100000001000000000000000000F03F000000000000F03F000000000000F03F000000000000F03F000000000000F03F000000000000F03F000000000000F03F000000000000F03F000000000000F03F000000000000F03F000000000000F03F020000000200000002000000000000000000F03F000000000000E03F000000000000E03F000000000000F03F000000000000F03FA8C64B378941A03F0000000000000000000000000000000000000000000000000000000000000000000000000000F03F000000000000F03F000000000000F03F000000000000F03F333333333333EB3F000000000000F03F000000000000F03F000000000000F03F000000000000F03F000000000000F03FCDCCCCCCCCCCEC3F010000009A9999999999D93F333333333333D33F040000000400000002000000010F000000000000000000F03F000000000000F03F000000000000F03F000000000000F03F000000000000F03F000000000000F03F000000000000F03F000000000000F03F0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010A0000000100000002000000030000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000A60A462575029A3F000000000000F03F000000000000F03F000000000000F03F000000000000F03F000000000000F03F000000000000F03F00000000000020400000000000002040000000000000F03F000000000000F03F333333333333D33F333333333333D33F5C8FC2F5285CF33F00000000000000000000000000000000000000000000F03F000000000000F03F000000000000F03F000000000000F03F00000000000020400000000000002040000000000000F03F000000000000F03F333333333333D33F333333333333D33F333333333333D33F00000000000000000000000000000000000000000000000000000000333333333333E33F9A9999999999E93F010000001FA2D11DC4CE843F0000000000003C400100000002000000000000000000000000000000A60A462575029A3F010000000000000000000000");
 
     /// <summary>A level frame's axes as SAP2000 keeps them: rows X, Y, Z of axes 1 (along), 2 (up) and 3 = 1 x 2, worked
     /// in the order that gives SAP2000's -0 (along X the series has 1, -0, 0, 0, 0, -1, 0, 1, 0).</summary>
@@ -2553,7 +2612,7 @@ public sealed class SdbEdits
             }
         areas.Add(area);
         Recount("Areas");
-        foreach (var c in corners) Connect(c, AreaObject, areas.Count);
+        foreach (var c in corners) { Connect(c, AreaObject, areas.Count); NewObject(c, JFlags, JFlags2); }
         return name;
     }
 

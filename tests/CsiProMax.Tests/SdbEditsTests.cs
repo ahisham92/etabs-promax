@@ -339,7 +339,7 @@ static class SdbEditsTests
             var m = Open(Model());
             var e = new SdbEdits(m);
             var brace = e.AddFrame("1", "8", "COL400");
-            Check(List(Open(m.Write()), "Frames")[^1].Items![51].Number == 2, $"brace {brace}: kept as the pile model keeps its sloping frames (2)");
+            Check(List(Open(m.Write()), "Frames")[^1].Items![51].Number == 3, $"brace {brace}: type 3, as SAP2000 made it (D19011 N03)");
             e.AddFrame("7", "1", "COL400");
             Check(List(Open(m.Write()), "Frames")[^1].Items![51].Number == 1, "a column drawn downwards: 1");
             e.AddJoint(20, 0, 0);
@@ -960,7 +960,17 @@ static class SdbEditsTests
                     D("D07", e => e.DeleteFrame("41"));                                        // a concrete frame among steel overwrites
                     D("D08", e => e.DeleteArea("10"));                                         // a sloped area in the middle
                     D("D10", e => e.MoveJoint("76", 0.1, 0, 0));                               // a level beam with end offsets
-                    D("D11", e => e.DeleteFrame("71"));                                        // joint 98, added on its own, stays
+                    D("D11", e => e.DeleteFrame("71"));
+                    // Request 09 (2026-12-05): objects at new joints, a brace, a column drawn down, a slab, a reversed frame, an
+                    // area whose lone corner (field 16 -1) stays. N06 (a wall: one -0), N07 (a triangle) and N09 (warped area
+                    // 10 re-added reversed) agree to the 16th digit, not the bit.
+                    D("N01", e => { e.AddJoint(100, 100, 0, "26"); e.AddFrame("26", "76", "C1300D", "1"); });
+                    D("N02", e => { e.AddJoint(100, 100, 0, "26", true); e.AddJoint(100, 100, 3, "30", true); e.AddFrame("26", "30", "C1300D", "1"); });
+                    D("N03", e => { e.AddJoint(100, 100, 0, "26", true); e.AddJoint(104, 100, 3, "30", true); e.AddFrame("26", "30", "C1300D", "1"); });
+                    D("N04", e => { e.AddJoint(100, 100, 3, "26", true); e.AddJoint(100, 100, 0, "30", true); e.AddFrame("26", "30", "C1300D", "1"); });
+                    D("N05", e => { e.AddJoint(100, 100, 3, "26", true); e.AddJoint(104, 100, 3, "30", true); e.AddJoint(104, 104, 3, "33", true); e.AddJoint(100, 104, 3, "34", true); e.AddArea(["26", "30", "33", "34"], "C50 0.600", "35"); });
+                    D("N08", e => e.ReverseFrame("41"));
+                    D("N10", e => e.DeleteArea("117"));                                        // joint 98, added on its own, stays
                     D("D04", e => e.SetAreaLocalAngle("10", 30));                              // a sloped area turned, one fused rounding
                     D("D12", e => e.SetAreaLocalAngle("10", 45));
                     D("D06", e => e.SetCaseLoads("OW", [("OW", 1), ("LL", 0.5)]));           // its type unchanged: combinations untouched
