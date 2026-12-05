@@ -133,7 +133,7 @@ static class SdbModelTests
                 (5, List("XGrids", Rec("S_GUIDE", 2, 22, null, (0, Txt("A", "GridID")), (3, Dbl(0, "Coordinate")), (11, Int(2)), (12, Int(8421504, "Color")), (16, Int(1)), (19, Byte(0))))),
                 (6, List("YGrids")), (7, List("ZGrids")),
                 (8, Dbl(0, "X")), (9, Dbl(0, "Y")), (10, Dbl(0, "Z")), (11, Dbl(0, "AboutX")), (12, Dbl(0, "AboutY")), (13, Dbl(30, "AboutZ")), (14, Dbl(3.25, "BubbleSize")), (34, Byte(0)))),
-            List("Materials", Material("S50", 1, 0, 255, Steel()), Material("Glass", 3, 0, 255)),
+            List("Materials", Material("S50", 1, 0, 255, Steel()), Material("Glass", 99, 0, 255)),
             List("FrameSections", Section("COL", 1, 8, 0.5, 0.4), Section("BEAM", 1, 8, 0.6, 0.3)),
             List("RebarSizes", Rec("REBARARRAY", 1, 4, null, (0, Txt("#4", "Name")), (2, Dbl(1.29e-4, "Area")), (3, Dbl(0.0127, "Diameter")))),
             List("ShellSections", Rec("SHELLSECTIONARRAY", 1, 31, null, (0, Txt("SLAB", "Name")), (2, Txt("", "Notes")), (3, Int(1, "Material")), (4, Dbl(0, "MatAngle")),
@@ -315,6 +315,34 @@ static class SdbModelTests
             Check(!SdbModel.LeftOut.ContainsKey("FUNCTION - PLOT FUNCTIONS") && SdbModel.TablesNotWritten.Count == 0, "no table is left unwritten");
         });
 
+        yield return ("an .sdb's tendons, combinations of combinations and areas of five joints are written as Ahmed's model D19011 showed them", () =>
+        {
+            var model = Model();
+            // A tendon: a frame whose tendon data has segments, its section the tendon section's place (big test D19011).
+            var tendon = Frame("T1", 1, 3, 1, false);
+            tendon.Items![47] = Rec("S_PTTendonData", 1, 7, "PTTendon", (1, List("Segments",
+                    Rec("S_TendonSegmentData", 2, 5, null, (0, Int(1, "Type")), (1, Dbl(10.8, "X")), (2, Dbl(0, "Y")), (3, Dbl(18, "Z"))),
+                    Rec("S_TendonSegmentData", 2, 5, null, (0, Int(6, "Type")), (1, Dbl(10.8, "X")), (2, Dbl(5, "Y")), (3, Dbl(17, "Z"))))),
+                (2, Dbl(1.524, "MaxDiscLength")));
+            model.Field("Frames")!.Items!.Add(tendon);
+            model.Field("Frames")!.Items![0].Items![47] = Rec("S_PTTendonData", 1, 7, "PTTendon", (1, List("Segments")), (2, Dbl(1.524, "MaxDiscLength")));
+            model.Items!.Add(new Value { Kind = Kind.Group, Items = [new Value { Kind = Kind.Present, Items = [new Value { Kind = Kind.ListNoFlag, Name = "TendonSections", Items =
+                [Rec("TENDONPROPERTYARRAY", 1, 15, null, (0, Txt("6T22", "Name")), (1, Txt("g-t", "Guid")), (2, Txt("~NothingString~", "Notes")), (3, Int(1, "Material")), (4, Dbl(0.0185, "Area")),
+                    (8, List("Modifiers", Enumerable.Range(0, 8).Select(_ => Dbl(1)).ToArray())), (10, Int(65280, "Color")))] }] }] });
+            // A combination holding another combination (item kind 1), and an area of five joints.
+            var combos = model.Field("Combinations")!.Items!;
+            combos.Add(Rec("COMBOARRAY", 3, 29, null, (0, Txt("ENV", "Name")), (1, Txt("g-env", "Guid")), (2, Txt("", "Notes")), (3, Int(1, "Type")),
+                (6, List("Cases", Rec("CLARRAY", 1, 6, null, (0, Int(1)), (1, Int(1, "Case")), (5, Dbl(1, "ScaleFactor")))))));
+            model.Field("Areas")!.Items![0].Items![5] = List("Joints", Int(1), Int(2), Int(3), Int(1), Int(3));
+            var t = CsiTableText.Parse(SdbModel.S2k(model, "SAP2000", "26.3.0").Text);
+            Check(Has(t, "CONNECTIVITY - TENDON", ("Tendon", "T1"), ("JointI", "1"), ("JointJ", "9")) && !Has(t, "CONNECTIVITY - FRAME", ("Frame", "T1")) && Has(t, "CONNECTIVITY - FRAME", ("Frame", "C1")), "a tendon is in the tendon tables, not the frames'");
+            Check(Has(t, "TENDON SECTION ASSIGNMENTS", ("Tendon", "T1"), ("TendonSect", "6T22")) && Has(t, "TENDON LAYOUT DATA 01 - GENERAL", ("Tendon", "T1"), ("MaxDiscLen", "1.524")), "a tendon's section and discretization");
+            Check(Has(t, "TENDON LAYOUT DATA 02 - SEGMENTS", ("Tendon", "T1"), ("SegType", "Start of Tendon"), ("ZGlobal", "18")) && Has(t, "TENDON LAYOUT DATA 02 - SEGMENTS", ("SegType", "Parabola End Point"), ("YGlobal", "5")), "a tendon's segments");
+            Check(Has(t, "TENDON SECTION DEFINITIONS", ("TendonSect", "6T22"), ("Material", "S50"), ("Area", "0.0185"), ("Color", "Green"), ("WMod", "1")) && !Has(t, "TENDON SECTION DEFINITIONS", ("Notes", "~NothingString~")), "a tendon section");
+            Check(Has(t, "COMBINATION DEFINITIONS", ("ComboName", "ENV"), ("ComboType", "Envelope"), ("CaseName", "1.4D")), "a combination in a combination, and an envelope");
+            Check(t["CONNECTIVITY - AREA"].Count(r => r["Area"] == "F1") == 2 && Has(t, "CONNECTIVITY - AREA", ("Area", "F1"), ("Joint1", "9")) , "a fifth joint on a row of its own");
+        });
+
         yield return ("an .sdb's preferences, analysis options and colours are read by byte, only on the format they were learnt on", () =>
         {
             var steel = new byte[1206];
@@ -360,8 +388,8 @@ static class SdbModelTests
             var result = SdbModel.S2k(Model(), "SAP2000", "24.2.0");
             var t = CsiTableText.Parse(result.Text);
             var glass = Row(t, "MATERIAL PROPERTIES 01 - GENERAL", r => r["Material"] == "Glass")!;
-            Check(!glass.ContainsKey("Type"), "material type 3 is not written");
-            Check(result.Notes.Any(n => n.Contains("Material Glass type code 3", StringComparison.Ordinal)), "and named in the notes");
+            Check(!glass.ContainsKey("Type"), "a material type no export has shown (99) is not written");
+            Check(result.Notes.Any(n => n.Contains("Material Glass type code 99", StringComparison.Ordinal)), "and named in the notes");
             foreach (var (table, fields) in SdbModel.LeftOut)
                 foreach (var f in fields.Where(f => !f.Contains(' ')))
                     Check(t.GetValueOrDefault(table)?.All(r => !r.ContainsKey(f)) ?? true, $"{table} {f} is listed as left out, so it is never written");
