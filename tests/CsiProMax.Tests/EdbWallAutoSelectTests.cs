@@ -26,6 +26,17 @@ static class EdbWallAutoSelectTests
         var dir = Path.Combine(samples, "defs-L");
         string L(string n) => Path.Combine(dir, n + ".EDB");
 
+        // The number the program fills in later is field 46 (edits2/19: SLAB200 1281, ETABS's new SLAB250 0); the auto select
+        // fields moved it from 45, and a slab copied with it kept would carry its sibling's.
+        if (File.Exists(Path.Combine(samples, "edits2", "19-slab-SLAB250.EDB")))
+            yield return ("edb edits: a new slab property clears field 46 as ETABS's SLAB250 has it (edits2/19)", () =>
+            {
+                var m = ProgramModel.Open(Path.Combine(samples, "edits2", "19-slab-SLAB250.EDB"));
+                new EdbEdits(m).AddSlabProperty("CPM-S250", "SLAB200", 0.25);
+                var shells = ProgramModel.Open(ProgramFile.Read(m.Write())).Section(2).Field("Shells")!.Items!;
+                var (ours, theirs) = (shells[^1].Items!, shells.First(x => x.Field("Name")!.Text == "SLAB250").Items!);
+                if (ours[46].Number != theirs[46].Number || ours[47].Number != theirs[47].Number) throw new Exception($"fields 46/47 {ours[46].Number}/{ours[47].Number}, SLAB250 {theirs[46].Number}/{theirs[47].Number}");
+            });
         yield return ("edb edits: wall auto select list CPM-WAS into L13a gives L13 record for record", () =>
         {
             var model = ProgramModel.Open(L("L13a-wall-w250"));

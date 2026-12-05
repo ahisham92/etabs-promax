@@ -1347,8 +1347,9 @@ public sealed partial class EdbEdits
     }
 
     const int WallThickness = 41;
-    /// <summary>The shell property's whole number the program fills in later (0 in a new one, series 2 and 3).</summary>
-    const int ShellFilledLater = 47;
+    /// <summary>The shell property's whole number the program fills in later (0 in a new one, series 2 and 3): field 46,
+    /// right after the auto select byte (edits2/19 SLAB200 1281, SLAB250 0; edits3/118 WALL200 0).</summary>
+    const int ShellFilledLater = 46;
 
     /// <summary>Adds a uniform temperature change on an area (129 of series 3: 25 degrees on slab 1 in Dead). Only one on
     /// an area that had none is proven.</summary>
