@@ -943,21 +943,32 @@ public sealed class SdbEdits
         Unlocked();
         var areas = List("Areas");
         var a = Find(areas, AName, area, "area", "S_AREAOBJECTS", 8);
-        if (!IsLevel(a, List("Points"))) throw Refused($"turning area {area}'s axes; only a level area was in the saves");
         var block = a.Items![AAngle];
         if (block.Kind != Kind.Raw || block.Bytes.Length != 9 || block.Bytes.Any(x => x != 0)) throw Refused($"area {area}'s local axes, which are turned already");
         var b = (byte[])block.Bytes.Clone();
         BinaryPrimitives.WriteDoubleLittleEndian(b.AsSpan(0), degrees);
         block.Bytes = b;
         double c = Math.Cos(degrees * Math.PI / 180), s = Math.Sin(degrees * Math.PI / 180);
-        // big-test D04 (D19011 area 10, which slopes): SAP2000's turned axes differ from the matrix times Rz in the last bit
-        // of one value, so a sloping area stays refused until its exact working is known.
+        // Axes 1 and 2 turn about axis 3 (rows X, Y, Z; columns axis 1, 2, 3): axis 1 to c a1 + s a2, axis 2 to c a2 - s a1
+        // with one rounding (a fused multiply-add), as SAP2000's bits show on sloping area 10 of D19011 at 30 and 45 degrees
+        // (D04, D12, 2026-12-05) and on level area 1 at 45 (x051).
         foreach (var at in new[] { AAxes, AAxes2 })
         {
             var m = a.Items[at].Items ?? throw NoTemplate("an area's local axes");
-            if (m.Count != 9 || m[8].Double != 1) throw Refused($"area {area}'s local axes, which are not level");
-            double[] turned = [c, -s, 0, s, c, 0, 0, 0, 1];
-            for (var i = 0; i < 9; i++) SetDouble(m[i], turned[i]);
+            if (m.Count != 9) throw NoTemplate("an area's local axes");
+            if (m[8].Double == 1)
+            {
+                // A level area: cos -sin 0 / sin cos 0 / 0 0 1 by rows, with +0 where the turn would give -0 (x051).
+                double[] turned = [c, -s, 0, s, c, 0, 0, 0, 1];
+                for (var i = 0; i < 9; i++) SetDouble(m[i], turned[i]);
+                continue;
+            }
+            for (var row = 0; row < 3; row++)
+            {
+                double a1 = m[row * 3].Double, a2 = m[row * 3 + 1].Double;
+                SetDouble(m[row * 3], c * a1 + s * a2);
+                SetDouble(m[row * 3 + 1], Math.FusedMultiplyAdd(c, a2, -(s * a1)));
+            }
         }
     }
 
