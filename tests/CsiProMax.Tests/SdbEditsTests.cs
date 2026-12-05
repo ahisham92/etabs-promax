@@ -899,10 +899,10 @@ static class SdbEditsTests
                     // big-test pile (2026-12-05): SAP2000 26.3's own one-change saves on Ahmed's real pile model (Tonf, m), each
                     // against P01, the same model opened and saved with no change. The display flags of the joints that
                     // existed (rewritten on every open) are left out; a new joint's own flags are kept.
-                    void Pile(string id, Action<SdbEdits, ProgramModel> edit, string from = "P01", string? movedJoint = null)
+                    void Pile(string id, Action<SdbEdits, ProgramModel> edit, string from = "P01", string? movedJoint = null, string? folder = null)
                     {
                         var m = ProgramModel.Open(Path.Combine(big, from + ".sdb"));
-                        var sap = ProgramModel.Open(Path.Combine(big, id + ".sdb"));
+                        var sap = ProgramModel.Open(Path.Combine(folder ?? big, id + ".sdb"));
                         try { edit(new SdbEdits(m), sap); }
                         catch (InvalidDataException ex) { failures.Add($"{id}: refused: {ex.Message}"); return; }
                         var back = Open(m.Write());
@@ -931,6 +931,10 @@ static class SdbEditsTests
                     Pile("P16", (e, _) => e.AddAreaLoad("62", "DEAD", 0.33));
                     Pile("P17", (e, _) => e.AddFrameLoad("213", "DEAD", 0.55));
                     Pile("P18", (e, _) => e.AddCombination("BT-COMB", false, [("DEAD", false, 1.4)]));
+                    // sdb-buttons-2 (2026-12-05, fresh copies of P01): Q01 frame 213 at cardinal point 1, as SetInsertionPoint
+                    // with no mirror, the stiffness transformed and no offsets. CPM_SAP_BUTTONS2 = that folder.
+                    if (Environment.GetEnvironmentVariable("CPM_SAP_BUTTONS2") is { Length: > 0 } b2 && File.Exists(Path.Combine(b2, "Q01.sdb")))
+                        Pile("Q01", (e, _) => e.SetFrameInsertionPoint("213", 1), folder: b2);
                     AllFrameAxes(Path.Combine(big, "P01.sdb"));
                     AllAreaShapes(Path.Combine(big, "P01.sdb"));
                     // P04: a joint between two columns moved 0.1 m in X: both columns' lengths and axes (FrameAxes).

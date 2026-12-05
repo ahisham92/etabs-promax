@@ -42,6 +42,7 @@ public static class SdbModel
     public static readonly IReadOnlyDictionary<string, string[]> LeftOut = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
     {
         ["LOAD CASE DEFINITIONS"] = ["AutoType"],
+        ["SECTION CUTS 1 - GENERAL"] = ["GlobalX", "GlobalY", "GlobalZ", "AngleA", "AngleB", "AngleC", "AdvanceAxes", "DesignType", "DesignAngle", "ElemSide", "NumQuads"],
         ["TENDON SECTION DEFINITIONS"] = ["ModelOpt", "PreType", "Specify", "Diameter"],
         ["TENDON LAYOUT DATA 01 - GENERAL"] = ["LoadGroup"],
         ["MATERIAL PROPERTIES 03G - OTHER DATA"] = ["FAngle", "DAngle"],
@@ -210,6 +211,8 @@ public static class SdbModel
             AreaLoads();
             Functions();
             Groups();
+            Constraints();
+            SectionCuts();
             Waves();
             Dimensions();
             Database();
@@ -1186,7 +1189,8 @@ public static class SdbModel
                 {
                     var ip = Row("FRAME INSERTION POINT ASSIGNMENTS");
                     Add(ip, "Frame", name, from + ".Name");
-                    Add(ip, "CardinalPt", Word($"Frame {name} cardinal point", At(f, 40).Number, (8, "8 (top center)"), (10, "10 (centroid)")), from + ".40");
+                    Add(ip, "CardinalPt", Word($"Frame {name} cardinal point", At(f, 40).Number, (1, "1 (bottom left)"), (2, "2 (bottom center)"), (3, "3 (bottom right)"), (4, "4 (middle left)"), (5, "5 (middle center)"), (6, "6 (middle right)"),
+                        (7, "7 (top left)"), (8, "8 (top center)"), (9, "9 (top right)"), (10, "10 (centroid)"), (11, "11 (shear center)")), from + ".40 (words: sdb-buttons-2 Q02)");
                 }
                 // End offsets: relative to the length (field 18) in bytes 3-10 and 11-18 of field 17; the export gives
                 // them as lengths (D19011: frame 34, 0.0324 of 27 = 0.875; frame 60, J 1/6 of 6.8).
@@ -1602,6 +1606,73 @@ public static class SdbModel
                     if (first && type == 1) Add(row, "FuncDamp", N(f.Field("DampingRatio")!.Double), from + ".DampingRatio");
                     first = false;
                 }
+            }
+        }
+
+        /// <summary>Diaphragm constraints about global Z and the joints in them (sap-writer x055: ConstraintDef.SetDiaphragm(D1, Z,
+        /// Global), joints 14 and 15 put in it): type 2, axis 3, and the bytes after the axis as x055 saved them. A constraint
+        /// of any other kind or shape is not learnt yet and left out, with a note.</summary>
+        void Constraints()
+        {
+            var all = List(model, "Constraints");
+            var known = new HashSet<long>();
+            for (var i = 0; i < all.Count; i++)
+            {
+                var c = all[i];
+                var from = $"Constraints[{i}]";
+                var name = c.Field("Name")!.Text;
+                if (c.Field("Type")?.Number != 2 || c.Field("Axis")?.Number != 3 || c.Items is not { Count: > 4 } || !c.Items[4].Bytes.AsSpan().SequenceEqual(SdbEdits.DiaphragmZ))
+                {
+                    notes.Add($"Constraint {name} is of a kind not learnt yet (only a diaphragm about global Z is); left out.");
+                    continue;
+                }
+                known.Add(i + 1);
+                var row = Row("CONSTRAINT DEFINITIONS - DIAPHRAGM");
+                Add(row, "Name", name, from + ".Name");
+                Add(row, "CoordSys", "GLOBAL", from + ".4 (x055)");
+                Add(row, "Axis", "Z", from + ".Axis (3)");
+                Add(row, "MultiLevel", "No", from + ".4 (x055)");
+            }
+            var joints = List(model, "ConstraintJoints");
+            for (var i = 0; i < joints.Count; i++)
+            {
+                var r = joints[i];
+                var c = r.Field("Constraint")!.Number;
+                if (!known.Contains(c)) continue;
+                var row = Row("JOINT CONSTRAINT ASSIGNMENTS");
+                Add(row, "Joint", Object(points, r.Field("Point")!.Number, "Constrained joint"), $"ConstraintJoints[{i}].Point -> Points");
+                Add(row, "Constraint", all[(int)c - 1].Field("Name")!.Text, $"ConstraintJoints[{i}].Constraint -> Constraints");
+            }
+        }
+
+        /// <summary>Section cuts by a group, for analysis results at the default location (sap-writer x062: SCUT1 by G2, from
+        /// the Section Cuts 1 - General table): the group's place is bytes 6 to 9 of the record's first block, every other byte
+        /// as x062 saved them. The location SAP2000 exports for such a cut (GlobalX, Y, Z) is worked out from the group's
+        /// objects, not kept, so it is left out. A cut of any other shape is not learnt yet and left out, with a note.</summary>
+        void SectionCuts()
+        {
+            var all = List(model, "SectionCuts");
+            var groups = List(model, "Groups");
+            for (var i = 0; i < all.Count; i++)
+            {
+                var c = all[i];
+                var from = $"SectionCuts[{i}]";
+                var name = c.Field("Name")!.Text;
+                var block = c.Items is { Count: > 2 } ? c.Items[1].Bytes : [];
+                var byGroup = block.Length == SdbEdits.CutByGroup.Length && block.AsSpan(0, 6).SequenceEqual(SdbEdits.CutByGroup.AsSpan(0, 6))
+                    && block.AsSpan(10).SequenceEqual(SdbEdits.CutByGroup.AsSpan(10)) && c.Items![^1].Bytes.AsSpan().SequenceEqual(SdbEdits.CutTail);
+                var group = byGroup ? Name(groups, BitConverter.ToInt32(block, 6), $"Section cut {name}'s group") : null;
+                if (group is null)
+                {
+                    notes.Add($"Section cut {name} is of a kind not learnt yet (only one by group, analysis, default location is); left out.");
+                    continue;
+                }
+                var row = Row("SECTION CUTS 1 - GENERAL");
+                Add(row, "CutName", name, from + ".Name");
+                Add(row, "DefinedBy", "Group", from + ".1 (x062)");
+                Add(row, "Group", group, from + ".1 bytes 6-9 -> Groups");
+                Add(row, "ResultType", "Analysis", from + ".1 (x062)");
+                Add(row, "DefaultLoc", "Yes", from + ".1 (x062)");
             }
         }
 

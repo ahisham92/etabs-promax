@@ -1867,7 +1867,7 @@ public sealed partial class SdbEdits
     }
 
     /// <summary>The bytes after a diaphragm constraint's axis about global Z, as x055 saved them.</summary>
-    static readonly byte[] DiaphragmZ = Convert.FromHexString("0000000000000000000000000000000000000100000000000000000000000001000000000000000000000000000000000000000000000000000000000000000000000000000000000000");
+    internal static readonly byte[] DiaphragmZ = Convert.FromHexString("0000000000000000000000000000000000000100000000000000000000000001000000000000000000000000000000000000000000000000000000000000000000000000000000000000");
 
     /// <summary>Adds a diaphragm constraint about global Z, as ConstraintDef.SetDiaphragm does (x055: D1): type 2, axis 3,
     /// six zero switches. Joints are put in it with <see cref="AddToConstraint"/>.</summary>
@@ -1916,8 +1916,8 @@ public sealed partial class SdbEdits
 
     /// <summary>The bytes of a section cut by group, analysis results, default location, as x062 saved them for group G2
     /// at place 2; the group's place is bytes 6 to 9.</summary>
-    static readonly byte[] CutByGroup = Convert.FromHexString("01010000000002000000010000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000");
-    static readonly byte[] CutTail = Convert.FromHexString("010300000003000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000");
+    internal static readonly byte[] CutByGroup = Convert.FromHexString("01010000000002000000010000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000");
+    internal static readonly byte[] CutTail = Convert.FromHexString("010300000003000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000");
 
     /// <summary>Adds a section cut defined by a group, for analysis results at the default location, as the Section Cuts
     /// 1 - General table import does (x062: SCUT1 by G2). Only a group at place 2 was in the saves (G2), so a group

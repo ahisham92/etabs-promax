@@ -36,10 +36,14 @@ static class SdbButtonTests
         var engine = Fresh(model, out var work);
         try
         {
-            var found = CsiProMax.Assistant.Tools.HandModel.Tools[tool];
-            var input = new CsiProMax.Tools.ToolArgs(JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(args)!);
-            var result = new CsiProMax.Tools.ModelTool(found).Execute(new CsiProMax.ETABS.EtabsApp(engine), input);
+            CsiProMax.Tools.ToolResult Call(string t, string json) =>
+                new CsiProMax.Tools.ModelTool(CsiProMax.Assistant.Tools.HandModel.Tools[t]).Execute(new CsiProMax.ETABS.EtabsApp(engine), new CsiProMax.Tools.ToolArgs(JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(json)!));
+            // A command that needs a definition first gets it in the same copy (each command runs on a fresh copy).
+            if (Before.TryGetValue(tool, out var before) && Call(before.Tool, before.Args) is { IsError: true } pre) throw new Exception($"{before.Tool} first failed: " + pre.Text[..Math.Min(300, pre.Text.Length)]);
+            var result = Call(tool, args);
             var (text, failed) = (result.Text, result.IsError);
+            // A form SAP2000 does not have (P-Delta Options, Live Load Reduction Factors) answers so and changes nothing.
+            if (failed && tool is "define_pdelta" or "set_live_load_reduction" && text.Contains("SAP2000 has no", StringComparison.Ordinal)) return;
             if (failed) throw new Exception("the command failed: " + text[..Math.Min(400, text.Length)]);
             if (!engine.Unsaved && engine.Revision == 0) throw new Exception("the command changed nothing: " + text[..Math.Min(300, text.Length)]);
             engine.Save();
@@ -48,6 +52,14 @@ static class SdbButtonTests
         }
         finally { File.Delete(work); }
     }
+
+    /// <summary>The definition a command uses, made first in the same copy: SAP2000 keeps a floor diaphragm only on the
+    /// floors that use it, and a constraint is the joints' (button test, 2026-12-05).</summary>
+    static readonly Dictionary<string, (string Tool, string Args)> Before = new()
+    {
+        ["assign_joint_constraint"] = ("define_constraint", """{"name":"BTN D2","type":"Diaphragm","axis":"Z"}"""),
+        ["assign_diaphragm_data"] = ("define_diaphragm", """{"name":"BTN D1"}"""),
+    };
 
     /// <summary>The commands, with arguments on objects the model has.</summary>
     static IEnumerable<(string Tool, string Args)> Calls(string model)
@@ -64,7 +76,8 @@ static class SdbButtonTests
         var joint = m.PointAssigns.FirstOrDefault(p => string.IsNullOrEmpty(p.Restraint)) ?? m.PointAssigns.First();
         var j = $"\"{joint.Point}@{joint.Story}\"";
         var pattern = m.LoadPatterns[0].Name;
-        var c = m.LoadCases.FirstOrDefault()?.Name ?? pattern;
+        // A case that runs now (the pile model's MODAL is set not to run already, so leaving it out changes nothing).
+        var c = CsiProMax.Model.RunCases.List(m).FirstOrDefault(x => x.Run).Name ?? pattern;
         var story = frame.Story;
         var stories = m.Stories.Select(x => x.Name).ToList();
         var top = stories[^1];
@@ -106,7 +119,6 @@ static class SdbButtonTests
             ("assign_frame_data", $$$"""{"objects":[{{{f}}}],"modifiers":{"I2MOD":0.35,"I3MOD":0.35,"JMOD":0.5}}"""),
             ("assign_frame_data", $$$"""{"objects":[{{{f}}}],"release_i":["M3"],"release_j":["M3"]}"""),
             ("assign_joint_data", $$$"""{"objects":[{{{j}}}],"restraint":["UX","UY","UZ"]}"""),
-            ("define_diaphragm", """{"name":"BTN D1"}"""),
             ("define_constraint", """{"name":"BTN D2","type":"Diaphragm","axis":"Z"}"""),
             ("assign_joint_constraint", $$$"""{"objects":[{{{j}}}],"constraint":"BTN D2"}"""),
             ("define_load_case", """{"name":"BTN MODAL","type":"Modal - Eigen","max_modes":20,"min_modes":1}"""),

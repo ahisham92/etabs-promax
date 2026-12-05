@@ -682,6 +682,22 @@ public static class SdbSave
             }
         }
 
+        // Section cuts by a group, analysis results at the default location (x062), as Define > Section Cuts adds them, after
+        // the groups (a cut may be by a group the Engine added).
+        var wasCuts = ByKey(was, "SECTION CUTS 1 - GENERAL", "CutName");
+        var nowCuts = ByKey(now, "SECTION CUTS 1 - GENERAL", "CutName");
+        foreach (var (name, r) in nowCuts)
+        {
+            Handled("SECTION CUTS 1 - GENERAL", r);
+            if (wasCuts.TryGetValue(name, out var old)) { Handled("SECTION CUTS 1 - GENERAL", old); if (Row(old) != Row(r)) No($"a change to section cut {name}"); continue; }
+            bool Zero(string k) => !r.ContainsKey(k) || Value(S(r, k)) == "0";
+            if (S(r, "DefinedBy") != "Group" || S(r, "ResultType") != "Analysis" || !Yes(r, "DefaultLoc") || Yes(r, "AdvanceAxes")
+                || !new[] { "GlobalX", "GlobalY", "GlobalZ", "AngleA", "AngleB", "AngleC", "NumQuads" }.All(Zero) || new[] { "DesignType", "DesignAngle", "ElemSide" }.Any(r.ContainsKey))
+            { No($"section cut {name} ({Row(r)})"); continue; }
+            var group = S(r, "Group");
+            Do($"add section cut {name} by group {group}", e => e.AddSectionCut(name, group));
+        }
+        foreach (var (name, r) in wasCuts) if (!nowCuts.ContainsKey(name)) { Handled("SECTION CUTS 1 - GENERAL", r); No($"deleting section cut {name}"); }
         // New frame and shell sections, like one of the same shape and material.
         var wasFrameSections = ByKey(was, "FRAME SECTION PROPERTIES 01 - GENERAL", "SectionName");
         var nowFrameSections = ByKey(now, "FRAME SECTION PROPERTIES 01 - GENERAL", "SectionName");
