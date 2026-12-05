@@ -288,11 +288,15 @@ public static class EdbSave
             var bars = DefineTables.Rebar(now, f.Name);
             var kin = was.FrameSections.Where(w => Rect(w) && w.Material == f.Material && DefineTables.Rebar(was, w.Name)?.GetValueOrDefault("TYPE") == bars?.GetValueOrDefault("TYPE")).ToList();
             var like = Like(kin, f, ["D", "B"]) ?? kin.LastOrDefault();
+            // A material with no rectangle of its own yet (just added): a rectangle of another concrete, given this material.
+            var otherMaterial = like is null;
+            like ??= was.FrameSections.LastOrDefault(w => Rect(w) && DefineTables.Rebar(was, w.Name)?.GetValueOrDefault("TYPE") == bars?.GetValueOrDefault("TYPE"));
             if (!Rect(f) || like is null || f.Number("D") is not { } d || f.Number("B") is not { } b) { No($"frame section {f.Name} ({f.Shape})"); continue; }
             var mods = FrameModifiers(f.Lines);
             Do($"add frame section {f.Name} {N(d)} x {N(b)}", e =>
             {
                 e.AddFrameSection(f.Name, like.Name, d, b);
+                if (otherMaterial) e.SetSectionMaterial(f.Name, f.Material, frame: true);
                 e.SetFrameSectionModifiers(f.Name, mods);
                 if (bars is not null && bars.GetValueOrDefault("TYPE") == "Beam" && E2kText.TryNumber(bars.GetValueOrDefault("COVERTOP"), out var top) && E2kText.TryNumber(bars.GetValueOrDefault("COVERBOTTOM"), out var bottom))
                     e.SetBeamRebar(f.Name, bars["LONGBARMATERIAL"], bars["CONFINEBARMATERIAL"], top, bottom);
@@ -307,10 +311,14 @@ public static class EdbSave
             // From one of the same kind, material, modelling type and slab type, so the copy's other values are the Engine's.
             var kin = was.ShellSections.Where(w => w.Get("PROPTYPE") == kind && w.Material == sp.Material && w.Get("MODELINGTYPE") == sp.Get("MODELINGTYPE") && w.Get("SLABTYPE") == sp.Get("SLABTYPE")).ToList();
             var like = Like(kin, sp, ["SLABTHICKNESS", "WALLTHICKNESS"]) ?? kin.LastOrDefault();
+            // A material with none of this kind yet: one of another material, given this one.
+            var shellOther = like is null;
+            like ??= was.ShellSections.LastOrDefault(w => w.Get("PROPTYPE") == kind && w.Get("MODELINGTYPE") == sp.Get("MODELINGTYPE") && w.Get("SLABTYPE") == sp.Get("SLABTYPE"));
             var shellMods = AreaModifiers(sp.Lines);
             if (like is null || sp.Thickness is not { } t || kind is not ("Slab" or "Wall")) { No($"shell property {sp.Name} ({kind})"); continue; }
-            if (kind == "Slab") Do($"add slab property {sp.Name} {N(t)}", e => { e.AddSlabProperty(sp.Name, like.Name, t); e.SetShellPropertyModifiers(sp.Name, shellMods); });
-            else Do($"add wall property {sp.Name} {N(t)}", e => { e.AddWallProperty(sp.Name, like.Name, t); e.SetShellPropertyModifiers(sp.Name, shellMods); });
+            var spMaterial = sp.Material;
+            if (kind == "Slab") Do($"add slab property {sp.Name} {N(t)}", e => { e.AddSlabProperty(sp.Name, like.Name, t); if (shellOther) e.SetSectionMaterial(sp.Name, spMaterial, frame: false); e.SetShellPropertyModifiers(sp.Name, shellMods); });
+            else Do($"add wall property {sp.Name} {N(t)}", e => { e.AddWallProperty(sp.Name, like.Name, t); if (shellOther) e.SetSectionMaterial(sp.Name, spMaterial, frame: false); e.SetShellPropertyModifiers(sp.Name, shellMods); });
         }
         foreach (var x in was.ShellSections.Where(x => now.ShellSections.All(w => w.Name != x.Name))) No($"deleting shell property {x.Name}");
 
@@ -477,7 +485,8 @@ public static class EdbSave
             var set = (a.Restraint ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var pinned = set.SetEquals(["UX", "UY", "UZ"]);
             var fixd = set.SetEquals(["UX", "UY", "UZ", "RX", "RY", "RZ"]);
-            if (old?.Restraint is not { Length: > 0 } || !(pinned || fixd)) { No($"joint {a.Point} at {a.Story}: restraint {a.Restraint}"); continue; }
+            if (set.Count == 0) { Do($"joint {a.Point} at {a.Story}: free", e => e.RemoveRestraint(unique)); continue; }
+            if (!(pinned || fixd)) { No($"joint {a.Point} at {a.Story}: restraint {a.Restraint}"); continue; }
             Do($"joint {a.Point} at {a.Story}: {(pinned ? "pinned" : "fixed")}", e => e.SetRestraint(unique, pinned));
         }
 

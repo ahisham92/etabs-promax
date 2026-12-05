@@ -403,7 +403,8 @@ public sealed partial class EdbEdits
         var sections = Model.Section(PropertiesSection).Field("FrameSections")?.Items ?? throw NoTemplate("the frame section list");
         if (sections.Any(s => s.Field("Name")?.Text == name)) throw Refused($"a second frame section named {name}");
         var sibling = sections.FirstOrDefault(s => s.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no frame section {like}.");
-        if (!Is(sibling, "FrameSection", 19) || sibling.Field("ShapeType")!.Number != 2 || sibling.Field("Shape")!.Number != 8)
+        // Field 6 is the material (EdbModel); the copy is of a concrete rectangle.
+        if (!Is(sibling, "FrameSection", 19) || MaterialTypeAt((int)sibling.Items![FrameSectionMaterial].Number) != ConcreteType || sibling.Field("Shape")!.Number != 8)
             throw Refused($"a section like {like}, which is not a rectangular concrete section");
         var f = sibling.Items!;
         double t3 = f[12].Double, t2 = f[13].Double;
@@ -897,8 +898,12 @@ public sealed partial class EdbEdits
                 && c.Items![18].Items is [{ Class: "LoadAssignment" } load] && load.Field("LoadType")!.Number == 1 && load.Field("LoadName")!.Number == at);
         }
         var candidates = patterns.Where(p => Is(p, "LoadPattern", 4) && p.Field("Type")!.Number == type).ToList();
-        if (candidates.Count == 0 && type is SeismicPatternType or WindPatternType)
+        // Any other type the model has none of (Super Dead on Ahmed's run copy, 2026-12-05) is made the same way, from a
+        // live pattern added later, else any live or dead one: the type and the case's kind are what differ.
+        if (candidates.Count == 0)
             candidates = patterns.Where(p => Is(p, "LoadPattern", 4) && p.Items![20].Number == 0 && p.Field("Type")!.Number == LivePatternType).ToList();
+        if (candidates.Count == 0 && type is not (SeismicPatternType or WindPatternType))
+            candidates = patterns.Where(p => Is(p, "LoadPattern", 4) && p.Field("Type")!.Number is LivePatternType or 1).ToList();
         if (candidates.Count == 0) throw NoTemplate($"a load pattern of type {type}");
         var template = Enumerable.Reverse(candidates).FirstOrDefault(p => CaseOf(p) is not null)
             ?? throw NoTemplate($"the linear static case of load pattern {candidates[^1].Field("Name")!.Text}");
@@ -965,12 +970,26 @@ public sealed partial class EdbEdits
     /// a save shows their code.</summary>
     public void SetRestraint(string joint, bool pinned)
     {
-        var record = Find(List(ObjectsSection, JointList, "joints"), JName, joint, "joint", "Joint", 8);
+        var joints = List(ObjectsSection, JointList, "joints");
+        var record = Find(joints, JName, joint, "joint", "Joint", 8);
         var restraint = record.Items![JRestraint];
+        // A joint with no restraint yet gets a copy of another joint's record (the record holds only the flags and code).
+        if (restraint.Class is null && joints.Select(j => j.Items![JRestraint]).FirstOrDefault(r => Is(r, "JointRestraint", 1)) is { } other)
+            record.Items[JRestraint] = restraint = Fresh(other);
         if (!Is(restraint, "JointRestraint", 1) || restraint.Items![2].Items is not { Count: 6 } dofs)
-            throw Refused($"joint {joint}, which has no restraint record yet; the series changed only a restrained joint");
+            throw Refused($"joint {joint}, which has no restraint record yet, in a model with no restrained joint to copy");
         for (var k = 0; k < 6; k++) dofs[k].Number = k < 3 || !pinned ? 1 : 0;
         restraint.Items[3].Number = pinned ? 33 : 32;
+        Changed();
+    }
+
+    /// <summary>Takes a joint's restraint away: its record becomes "no record", as an unrestrained joint has it.</summary>
+    public void RemoveRestraint(string joint)
+    {
+        var record = Find(List(ObjectsSection, JointList, "joints"), JName, joint, "joint", "Joint", 8);
+        var restraint = record.Items![JRestraint];
+        if (restraint.Class is null) return;
+        record.Items[JRestraint] = new Value { Kind = restraint.Kind, Name = restraint.Name };
         Changed();
     }
 

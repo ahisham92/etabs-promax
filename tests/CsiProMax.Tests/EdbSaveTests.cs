@@ -91,20 +91,23 @@ static class EdbSaveTests
                 var rows = new List<(string Tool, string Outcome, string Detail)>();
                 var ctx = new CsiProMax.Assistant.FieldContext(CsiProMax.Assistant.Etabs.CsiProgram.Etabs, folderRun, new CsiProMax.Assistant.Etabs.MemoryEtabs());
                 var started = false;
+                var live = Path.Combine(reportFolder, "engine-commands-live.txt");
+                File.WriteAllText(live, "");
+                void Row(string t, string o, string d) { rows.Add((t, o, d)); File.AppendAllText(live, $"{t}\t{o}\t{d}\n"); }
                 ctx.AfterTool = (name, tool) =>
                 {
-                    if (name == "new_model" && !started) { started = true; Reload(); rows.Add((name, "run copy", "the run copy read in place of a new model")); return; }
+                    if (name == "new_model" && !started) { started = true; Reload(); Row(name, "run copy", "the run copy read in place of a new model"); return; }
                     if (!started || tool.Ask == CsiProMax.Assistant.Tools.Ask.Never) return;
-                    if (engine.Model.OpenedFrom is null) { rows.Add((name, "NOT ON THE EDB", "the model is no longer the one read from the .EDB")); return; }
+                    if (engine.Model.OpenedFrom is null) { Row(name, "NOT ON THE EDB", "the model is no longer the one read from the .EDB"); return; }
                     var watch = System.Diagnostics.Stopwatch.StartNew();
                     try
                     {
                         var said = engine.SaveIntoOpenedFile();
-                        rows.Add((name, said is not null && said.Contains("already holds") ? "nothing to write" : "WRITTEN", $"{said} ({watch.Elapsed.TotalSeconds:0.0} s)"));
+                        Row(name, said is not null && said.Contains("already holds") ? "nothing to write" : "WRITTEN", $"{said} ({watch.Elapsed.TotalSeconds:0.0} s)");
                     }
                     catch (Exception ex)
                     {
-                        rows.Add((name, "REFUSED", ex.Message.Replace('\n', ' ')));
+                        Row(name, "REFUSED", ex.Message.Replace('\n', ' '));
                         Reload();
                     }
                 };
