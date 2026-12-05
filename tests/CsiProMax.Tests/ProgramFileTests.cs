@@ -374,5 +374,24 @@ static class ProgramFileTests
             // ("~NothingString~" there); an empty one is the single byte 0 that was read as a byte before.
             Check(RecordLayouts.Shipped("ETABS").Of("SectionPolygon", 1)![^1].Kind == RecordLayouts.Kind.Text, "a polygon's last field is a text"); // ETABS itself
         });
+
+        yield return ("a shell edge release with both lists empty stops after them (a 3-corner floor, R13 2026-12-05)", () =>
+        {
+            // Ahmed's run copy with a 3-corner floor saved by ETABS 23.2: its 4th edge release is 00 00 00 and no more;
+            // a 4-corner floor's edge is two lists of 5 then 4 numbers and 3 bytes.
+            var line = System.IO.File.ReadAllLines(Path.Combine(SourceText.Root(), "src/CsiProMax.Core/Seeds/layouts-etabs.txt")).Single(l => l.StartsWith("ShellEdgeRelease@1:", StringComparison.Ordinal));
+            var layouts = RecordLayouts.Parse("Section@1: L(o)\n" + line);
+            var body = new MemoryStream();
+            body.WriteByte(1); body.Write(BitConverter.GetBytes(2));
+            var full = new MemoryStream(); full.WriteByte(0); foreach (var _ in new[] { 0, 1 }) { full.WriteByte(1); full.Write(BitConverter.GetBytes(5)); full.Write(new byte[5]); } full.Write(new byte[35]);
+            body.Write(Record("ShellEdgeRelease", 1, full.ToArray()));
+            body.Write(Record("ShellEdgeRelease", 1, [0, 0, 0]));
+            var data = body.ToArray();
+            var section = new RecordReader(data, layouts).ReadSection(1, 0, data.Length);
+            Check(section.Items![0].Items!.Count == 2, "both edge releases read");
+            var written = new MemoryStream();
+            RecordReader.Write(section, written);
+            Check(written.ToArray().AsSpan().SequenceEqual(data), "written back byte for byte");
+        });
     }
 }

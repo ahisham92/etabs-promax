@@ -25,12 +25,24 @@ public sealed partial class EdbEdits
     public ProgramModel Model { get; }
     readonly ProgramModel? shapes;
 
+    /// <summary>
+    /// SAFE's .fdb is written with these same edits once SAFE's own saves of single changes prove each one (Ahmed
+    /// 2026-12-05: the Engine opens and saves the .FDB directly; the colleague's modelling field test brings the saves).
+    /// Off until then: a SAFE file is refused by name and the Engine saves the text file instead.
+    /// </summary>
+    public static bool SafeProven { get; set; }
+
+    /// <summary>Whether this writer changes files of <paramref name="program"/> (the file's first 16 characters).</summary>
+    public static bool Writes(string program) =>
+        program.StartsWith("ETABS", StringComparison.Ordinal) || (SafeProven && program.StartsWith("SAFE", StringComparison.Ordinal)); // ETABS itself
+
     /// <param name="model">The file to change, opened by <see cref="ProgramModel.Open(ProgramFile, RecordLayouts?)"/>.</param>
     /// <param name="shapes">Another file the same program version saved, used only for the shape of a record the model
     /// has none of yet (a model with no line load yet); its values are never kept.</param>
     public EdbEdits(ProgramModel model, ProgramModel? shapes = null)
     {
-        if (!model.File.Program.StartsWith("ETABS", StringComparison.Ordinal)) // ETABS itself
+        if (!model.File.Program.StartsWith("ETABS", StringComparison.Ordinal) // ETABS itself
+            && !(SafeProven && model.File.Program.StartsWith("SAFE", StringComparison.Ordinal)))
             throw new InvalidDataException($"Record-level edits are proven only on {nameof(EdbEdits)}' own program's files, not {model.File.Program}.");
         if (shapes is not null && shapes.Version != model.Version)
             throw new InvalidDataException($"The file given for record shapes is version {shapes.Version}, the model {model.Version}.");
