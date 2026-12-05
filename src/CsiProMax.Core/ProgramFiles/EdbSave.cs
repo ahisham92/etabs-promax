@@ -122,7 +122,10 @@ public static class EdbSave
             for (var i = 2; i < t.Count; i += 2) if (keys.Contains(t[i])) return false;
             return true;
         }
-        var differ = Differences(back, target).Where(d => !(d.StartsWith(fileOnly, StringComparison.Ordinal) && (added.Any(a => Own(d[fileOnly.Length..], a)) || Default(d[fileOnly.Length..])))).ToList();
+        var differ = Differences(back, target).Where(d => !(d.StartsWith(fileOnly, StringComparison.Ordinal) && (added.Any(a => Own(d[fileOnly.Length..], a)) || Default(d[fileOnly.Length..])))
+            // The Engine's own case for its new pattern (add_load_pattern makes one, linear static of that pattern) is
+            // ETABS's own case in other words: the file's is taken (OfflineEtabs adopts the saved cases).
+            && !(d.StartsWith("only in the Engine: LOADCASE ", StringComparison.Ordinal) && added.Any(a => d["only in the Engine: ".Length..].StartsWith("LOADCASE " + a + " ", StringComparison.Ordinal)))).ToList();
         // A deleted object's ends that nothing else holds go with it in ETABS, with their assignments, loads and group
         // places (R10-R12): read back without them is right, and the Engine drops them the same way.
         const string engineOnly = "only in the Engine: ";
@@ -131,7 +134,10 @@ public static class EdbSave
         if (dropped.Count > 0)
         {
             DropLoneJoints(target, dropped);
-            differ = Differences(back, target).Where(d => !(d.StartsWith(fileOnly, StringComparison.Ordinal) && (added.Any(a => Own(d[fileOnly.Length..], a)) || Default(d[fileOnly.Length..])))).ToList();
+            differ = Differences(back, target).Where(d => !(d.StartsWith(fileOnly, StringComparison.Ordinal) && (added.Any(a => Own(d[fileOnly.Length..], a)) || Default(d[fileOnly.Length..])))
+            // The Engine's own case for its new pattern (add_load_pattern makes one, linear static of that pattern) is
+            // ETABS's own case in other words: the file's is taken (OfflineEtabs adopts the saved cases).
+            && !(d.StartsWith("only in the Engine: LOADCASE ", StringComparison.Ordinal) && added.Any(a => d["only in the Engine: ".Length..].StartsWith("LOADCASE " + a + " ", StringComparison.Ordinal)))).ToList();
         }
         if (differ.Count > 0) return new Result(false, edits, differ.Select(d => "read back: " + d).Take(12).ToList());
         var temp = output + ".writing";
@@ -632,8 +638,20 @@ public static class EdbSave
             foreach (var (key, n) in a) if (n > 0) No($"deleting or changing a joint load ({key})");
         }
 
+        // New rebar sizes (Define > Reinforcing Bar Sizes): a name, an area and a diameter.
+        var wasBars = Lines(was).Keys.Where(l => l.StartsWith("REBARDEFINITION ", StringComparison.Ordinal)).ToHashSet();
+        foreach (var line in Lines(now).Keys.Where(l => l.StartsWith("REBARDEFINITION ", StringComparison.Ordinal) && !wasBars.Contains(l)))
+        {
+            var t = E2kText.Tokenize(line);
+            var barName = t.Count > 1 ? t[1].Trim('"') : "";
+            if (wasBars.Any(w => E2kText.Tokenize(w) is { Count: > 1 } wt && wt[1] == t[1]) || Number(t, "AREA") is not { } area || Number(t, "DIA") is not { } dia)
+            { No($"rebar size {barName}"); continue; }
+            Do($"add rebar size {barName}", e => e.AddRebarSize(barName, area, dia));
+        }
+        foreach (var line in wasBars.Where(l => !Lines(now).ContainsKey(l))) No($"deleting or changing rebar size ({line})");
+
         // Everything else the two models hold, compared as text: any other difference is named.
-        var covered = new HashSet<string>(StringComparer.Ordinal) { "LOADPATTERN", "COMBO", "LINEASSIGN", "AREAASSIGN", "POINTASSIGN", "LINELOAD", "SHELLUNIFORMLOAD", "AREALOAD", "POINTLOAD",
+        var covered = new HashSet<string>(StringComparer.Ordinal) { "REBARDEFINITION", "LOADPATTERN", "COMBO", "LINEASSIGN", "AREAASSIGN", "POINTASSIGN", "LINELOAD", "SHELLUNIFORMLOAD", "AREALOAD", "POINTLOAD",
             "MATERIAL", "FRAMESECTION", "CONCRETESECTION", "SHELLPROP", "STORY", "LOADCASE", "LINE", "AREA", "POINT" };
         foreach (var d in Differences(was, now))
         {

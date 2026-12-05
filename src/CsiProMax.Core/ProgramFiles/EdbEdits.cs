@@ -112,9 +112,8 @@ public sealed partial class EdbEdits
         f[JNumber].Number = point;
         // A joint with nothing connected holds 0 in fields 29, 30, 32 and 47, whatever the joint copied held (Ahmed's run
         // copy R01, 2026-12-05: the base joint copied held 1, 5.67, 4501 and -1).
-        foreach (var k in new[] { 29, 30, 32, 47 })
-            if (f[k].Kind == Kind.Double) SetDouble(f[k], 0);
-            else if (f[k].Kind is Kind.Byte or Kind.Int16 or Kind.Int32 or Kind.Int64) f[k].Number = 0;
+        // Fields 13 and 28 are 0 on a new joint too (R20).
+        foreach (var k in new[] { 13, 28, 29, 30, 32, 47 }) Zero(f[k]);
         foreach (var (i, v) in new[] { (JX, x), (JY, y), (JZ, z), (JX2, x), (JY2, y), (JZ2, z) }) SetDouble(f[i], v);
         f[JConnected].Number = 0;
         f[JUserJoint].Number = 1;
@@ -218,6 +217,8 @@ public sealed partial class EdbEdits
             SetText(newBay.Items![1], BayLabel(bays, "B"));
             newBay.Items[4].Number = pi;
             newBay.Items[5].Number = pj;
+            // ETABS leaves a new bay selected (R20, run copy 2026-12-05).
+            if (newBay.Field("Selected") is { } selected) selected.Number = 1;
             bays.Add(newBay);
             bay = bays.Count;
         }
@@ -238,6 +239,10 @@ public sealed partial class EdbEdits
         // beam 19, at 0.5 m). A frame crossing others gets more in the program; the program counts them again itself.
         if (f[FStationsByLength].Number == 1)
             f[FStations].Number = Math.Max((long)Math.Ceiling(length / f[FMaxStation].Double) + 2, f[FMinStations].Number);
+        // What the analysis fills in starts at 0 on a new frame, whatever the frame copied held (R20: fields 15, 128,
+        // One and Number, run copy 2026-12-05).
+        foreach (var k in new[] { 15, 128 }) Zero(f[k]);
+        foreach (var n in new[] { "One", "Number" }) if (frame.Field(n) is { } v) Zero(v);
         frames.Add(frame);
         Connect(i, FrameObject, frames.Count);
         Connect(j, FrameObject, frames.Count);
@@ -2961,6 +2966,12 @@ public sealed partial class EdbEdits
             if (item.Kind == Kind.Text && item.Name == "Guid" && Guid.TryParse(item.Text, out _)) SetText(item, Guid.NewGuid().ToString("D"));
             else NewGuids(item);
         }
+    }
+
+    static void Zero(Value v)
+    {
+        if (v.Kind == Kind.Double) SetDouble(v, 0);
+        else if (v.Kind is Kind.Byte or Kind.Int16 or Kind.Int32 or Kind.Int64) v.Number = 0;
     }
 
     static Value Int(Value like, long n) => new() { Kind = like.Kind, Name = like.Name, Number = n };

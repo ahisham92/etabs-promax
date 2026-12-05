@@ -82,7 +82,11 @@ static class EdbSaveTests
         if (Environment.GetEnvironmentVariable("CPM_ENGINE_COMMANDS") is { Length: > 0 } reportFolder)
             yield return ("edb save: every Engine command that changes the model saves into the run copy's .EDB", () =>
             {
-                var work = Out("commands");
+                // CPM_COMMANDS_SHARD=k/n: this run saves only every n-th changing command from the k-th (0-based), so n runs
+                // side by side cover them all sooner; every command still runs, so the model grows as in one run.
+                var shard = (Environment.GetEnvironmentVariable("CPM_COMMANDS_SHARD") ?? "0/1").Split('/').Select(int.Parse).ToArray();
+                var counter = -1;
+                var work = Out("commands-" + shard[0]);
                 File.Copy(copy, work, overwrite: true);
                 var engine = new CsiProMax.Assistant.Etabs.OfflineEtabs();
                 void Reload() => engine.Replace((CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read")).Model, "");
@@ -91,13 +95,14 @@ static class EdbSaveTests
                 var rows = new List<(string Tool, string Outcome, string Detail)>();
                 var ctx = new CsiProMax.Assistant.FieldContext(CsiProMax.Assistant.Etabs.CsiProgram.Etabs, folderRun, new CsiProMax.Assistant.Etabs.MemoryEtabs());
                 var started = false;
-                var live = Path.Combine(reportFolder, "engine-commands-live.txt");
+                var live = Path.Combine(reportFolder, $"engine-commands-live-{shard[0]}of{shard[1]}.txt");
                 File.WriteAllText(live, "");
                 void Row(string t, string o, string d) { rows.Add((t, o, d)); File.AppendAllText(live, $"{t}\t{o}\t{d}\n"); }
                 ctx.AfterTool = (name, tool) =>
                 {
                     if (name == "new_model" && !started) { started = true; Reload(); Row(name, "run copy", "the run copy read in place of a new model"); return; }
                     if (!started || tool.Ask == CsiProMax.Assistant.Tools.Ask.Never) return;
+                    if (++counter % shard[1] != shard[0]) return;
                     if (engine.Model.OpenedFrom is null) { Row(name, "NOT ON THE EDB", "the model is no longer the one read from the .EDB"); return; }
                     var watch = System.Diagnostics.Stopwatch.StartNew();
                     try
@@ -117,7 +122,7 @@ static class EdbSaveTests
                     var report = new System.Text.StringBuilder("# Engine commands saved into the run copy's .EDB\n\n| Tool | Outcome | Detail |\n| --- | --- | --- |\n");
                     foreach (var (t, o, d) in rows) report.Append($"| {t} | {o} | {d.Replace("|", "/")} |\n");
                     report.Append($"\nWritten {rows.Count(r => r.Outcome == "WRITTEN")}, nothing to write {rows.Count(r => r.Outcome == "nothing to write")}, refused {rows.Count(r => r.Outcome == "REFUSED")}, off the .EDB {rows.Count(r => r.Outcome == "NOT ON THE EDB")}.\n");
-                    File.WriteAllText(Path.Combine(reportFolder, "engine-commands.md"), report.ToString());
+                    File.WriteAllText(Path.Combine(reportFolder, $"engine-commands-{shard[0]}of{shard[1]}.md"), report.ToString());
                     Directory.Delete(folderRun, true);
                     File.Delete(work);
                 }

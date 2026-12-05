@@ -47,7 +47,7 @@ public sealed partial class EdbEdits
         var bay = (int)f[FBay].Number;
         var shared = frames.Any(o => o != frame && o.Items![FKind].Number == BeamKind && o.Items[FBay].Number == bay);
         // Its ends that stay list it no more (as the last-frame delete of the series, and the area delete of R11).
-        foreach (var end in ends.Where(e => !orphans.Contains(e))) Disconnect(joints[end - 1], FrameObject, number);
+        foreach (var end in ends.Where(e => !orphans.Contains(e))) DisconnectIfListed(joints[end - 1], FrameObject, number);
         frames.RemoveAt(number - 1);
         RenumberInGroups(groups, "NLines", number);
         if (!shared)
@@ -102,7 +102,7 @@ public sealed partial class EdbEdits
         var shared = shells.Any(o => o != shell && ListOf(o.Items!) == bayList && o.Items![SBay].Number == bay);
         // Unlike a beam's delete, ETABS takes the area out of its other corners' connection lists (R11: joints 920-924),
         // leaving the later area numbers there as they were.
-        foreach (var c in corners.Where(c => !orphans.Contains(c))) Disconnect(joints[c - 1], AreaObject, number);
+        foreach (var c in corners.Where(c => !orphans.Contains(c))) DisconnectIfListed(joints[c - 1], AreaObject, number);
         shells.RemoveAt(number - 1);
         RenumberInGroups(groups, "NAreas", number);
         // Each wall section's list of the areas that use it (field 10) is renumbered (R11).
@@ -139,6 +139,21 @@ public sealed partial class EdbEdits
     }
 
     readonly HashSet<int> orphanPoints = [];
+
+    /// <summary>A real model's joints do not always list every object at them (run copy 2026-12-05: joint 899 and frame
+    /// 705): what is not listed has nothing to take away.</summary>
+    static void DisconnectIfListed(Value joint, int type, int number)
+    {
+        var (types, numbers) = Connections(joint);
+        if (types.Items is null || numbers.Items is null) return;
+        for (var k = 0; k < types.Items.Count; k++)
+            if (types.Items[k].Number == type && numbers.Items[k].Number == number)
+            {
+                if (types.Items.Count == 1) return;
+                Disconnect(joint, type, number);
+                return;
+            }
+    }
 
     /// <summary>Takes joint <paramref name="number"/> out and renumbers every joint number after it, as R10 shows.</summary>
     void RemoveJoint(int number, List<Value> joints, List<Value> frames, List<Value> shells, List<Value> groups)
