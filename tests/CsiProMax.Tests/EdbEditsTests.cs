@@ -907,6 +907,16 @@ static class EdbEditsTests
             Refused(() => new EdbEdits(back).AddNonlinearLink("CPM-L9", "Link1", 6, lone.Common, lone.Dirs), "rubber isolator", "a rubber isolator with U1 nonlinear refused");
         });
 
+        yield return ("EDB edits: a section cut by group All for analysis, as ETABS 23.2 saved I08 of batch I; another group is named", () =>
+        {
+            var back = Open(Open(Model()).Write());
+            new EdbEdits(back).AddSectionCut("CPM-SC", "All");
+            back = Open(back.Write());
+            var cut = back.Section(7).Field("SectionCuts")!.Items!.Single();
+            Check(cut.Items![1].Text == "CPM-SC" && string.Join("", cut.Items.Skip(2).Take(5).Select(x => x.Number)) == "11011" && cut.Items[10].Number == 1 && EdbSectionCuts.Proven(cut), "I08's flags");
+            Refused(() => new EdbEdits(back).AddSectionCut("CPM-SC2", "G1"), "group G1", "another group refused");
+        });
+
         yield return ("EDB save: forms' table rows the text model says in full are no loss; any other is named by its table (every-button test 2026-12-05)", () =>
         {
             var before = new CsiProMax.Model.StructuralModel();

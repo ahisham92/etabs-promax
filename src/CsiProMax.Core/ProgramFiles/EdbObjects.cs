@@ -193,6 +193,16 @@ public static partial class EdbModel
         }
 
         /// <summary>The groups (not the program's own "All"), their design flags and the objects they hold.</summary>
+        // Section cuts of the one shape ETABS's save showed (I08 of batch I); see EdbSectionCuts.
+        void SectionCuts()
+        {
+            if (s7.Field("SectionCuts")?.Items is not { Count: > 0 } cuts) return;
+            var proven = cuts.Where(EdbSectionCuts.Proven).ToList();
+            if (proven.Count == 0) return;
+            Heading(EdbSectionCuts.Heading);
+            foreach (var c in proven) text.Append("  ").Append(EdbSectionCuts.Line(c.Items![1].Text)).Append("\r\n");
+        }
+
         void Groups()
         {
             Heading("GROUPS");
