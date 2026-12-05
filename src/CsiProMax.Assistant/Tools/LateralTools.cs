@@ -143,11 +143,14 @@ public static class LateralTools
             throw new ToolInputException($"The load pattern {name} is a {have.Type} pattern: a {kind.ToLowerInvariant()} code load needs a {kind} pattern. Give another name, or change its type first.");
         if (none)
         {
-            if (have?.Auto is null) throw new ToolInputException($"{name} has no code load to take off.");
+            // A code load the pattern has from its file (its SEISMIC / WIND line) can be taken off too.
+            var fromFile = link.Model.UnparsedLines.Values.Any(list => list.Any(l => System.Text.RegularExpressions.Regex.IsMatch(l, "^\\s*(SEISMIC|WIND)\\s+\"" + System.Text.RegularExpressions.Regex.Escape(name) + "\"")));
+            if (have?.Auto is null && !fromFile) throw new ToolInputException($"{name} has no code load to take off.");
             return link.Edit(m =>
             {
-                m.LoadPatterns.First(p => p.Name == name).Auto = null;
+                if (m.LoadPatterns.Find(p => p.Name == name) is { } lp) lp.Auto = null;
                 m.PointLoads.RemoveAll(l => l.Pattern == name);
+                EtabsLoadTables.ClearCode(m, name);
                 return (JsonNode)new JsonObject { ["pattern"] = name, ["code"] = "None", ["done"] = $"{name} has no code load now; its story forces are taken off." };
             });
         }
@@ -157,6 +160,9 @@ public static class LateralTools
         return link.Edit(m =>
         {
             var p = m.LoadPatterns.Find(x => x.Name == name) ?? m.AddLoadPattern(name, kind, 0);
+            // The code the pattern had from its file (its SEISMIC / WIND line, its code table rows) goes: this code is its
+            // own now, and the .EDB save writes it as ETABS's automatic load (EdbAutoLoads).
+            EtabsLoadTables.ClearCode(m, name);
             p.Auto = def;
             LateralLoads.Refresh(m);
             var answer = (JsonObject)Lateral(p)!;
