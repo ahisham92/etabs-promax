@@ -972,7 +972,7 @@ static class SdbEditsTests
                     D("D07", e => e.DeleteFrame("41"));                                        // a concrete frame among steel overwrites
                     D("D08", e => e.DeleteArea("10"));                                         // a sloped area in the middle
                     D("D10", e => e.MoveJoint("76", 0.1, 0, 0));                               // a level beam with end offsets
-                    D("D11", e => e.DeleteFrame("71"));
+                    D("D11", e => e.DeleteFrame("71"));                                        // joint 98, added on its own, stays
                     // Request 09 (2026-12-05): objects at new joints, a brace, a column drawn down, a slab, a reversed frame, an
                     // area whose lone corner (field 16 -1) stays. N06 (a wall: one -0), N07 (a triangle) and N09 (warped area
                     // 10 re-added reversed) agree to the 16th digit, not the bit.
@@ -998,7 +998,7 @@ static class SdbEditsTests
                             edit(new SdbEdits(m), sap);
                             var diff = Differences(Flatten(sap.Section(1)).Where(l => !Noise(l)).ToList(), Flatten(Open(m.Write()).Section(1)).Where(l => !Noise(l)).ToList());
                             if (diff.Length > 0) failures.Add($"{id}: {diff}");
-                        }                                        // joint 98, added on its own, stays
+                        }
                     D("D04", e => e.SetAreaLocalAngle("10", 30));                              // a sloped area turned, one fused rounding
                     D("D12", e => e.SetAreaLocalAngle("10", 45));
                     D("D06", e => e.SetCaseLoads("OW", [("OW", 1), ("LL", 0.5)]));           // its type unchanged: combinations untouched
