@@ -62,6 +62,7 @@ public static class EdbSave
             model = ProgramModel.Open(file);
             // A changed model has no results any more, as ETABS drops them when the engineer unlocks it.
             edits.AddRange(AnalysisResults.Clear(model).Select(line => "results cleared: " + line));
+            edits.AddRange(AnalysisResults.ModelChanged(model).Select(line => "results cleared: " + line));
         }
         catch (Exception e) when (e is InvalidDataException or NotSupportedException) { return new Result(false, edits, [e.Message]); }
         var writer = new EdbEdits(model);

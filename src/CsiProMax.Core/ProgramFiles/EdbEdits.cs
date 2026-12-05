@@ -380,28 +380,7 @@ public sealed partial class EdbEdits
     /// objects, and its bay when no other frame uses it. Proven only for the last frame of the list, whose bay is the
     /// last bay, in a model whose groups list no frames: deleting another would renumber every later frame and bay,
     /// which the series did not show.</summary>
-    public void DeleteFrame(string name)
-    {
-        var joints = List(ObjectsSection, JointList, "joints");
-        var frames = List(ObjectsSection, FrameList, "frames");
-        var frame = Find(frames, FName, name, "frame", "Frame", 17);
-        var number = frames.IndexOf(frame) + 1;
-        if (number != frames.Count) throw Refused($"deleting frame {name}, which is not the last frame; the frames after it would be renumbered");
-        var f = frame.Items!;
-        if (f[FKind].Number != BeamKind) throw Refused($"deleting frame {name}, which is not a beam");
-        foreach (var group in Model.Section(GroupsSection).All("Group"))
-            if (group.Field("IsAll")?.Number == 0 && (group.Field("NLines")?.Number ?? 0) != 0)
-                throw Refused($"deleting a frame in a model whose group {group.Field("Name")?.Text} lists frames");
-        var bays = Bays();
-        var bay = (int)f[FBay].Number;
-        var shared = frames.Any(o => o != frame && o.Items![FKind].Number == BeamKind && o.Items[FBay].Number == bay);
-        if (!shared && bay != bays.Count) throw Refused($"deleting frame {name}, whose bay is not the last; the bays after it would be renumbered");
-
-        foreach (var end in f[FJoints].Items!)
-            Disconnect(Item(joints, (int)end.Number, "joint"), FrameObject, number);
-        frames.RemoveAt(number - 1);
-        if (!shared) bays.RemoveAt(bay - 1);
-    }
+    public void DeleteFrame(string name) => DeleteFrameAnywhere(name);
 
     /// <summary>Adds a frame section the size of another rectangular concrete section times a scale (the series added
     /// COL500, 0.5 x 0.5 m, beside COL400): every property scales with the size, the bars keep their cover. Only a
