@@ -209,6 +209,8 @@ static class TesterBugTests
             var scratch = System.IO.File.ReadAllText(System.IO.Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Field/ScratchProgram.cs"));
             var strips = scratch.IndexOf("F2kRebuild.BuildStrips(Link, text)", StringComparison.Ordinal);
             Check(strips > 0 && scratch.IndexOf("UnitsAsFile((object)m, F2kRebuild.UnitsOf(text)); return m.File.Save(target);", strips, StringComparison.Ordinal) is var u and > 0 && u - strips < 800, "the save after the strips keeps the file's units");
+            // A program that does not answer in time is named with the windows it shows; a text file has longer to open.
+            Check(scratch.Contains("'s windows then: {shown}.", StringComparison.Ordinal) && scratch.Contains("TextOpenTimeout", StringComparison.Ordinal), "a scratch window that did not answer names its windows; text files get TextOpenTimeout");
         });
 
         yield return ("SAFE tester 2026-12-05: the field test never waits for ever on Windows' process list before its first step", () =>
@@ -1071,7 +1073,7 @@ static class TesterBugTests
             var scratch = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Assistant", "Field", "ScratchProgram.cs"));
             var ask = scratch.IndexOf("private object? Ask(", StringComparison.Ordinal);
             var take = scratch.IndexOf("FailurePictures.Take(folder, _program, ProcessId", ask, StringComparison.Ordinal);
-            Check(ask > 0 && take > ask && take < scratch.IndexOf("throw new EtabsException(late);", ask, StringComparison.Ordinal), "a call that does not come back is not pictured in its own window before the step gives up");
+            Check(ask > 0 && take > ask && take < scratch.IndexOf("throw new EtabsException(late", ask, StringComparison.Ordinal), "a call that does not come back is not pictured in its own window before the step gives up");
         });
         yield return ("real-model round trip: what every run of the program makes itself is no difference (0.4.73 saved-4: modal signs, message times, design combinations, ~LLRF)", () =>
         {
