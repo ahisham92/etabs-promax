@@ -788,7 +788,8 @@ public sealed partial class SdbEdits
     public void SetMaterialWeightAndMass(string name, int option, double value)
     {
         var m = MaterialNamed(name);
-        if (root.Field("StartUp")?.Items?[0].Number != 6) throw Refused("a material's weight in a model not in kN and m; only kN, m (6) were in the saves");
+        // Weight and mass are kept in the model's own units, so Tonf, m works the same way (pile P10, 2026-12-05).
+        if (root.Field("StartUp")?.Items?[0].Number is not (6 or 12)) throw Refused("a material's weight in a model not in kN or Tonf and m; only units 6 and 12 were in the saves");
         var t0 = MaterialTemperature(m);
         switch (option)
         {
@@ -1213,7 +1214,9 @@ public sealed partial class SdbEdits
 
     /// <summary>Deletes the last area when nothing loads it and no group lists it, as AreaObj.Delete does (sap-writer
     /// x043: area 1, the only one, leaves no list): its joints no longer list it.</summary>
-    public void DeleteArea(string name)
+    public void DeleteArea(string name) => DeleteArea(name, keepJoints: false);
+
+    void DeleteArea(string name, bool keepJoints)
     {
         Unlocked();
         var points = List("Points");
@@ -1223,7 +1226,7 @@ public sealed partial class SdbEdits
         var joints = (a.Items![AJoints].Items ?? throw NoTemplate("an area's joints")).Select(j => j.Number).Distinct().ToList();
         // A corner left with nothing connected goes with the area as a frame's end does (pile P02, D19011 D11): one made
         // with its objects (field 16 0) is deleted, one added on its own (-1) stays, and so does one with a joint load.
-        var orphans = joints.Where(j => Item(points, (int)j, "joint").Items![JTypes].Items?.Count == 1
+        var orphans = joints.Where(j => !keepJoints && Item(points, (int)j, "joint").Items![JTypes].Items?.Count == 1
             && Item(points, (int)j, "joint").Items![JFree].Number == 0
             && !(root.Field("JointForceLoads")?.Items ?? []).Any(r => r.Field("Point")?.Number == j)).ToList();
         foreach (var j in joints) Disconnect(Item(points, (int)j, "joint"), AreaObject, place);
@@ -1471,8 +1474,18 @@ public sealed partial class SdbEdits
         var c = combos.FirstOrDefault(v => v.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no combination {name}.");
         var place = combos.IndexOf(c) + 1;
         var comboEntries = combos.SelectMany(x => x.Field("Cases")?.Items ?? []).Where(e => e.Items?[0].Number == 1).ToList();
-        if (comboEntries.Any(e => e.Field("Case")!.Number == place)) throw Refused($"deleting combination {name}, which another combination uses");
-        if (c != combos[^1] && comboEntries.Count > 0) throw Refused($"deleting combination {name} while combinations use combinations whose places would move");
+        // A combination that another uses is taken out of that one's list, and later combination places move down
+        // (Ahmed 2026-12-05: no refusals; D19011 Total Dead).
+        foreach (var other in combos)
+        {
+            if (other == c || other.Field("Cases") is not { Items: { } entries } caseList) continue;
+            if (entries.RemoveAll(e => e.Items?[0].Number == 1 && e.Field("Case")!.Number == place) > 0)
+            {
+                if (entries.Count == 0) { caseList.Items = null; caseList.Rows = caseList.Columns = 0; } else Count(caseList);
+                if (other.Field("NumCases") is { } n) n.Number = entries.Count;
+            }
+            foreach (var e in entries) if (e.Items?[0].Number == 1 && e.Field("Case")!.Number > place) e.Field("Case")!.Number--;
+        }
         combos.RemoveAt(place - 1);
         var list = root.Field("Combinations")!;
         if (combos.Count == 0) { list.Items = null; list.Rows = list.Columns = 0; }
@@ -2419,6 +2432,20 @@ public sealed partial class SdbEdits
         var axes = FrameAxes(j[JX].Double - i[JX].Double, j[JY].Double - i[JY].Double, j[JZ].Double - i[JZ].Double);
         SetAxes(f[FAxes], axes);
         SetAxes(f[FAxes2], axes);
+    }
+
+    /// <summary>Reverses an area's joints, as SAP2000 does it by AreaObj.Delete then AddByPoint with the joints in reverse
+    /// order (D19011 N09, 2026-12-05): the area goes to the end of the list under the same name and section, and its
+    /// corners stay even when it was all they had.</summary>
+    public void ReverseArea(string name)
+    {
+        Unlocked();
+        var points = List("Points");
+        var a = Find(List("Areas"), AName, name, "area", "S_AREAOBJECTS", 8).Items!;
+        var joints = (a[AJoints].Items ?? throw NoTemplate("an area's joints")).Select(j => Item(points, (int)j.Number, "joint").Items![JName].Text!).Reverse().ToList();
+        var section = Item(List("ShellSections"), (int)a[ASection].Number, "area section").Field("Name")!.Text!;
+        DeleteArea(name, keepJoints: true);
+        AddArea(joints, section, name);
     }
 
     /// <summary>The concrete design overwrite SAP2000 26.3 adds for a new frame (D19011 N01-N04, 2026-12-05), after its
