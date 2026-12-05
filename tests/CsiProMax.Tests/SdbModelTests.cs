@@ -317,7 +317,7 @@ static class SdbModelTests
 
         yield return ("an .sdb's preferences, analysis options and colours are read by byte, only on the format they were learnt on", () =>
         {
-            var steel = new byte[1207];
+            var steel = new byte[1206];
             BitConverter.GetBytes(2).CopyTo(steel, 0);      // Step-by-Step
             BitConverter.GetBytes(2).CopyTo(steel, 202);    // ASD
             BitConverter.GetBytes(2.0).CopyTo(steel, 306);  // OmegaTF
@@ -425,7 +425,7 @@ static class SdbModelTests
             var section = layouts.OfSection(1, 2622)!;
             string Names(IReadOnlyList<RecordLayouts.Field> fields) => string.Join(" ", fields.SelectMany(f => new[] { f.Name ?? "", f.Items is { } inner ? Names(inner) : "" }));
             var names = Names(section);
-            foreach (var list in new[] { "Constraints", "ConstraintJoints", "JointSprings", "JointMasses", "FrameModifiers", "FrameOffsets", "AreaModifiers", "JointForceLoads", "FramePointLoads", "FrameTemperatureLoads", "SectionCuts", "AutoSelectLists", "AutoSeismicLoads", "AutoWindLoads", "AutoWaveLoads" })
+            foreach (var list in new[] { "Constraints", "ConstraintJoints", "JointSprings", "JointMasses", "FrameModifiers", "FrameOffsets", "AreaModifiers", "JointForceLoads", "FramePointLoads", "FrameTemperatureLoads", "SectionCuts", "AutoSelectLists", "AutoSeismicLoads", "AutoWindLoads", "AutoWaveLoads", "TendonSections", "SteelOverwrites" })
                 Check(names.Contains(list, StringComparison.Ordinal), $"the model's list {list}");
             // A frame point load's relative distance and value start 4 bytes after the last named int (sap-writer x057:
             // 0.5 and 20 read as 5.3E-315 before; the writer thread saw it, 2026-12-04).
@@ -433,6 +433,14 @@ static class SdbModelTests
             // (sap-vars y001: UDCON1); an ordinary one has an empty text there, the byte read as a flag before.
             var combo = layouts.Of("COMBOARRAY", 4)!;
             Check(combo[3] is { Kind: RecordLayouts.Kind.Text, Name: null } && combo[4].Name == "Type" && combo[5].Name == "NumCases" && combo.Count == layouts.Of("COMBOARRAY", 3)!.Count + 1, "a combination's second name");
+            // Ahmed's real model D19011 (big test, 2026-12-05) has tendon sections, tendon objects and steel overwrites:
+            // each list is a present byte and a count, with no flag of its own, and a bridge code name sits inside the
+            // bridge design record ("None" there, "AASHTO LRFD" on the pile model).
+            foreach (var (cls, format) in new[] { ("TENDONPROPERTYARRAY", 1), ("S_TendonSegmentData", 2), ("S_SteelData", 11) })
+                Check(layouts.Of(cls, format) is not null, $"{cls}@{format} has a layout");
+            Check(layouts.Of("S_PTTendonData", 1)![1] is { Kind: RecordLayouts.Kind.List, Name: "Segments" }, "a tendon's segments");
+            Check(layouts.Of("S_SteelPreferences", 10)![1].Size == 1206, "the steel preferences end where the overwrites' present byte starts");
+            Check(layouts.Of("S_BridgeDesignPreferences", 6)!.Count(f => f.Kind == RecordLayouts.Kind.Text) == 5, "the bridge record's name inside");
             var point = layouts.Of("TYFCLoad", 2)!;
             Check(point.Count == 14 && point[9].Name == "RelDist" && point[10].Name == "Value" && point[8].Name is null, "a frame point load's distance and value");
             Check(layouts.Of("S_Material", 2)![32].Name == "YieldStress" && layouts.Of("S_Material", 2)![31].Name is null, "the von Mises yield stress");

@@ -363,7 +363,7 @@ public static class SdbModel
         void DesignPreferences()
         {
             const string steel = "SteelPreferences";
-            if (model.Field(steel)?.Field("Code")?.Text == "AISC 360-16" && Settings(steel, 10, 1207) is { } b)
+            if (model.Field(steel)?.Field("Code")?.Text == "AISC 360-16" && Settings(steel, 10, 1206) is { } b)
             {
                 var row = Row("PREFERENCES - STEEL DESIGN - AISC 360-16");
                 Code(row, steel, b, "THDesign", 0, Envelopes);
