@@ -92,10 +92,22 @@ public static class EdbSave
         {
             var renamedText = E2kWriter.Write(target);
             foreach (var (from, to) in renamed) renamedText = renamedText.Replace(E2kText.Quote(to), E2kText.Quote("\u0001" + from));
-            planned = E2kReader.Read(renamedText.Replace("\u0001", ""));
+            planned = WithTables(E2kReader.Read(renamedText.Replace("\u0001", "")), target);
+        }
+        // Frames and areas relabelled in place (relabel_objects, Edit > Auto Relabel All): the same objects under other
+        // labels. The bays are renamed first and the rest of the plan sees the Engine's model under the file's labels.
+        var (lineLabels, areaLabels) = LabelRenames(before, planned);
+        var clash = planned.Lines.Select(l => l.Label).Where(l => !lineLabels.ContainsValue(l) && lineLabels.ContainsKey(l))
+            .Concat(planned.Areas.Select(a => a.Label).Where(l => !areaLabels.ContainsValue(l) && areaLabels.ContainsKey(l))).ToList();
+        if (clash.Count > 0) return new Result(false, edits, [$"relabelled objects together with new ones under the old labels ({string.Join(", ", clash.Take(5))}) are not written into the .EDB by the Engine yet"]);
+        if (lineLabels.Count + areaLabels.Count > 0)
+        {
+            planned = WithTables(E2kReader.Read(E2kWriter.Write(planned)), planned);
+            ModelOps.RenameLabels(planned, lineLabels.ToDictionary(x => x.Value, x => x.Key), areaLabels.ToDictionary(x => x.Value, x => x.Key));
         }
         var autos = new Dictionary<string, string>(StringComparer.Ordinal);
         var plan = Plan(before, planned, names, refused, edits, autos);
+        if (lineLabels.Count + areaLabels.Count > 0) { plan.Insert(0, ($"relabel {lineLabels.Count} frames and {areaLabels.Count} areas", e => e.RenameLabels(lineLabels, areaLabels))); edits.Insert(0, $"relabel {lineLabels.Count} frames and {areaLabels.Count} areas"); }
         foreach (var (from, to) in Enumerable.Reverse(renamed)) { plan.Insert(0, ($"rename story {from} to {to}", e => e.RenameStory(from, to))); edits.Insert(0, $"rename story {from} to {to}"); }
         if (refused.Count > 0) return new Result(false, edits, refused);
         if (plan.Count == 0) return new Result(false, edits, []);
@@ -1031,6 +1043,36 @@ public static class EdbSave
         plan.InsertRange(0, deletes.OrderBy(d => d.Order).Select(d => (d.What, d.Step)));
         foreach (var d in storyDeletes) { plan.Add(d); edits.Add(d.What); }
         return plan;
+    }
+
+    /// <summary>A model read again from text with the assignment table rows <paramref name="from"/> holds (the text file
+    /// has no place for them), object by object in the same order.</summary>
+    static StructuralModel WithTables(StructuralModel copy, StructuralModel from)
+    {
+        if (copy.LineAssigns.Count == from.LineAssigns.Count) for (var i = 0; i < copy.LineAssigns.Count; i++) copy.LineAssigns[i].Tables = from.LineAssigns[i].Tables;
+        if (copy.AreaAssigns.Count == from.AreaAssigns.Count) for (var i = 0; i < copy.AreaAssigns.Count; i++) copy.AreaAssigns[i].Tables = from.AreaAssigns[i].Tables;
+        if (copy.PointAssigns.Count == from.PointAssigns.Count) for (var i = 0; i < copy.PointAssigns.Count; i++) copy.PointAssigns[i].Tables = from.PointAssigns[i].Tables;
+        return copy;
+    }
+
+    /// <summary>Frames and areas the Engine relabelled: the file's label by the Engine's, for each object that has the same
+    /// kind, ends or corners and stories in both but another label. Only one-to-one matches count.</summary>
+    static (Dictionary<string, string> Lines, Dictionary<string, string> Areas) LabelRenames(StructuralModel was, StructuralModel now)
+    {
+        string Stories(IEnumerable<string> s) => string.Join("|", s.Order(StringComparer.Ordinal));
+        string LineKey(StructuralModel m, LineObject l) => $"{l.Kind}|{l.PointI}|{l.PointJ}|{l.StoriesBelowI}|{Stories(m.LineAssigns.Where(a => a.Label == l.Label).Select(a => a.Story))}";
+        string AreaKey(StructuralModel m, AreaObject a) => $"{a.Kind}|{string.Join(",", a.PointNames)}|{string.Join(",", a.StoriesBelow)}|{Stories(m.AreaAssigns.Where(x => x.Label == a.Label).Select(x => x.Story))}";
+        Dictionary<string, string> Match<T>(List<T> a, List<T> b, Func<T, string> keyA, Func<T, string> keyB, Func<T, string> label)
+        {
+            var map = new Dictionary<string, string>(StringComparer.Ordinal);
+            var bs = b.GroupBy(keyB).Where(g => g.Count() == 1).ToDictionary(g => g.Key, g => label(g.First()));
+            foreach (var g in a.GroupBy(keyA).Where(g => g.Count() == 1))
+                if (bs.TryGetValue(g.Key, out var to) && to != label(g.First())) map[label(g.First())] = to;
+            return map;
+        }
+        var lines = Match(was.Lines, now.Lines, l => LineKey(was, l), l => LineKey(now, l), l => l.Label);
+        var areas = Match(was.Areas, now.Areas, x => AreaKey(was, x), x => AreaKey(now, x), x => x.Label);
+        return (lines, areas);
     }
 
     /// <summary>The stories the Engine renamed in place: as many stories, each name at its place, the new name not one

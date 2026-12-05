@@ -218,14 +218,18 @@ static class EdbSaveTests
 
         // A slab line release (set_slab_line_release, CPM-LR): ETABS took it through its table on R26's null line and saved
         // R27, which also rebuilt the mesh and story data on that table apply; the null line's frame and bay must match.
-        yield return ("edb save: R27-null-line-release written as ETABS saves it, and read", () =>
+        yield return ("edb save: R27-R29 slab line releases written as ETABS saves them, and read", () =>
         {
-            var model = ProgramModel.Open(Path.Combine(saves, "R26-null-line.EDB"));
-            new EdbEdits(model).SetSlabLineRelease("1722", true, true, false, false);
-            var theirs = ProgramModel.Open(Path.Combine(saves, "R27-null-line-release.EDB"));
-            var left = ProgramFileDiff.Of(model, theirs, new HashSet<int> { 9, 10, 11 })
-                .Where(d => d.Section == 4 && d.Path.StartsWith("/1/1721/") && !d.Path.Contains("/Curve/") || d.Section == 3 && d.Path.StartsWith("/4/")).ToList();
-            Check(left.Count == 0, $"{left.Count} differences, first {string.Join("; ", left.Take(5).Select(d => $"{d.Section}{d.Path}: {d.Ours} | {d.Theirs}"))}");
+            foreach (var (save, sl, ml, sr, mr) in new[] { ("R27-null-line-release", true, true, false, false), ("R28-release-shear-left", true, false, false, false), ("R29-release-moment-right", false, false, false, true) })
+            {
+                if (!File.Exists(Path.Combine(saves, save + ".EDB"))) continue;
+                var model = ProgramModel.Open(Path.Combine(saves, "R26-null-line.EDB"));
+                new EdbEdits(model).SetSlabLineRelease("1722", sl, ml, sr, mr);
+                var theirs = ProgramModel.Open(Path.Combine(saves, save + ".EDB"));
+                var left = ProgramFileDiff.Of(model, theirs, new HashSet<int> { 9, 10, 11 })
+                    .Where(d => d.Section == 4 && d.Path.StartsWith("/1/1721/") && !d.Path.Contains("/Curve/") || d.Section == 3 && d.Path.StartsWith("/4/")).ToList();
+                Check(left.Count == 0, $"{save}: {left.Count} differences, first {string.Join("; ", left.Take(5).Select(d => $"{d.Section}{d.Path}: {d.Ours} | {d.Theirs}"))}");
+            }
             var read = EdbModel.Read(ProgramFile.Read(Path.Combine(saves, "R27-null-line-release.EDB")));
             var r = SlabDefs.LineReleases(read);
             Check(r.Count == 1 && r[0] is { Line: "L1", Story: "LVL 02-TOC", ShearLeft: true, MomentLeft: true, ShearRight: false, MomentRight: false }, "read: " + string.Join("; ", r));
@@ -243,6 +247,18 @@ static class EdbSaveTests
             Check(r.Written, "refused: " + string.Join("; ", r.Refused));
             var back = EdbSave.Open(Out("null-line"));
             Check(SlabDefs.LineReleases(back).Any(x => x is { Line: "CPM-LR", ShearLeft: true, MomentLeft: true, ShearRight: false }), "the release is not read back");
+        });
+
+        // Edit > Auto Relabel All (relabel_objects): the bays take the new labels, swaps included.
+        yield return ("edb save: relabel_objects on the run copy is written", () =>
+        {
+            var model = EdbSave.Open(copy);
+            var (n, _) = ModelOps.Relabel(model);
+            Check(n > 0, "nothing relabelled");
+            var r = EdbSave.Save(copy, model, Out("relabel"));
+            Check(r.Written, "refused: " + string.Join("; ", r.Refused.Take(5)));
+            var back = EdbSave.Open(Out("relabel"));
+            Check(EdbSave.Differences(back, model).Count == 0, "read back differs");
         });
 
         yield return ("edb save: the run copy opened and saved unchanged writes nothing", () =>

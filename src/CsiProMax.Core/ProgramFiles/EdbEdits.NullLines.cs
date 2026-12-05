@@ -86,16 +86,14 @@ public sealed partial class EdbEdits
         return name;
     }
 
-    /// <summary>Sets a null line's slab line release, as ETABS saved R27 (table "Area Assignments - Slab Line Releases",
-    /// shear and moment on the left, 2026-12-05): fields 129 and 130 each [left, right], 1 released. R27 released shear and
-    /// moment together, so which of the two fields is shear is not proven: a side with only one of them is refused.</summary>
+    /// <summary>Sets a null line's slab line release, as ETABS saved R27-R29 (table "Area Assignments - Slab Line Releases",
+    /// 2026-12-05): field 129 shear, 130 moment, each [left, right], 1 released (R28 shear left only gave 129 [1,0], 130
+    /// [0,0]; R29 moment right only gave 129 [0,0], 130 [0,1]).</summary>
     public void SetSlabLineRelease(string frame, bool shearLeft, bool momentLeft, bool shearRight, bool momentRight)
     {
         var frames = List(ObjectsSection, FrameList, "frames");
         var f = Find(frames, FName, frame, "frame", "Frame", 17);
         if (f.Field("Kind2")!.Number != NullLineKind2) throw Refused($"a slab line release on frame {frame}, which is not a null line (R27 proved one on a null line)");
-        if (shearLeft != momentLeft || shearRight != momentRight)
-            throw Refused("a slab line release of shear without moment (or moment without shear) on one side; R27 released both, so which field is shear is not proven yet");
         if (f.Items![129].Items is not { Count: 2 } a || f.Items[130].Items is not { Count: 2 } b) throw NoTemplate("a frame's slab line release fields");
         a[0].Number = shearLeft ? 1 : 0; a[1].Number = shearRight ? 1 : 0;
         b[0].Number = momentLeft ? 1 : 0; b[1].Number = momentRight ? 1 : 0;

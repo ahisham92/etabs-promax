@@ -121,8 +121,8 @@ public static partial class EdbModel
             return new ObjectNames(j, f, a);
         }
 
-        /// <summary>Puts each frame's slab line release (fields 129 and 130, shear and moment, each [left, right]: R27 on
-        /// Ahmed's run copy, 2026-12-05, released shear and moment on the left) on its assignment, as the program's table
+        /// <summary>Puts each frame's slab line release (fields 129 and 130, shear and moment, each [left, right]: R27-R29 on
+        /// Ahmed's run copy, 2026-12-05: shear left only gave 129 [1,0]) on its assignment, as the program's table
         /// row: the .e2k has no keyword for it. Call after <see cref="Write"/>.</summary>
         public void PutSlabLineReleases(StructuralModel model)
         {
