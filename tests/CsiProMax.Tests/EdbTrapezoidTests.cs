@@ -60,8 +60,30 @@ static class EdbTrapezoidTests
             var text = EdbModel.Read(ProgramFile.Read(file));
             var t1 = text.FrameSections.First(f => f.Name == "CPM-T1");
             Check(t1.Shape == "Concrete Trapezoid" && t1.Number("BB") == 300 && t1.Number("B") == 400, "read: " + t1.Shape);
-            try { new EdbEdits(back).AddTrapezoidSection("CPM-T4X", "COL400", 450, 250, 350); throw new Exception("a wider bottom was written"); }
-            catch (Exception x) when (x.Message.Contains("wider at the bottom")) { }
+            // Wider at the bottom (K05, 2026-12-05): all but As3 match; As3 matches where the top is at most half the bottom
+            // (W4, W6) and is within 0.3% elsewhere. J is within 4e-3 on these (W6 +3.5e-3, W5 -2.1e-4): the mesh rule is fitted to K04.
+            var k05 = Path.Combine(samples, "defs-K", "K05-trapezoids-bottom.EDB");
+            if (File.Exists(k05))
+            {
+                var mb = ProgramModel.Open(k05);
+                var eb = new EdbEdits(mb);
+                var wide = new[] { ("CPM-W1", 600.0, 300.0, 400.0, 3e-3), ("CPM-W2", 500.0, 200.0, 300.0, 3e-3), ("CPM-W3", 800.0, 250.0, 400.0, 3e-3), ("CPM-W4", 1000.0, 300.0, 600.0, 1e-12), ("CPM-W5", 400.0, 300.0, 320.0, 3e-3), ("CPM-W6", 600.0, 100.0, 500.0, 1e-12) };
+                foreach (var (n, d, b, bb, _) in wide) eb.AddTrapezoidSection(n + "X", "COL400", d, b, bb);
+                var wb = ProgramModel.Open(ProgramFile.Read(mb.Write())).Section(2).Field("FrameSections")!.Items!;
+                var off = new List<string>();
+                foreach (var (n, _, _, _, as3) in wide)
+                {
+                    var (theirs, ours) = (wb.First(x => x.Field("Name")!.Text == n).Items!, wb.First(x => x.Field("Name")!.Text == n + "X").Items!);
+                    foreach (var (field, tol) in new[] { (17, 0.0), (28, 1e-9), (33, 1e-12), (35, 4e-3), (36, 1e-12), (37, 1e-12), (39, 1e-12), (40, as3), (41, 1e-12), (42, 1e-12), (45, 1e-8), (46, 1e-12) })
+                        if (Math.Abs(ours[field].Double - theirs[field].Double) > tol * Math.Max(1, Math.Abs(theirs[field].Double))) off.Add($"{n} field {field}: {ours[field].Double:R} vs {theirs[field].Double:R}");
+                    var (pb, tb) = (ours[91].Items!, theirs[91].Items!);
+                    for (var k = 0; k < Math.Min(pb.Count, tb.Count); k++)
+                        foreach (var f in new[] { "X", "Y" })
+                            if (Math.Abs(pb[k].Field(f)!.Double - tb[k].Field(f)!.Double) > 1e-9) off.Add($"{n} bar {k} {f}");
+                    if (pb.Count != tb.Count) off.Add($"{n} bars {pb.Count} vs {tb.Count}");
+                }
+                Check(off.Count == 0, string.Join("; ", off.Take(12)));
+            }
         });
     }
 }
