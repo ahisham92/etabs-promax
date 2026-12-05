@@ -762,6 +762,41 @@ static class EdbEditsTests
             Refused(() => new EdbEdits(back).DeleteJoint("1"), "has objects connected", "a joint with beams on it");
         });
 
+        yield return ("EDB edits: a new tendon section in another tendon material takes that material's place in the list (156 of series 3)", () =>
+        {
+            var m = Open(Model());
+            var props = m.Section(2);
+            var tendonMaterial = Rec("MaterialProperty", 3);
+            Txt(tendonMaterial.Field("Name")!, "CPM-A416"); Txt(tendonMaterial.Field("Guid")!, G()); tendonMaterial.Field("Type")!.Number = 7;
+            props.Field("Materials")!.Items!.Add(tendonMaterial);
+            var tendon = Rec("TendonProp", 1);
+            Txt(tendon.Field("Name")!, "Tendon1"); Txt(tendon.Field("Guid")!, G()); tendon.Field("Material")!.Number = 1; Dbl(tendon.Field("Area")!, 98.70948);
+            props.Field("Tendons")!.Items = [tendon];
+            var back = Open(m.Write());
+            new EdbEdits(back).AddTendonProperty("CPM-T15", "Tendon1", 140, "CPM-A416");
+            back = Open(back.Write());
+            var made = back.Section(2).Field("Tendons")!.Items!.Single(t => t.Field("Name")!.Text == "CPM-T15");
+            Check(made.Field("Material")!.Number == 2 && made.Field("Area")!.Double == 140, "CPM-T15 in material 2 (CPM-A416), 140 mm2");
+            Refused(() => new EdbEdits(back).AddTendonProperty("CPM-T16", "Tendon1", 140, "4000Psi"), "not a tendon material", "a tendon in a concrete");
+        });
+
+        yield return ("EDB save: forms' table rows the text model says in full are no loss; any other is named by its table (every-button test 2026-12-05)", () =>
+        {
+            var before = new CsiProMax.Model.StructuralModel();
+            var target = new CsiProMax.Model.StructuralModel();
+            target.Passthrough.Add(new CsiProMax.Model.RawSection { Heading = "SHELL UNIFORM LOAD SETS", Lines = ["  SHELLUNIFORMLOADSET \"SET1\" LOADPAT \"Dead\" VALUE 1.5"] });
+            target.DefinitionTables = new(StringComparer.OrdinalIgnoreCase)
+            {
+                ["Shell Uniform Load Sets"] = [new() { ["Name"] = "SET1", ["LoadPattern"] = "Dead", ["LoadValue"] = "1.50" }],
+            };
+            Check(EdbSave.TableRowRefusals(before, target).Count == 0, "a load set row the text says: " + string.Join("; ", EdbSave.TableRowRefusals(before, target)));
+            target.DefinitionTables["Shell Uniform Load Sets"][0]["LoadValue"] = "2";
+            target.DefinitionTables["Engine - Detailing Drawing Sheet Setup"] = [new() { ["Name"] = "Drawing Sheet Setup", ["SheetNoPrefix"] = "CPM-" }];
+            var said = EdbSave.TableRowRefusals(before, target);
+            Check(said.Count == 2 && said[0].Contains("Detailing Drawing Sheet Setup rows (Drawing Sheet Setup)") && said[0].Contains("no place for")
+                && said[1].Contains("the Shell Uniform Load Sets rows (SET1)"), "named: " + string.Join("; ", said));
+        });
+
         yield return ("EDB edits (series 3): program options, one by one, as ETABS 23.2 kept them", () =>
         {
             var m = Open(Model());

@@ -67,8 +67,8 @@ public static class EdbSave
         var edits = new List<string>();
         // What the text file has no place for (rows of ETABS's own definition tables, SAP2000/SAFE extras) is not in the
         // read-back comparison, so a change to it is refused here rather than left out unsaid.
-        foreach (var (what, a, b) in new (string, object?, object?)[] { ("definition table rows", before.DefinitionTables, target.DefinitionTables), ("program extras", before.Extras, target.Extras) })
-            if (System.Text.Json.JsonSerializer.Serialize(a) != System.Text.Json.JsonSerializer.Serialize(b)) refused.Add($"a change to {what} is not written into the .EDB by the Engine yet");
+        refused.AddRange(TableRowRefusals(before, target));
+        if (System.Text.Json.JsonSerializer.Serialize(before.Extras) != System.Text.Json.JsonSerializer.Serialize(target.Extras)) refused.Add("a change to program extras is not written into the .EDB by the Engine yet");
         foreach (var (what, a, b) in new (string, string, string)[] { ("definition", TablesOf(before), TablesOf(target)) })
             if (a != b) refused.Add($"a change to {what} rows the text file has no place for (forms' table rows) is not written into the .EDB by the Engine yet");
         foreach (var c in target.Combos.Where(c => c.Notes is not null || c.Auto)) if (before.Combos.FirstOrDefault(b => b.Name == c.Name) is not { } was || was.Notes != c.Notes || was.Auto != c.Auto) refused.Add($"combination {c.Name}: notes or auto design combination are not written into the .EDB by the Engine yet");
@@ -681,8 +681,25 @@ public static class EdbSave
         }
         foreach (var line in wasBars.Where(l => !Lines(now).ContainsKey(l))) No($"deleting or changing rebar size ({line})");
 
+        // New tendon sections (Define > Section Properties > Tendon Sections): a copy of a tendon section the file has, with
+        // the Engine's material and strand area (156 of series 3: TEN1).
+        var (wasText, nowText) = (Lines(was), Lines(now));
+        var wasTendons = wasText.Keys.Where(l => l.StartsWith("TENDONSECTION ", StringComparison.Ordinal)).ToHashSet();
+        var tendonLike = wasTendons.Select(l => E2kText.Tokenize(l)).Where(t => t.Count > 1).Select(t => t[1].Trim('"')).FirstOrDefault();
+        foreach (var line in nowText.Keys.Where(l => l.StartsWith("TENDONSECTION ", StringComparison.Ordinal) && !wasTendons.Contains(l)))
+        {
+            var t = E2kText.Tokenize(line);
+            var tendon = t.Count > 1 ? t[1].Trim('"') : "";
+            if (wasTendons.Any(w => E2kText.Tokenize(w) is { Count: > 1 } wt && wt[1] == t[1]) || tendonLike is null || Number(t, "STRANDAREA") is not { } strand
+                || E2kText.Value(t, "MATERIAL") is not { } material || t.Count != 6)
+            { No($"tendon section {tendon}"); continue; }
+            var mat = material.Trim('"');
+            Do($"add tendon section {tendon}", e => e.AddTendonProperty(tendon, tendonLike, strand, mat));
+        }
+        foreach (var line in wasTendons.Where(l => !nowText.ContainsKey(l))) No($"deleting or changing tendon section ({line})");
+
         // Everything else the two models hold, compared as text: any other difference is named.
-        var covered = new HashSet<string>(StringComparer.Ordinal) { "REBARDEFINITION", "LOADPATTERN", "COMBO", "LINEASSIGN", "AREAASSIGN", "POINTASSIGN", "LINELOAD", "SHELLUNIFORMLOAD", "AREALOAD", "POINTLOAD",
+        var covered = new HashSet<string>(StringComparer.Ordinal) { "REBARDEFINITION", "TENDONSECTION", "LOADPATTERN", "COMBO", "LINEASSIGN", "AREAASSIGN", "POINTASSIGN", "LINELOAD", "SHELLUNIFORMLOAD", "AREALOAD", "POINTLOAD",
             "MATERIAL", "FRAMESECTION", "CONCRETESECTION", "SHELLPROP", "STORY", "LOADCASE", "LINE", "AREA", "POINT", "GRID" };
         foreach (var d in Differences(was, now))
         {
@@ -774,6 +791,57 @@ public static class EdbSave
         }));
         var want = Words(wanted);
         return candidates.LastOrDefault(c => Words(c) == want);
+    }
+
+    /// <summary>
+    /// The changes to the program's own table rows the Engine keeps beside its text model (StructuralModel.DefinitionTables)
+    /// that the .EDB would lose, each by its table and names. A row the text model says in full is no loss: the same
+    /// table row comes out of the Engine's text model (EtabsTableRows, ETABS 23.2's own table forms), so the text lines
+    /// are what is written and read back (a user-defined function's points, a shell load set, a tendon section). Every
+    /// other changed row is named, table by table, in place of one refusal for all (every-button test, 2026-12-05).
+    /// </summary>
+    public static List<string> TableRowRefusals(StructuralModel before, StructuralModel target)
+    {
+        var said = new List<string>();
+        var (a, b) = (before.DefinitionTables ?? [], target.DefinitionTables ?? []);
+        Dictionary<string, List<Dictionary<string, string>>>? fromText = null;
+        foreach (var table in a.Keys.Union(b.Keys, StringComparer.OrdinalIgnoreCase).OrderBy(t => t, StringComparer.Ordinal))
+        {
+            var (was, now) = (a.GetValueOrDefault(table) ?? [], b.GetValueOrDefault(table) ?? []);
+            var gone = Unmatched(was, now);
+            var added = Unmatched(now, was);
+            if (gone.Count == 0 && added.Count == 0) continue;
+            fromText ??= CsiProMax.CsiTables.EtabsTableRows.Of(target);
+            var said1 = fromText.FirstOrDefault(kv => kv.Key.Equals(table, StringComparison.OrdinalIgnoreCase)).Value ?? [];
+            var shown = added.Where(r => !said1.Any(t => Holds(t, r)))
+                // A row taken away is no loss when the text model no longer says it either (the definition went with it).
+                .Concat(gone.Where(r => said1.Any(t => Holds(t, r)))).ToList();
+            if (shown.Count == 0) continue;
+            var names = shown.Select(r => r.GetValueOrDefault("Name") ?? r.Values.FirstOrDefault() ?? "").Where(n => n.Length > 0).Distinct().Take(4).ToList();
+            var whose = names.Count > 0 ? " (" + string.Join(", ", names) + ")" : "";
+            said.Add(table.StartsWith("Engine - ", StringComparison.Ordinal)
+                ? $"a change to the Engine's own {table[9..]} rows{whose}, which the program's file has no place for, is not written into the .EDB by the Engine yet"
+                : $"a change to the {table} rows{whose} is not written into the .EDB by the Engine yet");
+        }
+        return said;
+
+        static List<Dictionary<string, string>> Unmatched(List<Dictionary<string, string>> from, List<Dictionary<string, string>> other)
+        {
+            var left = other.Select(Row).GroupBy(x => x).ToDictionary(g => g.Key, g => g.Count());
+            var list = new List<Dictionary<string, string>>();
+            foreach (var r in from)
+            {
+                var key = Row(r);
+                if (left.GetValueOrDefault(key) > 0) left[key]--;
+                else list.Add(r);
+            }
+            return list;
+        }
+        static string Row(Dictionary<string, string> r) => string.Join("\u0001", r.Where(kv => kv.Value.Length > 0).OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key + "=" + kv.Value));
+        // The text model's row says every value the Engine's row gives (numbers by value).
+        static bool Holds(Dictionary<string, string> text, Dictionary<string, string> row) =>
+            row.All(kv => kv.Value.Length == 0 || kv.Key.Equals("GUID", StringComparison.OrdinalIgnoreCase)
+                || text.TryGetValue(kv.Key, out var v) && (v == kv.Value || E2kText.TryNumber(v, out var x) && E2kText.TryNumber(kv.Value, out var y) && Math.Abs(x - y) <= 1e-9 * Math.Max(1, Math.Abs(y))));
     }
 
     /// <summary>The forms' table rows of every definition and assignment, by name, as one text to compare.</summary>

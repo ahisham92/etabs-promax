@@ -1530,12 +1530,19 @@ public sealed partial class EdbEdits
 
     /// <summary>Adds a tendon section as a copy of another with its own area (156 of series 3: TEN1, 100 mm2). The program
     /// gives it a colour of its own; the writer gives grey.</summary>
-    public void AddTendonProperty(string name, string like, double area)
+    public void AddTendonProperty(string name, string like, double area, string? material = null)
     {
         if (area <= 0) throw Refused($"a tendon area of {N(area)}");
         var list = PropertyList("Tendons", "the tendon section list");
         var copy = CopyNamed(list, name, like, "tendon section", "TendonProp", 1);
         SetDouble(copy.Field("Area")!, area);
+        // Another tendon material: the section's material is the material's place in the list (156: 4 = A416Gr270).
+        if (material is not null)
+        {
+            var (number, type) = MaterialOf(material);
+            if (type != TendonType) throw Refused($"tendon section {name} in {material}, which is not a tendon material");
+            copy.Field("Material")!.Number = number;
+        }
         copy.Field("Color")!.Number = NewColour;
         list.Add(copy);
         Changed();
