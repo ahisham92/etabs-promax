@@ -103,7 +103,7 @@ static class EdbSaveTests
                     if (name == "new_model" && !started) { started = true; Reload(); Row(name, "run copy", "the run copy read in place of a new model"); return; }
                     if (!started || tool.Ask == CsiProMax.Assistant.Tools.Ask.Never) return;
                     if (++counter % shard[1] != shard[0]) return;
-                    if (engine.Model.OpenedFrom is null) { Row(name, "NOT ON THE EDB", "the model is no longer the one read from the .EDB"); return; }
+                    if (engine.Model.OpenedFrom is null) { Row(name, "NOT ON THE EDB", "the model is no longer the one read from the .EDB (the tool put another model in its place)"); Reload(); return; }
                     var watch = System.Diagnostics.Stopwatch.StartNew();
                     try
                     {
