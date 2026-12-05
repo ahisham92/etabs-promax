@@ -54,6 +54,7 @@ public static class SdbSave
     {
         var refused = new List<string>();
         var edits = new List<string>();
+        now = AsExported(was, now);
         var plan = Plan(was, now, refused, edits, out var addedPatterns);
         if (refused.Count > 0) return new Result(false, edits, refused);
         if (plan.Count == 0) return new Result(false, edits, []);
@@ -81,7 +82,7 @@ public static class SdbSave
 
         // The proof: the written file, read back, holds the Engine's tables.
         var back = Open(ProgramFile.Read(bytes), title);
-        var differ = Differences(Tables(back), now, addedPatterns);
+        var differ = Differences(Tables(back), AsExported(Tables(back), now), addedPatterns);
         // From SAP2000's own tables (no Engine model), the read-back is checked on SAP2000's tables too.
         if (differ.Count > 0) { var text = Differences(CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(bytes)).Text), now, addedPatterns); if (text.Count < differ.Count) differ = text; }
         if (differ.Count > 0) return new Result(false, edits, differ.Select(d => "read back: " + d).Take(12).ToList());
@@ -94,9 +95,38 @@ public static class SdbSave
         return new Result(true, edits, [], back);
     }
 
-    /// <summary>Rows whose only difference is the GUID SAP2000 gives a new row are the same row.</summary>
+    /// <summary>Rows whose only difference is the GUID SAP2000 gives a new row are the same row. Notes is free text with
+    /// no effect on the model: a new pattern or section copied from a like one carries that one's note (button test,
+    /// Ahmed 2026-12-05: no refusals), so it is not compared.</summary>
+    /// Numbers are compared to 10 significant digits: the Engine's text writes 12, SAP2000's export 17 (0.478157894737 is
+    /// 0.47815789473684234), and the file keeps SAP2000's own double either way.
     static string Row(Dictionary<string, string> row) =>
-        string.Join("   ", row.Where(kv => !kv.Key.Equals("GUID", StringComparison.OrdinalIgnoreCase)).OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase).Select(kv => kv.Key + "=" + kv.Value));
+        string.Join("   ", row.Where(kv => !kv.Key.Equals("GUID", StringComparison.OrdinalIgnoreCase) && !kv.Key.Equals("Notes", StringComparison.OrdinalIgnoreCase)).OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase).Select(kv => kv.Key + "=" + Value(kv.Value)));
+
+    static string Value(string v) =>
+        v.Length > 0 && (char.IsDigit(v[0]) || v[0] is '-' or '.') && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) && double.IsFinite(d)
+            ? (d == 0 ? "0" : d.ToString("G10", CultureInfo.InvariantCulture)) : v;
+
+    /// <summary>The Engine's tables as SAP2000 would export them, beside the file's: a field SAP2000's export of a table
+    /// never has (CaseType in a combination, SectionType in a section assignment) is the Engine's own, and the rows of an
+    /// object the Engine deleted (its design procedure, its overwrites) go with it.</summary>
+    static Dictionary<string, List<Dictionary<string, string>>> AsExported(Dictionary<string, List<Dictionary<string, string>>> file, Dictionary<string, List<Dictionary<string, string>>> engine)
+    {
+        var gone = new HashSet<(string, string)>();
+        foreach (var (table, key) in new[] { ("CONNECTIVITY - FRAME", "Frame"), ("CONNECTIVITY - AREA", "Area"), ("JOINT COORDINATES", "Joint") })
+        {
+            var kept = (engine.GetValueOrDefault(table) ?? []).Select(r => S(r, key)).ToHashSet(StringComparer.Ordinal);
+            foreach (var r in file.GetValueOrDefault(table) ?? []) if (!kept.Contains(S(r, key))) gone.Add((key, S(r, key)));
+        }
+        var o = new Dictionary<string, List<Dictionary<string, string>>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (table, rows) in engine)
+        {
+            var fields = file.TryGetValue(table, out var f) && f.Count > 0 ? f.SelectMany(r => r.Keys).ToHashSet(StringComparer.OrdinalIgnoreCase) : null;
+            o[table] = rows.Where(r => !r.Any(kv => gone.Contains((kv.Key, kv.Value))))
+                .Select(r => fields is null ? r : r.Where(kv => fields.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase)).ToList();
+        }
+        return o;
+    }
 
     /// <summary>The rows only in one of two sets of tables, as "only in the file" / "only in the Engine". Rows of the load
     /// case tables that name a pattern added by the Engine are SAP2000's own (a new pattern brings its linear static case).</summary>
