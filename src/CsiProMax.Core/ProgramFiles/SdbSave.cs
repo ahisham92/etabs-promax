@@ -130,6 +130,17 @@ public static class SdbSave
         foreach (var table in new[] { "FRAME INSERTION POINT ASSIGNMENTS", "FRAME OFFSET ALONG LENGTH ASSIGNMENTS" })
             if (engine.TryGetValue(table, out var per))
                 engine[table] = per.GroupBy(r => S(r, "Frame")).Select(g => g.LastOrDefault(r => !Plain(table, r)) ?? g.Last()).ToList();
+        // The rows of a frame or area the Engine deleted that the Engine never writes itself (its design procedure, its
+        // design overwrites) stay on the Engine's side from the file it was opened from; they go with the object
+        // (button test, delete_objects, 2026-12-05).
+        foreach (var (connectivity, key) in new[] { ("CONNECTIVITY - FRAME", "Frame"), ("CONNECTIVITY - AREA", "Area") })
+        {
+            if (!engine.TryGetValue(connectivity, out var objects)) continue;
+            var alive = objects.Select(r => S(r, key)).ToHashSet(StringComparer.Ordinal);
+            foreach (var table in engine.Keys.Where(t => !t.Equals(connectivity, StringComparison.OrdinalIgnoreCase)).ToList())
+                if (engine[table].Any(r => r.Keys.FirstOrDefault() is { } first && first.Equals(key, StringComparison.OrdinalIgnoreCase) && !alive.Contains(r[first])))
+                    engine[table] = engine[table].Where(r => !(r.Keys.FirstOrDefault() is { } first && first.Equals(key, StringComparison.OrdinalIgnoreCase) && !alive.Contains(r[first]))).ToList();
+        }
         var gone = new HashSet<(string, string)>();
         foreach (var (table, key) in new[] { ("CONNECTIVITY - FRAME", "Frame"), ("CONNECTIVITY - AREA", "Area"), ("JOINT COORDINATES", "Joint") })
         {
@@ -178,7 +189,9 @@ public static class SdbSave
     /// file, so nothing of the Engine's is lost (button test, Ahmed 2026-12-05).</summary>
     static Dictionary<string, List<Dictionary<string, string>>> NewAsSaved(Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> back, Dictionary<string, List<Dictionary<string, string>>> engine)
     {
-        string[] keys = ["SectionName", "Section", "Case", "Name", "Material", "MassSource", "Link"];
+        // A new frame or area gets SAP2000's own default rows too (design procedure, auto mesh, load transfer: button test
+        // add_beams, add_walls on the pile model): keyed by the object where no definition key comes first.
+        string[] keys = ["SectionName", "Section", "Case", "Name", "Material", "MassSource", "Link", "Frame", "Area"];
         string? KeyOf(Dictionary<string, string> r) => keys.FirstOrDefault(r.ContainsKey);
         var known = was.Values.SelectMany(rows => rows).SelectMany(r => keys.Where(r.ContainsKey).Select(k => k + "=" + r[k])).ToHashSet(StringComparer.Ordinal);
         var o = engine.ToDictionary(kv => kv.Key, kv => kv.Value.ToList(), StringComparer.OrdinalIgnoreCase);
@@ -215,6 +228,11 @@ public static class SdbSave
         if (table.Equals("FRAME INSERTION POINT ASSIGNMENTS", StringComparison.OrdinalIgnoreCase))
             return (S(r, "CardinalPt") is var c && (c.Length == 0 || c.StartsWith("10", StringComparison.Ordinal)))
                 && new[] { "JtOffsetXI", "JtOffsetYI", "JtOffsetZI", "JtOffsetXJ", "JtOffsetYJ", "JtOffsetZJ" }.All(Zero) && !Yes(r, "Mirror2") && !Yes(r, "Mirror3");
+        // A frame's design overwrites all left to the program (zeros, "Program Determined") say what no row says: a frame
+        // the Engine divides or replicates carries its source's such row, a frame SAP2000 adds has none (button test).
+        if (table.StartsWith("OVERWRITES - ", StringComparison.OrdinalIgnoreCase))
+            return r.Where(kv => !kv.Key.Equals("Frame", StringComparison.OrdinalIgnoreCase) && !kv.Key.Equals("Area", StringComparison.OrdinalIgnoreCase))
+                .All(kv => Value(kv.Value) == "0" || kv.Value is "Program Determined" or "Prog Det" or "No");
         return false;
     }
 

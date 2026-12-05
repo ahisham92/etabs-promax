@@ -69,6 +69,9 @@ static class SdbButtonTests
         var m = e.Model;
         var frame = m.LineAssigns.First(a => a.Section is not null);
         var f = $"\"{frame.Label}@{frame.Story}\"";
+        // A frame that is not a column (the Modeler keeps a column running upward; D19011's first frame is one).
+        var beamAssign = m.LineAssigns.FirstOrDefault(x => x.Section is not null && m.Lines.FirstOrDefault(l => l.Label == x.Label) is { } ln && ln.Kind != CsiProMax.Model.LineKind.Column) ?? frame;
+        var beam = $"\"{beamAssign.Label}@{beamAssign.Story}\"";
         var otherSection = m.LineAssigns.Select(a => a.Section).First(s => s is not null && s != frame.Section);
         var area = m.AreaAssigns.FirstOrDefault(a => a.Section is not null);
         var a = area is null ? null : $"\"{area.Label}@{area.Story}\"";
@@ -146,7 +149,7 @@ static class SdbButtonTests
             ("move_objects", $$$"""{"objects":[{{{f}}}],"dx":0.1}"""),
             ("replicate_objects", $$$"""{"objects":[{{{f}}}],"mode":"linear","dx":0.5,"number":1}"""),
             ("divide_frames", $$$"""{"objects":[{{{f}}}],"parts":2}"""),
-            ("reverse_frames", $$$"""{"objects":[{{{f}}}]}"""),
+            ("reverse_frames", $$$"""{"objects":[{{{beam}}}]}"""),
             ("delete_objects", $$$"""{"frames":[{{{f}}}]}"""),
             ("delete_definition", """{"kind":"combination","name":"__FIRST_COMBO__"}"""),
         };
