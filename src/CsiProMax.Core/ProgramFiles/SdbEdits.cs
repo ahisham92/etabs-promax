@@ -698,7 +698,9 @@ public sealed class SdbEdits
         // big-test pile P09 (Tonf, m: units 12): a new steel has the kN values divided by the gravity SAP2000 uses
         // (9.80665019960652, the gravity SetWeightAndMass uses), with G worked out again as E / (2 (1 + U)) and the
         // expected strengths as 1.1 times the converted Fy and Fu.
-        var f = units switch { 6 => 1.0, 12 when type == 1 => MaterialGravity, _ => throw Refused($"a new material of type {type} in a model whose units are {units}; kN, m (6) and a steel in Tonf, m (12) were in the saves") };
+        // Concrete, rebar and tendon in Tonf, m take the same division as steel (D19011 and the pile model's own Tonf
+        // concretes are kept that way; Ahmed 2026-12-05: no refusals); only steel has the 1.1 expected strengths below.
+        var f = units switch { 6 => 1.0, 12 => MaterialGravity, _ => throw Refused($"a new material of type {type} in a model whose units are {units}; kN, m (6) and Tonf, m (12) were in the saves") };
         var materials = List("Materials");
         if (materials.Any(m => m.Field("Name")?.Text.Equals(name, StringComparison.OrdinalIgnoreCase) == true)) throw new InvalidDataException($"The model already has a material {name}.");
         var template = materials.LastOrDefault(m => Is(m, "S_Material", 2) && m.Field("Type")?.Number == type)
@@ -726,7 +728,7 @@ public sealed class SdbEdits
             if (own.Kind == Kind.Double) SetDouble(own, stress ? value / f : value); else own.Number = (long)value;
         }
         SetDouble(mat.Field("YieldStress")!, d.Yield / f);
-        if (f != 1)
+        if (f != 1 && type == 1)
         {
             var st = mat.Field("Steel")!;
             SetDouble(st.Field("EffFy")!, st.Field("Fy")!.Double * 1.1);
@@ -1217,15 +1219,18 @@ public sealed class SdbEdits
         var a = Find(areas, AName, name, "area", "S_AREAOBJECTS", 8);
         var place = areas.IndexOf(a) + 1;
         var joints = (a.Items![AJoints].Items ?? throw NoTemplate("an area's joints")).Select(j => j.Number).Distinct().ToList();
-        foreach (var j in joints)
-            if (Item(points, (int)j, "joint").Items![JTypes].Items?.Count == 1)
-                throw Refused($"deleting area {name}, which would leave a joint with nothing connected");
+        // A corner left with nothing connected goes with the area as a frame's end does (pile P02, D19011 D11): one made
+        // with its objects (field 16 0) is deleted, one added on its own (-1) stays, and so does one with a joint load.
+        var orphans = joints.Where(j => Item(points, (int)j, "joint").Items![JTypes].Items?.Count == 1
+            && Item(points, (int)j, "joint").Items![JFree].Number == 0
+            && !(root.Field("JointForceLoads")?.Items ?? []).Any(r => r.Field("Point")?.Number == j)).ToList();
         foreach (var j in joints) Disconnect(Item(points, (int)j, "joint"), AreaObject, place);
         areas.RemoveAt(place - 1);
         Renumbered(AreaObject, place);
         var list = root.Field("Areas")!;
         if (areas.Count == 0) { list.Items = null; list.Rows = list.Columns = 0; }
         else Recount("Areas");
+        foreach (var j in orphans.OrderDescending()) RemoveJoint((int)j);
     }
 
     /// <summary>After an object of a kind is removed from place <paramref name="place"/>: its own loads go, and every place
@@ -1356,6 +1361,32 @@ public sealed class SdbEdits
     IEnumerable<Value> CaseEntries() =>
         (root.Field("Combinations")?.Items ?? []).SelectMany(c => c.Field("Cases")?.Items ?? []).Where(e => e.Items?[0].Number == 0);
 
+    /// <summary>Adds a linear static case with its own load patterns and factors (the Engine's CASE - STATIC 1 - LOAD
+    /// ASSIGNMENTS for a new case): a copy of the model's last linear static case of one pattern, as AddLoadPattern makes
+    /// one (no run block, its own place, after the last case), then <see cref="SetCaseLoads"/>.</summary>
+    public void AddStaticCase(string name, IReadOnlyList<(string Pattern, double Factor)> loads)
+    {
+        if (loads.Count == 0) throw new ArgumentException("A case needs at least one load.");
+        Unlocked();
+        var cases = List("LoadCases");
+        if (cases.Any(c => c.Field("Name")?.Text == name)) throw new InvalidDataException($"The model already has a load case {name}.");
+        var template = cases.LastOrDefault(c => Is(c, "ANALYSISCASEARRAY", 9) && c.Field("Type")?.Number == 1 && c.Field("NumLoads")?.Number == 1
+                && c.Field("Loads")?.Items is [{ } load] && load.Field("LoadType")?.Number == 1)
+            ?? throw NoTemplate("a linear static case of one load pattern");
+        var loadCase = Fresh(template);
+        SetText(loadCase.Field("Name")!, name);
+        SetText(loadCase.Field("Name2")!, name);
+        var bytes = CaseBytes(loadCase);
+        if (BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(CasePlace)) != cases.IndexOf(template))
+            throw NoTemplate($"load case {template.Field("Name")?.Text}'s own place in its record");
+        Array.Clear(bytes, CaseHasResults, CaseRunEnd - CaseHasResults);
+        Array.Clear(bytes, CaseRunId, 4);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CasePlace), cases.Count);
+        cases.Add(loadCase);
+        Recount("LoadCases");
+        SetCaseLoads(name, loads);
+    }
+
     /// <summary>Gives a linear static case its list of load patterns and scale factors, as StaticLinear.SetLoads does
     /// (sap-writer x025, sap-writer-2 y001 to y004, SAP2000 26.3, 2026-12-04). Each entry is a copy of the case's first
     /// one with the pattern and factor set and its last 49 bytes empty (SAP2000 empties them on every entry it keeps).
@@ -1381,7 +1412,9 @@ public sealed class SdbEdits
             var p = patterns.FindIndex(x => x.Field("Name")?.Text == pattern);
             if (p < 0) throw new InvalidDataException($"The model has no load pattern {pattern}.");
             var type = patterns[p].Field("DesignType")!.Number;
-            if (type is not (1 or 3)) throw Refused($"a case load of pattern {pattern}, of design type {type}; only Dead (1) and Live (3) were in the saves");
+            // Dead (1) and Live (3) were in the saves; any other type with known case codes is taken the same way (Ahmed
+            // 2026-12-05: no refusals).
+            if (!CaseCodes.ContainsKey(type)) throw NoTemplate($"the case codes of design type {type}");
             types.Add(type);
             var e = Clone(old[0]);
             e.Field("LoadPattern")!.Number = p + 1;

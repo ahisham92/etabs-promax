@@ -964,6 +964,21 @@ static class SdbEditsTests
                     D("D04", e => e.SetAreaLocalAngle("10", 30));                              // a sloped area turned, one fused rounding
                     D("D12", e => e.SetAreaLocalAngle("10", 45));
                     D("D06", e => e.SetCaseLoads("OW", [("OW", 1), ("LL", 0.5)]));           // its type unchanged: combinations untouched
+                    // Every-button gaps (2026-12-05, no refusals): a new static case with its loads, a concrete in a Tonf model,
+                    // an area whose corners go with it.
+                    {
+                        var m = ProgramModel.Open(Path.Combine(d19011, "S00-26.sdb"));
+                        var n = m.Section(1).Field("LoadCases")!.Items!.Count;
+                        new SdbEdits(m).AddStaticCase("BT-CASE", [("OW", 1), ("LL", 0.5)]);
+                        var back = ProgramModel.Open(ProgramFile.Read(m.Write())).Section(1).Field("LoadCases")!.Items!;
+                        Check(back.Count == n + 1 && back[^1].Field("Name")!.Text == "BT-CASE" && back[^1].Field("Loads")!.Items!.Count == 2, "a new static case with two loads");
+                        if (!string.IsNullOrEmpty(big) && File.Exists(Path.Combine(big, "P01.sdb")))
+                        {
+                        var pile = ProgramModel.Open(Path.Combine(big, "P01.sdb"));
+                        new SdbEdits(pile).AddUserMaterial("BT-C", 2, 255);
+                        Check(ProgramModel.Open(ProgramFile.Read(pile.Write())).Section(1).Field("Materials")!.Items!.Any(x => x.Field("Name")?.Text == "BT-C"), "a concrete in Tonf, m");
+                        }
+                    }
                     // E01: a pattern added in a model with generated wind steps goes second, and every load keeps its pattern's name.
                     {
                         var m = ProgramModel.Open(Path.Combine(d19011, "S00-26.sdb"));
