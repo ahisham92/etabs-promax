@@ -18,6 +18,10 @@ Standing rules: never change or remove anything another user added unless Ahmed 
 
 ## Releases
 
+### 0.4.109 (2026-12-05, SAP2000 moving a joint on a warped area, and load patterns; closes the gap left in 0.4.108): PR 522, 523
+- SAP2000 writer: warped areas and load patterns with generated wind steps (no refusals) (PR 522).
+- SAP2000 .SDB: button-by-button save test on real models, fewer false refusals (PR 523).
+
 ### 0.4.108 (2026-12-05, one complete release for Ahmed (asked for by 13:55 Cairo): every Engine change into the .EDB, the Engine on SAP2000 .SDB and SAFE .FDB directly, writer edits on his real models): PR 510, 515, 516, 517, 518, 519, 520
 - SAP2000 writer: edits proven on the real pile model (big test) (PR 510).
 - Engine opens SAFE's .FDB directly; writer ready to switch on (PR 515).
