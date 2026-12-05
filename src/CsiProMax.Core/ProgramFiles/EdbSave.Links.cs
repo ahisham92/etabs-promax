@@ -16,9 +16,11 @@ public static partial class EdbSave
     /// <summary>The values each type's direction rows carry, in the order AddNonlinearLink takes them.</summary>
     static readonly Dictionary<int, string[]> LinkValueKeys = new()
     {
-        [3] = ["TransOpen"], [4] = ["TransOpen"], [5] = ["TransYield", "TransRatio", "TransExp"], [6] = ["TransYield", "TransRatio"],
+        [2] = ["TransC", "TransCExp"], [3] = ["TransOpen"], [4] = ["TransOpen"], [5] = ["TransYield", "TransRatio", "TransExp"], [6] = ["TransYield", "TransRatio"],
         [7] = ["Slow", "Fast", "Rate", "Radius"], [8] = [],
     };
+
+    static readonly string[] DamperLengthKeys = ["FLDamper", "FLDLength", "FDLModulus", "FDLArea"];
 
     /// <summary>A link the Engine holds as rows of one nonlinear type's table: what AddNonlinearLink takes, or why not.</summary>
     public static (int Type, EdbEdits.LinkCommon Common, List<EdbEdits.LinkDirection> Dirs)? LinkFromRows(StructuralModel m, string name, out string? why)
@@ -30,7 +32,7 @@ public static partial class EdbSave
         var (type, rows) = found[0];
         string[] common = ["Name", "Direction", "Fixed", "TransKE", "TransCE", "TransK", "DJ", "Mass", "Weight", "RotInert1", "RotInert2", "RotInert3", "DefLength", "DefArea",
             "PDM2I", "PDM2J", "PDM3I", "PDM3J", "StiffLOpt", "StiffDOpt", "StiffDFact", "GUID", "Notes", "TransPoint"];
-        var known = common.Concat(LinkValueKeys[type]).Concat(type == 8 ? ["Displ", "Force"] : type == 7 ? ["TransC"] : []).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var known = common.Concat(LinkValueKeys[type]).Concat(type == 8 ? ["Displ", "Force"] : type == 7 ? ["TransC"] : type == 2 ? DamperLengthKeys : []).ToHashSet(StringComparer.OrdinalIgnoreCase);
         static bool Blank(Dictionary<string, string> r, string k) => (r.GetValueOrDefault(k) ?? "").Length == 0;
         static double? Num(Dictionary<string, string> r, string k) => E2kText.TryNumber(r.GetValueOrDefault(k) ?? "", out var x) ? x : null;
         bool ZeroOrBlank(Dictionary<string, string> r, string k) => Blank(r, k) || Num(r, k) == 0;
@@ -58,7 +60,17 @@ public static partial class EdbSave
             { why = $"{g.Key}: a nonlinear stiffness without the type's values"; return null; }
             var points = type == 8 ? g.Select(p => (Num(p, "Displ"), Num(p, "Force"))).ToList() : [];
             if (points.Any(p => p.Item1 is null || p.Item2 is null)) { why = $"{g.Key}: a point without its deformation and force"; return null; }
-            dirs.Add(new(dof, Num(r, "TransKE") ?? 0, Num(r, "TransCE") ?? 0, k, k is null ? [] : values.Where(v => v is not null).Select(v => v!.Value).ToList(),
+            var given = k is null ? [] : values.Where(v => v is not null).Select(v => v!.Value).ToList();
+            // A damper's fixed length damper (FLDamper, its length, extender modulus and area) is the link's own: ETABS's
+            // defaults when it is off (I11: 2000 mm, 200000 MPa, 650 mm²), so it goes with each nonlinear direction.
+            if (type == 2 && k is not null)
+            {
+                var on = (r.GetValueOrDefault("FLDamper") ?? first.GetValueOrDefault("FLDamper") ?? "No").Equals("Yes", StringComparison.OrdinalIgnoreCase);
+                double Fl(string key, double off) => Num(r, key) ?? Num(first, key) ?? (on ? double.NaN : off);
+                given.AddRange([on ? 2 : 1, Fl("FLDLength", 2000), Fl("FDLModulus", 200000), Fl("FDLArea", 650)]);
+                if (given.Any(double.IsNaN)) { why = $"{g.Key}: a fixed length damper without its length, modulus and area"; return null; }
+            }
+            dirs.Add(new(dof, Num(r, "TransKE") ?? 0, Num(r, "TransCE") ?? 0, k, given,
                 points.Select(p => (p.Item1!.Value, p.Item2!.Value)).ToList()));
         }
         return (type, c, dirs);
@@ -87,12 +99,18 @@ public static partial class EdbSave
             // Fixed, shear distance and friction damping are the linear link's own (0, AddNonlinearLink takes no other).
             var r = new Dictionary<string, string> { ["Name"] = name, ["Direction"] = LinkDirections[d], ["Fixed"] = "No", ["DJ"] = "0", ["TransKE"] = N(f[9].Items![d].Double), ["TransCE"] = N(f[10].Items![d].Double) };
             if (type == 7 && d == 0 && f[18].Items![d].Number != 0) r["TransC"] = "0";
+            if (f[18].Items![d].Number != 0 && type == 2)
+            {
+                var on = p[12].Double == 2;
+                r["FLDamper"] = on ? "Yes" : "No";
+                if (on) (r["FLDLength"], r["FDLModulus"], r["FDLArea"]) = (N(p[13].Double), N(p[14].Double), N(p[15].Double));
+            }
             if (f[18].Items![d].Number != 0 && type != 8)
             {
                 r["TransK"] = N(f[11].Items![d].Double);
                 var keys = LinkValueKeys[type];
                 for (var v = 0; v < keys.Length; v++)
-                    if (type is 3 or 4 or 5) r[keys[v]] = N(p[v * 6 + d].Double);
+                    if (type is 2 or 3 or 4 or 5) r[keys[v]] = N(p[v * 6 + d].Double);
                     else if (d == 1) r[keys[v]] = N(p[v * 2].Double);
             }
             if (rows.Count == 0)
