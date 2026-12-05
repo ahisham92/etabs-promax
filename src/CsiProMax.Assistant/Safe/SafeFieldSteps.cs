@@ -16,8 +16,9 @@ public static class SafeFieldSteps
     /// <summary>In the Modeler's part: one floor saved as a SAFE text file, for the scratch window to open.</summary>
     public static void Modeler(FieldContext ctx)
     {
-        // The SAFE forms' values (SafeFormRoundTrip), so SAFE reads them back from the .f2k in Scratch.
-        SafeFormRoundTrip.Define(ctx);
+        // The SAFE forms' values (SafeFormRoundTrip), so SAFE reads them back from the .f2k in Scratch. SAFE's own tables go
+        // only into a model made for SAFE (an ETABS model takes ETABS's input only, Ahmed 2026-12-05).
+        ModelerFieldSteps.ForProgram(ctx, "safe", () => SafeFormRoundTrip.Define(ctx));
         var answer = ctx.Tool("save_safe_file", $$"""{"story":"Story1","name":"{{ModelerFieldSteps.ModelName}}","folder":{{Q(ctx.Folder)}},"strips":true}""", a =>
         {
             var file = a["file"]!.GetValue<string>();

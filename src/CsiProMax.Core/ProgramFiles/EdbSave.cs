@@ -1695,6 +1695,9 @@ public static partial class EdbSave
         HashSet<string>? rowLinks = null, rowHinges = null;
         foreach (var table in a.Keys.Union(b.Keys, StringComparer.OrdinalIgnoreCase).OrderBy(t => t, StringComparer.Ordinal))
         {
+            // Another program's own table (SAP2000's or SAFE's, kept while the model was made for it, set_model_program) is
+            // not ETABS input: an ETABS model takes none (Ahmed 2026-12-05), so it is no change to the .EDB.
+            if (!ProgramOptions.HasDefinitionTable(ProgramOptions.Etabs, table)) continue;
             var (was, now) = (a.GetValueOrDefault(table) ?? [], b.GetValueOrDefault(table) ?? []);
             var gone = Unmatched(was, now);
             var added = Unmatched(now, was);
