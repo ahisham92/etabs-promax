@@ -1419,6 +1419,26 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    /// <summary>Any P-Delta option the Engine sets (every-button test on Ahmed's run copy, 2026-12-05): 0 none, 1 non-iterative
+    /// based on mass, 2 iterative based on loads. The method is RunArray's PDeltaMethod (ao-0 "NONE" 0, ao-2 "NONITERATIVE" 1,
+    /// ao-1 and 109 "ITERATIVE" 2); iterative also sets the tolerance and each pattern's PDeltaFactor, the patterns not named
+    /// going to 0, as the program's own P-Delta table leaves them. Other methods keep the factors as they are.</summary>
+    public void SetPDelta(int method, IReadOnlyList<(string Pattern, double Scale)> loads, double tolerance)
+    {
+        if (method == 2) { ZeroPDeltaFactorsExcept(loads.Select(l => l.Pattern)); SetPDeltaIterative(loads, tolerance); return; }
+        if (method is not (0 or 1)) throw Refused($"P-Delta method {method}");
+        var run = Model.Section(1).All("RunArray").SingleOrDefault(r => r.Format == 11) ?? throw NoTemplate("one run options record of format 11");
+        run.Field("PDeltaMethod")!.Number = method;
+        Changed();
+    }
+
+    void ZeroPDeltaFactorsExcept(IEnumerable<string> keep)
+    {
+        var names = keep.ToHashSet(StringComparer.Ordinal);
+        foreach (var p in List(LoadsSection, LoadPatternList, "load patterns"))
+            if (Is(p, "LoadPattern", 4) && !names.Contains(p.Field("Name")?.Text ?? "") && p.Field("PDeltaFactor") is { } f && f.Double != 0) SetDouble(f, 0);
+    }
+
     /// <summary>Adds a non-uniform gravity load on an area, value = A x + B y + C z + D in the file's units, negative
     /// values set to zero (128 of series 3: slab 1 in Live, B 0.5 kN/m2 per m and D 1 kN/m2, kept as 5E-07 and 0.001).
     /// Only one on an area that had none is proven.</summary>
@@ -1651,10 +1671,24 @@ public sealed partial class EdbEdits
         var f = sources[0].Items!;
         if (f[4].Number != 0 || f[6].Items?.Count > 0) throw Refused("a mass source that takes load patterns already; the series added them to one that took none");
         if (loads.Count == 0) throw Refused("a mass source with no load patterns");
-        f[4].Number = 1;
+        SetMassSource(null, null, loads, null, null, null);
+    }
+
+    /// <summary>Sets the one mass source's switches and its load patterns, each switch left as it is when null (every-button
+    /// test on Ahmed's run copy, 2026-12-05: elements and a quarter of Live in place of its own patterns). The fields are the
+    /// reader's (EdbModel.MassSource): 2 elements, 3 added mass, 4 loads, 5 the count, 6 the patterns by their places from 1,
+    /// 7 the factors, 8 lateral, 9 vertical, 10 lumped at stories; series 2's 23 set 4 to 7 the same way.</summary>
+    public void SetMassSource(bool? elements, bool? addedMass, IReadOnlyList<(string Pattern, double Scale)> loads, bool? lateral, bool? vertical, bool? lumped)
+    {
+        var sources = Model.Section(1).All("S_MassSource").ToList();
+        if (sources.Count != 1 || sources[0].Format != 4) throw Refused($"a model with {sources.Count} mass sources; the series had one of format 4");
+        var f = sources[0].Items!;
+        foreach (var (at, on) in new[] { (2, elements), (3, addedMass), (8, lateral), (9, vertical), (10, lumped) })
+            if (on is { } yes) f[at].Number = yes ? 1 : 0;
+        f[4].Number = loads.Count > 0 ? 1 : 0;
         f[5].Number = loads.Count;
-        f[6].Items = loads.Select(l => new Value { Kind = Kind.Int32, Number = PatternIndex(l.Pattern) }).ToList();
-        f[7].Items = loads.Select(l => DoubleValue(l.Scale)).ToList();
+        f[6].Items = loads.Count == 0 ? null : loads.Select(l => new Value { Kind = Kind.Int32, Number = PatternIndex(l.Pattern) }).ToList();
+        f[7].Items = loads.Count == 0 ? null : loads.Select(l => DoubleValue(l.Scale)).ToList();
         Changed();
     }
 
@@ -2102,44 +2136,7 @@ public sealed partial class EdbEdits
         if (lists.Count <= listAt || lists[listAt].Kind is not (Kind.List or Kind.ListNoFlag)) throw new InvalidDataException($"Section {LoadsSection} has no list of automatic loads where the program keeps it.");
         var records = lists[listAt].Items ??= [];
         Value record;
-        if (like is "" or "-")
-        {
-            // The first one in a model: the record ETABS 23.2 made for a new pattern with every default (402 of series 4, the
-            // same on 168b, a model of other stories), with the model's own top story and base (A36-Part4, b12: fields 20 and 22).
-            var stories = Stories();
-            var bottom = stories.FindLastIndex(st => st.Field("Name") is { } n && n.Text != "~NothingString~");
-            if (wind)
-            {
-                // The first wind load: ETABS 23.2's record with every default (404 of series 4), from the top story to the base.
-                // The exposure widths come from the diaphragms, so the record keeps one empty exposure set at angle 0 and ETABS
-                // works the widths out when it analyses (Ahmed 2026-12-04: the writer keeps the definition, ETABS generates the
-                // rest; PC 2026-12-05: ETABS 23.2 opened such a file with no message, filled the widths on 404's model and on
-                // A36-Part4 when it analysed, and gave the story forces).
-                if (records.FirstOrDefault(r => !Is(r, "AutoWindLoad", 11)) is { } olderWind)
-                    throw Refused($"a new automatic wind load beside ones of format {olderWind.Format}; the program's own save of this file turns them to format 11 first");
-                record = Seeded("AutoWindLoad", 11);
-                var r = record.Items!;
-                r[WTopStory].Number = 1;
-                r[WBottomStory].Number = bottom + 1;
-                SetDouble(r[WTopElevation], stories[0].Field("Elevation")!.Double);
-                SetDouble(r[WBottomElevation], stories[bottom].Field("Elevation")!.Double);
-                var exposure = Blank("WindExposure", 1);
-                exposure.Field("NSets")!.Number = 1;
-                var set = Blank("WindExposureSet", 1);
-                var list = exposure.Items![1];
-                list.Items = [set]; list.Rows = 1; list.Columns = 1;
-                r[WExposure] = Named(exposure, r[WExposure].Name);
-            }
-            else
-            {
-            if (records.FirstOrDefault(r => !Is(r, "AutoSeismicLoad", 10)) is { } older)
-                throw Refused($"a new automatic seismic load beside ones of format {older.Format}; the program's own save of this file turns them to format 10 first");
-            record = Seeded("AutoSeismicLoad", 10);
-            // The base is the last story with a name: a file first made in ETABS 19.1 keeps an empty one after it (A36-Part4).
-            record.Items![SeismicTopStory].Number = 1;
-            record.Items[SeismicBottomStory].Number = bottom + 1;
-            }
-        }
+        if (like is "" or "-") record = NewAutoRecord(wind, records);
         else
         {
             var source = patterns.FirstOrDefault(p => p.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no load pattern {like}.");
@@ -2152,6 +2149,46 @@ public sealed partial class EdbEdits
         records.Add(record);
         target.Field(field)!.Number = records.Count;
         Changed();
+    }
+
+
+    /// <summary>A new automatic seismic or wind record with ETABS 23.2's defaults, beside the model's own <paramref name="records"/>.</summary>
+    Value NewAutoRecord(bool wind, List<Value> records)
+    {
+        // The first one in a model: the record ETABS 23.2 made for a new pattern with every default (402 of series 4, the
+        // same on 168b, a model of other stories), with the model's own top story and base (A36-Part4, b12: fields 20 and 22).
+        var stories = Stories();
+        var bottom = stories.FindLastIndex(st => st.Field("Name") is { } n && n.Text != "~NothingString~");
+        if (wind)
+        {
+            // The first wind load: ETABS 23.2's record with every default (404 of series 4), from the top story to the base.
+            // The exposure widths come from the diaphragms, so the record keeps one empty exposure set at angle 0 and ETABS
+            // works the widths out when it analyses (Ahmed 2026-12-04: the writer keeps the definition, ETABS generates the
+            // rest; PC 2026-12-05: ETABS 23.2 opened such a file with no message, filled the widths on 404's model and on
+            // A36-Part4 when it analysed, and gave the story forces).
+            if (records.FirstOrDefault(r => !Is(r, "AutoWindLoad", 11)) is { } olderWind)
+                throw Refused($"a new automatic wind load beside ones of format {olderWind.Format}; the program's own save of this file turns them to format 11 first");
+            var record = Seeded("AutoWindLoad", 11);
+            var r = record.Items!;
+            r[WTopStory].Number = 1;
+            r[WBottomStory].Number = bottom + 1;
+            SetDouble(r[WTopElevation], stories[0].Field("Elevation")!.Double);
+            SetDouble(r[WBottomElevation], stories[bottom].Field("Elevation")!.Double);
+            var exposure = Blank("WindExposure", 1);
+            exposure.Field("NSets")!.Number = 1;
+            var set = Blank("WindExposureSet", 1);
+            var list = exposure.Items![1];
+            list.Items = [set]; list.Rows = 1; list.Columns = 1;
+            r[WExposure] = Named(exposure, r[WExposure].Name);
+            return record;
+        }
+        if (records.FirstOrDefault(r => !Is(r, "AutoSeismicLoad", 10)) is { } older)
+            throw Refused($"a new automatic seismic load beside ones of format {older.Format}; the program's own save of this file turns them to format 10 first");
+        var seismic = Seeded("AutoSeismicLoad", 10);
+        // The base is the last story with a name: a file first made in ETABS 19.1 keeps an empty one after it (A36-Part4).
+        seismic.Items![SeismicTopStory].Number = 1;
+        seismic.Items[SeismicBottomStory].Number = bottom + 1;
+        return seismic;
     }
 
     const int FReleaseSlot = 2;
