@@ -21,7 +21,9 @@ public sealed partial class EdbEdits
     /// times its height over its mean width (matches all of K04 to the 15th digit, the definitions thread 2026-12-05).
     /// The torsion constant is NOT ETABS's: its mesh for a trapezoid is not known, so the warping function on a mapped
     /// mesh of about 470 four-node elements is used, within 8e-5 of ETABS on K04 (Ahmed accepted the gap, 2026-12-05).
-    /// A wider bottom is refused: ETABS's As3 for K04's T4 is 1.4e-3 from the strip rule. A section stronger about axis 2
+    /// A wider bottom: everything matches K05 (W1-W6) but J (within 4e-3, W6 narrowest top worst) and As3 when the top is over half the bottom, where ETABS's value is
+    /// up to 0.27% below the strip rule's (W1, W2, W3, W5, K04's T4; its rule is not known; written with the strip rule,
+    /// 2026-12-05). A section stronger about axis 2
     /// is refused too, its principal angle being unseen.
     /// </summary>
     public void AddTrapezoidSection(string name, string like, double depth, double top, double bottom)
@@ -34,7 +36,6 @@ public sealed partial class EdbEdits
             || sibling.Field("Rebars")?.Items is not { Count: > 0 } barTemplates)
             throw Refused($"a trapezoid like {like}, which is not a concrete column rectangle with an outline and bars");
         if (depth <= 0 || top <= 0 || bottom <= 0) throw Refused($"a trapezoid {N(depth)} x {N(top)} x {N(bottom)}");
-        if (bottom > top) throw Refused($"a trapezoid wider at the bottom ({N(bottom)} over {N(top)}): ETABS's As3 for one (K04's T4) is not the strip rule");
 
         double d = depth, b = top, bb = bottom, w = Math.Max(b, bb), slope = (b - bb) / d;
         var area = d * (b + bb) / 2;
