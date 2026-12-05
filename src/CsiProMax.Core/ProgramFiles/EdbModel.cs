@@ -62,7 +62,11 @@ public static partial class EdbModel
     /// <summary>The program's unique name of each joint (by point and story), frame (by label and story) and area (by
     /// label and story), as the .e2k names them: what an edit of the file needs to find the object a text line means.</summary>
     public sealed record ObjectNames(Dictionary<(string Point, string Story), string> Joints,
-        Dictionary<(string Label, string Story), string> Frames, Dictionary<(string Label, string Story), string> Areas);
+        Dictionary<(string Label, string Story), string> Frames, Dictionary<(string Label, string Story), string> Areas)
+    {
+        /// <summary>The file's default design combinations (Is Auto, field 48), which ETABS's .e2k leaves out (K06).</summary>
+        public HashSet<string> AutoCombos { get; init; } = [];
+    }
 
     /// <summary>The text file of the file's model, with the unique names of its objects.</summary>
     public static (string Text, ObjectNames Names) E2kWithNames(ProgramFile file)
@@ -1245,9 +1249,56 @@ public static partial class EdbModel
                         Line("LOADCASE", name, "TYPE", Q("Response Spectrum"), "MODALCASE", Q(Name(cases, I(c, 9))));
                         foreach (var l in loads.Where(l => l.Field("LoadType")!.Number == 2))
                             Line("LOADCASE", name, "ACCEL", Q(Word(["", "U1", "U2", "U3"], l.Field("LoadName")!.Number)), "FUNC", Q(Name(functions, I(l, 5))), "SF", N(D(l, 18)));
-                        if (c.Items!.FirstOrDefault(v => v.Class == "HystereticDamping") is { } damping)
-                            Line("LOADCASE", name, "MODALDAMPTYPE", Q("Constant"), "CONSTDAMP", N(damping.Field("DampingRatio")!.Double));
+                        // The constant modal damping is field 25 (RSX of edits3/179: 0.03 there, the hysteretic record's 0.05 apart).
+                        Line("LOADCASE", name, "MODALDAMPTYPE", Q("Constant"), "CONSTDAMP", N(D(c, 25)));
                         Line("LOADCASE", name, "ECCENRATIOTYPICAL", N(BitConverter.ToDouble(Bytes(c.Items![47], c.Items![48]), 4)));
+                        break;
+                    case 2:
+                        // Nonlinear static, as ETABS 23.2's own .e2k of CPM-NLS and CPM-NLS2 (request 10, C01 and C05).
+                        // A case Convert Combos to Nonlinear Cases made has no modal case (request 12, N01): no MODALCASE.
+                        Line([.. new[] { "LOADCASE", name, "TYPE", Q("Nonlinear Static"), "INITCOND", I(c, 8) > 0 ? init : Q("NONE") },
+                            .. I(c, 9) > 0 ? new[] { "MODALCASE", Q(Name(cases, I(c, 9))) } : [],
+                            "MASSSOURCE", Q(MassSourceName(Text(c.Field("MassSourceGuid"))) ?? "Previous")]);
+                        foreach (var l in loads.Where(l => l.Field("LoadType")!.Number == 1))
+                            Line("LOADCASE", name, "LOADPAT", Q(Name(patterns, l.Field("LoadName")!.Number)), "SF", N(D(l, 18)));
+                        if (c.Items![30] is { Class: "Nonlinearity" } nl && nl.Field("Type")!.Number == 256) Line("LOADCASE", name, "NLGEOMTYPE", Q("PDelta"));
+                        if (Records(c, 20).FirstOrDefault(v => v.Class == "ControlDisplacement") is { } monitor && monitor.Field("Point")!.Number is var at && at > 0 && at <= joints.Count)
+                        {
+                            var (mp, ms) = Where(joints[(int)at - 1]);
+                            Line("LOADCASE", name, "LOADCONTROL", Q("Full"), "DISPLTYPE", Q("Monitored"), "MONITOREDDISPL", Q("Joint"), "DISPLMAG", "0",
+                                "DOF", Q(Word(["", "U1", "U2", "U3", "R1", "R2", "R3"], monitor.Field("DOF")!.Number)), "JOINT", Q(mp), Q(ms));
+                        }
+                        if (c.Items!.FirstOrDefault(v => v.Class == "SolutionControl") is { Items.Count: > 48 } nls)
+                        {
+                            if (nls.Items![44].Bytes is { Length: >= 4 } rb ? BitConverter.ToInt32(rb, 0) == 0 : nls.Items[44].Number == 0) Line("LOADCASE", name, "RESULTSSAVED", Q("Final"));
+                            if (I(nls, 48) == 1) Line("LOADCASE", name, "SOLUTIONSCHEME", Q("Iterative Events"), "MAXTOTALSTEPS", N(I(nls, 13)), "MAXNULLSTEPS", N(I(nls, 12)), "MAXEVENTSPERSTEP", N(I(nls, 47)));
+                        }
+                        break;
+                    case 5:
+                        // Hyperstatic (request 12, H01): the base case's place from 1 in field 10, support 1 "Springs", scale in field 12.
+                        Line("LOADCASE", name, "TYPE", Q("Hyperstatic"), "HYPERSTATICCASE", Q(Name(cases, I(c, 10))), "HYPERSTATICSUPPORT", Q(c.Items![16].Bytes is { Length: >= 4 } sb && BitConverter.ToInt32(sb, 0) == 1 ? "Springs" : "Support" + Convert.ToHexString(c.Items[16].Bytes ?? [])), "HYPERSTATICSF", N(D(c, 12)));
+                        break;
+                    case 13:
+                        // Buckling (request 10, C02).
+                        Line("LOADCASE", name, "TYPE", Q("Buckling"), "INITCOND", init);
+                        foreach (var l in loads.Where(l => l.Field("LoadType")!.Number == 1))
+                            Line("LOADCASE", name, "LOADPAT", Q(Name(patterns, l.Field("LoadName")!.Number)), "SF", N(D(l, 18)));
+                        if (c.Items!.FirstOrDefault(v => v.Class == "SolutionControl") is { } buckling)
+                            Line("LOADCASE", name, "NUMBUCKLINGMODES", N(I(buckling, 7)), "EIGENTOL", N(buckling.Field("EigenTolerance")!.Double));
+                        break;
+                    case 9:
+                        // Linear modal history (request 10, C04): ETABS writes the output steps line twice, around the damping.
+                        Line("LOADCASE", name, "TYPE", Q("Linear Modal History"), "MODALCASE", Q(Name(cases, I(c, 9))));
+                        foreach (var l in loads.Where(l => l.Field("LoadType")!.Number == 2))
+                            Line("LOADCASE", name, "ACCEL", Q(Word(["", "U1", "U2", "U3"], l.Field("LoadName")!.Number)), "FUNC", Q(Name(functions, I(l, 5))), "SF", N(D(l, 18)));
+                        if (c.Items!.FirstOrDefault(v => v.Class == "SolutionControl") is { } history)
+                        {
+                            string[] steps = ["LOADCASE", name, "NUMBEROUTPUTSTEPS", N(I(history, 8)), "OUTPUTSTEPSIZE", N(D(history, 9))];
+                            Line(steps);
+                            if (c.Items!.FirstOrDefault(v => v.Class == "HystereticDamping") is { } hd)
+                                Line("LOADCASE", name, "MODALDAMPTYPE", Q("Constant"), "CONSTDAMP", N(hd.Field("DampingRatio")!.Double));
+                            Line(steps);
+                        }
                         break;
                     case 3:
                         Line("LOADCASE", name, "TYPE", Q("Nonlinear Static Staged Construction"), "INITCOND", I(c, 8) > 0 ? init : Q("NONE"),
@@ -1313,6 +1364,8 @@ public static partial class EdbModel
             string[] combos2 = ["", "Strength", "Deflection"];
             foreach (var c in Records(s6, 5))
             {
+                // A default design combination (Is Auto Yes, field 48 = 1) is not in ETABS 23.2's own .e2k (request 13, K06).
+                if (c.Items is { Count: > 48 } ci && ci[48].Number == 1) continue;
                 var name = Q(c.Field("Name")!.Text);
                 var type = c.Field("Type")!.Number;
                 var notes = Text(c.Field("Notes"));
