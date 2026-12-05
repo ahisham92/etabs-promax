@@ -460,29 +460,17 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
     public string? SaveIntoOpenedFile()
     {
         if (Model.OpenedFrom is not { Path.Length: > 0 } from) return null;
-<<<<<<< HEAD
+        // ETABS's .EDB, SAP2000's .SDB and SAFE's .FDB the same way (Ahmed 2026-12-05), each only for its own program's model.
         var ext = System.IO.Path.GetExtension(from.Path).ToLowerInvariant();
-        var sap = ext == ".sdb" && Model.Target == CsiProgram.Sap2000.Key;
-        if (!sap && (Model.Target is not ("etabs" or "") || ext != ".edb")) return null;
-        var name = System.IO.Path.GetFileName(from.Path);
-        var app = sap ? CsiProgram.Sap2000 : CsiProgram.Etabs;
-        var program = app.Name;
-        if (!File.Exists(from.Path)) throw new EtabsException($"{name} is no longer at {from.Path}.");
-        if (Math.Abs((File.GetLastWriteTimeUtc(from.Path) - from.WrittenUtc.ToUniversalTime()).TotalSeconds) > 2)
-            throw new EtabsException($"{name} was changed by someone else since the Engine read it (saved in {program}?), so it is not written over. Open it again, or Save As.");
-        if (OpenIn(from.Path, app) is { } window)
-=======
-        // ETABS's .EDB, and SAFE's .FDB the same way (Ahmed 2026-12-05), each only for its own program's model.
-        var ext = System.IO.Path.GetExtension(from.Path).ToLowerInvariant();
-        var own = ext switch { ".edb" when Model.Target is "etabs" or "" => CsiProgram.Etabs, ".fdb" when Model.Target is "safe" => CsiProgram.Safe, _ => null };
+        var own = ext switch { ".edb" when Model.Target is "etabs" or "" => CsiProgram.Etabs, ".sdb" when Model.Target is "sap2000" => CsiProgram.Sap2000, ".fdb" when Model.Target is "safe" => CsiProgram.Safe, _ => null };
         if (own is null) return null;
+        var sap = own == CsiProgram.Sap2000;
         var name = System.IO.Path.GetFileName(from.Path);
         var program = own.Name;
         if (!File.Exists(from.Path)) throw new EtabsException($"{name} is no longer at {from.Path}.");
         if (Math.Abs((File.GetLastWriteTimeUtc(from.Path) - from.WrittenUtc.ToUniversalTime()).TotalSeconds) > 2)
             throw new EtabsException($"{name} was changed by someone else since the Engine read it (saved in {program}?), so it is not written over. Open it again, or Save As.");
         if (OpenIn(from.Path, own) is { } window)
->>>>>>> origin/main
             throw new EtabsException($"{name} is open in {window}, so the Engine does not write the file. Make the change in that window (CSI ProMax's tools there put it in through {program}'s own tables), or close the model there and save again.");
         bool written; IReadOnlyList<string> edits, refused; StructuralModel? saved;
         try

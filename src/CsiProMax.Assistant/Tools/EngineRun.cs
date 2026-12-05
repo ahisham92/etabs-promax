@@ -1420,12 +1420,8 @@ public static class EngineRun
     /// </summary>
     internal static (string? Path, List<string> Lines) EditIntoCopy(CsiProgram program, string source, StructuralModel model, string copy)
     {
-<<<<<<< HEAD
-        if (program != CsiProgram.Etabs && program != CsiProgram.Sap2000) return (null, []);
-=======
-        // ETABS, and SAFE once its own saves prove the writer (EdbEdits.SafeProven, Ahmed 2026-12-05).
-        if (program != CsiProgram.Etabs && !(program == CsiProgram.Safe && CsiProMax.ProgramFiles.EdbEdits.SafeProven)) return (null, []);
->>>>>>> origin/main
+        // ETABS and SAP2000, and SAFE once its own saves prove the writer (EdbEdits.SafeProven, Ahmed 2026-12-05).
+        if (program != CsiProgram.Etabs && program != CsiProgram.Sap2000 && !(program == CsiProgram.Safe && CsiProMax.ProgramFiles.EdbEdits.SafeProven)) return (null, []);
         try
         {
             var r = program == CsiProgram.Sap2000

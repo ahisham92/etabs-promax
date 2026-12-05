@@ -11,28 +11,21 @@ namespace CsiProMax.Assistant.Etabs;
 public static class ProgramModelOpen
 {
     /// <summary>The programs whose own model file this opens: those whose API exports their text file.</summary>
-<<<<<<< HEAD
-    public static bool Takes(string path) => Path.GetExtension(path).ToLowerInvariant() is ".edb" or ".sdb";
-=======
-    public static bool Takes(string path) => Path.GetExtension(path).ToLowerInvariant() is ".edb" or ".fdb";
+    public static bool Takes(string path) => Path.GetExtension(path).ToLowerInvariant() is ".edb" or ".sdb" or ".fdb";
 
     /// <summary>SAFE's own model file, read by CSI ProMax itself only (Ahmed 2026-12-05: the Engine opens the .FDB directly).</summary>
     static bool IsSafe(string path) => Path.GetExtension(path).Equals(".fdb", StringComparison.OrdinalIgnoreCase);
->>>>>>> origin/main
 
     public sealed record Result(StructuralModel Model, IReadOnlyList<string> Notes);
 
     public static Result Open(string path, Action<string>? say = null)
     {
         if (ReadItself(path, say) is { } own) return own;
-<<<<<<< HEAD
         // A SAP2000 .SDB is read by CSI ProMax itself only (Ahmed 2026-12-05: the Engine works on the .SDB directly).
         if (Path.GetExtension(path).Equals(".sdb", StringComparison.OrdinalIgnoreCase))
             throw new EtabsException($"{Path.GetFileName(path)} could not be read by CSI ProMax itself (a {CsiProgram.Sap2000.Name} file older than version 20, or a record it does not know yet). Open it in {CsiProgram.Sap2000.Name} and export its .s2k to open it in the Engine.");
-=======
         // SAFE's file has no hidden-window route: only CSI ProMax's own reader opens it (SAFE 20 or newer, every record known).
         if (IsSafe(path)) throw new EtabsException($"{Path.GetFileName(path)} is not a {CsiProgram.Safe.Name} 20 or newer file whose every record CSI ProMax knows. Open its .f2k, exported from {CsiProgram.Safe.Name}, instead.");
->>>>>>> origin/main
         return OpenInProgram(path, say);
     }
 
