@@ -721,7 +721,7 @@ public static class S2kWriter
             {
                 case "Concrete":
                     concrete.Add(ProgramTables.With(Row(("Material", mat.Name), ("Fc", N(mat.Number("FC") ?? 0)), ("LtWtConc", "No"), ("SSCurveOpt", "Mander"), ("SSHysType", "Takeda"),
-                        ("SFc", "0.002"), ("SCap", "0.005"), ("FinalSlope", "-0.1"), ("FAngle", "0"), ("DAngle", "0")), SapOnly(Of("Concrete Data"), "IsUserFr", "UserFr")));
+                        ("SFc", N(SapConcreteStrainAtFc)), ("SCap", "0.005"), ("FinalSlope", "-0.1"), ("FAngle", "0"), ("DAngle", "0")), SapOnly(Of("Concrete Data"), "IsUserFr", "UserFr")));
                     break;
                 case "Steel":
                     var fy = mat.Number("FY") ?? 0; var fu = mat.Number("FU") ?? 0;
@@ -1175,10 +1175,15 @@ public static class S2kWriter
         "M" => "m", "MM" => "mm", "CM" => "cm", "IN" or "INCH" => "in", "FT" or "FEET" => "ft", _ => "m",
     };
 
-    /// <summary>Gravity in the model's length unit per second squared, to turn unit weight into unit mass.</summary>
+    /// <summary>The strain at f'c SAP2000 26.3 gives a new concrete (PropMaterial.SetMaterial: sap-writer x009, and the pile
+    /// model's new C35/C40 in the button test, 2026-12-05), whatever its strength.</summary>
+    const double SapConcreteStrainAtFc = 0.0022191422176620207;
+
+    /// <summary>Gravity in the model's length unit per second squared, to turn unit weight into unit mass. In metres it is
+    /// SAP2000's own 9.80665019960652 (measured: SetWeightAndMass in kN-m and the pile model's Tonf-m saves, 25 to 2.549290481).</summary>
     private static double Gravity(string unit) => unit.ToUpperInvariant() switch
     {
-        "MM" => 9806.65, "CM" => 980.665, "IN" or "INCH" => 386.0886, "FT" or "FEET" => 32.17405, _ => 9.80665,
+        "MM" => 9806.65, "CM" => 980.665, "IN" or "INCH" => 386.0886, "FT" or "FEET" => 32.17405, _ => 9.80665019960652,
     };
 
     /// <summary>The SAP2000 name of an ETABS object on a story: label and story, which is unique and still says where it was.</summary>
