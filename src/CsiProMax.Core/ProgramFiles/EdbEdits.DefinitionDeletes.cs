@@ -142,6 +142,7 @@ public sealed partial class EdbEdits
     /// <summary>Deletes a load case no combination takes.</summary>
     public void DeleteLoadCase(string name)
     {
+        RefuseWithTargets($"deleting load case {name}");
         var list = List(LoadsSection, LoadCaseList, "load cases");
         var at = DefinitionAt(list, d => d.Items?[0].Text, name, "load case");
         foreach (var combo in ItemsAt(LoadsSection, ComboList))

@@ -1190,6 +1190,7 @@ foreach (var (name, body) in ModellingCaptureTests.All()) Test(name, body);
 foreach (var (name, body) in EdbEditsTests.All()) Test(name, body);
 foreach (var (name, body) in EdbEditsHingeTests.All()) Test(name, body);
 foreach (var (name, body) in EdbEditsSectionDesignerTests.All()) Test(name, body);
+foreach (var (name, body) in EdbEditsTargetsTests.All()) Test(name, body);
 foreach (var (name, body) in EdbEditsBigTestTests.All()) Test(name, body);
 foreach (var (name, body) in EdbSaveTests.All()) Test(name, body);
 foreach (var (name, body) in EdbSaveToolTests.All()) Test(name, body);
