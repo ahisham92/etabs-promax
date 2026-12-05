@@ -1205,18 +1205,43 @@ public sealed class SdbEdits
         var areas = List("Areas");
         var a = Find(areas, AName, name, "area", "S_AREAOBJECTS", 8);
         var place = areas.IndexOf(a) + 1;
-        if (place != areas.Count) throw Refused($"deleting area {name}, which is not the last area; the areas after it would be renumbered");
-        if ((root.Field("AreaUniformLoads")?.Items ?? []).Any(l => l.Field("Area")?.Number == place)) throw Refused($"deleting area {name}, which carries a load");
-        if (GroupLists(AreaObject).Any(l => l.Contains(place))) throw Refused($"deleting area {name}, which a group lists");
         var joints = (a.Items![AJoints].Items ?? throw NoTemplate("an area's joints")).Select(j => j.Number).Distinct().ToList();
         foreach (var j in joints)
             if (Item(points, (int)j, "joint").Items![JTypes].Items?.Count == 1)
                 throw Refused($"deleting area {name}, which would leave a joint with nothing connected");
         foreach (var j in joints) Disconnect(Item(points, (int)j, "joint"), AreaObject, place);
         areas.RemoveAt(place - 1);
+        Renumbered(AreaObject, place);
         var list = root.Field("Areas")!;
         if (areas.Count == 0) { list.Items = null; list.Rows = list.Columns = 0; }
         else Recount("Areas");
+    }
+
+    /// <summary>After an object of a kind is removed from place <paramref name="place"/>: its own loads go, and every place
+    /// after it in the joints' connected objects, the loads and the groups moves down by one (pile P12, 2026-12-05).</summary>
+    void Renumbered(int kind, int place)
+    {
+        foreach (var p in List("Points"))
+        {
+            var (types, numbers) = (p.Items![JTypes].Items, p.Items[JObjects].Items);
+            for (var k = 0; k < (types?.Count ?? 0); k++)
+                if (types![k].Number == kind && numbers![k].Number > place) numbers[k].Number--;
+        }
+        if (kind == FrameObject) DropAndShift("Frame", place); // loads, offsets, steel overwrites (D19011 D07)
+        else if (root.Field("AreaUniformLoads") is { Items: { } loads } list)
+        {
+            loads.RemoveAll(l => l.Field("Area")?.Number == place);
+            foreach (var l in loads) if (l.Field("Area") is { } at && at.Number > place) at.Number--;
+            if (loads.Count == 0) { list.Items = null; list.Rows = list.Columns = 0; } else Count(list);
+        }
+        foreach (var g in root.Field("Groups")?.Items ?? [])
+            if (g.Items?[GroupObjects(kind)].Items is [var n, { Items: { } l } holder])
+            {
+                l.RemoveAll(v => v.Number == place);
+                foreach (var v in l) if (v.Number > place) v.Number--;
+                n.Number = l.Count;
+                Count(holder);
+            }
     }
 
     /// <summary>The object lists of every group for one kind of object (joints 19, frames 20, areas 21: x004).</summary>
@@ -2026,8 +2051,8 @@ public sealed class SdbEdits
         if (points.Any(p => p != joint && p.Items![JX].Double == x && p.Items[JY].Double == y && p.Items[JZ].Double == z))
             throw Refused($"joint {name} moved onto another joint");
         // big-test pile P04 (2026-12-05): moving joint 7292 between two columns rewrote only each frame's two lengths and
-        // two axes tables (FrameAxes). Anything else connected, a turned frame, end offsets, or a frame whose orientation
-        // code might change is refused: none was in the saves.
+        // two axes tables (FrameAxes); D19011 D10 the same for a level beam with end offsets. Anything else connected, a
+        // turned frame, or a frame whose orientation code might change is refused: none was in the saves.
         var frames = new List<Value>();
         var types = f[JTypes].Items ?? [];
         for (var k = 0; k < types.Count; k++)
@@ -2042,7 +2067,7 @@ public sealed class SdbEdits
             var frameName = g[FName].Text;
             if (!Is(fr, "S_LINEOBJECTS", 4) || g[FAxes].Items?.Count != 9 || g[FAxes2].Items?.Count != 9) throw NoTemplate("a frame's local axes");
             if (g[FAngle].Bytes.Any(b => b != 0)) throw Refused($"moving joint {name}, which turned frame {frameName} is connected to");
-            if (g[FOptions].Bytes.Any(b => b != 0)) throw Refused($"moving joint {name}, which frame {frameName} with end offsets is connected to");
+            // Field 17 (end offsets) stays as it was (D19011 D10: frame 41 with offsets).
             if (g[FUseMaxSpacing].Number != 0) throw Refused($"moving joint {name}, which frame {frameName} with stations by spacing is connected to");
             Value Other(int at) => Item(points, (int)g[at].Number, "joint");
             (double X, double Y, double Z) End(int at) => Other(at) == joint ? (x, y, z) : (Other(at).Items![JX].Double, Other(at).Items![JY].Double, Other(at).Items![JZ].Double);
@@ -2198,23 +2223,88 @@ public sealed class SdbEdits
         var frames = List("Frames");
         var frame = Find(frames, FName, name, "frame", "S_LINEOBJECTS", 4);
         var place = frames.IndexOf(frame) + 1;
-        if (place != frames.Count) throw Refused($"deleting frame {name}, which is not the last frame; the frames after it would be renumbered");
-        if ((root.Field("FrameDistributedLoads")?.Items ?? []).Any(l => l.Field("Frame")?.Number == place))
-            throw Refused($"deleting frame {name}, which carries a line load");
-        foreach (var group in root.Field("Groups")?.Items ?? [])
-            if (group.Items?.Any(g => g.Kind == Kind.Group && g.Items?.Any(v => v.Kind == Kind.List && v.Items is { Count: > 0 }) == true) == true)
-                throw Refused($"deleting a frame in a model whose group {group.Field("Name")?.Text} lists objects");
         var hinges = HingeList();
         if (hinges.Count != frames.Count) throw NoTemplate("a hinge assignment for every frame");
         var ends = new[] { frame.Items![FJointI].Number, frame.Items[FJointJ].Number };
-        foreach (var end in ends)
-            if (Item(points, (int)end, "joint").Items![JTypes].Items?.Count == 1)
-                throw Refused($"deleting frame {name}, which would leave joint {Item(points, (int)end, "joint").Items![JName].Text} with nothing connected");
+        // A joint left with nothing connected is deleted with the frame, and every later joint moves down (pile P02). One
+        // with a load is refused: the saves showed none. Its restraint goes with it (P02: joint 153).
+        // Field 16 is -1 on a joint added on its own (PointObj.AddCartesian), which SAP2000 keeps with nothing connected
+        // (D19011 D11: joint 98 stayed); 0 on one made with its objects, which goes (pile P02: joint 153).
+        var orphans = ends.Distinct().Where(end => Item(points, (int)end, "joint").Items![JTypes].Items?.Count == 1
+            && Item(points, (int)end, "joint").Items![JFree].Number == 0).ToList();
+        foreach (var end in orphans)
+        {
+            var jn = Item(points, (int)end, "joint").Items![JName].Text;
+            if ((root.Field("JointForceLoads")?.Items ?? []).Any(r => r.Field("Point")?.Number == end))
+                throw Refused($"deleting frame {name}, which would delete joint {jn} with its load");
+        }
         foreach (var end in ends) Disconnect(Item(points, (int)end, "joint"), FrameObject, place);
+        // Its concrete design overwrite goes too, and the later frames' overwrite places move down (pile P03).
+        // Design overwrites: field 52 is the frame's design procedure (2 concrete, 1 steel, 9 none) and field 53 its place in
+        // that procedure's overwrite list. The frame's own overwrite goes, the later places of the same procedure move down,
+        // and every overwrite's frame place after this frame moves down (pile P03 concrete; D19011 D07 with steel).
+        var (procedure, overwrite) = (frame.Items[FOverwrite].Number, frame.Items[FMesh].Number);
+        if (overwrite > 0 && procedure is not (1 or 2)) throw Refused($"deleting frame {name}, whose design overwrite is of procedure {procedure}");
+        if (Nested(root, "ConcreteOverwrites") is { Items: { } concrete } concreteList)
+        {
+            if (procedure == 2 && overwrite > 0)
+            {
+                if (overwrite > concrete.Count) throw new InvalidDataException($"Frame {name} names concrete overwrite {overwrite}, which is not there.");
+                concrete.RemoveAt((int)overwrite - 1);
+                Count(concreteList);
+            }
+            // Each concrete overwrite starts with its frame's place, an int32.
+            foreach (var record in concrete)
+            {
+                if (record.Items is not [{ Kind: Kind.Raw, Bytes.Length: >= 4 } head, ..]) throw NoTemplate("a concrete design overwrite");
+                var at = BinaryPrimitives.ReadInt32LittleEndian(head.Bytes);
+                if (at == place) throw new InvalidDataException($"Frame {name} has a second concrete overwrite.");
+                if (at > place)
+                {
+                    var bytes = (byte[])head.Bytes.Clone();
+                    BinaryPrimitives.WriteInt32LittleEndian(bytes, at - 1);
+                    head.Bytes = bytes;
+                }
+            }
+        }
+        else if (procedure == 2 && overwrite > 0) throw NoTemplate("the concrete design overwrites");
+        // Steel overwrites name their frame in a Frame field: DropAndShift (in Renumbered) takes this one out.
+        if (overwrite > 0)
+            foreach (var other in frames)
+                if (other.Items![FOverwrite].Number == procedure && other.Items[FMesh].Number > overwrite) other.Items[FMesh].Number--;
         frames.RemoveAt(place - 1);
         Recount("Frames");
-        hinges.RemoveAt(hinges.Count - 1);
+        hinges.RemoveAt(place - 1);
         Count(Hinges());
+        Renumbered(FrameObject, place);
+        foreach (var end in orphans.OrderDescending()) RemoveJoint((int)end);
+    }
+
+    /// <summary>Removes a joint with nothing connected and no load, with its restraint, takes it out of its groups, and moves every later joint's place down by
+    /// one in the frames, areas, restraints, joint loads and groups (pile P02, 2026-12-05).</summary>
+    void RemoveJoint(int place)
+    {
+        var points = List("Points");
+        points.RemoveAt(place - 1);
+        Recount("Points");
+        void Down(Value? v) { if (v is not null && v.Number > place) v.Number--; }
+        foreach (var fr in List("Frames")) { Down(fr.Items![FJointI]); Down(fr.Items[FJointJ]); }
+        foreach (var a in root.Field("Areas")?.Items ?? []) foreach (var j in a.Items![AJoints].Items ?? []) Down(j);
+        if (root.Field("Restraints") is { Items: { } restraints } rl)
+        {
+            restraints.RemoveAll(r => r.Field("Point")?.Number == place);
+            foreach (var r in restraints) Down(r.Field("Point"));
+            if (restraints.Count == 0) { rl.Items = null; rl.Rows = rl.Columns = 0; } else Count(rl);
+        }
+        foreach (var r in root.Field("JointForceLoads")?.Items ?? []) Down(r.Field("Point"));
+        foreach (var g in root.Field("Groups")?.Items ?? [])
+            if (g.Items?[GroupObjects(JointObject)].Items is [var n, { Items: { } l } holder])
+            {
+                l.RemoveAll(v => v.Number == place);
+                foreach (var v in l) Down(v);
+                n.Number = l.Count;
+                Count(holder);
+            }
     }
 
     Value Hinges()
@@ -2615,9 +2705,11 @@ public sealed class SdbEdits
         if (at < 0) throw new InvalidDataException($"Joint {f[JName].Text} does not list object {type} {number}.");
         types.Items!.RemoveAt(at);
         numbers.Items!.RemoveAt(at);
+        f[JConnected].Number = types.Items.Count;
+        // A joint left with nothing keeps both lists empty, as a joint added on its own has them (D19011 D07).
+        if (types.Items.Count == 0) { types.Items = null; numbers.Items = null; return; }
         Count(types);
         Count(numbers);
-        f[JConnected].Number = types.Items.Count;
     }
 
     static Value Find(List<Value> list, int field, string name, string what, string cls, int format)
@@ -2677,6 +2769,33 @@ public sealed class SdbEdits
     }
 
     /// <summary>The first value of this name under a value's own fields, groups and blocks (not inside lists or records).</summary>
+    /// <summary>Every list, at any depth of groups, whose records have a field of this name.</summary>
+    static IEnumerable<Value> ListsWithField(Value v, string field)
+    {
+        foreach (var item in v.Items ?? [])
+        {
+            var listLike = item.Kind is Kind.List or Kind.ListNoFlag or Kind.Table;
+            if (listLike && item.Items is [{ } first, ..] && first.Field(field) is not null) yield return item;
+            // Into groups and records, and into a list of one record (SteelOverwrites sits in one, D19011 D07); not into
+            // the long object lists.
+            else if (item.Items is { Count: > 0 } && (!listLike || item.Items.Count == 1))
+                foreach (var inner in ListsWithField(item, field)) yield return inner;
+        }
+    }
+
+    /// <summary>Takes out the records of one object and moves later objects' places down by one, in every list whose
+    /// records name objects in this field.</summary>
+    void DropAndShift(string field, long place, Func<Value, bool>? onDropped = null)
+    {
+        foreach (var list in ListsWithField(root, field).ToList())
+        {
+            var items = list.Items!;
+            foreach (var r in items.Where(r => r.Field(field)!.Number == place).ToList()) { onDropped?.Invoke(r); items.Remove(r); }
+            foreach (var r in items) if (r.Field(field)!.Number > place) r.Field(field)!.Number--;
+            if (items.Count == 0) { list.Items = null; list.Rows = list.Columns = 0; } else Count(list);
+        }
+    }
+
     static Value? Nested(Value v, string name)
     {
         foreach (var item in v.Items ?? [])

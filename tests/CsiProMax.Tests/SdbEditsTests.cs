@@ -355,7 +355,10 @@ static class SdbEditsTests
             Check(List(Open(m.Write()), "Frames")[^1].Items![8].Number == 3, "section 3");
             e.DeleteFrame("13");
             Check(m.Write().AsSpan().SequenceEqual(Open(before).Write()), "the same file as before the frame was added");
-            Refused(() => new SdbEdits(Open(before)).DeleteFrame("7"), "not the last frame", "deleting a frame that is not the last");
+            // big-test P03 (2026-12-05): a frame that is not the last is deleted and the later ones move down.
+            var mid = Open(before); var frames = List(mid, "Frames").Count;
+            new SdbEdits(mid).DeleteFrame("7");
+            Check(List(Open(mid.Write()), "Frames").Count == frames - 1, "a frame that is not the last is deleted");
         });
 
         yield return ("SDB edits: a floor area gets its joints, section, centre, perimeter and area, and the joints' connections", () =>
@@ -896,6 +899,10 @@ static class SdbEditsTests
                     AllFrameAxes(Path.Combine(big, "P01.sdb"));
                     // P04: a joint between two columns moved 0.1 m in X: both columns' lengths and axes (FrameAxes).
                     Pile("P04", (e, _) => e.MoveJoint("7292", 0.1, 0, 0), movedJoint: "7292");
+                    // Deletes in the middle of the lists: later frames, areas and joints move down everywhere they are named.
+                    Pile("P02", (e, _) => e.DeleteFrame("2878"));   // joint 153 left with nothing goes, with its restraint
+                    Pile("P03", (e, _) => e.DeleteFrame("213"));    // the first frame, with its concrete overwrite
+                    Pile("P12", (e, _) => e.DeleteArea("5227"));    // an area with a load
                 }
                 var d19011 = Environment.GetEnvironmentVariable("CPM_SAP_BIG_D19011");
                 if (!string.IsNullOrEmpty(d19011) && File.Exists(Path.Combine(d19011, "S00-26.sdb")))
@@ -915,6 +922,10 @@ static class SdbEditsTests
                     D("D02", e => e.AddJointForce("76", "OW", [1, 2, -3, 0, 0, 0]));           // goes to the end of the joint loads
                     D("D03", e => e.SetRestraint("76", [true, true, true, false, false, false])); // an existing restraint changed in place
                     D("D05", e => e.SetFrameInsertionPoint("41", 8));                          // the frame's offsets record moves to the end
+                    D("D07", e => e.DeleteFrame("41"));                                        // a concrete frame among steel overwrites
+                    D("D08", e => e.DeleteArea("10"));                                         // a sloped area in the middle
+                    D("D10", e => e.MoveJoint("76", 0.1, 0, 0));                               // a level beam with end offsets
+                    D("D11", e => e.DeleteFrame("71"));                                        // joint 98, added on its own, stays
                     // D04 (a sloped area's axes) came out 1 ulp off in one cosine; D06 (a case a combination of combinations uses)
                     // was not matched: both stay refused.
                     Refused(() => new SdbEdits(ProgramModel.Open(Path.Combine(d19011, "S00-26.sdb"))).SetAreaLocalAngle("10", 30), "turning area 10's axes", "D04 a sloped area");
