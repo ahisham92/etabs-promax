@@ -331,7 +331,7 @@ static class EdbEditsTests
             Check(Connected(joint) == ("", ""), "no connected objects");
             Check(f[33].Text != List(back, 4, 0)[6].Items![33].Text, "a new GUID, not the copied joint's");
             Refused(() => new EdbEdits(back).AddJoint(20000, 0, 1500), "not a story level", "a joint between levels");
-            Refused(() => new EdbEdits(back).AddJoint(0, 0, 0), "there already", "a joint on a plan point used already");
+            Refused(() => new EdbEdits(back).AddJoint(0, 0, 0), "on the same story", "a second joint on a plan point used already on that level");
             Refused(() => new EdbEdits(back).AddJoint(20000, 0, 0, "8"), "a second joint named 8", "a name used already");
         });
 
