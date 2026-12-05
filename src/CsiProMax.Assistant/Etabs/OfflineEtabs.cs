@@ -438,8 +438,10 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         {
             try { if (SaveIntoOpenedFile() is not null) return; }
             // The .EDB is left as it was; the model is still saved, as its text file (Ahmed 2026-12-05 09:46: files the
-            // writer does not take, such as an older ETABS's, keep the .e2k route).
-            catch (EtabsException ex) { notInFile = ex.Message; }
+            // writer does not take, such as an older ETABS's, keep the .e2k route). A SAP2000 .SDB has no text-file
+            // fallback (Ahmed 2026-12-05 11:21 Cairo: same-version work goes into the program's file directly, nothing
+            // missing): the refusal is said and nothing else is written.
+            catch (EtabsException ex) when (!System.IO.Path.GetExtension(Model.OpenedFrom?.Path ?? "").Equals(".sdb", StringComparison.OrdinalIgnoreCase)) { notInFile = ex.Message; }
         }
         var saved = SaveAs(Path.Length > 0 ? Path : System.IO.Path.Combine(DefaultFolder, FileName(Model.Title) + ".e2k"));
         LastSave = notInFile is null ? "" : $"{notInFile} The model was saved as its text file: {saved}";
@@ -457,38 +459,52 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
     /// </summary>
     public string? SaveIntoOpenedFile()
     {
-        if (Model.OpenedFrom is not { Path.Length: > 0 } from || Model.Target is not ("etabs" or "")
-            || !System.IO.Path.GetExtension(from.Path).Equals(".edb", StringComparison.OrdinalIgnoreCase)) return null;
+        if (Model.OpenedFrom is not { Path.Length: > 0 } from) return null;
+        var ext = System.IO.Path.GetExtension(from.Path).ToLowerInvariant();
+        var sap = ext == ".sdb" && Model.Target == CsiProgram.Sap2000.Key;
+        if (!sap && (Model.Target is not ("etabs" or "") || ext != ".edb")) return null;
         var name = System.IO.Path.GetFileName(from.Path);
-        var program = CsiProgram.Etabs.Name;
+        var app = sap ? CsiProgram.Sap2000 : CsiProgram.Etabs;
+        var program = app.Name;
         if (!File.Exists(from.Path)) throw new EtabsException($"{name} is no longer at {from.Path}.");
         if (Math.Abs((File.GetLastWriteTimeUtc(from.Path) - from.WrittenUtc.ToUniversalTime()).TotalSeconds) > 2)
             throw new EtabsException($"{name} was changed by someone else since the Engine read it (saved in {program}?), so it is not written over. Open it again, or Save As.");
-        if (OpenIn(from.Path) is { } window)
+        if (OpenIn(from.Path, app) is { } window)
             throw new EtabsException($"{name} is open in {window}, so the Engine does not write the file. Make the change in that window (CSI ProMax's tools there put it in through {program}'s own tables), or close the model there and save again.");
-        CsiProMax.ProgramFiles.EdbSave.Result r;
-        try { r = CsiProMax.ProgramFiles.EdbSave.Save(from.Path, ForSave, from.Path); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException or InvalidOperationException or ArgumentException)
+        bool written; IReadOnlyList<string> edits, refused; StructuralModel? saved;
+        try
+        {
+            if (sap) { var r = CsiProMax.ProgramFiles.SdbSave.Save(from.Path, ForSave, from.Path); (written, edits, refused, saved) = (r.Written, r.Edits, r.Refused, r.Saved); }
+            else { var r = CsiProMax.ProgramFiles.EdbSave.Save(from.Path, ForSave, from.Path); (written, edits, refused, saved) = (r.Written, r.Edits, r.Refused, r.Saved); }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException or InvalidOperationException or ArgumentException or KeyNotFoundException)
         { throw new EtabsException($"The model could not be saved into {name}: {ex.Message}."); }
-        if (!r.Written && r.Refused.Count > 0)
-            throw new EtabsException($"Not saved into {name}: {string.Join("; ", r.Refused.Take(6))}{(r.Refused.Count > 6 ? $" and {r.Refused.Count - 6} more" : "")}.");
-        // What ETABS adds of itself with a change is the model's from now on (the load case of a new load pattern, a
+        if (!written && refused.Count > 0)
+            throw new EtabsException($"Not saved into {name}: {string.Join("; ", refused.Take(6))}{(refused.Count > 6 ? $" and {refused.Count - 6} more" : "")}.");
+        // What the program adds of itself with a change is the model's from now on (the load case of a new load pattern, a
         // gravity pattern in the P-Delta set: the read-back differs from the model only by those, so the file's cases
         // and its text kept word for word are taken as they are).
-        if (r.Saved is { } saved) { Model.LoadCases = saved.LoadCases; Model.Passthrough = saved.Passthrough; }
+        if (saved is not null)
+        {
+            Model.LoadCases = saved.LoadCases;
+            // A SAP2000 file's model is the file read back (proven the same tables as the Engine's), so the next save
+            // starts from exactly what the file holds.
+            if (sap) { saved.Target = Model.Target; saved.ProgramVersion = Model.ProgramVersion; Model = saved; } else Model.Passthrough = saved.Passthrough;
+        }
         Model.OpenedFrom = new OpenedFromFile { Path = from.Path, WrittenUtc = File.GetLastWriteTimeUtc(from.Path), Stamp = ModelFile.Stamp(Model) };
         Unsaved = false; Revision++;
-        var changes = r.Edits.Count(e => !e.StartsWith("results cleared", StringComparison.Ordinal));
-        var cleared = changes < r.Edits.Count ? ", and its analysis results cleared as " + program + " does when a model is unlocked" : "";
-        return LastSave = r.Written ? $"Saved {changes} change(s) into {name}{cleared}" : $"{name} already holds the model; nothing to save";
+        var changes = edits.Count(e => !e.StartsWith("results cleared", StringComparison.Ordinal));
+        var cleared = changes < edits.Count ? ", and its analysis results cleared as " + program + " does when a model is unlocked" : "";
+        return LastSave = written ? $"Saved {changes} change(s) into {name}{cleared}" : $"{name} already holds the model; nothing to save";
     }
 
     /// <summary>The program window ("ETABS") that has this file open, told by its title; null when none has.</summary>
-    internal static string? OpenIn(string path)
+    internal static string? OpenIn(string path, CsiProgram? program = null)
     {
+        program ??= CsiProgram.Etabs;
         var stem = System.IO.Path.GetFileNameWithoutExtension(path);
         System.Diagnostics.Process[] running;
-        try { running = System.Diagnostics.Process.GetProcessesByName(CsiProgram.Etabs.ProcessName); }
+        try { running = System.Diagnostics.Process.GetProcessesByName(program.ProcessName); }
         catch (InvalidOperationException) { return null; }
         try
         {
@@ -497,7 +513,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
                 string title;
                 try { title = p.MainWindowTitle; } catch (InvalidOperationException) { continue; }
                 if (title.Contains(stem, StringComparison.OrdinalIgnoreCase) && !title.Contains(ScratchProgram.RunMark, StringComparison.Ordinal))
-                    return CsiProgram.Etabs.Name;
+                    return program.Name;
             }
             return null;
         }

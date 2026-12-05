@@ -1,0 +1,608 @@
+using System.Globalization;
+using CsiProMax.CsiTables;
+using CsiProMax.Model;
+using CsiProMax.S2k;
+
+namespace CsiProMax.ProgramFiles;
+
+/// <summary>
+/// Saves the Engine's model into the SAP2000 model file it was opened from, without SAP2000 (Ahmed 2026-12-05: SAP2000
+/// gets the same end state as ETABS, PR 513's <see cref="EdbSave"/>). The file's tables as the Engine read them and the
+/// Engine's model written as that file's tables are compared row by row, in SAP2000's own names; each difference becomes
+/// the SAP2000 writer's own edit (<see cref="SdbEdits"/>), applied to the file's records. The written file is then read
+/// back, and its tables must be the Engine's, row for row: anything the writer does not make, or a read-back that differs,
+/// is named and nothing is written, so the caller falls back to the text file (.s2k) route.
+/// </summary>
+public static class SdbSave
+{
+    /// <summary><paramref name="Saved"/> is the written file's model, read back: what the Engine holds from then on (what
+    /// SAP2000 adds of itself with a change, such as the load case of a new pattern, is in it).</summary>
+    public sealed record Result(bool Written, IReadOnlyList<string> Edits, IReadOnlyList<string> Refused, StructuralModel? Saved = null);
+
+    /// <summary>The file's model, read without the program, as the Engine opens it.</summary>
+    public static StructuralModel Open(string path) => Open(ProgramFile.Read(path), Path.GetFileNameWithoutExtension(path));
+
+    static StructuralModel Open(ProgramFile file, string title)
+    {
+        var model = SdbModel.Read(file, title);
+        model.Target = "sap2000";
+        return model;
+    }
+
+    /// <summary>The tables of a model as the Engine writes them (a model opened from a SAP2000 file is that file, with
+    /// only its changes put in).</summary>
+    public static Dictionary<string, List<Dictionary<string, string>>> Tables(StructuralModel m) => CsiTableText.Parse(S2kWriter.Write(m).Text);
+
+    /// <summary>Writes <paramref name="target"/> into a copy of <paramref name="source"/> at <paramref name="output"/>
+    /// (which may be the source itself). Nothing is written unless every difference is one the writer makes and the file
+    /// read back gives the target's tables.</summary>
+    public static Result Save(string source, StructuralModel target, string output)
+    {
+        var file = ProgramFile.Read(source);
+        return Save(file, Path.GetFileNameWithoutExtension(source), Tables(Open(file, Path.GetFileNameWithoutExtension(source))), Tables(target), output);
+    }
+
+    /// <summary>The same, from SAP2000's own tables of the model wanted (a .$2k SAP2000 wrote, or the text of another
+    /// .SDB): the file's tables as SAP2000 exports them are the base.</summary>
+    public static Result Save(string source, Dictionary<string, List<Dictionary<string, string>>> now, string output)
+    {
+        var file = ProgramFile.Read(source);
+        return Save(file, Path.GetFileNameWithoutExtension(source), CsiTableText.Parse(SdbModel.S2k(file).Text), now, output);
+    }
+
+    static Result Save(ProgramFile file, string title, Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now, string output)
+    {
+        var refused = new List<string>();
+        var edits = new List<string>();
+        var plan = Plan(was, now, refused, edits, out var addedPatterns);
+        if (refused.Count > 0) return new Result(false, edits, refused);
+        if (plan.Count == 0) return new Result(false, edits, []);
+
+        ProgramModel model;
+        SdbEdits writer;
+        try
+        {
+            model = ProgramModel.Open(file);
+            writer = new SdbEdits(model);
+            // A changed model has no results any more, as SAP2000 drops them when the engineer unlocks it.
+            edits.AddRange(writer.ClearResults().Select(line => "results cleared: " + line));
+        }
+        catch (Exception e) when (e is InvalidDataException or NotSupportedException) { return new Result(false, edits, [e.Message]); }
+        foreach (var (what, step) in plan)
+        {
+            try { step(writer); }
+            catch (Exception e) when (e is InvalidDataException or InvalidOperationException or ArgumentException or NotSupportedException or KeyNotFoundException)
+            {
+                refused.Add($"{what}: {e.Message}");
+            }
+        }
+        if (refused.Count > 0) return new Result(false, edits, refused);
+        var bytes = model.Write();
+
+        // The proof: the written file, read back, holds the Engine's tables.
+        var back = Open(ProgramFile.Read(bytes), title);
+        var differ = Differences(Tables(back), now, addedPatterns);
+        // From SAP2000's own tables (no Engine model), the read-back is checked on SAP2000's tables too.
+        if (differ.Count > 0) { var text = Differences(CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(bytes)).Text), now, addedPatterns); if (text.Count < differ.Count) differ = text; }
+        if (differ.Count > 0) return new Result(false, edits, differ.Select(d => "read back: " + d).Take(12).ToList());
+        var temp = output + ".writing";
+        File.WriteAllBytes(temp, bytes);
+        File.Move(temp, output, overwrite: true);
+        // The solver's files of the old results go, as SAP2000 deletes them when it unlocks a model.
+        if (edits.Any(e => e.StartsWith("results cleared", StringComparison.Ordinal)))
+            try { SdbEdits.DeleteResultFiles(output); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        return new Result(true, edits, [], back);
+    }
+
+    /// <summary>Rows whose only difference is the GUID SAP2000 gives a new row are the same row.</summary>
+    static string Row(Dictionary<string, string> row) =>
+        string.Join("   ", row.Where(kv => !kv.Key.Equals("GUID", StringComparison.OrdinalIgnoreCase)).OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase).Select(kv => kv.Key + "=" + kv.Value));
+
+    /// <summary>The rows only in one of two sets of tables, as "only in the file" / "only in the Engine". Rows of the load
+    /// case tables that name a pattern added by the Engine are SAP2000's own (a new pattern brings its linear static case).</summary>
+    public static List<string> Differences(Dictionary<string, List<Dictionary<string, string>>> file, Dictionary<string, List<Dictionary<string, string>>> engine, IReadOnlyCollection<string>? addedPatterns = null)
+    {
+        var list = new List<string>();
+        foreach (var table in file.Keys.Union(engine.Keys, StringComparer.OrdinalIgnoreCase).OrderBy(t => t, StringComparer.OrdinalIgnoreCase))
+        {
+            var (gone, added) = Diff(file.GetValueOrDefault(table) ?? [], engine.GetValueOrDefault(table) ?? []);
+            // The load case of a pattern the Engine added is SAP2000's own (EdbSave does the same for ETABS's LOADCASE line).
+            bool Own(Dictionary<string, string> r) => addedPatterns is { Count: > 0 } && (table.StartsWith("LOAD CASE", StringComparison.OrdinalIgnoreCase) || table.StartsWith("CASE -", StringComparison.OrdinalIgnoreCase))
+                && addedPatterns.Any(p => r.Values.Contains(p, StringComparer.Ordinal));
+            foreach (var r in gone) if (!Own(r)) list.Add($"only in the file: {table}: {Row(r)}");
+            foreach (var r in added) if (!Own(r)) list.Add($"only in the Engine: {table}: {Row(r)}");
+        }
+        return list;
+    }
+
+    static (List<Dictionary<string, string>> Gone, List<Dictionary<string, string>> Added) Diff(List<Dictionary<string, string>> a, List<Dictionary<string, string>> b)
+    {
+        var count = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var r in b) count[Row(r)] = count.GetValueOrDefault(Row(r)) + 1;
+        var gone = new List<Dictionary<string, string>>();
+        foreach (var r in a)
+        {
+            var k = Row(r);
+            if (count.GetValueOrDefault(k) > 0) count[k]--;
+            else gone.Add(r);
+        }
+        var have = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var r in a) have[Row(r)] = have.GetValueOrDefault(Row(r)) + 1;
+        var added = new List<Dictionary<string, string>>();
+        foreach (var r in b)
+        {
+            var k = Row(r);
+            if (have.GetValueOrDefault(k) > 0) have[k]--;
+            else added.Add(r);
+        }
+        return (gone, added);
+    }
+
+    static string S(Dictionary<string, string> r, string key) => r.TryGetValue(key, out var v) ? v : "";
+    static double D(Dictionary<string, string> r, string key) =>
+        double.TryParse(S(r, key), NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : throw new InvalidDataException($"{key} is not a number ({S(r, key)})");
+    static bool Yes(Dictionary<string, string> r, string key) => S(r, key).Equals("Yes", StringComparison.OrdinalIgnoreCase);
+    static string N(double v) => v.ToString("R", CultureInfo.InvariantCulture);
+
+    /// <summary>SAP2000's load directions as its tables name them, and the numbers its API (and the file) keep.</summary>
+    static readonly Dictionary<string, long> Directions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["1"] = 1, ["2"] = 2, ["3"] = 3, ["X"] = 4, ["Y"] = 5, ["Z"] = 6, ["X Projected"] = 7, ["Y Projected"] = 8, ["Z Projected"] = 9, ["Gravity"] = 10, ["Gravity Projected"] = 11,
+    };
+
+    /// <summary>The tables each step reads; a difference in any other table is refused by name.</summary>
+    static readonly HashSet<string> Covered = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "JOINT COORDINATES", "CONNECTIVITY - FRAME", "FRAME SECTION ASSIGNMENTS", "CONNECTIVITY - AREA", "AREA SECTION ASSIGNMENTS",
+        "JOINT RESTRAINT ASSIGNMENTS", "LOAD PATTERN DEFINITIONS", "FRAME LOADS - DISTRIBUTED", "AREA LOADS - UNIFORM", "COMBINATION DEFINITIONS",
+        "FRAME LOCAL AXES ASSIGNMENTS 1 - TYPICAL", "FRAME PROPERTY MODIFIERS", "FRAME RELEASE ASSIGNMENTS 1 - GENERAL",
+    };
+
+    /// <summary>Each difference between the two sets of tables as the writer's edit, or a refusal naming it. Order: new
+    /// joints, then what refers to them, then deletions last-first.</summary>
+    static List<(string What, Action<SdbEdits> Step)> Plan(Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now,
+        List<string> refused, List<string> edits, out List<string> addedPatterns)
+    {
+        var plan = new List<(string, Action<SdbEdits>)>();
+        var deletes = new List<(string, Action<SdbEdits>)>();
+        void Do(string what, Action<SdbEdits> step) { plan.Add((what, step)); edits.Add(what); }
+        void Delete(string what, Action<SdbEdits> step) { deletes.Add((what, step)); edits.Add(what); }
+        void No(string what) => refused.Add(what + " is not written into the .SDB by the Engine yet");
+        List<Dictionary<string, string>> T(Dictionary<string, List<Dictionary<string, string>>> t, string name) => t.GetValueOrDefault(name) ?? [];
+        Dictionary<string, Dictionary<string, string>> ByKey(Dictionary<string, List<Dictionary<string, string>>> t, string name, string key)
+        {
+            var d = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
+            foreach (var r in T(t, name)) d.TryAdd(S(r, key), r);
+            return d;
+        }
+        var handled = new HashSet<string>(StringComparer.Ordinal);
+        // Objects the plan adds or deletes: their rows in the other tables (output stations, design procedures, the load
+        // case of a new pattern...) are the writer's own consequences, checked by the read-back, not refused here.
+        var owned = new HashSet<(string Key, string Name)>();
+        void Handled(string table, Dictionary<string, string> row) => handled.Add(table + "|" + Row(row));
+
+        // Load patterns: new ones, like a pattern of the same design type the file has.
+        var wasPatterns = ByKey(was, "LOAD PATTERN DEFINITIONS", "LoadPat");
+        var nowPatterns = ByKey(now, "LOAD PATTERN DEFINITIONS", "LoadPat");
+        addedPatterns = [];
+        foreach (var (name, r) in nowPatterns)
+        {
+            if (wasPatterns.TryGetValue(name, out var old))
+            {
+                if (Row(old) != Row(r)) No($"a change to load pattern {name}");
+                Handled("LOAD PATTERN DEFINITIONS", r); Handled("LOAD PATTERN DEFINITIONS", old);
+                continue;
+            }
+            Handled("LOAD PATTERN DEFINITIONS", r);
+            var type = S(r, "DesignType");
+            var self = S(r, "SelfWtMult");
+            var like = wasPatterns.Values.FirstOrDefault(p => S(p, "DesignType").Equals(type, StringComparison.OrdinalIgnoreCase) && S(p, "SelfWtMult") == self && !p.ContainsKey("AutoLoad"))
+                ?? wasPatterns.Values.FirstOrDefault(p => S(p, "DesignType").Equals(type, StringComparison.OrdinalIgnoreCase) && !p.ContainsKey("AutoLoad"))
+                ?? wasPatterns.Values.FirstOrDefault(p => S(p, "SelfWtMult") == self && !p.ContainsKey("AutoLoad") && S(p, "DesignType") is "Live" or "Other");
+            if (like is null || r.ContainsKey("AutoLoad")) { No($"load pattern {name} ({type})"); continue; }
+            long? designType = S(like, "DesignType").Equals(type, StringComparison.OrdinalIgnoreCase) ? null : type switch { "Live" => 3, "Other" => 8, _ => -1 };
+            if (designType == -1) { No($"load pattern {name} ({type})"); continue; }
+            var from = S(like, "LoadPat");
+            addedPatterns.Add(name);
+            owned.Add(("Case", name)); owned.Add(("LoadPat", name));
+            Do($"add load pattern {name} ({type})", e => e.AddLoadPattern(name, from, designType));
+            // Its own self weight multiplier, as SAP2000's table edit sets it (SdbEdits.ProvenFields, x022).
+            if (S(like, "SelfWtMult") != self) Do($"load pattern {name}: self weight multiplier {self}", e => e.SetField("LOAD PATTERN DEFINITIONS", e.FindRow("LOAD PATTERN DEFINITIONS", "LoadPat", name), "SelfWtMult", self));
+        }
+        foreach (var name in wasPatterns.Keys.Where(n => !nowPatterns.ContainsKey(n))) { No($"deleting load pattern {name}"); Handled("LOAD PATTERN DEFINITIONS", wasPatterns[name]); }
+
+        // Joints: new ones, moved ones, deleted ones (by name).
+        var wasJoints = ByKey(was, "JOINT COORDINATES", "Joint");
+        var nowJoints = ByKey(now, "JOINT COORDINATES", "Joint");
+        static (double, double, double) Xyz(Dictionary<string, string> r) => r.ContainsKey("GlobalX") ? (D(r, "GlobalX"), D(r, "GlobalY"), D(r, "GlobalZ")) : (D(r, "XorR"), D(r, "Y"), D(r, "Z"));
+        foreach (var (name, r) in nowJoints)
+        {
+            Handled("JOINT COORDINATES", r);
+            if (!S(r, "CoordSys").Equals("GLOBAL", StringComparison.OrdinalIgnoreCase) && r.ContainsKey("CoordSys") || S(r, "CoordType") is { Length: > 0 } ct && ct != "Cartesian") { if (!wasJoints.TryGetValue(name, out var o) || Row(o) != Row(r)) No($"joint {name} in another coordinate system"); continue; }
+            var (x, y, z) = Xyz(r);
+            if (!wasJoints.TryGetValue(name, out var old)) { owned.Add(("Joint", name)); Do($"add joint {name} at ({N(x)}, {N(y)}, {N(z)})", e => e.AddJoint(x, y, z, name)); continue; }
+            Handled("JOINT COORDINATES", old);
+            var (x0, y0, z0) = Xyz(old);
+            if (x != x0 || y != y0 || z != z0) Do($"move joint {name} by ({N(x - x0)}, {N(y - y0)}, {N(z - z0)})", e => e.MoveJoint(name, x - x0, y - y0, z - z0));
+            else if (Row(old) != Row(r)) No($"a change to joint {name}");
+        }
+
+        // Frames and their sections.
+        var wasFrames = ByKey(was, "CONNECTIVITY - FRAME", "Frame");
+        var nowFrames = ByKey(now, "CONNECTIVITY - FRAME", "Frame");
+        var wasSections = ByKey(was, "FRAME SECTION ASSIGNMENTS", "Frame");
+        var nowSections = ByKey(now, "FRAME SECTION ASSIGNMENTS", "Frame");
+        foreach (var (name, r) in nowFrames)
+        {
+            Handled("CONNECTIVITY - FRAME", r);
+            var section = nowSections.TryGetValue(name, out var s) ? S(s, "AnalSect") : "";
+            if (s is not null) Handled("FRAME SECTION ASSIGNMENTS", s);
+            if (!wasFrames.TryGetValue(name, out var old))
+            {
+                var (ji, jj) = (S(r, "JointI"), S(r, "JointJ"));
+                if (section.Length == 0 || Yes(r, "IsCurved")) { No($"frame {name}"); continue; }
+                owned.Add(("Frame", name));
+                Do($"add frame {name} from joint {ji} to {jj}, {section}", e => e.AddFrame(ji, jj, section, name));
+                continue;
+            }
+            Handled("CONNECTIVITY - FRAME", old);
+            if (Row(old) != Row(r)) { No($"a change to frame {name}'s joints"); continue; }
+            if (wasSections.TryGetValue(name, out var olds)) Handled("FRAME SECTION ASSIGNMENTS", olds);
+            if (olds is not null && s is not null && Row(olds) != Row(s))
+            {
+                if (S(olds, "AutoSelect") != S(s, "AutoSelect") || S(olds, "MatProp") != S(s, "MatProp") || section.Length == 0) No($"frame {name}: section assignment {Row(s)}");
+                else Do($"frame {name}: section {section}", e => e.SetFrameSection(name, section));
+            }
+        }
+        foreach (var name in wasFrames.Keys.Where(n => !nowFrames.ContainsKey(n)).OrderByDescending(n => n, Numeric))
+        {
+            Handled("CONNECTIVITY - FRAME", wasFrames[name]);
+            if (wasSections.TryGetValue(name, out var olds)) Handled("FRAME SECTION ASSIGNMENTS", olds);
+            owned.Add(("Frame", name));
+            Delete($"delete frame {name}", e => e.DeleteFrame(name));
+        }
+
+        // Areas and their sections.
+        var wasAreas = ByKey(was, "CONNECTIVITY - AREA", "Area");
+        var nowAreas = ByKey(now, "CONNECTIVITY - AREA", "Area");
+        var wasAreaSections = ByKey(was, "AREA SECTION ASSIGNMENTS", "Area");
+        var nowAreaSections = ByKey(now, "AREA SECTION ASSIGNMENTS", "Area");
+        foreach (var (name, r) in nowAreas)
+        {
+            Handled("CONNECTIVITY - AREA", r);
+            var section = nowAreaSections.TryGetValue(name, out var s) ? S(s, "Section") : "";
+            if (s is not null) Handled("AREA SECTION ASSIGNMENTS", s);
+            if (!wasAreas.TryGetValue(name, out var old))
+            {
+                var count = r.TryGetValue("NumJoints", out var nj) && int.TryParse(nj, out var n) ? n : r.Keys.Count(k => k.StartsWith("Joint", StringComparison.OrdinalIgnoreCase));
+                var joints = Enumerable.Range(1, count).Select(i => S(r, "Joint" + i.ToString(CultureInfo.InvariantCulture))).ToList();
+                if (section.Length == 0 || joints.Any(j => j.Length == 0)) { No($"area {name}"); continue; }
+                owned.Add(("Area", name));
+                Do($"add area {name} on joints {string.Join(" ", joints)}, {section}", e => e.AddArea(joints, section, name));
+                continue;
+            }
+            Handled("CONNECTIVITY - AREA", old);
+            if (Row(old) != Row(r)) { No($"a change to area {name}'s joints"); continue; }
+            if (wasAreaSections.TryGetValue(name, out var olds)) Handled("AREA SECTION ASSIGNMENTS", olds);
+            if (olds is not null && s is not null && Row(olds) != Row(s))
+            {
+                if (S(olds, "MatProp") != S(s, "MatProp") || section.Length == 0) No($"area {name}: section assignment {Row(s)}");
+                else Do($"area {name}: section {section}", e => e.SetAreaSection(name, section));
+            }
+        }
+        foreach (var name in wasAreas.Keys.Where(n => !nowAreas.ContainsKey(n)).OrderByDescending(n => n, Numeric))
+        {
+            Handled("CONNECTIVITY - AREA", wasAreas[name]);
+            if (wasAreaSections.TryGetValue(name, out var olds)) Handled("AREA SECTION ASSIGNMENTS", olds);
+            owned.Add(("Area", name));
+            Delete($"delete area {name}", e => e.DeleteArea(name));
+        }
+        foreach (var name in wasJoints.Keys.Where(n => !nowJoints.ContainsKey(n)).OrderByDescending(n => n, Numeric))
+        {
+            Handled("JOINT COORDINATES", wasJoints[name]);
+            owned.Add(("Joint", name));
+            Delete($"delete joint {name}", e => e.DeleteJoint(name));
+        }
+
+        // Joint restraints.
+        var wasRestraints = ByKey(was, "JOINT RESTRAINT ASSIGNMENTS", "Joint");
+        var nowRestraints = ByKey(now, "JOINT RESTRAINT ASSIGNMENTS", "Joint");
+        string[] dofs = ["U1", "U2", "U3", "R1", "R2", "R3"];
+        foreach (var joint in wasRestraints.Keys.Union(nowRestraints.Keys))
+        {
+            var a = wasRestraints.GetValueOrDefault(joint);
+            var b = nowRestraints.GetValueOrDefault(joint);
+            if (a is not null) Handled("JOINT RESTRAINT ASSIGNMENTS", a);
+            if (b is not null) Handled("JOINT RESTRAINT ASSIGNMENTS", b);
+            if (a is not null && b is not null && Row(a) == Row(b)) continue;
+            var set = dofs.Select(d => b is not null && Yes(b, d)).ToArray();
+            Do($"joint {joint}: restraint {string.Join(" ", dofs.Where((_, i) => set[i]).DefaultIfEmpty("none"))}", e => e.SetRestraint(joint, set));
+        }
+
+        // Frame local axes, modifiers and releases on frames the file has.
+        foreach (var (table, what) in new[] { ("FRAME LOCAL AXES ASSIGNMENTS 1 - TYPICAL", "local axis angle"), ("FRAME PROPERTY MODIFIERS", "modifiers"), ("FRAME RELEASE ASSIGNMENTS 1 - GENERAL", "releases") })
+        {
+            var a = ByKey(was, table, "Frame");
+            var b = ByKey(now, table, "Frame");
+            foreach (var frame in a.Keys.Union(b.Keys))
+            {
+                var ra = a.GetValueOrDefault(frame);
+                var rb = b.GetValueOrDefault(frame);
+                if (ra is not null) Handled(table, ra);
+                if (rb is not null) Handled(table, rb);
+                if (ra is not null && rb is not null && Row(ra) == Row(rb)) continue;
+                if (rb is null || !wasFrames.ContainsKey(frame)) { No($"frame {frame}: {what} {(rb is null ? "taken off" : Row(rb))}"); continue; }
+                switch (what)
+                {
+                    case "local axis angle":
+                        var angle = D(rb, "Angle");
+                        Do($"frame {frame}: local axis angle {N(angle)}", e => e.SetFrameLocalAngle(frame, angle));
+                        break;
+                    case "modifiers":
+                        var mods = new[] { "AMod", "AS2Mod", "AS3Mod", "JMod", "I22Mod", "I33Mod", "MassMod", "WeightMod" }.Select(k => rb.ContainsKey(k) ? D(rb, k) : 1).ToArray();
+                        Do($"frame {frame}: modifiers {string.Join(" ", mods.Select(N))}", e => e.SetFrameModifiers(frame, mods));
+                        break;
+                    default:
+                        var i = new[] { "PI", "V2I", "V3I", "TI", "M2I", "M3I" }.Select(k => Yes(rb, k)).ToArray();
+                        var j = new[] { "PJ", "V2J", "V3J", "TJ", "M2J", "M3J" }.Select(k => Yes(rb, k)).ToArray();
+                        if (rb.Keys.Any(k => k.EndsWith("Fix", StringComparison.OrdinalIgnoreCase) || k.StartsWith("Partial", StringComparison.OrdinalIgnoreCase)) && rb.Where(kv => kv.Key.Contains("Fix", StringComparison.OrdinalIgnoreCase)).Any(kv => kv.Value is not ("0" or "")))
+                        { No($"frame {frame}: partly fixed releases"); break; }
+                        Do($"frame {frame}: releases", e => e.SetFrameReleases(frame, i, j));
+                        break;
+                }
+            }
+        }
+
+        // Distributed frame loads and uniform area loads: new ones (in any pattern).
+        foreach (var (table, kind) in new[] { ("FRAME LOADS - DISTRIBUTED", "frame"), ("AREA LOADS - UNIFORM", "area") })
+        {
+            var (gone, added) = Diff(T(was, table), T(now, table));
+            foreach (var r in gone) if (!owned.Contains((kind == "frame" ? "Frame" : "Area", S(r, kind == "frame" ? "Frame" : "Area")))) No($"deleting or changing a {kind} load ({Row(r)})");
+            foreach (var r in added)
+            {
+                Handled(table, r);
+                var obj = S(r, kind == "frame" ? "Frame" : "Area");
+                var pattern = S(r, "LoadPat");
+                if (!S(r, "CoordSys").Equals("GLOBAL", StringComparison.OrdinalIgnoreCase) && S(r, "CoordSys") != "Local" || !Directions.TryGetValue(S(r, "Dir"), out var dir)) { No($"{kind} {obj}: load {Row(r)}"); continue; }
+                if (kind == "frame")
+                {
+                    if (S(r, "DistType") != "RelDist" || S(r, "Type") is not ("Force" or "Moment")) { No($"frame {obj}: load {Row(r)}"); continue; }
+                    var (a, b, ra, rb) = (D(r, "FOverLA"), D(r, "FOverLB"), D(r, "RelDistA"), D(r, "RelDistB"));
+                    var moment = S(r, "Type") == "Moment";
+                    Do($"frame {obj}: {N(a)} to {N(b)} {S(r, "Dir")} in {pattern}", e => e.AddFrameLoad(obj, pattern, a, b, ra, rb, dir, moment));
+                }
+                else
+                {
+                    var v = D(r, "UnifLoad");
+                    Do($"area {obj}: {N(v)} {S(r, "Dir")} in {pattern}", e => e.AddAreaLoad(obj, pattern, v, dir));
+                }
+            }
+        }
+
+        // Combinations: new ones (linear or envelope), deleted ones.
+        var wasCombos = T(was, "COMBINATION DEFINITIONS").GroupBy(r => S(r, "ComboName")).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
+        var nowCombos = T(now, "COMBINATION DEFINITIONS").GroupBy(r => S(r, "ComboName")).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
+        var comboNames = wasCombos.Keys.Union(nowCombos.Keys).ToHashSet(StringComparer.Ordinal);
+        foreach (var (name, rows) in nowCombos)
+        {
+            if (wasCombos.TryGetValue(name, out var old))
+            {
+                if (string.Join("\n", old.Select(Row)) != string.Join("\n", rows.Select(Row))) No($"a change to combination {name}");
+                continue;
+            }
+            var type = S(rows[0], "ComboType");
+            var entries = rows.Select(r => (S(r, "CaseName"), comboNames.Contains(S(r, "CaseName")), D(r, "ScaleFactor"))).ToList();
+            if (type is not ("Linear Add" or "Envelope") || Yes(rows[0], "AutoDesign")) { No($"combination {name} ({type})"); continue; }
+            var envelope = type == "Envelope";
+            Do($"add combination {name}", e => e.AddCombination(name, envelope, entries));
+        }
+        foreach (var name in wasCombos.Keys.Where(n => !nowCombos.ContainsKey(n))) Delete($"delete combination {name}", e => e.DeleteCombination(name));
+        foreach (var r in T(was, "COMBINATION DEFINITIONS").Concat(T(now, "COMBINATION DEFINITIONS"))) Handled("COMBINATION DEFINITIONS", r);
+
+
+        // One-row-per-object assignments: a new or changed row is the writer's call for it.
+        void Each(string table, string key, Func<Dictionary<string, string>, string?> step)
+        {
+            var a = ByKey(was, table, key);
+            foreach (var (name, r) in ByKey(now, table, key))
+            {
+                Handled(table, r);
+                if (a.TryGetValue(name, out var old)) { Handled(table, old); if (Row(old) == Row(r)) continue; }
+                if (step(r) is { } why) No($"{table} {name}: {why}");
+            }
+            foreach (var (name, old) in a.Where(kv => !ByKey(now, table, key).ContainsKey(kv.Key))) { Handled(table, old); if (!owned.Contains((key, name))) No($"taking off {table} of {name}"); }
+        }
+        double[] Values(Dictionary<string, string> r, params string[] keys) => keys.Select(k => r.ContainsKey(k) ? D(r, k) : 0).ToArray();
+        Each("FRAME INSERTION POINT ASSIGNMENTS", "Frame", r =>
+        {
+            if (!int.TryParse(S(r, "CardinalPt").Split(' ')[0], out var c) || Yes(r, "Mirror2") || Yes(r, "Mirror3") || Yes(r, "Transform")) return Row(r);
+            var f = S(r, "Frame"); Do($"frame {f}: insertion point {c}", e => e.SetFrameInsertionPoint(f, c)); return null;
+        });
+        Each("FRAME OFFSET ALONG LENGTH ASSIGNMENTS", "Frame", r =>
+        {
+            var f = S(r, "Frame"); var (i, j, k) = (D(r, "LengthI"), D(r, "LengthJ"), r.ContainsKey("RigidFactor") ? D(r, "RigidFactor") : 0);
+            if (S(r, "Type") is { Length: > 0 } t && t != "User") return Row(r);
+            Do($"frame {f}: end offsets {N(i)} {N(j)} {N(k)}", e => e.SetFrameEndOffsets(f, i, j, k)); return null;
+        });
+        Each("AREA STIFFNESS MODIFIERS", "Area", r =>
+        {
+            var a = S(r, "Area"); var v = Values(r, "f11", "f22", "f12", "m11", "m22", "m12", "v13", "v23", "MassMod", "WeightMod");
+            Do($"area {a}: modifiers {string.Join(" ", v.Select(N))}", e => e.SetAreaModifiers(a, v)); return null;
+        });
+        Each("AREA LOCAL AXES ASSIGNMENTS 1 - TYPICAL", "Area", r =>
+        {
+            var a = S(r, "Area"); var angle = D(r, "Angle");
+            Do($"area {a}: local axis angle {N(angle)}", e => e.SetAreaLocalAngle(a, angle)); return null;
+        });
+        Each("JOINT ADDED MASS ASSIGNMENTS", "Joint", r =>
+        {
+            var j = S(r, "Joint"); var v = Values(r, "Mass1", "Mass2", "Mass3", "MMI1", "MMI2", "MMI3");
+            Do($"joint {j}: mass {string.Join(" ", v.Select(N))}", e => e.AddJointMass(j, v)); return null;
+        });
+        Each("JOINT SPRING ASSIGNMENTS 1 - UNCOUPLED", "Joint", r =>
+        {
+            var j = S(r, "Joint"); var v = Values(r, "U1", "U2", "U3", "R1", "R2", "R3");
+            Do($"joint {j}: springs {string.Join(" ", v.Select(N))}", e => e.AddJointSprings(j, v)); return null;
+        });
+        foreach (var (name, r) in ByKey(now, "CONSTRAINT DEFINITIONS - DIAPHRAGM", "Name"))
+        {
+            Handled("CONSTRAINT DEFINITIONS - DIAPHRAGM", r);
+            if (ByKey(was, "CONSTRAINT DEFINITIONS - DIAPHRAGM", "Name").TryGetValue(name, out var old)) { Handled("CONSTRAINT DEFINITIONS - DIAPHRAGM", old); if (Row(old) != Row(r)) No($"a change to diaphragm {name}"); continue; }
+            if (S(r, "Axis") != "Z" || Yes(r, "MultiLevel")) { No($"diaphragm {name} ({Row(r)})"); continue; }
+            owned.Add(("Name", name));
+            Do($"add diaphragm {name}", e => e.AddDiaphragm(name));
+        }
+        foreach (var r in ByKey(was, "CONSTRAINT DEFINITIONS - DIAPHRAGM", "Name").Values) Handled("CONSTRAINT DEFINITIONS - DIAPHRAGM", r);
+        Each("JOINT CONSTRAINT ASSIGNMENTS", "Joint", r =>
+        {
+            var j = S(r, "Joint"); var c = S(r, "Constraint");
+            Do($"joint {j}: constraint {c}", e => e.AddToConstraint(j, c)); return null;
+        });
+
+        // New loads on joints and frames (point and temperature), in any pattern.
+        foreach (var table in new[] { "JOINT LOADS - FORCE", "FRAME LOADS - POINT", "FRAME LOADS - TEMPERATURE" })
+        {
+            var (gone, added) = Diff(T(was, table), T(now, table));
+            foreach (var r in gone) { Handled(table, r); if (!owned.Contains(("Frame", S(r, "Frame"))) && !owned.Contains(("Joint", S(r, "Joint")))) No($"deleting or changing a load ({table}: {Row(r)})"); }
+            foreach (var r in added)
+            {
+                Handled(table, r);
+                var pattern = S(r, "LoadPat");
+                switch (table)
+                {
+                    case "JOINT LOADS - FORCE":
+                        if (!S(r, "CoordSys").Equals("GLOBAL", StringComparison.OrdinalIgnoreCase)) { No($"joint load {Row(r)}"); break; }
+                        var j = S(r, "Joint"); var v = Values(r, "F1", "F2", "F3", "M1", "M2", "M3");
+                        Do($"joint {j}: force {string.Join(" ", v.Select(N))} in {pattern}", e => e.AddJointForce(j, pattern, v));
+                        break;
+                    case "FRAME LOADS - POINT":
+                        if (S(r, "Type") != "Force" || S(r, "DistType") != "RelDist" || !S(r, "CoordSys").Equals("GLOBAL", StringComparison.OrdinalIgnoreCase) || !Directions.TryGetValue(S(r, "Dir"), out var dir)) { No($"frame point load {Row(r)}"); break; }
+                        var f = S(r, "Frame"); var (at, force) = (D(r, "RelDist"), D(r, "Force"));
+                        Do($"frame {f}: point force {N(force)} at {N(at)} in {pattern}", e => e.AddFramePointForce(f, pattern, at, force, dir));
+                        break;
+                    default:
+                        if (S(r, "Type") != "Temperature" || S(r, "JtPattern") is { Length: > 0 } jp && jp != "None") { No($"frame temperature load {Row(r)}"); break; }
+                        var ft = S(r, "Frame"); var t = D(r, "Temp");
+                        Do($"frame {ft}: temperature {N(t)} in {pattern}", e => e.AddFrameTemperature(ft, pattern, t));
+                        break;
+                }
+            }
+        }
+
+        // Groups: new groups and new members.
+        long Color(string word) => SdbModel.Colors.FirstOrDefault(kv => kv.Value.Equals(word, StringComparison.OrdinalIgnoreCase)) is { Value: not null } kv ? kv.Key
+            : long.TryParse(word, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) ? n : throw new InvalidDataException($"the colour {word}");
+        var wasGroups = ByKey(was, "GROUPS 1 - DEFINITIONS", "GroupName");
+        foreach (var (name, r) in ByKey(now, "GROUPS 1 - DEFINITIONS", "GroupName"))
+        {
+            Handled("GROUPS 1 - DEFINITIONS", r);
+            if (wasGroups.TryGetValue(name, out var old)) { Handled("GROUPS 1 - DEFINITIONS", old); if (Row(old) != Row(r)) No($"a change to group {name}"); continue; }
+            var on = r.Where(kv => kv.Value == "Yes").Select(kv => kv.Key).ToList();
+            var colour = S(r, "Color");
+            owned.Add(("GroupName", name));
+            Do($"add group {name}", e => e.AddGroup(name, Color(colour), on));
+        }
+        foreach (var r in wasGroups.Values) if (!ByKey(now, "GROUPS 1 - DEFINITIONS", "GroupName").ContainsKey(S(r, "GroupName"))) { Handled("GROUPS 1 - DEFINITIONS", r); No($"deleting group {S(r, "GroupName")}"); }
+        {
+            var (gone, added) = Diff(T(was, "GROUPS 2 - ASSIGNMENTS"), T(now, "GROUPS 2 - ASSIGNMENTS"));
+            foreach (var r in gone) { Handled("GROUPS 2 - ASSIGNMENTS", r); if (!owned.Contains(("Frame", S(r, "ObjectLabel"))) && !owned.Contains(("Area", S(r, "ObjectLabel"))) && !owned.Contains(("Joint", S(r, "ObjectLabel")))) No($"taking {S(r, "ObjectType")} {S(r, "ObjectLabel")} out of group {S(r, "GroupName")}"); }
+            foreach (var r in added)
+            {
+                Handled("GROUPS 2 - ASSIGNMENTS", r);
+                var (g, kind, obj) = (S(r, "GroupName"), S(r, "ObjectType"), S(r, "ObjectLabel"));
+                // A new object goes into group ALL with it (the writer's add does that).
+                if (g == "ALL" && (owned.Contains(("Frame", obj)) || owned.Contains(("Area", obj)) || owned.Contains(("Joint", obj)))) continue;
+                Do($"{kind.ToLowerInvariant()} {obj} into group {g}", e => e.AddToGroup(g, kind, obj));
+            }
+        }
+
+        // New frame and shell sections, like one of the same shape and material.
+        var wasFrameSections = ByKey(was, "FRAME SECTION PROPERTIES 01 - GENERAL", "SectionName");
+        var nowFrameSections = ByKey(now, "FRAME SECTION PROPERTIES 01 - GENERAL", "SectionName");
+        foreach (var (name, r) in nowFrameSections.Where(kv => !wasFrameSections.ContainsKey(kv.Key)))
+        {
+            owned.Add(("SectionName", name));
+            var shape = S(r, "Shape");
+            var like = wasFrameSections.Values.FirstOrDefault(o => S(o, "Shape") == shape && S(o, "Material") == S(r, "Material") && S(o, "ConcCol") == S(r, "ConcCol") && S(o, "ConcBeam") == S(r, "ConcBeam"));
+            if (like is null || shape is not ("Rectangular" or "Circle")) { No($"frame section {name} ({shape})"); continue; }
+            var from = S(like, "SectionName"); var colour = S(r, "Color");
+            if (shape == "Rectangular") { var (d, b) = (D(r, "t3"), D(r, "t2")); Do($"add frame section {name} {N(d)} x {N(b)} like {from}", e => e.AddFrameSection(name, from, d, b, Color(colour))); }
+            else { var d = D(r, "t3"); Do($"add frame section {name} diameter {N(d)} like {from}", e => e.AddCircleSection(name, from, d, Color(colour))); }
+        }
+        foreach (var name in wasFrameSections.Keys.Where(n => !nowFrameSections.ContainsKey(n))) { owned.Add(("SectionName", name)); Delete($"delete frame section {name}", e => e.DeleteFrameSection(name)); }
+        var wasShells = ByKey(was, "AREA SECTION PROPERTIES", "Section");
+        foreach (var (name, r) in ByKey(now, "AREA SECTION PROPERTIES", "Section").Where(kv => !wasShells.ContainsKey(kv.Key)))
+        {
+            owned.Add(("Section", name));
+            var like = wasShells.Values.FirstOrDefault(o => S(o, "Type") == S(r, "Type") && S(o, "Material") == S(r, "Material") && S(o, "AreaType") == S(r, "AreaType"));
+            if (like is null || S(r, "Thickness") != S(r, "BendThick")) { No($"shell section {name}"); continue; }
+            var from = S(like, "Section"); var t = D(r, "Thickness"); var colour = S(r, "Color");
+            Do($"add shell section {name} {N(t)} like {from}", e => e.AddShellSection(name, from, t, Color(colour)));
+        }
+
+        // Load cases: a new modal case, other loads in a linear static case, a deleted case.
+        var wasCases = ByKey(was, "LOAD CASE DEFINITIONS", "Case");
+        var nowCases = ByKey(now, "LOAD CASE DEFINITIONS", "Case");
+        foreach (var (name, r) in ByKey(now, "CASE - MODAL 1 - GENERAL", "Case").Where(kv => !wasCases.ContainsKey(kv.Key)))
+        {
+            var like = ByKey(was, "CASE - MODAL 1 - GENERAL", "Case").Values.FirstOrDefault(o => S(o, "ModeType") == S(r, "ModeType"));
+            if (like is null) { No($"modal case {name}"); continue; }
+            owned.Add(("Case", name));
+            var from = S(like, "Case"); var (max, min) = ((int)D(r, "MaxNumModes"), (int)D(r, "MinNumModes"));
+            Do($"add modal case {name} ({max} modes) like {from}", e => e.AddModalCase(name, from, max, min));
+        }
+        foreach (var name in wasCases.Keys.Where(n => !nowCases.ContainsKey(n))) { owned.Add(("Case", name)); Delete($"delete load case {name}", e => e.DeleteLoadCase(name)); }
+        {
+            var a = T(was, "CASE - STATIC 1 - LOAD ASSIGNMENTS").GroupBy(r => S(r, "Case")).ToDictionary(g => g.Key, g => g.ToList());
+            foreach (var g in T(now, "CASE - STATIC 1 - LOAD ASSIGNMENTS").GroupBy(r => S(r, "Case")))
+            {
+                if (!a.TryGetValue(g.Key, out var old) || owned.Contains(("Case", g.Key))) continue;
+                foreach (var r in old.Concat(g)) Handled("CASE - STATIC 1 - LOAD ASSIGNMENTS", r);
+                if (string.Join("\n", old.Select(Row)) == string.Join("\n", g.Select(Row))) continue;
+                if (g.Any(r => S(r, "LoadType") != "Load pattern")) { No($"loads of case {g.Key}"); continue; }
+                var loads = g.Select(r => (S(r, "LoadName"), D(r, "LoadSF"))).ToList(); var c = g.Key;
+                Do($"case {c}: loads {string.Join(", ", loads.Select(l => N(l.Item2) + " " + l.Item1))}", e => e.SetCaseLoads(c, loads));
+            }
+        }
+
+        // Any other changed value of a row both have, where SAP2000's own save showed that field changed alone.
+        foreach (var (table, proven) in SdbEdits.ProvenFields)
+        {
+            var a = T(was, table); var b = T(now, table);
+            if (a.Count != b.Count || a.Count == 0) continue;
+            for (var i = 0; i < a.Count; i++)
+            {
+                if (Row(a[i]) == Row(b[i])) continue;
+                var changed = b[i].Where(kv => S(a[i], kv.Key) != kv.Value).Select(kv => kv.Key).Concat(a[i].Keys.Where(k => !b[i].ContainsKey(k))).Distinct().ToList();
+                if (changed.Count == 0 || !changed.All(c => proven.Contains(c, StringComparer.OrdinalIgnoreCase))) continue;
+                if (handled.Contains(table + "|" + Row(b[i]))) continue;
+                Handled(table, a[i]); Handled(table, b[i]);
+                var (t, row) = (table, i);
+                foreach (var c in changed) { var v = S(b[i], c); Do($"{table} row {i + 1}: {c} = {v}", e => e.SetField(t, row, c, v)); }
+            }
+        }
+
+        // Every other difference is named.
+        bool Owned(Dictionary<string, string> r) => r.Any(kv => owned.Contains((kv.Key, kv.Value)));
+        foreach (var t in was.Keys.Union(now.Keys).Where(t => !Covered.Contains(t)))
+        {
+            var (gone, added) = Diff(T(was, t), T(now, t));
+            foreach (var r in gone.Concat(added)) if (Owned(r)) Handled(t, r);
+        }
+        foreach (var d in Differences(was, now))
+        {
+            var rest = d.Split(": ", 2)[1];
+            var table = rest.Split(": ", 2)[0];
+            if (handled.Contains(table + "|" + rest.Split(": ", 2)[1])) continue;
+            if (Covered.Contains(table) && table is "FRAME LOADS - DISTRIBUTED" or "AREA LOADS - UNIFORM" or "COMBINATION DEFINITIONS") continue;
+            refused.Add(d.Replace("only in the Engine: ", "the Engine's row ").Replace("only in the file: ", "the file's row ") + " is not written into the .SDB yet");
+            if (refused.Count > 20) break;
+        }
+        plan.AddRange(deletes);
+        return plan;
+    }
+
+    /// <summary>SAP2000's object names in number order where they are numbers.</summary>
+    static readonly IComparer<string> Numeric = Comparer<string>.Create((a, b) =>
+        long.TryParse(a, out var x) && long.TryParse(b, out var y) ? x.CompareTo(y) : string.CompareOrdinal(a, b));
+}
