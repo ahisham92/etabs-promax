@@ -121,6 +121,12 @@ public static class SdbSave
         var o = new Dictionary<string, List<Dictionary<string, string>>>(StringComparer.OrdinalIgnoreCase);
         foreach (var (table, rows) in engine)
         {
+            // A link the Engine made has no colour, stiffness factor or DJ of its own: SAP2000 gives it those (z004, z005).
+            if (table.StartsWith("LINK PROPERTY DEFINITIONS", StringComparison.OrdinalIgnoreCase) && file.TryGetValue(table, out var fileLinks))
+                foreach (var r in rows)
+                    if (fileLinks.Find(x => S(x, "Link") == S(r, "Link") && S(x, "DOF") == S(r, "DOF")) is { } had)
+                        foreach (var k in new[] { "Color", "StiffDFact", "DJ" })
+                            if (!r.ContainsKey(k) && had.TryGetValue(k, out var v)) r[k] = v;
             var fields = file.TryGetValue(table, out var f) && f.Count > 0 ? f.SelectMany(r => r.Keys).ToHashSet(StringComparer.OrdinalIgnoreCase) : null;
             o[table] = rows.Where(r => !r.Any(kv => gone.Contains((kv.Key, kv.Value))))
                 .Select(r => fields is null ? r : r.Where(kv => fields.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase)).ToList();
@@ -668,7 +674,7 @@ public static class SdbSave
                 var ce = names.Select(n => linkDofs.Find(d => S(d, "DOF") == n) is { } d && d.ContainsKey("TransCE") ? D(d, "TransCE") : linkDofs.Find(d => S(d, "DOF") == n) is { } d2 && d2.ContainsKey("RotCE") ? D(d2, "RotCE") : 0).ToArray();
                 var general = r;
                 owned.Add(("Link", name));
-                Do($"add linear link property {name}", e => e.AddLinearLink(name, on, fixedDof, ke, ce, general));
+                Do($"add linear link property {name}", e => e.AddLinearLink(name, on, fixedDof, ke, ce, S(general, "Color") is { Length: > 0 } lc ? Color(lc) : 8421504));
             }
             foreach (var (name, old) in a.Where(kv => !ByKey(now, "LINK PROPERTY DEFINITIONS 01 - GENERAL", "Link").ContainsKey(kv.Key))) { Handled("LINK PROPERTY DEFINITIONS 01 - GENERAL", old); No($"deleting link property {name}"); }
         }

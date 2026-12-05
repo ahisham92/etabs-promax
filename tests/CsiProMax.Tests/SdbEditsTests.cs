@@ -747,6 +747,9 @@ static class SdbEditsTests
                     // (z007 loads on, DEAD 1) and a new one made the default (z008), each from v005. (z006, added mass
                     // off, came back unchanged from SAP2000, so it proves nothing.)
                     Same("z007", (e, _) => e.SetMassSource("MSSSRC1", true, true, [("DEAD", 1)], true), folder: writerZ, from: Path.GetRelativePath(writerZ, Path.Combine(dir, "v005")));
+                    // z004, z005: linear link properties (the base has none, so the first is SAP2000's own record; z005's colour from its save).
+                    Same("z004", (e, _) => e.AddLinearLink("BTN LINK", [true, false, false, false, false, false], new bool[6], [1000, 0, 0, 0, 0, 0], new double[6], 8421504), folder: writerZ, from: Path.GetRelativePath(writerZ, Path.Combine(dir, "v005")));
+                    Same("z005", (e, sap) => e.AddLinearLink("BTN LINK3", [true, true, true, false, false, false], new bool[6], [1000, 2000, 3000, 0, 0, 0], [10, 20, 30, 0, 0, 0], sap.Section(1).Field("LinkProperties")!.Items![0].Field("Color")!.Number), folder: writerZ, from: Path.GetRelativePath(writerZ, Path.Combine(dir, "v005")));
                     Same("z008", (e, _) => e.AddMassSource("BTN MASS", true, true, [], true), folder: writerZ, from: Path.GetRelativePath(writerZ, Path.Combine(dir, "v005")));
                 }
                 var writer2 = Environment.GetEnvironmentVariable("CPM_SAP_WRITER2");
