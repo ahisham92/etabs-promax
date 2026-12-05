@@ -575,7 +575,16 @@ public static class EdbSave
                 if (cpWas is null && cpNow is { } cp) Do($"{label}: cardinal point {N(cp)}", e => e.SetCardinalPoint(unique, (int)cp));
                 else No($"{label}: cardinal point {(cpNow is { } x ? N(x) : "10")}");
             }
-            string[] handled = [.. FrameModifierKeys, "RELEASE", "PIER", "CARDINALPT"];
+            // End length offsets of the user's (assign_frame_data / assign_joint_data), where the frame had none.
+            var (offIWas, offINow) = (Number(old.Extra, "LENGTHOFFI"), Number(a.Extra, "LENGTHOFFI"));
+            var (offJNow, rigidNow) = (Number(a.Extra, "LENGTHOFFJ"), Number(a.Extra, "RIGIDZONE"));
+            if (offIWas != offINow || Number(old.Extra, "LENGTHOFFJ") != offJNow || Number(old.Extra, "RIGIDZONE") != rigidNow)
+            {
+                if (offIWas is null && Number(old.Extra, "LENGTHOFFJ") is null && Number(old.Extra, "RIGIDZONE") is null)
+                    Do($"{label}: end offsets {N(offINow ?? 0)} {N(offJNow ?? 0)} {N(rigidNow ?? 0)}", e => e.SetEndOffsets(unique, offINow ?? 0, offJNow ?? 0, rigidNow ?? 0));
+                else No($"{label}: changing end offsets it has already");
+            }
+            string[] handled = [.. FrameModifierKeys, "RELEASE", "PIER", "CARDINALPT", "LENGTHOFFI", "LENGTHOFFJ", "RIGIDZONE"];
             if (Rest(old.Extra, "ANG", handled) != Rest(a.Extra, "ANG", handled)) No($"{label}: other assignments ({Rest(a.Extra, "ANG", handled)})");
         }
 

@@ -195,6 +195,16 @@ static class EdbSaveTests
             Check(r.Written, "refused: " + string.Join("; ", r.Refused));
         });
 
+        // Assign > Frame > End Length Offsets on a beam with none (assign_frame_data in the every-button test).
+        yield return ("edb save: end length offsets on a beam with none are written", () =>
+        {
+            var model = EdbSave.Open(copy);
+            var beam = model.LineAssigns.First(x => model.Line(x.Label)?.Kind == LineKind.Beam && x.Extra.All(l => E2kText.Value(l, "LENGTHOFFI") is null && E2kText.Value(l, "RIGIDZONE") is null));
+            beam.Extra.Add(["LENGTHOFFI", "0.137", "LENGTHOFFJ", "0.163", "RIGIDZONE", "0.45"]);
+            var r = EdbSave.Save(copy, model, Out("offsets"));
+            Check(r.Written, "refused: " + string.Join("; ", r.Refused));
+        });
+
         yield return ("edb save: the run copy opened and saved unchanged writes nothing", () =>
         {
             var model = EdbSave.Open(copy);
