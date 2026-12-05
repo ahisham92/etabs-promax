@@ -608,7 +608,12 @@ public sealed partial class EdbEdits
                 c.Items![JUserJoint].Number = 0;
             }
         var pts = corners.Select(c => (X: c.Items![JX].Double, Y: c.Items[JY].Double)).ToArray();
-        var shape = Polygon(pts);
+        // Worked from the first corner, as far out as a real model's plan can be (R24: a 5 m square at x = 990 m gives
+        // ETABS's 6.25 and 104.1666666666667 only so), and moved back for the centroid.
+        var (ox, oy) = pts[0];
+        var local = pts.Select(p => (X: p.X - ox, Y: p.Y - oy)).ToArray();
+        var shape = Polygon(local);
+        shape = (shape.Area, shape.Perimeter, shape.X + ox, shape.Y + oy, shape.Polar);
         if (shape.Area == 0 || shape.Area < 0 && !three) throw Refused("an area whose joints are not counter-clockwise");
         var clockwise = shape.Area < 0;
         var propertyIndex = ShellPropertyIndex(property);
@@ -646,7 +651,7 @@ public sealed partial class EdbEdits
         var edges = f[SCurves].Items ?? throw NoTemplate("the edges of a floor");
         var n = pts.Length;
         for (var e = 0; e < 4; e++) StraightCurve(edges[e], pts[e % n].X, pts[e % n].Y, z, pts[(e + 1) % n].X, pts[(e + 1) % n].Y, z);
-        var tributary = three ? [Math.Abs(shape.Area) / 3, Math.Abs(shape.Area) / 3, Math.Abs(shape.Area) / 3, 0] : Tributary(pts);
+        var tributary = three ? [Math.Abs(shape.Area) / 3, Math.Abs(shape.Area) / 3, Math.Abs(shape.Area) / 3, 0] : Tributary(local);
         for (var e = 0; e < 4; e++) SetDouble(f[STributary].Items![e], tributary[e]);
         if (three)
         {
@@ -671,8 +676,11 @@ public sealed partial class EdbEdits
         SetDouble(f[SCentreX], shape.X);
         SetDouble(f[SCentreY], shape.Y);
         SetDouble(f[SPolar], Math.Abs(shape.Polar));
+        NewFloorDefaults(shell, bay, clockwise);
         shells.Add(shell);
         foreach (var c in corners) Connect(c, AreaObject, shells.Count);
+        ClearStoryDiaphragms();
+        Changed();
         return name;
     }
 
@@ -786,7 +794,7 @@ public sealed partial class EdbEdits
     /// opening bay, and the shell copied from a floor with no property, the opening flag, no slab design record, no
     /// modifiers or loads, its edges, area, perimeter, centroid, polar moment and the area each corner carries.</summary>
     /// <returns>The area's name.</returns>
-    public string AddOpening(IReadOnlyList<(double X, double Y)> corners, double z, string? name = null)
+    public string AddOpening(IReadOnlyList<(double X, double Y)> corners, double z, string? name = null, IReadOnlyList<string?>? pointNames = null)
     {
         if (corners.Count != 4) throw Refused($"an opening of {corners.Count} corners; the series added one of four");
         var shape = Polygon(corners);
@@ -806,8 +814,10 @@ public sealed partial class EdbEdits
 
         var planPoints = new List<long>();
         var corner = new List<Value>();
+        var at = 0;
         foreach (var (x, y) in corners)
         {
+            NewPointName = pointNames?.ElementAtOrDefault(at++);
             var point = AppendPoint(points, x, y, PointName(points));
             points[point - 1].Field("Selected")!.Number = 1;
             planPoints.Add(point);
@@ -837,6 +847,8 @@ public sealed partial class EdbEdits
         bays.Items.Add(bay);
 
         var shell = Fresh(template);
+        // An opening carries no load set of its own, whatever the floor copied had (every-button test, run copy 2026-12-05).
+        if (shell.Field("LoadSet") is { } openingLoadSet) openingLoadSet.Number = 0;
         var g = shell.Items!;
         SetText(g[SName], name);
         g[SBay].Number = bays.Items.Count;
