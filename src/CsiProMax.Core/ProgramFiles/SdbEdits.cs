@@ -685,7 +685,10 @@ public sealed class SdbEdits
         Unlocked();
         if (!UserMaterials.TryGetValue(type, out var d)) throw Refused($"a material of type {type}; the saves had steel (1), concrete (2), rebar (6) and tendon (7)");
         var units = root.Field("StartUp")?.Items?[0].Number; // 6 in every save, all made in kN and m
-        if (units != 6) throw Refused($"a new material in a model whose units are {units}; only kN, m (6) were in the saves");
+        // big-test pile P09 (Tonf, m: units 12): a new steel has the kN values divided by the gravity SAP2000 uses
+        // (9.80665019960652, the gravity SetWeightAndMass uses), with G worked out again as E / (2 (1 + U)) and the
+        // expected strengths as 1.1 times the converted Fy and Fu.
+        var f = units switch { 6 => 1.0, 12 when type == 1 => MaterialGravity, _ => throw Refused($"a new material of type {type} in a model whose units are {units}; kN, m (6) and a steel in Tonf, m (12) were in the saves") };
         var materials = List("Materials");
         if (materials.Any(m => m.Field("Name")?.Text.Equals(name, StringComparison.OrdinalIgnoreCase) == true)) throw new InvalidDataException($"The model already has a material {name}.");
         var template = materials.LastOrDefault(m => Is(m, "S_Material", 2) && m.Field("Type")?.Number == type)
@@ -700,16 +703,26 @@ public sealed class SdbEdits
         if (mat.Items![31].Kind != Kind.Double) throw Refused("a material record of a shape not seen");
         SetDouble(mat.Items[31], 0);
         if (mat.Field("Temperatures")!.Items is not [{ } t0]) throw Refused("a material with more than one temperature");
-        SetDouble(t0.Field("UnitMass")!, d.Mass);
-        SetDouble(t0.Field("UnitWeight")!, d.Weight);
-        foreach (var (field, values) in new[] { ("E", d.E), ("G", d.G), ("U", d.U), ("A", d.A) })
+        SetDouble(t0.Field("UnitMass")!, d.Mass / f);
+        SetDouble(t0.Field("UnitWeight")!, d.Weight / f);
+        var e = d.E.Select(v => v / f).ToArray();
+        var g = f == 1 ? d.G : d.G.Select((v, i) => v == 0 ? 0 : e[i] / (2 * (1 + d.U[i]))).ToArray();
+        foreach (var (field, values) in new[] { ("E", e), ("G", g), ("U", d.U), ("A", d.A) })
             for (var i = 0; i < 3; i++) SetDouble(t0.Field(field)!.Items![i], values[i]);
         foreach (var (record, field, value) in d.Own)
         {
-            var f = mat.Field(record)!.Field(field)!;
-            if (f.Kind == Kind.Double) SetDouble(f, value); else f.Number = (long)value;
+            var own = mat.Field(record)!.Field(field)!;
+            var stress = !field.StartsWith("Strain") && field != "UltimateStrain" && field != "SSCurveOpt";
+            if (own.Kind == Kind.Double) SetDouble(own, stress ? value / f : value); else own.Number = (long)value;
         }
-        SetDouble(mat.Field("YieldStress")!, d.Yield);
+        SetDouble(mat.Field("YieldStress")!, d.Yield / f);
+        if (f != 1)
+        {
+            var st = mat.Field("Steel")!;
+            SetDouble(st.Field("EffFy")!, st.Field("Fy")!.Double * 1.1);
+            SetDouble(st.Field("EffFu")!, st.Field("Fu")!.Double * 1.1);
+            SetDouble(mat.Field("YieldStress")!, st.Field("EffFy")!.Double);
+        }
         materials.Add(mat);
         Recount("Materials");
     }
@@ -1141,6 +1154,10 @@ public sealed class SdbEdits
         cl.Items = list;
         Count(cl);
         c.Field("NumCases")!.Number = list.Count;
+        // big-test pile P18 (BT-COMB = 1.4 DEAD in a model whose combinations carry design flags): a new combination has
+        // field 16 at 0 and field 22 at the largest case type among its cases, as SetCaseLoads keeps it.
+        if (c.Items![16].Kind is Kind.Int32 or Kind.Int16 or Kind.Byte) c.Items[16].Number = 0;
+        if (!envelope) c.Items[22].Number = list.Max(e => (long)BinaryPrimitives.ReadInt32LittleEndian(CaseBytes(cases[(int)e.Field("Case")!.Number - 1]).AsSpan(CaseType)));
         // Field 23's middle byte and field 24 tell an envelope (1 and 0) from a linear combination (0 and 1).
         var b23 = (byte[])c.Items![23].Bytes.Clone();
         b23[1] = (byte)(envelope ? 1 : 0);
@@ -1330,9 +1347,6 @@ public sealed class SdbEdits
         foreach (var combo in combos)
             if ((combo.Field("Cases")!.Items ?? []).Any(e => e.Items?[0].Number != 0) || combo.Items![22].Kind != Kind.Int32 && combo.Items[22].Kind != Kind.Int16 && combo.Items[22].Kind != Kind.Byte)
                 throw Refused($"changing case {loadCase}, which combination {combo.Field("Name")?.Text} uses with other combinations");
-            else if (combo.Field("Cases")!.Items!.Select(e => BinaryPrimitives.ReadInt32LittleEndian(CaseBytes(cases[(int)e.Field("Case")!.Number - 1]).AsSpan(CaseType)))
-                     .Any(t => t is not (1 or 3)))
-                throw Refused($"changing case {loadCase}, which combination {combo.Field("Name")?.Text} uses with a case of a design type not in the saves");
         var bytes = CaseBytes(c);
         BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CaseType), (int)CaseCodes[caseType].Type);
         BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CaseType2), (int)CaseCodes[types[0]].Second);
@@ -1674,6 +1688,12 @@ public sealed class SdbEdits
         var r = Blank("TYFModifier", 1);
         r.Items![0].Number = 1;
         var place = FramePlace(frame);
+        // big-test pile P14b: a frame that has modifiers already keeps its record, with the new values.
+        if (root.Field("FrameModifiers")?.Items?.FirstOrDefault(x => Is(x, "TYFModifier", 1) && x.Field("Frame")?.Number == place) is { } had)
+        {
+            SetDoubles(had.Field("Modifiers")!, modifiers);
+            return;
+        }
         r.Field("Frame")!.Number = place;
         SetDoubles(r.Field("Modifiers")!, modifiers);
         Append("FrameModifiers", r, "Frame", place, "frame modifiers");
@@ -2225,6 +2245,12 @@ public sealed class SdbEdits
         SetText(section.Field("Name")!, name);
         section.Field("Shape")!.Number = 9;
         section.Field("Concrete")!.Field("ReinfConfig")!.Number = 2;
+        // big-test pile P06 (BT-CIR beside a section made in an older version): PropFrame.SetCircle gives the new section
+        // no GUID and no note, and sets the bridge flag 6 and field 76 (both 1 in x019's copied section already).
+        SetText(section.Items![1], "");
+        SetText(section.Field("Notes")!, "");
+        if (section.Field("Bridge")?.Items is { Count: > 6 } bridge) bridge[6].Number = 1;
+        if (section.Items.Count > 76 && section.Items[76].Kind is Kind.Int32 or Kind.Int16 or Kind.Byte) section.Items[76].Number = 1;
         foreach (var (field, value) in CircleProperties(diameter)) SetDouble(section.Field(field)!, value);
         var time = section.Field("TimeDependent") ?? throw NoTemplate("a section's time-dependent record");
         if (time.Items is not { Count: > 1 } || time.Items[1].Kind != Kind.Double) throw NoTemplate("a section's notional size");
@@ -2365,8 +2391,8 @@ public sealed class SdbEdits
         if (p < 0) throw new InvalidDataException($"The model has no load pattern {pattern}.");
         if (relA < 0 || relB > 1 || relA >= relB) throw Refused($"a line load from {N(relA)} to {N(relB)} of the length");
         var loads = List("FrameDistributedLoads", create: true);
-        if (loads.Any(l => l.Field("Frame")?.Number == frames.IndexOf(f) + 1 && l.Field("LoadPattern")?.Number == p + 1))
-            throw Refused($"a second line load on frame {frame} in {pattern}; SAP2000 replaces or adds to one, which the series did not show");
+        // big-test pile P15: a further load on a frame that has some in the same pattern (SetLoadDistributed with Replace
+        // False) is added at the end of the list, as any other line load is.
         static bool Fits(Value l) => Is(l, "TYFDLoad", 1) && l.Field("Direction")?.Number is 2 or 4 or 5 or Gravity;
         var template = loads.LastOrDefault(Fits) ?? (shapes?.Section(1).Field("FrameDistributedLoads")?.Items ?? []).LastOrDefault(Fits)
             ?? throw NoTemplate("a line load (give a file that has one)");

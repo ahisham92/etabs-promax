@@ -423,7 +423,10 @@ static class SdbEditsTests
             Check(l.Field("Frame")!.Number == 10 && l.Field("LoadPattern")!.Number == 2 && l.Field("Direction")!.Number == 10 && l.Field("ValueA")!.Double == 5 && l.Field("ValueB")!.Double == 5, "5 on frame 10, gravity");
             Refused(() => new SdbEdits(Open(Model())).AddFrameLoad("10", "LIVE", 5), "nothing to copy", "a line load with no record to copy");
             Refused(() => new SdbEdits(back).AddLoadPattern("LL2", "LIVE"), "a second load pattern named LL2", "a pattern name used already");
-            Refused(() => new SdbEdits(back).AddFrameLoad("10", "LL2", 1), "a second line load", "a second load on the same frame and pattern");
+            // big-test pile P15 (2026-12-05): a further load on the same frame and pattern is added at the end of the list.
+            var twice = Open(back.Write());
+            new SdbEdits(twice).AddFrameLoad("10", "LL2", 1);
+            Check(List(twice, "FrameDistributedLoads").Count == List(back, "FrameDistributedLoads").Count + 1, "a second load on the same frame and pattern is added");
             Refused(() => new SdbEdits(back).AddLoadPattern("D2", "LIVE", 1), "design type 1", "a dead pattern made from a live one");
             var other = Open(Model());
             new SdbEdits(other).AddLoadPattern("W", "LIVE", 8);
@@ -834,6 +837,40 @@ static class SdbEditsTests
                 }, folder: writer);
                 Same("x011", (e, sap) => { e.AddUserMaterial("B500", 6, NewColour(sap)); e.SetRebarStrengths("B500", 500000, 550000, 455054.02070804144, 682581.0310620621); }, folder: writer);
                 Same("x012", (e, sap) => { e.AddUserMaterial("T1860", 7, NewColour(sap)); e.SetTendonStrengths("T1860", 1674000, 1860000); }, folder: writer);
+                var big = Environment.GetEnvironmentVariable("CPM_SAP_BIG");
+                if (!string.IsNullOrEmpty(big) && File.Exists(Path.Combine(big, "P01.sdb")))
+                {
+                    // big-test pile (2026-12-05): SAP2000 26.3's own one-change saves on Ahmed's real pile model (Tonf, m), each
+                    // against P01, the same model opened and saved with no change. The display flags of the joints that
+                    // existed (rewritten on every open) are left out; a new joint's own flags are kept.
+                    void Pile(string id, Action<SdbEdits, ProgramModel> edit, string from = "P01")
+                    {
+                        var m = ProgramModel.Open(Path.Combine(big, from + ".sdb"));
+                        var sap = ProgramModel.Open(Path.Combine(big, id + ".sdb"));
+                        try { edit(new SdbEdits(m), sap); }
+                        catch (InvalidDataException ex) { failures.Add($"{id}: refused: {ex.Message}"); return; }
+                        bool Kept(string l) => !Noise(l) && !FlagLine(l);
+                        var diff = Differences(Flatten(sap.Section(1)).Where(Kept).ToList(), Flatten(Open(m.Write()).Section(1)).Where(Kept).ToList());
+                        if (diff.Length > 0) failures.Add($"{id}: {diff}");
+                    }
+                    long Last(ProgramModel sap, string list) => sap.Section(1).Field(list)!.Items![^1].Field("Color")!.Number;
+                    Pile("P06", (e, sap) => e.AddCircleSection("BT-CIR", "TRANSVERSE BEAMS", 1.0, Last(sap, "FrameSections")));
+                    Pile("P07", (e, _) => e.SetFrameEndOffsets("213", 0.1, 0.1, 0.5));
+                    Pile("P08", (e, _) => e.SetCaseLoads("DEAD", [("DEAD", 1), ("Live", 0.5)]));
+                    Pile("P09", (e, sap) => e.AddUserMaterial("BT-S", 1, Last(sap, "Materials")));
+                    Pile("P11", (e, sap) =>
+                    {
+                        e.AddGroup("BT-G", Last(sap, "Groups"), ["Selection", "SectionCut", "Steel", "Concrete", "Aluminum", "ColdFormed", "Stage", "Bridge", "AutoSeismic", "AutoWind", "MassWeight"]);
+                        e.AddToGroup("BT-G", "frame", "213");
+                    });
+                    Pile("P13", (e, _) => Check(e.AddJoint(41, 31, 20) == "7293", "the new joint is 7293, the last plus 1"));
+                    Pile("P14a", (e, _) => e.SetFrameModifiers("213", [1, 1, 1, 0.5, 0.35, 0.35, 1, 1]));
+                    Pile("P14b", (e, _) => e.SetFrameModifiers("213", [1, 1, 1, 0.7, 0.7, 0.7, 1, 1]), "P14a");
+                    Pile("P15", (e, _) => e.AddFrameLoad("1", "Ft-x", 0.77, null, 0, 1, 4));
+                    Pile("P16", (e, _) => e.AddAreaLoad("62", "DEAD", 0.33));
+                    Pile("P17", (e, _) => e.AddFrameLoad("213", "DEAD", 0.55));
+                    Pile("P18", (e, _) => e.AddCombination("BT-COMB", false, [("DEAD", false, 1.4)]));
+                }
                 Same("x043", (e, _) => e.DeleteArea("1"), folder: writer);
                 Same("x004", (e, sap) =>
                 {
