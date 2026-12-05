@@ -186,6 +186,8 @@ public static class HandTools
                 splices.Add((r.Name, g.Flag("splice", before.Item1), Num(g, "splice_height") ?? before.Item2, g.TryGetProperty("color", out _) ? Opt(g, "color") : before.Item3));
                 list.Add(story);
             }
+            // Columns and walls over more than one story keep their ends where they are, as ETABS does (S02, Ahmed 2026-12-05).
+            CsiProMax.Model.StorySpans.Keep(m, m.Stories.Select(x => x.Name).ToList(), list.Select(x => x.Name).ToList(), rename);
             m.Stories = list;
             CsiProMax.Model.EtabsObjects.FollowLevels(m);
             StoryGridOptions.SetSplices(m, splices);
