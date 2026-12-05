@@ -15,6 +15,20 @@ public static class ModelerFieldSteps
 {
     public const string Section = "The Modeler (no CSI program needed)";
 
+    /// <summary>
+    /// Steps that put another program's own tables into the model (SAP2000's or SAFE's forms, for the .s2k or .f2k the same
+    /// field model writes) run with the model made for that program, and the model's program comes back after: an ETABS
+    /// model takes only ETABS's input (Ahmed 2026-12-05, "exactly the ETABS input as is").
+    /// </summary>
+    public static void ForProgram(FieldContext ctx, string program, Action steps)
+    {
+        var was = (ctx.Link as OfflineEtabs)?.Model.Target is { Length: > 0 } t ? t : CsiProMax.Model.ProgramOptions.Etabs;
+        if (was == program) { steps(); return; }
+        ctx.Tool("set_model_program", $$"""{"program":{{Q(program)}}}""", step: $"tool set_model_program, the model made for {CsiProMax.Model.StructuralModel.TargetName(program)} for its own forms");
+        try { steps(); }
+        finally { ctx.Tool("set_model_program", $$"""{"program":{{Q(was)}}}""", step: "tool set_model_program, the model's own program back"); }
+    }
+
     /// <summary>The scratch model's name: its files, in every program, start with this.</summary>
     public const string ModelName = "cpm-field-test";
 
