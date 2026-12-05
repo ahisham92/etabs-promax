@@ -160,6 +160,20 @@ public static class SdbSave
 
     /// <summary>The rows only in one of two sets of tables, as "only in the file" / "only in the Engine". Rows of the load
     /// case tables that name a pattern added by the Engine are SAP2000's own (a new pattern brings its linear static case).</summary>
+    /// <summary>A row that says only what a frame has anyway: offsets of 0 at both ends, or the centroid insertion point
+    /// with no joint offsets. SAP2000's own save P07 (pile, end offsets on frame 213) reads with such rows for the frames
+    /// after it, so they are not a difference (button test, 2026-12-05).</summary>
+    static bool Plain(string table, Dictionary<string, string> r)
+    {
+        bool Zero(string k) => !r.ContainsKey(k) || Value(S(r, k)) == "0";
+        if (table.Equals("FRAME OFFSET ALONG LENGTH ASSIGNMENTS", StringComparison.OrdinalIgnoreCase))
+            return Zero("LengthI") && Zero("LengthJ") && Zero("RigidFactor");
+        if (table.Equals("FRAME INSERTION POINT ASSIGNMENTS", StringComparison.OrdinalIgnoreCase))
+            return (S(r, "CardinalPt") is var c && (c.Length == 0 || c.StartsWith("10", StringComparison.Ordinal)))
+                && new[] { "JtOffsetXI", "JtOffsetYI", "JtOffsetZI", "JtOffsetXJ", "JtOffsetYJ", "JtOffsetZJ" }.All(Zero) && !Yes(r, "Mirror2") && !Yes(r, "Mirror3");
+        return false;
+    }
+
     public static List<string> Differences(Dictionary<string, List<Dictionary<string, string>>> file, Dictionary<string, List<Dictionary<string, string>>> engine, IReadOnlyCollection<string>? addedPatterns = null)
     {
         var list = new List<string>();
@@ -169,8 +183,8 @@ public static class SdbSave
             // The load case of a pattern the Engine added is SAP2000's own (EdbSave does the same for ETABS's LOADCASE line).
             bool Own(Dictionary<string, string> r) => addedPatterns is { Count: > 0 } && (table.StartsWith("LOAD CASE", StringComparison.OrdinalIgnoreCase) || table.StartsWith("CASE -", StringComparison.OrdinalIgnoreCase))
                 && addedPatterns.Any(p => r.Values.Contains(p, StringComparer.Ordinal));
-            foreach (var r in gone) if (!Own(r)) list.Add($"only in the file: {table}: {Row(r)}");
-            foreach (var r in added) if (!Own(r)) list.Add($"only in the Engine: {table}: {Row(r)}");
+            foreach (var r in gone) if (!Own(r) && !Plain(table, r)) list.Add($"only in the file: {table}: {Row(r)}");
+            foreach (var r in added) if (!Own(r) && !Plain(table, r)) list.Add($"only in the Engine: {table}: {Row(r)}");
         }
         return list;
     }
