@@ -543,7 +543,7 @@ public static class RealModelField
 
     /// <summary>A combination the program's design makes itself (DCon1, DStlS2, DALM1: SAP2000 24's aluminium, the colleague's 2026-12-05 run).</summary>
     internal static bool DesignCombination(string name) =>
-        System.Text.RegularExpressions.Regex.IsMatch(name.Trim(), @"^D(Con|Stl|Wal|Cmp|Alum|Alm|Cold|Slb)[A-Za-z]*\d+$");
+        System.Text.RegularExpressions.Regex.IsMatch(name.Trim(), @"^D(Con|Stl|Wal|Cmp|Alum|Alm|Cold|Slb)[A-Za-z]*\d+$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
     /// <summary>A table the design run writes (design overwrites and design combination data the program fills in
     /// when it designs): the original model, read before its own design run, does not have it yet.</summary>
