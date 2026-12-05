@@ -558,6 +558,22 @@ public static partial class EdbSave
             // A material with no rectangle of its own yet (just added): a rectangle of another concrete, given this material.
             var otherMaterial = like is null;
             like ??= was.FrameSections.LastOrDefault(w => Rect(w) && DefineTables.Rebar(was, w.Name)?.GetValueOrDefault("TYPE") == bars?.GetValueOrDefault("TYPE"));
+            // A concrete trapezoid (Ahmed 2026-12-05: accepted with the torsion constant not ETABS's own, EdbEdits.AddTrapezoidSection),
+            // from a column rectangle with bars, of the same material where the file has one.
+            if (f.Shape.Equals("Concrete Trapezoid", StringComparison.OrdinalIgnoreCase) && f.Number("D") is { } td && f.Number("B") is { } tb && f.Number("BB") is { } tbb)
+            {
+                var columns = was.FrameSections.Where(w => Rect(w) && DefineTables.Rebar(was, w.Name)?.GetValueOrDefault("TYPE") == "Column").ToList();
+                var column = columns.LastOrDefault(w => w.Material == f.Material) ?? columns.LastOrDefault();
+                if (column is null) { No($"frame section {f.Name} (a trapezoid, and the file has no concrete column rectangle to copy)"); continue; }
+                var (tmods, tother) = (FrameModifiers(f.Lines), column.Material != f.Material);
+                Do($"add trapezoid {f.Name} {N(td)} x {N(tb)} x {N(tbb)}", e =>
+                {
+                    e.AddTrapezoidSection(f.Name, column.Name, td, tb, tbb);
+                    if (tother) e.SetSectionMaterial(f.Name, f.Material, frame: true);
+                    e.SetFrameSectionModifiers(f.Name, tmods);
+                });
+                continue;
+            }
             if (!Rect(f) || like is null || f.Number("D") is not { } d || f.Number("B") is not { } b) { No($"frame section {f.Name} ({f.Shape})"); continue; }
             var mods = FrameModifiers(f.Lines);
             Do($"add frame section {f.Name} {N(d)} x {N(b)}", e =>
