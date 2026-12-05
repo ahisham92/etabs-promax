@@ -239,6 +239,11 @@ public static class EdbSave
         var plan = new List<(string, Action<EdbEdits>)>();
         void Do(string what, Action<EdbEdits> step) { plan.Add((what, step)); edits.Add(what); }
         void No(string what) => refused.Add(what + " is not written into the .EDB by the Engine yet");
+        // Definition deletes run before every other step, users before what they use (combinations, cases, patterns,
+        // slab/wall properties, frame sections, materials), each list from its end: a definition is taken from the end of
+        // its list (EdbEdits.DeleteMaterial and the rest), so nothing added in the same save may come after it first.
+        var deletes = new List<(int Order, string What, Action<EdbEdits> Step)>();
+        void Delete(int order, string what, Action<EdbEdits> step) { deletes.Add((order, what, step)); edits.Add(what); }
 
         // Load patterns: new ones of a type the model has.
         var patterns = was.LoadPatterns.Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
@@ -249,7 +254,7 @@ public static class EdbSave
             var sw = p.SelfWeight;
             Do($"add load pattern {p.Name} ({p.Type})", e => e.AddLoadPattern(p.Name, type, sw));
         }
-        foreach (var p in was.LoadPatterns.Where(p => now.LoadPatterns.All(q => q.Name != p.Name))) No($"deleting load pattern {p.Name}");
+        foreach (var p in Enumerable.Reverse(was.LoadPatterns).Where(p => now.LoadPatterns.All(q => q.Name != p.Name))) Delete(3, $"delete load pattern {p.Name}", e => e.DeleteLoadPattern(p.Name));
 
         // Combinations: new linear-add ones.
         var combos = was.Combos.Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
@@ -267,7 +272,7 @@ public static class EdbSave
             if (!ok || cases.Count == 0) { No($"combination {c.Name}"); continue; }
             Do($"add combination {c.Name}", e => e.AddCombination(c.Name, cases));
         }
-        foreach (var c in was.Combos.Where(c => now.Combos.All(q => q.Name != c.Name))) No($"deleting combination {c.Name}");
+        foreach (var c in Enumerable.Reverse(was.Combos).Where(c => now.Combos.All(q => q.Name != c.Name))) Delete(1, $"delete combination {c.Name}", e => e.DeleteCombination(c.Name));
 
         // Materials: a new concrete, copied from a concrete the file has, with its own strength.
         foreach (var m in now.Materials.Where(m => was.Materials.All(w => w.Name != m.Name)))
@@ -277,7 +282,7 @@ public static class EdbSave
             var (grade, weight, em, um, am) = (m.Get("GRADE"), m.Number("WEIGHTPERVOLUME"), m.Number("E"), m.Number("U"), m.Number("A"));
             Do($"add concrete {m.Name}", e => { e.AddConcreteMaterial(m.Name, like.Name, fc); e.SetMaterialValues(m.Name, grade, weight, em, um, am); });
         }
-        foreach (var m in was.Materials.Where(m => now.Materials.All(w => w.Name != m.Name))) No($"deleting material {m.Name}");
+        foreach (var m in Enumerable.Reverse(was.Materials).Where(m => now.Materials.All(w => w.Name != m.Name))) Delete(6, $"delete material {m.Name}", e => e.DeleteMaterial(m.Name));
 
         // Frame sections: a new concrete rectangle, from a rectangle of the same material the file has.
         foreach (var f in now.FrameSections.Where(f => was.FrameSections.All(w => w.Name != f.Name)))
@@ -298,7 +303,7 @@ public static class EdbSave
                     e.SetBeamRebar(f.Name, bars["LONGBARMATERIAL"], bars["CONFINEBARMATERIAL"], top, bottom);
             });
         }
-        foreach (var f in was.FrameSections.Where(f => now.FrameSections.All(w => w.Name != f.Name))) No($"deleting frame section {f.Name}");
+        foreach (var f in Enumerable.Reverse(was.FrameSections).Where(f => now.FrameSections.All(w => w.Name != f.Name))) Delete(4, $"delete frame section {f.Name}", e => e.DeleteFrameSection(f.Name));
 
         // Slab and wall properties: a new one of a kind the file has, with its own thickness.
         foreach (var sp in now.ShellSections.Where(x => was.ShellSections.All(w => w.Name != x.Name)))
@@ -312,7 +317,7 @@ public static class EdbSave
             if (kind == "Slab") Do($"add slab property {sp.Name} {N(t)}", e => { e.AddSlabProperty(sp.Name, like.Name, t); e.SetShellPropertyModifiers(sp.Name, shellMods); });
             else Do($"add wall property {sp.Name} {N(t)}", e => { e.AddWallProperty(sp.Name, like.Name, t); e.SetShellPropertyModifiers(sp.Name, shellMods); });
         }
-        foreach (var x in was.ShellSections.Where(x => now.ShellSections.All(w => w.Name != x.Name))) No($"deleting shell property {x.Name}");
+        foreach (var x in Enumerable.Reverse(was.ShellSections).Where(x => now.ShellSections.All(w => w.Name != x.Name))) Delete(5, $"delete shell property {x.Name}", e => e.DeleteShellProperty(x.Name));
 
         // Story heights.
         foreach (var st in now.Stories)
@@ -333,7 +338,7 @@ public static class EdbSave
             if (!ok || loads.Count == 0) { No($"load case {c.Name}"); continue; }
             Do($"add linear static case {c.Name}", e => e.AddLinearStaticCase(c.Name, loads));
         }
-        foreach (var c in was.LoadCases.Where(c => now.LoadCases.All(w => w.Name != c.Name))) No($"deleting load case {c.Name}");
+        foreach (var c in Enumerable.Reverse(was.LoadCases).Where(c => now.LoadCases.All(w => w.Name != c.Name))) Delete(2, $"delete load case {c.Name}", e => e.DeleteLoadCase(c.Name));
 
         // New objects: beams and columns, floors and walls, each with the Engine's own label and the section it has.
         var newJoints = new Dictionary<(string, string), string>();
@@ -552,6 +557,7 @@ public static class EdbSave
             refused.Add(d.Replace("only in the Engine: ", "the Engine's line ").Replace("only in the file: ", "the file's line ") + " is not written into the .EDB yet");
             if (refused.Count > 20) break;
         }
+        plan.InsertRange(0, deletes.OrderBy(d => d.Order).Select(d => (d.What, d.Step)));
         return plan;
     }
 
