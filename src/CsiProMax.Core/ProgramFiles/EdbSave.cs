@@ -236,6 +236,12 @@ public static class EdbSave
             // the same spring (every-button run 2026-12-05).
             if (line.StartsWith("AREASPRING ", StringComparison.Ordinal))
                 line = Regex.Replace(Regex.Replace(line, " STIFFNESSOPTION \"USERDEFINED\"", ""), " U[123] 0(?= |$)", "");
+            // A point spring the same way (N05 of 2026-12-05): the form's user stiffnesses are the file's quick linear spring.
+            if (line.StartsWith("POINTSPRING ", StringComparison.Ordinal))
+            {
+                if (line.EndsWith(" NONLINEAROPTION \"NONE\"", StringComparison.Ordinal)) continue;
+                line = Regex.Replace(Regex.Replace(line, " STIFFNESSOPTION \"USERDEFINED\"", " NONLINEARSPECOPTION \"QUICK\""), " [UR][XYZ] 0(?= |$)", "");
+            }
             if (line.StartsWith("LINEASSIGN ", StringComparison.Ordinal) || line.StartsWith("AREAASSIGN ", StringComparison.Ordinal) || line.StartsWith("POINTASSIGN ", StringComparison.Ordinal))
             {
                 var t = E2kText.Tokenize(line);
@@ -859,12 +865,30 @@ public static class EdbSave
                     var semi = w[3] == "SEMIRIGID";
                     Do($"add diaphragm {name}{(semi ? " (semi-rigid)" : "")}", e => e.AddDiaphragm(name, semi)); takenLines.Add(text); break;
                 }
+                case "NAMEDFMODIFIER" or "NAMEDSHMODIFIER" when !FileHas(w[0], w[1]):
+                {
+                    var words = w[0] == "NAMEDFMODIFIER" ? new[] { "PROPMODA", "PROPMODA2", "PROPMODA3", "PROPMODT", "PROPMODI22", "PROPMODI33", "PROPMODM", "PROPMODW" }
+                        : ["PROPMODF11", "PROPMODF22", "PROPMODF12", "PROPMODM11", "PROPMODM22", "PROPMODM12", "PROPMODV13", "PROPMODV23", "PROPMODM", "PROPMODW"];
+                    if ((w.Count - 2) % 2 != 0 || Enumerable.Range(0, (w.Count - 2) / 2).Any(k => !words.Contains(w[2 + 2 * k]))) break;
+                    var values = words.Select(k => Number(w, k) ?? 1).ToList();
+                    if (w[0] == "NAMEDFMODIFIER") Do($"add named frame modifiers {name}", e => e.AddNamedFrameModifier(name, values));
+                    else Do($"add named shell modifiers {name}", e => e.AddNamedShellModifier(name, values));
+                    takenLines.Add(text); break;
+                }
+                case "NAMEDFRELEASE" when w.Count == 4 && w[2] == "RELEASE" && !FileHas("NAMEDFRELEASE", w[1]):
+                {
+                    var release = Uq(w[3]);
+                    Do($"add named frame release {name} ({release})", e => e.AddNamedFrameRelease(name, release));
+                    takenLines.Add(text);
+                    foreach (var bare in engineOnly.Where(x => x.Words.Count == 2 && x.Words[0] == "NAMEDFRELEASE" && x.Words[1] == w[1])) takenLines.Add(bare.Text);
+                    break;
+                }
                 case "AREASPRING" when (w.Count == 10 && Uq(E2kText.Value(w, "STIFFNESSOPTION") ?? "") == "USERDEFINED" || w.Count is 4 or 6 or 8 && E2kText.Value(w, "STIFFNESSOPTION") is null) && !FileHas("AREASPRING", w[1])
                     && (Number(w, "U1") ?? 0) is var u1 && (Number(w, "U2") ?? 0) is var u2 && (Number(w, "U3") ?? 0) is var u3:
                     Do($"add area spring {name}", e => e.AddAreaSpring(name, u1, u2, u3)); takenLines.Add(text); break;
-                case "POINTSPRING" when w.Count == 16 && !FileHas("POINTSPRING", w[1]) && new[] { "UX", "UY", "UZ", "RX", "RY", "RZ" }.Select(k => Number(w, k)).ToList() is var k6 && k6.All(v => v is not null):
+                case "POINTSPRING" when Uq(E2kText.Value(w, "NONLINEARSPECOPTION") ?? "") == "QUICK" && !FileHas("POINTSPRING", w[1]):
                 {
-                    var stiffness = k6.Select(v => v!.Value).ToList();
+                    var stiffness = new[] { "UX", "UY", "UZ", "RX", "RY", "RZ" }.Select(k => Number(w, k) ?? 0).ToList();
                     Do($"add point spring {name}", e => e.AddPointSpring(name, "first", stiffness)); takenLines.Add(text); break;
                 }
             }

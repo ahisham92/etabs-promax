@@ -126,6 +126,7 @@ public static partial class EdbModel
             PanelZones();
             PointSprings();
             AreaSprings();
+            NamedSets();
             PierSpandrelNames();
             Objects();
             PointCoordinates();
@@ -588,6 +589,47 @@ public static partial class EdbModel
                 foreach (var u in new[] { "U1", "U2", "U3" })
                     if (a.Field(u)!.Double != 0) words.AddRange([u, N(a.Field(u)!.Double)]);
                 Line([.. words]);
+            }
+        }
+
+        /// <summary>Named property sets, the three lists at the end of section 2 (pc-captures/edb-named-sets N01-N03,
+        /// 2026-12-05), in ETABS's own words: modifiers other than 1, and a frame release's ends.</summary>
+        void NamedSets()
+        {
+            if (s2.Items!.LastOrDefault(v => v.Kind == Kind.Tail)?.Items is not { Count: 3 } lists) return;
+            string[] frameWords = ["PROPMODA", "PROPMODA2", "PROPMODA3", "PROPMODT", "PROPMODI22", "PROPMODI33", "PROPMODM", "PROPMODW"];
+            string[] shellWords = ["PROPMODF11", "PROPMODF22", "PROPMODF12", "PROPMODM11", "PROPMODM22", "PROPMODM12", "PROPMODV13", "PROPMODV23", "PROPMODM", "PROPMODW"];
+            void Modifiers(Value list, string heading, string word, string[] words)
+            {
+                var records = (list.Items ?? []).Where(r => r.Class is not null).ToList();
+                if (records.Count == 0) return;
+                Heading(heading);
+                foreach (var r in records)
+                {
+                    var line = new List<string> { word, Q(r.Field("Name")!.Text) };
+                    var values = r.Field("Values")?.Items ?? [];
+                    for (var k = 0; k < Math.Min(values.Count, words.Length); k++) if (values[k].Double != 1) line.AddRange([words[k], N(values[k].Double)]);
+                    Line([.. line]);
+                }
+            }
+            Modifiers(lists[0], "NAMED FRAME MODIFIERS", "NAMEDFMODIFIER", frameWords);
+            Modifiers(lists[2], "NAMED SHELL MODIFIERS", "NAMEDSHMODIFIER", shellWords);
+            var releases = (lists[1].Items ?? []).Where(r => r.Class is not null).ToList();
+            if (releases.Count == 0) return;
+            Heading("NAMED FRAME RELEASES");
+            string[] dofs = ["P", "V2", "V3", "T", "M2", "M3"];
+            foreach (var r in releases)
+            {
+                var name = Q(r.Field("Name")!.Text);
+                var ends = r.Field("Ends")?.Items ?? [];
+                var released = new List<string>();
+                for (var k = 0; k < Math.Min(6, ends.Count); k++)
+                {
+                    if ((ends[k].Number & 1) != 0) released.Add(dofs[k] + "I");
+                    if ((ends[k].Number & 2) != 0) released.Add(dofs[k] + "J");
+                }
+                if (released.Count > 0) Line("NAMEDFRELEASE", name, "RELEASE", Q(string.Join(" ", released)));
+                Line("NAMEDFRELEASE", name);
             }
         }
 

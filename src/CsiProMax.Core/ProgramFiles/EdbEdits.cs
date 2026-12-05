@@ -1614,7 +1614,9 @@ public sealed partial class EdbEdits
     public void AddPointSpring(string name, string like, IReadOnlyList<double> stiffness)
     {
         if (stiffness.Count != 6) throw Refused($"{stiffness.Count} spring stiffnesses; give six");
-        var list = PropertyList("PointSprings", "the point spring list");
+        var field = Model.Section(PropertiesSection).Field("PointSprings") ?? throw NoTemplate("the point spring list");
+        if (field.Items is null or { Count: 0 }) { AddFirstPointSpring(field, name, stiffness); return; }
+        var list = field.Items;
         if (list.Any(p => p.Field("Name")?.Text == name)) throw Refused($"a second point spring named {name}");
         var sibling = like == "first" ? list.FirstOrDefault() : list.FirstOrDefault(p => p.Field("Name")?.Text == like);
         if (sibling is null || !Is(sibling, "PointSpringProperty", 5) || Stiffness(sibling)?.Items is not { Count: 21 }) throw Refused($"a point spring like {like}, which is not one kept inline");
@@ -1626,6 +1628,35 @@ public sealed partial class EdbEdits
         for (var k = 0; k < 6; k++) SetDouble(terms[diagonal[k]], stiffness[k]);
         copy.Field("Color")!.Number = -1; // what the program kept for PSP1
         list.Add(copy);
+        Changed();
+    }
+
+    /// <summary>The model's first point spring, as ETABS 23.2 saved N05 of the run copy (pc-captures/edb-named-sets,
+    /// 2026-12-05: CPM-PS, user stiffness 1000, 1000, 50000, no rotations, linear): the spring's numbers inline (no links),
+    /// colour 65280, and the values ETABS gave the rest.</summary>
+    void AddFirstPointSpring(Value field, string name, IReadOnlyList<double> stiffness)
+    {
+        static Value D(double x) => new() { Kind = Kind.Double, Bytes = BitConverter.GetBytes(x) };
+        static Value I(long n) => new() { Kind = Kind.Int32, Number = n };
+        static Value B(long n) => new() { Kind = Kind.Byte, Number = n };
+        var terms = Enumerable.Range(0, 21).Select(_ => D(0)).ToList();
+        int[] diagonal = [0, 2, 5, 9, 14, 20];
+        for (var k = 0; k < 6; k++) terms[diagonal[k]] = D(stiffness[k]);
+        var nameValue = new Value { Kind = Kind.Text, Name = "Name" }; SetText(nameValue, name);
+        var guid = new Value { Kind = Kind.Text, Name = "Guid" }; SetText(guid, Guid.NewGuid().ToString("D"));
+        var colour = new Value { Kind = Kind.Int32, Name = "Color", Number = 65280 };
+        var record = new Value
+        {
+            Kind = Kind.Record, Class = "PointSpringProperty", Format = 5, Items =
+            [
+                nameValue, guid, B(0), colour, B(0), B(1),
+                new Value { Kind = Kind.Present },
+                new Value { Kind = Kind.Otherwise, Items = [new Value { Kind = Kind.List, Name = "Stiffness", Items = terms }, I(1), I(1), D(0), D(0.1), I(0), D(1), D(1), D(1), D(1), I(0)] },
+                I(1),
+            ],
+        };
+        field.Items ??= [];
+        field.Items.Add(record);
         Changed();
     }
 
