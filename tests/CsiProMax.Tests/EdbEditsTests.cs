@@ -331,7 +331,7 @@ static class EdbEditsTests
             Check(Connected(joint) == ("", ""), "no connected objects");
             Check(f[33].Text != List(back, 4, 0)[6].Items![33].Text, "a new GUID, not the copied joint's");
             Refused(() => new EdbEdits(back).AddJoint(20000, 0, 1500), "not a story level", "a joint between levels");
-            Refused(() => new EdbEdits(back).AddJoint(0, 0, 0), "there already", "a joint on a plan point used already");
+            Refused(() => new EdbEdits(back).AddJoint(0, 0, 0), "on the same story", "a second joint on a plan point on the same story");
             Refused(() => new EdbEdits(back).AddJoint(20000, 0, 0, "8"), "a second joint named 8", "a name used already");
         });
 
@@ -458,6 +458,39 @@ static class EdbEditsTests
             var cp2 = after.Section(6).Items![5].Items![0];
             Check(cp2.Items![6].Items![0].Items![1].Number == cases.IndexOf(p2) + 1, "CP2 takes case P2 at its new place");
             Refused(() => new EdbEdits(after).DeleteMaterial("5000Psi"), "which frame section COL400 uses", "5000Psi, which the sections use");
+        });
+
+        // F1-F5 of 2026-12-05 (ETABS 23.2 on the PC): deleting P1 of P1, P2 moved P2's area and frame loads, the mass
+        // source's P2 and EQX's automatic load down one; deleting C1 moved C3 = C2 x1 to combination 1.
+        yield return ("EDB edits: deleting a pattern with loads and mass after it, and a combination a later one takes, move them as ETABS does", () =>
+        {
+            var m = Open(Model());
+            var edits = new EdbEdits(m, Open(Model(withLineLoad: true)));
+            edits.AddLoadPattern("P1", 3);
+            edits.AddLoadPattern("P2", 3);
+            edits.AddAreaGravityLoad("1", "P2", 0.002);
+            edits.AddFrameDistributedLoad("2", "P2", 5);
+            edits.SetMassSourceLoads([("Dead", 1), ("P2", 0.5)]);
+            edits.AddCombination("C1", [("Dead", 1)]);
+            edits.AddCombination("C2", [("Live", 1)]);
+            edits.AddCombination("C3", [("Live", 1)]);
+            var back = Open(m.Write());
+            var c3 = back.Section(6).Items![5].Items![2].Items![6].Items![0];
+            c3.Field("Kind")!.Number = 1;
+            c3.Field("Case")!.Number = 2;
+            back = Open(back.Write());
+            Refused(() => new EdbEdits(back).DeleteCombination("C2"), "which combination C3 takes", "a combination another takes");
+            var d = new EdbEdits(back);
+            d.DeleteLoadCase("P1");
+            d.DeleteLoadPattern("P1");
+            d.DeleteCombination("C1");
+            var after = Open(back.Write());
+            Check(List(after, 4, 2)[0].Items![79].Items![0].Field("LoadPattern")!.Number == 3, "the area's load in pattern 3");
+            Check(List(after, 4, 1)[1].Items![146].Items![0].Field("LoadPattern")!.Number == 3, "the frame's load in pattern 3");
+            Check(Numbers(after.Section(1).All("S_MassSource").Single().Items![6]) == "1 3", "mass from Dead and pattern 3");
+            var combos = after.Section(6).Items![5].Items!;
+            Check(combos.Count == 2 && combos[1].Items![6].Items![0].Field("Case")!.Number == 1, "C3 takes combination 1");
+            Refused(() => new EdbEdits(after).DeleteLoadPattern("P2"), "still loads", "P2, which its case loads");
         });
 
         yield return ("EDB edits: a definition still used, or before the end of its list, is refused by name", () =>

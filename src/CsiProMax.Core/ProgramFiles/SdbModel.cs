@@ -190,6 +190,7 @@ public static class SdbModel
             CoordinateSystems();
             Materials();
             RebarSizes();
+            Links();
             FrameSections();
             AreaSections();
             Solids();
@@ -197,6 +198,7 @@ public static class SdbModel
             Frames();
             TendonSections();
             Areas();
+            ObjectModifiers();
             Patterns();
             Cases();
             Combinations();
@@ -204,6 +206,7 @@ public static class SdbModel
             MassSource();
             JointLoads();
             FrameLoads();
+            FramePointAndTemperatureLoads();
             AreaLoads();
             Functions();
             Groups();
@@ -778,6 +781,45 @@ public static class SdbModel
             }
         }
 
+        // Linear link properties (NLLINKPROPARRAY@5, sap-writer-z z004/z005): the stiffness and damping diagonals of the
+        // DOFs used. A link whose other bytes differ from SAP2000's new linear link (mass, weight, fixed or nonlinear
+        // DOFs, couplings) is left out and named, as its other fields are not learnt yet.
+        void Links()
+        {
+            var links = model.Field("LinkProperties")?.Items ?? [];
+            string[] dofs = ["U1", "U2", "U3", "R1", "R2", "R3"];
+            int[] diagonal = [0, 2, 5, 9, 14, 20];
+            for (var i = 0; i < links.Count; i++)
+            {
+                var l = links[i];
+                var name = l.Field("Name")!.Text;
+                if (!SdbEdits.IsPlainLinearLink(l)) { notes.Add($"Link property {name} is not a plain linear link; its fields are not learnt yet, so it is left out."); continue; }
+                var from = $"LinkProperties[{i}]";
+                var g = Row("LINK PROPERTY DEFINITIONS 01 - GENERAL");
+                Add(g, "Link", name, from + ".Name");
+                Add(g, "LinkType", "Linear", "fixed (plain linear link)");
+                foreach (var f in new[] { "Mass", "Weight", "RotInert1", "RotInert2", "RotInert3" }) Add(g, f, "0", "fixed (plain linear link)");
+                Add(g, "DefLength", "1", "fixed (plain linear link)");
+                Add(g, "DefArea", "1", "fixed (plain linear link)");
+                foreach (var f in new[] { "PDM2I", "PDM2J", "PDM3I", "PDM3J" }) Add(g, f, "0", "fixed (plain linear link)");
+                Add(g, "StiffDFact", "1", "fixed (plain linear link)");
+                Add(g, "Color", Color($"Link {name}", l.Field("Color")!.Number), from + ".Color");
+                var k = l.Field("Stiffness")!.Items!; var c = l.Field("Damping")!.Items!;
+                for (var d = 0; d < 6; d++)
+                {
+                    if (l.Field("Dofs")!.Items![d].Number == 0) continue;
+                    var r = Row("LINK PROPERTY DEFINITIONS 02 - LINEAR");
+                    Add(r, "Link", name, from + ".Name");
+                    Add(r, "DOF", dofs[d], from + ".Dofs");
+                    Add(r, "Fixed", "No", from + ".Fixed");
+                    var t = d < 3 ? "Trans" : "Rot";
+                    Add(r, t + "KE", N(k[diagonal[d]].Double), $"{from}.Stiffness[{diagonal[d]}]");
+                    Add(r, t + "CE", N(c[diagonal[d]].Double), $"{from}.Damping[{diagonal[d]}]");
+                    if (d is 1 or 2) Add(r, "DJ", "0", "fixed (plain linear link)");
+                }
+            }
+        }
+
         // ---- frame, area and solid properties ----
 
         void FrameSections()
@@ -953,6 +995,31 @@ public static class SdbModel
         }
 
         // ---- objects ----
+
+        /// <summary>Frame and area modifiers, one record per object with its place and the list of factors, as SdbEdits
+        /// SetFrameModifiers/SetAreaModifiers write them (button test on Ahmed's pile model, 2026-12-05: the Engine's area
+        /// modifiers did not read back).</summary>
+        void ObjectModifiers()
+        {
+            foreach (var (listName, table, key, objects, names) in new[]
+            {
+                ("FrameModifiers", "FRAME PROPERTY MODIFIERS", "Frame", frames, new[] { "AMod", "AS2Mod", "AS3Mod", "JMod", "I22Mod", "I33Mod", "MassMod", "WeightMod" }),
+                ("AreaModifiers", "AREA STIFFNESS MODIFIERS", "Area", areas, new[] { "f11", "f22", "f12", "m11", "m22", "m12", "v13", "v23", "MassMod", "WeightMod" }),
+            })
+            {
+                var all = Nested(model, listName)?.Items ?? [];
+                for (var i = 0; i < all.Count; i++)
+                {
+                    var r = all[i];
+                    if (r.Field(key) is not { } place || r.Field("Modifiers") is null) continue;
+                    var from = $"{listName}[{i}]";
+                    var row = Row(table);
+                    Add(row, key, Object(objects, place.Number, $"{key} modifiers' object"), from + "." + key + " -> " + key + "s");
+                    var mods = List(r, "Modifiers");
+                    for (var k = 0; k < names.Length && k < mods.Count; k++) Add(row, names[k], N(mods[k].Double), $"{from}.Modifiers[{k}]");
+                }
+            }
+        }
 
         /// <summary>Joints, frames and areas are named elsewhere in the file by their 1-based place in their list.</summary>
         string? Object(List<Value> list, long n, string what) =>
@@ -1435,6 +1502,43 @@ public static class SdbModel
                 Add(row, per + "A", N(l.Field("ValueA")!.Double), from + ".ValueA");
                 Add(row, per + "B", N(l.Field("ValueB")!.Double), from + ".ValueB");
                 Add(row, "GUID", l.Field("Guid")!.Text, from + ".Guid");
+            }
+        }
+
+        /// <summary>Frame point forces and uniform temperatures, as SdbEdits AddFramePointForce/AddFrameTemperature write them
+        /// (sap-writer x057, x059), so an Engine point or temperature load reads back (button test, 2026-12-05).</summary>
+        void FramePointAndTemperatureLoads()
+        {
+            var points = List(model, "FramePointLoads");
+            for (var i = 0; i < points.Count; i++)
+            {
+                var l = points[i];
+                if (l.Field("RelDist") is not { Kind: Kind.Double } rel || l.Field("Value") is not { Kind: Kind.Double } value || l.Items is not { Count: 14 } f) continue;
+                var from = $"FramePointLoads[{i}]";
+                var n = l.Field("Frame")!.Number;
+                var row = Row("FRAME LOADS - POINT");
+                Add(row, "Frame", Object(frames, n, "Loaded frame"), from + ".Frame -> Frames");
+                Add(row, "LoadPat", Name(patterns, f[1].Number, "A frame point load's pattern"), from + ".1 -> LoadPatterns");
+                Add(row, "CoordSys", LoadSystem(f[6].Number, "A frame point load's coordinate system"), from + ".6 -> CoordSystems");
+                Add(row, "Type", Word("Frame point load type", f[4].Number, (1, "Force"), (2, "Moment")), from + ".4");
+                Add(row, "Dir", Word("Frame point load direction", f[7].Number, Directions), from + ".7");
+                Add(row, "DistType", "RelDist", "fixed (sap-vars v049)");
+                Add(row, "RelDist", N(rel.Double), from + ".RelDist");
+                if (Length(n) is { } length) Add(row, "AbsDist", N(rel.Double * length), from + ".RelDist x length");
+                Add(row, f[4].Number == 2 ? "Moment" : "Force", N(value.Double), from + ".Value");
+                if (l.Field("Guid") is { } g) Add(row, "GUID", g.Text, from + ".Guid");
+            }
+            var temps = List(model, "FrameTemperatureLoads");
+            for (var i = 0; i < temps.Count; i++)
+            {
+                var l = temps[i];
+                if (l.Items is not { Count: > 5 } f || f[5].Kind != Kind.Double) continue;
+                var from = $"FrameTemperatureLoads[{i}]";
+                var row = Row("FRAME LOADS - TEMPERATURE");
+                Add(row, "Frame", Object(frames, l.Field("Frame")!.Number, "Heated frame"), from + ".Frame -> Frames");
+                Add(row, "LoadPat", Name(patterns, f[2].Number, "A frame temperature load's pattern"), from + ".2 -> LoadPatterns");
+                Add(row, "Type", "Temperature", from + ".4");
+                Add(row, "Temp", N(f[5].Double), from + ".5");
             }
         }
 

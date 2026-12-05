@@ -181,7 +181,7 @@ public sealed partial class EdbEdits
 
     // ---- load cases beyond linear static ----
 
-    const int NonlinearStaticType = 2, LinearModalHistoryType = 9, BucklingType = 13;
+    const int LinearModalHistoryType = 9, BucklingType = 13; // NonlinearStaticType 2 is in EdbEdits.DefinitionDeletes
     const int CaseInitial = 8, CaseModal = 9, CaseEccentricity = 47, CaseKindPatternAccel = 5;
     const int PDeltaNonlinearity = 256;
 
