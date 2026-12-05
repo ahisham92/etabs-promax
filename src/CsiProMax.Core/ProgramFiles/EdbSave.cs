@@ -46,6 +46,12 @@ public static class EdbSave
         foreach (var (what, a, b) in new (string, string, string)[] { ("definition", TablesOf(before), TablesOf(target)) })
             if (a != b) refused.Add($"a change to {what} rows the text file has no place for (forms' table rows) is not written into the .EDB by the Engine yet");
         foreach (var c in target.Combos.Where(c => c.Notes is not null || c.Auto)) if (before.Combos.FirstOrDefault(b => b.Name == c.Name) is not { } was || was.Notes != c.Notes || was.Auto != c.Auto) refused.Add($"combination {c.Name}: notes or auto design combination are not written into the .EDB by the Engine yet");
+        // ETABS keeps every wall with joints added where restraints are (a wall has no such switch in the file): a new
+        // wall the Engine gave "No" reads back "Yes", as each of the 481 walls of Ahmed's run copy does.
+        foreach (var a in target.AreaAssigns.Where(a => !names.Areas.ContainsKey((a.Label, a.Story)) && target.Areas.Find(x => x.Label == a.Label)?.Kind == AreaKind.Wall))
+            foreach (var l in a.Extra)
+                for (var i = 0; i + 1 < l.Count; i += 2)
+                    if (l[i] == "ADDRESTRAINT") l[i + 1] = "\"Yes\"";
         var plan = Plan(before, target, names, refused, edits);
         if (refused.Count > 0) return new Result(false, edits, refused);
         if (plan.Count == 0) return new Result(false, edits, []);
@@ -78,12 +84,38 @@ public static class EdbSave
         static bool Own(string line, string quoted) => line.StartsWith("LOADCASE " + quoted + " ", StringComparison.Ordinal)
             || line.StartsWith("PDELTA ", StringComparison.Ordinal) && line.Contains(" " + quoted + " ", StringComparison.Ordinal);
         const string fileOnly = "only in the file: ";
-        var differ = Differences(back, target).Where(d => !(d.StartsWith(fileOnly, StringComparison.Ordinal) && added.Any(a => Own(d[fileOnly.Length..], a)))).ToList();
+        // A new material, frame section or slab/wall property gets the lines ETABS keeps for every one (a concrete's time
+        // dependence and hysteresis): a file-only line of a new definition whose keywords the Engine gave none of is the
+        // program's own default, not a difference. Every value the Engine gave is still compared.
+        var newDefs = NewDefinitionKeys(before, target);
+        bool Default(string line)
+        {
+            var t = E2kText.Tokenize(line);
+            if (t.Count < 3 || !newDefs.TryGetValue(t[0] + " " + t[1], out var keys)) return false;
+            for (var i = 2; i < t.Count; i += 2) if (keys.Contains(t[i])) return false;
+            return true;
+        }
+        var differ = Differences(back, target).Where(d => !(d.StartsWith(fileOnly, StringComparison.Ordinal) && (added.Any(a => Own(d[fileOnly.Length..], a)) || Default(d[fileOnly.Length..])))).ToList();
         if (differ.Count > 0) return new Result(false, edits, differ.Select(d => "read back: " + d).Take(12).ToList());
         var temp = output + ".writing";
         File.WriteAllBytes(temp, bytes);
         File.Move(temp, output, overwrite: true);
         return new Result(true, edits, [], back);
+    }
+
+    /// <summary>For each definition the Engine added ("MATERIAL \"name\""), the keywords the Engine's own lines give it.</summary>
+    static Dictionary<string, HashSet<string>> NewDefinitionKeys(StructuralModel was, StructuralModel now)
+    {
+        var map = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        void Add(string keyword, IEnumerable<Definition> before, IEnumerable<Definition> after)
+        {
+            foreach (var d in after.Where(d => before.All(b => b.Name != d.Name)))
+                map[keyword + " " + E2kText.Quote(d.Name)] = d.Lines.SelectMany(l => l.Where((_, i) => i % 2 == 0)).ToHashSet(StringComparer.Ordinal);
+        }
+        Add("MATERIAL", was.Materials, now.Materials);
+        Add("FRAMESECTION", was.FrameSections, now.FrameSections);
+        Add("SHELLPROP", was.ShellSections, now.ShellSections);
+        return map;
     }
 
     /// <summary>The lines in which two models' text files differ (each line once, as "only in file" / "only in Engine").</summary>
@@ -108,6 +140,8 @@ public static class EdbSave
         {
             var line = Regex.Replace(raw.Trim(), @"\s+", " ");
             if (line.Length == 0 || line.StartsWith('$') || line.StartsWith("PROGRAM ", StringComparison.Ordinal)) continue;
+            // A number is compared by its value, not its spelling (0.0000099 and 9.9E-06).
+            line = string.Join(" ", E2kText.Tokenize(line).Select(t => !t.StartsWith('"') && double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? E2kText.Number(v) : t));
             if (line.StartsWith("LINEASSIGN ", StringComparison.Ordinal) || line.StartsWith("AREAASSIGN ", StringComparison.Ordinal) || line.StartsWith("POINTASSIGN ", StringComparison.Ordinal))
             {
                 var t = E2kText.Tokenize(line);
@@ -172,7 +206,8 @@ public static class EdbSave
         {
             var like = Like(was.Materials.Where(w => w.IsConcrete), m, ["FC", "GRADE"]) ?? was.Materials.LastOrDefault(w => w.IsConcrete);
             if (!m.IsConcrete || like is null || m.Number("FC") is not { } fc) { No($"material {m.Name} ({m.Type})"); continue; }
-            Do($"add concrete {m.Name}", e => e.AddConcreteMaterial(m.Name, like.Name, fc));
+            var (grade, weight, em, um, am) = (m.Get("GRADE"), m.Number("WEIGHTPERVOLUME"), m.Number("E"), m.Number("U"), m.Number("A"));
+            Do($"add concrete {m.Name}", e => { e.AddConcreteMaterial(m.Name, like.Name, fc); e.SetMaterialValues(m.Name, grade, weight, em, um, am); });
         }
         foreach (var m in was.Materials.Where(m => now.Materials.All(w => w.Name != m.Name))) No($"deleting material {m.Name}");
 
@@ -180,9 +215,20 @@ public static class EdbSave
         foreach (var f in now.FrameSections.Where(f => was.FrameSections.All(w => w.Name != f.Name)))
         {
             static bool Rect(FrameSection x) => x.Shape.Equals("Concrete Rectangular", StringComparison.OrdinalIgnoreCase);
-            var like = Like(was.FrameSections.Where(Rect), f, ["D", "B"]) ?? was.FrameSections.LastOrDefault(w => Rect(w) && w.Material == f.Material) ?? was.FrameSections.LastOrDefault(Rect);
+            // From a rectangle of the same material and the same kind of rebar (beam or column), so the copy's other values are
+            // the Engine's; its modifiers and a beam's bar materials and covers are then set to the Engine's own.
+            var bars = DefineTables.Rebar(now, f.Name);
+            var kin = was.FrameSections.Where(w => Rect(w) && w.Material == f.Material && DefineTables.Rebar(was, w.Name)?.GetValueOrDefault("TYPE") == bars?.GetValueOrDefault("TYPE")).ToList();
+            var like = Like(kin, f, ["D", "B"]) ?? kin.LastOrDefault();
             if (!Rect(f) || like is null || f.Number("D") is not { } d || f.Number("B") is not { } b) { No($"frame section {f.Name} ({f.Shape})"); continue; }
-            Do($"add frame section {f.Name} {N(d)} x {N(b)}", e => e.AddFrameSection(f.Name, like.Name, d, b));
+            var mods = FrameModifiers(f.Lines);
+            Do($"add frame section {f.Name} {N(d)} x {N(b)}", e =>
+            {
+                e.AddFrameSection(f.Name, like.Name, d, b);
+                e.SetFrameSectionModifiers(f.Name, mods);
+                if (bars is not null && bars.GetValueOrDefault("TYPE") == "Beam" && E2kText.TryNumber(bars.GetValueOrDefault("COVERTOP"), out var top) && E2kText.TryNumber(bars.GetValueOrDefault("COVERBOTTOM"), out var bottom))
+                    e.SetBeamRebar(f.Name, bars["LONGBARMATERIAL"], bars["CONFINEBARMATERIAL"], top, bottom);
+            });
         }
         foreach (var f in was.FrameSections.Where(f => now.FrameSections.All(w => w.Name != f.Name))) No($"deleting frame section {f.Name}");
 
@@ -190,11 +236,13 @@ public static class EdbSave
         foreach (var sp in now.ShellSections.Where(x => was.ShellSections.All(w => w.Name != x.Name)))
         {
             var kind = sp.Get("PROPTYPE");
-            var like = Like(was.ShellSections.Where(w => w.Get("PROPTYPE") == kind), sp, ["SLABTHICKNESS", "WALLTHICKNESS"])
-                ?? was.ShellSections.LastOrDefault(w => w.Get("PROPTYPE") == kind && w.Material == sp.Material) ?? was.ShellSections.LastOrDefault(w => w.Get("PROPTYPE") == kind);
+            // From one of the same kind, material, modelling type and slab type, so the copy's other values are the Engine's.
+            var kin = was.ShellSections.Where(w => w.Get("PROPTYPE") == kind && w.Material == sp.Material && w.Get("MODELINGTYPE") == sp.Get("MODELINGTYPE") && w.Get("SLABTYPE") == sp.Get("SLABTYPE")).ToList();
+            var like = Like(kin, sp, ["SLABTHICKNESS", "WALLTHICKNESS"]) ?? kin.LastOrDefault();
+            var shellMods = AreaModifiers(sp.Lines);
             if (like is null || sp.Thickness is not { } t || kind is not ("Slab" or "Wall")) { No($"shell property {sp.Name} ({kind})"); continue; }
-            if (kind == "Slab") Do($"add slab property {sp.Name} {N(t)}", e => e.AddSlabProperty(sp.Name, like.Name, t));
-            else Do($"add wall property {sp.Name} {N(t)}", e => e.AddWallProperty(sp.Name, like.Name, t));
+            if (kind == "Slab") Do($"add slab property {sp.Name} {N(t)}", e => { e.AddSlabProperty(sp.Name, like.Name, t); e.SetShellPropertyModifiers(sp.Name, shellMods); });
+            else Do($"add wall property {sp.Name} {N(t)}", e => { e.AddWallProperty(sp.Name, like.Name, t); e.SetShellPropertyModifiers(sp.Name, shellMods); });
         }
         foreach (var x in was.ShellSections.Where(x => now.ShellSections.All(w => w.Name != x.Name))) No($"deleting shell property {x.Name}");
 

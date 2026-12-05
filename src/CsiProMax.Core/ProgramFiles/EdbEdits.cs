@@ -638,7 +638,8 @@ public sealed partial class EdbEdits
         var propertyIndex = ShellPropertyIndex(property);
         name ??= FirstFreeNumber(shells, SName);
         Unique(shells, SName, name, "area");
-        var template = shells.LastOrDefault(s => Is(s, "Shell", 30) && s.Items![SKind].Number == FloorKind && s.Items[SNumPoints].Number == 4)
+        // A floor with a slab design record to copy (on Ahmed's run copy the last floor has none, R14 2026-12-05).
+        var template = shells.LastOrDefault(s => Is(s, "Shell", 30) && s.Items![SKind].Number == FloorKind && s.Items[SNumPoints].Number == 4 && s.Field("SlabDesign")?.Items?.ElementAtOrDefault(3)?.Items is { Count: > 8 })
             ?? throw NoTemplate("a four-joint floor");
         var bays = Model.Section(BaysSection).Items![WallBayList];
         bays.Items ??= [];
@@ -687,13 +688,22 @@ public sealed partial class EdbEdits
         f[SProperty2].Number = propertyIndex;
         f[SFloorMesh].Number = 0;
         f[66].Number = 0; f[67].Number = 0;
+        // A new wall has no angle, diaphragm or load set of its own, whatever the floor copied had (R14, 2026-12-05).
+        SetDouble(shell.Field("Angle")!, 0);
+        shell.Field("Diaphragm")!.Number = 0;
+        shell.Field("LoadSet")!.Number = 0;
+        // Field 57 empty, and the wall's hinge reinforcement and legs at 1 and 5 where a floor holds 3 and 3 (R14).
+        if (f[57].Items is { Count: 4 }) f[57].Items = null;
+        foreach (var (field, index) in new[] { ("WallReinforcement", 3), ("Legs", 2) })
+            if (shell.Field(field)?.Items is { } w && w.Count > index + 1 && w[index].Number == 3 && w[index + 1].Number == 3) { w[index].Number = 1; w[index + 1].Number = 5; }
         var modifiers = shell.Field("Modifiers")!;
         f[f.IndexOf(modifiers)] = new Value { Kind = modifiers.Kind, Name = modifiers.Name };
         foreach (var k in new[] { SUniformLoads, SNonUniformLoads, STemperatureLoads }) f[k].Items = null;
         var design = shell.Field("SlabDesign")?.Items?.ElementAtOrDefault(3)?.Items;
         if (design is not { Count: > 8 }) throw NoTemplate("an area's slab design record");
         design[2].Number = 0; design[3].Number = 1;
-        for (var k = 5; k <= 8; k++) SetDouble(design[k], 25.4);
+        // 25.4 mm in the file's length unit (0.0254 in Ahmed's run copy, in metres: R14, 2026-12-05).
+        for (var k = 5; k <= 8; k++) SetDouble(design[k], 25.4 / MillimetresPerUnit());
         shells.Add(shell);
         foreach (var j in corners)
         {
