@@ -24,7 +24,7 @@ static class EdbTrapezoidTests
                 Check(r.Written, "refused: " + string.Join("; ", r.Refused));
             });
         if (Environment.GetEnvironmentVariable("CPM_EDB_SAMPLES") is not { Length: > 0 } samples || !File.Exists(Path.Combine(samples, "defs-K", "K04-trapezoids.EDB"))) yield break;
-        yield return ("edb edits: concrete trapezoids match K04's (J within 2e-4, accepted; the rest to the 9th digit or better)", () =>
+        yield return ("edb edits: concrete trapezoids match K04's (J within 8e-5, accepted; the rest to the 9th digit or better)", () =>
         {
             var file = Path.Combine(samples, "defs-K", "K04-trapezoids.EDB");
             var m = ProgramModel.Open(file);
@@ -38,7 +38,7 @@ static class EdbTrapezoidTests
             {
                 var theirs = secs.First(x => x.Field("Name")!.Text == n).Items!;
                 var ours = secs.First(x => x.Field("Name")!.Text == n + "X").Items!;
-                foreach (var (field, tol) in new[] { (8, 0.0), (12, 0), (13, 0), (17, 0), (28, 1e-9), (33, 1e-12), (35, 2e-4), (36, 1e-12), (37, 1e-12), (39, 1e-12), (40, 1e-12), (41, 1e-12), (42, 1e-12),
+                foreach (var (field, tol) in new[] { (8, 0.0), (12, 0), (13, 0), (17, 0), (28, 1e-9), (33, 1e-12), (35, 8.2e-5), (36, 1e-12), (37, 1e-12), (39, 1e-12), (40, 1e-12), (41, 1e-12), (42, 1e-12),
                     (43, 1e-12), (45, 1e-8), (46, 1e-12), (47, 1e-12), (48, 1e-12), (50, 1e-12), (51, 1e-12), (52, 1e-15), (62, 0), (88, 0), (90, 0), (93, 0) })
                 {
                     var (a, x) = (ours[field], theirs[field]);

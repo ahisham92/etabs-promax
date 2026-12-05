@@ -1012,7 +1012,9 @@ public sealed partial class EdbEdits
         c[61].Number = 0; // 4 on the program's own linear cases, 0 on one added later (the series)
         c[18].Items![0].Field("LoadName")!.Number = patterns.Count;
         pattern.Field("Type")!.Number = type;
-        if (c[46].Field("CaseKind") is { } kind) kind.Number = type;
+        // The case's kind is its pattern's type where the model's cases carry one (L08 on the run copy: Notional 12), and
+        // stays 0 where they carry none (08 and J02 on 00-base: LL2 and CPM-NOTX's cases 0, as Dead's and Live's).
+        if (c[46].Field("CaseKind") is { Number: not 0 } kind) kind.Number = type;
         // A new case has never run, even when the one copied has (401: RunState and fields 53, 54 at 0).
         loadCase.Field("RunState")!.Number = 0;
         c[53].Number = 0; c[54].Number = 0;
@@ -1134,16 +1136,31 @@ public sealed partial class EdbEdits
     }
 
     /// <summary>A notional load pattern's data (Define > Load Patterns, Notional): its base pattern, ratio and direction,
-    /// fields 12-14 of the pattern as ETABS 23.2 wrote Dead, 0.002, X (L08, run copy, 2026-12-05). Only X was saved.</summary>
+    /// fields 12-14 of the pattern as ETABS 23.2 wrote Dead, 0.002, X (L08, run copy, 2026-12-05; J02 of batch J): the base
+    /// pattern's place from 1, the ratio, and the direction X as 1, Y as 2 (J02b: Live, 0.003, Y as 2, 0.003, 2).</summary>
     public void SetNotional(string name, string basePattern, double ratio, string direction)
     {
         var patterns = List(LoadsSection, LoadPatternList, "load patterns");
         var p = patterns.FirstOrDefault(x => x.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no load pattern {name}.");
-        if (direction != "X") throw Refused($"notional direction {direction}; ETABS's own save showed only X");
+        var dir = Array.IndexOf(NotionalDirections, direction);
+        if (dir < 1) throw Refused($"notional direction {direction}; ETABS's own saves showed X and Y only");
         p.Items![12].Number = PatternIndex(basePattern);
         SetDouble(p.Items[13], ratio);
-        p.Items[14].Number = 1;
+        p.Items[14].Number = dir;
         Changed();
+    }
+
+    /// <summary>A notional pattern the file has, given another base pattern, ratio or direction. ETABS marked the case of
+    /// the pattern changed (RunState 0 to 10002) when J02's ratio went from 0.002 to 0.005 (J02c of batch J, 2026-12-05):
+    /// each case that loads the pattern is marked so where it was 0.</summary>
+    public void ChangeNotional(string name, string basePattern, double ratio, string direction)
+    {
+        SetNotional(name, basePattern, ratio, direction);
+        var at = PatternIndex(name);
+        foreach (var c in List(LoadsSection, LoadCaseList, "load cases"))
+            if (c.Items is { Count: > 18 } ci && ci[18].Items is { } loads && loads.Any(l => l.Field("LoadType")?.Number == 1 && l.Field("LoadName")?.Number == at)
+                && c.Field("RunState") is { Number: 0 } state)
+                state.Number = 10002;
     }
 
     /// <summary>Adds a concrete material as a copy of another with a new strength, as the program did for C40 from
@@ -2088,6 +2105,7 @@ public sealed partial class EdbEdits
     /// bays. Joints after it that carry loads or an analysis number are refused, since the series showed neither.</summary>
     public void DeleteJoint(string name)
     {
+        RefuseWithTargets($"deleting joint {name}");
         var joints = List(ObjectsSection, JointList, "joints");
         var joint = Find(joints, JName, name, "joint", "Joint", 8);
         var number = joints.IndexOf(joint) + 1;
@@ -2339,6 +2357,8 @@ public sealed partial class EdbEdits
     }
 
     const int LivePatternType = 3, NotionalPatternType = 12;
+    /// <summary>A notional pattern's direction words by their number in field 14 (J02 X = 1, J02b Y = 2).</summary>
+    internal static readonly string[] NotionalDirections = ["", "X", "Y"];
     const int WTopElevation = 17, WTopStory = 11, WBottomStory = 13, WBottomElevation = 18, WExposure = 27, SlabStoryMoved = 110, SeismicTopStory = 20, SeismicBottomStory = 22;
     const int AutoSeismicList = 6, AutoWindList = 7, SeismicPatternType = 5, WindPatternType = 6;
 

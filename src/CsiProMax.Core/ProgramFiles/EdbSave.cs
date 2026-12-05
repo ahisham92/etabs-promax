@@ -77,6 +77,8 @@ public static partial class EdbSave
         CodeFunctions(target);
         CutWords(target);
         LayerLines(target);
+        // A notional pattern's row (Auto Notional Loads) goes on the pattern's line, as ETABS's .e2k says it (J02).
+        NotionalWords(target);
         refused.AddRange(TableRowRefusals(before, target));
         if (System.Text.Json.JsonSerializer.Serialize(before.Extras) != System.Text.Json.JsonSerializer.Serialize(target.Extras)) refused.Add("a change to program extras is not written into the .EDB by the Engine yet");
         foreach (var (what, a, b) in new (string, string, string)[] { ("definition", TablesOf(before), TablesOf(target)) })
@@ -202,6 +204,8 @@ public static partial class EdbSave
         differ.AddRange(ForceControlledRowDifferences(target, RowForceControlled(before, target), bytes));
         differ.AddRange(InteractingRowDifferences(target, RowInteractingHinges(before, target), bytes));
         differ.AddRange(FiberHingeRowDifferences(target, RowFiberHinges(before, target), bytes));
+        differ.AddRange(DesignPrefRowDifferences(before, target, bytes));
+        differ.AddRange(TargetRowDifferences(before, target, bytes));
         if (Releases(back) != Releases(target)) differ.Add("slab line releases: the file reads back " + Releases(back).Replace("\n", "; ") + ", the Engine has " + Releases(target).Replace("\n", "; "));
         // A joint with nothing but USERJOINT "Yes" (add_joints) has no line in the program's own text: ETABS 23.2 writes
         // none for the 16 lone user joints of its G01-L04 saves of Ahmed's run copy. Such a line is the Engine's only,
@@ -445,11 +449,17 @@ public static partial class EdbSave
         {
             var type = Array.FindIndex(PatternTypes, t => t.Equals(p.Type, StringComparison.OrdinalIgnoreCase));
             // A notional pattern carries its base pattern, ratio and direction (L08); no other pattern has words of its own.
-            var notional = type == 12 && p.Extra.Count == 6 && E2kText.Value(p.Extra, "NOTIONALLOAD") is { } nb && Number(p.Extra, "NOTIONALFACTOR") is { } nr
-                && E2kText.Value(p.Extra, "NOTIONALDIR") is { } nd ? (Base: nb, Ratio: nr, Dir: nd) : ((string Base, double Ratio, string Dir)?)null;
+            var notional = type == 12 ? Notional(p) : null;
             if (type <= 0 || p.Extra.Count > 0 && notional is null) { No($"load pattern {p.Name} ({p.Type})"); continue; }
             var sw = p.SelfWeight;
             Do($"add load pattern {p.Name} ({p.Type})", e => { if (type == EdbEdits.PrestressFinalPattern) e.AddPrestressFinalPattern(p.Name, sw); else e.AddLoadPattern(p.Name, type, sw); if (notional is { } n) e.SetNotional(p.Name, n.Base, n.Ratio, n.Dir); });
+        }
+        // A notional pattern the file has, with another base pattern, ratio or direction: its fields 12-14 (J02).
+        foreach (var p in now.LoadPatterns.Where(p => patterns.Contains(p.Name) && p.Type.Equals("Notional", StringComparison.OrdinalIgnoreCase)))
+        {
+            if (was.LoadPatterns.Find(x => x.Name == p.Name) is not { } old || old.Extra.SequenceEqual(p.Extra) || !old.Type.Equals(p.Type, StringComparison.OrdinalIgnoreCase)) continue;
+            if (Notional(p) is not { } n) { No($"changing load pattern {p.Name} ({string.Join(" ", p.Extra)})"); continue; }
+            Do($"set notional load {p.Name} ({n.Base}, {E2kText.Number(n.Ratio)}, {n.Dir})", e => e.ChangeNotional(p.Name, n.Base, n.Ratio, n.Dir));
         }
 
         // Code loads on patterns (set_lateral_load): ETABS's own automatic lateral load record, written when the line it
@@ -474,9 +484,12 @@ public static partial class EdbSave
             }
             Do($"{name}: {p.Auto!.Code} {p.Auto.Kind.ToLowerInvariant()}, as ETABS's own automatic load {E2kText.Unquote(tokens[2])}", e => e.SetAutoLateral(name, tokens, angle));
         }
+        // A code load the forms set as rows of ETABS's auto load tables (EdbSave.AutoLoadRows.cs, Ahmed 2026-12-05).
+        AutoRowPlan(now, fileAuto, nowAuto, autos, Do);
         foreach (var (pattern, lines) in fileAuto)
         {
             if (now.LoadPatterns.Find(x => x.Name == pattern) is not { Auto: null }) continue;
+            if (autos.ContainsKey(pattern)) continue;
             if (nowAuto.TryGetValue(pattern, out var keptAuto) && keptAuto.SequenceEqual(lines)) continue;
             // Only the top or bottom story moved off a story that is deleted (S04): the story delete moves it as ETABS did.
             if (keptAuto is not null && keptAuto.Count == lines.Count && keptAuto.Zip(lines).All(x => x.First == x.Second || OnlyStoryGone(x.Second, x.First, now.Stories.Select(st => st.Name).ToHashSet(StringComparer.Ordinal)))) continue;
@@ -1394,6 +1407,8 @@ public static partial class EdbSave
         ForceControlledPlan(was, now, Do);
         InteractingHingePlan(was, now, Do);
         FiberHingePlan(was, now, Do);
+        DesignPrefPlan(was, now, Do);
+        TargetPlan(was, now, Do);
 
         // Everything else the two models hold, compared as text: any other difference is named.
         var covered = new HashSet<string>(StringComparer.Ordinal) { "FUNCTION", "SECTIONCUT", "STEELPREFERENCE", "WALKINGVIBRATION", "WALKINGVIBRATIONPOINT", "DBTABLESET", "DBTABLESETTABLEKEY", "DBTABLESETLOADPATTERN", "DBTABLESETLOADCASE", "DBTABLESETCOMBO", "AUTOCONSTRUCTIONCASE", "REBARDEFINITION", "TENDONSECTION", "LINKPROP", "LOADPATTERN", "COMBO", "LINEASSIGN", "AREAASSIGN", "POINTASSIGN", "LINELOAD", "SHELLUNIFORMLOAD", "AREALOAD", "POINTLOAD",
@@ -1694,12 +1709,18 @@ public static partial class EdbSave
         var (a, b) = (before.DefinitionTables ?? [], target.DefinitionTables ?? []);
         Dictionary<string, List<Dictionary<string, string>>>? fromText = null;
         HashSet<string>? rowLinks = null, rowHinges = null;
+        (HashSet<string> Written, Dictionary<string, string> Why)? autoRows = null;
         foreach (var table in a.Keys.Union(b.Keys, StringComparer.OrdinalIgnoreCase).OrderBy(t => t, StringComparer.Ordinal))
         {
+            // Another program's own table (SAP2000's or SAFE's, kept while the model was made for it, set_model_program) is
+            // not ETABS input: an ETABS model takes none (Ahmed 2026-12-05), so it is no change to the .EDB.
+            if (!ProgramOptions.HasDefinitionTable(ProgramOptions.Etabs, table)) continue;
             var (was, now) = (a.GetValueOrDefault(table) ?? [], b.GetValueOrDefault(table) ?? []);
             var gone = Unmatched(was, now);
             var added = Unmatched(now, was);
             if (gone.Count == 0 && added.Count == 0) continue;
+            // Steel preferences and pier overwrites are written from their rows (DesignPrefPlan) and read back field by field.
+            if (DesignPrefTable(table) && b.ContainsKey(table)) continue;
             fromText ??= CsiProMax.CsiTables.EtabsTableRows.Of(target);
             var said1 = fromText.FirstOrDefault(kv => kv.Key.Equals(table, StringComparison.OrdinalIgnoreCase)).Value ?? [];
             var shown = added.Where(r => !said1.Any(t => Holds(t, r)))
@@ -1714,6 +1735,7 @@ public static partial class EdbSave
             }
             shown = shown.Where(r => !CaseRow(table, r, before, target)).ToList();
             if (table.Equals(StructureExtras.CutTable, StringComparison.OrdinalIgnoreCase)) shown = shown.Where(r => !CutRowSaid(target, r)).ToList();
+            if (table.Equals(NotionalTable, StringComparison.OrdinalIgnoreCase)) shown = shown.Where(r => !NotionalRowSaid(target, r)).ToList();
             if (FiberHingeTables.ContainsKey(table)) { var fiberHinges = RowFiberHinges(before, target); shown = shown.Where(r => !fiberHinges.Contains(r.GetValueOrDefault("Name") ?? "")).ToList(); }
             if (EdbEdits.HingeDofTables.ContainsKey(table))
             {
@@ -1747,9 +1769,19 @@ public static partial class EdbSave
                 rowLinks ??= RowLinks(before, target);
                 shown = shown.Where(r => !rowLinks.Contains(r.GetValueOrDefault("Name") ?? "")).ToList();
             }
+            // A code load set by the forms' rows is written as ETABS's own automatic load record (AutoRowPlan).
+            var autoWhy = "";
+            if (IsAutoRowTable(table))
+            {
+                autoRows ??= AutoRowsWritten(target);
+                shown = shown.Where(r => !autoRows.Value.Written.Contains(r.GetValueOrDefault("Name") ?? "")).ToList();
+                autoWhy = string.Join("; ", shown.Select(r => autoRows.Value.Why.GetValueOrDefault(r.GetValueOrDefault("Name") ?? "")).Where(w => w is { Length: > 0 }).Distinct());
+            }
+            // Design optimization targets written from their rows (EdbSave.Targets.cs, J03 and J04) or named with why.
+            if (TargetRefusal(table, before, target) is { } targetWhy) { if (targetWhy.Length > 0) said.Add(targetWhy); continue; }
             if (shown.Count == 0) continue;
             var names = shown.Select(r => r.GetValueOrDefault("Name") ?? r.Values.FirstOrDefault() ?? "").Where(n => n.Length > 0).Distinct().Take(4).ToList();
-            var whose = names.Count > 0 ? " (" + string.Join(", ", names) + ")" : "";
+            var whose = names.Count > 0 ? " (" + string.Join(", ", names) + (autoWhy.Length > 0 ? ": " + autoWhy : "") + ")" : "";
             said.Add(table.StartsWith("Engine - ", StringComparison.Ordinal)
                 ? $"a change to the Engine's own {table[9..]} rows{whose}, which the program's file has no place for, is not written into the .EDB by the Engine yet"
                 : $"a change to the {table} rows{whose} is not written into the .EDB by the Engine yet");
