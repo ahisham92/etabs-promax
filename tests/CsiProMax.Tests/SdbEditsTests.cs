@@ -926,10 +926,10 @@ static class SdbEditsTests
                     D("D08", e => e.DeleteArea("10"));                                         // a sloped area in the middle
                     D("D10", e => e.MoveJoint("76", 0.1, 0, 0));                               // a level beam with end offsets
                     D("D11", e => e.DeleteFrame("71"));                                        // joint 98, added on its own, stays
-                    // D04 (a sloped area's axes) came out 1 ulp off in one cosine; D06 (a case a combination of combinations uses)
-                    // was not matched: both stay refused.
+                    // D04 and D12 (a sloped area's axes) and D09 (a joint of a sloped area moved) stay refused: no formula gave
+                    // SAP2000's sloped-area axes to the bit.
                     Refused(() => new SdbEdits(ProgramModel.Open(Path.Combine(d19011, "S00-26.sdb"))).SetAreaLocalAngle("10", 30), "turning area 10's axes", "D04 a sloped area");
-                    Refused(() => new SdbEdits(ProgramModel.Open(Path.Combine(d19011, "S00-26.sdb"))).SetCaseLoads("OW", [("OW", 1), ("LL", 0.5)]), "changing case OW", "D06 a case a combination of combinations uses");
+                    D("D06", e => e.SetCaseLoads("OW", [("OW", 1), ("LL", 0.5)]));           // its type unchanged: combinations untouched
                     Refused(() => new SdbEdits(ProgramModel.Open(Path.Combine(d19011, "S00-26.sdb"))).AddLoadPattern("BT-LP", "OW"), "generated multi-step patterns", "E01 a pattern after the generated wind steps");
                 }
                 Same("x043", (e, _) => e.DeleteArea("1"), folder: writer);

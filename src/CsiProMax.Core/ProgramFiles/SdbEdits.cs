@@ -1382,8 +1382,28 @@ public sealed class SdbEdits
         var place = cases.IndexOf(c) + 1;
         var combos = (root.Field("Combinations")?.Items ?? []).Where(x => (x.Field("Cases")?.Items ?? []).Any(e => e.Items?[0].Number == 0 && e.Field("Case")!.Number == place)).ToList();
         foreach (var combo in combos)
-            if ((combo.Field("Cases")!.Items ?? []).Any(e => e.Items?[0].Number != 0) || combo.Items![22].Kind != Kind.Int32 && combo.Items[22].Kind != Kind.Int16 && combo.Items[22].Kind != Kind.Byte)
-                throw Refused($"changing case {loadCase}, which combination {combo.Field("Name")?.Text} uses with other combinations");
+            if (combo.Items![22].Kind != Kind.Int32 && combo.Items[22].Kind != Kind.Int16 && combo.Items[22].Kind != Kind.Byte)
+                throw Refused($"changing case {loadCase}, which combination {combo.Field("Name")?.Text} uses, a combination of a shape not seen");
+        // Field 22 of a combination is the highest case type of its cases (P18). One that also uses combinations kept its
+        // value in D19011 D06 (DStlS1, the case's type unchanged); a case type change there is refused, unseen.
+        var kept = new List<(Value Combo, long Max)>();
+        var typeChanges = BinaryPrimitives.ReadInt32LittleEndian(CaseBytes(c).AsSpan(CaseType)) != CaseCodes[caseType].Type;
+        foreach (var combo in combos)
+        {
+            var max = 0L;
+            foreach (var e in combo.Field("Cases")!.Items!.Where(e => e.Items?[0].Number == 0))
+            {
+                var k = cases[(int)e.Field("Case")!.Number - 1];
+                max = Math.Max(max, k == c ? CaseCodes[caseType].Type : BinaryPrimitives.ReadInt32LittleEndian(CaseBytes(k).AsSpan(CaseType)));
+            }
+            if (combo.Field("Cases")!.Items!.Any(e => e.Items?[0].Number != 0))
+            {
+                if (typeChanges)
+                    throw Refused($"changing the case type of case {loadCase}, which combination {combo.Field("Name")?.Text} uses with other combinations");
+                continue;
+            }
+            kept.Add((combo, max));
+        }
         var bytes = CaseBytes(c);
         BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CaseType), (int)CaseCodes[caseType].Type);
         BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CaseType2), (int)CaseCodes[types[0]].Second);
@@ -1391,16 +1411,9 @@ public sealed class SdbEdits
         list.Rows = 1;
         list.Columns = entries.Count;
         c.Field("NumLoads")!.Number = entries.Count;
-        foreach (var combo in combos)
-        {
-            var max = 0L;
-            foreach (var e in combo.Field("Cases")!.Items!)
-            {
-                var k = cases[(int)e.Field("Case")!.Number - 1];
-                max = Math.Max(max, BinaryPrimitives.ReadInt32LittleEndian(CaseBytes(k).AsSpan(CaseType)));
-            }
-            combo.Items![22].Number = max;
-        }
+        // With the case's type unchanged SAP2000 leaves its combinations as they were (D19011 D06: 1 kept where the highest
+        // type of the cases is 2).
+        if (typeChanges) foreach (var (combo, max) in kept) combo.Items![22].Number = max;
     }
 
     /// <summary>Deletes a combination no other combination uses, as RespCombo.Delete does (x031: COMB1, the only one, leaves
