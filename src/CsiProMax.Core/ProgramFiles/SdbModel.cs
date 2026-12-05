@@ -190,6 +190,7 @@ public static class SdbModel
             CoordinateSystems();
             Materials();
             RebarSizes();
+            Links();
             FrameSections();
             AreaSections();
             Solids();
@@ -775,6 +776,45 @@ public static class SdbModel
                 Add(r, "RebarID", b.Field("Name")!.Text, $"RebarSizes[{i}].Name");
                 Add(r, "Area", N(b.Field("Area")!.Double), $"RebarSizes[{i}].Area");
                 Add(r, "Diameter", N(b.Field("Diameter")!.Double), $"RebarSizes[{i}].Diameter");
+            }
+        }
+
+        // Linear link properties (NLLINKPROPARRAY@5, sap-writer-z z004/z005): the stiffness and damping diagonals of the
+        // DOFs used. A link whose other bytes differ from SAP2000's new linear link (mass, weight, fixed or nonlinear
+        // DOFs, couplings) is left out and named, as its other fields are not learnt yet.
+        void Links()
+        {
+            var links = model.Field("LinkProperties")?.Items ?? [];
+            string[] dofs = ["U1", "U2", "U3", "R1", "R2", "R3"];
+            int[] diagonal = [0, 2, 5, 9, 14, 20];
+            for (var i = 0; i < links.Count; i++)
+            {
+                var l = links[i];
+                var name = l.Field("Name")!.Text;
+                if (!SdbEdits.IsPlainLinearLink(l)) { notes.Add($"Link property {name} is not a plain linear link; its fields are not learnt yet, so it is left out."); continue; }
+                var from = $"LinkProperties[{i}]";
+                var g = Row("LINK PROPERTY DEFINITIONS 01 - GENERAL");
+                Add(g, "Link", name, from + ".Name");
+                Add(g, "LinkType", "Linear", "fixed (plain linear link)");
+                foreach (var f in new[] { "Mass", "Weight", "RotInert1", "RotInert2", "RotInert3" }) Add(g, f, "0", "fixed (plain linear link)");
+                Add(g, "DefLength", "1", "fixed (plain linear link)");
+                Add(g, "DefArea", "1", "fixed (plain linear link)");
+                foreach (var f in new[] { "PDM2I", "PDM2J", "PDM3I", "PDM3J" }) Add(g, f, "0", "fixed (plain linear link)");
+                Add(g, "StiffDFact", "1", "fixed (plain linear link)");
+                Add(g, "Color", Color($"Link {name}", l.Field("Color")!.Number), from + ".Color");
+                var k = l.Field("Stiffness")!.Items!; var c = l.Field("Damping")!.Items!;
+                for (var d = 0; d < 6; d++)
+                {
+                    if (l.Field("Dofs")!.Items![d].Number == 0) continue;
+                    var r = Row("LINK PROPERTY DEFINITIONS 02 - LINEAR");
+                    Add(r, "Link", name, from + ".Name");
+                    Add(r, "DOF", dofs[d], from + ".Dofs");
+                    Add(r, "Fixed", "No", from + ".Fixed");
+                    var t = d < 3 ? "Trans" : "Rot";
+                    Add(r, t + "KE", N(k[diagonal[d]].Double), $"{from}.Stiffness[{diagonal[d]}]");
+                    Add(r, t + "CE", N(c[diagonal[d]].Double), $"{from}.Damping[{diagonal[d]}]");
+                    if (d is 1 or 2) Add(r, "DJ", "0", "fixed (plain linear link)");
+                }
             }
         }
 

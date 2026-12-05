@@ -740,6 +740,18 @@ static class SdbEditsTests
                 }, folder: writer);
                 // x025: a linear static case's loads given again (the case's design type follows its patterns).
                 Same("x025", (e, _) => e.SetCaseLoads("LIVE", [("LIVE", 1), ("DEAD", 0.5)]), folder: writer);
+                var writerZ = Environment.GetEnvironmentVariable("CPM_SAP_WRITER_Z");
+                if (!string.IsNullOrEmpty(writerZ) && Directory.Exists(writerZ))
+                {
+                    // sap-writer-z (2026-12-05, for the every-button test): the default mass source changed in place
+                    // (z007 loads on, DEAD 1) and a new one made the default (z008), each from v005. (z006, added mass
+                    // off, came back unchanged from SAP2000, so it proves nothing.)
+                    Same("z007", (e, _) => e.SetMassSource("MSSSRC1", true, true, [("DEAD", 1)], true), folder: writerZ, from: Path.GetRelativePath(writerZ, Path.Combine(dir, "v005")));
+                    // z004, z005: linear link properties (the base has none, so the first is SAP2000's own record; z005's colour from its save).
+                    Same("z004", (e, _) => e.AddLinearLink("BTN LINK", [true, false, false, false, false, false], new bool[6], [1000, 0, 0, 0, 0, 0], new double[6], 8421504), folder: writerZ, from: Path.GetRelativePath(writerZ, Path.Combine(dir, "v005")));
+                    Same("z005", (e, sap) => e.AddLinearLink("BTN LINK3", [true, true, true, false, false, false], new bool[6], [1000, 2000, 3000, 0, 0, 0], [10, 20, 30, 0, 0, 0], sap.Section(1).Field("LinkProperties")!.Items![0].Field("Color")!.Number), folder: writerZ, from: Path.GetRelativePath(writerZ, Path.Combine(dir, "v005")));
+                    Same("z008", (e, _) => e.AddMassSource("BTN MASS", true, true, [], true), folder: writerZ, from: Path.GetRelativePath(writerZ, Path.Combine(dir, "v005")));
+                }
                 var writer2 = Environment.GetEnvironmentVariable("CPM_SAP_WRITER2");
                 if (!string.IsNullOrEmpty(writer2) && Directory.Exists(writer2))
                 {

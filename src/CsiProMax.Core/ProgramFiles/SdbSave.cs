@@ -121,6 +121,12 @@ public static class SdbSave
         var o = new Dictionary<string, List<Dictionary<string, string>>>(StringComparer.OrdinalIgnoreCase);
         foreach (var (table, rows) in engine)
         {
+            // A link the Engine made has no colour, stiffness factor or DJ of its own: SAP2000 gives it those (z004, z005).
+            if (table.StartsWith("LINK PROPERTY DEFINITIONS", StringComparison.OrdinalIgnoreCase) && file.TryGetValue(table, out var fileLinks))
+                foreach (var r in rows)
+                    if (fileLinks.Find(x => S(x, "Link") == S(r, "Link") && S(x, "DOF") == S(r, "DOF")) is { } had)
+                        foreach (var k in new[] { "Color", "StiffDFact", "DJ" })
+                            if (!r.ContainsKey(k) && had.TryGetValue(k, out var v)) r[k] = v;
             var fields = file.TryGetValue(table, out var f) && f.Count > 0 ? f.SelectMany(r => r.Keys).ToHashSet(StringComparer.OrdinalIgnoreCase) : null;
             o[table] = rows.Where(r => !r.Any(kv => gone.Contains((kv.Key, kv.Value))))
                 .Select(r => fields is null ? r : r.Where(kv => fields.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase)).ToList();
@@ -627,6 +633,50 @@ public static class SdbSave
                 var loads = g.Select(r => (S(r, "LoadName"), D(r, "LoadSF"))).ToList(); var c = g.Key;
                 Do($"case {c}: loads {string.Join(", ", loads.Select(l => N(l.Item2) + " " + l.Item1))}", e => e.SetCaseLoads(c, loads));
             }
+        }
+
+        // Grid lines (Define > Coordinate Systems/Grids): new lines of a system the file has.
+        {
+            static string Key(Dictionary<string, string> r) => S(r, "CoordSys") + "|" + S(r, "AxisDir") + "|" + Value(S(r, "XRYZCoord")) + "|" + S(r, "GridID");
+            var a = T(was, "GRID LINES").GroupBy(Key).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+            var b = T(now, "GRID LINES").GroupBy(Key).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+            // A system's bubble size and all-visible flag ride on its first line: compared without them.
+            static string Line(Dictionary<string, string> r) => Row(r.Where(kv => kv.Key is not ("BubbleSize" or "AllVisible")).ToDictionary(kv => kv.Key, kv => kv.Value));
+            foreach (var (key, r) in b)
+            {
+                if (a.TryGetValue(key, out var old)) { if (Line(old) == Line(r)) { Handled("GRID LINES", r); Handled("GRID LINES", old); } continue; }
+                Handled("GRID LINES", r);
+                var (cs, axis, id, at) = (S(r, "CoordSys"), S(r, "AxisDir"), S(r, "GridID"), D(r, "XRYZCoord"));
+                var (type, colour, visible, bubble) = (S(r, "LineType"), S(r, "LineColor"), S(r, "Visible"), S(r, "BubbleLoc"));
+                Do($"add grid line {id} {axis} {N(at)} in {cs}", e => e.AddGridLine(cs, axis, id, at, type.Length == 0 || type == "Primary", Color(colour.Length == 0 ? "Gray8Dark" : colour), !visible.Equals("No", StringComparison.OrdinalIgnoreCase), bubble.Length == 0 ? null : bubble == "Start"));
+            }
+            // A system's first line carries its bubble size: the rows with a line before them differ only there.
+            foreach (var (key, old) in a.Where(kv => !b.ContainsKey(kv.Key))) No($"deleting grid line {S(old, "GridID")} {S(old, "AxisDir")} {S(old, "XRYZCoord")}");
+            foreach (var r in T(was, "GRID LINES").Concat(T(now, "GRID LINES")).Where(r => r.ContainsKey("BubbleSize") || r.ContainsKey("AllVisible")))
+                if (b.ContainsKey(Key(r)) && a.ContainsKey(Key(r)) && Line(a[Key(r)]) == Line(b[Key(r)])) Handled("GRID LINES", r);
+        }
+
+        // Linear link properties (Define > Section Properties > Link/Support Properties): new ones, as PropLink.SetLinear adds them.
+        {
+            var a = ByKey(was, "LINK PROPERTY DEFINITIONS 01 - GENERAL", "Link");
+            var lin = T(now, "LINK PROPERTY DEFINITIONS 02 - LINEAR").GroupBy(r => S(r, "Link")).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
+            foreach (var (name, r) in ByKey(now, "LINK PROPERTY DEFINITIONS 01 - GENERAL", "Link"))
+            {
+                if (a.TryGetValue(name, out var old)) { Handled("LINK PROPERTY DEFINITIONS 01 - GENERAL", r); Handled("LINK PROPERTY DEFINITIONS 01 - GENERAL", old); if (Row(old) != Row(r)) No($"a change to link property {name}"); continue; }
+                Handled("LINK PROPERTY DEFINITIONS 01 - GENERAL", r);
+                if (S(r, "LinkType") != "Linear") { No($"link property {name} ({S(r, "LinkType")})"); continue; }
+                var linkDofs = lin.GetValueOrDefault(name) ?? [];
+                foreach (var d in linkDofs) Handled("LINK PROPERTY DEFINITIONS 02 - LINEAR", d);
+                var names = new[] { "U1", "U2", "U3", "R1", "R2", "R3" };
+                var on = names.Select(n => linkDofs.Exists(d => S(d, "DOF") == n)).ToArray();
+                var fixedDof = names.Select(n => linkDofs.Exists(d => S(d, "DOF") == n && Yes(d, "Fixed"))).ToArray();
+                var ke = names.Select(n => linkDofs.Find(d => S(d, "DOF") == n) is { } d && d.ContainsKey("TransKE") ? D(d, "TransKE") : linkDofs.Find(d => S(d, "DOF") == n) is { } d2 && d2.ContainsKey("RotKE") ? D(d2, "RotKE") : 0).ToArray();
+                var ce = names.Select(n => linkDofs.Find(d => S(d, "DOF") == n) is { } d && d.ContainsKey("TransCE") ? D(d, "TransCE") : linkDofs.Find(d => S(d, "DOF") == n) is { } d2 && d2.ContainsKey("RotCE") ? D(d2, "RotCE") : 0).ToArray();
+                var general = r;
+                owned.Add(("Link", name));
+                Do($"add linear link property {name}", e => e.AddLinearLink(name, on, fixedDof, ke, ce, S(general, "Color") is { Length: > 0 } lc ? Color(lc) : 8421504));
+            }
+            foreach (var (name, old) in a.Where(kv => !ByKey(now, "LINK PROPERTY DEFINITIONS 01 - GENERAL", "Link").ContainsKey(kv.Key))) { Handled("LINK PROPERTY DEFINITIONS 01 - GENERAL", old); No($"deleting link property {name}"); }
         }
 
         // Any other changed value of a row both have, where SAP2000's own save showed that field changed alone.

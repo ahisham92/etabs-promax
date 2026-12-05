@@ -14,10 +14,14 @@ static class SdbButtonTests
     {
         foreach (var model in (Environment.GetEnvironmentVariable("CPM_SAP_BUTTONS") ?? "").Split('|', StringSplitOptions.RemoveEmptyEntries))
             foreach (var (tool, args) in Calls(model))
-                yield return ($"sdb button: {tool} on {Path.GetFileName(model)} is saved into the .SDB", () => Run(model, tool, args));
+                if (Only is null || Only.Contains(tool))
+                    yield return ($"sdb button: {tool} on {Path.GetFileName(model)} is saved into the .SDB", () => Run(model, tool, args));
     }
 
     static readonly Dictionary<string, (OfflineEtabs Engine, string Work)> Opened = new();
+
+    /// <summary>CPM_SAP_BUTTON_TOOLS = only these commands, separated by ',' (to re-run the ones that failed).</summary>
+    static readonly HashSet<string>? Only = Environment.GetEnvironmentVariable("CPM_SAP_BUTTON_TOOLS") is { Length: > 0 } only ? only.Split(',', StringSplitOptions.TrimEntries).ToHashSet() : null;
 
     static OfflineEtabs Fresh(string model, out string work)
     {
