@@ -103,11 +103,11 @@ public static class LateralTools
         };
         if (code.Length == 0)
         {
-            var list = new JsonObject { ["kind"] = kind, ["codes"] = new JsonArray(LateralCodes.Of(kind).Select(c => (JsonNode)Describe(c)).ToArray()) };
+            var list = new JsonObject { ["kind"] = kind, ["codes"] = new JsonArray(LateralCodes.Of(kind, m.Target).Select(c => (JsonNode)Describe(c)).ToArray()) };
             if (pattern.Length > 0 && m.LoadPatterns.Find(p => p.Name == pattern) is { } lp) list["pattern"] = Lateral(lp);
             return list;
         }
-        var found = LateralCodes.Find(kind, code) ?? throw new ToolInputException($"There is no {kind.ToLowerInvariant()} code '{code}'. The codes: {string.Join(", ", LateralCodes.Of(kind).Select(c => c.Name))}.");
+        var found = LateralCodes.Find(kind, code, m.Target) ?? throw new ToolInputException($"There is no {kind.ToLowerInvariant()} code '{code}' in {StructuralModel.TargetName(m.Target)}. The codes: {string.Join(", ", LateralCodes.Of(kind, m.Target).Select(c => c.Name))}.");
         var one = Describe(found);
         one["kind"] = kind;
         if (pattern.Length > 0 && m.LoadPatterns.Find(p => p.Name == pattern) is { } lp2) one["pattern"] = Lateral(lp2);

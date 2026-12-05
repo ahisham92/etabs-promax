@@ -216,8 +216,28 @@ public static class LateralCodes
     /// <summary>The codes of one kind (Seismic or Wind).</summary>
     public static IEnumerable<LateralCode> Of(string kind) => All.Where(c => c.Kind.Equals(kind, StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>The codes ETABS 23.2 itself lists, by the Engine's names: every one saved by ETABS in request 11 (L03 seismic,
+    /// L04 wind, L05 user loads; run copy, 2026-12-05). Ahmed 2026-12-05: "Remove any codes the ETABS doesn't have, we
+    /// need to have exactly the ETABS input as is": an ETABS model offers these only.</summary>
+    private static readonly HashSet<string> Etabs = new(StringComparer.Ordinal)
+    {
+        "Seismic|User Coefficient", "Seismic|User Loads", "Seismic|ASCE 7-22", "Seismic|ASCE 7-16", "Seismic|ASCE 7-10", "Seismic|ASCE 7-05", "Seismic|KBC 2016",
+        "Seismic|UBC 97", "Seismic|Eurocode 8 2004", "Seismic|Italian NTC 2018", "Seismic|Italian NTC 2008", "Seismic|NBCC 2020", "Seismic|NBCC 2015",
+        "Seismic|NBCC 2010", "Seismic|NBCC 2005", "Seismic|IS 1893:2016", "Seismic|IS 1893:2002",
+        "Wind|User Loads", "Wind|ASCE 7-22", "Wind|ASCE 7-16", "Wind|ASCE 7-10", "Wind|ASCE 7-05", "Wind|Eurocode 1 2005", "Wind|IS 875:2015", "Wind|IS 875:1987",
+    };
+
+    /// <summary>The codes a model made for <paramref name="target"/> offers: for ETABS only ETABS's own; the other
+    /// programs keep the whole list.</summary>
+    public static IEnumerable<LateralCode> Of(string kind, string target) =>
+        Of(kind).Where(c => !target.Equals("etabs", StringComparison.OrdinalIgnoreCase) || Etabs.Contains(c.Kind + "|" + c.Name));
+
     private static string Norm(string s) => new(s.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
 
     public static LateralCode? Find(string kind, string name) =>
         Of(kind).FirstOrDefault(c => c.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) ?? Of(kind).FirstOrDefault(c => Norm(c.Name) == Norm(name));
+
+    /// <summary>A code by its name among those <paramref name="target"/> offers.</summary>
+    public static LateralCode? Find(string kind, string name, string target) =>
+        Of(kind, target).FirstOrDefault(c => c.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) ?? Of(kind, target).FirstOrDefault(c => Norm(c.Name) == Norm(name));
 }

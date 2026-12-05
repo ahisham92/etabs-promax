@@ -64,8 +64,8 @@ public static class LateralLoads
     /// <summary>Checks a definition before it is kept: the code is known, its numbers are numbers, its stories are there.</summary>
     public static LateralCode Check(StructuralModel m, LateralDef def)
     {
-        var code = LateralCodes.Find(def.Kind, def.Code)
-            ?? throw new ArgumentException($"There is no {def.Kind.ToLowerInvariant()} code '{def.Code}'. The codes: {string.Join(", ", LateralCodes.Of(def.Kind).Select(c => c.Name))}.");
+        var code = LateralCodes.Find(def.Kind, def.Code, m.Target)
+            ?? throw new ArgumentException($"There is no {def.Kind.ToLowerInvariant()} code '{def.Code}' in {StructuralModel.TargetName(m.Target)}. The codes: {string.Join(", ", LateralCodes.Of(def.Kind, m.Target).Select(c => c.Name))}.");
         def.Code = code.Name;
         foreach (var key in def.Values.Keys.ToList())
         {
