@@ -1845,7 +1845,7 @@ public sealed partial class EdbEdits
     }
 
     const int LivePatternType = 3;
-    const int WTopElevation = 17, SlabStoryMoved = 110, SeismicTopStory = 20, SeismicBottomStory = 22;
+    const int WTopElevation = 17, WTopStory = 11, WBottomStory = 13, WBottomElevation = 18, WExposure = 27, SlabStoryMoved = 110, SeismicTopStory = 20, SeismicBottomStory = 22;
     const int AutoSeismicList = 6, AutoWindList = 7, SeismicPatternType = 5, WindPatternType = 6;
 
     /// <summary>The code numbers the file stores, as ETABS 23.2 saved them (168b to 171b of series 3, 2026-12-04). Only
@@ -1878,14 +1878,39 @@ public sealed partial class EdbEdits
         {
             // The first one in a model: the record ETABS 23.2 made for a new pattern with every default (402 of series 4, the
             // same on 168b, a model of other stories), with the model's own top story and base (A36-Part4, b12: fields 20 and 22).
-            if (wind) throw Refused("a first automatic wind load in a model: its exposure widths come from the model, so copy one from another wind pattern for now");
+            var stories = Stories();
+            var bottom = stories.FindLastIndex(st => st.Field("Name") is { } n && n.Text != "~NothingString~");
+            if (wind)
+            {
+                // The first wind load: ETABS 23.2's record with every default (404 of series 4), from the top story to the base.
+                // The exposure widths come from the diaphragms, so the record keeps one empty exposure set at angle 0 and ETABS
+                // works the widths out when it analyses (Ahmed 2026-12-04: the writer keeps the definition, ETABS generates the
+                // rest; PC 2026-12-05: ETABS 23.2 opened such a file with no message, filled the widths on 404's model and on
+                // A36-Part4 when it analysed, and gave the story forces).
+                if (records.FirstOrDefault(r => !Is(r, "AutoWindLoad", 11)) is { } olderWind)
+                    throw Refused($"a new automatic wind load beside ones of format {olderWind.Format}; the program's own save of this file turns them to format 11 first");
+                record = Seeded("AutoWindLoad", 11);
+                var r = record.Items!;
+                r[WTopStory].Number = 1;
+                r[WBottomStory].Number = bottom + 1;
+                SetDouble(r[WTopElevation], stories[0].Field("Elevation")!.Double);
+                SetDouble(r[WBottomElevation], stories[bottom].Field("Elevation")!.Double);
+                var exposure = Blank("WindExposure", 1);
+                exposure.Field("NSets")!.Number = 1;
+                var set = Blank("WindExposureSet", 1);
+                var list = exposure.Items![1];
+                list.Items = [set]; list.Rows = 1; list.Columns = 1;
+                r[WExposure] = Named(exposure, r[WExposure].Name);
+            }
+            else
+            {
             if (records.FirstOrDefault(r => !Is(r, "AutoSeismicLoad", 10)) is { } older)
                 throw Refused($"a new automatic seismic load beside ones of format {older.Format}; the program's own save of this file turns them to format 10 first");
             record = Seeded("AutoSeismicLoad", 10);
             // The base is the last story with a name: a file first made in ETABS 19.1 keeps an empty one after it (A36-Part4).
-            var stories = Stories();
             record.Items![SeismicTopStory].Number = 1;
-            record.Items[SeismicBottomStory].Number = stories.FindLastIndex(st => st.Field("Name") is { } n && n.Text != "~NothingString~") + 1;
+            record.Items[SeismicBottomStory].Number = bottom + 1;
+            }
         }
         else
         {
