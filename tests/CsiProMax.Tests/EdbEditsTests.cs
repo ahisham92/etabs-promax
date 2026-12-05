@@ -357,6 +357,64 @@ static class EdbEditsTests
             Refused(() => new EdbEdits(back).AddFrame("1", "2", "W12"), "no frame section W12", "a section the model has not");
         });
 
+        // Definition deletes (Ahmed 2026-12-05, the big test on his run copy refused deleting shell property CPM-S170):
+        // a definition at the end of its list goes, and the file is the file before it was added, to the byte.
+        yield return ("EDB edits: deleting a slab property, frame section, material, load pattern, load case or combination just added gives back the very same file", () =>
+        {
+            var before = Open(Model()).Write();
+            void Same(Action<EdbEdits> add, Action<EdbEdits> delete, string what)
+            {
+                var m = Open(before);
+                add(new EdbEdits(m));
+                var added = m.Write();
+                Check(!added.AsSpan().SequenceEqual(before), what + ": the add changed the file");
+                var back = Open(added);
+                delete(new EdbEdits(back));
+                Check(back.Write().AsSpan().SequenceEqual(before), what + ": deleted, nothing else changed");
+            }
+            Same(e => e.AddSlabProperty("SLAB250", "SLAB200", 250), e => e.DeleteShellProperty("SLAB250"), "slab property SLAB250");
+            Same(e => e.AddWallProperty("WALL200", "Wall1", 200), e => e.DeleteShellProperty("WALL200"), "wall property WALL200");
+            Same(e => e.AddFrameSection("COL500", "COL400", 500, 500), e => e.DeleteFrameSection("COL500"), "frame section COL500");
+            Same(e => e.AddLinearStaticCase("LC1", [("Dead", 1), ("Live", 0.5)]), e => e.DeleteLoadCase("LC1"), "load case LC1");
+            Same(e => e.AddLoadPattern("LL2", 3), e => { e.DeleteLoadCase("LL2"); e.DeleteLoadPattern("LL2"); }, "load pattern LL2 and its case");
+            Same(e => e.AddCombination("COMB1", [("Dead", 1.2), ("Live", 1.6)]), e => e.DeleteCombination("COMB1"), "combination COMB1");
+            Same(e => { e.AddCombination("COMB1", [("Dead", 1)]); e.AddCombination("COMB2", [("Live", 1)]); }, e => { e.DeleteCombination("COMB2"); e.DeleteCombination("COMB1"); }, "two combinations");
+            // A material: copies in the list, as definitions added after the first (the model's sections name material 2,
+            // so the third one is deleted).
+            var m0 = Open(before);
+            var materials = m0.Section(2).Field("Materials")!.Items!;
+            foreach (var name in new[] { "5000Psi", "6000Psi" })
+            {
+                var copy = materials[0].Clone();
+                Txt(copy.Field("Name")!, name);
+                materials.Add(copy);
+                if (name == "5000Psi") before = m0.Write();
+            }
+            var m2 = Open(m0.Write());
+            new EdbEdits(m2).DeleteMaterial("6000Psi");
+            Refused(() => new EdbEdits(Open(before)).DeleteMaterial("5000Psi"), "which frame section COL400 uses", "a material a frame section uses");
+            Check(m2.Write().AsSpan().SequenceEqual(before), "material 6000Psi deleted, nothing else changed");
+        });
+
+        yield return ("EDB edits: a definition still used, or before the end of its list, is refused by name", () =>
+        {
+            var m = Open(Model());
+            var edits = new EdbEdits(m);
+            edits.AddSlabProperty("SLAB250", "SLAB200", 250);
+            edits.SetAreaProperty("1", "SLAB250");
+            edits.AddFrameSection("COL500", "COL400", 500, 500);
+            edits.SetFrameSection("1", "COL500");
+            edits.AddLoadPattern("LL2", 3);
+            edits.AddCombination("COMB1", [("LL2", 1)]);
+            var back = Open(m.Write());
+            Refused(() => new EdbEdits(back).DeleteShellProperty("SLAB250"), "which area 1 uses", "a slab property an area uses");
+            Refused(() => new EdbEdits(back).DeleteFrameSection("COL500"), "which frame 1 uses", "a frame section a frame uses");
+            Refused(() => new EdbEdits(back).DeleteLoadPattern("LL2"), "which load case LL2 still loads", "a pattern its case loads");
+            Refused(() => new EdbEdits(back).DeleteLoadCase("LL2"), "which combination COMB1 takes", "a case a combination takes");
+            Refused(() => new EdbEdits(back).DeleteShellProperty("Wall1"), "renumbers every later", "a property before the end of the list");
+            Refused(() => new EdbEdits(back).DeleteCombination("NONE"), "no combination NONE", "a name the model has not");
+        });
+
         yield return ("EDB edits: a beam's section changes, and deleting the beam just added gives back the very same file", () =>
         {
             var before = Open(Model()).Write();
