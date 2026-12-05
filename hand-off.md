@@ -18,6 +18,16 @@ Standing rules: never change or remove anything another user added unless Ahmed 
 
 ## Releases
 
+### 0.4.108 (2026-12-05, one complete release for Ahmed (asked for by 13:55 Cairo): every Engine change into the .EDB, the Engine on SAP2000 .SDB and SAFE .FDB directly, writer edits on his real models): PR 510, 515, 516, 517, 518, 519, 520
+- SAP2000 writer: edits proven on the real pile model (big test) (PR 510).
+- Engine opens SAFE's .FDB directly; writer ready to switch on (PR 515).
+- Every Engine change into the .EDB: file writer for 13 kinds, ETABS tables for the rest on Run (PR 516).
+- Engine works on the SAP2000 .SDB directly: open, save and same-version run (PR 517).
+- EDB writer: new concrete, sections, slab/wall properties, a wall, and story heights with sloping frames, on Ahmed's run copy (PR 518).
+- EDB reader: 3-corner floor's empty edge release (R13) (PR 519).
+- SAP2000 writer: move a joint that flat areas sit on (PR 520).
+- Known gap: SAP2000: moving a joint on a warped area is refused.
+
 ### 0.4.107 (2026-12-05, ETABS release: the Engine works on the .EDB directly, no .cpme; on Ahmed's ask 2026-12-05 11:10 Cairo): PR 511, 513
 - SAP2000 .sdb: Ahmed's model D19011, 66 of 73 tables as SAP2000 exports them (PR 511).
 - Engine works on the .EDB directly: open, save and same-version run (PR 513).
