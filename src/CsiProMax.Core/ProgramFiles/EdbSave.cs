@@ -325,6 +325,11 @@ public static class EdbSave
                 Do($"story {st.Name} height {N(st.Height)}", e => e.SetStoryHeight(st.Name, st.Height));
         if (now.Stories.Count != was.Stories.Count || now.Stories.Any(st => was.Stories.All(w => w.Name != st.Name))) No("adding, removing or renaming stories");
 
+        // Grid lines (Ahmed 2026-12-05, add_grids and define_grids in the every-button test): new, moved, re-bubbled
+        // and deleted lines of the systems the file has, each by its system, direction and label.
+        if (now.MoreGridSystems.Count != was.MoreGridSystems.Count || now.MoreGridSystems.Any(x => was.MoreGridSystems.All(w => w.Name != x.Name))) No("adding or removing a grid system");
+        else GridPlan(was, now, Do, No);
+
         // Linear static load cases.
         foreach (var c in now.LoadCases.Where(c => was.LoadCases.All(w => w.Name != c.Name) && now.LoadPatterns.All(p => p.Name != c.Name)))
         {
@@ -549,7 +554,7 @@ public static class EdbSave
 
         // Everything else the two models hold, compared as text: any other difference is named.
         var covered = new HashSet<string>(StringComparer.Ordinal) { "LOADPATTERN", "COMBO", "LINEASSIGN", "AREAASSIGN", "POINTASSIGN", "LINELOAD", "SHELLUNIFORMLOAD", "AREALOAD", "POINTLOAD",
-            "MATERIAL", "FRAMESECTION", "CONCRETESECTION", "SHELLPROP", "STORY", "LOADCASE", "LINE", "AREA", "POINT" };
+            "MATERIAL", "FRAMESECTION", "CONCRETESECTION", "SHELLPROP", "STORY", "LOADCASE", "LINE", "AREA", "POINT", "GRID" };
         foreach (var d in Differences(was, now))
         {
             var word = d.Split(": ", 2)[1].Split(' ')[0];
@@ -559,6 +564,57 @@ public static class EdbSave
         }
         plan.InsertRange(0, deletes.OrderBy(d => d.Order).Select(d => (d.What, d.Step)));
         return plan;
+    }
+
+    /// <summary>Each grid line the Engine added, moved, re-bubbled or deleted, as the writer's edit; a line with words
+    /// the writer does not set (a general or cylindrical line) is named.</summary>
+    static void GridPlan(StructuralModel was, StructuralModel now, Action<string, Action<EdbEdits>> Do, Action<string> No)
+    {
+        static (string System, string Label, string Dir) Key(GridLine g) => (g.System ?? "", g.Label, g.Direction.ToUpperInvariant());
+        static (bool? End, bool? Visible, bool Known) Bubble(GridLine g)
+        {
+            bool? end = null, visible = null;
+            for (var i = 0; i < g.Extra.Count; i++)
+            {
+                var value = i + 1 < g.Extra.Count ? E2kText.Unquote(g.Extra[i + 1]) : "";
+                switch (g.Extra[i])
+                {
+                    case "VISIBLE": visible = value.Equals("Yes", StringComparison.OrdinalIgnoreCase); i++; break;
+                    case "BUBBLELOC": end = value.Equals("End", StringComparison.OrdinalIgnoreCase); i++; break;
+                    default: return (null, null, false);
+                }
+            }
+            return (end, visible, true);
+        }
+        var before = new Dictionary<(string, string, string), GridLine>();
+        foreach (var g in was.Grids) before.TryAdd(Key(g), g);
+        var after = new HashSet<(string, string, string)>();
+        foreach (var g in now.Grids)
+        {
+            var key = Key(g);
+            var (system, label, dir) = key;
+            var name = $"grid line {label} ({dir}{(system.Length > 0 ? " of " + system : "")})";
+            if (!after.Add(key)) { No($"a second {name}"); continue; }
+            var (end, visible, known) = Bubble(g);
+            if (!known || dir is not ("X" or "Y")) { No(name); continue; }
+            var sys = system.Length > 0 ? system : null;
+            var at = g.Coordinate;
+            if (!before.TryGetValue(key, out var old))
+            {
+                Do($"add {name} at {N(at)}", e => e.AddGridLine(sys, dir, label, at, end, visible));
+                continue;
+            }
+            if (old.Coordinate != at) Do($"move {name} to {N(at)}", e => e.SetGridOrdinate(sys, dir, label, at));
+            var (oldEnd, oldVisible, _) = Bubble(old);
+            if (oldEnd != end || oldVisible != visible) Do($"{name}: bubble {(end == true ? "end" : "start")}, {(visible == false ? "hidden" : "shown")}", e => e.SetGridBubble(sys, dir, label, end, visible));
+        }
+        foreach (var (key, g) in before)
+            if (!after.Contains(key))
+            {
+                var (system, label, dir) = key;
+                var sys = system.Length > 0 ? system : null;
+                Do($"delete grid line {label} ({dir}{(system.Length > 0 ? " of " + system : "")})", e => e.DeleteGridLine(sys, dir, label));
+            }
     }
 
     /// <summary>The definition the file has that is the Engine's new one but for the given values (a size, a thickness, a
