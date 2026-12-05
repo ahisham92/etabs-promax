@@ -1039,7 +1039,7 @@ public sealed partial class SdbEdits
     /// bending the same), as PropArea.SetShell_1 does for a section of the same shell type and material (sap-writer x006,
     /// x007: SLAB250 like SLAB200, 0.25 m; SAP2000 kept the material and every modifier of the copy). SAP2000 picks a
     /// colour of its own for a section given none, so the colour is asked for (a Windows BGR number).</summary>
-    public void AddShellSection(string name, string like, double thickness, long color)
+    public void AddShellSection(string name, string like, double thickness, long color, string? material = null)
     {
         var shells = List("ShellSections");
         if (shells.Any(x => x.Field("Name")?.Text == name)) throw new InvalidDataException($"The model already has an area section {name}.");
@@ -1049,6 +1049,7 @@ public sealed partial class SdbEdits
         SetText(copy.Field("Name")!, name);
         SetDouble(copy.Field("Thickness")!, thickness);
         SetDouble(copy.Field("BendThick")!, thickness);
+        SetMaterialOf(copy, material);
         copy.Field("Color")!.Number = color;
         shells.Add(copy);
         Recount("ShellSections");
@@ -2630,7 +2631,7 @@ public sealed partial class SdbEdits
     /// type), of another depth and width (the series added COL500 beside COL400). Its properties are worked out with the
     /// operations that give SAP2000's own bits on every section of the series. SAP2000 picks a colour of its own for a new
     /// section; the colour given is used, or the other section's when none is.</summary>
-    public void AddFrameSection(string name, string like, double depth, double width, long? color = null)
+    public void AddFrameSection(string name, string like, double depth, double width, long? color = null, string? material = null)
     {
         Unlocked();
         var sections = List("FrameSections");
@@ -2643,6 +2644,7 @@ public sealed partial class SdbEdits
 
         var section = Clone(sibling);
         SetText(section.Field("Name")!, name);
+        SetMaterialOf(section, material);
         foreach (var (field, value) in RectangleProperties(depth, width)) SetDouble(section.Field(field)!, value);
         var time = section.Field("TimeDependent") ?? throw NoTemplate("a section's time-dependent record");
         if (time.Items is not { Count: > 1 } || time.Items[1].Kind != Kind.Double) throw NoTemplate("a section's notional size");
@@ -2652,11 +2654,22 @@ public sealed partial class SdbEdits
         Recount("FrameSections");
     }
 
+    /// <summary>Gives a section copied from another its own material by name, when one is given: the "Material" field holds
+    /// the material's place, as the reader takes it (a model with no section of that material to copy, D19011 buttons,
+    /// 2026-12-05).</summary>
+    void SetMaterialOf(Value section, string? material)
+    {
+        if (material is null) return;
+        var at = List("Materials").FindIndex(m => m.Field("Name")?.Text == material);
+        if (at < 0) throw new InvalidDataException($"The model has no material {material}.");
+        (section.Field("Material") ?? throw NoTemplate("a section's material")).Number = at + 1;
+    }
+
     /// <summary>Adds a solid circular concrete section, as PropFrame.SetCircle does (sap-writer x019: CIRC500, 0.5 m of
     /// 4000Psi, in a model whose sections are rectangles). The record is a copy of a rectangular concrete section with
     /// shape 9, the diameter in T3 and T2, the circle's properties and reinforcement layout 2 (circular); the rest of its
     /// rebar data stayed as the copied section's in the save.</summary>
-    public void AddCircleSection(string name, string like, double diameter, long? color = null)
+    public void AddCircleSection(string name, string like, double diameter, long? color = null, string? material = null)
     {
         Unlocked();
         var sections = List("FrameSections");
@@ -2667,6 +2680,7 @@ public sealed partial class SdbEdits
         if (diameter <= 0) throw Refused($"a circle of diameter {N(diameter)}");
         var section = Clone(sibling);
         SetText(section.Field("Name")!, name);
+        SetMaterialOf(section, material);
         section.Field("Shape")!.Number = 9;
         section.Field("Concrete")!.Field("ReinfConfig")!.Number = 2;
         // big-test pile P06 (BT-CIR beside a section made in an older version): PropFrame.SetCircle gives the new section
