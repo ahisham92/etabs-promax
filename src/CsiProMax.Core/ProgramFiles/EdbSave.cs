@@ -122,7 +122,10 @@ public static class EdbSave
             for (var i = 2; i < t.Count; i += 2) if (keys.Contains(t[i])) return false;
             return true;
         }
-        var differ = Differences(back, target).Where(d => !(d.StartsWith(fileOnly, StringComparison.Ordinal) && (added.Any(a => Own(d[fileOnly.Length..], a)) || Default(d[fileOnly.Length..])))).ToList();
+        var differ = Differences(back, target).Where(d => !(d.StartsWith(fileOnly, StringComparison.Ordinal) && (added.Any(a => Own(d[fileOnly.Length..], a)) || Default(d[fileOnly.Length..])))
+            // The Engine's own case for its new pattern (add_load_pattern makes one, linear static of that pattern) is
+            // ETABS's own case in other words: the file's is taken (OfflineEtabs adopts the saved cases).
+            && !(d.StartsWith("only in the Engine: LOADCASE ", StringComparison.Ordinal) && added.Any(a => d["only in the Engine: ".Length..].StartsWith("LOADCASE " + a + " ", StringComparison.Ordinal)))).ToList();
         // A deleted object's ends that nothing else holds go with it in ETABS, with their assignments, loads and group
         // places (R10-R12): read back without them is right, and the Engine drops them the same way.
         const string engineOnly = "only in the Engine: ";
@@ -131,7 +134,10 @@ public static class EdbSave
         if (dropped.Count > 0)
         {
             DropLoneJoints(target, dropped);
-            differ = Differences(back, target).Where(d => !(d.StartsWith(fileOnly, StringComparison.Ordinal) && (added.Any(a => Own(d[fileOnly.Length..], a)) || Default(d[fileOnly.Length..])))).ToList();
+            differ = Differences(back, target).Where(d => !(d.StartsWith(fileOnly, StringComparison.Ordinal) && (added.Any(a => Own(d[fileOnly.Length..], a)) || Default(d[fileOnly.Length..])))
+            // The Engine's own case for its new pattern (add_load_pattern makes one, linear static of that pattern) is
+            // ETABS's own case in other words: the file's is taken (OfflineEtabs adopts the saved cases).
+            && !(d.StartsWith("only in the Engine: LOADCASE ", StringComparison.Ordinal) && added.Any(a => d["only in the Engine: ".Length..].StartsWith("LOADCASE " + a + " ", StringComparison.Ordinal)))).ToList();
         }
         if (differ.Count > 0) return new Result(false, edits, differ.Select(d => "read back: " + d).Take(12).ToList());
         var temp = output + ".writing";
@@ -239,6 +245,11 @@ public static class EdbSave
         var plan = new List<(string, Action<EdbEdits>)>();
         void Do(string what, Action<EdbEdits> step) { plan.Add((what, step)); edits.Add(what); }
         void No(string what) => refused.Add(what + " is not written into the .EDB by the Engine yet");
+        // Definition deletes run before every other step, users before what they use (combinations, cases, patterns,
+        // slab/wall properties, frame sections, materials), each list from its end: a definition is taken from the end of
+        // its list (EdbEdits.DeleteMaterial and the rest), so nothing added in the same save may come after it first.
+        var deletes = new List<(int Order, string What, Action<EdbEdits> Step)>();
+        void Delete(int order, string what, Action<EdbEdits> step) { deletes.Add((order, what, step)); edits.Add(what); }
 
         // Load patterns: new ones of a type the model has.
         var patterns = was.LoadPatterns.Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
@@ -249,7 +260,7 @@ public static class EdbSave
             var sw = p.SelfWeight;
             Do($"add load pattern {p.Name} ({p.Type})", e => e.AddLoadPattern(p.Name, type, sw));
         }
-        foreach (var p in was.LoadPatterns.Where(p => now.LoadPatterns.All(q => q.Name != p.Name))) No($"deleting load pattern {p.Name}");
+        foreach (var p in Enumerable.Reverse(was.LoadPatterns).Where(p => now.LoadPatterns.All(q => q.Name != p.Name))) Delete(3, $"delete load pattern {p.Name}", e => e.DeleteLoadPattern(p.Name));
 
         // Combinations: new linear-add ones.
         var combos = was.Combos.Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
@@ -267,7 +278,7 @@ public static class EdbSave
             if (!ok || cases.Count == 0) { No($"combination {c.Name}"); continue; }
             Do($"add combination {c.Name}", e => e.AddCombination(c.Name, cases));
         }
-        foreach (var c in was.Combos.Where(c => now.Combos.All(q => q.Name != c.Name))) No($"deleting combination {c.Name}");
+        foreach (var c in Enumerable.Reverse(was.Combos).Where(c => now.Combos.All(q => q.Name != c.Name))) Delete(1, $"delete combination {c.Name}", e => e.DeleteCombination(c.Name));
 
         // Materials: a new concrete, copied from a concrete the file has, with its own strength.
         foreach (var m in now.Materials.Where(m => was.Materials.All(w => w.Name != m.Name)))
@@ -277,7 +288,7 @@ public static class EdbSave
             var (grade, weight, em, um, am) = (m.Get("GRADE"), m.Number("WEIGHTPERVOLUME"), m.Number("E"), m.Number("U"), m.Number("A"));
             Do($"add concrete {m.Name}", e => { e.AddConcreteMaterial(m.Name, like.Name, fc); e.SetMaterialValues(m.Name, grade, weight, em, um, am); });
         }
-        foreach (var m in was.Materials.Where(m => now.Materials.All(w => w.Name != m.Name))) No($"deleting material {m.Name}");
+        foreach (var m in Enumerable.Reverse(was.Materials).Where(m => now.Materials.All(w => w.Name != m.Name))) Delete(6, $"delete material {m.Name}", e => e.DeleteMaterial(m.Name));
 
         // Frame sections: a new concrete rectangle, from a rectangle of the same material the file has.
         foreach (var f in now.FrameSections.Where(f => was.FrameSections.All(w => w.Name != f.Name)))
@@ -288,17 +299,21 @@ public static class EdbSave
             var bars = DefineTables.Rebar(now, f.Name);
             var kin = was.FrameSections.Where(w => Rect(w) && w.Material == f.Material && DefineTables.Rebar(was, w.Name)?.GetValueOrDefault("TYPE") == bars?.GetValueOrDefault("TYPE")).ToList();
             var like = Like(kin, f, ["D", "B"]) ?? kin.LastOrDefault();
+            // A material with no rectangle of its own yet (just added): a rectangle of another concrete, given this material.
+            var otherMaterial = like is null;
+            like ??= was.FrameSections.LastOrDefault(w => Rect(w) && DefineTables.Rebar(was, w.Name)?.GetValueOrDefault("TYPE") == bars?.GetValueOrDefault("TYPE"));
             if (!Rect(f) || like is null || f.Number("D") is not { } d || f.Number("B") is not { } b) { No($"frame section {f.Name} ({f.Shape})"); continue; }
             var mods = FrameModifiers(f.Lines);
             Do($"add frame section {f.Name} {N(d)} x {N(b)}", e =>
             {
                 e.AddFrameSection(f.Name, like.Name, d, b);
+                if (otherMaterial) e.SetSectionMaterial(f.Name, f.Material, frame: true);
                 e.SetFrameSectionModifiers(f.Name, mods);
                 if (bars is not null && bars.GetValueOrDefault("TYPE") == "Beam" && E2kText.TryNumber(bars.GetValueOrDefault("COVERTOP"), out var top) && E2kText.TryNumber(bars.GetValueOrDefault("COVERBOTTOM"), out var bottom))
                     e.SetBeamRebar(f.Name, bars["LONGBARMATERIAL"], bars["CONFINEBARMATERIAL"], top, bottom);
             });
         }
-        foreach (var f in was.FrameSections.Where(f => now.FrameSections.All(w => w.Name != f.Name))) No($"deleting frame section {f.Name}");
+        foreach (var f in Enumerable.Reverse(was.FrameSections).Where(f => now.FrameSections.All(w => w.Name != f.Name))) Delete(4, $"delete frame section {f.Name}", e => e.DeleteFrameSection(f.Name));
 
         // Slab and wall properties: a new one of a kind the file has, with its own thickness.
         foreach (var sp in now.ShellSections.Where(x => was.ShellSections.All(w => w.Name != x.Name)))
@@ -307,18 +322,27 @@ public static class EdbSave
             // From one of the same kind, material, modelling type and slab type, so the copy's other values are the Engine's.
             var kin = was.ShellSections.Where(w => w.Get("PROPTYPE") == kind && w.Material == sp.Material && w.Get("MODELINGTYPE") == sp.Get("MODELINGTYPE") && w.Get("SLABTYPE") == sp.Get("SLABTYPE")).ToList();
             var like = Like(kin, sp, ["SLABTHICKNESS", "WALLTHICKNESS"]) ?? kin.LastOrDefault();
+            // A material with none of this kind yet: one of another material, given this one.
+            var shellOther = like is null;
+            like ??= was.ShellSections.LastOrDefault(w => w.Get("PROPTYPE") == kind && w.Get("MODELINGTYPE") == sp.Get("MODELINGTYPE") && w.Get("SLABTYPE") == sp.Get("SLABTYPE"));
             var shellMods = AreaModifiers(sp.Lines);
             if (like is null || sp.Thickness is not { } t || kind is not ("Slab" or "Wall")) { No($"shell property {sp.Name} ({kind})"); continue; }
-            if (kind == "Slab") Do($"add slab property {sp.Name} {N(t)}", e => { e.AddSlabProperty(sp.Name, like.Name, t); e.SetShellPropertyModifiers(sp.Name, shellMods); });
-            else Do($"add wall property {sp.Name} {N(t)}", e => { e.AddWallProperty(sp.Name, like.Name, t); e.SetShellPropertyModifiers(sp.Name, shellMods); });
+            var spMaterial = sp.Material;
+            if (kind == "Slab") Do($"add slab property {sp.Name} {N(t)}", e => { e.AddSlabProperty(sp.Name, like.Name, t); if (shellOther) e.SetSectionMaterial(sp.Name, spMaterial, frame: false); e.SetShellPropertyModifiers(sp.Name, shellMods); });
+            else Do($"add wall property {sp.Name} {N(t)}", e => { e.AddWallProperty(sp.Name, like.Name, t); if (shellOther) e.SetSectionMaterial(sp.Name, spMaterial, frame: false); e.SetShellPropertyModifiers(sp.Name, shellMods); });
         }
-        foreach (var x in was.ShellSections.Where(x => now.ShellSections.All(w => w.Name != x.Name))) No($"deleting shell property {x.Name}");
+        foreach (var x in Enumerable.Reverse(was.ShellSections).Where(x => now.ShellSections.All(w => w.Name != x.Name))) Delete(5, $"delete shell property {x.Name}", e => e.DeleteShellProperty(x.Name));
 
         // Story heights.
         foreach (var st in now.Stories)
             if (was.Stories.FirstOrDefault(w => w.Name == st.Name) is { } ws && ws.Height != st.Height && st.Height > 0)
                 Do($"story {st.Name} height {N(st.Height)}", e => e.SetStoryHeight(st.Name, st.Height));
         if (now.Stories.Count != was.Stories.Count || now.Stories.Any(st => was.Stories.All(w => w.Name != st.Name))) No("adding, removing or renaming stories");
+
+        // Grid lines (Ahmed 2026-12-05, add_grids and define_grids in the every-button test): new, moved, re-bubbled
+        // and deleted lines of the systems the file has, each by its system, direction and label.
+        if (now.MoreGridSystems.Count != was.MoreGridSystems.Count || now.MoreGridSystems.Any(x => was.MoreGridSystems.All(w => w.Name != x.Name))) No("adding or removing a grid system");
+        else GridPlan(was, now, Do, No);
 
         // Linear static load cases.
         foreach (var c in now.LoadCases.Where(c => was.LoadCases.All(w => w.Name != c.Name) && now.LoadPatterns.All(p => p.Name != c.Name)))
@@ -333,7 +357,7 @@ public static class EdbSave
             if (!ok || loads.Count == 0) { No($"load case {c.Name}"); continue; }
             Do($"add linear static case {c.Name}", e => e.AddLinearStaticCase(c.Name, loads));
         }
-        foreach (var c in was.LoadCases.Where(c => now.LoadCases.All(w => w.Name != c.Name))) No($"deleting load case {c.Name}");
+        foreach (var c in Enumerable.Reverse(was.LoadCases).Where(c => now.LoadCases.All(w => w.Name != c.Name))) Delete(2, $"delete load case {c.Name}", e => e.DeleteLoadCase(c.Name));
 
         // New objects: beams and columns, floors and walls, each with the Engine's own label and the section it has.
         var newJoints = new Dictionary<(string, string), string>();
@@ -367,6 +391,26 @@ public static class EdbSave
             if (line.Kind == LineKind.Beam && line.StoriesBelowI == 0 && Joint(line.PointI, story) is { } ji && Joint(line.PointJ, story) is { } jj)
             {
                 Do($"{label}: {section}", e => { e.NewLabel = lab; newFrames[(lab, story)] = e.AddFrame(ji, jj, section); e.NewLabel = null; });
+                continue;
+            }
+            // A beam whose ends are not joints in the file yet: the joints are added first, at the story's level, on the
+            // Engine's plan points (a plan point the file has already is shared).
+            if (line.Kind == LineKind.Beam && line.StoriesBelowI == 0 && si >= 0 && now.Point(line.PointI) is { } pi && now.Point(line.PointJ) is { } pj)
+            {
+                var z = now.Elevation(si);
+                Do($"{label}: {section} (with its new joints)", e =>
+                {
+                    string End(PlanPoint p)
+                    {
+                        if (Joint(p.Name, story) is { } j) return j;
+                        e.NewPointName = was.Point(p.Name) is null ? p.Name : null;
+                        j = e.AddJoint(p.X, p.Y, z);
+                        e.NewPointName = null;
+                        return newJoints[(p.Name, story)] = j;
+                    }
+                    var (a1, a2) = (End(pi), End(pj));
+                    e.NewLabel = lab; newFrames[(lab, story)] = e.AddFrame(a1, a2, section); e.NewLabel = null;
+                });
                 continue;
             }
             No($"{label} ({line.Kind}, its joints not in the file yet or over more than one level)");
@@ -477,7 +521,8 @@ public static class EdbSave
             var set = (a.Restraint ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var pinned = set.SetEquals(["UX", "UY", "UZ"]);
             var fixd = set.SetEquals(["UX", "UY", "UZ", "RX", "RY", "RZ"]);
-            if (old?.Restraint is not { Length: > 0 } || !(pinned || fixd)) { No($"joint {a.Point} at {a.Story}: restraint {a.Restraint}"); continue; }
+            if (set.Count == 0) { Do($"joint {a.Point} at {a.Story}: free", e => e.RemoveRestraint(unique)); continue; }
+            if (!(pinned || fixd)) { No($"joint {a.Point} at {a.Story}: restraint {a.Restraint}"); continue; }
             Do($"joint {a.Point} at {a.Story}: {(pinned ? "pinned" : "fixed")}", e => e.SetRestraint(unique, pinned));
         }
 
@@ -542,9 +587,21 @@ public static class EdbSave
             foreach (var (key, n) in a) if (n > 0) No($"deleting or changing a joint load ({key})");
         }
 
+        // New rebar sizes (Define > Reinforcing Bar Sizes): a name, an area and a diameter.
+        var wasBars = Lines(was).Keys.Where(l => l.StartsWith("REBARDEFINITION ", StringComparison.Ordinal)).ToHashSet();
+        foreach (var line in Lines(now).Keys.Where(l => l.StartsWith("REBARDEFINITION ", StringComparison.Ordinal) && !wasBars.Contains(l)))
+        {
+            var t = E2kText.Tokenize(line);
+            var barName = t.Count > 1 ? t[1].Trim('"') : "";
+            if (wasBars.Any(w => E2kText.Tokenize(w) is { Count: > 1 } wt && wt[1] == t[1]) || Number(t, "AREA") is not { } area || Number(t, "DIA") is not { } dia)
+            { No($"rebar size {barName}"); continue; }
+            Do($"add rebar size {barName}", e => e.AddRebarSize(barName, area, dia));
+        }
+        foreach (var line in wasBars.Where(l => !Lines(now).ContainsKey(l))) No($"deleting or changing rebar size ({line})");
+
         // Everything else the two models hold, compared as text: any other difference is named.
-        var covered = new HashSet<string>(StringComparer.Ordinal) { "LOADPATTERN", "COMBO", "LINEASSIGN", "AREAASSIGN", "POINTASSIGN", "LINELOAD", "SHELLUNIFORMLOAD", "AREALOAD", "POINTLOAD",
-            "MATERIAL", "FRAMESECTION", "CONCRETESECTION", "SHELLPROP", "STORY", "LOADCASE", "LINE", "AREA", "POINT" };
+        var covered = new HashSet<string>(StringComparer.Ordinal) { "REBARDEFINITION", "LOADPATTERN", "COMBO", "LINEASSIGN", "AREAASSIGN", "POINTASSIGN", "LINELOAD", "SHELLUNIFORMLOAD", "AREALOAD", "POINTLOAD",
+            "MATERIAL", "FRAMESECTION", "CONCRETESECTION", "SHELLPROP", "STORY", "LOADCASE", "LINE", "AREA", "POINT", "GRID" };
         foreach (var d in Differences(was, now))
         {
             var word = d.Split(": ", 2)[1].Split(' ')[0];
@@ -552,7 +609,59 @@ public static class EdbSave
             refused.Add(d.Replace("only in the Engine: ", "the Engine's line ").Replace("only in the file: ", "the file's line ") + " is not written into the .EDB yet");
             if (refused.Count > 20) break;
         }
+        plan.InsertRange(0, deletes.OrderBy(d => d.Order).Select(d => (d.What, d.Step)));
         return plan;
+    }
+
+    /// <summary>Each grid line the Engine added, moved, re-bubbled or deleted, as the writer's edit; a line with words
+    /// the writer does not set (a general or cylindrical line) is named.</summary>
+    static void GridPlan(StructuralModel was, StructuralModel now, Action<string, Action<EdbEdits>> Do, Action<string> No)
+    {
+        static (string System, string Label, string Dir) Key(GridLine g) => (g.System ?? "", g.Label, g.Direction.ToUpperInvariant());
+        static (bool? End, bool? Visible, bool Known) Bubble(GridLine g)
+        {
+            bool? end = null, visible = null;
+            for (var i = 0; i < g.Extra.Count; i++)
+            {
+                var value = i + 1 < g.Extra.Count ? E2kText.Unquote(g.Extra[i + 1]) : "";
+                switch (g.Extra[i])
+                {
+                    case "VISIBLE": visible = value.Equals("Yes", StringComparison.OrdinalIgnoreCase); i++; break;
+                    case "BUBBLELOC": end = value.Equals("End", StringComparison.OrdinalIgnoreCase); i++; break;
+                    default: return (null, null, false);
+                }
+            }
+            return (end, visible, true);
+        }
+        var before = new Dictionary<(string, string, string), GridLine>();
+        foreach (var g in was.Grids) before.TryAdd(Key(g), g);
+        var after = new HashSet<(string, string, string)>();
+        foreach (var g in now.Grids)
+        {
+            var key = Key(g);
+            var (system, label, dir) = key;
+            var name = $"grid line {label} ({dir}{(system.Length > 0 ? " of " + system : "")})";
+            if (!after.Add(key)) { No($"a second {name}"); continue; }
+            var (end, visible, known) = Bubble(g);
+            if (!known || dir is not ("X" or "Y")) { No(name); continue; }
+            var sys = system.Length > 0 ? system : null;
+            var at = g.Coordinate;
+            if (!before.TryGetValue(key, out var old))
+            {
+                Do($"add {name} at {N(at)}", e => e.AddGridLine(sys, dir, label, at, end, visible));
+                continue;
+            }
+            if (old.Coordinate != at) Do($"move {name} to {N(at)}", e => e.SetGridOrdinate(sys, dir, label, at));
+            var (oldEnd, oldVisible, _) = Bubble(old);
+            if (oldEnd != end || oldVisible != visible) Do($"{name}: bubble {(end == true ? "end" : "start")}, {(visible == false ? "hidden" : "shown")}", e => e.SetGridBubble(sys, dir, label, end, visible));
+        }
+        foreach (var (key, g) in before)
+            if (!after.Contains(key))
+            {
+                var (system, label, dir) = key;
+                var sys = system.Length > 0 ? system : null;
+                Do($"delete grid line {label} ({dir}{(system.Length > 0 ? " of " + system : "")})", e => e.DeleteGridLine(sys, dir, label));
+            }
     }
 
     /// <summary>The definition the file has that is the Engine's new one but for the given values (a size, a thickness, a

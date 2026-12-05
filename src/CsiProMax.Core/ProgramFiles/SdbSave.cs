@@ -54,8 +54,8 @@ public static class SdbSave
     {
         var refused = new List<string>();
         var edits = new List<string>();
-        now = AsExported(was, now);
-        var plan = Plan(was, now, refused, edits, out var addedPatterns);
+        var planned = AsExported(was, now);
+        var plan = Plan(was, planned, refused, edits, out var addedPatterns);
         if (refused.Count > 0) return new Result(false, edits, refused);
         if (plan.Count == 0) return new Result(false, edits, []);
 
@@ -82,7 +82,7 @@ public static class SdbSave
 
         // The proof: the written file, read back, holds the Engine's tables.
         var back = Open(ProgramFile.Read(bytes), title);
-        var differ = Differences(Tables(back), AsExported(Tables(back), now), addedPatterns);
+        var differ = Differences(Tables(back), AsExported(Tables(back), now, readBack: true), addedPatterns);
         // From SAP2000's own tables (no Engine model), the read-back is checked on SAP2000's tables too.
         if (differ.Count > 0) { var text = Differences(CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(bytes)).Text), now, addedPatterns); if (text.Count < differ.Count) differ = text; }
         if (differ.Count > 0) return new Result(false, edits, differ.Select(d => "read back: " + d).Take(12).ToList());
@@ -110,8 +110,20 @@ public static class SdbSave
     /// <summary>The Engine's tables as SAP2000 would export them, beside the file's: a field SAP2000's export of a table
     /// never has (CaseType in a combination, SectionType in a section assignment) is the Engine's own, and the rows of an
     /// object the Engine deleted (its design procedure, its overwrites) go with it.</summary>
-    static Dictionary<string, List<Dictionary<string, string>>> AsExported(Dictionary<string, List<Dictionary<string, string>>> file, Dictionary<string, List<Dictionary<string, string>>> engine)
+    static Dictionary<string, List<Dictionary<string, string>>> AsExported(Dictionary<string, List<Dictionary<string, string>>> file, Dictionary<string, List<Dictionary<string, string>>> engine, bool readBack = false)
     {
+        // The Engine's end offsets row names its fields as the older .s2k does (Offset1, Offset2, RZ); SAP2000 26's export
+        // and the .SDB reader say LengthI, LengthJ (button test, Ahmed 2026-12-05). The rigid zone factor is kept for the
+        // plan; the reader does not show it, so the read-back leaves it out.
+        if (engine.TryGetValue("FRAME OFFSET ALONG LENGTH ASSIGNMENTS", out var offs))
+            engine["FRAME OFFSET ALONG LENGTH ASSIGNMENTS"] = offs.Select(r =>
+            {
+                var c = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Frame"] = S(r, "Frame") };
+                c["LengthI"] = r.TryGetValue("LengthI", out var li) ? li : S(r, "Offset1") is { Length: > 0 } o1 ? o1 : "0";
+                c["LengthJ"] = r.TryGetValue("LengthJ", out var lj) ? lj : S(r, "Offset2") is { Length: > 0 } o2 ? o2 : "0";
+                if (!readBack) c["RigidFactor"] = r.TryGetValue("RigidFactor", out var rf) ? rf : S(r, "RZ") is { Length: > 0 } rz ? rz : "0";
+                return c;
+            }).ToList();
         var gone = new HashSet<(string, string)>();
         foreach (var (table, key) in new[] { ("CONNECTIVITY - FRAME", "Frame"), ("CONNECTIVITY - AREA", "Area"), ("JOINT COORDINATES", "Joint") })
         {
@@ -121,15 +133,53 @@ public static class SdbSave
         var o = new Dictionary<string, List<Dictionary<string, string>>>(StringComparer.OrdinalIgnoreCase);
         foreach (var (table, rows) in engine)
         {
+            // A link the Engine made has no colour, stiffness factor or DJ of its own: SAP2000 gives it those (z004, z005).
+            if (table.StartsWith("LINK PROPERTY DEFINITIONS", StringComparison.OrdinalIgnoreCase) && file.TryGetValue(table, out var fileLinks))
+                foreach (var r in rows)
+                    if (fileLinks.Find(x => S(x, "Link") == S(r, "Link") && S(x, "DOF") == S(r, "DOF")) is { } had)
+                        foreach (var k in new[] { "Color", "StiffDFact", "DJ" })
+                            if (!r.ContainsKey(k) && had.TryGetValue(k, out var v)) r[k] = v;
             var fields = file.TryGetValue(table, out var f) && f.Count > 0 ? f.SelectMany(r => r.Keys).ToHashSet(StringComparer.OrdinalIgnoreCase) : null;
             o[table] = rows.Where(r => !r.Any(kv => gone.Contains((kv.Key, kv.Value))))
-                .Select(r => fields is null ? r : r.Where(kv => fields.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase)).ToList();
+                .Select(r => fields is null ? r : r.Where(kv => fields.Contains(kv.Key) || !readBack && kv.Key.Equals("RigidFactor", StringComparison.OrdinalIgnoreCase)).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase)).ToList();
         }
+        // A new object's level shows in the Engine as a group of the level's name; a group neither the file nor the Engine
+        // defines is not a group in SAP2000 (button test on the pile model, 2026-12-05: group Z2).
+        var groupNames = (o.GetValueOrDefault("GROUPS 1 - DEFINITIONS") ?? []).Concat(file.GetValueOrDefault("GROUPS 1 - DEFINITIONS") ?? []).Select(r => S(r, "GroupName")).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (o.TryGetValue("GROUPS 2 - ASSIGNMENTS", out var members)) members.RemoveAll(r => !groupNames.Contains(S(r, "GroupName")));
+        // SAP2000 exports a response spectrum's damping on its first row only.
+        foreach (var g in (o.GetValueOrDefault("FUNCTION - RESPONSE SPECTRUM - USER") ?? []).GroupBy(r => S(r, "Name")))
+            foreach (var r in g.Skip(1)) r.Remove("FuncDamp");
+        // The file's own mass sources the Engine does not hold, and SAP2000's SpecialJt flag, are the file's.
+        var massNames = (o.GetValueOrDefault("MASS SOURCE") ?? []).Select(r => S(r, "MassSource")).ToHashSet(StringComparer.Ordinal);
+        if (o.ContainsKey("MASS SOURCE") || file.ContainsKey("MASS SOURCE"))
+        {
+            var list = o.GetValueOrDefault("MASS SOURCE") ?? (o["MASS SOURCE"] = []);
+            var engineDefault = list.Any(r => Yes(r, "IsDefault"));
+            list.AddRange((file.GetValueOrDefault("MASS SOURCE") ?? []).Where(r => !massNames.Contains(S(r, "MassSource")))
+                .Select(r => engineDefault && r.ContainsKey("IsDefault") ? new Dictionary<string, string>(r, StringComparer.OrdinalIgnoreCase) { ["IsDefault"] = "No" } : r));
+        }
+        var special = (file.GetValueOrDefault("JOINT COORDINATES") ?? []).Where(r => r.ContainsKey("SpecialJt")).ToDictionary(r => S(r, "Joint"), r => S(r, "SpecialJt"), StringComparer.Ordinal);
+        foreach (var r in o.GetValueOrDefault("JOINT COORDINATES") ?? []) if (special.TryGetValue(S(r, "Joint"), out var sj)) r["SpecialJt"] = sj;
         return o;
     }
 
     /// <summary>The rows only in one of two sets of tables, as "only in the file" / "only in the Engine". Rows of the load
     /// case tables that name a pattern added by the Engine are SAP2000's own (a new pattern brings its linear static case).</summary>
+    /// <summary>A row that says only what a frame has anyway: offsets of 0 at both ends, or the centroid insertion point
+    /// with no joint offsets. SAP2000's own save P07 (pile, end offsets on frame 213) reads with such rows for the frames
+    /// after it, so they are not a difference (button test, 2026-12-05).</summary>
+    static bool Plain(string table, Dictionary<string, string> r)
+    {
+        bool Zero(string k) => !r.ContainsKey(k) || Value(S(r, k)) == "0";
+        if (table.Equals("FRAME OFFSET ALONG LENGTH ASSIGNMENTS", StringComparison.OrdinalIgnoreCase))
+            return Zero("LengthI") && Zero("LengthJ") && Zero("RigidFactor");
+        if (table.Equals("FRAME INSERTION POINT ASSIGNMENTS", StringComparison.OrdinalIgnoreCase))
+            return (S(r, "CardinalPt") is var c && (c.Length == 0 || c.StartsWith("10", StringComparison.Ordinal)))
+                && new[] { "JtOffsetXI", "JtOffsetYI", "JtOffsetZI", "JtOffsetXJ", "JtOffsetYJ", "JtOffsetZJ" }.All(Zero) && !Yes(r, "Mirror2") && !Yes(r, "Mirror3");
+        return false;
+    }
+
     public static List<string> Differences(Dictionary<string, List<Dictionary<string, string>>> file, Dictionary<string, List<Dictionary<string, string>>> engine, IReadOnlyCollection<string>? addedPatterns = null)
     {
         var list = new List<string>();
@@ -139,8 +189,8 @@ public static class SdbSave
             // The load case of a pattern the Engine added is SAP2000's own (EdbSave does the same for ETABS's LOADCASE line).
             bool Own(Dictionary<string, string> r) => addedPatterns is { Count: > 0 } && (table.StartsWith("LOAD CASE", StringComparison.OrdinalIgnoreCase) || table.StartsWith("CASE -", StringComparison.OrdinalIgnoreCase))
                 && addedPatterns.Any(p => r.Values.Contains(p, StringComparer.Ordinal));
-            foreach (var r in gone) if (!Own(r)) list.Add($"only in the file: {table}: {Row(r)}");
-            foreach (var r in added) if (!Own(r)) list.Add($"only in the Engine: {table}: {Row(r)}");
+            foreach (var r in gone) if (!Own(r) && !Plain(table, r)) list.Add($"only in the file: {table}: {Row(r)}");
+            foreach (var r in added) if (!Own(r) && !Plain(table, r)) list.Add($"only in the Engine: {table}: {Row(r)}");
         }
         return list;
     }
@@ -254,7 +304,7 @@ public static class SdbSave
             Handled("JOINT COORDINATES", old);
             var (x0, y0, z0) = Xyz(old);
             if (x != x0 || y != y0 || z != z0) Do($"move joint {name} by ({N(x - x0)}, {N(y - y0)}, {N(z - z0)})", e => e.MoveJoint(name, x - x0, y - y0, z - z0));
-            else if (Row(old) != Row(r)) No($"a change to joint {name}");
+            else if (Row(old) != Row(r)) No($"a change to joint {name} ({string.Join(", ", r.Keys.Union(old.Keys).Where(k => Value(S(old, k)) != Value(S(r, k))).Select(k => $"{k} {S(old, k)} -> {S(r, k)}"))})");
         }
 
         // Frames and their sections.
@@ -276,7 +326,19 @@ public static class SdbSave
                 continue;
             }
             Handled("CONNECTIVITY - FRAME", old);
-            if (Row(old) != Row(r)) { No($"a change to frame {name}'s joints"); continue; }
+            if (Row(old) != Row(r))
+            {
+                // Reverse (Edit > Reverse Frames): the same frame from its other end. Written as a delete and an add of the
+                // same name; whatever else the frame carried must read back, so a frame with loads or assignments that do
+                // not survive is refused by the read-back (button test, Ahmed 2026-12-05).
+                var swapped = S(old, "JointI") == S(r, "JointJ") && S(old, "JointJ") == S(r, "JointI")
+                    && Row(old.Where(kv => kv.Key is not ("JointI" or "JointJ")).ToDictionary()) == Row(r.Where(kv => kv.Key is not ("JointI" or "JointJ")).ToDictionary());
+                if (!swapped || section.Length == 0 || Yes(r, "IsCurved")) { No($"a change to frame {name}'s joints"); continue; }
+                var (ri, rj) = (S(r, "JointI"), S(r, "JointJ"));
+                if (wasSections.TryGetValue(name, out var olds2)) Handled("FRAME SECTION ASSIGNMENTS", olds2);
+                Do($"reverse frame {name} (joint {ri} to {rj})", e => { e.DeleteFrame(name); e.AddFrame(ri, rj, section, name); });
+                continue;
+            }
             if (wasSections.TryGetValue(name, out var olds)) Handled("FRAME SECTION ASSIGNMENTS", olds);
             if (olds is not null && s is not null && Row(olds) != Row(s))
             {
@@ -446,7 +508,7 @@ public static class SdbSave
         double[] Values(Dictionary<string, string> r, params string[] keys) => keys.Select(k => r.ContainsKey(k) ? D(r, k) : 0).ToArray();
         Each("FRAME INSERTION POINT ASSIGNMENTS", "Frame", r =>
         {
-            if (!int.TryParse(S(r, "CardinalPt").Split(' ')[0], out var c) || Yes(r, "Mirror2") || Yes(r, "Mirror3") || Yes(r, "Transform")) return Row(r);
+            if (!int.TryParse(S(r, "CardinalPt").Split(' ')[0], out var c) || Yes(r, "Mirror2") || Yes(r, "Mirror3")) return Row(r); // SetFrameInsertionPoint sets Transform itself; the read-back checks it
             var f = S(r, "Frame"); Do($"frame {f}: insertion point {c}", e => e.SetFrameInsertionPoint(f, c)); return null;
         });
         Each("FRAME OFFSET ALONG LENGTH ASSIGNMENTS", "Frame", r =>
@@ -519,6 +581,47 @@ public static class SdbSave
                 }
             }
         }
+
+        // Rebar sizes, user functions and mass sources the Engine added (button test, Ahmed 2026-12-05: no refusals).
+        Dictionary<string, List<Dictionary<string, string>>> Groups(Dictionary<string, List<Dictionary<string, string>>> t, string table, string key) =>
+            (t.GetValueOrDefault(table) ?? []).GroupBy(r => S(r, key), StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
+        var wasRebar = Groups(was, "REBAR SIZES", "RebarID");
+        foreach (var (name, rows) in Groups(now, "REBAR SIZES", "RebarID"))
+        {
+            if (wasRebar.ContainsKey(name)) continue;
+            var r = rows[0]; rows.ForEach(x => Handled("REBAR SIZES", x));
+            Do($"add rebar size {name}", e => e.AddRebarSize(name, D(r, "Area"), D(r, "Diameter")));
+        }
+        foreach (var (table, type, xKey, yKey) in new[] { ("FUNCTION - RESPONSE SPECTRUM - USER", "RS", "Period", "Accel"), ("FUNCTION - TIME HISTORY - USER", "TH", "Time", "Value") })
+        {
+            var wasFunctions = Groups(was, table, "Name");
+            foreach (var (name, rows) in Groups(now, table, "Name"))
+            {
+                if (wasFunctions.ContainsKey(name)) continue;
+                rows.ForEach(x => Handled(table, x));
+                var xs = rows.Select(x => D(x, xKey)).ToArray(); var ys = rows.Select(x => D(x, yKey)).ToArray();
+                double? damping = type == "RS" && rows[0].ContainsKey("FuncDamp") ? D(rows[0], "FuncDamp") : null;
+                Do($"add {type} function {name}", e => e.AddFunction(name, type, xs, ys, damping));
+            }
+        }
+        var wasMass = Groups(was, "MASS SOURCE", "MassSource");
+        var nowMass = Groups(now, "MASS SOURCE", "MassSource");
+        foreach (var (name, rows) in nowMass)
+        {
+            if (wasMass.TryGetValue(name, out var had))
+            {
+                // The file's own mass source, no longer the default once the Engine adds a new default: SAP2000 does that.
+                if (had.Count == rows.Count && had.Zip(rows).All(p => Row(p.First.Where(kv => kv.Key != "IsDefault").ToDictionary()) == Row(p.Second.Where(kv => kv.Key != "IsDefault").ToDictionary())))
+                    { had.ForEach(x => Handled("MASS SOURCE", x)); rows.ForEach(x => Handled("MASS SOURCE", x)); }
+                continue;
+            }
+            rows.ForEach(x => Handled("MASS SOURCE", x));
+            var r = rows[0];
+            var loads = Yes(r, "Loads") ? rows.Where(x => S(x, "LoadPat").Length > 0).Select(x => (S(x, "LoadPat"), D(x, "Multiplier"))).ToList() : [];
+            Do($"add mass source {name}", e => e.AddMassSource(name, Yes(r, "Elements"), Yes(r, "Masses"), loads, Yes(r, "IsDefault")));
+        }
+        // A mass source the Engine does not hold stays in the file as it is: the Engine keeps one at a time.
+        foreach (var (name, rows) in wasMass) if (!nowMass.ContainsKey(name)) rows.ForEach(x => Handled("MASS SOURCE", x));
 
         // Groups: new groups and new members.
         long Color(string word) => SdbModel.Colors.FirstOrDefault(kv => kv.Value.Equals(word, StringComparison.OrdinalIgnoreCase)) is { Value: not null } kv ? kv.Key
@@ -627,6 +730,50 @@ public static class SdbSave
                 var loads = g.Select(r => (S(r, "LoadName"), D(r, "LoadSF"))).ToList(); var c = g.Key;
                 Do($"case {c}: loads {string.Join(", ", loads.Select(l => N(l.Item2) + " " + l.Item1))}", e => e.SetCaseLoads(c, loads));
             }
+        }
+
+        // Grid lines (Define > Coordinate Systems/Grids): new lines of a system the file has.
+        {
+            static string Key(Dictionary<string, string> r) => S(r, "CoordSys") + "|" + S(r, "AxisDir") + "|" + Value(S(r, "XRYZCoord")) + "|" + S(r, "GridID");
+            var a = T(was, "GRID LINES").GroupBy(Key).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+            var b = T(now, "GRID LINES").GroupBy(Key).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+            // A system's bubble size and all-visible flag ride on its first line: compared without them.
+            static string Line(Dictionary<string, string> r) => Row(r.Where(kv => kv.Key is not ("BubbleSize" or "AllVisible")).ToDictionary(kv => kv.Key, kv => kv.Value));
+            foreach (var (key, r) in b)
+            {
+                if (a.TryGetValue(key, out var old)) { if (Line(old) == Line(r)) { Handled("GRID LINES", r); Handled("GRID LINES", old); } continue; }
+                Handled("GRID LINES", r);
+                var (cs, axis, id, at) = (S(r, "CoordSys"), S(r, "AxisDir"), S(r, "GridID"), D(r, "XRYZCoord"));
+                var (type, colour, visible, bubble) = (S(r, "LineType"), S(r, "LineColor"), S(r, "Visible"), S(r, "BubbleLoc"));
+                Do($"add grid line {id} {axis} {N(at)} in {cs}", e => e.AddGridLine(cs, axis, id, at, type.Length == 0 || type == "Primary", Color(colour.Length == 0 ? "Gray8Dark" : colour), !visible.Equals("No", StringComparison.OrdinalIgnoreCase), bubble.Length == 0 ? null : bubble == "Start"));
+            }
+            // A system's first line carries its bubble size: the rows with a line before them differ only there.
+            foreach (var (key, old) in a.Where(kv => !b.ContainsKey(kv.Key))) No($"deleting grid line {S(old, "GridID")} {S(old, "AxisDir")} {S(old, "XRYZCoord")}");
+            foreach (var r in T(was, "GRID LINES").Concat(T(now, "GRID LINES")).Where(r => r.ContainsKey("BubbleSize") || r.ContainsKey("AllVisible")))
+                if (b.ContainsKey(Key(r)) && a.ContainsKey(Key(r)) && Line(a[Key(r)]) == Line(b[Key(r)])) Handled("GRID LINES", r);
+        }
+
+        // Linear link properties (Define > Section Properties > Link/Support Properties): new ones, as PropLink.SetLinear adds them.
+        {
+            var a = ByKey(was, "LINK PROPERTY DEFINITIONS 01 - GENERAL", "Link");
+            var lin = T(now, "LINK PROPERTY DEFINITIONS 02 - LINEAR").GroupBy(r => S(r, "Link")).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
+            foreach (var (name, r) in ByKey(now, "LINK PROPERTY DEFINITIONS 01 - GENERAL", "Link"))
+            {
+                if (a.TryGetValue(name, out var old)) { Handled("LINK PROPERTY DEFINITIONS 01 - GENERAL", r); Handled("LINK PROPERTY DEFINITIONS 01 - GENERAL", old); if (Row(old) != Row(r)) No($"a change to link property {name}"); continue; }
+                Handled("LINK PROPERTY DEFINITIONS 01 - GENERAL", r);
+                if (S(r, "LinkType") != "Linear") { No($"link property {name} ({S(r, "LinkType")})"); continue; }
+                var linkDofs = lin.GetValueOrDefault(name) ?? [];
+                foreach (var d in linkDofs) Handled("LINK PROPERTY DEFINITIONS 02 - LINEAR", d);
+                var names = new[] { "U1", "U2", "U3", "R1", "R2", "R3" };
+                var on = names.Select(n => linkDofs.Exists(d => S(d, "DOF") == n)).ToArray();
+                var fixedDof = names.Select(n => linkDofs.Exists(d => S(d, "DOF") == n && Yes(d, "Fixed"))).ToArray();
+                var ke = names.Select(n => linkDofs.Find(d => S(d, "DOF") == n) is { } d && d.ContainsKey("TransKE") ? D(d, "TransKE") : linkDofs.Find(d => S(d, "DOF") == n) is { } d2 && d2.ContainsKey("RotKE") ? D(d2, "RotKE") : 0).ToArray();
+                var ce = names.Select(n => linkDofs.Find(d => S(d, "DOF") == n) is { } d && d.ContainsKey("TransCE") ? D(d, "TransCE") : linkDofs.Find(d => S(d, "DOF") == n) is { } d2 && d2.ContainsKey("RotCE") ? D(d2, "RotCE") : 0).ToArray();
+                var general = r;
+                owned.Add(("Link", name));
+                Do($"add linear link property {name}", e => e.AddLinearLink(name, on, fixedDof, ke, ce, S(general, "Color") is { Length: > 0 } lc ? Color(lc) : 8421504));
+            }
+            foreach (var (name, old) in a.Where(kv => !ByKey(now, "LINK PROPERTY DEFINITIONS 01 - GENERAL", "Link").ContainsKey(kv.Key))) { Handled("LINK PROPERTY DEFINITIONS 01 - GENERAL", old); No($"deleting link property {name}"); }
         }
 
         // Any other changed value of a row both have, where SAP2000's own save showed that field changed alone.

@@ -38,7 +38,7 @@ namespace CsiProMax.ProgramFiles;
 /// objects drawn) is left as it is: SAP2000 redraws it, and the series shows it changing even when only a section was
 /// changed.
 /// </summary>
-public sealed class SdbEdits
+public sealed partial class SdbEdits
 {
     public ProgramModel Model { get; }
     readonly ProgramModel? shapes;

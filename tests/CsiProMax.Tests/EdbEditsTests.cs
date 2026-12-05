@@ -331,7 +331,7 @@ static class EdbEditsTests
             Check(Connected(joint) == ("", ""), "no connected objects");
             Check(f[33].Text != List(back, 4, 0)[6].Items![33].Text, "a new GUID, not the copied joint's");
             Refused(() => new EdbEdits(back).AddJoint(20000, 0, 1500), "not a story level", "a joint between levels");
-            Refused(() => new EdbEdits(back).AddJoint(0, 0, 0), "there already", "a joint on a plan point used already");
+            Refused(() => new EdbEdits(back).AddJoint(0, 0, 0), "on the same story", "a second joint on a plan point on the same story");
             Refused(() => new EdbEdits(back).AddJoint(20000, 0, 0, "8"), "a second joint named 8", "a name used already");
         });
 
@@ -355,6 +355,160 @@ static class EdbEditsTests
             Refused(() => new EdbEdits(back).AddFrame("1", "7", "BM300x500"), "between two levels", "a column");
             Refused(() => new EdbEdits(back).AddFrame("2", "1", "BM300x500"), "the other way", "a beam reversed on a bay");
             Refused(() => new EdbEdits(back).AddFrame("1", "2", "W12"), "no frame section W12", "a section the model has not");
+        });
+
+        // Definition deletes (Ahmed 2026-12-05, the big test on his run copy refused deleting shell property CPM-S170):
+        // a definition at the end of its list goes, and the file is the file before it was added, to the byte.
+        yield return ("EDB edits: deleting a slab property, frame section, material, load pattern, load case or combination just added gives back the very same file", () =>
+        {
+            var before = Open(Model()).Write();
+            void Same(Action<EdbEdits> add, Action<EdbEdits> delete, string what)
+            {
+                var m = Open(before);
+                add(new EdbEdits(m));
+                var added = m.Write();
+                Check(!added.AsSpan().SequenceEqual(before), what + ": the add changed the file");
+                var back = Open(added);
+                delete(new EdbEdits(back));
+                Check(back.Write().AsSpan().SequenceEqual(before), what + ": deleted, nothing else changed");
+            }
+            Same(e => e.AddSlabProperty("SLAB250", "SLAB200", 250), e => e.DeleteShellProperty("SLAB250"), "slab property SLAB250");
+            Same(e => e.AddWallProperty("WALL200", "Wall1", 200), e => e.DeleteShellProperty("WALL200"), "wall property WALL200");
+            Same(e => e.AddFrameSection("COL500", "COL400", 500, 500), e => e.DeleteFrameSection("COL500"), "frame section COL500");
+            Same(e => e.AddLinearStaticCase("LC1", [("Dead", 1), ("Live", 0.5)]), e => e.DeleteLoadCase("LC1"), "load case LC1");
+            Same(e => e.AddLoadPattern("LL2", 3), e => { e.DeleteLoadCase("LL2"); e.DeleteLoadPattern("LL2"); }, "load pattern LL2 and its case");
+            Same(e => e.AddCombination("COMB1", [("Dead", 1.2), ("Live", 1.6)]), e => e.DeleteCombination("COMB1"), "combination COMB1");
+            Same(e => { e.AddCombination("COMB1", [("Dead", 1)]); e.AddCombination("COMB2", [("Live", 1)]); }, e => { e.DeleteCombination("COMB2"); e.DeleteCombination("COMB1"); }, "two combinations");
+            // A material: copies in the list, as definitions added after the first (the model's sections name material 2,
+            // so the third one is deleted).
+            var m0 = Open(before);
+            var materials = m0.Section(2).Field("Materials")!.Items!;
+            foreach (var name in new[] { "5000Psi", "6000Psi" })
+            {
+                var copy = materials[0].Clone();
+                Txt(copy.Field("Name")!, name);
+                materials.Add(copy);
+                if (name == "5000Psi") before = m0.Write();
+            }
+            var m2 = Open(m0.Write());
+            new EdbEdits(m2).DeleteMaterial("6000Psi");
+            Refused(() => new EdbEdits(Open(before)).DeleteMaterial("5000Psi"), "which frame section COL400 uses", "a material a frame section uses");
+            Check(m2.Write().AsSpan().SequenceEqual(before), "material 6000Psi deleted, nothing else changed");
+        });
+
+        // ETABS 23.2's own deletes before the end of the list (PC 2026-12-05): Plank1, 4 of 5 slab properties, moved the
+        // area on SLAB200 from 5 to 4 in both property fields; C1 of C1, C2 left only C2's record, unchanged.
+        yield return ("EDB edits: deleting a slab property or combination before the end of its list moves the later ones as ETABS does", () =>
+        {
+            var m = Open(Model());
+            var edits = new EdbEdits(m);
+            edits.AddSlabProperty("SLAB250", "SLAB200", 250);
+            edits.AddSlabProperty("SLAB300", "SLAB200", 300);
+            edits.SetAreaProperty("1", "SLAB300");
+            edits.AddCombination("COMB1", [("Dead", 1.4)]);
+            edits.AddCombination("COMB2", [("Dead", 1.2), ("Live", 1.6)]);
+            var added = Open(m.Write());
+            var comb2 = added.Section(6).Items![5].Items![1].Clone();
+            new EdbEdits(added).DeleteShellProperty("SLAB250");
+            new EdbEdits(added).DeleteCombination("COMB1");
+            var back = Open(added.Write());
+            var shells = back.Section(2).Field("Shells")!.Items!;
+            Check(shells.Count == 3 && shells[2].Field("Name")!.Text == "SLAB300", "SLAB300 is property 3");
+            var area = List(back, 4, 2)[0].Items!;
+            Check(area[27].Number == 3 && area[29].Number == 3, "the area on SLAB300 moved from 4 to 3 in both fields");
+            var combos = back.Section(6).Items![5].Items!;
+            Check(combos.Count == 1 && combos[0].Items![0].Text == "COMB2", "COMB2 left");
+            var one = Open(Model());
+            one.Section(6).Items![5].Items = [comb2];
+            var expected = Open(one.Write()).Section(6).Items![5].Items![0];
+            Check(Numbers(combos[0].Items![6].Items![1].Items![1]) == Numbers(expected.Items![6].Items![1].Items![1]) || combos[0].Items![6].Items![1].Items![1].Number == expected.Items![6].Items![1].Items![1].Number, "COMB2's loads unchanged");
+        });
+
+        // E1-E4 of 2026-12-05 (ETABS 23.2 on the PC): M1 of M1, M2 went with nothing else changed; S1 of S1, S2 moved
+        // beam 10 on S2 down one; deleting case P1 then pattern P1 moved case P2's load, joint 1's force and CP2 down one.
+        yield return ("EDB edits: deleting a material, frame section, load case or load pattern before the end of its list moves the later ones as ETABS does", () =>
+        {
+            var m = Open(Model());
+            var edits = new EdbEdits(m);
+            edits.AddFrameSection("COL500", "COL400", 500, 500);
+            edits.AddFrameSection("COL600", "COL400", 600, 600);
+            edits.SetFrameSection("1", "COL600");
+            edits.AddLoadPattern("P1", 3);
+            edits.AddLoadPattern("P2", 3);
+            edits.AddJointForce("5", "P2", 0, 0, -10000, 0, 0, 0);
+            edits.AddCombination("CP2", [("P2", 1)]);
+            var back = Open(m.Write());
+            var materials = back.Section(2).Field("Materials")!.Items!;
+            foreach (var name in new[] { "5000Psi", "6000Psi", "7000Psi" }) { var copy = materials[0].Clone(); Txt(copy.Field("Name")!, name); materials.Add(copy); }
+            back = Open(back.Write());
+            var d = new EdbEdits(back);
+            d.DeleteMaterial("6000Psi");
+            d.DeleteFrameSection("COL500");
+            d.DeleteLoadCase("P1");
+            d.DeleteLoadPattern("P1");
+            var after = Open(back.Write());
+            Check(string.Join(" ", after.Section(2).Field("Materials")!.Items!.Select(x => x.Field("Name")!.Text)) == "4000Psi 5000Psi 7000Psi", "6000Psi gone");
+            var sections = after.Section(2).Field("FrameSections")!.Items!;
+            Check(sections.Count == 4 && sections[3].Field("Name")!.Text == "COL600" && List(after, 4, 1)[0].Items![21].Number == 4, "beam 1 on COL600, now section 4");
+            Check(string.Join(" ", List(after, 6, 0).Select(x => x.Items![0].Text)) == "Dead Live P2", "patterns Dead Live P2");
+            var cases = List(after, 6, 3);
+            var p2 = cases.Single(c => c.Items![0].Text == "P2");
+            Check(p2.Field("CaseIndex")!.Number == cases.IndexOf(p2) && p2.Items![18].Items![0].Field("LoadName")!.Number == 3, "case P2: its place as index, loads pattern 3");
+            Check(List(after, 4, 0)[4].Items![36].Items![0].Items![2].Number == 3, "the force at joint 5 in pattern 3");
+            var cp2 = after.Section(6).Items![5].Items![0];
+            Check(cp2.Items![6].Items![0].Items![1].Number == cases.IndexOf(p2) + 1, "CP2 takes case P2 at its new place");
+            Refused(() => new EdbEdits(after).DeleteMaterial("5000Psi"), "which frame section COL400 uses", "5000Psi, which the sections use");
+        });
+
+        // F1-F5 of 2026-12-05 (ETABS 23.2 on the PC): deleting P1 of P1, P2 moved P2's area and frame loads, the mass
+        // source's P2 and EQX's automatic load down one; deleting C1 moved C3 = C2 x1 to combination 1.
+        yield return ("EDB edits: deleting a pattern with loads and mass after it, and a combination a later one takes, move them as ETABS does", () =>
+        {
+            var m = Open(Model());
+            var edits = new EdbEdits(m, Open(Model(withLineLoad: true)));
+            edits.AddLoadPattern("P1", 3);
+            edits.AddLoadPattern("P2", 3);
+            edits.AddAreaGravityLoad("1", "P2", 0.002);
+            edits.AddFrameDistributedLoad("2", "P2", 5);
+            edits.SetMassSourceLoads([("Dead", 1), ("P2", 0.5)]);
+            edits.AddCombination("C1", [("Dead", 1)]);
+            edits.AddCombination("C2", [("Live", 1)]);
+            edits.AddCombination("C3", [("Live", 1)]);
+            var back = Open(m.Write());
+            var c3 = back.Section(6).Items![5].Items![2].Items![6].Items![0];
+            c3.Field("Kind")!.Number = 1;
+            c3.Field("Case")!.Number = 2;
+            back = Open(back.Write());
+            Refused(() => new EdbEdits(back).DeleteCombination("C2"), "which combination C3 takes", "a combination another takes");
+            var d = new EdbEdits(back);
+            d.DeleteLoadCase("P1");
+            d.DeleteLoadPattern("P1");
+            d.DeleteCombination("C1");
+            var after = Open(back.Write());
+            Check(List(after, 4, 2)[0].Items![79].Items![0].Field("LoadPattern")!.Number == 3, "the area's load in pattern 3");
+            Check(List(after, 4, 1)[1].Items![146].Items![0].Field("LoadPattern")!.Number == 3, "the frame's load in pattern 3");
+            Check(Numbers(after.Section(1).All("S_MassSource").Single().Items![6]) == "1 3", "mass from Dead and pattern 3");
+            var combos = after.Section(6).Items![5].Items!;
+            Check(combos.Count == 2 && combos[1].Items![6].Items![0].Field("Case")!.Number == 1, "C3 takes combination 1");
+            Refused(() => new EdbEdits(after).DeleteLoadPattern("P2"), "still loads", "P2, which its case loads");
+        });
+
+        yield return ("EDB edits: a definition still used, or before the end of its list, is refused by name", () =>
+        {
+            var m = Open(Model());
+            var edits = new EdbEdits(m);
+            edits.AddSlabProperty("SLAB250", "SLAB200", 250);
+            edits.SetAreaProperty("1", "SLAB250");
+            edits.AddFrameSection("COL500", "COL400", 500, 500);
+            edits.SetFrameSection("1", "COL500");
+            edits.AddLoadPattern("LL2", 3);
+            edits.AddCombination("COMB1", [("LL2", 1)]);
+            var back = Open(m.Write());
+            Refused(() => new EdbEdits(back).DeleteShellProperty("SLAB250"), "which area 1 uses", "a slab property an area uses");
+            Refused(() => new EdbEdits(back).DeleteFrameSection("COL500"), "which frame 1 uses", "a frame section a frame uses");
+            Refused(() => new EdbEdits(back).DeleteLoadPattern("LL2"), "which load case LL2 still loads", "a pattern its case loads");
+            Refused(() => new EdbEdits(back).DeleteLoadCase("LL2"), "which combination COMB1 takes", "a case a combination takes");
+            Refused(() => new EdbEdits(back).DeleteCombination("NONE"), "no combination NONE", "a name the model has not");
         });
 
         yield return ("EDB edits: a beam's section changes, and deleting the beam just added gives back the very same file", () =>
@@ -1079,7 +1233,9 @@ static class EdbEditsTests
             var load = List(back, 4, 1)[1].Items![146].Items![0].Items!;
             Check(load[3].Number == 3 && load[5].Number == 1 && load[6].Number == 6 && load[8].Double == 0 && load[9].Double == 1 && load[10].Double == 5 && load[11].Double == 5, "5 N/mm by gravity over the whole frame in LL2");
             Refused(() => new EdbEdits(Open(Model())).AddFrameDistributedLoad("2", "Live", 5), "nothing to copy for a frame line load", "no line load to copy");
-            Refused(() => new EdbEdits(back).AddLoadPattern("N", 8), "type 8", "a pattern type the model has none of (seismic and wind copy a live one)");
+            // A type the model has none of is copied from a live one with its type set (Super Dead on the run copy, 2026-12-05).
+            new EdbEdits(back).AddLoadPattern("N", 8);
+            Check(List(back, 6, 0)[^1].Field("Type")!.Number == 8, "the new pattern of type 8");
             Refused(() => new EdbEdits(back).AddLoadPattern("LL2", 3), "a second load pattern named LL2", "a name used already");
         });
     }

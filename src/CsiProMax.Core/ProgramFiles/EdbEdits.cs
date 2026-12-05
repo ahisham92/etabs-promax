@@ -83,8 +83,11 @@ public sealed partial class EdbEdits
         var story = StoryAt(stories, z);
         var atBase = story == stories.Count;
         var points = List(BaysSection, PointNameList, "plan points");
-        if (PointAt(points, x, y) is { } existing)
-            throw Refused($"a joint at plan point {existing.Field("Name")!.Text}, which is there already; the series added a joint only at a new plan point");
+        // A plan point already there (another story's joint stands on it) is shared, as the text file has it: one POINT
+        // per plan place, a joint per story (every-command test, run copy 2026-12-05).
+        var existing = PointAt(points, x, y);
+        if (existing is not null && joints.Any(j => j.Items![JNumber].Number == points.IndexOf(existing) + 1 && j.Items[JStory].Number == story))
+            throw Refused($"a second joint at plan point {existing.Field("Name")!.Text} on the same story");
         name ??= NextNumber(joints, JName);
         Unique(joints, JName, name, "joint");
 
@@ -95,8 +98,13 @@ public sealed partial class EdbEdits
                 ?? throw NoTemplate("a restrained joint at the base level")
             : joints.LastOrDefault(j => Is(j, "Joint", 8) && j.Items![JStory].Number == story && j.Items[JRestraint].Class is null && j.Items[JForces].Items is null)
                 ?? throw NoTemplate($"a joint with no restraint or load at z = {N(z)}");
-        var point = AppendPoint(points, x, y, PointName(points));
-        points[point - 1].Field("Selected")!.Number = 1; // ETABS leaves the new plan point selected (R01)
+        int point;
+        if (existing is not null) point = points.IndexOf(existing) + 1;
+        else
+        {
+            point = AppendPoint(points, x, y, PointName(points));
+            points[point - 1].Field("Selected")!.Number = 1; // ETABS leaves the new plan point selected (R01)
+        }
 
         var joint = Fresh(template);
         var f = joint.Items!;
@@ -104,9 +112,8 @@ public sealed partial class EdbEdits
         f[JNumber].Number = point;
         // A joint with nothing connected holds 0 in fields 29, 30, 32 and 47, whatever the joint copied held (Ahmed's run
         // copy R01, 2026-12-05: the base joint copied held 1, 5.67, 4501 and -1).
-        foreach (var k in new[] { 29, 30, 32, 47 })
-            if (f[k].Kind == Kind.Double) SetDouble(f[k], 0);
-            else if (f[k].Kind is Kind.Byte or Kind.Int16 or Kind.Int32 or Kind.Int64) f[k].Number = 0;
+        // Fields 13 and 28 are 0 on a new joint too (R20).
+        foreach (var k in new[] { 13, 28, 29, 30, 32, 47 }) Zero(f[k]);
         foreach (var (i, v) in new[] { (JX, x), (JY, y), (JZ, z), (JX2, x), (JY2, y), (JZ2, z) }) SetDouble(f[i], v);
         f[JConnected].Number = 0;
         f[JUserJoint].Number = 1;
@@ -181,9 +188,18 @@ public sealed partial class EdbEdits
         var (fi, fj) = (i.Items!, j.Items!);
         if (fi[JStory].Number != fj[JStory].Number || fi[JZ].Double != fj[JZ].Double)
             throw Refused("a frame between two levels (a column or a brace); the series added only a beam on one level");
+        // A joint with nothing connected yet (just added for this frame) gets its lists of connected objects, of the
+        // kinds another joint's lists hold, and is no longer a joint on its own (field 15 at 0, as a new column's joints).
         foreach (var joint in new[] { i, j })
             if (Connections(joint).Types.Items is null)
-                throw Refused($"a frame to joint {joint.Items![JName].Text}, which has nothing connected yet; the series connected a beam only to joints with objects");
+            {
+                var like = joints.Select(Connections).FirstOrDefault(c => c.Types.Items is { Count: > 0 } && c.Numbers.Items is { Count: > 0 });
+                if (like.Types is null) throw NoTemplate("a joint with something connected");
+                var (types, numbers) = Connections(joint);
+                types.Items = []; numbers.Items = [];
+                lonely.Add((joint, like.Types.Items![0], like.Numbers.Items![0]));
+                joint.Items![JUserJoint].Number = 0;
+            }
         var sectionIndex = SectionIndex(section);
         name ??= NextNumber(frames, FName);
         Unique(frames, FName, name, "frame");
@@ -201,6 +217,8 @@ public sealed partial class EdbEdits
             SetText(newBay.Items![1], BayLabel(bays, "B"));
             newBay.Items[4].Number = pi;
             newBay.Items[5].Number = pj;
+            // ETABS leaves a new bay selected (R20, run copy 2026-12-05).
+            if (newBay.Field("Selected") is { } selected) selected.Number = 1;
             bays.Add(newBay);
             bay = bays.Count;
         }
@@ -221,6 +239,10 @@ public sealed partial class EdbEdits
         // beam 19, at 0.5 m). A frame crossing others gets more in the program; the program counts them again itself.
         if (f[FStationsByLength].Number == 1)
             f[FStations].Number = Math.Max((long)Math.Ceiling(length / f[FMaxStation].Double) + 2, f[FMinStations].Number);
+        // What the analysis fills in starts at 0 on a new frame, whatever the frame copied held (R20: fields 15, 128,
+        // One and Number, run copy 2026-12-05).
+        foreach (var k in new[] { 15, 128 }) Zero(f[k]);
+        foreach (var n in new[] { "One", "Number" }) if (frame.Field(n) is { } v) Zero(v);
         frames.Add(frame);
         Connect(i, FrameObject, frames.Count);
         Connect(j, FrameObject, frames.Count);
@@ -403,7 +425,8 @@ public sealed partial class EdbEdits
         var sections = Model.Section(PropertiesSection).Field("FrameSections")?.Items ?? throw NoTemplate("the frame section list");
         if (sections.Any(s => s.Field("Name")?.Text == name)) throw Refused($"a second frame section named {name}");
         var sibling = sections.FirstOrDefault(s => s.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no frame section {like}.");
-        if (!Is(sibling, "FrameSection", 19) || sibling.Field("ShapeType")!.Number != 2 || sibling.Field("Shape")!.Number != 8)
+        // Field 6 is the material (EdbModel); the copy is of a concrete rectangle.
+        if (!Is(sibling, "FrameSection", 19) || sibling.Field("ShapeType")!.Number != 2 && MaterialTypeAt((int)sibling.Items![FrameSectionMaterial].Number) != ConcreteType || sibling.Field("Shape")!.Number != 8)
             throw Refused($"a section like {like}, which is not a rectangular concrete section");
         var f = sibling.Items!;
         double t3 = f[12].Double, t2 = f[13].Double;
@@ -897,8 +920,12 @@ public sealed partial class EdbEdits
                 && c.Items![18].Items is [{ Class: "LoadAssignment" } load] && load.Field("LoadType")!.Number == 1 && load.Field("LoadName")!.Number == at);
         }
         var candidates = patterns.Where(p => Is(p, "LoadPattern", 4) && p.Field("Type")!.Number == type).ToList();
-        if (candidates.Count == 0 && type is SeismicPatternType or WindPatternType)
+        // Any other type the model has none of (Super Dead on Ahmed's run copy, 2026-12-05) is made the same way, from a
+        // live pattern added later, else any live or dead one: the type and the case's kind are what differ.
+        if (candidates.Count == 0)
             candidates = patterns.Where(p => Is(p, "LoadPattern", 4) && p.Items![20].Number == 0 && p.Field("Type")!.Number == LivePatternType).ToList();
+        if (candidates.Count == 0 && type is not (SeismicPatternType or WindPatternType))
+            candidates = patterns.Where(p => Is(p, "LoadPattern", 4) && p.Field("Type")!.Number is LivePatternType or 1).ToList();
         if (candidates.Count == 0) throw NoTemplate($"a load pattern of type {type}");
         var template = Enumerable.Reverse(candidates).FirstOrDefault(p => CaseOf(p) is not null)
             ?? throw NoTemplate($"the linear static case of load pattern {candidates[^1].Field("Name")!.Text}");
@@ -965,12 +992,26 @@ public sealed partial class EdbEdits
     /// a save shows their code.</summary>
     public void SetRestraint(string joint, bool pinned)
     {
-        var record = Find(List(ObjectsSection, JointList, "joints"), JName, joint, "joint", "Joint", 8);
+        var joints = List(ObjectsSection, JointList, "joints");
+        var record = Find(joints, JName, joint, "joint", "Joint", 8);
         var restraint = record.Items![JRestraint];
+        // A joint with no restraint yet gets a copy of another joint's record (the record holds only the flags and code).
+        if (restraint.Class is null && joints.Select(j => j.Items![JRestraint]).FirstOrDefault(r => Is(r, "JointRestraint", 1)) is { } other)
+            record.Items[JRestraint] = restraint = Fresh(other);
         if (!Is(restraint, "JointRestraint", 1) || restraint.Items![2].Items is not { Count: 6 } dofs)
-            throw Refused($"joint {joint}, which has no restraint record yet; the series changed only a restrained joint");
+            throw Refused($"joint {joint}, which has no restraint record yet, in a model with no restrained joint to copy");
         for (var k = 0; k < 6; k++) dofs[k].Number = k < 3 || !pinned ? 1 : 0;
         restraint.Items[3].Number = pinned ? 33 : 32;
+        Changed();
+    }
+
+    /// <summary>Takes a joint's restraint away: its record becomes "no record", as an unrestrained joint has it.</summary>
+    public void RemoveRestraint(string joint)
+    {
+        var record = Find(List(ObjectsSection, JointList, "joints"), JName, joint, "joint", "Joint", 8);
+        var restraint = record.Items![JRestraint];
+        if (restraint.Class is null) return;
+        record.Items[JRestraint] = new Value { Kind = restraint.Kind, Name = restraint.Name };
         Changed();
     }
 
@@ -1207,50 +1248,6 @@ public sealed partial class EdbEdits
     }
 
     const int CaseList = 3, ResponseSpectrumType = 8, CaseConstantDamping = 25;
-
-    /// <summary>The grid lines of the model's one grid system, X lines then Y lines, each with the place of its count.</summary>
-    (Value System, List<Value> Lines, int CountField) GridLines(string id)
-    {
-        var systems = Model.Section(1).All("GridSystem").ToList();
-        if (systems.Count != 1 || systems[0].Format != 2) throw Refused($"a model with {systems.Count} grid systems; the series had one of format 2");
-        var g = systems[0].Items!;
-        foreach (var (list, count) in new[] { (7, 4), (8, 5) })
-            if (g[list].Items is { } lines && lines.Any(l => l.Field("Name")?.Text == id)) return (systems[0], lines, count);
-        throw new InvalidDataException($"The model has no grid line {id}.");
-    }
-
-    static Value Guide(List<Value> lines, string id)
-    {
-        var guide = lines.First(l => l.Field("Name")?.Text == id);
-        if (!Is(guide, "Guide", 2) || guide.Items![2].Bytes.Length != 72) throw Refused($"grid line {id}, which is not a guide of format 2");
-        return guide;
-    }
-
-    /// <summary>Moves a grid line to another ordinate in the file's length (166 of series 3: B from 6 to 6.5 m), kept in
-    /// the guide's block of bytes from byte 8. Objects on the line stay where they are, as the program left them.</summary>
-    public void SetGridOrdinate(string id, double ordinate)
-    {
-        var (_, lines, _) = GridLines(id);
-        BitConverter.GetBytes(ordinate).CopyTo(Guide(lines, id).Items![2].Bytes, GuideOrdinate);
-        Changed();
-    }
-
-    /// <summary>Adds a grid line as a copy of another of the same direction at its own ordinate (167 of series 3: D at
-    /// 18 m after C), and counts it.</summary>
-    public void AddGridLine(string id, string like, double ordinate)
-    {
-        var (system, lines, count) = GridLines(like);
-        if (lines.Any(l => l.Field("Name")?.Text == id)) throw Refused($"a second grid line {id}");
-        var copy = Guide(lines, like).Clone();
-        SetText(copy.Items![0], id);
-        SetText(copy.Items[1], Guid.NewGuid().ToString("D"));
-        BitConverter.GetBytes(ordinate).CopyTo(copy.Items[2].Bytes, GuideOrdinate);
-        lines.Add(copy);
-        system.Items![count].Number = lines.Count;
-        Changed();
-    }
-
-    const int GuideOrdinate = 8;
 
     /// <summary>Adds a response spectrum case as a copy of one with a single U1 load, on another function (175 of series 3:
     /// RSA on RSASCE like RSX): its name, the function's place, not run, and the next case index.</summary>
@@ -2793,9 +2790,18 @@ public sealed partial class EdbEdits
         return (last.Items[276], last.Items[277]);
     }
 
-    static void Connect(Value joint, int type, int number)
+    readonly List<(Value Joint, Value Type, Value Number)> lonely = [];
+
+    void Connect(Value joint, int type, int number)
     {
         var (types, numbers) = Connections(joint);
+        if (types.Items is { Count: 0 } && lonely.FirstOrDefault(l => l.Joint == joint) is { Joint: not null } l)
+        {
+            types.Items.Add(Int(l.Type, type));
+            numbers.Items!.Add(Int(l.Number, number));
+            joint.Items![JConnected].Number = 1;
+            return;
+        }
         if (types.Items is null || numbers.Items is null || types.Items.Count != numbers.Items.Count) throw NoTemplate($"joint {joint.Items![JName].Text}'s connected objects");
         var at = 0;
         while (at < types.Items.Count && (types.Items[at].Number < type || (types.Items[at].Number == type && numbers.Items[at].Number < number))) at++;
@@ -2900,6 +2906,12 @@ public sealed partial class EdbEdits
             if (item.Kind == Kind.Text && item.Name == "Guid" && Guid.TryParse(item.Text, out _)) SetText(item, Guid.NewGuid().ToString("D"));
             else NewGuids(item);
         }
+    }
+
+    static void Zero(Value v)
+    {
+        if (v.Kind == Kind.Double) SetDouble(v, 0);
+        else if (v.Kind is Kind.Byte or Kind.Int16 or Kind.Int32 or Kind.Int64) v.Number = 0;
     }
 
     static Value Int(Value like, long n) => new() { Kind = like.Kind, Name = like.Name, Number = n };
