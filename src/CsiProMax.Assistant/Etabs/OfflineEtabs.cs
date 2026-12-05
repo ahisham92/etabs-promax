@@ -472,11 +472,11 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
             throw new EtabsException($"{name} was changed by someone else since the Engine read it (saved in {program}?), so it is not written over. Open it again, or Save As.");
         if (OpenIn(from.Path, own) is { } window)
             throw new EtabsException($"{name} is open in {window}, so the Engine does not write the file. Make the change in that window (CSI ProMax's tools there put it in through {program}'s own tables), or close the model there and save again.");
-        bool written; IReadOnlyList<string> edits, refused; StructuralModel? saved; List<string>? dropped = null;
+        bool written; IReadOnlyList<string> edits, refused; StructuralModel? saved; IReadOnlyList<string>? dropped = null;
         try
         {
             if (sap) { var r = CsiProMax.ProgramFiles.SdbSave.Save(from.Path, ForSave, from.Path); (written, edits, refused, saved) = (r.Written, r.Edits, r.Refused, r.Saved); }
-            else { var r = CsiProMax.ProgramFiles.EdbSave.Save(from.Path, ForSave, from.Path); (written, edits, refused, saved) = (r.Written, r.Edits, r.Refused, r.Saved); dropped = r.Dropped?.ToList(); }
+            else { var r = CsiProMax.ProgramFiles.EdbSave.Save(from.Path, ForSave, from.Path); (written, edits, refused, saved) = (r.Written, r.Edits, r.Refused, r.Saved); dropped = r.Dropped; }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException or InvalidOperationException or ArgumentException or KeyNotFoundException)
         { throw new EtabsException($"The model could not be saved into {name}: {ex.Message}."); }
