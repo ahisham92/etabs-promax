@@ -35,6 +35,7 @@ public static partial class EdbModel
         new("POINT ASSIGNS", "POINTASSIGN", "INCLUDEINANALYSISMESH", "Joint", "field 48", "1 Yes; a joint with 0 and no restraint is not written"),
         new("POINT ASSIGNS", "POINTASSIGN", "USERJOINT", "Joint", "field 15", "1 Yes"),
         new("POINT OBJECT LOADS", "POINTLOAD", "FORCE", "JointForceLoad", "field 2, field 4, field 5", "pattern place; FX FY FZ MX MY MZ (those not 0); field 5 1 is the program's own (automatic wind) and not written"),
+        new("POINT OBJECT LOADS", "POINTLOAD", "GROUNDDISP", "JointGroundDisplacementLoad", "field 2, field 4", "pattern place; UX UY UZ RX RY RZ (those not 0), in the joint's second list (L09)"),
         new("LINE ASSIGNS", "LINEASSIGN", "line story", "Frame", "LineBay, Story, Kind2", "bay place in the list Kind2 names (1 column, 2 beam, 3 brace, 4 null line)"),
         new("LINE ASSIGNS", "LINEASSIGN", "SECTION", "Frame", "Section", "1-based place in the frame sections"),
         new("LINE ASSIGNS", "LINEASSIGN", "PROPMOD*", "FrameModifier", "field 10", "A As2 As3 J I22 I33 M W, those not 1"),
@@ -84,6 +85,7 @@ public static partial class EdbModel
         readonly Value? s3, s4;
         /// <summary>Sections 9 (views, developed elevations) and 11 (the log), when read.</summary>
         public Value? S9 { get; init; }
+        public Value? S10 { get; init; }
         public Value? S11 { get; init; }
         List<Value> pointNames = [], joints = [], frames = [], shells4 = [];
         List<List<Value>> lineBays = [], areaBays = [];
@@ -120,8 +122,8 @@ public static partial class EdbModel
             return new ObjectNames(j, f, a);
         }
 
-        /// <summary>Puts each frame's slab line release (fields 129 and 130, shear and moment, each [left, right]: R27 on
-        /// Ahmed's run copy, 2026-12-05, released shear and moment on the left) on its assignment, as the program's table
+        /// <summary>Puts each frame's slab line release (fields 129 and 130, shear and moment, each [left, right]: R27-R29 on
+        /// Ahmed's run copy, 2026-12-05: shear left only gave 129 [1,0]) on its assignment, as the program's table
         /// row: the .e2k has no keyword for it. Call after <see cref="Write"/>.</summary>
         public void PutSlabLineReleases(StructuralModel model)
         {
@@ -252,7 +254,20 @@ public static partial class EdbModel
                         if (values[i].Double != 0) words.AddRange([Forces[i], N(values[i].Double)]);
                     Line([.. words]);
                 }
+            // Ground displacements (Assign > Joint Loads > Displacement), the joint's second list (L09, 2026-12-05).
+            foreach (var j in joints)
+                foreach (var load in Records(j, 37).Where(l => l.Class == "JointGroundDisplacementLoad"))
+                {
+                    var (p, s) = Where(j);
+                    var values = List(load, 4);
+                    var words = new List<string> { "POINTLOAD", Q(p), Q(s), "TYPE", Q("GROUNDDISP"), "LC", Q(Name(patterns, I(load, 2))) };
+                    for (var i = 0; i < Displacements.Length && i < values.Count; i++)
+                        if (values[i].Double != 0) words.AddRange([Displacements[i], N(values[i].Double)]);
+                    Line([.. words]);
+                }
         }
+
+        static readonly string[] Displacements = ["UX", "UY", "UZ", "RX", "RY", "RZ"];
 
         static readonly string[] FrameModifierWords = ["PROPMODA", "PROPMODA2", "PROPMODA3", "PROPMODT", "PROPMODI22", "PROPMODI33", "PROPMODM", "PROPMODW"];
 

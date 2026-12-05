@@ -41,7 +41,7 @@ public static partial class EdbModel
             var end = n < file.Sections.Length ? (int)file.Sections[n] : file.Data.Length;
             return reader.ReadSection(n, start, end);
         }
-        return new Writer(file.Program, file.Version2, Section(1), Section(2), Section(5), Section(6), Section(7), Section(8), Section(3), Section(4)) { S9 = Section(9), S11 = Section(11) };
+        return new Writer(file.Program, file.Version2, Section(1), Section(2), Section(5), Section(6), Section(7), Section(8), Section(3), Section(4)) { S9 = Section(9), S10 = Section(10), S11 = Section(11) };
     }
 
     /// <summary>The covered sections of the file as the lines of the program's text file.</summary>
@@ -56,7 +56,7 @@ public static partial class EdbModel
             var end = n < file.Sections.Length ? (int)file.Sections[n] : file.Data.Length;
             return reader.ReadSection(n, start, end);
         }
-        return new Writer(file.Program, file.Version2, Section(1), Section(2), Section(5), Section(6), Section(7), Section(8), Section(3), Section(4)) { S9 = Section(9), S11 = Section(11) }.Write();
+        return new Writer(file.Program, file.Version2, Section(1), Section(2), Section(5), Section(6), Section(7), Section(8), Section(3), Section(4)) { S9 = Section(9), S10 = Section(10), S11 = Section(11) }.Write();
     }
 
     /// <summary>The program's unique name of each joint (by point and story), frame (by label and story) and area (by
@@ -76,7 +76,7 @@ public static partial class EdbModel
             var end = n < file.Sections.Length ? (int)file.Sections[n] : file.Data.Length;
             return reader.ReadSection(n, start, end);
         }
-        var writer = new Writer(file.Program, file.Version2, Section(1), Section(2), Section(5), Section(6), Section(7), Section(8), Section(3), Section(4)) { S9 = Section(9), S11 = Section(11) };
+        var writer = new Writer(file.Program, file.Version2, Section(1), Section(2), Section(5), Section(6), Section(7), Section(8), Section(3), Section(4)) { S9 = Section(9), S10 = Section(10), S11 = Section(11) };
         var text = writer.Write();
         return (text, writer.Names());
     }
@@ -103,7 +103,7 @@ public static partial class EdbModel
     internal static readonly string[] ForceUnits = ["", "LB", "KIP", "N", "KN", "KGF", "TONF"];
     internal static readonly string[] TemperatureUnits = ["", "F", "C"];
 
-    sealed partial class Writer
+    internal sealed partial class Writer
     {
         readonly string program, version;
         readonly Value s1, s2, s5, s6, s7, s8;
@@ -165,6 +165,9 @@ public static partial class EdbModel
             MassSource();
             LoadCases();
             Combinations();
+            AutoConstruction();
+            WalkingVibrations();
+            TableSets();
             SteelPreference();
             Tail();
             return text.ToString();
@@ -622,6 +625,81 @@ public static partial class EdbModel
                 Line("SPANDRELNAME", Q(p.Field("Name")!.Text));
         }
 
+        /// <summary>The auto construction sequence case (section 6, record 5), in ETABS's words, from H19, H19b and H19c of
+        /// batch H (2026-12-05): an excluded group All is the pair 1 1 and none 0 0; other values are named as numbers.</summary>
+        void AutoConstruction()
+        {
+            if (s6.Items is not { Count: > 4 } items || items[4] is not { Class: "AutoConstructionCaseFlags", Format: 2 } a || I(a, 0) != 1) return;
+            Heading("AUTO CONSTRUCTION SEQUENCE CASE");
+            var words = new List<string> { "AUTOCONSTRUCTIONCASE", "NAME", Q(a.Field("Name")!.Text) };
+            var geo = I(a, 2);
+            if (geo != 0) words.AddRange(["NLGEOMTYPE", Q(geo == 1 ? "PDelta" : "#" + geo)]);
+            words.AddRange(["NUMBERSTORIES", N(I(a, 3))]);
+            var (excluded, group) = (I(a, 4), I(a, 5));
+            if ((excluded, group) == (1, 1)) words.AddRange(["EXCLUDEDGROUP", Q("All")]);
+            else if ((excluded, group) != (0, 0)) words.AddRange(["EXCLUDEDGROUP", Q($"#{excluded}/{group}")]);
+            if (I(a, 6) == 1) words.AddRange(["USEINDESIGNCOMBOS", Q("Yes")]);
+            Line([.. words]);
+            var (which, factors) = (List(a, 9), List(a, 10));
+            for (var k = 0; k < which.Count && k < factors.Count; k++) Line("AUTOCONSTRUCTIONCASE", "LOADPAT", Q(Name(patterns, which[k].Number)), N(factors[k].Double));
+        }
+
+        /// <summary>Walking vibrations (section 6, list 9), from H17, H17b and H17c of batch H: the story by its place in
+        /// the story list from the top (1 = the top story), the modal case by its place from 1; threshold option 4 User,
+        /// 1 Office.</summary>
+        void WalkingVibrations()
+        {
+            var all = Records(s6, 8).Where(r => r.Class == "WalkingVibration").ToList();
+            if (all.Count == 0) return;
+            Heading("WALKING VIBRATIONS");
+            foreach (var w in all)
+            {
+                var name = Q(w.Field("Name")!.Text);
+                var words = new List<string> { "WALKINGVIBRATION", name, "STORY", Q(Name(stories, I(w, 6))) };
+                if (I(w, 17) == 0) words.AddRange(["USERMODALCASE", Q(Name(cases, I(w, 19)))]);
+                else words.AddRange(["RITZMODESPERSTEP", N(I(w, 7))]);
+                words.AddRange(["MODALDAMPING", N(D(w, 21)), "PERSONWEIGHT", N(D(w, 10)), "PEAKLOADFACTOR", N(D(w, 11)), "WALKINGFREQUENCY", N(D(w, 12)),
+                    "FORWARDSPEED", N(D(w, 13)), "DURATIONOFIMPACT", N(D(w, 14))]);
+                var option = I(w, 15);
+                words.AddRange(["PEAKACCELTHRESHHOLDOPTION", Q(option switch { 4 => "User", 1 => "Office", _ => "#" + option })]);
+                if (option == 4) words.AddRange(["PEAKACCELTHRESHHOLD", N(D(w, 16))]);
+                Line([.. words]);
+                var (x, y) = (List(w, 8), List(w, 9));
+                for (var k = 0; k < x.Count && k < y.Count; k++) Line("WALKINGVIBRATIONPOINT", name, N(x[k].Double), N(y[k].Double));
+            }
+        }
+
+        /// <summary>Database table named sets (section 10), from H18, H18b and H18c of batch H and Example01: cases, combos
+        /// and patterns by their place from 1; of the five display options the third is nonlinear static (3 Last Step)
+        /// and the fifth multistep (2 Stepped), 1 Envelopes; the other three are named only when Envelopes.</summary>
+        void TableSets()
+        {
+            if (S10 is null) return;
+            var all = Records(S10, 1).Where(r => r.Class == "S_DBTableNamedSet").ToList();
+            if (all.Count == 0) return;
+            Heading("DATABASE TABLE NAMED SETS");
+            static string YesNo(long b) => b != 0 ? "Yes" : "No";
+            foreach (var t in all)
+            {
+                var name = Q(t.Field("Name")!.Text);
+                var words = new List<string> { "DBTABLESET", name, "ISUSERBASEREAC", Q(YesNo(I(t, 6))) };
+                var reaction = List(t, 7);
+                if (I(t, 6) != 0 && reaction.Count == 3) words.AddRange(["USERBASEREACX", N(reaction[0].Double), "USERBASEREACY", N(reaction[1].Double), "USERBASEREACZ", N(reaction[2].Double)]);
+                words.AddRange(["ISALLMODES", Q(YesNo(I(t, 8)))]);
+                if (I(t, 8) == 0) words.AddRange(["STARTMODE", N(I(t, 9)), "ENDMODE", N(I(t, 10))]);
+                words.AddRange(["ISALLBUCKLINGMODES", Q(YesNo(I(t, 11)))]);
+                if (I(t, 11) == 0) words.AddRange(["STARTBUCKLINGMODE", N(I(t, 12)), "ENDBUCKLINGMODE", N(I(t, 13))]);
+                string Show(long v, string other) => v == 1 ? "Envelopes" : v == 2 && other == "Stepped" ? "Stepped" : v == 3 && other == "Last Step" ? "Last Step" : "#" + v;
+                words.AddRange(["MULTISTEP", Q(Show(I(t, 18), "Stepped")), "NLSTATIC", Q(Show(I(t, 16), "Last Step")), "MODALHIST", Q(Show(I(t, 14), "")),
+                    "DIRECTHIST", Q(Show(I(t, 15), "")), "LOADCOMBO", Q(Show(I(t, 17), "")), "UNFORMATTED", Q(YesNo(I(t, 19))), "EXPOSEALL", Q(YesNo(I(t, 20)))]);
+                Line([.. words]);
+                foreach (var key in List(t, 2)) Line("DBTABLESETTABLEKEY", name, Q(key.Text));
+                foreach (var p in List(t, 5)) Line("DBTABLESETLOADPATTERN", name, Q(Name(patterns, p.Number)));
+                foreach (var c in List(t, 3)) Line("DBTABLESETLOADCASE", name, Q(Name(cases, c.Number)));
+                foreach (var c in List(t, 4)) Line("DBTABLESETCOMBO", name, Q(Name(combos, c.Number)));
+            }
+        }
+
         /// <summary>The steel frame design code and its demand/capacity limit (SteelPreferences@15 Code and SRLimit),
         /// the two words of ETABS's STEELPREFERENCE lines the Engine's form changes and the writer sets (H15a, H15b).</summary>
         void SteelPreference()
@@ -682,7 +760,9 @@ public static partial class EdbModel
             }
         }
 
-        static readonly string[] PatternTypes = ["", "Dead", "Super Dead", "Live", "Reducible Live", "Seismic", "Wind", "Snow", "Other", "", "Temperature", "Roof Live"];
+        // 12, 32 and 35 from ETABS 23.2's own save of Notional, Prestress-Final and Prestress-Transfer patterns (L08, 2026-12-05).
+        internal static readonly string[] PatternTypes = [.. new[] { "", "Dead", "Super Dead", "Live", "Reducible Live", "Seismic", "Wind", "Snow", "Other", "", "Temperature", "Roof Live", "Notional" },
+            .. Enumerable.Repeat("", 19), "Prestress-Final", "", "", "Prestress-Transfer"];
 
         /// <summary>Load patterns, not the program's own (a name starting "~"), then the definitions of their automatic
         /// seismic and wind loads (SEISMIC, WIND and WINDEXPOSURE lines).</summary>
@@ -691,12 +771,25 @@ public static partial class EdbModel
             Heading("LOAD PATTERNS");
             // A pattern listed by another (an automatic load's parts, "EQX(1/2)") is the program's own, not written.
             var all = Records(s6, 0);
-            var parts = all.SelectMany((p, i) => List(p, 19).Select(v => v.Number).Where(n => n != i + 1)).ToHashSet();
+            // A part is named as ETABS names it, the pattern's own name and "(k/n)": a model unlocked keeps the list of its
+            // parts after they are gone (168d), so a pattern added later can stand at a place the list still names
+            // (every-button test on Ahmed's run copy, 2026-12-05: CPM-EQ at 110, listed by Wind).
+            var parts = all.SelectMany((p, i) => List(p, 19).Select(v => v.Number).Where(n => n != i + 1 && n >= 1 && n <= all.Count
+                && all[(int)n - 1].Field("Name")!.Text is var part && part.StartsWith(p.Field("Name")!.Text + "(", StringComparison.Ordinal) && part.EndsWith(')'))).ToHashSet();
             foreach (var p in all.Where((p, i) => !p.Field("Name")!.Text.StartsWith('~') && !parts.Contains(i + 1)))
-                Line("LOADPATTERN", Q(p.Field("Name")!.Text), "TYPE", Q(Word(PatternTypes, p.Field("Type")!.Number)), "SELFWEIGHT", N(p.Field("SelfWeight")!.Double));
+            {
+                var words = new List<string> { "LOADPATTERN", Q(p.Field("Name")!.Text), "TYPE", Q(Word(PatternTypes, p.Field("Type")!.Number)), "SELFWEIGHT", N(p.Field("SelfWeight")!.Double) };
+                // A notional pattern's base pattern, ratio and direction: fields 12-14 (L08: Dead, 0.002, X as 1, 0.002, 1).
+                if (p.Field("Type")!.Number == 12 && I(p, 12) is var b && b >= 1 && b <= all.Count)
+                    words.AddRange(["NOTIONALLOAD", Q(all[(int)b - 1].Field("Name")!.Text), "NOTIONALFACTOR", N(p.Items![13].Double), "NOTIONALDIR", Q(Word(["", "X"], I(p, 14)))]);
+                Line([.. words]);
+            }
             bool Written(long pattern) => pattern >= 1 && pattern <= all.Count && !parts.Contains((int)pattern) && !all[(int)pattern - 1].Field("Name")!.Text.StartsWith('~');
-            foreach (var a in Records(s6, 6).Where(a => Written(I(a, 4)))) Seismic(a);
-            foreach (var a in Records(s6, 7).Where(a => Written(I(a, 4)))) Wind(a);
+            // A record is a pattern's own when the pattern names it (AutoSeismic / AutoWind): an unlocked model can keep the
+            // records of parts that are gone, still naming the places of patterns added since (run copy, 2026-12-05).
+            bool Own(long pattern, string field, int place) => Written(pattern) && all[(int)pattern - 1].Field(field)?.Number == place;
+            foreach (var (a, k) in Records(s6, 6).Select((a, k) => (a, k)).Where(x => Own(I(x.a, 4), "AutoSeismic", x.k + 1))) Seismic(a);
+            foreach (var (a, k) in Records(s6, 7).Select((a, k) => (a, k)).Where(x => Own(I(x.a, 4), "AutoWind", x.k + 1))) Wind(a);
         }
 
         // ---- automatic seismic and wind loads ----
@@ -707,9 +800,9 @@ public static partial class EdbModel
         // capture b11 that sets each value once, 2026-12-04). A code, period type or option not in those files writes no
         // line (see Unread).
 
-        static readonly Dictionary<long, string> SeismicCodes = new() { [9] = "User Coefficient", [15] = "EUROCODE8 2004", [18] = "ASCE 7-10" };
-        static readonly Dictionary<long, string> WindCodes = new() { [16] = "EUROCODE1 2005", [18] = "ASCE 7-10", [27] = "ASCE 7-16" };
-        static readonly Dictionary<long, string> Ec8Countries = new() { [1] = "CEN Default", [10] = "Portugal" };
+        internal static readonly Dictionary<long, string> SeismicCodes = new() { [9] = "User Coefficient", [15] = "EUROCODE8 2004", [18] = "ASCE 7-10" };
+        internal static readonly Dictionary<long, string> WindCodes = new() { [16] = "EUROCODE1 2005", [18] = "ASCE 7-10", [27] = "ASCE 7-16" };
+        internal static readonly Dictionary<long, string> Ec8Countries = new() { [1] = "CEN Default", [10] = "Portugal" };
 
         /// <summary>The other seismic codes, each its name in the text file and its words after the stories, learnt from
         /// capture b13-autocodes (ETABS 23.2 on Ahmed's PC, 2026-12-04: every number set once, every option to a value
@@ -721,7 +814,7 @@ public static partial class EdbModel
         /// where <c>_</c> is an option not seen (a <c>~</c> is a space). A value not on the list writes no line: an option
         /// is only listed when the capture shows it, or both its default and the value set fit the code's own order
         /// (site class C 3 and D 4 give A to E).</summary>
-        static readonly Dictionary<long, (string Code, string Words)> SeismicSpecs = new()
+        internal static readonly Dictionary<long, (string Code, string Words)> SeismicSpecs = new()
         {
             [2] = ("UBC 97", "PERIODTYPE:15'_,METHODA,PROGCALC,USER [15=1|2 CT:17] [15=3 USERT:18] [29=1 SOIL:30'_,SA,SB,SC,SD,SE Z:31] [29=2 Ca:32 Cv:33] "
                 + "SOURCETYPE:35'_,A,B,C SOURCEDIST:36 I:39 R:40"),
@@ -770,7 +863,7 @@ public static partial class EdbModel
         /// <summary>The other wind codes from b13-autocodes (b13-4, b13-5), exposure from the diaphragms only. The words
         /// before "|" stand where the Cp go (<c>U</c>: the user's Cp when field 36 is set, else USERCP "No", as ASCE 7-10);
         /// without a "|" the Cp of fields 20 and 21 are always written. The words after it follow the stories and parapet.</summary>
-        static readonly Dictionary<long, (string Code, string Words)> WindSpecs = new()
+        internal static readonly Dictionary<long, (string Code, string Words)> WindSpecs = new()
         {
             [4] = ("BS 6399-95", "VE:51 CA:52 CR:53"),
             [5] = ("NBCC 95", "VELOCITYPRESSURE:30 GUSTFACTOR:31"),
@@ -862,7 +955,7 @@ public static partial class EdbModel
 
         /// <summary>A field's whole number. "60.lo" / "60.hi": the first or second whole number of an 8-byte field
         /// (Chinese 2010 wind field 60 holds its PhiZ and T1 options, b13-4).</summary>
-        static long Whole(Value a, string place)
+        internal static long Whole(Value a, string place)
         {
             var half = place.EndsWith(".lo", StringComparison.Ordinal) ? 0 : place.EndsWith(".hi", StringComparison.Ordinal) ? 4 : -1;
             if (half < 0) return I(a, int.Parse(place, CultureInfo.InvariantCulture));
@@ -870,7 +963,7 @@ public static partial class EdbModel
         }
 
         /// <summary>"F=V|W": field F holds one of the values.</summary>
-        static bool Holds(Value a, string condition)
+        internal static bool Holds(Value a, string condition)
         {
             var equals = condition.IndexOf('=');
             var value = Whole(a, condition[..equals]);
@@ -882,9 +975,38 @@ public static partial class EdbModel
         /// top story two fields before it, 20 and 11 (b12's top Story1 is 2).</summary>
         string[] AutoStories(Value a, int bottom) => ["TOPSTORY", Q(Name(stories, I(a, bottom - 2))), "BOTTOMSTORY", Q(Name(stories, I(a, bottom)))];
 
+        /// <summary>User Loads (seismic code 10, wind code 11) in ETABS's own words (L05, run copy saved by ETABS 23.2,
+        /// 2026-12-05): the head line, then one row per story of each load set, with the story and diaphragm.</summary>
+        void UserLoads(Value a, bool wind)
+        {
+            var name = Q(Name(patterns, I(a, 4)));
+            if (a.Items!.FirstOrDefault(v => v.Class == "UserLateralLoadSet") is not { Items: { } outer }) return;
+            var key = wind ? "WIND" : "SEISMIC";
+            var flag = outer[^1].Number;
+            // Seismic Load at CM "No" (the rows then name a point) was not saved: no line rather than a wrong one.
+            if (!wind && flag != 1) return;
+            Line(wind ? [key, name, Q("User Loads"), "REVERSIBLE", Q(flag != 0 ? "Yes" : "No")] : [key, name, Q("User Loads")]);
+            foreach (var set in outer[1].Items ?? [])
+            {
+                var f = set.Items!;
+                for (var row = 0; row < f[0].Number; row++)
+                {
+                    long Whole(int k) => f[k].Items![row].Number;
+                    double Dbl(int k) => f[k].Items![row].Double;
+                    var setNumber = N(Whole(1));
+                    var words = new List<string> { key, name, wind ? Q("USERLOAD") : "USERLOAD", "SET", wind ? Q(setNumber) : setNumber,
+                        Q(Name(stories, Whole(2))), Q(Whole(3) >= 1 && Whole(3) <= diaphragms.Count ? diaphragms[(int)Whole(3) - 1] : "") };
+                    foreach (var (word, k) in new[] { ("FX", 4), ("FY", 5), ("MZ", 6) }) if (Dbl(k) != 0) words.AddRange([word, N(Dbl(k))]);
+                    words.AddRange(wind ? ["XLOC", N(Dbl(7)), "YLOC", N(Dbl(8))] : ["ECC", N(f[9].Double)]);
+                    Line([.. words]);
+                }
+            }
+        }
+
         void Seismic(Value a)
         {
             if (a.Format != 10) return;
+            if (I(a, 1) == 10) { UserLoads(a, false); return; }
             var spec = SeismicSpecs.TryGetValue(I(a, 1), out var other) ? other.Words : null;
             if (!SeismicCodes.TryGetValue(I(a, 1), out var code) && spec is null) return;
             code ??= other.Code;
@@ -915,9 +1037,10 @@ public static partial class EdbModel
                 case 18:
                     // Period 2 program calculated with its CTTYPE (field 113), 3 user with its period (field 18). OPTION 2 is
                     // the user's Ss and S1, the only one seen. Site class A to F is field 112 (2 B, 3 C, 4 D).
-                    if (period is not (2 or 3) || I(a, 111) != 2 || I(a, 112) is < 1 or > 6) return;
-                    words.AddRange(["PERIODTYPE", Q(period == 2 ? "PROGCALC" : "USER")]);
-                    words.AddRange(period == 2 ? ["CTTYPE", N(I(a, 113))] : ["USERT", N(D(a, 18))]);
+                    // Approximate (1) takes its CTTYPE as program calculated does, as ASCE 7-16 (b13, b17) keeps it in the same field.
+                    if (period is not (1 or 2 or 3) || I(a, 111) != 2 || I(a, 112) is < 1 or > 6) return;
+                    words.AddRange(["PERIODTYPE", Q(period == 1 ? "APPROXIMATE" : period == 2 ? "PROGCALC" : "USER")]);
+                    words.AddRange(period != 3 ? ["CTTYPE", N(I(a, 113))] : ["USERT", N(D(a, 18))]);
                     words.AddRange(["OPTION", "USER", "R", N(D(a, 121)), "OMEGA", N(D(a, 122)), "CD", N(D(a, 123)), "I", N(D(a, 124)),
                         "SITECLASS", Q("ABCDEF"[(int)I(a, 112) - 1].ToString()), "Ss", N(D(a, 116)), "S1", N(D(a, 117)), "TL", N(D(a, 118))]);
                     break;
@@ -928,6 +1051,7 @@ public static partial class EdbModel
         void Wind(Value a)
         {
             if (a.Format != 11) return;
+            if (I(a, 1) == 11) { UserLoads(a, true); return; }
             var name = Q(Name(patterns, I(a, 4)));
             if (WindSpecs.TryGetValue(I(a, 1), out var other))
             {
