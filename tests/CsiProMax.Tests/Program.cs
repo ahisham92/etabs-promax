@@ -1200,6 +1200,7 @@ foreach (var (name, body) in EdbSaveAnalysisTests.All()) Test(name, body);
 foreach (var (name, body) in EdbSaveObjects2Tests.All()) Test(name, body);
 foreach (var (name, body) in EdbSaveLateralTests.All()) Test(name, body);
 foreach (var (name, body) in EdbSaveAutoLoadRowsTests.All()) Test(name, body);
+foreach (var (name, body) in EdbSaveNotionalTests.All()) Test(name, body);
 foreach (var (name, body) in EdbSaveTablesProbe.All()) Test(name, body);
 foreach (var (name, body) in SdbSaveTests.All()) Test(name, body);
 foreach (var (name, body) in SdbSaveSweep.All()) Test(name, body);

@@ -76,6 +76,8 @@ public static partial class EdbSave
         // A function of a code or a generated time history goes to the file as ETABS's own (batch I): its lines first.
         CodeFunctions(target);
         CutWords(target);
+        // A notional pattern's row (Auto Notional Loads) goes on the pattern's line, as ETABS's .e2k says it (J02).
+        NotionalWords(target);
         refused.AddRange(TableRowRefusals(before, target));
         if (System.Text.Json.JsonSerializer.Serialize(before.Extras) != System.Text.Json.JsonSerializer.Serialize(target.Extras)) refused.Add("a change to program extras is not written into the .EDB by the Engine yet");
         foreach (var (what, a, b) in new (string, string, string)[] { ("definition", TablesOf(before), TablesOf(target)) })
@@ -445,11 +447,17 @@ public static partial class EdbSave
         {
             var type = Array.FindIndex(PatternTypes, t => t.Equals(p.Type, StringComparison.OrdinalIgnoreCase));
             // A notional pattern carries its base pattern, ratio and direction (L08); no other pattern has words of its own.
-            var notional = type == 12 && p.Extra.Count == 6 && E2kText.Value(p.Extra, "NOTIONALLOAD") is { } nb && Number(p.Extra, "NOTIONALFACTOR") is { } nr
-                && E2kText.Value(p.Extra, "NOTIONALDIR") is { } nd ? (Base: nb, Ratio: nr, Dir: nd) : ((string Base, double Ratio, string Dir)?)null;
+            var notional = type == 12 ? Notional(p) : null;
             if (type <= 0 || p.Extra.Count > 0 && notional is null) { No($"load pattern {p.Name} ({p.Type})"); continue; }
             var sw = p.SelfWeight;
             Do($"add load pattern {p.Name} ({p.Type})", e => { if (type == EdbEdits.PrestressFinalPattern) e.AddPrestressFinalPattern(p.Name, sw); else e.AddLoadPattern(p.Name, type, sw); if (notional is { } n) e.SetNotional(p.Name, n.Base, n.Ratio, n.Dir); });
+        }
+        // A notional pattern the file has, with another base pattern, ratio or direction: its fields 12-14 (J02).
+        foreach (var p in now.LoadPatterns.Where(p => patterns.Contains(p.Name) && p.Type.Equals("Notional", StringComparison.OrdinalIgnoreCase)))
+        {
+            if (was.LoadPatterns.Find(x => x.Name == p.Name) is not { } old || old.Extra.SequenceEqual(p.Extra) || !old.Type.Equals(p.Type, StringComparison.OrdinalIgnoreCase)) continue;
+            if (Notional(p) is not { } n) { No($"changing load pattern {p.Name} ({string.Join(" ", p.Extra)})"); continue; }
+            Do($"set notional load {p.Name} ({n.Base}, {E2kText.Number(n.Ratio)}, {n.Dir})", e => e.ChangeNotional(p.Name, n.Base, n.Ratio, n.Dir));
         }
 
         // Code loads on patterns (set_lateral_load): ETABS's own automatic lateral load record, written when the line it
@@ -1720,6 +1728,7 @@ public static partial class EdbSave
             }
             shown = shown.Where(r => !CaseRow(table, r, before, target)).ToList();
             if (table.Equals(StructureExtras.CutTable, StringComparison.OrdinalIgnoreCase)) shown = shown.Where(r => !CutRowSaid(target, r)).ToList();
+            if (table.Equals(NotionalTable, StringComparison.OrdinalIgnoreCase)) shown = shown.Where(r => !NotionalRowSaid(target, r)).ToList();
             if (FiberHingeTables.ContainsKey(table)) { var fiberHinges = RowFiberHinges(before, target); shown = shown.Where(r => !fiberHinges.Contains(r.GetValueOrDefault("Name") ?? "")).ToList(); }
             if (EdbEdits.HingeDofTables.ContainsKey(table))
             {
