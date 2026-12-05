@@ -156,7 +156,48 @@ static class EdbEditsHingeTests
             var nf = H("J-M3-NOFORCE").Field("Nonlinear")!.Items!;
             Check(nf[4].Number == 0 && nf[5].Number == 1 && nf[6].Double == 1e8 && nf[8].Double == 1e8, "no yield force: its scale factor both ways");
             Check(H("J-P-BASE").Items![2].Number == 1, "axial P is degree of freedom 1");
-            Check(EdbSave.HingeFromRows(model, "J-M3-PIVOT", out var pivot) is null && pivot!.Contains("Pivot"), "pivot hysteresis named: " + pivot);
+            Check(EdbSave.HingeFromRows(model, "J-M3-PIVOT", out var pivot) is null && pivot!.Contains("pivot alphas"), "pivot without its values: " + pivot);
+        });
+
+        yield return ("EDB hinges: pivot, concrete, BRB and degrading hysteresis written where ETABS 23.2 keeps them (K01 of batch K)", () =>
+        {
+            var m = Open(EdbEditsTests.Model());
+            var model = new CsiProMax.Model.StructuralModel();
+            List<Dictionary<string, string>> Rows(string name, params (string, string)[] more)
+            {
+                var r = new Dictionary<string, string> { ["Name"] = name, ["IsSymmetric"] = "Yes", ["AddBC"] = "No", ["AddCD"] = "No", ["FDType"] = "Moment-Rotation", ["BeyondE"] = "Drops to Zero",
+                    ["IOPos"] = "1", ["LSPos"] = "3", ["CPPos"] = "5", ["UseYldForce"] = "Yes", ["UseYldDispl"] = "Yes", ["Point"] = "A", ["Force"] = "0", ["Displ"] = "0" };
+                foreach (var (k, v) in more) r[k] = v;
+                return [r, .. new[] { ("B", "1", "0"), ("C", "1.2", "6"), ("D", "0.2", "6"), ("E", "0.2", "8") }
+                    .Select(p => new Dictionary<string, string> { ["Name"] = name, ["Point"] = p.Item1, ["Force"] = p.Item2, ["Displ"] = p.Item3 })];
+            }
+            (string, string)[] deg = [("HysType", "Degrading"), ("DegSym", "No"), ("DegTensf0", "0.93"), ("DegTensf1", "0.92"), ("DegTensf2", "0.91"), ("DegTensx1", "5.5"), ("DegTensx2", "10.5"),
+                ("DegTensADWF", "0.11"), ("DegCompf0", "0.96"), ("DegCompf1", "0.95"), ("DegCompf2", "0.94"), ("DegCompx1", "6.5"), ("DegCompx2", "11.5"), ("DegCompADWF", "0.12"), ("DegStiff", "0.21"), ("DegLargeSml", "0.31")];
+            model.DefinitionTables = new(StringComparer.OrdinalIgnoreCase)
+            {
+                ["Hinge Definitions - Moment M3"] = [
+                    .. Rows("K-M3-PIVOT", ("HysType", "Pivot"), ("PivotAlpha1", "11"), ("PivotAlpha2", "12"), ("PivotBeta1", "0.71"), ("PivotBeta2", "0.72"), ("PivotEta", "0.3")),
+                    .. Rows("K-M3-CONC", ("HysType", "Concrete"), ("ConcreteFact", "0.4")), .. Rows("K-M3-BRB", ("HysType", "BRB Hardening"), ("BRBSym", "Yes"), ("BRBTensMPD", "25")),
+                    .. Rows("K-M3-DEG", deg), .. Rows("K-M3-BRB2", ("HysType", "BRB Hardening"), ("BRBTensMPD", "30")), .. Rows("K-M3-ISO-PIVOT", ("HysType", "Isotropic"), ("PivotAlpha1", "11")),
+                    .. Rows("K-M3-DEGSYM", [.. deg.Where(d => d.Item1 != "DegSym"), ("DegSym", "Yes")])],
+            };
+            foreach (var name in new[] { "K-M3-PIVOT", "K-M3-CONC", "K-M3-BRB", "K-M3-DEG" })
+            {
+                var h = EdbSave.HingeFromRows(model, name, out var why);
+                Check(h is not null, name + ": " + why);
+                new EdbEdits(m).AddUserHinge(name, h!);
+            }
+            var back = Open(m.Write());
+            List<Value> Hyst(string n) => Hinges(back)!.Single(x => x.Field("Name")!.Text == n).Field("Nonlinear")!.Items![^1].Items![0].Items!;
+            int Type(string n) => System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(Hyst(n)[11].Bytes.AsSpan(4));
+            Check(Type("K-M3-PIVOT") == 3 && Type("K-M3-CONC") == 4 && Type("K-M3-BRB") == 5 && Type("K-M3-DEG") == 6, "hysteresis numbers 3 to 6");
+            Check(string.Join(" ", Hyst("K-M3-PIVOT").Skip(12).Take(5).Select(x => x.Double)) == "11 12 0.71 0.72 0.3", "pivot alphas, betas and eta in 12-16");
+            Check(Hyst("K-M3-CONC")[19].Double == 0.4 && Hyst("K-M3-PIVOT")[19].Double == 0, "concrete factor in 19");
+            var d = Hyst("K-M3-DEG");
+            Check(Numbers(d[20]) == "0.93 0.92 0.91 5.5 10.5 0.11 0.96 0.95 0.94 6.5 11.5 0.12" && d[21].Number == 0 && d[22].Double == 0.21 && d[23].Double == 0.31, "degrading values in 20-23: " + Numbers(d[20]));
+            Check(EdbSave.HingeFromRows(model, "K-M3-BRB2", out var brb) is null && brb!.Contains("BRB"), "BRB values other than the defaults refused: " + brb);
+            Check(EdbSave.HingeFromRows(model, "K-M3-ISO-PIVOT", out var iso) is null && iso!.Contains("not pivot"), "pivot values on an isotropic hinge: " + iso);
+            Check(EdbSave.HingeFromRows(model, "K-M3-DEGSYM", out var sym) is null && sym!.Contains("symmetric degrading"), "symmetric degrading with other compression: " + sym);
         });
 
         yield return ("EDB hinges: the first hinge of a model needs another file's hinge to copy, and other shapes are refused", () =>

@@ -10,14 +10,31 @@ namespace CsiProMax.ProgramFiles;
 /// AddBC/AddCD in fields 0/1 (not written: ETABS moves the half-way points), UseYldForce 4, UseYldDispl 5, scale factors
 /// 6-9 (force, displacement; positive then negative), CurveType 12 (2 moment-curvature), the 13 curve points (E to B on
 /// the negative side with the half-way points, A, then B to E), acceptance, and in the hysteresis group field 5
-/// BeyondE (1 extrapolated) and field 11 the hysteresis (0 isotropic, 1 kinematic, 2 Takeda in the high four bytes).
+/// BeyondE (1 extrapolated), field 11 the hysteresis (0 isotropic, 1 kinematic, 2 Takeda, 3 pivot, 4 concrete, 5 BRB
+/// hardening, 6 degrading in the high four bytes), 12-16 pivot alphas, betas and eta, 19 the concrete factor, 20-23 the
+/// degrading values (K01-hinges, 2026-12-05). BRB hardening keeps the seed's values: K01 showed only ETABS's defaults.
 /// </summary>
 public sealed partial class EdbEdits
 {
     /// <summary>A hinge's values: curve points B, C, D, E on each side as (force, displacement), negative side as E-, D-,
     /// C-, B-; acceptance IO, LS, CP each side; scale factors used when the yield values are not.</summary>
     public sealed record UserHinge(int Dof, int CurveType, bool UseYieldForce, bool UseYieldDispl, double ForceSF, double DisplSF, double NegForceSF, double NegDisplSF,
-        IReadOnlyList<(double F, double D)> Positive, IReadOnlyList<(double F, double D)> Negative, double[] AcceptPositive, double[] AcceptNegative, int Hysteresis, bool Extrapolated);
+        IReadOnlyList<(double F, double D)> Positive, IReadOnlyList<(double F, double D)> Negative, double[] AcceptPositive, double[] AcceptNegative, int Hysteresis, bool Extrapolated)
+    {
+        /// <summary>Pivot alpha 1, alpha 2, beta 1, beta 2, eta (hysteresis group fields 12-16; K01's K-M3-PIVOT).</summary>
+        public double[] Pivot { get; init; } = [10, 10, 0.7, 0.7, 0];
+        /// <summary>The concrete hysteresis's energy factor (field 19; K01's K-M3-CONC).</summary>
+        public double ConcreteFactor { get; init; }
+        /// <summary>Degrading f0, f1, f2, x1, x2, accumulation in tension then compression (field 20), symmetric (21),
+        /// stiffness weighting (22), larger/smaller weighting (23); K01's K-M3-DEG and K-P-DEG.</summary>
+        public double[] Degrading { get; init; } = [1, 1, 1, 5, 10, 0, 1, 1, 1, 5, 10, 0];
+        public bool DegradingSymmetric { get; init; } = true;
+        public double DegradingStiffness { get; init; }
+        public double DegradingLargerSmaller { get; init; }
+    }
+
+    /// <summary>The hysteresis types by the number ETABS 23.2 keeps in the high four bytes of field 11 (J01, K01).</summary>
+    public static readonly string[] HingeHysteresisTypes = ["Isotropic", "Kinematic", "Takeda", "Pivot", "Concrete", "BRB Hardening", "Degrading"];
 
     /// <summary>The single-degree-of-freedom hinge tables and the degree of freedom J01 shows for each.</summary>
     public static readonly IReadOnlyDictionary<string, int> HingeDofTables = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
@@ -29,7 +46,8 @@ public sealed partial class EdbEdits
     public void AddUserHinge(string name, UserHinge h)
     {
         if (h.Positive.Count != 4 || h.Negative.Count != 4 || h.AcceptPositive.Length != 3 || h.AcceptNegative.Length != 3) throw Refused("a hinge without points B to E on both sides and IO, LS, CP");
-        if (h.Hysteresis is < 0 or > 2) throw Refused("a hysteresis other than isotropic, kinematic or Takeda; J01 showed those");
+        if (h.Hysteresis < 0 || h.Hysteresis >= HingeHysteresisTypes.Length) throw Refused("a hysteresis ETABS 23.2 did not show in J01 or K01");
+        if (h.Pivot.Length != 5 || h.Degrading.Length != 12) throw Refused("pivot or degrading values not all given");
         var section = Model.Section(LoadsSection).Items;
         if (section is null || section.Count <= HingePropertyList || section[HingePropertyList].Kind != Kind.List) throw NoTemplate("the hinge property list");
         var list = section[HingePropertyList];
@@ -56,6 +74,13 @@ public sealed partial class EdbEdits
         var raw = new byte[8];
         BinaryPrimitives.WriteInt32LittleEndian(raw.AsSpan(4), h.Hysteresis);
         hyst[11].Bytes = raw;
+        for (var i = 0; i < 5; i++) SetDouble(hyst[12 + i], h.Pivot[i]);
+        SetDouble(hyst[19], h.ConcreteFactor);
+        var deg = hyst[20].Items ?? throw NoTemplate("a hinge's degrading values");
+        for (var i = 0; i < 12; i++) SetDouble(deg[i], h.Degrading[i]);
+        hyst[21].Number = h.DegradingSymmetric ? 1 : 0;
+        SetDouble(hyst[22], h.DegradingStiffness);
+        SetDouble(hyst[23], h.DegradingLargerSmaller);
         (list.Items ??= []).Add(hinge);
         Changed();
     }
