@@ -57,6 +57,7 @@ static class EdbSaveTests
             ("R12-delete-grouped-slab", e => e.DeleteArea("1380")),
             // New joints first, then the object, as ETABS's own AddByCoord saved them (request 08, 2026-12-05).
             ("R23-brace", e => { var a = e.AddJoint(990, 990, 6.6000000000000005); var b = e.AddJoint(995, 990, 11.4); e.AddBrace(a, b, "dummy"); }),
+            ("R24-slab-new-corners", e => { var c = new[] { (990.0, 990.0), (995.0, 990.0), (995.0, 995.0), (990.0, 995.0) }.Select(p => e.AddJoint(p.Item1, p.Item2, 11.4)).ToList(); e.AddArea(c, "D600"); }),
         })
             yield return ($"edb save: {file} written as ETABS deletes it", () =>
             {
@@ -180,6 +181,37 @@ static class EdbSaveTests
             model.Lines.Add(new LineObject { Label = label, Kind = LineKind.Brace, PointI = pi.Name, PointJ = pj.Name, StoriesBelowI = 1 });
             model.LineAssigns.Add(new LineAssign { Label = label, Story = top, Section = section, Extra = [ModelEdit.LineAssignDefaults(LineKind.Brace)] });
             var r = EdbSave.Save(copy, model, Out("brace"));
+            Check(r.Written, "refused: " + string.Join("; ", r.Refused));
+        });
+
+        // Define > Frame Sections > Rebar (define_frame_rebar): a column section's cover and tie material, as read back.
+        yield return ("edb save: a column section's rebar changed is written", () =>
+        {
+            var model = EdbSave.Open(copy);
+            var section = model.FrameSections.First(f => DefineTables.Rebar(model, f.Name)?.GetValueOrDefault("TYPE") == "Column").Name;
+            var bars = DefineTables.Rebar(model, section)!;
+            DefineTables.SetRebar(model, section, new Dictionary<string, string> { ["TYPE"] = "Column", ["COVER"] = "0.045", ["CONFINEBARMATERIAL"] = bars["LONGBARMATERIAL"] });
+            var r = EdbSave.Save(copy, model, Out("rebar"));
+            Check(r.Written, "refused: " + string.Join("; ", r.Refused));
+        });
+
+        // Assign > Frame > End Length Offsets on a beam with none (assign_frame_data in the every-button test).
+        yield return ("edb save: end length offsets on a beam with none are written", () =>
+        {
+            var model = EdbSave.Open(copy);
+            var beam = model.LineAssigns.First(x => model.Line(x.Label)?.Kind == LineKind.Beam && x.Extra.All(l => E2kText.Value(l, "LENGTHOFFI") is null && E2kText.Value(l, "RIGIDZONE") is null));
+            beam.Extra.Add(["LENGTHOFFI", "0.137", "LENGTHOFFJ", "0.163", "RIGIDZONE", "0.45"]);
+            var r = EdbSave.Save(copy, model, Out("offsets"));
+            Check(r.Written, "refused: " + string.Join("; ", r.Refused));
+        });
+
+        // Draw > Draw Floor Openings (draw_opening, CPM-OPEN in the every-button test) on four new plan points.
+        yield return ("edb save: an opening on new plan points is written", () =>
+        {
+            var model = EdbSave.Open(copy);
+            var story = model.Stories[3].Name;
+            SlabDefs.SetOpening(model, "CPM-OPEN", story, [[994, 991], [995, 991], [995, 992], [994, 992]]);
+            var r = EdbSave.Save(copy, model, Out("opening"));
             Check(r.Written, "refused: " + string.Join("; ", r.Refused));
         });
 

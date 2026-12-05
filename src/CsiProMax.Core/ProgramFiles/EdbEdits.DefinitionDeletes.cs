@@ -104,8 +104,8 @@ public sealed partial class EdbEdits
         // and area loads, load sets, mass and automatic lateral loads name patterns too and are not read so: a model
         // with any of them is refused.
         // F1 and F5 of 2026-12-05 (ETABS 23.2, P1 of P1, P2 deleted): the area's gravity load, the beam's distributed and
-        // point loads in P2, the mass source's P2 and the automatic seismic load of EQX went from pattern 4 to 3 too. Load
-        // sets, automatic wind and user lateral loads are not read so and are refused.
+        // point loads in P2, the mass source's P2 and the automatic seismic load of EQX went from pattern 4 to 3 too. User lateral
+        // loads are not read so and are refused.
         foreach (var load in PatternLoads())
             if (load.Field("LoadPattern")?.Number == at) throw Refused($"deleting load pattern {name}, which a frame or area load is in");
         // A notional pattern names its base pattern in field 12 (L08): the base is not deleted, a later one moves down.
@@ -113,8 +113,11 @@ public sealed partial class EdbEdits
             throw Refused($"deleting load pattern {name}, which a notional pattern is based on");
         if (Model.Section(1).All("S_MassSource").Any(m => m.Items is { Count: > 6 } mi && mi[6].Items?.Any(v => v.Number == at) == true))
             throw Refused($"deleting load pattern {name}, which the mass source takes");
-        var other = ItemsAt(LoadsSection, LoadSetList).Count > 0
-            || list.Skip(at).Any(p => p.Field("AutoWind")?.Number > 0 || p.Field("NUserLateral")?.Number > 0);
+        // G1, G2 of 2026-12-05: a shell uniform load set's P2 and WX's automatic wind load went from 4 to 3 as well. A
+        // user lateral load (G3) is not in the layouts the Engine reads yet, so a file with one is not opened at all.
+        foreach (var load in Model.Section(LoadsSection).All("ShellUniformLoadSetLoad"))
+            if (load.Field("LoadPattern")?.Number == at) throw Refused($"deleting load pattern {name}, which a shell uniform load set takes");
+        var other = list.Skip(at).Any(p => p.Field("NUserLateral")?.Number > 0);
         RemoveLast(list, at, name, "load pattern", other ? null : () =>
         {
             foreach (var c in List(LoadsSection, LoadCaseList, "load cases"))
@@ -127,7 +130,8 @@ public sealed partial class EdbEdits
             foreach (var j in ItemsAt(ObjectsSection, JointList))
                 foreach (var f in j.Items is { Count: > JDisplacements } ji && ji[JDisplacements].Items is { } shifts ? shifts : new List<Value>())
                     if (f.Items is { Count: > 2 } fi && fi[2].Number > at) fi[2].Number--;
-            foreach (var load in PatternLoads().Concat(Model.Section(LoadsSection).All("AutoSeismicLoad")))
+            foreach (var load in PatternLoads().Concat(Model.Section(LoadsSection).All("AutoSeismicLoad")).Concat(Model.Section(LoadsSection).All("AutoWindLoad"))
+                .Concat(Model.Section(LoadsSection).All("ShellUniformLoadSetLoad")))
                 if (load.Field("LoadPattern") is { } n && n.Number > at) n.Number--;
             foreach (var m in Model.Section(1).All("S_MassSource"))
                 foreach (var v in m.Items is { Count: > 6 } mi && mi[6].Items is { } patterns ? patterns : new List<Value>())
@@ -151,14 +155,20 @@ public sealed partial class EdbEdits
                 throw Refused($"deleting load case {name}, which load case {ci[0].Text} starts from or takes as its modal case");
         // Before the end of the list: each later case's index and each combination's place for a later case move down
         // one (E3, E4 and F4 of 2026-12-05, ETABS 23.2 deleting P1's case and LC1, also with nonlinear case NL1 after it:
-        // CP2, CL2 and CN's places went down one, NL1's index too, and NL1 itself named no case). A case that starts
-        // from a later case, a staged construction case, or a later case of another kind naming a later modal case,
-        // is not read so and is refused.
-        var unread = list.Any(c => c.Items is { Count: > 9 } ci && (ci[8].Number > at || c.Field("Type")?.Number == 3
-            || c.Field("Type")?.Number is NonlinearStaticType or ResponseSpectrumType && ci[9].Number > at));
+        // CP2, CL2 and CN's places went down one, NL1's index too, and NL1 itself named no case). A nonlinear or
+        // response spectrum case naming a later modal case is not read so and is refused.
+        // G4, G5: a staged construction case after it changed only by its index; NL2 starting from NL1 after it went from
+        // initial case 5 to 4. Every case after it was marked 10002 where it was 0 (not run), as ETABS marks a case changed.
+        var unread = list.Any(c => c.Items is { Count: > 9 } ci && c.Field("Type")?.Number is NonlinearStaticType or ResponseSpectrumType && ci[9].Number > at);
         RemoveLast(list, at, name, "load case", unread ? null : () =>
         {
-            foreach (var c in list) if (c.Field("CaseIndex") is { } i && i.Number >= at) i.Number--;
+            foreach (var c in list)
+            {
+                if (c.Field("CaseIndex") is not { } i || i.Number < at) continue;
+                i.Number--;
+                if (c.Items is { Count: > 8 } ci && ci[8].Number > at) ci[8].Number--;
+                if (c.Field("RunState") is { Number: 0 } state) state.Number = ChangedCase;
+            }
             foreach (var combo in ItemsAt(LoadsSection, ComboList))
                 foreach (var load in combo.Items is { Count: > 6 } ci && ci[6].Items is { } loads ? loads : new List<Value>())
                     if (load.Field("Kind")?.Number == 0 && load.Field("Case") is { } place && place.Number > at) place.Number--;
@@ -189,7 +199,7 @@ public sealed partial class EdbEdits
         if (list.Count == 0 && items[ComboList].Kind == Kind.List) items[ComboList].Items = null;
     }
 
-    const int NonlinearStaticType = 2;
+    const int NonlinearStaticType = 2, ChangedCase = 10002;
 
     /// <summary>Every frame and area load record (distributed, point, temperature; uniform, non-uniform, temperature).</summary>
     IEnumerable<Value> PatternLoads()
