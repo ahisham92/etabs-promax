@@ -42,8 +42,8 @@ static class SdbButtonTests
             if (Before.TryGetValue(tool, out var before) && Call(before.Tool, before.Args) is { IsError: true } pre) throw new Exception($"{before.Tool} first failed: " + pre.Text[..Math.Min(300, pre.Text.Length)]);
             var result = Call(tool, args);
             var (text, failed) = (result.Text, result.IsError);
-            // A form SAP2000 does not have (P-Delta Options, Live Load Reduction Factors) answers so and changes nothing.
-            if (failed && tool is "define_pdelta" or "set_live_load_reduction" && text.Contains("SAP2000 has no", StringComparison.Ordinal)) return;
+            // A form SAP2000 does not have (P-Delta Options, Live Load Reduction Factors, Spring Properties) answers so and changes nothing.
+            if (failed && tool is "define_pdelta" or "set_live_load_reduction" or "define_spring" && text.Contains("SAP2000 has no", StringComparison.Ordinal)) return;
             if (failed) throw new Exception("the command failed: " + text[..Math.Min(400, text.Length)]);
             if (!engine.Unsaved && engine.Revision == 0) throw new Exception("the command changed nothing: " + text[..Math.Min(300, text.Length)]);
             engine.Save();
@@ -152,7 +152,8 @@ static class SdbButtonTests
         };
         if (a is not null)
         {
-            calls.Add(("set_section", $$$"""{"areas":[{{{a}}}],"section":"{{{shell}}}"}"""));
+            // Only where the model has another shell section to change to (the pile model has one).
+            if (otherShell is not null) calls.Add(("set_section", $$$"""{"areas":[{{{a}}}],"section":"{{{shell}}}"}"""));
             calls.Add(("set_loads", $$$"""{"areas":[{{{a}}}],"pattern":"{{{pattern}}}","value":1.5,"add":true}"""));
             calls.Add(("assign_shell_data", $$$"""{"objects":[{{{a}}}],"modifiers":{"F11MOD":0.25,"F22MOD":0.25,"M11MOD":0.25,"M22MOD":0.25}}"""));
             // A diaphragm goes on a floor (D19011's first area is a wall).
