@@ -1,3 +1,4 @@
+using CsiProMax.E2k;
 using CsiProMax.Model;
 using CsiProMax.ProgramFiles;
 
@@ -171,6 +172,30 @@ static class EdbSaveObjects2Tests
             var left = EdbSave.Differences(back, etabs).Where(d => !d.Contains("File saved as")).ToList();
             Check(left.Count == 0, "story deleted: " + string.Join(" | ", left.Take(8)));
         });
+
+        // The every-button run's definitions kept as lines of their own (2026-12-05 refusal list): each added to the run
+        // copy's text, saved into the .EDB and read back as the Engine has it.
+        foreach (var (what, heading, lines) in new (string, string, string[])[]
+        {
+            ("a pier label", "PIER/SPANDREL NAMES", ["PIERNAME \"CPM-P1\""]),
+            ("a spandrel label", "PIER/SPANDREL NAMES", ["SPANDRELNAME \"CPM-S1\""]),
+            ("a semi-rigid diaphragm", "DIAPHRAGM NAMES", ["DIAPHRAGM \"CPM-D2\" TYPE SEMIRIGID"]),
+            ("an area spring", "AREA SPRING PROPERTIES", ["AREASPRING \"CPM-AS\" STIFFNESSOPTION \"USERDEFINED\" U1 0 U2 0 U3 20000"]),
+            ("a group of frames", "GROUPS", ["GROUP \"CPM-G\"", "GROUP \"CPM-G\" LINE \"B608\" \"LVL 03-TOC\"", "GROUP \"CPM-G\" LINE \"B611\" \"LVL 03-TOC\""]),
+        })
+            yield return ($"edb save objects2: {what} written into the run copy (every-button run)", () =>
+            {
+                var model = EdbSave.Open(copy);
+                var text = E2kWriter.Write(model).Split('\n').ToList();
+                var at = text.FindIndex(l => l.TrimEnd() == "$ " + heading);
+                Check(at >= 0, "no heading " + heading);
+                text.InsertRange(at + 1, lines.Select(l => "   " + l));
+                var changed = E2kReader.Read(string.Join("\n", text));
+                var output = Path.Combine(Path.GetTempPath(), "cpm-objects2-defs.EDB");
+                var r = EdbSave.Save(copy, changed, output);
+                Check(r.Written, what + " not written: " + string.Join(" | ", r.Refused));
+                File.Delete(output);
+            });
 
         yield return ("edb save objects2: grid lines added, moved, re-bubbled and deleted in a system with none (add_grids, define_grids)", () =>
         {

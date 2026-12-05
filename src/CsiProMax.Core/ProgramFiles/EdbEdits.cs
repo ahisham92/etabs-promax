@@ -1253,6 +1253,26 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    /// <summary>Adds a spandrel label (165 of series 3: S1, SpandrelLabel.SetSpandrel with MultiStory false; the run copy
+    /// keeps the same record): a GUID, the name, 1 and 0, after the last in section 8's spandrel list.</summary>
+    public void AddSpandrelLabel(string name)
+    {
+        var design = Model.Section(DesignSection).Items;
+        if (design is not { Count: > SpandrelList } || design[SpandrelList].Kind != Kind.List) throw NoTemplate("the spandrel label list");
+        var list = design[SpandrelList].Items ??= [];
+        if (!list.All(p => Is(p, "WallSpandrel", 3))) throw NoTemplate("spandrel labels of format 3");
+        if (list.Any(p => p.Field("Name")?.Text == name)) throw Refused($"a second spandrel label named {name}");
+        var record = Blank("WallSpandrel", 3);
+        SetText(record.Field("Guid")!, Guid.NewGuid().ToString("D"));
+        SetText(record.Field("Name")!, name);
+        record.Items![2].Number = 1;
+        record.Items[3].Number = 0;
+        list.Add(record);
+        Changed();
+    }
+
+    const int SpandrelList = 10;
+
     /// <summary>A material's modal damping ratio (149b of series 3: 4000Psi to 0.05, the rest kept).</summary>
     public void SetMaterialModalDamping(string material, double ratio)
     {
@@ -1696,7 +1716,11 @@ public sealed partial class EdbEdits
     /// <summary>Adds a group of joints and frames, as the program did for G1 with beam 31 and joint 28 (25 of series 2):
     /// a copy of the group of everything with its own name, the program's colour for it, the joints and frames by
     /// their places in the lists, and no design group.</summary>
-    public void AddGroup(string name, IReadOnlyList<string> joints, IReadOnlyList<string> frames)
+    public void AddGroup(string name, IReadOnlyList<string> joints, IReadOnlyList<string> frames) => AddGroup(name, joints, frames, [], true, true);
+
+    /// <summary>The same with areas, and with the steel and concrete design group flags as the Engine has them (-1 is
+    /// yes, as G1 of series 2 had them; 0 no, the text file then has no STEELDESIGN or CONCRETEDESIGN line).</summary>
+    public void AddGroup(string name, IReadOnlyList<string> joints, IReadOnlyList<string> frames, IReadOnlyList<string> areas, bool steelDesign, bool concreteDesign)
     {
         var groups = List(GroupsSection, 0, "groups");
         if (groups.Any(g => g.Field("Name")?.Text == name)) throw Refused($"a second group named {name}");
@@ -1708,12 +1732,15 @@ public sealed partial class EdbEdits
         SetText(group.Field("Name")!, name);
         group.Field("IsAll")!.Number = 0;
         group.Field("Color")!.Number = 16776960; // the program's colour for G1 (series 2, 25)
-        group.Field("SteelDesign")!.Number = -1;
-        group.Field("ConcreteDesign")!.Number = -1;
+        group.Field("SteelDesign")!.Number = steelDesign ? -1 : 0;
+        group.Field("ConcreteDesign")!.Number = concreteDesign ? -1 : 0;
         group.Field("NPoints")!.Number = joints.Count;
         f[f.IndexOf(group.Field("NPoints")!) + 1].Items = joints.Count == 0 ? null : joints.Select(j => new Value { Kind = Kind.Int32, Number = jointList.IndexOf(Find(jointList, JName, j, "joint", "Joint", 8)) + 1 }).ToList();
         group.Field("NLines")!.Number = frames.Count;
         f[f.IndexOf(group.Field("NLines")!) + 1].Items = frames.Count == 0 ? null : frames.Select(n => new Value { Kind = Kind.Int32, Number = frameList.IndexOf(Find(frameList, FName, n, "frame", "Frame", 17)) + 1 }).ToList();
+        var shellList = List(ObjectsSection, ShellList, "areas");
+        group.Field("NAreas")!.Number = areas.Count;
+        f[f.IndexOf(group.Field("NAreas")!) + 1].Items = areas.Count == 0 ? null : areas.Select(n => new Value { Kind = Kind.Int32, Number = shellList.IndexOf(Find(shellList, SName, n, "area", "Shell", 30)) + 1 }).ToList();
         groups.Add(group);
         Changed();
     }

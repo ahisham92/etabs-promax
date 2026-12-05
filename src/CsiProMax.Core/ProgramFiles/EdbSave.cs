@@ -232,6 +232,10 @@ public static class EdbSave
             if (line.Length == 0 || line.StartsWith('$') || line.StartsWith("PROGRAM ", StringComparison.Ordinal)) continue;
             // A number is compared by its value, not its spelling (0.0000099 and 9.9E-06).
             line = string.Join(" ", E2kText.Tokenize(line).Select(t => !t.StartsWith('"') && double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? E2kText.Number(v) : t));
+            // An area spring as the Engine's form writes it and as the file reads (no user-defined option, no zero terms):
+            // the same spring (every-button run 2026-12-05).
+            if (line.StartsWith("AREASPRING ", StringComparison.Ordinal))
+                line = Regex.Replace(Regex.Replace(line, " STIFFNESSOPTION \"USERDEFINED\"", ""), " U[123] 0(?= |$)", "");
             if (line.StartsWith("LINEASSIGN ", StringComparison.Ordinal) || line.StartsWith("AREAASSIGN ", StringComparison.Ordinal) || line.StartsWith("POINTASSIGN ", StringComparison.Ordinal))
             {
                 var t = E2kText.Tokenize(line);
@@ -831,6 +835,84 @@ public static class EdbSave
                 else No($"the steel design preference {key} {to ?? "(removed)"}");
             }
         }
+        // Definitions the text file keeps as lines of their own (every-button test 2026-12-05): new pier and spandrel
+        // labels, diaphragms, area and point springs, groups of joints and frames, design strips and frame hinges, each
+        // written as ETABS saved the same kind (series 2 and 3, edits4, strips) and read back.
+        var lineDiffs = Differences(was, now);
+        var lineKeys = Lines(was);
+        var engineOnly = lineDiffs.Where(d => d.StartsWith("only in the Engine: ", StringComparison.Ordinal)).Select(d => (Text: d, Words: E2kText.Tokenize(d["only in the Engine: ".Length..]))).ToList();
+        var takenLines = new HashSet<string>(StringComparer.Ordinal);
+        bool FileHas(string word, string name) => lineKeys.Keys.Any(l => l == word + " " + name || l.StartsWith(word + " " + name + " ", StringComparison.Ordinal));
+        static string Uq(string t) => E2kText.Unquote(t);
+        foreach (var (text, w) in engineOnly)
+        {
+            if (w.Count < 2) continue;
+            var name = Uq(w[1]);
+            switch (w[0])
+            {
+                case "PIERNAME" when w.Count == 2 && !FileHas("PIERNAME", w[1]):
+                    Do($"add pier label {name}", e => e.AddPierLabel(name)); takenLines.Add(text); break;
+                case "SPANDRELNAME" when w.Count == 2 && !FileHas("SPANDRELNAME", w[1]):
+                    Do($"add spandrel label {name}", e => e.AddSpandrelLabel(name)); takenLines.Add(text); break;
+                case "DIAPHRAGM" when w.Count == 4 && w[2] == "TYPE" && (w[3] is "RIGID" or "SEMIRIGID") && !FileHas("DIAPHRAGM", w[1]):
+                {
+                    var semi = w[3] == "SEMIRIGID";
+                    Do($"add diaphragm {name}{(semi ? " (semi-rigid)" : "")}", e => e.AddDiaphragm(name, semi)); takenLines.Add(text); break;
+                }
+                case "AREASPRING" when (w.Count == 10 && Uq(E2kText.Value(w, "STIFFNESSOPTION") ?? "") == "USERDEFINED" || w.Count is 4 or 6 or 8 && E2kText.Value(w, "STIFFNESSOPTION") is null) && !FileHas("AREASPRING", w[1])
+                    && (Number(w, "U1") ?? 0) is var u1 && (Number(w, "U2") ?? 0) is var u2 && (Number(w, "U3") ?? 0) is var u3:
+                    Do($"add area spring {name}", e => e.AddAreaSpring(name, u1, u2, u3)); takenLines.Add(text); break;
+                case "POINTSPRING" when w.Count == 16 && !FileHas("POINTSPRING", w[1]) && new[] { "UX", "UY", "UZ", "RX", "RY", "RZ" }.Select(k => Number(w, k)).ToList() is var k6 && k6.All(v => v is not null):
+                {
+                    var stiffness = k6.Select(v => v!.Value).ToList();
+                    Do($"add point spring {name}", e => e.AddPointSpring(name, "first", stiffness)); takenLines.Add(text); break;
+                }
+            }
+        }
+        // A new group: its members by the file's own names (joints and frames; areas in a group are not proven yet).
+        foreach (var g in engineOnly.Where(x => x.Words.Count == 2 && x.Words[0] == "GROUP" && !FileHas("GROUP", x.Words[1])).ToList())
+        {
+            var gname = Uq(g.Words[1]);
+            var all = engineOnly.Where(x => x.Words.Count > 2 && x.Words[0] == "GROUP" && x.Words[1] == g.Words[1]).ToList();
+            var gj = new List<string>(); var gf = new List<string>(); var ga = new List<string>(); var ok = true;
+            var (steel, concrete) = (false, false);
+            foreach (var (_, m) in all)
+            {
+                var key = (m.Count > 3 ? Uq(m[3]) : "", m.Count > 4 ? Uq(m[4]) : "");
+                if (m.Count == 3 && m[2] == "STEELDESIGN") steel = true;
+                else if (m.Count == 3 && m[2] == "CONCRETEDESIGN") concrete = true;
+                else if (m.Count == 5 && m[2] == "LINE" && names.Frames.TryGetValue(key, out var fn)) gf.Add(fn);
+                else if (m.Count == 5 && m[2] == "POINT" && names.Joints.TryGetValue(key, out var jn)) gj.Add(jn);
+                else if (m.Count == 5 && m[2] == "AREA" && names.Areas.TryGetValue(key, out var an)) ga.Add(an);
+                else ok = false;
+            }
+            if (!ok) continue;
+            Do($"add group {gname} ({gj.Count} joints, {gf.Count} frames, {ga.Count} areas)", e => e.AddGroup(gname, gj, gf, ga, steel, concrete));
+            takenLines.Add(g.Text);
+            foreach (var m in all) takenLines.Add(m.Text);
+        }
+        // A new design strip of one span, the same width either side at each end, with the design values ETABS gives one.
+        foreach (var head in engineOnly.Where(x => x.Words.Count > 2 && x.Words[0] == "STRIP" && E2kText.Value(x.Words, "NUMSEGS") == "1" && !FileHas("STRIP", x.Words[1])).ToList())
+        {
+            var sname = Uq(head.Words[1]);
+            var tail = engineOnly.Where(x => x.Words.Count > 2 && x.Words[0] == "STRIP" && x.Words[1] == head.Words[1] && x.Words.Contains("WBLEFT")).ToList();
+            var story = E2kText.Value(head.Words, "STORY") is { } st ? Uq(st) : "";
+            if (tail.Count != 1 || Number(head.Words, "WALEFT") is not { } wa || Number(head.Words, "WARIGHT") != wa || Number(tail[0].Words, "WBLEFT") is not { } wb || Number(tail[0].Words, "WBRIGHT") != wb
+                || E2kText.Value(head.Words, "POINT") is not { } pa || E2kText.Value(tail[0].Words, "POINT") is not { } pb
+                || !names.Joints.TryGetValue((Uq(pa), story), out var ja) || !names.Joints.TryGetValue((Uq(pb), story), out var jb)) continue;
+            Do($"add strip {sname} on {story}", e => e.AddStrip(sname, ja, jb, wa, wb));
+            takenLines.Add(head.Text); takenLines.Add(tail[0].Text);
+            foreach (var o in engineOnly.Where(x => x.Words.Count > 1 && x.Words[0] == "SLABSTRIPDESIGNOVERWRITES" && x.Words[1] == head.Words[1])) takenLines.Add(o.Text);
+        }
+        // A frame's auto hinge (ASCE 41-17, concrete): one per frame, as edits4 410 and 410b proved.
+        foreach (var grp in engineOnly.Where(x => x.Words.Count > 3 && x.Words[0] == "HINGEASSIGN").GroupBy(x => (Uq(x.Words[1]), Uq(x.Words[2]))).ToList())
+        {
+            var autos = grp.Where(x => E2kText.Value(x.Words, "AUTOHINGETYPE") is not null).ToList();
+            if (autos.Count != 1 || !names.Frames.TryGetValue(grp.Key, out var fname) || Number(autos[0].Words, "RDISTANCE") is not { } rd || E2kText.Value(autos[0].Words, "DOF") is not { } dof) continue;
+            var dofName = Uq(dof);
+            Do($"add hinge on frame {grp.Key.Item1} at {grp.Key.Item2}, {dofName} at {N(rd)}", e => e.AddFrameHinge(fname, rd, dofName));
+            foreach (var x in grp) takenLines.Add(x.Text);
+        }
 
         // Everything else the two models hold, compared as text: any other difference is named.
         var covered = new HashSet<string>(StringComparer.Ordinal) { "STEELPREFERENCE", "REBARDEFINITION", "TENDONSECTION", "LINKPROP", "LOADPATTERN", "COMBO", "LINEASSIGN", "AREAASSIGN", "POINTASSIGN", "LINELOAD", "SHELLUNIFORMLOAD", "AREALOAD", "POINTLOAD",
@@ -859,7 +941,7 @@ public static class EdbSave
         foreach (var d in diffs)
         {
             var word = d.Split(": ", 2)[1].Split(' ')[0];
-            if (covered.Contains(word) || followed.Contains(d)) continue;
+            if (covered.Contains(word) || followed.Contains(d) || takenLines.Contains(d)) continue;
             refused.Add(d.Replace("only in the Engine: ", "the Engine's line ").Replace("only in the file: ", "the file's line ") + " is not written into the .EDB yet");
             if (refused.Count > 20) break;
         }
