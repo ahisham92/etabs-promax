@@ -865,8 +865,11 @@ public static class SdbSave
         foreach (var (name, r) in ByKey(now, "TENDON SECTION DEFINITIONS", "TendonSect").Where(kv => !wasTendons.ContainsKey(kv.Key)))
         {
             Handled("TENDON SECTION DEFINITIONS", r);
-            if (S(r, "Specify") != "Area" || S(r, "ModelOpt") != "Loads") { No($"tendon section {name}"); continue; }
-            var (material, area) = (S(r, "Material"), D(r, "Area"));
+            // The read SAP2000 file keeps no ModelOpt, PreType, Specify or Diameter (SdbModel leaves them out), so a merged row
+            // may lack them; one that has them must be the strand-area kind PropTendon.SetProp option 1 makes.
+            if (S(r, "Specify") is not ("" or "Area") || S(r, "ModelOpt") is not ("" or "Loads")) { No($"tendon section {name}"); continue; }
+            var area = D(r, "Area");
+            var material = T(was, "MATERIAL PROPERTIES 01 - GENERAL").Select(m => S(m, "Material")).FirstOrDefault(m => m.Equals(S(r, "Material"), StringComparison.OrdinalIgnoreCase)) ?? S(r, "Material");
             Do($"add tendon section {name} {N(area)} of {material}", e => e.AddTendonSection(name, material, area));
         }
 
