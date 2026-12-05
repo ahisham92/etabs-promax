@@ -1050,6 +1050,7 @@ public sealed partial class SdbEdits
         SetDouble(copy.Field("Thickness")!, thickness);
         SetDouble(copy.Field("BendThick")!, thickness);
         SetMaterialOf(copy, material);
+        SetText(copy.Items![1], ""); // PropArea.SetShell_1 gives no GUID (D19011 Q11)
         copy.Field("Color")!.Number = color;
         shells.Add(copy);
         Recount("ShellSections");
@@ -2645,6 +2646,7 @@ public sealed partial class SdbEdits
         var section = Clone(sibling);
         SetText(section.Field("Name")!, name);
         SetMaterialOf(section, material);
+        NewSectionDefaults(section);
         foreach (var (field, value) in RectangleProperties(depth, width)) SetDouble(section.Field(field)!, value);
         var time = section.Field("TimeDependent") ?? throw NoTemplate("a section's time-dependent record");
         if (time.Items is not { Count: > 1 } || time.Items[1].Kind != Kind.Double) throw NoTemplate("a section's notional size");
@@ -2652,6 +2654,41 @@ public sealed partial class SdbEdits
         if (color is { } c) section.Field("Color")!.Number = c;
         sections.Add(section);
         Recount("FrameSections");
+    }
+
+    /// <summary>What PropFrame.SetRectangle and SetCircle give a new concrete section whatever it is copied from (D19011
+    /// Q09, Q10, 2026-12-05, beside sections made in 20.0): no GUID, field 10 blank, fields 48-52 0, modifiers 1, bridge
+    /// flag 6 and field 74 1, and SAP2000's default tendon layout (in metres) where the copied section has none.</summary>
+    void NewSectionDefaults(Value section)
+    {
+        var f = section.Items!;
+        SetText(f[1], "");
+        if (f[10].Kind == Kind.Text && f[10].Text is { Length: 2 }) SetText(f[10], "  ");
+        foreach (var at in new[] { 48, 49, 50, 52 }) if (f[at].Kind == Kind.Double) SetDouble(f[at], 0);
+        foreach (var m in section.Field("Modifiers")?.Items ?? []) if (m.Kind == Kind.Double) SetDouble(m, 1);
+        if (section.Field("Bridge")?.Items is { Count: > 6 } bridge) bridge[6].Number = 1;
+        if (f.Count > 74 && f[74].Kind is Kind.Int32 or Kind.Int16 or Kind.Byte) f[74].Number = 1;
+        if (section.Field("Tendons") is { Items: null } tendons && Model.Layouts.Of("S_TendonLayoutData", 4, Model.Version) is not null)
+        {
+            var layout = Blank("S_TendonLayoutData", 4);
+            var t = layout.Items!;
+            long[] ints = [2, 1, 1, 1, 1];
+            for (var k = 0; k < 5; k++) t[k].Number = ints[k];
+            double[] metres = [0.2, 0.2, 0.1, 0.1, 0.0508, 0.0508, 0.0508, 0.0635, 0.49529999999999996, 0.0508, 0.0508, 0.0508];
+            for (var k = 0; k < metres.Length; k++) SetDouble(t[5 + k], metres[k]);
+            SetDouble(t[18], 1.524);
+            if (Model.Layouts.Of("S_TendonPickData", 2, Model.Version) is not null)
+            {
+                // Field 19 is present-or-not: its fields go straight in when present.
+                var pick = Blank("S_TendonPickData", 2).Items!;
+                pick[8].Number = 1;
+                pick[9].Items = [new Value { Kind = Kind.Byte, Number = 0 }];
+                Count(pick[9]);
+                t[19] = new Value { Kind = t[19].Kind, Name = t[19].Name, Class = "S_TendonPickData", Format = 2, Items = pick };
+            }
+            tendons.Items = [layout];
+            Count(tendons);
+        }
     }
 
     /// <summary>Gives a section copied from another its own material by name, when one is given: the "Material" field holds
@@ -2681,6 +2718,7 @@ public sealed partial class SdbEdits
         var section = Clone(sibling);
         SetText(section.Field("Name")!, name);
         SetMaterialOf(section, material);
+        NewSectionDefaults(section);
         section.Field("Shape")!.Number = 9;
         section.Field("Concrete")!.Field("ReinfConfig")!.Number = 2;
         // big-test pile P06 (BT-CIR beside a section made in an older version): PropFrame.SetCircle gives the new section
