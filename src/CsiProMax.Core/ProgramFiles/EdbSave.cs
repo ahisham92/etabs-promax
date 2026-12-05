@@ -48,7 +48,7 @@ public static class EdbSave
     public static StructuralModel Open(string path)
     {
         var file = ProgramFile.Read(path);
-        var model = E2kReader.Read(EdbModel.E2k(file));
+        var model = EdbModel.Read(file);
         model.Target = file.Program.StartsWith("SAFE", StringComparison.Ordinal) ? "safe" : "etabs";
         return model;
     }
@@ -115,7 +115,7 @@ public static class EdbSave
         var bytes = model.Write();
 
         // The proof: the written file, read back, is the Engine's model.
-        var back = E2kReader.Read(EdbModel.E2k(ProgramFile.Read(bytes)));
+        var back = EdbModel.Read(ProgramFile.Read(bytes));
         // A new load pattern gets its own linear static case, and a gravity one goes into the P-Delta load set, as ETABS
         // does it (EdbEdits.AddLoadPattern): those lines are the program's, not a difference.
         var added = target.LoadPatterns.Select(p => $"\"{p.Name}\"").Except(before.LoadPatterns.Select(p => $"\"{p.Name}\"")).ToList();
@@ -133,6 +133,12 @@ public static class EdbSave
             for (var i = 2; i < t.Count; i += 2) if (keys.Contains(t[i])) return false;
             return true;
         }
+        // A new null line gets ETABS's own stations and mesh (MAXSTASPC, AUTOMESH, as R26's .$et): the Engine takes the
+        // file's, as it takes ETABS's defaults for a new definition.
+        foreach (var n in SlabDefs.NullLines(target).Where(n => !SlabDefs.NullLines(before).Any(b => b.Name == n.Name && b.Story == n.Story)))
+            if (target.LineAssigns.Find(x => x.Label == n.Name && x.Story == n.Story) is { Extra.Count: 0 } mine
+                && back.LineAssigns.Find(x => x.Label == n.Name && x.Story == n.Story) is { } theirs && theirs.Section == mine.Section)
+                mine.Extra = theirs.Extra.Select(x => x.ToList()).ToList();
         var differ = Differences(back, target).Where(d => !(d.StartsWith(fileOnly, StringComparison.Ordinal) && (added.Any(a => Own(d[fileOnly.Length..], a)) || Default(d[fileOnly.Length..])))
             // The Engine's own case for its new pattern (add_load_pattern makes one, linear static of that pattern) is
             // ETABS's own case in other words: the file's is taken (OfflineEtabs adopts the saved cases).
@@ -150,6 +156,8 @@ public static class EdbSave
             // ETABS's own case in other words: the file's is taken (OfflineEtabs adopts the saved cases).
             && !(d.StartsWith("only in the Engine: LOADCASE ", StringComparison.Ordinal) && added.Any(a => d["only in the Engine: ".Length..].StartsWith("LOADCASE " + a + " ", StringComparison.Ordinal)))).ToList();
         }
+        static string Releases(StructuralModel m) => string.Join("\n", SlabDefs.LineReleases(m).Select(r => r.ToString()).Order(StringComparer.Ordinal));
+        if (Releases(back) != Releases(target)) differ.Add("slab line releases: the file reads back " + Releases(back).Replace("\n", "; ") + ", the Engine has " + Releases(target).Replace("\n", "; "));
         if (differ.Count > 0) return new Result(false, edits, differ.Select(d => "read back: " + d).OrderBy(d => d.Contains("Engine") ? 0 : 1).Take(12).ToList());
         var temp = output + ".writing";
         File.WriteAllBytes(temp, bytes);
@@ -402,6 +410,31 @@ public static class EdbSave
             if (names.Frames.ContainsKey((a.Label, a.Story))) continue;
             var line = now.Line(a.Label);
             var label = $"new {line?.Kind.ToString().ToLowerInvariant() ?? "frame"} {a.Label} at {a.Story}";
+            // A null line (draw_null_line): the Engine keeps it as LINE "x" LINE i j 0 with SECTION "NONE" (SlabDefs); its
+            // joints are added first where the file has none, as ETABS's AddByCoord saved R26 (2026-12-05).
+            if (line is null && SlabDefs.NullLines(now).Find(n => n.Name == a.Label && n.Story == a.Story) is { } nullLine && StoryIndex(a.Story) is var ni && ni > 0)
+            {
+                var (nlab, nstory) = (a.Label, a.Story);
+                planned.Add(("frame", nlab, nstory));
+                var tokens = (now.UnparsedLines.GetValueOrDefault("LINE CONNECTIVITIES") ?? []).Select(E2kText.Tokenize)
+                    .First(t => t.Count >= 5 && t[0] == "LINE" && t[2] == "LINE" && t[1].Trim('"') == nlab);
+                var (np1, np2) = (now.Point(tokens[3].Trim('"'))!, now.Point(tokens[4].Trim('"'))!);
+                var nz = now.Elevation(ni);
+                Do($"new null line {nlab} at {nstory}", e =>
+                {
+                    string End(PlanPoint p)
+                    {
+                        if (Joint(p.Name, nstory) is { } j) return j;
+                        e.NewPointName = was.Point(p.Name) is null && !newJoints.Keys.Any(k => k.Item1 == p.Name) ? p.Name : null;
+                        j = e.AddJoint(p.X, p.Y, nz);
+                        e.NewPointName = null;
+                        return newJoints[(p.Name, nstory)] = j;
+                    }
+                    var (n1, n2) = (End(np1), End(np2));
+                    e.NewLabel = nlab; newFrames[(nlab, nstory)] = e.AddNullLine(n1, n2); e.NewLabel = null;
+                });
+                continue;
+            }
             if (line is null || a.Section is not { Length: > 0 } section) { No(label); continue; }
             var si = StoryIndex(a.Story);
             var (lab, story) = (a.Label, a.Story);
@@ -480,6 +513,15 @@ public static class EdbSave
                 continue;
             }
             No($"{label} ({line.Kind}, its joints not in the file yet or over more than one level)");
+        }
+        // Slab line releases (set_slab_line_release) on null lines, new or in the file: R27 (2026-12-05).
+        foreach (var r in SlabDefs.LineReleases(now).Concat(SlabDefs.LineReleases(was).Where(o => !SlabDefs.LineReleases(now).Any(n => n.Line == o.Line && n.Story == o.Story))
+            .Where(o => now.LineAssigns.Any(a => a.Label == o.Line && a.Story == o.Story)).Select(o => o with { ShearLeft = false, MomentLeft = false, ShearRight = false, MomentRight = false })))
+        {
+            if (SlabDefs.LineReleases(was).Find(o => o.Line == r.Line && o.Story == r.Story) is { } old && old == r) continue;
+            var (rl, rs) = (r.Line, r.Story);
+            Do($"slab line release on {rl} at {rs}", e => e.SetSlabLineRelease(names.Frames.GetValueOrDefault((rl, rs)) ?? newFrames.GetValueOrDefault((rl, rs))
+                ?? throw new NotSupportedException($"a slab line release on {rl} at {rs}, a line the file does not have"), r.ShearLeft, r.MomentLeft, r.ShearRight, r.MomentRight));
         }
         foreach (var a in now.AreaAssigns)
         {
@@ -826,7 +868,8 @@ public static class EdbSave
         foreach (var d in m.FrameSections) Add("frame section", d.Name, d.Tables);
         foreach (var d in m.ShellSections) Add("shell property", d.Name, d.Tables);
         foreach (var a in m.PointAssigns) Add("joint", a.Point + "@" + a.Story, a.Tables);
-        foreach (var a in m.LineAssigns) Add("frame", a.Label + "@" + a.Story, a.Tables);
+        // Slab line releases are written and read back (SetSlabLineRelease, PutSlabLineReleases).
+        foreach (var a in m.LineAssigns) Add("frame", a.Label + "@" + a.Story, a.Tables?.Where(t => t.Key != SlabDefs.LineReleaseTable).ToDictionary() is { Count: > 0 } t ? t : null);
         foreach (var a in m.AreaAssigns) Add("area", a.Label + "@" + a.Story, a.Tables);
         parts.Sort(StringComparer.Ordinal);
         return string.Join("\n", parts);
