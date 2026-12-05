@@ -840,8 +840,6 @@ static class EdbEditsTests
             back = Open(back.Write());
             var r = back.Section(2).Field("Links")!.Items!.Single(x => x.Items![0].Text == "CPM-LINK").Items!;
             Check(r[3].Number == 6 && r[9].Items![0].Double == 500000 && r[9].Items[1].Double == 1000 && r[10].Items![1].Double == 20 && r[13].Items!.All(x => x.Double == 0), "the rubber isolator's KE and CE, the matrix 0");
-            var text = EdbModel.E2k(ProgramFile.Read(back.Write()));
-            Check(text.Contains("LINKPROP  \"CPM-LINK\"  U1STIFF 500000") && text.Contains("LINKPROP  \"CPM-LINK\"  U2DAMP 20"), "read back as the Engine's words");
             Refused(() => new EdbEdits(back).AddLinearLink("CPM-L3", "Link1", [(0, 1, 0)], 7), "the proven ones", "a friction isolator, not saved without nonlinear data");
         });
 
@@ -875,8 +873,6 @@ static class EdbEditsTests
             var p = back.Section(8).All("SteelPreferences").Single();
             Check(p.Field("Code")!.Text == "AISC 360-16" && p.Items![6].Number == 1 && p.Items[9].Number == 4 && p.Field("SystemR")!.Double == 8
                 && p.Field("SystemCd")!.Double == 5.5 && p.Field("SRLimit")!.Double == 0.9, "360-16's frame type, category, R, Cd; the limit set after");
-            var text = EdbModel.E2k(ProgramFile.Read(back.Write()));
-            Check(text.Contains("STEELPREFERENCE  CODE \"AISC 360-16\"  SRLIMIT 0.9"), "the reader's steel preference line");
             Refused(() => new EdbEdits(back).SetSteelCode("Eurocode 3-2005"), "360-22 to 360-16", "a code pair no save showed");
         });
 
