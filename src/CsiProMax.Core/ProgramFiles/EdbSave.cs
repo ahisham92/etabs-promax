@@ -185,6 +185,7 @@ public static partial class EdbSave
             if (expected.Length > 0 ? !(backAuto.TryGetValue(pattern, out var got) && Covers(got, expected)) : backAuto.ContainsKey(pattern))
                 differ.Add(expected.Length > 0 ? $"the code load of {pattern} did not read back as {expected}" : $"the code load of {pattern} is still in the file");
         static string Releases(StructuralModel m) => string.Join("\n", SlabDefs.LineReleases(m).Select(r => r.ToString()).Order(StringComparer.Ordinal));
+        differ.AddRange(LinkRowDifferences(target, RowLinks(before, target), bytes));
         if (Releases(back) != Releases(target)) differ.Add("slab line releases: the file reads back " + Releases(back).Replace("\n", "; ") + ", the Engine has " + Releases(target).Replace("\n", "; "));
         if (differ.Count > 0) return new Result(false, edits, differ.Select(d => "read back: " + d).OrderBy(d => d.Contains("Engine") ? 0 : 1).Take(12).ToList());
         var temp = output + ".writing";
@@ -1015,6 +1016,7 @@ public static partial class EdbSave
                 return d;
             }
             var (wasLinks, nowLinks) = (ByLink(wasText), ByLink(nowText));
+            var rowLinks = RowLinks(was, now);
             var linearLike = PropertyDefs.Links(was).FirstOrDefault(x => x.Type == "LINEAR")?.Name;
             foreach (var (key, lines) in nowLinks)
             {
@@ -1025,6 +1027,9 @@ public static partial class EdbSave
                 // A gap, hook or rubber isolator the Engine holds with linear values only (no nonlinear words) is
                 // ETABS's record of that type with its nonlinear flags off (H02, H03, H06).
                 var type = def?.Type switch { "LINEAR" => 1, "GAP" => 3, "HOOK" => 4, "RUBBER ISOLATOR" => 6, "FRICTION ISOLATOR" => 7, _ => 0 };
+                // A nonlinear link the Engine holds as its form's rows is written from them (batch I, I01).
+                if (rowLinks.Contains(link) && def is not null && linearLike is not null && lines.All(l => LinkWords.IsMatch(l)) && LinkFromRows(now, link, out _) is { } spec)
+                { Do($"add {def.Type.ToLowerInvariant()} link {link}", e => e.AddNonlinearLink(link, linearLike, spec.Type, spec.Common, spec.Dirs)); continue; }
                 if (def is null || type == 0 || linearLike is null || dofs!.Any(d => d.Dof < 0) || lines.Any(l => !LinkWords.IsMatch(l)))
                 { No($"link property {link} ({def?.Type ?? "?"})"); continue; }
                 Do($"add {def.Type.ToLowerInvariant()} link {link}", e => e.AddLinearLink(link, linearLike!, dofs!, type));
@@ -1384,6 +1389,7 @@ public static partial class EdbSave
         var said = new List<string>();
         var (a, b) = (before.DefinitionTables ?? [], target.DefinitionTables ?? []);
         Dictionary<string, List<Dictionary<string, string>>>? fromText = null;
+        HashSet<string>? rowLinks = null;
         foreach (var table in a.Keys.Union(b.Keys, StringComparer.OrdinalIgnoreCase).OrderBy(t => t, StringComparer.Ordinal))
         {
             var (was, now) = (a.GetValueOrDefault(table) ?? [], b.GetValueOrDefault(table) ?? []);
@@ -1401,6 +1407,12 @@ public static partial class EdbSave
                 var functions = FunctionsOf(target);
                 shown = shown.Where(r => !(functions.TryGetValue(r.GetValueOrDefault("Name") ?? "", out var f)
                     && (f.Words.GetValueOrDefault("SPECTYPE") ?? f.Words.GetValueOrDefault("HISTTYPE")) == coded.Words)).ToList();
+            }
+            // A nonlinear link written from its rows (AddNonlinearLink) is proven row by row on the written file.
+            if (EtabsLinkTables.IsTypeTable(table))
+            {
+                rowLinks ??= RowLinks(before, target);
+                shown = shown.Where(r => !rowLinks.Contains(r.GetValueOrDefault("Name") ?? "")).ToList();
             }
             if (shown.Count == 0) continue;
             var names = shown.Select(r => r.GetValueOrDefault("Name") ?? r.Values.FirstOrDefault() ?? "").Where(n => n.Length > 0).Distinct().Take(4).ToList();

@@ -54,7 +54,8 @@ static class EdbEditsHingeTests
         h.Items![2].Number = 1; h.Items[3].Number = 2;
         var nonlinear = Rec("HingeNonlinearProperty", 5);
         nonlinear.Field("NPoints")!.Number = 13; nonlinear.Field("IsSymmetric")!.Number = 1;
-        var curve = Rec("HingeSSCurve", 2);
+        // Inside a nonlinear property a curve has no hysteresis of its own: the property's follows all its curves (I02 of batch I).
+        var curve = new Value { Kind = Kind.Record, Class = "HingeSSCurve", Format = 2, Items = Fields(Layouts.Of("HingeSSCurve<HingeNonlinearProperty", 2, Version)!) };
         curve.Field("Displacement")!.Items = Doubles(13); curve.Field("Force")!.Items = Doubles(13);
         curve.Field("PositiveAcceptance")!.Items = Doubles(3); curve.Field("NegativeAcceptance")!.Items = Doubles(3);
         nonlinear.Field("Curves")!.Items = [new Value { Kind = Kind.List, Items = [curve] }];
