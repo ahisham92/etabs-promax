@@ -131,6 +131,21 @@ static class EdbSaveObjects2Tests
             Check(left.Count == 0, "story on top: " + string.Join(" | ", left.Take(8)));
         });
 
+        // The every-button run adds a story on top and then objects on it (CPM-Roof, 2026-12-05): a story with no joint
+        // yet takes its joints from the nearest story's.
+        yield return ("edb save objects2: a column and a beam on a story just added on top (every-button run)", () =>
+        {
+            var back = Written("story-top-objects", m =>
+            {
+                m.AddStory("CPM-S1", 3);
+                var column = m.LineAssigns.First(a => m.Lines.Any(l => l.Label == a.Label && l.Kind == LineKind.Column) && a.Section is not null).Section!;
+                var beam = m.LineAssigns.First(a => m.Lines.Any(l => l.Label == a.Label && l.Kind == LineKind.Beam) && a.Section is not null).Section!;
+                m.AddColumn(400, 400, "CPM-S1", column);
+                m.AddBeam(410, 400, 416, 400, "CPM-S1", beam);
+            });
+            Check(back.LineAssigns.Count(a => a.Story == "CPM-S1") == 2, "objects on CPM-S1: " + back.LineAssigns.Count(a => a.Story == "CPM-S1"));
+        });
+
         yield return ("edb save objects2: a story inserted under columns that cross its level, as ETABS saved it (S02)", () =>
         {
             // S02: Edit Stories > Add Story, insert above Tunnel ROOF, CPM-S2, 3 m, replicate none. Everything above rises
