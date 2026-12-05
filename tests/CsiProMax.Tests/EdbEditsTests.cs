@@ -471,6 +471,7 @@ static class EdbEditsTests
             edits.AddAreaGravityLoad("1", "P2", 0.002);
             edits.AddFrameDistributedLoad("2", "P2", 5);
             edits.SetMassSourceLoads([("Dead", 1), ("P2", 0.5)]);
+            edits.AddUniformLoadSet("LS1", [("P2", 0.002)]);
             edits.AddCombination("C1", [("Dead", 1)]);
             edits.AddCombination("C2", [("Live", 1)]);
             edits.AddCombination("C3", [("Live", 1)]);
@@ -478,6 +479,8 @@ static class EdbEditsTests
             var c3 = back.Section(6).Items![5].Items![2].Items![6].Items![0];
             c3.Field("Kind")!.Number = 1;
             c3.Field("Case")!.Number = 2;
+            // Case P2 (place 5) starting from itself stands for a case after the deleted one that starts from a later one (G5).
+            List(back, 6, 3)[4].Items![8].Number = 5;
             back = Open(back.Write());
             Refused(() => new EdbEdits(back).DeleteCombination("C2"), "which combination C3 takes", "a combination another takes");
             var d = new EdbEdits(back);
@@ -490,6 +493,9 @@ static class EdbEditsTests
             Check(Numbers(after.Section(1).All("S_MassSource").Single().Items![6]) == "1 3", "mass from Dead and pattern 3");
             var combos = after.Section(6).Items![5].Items!;
             Check(combos.Count == 2 && combos[1].Items![6].Items![0].Field("Case")!.Number == 1, "C3 takes combination 1");
+            Check(after.Section(6).All("ShellUniformLoadSetLoad").Single().Field("LoadPattern")!.Number == 3, "LS1's load in pattern 3");
+            var p2 = List(after, 6, 3)[3];
+            Check(p2.Items![0].Text == "P2" && p2.Items[8].Number == 4 && p2.Field("CaseIndex")!.Number == 3 && p2.Field("RunState")!.Number == 10002, "case P2: initial case 4, index 3, marked changed");
             Refused(() => new EdbEdits(after).DeleteLoadPattern("P2"), "still loads", "P2, which its case loads");
         });
 
