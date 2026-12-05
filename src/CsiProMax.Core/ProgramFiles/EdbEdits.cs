@@ -1919,15 +1919,20 @@ public sealed partial class EdbEdits
             if (zs[0].Double != Old(ends[0]) || zs[1].Double != Old(ends[1])) throw Refused($"frame {f[FName].Text}, whose ends are not at its joints' heights");
             var (xi, yi, xj, yj) = (joints[ends[0] - 1].Items![JX].Double, joints[ends[0] - 1].Items![JY].Double, joints[ends[1] - 1].Items![JX].Double, joints[ends[1] - 1].Items![JY].Double);
             var stretched = z[ends[1] - 1] - z[ends[0] - 1] != Old(ends[1]) - Old(ends[0]);
-            if (stretched && (xi != xj || yi != yj)) throw Refused($"frame {f[FName].Text}, a sloping frame across the story");
             if (stretched) frameZ.Add((frame, ends.Select(e => DoubleValue(z[e - 1])).ToList()));
             else if (z[ends[0] - 1] != Old(ends[0])) frameZ.Add((frame, ends.Select(e => DoubleValue(z[e - 1])).ToList()));
         }
+        var stretchedWalls = new List<Value>();
         foreach (var shell in shells)
         {
             if (!Is(shell, "Shell", 30)) throw Refused($"area {shell.Items![SName].Text} of format {shell.Format}");
             var corners = shell.Items![SJoints].Items!.Select(c => (int)c.Number).ToList();
-            if (corners.Select(c => z[c - 1] - Old(c)).Distinct().Count() > 1) throw Refused($"area {shell.Items[SName].Text}, which spans the story");
+            if (corners.Select(c => z[c - 1] - Old(c)).Distinct().Count() > 1)
+            {
+                // A wall across the story (R16 on Ahmed's run copy, 2026-12-05): its shape in its own plane again.
+                if (shell.Items[SKind].Number != WallKind || shell.Items[SAxes].Items is not { Count: 9 } ax || ax[6].Double != 0) throw Refused($"area {shell.Items[SName].Text}, which spans the story and is not an upright wall");
+                stretchedWalls.Add(shell);
+            }
         }
 
         // An automatic wind load keeps its top story's elevation (field 17); ETABS 23.2 moved it with the story (404 to
@@ -1959,9 +1964,21 @@ public sealed partial class EdbEdits
             var f = frame.Items!;
             var zs = f[FCurve].Items![6].Items!;
             var stretched = ends[1].Double - ends[0].Double != zs[1].Double - zs[0].Double;
-            if (stretched) SetDouble(f[FLength], Math.Abs(ends[1].Double - ends[0].Double));
+            var (xs, ys) = (f[FCurve].Items![4].Items!, f[FCurve].Items![5].Items!);
+            double dx = xs[1].Double - xs[0].Double, dy = ys[1].Double - ys[0].Double, dz = ends[1].Double - ends[0].Double;
+            if (stretched && (dx != 0 || dy != 0))
+            {
+                // A sloping frame across the story (R16 on Ahmed's run copy, 2026-12-05): its new length, and its axes
+                // worked again from the new I to J vector and turned by its own angle, as ETABS 23.2 saved all of them.
+                SetDouble(f[FLength], Math.Sqrt(dx * dx + dy * dy + dz * dz));
+                StretchedAxes(f[FAxes], dx, dy, dz, f[FAngle].Double);
+            }
+            else if (stretched) SetDouble(f[FLength], Math.Abs(dz));
             SetDouble(zs[0], ends[0].Double);
             SetDouble(zs[1], ends[1].Double);
+            // ETABS 23.2 cleared the curve's two plane vectors of every frame that moved (R16).
+            if (f[FCurve].Items!.ElementAtOrDefault(8)?.Items is { Count: 3 } p8 && p8[0].Kind == Kind.Double && p8[0].Double == 1) SetDouble(p8[0], 0);
+            if (f[FCurve].Items!.ElementAtOrDefault(9)?.Items is { Count: 3 } p9 && p9[1].Kind == Kind.Double && p9[1].Double == 1) SetDouble(p9[1], 0);
         }
         foreach (var shell in shells)
         {
@@ -1975,6 +1992,26 @@ public sealed partial class EdbEdits
                 SetDouble(zs[0], z[corners[k] - 1]);
                 SetDouble(zs[1], z[corners[(k + 1) % corners.Count] - 1]);
             }
+        }
+        foreach (var wall in stretchedWalls)
+        {
+            var g = wall.Items!;
+            var ax = g[SAxes].Items!;
+            double ux = ax[0].Double, uy = ax[3].Double;
+            var corners = g[SJoints].Items!.Select(c => joints[(int)c.Number - 1].Items!).ToList();
+            double x0 = corners[0][JX].Double, y0 = corners[0][JY].Double, z0 = corners[0][JZ].Double;
+            var plane = corners.Select(c => (X: (c[JX].Double - x0) * ux + (c[JY].Double - y0) * uy, Y: c[JZ].Double - z0)).ToArray();
+            var shape = Polygon(plane);
+            if (g[STributary].Items is { Count: 4 } tributary && plane.Length == 4)
+            {
+                var t = Tributary(plane);
+                for (var k = 0; k < 4; k++) SetDouble(tributary[k], Math.Abs(t[k]));
+            }
+            SetDouble(g[SArea], Math.Abs(shape.Area));
+            SetDouble(g[SPerimeter], shape.Perimeter);
+            SetDouble(g[SCentreX], x0 + shape.X * ux);
+            SetDouble(g[SCentreY], y0 + shape.X * uy);
+            SetDouble(g[SPolar], Math.Abs(shape.Polar));
         }
         Changed();
     }

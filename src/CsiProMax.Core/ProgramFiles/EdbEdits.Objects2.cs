@@ -91,4 +91,30 @@ public sealed partial class EdbEdits
                 return Math.Pow(10, Math.Round(Math.Log10(76.2 / mesh[8].Double)));
         return 1;
     }
+
+    /// <summary>A frame's local axes from its I to J vector, by rows X, Y, Z and columns axis 1, 2, 3: axis 1 along it, axis
+    /// 3 = 1 x Z (1 x X within 0.001 of vertical) and 2 = 3 x 1, each scaled by the reciprocal of its length (as SdbEdits
+    /// does for SAP2000), then axes 2 and 3 turned about 1 by the frame's angle. Frame 0 of Ahmed's run copy at 89.9922
+    /// degrees comes out as ETABS 23.2 saved it in R16 to the last digit or so.</summary>
+    static void StretchedAxes(Value axes, double dx, double dy, double dz, double degrees)
+    {
+        if (axes.Items is not { Count: 9 } m) throw NoTemplate("a frame's local axes");
+        var r1 = 1 / Math.Sqrt(dx * dx + dy * dy + dz * dz);
+        double[] a1 = [dx * r1, dy * r1, dz * r1];
+        var vertical = Math.Sqrt(a1[0] * a1[0] + a1[1] * a1[1]) < 1e-3;
+        double[] a3 = vertical ? [0, a1[2], -a1[1]] : [a1[1], -a1[0], 0];
+        var r3 = 1 / Math.Sqrt(a3[0] * a3[0] + a3[1] * a3[1] + a3[2] * a3[2]);
+        a3 = [a3[0] * r3, a3[1] * r3, a3[2] * r3];
+        double[] a2 = [a3[1] * a1[2] - a3[2] * a1[1], a3[2] * a1[0] - a3[0] * a1[2], a3[0] * a1[1] - a3[1] * a1[0]];
+        var r2 = 1 / Math.Sqrt(a2[0] * a2[0] + a2[1] * a2[1] + a2[2] * a2[2]);
+        a2 = [a2[0] * r2, a2[1] * r2, a2[2] * r2];
+        var t = Math.PI * degrees / 180;
+        double c = Math.Cos(t), s = Math.Sin(t);
+        for (var row = 0; row < 3; row++)
+        {
+            SetDouble(m[row * 3], a1[row]);
+            SetDouble(m[row * 3 + 1], c * a2[row] + s * a3[row]);
+            SetDouble(m[row * 3 + 2], c * a3[row] - s * a2[row]);
+        }
+    }
 }

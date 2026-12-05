@@ -68,5 +68,14 @@ static class EdbSaveObjects2Tests
             var left = diff.Where(d => !diff.Contains(d.StartsWith("only in the file: ") ? "only in the Engine: " + d[18..] : "only in the file: " + d[20..])).ToList();
             Check(left.Count == 0, "walls: " + string.Join(" | ", left.Take(8)));
         });
+    
+        yield return ("edb save objects2: a story height with sloping frames and walls across it, as ETABS saved it (R16)", () =>
+        {
+            // R16: Story.SetHeight(LVL 02-TOC, 5.0) from 4.8, every story above rising 0.2 m.
+            var back = Written("story", m => m.Stories.First(x => x.Name == "LVL 02-TOC").Height = 5.0);
+            var etabs = EdbSave.Open(Path.Combine(saves, "R16-story-height.EDB"));
+            var left = EdbSave.Differences(back, etabs).Where(d => !d.Contains("File saved as")).ToList();
+            Check(left.Count == 0, "story: " + string.Join(" | ", left.Take(8)));
+        });
     }
 }
