@@ -33,9 +33,10 @@ public static class E2kText
         return tokens;
     }
 
-    /// <summary>Text in double quotes. A quote in it is written as ' (the .e2k test holds that ETABS expects that); a
-    /// quote written twice in a file the programs wrote is still read as one (<see cref="Unquote"/>).</summary>
-    public static string Quote(string text) => "\"" + text.Replace("\"", "'") + "\"";
+    /// <summary>Text in double quotes, a quote in it written twice, as ETABS 23.2 and SAP2000 26.3 write it (captured on
+    /// Ahmed's PC 2026-12-05, pc-captures/quote-in-names: FRAMESECTION "1-1/2"" x 3/8""", LOADPATTERN "A""B"). It was
+    /// written as ' before, and SAP2000 24's section 1-1/2" x 3/8" came back renamed (the colleague's 2026-12-05 run).</summary>
+    public static string Quote(string text) => "\"" + text.Replace("\"", "\"\"") + "\"";
 
     public static string Unquote(string token) =>
         token.Length >= 2 && token[0] == '"' && token[^1] == '"' ? token[1..^1].Replace("\"\"", "\"") : token.TrimStart('"');

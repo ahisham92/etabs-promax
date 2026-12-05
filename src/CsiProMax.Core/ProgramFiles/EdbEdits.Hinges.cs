@@ -40,7 +40,7 @@ public sealed partial class EdbEdits
 
         var hinge = Fresh(template);
         SetText(hinge.Field("Name")!, name);
-        var curve = hinge.Field("Nonlinear")!.Field("Curves")?.Items?.FirstOrDefault()?.Items?.FirstOrDefault();
+        var curve = hinge.Field("Nonlinear")!.Field("Curves")?.Items?.FirstOrDefault();
         if (curve is null || !Is(curve, "HingeSSCurve", 2)) throw NoTemplate("a hinge's curve");
 
         (double F, double D) b = points[1], c = points[2], d = points[3], e = points[4];

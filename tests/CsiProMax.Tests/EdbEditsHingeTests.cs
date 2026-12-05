@@ -54,10 +54,13 @@ static class EdbEditsHingeTests
         h.Items![2].Number = 1; h.Items[3].Number = 2;
         var nonlinear = Rec("HingeNonlinearProperty", 5);
         nonlinear.Field("NPoints")!.Number = 13; nonlinear.Field("IsSymmetric")!.Number = 1;
-        var curve = Rec("HingeSSCurve", 2);
+        // Inside a nonlinear property a curve has no hysteresis of its own: the property's follows all its curves (I02 of batch I).
+        var curve = new Value { Kind = Kind.Record, Class = "HingeSSCurve", Format = 2, Items = Fields(Layouts.Of("HingeSSCurve<HingeNonlinearProperty", 2, Version)!) };
         curve.Field("Displacement")!.Items = Doubles(13); curve.Field("Force")!.Items = Doubles(13);
         curve.Field("PositiveAcceptance")!.Items = Doubles(3); curve.Field("NegativeAcceptance")!.Items = Doubles(3);
-        nonlinear.Field("Curves")!.Items = [new Value { Kind = Kind.List, Items = [curve] }];
+        nonlinear.Field("Curves")!.Items = [curve];
+        var type = nonlinear.Items!.IndexOf(nonlinear.Field("CurveType")!);
+        nonlinear.Items[type - 1].Number = 1; nonlinear.Items[type].Number = 1;
         Put(h, "Nonlinear", nonlinear);
         return h;
     }
@@ -111,11 +114,49 @@ static class EdbEditsHingeTests
             var h = Hinges(back)![^1];
             Check(Hinges(back)!.Count == 2 && h.Field("Name")!.Text == "H2", "H2 after H1");
             Check(h.Field("Guid")!.Text != Hinges(back)![0].Field("Guid")!.Text, "a GUID of its own");
-            var curve = h.Field("Nonlinear")!.Field("Curves")!.Items![0].Items![0];
+            var curve = h.Field("Nonlinear")!.Field("Curves")!.Items![0];
             // 162 of series 3, as ETABS 23.2 saved H1.
             Check(Numbers(curve.Field("Displacement")!) == "-0.04 -0.02 -0.02 -0.02 -0.01 -0 0 0 0.01 0.02 0.02 0.02 0.04", "displacements: " + Numbers(curve.Field("Displacement")!));
             Check(Numbers(curve.Field("Force")!) == "-0.2 -0.2 -0.65 -1.1 -1.05 -1 0 1 1.05 1.1 0.65 0.2 0.2", "forces: " + Numbers(curve.Field("Force")!));
             Check(Numbers(curve.Field("PositiveAcceptance")!) == "0.003 0.012 0.015" && Numbers(curve.Field("NegativeAcceptance")!) == "-0.003 -0.012 -0.015", "acceptance");
+        });
+
+        yield return ("EDB hinges: user hinge definitions of one degree of freedom from the form's rows, as ETABS 23.2 saved J01 of batch J", () =>
+        {
+            var m = Open(EdbEditsTests.Model());
+            var model = new CsiProMax.Model.StructuralModel();
+            Dictionary<string, string> First(string name, params (string, string)[] more)
+            {
+                var r = new Dictionary<string, string> { ["Name"] = name, ["IsSymmetric"] = "Yes", ["AddBC"] = "No", ["AddCD"] = "No", ["FDType"] = "Moment-Rotation", ["BeyondE"] = "Drops To Zero",
+                    ["LengthType"] = "Relative", ["SSRelLen"] = "0.1", ["IOPos"] = "1", ["LSPos"] = "3", ["CPPos"] = "5", ["IONeg"] = "-1", ["LSNeg"] = "-3", ["CPNeg"] = "-5", ["HysType"] = "Isotropic",
+                    ["UseYldForce"] = "Yes", ["UseYldDispl"] = "Yes", ["Point"] = "E-", ["Force"] = "-0.2", ["Displ"] = "-8" };
+                foreach (var (k, v) in more) r[k] = v;
+                return r;
+            }
+            List<Dictionary<string, string>> Rows(Dictionary<string, string> first) => [first,
+                .. new[] { ("D-", "-0.2", "-6"), ("C-", "-1.2", "-6"), ("B-", "-1", "0"), ("A", "0", "0"), ("B", "1", "0"), ("C", "1.2", "6"), ("D", "0.2", "6"), ("E", "0.2", "8") }
+                    .Select(p => new Dictionary<string, string> { ["Name"] = first["Name"], ["Point"] = p.Item1, ["Force"] = p.Item2, ["Displ"] = p.Item3 })];
+            model.DefinitionTables = new(StringComparer.OrdinalIgnoreCase)
+            {
+                ["Hinge Definitions - Moment M3"] = [.. Rows(First("J-M3-KIN", ("HysType", "Kinematic"))), .. Rows(First("J-M3-NOFORCE", ("UseYldForce", "No"), ("FDPosForSF", "100000000"))), .. Rows(First("J-M3-PIVOT", ("HysType", "Pivot")))],
+                ["Hinge Definitions - Axial P"] = Rows(First("J-P-BASE", ("FDType", "Force-Displacement"))),
+            };
+            foreach (var name in new[] { "J-M3-KIN", "J-M3-NOFORCE", "J-P-BASE" })
+            {
+                var h = EdbSave.HingeFromRows(model, name, out var why);
+                Check(h is not null, name + ": " + why);
+                new EdbEdits(m).AddUserHinge(name, h!);
+            }
+            var back = Open(m.Write());
+            Value H(string n) => Hinges(back)!.Single(x => x.Field("Name")!.Text == n);
+            var kin = H("J-M3-KIN"); var nl = kin.Field("Nonlinear")!;
+            var curve = nl.Field("Curves")!.Items![0];
+            Check(kin.Items![2].Number == 6 && Numbers(curve.Field("Displacement")!) == "-8 -6 -6 -6 -3 -0 0 0 3 6 6 6 8" && Numbers(curve.Field("Force")!) == "-0.2 -0.2 -0.7 -1.2 -1.1 -1 0 1 1.1 1.2 0.7 0.2 0.2", "M3 curve as J01: " + Numbers(curve.Field("Force")!));
+            Check(System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(nl.Items![^1].Items![0].Items![11].Bytes.AsSpan(4)) == 1, "kinematic hysteresis 1");
+            var nf = H("J-M3-NOFORCE").Field("Nonlinear")!.Items!;
+            Check(nf[4].Number == 0 && nf[5].Number == 1 && nf[6].Double == 1e8 && nf[8].Double == 1e8, "no yield force: its scale factor both ways");
+            Check(H("J-P-BASE").Items![2].Number == 1, "axial P is degree of freedom 1");
+            Check(EdbSave.HingeFromRows(model, "J-M3-PIVOT", out var pivot) is null && pivot!.Contains("Pivot"), "pivot hysteresis named: " + pivot);
         });
 
         yield return ("EDB hinges: the first hinge of a model needs another file's hinge to copy, and other shapes are refused", () =>

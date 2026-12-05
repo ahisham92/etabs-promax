@@ -38,6 +38,21 @@ public static class EtabsFunctionRoundTrip
             }.ToJsonString(), null, $"tool define_function, ETABS's {table.Split(" - ").Last()} {(kind == "spectrum" ? "response spectrum" : "time history")} form");
     }
 
+    /// <summary>How many points the program's user-defined function <paramref name="name"/> holds, or null when it has none by that name.</summary>
+    internal static int? UserPoints(ICsiLink link, string kind, string name)
+    {
+        var user = kind == "spectrum" ? "Functions - Response Spectrum - User Defined" : "Functions - Time History - User Defined";
+        try
+        {
+            var t = link.ReadTable(user, null, null);
+            var at = t.Fields.ToList().FindIndex(f => f.Equals("Name", StringComparison.OrdinalIgnoreCase));
+            if (at < 0) return null;
+            var n = t.Rows.Count(r => at < r.Length && r[at] == name);
+            return n > 0 ? n : null;
+        }
+        catch (EtabsException) { return null; }
+    }
+
     /// <summary>In ETABS's scratch part: each function in ETABS's own table of its code or type, every parameter as the Engine wrote it.</summary>
     public static void Check(FieldContext ctx, ICsiLink link)
     {
@@ -49,6 +64,14 @@ public static class EtabsFunctionRoundTrip
                 try { t = link.ReadTable(table, null, null); }
                 catch (EtabsException ex) { throw new FieldCheckException($"ETABS did not give its table \"{table}\" ({ex.Message})"); }
                 var col = t.Fields.Select((f, i) => (f, i)).ToDictionary(x => x.f, x => x.i, StringComparer.OrdinalIgnoreCase);
+                // ETABS 20 kept each of these functions as the .e2k's user points and took no row of its code's or type's
+                // own table (the colleague's ETABS 20.0.0 run, 2026-12-05: those tables empty, "User Defined" holding
+                // CPM-ERS-ASCE716 and the others). On an older ETABS that is named, once the points are there.
+                if (t.Rows.Count == 0 && OlderProgram.IsOlder(link) && UserPoints(link, kind, name) is { } held)
+                {
+                    FieldContext.Expect(held == points.Length, $"{name}: ETABS's own \"{table}\" is empty, and its user-defined function has {held} points, not the Engine's {points.Length}");
+                    throw new FieldSkipException(OlderProgram.Why(link, $"a function of the kind \"{table.Replace("Functions - ", "")}\" ({name} is kept as its {held} user points)"));
+                }
                 FieldContext.Expect(col.ContainsKey("Name"), $"ETABS's \"{table}\" has no Name field: {string.Join(", ", t.Fields)}");
                 // ETABS names the function on its first row; the rows after it, up to the next name, are its points.
                 var at = t.Rows.ToList().FindIndex(r => r[col["Name"]] == name);

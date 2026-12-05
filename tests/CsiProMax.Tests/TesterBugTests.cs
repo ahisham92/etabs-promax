@@ -189,6 +189,37 @@ static class TesterBugTests
             Equal("", string.Join("; ", steps.Where(s => (s.Detail + s.Full).Contains("\\u00", StringComparison.Ordinal) || s.Detail.StartsWith("\"{", StringComparison.Ordinal) || s.Detail.StartsWith("\"[", StringComparison.Ordinal)).Select(s => s.Name + ": " + s.Detail)), "answers that are not readable");
         });
 
+        yield return ("ETABS 20 colleague 2026-12-05: coded functions kept as user points are named, FuncTH goes through its table, a Sine with no period is named", () =>
+        {
+            string Src(string f) => System.IO.File.ReadAllText(System.IO.Path.Combine(SourceText.Root(), f));
+            var round = Src("src/CsiProMax.Assistant/Field/EtabsFunctionRoundTrip.cs");
+            Check(round.Contains("OlderProgram.IsOlder(link) && UserPoints(link, kind, name)", StringComparison.Ordinal) && round.Contains("held == points.Length", StringComparison.Ordinal), "an older ETABS's empty code table is named only when its user function holds the Engine's points");
+            var tools = Src("src/CsiProMax.Assistant/Tools/FunctionTools.cs");
+            Check(tools.Contains("\"Functions - Time History - User Defined\", \"Name\", rows", StringComparison.Ordinal) && tools.Contains("has nothing to call", StringComparison.Ordinal), "a time history goes in through the User Defined table when FuncTH has nothing to call");
+            var steps = Src("src/CsiProMax.Assistant/Field/CsiFieldSteps.cs");
+            Check(steps.Contains("OlderProgram.Why(link, \"the Sine's period", StringComparison.Ordinal), "a Sine with no period on an older program is named");
+            Check(OlderProgram.IsOlder("20.0.0") && !OlderProgram.IsOlder("23.2.0") && !OlderProgram.IsOlder(""), "20.0.0 is older than the forms' 23.2; an unknown version is not");
+            // ETABS 20's wind pattern: one row of settings, then a row per story and diaphragm with its widths only.
+            var wind = new TableData(["Name", "Exposure", "WindSpeed", "Story", "Diaphragm", "Width"],
+                [["CPM-W16", "Diaphragms", "85", "CPM-Roof", "D1", "0"], ["CPM-W16", "", "", "Story3", "D1", "0"], ["CPM-W16", "", "", "Story2", "D1", "0"]]);
+            var form = new List<IReadOnlyDictionary<string, string>> { new Dictionary<string, string> { ["Exposure"] = "Diaphragms", ["WindSpeed"] = "85" } };
+            var (wrong, _) = CsiProMax.Assistant.Etabs.EtabsFormRoundTrip.Compare(wind, "Load Pattern Definitions - Auto Wind - ASCE 7-16", "CPM-W16", form, older: true);
+            Equal("", string.Join("; ", wrong), "a wind pattern's per-story rows are not more patterns");
+        });
+
+        yield return ("SAP2000 24 colleague 2026-12-05: a case's run state and the design's own combinations are no difference", () =>
+        {
+            CsiProMax.Assistant.Etabs.TableData T(string[] f, params string[][] rows) => new(f.ToList(), rows.ToList());
+            var a = new Dictionary<string, CsiProMax.Assistant.Etabs.TableData> { ["Load Case Definitions"] = T(["Case", "Type", "CaseStatus"], ["DEAD", "LinStatic", "Not Run"]) };
+            var b = new Dictionary<string, CsiProMax.Assistant.Etabs.TableData> { ["Load Case Definitions"] = T(["Case", "Type", "CaseStatus"], ["DEAD", "LinStatic", "Finished"]) };
+            Equal("", string.Join(" | ", RealModelField.Compare(a, b, model: true)), "Not Run before the run and Finished after it");
+            var ra = new Dictionary<string, CsiProMax.Assistant.Etabs.TableData> { ["Base Reactions"] = T(["OutputCase", "CaseType", "GlobalFX"], ["DEAD", "LinStatic", "1"]) };
+            var rb = new Dictionary<string, CsiProMax.Assistant.Etabs.TableData> { ["Base Reactions"] = T(["OutputCase", "CaseType", "GlobalFX"], ["DEAD", "LinStatic", "1"], ["DALM1", "Combination", "2"]) };
+            Equal("", string.Join(" | ", RealModelField.Compare(ra, rb, model: false)), "the aluminium design's DALM1 rows are the design's own");
+            rb["Base Reactions"] = T(["OutputCase", "CaseType", "GlobalFX"], ["DEAD", "LinStatic", "1"], ["COMB9", "Combination", "2"]);
+            Equal(1, RealModelField.Compare(ra, rb, model: false).Count, "any other added row is still a difference");
+        });
+
         yield return ("SAFE 20.1 colleague 2026-12-05: floors by their points, modal max/min at either sign, the file's units after the strips", () =>
         {
             // A floor refused by its corners is tried by its points (as frames are); the first refusal stands otherwise.

@@ -75,6 +75,7 @@ public static partial class EdbSave
         // read-back comparison, so a change to it is refused here rather than left out unsaid.
         // A function of a code or a generated time history goes to the file as ETABS's own (batch I): its lines first.
         CodeFunctions(target);
+        CutWords(target);
         refused.AddRange(TableRowRefusals(before, target));
         if (System.Text.Json.JsonSerializer.Serialize(before.Extras) != System.Text.Json.JsonSerializer.Serialize(target.Extras)) refused.Add("a change to program extras is not written into the .EDB by the Engine yet");
         foreach (var (what, a, b) in new (string, string, string)[] { ("definition", TablesOf(before), TablesOf(target)) })
@@ -194,7 +195,18 @@ public static partial class EdbSave
             if (expected.Length > 0 ? !(backAuto.TryGetValue(pattern, out var got) && Covers(got, expected)) : backAuto.ContainsKey(pattern))
                 differ.Add(expected.Length > 0 ? $"the code load of {pattern} did not read back as {expected}" : $"the code load of {pattern} is still in the file");
         static string Releases(StructuralModel m) => string.Join("\n", SlabDefs.LineReleases(m).Select(r => r.ToString()).Order(StringComparer.Ordinal));
+        differ.AddRange(LinkRowDifferences(target, RowLinks(before, target), bytes));
+        differ.AddRange(HingeRowDifferences(target, RowHinges(before, target), bytes));
         if (Releases(back) != Releases(target)) differ.Add("slab line releases: the file reads back " + Releases(back).Replace("\n", "; ") + ", the Engine has " + Releases(target).Replace("\n", "; "));
+        // A joint with nothing but USERJOINT "Yes" (add_joints) has no line in the program's own text: ETABS 23.2 writes
+        // none for the 16 lone user joints of its G01-L04 saves of Ahmed's run copy. Such a line is the Engine's only,
+        // once the written file holds that joint.
+        var userOnly = differ.Where(d => d.StartsWith(engineOnly, StringComparison.Ordinal) && E2kText.Tokenize(d[engineOnly.Length..]) is [ "POINTASSIGN", _, _, "USERJOINT", "\"Yes\"" ]).ToList();
+        if (userOnly.Count > 0)
+        {
+            var written = EdbModel.E2kWithNames(ProgramFile.Read(bytes)).Names.Joints;
+            differ.RemoveAll(d => userOnly.Contains(d) && E2kText.Tokenize(d[engineOnly.Length..]) is var t && written.ContainsKey((t[1].Trim('"'), t[2].Trim('"'))));
+        }
         if (differ.Count > 0) return new Result(false, edits, differ.Select(d => "read back: " + d).OrderBy(d => d.Contains("Engine") ? 0 : 1).Take(12).ToList());
         var temp = output + ".writing";
         File.WriteAllBytes(temp, bytes);
@@ -385,6 +397,7 @@ public static partial class EdbSave
         // its list (EdbEdits.DeleteMaterial and the rest), so nothing added in the same save may come after it first.
         var deletes = new List<(int Order, string What, Action<EdbEdits> Step)>();
         var storyDeletes = new List<(string What, Action<EdbEdits> Step)>();
+        var afterLabels = new List<(string What, Action<EdbEdits> Step)>(); // assignments of labels defined in the same save
         void Delete(int order, string what, Action<EdbEdits> step) { deletes.Add((order, what, step)); edits.Add(what); }
 
         // Load patterns: new ones of a type the model has.
@@ -658,9 +671,9 @@ public static partial class EdbSave
                 {
                     string End(PlanPoint p)
                     {
-                        if (Joint(p.Name, nstory) is { } j) return j;
+                        if ((Joint(p.Name, nstory) ?? e.JointAt(p.X, p.Y, nz, p.Below)) is { } j) return j;
                         e.NewPointName = was.Point(p.Name) is null && !newJoints.Keys.Any(k => k.Item1 == p.Name) ? p.Name : null;
-                        j = e.AddJoint(p.X, p.Y, nz);
+                        j = e.AddJoint(p.X, p.Y, nz, dz: p.Below);
                         e.NewPointName = null;
                         return newJoints[(p.Name, nstory)] = j;
                     }
@@ -687,6 +700,8 @@ public static partial class EdbSave
                     e.NewLabel = lab; e.NewPointName = pointName;
                     var made = newFrames[(lab, story)] = e.AddColumn(p.X, p.Y, zb, zt, section);
                     e.NewLabel = null; e.NewPointName = null;
+                    // Its joints, for a beam of the same save that ends on them (every-button run, CPM-Roof 2026-12-05).
+                    if (e.LastColumnJoints is [var jb, var jt]) { newJoints.TryAdd((p.Name, below), jb); newJoints.TryAdd((p.Name, story), jt); }
                     if (angle != 0) e.SetFrameAngle(made, angle);
                     if (baseRestraint is not null && e.LastColumnBase is { } bj)
                     {
@@ -713,9 +728,9 @@ public static partial class EdbSave
                 {
                     string End(PlanPoint p)
                     {
-                        if (Joint(p.Name, story) is { } j) return j;
+                        if ((Joint(p.Name, story) ?? e.JointAt(p.X, p.Y, z, p.Below)) is { } j) return j;
                         e.NewPointName = was.Point(p.Name) is null ? p.Name : null;
-                        j = e.AddJoint(p.X, p.Y, z);
+                        j = e.AddJoint(p.X, p.Y, z, dz: p.Below);
                         e.NewPointName = null;
                         return newJoints[(p.Name, story)] = j;
                     }
@@ -724,25 +739,26 @@ public static partial class EdbSave
                 });
                 continue;
             }
-            // A brace from the level below to this story's level: its joints are added first where the file has none.
-            if (line.Kind == LineKind.Brace && line.StoriesBelowI == 1 && si > 0 && now.Point(line.PointI) is { } bi && now.Point(line.PointJ) is { } bj2)
+            // A brace from the level below to this story's level, or on this story between points below its level (DZ): its
+            // joints are added first where the file has none.
+            if (line.Kind == LineKind.Brace && line.StoriesBelowI is 0 or 1 && si - line.StoriesBelowI >= 0 && now.Point(line.PointI) is { } bi && now.Point(line.PointJ) is { } bj2)
             {
-                var below = now.Stories[si - 1].Name;
-                var (zb, zt) = (now.Elevation(si - 1), now.Elevation(si));
+                var below = now.Stories[si - line.StoriesBelowI].Name;
+                var (zb, zt) = (now.Elevation(si - line.StoriesBelowI), now.Elevation(si));
                 var braceAngle = Number(a.Extra, "ANG") ?? 0;
                 Do($"{label}: {section} (brace)", e =>
                 {
                     string End(PlanPoint p, string st, double z)
                     {
-                        if (Joint(p.Name, st) is { } j) return j;
+                        if ((Joint(p.Name, st) ?? e.JointAt(p.X, p.Y, z, p.Below)) is { } j) return j;
                         e.NewPointName = was.Point(p.Name) is null && !newJoints.Keys.Any(k => k.Item1 == p.Name) ? p.Name : null;
-                        j = e.AddJoint(p.X, p.Y, z);
+                        j = e.AddJoint(p.X, p.Y, z, dz: p.Below);
                         e.NewPointName = null;
                         return newJoints[(p.Name, st)] = j;
                     }
                     var (j1, j2) = (End(bi, below, zb), End(bj2, story, zt));
                     e.NewLabel = lab; var made = newFrames[(lab, story)] = e.AddBrace(j1, j2, section); e.NewLabel = null;
-                    if (braceAngle != 0) throw new NotSupportedException($"a turned brace ({braceAngle} degrees) is not written into the .EDB by the Engine yet");
+                    if (braceAngle != 0) e.SetFrameAngle(made, braceAngle);
                 });
                 continue;
             }
@@ -795,7 +811,7 @@ public static partial class EdbSave
                 {
                     var list = corners.Select(p =>
                     {
-                        if (Joint(p.Name, astory) is { } j) return j;
+                        if ((Joint(p.Name, astory) ?? e.JointAt(p.X, p.Y, z, p.Below)) is { } j) return j;
                         e.NewPointName = was.Point(p.Name) is null ? p.Name : null;
                         j = e.AddJoint(p.X, p.Y, z);
                         e.NewPointName = null;
@@ -858,6 +874,12 @@ public static partial class EdbSave
                 if (pierNow is { Length: > 0 } pier) Do($"{label}: pier {pier}", e => e.SetFramePier(unique, pier));
                 else No($"{label}: removing its pier label");
             }
+            var (spWas, spNow) = (Text(old.Extra, "SPANDREL"), Text(a.Extra, "SPANDREL"));
+            if (spWas != spNow)
+            {
+                if (spNow is { Length: > 0 } spandrel) afterLabels.Add(($"{label}: spandrel {spandrel}", e => e.SetFrameSpandrel(unique, spandrel)));
+                else No($"{label}: removing its spandrel label");
+            }
             var (cpWas, cpNow) = (Number(old.Extra, "CARDINALPT"), Number(a.Extra, "CARDINALPT"));
             if (cpWas != cpNow)
             {
@@ -873,7 +895,7 @@ public static partial class EdbSave
                     Do($"{label}: end offsets {N(offINow ?? 0)} {N(offJNow ?? 0)} {N(rigidNow ?? 0)}", e => e.SetEndOffsets(unique, offINow ?? 0, offJNow ?? 0, rigidNow ?? 0));
                 else No($"{label}: changing end offsets it has already");
             }
-            string[] handled = [.. FrameModifierKeys, "RELEASE", "PIER", "CARDINALPT", "LENGTHOFFI", "LENGTHOFFJ", "RIGIDZONE"];
+            string[] handled = [.. FrameModifierKeys, "RELEASE", "PIER", "SPANDREL", "CARDINALPT", "LENGTHOFFI", "LENGTHOFFJ", "RIGIDZONE"];
             if (Rest(old.Extra, "ANG", handled) != Rest(a.Extra, "ANG", handled)) No($"{label}: other assignments ({Rest(a.Extra, "ANG", handled)})");
         }
 
@@ -914,6 +936,30 @@ public static partial class EdbSave
             {
                 if (old?.Diaphragm is not { Length: > 0 } && a.Diaphragm is { Length: > 0 } d) Do($"joint {a.Point} at {a.Story}: diaphragm {d}", e => e.SetJointDiaphragm(dj, d));
                 else No($"joint {a.Point} at {a.Story}: diaphragm {a.Diaphragm ?? "none"}");
+            }
+            // A joint the file has not got: made by an object this save adds, or on its own (add_joints, USERJOINT): it is
+            // found or added once the objects are in, then given the Engine's restraint.
+            if (!names.Joints.ContainsKey((a.Point, a.Story)) && old is null && now.Point(a.Point) is { } np && StoryIndex(a.Story) is var ji && ji >= 0)
+            {
+                var (jx, jy, jz, jdz) = (np.X, np.Y, now.Elevation(ji), np.Below);
+                var nset = (a.Restraint ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                bool npinned = nset.SetEquals(["UX", "UY", "UZ"]), nfixed = nset.SetEquals(["UX", "UY", "UZ", "RX", "RY", "RZ"]);
+                if (nset.Count > 0 && !(npinned || nfixed)) { No($"joint {a.Point} at {a.Story}: restraint {a.Restraint}"); continue; }
+                if (a.Diaphragm is { Length: > 0 }) { No($"joint {a.Point} at {a.Story}: diaphragm {a.Diaphragm}"); continue; }
+                var (pname, pst) = (a.Point, a.Story);
+                Do($"joint {a.Point} at {a.Story}{(nset.Count > 0 ? $": {(npinned ? "pinned" : "fixed")}" : "")}", e =>
+                {
+                    var u = e.JointAt(jx, jy, jz, jdz);
+                    if (u is null)
+                    {
+                        e.NewPointName = was.Point(pname) is null && !newJoints.Keys.Any(k => k.Item1 == pname) ? pname : null;
+                        u = newJoints[(pname, pst)] = e.AddJoint(jx, jy, jz, dz: jdz);
+                        e.NewPointName = null;
+                    }
+                    if (nset.Count == 0) e.RemoveRestraint(u);
+                    else e.SetRestraint(u, npinned);
+                });
+                continue;
             }
             if ((old?.Restraint ?? "") == (a.Restraint ?? "")) continue;
             if (!names.Joints.TryGetValue((a.Point, a.Story), out var unique)) { No($"joint {a.Point} at {a.Story} (not found in the file)"); continue; }
@@ -1061,6 +1107,7 @@ public static partial class EdbSave
                 return d;
             }
             var (wasLinks, nowLinks) = (ByLink(wasText), ByLink(nowText));
+            var rowLinks = RowLinks(was, now);
             var linearLike = PropertyDefs.Links(was).FirstOrDefault(x => x.Type == "LINEAR")?.Name;
             foreach (var (key, lines) in nowLinks)
             {
@@ -1071,6 +1118,9 @@ public static partial class EdbSave
                 // A gap, hook or rubber isolator the Engine holds with linear values only (no nonlinear words) is
                 // ETABS's record of that type with its nonlinear flags off (H02, H03, H06).
                 var type = def?.Type switch { "LINEAR" => 1, "GAP" => 3, "HOOK" => 4, "RUBBER ISOLATOR" => 6, "FRICTION ISOLATOR" => 7, _ => 0 };
+                // A nonlinear link the Engine holds as its form's rows is written from them (batch I, I01).
+                if (rowLinks.Contains(link) && def is not null && linearLike is not null && lines.All(l => LinkWords.IsMatch(l)) && LinkFromRows(now, link, out _) is { } spec)
+                { Do($"add {def.Type.ToLowerInvariant()} link {link}", e => e.AddNonlinearLink(link, linearLike, spec.Type, spec.Common, spec.Dirs)); continue; }
                 if (def is null || type == 0 || linearLike is null || dofs!.Any(d => d.Dof < 0) || lines.Any(l => !LinkWords.IsMatch(l)))
                 { No($"link property {link} ({def?.Type ?? "?"})"); continue; }
                 Do($"add {def.Type.ToLowerInvariant()} link {link}", e => e.AddLinearLink(link, linearLike!, dofs!, type));
@@ -1268,8 +1318,11 @@ public static partial class EdbSave
             foreach (var x in grp) takenLines.Add(x.Text);
         }
 
+        CutPlan(was, now, Do, No);
+        HingeDefinitionPlan(was, now, Do);
+
         // Everything else the two models hold, compared as text: any other difference is named.
-        var covered = new HashSet<string>(StringComparer.Ordinal) { "FUNCTION", "STEELPREFERENCE", "WALKINGVIBRATION", "WALKINGVIBRATIONPOINT", "DBTABLESET", "DBTABLESETTABLEKEY", "DBTABLESETLOADPATTERN", "DBTABLESETLOADCASE", "DBTABLESETCOMBO", "AUTOCONSTRUCTIONCASE", "REBARDEFINITION", "TENDONSECTION", "LINKPROP", "LOADPATTERN", "COMBO", "LINEASSIGN", "AREAASSIGN", "POINTASSIGN", "LINELOAD", "SHELLUNIFORMLOAD", "AREALOAD", "POINTLOAD",
+        var covered = new HashSet<string>(StringComparer.Ordinal) { "FUNCTION", "SECTIONCUT", "STEELPREFERENCE", "WALKINGVIBRATION", "WALKINGVIBRATIONPOINT", "DBTABLESET", "DBTABLESETTABLEKEY", "DBTABLESETLOADPATTERN", "DBTABLESETLOADCASE", "DBTABLESETCOMBO", "AUTOCONSTRUCTIONCASE", "REBARDEFINITION", "TENDONSECTION", "LINKPROP", "LOADPATTERN", "COMBO", "LINEASSIGN", "AREAASSIGN", "POINTASSIGN", "LINELOAD", "SHELLUNIFORMLOAD", "AREALOAD", "POINTLOAD",
             "MATERIAL", "FRAMESECTION", "CONCRETESECTION", "SHELLPROP", "STORY", "LOADCASE", "LINE", "AREA", "POINT", "GRID", "PDELTA", "MASSSOURCE", "MASSSOURCELOAD" };
         // An auto seismic or wind load whose top or bottom story is deleted follows it to the nearest story kept (S04):
         // DeleteStory writes that, and the read-back checks it.
@@ -1301,6 +1354,7 @@ public static partial class EdbSave
             if (refused.Count > 20) break;
         }
         plan.InsertRange(0, deletes.OrderBy(d => d.Order).Select(d => (d.What, d.Step)));
+        foreach (var d in afterLabels) { plan.Add(d); edits.Add(d.What); }
         foreach (var d in storyDeletes) { plan.Add(d); edits.Add(d.What); }
         return plan;
     }
@@ -1555,6 +1609,7 @@ public static partial class EdbSave
         var said = new List<string>();
         var (a, b) = (before.DefinitionTables ?? [], target.DefinitionTables ?? []);
         Dictionary<string, List<Dictionary<string, string>>>? fromText = null;
+        HashSet<string>? rowLinks = null, rowHinges = null;
         foreach (var table in a.Keys.Union(b.Keys, StringComparer.OrdinalIgnoreCase).OrderBy(t => t, StringComparer.Ordinal))
         {
             var (was, now) = (a.GetValueOrDefault(table) ?? [], b.GetValueOrDefault(table) ?? []);
@@ -1574,6 +1629,18 @@ public static partial class EdbSave
                     && (f.Words.GetValueOrDefault("SPECTYPE") ?? f.Words.GetValueOrDefault("HISTTYPE")) == coded.Words)).ToList();
             }
             shown = shown.Where(r => !CaseRow(table, r, before, target)).ToList();
+            if (table.Equals(StructureExtras.CutTable, StringComparison.OrdinalIgnoreCase)) shown = shown.Where(r => !CutRowSaid(target, r)).ToList();
+            if (EdbEdits.HingeDofTables.ContainsKey(table))
+            {
+                rowHinges ??= RowHinges(before, target);
+                shown = shown.Where(r => !rowHinges.Contains(r.GetValueOrDefault("Name") ?? "")).ToList();
+            }
+            // A nonlinear link written from its rows (AddNonlinearLink) is proven row by row on the written file.
+            if (EtabsLinkTables.IsTypeTable(table))
+            {
+                rowLinks ??= RowLinks(before, target);
+                shown = shown.Where(r => !rowLinks.Contains(r.GetValueOrDefault("Name") ?? "")).ToList();
+            }
             if (shown.Count == 0) continue;
             var names = shown.Select(r => r.GetValueOrDefault("Name") ?? r.Values.FirstOrDefault() ?? "").Where(n => n.Length > 0).Distinct().Take(4).ToList();
             var whose = names.Count > 0 ? " (" + string.Join(", ", names) + ")" : "";

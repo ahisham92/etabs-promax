@@ -1,0 +1,110 @@
+using static CsiProMax.ProgramFiles.RecordLayouts;
+
+namespace CsiProMax.ProgramFiles;
+
+/// <summary>
+/// Nonlinear link properties written from the Define > Section Properties > Link/Support Properties form's rows, as ETABS
+/// 23.2 saved them in I01 of batch I (2026-12-05, samples/defs-I): a gap, hook, plastic (Wen), rubber isolator,
+/// friction isolator and multilinear elastic link, each a copy of the file's linear link with its type in field 3.
+/// </summary>
+public sealed partial class EdbEdits
+{
+    /// <summary>One direction of a link: its place (0 = U1 .. 5 = R3), the linear effective stiffness and damping, and,
+    /// when nonlinear, its stiffness and the type's values (gap and hook: opening; Wen: yield, ratio, exponent; rubber:
+    /// yield, ratio; friction U2: slow and fast friction, rate, radius) or a multilinear elastic link's points.</summary>
+    public sealed record LinkDirection(int Dof, double KE, double CE, double? K, IReadOnlyList<double> Values, IReadOnlyList<(double Displ, double Force)> Points);
+
+    /// <summary>What the link's first row gives for the whole link: notes, mass, weight, the P-Delta M2 at I and J, and the
+    /// length and area for line and area springs (fields 34 and 35, 1 m and 1 m² in I01, kept as the linear link has them).</summary>
+    public sealed record LinkCommon(string Notes, double Mass, double Weight, double PDM2I, double PDM2J, double DefLength, double DefArea);
+
+    /// <summary>Link types by the number field 3 holds (I01): 3 gap, 4 hook, 5 plastic (Wen), 6 rubber isolator, 7
+    /// friction isolator, 8 multilinear elastic.</summary>
+    public static readonly IReadOnlyDictionary<string, int> NonlinearLinkTypes = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Gap"] = 3, ["Hook"] = 4, ["Plastic Wen"] = 5, ["Isolator - Rubber"] = 6, ["Isolator - Friction"] = 7, ["Multilinear - Elastic"] = 8,
+    };
+
+    /// <summary>
+    /// Adds a nonlinear link as I01 holds it: the effective stiffness and damping per direction in fields 9 and 10, the
+    /// active flags in 17, the nonlinear flags in 18 and the nonlinear stiffness in 11; the type's values in field 15,
+    /// place = value number x 6 + direction for gap, hook and Wen (Wen's other directions get ratio 0 and exponent 2, as
+    /// ETABS gave them), and U2's values two apart from 0 for the isolators (rubber: yield 0, ratio 2; friction: slow 0,
+    /// fast 2, rate 4, radius 6); a multilinear elastic link's points in field 29 (NPoints in 28), force then deformation.
+    /// Only the shapes I01 shows are written: any other direction or value is named.
+    /// </summary>
+    public void AddNonlinearLink(string name, string like, int type, LinkCommon common, IReadOnlyList<LinkDirection> dirs)
+    {
+        if (type is < 3 or > 8) throw Refused($"link type {type}; the proven nonlinear ones are gap, hook, plastic (Wen), rubber and friction isolators and multilinear elastic");
+        if (dirs.Count == 0 || dirs.Select(d => d.Dof).Distinct().Count() != dirs.Count || dirs.Any(d => d.Dof is < 0 or > 5))
+            throw Refused("a link without its directions, or with one twice");
+        var nonlinear = dirs.Where(d => d.K is not null).ToList();
+        string Shape(string what) => $"a {what} link of this shape; ETABS's save (I01 of batch I) showed {type switch { 6 => "a rubber isolator with U2 nonlinear", 7 => "a friction isolator with U1 and U2, U2 nonlinear", 8 => "a multilinear elastic link with U1", _ => "translations" }}";
+        switch (type)
+        {
+            case 3 or 4 or 5:
+                if (nonlinear.Any(d => d.Dof > 2 || d.Values.Count != (type == 5 ? 3 : 1))) throw Refused(Shape(type == 5 ? "plastic (Wen)" : type == 3 ? "gap" : "hook"));
+                break;
+            case 6:
+                if (nonlinear.Count != 1 || nonlinear[0].Dof != 1 || nonlinear[0].Values.Count != 2) throw Refused(Shape("rubber isolator"));
+                break;
+            case 7:
+                if (!dirs.Select(d => d.Dof).OrderBy(x => x).SequenceEqual([0, 1]) || dirs.First(d => d.Dof == 1) is not { K: not null, Values.Count: 4 }
+                    || dirs.First(d => d.Dof == 0).Values.Count != 0) throw Refused(Shape("friction isolator"));
+                break;
+            case 8:
+                if (dirs.Count != 1 || dirs[0].Dof != 0 || dirs[0].K is not null || dirs[0].Points.Count < 2) throw Refused(Shape("multilinear elastic"));
+                break;
+        }
+        if (dirs.Any(d => d.Points.Count > 0) && type != 8) throw Refused("points on a link that is not multilinear");
+        var list = PropertyList("Links", "the link property list");
+        var copy = CopyNamed(list, name, like, "link property", "LinkProperty", 8);
+        var f = copy.Items!;
+        if (f[3].Number != 1) throw Refused($"a link like {like}, which is not linear");
+        if (f[12].Items!.Any(x => x.Number != 0)) throw Refused($"a link like {like}, which has fixed directions");
+        if (f[15].Items is not { Count: 30 } p || f[29].Items is not { Count: 1 } pts || pts[0].Items is not null || f[28].Number != 0)
+            throw NoTemplate("a linear link of the proven format (I01)");
+        if (!Same(f[34].Double, common.DefLength) || !Same(f[35].Double, common.DefArea))
+            throw Refused($"a line or area spring length or area other than the linear link's ({N(f[34].Double)}, {N(f[35].Double)})");
+        foreach (var k in new[] { 9, 10, 11, 13, 14 }) foreach (var x in f[k].Items!) SetDouble(x, 0);
+        foreach (var x in f[17].Items!) x.Number = 0;
+        foreach (var x in f[18].Items!) x.Number = 0;
+        f[3].Number = type;
+        SetText(f[2], common.Notes);
+        SetDouble(f[4], common.Mass);
+        SetDouble(f[6], common.Weight);
+        SetDouble(f[16].Items![0], common.PDM2I);
+        SetDouble(f[16].Items![1], common.PDM2J);
+        if (type == 5) for (var i = 0; i < 6; i++) { SetDouble(p[6 + i], 0); SetDouble(p[12 + i], 2); }
+        foreach (var d in dirs)
+        {
+            f[17].Items![d.Dof].Number = 1;
+            SetDouble(f[9].Items![d.Dof], d.KE);
+            SetDouble(f[10].Items![d.Dof], d.CE);
+            if (type == 8) { f[18].Items![d.Dof].Number = 1; continue; }
+            if (d.K is not { } k) continue;
+            f[18].Items![d.Dof].Number = 1;
+            SetDouble(f[11].Items![d.Dof], k);
+            if (type is 3 or 4 or 5) for (var v = 0; v < d.Values.Count; v++) SetDouble(p[v * 6 + d.Dof], d.Values[v]);
+            else for (var v = 0; v < d.Values.Count; v++) SetDouble(p[v * 2], d.Values[v]);
+        }
+        if (type == 8)
+        {
+            var points = dirs[0].Points;
+            var fields = Model.Layouts.Of("LinkMultiLinearPoint", 1, Model.Version) ?? throw NoTemplate("the multilinear point layout");
+            f[28].Number = points.Count;
+            f[29].Items = points.Select(pt =>
+            {
+                var r = new Value { Kind = Kind.Record, Class = "LinkMultiLinearPoint", Format = 1, Items = BlankFields(fields) };
+                r.Items![0].Number = 1; r.Items[1].Number = 1;
+                SetDouble(r.Items[2], pt.Force); SetDouble(r.Items[3], pt.Displ);
+                return r;
+            }).ToList();
+        }
+        f[LinkColour].Number = BatchHLinkColour;
+        list.Add(copy);
+        Changed();
+    }
+
+    static bool Same(double a, double b) => Math.Abs(a - b) <= 1e-9 * Math.Max(1, Math.Abs(b));
+}
