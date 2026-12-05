@@ -200,6 +200,62 @@ static class EdbEditsHingeTests
             Check(EdbSave.HingeFromRows(model, "K-M3-DEGSYM", out var sym) is null && sym!.Contains("symmetric degrading"), "symmetric degrading with other compression: " + sym);
         });
 
+        yield return ("EDB hinges: interacting M2M3, PM2 and PM2M3 hinges from the form's rows, as ETABS 23.2 saved K02 of batch K", () =>
+        {
+            var m = Open(EdbEditsTests.Model());
+            var model = new CsiProMax.Model.StructuralModel();
+            (string P, string M, string R)[] pts = [("A", "0", "0"), ("B", "1", "0"), ("C", "1.3", "6"), ("D", "0.2", "6"), ("E", "0.2", "8")];
+            List<Dictionary<string, string>> Curve(string name, int c, Dictionary<string, string> first) => pts.Select((p, i) =>
+            {
+                var r = i == 0 ? new Dictionary<string, string>(first) : new Dictionary<string, string> { ["Name"] = name };
+                (r["MRCurveNum"], r["CurveAngle"], r["MRPoint"], r["Moment"], r["Rotation"]) = (c.ToString(), "0", p.P, p.M, p.R);
+                if (i == 0) (r["IO"], r["LS"], r["CP"]) = ("2", "4", "6");
+                return r;
+            }).ToList();
+            Dictionary<string, string> Head(string name, params (string, string)[] more)
+            {
+                var r = new Dictionary<string, string> { ["Name"] = name, ["FDType"] = "Moment-Rotation", ["AddBC"] = "No", ["AddCD"] = "No", ["BeyondE"] = "Drops To Zero", ["SFType"] = "Yield Rotation",
+                    ["LengthType"] = "Relative", ["SSRelLen"] = "0.1", ["NumAngles"] = "1", ["MRAngle"] = "0" };
+                foreach (var (k, v) in more) r[k] = v;
+                return r;
+            }
+            var mm = Curve("I-MM", 1, Head("I-MM", ("IntSurfType", "ASCE 41-13"), ("MRSymType", "Circular"), ("AxialForce", "0"), ("SymType", "Doubly Symmetric"), ("M2SF", "100"), ("M3SF", "100")));
+            (string, string)[] pm2Head = [("IntSurfType", "ASCE 41-13"), ("IsMRSym", "Yes"), ("AxLoadDisp", "Elastic-Perfectly Plastic"), ("IsSymmetric", "Yes"), ("NumPoints", "11"), ("PSF", "1"), ("M2SF", "100"),
+                ("POvSFFirst", "-1"), ("POvSFLast", "1"), ("M2OvSFFirst", "0"), ("M2OvSFLast", "0"), ("NumForces", "3")];
+            var pm2 = Enumerable.Range(1, 3).SelectMany(c => Curve("I-PM2", c, c == 1 ? Head("I-PM2", pm2Head) : new() { ["Name"] = "I-PM2" })).ToList();
+            foreach (var (r, f) in pm2.Take(3).Zip(new[] { "-200000", "0", "150000" })) r["MRForce"] = f;
+            var pmm = Curve("I-PMM", 1, Head("I-PMM", ("IntSurfType", "User Definition"), ("MRSymType", "Circular"), ("AxLoadDisp", "Elastic-Perfectly Plastic"), ("SymType", "Doubly Symmetric"),
+                ("NumCurves", "5"), ("NumPoints", "11"), ("PSF", "2"), ("M2SF", "300"), ("M3SF", "400"), ("NumForces", "1"), ("MRForce", "0")));
+            for (var c = 1; c <= 5; c++)
+                for (var p = 1; p <= 11; p++)
+                    pmm.Add(new() { ["Name"] = "I-PMM", ["Point"] = p.ToString(), ["Curve"] = c.ToString(), ["POverSF"] = ((p - 6) / 5.0).ToString("R", System.Globalization.CultureInfo.InvariantCulture),
+                        ["M2OverSF"] = (c * 0.01).ToString("R", System.Globalization.CultureInfo.InvariantCulture), ["M3OverSF"] = (p * 0.001).ToString("R", System.Globalization.CultureInfo.InvariantCulture) });
+            var bad = Curve("I-MM-USER", 1, Head("I-MM-USER", ("IntSurfType", "User Definition")));
+            var two = Enumerable.Range(1, 2).SelectMany(c => Curve("I-PM2-TWO", c, c == 1 ? Head("I-PM2-TWO", [.. pm2Head.Where(h => h.Item1 != "NumForces"), ("NumForces", "2")]) : new() { ["Name"] = "I-PM2-TWO" })).ToList();
+            model.DefinitionTables = new(StringComparer.OrdinalIgnoreCase)
+            {
+                ["Hinge Definitions - Interacting M2M3"] = [.. mm, .. bad], ["Hinge Definitions - Interacting PM2"] = [.. pm2, .. two], ["Hinge Definitions - Interacting PM2M3"] = pmm,
+            };
+            foreach (var name in new[] { "I-MM", "I-PM2", "I-PMM" })
+            {
+                var h = EdbSave.InteractingHingeFromRows(model, name, out var why);
+                Check(h is not null, name + ": " + why);
+                new EdbEdits(m).AddInteractingHinge(name, h!);
+            }
+            var back = Open(m.Write());
+            Value H(string n) => Hinges(back)!.Single(x => x.Field("Name")!.Text == n);
+            Check(H("I-MM").Items![2].Number == 9 && H("I-PM2").Items![2].Number == 7 && H("I-PMM").Items![2].Number == 10, "types 9 M2M3, 7 PM2, 10 PM2M3");
+            var curves = H("I-PM2").Field("Nonlinear")!.Field("Curves")!.Items!;
+            Check(curves.Count == 3 && curves.All(c => Numbers(c.Field("Force")!) == "-0.2 -0.2 -0.75 -1.3 -1.15 -1 0 1 1.15 1.3 0.75 0.2 0.2" && Numbers(c.Field("Displacement")!) == "-8 -6 -6 -6 -3 -0 0 0 3 6 6 6 8"),
+                "three PM2 curves, mirrored: " + Numbers(curves[0].Field("Force")!));
+            Check(Numbers(curves[2].Field("PositiveAcceptance")!) == "2 4 6" && Numbers(curves[2].Field("NegativeAcceptance")!) == "-2 -4 -6", "acceptance each way");
+            Check(Numbers(H("I-PM2").Field("Nonlinear")!.Items![^1].Items![0].Items![2].Items![2]) == "-200000 0 150000", "PM2 axial forces in hysteresis group 2");
+            var s = H("I-PMM").Field("Interaction1")!.Items!;
+            Check(s[6].Items![0].Double == -1 && s[7].Items![4].Double == 0.05 && s[8].Items![54].Double == 0.011 && s[15].Double == 2 && s[16].Double == 300 && s[17].Double == 400, "user surface point by point, curves inside, and its scale factors");
+            Check(EdbSave.InteractingHingeFromRows(model, "I-MM-USER", out var user) is null && user!.Contains("IntSurfType"), "a user surface on M2M3 refused: " + user);
+            Check(EdbSave.InteractingHingeFromRows(model, "I-PM2-TWO", out var t2) is null && t2!.Contains("NumForces"), "two PM2 forces refused: " + t2);
+        });
+
         yield return ("EDB hinges: the first hinge of a model needs another file's hinge to copy, and other shapes are refused", () =>
         {
             var m = Open(EdbEditsTests.Model());
