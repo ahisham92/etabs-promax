@@ -76,7 +76,9 @@ public sealed partial class EdbEdits
     /// plan point after the last, the joint after the last, and the base joint's pinned restraint (UX UY UZ) the program
     /// gives a new base joint. Only the base level is proven (the series added joint 28 at (15, 0, 0) m).</summary>
     /// <returns>The joint's name.</returns>
-    public string AddJoint(double x, double y, double z, string? name = null)
+    /// <param name="dz">How far below the story level at <paramref name="z"/> the joint sits: its plan point's DZ (the
+    /// run copy's facade points: joint Z = level - DZ, e.g. point 10, DZ 1.39321 on a 21 m level, Z 19.60679).</param>
+    public string AddJoint(double x, double y, double z, string? name = null, double dz = 0)
     {
         var joints = List(ObjectsSection, JointList, "joints");
         var stories = Stories();
@@ -85,7 +87,7 @@ public sealed partial class EdbEdits
         var points = List(BaysSection, PointNameList, "plan points");
         // A plan point already there (another story's joint stands on it) is shared, as the text file has it: one POINT
         // per plan place, a joint per story (every-command test, run copy 2026-12-05).
-        var existing = PointAt(points, x, y);
+        var existing = PointAt(points, x, y, dz);
         if (existing is not null && joints.Any(j => j.Items![JNumber].Number == points.IndexOf(existing) + 1 && j.Items[JStory].Number == story))
             throw Refused($"a second joint at plan point {existing.Field("Name")!.Text} on the same story");
         name ??= NextNumber(joints, JName);
@@ -102,7 +104,7 @@ public sealed partial class EdbEdits
         if (existing is not null) point = points.IndexOf(existing) + 1;
         else
         {
-            point = AppendPoint(points, x, y, PointName(points));
+            point = AppendPoint(points, x, y, PointName(points), dz);
             points[point - 1].Field("Selected")!.Number = 1; // ETABS leaves the new plan point selected (R01)
         }
 
@@ -115,7 +117,7 @@ public sealed partial class EdbEdits
         // copy R01, 2026-12-05: the base joint copied held 1, 5.67, 4501 and -1).
         // Fields 13 and 28 are 0 on a new joint too (R20).
         foreach (var k in new[] { 13, 28, 29, 30, 32, 47 }) Zero(f[k]);
-        foreach (var (i, v) in new[] { (JX, x), (JY, y), (JZ, z), (JX2, x), (JY2, y), (JZ2, z) }) SetDouble(f[i], v);
+        foreach (var (i, v) in new[] { (JX, x), (JY, y), (JZ, z - dz), (JX2, x), (JY2, y), (JZ2, z - dz) }) SetDouble(f[i], v);
         f[JConnected].Number = 0;
         f[JUserJoint].Number = 1;
         var (types, numbers) = Connections(joint);
@@ -265,8 +267,9 @@ public sealed partial class EdbEdits
         var stories = Stories();
         int bottom = StoryAt(stories, zBottom), top = StoryAt(stories, zTop);
         if (top != bottom - 1) throw Refused("a column over more or less than one story; the series added one from a level to the next");
-        if (PointAt(points, x, y) is { } existing)
-            throw Refused($"a column at plan point {existing.Field("Name")!.Text}, which is there already; the series added one at a new plan point");
+        // A plan point there already (a column stacked on one this save added, a template's column line) is shared: a
+        // joint already on either level is the column's end, and a column bay on the point is its bay.
+        var existing = PointAt(points, x, y);
         var sectionIndex = SectionIndex(section);
         name ??= FirstFreeNumber(frames, FName);
         Unique(frames, FName, name, "frame");
@@ -289,20 +292,45 @@ public sealed partial class EdbEdits
         var bayTemplate = columnBays.LastOrDefault(b => Is(b, "LineBay", 1) && b.Items![4].Number == b.Items[5].Number && b.Items[6].Number == 1)
             ?? throw NoTemplate("a column bay");
 
-        var point = AppendPoint(points, x, y, PointName(points));
-        points[point - 1].Field("Selected")!.Number = 1;
-        var bay = Fresh(bayTemplate);
-        SetText(bay.Items![1], BayLabel(columnBays, "C"));
-        bay.Items[4].Number = point;
-        bay.Items[5].Number = point;
-        bay.Field("Selected")!.Number = 1;
-        columnBays.Add(bay);
+        int point;
+        if (existing is not null) point = points.IndexOf(existing) + 1;
+        else
+        {
+            point = AppendPoint(points, x, y, PointName(points));
+            points[point - 1].Field("Selected")!.Number = 1;
+        }
+        var bayAt = existing is null ? 0 : columnBays.FindIndex(b => Is(b, "LineBay", 1) && b.Items![4].Number == point && b.Items[5].Number == point && b.Items[6].Number == 1) + 1;
+        if (bayAt > 0 && frames.Any(f => Is(f, "Frame", 17) && f.Items![FKind].Number == ColumnKind && f.Items[FBay].Number == bayAt && f.Items[FStory].Number == top))
+            throw Refused($"a second column at plan point {existing!.Field("Name")!.Text} on the same story, which is there already");
+        if (bayAt > 0)
+        {
+            if (NewLabel is { Length: > 0 } wanted && columnBays[bayAt - 1].Items![1].Text != wanted)
+                throw Refused($"column label {wanted} on plan point {existing!.Field("Name")!.Text}, whose column line is labelled {columnBays[bayAt - 1].Items![1].Text}");
+            NewLabel = null;
+        }
+        else
+        {
+            var bay = Fresh(bayTemplate);
+            SetText(bay.Items![1], BayLabel(columnBays, "C"));
+            bay.Items[4].Number = point;
+            bay.Items[5].Number = point;
+            bay.Field("Selected")!.Number = 1;
+            columnBays.Add(bay);
+            bayAt = columnBays.Count;
+        }
 
         var frameNumber = frames.Count + 1;
         var ends = new List<int>();
         LastColumnBase = null;
+        LastColumnJoints = [];
         foreach (var (story, z, like) in new[] { (bottom, zBottom, jointTemplates[0]), (top, zTop, jointTemplates[1]) })
         {
+            if (joints.FindIndex(j => Is(j, "Joint", 8) && j.Items![JNumber].Number == point && j.Items[JStory].Number == story) is var there && there >= 0)
+            {
+                Connect(joints[there], FrameObject, frameNumber);
+                ends.Add(there + 1);
+                continue;
+            }
             var joint = Fresh(like);
             var f = joint.Items!;
             SetText(f[JName], FirstFreeNumber(joints, JName));
@@ -326,6 +354,7 @@ public sealed partial class EdbEdits
             joints.Add(joint);
             ends.Add(joints.Count);
             if (story == baseLevel) LastColumnBase = f[JName].Text;
+            LastColumnJoints.Add(f[JName].Text);
         }
 
         var frame = Fresh(template);
@@ -333,7 +362,7 @@ public sealed partial class EdbEdits
         foreach (var k in new[] { FOffset, FRebarRatio }) if (g[k].Class is not null) g[k] = new Value { Kind = g[k].Kind, Name = g[k].Name };
         foreach (var k in new[] { FPointLoads, FLoads, FLoads2 }) g[k].Items = null;
         SetText(g[FName], name);
-        g[FBay].Number = columnBays.Count;
+        g[FBay].Number = bayAt;
         g[FStory].Number = top;
         SetInts(g[FJoints], ends[0], ends[1]);
         StraightCurve(g[FCurve], x, y, stories[bottom - 1].Field("Elevation")!.Double, x, y, stories[top - 1].Field("Elevation")!.Double);
@@ -372,6 +401,9 @@ public sealed partial class EdbEdits
     /// <summary>The joint the last AddColumn made at the base level (null when its bottom is on a story above), so a
     /// save can give it the restraint the Engine has (a replicated column keeps its own).</summary>
     public string? LastColumnBase { get; private set; }
+
+    /// <summary>The joints the last AddColumn made, bottom then top, so a beam added in the same save can end on them.</summary>
+    public List<string> LastColumnJoints { get; private set; } = [];
 
     const int ColumnKind = 1, ColumnBayList = 1, FMadeByCoordinates = 127, FAutoMesh = 150;
 
@@ -1037,6 +1069,16 @@ public sealed partial class EdbEdits
     }
 
     /// <summary>Takes a joint's restraint away: its record becomes "no record", as an unrestrained joint has it.</summary>
+    /// <summary>The joint on the plan point at (x, y) with this DZ on the story level at z, or null.</summary>
+    public string? JointAt(double x, double y, double z, double dz = 0)
+    {
+        var points = List(BaysSection, PointNameList, "plan points");
+        if (PointAt(points, x, y, dz) is not { } p) return null;
+        var story = StoryAt(Stories(), z);
+        var number = points.IndexOf(p) + 1;
+        return List(ObjectsSection, JointList, "joints").FirstOrDefault(j => Is(j, "Joint", 8) && j.Items![JNumber].Number == number && j.Items[JStory].Number == story)?.Items![JName].Text;
+    }
+
     public void RemoveRestraint(string joint)
     {
         var record = Find(List(ObjectsSection, JointList, "joints"), JName, joint, "joint", "Joint", 8);
@@ -1162,6 +1204,28 @@ public sealed partial class EdbEdits
     {
         var record = Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", 17);
         var f = record.Items!;
+        if (f[FKind].Number == BraceKind && f[FCurve].Items is { } bc
+            && (bc[4].Items![0].Double != bc[4].Items![1].Double || bc[5].Items![0].Double != bc[5].Items![1].Double) && f[FAxes].Items is { Count: 9 } bax)
+        {
+            // A sloping brace: axis 1 along it, axes 2 and 3 turned about it from the brace's own (axis 2 in its vertical
+            // plane, up): 2 = 2' cos + 3' sin, 3 = -2' sin + 3' cos. All 443 braces of Ahmed's run copy match this to the
+            // 16th digit, at angles from -174.9 to 189.7 degrees (D432, D444-D450 among them).
+            double dx = bc[4].Items![1].Double - bc[4].Items![0].Double, dy = bc[5].Items![1].Double - bc[5].Items![0].Double, dz = bc[6].Items![1].Double - bc[6].Items![0].Double;
+            var len = Math.Sqrt(dx * dx + dy * dy + dz * dz);
+            var u = new[] { dx / len, dy / len, dz / len };
+            var hn = Math.Sqrt(u[0] * u[0] + u[1] * u[1]);
+            var b0 = new[] { -u[0] * u[2] / hn, -u[1] * u[2] / hn, hn };
+            var c0 = new[] { u[1] * b0[2] - u[2] * b0[1], u[2] * b0[0] - u[0] * b0[2], u[0] * b0[1] - u[1] * b0[0] };
+            var t = Math.PI * degrees / 180;
+            for (var r = 0; r < 3; r++)
+            {
+                SetDouble(bax[3 * r + 1], b0[r] * Math.Cos(t) + c0[r] * Math.Sin(t) + 0.0);
+                SetDouble(bax[3 * r + 2], -b0[r] * Math.Sin(t) + c0[r] * Math.Cos(t) + 0.0);
+            }
+            SetDouble(f[FAngle], degrees);
+            Changed();
+            return;
+        }
         if (f[FKind].Number != BeamKind)
         {
             // A vertical column, at any angle before (Ahmed's run copy R04, 2026-12-05: column 681 from 167.197 to 30
@@ -1307,6 +1371,9 @@ public sealed partial class EdbEdits
         record.Items![2].Number = 1;
         record.Items[3].Number = 0;
         list.Add(record);
+        // The list is one row of labels (R33: 1x1 to 1x2).
+        design[SpandrelList].Rows = 1;
+        design[SpandrelList].Columns = list.Count;
         Changed();
     }
 
@@ -2216,8 +2283,27 @@ public sealed partial class EdbEdits
         if (index == 0) throw new InvalidDataException($"The model has no pier label {pier}.");
         var labels = record.Items![FLabels];
         if (labels.Items is not { Count: 6 } slots || slots[FPierSlot].Kind != Kind.Double) throw NoTemplate("a frame's label list of six");
-        if (BitConverter.ToInt64(slots[FPierSlot].Bytes) != 0) throw Refused($"frame {frame}, which has a pier label already; the series gave one to a frame with none");
-        slots[FPierSlot].Bytes = BitConverter.GetBytes((long)index);
+        var held = BitConverter.ToInt64(slots[FPierSlot].Bytes);
+        if ((held & 0xFFFFFFFF) != 0) throw Refused($"frame {frame}, which has a pier label already; the series gave one to a frame with none");
+        slots[FPierSlot].Bytes = BitConverter.GetBytes(held | (long)(uint)index);
+        Changed();
+    }
+
+    /// <summary>Gives a frame a spandrel label that the model has, as ETABS did for beam B612 and S1 (R33 of the run copy)
+    /// and B608 and CPM-S1 (SP1, 2026-12-05): the label's place in the spandrel list, in the upper half of the sixth slot
+    /// of the frame's label list (the pier's place is the lower half).</summary>
+    public void SetFrameSpandrel(string frame, string spandrel)
+    {
+        var record = Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", 17);
+        var spandrels = Model.Section(DesignSection).Items is { Count: > SpandrelList } design && design[SpandrelList].Items is { } list && list.All(p => Is(p, "WallSpandrel", 3))
+            ? list : throw NoTemplate("the spandrel label list of format 3");
+        var index = spandrels.FindIndex(p => p.Field("Name")?.Text == spandrel) + 1;
+        if (index == 0) throw new InvalidDataException($"The model has no spandrel label {spandrel}.");
+        var labels = record.Items![FLabels];
+        if (labels.Items is not { Count: 6 } slots || slots[FPierSlot].Kind != Kind.Double) throw NoTemplate("a frame's label list of six");
+        var held = BitConverter.ToInt64(slots[FPierSlot].Bytes);
+        if (held >> 32 != 0) throw Refused($"frame {frame}, which has a spandrel label already; the saves gave one to a frame with none");
+        slots[FPierSlot].Bytes = BitConverter.GetBytes(held | ((long)index << 32));
         Changed();
     }
 
@@ -2235,6 +2321,20 @@ public sealed partial class EdbEdits
         if (record.Items[FLabels].Items is not { Count: 6 } slots || slots[FReleaseSlot].Kind != Kind.Double) throw NoTemplate("a frame's label list of six");
         if (BitConverter.ToInt64(slots[FReleaseSlot].Bytes) != 0) throw Refused($"frame {frame}, which has releases already; the series released a beam with none");
         slots[FReleaseSlot].Bytes = BitConverter.GetBytes(mask << 32);
+        Changed();
+    }
+
+    /// <summary>Releases a frame's minor (M2) and major (M3) moments at its ends, with no partial fixity: the third of
+    /// field 64's eight-byte slots holds M2 in its lower half and M3 in its upper half, each 1 for I, 2 for J, 3 for
+    /// both (ETABS 23.2's saves of beam 711, 2026-12-05: R31 M2 at I = 1, R30 M2 and M3 at both ends = 3 and 3; M3 as
+    /// series 2 and 3 proved). Other directions are not proven, so they are not written.</summary>
+    public void SetFrameReleases(string frame, int m2, int m3)
+    {
+        if (m2 is < 0 or > 3 || m3 is < 0 or > 3 || m2 + m3 == 0) throw Refused($"releases M2 {m2} M3 {m3}; the saves released M2 and M3 at I, J or both");
+        var record = Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", 17);
+        if (record.Items![FLabels].Items is not { Count: 6 } slots || slots[FReleaseSlot].Kind != Kind.Double) throw NoTemplate("a frame's label list of six");
+        if (BitConverter.ToInt64(slots[FReleaseSlot].Bytes) != 0) throw Refused($"frame {frame}, which has releases already; the saves released a frame with none");
+        slots[FReleaseSlot].Bytes = BitConverter.GetBytes(((long)m3 << 32) | (long)m2);
         Changed();
     }
 
@@ -2905,10 +3005,11 @@ public sealed partial class EdbEdits
         return index;
     }
 
-    static Value? PointAt(List<Value> points, double x, double y) => points.FirstOrDefault(p =>
-        Math.Abs(p.Field("X")!.Double - x) <= 1e-9 * Math.Max(1, Math.Abs(x)) && Math.Abs(p.Field("Y")!.Double - y) <= 1e-9 * Math.Max(1, Math.Abs(y)));
+    static Value? PointAt(List<Value> points, double x, double y, double dz = 0) => points.FirstOrDefault(p =>
+        Math.Abs(p.Field("X")!.Double - x) <= 1e-9 * Math.Max(1, Math.Abs(x)) && Math.Abs(p.Field("Y")!.Double - y) <= 1e-9 * Math.Max(1, Math.Abs(y))
+        && Math.Abs(p.Field("DZ")!.Double - dz) <= 1e-9 * Math.Max(1, Math.Abs(dz)));
 
-    int AppendPoint(List<Value> points, double x, double y, string name)
+    int AppendPoint(List<Value> points, double x, double y, string name, double dz = 0)
     {
         var template = points.LastOrDefault(p => Is(p, "PointName", 1) && p.Field("DZ")!.Double == 0) ?? throw NoTemplate("a plan point");
         var point = Fresh(template);
@@ -2917,6 +3018,7 @@ public sealed partial class EdbEdits
         if (point.Items![11].Kind is Kind.Byte or Kind.Int16 or Kind.Int32 or Kind.Int64) point.Items[11].Number = 0;
         SetDouble(point.Field("X")!, x);
         SetDouble(point.Field("Y")!, y);
+        if (dz != 0) SetDouble(point.Field("DZ")!, dz);
         points.Add(point);
         return points.Count;
     }

@@ -901,10 +901,27 @@ static class EdbEditsTests
             Check(string.Join("", fr[17].Items!.Select(x => x.Number)) == "110000" && string.Join("", fr[18].Items!.Select(x => x.Number)) == "110000", "friction: U1 and U2 active and nonlinear");
             var ml = L("CPM-LMLE");
             Check(ml[3].Number == 8 && ml[28].Number == 3 && ml[29].Items!.Count == 3 && ml[29].Items[0].Items![2].Double == -1000 && ml[29].Items[0].Items![3].Double == -10000 && ml[9].Items![0].Double == 100 && ml[18].Items![0].Number == 1, "multilinear: three points, force then deformation, KE 100");
-            Check(EdbSave.LinkFromRows(model, "CPM-LDMP", out var damper) is null && damper!.Contains("the writer knows"), "a damper (ETABS's own table save garbled its C) is named: " + damper);
+            // A damper as ETABS's own form saved I11 (the table route garbled C): C and exponent at the direction's place
+            // and six on, the fixed length damper off with ETABS's defaults in 12 to 15.
+            var dmp = EdbSave.LinkFromRows(model, "CPM-LDMP", out var damper);
+            Check(dmp is not null, "the damper parses: " + damper);
+            new EdbEdits(back).AddNonlinearLink("CPM-LDMP", "Link1", dmp!.Value.Type, dmp.Value.Common, dmp.Value.Dirs);
+            var dm = Open(back.Write()).Section(2).Field("Links")!.Items!.Single(x => x.Items![0].Text == "CPM-LDMP").Items!;
+            Check(dm[3].Number == 2 && dm[11].Items![0].Double == 500 && string.Join(",", dm[15].Items!.Take(16).Select(x => x.Double)) == "10,0,0,0,0,0,0.5,1,1,1,1,1,1,2000,200000,650" && dm[18].Items![0].Number == 1,
+                "damper: " + string.Join(",", dm[15].Items!.Take(16).Select(x => x.Double)));
             Check(EdbSave.LinkFromRows(model, "CPM-LGR", out var rot) is null && rot!.Contains("R1"), "a rotational direction is named: " + rot);
             var lone = EdbSave.LinkFromRows(model, "CPM-LWEN", out _)!.Value;
             Refused(() => new EdbEdits(back).AddNonlinearLink("CPM-L9", "Link1", 6, lone.Common, lone.Dirs), "rubber isolator", "a rubber isolator with U1 nonlinear refused");
+        });
+
+        yield return ("EDB edits: a section cut by group All for analysis, as ETABS 23.2 saved I08 of batch I; another group is named", () =>
+        {
+            var back = Open(Open(Model()).Write());
+            new EdbEdits(back).AddSectionCut("CPM-SC", "All");
+            back = Open(back.Write());
+            var cut = back.Section(7).Field("SectionCuts")!.Items!.Single();
+            Check(cut.Items![1].Text == "CPM-SC" && string.Join("", cut.Items.Skip(2).Take(5).Select(x => x.Number)) == "11011" && cut.Items[10].Number == 1 && EdbSectionCuts.Proven(cut), "I08's flags");
+            Refused(() => new EdbEdits(back).AddSectionCut("CPM-SC2", "G1"), "group G1", "another group refused");
         });
 
         yield return ("EDB save: forms' table rows the text model says in full are no loss; any other is named by its table (every-button test 2026-12-05)", () =>

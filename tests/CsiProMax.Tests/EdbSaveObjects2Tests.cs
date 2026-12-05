@@ -141,9 +141,35 @@ static class EdbSaveObjects2Tests
                 var column = m.LineAssigns.First(a => m.Lines.Any(l => l.Label == a.Label && l.Kind == LineKind.Column) && a.Section is not null).Section!;
                 var beam = m.LineAssigns.First(a => m.Lines.Any(l => l.Label == a.Label && l.Kind == LineKind.Beam) && a.Section is not null).Section!;
                 m.AddColumn(400, 400, "CPM-S1", column);
-                m.AddBeam(410, 400, 416, 400, "CPM-S1", beam);
+                m.AddBeam(400, 400, 406, 400, "CPM-S1", beam); // on the column's new top joint
             });
             Check(back.LineAssigns.Count(a => a.Story == "CPM-S1") == 2, "objects on CPM-S1: " + back.LineAssigns.Count(a => a.Story == "CPM-S1"));
+            var onTop = back.LineAssigns.Where(a => a.Story == "CPM-S1").Select(a => back.Lines.First(l => l.Label == a.Label)).ToList();
+            var col = onTop.Single(l => l.Kind == LineKind.Column); var bm = onTop.Single(l => l.Kind == LineKind.Beam);
+            Check(bm.PointI == col.PointJ || bm.PointJ == col.PointJ, $"beam {bm.PointI}-{bm.PointJ} on the column's point {col.PointJ}");
+        });
+
+        // A spandrel label on a beam (SP1 of the run copy, 2026-12-05: CPM-S1 defined, then given to B608 at LVL 03-TOC).
+        yield return ("edb save objects2: a spandrel label on a beam, as ETABS saved it (SP1)", () =>
+        {
+            var output = Path.Combine(Path.GetTempPath(), "cpm-objects2-sp1.EDB");
+            var model = EdbSave.Open(copy);
+            var text = E2kWriter.Write(model).Split('\n').ToList();
+            var at = text.FindIndex(l => l.TrimEnd() == "$ PIER/SPANDREL NAMES");
+            text.Insert(at + 1, "  SPANDRELNAME \"CPM-S1\"");
+            var b = text.FindIndex(l => l.TrimStart().StartsWith("LINEASSIGN \"B608\" \"LVL 03-TOC\"", StringComparison.Ordinal) || l.TrimStart().StartsWith("LINEASSIGN  \"B608\"  \"LVL 03-TOC\"", StringComparison.Ordinal));
+            Check(b >= 0, "B608 line");
+            text[b] += "  SPANDREL \"CPM-S1\"";
+            var r = EdbSave.Save(copy, E2kReader.Read(string.Join("\n", text)), output);
+            Check(r.Written, "SP1 not written: " + string.Join(" | ", r.Refused));
+            var ours = ProgramModel.Open(output);
+            var b608 = "/1/" + ours.Section(4).Items![1].Items!.FindIndex(f => f.Items![1].Text == "703") + "/";
+            // Beam B608 (frame 703) and the spandrel list; the API save also re-flags other frames and their auto mesh
+            // (field 127, 94), which ETABS works out again on every save.
+            var diffs = ProgramFileDiff.Of(ours, ProgramModel.Open(Path.Combine(saves, "SP1-spandrel-B608.EDB")), new HashSet<int> { 9, 10, 11 })
+                .Where(d => d.Section == 4 && d.Path.StartsWith(b608, StringComparison.Ordinal) && !d.Path.EndsWith("/94", StringComparison.Ordinal) || d.Section == 8 && !d.Path.StartsWith("/12/5/", StringComparison.Ordinal)).ToList(); // 12/5: wall design the writer drops with the results
+            File.Delete(output);
+            Check(diffs.Count == 0, diffs.Count + ": " + string.Join(" | ", diffs.Take(6).Select(d => $"{d.Section} {d.Path}: {d.Ours} / {d.Theirs}")));
         });
 
         yield return ("edb save objects2: a story inserted under columns that cross its level, as ETABS saved it (S02)", () =>
@@ -182,6 +208,30 @@ static class EdbSaveObjects2Tests
                 m.Stories.RemoveAll(x => x.Name == gone);
             });
             var etabs = EdbSave.Open(Path.Combine(saves, "S04-story-delete.EDB"));
+            Check(back.Lines.Count == etabs.Lines.Count && back.Areas.Count == etabs.Areas.Count && back.LineAssigns.Count == etabs.LineAssigns.Count && back.AreaAssigns.Count == etabs.AreaAssigns.Count,
+                $"objects: {back.Lines.Count}/{etabs.Lines.Count} lines, {back.Areas.Count}/{etabs.Areas.Count} areas, {back.LineAssigns.Count}/{etabs.LineAssigns.Count}, {back.AreaAssigns.Count}/{etabs.AreaAssigns.Count}");
+            var left = EdbSave.Differences(back, etabs).Where(d => !d.Contains("File saved as")).ToList();
+            Check(left.Count == 0, "story deleted: " + string.Join(" | ", left.Take(8)));
+        });
+
+        yield return ("edb save objects2: a middle story deleted with what stood on it, as ETABS saved it (S05)", () =>
+        {
+            // S05: Edit Stories > Delete Story > Delete Existing Structure at Story, LVL 02-TOC: the stories above come down.
+            var back = Written("story-delete-middle", m =>
+            {
+                const string gone = "LVL 02-TOC";
+                StorySpans.KeepJoints(m, gone, "LVL 01-TOC");
+                var standing = StorySpans.PointsOn(m, new HashSet<string> { gone });
+                m.LineAssigns.RemoveAll(x => x.Story == gone); m.AreaAssigns.RemoveAll(x => x.Story == gone); m.PointAssigns.RemoveAll(x => x.Story == gone);
+                m.LineLoads.RemoveAll(x => x.Story == gone); m.AreaLoads.RemoveAll(x => x.Story == gone); m.PointLoads.RemoveAll(x => x.Story == gone);
+                m.Lines.RemoveAll(l => !m.LineAssigns.Exists(x => x.Label == l.Label));
+                m.Areas.RemoveAll(l => !m.AreaAssigns.Exists(x => x.Label == l.Label));
+                StorySpans.DropOpenings(m);
+                StorySpans.DropPoints(m, standing);
+                StorySpans.Keep(m, m.Stories.Select(x => x.Name).ToList(), m.Stories.Select(x => x.Name).Where(x => x != gone).ToList(), new Dictionary<string, string>());
+                m.Stories.RemoveAll(x => x.Name == gone);
+            });
+            var etabs = EdbSave.Open(Path.Combine(saves, "S05-delete-middle-story.EDB"));
             Check(back.Lines.Count == etabs.Lines.Count && back.Areas.Count == etabs.Areas.Count && back.LineAssigns.Count == etabs.LineAssigns.Count && back.AreaAssigns.Count == etabs.AreaAssigns.Count,
                 $"objects: {back.Lines.Count}/{etabs.Lines.Count} lines, {back.Areas.Count}/{etabs.Areas.Count} areas, {back.LineAssigns.Count}/{etabs.LineAssigns.Count}, {back.AreaAssigns.Count}/{etabs.AreaAssigns.Count}");
             var left = EdbSave.Differences(back, etabs).Where(d => !d.Contains("File saved as")).ToList();
@@ -237,6 +287,57 @@ static class EdbSaveObjects2Tests
                     .Where(d => d.Section == 2 && !d.Path.StartsWith("/Materials", StringComparison.Ordinal) && !d.Path.StartsWith("/FrameSections", StringComparison.Ordinal)).ToList(); // what ETABS works out again on a table save (section 1 story diaphragm lists, material curves, frame section colours) aside
                 File.Delete(output);
                 Check(diffs.Count == 0, string.Join(" | ", diffs.Take(6).Select(d => $"{d.Section} {d.Path}: {d.Ours} / {d.Theirs}")));
+            });
+
+        // Strips on the run copy with wall and opening corners along them (N07-N11, 2026-12-05, through the strip table):
+        // stations every FLOORMESHMAXSIZE (1 m), cuts 2 x MERGETOL (0.002 m) either side, a break (mark 1) at each area
+        // corner of the level within the strip's width, even one 0.0038 m before its start (N10). The strip record as
+        // ETABS saved it, GUIDs and the last digit of a double aside.
+        foreach (var (file, name, a, b, w) in new[]
+        {
+            ("N07-strip-760-762", "CPM-STRIP2", "717", "722", 1.0), ("N08-strip-760-850", "CPM-N08", "717", "888", 1.0),
+            ("N09-strip-756-758", "CPM-N09", "878", "876", 1.0), ("N10-strip-572-600", "CPM-N10", "879", "880", 1.0),
+            ("N11-strip-760-762-w05", "CPM-N11", "717", "722", 0.5),
+        })
+            yield return ($"edb edits: {file} strip written as ETABS saved it", () =>
+            {
+                var etabsFile = Path.Combine(named, file + ".EDB");
+                if (!File.Exists(etabsFile)) return;
+                var model = ProgramModel.Open(copy);
+                new EdbEdits(model).AddStrip(name, a, b, w, w);
+                var output = Path.Combine(Path.GetTempPath(), "cpm-" + file + ".EDB");
+                model.Write(output);
+                static bool Same(string x, string y) => double.TryParse(x, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var p)
+                    && double.TryParse(y, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var q) && Math.Abs(p - q) <= 1e-14 * Math.Max(1, Math.Abs(p));
+                var diffs = ProgramFileDiff.Of(ProgramModel.Open(output), ProgramModel.Open(etabsFile), new HashSet<int> { 1, 2, 3, 5, 6, 7, 8, 9, 10, 11 })
+                    .Where(d => d.Path.StartsWith("/5/", StringComparison.Ordinal) && !d.Path.Contains("Guid", StringComparison.OrdinalIgnoreCase) && !Same(d.Ours, d.Theirs)).ToList();
+                File.Delete(output);
+                Check(diffs.Count == 0, diffs.Count + ": " + string.Join(" | ", diffs.Take(6).Select(d => $"{d.Path}: {d.Ours} / {d.Theirs}")));
+            });
+
+        // The strip series (samples/strips 501-507 on edits3/120, mm, general mesh 750, merge 2): every record of each
+        // strip as ETABS saved it, the slab corners projected along it (mark 2) and the covers from the preferences.
+        var samples = Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(folder)!)!, "edb-older-versions", "samples");
+        foreach (var (file, strips) in new (string, (string, string, string, double, double)[])[]
+        {
+            ("501-strip-w05", [("CSA1", "19", "22", 500, 500)]), ("502-strip-half", [("CSA1", "19", "20", 1000, 1000)]),
+            ("503-strip-w3", [("CSA1", "19", "22", 3000, 3000)]), ("504-strip-otherdir", [("CSA1", "19", "21", 1000, 1000)]),
+            ("505-strip-reversed", [("CSA1", "22", "19", 1000, 1000)]), ("506-strip-taper", [("CSA1", "19", "22", 1000, 2000)]),
+            ("507-two-strips", [("CSA1", "19", "22", 1000, 1000), ("CSA2", "20", "23", 1000, 1000)]),
+        })
+            yield return ($"edb edits: strip {file} written as ETABS saved it", () =>
+            {
+                var etabsFile = Path.Combine(samples, "strips", file + ".EDB");
+                var start = Path.Combine(samples, "edits3", "120-null-area-opening-slab1.EDB");
+                if (!File.Exists(etabsFile) || !File.Exists(start)) return;
+                var model = ProgramModel.Open(start);
+                foreach (var (name, a, b, w1, w2) in strips) new EdbEdits(model).AddStrip(name, a, b, w1, w2);
+                var output = Path.Combine(Path.GetTempPath(), "cpm-" + file + ".EDB");
+                model.Write(output);
+                var diffs = ProgramFileDiff.Of(ProgramModel.Open(output), ProgramModel.Open(etabsFile), new HashSet<int> { 1, 2, 3, 5, 6, 7, 8, 9, 10, 11 })
+                    .Where(d => d.Path.StartsWith("/5/", StringComparison.Ordinal) && !d.Path.Contains("Guid", StringComparison.OrdinalIgnoreCase)).ToList();
+                File.Delete(output);
+                Check(diffs.Count == 0, diffs.Count + ": " + string.Join(" | ", diffs.Take(6).Select(d => $"{d.Path}: {d.Ours} / {d.Theirs}")));
             });
 
         // Two auto hinges on one beam (N04 on the run copy, 2026-12-05): B608 at LVL 03-TOC, M3 at 0.05 and 0.95.

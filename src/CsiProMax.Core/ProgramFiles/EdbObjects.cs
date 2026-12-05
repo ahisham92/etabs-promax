@@ -89,7 +89,7 @@ public static partial class EdbModel
         public Value? S11 { get; init; }
         List<Value> pointNames = [], joints = [], frames = [], shells4 = [];
         List<List<Value>> lineBays = [], areaBays = [];
-        List<string> piers = [], loadSets = [];
+        List<string> piers = [], spandrels = [], loadSets = [];
 
         // List 4 holds the null lines (Draw > Draw Null Lines): LINE "L1" LINE "830" "1027" 0 in ETABS 23.2's .$et of
         // R26 on Ahmed's run copy (2026-12-05), Kind2 4 on the frame record.
@@ -99,6 +99,7 @@ public static partial class EdbModel
         void Objects()
         {
             piers = s8.Items!.Where(v => v.Kind == Kind.List && v.Items is not null).SelectMany(v => v.Items!).Where(v => v.Class == "WallPier").Select(p => p.Field("Name")!.Text).ToList();
+            spandrels = s8.Items!.Where(v => v.Kind == Kind.List && v.Items is not null).SelectMany(v => v.Items!).Where(v => v.Class == "WallSpandrel").Select(p => p.Field("Name")!.Text).ToList();
             loadSets = Records(s6, 1).Select(r => r.Field("Name")!.Text).ToList();
             if (s3?.Items is null || s4?.Items is null) return;
             pointNames = Records(s3, 0);
@@ -119,7 +120,9 @@ public static partial class EdbModel
             foreach (var x in frames) f.TryAdd((LineName(x), Story(x.Field("Story")!.Number)), x.Field("Name")!.Text);
             var a = new Dictionary<(string, string), string>();
             foreach (var x in shells4) a.TryAdd((AreaName(x), Story(x.Field("Story")!.Number)), x.Field("Name")!.Text);
-            return new ObjectNames(j, f, a);
+            // The combinations ETABS's .e2k leaves out: its default design ones (request 13, K06).
+            var auto = Records(s6, 5).Where(c => c.Items is { Count: > 48 } ci && ci[48].Number == 1).Select(c => c.Field("Name")!.Text).ToHashSet(StringComparer.Ordinal);
+            return new ObjectNames(j, f, a) { AutoCombos = auto };
         }
 
         /// <summary>Puts each frame's slab line release (fields 129 and 130, shear and moment, each [left, right]: R27-R29 on
@@ -193,6 +196,16 @@ public static partial class EdbModel
         }
 
         /// <summary>The groups (not the program's own "All"), their design flags and the objects they hold.</summary>
+        // Section cuts of the one shape ETABS's save showed (I08 of batch I); see EdbSectionCuts.
+        void SectionCuts()
+        {
+            if (s7.Field("SectionCuts")?.Items is not { Count: > 0 } cuts) return;
+            var proven = cuts.Where(EdbSectionCuts.Proven).ToList();
+            if (proven.Count == 0) return;
+            Heading(EdbSectionCuts.Heading);
+            foreach (var c in proven) text.Append("  ").Append(EdbSectionCuts.Line(c.Items![1].Text)).Append("\r\n");
+        }
+
         void Groups()
         {
             Heading("GROUPS");
@@ -339,16 +352,12 @@ public static partial class EdbModel
                         words.AddRange(["LENGTHOFFI", N(Ratio(0) * length), "LENGTHOFFJ", N(Ratio(1) * length)]);
                         if (Ratio(2) != 0) words.AddRange(["RIGIDZONE", N(Ratio(2))]);
                     }
-                    // The labels list of six eight-byte slots (field 64): M3 releases in the upper half of the third (1 I,
-                    // 2 J, 3 both), the pier label's place in the sixth. Other releases are not proven, so not written.
+                    // The labels list of six eight-byte slots (field 64): M2 releases in the lower half of the third and M3
+                    // in its upper half (1 I, 2 J, 3 both; R30, R31), the pier and spandrel labels in the sixth. Other
+                    // releases are not proven, so not written.
                     var slots = f.Items[64].Items is { Count: 6 } six && six.All(v => v.Kind == Kind.Double) ? six : null;
-                    if (slots is not null && BitConverter.ToInt64(slots[2].Bytes) is var release && release != 0 && (release & 0xFFFFFFFF) == 0)
-                        switch (release >> 32)
-                        {
-                            case 1: words.AddRange(["RELEASE", Q("M3I")]); break;
-                            case 2: words.AddRange(["RELEASE", Q("M3J")]); break;
-                            case 3: words.AddRange(["RELEASE", Q("M3I M3J")]); break;
-                        }
+                    if (slots is not null && BitConverter.ToInt64(slots[2].Bytes) is var release && release != 0 && (release & 0xFFFFFFFF) <= 3 && release >> 32 <= 3)
+                        words.AddRange(["RELEASE", Q(EdbSave.ReleaseText((int)(release & 0xFFFFFFFF), (int)(release >> 32)))]);
                     var angle = f.Field("Angle")!.Double;
                     if (angle != 0) words.AddRange(["ANG", N(angle)]);
                     var cardinal = f.Field("CardinalPoint")!.Number;
@@ -357,7 +366,12 @@ public static partial class EdbModel
                     if (I(f, 61) == 1) words.AddRange(["TRANSFORMSTIFF", Q("Yes")]);
                     if (f.Field("StationBySpacing")!.Number != 0) words.AddRange(["MAXSTASPC", N(f.Field("MaxStaSpacing")!.Double)]);
                     else words.AddRange(["MINNUMSTA", Whole(f.Field("MinNumSta")!.Number)]);
-                    if (slots is not null && BitConverter.ToInt64(slots[5].Bytes) is var pier && pier > 0 && pier <= piers.Count) words.AddRange(["PIER", Q(piers[(int)pier - 1])]);
+                    // The sixth slot: the pier label's place in the lower half, the spandrel label's in the upper (R33, SP1).
+                    if (slots is not null && BitConverter.ToInt64(slots[5].Bytes) is var label5)
+                    {
+                        if ((label5 & 0xFFFFFFFF) is var pier && pier > 0 && pier <= piers.Count) words.AddRange(["PIER", Q(piers[(int)pier - 1])]);
+                        if ((label5 >> 32) is var spandrel && spandrel > 0 && spandrel <= spandrels.Count) words.AddRange(["SPANDREL", Q(spandrels[(int)spandrel - 1])]);
+                    }
                     if (Child(f, "S_FrameAutoMesh") is { } mesh && I(mesh, 0) != 0)
                     {
                         words.AddRange(["AUTOMESH", Q("YES"), "MESHATINTERSECTIONS", Q("YES")]);

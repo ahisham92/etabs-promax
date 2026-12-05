@@ -225,7 +225,7 @@ public static partial class EdbModel
 
     /// <summary>The run record's fields after its first two as the bytes the file holds; a model first made in an older
     /// version holds two texts where 23.2 holds a 0 byte for each, and they are counted as that byte.</summary>
-    static byte[] RunBytes(Value run) =>
+    internal static byte[] RunBytes(Value run) =>
         Bytes([.. run.Items!.Skip(2).Select(v => v.Kind == Kind.Text ? new Value { Kind = Kind.Byte, Number = 0 } : v)]);
 
     sealed partial class Writer

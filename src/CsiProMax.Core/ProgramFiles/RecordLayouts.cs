@@ -58,6 +58,16 @@ public sealed class RecordLayouts
 
     public static RecordLayouts Parse(string text) => Parse(text, null);
 
+    /// <summary>One record written as the program writes it (its flag byte, class, format and fields), read with these
+    /// layouts: for records kept as seeds (Seeds/records-etabs.txt).</summary>
+    public Value ReadRecord(byte[] data, int version = int.MaxValue)
+    {
+        var one = new RecordLayouts();
+        foreach (var (key, fields) in layouts) one.layouts[key] = fields;
+        one.sections[0] = Fields("o");
+        return new RecordReader(data, one, version).ReadSection(0, 0, data.Length).Items![0];
+    }
+
     /// <summary>The lines of <paramref name="text"/> over those of <paramref name="under"/>: a line of the same class
     /// and format replaces the one below it, so a program built on another's records only names what it writes
     /// differently (SAFE over ETABS).</summary>

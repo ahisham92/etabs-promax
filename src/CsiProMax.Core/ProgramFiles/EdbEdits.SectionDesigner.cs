@@ -153,7 +153,7 @@ public sealed partial class EdbEdits
         var segment = Blank("S_StripSegment", 2);
         var g = segment.Items!;
         SetDoubles(g, (0, x1), (1, y1), (2, x2), (3, y2), (4, length), (6, width), (7, width), (8, endWidth), (9, endWidth), (12, z), (13, z));
-        var stations = StripStations(fa[JStory].Number, x1, y1, x2, y2, z, length, width, endWidth, joints);
+        var (stations, spacing) = StripStations(fa[JStory].Number, x1, y1, x2, y2, z, length, width, endWidth, joints);
         g[10].Number = stations.Count;
         g[11].Items = stations;
 
@@ -165,9 +165,12 @@ public sealed partial class EdbEdits
         var ia = joints.IndexOf(a) + 1; var ib = joints.IndexOf(b) + 1;
         f[6].Items = [new Value { Kind = Kind.Int32, Number = ia }, new Value { Kind = Kind.Int32, Number = ib }];
         foreach (var k in new[] { 7, 9, 10, 11, 12, 31, 35 }) f[k].Number = 1;
-        SetDouble(f[13], StationSpacing);
+        SetDouble(f[13], spacing);
         f[14].Number = rebars[0].k + 1;
-        SetDouble(f[19], 24); SetDouble(f[20], 24);
+        // Top and bottom distance to the outer layer: the slab preferences' covers plus half the preferred bar
+        // (series 15 + 18/2 = 24 mm; run copy N06-N11 0.07 + 0.018/2 = 0.079 m).
+        var (top, bottom) = StripCovers();
+        SetDouble(f[19], top); SetDouble(f[20], bottom);
         f[33].Items = Enumerable.Range(0, 10).Select(_ => new Value { Kind = Kind.Byte, Number = 1 }).ToList();
         f[34].Items = Enumerable.Range(0, 10).Select(_ => new Value { Kind = Kind.Byte, Number = 1 }).ToList();
         SetDouble(f[37], 1);
@@ -177,15 +180,46 @@ public sealed partial class EdbEdits
         var span = Blank("S_Span", 1);
         span.Items![12] = Named(Blank("S_StripSpanDesignData", 1), span.Items[12].Name);
         f[41].Items = [span];
-        f[42].Number = 1; f[43].Number = 1;
+        // The strip's story number (series one story: 1; run copy N06 LVL 03-TOC 4, N07-N11 LVL 02-TOC 5).
+        f[42].Number = fa[JStory].Number; f[43].Number = 1;
         strips.Add(strip);
         Connect(a, StripObject, strips.Count);
         Connect(b, StripObject, strips.Count);
         Changed();
     }
 
-    const double StationSpacing = 750, CutOffset = 4, OnLine = 1e-6;
-    const int MarkNormal = 0, MarkAreaCorner = 2, MarkSupport = 6;
+    const double OnLine = 1e-6;
+    const int MarkNormal = 0, MarkBandCorner = 1, MarkAreaCorner = 2, MarkSupport = 6;
+
+    /// <summary>The station spacing and the cut offset of a new strip: the floor mesh's largest size and twice the merge
+    /// tolerance (series 750 and 2 -> 4 mm; the run copy's N07-N11, 2026-12-05: 1 and 0.001 -> 0.002 m).</summary>
+    (double Spacing, double Offset) StripMesh()
+    {
+        var s1 = Model.Section(1);
+        var run = s1.Items?.FirstOrDefault(v => v.Class == "RunArray") ?? throw NoTemplate("the run options");
+        var bytes = EdbModel.RunBytes(run);
+        if (bytes.Length < 64) throw NoTemplate("the floor mesh size");
+        var spacing = BitConverter.ToDouble(bytes, 48);
+        var merge = s1.Items![7].Items![1].Double;
+        if (!(spacing > 0) || !(merge > 0)) throw Refused("a strip in a model with no floor mesh size or merge tolerance");
+        return (spacing, 2 * merge);
+    }
+
+    (double Top, double Bottom) StripCovers()
+    {
+        var pref = Model.Section(8).Field("ConcreteSlab")?.Items ?? throw NoTemplate("the concrete slab design preferences");
+        var rebars = Model.Section(PropertiesSection).Field("Rebars")?.Items ?? throw NoTemplate("the rebar sizes");
+        if (pref.Count <= 114 || pref[114].Number is var bar && (bar < 1 || bar > rebars.Count)) throw NoTemplate("the slab preferences' bar size");
+        var half = (rebars[(int)pref[114].Number - 1].Field("Diameter") ?? throw NoTemplate("a rebar diameter")).Double / 2;
+        return (pref[112].Double + half, pref[113].Double + half);
+    }
+
+    /// <summary>Whether the floor mesh is general (run record byte 28 = 3) rather than rectangular (1).</summary>
+    bool StripMeshGeneral()
+    {
+        var run = Model.Section(1).Items?.FirstOrDefault(v => v.Class == "RunArray") ?? throw NoTemplate("the run options");
+        return EdbModel.RunBytes(run)[28] switch { 3 => true, 1 => false, var b => throw Refused($"a strip in a model whose floor mesh type ({b}) no capture showed") };
+    }
 
     /// <summary>The design stations of a one-segment strip as ETABS 23.2 saves them (121, 414, 501-507). The strip is
     /// broken at its ends and at each column on its line (supports, numbered from 1, mark 6) and where a corner of a
@@ -194,10 +228,11 @@ public sealed partial class EdbEdits
     /// 750. Each station has two cuts 4 before and after it, across the strip's width there. What the series did not
     /// show is refused: an end without a column, a column within the strip's width off its line, a wall corner or a
     /// beam crossing inside it.</summary>
-    List<Value> StripStations(long story, double x1, double y1, double x2, double y2, double z, double length, double width, double endWidth, List<Value> joints)
+    (List<Value> Stations, double Spacing) StripStations(long story, double x1, double y1, double x2, double y2, double z, double length, double width, double endWidth, List<Value> joints)
     {
         double ux = (x2 - x1) / length, uy = (y2 - y1) / length;
-        double Along(Value j) => (j.Items![JX].Double - x1) * ux + (j.Items[JY].Double - y1) * uy;
+        // Divided by the length last, as ETABS does (N07: 0.2715044878105723 to the last digit).
+        double Along(Value j) => ((j.Items![JX].Double - x1) * (x2 - x1) + (j.Items[JY].Double - y1) * (y2 - y1)) / length;
         double Across(Value j) => -(j.Items![JX].Double - x1) * uy + (j.Items[JY].Double - y1) * ux;
         Value Joint(Value position) => joints[(int)position.Number - 1];
         bool OnLevel(Value j) => j.Items![JStory].Number == story && Math.Abs(j.Items[JZ].Double - z) <= OnLine * Math.Max(1, Math.Abs(z));
@@ -232,8 +267,16 @@ public sealed partial class EdbEdits
         }
         if (!supports.Any(t => t <= tolerance) || !supports.Any(t => t >= length - tolerance))
             throw Refused("a strip with an end where no column stands; the series' strips ended at columns");
+        var (spacing, offset) = StripMesh();
 
-        var corners = new List<double>();
+        // Two rules, by the floor mesh. A general mesh (the series, mm): every corner of a floor or opening of the level
+        // projected along the strip, however far off it (mark 2). A rectangular mesh (the run copy, m; N07-N11,
+        // 2026-12-05): only corners of the level's areas (walls, floors, openings) within the strip's width either
+        // side (mark 1), even a hair before its start (N10: F50's corner 0.0038 m before it, within twice the cut
+        // offset); corners further off (N07 c -1.05, N09 c 2.1, floor corners 2.3 m away) and corners well before the
+        // start (N08 t -0.36, N10 -0.37) make no break.
+        var general = StripMeshGeneral();
+        var corners = new List<(double t, int mark)>();
         foreach (var shell in List(ObjectsSection, ShellList, "shells"))
         {
             var sf = shell.Items!;
@@ -241,26 +284,37 @@ public sealed partial class EdbEdits
             foreach (var j in (sf[SJoints].Items ?? []).Select(Joint))
             {
                 var t = Along(j);
-                if (t <= tolerance || t >= length - tolerance) continue;
-                if (sf[SKind].Number == FloorKind) corners.Add(t);
-                else if (!supports.Any(s => Math.Abs(s - t) <= tolerance)) throw Refused("a strip along which a wall corner falls; the series had none");
+                if (general)
+                {
+                    if (t <= tolerance || t >= length - tolerance) continue;
+                    if (sf[SKind].Number == FloorKind) corners.Add((t, MarkAreaCorner));
+                    else if (!supports.Any(s => Math.Abs(s - t) <= tolerance)) throw Refused("a strip along which a wall corner falls in a general floor mesh; the series had none");
+                    continue;
+                }
+                var w = width + Math.Clamp(t / length, 0, 1) * (endWidth - width);
+                if (Math.Abs(Across(j)) > w + tolerance) continue;
+                if (t < -2 * offset || t > length + 2 * offset) continue;
+                if (Math.Abs(t) <= tolerance || Math.Abs(t - length) <= tolerance) continue;
+                if (t > length) throw Refused("a strip with an area corner just past its end; the captures showed one only before its start");
+                corners.Add((t, MarkBandCorner));
             }
         }
 
         // Break points in order, a support winning over a corner at the same place.
-        var breaks = supports.Select(t => (t, mark: MarkSupport)).Concat(corners.Select(t => (t, mark: MarkAreaCorner)))
+        var breaks = supports.Select(t => (t, mark: MarkSupport)).Concat(corners)
             .OrderBy(p => p.t).ThenByDescending(p => p.mark).ToList();
         var points = new List<(double t, int mark)>();
         foreach (var p in breaks)
             if (points.Count == 0 || p.t - points[^1].t > tolerance) points.Add(p);
-        points[0] = (0, MarkSupport);
+        var first = points.FindIndex(p => p.mark == MarkSupport);
+        points[first] = (0, MarkSupport);
         points[^1] = (length, MarkSupport);
 
         var stations = new List<(double d, int mark)> { points[0] };
         for (var k = 1; k < points.Count; k++)
         {
             double from = points[k - 1].t, to = points[k].t;
-            var parts = (int)Math.Ceiling((to - from) / StationSpacing - 1e-9);
+            var parts = (int)Math.Ceiling((to - from) / spacing - 1e-9);
             for (var p = 1; p < parts; p++) stations.Add((from + p * (to - from) / parts, MarkNormal));
             stations.Add((to, points[k].mark));
         }
@@ -283,14 +337,15 @@ public sealed partial class EdbEdits
             }
             else
             {
+                // Before the first support (N10: an area corner 0.0038 m before the start) both read -1.
                 s[4].Number = 0;
-                s[5].Number = support;
-                s[6].Number = support;
+                s[5].Number = support == 0 ? -1 : support;
+                s[6].Number = support == 0 ? -1 : support;
             }
             s[7].Number = mark;
             var w = width + d / length * (endWidth - width);
-            s[8] = Named(StripCut(d - CutOffset), s[8].Name);
-            s[9] = Named(StripCut(d + CutOffset), s[9].Name);
+            s[8] = Named(StripCut(d - offset), s[8].Name);
+            s[9] = Named(StripCut(d + offset), s[9].Name);
             list.Add(station);
 
             Value StripCut(double c)
@@ -311,7 +366,7 @@ public sealed partial class EdbEdits
                 return cut;
             }
         }
-        return list;
+        return (list, spacing);
     }
 
     /// <summary>One of a cut's three empty stress checks: four zero records of 29 bytes (121, 501-507).</summary>
