@@ -203,6 +203,7 @@ public static partial class EdbSave
         differ.AddRange(ForceControlledRowDifferences(target, RowForceControlled(before, target), bytes));
         differ.AddRange(InteractingRowDifferences(target, RowInteractingHinges(before, target), bytes));
         differ.AddRange(FiberHingeRowDifferences(target, RowFiberHinges(before, target), bytes));
+        differ.AddRange(DesignPrefRowDifferences(before, target, bytes));
         differ.AddRange(TargetRowDifferences(before, target, bytes));
         if (Releases(back) != Releases(target)) differ.Add("slab line releases: the file reads back " + Releases(back).Replace("\n", "; ") + ", the Engine has " + Releases(target).Replace("\n", "; "));
         // A joint with nothing but USERJOINT "Yes" (add_joints) has no line in the program's own text: ETABS 23.2 writes
@@ -482,9 +483,12 @@ public static partial class EdbSave
             }
             Do($"{name}: {p.Auto!.Code} {p.Auto.Kind.ToLowerInvariant()}, as ETABS's own automatic load {E2kText.Unquote(tokens[2])}", e => e.SetAutoLateral(name, tokens, angle));
         }
+        // A code load the forms set as rows of ETABS's auto load tables (EdbSave.AutoLoadRows.cs, Ahmed 2026-12-05).
+        AutoRowPlan(now, fileAuto, nowAuto, autos, Do);
         foreach (var (pattern, lines) in fileAuto)
         {
             if (now.LoadPatterns.Find(x => x.Name == pattern) is not { Auto: null }) continue;
+            if (autos.ContainsKey(pattern)) continue;
             if (nowAuto.TryGetValue(pattern, out var keptAuto) && keptAuto.SequenceEqual(lines)) continue;
             // Only the top or bottom story moved off a story that is deleted (S04): the story delete moves it as ETABS did.
             if (keptAuto is not null && keptAuto.Count == lines.Count && keptAuto.Zip(lines).All(x => x.First == x.Second || OnlyStoryGone(x.Second, x.First, now.Stories.Select(st => st.Name).ToHashSet(StringComparer.Ordinal)))) continue;
@@ -1400,6 +1404,7 @@ public static partial class EdbSave
         ForceControlledPlan(was, now, Do);
         InteractingHingePlan(was, now, Do);
         FiberHingePlan(was, now, Do);
+        DesignPrefPlan(was, now, Do);
         TargetPlan(was, now, Do);
 
         // Everything else the two models hold, compared as text: any other difference is named.
@@ -1701,6 +1706,7 @@ public static partial class EdbSave
         var (a, b) = (before.DefinitionTables ?? [], target.DefinitionTables ?? []);
         Dictionary<string, List<Dictionary<string, string>>>? fromText = null;
         HashSet<string>? rowLinks = null, rowHinges = null;
+        (HashSet<string> Written, Dictionary<string, string> Why)? autoRows = null;
         foreach (var table in a.Keys.Union(b.Keys, StringComparer.OrdinalIgnoreCase).OrderBy(t => t, StringComparer.Ordinal))
         {
             // Another program's own table (SAP2000's or SAFE's, kept while the model was made for it, set_model_program) is
@@ -1710,6 +1716,8 @@ public static partial class EdbSave
             var gone = Unmatched(was, now);
             var added = Unmatched(now, was);
             if (gone.Count == 0 && added.Count == 0) continue;
+            // Steel preferences and pier overwrites are written from their rows (DesignPrefPlan) and read back field by field.
+            if (DesignPrefTable(table) && b.ContainsKey(table)) continue;
             fromText ??= CsiProMax.CsiTables.EtabsTableRows.Of(target);
             var said1 = fromText.FirstOrDefault(kv => kv.Key.Equals(table, StringComparison.OrdinalIgnoreCase)).Value ?? [];
             var shown = added.Where(r => !said1.Any(t => Holds(t, r)))
@@ -1752,11 +1760,19 @@ public static partial class EdbSave
                 rowLinks ??= RowLinks(before, target);
                 shown = shown.Where(r => !rowLinks.Contains(r.GetValueOrDefault("Name") ?? "")).ToList();
             }
+            // A code load set by the forms' rows is written as ETABS's own automatic load record (AutoRowPlan).
+            var autoWhy = "";
+            if (IsAutoRowTable(table))
+            {
+                autoRows ??= AutoRowsWritten(target);
+                shown = shown.Where(r => !autoRows.Value.Written.Contains(r.GetValueOrDefault("Name") ?? "")).ToList();
+                autoWhy = string.Join("; ", shown.Select(r => autoRows.Value.Why.GetValueOrDefault(r.GetValueOrDefault("Name") ?? "")).Where(w => w is { Length: > 0 }).Distinct());
+            }
             // Design optimization targets written from their rows (EdbSave.Targets.cs, J03 and J04) or named with why.
             if (TargetRefusal(table, before, target) is { } targetWhy) { if (targetWhy.Length > 0) said.Add(targetWhy); continue; }
             if (shown.Count == 0) continue;
             var names = shown.Select(r => r.GetValueOrDefault("Name") ?? r.Values.FirstOrDefault() ?? "").Where(n => n.Length > 0).Distinct().Take(4).ToList();
-            var whose = names.Count > 0 ? " (" + string.Join(", ", names) + ")" : "";
+            var whose = names.Count > 0 ? " (" + string.Join(", ", names) + (autoWhy.Length > 0 ? ": " + autoWhy : "") + ")" : "";
             said.Add(table.StartsWith("Engine - ", StringComparison.Ordinal)
                 ? $"a change to the Engine's own {table[9..]} rows{whose}, which the program's file has no place for, is not written into the .EDB by the Engine yet"
                 : $"a change to the {table} rows{whose} is not written into the .EDB by the Engine yet");
