@@ -189,6 +189,26 @@ static class TesterBugTests
             Equal("", string.Join("; ", steps.Where(s => (s.Detail + s.Full).Contains("\\u00", StringComparison.Ordinal) || s.Detail.StartsWith("\"{", StringComparison.Ordinal) || s.Detail.StartsWith("\"[", StringComparison.Ordinal)).Select(s => s.Name + ": " + s.Detail)), "answers that are not readable");
         });
 
+        yield return ("SAFE tester 2026-12-05: the field test never waits for ever on Windows' process list before its first step", () =>
+        {
+            // The kind of bug: a hidden PowerShell's output read to its end before the time limit, so a process list
+            // (WMI) that never answers holds the caller for ever. The SAFE field test sat at "Step 0" for 202 minutes.
+            var found = new List<string>();
+            foreach (var (path, text) in SourceText.Files("src/CsiProMax.Assistant"))
+            {
+                if (!text.Contains("\"powershell.exe\"", StringComparison.Ordinal) || !text.Contains("Get-CimInstance", StringComparison.Ordinal)) continue;
+                if (path.EndsWith("/HiddenPowerShell.cs", StringComparison.Ordinal)) continue;
+                if (Regex.IsMatch(text, @"Get-CimInstance[\s\S]{0,800}StandardOutput\.ReadToEnd\(\)")) found.Add(path);
+            }
+            Equal("", string.Join("\n", found), "a Get-CimInstance whose output is read with no time limit (use HiddenPowerShell.Output)");
+            var shell = System.IO.File.ReadAllText(System.IO.Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/HiddenPowerShell.cs"));
+            Check(shell.Contains("ReadToEndAsync", StringComparison.Ordinal) && shell.Contains("Kill(entireProcessTree: true)", StringComparison.Ordinal), "HiddenPowerShell reads within its limit and ends a PowerShell that did not answer");
+            foreach (var file in new[] { "src/CsiProMax.Assistant/Field/ScratchProgram.cs", "src/CsiProMax.Assistant/Program.cs" })
+                Check(System.IO.File.ReadAllText(System.IO.Path.Combine(SourceText.Root(), file)).Contains("HiddenPowerShell.Output(", StringComparison.Ordinal), file + " asks the process list through HiddenPowerShell");
+            var field = System.IO.File.ReadAllText(System.IO.Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/FieldTest.cs"));
+            Check(field.IndexOf("looking for test copies an earlier run left open", StringComparison.Ordinal) is var said and > 0 && said < field.IndexOf("o.EndLeftCopies()", StringComparison.Ordinal), "the progress window names the wait before the first step");
+        });
+
         yield return ("first tester: the self test asks each program for its own tools and tables, never ETABS's by name", () =>
         {
             // The kind of mistake: a table name written into shared code. A table is read by a key the program listed.
