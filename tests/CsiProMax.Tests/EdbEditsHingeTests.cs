@@ -239,6 +239,13 @@ static class EdbEditsHingeTests
             {
                 // As ETABS's own table save reads K-FC-PMM-B back.
                 var r = new Dictionary<string, string> { ["Name"] = name, ["CapFactor"] = "1.1", ["DropLoad"] = "No", ["IO"] = "1", ["LS"] = "1", ["CP"] = "1", ["IntSurfType"] = "ASCE 41-13", ["AxLoadDisp"] = "EPP" };
+        yield return ("EDB hinges: fiber P-M3 and P-M2-M3 hinges written as ETABS 23.2 saved K02 (batch K), a fiber's own curve refused", () =>
+        {
+            var m = Open(EdbEditsTests.Model());
+            var model = new CsiProMax.Model.StructuralModel();
+            Dictionary<string, string> F(string name, string num, string area, string c2, params (string, string)[] more)
+            {
+                var r = new Dictionary<string, string> { ["Name"] = name, ["FiberNum"] = num, ["Area"] = area, ["Coord2"] = c2, ["Material"] = "4000Psi", ["SSCurve"] = "" };
                 foreach (var (k, v) in more) r[k] = v;
                 return r;
             }
@@ -317,6 +324,27 @@ static class EdbEditsHingeTests
             Check(s[6].Items![0].Double == -1 && s[7].Items![4].Double == 0.05 && s[8].Items![54].Double == 0.011 && s[15].Double == 2 && s[16].Double == 300 && s[17].Double == 400, "user surface point by point, curves inside, and its scale factors");
             Check(EdbSave.InteractingHingeFromRows(model, "I-MM-USER", out var user) is null && user!.Contains("IntSurfType"), "a user surface on M2M3 refused: " + user);
             Check(EdbSave.InteractingHingeFromRows(model, "I-PM2-TWO", out var t2) is null && t2!.Contains("NumForces"), "two PM2 forces refused: " + t2);
+                ["Hinge Definitions - Fiber PM3"] = [F("K-F3-B", "1", "440", "-200"), F("K-F3-B", "2", "400", "200"), F("K-F3-C", "1", "400", "-200", ("SSCurve", "SSC1"))],
+                ["Hinge Definitions - Fiber PM2M3"] = [
+                    F("K-F23-B", "1", "400", "-200", ("FiberOpt", "User"), ("LengthType", "Relative"), ("SSRelLen", "0.11"), ("Coord3", "-100")),
+                    F("K-F23-B", "2", "400", "200", ("Coord3", "100")), F("K-F23-B", "3", "300", "0", ("Coord3", "50")),
+                    F("K-F23-ABS", "1", "400", "-200", ("FiberOpt", "User"), ("LengthType", "Absolute"), ("SSAbsLen", "300"), ("Coord3", "-100"))],
+            };
+            foreach (var name in new[] { "K-F3-B", "K-F23-B" })
+            {
+                var h = EdbSave.FiberHingeFromRows(model, name, out var why);
+                Check(h is not null, name + ": " + why);
+                new EdbEdits(m).AddFiberHinge(name, h!);
+            }
+            var back = Open(m.Write());
+            Value H(string n) => Hinges(back)!.Single(x => x.Field("Name")!.Text == n);
+            string Fibers(string n) => string.Join("; ", H(n).Field("FiberHinge")!.Field("Fibers")!.Items!.Select(f => $"{f.Field("Material")!.Number} {f.Field("Area")!.Double} {f.Field("Coord2")!.Double} {f.Field("Coord3")!.Double}"));
+            Check(H("K-F3-B").Items![2].Number == 12 && H("K-F23-B").Items![2].Number == 11, "P-M3 is 12, P-M2-M3 is 11");
+            Check(Fibers("K-F3-B") == "1 440 -200 0; 1 400 200 0", "P-M3 fibers: " + Fibers("K-F3-B"));
+            Check(Fibers("K-F23-B") == "1 400 -200 -100; 1 400 200 100; 1 300 0 50" && H("K-F23-B").Field("FiberHinge")!.Field("NFibers")!.Number == 3, "P-M2-M3 fibers: " + Fibers("K-F23-B"));
+            Check(H("K-F23-B").Field("Nonlinear")!.Items![10].Double == 0.11 && H("K-F3-B").Field("Nonlinear")!.Items![10].Double == 1, "relative length in nonlinear field 10 (P-M3 keeps 1)");
+            Check(EdbSave.FiberHingeFromRows(model, "K-F3-C", out var ss) is null && ss!.Contains("SSCurve"), "a fiber's own curve refused: " + ss);
+            Check(EdbSave.FiberHingeFromRows(model, "K-F23-ABS", out var abs) is null && abs!.Contains("relative"), "an absolute length refused: " + abs);
         });
 
         yield return ("EDB hinges: the first hinge of a model needs another file's hinge to copy, and other shapes are refused", () =>
