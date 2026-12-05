@@ -28,6 +28,7 @@ public static class EdbAutoLoads
         var top = Text("TopStory") is { Length: > 0 } t ? t : m.Stories[^1].Name;
         var bottom = Text("BottomStory") is { Length: > 0 } b ? b : m.Stories[0].Name;
         if (code.Family == "user-loads") return Forces(m, p, code, out why);
+        if (code.Family == LateralCodes.ProgramFamily) return Program(p, code, Text, top, bottom, out why);
         if (code.Kind == LateralCodes.Wind) return Wind(p, code, Text, top, bottom, out why);
         var dir = Text("Dir").ToUpperInvariant().Replace(" ", "");
         if (dir is not ("X" or "Y" or "X+ECC" or "Y+ECC" or "X-ECC" or "Y-ECC")) { why = $"the direction {Text("Dir")}"; return null; }
@@ -291,6 +292,52 @@ public static class EdbAutoLoads
                 return null;
         }
         return E2kText.Line(words) + "\n" + E2kText.Line(["WINDEXPOSURE", E2kText.Quote(p.Name), E2kText.Quote("SET"), E2kText.Quote("1"), "ANGLE", E2kText.Number(angle)]);
+    }
+
+    /// <summary>One of ETABS's own codes the Engine keeps as ETABS's words (<see cref="LateralCodes.ProgramCodes"/>): its
+    /// record's words at their defaults, each set to the Engine's input, the user period in place of the Ct words when
+    /// PERIODTYPE is USER.</summary>
+    static string? Program(LoadPattern p, LateralCode code, Func<string, string> text, string top, string bottom, out string why)
+    {
+        why = "";
+        var wind = code.Kind == LateralCodes.Wind;
+        var parts = LateralCodes.ProgramWords(code).Split('|');
+        var stories = new[] { "TOPSTORY", E2kText.Quote(top), "BOTTOMSTORY", E2kText.Quote(bottom) };
+        var words = new List<string> { wind ? "WIND" : "SEISMIC", E2kText.Quote(p.Name), E2kText.Quote(code.Name) };
+        if (!wind)
+        {
+            var dir = text("Dir").ToUpperInvariant().Replace(" ", "");
+            if (dir is not ("X" or "Y" or "X+ECC" or "Y+ECC" or "X-ECC" or "Y-ECC")) { why = $"the direction {text("Dir")}"; return null; }
+            words.AddRange(["DIR", E2kText.Quote(dir)]);
+            if (dir.Contains("ECC", StringComparison.Ordinal)) words.AddRange(["ECC", E2kText.Number(Number(text("Ecc")) ?? 0.05)]);
+            words.AddRange(stories);
+        }
+        var user = text("PERIODTYPE").Equals("USER", StringComparison.OrdinalIgnoreCase);
+        var userWord = LateralCodes.UserPeriodWord(LateralCodes.SpecOf(code.Kind, code.Name));
+        for (var part = 0; part < parts.Length; part++)
+        {
+            if (part == 1) words.AddRange(stories);
+            var w = E2kText.Tokenize(parts[part]);
+            for (var i = 0; i + 1 < w.Count; i += 2)
+            {
+                var key = w[i];
+                if (!wind && user && LateralCodes.PeriodWords.Contains(key)) continue;
+                var value = LateralCodes.FixedWords.Contains(key) ? E2kText.Unquote(w[i + 1]) : text(key);
+                if (value.Length == 0) { why = $"{key} has no value"; return null; }
+                if (code.Params.FirstOrDefault(x => x.Key == key)?.Choices is { } choices) value = choices.FirstOrDefault(c => c.Equals(value, StringComparison.OrdinalIgnoreCase)) ?? value;
+                else if (E2kText.TryNumber(value, out var d)) value = E2kText.Number(d);
+                var quoted = E2kText.IsQuoted(w[i + 1]);
+                if (!quoted && !E2kText.TryNumber(value, out _) && E2kText.TryNumber(E2kText.Unquote(w[i + 1]), out _)) { why = $"{key} needs a number: {value}"; return null; }
+                words.AddRange([key, quoted ? E2kText.Quote(value) : value]);
+                if (key == "PERIODTYPE" && user)
+                {
+                    if (userWord is null || Number(text(userWord)) is not { } t) { why = "a user period with no T"; return null; }
+                    words.AddRange([userWord, E2kText.Number(t)]);
+                }
+            }
+        }
+        var line = E2kText.Line(words);
+        return wind ? line + "\n" + E2kText.Line(["WINDEXPOSURE", E2kText.Quote(p.Name), E2kText.Quote("SET"), E2kText.Quote("1"), "ANGLE", E2kText.Number(Number(text("Angle")) ?? 0)]) : line;
     }
 
     static double? Number(string text) => double.TryParse(text, NumberStyles.Float, Inv, out var v) ? v : null;

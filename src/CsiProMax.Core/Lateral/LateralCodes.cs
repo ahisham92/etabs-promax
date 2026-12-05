@@ -129,7 +129,10 @@ public static class LateralCodes
 
     private static readonly string[] AsceExposure = ["B", "C", "D"];
 
-    public static IReadOnlyList<LateralCode> All { get; } = Build();
+    // Built on first use, after every static list below it (ProgramCodes, FixedWords) is set.
+    private static readonly Lazy<IReadOnlyList<LateralCode>> all = new(Build);
+
+    public static IReadOnlyList<LateralCode> All => all.Value;
 
     private static List<LateralCode> Build()
     {
@@ -189,8 +192,103 @@ public static class LateralCodes
             list.Add(new(code, Wind, "is875-wind", P(WindCommon("44", "m/s"), Range(),
                 [new("Category", "Terrain category", "2", ParamKind.Choice, ["1", "2", "3", "4"]), new("k1", "Risk k1", "1"), new("k3", "Topography k3", "1"), new("k4", "Importance k4", "1")]),
                 "IS 875 Part 3: Vz = Vb k1 k2 k3 k4, pz = 0.6 Vz², with k2 from the terrain category and height."));
+        foreach (var (kind, name, words) in ProgramCodes)
+            list.Add(new(name, kind, ProgramFamily, ProgramParams(kind, name, words),
+                $"{name} as ETABS 23.2 defines it: ETABS works the story forces out itself when it analyses the model.", "ETABS"));
         return list;
     }
+
+    /// <summary>The family of ETABS's own codes the Engine has no method of its own for: their inputs are ETABS's own
+    /// words, written into the model file as ETABS's record of the code, and ETABS works the forces out when it analyses
+    /// (house rule: results come from the program).</summary>
+    public const string ProgramFamily = "program";
+
+    /// <summary>ETABS 23.2's other codes (Define > Load Patterns, the Auto Lateral Load lists; coordinator 2026-12-05: the
+    /// Engine offers exactly ETABS's 31 seismic and 28 wind codes), each with the words of ETABS's own record at its
+    /// defaults, as ETABS saved it (request 11, L03 seismic and L04 wind, read back from the saved .EDB). In a wind code
+    /// "|" stands where the stories go.</summary>
+    internal static readonly (string Kind, string Name, string Words)[] ProgramCodes =
+    [
+        (Seismic, "AS 1170.4:2024", "PERIODTYPE \"PROGCALC\" KT 0.075 SITECLASS C KP 1.3 Z 0.09 SP 0.77 MU 2"),
+        (Seismic, "AS 1170 2007", "PERIODTYPE \"PROGCALC\" KT 0.075 SITECLASS C KP 1.3 Z 0.09 SP 0.77 MU 2"),
+        (Seismic, "ASCE 7-02", "PERIODTYPE \"PROGCALC\" CT 0.035 SEISMICGROUP \"I\" SITECLASS \"C\" Ss 1 S1 0.4 R 8"),
+        (Seismic, "Dominican Republic R-001", "PERIODTYPE \"PROGCALC\" Ss 1.55 S1 0.75 Fa 1 Fv 1.3 U 1 R 5.5"),
+        (Seismic, "KBC 2009", "PERIODTYPE \"PROGCALC\" CTTYPE 0 R 8 OMEGA 3 CD 5.5 I 1 SITECLASS \"SB\" Ss 2.29 S1 0.869"),
+        (Seismic, "KDS 41 17 00:2019", "PERIODTYPE \"PROGCALC\" CTTYPE 0 R 8 OMEGA 3 CD 5.5 I 1 SWAVE \"YES\" SITECLASS \"S2\" ZONE \"I\" S 1.55 TL 8"),
+        (Seismic, "KDS 41 17 00:2024", "PERIODTYPE \"PROGCALC\" CTTYPE 0 R 8 OMEGA 3 CD 5.5 I 1 SWAVE \"YES\" SITECLASS \"S2\" ZONE \"I\" S 1.55 TL 8"),
+        (Seismic, "NBCC 2025", "PERIODTYPE \"PROGCALC\" CTTYPE 0 STRUCTURETYPE \"SMF\" Rd 5 Ro 1.5 IE 1 Mv 1 S02 1 S05 0.68 S1 0.34 S2 0.18 S5 0.025 S10 0.0083"),
+        (Seismic, "NBCC 95", "TYPE \"MOMFRAME\" PERIODTYPE \"PROGCALC\" Za 4 Zv 4 I 1 F 1.3 R 4"),
+        (Seismic, "NEHRP 97", "PERIODTYPE \"PROGCALC\" CT 0.035 SEISMICGROUP \"I\" SITECLASS \"C\" Ss 1 S1 0.4 R 8"),
+        (Seismic, "NZS 1170 2004", "PERIODTYPE \"PROGCALC\" SITECLASS C Z 0.4 R 1.3 D 20 SP 0.7 MU 3 CONSIDERSP NO CONSSSTORY NO"),
+        (Seismic, "TCVN 9386:2012", "PERIODTYPE \"PROGCALC\" AG 0.4 GROUNDTYPE B Q 2 LAMBDA 1"),
+        (Seismic, "TSC-2007", "PERIODTYPE \"PROGCALC\" Ct 0.05 SEISMICZONE \"Zone 1\" SITECLASS \"Z2\" AO 0.4 I 1 R 8"),
+        (Seismic, "TSC-2018", "PERIODTYPE \"PROGCALC\" CTTYPE 0 R 8 D 3 I 1 SITECLASS \"ZB\" Ss 2.29 S1 0.869 TL 8"),
+        (Wind, "AS/NZS 1170.2:2021", "EXPOSUREFROM \"DIAPHRAGMS\" WINDWARDCP 0.8 LEEWARDCP 0.5 | VR 50 TERRAIN \"TC2\" MD 1 MC 1 MZ 1 MS 1 MT 1 CDYN 1 KA 1 KC 1 KL 1 KP 1 CASE 1"),
+        (Wind, "AS/NZS 1170.2:2011", "EXPOSUREFROM \"DIAPHRAGMS\" WINDWARDCP 0.8 LEEWARDCP 0.5 | VR 50 TERRAIN \"TC2\" MD 1 MZ 1 MS 1 MT 1 CDYN 1 KA 1 KC 1 KL 1 KP 1 CASE 1"),
+        (Wind, "AS/NZS 1170.2:2002", "EXPOSUREFROM \"DIAPHRAGMS\" WINDWARDCP 0.8 LEEWARDCP 0.5 | VR 50 TERRAIN \"3\" MD 1 MZ 1 MS 1 MT 1 CDYN 1 KA 1 KC 1 KL 1 KP 1"),
+        (Wind, "ASCE 7-02", "EXPOSUREFROM \"DIAPHRAGMS\" USERCP \"No\" | SPEED 85 EXPOSURE \"B\" I 1 KZT 1 GUSTFACTOR 0.85 KD 0.85 CASE 1 E1 0.15 E2 0.15"),
+        (Wind, "ASCE 7-95", "EXPOSUREFROM \"DIAPHRAGMS\" WINDWARDCP 0.8 LEEWARDCP 0.5 | SPEED 85 EXPOSURE \"B\" I 1 KZT 1 GUSTFACTOR 0.85"),
+        (Wind, "ASCE 7-88", "EXPOSUREFROM \"DIAPHRAGMS\" WINDWARDCP 0.8 LEEWARDCP 0.5 | SPEED 85 EXPOSURE \"B\" I 1 GUSTFACTOR 0.85"),
+        (Wind, "BS 6399-95", "EXPOSUREFROM \"DIAPHRAGMS\" WINDWARDCP 0.8 LEEWARDCP 0.3 | VE 30 CA 1 CR 0.25"),
+        (Wind, "Italian NTC 2018", "EXPOSUREFROM \"DIAPHRAGMS\" WINDWARDCP 0.8 LEEWARDCP 0.5 | VB 35 TERRAIN \"III\" TOP 1 DYN 1"),
+        (Wind, "Italian NTC 2008", "EXPOSUREFROM \"DIAPHRAGMS\" WINDWARDCP 0.8 LEEWARDCP 0.5 | VB 35 TERRAIN \"III\" TOP 1 DYN 1"),
+        (Wind, "KBC 2016", "EXPOSUREFROM \"DIAPHRAGMS\" WINDWARDCP 0.8 LEEWARDCP 0.5 | V0 35 EXPOSURE \"C\" GUSTFACTOR 1 KZT 1 IW 1"),
+        (Wind, "Mexican", "EXPOSUREFROM \"DIAPHRAGMS\" WINDWARDCP 0.8 LEEWARDCP 0.5 | VELOCITY 35"),
+        (Wind, "NBCC 2025", "EXPOSUREFROM \"DIAPHRAGMS\" WINDWARDCP 0.8 LEEWARDCP 0.5 | VELOCITYPRESSURE 0.7 CG 2 CT 1 IW 1 TERRAINTYPE \"OPEN\" CASE 1 E1 0.15 E2 0.15"),
+        (Wind, "NBCC 2020", "EXPOSUREFROM \"DIAPHRAGMS\" WINDWARDCP 0.8 LEEWARDCP 0.5 | VELOCITYPRESSURE 0.7 CG 2 CT 1 IW 1 TERRAINTYPE \"OPEN\" CASE 1 E1 0.15 E2 0.15"),
+        (Wind, "NBCC 2015", "EXPOSUREFROM \"DIAPHRAGMS\" WINDWARDCP 0.8 LEEWARDCP 0.5 | VELOCITYPRESSURE 0.7 CG 2 CT 1 IW 1 TERRAINTYPE \"OPEN\" CASE 1 E1 0.15 E2 0.15"),
+        (Wind, "NBCC 2010", "EXPOSUREFROM \"DIAPHRAGMS\" WINDWARDCP 0.8 LEEWARDCP 0.5 | VELOCITYPRESSURE 0.7 GUSTFACTOR 2 IW 1 TERRAINTYPE \"OPEN\""),
+        (Wind, "NBCC 2005", "EXPOSUREFROM \"DIAPHRAGMS\" WINDWARDCP 0.8 LEEWARDCP 0.5 | VELOCITYPRESSURE 0.7 GUSTFACTOR 2 IW 1"),
+        (Wind, "NBCC 95", "EXPOSUREFROM \"DIAPHRAGMS\" WINDWARDCP 0.8 LEEWARDCP 0.5 | VELOCITYPRESSURE 0.7 GUSTFACTOR 2"),
+        (Wind, "TCVN 2737:2023", "EXPOSUREFROM \"DIAPHRAGMS\" WINDWARDCP 0.8 LEEWARDCP 0.5 | WPRESSURE 0.45 TERRAIN \"C\" Gf 0.85"),
+        (Wind, "TCVN 2737:1995", "EXPOSUREFROM \"DIAPHRAGMS\" WINDWARDCP 0.8 LEEWARDCP 0.6 | WPRESSURE 0.45 TERRAIN \"B\" XI 1.31 ZETA 0.44 V 0.6"),
+        (Wind, "Turkish TS 498-97", "EXPOSUREFROM \"DIAPHRAGMS\" WINDWARDCP 0.8 LEEWARDCP 0.5 | V 30 CR 1"),
+    ];
+
+    /// <summary>The words of ETABS's record of one of <see cref="ProgramCodes"/>, at its defaults.</summary>
+    public static string ProgramWords(LateralCode code) => ProgramCodes.First(c => c.Kind == code.Kind && c.Name == code.Name).Words;
+
+    /// <summary>Words a program code writes as they are, not as inputs.</summary>
+    public static readonly string[] FixedWords = ["EXPOSUREFROM", "USERCP"];
+
+    /// <summary>The words that give the period other than the user's: left out when PERIODTYPE is USER.</summary>
+    public static readonly string[] PeriodWords = ["CT", "Ct", "CTTYPE", "KT"];
+
+    /// <summary>The inputs of a program code: direction (or wind angle) and stories, then each word of ETABS's record with
+    /// its default, an option word with the values ETABS's own files have shown for it (the reader's word list), and the
+    /// user period when the code takes one.</summary>
+    private static List<CodeParam> ProgramParams(string kind, string name, string words)
+    {
+        var spec = SpecOf(kind, name);
+        var tokens = spec.Replace("[", " ").Replace("]", " ").Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        string[]? Options(string key)
+        {
+            var t = tokens.FirstOrDefault(x => x.StartsWith(key + ":", StringComparison.Ordinal) && x.IndexOfAny(['\'', '^']) > 0);
+            return t?[(t.IndexOfAny(['\'', '^']) + 1)..].Split(',').Where(o => o != "_").Select(o => o.Replace('~', ' ')).ToArray();
+        }
+        var list = new List<CodeParam>();
+        if (kind == Seismic) list.AddRange(Direction());
+        else list.Add(new("Angle", "Wind direction (degrees from X)", "0"));
+        list.AddRange(Range());
+        var w = E2k.E2kText.Tokenize(words.Replace("|", " "));
+        for (var i = 0; i + 1 < w.Count; i += 2)
+        {
+            var key = w[i];
+            if (FixedWords.Contains(key)) continue;
+            var value = E2k.E2kText.Unquote(w[i + 1]);
+            list.Add(Options(key) is { Length: > 0 } options ? new(key, key, value, ParamKind.Choice, options)
+                : E2k.E2kText.TryNumber(value, out _) ? new(key, key, value) : new(key, key, value, ParamKind.Text));
+            if (key == "PERIODTYPE" && UserPeriodWord(spec) is { } user) list.Add(new(user, user, "", Help: "The period when PERIODTYPE is USER."));
+        }
+        return list;
+    }
+
+    /// <summary>The reader's word list of an ETABS code (EdbModel.Writer), "" when it has none.</summary>
+    public static string SpecOf(string kind, string name) =>
+        (kind == Seismic ? ProgramFiles.EdbModel.Writer.SeismicSpecs : ProgramFiles.EdbModel.Writer.WindSpecs).Values.FirstOrDefault(v => v.Code == name).Words ?? "";
+
+    /// <summary>The word of a code's user period (USERT, or USERT1 in Chinese 2010 and Dominican R-001).</summary>
+    public static string? UserPeriodWord(string spec) => spec.Contains("USERT1:", StringComparison.Ordinal) ? "USERT1" : spec.Contains("USERT:", StringComparison.Ordinal) ? "USERT" : null;
 
     /// <summary>The group box of the programs' Modify Lateral Load Pattern form a code input sits in (ETABS 23.2, SAP2000
     /// 26.3: Direction and Eccentricity, Time Period, Story Range, Factors, Seismic Coefficients; for wind Exposure and
@@ -201,7 +299,7 @@ public static class LateralCodes
         return p.Key switch
         {
             "Dir" or "Ecc" => wind ? "Exposure and Pressure Coefficients" : "Direction and Eccentricity",
-            "Period" or "System" or "Ct" or "x" or "UserT" or "CuCap" => "Time Period",
+            "Period" or "System" or "Ct" or "x" or "UserT" or "CuCap" or "PERIODTYPE" or "USERT" or "USERT1" or "CT" or "CTTYPE" or "KT" => "Time Period",
             "TopStory" or "BottomStory" => wind ? "Exposure Height" : "Story Range",
             "Angle" or "Width" or "Cpw" or "Cpl" => "Exposure and Pressure Coefficients",
             "ASCECase" or "ASCEe1" or "ASCEe2" => "Wind Case",
@@ -230,7 +328,7 @@ public static class LateralCodes
     /// <summary>The codes a model made for <paramref name="target"/> offers: for ETABS only ETABS's own; the other
     /// programs keep the whole list.</summary>
     public static IEnumerable<LateralCode> Of(string kind, string target) =>
-        Of(kind).Where(c => !target.Equals("etabs", StringComparison.OrdinalIgnoreCase) || Etabs.Contains(c.Kind + "|" + c.Name));
+        Of(kind).Where(c => target.Equals("etabs", StringComparison.OrdinalIgnoreCase) ? Etabs.Contains(c.Kind + "|" + c.Name) || c.Family == ProgramFamily : c.Family != ProgramFamily);
 
     private static string Norm(string s) => new(s.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
 

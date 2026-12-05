@@ -104,6 +104,40 @@ static class EdbSaveLateralTests
             Check(EdbSave.Save(copy, model, Path.Combine(Path.GetTempPath(), "cpm-lateral-ibc.EDB")) is { Written: false } ibc && ibc.Refused.Any(x => x.Contains("IBC 2018")), "IBC 2018 was not refused");
         });
 
+        yield return ("edb save lateral: ETABS's other 14 seismic and 20 wind codes, each as ETABS's own record (L03, L04)", () =>
+        {
+            var codes = LateralCodes.All.Where(c => c.Family == LateralCodes.ProgramFamily).ToList();
+            Check(codes.Count(c => c.Kind == LateralCodes.Seismic) == 14 && codes.Count(c => c.Kind == LateralCodes.Wind) == 20, "the program codes: " + codes.Count);
+            // A changed input in some: a user period, an option and a number, as an engineer gives them.
+            var values = new Dictionary<string, Dictionary<string, string>>
+            {
+                ["Seismic|NZS 1170 2004"] = new() { ["PERIODTYPE"] = "USER", ["USERT"] = "0.9", ["SITECLASS"] = "d", ["Z"] = "0.30" },
+                ["Seismic|TSC-2018"] = new() { ["SITECLASS"] = "ZC", ["CTTYPE"] = "2" },
+                ["Wind|AS/NZS 1170.2:2021"] = new() { ["TERRAIN"] = "TC3", ["VR"] = "45", ["Angle"] = "90" },
+            };
+            var (back, _, file) = Written("program-codes", m =>
+            {
+                for (var i = 0; i < codes.Count; i++)
+                    m.AddLoadPattern("CPM-P" + i, codes[i].Kind == LateralCodes.Wind ? "Wind" : "Seismic", 0).Auto =
+                        new LateralDef { Kind = codes[i].Kind, Code = codes[i].Name, Values = values.GetValueOrDefault(codes[i].Kind + "|" + codes[i].Name) ?? new() };
+                LateralLoads.Refresh(m);
+            });
+            for (var i = 0; i < codes.Count; i++)
+            {
+                var line = Auto(back, "CPM-P" + i);
+                var tail = LateralCodes.ProgramWords(codes[i]).Split('|')[^1].Trim();
+                var changed = values.ContainsKey(codes[i].Kind + "|" + codes[i].Name);
+                Check(line.Contains($"\"{codes[i].Name}\"") && (changed || line.Contains(System.Text.RegularExpressions.Regex.Replace(tail, @"\s+", " "))), codes[i].Name + ": " + line);
+            }
+            var nzs = Auto(back, "CPM-P" + codes.FindIndex(c => c.Name == "NZS 1170 2004"));
+            Check(nzs.Contains("PERIODTYPE \"USER\" USERT 0.9 SITECLASS D Z 0.3"), nzs);
+            var tsc = Auto(back, "CPM-P" + codes.FindIndex(c => c.Name == "TSC-2018"));
+            Check(tsc.Contains("CTTYPE 2") && tsc.Contains("SITECLASS \"ZC\""), tsc);
+            var asnzs = Auto(back, "CPM-P" + codes.FindIndex(c => c.Name == "AS/NZS 1170.2:2021" && c.Kind == LateralCodes.Wind));
+            Check(asnzs.Contains("VR 45 TERRAIN \"TC3\""), asnzs);
+            Check(EdbSave.Save(file, EdbSave.Open(file), file + ".again") is { Written: false, Refused.Count: 0 }, "a second save wrote something");
+        });
+
         yield return ("edb save lateral: User Loads, seismic and wind, as ETABS's own save (L05)", () =>
         {
             var l05 = Path.Combine(folder, "etabs-saves", "run-copy", "L05-user-loads.EDB");
