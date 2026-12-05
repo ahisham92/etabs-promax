@@ -105,7 +105,7 @@ public static class SdbSave
 
     static string Value(string v) =>
         v.Length > 0 && (char.IsDigit(v[0]) || v[0] is '-' or '.') && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) && double.IsFinite(d)
-            ? (d == 0 ? "0" : d.ToString("G10", CultureInfo.InvariantCulture)) : v;
+            ? (d == 0 ? "0" : d.ToString("G10", CultureInfo.InvariantCulture)) : v.ToUpperInvariant(); // SAP2000 names ignore case ("8 (top center)")
 
     /// <summary>The Engine's tables as SAP2000 would export them, beside the file's: a field SAP2000's export of a table
     /// never has (CaseType in a combination, SectionType in a section assignment) is the Engine's own, and the rows of an
@@ -164,6 +164,26 @@ public static class SdbSave
         // defines is not a group in SAP2000 (button test on the pile model, 2026-12-05: group Z2).
         var groupNames = (o.GetValueOrDefault("GROUPS 1 - DEFINITIONS") ?? []).Concat(file.GetValueOrDefault("GROUPS 1 - DEFINITIONS") ?? []).Select(r => S(r, "GroupName")).ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (o.TryGetValue("GROUPS 2 - ASSIGNMENTS", out var members)) members.RemoveAll(r => !groupNames.Contains(S(r, "GroupName")));
+        // A combination the Engine deleted is taken out of the others too, as SAP2000 does; the header fields (type, design
+        // flags) then ride on the combination's next row (button test D19011, deleting Total Dead).
+        if (readBack && o.TryGetValue("COMBINATION DEFINITIONS", out var combos))
+        {
+            var valid = combos.Select(r => S(r, "ComboName")).Concat((o.GetValueOrDefault("LOAD CASE DEFINITIONS") ?? []).Select(r => S(r, "Case"))).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var deleted = combos.Select(r => S(r, "CaseName")).Where(n => n.Length > 0 && !valid.Contains(n)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (deleted.Count > 0 && o.ContainsKey("LOAD CASE DEFINITIONS"))
+            {
+                var kept = new List<Dictionary<string, string>>();
+                foreach (var g in combos.GroupBy(r => S(r, "ComboName")))
+                {
+                    var rows = g.ToList();
+                    var header = rows[0].Where(kv => kv.Key is not ("ComboName" or "CaseName" or "ScaleFactor" or "GUID")).ToList();
+                    rows = rows.Where(r => !deleted.Contains(S(r, "CaseName"))).Select(r => new Dictionary<string, string>(r, StringComparer.OrdinalIgnoreCase)).ToList();
+                    if (rows.Count > 0 && header.Count > 0) foreach (var (k, v) in header) rows[0][k] = v;
+                    kept.AddRange(rows);
+                }
+                o["COMBINATION DEFINITIONS"] = kept;
+            }
+        }
         // SAP2000 exports a response spectrum's damping on its first row only.
         foreach (var g in (o.GetValueOrDefault("FUNCTION - RESPONSE SPECTRUM - USER") ?? []).GroupBy(r => S(r, "Name")))
             foreach (var r in g.Skip(1)) r.Remove("FuncDamp");
@@ -195,6 +215,21 @@ public static class SdbSave
         string? KeyOf(Dictionary<string, string> r) => keys.FirstOrDefault(r.ContainsKey);
         var known = was.Values.SelectMany(rows => rows).SelectMany(r => keys.Where(r.ContainsKey).Select(k => k + "=" + r[k])).ToHashSet(StringComparer.Ordinal);
         var o = engine.ToDictionary(kv => kv.Key, kv => kv.Value.ToList(), StringComparer.OrdinalIgnoreCase);
+        // A frame or area the Engine deleted keeps no rows of its own (its design procedure, its overwrites).
+        foreach (var (table, key) in new[] { ("CONNECTIVITY - FRAME", "Frame"), ("CONNECTIVITY - AREA", "Area") })
+        {
+            if (!o.TryGetValue(table, out var objects)) continue;
+            var alive = objects.Select(r => S(r, key)).ToHashSet(StringComparer.Ordinal);
+            var dead = (was.GetValueOrDefault(table) ?? []).Select(r => S(r, key)).Where(n => !alive.Contains(n)).ToHashSet(StringComparer.Ordinal);
+            if (dead.Count > 0) foreach (var rows in o.Values) rows.RemoveAll(r => r.TryGetValue(key, out var v) && dead.Contains(v) && KeyOf(r) == key);
+        }
+        // A new frame's or area's design overwrites at the program's defaults: SAP2000 keeps no row for them until set.
+        foreach (var (table, rows) in o.Where(kv => kv.Key.StartsWith("OVERWRITES -", StringComparison.OrdinalIgnoreCase)))
+        {
+            var saved = (back.GetValueOrDefault(table) ?? []).Select(r => KeyOf(r) is { } k ? k + "=" + r[k] : "").ToHashSet(StringComparer.Ordinal);
+            rows.RemoveAll(r => KeyOf(r) is { } k && k is "Frame" or "Area" && !known.Contains(k + "=" + r[k]) && !saved.Contains(k + "=" + r[k])
+                && r.Where(kv => kv.Key != k).All(kv => Value(kv.Value) is "0" || kv.Value.StartsWith("Program", StringComparison.OrdinalIgnoreCase)));
+        }
         foreach (var (table, rows) in back)
         {
             foreach (var g in rows.Where(r => KeyOf(r) is { } k && !known.Contains(k + "=" + r[k])).GroupBy(r => KeyOf(r) + "=" + r[KeyOf(r)!]))
@@ -207,6 +242,7 @@ public static class SdbSave
                 if (mine.Count != g.Count()) continue;
                 var pairs = mine.Zip(g).ToList();
                 if (pairs.All(p => p.First.Keys.Intersect(p.Second.Keys, StringComparer.OrdinalIgnoreCase).Where(k => !k.Equals("GUID", StringComparison.OrdinalIgnoreCase) && !k.Equals("Notes", StringComparison.OrdinalIgnoreCase))
+                        .Where(k => !(table.StartsWith("MATERIAL PROPERTIES", StringComparison.OrdinalIgnoreCase) && k is "SFc" or "UnitMass"))
                         .All(k => Value(S(p.First, k)) == Value(S(p.Second, k)))))
                 {
                     var list = o[table];
@@ -214,6 +250,19 @@ public static class SdbSave
                 }
             }
         }
+        return o;
+    }
+
+    /// <summary>An area's corners from the smallest name on, in the same order: SAP2000 may start a reversed area from
+    /// another corner (button test D19011 area 10), and it is the same area.</summary>
+    static Dictionary<string, string> Turned(Dictionary<string, string> r)
+    {
+        var keys = r.Keys.Where(k => k.StartsWith("Joint", StringComparison.OrdinalIgnoreCase) && int.TryParse(k.AsSpan(5), out _)).OrderBy(k => int.Parse(k.AsSpan(5), CultureInfo.InvariantCulture)).ToList();
+        if (keys.Count < 3) return r;
+        var joints = keys.Select(k => r[k]).ToList();
+        var first = joints.IndexOf(joints.Min(StringComparer.Ordinal)!);
+        var o = new Dictionary<string, string>(r, StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < keys.Count; i++) o[keys[i]] = joints[(first + i) % joints.Count];
         return o;
     }
 
@@ -236,12 +285,40 @@ public static class SdbSave
         return false;
     }
 
+    /// <summary>A combination's options (type, design use) as on every one of its rows: SAP2000's export gives them on
+    /// some rows only, and a combination the Engine rewrites (one naming a deleted combination) gives them on its first
+    /// (button test, D19011 delete_definition, 2026-12-05).</summary>
+    // heads: the file's rows, whose header a combination keeps when the Engine's copy lost its first row (an entry naming
+    // a deleted combination; SAP2000 moves the header to the next entry, D19011 button test 2026-12-05).
+    static List<Dictionary<string, string>> CombosFilled(List<Dictionary<string, string>> rows, List<Dictionary<string, string>>? heads = null)
+    {
+        var first = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
+        foreach (var r in rows) if (S(r, "ComboType") != "") first.TryAdd(S(r, "ComboName"), r);
+        foreach (var r in heads ?? []) if (S(r, "ComboType") != "") first.TryAdd(S(r, "ComboName"), r);
+        foreach (var r in rows) first.TryAdd(S(r, "ComboName"), r);
+        return rows.Select(r =>
+        {
+            var head = first[S(r, "ComboName")];
+            var c = new Dictionary<string, string>(r, StringComparer.OrdinalIgnoreCase);
+            foreach (var (k, v) in head) if (k is not ("CaseName" or "ScaleFactor" or "CaseType" or "GUID" or "Notes") && !c.ContainsKey(k)) c[k] = v;
+            return c;
+        }).ToList();
+    }
+
     public static List<string> Differences(Dictionary<string, List<Dictionary<string, string>>> file, Dictionary<string, List<Dictionary<string, string>>> engine, IReadOnlyCollection<string>? addedPatterns = null)
     {
+        const string combos = "COMBINATION DEFINITIONS";
+        if (file.ContainsKey(combos) || engine.ContainsKey(combos))
+        {
+            file = new(file, StringComparer.OrdinalIgnoreCase) { [combos] = CombosFilled(file.GetValueOrDefault(combos) ?? []) };
+            engine = new(engine, StringComparer.OrdinalIgnoreCase) { [combos] = CombosFilled(engine.GetValueOrDefault(combos) ?? [], file.GetValueOrDefault(combos)) };
+        }
         var list = new List<string>();
         foreach (var table in file.Keys.Union(engine.Keys, StringComparer.OrdinalIgnoreCase).OrderBy(t => t, StringComparer.OrdinalIgnoreCase))
         {
-            var (gone, added) = Diff(file.GetValueOrDefault(table) ?? [], engine.GetValueOrDefault(table) ?? []);
+            var (gone, added) = table.Equals("CONNECTIVITY - AREA", StringComparison.OrdinalIgnoreCase)
+                ? Diff((file.GetValueOrDefault(table) ?? []).Select(Turned).ToList(), (engine.GetValueOrDefault(table) ?? []).Select(Turned).ToList())
+                : Diff(file.GetValueOrDefault(table) ?? [], engine.GetValueOrDefault(table) ?? []);
             // The load case of a pattern the Engine added is SAP2000's own (EdbSave does the same for ETABS's LOADCASE line).
             bool Own(Dictionary<string, string> r) => addedPatterns is { Count: > 0 } && (table.StartsWith("LOAD CASE", StringComparison.OrdinalIgnoreCase) || table.StartsWith("CASE -", StringComparison.OrdinalIgnoreCase))
                 && addedPatterns.Any(p => r.Values.Contains(p, StringComparer.Ordinal));
@@ -315,7 +392,11 @@ public static class SdbSave
         // Objects the plan adds or deletes: their rows in the other tables (output stations, design procedures, the load
         // case of a new pattern...) are the writer's own consequences, checked by the read-back, not refused here.
         var owned = new HashSet<(string Key, string Name)>();
-        void Handled(string table, Dictionary<string, string> row) => handled.Add(table + "|" + Row(row));
+        void Handled(string table, Dictionary<string, string> row)
+        {
+            handled.Add(table + "|" + Row(row));
+            if (table.Equals("CONNECTIVITY - AREA", StringComparison.OrdinalIgnoreCase)) handled.Add(table + "|" + Row(Turned(row)));
+        }
 
         // Load patterns: new ones, like a pattern of the same design type the file has.
         var wasPatterns = ByKey(was, "LOAD PATTERN DEFINITIONS", "LoadPat");
@@ -349,6 +430,13 @@ public static class SdbSave
 
         // Joints: new ones, moved ones, deleted ones (by name).
         var wasJoints = ByKey(was, "JOINT COORDINATES", "Joint");
+        // Joints a new frame or area uses are made with it, as SAP2000 makes them (PR 531 AddJoint forObject).
+        var usedByNew = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (table, key) in new[] { ("CONNECTIVITY - FRAME", "Frame"), ("CONNECTIVITY - AREA", "Area") })
+        {
+            var had = ByKey(was, table, key);
+            foreach (var r in T(now, table).Where(r => !had.ContainsKey(S(r, key)))) foreach (var (k, v) in r) if (k.StartsWith("Joint", StringComparison.OrdinalIgnoreCase)) usedByNew.Add(v);
+        }
         var nowJoints = ByKey(now, "JOINT COORDINATES", "Joint");
         static (double, double, double) Xyz(Dictionary<string, string> r) => r.ContainsKey("GlobalX") ? (D(r, "GlobalX"), D(r, "GlobalY"), D(r, "GlobalZ")) : (D(r, "XorR"), D(r, "Y"), D(r, "Z"));
         foreach (var (name, r) in nowJoints)
@@ -356,7 +444,7 @@ public static class SdbSave
             Handled("JOINT COORDINATES", r);
             if (!S(r, "CoordSys").Equals("GLOBAL", StringComparison.OrdinalIgnoreCase) && r.ContainsKey("CoordSys") || S(r, "CoordType") is { Length: > 0 } ct && ct != "Cartesian") { if (!wasJoints.TryGetValue(name, out var o) || Row(o) != Row(r)) No($"joint {name} in another coordinate system"); continue; }
             var (x, y, z) = Xyz(r);
-            if (!wasJoints.TryGetValue(name, out var old)) { owned.Add(("Joint", name)); Do($"add joint {name} at ({N(x)}, {N(y)}, {N(z)})", e => e.AddJoint(x, y, z, name)); continue; }
+            if (!wasJoints.TryGetValue(name, out var old)) { owned.Add(("Joint", name)); var forObject = usedByNew.Contains(name); Do($"add joint {name} at ({N(x)}, {N(y)}, {N(z)})", e => e.AddJoint(x, y, z, name, forObject)); continue; }
             Handled("JOINT COORDINATES", old);
             var (x0, y0, z0) = Xyz(old);
             if (x != x0 || y != y0 || z != z0) Do($"move joint {name} by ({N(x - x0)}, {N(y - y0)}, {N(z - z0)})", e => e.MoveJoint(name, x - x0, y - y0, z - z0));
@@ -429,7 +517,19 @@ public static class SdbSave
                 continue;
             }
             Handled("CONNECTIVITY - AREA", old);
-            if (Row(old) != Row(r)) { No($"a change to area {name}'s joints"); continue; }
+            if (Row(old) != Row(r))
+            {
+                // Reverse (Edit > Reverse Area Local 3 Axes): the same corners in the other order, as SAP2000 does it with a
+                // delete and an add of the same name (SdbEdits.ReverseArea, D19011 N09).
+                List<string> Corners(Dictionary<string, string> x) => x.Where(kv => kv.Key.StartsWith("Joint", StringComparison.OrdinalIgnoreCase)).OrderBy(kv => int.TryParse(kv.Key[5..], out var k) ? k : 0).Select(kv => kv.Value).ToList();
+                var (co, cn) = (Corners(old), Corners(r));
+                var rest = Row(old.Where(kv => !kv.Key.StartsWith("Joint", StringComparison.OrdinalIgnoreCase)).ToDictionary()) == Row(r.Where(kv => !kv.Key.StartsWith("Joint", StringComparison.OrdinalIgnoreCase)).ToDictionary());
+                var reversed = rest && co.Count == cn.Count && co.Count >= 3 && Enumerable.Range(0, co.Count).Any(shift => Enumerable.Range(0, co.Count).All(i => cn[i] == co[(shift - i + co.Count) % co.Count]));
+                if (!reversed) { No($"a change to area {name}'s joints"); continue; }
+                if (wasAreaSections.TryGetValue(name, out var oldsr)) Handled("AREA SECTION ASSIGNMENTS", oldsr);
+                Do($"reverse area {name}", e => e.ReverseArea(name, cn));
+                continue;
+            }
             if (wasAreaSections.TryGetValue(name, out var olds)) Handled("AREA SECTION ASSIGNMENTS", olds);
             if (olds is not null && s is not null && Row(olds) != Row(s))
             {
@@ -535,7 +635,13 @@ public static class SdbSave
         {
             if (wasCombos.TryGetValue(name, out var old))
             {
-                if (string.Join("\n", old.Select(Row)) != string.Join("\n", rows.Select(Row))) No($"a change to combination {name}");
+                // Entries naming a deleted combination: DeleteCombination takes them out of this one itself.
+                static string Entries(IEnumerable<Dictionary<string, string>> rs) => string.Join("\n", rs.Select(r => S(r, "CaseName") + "|" + S(r, "ScaleFactor")));
+                var kept = old.Where(r => !(wasCombos.ContainsKey(S(r, "CaseName")) && !nowCombos.ContainsKey(S(r, "CaseName")))).ToList();
+                var same = string.Join("\n", old.Select(Row)) == string.Join("\n", rows.Select(Row))
+                    || kept.Count < old.Count && kept.Count == rows.Count && Entries(kept) == Entries(rows) && Head(old) == Head(rows);
+                static string Head(List<Dictionary<string, string>> rs) => S(rs.FirstOrDefault(r => S(r, "ComboType") != "") ?? [], "ComboType") is { Length: > 0 } t ? t : "Linear Add";
+                if (!same) No($"a change to combination {name}");
                 continue;
             }
             var type = S(rows[0], "ComboType");

@@ -41,7 +41,7 @@ public static class ProgramModelOpen
             var file = CsiProMax.ProgramFiles.ProgramFile.Read(path);
             CsiProMax.ProgramFiles.ProgramModel.Open(file);
             if (file.Program.Equals("SAP2000", StringComparison.OrdinalIgnoreCase)) return ReadSdb(path, file, say);
-            var model = E2k.E2kReader.Read(CsiProMax.ProgramFiles.EdbModel.E2k(file));
+            var model = CsiProMax.ProgramFiles.EdbModel.Read(file);
             // SAFE's file says its own version first (SAFE 23.01 over an analysis engine of 22.7.0); ETABS's text says its.
             var program = file.Program.StartsWith("SAFE", StringComparison.Ordinal) ? CsiProgram.Safe : CsiProgram.Etabs;
             var version = program == CsiProgram.Safe ? file.Version.Trim() : model.ProgramVersion;

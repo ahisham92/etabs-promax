@@ -186,6 +186,8 @@ public static class HandTools
                 splices.Add((r.Name, g.Flag("splice", before.Item1), Num(g, "splice_height") ?? before.Item2, g.TryGetProperty("color", out _) ? Opt(g, "color") : before.Item3));
                 list.Add(story);
             }
+            // Columns and walls over more than one story keep their ends where they are, as ETABS does (S02, Ahmed 2026-12-05).
+            CsiProMax.Model.StorySpans.Keep(m, m.Stories.Select(x => x.Name).ToList(), list.Select(x => x.Name).ToList(), rename);
             m.Stories = list;
             CsiProMax.Model.EtabsObjects.FollowLevels(m);
             StoryGridOptions.SetSplices(m, splices);
@@ -531,6 +533,15 @@ public static class HandTools
                     m.LineLoads.RemoveAll(l => l.Pattern == name); m.AreaLoads.RemoveAll(l => l.Pattern == name); m.PointLoads.RemoveAll(l => l.Pattern == name);
                     break;
                 case "combination":
+                    // SAP2000 deletes a combination other combinations use and takes it out of them (its writer does the
+                    // same: SdbEdits.DeleteCombination, PR 542); a combination read from SAP2000 names another as LOADCASE
+                    // when no load case has that name (button test, D19011, 2026-12-05). ETABS refuses it while in use.
+                    if (m.Target == "sap2000")
+                    {
+                        var isCase = m.LoadCases.Exists(c => c.Name == name) || m.LoadPatterns.Exists(p => p.Name == name);
+                        foreach (var other in m.Combos.Where(c => c.Name != name))
+                            other.Lines.RemoveAll(l => l.Count >= 2 && (l[0] == "LOADCOMBO" || l[0] == "LOADCASE" && !isCase) && E2kText.Unquote(l[1]) == name);
+                    }
                     InUse(m.Combos.Count(c => c.Lines.Any(l => l.Count >= 2 && l[0] == "LOADCOMBO" && E2kText.Unquote(l[1]) == name)), "other combinations");
                     if (m.Combos.RemoveAll(c => c.Name == name) == 0) throw new ToolInputException($"There is no combination named '{name}'.");
                     break;

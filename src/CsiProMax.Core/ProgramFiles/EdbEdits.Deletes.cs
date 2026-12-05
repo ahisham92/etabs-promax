@@ -23,7 +23,11 @@ public sealed partial class EdbEdits
         var frame = Find(frames, FName, name, "frame", "Frame", 17);
         var number = frames.IndexOf(frame) + 1;
         var f = frame.Items!;
-        if (f[FKind].Number != BeamKind) throw Refused($"deleting frame {name}, which is not a beam; only a beam's delete is proven (R10)");
+        // A column's or brace's bay is in its own list of section 3, by field 8 (1 columns, 2 beams, 3 braces), as a beam's
+        // is in list 2: S04 (the top story deleted with what stood on it) deleted columns and braces as R10 did a beam.
+        int ListOf(Value o) => o.Items![FKind].Number == BeamKind ? BeamBayList : (int)o.Items[8].Number;
+        var bayList = ListOf(frame);
+        if (bayList is < 1 or > 3) throw Refused($"deleting frame {name}, whose bay list {bayList} is not a column's, beam's or brace's");
         foreach (var o in frames) if (!Is(o, "Frame", 17)) throw Refused($"frame {o.Items![FName].Text} of format {o.Format}");
         foreach (var j in joints) if (!Is(j, "Joint", 8)) throw Refused($"joint {j.Items![JName].Text} of format {j.Format}");
         var groups = Model.Section(GroupsSection).All("Group").Where(g => g.Field("IsAll")?.Number == 0).ToList();
@@ -43,9 +47,9 @@ public sealed partial class EdbEdits
         }
 
         // The frame and its bay.
-        var bays = Bays();
+        var bays = List(BaysSection, bayList, "line bays");
         var bay = (int)f[FBay].Number;
-        var shared = frames.Any(o => o != frame && o.Items![FKind].Number == BeamKind && o.Items[FBay].Number == bay);
+        var shared = frames.Any(o => o != frame && ListOf(o) == bayList && o.Items![FBay].Number == bay);
         // Its ends that stay list it no more (as the last-frame delete of the series, and the area delete of R11).
         foreach (var end in ends.Where(e => !orphans.Contains(e))) DisconnectIfListed(joints[end - 1], FrameObject, number);
         frames.RemoveAt(number - 1);
@@ -53,7 +57,7 @@ public sealed partial class EdbEdits
         if (!shared)
         {
             bays.RemoveAt(bay - 1);
-            foreach (var o in frames) if (o.Items![FKind].Number == BeamKind && o.Items[FBay].Number > bay) o.Items[FBay].Number--;
+            foreach (var o in frames) if (ListOf(o) == bayList && o.Items![FBay].Number > bay) o.Items[FBay].Number--;
         }
 
         // The joints nothing uses any more, last first so the numbers below stay right.

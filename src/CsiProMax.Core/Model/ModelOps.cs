@@ -753,6 +753,14 @@ public static class ModelOps
                 areaMap[a.Label] = next;
             }
         }
+        RenameLabels(m, lineMap, areaMap);
+        return (lineMap.Count(x => x.Key != x.Value) + areaMap.Count(x => x.Key != x.Value), kept);
+    }
+
+    /// <summary>Gives frames (<paramref name="lineMap"/>) and areas (<paramref name="areaMap"/>) new labels, all at once,
+    /// with their assignments, loads and hinges.</summary>
+    public static void RenameLabels(StructuralModel m, IReadOnlyDictionary<string, string> lineMap, IReadOnlyDictionary<string, string> areaMap)
+    {
         // Hinges go by label: read them all first, put them back under the new labels.
         var hinges = m.LineAssigns.Select(a => (a.Label, a.Story, H: PropertyDefs.HingesOf(m, a.Label, a.Story))).Where(x => x.H.Count > 0).ToList();
         foreach (var (l, st, _) in hinges) PropertyDefs.SetHinges(m, l, st, []);
@@ -764,6 +772,5 @@ public static class ModelOps
         foreach (var a in m.AreaAssigns) a.Label = A(a.Label);
         foreach (var l in m.AreaLoads) l.Object = A(l.Object);
         foreach (var (l, st, h) in hinges) PropertyDefs.SetHinges(m, L(l), st, h);
-        return (lineMap.Count(x => x.Key != x.Value) + areaMap.Count(x => x.Key != x.Value), kept);
     }
 }
