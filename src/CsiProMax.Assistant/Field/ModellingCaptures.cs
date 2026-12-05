@@ -140,9 +140,11 @@ internal static class ModellingCaptures
 
             var tables = ModelTables(g);
             var mark = new Marks();
-            var edits = tables.Select(t => new Edit($"{t.Key}: every field of the first row", t.Key, (gg, log) => ChangeFirstRow(gg, t.Key, mark, log)))
+            // The objects first: the kinds of change Ahmed's real ETABS model showed the writer had never seen (big test,
+            // 2026-12-05) are each saved before the count or the time can run out on the table changes.
+            var edits = ObjectEdits(g, mark)
+                .Concat(tables.Select(t => new Edit($"{t.Key}: every field of the first row", t.Key, (gg, log) => ChangeFirstRow(gg, t.Key, mark, log))))
                 .Concat(tables.Where(t => t.Named).Select(t => new Edit($"{t.Key}: a new row", t.Key, (gg, log) => AddRow(gg, t.Key, mark, log))))
-                .Concat(ObjectEdits(g, mark))
                 .ToList();
             foreach (var edit in edits)
             {
@@ -360,6 +362,112 @@ internal static class ModellingCaptures
             gg.Link.SetAreaSection(area, other);
             return $"slab {area}: section {other}";
         });
+        // What Ahmed's real ETABS model showed the writer had never seen (big test on his run copy, 2026-12-05; Ahmed: what
+        // ETABS missed SAP2000 and SAFE will miss too): a change to a value an object already has, a combination where
+        // combinations are already there, a second load of the same kind on one object, a section of a new shape (the
+        // program works out its torsion itself), and tables the samples never had: point loads, local axes, groups,
+        // springs and circle sections.
+        string Existing(string kind) => kind == "area"
+            ? g.Link.Areas().Select(a => a.Name).FirstOrDefault(a => a != added.GetValueOrDefault("area")) ?? ""
+            : g.Link.Frames().Select(f => f.Name).FirstOrDefault(f => f != added.GetValueOrDefault("frame")) ?? "";
+        string Pattern() => added.GetValueOrDefault("pattern") ?? First(g.Link.LoadPatterns().Select(p => p.Name));
+        string OtherPattern() => g.Link.LoadPatterns().Select(p => p.Name).FirstOrDefault(p => p != Pattern()) ?? "";
+        yield return new Edit("a second load combination, with one already there", "", (gg, log) =>
+        {
+            var there = gg.Link.Combos();
+            var first = First(gg.Link.LoadCases());
+            if (there.Count == 0 || first.Length == 0) return "nothing to add to: no combination or no load case";
+            gg.Link.AddCombo("CPM-COMB2", [(first, 7.0716)]);
+            return $"combination CPM-COMB2: {first} x 7.0716, beside {string.Join(", ", there.Take(3))}";
+        });
+        yield return new Edit("a second area load on a slab of the scratch model, in another pattern", "", (gg, log) =>
+        {
+            var (area, a, b) = (Existing("area"), Pattern(), OtherPattern());
+            if (area.Length == 0 || a.Length == 0 || b.Length == 0) return "nothing to load: no area or not two patterns";
+            gg.Link.SetAreaLoad(area, b, 7.0717, true);
+            gg.Link.SetAreaLoad(area, a, 7.0718, true);
+            return $"area {area}: uniform 7.0717 in {b}, then 7.0718 in {a}";
+        });
+        yield return new Edit("a second area load on the same slab in the same pattern, added to the first", "", (gg, log) =>
+        {
+            var (area, a) = (Existing("area"), Pattern());
+            if (area.Length == 0 || a.Length == 0) return "nothing to load: no area or pattern";
+            gg.Link.SetAreaLoad(area, a, 7.0719, false);
+            return $"area {area}: uniform 7.0719 more in {a} (not replacing)";
+        });
+        yield return new Edit("a second line load on the same beam in the same pattern, added to the first", "", (gg, log) =>
+        {
+            var (frame, a) = (added.GetValueOrDefault("frame") ?? Existing("frame"), Pattern());
+            if (frame.Length == 0 || a.Length == 0) return "nothing to load: no frame or pattern";
+            gg.Link.SetFrameLoad(frame, a, 7.0721, false);
+            return $"frame {frame}: uniform 7.0721 more in {a} (not replacing)";
+        });
+        yield return new Edit("a slab of the scratch model given another section", "", (gg, log) =>
+        {
+            var area = Existing("area");
+            var section = gg.Link.Areas().FirstOrDefault(a => a.Name == area)?.Section ?? "";
+            var other = gg.Link.AreaSections().FirstOrDefault(s => s != section) ?? "";
+            if (area.Length == 0 || other.Length == 0) return "nothing to change: no area or no other slab section";
+            gg.Link.SetAreaSection(area, other);
+            return $"slab {area}: section {section} -> {other}";
+        });
+        yield return new Edit("a slab of the scratch model given a local axis angle", "", (gg, log) =>
+        {
+            var area = Existing("area");
+            if (area.Length == 0) return "nothing to turn: no area";
+            var answer = Convert.ToInt32(gg.Link.Raw("turn an area's local axes", m => m.AreaObj.SetLocalAxes(area, 30.7122, 0)), C);
+            return answer == 0 ? $"area {area}: local axis angle 30.7122" : $"not taken: SetLocalAxes answered {answer}";
+        });
+        yield return new Edit("a point load on a point", "", (gg, log) =>
+        {
+            var point = added.GetValueOrDefault("point") ?? First(gg.Link.Points().Select(p => p.Name));
+            var a = Pattern();
+            if (point.Length == 0 || a.Length == 0) return "nothing to load: no point or pattern";
+            var answer = Convert.ToInt32(gg.Link.Raw("load a point", m => { double[] f = [0, 0, -7.0723, 0.7124, 0, 0]; return m.PointObj.SetLoadForce(point, a, ref f, true, "Global", 0); }), C);
+            return answer == 0 ? $"point {point}: FZ -7.0723, MX 0.7124 in {a}" : $"not taken: SetLoadForce answered {answer}";
+        });
+        yield return new Edit("a second point load on the same point, in another pattern", "", (gg, log) =>
+        {
+            var point = added.GetValueOrDefault("point") ?? First(gg.Link.Points().Select(p => p.Name));
+            var b = OtherPattern();
+            if (point.Length == 0 || b.Length == 0) return "nothing to load: no point or no second pattern";
+            var answer = Convert.ToInt32(gg.Link.Raw("load a point again", m => { double[] f = [0, 0, -7.0725, 0, 0, 0]; return m.PointObj.SetLoadForce(point, b, ref f, false, "Global", 0); }), C);
+            return answer == 0 ? $"point {point}: FZ -7.0725 in {b}" : $"not taken: SetLoadForce answered {answer}";
+        });
+        yield return new Edit("a point spring on a point", "", (gg, log) =>
+        {
+            var point = added.GetValueOrDefault("point") ?? First(gg.Link.Points().Select(p => p.Name));
+            if (point.Length == 0) return "nothing to support: no point";
+            var answer = Convert.ToInt32(gg.Link.Raw("give a point a spring", m => { double[] k = [0, 0, 7126, 0, 0, 0]; return m.PointObj.SetSpring(point, ref k, 0, false, true); }), C);
+            return answer == 0 ? $"point {point}: spring U3 7126" : $"not taken: SetSpring answered {answer}";
+        });
+        yield return new Edit("a group with a point and a slab in it", "", (gg, log) =>
+        {
+            var (point, area) = (added.GetValueOrDefault("point") ?? First(gg.Link.Points().Select(p => p.Name)), Existing("area"));
+            if (point.Length == 0 || area.Length == 0) return "nothing to group: no point or area";
+            var answer = Convert.ToInt32(gg.Link.Raw("make a group", m =>
+            {
+                int a = Convert.ToInt32(m.GroupDef.SetGroup("CPM-G"));
+                if (a != 0) return a;
+                a = Convert.ToInt32(m.PointObj.SetGroupAssign(point, "CPM-G", false, 0));
+                return a != 0 ? a : m.AreaObj.SetGroupAssign(area, "CPM-G", false, 0);
+            }), C);
+            return answer == 0 ? $"group CPM-G: point {point}, area {area}" : $"not taken: the group calls answered {answer}";
+        });
+        yield return new Edit("a rectangle frame section of a new shape", "", (gg, log) =>
+        {
+            var material = First(gg.Link.Materials());
+            if (material.Length == 0) return "nothing to make it of: no material";
+            var answer = Convert.ToInt32(gg.Link.Raw("add a rectangle section", m => m.PropFrame.SetRectangle("CPM-RECT", material, 0.7127, 0.3128)), C);
+            return answer == 0 ? $"section CPM-RECT, {material}, 0.7127 deep by 0.3128 wide" : $"not taken: SetRectangle answered {answer}";
+        });
+        yield return new Edit("a circle frame section", "", (gg, log) =>
+        {
+            var material = First(gg.Link.Materials());
+            if (material.Length == 0) return "nothing to make it of: no material";
+            var answer = Convert.ToInt32(gg.Link.Raw("add a circle section", m => m.PropFrame.SetCircle("CPM-CIRC", material, 0.7129)), C);
+            return answer == 0 ? $"section CPM-CIRC, {material}, 0.7129 across" : $"not taken: SetCircle answered {answer}";
+        });
         yield return new Edit("the new beam deleted", "", (gg, log) =>
         {
             var frame = added.GetValueOrDefault("frame") ?? "";
@@ -380,6 +488,16 @@ internal static class ModellingCaptures
             if (frame.Length == 0) return "nothing to delete: no frame";
             gg.Link.Delete("frame", frame);
             return $"frame {frame} deleted";
+        });
+        // After the deletes: the name the program gives a new object (ETABS takes the lowest free number, big test 2026-12-05).
+        yield return new Edit("a slab added after a delete", "", (gg, log) =>
+        {
+            var (x0, y0, x1, y1) = Box();
+            var z = Z();
+            double w = Math.Max(1, (x1 - x0) / 5), h = Math.Max(1, (y1 - y0) / 5);
+            var section = First(gg.Link.AreaSections());
+            var name = gg.Link.AddArea([(x1 - 0.7131 - w, y1 - 0.7132 - h, z), (x1 - 0.7131, y1 - 0.7132 - h, z), (x1 - 0.7131, y1 - 0.7132, z), (x1 - 0.7131 - w, y1 - 0.7132, z)], section);
+            return $"slab {name}, section {section}, after an area and a frame were deleted";
         });
         _ = mark;
     }

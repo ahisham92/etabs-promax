@@ -75,7 +75,9 @@ static class ModellingCaptureTests
                 var model = Path.Combine(work, "cpm-field-test-ab12.fdb");
                 api.File.Save(model);
                 api.Saved.Clear();
-                var link = new SafeMemory(new MemoryEtabs(), api, CsiProgram.Safe) { Listed = api.Listed() };
+                var memory = new MemoryEtabs();
+                memory.AddArea([(0, 0, 0), (4, 0, 0), (4, 4, 0), (0, 4, 0)], memory.AreaSections().FirstOrDefault() ?? "");
+                var link = new SafeMemory(memory, api, CsiProgram.Safe) { Listed = api.Listed() };
                 var g = new ReferenceData.Gather(CsiProgram.Safe, link, Path.Combine(work, ReferenceData.FolderName, "SAFE"), model);
                 var line = ModellingCaptures.FileEdits(g);
                 var edits = Path.Combine(work, "program-files", "SAFE-22.0.0", ModellingCaptures.EditsFolder);
@@ -102,6 +104,16 @@ static class ModellingCaptureTests
                 Check(numbers.Distinct().Count() == numbers.Count, "a value is used twice: " + string.Join(", ", numbers));
                 var index = File.ReadAllText(Path.Combine(edits, "index.md"));
                 Check(index.Contains("Material Properties - General: every field of the first row") && index.Contains("a point added"), "the index does not name the changes: " + index);
+
+                // The kinds of change Ahmed's real ETABS model showed (big test, 2026-12-05), each saved on its own, before the tables.
+                foreach (var kind in new[] { "a second load combination, with one already there", "a second area load on a slab of the scratch model, in another pattern",
+                    "a second area load on the same slab in the same pattern", "a second line load on the same beam", "a slab of the scratch model given another section",
+                    "a slab of the scratch model given a local axis angle", "a point load on a point", "a second point load on the same point", "a point spring on a point",
+                    "a group with a point and a slab in it", "a rectangle frame section of a new shape", "a circle frame section", "a slab added after a delete" })
+                    Check(index.Contains(kind, StringComparison.Ordinal), "not tried: " + kind + " / " + index);
+                foreach (var call in new[] { "axes ", "load P", "spring P", "group CPM-G", "rectangle CPM-RECT", "circle CPM-CIRC" })
+                    Check(api.Calls.Any(c => c.StartsWith(call, StringComparison.Ordinal)), "SAFE was not asked: " + call + " / " + string.Join(" | ", api.Calls));
+                Check(folders.FindIndex(f => f!.Contains("a point added", StringComparison.Ordinal)) < folders.FindIndex(f => f!.Contains("every field of the first row", StringComparison.Ordinal)), "the objects come after the tables");
 
                 // Never a model that is not the test's own.
                 var before = api.Saved.Count;
@@ -232,5 +244,30 @@ public sealed class EditApi
     public sealed class PointCalls(EditApi o)
     {
         public int AddCartesian(double x, double y, double z, ref string name, string user, string csys, bool mergeOff, int mergeNumber) { name = "P" + o.Saved.Count; return 0; }
+        public int SetLoadForce(string name, string pattern, ref double[] value, bool replace, string csys, int item) { o.Calls.Add($"load {name} {pattern} {value[2]} {replace}"); return 0; }
+        public int SetSpring(string name, ref double[] k, int item, bool local, bool replace) { o.Calls.Add($"spring {name} {k[2]}"); return 0; }
+        public int SetGroupAssign(string name, string group, bool remove, int item) { o.Calls.Add($"group {group} point {name}"); return 0; }
+    }
+
+    public List<string> Calls { get; } = [];
+    public AreaCalls AreaObj => new(this);
+    public GroupCalls GroupDef => new(this);
+    public FrameCalls PropFrame => new(this);
+
+    public sealed class AreaCalls(EditApi o)
+    {
+        public int SetLocalAxes(string name, double angle, int item) { o.Calls.Add($"axes {name} {angle}"); return 0; }
+        public int SetGroupAssign(string name, string group, bool remove, int item) { o.Calls.Add($"group {group} area {name}"); return 0; }
+    }
+
+    public sealed class GroupCalls(EditApi o)
+    {
+        public int SetGroup(string name) { o.Calls.Add("group " + name); return 0; }
+    }
+
+    public sealed class FrameCalls(EditApi o)
+    {
+        public int SetRectangle(string name, string material, double depth, double width) { o.Calls.Add($"rectangle {name} {material} {depth} {width}"); return 0; }
+        public int SetCircle(string name, string material, double across) { o.Calls.Add($"circle {name} {material} {across}"); return 0; }
     }
 }
