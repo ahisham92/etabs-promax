@@ -383,7 +383,7 @@ public static class EdbSave
             if (E2kText.Unquote(tokens[2]) == "User Loads")
             {
                 var all = parts.Select(x => (IReadOnlyList<string>)E2kText.Tokenize(x)).ToList();
-                Do($"{name}: user loads, as ETABS's own User Loads", e => e.SetUserLoads(name, all));
+                Do($"{name}: user loads, as ETABS's own User Loads, one row per story and diaphragm", e => e.SetUserLoads(name, all));
                 continue;
             }
             Do($"{name}: {p.Auto!.Code} {p.Auto.Kind.ToLowerInvariant()}, as ETABS's own automatic load {E2kText.Unquote(tokens[2])}", e => e.SetAutoLateral(name, tokens, angle));
