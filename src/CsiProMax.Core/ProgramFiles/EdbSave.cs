@@ -187,6 +187,15 @@ public static partial class EdbSave
         static string Releases(StructuralModel m) => string.Join("\n", SlabDefs.LineReleases(m).Select(r => r.ToString()).Order(StringComparer.Ordinal));
         differ.AddRange(LinkRowDifferences(target, RowLinks(before, target), bytes));
         if (Releases(back) != Releases(target)) differ.Add("slab line releases: the file reads back " + Releases(back).Replace("\n", "; ") + ", the Engine has " + Releases(target).Replace("\n", "; "));
+        // A joint with nothing but USERJOINT "Yes" (add_joints) has no line in the program's own text: ETABS 23.2 writes
+        // none for the 16 lone user joints of its G01-L04 saves of Ahmed's run copy. Such a line is the Engine's only,
+        // once the written file holds that joint.
+        var userOnly = differ.Where(d => d.StartsWith(engineOnly, StringComparison.Ordinal) && E2kText.Tokenize(d[engineOnly.Length..]) is [ "POINTASSIGN", _, _, "USERJOINT", "\"Yes\"" ]).ToList();
+        if (userOnly.Count > 0)
+        {
+            var written = EdbModel.E2kWithNames(ProgramFile.Read(bytes)).Names.Joints;
+            differ.RemoveAll(d => userOnly.Contains(d) && E2kText.Tokenize(d[engineOnly.Length..]) is var t && written.ContainsKey((t[1].Trim('"'), t[2].Trim('"'))));
+        }
         if (differ.Count > 0) return new Result(false, edits, differ.Select(d => "read back: " + d).OrderBy(d => d.Contains("Engine") ? 0 : 1).Take(12).ToList());
         var temp = output + ".writing";
         File.WriteAllBytes(temp, bytes);
@@ -613,9 +622,9 @@ public static partial class EdbSave
                 {
                     string End(PlanPoint p)
                     {
-                        if (Joint(p.Name, nstory) is { } j) return j;
+                        if ((Joint(p.Name, nstory) ?? e.JointAt(p.X, p.Y, nz, p.Below)) is { } j) return j;
                         e.NewPointName = was.Point(p.Name) is null && !newJoints.Keys.Any(k => k.Item1 == p.Name) ? p.Name : null;
-                        j = e.AddJoint(p.X, p.Y, nz);
+                        j = e.AddJoint(p.X, p.Y, nz, dz: p.Below);
                         e.NewPointName = null;
                         return newJoints[(p.Name, nstory)] = j;
                     }
@@ -668,9 +677,9 @@ public static partial class EdbSave
                 {
                     string End(PlanPoint p)
                     {
-                        if (Joint(p.Name, story) is { } j) return j;
+                        if ((Joint(p.Name, story) ?? e.JointAt(p.X, p.Y, z, p.Below)) is { } j) return j;
                         e.NewPointName = was.Point(p.Name) is null ? p.Name : null;
-                        j = e.AddJoint(p.X, p.Y, z);
+                        j = e.AddJoint(p.X, p.Y, z, dz: p.Below);
                         e.NewPointName = null;
                         return newJoints[(p.Name, story)] = j;
                     }
@@ -679,25 +688,26 @@ public static partial class EdbSave
                 });
                 continue;
             }
-            // A brace from the level below to this story's level: its joints are added first where the file has none.
-            if (line.Kind == LineKind.Brace && line.StoriesBelowI == 1 && si > 0 && now.Point(line.PointI) is { } bi && now.Point(line.PointJ) is { } bj2)
+            // A brace from the level below to this story's level, or on this story between points below its level (DZ): its
+            // joints are added first where the file has none.
+            if (line.Kind == LineKind.Brace && line.StoriesBelowI is 0 or 1 && si - line.StoriesBelowI >= 0 && now.Point(line.PointI) is { } bi && now.Point(line.PointJ) is { } bj2)
             {
-                var below = now.Stories[si - 1].Name;
-                var (zb, zt) = (now.Elevation(si - 1), now.Elevation(si));
+                var below = now.Stories[si - line.StoriesBelowI].Name;
+                var (zb, zt) = (now.Elevation(si - line.StoriesBelowI), now.Elevation(si));
                 var braceAngle = Number(a.Extra, "ANG") ?? 0;
                 Do($"{label}: {section} (brace)", e =>
                 {
                     string End(PlanPoint p, string st, double z)
                     {
-                        if (Joint(p.Name, st) is { } j) return j;
+                        if ((Joint(p.Name, st) ?? e.JointAt(p.X, p.Y, z, p.Below)) is { } j) return j;
                         e.NewPointName = was.Point(p.Name) is null && !newJoints.Keys.Any(k => k.Item1 == p.Name) ? p.Name : null;
-                        j = e.AddJoint(p.X, p.Y, z);
+                        j = e.AddJoint(p.X, p.Y, z, dz: p.Below);
                         e.NewPointName = null;
                         return newJoints[(p.Name, st)] = j;
                     }
                     var (j1, j2) = (End(bi, below, zb), End(bj2, story, zt));
                     e.NewLabel = lab; var made = newFrames[(lab, story)] = e.AddBrace(j1, j2, section); e.NewLabel = null;
-                    if (braceAngle != 0) throw new NotSupportedException($"a turned brace ({braceAngle} degrees) is not written into the .EDB by the Engine yet");
+                    if (braceAngle != 0) e.SetFrameAngle(made, braceAngle);
                 });
                 continue;
             }
@@ -750,7 +760,7 @@ public static partial class EdbSave
                 {
                     var list = corners.Select(p =>
                     {
-                        if (Joint(p.Name, astory) is { } j) return j;
+                        if ((Joint(p.Name, astory) ?? e.JointAt(p.X, p.Y, z, p.Below)) is { } j) return j;
                         e.NewPointName = was.Point(p.Name) is null ? p.Name : null;
                         j = e.AddJoint(p.X, p.Y, z);
                         e.NewPointName = null;
@@ -869,6 +879,30 @@ public static partial class EdbSave
             {
                 if (old?.Diaphragm is not { Length: > 0 } && a.Diaphragm is { Length: > 0 } d) Do($"joint {a.Point} at {a.Story}: diaphragm {d}", e => e.SetJointDiaphragm(dj, d));
                 else No($"joint {a.Point} at {a.Story}: diaphragm {a.Diaphragm ?? "none"}");
+            }
+            // A joint the file has not got: made by an object this save adds, or on its own (add_joints, USERJOINT): it is
+            // found or added once the objects are in, then given the Engine's restraint.
+            if (!names.Joints.ContainsKey((a.Point, a.Story)) && old is null && now.Point(a.Point) is { } np && StoryIndex(a.Story) is var ji && ji >= 0)
+            {
+                var (jx, jy, jz, jdz) = (np.X, np.Y, now.Elevation(ji), np.Below);
+                var nset = (a.Restraint ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                bool npinned = nset.SetEquals(["UX", "UY", "UZ"]), nfixed = nset.SetEquals(["UX", "UY", "UZ", "RX", "RY", "RZ"]);
+                if (nset.Count > 0 && !(npinned || nfixed)) { No($"joint {a.Point} at {a.Story}: restraint {a.Restraint}"); continue; }
+                if (a.Diaphragm is { Length: > 0 }) { No($"joint {a.Point} at {a.Story}: diaphragm {a.Diaphragm}"); continue; }
+                var (pname, pst) = (a.Point, a.Story);
+                Do($"joint {a.Point} at {a.Story}{(nset.Count > 0 ? $": {(npinned ? "pinned" : "fixed")}" : "")}", e =>
+                {
+                    var u = e.JointAt(jx, jy, jz, jdz);
+                    if (u is null)
+                    {
+                        e.NewPointName = was.Point(pname) is null && !newJoints.Keys.Any(k => k.Item1 == pname) ? pname : null;
+                        u = newJoints[(pname, pst)] = e.AddJoint(jx, jy, jz, dz: jdz);
+                        e.NewPointName = null;
+                    }
+                    if (nset.Count == 0) e.RemoveRestraint(u);
+                    else e.SetRestraint(u, npinned);
+                });
+                continue;
             }
             if ((old?.Restraint ?? "") == (a.Restraint ?? "")) continue;
             if (!names.Joints.TryGetValue((a.Point, a.Story), out var unique)) { No($"joint {a.Point} at {a.Story} (not found in the file)"); continue; }
