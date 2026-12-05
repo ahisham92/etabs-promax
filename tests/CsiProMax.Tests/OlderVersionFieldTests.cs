@@ -58,6 +58,10 @@ static class OlderVersionFieldTests
             var tokens = E2kText.Tokenize("  FRAMESECTION  \"1-1/2\"\" x 3/8\"\"\"  MATERIAL  \"5052H34\"  NOTES  \"\"");
             Check(tokens.Count == 6 && E2kText.Unquote(tokens[1]) == name && E2kText.Unquote(tokens[3]) == "5052H34" && E2kText.Unquote(tokens[5]) == "", "the .e2k line: " + string.Join(" | ", tokens));
             Check(E2kText.Unquote(E2kText.Quote("W14X22")) == "W14X22" && E2kText.Quote("W14X22") == "\"W14X22\"", "a name without quotes is as before");
+            // As ETABS 23.2 writes them (pc-captures/quote-in-names, 2026-12-05): the quote inside a name twice.
+            Check(E2kText.Quote("1-1/2\" x 3/8\"") == "\"1-1/2\"\" x 3/8\"\"\"", "FRAMESECTION \"1-1/2\"\" x 3/8\"\"\" as ETABS writes it");
+            var words = E2kText.Tokenize("  LOADCASE \"A\"\"B\" LOADPAT \"A\"\"B\"");
+            Check(string.Join("|", words.Select(E2kText.Unquote)) == "LOADCASE|A\"B|LOADPAT|A\"B", "ETABS's own LOADCASE line reads back the names");
         });
 
         yield return ("older programs: the instability check agrees with SAP2000 when SAP2000's own log calls the model unstable", () =>
