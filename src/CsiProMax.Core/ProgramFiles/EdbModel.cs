@@ -505,6 +505,18 @@ public static partial class EdbModel
                             "DECKRIBWIDTHBOTTOM", N(D(deck, 10)), "DECKRIBSPACING", N(D(deck, 11)), "DECKSHEARTHICKNESS", N(D(deck, 7)), "DECKUNITWEIGHT", N(D(deck, 18))]);
                         words.AddRange(["SHEARSTUDDIAM", N(deck.Field("StudDiameter")!.Double), "SHEARSTUDHEIGHT", N(deck.Field("StudHeight")!.Double), "SHEARSTUDFU", N(deck.Field("StudFu")!.Double)]);
                     }
+                    else if (I(s, 6) == 6 && s.Field("Layers") is { } layerList)
+                    {
+                        // A layered slab or wall (defs-L L10-L12, ETABS 23.2): the property's line says only its material
+                        // and modelling type, then one line per layer; the layer keeps its material's place from 0.
+                        words.AddRange(["MATERIAL", Q(Material(I(s, 3))), "MODELINGTYPE", Q("Layered")]);
+                        Line([.. words]);
+                        foreach (var l in layerList.Items ?? [])
+                            Line(["SHELLPROP", name, .. EdbEdits.LayerWords(new EdbEdits.ShellLayer(l.Field("Name")!.Text, Material(l.Field("Material")!.Number + 1),
+                                l.Field("Distance")!.Double, l.Field("Thickness")!.Double, (int)l.Field("ModelType")!.Number, (int)l.Field("IntegrationPoints")!.Number,
+                                l.Field("MaterialAngle")!.Double, (int)l.Field("Behavior")!.Number, (int)l.Field("S11")!.Number, (int)l.Field("S22")!.Number, (int)l.Field("S12")!.Number))]);
+                        words.Clear();
+                    }
                     else
                     {
                         words.AddRange(["MATERIAL", Q(Material(I(s, 3))), "MODELINGTYPE", Q(Word(ModelingTypes, I(s, 6)))]);
@@ -521,7 +533,7 @@ public static partial class EdbModel
                         else words.AddRange(["WALLTHICKNESS", N(wallThickness)]);
                         if (s.Field("TimeDependent") is { Items: not null } td && td.Items[0].Number == 1) words.AddRange(["NOTIONALUSERVALUE", N(td.Items[1].Double)]);
                     }
-                    Line([.. words]);
+                    if (words.Count > 0) Line([.. words]);
                     var mods = s.Field("Modifiers")!.Items!;
                     var m = new List<string>();
                     for (var i = 0; i < ShellModifiers.Length && i < mods.Count; i++)

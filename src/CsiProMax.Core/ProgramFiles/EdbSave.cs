@@ -76,6 +76,7 @@ public static partial class EdbSave
         // A function of a code or a generated time history goes to the file as ETABS's own (batch I): its lines first.
         CodeFunctions(target);
         CutWords(target);
+        LayerLines(target);
         refused.AddRange(TableRowRefusals(before, target));
         if (System.Text.Json.JsonSerializer.Serialize(before.Extras) != System.Text.Json.JsonSerializer.Serialize(target.Extras)) refused.Add("a change to program extras is not written into the .EDB by the Engine yet");
         foreach (var (what, a, b) in new (string, string, string)[] { ("definition", TablesOf(before), TablesOf(target)) })
@@ -601,6 +602,8 @@ public static partial class EdbSave
         foreach (var sp in now.ShellSections.Where(x => was.ShellSections.All(w => w.Name != x.Name)))
         {
             var kind = sp.Get("PROPTYPE");
+            // A layered slab or wall: from the file's default slab or wall, given its layers (defs-L L10-L12).
+            if (Layered(sp)) { LayeredPlan(now, sp, AreaModifiers(sp.Lines), Do, No); continue; }
             // From one of the same kind, material, modelling type and slab type, so the copy's other values are the Engine's.
             var kin = was.ShellSections.Where(w => w.Get("PROPTYPE") == kind && w.Material == sp.Material && w.Get("MODELINGTYPE") == sp.Get("MODELINGTYPE") && w.Get("SLABTYPE") == sp.Get("SLABTYPE")).ToList();
             var like = Like(kin, sp, ["SLABTHICKNESS", "WALLTHICKNESS"]) ?? kin.LastOrDefault();
@@ -1731,6 +1734,12 @@ public static partial class EdbSave
             {
                 var interacting = RowInteractingHinges(before, target);
                 shown = shown.Where(r => !interacting.Contains(r.GetValueOrDefault("Name") ?? "")).ToList();
+            }
+            // A layered slab or wall whose rows its lines say in full (written from the lines, LayeredPlan).
+            if (LayeredTables.Any(t => t.Main.Equals(table, StringComparison.OrdinalIgnoreCase) || t.Layers.Equals(table, StringComparison.OrdinalIgnoreCase)))
+            {
+                var layered = RowLayered(target);
+                shown = shown.Where(r => !layered.Contains(r.GetValueOrDefault("Name") ?? "")).ToList();
             }
             // A nonlinear link written from its rows (AddNonlinearLink) is proven row by row on the written file.
             if (EtabsLinkTables.IsTypeTable(table))
