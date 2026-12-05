@@ -125,6 +125,21 @@ static class EdbSaveTests
                 Check(bad.Count == 0, $"{bad.Count} commands not written: " + string.Join("; ", bad.Take(8).Select(r => r.Tool + ": " + r.Detail)));
             });
 
+        // Replicate radial and mirror of a column standing on the base (every-button test, 2026-12-05): the copy's base
+        // joint keeps the restraint the Engine gave it and the column its local axis angle, as read back.
+        foreach (var mode in new[] { "radial", "mirror" })
+            yield return ($"edb save: a base column replicated {mode} is written with its own base restraint and angle", () =>
+            {
+                var model = EdbSave.Open(copy);
+                var column = model.LineAssigns.First(x => model.Line(x.Label) is { Kind: LineKind.Column, StoriesBelowI: 1 } && model.StoryIndex(x.Story) == 1);
+                var (minX, minY) = (model.Points.Min(p => p.X), model.Points.Min(p => p.Y));
+                var o = new ModelOps.Obj(true, column.Label, column.Story);
+                var made = mode == "radial" ? ModelOps.ReplicateRadial(model, [o], minX - 20, minY - 20, 180, 1) : ModelOps.ReplicateMirror(model, [o], minX - 30, 0, minX - 30, 1);
+                Check(made.Count == 1, "no copy");
+                var r = EdbSave.Save(copy, model, Out("replicate-" + mode));
+                Check(r.Written, "refused: " + string.Join("; ", r.Refused));
+            });
+
         yield return ("edb save: the run copy opened and saved unchanged writes nothing", () =>
         {
             var model = EdbSave.Open(copy);

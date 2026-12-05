@@ -294,6 +294,7 @@ public sealed partial class EdbEdits
 
         var frameNumber = frames.Count + 1;
         var ends = new List<int>();
+        LastColumnBase = null;
         foreach (var (story, z, like) in new[] { (bottom, zBottom, jointTemplates[0]), (top, zTop, jointTemplates[1]) })
         {
             var joint = Fresh(like);
@@ -317,6 +318,7 @@ public sealed partial class EdbEdits
             }
             joints.Add(joint);
             ends.Add(joints.Count);
+            if (story == baseLevel) LastColumnBase = f[JName].Text;
         }
 
         var frame = Fresh(template);
@@ -359,6 +361,10 @@ public sealed partial class EdbEdits
         Changed();
         return name;
     }
+
+    /// <summary>The joint the last AddColumn made at the base level (null when its bottom is on a story above), so a
+    /// save can give it the restraint the Engine has (a replicated column keeps its own).</summary>
+    public string? LastColumnBase { get; private set; }
 
     const int ColumnKind = 1, ColumnBayList = 1, FMadeByCoordinates = 127, FAutoMesh = 150;
 

@@ -364,17 +364,30 @@ public static class EdbSave
                 var (zb, zt) = (now.Elevation(si - 1), now.Elevation(si));
                 var pointName = was.Point(p.Name) is null ? p.Name : null;
                 var below = now.Stories[si - 1].Name;
+                // ETABS gives a new base joint the pinned restraint (R02); a copy (Replicate radial or mirror of a column
+                // standing on the base) keeps what the Engine gave it, free or otherwise, and its local axis angle.
+                var baseRestraint = si - 1 == 0 ? (now.PointAssigns.Find(x => x.Point == p.Name && x.Story == below)?.Restraint ?? "") : null;
+                var angle = Number(a.Extra, "ANG") ?? 0;
                 Do($"{label}: {section}", e =>
                 {
                     e.NewLabel = lab; e.NewPointName = pointName;
-                    newFrames[(lab, story)] = e.AddColumn(p.X, p.Y, zb, zt, section);
+                    var made = newFrames[(lab, story)] = e.AddColumn(p.X, p.Y, zb, zt, section);
                     e.NewLabel = null; e.NewPointName = null;
+                    if (angle != 0) e.SetFrameAngle(made, angle);
+                    if (baseRestraint is not null && e.LastColumnBase is { } bj)
+                    {
+                        var set = baseRestraint.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                        if (set.Count == 0) e.RemoveRestraint(bj);
+                        else if (set.SetEquals(["UX", "UY", "UZ", "RX", "RY", "RZ"])) e.SetRestraint(bj, false);
+                        else if (!set.SetEquals(["UX", "UY", "UZ"])) throw new NotSupportedException($"restraint {baseRestraint} on a new column's base joint is not written into the .EDB by the Engine yet");
+                    }
                 });
                 continue;
             }
             if (line.Kind == LineKind.Beam && line.StoriesBelowI == 0 && Joint(line.PointI, story) is { } ji && Joint(line.PointJ, story) is { } jj)
             {
-                Do($"{label}: {section}", e => { e.NewLabel = lab; newFrames[(lab, story)] = e.AddFrame(ji, jj, section); e.NewLabel = null; });
+                var beamAngle = Number(a.Extra, "ANG") ?? 0;
+                Do($"{label}: {section}", e => { e.NewLabel = lab; var made = newFrames[(lab, story)] = e.AddFrame(ji, jj, section); e.NewLabel = null; if (beamAngle != 0) e.SetFrameAngle(made, beamAngle); });
                 continue;
             }
             // A beam whose ends are not joints in the file yet: the joints are added first, at the story's level, on the
