@@ -29,7 +29,8 @@ public static partial class EdbModel
         var openings = new Dictionary<(string, string), string>();
         var joints = new Dictionary<(string, string), Model.Xyz>();
         var special = new HashSet<(string, string)>();
-        var facts = new CsiTables.EtabsTableRows.FileFacts(openings, joints) { Special = special };
+        var creep = new Dictionary<(string, string), string>();
+        var facts = new CsiTables.EtabsTableRows.FileFacts(openings, joints) { Special = special, CreepRatios = creep };
         if (file.Sections is not { Length: >= 4 }) return facts;
         var reader = new RecordReader(file.Data, RecordLayouts.Shipped(file.Program), RecordCoverage.FormatVersion(file));
         Value Section(int n) => reader.ReadSection(n, (int)file.Sections[n - 1], n < file.Sections.Length ? (int)file.Sections[n] : file.Data.Length);
@@ -48,6 +49,18 @@ public static partial class EdbModel
             if (sh.Field("Opening")?.Number is not (not 0) || !listOf.TryGetValue(sh.Field("BayList")!.Number, out var list)) continue;
             var d = sh.Field("Diaphragm")!.Number;
             openings[(Named(bays[list], sh.Field("AreaBay")!.Number), Named(stories, sh.Field("Story")!.Number))] = d == 0 ? "None" : Named(diaphragms, d);
+        }
+        // A frame's rebar ratio for creep is its FrameRebarRatio record: field 5 is 1 for a ratio the user gave (field 22's
+        // first double, 137b of series 3), 0 for "From Design" (Ahmed's run copy: all 734 columns and braces with one,
+        // ETABS 23.2 table dump 2026-12-05; tables-a's columns have none and list none).
+        List<List<string>> lineBays = [.. Enumerable.Range(1, 3).Select(k => Records(s3, k).Select(r => r.Field("Name")!.Text).ToList())];
+        foreach (var f in Records(s4, 1))
+        {
+            if (f.Field("RebarRatio") is not { Class: "FrameRebarRatio" } r || r.Items is not { Count: > 22 } ri) continue;
+            var list = (int)f.Field("Kind2")!.Number - 1;
+            if (list is < 0 or > 2) continue;
+            var key = (Named(lineBays[list], f.Field("LineBay")!.Number), Named(stories, f.Field("Story")!.Number));
+            creep[key] = ri[5].Number == 1 && ri[22].Items is { Count: > 0 } ratios ? N(ratios[0].Double) : "";
         }
         foreach (var j in Records(s4, 0))
         {
