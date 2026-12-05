@@ -18,6 +18,29 @@ Standing rules: never change or remove anything another user added unless Ahmed 
 
 ## Releases
 
+### 0.4.112 (2026-12-05, the bottom-wide trapezoid fix, layered slab and wall properties, SAFE floors, with everything merged since 0.4.111; on Ahmed's approval 2026-12-05 23:15 Cairo): PR 540, 571, 573, 574, 575, 576, 581, 582, 583, 584, 586, 587, 588, 589, 590, 591, 592, 593, 595, 596, 597
+- Engine save: functions (user, code and shape forms) and nonlinear static, buckling, response spectrum and modal history cases into the .EDB (PR 540).
+- EDB: user hinge definitions (P, V, T, M) written from the form's rows (PR 571).
+- Engine .EDB save: a middle story deleted, as ETABS saved it (S05) (PR 573).
+- ETABS .EDB: M2/M3 frame releases (R30, R31) and spandrels/piers on new frames (PR 574).
+- EDB writer: hinge pivot, concrete, BRB, degrading hysteresis (K01) (PR 575).
+- ETABS .EDB: exponential damper links (I11) (PR 576).
+- EDB strips: wall and opening corners along a strip, stations from the model's mesh (PR 581).
+- EDB writer: interacting, parametric, fiber and force-controlled hinges (K02) (PR 582).
+- Engine .EDB save: write the auto seismic/wind forms' table rows as ETABS's own records (PR 583).
+- ETABS .EDB: concrete trapezoid sections (J within 2e-4, accepted) (PR 584).
+- EDB writer: lateral displacement and time period targets (J03, J04) (PR 586).
+- ETABS models take only ETABS's own tables (SAP2000/SAFE-only rows refused) (PR 587).
+- EDB writer: steel design preferences and pier design overwrites from the form's rows (PR 588).
+- ETABS .EDB trapezoid: J within 8e-5 of ETABS (PR 589).
+- EDB writer: notional load patterns, X and Y, and a changed ratio (J02) (PR 590).
+- SAFE scratch: grid datum at the floors' level, tables one at a time, import verdict first (PR 591).
+- EDB: read and write layered slab and wall properties (defs-L L10-L12) (PR 592).
+- EDB writer: tendon section notes (L05) (PR 593).
+- EDB writer: steel preferences fields 60/62 as ETABS saves them (PR 595).
+- ETABS models take no joint patterns, frequency-dependent links or tendon Model as Elements (PR 596).
+- EDB writer: write bottom-wide trapezoids (PR 597).
+
 ### 0.4.111 (2026-12-05, SAP2000 proven 123 of 123 with the modal run, and SAP2000 24 fixes, with everything merged since 0.4.110; on Ahmed's approval 2026-12-05 20:05 Cairo): PR 559, 560, 561, 563, 564, 565, 566, 567, 568, 569, 570
 - EDB: one-story and turned braces, stacked new columns, lone joints, groups and pier labels written (PR 559).
 - EDB save: functions from batch I (user, generated time histories, UBC 97, ASCE 7-16, Eurocode 8) (PR 560).
