@@ -429,8 +429,80 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
     public void RunAnalysis() => throw new EtabsException(NoAnalysis);
 
     /// <summary>Saves the .e2k (what ETABS imports) and the Modeler's own file beside it, with the extension of the
-    /// model's program (.cpme, .cpms or .cpmf). An old .cpm beside it is left as it was.</summary>
-    public void Save() => SaveAs(Path.Length > 0 ? Path : System.IO.Path.Combine(DefaultFolder, FileName(Model.Title) + ".e2k"));
+    /// model's program (.cpme, .cpms or .cpmf). An old .cpm beside it is left as it was.
+    /// A model read from an ETABS .EDB (and never saved elsewhere) is saved into that file itself (SaveIntoOpenedFile).</summary>
+    public void Save()
+    {
+        string? notInFile = null;
+        if (Path.Length == 0)
+        {
+            try { if (SaveIntoOpenedFile() is not null) return; }
+            // The .EDB is left as it was; the model is still saved, as its text file (Ahmed 2026-12-05 09:46: files the
+            // writer does not take, such as an older ETABS's, keep the .e2k route).
+            catch (EtabsException ex) { notInFile = ex.Message; }
+        }
+        var saved = SaveAs(Path.Length > 0 ? Path : System.IO.Path.Combine(DefaultFolder, FileName(Model.Title) + ".e2k"));
+        LastSave = notInFile is null ? "" : $"{notInFile} The model was saved as its text file: {saved}";
+    }
+
+    /// <summary>What the last save into the program's own file did, for the Engine's message line.</summary>
+    public string LastSave { get; private set; } = "";
+
+    /// <summary>
+    /// Saves the model into the .EDB it was read from, with no program (Ahmed 2026-12-05 "proceed accordingly": the
+    /// Engine works on the .EDB directly). The file is written only when every change is one CSI ProMax's writer makes
+    /// and the file read back is the model (EdbSave); otherwise nothing is written and the refusal is said. Never while
+    /// the program has the same file open: the change then goes in in that window, through its own tables. Null when
+    /// the model was not read from such a file, so the text file (.e2k) save goes on as before.
+    /// </summary>
+    public string? SaveIntoOpenedFile()
+    {
+        if (Model.OpenedFrom is not { Path.Length: > 0 } from || Model.Target is not ("etabs" or "")
+            || !System.IO.Path.GetExtension(from.Path).Equals(".edb", StringComparison.OrdinalIgnoreCase)) return null;
+        var name = System.IO.Path.GetFileName(from.Path);
+        var program = CsiProgram.Etabs.Name;
+        if (!File.Exists(from.Path)) throw new EtabsException($"{name} is no longer at {from.Path}.");
+        if (Math.Abs((File.GetLastWriteTimeUtc(from.Path) - from.WrittenUtc.ToUniversalTime()).TotalSeconds) > 2)
+            throw new EtabsException($"{name} was changed by someone else since the Engine read it (saved in {program}?), so it is not written over. Open it again, or Save As.");
+        if (OpenIn(from.Path) is { } window)
+            throw new EtabsException($"{name} is open in {window}, so the Engine does not write the file. Make the change in that window (CSI ProMax's tools there put it in through {program}'s own tables), or close the model there and save again.");
+        CsiProMax.ProgramFiles.EdbSave.Result r;
+        try { r = CsiProMax.ProgramFiles.EdbSave.Save(from.Path, ForSave, from.Path); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException or InvalidOperationException or ArgumentException)
+        { throw new EtabsException($"The model could not be saved into {name}: {ex.Message}."); }
+        if (!r.Written && r.Refused.Count > 0)
+            throw new EtabsException($"Not saved into {name}: {string.Join("; ", r.Refused.Take(6))}{(r.Refused.Count > 6 ? $" and {r.Refused.Count - 6} more" : "")}.");
+        // What ETABS adds of itself with a change is the model's from now on (the load case of a new load pattern, a
+        // gravity pattern in the P-Delta set: the read-back differs from the model only by those, so the file's cases
+        // and its text kept word for word are taken as they are).
+        if (r.Saved is { } saved) { Model.LoadCases = saved.LoadCases; Model.Passthrough = saved.Passthrough; }
+        Model.OpenedFrom = new OpenedFromFile { Path = from.Path, WrittenUtc = File.GetLastWriteTimeUtc(from.Path), Stamp = ModelFile.Stamp(Model) };
+        Unsaved = false; Revision++;
+        var changes = r.Edits.Count(e => !e.StartsWith("results cleared", StringComparison.Ordinal));
+        var cleared = changes < r.Edits.Count ? ", and its analysis results cleared as " + program + " does when a model is unlocked" : "";
+        return LastSave = r.Written ? $"Saved {changes} change(s) into {name}{cleared}" : $"{name} already holds the model; nothing to save";
+    }
+
+    /// <summary>The program window ("ETABS") that has this file open, told by its title; null when none has.</summary>
+    internal static string? OpenIn(string path)
+    {
+        var stem = System.IO.Path.GetFileNameWithoutExtension(path);
+        System.Diagnostics.Process[] running;
+        try { running = System.Diagnostics.Process.GetProcessesByName(CsiProgram.Etabs.ProcessName); }
+        catch (InvalidOperationException) { return null; }
+        try
+        {
+            foreach (var p in running)
+            {
+                string title;
+                try { title = p.MainWindowTitle; } catch (InvalidOperationException) { continue; }
+                if (title.Contains(stem, StringComparison.OrdinalIgnoreCase) && !title.Contains(ScratchProgram.RunMark, StringComparison.Ordinal))
+                    return CsiProgram.Etabs.Name;
+            }
+            return null;
+        }
+        finally { foreach (var p in running) p.Dispose(); }
+    }
 
     public string SaveAs(string path)
     {
