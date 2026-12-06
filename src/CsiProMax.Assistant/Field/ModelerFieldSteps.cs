@@ -715,8 +715,10 @@ public static class ModelerFieldSteps
             // Sets) on that slab, so None takes off a set that is there and the step changes the model.
             if (!modeler.Model.AreaLoads.Exists(l => l.Tokens.Contains("\"UNIFLOADSET\"")))
             {
-                ctx.Call("define_table_rows", """{"table":"Shell Uniform Load Sets","name":"CPM-LSET","rows":[{"LoadPattern":"Dead","LoadValue":"1"}]}""");
-                ctx.Call("assign_shell_load_set", """{"set":"CPM-LSET","objects":[""" + Q(slab.Label + "@" + slab.Story) + """]}""");
+                // Steps of their own, so a refusal is a failed step and the rest of the run goes on.
+                var deadPattern = modeler.Model.LoadPatterns.FirstOrDefault(x => x.Name == "Dead")?.Name ?? modeler.Model.LoadPatterns.FirstOrDefault(x => x.Type.Equals("Dead", StringComparison.OrdinalIgnoreCase))?.Name ?? "Dead";
+                ctx.Tool("define_table_rows", """{"table":"Shell Uniform Load Sets","name":"CPM-LSET","rows":[{"LoadPattern":""" + Q(deadPattern) + ""","LoadValue":"1"}]}""", null, "tool define_table_rows, a shell load set");
+                ctx.Tool("assign_shell_load_set", """{"set":"CPM-LSET","objects":[""" + Q(slab.Label + "@" + slab.Story) + """]}""", null, "tool assign_shell_load_set, the set on a slab");
             }
             ctx.Tool("assign_shell_load_set", """{"set":"","objects":[""" + Q(slab.Label + "@" + slab.Story) + """]}""", null, "tool assign_shell_load_set, None on a slab");
         }
