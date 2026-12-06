@@ -1992,6 +1992,30 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    /// <summary>Puts joints, frames and areas into a group the file has: each list's count and its places in the object
+    /// lists, kept in order as the program keeps them (the run copy's groups list their members by rising place).</summary>
+    public void AddToGroup(string name, IReadOnlyList<string> joints, IReadOnlyList<string> frames, IReadOnlyList<string> areas)
+    {
+        var groups = List(GroupsSection, 0, "groups");
+        var group = groups.FirstOrDefault(g => g.Class == "Group" && g.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no group {name}.");
+        if (group.Field("IsAll")?.Number == 1) throw Refused("a member added to the group of everything");
+        var f = group.Items!;
+        void Put(string count, List<Value> objects, int nameField, string what, string cls, int format, IReadOnlyList<string> add)
+        {
+            if (add.Count == 0) return;
+            var n = group.Field(count) ?? throw NoTemplate($"a group's {what} count");
+            var list = f[f.IndexOf(n) + 1];
+            var have = (list.Items ?? []).Select(v => v.Number).ToHashSet();
+            foreach (var a in add) have.Add(objects.IndexOf(Find(objects, nameField, a, what, cls, format)) + 1);
+            list.Items = have.Order().Select(v => new Value { Kind = Kind.Int32, Number = v }).ToList();
+            n.Number = list.Items.Count;
+        }
+        Put("NPoints", List(ObjectsSection, JointList, "joints"), JName, "joint", "Joint", 8, joints);
+        Put("NLines", List(ObjectsSection, FrameList, "frames"), FName, "frame", "Frame", 17, frames);
+        Put("NAreas", List(ObjectsSection, ShellList, "areas"), SName, "area", "Shell", 30, areas);
+        Changed();
+    }
+
     /// <summary>Adds a linear additive combination of load cases with scale factors, as the program did for COMB1 = 1.2
     /// Dead + 1.6 Live (22 of series 2). Only the first combination of a model is proven: the record's other values
     /// are the ones the program wrote for it.</summary>
