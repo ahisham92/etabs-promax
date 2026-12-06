@@ -86,6 +86,54 @@ static class SdbKindCaptureTests
             File.Delete(source); File.Delete(output);
         });
 
+        // A new tendon the saves did not show (a parabola, as set_cable_tendon_shape gives) is refused by name, its rows
+        // not named one by one.
+        yield return ("SDB kinds: a new curved tendon is refused by name with what the saves did not show", () =>
+        {
+            var source = Path.Combine(Path.GetTempPath(), "cpm-sapkind-tendon.sdb");
+            var output = Path.Combine(Path.GetTempPath(), "cpm-sapkind-tendon-out.sdb");
+            File.WriteAllBytes(source, SdbEditsTests.Model());
+            var now = Of(source);
+            static Dictionary<string, string> R(params string[] kv) { var d = new Dictionary<string, string>(); for (var i = 0; i < kv.Length; i += 2) d[kv[i]] = kv[i + 1]; return d; }
+            now["CONNECTIVITY - TENDON"] = [R("Tendon", "BTN TEN", "JointI", "7", "JointJ", "8")];
+            now["TENDON SECTION ASSIGNMENTS"] = [R("Tendon", "BTN TEN", "TendonSect", "T1")];
+            now["TENDON LAYOUT DATA 01 - GENERAL"] = [R("Tendon", "BTN TEN", "MaxDiscLen", "1.524", "LoadGroup", "ALL")];
+            now["TENDON LAYOUT DATA 02 - SEGMENTS"] = [R("Tendon", "BTN TEN", "SegType", "Start of Tendon", "XGlobal", "0", "YGlobal", "0", "ZGlobal", "3"),
+                R("Tendon", "BTN TEN", "SegType", "Parabola Intermediate Point", "XGlobal", "3", "YGlobal", "0", "ZGlobal", "2.8"), R("Tendon", "BTN TEN", "SegType", "Parabola End Point", "XGlobal", "6", "YGlobal", "0", "ZGlobal", "3")];
+            var r = SdbSave.Save(source, now, output);
+            Check(!r.Written && r.Refused.Count == 1 && r.Refused[0].StartsWith("tendon BTN TEN (Start of Tendon, Parabola Intermediate Point, Parabola End Point)", StringComparison.Ordinal), "refused: " + string.Join(" | ", r.Refused));
+            File.Delete(source);
+        });
+        // sap-kinds-am T01 (D19011: joint 26 at (12.8, 10.8, 18.4), then TX1 from 8240 to it, 6T22(BEAM), Start of Tendon and
+        // Linear) and sap-kind-abcm P01-B2 (pile model after P01-B1's TEN1: joint 7293 at (42, 30, 20), TX1 from 2 to it).
+        // T02 (T01's TX1 made a parabola through a third point) is a change no save shows how to cut, so it stays refused.
+        yield return ("SDB kinds: a straight tendon drawn gives SAP2000's own records (CPM_SAP_KINDS, CPM_SAP_KIND_ABCM)", () =>
+        {
+            var kinds = Environment.GetEnvironmentVariable("CPM_SAP_KINDS");
+            var abcm = Environment.GetEnvironmentVariable("CPM_SAP_KIND_ABCM");
+            var p01 = Environment.GetEnvironmentVariable("CPM_SAP_P01");
+            var d19011 = Environment.GetEnvironmentVariable("CPM_SAP_BIG_D19011");
+            var failures = new List<string>();
+            if (!string.IsNullOrEmpty(kinds) && Directory.Exists(kinds) && File.Exists(d19011))
+            {
+                Same(failures, "T01 tendon", d19011!, Path.Combine(kinds, "T01.sdb"), "add joint 26 at (12.8, 10.8, 18.4)", "add tendon TX1 from 8240 to 26 (6T22(BEAM))");
+                var t02 = SdbSave.Save(Path.Combine(kinds, "T01.sdb"), Of(Path.Combine(kinds, "T02.sdb")), Path.Combine(Path.GetTempPath(), "cpm-sapkind-T02.sdb"));
+                if (t02.Written) failures.Add("T02 (a parabola) was written: " + string.Join("; ", t02.Edits));
+                // The read-back gives SAP2000's own export of TX1.
+                foreach (var table in new[] { "CONNECTIVITY - TENDON", "TENDON SECTION ASSIGNMENTS", "TENDON LAYOUT DATA 01 - GENERAL", "TENDON LAYOUT DATA 02 - SEGMENTS" })
+                {
+                    static IEnumerable<string> Tx1(Dictionary<string, List<Dictionary<string, string>>> t, string table) =>
+                        (t.GetValueOrDefault(table) ?? []).Where(r => r.GetValueOrDefault("Tendon") == "TX1").Select(r => string.Join("  ", r.Where(kv => kv.Key is not ("GUID" or "LoadGroup")).OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key + "=" + kv.Value)));
+                    var want = Tx1(CsiTableText.Parse(File.ReadAllText(Path.Combine(kinds, "T01.$2k"))), table).ToList();
+                    var got = Tx1(Of(Path.Combine(kinds, "T01.sdb")), table).ToList();
+                    if (want.Count == 0 || !want.SequenceEqual(got)) failures.Add($"T01 read-back {table}: {string.Join(" | ", got)} (SAP2000: {string.Join(" | ", want)})");
+                }
+            }
+            if (!string.IsNullOrEmpty(abcm) && Directory.Exists(abcm))
+                Same(failures, "P01-B2 tendon", Path.Combine(abcm, "P01-B1-tendon-section.sdb"), Path.Combine(abcm, "P01-B2-tendon.sdb"), "add joint 7293 at (42, 30, 20)", "add tendon TX1 from 2 to 7293 (TEN1)");
+            if (failures.Count > 0) throw new Exception(string.Join("\n", failures));
+        });
+
         // sap-kinds-am R01 (pile model, the General Reference Line tables imported: BTN REF from (1, 28.755) to (6, 28.755))
         // and R02 (from R01, the three tables emptied); sap-kind-abcm S00-C1 (the same line on D19011).
         yield return ("SDB kinds: a general reference line added and deleted gives SAP2000's own records (CPM_SAP_KINDS, CPM_SAP_KIND_ABCM)", () =>
