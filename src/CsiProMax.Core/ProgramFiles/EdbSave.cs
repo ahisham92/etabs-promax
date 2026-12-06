@@ -2038,7 +2038,7 @@ public static partial class EdbSave
         {
             if (tables is null) return;
             foreach (var (table, rows) in tables)
-                if (table != SlabDefs.LineReleaseTable && !SapObjectTables.Has(table) && !SapObjectTables.IsNative(table))
+                if (table != SlabDefs.LineReleaseTable && !SapObjectTables.Has(table) && !SapObjectTables.IsNative(table) && !ProgramOptions.SapOwnAssignTables.Contains(table, StringComparer.OrdinalIgnoreCase))
                     d[kind + "|" + table + "|" + name] = System.Text.Json.JsonSerializer.Serialize(rows);
         }
         foreach (var x in m.Materials) Add("material", x.Name, x.Tables);
