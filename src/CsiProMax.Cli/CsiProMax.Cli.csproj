@@ -13,5 +13,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../CsiProMax.Core/CsiProMax.Core.csproj" />
+    <!-- ETABS results read from its .Y files with no ETABS running (from Structa, see its NOTICE.md). -->
+    <ProjectReference Include="../EtabsY.Reader/EtabsY.Reader.csproj" />
   </ItemGroup>
 </Project>

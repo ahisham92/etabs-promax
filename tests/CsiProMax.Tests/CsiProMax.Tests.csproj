@@ -10,6 +10,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/CsiProMax.Core/CsiProMax.Core.csproj" />
+    <ProjectReference Include="../../src/EtabsY.Reader/EtabsY.Reader.csproj" />
     <ProjectReference Include="../../src/CsiProMax.Assistant/CsiProMax.Assistant.csproj" />
     <ProjectReference Include="../../src/CsiProMax.Plugin/CsiProMax.Plugin.csproj" />
     <!-- Built before the tests, which read these plug-ins and their API stand-ins as files (nothing of them is referenced). -->

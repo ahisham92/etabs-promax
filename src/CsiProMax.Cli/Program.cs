@@ -57,6 +57,10 @@ const string Help = """
                                  The same for a SAP2000 .sdb (saved by SAP2000 up to 24): its model as SAP2000's table
                                  text, joints, frames, areas and their loads included; --compare says, table by table
                                  and row by row, whether it is SAP2000's own export, and which fields are not read yet.
+      cpm y-results <model.EDB> [--case name] [--modes n]
+                                 ETABS's analysis results read from the .Y files next to the model, with no ETABS
+                                 running: cases, base reactions, periods and mass ratios, and the time it took.
+                                 (Reader from Structa, used with its author's permission: src/EtabsY.Reader/NOTICE.md.)
       cpm check <file>           Completeness and connectivity checks. Exit code 1 when there are errors.
       cpm quantities <file>      Lengths, areas and concrete volumes by section.
       cpm instabilities <file> [--program etabs|sap2000|safe]
@@ -323,6 +327,34 @@ try
             Console.WriteLine($"Combinations: {string.Join(", ", model.Combos.Select(c => c.Name))}");
             if (model.Passthrough.Count > 0)
                 Console.WriteLine($"Kept as read (not interpreted): {string.Join(", ", model.Passthrough.Select(s => s.Heading.ToLowerInvariant()))}");
+            return 0;
+        }
+        case "y-results":
+        {
+            // ETABS's own results from its .Y files (Ahmed 2026-12-06): fast, exact, and no licence used.
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            using var r = EtabsY.EtabsResults.Open(Positional(1, "the analysed model (.EDB)"));
+            var only = Option("--case");
+            int modes = (int)Number(Option("--modes") ?? "12", "--modes");
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            string N(double v) => v.ToString("0.###E+0", inv);
+            Console.WriteLine($"{r.ModelName}: {r.Joints.Count} joints, {r.Frames.Count} frames, {r.ShellCount} shells, {r.Cases.Count} cases; units {r.Units}");
+            foreach (var c in r.Cases.Where(c => only == null || string.Equals(c.Name, only, StringComparison.OrdinalIgnoreCase)))
+            {
+                if (!c.HasResults) { Console.WriteLine($"{c.Name,-30} {c.KindText,-16} not run"); continue; }
+                var b = r.GetBaseReaction(c);
+                var frames = r.HasFrameForces(c) ? "frame end forces saved" : "no frame forces in the files";
+                Console.WriteLine($"{c.Name,-30} {c.KindText,-16} {c.Steps,4} step(s)  base FX {(b == null ? "-" : N(b[0]))}  FY {(b == null ? "-" : N(b[1]))}  FZ {(b == null ? "-" : N(b[2]))}  {frames}");
+                if (c.Kind == EtabsY.CaseKind.Modal)
+                {
+                    var m = r.GetModal(c);
+                    foreach (var row in m.Modes.Take(modes))
+                        Console.WriteLine($"    mode {row.Mode,3}  T {row.Period.ToString("0.0000", inv)} s  UX {row.Ratio[0].ToString("0.0000", inv)}  UY {row.Ratio[1].ToString("0.0000", inv)}  RZ {row.Ratio[5].ToString("0.0000", inv)}");
+                    Console.WriteLine($"    mass ratios {(m.FromEtabs ? "are ETABS's own" : "computed from the shapes")}");
+                }
+            }
+            foreach (var note in r.Notes) Console.WriteLine("note: " + note);
+            Console.WriteLine($"Opened in {r.OpenTime.TotalSeconds.ToString("0.00", inv)} s, everything above in {sw.Elapsed.TotalSeconds.ToString("0.00", inv)} s.");
             return 0;
         }
         case "check":
