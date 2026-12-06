@@ -743,7 +743,8 @@ public static class ModelOps
         }
         foreach (var g in m.Areas.GroupBy(a => a.Kind))
         {
-            var prefix = g.Key == AreaKind.Wall ? "W" : "F";
+            // A null area (a wall opening) keeps ETABS's A (R35, 2026-12-06), not a floor's F.
+            var prefix = g.Key switch { AreaKind.Wall => "W", AreaKind.Null => "A", _ => "F" };
             var n = 0;
             kept.AddRange(g.Where(a => Named(a.Label)).Select(a => a.Label));
             foreach (var a in g.OrderBy(a => a.PointNames.Select(Key).Min()))
