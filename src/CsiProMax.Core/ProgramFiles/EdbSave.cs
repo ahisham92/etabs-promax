@@ -571,6 +571,7 @@ public static partial class EdbSave
         @"^(add concrete |add frame section |section .+: rebar$|add load pattern |add linear add combination |add linear static case |add point spring |add area spring |add slab property |add group |delete frame |delete area )"
         + @"|^joint .+: (pinned|fixed)$|: force in |^area .+: property |^frame .+: section |^area .+: -?[0-9][0-9.eE+-]* in |^frame .+: (-?[0-9][0-9.eE+-]*|(UNIFF|TRAPF) GRAV) in "
         + @"|^new beam .+ at .+: [^()]+( \(with its new joints\))?$|^new area .+ at .+: floor [^()]+ \(with its new corner joints\)$"
+        + @"|^area .+: area spring |^joint .+: point spring |^(area|frame) .+: modifiers |^frame .+: release |^area .+: temperature |^delete combination |^slab property .+ thickness "
         + @"|^new column |^add wall property |^add drop slab property |^new area .+ at .+: (wall [^()]+ \(with its new corner joints\)|opening)$|^frame .+: (UNIFF|TRAPF) [123] in |^frame .+: point load ",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
@@ -1386,7 +1387,10 @@ public static partial class EdbSave
                     Do($"{label}: local axis angle {N(angNow)}", e => e.SetFloorAngle(unique, angNow));
                 else No($"{label}: turning its local axes");
             }
-            string[] areaHandled = [.. AreaModifierKeys, "ANG"];
+            // An area spring (soil support), as SAFE 20.1 keeps it (safe20-edits4/02, Ehab 2026-12-06).
+            var (asWas, asNow) = (Text(old.Extra, "SPRINGPROP"), Text(a.Extra, "SPRINGPROP"));
+            if (asWas != asNow) Late($"{label}: area spring {asNow ?? "none"}", e => e.SetAreaSpring(unique, asNow));
+            string[] areaHandled = [.. AreaModifierKeys, "ANG", "SPRINGPROP"];
             if (Rest(old.Extra, "PIER", areaHandled) != Rest(a.Extra, "PIER", areaHandled)) No($"{label}: other assignments ({Rest(a.Extra, "PIER", areaHandled)})");
         }
 
@@ -1426,6 +1430,11 @@ public static partial class EdbSave
                 });
                 continue;
             }
+            // A point spring on a joint the file has (SAFE 20.1: safe20-edits4/04, Ehab 2026-12-06).
+            var (psWas, psNow) = (old is null ? null : Text(old.Extra, "SPRINGPROP"), Text(a.Extra, "SPRINGPROP"));
+            if (psWas != psNow && names.Joints.TryGetValue((a.Point, a.Story), out var springJoint))
+                Late($"joint {a.Point} at {a.Story}: point spring {psNow ?? "none"}", e => e.SetPointSpring(springJoint, psNow));
+            else if (psWas != psNow) No($"joint {a.Point} at {a.Story}: point spring {psNow ?? "none"}");
             if ((old?.Restraint ?? "") == (a.Restraint ?? "")) continue;
             if (!names.Joints.TryGetValue((a.Point, a.Story), out var unique)) { No($"joint {a.Point} at {a.Story} (not found in the file)"); continue; }
             var set = (a.Restraint ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.OrdinalIgnoreCase);
