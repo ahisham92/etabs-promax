@@ -459,6 +459,10 @@ public static partial class EdbSave
             if (line.Length == 0 || line.StartsWith('$') || line.StartsWith("PROGRAM ", StringComparison.Ordinal)) continue;
             line = Normal(line);
             line = TendonNormal(line);
+            // A slab/wall property's stiffness modifiers: 1 is the value the file holds when none is set, and the reader
+            // leaves it unsaid (CPM-DROP of the every-button run 2026-12-06: the Engine said all ten, the file M11 and M22).
+            if (line.StartsWith("SHELLPROP ", StringComparison.Ordinal))
+                line = Regex.Replace(line, " (F11|F22|F12|M11|M22|M12|V13|V23|M|W)MOD 1(?= |$)", "");
             // An area spring as the Engine's form writes it and as the file reads (no user-defined option, no zero terms):
             // the same spring (every-button run 2026-12-05).
             if (line.StartsWith("AREASPRING ", StringComparison.Ordinal))
@@ -1400,6 +1404,12 @@ public static partial class EdbSave
                 if (old?.Diaphragm is not { Length: > 0 } && a.Diaphragm is { Length: > 0 } d) Do($"joint {a.Point} at {a.Story}: diaphragm {d}", e => e.SetJointDiaphragm(dj, d));
                 else No($"joint {a.Point} at {a.Story}: diaphragm {a.Diaphragm ?? "none"}");
             }
+            // A point spring given to (or taken off) a joint the file has (assign_joint_data spring, every-button rerun
+            // 2026-12-06: joint 546 at Base with CPM-PS), written as edits2/28 shows.
+            var springWas = old is null ? null : Text(old.Extra, "SPRINGPROP");
+            var springNow = Text(a.Extra, "SPRINGPROP");
+            if (springWas != springNow && names.Joints.TryGetValue((a.Point, a.Story), out var sj))
+                Do($"joint {a.Point} at {a.Story}: point spring {springNow ?? "none"}", e => e.SetJointSpring(sj, springNow));
             // A joint the file has not got: made by an object this save adds, or on its own (add_joints, USERJOINT): it is
             // found or added once the objects are in, then given the Engine's restraint.
             if (!names.Joints.ContainsKey((a.Point, a.Story)) && old is null && now.Point(a.Point) is { } np && StoryIndex(a.Story) is var ji && ji >= 0)

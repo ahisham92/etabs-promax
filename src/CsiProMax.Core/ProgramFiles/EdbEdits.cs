@@ -2026,6 +2026,29 @@ public sealed partial class EdbEdits
 
     const int LinkColour = 30;
 
+    const int JSpring = 13;
+
+    /// <summary>A joint's point spring: its 1-based place in the point spring properties, 0 for none (field 13; ETABS 23.2
+    /// keeps it in a double's bits, edits2/28: 0 before PointObj.SetSpring, 1 after).</summary>
+    public static long JointSpringPlace(Value joint) => joint.Items![JSpring] is var f && f.Kind == Kind.Double ? BitConverter.DoubleToInt64Bits(f.Double) : f.Number;
+
+    /// <summary>Gives a joint a point spring property the file has, or takes it off with null (as edits2/28: only field
+    /// 13 changes on the joint).</summary>
+    public void SetJointSpring(string joint, string? spring)
+    {
+        var record = Find(List(ObjectsSection, JointList, "joints"), JName, joint, "joint", "Joint", 8);
+        long place = 0;
+        if (spring is not null)
+        {
+            var list = Model.Section(PropertiesSection).Field("PointSprings")?.Items ?? throw new InvalidDataException("The model has no point springs.");
+            place = list.FindIndex(p => p.Field("Name")?.Text == spring) + 1;
+            if (place == 0) throw new InvalidDataException($"The model has no point spring {spring}.");
+        }
+        var f = record.Items![JSpring];
+        if (f.Kind == Kind.Double) SetDouble(f, BitConverter.Int64BitsToDouble(place)); else f.Number = place;
+        Changed();
+    }
+
     /// <summary>Adds a point spring with six uncoupled stiffnesses as a copy of one kept inline (159 of series 3: PSP1 with
     /// 100, 200, 300 kN/m in U1-U3). The 21 terms are the upper triangle by rows, so the six sit at 0, 2, 5, 9, 14, 20.</summary>
     public void AddPointSpring(string name, string like, IReadOnlyList<double> stiffness)
