@@ -47,6 +47,19 @@ static class HandModelTests
 
     public static IEnumerable<(string Name, Action Body)> All()
     {
+        yield return ("hand model: aligning a joint keeps the beam's label and takes the joint's support and the column above with it (SAP2000 button test F, 2026-12-06)", () =>
+        {
+            var m = Grid();
+            Ok(m, "add_beams", """{"lines":[[0,0,6,0]],"stories":["L1"],"section":"ConcBm"}""");
+            Ok(m, "add_columns", """{"points":[[6,0]],"stories":["L2"],"section":"ConcCol"}""");
+            var beam = m.Model.LineAssigns.Single(a => a.Story == "L1").Label;
+            Ok(m, "align_joints", """{"mode":"y","joints":[[6,0,"L1"]],"value":0.5}""");
+            var l = m.Model.Line(beam)!;
+            Equal(0.5, m.Model.Point(l.PointJ)!.Y, "the beam's end moved");
+            var col = m.Model.Line(m.Model.LineAssigns.Single(a => a.Story == "L2").Label)!;
+            Equal(0.5, m.Model.Point(col.PointI)!.Y, "the column above stands on the moved joint");
+            Equal(0.0, m.Model.Point(col.PointJ)!.Y, "its top stays");
+        });
         yield return ("hand model: merging two corners of one floor leaves a triangle that names each joint once (SAP2000 button test G, 2026-12-06)", () =>
         {
             var m = Grid();
