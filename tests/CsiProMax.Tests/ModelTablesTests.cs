@@ -36,6 +36,37 @@ static class ModelTablesTests
 
     public static IEnumerable<(string Name, Action Body)> All()
     {
+        // Ahmed's run copy (2026-12-06 every-command test): a value read from the .EDB to the last digit, a combination's
+        // NOTES, a shell uniform load set (no LC) and an opening kept as ETABS's own AREA line all came back changed or
+        // refused ("there is no area 'A1'") when the workbook was read back.
+        yield return ("model tables: the workbook read back gives the same model, last digits, notes, load sets and openings kept", () =>
+        {
+            var m = Frame();
+            var beam = m.LineAssigns.First(a => m.Line(a.Label)!.Kind == LineKind.Beam);
+            m.LineLoads.Add(new LineLoad { Object = beam.Label, Story = beam.Story, Tokens = ["TYPE", "\"TEMP\"", "LC", "\"Dead\"", "T", "25"] });
+            m.LineLoads.Add(new LineLoad { Object = beam.Label, Story = beam.Story, Tokens = ["TYPE", "\"UNIFF\"", "DIR", "\"GRAV\"", "LC", "\"Live\"", "FVAL", "352.30391199999997"] });
+            var floor = m.AreaAssigns[0];
+            m.AreaLoads.Add(new AreaLoad { Object = floor.Label, Story = floor.Story, Tokens = ["TYPE", "\"UNIFLOADSET\"", "\"Room\""] });
+            m.PointLoads.Add(new PointLoad { Object = m.Points[0].Name, Story = floor.Story, Tokens = ["TYPE", "\"FORCE\"", "LC", "\"Dead\"", "FZ", "352.30391199999997"] });
+            m.Combos[0].Lines.Insert(1, ["NOTES", "\"Dead + Live\""]);
+            var conc = m.Materials.First(x => x.IsConcrete);
+            conc.Lines[0].AddRange(["WEIGHTPERVOLUME", "2.356312161618545E-05"]);
+            var p = m.Points.Take(4).Select(x => x.Name).ToList();
+            m.UnparsedLines["AREA CONNECTIVITIES"] = ["  AREA \"A1\" AREA 4 " + string.Join(" ", p.Select(x => "\"" + x + "\"")) + " 0 0 0 0"];
+            m.AreaAssigns.Add(new AreaAssign { Label = "A1", Story = floor.Story, Extra = [["OPENING", "\"Yes\""]] });
+            var before = ModelFile.ToJson(m);
+            var path = Temp("same.xlsx");
+            try
+            {
+                TableTools.Write(path, ModelTables.Export(m));
+                ModelTables.Import(m, TableTools.Read(path));
+                var after = ModelFile.ToJson(m);
+                var at = 0;
+                while (at < Math.Min(before.Length, after.Length) && before[at] == after[at]) at++;
+                Check(after == before, "the model changed at ..." + after.Substring(Math.Max(0, at - 150), Math.Min(300, after.Length - Math.Max(0, at - 150))));
+            }
+            finally { File.Delete(path); }
+        });
         yield return ("model tables: the workbook is laid out as SAP2000's, TABLE title, fields, units, data", () =>
         {
             var m = Frame();
