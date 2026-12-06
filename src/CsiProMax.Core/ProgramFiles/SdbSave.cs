@@ -1334,10 +1334,11 @@ public static class SdbSave
             }
         }
 
-        // New SAP2000 solids, tendons and cables, and new cable sections: no SAP2000 save captured yet shows the .SDB
+        // New SAP2000 solids and tendons: no SAP2000 save captured yet shows the .SDB
         // records of a new one (sap-writer, sap-cmd*, sdb-buttons*, big-test/sap-saves), so they are refused by name, one
         // line per kind, instead of a list of their rows (convert_areas_to_solids, extrude_areas_to_solids and
-        // draw_sap_object solid / tendon / cable on P01 and D19011, every-command test 2026-12-06).
+        // draw_sap_object solid / tendon on P01 and D19011, every-command test 2026-12-06). New cables and cable sections
+        // are written above (AddCable, AddCableSection, saves C01-C04).
         NewObjects(was, now, refused, Handled);
 
         // Every other difference is named.
@@ -1368,8 +1369,6 @@ public static class SdbSave
     [
         ("CONNECTIVITY - SOLID", "Solid", "solid", "a solid drawn (Draw > Draw Solid) on a copy of the model"),
         ("CONNECTIVITY - TENDON", "Tendon", "tendon", "a tendon drawn between two joints (Draw > Draw Tendon) on a copy of the model"),
-        ("CONNECTIVITY - CABLE", "Cable", "cable", "a cable drawn between two joints (Draw > Draw Cable) on a copy of the model"),
-        ("CABLE SECTION DEFINITIONS", "CableSect", "cable section", "a cable section added (Define > Section Properties > Cable Sections) on a copy of the model"),
     ];
 
     /// <summary>Each new object or definition of the kinds above is refused by name; every row the Engine has for it (its
