@@ -1826,17 +1826,27 @@ public static partial class EdbSave
         {
             var gname = Uq(byGroup.Key);
             var gj = new List<string>(); var gf = new List<string>(); var ga = new List<string>(); var taken = new List<string>();
+            // Members this same save makes (a floor redrawn by replace floors, then relabelled; a frame or wall drawn
+            // new): put in by the name the writer gives them, once they are in (every-button test 2026-12-06, Ahmed:
+            // GROUP "Drop" AREA "F57" after replace floors).
+            var lateF = new List<(string, string)>(); var lateA = new List<(string, string)>();
             foreach (var (text, m) in byGroup)
             {
                 var key = (Uq(m[3]), Uq(m[4]));
-                if (m[2] == "LINE" && names.Frames.TryGetValue(key, out var fn)) gf.Add(fn);
+                if (m[2] == "LINE" && planned.Contains(("frame", key.Item1, key.Item2))) lateF.Add(key);
+                else if (m[2] == "AREA" && planned.Contains(("area", key.Item1, key.Item2))) lateA.Add(key);
+                else if (m[2] == "LINE" && names.Frames.TryGetValue(key, out var fn)) gf.Add(fn);
                 else if (m[2] == "POINT" && names.Joints.TryGetValue(key, out var jn)) gj.Add(jn);
                 else if (m[2] == "AREA" && names.Areas.TryGetValue(key, out var an)) ga.Add(an);
                 else continue;
                 taken.Add(text);
             }
             if (taken.Count == 0) continue;
-            Do($"group {gname}: {taken.Count} member(s) added", e => e.AddToGroup(gname, gj, gf, ga));
+            if (gj.Count + gf.Count + ga.Count > 0) Do($"group {gname}: {gj.Count + gf.Count + ga.Count} member(s) added", e => e.AddToGroup(gname, gj, gf, ga));
+            if (lateF.Count + lateA.Count > 0)
+                Late($"group {gname}: {lateF.Count + lateA.Count} new member(s) added", e => e.AddToGroup(gname, [],
+                    lateF.Select(k => newFrames.GetValueOrDefault(k) ?? throw new NotSupportedException($"frame {k.Item1} at {k.Item2} in group {gname}: the frame was not made")).ToList(),
+                    lateA.Select(k => newAreas.GetValueOrDefault(k) ?? throw new NotSupportedException($"area {k.Item1} at {k.Item2} in group {gname}: the area was not made")).ToList()));
             takenLines.UnionWith(taken);
         }
         // A new design strip of one span, the same width either side at each end, with the design values ETABS gives one.

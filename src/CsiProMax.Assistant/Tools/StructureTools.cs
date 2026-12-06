@@ -298,7 +298,9 @@ public static class StructureTools
     private static void SetGroup(StructuralModel m, string name, string? color)
     {
         var raw = Section(m, GroupHeading, "AREA ASSIGNS");
-        var at = raw.Lines.FindIndex(l => Tokenize(l) is { Count: >= 4 } t && t[0] == "GROUP" && Unquote(t[1]) == name && t[2] == "COLOR");
+        // The group's own line, with its colour or, as ETABS writes a group made with no colour, bare (GROUP "Drop" on
+        // Ahmed's run copy: a second, red line was added for it, every-button rerun 2026-12-06).
+        var at = raw.Lines.FindIndex(l => Tokenize(l) is { } t && t.Count >= 2 && t[0] == "GROUP" && Unquote(t[1]) == name && (t.Count == 2 || t.Count >= 4 && t[2] == "COLOR"));
         if (at >= 0) { if (color is not null) raw.Lines[at] = "  " + Line(["GROUP", Quote(name), "COLOR", Quote(color)]); return; }
         raw.Lines.Insert(raw.Lines.FindLastIndex(l => Tokenize(l) is { Count: >= 4 } t && t[2] == "COLOR") + 1, "  " + Line(["GROUP", Quote(name), "COLOR", Quote(color ?? "Red")]));
     }
