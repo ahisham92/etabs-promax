@@ -282,6 +282,7 @@ public static class F2kRebuild
             wallCount++;
         }
         var firstSlab = e.AreaSections().FirstOrDefault() ?? "";
+        var refusedFloors = new JsonArray();
         foreach (var row in Rows(t, "FLOOR OBJECT CONNECTIVITY"))
         {
             var name = row.GetValueOrDefault("Unique Name") ?? "";
@@ -300,7 +301,10 @@ public static class F2kRebuild
                     why += LevelProblem(e.Stories(), corners[0].Z);
                 }
                 catch (EtabsException) { /* the first message is enough */ }
-                throw new EtabsException($"{ex.Message} (floor {name}, {corners.Count} corners at Z = {CsiTableText.Number(corners[0].Z)}).{why}");
+                // Noted and the build goes on: the colleague's SAFE 22.7/23.1 field test (0.4.110, 2026-12-05) lost the
+                // whole SAFE part, its one-change saves included, to one refused floor. The objects that went in stay.
+                refusedFloors.Add($"{ex.Message} (floor {name}, {corners.Count} corners at Z = {CsiTableText.Number(corners[0].Z)}).{why}");
+                continue;
             }
             Rename(e, "AreaObj", made, name, names);
             slabs++;
@@ -372,6 +376,7 @@ public static class F2kRebuild
         {
             ["slabs"] = slabs, ["beams"] = beams, ["columns"] = columns, ["walls"] = wallCount, ["supports"] = supports,
             ["loads"] = loads, ["combinations"] = combos, ["strips_in_file"] = strips, ["tendons_in_file"] = tendons, ["notes"] = notes,
+            ["refused_floors"] = refusedFloors,
         };
     }
 
