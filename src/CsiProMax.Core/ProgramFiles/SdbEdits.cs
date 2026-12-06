@@ -1421,22 +1421,6 @@ public sealed partial class SdbEdits
         Renumber(root, place, names, skip);
     }
 
-    /// <summary>Deletes an area section no area uses, as PropArea.Delete does (sap-cmd3 E02/E04: CPM-SDEL1 before
-    /// CPM-SDEL2 on the pile and D19011): the sections after it move up one place, and every area's section place after
-    /// it moves down one.</summary>
-    public void DeleteAreaSection(string name)
-    {
-        Unlocked();
-        var sections = List("ShellSections");
-        var s = sections.FirstOrDefault(v => v.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no area section {name}.");
-        var place = sections.IndexOf(s) + 1;
-        var areas = List("Areas");
-        if (areas.Any(a => a.Items?[ASection].Number == place)) throw Refused($"deleting area section {name}, which an area uses");
-        sections.RemoveAt(place - 1);
-        Recount("ShellSections");
-        foreach (var a in areas) if (a.Items![ASection].Number > place) a.Items[ASection].Number--;
-    }
-
     /// <summary>Moves down one every whole-number field with one of the names that holds a place after the deleted one.</summary>
     static void Renumber(Value v, long place, string[] names, HashSet<Value> skip)
     {
@@ -1445,6 +1429,23 @@ public sealed partial class SdbEdits
             if (item.Items is null && item.Name is { } n && names.Contains(n) && item.Kind is Kind.Int32 or Kind.Int16 or Kind.Int64 && item.Number > place && !skip.Contains(item)) item.Number--;
             Renumber(item, place, names, skip);
         }
+    }
+
+    /// <summary>Deletes an area section no area uses, as PropArea.Delete does (sap-cmd3 E02/E04: CPM-SDEL1 before
+    /// CPM-SDEL2 on the pile and D19011): the sections after it move up one place, and every area's section place after
+    /// it moves down one.</summary>
+    public void DeleteShellSection(string name)
+    {
+        Unlocked();
+        var shells = List("ShellSections");
+        var s = shells.FirstOrDefault(v => v.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no area section {name}.");
+        if (!Is(s, "SHELLSECTIONARRAY", 1)) throw Refused($"deleting area section {name}, a {s.Class} of format {s.Format}");
+        var place = shells.IndexOf(s) + 1;
+        var areas = List("Areas");
+        if (areas.Any(a => a.Items?[ASection].Number == place)) throw Refused($"deleting area section {name}, which an area uses");
+        shells.RemoveAt(place - 1);
+        Recount("ShellSections");
+        foreach (var a in areas) if (a.Items![ASection].Number > place) a.Items[ASection].Number--;
     }
 
     /// <summary>Deletes a load case, as LoadCases.Delete does (x027: MODAL, the second of three): the cases after it move

@@ -317,6 +317,7 @@ public static partial class EdbSave
             var written = EdbModel.E2kWithNames(ProgramFile.Read(bytes)).Names.Joints;
             differ.RemoveAll(d => userOnly.Contains(d) && E2kText.Tokenize(d[engineOnly.Length..]) is var t && written.ContainsKey((t[1].Trim('"'), t[2].Trim('"'))));
         }
+        differ.RemoveAll(d => d.StartsWith(fileOnly, StringComparison.Ordinal) && TendonUserJoint(d[fileOnly.Length..], target));
         if (differ.Count > 0) return new Result(false, edits, differ.Select(d => "read back: " + d).OrderBy(d => d.Contains("Engine") ? 0 : 1).Take(12).ToList());
         var temp = output + ".writing";
         File.WriteAllBytes(temp, bytes);
@@ -457,6 +458,7 @@ public static partial class EdbSave
             var line = raw;
             if (line.Length == 0 || line.StartsWith('$') || line.StartsWith("PROGRAM ", StringComparison.Ordinal)) continue;
             line = Normal(line);
+            line = TendonNormal(line);
             // An area spring as the Engine's form writes it and as the file reads (no user-defined option, no zero terms):
             // the same spring (every-button run 2026-12-05).
             if (line.StartsWith("AREASPRING ", StringComparison.Ordinal))
@@ -569,6 +571,7 @@ public static partial class EdbSave
         @"^(add concrete |add frame section |section .+: rebar$|add load pattern |add linear add combination |add linear static case |add point spring |add area spring |add slab property |add group |delete frame |delete area )"
         + @"|^joint .+: (pinned|fixed)$|: force in |^area .+: property |^frame .+: section |^area .+: -?[0-9][0-9.eE+-]* in |^frame .+: (-?[0-9][0-9.eE+-]*|(UNIFF|TRAPF) GRAV) in "
         + @"|^new beam .+ at .+: [^()]+( \(with its new joints\))?$|^new area .+ at .+: floor [^()]+ \(with its new corner joints\)$"
+        + @"|^area .+: area spring |^joint .+: point spring |^(area|frame) .+: modifiers |^frame .+: release |^area .+: temperature |^delete combination |^slab property .+ thickness "
         + @"|^new column |^add wall property |^add drop slab property |^new area .+ at .+: (wall [^()]+ \(with its new corner joints\)|opening)$|^frame .+: (UNIFF|TRAPF) [123] in |^frame .+: point load ",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
@@ -1384,7 +1387,10 @@ public static partial class EdbSave
                     Do($"{label}: local axis angle {N(angNow)}", e => e.SetFloorAngle(unique, angNow));
                 else No($"{label}: turning its local axes");
             }
-            string[] areaHandled = [.. AreaModifierKeys, "ANG"];
+            // An area spring (soil support), as SAFE 20.1 keeps it (safe20-edits4/02, Ehab 2026-12-06).
+            var (asWas, asNow) = (Text(old.Extra, "SPRINGPROP"), Text(a.Extra, "SPRINGPROP"));
+            if (asWas != asNow) Late($"{label}: area spring {asNow ?? "none"}", e => e.SetAreaSpring(unique, asNow));
+            string[] areaHandled = [.. AreaModifierKeys, "ANG", "SPRINGPROP"];
             if (Rest(old.Extra, "PIER", areaHandled) != Rest(a.Extra, "PIER", areaHandled)) No($"{label}: other assignments ({Rest(a.Extra, "PIER", areaHandled)})");
         }
 
@@ -1424,6 +1430,11 @@ public static partial class EdbSave
                 });
                 continue;
             }
+            // A point spring on a joint the file has (SAFE 20.1: safe20-edits4/04, Ehab 2026-12-06).
+            var (psWas, psNow) = (old is null ? null : Text(old.Extra, "SPRINGPROP"), Text(a.Extra, "SPRINGPROP"));
+            if (psWas != psNow && names.Joints.TryGetValue((a.Point, a.Story), out var springJoint))
+                Late($"joint {a.Point} at {a.Story}: point spring {psNow ?? "none"}", e => e.SetPointSpring(springJoint, psNow));
+            else if (psWas != psNow) No($"joint {a.Point} at {a.Story}: point spring {psNow ?? "none"}");
             if ((old?.Restraint ?? "") == (a.Restraint ?? "")) continue;
             if (!names.Joints.TryGetValue((a.Point, a.Story), out var unique)) { No($"joint {a.Point} at {a.Story} (not found in the file)"); continue; }
             var set = (a.Restraint ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -1826,17 +1837,27 @@ public static partial class EdbSave
         {
             var gname = Uq(byGroup.Key);
             var gj = new List<string>(); var gf = new List<string>(); var ga = new List<string>(); var taken = new List<string>();
+            // Members this same save makes (a floor redrawn by replace floors, then relabelled; a frame or wall drawn
+            // new): put in by the name the writer gives them, once they are in (every-button test 2026-12-06, Ahmed:
+            // GROUP "Drop" AREA "F57" after replace floors).
+            var lateF = new List<(string, string)>(); var lateA = new List<(string, string)>();
             foreach (var (text, m) in byGroup)
             {
                 var key = (Uq(m[3]), Uq(m[4]));
-                if (m[2] == "LINE" && names.Frames.TryGetValue(key, out var fn)) gf.Add(fn);
+                if (m[2] == "LINE" && planned.Contains(("frame", key.Item1, key.Item2))) lateF.Add(key);
+                else if (m[2] == "AREA" && planned.Contains(("area", key.Item1, key.Item2))) lateA.Add(key);
+                else if (m[2] == "LINE" && names.Frames.TryGetValue(key, out var fn)) gf.Add(fn);
                 else if (m[2] == "POINT" && names.Joints.TryGetValue(key, out var jn)) gj.Add(jn);
                 else if (m[2] == "AREA" && names.Areas.TryGetValue(key, out var an)) ga.Add(an);
                 else continue;
                 taken.Add(text);
             }
             if (taken.Count == 0) continue;
-            Do($"group {gname}: {taken.Count} member(s) added", e => e.AddToGroup(gname, gj, gf, ga));
+            if (gj.Count + gf.Count + ga.Count > 0) Do($"group {gname}: {gj.Count + gf.Count + ga.Count} member(s) added", e => e.AddToGroup(gname, gj, gf, ga));
+            if (lateF.Count + lateA.Count > 0)
+                Late($"group {gname}: {lateF.Count + lateA.Count} new member(s) added", e => e.AddToGroup(gname, [],
+                    lateF.Select(k => newFrames.GetValueOrDefault(k) ?? throw new NotSupportedException($"frame {k.Item1} at {k.Item2} in group {gname}: the frame was not made")).ToList(),
+                    lateA.Select(k => newAreas.GetValueOrDefault(k) ?? throw new NotSupportedException($"area {k.Item1} at {k.Item2} in group {gname}: the area was not made")).ToList()));
             takenLines.UnionWith(taken);
         }
         // A new design strip of one span, the same width either side at each end, with the design values ETABS gives one.
@@ -1882,6 +1903,7 @@ public static partial class EdbSave
         }
 
         CutPlan(was, now, Do, No);
+        TendonPlan(was, now, Joint, Do, No);
         FloorVibrationPlan(was, now, Joint, Do, No);
         HingeDefinitionPlan(was, now, Do);
         ParametricHingePlan(was, now, Do);
@@ -1892,7 +1914,7 @@ public static partial class EdbSave
         TargetPlan(was, now, Do);
 
         // Everything else the two models hold, compared as text: any other difference is named.
-        var covered = new HashSet<string>(StringComparer.Ordinal) { "FUNCTION", "SECTIONCUT", "FLOORVIBRATIONEXCITATIONSET", "STEELPREFERENCE", "WALKINGVIBRATION", "WALKINGVIBRATIONPOINT", "DBTABLESET", "DBTABLESETTABLEKEY", "DBTABLESETLOADPATTERN", "DBTABLESETLOADCASE", "DBTABLESETCOMBO", "AUTOCONSTRUCTIONCASE", "REBARDEFINITION", "TENDONSECTION", "LINKPROP", "LOADPATTERN", "COMBO", "LINEASSIGN", "AREAASSIGN", "POINTASSIGN", "LINELOAD", "SHELLUNIFORMLOAD", "AREALOAD", "POINTLOAD",
+        var covered = new HashSet<string>(StringComparer.Ordinal) { "FUNCTION", "SECTIONCUT", "FLOORVIBRATIONEXCITATIONSET", "STEELPREFERENCE", "WALKINGVIBRATION", "WALKINGVIBRATIONPOINT", "DBTABLESET", "DBTABLESETTABLEKEY", "DBTABLESETLOADPATTERN", "DBTABLESETLOADCASE", "DBTABLESETCOMBO", "AUTOCONSTRUCTIONCASE", "REBARDEFINITION", "TENDONSECTION", "TENDON", "TENDONHL", "TENDONSP", "TENDONVP", "TENDONASSIGN", "TENDONLOAD", "LINKPROP", "LOADPATTERN", "COMBO", "LINEASSIGN", "AREAASSIGN", "POINTASSIGN", "LINELOAD", "SHELLUNIFORMLOAD", "AREALOAD", "POINTLOAD",
             "MATERIAL", "FRAMESECTION", "CONCRETESECTION", "SHELLPROP", "STORY", "LOADCASE", "LINE", "AREA", "POINT", "GRID", "PDELTA", "MASSSOURCE", "MASSSOURCELOAD" };
         // An auto seismic or wind load whose top or bottom story is deleted follows it to the nearest story kept (S04):
         // DeleteStory writes that, and the read-back checks it.
@@ -2124,6 +2146,19 @@ public static partial class EdbSave
         }
     }
 
+    /// <summary>The case or pattern a load case table's row or a notional row is for (Name, or LoadPattern for the notional table).</summary>
+    static string RowItem(string table, Dictionary<string, string> r) =>
+        (table.Equals(NotionalTable, StringComparison.OrdinalIgnoreCase) ? r.GetValueOrDefault("LoadPattern") : r.GetValueOrDefault("Name")) ?? "";
+
+    /// <summary>In a load case table or the notional table, the names of rows whose case or pattern the model does not have.</summary>
+    static List<string> OrphanRows(string table, List<Dictionary<string, string>> rows, StructuralModel target)
+    {
+        var notional = table.Equals(NotionalTable, StringComparison.OrdinalIgnoreCase);
+        if (!notional && !table.StartsWith("Load Case Definitions - ", StringComparison.OrdinalIgnoreCase)) return [];
+        return rows.Select(r => RowItem(table, r)).Where(n => n.Length > 0
+            && (notional ? target.LoadPatterns.All(p => p.Name != n) : target.LoadCases.All(c => c.Name != n))).Distinct().ToList();
+    }
+
     static string Norm(string word) => !word.StartsWith('"') && double.TryParse(word, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? E2kText.Number(v) : word;
 
     static (string? Base, double Scale, string? Support) Hyperstatic(LoadCase c)
@@ -2306,8 +2341,18 @@ public static partial class EdbSave
             }
             // Design optimization targets written from their rows (EdbSave.Targets.cs, J03 and J04) or named with why.
             if (TargetRefusal(table, before, target) is { } targetWhy) { if (targetWhy.Length > 0) said.Add(targetWhy); continue; }
+            // A load case's or notional pattern's row whose case or pattern the model does not have: such rows are written with
+            // their case or pattern (CaseRow, NotionalRowSaid), so the missing item is said, not a missing writer. The
+            // every-button test 2026-12-06 refused CPM-LS, CPM-RSE and CPM-NOTX's rows after an earlier refusal (CPM-ANGLE)
+            // put the file's model back and took the unsaved cases and pattern with it (Ahmed 2026-12-06).
+            if (OrphanRows(table, shown, target) is { Count: > 0 } orphans)
+            {
+                var kind = table.Equals(NotionalTable, StringComparison.OrdinalIgnoreCase) ? "load pattern" : "load case";
+                said.Add($"a change to the {table} rows ({string.Join(", ", orphans)}) is not written into the .EDB: the model has no {kind} of that name, so the rows are for nothing (was it made by a change that was not saved?)");
+                shown = shown.Where(r => !orphans.Contains(RowItem(table, r))).ToList();
+            }
             if (shown.Count == 0) continue;
-            var names = shown.Select(r => r.GetValueOrDefault("Name") ?? r.Values.FirstOrDefault() ?? "").Where(n => n.Length > 0).Distinct().Take(4).ToList();
+            var names = shown.Select(r => (table.Equals(NotionalTable, StringComparison.OrdinalIgnoreCase) ? r.GetValueOrDefault("LoadPattern") : null) ?? r.GetValueOrDefault("Name") ?? r.Values.FirstOrDefault() ?? "").Where(n => n.Length > 0).Distinct().Take(4).ToList();
             var whose = names.Count > 0 ? " (" + string.Join(", ", names) + (autoWhy.Length > 0 ? ": " + autoWhy : "") + ")" : "";
             said.Add(table.StartsWith("Engine - ", StringComparison.Ordinal)
                 ? $"a change to the Engine's own {table[9..]} rows{whose}, which the program's file has no place for, is not written into the .EDB by the Engine yet"

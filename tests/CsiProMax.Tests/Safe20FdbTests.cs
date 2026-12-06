@@ -20,6 +20,9 @@ static class Safe20FdbTests
             foreach (var (cls, format) in new[] { ("S_TendonObject", 3), ("S_TendonDrawingPoint", 1), ("ConcretePreferences", 12), ("ConcreteSlabPreferences", 12), ("AreaHingeProperty", 2) })
             {
                 Check(safe.Of(cls, format, 1916) is not null, $"SAFE has no layout for {cls}@{format}");
+                // ETABS 23.2 saves a tendon's drawing points in the same record (W01/W02 of request W, 2026-12-06): ETABS has
+                // its own line for it, field for field SAFE's.
+                if (cls == "S_TendonDrawingPoint") { Check(etabs.Of(cls, format, 1916)?.Count == safe.Of(cls, format, 1916)!.Count, $"{cls}@{format} is not SAFE's in ETABS"); continue; }
                 Check(etabs.Of(cls, format, 1916) is null, $"{cls}@{format}, SAFE's own, reached ETABS");
             }
             // A line for format 19.16 only wins there; any other version reads as before.
@@ -43,7 +46,11 @@ static class Safe20FdbTests
                 "frame B1 at Story1: TRAPF GRAV in LP", "frame B1 at Story1: 0.01 in LP", "area F18 at Story1: property SLAB", "frame B1 at Story1: section W14X455",
                 // and those of safe20-edits3: a column, a wall and its property, a slab opening, a drop property, local and point loads.
                 "new column C17 at Story1: COL", "add wall property CPM-W8 8", "new area W1 at Story1: wall CPM-W8 (with its new corner joints)",
-                "new area A1 at Story1: opening", "add drop slab property CPM-D12 12", "frame B1 at Story1: TRAPF 2 in Live", "frame B1 at Story1: point load 2.5 at 0.5 in LP" })
+                "new area A1 at Story1: opening", "add drop slab property CPM-D12 12", "frame B1 at Story1: TRAPF 2 in Live", "frame B1 at Story1: point load 2.5 at 0.5 in LP",
+                // and safe20-edits4: springs assigned, modifiers, a release, a temperature load, a deleted combination, a thickness.
+                "area F12 at Story1: area spring CPM-AS1", "joint 6 at Story1: point spring CPM-PS1", "area F12 at Story1: modifiers 1 1 1 0.25 0.25 0.25 1 1 1 1",
+                "frame B1 at Story1: modifiers 1 1 1 0.35 0.35 0.35 1 1", "frame B1 at Story1: release M3J", "area F12 at Story1: temperature 20 in Live",
+                "delete combination CPM-C2", "slab property SLAB thickness 9" })
                 Check(EdbSave.Safe20Writes(step), $"{step} is refused on SAFE 20.1");
             // SAFE 23's list is as PR 619 left it.
             Check(EdbSave.SafeWrites("add point spring PS1") && EdbSave.SafeWrites("add area spring AS1"), "SAFE 23's proven steps changed");

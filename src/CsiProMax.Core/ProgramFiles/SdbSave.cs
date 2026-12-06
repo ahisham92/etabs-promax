@@ -929,7 +929,7 @@ public static class SdbSave
             DoSection($"add shell section {name} {N(t)} like {from}{(material is null ? "" : " in " + material)}", e => e.AddShellSection(name, from, t, Color(colour), material));
         }
         // Deleted area sections (sap-cmd3 E02/E04: any place, the later ones move up).
-        foreach (var name in wasShells.Keys.Where(n => !ByKey(now, "AREA SECTION PROPERTIES", "Section").ContainsKey(n))) { owned.Add(("Section", name)); Delete($"delete area section {name}", e => e.DeleteAreaSection(name)); }
+        foreach (var name in wasShells.Keys.Where(n => !ByKey(now, "AREA SECTION PROPERTIES", "Section").ContainsKey(n))) { owned.Add(("Section", name)); Delete($"delete area section {name}", e => e.DeleteShellSection(name)); }
         // New tendon sections (by strand area, as PropTendon.SetProp option 1 saves them: sdb-buttons-2 Q12).
         var wasTendons = ByKey(was, "TENDON SECTION DEFINITIONS", "TendonSect");
         foreach (var (name, r) in ByKey(now, "TENDON SECTION DEFINITIONS", "TendonSect").Where(kv => !wasTendons.ContainsKey(kv.Key)))

@@ -37,6 +37,23 @@ static class AnalysisTests
 
     public static IEnumerable<(string Name, Action Body)> All()
     {
+        yield return ("analysis: deleting a shell or frame section takes its rows in the program's kept tables with it", () =>
+        {
+            // SAP2000 every-command test, 2026-12-06: the deleted CPM-S170's time-dependent and design rows stayed, so the
+            // save into the .SDB found rows for a section it no longer had.
+            var link = Frame(); var m = link.Model;
+            m.ShellSections.Add(new ShellSection { Name = "CPM-S170", Lines = m.ShellSections[0].Lines.Select(l => l.ToList()).ToList() });
+            m.FrameSections.Add(new FrameSection { Name = "CPM-B350", Lines = m.FrameSections[0].Lines.Select(l => l.ToList()).ToList() });
+            Dictionary<string, string> Row(string key, string name) => new() { [key] = name, ["TypeSize"] = "Auto" };
+            m.DefinitionTables = new() { ["Area Section Property - Time Dependent"] = [Row("Section", "CPM-S170"), Row("Section", "KEEP")] };
+            m.Kept = new() { ["sap2000|FRAME SECTION PROPERTIES 13 - TIME DEPENDENT"] = [Row("SectionName", "CPM-B350")], ["sap2000|MATERIAL PROPERTIES 03 - X"] = [Row("Material", "CPM-S170")] };
+            m.Carried = new CarriedTables { Program = "sap2000", Rows = new(StringComparer.OrdinalIgnoreCase) { ["AREA SECTION PROPERTY DESIGN PARAMETERS"] = [Row("Section", "CPM-S170")] } };
+            Run(link, "delete_definition", new { kind = "shell_section", name = "CPM-S170" });
+            Run(link, "delete_definition", new { kind = "frame_section", name = "CPM-B350" });
+            Check(m.DefinitionTables["Area Section Property - Time Dependent"].Single()["Section"] == "KEEP", "the shell section's time-dependent row is gone, another kept");
+            Check(!m.Kept.ContainsKey("sap2000|FRAME SECTION PROPERTIES 13 - TIME DEPENDENT") && m.Carried.Rows.Count == 0, "the frame section's kept row and the carried design row are gone");
+            Check(m.Kept["sap2000|MATERIAL PROPERTIES 03 - X"].Count == 1, "a material of the same name is not touched");
+        });
         yield return ("analysis: a code spectrum, a sine history and points become functions the .e2k and .s2k carry", () =>
         {
             var link = Frame();

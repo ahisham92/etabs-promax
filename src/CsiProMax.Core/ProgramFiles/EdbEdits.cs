@@ -104,6 +104,7 @@ public sealed partial class EdbEdits
                 ?? throw NoTemplate($"a joint with no restraint or load at z = {N(z)}");
         int point;
         if (existing is not null) point = points.IndexOf(existing) + 1;
+        else if (RestoreDroppedPoint(points, joints, x, y, dz) is { } restored) point = restored;
         else
         {
             point = AppendPoint(points, x, y, PointName(points), dz);
@@ -313,6 +314,7 @@ public sealed partial class EdbEdits
 
         int point;
         if (existing is not null) point = points.IndexOf(existing) + 1;
+        else if (RestoreDroppedPoint(points, joints, x, y, 0) is { } restored) point = restored;
         else
         {
             point = AppendPoint(points, x, y, PointName(points));
@@ -648,6 +650,38 @@ public sealed partial class EdbEdits
 
     // ---------------------------------------------------------------- areas
 
+    /// <summary>The shell's fields with one entry per corner (R38 and every floor of 5 to 47 corners on Ahmed's run copy,
+    /// 2026-12-06): the edges, fields 57 and 62, the leg materials, field 108 and the edge releases. The joints (field 6)
+    /// are set from the corners themselves.</summary>
+    static readonly int[] ManyCornerFields = [SCurves, 57, 62, 105, 108, 110];
+
+    /// <summary>The polar moment of an area of five or more corners about its centroid, as ETABS 23.2 works it (R38, and
+    /// the run copy's floors of 6 and 19 corners, to the last bit): a fan of triangles from the first corner, in the plan's
+    /// own coordinates, each triangle's own polar moment moved to the origin, then moved to the area's centroid.</summary>
+    public static double FanPolar(IReadOnlyList<(double X, double Y)> p)
+    {
+        double a = 0, sx = 0, sy = 0, j = 0;
+        for (var k = 1; k < p.Count - 1; k++)
+        {
+            var (x0, y0) = p[0]; var (x1, y1) = p[k]; var (x2, y2) = p[k + 1];
+            var t = ((x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0)) / 2;
+            double gx = (x0 + x1 + x2) / 3, gy = (y0 + y1 + y2) / 3;
+            double ux0 = x0 - gx, ux1 = x1 - gx, ux2 = x2 - gx, uy0 = y0 - gy, uy1 = y1 - gy, uy2 = y2 - gy;
+            var own = t * (ux0 * ux0 + ux1 * ux1 + ux2 * ux2 + uy0 * uy0 + uy1 * uy1 + uy2 * uy2) / 12;
+            a += t; sx += t * gx; sy += t * gy; j += own + t * (gx * gx + gy * gy);
+        }
+        double cx = sx / a, cy = sy / a;
+        return j - a * (cx * cx + cy * cy);
+    }
+
+    /// <summary>A per-corner list made n long: entries past the fourth are copies of the last.</summary>
+    static void PerCorner(Value list, int n)
+    {
+        var items = list.Items!;
+        while (items.Count < n) items.Add(items[^1].Clone());
+        if (items.Count > n) items.RemoveRange(n, items.Count - n);
+    }
+
     /// <summary>Adds a floor slab panel over four joints on one level, counter-clockwise, with a slab property by name,
     /// as ETABS did in the series (panel 2 at z = 6 m over (6, 0)-(12, 6) m with SLAB200): a floor bay after the last, the
     /// shell after the last with its edges, area, perimeter, centroid, polar moment and the area each corner carries, and
@@ -658,8 +692,12 @@ public sealed partial class EdbEdits
     {
         // Four corners as the series added them, or three as ETABS 23.2 saved R13 on Ahmed's run copy (2026-12-05): the
         // shell keeps four slots, the last joint twice, the first edge again as the fourth, an empty fourth edge release.
-        if (jointNames.Count is not (3 or 4)) throw Refused($"an area of {jointNames.Count} joints; three and four are proven");
+        // Five or more corners as ETABS 23.2 saved R38 on Ahmed's run copy (2026-12-06, floor F57 of 12 corners deleted and
+        // drawn again by AddByCoord): one slot per corner in the joints, the edges and every per-corner list of the shell
+        // and the bay, as the run copy's floors of 5 to 47 corners all hold them, and no corner shares (field 21 stays four 0).
+        if (jointNames.Count < 3) throw Refused($"an area of {jointNames.Count} joints");
         var three = jointNames.Count == 3;
+        var many = jointNames.Count > 4;
         var joints = List(ObjectsSection, JointList, "joints");
         var shells = List(ObjectsSection, ShellList, "areas");
         var corners = jointNames.Select(n => Find(joints, JName, n, "joint", "Joint", 8)).ToList();
@@ -698,34 +736,42 @@ public sealed partial class EdbEdits
 
         var bays = FloorBays();
         var planPoints = corners.Select(c => c.Items![JNumber].Number).ToArray();
-        if (bays.Any(b => b.Items![5].Items!.Select(v => v.Number).ToHashSet().SetEquals(planPoints)))
+        var restoredBay = RestoreDroppedFloorBay(bays, shells, planPoints);
+        if (restoredBay is null && bays.Any(b => b.Items![5].Items!.Select(v => v.Number).ToHashSet().SetEquals(planPoints)))
             throw Refused("an area over a floor bay that exists already (a second level of the same panel)");
-        var bayTemplate = bays.LastOrDefault(b => Is(b, "AreaBay", 1) && b.Items![4].Number == 4) ?? throw NoTemplate("a four-point floor bay");
-        if (three) bayTemplate = Fresh(bayTemplate);
-        var bay = Fresh(bayTemplate);
-        SetText(bay.Items![1], BayLabel(bays, "F"));
-        if (three)
+        Value bay;
+        if (restoredBay is { } kept) bay = bays[kept - 1];
+        else
         {
-            bay.Items[4].Number = 3;
-            bay.Items[5].Items = bay.Items[5].Items!.Take(3).ToList();
-            bay.Items[6].Items = bay.Items[6].Items!.Take(3).ToList();
+            var bayTemplate = bays.LastOrDefault(b => Is(b, "AreaBay", 1) && b.Items![4].Number == 4) ?? throw NoTemplate("a four-point floor bay");
+            bay = Fresh(bayTemplate);
+            SetText(bay.Items![1], BayLabel(bays, "F"));
+            bay.Items[4].Number = jointNames.Count;
+            foreach (var k in new[] { 5, 6 }) PerCorner(bay.Items[k], jointNames.Count);
+            SetInts(bay.Items[5], planPoints);
+            foreach (var v in bay.Items[6].Items!) v.Number = 0;
+            bays.Add(bay);
         }
-        SetInts(bay.Items[5], planPoints);
-        foreach (var v in bay.Items[6].Items!) v.Number = 0;
-        bays.Add(bay);
 
         var shell = Fresh(template);
         var f = shell.Items!;
         SetText(f[SName], name);
-        f[SBay].Number = bays.Count;
+        f[SBay].Number = restoredBay ?? bays.Count;
         f[SStory].Number = story;
         var slots = corners.Select(c => (long)(joints.IndexOf(c) + 1)).ToList();
         if (three) slots.Add(slots[2]);
         SetInts(f[SJoints], slots.ToArray());
-        var edges = f[SCurves].Items ?? throw NoTemplate("the edges of a floor");
         var n = pts.Length;
-        for (var e = 0; e < 4; e++) StraightCurve(edges[e], pts[e % n].X, pts[e % n].Y, z, pts[(e + 1) % n].X, pts[(e + 1) % n].Y, z);
-        var tributary = three ? [Math.Abs(shape.Area) / 3, Math.Abs(shape.Area) / 3, Math.Abs(shape.Area) / 3, 0] : Tributary(local);
+        if (many)
+        {
+            f[SNumPoints].Number = n;
+            foreach (var k in ManyCornerFields)
+                if (f[k].Items is { Count: 4 }) PerCorner(f[k], n);
+                else if (f[k].Items is not null) throw NoTemplate($"a floor's per-corner field {k}");
+        }
+        var edges = f[SCurves].Items ?? throw NoTemplate("the edges of a floor");
+        for (var e = 0; e < Math.Max(4, n); e++) StraightCurve(edges[e], pts[e % n].X, pts[e % n].Y, z, pts[(e + 1) % n].X, pts[(e + 1) % n].Y, z);
+        var tributary = three ? [Math.Abs(shape.Area) / 3, Math.Abs(shape.Area) / 3, Math.Abs(shape.Area) / 3, 0] : many ? new double[4] : Tributary(local);
         for (var e = 0; e < 4; e++) SetDouble(f[STributary].Items![e], tributary[e]);
         if (three)
         {
@@ -749,11 +795,26 @@ public sealed partial class EdbEdits
         SetDouble(f[SPerimeter], shape.Perimeter);
         SetDouble(f[SCentreX], shape.X);
         SetDouble(f[SCentreY], shape.Y);
-        SetDouble(f[SPolar], Math.Abs(shape.Polar));
+        SetDouble(f[SPolar], Math.Abs(many ? FanPolar(pts) : shape.Polar));
+        var wasSelected = bay.Field("Selected")!.Number;
         NewFloorDefaults(shell, bay, clockwise);
+        // A bay taken back keeps its own selection (R38: 0).
+        if (restoredBay is not null) bay.Field("Selected")!.Number = wasSelected;
+        if (many) f[57].Items = null; // none on the new floor of 12 corners (R38), as on a new floor of four
+        // A corner whose area this save deleted, drawn on again: field 20's flag 1 goes to 0 and flags 2 to 9 to 1 (R38:
+        // F57's eight corners still in use by other objects). Other corners keep their flags, so that a floor added and
+        // deleted again gives back the same file (series 2).
+        foreach (var c in corners)
+            if (shell.Format != Safe20Shell && cornersOfDeletedAreas.Contains(c) && c.Items![20].Items is { Count: 10 } flags)
+            {
+                for (var k = 2; k < 10; k++) flags[k].Number = 1;
+                flags[1].Number = 0;
+            }
         if (shell.Format == Safe20Shell) Safe20NewFloor(shell, propertyIndex, corners, Safe20MeshSize());
         shells.Add(shell);
-        foreach (var c in corners) Connect(c, AreaObject, shells.Count);
+        // ETABS numbers the new area after every area it had in the session, the ones this save deleted included: the
+        // joints' lists of connected objects keep those numbers (R38: 1381 with 1380 areas after F57's delete).
+        foreach (var c in corners) Connect(c, AreaObject, shells.Count + deletedAreas);
         ClearStoryDiaphragms();
         Changed();
         return name;
@@ -1416,6 +1477,33 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    /// <summary>Assigns an area spring property (soil support) to an area, or takes it off (null), as SAFE 20.1 keeps it:
+    /// the property's 1-based place in field 32 of its Shell@28 (safe20-edits4/02, Ehab 2026-12-06).</summary>
+    public void SetAreaSpring(string area, string? property)
+    {
+        var shell = FindArea(area);
+        if (shell.Format != Safe20Shell) throw Refused($"an area spring on area {area}; it is proven on SAFE 20.1's own file");
+        var springs = Model.Section(PropertiesSection).Field("AreaSprings")?.Items ?? [];
+        var at = property is null ? 0 : springs.FindIndex(x => x.Field("Name")?.Text == property) + 1;
+        if (property is not null && at == 0) throw new InvalidDataException($"The model has no area spring {property}.");
+        shell.Items![32].Number = at;
+        Changed();
+    }
+
+    /// <summary>Assigns a point spring property to a joint, or takes it off (null), as SAFE 20.1 keeps it: the property's
+    /// 1-based place in the eight bytes of the joint's field 13 (safe20-edits4/04, Ehab 2026-12-06).</summary>
+    public void SetPointSpring(string joint, string? property)
+    {
+        if (!IsSafe20) throw Refused($"a point spring on joint {joint}; it is proven on SAFE 20.1's own file");
+        var j = Find(List(ObjectsSection, JointList, "joints"), JName, joint, "joint", "Joint", 8);
+        var springs = Model.Section(PropertiesSection).Field("PointSprings")?.Items ?? [];
+        var at = property is null ? 0 : springs.FindIndex(x => x.Field("Name")?.Text == property) + 1;
+        if (property is not null && at == 0) throw new InvalidDataException($"The model has no point spring {property}.");
+        if (j.Items![13].Kind != Kind.Double) throw NoTemplate($"joint {joint}'s spring slot");
+        j.Items[13].Bytes = BitConverter.GetBytes((long)at);
+        Changed();
+    }
+
     /// <summary>Gives a new concrete in SAFE 20.1's own file the hysteresis and stress-strain curve its line asks for. A
     /// concrete SAFE 20.1 adds itself is Takeda with a simple curve, its strains at f'c and ultimate rounded (0.0022,
     /// 0.0052), where the copied concrete is Concrete with a Mander curve (Ehab 2026-12-06, its own save of CPM-C40).
@@ -1447,13 +1535,14 @@ public sealed partial class EdbEdits
     {
         if (modifiers.Count != 8) throw Refused($"{modifiers.Count} frame modifiers; the program keeps 8");
         var record = FindFrame(frame);
-        if (record.Items![FModifier].Class is not null) throw Refused($"frame {frame}, which has modifiers already; the series set them on a frame with none");
+        var at = record.Format == Safe20Frame ? FModifier - 8 : FModifier; // SAFE 20.1's Frame@14 keeps it at 128 (safe20-edits4/06)
+        if (record.Items![at].Class is not null) throw Refused($"frame {frame}, which has modifiers already; the series set them on a frame with none");
         var modifier = Blank("FrameModifier", 2);
         var f = modifier.Items!;
         f[0].Number = 1;
         SetDouble(f[9], 1);
         f[10].Items = modifiers.Select(DoubleValue).ToList();
-        record.Items[FModifier] = Named(modifier, record.Items[FModifier].Name);
+        record.Items[at] = Named(modifier, record.Items[at].Name);
         Changed();
     }
 
@@ -1567,7 +1656,8 @@ public sealed partial class EdbEdits
     {
         var shells = Model.Section(PropertiesSection).Field("Shells")?.Items ?? throw NoTemplate("the slab and wall property list");
         var p = shells.FirstOrDefault(s => s.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no slab or wall property {name}.");
-        if (!Is(p, "ShellProperty", 10)) throw Refused($"property {name}, which is not of the proven format");
+        // SAFE 20.1's slab properties are of format 8 (its own save of SLAB made 9 thick, safe20-edits4/13).
+        if (!Is(p, "ShellProperty", 10) && !(IsSafe20 && Is(p, "ShellProperty", 8))) throw Refused($"property {name}, which is not of the proven format");
         var fields = new[] { "MembraneThickness", "BendingThickness", "SlabThickness" };
         if (fields.Select(f => p.Field(f)!.Double).Distinct().Count() != 1) throw Refused($"a new thickness for {name}, whose membrane, bending and slab thicknesses differ");
         foreach (var field in fields) SetDouble(p.Field(field)!, thickness);
@@ -1618,7 +1708,7 @@ public sealed partial class EdbEdits
     public void AddAreaTemperatureLoad(string area, string pattern, double temperature)
     {
         var record = FindArea(area);
-        var loads = record.Items![STemperatureLoads];
+        var loads = record.Items![ShellField(record, STemperatureLoads)];
         if (loads.Kind is not (Kind.List or Kind.ListNoFlag)) throw NoTemplate("an area's list of temperature loads");
         if (loads.Items?.Count > 0) throw Refused($"a second temperature load on area {area}; the series added one to an area with none");
         var load = Blank("ShellTemperatureLoad", 2);
@@ -2727,7 +2817,7 @@ public sealed partial class EdbEdits
             ? list : throw NoTemplate("the pier label list of format 3");
         var index = piers.FindIndex(p => p.Field("Name")?.Text == pier) + 1;
         if (index == 0) throw new InvalidDataException($"The model has no pier label {pier}.");
-        var labels = record.Items![FLabels];
+        var labels = record.Items![LabelsAt(record)];
         if (labels.Items is not { Count: 6 } slots || slots[FPierSlot].Kind != Kind.Double) throw NoTemplate("a frame's label list of six");
         var held = BitConverter.ToInt64(slots[FPierSlot].Bytes);
         if ((held & 0xFFFFFFFF) != 0) throw Refused($"frame {frame}, which has a pier label already; the series gave one to a frame with none");
@@ -2745,7 +2835,7 @@ public sealed partial class EdbEdits
             ? list : throw NoTemplate("the spandrel label list of format 3");
         var index = spandrels.FindIndex(p => p.Field("Name")?.Text == spandrel) + 1;
         if (index == 0) throw new InvalidDataException($"The model has no spandrel label {spandrel}.");
-        var labels = record.Items![FLabels];
+        var labels = record.Items![LabelsAt(record)];
         if (labels.Items is not { Count: 6 } slots || slots[FPierSlot].Kind != Kind.Double) throw NoTemplate("a frame's label list of six");
         var held = BitConverter.ToInt64(slots[FPierSlot].Bytes);
         if (held >> 32 != 0) throw Refused($"frame {frame}, which has a spandrel label already; the saves gave one to a frame with none");
@@ -2764,7 +2854,7 @@ public sealed partial class EdbEdits
         var mask = ends switch { "i" => 1L, "j" => 2L, "both" => 3L, _ => throw Refused($"M3 released at '{ends}'; the series released i, j or both") };
         var record = FindFrame(frame);
         if (record.Items![FKind].Number != BeamKind) throw Refused($"releasing frame {frame}, which is not a beam");
-        if (record.Items[FLabels].Items is not { Count: 6 } slots || slots[FReleaseSlot].Kind != Kind.Double) throw NoTemplate("a frame's label list of six");
+        if (record.Items[LabelsAt(record)].Items is not { Count: 6 } slots || slots[FReleaseSlot].Kind != Kind.Double) throw NoTemplate("a frame's label list of six");
         if (BitConverter.ToInt64(slots[FReleaseSlot].Bytes) != 0) throw Refused($"frame {frame}, which has releases already; the series released a beam with none");
         slots[FReleaseSlot].Bytes = BitConverter.GetBytes(mask << 32);
         Changed();
@@ -2778,7 +2868,7 @@ public sealed partial class EdbEdits
     {
         if (m2 is < 0 or > 3 || m3 is < 0 or > 3 || m2 + m3 == 0) throw Refused($"releases M2 {m2} M3 {m3}; the saves released M2 and M3 at I, J or both");
         var record = FindFrame(frame);
-        if (record.Items![FLabels].Items is not { Count: 6 } slots || slots[FReleaseSlot].Kind != Kind.Double) throw NoTemplate("a frame's label list of six");
+        if (record.Items![LabelsAt(record)].Items is not { Count: 6 } slots || slots[FReleaseSlot].Kind != Kind.Double) throw NoTemplate("a frame's label list of six");
         if (BitConverter.ToInt64(slots[FReleaseSlot].Bytes) != 0) throw Refused($"frame {frame}, which has releases already; the saves released a frame with none");
         slots[FReleaseSlot].Bytes = BitConverter.GetBytes(((long)m3 << 32) | (long)m2);
         Changed();
@@ -2872,6 +2962,8 @@ public sealed partial class EdbEdits
     }
 
     const int FReleaseSlot = 2;
+    /// <summary>A frame's six label slots: field 64, or 56 in SAFE 20.1's Frame@14 (safe20-edits4/07, Ehab 2026-12-06).</summary>
+    static int LabelsAt(Value frame) => frame.Format == Safe20Frame ? FLabels - 8 : FLabels;
 
     /// <summary>A new frame copied from one of the model's has no releases and no pier or spandrel label of the copy's
     /// (field 64 slots 2 and 5): the template could hold them once a truss's released verticals were saved (every-button

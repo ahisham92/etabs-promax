@@ -36,6 +36,15 @@ Ahmed 2026-12-06: a colleague takes over the SAFE work. This note records where 
   - a wall deleted with its pinned base corners;
   - a change to an analysed model. The results are cleared as SAFE 20.1 clears them on unlock (`AnalysisResults.Safe20Clear`): the run's second `~LLRF` pattern and its `~LLRF` case go, cases are marked not run, the combinations' run fields go back to 0, and the mesh stays.
   SAFE 20.1 opened all 16 of the Engine's files through its API (`safe20-run6.log`). The files with every step, the wall deleted, and the analysed model edited were analysed, and each returned 0.
+- **SAFE 20.1: springs, modifiers, releases and more (Ehab, 2026-12-06).** safe20-edits4 (14 one-change saves by `scripts\safe20-edits4.ps1`) taught the Engine these edits:
+  - an area spring (soil support) assigned to a slab: Shell@28 field 32, read as AREAASSIGN SPRINGPROP;
+  - a point spring assigned to a joint: Joint field 13, eight bytes, read as POINTASSIGN SPRINGPROP;
+  - slab and beam modifiers (the beam's at 128);
+  - a beam end release (SAFE's six label slots at 56, read too);
+  - a temperature load on a slab;
+  - a deleted combination, and a slab property's new thickness.
+
+  SAFE 20.1 opened every file (`safe20-run7.log`) and read the slab's spring back.
 - **Reading fixes for SAFE 20.1** (`layouts-safe.txt`):
   - A frame's hinge record ends at its overwrite; the frame keeps point loads (137), line loads (138) and then a byte.
   - An analysed area keeps its mesh points and elements where `b*26` stood. Nine empty `Y(b)` keep every later field in place.

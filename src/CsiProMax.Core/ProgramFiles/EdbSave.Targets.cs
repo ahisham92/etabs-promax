@@ -11,9 +11,9 @@ namespace CsiProMax.ProgramFiles;
 /// DisplacementOptimization@2 (J04: GUID "~NothingString~", 0, the static case's place in the case list counted from 1,
 /// the joint's place in the joint list counted from 1, the displacement in mm, 1 for active) and TimeOptimization@2
 /// (J03: GUID "~NothingString~", the modal case's place counted from 1, the mode, the period in seconds, 1 for active).
-/// Only what J03 and J04 showed is written: targets added to a model with none, each active. A target switched off, or
-/// targets in a model that has some already, are named; the written records must equal the ones the rows make, field
-/// for field.
+/// Only what J03 and J04 showed is written: active targets, the rows being the whole list (a model with targets already
+/// takes the rows' list in their place, every-button test 2026-12-06). A target switched off is named; the written
+/// records must equal the ones the rows make, field for field.
 /// </summary>
 public static partial class EdbSave
 {
@@ -74,15 +74,13 @@ public static partial class EdbSave
 
     /// <summary>The targets changed and their rows parse: the save writes them.</summary>
     static bool RowTargets(StructuralModel before, StructuralModel target) =>
-        TargetRowsKey(before) != TargetRowsKey(target) && TargetsFromRows(target, out _) is not null
-        && TargetTables.All(t => (before.DefinitionTables?.GetValueOrDefault(t) ?? []).Count == 0);
+        TargetRowsKey(before) != TargetRowsKey(target) && TargetsFromRows(target, out _) is not null;
 
     /// <summary>The rows of a target table the save does not write, with why, for TableRowRefusals.</summary>
     static string? TargetRefusal(string table, StructuralModel before, StructuralModel target)
     {
         if (!TargetTables.Contains(table, StringComparer.OrdinalIgnoreCase)) return null;
         if (RowTargets(before, target)) return "";
-        if (TargetTables.Any(t => (before.DefinitionTables?.GetValueOrDefault(t) ?? []).Count > 0)) return $"a change to the {table} rows of a model that has targets already is not written into the .EDB by the Engine yet (J03 and J04 added targets to a model with none)";
         TargetsFromRows(target, out var why);
         return $"a change to the {table} rows is not written into the .EDB by the Engine yet: {why}";
     }
@@ -91,7 +89,7 @@ public static partial class EdbSave
     {
         if (!RowTargets(was, now)) return;
         var (disp, period) = TargetsFromRows(now, out _)!.Value;
-        if (disp.Count + period.Count == 0) return;
+        if (disp.Count + period.Count == 0 && TargetTables.All(t => (was.DefinitionTables?.GetValueOrDefault(t) ?? []).Count == 0)) return;
         Do($"set {disp.Count} lateral displacement and {period.Count} time period target(s)", e => e.SetDesignTargets(disp, period));
     }
 
@@ -172,16 +170,18 @@ public sealed partial class EdbEdits
         return (d, p);
     }
 
-    /// <summary>Adds lateral displacement and time period targets to a model with none (J03, J04 of batch J).</summary>
+    /// <summary>Sets the lateral displacement and time period target lists to the given targets (J03, J04 of batch J).</summary>
     public void SetDesignTargets(IReadOnlyList<EdbSave.DisplacementTarget> disp, IReadOnlyList<EdbSave.PeriodTarget> period)
     {
         var prefs = Model.Section(DesignSection).All("SteelPreferences").ToList();
         if (prefs.Count != 1 || prefs[0].Format != 15) throw NoTemplate("one steel preferences record of format 15 (J03, J04)");
         var (dl, pl) = (prefs[0].Field("DisplacementTargets") ?? throw NoTemplate("the displacement target list"), prefs[0].Field("TimePeriodTargets") ?? throw NoTemplate("the time period target list"));
-        if ((dl.Items?.Count ?? 0) + (pl.Items?.Count ?? 0) > 0) throw Refused("targets in a model that has targets already (J03 and J04 added them to a model with none)");
+        // The rows are the whole of each table, as ETABS takes a table: each list becomes the records the rows make, so a
+        // model with targets already takes the new list in place of its own (every-button test 2026-12-06: the second
+        // Set Lateral Displacement / Time Period Targets refused on the run copy). Each record is J03's or J04's.
         var (d, p) = TargetRecords(disp, period);
-        if (d.Count > 0) dl.Items = d;
-        if (p.Count > 0) pl.Items = p;
+        if (d.Count > 0 || dl.Items is { Count: > 0 }) dl.Items = d;
+        if (p.Count > 0 || pl.Items is { Count: > 0 }) pl.Items = p;
         Changed();
     }
 
