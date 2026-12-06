@@ -874,7 +874,9 @@ public static class ModelerFieldSteps
         ctx.Tool("define_shell_type", """{"name":"CPM-DROP","kind":"slab","slab_type":"Drop","modeling":"ShellThick","thickness":0.3,"material":""" + Q(conc) + ""","modifiers":{"M11MOD":0.25,"M22MOD":0.25}}""", null, "tool define_shell_type, a cracked drop panel");
         ctx.Tool("define_shell_type", """{"name":"CPM-RIB","kind":"slab","slab_type":"Ribbed","modeling":"ShellThin","thickness":0.1,"material":""" + Q(conc) + ""","overall_depth":0.4,"rib_width_top":0.15,"rib_width_bottom":0.125,"rib_spacing":0.9,"rib_direction":1}""", null, "tool define_shell_type, a ribbed slab");
         ctx.Refused("define_shell_type", """{"name":"CPM-RIB2","kind":"slab","slab_type":"Ribbed","thickness":0.1,"material":""" + Q(conc) + """}""", "ribs", "tool define_shell_type says no to a ribbed slab with no ribs");
-        ctx.Tool("define_deck", """{"name":"CPM-DECK","deck_type":"Filled","slab_material":""" + Q(conc) + ""","deck_material":""" + Q(conc) + ""","slab_depth":0.0875,"rib_depth":0.075,"rib_width_top":0.175,"rib_width_bottom":0.125,"rib_spacing":0.3,"shear_thickness":0.001,"unit_weight":0.11,"stud_diameter":0.019,"stud_height":0.15,"stud_fu":400000,"extras":{"Notes":"field test"}}""", null, "tool define_deck, a filled deck");
+        // The deck material is a steel (the deck writer takes a steel deck material only; a concrete one was refused, every-button test 2026-12-06).
+        var deckSteel = modeler.Model.Materials.FirstOrDefault(m => m.Type == "Steel")?.Name ?? conc;
+        ctx.Tool("define_deck", """{"name":"CPM-DECK","deck_type":"Filled","slab_material":""" + Q(conc) + ""","deck_material":""" + Q(deckSteel) + ""","slab_depth":0.0875,"rib_depth":0.075,"rib_width_top":0.175,"rib_width_bottom":0.125,"rib_spacing":0.3,"shear_thickness":0.001,"unit_weight":0.11,"stud_diameter":0.019,"stud_height":0.15,"stud_fu":400000,"extras":{"Notes":"field test"}}""", null, "tool define_deck, a filled deck");
         ctx.Refused("define_deck", """{"name":"CPM-DECK2","deck_type":"Corrugated"}""", "deck type", "tool define_deck says no to a deck type the programs do not have");
         // Analyze and Design forms with the program's own items (Ahmed 2026-11-27): a design code's preferences and
         // Set Active Degrees of Freedom, as rows of the program's tables, put into the program with the model.
@@ -921,9 +923,11 @@ public static class ModelerFieldSteps
             if (modeler.Model.Target != CsiProMax.Model.ProgramOptions.Safe && CsiProMax.Model.ProgramForms.OverwriteTables(modeler.Model.Target, "concrete", cCode).FirstOrDefault(t => !t.Contains("Column", StringComparison.Ordinal)) is { } owTable)
                 ctx.Tool("assign_frame_data", """{"objects":[""" + obj + """],"tables":{""" + Q(owTable) + """:[{""" + Q(sapX ? "RLLF" : "LLRF") + """:"0.8"}]}}""", null, "tool assign_frame_data, a concrete beam's design overwrite (View/Revise Overwrites)");
             // Design > Shear Wall Design > View/Revise Pier Overwrites: a pier label's row for a story (ETABS only).
-            var wCode = CsiProMax.Model.ProgramForms.Code(modeler.Model, "shear_wall") is { Length: > 0 } wc ? wc : CsiProMax.Model.ProgramForms.Codes(modeler.Model.Target, "shear_wall").FirstOrDefault() ?? "";
-            // Only on a pier label the model has: ETABS takes an overwrite for its own piers only.
-            if (modeler.Model.Target == CsiProMax.Model.ProgramOptions.Etabs && CsiProMax.Model.ProgramForms.OverwriteTables("etabs", "shear_wall", wCode).FirstOrDefault() is { } pierTable
+            // Only on a pier label the model has: ETABS takes an overwrite for its own piers only (SAP2000 has no shear wall
+            // design, so its code is not asked for there: the every-command test on SAP2000's .SDB, 2026-12-06).
+            if (modeler.Model.Target == CsiProMax.Model.ProgramOptions.Etabs
+                && (CsiProMax.Model.ProgramForms.Code(modeler.Model, "shear_wall") is { Length: > 0 } wc ? wc : CsiProMax.Model.ProgramForms.Codes("etabs", "shear_wall").FirstOrDefault() ?? "") is var wCode
+                && CsiProMax.Model.ProgramForms.OverwriteTables("etabs", "shear_wall", wCode).FirstOrDefault() is { } pierTable
                 && PierOnWall(modeler.Model) is var (pierName, pierStory) && !string.IsNullOrEmpty(pierName))
                 ctx.Tool("define_table_rows", """{"table":""" + Q(pierTable) + ""","name":""" + Q(pierName) + ""","rows":[{"Story":""" + Q(pierStory) + ""","LLRF":"0.9"}]}""", null, "tool define_table_rows, a pier's shear wall design overwrite (View/Revise Pier Overwrites)");
             ctx.Tool("assign_frame_data", """{"objects":[""" + obj + """],"hinges":[{"at":0.05,"dof":"M3"},{"at":0.95,"dof":"M3"},{"at":0.5,"dof":"V2"}]}""", null, "tool assign_frame_data, auto hinges at both ends and a shear hinge");
@@ -1090,9 +1094,9 @@ public static class ModelerFieldSteps
         }
 
         // A SAP2000 file in a window that works in ETABS: recognised, nothing replaced until the person chooses.
-        if (own.TryGetValue("sap2000", out var sap))
+        if (own.TryGetValue("sap2000", out var sap) && own.TryGetValue("etabs", out var etabsFile))
         {
-            ctx.Tool("open_model_file", $$"""{"path":{{Q(own["etabs"])}}}""", step: "tool open_model_file opens the ETABS model again"); // ETABS itself
+            ctx.Tool("open_model_file", $$"""{"path":{{Q(etabsFile)}}}""", step: "tool open_model_file opens the ETABS model again"); // ETABS itself
             var revision = modeler.Revision;
             ctx.Tool("open_model_file", $$"""{"path":{{Q(sap)}},"for_program":"etabs"}""", a =>
             {

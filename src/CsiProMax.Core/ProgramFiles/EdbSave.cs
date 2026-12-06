@@ -82,6 +82,7 @@ public static partial class EdbSave
         var before = E2kReader.Read(text);
         EdbModel.PutAssignRows(file, before);
         OutputStationsToText(target);
+        AreaLocalAxesToText(target);
         var refused = new List<string>();
         var edits = new List<string>();
         // What the text file has no place for (rows of ETABS's own definition tables, SAP2000/SAFE extras) is not in the
@@ -96,6 +97,7 @@ public static partial class EdbSave
         // A notional pattern's row (Auto Notional Loads) goes on the pattern's line, as ETABS's .e2k says it (J02).
         NotionalWords(target);
         MaterialDampingWords(target);
+        UnitModifiers(target);
         RowPatterns(target);
         HingesInFile(file, before, target);
         refused.AddRange(TableRowRefusals(before, target));
@@ -162,6 +164,7 @@ public static partial class EdbSave
         AssignRowSteps(before, planned, names, plan, edits, refused);
         // A beam overwrite's LLRF into the frame's design record (edits3 184).
         FrameRowPlan(planned, file, names, plan, edits);
+        NotesPlan(planned, file, plan, edits);
         if (lineLabels.Count + areaLabels.Count > 0) { plan.Insert(0, ($"relabel {lineLabels.Count} frames and {areaLabels.Count} areas", e => e.RenameLabels(lineLabels, areaLabels))); edits.Insert(0, $"relabel {lineLabels.Count} frames and {areaLabels.Count} areas"); }
         foreach (var (from, to) in Enumerable.Reverse(renamed)) { plan.Insert(0, ($"rename story {from} to {to}", e => e.RenameStory(from, to))); edits.Insert(0, $"rename story {from} to {to}"); }
         if (lineStandIns.Count + areaStandIns.Count > 0)
@@ -283,6 +286,7 @@ public static partial class EdbSave
         var rowLinks = RowLinks(before, target);
         differ = differ.Where(d => !FixedLinkLine(d, target, rowLinks)).ToList();
         differ.AddRange(LinkRowDifferences(target, rowLinks, bytes));
+        differ.AddRange(NotesDifferences(target, bytes));
         differ.AddRange(AcceptLinkDifferences(target, AcceptLinks(before, target).Keys, bytes));
         var writtenHinges = new Lazy<ProgramModel>(() => ProgramModel.Open(ProgramFile.Read(bytes)));
         differ.AddRange(HingeRowDifferences(target, RowHinges(before, target), writtenHinges));
@@ -1312,7 +1316,17 @@ public static partial class EdbSave
                 if (modsWas.All(m => m == 1)) Do($"{label}: modifiers {string.Join(" ", modsNow.Select(N))}", e => e.SetAreaModifiers(unique, modsNow));
                 else No($"{label}: changing modifiers it has already");
             }
-            if (Rest(old.Extra, "PIER", AreaModifierKeys) != Rest(a.Extra, "PIER", AreaModifierKeys)) No($"{label}: other assignments ({Rest(a.Extra, "PIER", AreaModifierKeys)})");
+            // A flat floor's local axis angle (Assign > Shell > Local Axes; every-button test 2026-12-06 on F695): turned in
+            // plan as replace floors turns a new one (SetFloorAngle). A wall's or sloped area's turn stays refused.
+            var (angWas, angNow) = (Number(old.Extra, "ANG") ?? 0, Number(a.Extra, "ANG") ?? 0);
+            if (angWas != angNow)
+            {
+                if (now.Areas.Find(x => x.Label == a.Label) is { Kind: AreaKind.Floor } floor && floor.StoriesBelow.All(b => b == 0))
+                    Do($"{label}: local axis angle {N(angNow)}", e => e.SetFloorAngle(unique, angNow));
+                else No($"{label}: turning its local axes");
+            }
+            string[] areaHandled = [.. AreaModifierKeys, "ANG"];
+            if (Rest(old.Extra, "PIER", areaHandled) != Rest(a.Extra, "PIER", areaHandled)) No($"{label}: other assignments ({Rest(a.Extra, "PIER", areaHandled)})");
         }
 
         // Joint restraints: fixed or pinned.
@@ -2276,9 +2290,10 @@ public static partial class EdbSave
                 if (table != SlabDefs.LineReleaseTable && !SapObjectTables.Has(table) && !SapObjectTables.IsNative(table) && !ProgramOptions.SapOwnAssignTables.Contains(table, StringComparer.OrdinalIgnoreCase))
                     d[kind + "|" + table + "|" + name] = System.Text.Json.JsonSerializer.Serialize(rows);
         }
-        foreach (var x in m.Materials) Add("material", x.Name, x.Tables);
-        foreach (var x in m.FrameSections) Add("frame section", x.Name, x.Tables);
-        foreach (var x in m.ShellSections) Add("shell property", x.Name, x.Tables);
+        // Notes and a frame section's colour are written from the rows and read back (EdbSave.DefinitionNotes.cs).
+        foreach (var x in m.Materials) Add("material", x.Name, WithoutNotes("material", x.Tables));
+        foreach (var x in m.FrameSections) Add("frame section", x.Name, WithoutNotes("frame section", x.Tables));
+        foreach (var x in m.ShellSections) Add("shell property", x.Name, WithoutNotes("shell property", x.Tables, x.IsDeck));
         // An object's rows as the .EDB can hold them (AssignRowsView): the ones written from the records (added mass,
         // partial fixity, insertion, a beam's LLRF) are compared there (AssignRowSteps, FrameRowDifferences).
         foreach (var a in m.PointAssigns) Add("joint", a.Point + "@" + a.Story, AssignRowsView(a.Tables));

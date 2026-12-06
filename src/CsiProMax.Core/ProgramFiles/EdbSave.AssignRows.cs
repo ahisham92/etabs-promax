@@ -12,6 +12,7 @@ namespace CsiProMax.ProgramFiles;
 ///   back from it;
 /// - output stations are the .e2k's MINNUMSTA / MAXSTASPC words, so the row becomes those words;
 /// - an auto edge constraint of Yes is what ETABS gives every slab and wall (its table lists all 1,073 of the run copy);
+///   No is shell field 58 = 0, and a material overwrite field 31 (request 19's A09, A11);
 /// - a beam overwrite's LLRF is written into the frame's design record (FrameRowPlan) and compared there;
 /// - rows of SAP2000's own tables (kept while the model was made for SAP2000, set_model_program; edge releases and panel
 ///   zones by SAP2000's forms) are no ETABS input, as Ahmed decided for definition tables (2026-12-05).
@@ -36,7 +37,6 @@ public static partial class EdbSave
         foreach (var (table, rows) in tables)
         {
             if (!IsEtabsAssignTable(table) || EdbModel.RecordTables.Contains(table, StringComparer.OrdinalIgnoreCase) || table.Equals(EdbModel.OutputStationsTable, StringComparison.OrdinalIgnoreCase)) continue;
-            if (table.Equals(EdbModel.AutoEdgeTable, StringComparison.OrdinalIgnoreCase) && rows.All(r => (r.GetValueOrDefault("Constraint") ?? "Yes").Equals("Yes", StringComparison.OrdinalIgnoreCase))) continue;
             if (LlrfRows(table, rows)) continue;
             view[table] = rows;
         }
@@ -67,6 +67,30 @@ public static partial class EdbSave
         }
     }
 
+    /// <summary>An area's Local Axes row (Angle only, as SAP2000's form gives it; every-button test 2026-12-06 on F695)
+    /// becomes the area's ANG word, which the writer turns as it does any area angle.</summary>
+    static void AreaLocalAxesToText(StructuralModel m)
+    {
+        const string table = "Area Assignments - Local Axes";
+        foreach (var a in m.AreaAssigns)
+        {
+            if (a.Tables?.FirstOrDefault(t => t.Key.Equals(table, StringComparison.OrdinalIgnoreCase)) is not { Key: { } key, Value: [var row] }) continue;
+            if (row.Any(kv => kv.Value.Length > 0 && kv.Key is not ("Angle" or "UniqueName" or "Label" or "Story" or "GUID"))) continue;
+            if (!E2kText.TryNumber(row.GetValueOrDefault("Angle") ?? "", out var angle)) continue;
+            var placed = false;
+            foreach (var line in a.Extra)
+                for (var i = 0; i + 1 < line.Count; i++)
+                    if (line[i] == "ANG")
+                    {
+                        if (!placed) { line[i + 1] = E2kText.Number(angle); placed = true; }
+                        else { line.RemoveRange(i, 2); i--; }
+                    }
+            if (!placed && angle != 0) a.Extra.Add(["ANG", E2kText.Number(angle)]);
+            a.Tables!.Remove(key);
+            if (a.Tables.Count == 0) a.Tables = null;
+        }
+    }
+
     /// <summary>The writer's steps for the rows the records hold, where the Engine's differ from the file's by meaning.</summary>
     static void AssignRowSteps(StructuralModel before, StructuralModel now, EdbModel.ObjectNames names, List<(string What, Action<EdbEdits> Step)> plan, List<string> edits, List<string> refused)
     {
@@ -78,7 +102,7 @@ public static partial class EdbSave
         {
             var old = wasLines.GetValueOrDefault((a.Label, a.Story));
             var label = $"frame {a.Label} at {a.Story}";
-            var changed = EdbModel.RecordTables.Where(t => t != EdbModel.AreaMassTable && t != EdbModel.JointMassTable && !EdbModel.SameMeaning(M(old, t), M(a, t))).ToList();
+            var changed = EdbModel.RecordTables.Where(t => !EdbModel.AreaRecordTables.Contains(t) && t != EdbModel.JointMassTable && !EdbModel.SameMeaning(M(old, t), M(a, t))).ToList();
             if (changed.Count == 0) continue;
             if (!names.Frames.TryGetValue((a.Label, a.Story), out var unique)) { No($"{label}: {string.Join(", ", changed)} (a frame the file has not got yet)"); continue; }
             foreach (var table in changed)
@@ -118,13 +142,32 @@ public static partial class EdbSave
         var wasAreas = before.AreaAssigns.GroupBy(a => (a.Label, a.Story)).ToDictionary(g => g.Key, g => g.First());
         foreach (var a in now.AreaAssigns)
         {
-            var (was, row) = (M(wasAreas.GetValueOrDefault((a.Label, a.Story)), EdbModel.AreaMassTable), M(a, EdbModel.AreaMassTable));
-            if (EdbModel.SameMeaning(was, row)) continue;
+            var old = wasAreas.GetValueOrDefault((a.Label, a.Story));
+            var changed = EdbModel.AreaRecordTables.Where(t => !EdbModel.SameMeaning(M(old, t), M(a, t))).ToList();
+            if (changed.Count == 0) continue;
             var label = $"area {a.Label} at {a.Story}";
-            if (!names.Areas.TryGetValue((a.Label, a.Story), out var unique)) { No($"{label}: added mass (an area the file has not got yet)"); continue; }
-            if (row.Keys.Any(k => k != "AddedMass")) { No($"{label}: added mass {string.Join(" ", row)}"); continue; }
-            Value(row, "AddedMass", out var mass);
-            Do($"{label}: added mass {EdbModel.N(mass)}", e => e.SetAreaMass(unique, mass));
+            if (!names.Areas.TryGetValue((a.Label, a.Story), out var unique)) { No($"{label}: {string.Join(", ", changed)} (an area the file has not got yet)"); continue; }
+            foreach (var table in changed)
+            {
+                var row = M(a, table);
+                if (table == EdbModel.AreaMassTable)
+                {
+                    if (row.Keys.Any(k => k != "AddedMass")) { No($"{label}: added mass {string.Join(" ", row)}"); continue; }
+                    Value(row, "AddedMass", out var mass);
+                    Do($"{label}: added mass {EdbModel.N(mass)}", e => e.SetAreaMass(unique, mass));
+                }
+                else if (table == EdbModel.AreaMaterialTable)
+                {
+                    var material = row.GetValueOrDefault("Material");
+                    if (material is not null && !now.Materials.Any(m => m.Name == material)) { No($"{label}: material overwrite {material} (no such material)"); continue; }
+                    Do($"{label}: material overwrite {material ?? "None"}", e => e.SetAreaMaterialOverwrite(unique, material));
+                }
+                else if (table == EdbModel.AutoEdgeTable)
+                {
+                    var on = !row.ContainsKey("Constraint");
+                    Do($"{label}: auto edge constraint {(on ? "Yes" : "No")}", e => e.SetAreaEdgeConstraint(unique, on));
+                }
+            }
         }
         var wasJoints = before.PointAssigns.GroupBy(a => (a.Point, a.Story)).ToDictionary(g => g.Key, g => g.First());
         foreach (var a in now.PointAssigns)
@@ -163,7 +206,7 @@ public static partial class EdbSave
         }
         Check(target.LineAssigns, back.LineAssigns.GroupBy(a => (a.Label, a.Story)).ToDictionary(g => g.Key, g => (Assign)g.First()), a => (((LineAssign)a).Label, a.Story), "frame",
             [EdbModel.FrameMassTable, AssignTables.PartialFixity, AssignTables.Insertion]);
-        Check(target.AreaAssigns, back.AreaAssigns.GroupBy(a => (a.Label, a.Story)).ToDictionary(g => g.Key, g => (Assign)g.First()), a => (((AreaAssign)a).Label, a.Story), "area", [EdbModel.AreaMassTable]);
+        Check(target.AreaAssigns, back.AreaAssigns.GroupBy(a => (a.Label, a.Story)).ToDictionary(g => g.Key, g => (Assign)g.First()), a => (((AreaAssign)a).Label, a.Story), "area", EdbModel.AreaRecordTables);
         Check(target.PointAssigns, back.PointAssigns.GroupBy(a => (a.Point, a.Story)).ToDictionary(g => g.Key, g => (Assign)g.First()), a => (((PointAssign)a).Point, a.Story), "joint", [EdbModel.JointMassTable]);
         return said.Take(10);
     }
