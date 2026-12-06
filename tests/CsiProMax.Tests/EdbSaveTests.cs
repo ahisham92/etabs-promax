@@ -240,7 +240,12 @@ static class EdbSaveTests
                 var work = Out("commands-" + shard[0]);
                 File.Copy(copy, work, overwrite: true);
                 var engine = new CsiProMax.Assistant.Etabs.OfflineEtabs();
-                void Reload() => engine.Replace((CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read")).Model, "");
+                // The Engine model as text when it last matched the file: a save that finds nothing to write while the
+                // Engine model has changed since is a change dropped without a word (Ahmed 2026-12-06: "nothing to
+                // write" is no pass), so it is counted as SILENT DROP; only a tool that changed nothing is "no change".
+                string? savedText = null;
+                string Text() => CsiProMax.E2k.E2kWriter.Write(engine.Model);
+                void Reload() { engine.Replace((CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read")).Model, ""); savedText = Text(); }
                 var folderRun = Path.Combine(Path.GetTempPath(), "cpm-commands-" + Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(folderRun);
                 var rows = new List<(string Tool, string Outcome, string Detail)>();
@@ -262,7 +267,11 @@ static class EdbSaveTests
                     try
                     {
                         var said = engine.SaveIntoOpenedFile();
-                        Row(name, said is not null && said.Contains("already holds") ? "nothing to write" : "WRITTEN", $"{said} ({watch.Elapsed.TotalSeconds:0.0} s)");
+                        var now = Text();
+                        if (said is not null && said.Contains("already holds"))
+                            Row(name, now == savedText ? "no change" : "SILENT DROP", now == savedText ? $"the tool changed nothing in the Engine model ({watch.Elapsed.TotalSeconds:0.0} s)" : $"the Engine model changed but nothing was written into the .EDB: {Changed(savedText, now)} ({watch.Elapsed.TotalSeconds:0.0} s)");
+                        else Row(name, "WRITTEN", $"{said} ({watch.Elapsed.TotalSeconds:0.0} s)");
+                        savedText = now;
                     }
                     catch (Exception ex)
                     {
@@ -270,6 +279,13 @@ static class EdbSaveTests
                         Reload();
                     }
                 };
+                // The first lines that differ, so a silent drop says what was dropped.
+                static string Changed(string? was, string now)
+                {
+                    var before = (was ?? "").Split('\n').ToHashSet();
+                    var added = now.Split('\n').Where(l => !before.Contains(l)).Take(3).Select(l => l.Trim());
+                    return string.Join(" / ", added);
+                }
                 // CPM_COMMANDS_FINAL=1: one more save after the last command, with whatever is still unsaved (with a shard
                 // such as 0/100000, the one save of the run: every gap said in one go, in minutes).
                 try
@@ -283,7 +299,7 @@ static class EdbSaveTests
                 {
                     var report = new System.Text.StringBuilder("# Engine commands saved into the run copy's .EDB\n\n| Tool | Outcome | Detail |\n| --- | --- | --- |\n");
                     foreach (var (t, o, d) in rows) report.Append($"| {t} | {o} | {d.Replace("|", "/")} |\n");
-                    report.Append($"\nWritten {rows.Count(r => r.Outcome == "WRITTEN")}, nothing to write {rows.Count(r => r.Outcome == "nothing to write")}, refused {rows.Count(r => r.Outcome == "REFUSED")}, off the .EDB {rows.Count(r => r.Outcome == "NOT ON THE EDB")}.\n");
+                    report.Append($"\nWritten {rows.Count(r => r.Outcome == "WRITTEN")}, no change {rows.Count(r => r.Outcome == "no change")}, silent drop {rows.Count(r => r.Outcome == "SILENT DROP")}, refused {rows.Count(r => r.Outcome == "REFUSED")}, off the .EDB {rows.Count(r => r.Outcome == "NOT ON THE EDB")}.\n");
                     File.WriteAllText(Path.Combine(reportFolder, $"engine-commands-{shard[0]}of{shard[1]}.md"), report.ToString());
                     Directory.Delete(folderRun, true);
                     File.Delete(work);
