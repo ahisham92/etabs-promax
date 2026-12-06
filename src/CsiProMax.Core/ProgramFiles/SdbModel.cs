@@ -199,6 +199,7 @@ public static class SdbModel
             Frames();
             TendonSections();
             Areas();
+            SolidObjects();
             ObjectModifiers();
             Patterns();
             Cases();
@@ -1272,6 +1273,33 @@ public static class SdbModel
                 var p = Row("AREA DESIGN PROCEDURES");
                 Add(p, "Area", name, from + ".Name");
                 Add(p, "DesignProc", Word($"Area {name} design procedure", At(a, 1).Bytes[11], (11, "Concrete Shell Design"), (9, "No Design")), from + ".1 byte 11");
+            }
+        }
+
+        /// <summary>Solids: their joints, property and edge constraint (sap-kinds-am S02 to S06, SAP2000 26.3, 2026-12-06:
+        /// the export lists the edge constraint only for a solid that has it on, -1 in the record).</summary>
+        void SolidObjects()
+        {
+            var solids = List(model, "Solids");
+            var props = List(model, "SolidProperties");
+            for (var i = 0; i < solids.Count; i++)
+            {
+                var s = solids[i];
+                var from = $"Solids[{i}]";
+                var name = s.Field("Name")!.Text;
+                var row = Row("CONNECTIVITY - SOLID");
+                Add(row, "Solid", name, from + ".Name");
+                var joints = List(s, "Joints");
+                for (var k = 0; k < joints.Count && k < 8; k++)
+                    Add(row, "Joint" + (k + 1).ToString(CultureInfo.InvariantCulture), Object(points, joints[k].Number, $"Solid {name}'s joint"), $"{from}.Joints[{k}] -> Points");
+                Add(row, "GUID", s.Field("Guid")!.Text, from + ".Guid");
+                var p = Row("SOLID PROPERTY ASSIGNMENTS");
+                Add(p, "Solid", name, from + ".Name");
+                Add(p, "SolidProp", Name(props, s.Field("Property")!.Number, $"Solid {name}'s property"), from + ".Property -> SolidProperties");
+                if (s.Field("EdgeConstraint")!.Number == 0) continue;
+                var c = Row("SOLID EDGE CONSTRAINT ASSIGNMENTS");
+                Add(c, "Solid", name, from + ".Name");
+                Add(c, "Constrained", "Yes", from + ".EdgeConstraint");
             }
         }
 

@@ -111,18 +111,27 @@ public static class S2kWriter
             // cable's, tendon's or solid's stays No.
             var linkJoints = SapOtherObjects.Kept(m, SapOtherObjects.Connectivity("link")).SelectMany(r => SapOtherObjects.JointsOf("link", r)).ToHashSet(StringComparer.Ordinal);
             var d = 0;
+            var drawnAt = new List<(string Name, double[] At)>();
             foreach (var ph in placeholders)
             {
                 var spot = SapOtherObjects.PlaceholderAt(ph)!;
-                if (SapOtherObjects.FileJointAt(fileJoints, spot) is { } fileJoint) { drawnJoints[ph] = fileJoint; continue; }
+                // Within the 1e-5 SourceTables matches joints by: a placeholder nearer than that to a file joint became a new
+                // D joint whose row was then given the file joint's name while the solid kept "D13" (add_solids_between_areas
+                // on D19011, 2026-12-06).
+                if (SapOtherObjects.FileJointAt(fileJoints, spot, 1e-5) is { } fileJoint) { drawnJoints[ph] = fileJoint; continue; }
                 var key = (Key(spot[0]), Key(spot[1]), Key(spot[2]));
                 if (joints.TryGetValue(key, out var had)) { drawnJoints[ph] = had; continue; }
+                // And a joint drawn before within that 1e-5 is the same joint: SourceTables kept one row of the two (D9 and
+                // D14, 1.25e-6 apart, add_solids_between_areas on D19011, 2026-12-06).
+                if (drawnAt.FirstOrDefault(x => Math.Max(Math.Abs(x.At[0] - spot[0]), Math.Max(Math.Abs(x.At[1] - spot[1]), Math.Abs(x.At[2] - spot[2]))) <= 1e-5).Name is { } near)
+                { drawnJoints[ph] = near; continue; }
                 string name;
                 do name = "D" + (++d).ToString(CultureInfo.InvariantCulture); while (fileJoints.ContainsKey(name));
                 joints[key] = name;
                 jointRows.Add(Row(("Joint", name), ("CoordSys", "GLOBAL"), ("CoordType", "Cartesian"), ("XorR", N(spot[0])), ("Y", N(spot[1])), ("Z", N(spot[2])),
                     ("SpecialJt", linkJoints.Contains(ph) ? "Yes" : "No"), ("GlobalX", N(spot[0])), ("GlobalY", N(spot[1])), ("GlobalZ", N(spot[2]))));
                 drawnJoints[ph] = name;
+                drawnAt.Add((name, spot));
             }
         }
 
