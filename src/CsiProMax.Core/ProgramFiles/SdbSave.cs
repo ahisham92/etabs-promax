@@ -45,7 +45,51 @@ public static class SdbSave
         NoStoryGroups(was, now, target);
         OneRowPerJoint(now);
         ColumnRebar(opened, target, now);
+        OffsetsWithLength(was, now);
         return Save(file, Path.GetFileNameWithoutExtension(source), was, now, output);
+    }
+
+    /// <summary>SAP2000 keeps a frame's end offsets as parts of its length, so a frame made longer by a joint moved keeps
+    /// the same parts and its offsets grow with it (sap-kind-fg F02, D19011 2026-12-06: column 60 from 6.8 to 7.3 m, its
+    /// LengthJ from 1.1333 to 1.2167). An offsets row the Engine left as the file has it follows the length the same way.</summary>
+    internal static void OffsetsWithLength(Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now)
+    {
+        const string table = "FRAME OFFSET ALONG LENGTH ASSIGNMENTS";
+        if (!now.TryGetValue(table, out var rows) || rows.Count == 0) return;
+        static Dictionary<string, (double, double, double)> Joints(Dictionary<string, List<Dictionary<string, string>>> t)
+        {
+            var d = new Dictionary<string, (double, double, double)>(StringComparer.Ordinal);
+            foreach (var r in t.GetValueOrDefault("JOINT COORDINATES") ?? [])
+            {
+                var (x, y, z) = r.ContainsKey("GlobalX") ? (S(r, "GlobalX"), S(r, "GlobalY"), S(r, "GlobalZ")) : (S(r, "XorR"), S(r, "Y"), S(r, "Z"));
+                if (double.TryParse(x, NumberStyles.Float, CultureInfo.InvariantCulture, out var a) && double.TryParse(y, NumberStyles.Float, CultureInfo.InvariantCulture, out var b) && double.TryParse(z, NumberStyles.Float, CultureInfo.InvariantCulture, out var c))
+                    d.TryAdd(S(r, "Joint"), (a, b, c));
+            }
+            return d;
+        }
+        static Dictionary<string, double> Lengths(Dictionary<string, List<Dictionary<string, string>>> t)
+        {
+            var j = Joints(t);
+            var d = new Dictionary<string, double>(StringComparer.Ordinal);
+            foreach (var r in t.GetValueOrDefault("CONNECTIVITY - FRAME") ?? [])
+                if (j.TryGetValue(S(r, "JointI"), out var i) && j.TryGetValue(S(r, "JointJ"), out var k))
+                    d.TryAdd(S(r, "Frame"), Math.Sqrt(Math.Pow(k.Item1 - i.Item1, 2) + Math.Pow(k.Item2 - i.Item2, 2) + Math.Pow(k.Item3 - i.Item3, 2)));
+            return d;
+        }
+        var oldRows = (was.GetValueOrDefault(table) ?? []).GroupBy(r => S(r, "Frame")).ToDictionary(g => g.Key, g => g.Last(), StringComparer.Ordinal);
+        if (oldRows.Count == 0) return;
+        var (a0, a1) = (Lengths(was), Lengths(now));
+        for (var n = 0; n < rows.Count; n++)
+        {
+            var r = rows[n]; var f = S(r, "Frame");
+            if (!oldRows.TryGetValue(f, out var o) || !a0.TryGetValue(f, out var l0) || !a1.TryGetValue(f, out var l1) || l0 <= 0 || Math.Abs(l1 - l0) <= 1e-9 * l0) continue;
+            string[] keys = r.ContainsKey("LengthI") ? ["LengthI", "LengthJ"] : ["Offset1", "Offset2"];
+            string[] okeys = o.ContainsKey("LengthI") ? ["LengthI", "LengthJ"] : ["Offset1", "Offset2"];
+            if (!keys.Zip(okeys).All(k => double.TryParse(S(r, k.First), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && double.TryParse(S(o, k.Second), NumberStyles.Float, CultureInfo.InvariantCulture, out var w) && Math.Abs(v - w) <= 1e-9 * Math.Max(1, Math.Abs(w)))) continue;
+            var c = new Dictionary<string, string>(r, StringComparer.OrdinalIgnoreCase);
+            foreach (var k in keys) c[k] = (D(r, k) * l1 / l0).ToString("R", CultureInfo.InvariantCulture);
+            rows[n] = c;
+        }
     }
 
     /// <summary>SAP2000 has no stories: the group of a story's name the Engine writes for its new objects (as it does when
@@ -746,6 +790,9 @@ public static class SdbSave
                 if (ra is not null) Handled(table, ra);
                 if (rb is not null) Handled(table, rb);
                 if (ra is not null && rb is not null && Row(ra) == Row(rb)) continue;
+                // A deleted frame takes its row with it: SAP2000 deletes it with the frame (S00 define_stories and
+                // align_joints redraw the moved frames under new labels, button test qc-1715, 2026-12-06).
+                if (rb is null && owned.Contains(("Frame", frame))) continue;
                 // A new frame's are set once the plan has added it (a brace drawn pinned, every-command test 2026-12-06).
                 if (rb is null) { No($"frame {frame}: {what} taken off"); continue; }
                 switch (what)
@@ -1182,6 +1229,19 @@ public static class SdbSave
             var b = T(now, "GRID LINES").GroupBy(Key).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
             // A system's bubble size and all-visible flag ride on its first line: compared without them.
             static string Line(Dictionary<string, string> r) => Row(r.Where(kv => kv.Key is not ("BubbleSize" or "AllVisible")).ToDictionary(kv => kv.Key, kv => kv.Value));
+            // A Z line at a new level, the rest of it the same (Define Stories in the Engine moves a story's level; SAP2000's
+            // Grids form with Glue to Grid Lines off, sap-kind-fg F03): moved, not deleted and added.
+            static string Moved(Dictionary<string, string> r) => Line(r.Where(kv => kv.Key != "XRYZCoord").ToDictionary(kv => kv.Key, kv => kv.Value));
+            var goneZ = a.Where(kv => !b.ContainsKey(kv.Key) && S(kv.Value, "AxisDir").Equals("Z", StringComparison.OrdinalIgnoreCase)).ToList();
+            var newZ = b.Where(kv => !a.ContainsKey(kv.Key) && S(kv.Value, "AxisDir").Equals("Z", StringComparison.OrdinalIgnoreCase)).ToList();
+            foreach (var (gk, g) in goneZ)
+                if (newZ.Where(n => Moved(n.Value) == Moved(g)).ToList() is [var only] && goneZ.Count(o => Moved(o.Value) == Moved(g)) == 1)
+                {
+                    a.Remove(gk); b.Remove(only.Key); newZ.Remove(only);
+                    Handled("GRID LINES", g); Handled("GRID LINES", only.Value);
+                    var (cs, id, from, to) = (S(g, "CoordSys"), S(g, "GridID"), D(g, "XRYZCoord"), D(only.Value, "XRYZCoord"));
+                    Do($"move grid line {id} Z {N(from)} to {N(to)} in {cs}", e => e.MoveZGridLine(cs, id, from, to));
+                }
             foreach (var (key, r) in b)
             {
                 if (a.TryGetValue(key, out var old)) { if (Line(old) == Line(r)) { Handled("GRID LINES", r); Handled("GRID LINES", old); } continue; }
