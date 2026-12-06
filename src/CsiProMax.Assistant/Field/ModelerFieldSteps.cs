@@ -584,8 +584,10 @@ public static class ModelerFieldSteps
                     a => FieldContext.Expect(a["frames"]!.AsArray().Count == 4 * 3 + 5, "a 4-panel truss was expected: " + a.ToJsonString()),
                     "tool add_template, Edit > Add to Model from Template > 2D Truss");
                 ctx.Refused("add_template", $$"""{"kind":"2d_wall","top_story":{{Q(top)}},"bottom_story":{{Q(top)}},"bays":1,"bay_width":3,"section":"No such wall"}""", "no wall section", "tool add_template says no to a wall section the model does not have");
+                // Over the model's own grid lines, with an edge round them, so a real model with one grid line each way
+                // (Ahmed's run copy has none but the test's CPM-X and CPM-Y) still gets floors.
                 if (slabSec is not null)
-                    ctx.Tool("add_template", $$$"""{"kind":"flat_slab","top_story":{{{Q(top)}}},"bottom_story":{{{Q(top)}}},"use":{"column":{{{Q(section)}}},"slab":{{{Q(slabSec)}}}},"quick":{"drop_panels":false,"restraints":"none"}}""",
+                    ctx.Tool("add_template", $$$"""{"kind":"flat_slab","top_story":{{{Q(top)}}},"bottom_story":{{{Q(top)}}},"use":{"column":{{{Q(section)}}},"slab":{{{Q(slabSec)}}}},"quick":{"drop_panels":false,"restraints":"none","left_edge":2,"right_edge":2,"top_edge":2,"bottom_edge":2}}""",
                         a => FieldContext.Expect(a["floors"]!.GetValue<int>() > 0, "no floor was added: " + a.ToJsonString()),
                         "tool add_template, Edit > Add to Model from Template > 3D Flat Slab with the model's own sections");
             }
