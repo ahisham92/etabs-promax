@@ -23,6 +23,20 @@ static class EdbTrapezoidTests
                 var r = EdbSave.Save(copy, model, output);
                 Check(r.Written, "refused: " + string.Join("; ", r.Refused));
             });
+        // define_frame_shape keeps a trapezoid by its table fields t3/t2/t2b (FrameTableShapes); the save turns them into
+        // ETABS's own SHAPE "Concrete Trapezoid" D B BB (every-button test 2026-12-06 refused CPM-TRAP).
+        if (Environment.GetEnvironmentVariable("CPM_BIG_TEST") is { Length: > 0 } big2)
+            yield return ("edb save: a trapezoid by its table fields (define_frame_shape) on the run copy is written", () =>
+            {
+                var copy = Path.Combine(big2, "models", "run-copy.EDB");
+                var model = EdbSave.Open(copy);
+                var rect = model.FrameSections.First(f => f.Shape == "Concrete Rectangular");
+                var k = rect.Number("D")!.Value < 10 ? 1 : 1000;
+                CsiProMax.Model.FrameTableShapes.Set(model, "CPM-TRAP", null, "Concrete Trapezoid", rect.Material,
+                    new Dictionary<string, string> { ["t3"] = E2kNumber(0.6 * k), ["t2"] = E2kNumber(0.4 * k), ["t2b"] = E2kNumber(0.3 * k) });
+                var r = EdbSave.Save(copy, model, Path.Combine(Path.GetTempPath(), "cpm-edbsave-trapezoid-rows.EDB"));
+                Check(r.Written, "refused: " + string.Join("; ", r.Refused));
+            });
         if (Environment.GetEnvironmentVariable("CPM_EDB_SAMPLES") is not { Length: > 0 } samples || !File.Exists(Path.Combine(samples, "defs-K", "K04-trapezoids.EDB"))) yield break;
         yield return ("edb edits: concrete trapezoids match K04's (J within 8e-5, accepted; the rest to the 9th digit or better)", () =>
         {

@@ -155,6 +155,8 @@ public static class LateralCodes
         foreach (var code in new[] { "UBC 97", "NSCP 2015", "UBC 94", "BOCA 96", "NBC 97" })
             list.Add(new(code, Seismic, "ubc97", P(Direction(), Range(), Period("0.0731", "0.75"), Ubc()),
                 "UBC 97 1630.2: V = Cv I W / (R T), at most 2.5 Ca I W / R, at least 0.11 Ca I W (and 0.8 Z Nv I W / R in zone 4), with Ft at the top."));
+        // For an ETABS model Italian NTC 2008 and 2018 are ETABS's own words instead (ProgramCodes): its record takes PGA,
+        // F0 and Tc*, which the Eurocode 8 inputs have no place for (every-button test 2026-12-06).
         foreach (var code in new[] { "Eurocode 8 2004", "Italian NTC 2018", "Italian NTC 2008" })
             list.Add(new(code, Seismic, "ec8", P(Direction(), Range(), Period("0.075", "0.75"), Ec8(false)),
                 "Lateral force method (EN 1998-1 4.3.3.2): Fb = Sd(T1) λ W, design spectrum 3.2.2.5, spread by z m."));
@@ -222,6 +224,8 @@ public static class LateralCodes
         (Seismic, "NZS 1170 2004", "PERIODTYPE \"PROGCALC\" SITECLASS C Z 0.4 R 1.3 D 20 SP 0.7 MU 3 CONSIDERSP NO CONSSSTORY NO"),
         (Seismic, "TCVN 9386:2012", "PERIODTYPE \"PROGCALC\" AG 0.4 GROUNDTYPE B Q 2 LAMBDA 1"),
         (Seismic, "TSC-2007", "PERIODTYPE \"PROGCALC\" Ct 0.05 SEISMICZONE \"Zone 1\" SITECLASS \"Z2\" AO 0.4 I 1 R 8"),
+        (Seismic, "Italian NTC 2018", NtcWords),
+        (Seismic, "Italian NTC 2008", NtcWords),
         (Seismic, "TSC-2018", "PERIODTYPE \"PROGCALC\" CTTYPE 0 R 8 D 3 I 1 SITECLASS \"ZB\" Ss 2.29 S1 0.869 TL 8"),
         (Wind, "AS/NZS 1170.2:2021", "EXPOSUREFROM \"DIAPHRAGMS\" WINDWARDCP 0.8 LEEWARDCP 0.5 | VR 50 TERRAIN \"TC2\" MD 1 MC 1 MZ 1 MS 1 MT 1 CDYN 1 KA 1 KC 1 KL 1 KP 1 CASE 1"),
         (Wind, "AS/NZS 1170.2:2011", "EXPOSUREFROM \"DIAPHRAGMS\" WINDWARDCP 0.8 LEEWARDCP 0.5 | VR 50 TERRAIN \"TC2\" MD 1 MZ 1 MS 1 MT 1 CDYN 1 KA 1 KC 1 KL 1 KP 1 CASE 1"),
@@ -245,11 +249,15 @@ public static class LateralCodes
         (Wind, "Turkish TS 498-97", "EXPOSUREFROM \"DIAPHRAGMS\" WINDWARDCP 0.8 LEEWARDCP 0.5 | V 30 CR 1"),
     ];
 
+    // L03 S13/S14: Italian NTC 2008 and 2018 at ETABS's defaults (the same words in both).
+    private const string NtcWords = "PERIODTYPE \"PROGCALC\" CT 0.035 OPTION USER PGA 0.1972 F0 2.4438 TCS 0.3332 LIMITSTATE \"SLV\" USAGECLASS \"II\" NOMINALLIFE 50 "
+        + "SPECTYPE \"DH\" SOILTYPE \"B\" TOPOGRAPHY \"T1\" HOVERHRATIO 1 XI 5 Q 1 LAMBDA 0.85";
+
     /// <summary>The words of ETABS's record of one of <see cref="ProgramCodes"/>, at its defaults.</summary>
     public static string ProgramWords(LateralCode code) => ProgramCodes.First(c => c.Kind == code.Kind && c.Name == code.Name).Words;
 
     /// <summary>Words a program code writes as they are, not as inputs.</summary>
-    public static readonly string[] FixedWords = ["EXPOSUREFROM", "USERCP"];
+    public static readonly string[] FixedWords = ["EXPOSUREFROM", "USERCP", "OPTION"];
 
     /// <summary>The words that give the period other than the user's: left out when PERIODTYPE is USER.</summary>
     public static readonly string[] PeriodWords = ["CT", "Ct", "CTTYPE", "KT"];
@@ -320,7 +328,7 @@ public static class LateralCodes
     private static readonly HashSet<string> Etabs = new(StringComparer.Ordinal)
     {
         "Seismic|User Coefficient", "Seismic|User Loads", "Seismic|ASCE 7-22", "Seismic|ASCE 7-16", "Seismic|ASCE 7-10", "Seismic|ASCE 7-05", "Seismic|KBC 2016",
-        "Seismic|UBC 97", "Seismic|Eurocode 8 2004", "Seismic|Italian NTC 2018", "Seismic|Italian NTC 2008", "Seismic|NBCC 2020", "Seismic|NBCC 2015",
+        "Seismic|UBC 97", "Seismic|Eurocode 8 2004", "Seismic|NBCC 2020", "Seismic|NBCC 2015",
         "Seismic|NBCC 2010", "Seismic|NBCC 2005", "Seismic|IS 1893:2016", "Seismic|IS 1893:2002",
         "Wind|User Loads", "Wind|ASCE 7-22", "Wind|ASCE 7-16", "Wind|ASCE 7-10", "Wind|ASCE 7-05", "Wind|Eurocode 1 2005", "Wind|IS 875:2015", "Wind|IS 875:1987",
     };

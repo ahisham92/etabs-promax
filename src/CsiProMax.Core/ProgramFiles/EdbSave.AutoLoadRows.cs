@@ -75,6 +75,18 @@ public static partial class EdbSave
             all.Where(x => x.Value.Line is null).ToDictionary(x => x.Key, x => x.Value.Why, StringComparer.Ordinal));
     }
 
+    /// <summary>A row of an auto load table naming a pattern the model does not have: the pattern is made with its linear
+    /// static case, as ETABS's Define > Load Patterns form makes the pattern with its code (every-button test 2026-12-06:
+    /// the form's rows came after its patterns were lost to an earlier refusal).</summary>
+    static void RowPatterns(StructuralModel m)
+    {
+        foreach (var table in AutoRowTables)
+            foreach (var name in (m.DefinitionTables?.FirstOrDefault(t => t.Key.Equals(table, StringComparison.OrdinalIgnoreCase)).Value ?? [])
+                         .Select(r => r.GetValueOrDefault("Name") ?? "").Where(n => n.Length > 0).Distinct().ToList())
+                if (!m.LoadPatterns.Exists(p => p.Name == name) && !m.LoadCases.Exists(c => c.Name == name) && !m.Combos.Exists(c => c.Name == name))
+                    m.AddLoadPattern(name, table.StartsWith(AutoWindTable, StringComparison.OrdinalIgnoreCase) ? "Wind" : "Seismic", 0);
+    }
+
     static bool IsAutoRowTable(string table) => AutoRowTables.Contains(table, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>

@@ -654,6 +654,7 @@ public sealed partial class EdbEdits
         name ??= NextNumber(shells, SName);
         Unique(shells, SName, name, "area");
         var template = shells.LastOrDefault(s => Is(s, "Shell", 30) && s.Items![SKind].Number == FloorKind && s.Items[SProperty].Number == propertyIndex && s.Items[SNumPoints].Number == 4)
+            ?? LikeFloor(shells, propertyIndex)
             ?? throw NoTemplate($"a four-joint floor of {property}");
 
         var bays = FloorBays();
@@ -733,6 +734,18 @@ public sealed partial class EdbEdits
         var shells = List(ObjectsSection, ShellList, "areas");
         var corners = jointNames.Select(n => Find(joints, JName, n, "joint", "Joint", 8)).ToList();
         if (corners.Distinct().Count() != 4) throw Refused("a wall with a joint twice");
+        // A corner just added for this wall (a wall drawn on a new story, every-button test 2026-12-06) gets its lists
+        // of connected objects as a new floor's corners do (AddArea, R24).
+        foreach (var j in corners)
+            if (Connections(j).Types.Items is null)
+            {
+                var like = joints.Select(Connections).FirstOrDefault(x => x.Types.Items is { Count: > 0 } && x.Numbers.Items is { Count: > 0 });
+                if (like.Types is null) throw NoTemplate("a joint with something connected");
+                var (types, numbers) = Connections(j);
+                types.Items = []; numbers.Items = [];
+                lonely.Add((j, like.Types.Items![0], like.Numbers.Items![0]));
+                j.Items![JUserJoint].Number = 0;
+            }
         var c = corners.Select(j => (Point: j.Items![JNumber].Number, Story: j.Items[JStory].Number, X: j.Items[JX].Double, Y: j.Items[JY].Double, Z: j.Items[JZ].Double)).ToArray();
         if (c[0].Point != c[3].Point || c[1].Point != c[2].Point || c[0].Point == c[1].Point || c[0].Story != c[1].Story || c[2].Story != c[3].Story
             || c[2].Story != c[0].Story - 1 || c[0].Z != c[1].Z || c[2].Z != c[3].Z)
@@ -1044,6 +1057,40 @@ public sealed partial class EdbEdits
         var loads = record.Items![FLoads];
         if (loads.Kind != Kind.List) throw NoTemplate("a frame's list of line loads");
         (loads.Items ??= []).Add(load);
+    }
+
+    /// <summary>Adds a distributed force or moment on a frame in a local direction (1, 2, 3) or gravity (6), over a part
+    /// of it given by relative distances, from a start value to an end value. The record is the same as the gravity load
+    /// above: Ahmed's run copy keeps 68 local-2 forces and 407 local-1 moments, four of them over part of the beam
+    /// (0 to 0.238927 and 0.238927 to 1), in this shape. Field 7 is 1 for a load the .e2k gives as uniform (UNIFF,
+    /// UNIFM), 0 for a trapezoid (TRAPF, TRAPM). Global directions are refused until a save shows their code.</summary>
+    public void AddFrameDistributedLoad(string frame, string pattern, bool moment, long dir, double rdStart, double rdEnd, double start, double end, bool uniform)
+    {
+        if (dir is not (1 or 2 or 3 or 6)) throw Refused($"a frame load in direction {dir}; only local 1, 2, 3 and gravity are proven");
+        if (rdStart is < 0 or > 1 || rdEnd is < 0 or > 1 || rdEnd < rdStart) throw Refused($"a frame load from {rdStart} to {rdEnd}; relative distances run from 0 to 1");
+        var record = Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", 17);
+        var patterns = List(LoadsSection, LoadPatternList, "load patterns");
+        var patternIndex = patterns.FindIndex(p => p.Items![0].Text == pattern) + 1;
+        if (patternIndex == 0) throw new InvalidDataException($"The model has no load pattern {pattern}.");
+        static Value? Any(ProgramModel model) =>
+            model.Section(ObjectsSection).Items?[FrameList].Items?.Where(f => Is(f, "Frame", 17)).SelectMany(f => f.Items![FLoads].Items ?? [])
+                .FirstOrDefault(l => Is(l, "FrameDistributedLoad", 1));
+        var template = Any(Model) ?? (shapes is null ? null : Any(shapes))
+            ?? throw NoTemplate("a frame line load (give a file of the same version that has one, for its shape)");
+        var load = Fresh(template);
+        var f = load.Items!;
+        f[3].Number = patternIndex;
+        f[5].Number = moment ? 2 : 1;
+        f[6].Number = dir;
+        f[7].Number = uniform ? 1 : 0;
+        SetDouble(f[8], rdStart);
+        SetDouble(f[9], rdEnd);
+        SetDouble(f[10], start);
+        SetDouble(f[11], end);
+        var loads = record.Items![FLoads];
+        if (loads.Kind != Kind.List) throw NoTemplate("a frame's list of line loads");
+        (loads.Items ??= []).Add(load);
+        Changed();
     }
 
     static Value? FrameLoad(ProgramModel model) =>
@@ -2053,8 +2100,14 @@ public sealed partial class EdbEdits
     /// <summary>Adds a point force on a frame in the gravity direction at a relative distance along it, the value kept as
     /// given in the file's own units (36 of series 2: 20 kN at mid-span of beam 31 in Live, kept as -20000 N). Only one
     /// point load on a frame that had none is proven.</summary>
-    public void AddFramePointLoad(string frame, string pattern, double relativeDistance, double value)
+    public void AddFramePointLoad(string frame, string pattern, double relativeDistance, double value) => AddFramePointLoad(frame, pattern, relativeDistance, value, false, 6);
+
+    /// <summary>Adds a point force or moment on a frame in a local direction (1, 2, 3), global Y (5) or gravity (6). ETABS
+    /// 23.2 kept a point moment of 4 about global Y at 0.25 on B608 of Ahmed's run copy (T03 of the big test, 2026-12-06)
+    /// as ForceOrMoment 2, Dir 5, the rest as the gravity force above.</summary>
+    public void AddFramePointLoad(string frame, string pattern, double relativeDistance, double value, bool moment, long dir)
     {
+        if (dir is not (1 or 2 or 3 or 5 or 6)) throw Refused($"a frame point load in direction {dir}; local 1, 2, 3, global Y and gravity are proven");
         if (relativeDistance is < 0 or > 1) throw Refused($"a point load at relative distance {relativeDistance}; it runs from 0 to 1");
         var record = Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", 17);
         var loads = record.Items![FPointLoads];
@@ -2065,8 +2118,8 @@ public sealed partial class EdbEdits
         f[0].Number = 1;
         f[1].Number = 1;
         load.Field("LoadPattern")!.Number = PatternIndex(pattern);
-        load.Field("ForceOrMoment")!.Number = 1;
-        load.Field("Dir")!.Number = 6;
+        load.Field("ForceOrMoment")!.Number = moment ? 2 : 1;
+        load.Field("Dir")!.Number = dir;
         SetDouble(load.Field("RelDist")!, relativeDistance);
         SetDouble(load.Field("Value")!, value);
         SetText(load.Field("Guid")!, Guid.NewGuid().ToString("D"));
@@ -3069,6 +3122,24 @@ public sealed partial class EdbEdits
         var sections = Model.Section(PropertiesSection).Field("FrameSections")?.Items ?? throw NoTemplate("the frame section list");
         var index = sections.FindIndex(s => s.Field("Name")?.Text == name) + 1;
         return index > 0 ? index : throw new InvalidDataException($"The model has no frame section {name}.");
+    }
+
+    /// <summary>A four-joint floor of another property of the same kind (no deck either, same field 40), for a floor of
+    /// a property no floor uses yet (every-button test 2026-12-06: add_slabs with a new CPM-S180). Ahmed's run copy's
+    /// 595 four-joint floors differ by property only in fields 27 and 29 (both the property's place), so the copy
+    /// takes the new place in both.</summary>
+    Value? LikeFloor(List<Value> shells, int propertyIndex)
+    {
+        var props = Model.Section(PropertiesSection).Field("Shells")?.Items;
+        if (props?.ElementAtOrDefault(propertyIndex - 1) is not { } want) return null;
+        bool Like(long index) => index > 0 && props.ElementAtOrDefault((int)index - 1) is { } p && (p.Field("Deck")?.Class is null) == (want.Field("Deck")?.Class is null)
+            && p.Items?.ElementAtOrDefault(40)?.Number == want.Items?.ElementAtOrDefault(40)?.Number;
+        var like = shells.LastOrDefault(s => Is(s, "Shell", 30) && s.Items![SKind].Number == FloorKind && s.Items[SNumPoints].Number == 4 && s.Items[17].Number == 0 && Like(s.Items[SProperty].Number));
+        if (like is null) return null;
+        var copy = Fresh(like);
+        copy.Items![SProperty].Number = propertyIndex;
+        copy.Items[SProperty2].Number = propertyIndex;
+        return copy;
     }
 
     int ShellPropertyIndex(string name)

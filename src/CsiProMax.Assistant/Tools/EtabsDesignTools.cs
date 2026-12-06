@@ -139,6 +139,9 @@ public static class EtabsDesignTools
                 var line = $"  RLLF  METHOD {E2kText.Quote(code)}  USEDEFAULTMIN {E2kText.Quote(defaultMin ? "YES" : "NO")}  ";
                 var at = m.Controls.FindIndex(IsRllf);
                 if (at >= 0) m.Controls[at] = line; else m.Controls.Add(line);
+                // A model read from the program's own file keeps its RLLF line with the other CONTROLS lines it carries:
+                // that one is replaced, not doubled (every-button test 2026-12-06: the save saw two RLLF lines).
+                if (m.UnparsedLines.TryGetValue("CONTROLS", out var kept)) kept.RemoveAll(IsRllf);
                 wrote = true;
             }
             return new JsonObject { ["done"] = $"live load reduction: {method}{(code.Length > 0 && method == "Code" ? " " + code : "")}", ["e2k_line"] = wrote };

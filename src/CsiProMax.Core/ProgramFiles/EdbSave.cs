@@ -77,12 +77,20 @@ public static partial class EdbSave
         CodeFunctions(target);
         CutWords(target);
         LayerLines(target);
+        TrapezoidLines(before, target);
         // A notional pattern's row (Auto Notional Loads) goes on the pattern's line, as ETABS's .e2k says it (J02).
         NotionalWords(target);
+        RowPatterns(target);
         refused.AddRange(TableRowRefusals(before, target));
         if (System.Text.Json.JsonSerializer.Serialize(before.Extras) != System.Text.Json.JsonSerializer.Serialize(target.Extras)) refused.Add("a change to program extras is not written into the .EDB by the Engine yet");
         foreach (var (what, a, b) in new (string, string, string)[] { ("definition", TablesOf(before), TablesOf(target)) })
-            if (a != b) refused.Add($"a change to {what} rows the text file has no place for (forms' table rows) is not written into the .EDB by the Engine yet");
+            if (a != b)
+            {
+                // Which object's which table, so the refusal says what to write (every-button test 2026-12-06).
+                var (was, now) = (a.Split('\n').ToHashSet(StringComparer.Ordinal), b.Split('\n').ToHashSet(StringComparer.Ordinal));
+                var whose = now.Except(was).Concat(was.Except(now)).Select(TableOfPart).Where(x => x.Length > 0).Distinct().Take(6).ToList();
+                refused.Add($"a change to {what} rows the text file has no place for (forms' table rows{(whose.Count > 0 ? ": " + string.Join("; ", whose) : "")}) is not written into the .EDB by the Engine yet");
+            }
         // ETABS keeps every wall with joints added where restraints are (a wall has no such switch in the file): a new
         // wall the Engine gave "No" reads back "Yes", as each of the 481 walls of Ahmed's run copy does.
         foreach (var a in target.AreaAssigns.Where(a => !names.Areas.ContainsKey((a.Label, a.Story)) && target.Areas.Find(x => x.Label == a.Label)?.Kind == AreaKind.Wall))
@@ -490,6 +498,14 @@ public static partial class EdbSave
         AutoRowPlan(now, fileAuto, nowAuto, autos, Do);
         foreach (var (pattern, lines) in fileAuto)
         {
+            // A deleted pattern's own code load goes with it, taken off before the pattern is deleted (every-button test,
+            // 2026-12-06: CPM-EQ and CPM-WIND deleted with their codes on).
+            if (!now.LoadPatterns.Exists(x => x.Name == pattern) && lines.Any(l => l.StartsWith("SEISMIC ", StringComparison.Ordinal) || l.StartsWith("WIND ", StringComparison.Ordinal)))
+            {
+                autos[pattern] = "";
+                Delete(3, $"{pattern}: its code load taken off with it", e => e.RemoveAutoLateral(pattern));
+                continue;
+            }
             if (now.LoadPatterns.Find(x => x.Name == pattern) is not { Auto: null }) continue;
             if (autos.ContainsKey(pattern)) continue;
             if (nowAuto.TryGetValue(pattern, out var keptAuto) && keptAuto.SequenceEqual(lines)) continue;
@@ -553,6 +569,25 @@ public static partial class EdbSave
                 if (uni is null || m.Number("E") is null) { No($"material {m.Name} ({m.Type})"); continue; }
                 var (g, wt, ev, av, fy, fu, fye, fue) = (m.Get("GRADE"), m.Number("WEIGHTPERVOLUME"), m.Number("E"), m.Number("A"), m.Number("FY"), m.Number("FU"), m.Number("FYE"), m.Number("FUE"));
                 Do($"add {m.Type.ToLowerInvariant()} {m.Name}", e => { e.AddUniaxialMaterial(m.Name, uni!.Name); e.SetUniaxialMaterial(m.Name, g, wt, ev, av, fy, fu, fye, fue); });
+                continue;
+            }
+            // A steel: a copy of one of the file's steels (the run copy has A992Fy50 and A572Gr50), given the Engine's values.
+            if (m.Type == "Steel")
+            {
+                var steels = was.Materials.Where(w => w.Type == "Steel").ToList();
+                var sl = Like(steels, m, ["FY", "FU", "GRADE"]) ?? steels.LastOrDefault();
+                if (sl is null) { No($"material {m.Name} ({m.Type}, and the file has no steel to copy)"); continue; }
+                var (g, wt, ev, uv, av) = (m.Get("GRADE"), m.Number("WEIGHTPERVOLUME"), m.Number("E"), m.Number("U"), m.Number("A"));
+                var (fy, fu, fye, fue) = (m.Number("FY"), m.Number("FU"), m.Number("FYE"), m.Number("FUE"));
+                var (hys, sst) = (m.Get("HYSTYPE"), m.Get("SSTYPE"));
+                var (h1, h2, h3, h4) = (m.Number("STRAINATHARDENING"), m.Number("STRAINATMAXSTRESS"), m.Number("STRAINATRUPTURE"), m.Number("FINALSLOPE"));
+                double?[] acc = [m.Number("IOTENSION"), m.Number("LSTENSION"), m.Number("CPTENSION"), m.Number("IOCOMPRESSION"), m.Number("LSCOMPRESSION"), m.Number("CPCOMPRESSION")];
+                Do($"add steel {m.Name}", e =>
+                {
+                    e.AddSteelMaterial(m.Name, sl.Name);
+                    e.SetMaterialValues(m.Name, g, wt, ev, uv, av);
+                    e.SetSteelValues(m.Name, fy, fu, fye, fue, hys, sst, h1, h2, h3, h4, acc);
+                });
                 continue;
             }
             var like = Like(was.Materials.Where(w => w.IsConcrete), m, ["FC", "GRADE"]) ?? was.Materials.LastOrDefault(w => w.IsConcrete);
@@ -890,6 +925,8 @@ public static partial class EdbSave
             if (area is null || a.Section is not { Length: > 0 } prop) { No(label); continue; }
             var si = StoryIndex(a.Story);
             var (lab, astory) = (a.Label, a.Story);
+            // A wall's insertion point as the Engine has it (add_walls gives MIDDLE; the floor the wall copies has TOP).
+            var wallTop = Text(a.Extra, "CARDINALPOINT") is { } wcp && wcp == "TOP";
             planned.Add(("area", lab, astory));
             var joints = area.PointNames.Select((pt, k) => si - area.StoriesBelow.ElementAtOrDefault(k) is var at && at >= 0 ? Joint(pt, now.Stories[at].Name) : null).ToList();
             // A floor whose corners are not joints in the file yet (replace floors, a slab drawn on new points): the
@@ -920,6 +957,26 @@ public static partial class EdbSave
                 });
                 continue;
             }
+            // A wall whose corners are not joints in the file yet (add_walls on a new story): each joint is added at its
+            // own story's level on the Engine's plan point, as a floor's are above.
+            if (joints.Any(j => j is null) && area.Kind == AreaKind.Wall && area.StoriesBelow.SequenceEqual([1, 1, 0, 0]) && si >= 1
+                && area.PointNames.All(n => now.Point(n) is not null))
+            {
+                var corners = area.PointNames.Select((n, k) => (P: now.Point(n)!, Story: now.Stories[si - area.StoriesBelow[k]].Name, Z: now.Elevation(si - area.StoriesBelow[k]))).ToList();
+                Do($"{label}: wall {prop} (with its new corner joints)", e =>
+                {
+                    var list = corners.Select(c =>
+                    {
+                        if ((Joint(c.P.Name, c.Story) ?? e.JointAt(c.P.X, c.P.Y, c.Z, c.P.Below)) is { } j) return j;
+                        e.NewPointName = was.Point(c.P.Name) is null ? c.P.Name : null;
+                        j = e.AddJoint(c.P.X, c.P.Y, c.Z);
+                        e.NewPointName = null;
+                        return newJoints[(c.P.Name, c.Story)] = j;
+                    }).ToList();
+                    e.NewLabel = lab; var wall = newAreas[(lab, astory)] = e.AddWall(list, prop); e.NewLabel = null; e.SetAreaInsertionTop(wall, wallTop);
+                });
+                continue;
+            }
             if (joints.Any(j => j is null)) { No($"{label} (a corner joint not in the file yet)"); continue; }
             var list = joints.Select(j => j!).ToList();
             if (area.Kind == AreaKind.Floor && area.StoriesBelow.All(b => b == 0))
@@ -935,7 +992,7 @@ public static partial class EdbSave
                 });
             }
             else if (area.Kind == AreaKind.Wall && area.StoriesBelow.SequenceEqual([1, 1, 0, 0]))
-                Do($"{label}: wall {prop}", e => { e.NewLabel = lab; newAreas[(lab, astory)] = e.AddWall(list, prop); e.NewLabel = null; });
+                Do($"{label}: wall {prop}", e => { e.NewLabel = lab; var wall = newAreas[(lab, astory)] = e.AddWall(list, prop); e.NewLabel = null; e.SetAreaInsertionTop(wall, wallTop); });
             else No($"{label} ({area.Kind})");
         }
 
@@ -1100,8 +1157,22 @@ public static partial class EdbSave
                     if (kind == "frame") Do($"{label}: temperature {N(t)} in {pattern}", e => e.AddFrameTemperatureLoad(U(), pattern, t));
                     else Do($"{label}: temperature {N(t)} in {pattern}", e => e.AddAreaTemperatureLoad(U(), pattern, t));
                 }
-                else if (kind == "frame" && type == "POINTF" && dir == "GRAV" && Number(l.Tokens, "FVAL") is { } f && Number(l.Tokens, "RDIST") is { } rd && l.Tokens.Count == 10)
-                    Do($"{label}: point load {N(f)} at {N(rd)} in {pattern}", e => e.AddFramePointLoad(U(), pattern, rd, f));
+                else if (kind == "frame" && type is "UNIFF" or "UNIFM" or "TRAPF" or "TRAPM" && dir is "1" or "2" or "3" or "GRAV")
+                {
+                    // Any other distributed force or moment in a local direction or gravity, over all or part of the frame.
+                    var (moment, uniform) = (type[^1] == 'M', type.StartsWith("UNIF", StringComparison.Ordinal));
+                    var (vk, sk, ek) = moment ? ("MVAL", "MSTART", "MEND") : ("FVAL", "FSTART", "FEND");
+                    var (s0, s1) = uniform ? (Number(l.Tokens, vk), Number(l.Tokens, vk)) : (Number(l.Tokens, sk), Number(l.Tokens, ek));
+                    var (r0, r1) = uniform ? (0.0, 1.0) : (Number(l.Tokens, "RDSTART") ?? double.NaN, Number(l.Tokens, "RDEND") ?? double.NaN);
+                    var code = dir == "GRAV" ? 6 : long.Parse(dir!, System.Globalization.CultureInfo.InvariantCulture);
+                    if (s0 is not { } a0 || s1 is not { } a1 || double.IsNaN(r0) || double.IsNaN(r1)) No($"{label}: load {string.Join(" ", l.Tokens)}");
+                    else Do($"{label}: {type} {dir} in {pattern}", e => e.AddFrameDistributedLoad(U(), pattern, moment, code, r0, r1, a0, a1, uniform));
+                }
+                else if (kind == "frame" && type is "POINTF" or "POINTM" && dir is "1" or "2" or "3" or "Y" or "GRAV" && Number(l.Tokens, type == "POINTM" ? "MVAL" : "FVAL") is { } f && Number(l.Tokens, "RDIST") is { } rd && l.Tokens.Count == 10)
+                {
+                    var (pm, pd) = (type == "POINTM", dir switch { "GRAV" => 6L, "Y" => 5L, _ => long.Parse(dir!, System.Globalization.CultureInfo.InvariantCulture) });
+                    Do($"{label}: point {(pm ? "moment" : "load")} {N(f)} at {N(rd)} in {pattern}", e => e.AddFramePointLoad(U(), pattern, rd, f, pm, pd));
+                }
                 else No($"{label}: load {string.Join(" ", l.Tokens)}");
             }
             // A deleted object's loads go with it (ETABS keeps them in the object's own record).
@@ -1397,9 +1468,23 @@ public static partial class EdbSave
             var tail = engineOnly.Where(x => x.Words.Count > 2 && x.Words[0] == "STRIP" && x.Words[1] == head.Words[1] && x.Words.Contains("WBLEFT")).ToList();
             var story = E2kText.Value(head.Words, "STORY") is { } st ? Uq(st) : "";
             if (tail.Count != 1 || Number(head.Words, "WALEFT") is not { } wa || Number(head.Words, "WARIGHT") != wa || Number(tail[0].Words, "WBLEFT") is not { } wb || Number(tail[0].Words, "WBRIGHT") != wb
-                || E2kText.Value(head.Words, "POINT") is not { } pa || E2kText.Value(tail[0].Words, "POINT") is not { } pb
-                || !names.Joints.TryGetValue((Uq(pa), story), out var ja) || !names.Joints.TryGetValue((Uq(pb), story), out var jb)) continue;
-            Do($"add strip {sname} on {story}", e => e.AddStrip(sname, ja, jb, wa, wb));
+                || E2kText.Value(head.Words, "POINT") is not { } pa || E2kText.Value(tail[0].Words, "POINT") is not { } pb) continue;
+            // A strip on joints this save adds (the every-button test draws it on new points, 2026-12-06): found once the
+            // joints are in, by the name the save gave them or by where they are.
+            string? JointOf(EdbEdits e, string point)
+            {
+                if (names.Joints.TryGetValue((point, story), out var u) || newJoints.TryGetValue((point, story), out u)) return u;
+                if (now.Point(point) is not { } p || StoryIndex(story) is not (var k and >= 0)) return null;
+                if (e.JointAt(p.X, p.Y, now.Elevation(k), p.Below) is { } there) return there;
+                e.NewPointName = was.Point(point) is null ? point : null;
+                var made = newJoints[(point, story)] = e.AddJoint(p.X, p.Y, now.Elevation(k), dz: p.Below);
+                e.NewPointName = null;
+                return made;
+            }
+            if (!names.Joints.ContainsKey((Uq(pa), story)) && now.Point(Uq(pa)) is null || !names.Joints.ContainsKey((Uq(pb), story)) && now.Point(Uq(pb)) is null) continue;
+            var (qa, qb) = (Uq(pa), Uq(pb));
+            Do($"add strip {sname} on {story}", e => e.AddStrip(sname, JointOf(e, qa) ?? throw new InvalidDataException($"The model has no joint {qa} at {story}."),
+                JointOf(e, qb) ?? throw new InvalidDataException($"The model has no joint {qb} at {story}."), wa, wb));
             takenLines.Add(head.Text); takenLines.Add(tail[0].Text);
             foreach (var o in engineOnly.Where(x => x.Words.Count > 1 && x.Words[0] == "SLABSTRIPDESIGNOVERWRITES" && x.Words[1] == head.Words[1])) takenLines.Add(o.Text);
         }
@@ -1834,6 +1919,36 @@ public static partial class EdbSave
     }
 
     /// <summary>The forms' table rows of every definition and assignment, by name, as one text to compare.</summary>
+    /// <summary>A new concrete trapezoid the Engine keeps as its table's row (define_frame_shape: t3, t2, t2b) goes to the
+    /// file as ETABS's own line says it (K04: SHAPE "Concrete Trapezoid" D B BB), which the trapezoid writer takes.</summary>
+    static void TrapezoidLines(StructuralModel before, StructuralModel target)
+    {
+        const string shape = "Concrete Trapezoid";
+        foreach (var f in target.FrameSections.Where(f => f.Shape == shape && before.FrameSections.All(b => b.Name != f.Name)))
+        {
+            if (f.Tables?.GetValueOrDefault(shape) is not [var row] || f.Lines.Any(l => l.Contains("BB"))) continue;
+            double? V(string k) => row.TryGetValue(k, out var t) && E2kText.TryNumber(t, out var v) && v > 0 ? v : null;
+            if (V("t3") is not { } d || V("t2") is not { } b || V("t2b") is not { } bb || f.Material.Length == 0) continue;
+            var mods = f.Lines.Where(l => l.Count > 0 && PropertyDefs.FrameModifiers.Contains(l[0])).ToList();
+            f.Lines = [["MATERIAL", E2kText.Quote(f.Material), "SHAPE", E2kText.Quote(shape), "D", E2kText.Number(d), "B", E2kText.Number(b), "BB", E2kText.Number(bb)], .. mods];
+            f.Tables!.Remove(shape);
+            if (f.Tables.Count == 0) f.Tables = null;
+        }
+    }
+
+    /// <summary>"frame B1@L1: Frame Assignments - X" of one TablesOf part, for a refusal.</summary>
+    static string TableOfPart(string part)
+    {
+        var bits = part.Split('|', 3);
+        if (bits.Length < 3) return "";
+        try
+        {
+            var keys = System.Text.Json.JsonDocument.Parse(bits[2]).RootElement.EnumerateObject().Select(p => p.Name).ToList();
+            return $"{bits[0]} {bits[1]}: {string.Join(", ", keys)}";
+        }
+        catch (System.Text.Json.JsonException) { return bits[0] + " " + bits[1]; }
+    }
+
     static string TablesOf(StructuralModel m)
     {
         var parts = new List<string>();

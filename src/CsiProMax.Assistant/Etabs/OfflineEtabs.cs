@@ -404,7 +404,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
             "Frame Loads - Distributed" => Model.LineLoads.Where(l => Is(l, "UNIFF", "TRAPF")).Select(l => Is(l, "UNIFF")
                 ? Row(l, "Force", Dir(l), "RelDist", "0", "1", V(l, "FVAL"), V(l, "FVAL"))
                 : Row(l, "Force", Dir(l), "RelDist", V(l, "RDSTART"), V(l, "RDEND", "1"), V(l, "FSTART"), V(l, "FEND"))).ToList(),
-            "Frame Loads - Point" => Model.LineLoads.Where(l => Is(l, "POINTF", "POINTM")).Select(l => Row(l, Is(l, "POINTM") ? "Moment" : "Force", Dir(l), V(l, "RDIST", "0.5"), V(l, "FVAL"))).ToList(),
+            "Frame Loads - Point" => Model.LineLoads.Where(l => Is(l, "POINTF", "POINTM")).Select(l => Row(l, Is(l, "POINTM") ? "Moment" : "Force", Dir(l), V(l, "RDIST", "0.5"), V(l, "MVAL", V(l, "FVAL")))).ToList(),
             "Frame Loads - Temperature" => Model.LineLoads.Where(l => Is(l, "TEMP")).Select(l => Row(l, "Temperature", V(l, "T", V(l, "TEMP")), V(l, "TEMPGRAD", ""))).ToList(),
             "Shell Loads - Uniform" => LoadSets.Expanded(Model).Where(l => Is(l, "UNIFF")).Select(l => Row(l, Dir(l), V(l, "FVAL"))).ToList(),
             "Shell Loads - Temperature" => Model.AreaLoads.Where(l => Is(l, "TEMP")).Select(l => Row(l, "Temperature", V(l, "T", V(l, "TEMP")), V(l, "TEMPGRAD", ""))).ToList(),
@@ -507,6 +507,13 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
             Model.Materials = saved.Materials;
             Model.FrameSections = saved.FrameSections;
             Model.ShellSections = saved.ShellSections;
+            // A link property's form rows the same way: the written link is proven row by row against them, and the file
+            // read back gives the program's own rows for it, so the next save does not take the same link for a change
+            // (every-button test 2026-12-06: Gap, Hook, Rubber and Wen refused on the save after the one that wrote them).
+            var tables = Model.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase);
+            if (refused.Count == 0)
+            foreach (var key in tables.Keys.Concat(saved.DefinitionTables?.Keys.AsEnumerable() ?? []).Where(k => k.StartsWith(EtabsLinkTables.Prefix, StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase).ToList())
+                if (saved.DefinitionTables?.GetValueOrDefault(key) is { } rows) tables[key] = rows; else tables.Remove(key);
         }
         // The joints a delete left alone, which the program deletes with the object.
         if (dropped is { Count: > 0 }) CsiProMax.ProgramFiles.EdbSave.DropLoneJoints(Model, dropped);
