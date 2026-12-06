@@ -47,7 +47,7 @@ public static class SdbModel
         ["TENDON LAYOUT DATA 01 - GENERAL"] = ["LoadGroup"],
         ["MATERIAL PROPERTIES 03G - OTHER DATA"] = ["FAngle", "DAngle"],
         ["FRAME INSERTION POINT ASSIGNMENTS"] = ["CoordSys", "JtOffsetXI", "JtOffsetYI", "JtOffsetZI", "JtOffsetXJ", "JtOffsetYJ", "JtOffsetZJ", "Mirror2", "Mirror3", "Transform"],
-        ["FRAME OFFSET ALONG LENGTH ASSIGNMENTS"] = ["Type", "RigidFactor"],
+        ["FRAME OFFSET ALONG LENGTH ASSIGNMENTS"] = ["Type"],
         ["MATERIAL PROPERTIES 01 - GENERAL"] = ["GUID (SAP2000 24 leaves it empty)"],
         ["FRAME SECTION PROPERTIES 01 - GENERAL"] = ["AutoType", "IncludeSCAn"],
     };
@@ -1204,6 +1204,9 @@ public static class SdbModel
                     Add(o, "Frame", name, from + ".Name");
                     Add(o, "LengthI", N(BitConverter.ToDouble(offsets, 3) * length), from + ".17 bytes 3-10 x .18");
                     Add(o, "LengthJ", N(BitConverter.ToDouble(offsets, 11) * length), from + ".17 bytes 11-18 x .18");
+                    // The rigid zone factor, where SdbEdits.SetFrameEndOffsets writes it (x049, pile P07 frame 213). Without
+                    // it every save took each offset frame for a change and set its factor to 0 (D19011, 2026-12-06).
+                    Add(o, "RigidFactor", N(BitConverter.ToDouble(offsets, 19)), from + ".17 bytes 19-26");
                 }
                 // Local axis angle: bytes 0-7 of field 34, in degrees; only a frame turned has a row (D19011: 60, 66 at 180).
                 var angle = BitConverter.ToDouble(At(f, 34).Bytes, 0);

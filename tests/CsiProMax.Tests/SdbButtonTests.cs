@@ -16,6 +16,121 @@ static class SdbButtonTests
             foreach (var (tool, args) in Calls(model))
                 if (Only is null || Only.Contains(tool))
                     yield return ($"sdb button: {tool} on {Path.GetFileName(model)} is saved into the .SDB", () => Run(model, tool, args));
+        // Several commands, then one save (every-command test 2026-12-06: a save that adds a material, a section of it and
+        // frames drawn with it; a plain re-save writes nothing, D19011's end offsets with their rigid zone factor kept).
+        foreach (var model in (Environment.GetEnvironmentVariable("CPM_SAP_BUTTONS") ?? "").Split('|', StringSplitOptions.RemoveEmptyEntries))
+        {
+            yield return ($"sdb button: a plain re-save of {Path.GetFileName(model)} writes nothing", () =>
+            {
+                var engine = Fresh(model, out var work);
+                try { engine.Save(); if (!engine.LastSave.Contains("already holds", StringComparison.Ordinal)) throw new Exception("written: " + engine.LastSave); }
+                finally { File.Delete(work); }
+            });
+            foreach (var (what, steps) in Sequences(model))
+                yield return ($"sdb button: {what} on {Path.GetFileName(model)}, in one save", () => Sequence(model, steps));
+        }
+        // Every Engine command the Modeler's field steps run, on the real .SDB in place of a new model, with a save into
+        // the .SDB after each one that changes the model (Ahmed 2026-12-06: the button list above held only about 50 of
+        // the Engine's commands). CPM_SAP_COMMANDS = a folder for the report; the models are CPM_SAP_BUTTONS's.
+        if (Environment.GetEnvironmentVariable("CPM_SAP_COMMANDS") is { Length: > 0 } reportFolder)
+            foreach (var model in (Environment.GetEnvironmentVariable("CPM_SAP_BUTTONS") ?? "").Split('|', StringSplitOptions.RemoveEmptyEntries))
+                yield return ($"sdb commands: every Engine command that changes {Path.GetFileName(model)} saves into the .SDB", () => EveryCommand(model, reportFolder));
+    }
+
+    static IEnumerable<(string What, (string Tool, string Args)[] Steps)> Sequences(string model)
+    {
+        var e = Fresh(model, out var work);
+        File.Delete(work);
+        var m = e.Model;
+        var top = m.Stories[^1].Name;
+        var pt = m.Points[0];
+        string N(double v) => v.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+        yield return ("a new concrete, a beam section of it with a small I22 and beams drawn with it", [
+            ("add_concrete", """{"name":"CPM-C35","fc":35000,"elastic_modulus":32000000,"unit_weight":25}"""),
+            ("add_section", """{"name":"CPM-B250x500","kind":"beam","depth":0.5,"width":0.25,"material":"CPM-C35"}"""),
+            ("add_beams", $$$"""{"lines":[[{{{N(pt.X)}}},{{{N(pt.Y)}}},{{{N(pt.X + 2)}}},{{{N(pt.Y)}}}]],"stories":["{{{top}}}"],"section":"CPM-B250x500"}""")]);
+        yield return ("a Super Dead load pattern", [("add_load_pattern", """{"name":"CPM-SDL","type":"Super Dead","self_weight":0}""")]);
+    }
+
+    static void Sequence(string model, (string Tool, string Args)[] steps)
+    {
+        var engine = Fresh(model, out var work);
+        try
+        {
+            foreach (var (tool, args) in steps)
+            {
+                var result = new CsiProMax.Tools.ModelTool(CsiProMax.Assistant.Tools.HandModel.Tools[tool]).Execute(new CsiProMax.ETABS.EtabsApp(engine), new CsiProMax.Tools.ToolArgs(JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(args)!));
+                if (result.IsError) throw new Exception($"{tool} failed: " + result.Text[..Math.Min(300, result.Text.Length)]);
+            }
+            engine.Save();
+            if (!engine.LastSave.StartsWith("Saved", StringComparison.Ordinal)) throw new Exception("not saved: " + engine.LastSave);
+        }
+        finally { File.Delete(work); }
+    }
+
+    static void EveryCommand(string model, string reportFolder)
+    {
+        var work = Path.Combine(Path.GetTempPath(), "cpm-commands-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
+        File.Copy(model, work);
+        var engine = new OfflineEtabs();
+        void Reload() => engine.Replace((ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read")).Model, "");
+        var folderRun = Path.Combine(Path.GetTempPath(), "cpm-commands-run-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folderRun);
+        var rows = new List<(string Tool, string Outcome, string Detail)>();
+        var ctx = new CsiProMax.Assistant.FieldContext(CsiProgram.Sap2000, folderRun, new MemoryEtabs());
+        var started = false;
+        var live = Path.Combine(reportFolder, $"sdb-commands-{Path.GetFileNameWithoutExtension(model)}.txt");
+        File.WriteAllText(live, "");
+        void Row(string t, string o, string d) { rows.Add((t, o, d)); File.AppendAllText(live, $"{t}\t{o}\t{d}\n"); }
+        // CPM_SAP_COMMANDS_BATCH=n: one save after every n changing commands (default 1), and always before a tool that
+        // puts another model or program in place, so a refusal names the batch and every change is saved on the .SDB.
+        var size = int.TryParse(Environment.GetEnvironmentVariable("CPM_SAP_COMMANDS_BATCH"), out var n) ? n : 1;
+        var batch = new List<string>();
+        var away = false;
+        void Flush()
+        {
+            if (batch.Count == 0) return;
+            var names = string.Join(",", batch.Distinct());
+            batch.Clear();
+            if (engine.Model.OpenedFrom is null || engine.Model.Target != "sap2000") { Row(names, "LOST", "the model left the .SDB before its save"); return; }
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            try
+            {
+                var said = engine.SaveIntoOpenedFile();
+                Row(names, said is not null && said.Contains("already holds") ? "nothing to write" : "WRITTEN", $"{said} ({watch.Elapsed.TotalSeconds:0.0} s)");
+            }
+            catch (Exception ex)
+            {
+                var all = SdbSave.Save(work, engine.ForSave, Path.ChangeExtension(work, ".refused.sdb"));
+                File.Delete(Path.ChangeExtension(work, ".refused.sdb"));
+                Row(names, "REFUSED", all.Refused.Count > 0 ? string.Join(" || ", all.Refused) : ex.Message.Replace('\n', ' '));
+                Reload();
+            }
+        }
+        ctx.BeforeTool = name =>
+        {
+            if (started && name is "set_model_program" or "open_model_file" or "new_model" or "save_model_as" or "open_template" or "import_model") Flush();
+        };
+        ctx.AfterTool = (name, tool) =>
+        {
+            if (name == "new_model" && !started) { started = true; Reload(); Row(name, "real model", "the .SDB read in place of a new model"); return; }
+            if (!started) return;
+            // Steps for another program's forms (set_model_program) are left out: the model is read again once it is SAP2000's.
+            if (engine.Model.Target != "sap2000") { batch.Clear(); away = true; return; }
+            if (away || engine.Model.OpenedFrom is null) { away = false; batch.Clear(); Reload(); return; }
+            if (tool.Ask == CsiProMax.Assistant.Tools.Ask.Never) return;
+            batch.Add(name);
+            if (batch.Count >= size) Flush();
+        };
+        try
+        {
+            try { CsiProMax.Assistant.ModelerFieldSteps.Run(ctx, engine); }
+            catch (Exception ex) { Row("STOPPED", "STOPPED", ex.ToString().Replace('\n', ' ')[..Math.Min(1500, ex.ToString().Length)]); }
+            Flush();
+        }
+        finally { Directory.Delete(folderRun, true); File.Delete(work); }
+        var bad = rows.Where(r => r.Outcome is "REFUSED" or "STOPPED" or "LOST").ToList();
+        if (bad.Count > 0) throw new Exception($"{bad.Count} of {rows.Count} commands refused: " + string.Join("; ", bad.Take(8).Select(r => r.Tool + ": " + r.Detail)));
     }
 
     static readonly Dictionary<string, (OfflineEtabs Engine, string Work)> Opened = new();

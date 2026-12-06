@@ -103,9 +103,11 @@ public static class SdbSave
     static string Row(Dictionary<string, string> row) =>
         string.Join("   ", row.Where(kv => !kv.Key.Equals("GUID", StringComparison.OrdinalIgnoreCase) && !kv.Key.Equals("Notes", StringComparison.OrdinalIgnoreCase)).OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase).Select(kv => kv.Key + "=" + Value(kv.Value)));
 
+    // Numbers to 10 significant digits, and to the Engine text's 12 decimals first: a small value such as a 250 x 500
+    // beam's I22 (0.000651041667 in the Engine, 0.0006510416667 in SAP2000) has only 9 (every-command test 2026-12-06).
     static string Value(string v) =>
         v.Length > 0 && (char.IsDigit(v[0]) || v[0] is '-' or '.') && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) && double.IsFinite(d)
-            ? (d == 0 ? "0" : d.ToString("G10", CultureInfo.InvariantCulture)) : v.ToUpperInvariant(); // SAP2000 names ignore case ("8 (top center)")
+            ? (Math.Round(d, 12) is var r && r == 0 ? "0" : r.ToString("G10", CultureInfo.InvariantCulture)) : v.ToUpperInvariant(); // SAP2000 names ignore case ("8 (top center)")
 
     /// <summary>The Engine's tables as SAP2000 would export them, beside the file's: a field SAP2000's export of a table
     /// never has (CaseType in a combination, SectionType in a section assignment) is the Engine's own, and the rows of an
@@ -113,15 +115,14 @@ public static class SdbSave
     static Dictionary<string, List<Dictionary<string, string>>> AsExported(Dictionary<string, List<Dictionary<string, string>>> file, Dictionary<string, List<Dictionary<string, string>>> engine, bool readBack = false)
     {
         // The Engine's end offsets row names its fields as the older .s2k does (Offset1, Offset2, RZ); SAP2000 26's export
-        // and the .SDB reader say LengthI, LengthJ (button test, Ahmed 2026-12-05). The rigid zone factor is kept for the
-        // plan; the reader does not show it, so the read-back leaves it out.
+        // and the .SDB reader say LengthI, LengthJ (button test, Ahmed 2026-12-05), with the rigid zone factor.
         if (engine.TryGetValue("FRAME OFFSET ALONG LENGTH ASSIGNMENTS", out var offs))
             engine["FRAME OFFSET ALONG LENGTH ASSIGNMENTS"] = offs.Select(r =>
             {
                 var c = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Frame"] = S(r, "Frame") };
                 c["LengthI"] = r.TryGetValue("LengthI", out var li) ? li : S(r, "Offset1") is { Length: > 0 } o1 ? o1 : "0";
                 c["LengthJ"] = r.TryGetValue("LengthJ", out var lj) ? lj : S(r, "Offset2") is { Length: > 0 } o2 ? o2 : "0";
-                if (!readBack) c["RigidFactor"] = r.TryGetValue("RigidFactor", out var rf) ? rf : S(r, "RZ") is { Length: > 0 } rz ? rz : "0";
+                c["RigidFactor"] = r.TryGetValue("RigidFactor", out var rf) ? rf : S(r, "RZ") is { Length: > 0 } rz ? rz : "0";
                 return c;
             }).ToList();
         // A frame the file gives a centroid insertion row (D19011 frame 41: it has an offsets record) keeps that row beside
@@ -158,7 +159,7 @@ public static class SdbSave
                             if (!r.ContainsKey(k) && had.TryGetValue(k, out var v)) r[k] = v;
             var fields = file.TryGetValue(table, out var f) && f.Count > 0 ? f.SelectMany(r => r.Keys).ToHashSet(StringComparer.OrdinalIgnoreCase) : null;
             o[table] = rows.Where(r => !r.Any(kv => gone.Contains((kv.Key, kv.Value))))
-                .Select(r => fields is null ? r : r.Where(kv => fields.Contains(kv.Key) || !readBack && kv.Key.Equals("RigidFactor", StringComparison.OrdinalIgnoreCase)).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase)).ToList();
+                .Select(r => fields is null ? r : r.Where(kv => fields.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase)).ToList();
         }
         // A new object's level shows in the Engine as a group of the level's name; a group neither the file nor the Engine
         // defines is not a group in SAP2000 (button test on the pile model, 2026-12-05: group Z2).
@@ -378,7 +379,13 @@ public static class SdbSave
     {
         var plan = new List<(string, Action<SdbEdits>)>();
         var deletes = new List<(string, Action<SdbEdits>)>();
+        // Definitions go in before the objects that use them, materials before the sections made of them: one save may
+        // add a section and the frames drawn with it (every-command test on the .SDB, 2026-12-06).
+        var materials = new List<(string, Action<SdbEdits>)>();
+        var sections = new List<(string, Action<SdbEdits>)>();
         void Do(string what, Action<SdbEdits> step) { plan.Add((what, step)); edits.Add(what); }
+        void DoMaterial(string what, Action<SdbEdits> step) { materials.Add((what, step)); edits.Add(what); }
+        void DoSection(string what, Action<SdbEdits> step) { sections.Add((what, step)); edits.Add(what); }
         void Delete(string what, Action<SdbEdits> step) { deletes.Add((what, step)); edits.Add(what); }
         void No(string what) => refused.Add(what + " is not written into the .SDB by the Engine yet");
         List<Dictionary<string, string>> T(Dictionary<string, List<Dictionary<string, string>>> t, string name) => t.GetValueOrDefault(name) ?? [];
@@ -417,7 +424,7 @@ public static class SdbSave
                 ?? wasPatterns.Values.FirstOrDefault(p => S(p, "DesignType").Equals(type, StringComparison.OrdinalIgnoreCase) && !p.ContainsKey("AutoLoad"))
                 ?? wasPatterns.Values.FirstOrDefault(p => S(p, "SelfWtMult") == self && !p.ContainsKey("AutoLoad") && S(p, "DesignType") is "Live" or "Other");
             if (like is null || r.ContainsKey("AutoLoad")) { No($"load pattern {name} ({type})"); continue; }
-            long? designType = S(like, "DesignType").Equals(type, StringComparison.OrdinalIgnoreCase) ? null : type switch { "Live" => 3, "Other" => 8, _ => -1 };
+            long? designType = S(like, "DesignType").Equals(type, StringComparison.OrdinalIgnoreCase) ? null : type switch { "Super Dead" => 2, "Live" => 3, "Other" => 8, _ => -1 };
             if (designType == -1) { No($"load pattern {name} ({type})"); continue; }
             var from = S(like, "LoadPat");
             addedPatterns.Add(name);
@@ -567,7 +574,7 @@ public static class SdbSave
             Do($"joint {joint}: restraint {string.Join(" ", dofs.Where((_, i) => set[i]).DefaultIfEmpty("none"))}", e => e.SetRestraint(joint, set));
         }
 
-        // Frame local axes, modifiers and releases on frames the file has.
+        // Frame local axes, modifiers and releases.
         foreach (var (table, what) in new[] { ("FRAME LOCAL AXES ASSIGNMENTS 1 - TYPICAL", "local axis angle"), ("FRAME PROPERTY MODIFIERS", "modifiers"), ("FRAME RELEASE ASSIGNMENTS 1 - GENERAL", "releases") })
         {
             var a = ByKey(was, table, "Frame");
@@ -579,7 +586,8 @@ public static class SdbSave
                 if (ra is not null) Handled(table, ra);
                 if (rb is not null) Handled(table, rb);
                 if (ra is not null && rb is not null && Row(ra) == Row(rb)) continue;
-                if (rb is null || !wasFrames.ContainsKey(frame)) { No($"frame {frame}: {what} {(rb is null ? "taken off" : Row(rb))}"); continue; }
+                // A new frame's are set once the plan has added it (a brace drawn pinned, every-command test 2026-12-06).
+                if (rb is null) { No($"frame {frame}: {what} taken off"); continue; }
                 switch (what)
                 {
                     case "local axis angle":
@@ -845,8 +853,8 @@ public static class SdbSave
             like ??= Like(false);
             if (like is null || shape is not ("Rectangular" or "Circle")) { No($"frame section {name} ({shape})"); continue; }
             var from = S(like, "SectionName"); var colour = S(r, "Color");
-            if (shape == "Rectangular") { var (d, b) = (D(r, "t3"), D(r, "t2")); Do($"add frame section {name} {N(d)} x {N(b)} like {from}{(material is null ? "" : " in " + material)}", e => e.AddFrameSection(name, from, d, b, Color(colour), material)); }
-            else { var d = D(r, "t3"); Do($"add frame section {name} diameter {N(d)} like {from}{(material is null ? "" : " in " + material)}", e => e.AddCircleSection(name, from, d, Color(colour), material)); }
+            if (shape == "Rectangular") { var (d, b) = (D(r, "t3"), D(r, "t2")); DoSection($"add frame section {name} {N(d)} x {N(b)} like {from}{(material is null ? "" : " in " + material)}", e => e.AddFrameSection(name, from, d, b, Color(colour), material)); }
+            else { var d = D(r, "t3"); DoSection($"add frame section {name} diameter {N(d)} like {from}{(material is null ? "" : " in " + material)}", e => e.AddCircleSection(name, from, d, Color(colour), material)); }
         }
         foreach (var name in wasFrameSections.Keys.Where(n => !nowFrameSections.ContainsKey(n))) { owned.Add(("SectionName", name)); Delete($"delete frame section {name}", e => e.DeleteFrameSection(name)); }
         var wasShells = ByKey(was, "AREA SECTION PROPERTIES", "Section");
@@ -858,7 +866,7 @@ public static class SdbSave
             like ??= wasShells.Values.FirstOrDefault(o => S(o, "Type") == S(r, "Type") && S(o, "AreaType") == S(r, "AreaType"));
             if (like is null || S(r, "Thickness") != S(r, "BendThick")) { No($"shell section {name}"); continue; }
             var from = S(like, "Section"); var t = D(r, "Thickness"); var colour = S(r, "Color");
-            Do($"add shell section {name} {N(t)} like {from}{(material is null ? "" : " in " + material)}", e => e.AddShellSection(name, from, t, Color(colour), material));
+            DoSection($"add shell section {name} {N(t)} like {from}{(material is null ? "" : " in " + material)}", e => e.AddShellSection(name, from, t, Color(colour), material));
         }
         // New tendon sections (by strand area, as PropTendon.SetProp option 1 saves them: sdb-buttons-2 Q12).
         var wasTendons = ByKey(was, "TENDON SECTION DEFINITIONS", "TendonSect");
@@ -870,7 +878,7 @@ public static class SdbSave
             if (S(r, "Specify") is not ("" or "Area") || S(r, "ModelOpt") is not ("" or "Loads")) { No($"tendon section {name}"); continue; }
             var area = D(r, "Area");
             var material = T(was, "MATERIAL PROPERTIES 01 - GENERAL").Select(m => S(m, "Material")).FirstOrDefault(m => m.Equals(S(r, "Material"), StringComparison.OrdinalIgnoreCase)) ?? S(r, "Material");
-            Do($"add tendon section {name} {N(area)} of {material}", e => e.AddTendonSection(name, material, area));
+            DoSection($"add tendon section {name} {N(area)} of {material}", e => e.AddTendonSection(name, material, area));
         }
 
 
@@ -884,7 +892,7 @@ public static class SdbSave
             owned.Add(("Material", name));
             var colour = S(r, "Color");
             Dictionary<string, string>? Want(string table) => ByKey(now, table, "Material").GetValueOrDefault(name);
-            Do($"add material {name} ({S(r, "Type")})", e =>
+            DoMaterial($"add material {name} ({S(r, "Type")})", e =>
             {
                 e.AddUserMaterial(name, type, Color(colour));
                 var got = CsiTableText.Parse(SdbModel.S2k(e.Model.Section(1), e.Model.File.Program, e.Model.File.Version).Text);
@@ -1020,6 +1028,7 @@ public static class SdbSave
             refused.Add(d.Replace("only in the Engine: ", "the Engine's row ").Replace("only in the file: ", "the file's row ") + " is not written into the .SDB yet");
             if (refused.Count > 20) break;
         }
+        plan.InsertRange(0, materials.Concat(sections));
         plan.AddRange(deletes);
         return plan;
     }
