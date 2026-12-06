@@ -294,7 +294,8 @@ public static class SourceTables
         if (field.Equals("ObjectLabel", StringComparison.OrdinalIgnoreCase) && t.StartsWith("GROUPS", StringComparison.Ordinal))
             return (row.Get("ObjectType") ?? "").ToUpperInvariant() switch { "JOINT" => Kind.Joint, "FRAME" => Kind.Frame, "AREA" => Kind.Area, "LINK" => Kind.Link, _ => null };
         if (JointField.IsMatch(field) && (t.StartsWith("JOINT", StringComparison.Ordinal) || t.StartsWith("CONNECTIVITY", StringComparison.Ordinal) || t.StartsWith("CONSTRAINT", StringComparison.Ordinal))) return Kind.Joint;
-        if (field.Equals("Frame", StringComparison.OrdinalIgnoreCase) && (t.StartsWith("FRAME", StringComparison.Ordinal) || t == "CONNECTIVITY - FRAME")) return Kind.Frame;
+        // A lane names its frames too (kind J, 2026-12-06: the Engine's 39_Story2 is the file's frame 97).
+        if (field.Equals("Frame", StringComparison.OrdinalIgnoreCase) && (t.StartsWith("FRAME", StringComparison.Ordinal) || t == "CONNECTIVITY - FRAME" || t == "LANE DEFINITION DATA")) return Kind.Frame;
         if (field.Equals("Area", StringComparison.OrdinalIgnoreCase) && (t.StartsWith("AREA", StringComparison.Ordinal) || t == "CONNECTIVITY - AREA")) return Kind.Area;
         if (field.Equals("Link", StringComparison.OrdinalIgnoreCase) && (t.StartsWith("LINK", StringComparison.Ordinal) || t == "CONNECTIVITY - LINK")) return Kind.Link;
         return null;

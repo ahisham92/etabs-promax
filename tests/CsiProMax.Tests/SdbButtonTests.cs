@@ -71,10 +71,13 @@ static class SdbButtonTests
             ("reverse_objects", """{"kind":"link","objects":["BTN L1"]}"""),
             ("assign_links", """{"links":["BTN L1"],"angle":30}"""),
             ("edit_links", """{"links":["BTN L1"],"action":"divide","parts":2}""")]);
+        // Its cable section defined first, as SAP2000's Define > Section Properties > Cable Sections does by area (kind M, 2026-12-06).
+        var cableSteel = m.Materials.FirstOrDefault(q => q.Type.Equals("Steel", StringComparison.OrdinalIgnoreCase))?.Name ?? m.Materials[0].Name;
         yield return ("a cable drawn, then its shape set and its data assigned", [
-            ("draw_sap_object", $$"""{"kind":"cable","name":"BTN CAB","points":[{{P(x, y, z)}},{{P(x + 3, y, z)}}]}"""),
+            ("define_table_rows", $$"""{"table":"Cable Section Definitions","name":"BTN CABLE","rows":[{"Material":"{{cableSteel}}","Specify":"Area","Area":0.001}]}"""),
+            ("draw_sap_object", $$"""{"kind":"cable","name":"BTN CAB","property":"BTN CABLE","points":[{{P(x, y, z)}},{{P(x + 3, y, z)}}]}"""),
             ("set_cable_tendon_shape", """{"kind":"cable","objects":["BTN CAB"],"cable_type":"Maximum Vertical Sag","value":0.1}"""),
-            ("assign_sap_object_data", """{"kind":"cable","objects":["BTN CAB"],"tables":{"Cable Output Stations":[{"Segments":4}]}}""")]);
+            ("assign_sap_object_data", """{"kind":"cable","objects":["BTN CAB"],"tables":{"Cable Output Station Assignments":[{"StationType":"MinNumSta","MinNumSta":4}]}}""")]);
         yield return ("a tendon drawn, then its profile set", [
             ("define_tendon_section", $$"""{"name":"BTN TENDON","material":"{{m.Materials.FirstOrDefault(q => q.Type.Equals("Tendon", StringComparison.OrdinalIgnoreCase))?.Name ?? m.Materials[0].Name}}","strand_area":0.0001}"""),
             ("draw_sap_object", $$"""{"kind":"tendon","name":"BTN TEN","points":[{{P(x, y, z)}},{{P(x + 3, y, z)}}]}"""),
@@ -103,15 +106,10 @@ static class SdbButtonTests
         yield return ("a seismic and a wind code load", [
             ("set_lateral_load", """{"name":"CPM-EQ","kind":"seismic","code":"ASCE 7-16"}"""),
             ("set_lateral_load", """{"name":"CPM-W","kind":"wind","code":"ASCE 7-16"}""")]);
-        // A cable needs a cable section first: Define > Section Properties > Cable Sections is define_table_rows on SAP2000's
-        // own Cable Section Definitions fields (the Viewer's form does the same). Neither a new cable section nor a new
-        // cable, tendon or solid has a SAP2000 save showing its records yet, so the save refuses each by name
-        // (every-command test 2026-12-06).
+        // A new tendon or solid has no SAP2000 save showing its records yet, so the save refuses each by name
+        // (every-command test 2026-12-06). The cable is drawn in "a cable drawn, then its shape set and its data assigned".
         var steel = m.Materials.FirstOrDefault(q => q.Type.Equals("Tendon", StringComparison.OrdinalIgnoreCase))?.Name ?? m.Materials.FirstOrDefault(q => q.Type.Equals("Steel", StringComparison.OrdinalIgnoreCase))?.Name ?? m.Materials[0].Name;
         var z0 = m.Stories[^1].Elevation;
-        yield return ("a cable section defined, then a cable drawn with it", [
-            ("define_table_rows", $$$"""{"table":"Cable Section Definitions","name":"BTN CAB1","rows":[{"Material":"{{{steel}}}","Specify":"Diameter","Diameter":"0.025"}]}"""),
-            ("draw_sap_object", $$$"""{"kind":"cable","name":"BTN CAB","property":"BTN CAB1","points":[{{{P(pt.X, pt.Y, z0)}}},{{{P(pt.X + 3, pt.Y, z0)}}}]}""")]);
         yield return ("a tendon section defined, then a tendon drawn with it", [
             ("define_tendon_section", $$$"""{"name":"BTN TENDON","material":"{{{steel}}}","strand_area":0.0001}"""),
             ("draw_sap_object", $$$"""{"kind":"tendon","name":"BTN TEN","property":"BTN TENDON","points":[{{{P(pt.X, pt.Y, z0)}}},{{{P(pt.X + 3, pt.Y, z0)}}}]}""")]);

@@ -160,7 +160,8 @@ public static class SapOtherObjects
     /// <summary>The tables of SAP2000 26.3 that name a cable or tendon in Frame (the frame tables' shape), with flags.</summary>
     private static readonly HashSet<string> ByFrame = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Cable Property Modifiers", "Cable Output Station Assignments", "Cable Added Mass Assignments", "Cable Material Temperatures",
+        "Cable Property Modifiers", "Cable Added Mass Assignments", // Cable Output Station Assignments is keyed Cable= (sap-kinds-am C04, 2026-12-06)
+        "Cable Material Temperatures",
         "Tendon Local Axes Assignments 1 - Typical", "Tendon Tension And Compression Limits", "Tendon Material Temperatures",
         "Cable Loads - Gravity", "Cable Loads - Temperature", "Cable Loads - Strain", "Cable Loads - Deformation", "Cable Loads - Target Force",
         "Tendon Loads - Gravity", "Tendon Loads - Temperature", "Tendon Loads - Strain", "Tendon Loads - Deformation",
