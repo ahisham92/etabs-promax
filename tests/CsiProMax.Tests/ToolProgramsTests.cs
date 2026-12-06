@@ -46,12 +46,12 @@ static class ToolProgramsTests
         yield return ("tool programs: the known ETABS-only items are hidden on a SAP2000 model, SAP2000's own on an ETABS model, and the ones SAP2000 may have stay", () =>
         {
             string[] etabsOnly = ["add_wall_openings", "define_pier_spandrel", "assign_pier_spandrel_data", "set_developed_elevation", "set_reference_geometry", "add_wall_stack",
-                "auto_draw_cladding", "detailing_rules", "set_detailing_rules", "define_pdelta", "set_live_load_reduction", "define_spring"];
+                "auto_draw_cladding", "detailing_rules", "set_detailing_rules", "define_pdelta", "set_live_load_reduction", "define_spring", "add_dimension_lines", "delete_dimension_lines", "set_connection_preferences"];
             foreach (var t in etabsOnly) Check(!ToolPrograms.Has(ProgramOptions.Sap2000, t) && ToolPrograms.Has(ProgramOptions.Etabs, t), t + " is not hidden on SAP2000 only");
             foreach (var t in new[] { "define_constraint", "assign_joint_constraint", "define_lane", "define_vehicle", "define_vehicle_class", "define_moving_case" })
                 Check(!ToolPrograms.Has(ProgramOptions.Etabs, t) && ToolPrograms.Has(ProgramOptions.Sap2000, t), t + " is not SAP2000's own");
-            // SAP2000 26.3 has curved frames, Quick Draw Area, dimension lines and links of its own: not hidden until captured.
-            foreach (var t in new[] { "set_curve", "quick_area_around_point", "add_dimension_lines", "add_links", "set_connection_preferences", "define_table_rows" })
+            // SAP2000 26.3 has curved frames, Quick Draw Area and links of its own (PC 2026-12-06): not hidden.
+            foreach (var t in new[] { "set_curve", "quick_area_around_point", "add_links", "define_table_rows" })
                 Check(ToolPrograms.Has(ProgramOptions.Sap2000, t), t + " was hidden on SAP2000");
             Check(ToolPrograms.Has("", "add_wall_openings") && !ToolPrograms.Has("", "define_constraint"), "a model with no program set is an ETABS model");
         });

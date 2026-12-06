@@ -23,12 +23,17 @@ public static class ToolPrograms
 
     // Each entry comes from the program's own menus and the refusals the tools already gave (the every-command test on
     // P01 and D19011 and the edit-carry test, 2026-12-03 to 2026-12-06). Tools SAP2000 26.3 may have in its own way
-    // (curved frames, Quick Draw Area, dimension lines, links, connection preferences) are left out until their SAP2000
+    // (curved frames, Quick Draw Area, links) are left out until their SAP2000
     // files are captured: they stay offered and say no on their own.
     private static readonly Dictionary<string, Only> Table = new(StringComparer.Ordinal)
     {
         // Wall openings: SAP2000's areas have no opening kind and its Draw menu no Draw Wall Openings.
         ["add_wall_openings"] = new([Etabs, Safe], "wall openings", new Dictionary<string, string> { [Sap] = "draw the wall as the areas round the opening (add_walls / draw areas), as in SAP2000 itself" }),
+        // SAP2000 26.3 has no dimension lines and no steel connection settings (its menus on the PC, pc-captures/sap-kinds-am,
+        // 2026-12-06).
+        ["add_dimension_lines"] = new([Etabs, Safe], "dimension lines"),
+        ["delete_dimension_lines"] = new([Etabs, Safe], "dimension lines"),
+        ["set_connection_preferences"] = new([Etabs], "Steel Connection Design"),
         // Pier and spandrel labels are for ETABS's shear wall design; SAP2000 and SAFE have none (edit-carry test).
         ["define_pier_spandrel"] = new([Etabs], "pier or spandrel labels"),
         ["assign_pier_spandrel_data"] = new([Etabs], "pier or spandrel labels"),
