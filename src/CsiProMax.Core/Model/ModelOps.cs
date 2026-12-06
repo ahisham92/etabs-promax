@@ -58,6 +58,36 @@ public static class ModelOps
         var names = o.Line ? new List<string> { m.Line(o.Label)!.PointI, m.Line(o.Label)!.PointJ } : m.Area(o.Label)!.PointNames;
         bool At(PlanPoint p) => Math.Abs(p.X - fromX) <= ModelEdit.Tolerance * 10 && Math.Abs(p.Y - fromY) <= ModelEdit.Tolerance * 10;
         if (!names.Select(n => m.Point(n)).Any(p => p is not null && At(p))) throw new ArgumentException($"{o} has no end or corner at ({fromX}, {fromY}).");
+        // An object on its own label (each SAP2000 frame and area, read from the file) is reshaped where it is: it keeps
+        // its label, so its name in the program, and every assignment, load, hinge, group and mesh of it (S00-26 every-
+        // command test 2026-12-06: align_joints made frames 279 to 281 new frames B4, B5 ..., their releases "taken off"
+        // the old ones). A label other stories share, or a curved object, is copied as before.
+        var alone = o.Line ? m.LineAssigns.Count(a => a.Label == o.Label) == 1 : m.AreaAssigns.Count(a => a.Label == o.Label) == 1;
+        if (alone && m.Curves?.Exists(c => c.Kind == (o.Line ? "line" : "area") && c.Label == o.Label) != true)
+        {
+            PlanPoint To(string n)
+            {
+                var p = m.Point(n) ?? throw new ArgumentException($"{o} has a point {n} the model does not have.");
+                if (!At(p)) return p;
+                if (p.Below != 0) throw new ArgumentException($"{o} has a point set below its story ({p.Name}); reshape it in the program.");
+                return m.PointAt(toX, toY);
+            }
+            if (o.Line)
+            {
+                var l = m.Line(o.Label)!;
+                var (i, j) = (To(l.PointI).Name, To(l.PointJ).Name);
+                if (l.Kind != LineKind.Column && i == j && l.StoriesBelowI == 0) throw new ArgumentException($"{o} would have both its ends at one point.");
+                (l.PointI, l.PointJ) = (i, j);
+            }
+            else
+            {
+                var a = m.Area(o.Label)!;
+                var moved = a.PointNames.Select(n => To(n).Name).ToList();
+                if (moved.Zip(a.StoriesBelow).Distinct().Count() < 3) throw new ArgumentException($"{o} would have fewer than three corners.");
+                a.PointNames = moved;
+            }
+            return o;
+        }
         var made = CopyMapped(m, o, o.Story, false, p =>
         {
             if (!At(p)) return p;
@@ -440,7 +470,10 @@ public static class ModelOps
     /// <summary>
     /// Edit > Merge Joints: plan points of <paramref name="names"/> within <paramref name="tolerance"/> of each other become
     /// one (the first named); frames, slabs, walls, joint assignments and joint loads follow it. A frame left with both
-    /// ends at one point is taken off, as the program does.
+    /// ends at one point is taken off, as the program does; an area that had two of them as neighbouring corners keeps its
+    /// label, section and loads with one corner fewer, and one left with fewer than three is taken off. Two corners that
+    /// are not neighbours, a curved area edge, and SAP2000's own cables, tendons, solids or links on a joint that goes are
+    /// refused, with nothing changed.
     /// </summary>
     public static (int Merged, List<Obj> Removed) MergePoints(StructuralModel m, IReadOnlyList<string> names, double tolerance)
     {
@@ -455,8 +488,35 @@ public static class ModelOps
         }
         if (map.Count == 0) return (0, []);
         string To(string n) => map.TryGetValue(n, out var t) ? t : n;
+        // An area that had two of the merged joints as corners keeps its other corners, as SAP2000's Edit > Merge Joints
+        // leaves it (S00-26 every-command test 2026-12-06: a four-joint area named joint 4644 twice, which no program
+        // takes). Worked out first, so a merge refused below changes nothing.
+        var corners = new Dictionary<AreaObject, (List<string> Points, List<int> Below)>();
+        foreach (var a in m.Areas)
+        {
+            if (!a.PointNames.Any(map.ContainsKey)) continue;
+            var below = a.StoriesBelow.Count == a.PointNames.Count ? a.StoriesBelow : a.PointNames.Select(_ => 0).ToList();
+            var ring = a.PointNames.Select((n, k) => (Point: To(n), Below: below[k])).ToList();
+            var kept = ring.Where((c, k) => c != ring[(k + 1) % ring.Count]).ToList();
+            if (kept.Count == 0) kept = [ring[0]];
+            if (kept.Distinct().Count() >= 3)
+            {
+                // A corner that is not next to its twin would fold the area in two; an area with curved edges would lose
+                // its edge numbering. Neither is a case SAP2000's own result is known for, so the merge is refused.
+                if (kept.Distinct().Count() != kept.Count) throw new ArgumentException($"Merging these joints would fold area {a.Label} onto itself (two corners that are not next to each other become one joint); merge other joints, or reshape the area first.");
+                if (kept.Count != ring.Count && m.Curves?.Exists(c => c.Kind == "area" && c.Label == a.Label) == true) throw new ArgumentException($"Area {a.Label} has curved edges; merging two of its corners is refused, as its edges would be numbered again: make its edges straight first.");
+            }
+            if (kept.Count == ring.Count) { corners[a] = (kept.Select(c => c.Point).ToList(), a.StoriesBelow); continue; }
+            corners[a] = (kept.Select(c => c.Point).ToList(), a.StoriesBelow.Count == a.PointNames.Count ? kept.Select(c => c.Below).ToList() : a.StoriesBelow);
+        }
+        // SAP2000's own cables, tendons, solids and links (kept from the file) name the file's joints, not the Engine's
+        // points: one on a joint that would go is refused rather than left on a joint the model no longer has.
+        var gone = m.Points.Where(p => map.ContainsKey(p.Name)).ToList();
+        foreach (var o in SapOtherObjects.List(m))
+            if (gone.FirstOrDefault(p => o.Points.Any(q => Math.Abs(q[0] - p.X) <= ModelEdit.Tolerance && Math.Abs(q[1] - p.Y) <= ModelEdit.Tolerance)) is { } hit)
+                throw new ArgumentException($"The SAP2000 {o.Kind} {o.Name} is on joint {hit.Name}, which the merge would take off; merging joints under SAP2000's own {o.Kind}s is not done by the Engine yet: move or delete the {o.Kind} first.");
         foreach (var l in m.Lines) { l.PointI = To(l.PointI); l.PointJ = To(l.PointJ); }
-        foreach (var a in m.Areas) a.PointNames = a.PointNames.Select(To).ToList();
+        foreach (var (a, c) in corners) { a.PointNames = c.Points; a.StoriesBelow = c.Below; }
         foreach (var g in m.PointAssigns.Where(x => map.ContainsKey(x.Point)).ToList())
         {
             if (m.PointAssigns.Exists(x => x.Point == map[g.Point] && x.Story == g.Story)) m.PointAssigns.Remove(g); else g.Point = map[g.Point];
@@ -634,6 +694,54 @@ public static class ModelOps
     }
 
     /// <summary>
+    /// One joint (the plan point at x, y on one story) moved to nx, ny, as SAP2000 moves a joint: every end and corner at
+    /// that joint follows it, on its own story and from the stories above (a column below leans to it, the column above
+    /// leans from it), with its supports and joint loads; nothing else moves, and every object keeps its label, so its
+    /// name in the program, and all its assignments (S00-26 every-command test 2026-12-06: align_joints moved the whole
+    /// column line and its support, and made the frames there new ones). Done only when every object at the joint has a
+    /// label of its own (SAP2000's frames and areas, one story each); false, with nothing changed, otherwise.
+    /// </summary>
+    private static bool MoveJoint(StructuralModel m, double x, double y, string story, double nx, double ny)
+    {
+        var s = m.StoryIndex(story);
+        var p = m.Points.Find(q => q.Below == 0 && Math.Abs(q.X - x) <= ModelEdit.Tolerance * 10 && Math.Abs(q.Y - y) <= ModelEdit.Tolerance * 10);
+        if (s < 0 || p is null) return false;
+        var lines = new List<(LineObject Line, bool I, bool J)>();
+        foreach (var a in m.LineAssigns)
+            if (m.Line(a.Label) is { } l && m.StoryIndex(a.Story) is var at && at >= 0)
+            {
+                var (i, j) = (l.PointI == p.Name && at - l.StoriesBelowI == s, l.PointJ == p.Name && at == s);
+                if (i || j) lines.Add((l, i, j));
+            }
+        var areas = new List<(AreaObject Area, List<int> Corners)>();
+        foreach (var a in m.AreaAssigns)
+            if (m.Area(a.Label) is { } r && m.StoryIndex(a.Story) is var at && at >= 0)
+            {
+                var corners = Enumerable.Range(0, r.PointNames.Count).Where(k => r.PointNames[k] == p.Name && at - (k < r.StoriesBelow.Count ? r.StoriesBelow[k] : 0) == s).ToList();
+                if (corners.Count > 0) areas.Add((r, corners));
+            }
+        if (lines.Count + areas.Count == 0) return false;
+        if (lines.Any(l => m.LineAssigns.Count(a => a.Label == l.Line.Label) != 1) || areas.Any(r => m.AreaAssigns.Count(a => a.Label == r.Area.Label) != 1)) return false;
+        if (m.Curves?.Exists(c => (c.Kind == "line" && lines.Exists(l => l.Line.Label == c.Label)) || (c.Kind == "area" && areas.Exists(r => r.Area.Label == c.Label))) == true) return false;
+        var q = m.PointAt(nx, ny);
+        foreach (var (l, i, j) in lines)
+        {
+            if (i) l.PointI = q.Name;
+            if (j) l.PointJ = q.Name;
+        }
+        foreach (var (r, corners) in areas) foreach (var k in corners) r.PointNames[k] = q.Name;
+        foreach (var g in m.PointAssigns.Where(a => a.Point == p.Name && a.Story == story).ToList())
+            if (m.PointAssigns.Exists(a => a.Point == q.Name && a.Story == story)) m.PointAssigns.Remove(g); else g.Point = q.Name;
+        foreach (var l in m.PointLoads.Where(l => l.Object == p.Name && l.Story == story)) l.Object = q.Name;
+        foreach (var k in m.Links ?? [])
+        {
+            if (k.PointI == p.Name && k.StoryI == story) k.PointI = q.Name;
+            if (k.PointJ == p.Name && k.StoryJ == story) k.PointJ = q.Name;
+        }
+        return true;
+    }
+
+    /// <summary>
     /// Edit > Align Joints/Frames/Edges, to an X or Y ordinate: each joint (x, y on a story) goes to the ordinate, and the
     /// frames, slabs and walls on that story ending there follow it (Draw > Reshape Object for each).
     /// </summary>
@@ -644,6 +752,7 @@ public static class ModelOps
         {
             var (nx, ny) = (toX ?? x, toY ?? y);
             if (Math.Abs(nx - x) <= ModelEdit.Tolerance && Math.Abs(ny - y) <= ModelEdit.Tolerance) continue;
+            if (MoveJoint(m, x, y, story, nx, ny)) { n++; continue; }
             var objs = At(m, story, x, y);
             if (objs.Count == 0) { var p = m.PointAt(x, y); var g = m.PointAssigns.Find(a => a.Point == p.Name && a.Story == story); if (g is null) continue; var q = m.PointAt(nx, ny); g.Point = q.Name; n++; continue; }
             foreach (var o in objs) Reshape(m, o, x, y, nx, ny);

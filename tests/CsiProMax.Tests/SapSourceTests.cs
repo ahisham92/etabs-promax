@@ -109,6 +109,74 @@ static class SapSourceTests
             Check(lost.Count == 0, string.Join(" | ", lost.Take(15)));
         });
 
+        // Every-command test on D19011 S00-26 (2026-12-06): define_stories raising the top story and align_joints made every
+        // moved frame, area and joint a new one in the file, their releases and local axes "taken off" the old ones.
+        static CsiProMax.Tools.ToolResult Tool(CsiProMax.Assistant.Etabs.OfflineEtabs e, string tool, string json) =>
+            new CsiProMax.Tools.ModelTool(CsiProMax.Assistant.Tools.HandModel.Tools[tool]).Execute(new CsiProMax.ETABS.EtabsApp(e), new CsiProMax.Tools.ToolArgs(System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, System.Text.Json.JsonElement>>(json)!));
+        static HashSet<string> Names(string text, string table, string key) => Rows(text, table).Select(r => r[key]).ToHashSet();
+        yield return ("SAP2000 file: the top story raised keeps every joint, frame and area name of the file (the joints move)", () =>
+        {
+            var m = S2kReader.Read(sap, "Raise").Model;
+            var e = new CsiProMax.Assistant.Etabs.OfflineEtabs(m);
+            var last = m.Stories[^1].Name;
+            var stories = string.Join(",", m.Stories.Skip(1).Select(x => $$"""{"name":"{{x.Name}}","height":{{CsiProMax.E2k.E2kText.Number(x.Name == last ? x.Height + 0.5 : x.Height)}},"was":"{{x.Name}}"}"""));
+            var r = Tool(e, "define_stories", $$"""{"stories":[{{stories}}]}""");
+            Check(!r.IsError, r.Text);
+            var back = S2kWriter.Write(e.Model).Text;
+            foreach (var (table, key) in new[] { ("JOINT COORDINATES", "Joint"), ("CONNECTIVITY - FRAME", "Frame"), ("CONNECTIVITY - AREA", "Area"), ("FRAME RELEASE ASSIGNMENTS 1 - GENERAL", "Frame") })
+                Check(Names(back, table, key).SetEquals(Names(sap, table, key)), $"{table}: new {string.Join(" ", Names(back, table, key).Except(Names(sap, table, key)).Take(5))}, gone {string.Join(" ", Names(sap, table, key).Except(Names(back, table, key)).Take(5))}");
+            var top = Rows(sap, "JOINT COORDINATES").Max(x => double.Parse(x["Z"], System.Globalization.CultureInfo.InvariantCulture));
+            var moved = Rows(back, "JOINT COORDINATES").Where(x => Rows(sap, "JOINT COORDINATES").First(o => o["Joint"] == x["Joint"])["Z"] != x["Z"]).ToList();
+            Check(moved.Count > 0 && moved.All(x => Math.Abs(double.Parse(x["Z"], System.Globalization.CultureInfo.InvariantCulture) - top - 0.5) < 1e-9), "the top joints did not move up 0.5 by name: " + moved.Count);
+        });
+        yield return ("SAP2000 file: align_joints moves one joint by name; its frames and areas keep their names and their other ends", () =>
+        {
+            // Each area its own name, as SAP2000 names them (the sample's F1_Story1 and F1_Story2 read as one label).
+            var own = string.Join("\n", sap.Split('\n').Select(l => l.Contains("Area=") || l.Contains("ObjectType=Area") ? Regex.Replace(l, @"\b(Area|ObjectLabel)=(\w+)_(\w+)", "$1=A$2$3") : l));
+            var m = S2kReader.Read(own, "Align").Model;
+            var e = new CsiProMax.Assistant.Etabs.OfflineEtabs(m);
+            var beam = m.LineAssigns.First(a => m.Line(a.Label)!.Kind == LineKind.Beam);
+            var p = m.Point(m.Line(beam.Label)!.PointI)!;
+            var r = Tool(e, "align_joints", $$"""{"mode":"y","joints":[[{{CsiProMax.E2k.E2kText.Number(p.X)}},{{CsiProMax.E2k.E2kText.Number(p.Y)}},"{{beam.Story}}"]],"value":{{CsiProMax.E2k.E2kText.Number(p.Y + 0.25)}}}""");
+            Check(!r.IsError, r.Text);
+            var back = S2kWriter.Write(e.Model).Text;
+            foreach (var (table, key) in new[] { ("JOINT COORDINATES", "Joint"), ("CONNECTIVITY - FRAME", "Frame"), ("CONNECTIVITY - AREA", "Area") })
+                Check(Names(back, table, key).SetEquals(Names(own, table, key)), $"{table}: new {string.Join(" ", Names(back, table, key).Except(Names(own, table, key)).Take(5))}, gone {string.Join(" ", Names(own, table, key).Except(Names(back, table, key)).Take(5))}");
+            var moved = Rows(back, "JOINT COORDINATES").Where(x => Rows(own, "JOINT COORDINATES").First(o => o["Joint"] == x["Joint"]) is var o && (o["XorR"] != x["XorR"] || o["Y"] != x["Y"] || o["Z"] != x["Z"])).ToList();
+            Check(moved.Count == 1, $"{moved.Count} joints moved, not 1");
+            Check(Rows(back, "CONNECTIVITY - FRAME").Select(x => x["JointI"] + x["JointJ"]).SequenceEqual(Rows(own, "CONNECTIVITY - FRAME").Select(x => x["JointI"] + x["JointJ"])), "a frame changed its joints");
+        });
+        // merge_joints on S00-26 (2026-12-06): an area with both merged joints named one joint twice, which SAP2000 takes from no one.
+        yield return ("SAP2000 merge_joints: an area with both merged corners keeps its name, section and loads with three corners; a frame on both goes", () =>
+        {
+            var m = S2kReader.Read(sap, "Merge").Model;
+            var area = m.AreaAssigns.First(a => m.Area(a.Label)!.PointNames.Count == 4);
+            var (p0, p1) = (m.Point(m.Area(area.Label)!.PointNames[0])!, m.Point(m.Area(area.Label)!.PointNames[1])!);
+            m.AreaLoads.Add(new AreaLoad { Object = area.Label, Story = area.Story, Tokens = ["TYPE", "UNIFF", "DIR", "Gravity", "LC", m.LoadPatterns[0].Name, "FVAL", "1.5"] });
+            var edge = m.LineAssigns.FirstOrDefault(a => m.Line(a.Label) is { } l && new[] { l.PointI, l.PointJ }.ToHashSet().SetEquals([p0.Name, p1.Name]));
+            var (merged, removed) = ModelOps.MergePoints(m, [p0.Name, p1.Name], Math.Sqrt(Math.Pow(p0.X - p1.X, 2) + Math.Pow(p0.Y - p1.Y, 2)) + 0.001);
+            Check(merged == 1, "merged " + merged);
+            var a = m.Area(area.Label)!;
+            Check(a.PointNames.Count == 3 && a.PointNames.Distinct().Count() == 3 && a.StoriesBelow.Count == 3, "corners: " + string.Join(" ", a.PointNames));
+            Check(m.AreaAssigns.Exists(x => x.Label == area.Label && x.Story == area.Story && x.Section == area.Section), "the area's section went");
+            Check(m.AreaLoads.Exists(l => l.Object == area.Label && l.Story == area.Story && l.Tokens.Contains("1.5")), "the area's load went");
+            if (edge is not null) Check(removed.Any(o => o.Line && o.Label == edge.Label) && !m.LineAssigns.Exists(x => x.Label == edge.Label), "the frame on both joints stayed");
+            foreach (var row in Rows(S2kWriter.Write(m).Text, "CONNECTIVITY - AREA"))
+            {
+                var corners = row.Where(kv => System.Text.RegularExpressions.Regex.IsMatch(kv.Key, @"^Joint\d+$")).Select(kv => kv.Value).ToList();
+                Check(corners.Distinct().Count() == corners.Count && corners.Count == int.Parse(row["NumJoints"]), "an area names a joint twice: " + string.Join(" ", row.Select(kv => kv.Key + "=" + kv.Value)));
+            }
+        });
+        yield return ("SAP2000 merge_joints: two corners that are not next to each other are refused, and the model stays as it was", () =>
+        {
+            var m = S2kReader.Read(sap, "Fold").Model;
+            var area = m.AreaAssigns.First(a => m.Area(a.Label)!.PointNames.Count == 4);
+            var (p0, p2) = (m.Point(m.Area(area.Label)!.PointNames[0])!, m.Point(m.Area(area.Label)!.PointNames[2])!);
+            var before = ModelFile.ToJson(m);
+            try { ModelOps.MergePoints(m, [p0.Name, p2.Name], Math.Sqrt(Math.Pow(p0.X - p2.X, 2) + Math.Pow(p0.Y - p2.Y, 2)) + 0.001); throw new Exception("not refused"); }
+            catch (ArgumentException ex) { Check(ex.Message.Contains("fold", StringComparison.OrdinalIgnoreCase), ex.Message); }
+            Check(ModelFile.ToJson(m) == before, "the refusal changed the model");
+        });
         yield return ("SAP2000 file: a changed section changes only that frame's row; the file's names and other fields stay", () =>
         {
             var m = S2kReader.Read(sap, "Edit").Model;

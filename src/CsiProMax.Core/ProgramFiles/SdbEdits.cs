@@ -1276,19 +1276,22 @@ public sealed partial class SdbEdits
 
     // ---------------------------------------------------------------- deleting
 
-    /// <summary>Deletes the last joint when nothing refers to it (no object, restraint, load or group), as
+    /// <summary>Deletes a joint when nothing refers to it (no object, restraint, load or group), as
     /// PointObj.DeleteSpecialPoint does: the file is the one before the joint was added (sap-writer x044a, x044).</summary>
     public void DeleteJoint(string name)
     {
         Unlocked();
         var points = List("Points");
         var p = Find(points, JName, name, "joint", "S_POINTOBJECTS", 3);
-        if (p != points[^1]) throw Refused($"deleting joint {name}, which is not the last one; the places of the joints after it would move, which the saves did not show");
         if (p.Items![JConnected].Number != 0 || p.Items[JRestraint].Number != 0) throw Refused($"deleting joint {name}, which has objects or a restraint");
-        var place = points.Count;
+        var place = points.IndexOf(p) + 1;
         if (References(root, place, "Point", "Joint")) throw Refused($"deleting joint {name}, which a load or assignment refers to");
-        points.RemoveAt(points.Count - 1);
-        Recount("Points");
+        if (p == points[^1]) { points.RemoveAt(points.Count - 1); Recount("Points"); return; }
+        // One before the last (a joint Edit > Merge Joints takes off, every-command test on D19011 2026-12-06) goes as a
+        // frame's or area's orphan corner goes (RemoveJoint, pile P02 and D19011 D11): the later joints' places move down
+        // one in the frames, areas, restraints, joint loads and groups. Anything else that names joints by place is
+        // checked by the read-back, which refuses the save if a joint's row came out changed.
+        RemoveJoint(place);
     }
 
     /// <summary>Deletes the last area when nothing loads it and no group lists it, as AreaObj.Delete does (sap-writer
@@ -2356,29 +2359,47 @@ public sealed partial class SdbEdits
             var level = before.All(q => q[2] == before[0][2]) && after.All(q => q[2] == after[0][2]);
             reshaped.Add((a, level ? shape with { Axes = null } : shape));
         }
-        var moved = new List<(Value Frame, double Length, double[] Axes)>();
+        var moved = new List<(Value Frame, double Length, double[]? Axes)>();
         foreach (var fr in frames)
         {
             var g = fr.Items!;
             var frameName = g[FName].Text;
             if (!Is(fr, "S_LINEOBJECTS", 4) || g[FAxes].Items?.Count != 9 || g[FAxes2].Items?.Count != 9) throw NoTemplate("a frame's local axes");
-            if (g[FAngle].Bytes.Any(b => b != 0)) throw Refused($"moving joint {name}, which turned frame {frameName} is connected to");
             // Field 17 (end offsets) stays as it was (D19011 D10: frame 41 with offsets).
             Value Other(int at) => Item(points, (int)g[at].Number, "joint");
-            (double X, double Y, double Z) End(int at) => Other(at) == joint ? (x, y, z) : (Other(at).Items![JX].Double, Other(at).Items![JY].Double, Other(at).Items![JZ].Double);
+            (double X, double Y, double Z) Was(int at) => (Other(at).Items![JX].Double, Other(at).Items![JY].Double, Other(at).Items![JZ].Double);
+            (double X, double Y, double Z) End(int at) => Other(at) == joint ? (x, y, z) : Was(at);
             var (i, j) = (End(FJointI), End(FJointJ));
             double ex = j.X - i.X, ey = j.Y - i.Y, ez = j.Z - i.Z;
             var length = Math.Sqrt(ex * ex + ey * ey + ez * ez);
-            var sine = Math.Sqrt(ex * ex + ey * ey) / length;
+            // A turned frame whose direction the move keeps (a column whose top goes up, define_stories on D19011's frame 60
+            // at 180 degrees, 2026-12-06): its local axes depend only on its direction and its angle, so they stay as they
+            // are and only its lengths change. One the move turns is refused: SAP2000's axes for it were not in the saves.
+            var (wi, wj) = (Was(FJointI), Was(FJointJ));
+            double wx = wj.X - wi.X, wy = wj.Y - wi.Y, wz = wj.Z - wi.Z;
+            var wasLength = Math.Sqrt(wx * wx + wy * wy + wz * wz);
+            var sameWay = length > 0 && wasLength > 0 && Math.Abs(ex / length - wx / wasLength) <= 1e-12 && Math.Abs(ey / length - wy / wasLength) <= 1e-12 && Math.Abs(ez / length - wz / wasLength) <= 1e-12;
+            if (g[FAngle].Bytes.Any(b => b != 0) && !sameWay) throw Refused($"moving joint {name}, which turned frame {frameName} is connected to, so that the frame turns");
             // Field 51 stays as it was: the pile model keeps 2 on its 66 sloping frames and 1 on columns off plumb.
             // Its stations stay as they were, by spacing too (D19011 D09: frame 85).
-            moved.Add((fr, length, FrameAxes(ex, ey, ez)));
+            moved.Add((fr, length, sameWay ? null : FrameAxes(ex, ey, ez)));
         }
         SetPlace(f, x, y, z);
         foreach (var (fr, length, axes) in moved)
         {
+            // The .SDB keeps end offsets as parts of the frame's length (SetFrameEndOffsets): one the engineer set keeps
+            // its length when the frame's length changes, as the Engine has it (align_joints on D19011's frame 41, 0.8 m,
+            // read back 0.80019 m, 2026-12-06). Automatic offsets (byte 2 set) are SAP2000's to work out again.
+            var was = fr.Items![FLength].Double;
+            if (fr.Items[FOptions] is { Kind: Kind.Raw, Bytes: { Length: 27 } ob } options && ob[2] == 0 && was > 0 && length != was)
+            {
+                var b = (byte[])ob.Clone();
+                foreach (var at in new[] { 3, 11 }) BinaryPrimitives.WriteDoubleLittleEndian(b.AsSpan(at), BinaryPrimitives.ReadDoubleLittleEndian(b.AsSpan(at)) * was / length);
+                options.Bytes = b;
+            }
             SetDouble(fr.Items![FLength], length);
             SetDouble(fr.Items[FLength2], length);
+            if (axes is null) continue;
             SetAxes(fr.Items[FAxes], axes);
             SetAxes(fr.Items[FAxes2], axes);
         }

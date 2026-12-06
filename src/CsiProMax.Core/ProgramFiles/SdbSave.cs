@@ -1100,6 +1100,25 @@ public static class SdbSave
             var b = T(now, "GRID LINES").GroupBy(Key).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
             // A system's bubble size and all-visible flag ride on its first line: compared without them.
             static string Line(Dictionary<string, string> r) => Row(r.Where(kv => kv.Key is not ("BubbleSize" or "AllVisible")).ToDictionary(kv => kv.Key, kv => kv.Value));
+            // Z lines whose ordinates alone changed (the stories' levels, define_stories on D19011 2026-12-06: the top story
+            // raised 0.5 m, its Z line with no Grid ID) are those lines moved: in each system, as many gone as new, paired in
+            // height order, each pair the same but for its ordinate. The moves go from the far end, so none passes another.
+            static string Rest(Dictionary<string, string> r) => Line(r.Where(kv => kv.Key is not "XRYZCoord").ToDictionary(kv => kv.Key, kv => kv.Value));
+            var zMoves = new List<(string Cs, string Id, double From, double To)>();
+            foreach (var sys in a.Values.Concat(b.Values).Where(r => S(r, "AxisDir") == "Z").Select(r => S(r, "CoordSys")).Distinct().ToList())
+            {
+                var gone = a.Where(kv => !b.ContainsKey(kv.Key) && S(kv.Value, "AxisDir") == "Z" && S(kv.Value, "CoordSys") == sys).OrderBy(kv => D(kv.Value, "XRYZCoord")).ToList();
+                var made = b.Where(kv => !a.ContainsKey(kv.Key) && S(kv.Value, "AxisDir") == "Z" && S(kv.Value, "CoordSys") == sys).OrderBy(kv => D(kv.Value, "XRYZCoord")).ToList();
+                if (gone.Count == 0 || gone.Count != made.Count || gone.Zip(made).Any(p => Rest(p.First.Value) != Rest(p.Second.Value))) continue;
+                foreach (var (g, n) in gone.Zip(made))
+                {
+                    a.Remove(g.Key); b.Remove(n.Key);
+                    Handled("GRID LINES", g.Value); Handled("GRID LINES", n.Value);
+                    zMoves.Add((sys, S(n.Value, "GridID"), D(g.Value, "XRYZCoord"), D(n.Value, "XRYZCoord")));
+                }
+            }
+            foreach (var (cs, id, from, to) in zMoves.Where(z => z.To > z.From).OrderByDescending(z => z.From).Concat(zMoves.Where(z => z.To < z.From).OrderBy(z => z.From)))
+                Do($"move grid line {id} Z {N(from)} to {N(to)} in {cs}", e => e.MoveZGridLine(cs, id, from, to));
             foreach (var (key, r) in b)
             {
                 if (a.TryGetValue(key, out var old)) { if (Line(old) == Line(r)) { Handled("GRID LINES", r); Handled("GRID LINES", old); } continue; }

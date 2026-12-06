@@ -119,6 +119,29 @@ public sealed partial class SdbEdits
         RebuildPlanLines(cs, auto);
     }
 
+    /// <summary>Moves a Z grid line to another ordinate (a story's level in the Engine): the line keeps its place among the
+    /// Z lines, so it is only its ordinate that changes, with that of its developed elevation "Z&gt;&gt;n" (n its place,
+    /// as <see cref="AddZGridLine"/> names them), the same file as one where the line had been added at the new ordinate.
+    /// A move past another Z line is refused: the Z lines and their elevations would be ordered again, which the saves did
+    /// not show. Not yet checked against SAP2000's own Edit Grid Data (define_stories on D19011, 2026-12-06).</summary>
+    public void MoveZGridLine(string system, string id, double from, double to)
+    {
+        var cs = GridSystem(system);
+        var zs = GridLines(cs, 2);
+        var g = zs.FirstOrDefault(l => l.Field("Coordinate")!.Double == from && l.Field("GridID")!.Text == id)
+            ?? throw new InvalidDataException($"{system} has no Z grid line {id} at {N(from)}.");
+        var k = zs.IndexOf(g);
+        if ((k > 0 && zs[k - 1].Field("Coordinate")!.Double >= to) || (k < zs.Count - 1 && zs[k + 1].Field("Coordinate")!.Double <= to))
+            throw Refused($"moving Z grid line {id} of {system} past another Z line, which the saves did not show");
+        var elevations = List("DevelopedElevations", create: true);
+        var zElevations = elevations.Where(e => e.Field("Axis")!.Number == 3).ToList();
+        if (!zElevations.Select(e => e.Field("Name")!.Text).SequenceEqual(Enumerable.Range(1, zs.Count).Select(n => "Z>>" + n.ToString(CultureInfo.InvariantCulture)))
+            || zElevations[k].Field("Coordinate")!.Double != from)
+            throw Refused($"moving Z grid line {id} of {system}, whose Z developed elevations are not the ones SAP2000 builds from its Z lines");
+        SetDouble(g.Field("Coordinate")!, to);
+        SetDouble(zElevations[k].Field("Coordinate")!, to);
+    }
+
     Value GridSystem(string system) => List("CoordSystems").FirstOrDefault(c => c.Field("Name")?.Text.Equals(system, StringComparison.OrdinalIgnoreCase) == true)
         ?? throw new InvalidDataException($"The model has no coordinate system {system}.");
 

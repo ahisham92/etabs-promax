@@ -45,8 +45,10 @@ public static class SourceTables
         // (Each set by where its objects are: the writer numbers joints afresh, so its "12" before and after a change
         // need not be the same joint.)
         var names = new NewNames(original);
-        Translate(baseTables, Names(original, baseTables, names), filed);
-        Translate(now, Names(original, now, names), filed);
+        var baseMap = Names(original, baseTables, names);
+        var known = Known(baseTables, baseMap);
+        Translate(baseTables, baseMap, filed);
+        Translate(now, Names(original, now, names, known), filed);
 
         var o = original.ToDictionary(t => t.Name, StringComparer.OrdinalIgnoreCase);
         var b = baseTables.ToDictionary(t => t.Name, StringComparer.OrdinalIgnoreCase);
@@ -355,9 +357,35 @@ public static class SourceTables
         return R(x) + "|" + R(y) + "|" + R(z);
     }
 
+    /// <summary>The objects' connectivity tables, each with the fields that name its joints in order.</summary>
+    private static readonly (Kind Kind, string Table, string Field)[] Connected =
+        [(Kind.Frame, "CONNECTIVITY - FRAME", "Frame"), (Kind.Link, "CONNECTIVITY - LINK", "Link"), (Kind.Area, "CONNECTIVITY - AREA", "Area")];
+
+    private static List<string?> EndsOf(Kind kind, Row r) => kind == Kind.Area
+        ? r.Pairs.Where(p => Regex.IsMatch(p.Key, @"^Joint\d+$", RegexOptions.IgnoreCase) && p.Value.Length > 0).Select(p => (string?)p.Value).ToList()
+        : [r.Get("JointI"), r.Get("JointJ")];
+
+    /// <summary>What the model read from the file was, by the writer's own names: each frame, link and area's name in the
+    /// file and the file's joints at its ends, in the writer's order. The writer names a frame or area by its Engine
+    /// label and story ("193_Story2"), the same before and after a change, so an object the Engine moved is still the
+    /// file's object (D19011 every-command test 2026-12-06: define_stories raising the top story and align_joints made
+    /// every moved frame, area and joint a new one, and their releases and local axes "taken off" the old ones).</summary>
+    private static Dictionary<Kind, Dictionary<string, (string Name, List<string?> Ends)>> Known(List<Table> baseTables, Dictionary<Kind, Dictionary<string, string>> map)
+    {
+        var known = Connected.ToDictionary(c => c.Kind, _ => new Dictionary<string, (string, List<string?>)>(StringComparer.OrdinalIgnoreCase));
+        foreach (var (kind, table, field) in Connected)
+            foreach (var r in RowsOf(baseTables, table))
+                if (r.Get(field) is { Length: > 0 } w && map[kind].TryGetValue(w, out var name))
+                    known[kind].TryAdd(w, (name, EndsOf(kind, r).Select(j => j is null ? null : map[Kind.Joint].GetValueOrDefault(j)).ToList()));
+        return known;
+    }
+
     /// <summary>One written set's names to the file's: joints by where they are, frames and links by their joints,
-    /// areas by their corners; an object the file does not have gets a name of its own.</summary>
-    private static Dictionary<Kind, Dictionary<string, string>> Names(List<Table> original, List<Table> written, NewNames fresh)
+    /// areas by their corners; an object the file does not have gets a name of its own. With <paramref name="known"/>
+    /// (the model as read), an object the Engine moved keeps its name, and so do the joints at its ends that moved with
+    /// it, as SAP2000 keeps them when it moves a joint.</summary>
+    private static Dictionary<Kind, Dictionary<string, string>> Names(List<Table> original, List<Table> written, NewNames fresh,
+        Dictionary<Kind, Dictionary<string, (string Name, List<string?> Ends)>>? known = null)
     {
         var map = Enum.GetValues<Kind>().ToDictionary(k => k, _ => new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
         var joints = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -375,13 +403,50 @@ public static class SourceTables
                 }
             }
         var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var loose = new List<(string Joint, string At, (double X, double Y, double Z)? P)>();
+        var looseNames = new HashSet<string>(StringComparer.Ordinal);
         foreach (var r in RowsOf(written, "JOINT COORDINATES"))
-            if (r.Get("Joint") is { Length: > 0 } j && !map[Kind.Joint].ContainsKey(j))
+            if (r.Get("Joint") is { Length: > 0 } j && !map[Kind.Joint].ContainsKey(j) && !looseNames.Contains(j))
             {
                 var at = At(r) ?? "name:" + j;
-                map[Kind.Joint][j] = joints.TryGetValue(at, out var oj) && taken.Add(oj) ? oj
-                    : Near(r) is { } nj && taken.Add(nj) ? nj : fresh.For(Kind.Joint, at, j);
+                if (joints.TryGetValue(at, out var oj) && taken.Add(oj)) map[Kind.Joint][j] = oj;
+                else if (Near(r) is { } nj && taken.Add(nj)) map[Kind.Joint][j] = nj;
+                else { loose.Add((j, at, Xyz(r))); looseNames.Add(j); }
             }
+        // A joint at no place the file has, at the end of an object the file has: the file's joint there, moved.
+        if (known is not null && loose.Count > 0)
+        {
+            var unplaced = loose.Select(x => x.Joint).ToHashSet(StringComparer.Ordinal);
+            foreach (var (kind, table, field) in Connected)
+                foreach (var r in RowsOf(written, table))
+                    if (r.Get(field) is { Length: > 0 } w && known[kind].TryGetValue(w, out var k))
+                    {
+                        var ends = EndsOf(kind, r);
+                        if (ends.Count != k.Ends.Count) continue;
+                        for (var i = 0; i < ends.Count; i++)
+                            if (ends[i] is { } e && unplaced.Contains(e) && k.Ends[i] is { } fj && !taken.Contains(fj))
+                            {
+                                map[Kind.Joint][e] = fj;
+                                taken.Add(fj);
+                                unplaced.Remove(e);
+                            }
+                    }
+        }
+        // A joint with no object of the file at it (a joint load's, a support's) at a plan place where file joints are gone:
+        // those joints, moved, in height order (define_stories raising D19011's top story moved its wind load joints).
+        if (known is not null)
+        {
+            static (long, long) Plan(double x, double y) => ((long)Math.Round(x / NearTol), (long)Math.Round(y / NearTol));
+            var left = loose.Where(x => !map[Kind.Joint].ContainsKey(x.Joint) && x.P is not null).GroupBy(x => Plan(x.P!.Value.X, x.P.Value.Y)).ToDictionary(g => g.Key, g => g.OrderBy(x => x.P!.Value.Z).ToList());
+            if (left.Count > 0)
+            {
+                var free = cells.Values.SelectMany(c => c).Where(o => !taken.Contains(o.Name)).GroupBy(o => Plan(o.X, o.Y)).ToDictionary(g => g.Key, g => g.OrderBy(o => o.Z).ToList());
+                foreach (var (plan, mine) in left)
+                    if (free.TryGetValue(plan, out var theirs) && theirs.Count == mine.Count)
+                        for (var i = 0; i < mine.Count; i++) { map[Kind.Joint][mine[i].Joint] = theirs[i].Name; taken.Add(theirs[i].Name); }
+            }
+        }
+        foreach (var (j, at, _) in loose) if (!map[Kind.Joint].ContainsKey(j)) map[Kind.Joint][j] = fresh.For(Kind.Joint, at, j);
 
         // The file's joint, not yet taken, within the rounding of At at the written joint's place: a written 19.524395
         // rounds to 19.52439 and the file's 19.524395000000002 to 19.5244, the same place (D19011 in SAP2000, every
@@ -415,8 +480,10 @@ public static class SourceTables
                 }
             var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var seen = new Dictionary<string, int>(StringComparer.Ordinal);
+            var unmatched = new List<(string Name, string Where, List<string?> Ends)>();
+            var waiting = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var r in RowsOf(written, table))
-                if (r.Get(field) is { Length: > 0 } name && !map[kind].ContainsKey(name))
+                if (r.Get(field) is { Length: > 0 } name && !map[kind].ContainsKey(name) && !waiting.Contains(name))
                 {
                     var key = Key(ends(r).Select(J));
                     string? o = null;
@@ -427,8 +494,14 @@ public static class SourceTables
                     }
                     // Two new objects on the same joints are told apart by their order.
                     var nth = seen[key] = seen.GetValueOrDefault(key) + 1;
-                    map[kind][name] = o ?? fresh.For(kind, key + "#" + nth.ToString(CultureInfo.InvariantCulture), name);
+                    if (o is not null) map[kind][name] = o;
+                    else { unmatched.Add((name, key + "#" + nth.ToString(CultureInfo.InvariantCulture), ends(r).Select(e => (string?)J(e)).ToList())); waiting.Add(name); }
                 }
+            // An object the Engine moved is the file's object of its writer name, on the same (moved) joints, once nothing
+            // else is on that object's joints. One on other joints (reconnected by a merge) is a new object, as before.
+            foreach (var (name, where, at) in unmatched)
+                map[kind][name] = known is not null && known.TryGetValue(kind, out var kk) && kk.TryGetValue(name, out var k) && at.SequenceEqual(k.Ends) && used.Add(k.Name)
+                    ? k.Name : fresh.For(kind, where, name);
         }
         ByJoints(Kind.Frame, "CONNECTIVITY - FRAME", "Frame", r => [r.Get("JointI"), r.Get("JointJ")], ordered: true);
         ByJoints(Kind.Link, "CONNECTIVITY - LINK", "Link", r => [r.Get("JointI"), r.Get("JointJ")], ordered: true);
