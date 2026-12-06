@@ -394,6 +394,16 @@ public static partial class EdbSave
         return off < 1e-4 && t > -1e-9 && t < 1 + 1e-9 && z > low - 1e-6 && z < high + 1e-6;
     }
 
+    /// <summary>Whether a plan point is on the upright plane of a wall's face (its four corners).</summary>
+    static bool InPlane(List<(double X, double Y, double Z)> c, double x, double y)
+    {
+        var low = c.Min(p => p.Z);
+        var b = c.Where(p => Math.Abs(p.Z - low) < 1e-6).ToList();
+        if (b.Count != 2) return false;
+        double dx = b[1].X - b[0].X, dy = b[1].Y - b[0].Y, len = Math.Sqrt(dx * dx + dy * dy);
+        return len > 1e-6 && Math.Abs((x - b[0].X) * dy - (y - b[0].Y) * dx) / len < 1e-4;
+    }
+
     public static List<string> Differences(StructuralModel file, StructuralModel engine)
     {
         var a = Lines(file);
@@ -1083,7 +1093,10 @@ public static partial class EdbSave
                 var host = now.AreaAssigns.Where(w => !SlabDefs.IsOpening(w) && w.Section is { Length: > 0 })
                     .Select(w => (w, ar: now.Areas.Find(x => x.Label == w.Label))).Where(x => x.ar is { Kind: AreaKind.Wall, PointNames.Count: 4 })
                     .Select(x => (x.w, c: WallOpenings.Corners(now, x.ar!, x.w.Story)))
-                    .FirstOrDefault(x => pts.All(p => OnWall(x.c, p.X, p.Y, wz - p.Below)));
+                    // The wall whose face holds it, or once Divide Walls for Openings has cut the wall round it, a piece
+                    // in its plane that touches it (every-button rerun 2026-12-06: A144 after the divide).
+                    .Select(x => (x.w, x.c, on: pts.Count(p => OnWall(x.c, p.X, p.Y, wz - p.Below)), plane: pts.All(p => InPlane(x.c, p.X, p.Y))))
+                    .Where(x => x.plane && x.on > 0).OrderByDescending(x => x.on).Select(x => (x.w, x.c)).FirstOrDefault();
                 if (host.w is null) { No($"{label} (a wall opening in no wall)"); continue; }
                 var (wlab, wst, wprop) = (a.Label, a.Story, host.w.Section!);
                 planned.Add(("area", wlab, wst));
