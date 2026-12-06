@@ -761,6 +761,9 @@ public static class SdbSave
                 if (ra is not null) Handled(table, ra);
                 if (rb is not null) Handled(table, rb);
                 if (ra is not null && rb is not null && Row(ra) == Row(rb)) continue;
+                // A deleted frame takes its row with it: SAP2000 deletes it with the frame (S00 define_stories and
+                // align_joints redraw the moved frames under new labels, button test qc-1715, 2026-12-06).
+                if (rb is null && owned.Contains(("Frame", frame))) continue;
                 // A new frame's are set once the plan has added it (a brace drawn pinned, every-command test 2026-12-06).
                 if (rb is null) { No($"frame {frame}: {what} taken off"); continue; }
                 switch (what)

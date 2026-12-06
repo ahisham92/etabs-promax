@@ -47,6 +47,17 @@ static class HandModelTests
 
     public static IEnumerable<(string Name, Action Body)> All()
     {
+        yield return ("hand model: merging two corners of one floor leaves a triangle that names each joint once (SAP2000 button test G, 2026-12-06)", () =>
+        {
+            var m = Grid();
+            Ok(m, "add_slabs", """{"outlines":[[[0,0],[6,0],[6,5],[0,5]]],"stories":["L1"],"section":"Slab1"}""");
+            var a = m.Model.Areas.Single();
+            Ok(m, "merge_joints", $$"""{"joints":["{{a.PointNames[0]}}","{{a.PointNames[1]}}"],"tolerance":6.01}""");
+            var b = m.Model.Areas.Single();
+            Equal(3, b.PointNames.Count, "corners left");
+            Equal(3, b.PointNames.Distinct().Count(), "each joint once");
+            Equal(3, b.StoriesBelow.Count, "one story offset per corner");
+        });
         yield return ("hand model: the window draws with the chat's own tools, on one story or all", () =>
         {
             var m = Grid();
