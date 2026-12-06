@@ -155,7 +155,8 @@ static class EdbEditsSectionDesignerTests
             var joints = back.Section(4).Items![0].Items!;
             var before = (joints[0].Items![14].Number, joints[2].Items![14].Number);
             Refused(() => new EdbEdits(back).AddStrip("CSA2", "1", "7", 1000, 1000), "on another level", "a strip from one level to another");
-            Refused(() => new EdbEdits(back).AddStrip("CSA2", "1", "2", 1000, 1000), "no column stands", "a strip ending where no column is");
+            // A strip ending where no column is was refused here; it is written now, as ETABS saves it (N06, every-button
+            // test 2026-12-06), and checked on the run copy in EdbSaveSteelLoadsTests ("edb save strip").
             // The stations follow the model's floor mesh, merge tolerance and slab preferences (N07-N11, 2026-12-05):
             // a model without its run options is refused; the series and the run copy are checked record for record
             // against ETABS's own saves in the big test (EdbSaveObjects2Tests).

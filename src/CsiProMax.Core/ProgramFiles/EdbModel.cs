@@ -158,6 +158,7 @@ public static partial class EdbModel
             PointCoordinates();
             LineConnectivities();
             AreaConnectivities();
+            StripObjects();
             TendonObjects();
             Groups();
             SectionCuts();
@@ -182,6 +183,7 @@ public static partial class EdbModel
             FloorVibrationSets();
             TableSets();
             SteelPreference();
+            StripOverwrites();
             Tail();
             return text.ToString();
         }

@@ -300,13 +300,25 @@ public sealed partial class EdbEdits
         // The strip's story number (series one story: 1; run copy N06 LVL 03-TOC 4, N07-N11 LVL 02-TOC 5).
         f[42].Number = fa[JStory].Number; f[43].Number = 1;
         strips.Add(strip);
+        // An end on a joint with nothing connected yet (a point drawn for the strip where nothing stands: every-button test
+        // 2026-12-06, CPM-STRIP) gets its lists of connected objects, of the kinds another joint's lists hold; it stays a
+        // point on its own, as the lone plan point PR 606 reads back.
+        foreach (var joint in new[] { a, b })
+            if (Connections(joint).Types.Items is null)
+            {
+                var like = joints.Select(Connections).FirstOrDefault(c => c.Types.Items is { Count: > 0 } && c.Numbers.Items is { Count: > 0 });
+                if (like.Types is null) throw NoTemplate("a joint with something connected");
+                var (types, numbers) = Connections(joint);
+                types.Items = []; numbers.Items = [];
+                lonely.Add((joint, like.Types.Items![0], like.Numbers.Items![0]));
+            }
         Connect(a, StripObject, strips.Count);
         Connect(b, StripObject, strips.Count);
         Changed();
     }
 
     const double OnLine = 1e-6;
-    const int MarkNormal = 0, MarkBandCorner = 1, MarkAreaCorner = 2, MarkSupport = 6;
+    const int MarkNormal = 0, MarkBandCorner = 1, MarkAreaCorner = 2, MarkFreeStart = 3, MarkFreeEnd = 4, MarkSupport = 6;
 
     /// <summary>The station spacing and the cut offset of a new strip: the floor mesh's largest size and twice the merge
     /// tolerance (series 750 and 2 -> 4 mm; the run copy's N07-N11, 2026-12-05: 1 and 0.001 -> 0.002 m).</summary>
@@ -342,9 +354,9 @@ public sealed partial class EdbEdits
     /// broken at its ends and at each column on its line (supports, numbered from 1, mark 6) and where a corner of a
     /// floor or opening of its level falls along it (mark 2, also for corners away from the strip: CSA2 of 507 on
     /// y = 6 m breaks at 2 and 4 m from the opening at y 2-4 m). Each part is split into equal parts no longer than
-    /// 750. Each station has two cuts 4 before and after it, across the strip's width there. What the series did not
-    /// show is refused: an end without a column, a column within the strip's width off its line, a wall corner or a
-    /// beam crossing inside it.</summary>
+    /// 750. Each station has two cuts 4 before and after it, across the strip's width there. An end without a column is
+    /// kept as N06 kept its ends (start mark 3, end mark 4 numbered as a support). What the series did not show is
+    /// refused: a column within the strip's width off its line, a wall corner or a beam crossing inside it.</summary>
     (List<Value> Stations, double Spacing) StripStations(long story, double x1, double y1, double x2, double y2, double z, double length, double width, double endWidth, List<Value> joints)
     {
         double ux = (x2 - x1) / length, uy = (y2 - y1) / length;
@@ -382,8 +394,10 @@ public sealed partial class EdbEdits
                 }
             }
         }
-        if (!supports.Any(t => t <= tolerance) || !supports.Any(t => t >= length - tolerance))
-            throw Refused("a strip with an end where no column stands; the series' strips ended at columns");
+        // An end where no column stands (every-button test 2026-12-06: CPM-STRIP, drawn by hand on the run copy) is kept
+        // as ETABS's N06 kept its ends, neither on a column: the start a station of its own (mark 3) counted with no
+        // support, the end one (mark 4) numbered as the next support.
+        var (startFree, endFree) = (!supports.Any(t => t <= tolerance), !supports.Any(t => t >= length - tolerance));
         var (spacing, offset) = StripMesh();
 
         // Two rules, by the floor mesh. A general mesh (the series, mm): every corner of a floor or opening of the level
@@ -423,9 +437,22 @@ public sealed partial class EdbEdits
         var points = new List<(double t, int mark)>();
         foreach (var p in breaks)
             if (points.Count == 0 || p.t - points[^1].t > tolerance) points.Add(p);
-        var first = points.FindIndex(p => p.mark == MarkSupport);
-        points[first] = (0, MarkSupport);
-        points[^1] = (length, MarkSupport);
+        if (startFree)
+        {
+            points.RemoveAll(p => Math.Abs(p.t) <= tolerance);
+            points.Insert(points.FindIndex(p => p.t > 0) is var at && at >= 0 ? at : points.Count, (0, MarkFreeStart));
+        }
+        else
+        {
+            var first = points.FindIndex(p => p.mark == MarkSupport);
+            points[first] = (0, MarkSupport);
+        }
+        if (endFree)
+        {
+            points.RemoveAll(p => p.t >= length - tolerance);
+            points.Add((length, MarkFreeEnd));
+        }
+        else points[^1] = (length, MarkSupport);
 
         var stations = new List<(double d, int mark)> { points[0] };
         for (var k = 1; k < points.Count; k++)
@@ -445,7 +472,7 @@ public sealed partial class EdbEdits
             var station = Blank("S_StripStation", 2);
             var s = station.Items!;
             SetDoubles(s, (0, d), (1, x1 + d / length * (x2 - x1)), (2, y1 + d / length * (y2 - y1)), (3, z));
-            if (mark == MarkSupport)
+            if (mark is MarkSupport or MarkFreeEnd)
             {
                 support++;
                 s[4].Number = support;
