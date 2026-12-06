@@ -127,4 +127,125 @@ public sealed partial class SdbEdits
         lanes.Items.Add(lane);
         Count(lanes);
     }
+
+    /// <summary>The cable CableObj.AddByCoord drew on the pile model (C02: 139, CAB1, joint 2 to a new joint 5 m along
+    /// X): a frame record with field 51 5, 16 equal pieces along its chord, the cable data and the undeformed length.</summary>
+    static readonly byte[] CableObjectSeed = Convert.FromHexString("010D535F4C494E454F424A4543545304000000033133390000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002463353739306261662D343836322D346664372D386263392D613338623031336136356366000000000102000000010000007D1C000001000000000000000000000000000000000000000000000000000000020000000300000000000000000000E03F0300000000000000000000000000000000000000000000000000000000000000000000000014400000000000001440000000000000000000000000000001000100000000000000000000000000000000000000000000000000000000000001060000000000000000000000000000000000000000000000000000000100010A00000001010101010101010101010A000000010101010101010101010000000000000000000C00000001155459566563746F7253706563696669636174696F6E01000000010000000100000003000000010000000000000000000000000000000000F03F00000000000000000000000000000000010300000003000000000000000000F03F0000000000000080000000000000000000000000000000000000000000000000000000000000F0BF0000000000000000000000000000F03F0000000000000000010300000003000000000000000000F03F0000000000000080000000000000000000000000000000000000000000000000000000000000F0BF0000000000000000000000000000F03F0000000000000000010A0000000000000000000000000000000000000000000200000011000000011100000001075459506F696E740100000000000000000044400000000000003E40000000000000344001075459506F696E740100000000000000002844400000000000003E40000000000000344001075459506F696E740100000000000000005044400000000000003E40000000000000344001075459506F696E740100000000000000007844400000000000003E40000000000000344001075459506F696E74010000000000000000A044400000000000003E40000000000000344001075459506F696E74010000000000000000C844400000000000003E40000000000000344001075459506F696E74010000000000000000F044400000000000003E40000000000000344001075459506F696E740100000000000000001845400000000000003E40000000000000344001075459506F696E740100000000000000004045400000000000003E40000000000000344001075459506F696E740100000000000000006845400000000000003E40000000000000344001075459506F696E740100000000000000009045400000000000003E40000000000000344001075459506F696E74010000000000000000B845400000000000003E40000000000000344001075459506F696E74010000000000000000E045400000000000003E40000000000000344001075459506F696E740100000000000000000846400000000000003E40000000000000344001075459506F696E740100000000000000003046400000000000003E40000000000000344001075459506F696E740100000000000000005846400000000000003E40000000000000344001075459506F696E740100000000000000008046400000000000003E4000000000000034400110000000000000000000D43F000000000000D43F000000000000D43F000000000000D43F000000000000D43F000000000000D43F000000000000D43F000000000000D43F000000000000D43F000000000000D43F000000000000D43F000000000000D43F000000000000D43F000000000000D43F000000000000D43F000000000000D43F000000000000000000000000010E535F505454656E646F6E44617461010000000000000000FCA9F1D24D62F83F0100000000000000000000000000010B535F4361626C654461746101000000010000000008000000A09A655A8580F13FA09A655A8580F13F52E8A8C9CC7FF13F10F82B2CE8F6963F10F82B2CE8F6963F0000000000000000000000000000000000000000000000000000000000000000000000000000001440000000000000F03F010B535F437572766544617461010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000050000000900000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000");
+
+    /// <summary>The cable types the saves showed, by the code SAP2000 keeps (C02: 8 Undeformed Length; C03: 6 Maximum
+    /// Vertical Sag). Each other type is refused until a save shows its code.</summary>
+    static readonly Dictionary<string, int> CableTypeCodes = new(StringComparer.OrdinalIgnoreCase) { ["Undeformed Length"] = 8, ["Maximum Vertical Sag"] = 6 };
+
+    /// <summary>Adds a cable between two joints, as CableObj.AddByCoord does (C02), with its shape set as
+    /// CableObj.SetCableData does (C03). SAP2000 works a cable's tensions, sags and undeformed length out again when it
+    /// opens the file: it put its own back over changed ones (cable-check X1, X2, 2026-12-06). The Engine keeps the
+    /// elastic catenary of the cable's own weight there, which came within 1e-7 of SAP2000's on C02 and C03. Like
+    /// C02, the cable keeps 16 equal pieces along its chord.</summary>
+    public string AddCable(string name, string jointI, string jointJ, string section, string cableType, double value, long minStations = 3)
+    {
+        Unlocked();
+        if (!CableTypeCodes.TryGetValue(cableType, out var code)) throw Refused($"a cable of type {cableType}: no save shows its code yet");
+        var points = List("Points");
+        var frames = List("Frames");
+        var i = Find(points, JName, jointI, "joint", "S_POINTOBJECTS", 3);
+        var j = Find(points, JName, jointJ, "joint", "S_POINTOBJECTS", 3);
+        if (i == j) throw Refused("a cable from a joint to itself");
+        Unique(frames, FName, name, "frame or cable");
+        var sections = SectionPlace(0).Items?.FirstOrDefault(x => x.Name == "CableSections")?.Items ?? [];
+        var place = sections.FindIndex(c => c.Field("Name")?.Text == section);
+        if (place < 0) throw new InvalidDataException($"The model has no cable section {section}.");
+        var sect = sections[place];
+        var material = List("Materials")[(int)sect.Field("Material")!.Number - 1];
+        var basic = material.Field("Temperatures")?.Items?.FirstOrDefault() ?? throw NoTemplate($"the unit weight of material {material.Field("Name")!.Text}");
+        var area = sect.Field("Area")!.Double;
+        var w = basic.Field("UnitWeight")!.Double * area;
+        var ea = (basic.Field("E")?.Items?.FirstOrDefault()?.Double ?? throw NoTemplate("a material's E")) * area;
+        var hinges = HingeList();
+        if (hinges.Count != frames.Count) throw NoTemplate("a hinge assignment for every frame");
+
+        var (fi, fj) = (i.Items!, j.Items!);
+        double xi = fi[JX].Double, yi = fi[JY].Double, zi = fi[JZ].Double, xj = fj[JX].Double, yj = fj[JY].Double, zj = fj[JZ].Double;
+        double dx = xj - xi, dy = yj - yi, dz = zj - zi;
+        var chord = Math.Sqrt(dx * dx + dy * dy + dz * dz);
+        if (Math.Abs(dz) > 1e-9 * chord) throw Refused("a sloping cable: the saves showed level ones only");
+        var (h, l0) = code == 8 ? Catenary.ForLength(chord, w, ea, value) : Catenary.ForSag(chord, w, ea, value);
+        var v = w * l0 / 2;
+        var tension = Math.Sqrt(h * h + v * v);
+        var sag = Catenary.Sag(h, l0, w, ea);
+
+        var c = Fresh(Model.Layouts.ReadRecord(CableObjectSeed, Model.Version));
+        var f = c.Items!;
+        SetText(f[FName], name);
+        f[FJointI].Number = points.IndexOf(i) + 1;
+        f[FJointJ].Number = points.IndexOf(j) + 1;
+        f[FSection].Number = place + 1;
+        f[FMinStations].Number = minStations;
+        f[FStations].Number = minStations;
+        SetDouble(f[FLength], chord);
+        SetDouble(f[FLength2], chord);
+        var axes = FrameAxes(dx, dy, dz);
+        SetAxes(f[FAxes], axes);
+        SetAxes(f[FAxes2], axes);
+        var curve = f[f.FindIndex(x => x.Name == "CurvePoints")];
+        var pieces = curve.Items!.Count - 1;
+        for (var k = 0; k <= pieces; k++)
+        {
+            var q = curve.Items[k].Items!;
+            SetDouble(q[0], xi + dx * k / pieces); SetDouble(q[1], yi + dy * k / pieces); SetDouble(q[2], zi + dz * k / pieces);
+        }
+        foreach (var piece in f[45].Items!) SetDouble(piece, chord / pieces);
+        var data = c.Field("Cable")!.Items!;
+        data[2].Number = code;
+        SetDouble(data[3], tension); SetDouble(data[4], tension); SetDouble(data[5], h);
+        SetDouble(data[6], code == 6 ? value : sag); SetDouble(data[7], code == 6 ? value : sag);
+        var tail = (byte[])f[49].Bytes.Clone();
+        BitConverter.TryWriteBytes(tail.AsSpan(tail.Length - 16), l0);
+        BitConverter.TryWriteBytes(tail.AsSpan(tail.Length - 8), l0 / chord);
+        f[49].Bytes = tail;
+        frames.Add(c);
+        Recount("Frames");
+        var hinge = Clone(hinges[^1]);
+        if (AnalysedBefore) ZeroRaw(hinge);
+        hinges.Add(hinge);
+        Count(Hinges());
+        Connect(i, FrameObject, frames.Count);
+        Connect(j, FrameObject, frames.Count);
+        NewObject(i, JFlags, JFlags2);
+        NewObject(j, JFlags, JFlags2);
+        return name;
+    }
+}
+
+/// <summary>A level elastic catenary under its own weight w per length, axial stiffness EA, over a span: the horizontal
+/// tension H and the undeformed length L0 (Irvine's equations; checked against SAP2000 26.3's C02 and C03).</summary>
+static class Catenary
+{
+    static double Span(double h, double l0, double w, double ea)
+    {
+        var v = w * l0 / 2;
+        return h * l0 / ea + h / w * (Math.Asinh(v / h) - Math.Asinh((v - w * l0) / h));
+    }
+
+    /// <summary>The sag at mid length below the chord.</summary>
+    public static double Sag(double h, double l0, double w, double ea)
+    {
+        var (v, s) = (w * l0 / 2, l0 / 2);
+        return h / w * (Math.Sqrt(1 + v / h * (v / h)) - Math.Sqrt(1 + (v - w * s) / h * ((v - w * s) / h))) + (v * s - w * s * s / 2) / ea;
+    }
+
+    static double Solve(Func<double, double> f, double a, double b)
+    {
+        for (var k = 0; k < 200; k++) { var m = (a + b) / 2; if (f(a) * f(m) <= 0) b = m; else a = m; }
+        return (a + b) / 2;
+    }
+
+    public static (double H, double L0) ForLength(double span, double w, double ea, double l0) =>
+        (Solve(h => Span(h, l0, w, ea) - span, 1e-9, 1e9), l0);
+
+    public static (double H, double L0) ForSag(double span, double w, double ea, double sag)
+    {
+        double L0(double h) => Solve(l => Span(h, l, w, ea) - span, span * 0.5, span * 2);
+        var h = Solve(x => Sag(x, L0(x), w, ea) - sag, 1e-9, 1e9);
+        return (h, L0(h));
+    }
 }

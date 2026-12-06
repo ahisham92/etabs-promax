@@ -1171,8 +1171,10 @@ public static class SdbModel
             // SAP2000 writes the insertion point and end offset tables only when some frame has one other than the
             // default (centroid, no offsets), and then for every frame (D19011: 185 rows; the samples: no table).
             static bool IsTendon(Value f) => f.Field("PTTendon") is { Items: not null } pt && pt.Field("Segments")?.Items is { Count: > 0 };
-            var anyInsertion = frames.Any(f => !IsTendon(f) && At(f, 40).Number != 10);
-            var anyOffset = frames.Any(f => !IsTendon(f) && (BitConverter.ToDouble(At(f, 17).Bytes, 3) != 0 || BitConverter.ToDouble(At(f, 17).Bytes, 11) != 0));
+            // A cable is kept in the frames' list too: field 51 is 5 as on a tendon, with no tendon segments (sap-kinds-am C02).
+            static bool IsCable(Value f) => !IsTendon(f) && At(f, 51).Number == 5;
+            var anyInsertion = frames.Any(f => !IsTendon(f) && !IsCable(f) && At(f, 40).Number != 10);
+            var anyOffset = frames.Any(f => !IsTendon(f) && !IsCable(f) && (BitConverter.ToDouble(At(f, 17).Bytes, 3) != 0 || BitConverter.ToDouble(At(f, 17).Bytes, 11) != 0));
             for (var i = 0; i < frames.Count; i++)
             {
                 var f = frames[i];
@@ -1180,6 +1182,7 @@ public static class SdbModel
                 var name = f.Field("Name")!.Text;
                 // A tendon is kept in the frames' list, its tendon data holding segments (a frame's has none); SAP2000 writes it in the tendon tables.
                 if (IsTendon(f)) { Tendon(f, f.Field("PTTendon")!, from, name); continue; }
+                if (IsCable(f)) { Cable(f, from, name); continue; }
                 var row = Row("CONNECTIVITY - FRAME");
                 Add(row, "Frame", name, from + ".Name");
                 Add(row, "JointI", Object(points, f.Field("JointI")!.Number, $"Frame {name}'s joint"), from + ".JointI -> Points");
@@ -1282,6 +1285,39 @@ public static class SdbModel
                 Add(s, "AddAtElmInt", At(f, 17).Bytes[0] == 0 ? "Yes" : "No", from + ".17 byte 0 (0 = Yes)");
                 Add(s, "AddAtPtLoad", At(f, 17).Bytes[1] == 0 ? "Yes" : "No", from + ".17 byte 1 (0 = Yes)");
             }
+        }
+
+        /// <summary>A cable's tables (sap-kinds-am C02, SAP2000 26.3, 2026-12-06: CableObj.AddByCoord, CAB1, 5 m): its
+        /// joints, its section (the frame's section number is the cable section's place), its output stations and its
+        /// shape (the type's code, the tensions and sags SAP2000 worked out, the undeformed length and its ratio).</summary>
+        void Cable(Value f, string from, string name)
+        {
+            var c = Row("CONNECTIVITY - CABLE");
+            Add(c, "Cable", name, from + ".Name");
+            Add(c, "JointI", Object(points, f.Field("JointI")!.Number, $"Cable {name}'s joint"), from + ".JointI -> Points");
+            Add(c, "JointJ", Object(points, f.Field("JointJ")!.Number, $"Cable {name}'s joint"), from + ".JointJ -> Points");
+            Add(c, "GUID", f.Field("Guid")!.Text, from + ".Guid");
+            var a = Row("CABLE SECTION ASSIGNMENTS");
+            Add(a, "Cable", name, from + ".Name");
+            Add(a, "CableSect", Name(Nested(model, "CableSections")?.Items ?? [], f.Field("Section")!.Number, $"Cable {name}'s section"), from + ".Section -> CableSections");
+            var overwrite = BitConverter.ToInt32(At(f, 11).Bytes, 4);
+            Add(a, "MatProp", overwrite == 0 ? "Default" : Name(materials, overwrite, $"Cable {name}'s material overwrite"), from + ".11 bytes 4-7 -> Materials");
+            var s = Row("CABLE OUTPUT STATION ASSIGNMENTS");
+            Add(s, "Cable", name, from + ".Name");
+            Add(s, "StationType", "MinNumSta", "fixed: MinNumSta on the cable SAP2000 26.3 drew (C02)");
+            Add(s, "MinNumSta", f.Field("MinNumStations")!.Number.ToString(CultureInfo.InvariantCulture), from + ".MinNumStations");
+            Add(s, "AddAtElmInt", At(f, 17).Bytes[0] == 0 ? "Yes" : "No", from + ".17 byte 0 (0 = Yes)");
+            Add(s, "AddAtPtLoad", At(f, 17).Bytes[1] == 0 ? "Yes" : "No", from + ".17 byte 1 (0 = Yes)");
+            var d = f.Field("Cable")!.Items!;
+            var tail = At(f, 49).Bytes;
+            var shape = Row("CABLE SHAPE DATA");
+            Add(shape, "Cable", name, from + ".Name");
+            Add(shape, "CableType", Word($"Cable {name} type", d[2].Number, (6, "Maximum Vertical Sag"), (8, "Undeformed Length")), from + ".Cable.2"); // C03, C02
+            Add(shape, "NumSegs", d[0].Number.ToString(CultureInfo.InvariantCulture), from + ".Cable.0");
+            string[] keys = ["TensionI", "TensionJ", "TensionHorz", "SagMax", "SagLow"];
+            for (var k = 0; k < keys.Length; k++) Add(shape, keys[k], N(d[3 + k].Double), $"{from}.Cable.{3 + k}");
+            Add(shape, "UnDefLength", N(BitConverter.ToDouble(tail, tail.Length - 16)), from + $".49 bytes {tail.Length - 16}-{tail.Length - 9}");
+            Add(shape, "UnDefRelLen", N(BitConverter.ToDouble(tail, tail.Length - 8)), from + $".49 bytes {tail.Length - 8}-{tail.Length - 1}");
         }
 
         void Areas()

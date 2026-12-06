@@ -220,6 +220,21 @@ public static class SdbSave
             var kept = (engine.GetValueOrDefault(table) ?? []).Select(r => S(r, key)).ToHashSet(StringComparer.Ordinal);
             foreach (var r in file.GetValueOrDefault(table) ?? []) if (!kept.Contains(S(r, key))) gone.Add((key, S(r, key)));
         }
+        // What SAP2000 gives a cable section and a cable of itself (sap-kinds-am C01-C04, 2026-12-06): the section's colour
+        // and modifiers; the cable's tensions, sags and undeformed length, which it works out again on opening the file
+        // (cable-check X1, X2); its output stations when none were set.
+        foreach (var (table, key) in new[] { ("CABLE SECTION DEFINITIONS", "CableSect"), ("CABLE SHAPE DATA", "Cable"), ("CABLE OUTPUT STATION ASSIGNMENTS", "Cable") })
+            if (engine.TryGetValue(table, out var mine) && file.TryGetValue(table, out var theirs))
+                foreach (var r in mine)
+                    if (theirs.Find(x => S(x, key) == S(r, key)) is { } had)
+                        foreach (var (k, v) in had)
+                            if (!r.ContainsKey(k) && k is not ("CableType" or "NumSegs" or "SagMax" or "Material" or "Area" or "StationType" or "MinNumSta")) r[k] = v;
+        if (engine.TryGetValue("CONNECTIVITY - CABLE", out var cables) && file.TryGetValue("CABLE OUTPUT STATION ASSIGNMENTS", out var fileStations))
+        {
+            var stations = engine.TryGetValue("CABLE OUTPUT STATION ASSIGNMENTS", out var st) ? st : engine["CABLE OUTPUT STATION ASSIGNMENTS"] = [];
+            foreach (var c in cables)
+                if (!stations.Exists(x => S(x, "Cable") == S(c, "Cable")) && fileStations.Find(x => S(x, "Cable") == S(c, "Cable")) is { } given) stations.Add(new(given, StringComparer.OrdinalIgnoreCase));
+        }
         var o = new Dictionary<string, List<Dictionary<string, string>>>(StringComparer.OrdinalIgnoreCase);
         foreach (var (table, rows) in engine)
         {
@@ -1031,6 +1046,40 @@ public static class SdbSave
             var material = T(was, "MATERIAL PROPERTIES 01 - GENERAL").Select(m => S(m, "Material")).FirstOrDefault(m => m.Equals(S(r, "Material"), StringComparison.OrdinalIgnoreCase)) ?? S(r, "Material");
             DoSection($"add cable section {name} {N(area)} of {material}", e => e.AddCableSection(name, material, area));
         }
+
+        // New cables between two joints, as CableObj.AddByCoord and SetCableData save them (sap-kinds-am C02, C03, 2026-12-06).
+        var wasCablesDrawn = ByKey(was, "CONNECTIVITY - CABLE", "Cable");
+        var nowCablesDrawn = ByKey(now, "CONNECTIVITY - CABLE", "Cable");
+        foreach (var (name, r) in nowCablesDrawn)
+        {
+            Handled("CONNECTIVITY - CABLE", r);
+            Dictionary<string, string>? One(string table) => T(now, table).FirstOrDefault(x => S(x, "Cable") == name);
+            if (wasCablesDrawn.TryGetValue(name, out var had))
+            {
+                Handled("CONNECTIVITY - CABLE", had);
+                if (S(had, "JointI") != S(r, "JointI") || S(had, "JointJ") != S(r, "JointJ")) No($"a change to cable {name}");
+                continue;
+            }
+            var sect = One("CABLE SECTION ASSIGNMENTS");
+            var shape = One("CABLE SHAPE DATA");
+            var stations = One("CABLE OUTPUT STATION ASSIGNMENTS");
+            if (sect is null || S(sect, "MatProp") is not ("" or "Default" or "DEFAULT")) { No($"cable {name} with no section or with a material overwrite"); continue; }
+            var type = shape is null ? "Undeformed Length" : S(shape, "CableType");
+            var field = type.Equals("Maximum Vertical Sag", StringComparison.OrdinalIgnoreCase) ? "SagMax" : "UnDefLength";
+            var (ji, jj) = (S(r, "JointI"), S(r, "JointJ"));
+            var length = T(now, "JOINT COORDINATES").Where(x => S(x, "Joint") == ji || S(x, "Joint") == jj).ToList() is { Count: 2 } ends
+                ? Math.Sqrt(Math.Pow(D(ends[0], "XorR") - D(ends[1], "XorR"), 2) + Math.Pow(D(ends[0], "Y") - D(ends[1], "Y"), 2) + Math.Pow(D(ends[0], "Z") - D(ends[1], "Z"), 2)) : 0;
+            var value = shape is not null && S(shape, field).Length > 0 ? D(shape, field) : length;
+            if (shape is not null && (S(shape, "NumSegs") is not ("" or "1") || D(shape, "AddedWt") != 0 || D(shape, "ProjLoad") != 0 || S(shape, "UseDefGeom") is not ("" or "No" or "NO") || S(shape, "UseFrames") is not ("" or "No" or "NO")))
+            { No($"cable {name}'s shape {Row(shape)}"); continue; }
+            if (stations is not null && (S(stations, "StationType") is not ("" or "MinNumSta") || S(stations, "AddAtElmInt") is "No" or "NO" || S(stations, "AddAtPtLoad") is "No" or "NO")) { No($"cable {name}'s output stations {Row(stations)}"); continue; }
+            var min = stations is not null && S(stations, "MinNumSta").Length > 0 ? (long)D(stations, "MinNumSta") : 3;
+            foreach (var t in new[] { "CABLE SECTION ASSIGNMENTS", "CABLE SHAPE DATA", "CABLE OUTPUT STATION ASSIGNMENTS" })
+                foreach (var x in T(now, t).Where(x => S(x, "Cable") == name)) Handled(t, x);
+            var section = S(sect, "CableSect");
+            Do($"add cable {name} from {ji} to {jj} ({section}, {type} {N(value)})", e => e.AddCable(name, ji, jj, section, type, value, min));
+        }
+        foreach (var name in wasCablesDrawn.Keys.Where(n => !nowCablesDrawn.ContainsKey(n))) { Handled("CONNECTIVITY - CABLE", wasCablesDrawn[name]); No($"deleting cable {name}"); }
 
         // New lanes along frames, as the Lane Definition Data import saves them (sap-kinds-am L01/L02, 2026-12-06).
         var wasLanes = Groups(was, "LANE DEFINITION DATA", "Lane");
