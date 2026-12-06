@@ -138,8 +138,14 @@ public static partial class EdbSave
         // SAFE's .FDB takes only the edits proven on SAFE's own files: each written into the 12 SAFE 23.01 project
         // files and SAFE 22.7's and 23.1's own saves (colleague's field test, 2026-12-05), read back as the change and
         // every section written back byte for byte (Ahmed 2026-12-06). Any other step is refused by name.
+        // SAFE 20.1's own file (format 19.16) takes only the steps SAFE 20.1 itself opened (Ehab 2026-12-06): it closed
+        // at once on ETABS 23.2's combination and spring records, which are now written as SAFE 20.1 saves them.
         if (file.Program.StartsWith("SAFE", StringComparison.Ordinal))
-            foreach (var (what, _) in plan.Where(x => !SafeWrites(x.What)).ToList()) refused.Add($"{what} is not written into {file.Program.Trim()}'s own file by the Engine yet");
+        {
+            var safe20 = file.Version.Trim() == "19.16";
+            foreach (var (what, _) in plan.Where(x => !(safe20 ? Safe20Writes(x.What) : SafeWrites(x.What))).ToList())
+                refused.Add($"{what} is not written into {file.Program.Trim()}{(safe20 ? " 20.1" : "")}'s own file by the Engine yet");
+        }
         if (refused.Count > 0) return new Result(false, edits, refused);
         if (plan.Count == 0) return new Result(false, edits, []);
 
@@ -482,6 +488,13 @@ public static partial class EdbSave
     public static bool SafeWrites(string what) => SafeProvenStep.IsMatch(what);
     static readonly System.Text.RegularExpressions.Regex SafeProvenStep = new(
         @"^(add load pattern |add linear add combination |add envelope combination |add concrete |add frame section |add slab property |add linear static case |add point spring |add area spring )|^joint .+: (pinned|fixed)$|: force in ",
+        System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    /// <summary>The steps written into SAFE 20.1's own .FDB (file format 19.16) and opened by SAFE 20.1 itself, each on
+    /// its own, then all together, read back through its API and analysed (Ehab 2026-12-06, the RC flat slab sample).</summary>
+    public static bool Safe20Writes(string what) => Safe20ProvenStep.IsMatch(what);
+    static readonly System.Text.RegularExpressions.Regex Safe20ProvenStep = new(
+        @"^(add load pattern |add linear add combination |add linear static case |add point spring |add area spring )|^joint .+: (pinned|fixed)$|: force in ",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     static List<(string What, Action<EdbEdits> Step)> Plan(StructuralModel was, StructuralModel now, EdbModel.ObjectNames names, List<string> refused, List<string> edits, Dictionary<string, string> autos)

@@ -136,6 +136,14 @@ public sealed partial class EdbEdits
             SetDouble(load.Items[8], l.Scale);
             return load;
         }).ToList();
+        if (combos[^1].Format == 8)
+        {
+            // SAFE 20.1's format 8: only a linear add of load cases is learnt (its own CPM-C1, 2026-12-06), which the
+            // record above already holds; an envelope or a combination of combinations is not.
+            if (envelope || loads.Any(l => l.Combo)) throw Refused($"{(envelope ? "an envelope" : "a combination of combinations")} in {Model.File.Program.Trim()} 20.1's own file");
+            Changed();
+            return;
+        }
         f[36].Number = envelope ? 0 : 1;
         f[40].Number = envelope ? 1 : 0;
         f[42].Number = loads.Any(l => l.Combo) || envelope ? 0 : 1;

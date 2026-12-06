@@ -1818,6 +1818,7 @@ public sealed partial class EdbEdits
     {
         if (stiffness.Count != 6) throw Refused($"{stiffness.Count} spring stiffnesses; give six");
         var field = Model.Section(PropertiesSection).Field("PointSprings") ?? throw NoTemplate("the point spring list");
+        if (IsSafe20) { AddSafe20PointSpring(field, name, stiffness); return; }
         if (field.Items is null or { Count: 0 }) { AddFirstPointSpring(field, name, stiffness); return; }
         var list = field.Items;
         if (list.Any(p => p.Field("Name")?.Text == name)) throw Refused($"a second point spring named {name}");
@@ -1863,6 +1864,39 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    /// <summary>A point spring as SAFE 20.1 saves one made with Define > Point Springs (Ehab 2026-12-06, CPM-PS1 and
+    /// CPM-PS2 of its own saves): format 4, the numbers inline with no links, and the values SAFE 20.1 gave the rest.
+    /// Format 5 of ETABS 23.2 closes SAFE 20.1.</summary>
+    void AddSafe20PointSpring(Value field, string name, IReadOnlyList<double> stiffness)
+    {
+        var list = field.Items ??= [];
+        if (list.Any(p => p.Field("Name")?.Text == name)) throw Refused($"a second point spring named {name}");
+        static Value D(double x) => new() { Kind = Kind.Double, Bytes = BitConverter.GetBytes(x) };
+        static Value I(long n) => new() { Kind = Kind.Int32, Number = n };
+        static Value B(long n) => new() { Kind = Kind.Byte, Number = n };
+        var terms = Enumerable.Range(0, 21).Select(_ => D(0)).ToList();
+        int[] diagonal = [0, 2, 5, 9, 14, 20];
+        for (var k = 0; k < 6; k++) terms[diagonal[k]] = D(stiffness[k]);
+        var nameValue = new Value { Kind = Kind.Text, Name = "Name" }; SetText(nameValue, name);
+        var guid = new Value { Kind = Kind.Text, Name = "Guid" }; SetText(guid, Guid.NewGuid().ToString("D"));
+        list.Add(new Value
+        {
+            Kind = Kind.Record, Class = "PointSpringProperty", Format = 4, Items =
+            [
+                nameValue, guid, B(0), new Value { Kind = Kind.Int32, Name = "Color", Number = Safe20SpringColour }, B(0), B(1),
+                new Value { Kind = Kind.Present, Name = "Links" },
+                new Value { Kind = Kind.Otherwise, Items = [new Value { Kind = Kind.List, Name = "Stiffness", Items = terms }, I(0), I(1), D(0), D(0.1), I(0), D(1), D(1), D(1), D(1), I(0)] },
+            ],
+        });
+        Changed();
+    }
+
+    /// <summary>The colour SAFE 20.1 gave the first spring defined in a model (CPM-PS1, 2026-12-06).</summary>
+    const long Safe20SpringColour = 16776960;
+
+    /// <summary>A SAFE 20.1 file (file format 19.16), whose definitions SAFE 20.1 writes in older formats than ETABS 23.2.</summary>
+    bool IsSafe20 => Model.File.Program.StartsWith("SAFE", StringComparison.Ordinal) && Model.Version == Safe20Format;
+
     static Value? Stiffness(Value spring) => spring.Items?.ElementAtOrDefault(7)?.Items?.FirstOrDefault(i => i.Name == "Stiffness");
 
     /// <summary>Adds an area spring with user stiffnesses per unit area and no nonlinearity (160 of series 3: ASP1 with
@@ -1872,6 +1906,23 @@ public sealed partial class EdbEdits
         var field = Model.Section(PropertiesSection).Field("AreaSprings") ?? throw NoTemplate("the area spring list");
         var list = field.Items ??= [];
         if (list.Any(p => p.Field("Name")?.Text == name)) throw Refused($"a second area spring named {name}");
+        if (IsSafe20)
+        {
+            // SAFE 20.1's own CPM-AS1 (U3 100, 2026-12-06): format 6, SAFE's red, and the values it gave the rest. Its
+            // field 15 held U3 again (100) in that one save; the stiffness is taken there too until a second save says.
+            var s20 = Blank("AreaSpringProperty", 6);
+            var g = s20.Items!;
+            SetText(g[0], name);
+            SetText(g[1], Guid.NewGuid().ToString("D"));
+            g[3].Number = 255;
+            g[5].Number = 1;
+            SetDouble(g[7], u1); SetDouble(g[8], u2); SetDouble(g[9], u3);
+            g[10].Number = 1; g[17].Number = 2;
+            SetDoubles(g, (13, 0.4), (14, 0.1), (15, u3), (18, 1), (19, 1), (20, 1), (21, 1));
+            list.Add(s20);
+            Changed();
+            return;
+        }
         var spring = Blank("AreaSpringProperty", 7);
         var f = spring.Items!;
         SetText(f[0], name);
@@ -2003,7 +2054,10 @@ public sealed partial class EdbEdits
         if (items.Count <= ComboList || items[ComboList].Kind is not (Kind.List or Kind.ListNoFlag)) throw NoTemplate("the list of combinations");
         if (items[ComboList].Items?.Any(c => c.Items?[0].Text == name) == true) throw new InvalidDataException($"The model has a combination {name} already.");
         if (cases.Count == 0) throw Refused("a combination of nothing");
-        var combo = Blank("Combo", 10);
+        // SAFE 20.1 (file format 19.16) keeps combinations of format 8, and closes on a file holding format 10 (Ehab
+        // 2026-12-06: SAFE 20.1 ended at once on opening the Engine's combination; its own save of CPM-C1 holds Combo@8).
+        var safe20 = Model.File.Program.StartsWith("SAFE", StringComparison.Ordinal) && Model.Version == Safe20Format;
+        var combo = Blank("Combo", safe20 ? 8 : 10);
         var f = combo.Items!;
         SetText(f[0], name);
         SetText(f[1], Guid.NewGuid().ToString("D"));
@@ -2017,13 +2071,19 @@ public sealed partial class EdbEdits
             SetDouble(load.Items[8], c.Scale);
             return load;
         }).ToList();
-        foreach (var (i, v) in new[] { (36, 1), (37, 3), (42, 1), (47, 1), (49, 1), (50, 4), (51, 1), (52, -1) }) f[i].Number = v;
+        // The settings SAFE 20.1 gave its own new combination (CPM-C1, 2026-12-06); ETABS 23.2's for format 10.
+        var settings = safe20
+            ? new[] { (42, 1), (44, 1), (47, 1), (52, 1), (54, 1), (55, 4), (56, 1), (57, -1) }
+            : new[] { (36, 1), (37, 3), (42, 1), (47, 1), (49, 1), (50, 4), (51, 1), (52, -1) };
+        foreach (var (i, v) in settings) f[i].Number = v;
         // After the last one in a model with combinations (Ahmed's run copy R05, 2026-12-05: BT-COMB after 497).
         if (items[ComboList].Items is { Count: > 0 } existing) existing.Add(combo); else items[ComboList].Items = [combo];
         Changed();
     }
 
     const int ComboList = 5;
+    /// <summary>SAFE 20.1's file format (19.16) times 100.</summary>
+    const int Safe20Format = 1916;
 
     /// <summary>Sets an area's stiffness modifiers (f11, f22, f12, m11, m22, m12, v13, v23, mass, weight), as 27 of
     /// series 2 did on slab 1 (m11 and m22 at 0.25).</summary>

@@ -43,8 +43,10 @@ public static class ProgramModelOpen
             if (file.Program.Equals("SAP2000", StringComparison.OrdinalIgnoreCase)) return ReadSdb(path, file, say);
             var model = CsiProMax.ProgramFiles.EdbModel.Read(file);
             // SAFE's file says its own version first (SAFE 23.01 over an analysis engine of 22.7.0); ETABS's text says its.
+            // SAFE 20.1 writes them the other way round (file format 19.16, then 20.1.0), so the newer of the two is SAFE's
+            // (Ehab 2026-12-06: SAFE 20.1's .FDB read whole).
             var program = file.Program.StartsWith("SAFE", StringComparison.Ordinal) ? CsiProgram.Safe : CsiProgram.Etabs;
-            var version = program == CsiProgram.Safe ? file.Version.Trim() : model.ProgramVersion;
+            var version = program == CsiProgram.Safe ? SafeVersion(file.Version, file.Version2) : model.ProgramVersion;
             if (!int.TryParse(version.Split('.')[0], out var major) || major < 20) return null;
             if (program == CsiProgram.Safe) model.ProgramVersion = version;
             model.Target = program.Key;
@@ -56,6 +58,14 @@ public static class ProgramModelOpen
             return new Result(model, [$"{Path.GetFileName(path)} ({program.Name} {version}) was read by CSI ProMax itself; {saved}."]);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException or InvalidOperationException or ArgumentException or FormatException or KeyNotFoundException or IndexOutOfRangeException or NullReferenceException) { return null; }
+    }
+
+    /// <summary>The SAFE version a .FDB's header names: the newer of its two texts (SAFE 23.01's "23.01" and "22.7.0" give
+    /// 23.01; SAFE 20.1's "19.16" and "20.1.0" give 20.1.0).</summary>
+    internal static string SafeVersion(string first, string second)
+    {
+        static int Major(string v) => int.TryParse(v.Trim().Split('.')[0], out var m) ? m : -1;
+        return Major(second) > Major(first) ? second.Trim() : first.Trim();
     }
 
     /// <summary>A SAP2000 .SDB of version 20 or newer, read by CSI ProMax itself: SAP2000's own tables, kept word for word,
