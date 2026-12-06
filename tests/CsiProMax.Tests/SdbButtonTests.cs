@@ -400,6 +400,13 @@ static class SdbButtonTests
         // are tried in Sequences, where the object is made first in the same save.
         var beams = m.LineAssigns.Where(x => x.Section is not null && m.Lines.FirstOrDefault(l => l.Label == x.Label) is { Kind: not CsiProMax.Model.LineKind.Column }).Take(2).Select(x => $"\"{x.Label}@{x.Story}\"").ToList();
         var quads = CsiProMax.Model.Physical.Areas(m).Where(q => q.Corners.Count == 4).Take(2).Select(q => $"\"{q.Label}@{q.Story}\"").ToList();
+        // Two beams side by side (parallel, apart): two beams on one line make an area with no plane (P01, 2026-12-06).
+        var flat = CsiProMax.Model.Physical.Frames(m).Where(q => q.Kind != CsiProMax.Model.LineKind.Column && Math.Abs(q.I.Z - q.J.Z) < 1e-6).Take(400).ToList();
+        static (double, double) Dir(CsiProMax.Model.PhysicalFrame q) { var (dx, dy) = (q.J.X - q.I.X, q.J.Y - q.I.Y); var l = Math.Sqrt(dx * dx + dy * dy); return l < 1e-9 ? (0, 0) : (dx / l, dy / l); }
+        var side = flat.SelectMany(p => flat.Where(o => o != p && o.Story == p.Story && Math.Abs(o.I.Z - p.I.Z) < 1e-6
+            && Math.Abs(Dir(o).Item1 * Dir(p).Item2 - Dir(o).Item2 * Dir(p).Item1) < 1e-6
+            && Math.Abs((o.I.X - p.I.X) * Dir(p).Item2 - (o.I.Y - p.I.Y) * Dir(p).Item1) > 0.1).Take(1).Select(o => (p, o))).FirstOrDefault();
+        if (side.p is not null) beams = [$"\"{side.p.Label}@{side.p.Story}\"", $"\"{side.o.Label}@{side.o.Story}\""];
         if (beams.Count == 2) calls.Add(("add_areas_between_lines", $$$"""{"frames":[{{{beams[0]}}},{{{beams[1]}}}],"section":"{{{shell}}}"}"""));
         calls.Add(("add_links", $$$"""{"links":[[{{{N(x)}}},{{{N(y)}}},{{{N(x + 1)}}},{{{N(y)}}}]],"stories":["{{{top}}}"]}"""));
         var apart = CsiProMax.Model.Physical.Areas(m).Where(q => q.Corners.Count == 4).ToList();
