@@ -217,8 +217,21 @@ public static class HandTools
         return Offline(e).Edit(m =>
         {
             var old = m.Grids.ToDictionary(g => g.Label + "|" + g.Direction, StringComparer.Ordinal);
+            var place = m.Grids.Select((g, i) => (Key: g.Label + "|" + g.Direction, i)).ToDictionary(x => x.Key, x => x.i, StringComparer.Ordinal);
             m.Grids = [];
-            foreach (var r in rows.OrderBy(r => r.Dir, StringComparer.Ordinal).ThenBy(r => r.At))
+            // Lines the model has keep their place in the file's order, so lines sent back as they are change nothing (the
+            // every-command test 2026-12-06 sent the run copy's own lines back: sorted afresh they differed from the .EDB in
+            // order alone, which the .EDB writer does not count, a silent drop). A new line goes in among its direction's
+            // lines by ordinate (X before Y when the model has none).
+            var ordered = new List<(string Label, string Dir, double At, bool? Visible, string? Bubble)>();
+            foreach (var r in rows.Where(r => place.ContainsKey(r.Label + "|" + r.Dir)).OrderBy(r => place[r.Label + "|" + r.Dir])) ordered.Add(r);
+            foreach (var r in rows.Where(r => !place.ContainsKey(r.Label + "|" + r.Dir)).OrderBy(r => r.Dir, StringComparer.Ordinal).ThenBy(r => r.At))
+            {
+                var after = ordered.FindIndex(o => o.Dir == r.Dir && o.At > r.At);
+                var last = ordered.FindLastIndex(o => o.Dir == r.Dir);
+                ordered.Insert(after >= 0 ? after : last >= 0 ? last + 1 : r.Dir == "X" ? (ordered.FindIndex(o => o.Dir != "X") is var y && y >= 0 ? y : ordered.Count) : ordered.Count, r);
+            }
+            foreach (var r in ordered)
             {
                 m.AddGrid(r.Label, r.Dir, r.At);
                 if (old.TryGetValue(r.Label + "|" + r.Dir, out var was)) m.Grids[^1].Extra = was.Extra;

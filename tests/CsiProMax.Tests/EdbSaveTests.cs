@@ -240,7 +240,15 @@ static class EdbSaveTests
                 var work = Out("commands-" + shard[0]);
                 File.Copy(copy, work, overwrite: true);
                 var engine = new CsiProMax.Assistant.Etabs.OfflineEtabs();
-                void Reload() => engine.Replace((CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read")).Model, "");
+                // Every tested command ends WRITTEN or FAILED (Ahmed 2026-12-06: "nothing to write" is no pass). The Engine
+                // model's text (the .e2k text and the kept tables) is taken after each changing command: a command that
+                // changed it and was saved with nothing written is a silent drop; a command whose test input changed
+                // nothing was not tested, which is a failure of the test to fix. Detailing rules (curtailment and the
+                // like) are skipped (Ahmed 2026-12-06).
+                var skipped = CsiProMax.Assistant.Tools.DetailingTools.All.Select(t => t.Name).ToHashSet();
+                string? lastText = null;
+                string Text() => CsiProMax.E2k.E2kWriter.Write(engine.Model) + "\n" + string.Join("\n", (engine.Model.Kept ?? new()).Where(k => k.Key != CsiProMax.Assistant.Tools.DetailingTools.KeptName).OrderBy(k => k.Key, StringComparer.Ordinal).SelectMany(k => k.Value.Select(r => "KEPT " + k.Key + " " + string.Join(" ", r.OrderBy(c => c.Key, StringComparer.Ordinal).Select(c => c.Key + "=" + c.Value)))));
+                void Reload() { engine.Replace((CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read")).Model, ""); lastText = Text(); }
                 var folderRun = Path.Combine(Path.GetTempPath(), "cpm-commands-" + Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(folderRun);
                 var rows = new List<(string Tool, string Outcome, string Detail)>();
@@ -249,41 +257,71 @@ static class EdbSaveTests
                 var live = Path.Combine(reportFolder, $"engine-commands-live-{shard[0]}of{shard[1]}.txt");
                 File.WriteAllText(live, "");
                 void Row(string t, string o, string d) { rows.Add((t, o, d)); File.AppendAllText(live, $"{t}\t{o}\t{d}\n"); }
+                // Each command's own check in the field steps counts too: a check that fails is a FAILED row; only reinforcement
+                // detailing (curtailment, bar bending schedules) is skipped (Ahmed 2026-12-06). Exports are tested (Ahmed 2026-12-06):
+                // their checks give their rows, and the .e2k export is read back and must give the same model.
+                static bool Skip(string step) => new[] { "detailing", "bar bending", "curtail" }.Any(w => step.Contains(w, StringComparison.OrdinalIgnoreCase));
+                static bool IsExport(string step) => step.Contains("export", StringComparison.OrdinalIgnoreCase);
+                ctx.Failed = step => { if (started && shard[0] == 0 && !Skip(step.Name)) Row(step.Name, "FAILED", "check: " + step.Detail.Replace('\n', ' ')); };
                 ctx.AfterTool = (name, tool) =>
                 {
                     if (name == "new_model" && !started) { started = true; Reload(); Row(name, "run copy", "the run copy read in place of a new model"); return; }
-                    if (!started || tool.Ask == CsiProMax.Assistant.Tools.Ask.Never) return;
+                    if (started && name == "export_e2k" && shard[0] == 0)
+                        try
+                        {
+                            var text = CsiProMax.E2k.E2kWriter.Write(engine.Model);
+                            var back = CsiProMax.E2k.E2kWriter.Write(CsiProMax.E2k.E2kReader.Read(text));
+                            Row("export_e2k (read back)", text == back ? "WRITTEN" : "FAILED", text == back ? "the model's .e2k read back gives the same .e2k" : "the .e2k read back differs: " + Changed(text, back));
+                        }
+                        catch (Exception ex) { Row("export_e2k (read back)", "FAILED", "refused: " + ex.Message.Replace('\n', ' ')); }
+                    if (!started || tool.Ask == CsiProMax.Assistant.Tools.Ask.Never || skipped.Contains(name)) return;
                     // CPM_COMMANDS_ONLY=<file of tool names>: save only after those tools (the ones refused last time);
                     // the others' changes go in with the next save (Ahmed 2026-12-06: rerun only what failed).
                     if (only is not null && !only.Contains(name)) return;
-                    if (engine.Model.OpenedFrom is null) { Row(name, "NOT ON THE EDB", "the model is no longer the one read from the .EDB (the tool put another model in its place)"); Reload(); return; }
+                    if (engine.Model.OpenedFrom is null) { Row(name, "FAILED", "not on the .EDB: the tool put another model in place of the one read from the .EDB"); Reload(); return; }
+                    var was = lastText;
+                    var now = Text();
+                    lastText = now;
                     if (++counter % shard[1] != shard[0]) return;
                     var watch = System.Diagnostics.Stopwatch.StartNew();
                     try
                     {
                         var said = engine.SaveIntoOpenedFile();
-                        Row(name, said is not null && said.Contains("already holds") ? "nothing to write" : "WRITTEN", $"{said} ({watch.Elapsed.TotalSeconds:0.0} s)");
+                        var wrote = !(said is not null && said.Contains("already holds"));
+                        if (now == was) Row(name, "FAILED", $"not tested: the test's input changed nothing in the Engine model ({watch.Elapsed.TotalSeconds:0.0} s)");
+                        else if (!wrote) Row(name, "FAILED", $"silent drop: the Engine model changed but nothing was written into the .EDB: {Changed(was, now)} ({watch.Elapsed.TotalSeconds:0.0} s)");
+                        else Row(name, "WRITTEN", $"{said} ({watch.Elapsed.TotalSeconds:0.0} s)");
                     }
                     catch (Exception ex)
                     {
-                        Row(name, "REFUSED", ex.Message.Replace('\n', ' '));
+                        Row(name, "FAILED", "refused: " + ex.Message.Replace('\n', ' '));
                         Reload();
                     }
                 };
+                // The first lines that differ, so a silent drop says what was dropped.
+                static string Changed(string? was, string now)
+                {
+                    var before = (was ?? "").Split('\n').ToHashSet();
+                    var added = now.Split('\n').Where(l => !before.Contains(l)).Take(3).Select(l => l.Trim());
+                    return string.Join(" / ", added);
+                }
                 // CPM_COMMANDS_FINAL=1: one more save after the last command, with whatever is still unsaved (with a shard
                 // such as 0/100000, the one save of the run: every gap said in one go, in minutes).
                 try
                 {
                     CsiProMax.Assistant.ModelerFieldSteps.Run(ctx, engine);
+                    if (shard[0] == 0)
+                        foreach (var step in ctx.Steps.Where(st => st.Ok && !st.Skipped && IsExport(st.Name) && !Skip(st.Name)).ToList())
+                            Row(step.Name, "WRITTEN", "export checked: " + step.Detail.Replace('\n', ' '));
                     if (Environment.GetEnvironmentVariable("CPM_COMMANDS_FINAL") == "1" && engine.Model.OpenedFrom is not null)
                         try { Row("FINAL", "WRITTEN", engine.SaveIntoOpenedFile() ?? ""); }
-                        catch (Exception ex) { Row("FINAL", "REFUSED", ex.Message.Replace('\n', ' ')); }
+                        catch (Exception ex) { Row("FINAL", "FAILED", "refused: " + ex.Message.Replace('\n', ' ')); }
                 }
                 finally
                 {
                     var report = new System.Text.StringBuilder("# Engine commands saved into the run copy's .EDB\n\n| Tool | Outcome | Detail |\n| --- | --- | --- |\n");
                     foreach (var (t, o, d) in rows) report.Append($"| {t} | {o} | {d.Replace("|", "/")} |\n");
-                    report.Append($"\nWritten {rows.Count(r => r.Outcome == "WRITTEN")}, nothing to write {rows.Count(r => r.Outcome == "nothing to write")}, refused {rows.Count(r => r.Outcome == "REFUSED")}, off the .EDB {rows.Count(r => r.Outcome == "NOT ON THE EDB")}.\n");
+                    report.Append($"\nWritten {rows.Count(r => r.Outcome == "WRITTEN")}, failed {rows.Count(r => r.Outcome == "FAILED")}.\n");
                     File.WriteAllText(Path.Combine(reportFolder, $"engine-commands-{shard[0]}of{shard[1]}.md"), report.ToString());
                     Directory.Delete(folderRun, true);
                     File.Delete(work);

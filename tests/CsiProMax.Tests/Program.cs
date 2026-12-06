@@ -1204,6 +1204,7 @@ foreach (var (name, body) in EdbLayeredTests.All()) Test(name, body);
 foreach (var (name, body) in EdbWallAutoSelectTests.All()) Test(name, body);
 foreach (var (name, body) in EdbLinearLinkTests.All()) Test(name, body);
 foreach (var (name, body) in EdbNewSlabSectionTests.All()) Test(name, body);
+foreach (var (name, body) in EdbEveryOptionTests.All()) Test(name, body);
 foreach (var (name, body) in EdbSaveProbe.All()) Test(name, body);
 foreach (var (name, body) in EdbSaveAnalysisTests.All()) Test(name, body);
 foreach (var (name, body) in EdbFormRowsTests.All()) Test(name, body);
@@ -2024,6 +2025,8 @@ if (Environment.GetEnvironmentVariable("CPM_TESTS") is { Length: > 0 } only) tes
 // CPM_ONLY=words runs only the tests whose name has those words in it (while fixing; the full run is the default).
 var onlyTests = Environment.GetEnvironmentVariable("CPM_ONLY");
 if (!string.IsNullOrEmpty(onlyTests)) tests = tests.Where(t => onlyTests.Split("|").Any(w => t.Name.Contains(w, StringComparison.OrdinalIgnoreCase))).ToList();
+// CPM_LIST=1 prints the tests that would run and stops (the total of checks before a run, Ahmed 2026-12-06).
+if (Environment.GetEnvironmentVariable("CPM_LIST") == "1") { foreach (var (name, _) in tests) Console.WriteLine(name); Console.WriteLine($"{tests.Count} tests"); return 0; }
 foreach (var (name, body) in tests)
 {
     try { body(); Console.WriteLine($"ok    {name}"); }
