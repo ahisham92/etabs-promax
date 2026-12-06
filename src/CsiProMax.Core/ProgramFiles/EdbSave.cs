@@ -91,6 +91,7 @@ public static partial class EdbSave
         CutWords(target);
         LayerLines(target);
         TrapezoidLines(before, target);
+        PipeWalls(target);
         OnceInGroups(target);
         VerticalBracesAsColumns(before, target);
         // A notional pattern's row (Auto Notional Loads) goes on the pattern's line, as ETABS's .e2k says it (J02).
@@ -746,7 +747,9 @@ public static partial class EdbSave
             if (f.Shape is "Steel I/Wide Flange" or "Steel Pipe" && (was.FrameSections.LastOrDefault(Rect) ?? was.FrameSections.LastOrDefault()) is { } anyLike)
             {
                 var sp = f.Shape == "Steel Pipe";
-                var (sd, sb, stf, stw) = sp ? (f.Number("D"), f.Number("D"), 0.0, f.Number("T")) : (f.Number("D"), f.Number("B"), f.Number("TF") ?? double.NaN, f.Number("TW"));
+                // A pipe's wall is T in ETABS's own line (T02) and TW in the Engine's define_frame_shape (every-button test
+                // 2026-12-06: CPM-PIPE refused on the run copy): either is the wall.
+                var (sd, sb, stf, stw) = sp ? (f.Number("D"), f.Number("D"), 0.0, f.Number("T") ?? f.Number("TW")) : (f.Number("D"), f.Number("B"), f.Number("TF") ?? double.NaN, f.Number("TW"));
                 var unequal = !sp && (f.Get("BB") is not null || f.Get("TFB") is not null);
                 if (sd is not { } dd || sb is not { } bb || stw is not { } tww || double.IsNaN(stf) || unequal) { No($"frame section {f.Name} ({f.Shape})"); continue; }
                 var smods = FrameModifiers(f.Lines);
@@ -2216,6 +2219,16 @@ public static partial class EdbSave
             var seen = new HashSet<string>(StringComparer.Ordinal);
             raw.Lines.RemoveAll(l => Regex.Replace(l.Trim(), @"\s+", " ") is var n && n.StartsWith("GROUP ", StringComparison.Ordinal) && E2kText.Tokenize(n).Count == 5 && !seen.Add(n));
         }
+    }
+
+    /// <summary>A pipe's wall is T in ETABS's own line (T02 of the big test: SHAPE "Steel Pipe" D 0.3 T 0.01) and TW in the
+    /// Engine's define_frame_shape: the line takes ETABS's word, so the file read back is the Engine's section (every-button
+    /// test 2026-12-06, CPM-PIPE refused on the run copy).</summary>
+    static void PipeWalls(StructuralModel target)
+    {
+        foreach (var f in target.FrameSections.Where(f => f.Shape == "Steel Pipe"))
+            foreach (var l in f.Lines.Where(l => l.Contains("SHAPE") && !l.Contains("T")))
+                for (var i = 0; i + 1 < l.Count; i += 2) if (l[i] == "TW") l[i] = "T";
     }
 
     static void TrapezoidLines(StructuralModel before, StructuralModel target)
