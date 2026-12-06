@@ -37,6 +37,13 @@ static class EdbSaveTests
             var was = EdbEdits.SafeProven;
             try
             {
+                // On since 2026-12-06 for the steps proven on SAFE's own files only (EdbSave.SafeWrites); off, refused by name.
+                Check(was, "SAFE's writer is off although its proven steps are on (Ahmed 2026-12-06)");
+                Check(EdbSave.SafeWrites("add concrete C50") && EdbSave.SafeWrites("add slab property S250 0.25") && EdbSave.SafeWrites("add linear add combination U1")
+                    && EdbSave.SafeWrites("joint 12 at Story1: pinned") && EdbSave.SafeWrites("joint 12 at Story1: force in LL")
+                    && !EdbSave.SafeWrites("delete frame B1") && !EdbSave.SafeWrites("new frame B9") && !EdbSave.SafeWrites("joint 12 at Story1: diaphragm D1") && !EdbSave.SafeWrites("add strip CS1"),
+                    "SAFE's proven steps are not the ones the read-back proved");
+                EdbEdits.SafeProven = false;
                 Check(EdbEdits.Writes("ETABS           ") && !EdbEdits.Writes("SAFE            ") && !EdbEdits.Writes("SAP2000         "), "the writer takes SAFE before its saves prove it");
                 var r = EdbSave.Save(path, new StructuralModel(), path + ".out.fdb");
                 Check(!r.Written && r.Refused.Count == 1 && r.Refused[0].Contains("SAFE's own saves", StringComparison.Ordinal) && !File.Exists(path + ".out.fdb"), "SAFE's file not refused by name: " + string.Join("; ", r.Refused));
