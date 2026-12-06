@@ -285,15 +285,17 @@ public static partial class EdbSave
         }
         // A code load reads back as ETABS's own automatic load line, not as the Engine's story forces: the forces are the
         // Engine's preview of what ETABS works out on its run, and its line must be in the file as planned.
-        differ = differ.Where(d => !AutoDifference(d, target, autos)).ToList();
+        differ = differ.Where(d => !AutoDifference(d, target, autos) && !StrainLoadLine(d)).ToList();
         var backAuto = AutoLines(back);
         foreach (var (pattern, expected) in autos)
             if (expected.Length > 0 ? !(backAuto.TryGetValue(pattern, out var got) && Covers(got, expected)) : backAuto.ContainsKey(pattern))
                 differ.Add(expected.Length > 0 ? $"the code load of {pattern} did not read back as {expected}" : $"the code load of {pattern} is still in the file");
         static string Releases(StructuralModel m) => string.Join("\n", SlabDefs.LineReleases(m).Select(r => r.ToString()).Order(StringComparer.Ordinal));
         var rowLinks = RowLinks(before, target);
-        differ = differ.Where(d => !FixedLinkLine(d, target, rowLinks)).ToList();
+        var sapLinks = SapLinks(before, target);
+        differ = differ.Where(d => !FixedLinkLine(d, target, rowLinks) && !FixedLinkLine(d, target, sapLinks)).ToList();
         differ.AddRange(LinkRowDifferences(target, rowLinks, bytes));
+        differ.AddRange(SapLinkDifferences(target, sapLinks, bytes));
         differ.AddRange(NotesDifferences(target, bytes));
         differ.AddRange(AcceptLinkDifferences(target, AcceptLinks(before, target).Keys, bytes));
         var writtenHinges = new Lazy<ProgramModel>(() => ProgramModel.Open(ProgramFile.Read(bytes)));
@@ -1445,6 +1447,9 @@ public static partial class EdbSave
                 var type = E2kText.Value(l.Tokens, "TYPE");
                 var dir = E2kText.Value(l.Tokens, "DIR");
                 var pattern = l.Pattern;
+                // A strain load is SAP2000's own (ETABS 23.2 has none: request 21, 2026-12-06), kept while the model was
+                // made for SAP2000: no ETABS input, so no change to the .EDB (as SAP2000's own object tables, PR 613).
+                if (type == "STRAIN") continue;
                 if (unique is null) { No($"{label}: load {string.Join(" ", l.Tokens)}"); continue; }
                 if (type == "UNIFF" && dir == "GRAV" && Number(l.Tokens, "FVAL") is { } v && l.Tokens.Count == 8)
                 {
@@ -1611,6 +1616,18 @@ public static partial class EdbSave
                 // A nonlinear link the Engine holds as its form's rows is written from them (batch I, I01).
                 if (rowLinks.Contains(link) && def is not null && linearLike is not null && lines.All(l => LinkWords.IsMatch(l)) && LinkFromRows(now, link, out _) is { } spec)
                 { Do($"add {def.Type.ToLowerInvariant()} link {link}", e => e.AddNonlinearLink(link, linearLike, spec.Type, spec.Common, spec.Dirs)); continue; }
+                // A link SAP2000's forms made (kept while the model was made for SAP2000, set_model_program) is the same
+                // link in ETABS's own form, field for field (SapLinkRows): written from those rows, read back as them.
+                if (def is not null && linearLike is not null && lines.All(l => LinkWords.IsMatch(l)) && SapLinkRows(now, link, out var sapWhy) is { } sapRows)
+                {
+                    if (sapWhy is null && SapLinkFromRows(now, link, out sapWhy) is { } sap)
+                    {
+                        if (sap.Linear is { } lin) Do($"add linear link {link} from SAP2000's form", e => e.AddLinearLinkFromRows(link, linearLike, lin));
+                        else Do($"add {sapRows.Table[EtabsLinkTables.Prefix.Length..].ToLowerInvariant()} link {link} from SAP2000's form", e => e.AddNonlinearLink(link, linearLike, sap.Nonlinear!.Value.Type, sap.Nonlinear.Value.Common, sap.Nonlinear.Value.Dirs));
+                    }
+                    else No($"link property {link} ({def.Type}: {sapWhy})");
+                    continue;
+                }
                 if (def is null || type == 0 || linearLike is null || dofs!.Any(d => d.Dof < 0) || lines.Any(l => !LinkWords.IsMatch(l)))
                 { No($"link property {link} ({def?.Type ?? "?"})"); continue; }
                 Do($"add {def.Type.ToLowerInvariant()} link {link}", e => e.AddLinearLink(link, linearLike!, dofs!, type));
@@ -2183,6 +2200,16 @@ public static partial class EdbSave
     /// </summary>
     /// <summary>A wall auto select list in the text model: SHELLPROP ... AUTOSELECTLIST "Yes" (L13).</summary>
     static bool IsWallAutoSelect(ShellSection s) => s.Get("AUTOSELECTLIST") == "Yes";
+
+    /// <summary>The Engine's strain load on a frame or shell, which ETABS has no place for (SAP2000's own; ETABS 23.2 has
+    /// no strain load in its API, tables or menus, request 21 on Ahmed's PC 2026-12-06): no difference in the read-back.</summary>
+    static bool StrainLoadLine(string difference)
+    {
+        const string engine = "only in the Engine: ";
+        if (!difference.StartsWith(engine, StringComparison.Ordinal)) return false;
+        var t = E2kText.Tokenize(difference[engine.Length..]);
+        return t.Count > 0 && t[0] is "LINELOAD" or "AREALOAD" or "SHELLLOAD" && E2kText.Value(t, "TYPE") == "STRAIN";
+    }
 
     public static List<string> TableRowRefusals(StructuralModel before, StructuralModel target)
     {
