@@ -24,7 +24,9 @@ public static class EtabsDefineRoundTrip
         var dead = m.LoadPatterns.FirstOrDefault(p => p.Type == "Dead")?.Name ?? m.LoadPatterns.FirstOrDefault()?.Name ?? "Dead";
         var modal = m.LoadCases.FirstOrDefault(c => c.Lines.Any(l => l.Count >= 2 && l[0] == "TYPE" && E2kText.Unquote(l[1]).StartsWith("Modal", StringComparison.OrdinalIgnoreCase)))?.Name;
         var top = m.Stories.Count > 0 ? m.Stories[^1].Name : "Story1";
-        var joints = m.LineAssigns.Where(x => x.Story == top).Select(x => m.Lines.Find(l => l.Label == x.Label)).Where(l => l is not null).SelectMany(l => new[] { l!.PointI, l.PointJ }).Distinct().Take(2).ToList();
+        // Two joints of a beam at the top story: a brace or column there has its first end on a story below (D7 on the
+        // run copy, LINE "D7" BRACE "13" "14" 1), which is no joint of the top story (Ahmed 2026-12-06).
+        var joints = m.LineAssigns.Where(x => x.Story == top).Select(x => m.Lines.Find(l => l.Label == x.Label)).Where(l => l is { Kind: CsiProMax.Model.LineKind.Beam }).SelectMany(l => new[] { l!.PointI, l.PointJ }).Distinct().Take(2).ToList();
         void Item(string section, string? name, params string[] lines)
         {
             var json = new JsonObject { ["section"] = section, ["lines"] = new JsonArray(lines.Select(l => (JsonNode)l).ToArray()) };

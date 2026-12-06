@@ -1209,6 +1209,7 @@ foreach (var (name, body) in EdbSaveDesignPrefsTests.All()) Test(name, body);
 foreach (var (name, body) in EdbSaveLateralTests.All()) Test(name, body);
 foreach (var (name, body) in EdbSaveAutoLoadRowsTests.All()) Test(name, body);
 foreach (var (name, body) in EdbSaveNotionalTests.All()) Test(name, body);
+foreach (var (name, body) in EdbSaveCutFloorVibTests.All()) Test(name, body);
 foreach (var (name, body) in EdbSaveTablesProbe.All()) Test(name, body);
 foreach (var (name, body) in SdbSaveTests.All()) Test(name, body);
 foreach (var (name, body) in SdbSaveSweep.All()) Test(name, body);
