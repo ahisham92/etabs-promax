@@ -140,6 +140,16 @@ public static partial class EdbSave
 
         // The proof: the written file, read back, is the Engine's model.
         var back = EdbModel.Read(ProgramFile.Read(bytes));
+        // A steel code change puts back that code's own demand/capacity limit, as ETABS 23.2 did in H15a (AISC 360-22 to
+        // 360-16 set SRLimit 0.95, EdbEdits.SetSteelCode). When the Engine changed the code but left the limit as it was,
+        // the Engine takes the limit the file now holds, as ETABS's form shows it after the change (every-button test on
+        // Ahmed's run copy, 2026-12-06: AISC 360-22 with SRLIMIT 1 refused as "only in the file: ... SRLIMIT 0.95").
+        {
+            var (wasSteel, nowSteel, fileSteel) = (ProgramForms.E2kPreferences(before, "steel"), ProgramForms.E2kPreferences(target, "steel"), ProgramForms.E2kPreferences(back, "steel"));
+            if (wasSteel.GetValueOrDefault("CODE") != nowSteel.GetValueOrDefault("CODE") && wasSteel.GetValueOrDefault("SRLIMIT") == nowSteel.GetValueOrDefault("SRLIMIT")
+                && fileSteel.GetValueOrDefault("SRLIMIT") is { Length: > 0 } limit && limit != nowSteel.GetValueOrDefault("SRLIMIT"))
+                ProgramForms.SetPreferenceItems(target, "steel", new Dictionary<string, string> { ["e2k:SRLIMIT"] = limit });
+        }
         // A new load pattern gets its own linear static case, and a gravity one goes into the P-Delta load set, as ETABS
         // does it (EdbEdits.AddLoadPattern): those lines are the program's, not a difference.
         var added = target.LoadPatterns.Select(p => $"\"{p.Name}\"").Except(before.LoadPatterns.Select(p => $"\"{p.Name}\"")).ToList();
