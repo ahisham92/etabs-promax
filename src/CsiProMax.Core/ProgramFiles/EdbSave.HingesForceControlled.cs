@@ -76,10 +76,10 @@ public static partial class EdbSave
     }
 
     /// <summary>Each written force-controlled hinge against the record its rows make: the same, field for field, GUIDs aside.</summary>
-    static IEnumerable<string> ForceControlledRowDifferences(StructuralModel target, ICollection<string> hinges, byte[] written)
+    static IEnumerable<string> ForceControlledRowDifferences(StructuralModel target, ICollection<string> hinges, Lazy<ProgramModel> opened)
     {
         if (hinges.Count == 0) yield break;
-        var file = ProgramModel.Open(ProgramFile.Read(written));
+        var file = opened.Value;
         var list = file.Section(6).Items?.ElementAtOrDefault(11)?.Items ?? [];
         var edits = new EdbEdits(file);
         foreach (var name in hinges.Order(StringComparer.Ordinal))

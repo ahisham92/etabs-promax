@@ -60,6 +60,23 @@ static class EdbSaveTests
         var copy = Path.Combine(folder, "models", "run-copy.EDB");
         string Out(string name) => Path.Combine(Path.GetTempPath(), "cpm-edbsave-" + name + ".EDB");
 
+        // Link properties written from their form rows, then a second save with nothing changed (every-button test 2026-12-06:
+        // Gap, Hook, Rubber and Wen were refused on the save after the one that wrote them): the model takes the file's rows.
+        yield return ("edb save: links written from their form rows are not taken for a change by the next save", () =>
+        {
+            var work = Out("link-rows"); File.Copy(copy, work, overwrite: true);
+            var engine = new CsiProMax.Assistant.Etabs.OfflineEtabs();
+            engine.Replace((CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read")).Model, "");
+            var ctx = new CsiProMax.Assistant.FieldContext(CsiProMax.Assistant.Etabs.CsiProgram.Etabs, Path.GetTempPath(), engine);
+            ctx.Offer(CsiProMax.Assistant.Tools.DefineTools.All);
+            foreach (var (_, table, name, rows) in CsiProMax.Assistant.Etabs.EtabsLinkRoundTrip.Forms.Where(f => f.Name != "CPM-LLIN"))
+                ctx.Call("define_table_rows", new System.Text.Json.Nodes.JsonObject { ["table"] = table, ["name"] = name, ["rows"] = new System.Text.Json.Nodes.JsonArray(rows.Select(r => (System.Text.Json.Nodes.JsonNode)new System.Text.Json.Nodes.JsonObject(r.Select(kv => KeyValuePair.Create(kv.Key, (System.Text.Json.Nodes.JsonNode?)kv.Value)))).ToArray()) }.ToJsonString());
+            var first = engine.SaveIntoOpenedFile() ?? "";
+            Check(first.StartsWith("Saved", StringComparison.Ordinal), "the links were not written: " + first);
+            var second = engine.SaveIntoOpenedFile() ?? "";
+            Check(second.Contains("already holds"), "the second save: " + second);
+        });
+
         // Deletes in the middle of the lists, against ETABS 23.2's own deletes of the same objects (R10-R12, 2026-12-05):
         // only the mesh may differ (the writer drops every mesh; ETABS makes it again), and the save marks.
         var saves = Path.Combine(folder, "etabs-saves", "run-copy");
@@ -127,8 +144,8 @@ static class EdbSaveTests
                 {
                     if (name == "new_model" && !started) { started = true; Reload(); Row(name, "run copy", "the run copy read in place of a new model"); return; }
                     if (!started || tool.Ask == CsiProMax.Assistant.Tools.Ask.Never) return;
-                    if (++counter % shard[1] != shard[0]) return;
                     if (engine.Model.OpenedFrom is null) { Row(name, "NOT ON THE EDB", "the model is no longer the one read from the .EDB (the tool put another model in its place)"); Reload(); return; }
+                    if (++counter % shard[1] != shard[0]) return;
                     var watch = System.Diagnostics.Stopwatch.StartNew();
                     try
                     {
@@ -141,7 +158,15 @@ static class EdbSaveTests
                         Reload();
                     }
                 };
-                try { CsiProMax.Assistant.ModelerFieldSteps.Run(ctx, engine); }
+                // CPM_COMMANDS_FINAL=1: one more save after the last command, with whatever is still unsaved (with a shard
+                // such as 0/100000, the one save of the run: every gap said in one go, in minutes).
+                try
+                {
+                    CsiProMax.Assistant.ModelerFieldSteps.Run(ctx, engine);
+                    if (Environment.GetEnvironmentVariable("CPM_COMMANDS_FINAL") == "1" && engine.Model.OpenedFrom is not null)
+                        try { Row("FINAL", "WRITTEN", engine.SaveIntoOpenedFile() ?? ""); }
+                        catch (Exception ex) { Row("FINAL", "REFUSED", ex.Message.Replace('\n', ' ')); }
+                }
                 finally
                 {
                     var report = new System.Text.StringBuilder("# Engine commands saved into the run copy's .EDB\n\n| Tool | Outcome | Detail |\n| --- | --- | --- |\n");
@@ -196,6 +221,23 @@ static class EdbSaveTests
             model.LineAssigns.Add(new LineAssign { Label = label, Story = top, Section = section, Extra = [ModelEdit.LineAssignDefaults(LineKind.Brace)] });
             var r = EdbSave.Save(copy, model, Out("brace"));
             Check(r.Written, "refused: " + string.Join("; ", r.Refused));
+        });
+
+        // A brace drawn straight up (both ends on one plan spot) is a column in ETABS: R32 drew D900 vertically and ETABS
+        // kept column C114, the lowest free column label (every-button test 2026-12-06 refused D638/D639 as braces).
+        yield return ("edb save: a vertical brace is written as the column ETABS makes of it (R32's label C114)", () =>
+        {
+            var model = EdbSave.Open(copy);
+            var top = model.Stories[^1].Name;
+            var section = model.LineAssigns.First(x => model.Line(x.Label)?.Kind == LineKind.Brace).Section!;
+            model.Points.Add(new PlanPoint { Name = "99990", X = 990, Y = 990 });
+            var label = "D" + (model.Lines.Count + 1000);
+            model.Lines.Add(new LineObject { Label = label, Kind = LineKind.Brace, PointI = "99990", PointJ = "99990", StoriesBelowI = 1 });
+            model.LineAssigns.Add(new LineAssign { Label = label, Story = top, Section = section, Extra = [ModelEdit.LineAssignDefaults(LineKind.Brace)] });
+            var r = EdbSave.Save(copy, model, Out("vertical-brace"));
+            Check(r.Written, "refused: " + string.Join("; ", r.Refused));
+            var back = EdbSave.Open(Out("vertical-brace"));
+            Check(back.Line("C114") is { Kind: LineKind.Column } && back.LineAssigns.Any(x => x.Label == "C114" && x.Section == section), "no column C114 of " + section + " in the file");
         });
 
         // Define > Frame Sections > Rebar (define_frame_rebar): a column section's cover and tie material, as read back.
@@ -356,6 +398,37 @@ static class EdbSaveTests
             engine.Save();
             Check(engine.LastSave.Contains("nothing to save"), "second save: " + engine.LastSave);
             File.Delete(work);
+        });
+
+        // Every-button test (Ahmed 2026-12-06): the field test's set_program_form, the steel code AISC 360-16 with its
+        // preference table's PatLLF 0.75, was refused on the run copy as "read back: only in the Engine: STEELPREFERENCE
+        // SRLIMIT 0.95". Saved by the Engine into the run copy it is written with no refusal, and the file's PatternLLF
+        // is 0.75 as in ETABS 23.2's own save J01-steel-patllf.
+        yield return ("edb save: the steel code AISC 360-16 with PatLLF 0.75 from set_program_form saves into the run copy", () =>
+        {
+            var work = Out("steel-patllf");
+            File.Copy(copy, work, overwrite: true);
+            try
+            {
+                var opened = CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read by CSI ProMax itself");
+                var engine = new CsiProMax.Assistant.Etabs.OfflineEtabs(opened.Model);
+                var tool = CsiProMax.Assistant.Tools.DefineTools.All.First(t => t.Name == "set_program_form");
+                using var args = System.Text.Json.JsonDocument.Parse("""{"design":"steel","code":"AISC 360-16","table":"Steel Frame Design Preferences - AISC 360-16","values":{"PatLLF":"0.75"}}""");
+                tool.Run(args.RootElement, engine);
+                var said = engine.SaveIntoOpenedFile();
+                var p = ProgramModel.Open(work).Section(8).All("SteelPreferences").Single();
+                // The run copy is AISC 360-22 with a limit of 1: ETABS's change to 360-16 puts back 0.95 (H15a), and the
+                // Engine's form takes it.
+                Check(p.Field("Code")!.Text == "AISC 360-16" && p.Field("SRLimit")!.Double == 0.95, $"code {p.Field("Code")!.Text}, limit {p.Field("SRLimit")!.Double} in the file ({said})");
+                Check(ProgramForms.E2kPreferences(engine.Model, "steel").GetValueOrDefault("SRLIMIT") == "0.95", "the Engine's limit after the save: " + ProgramForms.E2kPreferences(engine.Model, "steel").GetValueOrDefault("SRLIMIT"));
+                var j01 = ProgramModel.Open(Path.Combine(folder, "..", "..", "edb-older-versions", "samples", "defs-J", "J01-steel-patllf.EDB")).Section(8).All("SteelPreferences").Single();
+                Check(p.Field("PatternLLF")!.Double == 0.75 && j01.Field("PatternLLF")!.Double == 0.75, $"PatternLLF {p.Field("PatternLLF")!.Double} in the file, {j01.Field("PatternLLF")!.Double} in J01");
+                // The field test then sets the limit 0.95 on the .e2k line: the file already holds it.
+                tool.Run(System.Text.Json.JsonDocument.Parse("""{"design":"steel","items":{"e2k:SRLIMIT":"0.95"}}""").RootElement, engine);
+                var again = engine.SaveIntoOpenedFile();
+                Check(again is not null, "second save: " + again);
+            }
+            finally { File.Delete(work); }
         });
 
         yield return ("edb save: a change the writer does not make is named and nothing is written", () =>

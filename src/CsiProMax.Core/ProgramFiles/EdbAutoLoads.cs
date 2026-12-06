@@ -21,7 +21,7 @@ public static class EdbAutoLoads
     {
         why = "";
         if (p.Auto is not { } def) { why = "it has no code load"; return null; }
-        var code = LateralCodes.Find(def.Kind, def.Code);
+        var code = LateralCodes.Find(def.Kind, def.Code, m.Target);
         if (code is null) { why = $"the {def.Kind.ToLowerInvariant()} code {def.Code} is not one the Engine has"; return null; }
         string Text(string key) => def.Get(key) ?? code.Params.FirstOrDefault(x => x.Key.Equals(key, StringComparison.OrdinalIgnoreCase))?.Default ?? "";
         if (m.Stories.Count < 2) { why = "the model has no stories above its base"; return null; }
@@ -47,12 +47,14 @@ public static class EdbAutoLoads
         // and read back to these words; L06: the four Ct and x choices of ASCE 7), with the Engine's inputs. A code
         // ETABS does not list (IBC, SBC, NSCP, UBC 94, BOCA, NBC 97, ECP, the Engine's own spectrum) is refused, as is an
         // input ETABS's record has no place for (coordinator 2026-12-05: never stand one code in for another).
-        var rest = SeismicWords(code, Text, def, out why);
+        double? hnM = m.StoryIndex(top) is var ti and >= 0 && m.StoryIndex(bottom) is var bi and >= 0 && CsiTables.ModelTables.UnitFactor(m.Units.Length) is { } toM
+            ? (m.Elevation(ti) - m.Elevation(bi)) * toM : null;
+        var rest = SeismicWords(code, Text, def, hnM, out why);
         return rest is null ? null : E2kText.Line([.. head, E2kText.Quote(rest[0]), .. tail, .. rest.Skip(1)]);
     }
 
     /// <summary>ETABS's code name then its words after the stories, for an Engine seismic code (null with why).</summary>
-    static List<string>? SeismicWords(LateralCode code, Func<string, string> text, LateralDef def, out string whyOut)
+    static List<string>? SeismicWords(LateralCode code, Func<string, string> text, LateralDef def, double? hnM, out string whyOut)
     {
         var why = "";
         var result = Body();
@@ -97,6 +99,8 @@ public static class EdbAutoLoads
                 if (at < 0) why = $"site class {text("SiteClass")}";
                 return at < 0 ? null : etabs[at];
             }
+            // NBCC's approximate period Ct hn^x (4.1.8.11), when the Engine's forces were not worked out (no weight yet).
+            double? NbccTa() => hnM is { } hn && hn > 0 ? ct * Math.Pow(hn, x) : null;
             string[] abcde = ["A", "B", "C", "D", "E"];
             List<string> w;
             switch (code.Family, code.Name)
@@ -157,7 +161,7 @@ public static class EdbAutoLoads
                 case ("nbcc", _):
                 {
                     // ETABS's NBCC Ct choices were not saved in their order: the Engine's period goes in as the user's.
-                    var t = userT ?? (def.Results.TryGetValue("T", out var tt) ? tt : (double?)null);
+                    var t = userT ?? (def.Results.TryGetValue("T", out var tt) ? tt : def.Results.TryGetValue("Ta", out var ta2) ? ta2 : (double?)null) ?? NbccTa();
                     var sys = text("System").ToLowerInvariant();
                     var type = sys.StartsWith("steel moment") ? "SMF" : sys.StartsWith("concrete") ? "CMF" : null;
                     if (t is null || type is null) { why = type is null ? $"the system {text("System")}: ETABS's own saves showed moment frames only" : "no period"; return null; }
@@ -232,7 +236,16 @@ public static class EdbAutoLoads
             if (V("FZ") != 0 || V("MX") != 0 || V("MY") != 0 || V("MZ") != 0) { why = $"joint {l.Object} at {l.Story} takes more than a horizontal force"; return null; }
             (groups.TryGetValue((l.Story, d), out var list) ? list : groups[(l.Story, d)] = []).Add((pt.X, pt.Y, V("FX"), V("FY")));
         }
-        if (groups.Count == 0) { why = "it has no forces"; return null; }
+        if (groups.Count == 0)
+        {
+            // No forces given yet: ETABS's User Loads with one row of zeros, at the range's top story and its first
+            // diaphragm (every-button test 2026-12-06: User Loads set before any load is entered).
+            var top = p.Auto?.Get("TopStory") is { Length: > 0 } t ? t : m.Stories[^1].Name;
+            if (!known.TryGetValue(top, out var at) || at.Count == 0) { why = $"it has no forces and story {top} has no diaphragm"; return null; }
+            var first = at.Select(q => q.D).Min(StringComparer.Ordinal)!;
+            var those = at.Where(q => q.D == first).ToList();
+            groups[(top, first)] = [(those.Average(q => q.X), those.Average(q => q.Y), 0, 0)];
+        }
         var key = wind ? "WIND" : "SEISMIC";
         var name = E2kText.Quote(p.Name);
         var lines = new List<string> { E2kText.Line(wind ? [key, name, E2kText.Quote("User Loads"), "REVERSIBLE", E2kText.Quote("No")] : [key, name, E2kText.Quote("User Loads")]) };

@@ -7,7 +7,7 @@ namespace CsiProMax.ProgramFiles;
 /// Fiber hinge definitions in the .EDB (batch K, K02-hinges-interacting, 2026-12-05). A new one is written from the form's
 /// rows (EdbEdits.AddFiberHinge) and the written record, read back as rows, must hold every value the Engine's give.
 /// FiberNum is not in ETABS 23.2's editing header (K02 dropped it), so it only orders the fibers; a stress-strain curve
-/// of a fiber's own (SSCurve) is refused: ETABS 23.2 did not take SSC1 and stored none, so where it lives is not seen.
+/// of a fiber's own (SSCurve) is refused, but for SSC1, which ETABS 23.2 took as its default and stored none (I02, K02).
 /// </summary>
 public static partial class EdbSave
 {
@@ -33,7 +33,10 @@ public static partial class EdbSave
         foreach (var r in rows)
             if (r.FirstOrDefault(kv => kv.Value.Length > 0 && !FiberHingeKeys.Contains(kv.Key)) is { Key: { } extra }) { why = $"a value the writer does not know yet ({extra})"; return null; }
         string V(string k) => rows.Select(r => r.GetValueOrDefault(k) ?? "").FirstOrDefault(v => v.Length > 0) ?? "";
-        if (rows.Any(r => (r.GetValueOrDefault("SSCurve") ?? "").Trim().Length > 0)) { why = "a fiber's own stress-strain curve (SSCurve; ETABS 23.2 did not take one in K02)"; return null; }
+        // SSC1, the name the form shows for the material's own curve, ETABS 23.2 did not recognise and took as its default,
+        // no curve of the fiber's own (I02 and K02: "Item SSC1 not recognized; default value assumed", read back blank):
+        // it is written as that default (Ahmed 2026-12-06). Any other curve name is still refused: no save shows one taken.
+        if (rows.FirstOrDefault(r => !DefaultCurve(r.GetValueOrDefault("SSCurve"))) is { } own) { why = $"a fiber's own stress-strain curve (SSCurve {own["SSCurve"]}; ETABS 23.2 took only SSC1, as its default, in I02 and K02)"; return null; }
         double? rel = null;
         if (dof == 12)
         {
@@ -64,6 +67,9 @@ public static partial class EdbSave
         return new EdbEdits.FiberHinge(dof, rel, fibers.OrderBy(f => f.At).Select(f => f.Fiber).ToList());
     }
 
+    /// <summary>A fiber's SSCurve that ETABS 23.2 keeps as no curve of its own: blank, or SSC1 (I02, K02).</summary>
+    static bool DefaultCurve(string? v) => (v ?? "").Trim() is var t && (t.Length == 0 || t.Equals("SSC1", StringComparison.OrdinalIgnoreCase));
+
     static IEnumerable<string> FiberHingeNames(StructuralModel m) => FiberHingeTables.Keys.SelectMany(t => m.DefinitionTables?.GetValueOrDefault(t) ?? []).Select(r => r.GetValueOrDefault("Name") ?? "").Where(n => n.Length > 0);
 
     /// <summary>The fiber hinges a save writes from their rows: names only the Engine's model has rows of, that parse.</summary>
@@ -83,14 +89,14 @@ public static partial class EdbSave
     }
 
     /// <summary>The written fiber hinge read back as the form's rows (the record's own values), against the Engine's rows.</summary>
-    static IEnumerable<string> FiberHingeRowDifferences(StructuralModel target, ICollection<string> hinges, byte[] written)
+    static IEnumerable<string> FiberHingeRowDifferences(StructuralModel target, ICollection<string> hinges, Lazy<ProgramModel> opened)
     {
         if (hinges.Count == 0) yield break;
-        var file = ProgramModel.Open(ProgramFile.Read(written));
+        var file = opened.Value;
         var list = file.Section(6).Items?.ElementAtOrDefault(11)?.Items ?? [];
         static string N(double x) => E2kText.Number(x);
         static bool Same(string a, string b) => a.Equals(b, StringComparison.OrdinalIgnoreCase) || E2kText.TryNumber(a, out var x) && E2kText.TryNumber(b, out var y) && Math.Abs(x - y) <= 1e-9 * Math.Max(1, Math.Abs(y))
-            || a == "User" && b.Equals("User Defined", StringComparison.OrdinalIgnoreCase);
+            || a == "User" && b.Equals("User Defined", StringComparison.OrdinalIgnoreCase) || a.Length == 0 && DefaultCurve(b);
         foreach (var name in hinges.Order(StringComparer.Ordinal))
         {
             var rec = list.FirstOrDefault(h => h.Field("Name")?.Text == name);

@@ -428,6 +428,7 @@ public static partial class EdbModel
                 1 => steel ? "Steel I/Wide Flange" : "Concrete I",
                 8 => steel ? "Steel Rectangular" : "Concrete Rectangular",
                 9 => steel ? "Steel Circle" : "Concrete Circle",
+                7 when steel => "Steel Pipe", // T02 of the big test (2026-12-06)
                 62 when !steel => "Concrete Trapezoid", // I10, K04 (2026-12-05)
                 var s => "Shape" + s,
             };
@@ -443,6 +444,7 @@ public static partial class EdbModel
                 1 => ["D", N(t3), "B", N(t2), "TF", N(D(f, 14)), "TW", N(D(f, 15)), "BB", N(D(f, 17)), "TFB", N(D(f, 18))],
                 8 => ["D", N(t3), "B", N(t2)],
                 9 => ["D", N(t3)],
+                7 => ["D", N(t3), "T", N(D(f, 15))],
                 62 => ["D", N(t3), "B", N(t2), "BB", N(D(f, 17))],
                 _ => ["D", N(t3), "B", N(t2)],
             };
@@ -782,7 +784,9 @@ public static partial class EdbModel
         /// the two words of ETABS's STEELPREFERENCE lines the Engine's form changes and the writer sets (H15a, H15b).</summary>
         void SteelPreference()
         {
-            var p = s8.Items!.Where(v => v.Kind == Kind.List && v.Items is not null).SelectMany(v => v.Items!).Where(v => v.Class == "SteelPreferences").ToList();
+            // Found at any depth, as the writer finds it (EdbEdits.SteelPreference): Ahmed's run copy keeps it elsewhere than
+            // 00-base does, and its STEELPREFERENCE line was missing from the text (every-button test, Ahmed 2026-12-06).
+            var p = s8.All("SteelPreferences").ToList();
             if (p.Count != 1 || p[0].Format != 15) return;
             Heading("STEEL DESIGN PREFERENCES");
             Line("STEELPREFERENCE", "CODE", Q(p[0].Field("Code")!.Text), "SRLIMIT", N(p[0].Field("SRLimit")!.Double));
