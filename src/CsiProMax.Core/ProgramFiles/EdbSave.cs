@@ -120,6 +120,18 @@ public static partial class EdbSave
         // Frames and areas relabelled in place (relabel_objects, Edit > Auto Relabel All): the same objects under other
         // labels. The bays are renamed first and the rest of the plan sees the Engine's model under the file's labels.
         var (lineLabels, areaLabels) = LabelRenames(before, planned);
+        // A relabel onto the label of an object the save deletes (replace_floors took F57 away, Auto Relabel gave F57 to
+        // another floor: every-button rerun 2026-12-06): the deleted one's bay takes a stand-in label first, so no two bays
+        // share a label before the delete.
+        foreach (var (map, labels) in new[] { (lineLabels, before.Lines.Select(l => l.Label)), (areaLabels, before.Areas.Select(a => a.Label)) })
+        {
+            var taken = labels.ToHashSet(StringComparer.Ordinal);
+            foreach (var to in map.Values.Where(v => taken.Contains(v) && !map.ContainsKey(v)).ToList())
+            {
+                var t = "CPM~" + to; while (taken.Contains(t) || map.ContainsValue(t)) t += "~";
+                map[to] = t;
+            }
+        }
         var clash = planned.Lines.Select(l => l.Label).Where(l => !lineLabels.ContainsValue(l) && lineLabels.ContainsKey(l))
             .Concat(planned.Areas.Select(a => a.Label).Where(l => !areaLabels.ContainsValue(l) && areaLabels.ContainsKey(l))).ToList();
         // A new object under a label the relabel took away (relabel_objects then a new wall W259 where W259 became W300,
@@ -1742,6 +1754,13 @@ public static partial class EdbSave
                     followed.Add("only in the Engine: " + Normal($"GROUP {t[1]} POINT {t[3]} {E2kText.Quote(under)}"));
             }
         }
+        // A group's place for an object this save deletes: the delete takes the object out of its groups, as ETABS does,
+        // and the read-back checks what is left (replace_floors on F57 of group Drop, every-button rerun 2026-12-06).
+        foreach (var d in diffs.Where(d => d.StartsWith("only in the file: GROUP ", StringComparison.Ordinal)))
+            if (E2kText.Tokenize(d["only in the file: ".Length..]) is { Count: 5 } gt && gt[2] is "LINE" or "AREA"
+                && (gt[2] == "LINE" ? was.LineAssigns.Exists(a => a.Label == E2kText.Unquote(gt[3]) && a.Story == E2kText.Unquote(gt[4])) && !now.LineAssigns.Exists(a => a.Label == E2kText.Unquote(gt[3]) && a.Story == E2kText.Unquote(gt[4]))
+                    : was.AreaAssigns.Exists(a => a.Label == E2kText.Unquote(gt[3]) && a.Story == E2kText.Unquote(gt[4])) && !now.AreaAssigns.Exists(a => a.Label == E2kText.Unquote(gt[3]) && a.Story == E2kText.Unquote(gt[4]))))
+                followed.Add(d);
         foreach (var d in diffs)
         {
             var word = d.Split(": ", 2)[1].Split(' ')[0];
