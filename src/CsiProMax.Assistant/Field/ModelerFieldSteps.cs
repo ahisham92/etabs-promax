@@ -849,7 +849,10 @@ public static class ModelerFieldSteps
         ctx.Tool("define_frame_shape", """{"name":"CPM-NP","shape":"Nonprismatic","rows":[{"StartSect":"CPM-W","EndSect":"CPM-W","LengthType":"Proportional","Length":"1","EI33Var":"Parabolic","EI22Var":"Linear"},{"StartSect":"CPM-W","EndSect":"CPM-PIPE","LengthType":"Proportional","Length":"1","EI33Var":"Linear","EI22Var":"Linear"}]}""",
             _ => FieldContext.Expect(CsiProMax.Model.FrameTableShapes.Rows(modeler.Model.FrameSections.Find(s => s.Name == "CPM-NP")!).Count == 2, "CPM-NP does not have its 2 segments"), "tool define_frame_shape, a nonprismatic section of 2 segments");
         ctx.Tool("frame_section_to_sd", """{"name":"CPM-ANGLE","convert":false}""",
-            _ => FieldContext.Expect(modeler.Model.FrameSections.Find(s => s.Name == "SDCPM-ANGLE")?.Shape == "SD Section", "Copy to SD Section made no SDCPM-ANGLE"), "tool frame_section_to_sd, Copy to SD Section");
+            // ETABS 23.2 names the copy FSec1 (the first free FSec<n>), not SD + its name (V03 of the big test, 2026-12-06).
+            a => FieldContext.Expect(a["name"]?.GetValue<string>() is { } made && made.StartsWith("FSec", StringComparison.Ordinal)
+                && modeler.Model.FrameSections.Find(s => s.Name == made)?.Shape == "SD Section"
+                && CsiProMax.Model.SectionDesigner.Lines(modeler.Model, made).Count == 2, "Copy to SD Section made no FSec<n> holding CPM-ANGLE's shape: " + a.ToJsonString()), "tool frame_section_to_sd, Copy to SD Section");
         // ETABS's Define > Load Patterns (every auto seismic and wind code) and Define > Load Cases forms, as the forms set them;
         // the ETABS part reads every value back (EtabsFormRoundTrip.Check).
         EtabsFormRoundTrip.Define(ctx, modeler);
