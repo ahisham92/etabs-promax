@@ -47,8 +47,8 @@ public sealed partial class EdbEdits
     /// CPM-G): the group by its place in the group list from 1.</summary>
     public void AddSectionCut(string name, string group)
     {
-        var groups = List(GroupsSection, 0, "groups");
-        var place = groups.FindIndex(g => g.Field("Name")?.Text == group) + 1;
+        // All, the group of everything, is the first in every save (I08 gave it 1).
+        var place = group == "All" ? 1 : List(GroupsSection, 0, "groups").FindIndex(g => g.Field("Name")?.Text == group) + 1;
         if (place < 1) throw Refused($"a section cut on group {group}, which the file does not have");
         var list = Model.Section(GroupsSection).Field("SectionCuts") ?? throw NoTemplate("the section cut list");
         list.Items ??= [];
