@@ -230,6 +230,10 @@ public static class EditTools
     private static JsonNode AddWallOpenings(JsonElement a, ICsiLink e)
     {
         var link = Offline(e);
+        // SAP2000 has no wall opening object (its areas have no opening kind, and its Draw menu no Draw Wall Openings): the
+        // opening was kept only in the Engine and never reached the .SDB (every-command test on P01, 2026-12-06).
+        if (link.Model.Target == ProgramOptions.Sap2000)
+            throw new ToolInputException("SAP2000 has no wall openings: draw the wall as the areas round the opening (add_walls / draw areas), as in SAP2000 itself.");
         var list = a.Items("openings").ToList();
         if (list.Count == 0) throw new ToolInputException("Give the openings.");
         var saved = ModelFile.ToJson(link.Model);

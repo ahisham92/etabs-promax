@@ -84,6 +84,14 @@ static class SapSourceTests
             var t = new Dictionary<string, List<Dictionary<string, string>>> { ["JOINT COORDINATES"] = [J("12942", "-2.7220892E-11"), J("12942", "0"), J("7", "0"), J("7", "1")] };
             CsiProMax.ProgramFiles.SdbSave.OneRowPerJoint(t);
             Check(t["JOINT COORDINATES"].Count == 3 && t["JOINT COORDINATES"][0]["Y"] == "-2.7220892E-11", "rows: " + t["JOINT COORDINATES"].Count);
+            // add_template on P01: a joint's entry in a diaphragm, and the diaphragm, written twice are one.
+            var c = new Dictionary<string, List<Dictionary<string, string>>>
+            {
+                ["JOINT CONSTRAINT ASSIGNMENTS"] = [new() { ["Joint"] = "2830~1", ["Constraint"] = "D1" }, new() { ["Joint"] = "2830~1", ["Constraint"] = "D1", ["Type"] = "Diaphragm" }, new() { ["Joint"] = "2830~1", ["Constraint"] = "D2" }],
+                ["CONSTRAINT DEFINITIONS - DIAPHRAGM"] = [new() { ["Name"] = "D1", ["Axis"] = "Z" }, new() { ["Name"] = "D1", ["Axis"] = "Z" }],
+            };
+            CsiProMax.ProgramFiles.SdbSave.OneRowPerJoint(c);
+            Check(c["JOINT CONSTRAINT ASSIGNMENTS"].Count == 2 && c["CONSTRAINT DEFINITIONS - DIAPHRAGM"].Count == 1, "constraint rows not one each");
         });
         yield return ("SAP2000 file: opened and written again, every table, row and field is the same (names, S33/S22, GUIDs, notes, tables with no form)", () =>
         {

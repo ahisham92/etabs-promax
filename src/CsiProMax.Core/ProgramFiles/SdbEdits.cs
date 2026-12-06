@@ -1910,6 +1910,36 @@ public sealed partial class SdbEdits
         Append("JointForceLoads", r, "Point", place, "a joint force", atEnd: true);
     }
 
+    /// <summary>The joint force record of a joint in a pattern, in the global system, with these six values (as the file's
+    /// table gives them), or a refusal naming it.</summary>
+    Value JointForce(string joint, string pattern, double[] was)
+    {
+        var place = PointPlace(joint);
+        var pat = PatternPlace1(pattern);
+        static bool Same(double a, double b) => a == b || Math.Abs(a - b) <= 1e-12 * Math.Max(Math.Abs(a), Math.Abs(b));
+        return (root.Field("JointForceLoads")?.Items ?? []).FirstOrDefault(r => Is(r, "TYJFLoad", 1) && r.Field("Point")?.Number == place && r.Field("Pattern")?.Number == pat
+                && r.Field("CoordSys")?.Number == 0 && r.Field("Values")?.Items is { } v && v.Count == was.Length && v.Select((x, i) => Same(x.Double, was[i])).All(b => b))
+            ?? throw new InvalidDataException($"The file has no joint force on joint {joint} in {pattern} of those values.");
+    }
+
+    /// <summary>Changes the six values of a joint force already in the file, in its own record (its place, pattern, system
+    /// and GUID stay): a code's story forces given again (set_lateral_load called twice on D19011, every-command test
+    /// 2026-12-06) change each joint's force in the pattern. The read-back proves the table.</summary>
+    public void ChangeJointForce(string joint, string pattern, double[] was, double[] values)
+    {
+        if (values.Length != 6 || was.Length != 6) throw new ArgumentException("A joint force is six values: F1 F2 F3 M1 M2 M3.");
+        Unlocked();
+        SetDoubles(JointForce(joint, pattern, was).Field("Values")!, values);
+    }
+
+    /// <summary>Takes a joint force out of the file's list (nothing else names a joint force by its place).</summary>
+    public void DeleteJointForce(string joint, string pattern, double[] was)
+    {
+        Unlocked();
+        root.Field("JointForceLoads")!.Items!.Remove(JointForce(joint, pattern, was));
+        Recount("JointForceLoads");
+    }
+
     /// <summary>A joint's added mass, as PointObj.SetMass does in the joint's own system (x053: joint 14, 1 and 1 in U1 and
     /// U2): the 20 bytes after the masses start with a 1, as the save had them.</summary>
     public void AddJointMass(string joint, double[] masses)
@@ -2595,6 +2625,10 @@ public sealed partial class SdbEdits
         if (f[FOptions] is { Kind: Kind.Raw } options) options.Bytes = new byte[options.Bytes.Length];
         foreach (var r in f[FReleases].Items ?? []) if (r.Items is null && r.Kind is Kind.Int32 or Kind.Int16 or Kind.Byte or Kind.Int64) r.Number = 0;
         f[39].Number = 1;
+        // A new frame's cardinal point is 10 (centroid), with no insertion record: a template with its cardinal point set
+        // (P01's CPM-Roof beams at 8, top centre) gave a copy 8 and no record, and setting its insertion point was then
+        // refused (replicate_objects, every-command test 2026-12-06). SetFrameInsertionPoint adds the record.
+        f[FCardinal].Number = 10;
         if (brace)
         {
             f[FOrientation].Number = 3;
