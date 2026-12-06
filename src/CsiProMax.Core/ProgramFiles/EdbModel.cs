@@ -294,6 +294,9 @@ public static partial class EdbModel
         void Steel(string name, Value s, Value m)
         {
             Line("MATERIAL", name, "FY", N(D(s, 0)), "FU", N(D(s, 1)), "FYE", N(D(s, 2)), "FUE", N(D(s, 3)));
+            // A steel's modal damping ratio, read as a concrete's is (series 3, 149b: the same damping record on every
+            // material): the Damping Parameters row the save writes (every-button test, Ahmed 2026-12-06).
+            if (m.Field("Damping") is { Items: not null } damping && damping.Items[0].Double != 0) Line("MATERIAL", name, "MODALRATIO", N(damping.Items[0].Double));
             // A user curve has no strains or final slope on that line: its points follow as STRAIN STRESS POINTID lines,
             // as for concrete (A992Fy50 in capture b13-sscurves, 2026-12-04).
             var user = I(s, 4) != 1;
