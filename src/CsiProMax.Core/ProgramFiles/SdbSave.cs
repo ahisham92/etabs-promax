@@ -142,14 +142,15 @@ public static class SdbSave
                 if (engine[table].Any(r => r.Keys.FirstOrDefault() is { } first && first.Equals(key, StringComparison.OrdinalIgnoreCase) && !alive.Contains(r[first])))
                     engine[table] = engine[table].Where(r => !(r.Keys.FirstOrDefault() is { } first && first.Equals(key, StringComparison.OrdinalIgnoreCase) && !alive.Contains(r[first]))).ToList();
         }
-        // A frame section the Engine deleted takes its concrete column or beam rebar row with it, as SAP2000 deletes it
-        // (every-command test 2026-12-06, delete_definition).
-        if (engine.TryGetValue("FRAME SECTION PROPERTIES 01 - GENERAL", out var general))
-        {
-            var sectionsNow = general.Select(r => S(r, "SectionName")).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            foreach (var table in engine.Keys.Where(t => t.StartsWith("FRAME SECTION PROPERTIES 0", StringComparison.OrdinalIgnoreCase) && !t.StartsWith("FRAME SECTION PROPERTIES 01", StringComparison.OrdinalIgnoreCase)).ToList())
-                engine[table] = engine[table].Where(r => !r.ContainsKey("SectionName") || sectionsNow.Contains(S(r, "SectionName"))).ToList();
-        }
+        // A frame or area section the Engine deleted takes every row of its own tables with it (rebar, time dependent,
+        // design parameters), as SAP2000 deletes them (every-command test 2026-12-06; sap-cmd3 E01-E04).
+        foreach (var (main, prefix, key) in new[] { ("FRAME SECTION PROPERTIES 01 - GENERAL", "FRAME SECTION PROPERTIES", "SectionName"), ("AREA SECTION PROPERTIES", "AREA SECTION PROPERT", "Section") })
+            if (engine.TryGetValue(main, out var general))
+            {
+                var sectionsNow = general.Select(r => S(r, key)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                foreach (var table in engine.Keys.Where(t => t.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && !t.Equals(main, StringComparison.OrdinalIgnoreCase)).ToList())
+                    engine[table] = engine[table].Where(r => !r.ContainsKey(key) || sectionsNow.Contains(S(r, key))).ToList();
+            }
         var gone = new HashSet<(string, string)>();
         foreach (var (table, key) in new[] { ("CONNECTIVITY - FRAME", "Frame"), ("CONNECTIVITY - AREA", "Area"), ("JOINT COORDINATES", "Joint") })
         {
@@ -927,6 +928,8 @@ public static class SdbSave
             var from = S(like, "Section"); var t = D(r, "Thickness"); var colour = S(r, "Color");
             DoSection($"add shell section {name} {N(t)} like {from}{(material is null ? "" : " in " + material)}", e => e.AddShellSection(name, from, t, Color(colour), material));
         }
+        // Deleted area sections (sap-cmd3 E02/E04: any place, the later ones move up).
+        foreach (var name in wasShells.Keys.Where(n => !ByKey(now, "AREA SECTION PROPERTIES", "Section").ContainsKey(n))) { owned.Add(("Section", name)); Delete($"delete area section {name}", e => e.DeleteAreaSection(name)); }
         // New tendon sections (by strand area, as PropTendon.SetProp option 1 saves them: sdb-buttons-2 Q12).
         var wasTendons = ByKey(was, "TENDON SECTION DEFINITIONS", "TendonSect");
         foreach (var (name, r) in ByKey(now, "TENDON SECTION DEFINITIONS", "TendonSect").Where(kv => !wasTendons.ContainsKey(kv.Key)))

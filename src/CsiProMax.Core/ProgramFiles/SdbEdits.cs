@@ -1401,18 +1401,50 @@ public sealed partial class SdbEdits
         Recount("Groups");
     }
 
-    /// <summary>Deletes the last frame section when no frame uses it, as PropFrame.Delete does (x021: BM300x600).</summary>
+    /// <summary>Deletes a frame section no frame uses, as PropFrame.Delete does (x021: BM300x600, the last; sap-cmd3
+    /// E01/E03: CPM-DEL1 before CPM-DEL2 on the pile and D19011): the sections after it move up one place, and every
+    /// frame's section place and every Section/AnalSect/DesignSect reference after it moves down one.</summary>
     public void DeleteFrameSection(string name)
     {
         Unlocked();
         var sections = List("FrameSections");
         var s = sections.FirstOrDefault(v => v.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no frame section {name}.");
-        if (s != sections[^1]) throw Refused($"deleting section {name}, which is not the last section; the places after it would move, which the saves did not show");
-        var place = sections.Count;
-        if (List("Frames").Any(f => f.Items?[FSection].Number == place)) throw Refused($"deleting section {name}, which a frame uses");
-        if (References(root, place, "Section", "AnalSect", "DesignSect")) throw Refused($"deleting section {name}, which something refers to");
-        sections.RemoveAt(sections.Count - 1);
+        var place = sections.IndexOf(s) + 1;
+        var frames = List("Frames");
+        if (frames.Any(f => f.Items?[FSection].Number == place)) throw Refused($"deleting section {name}, which a frame uses");
+        string[] names = ["Section", "AnalSect", "DesignSect"];
+        if (References(root, place, names)) throw Refused($"deleting section {name}, which something refers to");
+        var skip = new HashSet<Value>(frames.Select(f => f.Items![FSection]), ReferenceEqualityComparer.Instance);
+        sections.RemoveAt(place - 1);
         Recount("FrameSections");
+        foreach (var f in frames) if (f.Items![FSection].Number > place) f.Items[FSection].Number--;
+        Renumber(root, place, names, skip);
+    }
+
+    /// <summary>Deletes an area section no area uses, as PropArea.Delete does (sap-cmd3 E02/E04: CPM-SDEL1 before
+    /// CPM-SDEL2 on the pile and D19011): the sections after it move up one place, and every area's section place after
+    /// it moves down one.</summary>
+    public void DeleteAreaSection(string name)
+    {
+        Unlocked();
+        var sections = List("ShellSections");
+        var s = sections.FirstOrDefault(v => v.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no area section {name}.");
+        var place = sections.IndexOf(s) + 1;
+        var areas = List("Areas");
+        if (areas.Any(a => a.Items?[ASection].Number == place)) throw Refused($"deleting area section {name}, which an area uses");
+        sections.RemoveAt(place - 1);
+        Recount("ShellSections");
+        foreach (var a in areas) if (a.Items![ASection].Number > place) a.Items[ASection].Number--;
+    }
+
+    /// <summary>Moves down one every whole-number field with one of the names that holds a place after the deleted one.</summary>
+    static void Renumber(Value v, long place, string[] names, HashSet<Value> skip)
+    {
+        foreach (var item in v.Items ?? [])
+        {
+            if (item.Items is null && item.Name is { } n && names.Contains(n) && item.Kind is Kind.Int32 or Kind.Int16 or Kind.Int64 && item.Number > place && !skip.Contains(item)) item.Number--;
+            Renumber(item, place, names, skip);
+        }
     }
 
     /// <summary>Deletes a load case, as LoadCases.Delete does (x027: MODAL, the second of three): the cases after it move

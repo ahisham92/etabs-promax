@@ -1220,6 +1220,28 @@ static class SdbEditsTests
             Check(failures.Count == 0, string.Join("\n", failures));
         });
 
+        yield return ("SDB edits: a frame or area section deleted before another gives the records SAP2000 saved (CPM_SAP_CMD3)", () =>
+        {
+            // The sap-cmd3 batch (SAP2000 26.3, 2026-12-06, API only): E01 pile and E03 D19011 add frame sections CPM-DEL1
+            // and CPM-DEL2 (b) and then delete CPM-DEL1 (c); E02 pile and E04 D19011 do the same with area sections
+            // CPM-SDEL1 and CPM-SDEL2.
+            var dir = Environment.GetEnvironmentVariable("CPM_SAP_CMD3");
+            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return;
+            var failures = new List<string>();
+            void Same(string id, Action<SdbEdits> edit)
+            {
+                var m = ProgramModel.Open(Path.Combine(dir, id + "b.sdb"));
+                try { edit(new SdbEdits(m)); }
+                catch (InvalidDataException ex) { failures.Add($"{id}: refused: {ex.Message}"); return; }
+                var diff = Differences(Flatten(ProgramModel.Open(Path.Combine(dir, id + "c.sdb")).Section(1)), Flatten(Open(m.Write()).Section(1)));
+                if (diff.Length > 0) failures.Add($"{id}: {diff}");
+            }
+            Same("E01", e => e.DeleteFrameSection("CPM-DEL1"));
+            Same("E03", e => e.DeleteFrameSection("CPM-DEL1"));
+            Same("E02", e => e.DeleteAreaSection("CPM-SDEL1"));
+            Same("E04", e => e.DeleteAreaSection("CPM-SDEL1"));
+            if (failures.Count > 0) throw new Exception(string.Join("\n", failures));
+        });
         yield return ("SDB edits: uniform area loads in every direction and a deleted material before a used one give the records SAP2000 saved (CPM_SAP_CMD2)", () =>
         {
             // The sap-cmd2 batch (SAP2000 26.3, 2026-12-06): D07 to D12 are the pile model (big-test P01) with one uniform
