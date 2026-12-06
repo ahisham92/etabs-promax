@@ -814,8 +814,8 @@ public static partial class EdbSave
                 Do($"add nonprismatic section {f.Name} of {segments.Count} segment(s)", e => { e.AddNonprismaticSection(f.Name, segments); e.SetFrameSectionModifiers(f.Name, npMods); });
                 continue;
             }
-            // A steel angle (EdbEdits.AddSteelAngle, V01 of the big test; every-button test 2026-12-06, CPM-ANGLE), on the same
-            // copy as a steel I; legs or thicknesses that differ are refused by name there.
+            // A steel angle (EdbEdits.AddSteelAngle, V01 and V04-V06 of the big test; every-button test 2026-12-06, CPM-ANGLE),
+            // on the same copy as a steel I, equal or unequal legs and thicknesses.
             if (f.Shape == "Steel Angle" && (was.FrameSections.LastOrDefault(Rect) ?? was.FrameSections.LastOrDefault()) is { } angleLike)
             {
                 if (f.Number("D") is not { } ad || f.Number("B") is not { } ab || f.Number("TF") is not { } atf || f.Number("TW") is not { } atw) { No($"frame section {f.Name} ({f.Shape})"); continue; }
