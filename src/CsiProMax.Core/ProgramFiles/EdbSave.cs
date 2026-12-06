@@ -358,7 +358,7 @@ public static partial class EdbSave
             var written = EdbModel.E2kWithNames(ProgramFile.Read(bytes)).Names.Joints;
             differ.RemoveAll(d => userOnly.Contains(d) && E2kText.Tokenize(d[engineOnly.Length..]) is var t && written.ContainsKey((t[1].Trim('"'), t[2].Trim('"'))));
         }
-        differ.RemoveAll(d => d.StartsWith(fileOnly, StringComparison.Ordinal) && TendonUserJoint(d[fileOnly.Length..], target));
+        differ.RemoveAll(d => d.StartsWith(fileOnly, StringComparison.Ordinal) && (TendonUserJoint(d[fileOnly.Length..], target) || TendonDefaultLoad(d[fileOnly.Length..], target)));
         if (differ.Count > 0) return new Result(false, edits, differ.Select(d => "read back: " + d).OrderBy(d => d.Contains("Engine") ? 0 : 1).Take(12).ToList());
         var temp = output + ".writing";
         File.WriteAllBytes(temp, bytes);
