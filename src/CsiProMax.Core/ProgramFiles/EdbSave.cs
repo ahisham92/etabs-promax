@@ -122,16 +122,31 @@ public static partial class EdbSave
         var (lineLabels, areaLabels) = LabelRenames(before, planned);
         var clash = planned.Lines.Select(l => l.Label).Where(l => !lineLabels.ContainsValue(l) && lineLabels.ContainsKey(l))
             .Concat(planned.Areas.Select(a => a.Label).Where(l => !areaLabels.ContainsValue(l) && areaLabels.ContainsKey(l))).ToList();
-        if (clash.Count > 0) return new Result(false, edits, [$"relabelled objects together with new ones under the old labels ({string.Join(", ", clash.Take(5))}) are not written into the .EDB by the Engine yet"]);
+        // A new object under a label the relabel took away (relabel_objects then a new wall W259 where W259 became W300,
+        // every-button test 2026-12-06): it is planned under a stand-in label that no object has, and takes its own label
+        // at the end, once the relabel has freed it.
+        var (lineStandIns, areaStandIns) = (new Dictionary<string, string>(StringComparer.Ordinal), new Dictionary<string, string>(StringComparer.Ordinal));
+        string StandIn(string label, IEnumerable<string> taken) { var t = "CPM~" + label; while (taken.Contains(t)) t += "~"; return t; }
+        foreach (var l in planned.Lines.Select(l => l.Label).Where(l => !lineLabels.ContainsValue(l) && lineLabels.ContainsKey(l)).Distinct().ToList())
+            lineStandIns[l] = StandIn(l, before.Lines.Select(x => x.Label).Concat(planned.Lines.Select(x => x.Label)));
+        foreach (var l in planned.Areas.Select(a => a.Label).Where(l => !areaLabels.ContainsValue(l) && areaLabels.ContainsKey(l)).Distinct().ToList())
+            areaStandIns[l] = StandIn(l, before.Areas.Select(x => x.Label).Concat(planned.Areas.Select(x => x.Label)));
         if (lineLabels.Count + areaLabels.Count > 0)
         {
             planned = WithTables(E2kReader.Read(E2kWriter.Write(planned)), planned);
+            if (lineStandIns.Count + areaStandIns.Count > 0) ModelOps.RenameLabels(planned, lineStandIns, areaStandIns);
             ModelOps.RenameLabels(planned, lineLabels.ToDictionary(x => x.Value, x => x.Key), areaLabels.ToDictionary(x => x.Value, x => x.Key));
         }
         var autos = new Dictionary<string, string>(StringComparer.Ordinal);
         var plan = Plan(before, planned, names, refused, edits, autos);
         if (lineLabels.Count + areaLabels.Count > 0) { plan.Insert(0, ($"relabel {lineLabels.Count} frames and {areaLabels.Count} areas", e => e.RenameLabels(lineLabels, areaLabels))); edits.Insert(0, $"relabel {lineLabels.Count} frames and {areaLabels.Count} areas"); }
         foreach (var (from, to) in Enumerable.Reverse(renamed)) { plan.Insert(0, ($"rename story {from} to {to}", e => e.RenameStory(from, to))); edits.Insert(0, $"rename story {from} to {to}"); }
+        if (lineStandIns.Count + areaStandIns.Count > 0)
+        {
+            var (ls, ars) = (lineStandIns.ToDictionary(x => x.Value, x => x.Key), areaStandIns.ToDictionary(x => x.Value, x => x.Key));
+            plan.Add(($"label {ls.Count + ars.Count} new objects with the labels the relabel freed", e => e.RenameLabels(ls, ars)));
+            edits.Add($"label {ls.Count + ars.Count} new objects with the labels the relabel freed");
+        }
         // SAFE's .FDB takes only the edits proven on SAFE's own files: each written into the 12 SAFE 23.01 project
         // files and SAFE 22.7's and 23.1's own saves (colleague's field test, 2026-12-05), read back as the change and
         // every section written back byte for byte (Ahmed 2026-12-06). Any other step is refused by name.
