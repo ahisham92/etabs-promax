@@ -379,6 +379,18 @@ PunchResult@1: o b*202 L(i) L(i) o o
 PunchResults@2: b*4 i b*4 i:Index b*12 i d d d:Z d d d b*4 d o o b*6 d i o
 Joint@8: s:Name i:Number i:Story i i i:Flags i d:X d:Y d:Z d d d d i:NumConnected b b b b L(b) L(b) d d d d o o M(d) d d d b i s:Guid o:Mass o L(o) L(o) b*9 i b b b o b b   # the second list holds the joint's ground displacements (L09, run copy saved by 23.2, 2026-12-05)
 Section@4: L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o)
+# Tendons, the seventh list of section 4 (W01 and W02 of request W, ETABS 23.2, 2026-12-06: CPM-TEN, a reverse parabola jacked
+# from both ends with fixed losses, and CPM-TEN2, a parabola jacked from the I end with detailed losses). Joints are 1-based
+# places in the joints; the curve holds the plan points at the slab's level; the spans' heights and the drawing points are
+# elevations; the drawing points are 21 along the tendon whatever its spans.
+S_TendonObject@4: s:Name b i:Story i b:Bonded L(b) L(b) b d:Length i:NumPoints i:Strands i:Section i L(i):Joints L(o):Curves b i:NumSupports L(o):Supports L(o):Spans i:NumDrawing L(o):Drawing o:Load i b d:MinRadius L(o) L(o)
+S_TendonSupport@1: i:Type d:RD
+S_TendonSpan@2: i:Type d:L d:A d:B d:C d d:ZL d:ZC d d:ZR d d d d
+S_TendonDrawingPoint@1: d:X d:Y d:Z d:RD d d L(d) L(d)
+S_TendonLoad@1: i:Final i:Transfer d:Stress i:JackFrom i:LossType o:Percent o:Fixed o:Detailed
+S_TendonLossSimple@1: d:Stressing d:LongTerm
+S_TendonLossDetailed@1: d:Wobble d:Curvature d:ElasticShort d:AnchorSlip d:Creep d:Shrinkage d:Relaxation d d d
+S_TendonDatumOffsetForDisplay@1: i b b b
 FrameHingeAssign@2: s:Guid i i b o:Overwrite o:Property
 FrameHingeAssign.23.05@2: s:Guid i i L(o):Hinges o:Overwrite o:Property d d b i i d i b   # the hinges assigned to the frame: 410 of edits4 (an auto M3 hinge on beam 31), 410b; the last eight fields were read as the property's until then
 FrameHingeAssign@1: s:Guid i b o:Overwrite b
