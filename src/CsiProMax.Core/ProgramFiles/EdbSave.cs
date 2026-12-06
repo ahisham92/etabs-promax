@@ -89,6 +89,7 @@ public static partial class EdbSave
         CutWords(target);
         LayerLines(target);
         TrapezoidLines(before, target);
+        VerticalBracesAsColumns(before, target);
         // A notional pattern's row (Auto Notional Loads) goes on the pattern's line, as ETABS's .e2k says it (J02).
         NotionalWords(target);
         RowPatterns(target);
@@ -1942,6 +1943,29 @@ public static partial class EdbSave
     /// <summary>The forms' table rows of every definition and assignment, by name, as one text to compare.</summary>
     /// <summary>A new concrete trapezoid the Engine keeps as its table's row (define_frame_shape: t3, t2, t2b) goes to the
     /// file as ETABS's own line says it (K04: SHAPE "Concrete Trapezoid" D B BB), which the trapezoid writer takes.</summary>
+    /// <summary>A new brace standing straight up from the level below (both ends on one plan spot) is a column in ETABS:
+    /// R32 on Ahmed's run copy (2026-12-05) drew D900 vertically and ETABS kept it as column C114 (the lowest free column
+    /// label), design orientation column. The Engine's model takes the same change before the plan, so the column path
+    /// writes it. Only where nothing else names the brace (loads, carried lines), so a rename loses nothing.</summary>
+    static void VerticalBracesAsColumns(StructuralModel before, StructuralModel target)
+    {
+        foreach (var line in target.Lines.Where(l => l.Kind == LineKind.Brace && l.StoriesBelowI == 1 && before.Lines.All(b => b.Label != l.Label)).ToList())
+        {
+            if (target.Point(line.PointI) is not { } pi || target.Point(line.PointJ) is not { } pj || pi.X != pj.X || pi.Y != pj.Y || pi.Below != 0 || pj.Below != 0) continue;
+            if (target.LineAssigns.Count(a => a.Label == line.Label) != 1 || target.LineLoads.Any(l => l.Object == line.Label)) continue;
+            var quoted = "\"" + line.Label + "\"";
+            if (target.Passthrough.Any(r => r.Lines.Any(l => l.Contains(quoted, StringComparison.Ordinal)))) continue;
+            var used = target.Lines.Select(l => l.Label).ToHashSet(StringComparer.Ordinal);
+            var n = 1;
+            while (used.Contains("C" + n)) n++;
+            var label = "C" + n;
+            foreach (var a in target.LineAssigns.Where(a => a.Label == line.Label)) a.Label = label;
+            line.Label = label;
+            line.Kind = LineKind.Column;
+            line.PointJ = line.PointI;
+        }
+    }
+
     static void TrapezoidLines(StructuralModel before, StructuralModel target)
     {
         const string shape = "Concrete Trapezoid";

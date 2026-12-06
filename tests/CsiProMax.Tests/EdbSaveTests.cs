@@ -223,6 +223,23 @@ static class EdbSaveTests
             Check(r.Written, "refused: " + string.Join("; ", r.Refused));
         });
 
+        // A brace drawn straight up (both ends on one plan spot) is a column in ETABS: R32 drew D900 vertically and ETABS
+        // kept column C114, the lowest free column label (every-button test 2026-12-06 refused D638/D639 as braces).
+        yield return ("edb save: a vertical brace is written as the column ETABS makes of it (R32's label C114)", () =>
+        {
+            var model = EdbSave.Open(copy);
+            var top = model.Stories[^1].Name;
+            var section = model.LineAssigns.First(x => model.Line(x.Label)?.Kind == LineKind.Brace).Section!;
+            model.Points.Add(new PlanPoint { Name = "99990", X = 990, Y = 990 });
+            var label = "D" + (model.Lines.Count + 1000);
+            model.Lines.Add(new LineObject { Label = label, Kind = LineKind.Brace, PointI = "99990", PointJ = "99990", StoriesBelowI = 1 });
+            model.LineAssigns.Add(new LineAssign { Label = label, Story = top, Section = section, Extra = [ModelEdit.LineAssignDefaults(LineKind.Brace)] });
+            var r = EdbSave.Save(copy, model, Out("vertical-brace"));
+            Check(r.Written, "refused: " + string.Join("; ", r.Refused));
+            var back = EdbSave.Open(Out("vertical-brace"));
+            Check(back.Line("C114") is { Kind: LineKind.Column } && back.LineAssigns.Any(x => x.Label == "C114" && x.Section == section), "no column C114 of " + section + " in the file");
+        });
+
         // Define > Frame Sections > Rebar (define_frame_rebar): a column section's cover and tie material, as read back.
         yield return ("edb save: a column section's rebar changed is written", () =>
         {
