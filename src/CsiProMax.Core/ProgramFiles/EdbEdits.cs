@@ -2136,6 +2136,22 @@ public sealed partial class EdbEdits
 
     const int FCardinalFlag = 61;
 
+    /// <summary>Gives a new beam the cardinal point of a beam drawn in ETABS's window: the point alone, with no offset
+    /// record and the stiffness flag left at 0, as the beams ETABS 23.2 drew on Ahmed's run copy hold CARDINALPT 8 (B608,
+    /// B611, B613) with no TRANSFORMSTIFF and no OFFSETSYS line.</summary>
+    public void SetDrawnCardinalPoint(string frame, int point)
+    {
+        if (point is < 1 or > 11) throw Refused($"cardinal point {point}");
+        var record = Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", 17);
+        if (record.Items![FOffset].Class is not null || record.Items[FCardinalFlag].Number != 0) throw Refused($"frame {frame}, copied with an insertion offset");
+        record.Field("CardinalPoint")!.Number = point;
+        Changed();
+    }
+
+    /// <summary>A frame's cardinal point as the file holds it.</summary>
+    public int CardinalPointOf(string frame)
+        => (int)Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", 17).Field("CardinalPoint")!.Number;
+
 
     List<Value> PropertyList(string list, string what) => Model.Section(PropertiesSection).Field(list)?.Items ?? throw NoTemplate(what);
 
