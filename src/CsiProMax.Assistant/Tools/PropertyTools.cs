@@ -66,6 +66,10 @@ public static class PropertyTools
             Ask.Changes, (a, e) =>
             {
                 var link = Offline(e);
+                // SAP2000 26.3's Frame Properties form has no Convert to SD Section or Copy to SD Section (PC operator,
+                // 2026-12-06, kind H of the button test): those are ETABS's own.
+                if (link.Model.Target == "sap2000")
+                    throw new ToolInputException("SAP2000 has no Convert to SD Section or Copy to SD Section: its Frame Properties form has Import New, Add New, Add Copy, Modify/Show and Delete.");
                 var convert = a.TryGetProperty("convert", out var c) && c.ValueKind == JsonValueKind.True;
                 var s = Core(() => link.Edit(m => FrameTableShapes.ToSd(m, a.Need("name"), convert)));
                 return new JsonObject { ["name"] = s.Name, ["shape"] = s.Shape };
