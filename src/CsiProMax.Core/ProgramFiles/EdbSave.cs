@@ -29,8 +29,12 @@ public static partial class EdbSave
         if (t.Count < 3 || t[0] != "POINT") return false;
         var n = t[1].Trim('"');
         if (m.PointAssigns.Any(a => a.Point == n) || m.Lines.Any(l => l.PointI == n || l.PointJ == n) || m.Areas.Any(a => a.PointNames.Contains(n))) return false;
+        // A carried line names the point unless the name is only the line's own (REBARDEFINITION "25" is a rebar size, not
+        // point 25: every-command test on 00-base 2026-12-06, replace_floors refused over a lone POINT "25").
         var quoted = "\"" + n + "\"";
-        return !m.Passthrough.Any(r => r.Lines.Any(l => l.Contains(quoted, StringComparison.Ordinal)));
+        return !m.Passthrough.Any(r => r.Lines.Any(l => l.Contains(quoted, StringComparison.Ordinal) && NamesPoint(E2kText.Tokenize(l), quoted)));
+        static bool NamesPoint(List<string> t, string quoted) =>
+            t.Skip(2).Contains(quoted) || t.Count > 1 && t[1] == quoted && (t[0].StartsWith("POINT", StringComparison.Ordinal) || t[0].StartsWith("JOINT", StringComparison.Ordinal));
     }
 
     /// <summary>Takes out of the Engine's model what ETABS deleted with the objects: the lines read back without them
@@ -67,6 +71,8 @@ public static partial class EdbSave
         var file = ProgramFile.Read(path);
         var model = EdbModel.Read(file);
         model.Target = file.Program.StartsWith("SAFE", StringComparison.Ordinal) ? "safe" : "etabs";
+        // The cases set not to run (field 58 of each case: run-flags R01), so a save compares like with like.
+        if (model.Target == "etabs") RunCases.SetNotRun(model, EdbEdits.CasesNotRun(ProgramModel.Open(file)));
         return model;
     }
 
@@ -257,6 +263,17 @@ public static partial class EdbSave
         var fileModel = new Lazy<ProgramModel>(() => ProgramModel.Open(file));
         var plan = Plan(before, planned, names, refused, edits, autos, name => EdbEdits.HasOutline(fileModel.Value, name));
         AssignRowSteps(before, planned, names, plan, edits, refused);
+        // Analyze > Set Load Cases to Run: each case whose run flag changed (run-flags R01, R02; the every-command test on
+        // 00-base wrote nothing for set_load_cases_to_run, 2026-12-06).
+        var (offWas, offNow) = (EdbEdits.CasesNotRun(fileModel.Value), RunCases.NotRun(target));
+        foreach (var c in target.LoadCases.Where(c => offWas.Contains(c.Name) != offNow.Contains(c.Name)))
+        {
+            var (name, run) = (c.Name, !offNow.Contains(c.Name));
+            var first = c.Lines.Select(l => E2kText.Value(l, "LOADPAT")).FirstOrDefault(v => v is not null) is { } q ? E2kText.Unquote(q) : null;
+            var what = $"load case {name}: {(run ? "run" : "do not run")}";
+            plan.Add((what, e => e.SetRunCase(name, run, first)));
+            edits.Add(what);
+        }
         // A beam overwrite's LLRF into the frame's design record (edits3 184).
         FrameRowPlan(planned, file, names, plan, edits);
         NotesPlan(planned, file, plan, edits);
@@ -1504,7 +1521,14 @@ public static partial class EdbSave
             var (cpWas, cpNow) = (Number(old.Extra, "CARDINALPT"), Number(a.Extra, "CARDINALPT"));
             if (cpWas != cpNow)
             {
-                if (cpWas is null && cpNow is { } cp) Do($"{label}: cardinal point {N(cp)}", e => e.SetCardinalPoint(unique, (int)cp));
+                // The Engine's words say which of ETABS's two ways it is: CARDINALPT alone is the point with no offset record and
+                // the stiffness flag 0, as ETABS 23.2 keeps beams drawn in its window (B608, B611, B613 of the run copy); with
+                // TRANSFORMSTIFF "Yes" and OFFSETSYS LOCAL it is the point, the flag and an offset record, as SetInsertionPoint
+                // saved it (135 of series 3). Either reads back as the Engine has it (every-command test on 00-base
+                // 2026-12-06: assign_frame_data cardinal 8 read back with OFFSETSYS LOCAL and TRANSFORMSTIFF the Engine lacked).
+                var transformed = E2kText.Unquote(Text(a.Extra, "TRANSFORMSTIFF") ?? "").Equals("Yes", StringComparison.OrdinalIgnoreCase);
+                if (cpWas is null && cpNow is { } cp && transformed) Do($"{label}: cardinal point {N(cp)}, stiffness transformed", e => e.SetCardinalPoint(unique, (int)cp));
+                else if (cpWas is null && cpNow is { } cp2) Do($"{label}: cardinal point {N(cp2)}", e => e.SetDrawnCardinalPoint(unique, (int)cp2));
                 else No($"{label}: cardinal point {(cpNow is { } x ? N(x) : "10")}");
             }
             // End length offsets of the user's (assign_frame_data / assign_joint_data), where the frame had none.
@@ -1524,7 +1548,9 @@ public static partial class EdbSave
                     Do($"{label}: output stations at least {N(count)}", e => e.SetMinimumStations(unique, (int)count));
                 else No($"{label}: output stations by spacing ({Text(a.Extra, "MAXSTASPC")}); only a least number is proven (A05)");
             }
-            string[] handled = [.. FrameModifierKeys, "RELEASE", "PIER", "SPANDREL", "CARDINALPT", "LENGTHOFFI", "LENGTHOFFJ", "RIGIDZONE", "MINNUMSTA", "MAXSTASPC"];
+            string[] handled = [.. FrameModifierKeys, "RELEASE", "PIER", "SPANDREL", "CARDINALPT", "LENGTHOFFI", "LENGTHOFFJ", "RIGIDZONE", "MINNUMSTA", "MAXSTASPC",
+                // The stiffness transform and the local offset system come with a new cardinal point (above), not alone.
+                .. cpWas != cpNow && cpWas is null ? new[] { "TRANSFORMSTIFF", "OFFSETSYS" } : []];
             if (Rest(old.Extra, "ANG", handled) != Rest(a.Extra, "ANG", handled)) No($"{label}: other assignments ({Rest(a.Extra, "ANG", handled)})");
         }
 

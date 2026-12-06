@@ -43,10 +43,32 @@ public static class SdbSave
         var was = Tables(opened);
         var now = Tables(target);
         NoStoryGroups(was, now, target);
+        KeepObjectJoints(was, now);
         OneRowPerJoint(now);
         ColumnRebar(opened, target, now);
         OffsetsWithLength(was, now);
         return Save(file, Path.GetFileNameWithoutExtension(source), was, now, output);
+    }
+
+    /// <summary>A joint of the file that a solid, cable, tendon or link still uses stays: the Engine writes joints from its
+    /// frames, areas and points, so when convert_areas_to_solids takes area 62 off the pile model its corner 138, now the
+    /// two solids' middle joint, had no row and read as deleted (every-command test, 2026-12-06). SAP2000 keeps such a
+    /// joint; the file's row is put back.</summary>
+    internal static void KeepObjectJoints(Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now)
+    {
+        var rows = now.GetValueOrDefault("JOINT COORDINATES");
+        if (rows is null) return;
+        var have = rows.Select(r => S(r, "Joint")).ToHashSet(StringComparer.Ordinal);
+        var filed = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
+        foreach (var r in was.GetValueOrDefault("JOINT COORDINATES") ?? []) filed.TryAdd(S(r, "Joint"), r);
+        foreach (var table in new[] { "CONNECTIVITY - SOLID", "CONNECTIVITY - CABLE", "CONNECTIVITY - TENDON", "CONNECTIVITY - LINK" })
+            foreach (var r in now.GetValueOrDefault(table) ?? [])
+                foreach (var (k, v) in r)
+                    if (k.StartsWith("Joint", StringComparison.OrdinalIgnoreCase) && !have.Contains(v) && filed.TryGetValue(v, out var row))
+                    {
+                        rows.Add(new Dictionary<string, string>(row, StringComparer.OrdinalIgnoreCase));
+                        have.Add(v);
+                    }
     }
 
     /// <summary>SAP2000 keeps a frame's end offsets as parts of its length, so a frame made longer by a joint moved keeps
@@ -658,7 +680,7 @@ public static class SdbSave
         var wasJoints = ByKey(was, "JOINT COORDINATES", "Joint");
         // Joints a new frame or area uses are made with it, as SAP2000 makes them (PR 531 AddJoint forObject).
         var usedByNew = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var (table, key) in new[] { ("CONNECTIVITY - FRAME", "Frame"), ("CONNECTIVITY - AREA", "Area") })
+        foreach (var (table, key) in new[] { ("CONNECTIVITY - FRAME", "Frame"), ("CONNECTIVITY - AREA", "Area"), ("CONNECTIVITY - SOLID", "Solid") })
         {
             var had = ByKey(was, table, key);
             foreach (var r in T(now, table).Where(r => !had.ContainsKey(S(r, key)))) foreach (var (k, v) in r) if (k.StartsWith("Joint", StringComparison.OrdinalIgnoreCase)) usedByNew.Add(v);
@@ -770,6 +792,64 @@ public static class SdbSave
             owned.Add(("Area", name));
             Delete($"delete area {name}", e => e.DeleteArea(name));
         }
+        // Solids, their properties and edge constraints (sap-kinds-am S01 to S06, SAP2000 26.3, 2026-12-06: SdbEdits.Solids).
+        var wasSolidProps = ByKey(was, "SOLID PROPERTY DEFINITIONS", "SolidProp");
+        foreach (var (name, r) in ByKey(now, "SOLID PROPERTY DEFINITIONS", "SolidProp"))
+        {
+            Handled("SOLID PROPERTY DEFINITIONS", r);
+            // SAP2000's names ignore case: SetProp("SOLID1") on a model with Solid1 sets that one, name and all (S01).
+            var old = wasSolidProps.GetValueOrDefault(name) ?? wasSolidProps.FirstOrDefault(kv => kv.Key.Equals(name, StringComparison.OrdinalIgnoreCase)
+                && !ByKey(now, "SOLID PROPERTY DEFINITIONS", "SolidProp").ContainsKey(kv.Key)).Value;
+            if (old is not null) Handled("SOLID PROPERTY DEFINITIONS", old);
+            if (old is not null && Row(old) == Row(r)) continue;
+            var changed = old is null ? [] : r.Keys.Union(old.Keys).Where(k => Value(S(old, k)) != Value(S(r, k))).ToList();
+            var (material, colour) = (S(r, "Material"), S(r, "Color"));
+            if (material.Length == 0 || D(r, "MatAngleA") != 0 || D(r, "MatAngleB") != 0 || D(r, "MatAngleC") != 0 || S(r, "InComp") is { Length: > 0 } ic && !ic.Equals("Yes", StringComparison.OrdinalIgnoreCase)
+                || changed.Any(k => k is not ("SolidProp" or "Material" or "Color" or "GUID")))
+            { No($"solid property {name} ({Row(r)})"); continue; }
+            long c;
+            try { c = colour.Length == 0 && old is not null ? Color(S(old, "Color")) : Color(colour.Length == 0 ? "Green" : colour); } catch (InvalidDataException) { No($"solid property {name}'s colour {colour}"); continue; }
+            owned.Add(("SolidProp", name));
+            DoSection($"{(old is null ? "add" : "set")} solid property {name} of {material}", e => e.SetSolidProperty(name, material, c));
+        }
+        var wasSolids = ByKey(was, "CONNECTIVITY - SOLID", "Solid");
+        var nowSolids = ByKey(now, "CONNECTIVITY - SOLID", "Solid");
+        var wasSolidAssigns = ByKey(was, "SOLID PROPERTY ASSIGNMENTS", "Solid");
+        var nowSolidAssigns = ByKey(now, "SOLID PROPERTY ASSIGNMENTS", "Solid");
+        var wasEdges = ByKey(was, "SOLID EDGE CONSTRAINT ASSIGNMENTS", "Solid");
+        var nowEdges = ByKey(now, "SOLID EDGE CONSTRAINT ASSIGNMENTS", "Solid");
+        foreach (var (name, r) in nowSolids)
+        {
+            Handled("CONNECTIVITY - SOLID", r);
+            var prop = nowSolidAssigns.TryGetValue(name, out var pa) ? S(pa, "SolidProp") : "";
+            if (pa is not null) Handled("SOLID PROPERTY ASSIGNMENTS", pa);
+            var edge = nowEdges.TryGetValue(name, out var ea) && Yes(ea, "Constrained");
+            if (ea is not null) Handled("SOLID EDGE CONSTRAINT ASSIGNMENTS", ea);
+            if (!wasSolids.TryGetValue(name, out var old))
+            {
+                var joints = Enumerable.Range(1, 8).Select(i => S(r, "Joint" + i.ToString(CultureInfo.InvariantCulture))).ToList();
+                if (prop.Length == 0 || joints.Any(j => j.Length == 0)) { No($"solid {name}"); continue; }
+                owned.Add(("Solid", name));
+                Do($"add solid {name} on joints {string.Join(" ", joints)}, {prop}", e => e.AddSolid(joints, prop, name));
+                if (edge) Do($"solid {name}: edge constraint", e => e.SetSolidEdgeConstraint(name, true));
+                continue;
+            }
+            Handled("CONNECTIVITY - SOLID", old);
+            if (wasSolidAssigns.TryGetValue(name, out var olda)) Handled("SOLID PROPERTY ASSIGNMENTS", olda);
+            var wasEdge = wasEdges.TryGetValue(name, out var olde) && Yes(olde, "Constrained");
+            if (olde is not null) Handled("SOLID EDGE CONSTRAINT ASSIGNMENTS", olde);
+            if (Row(old.Where(kv => kv.Key != "GUID").ToDictionary()) != Row(r.Where(kv => kv.Key != "GUID").ToDictionary())) { No($"a change to solid {name}'s joints"); continue; }
+            if (olda is not null && pa is not null && S(olda, "SolidProp") != prop) No($"solid {name}: property {prop}");
+            if (wasEdge != edge) Do($"solid {name}: edge constraint {(edge ? "on" : "off")}", e => e.SetSolidEdgeConstraint(name, edge));
+        }
+        foreach (var name in wasSolids.Keys.Where(n => !nowSolids.ContainsKey(n)).OrderByDescending(n => n, Numeric))
+        {
+            Handled("CONNECTIVITY - SOLID", wasSolids[name]);
+            if (wasSolidAssigns.TryGetValue(name, out var olda)) Handled("SOLID PROPERTY ASSIGNMENTS", olda);
+            if (wasEdges.TryGetValue(name, out var olde)) Handled("SOLID EDGE CONSTRAINT ASSIGNMENTS", olde);
+            owned.Add(("Solid", name));
+            Delete($"delete solid {name}", e => e.DeleteSolid(name));
+        }
         foreach (var name in wasJoints.Keys.Where(n => !nowJoints.ContainsKey(n)).OrderByDescending(n => n, Numeric))
         {
             Handled("JOINT COORDINATES", wasJoints[name]);
@@ -875,7 +955,26 @@ public static class SdbSave
                 var same = string.Join("\n", old.Select(Row)) == string.Join("\n", rows.Select(Row))
                     || kept.Count < old.Count && kept.Count == rows.Count && Entries(kept) == Entries(rows) && Head(old) == Head(rows);
                 static string Head(List<Dictionary<string, string>> rs) => S(rs.FirstOrDefault(r => S(r, "ComboType") != "") ?? [], "ComboType") is { Length: > 0 } t ? t : "Linear Add";
-                if (!same) No($"a change to combination {name}");
+                if (same) continue;
+                // A linear combination given new cases (the first row's options unchanged): Convert Combos to Nonlinear
+                // Cases when its one entry is a new nonlinear static case at 1 (sap-kind-cd N02, N03), else its new list.
+                var entriesNow = rows.Select(r => (S(r, "CaseName"), D(r, "ScaleFactor"))).ToList();
+                static string Options(Dictionary<string, string> r) => Row(r.Where(kv => kv.Key is not ("CaseName" or "ScaleFactor" or "GUID" or "CaseType")).ToDictionary(kv => kv.Key, kv => kv.Value));
+                var caseNamesNow = ByKey(now, "LOAD CASE DEFINITIONS", "Case");
+                var caseNamesWas = ByKey(was, "LOAD CASE DEFINITIONS", "Case");
+                if (Head(old) != "Linear Add" || Head(rows) != "Linear Add" || Options(old[0]) != Options(rows[0])) { No($"a change to combination {name}"); continue; }
+                if (entriesNow is [(var nl, 1.0)] && !caseNamesWas.ContainsKey(nl) && caseNamesNow.TryGetValue(nl, out var nlDef) && S(nlDef, "Type").Equals("NonStatic", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (NonlinearStatic(now, nl, out var nlMonitor) is not { } nlLoads) { No($"nonlinear static case {nl} ({Row(nlDef)})"); continue; }
+                    NonlinearRows(now, nl).ForEach(x => Handled(x.Table, x.Row));
+                    owned.Add(("Case", nl)); owned.Add(("LCName", nl));
+                    var combo = name;
+                    Do($"convert combination {combo} to the nonlinear static case {nl}: {string.Join(", ", nlLoads.Select(l => N(l.Factor) + " " + l.Pattern))}", e => e.ConvertComboToNonlinear(combo, nl, nlLoads, nlMonitor));
+                    continue;
+                }
+                if (entriesNow.Any(x => !caseNamesWas.ContainsKey(x.Item1) || comboNames.Contains(x.Item1))) { No($"a change to combination {name}"); continue; }
+                var comboName = name;
+                Do($"combination {comboName}: {string.Join(", ", entriesNow.Select(x => N(x.Item2) + " " + x.Item1))}", e => e.SetCombinationCases(comboName, entriesNow));
                 continue;
             }
             var type = S(rows[0], "ComboType");
@@ -1287,8 +1386,9 @@ public static class SdbSave
             Do($"add linear static case {name}: {string.Join(", ", loads.Select(l => N(l.Item2) + " " + l.Item1))}", e => e.AddStaticCase(name, loads));
         }
         // A new nonlinear static case with P-Delta (Convert Combos to Nonlinear Cases, define_load_case): SdbEdits.
-        // AddNonlinearStaticCase, from zero, its other nonlinear parameters SAP2000's defaults (sap-kinds-am N01).
-        foreach (var (name, r) in nowCases.Where(kv => !wasCases.ContainsKey(kv.Key) && S(kv.Value, "Type") == "NonStatic"))
+        // AddNonlinearStaticCase, from zero, its other nonlinear parameters SAP2000's defaults (sap-kinds-am N01). A case
+        // a converted combination holds is written with the combination above (sap-kind-cd N02, N03).
+        foreach (var (name, r) in nowCases.Where(kv => !wasCases.ContainsKey(kv.Key) && S(kv.Value, "Type") == "NonStatic" && !owned.Contains(("Case", kv.Key))))
         {
             var rows = T(now, "CASE - STATIC 1 - LOAD ASSIGNMENTS").Where(x => S(x, "Case") == name).ToList();
             var geometric = T(now, "CASE - STATIC 4 - NONLINEAR PARAMETERS").Where(x => S(x, "Case") == name).Select(x => S(x, "GeoNonLin")).FirstOrDefault() ?? "None";
@@ -1391,6 +1491,52 @@ public static class SdbSave
             }
         }
 
+        // General reference lines: a new straight one, as the General Reference Line tables import saves it, and the
+        // last one deleted (sap-kinds-am R01/R02, sap-kind-abcm S00-C1, 2026-12-06). Any other line, or a change to one, is
+        // refused by name: no save shows it.
+        const string grl1 = "GENERAL REFERENCE LINE 01 - GENERAL", grl2 = "GENERAL REFERENCE LINE 02 - PLAN POINTS", grl3 = "GENERAL REFERENCE LINE 03 - ELEVATION POINTS";
+        var wasLines = Groups(was, grl1, "GRLName");
+        var nowLines = Groups(now, grl1, "GRLName");
+        foreach (var t in new[] { grl1, grl2, grl3 })
+            foreach (var r in T(was, t).Concat(T(now, t))) Handled(t, r);
+        string LineRows(Dictionary<string, List<Dictionary<string, string>>> t, string name) =>
+            string.Join(" | ", new[] { grl1, grl2, grl3 }.SelectMany(x => T(t, x).Where(r => S(r, "GRLName") == name).Select(Row)));
+        foreach (var name in wasLines.Keys.Concat(nowLines.Keys).Distinct(StringComparer.Ordinal).OrderBy(n => n, StringComparer.Ordinal))
+        {
+            if (wasLines.ContainsKey(name) && nowLines.ContainsKey(name))
+            {
+                if (!SameLine(T(was, grl1), T(now, grl1)) || !SameLine(T(was, grl2), T(now, grl2)) || !SameLine(T(was, grl3), T(now, grl3))) No($"a change to general reference line {name}");
+                continue;
+            }
+            if (!nowLines.ContainsKey(name)) { Delete($"delete general reference line {name}", e => e.DeleteReferenceLine(name)); continue; }
+            var g = nowLines[name][0];
+            var planPoints = T(now, grl2).Where(r => S(r, "GRLName") == name).ToList();
+            var elevation = T(now, grl3).Where(r => S(r, "GRLName") == name).ToList();
+            // Straight lines through two or more plan points with an elevation point (any Z) at each plan point's length
+            // along (R01, S00-C1; sap-kind-cd R03 three points, R04 Z 2).
+            var along = new List<double> { 0 };
+            for (var k = 1; k < planPoints.Count; k++) along.Add(along[^1] + Math.Sqrt(Math.Pow(D(planPoints[k], "X") - D(planPoints[k - 1], "X"), 2) + Math.Pow(D(planPoints[k], "Y") - D(planPoints[k - 1], "Y"), 2)));
+            static bool Straight(Dictionary<string, string> r) => S(r, "CurveType") is "" or "None" or "NONE";
+            if (nowLines[name].Count != 1 || S(g, "CoordSys") is not ("" or "GLOBAL" or "Global") || !S(g, "Color").Equals("Magenta", StringComparison.OrdinalIgnoreCase)
+                || S(g, "Visible") is not ("" or "Yes" or "YES") || D(g, "DiscAngle") != 5 || !(D(g, "DiscLength") > 0)
+                || planPoints.Count < 2 || along.Skip(1).Zip(along).Any(p => p.First <= p.Second) || !planPoints.All(Straight) || elevation.Count != planPoints.Count || !elevation.All(Straight)
+                || elevation.Select((r, k) => Math.Abs(D(r, "S") - along[k]) > 1e-6 * Math.Max(1, along[^1])).Any(b => b))
+            { No($"general reference line {name} ({LineRows(now, name)}): only a straight line with an elevation point at each plan point, GLOBAL, DiscAngle 5, Magenta and visible was in the saves"); continue; }
+            var linePlan = planPoints.Select(r => (D(r, "X"), D(r, "Y"))).ToList();
+            var heights = elevation.Select(r => D(r, "Z")).ToList();
+            var disc = D(g, "DiscLength");
+            var (x1, y1, x2, y2) = (linePlan[0].Item1, linePlan[0].Item2, linePlan[^1].Item1, linePlan[^1].Item2);
+            if (linePlan.Count == 2 && heights.All(h => h == 0))
+                Do($"add general reference line {name} from ({N(x1)}, {N(y1)}) to ({N(x2)}, {N(y2)})", e => e.AddReferenceLine(name, x1, y1, x2, y2, disc));
+            else
+                Do($"add general reference line {name} through {linePlan.Count} points", e => e.AddReferenceLine(name, linePlan, heights, disc));
+            bool SameLine(List<Dictionary<string, string>> a, List<Dictionary<string, string>> b) =>
+                a.Where(r => S(r, "GRLName") == name).Select(Plain).SequenceEqual(b.Where(r => S(r, "GRLName") == name).Select(Plain));
+            // The Engine's rows and the file's may write a number or a word differently (5 and 5.0, YES and Yes).
+            static string Plain(Dictionary<string, string> r) => string.Join(";", r.Where(kv => kv.Value.Length > 0).OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase)
+                .Select(kv => kv.Key.ToUpperInvariant() + "=" + Value(kv.Value).ToUpperInvariant()));
+        }
+
         // SAP2000 objects whose .SDB records no SAP2000 save shows yet: refused by their own name, not row by row
         // (every-command test 2026-12-06).
         foreach (var (what, rows) in Uncaptured(was, now))
@@ -1416,11 +1562,10 @@ public static class SdbSave
             }
         }
 
-        // New SAP2000 solids and tendons: no SAP2000 save captured yet shows the .SDB
-        // records of a new one (sap-writer, sap-cmd*, sdb-buttons*, big-test/sap-saves), so they are refused by name, one
-        // line per kind, instead of a list of their rows (convert_areas_to_solids, extrude_areas_to_solids and
-        // draw_sap_object solid / tendon on P01 and D19011, every-command test 2026-12-06). New cables and cable sections
-        // are written above (AddCable, AddCableSection, saves C01-C04).
+        // New SAP2000 tendons: no SAP2000 save captured yet shows the .SDB records of a new one (sap-writer, sap-cmd*,
+        // sdb-buttons*, big-test/sap-saves), so they are refused by name, one line per kind, instead of a list of their rows
+        // (draw_sap_object tendon on P01 and D19011, every-command test 2026-12-06). New cables and cable sections (AddCable,
+        // AddCableSection, saves C01-C04) and solids (sap-kinds-am S01 to S06) are written above.
         NewObjects(was, now, refused, Handled);
 
         // Every other difference is named.
@@ -1445,13 +1590,10 @@ public static class SdbSave
     }
 
     /// <summary>SAP2000's own objects the Engine makes but whose .SDB records no SAP2000 26.3 save has shown yet, with the
-    /// menu that draws them: Draw > Draw General Reference Line (general_reference_line) and Define > Bridge Loads > Lanes
-    /// (define_lane) wrote rows the .SDB writer has no records for, and the save named each row (every-command test on P01
+    /// menu that draws them: Define > Bridge Loads > Lanes (define_lane) wrote rows the .SDB writer has no records for, and the save named each row (every-command test on P01
     /// and D19011, 2026-12-06). Until a save of SAP2000's own shows them, each is refused by its name and menu.</summary>
     public static readonly (string What, string Menu, string Key, string[] Tables)[] UncapturedObjects =
     [
-        ("general reference line", "Draw > Draw General Reference Line", "GRLName",
-            ["GENERAL REFERENCE LINE 01 - GENERAL", "GENERAL REFERENCE LINE 02 - PLAN POINTS", "GENERAL REFERENCE LINE 03 - ELEVATION POINTS"]),
         ("lane", "Define > Bridge Loads > Lanes", "Lane", ["LANE DEFINITION DATA"]),
     ];
 
@@ -1485,7 +1627,6 @@ public static class SdbSave
     /// their records (every-command test 2026-12-06).</summary>
     public static readonly (string Table, string Key, string What, string Save)[] NotWrittenNew =
     [
-        ("CONNECTIVITY - SOLID", "Solid", "solid", "a solid drawn (Draw > Draw Solid) on a copy of the model"),
         ("CONNECTIVITY - TENDON", "Tendon", "tendon", "a tendon drawn between two joints (Draw > Draw Tendon) on a copy of the model"),
     ];
 
@@ -1507,6 +1648,53 @@ public static class SdbSave
             refused.Add($"new {what}{(added.Count == 1 ? "" : "s")} {string.Join(", ", added.Take(10))}{(added.Count > 10 ? $" and {added.Count - 10} more" : "")} " +
                 $"{(added.Count == 1 ? "is" : "are")} not written into the .SDB by the Engine yet: no SAP2000 save shows a new {what}'s records (needs a SAP2000 26.3 save of {save})");
         }
+    }
+
+    /// <summary>The settings of the nonlinear static case SAP2000 26.3's Convert Combos to Nonlinear Cases makes (sap-kind-cd
+    /// N02, N03): each row of the case that gives a field must give this value (the Engine's own rows give only some).</summary>
+    static readonly Dictionary<string, Dictionary<string, string>> NonlinearDefaults = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["LOAD CASE DEFINITIONS"] = new(StringComparer.OrdinalIgnoreCase) { ["Type"] = "NonStatic", ["InitialCond"] = "Zero", ["DesTypeOpt"] = "Prog Det", ["DesActOpt"] = "Prog Det", ["DesignAct"] = "Non-Composite", ["AutoType"] = "None", ["RunCase"] = "Yes" },
+        ["CASE - STATIC 2 - NONLINEAR LOAD APPLICATION"] = new(StringComparer.OrdinalIgnoreCase) { ["LoadApp"] = "Full Load", ["MonitorDOF"] = "U1" },
+        ["CASE - STATIC 4 - NONLINEAR PARAMETERS"] = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["GeoNonLin"] = "P-Delta", ["ResultsSave"] = "Final State", ["SolScheme"] = "Iterative Events", ["MaxTotal"] = "200", ["MaxNull"] = "50", ["EvLumpTol"] = "0.01", ["MaxEvPerStp"] = "24",
+            ["MaxIterCS"] = "10", ["MaxIterNR"] = "40", ["ItConvTol"] = "0.0001", ["TFMaxIter"] = "10", ["TFTol"] = "0.01", ["TFAccelFact"] = "1", ["TFNoStop"] = "No",
+        },
+    };
+
+    /// <summary>Every row the tables give for a load case, by table.</summary>
+    static List<(string Table, Dictionary<string, string> Row)> NonlinearRows(Dictionary<string, List<Dictionary<string, string>>> now, string name) =>
+        now.Where(kv => kv.Key.StartsWith("CASE - ", StringComparison.OrdinalIgnoreCase) || kv.Key.Equals("LOAD CASE DEFINITIONS", StringComparison.OrdinalIgnoreCase))
+            .SelectMany(kv => kv.Value.Where(r => S(r, "Case") == name).Select(r => (kv.Key, r))).ToList();
+
+    /// <summary>The load patterns and factors of a new nonlinear static case whose rows hold nothing but load patterns and
+    /// the Convert's own settings; null for anything else. The monitored joint is SAP2000's default (the first joint at
+    /// the highest Z): a row that names another joint is refused when written.</summary>
+    static List<(string Pattern, double Factor)>? NonlinearStatic(Dictionary<string, List<Dictionary<string, string>>> now, string name, out string? monitor)
+    {
+        monitor = null;
+        var loads = new List<(string, double)>();
+        foreach (var (table, r) in NonlinearRows(now, name))
+        {
+            if (table.Equals("CASE - STATIC 1 - LOAD ASSIGNMENTS", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!S(r, "LoadType").Equals("Load pattern", StringComparison.OrdinalIgnoreCase)) return null;
+                loads.Add((S(r, "LoadName"), D(r, "LoadSF")));
+                continue;
+            }
+            if (!NonlinearDefaults.TryGetValue(table, out var want)) return null;
+            foreach (var (k, v) in r)
+            {
+                if (k is "Case" or "GUID" or "DesignType" || v.Length == 0) continue;
+                if (k == "MonitorJt" && table.StartsWith("CASE - STATIC 2", StringComparison.OrdinalIgnoreCase)) { monitor = v; continue; }
+                if (!want.TryGetValue(k, out var w)) return null;
+                var same = double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var x) && double.TryParse(w, NumberStyles.Float, CultureInfo.InvariantCulture, out var y)
+                    ? Math.Abs(x - y) <= 1e-12 * Math.Max(1, Math.Abs(y)) : v.Equals(w, StringComparison.OrdinalIgnoreCase);
+                if (!same) return null;
+            }
+        }
+        return loads.Count == 0 ? null : loads;
     }
 
     /// <summary>True when the file being written has a row with that key in that table now.</summary>

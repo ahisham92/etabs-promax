@@ -40,6 +40,19 @@ static class EdbSmallSampleTests
             Check(Diff(ours.Section(3), theirs.Section(3)) == "", "bays differ from ETABS's M03 at " + Diff(ours.Section(3), theirs.Section(3)));
             Check(Diff(ours.Section(4), theirs.Section(4)) == "", "objects differ from ETABS's M03 at " + Diff(ours.Section(4), theirs.Section(4)));
         });
+        if (File.Exists(Path.Combine(samples, "run-flags", "R01-one-off.EDB")))
+        yield return ("edb edits: a load case's run flag off and on is ETABS's own SetRunCaseFlag (run-flags R00 to R01 to R02)", () =>
+        {
+            static string Cases(ProgramModel m) => Dump(m.Section(6).Items![3]);
+            var m = Open(Path.Combine(samples, "run-flags", "R00-control.EDB"));
+            Check(EdbEdits.CasesNotRun(m).Count == 0, "R00 has a case set not to run");
+            new EdbEdits(m).SetRunCase("Dead", false, "Dead");
+            var off = ProgramModel.Open(ProgramFile.Read(m.Write()));
+            Check(Cases(off) == Cases(Open(Path.Combine(samples, "run-flags", "R01-one-off.EDB"))), "the cases differ from ETABS's R01");
+            Check(EdbEdits.CasesNotRun(off).SetEquals(["Dead"]), "R01 read back without Dead off");
+            new EdbEdits(off).SetRunCase("Dead", true, "Dead");
+            Check(Cases(ProgramModel.Open(ProgramFile.Read(off.Write()))) == Cases(Open(Path.Combine(samples, "run-flags", "R02-all-on.EDB"))), "the cases differ from ETABS's R02");
+        });
         yield return ("edb edits: a column at a free plan point of a model with no column alone on a level is ETABS's own (28 to 29 of series 2)", () =>
         {
             // 28 has no joint of a column alone above the base (00-base's case): the column's joints are copied from framed
@@ -112,6 +125,25 @@ static class EdbSmallSampleTests
             ctx.Call("assign_shell_load_set", """{"set":"","objects":["F1@Story2"]}""");
             engine.SaveIntoOpenedFile();
             Check(!CsiProMax.ProgramFiles.EdbSave.Open(work).AreaLoads.Any(l => CsiProMax.Model.LoadSets.SetOf(l) is not null), "the set taken off F1");
+            File.Delete(work);
+        });
+        // Every-command test on 00-base (2026-12-06): assign_frame_data cardinal 8 on a beam read back with OFFSETSYS LOCAL
+        // and TRANSFORMSTIFF "Yes" that the Engine's line did not have. The point alone is written, as ETABS keeps a beam
+        // drawn at a cardinal point (B608 of the run copy), and reads back as the Engine has it.
+        yield return ("edb save: a cardinal point by assign_frame_data reads back as the Engine's line, on 00-base", () =>
+        {
+            var work = Path.Combine(Path.GetTempPath(), "cpm-cardinal-" + Guid.NewGuid().ToString("N") + ".EDB");
+            File.Copy(Path.Combine(samples, "edits", "00-base.EDB"), work);
+            var engine = new CsiProMax.Assistant.Etabs.OfflineEtabs();
+            engine.Replace(CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(work)!.Model, "");
+            var ctx = new CsiProMax.Assistant.FieldContext(CsiProMax.Assistant.Etabs.CsiProgram.Etabs, Path.GetTempPath(), engine);
+            ctx.Offer(CsiProMax.Assistant.Tools.PropertyTools.All);
+            ctx.Call("assign_frame_data", """{"objects":["B3@Story1"],"cardinal":8}""");
+            var said = engine.SaveIntoOpenedFile() ?? "";
+            Check(!said.Contains("Not saved"), "not saved: " + said);
+            var line = CsiProMax.ProgramFiles.EdbSave.Open(work).LineAssigns.Single(x => x.Label == "B3" && x.Story == "Story1");
+            var words = string.Join(" ", line.Extra.SelectMany(l => l));
+            Check(words.Contains("CARDINALPT 8") && !words.Contains("TRANSFORMSTIFF") && !words.Contains("OFFSETSYS"), "B3 reads back as " + words);
             File.Delete(work);
         });
         // The same through the save from 129 of series 3 gives ETABS's own 131 (SET1: Dead 1.1, Live 2.2 kN/m2 on slab 1;

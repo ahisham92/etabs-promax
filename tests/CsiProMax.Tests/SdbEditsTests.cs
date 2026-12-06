@@ -43,8 +43,8 @@ static class SdbEditsTests
         _ => new Value { Kind = f.Kind, Name = f.Name },
     };
 
-    static Value Rec(string cls, int format) => new() { Kind = Kind.Record, Class = cls, Format = format, Items = Fields(Layouts.Of(cls, format, Version)!) };
-    static Value Txt(Value v, string s) { v.Bytes = Encoding.UTF8.GetBytes(s); return v; }
+    internal static Value Rec(string cls, int format) => new() { Kind = Kind.Record, Class = cls, Format = format, Items = Fields(Layouts.Of(cls, format, Version)!) };
+    internal static Value Txt(Value v, string s) { v.Bytes = Encoding.UTF8.GetBytes(s); return v; }
     static Value Dbl(Value v, double d) { v.Bytes = new byte[8]; BinaryPrimitives.WriteDoubleLittleEndian(v.Bytes, d); return v; }
     static List<Value> Ints(params long[] n) => n.Select(x => new Value { Kind = Kind.Int32, Number = x }).ToList();
     static List<Value> Doubles(params double[] d) => d.Select(x => Dbl(new Value { Kind = Kind.Double }, x)).ToList();
@@ -167,7 +167,7 @@ static class SdbEditsTests
     /// <summary>Two 6 m bays a storey of 3 m high: base joints 1-6, top joints 7-12, columns 1-6, six beams (none from
     /// 9 to 12), area 1 over the left bay; sections COL400, BM300x500, BM300x600; slab SLAB200; patterns DEAD and LIVE
     /// with their cases and MODAL; combination COMB1. Results marked as run when <paramref name="run"/>.</summary>
-    static byte[] Model(bool run = false, bool lineLoad = false)
+    internal static byte[] Model(bool run = false, bool lineLoad = false)
     {
         var root = new Value { Kind = Kind.Group, Items = Fields(Layouts.OfSection(1, Version)!) };
         Value L(string name) => root.Field(name)!;

@@ -1,0 +1,143 @@
+using System.Buffers.Binary;
+using System.Globalization;
+using System.Text.RegularExpressions;
+using CsiProMax.CsiTables;
+using CsiProMax.ProgramFiles;
+using static CsiProMax.ProgramFiles.RecordLayouts;
+
+/// <summary>
+/// SAP2000 solids written into the .SDB (SdbEdits.Solids): a solid property set, solids added at new joints and on an
+/// area's joints, an edge constraint, a solid deleted, against SAP2000 26.3's own saves of each (sap-kinds-am S01 to S06,
+/// Ahmed's PC, 2026-12-06). CPM_SAP_KINDS is the sap-kinds-am folder and CPM_SAP_P01 the pile base (big-test
+/// sap-saves/pile/P01.sdb); the saves are not in the public repo. The plain tests run on the test model.
+/// </summary>
+static class SdbSolidTests
+{
+    static void Check(bool condition, string what) { if (!condition) throw new Exception(what); }
+
+    static readonly Regex Share = new(@"^Solids\[(\d+)\]\.(Weights|Centre)\[\d+\] = ([0-9A-F]{16})$");
+    static readonly Regex Flags = new(@"^Solids\[(\d+)\]\.(15|16)\[\d+\] = ");
+    static readonly Regex JointFlags = new(@"^Points\[(\d+)\]\.(20|21)\[\d+\] = ");
+
+    /// <summary>The file's lines as SdbEditsTests compares them, less the display flags of the solids that were there
+    /// before and of the joints that were there before (SAP2000 rewrites them on opening: S04 and S05 turned solid 1's first
+    /// flag to 0, S05 joint 7293's), with
+    /// each joint volume and centre value apart: those are compared to 1e-14 of their size (SolidGeometry comes within
+    /// two units in the last place of SAP2000's own).</summary>
+    static (List<string> Lines, Dictionary<string, double> Shares) Records(byte[] bytes, int solidsBefore, int jointsBefore)
+    {
+        var lines = new List<string>();
+        var shares = new Dictionary<string, double>();
+        foreach (var l in SdbEditsTests.Flatten(ProgramModel.Open(ProgramFile.Read(bytes)).Section(1)).Where(l => !SdbEditsTests.FlagLine(l)))
+        {
+            if (Flags.Match(l) is { Success: true } f && int.Parse(f.Groups[1].Value, CultureInfo.InvariantCulture) < solidsBefore) continue;
+            if (JointFlags.Match(l) is { Success: true } jf && int.Parse(jf.Groups[1].Value, CultureInfo.InvariantCulture) < jointsBefore) continue;
+            if (Share.Match(l) is { Success: true } s) { shares[l[..l.IndexOf(" = ", StringComparison.Ordinal)]] = BinaryPrimitives.ReadDoubleLittleEndian(Convert.FromHexString(s.Groups[3].Value)); continue; }
+            lines.Add(l);
+        }
+        return (lines, shares);
+    }
+
+    static string Compare(byte[] sap, byte[] engine, int solidsBefore, int jointsBefore)
+    {
+        var (a, sa) = Records(sap, solidsBefore, jointsBefore);
+        var (b, sb) = Records(engine, solidsBefore, jointsBefore);
+        var diff = SdbEditsTests.Differences(a, b);
+        var off = sa.Where(kv => !sb.TryGetValue(kv.Key, out var v) || Math.Abs(v - kv.Value) > 1e-14 * Math.Max(1, Math.Abs(kv.Value))).Select(kv => $"{kv.Key} {kv.Value:R} vs {sb.GetValueOrDefault(kv.Key):R}").ToList();
+        if (sa.Count != sb.Count) off.Add($"{sa.Count} joint volume and centre values in SAP2000's save, {sb.Count} in the Engine's");
+        return diff + (off.Count > 0 ? "\n  " + string.Join("\n  ", off.Take(8)) : "");
+    }
+
+    public static IEnumerable<(string Name, Action Body)> All()
+    {
+        yield return ("SDB solids: joint volumes and centre of a brick, in either corner order; a flat one is refused", () =>
+        {
+            double[][] box = [[100, 100, 0], [101, 100, 0], [100, 101, 0], [101, 101, 0], [100, 100, 1], [101, 100, 1], [100, 101, 1], [101, 101, 1]];
+            var (w, c) = SdbEdits.SolidGeometry(box);
+            Check(w.All(v => Math.Abs(v - 0.125) < 1e-15), "an eighth of 1 m3 at each joint: " + string.Join(" ", w));
+            Check(Math.Abs(c[0] - 100.5) < 1e-12 && Math.Abs(c[1] - 100.5) < 1e-12 && Math.Abs(c[2] - 0.5) < 1e-12, "centre (100.5, 100.5, 0.5)");
+            var (m, _) = SdbEdits.SolidGeometry([.. box.Skip(4), .. box.Take(4)]);
+            Check(m.All(v => Math.Abs(v - 0.125) < 1e-15), "top and bottom swapped: the same volumes");
+            try { SdbEdits.SolidGeometry(box.Select(p => new[] { p[0], p[1], 0.0 }).ToArray()); throw new Exception("a flat solid was not refused"); }
+            catch (InvalidDataException x) when (x.Message.Contains("no volume", StringComparison.Ordinal)) { }
+        });
+
+        yield return ("SDB solids: a solid added on eight joints, its edge constraint turned on, then deleted, read back as SAP2000's tables", () =>
+        {
+            var m = ProgramModel.Open(ProgramFile.Read(SdbEditsTests.Model()));
+            var sp = SdbEditsTests.Rec("SOLIDPROPERTYARRAY", 1);
+            SdbEditsTests.Txt(sp.Field("Name")!, "SOLID1");
+            sp.Field("IncompatibleModes")!.Number = 1;
+            sp.Field("Material")!.Number = 1;
+            m.Section(1).Field("SolidProperties")!.Items = [sp];
+            m.Section(1).Field("SolidProperties")!.Columns = 1;
+            m.Section(1).Field("SolidProperties")!.Rows = 1;
+            var e = new SdbEdits(m);
+            try { e.SetSolidProperty("SOLID2", "NO SUCH MATERIAL", 65280); throw new Exception("a material the model has not got was not refused"); } catch (InvalidDataException) { }
+            Check(e.AddSolid(["1", "2", "4", "5", "7", "8", "10", "11"], "SOLID1") == "1", "solid 1");
+            try { e.AddSolid(["1", "2", "4", "5", "7", "8", "10"], "SOLID1"); throw new Exception("seven joints were not refused"); } catch (ArgumentException) { }
+            try { e.AddSolid(["1", "2", "4", "5", "1", "2", "4", "5"], "SOLID1"); throw new Exception("a joint named twice was not refused"); } catch (ArgumentException) { }
+            var back = ProgramModel.Open(ProgramFile.Read(m.Write()));
+            var t = CsiTableText.Parse(SdbModel.S2k(back.Section(1), "SAP2000", "26.3.0").Text);
+            var row = t["CONNECTIVITY - SOLID"].Single();
+            Check(row["Solid"] == "1" && row["Joint1"] == "1" && row["Joint4"] == "5" && row["Joint8"] == "11", "connectivity 1 2 4 5 7 8 10 11");
+            Check(t["SOLID PROPERTY ASSIGNMENTS"].Single()["SolidProp"] == "SOLID1", "property SOLID1");
+            Check(!t.ContainsKey("SOLID EDGE CONSTRAINT ASSIGNMENTS"), "no edge constraint row while it is off");
+            var solid = back.Section(1).Field("Solids")!.Items!.Single();
+            Check(Math.Abs(solid.Field("Weights")!.Items!.Sum(v => v.Double) - 108) < 1e-9, "6 x 6 x 3 m shared by the joints");
+            var joint1 = back.Section(1).Field("Points")!.Items![0].Items!;
+            Check(joint1[35].Items!.Last().Number == 6 && joint1[36].Items!.Last().Number == 1, "joint 1 lists solid 1 (kind 6)");
+
+            var e2 = new SdbEdits(back);
+            e2.SetSolidEdgeConstraint("1", true);
+            var t2 = CsiTableText.Parse(SdbModel.S2k(back.Section(1), "SAP2000", "26.3.0").Text);
+            Check(t2["SOLID EDGE CONSTRAINT ASSIGNMENTS"].Single()["Constrained"] == "Yes", "edge constraint on");
+            e2.DeleteSolid("1");
+            var after = ProgramModel.Open(ProgramFile.Read(back.Write()));
+            Check(after.Section(1).Field("Solids")!.Items is null, "no solid left");
+            Check(after.Section(1).Field("Points")!.Items!.Count == 12, "the joints stay: they have frames");
+            Check(after.Section(1).Field("Points")!.Items![0].Items![35].Items!.All(v => v.Number != 6), "joint 1 lists no solid");
+        });
+
+        yield return ("SDB command saves: a solid property, solids at new joints and on an area's joints, an edge constraint and a delete give SAP2000's own records (CPM_SAP_KINDS)", () =>
+        {
+            var dir = Environment.GetEnvironmentVariable("CPM_SAP_KINDS");
+            var p01 = Environment.GetEnvironmentVariable("CPM_SAP_P01");
+            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir) || string.IsNullOrEmpty(p01) || !File.Exists(p01)) return;
+            static Dictionary<string, List<Dictionary<string, string>>> Of(string path) => CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(path)).Text);
+            string Sap(string name) => Path.Combine(dir, name + ".sdb");
+            var failures = new List<string>();
+            void Same(string step, string from, string sap, int solidsBefore, params string[] solidEdits)
+            {
+                var output = Path.Combine(Path.GetTempPath(), $"cpm-sapsolid-{sap}.sdb");
+                var r = SdbSave.Save(from, Of(Sap(sap)), output);
+                if (!r.Written) { failures.Add($"{step}: refused: {string.Join(" | ", r.Refused.Take(4))}"); return; }
+                var made = r.Edits.Where(e => e.Contains("solid", StringComparison.Ordinal)).ToList();
+                if (!made.SequenceEqual(solidEdits)) failures.Add($"{step}: edits {string.Join("; ", made)} (want {string.Join("; ", solidEdits)})");
+                var diff = Compare(File.ReadAllBytes(Sap(sap)), File.ReadAllBytes(output), solidsBefore, ProgramModel.Open(ProgramFile.Read(from)).Section(1).Field("Points")!.Items!.Count);
+                if (diff.Length > 0) failures.Add($"{step} (against {sap}): {diff}");
+                File.Delete(output);
+            }
+            // S01: PropSolid.SetProp("SOLID1", 35/45, ...) on the pile model, whose Solid1 it renames in place.
+            Same("S01 solid property SOLID1", p01, "S01", 0, "set solid property SOLID1 of 35/45");
+            // S03: a solid whose bottom is area 62's joints and top four new joints; S04: a second on its top face.
+            Same("S03 solid on area 62's joints", Sap("S01"), "S03", 0, "add solid 1 on joints 138 154 156 155 7293 7294 7295 7296, SOLID1");
+            Same("S04 second solid on the first's top", Sap("S03"), "S04", 1, "add solid 2 on joints 7293 7294 7295 7296 7297 7298 7299 7300, SOLID1");
+            // S05: the edge constraint on; S06: the solid deleted, and the four joints made with it.
+            Same("S05 edge constraint", Sap("S03"), "S05", 1, "solid 1: edge constraint on");
+            Same("S06 solid deleted", Sap("S05"), "S06", 1, "delete solid 1");
+
+            // S02: eight joints added on their own (PointObj.AddCartesian, -1 in field 16), then SolidObj.AddByPoint: the
+            // writer's own calls in SAP2000's order (a save of tables cannot tell joints added alone from joints drawn with it).
+            var m = ProgramModel.Open(ProgramFile.Read(Sap("S01")));
+            var e = new SdbEdits(m);
+            var joints = new List<string>();
+            foreach (var z in new[] { 0.0, 1 }) foreach (var y in new[] { 100.0, 101 }) foreach (var x in new[] { 100.0, 101 }) joints.Add(e.AddJoint(x, y, z));
+            Check(string.Join(" ", joints) == "7293 7294 7295 7296 7297 7298 7299 7300", "joints 7293 to 7300: " + string.Join(" ", joints));
+            e.AddSolid(joints, "SOLID1");
+            var d = Compare(File.ReadAllBytes(Sap("S02")), m.Write(), 0, 7292);
+            if (d.Length > 0) failures.Add("S02 by the writer's calls: " + d);
+            if (failures.Count > 0) throw new Exception(string.Join("\n", failures));
+        });
+    }
+}

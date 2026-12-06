@@ -189,6 +189,7 @@ public static class SdbModel
             ColorOptions();
             ProjectInformation();
             CoordinateSystems();
+            ReferenceLines();
             Materials();
             RebarSizes();
             Links();
@@ -201,6 +202,7 @@ public static class SdbModel
             CableSections();
             Lanes();
             Areas();
+            SolidObjects();
             ObjectModifiers();
             Patterns();
             Cases();
@@ -544,6 +546,46 @@ public static class SdbModel
             if (texts[0].Text.Length > 0) Add(row, "Data", texts[0].Text, "ProjectInfo.CompanyName");
             if (texts.Skip(1).Any(t => t.Text.Length > 0)) { notes.Add("The project information has items other than the company name; their places are not learnt yet, so they are left out."); return; }
             foreach (var item in ProjectItems.Skip(1)) Add(Row("PROJECT INFORMATION"), "Item", item, "fixed (ProjectInfo.1-16 empty)");
+        }
+
+        /// <summary>Draw > Draw/Edit General Reference Line (sap-kinds-am R01 and sap-kind-abcm S00-C1, SAP2000 26.3,
+        /// 2026-12-06): the line's coordinate system, discretization, colour and visibility, its plan points and its
+        /// elevation points (S along the line, Z), each with curve type None, the only one the saves showed.</summary>
+        void ReferenceLines()
+        {
+            var all = List(model, "GeneralReferenceLines");
+            var systems = List(model, "CoordSystems");
+            for (var i = 0; i < all.Count; i++)
+            {
+                var l = all[i];
+                var from = $"GeneralReferenceLines[{i}]";
+                var name = l.Field("Name")!.Text;
+                var row = Row("GENERAL REFERENCE LINE 01 - GENERAL");
+                Add(row, "GRLName", name, from + ".Name");
+                Add(row, "CoordSys", Name(systems, At(l, 2).Number, $"Reference line {name}'s coordinate system"), from + ".2 -> CoordSystems");
+                Add(row, "DiscLength", N(l.Field("DiscLength")!.Double), from + ".DiscLength");
+                Add(row, "DiscAngle", N(l.Field("DiscAngle")!.Double), from + ".DiscAngle");
+                Add(row, "Color", Color($"Reference line {name}", l.Field("Color")!.Number), from + ".Color");
+                Add(row, "Visible", Yes(l.Field("Visible")!.Number), from + ".Visible");
+                var plan = List(l, "PlanPoints");
+                for (var k = 0; k < plan.Count; k++)
+                {
+                    var p = Row("GENERAL REFERENCE LINE 02 - PLAN POINTS");
+                    Add(p, "GRLName", name, from + ".Name");
+                    Add(p, "X", N(plan[k].Field("X")!.Double), $"{from}.PlanPoints[{k}].X");
+                    Add(p, "Y", N(plan[k].Field("Y")!.Double), $"{from}.PlanPoints[{k}].Y");
+                    Add(p, "CurveType", "None", "fixed: None on every point of the lines SAP2000 26.3 saved (R01, S00-C1)");
+                }
+                var elevation = List(l, "ElevationPoints");
+                for (var k = 0; k < elevation.Count; k++)
+                {
+                    var p = Row("GENERAL REFERENCE LINE 03 - ELEVATION POINTS");
+                    Add(p, "GRLName", name, from + ".Name");
+                    Add(p, "S", N(elevation[k].Field("S")!.Double), $"{from}.ElevationPoints[{k}].S");
+                    Add(p, "Z", N(elevation[k].Field("Z")!.Double), $"{from}.ElevationPoints[{k}].Z");
+                    Add(p, "CurveType", "None", "fixed: None on every point of the lines SAP2000 26.3 saved (R01, S00-C1)");
+                }
+            }
         }
 
         void CoordinateSystems()
@@ -1357,6 +1399,33 @@ public static class SdbModel
                 var p = Row("AREA DESIGN PROCEDURES");
                 Add(p, "Area", name, from + ".Name");
                 Add(p, "DesignProc", Word($"Area {name} design procedure", At(a, 1).Bytes[11], (11, "Concrete Shell Design"), (9, "No Design")), from + ".1 byte 11");
+            }
+        }
+
+        /// <summary>Solids: their joints, property and edge constraint (sap-kinds-am S02 to S06, SAP2000 26.3, 2026-12-06:
+        /// the export lists the edge constraint only for a solid that has it on, -1 in the record).</summary>
+        void SolidObjects()
+        {
+            var solids = List(model, "Solids");
+            var props = List(model, "SolidProperties");
+            for (var i = 0; i < solids.Count; i++)
+            {
+                var s = solids[i];
+                var from = $"Solids[{i}]";
+                var name = s.Field("Name")!.Text;
+                var row = Row("CONNECTIVITY - SOLID");
+                Add(row, "Solid", name, from + ".Name");
+                var joints = List(s, "Joints");
+                for (var k = 0; k < joints.Count && k < 8; k++)
+                    Add(row, "Joint" + (k + 1).ToString(CultureInfo.InvariantCulture), Object(points, joints[k].Number, $"Solid {name}'s joint"), $"{from}.Joints[{k}] -> Points");
+                Add(row, "GUID", s.Field("Guid")!.Text, from + ".Guid");
+                var p = Row("SOLID PROPERTY ASSIGNMENTS");
+                Add(p, "Solid", name, from + ".Name");
+                Add(p, "SolidProp", Name(props, s.Field("Property")!.Number, $"Solid {name}'s property"), from + ".Property -> SolidProperties");
+                if (s.Field("EdgeConstraint")!.Number == 0) continue;
+                var c = Row("SOLID EDGE CONSTRAINT ASSIGNMENTS");
+                Add(c, "Solid", name, from + ".Name");
+                Add(c, "Constrained", "Yes", from + ".EdgeConstraint");
             }
         }
 

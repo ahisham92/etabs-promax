@@ -88,6 +88,22 @@ static class EdbLinearLinkTests
             finally { File.Delete(one); File.Delete(two); }
         });
 
+        // Every-command test on 00-base (mm) 2026-12-06: rows giving DefLength 1 and DefArea 1 (not the copied link's 1000 and
+        // 1000000) refused every link. The length and area for line and area springs are written in the file's units and read back.
+        yield return ("edb save linear link rows: a length and area for line and area springs other than the copied link's are written", () =>
+        {
+            var model = WithRows(f => { var l = f[EtabsLinkTables.Prefix + "Linear"]; l["DefLength"] = "250"; l["DefArea"] = "40000"; });
+            var output = Path.Combine(Path.GetTempPath(), "cpm-linear-link-deflength.EDB");
+            try
+            {
+                var r = EdbSave.Save(start, model, output);
+                Check(r.Written, "not written: " + string.Join(" | ", r.Refused));
+                var f = ProgramModel.Open(output).Section(2).Field("Links")!.Items!.Single(x => x.Field("Name")?.Text == "CPM-LLIN").Items!;
+                Check(f[34].Double == 250 && f[35].Double == 40000, $"fields 34 and 35 hold {f[34].Double}, {f[35].Double}");
+            }
+            finally { File.Delete(output); }
+        });
+
         yield return ("edb save linear link rows: criteria on F2, symmetric criteria and a coupled term on a fixed direction are refused by name", () =>
         {
             foreach (var (what, change, expect) in new (string, Action<Dictionary<string, Dictionary<string, string>>>, string)[]
