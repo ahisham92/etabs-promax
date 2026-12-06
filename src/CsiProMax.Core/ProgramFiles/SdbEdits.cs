@@ -1414,34 +1414,53 @@ public sealed partial class SdbEdits
         Recount("Groups");
     }
 
-    /// <summary>Deletes the last frame section when no frame uses it, as PropFrame.Delete does (x021: BM300x600).</summary>
+    /// <summary>Deletes a frame section no frame uses, as PropFrame.Delete does (x021: BM300x600, the last; sap-cmd3 E01 pile
+    /// and E03 D19011, Ahmed 2026-12-06: CPM-DEL1, not the last): the sections after it move up one place, and every frame
+    /// and every other record that names a section after it by place points one lower. One a frame or another record uses
+    /// is refused.</summary>
     public void DeleteFrameSection(string name)
     {
         Unlocked();
         var sections = List("FrameSections");
         var s = sections.FirstOrDefault(v => v.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no frame section {name}.");
-        if (s != sections[^1]) throw Refused($"deleting section {name}, which is not the last section; the places after it would move, which the saves did not show");
-        var place = sections.Count;
-        if (List("Frames").Any(f => f.Items?[FSection].Number == place)) throw Refused($"deleting section {name}, which a frame uses");
-        if (References(root, place, "Section", "AnalSect", "DesignSect")) throw Refused($"deleting section {name}, which something refers to");
-        sections.RemoveAt(sections.Count - 1);
+        var place = sections.IndexOf(s) + 1;
+        var frames = List("Frames");
+        if (frames.Any(f => f.Items?[FSection].Number == place)) throw Refused($"deleting section {name}, which a frame uses");
+        // Areas name their area section in a field also called Section, and frames theirs at FSection: both are left to
+        // their own lists here, so an area's section place is never taken for a frame section's.
+        var others = root.Items!.Where(v => v.Name is not ("Frames" or "Areas")).ToList();
+        if (others.Any(v => References(v, place, "Section", "AutoSection", "AnalSect", "DesignSect"))) throw Refused($"deleting section {name}, which something refers to");
+        sections.Remove(s);
         Recount("FrameSections");
+        foreach (var f in frames) if (f.Items?[FSection] is { } at && at.Number > place) at.Number--;
+        foreach (var v in others) Lower(v, place, "Section", "AutoSection", "AnalSect", "DesignSect");
     }
 
-    /// <summary>Deletes the last area section when no area uses it: AddShellSection the other way round, so the file is
-    /// as it was before that section was added (the Engine's delete_definition after define_shell_section, every-command
-    /// test 2026-12-06). One that is not the last is refused, as the places after it would move.</summary>
+    /// <summary>Deletes an area section no area uses, as PropArea.Delete does (sap-cmd3 E02 pile and E04 D19011, Ahmed
+    /// 2026-12-06: CPM-SDEL1, not the last): the sections after it move up one place and every area's section place after
+    /// it points one lower. One an area uses is refused.</summary>
     public void DeleteShellSection(string name)
     {
         Unlocked();
         var shells = List("ShellSections");
         var s = shells.FirstOrDefault(v => v.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no area section {name}.");
-        if (s != shells[^1]) throw Refused($"deleting area section {name}, which is not the last area section; the places after it would move, which the saves did not show");
         if (!Is(s, "SHELLSECTIONARRAY", 1)) throw Refused($"deleting area section {name}, a {s.Class} of format {s.Format}");
-        var place = shells.Count;
-        if (List("Areas").Any(a => a.Items?[ASection].Number == place)) throw Refused($"deleting area section {name}, which an area uses");
-        shells.RemoveAt(shells.Count - 1);
+        var place = shells.IndexOf(s) + 1;
+        var areas = List("Areas");
+        if (areas.Any(a => a.Items?[ASection].Number == place)) throw Refused($"deleting area section {name}, which an area uses");
+        shells.Remove(s);
         Recount("ShellSections");
+        foreach (var a in areas) if (a.Items?[ASection] is { } at && at.Number > place) at.Number--;
+    }
+
+    /// <summary>Lowers by one every whole-number field of these names past a place (a deleted item's followers).</summary>
+    static void Lower(Value v, long place, params string[] names)
+    {
+        foreach (var item in v.Items ?? [])
+        {
+            if (item.Items is null && item.Name is { } n && names.Contains(n) && item.Kind is Kind.Int32 or Kind.Int16 or Kind.Int64 && item.Number > place) item.Number--;
+            Lower(item, place, names);
+        }
     }
 
     /// <summary>Deletes a load case, as LoadCases.Delete does (x027: MODAL, the second of three): the cases after it move
