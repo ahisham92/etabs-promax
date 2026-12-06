@@ -16,17 +16,17 @@ public static class SapFormRoundTrip
     /// <summary>(form, table, definition name, rows): what each form writes, as the form writes it.</summary>
     public static readonly (string Form, string Table, string Name, Dictionary<string, string>[] Rows)[] Forms =
     [
-        ("Link/Support Property Data (Linear)", "Link Property Definitions 02 - Linear", "CPM-LLIN",
+        ("Link/Support Property Data (Linear)", "Link Property Definitions 02 - Linear", "CPM-SLLIN",
             [R(("DOF", "U1"), ("Fixed", "No"), ("TransKE", "1000"), ("TransCE", "5")), R(("DOF", "R3"), ("Fixed", "No"), ("RotKE", "200"), ("RotCE", "0"))]),
-        ("Link/Support Property Data (Linear)", "Link Property Definitions 01 - General", "CPM-LLIN",
+        ("Link/Support Property Data (Linear)", "Link Property Definitions 01 - General", "CPM-SLLIN",
             [R(("LinkType", "Linear"), ("Mass", "0.5"), ("Weight", "4.9"), ("RotInert1", "0"), ("RotInert2", "0"), ("RotInert3", "0"), ("DefLength", "1"), ("DefArea", "1"), ("PDM2I", "0"), ("PDM2J", "0"), ("PDM3I", "0"), ("PDM3J", "0"))]),
-        ("Link/Support Property Data (Rubber Isolator)", "Link Property Definitions 07 - Rubber Isolator", "CPM-LRUB",
+        ("Link/Support Property Data (Rubber Isolator)", "Link Property Definitions 07 - Rubber Isolator", "CPM-SLRUB",
             [R(("DOF", "U1"), ("Fixed", "No"), ("NonLinear", "No"), ("TransKE", "100000")), R(("DOF", "U2"), ("Fixed", "No"), ("NonLinear", "Yes"), ("TransKE", "1200"), ("TransCE", "0"), ("DJ", "0"), ("TransK", "12000"), ("TransYield", "150"), ("Ratio", "0.1"))]),
-        ("Link/Support Property Data (Rubber Isolator)", "Link Property Definitions 01 - General", "CPM-LRUB",
+        ("Link/Support Property Data (Rubber Isolator)", "Link Property Definitions 01 - General", "CPM-SLRUB",
             [R(("LinkType", "Rubber Isolator"), ("Mass", "0"), ("Weight", "0"), ("DefLength", "1"), ("DefArea", "1"), ("PDM2I", "0"), ("PDM2J", "0"), ("PDM3I", "0"), ("PDM3J", "0"))]),
-        ("Link/Support Property Data (Damper - Exponential)", "Link Property Definitions 04 - Damper", "CPM-LDMP",
+        ("Link/Support Property Data (Damper - Exponential)", "Link Property Definitions 04 - Damper", "CPM-SLDMP",
             [R(("DOF", "U1"), ("Fixed", "No"), ("NonLinear", "Yes"), ("TransKE", "0"), ("TransCE", "0"), ("TransK", "50000"), ("TransC", "300"), ("CExp", "0.5"))]),
-        ("Link/Support Property Data (Damper - Exponential)", "Link Property Definitions 01 - General", "CPM-LDMP",
+        ("Link/Support Property Data (Damper - Exponential)", "Link Property Definitions 01 - General", "CPM-SLDMP",
             [R(("LinkType", "Damper - Exponential"), ("Mass", "0"), ("Weight", "0"), ("DefLength", "1"), ("DefArea", "1"), ("PDM2I", "0.5"), ("PDM2J", "0.5"), ("PDM3I", "0.5"), ("PDM3J", "0.5"))]),
         ("Frame Hinge Property Data (Moment M3)", "Hinges Def 01 - Overview", "CPM-FH1",
             [R(("AssignHinge", "No"), ("DOFType", "M3"), ("Behavior", "Deformation Controlled"))]),

@@ -507,6 +507,13 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
             Model.Materials = saved.Materials;
             Model.FrameSections = saved.FrameSections;
             Model.ShellSections = saved.ShellSections;
+            // A link property's form rows the same way: the written link is proven row by row against them, and the file
+            // read back gives the program's own rows for it, so the next save does not take the same link for a change
+            // (every-button test 2026-12-06: Gap, Hook, Rubber and Wen refused on the save after the one that wrote them).
+            var tables = Model.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase);
+            if (refused.Count == 0)
+            foreach (var key in tables.Keys.Concat(saved.DefinitionTables?.Keys.AsEnumerable() ?? []).Where(k => k.StartsWith(EtabsLinkTables.Prefix, StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase).ToList())
+                if (saved.DefinitionTables?.GetValueOrDefault(key) is { } rows) tables[key] = rows; else tables.Remove(key);
         }
         // The joints a delete left alone, which the program deletes with the object.
         if (dropped is { Count: > 0 }) CsiProMax.ProgramFiles.EdbSave.DropLoneJoints(Model, dropped);

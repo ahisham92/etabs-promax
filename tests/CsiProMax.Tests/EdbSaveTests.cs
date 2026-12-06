@@ -60,6 +60,23 @@ static class EdbSaveTests
         var copy = Path.Combine(folder, "models", "run-copy.EDB");
         string Out(string name) => Path.Combine(Path.GetTempPath(), "cpm-edbsave-" + name + ".EDB");
 
+        // Link properties written from their form rows, then a second save with nothing changed (every-button test 2026-12-06:
+        // Gap, Hook, Rubber and Wen were refused on the save after the one that wrote them): the model takes the file's rows.
+        yield return ("edb save: links written from their form rows are not taken for a change by the next save", () =>
+        {
+            var work = Out("link-rows"); File.Copy(copy, work, overwrite: true);
+            var engine = new CsiProMax.Assistant.Etabs.OfflineEtabs();
+            engine.Replace((CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read")).Model, "");
+            var ctx = new CsiProMax.Assistant.FieldContext(CsiProMax.Assistant.Etabs.CsiProgram.Etabs, Path.GetTempPath(), engine);
+            ctx.Offer(CsiProMax.Assistant.Tools.DefineTools.All);
+            foreach (var (_, table, name, rows) in CsiProMax.Assistant.Etabs.EtabsLinkRoundTrip.Forms.Where(f => f.Name != "CPM-LLIN"))
+                ctx.Call("define_table_rows", new System.Text.Json.Nodes.JsonObject { ["table"] = table, ["name"] = name, ["rows"] = new System.Text.Json.Nodes.JsonArray(rows.Select(r => (System.Text.Json.Nodes.JsonNode)new System.Text.Json.Nodes.JsonObject(r.Select(kv => KeyValuePair.Create(kv.Key, (System.Text.Json.Nodes.JsonNode?)kv.Value)))).ToArray()) }.ToJsonString());
+            var first = engine.SaveIntoOpenedFile() ?? "";
+            Check(first.StartsWith("Saved", StringComparison.Ordinal), "the links were not written: " + first);
+            var second = engine.SaveIntoOpenedFile() ?? "";
+            Check(second.Contains("already holds"), "the second save: " + second);
+        });
+
         // Deletes in the middle of the lists, against ETABS 23.2's own deletes of the same objects (R10-R12, 2026-12-05):
         // only the mesh may differ (the writer drops every mesh; ETABS makes it again), and the save marks.
         var saves = Path.Combine(folder, "etabs-saves", "run-copy");
