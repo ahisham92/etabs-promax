@@ -279,7 +279,7 @@ static class EdbEditsHingeTests
             }
             model.DefinitionTables = new(StringComparer.OrdinalIgnoreCase)
             {
-                ["Hinge Definitions - Fiber PM3"] = [F("K-F3-B", "1", "440", "-200"), F("K-F3-B", "2", "400", "200"), F("K-F3-C", "1", "400", "-200", ("SSCurve", "SSC1"))],
+                ["Hinge Definitions - Fiber PM3"] = [F("K-F3-B", "1", "440", "-200"), F("K-F3-B", "2", "400", "200"), F("K-F3-C", "1", "400", "-200", ("SSCurve", "SSC2"))],
                 ["Hinge Definitions - Fiber PM2M3"] = [
                     F("K-F23-B", "1", "400", "-200", ("FiberOpt", "User"), ("LengthType", "Relative"), ("SSRelLen", "0.11"), ("Coord3", "-100")),
                     F("K-F23-B", "2", "400", "200", ("Coord3", "100")), F("K-F23-B", "3", "300", "0", ("Coord3", "50")),

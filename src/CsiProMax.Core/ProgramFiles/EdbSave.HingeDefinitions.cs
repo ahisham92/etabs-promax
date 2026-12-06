@@ -160,11 +160,52 @@ public static partial class EdbSave
         }
     }
 
+    /// <summary>
+    /// The hinge definitions the file already holds, put into the file's model as the Engine's rows say them. The file's
+    /// text has no hinge definitions, so without this a hinge an earlier save wrote looked new again at the next save and
+    /// was added a second time ("a second hinge property named CPM-FH-M3", every-button test on Ahmed's run copy, Ahmed
+    /// 2026-12-06). A hinge whose record in the file reads back as every row the Engine has is no change; one that reads
+    /// back otherwise (changed in the Engine, or under another hinge type) gets a stand-in row, so the change is named
+    /// as a change to that table's rows and not written.
+    /// </summary>
+    static void HingesInFile(ProgramFile source, StructuralModel before, StructuralModel target)
+    {
+        if (target.DefinitionTables is not { Count: > 0 } tables) return;
+        (IEnumerable<string> Tables, Func<ICollection<string>, Lazy<ProgramModel>, IEnumerable<string>> Differ)[] families =
+        [
+            (EdbEdits.HingeDofTables.Keys, (n, f) => HingeRowDifferences(target, n, f)),
+            (EdbEdits.ParametricHingeTables.Keys, (n, f) => ParametricRowDifferences(target, n, f)),
+            (EdbEdits.ForceControlledTables.Keys, (n, f) => ForceControlledRowDifferences(target, n, f)),
+            (EdbEdits.InteractingHingeTables.Keys, (n, f) => InteractingRowDifferences(target, n, f)),
+            (FiberHingeTables.Keys, (n, f) => FiberHingeRowDifferences(target, n, f)),
+        ];
+        bool Any(string t) => tables.GetValueOrDefault(t)?.Exists(r => (r.GetValueOrDefault("Name") ?? "").Length > 0) == true;
+        if (!families.Any(f => f.Tables.Any(Any))) return;
+        var opened = new Lazy<ProgramModel>(() => ProgramModel.ReadOnly(source));
+        HashSet<string> inFile;
+        try { inFile = (opened.Value.Section(6).Items?.ElementAtOrDefault(11)?.Items ?? []).Select(h => h.Field("Name")?.Text ?? "").Where(n => n.Length > 0).ToHashSet(StringComparer.Ordinal); }
+        catch (Exception e) when (e is InvalidDataException or NotSupportedException or ArgumentException) { return; }
+        if (inFile.Count == 0) return;
+        foreach (var (familyTables, differ) in families)
+            foreach (var table in familyTables.Where(Any))
+            {
+                var had = before.DefinitionTables?.GetValueOrDefault(table)?.Select(r => r.GetValueOrDefault("Name") ?? "").ToHashSet(StringComparer.Ordinal) ?? [];
+                foreach (var name in tables[table].Select(r => r.GetValueOrDefault("Name") ?? "").Where(n => n.Length > 0 && inFile.Contains(n) && !had.Contains(n)).Distinct().ToList())
+                {
+                    var same = !differ([name], opened).Any();
+                    before.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase);
+                    if (!before.DefinitionTables.TryGetValue(table, out var rows)) before.DefinitionTables[table] = rows = [];
+                    if (same) rows.AddRange(tables[table].Where(r => r.GetValueOrDefault("Name") == name).Select(r => new Dictionary<string, string>(r)));
+                    else rows.Add(new Dictionary<string, string> { ["Name"] = name });
+                }
+            }
+    }
+
     /// <summary>The written hinge read back as the form's rows (the record's own values), against the Engine's rows.</summary>
-    static IEnumerable<string> HingeRowDifferences(StructuralModel target, ICollection<string> hinges, byte[] written)
+    static IEnumerable<string> HingeRowDifferences(StructuralModel target, ICollection<string> hinges, Lazy<ProgramModel> opened)
     {
         if (hinges.Count == 0) yield break;
-        var file = ProgramModel.Open(ProgramFile.Read(written));
+        var file = opened.Value;
         var list = file.Section(6).Items?.ElementAtOrDefault(11)?.Items ?? [];
         foreach (var name in hinges.Order(StringComparer.Ordinal))
         {

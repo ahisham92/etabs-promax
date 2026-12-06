@@ -93,6 +93,7 @@ public static partial class EdbSave
         // A notional pattern's row (Auto Notional Loads) goes on the pattern's line, as ETABS's .e2k says it (J02).
         NotionalWords(target);
         RowPatterns(target);
+        HingesInFile(file, before, target);
         refused.AddRange(TableRowRefusals(before, target));
         if (System.Text.Json.JsonSerializer.Serialize(before.Extras) != System.Text.Json.JsonSerializer.Serialize(target.Extras)) refused.Add("a change to program extras is not written into the .EDB by the Engine yet");
         foreach (var (what, a, b) in new (string, string, string)[] { ("definition", TablesOf(before), TablesOf(target)) })
@@ -241,11 +242,12 @@ public static partial class EdbSave
         var rowLinks = RowLinks(before, target);
         differ = differ.Where(d => !FixedLinkLine(d, target, rowLinks)).ToList();
         differ.AddRange(LinkRowDifferences(target, rowLinks, bytes));
-        differ.AddRange(HingeRowDifferences(target, RowHinges(before, target), bytes));
-        differ.AddRange(ParametricRowDifferences(target, RowParametricHinges(before, target), bytes));
-        differ.AddRange(ForceControlledRowDifferences(target, RowForceControlled(before, target), bytes));
-        differ.AddRange(InteractingRowDifferences(target, RowInteractingHinges(before, target), bytes));
-        differ.AddRange(FiberHingeRowDifferences(target, RowFiberHinges(before, target), bytes));
+        var writtenHinges = new Lazy<ProgramModel>(() => ProgramModel.Open(ProgramFile.Read(bytes)));
+        differ.AddRange(HingeRowDifferences(target, RowHinges(before, target), writtenHinges));
+        differ.AddRange(ParametricRowDifferences(target, RowParametricHinges(before, target), writtenHinges));
+        differ.AddRange(ForceControlledRowDifferences(target, RowForceControlled(before, target), writtenHinges));
+        differ.AddRange(InteractingRowDifferences(target, RowInteractingHinges(before, target), writtenHinges));
+        differ.AddRange(FiberHingeRowDifferences(target, RowFiberHinges(before, target), writtenHinges));
         differ.AddRange(DesignPrefRowDifferences(before, target, bytes));
         differ.AddRange(TargetRowDifferences(before, target, bytes));
         if (Releases(back) != Releases(target)) differ.Add("slab line releases: the file reads back " + Releases(back).Replace("\n", "; ") + ", the Engine has " + Releases(target).Replace("\n", "; "));
