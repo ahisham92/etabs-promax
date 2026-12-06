@@ -1286,6 +1286,20 @@ public static class SdbSave
             var loads = rows.Select(x => (S(x, "LoadName"), D(x, "LoadSF"))).ToList();
             Do($"add linear static case {name}: {string.Join(", ", loads.Select(l => N(l.Item2) + " " + l.Item1))}", e => e.AddStaticCase(name, loads));
         }
+        // A new nonlinear static case with P-Delta (Convert Combos to Nonlinear Cases, define_load_case): SdbEdits.
+        // AddNonlinearStaticCase, from zero, its other nonlinear parameters SAP2000's defaults (sap-kinds-am N01).
+        foreach (var (name, r) in nowCases.Where(kv => !wasCases.ContainsKey(kv.Key) && S(kv.Value, "Type") == "NonStatic"))
+        {
+            var rows = T(now, "CASE - STATIC 1 - LOAD ASSIGNMENTS").Where(x => S(x, "Case") == name).ToList();
+            var geometric = T(now, "CASE - STATIC 4 - NONLINEAR PARAMETERS").Where(x => S(x, "Case") == name).Select(x => S(x, "GeoNonLin")).FirstOrDefault() ?? "None";
+            Handled("LOAD CASE DEFINITIONS", r);
+            if (rows.Count == 0 || rows.Any(x => S(x, "LoadType") != "Load pattern") || S(r, "InitialCond") != "Zero" || !geometric.Equals("P-Delta", StringComparison.OrdinalIgnoreCase))
+            { No($"nonlinear static case {name} ({Row(r)}, geometric nonlinearity {geometric})"); continue; }
+            rows.ForEach(x => Handled("CASE - STATIC 1 - LOAD ASSIGNMENTS", x));
+            owned.Add(("Case", name));
+            var loads = rows.Select(x => (S(x, "LoadName"), D(x, "LoadSF"))).ToList();
+            Do($"add nonlinear static case {name} with P-Delta: {string.Join(", ", loads.Select(l => N(l.Item2) + " " + l.Item1))}", e => e.AddNonlinearStaticCase(name, loads, geometric));
+        }
         {
             var a = T(was, "CASE - STATIC 1 - LOAD ASSIGNMENTS").GroupBy(r => S(r, "Case")).ToDictionary(g => g.Key, g => g.ToList());
             foreach (var g in T(now, "CASE - STATIC 1 - LOAD ASSIGNMENTS").GroupBy(r => S(r, "Case")))

@@ -1546,6 +1546,59 @@ public sealed partial class SdbEdits
         SetCaseLoads(name, loads);
     }
 
+    /// <summary>Adds a nonlinear static case with its load patterns and factors and P-Delta geometric nonlinearity, as
+    /// StaticNonlinear.SetCase, SetLoads and SetGeometricNonlinearity(P-Delta) do (sap-kinds-am N01 against the pile
+    /// P01, SAP2000 26.3, Ahmed's PC 2026-12-06: ULT-NL with DEAD 1.2 and Live 1.7). The record is the linear static case
+    /// <see cref="AddStaticCase"/> makes, with only what N01 showed changing: case type 2, no second name, field 5 0,
+    /// byte 4 of field 6 a 2, the first byte of geometric nonlinearity 1 (P-Delta) and, in the load application block,
+    /// the monitored joint's place (1-based): SAP2000's default, the first joint at the highest Z (joint 183 of the pile,
+    /// U1). Every other nonlinear parameter stays SAP2000's default the record holds. Geometric nonlinearity other than
+    /// P-Delta was not in the save and is refused.</summary>
+    public void AddNonlinearStaticCase(string name, IReadOnlyList<(string Pattern, double Factor)> loads, string geometric = "P-Delta")
+    {
+        if (!geometric.Equals("P-Delta", StringComparison.OrdinalIgnoreCase)) throw Refused($"nonlinear static case {name} with geometric nonlinearity {geometric} (only P-Delta was in SAP2000's save)");
+        var joints = List("Points");
+        if (joints.Count == 0) throw NoTemplate("a joint to monitor");
+        var top = 0;
+        for (var i = 1; i < joints.Count; i++) if (joints[i].Items![JZ].Double > joints[top].Items![JZ].Double) top = i;
+        var before = List("LoadCases").Count;
+        // Each design limit state's case list takes an entry for the new case with both numbers 0 (N01: the pile's two
+        // limit states, though its DEAD and Live cases have 2 there).
+        var states = new List<(Value State, Value Count, List<Value> List)>();
+        foreach (var options in root.Field("ComboOptions")?.Items ?? [])
+            foreach (var state in options.Field("LimitStates")?.Items ?? [])
+            {
+                if (state.Field("CaseSelection") is not { } selection || state.Items is not { Count: > 2 } sf || sf[2].Kind != Kind.Int32) throw NoTemplate("a design limit state's case list");
+                var list = selection.Items ?? [];
+                if (list.Count == 0 && sf[2].Number == 0) continue;
+                if (list.Count != before || sf[2].Number != before || list[0] is not { Class: "S_ComboLoadCaseSelectionState", Format: 1, Items.Count: 2 })
+                    throw NoTemplate("a design limit state's case list as the saves showed it");
+                states.Add((state, sf[2], list));
+            }
+        AddStaticCase(name, loads);
+        foreach (var (state, count, list) in states)
+        {
+            var entry = Clone(list[0]);
+            entry.Items![0].Number = 0;
+            entry.Items[1].Number = 0;
+            list.Add(entry);
+            count.Number = list.Count;
+            Count(state.Field("CaseSelection")!);
+        }
+        var c = List("LoadCases")[^1];
+        var block = c.Field("NonlinearDisp")?.Items is [{ Items: [{ Kind: Kind.Raw } disp] }] ? disp : null;
+        if (c.Items![5].Kind is not (Kind.Int32 or Kind.Int16 or Kind.Byte) || c.Items[6] is not { Kind: Kind.Raw, Bytes.Length: > 4 } six
+            || c.Field("Nonlinearity")?.Items is not [{ Kind: Kind.Raw, Bytes.Length: > 1 } nonlinear] || block is not { Bytes.Length: >= 8 })
+            throw NoTemplate("a load case record of the shape SAP2000 26.3 saved");
+        SetText(c.Field("Name2")!, "");
+        c.Field("Type")!.Number = 2;
+        c.Items[5].Number = 0;
+        six.Bytes = (byte[])six.Bytes.Clone(); six.Bytes[4] = 2;
+        nonlinear.Bytes = (byte[])nonlinear.Bytes.Clone(); nonlinear.Bytes[1] = 1;
+        block.Bytes = (byte[])block.Bytes.Clone();
+        BinaryPrimitives.WriteInt32LittleEndian(block.Bytes.AsSpan(4), top + 1);
+    }
+
     /// <summary>Gives a linear static case its list of load patterns and scale factors, as StaticLinear.SetLoads does
     /// (sap-writer x025, sap-writer-2 y001 to y004, SAP2000 26.3, 2026-12-04). Each entry is a copy of the case's first
     /// one with the pattern and factor set and its last 49 bytes empty (SAP2000 empties them on every entry it keeps).

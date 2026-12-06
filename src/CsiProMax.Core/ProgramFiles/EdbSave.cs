@@ -1188,7 +1188,15 @@ public static partial class EdbSave
             if (line.Kind == LineKind.Beam && line.StoriesBelowI == 0 && Joint(line.PointI, story) is { } ji && Joint(line.PointJ, story) is { } jj)
             {
                 var beamAngle = Number(a.Extra, "ANG") ?? 0;
-                Do($"{label}: {section}", e => { e.NewLabel = lab; var made = newFrames[(lab, story)] = e.AddFrame(ji, jj, section); e.NewLabel = null; if (beamAngle != 0) e.SetFrameAngle(made, beamAngle); });
+                // The Engine's cardinal point where the beam copied holds another (00-base's beams hold none, the Engine's
+                // new beam 8, top centre: every-command test 2026-12-06), as on the beams ETABS drew on the run copy.
+                var beamCardinal = Number(a.Extra, "CARDINALPT");
+                Do($"{label}: {section}", e =>
+                {
+                    e.NewLabel = lab; var made = newFrames[(lab, story)] = e.AddFrame(ji, jj, section); e.NewLabel = null;
+                    if (beamAngle != 0) e.SetFrameAngle(made, beamAngle);
+                    if (beamCardinal is { } cp && e.CardinalPointOf(made) != (int)cp) e.SetDrawnCardinalPoint(made, (int)cp);
+                });
                 continue;
             }
             // A beam whose ends are not joints in the file yet: the joints are added first, at the story's level, on the
@@ -1196,6 +1204,7 @@ public static partial class EdbSave
             if (line.Kind == LineKind.Beam && line.StoriesBelowI == 0 && si >= 0 && now.Point(line.PointI) is { } pi && now.Point(line.PointJ) is { } pj)
             {
                 var z = now.Elevation(si);
+                var newCardinal = Number(a.Extra, "CARDINALPT");
                 Do($"{label}: {section} (with its new joints)", e =>
                 {
                     string End(PlanPoint p)
@@ -1207,7 +1216,8 @@ public static partial class EdbSave
                         return newJoints[(p.Name, story)] = j;
                     }
                     var (a1, a2) = (End(pi), End(pj));
-                    e.NewLabel = lab; newFrames[(lab, story)] = e.AddFrame(a1, a2, section); e.NewLabel = null;
+                    e.NewLabel = lab; var made = newFrames[(lab, story)] = e.AddFrame(a1, a2, section); e.NewLabel = null;
+                    if (newCardinal is { } cp && e.CardinalPointOf(made) != (int)cp) e.SetDrawnCardinalPoint(made, (int)cp);
                 });
                 continue;
             }
