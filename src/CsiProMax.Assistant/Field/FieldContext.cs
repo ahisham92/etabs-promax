@@ -368,6 +368,10 @@ public sealed class FieldContext(CsiProgram program, string folder, ICsiLink lin
     /// <summary>Called after each tool that went through (the Engine's command test saves the .EDB after each change).</summary>
     public Action<string, Tool>? AfterTool { get; set; }
 
+    /// <summary>Called before each tool (the SAP2000 command test saves what the model holds before a tool that puts
+    /// another model or program in its place).</summary>
+    public Action<string>? BeforeTool { get; set; }
+
     /// <summary>Runs an offered tool without recording a step, for a step that looks at the outcome itself. It counts as run.</summary>
     public JsonNode Call(string name, string json)
     {
@@ -375,6 +379,7 @@ public sealed class FieldContext(CsiProgram program, string folder, ICsiLink lin
         StillWanted();
         if (!_tools.TryGetValue(name, out var tool)) throw new FieldCheckException($"There is no tool named {name} here.");
         _run.Add(name);
+        BeforeTool?.Invoke(name);
         using var document = JsonDocument.Parse(json);
         JsonNode answer;
         try { answer = tool.Invoke(document.RootElement.Clone(), Link); }

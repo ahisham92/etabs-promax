@@ -923,9 +923,11 @@ public static class ModelerFieldSteps
             if (modeler.Model.Target != CsiProMax.Model.ProgramOptions.Safe && CsiProMax.Model.ProgramForms.OverwriteTables(modeler.Model.Target, "concrete", cCode).FirstOrDefault(t => !t.Contains("Column", StringComparison.Ordinal)) is { } owTable)
                 ctx.Tool("assign_frame_data", """{"objects":[""" + obj + """],"tables":{""" + Q(owTable) + """:[{""" + Q(sapX ? "RLLF" : "LLRF") + """:"0.8"}]}}""", null, "tool assign_frame_data, a concrete beam's design overwrite (View/Revise Overwrites)");
             // Design > Shear Wall Design > View/Revise Pier Overwrites: a pier label's row for a story (ETABS only).
-            var wCode = CsiProMax.Model.ProgramForms.Code(modeler.Model, "shear_wall") is { Length: > 0 } wc ? wc : CsiProMax.Model.ProgramForms.Codes(modeler.Model.Target, "shear_wall").FirstOrDefault() ?? "";
-            // Only on a pier label the model has: ETABS takes an overwrite for its own piers only.
-            if (modeler.Model.Target == CsiProMax.Model.ProgramOptions.Etabs && CsiProMax.Model.ProgramForms.OverwriteTables("etabs", "shear_wall", wCode).FirstOrDefault() is { } pierTable
+            // Only on a pier label the model has: ETABS takes an overwrite for its own piers only (SAP2000 has no shear wall
+            // design, so its code is not asked for there: the every-command test on SAP2000's .SDB, 2026-12-06).
+            if (modeler.Model.Target == CsiProMax.Model.ProgramOptions.Etabs
+                && (CsiProMax.Model.ProgramForms.Code(modeler.Model, "shear_wall") is { Length: > 0 } wc ? wc : CsiProMax.Model.ProgramForms.Codes("etabs", "shear_wall").FirstOrDefault() ?? "") is var wCode
+                && CsiProMax.Model.ProgramForms.OverwriteTables("etabs", "shear_wall", wCode).FirstOrDefault() is { } pierTable
                 && PierOnWall(modeler.Model) is var (pierName, pierStory) && !string.IsNullOrEmpty(pierName))
                 ctx.Tool("define_table_rows", """{"table":""" + Q(pierTable) + ""","name":""" + Q(pierName) + ""","rows":[{"Story":""" + Q(pierStory) + ""","LLRF":"0.9"}]}""", null, "tool define_table_rows, a pier's shear wall design overwrite (View/Revise Pier Overwrites)");
             ctx.Tool("assign_frame_data", """{"objects":[""" + obj + """],"hinges":[{"at":0.05,"dof":"M3"},{"at":0.95,"dof":"M3"},{"at":0.5,"dof":"V2"}]}""", null, "tool assign_frame_data, auto hinges at both ends and a shear hinge");
@@ -1092,9 +1094,9 @@ public static class ModelerFieldSteps
         }
 
         // A SAP2000 file in a window that works in ETABS: recognised, nothing replaced until the person chooses.
-        if (own.TryGetValue("sap2000", out var sap))
+        if (own.TryGetValue("sap2000", out var sap) && own.TryGetValue("etabs", out var etabsFile))
         {
-            ctx.Tool("open_model_file", $$"""{"path":{{Q(own["etabs"])}}}""", step: "tool open_model_file opens the ETABS model again"); // ETABS itself
+            ctx.Tool("open_model_file", $$"""{"path":{{Q(etabsFile)}}}""", step: "tool open_model_file opens the ETABS model again"); // ETABS itself
             var revision = modeler.Revision;
             ctx.Tool("open_model_file", $$"""{"path":{{Q(sap)}},"for_program":"etabs"}""", a =>
             {
