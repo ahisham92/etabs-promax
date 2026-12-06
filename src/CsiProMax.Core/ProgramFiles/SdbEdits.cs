@@ -2961,15 +2961,12 @@ public sealed partial class SdbEdits
         // A new pattern has no notes of its own: the template's are not copied (.SDB thread, pile model, 2026-12-05).
         if (pattern.Field("Notes") is { } notes) SetText(notes, "");
         pattern.Field("DesignType")!.Number = type;
-        // SAP2000 gives a new Quake or Wind pattern 0 in its fields 14 and 15, where the pile model's older patterns keep -1
-        // (C02, C03; D19011's patterns all have 0 there, C04, C05).
-        if (lateral)
-        {
-            if (pattern.Items!.Count <= 15 || pattern.Items[14].Kind != Kind.Int32 || pattern.Items[15].Kind != Kind.Int32 || pattern.Items[14].Number is not (0 or -1) || pattern.Items[15].Number is not (0 or -1))
-                throw NoTemplate($"load pattern {like}'s fields after its auto load ones");
-            pattern.Items[14].Number = 0;
-            pattern.Items[15].Number = 0;
-        }
+        // SAP2000 gives every new pattern 0 in its fields 14 and 15, where the pile model's older patterns keep -1 (sap-cmd
+        // C02, C03 Wind and Quake; sap-cmd2 D01 to D03 Live, Other and Super Dead; D19011's patterns all have 0 there).
+        if (pattern.Items!.Count <= 15 || pattern.Items[14].Kind != Kind.Int32 || pattern.Items[15].Kind != Kind.Int32 || pattern.Items[14].Number is not (0 or -1) || pattern.Items[15].Number is not (0 or -1))
+            throw NoTemplate($"load pattern {like}'s fields after its auto load ones");
+        pattern.Items[14].Number = 0;
+        pattern.Items[15].Number = 0;
         patterns.Insert(1, pattern);
         for (var k = 0; k < patterns.Count; k++) patterns[k].Items![PatternPlace].Number = k;
         Recount("LoadPatterns");
@@ -2992,19 +2989,32 @@ public sealed partial class SdbEdits
         BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CaseType), (int)codes.Type);
         BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CaseType2), (int)codes.Second);
         BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CasePlace), cases.Count);
-        if (lateral) NewLateralCase(loadCase, cases.Count);
+        if (lateral) NewLateralCase(loadCase);
+        NewLimitStateEntries(type, cases.Count);
         cases.Add(loadCase);
         Recount("LoadCases");
     }
 
     /// <summary>What SAP2000 26.3 writes for the new case of a Quake or Wind pattern beyond the copy (sap-cmd C02 to C05):
-    /// field 5 is 1 and byte 238 of its solution control 0 (D19011's cases have 0 and 1 there, the pile's already 1 and 0),
-    /// and each design limit state that lists every case gets one more entry, 0 then 2 in the first limit state (1) and 0
-    /// then 0 in the second (2), as on the pile model. Anything else there is refused.</summary>
-    void NewLateralCase(Value loadCase, int casesBefore)
+    /// field 5 is 1 and byte 238 of its solution control 0 (D19011's cases have 0 and 1 there, the pile's already 1 and 0).</summary>
+    static void NewLateralCase(Value loadCase)
     {
         if (loadCase.Items is not { Count: > 5 } f || f[5].Kind != Kind.Int32 || f[5].Number is not (0 or 1)) throw NoTemplate("the new case's field 5");
         var control = loadCase.Field("SolutionControl")?.Items is [{ Kind: Kind.Raw } raw] && raw.Bytes.Length == 257 && raw.Bytes[238] is 0 or 1 ? raw.Bytes : throw NoTemplate("the new case's solution control");
+        f[5].Number = 1;
+        control[238] = 0;
+    }
+
+    /// <summary>What each design limit state gets for a new case, by the pattern's design type: SAP2000 adds an entry of
+    /// 0 and this choice to every limit state whose case list holds every case, in the first limit state (1) and the
+    /// second (2). Live and Super Dead 2 and 2, Other 0 and 0, Quake and Wind 2 and 0 (pile model: sap-cmd C02, C03 and
+    /// sap-cmd2 D01 to D03, Ahmed 2026-12-06). A Dead pattern's was not in a save.</summary>
+    static readonly Dictionary<long, (long First, long Second)> LimitStateChoices = new() { [2] = (2, 2), [3] = (2, 2), [5] = (2, 0), [6] = (2, 0), [8] = (0, 0) };
+
+    /// <summary>Adds the new case's entry to each design limit state that lists every case (an empty list is left as it
+    /// is, as on D19011). Anything else there is refused.</summary>
+    void NewLimitStateEntries(long designType, int casesBefore)
+    {
         var states = new List<(Value State, Value Count, List<Value> List, long Choice)>();
         foreach (var options in root.Field("ComboOptions")?.Items ?? [])
             foreach (var state in options.Field("LimitStates")?.Items ?? [])
@@ -3015,10 +3025,9 @@ public sealed partial class SdbEdits
                 if (list.Count != casesBefore || sf[2].Number != casesBefore || sf[0].Number is not (1 or 2)
                     || list[0] is not { Class: "S_ComboLoadCaseSelectionState", Format: 1, Items.Count: 2 })
                     throw NoTemplate("a design limit state's case list as the saves showed it");
-                states.Add((state, sf[2], list, sf[0].Number == 1 ? 2 : 0));
+                if (!LimitStateChoices.TryGetValue(designType, out var choices)) throw NoTemplate($"a design limit state's entry for a pattern of design type {designType}");
+                states.Add((state, sf[2], list, sf[0].Number == 1 ? choices.First : choices.Second));
             }
-        f[5].Number = 1;
-        control[238] = 0;
         foreach (var (state, count, list, choice) in states)
         {
             var entry = Clone(list[0]);

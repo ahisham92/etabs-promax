@@ -434,6 +434,18 @@ public static class SdbSave
             // A Quake or Wind pattern with no auto lateral load (AutoLoad=None in SAP2000's own export) is written like a
             // Live or Other one with its own type (sap-cmd C02 to C05, Ahmed 2026-12-06); an auto lateral load is not.
             var noAuto = !r.ContainsKey("AutoLoad") || type is "Quake" or "Wind" && S(r, "AutoLoad") == "None";
+            // A Quake pattern with an ASCE 7-16 auto seismic load: the pattern as above, then its row of "AUTO SEISMIC -
+            // ASCE 7-16" written by SdbEdits.SetAutoSeismicAsce716, which names any value no save has shown (sap-cmd2 D04,
+            // D06, Ahmed 2026-12-06). Any other code's auto load is not written.
+            SdbAsce716? asce716 = null;
+            if (!noAuto && type == "Quake" && S(r, "AutoLoad") == "ASCE 7-16"
+                && ByKey(now, "AUTO SEISMIC - ASCE 7-16", "LoadPat").TryGetValue(name, out var auto))
+            {
+                Handled("AUTO SEISMIC - ASCE 7-16", auto);
+                asce716 = new SdbAsce716(S(auto, "Dir"), D(auto, "PercentEcc"), S(auto, "PeriodCalc"), S(auto, "CtAndX"), S(auto, "UserZ") == "Yes",
+                    D(auto, "R"), D(auto, "Omega"), D(auto, "Cd"), D(auto, "I"), D(auto, "Ss"), D(auto, "S1"), D(auto, "TL"), S(auto, "SiteClass"), D(auto, "Fa"), D(auto, "Fv"));
+                noAuto = true;
+            }
             if (like is null || !noAuto) { No($"load pattern {name} ({type})"); continue; }
             long? designType = S(like, "DesignType").Equals(type, StringComparison.OrdinalIgnoreCase) ? null : type switch { "Super Dead" => 2, "Live" => 3, "Quake" => 5, "Wind" => 6, "Other" => 8, _ => -1 };
             if (designType == -1) { No($"load pattern {name} ({type})"); continue; }
@@ -441,6 +453,7 @@ public static class SdbSave
             addedPatterns.Add(name);
             owned.Add(("Case", name)); owned.Add(("LoadPat", name));
             Do($"add load pattern {name} ({type})", e => e.AddLoadPattern(name, from, designType));
+            if (asce716 is { } seismic) Do($"load pattern {name}: ASCE 7-16 auto seismic load", e => e.SetAutoSeismicAsce716(name, seismic));
             // Its own self weight multiplier, as SAP2000's table edit sets it (SdbEdits.ProvenFields, x022).
             if (S(like, "SelfWtMult") != self) Do($"load pattern {name}: self weight multiplier {self}", e => e.SetField("LOAD PATTERN DEFINITIONS", e.FindRow("LOAD PATTERN DEFINITIONS", "LoadPat", name), "SelfWtMult", self));
         }

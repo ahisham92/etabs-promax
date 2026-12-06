@@ -630,6 +630,42 @@ static class SdbEditsTests
             Check(failures.Count == 0, string.Join("\n", failures));
         });
 
+        yield return ("SDB edits: Live, Other, Super Dead and ASCE 7-16 auto seismic patterns give the records SAP2000 saved (CPM_SAP_CMD2)", () =>
+        {
+            // The sap-cmd2 batch (SAP2000 26.3, 2026-12-06): each file is a fresh copy of the big-test pile model (P01) or
+            // D19011 (S00-26), one change, saved. D01 LoadPatterns.Add CPM-LIVE type 3, D02 CPM-OTHER type 8, D03 CPM-SDL
+            // type 2; D04 CPM-EQA (Quake) with ASCE 7-16 picked in the form, its defaults kept; D06 the same values on
+            // D19011 by AutoSeismic.SetASCE716.
+            var dir = Environment.GetEnvironmentVariable("CPM_SAP_CMD2");
+            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return;
+            var big = Path.Combine(dir, "..", "big-test", "sap-saves");
+            var failures = new List<string>();
+            void Same(string id, string from, Action<SdbEdits> edit)
+            {
+                var path = Path.Combine(big, from + ".sdb");
+                if (!File.Exists(path)) return;
+                var m = ProgramModel.Open(path);
+                try { edit(new SdbEdits(m)); }
+                catch (InvalidDataException ex) { failures.Add($"{id}: refused: {ex.Message}"); return; }
+                var diff = Differences(Flatten(ProgramModel.Open(Path.Combine(dir, id + ".sdb")).Section(1)), Flatten(Open(m.Write()).Section(1)), 40);
+                if (diff.Length > 0) failures.Add($"{id}: {diff}");
+            }
+            Same("D01", "pile/P01", e => e.AddLoadPattern("CPM-LIVE", "Live", 3));
+            Same("D02", "pile/P01", e => e.AddLoadPattern("CPM-OTHER", "Live", 8));
+            Same("D03", "pile/P01", e => e.AddLoadPattern("CPM-SDL", "Live", 2));
+            Same("D04", "pile/P01", e => { e.AddLoadPattern("CPM-EQA", "Live", 5); e.SetAutoSeismicAsce716("CPM-EQA", SdbAsce716.Captured); });
+            Same("D06", "D19011/S00-26", e => { e.AddLoadPattern("CPM-EQA", "LL", 5); e.SetAutoSeismicAsce716("CPM-EQA", SdbAsce716.Captured); });
+            // A value no save has shown is refused and named.
+            var pile = Path.Combine(big, "pile", "P01.sdb");
+            if (File.Exists(pile))
+            {
+                var e2 = new SdbEdits(ProgramModel.Open(pile));
+                e2.AddLoadPattern("CPM-EQB", "Live", 5);
+                Refused(() => e2.SetAutoSeismicAsce716("CPM-EQB", SdbAsce716.Captured with { R = 6 }), "R 6", "an R no save has shown");
+            }
+            Check(failures.Count == 0, string.Join("\n", failures));
+        });
+
         yield return ("SDB edits: a table field is written only when a SAP2000 save has proven it", () =>
         {
             var e = new SdbEdits(Open(Model()));
