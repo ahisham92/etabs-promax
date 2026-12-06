@@ -1388,16 +1388,29 @@ public sealed partial class SdbEdits
         Recount("CoordSystems");
     }
 
-    /// <summary>Deletes the last group when it holds nothing, as GroupDef.Delete does (x061a, x061).</summary>
+    /// <summary>Deletes a group, as GroupDef.Delete does (x061a, x061: G2, the last and empty; sap-cmd4 F04, Ahmed
+    /// 2026-12-06: TRANSVERSE BEAMS of the pile model, 693 objects, not the last): the group's record goes with its object
+    /// lists (the objects stay), and a section cut naming a group after it by place points one lower. A section cut of the
+    /// group itself is refused, as is group ALL.</summary>
     public void DeleteGroup(string name)
     {
         var groups = List("Groups");
         var g = groups.FirstOrDefault(v => v.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no group {name}.");
         if (groups.IndexOf(g) == 0) throw Refused("deleting group ALL");
-        if (g != groups[^1]) throw Refused($"deleting group {name}, which is not the last group; the places after it would move, which the saves did not show");
-        for (var i = 18; i <= 27; i++)
-            if (g.Items![i].Items is [{ Number: > 0 }, ..]) throw Refused($"deleting group {name}, which holds objects");
-        groups.RemoveAt(groups.Count - 1);
+        if (!Is(g, "GROUPARRAY", 3)) throw Refused("a group record of a shape not seen");
+        var place = groups.IndexOf(g) + 1;
+        var cuts = new List<byte[]>();
+        foreach (var c in root.Field("SectionCuts")?.Items ?? [])
+        {
+            var block = c.Items is { Count: > 2 } ? c.Items[1].Bytes : [];
+            if (block.Length != CutByGroup.Length || !block.AsSpan(0, 6).SequenceEqual(CutByGroup.AsSpan(0, 6)))
+                throw Refused($"deleting group {name} in a model with section cut {c.Field("Name")?.Text} of a kind not learnt");
+            if (BinaryPrimitives.ReadInt32LittleEndian(block.AsSpan(6)) == place) throw Refused($"deleting group {name}, which section cut {c.Field("Name")?.Text} uses");
+            cuts.Add(block);
+        }
+        foreach (var block in cuts)
+            if (BinaryPrimitives.ReadInt32LittleEndian(block.AsSpan(6)) is var at && at > place) BinaryPrimitives.WriteInt32LittleEndian(block.AsSpan(6), at - 1);
+        groups.Remove(g);
         Recount("Groups");
     }
 
@@ -1429,6 +1442,24 @@ public sealed partial class SdbEdits
             throw Refused("deleting a load case while the analysis takes its stiffness from a case, whose place would move");
         var entries = CaseEntries().ToList();
         if (entries.Any(e => e.Field("Case")!.Number == place)) throw Refused($"deleting case {name}, which a combination uses");
+        // The case's entry in each design limit state that lists every case goes too (sap-cmd4 F01: the pile model's
+        // two limit states; D19011's lists are empty, F02). A list of another length is not one a save has shown.
+        var states = new List<(Value State, Value Count, List<Value> List)>();
+        foreach (var options in root.Field("ComboOptions")?.Items ?? [])
+            foreach (var state in options.Field("LimitStates")?.Items ?? [])
+            {
+                if (state.Field("CaseSelection") is not { } selection || state.Items is not { Count: > 2 } sf || sf[2].Kind != Kind.Int32) throw NoTemplate("a design limit state's case list");
+                var list = selection.Items ?? [];
+                if (list.Count == 0 && sf[2].Number == 0) continue;
+                if (list.Count != cases.Count || sf[2].Number != cases.Count) throw NoTemplate("a design limit state's case list as the saves showed it");
+                states.Add((state, sf[2], list));
+            }
+        foreach (var (state, count, list) in states)
+        {
+            list.RemoveAt(place - 1);
+            count.Number = list.Count;
+            Count(state.Field("CaseSelection")!);
+        }
         cases.RemoveAt(place - 1);
         Recount("LoadCases");
         for (var k = place - 1; k < cases.Count; k++)
@@ -3002,6 +3033,46 @@ public sealed partial class SdbEdits
     }
 
     // ---------------------------------------------------------------- loads
+
+    /// <summary>Deletes a load pattern, as LoadPatterns.Delete does once nothing uses it (sap-cmd4 F01 pile, F02 D19011,
+    /// Ahmed 2026-12-06: Wind pattern CPM-W added second, its case deleted, then the pattern): the patterns after it move up
+    /// one place, each keeping its own 0-based place, and every load list that names a pattern by place points one lower,
+    /// the same lists <see cref="AddLoadPattern"/> renumbers. A pattern a load case, a load or a mass source still uses is
+    /// refused (SAP2000 refuses it too: sap-writer x024, LIVE used by case LIVE).</summary>
+    public void DeleteLoadPattern(string name)
+    {
+        Unlocked();
+        var patterns = List("LoadPatterns");
+        var p = patterns.FindIndex(x => x.Field("Name")?.Text == name);
+        if (p < 0) throw new InvalidDataException($"The model has no load pattern {name}.");
+        if (patterns.Count == 1) throw Refused($"deleting load pattern {name}, the model's only one");
+        if (!Is(patterns[p], "LOADPATTERNARRAY", 3)) throw Refused($"deleting load pattern {name}, a {patterns[p].Class} of format {patterns[p].Format}");
+        var place = p + 1;
+        // Every field that names a pattern by place: (field, whether it is this pattern's place, then lower it if after).
+        var places = new List<Value>();
+        void Collect(Value v)
+        {
+            if (v.Items is null) return;
+            foreach (var item in v.Items)
+            {
+                if (item.Name == "LoadPattern" && item.Items is null && item.Kind is Kind.Int32) places.Add(item);
+                Collect(item);
+            }
+        }
+        foreach (var list in new[] { "LoadCases", "FrameDistributedLoads", "AreaUniformLoads" }) if (root.Field(list) is { } l) Collect(l);
+        foreach (var l in root.Field("JointForceLoads")?.Items ?? [])
+            if (l.Field("Pattern") is { Kind: Kind.Int32 } f) places.Add(f);
+        foreach (var (list, at) in new[] { ("FramePointLoads", 1), ("FrameTemperatureLoads", 2) })
+            foreach (var l in root.Field(list)?.Items ?? [])
+                if (l.Items is { } f && f.Count > at && f[at].Kind is Kind.Int32) places.Add(f[at]);
+        foreach (var source in root.Field("MassSources")?.Items ?? [])
+            foreach (var m in source.Field("LoadPatterns")?.Items ?? []) places.Add(m);
+        if (places.Any(v => v.Number == place)) throw Refused($"deleting load pattern {name}, which a load case, a load or a mass source still uses");
+        foreach (var v in places) if (v.Number > place) v.Number--;
+        patterns.RemoveAt(p);
+        for (var k = 0; k < patterns.Count; k++) patterns[k].Items![PatternPlace].Number = k;
+        Recount("LoadPatterns");
+    }
 
     /// <summary>Adds a load pattern of the same kind as another (its design type and self weight), with the linear static
     /// case of the same name SAP2000 adds with it (the series added LL2 like LIVE). SAP2000 puts a new pattern second, right

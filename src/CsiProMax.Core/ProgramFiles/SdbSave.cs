@@ -39,7 +39,26 @@ public static class SdbSave
     public static Result Save(string source, StructuralModel target, string output)
     {
         var file = ProgramFile.Read(source);
-        return Save(file, Path.GetFileNameWithoutExtension(source), Tables(Open(file, Path.GetFileNameWithoutExtension(source))), Tables(target), output);
+        var was = Tables(Open(file, Path.GetFileNameWithoutExtension(source)));
+        var now = Tables(target);
+        NoStoryGroups(was, now, target);
+        return Save(file, Path.GetFileNameWithoutExtension(source), was, now, output);
+    }
+
+    /// <summary>SAP2000 has no stories: the group of a story's name the Engine writes for its new objects (as it does when
+    /// it makes a SAP2000 model of an ETABS one) is not a group SAP2000 would make. Left in, the first save added group
+    /// Story3 to D19011 with a new brace, and the next save "deleted" it (every-command run, 2026-12-06). A group of a
+    /// story's name the engineer made (Define > Groups) or the file has is kept.</summary>
+    internal static void NoStoryGroups(Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now, StructuralModel target)
+    {
+        if (!now.TryGetValue("GROUPS 1 - DEFINITIONS", out var groups)) return;
+        var own = GroupDefs.Groups(target).Select(g => g.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var filed = (was.GetValueOrDefault("GROUPS 1 - DEFINITIONS") ?? []).Select(r => S(r, "GroupName")).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var stories = target.Stories.Select(s => s.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var off = groups.Select(r => S(r, "GroupName")).Where(n => stories.Contains(n) && !own.Contains(n) && !filed.Contains(n)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (off.Count == 0) return;
+        groups.RemoveAll(r => off.Contains(S(r, "GroupName")));
+        if (now.TryGetValue("GROUPS 2 - ASSIGNMENTS", out var members)) members.RemoveAll(r => off.Contains(S(r, "GroupName")));
     }
 
     /// <summary>The same, from SAP2000's own tables of the model wanted (a .$2k SAP2000 wrote, or the text of another
@@ -459,7 +478,16 @@ public static class SdbSave
             // Its own self weight multiplier, as SAP2000's table edit sets it (SdbEdits.ProvenFields, x022).
             if (S(like, "SelfWtMult") != self) Do($"load pattern {name}: self weight multiplier {self}", e => e.SetField("LOAD PATTERN DEFINITIONS", e.FindRow("LOAD PATTERN DEFINITIONS", "LoadPat", name), "SelfWtMult", self));
         }
-        foreach (var name in wasPatterns.Keys.Where(n => !nowPatterns.ContainsKey(n))) { No($"deleting load pattern {name}"); Handled("LOAD PATTERN DEFINITIONS", wasPatterns[name]); }
+        // A deleted pattern goes after its case and its loads (below, SdbEdits.DeleteLoadPattern; sap-cmd4 F01, F02). One with an
+        // auto lateral load keeps rows in other tables no save has shown deleted.
+        var deletedPatterns = new List<string>();
+        foreach (var name in wasPatterns.Keys.Where(n => !nowPatterns.ContainsKey(n)))
+        {
+            Handled("LOAD PATTERN DEFINITIONS", wasPatterns[name]);
+            if (S(wasPatterns[name], "AutoLoad") is { Length: > 0 } auto && auto != "None") { No($"deleting load pattern {name}, which has an auto lateral load"); continue; }
+            owned.Add(("LoadPat", name));
+            deletedPatterns.Add(name);
+        }
 
         // Joints: new ones, moved ones, deleted ones (by name).
         var wasJoints = ByKey(was, "JOINT COORDINATES", "Joint");
@@ -864,10 +892,18 @@ public static class SdbSave
             owned.Add(("GroupName", name));
             Do($"add group {name}", e => e.AddGroup(name, Color(colour), on));
         }
-        foreach (var r in wasGroups.Values) if (!ByKey(now, "GROUPS 1 - DEFINITIONS", "GroupName").ContainsKey(S(r, "GroupName"))) { Handled("GROUPS 1 - DEFINITIONS", r); No($"deleting group {S(r, "GroupName")}"); }
+        // A deleted group takes its object lists with it; the objects stay (sap-cmd4 F04: SdbEdits.DeleteGroup).
+        foreach (var r in wasGroups.Values)
+        {
+            var name = S(r, "GroupName");
+            if (ByKey(now, "GROUPS 1 - DEFINITIONS", "GroupName").ContainsKey(name)) continue;
+            Handled("GROUPS 1 - DEFINITIONS", r);
+            owned.Add(("GroupName", name));
+            Delete($"delete group {name}", e => e.DeleteGroup(name));
+        }
         {
             var (gone, added) = Diff(T(was, "GROUPS 2 - ASSIGNMENTS"), T(now, "GROUPS 2 - ASSIGNMENTS"));
-            foreach (var r in gone) { Handled("GROUPS 2 - ASSIGNMENTS", r); if (!owned.Contains(("Frame", S(r, "ObjectLabel"))) && !owned.Contains(("Area", S(r, "ObjectLabel"))) && !owned.Contains(("Joint", S(r, "ObjectLabel")))) No($"taking {S(r, "ObjectType")} {S(r, "ObjectLabel")} out of group {S(r, "GroupName")}"); }
+            foreach (var r in gone) { Handled("GROUPS 2 - ASSIGNMENTS", r); if (!owned.Contains(("GroupName", S(r, "GroupName"))) && !owned.Contains(("Frame", S(r, "ObjectLabel"))) && !owned.Contains(("Area", S(r, "ObjectLabel"))) && !owned.Contains(("Joint", S(r, "ObjectLabel")))) No($"taking {S(r, "ObjectType")} {S(r, "ObjectLabel")} out of group {S(r, "GroupName")}"); }
             foreach (var r in added)
             {
                 Handled("GROUPS 2 - ASSIGNMENTS", r);
@@ -984,7 +1020,8 @@ public static class SdbSave
             if (nowCases.TryGetValue(name, out var def) && S(def, "RunCase") is { Length: > 0 } run && wasCases.TryGetValue(from, out var likeDef) && S(likeDef, "RunCase") != run)
                 Do($"modal case {name}: run {run}", e => e.SetField("LOAD CASE DEFINITIONS", e.FindRow("LOAD CASE DEFINITIONS", "Case", name), "RunCase", run));
         }
-        foreach (var name in wasCases.Keys.Where(n => !nowCases.ContainsKey(n))) { owned.Add(("Case", name)); Delete($"delete load case {name}", e => e.DeleteLoadCase(name)); }
+        foreach (var name in wasCases.Keys.Where(n => !nowCases.ContainsKey(n))) { owned.Add(("Case", name)); owned.Add(("LCName", name)); Delete($"delete load case {name}", e => e.DeleteLoadCase(name)); }
+        foreach (var name in deletedPatterns) Delete($"delete load pattern {name}", e => e.DeleteLoadPattern(name));
         // A new linear static case with its own loads (not the case a new pattern brings): SdbEdits.AddStaticCase.
         var newPatterns = addedPatterns.ToHashSet(StringComparer.Ordinal);
         foreach (var (name, r) in nowCases.Where(kv => !wasCases.ContainsKey(kv.Key) && S(kv.Value, "Type") == "LinStatic" && !newPatterns.Contains(kv.Key)))
