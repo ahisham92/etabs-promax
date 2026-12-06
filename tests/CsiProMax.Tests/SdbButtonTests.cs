@@ -106,6 +106,18 @@ static class SdbButtonTests
         yield return ("a seismic and a wind code load", [
             ("set_lateral_load", """{"name":"CPM-EQ","kind":"seismic","code":"ASCE 7-16"}"""),
             ("set_lateral_load", """{"name":"CPM-W","kind":"wind","code":"ASCE 7-16"}""")]);
+        // A cable needs a cable section first: Define > Section Properties > Cable Sections is define_table_rows on SAP2000's
+        // own Cable Section Definitions fields (the Viewer's form does the same). Neither a new cable section nor a new
+        // cable, tendon or solid has a SAP2000 save showing its records yet, so the save refuses each by name
+        // (every-command test 2026-12-06).
+        var steel = m.Materials.FirstOrDefault(q => q.Type.Equals("Tendon", StringComparison.OrdinalIgnoreCase))?.Name ?? m.Materials.FirstOrDefault(q => q.Type.Equals("Steel", StringComparison.OrdinalIgnoreCase))?.Name ?? m.Materials[0].Name;
+        var z0 = m.Stories[^1].Elevation;
+        yield return ("a cable section defined, then a cable drawn with it", [
+            ("define_table_rows", $$$"""{"table":"Cable Section Definitions","name":"BTN CAB1","rows":[{"Material":"{{{steel}}}","Specify":"Diameter","Diameter":"0.025"}]}"""),
+            ("draw_sap_object", $$$"""{"kind":"cable","name":"BTN CAB","property":"BTN CAB1","points":[{{{P(pt.X, pt.Y, z0)}}},{{{P(pt.X + 3, pt.Y, z0)}}}]}""")]);
+        yield return ("a tendon section defined, then a tendon drawn with it", [
+            ("define_tendon_section", $$$"""{"name":"BTN TENDON","material":"{{{steel}}}","strand_area":0.0001}"""),
+            ("draw_sap_object", $$$"""{"kind":"tendon","name":"BTN TEN","property":"BTN TENDON","points":[{{{P(pt.X, pt.Y, z0)}}},{{{P(pt.X + 3, pt.Y, z0)}}}]}""")]);
     }
 
     static void Sequence(string model, (string Tool, string Args)[] steps)
@@ -208,8 +220,13 @@ static class SdbButtonTests
                 Saved();
             }
         }
+        // The real model is read again only before the next command, never under the check of the one that put another
+        // model in place: open_model_file's check looks at the file it opened (field test on the run copy 2026-12-06: the
+        // .e2k's definitions looked lost because the real model was read in before the check looked).
+        var reloadBeforeNext = false;
         ctx.BeforeTool = name =>
         {
+            if (reloadBeforeNext) { reloadBeforeNext = false; Reload(); Saved(); }
             if (started && name is "set_model_program" or "open_model_file" or "new_model" or "save_model_as" or "open_template" or "import_model") Flush();
         };
         ctx.AfterTool = (name, tool) =>
@@ -218,7 +235,7 @@ static class SdbButtonTests
             if (!started) return;
             // Steps for another program's forms (set_model_program) are left out: the model is read again once it is SAP2000's.
             if (engine.Model.Target != "sap2000") { batch.Clear(); away = true; return; }
-            if (away || engine.Model.OpenedFrom is null) { away = false; batch.Clear(); Reload(); Saved(); return; }
+            if (away || engine.Model.OpenedFrom is null) { away = false; batch.Clear(); reloadBeforeNext = true; return; }
             if (tool.Ask == CsiProMax.Assistant.Tools.Ask.Never) return;
             // Exports are checked by their own step (the file against the model) and counted below; detailing settings are
             // left out (Ahmed 2026-12-06).

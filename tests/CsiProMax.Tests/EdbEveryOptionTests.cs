@@ -45,9 +45,9 @@ static class EdbEveryOptionTests
         ("assign_group_data remove", """define_group|{"name":"CPM-G2","color":"Red"};;assign_group_data|{"group":"CPM-G2","objects":["{BEAM:LVL 03-TOC}","{BEAM2:LVL 03-TOC}"]};;SAVE;;assign_group_data|{"group":"CPM-G2","objects":["{BEAM:LVL 03-TOC}"],"remove":true}"""),
         ("assign_group_data replace", """define_group|{"name":"CPM-G3","color":"Red"};;assign_group_data|{"group":"CPM-G3","objects":["{BEAM:LVL 03-TOC}"]};;SAVE;;assign_group_data|{"group":"CPM-G3","objects":["{COL:LVL 03-TOC}"],"replace":true}"""),
         ("assign_shell_load_set", """assign_shell_load_set|{"objects":["{FLOOR:LVL 03-TOC}"],"set":"Inaccessible Roof"}"""),
-        ("define_hyperstatic_case", """define_hyperstatic_case|{"name":"CPM-HYP","base_case":"Dead","scale":1}"""),
-        ("define_lane", """define_lane|{"name":"CPM-LANE","frames":["{BEAM:LVL 03-TOC}"],"offset":0,"width":3}"""),
-        ("define_moving_case", """define_lane|{"name":"CPM-LANE2","frames":["{BEAM:LVL 03-TOC}"],"offset":0,"width":3};;define_moving_case|{"name":"CPM-MOV","assignments":[{"lanes":["CPM-LANE2"],"scale":1,"min_loaded":1,"max_loaded":1}]}"""),
+        ("define_hyperstatic_case", """add_load_pattern|{"name":"CPM-PT9","type":"Prestress-Final","self_weight":0};;SAVE;;define_hyperstatic_case|{"name":"CPM-HYP","base_case":"CPM-PT9","scale":1}"""),
+        // Lanes and moving cases are SAP2000's; on an ETABS model the Engine says no, as ETABS has none.
+        ("define_lane refused on an ETABS model", """REFUSED|define_lane|{"name":"CPM-LANE","frames":["{BEAM:LVL 03-TOC}"],"offset":0,"width":3}|SAP2000's"""),
         ("define_mass_source vertical, not lumped", """define_mass_source|{"name":"CPM-MS1","vertical":true,"lump":false}"""),
         ("define_mass_source from loads, no elements", """define_mass_source|{"name":"CPM-MS2","elements":false,"added_mass":false,"loads":[{"pattern":"Dead","factor":1}]}"""),
         ("define_mass_source moved centroid", """define_mass_source|{"name":"CPM-MS3","move":true,"move_x":0.05,"move_y":0.05}"""),
@@ -67,9 +67,9 @@ static class EdbEveryOptionTests
         ("join_frames", """add_beams|{"lines":[[1080,1080,1084,1080],[1084,1080,1088,1080]],"stories":["LVL 03-TOC"],"section":"D900"}=>J;;SAVE;;join_frames|{"objects":["{J}","{J2}"]}"""),
         ("merge_joints", """add_joints|{"points":[[1090,1090],[1090.001,1090]],"stories":["LVL 03-TOC"]}=>P;;merge_joints|{"joints":["{P:point}","{P2:point}"],"tolerance":0.01}"""),
         ("move_objects in plan", """add_beams|{"lines":[[1100,1100,1104,1100]],"stories":["LVL 03-TOC"],"section":"D900"}=>M;;SAVE;;move_objects|{"objects":["{M}"],"dx":1,"dy":2}"""),
-        ("move_objects up a story", """add_beams|{"lines":[[1110,1110,1114,1110]],"stories":["LVL 03-TOC"],"section":"D900"}=>M;;SAVE;;move_objects|{"objects":["{M}"],"dz":{DZ:LVL 03-TOC:LVL 04-TOC}}"""),
+        ("move_objects up a story", """add_beams|{"lines":[[1110,1110,1114,1110]],"stories":["LVL 02-TOC"],"section":"D900"}=>M;;SAVE;;move_objects|{"objects":["{M}"],"dz":{DZ:LVL 02-TOC:LVL 03-TOC}}"""),
         ("paste_object_loads frame", """paste_object_loads|{"from":"{LOADEDBEAM}","objects":["{BEAM2:LVL 03-TOC}"],"types":["UNIFF"]}"""),
-        ("paste_object_loads shell", """paste_object_loads|{"from":"{LOADEDFLOOR}","objects":["{FLOOR2:LVL 03-TOC}"],"types":["UNIFF"]}"""),
+        ("paste_object_loads shell", """assign_object_loads|{"kind":"shell_uniform","pattern":"Dead","objects":["{FLOOR:LVL 03-TOC}"],"values":{"value":1.5},"dir":"GRAV"};;SAVE;;paste_object_loads|{"from":"{FLOOR:LVL 03-TOC}","objects":["{FLOOR2:LVL 03-TOC}"],"types":["UNIFF"]}"""),
         ("paste_object_loads joint", """paste_object_loads|{"from":"{LOADEDJOINT}","objects":["{JOINT:LVL 03-TOC}"],"types":["FORCE"]}"""),
         ("replace_floors one into two", """replace_floors|{"objects":["{FLOOR:LVL 04-TOC}"],"outlines":"{SPLIT:LVL 04-TOC}"}"""),
         ("reshape_object beam end", """add_beams|{"lines":[[1120,1120,1124,1120]],"stories":["LVL 03-TOC"],"section":"D900"}=>R;;SAVE;;reshape_object|{"object":"{R}","from":[1124,1120],"to":[1125,1121]}"""),
@@ -91,8 +91,8 @@ static class EdbEveryOptionTests
         ("delete_dimension_lines", """add_dimension_lines|{"lines":[[0,5,10,5]],"offset":1};;SAVE;;delete_dimension_lines|{"numbers":[1]}"""),
         ("add_areas_between_lines", """add_beams|{"lines":[[1400,1400,1404,1400],[1400,1402,1404,1402]],"stories":["LVL 03-TOC"],"section":"D900"}=>L;;SAVE;;add_areas_between_lines|{"frames":["{L}","{L2}"],"section":"S250"}"""),
         ("auto_draw_cladding floors", """auto_draw_cladding|{"use":"floors","selected":["{FLOOR:LVL 03-TOC}"]}"""),
-        ("auto_draw_cladding beams", """auto_draw_cladding|{"use":"beams","selected":["{BEAM:LVL 03-TOC}"]}"""),
-        ("auto_draw_cladding columns", """auto_draw_cladding|{"use":"columns","selected":["{COL:LVL 03-TOC}"]}"""),
+        ("auto_draw_cladding beams", """auto_draw_cladding|{"use":"beams","selected":["{ALLBEAMS:LVL 03-TOC}"]}"""),
+        ("auto_draw_cladding columns", """auto_draw_cladding|{"use":"columns","selected":["{ALLCOLS:LVL 03-TOC}"]}"""),
         ("quick_area_around_point", """quick_area_around_point|{"at":[1420,1420],"x":2,"y":3,"stories":["LVL 03-TOC"],"section":"S250"}"""),
         ("quick_area_around_point turned, no section", """quick_area_around_point|{"at":[1430,1430],"x":2,"y":3,"angle":30,"stories":["LVL 03-TOC"],"section":"None"}"""),
         ("general_reference_line", """general_reference_line|{"name":"CPM-RL","points":[[0,0],[10,10],[20,0]]}"""),
@@ -109,9 +109,9 @@ static class EdbEveryOptionTests
         ("reverse_objects area, global", """reverse_objects|{"kind":"area","objects":["{FLOOR2:LVL 04-TOC}"]}"""),
         ("reverse_objects area, local", """reverse_objects|{"kind":"area","objects":["{FLOOR2:LVL 05-TOC}"],"keep":"local"}"""),
         ("convert_combo_to_nonlinear existing combination", """convert_combo_to_nonlinear|{"name":"1.2DL+0.5LL"}"""),
-        ("define_e2k_item", """define_e2k_item|{"section":"GROUPS","name":"CPM-E2K","lines":["GROUP  \"CPM-E2K\"  COLOR \"Red\""]}"""),
+        ("define_e2k_item", """define_e2k_item|{"section":"NAMED FRAME RELEASES","name":"CPM-FREL","lines":["NAMEDFRELEASE  \"CPM-FREL\"  RELEASE \"M3J\"","NAMEDFRELEASE  \"CPM-FREL\""]}"""),
         ("set_live_load_reduction None", """set_live_load_reduction|{"method":"None"}"""),
-        ("set_live_load_reduction Code", """set_live_load_reduction|{"method":"Code","code":"ASCE 7-16"}"""),
+        ("set_live_load_reduction Code", """set_live_load_reduction|{"method":"Code","code":"ASCE7-10"}"""),
         ("set_live_load_reduction User", """set_live_load_reduction|{"method":"User","rate":0.0086,"min_area":14,"default_min":false,"single":0.5,"multiple":0.4,"all_forces":true}"""),
         ("set_live_load_reduction Stories", """set_live_load_reduction|{"method":"Stories","stories":[[1,1],[2,0.9],[3,0.8]]}"""),
         ("set_live_load_reduction Curves", """set_live_load_reduction|{"method":"Curves","curves":[{"dl_ll":1,"points":[[0,1],[100,0.6]]}]}"""),
@@ -121,34 +121,63 @@ static class EdbEveryOptionTests
     private static void Run(string big, string report)
     {
         var work = Path.Combine(Path.GetTempPath(), "cpm-every-option-" + Guid.NewGuid().ToString("N") + ".EDB");
-        File.Copy(Path.Combine(big, "models", "run-copy.EDB"), work);
+        File.Copy(Environment.GetEnvironmentVariable("CPM_COMMANDS_MODEL") is { Length: > 0 } other ? other : Path.Combine(big, "models", "run-copy.EDB"), work);
         var engine = new CsiProMax.Assistant.Etabs.OfflineEtabs();
-        string Text() => CsiProMax.E2k.E2kWriter.Write(engine.Model) + "\n" + string.Join("\n", (engine.Model.Kept ?? new()).Where(k => k.Key != DetailingTools.KeptName).OrderBy(k => k.Key, StringComparer.Ordinal)
-            .SelectMany(k => k.Value.Select(r => "KEPT " + k.Key + " " + string.Join(" ", r.OrderBy(c => c.Key, StringComparer.Ordinal).Select(c => c.Key + "=" + c.Value)))));
-        void Reload() => engine.Replace(CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(work)!.Model, "");
-        Reload();
+        string Text()
+                {
+                    // The whole Engine model, as the Engine saves it (every table it holds), detailing rules aside.
+                    var kept = engine.Model.Kept; List<Dictionary<string, string>>? rules = null;
+                    if (kept is not null && kept.Remove(CsiProMax.Assistant.Tools.DetailingTools.KeptName, out var r)) rules = r;
+                    try { return CsiProMax.Model.ModelFile.ToJson(engine.Model).Replace("},", "},\n"); }
+                    finally { if (rules is not null) kept![CsiProMax.Assistant.Tools.DetailingTools.KeptName] = rules; }
+                }
         var folder = Path.Combine(Path.GetTempPath(), "cpm-every-option-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         var ctx = new CsiProMax.Assistant.FieldContext(CsiProMax.Assistant.Etabs.CsiProgram.Etabs, folder, engine);
         foreach (var tools in new[] { EtabsTools.All, ModelerTools.All, ProgramTools.Modeler, HandTools.All, TableTools.All, LateralTools.All, CaseTools.All, ModelTextTools.All, PropertyTools.All, StructureTools.All, ExtraTools.All, EditTools.All, DefineTools.All, EtabsDefineTools.All, EtabsDesignTools.All, EtabsObjectTools.All })
             ctx.Offer(tools);
+        // The cases are written in metres (kN, m), whatever the model's own units: a model in mm is shown in m first, as
+        // ETABS's Display Units do; the file keeps its own units.
+        void Reload()
+        {
+            engine.Replace(CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(work)!.Model, "");
+            if (!string.Equals(engine.Model.Units.Length, "m", StringComparison.OrdinalIgnoreCase))
+                ctx.Call("set_display_units", """{"force":"kN","length":"m","temperature":"C"}""");
+        }
+        Reload();
+        var (setup, map) = Prepare(engine.Model);
+        var cases = new List<(string Name, string Steps)>();
+        if (setup.Count > 0) cases.Add(("test setup: what this model lacks for the cases (" + string.Join(", ", setup.Select(x => x.Why)) + ")", string.Join(";;", setup.Select(x => x.Step))));
+        foreach (var (n, st) in Cases) cases.Add((n, map.Aggregate(st, (t, kv) => t.Replace(kv.Key, kv.Value))));
         Directory.CreateDirectory(report);
         var live = Path.Combine(report, "every-option-live.txt");
         File.WriteAllText(live, "");
         var rows = new List<(string Case, string Outcome, string Detail)>();
         void Row(string c, string o, string d) { rows.Add((c, o, d)); File.AppendAllText(live, $"{c}\t{o}\t{d.Replace('\n', ' ')}\n"); }
-        foreach (var (name, steps) in Cases)
+        // CPM_COMMANDS_NOSAVE=1: the cases' steps only, no save: what the test itself gets wrong, in minutes.
+        var dry = Environment.GetEnvironmentVariable("CPM_COMMANDS_NOSAVE") == "1";
+        foreach (var (name, steps) in cases)
         {
             var watch = System.Diagnostics.Stopwatch.StartNew();
             var before = Text();
             var vars = new Dictionary<string, string>();
+            var refusedOk = false;
             try
             {
                 var list = steps == "STORIES" ? new[] { StoriesStep(engine.Model) } : steps.Split(";;");
                 foreach (var raw in list)
                 {
                     var step = raw.Trim();
-                    if (step == "SAVE") { engine.SaveIntoOpenedFile(); before = Text(); continue; }
+                    // REFUSED|tool|json|words: the tool must say no, its reason holding those words.
+                    if (step.StartsWith("REFUSED|", StringComparison.Ordinal))
+                    {
+                        var parts = step.Split('|');
+                        try { ctx.Call(parts[1], Fill(parts[2], engine.Model, vars)); throw new Exception("went through, not refused"); }
+                        catch (Exception ex) when (ex.Message != "went through, not refused") { if (!ex.Message.Contains(parts[3], StringComparison.Ordinal)) throw new Exception("refused for another reason: " + ex.Message); }
+                        refusedOk = true;
+                        continue;
+                    }
+                    if (step == "SAVE") { if (!dry) engine.SaveIntoOpenedFile(); before = Text(); continue; }
                     var keep = step.LastIndexOf("}=>", StringComparison.Ordinal) is var k and > 0 ? step[(k + 3)..] : null;
                     if (keep is not null) step = step[..(step.Length - keep.Length - 2)];
                     var bar = step.IndexOf('|');
@@ -156,13 +185,15 @@ static class EdbEveryOptionTests
                     var answer = ctx.Call(step[..bar], args);
                     if (keep is not null)
                     {
-                        var names = answer["names"]?.AsArray().Select(n => n!.GetValue<string>()).ToList() ?? [];
+                        var names = Made(answer);
                         if (names.Count > 0) vars[keep] = names[0];
                         if (names.Count > 1) vars[keep + "2"] = names[1];
                     }
                 }
                 var now = Text();
+                if (refusedOk && now == before) { Row(name, "WRITTEN", "refused as it should be, nothing changed"); continue; }
                 if (now == before) { Row(name, "FAILED", $"not tested: the input changed nothing in the Engine model ({watch.Elapsed.TotalSeconds:0.0} s)"); continue; }
+                if (dry) { Row(name, "CHANGED", ""); continue; }
                 var said = engine.SaveIntoOpenedFile() ?? "";
                 if (said.Contains("already holds")) Row(name, "FAILED", $"silent drop: the Engine model changed but nothing was written into the .EDB ({watch.Elapsed.TotalSeconds:0.0} s)");
                 else Row(name, "WRITTEN", $"{said} ({watch.Elapsed.TotalSeconds:0.0} s)");
@@ -171,6 +202,8 @@ static class EdbEveryOptionTests
             {
                 Row(name, "FAILED", "refused: " + ex.Message);
                 Reload();
+                // A dry pass saves nothing, so the file lacks the test setup: it is put in again.
+                if (dry) foreach (var (_, st) in setup) try { var bar = st.IndexOf('|'); ctx.Call(st[..bar], Fill(st[(bar + 1)..], engine.Model, [])); } catch { }
             }
         }
         var md = new System.Text.StringBuilder("# Every option on the run copy's .EDB\n\n| Command and option | Outcome | Detail |\n| --- | --- | --- |\n");
@@ -181,21 +214,91 @@ static class EdbEveryOptionTests
         File.Delete(work);
     }
 
-    // Every story kept, with the top story renamed and coloured, LVL 05-TOC a master story, LVL 04-TOC similar to it and
-    // LVL 03-TOC a splice story: one define_stories call with each of its options.
+    // The objects a tool made, from its answer: the first list of names in it (names, frames, floors, links, joints...).
+    private static List<string> Made(JsonNode? answer)
+    {
+        if (answer is JsonObject o)
+            foreach (var key in new[] { "names", "frames", "floors", "areas", "walls", "links", "joints", "points", "objects", "floor" })
+                switch (o[key])
+                {
+                    case JsonArray a when a.Count > 0 && a[0] is JsonValue: return a.Select(n => n!.ToString()).ToList();
+                    case JsonValue v when v.TryGetValue<string>(out var one): return [one];
+                }
+        if (answer is JsonObject any)
+            foreach (var (_, v) in any)
+                if (v is JsonArray a && a.Count > 0 && a[0] is JsonValue first && first.TryGetValue<string>(out _)) return a.Select(n => n!.ToString()).ToList();
+        return [];
+    }
+
+    // Every story kept, with the top story renamed, coloured and similar to the story under it, that story a master story,
+    // and the first story above the base a splice story: one define_stories call with each of its options, on any model.
     private static string StoriesStep(StructuralModel m)
     {
         var stories = new JsonArray();
+        var top = m.Stories[^1].Name;
+        var master = m.Stories.Count > 2 ? m.Stories[^2].Name : null;
         foreach (var s in m.Stories.Skip(1))
         {
-            var o = new JsonObject { ["name"] = s.Name == "ROOF-TOC" ? "CPM-ROOF" : s.Name, ["height"] = s.Height, ["was"] = s.Name };
-            if (s.Name == "ROOF-TOC") o["color"] = "#ff8000";
-            if (s.Name == "LVL 05-TOC") o["master"] = true;
-            if (s.Name == "LVL 04-TOC") o["similar_to"] = "LVL 05-TOC";
-            if (s.Name == "LVL 03-TOC") { o["splice"] = true; o["splice_height"] = 1; }
+            var o = new JsonObject { ["name"] = s.Name == top ? "CPM-ROOF" : s.Name, ["height"] = s.Height, ["was"] = s.Name };
+            if (s.Name == top) { o["color"] = "#ff8000"; if (master is not null) o["similar_to"] = master; }
+            if (s.Name == master) o["master"] = true;
+            if (s == m.Stories[1]) { o["splice"] = true; o["splice_height"] = 0.5 * s.Height; }
             stories.Add(o);
         }
         return "define_stories|" + new JsonObject { ["stories"] = stories }.ToJsonString();
+    }
+
+    // The cases name the run copy's stories (LVL 01-TOC to LVL 05-TOC), sections, material, link property, combination,
+    // load set and the Dead pattern; on any other model each becomes this model's own (Ahmed 2026-12-06: the test applies to
+    // large and small models). SB is the story above the base with the most beams and floors, SA the one under it, SC and
+    // SD the ones above it (or the top). What a model lacks for the cases (two beams and two four-corner floors on SB, SC
+    // and SD, a column on SB, a wall on SA, a loaded beam and joint, a link property, a combination, a load set) is added
+    // first, as a case of its own that is saved and counted like the others.
+    private static (List<(string Why, string Step)> Setup, List<KeyValuePair<string, string>> Map) Prepare(StructuralModel m)
+    {
+        string Q(string s) => System.Text.Json.JsonSerializer.Serialize(s);
+        LineKind? KindOf(string label) => m.Lines.Find(o => o.Label == label)?.Kind;
+        int Beams(string s) => m.LineAssigns.Count(a => a.Story == s && KindOf(a.Label) == LineKind.Beam);
+        int Cols(string s) => m.LineAssigns.Count(a => a.Story == s && KindOf(a.Label) == LineKind.Column);
+        int Areas(string s, AreaKind k) => m.AreaAssigns.Count(a => a.Story == s && m.Areas.Find(o => o.Label == a.Label) is { } o && o.Kind == k && o.PointNames.Count == 4);
+        var first = m.Stories.Count > 2 ? 2 : 1;
+        if (m.Stories.Count < 2) throw new Exception("the model has no story above the base");
+        var b = Enumerable.Range(first, m.Stories.Count - first).OrderByDescending(i => Beams(m.Stories[i].Name) + Areas(m.Stories[i].Name, AreaKind.Floor)).ThenBy(i => i).First();
+        var last = m.Stories.Count - 1;
+        string sa = m.Stories[b - 1].Name, sb = m.Stories[b].Name, sc = m.Stories[Math.Min(b + 1, last)].Name, sd = m.Stories[Math.Min(b + 2, last)].Name;
+        var beamSec = m.LineAssigns.Where(a => KindOf(a.Label) == LineKind.Beam).Select(a => a.Section).FirstOrDefault(x => x is { Length: > 0 } && m.FrameSections.Exists(f => f.Name == x))
+            ?? m.FrameSections.FirstOrDefault()?.Name ?? throw new Exception("the model has no frame section");
+        var colSec = m.LineAssigns.Where(a => KindOf(a.Label) == LineKind.Column).Select(a => a.Section).FirstOrDefault(x => x is { Length: > 0 } && m.FrameSections.Exists(f => f.Name == x)) ?? beamSec;
+        var slabSec = m.AreaAssigns.Where(a => m.Areas.Find(o => o.Label == a.Label)?.Kind == AreaKind.Floor).Select(a => a.Section).FirstOrDefault(x => m.ShellSections.Exists(f => f.Name == x && !f.IsWall && !f.IsDeck))
+            ?? m.ShellSections.FirstOrDefault(f => !f.IsWall && !f.IsDeck)?.Name ?? throw new Exception("the model has no slab section");
+        var wallSec = m.AreaAssigns.Where(a => m.Areas.Find(o => o.Label == a.Label)?.Kind == AreaKind.Wall).Select(a => a.Section).FirstOrDefault(x => m.ShellSections.Exists(f => f.Name == x && f.IsWall))
+            ?? m.ShellSections.FirstOrDefault(f => f.IsWall)?.Name ?? throw new Exception("the model has no wall section");
+        var concrete = m.Materials.FirstOrDefault(x => x.IsConcrete)?.Name ?? throw new Exception("the model has no concrete");
+        var dead = m.LoadPatterns.FirstOrDefault(x => x.Name == "Dead")?.Name ?? m.LoadPatterns.FirstOrDefault(x => x.Type.Equals("Dead", StringComparison.OrdinalIgnoreCase))?.Name ?? throw new Exception("the model has no Dead pattern");
+        var setup = new List<(string, string)>();
+        foreach (var s in new[] { sb, sc, sd }.Distinct())
+        {
+            var x = 3000 + 20 * setup.Count;
+            if (Beams(s) < 2) setup.Add(($"two beams on {s}", $$"""add_beams|{"lines":[[{{x}},3000,{{x + 6}},3000],[{{x}},3006,{{x + 6}},3006]],"stories":[{{Q(s)}}],"section":{{Q(beamSec)}}}"""));
+            if (Areas(s, AreaKind.Floor) < 2) setup.Add(($"two floors on {s}", $$"""add_slabs|{"outlines":[[[{{x}},3000],[{{x + 3}},3000],[{{x + 3}},3006],[{{x}},3006]],[[{{x + 3}},3000],[{{x + 6}},3000],[{{x + 6}},3006],[{{x + 3}},3006]]],"stories":[{{Q(s)}}],"section":{{Q(slabSec)}}}"""));
+        }
+        if (Cols(sb) < 1) setup.Add(($"a column on {sb}", $$"""add_columns|{"points":[[3000,3000]],"stories":[{{Q(sb)}}],"section":{{Q(colSec)}}}"""));
+        if (Areas(sa, AreaKind.Wall) < 1) setup.Add(($"a wall on {sa}", $$"""add_walls|{"lines":[[3000,3020,3006,3020]],"stories":[{{Q(sa)}}],"section":{{Q(wallSec)}}}"""));
+        if (!m.LineLoads.Exists(l => l.Tokens.Any(t => t.Contains("UNIFF")))) setup.Add(("a uniform load on a beam", $$"""assign_object_loads|{"kind":"frame_uniform","pattern":{{Q(dead)}},"objects":["{BEAM:{{sb}}}"],"values":{"value":2},"dir":"GRAV"}"""));
+        if (m.PointLoads.Count == 0) setup.Add(("a load on a joint", "assign_object_loads|{\"kind\":\"joint_force\",\"pattern\":" + Q(dead) + ",\"objects\":[\"{JOINTJ:" + sb + "}\"],\"values\":{\"fz\":-10}}"));
+        var link = PropertyDefs.Links(m).Select(l => l.Name).FirstOrDefault();
+        if (link is null) { link = "CPM-LINKP"; setup.Add(("a link property", """define_link|{"name":"CPM-LINKP","type":"LINEAR","dofs":{"U1":{"stiffness":1000}}}""")); }
+        var combo = m.Combos.FirstOrDefault()?.Name;
+        if (combo is null) { combo = "CPM-COMBO"; setup.Add(("a combination", $$"""add_combination|{"name":"CPM-COMBO","cases":[{"case":{{Q(m.LoadCases.FirstOrDefault()?.Name ?? dead)}},"factor":1.2}]}""")); }
+        var set = m.AreaLoads.SelectMany(l => l.Tokens.SkipWhile(t => t != "\"UNIFLOADSET\"" && t != "UNIFLOADSET").Skip(1).Take(1)).Select(t => t.Trim('"')).FirstOrDefault(t => t.Length > 0);
+        if (set is null) { set = "CPM-LSET"; setup.Add(("a shell load set", $$"""define_table_rows|{"table":"Shell Uniform Load Sets","name":"CPM-LSET","rows":[{"LoadPattern":{{Q(dead)}},"LoadValue":"1"}]}""")); }
+        var map = new List<KeyValuePair<string, string>>
+        {
+            new("LVL 01-TOC", sa), new("LVL 02-TOC", sa), new("LVL 03-TOC", sb), new("LVL 04-TOC", sc), new("LVL 05-TOC", sd),
+            new("\"D900\"", Q(beamSec)), new("\"S250\"", Q(slabSec)), new("\"W300\"", Q(wallSec)), new("\"C 50MPa\"", Q(concrete)),
+            new("\"Link1\"", Q(link)), new("\"1.2DL+0.5LL\"", Q(combo)), new("\"Inaccessible Roof\"", Q(set)), new("\"Dead\"", Q(dead)),
+        };
+        return (setup, map);
     }
 
     private static string Fill(string args, StructuralModel m, Dictionary<string, string> vars)
@@ -215,13 +318,16 @@ static class EdbEveryOptionTests
             {
                 "BEAM" => Q(Lines(LineKind.Beam)[0] + "@" + story),
                 "BEAM2" => Q(Lines(LineKind.Beam)[1] + "@" + story),
+                "ALLBEAMS" => string.Join(",", m.LineAssigns.Where(a => a.Story == story && m.Lines.Find(o => o.Label == a.Label)?.Kind == LineKind.Beam).Select(a => System.Text.Json.JsonSerializer.Serialize(a.Label + "@" + story))),
+                "ALLCOLS" => string.Join(",", m.LineAssigns.Where(a => a.Story == story && m.Lines.Find(o => o.Label == a.Label)?.Kind == LineKind.Column).Select(a => System.Text.Json.JsonSerializer.Serialize(a.Label + "@" + story))),
                 "COL" => Q(Lines(LineKind.Column)[0] + "@" + story),
                 "FLOOR" => Q(Areas(AreaKind.Floor)[0] + "@" + story),
                 "FLOOR2" => Q(Areas(AreaKind.Floor)[1] + "@" + story),
                 "WALL" => Q(Areas(AreaKind.Wall)[0] + "@" + story),
                 "JOINT" => Q(m.Lines.First(o => o.Label == Lines(LineKind.Beam)[0]).PointI + "@" + story),
-                "LOADEDBEAM" => Q(m.LineLoads.First(l => l.Tokens.Contains("UNIFF")).Object + "@" + m.LineLoads.First(l => l.Tokens.Contains("UNIFF")).Story),
-                "LOADEDFLOOR" => Q(m.AreaLoads.First(l => l.Tokens.Contains("UNIFF")).Object + "@" + m.AreaLoads.First(l => l.Tokens.Contains("UNIFF")).Story),
+                "JOINTJ" => Q(m.Lines.First(o => o.Label == Lines(LineKind.Beam)[0]).PointJ + "@" + story),
+                "LOADEDBEAM" => Q(m.LineLoads.First(l => l.Tokens.Any(t => t.Contains("UNIFF"))).Object + "@" + m.LineLoads.First(l => l.Tokens.Any(t => t.Contains("UNIFF"))).Story),
+                "LOADEDFLOOR" => Q(m.AreaLoads.First(l => l.Tokens.Any(t => t.Contains("UNIFF"))).Object + "@" + m.AreaLoads.First(l => l.Tokens.Any(t => t.Contains("UNIFF"))).Story),
                 "LOADEDJOINT" => Q(m.PointLoads.First().Object + "@" + m.PointLoads.First().Story),
                 "Z" => Z(story).ToString(System.Globalization.CultureInfo.InvariantCulture),
                 "DZ" => (Z(story.Split(':')[1]) - Z(story.Split(':')[0])).ToString(System.Globalization.CultureInfo.InvariantCulture),

@@ -55,6 +55,22 @@ static class SapOtherObjectsTests
 
     public static IEnumerable<(string Name, Action Body)> All()
     {
+        // A tendon section made by define_tendon_section is one draw_sap_object can use (every-command test 2026-12-06:
+        // "There is no tendon section 'BTN TENDON'" on D19011, "no tendon section yet" on P01).
+        yield return ("sap2000 Draw > Tendon: a tendon section from define_tendon_section draws a tendon", () =>
+        {
+            var m = S2kReader.Read(WithOthers(), "Others").Model;
+            var mat = new Material { Name = "BTN-A416" };
+            mat.Lines.Add(["TYPE", "\"Tendon\""]);
+            m.Materials.Add(mat);
+            SlabDefs.SetTendonSection(m, "BTN TENDON", "BTN-A416", 0.0001);
+            Check(SapOtherObjects.Properties(m, "tendon").Contains("BTN TENDON"), "the tendon section is listed: " + string.Join(", ", SapOtherObjects.Properties(m, "tendon")));
+            var link = new OfflineEtabs(m);
+            Run(link, "draw_sap_object", new { kind = "tendon", points = new[] { new[] { 0.0, 0, 0 }, new[] { 6.0, 0, 0 } }, property = "BTN TENDON", name = "T7" });
+            var back = S2kWriter.Write(link.Model).Text;
+            Check(Rows(back, "TENDON SECTION ASSIGNMENTS").Exists(r => r["Tendon"] == "T7" && r["TendonSect"] == "BTN TENDON"), "the tendon's section row");
+            Check(Rows(back, "TENDON SECTION DEFINITIONS").Exists(r => r["TendonSect"] == "BTN TENDON"), "and the section's own row");
+        });
         yield return ("sap2000 Assign > Cable, Tendon, Solid, Link/Support: the file's objects are listed with their joints and rows, and an unchanged file writes back the same", () =>
         {
             var text = WithOthers();

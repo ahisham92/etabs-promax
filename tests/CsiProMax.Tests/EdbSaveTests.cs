@@ -238,7 +238,9 @@ static class EdbSaveTests
                 var counter = -1;
                 var only = Environment.GetEnvironmentVariable("CPM_COMMANDS_ONLY") is { Length: > 0 } onlyFile ? File.ReadAllLines(onlyFile).Select(l => l.Trim()).Where(l => l.Length > 0).ToHashSet() : null;
                 var work = Out("commands-" + shard[0]);
-                File.Copy(copy, work, overwrite: true);
+                // CPM_COMMANDS_MODEL=<an .EDB>: the same steps on another model, a small one too (Ahmed 2026-12-06: the
+                // test applies to large and small models).
+                File.Copy(Environment.GetEnvironmentVariable("CPM_COMMANDS_MODEL") is { Length: > 0 } other ? other : copy, work, overwrite: true);
                 var engine = new CsiProMax.Assistant.Etabs.OfflineEtabs();
                 // Every tested command ends WRITTEN or FAILED (Ahmed 2026-12-06: "nothing to write" is no pass). The Engine
                 // model's text (the .e2k text and the kept tables) is taken after each changing command: a command that
@@ -247,8 +249,22 @@ static class EdbSaveTests
                 // like) are skipped (Ahmed 2026-12-06).
                 var skipped = CsiProMax.Assistant.Tools.DetailingTools.All.Select(t => t.Name).ToHashSet();
                 string? lastText = null;
-                string Text() => CsiProMax.E2k.E2kWriter.Write(engine.Model) + "\n" + string.Join("\n", (engine.Model.Kept ?? new()).Where(k => k.Key != CsiProMax.Assistant.Tools.DetailingTools.KeptName).OrderBy(k => k.Key, StringComparer.Ordinal).SelectMany(k => k.Value.Select(r => "KEPT " + k.Key + " " + string.Join(" ", r.OrderBy(c => c.Key, StringComparer.Ordinal).Select(c => c.Key + "=" + c.Value)))));
-                void Reload() { engine.Replace((CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read")).Model, ""); lastText = Text(); }
+                // The whole Engine model, as the Engine saves it (every table it holds), detailing rules aside; what only the
+                // Modeler or another program holds (work planes, the target program, SAP2000/SAFE extras, the file it came
+                // from) is compared apart (Other), as it has no place in an .EDB.
+                string Text()
+                {
+                    var m = engine.Model;
+                    var kept = m.Kept; List<Dictionary<string, string>>? rules = null;
+                    if (kept is not null && kept.Remove(CsiProMax.Assistant.Tools.DetailingTools.KeptName, out var r)) rules = r;
+                    var (planes, target, extras, source, opened) = (m.WorkPlanes, m.Target, m.Extras, m.Source, m.OpenedFrom);
+                    (m.WorkPlanes, m.Target, m.Extras, m.Source, m.OpenedFrom) = (null, "etabs", null, null, null);
+                    try { return CsiProMax.Model.ModelFile.ToJson(m).Replace("},", "},\n"); }
+                    finally { (m.WorkPlanes, m.Target, m.Extras, m.Source, m.OpenedFrom) = (planes, target, extras, source, opened); if (rules is not null) kept![CsiProMax.Assistant.Tools.DetailingTools.KeptName] = rules; }
+                }
+                string Other() => System.Text.Json.JsonSerializer.Serialize(new { engine.Model.WorkPlanes, engine.Model.Target, engine.Model.Extras });
+                string? lastOther = null;
+                void Reload() { engine.Replace((CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read")).Model, ""); lastText = Text(); lastOther = Other(); }
                 var folderRun = Path.Combine(Path.GetTempPath(), "cpm-commands-" + Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(folderRun);
                 var rows = new List<(string Tool, string Outcome, string Detail)>();
@@ -260,9 +276,14 @@ static class EdbSaveTests
                 // Each command's own check in the field steps counts too: a check that fails is a FAILED row; only reinforcement
                 // detailing (curtailment, bar bending schedules) is skipped (Ahmed 2026-12-06). Exports are tested (Ahmed 2026-12-06):
                 // their checks give their rows, and the .e2k export is read back and must give the same model.
-                static bool Skip(string step) => new[] { "detailing", "bar bending", "curtail" }.Any(w => step.Contains(w, StringComparison.OrdinalIgnoreCase));
-                static bool IsExport(string step) => step.Contains("export", StringComparison.OrdinalIgnoreCase);
+                static bool Skip(string step) => step == "every Modeler tool was run" || new[] { "detailing", "bar bending", "curtail" }.Any(w => step.Contains(w, StringComparison.OrdinalIgnoreCase));
+                // Commands that write or open files rather than change the model (exports, saves, opens): their own checks
+                // are their test, each a row (WRITTEN when its check held).
+                static bool Output(string tool) => tool.StartsWith("export_", StringComparison.Ordinal) || tool.StartsWith("save_", StringComparison.Ordinal) || tool.StartsWith("open_", StringComparison.Ordinal) || tool.StartsWith("import_", StringComparison.Ordinal) || tool == "write_export_file";
+                static bool IsExport(string step) => step.StartsWith("tool ", StringComparison.Ordinal) && step.Split(' ', 3) is [_, var t, ..] && Output(t.TrimEnd(',')) ;
                 ctx.Failed = step => { if (started && shard[0] == 0 && !Skip(step.Name)) Row(step.Name, "FAILED", "check: " + step.Detail.Replace('\n', ' ')); };
+                var reloadBeforeNext = false;
+                ctx.BeforeTool = _ => { if (reloadBeforeNext) { reloadBeforeNext = false; Reload(); } };
                 ctx.AfterTool = (name, tool) =>
                 {
                     if (name == "new_model" && !started) { started = true; Reload(); Row(name, "run copy", "the run copy read in place of a new model"); return; }
@@ -278,11 +299,21 @@ static class EdbSaveTests
                     // CPM_COMMANDS_ONLY=<file of tool names>: save only after those tools (the ones refused last time);
                     // the others' changes go in with the next save (Ahmed 2026-12-06: rerun only what failed).
                     if (only is not null && !only.Contains(name)) return;
+                    // A command that put another model in place (open_model_file, open_template, an import) has its own check
+                    // still to run on the model it opened (the .e2k read back holds CPM-C35, CPM-C400...): the run copy is read
+                    // again only before the next command, never under that check (field test on the run copy 2026-12-06: the
+                    // .e2k's definitions looked lost because the .EDB was read in before the check looked).
+                    if (Output(name)) { if (engine.Model.OpenedFrom is null) reloadBeforeNext = true; else lastText = Text(); return; }
                     if (engine.Model.OpenedFrom is null) { Row(name, "FAILED", "not on the .EDB: the tool put another model in place of the one read from the .EDB"); Reload(); return; }
                     var was = lastText;
                     var now = Text();
                     lastText = now;
+                    var otherWas = lastOther; lastOther = Other();
+                    if (now == was && (otherWas is not null && lastOther != otherWas || name is "set_model_program" or "define_work_plane")) { Row(name, "OTHER PROGRAM", "changes only what the Modeler or SAP2000/SAFE hold (work planes, target program, SAP2000/SAFE extras), not ETABS data: tested in that program's run"); return; }
                     if (++counter % shard[1] != shard[0]) return;
+                    // CPM_COMMANDS_NOSAVE=1: the steps and their checks only, no save (minutes, not hours): what the
+                    // test itself gets wrong on the run copy, before a run that saves.
+                    if (Environment.GetEnvironmentVariable("CPM_COMMANDS_NOSAVE") == "1") { if (now == was) Row(name, "FAILED", "not tested: the test's input changed nothing in the Engine model"); else Row(name, "CHANGED", ""); return; }
                     var watch = System.Diagnostics.Stopwatch.StartNew();
                     try
                     {
@@ -359,6 +390,28 @@ static class EdbSaveTests
         });
 
         // Draw > Draw Braces (add_braces) on the top story across the model's plan, as the every-button test draws it.
+        // Joint Assignments - Floor Meshing Option on joints the file has (every-command test 2026-12-06: define_table_rows set
+        // four LVL 02-TOC joints to Yes, and nothing wrote them): written into the joints' field 48, read back as set.
+        yield return ("edb save: a joint's floor meshing option is written", () =>
+        {
+            var model = EdbSave.Open(copy);
+            static bool In(PointAssign a) => a.Extra.Any(l => l.Contains("INCLUDEINANALYSISMESH"));
+            // Joints out of the mesh go in; one in it goes out.
+            var outOf = model.PointAssigns.Where(a => !In(a)).Take(3).ToList();
+            var inIt = model.PointAssigns.First(In);
+            foreach (var a in outOf) a.Extra.Add(["INCLUDEINANALYSISMESH", "\"Yes\""]);
+            inIt.Extra.RemoveAll(l => l.Contains("INCLUDEINANALYSISMESH"));
+            var (story, points) = ("", outOf.Select(a => a.Point + "@" + a.Story).ToList());
+            var r = EdbSave.Save(copy, model, Out("floor-mesh"));
+            Check(r.Written, $"not written ({story}, {string.Join(" ", points)}): edits {string.Join("; ", r.Edits)}; refused " + string.Join("; ", r.Refused));
+            var back = EdbSave.Open(Out("floor-mesh"));
+            foreach (var a in outOf)
+                Check(back.PointAssigns.Any(b => b.Point == a.Point && b.Story == a.Story && In(b)), $"joint {a.Point} at {a.Story} not in the mesh when read back");
+            Check(!back.PointAssigns.Any(b => b.Point == inIt.Point && b.Story == inIt.Story && In(b)), $"joint {inIt.Point} at {inIt.Story} still in the mesh");
+            var again = EdbSave.Save(Out("floor-mesh"), back, Out("floor-mesh-2"));
+            Check(again.Edits.Count == 0 && again.Refused.Count == 0, "second save: " + string.Join(" | ", again.Refused.Concat(again.Edits)));
+        });
+
         yield return ("edb save: a new brace on new joints is written", () =>
         {
             var model = EdbSave.Open(copy);

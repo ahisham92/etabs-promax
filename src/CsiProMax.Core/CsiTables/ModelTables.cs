@@ -227,7 +227,7 @@ public static class ModelTables
                 foreach (var l in m.Lines) rows.Add([l.Label, l.Kind.ToString(), l.PointI, l.PointJ, l.StoriesBelowI.ToString(CultureInfo.InvariantCulture)]);
                 break;
             case Areas:
-                foreach (var a in m.Areas)
+                foreach (var a in m.Areas.Concat(KeptNullAreas(m).Select(k => k.Area)))
                     rows.Add([a.Label, a.Kind.ToString(), a.PointNames.Count.ToString(CultureInfo.InvariantCulture), string.Join(" ", a.PointNames),
                         a.StoriesBelow.All(b => b == 0) ? "" : string.Join(" ", a.StoriesBelow)]);
                 break;
@@ -373,6 +373,26 @@ public static class ModelTables
     }
 
     private static T? Find<T>(List<T> list, Func<T, string> name, string wanted) where T : class => list.Find(x => name(x) == wanted);
+
+    /// <summary>The null areas the model keeps as ETABS's own AREA lines (the openings, which E2kReader and the program
+    /// file readers leave out of <see cref="StructuralModel.Areas"/>), each with its line: AREA "A1" AREA 4 "345" ... 0 0 0 0.
+    /// They are areas of the model all the same, so the area table lists them and their assignments find them.</summary>
+    private static List<(AreaObject Area, string Line)> KeptNullAreas(StructuralModel m)
+    {
+        var list = new List<(AreaObject, string)>();
+        if (!m.UnparsedLines.TryGetValue(E2kSections.Areas, out var lines)) return list;
+        foreach (var line in lines)
+        {
+            var t = E2kText.Tokenize(line);
+            if (t.Count < 4 || t[0] != "AREA" || !E2kText.Unquote(t[2]).Equals("AREA", StringComparison.OrdinalIgnoreCase)) continue;
+            if (!int.TryParse(t[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) || n < 3 || t.Count < 4 + 2 * n) continue;
+            var label = E2kText.Unquote(t[1]);
+            if (m.Area(label) is not null || list.Exists(x => x.Item1.Label == label)) continue;
+            var below = t.Skip(4 + n).Take(n).Select(v => int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out var b) ? b : 0).ToList();
+            list.Add((new AreaObject { Label = label, Kind = AreaKind.Null, PointNames = t.Skip(4).Take(n).Select(E2kText.Unquote).ToList(), StoriesBelow = below }, line));
+        }
+        return list;
+    }
 
     private static void Unique(string table, IEnumerable<(int Row, string Key)> keys, string what)
     {
@@ -642,7 +662,27 @@ public static class ModelTables
                 Unique(r.Name, list.Select(x => (x.Row, x.Label)), "the area");
                 foreach (var x in list)
                     foreach (var p in x.Names) if (m.Point(p) is null) throw new ArgumentException($"{r.Name}, row {x.Row}: there is no point '{p}'.");
-                m.Areas = list.Select(x => new AreaObject { Label = x.Label, Kind = x.Kind, PointNames = x.Names, StoriesBelow = x.Below }).ToList();
+                // A null area the model keeps as ETABS's own AREA line (an opening: SlabDefs, E2kReader) stays that line,
+                // with the points and story offsets of its row; one no longer in the table goes. The others are objects.
+                var kept = KeptNullAreas(m);
+                var keptRows = list.Where(x => x.Kind == AreaKind.Null && kept.Exists(k => k.Area.Label == x.Label)).ToList();
+                if (kept.Count > 0)
+                {
+                    var lines = m.UnparsedLines[E2kSections.Areas];
+                    foreach (var k in kept)
+                    {
+                        var row = keptRows.FirstOrDefault(x => x.Label == k.Area.Label);
+                        if (row.Label is null) { lines.Remove(k.Line); continue; }
+                        if (row.Names.SequenceEqual(k.Area.PointNames) && row.Below.SequenceEqual(k.Area.StoriesBelow)) continue;
+                        var t = E2kText.Tokenize(k.Line);
+                        var rest = t.Skip(4 + 2 * k.Area.PointNames.Count);
+                        var indent = k.Line[..(k.Line.Length - k.Line.TrimStart().Length)];
+                        lines[lines.IndexOf(k.Line)] = indent + string.Join(" ", new[] { "AREA", t[1], t[2], row.Names.Count.ToString(CultureInfo.InvariantCulture) }
+                            .Concat(row.Names.Select(E2kText.Quote)).Concat(row.Below.Select(b => b.ToString(CultureInfo.InvariantCulture))).Concat(rest));
+                    }
+                    if (lines.Count == 0) m.UnparsedLines.Remove(E2kSections.Areas);
+                }
+                m.Areas = list.Except(keptRows).Select(x => new AreaObject { Label = x.Label, Kind = x.Kind, PointNames = x.Names, StoriesBelow = x.Below }).ToList();
                 return list.Count;
             }
             case FrameSections:
@@ -668,10 +708,12 @@ public static class ModelTables
             {
                 var list = rows.Select(x => (x.Row, Story: StoryOf(m, r.Name, x.Row, r.Need(x.Row, x.Text, "Story")), Label: r.Need(x.Row, x.Text, "Label"), Section: x.Text("Section"), Diaphragm: x.Text("Diaphragm"))).ToList();
                 Unique(r.Name, list.Select(x => (x.Row, x.Label + "@" + x.Story)), "the area");
+                var keptAreas = KeptNullAreas(m);
                 var assigns = new List<AreaAssign>();
                 foreach (var x in list)
                 {
-                    var area = m.Area(x.Label) ?? throw new ArgumentException($"{r.Name}, row {x.Row}: there is no area '{x.Label}' in {Areas}.");
+                    var area = m.Area(x.Label) ?? keptAreas.Find(k => k.Area.Label == x.Label).Area
+                        ?? throw new ArgumentException($"{r.Name}, row {x.Row}: there is no area '{x.Label}' in {Areas}.");
                     if (x.Section.Length > 0 && !m.ShellSections.Exists(s => s.Name == x.Section)) throw new ArgumentException($"{r.Name}, row {x.Row}: there is no slab or wall section '{x.Section}'.");
                     if (m.StoryIndex(x.Story) < area.StoriesBelow.DefaultIfEmpty(0).Max()) throw new ArgumentException($"{r.Name}, row {x.Row}: {x.Label} reaches below the base from {x.Story}.");
                     var a = m.AreaAssigns.Find(y => y.Label == x.Label && y.Story == x.Story) ?? new AreaAssign { Label = x.Label, Story = x.Story, Extra = [ModelEdit.AreaAssignDefaults(area.Kind)] };
@@ -811,6 +853,7 @@ public static class ModelTables
         var stories = m.Stories.Select(s => s.Name).ToHashSet(StringComparer.Ordinal);
         var lines = m.Lines.ToDictionary(l => l.Label, StringComparer.Ordinal);
         var areas = m.Areas.ToDictionary(a => a.Label, StringComparer.Ordinal);
+        foreach (var k in KeptNullAreas(m)) areas.TryAdd(k.Area.Label, k.Area);
         var points = m.Points.Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
         bool Fits(string story, int below) => m.StoryIndex(story) is var i && i >= 0 && i >= below;
 
