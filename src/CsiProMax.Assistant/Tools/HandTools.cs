@@ -505,6 +505,26 @@ public static class HandTools
         });
     }
 
+    /// <summary>A deleted definition's rows in the program's own tables that the model keeps (its time-dependent, design
+    /// and rebar rows: DefinitionTables, Kept, Carried) go with it; left behind, the save into the program's file finds
+    /// rows for a definition it no longer has (SAP2000 every-command test, 2026-12-06: delete_definition of a shell and
+    /// a frame section).</summary>
+    private static void DropCarried(StructuralModel m, string tablePrefix, string field, string name)
+    {
+        static void Drop(Dictionary<string, List<Dictionary<string, string>>>? tables, string prefix, string field, string name)
+        {
+            if (tables is null) return;
+            foreach (var table in tables.Keys.Where(t => t[(t.IndexOf('|') + 1)..].StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).ToList())
+            {
+                var rows = tables[table];
+                if (rows.RemoveAll(r => r.TryGetValue(field, out var v) && v == name) > 0 && rows.Count == 0) tables.Remove(table);
+            }
+        }
+        Drop(m.DefinitionTables, tablePrefix, field, name);
+        Drop(m.Kept, tablePrefix, field, name);
+        Drop(m.Carried?.Rows, tablePrefix, field, name);
+    }
+
     private static JsonNode DeleteDefinition(JsonElement a, ICsiLink e)
     {
         var (kind, name) = (Need(a, "kind"), Need(a, "name"));
@@ -516,16 +536,19 @@ public static class HandTools
                 case "material":
                     InUse(m.FrameSections.Count(s => s.Material == name) + m.ShellSections.Count(s => s.Material == name), "sections");
                     if (m.Materials.RemoveAll(x => x.Name == name) == 0) throw new ToolInputException($"There is no material named '{name}'.");
+                    DropCarried(m, "MATERIAL PROPERTIES", "Material", name);
                     break;
                 case "frame_section":
                     InUse(m.LineAssigns.Count(x => x.Section == name), "members");
                     if (m.FrameSections.RemoveAll(x => x.Name == name) == 0) throw new ToolInputException($"There is no frame section named '{name}'.");
                     SectionDesigner.Set(m, name, []);
+                    DropCarried(m, "FRAME SECTION", "SectionName", name);
                     if (m.Passthrough.Find(s => s.Heading == "CONCRETE SECTIONS") is { } raw) raw.Lines.RemoveAll(l => l.Contains("CONCRETESECTION \"" + name + "\"", StringComparison.Ordinal) || l.Contains("CONCRETESECTION  \"" + name + "\"", StringComparison.Ordinal));
                     break;
                 case "shell_section":
                     InUse(m.AreaAssigns.Count(x => x.Section == name), "floors and walls");
                     if (m.ShellSections.RemoveAll(x => x.Name == name) == 0) throw new ToolInputException($"There is no slab or wall section named '{name}'.");
+                    DropCarried(m, "AREA SECTION", "Section", name);
                     break;
                 case "load_pattern":
                     if (!m.LoadPatterns.Exists(p => p.Name == name)) throw new ToolInputException($"There is no load pattern named '{name}'.");
