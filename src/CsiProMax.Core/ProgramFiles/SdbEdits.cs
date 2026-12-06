@@ -170,7 +170,7 @@ public sealed partial class SdbEdits
         ["ANALYSIS OPTIONS"] = ["Solver", "SolverProc", "NumAThreads", "MaxFileSize", "NumDThreads", "NumRThreads", "UseMMFiles", "AllowDiff"], // v001, v002, v003, v008, v009, v010, v011, v012, v013
         ["AREA DESIGN PROCEDURES"] = ["DesignProc"], // v020
         ["AREA SECTION ASSIGNMENTS"] = ["MatProp"], // v052
-        ["AREA SECTION PROPERTIES"] = ["Type"], // v025
+        ["AREA SECTION PROPERTIES"] = ["Type", "Thickness", "BendThick"], // v025; sap-cmd C08 (membrane alone, SetShell_1); BendThick: its own field, set with Thickness in x006/x007
         ["AREA SECTION PROPERTY - TIME DEPENDENT"] = ["TypeSize", "UserValSize", "AutoSFSize"], // v026, v026b
         ["AREA SECTION PROPERTY DESIGN PARAMETERS"] = ["RebarMat"], // v021
         ["CASE - MODAL 1 - GENERAL"] = ["ModeType"], // v066
@@ -1892,15 +1892,23 @@ public sealed partial class SdbEdits
         Unlocked();
         var frames = List("Frames");
         var fr = Find(frames, FName, frame, "frame", "S_LINEOBJECTS", 4);
-        if (fr.Items![FCardinal].Number != 10) throw Refused($"frame {frame}, whose cardinal point is set already");
+        // A frame whose cardinal point is set already has its insertion record: SAP2000 changes only field 40 and leaves the
+        // record where it is (sap-cmd C09b: pile frame 213 from 8 to 2). A frame with joint offsets or a mirror in that
+        // record is refused, as those were not in the saves.
+        var offsets = root.Field("FrameOffsets")?.Items;
+        var own = offsets?.FirstOrDefault(x => x.Field("Frame")?.Number == frames.IndexOf(fr) + 1);
+        if (fr.Items![FCardinal].Number != 10)
+        {
+            if (own is null || !PlainInsertion(own)) throw Refused($"frame {frame}'s insertion point, whose joint offsets or mirror are set");
+            fr.Items[FCardinal].Number = cardinal;
+            return;
+        }
         // big-test D05 (D19011 frame 41, which has an offsets record already): SAP2000 moves the frame's record to the end
         // of the list and sets field 39 (transform stiffness for offsets, True in the call) with the cardinal point.
-        var offsets = root.Field("FrameOffsets")?.Items;
-        if (offsets?.FirstOrDefault(x => x.Field("Frame")?.Number == frames.IndexOf(fr) + 1) is { } own)
+        if (own is not null)
         {
-            if (!Is(own, "TYFOffset", 1) || own.Items![2].Kind != Kind.Raw || !own.Items[2].Bytes.AsSpan(0, InsertionNoOffsets.Length).SequenceEqual(InsertionNoOffsets))
-                throw Refused($"frame {frame}'s insertion point, whose offsets are not zero");
-            offsets.Remove(own);
+            if (!PlainInsertion(own)) throw Refused($"frame {frame}'s insertion point, whose offsets are not zero");
+            offsets!.Remove(own);
             offsets.Add(own);
             fr.Items[39].Number = 1;
             fr.Items[FCardinal].Number = cardinal;
@@ -1913,6 +1921,10 @@ public sealed partial class SdbEdits
         Append("FrameOffsets", r, "Frame", frames.IndexOf(fr) + 1, "an insertion point");
         fr.Items[FCardinal].Number = cardinal;
     }
+
+    /// <summary>True for a frame's insertion record with no mirror, the stiffness transformed and no joint offsets.</summary>
+    static bool PlainInsertion(Value own) =>
+        Is(own, "TYFOffset", 1) && own.Items![2].Kind == Kind.Raw && own.Items[2].Bytes.AsSpan(0, InsertionNoOffsets.Length).SequenceEqual(InsertionNoOffsets);
 
     /// <summary>The bytes after a diaphragm constraint's axis about global Z, as x055 saved them.</summary>
     internal static readonly byte[] DiaphragmZ = Convert.FromHexString("0000000000000000000000000000000000000100000000000000000000000001000000000000000000000000000000000000000000000000000000000000000000000000000000000000");
@@ -1936,7 +1948,9 @@ public sealed partial class SdbEdits
         Recount("Constraints");
     }
 
-    /// <summary>Puts a joint in a constraint, as PointObj.SetConstraint does (x055: joints 14 and 15 in D1).</summary>
+    /// <summary>Puts a joint in a constraint, as PointObj.SetConstraint does (x055: joints 14 and 15 in D1). SAP2000 keeps
+    /// the list in the order the joints were put in, not by joint (sap-cmd C11: joint 3, then joint 1), so a new entry
+    /// always goes at the end.</summary>
     public void AddToConstraint(string joint, string constraint)
     {
         Unlocked();
@@ -1947,7 +1961,24 @@ public sealed partial class SdbEdits
         var place = PointPlace(joint);
         r.Field("Point")!.Number = place;
         r.Field("Constraint")!.Number = c + 1;
-        Append("ConstraintJoints", r, "Point", place, "a joint constraint");
+        if (List("ConstraintJoints", create: true).Any(x => x.Field("Point")?.Number == place && x.Field("Constraint")?.Number == c + 1))
+            throw new InvalidDataException($"Joint {joint} is in constraint {constraint} already.");
+        Append("ConstraintJoints", r, "Point", place, "a joint constraint", atEnd: true);
+    }
+
+    /// <summary>Takes a joint out of a constraint, as PointObj.DeleteConstraint does (sap-cmd C14: joint 1 out of D1, its
+    /// entry taken from the list, the others kept in their order). A joint in several constraints leaves only the one named.</summary>
+    public void RemoveFromConstraint(string joint, string constraint)
+    {
+        Unlocked();
+        var c = List("Constraints").FindIndex(x => x.Field("Name")?.Text == constraint);
+        if (c < 0) throw new InvalidDataException($"The model has no constraint {constraint}.");
+        var place = PointPlace(joint);
+        var list = List("ConstraintJoints");
+        var entry = list.FirstOrDefault(x => x.Field("Point")?.Number == place && x.Field("Constraint")?.Number == c + 1)
+            ?? throw new InvalidDataException($"Joint {joint} is not in constraint {constraint}.");
+        list.Remove(entry);
+        Recount("ConstraintJoints");
     }
 
     /// <summary>Adds a joint pattern, as PatternDef.SetPattern does (x033: JP2 after Default): a copy of the first one.</summary>

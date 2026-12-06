@@ -239,7 +239,7 @@ static class SdbEditsTests
 
     /// <summary>Every value of a model as "path = value" lines. GUIDs are given as &lt;guid&gt; (new objects get new ones);
     /// the window display state and the log of saves are left out.</summary>
-    static List<string> Flatten(Value root, params string[] skip)
+    internal static List<string> Flatten(Value root, params string[] skip)
     {
         var lines = new List<string>();
         void Walk(Value v, string path)
@@ -274,7 +274,7 @@ static class SdbEditsTests
     }
 
     /// <summary>The lines of one that the other has not, at most <paramref name="show"/> of each.</summary>
-    static string Differences(List<string> want, List<string> got, int show = 12)
+    internal static string Differences(List<string> want, List<string> got, int show = 12)
     {
         var missing = want.Except(got).Take(show).ToList();
         var extra = got.Except(want).Take(show).ToList();
@@ -284,7 +284,7 @@ static class SdbEditsTests
 
     /// <summary>A line of an existing object's two lists of display flags (joints 20 and 21, frames 32 and 33, areas 15
     /// and 16), which SAP2000 rewrites on opening a model; the new object's own flags are kept in the comparison.</summary>
-    static bool FlagLine(string line) =>
+    internal static bool FlagLine(string line) =>
         System.Text.RegularExpressions.Regex.IsMatch(line, @"^(Points\[\d+\]\.(20|21)|Frames\[\d+\]\.(32|33)|Areas\[\d+\]\.(15|16))\[\d+\] = ")
         && !line.StartsWith("Points[7292]", StringComparison.Ordinal) && !line.StartsWith("Frames[2837]", StringComparison.Ordinal);
 
