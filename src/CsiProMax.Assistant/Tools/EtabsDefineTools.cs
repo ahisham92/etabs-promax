@@ -50,7 +50,7 @@ public static class EtabsDefineTools
             """{"type":"object","required":["section","lines"],"properties":{"section":{"type":"string"},"name":{"type":"string"},"was":{"type":"string"},"lines":{"type":"array","items":{"type":"string"}}}}""",
             Ask.Changes, DefineItem, a => $"{a.Text("section")}: {a.Text("name")}"),
         new("convert_combo_to_nonlinear",
-            "Define > Load Combinations > Convert Combos to Nonlinear Cases, as ETABS 23.2 does it: the combination becomes a Nonlinear Static load case '<combo>-NL' (its load patterns with their factors, P-Delta, full load, final state, iterative event-to-event), and the combination then holds that case alone.", // ETABS itself
+            "Define > Load Combinations > Convert Combos to Nonlinear Cases, as ETABS 23.2 does it: the combination becomes a Nonlinear Static load case '<combo>-NL' (its load patterns with their factors, P-Delta, full load, final state, iterative event-to-event), and the combination then holds that case alone. SAP2000 26.3's own Convert does the same (sap-kind-cd N02, N03, 2026-12-06).", // ETABS itself
             """{"type":"object","required":["name"],"properties":{"name":{"type":"string"}}}""",
             Ask.Changes, ConvertCombo, a => $"Convert {a.Text("name")} to a nonlinear case"),
     ];

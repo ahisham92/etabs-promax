@@ -149,5 +149,39 @@ static class SdbCommandCaptureTests
             Same("E04 D19011: area section CPM-SDEL1 deleted", Sap("E04b"), "E04c", "delete area section CPM-SDEL1");
             if (failures.Count > 0) throw new Exception(string.Join("\n", failures));
         });
+        // sap-kinds-am N01 (SAP2000 26.3, Ahmed's PC, 2026-12-06): StaticNonlinear.SetCase ULT-NL on the pile model, its loads
+        // DEAD 1.2 and Live 1.7 (combination ULT's) and P-Delta; ULT itself kept. CPM_SAP_KINDS_AM is the folder, CPM_SAP_P01
+        // the pile base. Saved by the Engine from SAP2000's own tables, and by the writer's call, record for record.
+        yield return ("SDB command saves: a nonlinear static case with P-Delta gives SAP2000's own records (CPM_SAP_KINDS_AM)", () =>
+        {
+            var dir = Environment.GetEnvironmentVariable("CPM_SAP_KINDS_AM");
+            var p01 = Environment.GetEnvironmentVariable("CPM_SAP_P01");
+            if (string.IsNullOrEmpty(dir) || !File.Exists(Path.Combine(dir, "N01.sdb")) || string.IsNullOrEmpty(p01) || !File.Exists(p01)) return;
+            static List<string> Records(byte[] bytes) =>
+                SdbEditsTests.Flatten(ProgramModel.Open(ProgramFile.Read(bytes)).Section(1)).Where(l => !SdbEditsTests.FlagLine(l)).ToList();
+            var sap = Path.Combine(dir, "N01.sdb");
+            var failures = new List<string>();
+            var output = Path.Combine(Path.GetTempPath(), "cpm-sapkinds-N01.sdb");
+            var r = SdbSave.Save(p01, CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(sap)).Text), output);
+            if (!r.Written) failures.Add("refused: " + string.Join(" | ", r.Refused.Take(4)));
+            else
+            {
+                var made = r.Edits.Where(e => !e.StartsWith("results", StringComparison.Ordinal)).ToList();
+                if (!made.SequenceEqual(["add nonlinear static case ULT-NL with P-Delta: 1.2 DEAD, 1.7 Live"])) failures.Add("edits " + string.Join("; ", made));
+                var diff = SdbEditsTests.Differences(Records(File.ReadAllBytes(sap)), Records(File.ReadAllBytes(output)));
+                if (diff.Length > 0) failures.Add("against N01: " + diff);
+                File.Delete(output);
+            }
+            var m = ProgramModel.Open(ProgramFile.Read(p01));
+            var e = new SdbEdits(m);
+            e.ClearResults();
+            e.AddNonlinearStaticCase("ULT-NL", [("DEAD", 1.2), ("Live", 1.7)]);
+            var d = SdbEditsTests.Differences(Records(File.ReadAllBytes(sap)), Records(m.Write()));
+            if (d.Length > 0) failures.Add("N01 by the writer's call: " + d);
+            var t = CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(sap)).Text);
+            if (!t.TryGetValue("CASE - STATIC 4 - NONLINEAR PARAMETERS", out var p4) || !p4.Any(x => x["Case"] == "ULT-NL" && x["GeoNonLin"] == "P-Delta")) failures.Add("N01 reads back without ULT-NL's P-Delta");
+            try { new SdbEdits(ProgramModel.Open(ProgramFile.Read(p01))).AddNonlinearStaticCase("X", [("DEAD", 1)], "P-Delta plus Large Displacements"); failures.Add("large displacements, in no save, were not refused"); } catch (InvalidDataException) { }
+            if (failures.Count > 0) throw new Exception(string.Join("\n", failures));
+        });
     }
 }

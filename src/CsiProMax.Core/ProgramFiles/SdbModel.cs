@@ -1429,15 +1429,15 @@ public static class SdbModel
                         Add(m, "AutoShift", b[36] != 0 ? "Yes" : "No", from + ".SolutionControl.0 byte 36 (sap-vars v065)");
                     }
                 }
-                // A nonlinear static case's geometric nonlinearity: the whole number at byte 1 of its nonlinearity block, 0 None
-                // (sap-vars v063 NL1), 1 P-Delta (sap-kind-cd N02, N03: Convert Combos to Nonlinear Cases).
-                if (type == 2 && c.Field("Nonlinearity") is { Items: [{ Kind: Kind.Raw } nl] } && nl.Bytes.Length >= 5)
-                {
-                    var g = Row("CASE - STATIC 4 - NONLINEAR PARAMETERS");
-                    Add(g, "Case", name, from + ".Name");
-                    Add(g, "GeoNonLin", Word($"Load case {name} geometric nonlinearity", BitConverter.ToInt32(nl.Bytes, 1), (0, "None"), (1, "P-Delta")), from + ".Nonlinearity.0 bytes 1-4");
-                }
                 if (type is not (1 or 2)) continue; // a nonlinear static case lists its loads in the same table (SAP2000 26.3 export)
+                // A nonlinear static case's geometric nonlinearity: the second byte of its nonlinearity block, 1 for P-Delta
+                // (sap-kinds-am N01, ULT-NL), 0 as in every linear case. Other values were in no save and give no row.
+                if (type == 2 && c.Field("Nonlinearity") is { Items: [{ Kind: Kind.Raw, Bytes.Length: > 1 } nl] } && nl.Bytes[1] is 0 or 1)
+                {
+                    var p = Row("CASE - STATIC 4 - NONLINEAR PARAMETERS");
+                    Add(p, "Case", name, from + ".Name");
+                    Add(p, "GeoNonLin", nl.Bytes[1] == 1 ? "P-Delta" : "None", from + ".Nonlinearity[0] byte 1");
+                }
                 var loads = List(c, "Loads");
                 for (var k = 0; k < loads.Count; k++)
                 {

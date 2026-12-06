@@ -1305,15 +1305,20 @@ public static class SdbSave
             var loads = rows.Select(x => (S(x, "LoadName"), D(x, "LoadSF"))).ToList();
             Do($"add linear static case {name}: {string.Join(", ", loads.Select(l => N(l.Item2) + " " + l.Item1))}", e => e.AddStaticCase(name, loads));
         }
-        // A new nonlinear static case of load patterns with SAP2000's own settings (as Convert Combos to Nonlinear Cases
-        // makes one, sap-kind-cd N02): SdbEdits.AddNonlinearStaticCase.
-        foreach (var (name, r) in nowCases.Where(kv => !wasCases.ContainsKey(kv.Key) && S(kv.Value, "Type").Equals("NonStatic", StringComparison.OrdinalIgnoreCase) && !owned.Contains(("Case", kv.Key))))
+        // A new nonlinear static case with P-Delta (Convert Combos to Nonlinear Cases, define_load_case): SdbEdits.
+        // AddNonlinearStaticCase, from zero, its other nonlinear parameters SAP2000's defaults (sap-kinds-am N01). A case
+        // a converted combination holds is written with the combination above (sap-kind-cd N02, N03).
+        foreach (var (name, r) in nowCases.Where(kv => !wasCases.ContainsKey(kv.Key) && S(kv.Value, "Type") == "NonStatic" && !owned.Contains(("Case", kv.Key))))
         {
+            var rows = T(now, "CASE - STATIC 1 - LOAD ASSIGNMENTS").Where(x => S(x, "Case") == name).ToList();
+            var geometric = T(now, "CASE - STATIC 4 - NONLINEAR PARAMETERS").Where(x => S(x, "Case") == name).Select(x => S(x, "GeoNonLin")).FirstOrDefault() ?? "None";
             Handled("LOAD CASE DEFINITIONS", r);
-            if (NonlinearStatic(now, name, out var monitor) is not { } loads) { No($"nonlinear static case {name} ({Row(r)})"); continue; }
-            NonlinearRows(now, name).ForEach(x => Handled(x.Table, x.Row));
+            if (rows.Count == 0 || rows.Any(x => S(x, "LoadType") != "Load pattern") || S(r, "InitialCond") != "Zero" || !geometric.Equals("P-Delta", StringComparison.OrdinalIgnoreCase))
+            { No($"nonlinear static case {name} ({Row(r)}, geometric nonlinearity {geometric})"); continue; }
+            rows.ForEach(x => Handled("CASE - STATIC 1 - LOAD ASSIGNMENTS", x));
             owned.Add(("Case", name));
-            Do($"add nonlinear static case {name}: {string.Join(", ", loads.Select(l => N(l.Factor) + " " + l.Pattern))}", e => e.AddNonlinearStaticCase(name, loads, monitor));
+            var loads = rows.Select(x => (S(x, "LoadName"), D(x, "LoadSF"))).ToList();
+            Do($"add nonlinear static case {name} with P-Delta: {string.Join(", ", loads.Select(l => N(l.Item2) + " " + l.Item1))}", e => e.AddNonlinearStaticCase(name, loads, geometric));
         }
         {
             var a = T(was, "CASE - STATIC 1 - LOAD ASSIGNMENTS").GroupBy(r => S(r, "Case")).ToDictionary(g => g.Key, g => g.ToList());
@@ -1545,8 +1550,6 @@ public static class SdbSave
     /// <summary>The load patterns and factors of a new nonlinear static case whose rows hold nothing but load patterns and
     /// the Convert's own settings; null for anything else. The monitored joint is SAP2000's default (the first joint at
     /// the highest Z): a row that names another joint is refused when written.</summary>
-    static List<(string Pattern, double Factor)>? NonlinearStatic(Dictionary<string, List<Dictionary<string, string>>> now, string name) => NonlinearStatic(now, name, out _);
-
     static List<(string Pattern, double Factor)>? NonlinearStatic(Dictionary<string, List<Dictionary<string, string>>> now, string name, out string? monitor)
     {
         monitor = null;

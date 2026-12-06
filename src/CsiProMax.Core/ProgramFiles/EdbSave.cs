@@ -102,6 +102,7 @@ public static partial class EdbSave
         UnitModifiers(target);
         RowPatterns(target);
         HingesInFile(file, before, target);
+        LoadSetLines(target);
         refused.AddRange(TableRowRefusals(before, target));
         // Joint constraints and moving loads are SAP2000's own (kept while the model was made for it): no ETABS input.
         static string EtabsExtras(StructuralModel m) => System.Text.Json.JsonSerializer.Serialize(m.Extras?.Strips ?? []);
@@ -1187,7 +1188,15 @@ public static partial class EdbSave
             if (line.Kind == LineKind.Beam && line.StoriesBelowI == 0 && Joint(line.PointI, story) is { } ji && Joint(line.PointJ, story) is { } jj)
             {
                 var beamAngle = Number(a.Extra, "ANG") ?? 0;
-                Do($"{label}: {section}", e => { e.NewLabel = lab; var made = newFrames[(lab, story)] = e.AddFrame(ji, jj, section); e.NewLabel = null; if (beamAngle != 0) e.SetFrameAngle(made, beamAngle); });
+                // The Engine's cardinal point where the beam copied holds another (00-base's beams hold none, the Engine's
+                // new beam 8, top centre: every-command test 2026-12-06), as on the beams ETABS drew on the run copy.
+                var beamCardinal = Number(a.Extra, "CARDINALPT");
+                Do($"{label}: {section}", e =>
+                {
+                    e.NewLabel = lab; var made = newFrames[(lab, story)] = e.AddFrame(ji, jj, section); e.NewLabel = null;
+                    if (beamAngle != 0) e.SetFrameAngle(made, beamAngle);
+                    if (beamCardinal is { } cp && e.CardinalPointOf(made) != (int)cp) e.SetDrawnCardinalPoint(made, (int)cp);
+                });
                 continue;
             }
             // A beam whose ends are not joints in the file yet: the joints are added first, at the story's level, on the
@@ -1195,6 +1204,7 @@ public static partial class EdbSave
             if (line.Kind == LineKind.Beam && line.StoriesBelowI == 0 && si >= 0 && now.Point(line.PointI) is { } pi && now.Point(line.PointJ) is { } pj)
             {
                 var z = now.Elevation(si);
+                var newCardinal = Number(a.Extra, "CARDINALPT");
                 Do($"{label}: {section} (with its new joints)", e =>
                 {
                     string End(PlanPoint p)
@@ -1206,7 +1216,8 @@ public static partial class EdbSave
                         return newJoints[(p.Name, story)] = j;
                     }
                     var (a1, a2) = (End(pi), End(pj));
-                    e.NewLabel = lab; newFrames[(lab, story)] = e.AddFrame(a1, a2, section); e.NewLabel = null;
+                    e.NewLabel = lab; var made = newFrames[(lab, story)] = e.AddFrame(a1, a2, section); e.NewLabel = null;
+                    if (newCardinal is { } cp && e.CardinalPointOf(made) != (int)cp) e.SetDrawnCardinalPoint(made, (int)cp);
                 });
                 continue;
             }
@@ -1559,6 +1570,8 @@ public static partial class EdbSave
             Do($"joint {a.Point} at {a.Story}: {(pinned ? "pinned" : "fixed")}", e => e.SetRestraint(unique, pinned));
         }
 
+        // New shell uniform load sets go in before a slab is given one (EdbSave.LoadSets).
+        LoadSetPlan(was, now, Do, No);
         // Uniform gravity loads on frames and areas, one new load where the object had none in that pattern.
         foreach (var (kind, wasLoads, nowLoads) in new (string, IEnumerable<ObjectLoad>, IEnumerable<ObjectLoad>)[]
                  { ("frame", was.LineLoads, now.LineLoads), ("area", was.AreaLoads, now.AreaLoads) })
@@ -1585,6 +1598,12 @@ public static partial class EdbSave
                 // made for SAP2000: no ETABS input, so no change to the .EDB (as SAP2000's own object tables, PR 613).
                 if (type == "STRAIN") continue;
                 if (unique is null) { No($"{label}: load {string.Join(" ", l.Tokens)}"); continue; }
+                // A slab's shell uniform load set, in place of the one it had (edits3 131: the set's place in the list).
+                if (kind == "area" && type == "UNIFLOADSET" && LoadSets.SetOf(l) is { } setName && l.Tokens.Count == 3)
+                {
+                    Do($"{label}: load set {setName}", e => e.SetAreaLoadSet(U(), setName));
+                    continue;
+                }
                 if (type == "UNIFF" && dir == "GRAV" && Number(l.Tokens, "FVAL") is { } v && l.Tokens.Count == 8)
                 {
                     if (kind == "frame") Do($"{label}: {N(v)} in {pattern}", e => e.AddFrameDistributedLoad(U(), pattern, v));
@@ -1616,7 +1635,19 @@ public static partial class EdbSave
             // A deleted object's loads go with it (ETABS keeps them in the object's own record).
             var gone = (kind == "frame" ? was.LineAssigns.Where(x => !now.LineAssigns.Any(y => y.Label == x.Label && y.Story == x.Story)).Select(x => $"{x.Label}|{x.Story}|")
                 : was.AreaAssigns.Where(x => !now.AreaAssigns.Any(y => y.Label == x.Label && y.Story == x.Story)).Select(x => $"{x.Label}|{x.Story}|")).ToList();
-            foreach (var (key, n) in a) if (b.GetValueOrDefault(key) < n && !gone.Any(g => key.StartsWith(g, StringComparison.Ordinal)) && !goneLoadPatterns.Any(g => key.Contains(g, StringComparison.Ordinal))) No($"deleting or changing a {kind} load ({key})");
+            foreach (var (key, n) in a)
+            {
+                if (b.GetValueOrDefault(key) >= n || gone.Any(g => key.StartsWith(g, StringComparison.Ordinal)) || goneLoadPatterns.Any(g => key.Contains(g, StringComparison.Ordinal))) continue;
+                // A slab's load set taken off (None) or replaced: a replacement is written above; one taken off sets none.
+                var parts = key.Split('|');
+                if (kind == "area" && parts.Length == 3 && E2kText.Tokenize(parts[2]) is { Count: 3 } kt && E2kText.Unquote(kt[1]) == "UNIFLOADSET" && names.Areas.TryGetValue((parts[0], parts[1]), out var setArea))
+                {
+                    if (!nowLoads.Any(x => x.Object == parts[0] && x.Story == parts[1] && LoadSets.SetOf(x) is not null))
+                        Do($"area {parts[0]} at {parts[1]}: no load set", e => e.SetAreaLoadSet(setArea, ""));
+                    continue;
+                }
+                No($"deleting or changing a {kind} load ({key})");
+            }
         }
         static string Key(ObjectLoad l) => l.Object + "|" + l.Story + "|" + string.Join(" ", l.Tokens);
 
@@ -2028,7 +2059,7 @@ public static partial class EdbSave
         TargetPlan(was, now, Do);
 
         // Everything else the two models hold, compared as text: any other difference is named.
-        var covered = new HashSet<string>(StringComparer.Ordinal) { "FUNCTION", "SECTIONCUT", "FLOORVIBRATIONEXCITATIONSET", "STEELPREFERENCE", "WALKINGVIBRATION", "WALKINGVIBRATIONPOINT", "DBTABLESET", "DBTABLESETTABLEKEY", "DBTABLESETLOADPATTERN", "DBTABLESETLOADCASE", "DBTABLESETCOMBO", "AUTOCONSTRUCTIONCASE", "REBARDEFINITION", "TENDONSECTION", "TENDON", "TENDONHL", "TENDONSP", "TENDONVP", "TENDONASSIGN", "TENDONLOAD", "LINKPROP", "LOADPATTERN", "COMBO", "LINEASSIGN", "AREAASSIGN", "POINTASSIGN", "LINELOAD", "SHELLUNIFORMLOAD", "AREALOAD", "POINTLOAD",
+        var covered = new HashSet<string>(StringComparer.Ordinal) { "FUNCTION", "SECTIONCUT", "FLOORVIBRATIONEXCITATIONSET", "STEELPREFERENCE", "WALKINGVIBRATION", "WALKINGVIBRATIONPOINT", "DBTABLESET", "DBTABLESETTABLEKEY", "DBTABLESETLOADPATTERN", "DBTABLESETLOADCASE", "DBTABLESETCOMBO", "AUTOCONSTRUCTIONCASE", "REBARDEFINITION", "TENDONSECTION", "TENDON", "TENDONHL", "TENDONSP", "TENDONVP", "TENDONASSIGN", "TENDONLOAD", "LINKPROP", "LOADPATTERN", "COMBO", "LINEASSIGN", "AREAASSIGN", "POINTASSIGN", "LINELOAD", "SHELLUNIFORMLOAD", "SHELLUNIFORMLOADSET", "AREALOAD", "POINTLOAD",
             "MATERIAL", "FRAMESECTION", "CONCRETESECTION", "SHELLPROP", "STORY", "LOADCASE", "LINE", "AREA", "POINT", "GRID", "PDELTA", "MASSSOURCE", "MASSSOURCELOAD" };
         // An auto seismic or wind load whose top or bottom story is deleted follows it to the nearest story kept (S04):
         // DeleteStory writes that, and the read-back checks it.

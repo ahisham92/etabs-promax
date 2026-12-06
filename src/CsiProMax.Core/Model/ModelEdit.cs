@@ -173,10 +173,21 @@ public static class ModelEdit
         var assign = m.LineAssigns.Find(a => a.Label == line.Label && a.Story == story);
         if (assign is null)
         {
-            m.LineAssigns.Add(assign = new LineAssign { Label = line.Label, Story = story, Extra = [LineAssignDefaults(kind)] });
+            m.LineAssigns.Add(assign = new LineAssign { Label = line.Label, Story = story, Extra = [LineAssignDefaults(kind, m.Units)] });
         }
         assign.Section = section;
         return assign;
+    }
+
+    /// <summary>The same in the model's own length unit: a beam's 0.5 m station spacing is 500 in a model in millimetres,
+    /// as ETABS 23.2 wrote MAXSTASPC 500 on the beam it added to 00-base (02-add-frame, every-command test 2026-12-06).</summary>
+    public static List<string> LineAssignDefaults(LineKind kind, Units units)
+    {
+        var words = LineAssignDefaults(kind);
+        var at = words.IndexOf("MAXSTASPC");
+        if (at >= 0 && ModelUnits.LengthM(units.Length) is { } metres && metres != 1)
+            words[at + 1] = E2kText.Number(0.5 / metres);
+        return words;
     }
 
     /// <summary>What ETABS itself writes on a new member's assignment: output stations and automatic meshing.</summary>
