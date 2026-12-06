@@ -282,6 +282,8 @@ static class EdbSaveTests
                 static bool Output(string tool) => tool.StartsWith("export_", StringComparison.Ordinal) || tool.StartsWith("save_", StringComparison.Ordinal) || tool.StartsWith("open_", StringComparison.Ordinal) || tool.StartsWith("import_", StringComparison.Ordinal) || tool == "write_export_file";
                 static bool IsExport(string step) => step.StartsWith("tool ", StringComparison.Ordinal) && step.Split(' ', 3) is [_, var t, ..] && Output(t.TrimEnd(',')) ;
                 ctx.Failed = step => { if (started && shard[0] == 0 && !Skip(step.Name)) Row(step.Name, "FAILED", "check: " + step.Detail.Replace('\n', ' ')); };
+                var reloadBeforeNext = false;
+                ctx.BeforeTool = _ => { if (reloadBeforeNext) { reloadBeforeNext = false; Reload(); } };
                 ctx.AfterTool = (name, tool) =>
                 {
                     if (name == "new_model" && !started) { started = true; Reload(); Row(name, "run copy", "the run copy read in place of a new model"); return; }
@@ -297,7 +299,11 @@ static class EdbSaveTests
                     // CPM_COMMANDS_ONLY=<file of tool names>: save only after those tools (the ones refused last time);
                     // the others' changes go in with the next save (Ahmed 2026-12-06: rerun only what failed).
                     if (only is not null && !only.Contains(name)) return;
-                    if (Output(name)) { if (engine.Model.OpenedFrom is null) Reload(); else lastText = Text(); return; }
+                    // A command that put another model in place (open_model_file, open_template, an import) has its own check
+                    // still to run on the model it opened (the .e2k read back holds CPM-C35, CPM-C400...): the run copy is read
+                    // again only before the next command, never under that check (field test on the run copy 2026-12-06: the
+                    // .e2k's definitions looked lost because the .EDB was read in before the check looked).
+                    if (Output(name)) { if (engine.Model.OpenedFrom is null) reloadBeforeNext = true; else lastText = Text(); return; }
                     if (engine.Model.OpenedFrom is null) { Row(name, "FAILED", "not on the .EDB: the tool put another model in place of the one read from the .EDB"); Reload(); return; }
                     var was = lastText;
                     var now = Text();
