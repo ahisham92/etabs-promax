@@ -942,8 +942,8 @@ static class EdbEditsTests
             target.DefinitionTables!["Shell Uniform Load Sets"][0]["LoadValue"] = "2";
             target.DefinitionTables["Engine - Detailing Drawing Sheet Setup"] = [new() { ["Name"] = "Drawing Sheet Setup", ["SheetNoPrefix"] = "CPM-" }];
             var said = EdbSave.TableRowRefusals(before, target);
-            Check(said.Count == 2 && said[0].Contains("Detailing Drawing Sheet Setup rows (Drawing Sheet Setup)") && said[0].Contains("no place for")
-                && said[1].Contains("the Shell Uniform Load Sets rows (SET1)"), "named: " + string.Join("; ", said));
+            // Ahmed 2026-12-05: detailing sheet setup does not matter in the analysis, so it is skipped, not refused.
+            Check(said.Count == 1 && said[0].Contains("the Shell Uniform Load Sets rows (SET1)"), "named: " + string.Join("; ", said));
         });
 
         yield return ("EDB edits (H17, H18 of batch H): a walking vibration and a table set made as ETABS 23.2 saved them", () =>

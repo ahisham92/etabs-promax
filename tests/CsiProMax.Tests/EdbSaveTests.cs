@@ -98,6 +98,17 @@ static class EdbSaveTests
             // A vertical member drawn with a brace section inside one story, between a point 1.5 below the level and the
             // level: ETABS keeps it as column C114 (R32).
             ("R32-vertical-brace", e => { var a = e.AddJoint(990, 990, 31.200000000000003, dz: 1.5); var b = e.AddJoint(990, 990, 31.200000000000003); e.AddBrace(a, b, "D900"); }),
+            // R14's wall, then a 1 x 1.5 m opening in it 0.5 m in and 0.5 m up, on four joints of LVL 02-TOC below its level (R35).
+            ("R35-wall-opening-new-wall", e =>
+            {
+                e.AddWall(["716", "882", "883", "717"], "W300");
+                var (x0, y0, x1, y1) = (-14.329799544201101, 161.45068643601206, -13.428440632603307, 161.88375930803622);
+                var js = new[] { (x0, y0, 4.3), (x1, y1, 4.3), (x1, y1, 2.8), (x0, y0, 2.8) }.Select(p => e.AddJoint(p.Item1, p.Item2, 11.4, dz: p.Item3)).ToList();
+                // ETABS labelled it A28 here but A18 (the lowest free) in R34; the rule between them is not known, and the
+                // Engine gives its own label (EdbSave), so the label is named.
+                e.NewLabel = "A28";
+                e.AddWallOpening(js, "W300");
+            }),
             ("R26-null-line", e => { var a = e.AddJoint(990, 990, 11.4); var b = e.AddJoint(990, 995, 11.4); e.AddNullLine(a, b); }),
         })
             yield return ($"edb save: {file} written as ETABS deletes it", () =>
@@ -117,6 +128,12 @@ static class EdbSaveTests
                     // R23, R24 (request 08) and R32 all carry the same 557 changes to the shear wall design sections, whatever
                     // object was added: ETABS's own design records from that PC session, not the edit.
                     .Where(d => !((file.StartsWith("R2", StringComparison.Ordinal) || file.StartsWith("R3", StringComparison.Ordinal)) && d.Section == 8 && d.Path.Contains("/WallSection/")))
+                    // R35: ETABS worked the wall's and the opening's area, tributary shares and polar moment again with the
+                    // opening in, in another order of sums: they differ from the Engine's in the 15th-16th digit only.
+                    .Where(d => !(file.StartsWith("R35", StringComparison.Ordinal) && System.Text.RegularExpressions.Regex.IsMatch(d.Path, @"/Shell@30/(21/\d|22|26)$")
+                        && double.TryParse(d.Ours, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var o)
+                        && double.TryParse(d.Theirs, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var t)
+                        && Math.Abs(o - t) <= 1e-14 * Math.Max(1, Math.Max(Math.Abs(o), Math.Abs(t)))))
                     // Ahmed 2026-12-05: differences in the 16th-17th digit only are accepted.
                     .Where(d => !(double.TryParse(d.Ours, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var o)
                         && double.TryParse(d.Theirs, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var t)
