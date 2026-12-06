@@ -1,0 +1,56 @@
+namespace CsiProMax.ProgramFiles;
+
+/// <summary>
+/// The notes of a material, a frame section and a deck, and a frame section's colour, as ETABS 23.2 saved them from its
+/// tables in request 17 (Ahmed's run copy, 2026-12-06): U02 "Material Properties - General" Notes into the material's
+/// Notes field; U04 "Frame Section Property Definitions - Steel I/Wide Flange" Notes into the section's field 4; U05
+/// "Deck Property Definitions" Notes into the shell property's field 2. Nothing else in the file changed with them.
+/// A frame section's colour is its Color field, the number ETABS's tables show by name (EdbModel.ColourNames).
+/// </summary>
+public sealed partial class EdbEdits
+{
+    public static readonly IReadOnlyDictionary<string, string> NoteKinds = new Dictionary<string, string> { ["material"] = "Materials", ["frame section"] = "FrameSections", ["deck"] = "Shells" };
+
+    Value DefinitionRecord(string kind, string name)
+    {
+        var list = PropertyList(NoteKinds[kind], $"the {kind} list");
+        var rec = list.FirstOrDefault(r => r.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no {kind} {name}.");
+        var ok = kind switch
+        {
+            "material" => Is(rec, "MaterialProperty", 3),
+            "frame section" => Is(rec, "FrameSection", 19),
+            _ => Is(rec, "ShellProperty", 10) && rec.Items![4].Number == 2 && rec.Field("Deck") is not null,
+        };
+        if (!ok) throw Refused($"the notes of {kind} {name}, a {rec.Class} of format {rec.Format} (proven on ETABS 23.2's own, request 17)");
+        return rec;
+    }
+
+    static Value NotesField(Value rec, string kind) => kind == "frame section" ? rec.Items![4] : kind == "deck" ? rec.Items![2] : rec.Field("Notes")!;
+
+    /// <summary>The notes the file holds for the definition, or null when it has no such definition of the proven format.</summary>
+    public static string? NotesOf(ProgramModel model, string kind, string name)
+    {
+        try { var rec = new EdbEdits(model).DefinitionRecord(kind, name); return NotesField(rec, kind).Text; }
+        catch (Exception e) when (e is InvalidDataException) { return null; }
+    }
+
+    public void SetDefinitionNotes(string kind, string name, string notes)
+    {
+        if (notes.Length > 255 || notes.Any(char.IsControl)) throw Refused($"notes of {kind} {name} longer than 255 characters or with a line break");
+        SetText(NotesField(DefinitionRecord(kind, name), kind), notes);
+        Changed();
+    }
+
+    /// <summary>A frame section's colour number (null when the file has no such section of the proven format).</summary>
+    public static int? FrameColourOf(ProgramModel model, string name)
+    {
+        try { return (int)new EdbEdits(model).DefinitionRecord("frame section", name).Field("Color")!.Number; }
+        catch (InvalidDataException) { return null; }
+    }
+
+    public void SetFrameSectionColour(string name, int colour)
+    {
+        DefinitionRecord("frame section", name).Field("Color")!.Number = colour;
+        Changed();
+    }
+}

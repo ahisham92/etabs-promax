@@ -43,8 +43,8 @@ public sealed partial class EdbEdits
             var j = joints[end - 1].Items!;
             // SAFE 20.1 keeps a point the user drew, with nothing connected (its own save 16: joint 37, restrained, stayed).
             if (IsSafe20 && j[JUserJoint].Number == 1) { keptAlone.Add(joints[end - 1]); continue; }
-            if (j[JRestraint].Class is not null)
-                throw Refused($"deleting frame {name}, whose end joint {j[JName].Text} would be left alone with a restraint; ETABS's own delete of such a joint is not proven");
+            // A restrained end goes with its restraint, as a free one does (R39, 2026-12-06: column C350 deleted, its base
+            // joint 442 with restraint 111111 gone too).
             orphans.Add(end);
         }
 
@@ -193,6 +193,13 @@ public sealed partial class EdbEdits
     void RemoveJoint(int number, List<Value> joints, List<Value> frames, List<Value> shells, List<Value> groups)
     {
         RefuseWithTargets("removing a joint");
+        // A load case's monitored joint (field 20) keeps pointing at the same joint: later numbers go down one (R39,
+        // 2026-12-06: two joints of column C350 removed, the cases' monitored joint 527 became 525).
+        var monitors = List(LoadsSection, LoadCaseList, "load cases").Where(c => c.Class == "LoadCase" && c.Items!.Count > 20)
+            .SelectMany(c => c.Items![20].Items ?? []).Where(v => v.Class == "ControlDisplacement").Select(v => v.Field("Point")!).ToList();
+        if (monitors.Any(p => p.Number == number))
+            throw Refused($"removing joint {joints[number - 1].Items![JName].Text}, which a load case monitors; ETABS's own delete of such a joint is not proven");
+        foreach (var p in monitors) if (p.Number > number) p.Number--;
         orphanPoints.Add((int)joints[number - 1].Items![JNumber].Number);
         joints.RemoveAt(number - 1);
         foreach (var r in frames.SelectMany(o => o.Items![FJoints].Items ?? []).Concat(shells.SelectMany(a => a.Items![SJoints].Items ?? [])))

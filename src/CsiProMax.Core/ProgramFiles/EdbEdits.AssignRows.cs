@@ -19,7 +19,7 @@ namespace CsiProMax.ProgramFiles;
 /// </summary>
 public sealed partial class EdbEdits
 {
-    internal const int FTransformStiffness = 61, FMirror2 = 62;
+    internal const int FTransformStiffness = 61, FMirror2 = 62, SMaterialOverwrite = 31, SEdgeConstraint = 58;
     /// <summary>The order of the releases in a FrameFixity table's rows, as the API's arrays give them.</summary>
     public static readonly string[] FixityDofs = ["P", "V2", "V3", "T", "M2", "M3"];
 
@@ -93,6 +93,30 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+
+    /// <summary>Assign > Shell > Material Overwrite (A09 of request 19: F32's None to C 50MPa = shell field 31 from 0 to
+    /// the material's place from 1); null or "None" takes it off.</summary>
+    public void SetAreaMaterialOverwrite(string area, string? material)
+    {
+        var shell = Find(List(ObjectsSection, ShellList, "areas"), SName, area, "area", "Shell", 30);
+        var place = 0;
+        if (material is { Length: > 0 } && !material.Equals("None", StringComparison.OrdinalIgnoreCase))
+        {
+            var materials = Model.Section(PropertiesSection).Field("Materials")?.Items ?? throw NoTemplate("the material list");
+            place = materials.FindIndex(m => m.Field("Name")?.Text == material) + 1;
+            if (place == 0) throw new InvalidDataException($"The model has no material {material}.");
+        }
+        shell.Items![SMaterialOverwrite].Number = place;
+        Changed();
+    }
+
+    /// <summary>Assign > Shell > Auto Edge Constraint (A11 of request 19: F32 off = shell field 58 from 1 to 0).</summary>
+    public void SetAreaEdgeConstraint(string area, bool on)
+    {
+        var shell = Find(List(ObjectsSection, ShellList, "areas"), SName, area, "area", "Shell", 30);
+        shell.Items![SEdgeConstraint].Number = on ? 1 : 0;
+        Changed();
+    }
 
     /// <summary>Assign > Shell > Additional Mass (A06): 0 takes it off.</summary>
     public void SetAreaMass(string area, double mass)

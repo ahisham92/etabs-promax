@@ -12,7 +12,23 @@ static class EdbSaveFormRowsTests
     public static IEnumerable<(string, Action)> All()
     {
         if (Environment.GetEnvironmentVariable("CPM_BIG_TEST") is not { Length: > 0 } d) yield break;
-        foreach (var what in new[] { "link-accept" })
+        // ETABS's own saves of request 17: each notes edit on the file before gives the record ETABS saved, value for value.
+        var saves = Path.Combine(d, "etabs-saves", "run-copy");
+        if (File.Exists(Path.Combine(saves, "U05-deck-notes.EDB")))
+            foreach (var (from, to, kind, name, notes, list) in new[] { ("U01-mat-damping", "U02-mat-notes", "material", "CPM-S355", "CPM field test steel", "/Materials/"),
+                ("U03-steel-fillet", "U04-steel-color-notes", "frame section", "CPM-W", "field check", "/FrameSections/"), ("U06-deck-nonotes", "U05-deck-notes", "deck", "CPM-DECK", "field test", "/Shells/") })
+                yield return ($"edb save: {kind} notes written as ETABS 23.2 saved them ({to})", () =>
+                {
+                    var model = ProgramModel.Open(Path.Combine(saves, from + ".EDB"));
+                    new EdbEdits(model).SetDefinitionNotes(kind, name, notes);
+                    model = ProgramModel.Open(ProgramFile.Read(model.Write()));
+                    var theirs = ProgramModel.Open(Path.Combine(saves, to + ".EDB"));
+                    List<string> Record(ProgramModel m) { var all = ProgramFileDiff.Dump(m, 2, list).ToList(); var at = all.FindIndex(l => l.EndsWith("/Name: \"" + name + "\"", StringComparison.Ordinal)); var prefix = all[at][..(all[at].IndexOf('@') + 1)]; prefix = prefix[..prefix.LastIndexOf('/')]; return all.Where(l => l.StartsWith(prefix + "/", StringComparison.Ordinal) && !l.Contains("/Guid:") && !l.Contains("/J:")).ToList(); }
+                    var (a, b) = (Record(model), Record(theirs));
+                    var differ = a.Zip(b).Where(x => x.First != x.Second).Select(x => x.First + " / ETABS " + x.Second).ToList(); // ETABS itself
+                    Check(a.Count == b.Count && differ.Count == 0 && EdbEdits.NotesOf(model, kind, name) == notes, $"{a.Count} / {b.Count}; " + string.Join(" | ", differ.Take(6)));
+                });
+        foreach (var what in new[] { "material", "steel-i", "deck", "link-accept" })
             yield return ($"edb save: form rows ({what}) by the Engine's tool on the run copy are written", () =>
             {
                 var copy = Path.Combine(d, "models", "run-copy.EDB");
@@ -34,10 +50,16 @@ static class EdbSaveFormRowsTests
                         case "material": ctx.Call("define_material_data", steel); Save(); break;
                         case "steel-i":
                             ctx.Call("define_material_data", steel);
+                            ctx.Call("define_frame_shape", """{"name":"CPM-W","shape":"Steel I/Wide Flange","material":"CPM-S355","dims":{"D":0.5,"B":0.2,"TF":0.016,"TW":0.01},"modifiers":{"I3MOD":0.9},"extras":{"Color":"Cyan","Notes":"field check"}}""");
+                            Save();
+                            // The fillet radius: ETABS redraws the section with 15° arcs and works out J and the shear areas
+                            // with its own mesh (U03 of request 17); no exact formula yet, so it is refused by name.
                             ctx.Call("define_frame_shape", """{"name":"CPM-W","shape":"Steel I/Wide Flange","material":"CPM-S355","dims":{"D":0.5,"B":0.2,"TF":0.016,"TW":0.01},"modifiers":{"I3MOD":0.9},"extras":{"Color":"Cyan","Notes":"field check","FilletRad":"0.012"}}""");
-                            Save(); break;
+                            try { engine.SaveIntoOpenedFile(); throw new Exception("a fillet radius was saved"); }
+                            catch (Exception ex) when (ex.Message.Contains("Steel I/Wide Flange rows of frame section CPM-W")) { }
+                            break;
                         case "deck":
-                            ctx.Call("define_deck", """{"name":"CPM-DECK","deck_type":"Filled","slab_material":""" + Q(conc) + ""","deck_material":""" + Q(conc) + ""","slab_depth":0.0875,"rib_depth":0.075,"rib_width_top":0.175,"rib_width_bottom":0.125,"rib_spacing":0.3,"shear_thickness":0.001,"unit_weight":0.11,"stud_diameter":0.019,"stud_height":0.15,"stud_fu":400000,"extras":{"Notes":"field test"}}""");
+                            ctx.Call("define_deck", """{"name":"CPM-DECK","deck_type":"Filled","slab_material":""" + Q(conc) + ""","deck_material":""" + Q(engine.Model.Materials.First(m => m.Type == "Steel").Name) + ""","slab_depth":0.0875,"rib_depth":0.075,"rib_width_top":0.175,"rib_width_bottom":0.125,"rib_spacing":0.3,"shear_thickness":0.001,"unit_weight":0.11,"stud_diameter":0.019,"stud_height":0.15,"stud_fu":400000,"extras":{"Notes":"field test"}}""");
                             Save(); break;
                         default:
                             var forms = CsiProMax.Assistant.Etabs.EtabsLinkRoundTrip.Forms.Where(f => f.Name == "CPM-LLIN").ToList();
