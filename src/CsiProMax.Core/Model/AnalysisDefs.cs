@@ -310,7 +310,8 @@ public static class AnalysisDefs
             "joint_temperature" or "frame_temperature" or "shell_temperature" =>
                 [.. new[] { "TYPE", Quote("TEMP") }, .. lc, kind == "joint_temperature" ? "TEMP" : "T", Number(G("temperature")), .. v.ContainsKey("gradient") ? new[] { "TEMPGRAD", Number(G("gradient")) } : []],
             "frame_strain" or "shell_strain" => [.. new[] { "TYPE", Quote("STRAIN") }, .. lc, "STRAIN", Number(G("strain")), "COMPONENT", Quote(dir.Length > 0 ? dir : "11")],
-            "frame_point" => [.. new[] { "TYPE", Quote(v.ContainsKey("moment") ? "POINTM" : "POINTF"), "DIR", Quote(dir) }, .. lc, "FVAL", Number(v.ContainsKey("moment") ? G("moment") : G("value")), "RDIST", Number(G("distance", 0.5))],
+            // A point moment's value is MVAL, as ETABS 23.2's own .e2k writes it (T03 of the big test, 2026-12-06).
+            "frame_point" => [.. new[] { "TYPE", Quote(v.ContainsKey("moment") ? "POINTM" : "POINTF"), "DIR", Quote(dir) }, .. lc, v.ContainsKey("moment") ? "MVAL" : "FVAL", Number(v.ContainsKey("moment") ? G("moment") : G("value")), "RDIST", Number(G("distance", 0.5))],
             // moments (any value): ETABS's Load Type "Moments" of Frame Load Assignment - Distributed (TRAPM, UNIFM).
             "frame_trapezoid" => [.. new[] { "TYPE", Quote(v.ContainsKey("moments") ? "TRAPM" : "TRAPF"), "DIR", Quote(dir) }, .. lc, "FSTART", Number(G("start")), "FEND", Number(G("end")), "RDSTART", Number(G("from", 0)), "RDEND", Number(G("to", 1))],
             "frame_uniform" or "shell_uniform" => [.. new[] { "TYPE", Quote(kind == "frame_uniform" && v.ContainsKey("moments") ? "UNIFM" : "UNIFF"), "DIR", Quote(dir) }, .. lc, "FVAL", Number(G("value"))],

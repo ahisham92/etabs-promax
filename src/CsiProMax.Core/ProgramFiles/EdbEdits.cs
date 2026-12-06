@@ -2087,8 +2087,14 @@ public sealed partial class EdbEdits
     /// <summary>Adds a point force on a frame in the gravity direction at a relative distance along it, the value kept as
     /// given in the file's own units (36 of series 2: 20 kN at mid-span of beam 31 in Live, kept as -20000 N). Only one
     /// point load on a frame that had none is proven.</summary>
-    public void AddFramePointLoad(string frame, string pattern, double relativeDistance, double value)
+    public void AddFramePointLoad(string frame, string pattern, double relativeDistance, double value) => AddFramePointLoad(frame, pattern, relativeDistance, value, false, 6);
+
+    /// <summary>Adds a point force or moment on a frame in a local direction (1, 2, 3), global Y (5) or gravity (6). ETABS
+    /// 23.2 kept a point moment of 4 about global Y at 0.25 on B608 of Ahmed's run copy (T03 of the big test, 2026-12-06)
+    /// as ForceOrMoment 2, Dir 5, the rest as the gravity force above.</summary>
+    public void AddFramePointLoad(string frame, string pattern, double relativeDistance, double value, bool moment, long dir)
     {
+        if (dir is not (1 or 2 or 3 or 5 or 6)) throw Refused($"a frame point load in direction {dir}; local 1, 2, 3, global Y and gravity are proven");
         if (relativeDistance is < 0 or > 1) throw Refused($"a point load at relative distance {relativeDistance}; it runs from 0 to 1");
         var record = Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", 17);
         var loads = record.Items![FPointLoads];
@@ -2099,8 +2105,8 @@ public sealed partial class EdbEdits
         f[0].Number = 1;
         f[1].Number = 1;
         load.Field("LoadPattern")!.Number = PatternIndex(pattern);
-        load.Field("ForceOrMoment")!.Number = 1;
-        load.Field("Dir")!.Number = 6;
+        load.Field("ForceOrMoment")!.Number = moment ? 2 : 1;
+        load.Field("Dir")!.Number = dir;
         SetDouble(load.Field("RelDist")!, relativeDistance);
         SetDouble(load.Field("Value")!, value);
         SetText(load.Field("Guid")!, Guid.NewGuid().ToString("D"));

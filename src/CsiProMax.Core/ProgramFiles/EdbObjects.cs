@@ -447,7 +447,7 @@ public static partial class EdbModel
             }
         }
 
-        static string? Direction(long dir) => dir switch { 1 => "1", 2 => "2", 3 => "3", 6 => "GRAV", _ => null };
+        static string? Direction(long dir) => dir switch { 1 => "1", 2 => "2", 3 => "3", 5 => "Y", 6 => "GRAV", _ => null }; // 5: global Y (T03 of the big test, 2026-12-06)
 
         void FrameLoads()
         {

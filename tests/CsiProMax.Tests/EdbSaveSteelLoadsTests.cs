@@ -44,15 +44,22 @@ static class EdbSaveSteelLoadsTests
                 && s.Get("GRADE") == "S355" && s.Number("STRAINATHARDENING") == 0.02 && s.Number("CPTENSION") == 0.06, string.Join(" / ", s.Lines.Select(l => string.Join(" ", l))));
         });
 
-        yield return ("edb save loads: a partial trapezoid force in local 2 on B608 in a new pattern (CPM-ASGL)", () =>
+        yield return ("edb save loads: a point moment about global Y and a partial trapezoid force in local 2 on B608 in a new pattern, as ETABS saved them (T03)", () =>
         {
+            string[] moment = ["TYPE", "\"POINTM\"", "DIR", "\"Y\"", "LC", "\"CPM-ASGL\"", "MVAL", "4", "RDIST", "0.25"];
             string[] tokens = ["TYPE", "\"TRAPF\"", "DIR", "\"2\"", "LC", "\"CPM-ASGL\"", "FSTART", "2", "FEND", "6", "RDSTART", "0.25", "RDEND", "0.75"];
-            var back = Written("trapf", m =>
+            var back = Written("loads", m =>
             {
                 m.LoadPatterns.Add(new LoadPattern { Name = "CPM-ASGL", Type = "Other" });
+                m.LineLoads.Add(new LineLoad { Object = "B608", Story = "LVL 03-TOC", Tokens = [.. moment] });
                 m.LineLoads.Add(new LineLoad { Object = "B608", Story = "LVL 03-TOC", Tokens = [.. tokens] });
             });
-            Check(back.LineLoads.Any(l => l.Object == "B608" && l.Story == "LVL 03-TOC" && string.Join(" ", l.Tokens) == string.Join(" ", tokens)), "no TRAPF on B608");
+            foreach (var t in new[] { moment, tokens })
+                Check(back.LineLoads.Any(l => l.Object == "B608" && l.Story == "LVL 03-TOC" && string.Join(" ", l.Tokens) == string.Join(" ", t)), "missing on B608: " + string.Join(" ", t));
+            // ETABS 23.2's own save of the same two loads (T03, on T02, which also holds the steel material and sections).
+            var etabs = EdbSave.Open(Path.Combine(folder, "etabs-saves", "run-copy", "T03-frame-loads.EDB"));
+            foreach (var t in new[] { moment, tokens })
+                Check(etabs.LineLoads.Any(l => l.Object == "B608" && l.Story == "LVL 03-TOC" && string.Join(" ", l.Tokens) == string.Join(" ", t)), "ETABS's T03 differs: " + string.Join(" ", t));
         });
     }
 }
