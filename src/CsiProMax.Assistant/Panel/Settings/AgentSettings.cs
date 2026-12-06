@@ -67,6 +67,13 @@ public sealed class AgentSettings
     public bool KeepProgramOpenChosen { get; set; }
 
     /// <summary>
+    /// The Engine's Run takes the joint displacements and reactions from the program's own result files (.Y, Structa's
+    /// reader) once one load case read through the program is found to be the same, row by row (Ahmed 2026-12-06). On by
+    /// default; off reads them all through the program as before.
+    /// </summary>
+    public bool ResultsFromProgramFiles { get; set; } = true;
+
+    /// <summary>
     /// The program version the Engine's Run last ran in, by program ("etabs" to its folder): the Run form's default
     /// when more than one version is installed (Ahmed 2026-12-04, ETABS 22 and 23).
     /// </summary>
