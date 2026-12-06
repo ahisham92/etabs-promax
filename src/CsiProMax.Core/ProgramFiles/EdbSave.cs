@@ -89,6 +89,7 @@ public static partial class EdbSave
         CutWords(target);
         LayerLines(target);
         TrapezoidLines(before, target);
+        VerticalBracesAsColumns(before, target);
         // A notional pattern's row (Auto Notional Loads) goes on the pattern's line, as ETABS's .e2k says it (J02).
         NotionalWords(target);
         RowPatterns(target);
@@ -227,7 +228,9 @@ public static partial class EdbSave
             if (expected.Length > 0 ? !(backAuto.TryGetValue(pattern, out var got) && Covers(got, expected)) : backAuto.ContainsKey(pattern))
                 differ.Add(expected.Length > 0 ? $"the code load of {pattern} did not read back as {expected}" : $"the code load of {pattern} is still in the file");
         static string Releases(StructuralModel m) => string.Join("\n", SlabDefs.LineReleases(m).Select(r => r.ToString()).Order(StringComparer.Ordinal));
-        differ.AddRange(LinkRowDifferences(target, RowLinks(before, target), bytes));
+        var rowLinks = RowLinks(before, target);
+        differ = differ.Where(d => !FixedLinkLine(d, target, rowLinks)).ToList();
+        differ.AddRange(LinkRowDifferences(target, rowLinks, bytes));
         differ.AddRange(HingeRowDifferences(target, RowHinges(before, target), bytes));
         differ.AddRange(ParametricRowDifferences(target, RowParametricHinges(before, target), bytes));
         differ.AddRange(ForceControlledRowDifferences(target, RowForceControlled(before, target), bytes));
@@ -530,9 +533,31 @@ public static partial class EdbSave
             if (nowAuto.TryGetValue(pattern, out var keptAuto) && keptAuto.SequenceEqual(lines)) continue;
             // Only the top or bottom story moved off a story that is deleted (S04): the story delete moves it as ETABS did.
             if (keptAuto is not null && keptAuto.Count == lines.Count && keptAuto.Zip(lines).All(x => x.First == x.Second || OnlyStoryGone(x.Second, x.First, now.Stories.Select(st => st.Name).ToHashSet(StringComparer.Ordinal)))) continue;
-            if (nowAuto.ContainsKey(pattern)) { No($"a change to the automatic load lines of {pattern}"); continue; }
+            if (nowAuto.ContainsKey(pattern)) { Kept(pattern, keptAuto!); continue; }
             autos[pattern] = "";
             Do($"{pattern}: its code load taken off", e => e.RemoveAutoLateral(pattern));
+        }
+        // A code load the Engine holds only as its text lines (a model put in place from text, edit_model_text), new to the
+        // file: written from those lines too.
+        foreach (var (pattern, lines) in nowAuto)
+            if (!fileAuto.ContainsKey(pattern) && !autos.ContainsKey(pattern) && now.LoadPatterns.Find(x => x.Name == pattern) is { Auto: null }) Kept(pattern, lines);
+        // The Engine's own lines of a code load (the reader's words) written as ETABS's record, as set_lateral_load's are.
+        void Kept(string pattern, List<string> lines)
+        {
+            var main = lines.Where(l => !l.StartsWith("WINDEXPOSURE ", StringComparison.Ordinal)).ToList();
+            if (main.Count == 0) { No($"the automatic load lines of {pattern} (exposure only)"); return; }
+            var tokens = E2kText.Tokenize(main[0]);
+            autos[pattern] = string.Join("\n", lines);
+            if (tokens.Count > 2 && E2kText.Unquote(tokens[2]) == "User Loads")
+            {
+                var all = main.Select(x => (IReadOnlyList<string>)E2kText.Tokenize(x)).ToList();
+                Do($"{pattern}: user loads from its lines, as ETABS's own User Loads", e => e.SetUserLoads(pattern, all));
+                return;
+            }
+            var exposure = lines.Where(l => l.StartsWith("WINDEXPOSURE ", StringComparison.Ordinal)).ToList();
+            if (exposure.Count > 1) { No($"the automatic wind load of {pattern} at {exposure.Count} angles"); return; }
+            double? angle = exposure.Count == 1 && E2kText.TryNumber(E2kText.Value(E2kText.Tokenize(exposure[0]), "ANGLE"), out var an) ? an : null;
+            Do($"{pattern}: its code load from its lines, as ETABS's own automatic load {E2kText.Unquote(tokens[2])}", e => e.SetAutoLateral(pattern, tokens, angle));
         }
         foreach (var p in Enumerable.Reverse(was.LoadPatterns).Where(p => now.LoadPatterns.All(q => q.Name != p.Name))) Delete(3, $"delete load pattern {p.Name}", e => e.DeleteLoadPattern(p.Name));
 
@@ -631,12 +656,12 @@ public static partial class EdbSave
             // the Engine's; its modifiers and a beam's bar materials and covers are then set to the Engine's own.
             var bars = DefineTables.Rebar(now, f.Name);
             // From a section the save keeps (a section renamed in the Engine reads as deleted plus added: CPM-B300 -> CPM-B350).
-            bool Kept(FrameSection w) => now.FrameSections.Any(n => n.Name == w.Name);
-            var kin = was.FrameSections.Where(w => Rect(w) && Kept(w) && w.Material == f.Material && DefineTables.Rebar(was, w.Name)?.GetValueOrDefault("TYPE") == bars?.GetValueOrDefault("TYPE")).ToList();
+            bool KeptSection(FrameSection w) => now.FrameSections.Any(n => n.Name == w.Name);
+            var kin = was.FrameSections.Where(w => Rect(w) && KeptSection(w) && w.Material == f.Material && DefineTables.Rebar(was, w.Name)?.GetValueOrDefault("TYPE") == bars?.GetValueOrDefault("TYPE")).ToList();
             var like = Like(kin, f, ["D", "B"]) ?? kin.LastOrDefault();
             // A material with no rectangle of its own yet (just added): a rectangle of another concrete, given this material.
             var otherMaterial = like is null;
-            like ??= was.FrameSections.LastOrDefault(w => Rect(w) && Kept(w) && DefineTables.Rebar(was, w.Name)?.GetValueOrDefault("TYPE") == bars?.GetValueOrDefault("TYPE"));
+            like ??= was.FrameSections.LastOrDefault(w => Rect(w) && KeptSection(w) && DefineTables.Rebar(was, w.Name)?.GetValueOrDefault("TYPE") == bars?.GetValueOrDefault("TYPE"));
             // A concrete trapezoid (Ahmed 2026-12-05: accepted with the torsion constant not ETABS's own, EdbEdits.AddTrapezoidSection),
             // from a column rectangle with bars, of the same material where the file has one.
             if (f.Shape.Equals("Concrete Trapezoid", StringComparison.OrdinalIgnoreCase) && f.Number("D") is { } td && f.Number("B") is { } tb && f.Number("BB") is { } tbb)
@@ -1313,6 +1338,10 @@ public static partial class EdbSave
                 // A gap, hook or rubber isolator the Engine holds with linear values only (no nonlinear words) is
                 // ETABS's record of that type with its nonlinear flags off (H02, H03, H06).
                 var type = def?.Type switch { "LINEAR" => 1, "GAP" => 3, "HOOK" => 4, "RUBBER ISOLATOR" => 6, "FRICTION ISOLATOR" => 7, _ => 0 };
+                // A linear link the Engine holds as its Linear row (coupled terms, fixed directions, shear distance,
+                // force acceptance criteria) is written from it, as ETABS saved CPM-LLIN (batch I, I01).
+                if (rowLinks.Contains(link) && def?.Type == "LINEAR" && linearLike is not null && LinearLinkFromRows(now, link, out _) is { } linear)
+                { Do($"add linear link {link} from its rows", e => e.AddLinearLinkFromRows(link, linearLike, linear)); continue; }
                 // A nonlinear link the Engine holds as its form's rows is written from them (batch I, I01).
                 if (rowLinks.Contains(link) && def is not null && linearLike is not null && lines.All(l => LinkWords.IsMatch(l)) && LinkFromRows(now, link, out _) is { } spec)
                 { Do($"add {def.Type.ToLowerInvariant()} link {link}", e => e.AddNonlinearLink(link, linearLike, spec.Type, spec.Common, spec.Dirs)); continue; }
@@ -1905,11 +1934,14 @@ public static partial class EdbSave
                 var layered = RowLayered(target);
                 shown = shown.Where(r => !layered.Contains(r.GetValueOrDefault("Name") ?? "")).ToList();
             }
-            // A nonlinear link written from its rows (AddNonlinearLink) is proven row by row on the written file.
-            if (EtabsLinkTables.IsTypeTable(table))
+            // A link written from its rows (AddNonlinearLink, AddLinearLinkFromRows with its force acceptance criteria) is
+            // proven row by row on the written file.
+            if (EtabsLinkTables.IsTypeTable(table) || table.Equals(EtabsLinkTables.AcceptForce, StringComparison.OrdinalIgnoreCase))
             {
                 rowLinks ??= RowLinks(before, target);
-                shown = shown.Where(r => !rowLinks.Contains(r.GetValueOrDefault("Name") ?? "")).ToList();
+                // Acceptance criteria only with a linear link (I01 showed them on CPM-LLIN alone).
+                var force = table.Equals(EtabsLinkTables.AcceptForce, StringComparison.OrdinalIgnoreCase);
+                shown = shown.Where(r => r.GetValueOrDefault("Name") is not { } n || !rowLinks.Contains(n) || force && LinearLinkFromRows(target, n, out _) is null).ToList();
             }
             // A code load set by the forms' rows is written as ETABS's own automatic load record (AutoRowPlan).
             var autoWhy = "";
@@ -1952,6 +1984,29 @@ public static partial class EdbSave
     /// <summary>The forms' table rows of every definition and assignment, by name, as one text to compare.</summary>
     /// <summary>A new concrete trapezoid the Engine keeps as its table's row (define_frame_shape: t3, t2, t2b) goes to the
     /// file as ETABS's own line says it (K04: SHAPE "Concrete Trapezoid" D B BB), which the trapezoid writer takes.</summary>
+    /// <summary>A new brace standing straight up from the level below (both ends on one plan spot) is a column in ETABS:
+    /// R32 on Ahmed's run copy (2026-12-05) drew D900 vertically and ETABS kept it as column C114 (the lowest free column
+    /// label), design orientation column. The Engine's model takes the same change before the plan, so the column path
+    /// writes it. Only where nothing else names the brace (loads, carried lines), so a rename loses nothing.</summary>
+    static void VerticalBracesAsColumns(StructuralModel before, StructuralModel target)
+    {
+        foreach (var line in target.Lines.Where(l => l.Kind == LineKind.Brace && l.StoriesBelowI == 1 && before.Lines.All(b => b.Label != l.Label)).ToList())
+        {
+            if (target.Point(line.PointI) is not { } pi || target.Point(line.PointJ) is not { } pj || pi.X != pj.X || pi.Y != pj.Y || pi.Below != 0 || pj.Below != 0) continue;
+            if (target.LineAssigns.Count(a => a.Label == line.Label) != 1 || target.LineLoads.Any(l => l.Object == line.Label)) continue;
+            var quoted = "\"" + line.Label + "\"";
+            if (target.Passthrough.Any(r => r.Lines.Any(l => l.Contains(quoted, StringComparison.Ordinal)))) continue;
+            var used = target.Lines.Select(l => l.Label).ToHashSet(StringComparer.Ordinal);
+            var n = 1;
+            while (used.Contains("C" + n)) n++;
+            var label = "C" + n;
+            foreach (var a in target.LineAssigns.Where(a => a.Label == line.Label)) a.Label = label;
+            line.Label = label;
+            line.Kind = LineKind.Column;
+            line.PointJ = line.PointI;
+        }
+    }
+
     static void TrapezoidLines(StructuralModel before, StructuralModel target)
     {
         const string shape = "Concrete Trapezoid";
