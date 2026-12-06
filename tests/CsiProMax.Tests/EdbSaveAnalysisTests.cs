@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using CsiProMax.E2k;
 using CsiProMax.ProgramFiles;
 
@@ -107,6 +108,39 @@ static class EdbSaveAnalysisTests
                 var differ = a.Zip(b).Where(p => p.First != p.Second).Select(p => $"{p.First.Path}: {p.First.Text} | {p.Second.Text}").ToList();
                 Check(a.Count == b.Count && differ.Count == 0, $"{a.Count} and {b.Count} fields; " + string.Join("; ", differ.Take(8)));
             });
+        // define_grids sending the model's own lines back (every-command test 2026-12-06: the run copy's lines, CPM-G added
+        // and taken away again, was a silent drop): the lines keep the file's order, so the Engine model is the file's again
+        // and there is nothing to save; a new line in the middle of the others is written.
+        yield return ("edb save: define_grids with the model's own lines changes nothing; a new line is written", () =>
+        {
+            var work = Path.Combine(Path.GetTempPath(), "cpm-edbsave-grids.EDB");
+            File.Copy(Path.Combine(folder, "models", "run-copy.EDB"), work, true);
+            try
+            {
+                var engine = new CsiProMax.Assistant.Etabs.OfflineEtabs((CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read")).Model);
+                JsonObject Tool(string args) => CsiProMax.Assistant.Tools.HandModel.Handle(engine, System.Text.Json.JsonDocument.Parse($$"""{"tool":"define_grids","args":{{args}}}""").RootElement);
+                string Rows(IEnumerable<CsiProMax.Model.GridLine> g) => string.Join(",", g.Select(x => $$"""{"label":"{{x.Label}}","direction":"{{x.Direction}}","coordinate":{{CsiProMax.E2k.E2kText.Number(x.Coordinate)}}}"""));
+                // Lines in an order of their own (X lines high to low), written, then read back in the file's order.
+                Check(Tool("""{"grids":[{"label":"A","direction":"X","coordinate":0},{"label":"B","direction":"X","coordinate":8},{"label":"1","direction":"Y","coordinate":0},{"label":"2","direction":"Y","coordinate":6}]}""")["ok"]!.GetValue<bool>(), "first lines");
+                Check(engine.SaveIntoOpenedFile()!.StartsWith("Saved", StringComparison.Ordinal), "first lines: " + engine.LastSave);
+                // add_grids as the field steps call it: its lines go at the end of the model's list, out of the sorted order.
+                Check(CsiProMax.Assistant.Tools.HandModel.Handle(engine, System.Text.Json.JsonDocument.Parse("""{"tool":"add_grids","args":{"grids":[{"label":"CPM-X","direction":"X","coordinate":18},{"label":"CPM-Y","direction":"Y","coordinate":15}]}}""").RootElement)["ok"]!.GetValue<bool>(), "add_grids");
+                Check(engine.SaveIntoOpenedFile()!.StartsWith("Saved", StringComparison.Ordinal), "add_grids: " + engine.LastSave);
+                var own = engine.Model.Grids.ToList();
+                var saved = CsiProMax.E2k.E2kWriter.Write(engine.Model);
+                // Sent back in another order, and with a line added and taken away again: nothing to save.
+                Check(Tool($$"""{"grids":[{{Rows(own.AsEnumerable().Reverse())}},{"label":"CPM-G","direction":"X","coordinate":-3}]}""")["ok"]!.GetValue<bool>(), "CPM-G");
+                Check(Tool($$"""{"grids":[{{Rows(own.AsEnumerable().Reverse())}}]}""")["ok"]!.GetValue<bool>(), "without CPM-G");
+                Check(string.Join(",", own.Select(g => g.Label)) == string.Join(",", engine.Model.Grids.Select(g => g.Label)), "the lines' order: " + string.Join(",", engine.Model.Grids.Select(g => g.Label)));
+                Check(CsiProMax.E2k.E2kWriter.Write(engine.Model) == saved, "the model's text is not as saved");
+                Check(engine.SaveIntoOpenedFile()!.Contains("nothing to save", StringComparison.Ordinal), "sent back as they are: " + engine.LastSave);
+                // A line between A and B goes in between them, and is written.
+                Check(Tool($$"""{"grids":[{{Rows(own)}},{"label":"AB","direction":"X","coordinate":4}]}""")["ok"]!.GetValue<bool>(), "AB");
+                Check(engine.Model.Grids.FindIndex(g => g.Label == "AB") == engine.Model.Grids.FindIndex(g => g.Label == "A") + 1, "AB not after A: " + string.Join(",", engine.Model.Grids.Select(g => g.Label)));
+                Check(engine.SaveIntoOpenedFile()!.StartsWith("Saved", StringComparison.Ordinal), "AB: " + engine.LastSave);
+            }
+            finally { File.Delete(work); }
+        });
         yield return ("edb save: define_function's user spectrum and history on the run copy are written into its .EDB", () =>
         {
             var work = Path.Combine(Path.GetTempPath(), "cpm-edbsave-functions.EDB");
