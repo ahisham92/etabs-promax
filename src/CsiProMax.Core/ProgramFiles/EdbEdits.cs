@@ -2141,12 +2141,13 @@ public sealed partial class EdbEdits
 
     const int LoadSetList = 1;
 
-    /// <summary>Gives an area a uniform load set (131 of series 3: slab 1 to SET1), the set's place in the list.</summary>
+    /// <summary>Gives an area a uniform load set (131 of series 3: slab 1 to SET1), the set's place in the list; "" takes
+    /// it off (0, as every area without a set holds).</summary>
     public void SetAreaLoadSet(string area, string set)
     {
         var record = FindArea(area);
-        var index = Model.Section(LoadsSection).Items![LoadSetList].Items?.FindIndex(x => x.Field("Name")?.Text == set) + 1 ?? 0;
-        if (index <= 0) throw new InvalidDataException($"The model has no load set {set}.");
+        var index = set.Length == 0 ? 0 : Model.Section(LoadsSection).Items![LoadSetList].Items?.FindIndex(x => x.Field("Name")?.Text == set) + 1 ?? 0;
+        if (index <= 0 && set.Length > 0) throw new InvalidDataException($"The model has no load set {set}.");
         record.Field("LoadSet")!.Number = index;
         Changed();
     }
