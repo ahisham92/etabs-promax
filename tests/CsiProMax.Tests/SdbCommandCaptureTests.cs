@@ -91,5 +91,33 @@ static class SdbCommandCaptureTests
             Same("F04 pile: group TRANSVERSE BEAMS deleted", p01, "F04", "delete group TRANSVERSE BEAMS");
             if (failures.Count > 0) throw new Exception(string.Join("\n", failures));
         });
+        // sap-cmd3 (SAP2000 26.3, Ahmed's PC, 2026-12-06): two sections added, then the first (not the last) deleted: frame
+        // sections on the pile model (E01) and D19011 (E03), area sections on both (E02, E04). CPM_SAP_CMD3 is the folder.
+        yield return ("SDB command saves: a frame or area section that is not the last, deleted, gives SAP2000's own records (CPM_SAP_CMD3)", () =>
+        {
+            var dir = Environment.GetEnvironmentVariable("CPM_SAP_CMD3");
+            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return;
+            static Dictionary<string, List<Dictionary<string, string>>> Of(string path) => CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(path)).Text);
+            static List<string> Records(byte[] bytes) =>
+                SdbEditsTests.Flatten(ProgramModel.Open(ProgramFile.Read(bytes)).Section(1)).Where(l => !SdbEditsTests.FlagLine(l)).ToList();
+            string Sap(string name) => Path.Combine(dir, name + ".sdb");
+            var failures = new List<string>();
+            void Same(string step, string from, string sap, params string[] edits)
+            {
+                var output = Path.Combine(Path.GetTempPath(), $"cpm-sapcmd3-{sap}.sdb");
+                var r = SdbSave.Save(from, Of(Sap(sap)), output);
+                if (!r.Written) { failures.Add($"{step}: refused: {string.Join(" | ", r.Refused.Take(4))}"); return; }
+                var made = r.Edits.Where(e => !e.StartsWith("results", StringComparison.Ordinal)).ToList();
+                if (!made.SequenceEqual(edits)) failures.Add($"{step}: edits {string.Join("; ", made.Take(6))} (want {string.Join("; ", edits)})");
+                var diff = SdbEditsTests.Differences(Records(File.ReadAllBytes(Sap(sap))), Records(File.ReadAllBytes(output)));
+                if (diff.Length > 0) failures.Add($"{step} (against {sap}): {diff}");
+                File.Delete(output);
+            }
+            Same("E01 pile: frame section CPM-DEL1 deleted", Sap("E01b"), "E01c", "delete frame section CPM-DEL1");
+            Same("E02 pile: area section CPM-SDEL1 deleted", Sap("E02b"), "E02c", "delete area section CPM-SDEL1");
+            Same("E03 D19011: frame section CPM-DEL1 deleted", Sap("E03b"), "E03c", "delete frame section CPM-DEL1");
+            Same("E04 D19011: area section CPM-SDEL1 deleted", Sap("E04b"), "E04c", "delete area section CPM-SDEL1");
+            if (failures.Count > 0) throw new Exception(string.Join("\n", failures));
+        });
     }
 }
