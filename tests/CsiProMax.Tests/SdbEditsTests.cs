@@ -1156,5 +1156,32 @@ static class SdbEditsTests
                 }, folder: folder);
             Check(failures.Count == 0, string.Join("\n", failures));
         });
+    
+        yield return ("SDB edits: a Z grid line, a deleted grid line and a deleted middle material give the records SAP2000 saved (CPM_SAP_CMD)", () =>
+        {
+            // The sap-cmd batch (SAP2000 26.3, 2026-12-06): each save is the pile model (big-test P01) opened fresh, one
+            // change, saved. C01 a Z line at 23 (blank ID) in the Grids form; C06 X line A at 0 deleted in the form; C07b is
+            // C07a (CPM-A then CPM-B added) with CPM-A, the material before the last, deleted.
+            var dir = Environment.GetEnvironmentVariable("CPM_SAP_CMD");
+            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return;
+            var pile = Path.Combine(dir, "..", "big-test", "sap-saves", "pile", "P01.sdb");
+            var failures = new List<string>();
+            void Same(string id, string from, Action<SdbEdits> edit)
+            {
+                var m = ProgramModel.Open(from);
+                try { edit(new SdbEdits(m)); }
+                catch (InvalidDataException ex) { failures.Add($"{id}: refused: {ex.Message}"); return; }
+                var diff = Differences(Flatten(ProgramModel.Open(Path.Combine(dir, id + ".sdb")).Section(1)), Flatten(Open(m.Write()).Section(1)));
+                if (diff.Length > 0) failures.Add($"{id}: {diff}");
+            }
+            if (File.Exists(pile))
+            {
+                Same("C01", pile, e => e.AddGridLine("GLOBAL", "Z", "", 23, true, 8421504, true, false));
+                Same("C06", pile, e => e.DeleteGridLine("GLOBAL", "X", "A", 0));
+                Refused(() => new SdbEdits(ProgramModel.Open(pile)).AddGridLine("GLOBAL", "Z", "", 10, true, 8421504, true, false), "below another one", "a Z line between two");
+            }
+            Same("C07b", Path.Combine(dir, "C07a.sdb"), e => e.DeleteMaterial("CPM-A"));
+            Check(failures.Count == 0, string.Join("\n", failures));
+        });
     }
 }

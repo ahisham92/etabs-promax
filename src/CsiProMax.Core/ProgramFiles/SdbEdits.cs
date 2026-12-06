@@ -847,21 +847,25 @@ public sealed partial class SdbEdits
         SetDouble(t.Field("Fu")!, fu);
     }
 
-    /// <summary>Deletes the last material when nothing refers to it, as PropMaterial.Delete does (sap-writer x015: tendon
-    /// material A416Gr270, the last of four, goes and nothing else changes). A material before the last would move the
-    /// places after it, which the saves did not show, and a model with tendons or cables is refused, since what those
+    /// <summary>Deletes a material nothing refers to, as PropMaterial.Delete does. The last material (sap-writer x015: tendon
+    /// material A416Gr270, the last of four) goes and nothing else changes. A material before the last goes the same way
+    /// when nothing refers to it or to any material after it (sap-cmd C07a to C07b, 2026-12-06: CPM-A deleted with CPM-B
+    /// after it; CPM-B moves up one place and nothing else in the file changes). Renumbering a reference to a material
+    /// after it was not in the saves, so that is refused by name; so is a model with tendons or cables, since what those
     /// refer to was not in the saves.</summary>
     public void DeleteMaterial(string name)
     {
         Unlocked();
         var materials = List("Materials");
         var m = materials.FirstOrDefault(v => v.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no material {name}.");
-        if (m != materials[^1]) throw Refused($"deleting material {name}, which is not the last material; the places after it would move, which the saves did not show");
-        var place = materials.Count;
+        var place = materials.IndexOf(m) + 1;
         foreach (var list in new[] { "Tendons", "TendonSections", "Cables", "CableSections" })
             if (root.Field(list)?.Items is { Count: > 0 }) throw Refused($"deleting a material in a model with {list}, whose references were not in the saves");
-        if (References(root, place, "Material", "RebarMaterial", "RebarMatL", "RebarMatC", "Mat", "MatProp"))
-            throw Refused($"deleting material {name}, which something refers to");
+        string[] fields = ["Material", "RebarMaterial", "RebarMatL", "RebarMatC", "Mat", "MatProp"];
+        if (References(root, place, fields)) throw Refused($"deleting material {name}, which something refers to");
+        for (var after = place + 1; after <= materials.Count; after++)
+            if (References(root, after, fields))
+                throw Refused($"deleting material {name}, which is before material {materials[after - 1].Field("Name")?.Text} that something refers to; renumbering those references was not in the saves");
         materials.RemoveAt(place - 1);
         Recount("Materials");
     }
