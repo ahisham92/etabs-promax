@@ -89,6 +89,7 @@ public static partial class EdbSave
         CutWords(target);
         LayerLines(target);
         TrapezoidLines(before, target);
+        OnceInGroups(target);
         VerticalBracesAsColumns(before, target);
         // A notional pattern's row (Auto Notional Loads) goes on the pattern's line, as ETABS's .e2k says it (J02).
         NotionalWords(target);
@@ -135,6 +136,11 @@ public static partial class EdbSave
         var plan = Plan(before, planned, names, refused, edits, autos);
         if (lineLabels.Count + areaLabels.Count > 0) { plan.Insert(0, ($"relabel {lineLabels.Count} frames and {areaLabels.Count} areas", e => e.RenameLabels(lineLabels, areaLabels))); edits.Insert(0, $"relabel {lineLabels.Count} frames and {areaLabels.Count} areas"); }
         foreach (var (from, to) in Enumerable.Reverse(renamed)) { plan.Insert(0, ($"rename story {from} to {to}", e => e.RenameStory(from, to))); edits.Insert(0, $"rename story {from} to {to}"); }
+        // SAFE's .FDB takes only the edits proven on SAFE's own files: each written into the 12 SAFE 23.01 project
+        // files and SAFE 22.7's and 23.1's own saves (colleague's field test, 2026-12-05), read back as the change and
+        // every section written back byte for byte (Ahmed 2026-12-06). Any other step is refused by name.
+        if (file.Program.StartsWith("SAFE", StringComparison.Ordinal))
+            foreach (var (what, _) in plan.Where(x => !SafeWrites(x.What)).ToList()) refused.Add($"{what} is not written into {file.Program.Trim()}'s own file by the Engine yet");
         if (refused.Count > 0) return new Result(false, edits, refused);
         if (plan.Count == 0) return new Result(false, edits, []);
 
@@ -487,6 +493,12 @@ public static partial class EdbSave
     }
 
     /// <summary>Each difference between the two models as the writer's edit, or a refusal naming it.</summary>
+    /// <summary>The steps proven on SAFE's own .FDB files (see <see cref="Save"/>).</summary>
+    public static bool SafeWrites(string what) => SafeProvenStep.IsMatch(what);
+    static readonly System.Text.RegularExpressions.Regex SafeProvenStep = new(
+        @"^(add load pattern |add linear add combination |add envelope combination |add concrete |add frame section |add slab property |add linear static case |add point spring |add area spring )|^joint .+: (pinned|fixed)$|: force in ",
+        System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
     static List<(string What, Action<EdbEdits> Step)> Plan(StructuralModel was, StructuralModel now, EdbModel.ObjectNames names, List<string> refused, List<string> edits, Dictionary<string, string> autos)
     {
         var plan = new List<(string, Action<EdbEdits>)>();
@@ -801,6 +813,17 @@ public static partial class EdbSave
             var (n, s0) = (sp.Name, start);
             Do($"add wall auto select list {n} of {string.Join(", ", walls)}", e => e.AddWallAutoSelectList(n, s0, walls));
         }
+        // A plain slab property the file has, given another thickness (define_shell_section with "was", every-button test
+        // 2026-12-06: CPM-S170 0.18 -> 0.19): the three thicknesses a new slab of that thickness has (AddSlabProperty).
+        foreach (var sp in now.ShellSections)
+            if (was.ShellSections.Find(w => w.Name == sp.Name) is { } old && old.Get("PROPTYPE") == "Slab" && old.Get("SLABTYPE") == "Slab"
+                && sp.Number("SLABTHICKNESS") is { } t && old.Number("SLABTHICKNESS") is { } t0 && t != t0 && t > 0
+                && Without(sp.Lines, "SLABTHICKNESS") == Without(old.Lines, "SLABTHICKNESS"))
+            {
+                var spn = sp.Name;
+                Do($"slab property {spn} thickness {N(t)}", e => e.SetSlabThickness(spn, t));
+            }
+        static string Without(List<List<string>> lines, string key) => string.Join("\n", lines.Select(l => string.Join(" ", l.Where((_, i) => !(i < l.Count && (l[i] == key || i > 0 && l[i - 1] == key))))));
         foreach (var x in Enumerable.Reverse(was.ShellSections).Where(x => now.ShellSections.All(w => w.Name != x.Name))) Delete(5, $"delete shell property {x.Name}", e => e.DeleteShellProperty(x.Name));
 
         // Story heights.
@@ -1147,7 +1170,7 @@ public static partial class EdbSave
             var (pierWas, pierNow) = (Text(old.Extra, "PIER"), Text(a.Extra, "PIER"));
             if (pierWas != pierNow)
             {
-                if (pierNow is { Length: > 0 } pier) Do($"{label}: pier {pier}", e => e.SetFramePier(unique, pier));
+                if (pierNow is { Length: > 0 } pier) Late($"{label}: pier {pier}", e => e.SetFramePier(unique, pier));
                 else No($"{label}: removing its pier label");
             }
             var (spWas, spNow) = (Text(old.Extra, "SPANDREL"), Text(a.Extra, "SPANDREL"));
@@ -1175,7 +1198,8 @@ public static partial class EdbSave
             if (Rest(old.Extra, "ANG", handled) != Rest(a.Extra, "ANG", handled)) No($"{label}: other assignments ({Rest(a.Extra, "ANG", handled)})");
         }
 
-        // Areas: property, diaphragm and pier label on areas the file has.
+        // Areas: property, diaphragm and pier label on areas the file has (a diaphragm or pier label the same save adds goes
+        // in first, so those two come after the labels: every-button test 2026-12-06, CPM-D2 and CPM-P1).
         var wasAreas = was.AreaAssigns.GroupBy(a => (a.Label, a.Story)).ToDictionary(g => g.Key, g => g.First());
         foreach (var a in now.AreaAssigns)
         {
@@ -1185,13 +1209,13 @@ public static partial class EdbSave
             if (a.Section != old.Section && a.Section is { Length: > 0 } section) Do($"{label}: property {section}", e => e.SetAreaProperty(unique, section));
             if (a.Diaphragm != old.Diaphragm)
             {
-                if (a.Diaphragm is { Length: > 0 } d) Do($"{label}: diaphragm {d}", e => e.SetAreaDiaphragm(unique, d));
+                if (a.Diaphragm is { Length: > 0 } d) Late($"{label}: diaphragm {d}", e => e.SetAreaDiaphragm(unique, d));
                 else No($"{label}: removing its diaphragm");
             }
             var (pierWas, pierNow) = (Text(old.Extra, "PIER"), Text(a.Extra, "PIER"));
             if (pierWas != pierNow)
             {
-                if (pierNow is { Length: > 0 } p) Do($"{label}: pier {p}", e => e.SetAreaPier(unique, p));
+                if (pierNow is { Length: > 0 } p) Late($"{label}: pier {p}", e => e.SetAreaPier(unique, p));
                 else No($"{label}: removing its pier label");
             }
             var (modsWas, modsNow) = (AreaModifiers(old.Extra), AreaModifiers(a.Extra));
@@ -1583,6 +1607,25 @@ public static partial class EdbSave
             Do($"add group {gname} ({gj.Count} joints, {gf.Count} frames, {ga.Count} areas)", e => e.AddGroup(gname, gj, gf, ga, steel, concrete));
             takenLines.Add(g.Text);
             foreach (var m in all) takenLines.Add(m.Text);
+        }
+        // Members the Engine put into a group the file has (define_group / assign_group_data on objects the file has,
+        // every-button test 2026-12-06: GROUP "Drop" AREA "F57").
+        foreach (var byGroup in engineOnly.Where(x => x.Words.Count == 5 && x.Words[0] == "GROUP" && x.Words[2] is "POINT" or "LINE" or "AREA" && FileHas("GROUP", x.Words[1])).GroupBy(x => x.Words[1]).ToList())
+        {
+            var gname = Uq(byGroup.Key);
+            var gj = new List<string>(); var gf = new List<string>(); var ga = new List<string>(); var taken = new List<string>();
+            foreach (var (text, m) in byGroup)
+            {
+                var key = (Uq(m[3]), Uq(m[4]));
+                if (m[2] == "LINE" && names.Frames.TryGetValue(key, out var fn)) gf.Add(fn);
+                else if (m[2] == "POINT" && names.Joints.TryGetValue(key, out var jn)) gj.Add(jn);
+                else if (m[2] == "AREA" && names.Areas.TryGetValue(key, out var an)) ga.Add(an);
+                else continue;
+                taken.Add(text);
+            }
+            if (taken.Count == 0) continue;
+            Do($"group {gname}: {taken.Count} member(s) added", e => e.AddToGroup(gname, gj, gf, ga));
+            takenLines.UnionWith(taken);
         }
         // A new design strip of one span, the same width either side at each end, with the design values ETABS gives one.
         foreach (var head in engineOnly.Where(x => x.Words.Count > 2 && x.Words[0] == "STRIP" && E2kText.Value(x.Words, "NUMSEGS") == "1" && !FileHas("STRIP", x.Words[1])).ToList())
@@ -2079,6 +2122,18 @@ public static partial class EdbSave
             line.Label = label;
             line.Kind = LineKind.Column;
             if (oneStory) line.PointJ = line.PointI;
+        }
+    }
+
+    /// <summary>A group holds an object once: ETABS keeps one place per member however often it is put in. The Engine
+    /// could list the same member twice (every-button test 2026-12-06: GROUP "Drop" AREA "F57" twice on the run copy,
+    /// refused as "not written"); the second line goes.</summary>
+    static void OnceInGroups(StructuralModel target)
+    {
+        foreach (var raw in target.Passthrough.Where(r => r.Heading.Equals("GROUPS", StringComparison.OrdinalIgnoreCase)))
+        {
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            raw.Lines.RemoveAll(l => Regex.Replace(l.Trim(), @"\s+", " ") is var n && n.StartsWith("GROUP ", StringComparison.Ordinal) && E2kText.Tokenize(n).Count == 5 && !seen.Add(n));
         }
     }
 

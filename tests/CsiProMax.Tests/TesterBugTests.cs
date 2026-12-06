@@ -1972,6 +1972,30 @@ static class TesterBugTests
             finally { Directory.Delete(root, true); }
         });
 
+        yield return ("colleague's SAFE field test (0.4.110): refused floors fail a step of their own, and the scratch window, its one-change saves and reference data still go on", () =>
+        {
+            string Src(string f) => System.IO.File.ReadAllText(System.IO.Path.Combine(SourceText.Root(), f));
+            var scratch = Src("src/CsiProMax.Assistant/Field/ScratchProgram.cs");
+            var rebuild = Src("src/CsiProMax.Assistant/Safe/F2kRebuild.cs");
+            Check(rebuild.Contains("refusedFloors.Add(", StringComparison.Ordinal) && !rebuild.Contains("throw new EtabsException($\"{ex.Message} (floor {name}", StringComparison.Ordinal), "a refused floor is noted, not thrown");
+            var step = scratch.IndexOf("build the Modeler's model from", StringComparison.Ordinal);
+            var fail = scratch.IndexOf("every floor of {Path.GetFileName(modelFile)} goes in through the API", StringComparison.Ordinal);
+            var strips = scratch.IndexOf("put the Modeler's design strips in", StringComparison.Ordinal);
+            Check(step > 0 && fail > step && strips > fail, "the refusals fail after the build step and before the strips");
+            Check(scratch.Contains("FloorsRefusedCapture(ctx, name, refusedFloors)", StringComparison.Ordinal) && scratch.Contains("\"00 floors refused\"", StringComparison.Ordinal),
+                "the model as it stood is saved with its own text export in edits\\00 floors refused");
+            var save = scratch.IndexOf("FloorsRefusedCapture(ctx, name, refusedFloors)", StringComparison.Ordinal);
+            Check(save < scratch.IndexOf("m.File.Save(target); },", save, StringComparison.Ordinal), "and the scratch model is saved under its own name after it");
+
+            var edits = Src("src/CsiProMax.Assistant/Field/ModellingCaptures.cs");
+            Check(edits.Contains("try { Save(edit.Name, what, log", StringComparison.Ordinal) && edits.Contains("try { what = edit.Make(g, log); }", StringComparison.Ordinal),
+                "each change and each save is in its own try, so one failing change never stops the next");
+            Check(edits.Contains("NotTaken(root, edit.Name, why, log)", StringComparison.Ordinal) && edits.Contains("NotTaken(root, edit.Name, what, log)", StringComparison.Ordinal), "and is written to not taken.md");
+            Check(CsiProMax.Assistant.ModellingCaptures.NeedsArea("an area load on the new slab") && CsiProMax.Assistant.ModellingCaptures.NeedsArea("a slab of the scratch model given another section")
+                && !CsiProMax.Assistant.ModellingCaptures.NeedsArea("a slab added") && !CsiProMax.Assistant.ModellingCaptures.NeedsArea("a slab added after a delete")
+                && !CsiProMax.Assistant.ModellingCaptures.NeedsArea("a beam added"), "the changes that need a slab already in the model are told apart");
+        });
+
         yield return ("SAFE 22.7 tester (0.4.66): the blank model's story is at the .f2k's level, so SAFE takes its floors; a refused floor says why", () =>
         {
             var text = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "samples", "safe22-tester-cpm-field-test.f2k"));
@@ -1986,8 +2010,14 @@ static class TesterBugTests
             // SAFE refuses a floor where no story is (as the tester's SAFE 22.7 did): the build says so, with the levels.
             var memory = new MemoryEtabs { Program = CsiProgram.Safe };
             var refusing = new StoryBound(new SafeMemory(memory, program: CsiProgram.Safe) { Api = new OldProgramTests.ApiRecorder() }, [new StoryRow("Base", 0, 0), new StoryRow("Story1", 3, 3)]);
-            try { CsiProMax.Assistant.Safe.F2kRebuild.Build(refusing, text); throw new Exception("the floors at 3.2 m were taken at a story at 3 m"); }
-            catch (EtabsException ex) { Check(ex.Message.Contains("no story is at the floors' level", StringComparison.Ordinal) && ex.Message.Contains("S200", StringComparison.Ordinal), ex.Message); }
+            // Since the colleague's SAFE field test (0.4.110, 2026-12-05) a refused floor no longer ends the build: it is
+            // noted with why, and the rest of the model stays in.
+            var partly = CsiProMax.Assistant.Safe.F2kRebuild.Build(refusing, text);
+            var refusals = partly["refused_floors"]!.AsArray().Select(x => x!.ToString()).ToList();
+            Equal(4, refusals.Count, "the four floors at 3.2 m refused at a story at 3 m are each named");
+            Check(refusals.All(x => x.Contains("refused to add an area", StringComparison.Ordinal) && x.Contains("no story is at the floors' level", StringComparison.Ordinal) && x.Contains("S200", StringComparison.Ordinal)), string.Join(" | ", refusals));
+            Equal(0, partly["slabs"]!.GetValue<int>(), "no floor counted as built");
+            Check(partly["columns"]!.GetValue<int>() + partly["beams"]!.GetValue<int>() > 0, "the beams and columns still went in: " + partly.ToJsonString());
             var level = new StoryBound(new SafeMemory(new MemoryEtabs { Program = CsiProgram.Safe }, program: CsiProgram.Safe) { Api = new OldProgramTests.ApiRecorder() }, [new StoryRow("Base", 0, 0), new StoryRow("Story1", 3.2, 3.2)]);
             var built = CsiProMax.Assistant.Safe.F2kRebuild.Build(level, text);
             Equal(4, built["slabs"]!.GetValue<int>(), "the file's four floors at a story at their level");

@@ -15,7 +15,8 @@ static class EdbNewSlabSectionTests
             ("edb save: a new combination converted to a nonlinear case in the same save is written on the run copy", """define_combination|{"name":"CPM-CNV","type":"Linear Add","cases":[{"case":"Dead","factor":1}]};;convert_combo_to_nonlinear|{"name":"CPM-CNV"};;SAVE"""),
             // A 1 x 1.5 m opening in wall W29 of ST-00-GF-TOC, 0.5 m in and 0.5 m up, as ETABS saved one (R34; the every-button
             // test refused add_wall_openings W314, 2026-12-06).
-            ("edb save: a wall opening drawn in a wall of the run copy is written", """add_wall_openings|{"openings":[{"wall":"W29@ST-00-GF-TOC","from":0.5,"sill":0.5,"width":1,"height":1.5}]};;SAVE""") })
+            ("edb save: a wall opening drawn in a wall of the run copy is written", """add_wall_openings|{"openings":[{"wall":"W29@ST-00-GF-TOC","from":0.5,"sill":0.5,"width":1,"height":1.5}]};;SAVE"""),
+            ("edb save: a new diaphragm and pier label given to a floor and a wall in the same save are written on the run copy", """define_diaphragm|{"name":"CPM-D2","semi_rigid":true};;assign_diaphragm_data|{"objects":["F57@LVL 02-TOC"],"diaphragm":"CPM-D2"};;define_pier_spandrel|{"kind":"pier","name":"CPM-P1"};;assign_pier_spandrel_data|{"objects":["W29@ST-00-GF-TOC"],"pier":"CPM-P1"};;SAVE""") })
         yield return (title, () =>
         {
             var work = Path.Combine(Path.GetTempPath(), "cpm-scratch-" + Guid.NewGuid().ToString("N") + ".EDB");
