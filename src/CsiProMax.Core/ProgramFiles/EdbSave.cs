@@ -227,7 +227,9 @@ public static partial class EdbSave
             if (expected.Length > 0 ? !(backAuto.TryGetValue(pattern, out var got) && Covers(got, expected)) : backAuto.ContainsKey(pattern))
                 differ.Add(expected.Length > 0 ? $"the code load of {pattern} did not read back as {expected}" : $"the code load of {pattern} is still in the file");
         static string Releases(StructuralModel m) => string.Join("\n", SlabDefs.LineReleases(m).Select(r => r.ToString()).Order(StringComparer.Ordinal));
-        differ.AddRange(LinkRowDifferences(target, RowLinks(before, target), bytes));
+        var rowLinks = RowLinks(before, target);
+        differ = differ.Where(d => !FixedLinkLine(d, target, rowLinks)).ToList();
+        differ.AddRange(LinkRowDifferences(target, rowLinks, bytes));
         differ.AddRange(HingeRowDifferences(target, RowHinges(before, target), bytes));
         differ.AddRange(ParametricRowDifferences(target, RowParametricHinges(before, target), bytes));
         differ.AddRange(ForceControlledRowDifferences(target, RowForceControlled(before, target), bytes));
@@ -1304,6 +1306,10 @@ public static partial class EdbSave
                 // A gap, hook or rubber isolator the Engine holds with linear values only (no nonlinear words) is
                 // ETABS's record of that type with its nonlinear flags off (H02, H03, H06).
                 var type = def?.Type switch { "LINEAR" => 1, "GAP" => 3, "HOOK" => 4, "RUBBER ISOLATOR" => 6, "FRICTION ISOLATOR" => 7, _ => 0 };
+                // A linear link the Engine holds as its Linear row (coupled terms, fixed directions, shear distance,
+                // force acceptance criteria) is written from it, as ETABS saved CPM-LLIN (batch I, I01).
+                if (rowLinks.Contains(link) && def?.Type == "LINEAR" && linearLike is not null && LinearLinkFromRows(now, link, out _) is { } linear)
+                { Do($"add linear link {link} from its rows", e => e.AddLinearLinkFromRows(link, linearLike, linear)); continue; }
                 // A nonlinear link the Engine holds as its form's rows is written from them (batch I, I01).
                 if (rowLinks.Contains(link) && def is not null && linearLike is not null && lines.All(l => LinkWords.IsMatch(l)) && LinkFromRows(now, link, out _) is { } spec)
                 { Do($"add {def.Type.ToLowerInvariant()} link {link}", e => e.AddNonlinearLink(link, linearLike, spec.Type, spec.Common, spec.Dirs)); continue; }
@@ -1886,11 +1892,14 @@ public static partial class EdbSave
                 var layered = RowLayered(target);
                 shown = shown.Where(r => !layered.Contains(r.GetValueOrDefault("Name") ?? "")).ToList();
             }
-            // A nonlinear link written from its rows (AddNonlinearLink) is proven row by row on the written file.
-            if (EtabsLinkTables.IsTypeTable(table))
+            // A link written from its rows (AddNonlinearLink, AddLinearLinkFromRows with its force acceptance criteria) is
+            // proven row by row on the written file.
+            if (EtabsLinkTables.IsTypeTable(table) || table.Equals(EtabsLinkTables.AcceptForce, StringComparison.OrdinalIgnoreCase))
             {
                 rowLinks ??= RowLinks(before, target);
-                shown = shown.Where(r => !rowLinks.Contains(r.GetValueOrDefault("Name") ?? "")).ToList();
+                // Acceptance criteria only with a linear link (I01 showed them on CPM-LLIN alone).
+                var force = table.Equals(EtabsLinkTables.AcceptForce, StringComparison.OrdinalIgnoreCase);
+                shown = shown.Where(r => r.GetValueOrDefault("Name") is not { } n || !rowLinks.Contains(n) || force && LinearLinkFromRows(target, n, out _) is null).ToList();
             }
             // A code load set by the forms' rows is written as ETABS's own automatic load record (AutoRowPlan).
             var autoWhy = "";
