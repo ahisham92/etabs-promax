@@ -875,7 +875,26 @@ public static class SdbSave
                 var same = string.Join("\n", old.Select(Row)) == string.Join("\n", rows.Select(Row))
                     || kept.Count < old.Count && kept.Count == rows.Count && Entries(kept) == Entries(rows) && Head(old) == Head(rows);
                 static string Head(List<Dictionary<string, string>> rs) => S(rs.FirstOrDefault(r => S(r, "ComboType") != "") ?? [], "ComboType") is { Length: > 0 } t ? t : "Linear Add";
-                if (!same) No($"a change to combination {name}");
+                if (same) continue;
+                // A linear combination given new cases (the first row's options unchanged): Convert Combos to Nonlinear
+                // Cases when its one entry is a new nonlinear static case at 1 (sap-kind-cd N02, N03), else its new list.
+                var entriesNow = rows.Select(r => (S(r, "CaseName"), D(r, "ScaleFactor"))).ToList();
+                static string Options(Dictionary<string, string> r) => Row(r.Where(kv => kv.Key is not ("CaseName" or "ScaleFactor" or "GUID" or "CaseType")).ToDictionary(kv => kv.Key, kv => kv.Value));
+                var caseNamesNow = ByKey(now, "LOAD CASE DEFINITIONS", "Case");
+                var caseNamesWas = ByKey(was, "LOAD CASE DEFINITIONS", "Case");
+                if (Head(old) != "Linear Add" || Head(rows) != "Linear Add" || Options(old[0]) != Options(rows[0])) { No($"a change to combination {name}"); continue; }
+                if (entriesNow is [(var nl, 1.0)] && !caseNamesWas.ContainsKey(nl) && caseNamesNow.TryGetValue(nl, out var nlDef) && S(nlDef, "Type").Equals("NonStatic", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (NonlinearStatic(now, nl, out var nlMonitor) is not { } nlLoads) { No($"nonlinear static case {nl} ({Row(nlDef)})"); continue; }
+                    NonlinearRows(now, nl).ForEach(x => Handled(x.Table, x.Row));
+                    owned.Add(("Case", nl)); owned.Add(("LCName", nl));
+                    var combo = name;
+                    Do($"convert combination {combo} to the nonlinear static case {nl}: {string.Join(", ", nlLoads.Select(l => N(l.Factor) + " " + l.Pattern))}", e => e.ConvertComboToNonlinear(combo, nl, nlLoads, nlMonitor));
+                    continue;
+                }
+                if (entriesNow.Any(x => !caseNamesWas.ContainsKey(x.Item1) || comboNames.Contains(x.Item1))) { No($"a change to combination {name}"); continue; }
+                var comboName = name;
+                Do($"combination {comboName}: {string.Join(", ", entriesNow.Select(x => N(x.Item2) + " " + x.Item1))}", e => e.SetCombinationCases(comboName, entriesNow));
                 continue;
             }
             var type = S(rows[0], "ComboType");
@@ -1287,8 +1306,9 @@ public static class SdbSave
             Do($"add linear static case {name}: {string.Join(", ", loads.Select(l => N(l.Item2) + " " + l.Item1))}", e => e.AddStaticCase(name, loads));
         }
         // A new nonlinear static case with P-Delta (Convert Combos to Nonlinear Cases, define_load_case): SdbEdits.
-        // AddNonlinearStaticCase, from zero, its other nonlinear parameters SAP2000's defaults (sap-kinds-am N01).
-        foreach (var (name, r) in nowCases.Where(kv => !wasCases.ContainsKey(kv.Key) && S(kv.Value, "Type") == "NonStatic"))
+        // AddNonlinearStaticCase, from zero, its other nonlinear parameters SAP2000's defaults (sap-kinds-am N01). A case
+        // a converted combination holds is written with the combination above (sap-kind-cd N02, N03).
+        foreach (var (name, r) in nowCases.Where(kv => !wasCases.ContainsKey(kv.Key) && S(kv.Value, "Type") == "NonStatic" && !owned.Contains(("Case", kv.Key))))
         {
             var rows = T(now, "CASE - STATIC 1 - LOAD ASSIGNMENTS").Where(x => S(x, "Case") == name).ToList();
             var geometric = T(now, "CASE - STATIC 4 - NONLINEAR PARAMETERS").Where(x => S(x, "Case") == name).Select(x => S(x, "GeoNonLin")).FirstOrDefault() ?? "None";
@@ -1507,6 +1527,53 @@ public static class SdbSave
             refused.Add($"new {what}{(added.Count == 1 ? "" : "s")} {string.Join(", ", added.Take(10))}{(added.Count > 10 ? $" and {added.Count - 10} more" : "")} " +
                 $"{(added.Count == 1 ? "is" : "are")} not written into the .SDB by the Engine yet: no SAP2000 save shows a new {what}'s records (needs a SAP2000 26.3 save of {save})");
         }
+    }
+
+    /// <summary>The settings of the nonlinear static case SAP2000 26.3's Convert Combos to Nonlinear Cases makes (sap-kind-cd
+    /// N02, N03): each row of the case that gives a field must give this value (the Engine's own rows give only some).</summary>
+    static readonly Dictionary<string, Dictionary<string, string>> NonlinearDefaults = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["LOAD CASE DEFINITIONS"] = new(StringComparer.OrdinalIgnoreCase) { ["Type"] = "NonStatic", ["InitialCond"] = "Zero", ["DesTypeOpt"] = "Prog Det", ["DesActOpt"] = "Prog Det", ["DesignAct"] = "Non-Composite", ["AutoType"] = "None", ["RunCase"] = "Yes" },
+        ["CASE - STATIC 2 - NONLINEAR LOAD APPLICATION"] = new(StringComparer.OrdinalIgnoreCase) { ["LoadApp"] = "Full Load", ["MonitorDOF"] = "U1" },
+        ["CASE - STATIC 4 - NONLINEAR PARAMETERS"] = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["GeoNonLin"] = "P-Delta", ["ResultsSave"] = "Final State", ["SolScheme"] = "Iterative Events", ["MaxTotal"] = "200", ["MaxNull"] = "50", ["EvLumpTol"] = "0.01", ["MaxEvPerStp"] = "24",
+            ["MaxIterCS"] = "10", ["MaxIterNR"] = "40", ["ItConvTol"] = "0.0001", ["TFMaxIter"] = "10", ["TFTol"] = "0.01", ["TFAccelFact"] = "1", ["TFNoStop"] = "No",
+        },
+    };
+
+    /// <summary>Every row the tables give for a load case, by table.</summary>
+    static List<(string Table, Dictionary<string, string> Row)> NonlinearRows(Dictionary<string, List<Dictionary<string, string>>> now, string name) =>
+        now.Where(kv => kv.Key.StartsWith("CASE - ", StringComparison.OrdinalIgnoreCase) || kv.Key.Equals("LOAD CASE DEFINITIONS", StringComparison.OrdinalIgnoreCase))
+            .SelectMany(kv => kv.Value.Where(r => S(r, "Case") == name).Select(r => (kv.Key, r))).ToList();
+
+    /// <summary>The load patterns and factors of a new nonlinear static case whose rows hold nothing but load patterns and
+    /// the Convert's own settings; null for anything else. The monitored joint is SAP2000's default (the first joint at
+    /// the highest Z): a row that names another joint is refused when written.</summary>
+    static List<(string Pattern, double Factor)>? NonlinearStatic(Dictionary<string, List<Dictionary<string, string>>> now, string name, out string? monitor)
+    {
+        monitor = null;
+        var loads = new List<(string, double)>();
+        foreach (var (table, r) in NonlinearRows(now, name))
+        {
+            if (table.Equals("CASE - STATIC 1 - LOAD ASSIGNMENTS", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!S(r, "LoadType").Equals("Load pattern", StringComparison.OrdinalIgnoreCase)) return null;
+                loads.Add((S(r, "LoadName"), D(r, "LoadSF")));
+                continue;
+            }
+            if (!NonlinearDefaults.TryGetValue(table, out var want)) return null;
+            foreach (var (k, v) in r)
+            {
+                if (k is "Case" or "GUID" or "DesignType" || v.Length == 0) continue;
+                if (k == "MonitorJt" && table.StartsWith("CASE - STATIC 2", StringComparison.OrdinalIgnoreCase)) { monitor = v; continue; }
+                if (!want.TryGetValue(k, out var w)) return null;
+                var same = double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var x) && double.TryParse(w, NumberStyles.Float, CultureInfo.InvariantCulture, out var y)
+                    ? Math.Abs(x - y) <= 1e-12 * Math.Max(1, Math.Abs(y)) : v.Equals(w, StringComparison.OrdinalIgnoreCase);
+                if (!same) return null;
+            }
+        }
+        return loads.Count == 0 ? null : loads;
     }
 
     /// <summary>True when the file being written has a row with that key in that table now.</summary>
