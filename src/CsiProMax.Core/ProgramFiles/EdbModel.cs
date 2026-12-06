@@ -389,6 +389,13 @@ public static partial class EdbModel
                     Line("FRAMESECTION", name, "SHAPE", Q("Auto Select"), "AUTOSELECTDESIGNTYPE", Q(MaterialType(I(f, 6)) == 2 ? "Concrete" : "Steel"));
                     continue;
                 }
+                // A nonprismatic section has no material and keeps placeholder sizes: ETABS's .e2k says only its shape
+                // (V02 and V02b of the big test, every-button test 2026-12-06); its segments follow under their own heading.
+                if (shape == 14)
+                {
+                    Line("FRAMESECTION", name, "SHAPE", Q("Nonprismatic"));
+                    continue;
+                }
                 var words = new List<string> { "FRAMESECTION", name, "MATERIAL", Q(Material(I(f, 6))) };
                 if (Text(f.Field("FileSection")) is { } fromFile)
                 {
@@ -412,6 +419,20 @@ public static partial class EdbModel
                 for (var i = 0; i < FrameModifiers.Length && i < mods.Count; i++)
                     if (mods[i].Double != 1) words.AddRange([FrameModifiers[i], N(mods[i].Double)]);
                 if (words.Count > 0) Line(["FRAMESECTION", Q(f.Field("Name")!.Text), .. words]);
+            }
+            // Each segment as ETABS 23.2 writes it (V02, V02b): its section, start and end sections, VLENGTH for a variable
+            // length (type 1) or FLENGTH for an absolute one (2), and the EI33 and EI22 variations (1 linear, 2 parabolic,
+            // 3 cubic). The heading only when the file has segments, as ETABS's own export.
+            var segments = Records(s2, 3);
+            if (segments.Count > 0)
+            {
+                Heading("NONPRISMATIC SECTIONS");
+                string[] variations = ["", "LINEAR", "PARABOLIC", "CUBIC"];
+                string Variation(long v) => v >= 1 && v <= 3 ? variations[v] : "#" + v;
+                foreach (var g in segments)
+                    Line("NONPRISMATICSECTION", Q(Name(frameSections, g.Field("Section")!.Number)), "STARTSEC", Q(Name(frameSections, g.Field("Start")!.Number)),
+                        "ENDSEC", Q(Name(frameSections, g.Field("End")!.Number)), g.Field("LengthType")!.Number == 2 ? "FLENGTH" : "VLENGTH", N(g.Field("Length")!.Double),
+                        "VARI3", Q(Variation(g.Field("EI33")!.Number)), "VARI2", Q(Variation(g.Field("EI22")!.Number)));
             }
             Heading("AUTO SELECT SECTION LISTS");
             foreach (var f in all.Where(f => f.Field("Shape")!.Number == 12))

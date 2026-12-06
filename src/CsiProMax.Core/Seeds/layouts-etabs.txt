@@ -46,7 +46,7 @@ Tower@1: s:Guid s:Name b i:Colour b L(b) i i L(o) i L(o)
 Story@2: s:Guid s:Name i d:Height d:Elevation b i i L(i) L(i) L(d)*11 L(o) x10
 
 # Section 2: materials, rebar, frame sections, section designer and pier sections, tendons, shells, links, springs, panel zones; sections 5 to 7: constraints, loads, cases, combinations, functions, hinges, groups
-Section@2: L(o):Materials L(o):Rebars L(o):FrameSections L(o):Unknown1 L(o):SDSections L(o):PierSections L(o):Unknown4 L(o):Tendons L(o):Shells L(o):Links L(o):PointSprings L(o):Unknown8 L(o):AreaSprings L(o):PanelZones i T(L(o):NamedFModifiers L(o):NamedFReleases L(o):NamedShModifiers)
+Section@2: L(o):Materials L(o):Rebars L(o):FrameSections L(o):NonprismaticSegments L(o):SDSections L(o):PierSections L(o):Unknown4 L(o):Tendons L(o):Shells L(o):Links L(o):PointSprings L(o):Unknown8 L(o):AreaSprings L(o):PanelZones i T(L(o):NamedFModifiers L(o):NamedFReleases L(o):NamedShModifiers)
 MaterialProperty@3: b s:Name s:Guid s:Notes i:Color i:Type s:Grade i:SymType b b d:MassPerVolume d:WeightPerVolume i L(o):Temperatures o:Steel o:Concrete o:Aluminum o:ColdFormed o:Rebar o:Tendon o:Masonry o:Other L(o):SSCurves o:SSCurve2 o:Damping o:HeatTransfer o:Standards b b
 MaterialTemperature@4: d:Temperature L(d):E L(d):G L(d):U L(d):A
 MaterialPropertySteel@4: d:Fy d:Fu d:Fye d:Fue i i o:Hysteresis d d d d o:Acceptance g g g g
@@ -126,6 +126,10 @@ Standards@1: i b b b d
 RebarProperty@1: s:Guid s:Name b d:Area d:Diameter
 FrameSection@19: s:Name s:ImportName s s:Guid s s:FileSection i:ShapeType o:Concrete i:Shape i s:LibraryFile s:Library d:T3 d:T2 d*19 d:Area d d:J d:I33 d:I22 d:I23 d:As2 d:As3 d:S33_1 d:S33_2 d:S22_1 d:S22_2 d:Z33 d:Z22 d:R33 d:R22 d d:IMajor d:IMinor d:PrincipalAngle d d d L(d):Modifiers i i i L(i):AutoSelectList b i i:Color b i b i d s i s d*10 b b b b b i i L(o):Polygons i L(o):Rebars b b i i i L(d) b i g i o:CoreBraceBRB o:TimeDependent d d o:CompositeWall
 FrameSection@14: s:Name s:ImportName s s:Guid s s:FileSection i:ShapeType o:Concrete i:Shape i s:LibraryFile s:Library d:T3 d:T2 d:Tf d:Tw d*18 d:Area d d:J d:I33 d:I22 d:I23 d:As2 d:As3 d:S33_1 d:S33_2 d:S22_1 d:S22_2 d:Z33 d:Z22 d:R33 d:R22 d d:IMajor d:IMinor d:PrincipalAngle d d d L(d):Modifiers i i i L(i):AutoSelectList b i i:Color b i b i d d*11 b b b i L(o):Polygons i L(o):Rebars b b i i i b i g i o:CoreBraceBRB o:TimeDependent
+# A nonprismatic section's segments, in Section 2's list after the frame sections (ETABS 23.2, V02/V02b of the big test,
+# every-button test 2026-12-06): the segment's own GUID, the section's place in the frame section list (from 1), the
+# start and end sections' places, the length, its type (1 variable, 2 absolute) and EI33, EI22 (1 linear, 2 parabolic, 3 cubic).
+FrameVariableSection@1: s:Guid i:Section i:Start i:End d:Length i:LengthType i:EI33 i:EI22
 ConcreteProperties@6: b i i i d d d d d d i i d:Cover i:NumBars i i b i i i d:LongBarArea d d:ConfineBarArea d:ConfineSpacing i i d d b b o:Layer1 d b b o:Layer2 d d b b o:Layer3 i L(o):Layers
 S_RebarLayer@2: d d d d d
 S_RebarLayerNew@2: i i i i i i d d d i

@@ -53,6 +53,9 @@ public sealed partial class EdbEdits
     {
         var list = Model.Section(PropertiesSection).Field("FrameSections")?.Items ?? throw NoTemplate("the frame section list");
         var at = DefinitionAt(list, d => d.Field("Name")?.Text, name, "frame section");
+        // Nonprismatic segments name sections by place (V02 of the big test, 2026-12-06): how ETABS moves them on a delete
+        // is not captured yet.
+        if (HasNonprismaticSegments) throw Refused($"deleting frame section {name} from a model with nonprismatic sections");
         foreach (var f in List(ObjectsSection, FrameList, "frames"))
             if (f.Items is { Count: > FSection } fi && fi[FSection].Number == at) throw Refused($"deleting frame section {name}, which frame {fi[FName].Text} uses");
         foreach (var f in list)

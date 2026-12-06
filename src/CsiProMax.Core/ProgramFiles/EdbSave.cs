@@ -93,6 +93,7 @@ public static partial class EdbSave
         LayerLines(target);
         TrapezoidLines(before, target);
         PipeWalls(target);
+        NonprismaticLines(before, target);
         OnceInGroups(target);
         VerticalBracesAsColumns(before, target);
         // A notional pattern's row (Auto Notional Loads) goes on the pattern's line, as ETABS's .e2k says it (J02).
@@ -749,9 +750,21 @@ public static partial class EdbSave
         }
 
         // Frame sections: a new concrete rectangle, from a rectangle of the same material the file has.
+        var nonprismaticWritten = new HashSet<string>(StringComparer.Ordinal);
         foreach (var f in now.FrameSections.Where(f => was.FrameSections.All(w => w.Name != f.Name)))
         {
             static bool Rect(FrameSection x) => x.Shape.Equals("Concrete Rectangular", StringComparison.OrdinalIgnoreCase);
+            // A nonprismatic section from its NONPRISMATICSECTION lines (NonprismaticLines), as ETABS 23.2 saved V02 and V02b
+            // of the big test (every-button test 2026-12-06). ETABS's placeholder sizes in the record were saved in metres.
+            if (f.Shape.Equals(NonprismaticShape, StringComparison.OrdinalIgnoreCase) && f.Tables is null)
+            {
+                if (NonprismaticSegments(now, f.Name) is not { } segments) { No($"frame section {f.Name} (Nonprismatic, its segments)"); continue; }
+                if (!was.Units.Length.Equals("M", StringComparison.OrdinalIgnoreCase)) { No($"frame section {f.Name} (Nonprismatic) in a model in {was.Units.Length}"); continue; }
+                var npMods = FrameModifiers(f.Lines);
+                nonprismaticWritten.Add(f.Name);
+                Do($"add nonprismatic section {f.Name} of {segments.Count} segment(s)", e => { e.AddNonprismaticSection(f.Name, segments); e.SetFrameSectionModifiers(f.Name, npMods); });
+                continue;
+            }
             // A steel I with equal flanges or a steel pipe, built on a copy of the last frame section of the file
             // (EdbEdits.AddSteelSection; shear areas accepted not ETABS's own, Ahmed 2026-12-06 06:58 UTC).
             if (f.Shape is "Steel I/Wide Flange" or "Steel Pipe" && (was.FrameSections.LastOrDefault(Rect) ?? was.FrameSections.LastOrDefault()) is { } anyLike)
@@ -1816,6 +1829,9 @@ public static partial class EdbSave
         {
             var word = d.Split(": ", 2)[1].Split(' ')[0];
             if (covered.Contains(word) || followed.Contains(d) || takenLines.Contains(d)) continue;
+            // The segments of a new nonprismatic section the plan writes (AddNonprismaticSection); the read-back checks them.
+            if (word == "NONPRISMATICSECTION" && d.StartsWith("only in the Engine: ", StringComparison.Ordinal)
+                && E2kText.Tokenize(d["only in the Engine: ".Length..]) is { Count: > 1 } np && nonprismaticWritten.Contains(E2kText.Unquote(np[1]))) continue;
             if (word is "SEISMIC" or "WIND" or "WINDEXPOSURE" && E2kText.Tokenize(d.Split(": ", 2)[1]) is { Count: > 1 } at && autos.ContainsKey(E2kText.Unquote(at[1]))) continue;
             refused.Add(d.Replace("only in the Engine: ", "the Engine's line ").Replace("only in the file: ", "the file's line ") + " is not written into the .EDB yet");
             if (refused.Count > 20) break;
