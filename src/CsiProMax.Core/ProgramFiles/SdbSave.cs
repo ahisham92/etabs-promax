@@ -42,6 +42,7 @@ public static class SdbSave
         var was = Tables(Open(file, Path.GetFileNameWithoutExtension(source)));
         var now = Tables(target);
         NoStoryGroups(was, now, target);
+        OneRowPerJoint(now);
         return Save(file, Path.GetFileNameWithoutExtension(source), was, now, output);
     }
 
@@ -59,6 +60,27 @@ public static class SdbSave
         if (off.Count == 0) return;
         groups.RemoveAll(r => off.Contains(S(r, "GroupName")));
         if (now.TryGetValue("GROUPS 2 - ASSIGNMENTS", out var members)) members.RemoveAll(r => off.Contains(S(r, "GroupName")));
+    }
+
+    /// <summary>A new Engine joint at a free joint the file has (within the rounding SourceTables matches by, 1e-5) takes
+    /// that joint's name, and the file's row of it is kept as well: two rows of one joint, the second "not written"
+    /// (add_walls on D19011, wall corner 12942 at Y -2.7e-11 / 0, every-command test 2026-12-06). One joint is one row:
+    /// the file's. Two rows of one name at different places stay, and are refused.</summary>
+    public static void OneRowPerJoint(Dictionary<string, List<Dictionary<string, string>>> now)
+    {
+        if (!now.TryGetValue("JOINT COORDINATES", out var rows)) return;
+        static (double, double, double)? At(Dictionary<string, string> r)
+        {
+            static double? Num(string v) => double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : null;
+            var (x, y, z) = r.ContainsKey("GlobalX") ? (S(r, "GlobalX"), S(r, "GlobalY"), S(r, "GlobalZ")) : (S(r, "XorR"), S(r, "Y"), S(r, "Z"));
+            return Num(x) is { } a && Num(y) is { } b && Num(z) is { } c ? (a, b, c) : null;
+        }
+        var first = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
+        rows.RemoveAll(r =>
+        {
+            if (!first.TryGetValue(S(r, "Joint"), out var f)) { first[S(r, "Joint")] = r; return false; }
+            return At(f) is { } p && At(r) is { } q && Math.Max(Math.Abs(p.Item1 - q.Item1), Math.Max(Math.Abs(p.Item2 - q.Item2), Math.Abs(p.Item3 - q.Item3))) <= 1e-5;
+        });
     }
 
     /// <summary>The same, from SAP2000's own tables of the model wanted (a .$2k SAP2000 wrote, or the text of another
@@ -144,6 +166,29 @@ public static class SdbSave
                 c["RigidFactor"] = r.TryGetValue("RigidFactor", out var rf) ? rf : S(r, "RZ") is { Length: > 0 } rz ? rz : "0";
                 return c;
             }).ToList();
+        // A design limit-state entry (AUTO COMBINATION OPTION DATA 02) of a load case the Engine no longer has goes with the
+        // case, as SAP2000 drops it (SdbEdits.DeleteLoadCase): the Engine kept CPM-WIND's entries, read back from an earlier
+        // save, after renaming the pattern CPM-W (P01 define_load_pattern, every-command test 2026-12-06).
+        if (engine.TryGetValue("LOAD CASE DEFINITIONS", out var caseRows) && caseRows.Count > 0)
+        {
+            var cases = caseRows.Select(r => S(r, "Case")).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var t in engine.Keys.Where(t => t.StartsWith("AUTO COMBINATION OPTION DATA", StringComparison.OrdinalIgnoreCase)).ToList())
+                engine[t] = engine[t].Where(r => !r.TryGetValue("LCName", out var c) || cases.Contains(c)).ToList();
+        }
+        // SAP2000 keeps AllVisible and the bubble size on whichever grid line is first: deleting the first line (CPM-G on
+        // P01, define_grids, every-command test 2026-12-06) moves them to the next, which the Engine's kept row lacks.
+        // They are the grid system's, so on both sides they sit on the first row, with the Engine's value or the file's.
+        if (engine.TryGetValue("GRID LINES", out var lines) && lines.Count > 0)
+        {
+            var fileFirst = (file.GetValueOrDefault("GRID LINES") ?? []).FirstOrDefault() ?? [];
+            foreach (var k in new[] { "AllVisible", "BubbleSize" })
+            {
+                var v = lines.Select(r => r.GetValueOrDefault(k)).FirstOrDefault(x => x is not null) ?? fileFirst.GetValueOrDefault(k);
+                lines = lines.Select(r => r.ContainsKey(k) ? r.Where(kv => kv.Key != k).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase) : r).ToList();
+                if (v is not null) lines[0] = new Dictionary<string, string>(lines[0], StringComparer.OrdinalIgnoreCase) { [k] = v };
+            }
+            engine["GRID LINES"] = lines;
+        }
         // A frame the file gives a centroid insertion row (D19011 frame 41: it has an offsets record) keeps that row beside
         // the Engine's new one when the Engine sets a cardinal point (the merge keeps the file's row the Engine never
         // wrote): one row per frame, the one that says something (button test, 2026-12-05).
