@@ -116,6 +116,123 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    // FrameSection@19's shape numbers that Copy to SD Section was saved for (V03, V03b): I, angle, pipe; the copy's
+    // section designer shape takes the same number.
+    const int IShape = 1, AngleShape = 4, PipeShape = 7, SteelMaterialType = 1;
+
+    /// <summary>
+    /// Frame Sections' Copy to SD Section as ETABS 23.2 saved it (V03: CPM-ANGLE copied to FSec1; V03b: CPM-W to FSec2 and
+    /// CPM-PIPE to FSec3 in one save; the big test of 2026-12-06): the frame record is the source's own, every value
+    /// equal (properties, colour, modifiers, its design records), with its name, shape 13 and its place in the section
+    /// designer list (field 57) changed; the section designer list gets an entry after the last holding the one steel
+    /// shape, every other value as those saves held it. ETABS's save kept the source's GUIDs on the copy and gave it new
+    /// ones when the file was opened again (V03b's FSec1); the copy here takes new ones at once. Only a steel equal-leg
+    /// angle of one thickness, an I with equal flanges and a pipe are written, as the saves showed; any other is refused.
+    /// </summary>
+    public void CopyToSdSection(string name, string source)
+    {
+        var properties = Model.Section(PropertiesSection);
+        var sections = properties.Field("FrameSections")?.Items ?? throw NoTemplate("the frame section list");
+        if (sections.Any(s => s.Field("Name")?.Text == name)) throw Refused($"a second frame section named {name}");
+        var from = sections.FirstOrDefault(s => s.Field("Name")?.Text == source) ?? throw new InvalidDataException($"The model has no frame section {source}.");
+        if (!Is(from, "FrameSection", 19)) throw NoTemplate($"the frame section record of {source}");
+        var f = from.Items!;
+        var materials = properties.Field("Materials")?.Items ?? throw NoTemplate("the material list");
+        var material = f[FsMaterial].Number;
+        if (material < 1 || material > materials.Count || materials[(int)material - 1].Field("Type")?.Number != SteelMaterialType)
+            throw Refused($"a copy to a section designer section of {source}, which is not of a steel material; the saves copied steel sections");
+        double d = f[FsT3].Double, b = f[FsT2].Double, tf = f[14].Double, tw = f[15].Double;
+        var shape = f[FsShape].Number;
+        (string Name, double[] Steel, double Low, double High)? kind = shape switch
+        {
+            // V03's CPM-ANGLE 0.1 x 0.1 x 0.01 x 0.01: D, B, TF, TW, then B and TF again. Only legs and thicknesses of one
+            // size were saved, so which of them the last two are is not known for another angle.
+            AngleShape when d == b && tf == tw => ("Angle1", [d, b, tf, tw, b, tf], b / 2, b / 2),
+            // V03b's CPM-W: D, B, TF, TW, then the bottom flange (fields 17 and 18 of the frame record).
+            IShape when f[17].Double == b && f[18].Double == tf => ("ISection1", [d, b, tf, tw, b, tf], b / 2, b / 2),
+            // V03b's CPM-PIPE: the diameter twice and the wall (field 15) twice. Its fibre hinge box (below) is a half
+            // diameter each way but one, which is the half diameter times cos 0.5 degrees.
+            PipeShape => ("Pipe1", [d, d, tw, tw, 0, 0], d / 2 * Math.Cos(Math.PI / 360), d / 2),
+            _ => null,
+        };
+        if (kind is not { } k) throw Refused($"a copy to a section designer section of {source} (shape {shape}); the saves copied an equal-leg angle, an I with equal flanges and a pipe");
+
+        var copy = Fresh(from);
+        SetText(copy.Items![0], name);
+        copy.Items[FsShape].Number = SdShape;
+        var list = properties.Field("SDSections") ?? throw NoTemplate("the section designer list");
+        list.Items ??= [];
+        list.Items.Add(SdOneShape(name, material, (int)shape, k.Name, k.Steel, d / 2, k.Low, k.High));
+        copy.Items[FsSdIndex].Number = list.Items.Count;
+        sections.Add(copy);
+        Changed();
+    }
+
+    /// <summary>The section designer list's entry for a section of one steel shape, as V03 and V03b held FSec1-FSec3:
+    /// every value the same in the three but the name, the shape's name, type and sizes, and the fibre hinge box (the
+    /// shape's half depth and half width, kept as single-precision numbers). The material is the frame record's (field 6).</summary>
+    Value SdOneShape(string name, long material, int shapeType, string shapeName, double[] steel, double halfDepth, double halfWidthLow, double halfWidth)
+    {
+        var sd = Blank("S_SDSection", 5);
+        var s = sd.Items!;
+        SetText(s[0], name);
+        s[1].Number = 1; s[2].Number = material; s[3].Number = 1; s[4].Number = 1;
+        SetDouble(s[6], 90);
+        s[9].Number = 1; s[11].Number = 1; s[12].Number = 8;
+        s[13].Items = new[] { 0.002, 0.009000000000000001, 0.018333333333333333, 0.030000000000000006, 0.044000000000000004, 0.060333333333333336, 0.079, 0.1 }.Select(DoubleValue).ToList();
+        SetDouble(s[14], 0.1); SetDouble(s[15], 0.002);
+        s[16].Number = 11; s[17].Number = 24; s[18].Number = 8; s[19].Number = 3;
+        s[25] = Named(Blank("S_SDProperties", 3), s[25].Name);
+        var layout = Blank("S_SDFiberLayout", 1);
+        layout.Items![0].Number = 3; layout.Items[1].Number = 3;
+        layout.Items[5].Items = [DoubleValue(-1), DoubleValue(-1), DoubleValue(-1)];
+        layout.Items[6].Items = [DoubleValue(-1), DoubleValue(-1), DoubleValue(-1)];
+        s[37] = Named(layout, s[37].Name);
+        var hinge = Blank("S_SDFiberHinge", 1);
+        hinge.Items![12].Number = 32;
+        SetDoubles(hinge.Items, (13, (float)-halfDepth), (14, (float)halfDepth), (15, (float)-halfWidthLow), (16, (float)halfWidth));
+        s[38] = Named(hinge, s[38].Name);
+
+        var o = Blank("S_SDSectionObject", 2);
+        var g = o.Items!;
+        g[0].Number = 1;
+        SetText(g[1], shapeName);
+        g[2].Number = shapeType;
+        // DimGray (6908265), the program's own shape colour in all three saves.
+        g[4].Number = 6908265;
+        g[6].Number = 1; g[7].Number = 1;
+        g[8].Items = [SdMaterial(material)];
+        g[9].Items = [SdMaterial(-1)];
+        g[15].Number = 1; g[16].Number = 1; g[17].Number = 1;
+        var caltrans = Blank("S_SDCaltransObject", 1);
+        caltrans.Items![11].Items = [DoubleValue(0), DoubleValue(0), DoubleValue(0)];
+        g[19] = Named(caltrans, g[19].Name);
+        var structSteel = Blank("S_SDStructSteelObject", 2);
+        SetDoubles(structSteel.Items!, steel.Select((v, i) => (i, v)).ToArray());
+        g[20] = Named(structSteel, g[20].Name);
+        var rebar = Blank("S_SDRebarObject", 3);
+        rebar.Items![^1] = Named(Blank("S_SDRebar", 2), rebar.Items[^1].Name);
+        g[21] = Named(rebar, g[21].Name);
+        var solid = Blank("S_SDSolidObject", 6);
+        for (var i = 26; i <= 29; i++) solid.Items![i] = Named(Blank("S_SDRebar", 2), solid.Items[i].Name);
+        g[22] = Named(solid, g[22].Name);
+        g[23] = Named(Blank("S_SDPiePieArcObject", 1), g[23].Name);
+        g[24] = Named(Blank("S_SDRefObject", 1), g[24].Name);
+        g[25] = Named(Blank("S_SDProperties", 3), g[25].Name);
+        s[5].Items = [o];
+        return sd;
+    }
+
+    /// <summary>A section designer shape's material entry (its 1-based material, or -1 for no rebar material).</summary>
+    Value SdMaterial(long material)
+    {
+        var m = Blank("S_SDMaterialModel", 1);
+        m.Items![0].Number = material;
+        m.Items[3] = Named(Blank("S_SDRebar", 2), m.Items[3].Name);
+        m.Items[10] = Named(Blank("S_SDRebar", 2), m.Items[10].Name);
+        return m;
+    }
+
     // ---------------------------------------------------------------- design strips
 
     const int StripList = 5, StripObject = 43, RebarMaterialType = 6;

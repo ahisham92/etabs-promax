@@ -93,6 +93,7 @@ public static partial class EdbSave
         LayerLines(target);
         TrapezoidLines(before, target);
         PipeWalls(target);
+        NonprismaticLines(before, target);
         OnceInGroups(target);
         VerticalBracesAsColumns(before, target);
         // A notional pattern's row (Auto Notional Loads) goes on the pattern's line, as ETABS's .e2k says it (J02).
@@ -177,8 +178,14 @@ public static partial class EdbSave
         // SAFE's .FDB takes only the edits proven on SAFE's own files: each written into the 12 SAFE 23.01 project
         // files and SAFE 22.7's and 23.1's own saves (colleague's field test, 2026-12-05), read back as the change and
         // every section written back byte for byte (Ahmed 2026-12-06). Any other step is refused by name.
+        // SAFE 20.1's own file (format 19.16) takes only the steps SAFE 20.1 itself opened (Ehab 2026-12-06): it closed
+        // at once on ETABS 23.2's combination and spring records, which are now written as SAFE 20.1 saves them.
         if (file.Program.StartsWith("SAFE", StringComparison.Ordinal))
-            foreach (var (what, _) in plan.Where(x => !SafeWrites(x.What)).ToList()) refused.Add($"{what} is not written into {file.Program.Trim()}'s own file by the Engine yet");
+        {
+            var safe20 = file.Version.Trim() == "19.16";
+            foreach (var (what, _) in plan.Where(x => !(safe20 ? Safe20Writes(x.What) : SafeWrites(x.What))).ToList())
+                refused.Add($"{what} is not written into {file.Program.Trim()}{(safe20 ? " 20.1" : "")}'s own file by the Engine yet");
+        }
         if (refused.Count > 0) return new Result(false, edits, refused);
         if (plan.Count == 0) return new Result(false, edits, []);
 
@@ -553,6 +560,18 @@ public static partial class EdbSave
         @"^(add load pattern |add linear add combination |add envelope combination |add concrete |add frame section |add slab property |add linear static case |add point spring |add area spring )|^joint .+: (pinned|fixed)$|: force in ",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
+    /// <summary>The steps written into SAFE 20.1's own .FDB (file format 19.16) as SAFE 20.1 itself saves them (Ehab
+    /// 2026-12-06, the RC flat slab sample): each written into the save before SAFE 20.1's own save of the same change
+    /// reads back as that save, record for record, and the files were opened by SAFE 20.1, read back through its API
+    /// and analysed. New beams and floors, their deletes, groups and slab properties came from its one-change saves.</summary>
+    public static bool Safe20Writes(string what) => Safe20ProvenStep.IsMatch(what);
+    static readonly System.Text.RegularExpressions.Regex Safe20ProvenStep = new(
+        @"^(add concrete |add frame section |section .+: rebar$|add load pattern |add linear add combination |add linear static case |add point spring |add area spring |add slab property |add group |delete frame |delete area )"
+        + @"|^joint .+: (pinned|fixed)$|: force in |^area .+: property |^frame .+: section |^area .+: -?[0-9][0-9.eE+-]* in |^frame .+: (-?[0-9][0-9.eE+-]*|(UNIFF|TRAPF) GRAV) in "
+        + @"|^new beam .+ at .+: [^()]+( \(with its new joints\))?$|^new area .+ at .+: floor [^()]+ \(with its new corner joints\)$"
+        + @"|^new column |^add wall property |^add drop slab property |^new area .+ at .+: (wall [^()]+ \(with its new corner joints\)|opening)$|^frame .+: (UNIFF|TRAPF) [123] in |^frame .+: point load ",
+        System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
     static List<(string What, Action<EdbEdits> Step)> Plan(StructuralModel was, StructuralModel now, EdbModel.ObjectNames names, List<string> refused, List<string> edits, Dictionary<string, string> autos)
     {
         var plan = new List<(string, Action<EdbEdits>)>();
@@ -566,6 +585,18 @@ public static partial class EdbSave
         var afterLabels = new List<(string What, Action<EdbEdits> Step)>(); // assignments of labels defined in the same save
         void Delete(int order, string what, Action<EdbEdits> step) { deletes.Add((order, what, step)); edits.Add(what); }
         void Late(string what, Action<EdbEdits> step) => afterLabels.Add((what, step));
+        // A joint the writer adds on the base story gets the pinned restraint ETABS gives a new base joint (R02); the
+        // Engine's own restraint for that point is then put on it, free or fixed as well (a wall or floor drawn on new
+        // corners at the base, divided walls: every-button test 2026-12-06).
+        void EngineBaseRestraint(EdbEdits e, string joint, string point, string story)
+        {
+            if (now.StoryIndex(story) != 0) return;
+            var r = now.PointAssigns.Find(x => x.Point == point && x.Story == story)?.Restraint ?? "";
+            var set = r.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (set.Count == 0) e.RemoveRestraint(joint);
+            else if (set.SetEquals(["UX", "UY", "UZ", "RX", "RY", "RZ"])) e.SetRestraint(joint, false);
+            else if (!set.SetEquals(["UX", "UY", "UZ"])) throw new NotSupportedException($"restraint {r} on a new base joint is not written into the .EDB by the Engine yet");
+        }
 
         // Load patterns: new ones of a type the model has.
         var patterns = was.LoadPatterns.Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
@@ -736,7 +767,13 @@ public static partial class EdbSave
             var like = Like(keptConcrete, m, ["FC", "GRADE"]) ?? keptConcrete.LastOrDefault();
             if (!m.IsConcrete || like is null || m.Number("FC") is not { } fc) { No($"material {m.Name} ({m.Type})"); continue; }
             var (grade, weight, em, um, am) = (m.Get("GRADE"), m.Number("WEIGHTPERVOLUME"), m.Number("E"), m.Number("U"), m.Number("A"));
-            Do($"add concrete {m.Name}", e => { e.AddConcreteMaterial(m.Name, like.Name, fc); e.SetMaterialValues(m.Name, grade, weight, em, um, am); });
+            var (chys, csst, cfc, cult, cslope) = (m.Get("HYSTYPE"), m.Get("SSTYPE"), m.Number("STRAINATFC"), m.Number("STRAINATULTIMATE"), m.Number("FINALSLOPE"));
+            Do($"add concrete {m.Name}", e =>
+            {
+                e.AddConcreteMaterial(m.Name, like.Name, fc);
+                e.SetMaterialValues(m.Name, grade, weight, em, um, am);
+                e.SetSafe20ConcreteCurve(m.Name, chys, csst, cfc, cult, cslope); // SAFE 20.1 only (Ehab 2026-12-06)
+            });
         }
         foreach (var m in Enumerable.Reverse(was.Materials).Where(m => now.Materials.All(w => w.Name != m.Name))) Delete(6, $"delete material {m.Name}", e => e.DeleteMaterial(m.Name));
         // A material's modal damping ratio (its Damping Parameters row, MaterialDampingWords), on a new material after it is
@@ -751,9 +788,25 @@ public static partial class EdbSave
         }
 
         // Frame sections: a new concrete rectangle, from a rectangle of the same material the file has.
+        var nonprismaticWritten = new HashSet<string>(StringComparer.Ordinal);
+        // Copies to a section designer section are written after every new section, as one may copy a section new in the
+        // same save (every-button test 2026-12-06: CPM-ANGLE made, then Copy to SD Section on it).
+        var sdCopies = new List<(string Name, string Source, List<double> Mods)>();
         foreach (var f in now.FrameSections.Where(f => was.FrameSections.All(w => w.Name != f.Name)))
         {
+            if (SdCopySource(now, f) is { } sdSource) { sdCopies.Add((f.Name, sdSource, FrameModifiers(f.Lines))); continue; }
             static bool Rect(FrameSection x) => x.Shape.Equals("Concrete Rectangular", StringComparison.OrdinalIgnoreCase);
+            // A nonprismatic section from its NONPRISMATICSECTION lines (NonprismaticLines), as ETABS 23.2 saved V02 and V02b
+            // of the big test (every-button test 2026-12-06). ETABS's placeholder sizes in the record were saved in metres.
+            if (f.Shape.Equals(NonprismaticShape, StringComparison.OrdinalIgnoreCase) && f.Tables is null)
+            {
+                if (NonprismaticSegments(now, f.Name) is not { } segments) { No($"frame section {f.Name} (Nonprismatic, its segments)"); continue; }
+                if (!was.Units.Length.Equals("M", StringComparison.OrdinalIgnoreCase)) { No($"frame section {f.Name} (Nonprismatic) in a model in {was.Units.Length}"); continue; }
+                var npMods = FrameModifiers(f.Lines);
+                nonprismaticWritten.Add(f.Name);
+                Do($"add nonprismatic section {f.Name} of {segments.Count} segment(s)", e => { e.AddNonprismaticSection(f.Name, segments); e.SetFrameSectionModifiers(f.Name, npMods); });
+                continue;
+            }
             // A steel I with equal flanges or a steel pipe, built on a copy of the last frame section of the file
             // (EdbEdits.AddSteelSection; shear areas accepted not ETABS's own, Ahmed 2026-12-06 06:58 UTC).
             if (f.Shape is "Steel I/Wide Flange" or "Steel Pipe" && (was.FrameSections.LastOrDefault(Rect) ?? was.FrameSections.LastOrDefault()) is { } anyLike)
@@ -815,6 +868,10 @@ public static partial class EdbSave
             var (fn, words) = (f.Name, bars);
             Do($"section {fn}: rebar", e => e.SetConcreteRebar(fn, words));
         }
+        // Copy to SD Section on a steel angle, I or pipe, as ETABS 23.2 saved it (V03, V03b of the big test, 2026-12-06).
+        foreach (var (sdName, sdSource, sdMods) in sdCopies)
+            Do($"copy frame section {sdSource} to section designer section {sdName}", e => { e.CopyToSdSection(sdName, sdSource); e.SetFrameSectionModifiers(sdName, sdMods); });
+        var sdWritten = sdCopies.Select(c => E2kText.Quote(c.Name)).ToHashSet(StringComparer.Ordinal);
         foreach (var f in Enumerable.Reverse(was.FrameSections).Where(f => now.FrameSections.All(w => w.Name != f.Name))) Delete(4, $"delete frame section {f.Name}", e => e.DeleteFrameSection(f.Name));
 
         // Slab and wall properties: a new one of a kind the file has, with its own thickness.
@@ -1142,7 +1199,12 @@ public static partial class EdbSave
             var (lab, astory) = (a.Label, a.Story);
             // A wall's insertion point as the Engine has it (add_walls gives MIDDLE; the floor the wall copies has TOP).
             var wallTop = Text(a.Extra, "CARDINALPOINT") is { } wcp && wcp == "TOP";
+            var wallMesh = (Text(a.Extra, "OBJMESHTYPE"), Number(a.Extra, "MESHVERT"), Number(a.Extra, "MESHHORIZ"));
             planned.Add(("area", lab, astory));
+            // A new wall's pier label, as an existing wall's is given below (pieces of a divided wall keep the wall's:
+            // every-button test 2026-12-06), once the labels this save defines are in.
+            if (area.Kind == AreaKind.Wall && Text(a.Extra, "PIER") is { Length: > 0 } newPier)
+                Late($"{label}: pier {newPier}", e => { if (newAreas.GetValueOrDefault((lab, astory)) is { } w) e.SetAreaPier(w, newPier); });
             var joints = area.PointNames.Select((pt, k) => si - area.StoriesBelow.ElementAtOrDefault(k) is var at && at >= 0 ? Joint(pt, now.Stories[at].Name) : null).ToList();
             // A floor whose corners are not joints in the file yet (replace floors, a slab drawn on new points): the
             // joints are added first at the story's level, on the Engine's plan points, as a new beam's ends are.
@@ -1163,6 +1225,7 @@ public static partial class EdbSave
                         e.NewPointName = was.Point(p.Name) is null ? p.Name : null;
                         j = e.AddJoint(p.X, p.Y, z);
                         e.NewPointName = null;
+                        EngineBaseRestraint(e, j, p.Name, astory);
                         return newJoints[(p.Name, astory)] = j;
                     }).ToList();
                     e.NewLabel = lab; var made = newAreas[(lab, astory)] = e.AddArea(list, prop); e.NewLabel = null; e.SetAreaInsertionTop(made, top);
@@ -1174,7 +1237,8 @@ public static partial class EdbSave
             }
             // A wall whose corners are not joints in the file yet (add_walls on a new story): each joint is added at its
             // own story's level on the Engine's plan point, as a floor's are above.
-            if (joints.Any(j => j is null) && area.Kind == AreaKind.Wall && area.StoriesBelow.SequenceEqual([1, 1, 0, 0]) && si >= 1
+            // Pieces of a wall divided for its openings (R37) have corners on plan points with DZ, and their own story offsets.
+            if (joints.Any(j => j is null) && area.Kind == AreaKind.Wall && area.StoriesBelow.Count == 4 && area.StoriesBelow.All(b => b is 0 or 1) && si >= 1
                 && area.PointNames.All(n => now.Point(n) is not null))
             {
                 var corners = area.PointNames.Select((n, k) => (P: now.Point(n)!, Story: now.Stories[si - area.StoriesBelow[k]].Name, Z: now.Elevation(si - area.StoriesBelow[k]))).ToList();
@@ -1184,11 +1248,12 @@ public static partial class EdbSave
                     {
                         if ((Joint(c.P.Name, c.Story) ?? e.JointAt(c.P.X, c.P.Y, c.Z, c.P.Below)) is { } j) return j;
                         e.NewPointName = was.Point(c.P.Name) is null ? c.P.Name : null;
-                        j = e.AddJoint(c.P.X, c.P.Y, c.Z);
+                        j = e.AddJoint(c.P.X, c.P.Y, c.Z, dz: c.P.Below);
                         e.NewPointName = null;
+                        EngineBaseRestraint(e, j, c.P.Name, c.Story);
                         return newJoints[(c.P.Name, c.Story)] = j;
                     }).ToList();
-                    e.NewLabel = lab; var wall = newAreas[(lab, astory)] = e.AddWall(list, prop); e.NewLabel = null; e.SetAreaInsertionTop(wall, wallTop);
+                    e.NewLabel = lab; var wall = newAreas[(lab, astory)] = e.AddWall(list, prop); e.NewLabel = null; e.SetAreaInsertionTop(wall, wallTop); e.SetWallMeshType(wall, wallMesh);
                 });
                 continue;
             }
@@ -1206,8 +1271,8 @@ public static partial class EdbSave
                     if (fd is { Length: > 0 } d) e.SetAreaDiaphragm(made, d);
                 });
             }
-            else if (area.Kind == AreaKind.Wall && area.StoriesBelow.SequenceEqual([1, 1, 0, 0]))
-                Do($"{label}: wall {prop}", e => { e.NewLabel = lab; var wall = newAreas[(lab, astory)] = e.AddWall(list, prop); e.NewLabel = null; e.SetAreaInsertionTop(wall, wallTop); });
+            else if (area.Kind == AreaKind.Wall && area.StoriesBelow.Count == 4 && area.StoriesBelow.All(b => b is 0 or 1))
+                Do($"{label}: wall {prop}", e => { e.NewLabel = lab; var wall = newAreas[(lab, astory)] = e.AddWall(list, prop); e.NewLabel = null; e.SetAreaInsertionTop(wall, wallTop); e.SetWallMeshType(wall, wallMesh); });
             else No($"{label} ({area.Kind})");
         }
 
@@ -1334,6 +1399,7 @@ public static partial class EdbSave
                 if (nset.Count > 0 && !(npinned || nfixed)) { No($"joint {a.Point} at {a.Story}: restraint {a.Restraint}"); continue; }
                 if (a.Diaphragm is { Length: > 0 }) { No($"joint {a.Point} at {a.Story}: diaphragm {a.Diaphragm}"); continue; }
                 var (pname, pst) = (a.Point, a.Story);
+                var nuser = a.Extra.Any(x => x.Contains("USERJOINT"));
                 Do($"joint {a.Point} at {a.Story}{(nset.Count > 0 ? $": {(npinned ? "pinned" : "fixed")}" : "")}", e =>
                 {
                     var u = e.JointAt(jx, jy, jz, jdz);
@@ -1345,6 +1411,7 @@ public static partial class EdbSave
                     }
                     if (nset.Count == 0) e.RemoveRestraint(u);
                     else e.SetRestraint(u, npinned);
+                    if (nuser) e.SetSafe20UserJoint(u);
                 });
                 continue;
             }
@@ -1431,6 +1498,19 @@ public static partial class EdbSave
                     var u = new[] { "UX", "UY", "UZ", "RX", "RY", "RZ" }.Select(k => Number(l.Tokens, k) ?? 0).ToArray();
                     var shifted = l.Pattern;
                     Do($"{label}: ground displacement in {shifted}", e => e.AddJointGroundDisplacement(unique, shifted, u[0], u[1], u[2], u[3], u[4], u[5]));
+                    continue;
+                }
+                // A force on a joint this save adds (a point drawn on its own with its support, then loaded): the joint is
+                // found once the steps before have made it. Proven on SAFE 20.1's own file only (Ehab 2026-12-06, its
+                // saves 01-08 written as one); other files refuse it as before.
+                if (unique is null && E2kText.Value(l.Tokens, "TYPE") == "FORCE" && was.Point(l.Object) is null && now.Point(l.Object) is not null)
+                {
+                    var (fv, fpattern, fpoint, fstory, fwords) = (new[] { "FX", "FY", "FZ", "MX", "MY", "MZ" }.Select(k => Number(l.Tokens, k) ?? 0).ToArray(), l.Pattern, l.Object, l.Story, string.Join(" ", l.Tokens));
+                    Do($"{label}: force in {fpattern}", e =>
+                    {
+                        if (!e.IsSafe20 || Joint(fpoint, fstory) is not { } made) throw new NotSupportedException($"{label}: load {fwords} is not written into the .EDB by the Engine yet");
+                        e.AddJointForce(made, fpattern, fv[0], fv[1], fv[2], fv[3], fv[4], fv[5]);
+                    });
                     continue;
                 }
                 if (unique is null || E2kText.Value(l.Tokens, "TYPE") != "FORCE") { No($"{label}: load {string.Join(" ", l.Tokens)}"); continue; }
@@ -1687,6 +1767,9 @@ public static partial class EdbSave
             var all = engineOnly.Where(x => x.Words.Count > 2 && x.Words[0] == "GROUP" && x.Words[1] == g.Words[1]).ToList();
             var gj = new List<string>(); var gf = new List<string>(); var ga = new List<string>(); var ok = true;
             var (steel, concrete) = (false, false);
+            // Members this save adds are found by the names their steps gave them, once those steps have run (SAFE 20.1's
+            // own file only, Ehab 2026-12-06: its point and slab drawn and grouped, written as one save).
+            var lateJoints = new List<(string, string)>(); var lateFrames = new List<(string, string)>(); var lateAreas = new List<(string, string)>();
             foreach (var (_, m) in all)
             {
                 var key = (m.Count > 3 ? Uq(m[3]) : "", m.Count > 4 ? Uq(m[4]) : "");
@@ -1695,10 +1778,21 @@ public static partial class EdbSave
                 else if (m.Count == 5 && m[2] == "LINE" && names.Frames.TryGetValue(key, out var fn)) gf.Add(fn);
                 else if (m.Count == 5 && m[2] == "POINT" && names.Joints.TryGetValue(key, out var jn)) gj.Add(jn);
                 else if (m.Count == 5 && m[2] == "AREA" && names.Areas.TryGetValue(key, out var an)) ga.Add(an);
+                else if (m.Count == 5 && m[2] == "POINT" && was.Point(key.Item1) is null && now.Point(key.Item1) is not null) lateJoints.Add(key);
+                else if (m.Count == 5 && m[2] == "LINE" && now.LineAssigns.Any(a => a.Label == key.Item1 && a.Story == key.Item2)) lateFrames.Add(key);
+                else if (m.Count == 5 && m[2] == "AREA" && now.AreaAssigns.Any(a => a.Label == key.Item1 && a.Story == key.Item2)) lateAreas.Add(key);
                 else ok = false;
             }
             if (!ok) continue;
-            Do($"add group {gname} ({gj.Count} joints, {gf.Count} frames, {ga.Count} areas)", e => e.AddGroup(gname, gj, gf, ga, steel, concrete));
+            var late = lateJoints.Count + lateFrames.Count + lateAreas.Count;
+            Do($"add group {gname} ({gj.Count + lateJoints.Count} joints, {gf.Count + lateFrames.Count} frames, {ga.Count + lateAreas.Count} areas)", e =>
+            {
+                if (late > 0 && !e.IsSafe20) throw new NotSupportedException($"group {gname} with objects added in the same save is not written into the .EDB by the Engine yet");
+                string Made<T>(Dictionary<(string, string), T> made, (string, string) key) => made.TryGetValue(key, out var v) && v?.ToString() is { } n ? n
+                    : throw new NotSupportedException($"group {gname}: {key.Item1} at {key.Item2} was not made in this save");
+                e.AddGroup(gname, [.. gj, .. lateJoints.Select(k => Made(newJoints, k))], [.. gf, .. lateFrames.Select(k => Made(newFrames, k))],
+                    [.. ga, .. lateAreas.Select(k => Made(newAreas, k))], steel, concrete);
+            });
             takenLines.Add(g.Text);
             foreach (var m in all) takenLines.Add(m.Text);
         }
@@ -1819,6 +1913,11 @@ public static partial class EdbSave
         {
             var word = d.Split(": ", 2)[1].Split(' ')[0];
             if (covered.Contains(word) || followed.Contains(d) || takenLines.Contains(d)) continue;
+            // The segments of a new nonprismatic section the plan writes (AddNonprismaticSection); the read-back checks them.
+            if (word == "NONPRISMATICSECTION" && d.StartsWith("only in the Engine: ", StringComparison.Ordinal)
+                && E2kText.Tokenize(d["only in the Engine: ".Length..]) is { Count: > 1 } np && nonprismaticWritten.Contains(E2kText.Unquote(np[1]))) continue;
+            // A copy's SDSECTION lines are written with it (CopyToSdSection) and proven by the read-back.
+            if (word == "SDSECTION" && d.StartsWith("only in the Engine: ", StringComparison.Ordinal) && E2kText.Tokenize(d["only in the Engine: ".Length..]) is { Count: > 1 } sdt && sdWritten.Contains(sdt[1])) continue;
             if (word is "SEISMIC" or "WIND" or "WINDEXPOSURE" && E2kText.Tokenize(d.Split(": ", 2)[1]) is { Count: > 1 } at && autos.ContainsKey(E2kText.Unquote(at[1]))) continue;
             refused.Add(d.Replace("only in the Engine: ", "the Engine's line ").Replace("only in the file: ", "the file's line ") + " is not written into the .EDB yet");
             if (refused.Count > 20) break;
@@ -2205,6 +2304,24 @@ public static partial class EdbSave
     /// <summary>The forms' table rows of every definition and assignment, by name, as one text to compare.</summary>
     /// <summary>A new concrete trapezoid the Engine keeps as its table's row (define_frame_shape: t3, t2, t2b) goes to the
     /// file as ETABS's own line says it (K04: SHAPE "Concrete Trapezoid" D B BB), which the trapezoid writer takes.</summary>
+    /// <summary>
+    /// The frame section a new section designer section is a Copy to SD Section of (FrameTableShapes.ToSd), or null: its
+    /// SDSECTION lines are the header and the one shape line that section makes (FrameTableShapes.SdShapeLine), of its
+    /// material. The Engine keeps no name of the source; any section of that material, shape and size gives the same
+    /// record (ETABS's copy is the source's record, V03 and V03b), one of the same colour first.
+    /// </summary>
+    static string? SdCopySource(StructuralModel m, FrameSection f)
+    {
+        if (f.Shape != "SD Section" || SectionDesigner.Lines(m, f.Name) is not [var header, var shape]) return null;
+        if (!SameWords(header, FrameTableShapes.SdHeader)) return null;
+        var color = PropertyDefs.FrameExtras(f).GetValueOrDefault("Color");
+        return m.FrameSections.Where(c => c.Shape != "SD Section" && c.Material == f.Material && FrameTableShapes.SdShapeLine(c) is { } line && SameWords(line, shape))
+            .OrderBy(c => PropertyDefs.FrameExtras(c).GetValueOrDefault("Color") == color ? 0 : 1).FirstOrDefault()?.Name;
+
+        static bool SameWords(List<string> a, List<string> b) => a.Count == b.Count && a.Zip(b).All(p => p.First == p.Second
+            || E2kText.TryNumber(p.First, out var x) && E2kText.TryNumber(p.Second, out var y) && x == y);
+    }
+
     /// <summary>A new brace standing straight up from the level below (both ends on one plan spot) is a column in ETABS:
     /// R32 on Ahmed's run copy (2026-12-05) drew D900 vertically and ETABS kept it as column C114 (the lowest free column
     /// label), design orientation column. The Engine's model takes the same change before the plan, so the column path

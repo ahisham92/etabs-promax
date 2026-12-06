@@ -1178,7 +1178,7 @@ static class EdbEditsTests
             Check(Math.Abs(o[22].Double - 4000000) < 1e-6 && j.Count == 13 && j[12].Items![0].Text == "13" && Connected(j[12]) == ("3", "3"), "2 x 2 m, four new joints 10 to 13 listing area 3");
             var points = List(again, 3, 0);
             Check(points.Count == 10 && points[6].Items![1].Text == "7" && points[6].Field("Selected")!.Number == 1 && List(again, 3, 8)[0].Items![1].Text == "A1", "plan points 7 to 10 and bay A1");
-            Refused(() => new EdbEdits(again).AddWall(["7", "8", "1", "2"], "Wall1"), "base, base, top, top", "corners in another order");
+            Refused(() => new EdbEdits(again).AddWall(["7", "8", "1", "2"], "Wall1"), "bottom, bottom, top, top", "corners in another order");
             Refused(() => new EdbEdits(again).AddOpening([(2000, 2000), (4000, 2000), (4000, 4000), (2000, 4000)], 3000), "which is there already", "an opening on plan points used already");
         });
 

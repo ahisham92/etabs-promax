@@ -22,6 +22,8 @@ static class EdbNewSlabSectionTests
             // A 1 x 1.5 m opening in wall W29 of ST-00-GF-TOC, 0.5 m in and 0.5 m up, as ETABS saved one (R34; the every-button
             // test refused add_wall_openings W314, 2026-12-06).
             ("edb save: a wall opening drawn in a wall of the run copy is written", """add_wall_openings|{"openings":[{"wall":"W29@ST-00-GF-TOC","from":0.5,"sill":0.5,"width":1,"height":1.5}]};;SAVE"""),
+            // ...and the wall divided round it into 8 pieces, as the every-button test does (R37 holds ETABS's own pieces).
+            ("edb save: a wall divided for its opening on the run copy is written", """add_wall_openings|{"openings":[{"wall":"W29@ST-00-GF-TOC","from":0.5,"sill":0.5,"width":1,"height":1.5}]};;divide_walls_for_openings|{"objects":["W29@ST-00-GF-TOC"]};;SAVE"""),
             ("edb save: a new diaphragm and pier label given to a floor and a wall in the same save are written on the run copy", """define_diaphragm|{"name":"CPM-D2","semi_rigid":true};;assign_diaphragm_data|{"objects":["F57@LVL 02-TOC"],"diaphragm":"CPM-D2"};;define_pier_spandrel|{"kind":"pier","name":"CPM-P1"};;assign_pier_spandrel_data|{"objects":["W29@ST-00-GF-TOC"],"pier":"CPM-P1"};;SAVE"""),
             // Auto Relabel All, then walls drawn in the same save: the new walls take labels the relabel took off the file's
             // walls (W259, W260 in the every-button test 2026-12-06), written once the relabel has freed them.
