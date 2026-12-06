@@ -211,6 +211,24 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    /// <summary>A new wall's mesh option as the Engine's assignment has it, in the record's WallMesh field as the reader
+    /// takes it (EdbObjects): AUTOMESH -2, AUTOMESH with MESHVERT and MESHHORIZ -1 with the counts (SetWallMesh), and
+    /// DEFAULT or none as the wall copied has it when that is neither (pieces of a divided AUTOMESH wall, every-button
+    /// test 2026-12-06).</summary>
+    public void SetWallMeshType(string area, (string? Type, double? Vertical, double? Horizontal) mesh)
+    {
+        var shell = Find(List(ObjectsSection, ShellList, "areas"), SName, area, "area", "Shell", 30);
+        var field = shell.Field("WallMesh") ?? throw NoTemplate("a wall's mesh option");
+        switch (mesh)
+        {
+            case ("AUTOMESH", { } v, { } h): SetWallMesh(area, (int)v, (int)h); return;
+            case ("AUTOMESH", null, null): field.Number = -2; break;
+            case (null or "DEFAULT", null, null): if (field.Number is -1 or -2) throw Refused($"wall {area}'s mesh DEFAULT on a copy of an auto meshed wall"); return;
+            default: throw Refused($"wall mesh option {mesh.Type} on a new wall");
+        }
+        Changed();
+    }
+
     /// <summary>The story diaphragm data ETABS empties when an area comes (R14, R24), for a check that adds and takes
     /// away an area.</summary>
     public void ClearStoryDiaphragmData() => ClearStoryDiaphragms();
