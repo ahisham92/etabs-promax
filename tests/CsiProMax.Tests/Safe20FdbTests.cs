@@ -34,14 +34,16 @@ static class Safe20FdbTests
             Check(EdbSave.Safe20Writes("add load pattern SDL (Super Dead)") && EdbSave.Safe20Writes("add linear add combination U1") && EdbSave.Safe20Writes("add linear static case C1")
                 && EdbSave.Safe20Writes("joint 12 at Story1: pinned") && EdbSave.Safe20Writes("joint 12 at Story1: force in LL"), "a step SAFE 20.1 opened is refused");
             Check(EdbSave.Safe20Writes("add point spring PS1") && EdbSave.Safe20Writes("add area spring AS1"), "springs, as SAFE 20.1 saves them, are refused");
-            Check(!EdbSave.Safe20Writes("add envelope combination E1") && !EdbSave.Safe20Writes("new column C9 at Story1: COL")
-                && !EdbSave.Safe20Writes("new area W1 at Story1: wall W8 (with its new corner joints)") && !EdbSave.Safe20Writes("frame B1 at Story1: UNIFF 2 in LL"),
-                "a step SAFE 20.1 closed on, or never saw, is let through");
+            Check(!EdbSave.Safe20Writes("add envelope combination E1") && !EdbSave.Safe20Writes("new brace D1 at Story1: COL")
+                && !EdbSave.Safe20Writes("frame B1 at Story1: UNIFF X in LL"), "a step SAFE 20.1 closed on, or never saw, is let through");
             // The object edits matched to SAFE 20.1's own one-change saves (Ehab 2026-12-06).
             foreach (var step in new[] { "add concrete CPM-C40", "add frame section CPM-B1 23.6 x 11.8", "section CPM-B1: rebar", "add slab property S1 11.8",
                 "add group G1 (1 joints, 0 frames, 1 areas)", "delete frame B1 at Story1", "delete area F18 at Story1", "new beam B1 at Story1: W14X500",
                 "new beam B1 at Story1: W14X500 (with its new joints)", "new area F18 at Story1: floor SLAB (with its new corner joints)",
-                "frame B1 at Story1: TRAPF GRAV in LP", "frame B1 at Story1: 0.01 in LP", "area F18 at Story1: property SLAB", "frame B1 at Story1: section W14X455" })
+                "frame B1 at Story1: TRAPF GRAV in LP", "frame B1 at Story1: 0.01 in LP", "area F18 at Story1: property SLAB", "frame B1 at Story1: section W14X455",
+                // and those of safe20-edits3: a column, a wall and its property, a slab opening, a drop property, local and point loads.
+                "new column C17 at Story1: COL", "add wall property CPM-W8 8", "new area W1 at Story1: wall CPM-W8 (with its new corner joints)",
+                "new area A1 at Story1: opening", "add drop slab property CPM-D12 12", "frame B1 at Story1: TRAPF 2 in Live", "frame B1 at Story1: point load 2.5 at 0.5 in LP" })
                 Check(EdbSave.Safe20Writes(step), $"{step} is refused on SAFE 20.1");
             // SAFE 23's list is as PR 619 left it.
             Check(EdbSave.SafeWrites("add point spring PS1") && EdbSave.SafeWrites("add area spring AS1"), "SAFE 23's proven steps changed");
@@ -58,8 +60,10 @@ static class Safe20FdbTests
         {
             // The 20 one-change saves (00 as it is, 01 a point added, ... 19 a beam between two existing points) are on
             // Ehab's PC; set CPM_SAFE20_EDITS to their folder to run this.
-            var folder = Environment.GetEnvironmentVariable("CPM_SAFE20_EDITS");
-            if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder)) return;
+            // CPM_SAFE20_EDITS may name several such folders, separated by ';' (safe20-edits and safe20-edits3).
+            foreach (var folder in (Environment.GetEnvironmentVariable("CPM_SAFE20_EDITS") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries))
+            {
+            if (!Directory.Exists(folder)) continue;
             var dirs = Directory.GetDirectories(folder).OrderBy(d => d, StringComparer.Ordinal).ToList();
             string F(string d) => Directory.GetFiles(d, "*.FDB").First();
             var pairs = dirs.Skip(1).Select((d, i) => (dirs[i], d)).Concat(dirs.Skip(1).Select(d => (dirs[0], d)));
@@ -77,6 +81,22 @@ static class Safe20FdbTests
                 }
                 finally { if (File.Exists(output)) File.Delete(output); }
             }
+            }
+        });
+
+        yield return ("SAFE 20.1 .FDB: an analysed model's results are cleared as SAFE 20.1 clears them on unlock", () =>
+        {
+            // safe20-edits3's 13 (analysed) and 14 (unlocked by SAFE 20.1): set CPM_SAFE20_ANALYSED to that folder.
+            var folder = Environment.GetEnvironmentVariable("CPM_SAFE20_ANALYSED");
+            if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder)) return;
+            string F(string prefix) => Directory.GetFiles(Directory.GetDirectories(folder).First(d => Path.GetFileName(d).StartsWith(prefix, StringComparison.Ordinal)), "*.FDB").First();
+            var analysed = ProgramModel.Open(F("13 "));
+            Check(AnalysisResults.Has(analysed), "the analysed save has no results");
+            var done = AnalysisResults.Clear(analysed);
+            Check(!AnalysisResults.Has(analysed) && done.Any(d => d.Contains("~LLRF")), "results not cleared: " + string.Join("; ", done));
+            var unlocked = ProgramModel.Open(F("14 "));
+            var left = ProgramFileDiff.Of(analysed, unlocked, new HashSet<int> { 3, 9, 10, 11 }).Where(x => x.Section == 6).ToList();
+            Check(left.Count == 0, "section 6 differs from SAFE's unlock: " + string.Join("; ", left.Take(5).Select(x => $"{x.Path} {x.Ours} | {x.Theirs}")));
         });
 
         yield return ("SAFE 20.1 .FDB: the version opened is SAFE's own, whichever of the header's two texts names it", () =>

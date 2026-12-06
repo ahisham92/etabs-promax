@@ -37,6 +37,7 @@ public static class AnalysisResults
     {
         var cases = Cases(model).ToList();
         if (!cases.Any(c => c.Field("HasResults")?.Number != 0)) return [];
+        if (IsSafe20(model)) return Safe20Clear(model, cases);
         var other = cases.FirstOrDefault(c => c.Format != CaseFormat);
         if (other is not null)
             throw new InvalidDataException($"Clearing analysis results is not learnt yet for load cases of format {other.Format}; the file was not changed.");
@@ -83,14 +84,66 @@ public static class AnalysisResults
         return done;
     }
 
+    /// <summary>A SAFE 20.1 file (format 19.16), whose results are cleared as SAFE 20.1 clears them.</summary>
+    static bool IsSafe20(ProgramModel model) => model.File.Program.StartsWith("SAFE", StringComparison.Ordinal) && model.Version == 1916;
+
+    /// <summary>Clears the results as SAFE 20.1 did on unlocking an analysed model (safe20-edits3/13 to 14, Ehab
+    /// 2026-12-06): the second ~LLRF pattern and case the run added go; each case is marked not run, with fields 62 and 63
+    /// at 1 and field 54's value (61 at 1 on the modal case); each combination's run fields go back to 0; the plan points' flags,
+    /// the slab design runs and the window's results go. The mesh stays: SAFE 20.1 kept it, and meshes again on its run.</summary>
+    static IReadOnlyList<string> Safe20Clear(ProgramModel model, List<Value> cases)
+    {
+        var done = new List<string>();
+        foreach (var section in Enumerable.Range(1, model.SectionCount).Select(model.Section))
+            foreach (var list in Lists(section).ToList())
+            {
+                if (list.Items is not { } items) continue;
+                var named = items.Select((v, i) => (v, i)).Where(x => x.v.Class is "LoadPattern" or "LoadCase" && x.v.Field("Name")?.Text == LiveLoadReduction).ToList();
+                // The run adds a second ~LLRF pattern after the model's own, and a ~LLRF case, each the last of its list.
+                if (named.Count == 0 || named[0].v.Class == "LoadPattern" && named.Count < 2) continue;
+                if (named[^1].i != items.Count - 1)
+                    throw new InvalidDataException($"the second {LiveLoadReduction} is not the last {named[^1].v.Class}; clearing SAFE 20.1's results here is not learnt yet, and the file was not changed.");
+                items.RemoveAt(items.Count - 1);
+                Resize(list);
+                done.Add($"the run's {LiveLoadReduction} {named[^1].v.Class} removed");
+            }
+        foreach (var c in Cases(model))
+        {
+            if (c.Format != CaseFormat || c.Items!.Count <= 63) throw new InvalidDataException($"Clearing SAFE 20.1's results is not learnt for load cases of format {c.Format}; the file was not changed.");
+            c.Field("HasResults")!.Number = 0;
+            if (c.Field("RunState") is { Number: RunState } state) state.Number = RunStateCleared;
+            c.Field("RunOrder")!.Number = 0;
+            // 61 is 1 on the modal case (type 6), and 63 takes the case's field 54 (12 modes on the sample's Modal).
+            if (c.Field("Type")?.Number == 6) c.Items![61].Number = 1;
+            c.Items![62].Number = 1;
+            c.Items![63].Number = c.Items[54].Number;
+        }
+        done.Add($"{cases.Count} load cases marked not run");
+        foreach (var s in Enumerable.Range(1, model.SectionCount).Select(model.Section))
+        {
+            foreach (var c in s.All("ComboLoad")) Zero(c, ComboLoadRun1, ComboLoadRun2);
+            foreach (var c in s.All("Combo")) if (c.Format == 8) Zero(c, 7, 55, 56, 57);
+        }
+        foreach (var slab in Enumerable.Range(1, model.SectionCount).SelectMany(s => model.Section(s).All("SlabDesign")))
+            foreach (var name in new[] { "DesignRun1", "DesignRun2", "DesignRun3", "DesignRun4" })
+                if (slab.Field(name) is { Number: not 0 } run) run.Number = 0;
+        var flags = ClearBayFlags(model, keepOpenings: true);
+        if (flags > 0) done.Add($"{flags} plan points and bays marked as SAFE 20.1 marks them on unlock");
+        foreach (var window in Enumerable.Range(1, model.SectionCount).SelectMany(s => model.Section(s).All("WindowState")))
+            if (window.Field("ShowsResults") is { Number: not 0 } shows) { shows.Number = 0; done.Add("the window no longer shows results"); }
+        return done;
+    }
+
     /// <summary>Sets to 0 the flag every plan point, beam bay and floor bay carries (the layouts call it Selected), as
     /// ETABS 23.2 did on unlocking a model and on moving a joint (06 of the edit series). Gives the number changed.
     /// On unlocking 168c ETABS kept the flag on the opening bays (section 3 list 8), so <paramref name="keepOpenings"/> leaves them.</summary>
     public static int ClearBayFlags(ProgramModel model, bool keepOpenings = false)
     {
         var changed = 0;
-        var openings = keepOpenings && model.SectionCount >= 3 && model.Section(3).Items is { Count: > OpeningBayList } bays
-            ? bays[OpeningBayList].Items ?? [] : [];
+        // SAFE 20.1 keeps its null-area (opening) bays one list earlier, in list 7 (safe20-edits3/13 to 14).
+        var openingList = IsSafe20(model) ? OpeningBayList - 1 : OpeningBayList;
+        var openings = keepOpenings && model.SectionCount >= 3 && model.Section(3).Items is { } bays && bays.Count > openingList
+            ? bays[openingList].Items ?? [] : [];
         foreach (var s in Enumerable.Range(1, model.SectionCount).Select(model.Section))
             foreach (var cls in new[] { "PointName", "LineBay", "AreaBay" })
                 foreach (var r in s.All(cls))
@@ -150,6 +203,8 @@ public static class AnalysisResults
     /// </summary>
     public static IReadOnlyList<string> ModelChanged(ProgramModel model)
     {
+        // SAFE 20.1 kept its mesh when the model changed (safe20-edits3/14 to 15) and meshes again on its run.
+        if (IsSafe20(model)) return [];
         // Only the mesh goes: ETABS 23.2 kept cases, combos and story results when a beam was deleted (R00 to R10).
         var done = new List<string>();
         var shells = Enumerable.Range(1, model.SectionCount).Sum(n => DropShellMesh(model.Section(n)));

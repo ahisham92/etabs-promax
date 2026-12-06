@@ -27,7 +27,23 @@ Ahmed 2026-12-06: a colleague takes over the SAFE work. This note records where 
   - a force on a joint drawn in the same save.
 
   All 19 steps write with no refusal, both one by one and all at once from the first save. The Engine's files were opened by SAFE 20.1 itself through its API: the objects, concretes, rectangles, patterns, combinations and groups read back. The files with every step (all-15, all-19, chain-19) were analysed, each returning 0 (`safe20-run4.log`, `safe20-run5.log`). The test `SAFE 20.1 .FDB: each of SAFE 20.1's one-change saves ...` repeats the writing when `CPM_SAFE20_EDITS` names that folder.
-- **Still open on SAFE 20.1:** walls, columns, openings and other area kinds; local-direction frame loads; clearing results on an analysed model (SAFE keeps ~LLRF twice); and the mass in a new concrete, which SAFE rounds to 10 digits (2.5e-8 apart). SAFE 23's object edits still need SAFE 23's own one-change saves. Ehab's PC has no SAFE 23 file.
+- **SAFE 20.1: columns, walls, openings, more loads and analysed models (Ehab, 2026-12-06).** SAFE 20.1 made 16 more one-change saves on the same RC flat slab, in Ehab's `F:\TCC\CSI ProMax SAFE\safe20-edits3`. They were driven by `scripts\safe20-edits3.ps1` in a SAFE 20.1 window of its own. The Engine now writes these too, record for record:
+  - a column drawn below the slab, with its plan point, column bay and two joints, the base pinned;
+  - a wall property (format 8: thickness at 39) and a wall drawn below, in wall bay list 5;
+  - a slab opening, in null-area bay list 7;
+  - a drop property and a drop panel;
+  - gravity, local-2 and point loads on a beam;
+  - a wall deleted with its pinned base corners;
+  - a change to an analysed model. The results are cleared as SAFE 20.1 clears them on unlock (`AnalysisResults.Safe20Clear`): the run's second `~LLRF` pattern and its `~LLRF` case go, cases are marked not run, the combinations' run fields go back to 0, and the mesh stays.
+- **Reading fixes for SAFE 20.1** (`layouts-safe.txt`):
+  - A frame's hinge record ends at its overwrite; the frame keeps point loads (137), line loads (138) and then a byte.
+  - An analysed area keeps its mesh points and elements where `b*26` stood. Nine empty `Y(b)` keep every later field in place.
+  - All 54 SAFE 20.1 files read 11 of 11 sections byte for byte.
+- **Still open on SAFE 20.1:**
+  - Colours of new definitions: SAFE cycles them, and only the first is matched.
+  - The mass of a new concrete, which SAFE rounds to 10 digits (2.5e-8 apart).
+  - Braces, ramps, footings and design strips have no one-change saves yet.
+  - SAFE 23's object edits need SAFE 23's own one-change saves. Ehab's PC has SAFE 20 only.
 
 ## Files
 - Colleague zips: Ahmed's Downloads, `Field test SAFE 2026-12-05 1228_4621.zip` (SAFE 20.1) and `Field test SAFE 2026-12-05 2013.zip` (SAFE 22.7/23.1).

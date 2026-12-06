@@ -97,7 +97,9 @@ public sealed partial class EdbEdits
         {
             var j = joints[c - 1].Items!;
             if (IsSafe20 && j[JUserJoint].Number == 1) { keptAlone.Add(joints[c - 1]); continue; }
-            if (j[JRestraint].Class is not null)
+            // SAFE 20.1 deletes a wall's pinned base corners with it (its own save of the wall deleted, safe20-edits3/12, Ehab
+            // 2026-12-06: the four joints and two plan points gone).
+            if (j[JRestraint].Class is not null && !IsSafe20)
                 throw Refused($"deleting area {name}, whose corner joint {j[JName].Text} would be left alone with a restraint; ETABS's own delete of such a joint is not proven");
             orphans.Add(c);
         }
@@ -105,9 +107,10 @@ public sealed partial class EdbEdits
         // Its bay list: an opening's (8), a wall's (6) or a floor's (7).
         // SAFE 20.1 keeps its floor bays in list 6 (its own saves 03 and 17); only its floors are proven there.
         var safe20 = IsSafe20;
-        int ListOf(List<Value> f) => safe20 ? Safe20FloorBayList : f[SOpening].Number != 0 ? OpeningBayList : f[SKind].Number == WallKind ? WallBayList : FloorBayList;
+        // SAFE 20.1 keeps them one list earlier: openings 7, walls 5, floors 6 (its saves 03, 04 and 12 of safe20-edits3).
+        int ListOf(List<Value> f) => (f[SOpening].Number != 0 ? OpeningBayList : f[SKind].Number == WallKind ? WallBayList : FloorBayList) - (safe20 ? 1 : 0);
         var bayList = ListOf(a);
-        if (safe20 && (a[SOpening].Number != 0 || a[SKind].Number != FloorKind)) throw Refused($"deleting area {name} of kind {a[SKind].Number} in {Model.File.Program.Trim()} 20.1's own file; its floors are proven");
+        if (safe20 && a[SOpening].Number == 0 && a[SKind].Number is not (FloorKind or WallKind)) throw Refused($"deleting area {name} of kind {a[SKind].Number} in {Model.File.Program.Trim()} 20.1's own file; its floors, walls and openings are proven");
         if (bayList == FloorBayList && a[SKind].Number != FloorKind) throw Refused($"deleting area {name} of kind {a[SKind].Number}; floors, walls and openings are proven");
         var bays = Model.Section(BaysSection).Items![bayList].Items
             ?? throw Refused($"deleting area {name}, whose bay list {bayList} is empty");
@@ -130,6 +133,8 @@ public sealed partial class EdbEdits
         {
             bays.RemoveAt(bay - 1);
             foreach (var o in shells) if (ListOf(o.Items!) == bayList && o.Items![SBay].Number > bay) o.Items[SBay].Number--;
+            // SAFE 20.1 writes a bay list it emptied as no list (its own save of the wall deleted, safe20-edits3/12).
+            if (safe20 && bays.Count == 0) Model.Section(BaysSection).Items![bayList].Items = null;
         }
         foreach (var joint in orphans.OrderByDescending(n => n)) RemoveJoint(joint, joints, frames, shells, groups);
         DropOrphanPoints(joints);
