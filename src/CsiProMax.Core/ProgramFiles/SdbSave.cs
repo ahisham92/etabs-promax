@@ -431,8 +431,11 @@ public static class SdbSave
             var like = wasPatterns.Values.FirstOrDefault(p => S(p, "DesignType").Equals(type, StringComparison.OrdinalIgnoreCase) && S(p, "SelfWtMult") == self && !p.ContainsKey("AutoLoad"))
                 ?? wasPatterns.Values.FirstOrDefault(p => S(p, "DesignType").Equals(type, StringComparison.OrdinalIgnoreCase) && !p.ContainsKey("AutoLoad"))
                 ?? wasPatterns.Values.FirstOrDefault(p => S(p, "SelfWtMult") == self && !p.ContainsKey("AutoLoad") && S(p, "DesignType") is "Live" or "Other");
-            if (like is null || r.ContainsKey("AutoLoad")) { No($"load pattern {name} ({type})"); continue; }
-            long? designType = S(like, "DesignType").Equals(type, StringComparison.OrdinalIgnoreCase) ? null : type switch { "Super Dead" => 2, "Live" => 3, "Other" => 8, _ => -1 };
+            // A Quake or Wind pattern with no auto lateral load (AutoLoad=None in SAP2000's own export) is written like a
+            // Live or Other one with its own type (sap-cmd C02 to C05, Ahmed 2026-12-06); an auto lateral load is not.
+            var noAuto = !r.ContainsKey("AutoLoad") || type is "Quake" or "Wind" && S(r, "AutoLoad") == "None";
+            if (like is null || !noAuto) { No($"load pattern {name} ({type})"); continue; }
+            long? designType = S(like, "DesignType").Equals(type, StringComparison.OrdinalIgnoreCase) ? null : type switch { "Super Dead" => 2, "Live" => 3, "Quake" => 5, "Wind" => 6, "Other" => 8, _ => -1 };
             if (designType == -1) { No($"load pattern {name} ({type})"); continue; }
             var from = S(like, "LoadPat");
             addedPatterns.Add(name);
@@ -986,7 +989,7 @@ public static class SdbSave
             }
         }
 
-        // Grid lines (Define > Coordinate Systems/Grids): new lines of a system the file has.
+        // Grid lines (Define > Coordinate Systems/Grids): new and deleted lines of a system the file has.
         {
             static string Key(Dictionary<string, string> r) => S(r, "CoordSys") + "|" + S(r, "AxisDir") + "|" + Value(S(r, "XRYZCoord")) + "|" + S(r, "GridID");
             var a = T(was, "GRID LINES").GroupBy(Key).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
@@ -1002,7 +1005,13 @@ public static class SdbSave
                 Do($"add grid line {id} {axis} {N(at)} in {cs}", e => e.AddGridLine(cs, axis, id, at, type.Length == 0 || type == "Primary", Color(colour.Length == 0 ? "Gray8Dark" : colour), !visible.Equals("No", StringComparison.OrdinalIgnoreCase), bubble.Length == 0 ? null : bubble == "Start"));
             }
             // A system's first line carries its bubble size: the rows with a line before them differ only there.
-            foreach (var (key, old) in a.Where(kv => !b.ContainsKey(kv.Key))) No($"deleting grid line {S(old, "GridID")} {S(old, "AxisDir")} {S(old, "XRYZCoord")}");
+            // A line gone from the Engine's table, as the Grids form deletes it (sap-cmd C06): SdbEdits.DeleteGridLine.
+            foreach (var (key, old) in a.Where(kv => !b.ContainsKey(kv.Key)))
+            {
+                Handled("GRID LINES", old);
+                var (cs, axis, id, at) = (S(old, "CoordSys"), S(old, "AxisDir"), S(old, "GridID"), D(old, "XRYZCoord"));
+                Delete($"delete grid line {id} {axis} {N(at)} in {cs}", e => e.DeleteGridLine(cs, axis, id, at));
+            }
             foreach (var r in T(was, "GRID LINES").Concat(T(now, "GRID LINES")).Where(r => r.ContainsKey("BubbleSize") || r.ContainsKey("AllVisible")))
                 if (b.ContainsKey(Key(r)) && a.ContainsKey(Key(r)) && Line(a[Key(r)]) == Line(b[Key(r)])) Handled("GRID LINES", r);
         }

@@ -602,6 +602,34 @@ static class SdbEditsTests
             for (var i = 0; i < 9; i++) Check(BitConverter.DoubleToInt64Bits(m[i]) == BitConverter.DoubleToInt64Bits(sap[i]), $"item {i}: {m[i]:R} not {sap[i]:R}");
         });
 
+        yield return ("SDB edits: Quake and Wind patterns and a global Z area load give the records SAP2000 saved (CPM_SAP_CMD)", () =>
+        {
+            // The sap-cmd batch (SAP2000 26.3, Ahmed's PC, 2026-12-06): each file is a fresh copy of the big-test pile model
+            // (P01) or D19011 (S00-26), one API call, saved. C02/C04 LoadPatterns.Add("CPM-WIND", 6, 0, True), C03/C05
+            // ("CPM-EQ", 5, 0, True), in a model with no Quake or Wind pattern (pile) and one with them (D19011); C10 a
+            // uniform -2 in global Z on area 62 in DEAD. D19011's window was redrawn on opening, so its Windows are left out.
+            var dir = Environment.GetEnvironmentVariable("CPM_SAP_CMD");
+            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return;
+            var big = Path.Combine(dir, "..", "big-test", "sap-saves");
+            var failures = new List<string>();
+            void Same(string id, string from, Action<SdbEdits> edit)
+            {
+                var path = Path.Combine(big, from + ".sdb");
+                if (!File.Exists(path)) return;
+                var m = ProgramModel.Open(path);
+                try { edit(new SdbEdits(m)); }
+                catch (InvalidDataException ex) { failures.Add($"{id}: refused: {ex.Message}"); return; }
+                var diff = Differences(Flatten(ProgramModel.Open(Path.Combine(dir, id + ".sdb")).Section(1)), Flatten(Open(m.Write()).Section(1)));
+                if (diff.Length > 0) failures.Add($"{id}: {diff}");
+            }
+            Same("C02", "pile/P01", e => e.AddLoadPattern("CPM-WIND", "Ft-x", 6));
+            Same("C03", "pile/P01", e => e.AddLoadPattern("CPM-EQ", "Live", 5));
+            Same("C04", "D19011/S00-26", e => e.AddLoadPattern("CPM-WIND", "T", 6));
+            Same("C05", "D19011/S00-26", e => e.AddLoadPattern("CPM-EQ", "LL", 5));
+            Same("C10", "pile/P01", e => e.AddAreaLoad("62", "DEAD", -2, 6));
+            Check(failures.Count == 0, string.Join("\n", failures));
+        });
+
         yield return ("SDB edits: a table field is written only when a SAP2000 save has proven it", () =>
         {
             var e = new SdbEdits(Open(Model()));
@@ -1126,6 +1154,33 @@ static class SdbEditsTests
                             }
                     }
                 }, folder: folder);
+            Check(failures.Count == 0, string.Join("\n", failures));
+        });
+    
+        yield return ("SDB edits: a Z grid line, a deleted grid line and a deleted middle material give the records SAP2000 saved (CPM_SAP_CMD)", () =>
+        {
+            // The sap-cmd batch (SAP2000 26.3, 2026-12-06): each save is the pile model (big-test P01) opened fresh, one
+            // change, saved. C01 a Z line at 23 (blank ID) in the Grids form; C06 X line A at 0 deleted in the form; C07b is
+            // C07a (CPM-A then CPM-B added) with CPM-A, the material before the last, deleted.
+            var dir = Environment.GetEnvironmentVariable("CPM_SAP_CMD");
+            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return;
+            var pile = Path.Combine(dir, "..", "big-test", "sap-saves", "pile", "P01.sdb");
+            var failures = new List<string>();
+            void Same(string id, string from, Action<SdbEdits> edit)
+            {
+                var m = ProgramModel.Open(from);
+                try { edit(new SdbEdits(m)); }
+                catch (InvalidDataException ex) { failures.Add($"{id}: refused: {ex.Message}"); return; }
+                var diff = Differences(Flatten(ProgramModel.Open(Path.Combine(dir, id + ".sdb")).Section(1)), Flatten(Open(m.Write()).Section(1)));
+                if (diff.Length > 0) failures.Add($"{id}: {diff}");
+            }
+            if (File.Exists(pile))
+            {
+                Same("C01", pile, e => e.AddGridLine("GLOBAL", "Z", "", 23, true, 8421504, true, false));
+                Same("C06", pile, e => e.DeleteGridLine("GLOBAL", "X", "A", 0));
+                Refused(() => new SdbEdits(ProgramModel.Open(pile)).AddGridLine("GLOBAL", "Z", "", 10, true, 8421504, true, false), "below another one", "a Z line between two");
+            }
+            Same("C07b", Path.Combine(dir, "C07a.sdb"), e => e.DeleteMaterial("CPM-A"));
             Check(failures.Count == 0, string.Join("\n", failures));
         });
     }
