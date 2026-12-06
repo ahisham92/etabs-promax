@@ -37,6 +37,13 @@ static class EdbSaveTests
             var was = EdbEdits.SafeProven;
             try
             {
+                // On since 2026-12-06 for the steps proven on SAFE's own files only (EdbSave.SafeWrites); off, refused by name.
+                Check(was, "SAFE's writer is off although its proven steps are on (Ahmed 2026-12-06)");
+                Check(EdbSave.SafeWrites("add concrete C50") && EdbSave.SafeWrites("add slab property S250 0.25") && EdbSave.SafeWrites("add linear add combination U1")
+                    && EdbSave.SafeWrites("joint 12 at Story1: pinned") && EdbSave.SafeWrites("joint 12 at Story1: force in LL")
+                    && !EdbSave.SafeWrites("delete frame B1") && !EdbSave.SafeWrites("new frame B9") && !EdbSave.SafeWrites("joint 12 at Story1: diaphragm D1") && !EdbSave.SafeWrites("add strip CS1"),
+                    "SAFE's proven steps are not the ones the read-back proved");
+                EdbEdits.SafeProven = false;
                 Check(EdbEdits.Writes("ETABS           ") && !EdbEdits.Writes("SAFE            ") && !EdbEdits.Writes("SAP2000         "), "the writer takes SAFE before its saves prove it");
                 var r = EdbSave.Save(path, new StructuralModel(), path + ".out.fdb");
                 Check(!r.Written && r.Refused.Count == 1 && r.Refused[0].Contains("SAFE's own saves", StringComparison.Ordinal) && !File.Exists(path + ".out.fdb"), "SAFE's file not refused by name: " + string.Join("; ", r.Refused));
@@ -88,6 +95,9 @@ static class EdbSaveTests
             // New joints first, then the object, as ETABS's own AddByCoord saved them (request 08, 2026-12-05).
             ("R23-brace", e => { var a = e.AddJoint(990, 990, 6.6000000000000005); var b = e.AddJoint(995, 990, 11.4); e.AddBrace(a, b, "dummy"); }),
             ("R24-slab-new-corners", e => { var c = new[] { (990.0, 990.0), (995.0, 990.0), (995.0, 995.0), (990.0, 995.0) }.Select(p => e.AddJoint(p.Item1, p.Item2, 11.4)).ToList(); e.AddArea(c, "D600"); }),
+            // A vertical member drawn with a brace section inside one story, between a point 1.5 below the level and the
+            // level: ETABS keeps it as column C114 (R32).
+            ("R32-vertical-brace", e => { var a = e.AddJoint(990, 990, 31.200000000000003, dz: 1.5); var b = e.AddJoint(990, 990, 31.200000000000003); e.AddBrace(a, b, "D900"); }),
             ("R26-null-line", e => { var a = e.AddJoint(990, 990, 11.4); var b = e.AddJoint(990, 995, 11.4); e.AddNullLine(a, b); }),
         })
             yield return ($"edb save: {file} written as ETABS deletes it", () =>
@@ -104,9 +114,9 @@ static class EdbSaveTests
                 var left = ProgramFileDiff.Of(model, theirs, new HashSet<int> { 9, 10, 11 })
                     .Where(d => !(d.Section == 1 && d.Path.EndsWith("/ProjectInformation@6/14")))
                     .Where(d => !mesh.Any(d.Path.Contains))
-                    // R23 and R24 (request 08) both carry the same 557 changes to the shear wall design sections, whatever
+                    // R23, R24 (request 08) and R32 all carry the same 557 changes to the shear wall design sections, whatever
                     // object was added: ETABS's own design records from that PC session, not the edit.
-                    .Where(d => !(file.StartsWith("R2", StringComparison.Ordinal) && d.Section == 8 && d.Path.Contains("/WallSection/")))
+                    .Where(d => !((file.StartsWith("R2", StringComparison.Ordinal) || file.StartsWith("R3", StringComparison.Ordinal)) && d.Section == 8 && d.Path.Contains("/WallSection/")))
                     // Ahmed 2026-12-05: differences in the 16th-17th digit only are accepted.
                     .Where(d => !(double.TryParse(d.Ours, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var o)
                         && double.TryParse(d.Theirs, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var t)
@@ -238,6 +248,44 @@ static class EdbSaveTests
             Check(r.Written, "refused: " + string.Join("; ", r.Refused));
             var back = EdbSave.Open(Out("vertical-brace"));
             Check(back.Line("C114") is { Kind: LineKind.Column } && back.LineAssigns.Any(x => x.Label == "C114" && x.Section == section), "no column C114 of " + section + " in the file");
+        });
+
+        // A truss template's vertical (a brace inside one story from a point below the level up to the level) is a column
+        // in ETABS too (R32 drew exactly that: column C114 between plan points 830 at DZ 1.5 and 1027).
+        yield return ("edb save: a vertical brace inside one story is written as the column ETABS makes of it (R32)", () =>
+        {
+            var model = EdbSave.Open(copy);
+            var top = model.Stories[^1].Name;
+            var section = model.LineAssigns.First(x => model.Line(x.Label)?.Kind == LineKind.Brace).Section!;
+            model.Points.Add(new PlanPoint { Name = "99990", X = 990, Y = 990, Below = 1.5 });
+            model.Points.Add(new PlanPoint { Name = "99991", X = 990, Y = 990 });
+            var label = "D" + (model.Lines.Count + 1000);
+            model.Lines.Add(new LineObject { Label = label, Kind = LineKind.Brace, PointI = "99990", PointJ = "99991", StoriesBelowI = 0 });
+            model.LineAssigns.Add(new LineAssign { Label = label, Story = top, Section = section, Extra = [ModelEdit.LineAssignDefaults(LineKind.Brace)] });
+            var r = EdbSave.Save(copy, model, Out("vertical-brace-in-story"));
+            Check(r.Written, "refused: " + string.Join("; ", r.Refused));
+            var back = EdbSave.Open(Out("vertical-brace-in-story"));
+            Check(back.Line("C114") is { Kind: LineKind.Column, StoriesBelowI: 0 }, "no column C114 inside the story in the file");
+        });
+
+        // An area put into a group the file has (every-button test 2026-12-06: GROUP "Drop" AREA "F57" "LVL 02-TOC").
+        yield return ("edb save: an area put into a group the file has is written", () =>
+        {
+            var model = EdbSave.Open(copy);
+            var groups = model.Passthrough.First(r => r.Lines.Any(l => l.TrimStart().StartsWith("GROUP ", StringComparison.Ordinal) && l.Contains(" AREA ")));
+            var group = E2kText.Tokenize(groups.Lines.First(l => l.TrimStart().StartsWith("GROUP ", StringComparison.Ordinal) && l.Contains(" AREA ")))[1];
+            static string N(string l) => System.Text.RegularExpressions.Regex.Replace(l.Trim(), @"\s+", " ");
+            var area = model.AreaAssigns.First(a => !groups.Lines.Any(l => N(l).Contains($"AREA \"{a.Label}\" \"{a.Story}\"")));
+            // and a member the group holds already, put in a second time (the Engine did so with F57 in Drop): ETABS keeps it once.
+            var twice = groups.Lines.First(l => N(l).StartsWith($"GROUP {group} AREA ", StringComparison.Ordinal));
+            var line = $"GROUP {group} AREA \"{area.Label}\" \"{area.Story}\"";
+            var at = groups.Lines.FindLastIndex(l => l.Contains($"GROUP {group} "));
+            groups.Lines.Insert(at + 1, "  " + line);
+            groups.Lines.Insert(at + 1, twice);
+            var r = EdbSave.Save(copy, model, Out("group-area"));
+            Check(r.Written, "refused: " + string.Join("; ", r.Refused) + " | edits: " + string.Join("; ", r.Edits));
+            var back = EdbSave.Open(Out("group-area"));
+            Check(back.Passthrough.Any(x => x.Lines.Any(l => N(l) == line)), "the group does not hold the area in the file: " + line);
         });
 
         // Define > Frame Sections > Rebar (define_frame_rebar): a column section's cover and tie material, as read back.

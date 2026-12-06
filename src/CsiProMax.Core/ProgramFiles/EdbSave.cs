@@ -89,6 +89,7 @@ public static partial class EdbSave
         CutWords(target);
         LayerLines(target);
         TrapezoidLines(before, target);
+        OnceInGroups(target);
         VerticalBracesAsColumns(before, target);
         // A notional pattern's row (Auto Notional Loads) goes on the pattern's line, as ETABS's .e2k says it (J02).
         NotionalWords(target);
@@ -130,6 +131,11 @@ public static partial class EdbSave
         var plan = Plan(before, planned, names, refused, edits, autos);
         if (lineLabels.Count + areaLabels.Count > 0) { plan.Insert(0, ($"relabel {lineLabels.Count} frames and {areaLabels.Count} areas", e => e.RenameLabels(lineLabels, areaLabels))); edits.Insert(0, $"relabel {lineLabels.Count} frames and {areaLabels.Count} areas"); }
         foreach (var (from, to) in Enumerable.Reverse(renamed)) { plan.Insert(0, ($"rename story {from} to {to}", e => e.RenameStory(from, to))); edits.Insert(0, $"rename story {from} to {to}"); }
+        // SAFE's .FDB takes only the edits proven on SAFE's own files: each written into the 12 SAFE 23.01 project
+        // files and SAFE 22.7's and 23.1's own saves (colleague's field test, 2026-12-05), read back as the change and
+        // every section written back byte for byte (Ahmed 2026-12-06). Any other step is refused by name.
+        if (file.Program.StartsWith("SAFE", StringComparison.Ordinal))
+            foreach (var (what, _) in plan.Where(x => !SafeWrites(x.What)).ToList()) refused.Add($"{what} is not written into {file.Program.Trim()}'s own file by the Engine yet");
         if (refused.Count > 0) return new Result(false, edits, refused);
         if (plan.Count == 0) return new Result(false, edits, []);
 
@@ -468,6 +474,12 @@ public static partial class EdbSave
     }
 
     /// <summary>Each difference between the two models as the writer's edit, or a refusal naming it.</summary>
+    /// <summary>The steps proven on SAFE's own .FDB files (see <see cref="Save"/>).</summary>
+    public static bool SafeWrites(string what) => SafeProvenStep.IsMatch(what);
+    static readonly System.Text.RegularExpressions.Regex SafeProvenStep = new(
+        @"^(add load pattern |add linear add combination |add envelope combination |add concrete |add frame section |add slab property |add linear static case |add point spring |add area spring )|^joint .+: (pinned|fixed)$|: force in ",
+        System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
     static List<(string What, Action<EdbEdits> Step)> Plan(StructuralModel was, StructuralModel now, EdbModel.ObjectNames names, List<string> refused, List<string> edits, Dictionary<string, string> autos)
     {
         var plan = new List<(string, Action<EdbEdits>)>();
@@ -590,6 +602,10 @@ public static partial class EdbSave
                 else ok = false;
             }
             if (!ok || loads.Count == 0) { No($"combination {c.Name}"); continue; }
+            // A new combination converted to a nonlinear case in the same save (define_combination then Convert Combos to
+            // Nonlinear Cases, every-button test 2026-12-06): it holds only that new case, so the case plan below makes both.
+            if (loads is [(var only, false, 1.0)] && was.LoadCases.All(x => x.Name != only) && now.LoadCases.Find(x => x.Name == only) is { } nl
+                && AnalysisDefs.ReadCase(nl).Type == "Nonlinear Static" && NotesOf(c) is null && !c.Auto) continue;
             var (cn, notes, auto) = (c.Name, NotesOf(c), c.Auto);
             Do($"add {(envelope ? "envelope" : "linear add")} combination {cn}{(auto ? " (default design)" : "")}", e =>
             {
@@ -641,7 +657,10 @@ public static partial class EdbSave
                 });
                 continue;
             }
-            var like = Like(was.Materials.Where(w => w.IsConcrete), m, ["FC", "GRADE"]) ?? was.Materials.LastOrDefault(w => w.IsConcrete);
+            // Copied from a concrete the save keeps: one the Engine renamed or deleted goes before the copy is made (a
+            // material renamed in the Engine reads as deleted plus added: every-button test 2026-12-06, CPM-C40 -> CPM-C45).
+            var keptConcrete = was.Materials.Where(w => w.IsConcrete && now.Materials.Any(n => n.Name == w.Name)).ToList();
+            var like = Like(keptConcrete, m, ["FC", "GRADE"]) ?? keptConcrete.LastOrDefault();
             if (!m.IsConcrete || like is null || m.Number("FC") is not { } fc) { No($"material {m.Name} ({m.Type})"); continue; }
             var (grade, weight, em, um, am) = (m.Get("GRADE"), m.Number("WEIGHTPERVOLUME"), m.Number("E"), m.Number("U"), m.Number("A"));
             Do($"add concrete {m.Name}", e => { e.AddConcreteMaterial(m.Name, like.Name, fc); e.SetMaterialValues(m.Name, grade, weight, em, um, am); });
@@ -667,11 +686,13 @@ public static partial class EdbSave
             // From a rectangle of the same material and the same kind of rebar (beam or column), so the copy's other values are
             // the Engine's; its modifiers and a beam's bar materials and covers are then set to the Engine's own.
             var bars = DefineTables.Rebar(now, f.Name);
-            var kin = was.FrameSections.Where(w => Rect(w) && w.Material == f.Material && DefineTables.Rebar(was, w.Name)?.GetValueOrDefault("TYPE") == bars?.GetValueOrDefault("TYPE")).ToList();
+            // From a section the save keeps (a section renamed in the Engine reads as deleted plus added: CPM-B300 -> CPM-B350).
+            bool KeptSection(FrameSection w) => now.FrameSections.Any(n => n.Name == w.Name);
+            var kin = was.FrameSections.Where(w => Rect(w) && KeptSection(w) && w.Material == f.Material && DefineTables.Rebar(was, w.Name)?.GetValueOrDefault("TYPE") == bars?.GetValueOrDefault("TYPE")).ToList();
             var like = Like(kin, f, ["D", "B"]) ?? kin.LastOrDefault();
             // A material with no rectangle of its own yet (just added): a rectangle of another concrete, given this material.
             var otherMaterial = like is null;
-            like ??= was.FrameSections.LastOrDefault(w => Rect(w) && DefineTables.Rebar(was, w.Name)?.GetValueOrDefault("TYPE") == bars?.GetValueOrDefault("TYPE"));
+            like ??= was.FrameSections.LastOrDefault(w => Rect(w) && KeptSection(w) && DefineTables.Rebar(was, w.Name)?.GetValueOrDefault("TYPE") == bars?.GetValueOrDefault("TYPE"));
             // A concrete trapezoid (Ahmed 2026-12-05: accepted with the torsion constant not ETABS's own, EdbEdits.AddTrapezoidSection),
             // from a column rectangle with bars, of the same material where the file has one.
             if (f.Shape.Equals("Concrete Trapezoid", StringComparison.OrdinalIgnoreCase) && f.Number("D") is { } td && f.Number("B") is { } tb && f.Number("BB") is { } tbb)
@@ -773,6 +794,17 @@ public static partial class EdbSave
             var (n, s0) = (sp.Name, start);
             Do($"add wall auto select list {n} of {string.Join(", ", walls)}", e => e.AddWallAutoSelectList(n, s0, walls));
         }
+        // A plain slab property the file has, given another thickness (define_shell_section with "was", every-button test
+        // 2026-12-06: CPM-S170 0.18 -> 0.19): the three thicknesses a new slab of that thickness has (AddSlabProperty).
+        foreach (var sp in now.ShellSections)
+            if (was.ShellSections.Find(w => w.Name == sp.Name) is { } old && old.Get("PROPTYPE") == "Slab" && old.Get("SLABTYPE") == "Slab"
+                && sp.Number("SLABTHICKNESS") is { } t && old.Number("SLABTHICKNESS") is { } t0 && t != t0 && t > 0
+                && Without(sp.Lines, "SLABTHICKNESS") == Without(old.Lines, "SLABTHICKNESS"))
+            {
+                var spn = sp.Name;
+                Do($"slab property {spn} thickness {N(t)}", e => e.SetSlabThickness(spn, t));
+            }
+        static string Without(List<List<string>> lines, string key) => string.Join("\n", lines.Select(l => string.Join(" ", l.Where((_, i) => !(i < l.Count && (l[i] == key || i > 0 && l[i - 1] == key))))));
         foreach (var x in Enumerable.Reverse(was.ShellSections).Where(x => now.ShellSections.All(w => w.Name != x.Name))) Delete(5, $"delete shell property {x.Name}", e => e.DeleteShellProperty(x.Name));
 
         // Story heights.
@@ -922,7 +954,9 @@ public static partial class EdbSave
             }
             // A brace from the level below to this story's level, or on this story between points below its level (DZ): its
             // joints are added first where the file has none.
-            if (line.Kind == LineKind.Brace && line.StoriesBelowI is 0 or 1 && si - line.StoriesBelowI >= 0 && now.Point(line.PointI) is { } bi && now.Point(line.PointJ) is { } bj2)
+            // A column inside one story between two points (a vertical member drawn as a brace, kept as ETABS keeps it, R32)
+            // goes the same way: the writer makes a vertical one a column.
+            if ((line.Kind == LineKind.Brace || line.Kind == LineKind.Column && line.StoriesBelowI == 0 && line.PointI != line.PointJ) && line.StoriesBelowI is 0 or 1 && si - line.StoriesBelowI >= 0 && now.Point(line.PointI) is { } bi && now.Point(line.PointJ) is { } bj2)
             {
                 var below = now.Stories[si - line.StoriesBelowI].Name;
                 var (zb, zt) = (now.Elevation(si - line.StoriesBelowI), now.Elevation(si));
@@ -1087,7 +1121,7 @@ public static partial class EdbSave
             var (pierWas, pierNow) = (Text(old.Extra, "PIER"), Text(a.Extra, "PIER"));
             if (pierWas != pierNow)
             {
-                if (pierNow is { Length: > 0 } pier) Do($"{label}: pier {pier}", e => e.SetFramePier(unique, pier));
+                if (pierNow is { Length: > 0 } pier) Late($"{label}: pier {pier}", e => e.SetFramePier(unique, pier));
                 else No($"{label}: removing its pier label");
             }
             var (spWas, spNow) = (Text(old.Extra, "SPANDREL"), Text(a.Extra, "SPANDREL"));
@@ -1115,7 +1149,8 @@ public static partial class EdbSave
             if (Rest(old.Extra, "ANG", handled) != Rest(a.Extra, "ANG", handled)) No($"{label}: other assignments ({Rest(a.Extra, "ANG", handled)})");
         }
 
-        // Areas: property, diaphragm and pier label on areas the file has.
+        // Areas: property, diaphragm and pier label on areas the file has (a diaphragm or pier label the same save adds goes
+        // in first, so those two come after the labels: every-button test 2026-12-06, CPM-D2 and CPM-P1).
         var wasAreas = was.AreaAssigns.GroupBy(a => (a.Label, a.Story)).ToDictionary(g => g.Key, g => g.First());
         foreach (var a in now.AreaAssigns)
         {
@@ -1125,13 +1160,13 @@ public static partial class EdbSave
             if (a.Section != old.Section && a.Section is { Length: > 0 } section) Do($"{label}: property {section}", e => e.SetAreaProperty(unique, section));
             if (a.Diaphragm != old.Diaphragm)
             {
-                if (a.Diaphragm is { Length: > 0 } d) Do($"{label}: diaphragm {d}", e => e.SetAreaDiaphragm(unique, d));
+                if (a.Diaphragm is { Length: > 0 } d) Late($"{label}: diaphragm {d}", e => e.SetAreaDiaphragm(unique, d));
                 else No($"{label}: removing its diaphragm");
             }
             var (pierWas, pierNow) = (Text(old.Extra, "PIER"), Text(a.Extra, "PIER"));
             if (pierWas != pierNow)
             {
-                if (pierNow is { Length: > 0 } p) Do($"{label}: pier {p}", e => e.SetAreaPier(unique, p));
+                if (pierNow is { Length: > 0 } p) Late($"{label}: pier {p}", e => e.SetAreaPier(unique, p));
                 else No($"{label}: removing its pier label");
             }
             var (modsWas, modsNow) = (AreaModifiers(old.Extra), AreaModifiers(a.Extra));
@@ -1524,6 +1559,25 @@ public static partial class EdbSave
             takenLines.Add(g.Text);
             foreach (var m in all) takenLines.Add(m.Text);
         }
+        // Members the Engine put into a group the file has (define_group / assign_group_data on objects the file has,
+        // every-button test 2026-12-06: GROUP "Drop" AREA "F57").
+        foreach (var byGroup in engineOnly.Where(x => x.Words.Count == 5 && x.Words[0] == "GROUP" && x.Words[2] is "POINT" or "LINE" or "AREA" && FileHas("GROUP", x.Words[1])).GroupBy(x => x.Words[1]).ToList())
+        {
+            var gname = Uq(byGroup.Key);
+            var gj = new List<string>(); var gf = new List<string>(); var ga = new List<string>(); var taken = new List<string>();
+            foreach (var (text, m) in byGroup)
+            {
+                var key = (Uq(m[3]), Uq(m[4]));
+                if (m[2] == "LINE" && names.Frames.TryGetValue(key, out var fn)) gf.Add(fn);
+                else if (m[2] == "POINT" && names.Joints.TryGetValue(key, out var jn)) gj.Add(jn);
+                else if (m[2] == "AREA" && names.Areas.TryGetValue(key, out var an)) ga.Add(an);
+                else continue;
+                taken.Add(text);
+            }
+            if (taken.Count == 0) continue;
+            Do($"group {gname}: {taken.Count} member(s) added", e => e.AddToGroup(gname, gj, gf, ga));
+            takenLines.UnionWith(taken);
+        }
         // A new design strip of one span, the same width either side at each end, with the design values ETABS gives one.
         foreach (var head in engineOnly.Where(x => x.Words.Count > 2 && x.Words[0] == "STRIP" && E2kText.Value(x.Words, "NUMSEGS") == "1" && !FileHas("STRIP", x.Words[1])).ToList())
         {
@@ -1567,6 +1621,7 @@ public static partial class EdbSave
         }
 
         CutPlan(was, now, Do, No);
+        FloorVibrationPlan(was, now, Joint, Do, No);
         HingeDefinitionPlan(was, now, Do);
         ParametricHingePlan(was, now, Do);
         ForceControlledPlan(was, now, Do);
@@ -1576,7 +1631,7 @@ public static partial class EdbSave
         TargetPlan(was, now, Do);
 
         // Everything else the two models hold, compared as text: any other difference is named.
-        var covered = new HashSet<string>(StringComparer.Ordinal) { "FUNCTION", "SECTIONCUT", "STEELPREFERENCE", "WALKINGVIBRATION", "WALKINGVIBRATIONPOINT", "DBTABLESET", "DBTABLESETTABLEKEY", "DBTABLESETLOADPATTERN", "DBTABLESETLOADCASE", "DBTABLESETCOMBO", "AUTOCONSTRUCTIONCASE", "REBARDEFINITION", "TENDONSECTION", "LINKPROP", "LOADPATTERN", "COMBO", "LINEASSIGN", "AREAASSIGN", "POINTASSIGN", "LINELOAD", "SHELLUNIFORMLOAD", "AREALOAD", "POINTLOAD",
+        var covered = new HashSet<string>(StringComparer.Ordinal) { "FUNCTION", "SECTIONCUT", "FLOORVIBRATIONEXCITATIONSET", "STEELPREFERENCE", "WALKINGVIBRATION", "WALKINGVIBRATIONPOINT", "DBTABLESET", "DBTABLESETTABLEKEY", "DBTABLESETLOADPATTERN", "DBTABLESETLOADCASE", "DBTABLESETCOMBO", "AUTOCONSTRUCTIONCASE", "REBARDEFINITION", "TENDONSECTION", "LINKPROP", "LOADPATTERN", "COMBO", "LINEASSIGN", "AREAASSIGN", "POINTASSIGN", "LINELOAD", "SHELLUNIFORMLOAD", "AREALOAD", "POINTLOAD",
             "MATERIAL", "FRAMESECTION", "CONCRETESECTION", "SHELLPROP", "STORY", "LOADCASE", "LINE", "AREA", "POINT", "GRID", "PDELTA", "MASSSOURCE", "MASSSOURCELOAD" };
         // An auto seismic or wind load whose top or bottom story is deleted follows it to the nearest story kept (S04):
         // DeleteStory writes that, and the read-back checks it.
@@ -1702,12 +1757,22 @@ public static partial class EdbSave
                 if (accels.Count > 0 || patterns.Count == 0 || d.Geometric is not ("None" or "P-Delta")) { No($"{what} ({d.Geometric}, {accels.Count} accelerations)"); return; }
                 var pDelta = d.Geometric == "P-Delta";
                 // Convert Combos to Nonlinear Cases (request 12, N01): the combination the file has now takes this case alone.
-                if (pDelta && now.Combos.FirstOrDefault(x => x.Lines.Where(l => l.Count > 0 && l[0] is "LOADCASE" or "LOADCOMBO").Select(l => string.Join(" ", l.Select(Norm))).SequenceEqual(["LOADCASE " + E2kText.Quote(name) + " SF 1"])) is { } converted
-                    && was.Combos.Find(x => x.Name == converted.Name) is { } before && before.Lines.All(l => !l.Contains(E2kText.Quote(name))))
+                if (pDelta && now.Combos.FirstOrDefault(x => x.Lines.Where(l => l.Count > 0 && l[0] is "LOADCASE" or "LOADCOMBO").Select(l => string.Join(" ", l.Select(Norm))).SequenceEqual(["LOADCASE " + E2kText.Quote(name) + " SF 1"])) is { } converted)
                 {
                     var combo = converted.Name;
-                    Do($"convert combination {combo} to the nonlinear static case {name}", e => e.ConvertComboToNonlinear(combo, name, patterns));
-                    return;
+                    if (was.Combos.Find(x => x.Name == combo) is { } before && before.Lines.All(l => !l.Contains(E2kText.Quote(name))))
+                    {
+                        Do($"convert combination {combo} to the nonlinear static case {name}", e => e.ConvertComboToNonlinear(combo, name, patterns));
+                        return;
+                    }
+                    // The combination is new too (the combination plan left it here): first as the linear add of the
+                    // patterns' own cases it was, then converted, as ETABS's form does it.
+                    if (was.Combos.All(x => x.Name != combo) && patterns.All(p => was.LoadCases.Any(x => x.Name == p.Name)))
+                    {
+                        var first = patterns.Select(p => (p.Name, false, p.Factor)).ToList();
+                        Do($"add combination {combo} and convert it to the nonlinear static case {name}", e => { e.AddCombination(combo, first, false); e.ConvertComboToNonlinear(combo, name, patterns); });
+                        return;
+                    }
                 }
                 Do($"add nonlinear static case {name}{(pDelta ? " with P-Delta" : "")}", e => e.AddNonlinearStaticCase(name, patterns, pDelta));
                 return;
@@ -1993,9 +2058,14 @@ public static partial class EdbSave
     /// writes it. Only where nothing else names the brace (loads, carried lines), so a rename loses nothing.</summary>
     static void VerticalBracesAsColumns(StructuralModel before, StructuralModel target)
     {
-        foreach (var line in target.Lines.Where(l => l.Kind == LineKind.Brace && l.StoriesBelowI == 1 && before.Lines.All(b => b.Label != l.Label)).ToList())
+        foreach (var line in target.Lines.Where(l => l.Kind == LineKind.Brace && l.StoriesBelowI is 0 or 1 && before.Lines.All(b => b.Label != l.Label)).ToList())
         {
-            if (target.Point(line.PointI) is not { } pi || target.Point(line.PointJ) is not { } pj || pi.X != pj.X || pi.Y != pj.Y || pi.Below != 0 || pj.Below != 0) continue;
+            if (target.Point(line.PointI) is not { } pi || target.Point(line.PointJ) is not { } pj || pi.X != pj.X || pi.Y != pj.Y) continue;
+            // One story up from the level below (both ends on the level), or inside one story from a point below the level
+            // up to one nearer it (a truss template's vertical; R32 itself): kept with its own two plan points there.
+            var oneStory = line.StoriesBelowI == 1 && pi.Below == 0 && pj.Below == 0;
+            var inStory = line.StoriesBelowI == 0 && pi.Below > pj.Below;
+            if (!oneStory && !inStory) continue;
             if (target.LineAssigns.Count(a => a.Label == line.Label) != 1 || target.LineLoads.Any(l => l.Object == line.Label)) continue;
             var quoted = "\"" + line.Label + "\"";
             if (target.Passthrough.Any(r => r.Lines.Any(l => l.Contains(quoted, StringComparison.Ordinal)))) continue;
@@ -2006,7 +2076,19 @@ public static partial class EdbSave
             foreach (var a in target.LineAssigns.Where(a => a.Label == line.Label)) a.Label = label;
             line.Label = label;
             line.Kind = LineKind.Column;
-            line.PointJ = line.PointI;
+            if (oneStory) line.PointJ = line.PointI;
+        }
+    }
+
+    /// <summary>A group holds an object once: ETABS keeps one place per member however often it is put in. The Engine
+    /// could list the same member twice (every-button test 2026-12-06: GROUP "Drop" AREA "F57" twice on the run copy,
+    /// refused as "not written"); the second line goes.</summary>
+    static void OnceInGroups(StructuralModel target)
+    {
+        foreach (var raw in target.Passthrough.Where(r => r.Heading.Equals("GROUPS", StringComparison.OrdinalIgnoreCase)))
+        {
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            raw.Lines.RemoveAll(l => Regex.Replace(l.Trim(), @"\s+", " ") is var n && n.StartsWith("GROUP ", StringComparison.Ordinal) && E2kText.Tokenize(n).Count == 5 && !seen.Add(n));
         }
     }
 

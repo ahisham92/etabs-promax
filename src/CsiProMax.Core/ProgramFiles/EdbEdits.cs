@@ -26,11 +26,12 @@ public sealed partial class EdbEdits
     readonly ProgramModel? shapes;
 
     /// <summary>
-    /// SAFE's .fdb is written with these same edits once SAFE's own saves of single changes prove each one (Ahmed
-    /// 2026-12-05: the Engine opens and saves the .FDB directly; the colleague's modelling field test brings the saves).
-    /// Off until then: a SAFE file is refused by name and the Engine saves the text file instead.
+    /// SAFE's .fdb is written with these same edits (Ahmed 2026-12-06: build the SAFE writer from the files we have). On
+    /// for the steps EdbSave.SafeWrites lists, each written into the 12 SAFE 23.01 project files and SAFE 22.7's and
+    /// 23.1's own saves and read back as the change with every section byte for byte; every other step is refused by name.
+    /// The colleague's modelling field test brings SAFE's own saves of single changes as the final proof.
     /// </summary>
-    public static bool SafeProven { get; set; }
+    public static bool SafeProven { get; set; } = true;
 
     /// <summary>Whether this writer changes files of <paramref name="program"/> (the file's first 16 characters).</summary>
     public static bool Writes(string program) =>
@@ -1363,6 +1364,19 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    /// <summary>A plain slab property's thickness changed: the membrane, bending and slab thicknesses, as a slab property
+    /// of that thickness has them (AddSlabProperty, series 2's 19).</summary>
+    public void SetSlabThickness(string name, double thickness)
+    {
+        var shells = Model.Section(PropertiesSection).Field("Shells")?.Items ?? throw NoTemplate("the slab and wall property list");
+        var p = shells.FirstOrDefault(s => s.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no slab or wall property {name}.");
+        if (!Is(p, "ShellProperty", 10)) throw Refused($"property {name}, which is not of the proven format");
+        var fields = new[] { "MembraneThickness", "BendingThickness", "SlabThickness" };
+        if (fields.Select(f => p.Field(f)!.Double).Distinct().Count() != 1) throw Refused($"a new thickness for {name}, whose membrane, bending and slab thicknesses differ");
+        foreach (var field in fields) SetDouble(p.Field(field)!, thickness);
+        Changed();
+    }
+
     /// <summary>Adds a wall property as a copy of another with a new thickness (118 of series 3: WALL200 from Wall1): the
     /// three thicknesses a wall keeps, grey, and the two values the program fills in later.</summary>
     public void AddWallProperty(string name, string like, double thickness)
@@ -1989,6 +2003,30 @@ public sealed partial class EdbEdits
         group.Field("NAreas")!.Number = areas.Count;
         f[f.IndexOf(group.Field("NAreas")!) + 1].Items = areas.Count == 0 ? null : areas.Select(n => new Value { Kind = Kind.Int32, Number = shellList.IndexOf(Find(shellList, SName, n, "area", "Shell", 30)) + 1 }).ToList();
         groups.Add(group);
+        Changed();
+    }
+
+    /// <summary>Puts joints, frames and areas into a group the file has: each list's count and its places in the object
+    /// lists, kept in order as the program keeps them (the run copy's groups list their members by rising place).</summary>
+    public void AddToGroup(string name, IReadOnlyList<string> joints, IReadOnlyList<string> frames, IReadOnlyList<string> areas)
+    {
+        var groups = List(GroupsSection, 0, "groups");
+        var group = groups.FirstOrDefault(g => g.Class == "Group" && g.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no group {name}.");
+        if (group.Field("IsAll")?.Number == 1) throw Refused("a member added to the group of everything");
+        var f = group.Items!;
+        void Put(string count, List<Value> objects, int nameField, string what, string cls, int format, IReadOnlyList<string> add)
+        {
+            if (add.Count == 0) return;
+            var n = group.Field(count) ?? throw NoTemplate($"a group's {what} count");
+            var list = f[f.IndexOf(n) + 1];
+            var have = (list.Items ?? []).Select(v => v.Number).ToHashSet();
+            foreach (var a in add) have.Add(objects.IndexOf(Find(objects, nameField, a, what, cls, format)) + 1);
+            list.Items = have.Order().Select(v => new Value { Kind = Kind.Int32, Number = v }).ToList();
+            n.Number = list.Items.Count;
+        }
+        Put("NPoints", List(ObjectsSection, JointList, "joints"), JName, "joint", "Joint", 8, joints);
+        Put("NLines", List(ObjectsSection, FrameList, "frames"), FName, "frame", "Frame", 17, frames);
+        Put("NAreas", List(ObjectsSection, ShellList, "areas"), SName, "area", "Shell", 30, areas);
         Changed();
     }
 

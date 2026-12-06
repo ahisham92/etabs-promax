@@ -29,7 +29,10 @@ public sealed partial class EdbEdits
         double xi = fi[JX].Double, yi = fi[JY].Double, zi = fi[JZ].Double, xj = fj[JX].Double, yj = fj[JY].Double, zj = fj[JZ].Double;
         var h = Math.Sqrt((xj - xi) * (xj - xi) + (yj - yi) * (yj - yi));
         // ETABS makes a vertical member drawn with a brace section a column (R32 on Ahmed's run copy, 2026-12-05).
-        if (h == 0) throw Refused("a vertical brace; ETABS makes it a column (R32)");
+        // Kept as a column: a column bay labelled C, frame kind column, axis 1 up, 2 along X, 3 along Y, the curve's end
+        // flags of a column and the top joint's column mark (R32, D900 from z = 29.7 to 31.2 at (990, 990) on ROOF-TOC).
+        var vertical = h == 0;
+        if (vertical && zj <= zi) throw Refused("a vertical brace drawn downwards");
         foreach (var joint in new[] { i, j })
             if (Connections(joint).Types.Items is null)
             {
@@ -50,14 +53,14 @@ public sealed partial class EdbEdits
         bool Loose(Value f) => Is(f, "Frame", 17) && f.Items![FKind].Number == BraceKind && f.Items[FJoints].Items?.Count == 2 && f.Items[FCurve].Class == "CurveData";
         var template = frames.LastOrDefault(f => Plain(f) && f.Items![FSection].Number == sectionIndex) ?? frames.LastOrDefault(Plain) ?? frames.LastOrDefault(Loose)
             ?? throw NoTemplate("a brace");
-        var braceBays = List(BaysSection, BraceBayList, "brace bays");
+        var braceBays = List(BaysSection, vertical ? ColumnBayList : BraceBayList, vertical ? "column bays" : "brace bays");
         int pi = (int)fi[JNumber].Number, pj = (int)fj[JNumber].Number;
         var bay = braceBays.FindIndex(b => Is(b, "LineBay", 1) && b.Items![4].Number == pi && b.Items[5].Number == pj && b.Items[6].Number == delta) + 1;
         if (bay == 0)
         {
             var bayTemplate = braceBays.LastOrDefault(b => Is(b, "LineBay", 1) && b.Items![6].Number == delta) ?? braceBays.LastOrDefault(b => Is(b, "LineBay", 1)) ?? throw NoTemplate("a brace bay");
             var newBay = Fresh(bayTemplate);
-            SetText(newBay.Items![1], BayLabel(braceBays, "D"));
+            SetText(newBay.Items![1], BayLabel(braceBays, vertical ? "C" : "D"));
             newBay.Items[4].Number = pi;
             newBay.Items[5].Number = pj;
             newBay.Items[6].Number = delta;
@@ -83,7 +86,7 @@ public sealed partial class EdbEdits
         if (f[FAxes].Items is not { Count: 9 } ax) throw NoTemplate("a brace's local axes");
         var a = new[] { (xj - xi) / length, (yj - yi) / length, (zj - zi) / length };
         var hn = Math.Sqrt(a[0] * a[0] + a[1] * a[1]);
-        var b = new[] { -a[0] * a[2] / hn, -a[1] * a[2] / hn, hn };
+        var b = vertical ? new[] { 1.0, 0, 0 } : new[] { -a[0] * a[2] / hn, -a[1] * a[2] / hn, hn };
         var c = new[] { a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0] };
         // + 0.0 keeps a zero positive, as ETABS writes it (R23).
         for (var r = 0; r < 3; r++) { SetDouble(ax[3 * r], a[r] + 0.0); SetDouble(ax[3 * r + 1], b[r] + 0.0); SetDouble(ax[3 * r + 2], c[r] + 0.0); }
@@ -94,6 +97,13 @@ public sealed partial class EdbEdits
         if (f[FAutoMesh].Items?[11].Items?.ElementAtOrDefault(3)?.Field("Section") is { } meshSection) meshSection.Number = sectionIndex;
         if (f[FStationsByLength].Number == 1)
             f[FStations].Number = Math.Max((long)Math.Ceiling(length / f[FMaxStation].Double) + 2, f[FMinStations].Number);
+        if (vertical)
+        {
+            f[FKind].Number = ColumnKind;
+            frame.Field("Kind2")!.Number = 1;
+            if (f[127].Items is { Count: > 1 } ends) { ends[0].Number = 1; ends[1].Number = 1; } else throw NoTemplate("a frame's curve end flags");
+            if (fj[20].Items is { Count: > 0 } mark) mark[0].Number = 1; else throw NoTemplate("a joint's column mark");
+        }
         frames.Add(frame);
         Connect(i, FrameObject, frames.Count);
         Connect(j, FrameObject, frames.Count);
