@@ -119,6 +119,22 @@ public sealed partial class SdbEdits
         RebuildPlanLines(cs, auto);
     }
 
+    /// <summary>Moves a Z grid line to a new ordinate, as SAP2000 26.3's Grids form does with Glue to Grid Lines off
+    /// (sap-kind-fg F03, D19011 2026-12-06: Z 18.4 to 18.9): the line's Coordinate and the Z developed elevation at that
+    /// level (Axis 3) take the new value; nothing else in the file changes. An X or Y line moved was not in the saves.</summary>
+    public void MoveZGridLine(string system, string id, double from, double to)
+    {
+        var cs = GridSystem(system);
+        var lines = GridLines(cs, 2);
+        var g = lines.Where(l => l.Field("Coordinate")!.Double == from && l.Field("GridID")!.Text == id).ToList();
+        if (g.Count != 1) throw new InvalidDataException($"{system} has no single Z grid line {id} at {N(from)}.");
+        if (lines.Any(l => l.Field("Coordinate")!.Double == to)) throw Refused($"moving Z grid line {id} onto another line at {N(to)}");
+        var elevations = (root.Field("DevelopedElevations")?.Items ?? []).Where(e => e.Class is not null && e.Field("Axis")?.Number == 3 && e.Field("Coordinate")?.Double == from).ToList();
+        if (elevations.Count > 1) throw Refused($"two Z developed elevations at {N(from)}, which the saves did not show");
+        SetDouble(g[0].Field("Coordinate")!, to);
+        foreach (var e in elevations) SetDouble(e.Field("Coordinate")!, to);
+    }
+
     Value GridSystem(string system) => List("CoordSystems").FirstOrDefault(c => c.Field("Name")?.Text.Equals(system, StringComparison.OrdinalIgnoreCase) == true)
         ?? throw new InvalidDataException($"The model has no coordinate system {system}.");
 

@@ -300,7 +300,22 @@ public sealed partial class EdbEdits
         bool Alone(Value j, int story) => Is(j, "Joint", 8) && j.Items![JStory].Number == story && j.Items[JForces].Items is null
             && (story == baseLevel ? j.Items[JRestraint].Class == "JointRestraint" && j.Items[JRestraint].Format == 1 && j.Items[JRestraint].Items![2].Items?.Count == 6 : j.Items[JRestraint].Class is null)
             && j.Items[JConnected].Number == 1 && Connections(j).Types.Items is [{ Number: FrameObject }];
-        var jointTemplates = new[] { bottom, top }.Select(story => (story == baseLevel ? joints.LastOrDefault(j => Alone(j, story)) : OnStoryOrNear(joints, story, Alone))
+        // A model with no column alone on a level (00-base, every-command test 2026-12-06): a free joint of that level
+        // joined only to frames is copied, made one of a column alone as ETABS made joints 29 and 30 of its own new column
+        // at a free plan point (29 of series 2): one object connected, field 20's flags 2 to 9 at 0, the others as the copy.
+        var madeAlone = new HashSet<Value>();
+        bool Framed(Value j, int story) => Is(j, "Joint", 8) && j.Items![JStory].Number == story && j.Items[JForces].Items is null && j.Items[JRestraint].Class is null
+            && j.Items[JConnected].Number >= 1 && Connections(j).Types.Items is { Count: > 0 } types && types.All(t => t.Number == FrameObject)
+            && Connections(j).Numbers.Items?.Count == types.Count && j.Items[20].Items is { Count: >= 10 };
+        Value? AloneOrFramed(int story)
+        {
+            if (story == baseLevel) return joints.LastOrDefault(j => Alone(j, story));
+            if (OnStoryOrNear(joints, story, Alone) is { } alone) return alone;
+            if (OnStoryOrNear(joints, story, Framed) is not { } framed) return null;
+            madeAlone.Add(framed);
+            return framed;
+        }
+        var jointTemplates = new[] { bottom, top }.Select(story => AloneOrFramed(story)
             ?? throw NoTemplate($"a joint of a column alone on story level {story}")).ToList();
         bool Plain(Value f, bool strict) => Is(f, "Frame", 17) && f.Items![FKind].Number == ColumnKind && f.Items[FModifier].Class is null && (!strict || f.Items[FOffset].Class is null)
             && (!strict || f.Items[FRebarRatio].Class is null) && (!strict || f.Items[FPointLoads].Items is null && f.Items[FLoads].Items is null && f.Items[FLoads2].Items is null)
@@ -354,6 +369,14 @@ public sealed partial class EdbEdits
             }
             var joint = Fresh(like);
             var f = joint.Items!;
+            if (madeAlone.Contains(like))
+            {
+                f[JConnected].Number = 1;
+                for (var k = 2; k <= 9; k++) f[20].Items![k].Number = 0;
+                var (types, numbers) = Connections(joint);
+                types.Items!.RemoveRange(1, types.Items.Count - 1);
+                numbers.Items!.RemoveRange(1, numbers.Items.Count - 1);
+            }
             SetText(f[JName], FirstFreeNumber(joints, JName));
             f[JNumber].Number = point;
             f[JStory].Number = story;
@@ -404,6 +427,9 @@ public sealed partial class EdbEdits
         frame.Field("One")!.Number = 0;
         frame.Field("Number")!.Number = 0;
         var mesh = g[FAutoMesh].Items![11].Items?.ElementAtOrDefault(3)?.Items;
+        // A column copied from a model with no meshed record (29 of series 2, on 10-unlocked): ETABS's own new column kept
+        // the auto mesh record of the column it is like, unchanged.
+        if (mesh is null && g[FAutoMesh].Items![11].Items is null or { Count: < 4 }) { frames.Add(frame); Changed(); return name; }
         if (mesh is not { Count: > 94 }) throw NoTemplate("a column's auto mesh record");
         // 31.75 mm in the file's length unit: the auto mesh record's field 8 holds 76.2 mm (3 in) in every model seen, 76.2
         // in a millimetre file and 0.0762 in Ahmed's run copy, in metres (R02, 2026-12-05).
@@ -482,6 +508,11 @@ public sealed partial class EdbEdits
     /// COL500, 0.5 x 0.5 m, beside COL400): every property scales with the size, the bars keep their cover. Only a
     /// section of the same proportions is proven: the program's torsion constant and shear areas for another ratio of
     /// depth to width are not known here, so another size is refused.</summary>
+    /// <summary>Whether ETABS computed the frame section: it has an outline (Polygons) of its own. A new model's ConcBm and
+    /// ConcCol have none, only the program's rough defaults, until the engineer opens them (00-base).</summary>
+    public static bool HasOutline(ProgramModel model, string name)
+        => model.Section(PropertiesSection).Field("FrameSections")?.Items?.FirstOrDefault(s => s.Field("Name")?.Text == name)?.Field("Polygons")?.Items is { Count: > 0 };
+
     public void AddFrameSection(string name, string like, double depth, double width)
     {
         var sections = Model.Section(PropertiesSection).Field("FrameSections")?.Items ?? throw NoTemplate("the frame section list");
@@ -857,6 +888,13 @@ public sealed partial class EdbEdits
             }
         var c = corners.Select(j => (Point: j.Items![JNumber].Number, Story: j.Items[JStory].Number, X: j.Items[JX].Double, Y: j.Items[JY].Double, Z: j.Items[JZ].Double)).ToArray();
         var piece = false;
+        // A wall on a sloping plane (an area drawn by points up one story at 45 degrees: ETABS 23.2 has no ramp object and
+        // keeps a wall, R41 2026-12-06): bottom, bottom on one level, top, top on the level above, each corner on a plan
+        // point of its own, the bottom edge level and the top edge parallel to it.
+        var sloped = !opening && c.Select(x => x.Point).Distinct().Count() == 4 && c[0].Story == c[1].Story && c[2].Story == c[3].Story
+            && c[2].Story == c[0].Story - 1 && c[0].Z == c[1].Z && c[2].Z == c[3].Z && c[2].Z > c[0].Z
+            && Math.Abs((c[1].X - c[0].X) * (c[2].Y - c[3].Y) - (c[1].Y - c[0].Y) * (c[2].X - c[3].X)) <= 1e-9 * Math.Max(1, Math.Abs(c[1].X - c[0].X) + Math.Abs(c[1].Y - c[0].Y))
+            && (c[1].X - c[0].X) * (c[2].X - c[3].X) + (c[1].Y - c[0].Y) * (c[2].Y - c[3].Y) > 0;
         if (opening)
         {
             // One plan place: the Engine works a piece's corners out from the wall's, so they can differ in the last digit.
@@ -864,6 +902,7 @@ public sealed partial class EdbEdits
             if (c.Select(x => x.Point).Distinct().Count() != 4 || c.Any(x => x.Story != c[0].Story) || c[0].Z != c[1].Z || c[2].Z != c[3].Z || c[2].Z <= c[0].Z || !Same(1, 2) || !Same(0, 3) || Same(0, 1))
                 throw Refused("a wall opening whose joints are not bottom, bottom, top, top on one story, each on its own plan point");
         }
+        else if (sloped) { }
         else if (c[0].Point != c[3].Point || c[1].Point != c[2].Point || c[0].Point == c[1].Point || c[0].Story != c[1].Story || c[2].Story != c[3].Story
             || c[2].Story != c[0].Story - 1 || c[0].Z != c[1].Z || c[2].Z != c[3].Z)
         {
@@ -902,7 +941,7 @@ public sealed partial class EdbEdits
         b[2].Number = 1;
         bay.Field("Selected")!.Number = 1;
         bay.Field("NumPoints")!.Number = 4;
-        b[5].Items = (opening || piece ? c.Select(x => x.Point) : new[] { c[0].Point, c[1].Point, c[1].Point, c[0].Point }).Select(n => new Value { Kind = Kind.Int32, Number = n }).ToList();
+        b[5].Items = (opening || piece || sloped ? c.Select(x => x.Point) : new[] { c[0].Point, c[1].Point, c[1].Point, c[0].Point }).Select(n => new Value { Kind = Kind.Int32, Number = n }).ToList();
         b[6].Items = (opening ? new long[] { 0, 0, 0, 0 } : piece ? c.Select(x => x.Story - c[2].Story).ToArray() : new long[] { 1, 1, 0, 0 }).Select(n => new Value { Kind = Kind.Int32, Number = n }).ToList();
         bay.Field("PanelPointI")!.Number = opening ? 0 : c[0].Point;
         bay.Field("PanelPointJ")!.Number = opening ? 0 : c[1].Point;
@@ -920,19 +959,29 @@ public sealed partial class EdbEdits
         SetInts(f[SJoints], corners.Select(j => (long)(joints.IndexOf(j) + 1)).ToArray());
         var edges = f[SCurves].Items ?? throw NoTemplate("the edges of a floor");
         for (var e = 0; e < 4; e++) StraightCurve(edges[e], c[e].X, c[e].Y, c[e].Z, c[(e + 1) % 4].X, c[(e + 1) % 4].Y, c[(e + 1) % 4].Z);
-        // The wall in its own plane: along it from the first joint, and up.
-        var plane = c.Select(p => (X: (p.X - c[0].X) * cx + (p.Y - c[0].Y) * cy, Y: p.Z - c[0].Z)).ToArray();
+        // The wall in its own plane: along it from the first joint, and up (up the slope on a sloping wall: axis 2).
+        double[] up = [0, 0, 1];
+        if (sloped)
+        {
+            double ux = c[3].X - c[0].X, uy = c[3].Y - c[0].Y, uz = c[3].Z - c[0].Z;
+            var along = ux * cx + uy * cy;
+            ux -= along * cx; uy -= along * cy;
+            var n = Math.Sqrt(ux * ux + uy * uy + uz * uz);
+            up = [ux / n, uy / n, uz / n];
+        }
+        var plane = c.Select(p => (X: (p.X - c[0].X) * cx + (p.Y - c[0].Y) * cy, Y: (p.X - c[0].X) * up[0] + (p.Y - c[0].Y) * up[1] + (p.Z - c[0].Z) * up[2])).ToArray();
         var shape = Polygon(plane);
         var tributary = Tributary(plane);
         for (var e = 0; e < 4; e++) SetDouble(f[STributary].Items![e], tributary[e]);
         SetDouble(f[SArea], shape.Area);
         SetDouble(f[SPerimeter], shape.Perimeter);
-        SetDouble(f[SCentreX], (c[0].X + c[1].X) / 2);
-        SetDouble(f[SCentreY], (c[0].Y + c[1].Y) / 2);
+        // A sloping wall's centre is its area's centroid in plan (R41); an upright wall's, its bottom edge's middle.
+        SetDouble(f[SCentreX], sloped ? c[0].X + shape.X * cx + shape.Y * up[0] : (c[0].X + c[1].X) / 2);
+        SetDouble(f[SCentreY], sloped ? c[0].Y + shape.X * cy + shape.Y * up[1] : (c[0].Y + c[1].Y) / 2);
         SetDouble(f[SPolar], shape.Polar);
         // Local axes as a 3 x 3 table whose columns are axes 1, 2, 3: 1 along the wall, 2 up, 3 = 1 x 2.
         if (f[SAxes].Kind != Kind.Table || f[SAxes].Items?.Count != 9) throw NoTemplate("an area's local axes");
-        double[] axes = [cx, 0, cy * 1 - 0 * 0, cy, 0, 0 * 0 - cx * 1, 0, 1, 0];
+        double[] axes = [cx, up[0], cy * up[2] - 0 * up[1], cy, up[1], 0 * up[0] - cx * up[2], 0, up[2], cx * up[1] - cy * up[0]];
         if (safe20) axes[6] = -0.0; // SAFE 20.1 keeps a negative zero there (safe20-edits3/03)
         for (var k = 0; k < 9; k++) SetDouble(f[SAxes].Items![k], axes[k]);
         f[SProperty].Number = opening ? 0 : propertyIndex;
@@ -941,6 +990,8 @@ public sealed partial class EdbEdits
         f[66].Number = 0; f[67].Number = 0;
         // A new wall has no angle, diaphragm or load set of its own, whatever the floor copied had (R14, 2026-12-05).
         SetDouble(shell.Field("Angle")!, 0);
+        // A sloping wall's Kind is 2 where an upright wall's is 1 (R41).
+        if (sloped) shell.Field("Kind")!.Number = 2;
         shell.Field("Diaphragm")!.Number = 0;
         shell.Field("LoadSet")!.Number = 0;
         // Field 57 empty, and the wall's hinge reinforcement and legs at 1 and 5 where a floor holds 3 and 3 (R14).
@@ -977,7 +1028,8 @@ public sealed partial class EdbEdits
             // A wall piece (R37): a joint off its story's level (a plan point with DZ) keeps a lone joint's flags too.
             var offLevel = piece && PlanPoint(j).Field("DZ") is { } dzf && dzf.Double != 0;
             if (offLevel && j.Items![20].Items is { Count: 10 } lone) for (var k = 1; k < 10; k++) lone[k].Number = k == 1 ? 1 : 0;
-            else if (!opening && j.Items![20].Items is { Count: 10 } flags) for (var k = 2; k < 10; k++) flags[k].Number = 1;
+            // A sloping wall's corners keep a lone joint's flags too (R41).
+            else if (!opening && !sloped && j.Items![20].Items is { Count: 10 } flags) for (var k = 2; k < 10; k++) flags[k].Number = 1;
             // ...and ETABS took flag 1 of field 20 off every other corner of every piece (R37), as on an opening's host wall.
             if (piece && !offLevel && j.Items![20].Items is { Count: > 1 } f1) f1[1].Number = 0;
         }
@@ -1005,8 +1057,8 @@ public sealed partial class EdbEdits
                 foreach (var j in hj) if (j.Items![20].Items is { Count: > 1 } flags) flags[1].Number = 0;
             }
         }
-        else if (piece)
-            // A wall piece (R37): ETABS emptied every story's diaphragm data, as for an opening.
+        else if (piece || sloped)
+            // A wall piece (R37) or a sloping wall (R41): ETABS emptied every story's diaphragm data, as for an opening.
             ClearStoryDiaphragms();
         else
             // The program dropped every story diaphragm's joint list when the wall came (119), to fill them on the next save.
@@ -1188,7 +1240,11 @@ public sealed partial class EdbEdits
         // live pattern added later, else any live or dead one: the type and the case's kind are what differ.
         if (candidates.Count == 0)
             candidates = patterns.Where(p => Is(p, "LoadPattern", 4) && p.Items![20].Number == 0 && p.Field("Type")!.Number == LivePatternType).ToList();
-        if (candidates.Count == 0 && type is not (SeismicPatternType or WindPatternType))
+        // A model with only the program's own Dead and Live (00-base, every-command test 2026-12-06) has no pattern added
+        // later: the program's Live is copied the same way, as LL2 was (08 of the series), and the fields that differ on the
+        // program's own (20, the case's 8 and 61) are set below as on one added later; a seismic or wind pattern made so is
+        // the same as one made from LL2 (401/403 of series 4), as the test checks.
+        if (candidates.Count == 0)
             candidates = patterns.Where(p => Is(p, "LoadPattern", 4) && p.Field("Type")!.Number is LivePatternType or 1).ToList();
         if (candidates.Count == 0) throw NoTemplate($"a load pattern of type {type}");
         var template = Enumerable.Reverse(candidates).FirstOrDefault(p => CaseOf(p) is not null)
@@ -2104,6 +2160,22 @@ public sealed partial class EdbEdits
     }
 
     const int FCardinalFlag = 61;
+
+    /// <summary>Gives a new beam the cardinal point of a beam drawn in ETABS's window: the point alone, with no offset
+    /// record and the stiffness flag left at 0, as the beams ETABS 23.2 drew on Ahmed's run copy hold CARDINALPT 8 (B608,
+    /// B611, B613) with no TRANSFORMSTIFF and no OFFSETSYS line.</summary>
+    public void SetDrawnCardinalPoint(string frame, int point)
+    {
+        if (point is < 1 or > 11) throw Refused($"cardinal point {point}");
+        var record = Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", 17);
+        if (record.Items![FOffset].Class is not null || record.Items[FCardinalFlag].Number != 0) throw Refused($"frame {frame}, copied with an insertion offset");
+        record.Field("CardinalPoint")!.Number = point;
+        Changed();
+    }
+
+    /// <summary>A frame's cardinal point as the file holds it.</summary>
+    public int CardinalPointOf(string frame)
+        => (int)Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", 17).Field("CardinalPoint")!.Number;
 
 
     List<Value> PropertyList(string list, string what) => Model.Section(PropertiesSection).Field(list)?.Items ?? throw NoTemplate(what);

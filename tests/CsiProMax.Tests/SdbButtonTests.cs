@@ -71,10 +71,13 @@ static class SdbButtonTests
             ("reverse_objects", """{"kind":"link","objects":["BTN L1"]}"""),
             ("assign_links", """{"links":["BTN L1"],"angle":30}"""),
             ("edit_links", """{"links":["BTN L1"],"action":"divide","parts":2}""")]);
+        // Its cable section defined first, as SAP2000's Define > Section Properties > Cable Sections does by area (kind M, 2026-12-06).
+        var cableSteel = m.Materials.FirstOrDefault(q => q.Type.Equals("Steel", StringComparison.OrdinalIgnoreCase))?.Name ?? m.Materials[0].Name;
         yield return ("a cable drawn, then its shape set and its data assigned", [
-            ("draw_sap_object", $$"""{"kind":"cable","name":"BTN CAB","points":[{{P(x, y, z)}},{{P(x + 3, y, z)}}]}"""),
+            ("define_table_rows", $$"""{"table":"Cable Section Definitions","name":"BTN CABLE","rows":[{"Material":"{{cableSteel}}","Specify":"Area","Area":0.001}]}"""),
+            ("draw_sap_object", $$"""{"kind":"cable","name":"BTN CAB","property":"BTN CABLE","points":[{{P(x, y, z)}},{{P(x + 3, y, z)}}]}"""),
             ("set_cable_tendon_shape", """{"kind":"cable","objects":["BTN CAB"],"cable_type":"Maximum Vertical Sag","value":0.1}"""),
-            ("assign_sap_object_data", """{"kind":"cable","objects":["BTN CAB"],"tables":{"Cable Output Stations":[{"Segments":4}]}}""")]);
+            ("assign_sap_object_data", """{"kind":"cable","objects":["BTN CAB"],"tables":{"Cable Output Station Assignments":[{"StationType":"MinNumSta","MinNumSta":4}]}}""")]);
         yield return ("a tendon drawn, then its profile set", [
             ("define_tendon_section", $$"""{"name":"BTN TENDON","material":"{{m.Materials.FirstOrDefault(q => q.Type.Equals("Tendon", StringComparison.OrdinalIgnoreCase))?.Name ?? m.Materials[0].Name}}","strand_area":0.0001}"""),
             ("draw_sap_object", $$"""{"kind":"tendon","name":"BTN TEN","points":[{{P(x, y, z)}},{{P(x + 3, y, z)}}]}"""),
@@ -103,6 +106,13 @@ static class SdbButtonTests
         yield return ("a seismic and a wind code load", [
             ("set_lateral_load", """{"name":"CPM-EQ","kind":"seismic","code":"ASCE 7-16"}"""),
             ("set_lateral_load", """{"name":"CPM-W","kind":"wind","code":"ASCE 7-16"}""")]);
+        // A new tendon or solid has no SAP2000 save showing its records yet, so the save refuses each by name
+        // (every-command test 2026-12-06). The cable is drawn in "a cable drawn, then its shape set and its data assigned".
+        var steel = m.Materials.FirstOrDefault(q => q.Type.Equals("Tendon", StringComparison.OrdinalIgnoreCase))?.Name ?? m.Materials.FirstOrDefault(q => q.Type.Equals("Steel", StringComparison.OrdinalIgnoreCase))?.Name ?? m.Materials[0].Name;
+        var z0 = m.Stories[^1].Elevation;
+        yield return ("a tendon section defined, then a tendon drawn with it", [
+            ("define_tendon_section", $$$"""{"name":"BTN TENDON","material":"{{{steel}}}","strand_area":0.0001}"""),
+            ("draw_sap_object", $$$"""{"kind":"tendon","name":"BTN TEN","property":"BTN TENDON","points":[{{{P(pt.X, pt.Y, z0)}}},{{{P(pt.X + 3, pt.Y, z0)}}}]}""")]);
     }
 
     static void Sequence(string model, (string Tool, string Args)[] steps)
@@ -262,6 +272,8 @@ static class SdbButtonTests
 
     static void Run(string model, string tool, string args)
     {
+        // A command SAP2000 has not is hidden on a SAP2000 model (ToolPrograms; Ahmed 2026-12-06), so it is no button here.
+        if (!CsiProMax.Assistant.Tools.ToolPrograms.Has(CsiProMax.Model.ProgramOptions.Sap2000, tool)) return;
         var engine = Fresh(model, out var work);
         try
         {
@@ -272,8 +284,8 @@ static class SdbButtonTests
             var was = CsiProMax.Model.ModelFile.ToJson(engine.Model);
             var result = Call(tool, args);
             var (text, failed) = (result.Text, result.IsError);
-            // A form SAP2000 does not have (P-Delta Options, Live Load Reduction Factors, Spring Properties) answers so and changes nothing.
-            if (failed && tool is "define_pdelta" or "set_live_load_reduction" or "define_spring" && text.Contains("SAP2000 has no", StringComparison.Ordinal)) return;
+            // A form SAP2000 does not have (P-Delta Options, Live Load Reduction Factors, Spring Properties, Convert to SD Section) answers so and changes nothing.
+            if (failed && tool is "define_pdelta" or "set_live_load_reduction" or "define_spring" or "define_pier_spandrel" or "set_connection_preferences" or "frame_section_to_sd" && text.Contains("SAP2000 has no", StringComparison.Ordinal)) return;
             if (failed) throw new Exception("the command failed: " + text[..Math.Min(400, text.Length)]);
             // The input must really change the model (Ahmed 2026-12-06: "nothing to write" is no pass), and the change must
             // reach the .SDB: a save that finds the file already holding it dropped the change.

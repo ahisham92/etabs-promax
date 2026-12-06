@@ -480,6 +480,16 @@ public static class HandTools
                     RenameCase(m, was!, name);
                 }
             }
+            // The program's own pattern row the model keeps follows the change: a new type in the program's word, the new
+            // self weight (a SAFE pattern changed from Prestress-Transfer to Dead kept its old row, random edits 2026-12-06).
+            foreach (var (table, rows) in m.DefinitionTables ?? [])
+                if (string.Equals(table, "Load Pattern Definitions", StringComparison.OrdinalIgnoreCase))
+                    foreach (var row in rows.Where(r => r.GetValueOrDefault("LoadPat") == name))
+                    {
+                        if (!row.TryGetValue("DesignType", out var word) || !string.Equals(CsiProMax.S2k.S2kReader.PatternType(word), type, StringComparison.OrdinalIgnoreCase))
+                            row["DesignType"] = CsiProMax.S2k.S2kWriter.DesignType(type);
+                        row["SelfWtMult"] = CsiProMax.CsiTables.CsiTableText.Number(selfWeight);
+                    }
             Place(m);
             return Done($"changed {name}");
         });

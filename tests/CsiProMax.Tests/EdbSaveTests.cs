@@ -189,6 +189,17 @@ static class EdbSaveTests
                 e.AddWall([o0, o1, t1, t0], "W300");
                 e.AddWall([b1, "882", "883", t1], "W300");
             }),
+            // A brace from the base to the top drawn by points: ETABS keeps one object over the eight stories, D21 on ROOF-TOC
+            // (R40, 2026-12-06).
+            ("R40-brace-base-to-roof", e => { var a = e.AddJoint(-144.83585, -25.676548, -10.35); var b = e.AddJoint(-103.28585, -25.676548, 31.200000000000003); e.AddBrace(a, b, "D900"); }),
+            // An area drawn by points on a 45-degree plane up one story: ETABS 23.2 has no ramp object, it keeps a wall,
+            // W226 on Tunnel ROOF, with the floor section it was given (R41, 2026-12-06).
+            ("R41-ramp", e =>
+            {
+                var a = e.AddJoint(-144.83585, -25.676548, -10.35); var b = e.AddJoint(-137.58585, -25.676548, -10.35);
+                var c = e.AddJoint(-137.58585, -18.426548, -3.0999999999999996); var d = e.AddJoint(-144.83585, -18.426548, -3.0999999999999996);
+                e.AddWall([a, b, c, d], "D600");
+            }),
             ("R26-null-line", e => { var a = e.AddJoint(990, 990, 11.4); var b = e.AddJoint(990, 995, 11.4); e.AddNullLine(a, b); }),
         })
             yield return ($"edb save: {file} written as ETABS deletes it", () =>
@@ -205,13 +216,13 @@ static class EdbSaveTests
                 var left = ProgramFileDiff.Of(model, theirs, new HashSet<int> { 9, 10, 11 })
                     .Where(d => !(d.Section == 1 && d.Path.EndsWith("/ProjectInformation@6/14")))
                     .Where(d => !mesh.Any(d.Path.Contains))
-                    // R23, R24 (request 08) and R32 all carry the same 557 changes to the shear wall design sections, whatever
+                    // R23, R24 (request 08), R32, R40 and R41 all carry the same 557 changes to the shear wall design sections, whatever
                     // object was added: ETABS's own design records from that PC session, not the edit.
-                    .Where(d => !((file.StartsWith("R2", StringComparison.Ordinal) || file.StartsWith("R3", StringComparison.Ordinal)) && d.Section == 8 && d.Path.Contains("/WallSection/")))
+                    .Where(d => !((file.StartsWith("R2", StringComparison.Ordinal) || file.StartsWith("R3", StringComparison.Ordinal) || file.StartsWith("R4", StringComparison.Ordinal)) && d.Section == 8 && d.Path.Contains("/WallSection/")))
                     // R35: ETABS worked the wall's and the opening's area, tributary shares and polar moment again with the
                     // opening in, in another order of sums: they differ from the Engine's in the 15th-16th digit only.
-                    // R37: the same for wall pieces, and their perimeter (field 23).
-                    .Where(d => !((file.StartsWith("R35", StringComparison.Ordinal) || file.StartsWith("R37", StringComparison.Ordinal)) && System.Text.RegularExpressions.Regex.IsMatch(d.Path, @"/Shell@30/(21/\d|22|23|26)$")
+                    // R37: the same for wall pieces, and their perimeter (field 23); R41 for a sloping wall's polar moment.
+                    .Where(d => !((file.StartsWith("R35", StringComparison.Ordinal) || file.StartsWith("R37", StringComparison.Ordinal) || file.StartsWith("R41", StringComparison.Ordinal)) && System.Text.RegularExpressions.Regex.IsMatch(d.Path, @"/Shell@30/(21/\d|22|23|26)$")
                         && double.TryParse(d.Ours, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var o)
                         && double.TryParse(d.Theirs, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var t)
                         && Math.Abs(o - t) <= 1e-14 * Math.Max(1, Math.Max(Math.Abs(o), Math.Abs(t)))))
@@ -390,6 +401,28 @@ static class EdbSaveTests
         });
 
         // Draw > Draw Braces (add_braces) on the top story across the model's plan, as the every-button test draws it.
+        // Joint Assignments - Floor Meshing Option on joints the file has (every-command test 2026-12-06: define_table_rows set
+        // four LVL 02-TOC joints to Yes, and nothing wrote them): written into the joints' field 48, read back as set.
+        yield return ("edb save: a joint's floor meshing option is written", () =>
+        {
+            var model = EdbSave.Open(copy);
+            static bool In(PointAssign a) => a.Extra.Any(l => l.Contains("INCLUDEINANALYSISMESH"));
+            // Joints out of the mesh go in; one in it goes out.
+            var outOf = model.PointAssigns.Where(a => !In(a)).Take(3).ToList();
+            var inIt = model.PointAssigns.First(In);
+            foreach (var a in outOf) a.Extra.Add(["INCLUDEINANALYSISMESH", "\"Yes\""]);
+            inIt.Extra.RemoveAll(l => l.Contains("INCLUDEINANALYSISMESH"));
+            var (story, points) = ("", outOf.Select(a => a.Point + "@" + a.Story).ToList());
+            var r = EdbSave.Save(copy, model, Out("floor-mesh"));
+            Check(r.Written, $"not written ({story}, {string.Join(" ", points)}): edits {string.Join("; ", r.Edits)}; refused " + string.Join("; ", r.Refused));
+            var back = EdbSave.Open(Out("floor-mesh"));
+            foreach (var a in outOf)
+                Check(back.PointAssigns.Any(b => b.Point == a.Point && b.Story == a.Story && In(b)), $"joint {a.Point} at {a.Story} not in the mesh when read back");
+            Check(!back.PointAssigns.Any(b => b.Point == inIt.Point && b.Story == inIt.Story && In(b)), $"joint {inIt.Point} at {inIt.Story} still in the mesh");
+            var again = EdbSave.Save(Out("floor-mesh"), back, Out("floor-mesh-2"));
+            Check(again.Edits.Count == 0 && again.Refused.Count == 0, "second save: " + string.Join(" | ", again.Refused.Concat(again.Edits)));
+        });
+
         yield return ("edb save: a new brace on new joints is written", () =>
         {
             var model = EdbSave.Open(copy);

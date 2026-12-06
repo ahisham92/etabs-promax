@@ -157,6 +157,33 @@ public static partial class EdbSave
                 before = WithTables(E2kReader.Read(movedText), before);
             }
         }
+        // Beams reversed (reverse_frames, Edit > Edit Frames > Reverse Frame Connectivity): the file's own model is read as
+        // after the reverse, and the reverses go first (EdbEdits.ReverseFrame, ETABS 23.2's saves X01 and X02).
+        var reverses = Reverses(file, before, planned, names, refused);
+        if (reverses.Count > 0)
+        {
+            var reversedText = E2kWriter.Write(before);
+            foreach (var r in reverses)
+            {
+                // Its hinges stay where they are along it: each relative distance x becomes 1 - x (ModelOps.Reverse).
+                reversedText = Regex.Replace(reversedText, @"^(\s*HINGEASSIGN\s+""" + Regex.Escape(r.From) + @"""\s+""" + Regex.Escape(r.Story) + @"""\s.*?\bRDISTANCE\s+)(\S+)",
+                    m => m.Groups[1].Value + (double.TryParse(m.Groups[2].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var x) ? E2kText.Number(1 - x) : m.Groups[2].Value), RegexOptions.Multiline);
+                string Connect(string label, string from, string to) => @"^(\s*LINE\s+)""" + Regex.Escape(label) + @"""(\s+BEAM\s+)""" + Regex.Escape(from) + @"""(\s+)""" + Regex.Escape(to) + @"""(.*)$";
+                if (r.From == r.To)
+                    reversedText = Regex.Replace(reversedText, Connect(r.From, r.PointI, r.PointJ),
+                        m => $"{m.Groups[1].Value}\"{r.From}\"{m.Groups[2].Value}\"{r.PointJ}\"{m.Groups[3].Value}\"{r.PointI}\"{m.Groups[4].Value}", RegexOptions.Multiline);
+                else
+                {
+                    // Another story's beam keeps the bay (X02): the reversed one is a line of its own under the Engine's label.
+                    reversedText = Regex.Replace(reversedText, Connect(r.From, r.PointI, r.PointJ),
+                        m => m.Value + "\n" + $"  LINE  \"{r.To}\"  BEAM  \"{r.PointJ}\"  \"{r.PointI}\"  0", RegexOptions.Multiline);
+                    reversedText = Regex.Replace(reversedText, @"""" + Regex.Escape(r.From) + @"""(\s+)""" + Regex.Escape(r.Story) + @"""", m => $"\"{r.To}\"{m.Groups[1].Value}\"{r.Story}\"");
+                    names.Frames[(r.To, r.Story)] = names.Frames[(r.From, r.Story)];
+                    names.Frames.Remove((r.From, r.Story));
+                }
+            }
+            before = WithTables(E2kReader.Read(reversedText), before);
+        }
         // Frames and areas relabelled in place (relabel_objects, Edit > Auto Relabel All): the same objects under other
         // labels. The bays are renamed first and the rest of the plan sees the Engine's model under the file's labels.
         var (lineLabels, areaLabels) = LabelRenames(before, planned);
@@ -196,7 +223,10 @@ public static partial class EdbSave
             ModelOps.RenameLabels(planned, lineLabels.ToDictionary(x => x.Value, x => x.Key), areaLabels.ToDictionary(x => x.Value, x => x.Key));
         }
         var autos = new Dictionary<string, string>(StringComparer.Ordinal);
-        var plan = Plan(before, planned, names, refused, edits, autos);
+        // The frame sections ETABS computed (an outline of their own): a section the program only defaults (ConcBm and
+        // ConcCol of a new model, which have no outline and the program's rough values) is never copied.
+        var fileModel = new Lazy<ProgramModel>(() => ProgramModel.Open(file));
+        var plan = Plan(before, planned, names, refused, edits, autos, name => EdbEdits.HasOutline(fileModel.Value, name));
         AssignRowSteps(before, planned, names, plan, edits, refused);
         // A beam overwrite's LLRF into the frame's design record (edits3 184).
         FrameRowPlan(planned, file, names, plan, edits);
@@ -208,6 +238,13 @@ public static partial class EdbSave
             var what = $"move point {from} to {N(x)} {N(y)} as {to}, beam {beam} relabelled {newBeam}";
             Action<EdbEdits> move = e => { e.Safe20MovePoint(from, to, x, y); e.RenameLabels(new Dictionary<string, string> { [beam] = newBeam }, new Dictionary<string, string>()); };
             plan.Insert(0, (what, move));
+            edits.Insert(0, what);
+        }
+        foreach (var r in Enumerable.Reverse(reverses))
+        {
+            var what = $"reverse beam {r.To} at {r.Story} (joint {r.PointJ} to {r.PointI})";
+            var unique = names.Frames[(r.To, r.Story)];
+            plan.Insert(0, (what, e => { e.NewLabel = r.To; e.ReverseFrame(unique); e.NewLabel = null; }));
             edits.Insert(0, what);
         }
         if (lineStandIns.Count + areaStandIns.Count > 0)
@@ -620,7 +657,7 @@ public static partial class EdbSave
         + @"|^new column |^add wall property |^add (drop|footing|mat) slab property |^new area .+ at .+: (wall [^()]+ \(with its new corner joints\)|opening)$|^frame .+: (UNIFF|TRAPF) [123] in |^frame .+: point load ",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
-    static List<(string What, Action<EdbEdits> Step)> Plan(StructuralModel was, StructuralModel now, EdbModel.ObjectNames names, List<string> refused, List<string> edits, Dictionary<string, string> autos)
+    static List<(string What, Action<EdbEdits> Step)> Plan(StructuralModel was, StructuralModel now, EdbModel.ObjectNames names, List<string> refused, List<string> edits, Dictionary<string, string> autos, Func<string, bool> outlined)
     {
         var plan = new List<(string, Action<EdbEdits>)>();
         void Do(string what, Action<EdbEdits> step) { plan.Add((what, step)); edits.Add(what); }
@@ -893,12 +930,23 @@ public static partial class EdbSave
             // the Engine's; its modifiers and a beam's bar materials and covers are then set to the Engine's own.
             var bars = DefineTables.Rebar(now, f.Name);
             // From a section the save keeps (a section renamed in the Engine reads as deleted plus added: CPM-B300 -> CPM-B350).
-            bool KeptSection(FrameSection w) => now.FrameSections.Any(n => n.Name == w.Name);
+            // From a section ETABS computed (00-base, every-command test 2026-12-06: ConcBm has no outline to copy).
+            bool KeptSection(FrameSection w) => now.FrameSections.Any(n => n.Name == w.Name) && outlined(w.Name);
             var kin = was.FrameSections.Where(w => Rect(w) && KeptSection(w) && w.Material == f.Material && DefineTables.Rebar(was, w.Name)?.GetValueOrDefault("TYPE") == bars?.GetValueOrDefault("TYPE")).ToList();
             var like = Like(kin, f, ["D", "B"]) ?? kin.LastOrDefault();
             // A material with no rectangle of its own yet (just added): a rectangle of another concrete, given this material.
             var otherMaterial = like is null;
             like ??= was.FrameSections.LastOrDefault(w => Rect(w) && KeptSection(w) && DefineTables.Rebar(was, w.Name)?.GetValueOrDefault("TYPE") == bars?.GetValueOrDefault("TYPE"));
+            // A beam where the file has no computed beam rectangle (00-base: ConcBm only defaulted): a column rectangle, of the
+            // same material where there is one, made a beam by SetBeamRebar below as ETABS's own SetRebarBeam does (153 of series 3).
+            var beam = bars is not null && bars.GetValueOrDefault("TYPE") == "Beam";
+            if (like is null && beam)
+            {
+                var columns = was.FrameSections.Where(w => Rect(w) && KeptSection(w) && DefineTables.Rebar(was, w.Name)?.GetValueOrDefault("TYPE") == "Column").ToList();
+                like = Like(columns.Where(w => w.Material == f.Material).ToList(), f, ["D", "B"]) ?? columns.LastOrDefault(w => w.Material == f.Material);
+                otherMaterial = like is null;
+                like ??= columns.LastOrDefault();
+            }
             // A concrete trapezoid (Ahmed 2026-12-05: accepted with the torsion constant not ETABS's own, EdbEdits.AddTrapezoidSection),
             // from a column rectangle with bars, of the same material where the file has one.
             if (f.Shape.Equals("Concrete Trapezoid", StringComparison.OrdinalIgnoreCase) && f.Number("D") is { } td && f.Number("B") is { } tb && f.Number("BB") is { } tbb)
@@ -1139,7 +1187,15 @@ public static partial class EdbSave
             if (line.Kind == LineKind.Beam && line.StoriesBelowI == 0 && Joint(line.PointI, story) is { } ji && Joint(line.PointJ, story) is { } jj)
             {
                 var beamAngle = Number(a.Extra, "ANG") ?? 0;
-                Do($"{label}: {section}", e => { e.NewLabel = lab; var made = newFrames[(lab, story)] = e.AddFrame(ji, jj, section); e.NewLabel = null; if (beamAngle != 0) e.SetFrameAngle(made, beamAngle); });
+                // The Engine's cardinal point where the beam copied holds another (00-base's beams hold none, the Engine's
+                // new beam 8, top centre: every-command test 2026-12-06), as on the beams ETABS drew on the run copy.
+                var beamCardinal = Number(a.Extra, "CARDINALPT");
+                Do($"{label}: {section}", e =>
+                {
+                    e.NewLabel = lab; var made = newFrames[(lab, story)] = e.AddFrame(ji, jj, section); e.NewLabel = null;
+                    if (beamAngle != 0) e.SetFrameAngle(made, beamAngle);
+                    if (beamCardinal is { } cp && e.CardinalPointOf(made) != (int)cp) e.SetDrawnCardinalPoint(made, (int)cp);
+                });
                 continue;
             }
             // A beam whose ends are not joints in the file yet: the joints are added first, at the story's level, on the
@@ -1147,6 +1203,7 @@ public static partial class EdbSave
             if (line.Kind == LineKind.Beam && line.StoriesBelowI == 0 && si >= 0 && now.Point(line.PointI) is { } pi && now.Point(line.PointJ) is { } pj)
             {
                 var z = now.Elevation(si);
+                var newCardinal = Number(a.Extra, "CARDINALPT");
                 Do($"{label}: {section} (with its new joints)", e =>
                 {
                     string End(PlanPoint p)
@@ -1158,15 +1215,16 @@ public static partial class EdbSave
                         return newJoints[(p.Name, story)] = j;
                     }
                     var (a1, a2) = (End(pi), End(pj));
-                    e.NewLabel = lab; newFrames[(lab, story)] = e.AddFrame(a1, a2, section); e.NewLabel = null;
+                    e.NewLabel = lab; var made = newFrames[(lab, story)] = e.AddFrame(a1, a2, section); e.NewLabel = null;
+                    if (newCardinal is { } cp && e.CardinalPointOf(made) != (int)cp) e.SetDrawnCardinalPoint(made, (int)cp);
                 });
                 continue;
             }
-            // A brace from the level below to this story's level, or on this story between points below its level (DZ): its
-            // joints are added first where the file has none.
+            // A brace from a level below (one story or several) to this story's level, or on this story between points below
+            // its level (DZ): its joints are added first where the file has none.
             // A column inside one story between two points (a vertical member drawn as a brace, kept as ETABS keeps it, R32)
             // goes the same way: the writer makes a vertical one a column.
-            if ((line.Kind == LineKind.Brace || line.Kind == LineKind.Column && line.StoriesBelowI == 0 && line.PointI != line.PointJ) && line.StoriesBelowI is 0 or 1 && si - line.StoriesBelowI >= 0 && now.Point(line.PointI) is { } bi && now.Point(line.PointJ) is { } bj2)
+            if ((line.Kind == LineKind.Brace || line.Kind == LineKind.Column && line.StoriesBelowI == 0 && line.PointI != line.PointJ) && line.StoriesBelowI >= 0 && si - line.StoriesBelowI >= 0 && now.Point(line.PointI) is { } bi && now.Point(line.PointJ) is { } bj2)
             {
                 var below = now.Stories[si - line.StoriesBelowI].Name;
                 var (zb, zt) = (now.Elevation(si - line.StoriesBelowI), now.Elevation(si));
@@ -1219,6 +1277,11 @@ public static partial class EdbSave
         {
             if (names.Areas.ContainsKey((a.Label, a.Story))) continue;
             var area = now.Areas.Find(x => x.Label == a.Label);
+            // A wall opening kept as its own AREA line (after Divide Walls for Openings and Auto Relabel All: every-command
+            // test 2026-12-06), taken as the null area it is, so it goes as a wall opening below.
+            if (area is null && SlabDefs.IsOpening(a) && SlabDefs.OpeningAreas(now).Find(o => o.Area.Label == a.Label && o.Story == a.Story).Area is { } lineOpening
+                && lineOpening.PointNames.Select(n => now.Point(n)?.Below).Distinct().Count() == 2)
+                area = lineOpening;
             var label = $"new area {a.Label} at {a.Story}";
             // An opening on four new plan points of one level (draw_opening), as series 3's 120 added one; the Engine and
             // the reader both keep it as AREA "x" AREA n (SlabDefs.Openings).
@@ -2049,6 +2112,40 @@ public static partial class EdbSave
     static string Stories(IEnumerable<string> s) => string.Join("|", s.Order(StringComparer.Ordinal));
     static string LineKey(StructuralModel m, LineObject l) => $"{l.Kind}|{l.PointI}|{l.PointJ}|{l.StoriesBelowI}|{Stories(m.LineAssigns.Where(a => a.Label == l.Label).Select(a => a.Story))}";
     static string AreaKey(StructuralModel m, AreaObject a) => $"{a.Kind}|{string.Join(",", a.PointNames)}|{string.Join(",", a.StoriesBelow)}|{Stories(m.AreaAssigns.Where(x => x.Label == a.Label).Select(x => x.Story))}";
+
+    /// <summary>Level beams the Engine reversed (ModelOps.Reverse): one alone on its label keeps the label with its ends
+    /// swapped; one whose label other stories use comes back under a new label, as the Engine gives it. Each with its
+    /// label in the file, its label in the Engine, its story and its ends in the file.</summary>
+    static List<(string From, string To, string Story, string PointI, string PointJ)> Reverses(ProgramFile file, StructuralModel was, StructuralModel now, EdbModel.ObjectNames names, List<string> refused)
+    {
+        var found = new List<(string, string, string, string, string)>();
+        if (file.Program.StartsWith("SAFE", StringComparison.Ordinal)) return found;
+        static bool Level(LineObject? l) => l is { Kind: LineKind.Beam, StoriesBelowI: 0 } && l.PointI != l.PointJ;
+        foreach (var l in now.Lines.Where(Level))
+        {
+            var stories = now.LineAssigns.Where(a => a.Label == l.Label).Select(a => a.Story).ToList();
+            if (was.Line(l.Label) is { } w)
+            {
+                if (!Level(w) || w.PointI != l.PointJ || w.PointJ != l.PointI) continue;
+                var wasStories = was.LineAssigns.Where(a => a.Label == l.Label).Select(a => a.Story).ToList();
+                if (stories.Count != 1 || wasStories.Count != 1 || stories[0] != wasStories[0] || !names.Frames.ContainsKey((l.Label, stories[0])))
+                {
+                    refused.Add($"reversing beam {l.Label} on {stories.Count} stories in one go is not written into the .EDB by the Engine yet");
+                    continue;
+                }
+                found.Add((l.Label, l.Label, stories[0], w.PointI, w.PointJ));
+                continue;
+            }
+            if (stories.Count != 1) continue;
+            var story = stories[0];
+            var from = was.LineAssigns.Where(b => b.Story == story && !now.LineAssigns.Any(x => x.Label == b.Label && x.Story == story)
+                    && was.Line(b.Label) is { } o && Level(o) && o.PointI == l.PointJ && o.PointJ == l.PointI && names.Frames.ContainsKey((b.Label, story)))
+                .Select(b => b.Label).ToList();
+            if (from.Count != 1) continue;
+            found.Add((from[0], l.Label, story, l.PointJ, l.PointI));
+        }
+        return found;
+    }
 
     static (Dictionary<string, string> Lines, Dictionary<string, string> Areas) LabelRenames(StructuralModel was, StructuralModel now)
     {

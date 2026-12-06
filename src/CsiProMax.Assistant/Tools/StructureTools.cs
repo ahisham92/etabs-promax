@@ -174,6 +174,7 @@ public static class StructureTools
     private static JsonNode DefineLabel(JsonElement a, ICsiLink e)
     {
         var link = Offline(e);
+        NoPiersOnSap2000(link.Model);
         var kind = a.Need("kind").ToLowerInvariant();
         if (kind is not ("pier" or "spandrel")) throw new ToolInputException("kind is pier or spandrel.");
         var name = a.Need("name"); Name(name);
@@ -221,9 +222,19 @@ public static class StructureTools
 
     private static bool Has(JsonElement a, string name) => a.ValueKind == JsonValueKind.Object && a.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String;
 
+    /// <summary>SAP2000 has no pier or spandrel labels (ETABS's shear wall design; SAP2000 26.3's table list has no pier or
+    /// spandrel table): a label set on a SAP2000 model was kept only in the Engine and the .SDB save found nothing to write
+    /// (define_pier_spandrel spandrel on D19011, every-command test 2026-12-06). Refused by name, as define_pdelta is.</summary>
+    private static void NoPiersOnSap2000(StructuralModel m)
+    {
+        if (m.Target == ProgramOptions.Sap2000)
+            throw new ToolInputException("SAP2000 has no pier or spandrel labels: they are ETABS's shear wall design. In SAP2000 group the walls (define_group) and cut forces with a section cut."); // ETABS itself
+    }
+
     private static JsonNode AssignLabel(JsonElement a, ICsiLink e)
     {
         var link = Offline(e);
+        NoPiersOnSap2000(link.Model);
         var m0 = link.Model;
         var objects = Objects(a);
         string? pier = Has(a, "pier") ? a.Text("pier") : null, spandrel = Has(a, "spandrel") ? a.Text("spandrel") : null;

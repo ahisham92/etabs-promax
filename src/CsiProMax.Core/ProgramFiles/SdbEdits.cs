@@ -1283,12 +1283,21 @@ public sealed partial class SdbEdits
         Unlocked();
         var points = List("Points");
         var p = Find(points, JName, name, "joint", "S_POINTOBJECTS", 3);
-        if (p != points[^1]) throw Refused($"deleting joint {name}, which is not the last one; the places of the joints after it would move, which the saves did not show");
         if (p.Items![JConnected].Number != 0 || p.Items[JRestraint].Number != 0) throw Refused($"deleting joint {name}, which has objects or a restraint");
-        var place = points.Count;
+        var place = points.IndexOf(p) + 1;
         if (References(root, place, "Point", "Joint")) throw Refused($"deleting joint {name}, which a load or assignment refers to");
-        points.RemoveAt(points.Count - 1);
-        Recount("Points");
+        if (place == points.Count) { points.RemoveAt(points.Count - 1); Recount("Points"); return; }
+        // A joint before others (sap-kind-fg G02, D19011 2026-12-06: free joint 212 deleted with DeleteSpecialPoint; G01 the
+        // joint Merge Joints takes away): the joints after it move down one place, and so does every reference to them in
+        // the frames, areas, restraints, joint loads and groups (RemoveJoint, as a corner left alone goes with its area).
+        // Any other field naming a joint at or after it was not in the saves and is refused.
+        var skip = new HashSet<Value>(ReferenceEqualityComparer.Instance);
+        foreach (var fr in List("Frames")) { skip.Add(fr.Items![FJointI]); skip.Add(fr.Items[FJointJ]); }
+        foreach (var r in root.Field("Restraints")?.Items ?? []) if (r.Field("Point") is { } rp) skip.Add(rp);
+        foreach (var r in root.Field("JointForceLoads")?.Items ?? []) if (r.Field("Point") is { } lp) skip.Add(lp);
+        if (OtherReference(root, "", place, ["Point", "Joint"], skip) is { } other)
+            throw Refused($"deleting joint {name}: {other} refers to a joint after it, and renumbering that reference was not in the saves");
+        RemoveJoint(place);
     }
 
     /// <summary>Deletes the last area when nothing loads it and no group lists it, as AreaObj.Delete does (sap-writer
@@ -1535,6 +1544,59 @@ public sealed partial class SdbEdits
         cases.Add(loadCase);
         Recount("LoadCases");
         SetCaseLoads(name, loads);
+    }
+
+    /// <summary>Adds a nonlinear static case with its load patterns and factors and P-Delta geometric nonlinearity, as
+    /// StaticNonlinear.SetCase, SetLoads and SetGeometricNonlinearity(P-Delta) do (sap-kinds-am N01 against the pile
+    /// P01, SAP2000 26.3, Ahmed's PC 2026-12-06: ULT-NL with DEAD 1.2 and Live 1.7). The record is the linear static case
+    /// <see cref="AddStaticCase"/> makes, with only what N01 showed changing: case type 2, no second name, field 5 0,
+    /// byte 4 of field 6 a 2, the first byte of geometric nonlinearity 1 (P-Delta) and, in the load application block,
+    /// the monitored joint's place (1-based): SAP2000's default, the first joint at the highest Z (joint 183 of the pile,
+    /// U1). Every other nonlinear parameter stays SAP2000's default the record holds. Geometric nonlinearity other than
+    /// P-Delta was not in the save and is refused.</summary>
+    public void AddNonlinearStaticCase(string name, IReadOnlyList<(string Pattern, double Factor)> loads, string geometric = "P-Delta")
+    {
+        if (!geometric.Equals("P-Delta", StringComparison.OrdinalIgnoreCase)) throw Refused($"nonlinear static case {name} with geometric nonlinearity {geometric} (only P-Delta was in SAP2000's save)");
+        var joints = List("Points");
+        if (joints.Count == 0) throw NoTemplate("a joint to monitor");
+        var top = 0;
+        for (var i = 1; i < joints.Count; i++) if (joints[i].Items![JZ].Double > joints[top].Items![JZ].Double) top = i;
+        var before = List("LoadCases").Count;
+        // Each design limit state's case list takes an entry for the new case with both numbers 0 (N01: the pile's two
+        // limit states, though its DEAD and Live cases have 2 there).
+        var states = new List<(Value State, Value Count, List<Value> List)>();
+        foreach (var options in root.Field("ComboOptions")?.Items ?? [])
+            foreach (var state in options.Field("LimitStates")?.Items ?? [])
+            {
+                if (state.Field("CaseSelection") is not { } selection || state.Items is not { Count: > 2 } sf || sf[2].Kind != Kind.Int32) throw NoTemplate("a design limit state's case list");
+                var list = selection.Items ?? [];
+                if (list.Count == 0 && sf[2].Number == 0) continue;
+                if (list.Count != before || sf[2].Number != before || list[0] is not { Class: "S_ComboLoadCaseSelectionState", Format: 1, Items.Count: 2 })
+                    throw NoTemplate("a design limit state's case list as the saves showed it");
+                states.Add((state, sf[2], list));
+            }
+        AddStaticCase(name, loads);
+        foreach (var (state, count, list) in states)
+        {
+            var entry = Clone(list[0]);
+            entry.Items![0].Number = 0;
+            entry.Items[1].Number = 0;
+            list.Add(entry);
+            count.Number = list.Count;
+            Count(state.Field("CaseSelection")!);
+        }
+        var c = List("LoadCases")[^1];
+        var block = c.Field("NonlinearDisp")?.Items is [{ Items: [{ Kind: Kind.Raw } disp] }] ? disp : null;
+        if (c.Items![5].Kind is not (Kind.Int32 or Kind.Int16 or Kind.Byte) || c.Items[6] is not { Kind: Kind.Raw, Bytes.Length: > 4 } six
+            || c.Field("Nonlinearity")?.Items is not [{ Kind: Kind.Raw, Bytes.Length: > 1 } nonlinear] || block is not { Bytes.Length: >= 8 })
+            throw NoTemplate("a load case record of the shape SAP2000 26.3 saved");
+        SetText(c.Field("Name2")!, "");
+        c.Field("Type")!.Number = 2;
+        c.Items[5].Number = 0;
+        six.Bytes = (byte[])six.Bytes.Clone(); six.Bytes[4] = 2;
+        nonlinear.Bytes = (byte[])nonlinear.Bytes.Clone(); nonlinear.Bytes[1] = 1;
+        block.Bytes = (byte[])block.Bytes.Clone();
+        BinaryPrimitives.WriteInt32LittleEndian(block.Bytes.AsSpan(4), top + 1);
     }
 
     /// <summary>Gives a linear static case its list of load patterns and scale factors, as StaticLinear.SetLoads does
@@ -1908,6 +1970,36 @@ public sealed partial class SdbEdits
         SetText(r.Field("Guid")!, Guid.NewGuid().ToString("D"));
         // big-test D02 (D19011 joint 76, before joints that have forces): SAP2000 adds it at the end of the list.
         Append("JointForceLoads", r, "Point", place, "a joint force", atEnd: true);
+    }
+
+    /// <summary>The joint force record of a joint in a pattern, in the global system, with these six values (as the file's
+    /// table gives them), or a refusal naming it.</summary>
+    Value JointForce(string joint, string pattern, double[] was)
+    {
+        var place = PointPlace(joint);
+        var pat = PatternPlace1(pattern);
+        static bool Same(double a, double b) => a == b || Math.Abs(a - b) <= 1e-12 * Math.Max(Math.Abs(a), Math.Abs(b));
+        return (root.Field("JointForceLoads")?.Items ?? []).FirstOrDefault(r => Is(r, "TYJFLoad", 1) && r.Field("Point")?.Number == place && r.Field("Pattern")?.Number == pat
+                && r.Field("CoordSys")?.Number == 0 && r.Field("Values")?.Items is { } v && v.Count == was.Length && v.Select((x, i) => Same(x.Double, was[i])).All(b => b))
+            ?? throw new InvalidDataException($"The file has no joint force on joint {joint} in {pattern} of those values.");
+    }
+
+    /// <summary>Changes the six values of a joint force already in the file, in its own record (its place, pattern, system
+    /// and GUID stay): a code's story forces given again (set_lateral_load called twice on D19011, every-command test
+    /// 2026-12-06) change each joint's force in the pattern. The read-back proves the table.</summary>
+    public void ChangeJointForce(string joint, string pattern, double[] was, double[] values)
+    {
+        if (values.Length != 6 || was.Length != 6) throw new ArgumentException("A joint force is six values: F1 F2 F3 M1 M2 M3.");
+        Unlocked();
+        SetDoubles(JointForce(joint, pattern, was).Field("Values")!, values);
+    }
+
+    /// <summary>Takes a joint force out of the file's list (nothing else names a joint force by its place).</summary>
+    public void DeleteJointForce(string joint, string pattern, double[] was)
+    {
+        Unlocked();
+        root.Field("JointForceLoads")!.Items!.Remove(JointForce(joint, pattern, was));
+        Recount("JointForceLoads");
     }
 
     /// <summary>A joint's added mass, as PointObj.SetMass does in the joint's own system (x053: joint 14, 1 and 1 in U1 and
@@ -2357,24 +2449,38 @@ public sealed partial class SdbEdits
             reshaped.Add((a, level ? shape with { Axes = null } : shape));
         }
         var moved = new List<(Value Frame, double Length, double[] Axes)>();
+        var lengthOnly = new List<(Value Frame, double Length)>();
         foreach (var fr in frames)
         {
             var g = fr.Items!;
             var frameName = g[FName].Text;
             if (!Is(fr, "S_LINEOBJECTS", 4) || g[FAxes].Items?.Count != 9 || g[FAxes2].Items?.Count != 9) throw NoTemplate("a frame's local axes");
-            if (g[FAngle].Bytes.Any(b => b != 0)) throw Refused($"moving joint {name}, which turned frame {frameName} is connected to");
             // Field 17 (end offsets) stays as it was (D19011 D10: frame 41 with offsets).
             Value Other(int at) => Item(points, (int)g[at].Number, "joint");
             (double X, double Y, double Z) End(int at) => Other(at) == joint ? (x, y, z) : (Other(at).Items![JX].Double, Other(at).Items![JY].Double, Other(at).Items![JZ].Double);
+            (double X, double Y, double Z) Was(int at) => (Other(at).Items![JX].Double, Other(at).Items![JY].Double, Other(at).Items![JZ].Double);
             var (i, j) = (End(FJointI), End(FJointJ));
             double ex = j.X - i.X, ey = j.Y - i.Y, ez = j.Z - i.Z;
             var length = Math.Sqrt(ex * ex + ey * ey + ez * ez);
+            if (g[FAngle].Bytes.Any(b => b != 0))
+            {
+                // A turned frame that keeps its direction (a column whose top joint goes up) changes only its two lengths
+                // (sap-kind-fg F02, D19011 2026-12-06: column 60 at angle 180, joint 21 up 0.5 m). A turned frame that
+                // changes direction was not in the saves and is refused.
+                var (wi, wj) = (Was(FJointI), Was(FJointJ));
+                double wx = wj.X - wi.X, wy = wj.Y - wi.Y, wz = wj.Z - wi.Z; var wl = Math.Sqrt(wx * wx + wy * wy + wz * wz);
+                if (length <= 0 || wl <= 0 || Math.Abs(ex / length - wx / wl) > 1e-12 || Math.Abs(ey / length - wy / wl) > 1e-12 || Math.Abs(ez / length - wz / wl) > 1e-12)
+                    throw Refused($"moving joint {name}, which turned frame {frameName} is connected to, so that the frame turns");
+                lengthOnly.Add((fr, length));
+                continue;
+            }
             var sine = Math.Sqrt(ex * ex + ey * ey) / length;
             // Field 51 stays as it was: the pile model keeps 2 on its 66 sloping frames and 1 on columns off plumb.
             // Its stations stay as they were, by spacing too (D19011 D09: frame 85).
             moved.Add((fr, length, FrameAxes(ex, ey, ez)));
         }
         SetPlace(f, x, y, z);
+        foreach (var (fr, length) in lengthOnly) { SetDouble(fr.Items![FLength], length); SetDouble(fr.Items[FLength2], length); }
         foreach (var (fr, length, axes) in moved)
         {
             SetDouble(fr.Items![FLength], length);
@@ -2595,6 +2701,10 @@ public sealed partial class SdbEdits
         if (f[FOptions] is { Kind: Kind.Raw } options) options.Bytes = new byte[options.Bytes.Length];
         foreach (var r in f[FReleases].Items ?? []) if (r.Items is null && r.Kind is Kind.Int32 or Kind.Int16 or Kind.Byte or Kind.Int64) r.Number = 0;
         f[39].Number = 1;
+        // A new frame's cardinal point is 10 (centroid), with no insertion record: a template with its cardinal point set
+        // (P01's CPM-Roof beams at 8, top centre) gave a copy 8 and no record, and setting its insertion point was then
+        // refused (replicate_objects, every-command test 2026-12-06). SetFrameInsertionPoint adds the record.
+        f[FCardinal].Number = 10;
         if (brace)
         {
             f[FOrientation].Number = 3;
@@ -2949,10 +3059,8 @@ public sealed partial class SdbEdits
         if (area <= 0) throw new ArgumentException("A tendon's area is more than 0.");
         var mat = List("Materials").FindIndex(m => m.Field("Name")?.Text == material);
         if (mat < 0) throw new InvalidDataException($"The model has no material {material}.");
-        // The list sits, present or not, in the version block that holds the link properties.
-        var block = root.Items!.FirstOrDefault(v => v.Kind == Kind.Group && v.Items?.Any(x => x.Name == "LinkProperties") == true)
-            ?? throw NoTemplate("the block that holds tendon sections");
-        var present = block.Items!.FirstOrDefault(x => x.Kind == Kind.Present) ?? throw NoTemplate("the tendon sections' place");
+        // The list sits, present or not, in the version block that holds the link properties, after the cables' one.
+        var present = SectionPlace(1);
         var list = present.Items?.FirstOrDefault(x => x.Name == "TendonSections");
         if (list is null)
         {

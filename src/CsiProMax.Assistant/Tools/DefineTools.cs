@@ -34,7 +34,7 @@ public static class DefineTools
             """{"type":"object","required":["section","values"],"properties":{"section":{"type":"string"},"values":{"type":"object","additionalProperties":{"type":["string","number"]}},"sizes":{"type":"object","additionalProperties":{"type":"string"}}}}""",
             Ask.Changes, FrameRebar, a => $"Rebar of {a.Text("section")}"),
         new("define_table_rows",
-            "Define items kept as rows of the program's own definition tables (definition_data lists every table and its fields): generalized displacements, shell uniform load sets, auto construction sequence, walking vibrations, panel zone properties, frame release definitions, slab and wall layers, wall auto select lists and every hinge definition. Sets the rows of one definition by name; rows [] deletes it.",
+            "Define items kept as rows of the program's own definition tables (definition_data lists every table and its fields): generalized displacements, shell uniform load sets, auto construction sequence, walking vibrations, panel zone properties, frame release definitions, slab and wall layers, wall auto select lists, every hinge definition and SAP2000's cable sections (table Cable Section Definitions: Material, Specify Area, Area). Sets the rows of one definition by name; rows [] deletes it.",
             """{"type":"object","required":["table","name","rows"],"properties":{"table":{"type":"string"},"name":{"type":"string"},"rows":{"type":"array","items":{"type":"object"}}}}""",
             Ask.Changes, TableRows, a => $"{a.Text("table")}: {a.Text("name")}"),
         new("program_forms",
@@ -165,6 +165,10 @@ public static class DefineTools
         // SAFE's own tables (cable, solid, area sections, joint patterns, "Hinges Def", "SAFE | ...") are refused on it.
         if (DefineTables.FullName(table) is { } own && link.Model.Target is ProgramOptions.Etabs or "" && !ProgramOptions.HasDefinitionTable(ProgramOptions.Etabs, own))
             throw new ToolInputException($"{StructuralModel.TargetName(ProgramOptions.Etabs)} has no table '{own}': it is another program's. Make the model for that program first (set_model_program).");
+        // And a SAP2000 model only SAP2000's: an ETABS table (an ETABS hinge definition, "Hinge Definitions - Moment M3")
+        // was kept only in the Engine and never reached the .SDB (every-command test on P01 and D19011, 2026-12-06).
+        if (DefineTables.FullName(table) is { } sapOwn && link.Model.Target == ProgramOptions.Sap2000 && !ProgramOptions.HasDefinitionTable(ProgramOptions.Sap2000, sapOwn))
+            throw new ToolInputException($"{StructuralModel.TargetName(ProgramOptions.Sap2000)} has no table '{sapOwn}': it is another program's. Make the model for that program first (set_model_program).");
         return Core(() => link.Edit(m =>
         {
             DefineTables.Set(m, table, name, rows);
