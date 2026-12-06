@@ -58,6 +58,47 @@ static class SdbButtonTests
             ("add_section", """{"name":"CPM-B250x500","kind":"beam","depth":0.5,"width":0.25,"material":"CPM-C35"}"""),
             ("add_beams", $$$"""{"lines":[[{{{N(pt.X)}}},{{{N(pt.Y)}}},{{{N(pt.X + 2)}}},{{{N(pt.Y)}}}]],"stories":["{{{top}}}"],"section":"CPM-B250x500"}""")]);
         yield return ("a Super Dead load pattern", [("add_load_pattern", """{"name":"CPM-SDL","type":"Super Dead","self_weight":0}""")]);
+        // A SAP2000 object made, then changed in the same save (coverage check, 2026-12-06).
+        var (x, y) = (pt.X, pt.Y);
+        var z = m.Stories[0].Elevation + m.Stories.Skip(1).Sum(q => q.Height);
+        string P(double a, double b, double c) => $"[{N(a)},{N(b)},{N(c)}]";
+        yield return ("a dimension line drawn, then deleted", [
+            ("add_dimension_lines", $$"""{"lines":[[{{N(x)}},{{N(y)}},{{N(x + 3)}},{{N(y)}}]]}"""),
+            ("delete_dimension_lines", """{"numbers":[1]}""")]);
+        yield return ("a 2-joint link drawn, then reversed, its property set and edited", [
+            ("define_link", """{"name":"BTN LINK","type":"Linear","dofs":{"U1":{"stiffness":1000}}}"""),
+            ("draw_sap_object", $$"""{"kind":"link","name":"BTN L1","points":[{{P(x, y, z)}},{{P(x + 1, y, z)}}]}"""),
+            ("reverse_objects", """{"kind":"link","objects":["BTN L1"]}"""),
+            ("assign_links", """{"links":["BTN L1"],"angle":30}"""),
+            ("edit_links", """{"links":["BTN L1"],"action":"divide","parts":2}""")]);
+        yield return ("a cable drawn, then its shape set and its data assigned", [
+            ("draw_sap_object", $$"""{"kind":"cable","name":"BTN CAB","points":[{{P(x, y, z)}},{{P(x + 3, y, z)}}]}"""),
+            ("set_cable_tendon_shape", """{"kind":"cable","objects":["BTN CAB"],"cable_type":"Maximum Vertical Sag","value":0.1}"""),
+            ("assign_sap_object_data", """{"kind":"cable","objects":["BTN CAB"],"tables":{"Cable Output Stations":[{"Segments":4}]}}""")]);
+        yield return ("a tendon drawn, then its profile set", [
+            ("define_tendon_section", $$"""{"name":"BTN TENDON","material":"{{m.Materials.FirstOrDefault(q => q.Type.Equals("Tendon", StringComparison.OrdinalIgnoreCase))?.Name ?? m.Materials[0].Name}}","strand_area":0.0001}"""),
+            ("draw_sap_object", $$"""{"kind":"tendon","name":"BTN TEN","points":[{{P(x, y, z)}},{{P(x + 3, y, z)}}]}"""),
+            ("set_cable_tendon_shape", $$"""{"kind":"tendon","objects":["BTN TEN"],"points":[{{P(x, y, z)}},{{P(x + 1.5, y, z - 0.2)}},{{P(x + 3, y, z)}}]}""")]);
+        yield return ("a solid drawn, then two faces switched", [
+            ("draw_sap_object", $$"""{"kind":"solid","name":"BTN S1","points":[{{P(x, y, z)}},{{P(x + 1, y, z)}},{{P(x, y + 1, z)}},{{P(x + 1, y + 1, z)}},{{P(x, y, z + 1)}},{{P(x + 1, y, z + 1)}},{{P(x, y + 1, z + 1)}},{{P(x + 1, y + 1, z + 1)}}]}"""),
+            ("switch_solid_faces", """{"objects":["BTN S1"],"face":1,"with":2}""")]);
+        yield return ("two floors side by side merged to one with a user mesh", [
+            ("add_slabs", $$"""{"outlines":[[[{{N(x)}},{{N(y)}}],[{{N(x + 1)}},{{N(y)}}],[{{N(x + 1)}},{{N(y + 1)}}],[{{N(x)}},{{N(y + 1)}}]],[[{{N(x + 1)}},{{N(y)}}],[{{N(x + 2)}},{{N(y)}}],[{{N(x + 2)}},{{N(y + 1)}}],[{{N(x + 1)}},{{N(y + 1)}}]]],"stories":["{{top}}"]}"""),
+            ("user_mesh", """{"action":"merge","objects":["__NEW_FLOORS__"]}""")]);
+        var lines = m.LineAssigns.Where(q => q.Section is not null && m.Lines.FirstOrDefault(l => l.Label == q.Label) is { Kind: not CsiProMax.Model.LineKind.Column }).Take(2).Select(q => $"\"{q.Label}@{q.Story}\"").ToList();
+        if (lines.Count == 2)
+            yield return ("a beam's uniform load pasted on another beam", [
+                ("set_loads", $$"""{"frames":[{{lines[0]}}],"pattern":"{{m.LoadPatterns[0].Name}}","value":2.5,"add":true}"""),
+                ("paste_object_loads", $$"""{"from":{{lines[0]}},"objects":[{{lines[1]}}],"types":["UNIFF"]}""")]);
+        if (CsiProMax.Model.Physical.Areas(m).FirstOrDefault(q => q.Kind == CsiProMax.Model.AreaKind.Wall && q.Corners.Count == 4) is { } wall)
+        {
+            var w = $"\"{wall.Label}@{wall.Story}\"";
+            var height = wall.Corners.Max(q => q.Z) - wall.Corners.Min(q => q.Z);
+            var length = Math.Sqrt(Math.Pow(wall.Corners[1].X - wall.Corners[0].X, 2) + Math.Pow(wall.Corners[1].Y - wall.Corners[0].Y, 2));
+            yield return ("an opening in a wall, then the wall divided round it", [
+                ("add_wall_openings", $$"""{"openings":[{"wall":{{w}},"from":{{N(length * 0.3)}},"sill":{{N(height * 0.3)}},"width":{{N(length * 0.4)}},"height":{{N(height * 0.4)}}}]}"""),
+                ("divide_walls_for_openings", $$"""{"objects":[{{w}}]}""")]);
+        }
         // A code's story forces are joint loads on the joints SAP2000 has, wherever its places round (D19011, 2026-12-06).
         yield return ("a seismic and a wind code load", [
             ("set_lateral_load", """{"name":"CPM-EQ","kind":"seismic","code":"ASCE 7-16"}"""),
@@ -69,13 +110,16 @@ static class SdbButtonTests
         var engine = Fresh(model, out var work);
         try
         {
-            foreach (var (tool, args) in steps)
+            var before = engine.Model.AreaAssigns.Select(x => x.Label + "@" + x.Story).ToHashSet();
+            foreach (var (tool, given) in steps)
             {
+                // The floors an earlier step of the sequence drew, by the labels the Engine gave them.
+                var args = given.Replace("\"__NEW_FLOORS__\"", string.Join(",", engine.Model.AreaAssigns.Select(x => x.Label + "@" + x.Story).Where(n => !before.Contains(n)).Select(n => $"\"{n}\"")));
                 var result = new CsiProMax.Tools.ModelTool(CsiProMax.Assistant.Tools.HandModel.Tools[tool]).Execute(new CsiProMax.ETABS.EtabsApp(engine), new CsiProMax.Tools.ToolArgs(JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(args)!));
                 if (result.IsError) throw new Exception($"{tool} failed: " + result.Text[..Math.Min(300, result.Text.Length)]);
             }
             engine.Save();
-            if (!engine.LastSave.StartsWith("Saved", StringComparison.Ordinal)) throw new Exception("not saved: " + engine.LastSave);
+            if (!engine.LastSave.StartsWith("Saved", StringComparison.Ordinal) || engine.LastSave.Contains("already holds", StringComparison.Ordinal)) throw new Exception("not saved: " + engine.LastSave);
             if (Environment.GetEnvironmentVariable("CPM_SAP_SAVES") is { Length: > 0 } keep)
                 File.Copy(work, Path.Combine(keep, $"{Path.GetFileNameWithoutExtension(model)}-seq-{string.Join("+", steps.Select(x => x.Tool))}.sdb"), true);
         }
@@ -101,6 +145,27 @@ static class SdbButtonTests
         var size = int.TryParse(Environment.GetEnvironmentVariable("CPM_SAP_COMMANDS_BATCH"), out var n) ? n : 1;
         var batch = new List<string>();
         var away = false;
+        // What the Engine's model was at the last save or read: a "nothing to write" save whose model did change is a change
+        // the save dropped (Ahmed 2026-12-06: "nothing to write" is not a pass until checked). Its changed parts are named.
+        var lastJson = System.Text.Json.Nodes.JsonNode.Parse(CsiProMax.Model.ModelFile.ToJson(engine.Model))!;
+        string Changed()
+        {
+            var now = System.Text.Json.Nodes.JsonNode.Parse(CsiProMax.Model.ModelFile.ToJson(engine.Model))!;
+            var a = lastJson["model"]?.AsObject(); var b = now["model"]?.AsObject();
+            if (a is null || b is null) return "";
+            var keys = a.Select(kv => kv.Key).Union(b.Select(kv => kv.Key)).Where(k => k is not ("openedFrom" or "source"));
+            var parts = new List<string>();
+            foreach (var k in keys.Where(k => a[k]?.ToJsonString() != b[k]?.ToJsonString()))
+            {
+                if (k == "definitionTables" && a[k] is System.Text.Json.Nodes.JsonObject ta && b[k] is System.Text.Json.Nodes.JsonObject tb)
+                    parts.AddRange(ta.Select(kv => kv.Key).Union(tb.Select(kv => kv.Key)).Where(t => ta[t]?.ToJsonString() != tb[t]?.ToJsonString()).Select(t => "table " + t));
+                else parts.Add(k);
+            }
+            return string.Join(", ", parts);
+        }
+        // Detailing, drawings and bar schedules are left out of the test (Ahmed 2026-12-06): the Engine's own detailing tables.
+        static bool DetailingOnly(string changed) => changed.Length > 0 && changed.Split(", ").All(p => p.StartsWith("table Engine - Detailing", StringComparison.Ordinal));
+        void Saved() => lastJson = System.Text.Json.Nodes.JsonNode.Parse(CsiProMax.Model.ModelFile.ToJson(engine.Model))!;
         void Flush()
         {
             if (batch.Count == 0) return;
@@ -111,7 +176,15 @@ static class SdbButtonTests
             try
             {
                 var said = engine.SaveIntoOpenedFile();
-                Row(names, said is not null && said.Contains("already holds") ? "nothing to write" : "WRITTEN", $"{said} ({watch.Elapsed.TotalSeconds:0.0} s)");
+                var nothing = said is not null && said.Contains("already holds");
+                var changed = nothing ? Changed() : "";
+                // Every modelling command ends written or failed (Ahmed 2026-12-06): nothing written for a change is a silent
+                // drop, and a command that changed nothing was not tested by its input, which is a failure of the test.
+                if (!nothing) Row(names, "WRITTEN", $"{said} ({watch.Elapsed.TotalSeconds:0.0} s)");
+                else if (DetailingOnly(changed)) Row(names, "SKIPPED", "detailing only: " + changed);
+                else if (changed.Length > 0) Row(names, "DROPPED", $"the Engine's model changed ({changed}) but nothing was written");
+                else Row(names, "NO CHANGE", "the command changed nothing in the model, so its save was not tested");
+                Saved();
                 // CPM_SAP_SAVES=<folder>: each written file kept, for SAP2000 to open on a PC (Ahmed 2026-12-06).
                 if (Environment.GetEnvironmentVariable("CPM_SAP_SAVES") is { Length: > 0 } keep && said?.StartsWith("Saved", StringComparison.Ordinal) == true)
                     File.Copy(work, Path.Combine(keep, $"{Path.GetFileNameWithoutExtension(model)}-{rows.Count:000}-{names.Split(',')[^1]}.sdb"), true);
@@ -129,6 +202,7 @@ static class SdbButtonTests
                     File.WriteAllText(stem + ".cpms", CsiProMax.Model.ModelFile.ToJson(engine.Model));
                 }
                 Reload();
+                Saved();
             }
         }
         ctx.BeforeTool = name =>
@@ -137,12 +211,15 @@ static class SdbButtonTests
         };
         ctx.AfterTool = (name, tool) =>
         {
-            if (name == "new_model" && !started) { started = true; Reload(); Row(name, "real model", "the .SDB read in place of a new model"); return; }
+            if (name == "new_model" && !started) { started = true; Reload(); Saved(); Row(name, "real model", "the .SDB read in place of a new model"); return; }
             if (!started) return;
             // Steps for another program's forms (set_model_program) are left out: the model is read again once it is SAP2000's.
             if (engine.Model.Target != "sap2000") { batch.Clear(); away = true; return; }
-            if (away || engine.Model.OpenedFrom is null) { away = false; batch.Clear(); Reload(); return; }
+            if (away || engine.Model.OpenedFrom is null) { away = false; batch.Clear(); Reload(); Saved(); return; }
             if (tool.Ask == CsiProMax.Assistant.Tools.Ask.Never) return;
+            // Exports are checked by their own step (the file against the model) and counted below; detailing settings are
+            // left out (Ahmed 2026-12-06).
+            if (Exports.Contains(name) || name is "set_detailing_rules") return;
             batch.Add(name);
             if (batch.Count >= size) Flush();
         };
@@ -153,9 +230,17 @@ static class SdbButtonTests
             Flush();
         }
         finally { Directory.Delete(folderRun, true); File.Delete(work); }
-        var bad = rows.Where(r => r.Outcome is "REFUSED" or "STOPPED" or "LOST").ToList();
+        // Each export step: written when its check of the file against the model held, failed when not.
+        foreach (var step in ctx.Steps.Where(x => Exports.Any(t => x.Name.Contains(t, StringComparison.Ordinal))))
+            Row(step.Name.Replace("tool ", ""), step.Ok ? "WRITTEN" : "FAILED", step.Ok ? "export checked: " + step.Detail : step.Detail);
+        var written = rows.Count(r => r.Outcome == "WRITTEN");
+        var failed = rows.Count(r => r.Outcome is "REFUSED" or "STOPPED" or "LOST" or "DROPPED" or "NO CHANGE" or "FAILED");
+        File.AppendAllText(live, $"TOTAL\twritten {written}, failed {failed}, skipped (detailing) {rows.Count(r => r.Outcome == "SKIPPED")}\n");
+        var bad = rows.Where(r => r.Outcome is "REFUSED" or "STOPPED" or "LOST" or "DROPPED" or "NO CHANGE" or "FAILED").ToList();
         if (bad.Count > 0) throw new Exception($"{bad.Count} of {rows.Count} commands refused: " + string.Join("; ", bad.Take(8).Select(r => r.Tool + ": " + r.Detail)));
     }
+
+    static readonly string[] Exports = ["export_e2k", "export_tables_file", "export_tables_excel", "write_export_file", "export_pack", "save_model_s2k", "save_safe_file"];
 
     static readonly Dictionary<string, (OfflineEtabs Engine, string Work)> Opened = new();
 
@@ -179,14 +264,17 @@ static class SdbButtonTests
                 new CsiProMax.Tools.ModelTool(CsiProMax.Assistant.Tools.HandModel.Tools[t]).Execute(new CsiProMax.ETABS.EtabsApp(engine), new CsiProMax.Tools.ToolArgs(JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(json)!));
             // A command that needs a definition first gets it in the same copy (each command runs on a fresh copy).
             if (Before.TryGetValue(tool, out var before) && Call(before.Tool, before.Args) is { IsError: true } pre) throw new Exception($"{before.Tool} first failed: " + pre.Text[..Math.Min(300, pre.Text.Length)]);
+            var was = CsiProMax.Model.ModelFile.ToJson(engine.Model);
             var result = Call(tool, args);
             var (text, failed) = (result.Text, result.IsError);
             // A form SAP2000 does not have (P-Delta Options, Live Load Reduction Factors, Spring Properties) answers so and changes nothing.
             if (failed && tool is "define_pdelta" or "set_live_load_reduction" or "define_spring" or "define_pier_spandrel" or "set_connection_preferences" && text.Contains("SAP2000 has no", StringComparison.Ordinal)) return;
             if (failed) throw new Exception("the command failed: " + text[..Math.Min(400, text.Length)]);
-            if (!engine.Unsaved && engine.Revision == 0) throw new Exception("the command changed nothing: " + text[..Math.Min(300, text.Length)]);
+            // The input must really change the model (Ahmed 2026-12-06: "nothing to write" is no pass), and the change must
+            // reach the .SDB: a save that finds the file already holding it dropped the change.
+            if (CsiProMax.Model.ModelFile.ToJson(engine.Model) == was) throw new Exception("the command changed nothing in the model: " + text[..Math.Min(300, text.Length)]);
             engine.Save();
-            if (!engine.LastSave.StartsWith("Saved", StringComparison.Ordinal)) throw new Exception("not saved: " + engine.LastSave);
+            if (!engine.LastSave.StartsWith("Saved", StringComparison.Ordinal) || engine.LastSave.Contains("already holds", StringComparison.Ordinal)) throw new Exception("not saved: " + engine.LastSave);
             if (File.Exists(Path.ChangeExtension(work, ".s2k"))) throw new Exception("a .s2k was written");
         }
         finally { File.Delete(work); }
@@ -217,8 +305,9 @@ static class SdbButtonTests
         var otherShell = area is null ? null : m.AreaAssigns.Select(x => x.Section).FirstOrDefault(s => s is not null && s != area.Section);
         var joint = m.PointAssigns.FirstOrDefault(p => string.IsNullOrEmpty(p.Restraint)) ?? m.PointAssigns.First();
         var j = $"\"{joint.Point}@{joint.Story}\"";
+        // Freeing a joint that is free already changes nothing (every-command run 2026-12-06): "free" is tried on a held one.
         var held = m.PointAssigns.FirstOrDefault(p => !string.IsNullOrEmpty(p.Restraint)) ?? joint;
-        var supported = $"\"{held.Point}@{held.Story}\"";
+        var h = $"\"{held.Point}@{held.Story}\"";
         var pattern = m.LoadPatterns[0].Name;
         // A case that runs now (the pile model's MODAL is set not to run already, so leaving it out changes nothing).
         var c = CsiProMax.Model.RunCases.List(m).FirstOrDefault(x => x.Run).Name ?? pattern;
@@ -239,8 +328,7 @@ static class SdbButtonTests
         {
             ("set_section", $$$"""{"frames":[{{{f}}}],"section":"{{{otherSection}}}"}"""),
             ("set_supports", $$$"""{"type":"pinned","points":[{{{j}}}]}"""),
-            // "free" on a supported joint: on a free one it changes nothing (D19011's first free joint, 2026-12-06).
-            ("set_supports", $$$"""{"type":"free","points":[{{{supported}}}]}"""),
+            ("set_supports", $$$"""{"type":"free","points":[{{{h}}}]}"""),
             ("add_load_pattern", """{"name":"BTN LIVE","type":"Live"}"""),
             ("add_load_pattern", """{"name":"BTN DEAD","type":"Dead","self_weight":0}"""),
             ("define_load_pattern", """{"name":"BTN OTHER","type":"Other","self_weight":0}"""),
@@ -306,6 +394,75 @@ static class SdbButtonTests
                 calls.Add(("assign_diaphragm_data", $$$"""{"objects":["{{{floor.Label}}}@{{{floor.Story}}}"],"diaphragm":"BTN D1"}"""));
             calls.Add(("reverse_objects", $$$"""{"kind":"area","objects":[{{{a}}}]}"""));
             calls.Add(("delete_objects", $$$"""{"areas":[{{{a}}}]}"""));
+        }
+        // Commands no SAP2000 test had tried (coverage check, Ahmed 2026-12-06: every Engine command that changes the model):
+        // drawing, extrusion, reference geometry and SAP2000's own objects. Links, cables, solids and the shapes made on them
+        // are tried in Sequences, where the object is made first in the same save.
+        var beams = m.LineAssigns.Where(x => x.Section is not null && m.Lines.FirstOrDefault(l => l.Label == x.Label) is { Kind: not CsiProMax.Model.LineKind.Column }).Take(2).Select(x => $"\"{x.Label}@{x.Story}\"").ToList();
+        var quads = CsiProMax.Model.Physical.Areas(m).Where(q => q.Corners.Count == 4).Take(2).Select(q => $"\"{q.Label}@{q.Story}\"").ToList();
+        // Two beams side by side (parallel, apart): two beams on one line make an area with no plane (P01, 2026-12-06).
+        var flat = CsiProMax.Model.Physical.Frames(m).Where(q => q.Kind != CsiProMax.Model.LineKind.Column && Math.Abs(q.I.Z - q.J.Z) < 1e-6).Take(400).ToList();
+        static (double, double) Dir(CsiProMax.Model.PhysicalFrame q) { var (dx, dy) = (q.J.X - q.I.X, q.J.Y - q.I.Y); var l = Math.Sqrt(dx * dx + dy * dy); return l < 1e-9 ? (0, 0) : (dx / l, dy / l); }
+        var side = flat.SelectMany(p => flat.Where(o => o != p && o.Story == p.Story && Math.Abs(o.I.Z - p.I.Z) < 1e-6
+            && Math.Abs(Dir(o).Item1 * Dir(p).Item2 - Dir(o).Item2 * Dir(p).Item1) < 1e-6
+            && Math.Abs((o.I.X - p.I.X) * Dir(p).Item2 - (o.I.Y - p.I.Y) * Dir(p).Item1) > 0.1).Take(1).Select(o => (p, o))).FirstOrDefault();
+        if (side.p is not null) beams = [$"\"{side.p.Label}@{side.p.Story}\"", $"\"{side.o.Label}@{side.o.Story}\""];
+        if (beams.Count == 2) calls.Add(("add_areas_between_lines", $$$"""{"frames":[{{{beams[0]}}},{{{beams[1]}}}],"section":"{{{shell}}}"}"""));
+        calls.Add(("add_links", $$$"""{"links":[[{{{N(x)}}},{{{N(y)}}},{{{N(x + 1)}}},{{{N(y)}}}]],"stories":["{{{top}}}"]}"""));
+        var apart = CsiProMax.Model.Physical.Areas(m).Where(q => q.Corners.Count == 4).ToList();
+        var pair = apart.SelectMany(p => apart.Where(o => o != p && o.Corners.All(oc => p.Corners.All(pc => Math.Abs(pc.X - oc.X) + Math.Abs(pc.Y - oc.Y) + Math.Abs(pc.Z - oc.Z) > 0.01)))
+            .Take(1).Select(o => (p, o))).FirstOrDefault();
+        if (pair.p is not null) quads = [$"\"{pair.p.Label}@{pair.p.Story}\"", $"\"{pair.o.Label}@{pair.o.Story}\""];
+        if (quads.Count == 2) calls.Add(("add_solids_between_areas", $$$"""{"areas":[{{{quads[0]}}},{{{quads[1]}}}]}"""));
+        calls.Add(("add_wall_stack", $$$"""{"shape":"straight","at":[{{{N(x)}}},{{{N(y)}}}],"bottom_story":"{{{stories[Math.Max(0, stories.Count - 2)]}}}","top_story":"{{{top}}}"}"""));
+        calls.Add(("assign_sap_loads", $$$"""{"table":"Frame Loads - Distributed","objects":[{{{f}}}],"pattern":"{{{pattern}}}","option":"add","rows":[{"Type":"Force","Dir":"Gravity","DistType":"RelDist","RelDistA":0,"RelDistB":1,"FOverLA":2,"FOverLB":2}]}"""));
+        calls.Add(("auto_draw_cladding", "{}"));
+        if (quads.Count > 0) calls.Add(("convert_areas_to_solids", $$$"""{"areas":[{{{quads[0]}}}]}"""));
+        if (quads.Count > 0) calls.Add(("extrude_areas_to_solids", $$$"""{"areas":[{{{quads[0]}}}],"mode":"linear","dz":0.5,"number":1}"""));
+        if (m.Combos.FirstOrDefault()?.Name is { } combo) calls.Add(("convert_combo_to_nonlinear", $$$"""{"name":"{{{combo}}}"}"""));
+        // a cable is drawn in Sequences, after its property is defined
+        // a tendon is drawn in Sequences, after a tendon section is defined
+        // a link is drawn in Sequences, after its property is defined
+        calls.Add(("draw_sap_object", $$$"""{"kind":"solid","points":[[{{{N(x)}}},{{{N(y)}}},{{{N(zTop)}}}],[{{{N(x + 1)}}},{{{N(y)}}},{{{N(zTop)}}}],[{{{N(x)}}},{{{N(y + 1)}}},{{{N(zTop)}}}],[{{{N(x + 1)}}},{{{N(y + 1)}}},{{{N(zTop)}}}],[{{{N(x)}}},{{{N(y)}}},{{{N(zTop + 1)}}}],[{{{N(x + 1)}}},{{{N(y)}}},{{{N(zTop + 1)}}}],[{{{N(x)}}},{{{N(y + 1)}}},{{{N(zTop + 1)}}}],[{{{N(x + 1)}}},{{{N(y + 1)}}},{{{N(zTop + 1)}}}]]}"""));
+        calls.Add(("general_reference_line", $$$"""{"name":"BTN REF","points":[[{{{N(x)}}},{{{N(y)}}}],[{{{N(x + 5)}}},{{{N(y)}}}]]}"""));
+        calls.Add(("quick_area_around_point", $$$"""{"at":[{{{N(x + 1)}}},{{{N(y + 1)}}}],"x":1,"y":1,"stories":["{{{top}}}"],"section":"{{{shell}}}"}"""));
+        calls.Add(("set_curve", $$$"""{"object":{{{beam}}},"type":"Circular Curve","through":[[{{{N(x + 0.3)}}},{{{N(y + 0.3)}}}]]}"""));
+        calls.Add(("set_developed_elevation", $$$"""{"name":"BTN DEV","points":[[{{{N(x)}}},{{{N(y)}}}],[{{{N(x + 5)}}},{{{N(y)}}}]]}"""));
+        calls.Add(("add_dimension_lines", $$$"""{"lines":[[{{{N(x)}}},{{{N(y)}}},{{{N(x + 3)}}},{{{N(y)}}}]],"offset":0.5}"""));
+        calls.Add(("set_connection_preferences", """{"code":"AISC 360-16"}"""));
+        calls.Add(("set_reference_geometry", $$$"""{"points":[{"x":{{{N(x)}}},"y":{{{N(y)}}},"visible":true}],"planes":[{"z":{{{N(zTop)}}},"label":"BTN","visible":true}]}"""));
+        // A second option for each command the field steps try only one way (Ahmed 2026-12-06: "all options are checked"),
+        // on objects this model has, so the same list runs on a small model and a large one.
+        string Q(string s) => "\"" + s + "\"";
+        calls.Add(("add_stories", """{"stories":[{"name":"BTN TOP","height":3.5}]}"""));
+        if (m.Stories.Count > 1)
+            calls.Add(("define_stories", "{\"stories\":[" + string.Join(",", m.Stories.Skip(1).Select((q, i) =>
+                $$"""{"name":{{Q(q.Name)}},"was":{{Q(q.Name)}},"height":{{N(i == m.Stories.Count - 2 ? q.Height + 0.5 : q.Height)}}}""")) + "]}"));
+        calls.Add(("align_joints", $$$"""{"mode":"y","joints":[[{{{N(x)}}},{{{N(y)}}},{{{Q(story)}}}]],"value":{{{N(y + 0.25)}}}}"""));
+        var beamLine = m.Lines.FirstOrDefault(l => l.Label == beamAssign.Label);
+        if (beamLine is not null && m.Points.FirstOrDefault(p => p.Name == beamLine.PointI) is { } bi)
+            calls.Add(("reshape_object", $$$"""{"object":{{{beam}}},"from":[{{{N(bi.X)}}},{{{N(bi.Y)}}}],"to":[{{{N(bi.X)}}},{{{N(bi.Y + 0.25)}}}]}"""));
+        // The joint nearest to the first one in plan, merged with a tolerance just over their distance.
+        if (m.Points.Where(p => p.Name != pt.Name).OrderBy(p => Math.Pow(p.X - x, 2) + Math.Pow(p.Y - y, 2)).FirstOrDefault() is { } near)
+            calls.Add(("merge_joints", $$$"""{"joints":[{{{Q(pt.Name)}}},{{{Q(near.Name)}}}],"tolerance":{{{N(Math.Sqrt(Math.Pow(near.X - x, 2) + Math.Pow(near.Y - y, 2)) + 0.001)}}}}"""));
+        calls.Add(("frame_section_to_sd", $$$"""{"name":{{{Q(frame.Section!)}}},"convert":true}"""));
+        calls.Add(("define_pier_spandrel", """{"kind":"spandrel","name":"BTN S1","multistory":true}"""));
+        calls.Add(("define_lane", $$$"""{"name":"BTN LANE","frames":[{{{beam}}}],"offset":1,"width":2.5}"""));
+        calls.Add(("relabel_objects", "{}"));
+        if (CsiProMax.Model.Physical.Areas(m).FirstOrDefault(q => q.Kind == CsiProMax.Model.AreaKind.Floor && q.Corners.Count == 4) is { } fl)
+        {
+            // The floor shrunk by a tenth of its size towards its middle (Edit Shells > Expand/Shrink).
+            var (cx, cy) = (fl.Corners.Average(q => q.X), fl.Corners.Average(q => q.Y));
+            calls.Add(("replace_floors", $$$"""{"objects":[{{{Q(fl.Label + "@" + fl.Story)}}}],"outlines":[[{{{string.Join(",", fl.Corners.Select(q => $"[{N(cx + (q.X - cx) * 0.9)},{N(cy + (q.Y - cy) * 0.9)}]"))}}}]]}"""));
+        }
+        if (CsiProMax.Model.Physical.Areas(m).FirstOrDefault(q => q.Kind == CsiProMax.Model.AreaKind.Wall && q.Corners.Count == 4) is { } wall)
+        {
+            // An opening given by its corners, in the middle of the wall's plane (the field steps give one by wall, from and sill).
+            var k = wall.Corners;
+            CsiProMax.Model.Xyz At(double u, double v) => new(k[0].X + (k[1].X - k[0].X) * u + (k[3].X - k[0].X) * v,
+                k[0].Y + (k[1].Y - k[0].Y) * u + (k[3].Y - k[0].Y) * v, k[0].Z + (k[1].Z - k[0].Z) * u + (k[3].Z - k[0].Z) * v);
+            string P(CsiProMax.Model.Xyz q) => $"[{N(q.X)},{N(q.Y)},{N(q.Z)}]";
+            calls.Add(("add_wall_openings", "{\"openings\":[{\"corners\":[" + string.Join(",", new[] { At(0.3, 0.3), At(0.7, 0.3), At(0.7, 0.7), At(0.3, 0.7) }.Select(P)) + "]}]}"));
         }
         var firstCombo = m.Combos.FirstOrDefault()?.Name;
         foreach (var (t, args) in calls)
