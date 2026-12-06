@@ -220,7 +220,10 @@ public static partial class EdbSave
             ModelOps.RenameLabels(planned, lineLabels.ToDictionary(x => x.Value, x => x.Key), areaLabels.ToDictionary(x => x.Value, x => x.Key));
         }
         var autos = new Dictionary<string, string>(StringComparer.Ordinal);
-        var plan = Plan(before, planned, names, refused, edits, autos);
+        // The frame sections ETABS computed (an outline of their own): a section the program only defaults (ConcBm and
+        // ConcCol of a new model, which have no outline and the program's rough values) is never copied.
+        var fileModel = new Lazy<ProgramModel>(() => ProgramModel.Open(file));
+        var plan = Plan(before, planned, names, refused, edits, autos, name => EdbEdits.HasOutline(fileModel.Value, name));
         AssignRowSteps(before, planned, names, plan, edits, refused);
         // A beam overwrite's LLRF into the frame's design record (edits3 184).
         FrameRowPlan(planned, file, names, plan, edits);
@@ -651,7 +654,7 @@ public static partial class EdbSave
         + @"|^new column |^add wall property |^add (drop|footing|mat) slab property |^new area .+ at .+: (wall [^()]+ \(with its new corner joints\)|opening)$|^frame .+: (UNIFF|TRAPF) [123] in |^frame .+: point load ",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
-    static List<(string What, Action<EdbEdits> Step)> Plan(StructuralModel was, StructuralModel now, EdbModel.ObjectNames names, List<string> refused, List<string> edits, Dictionary<string, string> autos)
+    static List<(string What, Action<EdbEdits> Step)> Plan(StructuralModel was, StructuralModel now, EdbModel.ObjectNames names, List<string> refused, List<string> edits, Dictionary<string, string> autos, Func<string, bool> outlined)
     {
         var plan = new List<(string, Action<EdbEdits>)>();
         void Do(string what, Action<EdbEdits> step) { plan.Add((what, step)); edits.Add(what); }
@@ -924,12 +927,23 @@ public static partial class EdbSave
             // the Engine's; its modifiers and a beam's bar materials and covers are then set to the Engine's own.
             var bars = DefineTables.Rebar(now, f.Name);
             // From a section the save keeps (a section renamed in the Engine reads as deleted plus added: CPM-B300 -> CPM-B350).
-            bool KeptSection(FrameSection w) => now.FrameSections.Any(n => n.Name == w.Name);
+            // From a section ETABS computed (00-base, every-command test 2026-12-06: ConcBm has no outline to copy).
+            bool KeptSection(FrameSection w) => now.FrameSections.Any(n => n.Name == w.Name) && outlined(w.Name);
             var kin = was.FrameSections.Where(w => Rect(w) && KeptSection(w) && w.Material == f.Material && DefineTables.Rebar(was, w.Name)?.GetValueOrDefault("TYPE") == bars?.GetValueOrDefault("TYPE")).ToList();
             var like = Like(kin, f, ["D", "B"]) ?? kin.LastOrDefault();
             // A material with no rectangle of its own yet (just added): a rectangle of another concrete, given this material.
             var otherMaterial = like is null;
             like ??= was.FrameSections.LastOrDefault(w => Rect(w) && KeptSection(w) && DefineTables.Rebar(was, w.Name)?.GetValueOrDefault("TYPE") == bars?.GetValueOrDefault("TYPE"));
+            // A beam where the file has no computed beam rectangle (00-base: ConcBm only defaulted): a column rectangle, of the
+            // same material where there is one, made a beam by SetBeamRebar below as ETABS's own SetRebarBeam does (153 of series 3).
+            var beam = bars is not null && bars.GetValueOrDefault("TYPE") == "Beam";
+            if (like is null && beam)
+            {
+                var columns = was.FrameSections.Where(w => Rect(w) && KeptSection(w) && DefineTables.Rebar(was, w.Name)?.GetValueOrDefault("TYPE") == "Column").ToList();
+                like = Like(columns.Where(w => w.Material == f.Material).ToList(), f, ["D", "B"]) ?? columns.LastOrDefault(w => w.Material == f.Material);
+                otherMaterial = like is null;
+                like ??= columns.LastOrDefault();
+            }
             // A concrete trapezoid (Ahmed 2026-12-05: accepted with the torsion constant not ETABS's own, EdbEdits.AddTrapezoidSection),
             // from a column rectangle with bars, of the same material where the file has one.
             if (f.Shape.Equals("Concrete Trapezoid", StringComparison.OrdinalIgnoreCase) && f.Number("D") is { } td && f.Number("B") is { } tb && f.Number("BB") is { } tbb)

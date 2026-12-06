@@ -482,6 +482,11 @@ public sealed partial class EdbEdits
     /// COL500, 0.5 x 0.5 m, beside COL400): every property scales with the size, the bars keep their cover. Only a
     /// section of the same proportions is proven: the program's torsion constant and shear areas for another ratio of
     /// depth to width are not known here, so another size is refused.</summary>
+    /// <summary>Whether ETABS computed the frame section: it has an outline (Polygons) of its own. A new model's ConcBm and
+    /// ConcCol have none, only the program's rough defaults, until the engineer opens them (00-base).</summary>
+    public static bool HasOutline(ProgramModel model, string name)
+        => model.Section(PropertiesSection).Field("FrameSections")?.Items?.FirstOrDefault(s => s.Field("Name")?.Text == name)?.Field("Polygons")?.Items is { Count: > 0 };
+
     public void AddFrameSection(string name, string like, double depth, double width)
     {
         var sections = Model.Section(PropertiesSection).Field("FrameSections")?.Items ?? throw NoTemplate("the frame section list");
