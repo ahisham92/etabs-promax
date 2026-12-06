@@ -387,7 +387,9 @@ public static class ModelerFieldSteps
         var ownText = CsiProMax.E2k.E2kWriter.Write(modeler.Model);
         var ownLength = modeler.Model.Units.Length;
         var height = modeler.Model.Stories.Count > 1 ? modeler.Model.Stories[1].Height : 0;
-        ctx.Tool("set_display_units", """{"force":"N","length":"mm","temperature":"C"}""", a => FieldContext.Expect(modeler.Model.Units.Length == "mm" && modeler.SavedUnits is not null && (height == 0 || Math.Abs(modeler.Model.Stories[1].Height - height * CsiProMax.Model.ModelUnits.Factor(CsiProMax.Model.ModelUnits.Dim.Len, new CsiProMax.Model.Units { Force = "N", Length = ownLength }, new CsiProMax.Model.Units { Force = "N", Length = "mm" })) < 1e-6 * Math.Max(1, Math.Abs(modeler.Model.Stories[1].Height))), "the model is not shown in N, mm: " + a.ToJsonString()), "tool set_display_units, N mm");
+        // Units other than the model's own: N, mm (kN, m for a model kept in mm).
+        var (showForce, showLength) = string.Equals(ownLength, "mm", StringComparison.OrdinalIgnoreCase) ? ("kN", "m") : ("N", "mm");
+        ctx.Tool("set_display_units", $$"""{"force":{{Q(showForce)}},"length":{{Q(showLength)}},"temperature":"C"}""", a => FieldContext.Expect(string.Equals(modeler.Model.Units.Length, showLength, StringComparison.OrdinalIgnoreCase) && modeler.SavedUnits is not null && (height == 0 || Math.Abs(modeler.Model.Stories[1].Height - height * CsiProMax.Model.ModelUnits.Factor(CsiProMax.Model.ModelUnits.Dim.Len, new CsiProMax.Model.Units { Force = "N", Length = ownLength }, new CsiProMax.Model.Units { Force = "N", Length = showLength })) < 1e-6 * Math.Max(1, Math.Abs(modeler.Model.Stories[1].Height))), $"the model is not shown in {showForce}, {showLength}: " + a.ToJsonString()), "tool set_display_units, N mm");
         ctx.Tool("set_display_units", """{"own":true}""", a => FieldContext.Expect(modeler.SavedUnits is null && Same(CsiProMax.E2k.E2kWriter.Write(modeler.Model), ownText), "back in its own units the model is not as it was: " + a.ToJsonString()), "tool set_display_units, back");
         // The story data sent back as it is, but the top story 0.1 higher, so the call changes the model (Ahmed 2026-12-06:
         // a step that changes nothing tests nothing).
@@ -707,6 +709,13 @@ public static class ModelerFieldSteps
             : modeler.Model.AreaAssigns.FirstOrDefault();
         if (slab is not null)
         {
+            // A model with no load set on any slab (a new model, a small one) first gets one (Define > Shell Uniform Load
+            // Sets) on that slab, so None takes off a set that is there and the step changes the model.
+            if (!modeler.Model.AreaLoads.Exists(l => l.Tokens.Contains("\"UNIFLOADSET\"")))
+            {
+                ctx.Call("define_table_rows", """{"table":"Shell Uniform Load Sets","name":"CPM-LSET","rows":[{"LoadPattern":"Dead","LoadValue":"1"}]}""");
+                ctx.Call("assign_shell_load_set", """{"set":"CPM-LSET","objects":[""" + Q(slab.Label + "@" + slab.Story) + """]}""");
+            }
             ctx.Tool("assign_shell_load_set", """{"set":"","objects":[""" + Q(slab.Label + "@" + slab.Story) + """]}""", null, "tool assign_shell_load_set, None on a slab");
         }
         ctx.Tool("analysis_definitions", "{}", a =>
@@ -783,7 +792,7 @@ public static class ModelerFieldSteps
         ctx.Tool("draw_tendon", """{"name":"CPM-TEN","story":"CPM-Roof","points":[[0,2.5],[6,2.5]],"spans":[{"depth_left":0.05,"depth_low":0.1,"depth_right":0.05}],"section":"CPM-T15","strands":4,""" +
             """ "jacking":{"transfer_pattern":"CPM-PTT","final_pattern":"CPM-PTF","stress":1400000,"end":"Both"},"losses":{"method":"Fixed","stressing":100000,"long_term":150000}}""",
             a => FieldContext.Expect((int?)a["spans"] == 1 && (int?)a["strands"] == 4, "not the tendon asked for: " + a.ToJsonString()), "tool draw_tendon, a draped tendon jacked from both ends");
-        ctx.Refused("draw_tendon", """{"name":"CPM-BADT","story":"CPM-Roof","points":[[0,2.5],[6,2.5]],"spans":[{"depth_left":0.05,"depth_low":5,"depth_right":0.05}],"section":"CPM-T15"}""", "below the slab", "tool draw_tendon says no to a tendon below the slab");
+        ctx.Refused("draw_tendon", """{"name":"CPM-BADT","story":"CPM-Roof","points":[[0,2.5],[6,2.5]],"spans":[{"depth_left":0.05,"depth_low":""" + CsiProMax.E2k.E2kText.Number(5 * CsiProMax.Model.ModelUnits.Factor(CsiProMax.Model.ModelUnits.Dim.Len, new CsiProMax.Model.Units { Force = "kN", Length = "m" }, modeler.Model.Units)) + ""","depth_right":0.05}],"section":"CPM-T15"}""", "below the slab", "tool draw_tendon says no to a tendon below the slab");
         ctx.Tool("define_hyperstatic_case", """{"name":"CPM-PTF-HP","base_case":"CPM-PTF"}""", null, "tool define_hyperstatic_case, of the final prestress case");
         // ETABS 23.2's own export (2026-11-26): percentage and detailed losses, a punching overwrite with a user perimeter and
         // stud rails, an opening and a ribbed slab, as ETABS writes them.
@@ -912,21 +921,21 @@ public static class ModelerFieldSteps
             "safe" => ("slab", "ACI 318-19", "Concrete Slab Design Preferences - ACI 318-19"),
             _ => ("steel", "AISC 360-16", "Steel Frame Design Preferences - AISC 360-16"),
         };
-        ctx.Tool("set_program_form", $$$"""{"design":{{{Q(fDesign)}}},"code":{{{Q(fCode)}}},"table":{{{Q(fTable)}}},"values":{"PatLLF":"0.75"}}""", null, "tool set_program_form, a design code and one of its preferences");
+        ctx.Tool("set_program_form", $$$"""{"design":{{{Q(fDesign)}}},"code":{{{Q(fCode)}}},"table":{{{Q(fTable)}}},"values":{"PatLLF":"0.7"}}""", null, "tool set_program_form, a design code and one of its preferences");
         var dofTable = CsiProMax.Model.ProgramForms.AnalysisForms(modeler.Model.Target).Select(f => f.Table).FirstOrDefault(t => t.Contains("Degrees of Freedom", StringComparison.Ordinal));
         if (dofTable is not null)
-            ctx.Tool("set_program_form", $$$"""{"table":{{{Q(dofTable)}}},"values":{"UX":"Yes","UY":"Yes","UZ":"Yes","RX":"Yes","RY":"Yes","RZ":"Yes"}}""", null, "tool set_program_form, Set Active Degrees of Freedom");
+            ctx.Tool("set_program_form", $$$"""{"table":{{{Q(dofTable)}}},"values":{"UX":"Yes","UY":"Yes","UZ":"Yes","RX":"Yes","RY":"Yes","RZ":"No"}}""", null, "tool set_program_form, Set Active Degrees of Freedom");
         ctx.Refused("set_program_form", $$$"""{"table":{{{Q(fTable)}}},"values":{"No Such Item":"1"}}""", "no item", "tool set_program_form says no to an item the form does not have");
         // ETABS keeps every design preference on its .e2k lines too (some only there): Design > Steel Frame Design >
         // View/Revise Preferences sets them as the form shows them; 0.95 is ETABS's own default D/C limit.
         if (modeler.Model.Target == CsiProMax.Model.ProgramOptions.Etabs)
         {
-            ctx.Tool("set_program_form", """{"design":"steel","items":{"e2k:SRLIMIT":"0.95"}}""", null, "tool set_program_form, a steel preference on the design's .e2k line (Demand/Capacity Ratio Limit)");
+            ctx.Tool("set_program_form", """{"design":"steel","items":{"e2k:SRLIMIT":"0.93"}}""", null, "tool set_program_form, a steel preference on the design's .e2k line (Demand/Capacity Ratio Limit)");
             ctx.Refused("set_program_form", """{"design":"steel","items":{"e2k:BAD WORD":"1"}}""", "not an .e2k word", "tool set_program_form says no to a word the .e2k cannot hold");
         }
         // The Options menu's forms (Preferences, Colors) are forms of the same kind; a blank value goes back to the default.
         var tolTable = modeler.Model.Target == CsiProMax.Model.ProgramOptions.Sap2000 ? "Preferences - Dimensional" : "Preferences - Tolerance";
-        ctx.Tool("set_program_form", $$$"""{"table":{{{Q(tolTable)}}},"values":{"Auto Merge Tolerance":"0.001"}}""", null, "tool set_program_form, Options > Preferences > Dimensions/Tolerances");
+        ctx.Tool("set_program_form", $$$"""{"table":{{{Q(tolTable)}}},"values":{"Auto Merge Tolerance":"0.0013"}}""", null, "tool set_program_form, Options > Preferences > Dimensions/Tolerances");
         ctx.Tool("set_program_form", $$$"""{"table":"Options - Colors - Display","values":{"Darkness":"0.5"}}""", null, "tool set_program_form, Options > Colors > Display");
         ctx.Tool("set_program_form", $$$"""{"table":"Options - Colors - Display","values":{"Darkness":""}}""", null, "tool set_program_form, a colour form back to the program's default");
         ctx.Tool("define_spring", """{"kind":"point","name":"CPM-PS","values":{"UX":1000,"UY":1000,"UZ":50000}}""", null, "tool define_spring, a point spring");

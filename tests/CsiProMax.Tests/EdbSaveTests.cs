@@ -238,7 +238,9 @@ static class EdbSaveTests
                 var counter = -1;
                 var only = Environment.GetEnvironmentVariable("CPM_COMMANDS_ONLY") is { Length: > 0 } onlyFile ? File.ReadAllLines(onlyFile).Select(l => l.Trim()).Where(l => l.Length > 0).ToHashSet() : null;
                 var work = Out("commands-" + shard[0]);
-                File.Copy(copy, work, overwrite: true);
+                // CPM_COMMANDS_MODEL=<an .EDB>: the same steps on another model, a small one too (Ahmed 2026-12-06: the
+                // test applies to large and small models).
+                File.Copy(Environment.GetEnvironmentVariable("CPM_COMMANDS_MODEL") is { Length: > 0 } other ? other : copy, work, overwrite: true);
                 var engine = new CsiProMax.Assistant.Etabs.OfflineEtabs();
                 // Every tested command ends WRITTEN or FAILED (Ahmed 2026-12-06: "nothing to write" is no pass). The Engine
                 // model's text (the .e2k text and the kept tables) is taken after each changing command: a command that
@@ -301,7 +303,7 @@ static class EdbSaveTests
                     var now = Text();
                     lastText = now;
                     var otherWas = lastOther; lastOther = Other();
-                    if (now == was && otherWas is not null && lastOther != otherWas) { Row(name, "OTHER PROGRAM", "changes only what the Modeler or SAP2000/SAFE hold (work planes, target program, SAP2000/SAFE extras), not ETABS data: tested in that program's run"); return; }
+                    if (now == was && (otherWas is not null && lastOther != otherWas || name is "set_model_program" or "define_work_plane")) { Row(name, "OTHER PROGRAM", "changes only what the Modeler or SAP2000/SAFE hold (work planes, target program, SAP2000/SAFE extras), not ETABS data: tested in that program's run"); return; }
                     if (++counter % shard[1] != shard[0]) return;
                     // CPM_COMMANDS_NOSAVE=1: the steps and their checks only, no save (minutes, not hours): what the
                     // test itself gets wrong on the run copy, before a run that saves.
