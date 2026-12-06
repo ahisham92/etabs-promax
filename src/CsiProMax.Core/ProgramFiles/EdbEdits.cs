@@ -1590,6 +1590,78 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    /// <summary>Moves a column's top joint in plan as SAFE 20.1 does (Edit > Move of the top joint, safe20-edits4/12, rerun
+    /// for Ehab's friend 2026-12-06): the column becomes a brace. The top joint goes onto a new plan point at its new
+    /// place; the column's bay leaves the column bays (the later columns' bays one place down) and a brace bay from the
+    /// old point to the new one takes the frame, which becomes a brace with its new end, length and local axes (axis 1
+    /// along it, 2 in its vertical plane pointing up, 3 = 1 x 2, level), and the first curve end flag at 0, as SAFE saved it.</summary>
+    public void Safe20MoveColumnTop(string frame, string newPoint, double x, double y, string braceLabel)
+    {
+        if (!IsSafe20) throw Refused($"moving column {frame}'s top; it is proven on SAFE 20.1's own file");
+        var frames = List(ObjectsSection, FrameList, "frames");
+        var column = Find(frames, FName, frame, "frame", "Frame", Safe20Frame);
+        var g = column.Items!;
+        if (g[FKind].Number != ColumnKind) throw Refused($"moving the top of frame {frame}, which is not a column");
+        var joints = List(ObjectsSection, JointList, "joints");
+        var ends = g[FJoints].Items;
+        if (ends is not { Count: 2 }) throw NoTemplate("a column's two joints");
+        var (j0, j1) = (joints[(int)ends[0].Number - 1], joints[(int)ends[1].Number - 1]);
+        var topEnd = j1.Items![JZ].Double >= j0.Items![JZ].Double ? 1 : 0;
+        var top = topEnd == 1 ? j1 : j0;
+        if (joints.Count(j => j.Items![JNumber].Number == top.Items![JNumber].Number && j.Items[JStory].Number == top.Items[JStory].Number) != 1)
+            throw Refused($"moving column {frame}'s top, whose joint is shared");
+        var points = List(BaysSection, PointNameList, "plan points");
+        if (points.Any(p => p.Field("Name")?.Text == newPoint)) throw Refused($"plan point name {newPoint}, which another plan point has");
+        var oldPoint = (int)top.Items![JNumber].Number;
+        var point = AppendPoint(points, x, y, newPoint);
+        var t = top.Items!;
+        t[JNumber].Number = point;
+        foreach (var (i, v) in new[] { (JX, x), (JY, y), (JX2, x), (JY2, y), (JZ2, t[JZ].Double) }) SetDouble(t[i], v);
+
+        // The column's bay leaves the column bays when no other column holds it; the brace bay takes its shape.
+        var columnBays = List(BaysSection, ColumnBayList, "column bays");
+        var bayAt = (int)g[FBay].Number;
+        var oldBay = columnBays[bayAt - 1];
+        bool OnColumnBays(Value f) => f.Field("Kind2") is { } k ? k.Number == ColumnBayList : f.Items![FKind].Number == ColumnKind;
+        if (!frames.Any(f => f != column && OnColumnBays(f) && f.Items![FBay].Number == bayAt))
+        {
+            columnBays.RemoveAt(bayAt - 1);
+            foreach (var f in frames.Where(f => f != column && OnColumnBays(f) && f.Items![FBay].Number > bayAt)) f.Items![FBay].Number--;
+        }
+        var bayList = Model.Section(BaysSection).Items![BraceBayList];
+        if (bayList.Kind is Kind.List or Kind.ListNoFlag && bayList.Items is null) bayList.Items = [];
+        var braceBays = List(BaysSection, BraceBayList, "brace bays");
+        if (braceBays.Any(b => b.Items![1].Text == braceLabel)) throw Refused($"label {braceLabel}, which another brace bay has");
+        var bay = Fresh(oldBay);
+        SetText(bay.Items![1], braceLabel);
+        bay.Items[4].Number = oldPoint;
+        bay.Items[5].Number = point;
+        braceBays.Add(bay);
+
+        g[FBay].Number = braceBays.Count;
+        g[FKind].Number = BraceKind;
+        if (column.Field("Kind2") is { } kind2) kind2.Number = BraceBayList;
+        var curve = g[FCurve].Items!;
+        SetDouble(curve[4].Items![topEnd], x);
+        SetDouble(curve[5].Items![topEnd], y);
+        double xi = curve[4].Items![0].Double, yi = curve[5].Items![0].Double, zi = curve[6].Items![0].Double;
+        double xj = curve[4].Items![1].Double, yj = curve[5].Items![1].Double, zj = curve[6].Items![1].Double;
+        var length = Math.Sqrt((xj - xi) * (xj - xi) + (yj - yi) * (yj - yi) + (zj - zi) * (zj - zi));
+        SetDouble(g[FLength], length);
+        if (g[FAxes].Items is not { Count: 9 } ax) throw NoTemplate("a column's local axes");
+        var a = new[] { (xj - xi) / length, (yj - yi) / length, (zj - zi) / length };
+        var hn = Math.Sqrt(a[0] * a[0] + a[1] * a[1]);
+        if (hn == 0) throw Refused($"moving column {frame}'s top onto its own plan place");
+        // Axis 2's plan part is the plan direction times a[2], as SAFE rounds it (to the last digit of safe20-edits4/12).
+        var h = Math.Sqrt((xj - xi) * (xj - xi) + (yj - yi) * (yj - yi));
+        var b = new[] { -((xj - xi) / h) * a[2], -((yj - yi) / h) * a[2], hn };
+        // Axis 3 = 1 x 2 is level: the plan direction turned a quarter, as SAFE writes it (to the last digit).
+        var c = new[] { a[1] / hn, -(a[0] / hn), 0.0 };
+        for (var r = 0; r < 3; r++) { SetDouble(ax[3 * r], a[r] + 0.0); SetDouble(ax[3 * r + 1], b[r] + 0.0); SetDouble(ax[3 * r + 2], c[r] + 0.0); }
+        if (g[FMadeByCoordinates - 8].Items is { Count: > 0 } flags) flags[0].Number = 0;
+        Changed();
+    }
+
     /// <summary>Assigns an area spring property (soil support) to an area, or takes it off (null), as SAFE 20.1 keeps it:
     /// the property's 1-based place in field 32 of its Shell@28 (safe20-edits4/02, Ehab 2026-12-06).</summary>
     public void SetAreaSpring(string area, string? property)
