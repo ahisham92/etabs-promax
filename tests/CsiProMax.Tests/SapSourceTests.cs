@@ -201,6 +201,25 @@ static class SapSourceTests
             Check(lost.Count == 1 && lost[0] == "CONNECTIVITY - CABLE: 2 rows, not 1", "only the cable table: " + string.Join(" | ", lost.Take(10)));
         });
 
+        yield return ("SAP2000 file: a joint load lands on the file's joint where its place rounds the other way (D19011, 19.524395000000002)", () =>
+        {
+            // SAP2000 keeps 19.524395000000002; the Engine writes 19.524395, which rounds to 19.52439 where the file's rounds
+            // to 19.5244. The load must still name the file's joint, never a new joint SAP2000 does not have
+            // (set_lateral_load on D19011, every-command test 2026-12-06).
+            var odd = Regex.Replace(sap, @"(?<=\s(Y|GlobalY)=)5(?=\s)", "19.524395000000002");
+            var m = S2kReader.Read(odd, "Odd").Model;
+            var p = m.Points.First(q => Math.Abs(q.Y - 19.524395000000002) < 1e-9);
+            var story = m.Stories[^1].Name;
+            m.LoadPatterns.Add(new LoadPattern { Name = "CPM-EQ", Type = "Quake" });
+            m.PointLoads.Add(new PointLoad { Object = p.Name, Story = story, Tokens = ["TYPE", "\"FORCE\"", "LC", "\"CPM-EQ\"", "FX", "10"] });
+            var back = S2kWriter.Write(m).Text;
+            var joints = Rows(back, "JOINT COORDINATES");
+            Check(joints.Count == Rows(odd, "JOINT COORDINATES").Count, $"no joint added: {joints.Count} vs {Rows(odd, "JOINT COORDINATES").Count}");
+            var load = Rows(back, "JOINT LOADS - FORCE").Single(r => r["LoadPat"] == "CPM-EQ");
+            var at = joints.Find(r => r["Joint"] == load["Joint"]) ?? throw new Exception($"the load is on joint {load["Joint"]}, which the file does not have");
+            Check(at["Y"] == "19.524395000000002", "the file's joint keeps its own place: " + at["Y"]);
+        });
+
         yield return ("SAP2000 file: a model with no file behind it is written as before", () =>
         {
             var m = Templates.ConcreteFrame("Plain", [6], [5], 2, 3);
