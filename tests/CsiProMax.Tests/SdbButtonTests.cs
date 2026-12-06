@@ -113,6 +113,20 @@ static class SdbButtonTests
         yield return ("a tendon section defined, then a tendon drawn with it", [
             ("define_tendon_section", $$$"""{"name":"BTN TENDON","material":"{{{steel}}}","strand_area":0.0001}"""),
             ("draw_sap_object", $$$"""{"kind":"tendon","name":"BTN TEN","property":"BTN TENDON","points":[{{{P(pt.X, pt.Y, z0)}}},{{{P(pt.X + 3, pt.Y, z0)}}}]}""")]);
+        // Solids between areas on a model with no two areas in different planes (P01, all at Z 20; Ahmed 2026-12-06): a copy of
+        // a level four-sided area drawn at another story's level first, then the solids between the two. The new area's label
+        // is the one the Engine gives it (worked out on this throw-away copy of the model, so it is the last step here).
+        var areas = CsiProMax.Model.Physical.Areas(m).Where(q => q.Corners.Count == 4).ToList();
+        var level = areas.FirstOrDefault(q => q.Section is not null && q.Corners.All(c => Math.Abs(c.Z - q.Corners[0].Z) < 1e-6));
+        var other = level is null ? null : m.Stories.Select(q => q.Elevation).Where(e => Math.Abs(e - level.Corners[0].Z) > 0.1).OrderBy(e => Math.Abs(e - level.Corners[0].Z)).Cast<double?>().FirstOrDefault();
+        if (level is not null && other is { } z2 && !areas.Any(o => o != level && o.Corners.Any(c => Math.Abs(c.Z - level.Corners[0].Z) > 0.1)))
+        {
+            var corners = level.Corners.Select(c => new CsiProMax.Model.Xyz(c.X, c.Y, z2)).ToList();
+            var made = CsiProMax.Model.ModelEdit.AddArea(m, corners, level.Section!, m.Diaphragms.FirstOrDefault()?.Name ?? "D1");
+            yield return ("an area drawn above another, then solids between the two", [
+                ("add_areas_by_points", $$$"""{"areas":[[{{{string.Join(",", corners.Select(c => P(c.X, c.Y, c.Z)))}}}]],"section":"{{{level.Section}}}"}"""),
+                ("add_solids_between_areas", $$$"""{"areas":["{{{level.Label}}}@{{{level.Story}}}","{{{made.Label}}}@{{{made.Story}}}"]}""")]);
+        }
     }
 
     static void Sequence(string model, (string Tool, string Args)[] steps)
@@ -427,10 +441,24 @@ static class SdbButtonTests
         if (beams.Count == 2) calls.Add(("add_areas_between_lines", $$$"""{"frames":[{{{beams[0]}}},{{{beams[1]}}}],"section":"{{{shell}}}"}"""));
         calls.Add(("add_links", $$$"""{"links":[[{{{N(x)}}},{{{N(y)}}},{{{N(x + 1)}}},{{{N(y)}}}]],"stories":["{{{top}}}"]}"""));
         var apart = CsiProMax.Model.Physical.Areas(m).Where(q => q.Corners.Count == 4).ToList();
-        var pair = apart.SelectMany(p => apart.Where(o => o != p && o.Corners.All(oc => p.Corners.All(pc => Math.Abs(pc.X - oc.X) + Math.Abs(pc.Y - oc.Y) + Math.Abs(pc.Z - oc.Z) > 0.01)))
-            .Take(1).Select(o => (p, o))).FirstOrDefault();
-        if (pair.p is not null) quads = [$"\"{pair.p.Label}@{pair.p.Story}\"", $"\"{pair.o.Label}@{pair.o.Story}\""];
-        if (quads.Count == 2) calls.Add(("add_solids_between_areas", $$$"""{"areas":[{{{quads[0]}}},{{{quads[1]}}}]}"""));
+        // Two areas in different planes, the second the first moved off its plane (a floor and the one straight above it), so the
+        // solid between them has volume: two areas side by side in one plane make a flat solid (P01, Ahmed 2026-12-06).
+        static bool Stacked(CsiProMax.Model.PhysicalArea p, CsiProMax.Model.PhysicalArea o)
+        {
+            var (a, b, c) = (p.Corners[0], p.Corners[1], p.Corners[2]);
+            var (ux, uy, uz) = (b.X - a.X, b.Y - a.Y, b.Z - a.Z);
+            var (vx, vy, vz) = (c.X - a.X, c.Y - a.Y, c.Z - a.Z);
+            var (nx, ny, nz) = (uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx);
+            var nl = Math.Sqrt(nx * nx + ny * ny + nz * nz);
+            if (nl < 1e-9) return false;
+            var o0 = o.Corners.OrderBy(oc => Math.Pow(oc.X - a.X, 2) + Math.Pow(oc.Y - a.Y, 2) + Math.Pow(oc.Z - a.Z, 2)).First();
+            var (dx, dy, dz) = (o0.X - a.X, o0.Y - a.Y, o0.Z - a.Z);
+            if (Math.Abs((dx * nx + dy * ny + dz * nz) / nl) < 0.1) return false;
+            return p.Corners.All(pc => o.Corners.Any(oc => Math.Abs(pc.X + dx - oc.X) + Math.Abs(pc.Y + dy - oc.Y) + Math.Abs(pc.Z + dz - oc.Z) < 0.01));
+        }
+        var pair = apart.SelectMany(p => apart.Where(o => o != p && Stacked(p, o)).Take(1).Select(o => (p, o))).FirstOrDefault();
+        // A model whose areas are all in one plane (P01: all 5166 at Z 20) tries it in Sequences, on an area drawn for it.
+        if (pair.p is not null) calls.Add(("add_solids_between_areas", $$$"""{"areas":["{{{pair.p.Label}}}@{{{pair.p.Story}}}","{{{pair.o.Label}}}@{{{pair.o.Story}}}"]}"""));
         calls.Add(("add_wall_stack", $$$"""{"shape":"straight","at":[{{{N(x)}}},{{{N(y)}}}],"bottom_story":"{{{stories[Math.Max(0, stories.Count - 2)]}}}","top_story":"{{{top}}}"}"""));
         calls.Add(("assign_sap_loads", $$$"""{"table":"Frame Loads - Distributed","objects":[{{{f}}}],"pattern":"{{{pattern}}}","option":"add","rows":[{"Type":"Force","Dir":"Gravity","DistType":"RelDist","RelDistA":0,"RelDistB":1,"FOverLA":2,"FOverLB":2}]}"""));
         calls.Add(("auto_draw_cladding", "{}"));
