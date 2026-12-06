@@ -17,6 +17,9 @@ public sealed class EtabsDispatcher
     private volatile bool _running, _stopped;
     private int _waiting;
 
+    /// <summary>The link the window works on (null before it starts): the chat's tool list follows its model's program.</summary>
+    public CsiProMax.Assistant.Etabs.ICsiLink? Link => _app?.Link;
+
     /// <summary>True while queued work (a tool call) is running.</summary>
     public bool IsRunning => _running;
 

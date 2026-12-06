@@ -384,9 +384,14 @@ internal sealed class McpEndpoint
     private readonly Func<McpSession, IReadOnlyList<ConnectorTools.Def>> _tools;
     private readonly Func<McpSession, string, IDictionary<string, JsonElement>?, CancellationToken, Task<ConnectorResult>> _call;
 
+    private readonly Func<string>? _listKey;
+
+    /// <param name="listKey">What the tool list depends on (the open model's program): a call after which it differs
+    /// tells the client to list the tools again.</param>
     public McpEndpoint(string name, string version, Func<string> instructions, Func<McpSession, IReadOnlyList<ConnectorTools.Def>> tools,
-        Func<McpSession, string, IDictionary<string, JsonElement>?, CancellationToken, Task<ConnectorResult>> call)
+        Func<McpSession, string, IDictionary<string, JsonElement>?, CancellationToken, Task<ConnectorResult>> call, Func<string>? listKey = null)
     {
+        _listKey = listKey;
         _name = name;
         _version = version;
         _instructions = instructions;
@@ -452,6 +457,7 @@ internal sealed class McpEndpoint
                     ? a.EnumerateObject().ToDictionary(x => x.Name, x => x.Value.Clone())
                     : new Dictionary<string, JsonElement>();
                 ConnectorResult result;
+                var keyBefore = _listKey?.Invoke();
                 try { result = await _call(session, name, args, ct).ConfigureAwait(false); }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested) { result = new("The call was cancelled.", true); }
                 catch (Exception ex) { result = new($"{ex.GetType().Name}: {ex.Message}", true); }
@@ -472,7 +478,7 @@ internal sealed class McpEndpoint
                     }
                     w.WriteEndArray();
                     w.WriteBoolean("isError", result.IsError);
-                }), ConnectorTools.ChangesList(name) && !result.IsError);
+                }), (ConnectorTools.ChangesList(name) && !result.IsError) || (_listKey is not null && _listKey() != keyBefore));
             }
             default:
                 return new(Encoding.UTF8.GetString(Error(id, -32601, $"Method not found: {method}")));
