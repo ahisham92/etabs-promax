@@ -1981,6 +1981,22 @@ public sealed partial class SdbEdits
         Recount("ConstraintJoints");
     }
 
+    /// <summary>Deletes a constraint, as ConstraintDef.Delete does (sap-cmd C16: D1 of D1, D2; C17: D2, the last): its
+    /// definition and its joints' entries go, and the entries of the constraints after it point one place lower.</summary>
+    public void DeleteConstraint(string name)
+    {
+        Unlocked();
+        var list = List("Constraints");
+        var c = list.FindIndex(x => x.Field("Name")?.Text == name);
+        if (c < 0) throw new InvalidDataException($"The model has no constraint {name}.");
+        list.RemoveAt(c);
+        Recount("Constraints");
+        if (root.Field("ConstraintJoints")?.Items is not { } joints) return;
+        joints.RemoveAll(x => x.Field("Constraint")?.Number == c + 1);
+        foreach (var x in joints) if (x.Field("Constraint") is { } f && f.Number > c + 1) f.Number--;
+        Recount("ConstraintJoints");
+    }
+
     /// <summary>Adds a joint pattern, as PatternDef.SetPattern does (x033: JP2 after Default): a copy of the first one.</summary>
     public void AddJointPattern(string name)
     {
