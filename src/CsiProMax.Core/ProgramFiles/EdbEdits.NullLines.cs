@@ -55,6 +55,7 @@ public sealed partial class EdbEdits
         }
 
         var frame = Fresh(template);
+        NoReleaseOrPier(frame);
         var f = frame.Items!;
         foreach (var k in new[] { FModifier, FOffset, FRebarRatio }) if (f[k].Class is not null) f[k] = new Value { Kind = f[k].Kind, Name = f[k].Name };
         foreach (var k in new[] { FPointLoads, FLoads, FLoads2 }) f[k].Items = null;

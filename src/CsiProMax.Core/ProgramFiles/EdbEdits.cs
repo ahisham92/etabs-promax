@@ -228,6 +228,7 @@ public sealed partial class EdbEdits
         }
 
         var frame = Fresh(template);
+        NoReleaseOrPier(frame);
         var f = frame.Items!;
         SetText(f[FName], name);
         f[FBay].Number = bay;
@@ -359,6 +360,7 @@ public sealed partial class EdbEdits
         }
 
         var frame = Fresh(template);
+        NoReleaseOrPier(frame);
         var g = frame.Items!;
         foreach (var k in new[] { FOffset, FRebarRatio }) if (g[k].Class is not null) g[k] = new Value { Kind = g[k].Kind, Name = g[k].Name };
         foreach (var k in new[] { FPointLoads, FLoads, FLoads2 }) g[k].Items = null;
@@ -2547,6 +2549,15 @@ public sealed partial class EdbEdits
     }
 
     const int FReleaseSlot = 2;
+
+    /// <summary>A new frame copied from one of the model's has no releases and no pier or spandrel label of the copy's
+    /// (field 64 slots 2 and 5): the template could hold them once a truss's released verticals were saved (every-button
+    /// test 2026-12-06, run copy: C385 read back PINNED, and the next truss's releases refused as "has releases already").</summary>
+    static void NoReleaseOrPier(Value frame)
+    {
+        if (frame.Items![FLabels].Items is { Count: 6 } slots)
+            foreach (var k in new[] { FReleaseSlot, FPierSlot }) if (slots[k].Kind == Kind.Double) slots[k].Bytes = new byte[8];
+    }
 
     /// <summary>Adds a time history function of the user's, time and value pairs (174 of series 3: TH1 through (0, 0),
     /// (1, 1), (2, 0), (3, 0.5)), as a copy of the model's last time history function with its pairs. The program also
