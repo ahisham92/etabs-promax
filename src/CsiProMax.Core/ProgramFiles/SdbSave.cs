@@ -68,12 +68,25 @@ public static class SdbSave
     /// the file's. Two rows of one name at different places stay, and are refused.</summary>
     public static void OneRowPerJoint(Dictionary<string, List<Dictionary<string, string>>> now)
     {
-        if (!now.TryGetValue("JOINT COORDINATES", out var rows)) return;
+        var rows = now.GetValueOrDefault("JOINT COORDINATES") ?? [];
         static (double, double, double)? At(Dictionary<string, string> r)
         {
             static double? Num(string v) => double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : null;
             var (x, y, z) = r.ContainsKey("GlobalX") ? (S(r, "GlobalX"), S(r, "GlobalY"), S(r, "GlobalZ")) : (S(r, "XorR"), S(r, "Y"), S(r, "Z"));
             return Num(x) is { } a && Num(y) is { } b && Num(z) is { } c ? (a, b, c) : null;
+        }
+        // The same for a joint's entry in a constraint: the file's row and the Engine's own (with Type=Diaphragm) of one
+        // joint in one constraint are one entry (add_template on P01, joint 2830~1 in D1_CPM-Roof, 2026-12-06).
+        if (now.TryGetValue("JOINT CONSTRAINT ASSIGNMENTS", out var entries))
+        {
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            entries.RemoveAll(r => !seen.Add(S(r, "Joint") + "|" + S(r, "Constraint")));
+        }
+        // And a constraint the file has and the Engine writes again (D1_CPM-Roof, the same add_template): one definition.
+        foreach (var t in now.Keys.Where(t => t.StartsWith("CONSTRAINT DEFINITIONS", StringComparison.OrdinalIgnoreCase)).ToList())
+        {
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            now[t].RemoveAll(r => !seen.Add(S(r, "Name")));
         }
         var first = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
         rows.RemoveAll(r =>
@@ -857,6 +870,27 @@ public static class SdbSave
         foreach (var table in new[] { "JOINT LOADS - FORCE", "FRAME LOADS - POINT", "FRAME LOADS - TEMPERATURE" })
         {
             var (gone, added) = Diff(T(was, table), T(now, table));
+            // A joint force of the file changed or taken away (a code's story forces given again, set_lateral_load on D19011,
+            // every-command test 2026-12-06): paired by joint and pattern, in the global system, changed in its own record.
+            if (table == "JOINT LOADS - FORCE")
+            {
+                static bool Global(Dictionary<string, string> r) => S(r, "CoordSys").Equals("GLOBAL", StringComparison.OrdinalIgnoreCase);
+                string K(Dictionary<string, string> r) => S(r, "Joint") + "|" + S(r, "LoadPat");
+                var waiting = added.Where(Global).GroupBy(K).ToDictionary(g => g.Key, g => new Queue<Dictionary<string, string>>(g));
+                foreach (var r in gone.ToList())
+                {
+                    if (!Global(r) || owned.Contains(("Joint", S(r, "Joint")))) continue;
+                    var j = S(r, "Joint"); var pattern = S(r, "LoadPat"); var old = Values(r, "F1", "F2", "F3", "M1", "M2", "M3");
+                    Handled(table, r); gone.Remove(r);
+                    if (waiting.TryGetValue(K(r), out var q) && q.Count > 0)
+                    {
+                        var n = q.Dequeue(); Handled(table, n); added.Remove(n);
+                        var v = Values(n, "F1", "F2", "F3", "M1", "M2", "M3");
+                        Do($"joint {j}: force in {pattern} {string.Join(" ", old.Select(N))} -> {string.Join(" ", v.Select(N))}", e => e.ChangeJointForce(j, pattern, old, v));
+                    }
+                    else Do($"joint {j}: delete force {string.Join(" ", old.Select(N))} in {pattern}", e => e.DeleteJointForce(j, pattern, old));
+                }
+            }
             foreach (var r in gone) { Handled(table, r); if (!owned.Contains(("Frame", S(r, "Frame"))) && !owned.Contains(("Joint", S(r, "Joint")))) No($"deleting or changing a load ({table}: {Row(r)})"); }
             foreach (var r in added)
             {
