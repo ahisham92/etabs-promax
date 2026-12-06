@@ -82,7 +82,6 @@ public static partial class EdbSave
         var before = E2kReader.Read(text);
         EdbModel.PutAssignRows(file, before);
         OutputStationsToText(target);
-        var concreteCode = FileConcreteCode(file);
         var refused = new List<string>();
         var edits = new List<string>();
         // What the text file has no place for (rows of ETABS's own definition tables, SAP2000/SAFE extras) is not in the
@@ -100,7 +99,7 @@ public static partial class EdbSave
         HingesInFile(file, before, target);
         refused.AddRange(TableRowRefusals(before, target));
         if (System.Text.Json.JsonSerializer.Serialize(before.Extras) != System.Text.Json.JsonSerializer.Serialize(target.Extras)) refused.Add("a change to program extras is not written into the .EDB by the Engine yet");
-        foreach (var (what, a, b) in new (string, string, string)[] { ("definition", TablesOf(before, concreteCode), TablesOf(target, concreteCode)) })
+        foreach (var (what, a, b) in new (string, string, string)[] { ("definition", TablesOf(before), TablesOf(target)) })
             if (a != b)
             {
                 // Which object's which table, so the refusal says what to write (every-button test 2026-12-06).
@@ -138,6 +137,8 @@ public static partial class EdbSave
         var autos = new Dictionary<string, string>(StringComparer.Ordinal);
         var plan = Plan(before, planned, names, refused, edits, autos);
         AssignRowSteps(before, planned, names, plan, edits, refused);
+        // A beam overwrite's LLRF into the frame's design record (edits3 184).
+        FrameRowPlan(planned, file, names, plan, edits);
         if (lineLabels.Count + areaLabels.Count > 0) { plan.Insert(0, ($"relabel {lineLabels.Count} frames and {areaLabels.Count} areas", e => e.RenameLabels(lineLabels, areaLabels))); edits.Insert(0, $"relabel {lineLabels.Count} frames and {areaLabels.Count} areas"); }
         foreach (var (from, to) in Enumerable.Reverse(renamed)) { plan.Insert(0, ($"rename story {from} to {to}", e => e.RenameStory(from, to))); edits.Insert(0, $"rename story {from} to {to}"); }
         // SAFE's .FDB takes only the edits proven on SAFE's own files: each written into the 12 SAFE 23.01 project
@@ -260,6 +261,7 @@ public static partial class EdbSave
         differ.AddRange(InteractingRowDifferences(target, RowInteractingHinges(before, target), writtenHinges));
         differ.AddRange(FiberHingeRowDifferences(target, RowFiberHinges(before, target), writtenHinges));
         differ.AddRange(DesignPrefRowDifferences(before, target, bytes));
+        differ.AddRange(FrameRowDifferences(planned, names, bytes));
         differ.AddRange(TargetRowDifferences(before, target, bytes));
         if (Releases(back) != Releases(target)) differ.Add("slab line releases: the file reads back " + Releases(back).Replace("\n", "; ") + ", the Engine has " + Releases(target).Replace("\n", "; "));
         // A joint with nothing but USERJOINT "Yes" (add_joints) has no line in the program's own text: ETABS 23.2 writes
@@ -1160,7 +1162,7 @@ public static partial class EdbSave
             if (staWas != staNow)
             {
                 if (Number(a.Extra, "MINNUMSTA") is { } count && count == Math.Floor(count) && count >= 1 && Text(a.Extra, "MAXSTASPC") is null)
-                    Do($"{label}: output stations at least {N(count)}", e => e.SetOutputStationsMin(unique, (int)count));
+                    Do($"{label}: output stations at least {N(count)}", e => e.SetMinimumStations(unique, (int)count));
                 else No($"{label}: output stations by spacing ({Text(a.Extra, "MAXSTASPC")}); only a least number is proven (A05)");
             }
             string[] handled = [.. FrameModifierKeys, "RELEASE", "PIER", "SPANDREL", "CARDINALPT", "LENGTHOFFI", "LENGTHOFFJ", "RIGIDZONE", "MINNUMSTA", "MAXSTASPC"];
@@ -2135,7 +2137,7 @@ public static partial class EdbSave
         catch (System.Text.Json.JsonException) { return bits[0] + " " + bits[1]; }
     }
 
-    static string TablesOf(StructuralModel m, string concreteCode)
+    static string TablesOf(StructuralModel m)
     {
         var parts = new List<string>();
         void Add(string kind, string name, object? tables) { if (tables is not null) parts.Add(kind + "|" + name + "|" + System.Text.Json.JsonSerializer.Serialize(tables)); }
@@ -2144,10 +2146,11 @@ public static partial class EdbSave
         foreach (var d in m.ShellSections) Add("shell property", d.Name, d.Tables);
         // An object's rows as the .EDB can hold them (AssignRowsView): the ones the writer writes from the records are
         // compared there (AssignRowSteps), and other programs' rows are no ETABS input.
-        foreach (var a in m.PointAssigns) Add("joint", a.Point + "@" + a.Story, AssignRowsView(a.Tables, concreteCode));
-        // Slab line releases are written and read back (SetSlabLineRelease, PutSlabLineReleases).
-        foreach (var a in m.LineAssigns) Add("frame", a.Label + "@" + a.Story, AssignRowsView(a.Tables?.Where(t => t.Key != SlabDefs.LineReleaseTable).ToDictionary(), concreteCode));
-        foreach (var a in m.AreaAssigns) Add("area", a.Label + "@" + a.Story, AssignRowsView(a.Tables, concreteCode));
+        foreach (var a in m.PointAssigns) Add("joint", a.Point + "@" + a.Story, AssignRowsView(a.Tables));
+        // Slab line releases are written and read back (SetSlabLineRelease, PutSlabLineReleases); a beam overwrite's LLRF
+        // too (FrameRowPlan, FrameRowDifferences), so AssignRowsView leaves it out.
+        foreach (var a in m.LineAssigns) Add("frame", a.Label + "@" + a.Story, AssignRowsView(a.Tables?.Where(t => t.Key != SlabDefs.LineReleaseTable).ToDictionary()));
+        foreach (var a in m.AreaAssigns) Add("area", a.Label + "@" + a.Story, AssignRowsView(a.Tables));
         parts.Sort(StringComparer.Ordinal);
         return string.Join("\n", parts);
     }

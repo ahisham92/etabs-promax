@@ -12,8 +12,7 @@ namespace CsiProMax.ProgramFiles;
 ///   back from it;
 /// - output stations are the .e2k's MINNUMSTA / MAXSTASPC words, so the row becomes those words;
 /// - an auto edge constraint of Yes is what ETABS gives every slab and wall (its table lists all 1,073 of the run copy);
-/// - a design overwrite table of a code the file does not design with is taken and ignored by ETABS (J05 showed it for
-///   the pier overwrites), so it is no change to the file;
+/// - a beam overwrite's LLRF is written into the frame's design record (FrameRowPlan) and compared there;
 /// - rows of SAP2000's own tables (kept while the model was made for SAP2000, set_model_program; edge releases and panel
 ///   zones by SAP2000's forms) are no ETABS input, as Ahmed decided for definition tables (2026-12-05).
 /// </summary>
@@ -27,16 +26,10 @@ public static partial class EdbSave
         !SapObjectTables.Tables.ContainsKey(table) && !SapOnlyAssignTables.Contains(table)
         && !(ProgramForms.OverwriteCatalog(ProgramOptions.Sap2000).ContainsKey(table) && !ProgramForms.OverwriteCatalog(ProgramOptions.Etabs).ContainsKey(table));
 
-    /// <summary>The concrete frame design code the file designs with (section 8's ConcretePreferences).</summary>
-    static string FileConcreteCode(ProgramFile file)
-    {
-        try { return ProgramModel.ReadOnly(file).Section(8).Field("Concrete")?.Field("Code")?.Text ?? ""; }
-        catch (Exception e) when (e is InvalidDataException or NotSupportedException) { return ""; }
-    }
 
     /// <summary>An object's rows as compared for the text file's "no place": without the tables written from records,
-    /// ETABS's default auto edge constraint, other programs' tables and overwrites of a code the file does not use.</summary>
-    static Dictionary<string, List<Dictionary<string, string>>>? AssignRowsView(Dictionary<string, List<Dictionary<string, string>>>? tables, string concreteCode)
+    /// ETABS's default auto edge constraint, other programs' tables and the LLRF rows FrameRowPlan writes.</summary>
+    static Dictionary<string, List<Dictionary<string, string>>>? AssignRowsView(Dictionary<string, List<Dictionary<string, string>>>? tables)
     {
         if (tables is null) return null;
         var view = new Dictionary<string, List<Dictionary<string, string>>>(StringComparer.OrdinalIgnoreCase);
@@ -44,19 +37,10 @@ public static partial class EdbSave
         {
             if (!IsEtabsAssignTable(table) || EdbModel.RecordTables.Contains(table, StringComparer.OrdinalIgnoreCase) || table.Equals(EdbModel.OutputStationsTable, StringComparison.OrdinalIgnoreCase)) continue;
             if (table.Equals(EdbModel.AutoEdgeTable, StringComparison.OrdinalIgnoreCase) && rows.All(r => (r.GetValueOrDefault("Constraint") ?? "Yes").Equals("Yes", StringComparison.OrdinalIgnoreCase))) continue;
-            if (OtherCodeOverwrite(table, concreteCode)) continue;
+            if (LlrfRows(table, rows)) continue;
             view[table] = rows;
         }
         return view.Count > 0 ? view : null;
-    }
-
-    /// <summary>A concrete frame overwrite table of another code than the file's (ETABS takes it and ignores it).</summary>
-    static bool OtherCodeOverwrite(string table, string concreteCode)
-    {
-        foreach (var head in new[] { "Concrete Beam Overwrites - ", "Concrete Column Overwrites - " })
-            if (table.StartsWith(head, StringComparison.OrdinalIgnoreCase) && concreteCode.Length > 0)
-                return !table[head.Length..].Equals(concreteCode, StringComparison.OrdinalIgnoreCase);
-        return false;
     }
 
     /// <summary>An Output Stations row becomes the frame's .e2k words (MINNUMSTA n, or MAXSTASPC s), in place of the old.</summary>

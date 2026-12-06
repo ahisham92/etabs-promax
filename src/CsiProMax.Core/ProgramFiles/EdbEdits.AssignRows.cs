@@ -19,7 +19,7 @@ namespace CsiProMax.ProgramFiles;
 /// </summary>
 public sealed partial class EdbEdits
 {
-    internal const int FStationCount = 26, FTransformStiffness = 61, FMirror2 = 62;
+    internal const int FTransformStiffness = 61, FMirror2 = 62;
     /// <summary>The order of the releases in a FrameFixity table's rows, as the API's arrays give them.</summary>
     public static readonly string[] FixityDofs = ["P", "V2", "V3", "T", "M2", "M3"];
 
@@ -93,16 +93,6 @@ public sealed partial class EdbEdits
         Changed();
     }
 
-    /// <summary>Output stations by a least number (A05): the number and the stations the frame then has.</summary>
-    public void SetOutputStationsMin(string frame, int count)
-    {
-        if (count < 1) throw Refused($"{count} output stations");
-        var record = FrameRecord(frame);
-        record.Field("StationBySpacing")!.Number = 0;
-        record.Field("MinNumSta")!.Number = count;
-        record.Items![FStationCount].Number = count;
-        Changed();
-    }
 
     /// <summary>Assign > Shell > Additional Mass (A06): 0 takes it off.</summary>
     public void SetAreaMass(string area, double mass)
