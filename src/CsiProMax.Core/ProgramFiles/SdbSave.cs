@@ -328,8 +328,10 @@ public static class SdbSave
             var (gone, added) = table.Equals("CONNECTIVITY - AREA", StringComparison.OrdinalIgnoreCase)
                 ? Diff((file.GetValueOrDefault(table) ?? []).Select(Turned).ToList(), (engine.GetValueOrDefault(table) ?? []).Select(Turned).ToList())
                 : Diff(file.GetValueOrDefault(table) ?? [], engine.GetValueOrDefault(table) ?? []);
-            // The load case of a pattern the Engine added is SAP2000's own (EdbSave does the same for ETABS's LOADCASE line).
-            bool Own(Dictionary<string, string> r) => addedPatterns is { Count: > 0 } && (table.StartsWith("LOAD CASE", StringComparison.OrdinalIgnoreCase) || table.StartsWith("CASE -", StringComparison.OrdinalIgnoreCase))
+            // The load case of a pattern the Engine added is SAP2000's own (EdbSave does the same for ETABS's LOADCASE line),
+            // and so are its entries in the design limit-state lists (AUTO COMBINATION OPTION DATA 02, written as SAP2000's
+            // saves D01-D03 show: pile model, 2026-12-06).
+            bool Own(Dictionary<string, string> r) => addedPatterns is { Count: > 0 } && (table.StartsWith("LOAD CASE", StringComparison.OrdinalIgnoreCase) || table.StartsWith("CASE -", StringComparison.OrdinalIgnoreCase) || table.StartsWith("AUTO COMBINATION OPTION DATA", StringComparison.OrdinalIgnoreCase))
                 && addedPatterns.Any(p => r.Values.Contains(p, StringComparer.Ordinal));
             foreach (var r in gone) if (!Own(r) && !Plain(table, r)) list.Add($"only in the file: {table}: {Row(r)}");
             foreach (var r in added) if (!Own(r) && !Plain(table, r)) list.Add($"only in the Engine: {table}: {Row(r)}");
