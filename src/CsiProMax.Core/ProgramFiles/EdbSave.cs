@@ -1193,11 +1193,11 @@ public static partial class EdbSave
                 });
                 continue;
             }
-            // A brace from the level below to this story's level, or on this story between points below its level (DZ): its
-            // joints are added first where the file has none.
+            // A brace from a level below (one story or several) to this story's level, or on this story between points below
+            // its level (DZ): its joints are added first where the file has none.
             // A column inside one story between two points (a vertical member drawn as a brace, kept as ETABS keeps it, R32)
             // goes the same way: the writer makes a vertical one a column.
-            if ((line.Kind == LineKind.Brace || line.Kind == LineKind.Column && line.StoriesBelowI == 0 && line.PointI != line.PointJ) && line.StoriesBelowI is 0 or 1 && si - line.StoriesBelowI >= 0 && now.Point(line.PointI) is { } bi && now.Point(line.PointJ) is { } bj2)
+            if ((line.Kind == LineKind.Brace || line.Kind == LineKind.Column && line.StoriesBelowI == 0 && line.PointI != line.PointJ) && line.StoriesBelowI >= 0 && si - line.StoriesBelowI >= 0 && now.Point(line.PointI) is { } bi && now.Point(line.PointJ) is { } bj2)
             {
                 var below = now.Stories[si - line.StoriesBelowI].Name;
                 var (zb, zt) = (now.Elevation(si - line.StoriesBelowI), now.Elevation(si));
@@ -1250,6 +1250,11 @@ public static partial class EdbSave
         {
             if (names.Areas.ContainsKey((a.Label, a.Story))) continue;
             var area = now.Areas.Find(x => x.Label == a.Label);
+            // A wall opening kept as its own AREA line (after Divide Walls for Openings and Auto Relabel All: every-command
+            // test 2026-12-06), taken as the null area it is, so it goes as a wall opening below.
+            if (area is null && SlabDefs.IsOpening(a) && SlabDefs.OpeningAreas(now).Find(o => o.Area.Label == a.Label && o.Story == a.Story).Area is { } lineOpening
+                && lineOpening.PointNames.Select(n => now.Point(n)?.Below).Distinct().Count() == 2)
+                area = lineOpening;
             var label = $"new area {a.Label} at {a.Story}";
             // An opening on four new plan points of one level (draw_opening), as series 3's 120 added one; the Engine and
             // the reader both keep it as AREA "x" AREA n (SlabDefs.Openings).

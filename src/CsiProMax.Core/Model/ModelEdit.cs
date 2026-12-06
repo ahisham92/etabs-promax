@@ -249,8 +249,8 @@ public static class ModelEdit
     }
 
     /// <summary>An area on corners in one plane, each at a story level, in order round its edge (Draw Floor/Wall in the
-    /// 3-D view): a floor, wall or ramp by its inclination (<see cref="Inclinations"/>), one on a single level a floor;
-    /// a wall takes <paramref name="wallSection"/> when one is given. One object however many stories it spans.</summary>
+    /// 3-D view): a floor or wall by its inclination (<see cref="Inclinations"/>), one on a single level a floor;
+    /// an upright wall takes <paramref name="wallSection"/> when one is given. One object however many stories it spans.</summary>
     public static AreaAssign AddArea(this StructuralModel m, IReadOnlyList<Xyz> corners, string section, string? diaphragm = null, string? wallSection = null)
     {
         var levels = corners.Select(c => m.LevelOf(c.Z)).ToList();
@@ -262,11 +262,14 @@ public static class ModelEdit
         if (levels.All(l => l == levels[0])) return m.AddSlab(corners.Select(c => (c.X, c.Y)).ToList(), m.Stories[levels[0]].Name, section, diaphragm);
         var (fromVertical, fromHorizontal) = m.Inclinations();
         var tilt = Math.Acos(Math.Min(1, Math.Abs(WorkPlanes.Normal(plane)[2]))) * 180 / Math.PI; // 0 level, 90 upright
-        var kind = tilt <= fromHorizontal + 1e-9 ? AreaKind.Floor : 90 - tilt <= fromVertical + 1e-9 ? AreaKind.Wall : AreaKind.Ramp;
+        // ETABS 23.2 has no ramp object: an area on a sloping plane is a wall, with the section it was drawn with (R41 on
+        // Ahmed's run copy, 2026-12-06: AreaObj.AddByCoord on a 45-degree plane up one story gave wall W226, section D600).
+        var kind = tilt <= fromHorizontal + 1e-9 ? AreaKind.Floor : AreaKind.Wall;
+        var upright = 90 - tilt <= fromVertical + 1e-9;
         var top = levels.Max();
         var names = corners.Select(c => m.PointAt(c.X, c.Y).Name).ToList();
         return m.AssignArea(kind, names, levels.Select(l => top - l).ToList(), kind == AreaKind.Wall ? "W" : "F", m.Stories[top].Name,
-            kind == AreaKind.Wall && wallSection is { Length: > 0 } ? wallSection : section, null);
+            kind == AreaKind.Wall && upright && wallSection is { Length: > 0 } ? wallSection : section, null);
     }
 
     private static AreaAssign AssignArea(this StructuralModel m, AreaKind kind, List<string> names, List<int> below, string prefix, string story, string section, string? diaphragm)

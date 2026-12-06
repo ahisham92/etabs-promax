@@ -36,6 +36,9 @@ static class EdbNewSlabSectionTests
             // Auto Relabel All, then walls drawn in the same save: the new walls take labels the relabel took off the file's
             // walls (W259, W260 in the every-button test 2026-12-06), written once the relabel has freed them.
             ("edb save: walls drawn after a relabel, under labels the relabel freed, are written on the run copy", """add_stories|{"stories":[{"name":"CPM-Roof","height":3}]};;SAVE;;relabel_objects|{};;add_walls|{"lines":[[12,0,12,5],[20,0,20,5]],"stories":["CPM-Roof"],"section":"W300"};;SAVE"""),
+            // A wall on a new story, an opening in it, the wall divided round it, then Auto Relabel All, in one save
+            // (every-command test 2026-12-06 refused "new area A1 at CPM-Roof", the relabelled opening).
+            ("edb save: a wall opening after Divide Walls for Openings and Auto Relabel All is written on the run copy", """add_stories|{"stories":[{"name":"CPM-Roof","height":3}]};;SAVE;;add_walls|{"lines":[[500,500,506,500]],"stories":["CPM-Roof"],"section":"W300"};;add_wall_openings|{"openings":[{"wall":"LAST_AREA","from":2,"sill":0.9,"width":1.5,"height":1.2}]};;divide_walls_for_openings|{"objects":["LAST_AREA"]};;relabel_objects|{};;SAVE"""),
             // Two trusses, each saved: the second's frames are copied from the first's released verticals, and take none of
             // their releases (every-button test 2026-12-06: C385 read back PINNED; D634 refused "has releases already").
             ("edb save: a second truss saved after a first one is written on the run copy", """add_template|{"kind":"2d_truss","type":"pratt","story":"ROOF-TOC","divisions":4,"length":2,"height":1.5,"chords":"D900","diagonals":"D900","verticals":"D900","x":990,"y":990,"angle":0};;SAVE;;add_template|{"kind":"2d_truss","type":"pratt","story":"ROOF-TOC","divisions":4,"length":2,"height":1.5,"chords":"D900","diagonals":"D900","verticals":"D900","x":1010,"y":990,"angle":0};;SAVE"""),
@@ -87,7 +90,8 @@ static class EdbNewSlabSectionTests
                 // LAST_AREA: the first object the tool before gave back ("names"), as label@story.
                 var args = step[(bar + 1)..];
                 if (args.Contains("LAST_AREA") && last?["names"]?[0]?.GetValue<string>() is { } made) args = args.Replace("LAST_AREA", made);
-                last = ctx.Tool(step[..bar].Trim(), args);
+                var got = ctx.Tool(step[..bar].Trim(), args);
+                if (got?["names"] is not null || last is null) last = got;
             }
             if (ctx.Steps.FirstOrDefault(st => !st.Ok) is { } bad) throw new Exception(bad.Name + ": " + bad.Detail);
             File.Delete(work);
