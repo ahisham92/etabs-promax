@@ -1212,6 +1212,7 @@ public static partial class EdbSave
                         e.NewPointName = was.Point(p.Name) is null ? p.Name : null;
                         j = e.AddJoint(p.X, p.Y, z, dz: p.Below);
                         e.NewPointName = null;
+                        if (!e.IsSafe20) EngineBaseRestraint(e, j, p.Name, story);
                         return newJoints[(p.Name, story)] = j;
                     }
                     var (a1, a2) = (End(pi), End(pj));
@@ -1237,6 +1238,8 @@ public static partial class EdbSave
                         e.NewPointName = was.Point(p.Name) is null && !newJoints.Keys.Any(k => k.Item1 == p.Name) ? p.Name : null;
                         j = e.AddJoint(p.X, p.Y, z, dz: p.Below);
                         e.NewPointName = null;
+                        // A new base joint takes the Engine's own restraint (add_frames_by_points on 00-base, 2026-12-06).
+                        if (!e.IsSafe20) EngineBaseRestraint(e, j, p.Name, st);
                         return newJoints[(p.Name, st)] = j;
                     }
                     var (j1, j2) = (End(bi, below, zb), End(bj2, story, zt));
@@ -1245,6 +1248,8 @@ public static partial class EdbSave
                 });
                 continue;
             }
+            // Not made: a load or group on it is then refused by name, not left to fail on a missing frame.
+            planned.Remove(("frame", lab, story));
             No($"{label} ({line.Kind}, its joints not in the file yet or over more than one level)");
         }
         // Moment releases and spandrel labels of new frames (truss and eccentric frame templates, define_group): written
@@ -1587,7 +1592,7 @@ public static partial class EdbSave
                 var lookup = kind == "frame" ? names.Frames : names.Areas;
                 var made = kind == "frame" ? newFrames : newAreas;
                 var unique = known ? obj : null;
-                string U() => lookup.GetValueOrDefault((obj, ost)) ?? made[(obj, ost)];
+                string U() => lookup.GetValueOrDefault((obj, ost)) ?? made.GetValueOrDefault((obj, ost)) ?? throw new NotSupportedException($"{label}: the {kind} was not made in this save");
                 var type = E2kText.Value(l.Tokens, "TYPE");
                 var dir = E2kText.Value(l.Tokens, "DIR");
                 var pattern = l.Pattern;
