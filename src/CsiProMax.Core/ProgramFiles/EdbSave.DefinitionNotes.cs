@@ -18,7 +18,7 @@ public static partial class EdbSave
         static string? Field(Dictionary<string, List<Dictionary<string, string>>>? t, string key) =>
             t?.Values.Where(rows => rows.Count == 1).Select(rows => rows[0].GetValueOrDefault(key)).FirstOrDefault(v => v is not null);
         foreach (var x in m.Materials) if (Field(x.Tables, "Notes") is { } n) notes[("material", x.Name)] = n;
-        foreach (var x in m.ShellSections.Where(s => s.IsDeck)) if (Field(x.Tables, "Notes") is { } n) notes[("deck", x.Name)] = n;
+        foreach (var x in m.ShellSections) if (Field(x.Tables, "Notes") is { } n) notes[("shell property", x.Name)] = n;
         foreach (var x in m.FrameSections)
         {
             if (Field(x.Tables, "Notes") is { } n) notes[("frame section", x.Name)] = n;
@@ -33,12 +33,13 @@ public static partial class EdbSave
     /// of rows the text file has no place for.</summary>
     static Dictionary<string, List<Dictionary<string, string>>>? WithoutNotes(string kind, Dictionary<string, List<Dictionary<string, string>>>? tables, bool deck = true)
     {
-        if (tables is null || kind is not ("material" or "frame section" or "shell property") || kind == "shell property" && !deck) return tables;
+        if (tables is null || kind is not ("material" or "frame section" or "shell property")) return tables;
         var copy = new Dictionary<string, List<Dictionary<string, string>>>(StringComparer.OrdinalIgnoreCase);
         foreach (var (table, rows) in tables)
         {
             var left = rows.Select(r => rows.Count == 1
-                ? r.Where(kv => kv.Key != "Notes" && !(kind == "frame section" && kv.Key == "Color" && (kv.Value.Length == 0 || ColourNumber(kv.Value) is not null))).ToDictionary(kv => kv.Key, kv => kv.Value)
+                ? r.Where(kv => kv.Key != "Notes" && !(kind == "frame section" && kv.Key == "Color" && (kv.Value.Length == 0 || ColourNumber(kv.Value) is not null))
+                    && !(kind == "frame section" && kv.Key == "FilletRad" && E2k.E2kText.TryNumber(kv.Value, out _))).ToDictionary(kv => kv.Key, kv => kv.Value)
                 : r).Where(r => r.Count > 0).ToList();
             if (left.Count > 0) copy[table] = left;
         }
@@ -49,8 +50,16 @@ public static partial class EdbSave
     static void NotesPlan(StructuralModel target, ProgramFile file, List<(string What, Action<EdbEdits> Step)> plan, List<string> edits)
     {
         var (notes, colours) = RowNotes(target);
-        if (notes.Count + colours.Count == 0) return;
+        var fillets = RowFillets(target);
+        if (notes.Count + colours.Count + fillets.Count == 0) return;
         var opened = ProgramModel.Open(file);
+        foreach (var (name, (d, b, tf, tw, r)) in fillets.OrderBy(x => x.Key, StringComparer.Ordinal))
+        {
+            if (EdbEdits.FilletOf(opened, name) == r) continue;
+            var what = $"frame section {name}: fillet radius {N(r)} (J and shear areas not yet ETABS's own, Ahmed 2026-12-06)";
+            plan.Add((what, e => e.SetSteelFillet(name, d, b, tf, tw, r)));
+            edits.Add(what);
+        }
         foreach (var ((kind, name), text) in notes.OrderBy(x => x.Key.Kind, StringComparer.Ordinal).ThenBy(x => x.Key.Name, StringComparer.Ordinal))
         {
             if (EdbEdits.NotesOf(opened, kind, name) == text) continue;
@@ -71,8 +80,11 @@ public static partial class EdbSave
     static IEnumerable<string> NotesDifferences(StructuralModel target, byte[] written)
     {
         var (notes, colours) = RowNotes(target);
-        if (notes.Count + colours.Count == 0) yield break;
+        var fillets = RowFillets(target);
+        if (notes.Count + colours.Count + fillets.Count == 0) yield break;
         var back = ProgramModel.Open(ProgramFile.Read(written));
+        foreach (var (name, f) in fillets)
+            if (EdbEdits.FilletOf(back, name) is var got && got != f.R) yield return $"frame section {name}: the file's fillet radius is {got}, the Engine's {f.R}";
         foreach (var ((kind, name), text) in notes)
             if (EdbEdits.NotesOf(back, kind, name) is var got && got != text) yield return $"{kind} {name}: the file's notes are \"{got}\", the Engine's \"{text}\"";
         foreach (var (name, colour) in colours)
@@ -90,5 +102,20 @@ public static partial class EdbSave
                     if (E2k.E2kText.TryNumber(l[i + 1], out var v) && v == 1) l.RemoveRange(i, 2);
             f.Lines.RemoveAll(l => l.Count == 0);
         }
+    }
+
+    /// <summary>A steel I's fillet radius from its row (FilletRad), with its sizes (equal flanges, as AddSteelSection writes).</summary>
+    static Dictionary<string, (double D, double B, double Tf, double Tw, double R)> RowFillets(StructuralModel m)
+    {
+        var found = new Dictionary<string, (double, double, double, double, double)>(StringComparer.Ordinal);
+        foreach (var f in m.FrameSections.Where(f => f.Shape == "Steel I/Wide Flange"))
+        {
+            var text = f.Tables?.Values.Where(rows => rows.Count == 1).Select(rows => rows[0].GetValueOrDefault("FilletRad")).FirstOrDefault(v => v is not null);
+            if (text is null || !E2k.E2kText.TryNumber(text, out var r)) continue;
+            if (f.Number("D") is not { } d || f.Number("B") is not { } b || f.Number("TF") is not { } tf || f.Number("TW") is not { } tw) continue;
+            if (f.Number("BBOTTOM") is { } bb && bb != b || f.Number("TFBOTTOM") is { } tb && tb != tf) continue;
+            found[f.Name] = (d, b, tf, tw, r);
+        }
+        return found;
     }
 }

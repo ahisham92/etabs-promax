@@ -16,7 +16,7 @@ static class EdbSaveFormRowsTests
         var saves = Path.Combine(d, "etabs-saves", "run-copy");
         if (File.Exists(Path.Combine(saves, "U05-deck-notes.EDB")))
             foreach (var (from, to, kind, name, notes, list) in new[] { ("U01-mat-damping", "U02-mat-notes", "material", "CPM-S355", "CPM field test steel", "/Materials/"),
-                ("U03-steel-fillet", "U04-steel-color-notes", "frame section", "CPM-W", "field check", "/FrameSections/"), ("U06-deck-nonotes", "U05-deck-notes", "deck", "CPM-DECK", "field test", "/Shells/") })
+                ("U03-steel-fillet", "U04-steel-color-notes", "frame section", "CPM-W", "field check", "/FrameSections/"), ("U06-deck-nonotes", "U05-deck-notes", "shell property", "CPM-DECK", "field test", "/Shells/") })
                 yield return ($"edb save: {kind} notes written as ETABS 23.2 saved them ({to})", () =>
                 {
                     var model = ProgramModel.Open(Path.Combine(saves, from + ".EDB"));
@@ -28,6 +28,22 @@ static class EdbSaveFormRowsTests
                     var differ = a.Zip(b).Where(x => x.First != x.Second).Select(x => x.First + " / ETABS " + x.Second).ToList(); // ETABS itself
                     Check(a.Count == b.Count && differ.Count == 0 && EdbEdits.NotesOf(model, kind, name) == notes, $"{a.Count} / {b.Count}; " + string.Join(" | ", differ.Take(6)));
                 });
+        // U03: a fillet radius of 0.012 on CPM-W (U02 has none). Area, inertia, moduli and radii as ETABS's to 1e-13; J and
+        // the shear areas are the gap Ahmed accepted (2026-12-06 12:50 UTC): J within 0.2%, As3 within 2%.
+        if (File.Exists(Path.Combine(saves, "U03-steel-fillet.EDB")))
+            yield return ("edb save: a steel I's fillet radius gives ETABS's outline properties (U03), J and shear areas within the accepted gap", () =>
+            {
+                var model = ProgramModel.Open(Path.Combine(saves, "U02-mat-notes.EDB"));
+                new EdbEdits(model).SetSteelFillet("CPM-W", 0.5, 0.2, 0.016, 0.01, 0.012);
+                static List<CsiProMax.ProgramFiles.Value> Fields(ProgramModel m) => m.Section(2).Field("FrameSections")!.Items!.Single(x => x.Field("Name")?.Text == "CPM-W").Items!;
+                var (ours, theirs) = (Fields(ProgramModel.Open(ProgramFile.Read(model.Write()))), Fields(ProgramModel.Open(Path.Combine(saves, "U03-steel-fillet.EDB"))));
+                var off = new List<string>();
+                foreach (var k in new[] { 20, 33, 34, 36, 37, 41, 42, 43, 44, 45, 46, 47, 48, 50, 51 })
+                    if (Math.Abs(ours[k].Double - theirs[k].Double) > 1e-13 * Math.Abs(theirs[k].Double)) off.Add($"{k}: {ours[k].Double} / ETABS {theirs[k].Double}"); // ETABS itself
+                foreach (var (k, tol) in new[] { (35, 0.002), (39, 0.001), (40, 0.02) })
+                    if (Math.Abs(ours[k].Double / theirs[k].Double - 1) > tol) off.Add($"{k}: {ours[k].Double} / ETABS {theirs[k].Double}"); // ETABS itself
+                Check(off.Count == 0, string.Join(" | ", off));
+            });
         foreach (var what in new[] { "material", "steel-i", "deck", "link-accept" })
             yield return ($"edb save: form rows ({what}) by the Engine's tool on the run copy are written", () =>
             {
@@ -52,11 +68,10 @@ static class EdbSaveFormRowsTests
                             ctx.Call("define_material_data", steel);
                             ctx.Call("define_frame_shape", """{"name":"CPM-W","shape":"Steel I/Wide Flange","material":"CPM-S355","dims":{"D":0.5,"B":0.2,"TF":0.016,"TW":0.01},"modifiers":{"I3MOD":0.9},"extras":{"Color":"Cyan","Notes":"field check"}}""");
                             Save();
-                            // The fillet radius: ETABS redraws the section with 15° arcs and works out J and the shear areas
-                            // with its own mesh (U03 of request 17); no exact formula yet, so it is refused by name.
+                            // The fillet radius, written with the gap Ahmed accepted (2026-12-06 12:50 UTC): J and shear areas.
                             ctx.Call("define_frame_shape", """{"name":"CPM-W","shape":"Steel I/Wide Flange","material":"CPM-S355","dims":{"D":0.5,"B":0.2,"TF":0.016,"TW":0.01},"modifiers":{"I3MOD":0.9},"extras":{"Color":"Cyan","Notes":"field check","FilletRad":"0.012"}}""");
-                            try { engine.SaveIntoOpenedFile(); throw new Exception("a fillet radius was saved"); }
-                            catch (Exception ex) when (ex.Message.Contains("Steel I/Wide Flange rows of frame section CPM-W")) { }
+                            Save();
+                            Check(EdbEdits.FilletOf(ProgramModel.Open(work), "CPM-W") == 0.012, "the fillet radius is not in the file");
                             break;
                         case "deck":
                             ctx.Call("define_deck", """{"name":"CPM-DECK","deck_type":"Filled","slab_material":""" + Q(conc) + ""","deck_material":""" + Q(engine.Model.Materials.First(m => m.Type == "Steel").Name) + ""","slab_depth":0.0875,"rib_depth":0.075,"rib_width_top":0.175,"rib_width_bottom":0.125,"rib_spacing":0.3,"shear_thickness":0.001,"unit_weight":0.11,"stud_diameter":0.019,"stud_height":0.15,"stud_fu":400000,"extras":{"Notes":"field test"}}""");
