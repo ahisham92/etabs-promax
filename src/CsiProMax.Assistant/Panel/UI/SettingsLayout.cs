@@ -58,6 +58,7 @@ internal static class SettingsLayout
         ["PhoneProjectNames"] = Chat,
         ["FirmStandards"] = Standards,
         ["KeepProgramOpenAfterRun"] = Runs,
+        ["ResultsFromProgramFiles"] = Runs,
         ["RunAfterChanges"] = Runs,
         ["AutoUpdate"] = Updates,
     };
