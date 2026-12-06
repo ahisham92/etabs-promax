@@ -34,7 +34,11 @@ static class EdbEditsTargetsTests
             Check(string.Join(";", d.Select(F)) == "DisplacementOptimization@2[~NothingString~,0,1,3,50,1]", "displacement target as J04 holds it: " + string.Join(";", d.Select(F)));
             Check(string.Join(";", p.Select(F)) == "TimeOptimization@2[~NothingString~,3,1,0.75,1]", "period target as J03 holds it: " + string.Join(";", p.Select(F)));
             void Refused(Action a, string word, string what) { try { a(); } catch (InvalidDataException e) when (e.Message.Contains(word)) { return; } throw new Exception(what + " was not refused"); }
-            Refused(() => new EdbEdits(back).SetDesignTargets(t.Value.Displacements, []), "has targets already", "a second set of targets");
+            // A second set on a model with targets (every-button test 2026-12-06): the rows' list takes the place of the file's.
+            var again = Open(back.Write());
+            new EdbEdits(again).SetDesignTargets([t.Value.Displacements[0] with { Millimetres = 30 }], []);
+            var (d2, p2) = EdbEdits.TargetLists(Open(again.Write()));
+            Check(string.Join(";", d2.Select(F)) == "DisplacementOptimization@2[~NothingString~,0,1,3,30,1]" && p2.Count == 0, "a second set replaces the first: " + string.Join(";", d2.Concat(p2).Select(F)));
             Refused(() => new EdbEdits(back).DeleteJoint("7"), "optimization targets", "a joint deleted while targets name joints by place");
             Refused(() => new EdbEdits(back).DeleteLoadCase("Live"), "optimization targets", "a case deleted while targets name cases by place");
             rows.DefinitionTables[DefineTables.PeriodTargets][0]["Active"] = "No";
