@@ -209,6 +209,12 @@ public static class ProgramTables
     {
         if (!Owned.TryGetValue(table, out var map)) return;
         var changed = false;
+        // SAP2000's expected concrete strength (eFc) is Fc's own value unless the engineer set it apart: a concrete whose
+        // Fc changed in the Engine (define_material CPM-C40 -> CPM-C45) kept the old eFc, and SAP2000's save has the new
+        // one (every-command test on P01 and D19011, Ahmed 2026-12-06). An eFc set apart from Fc stays as it was.
+        if (table.Equals("Concrete Data", StringComparison.OrdinalIgnoreCase) && mat.Get("FC") is { } fc && row.TryGetValue("Fc", out var oldFc)
+            && !SameNumber(oldFc, fc) && row.TryGetValue("eFc", out var efc) && SameNumber(efc, oldFc))
+            row["eFc"] = fc;
         foreach (var (field, key) in map)
             if (mat.Get(key) is { } v && row.TryGetValue(field, out var kept) && !SameNumber(kept, v)) { row[field] = v; changed = true; }
         if (changed && table.Equals("Basic Mechanical Properties", StringComparison.OrdinalIgnoreCase)) { row.Remove("G12"); row.Remove("UnitMass"); }

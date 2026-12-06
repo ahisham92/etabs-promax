@@ -34,6 +34,18 @@ public static partial class EdbSave
             var points = t.Points.Select(now.Point).ToList();
             if (points.Any(p => p is null) || points.Count != t.Plan.Count) { No($"{label} (a point it names is not in the model)"); continue; }
             var tendon = t;
+            // A tendon drawn with no jacking: ETABS 23.2 gives it its own (W07), the first prestress patterns and stresses
+            // in kN and m; in other units those numbers are not known yet.
+            if (t.Jack is null)
+            {
+                var transfer = now.LoadPatterns.Find(p => p.Type.Equals("Prestress-Transfer", StringComparison.OrdinalIgnoreCase))?.Name;
+                var final = now.LoadPatterns.Find(p => p.Type.Equals("Prestress-Final", StringComparison.OrdinalIgnoreCase))?.Name;
+                if (transfer is null || final is null) { No($"{label} with no jacking in a model with no prestress patterns"); continue; }
+                if (!now.Units.Force.Equals("KN", StringComparison.OrdinalIgnoreCase) || !now.Units.Length.Equals("M", StringComparison.OrdinalIgnoreCase))
+                { No($"{label} with no jacking in {now.Units.Force}, {now.Units.Length}; ETABS's own jacking is known in kN and m only (W07)"); continue; } // ETABS itself
+                tendon = t with { Jack = new SlabDefs.TendonJack(transfer, final, 0, "J") };
+            }
+            var noJack = t.Jack is null;
             Do($"{label}: {t.Section} x {t.Strands}", e =>
             {
                 var joints = new List<string>();
@@ -48,7 +60,7 @@ public static partial class EdbSave
                     }
                     joints.Add(j);
                 }
-                e.SetTendon(tendon.Name, tendon.Story, joints, tendon.Datum, tendon.Spans, tendon.Section, tendon.Strands, tendon.Bonded, tendon.Jack, tendon.Loss);
+                e.SetTendon(tendon.Name, tendon.Story, joints, tendon.Datum, tendon.Spans, tendon.Section, tendon.Strands, tendon.Bonded, noJack ? null : tendon.Jack, tendon.Loss, tendon.Jack);
             });
         }
     }
@@ -60,6 +72,15 @@ public static partial class EdbSave
         line.StartsWith("TENDON ", StringComparison.Ordinal) ? Regex.Replace(Regex.Replace(line, " DATUMOFFSET 0(?= |$)", ""), " MINCRADIUS 1(?= |$)", "")
         : line.StartsWith("TENDONVP ", StringComparison.Ordinal) ? Regex.Replace(line, " SPANLABEL (\"[^\"]*\"|\\S+)", "")
         : line;
+
+    /// <summary>A file-only TENDONLOAD line of a tendon the Engine drew with no jacking: ETABS gives every tendon one
+    /// (W07, J end, its own stresses), so the file holds it and the Engine does not.</summary>
+    static bool TendonDefaultLoad(string line, StructuralModel m)
+    {
+        if (E2kText.Tokenize(line) is not ["TENDONLOAD", var n, var s, ..]) return false;
+        var (name, story) = (E2kText.Unquote(n), E2kText.Unquote(s));
+        return SlabDefs.Tendons(m).Any(t => t.Name == name && t.Story == story && t.Jack is null);
+    }
 
     /// <summary>A file-only USERJOINT line of a joint a tendon of the Engine's model stands on: ETABS writes it for the
     /// tendon's points (POINTASSIGN "830" "LVL 02-TOC" USERJOINT "Yes" in W01); the Engine keeps the points as the

@@ -13,17 +13,18 @@ namespace CsiProMax.ProgramFiles;
 /// - fields 27 and 28 the centroid's offset from the box centre, fields 29 and 30 the plastic (equal-area) axis's offset
 ///   (V01 0.0404999476, ETABS finds it by iteration; the closed form gives 0.0405);
 /// - the torsion constant by ETABS's own mesh (MeshTorsion, as for the steel I): 6.2159600645e-8, V01 6.2159600645e-8;
-/// - the shear areas by the shear-flow formula, which on V01 is within 0.002% of ETABS;
-/// - the warping constant (field 68) t^3/36 ((b - t/2)^3 + (d - t/2)^3), exact to V01;
-/// - fields 31 and 32, which V01 gives as 0.0444794521 and which no closed form here gives exactly, as the thin-wall
-///   shear centre at the legs' crossing (0.045, 1.2% from V01).
-/// V01 has equal legs of equal thickness, so it does not show which of fields 14-18 is which leg's thickness, nor how
-/// the offsets are signed when the legs differ: an angle with unequal legs or thicknesses is refused by name until an
-/// ETABS save shows one. Like AddSteelSection, the outline and bars are left for ETABS to draw again.
+/// - the shear areas by the shear-flow formula: within 0.002% of ETABS on V01, up to 1.5% below it with unequal legs
+///   (V04-V06; ETABS's own method is not known, as for the steel I);
+/// - the warping constant (field 68) tmin^3/36 ((d - tf/2)^3 + (b - tw/2)^3), with the thinner leg's thickness for both
+///   legs as ETABS does, exact to V01 and V04-V06;
+/// - fields 31 and 32 as the thin-wall shear centre at the legs' crossing (0.3-2.6% from ETABS's own, V01-V06).
+/// Unequal legs and thicknesses (every-button test 2026-12-06, request V2, README-21-V2.txt): field 12 is the vertical
+/// leg d, 13 the horizontal leg b, 14 and 18 tf (the horizontal leg's thickness), 15 and 16 tw (the vertical leg's).
+/// Like AddSteelSection, the outline and bars are left for ETABS to draw again.
 /// </summary>
 public sealed partial class EdbEdits
 {
-    /// <summary>Adds a steel angle of equal legs d and equal thickness t in a steel material.</summary>
+    /// <summary>Adds a steel angle with a vertical leg d of thickness tw and a horizontal leg b of thickness tf, in a steel material.</summary>
     public void AddSteelAngle(string name, string like, string material, double d, double b, double tf, double tw)
     {
         var sections = Model.Section(PropertiesSection).Field("FrameSections")?.Items ?? throw NoTemplate("the frame section list");
@@ -34,36 +35,44 @@ public sealed partial class EdbEdits
         var mi = materials.FindIndex(m => m.Field("Name")?.Text == material);
         if (mi < 0) throw new InvalidDataException($"The model has no material {material}.");
         if (materials[mi].Field("Type")!.Number != SteelType) throw Refused($"a steel angle in {material}, which is not a steel");
-        if (d != b || tf != tw) throw Refused($"steel angle {name} with unequal legs or thicknesses ({N(d)} x {N(b)}, {N(tf)} / {N(tw)}): only an equal angle is proven by an ETABS save (V01)");
-        var t = tw;
-        if (d <= 0 || t <= 0 || t >= d) throw Refused($"a steel angle of sizes {N(d)} {N(t)}");
+        if (d <= 0 || b <= 0 || tf <= 0 || tw <= 0 || tf >= d || tw >= b) throw Refused($"a steel angle of sizes {N(d)} {N(b)} {N(tf)} {N(tw)}");
         var section = Fresh(sibling);
         var s = section.Items!;
         SetText(s[0], name);
         s[FrameSectionMaterial].Number = mi + 1;
         s[8].Number = 4;
         for (var k = 12; k <= 32; k++) if (s[k].Kind == Kind.Double) SetDouble(s[k], 0);
-        // V01: 12 and 13 the legs, 14, 15, 16 and 18 the thickness, 17 0, 19 0.02 as ETABS left them.
-        foreach (var (k, v) in new[] { (12, d), (13, d), (14, t), (15, t), (16, t), (17, 0.0), (18, t), (19, 0.02) }) SetDouble(s[k], v);
-        // One leg along each axis from the heel; both the same, so one set of numbers serves both axes.
-        var area = 2 * d * t - t * t;
-        var c = (d * t * t / 2 + (d - t) * t * (t + (d - t) / 2)) / area;                // centroid from the heel
-        var inertia = t * d * d * d / 12 + t * d * (d / 2 - c) * (d / 2 - c) + (d - t) * t * t * t / 12 + (d - t) * t * (t / 2 - c) * (t / 2 - c);
-        var product = -(d * t * (t / 2 - c) * (d / 2 - c) + (d - t) * t * (t + (d - t) / 2 - c) * (t / 2 - c));   // ETABS's sign (V01 +)
-        var plastic = d * t >= area / 2 ? area / 2 / d : t + (area / 2 - d * t) / t;  // equal-area axis from the heel
-        // Plastic modulus about the equal-area axis parallel to a leg.
-        var z = PlasticBands([(0, t, d), (t, d, t)], plastic);
-        var j = MeshTorsion([0, t, d], [0, t, d], (x, y) => x <= t || y <= t, area);
-        var shear = ShearFlowAreaFrom(d, inertia, c, y => y < t ? d : t);
-        var major = inertia + Math.Abs(product); var minor = inertia - Math.Abs(product);
-        var shearCentre = d / 2 - t / 2;
+        // V01, V04-V06: 12 the vertical leg d, 13 the horizontal leg b, 14 and 18 tf, 15 and 16 tw, 17 0, 19 0.02.
+        foreach (var (k, v) in new[] { (12, d), (13, b), (14, tf), (15, tw), (16, tw), (17, 0.0), (18, tf), (19, 0.02) }) SetDouble(s[k], v);
+        // The heel at the origin: the horizontal leg b x tf along x, the vertical leg tw x (d - tf) above it along y.
+        var (bottom, upright) = (b * tf, tw * (d - tf));
+        var area = bottom + upright;
+        var cx = (bottom * b / 2 + upright * tw / 2) / area;                 // centroid from the heel
+        var cy = (bottom * tf / 2 + upright * (tf + (d - tf) / 2)) / area;
+        var i33 = b * tf * tf * tf / 12 + bottom * Sq(tf / 2 - cy) + tw * Math.Pow(d - tf, 3) / 12 + upright * Sq(tf + (d - tf) / 2 - cy);
+        var i22 = tf * b * b * b / 12 + bottom * Sq(b / 2 - cx) + (d - tf) * tw * tw * tw / 12 + upright * Sq(tw / 2 - cx);
+        var i23 = -(bottom * (b / 2 - cx) * (tf / 2 - cy) + upright * (tw / 2 - cx) * (tf + (d - tf) / 2 - cy));   // ETABS's sign (V01-V06 +)
+        // The equal-area (plastic) axes from the heel.
+        var py = bottom >= area / 2 ? area / 2 / b : tf + (area / 2 - bottom) / tw;
+        var px = d * tw >= area / 2 ? area / 2 / d : tw + (area / 2 - d * tw) / tf;
+        var z33 = PlasticBands([(0, tf, b), (tf, d, tw)], py);
+        var z22 = PlasticBands([(0, tw, d), (tw, b, tf)], px);
+        var j = MeshTorsion([0, tw, b], [0, tf, d], (x, y) => x <= tw || y <= tf, area);
+        var as2 = ShearFlowAreaFrom(d, i33, cy, y => y < tf ? b : tw);
+        var as3 = ShearFlowAreaFrom(b, i22, cx, x => x < tw ? d : tf);
+        var (mean, half) = ((i33 + i22) / 2, Math.Sqrt(Sq((i33 - i22) / 2) + i23 * i23));
+        // V01 -45, V04 -66.019 (d 0.15, b 0.1), V06 ANG5 with b > d: the major axis's angle less 90 degrees.
+        var angle = Math.Atan2(2 * i23, i33 - i22) * 90 / Math.PI - 90;
+        // Fields 31 and 32: the thin-wall shear centre at the legs' crossing; ETABS's own value is 0.3-2.6% inside it (V01-V06).
         var values = new (int, double)[]
         {
-            (27, d / 2 - c), (28, -(d / 2 - c)), (29, d / 2 - plastic), (30, -(d / 2 - plastic)), (31, shearCentre), (32, -shearCentre),
-            (33, area), (34, area), (35, j), (36, inertia), (37, inertia), (38, product), (39, shear), (40, shear),
-            (41, inertia / (d - c)), (42, inertia / c), (43, inertia / c), (44, inertia / (d - c)),
-            (45, z), (46, z), (47, Math.Sqrt(inertia / area)), (48, Math.Sqrt(inertia / area)), (50, major), (51, minor),
-            (52, product > 0 ? -45 : 45), (68, t * t * t / 36 * 2 * Math.Pow(d - t / 2, 3)),
+            (27, b / 2 - cx), (28, -(d / 2 - cy)), (29, b / 2 - px), (30, -(d / 2 - py)), (31, b / 2 - tw / 2), (32, -(d / 2 - tf / 2)),
+            (33, area), (34, area), (35, j), (36, i33), (37, i22), (38, i23), (39, as2), (40, as3),
+            (41, i33 / (d - cy)), (42, i33 / cy), (43, i22 / cx), (44, i22 / (b - cx)),
+            (45, z33), (46, z22), (47, Math.Sqrt(i33 / area)), (48, Math.Sqrt(i22 / area)), (50, mean + half), (51, mean - half),
+            (52, angle),
+            // Warping: ETABS takes the thinner leg's thickness for both legs (V04-V06 to the last digit; V01 has one thickness).
+            (68, Math.Pow(Math.Min(tf, tw), 3) / 36 * (Math.Pow(d - tf / 2, 3) + Math.Pow(b - tw / 2, 3))),
         };
         foreach (var (index, value) in values) if (s[index].Kind == Kind.Double) SetDouble(s[index], value);
         if (section.Field("Polygons") is { } polygons) polygons.Items = null;
@@ -72,6 +81,8 @@ public sealed partial class EdbEdits
         sections.Add(section);
         Changed();
     }
+
+    static double Sq(double v) => v * v;
 
     // The plastic modulus of bands (from, to, width) across one axis about the line at `axis`: the sum of |y - axis| dA.
     static double PlasticBands((double From, double To, double Width)[] bands, double axis)
