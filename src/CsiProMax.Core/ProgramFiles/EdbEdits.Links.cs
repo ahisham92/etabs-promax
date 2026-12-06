@@ -118,5 +118,57 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    /// <summary>A linear link as the Linear form's row gives it: each direction's status (0 inactive, 1 active, 2 fixed),
+    /// the 6 x 6 stiffness and damping upper triangles column by column (StiffU1, StiffU1U2, StiffU2, StiffU1U3 ...: the
+    /// table's own order, which is the record's), the U2 shear distance, the link's own values, and the Acceptance
+    /// Criteria - Force per direction (IO, LS, CP positive, then negative), unsymmetric.</summary>
+    public sealed record LinearLink(int[] Status, double[] Stiff, double[] Damp, double DJ2, LinkCommon Common, IReadOnlyList<(int Dof, double[] Values)> Accept);
+
+    /// <summary>
+    /// Adds a linear link from its form's rows as ETABS 23.2 saved CPM-LLIN in I01 of batch I (2026-12-05): a copy of the
+    /// file's linear link with the stiffness and damping triangles in fields 13 and 14 (a coupled term at its place, U1U2
+    /// at 1), the active flags in 17 (a fixed direction active too) and the fixed ones in 12, the U2 shear distance in 7,
+    /// mass 4, weight 6, P-Delta M2 at I and J in 16, notes 2; and the force acceptance criteria: the direction's flag in 40,
+    /// field 41 0 for unsymmetric, its six values in the direction's Acceptance record. I01 showed F1 alone, so another
+    /// direction's criteria, symmetric criteria and the U3 shear distance are refused.
+    /// </summary>
+    public void AddLinearLinkFromRows(string name, string like, LinearLink s)
+    {
+        if (s.Status.Length != 6 || s.Status.Any(x => x is < 0 or > 2) || s.Stiff.Length != 21 || s.Damp.Length != 21) throw Refused("a linear link without its six directions and its matrices");
+        if (s.Status.All(x => x == 0)) throw Refused("a linear link with no active direction");
+        if (s.Accept.Any(a => a.Dof != 0 || a.Values.Length != 6)) throw Refused("force acceptance criteria other than F1's six values; ETABS's save (I01) showed F1 alone");
+        if (s.Stiff.Concat(s.Damp).Any(x => !double.IsFinite(x)) || s.DJ2 < 0) throw Refused("a linear link value that is not a number");
+        var list = PropertyList("Links", "the link property list");
+        var copy = CopyNamed(list, name, like, "link property", "LinkProperty", 8);
+        var f = copy.Items!;
+        if (f[3].Number != 1) throw Refused($"a link like {like}, which is not linear");
+        if (f[12].Items!.Any(x => x.Number != 0)) throw Refused($"a link like {like}, which has fixed directions");
+        var accept = copy.Field("Acceptance")?.Items;
+        if (f[13].Items is not { Count: 21 } || f[14].Items is not { Count: 21 } || f[16].Items is not { Count: 4 } || f[40].Items is not { Count: 6 } flags || flags.Any(x => x.Number != 0)
+            || accept is not { Count: 6 } || accept.Any(a => a.Items is not { Count: 6 }))
+            throw NoTemplate("a linear link of the proven format (I01), without acceptance criteria");
+        if (!Same(f[34].Double, s.Common.DefLength) || !Same(f[35].Double, s.Common.DefArea))
+            throw Refused($"a line or area spring length or area other than the linear link's ({N(f[34].Double)}, {N(f[35].Double)})");
+        foreach (var k in new[] { 9, 10, 11 }) foreach (var x in f[k].Items!) SetDouble(x, 0);
+        foreach (var x in f[18].Items!) x.Number = 0;
+        for (var d = 0; d < 6; d++) { f[17].Items![d].Number = s.Status[d] > 0 ? 1 : 0; f[12].Items![d].Number = s.Status[d] == 2 ? 1 : 0; }
+        for (var k = 0; k < 21; k++) { SetDouble(f[13].Items![k], s.Stiff[k]); SetDouble(f[14].Items![k], s.Damp[k]); }
+        SetText(f[2], s.Common.Notes);
+        SetDouble(f[4], s.Common.Mass);
+        SetDouble(f[6], s.Common.Weight);
+        SetDouble(f[7], s.DJ2);
+        SetDouble(f[16].Items![0], s.Common.PDM2I);
+        SetDouble(f[16].Items![1], s.Common.PDM2J);
+        foreach (var (dof, values) in s.Accept)
+        {
+            flags[dof].Number = 1;
+            for (var v = 0; v < 6; v++) SetDouble(accept[dof].Items![v], values[v]);
+        }
+        if (s.Accept.Count > 0) f[41].Number = 0;
+        f[LinkColour].Number = BatchHLinkColour;
+        list.Add(copy);
+        Changed();
+    }
+
     static bool Same(double a, double b) => Math.Abs(a - b) <= 1e-9 * Math.Max(1, Math.Abs(b));
 }
