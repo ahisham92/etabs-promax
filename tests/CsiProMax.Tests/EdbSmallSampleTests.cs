@@ -30,6 +30,19 @@ static class EdbSmallSampleTests
             var theirs = Open(Path.Combine(samples, "edits3", "153-beam-rebar-cover-BM300x500.EDB"));
             Check(Dump(Section(ProgramModel.Open(ProgramFile.Read(m.Write())), "BM300x500")) == Dump(Section(theirs, "BM300x500")), "BM300x500 differs from ETABS's 153");
         });
+        if (File.Exists(Path.Combine(samples, "run-flags", "R01-one-off.EDB")))
+        yield return ("edb edits: a load case's run flag off and on is ETABS's own SetRunCaseFlag (run-flags R00 to R01 to R02)", () =>
+        {
+            static string Cases(ProgramModel m) => Dump(m.Section(6).Items![3]);
+            var m = Open(Path.Combine(samples, "run-flags", "R00-control.EDB"));
+            Check(EdbEdits.CasesNotRun(m).Count == 0, "R00 has a case set not to run");
+            new EdbEdits(m).SetRunCase("Dead", false, "Dead");
+            var off = ProgramModel.Open(ProgramFile.Read(m.Write()));
+            Check(Cases(off) == Cases(Open(Path.Combine(samples, "run-flags", "R01-one-off.EDB"))), "the cases differ from ETABS's R01");
+            Check(EdbEdits.CasesNotRun(off).SetEquals(["Dead"]), "R01 read back without Dead off");
+            new EdbEdits(off).SetRunCase("Dead", true, "Dead");
+            Check(Cases(ProgramModel.Open(ProgramFile.Read(off.Write()))) == Cases(Open(Path.Combine(samples, "run-flags", "R02-all-on.EDB"))), "the cases differ from ETABS's R02");
+        });
         yield return ("edb edits: a column at a free plan point of a model with no column alone on a level is ETABS's own (28 to 29 of series 2)", () =>
         {
             // 28 has no joint of a column alone above the base (00-base's case): the column's joints are copied from framed
