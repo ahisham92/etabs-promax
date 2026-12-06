@@ -2185,6 +2185,33 @@ public static partial class EdbSave
         }
         var lines = Match(was.Lines, now.Lines, l => LineKey(was, l), l => LineKey(now, l), l => l.Label);
         var areas = Match(was.Areas, now.Areas, x => AreaKey(was, x), x => AreaKey(now, x), x => x.Label);
+        // An object relabelled that also lost or gained a story in the same save (Auto Relabel All, then a column deleted on
+        // one story: every-command test on 00-base 2026-12-06, C13 on three stories became C2 on two and was planned as a
+        // second column at plan point 2): among the objects matched by neither label nor full place, one alone on its
+        // plan place (kind, ends or corners, story offsets) on both sides, on a story both have, is the same object.
+        Dictionary<string, string> ByPlace<T>(List<T> a, List<T> b, Func<T, string> place, Func<T, string> label, Func<StructuralModel, string, HashSet<string>> stories, Dictionary<string, string> found)
+        {
+            var aLabels = a.Select(label).ToHashSet(StringComparer.Ordinal);
+            var bLabels = b.Select(label).ToHashSet(StringComparer.Ordinal);
+            // Left on the file's side: a label the Engine no longer has, or one that moved to another object; on the
+            // Engine's side: a label the file had not, or one it had for another object, not already taken by a match.
+            var freeA = a.Where(x => !found.ContainsKey(label(x)) && (!bLabels.Contains(label(x)) || place(x) != place(b.First(y => label(y) == label(x))))).ToList();
+            var freeB = b.Where(y => !found.ContainsValue(label(y)) && (!aLabels.Contains(label(y)) || place(y) != place(a.First(x => label(x) == label(y))))).ToList();
+            var bs = freeB.GroupBy(place).Where(g => g.Count() == 1).ToDictionary(g => g.Key, g => g.First());
+            var all = b.GroupBy(place).ToDictionary(g => g.Key, g => g.Count());
+            foreach (var g in freeA.GroupBy(place).Where(g => g.Count() == 1))
+            {
+                var x = g.First();
+                if (all.GetValueOrDefault(g.Key) != 1 || a.Count(o => place(o) == g.Key) != 1 || !bs.TryGetValue(g.Key, out var y) || label(y) == label(x)) continue;
+                if (!stories(was, label(x)).Overlaps(stories(now, label(y)))) continue;
+                found[label(x)] = label(y);
+            }
+            return found;
+        }
+        static string LinePlace(LineObject l) => $"{l.Kind}|{l.PointI}|{l.PointJ}|{l.StoriesBelowI}";
+        static string AreaPlace(AreaObject x) => $"{x.Kind}|{string.Join(",", x.PointNames)}|{string.Join(",", x.StoriesBelow)}";
+        ByPlace(was.Lines, now.Lines, LinePlace, l => l.Label, (m, label) => m.LineAssigns.Where(x => x.Label == label).Select(x => x.Story).ToHashSet(StringComparer.Ordinal), lines);
+        ByPlace(was.Areas, now.Areas, AreaPlace, x => x.Label, (m, label) => m.AreaAssigns.Where(x => x.Label == label).Select(x => x.Story).ToHashSet(StringComparer.Ordinal), areas);
         return (lines, areas);
     }
 

@@ -894,7 +894,12 @@ public sealed partial class EdbEdits
         var sloped = !opening && c.Select(x => x.Point).Distinct().Count() == 4 && c[0].Story == c[1].Story && c[2].Story == c[3].Story
             && c[2].Story == c[0].Story - 1 && c[0].Z == c[1].Z && c[2].Z == c[3].Z && c[2].Z > c[0].Z
             && Math.Abs((c[1].X - c[0].X) * (c[2].Y - c[3].Y) - (c[1].Y - c[0].Y) * (c[2].X - c[3].X)) <= 1e-9 * Math.Max(1, Math.Abs(c[1].X - c[0].X) + Math.Abs(c[1].Y - c[0].Y))
-            && (c[1].X - c[0].X) * (c[2].X - c[3].X) + (c[1].Y - c[0].Y) * (c[2].Y - c[3].Y) > 0;
+            && (c[1].X - c[0].X) * (c[2].X - c[3].X) + (c[1].Y - c[0].Y) * (c[2].Y - c[3].Y) > 0
+            // A piece of a divided wall whose top corners are on plan points of their own (with DZ) right above its bottom
+            // ones is upright, not sloping (every-command test on 00-base 2026-12-06: three pieces were written as sloped
+            // walls, Kind 2, and their bays then read back under the next piece's label).
+            && !(Math.Abs(c[1].X - c[2].X) <= 1e-9 * Math.Max(1, Math.Abs(c[1].X)) && Math.Abs(c[1].Y - c[2].Y) <= 1e-9 * Math.Max(1, Math.Abs(c[1].Y))
+                 && Math.Abs(c[0].X - c[3].X) <= 1e-9 * Math.Max(1, Math.Abs(c[0].X)) && Math.Abs(c[0].Y - c[3].Y) <= 1e-9 * Math.Max(1, Math.Abs(c[0].Y)));
         if (opening)
         {
             // One plan place: the Engine works a piece's corners out from the wall's, so they can differ in the last digit.

@@ -108,7 +108,8 @@ public sealed partial class EdbEdits
         // SAFE 20.1 keeps its floor bays in list 6 (its own saves 03 and 17); only its floors are proven there.
         var safe20 = IsSafe20;
         // SAFE 20.1 keeps them one list earlier: openings 7, walls 5, floors 6 (its saves 03, 04 and 12 of safe20-edits3).
-        int ListOf(List<Value> f) => (f[SOpening].Number != 0 ? OpeningBayList : f[SKind].Number == WallKind ? WallBayList : FloorBayList) - (safe20 ? 1 : 0);
+        // A sloping wall (Kind 2, R41) is in the wall bay list too: its bay number moves up with the other walls'.
+        int ListOf(List<Value> f) => (f[SOpening].Number != 0 ? OpeningBayList : f[SKind].Number == WallKind || f[SKind].Number == 2 && f[SBayList].Number == WallBayKind ? WallBayList : FloorBayList) - (safe20 ? 1 : 0);
         var bayList = ListOf(a);
         if (safe20 && a[SOpening].Number == 0 && a[SKind].Number is not (FloorKind or WallKind)) throw Refused($"deleting area {name} of kind {a[SKind].Number} in {Model.File.Program.Trim()} 20.1's own file; its floors, walls and openings are proven");
         if (bayList == FloorBayList && a[SKind].Number != FloorKind) throw Refused($"deleting area {name} of kind {a[SKind].Number}; floors, walls and openings are proven");
