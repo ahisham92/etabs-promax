@@ -67,6 +67,8 @@ public static partial class EdbSave
         var file = ProgramFile.Read(path);
         var model = EdbModel.Read(file);
         model.Target = file.Program.StartsWith("SAFE", StringComparison.Ordinal) ? "safe" : "etabs";
+        // The cases set not to run (field 58 of each case: run-flags R01), so a save compares like with like.
+        if (model.Target == "etabs") RunCases.SetNotRun(model, EdbEdits.CasesNotRun(ProgramModel.Open(file)));
         return model;
     }
 
@@ -229,6 +231,17 @@ public static partial class EdbSave
         var fileModel = new Lazy<ProgramModel>(() => ProgramModel.Open(file));
         var plan = Plan(before, planned, names, refused, edits, autos, name => EdbEdits.HasOutline(fileModel.Value, name));
         AssignRowSteps(before, planned, names, plan, edits, refused);
+        // Analyze > Set Load Cases to Run: each case whose run flag changed (run-flags R01, R02; the every-command test on
+        // 00-base wrote nothing for set_load_cases_to_run, 2026-12-06).
+        var (offWas, offNow) = (EdbEdits.CasesNotRun(fileModel.Value), RunCases.NotRun(target));
+        foreach (var c in target.LoadCases.Where(c => offWas.Contains(c.Name) != offNow.Contains(c.Name)))
+        {
+            var (name, run) = (c.Name, !offNow.Contains(c.Name));
+            var first = c.Lines.Select(l => E2kText.Value(l, "LOADPAT")).FirstOrDefault(v => v is not null) is { } q ? E2kText.Unquote(q) : null;
+            var what = $"load case {name}: {(run ? "run" : "do not run")}";
+            plan.Add((what, e => e.SetRunCase(name, run, first)));
+            edits.Add(what);
+        }
         // A beam overwrite's LLRF into the frame's design record (edits3 184).
         FrameRowPlan(planned, file, names, plan, edits);
         NotesPlan(planned, file, plan, edits);
@@ -1213,6 +1226,7 @@ public static partial class EdbSave
                         e.NewPointName = was.Point(p.Name) is null ? p.Name : null;
                         j = e.AddJoint(p.X, p.Y, z, dz: p.Below);
                         e.NewPointName = null;
+                        if (!e.IsSafe20) EngineBaseRestraint(e, j, p.Name, story);
                         return newJoints[(p.Name, story)] = j;
                     }
                     var (a1, a2) = (End(pi), End(pj));
@@ -1238,6 +1252,8 @@ public static partial class EdbSave
                         e.NewPointName = was.Point(p.Name) is null && !newJoints.Keys.Any(k => k.Item1 == p.Name) ? p.Name : null;
                         j = e.AddJoint(p.X, p.Y, z, dz: p.Below);
                         e.NewPointName = null;
+                        // A new base joint takes the Engine's own restraint (add_frames_by_points on 00-base, 2026-12-06).
+                        if (!e.IsSafe20) EngineBaseRestraint(e, j, p.Name, st);
                         return newJoints[(p.Name, st)] = j;
                     }
                     var (j1, j2) = (End(bi, below, zb), End(bj2, story, zt));
@@ -1246,6 +1262,8 @@ public static partial class EdbSave
                 });
                 continue;
             }
+            // Not made: a load or group on it is then refused by name, not left to fail on a missing frame.
+            planned.Remove(("frame", lab, story));
             No($"{label} ({line.Kind}, its joints not in the file yet or over more than one level)");
         }
         // Moment releases and spandrel labels of new frames (truss and eccentric frame templates, define_group): written
@@ -1590,7 +1608,7 @@ public static partial class EdbSave
                 var lookup = kind == "frame" ? names.Frames : names.Areas;
                 var made = kind == "frame" ? newFrames : newAreas;
                 var unique = known ? obj : null;
-                string U() => lookup.GetValueOrDefault((obj, ost)) ?? made[(obj, ost)];
+                string U() => lookup.GetValueOrDefault((obj, ost)) ?? made.GetValueOrDefault((obj, ost)) ?? throw new NotSupportedException($"{label}: the {kind} was not made in this save");
                 var type = E2kText.Value(l.Tokens, "TYPE");
                 var dir = E2kText.Value(l.Tokens, "DIR");
                 var pattern = l.Pattern;
