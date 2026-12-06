@@ -428,6 +428,7 @@ public static partial class EdbModel
                 1 => steel ? "Steel I/Wide Flange" : "Concrete I",
                 8 => steel ? "Steel Rectangular" : "Concrete Rectangular",
                 9 => steel ? "Steel Circle" : "Concrete Circle",
+                7 when steel => "Steel Pipe", // T02 of the big test (2026-12-06)
                 62 when !steel => "Concrete Trapezoid", // I10, K04 (2026-12-05)
                 var s => "Shape" + s,
             };
@@ -443,6 +444,7 @@ public static partial class EdbModel
                 1 => ["D", N(t3), "B", N(t2), "TF", N(D(f, 14)), "TW", N(D(f, 15)), "BB", N(D(f, 17)), "TFB", N(D(f, 18))],
                 8 => ["D", N(t3), "B", N(t2)],
                 9 => ["D", N(t3)],
+                7 => ["D", N(t3), "T", N(D(f, 15))],
                 62 => ["D", N(t3), "B", N(t2), "BB", N(D(f, 17))],
                 _ => ["D", N(t3), "B", N(t2)],
             };

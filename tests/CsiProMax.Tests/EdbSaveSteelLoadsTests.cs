@@ -44,6 +44,24 @@ static class EdbSaveSteelLoadsTests
                 && s.Get("GRADE") == "S355" && s.Number("STRAINATHARDENING") == 0.02 && s.Number("CPTENSION") == 0.06, string.Join(" / ", s.Lines.Select(l => string.Join(" ", l))));
         });
 
+        yield return ("edb save steel: a steel I and a pipe in a new steel (CPM-W, CPM-PIPE), sizes as the Engine's and J as ETABS's T02", () =>
+        {
+            var back = Written("steel-sections", m =>
+            {
+                var lines = m.Materials.Single(x => x.Name == "A992Fy50").Lines.Select(l => l.ToList()).ToList();
+                m.Materials.Add(new Material { Name = "CPM-S355", Lines = lines });
+                m.FrameSections.Add(new FrameSection { Name = "CPM-W", Lines = [["MATERIAL", "\"CPM-S355\"", "SHAPE", "\"Steel I/Wide Flange\"", "D", "0.5", "B", "0.2", "TF", "0.016", "TW", "0.01"]] });
+                m.FrameSections.Add(new FrameSection { Name = "CPM-PIPE", Lines = [["MATERIAL", "\"CPM-S355\"", "SHAPE", "\"Steel Pipe\"", "D", "0.3", "T", "0.01"]] });
+            });
+            var w = back.FrameSections.Single(x => x.Name == "CPM-W");
+            Check(w.Shape == "Steel I/Wide Flange" && w.Number("D") == 0.5 && w.Number("B") == 0.2 && w.Number("TF") == 0.016 && w.Number("TW") == 0.01, string.Join(" ", w.Lines.SelectMany(l => l)));
+            var p = back.FrameSections.Single(x => x.Name == "CPM-PIPE");
+            Check(p.Shape == "Steel Pipe" && p.Number("D") == 0.3 && p.Number("T") == 0.01, string.Join(" ", p.Lines.SelectMany(l => l)));
+            // ETABS 23.2's torsion constants (T02, T04): CPM-W and four more I sizes.
+            foreach (var (d, b, tf, tw, j) in new[] { (0.5, 0.2, 0.016, 0.01, 6.923077233930095E-07), (0.4, 0.2, 0.02, 0.01, 1.1468697079443523E-06), (0.3, 0.3, 0.01, 0.01, 2.9648008382822527E-07), (0.6, 0.15, 0.012, 0.02, 1.7410352594256373E-06), (0.5, 0.2, 0.016, 0.005, 5.436325438260708E-07) })
+                Check(Math.Abs(EdbEdits.IShapeTorsion(d, b, tf, tw) / j - 1) < 1e-8, $"J of I {d} {b} {tf} {tw}: {EdbEdits.IShapeTorsion(d, b, tf, tw)} vs {j}");
+        });
+
         yield return ("edb save loads: a point moment about global Y and a partial trapezoid force in local 2 on B608 in a new pattern, as ETABS saved them (T03)", () =>
         {
             string[] moment = ["TYPE", "\"POINTM\"", "DIR", "\"Y\"", "LC", "\"CPM-ASGL\"", "MVAL", "4", "RDIST", "0.25"];

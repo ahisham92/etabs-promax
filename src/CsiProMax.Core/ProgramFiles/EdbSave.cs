@@ -655,6 +655,18 @@ public static partial class EdbSave
         foreach (var f in now.FrameSections.Where(f => was.FrameSections.All(w => w.Name != f.Name)))
         {
             static bool Rect(FrameSection x) => x.Shape.Equals("Concrete Rectangular", StringComparison.OrdinalIgnoreCase);
+            // A steel I with equal flanges or a steel pipe, built on a copy of the last frame section of the file
+            // (EdbEdits.AddSteelSection; shear areas accepted not ETABS's own, Ahmed 2026-12-06 06:58 UTC).
+            if (f.Shape is "Steel I/Wide Flange" or "Steel Pipe" && (was.FrameSections.LastOrDefault(Rect) ?? was.FrameSections.LastOrDefault()) is { } anyLike)
+            {
+                var sp = f.Shape == "Steel Pipe";
+                var (sd, sb, stf, stw) = sp ? (f.Number("D"), f.Number("D"), 0.0, f.Number("T")) : (f.Number("D"), f.Number("B"), f.Number("TF") ?? double.NaN, f.Number("TW"));
+                var unequal = !sp && (f.Get("BB") is not null || f.Get("TFB") is not null);
+                if (sd is not { } dd || sb is not { } bb || stw is not { } tww || double.IsNaN(stf) || unequal) { No($"frame section {f.Name} ({f.Shape})"); continue; }
+                var smods = FrameModifiers(f.Lines);
+                Do($"add {f.Shape} {f.Name}", e => { e.AddSteelSection(f.Name, anyLike.Name, f.Material, sp, dd, bb, stf, tww); e.SetFrameSectionModifiers(f.Name, smods); });
+                continue;
+            }
             // From a rectangle of the same material and the same kind of rebar (beam or column), so the copy's other values are
             // the Engine's; its modifiers and a beam's bar materials and covers are then set to the Engine's own.
             var bars = DefineTables.Rebar(now, f.Name);
