@@ -53,6 +53,21 @@ static class EdbTrapezoidTests
                 Check(r.Written, "refused: " + string.Join("; ", r.Refused));
                 Check(model.Points.All(p => p.Name != "99991"), "the Engine still holds the lone plan point");
             });
+        // A slab property the file has given another thickness (define_shell_section with "was", every-button test
+        // 2026-12-06: CPM-S170 0.18 -> 0.19 read back as 0.18).
+        if (Environment.GetEnvironmentVariable("CPM_BIG_TEST") is { Length: > 0 } big4)
+            yield return ("edb save: a slab property's thickness changed on the run copy is written", () =>
+            {
+                var copy = Path.Combine(big4, "models", "run-copy.EDB");
+                var model = EdbSave.Open(copy);
+                var slab = model.ShellSections.First(x => x.Get("PROPTYPE") == "Slab" && x.Get("SLABTYPE") == "Slab" && x.Number("SLABTHICKNESS") is > 0);
+                var t = slab.Number("SLABTHICKNESS")!.Value * 1.05;
+                foreach (var l in slab.Lines) { var i = l.IndexOf("SLABTHICKNESS"); if (i >= 0) l[i + 1] = E2kNumber(t); }
+                var r = EdbSave.Save(copy, model, Path.Combine(Path.GetTempPath(), "cpm-edbsave-slab-thickness.EDB"));
+                Check(r.Written, "refused: " + string.Join("; ", r.Refused));
+                var back = EdbSave.Open(Path.Combine(Path.GetTempPath(), "cpm-edbsave-slab-thickness.EDB"));
+                Check(Math.Abs(back.ShellSections.First(x => x.Name == slab.Name).Number("SLABTHICKNESS")!.Value - t) < 1e-9 * t, "the thickness did not read back");
+            });
         if (Environment.GetEnvironmentVariable("CPM_EDB_SAMPLES") is not { Length: > 0 } samples || !File.Exists(Path.Combine(samples, "defs-K", "K04-trapezoids.EDB"))) yield break;
         yield return ("edb edits: concrete trapezoids match K04's (J within 8e-5, accepted; the rest to the 9th digit or better)", () =>
         {

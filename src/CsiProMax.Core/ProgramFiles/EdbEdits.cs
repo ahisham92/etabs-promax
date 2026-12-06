@@ -1364,6 +1364,19 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    /// <summary>A plain slab property's thickness changed: the membrane, bending and slab thicknesses, as a slab property
+    /// of that thickness has them (AddSlabProperty, series 2's 19).</summary>
+    public void SetSlabThickness(string name, double thickness)
+    {
+        var shells = Model.Section(PropertiesSection).Field("Shells")?.Items ?? throw NoTemplate("the slab and wall property list");
+        var p = shells.FirstOrDefault(s => s.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no slab or wall property {name}.");
+        if (!Is(p, "ShellProperty", 10)) throw Refused($"property {name}, which is not of the proven format");
+        var fields = new[] { "MembraneThickness", "BendingThickness", "SlabThickness" };
+        if (fields.Select(f => p.Field(f)!.Double).Distinct().Count() != 1) throw Refused($"a new thickness for {name}, whose membrane, bending and slab thicknesses differ");
+        foreach (var field in fields) SetDouble(p.Field(field)!, thickness);
+        Changed();
+    }
+
     /// <summary>Adds a wall property as a copy of another with a new thickness (118 of series 3: WALL200 from Wall1): the
     /// three thicknesses a wall keeps, grey, and the two values the program fills in later.</summary>
     public void AddWallProperty(string name, string like, double thickness)
