@@ -2952,7 +2952,8 @@ public sealed partial class SdbEdits
         // The list sits, present or not, in the version block that holds the link properties.
         var block = root.Items!.FirstOrDefault(v => v.Kind == Kind.Group && v.Items?.Any(x => x.Name == "LinkProperties") == true)
             ?? throw NoTemplate("the block that holds tendon sections");
-        var present = block.Items!.FirstOrDefault(x => x.Kind == Kind.Present) ?? throw NoTemplate("the tendon sections' place");
+        // The block holds two present-or-not lists, the cable sections' then the tendon sections' (C01, 2026-12-06).
+        var present = block.Items!.Where(x => x.Kind == Kind.Present).ElementAtOrDefault(1) ?? throw NoTemplate("the tendon sections' place");
         var list = present.Items?.FirstOrDefault(x => x.Name == "TendonSections");
         if (list is null)
         {
@@ -2974,6 +2975,44 @@ public sealed partial class SdbEdits
         SetDoubles(f[8], [1, 1, 1, 1, 1, 1, 1, 1]);
         t.Field("Color")!.Number = color;
         f[11].Number = 1;
+        list.Items.Add(t);
+        Count(list);
+    }
+
+    /// <summary>Adds a cable section, as PropCable.SetProp(name, material, area) does (pc-captures/sap-kinds-am C01 on the
+    /// pile model, SAP2000 26.3, 2026-12-06: "CAB1", A992Fy50, 0.001): no GUID or note, the material's place, the area,
+    /// field 5 at 1 (Specify=Area in its .$2k), eight modifiers of 1, a 0, the colour (Red 255 by default), then 1. The
+    /// list is made when the model has none; it is the one right after the link properties' first byte.</summary>
+    public void AddCableSection(string name, string material, double area, long color = 255)
+    {
+        Unlocked();
+        if (area <= 0) throw new ArgumentException("A cable's area is more than 0.");
+        var mat = List("Materials").FindIndex(m => m.Field("Name")?.Text == material);
+        if (mat < 0) throw new InvalidDataException($"The model has no material {material}.");
+        var block = root.Items!.FirstOrDefault(v => v.Kind == Kind.Group && v.Items?.Any(x => x.Name == "LinkProperties") == true)
+            ?? throw NoTemplate("the block that holds cable sections");
+        // The block holds two present-or-not lists: the cable sections', then the tendon sections'.
+        var present = block.Items!.Where(x => x.Kind == Kind.Present).ToList();
+        if (present.Count != 2) throw NoTemplate("the cable sections' place");
+        var list = present[0].Items?.FirstOrDefault(x => x.Name == "CableSections");
+        if (list is null)
+        {
+            list = new Value { Kind = Kind.ListNoFlag, Name = "CableSections", Items = [] };
+            present[0].Items = [list];
+        }
+        list.Items ??= [];
+        if (list.Items.Any(t => t.Field("Name")?.Text == name)) throw new InvalidDataException($"The model already has a cable section {name}.");
+        var t = Blank("CABLEPROPERTYARRAY", 1);
+        var f = t.Items!;
+        SetText(t.Field("Name")!, name);
+        SetText(t.Field("Guid")!, "");
+        SetText(t.Field("Notes")!, "");
+        t.Field("Material")!.Number = mat + 1;
+        SetDouble(t.Field("Area")!, area);
+        f[5].Number = 1;
+        SetDoubles(f[6], [1, 1, 1, 1, 1, 1, 1, 1]);
+        t.Field("Color")!.Number = color;
+        f[9].Number = 1;
         list.Items.Add(t);
         Count(list);
     }

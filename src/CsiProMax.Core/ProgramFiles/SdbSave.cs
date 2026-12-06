@@ -41,6 +41,15 @@ public static class SdbSave
         var file = ProgramFile.Read(source);
         var was = Tables(Open(file, Path.GetFileNameWithoutExtension(source)));
         var now = Tables(target);
+        // Convert to SD Section keeps the section's name and its members (FrameTableShapes.ToSd changes it in place), but no
+        // SAP2000 save of a frame section made a Section Designer section has been learnt, and the table writer leaves
+        // one out: without this the save took it for a deleted section (every-command test 2026-12-06, C1300D on D19011).
+        HashSet<string> SectionNames(Dictionary<string, List<Dictionary<string, string>>> t) =>
+            (t.FirstOrDefault(kv => kv.Key.Equals("FRAME SECTION PROPERTIES 01 - GENERAL", StringComparison.OrdinalIgnoreCase)).Value ?? []).Select(r => S(r, "SectionName")).ToHashSet(StringComparer.Ordinal);
+        var (fileSections, nowSections) = (SectionNames(was), SectionNames(now));
+        var sd = target.FrameSections.Where(x => x.Shape == "SD Section" && fileSections.Contains(x.Name) && !nowSections.Contains(x.Name)).Select(x => x.Name).ToList();
+        if (sd.Count > 0)
+            return new Result(false, [], sd.Select(n => $"frame section {n} made a Section Designer section (Convert to SD Section) is not written into the .SDB by the Engine yet: no SAP2000 save of its Section Designer shapes has been learnt").ToList());
         NoStoryGroups(was, now, target);
         OneRowPerJoint(now);
         return Save(file, Path.GetFileNameWithoutExtension(source), was, now, output);
@@ -1022,6 +1031,22 @@ public static class SdbSave
             DoSection($"add tendon section {name} {N(area)} of {material}", e => e.AddTendonSection(name, material, area));
         }
 
+        // New cable sections (by area, as PropCable.SetProp saves them: pc-captures/sap-kinds-am C01, 2026-12-06). One given
+        // by its diameter, or another colour than the writer has a number for, has no save yet.
+        var wasCables = ByKey(was, "CABLE SECTION DEFINITIONS", "CableSect");
+        var nowCables = ByKey(now, "CABLE SECTION DEFINITIONS", "CableSect");
+        foreach (var (name, r) in nowCables)
+        {
+            Handled("CABLE SECTION DEFINITIONS", r);
+            if (wasCables.TryGetValue(name, out var old)) { Handled("CABLE SECTION DEFINITIONS", old); if (Row(old) != Row(r)) No($"a change to cable section {name}"); continue; }
+            var mods = new[] { "AMod", "A2Mod", "A3Mod", "JMod", "I2Mod", "I3Mod", "MMod", "WMod" };
+            if (S(r, "Specify") != "Area" || mods.Any(k => r.ContainsKey(k) && Value(S(r, k)) != "1") || S(r, "Notes").Length > 0) { No($"cable section {name} ({Row(r)})"); continue; }
+            var area = D(r, "Area");
+            var material = T(was, "MATERIAL PROPERTIES 01 - GENERAL").Select(m => S(m, "Material")).FirstOrDefault(m => m.Equals(S(r, "Material"), StringComparison.OrdinalIgnoreCase)) ?? S(r, "Material");
+            var colour = S(r, "Color");
+            DoSection($"add cable section {name} {N(area)} of {material}", e => e.AddCableSection(name, material, area, colour.Length == 0 ? 255 : Color(colour)));
+        }
+        foreach (var (name, r) in wasCables) if (!nowCables.ContainsKey(name)) { Handled("CABLE SECTION DEFINITIONS", r); No($"deleting cable section {name}"); }
 
         // New materials: SAP2000's own defaults for the type (PropMaterial.SetMaterial), then the Engine's values where
         // they differ from those defaults.

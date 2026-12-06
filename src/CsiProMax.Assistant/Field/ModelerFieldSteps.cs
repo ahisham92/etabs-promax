@@ -367,6 +367,13 @@ public static class ModelerFieldSteps
         // The program the model is for (Ahmed 2026-11-26): changed and changed back, the model otherwise as it was.
         var target = modeler.Model.Target;
         ctx.Tool("set_model_program", """{"program":"sap2000"}""", a => FieldContext.Expect(modeler.Model.Target == "sap2000" && a["was"]?.GetValue<string>() == CsiProMax.Model.StructuralModel.TargetName(target), "the model is not made for SAP2000 now: " + a.ToJsonString()), "tool set_model_program, to SAP2000");
+        // SAP2000's Define > Section Properties > Cable Sections while the model is SAP2000's, then taken off again so the
+        // model is as it was (every-command test 2026-12-06: no command made a cable section before).
+        var cableMaterial = modeler.Model.Materials.FirstOrDefault()?.Name ?? "";
+        ctx.Tool("define_cable_section", $$"""{"name":"CPM-CAB","material":{{Q(cableMaterial)}},"area":0.001}""",
+            a => FieldContext.Expect((string?)a["cable_section"] == "CPM-CAB" && CsiProMax.Model.SapOtherObjects.Properties(modeler.Model, "cable").Contains("CPM-CAB"), "no cable section CPM-CAB: " + a.ToJsonString()), "tool define_cable_section, a cable section by its area");
+        ctx.Tool("define_cable_section", """{"name":"CPM-CAB","delete":true}""",
+            _ => FieldContext.Expect(!CsiProMax.Model.SapOtherObjects.Properties(modeler.Model, "cable").Contains("CPM-CAB"), "CPM-CAB is still there"), "tool define_cable_section, deleted");
         ctx.Tool("set_model_program", $$"""{"program":{{Q(target)}}}""", a => FieldContext.Expect(modeler.Model.Target == target, "the model's program did not come back: " + a.ToJsonString()), "tool set_model_program, back");
         // A units change (Ahmed 2026-11-27): the model shown in N, mm, saved in its own units, and back exactly.
         var ownText = CsiProMax.E2k.E2kWriter.Write(modeler.Model);

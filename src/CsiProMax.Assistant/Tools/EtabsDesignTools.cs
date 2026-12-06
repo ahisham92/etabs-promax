@@ -155,6 +155,10 @@ public static class EtabsDesignTools
 
     private static JsonNode SetConnection(JsonElement a, ICsiLink e)
     {
+        // SAP2000 26.3 has no steel connection design: its table list (sap26-editable-fields, Ahmed's PC) has no
+        // connection preferences, so they would reach no .SDB (every-command test 2026-12-06: a silent drop).
+        if (e is OfflineEtabs { Model.Target: "sap2000" })
+            throw new ToolInputException("SAP2000 has no steel connection design preferences (Design > Steel Connection Design is ETABS's own)."); // ETABS itself
         var sets = new List<(string Group, string Item, string Value)>();
         if (a.Text("code") is { Length: > 0 } code)
             sets.Add(("", "Design Code", ConnectionCodes.FirstOrDefault(c => c.Equals(code.Trim(), StringComparison.OrdinalIgnoreCase)) ?? throw new ToolInputException($"code is one of {string.Join(", ", ConnectionCodes)}.")));

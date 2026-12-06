@@ -381,6 +381,68 @@ static class SapOtherObjectsTests
         });
     }
 
+    /// <summary>The sdb-kinds tests (2026-12-06): what SAP2000 26.3 has no place for answers so and changes nothing, and a
+    /// cable section is defined as PropCable.SetProp saves one (pc-captures/sap-kinds-am C01).</summary>
+    public static IEnumerable<(string Name, Action Body)> Kinds()
+    {
+        static JsonNode Hand(OfflineEtabs link, string tool, object args) =>
+            HandModel.Tools[tool].Invoke(JsonDocument.Parse(JsonSerializer.Serialize(args)).RootElement, link);
+        yield return ("sap2000 has no steel connection preferences, pier or spandrel labels or wall openings: each says so and the model is unchanged", () =>
+        {
+            var m = S2kReader.Read(Sample("sap2000-test-frame.s2k"), "Frame").Model;
+            Check(m.Target == "sap2000", "the sample is a SAP2000 model");
+            var link = new OfflineEtabs(m);
+            var before = ModelFile.ToJson(link.Model);
+            var area = link.Model.AreaAssigns.First();
+            foreach (var (tool, args, words) in new (string, object, string)[]
+            {
+                ("set_connection_preferences", new { code = "AISC 360-16" }, "SAP2000 has no steel connection design preferences"),
+                ("define_pier_spandrel", new { kind = "spandrel", name = "S1", multistory = true }, "SAP2000 has no pier or spandrel labels"),
+                ("define_pier_spandrel", new { kind = "pier", name = "P1" }, "SAP2000 has no pier or spandrel labels"),
+                ("assign_pier_spandrel_data", new { objects = new[] { area.Label + "@" + area.Story }, pier = "P1" }, "SAP2000 has no pier or spandrel labels"),
+                ("add_wall_openings", new { openings = new[] { new { corners = new[] { new[] { 0.0, 0, 0 }, new[] { 1.0, 0, 0 }, new[] { 1.0, 0, 1 }, new[] { 0.0, 0, 1 } } } } }, "SAP2000 has no wall openings"),
+            })
+            {
+                try { Hand(link, tool, args); throw new Exception($"{tool} did not refuse"); }
+                catch (ToolInputException ex) { Check(ex.Message.Contains(words, StringComparison.Ordinal), $"{tool}: {ex.Message}"); }
+                Check(ModelFile.ToJson(link.Model) == before, $"{tool} changed the model");
+            }
+        });
+
+        yield return ("sap2000 Define > Cable Sections: define_cable_section writes SAP2000's own row (Specify=Area, diameter from the area, Red), a cable is drawn with it, and one in use is not deleted", () =>
+        {
+            var m = S2kReader.Read(Sample("sap2000-test-frame.s2k"), "Frame").Model;
+            var link = new OfflineEtabs(m);
+            var a = Hand(link, "define_cable_section", new { name = "CAB1", material = "S355", area = 0.001 });
+            Check((string?)a["cable_section"] == "CAB1" && (string?)a["color"] == "Red", "the answer: " + a.ToJsonString());
+            var row = Rows(S2kWriter.Write(link.Model).Text, "CABLE SECTION DEFINITIONS").Single();
+            // As SAP2000 26.3 wrote CAB1 in C01.$2k: Specify=Area Diameter=0.035682482323055424 Area=0.001 Color=Red, modifiers 1.
+            Check(row["CableSect"] == "CAB1" && row["Material"] == "S355" && row["Specify"] == "Area" && row["Area"] == "0.001" && row["Diameter"] == "0.035682482323055424"
+                && row["Color"] == "Red" && row["AMod"] == "1" && row["WMod"] == "1", "the row: " + string.Join(" ", row.Select(kv => kv.Key + "=" + kv.Value)));
+            var d = Hand(link, "define_cable_section", new { name = "CAB2", material = "S355", diameter = 0.02 });
+            Check(Math.Abs(double.Parse((string)d["area"]!, System.Globalization.CultureInfo.InvariantCulture) - Math.PI * 0.0001) < 1e-15, "a diameter is kept as the area of that circle");
+            var p = link.Model.Points.Take(2).ToList();
+            Hand(link, "draw_sap_object", new { kind = "cable", property = "CAB1", name = "CB1", points = new[] { new[] { p[0].X, p[0].Y, 0.0 }, new[] { p[1].X, p[1].Y, 3.0 } } });
+            Check(SapOtherObjects.List(link.Model).Exists(o => o.Kind == "cable" && o.Name == "CB1"), "the cable is drawn with CAB1");
+            try { Hand(link, "define_cable_section", new { name = "CAB1", delete = true }); throw new Exception("a used cable section was deleted"); }
+            catch (ToolInputException ex) { Check(ex.Message.Contains("uses", StringComparison.Ordinal), ex.Message); }
+            Hand(link, "define_cable_section", new { name = "CAB2", delete = true });
+            Check(!SapOtherObjects.Properties(link.Model, "cable").Contains("CAB2"), "an unused one is deleted");
+            try { Hand(link, "define_cable_section", new { name = "CAB3", material = "NONE", area = 0.001 }); throw new Exception("a missing material was taken"); }
+            catch (ToolInputException) { }
+        });
+
+        yield return ("sap2000 .SDB layouts: a cable section record (C01) and its list beside the tendon sections' are known", () =>
+        {
+            var layouts = CsiProMax.ProgramFiles.RecordLayouts.Shipped("SAP2000");
+            Check(layouts.Of("CABLEPROPERTYARRAY", 1) is { Count: 10 } f && f[0].Name == "Name" && f[3].Name == "Material" && f[4].Name == "Area" && f[6].Name == "Modifiers" && f[8].Name == "Color", "CABLEPROPERTYARRAY@1's fields");
+            var seed = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Core/Seeds/layouts-sap2000.txt"));
+            Check(seed.Contains("L(o):LinkProperties x1 Z(N(o):CableSections) Z(N(o):TendonSections) x2", StringComparison.Ordinal), "the cable sections' list sits before the tendon sections'");
+            var edits = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Core/ProgramFiles/SdbEdits.cs"));
+            Check(edits.Contains("Where(x => x.Kind == Kind.Present).ElementAtOrDefault(1) ?? throw NoTemplate(\"the tendon sections' place\")", StringComparison.Ordinal), "a tendon section goes in the second list, not the cable sections'");
+        });
+    }
+
     /// <summary>A cable section, a tendon section, a solid property and a linear link property, as SAP2000's Define forms keep them.</summary>
     static void Properties(StructuralModel m)
     {

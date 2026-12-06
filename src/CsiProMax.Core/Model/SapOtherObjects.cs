@@ -256,6 +256,43 @@ public static class SapOtherObjects
         _ => throw new ArgumentException($"There is no SAP2000 object kind '{kind}'."),
     };
 
+    /// <summary>The cable sections the model has (Define > Section Properties > Cable Sections).</summary>
+    public const string CableSections = "Cable Section Definitions";
+
+    /// <summary>
+    /// Adds or changes a cable section (Define > Section Properties > Cable Sections) by its material and area, as SAP2000
+    /// 26.3's .$2k shows one made by PropCable.SetProp (pc-captures/sap-kinds-am C01, 2026-12-06): Specify=Area, the
+    /// diameter worked out from the area, colour Red unless another is given, the eight modifiers 1. A diameter given
+    /// becomes the area of that circle, as SAP2000 works one from the other. A cable that uses a section keeps it.
+    /// </summary>
+    public static Dictionary<string, string> SetCableSection(StructuralModel m, string name, string material, double? area, double? diameter, string? color = null)
+    {
+        if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("Give the cable section a name.");
+        name = name.Trim();
+        var mat = m.Materials.Find(x => x.Name.Equals(material.Trim(), StringComparison.OrdinalIgnoreCase)) ?? throw new ArgumentException($"There is no material '{material}'.");
+        if (area is null && diameter is null) throw new ArgumentException("Give the cable's area or diameter.");
+        var a = area ?? Math.PI * diameter!.Value * diameter.Value / 4;
+        if (!(a > 0) || !double.IsFinite(a)) throw new ArgumentException("A cable's area is more than 0.");
+        static string R(double v) => v.ToString("R", CultureInfo.InvariantCulture);
+        var row = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["CableSect"] = name, ["Material"] = mat.Name, ["Specify"] = "Area", ["Diameter"] = R(Math.Sqrt(4 * a / Math.PI)), ["Area"] = R(a),
+            ["Color"] = string.IsNullOrWhiteSpace(color) ? "Red" : color.Trim(),
+            ["AMod"] = "1", ["A2Mod"] = "1", ["A3Mod"] = "1", ["JMod"] = "1", ["I2Mod"] = "1", ["I3Mod"] = "1", ["MMod"] = "1", ["WMod"] = "1",
+        };
+        DefineTables.Set(m, CableSections, name, [row]);
+        return row;
+    }
+
+    /// <summary>Deletes a cable section no cable uses.</summary>
+    public static void DeleteCableSection(StructuralModel m, string name)
+    {
+        if (!Properties(m, "cable").Contains(name, StringComparer.Ordinal)) throw new ArgumentException($"There is no cable section '{name}'.");
+        var (table, field, _, _) = Property("cable");
+        if (Kept(m, table).Exists(r => r.GetValueOrDefault(field) == name)) throw new ArgumentException($"A cable uses the cable section {name}; give it another section first.");
+        DefineTables.Set(m, CableSections, name, []);
+    }
+
     /// <summary>The properties of a kind the model has (Define > Section Properties > Cable/Tendon Sections, Solid
     /// Properties, Link/Support Properties).</summary>
     public static List<string> Properties(StructuralModel m, string kind)

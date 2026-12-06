@@ -198,6 +198,7 @@ public static class SdbModel
             Joints();
             Frames();
             TendonSections();
+            CableSections();
             Areas();
             ObjectModifiers();
             Patterns();
@@ -1085,6 +1086,49 @@ public static class SdbModel
             }
         }
 
+        /// <summary>Cable sections (pc-captures/sap-kinds-am C01, SAP2000 26.3, 2026-12-06: PropCable.SetProp("CAB1",
+        /// A992Fy50, 0.001) on the pile model), as its .$2k shows them: material, Specify=Area (field 5 is 1), the
+        /// diameter SAP2000 works out from the area, colour and the eight modifiers. A section given by its diameter has
+        /// not been saved yet, so its Specify is left out rather than guessed.</summary>
+        void CableSections()
+        {
+            var all = Nested(model, "CableSections")?.Items ?? [];
+            for (var i = 0; i < all.Count; i++)
+            {
+                var t = all[i];
+                var from = $"CableSections[{i}]";
+                var name = t.Field("Name")!.Text;
+                var row = Row("CABLE SECTION DEFINITIONS");
+                Add(row, "CableSect", name, from + ".Name");
+                Add(row, "Material", Name(materials, t.Field("Material")!.Number, $"Cable section {name}'s material"), from + ".Material -> Materials");
+                var area = t.Field("Area")!.Double;
+                if (At(t, 5).Number == 1) Add(row, "Specify", "Area", from + ".5");
+                Add(row, "Diameter", N(Math.Sqrt(4 * area / Math.PI)), from + ".Area");
+                Add(row, "Area", N(area), from + ".Area");
+                Add(row, "Color", Color($"Cable section {name}", t.Field("Color")!.Number), from + ".Color");
+                var mods = List(t, "Modifiers");
+                var keys = new[] { "AMod", "A2Mod", "A3Mod", "JMod", "I2Mod", "I3Mod", "MMod", "WMod" };
+                for (var k = 0; k < keys.Length && k < mods.Count; k++) Add(row, keys[k], N(mods[k].Double), $"{from}.Modifiers[{k}]");
+                if (t.Field("Guid")!.Text is { Length: > 0 } guid) Add(row, "GUID", guid, from + ".Guid");
+                if (t.Field("Notes")!.Text is { Length: > 0 } note && note != "~NothingString~") Add(row, "Notes", note, from + ".Notes");
+            }
+        }
+
+        /// <summary>A cable, kept in the frames' list with field 43 at 2 (a frame 0, a tendon 3: C02 and D19011, 2026-12-06),
+        /// its section the cable section's place: its joints and section, as SAP2000's .$2k has them (C02).</summary>
+        void Cable(Value f, string from, string name)
+        {
+            var c = Row("CONNECTIVITY - CABLE");
+            Add(c, "Cable", name, from + ".Name");
+            Add(c, "JointI", Object(points, f.Field("JointI")!.Number, $"Cable {name}'s joint"), from + ".JointI -> Points");
+            Add(c, "JointJ", Object(points, f.Field("JointJ")!.Number, $"Cable {name}'s joint"), from + ".JointJ -> Points");
+            Add(c, "GUID", f.Field("Guid")!.Text, from + ".Guid");
+            var a = Row("CABLE SECTION ASSIGNMENTS");
+            Add(a, "Cable", name, from + ".Name");
+            Add(a, "CableSect", Name(Nested(model, "CableSections")?.Items ?? [], f.Field("Section")!.Number, $"Cable {name}'s section"), from + ".Section -> CableSections");
+            Add(a, "MatProp", "Default", from + ".Section");
+        }
+
         static readonly (long, string)[] SegmentTypes = [(1, "Start of Tendon"), (6, "Parabola End Point"), (7, "Parabola Intermediate Point")];
 
         /// <summary>A tendon's tables (big test D19011, Ahmed's real model, 2026-12-05): its joints, its section (the
@@ -1122,8 +1166,9 @@ public static class SdbModel
             // SAP2000 writes the insertion point and end offset tables only when some frame has one other than the
             // default (centroid, no offsets), and then for every frame (D19011: 185 rows; the samples: no table).
             static bool IsTendon(Value f) => f.Field("PTTendon") is { Items: not null } pt && pt.Field("Segments")?.Items is { Count: > 0 };
-            var anyInsertion = frames.Any(f => !IsTendon(f) && At(f, 40).Number != 10);
-            var anyOffset = frames.Any(f => !IsTendon(f) && (BitConverter.ToDouble(At(f, 17).Bytes, 3) != 0 || BitConverter.ToDouble(At(f, 17).Bytes, 11) != 0));
+            static bool IsCable(Value f) => At(f, 42).Number == 2;
+            var anyInsertion = frames.Any(f => !IsTendon(f) && !IsCable(f) && At(f, 40).Number != 10);
+            var anyOffset = frames.Any(f => !IsTendon(f) && !IsCable(f) && (BitConverter.ToDouble(At(f, 17).Bytes, 3) != 0 || BitConverter.ToDouble(At(f, 17).Bytes, 11) != 0));
             for (var i = 0; i < frames.Count; i++)
             {
                 var f = frames[i];
@@ -1131,6 +1176,7 @@ public static class SdbModel
                 var name = f.Field("Name")!.Text;
                 // A tendon is kept in the frames' list, its tendon data holding segments (a frame's has none); SAP2000 writes it in the tendon tables.
                 if (IsTendon(f)) { Tendon(f, f.Field("PTTendon")!, from, name); continue; }
+                if (IsCable(f)) { Cable(f, from, name); continue; }
                 var row = Row("CONNECTIVITY - FRAME");
                 Add(row, "Frame", name, from + ".Name");
                 Add(row, "JointI", Object(points, f.Field("JointI")!.Number, $"Frame {name}'s joint"), from + ".JointI -> Points");

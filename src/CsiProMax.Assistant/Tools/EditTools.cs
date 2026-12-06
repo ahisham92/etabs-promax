@@ -230,6 +230,10 @@ public static class EditTools
     private static JsonNode AddWallOpenings(JsonElement a, ICsiLink e)
     {
         var link = Offline(e);
+        // SAP2000 26.3 has no openings: no area is marked an opening in its table list (sap26-editable-fields, Ahmed's
+        // PC), so an opening set in the Engine would reach no .SDB (every-command test 2026-12-06: a silent drop).
+        if (link.Model.Target == "sap2000")
+            throw new ToolInputException("SAP2000 has no wall openings: an area cannot be marked an opening. Leave the opening out of the wall instead: draw the wall as the areas round it (add_areas_by_points), or divide the wall and delete the area where the opening is.");
         var list = a.Items("openings").ToList();
         if (list.Count == 0) throw new ToolInputException("Give the openings.");
         var saved = ModelFile.ToJson(link.Model);

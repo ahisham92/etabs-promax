@@ -230,6 +230,21 @@ public static class PropertyTools
             DrawSapObjectSchema,
             Ask.Changes, DrawSapObject, DrawSapObjectSays),
         new("set_cable_tendon_shape", CableTendonShapeText, CableTendonShapeSchema, Ask.Changes, CableTendonShape, CableTendonShapeSays),
+        // SAP2000's Define > Section Properties > Cable Sections: before, no command made one, so a cable could not be drawn
+        // (draw_sap_object: "no cable section yet", every-command test 2026-12-06).
+        new("define_cable_section",
+            "SAP2000's Define > Section Properties > Cable Sections: adds, changes or deletes a cable section by its material and area (or diameter: the area of that circle), with its colour (default Red), as PropCable.SetProp makes one. A cable section a cable uses cannot be deleted. Draw the cable with draw_sap_object kind cable.",
+            """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"material":{"type":"string"},"area":{"type":"number"},"diameter":{"type":"number"},"color":{"type":"string"},"delete":{"type":"boolean"}}}""",
+            Ask.Changes, (a, e) =>
+            {
+                var link = Offline(e);
+                var name = a.Need("name");
+                if (link.Model.Target != "sap2000") throw new ToolInputException($"Cable sections are SAP2000's; this model is made for {StructuralModel.TargetName(link.Model.Target)}.");
+                if (a.Flag("delete")) { Core(() => link.Edit(m => { SapOtherObjects.DeleteCableSection(m, name); return 0; })); return new JsonObject { ["deleted"] = name }; }
+                double? Num(string k) => a.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : null;
+                var row = Core(() => link.Edit(m => SapOtherObjects.SetCableSection(m, name, a.Need("material"), Num("area"), Num("diameter"), a.Text("color") is { Length: > 0 } c ? c : null)));
+                return new JsonObject { ["cable_section"] = row["CableSect"], ["material"] = row["Material"], ["area"] = row["Area"], ["diameter"] = row["Diameter"], ["color"] = row["Color"] };
+            }, a => $"{(a.Flag("delete") ? "Delete" : "Define")} the cable section {a.Text("name")}"),
         new("extrude_areas_to_solids",
             "SAP2000's Edit > Extrude > Extrude Areas to Solids: each four-sided area (label@story) becomes 'number' solids with 'property' (a solid property; default the first). " +
             "mode linear (the Linear tab, User Defined): each solid's top is its bottom moved by dx, dy, dz. mode normal (the Linear tab, Normal to Area Surface): plus_number solids of plus_thickness along the area's local +3 axis and minus_number of minus_thickness along -3 (defaults 0.125 and 1 each). mode radial (the Radial tab): each step turns 'angle' degrees about a line parallel to 'axis' (X, Y or Z) through (cx, cy, cz), rising total_rise along it over all the steps. " +

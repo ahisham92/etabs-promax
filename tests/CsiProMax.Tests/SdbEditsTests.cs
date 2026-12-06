@@ -1044,6 +1044,28 @@ static class SdbEditsTests
                         var diff = Differences(Flatten(ProgramModel.Open(q12).Section(1)).Where(l => !Noise(l)).ToList(), Flatten(Open(m.Write()).Section(1)).Where(l => !Noise(l)).ToList());
                         if (diff.Length > 0) failures.Add($"Q12: {diff}");
                     }
+                    // sap-kinds-am C01 (2026-12-06): a cable section in a model that has none, as PropCable.SetProp("CAB1", A992Fy50, 0.001).
+                    var c01 = Path.Combine(big, "..", "..", "..", "sap-kinds-am", "C01.sdb");
+                    if (File.Exists(c01))
+                    {
+                        var m = ProgramModel.Open(Path.Combine(big, "P01.sdb"));
+                        new SdbEdits(m).AddCableSection("CAB1", "A992Fy50", 0.001);
+                        var diff = Differences(Flatten(ProgramModel.Open(c01).Section(1)).Where(l => !Noise(l)).ToList(), Flatten(Open(m.Write()).Section(1)).Where(l => !Noise(l)).ToList());
+                        if (diff.Length > 0) failures.Add($"C01: {diff}");
+                        // The Engine's own save: define_cable_section's row, written by SdbSave and read back the same.
+                        var work = Path.Combine(Path.GetTempPath(), "cpm-c01-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
+                        File.Copy(Path.Combine(big, "P01.sdb"), work);
+                        try
+                        {
+                            var engine = SdbSave.Open(work);
+                            CsiProMax.Model.SapOtherObjects.SetCableSection(engine, "CAB1", "A992Fy50", 0.001, null);
+                            var r = SdbSave.Save(work, engine, work);
+                            Check(r.Written && r.Edits.Contains("add cable section CAB1 0.001 of A992Fy50"), "C01 by the Engine: " + string.Join("; ", r.Refused.Concat(r.Edits).Take(6)));
+                            var again = SdbSave.Save(work, SdbSave.Open(work), work);
+                            Check(!again.Written && again.Refused.Count == 0, "C01 saved again writes nothing: " + string.Join("; ", again.Refused));
+                        }
+                        finally { File.Delete(work); }
+                    }
                     Pile("P11", (e, sap) =>
                     {
                         e.AddGroup("BT-G", Last(sap, "Groups"), ["Selection", "SectionCut", "Steel", "Concrete", "Aluminum", "ColdFormed", "Stage", "Bridge", "AutoSeismic", "AutoWind", "MassWeight"]);

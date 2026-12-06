@@ -171,9 +171,19 @@ public static class StructureTools
         Section(m, PierHeading, "WALL PROPERTIES").Lines.Add("  " + Line([kind == "pier" ? "PIERNAME" : "SPANDRELNAME", Quote(name)]));
     }
 
+    /// <summary>SAP2000 26.3 has no pier or spandrel labels: its table list (sap26-editable-fields, Ahmed's PC) holds no
+    /// pier or spandrel table, so a label set in the Engine would reach no .SDB (every-command test 2026-12-06: a silent
+    /// drop). Said plainly, as define_pdelta says for P-Delta.</summary>
+    private static void NoSapLabels(OfflineEtabs link)
+    {
+        if (link.Model.Target == "sap2000")
+            throw new ToolInputException("SAP2000 has no pier or spandrel labels (Define > Pier Labels, Spandrel Labels are the shear wall design's in ETABS); in SAP2000 a wall's forces are read by a section cut (define_section_cut, design_type Wall or Spandrel)."); // ETABS itself
+    }
+
     private static JsonNode DefineLabel(JsonElement a, ICsiLink e)
     {
         var link = Offline(e);
+        NoSapLabels(link);
         var kind = a.Need("kind").ToLowerInvariant();
         if (kind is not ("pier" or "spandrel")) throw new ToolInputException("kind is pier or spandrel.");
         var name = a.Need("name"); Name(name);
@@ -224,6 +234,7 @@ public static class StructureTools
     private static JsonNode AssignLabel(JsonElement a, ICsiLink e)
     {
         var link = Offline(e);
+        NoSapLabels(link);
         var m0 = link.Model;
         var objects = Objects(a);
         string? pier = Has(a, "pier") ? a.Text("pier") : null, spandrel = Has(a, "spandrel") ? a.Text("spandrel") : null;
