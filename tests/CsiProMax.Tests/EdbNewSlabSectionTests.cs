@@ -16,6 +16,9 @@ static class EdbNewSlabSectionTests
             // F57 of LVL 02-TOC, a floor of group Drop, replaced by two floors, then Auto Relabel All: the old floor leaves the
             // group, so the floor relabelled F57 does not join it (every-button rerun 2026-12-06: GROUP "Drop" AREA "F57" refused).
             ("edb save: a floor of a group replaced, then Auto Relabel All, is written without the old floor's group line on the run copy", """replace_floors|{"objects":["F57@LVL 02-TOC"],"outlines":[[[173.53531,35.74752],[177.706255,35.74752],[177.706255,40.47999],[173.53531,40.47999]],[[177.706255,35.74752],[181.8772,35.74752],[181.8772,40.47999],[177.706255,40.47999]]]};;relabel_objects|{};;SAVE"""),
+            // The same with a save between them, and one after (rerun 2026-12-06 11:05 UTC: the relabel's save gave a floor that
+            // stayed a stand-in label, and the next save was refused).
+            ("edb save: a floor replaced and saved, then Auto Relabel All saved, then another save, are written on the run copy", """replace_floors|{"objects":["F57@LVL 02-TOC"],"outlines":[[[173.53531,35.74752],[177.706255,35.74752],[177.706255,40.47999],[173.53531,40.47999]],[[177.706255,35.74752],[181.8772,35.74752],[181.8772,40.47999],[177.706255,40.47999]]]};;SAVE;;relabel_objects|{};;SAVE;;define_group|{"name":"CPM-X","color":"Blue"};;SAVE"""),
             // A 1 x 1.5 m opening in wall W29 of ST-00-GF-TOC, 0.5 m in and 0.5 m up, as ETABS saved one (R34; the every-button
             // test refused add_wall_openings W314, 2026-12-06).
             ("edb save: a wall opening drawn in a wall of the run copy is written", """add_wall_openings|{"openings":[{"wall":"W29@ST-00-GF-TOC","from":0.5,"sill":0.5,"width":1,"height":1.5}]};;SAVE"""),

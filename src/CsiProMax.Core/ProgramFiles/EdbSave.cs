@@ -125,7 +125,13 @@ public static partial class EdbSave
         // A relabel onto the label of an object the save deletes (replace_floors took F57 away, Auto Relabel gave F57 to
         // another floor: every-button rerun 2026-12-06): the deleted one's bay takes a stand-in label first, so no two bays
         // share a label before the delete.
-        foreach (var (map, labels) in new[] { (lineLabels, before.Lines.Select(l => l.Label)), (areaLabels, before.Areas.Select(a => a.Label)) })
+        // Only an object the save deletes: one whose place (kind, corners, stories) the Engine's model no longer has. One
+        // still there under a label the relabel did not match is left to the clash check (rerun 2026-12-06 11:05 UTC: a
+        // floor that stayed got a stand-in label).
+        var (lineKeys, areaKeys) = (planned.Lines.Select(l => LineKey(planned, l)).ToHashSet(StringComparer.Ordinal), planned.Areas.Select(a => AreaKey(planned, a)).ToHashSet(StringComparer.Ordinal));
+        foreach (var (map, labels) in new[] {
+            (lineLabels, before.Lines.Where(l => !lineKeys.Contains(LineKey(before, l))).Select(l => l.Label)),
+            (areaLabels, before.Areas.Where(a => !areaKeys.Contains(AreaKey(before, a))).Select(a => a.Label)) })
         {
             var taken = labels.ToHashSet(StringComparer.Ordinal);
             foreach (var to in map.Values.Where(v => taken.Contains(v) && !map.ContainsKey(v)).ToList())
@@ -1815,11 +1821,12 @@ public static partial class EdbSave
 
     /// <summary>Frames and areas the Engine relabelled: the file's label by the Engine's, for each object that has the same
     /// kind, ends or corners and stories in both but another label. Only one-to-one matches count.</summary>
+    static string Stories(IEnumerable<string> s) => string.Join("|", s.Order(StringComparer.Ordinal));
+    static string LineKey(StructuralModel m, LineObject l) => $"{l.Kind}|{l.PointI}|{l.PointJ}|{l.StoriesBelowI}|{Stories(m.LineAssigns.Where(a => a.Label == l.Label).Select(a => a.Story))}";
+    static string AreaKey(StructuralModel m, AreaObject a) => $"{a.Kind}|{string.Join(",", a.PointNames)}|{string.Join(",", a.StoriesBelow)}|{Stories(m.AreaAssigns.Where(x => x.Label == a.Label).Select(x => x.Story))}";
+
     static (Dictionary<string, string> Lines, Dictionary<string, string> Areas) LabelRenames(StructuralModel was, StructuralModel now)
     {
-        string Stories(IEnumerable<string> s) => string.Join("|", s.Order(StringComparer.Ordinal));
-        string LineKey(StructuralModel m, LineObject l) => $"{l.Kind}|{l.PointI}|{l.PointJ}|{l.StoriesBelowI}|{Stories(m.LineAssigns.Where(a => a.Label == l.Label).Select(a => a.Story))}";
-        string AreaKey(StructuralModel m, AreaObject a) => $"{a.Kind}|{string.Join(",", a.PointNames)}|{string.Join(",", a.StoriesBelow)}|{Stories(m.AreaAssigns.Where(x => x.Label == a.Label).Select(x => x.Story))}";
         Dictionary<string, string> Match<T>(List<T> a, List<T> b, Func<T, string> keyA, Func<T, string> keyB, Func<T, string> label)
         {
             var map = new Dictionary<string, string>(StringComparer.Ordinal);
