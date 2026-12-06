@@ -1299,13 +1299,15 @@ public sealed partial class EdbEdits
         var patternIndex = patterns.FindIndex(p => p.Items![0].Text == pattern) + 1;
         if (patternIndex == 0) throw new InvalidDataException($"The model has no load pattern {pattern}.");
         if (IsSafe20) { AddFrameDistributedLoad(frame, pattern, false, 6, 0, 1, value, value, false); return; }
-        var template = FrameLoad(Model) ?? (shapes is null ? null : FrameLoad(shapes))
-            ?? throw NoTemplate("a frame line load (give a file of the same version that has one, for its shape)");
-        var load = Fresh(template);
+        var template = FrameLoad(Model) ?? (shapes is null ? null : FrameLoad(shapes));
+        var load = template is null ? FirstFrameLoad() : Fresh(template);
         var f = load.Items!;
         f[3].Number = patternIndex;
         f[5].Number = 1; // a force
         f[6].Number = 6; // gravity, as the program keeps it
+        // Uniform (UNIFF), as the Engine gives it and the run copy keeps its uniform gravity loads (field 7 at 1); ETABS's
+        // own load set through the API on 00-base (08) holds 0 and reads TRAPF (every-command test 2026-12-06).
+        f[7].Number = 1;
         SetDouble(f[8], 0);
         SetDouble(f[9], 1);
         SetDouble(f[10], value);
@@ -1331,8 +1333,8 @@ public sealed partial class EdbEdits
         static Value? Any(ProgramModel model) =>
             model.Section(ObjectsSection).Items?[FrameList].Items?.Where(f => Is(f, "Frame", 17)).SelectMany(f => f.Items![FLoads].Items ?? [])
                 .FirstOrDefault(l => Is(l, "FrameDistributedLoad", 1));
-        var load = IsSafe20 ? Safe20FrameLoad() : Fresh(Any(Model) ?? (shapes is null ? null : Any(shapes))
-            ?? throw NoTemplate("a frame line load (give a file of the same version that has one, for its shape)"));
+        var like = IsSafe20 ? null : Any(Model) ?? (shapes is null ? null : Any(shapes));
+        var load = IsSafe20 ? Safe20FrameLoad() : like is null ? FirstFrameLoad() : Fresh(like);
         var f = load.Items!;
         f[3].Number = patternIndex;
         f[5].Number = moment ? 2 : 1;
@@ -1363,6 +1365,16 @@ public sealed partial class EdbEdits
             Kind = Kind.Record, Class = "FrameDistributedLoad", Format = 1,
             Items = [B(1), I(1), I(0), I(0), I(0), I(1), I(10), B(0), D(0), D(1), D(0), D(0), B(0), guid],
         };
+    }
+
+    /// <summary>The first line load of a model with none to copy (00-base, every-command test 2026-12-06): ETABS 23.2's own
+    /// record for the 5 kN/m it added on beam 31 of 00-base (08 of the series), 1 and 0 in fields 1 and 2, the same shape
+    /// SAFE 20.1 saved; the caller sets the pattern, kind, direction, distances and values.</summary>
+    static Value FirstFrameLoad()
+    {
+        var load = Safe20FrameLoad();
+        load.Items![6].Number = 6;
+        return load;
     }
 
     static Value? FrameLoad(ProgramModel model) =>

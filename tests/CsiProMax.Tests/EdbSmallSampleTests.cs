@@ -8,6 +8,16 @@ static class EdbSmallSampleTests
     static void Check(bool condition, string what) { if (!condition) throw new Exception(what); }
     static ProgramModel Open(string path) => ProgramModel.Open(ProgramFile.Read(File.ReadAllBytes(path)));
     static Value Section(ProgramModel m, string name) => m.Section(2).Field("FrameSections")!.Items!.Single(x => x.Field("Name")?.Text == name);
+    static string Diff(Value x, Value y, string path = "")
+    {
+        if (x.Items is null || y.Items is null || x.Items.Count != y.Items.Count) return Dump(x) == Dump(y) ? "" : path;
+        for (var i = 0; i < x.Items.Count; i++) if (Diff(x.Items[i], y.Items[i], path + "." + i) is { Length: > 0 } d) return d;
+        return "";
+    }
+    // The brace's local axes to 15 digits: ETABS's own (B01, B02) differ from the closed form in the last bit of one value
+    // (-0.447213595499958 against -0.4472135954999579), which no plain formula reproduced; every other value is exact.
+    static string Near(Value v) => v.Name is "Guid" ? "" : v.Kind == Kind.Double ? v.Double.ToString("G15", System.Globalization.CultureInfo.InvariantCulture) : $"{v.Kind}:{v.Number}:{Convert.ToHexString(v.Bytes)}[{string.Join(",", (v.Items ?? []).Select(Near))}]";
+    static string Brace(Value f) => string.Join("|", f.Items!.Select((v, i) => i == 19 ? Near(v) : Dump(v)));
     static string Dump(Value v) => v.Name is "Guid" ? "" : $"{v.Kind}:{v.Number}:{Convert.ToHexString(v.Bytes)}[{string.Join(",", (v.Items ?? []).Select(Dump))}]";
 
     public static IEnumerable<(string, Action)> All()
@@ -29,10 +39,38 @@ static class EdbSmallSampleTests
             var ours = ProgramModel.Open(ProgramFile.Read(m.Write())).Section(4).Items![0].Items!;
             var theirs = Open(Path.Combine(samples, "edits2", "29-new-column.EDB")).Section(4).Items![0].Items!;
             Check(ours.Count == theirs.Count, $"{ours.Count} joints, ETABS {theirs.Count}");
-            for (var k = ours.Count - 2; k < ours.Count; k++) Check(Dump(ours[k]) == Dump(theirs[k]), $"joint {k + 1} differs from ETABS's");
+            for (var k = ours.Count - 2; k < ours.Count; k++) Check(Dump(ours[k]) == Dump(theirs[k]), $"joint {k + 1} differs from ETABS's at " + Diff(ours[k], theirs[k]));
             var oursFrames = ProgramModel.Open(ProgramFile.Read(m.Write())).Section(4).Items![1].Items!;
             var theirFrames = Open(Path.Combine(samples, "edits2", "29-new-column.EDB")).Section(4).Items![1].Items!;
             Check(Dump(oursFrames[^1]) == Dump(theirFrames[^1]), "the column differs from ETABS's frame 43");
+        });
+        foreach (var (file, below, above) in new[] { ("B01-brace-story1-to-story2", "2", "22"), ("B02-brace-base-to-story1", "1", "8") })
+            if (File.Exists(Path.Combine(samples, "braces-first", file + ".EDB")))
+                yield return ($"edb edits: the first brace in a model with none is ETABS's own ({file} of braces-first)", () =>
+                {
+                    // 00-base has no brace: the brace, its bay and its joints must be ETABS 23.2's own, GUIDs aside.
+                    var m = Open(Path.Combine(samples, "edits", "00-base.EDB"));
+                    var names = m.Section(4).Items![0].Items!;
+                    new EdbEdits(m).AddBrace(below, above, "COL400");
+                    var ours = ProgramModel.Open(ProgramFile.Read(m.Write()));
+                    var theirs = Open(Path.Combine(samples, "braces-first", file + ".EDB"));
+                    for (var (section, list) = (4, 1); list >= 0; list--)
+                        Check(ours.Section(section).Items![list].Items!.Count == theirs.Section(section).Items![list].Items!.Count, $"list {list} count");
+                    Check(Brace(ours.Section(4).Items![1].Items![^1]) == Brace(theirs.Section(4).Items![1].Items![^1]), "the brace differs from ETABS's at " + Diff(ours.Section(4).Items![1].Items![^1], theirs.Section(4).Items![1].Items![^1]));
+                    Check(Dump(ours.Section(3).Items![3]) == Dump(theirs.Section(3).Items![3]), "the brace bays differ from ETABS's");
+                    var (oj, tj) = (ours.Section(4).Items![0].Items!, theirs.Section(4).Items![0].Items!);
+                    for (var k = 0; k < oj.Count; k++) Check(Dump(oj[k]) == Dump(tj[k]), $"joint {k + 1} differs from ETABS's at " + Diff(oj[k], tj[k]));
+                });
+        yield return ("edb edits: the first frame line load in a model with none is ETABS's own (08 of the series)", () =>
+        {
+            // 00-base has no line load: LL2 and 5 kN/m (5 N/mm) on beam 31 must give ETABS 23.2's frame 31 of 08, GUIDs aside.
+            var m = Open(Path.Combine(samples, "edits", "00-base.EDB"));
+            var e = new EdbEdits(m);
+            e.AddLoadPattern("LL2", 3);
+            e.AddFrameDistributedLoad("31", "LL2", false, 6, 0, 1, 5.000000000000001, 5.000000000000001, uniform: false);
+            var ours = ProgramModel.Open(ProgramFile.Read(m.Write())).Section(4).Items![1].Items!.Single(f => f.Items![1].Text == "31");
+            var theirs = Open(Path.Combine(samples, "edits", "08-load-pattern.EDB")).Section(4).Items![1].Items!.Single(f => f.Items![1].Text == "31");
+            Check(Dump(ours) == Dump(theirs), "frame 31 differs from ETABS's 08 at " + Diff(ours, theirs));
         });
         yield return ("edb edits: 00-base's ConcBm (never computed by ETABS) is not a section to copy, BM300x500 is", () =>
         {
