@@ -76,6 +76,42 @@ static class EdbSaveSteelLoadsTests
             Check(p.Shape == "Steel Pipe" && p.Number("D") == 0.3 && p.Number("T") == 0.01, string.Join(" ", p.Lines.SelectMany(l => l)));
         });
 
+        // A steel angle as define_frame_shape makes it (every-button test 2026-12-06: CPM-ANGLE refused on the run copy),
+        // its record against ETABS 23.2's own save of the same angle (V01 of the big test, README-20-V.txt).
+        yield return ("edb save steel: a steel angle (CPM-ANGLE) is written with ETABS's V01 properties", () =>
+        {
+            var output = Path.Combine(Path.GetTempPath(), "cpm-steel-loads-angle.EDB");
+            var model = EdbSave.Open(copy);
+            var lines = model.Materials.Single(x => x.Name == "A992Fy50").Lines.Select(l => l.ToList()).ToList();
+            model.Materials.Add(new Material { Name = "CPM-S355", Lines = lines });
+            PropertyDefs.SetShape(model, "CPM-ANGLE", null, "Steel Angle", "CPM-S355", new Dictionary<string, double> { ["D"] = 0.1, ["B"] = 0.1, ["TF"] = 0.01, ["TW"] = 0.01 });
+            var r = EdbSave.Save(copy, model, output);
+            Check(r.Written, "not written: " + string.Join(" | ", r.Refused));
+            try
+            {
+                var back = EdbSave.Open(output);
+                var a = back.FrameSections.Single(x => x.Name == "CPM-ANGLE");
+                Check(a.Shape == "Steel Angle" && a.Number("D") == 0.1 && a.Number("B") == 0.1 && a.Number("TF") == 0.01 && a.Number("TW") == 0.01, string.Join(" ", a.Lines.SelectMany(l => l)));
+                // A second save of the file read back finds nothing to write.
+                var again = EdbSave.Save(output, back, output + ".2.EDB");
+                Check(again.Refused.Count == 0 && again.Edits.Count == 0, "second save: " + string.Join(" | ", again.Refused.Concat(again.Edits)));
+                File.Delete(output + ".2.EDB");
+                Value Angle(string file) => ProgramModel.Open(file).Section(2).Field("FrameSections")!.Items!.Single(s => s.Field("Name")?.Text == "CPM-ANGLE");
+                var ours = Angle(output).Items!;
+                var etabs = Angle(Path.Combine(folder, "etabs-saves", "run-copy", "V01-steel-angle.EDB")).Items!;
+                // Exact to ETABS but for the plastic axis (29, 30: ETABS iterates, 1.3e-6), the shear areas (39, 40: 4e-6
+                // and 2e-5), the plastic moduli (45, 46: ETABS iterates, 6e-12) and the shear-centre offsets (31, 32: thin-wall 0.045
+                // against ETABS's 0.04448).
+                var loose = new Dictionary<int, double> { [29] = 2e-6, [30] = 2e-6, [39] = 3e-5, [40] = 3e-5, [31] = 0.02, [32] = 0.02, [35] = 1e-9, [45] = 1e-10, [46] = 1e-10 };
+                foreach (var k in new[] { 8, 12, 13, 14, 15, 16, 17, 18, 19, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 50, 51, 52, 68 })
+                {
+                    double o = ours[k].Kind == RecordLayouts.Kind.Double ? ours[k].Double : ours[k].Number, e = etabs[k].Kind == RecordLayouts.Kind.Double ? etabs[k].Double : etabs[k].Number;
+                    Check(Math.Abs(o - e) <= loose.GetValueOrDefault(k, 1e-12) * Math.Max(1e-30, Math.Abs(e)) + 1e-18, $"field {k}: {o} vs ETABS {e}");
+                }
+            }
+            finally { File.Delete(output); }
+        });
+
         yield return ("edb save loads: a point moment about global Y and a partial trapezoid force in local 2 on B608 in a new pattern, as ETABS saved them (T03)", () =>
         {
             string[] moment = ["TYPE", "\"POINTM\"", "DIR", "\"Y\"", "LC", "\"CPM-ASGL\"", "MVAL", "4", "RDIST", "0.25"];

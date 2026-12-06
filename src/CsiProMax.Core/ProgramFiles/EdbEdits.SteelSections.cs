@@ -103,14 +103,30 @@ public sealed partial class EdbEdits
     /// rectangles, two by two Gauss points, the element size h = sqrt(A / 400) and each part (half flange outstand, web
     /// thickness, web height between flanges, flange thickness) cut into ceil(length / h). Equal to ETABS on CPM-W and
     /// CPM-I1 to I4 of the big test (T02, T04) to about 1e-10.</summary>
-    public static double IShapeTorsion(double d, double b, double tf, double tw)
+    public static double IShapeTorsion(double d, double b, double tf, double tw) =>
+        MeshTorsion([-b / 2, -tw / 2, tw / 2, b / 2], [-d / 2, -d / 2 + tf, d / 2 - tf, d / 2], (x, y) => Math.Abs(y) >= d / 2 - tf || Math.Abs(x) <= tw / 2, 2 * b * tf + (d - 2 * tf) * tw);
+
+    /// <summary>ETABS's mesh for the torsion constant of a section made of rectangles (IShapeTorsion; the steel angle
+    /// of V01 too): breaks across x and y between the parts, each part cut into ceil(length / h) with h = sqrt(A / 400),
+    /// inside(x, y) saying whether a cell is part of the section; coordinates are taken from the centroid.</summary>
+    public static double MeshTorsion(double[] xBreaks, double[] yBreaks, Func<double, double, bool> inside, double area)
     {
-        double area = 2 * b * tf + (d - 2 * tf) * tw, h = Math.Sqrt(area / 400);
+        var h = Math.Sqrt(area / 400);
         int Cut(double len) => Math.Max(1, (int)Math.Ceiling(len / h - 1e-9));
-        int nf = Cut((b - tw) / 2), nw = Cut(tw), nweb = Cut(d - 2 * tf), nfl = Cut(tf);
-        var xs = Lines(-b / 2, -tw / 2, nf).Concat(Lines(-tw / 2, tw / 2, nw).Skip(1)).Concat(Lines(tw / 2, b / 2, nf).Skip(1)).ToArray();
-        var ys = Lines(-d / 2, -d / 2 + tf, nfl).Concat(Lines(-d / 2 + tf, d / 2 - tf, nweb).Skip(1)).Concat(Lines(d / 2 - tf, d / 2, nfl).Skip(1)).ToArray();
-        bool Inside(double x, double y) => Math.Abs(y) >= d / 2 - tf || Math.Abs(x) <= tw / 2;
+        double[] Along(double[] breaks) => breaks.Zip(breaks.Skip(1)).SelectMany((p, i) => Lines(p.First, p.Second, Cut(p.Second - p.First)).Skip(i == 0 ? 0 : 1)).ToArray();
+        var (xs, ys) = (Along(xBreaks), Along(yBreaks));
+        bool Inside(double x, double y) => inside(x, y);
+        // The centroid of the cells (0 for a doubly symmetric section such as the I).
+        double cellArea = 0, cx = 0, cy = 0;
+        for (var i = 0; i < xs.Length - 1; i++)
+            for (var k = 0; k < ys.Length - 1; k++)
+                if (Inside((xs[i] + xs[i + 1]) / 2, (ys[k] + ys[k + 1]) / 2))
+                {
+                    var a = (xs[i + 1] - xs[i]) * (ys[k + 1] - ys[k]);
+                    cellArea += a; cx += a * (xs[i] + xs[i + 1]) / 2; cy += a * (ys[k] + ys[k + 1]) / 2;
+                }
+        (cx, cy) = (cx / cellArea, cy / cellArea);
+        if (Math.Abs(cx) < 1e-12 * h && Math.Abs(cy) < 1e-12 * h) (cx, cy) = (0, 0);
         int nx = xs.Length, ny = ys.Length;
         var id = new int[nx, ny];
         for (var i = 0; i < nx; i++) for (var k = 0; k < ny; k++) id[i, k] = -1;
@@ -136,7 +152,7 @@ public sealed partial class EdbEdits
                 {
                     double[] dx = [-(1 - eta) / 2 / hx, (1 - eta) / 2 / hx, (1 + eta) / 2 / hx, -(1 + eta) / 2 / hx];
                     double[] dy = [-(1 - xi) / 2 / hy, -(1 + xi) / 2 / hy, (1 + xi) / 2 / hy, (1 - xi) / 2 / hy];
-                    double x = xs[i] + (1 + xi) / 2 * hx, y = ys[k] + (1 + eta) / 2 * hy, w = hx * hy / 4;
+                    double x = xs[i] + (1 + xi) / 2 * hx - cx, y = ys[k] + (1 + eta) / 2 * hy - cy, w = hx * hy / 4;
                     polar += (x * x + y * y) * w;
                     for (var p = 0; p < 4; p++)
                     {
