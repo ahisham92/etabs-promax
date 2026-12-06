@@ -147,6 +147,20 @@ static class SapSourceTests
             Check(Rows(back, "CONNECTIVITY - FRAME").All(r => r.ContainsKey("GUID") && r.ContainsKey("Length")), "the frames left keep the fields SAP2000 gave them");
         });
 
+        // S00 define_stories in SAP2000 (button test qc-1715, 2026-12-06): every joint on a raised story kept its name, as
+        // SAP2000's Edit > Move keeps it, so the frames on them keep theirs; before, all were deleted and drawn again.
+        yield return ("SAP2000 file: a story raised moves its joints under their own names, and the frames keep theirs", () =>
+        {
+            var m = S2kReader.Read(sap, "Raise").Model;
+            m.Stories[^1].Height += 0.5;
+            var back = S2kWriter.Write(m).Text;
+            var before = Rows(sap, "JOINT COORDINATES"); var after = Rows(back, "JOINT COORDINATES");
+            Check(after.Select(r => r["Joint"]).OrderBy(x => x).SequenceEqual(before.Select(r => r["Joint"]).OrderBy(x => x)), "the same joint names: " + string.Join(", ", after.Select(r => r["Joint"]).Except(before.Select(r => r["Joint"])).Take(5)));
+            Check(after.Any(a => before.Exists(b => b["Joint"] == a["Joint"] && b["Z"] != a["Z"])), "the top joints moved");
+            var fb = Rows(sap, "CONNECTIVITY - FRAME"); var fa = Rows(back, "CONNECTIVITY - FRAME");
+            Check(fb.All(b => fa.Exists(a => a["Frame"] == b["Frame"] && a["JointI"] == b["JointI"] && a["JointJ"] == b["JointJ"])), "every frame keeps its name and joints");
+        });
+
         yield return ("SAP2000 file: a new beam joins the file's own joints, and gets a name no other frame has", () =>
         {
             var m = S2kReader.Read(sap, "Add").Model;
