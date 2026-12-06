@@ -142,6 +142,14 @@ public static class SdbSave
                 if (engine[table].Any(r => r.Keys.FirstOrDefault() is { } first && first.Equals(key, StringComparison.OrdinalIgnoreCase) && !alive.Contains(r[first])))
                     engine[table] = engine[table].Where(r => !(r.Keys.FirstOrDefault() is { } first && first.Equals(key, StringComparison.OrdinalIgnoreCase) && !alive.Contains(r[first]))).ToList();
         }
+        // A frame section the Engine deleted takes its concrete column or beam rebar row with it, as SAP2000 deletes it
+        // (every-command test 2026-12-06, delete_definition).
+        if (engine.TryGetValue("FRAME SECTION PROPERTIES 01 - GENERAL", out var general))
+        {
+            var sectionsNow = general.Select(r => S(r, "SectionName")).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var table in engine.Keys.Where(t => t.StartsWith("FRAME SECTION PROPERTIES 0", StringComparison.OrdinalIgnoreCase) && !t.StartsWith("FRAME SECTION PROPERTIES 01", StringComparison.OrdinalIgnoreCase)).ToList())
+                engine[table] = engine[table].Where(r => !r.ContainsKey("SectionName") || sectionsNow.Contains(S(r, "SectionName"))).ToList();
+        }
         var gone = new HashSet<(string, string)>();
         foreach (var (table, key) in new[] { ("CONNECTIVITY - FRAME", "Frame"), ("CONNECTIVITY - AREA", "Area"), ("JOINT COORDINATES", "Joint") })
         {

@@ -29,6 +29,14 @@ static class SdbButtonTests
             foreach (var (what, steps) in Sequences(model))
                 yield return ($"sdb button: {what} on {Path.GetFileName(model)}, in one save", () => Sequence(model, steps));
         }
+        // CPM_SAP_REPLAY=<stem>: the save the every-command test refused, again (<stem>.sdb and the Engine's <stem>.cpms).
+        if (Environment.GetEnvironmentVariable("CPM_SAP_REPLAY") is { Length: > 0 } stem)
+            yield return ("sdb replay: " + Path.GetFileName(stem), () =>
+            {
+                var r = SdbSave.Save(stem + ".sdb", CsiProMax.Model.ModelFile.FromJson(File.ReadAllText(stem + ".cpms")), stem + ".out.sdb");
+                foreach (var x in r.Edits.Where(x => !x.StartsWith("results", StringComparison.Ordinal))) Console.WriteLine("  edit " + x);
+                if (!r.Written) throw new Exception(string.Join("\n", r.Refused));
+            });
         // Every Engine command the Modeler's field steps run, on the real .SDB in place of a new model, with a save into
         // the .SDB after each one that changes the model (Ahmed 2026-12-06: the button list above held only about 50 of
         // the Engine's commands). CPM_SAP_COMMANDS = a folder for the report; the models are CPM_SAP_BUTTONS's.
@@ -104,6 +112,13 @@ static class SdbButtonTests
                 var all = SdbSave.Save(work, engine.ForSave, Path.ChangeExtension(work, ".refused.sdb"));
                 File.Delete(Path.ChangeExtension(work, ".refused.sdb"));
                 Row(names, "REFUSED", all.Refused.Count > 0 ? string.Join(" || ", all.Refused) : ex.Message.Replace('\n', ' '));
+                // The file before the refused save and the Engine's model, to repeat it on its own (CPM_SAP_COMMANDS_KEEP=1).
+                if (Environment.GetEnvironmentVariable("CPM_SAP_COMMANDS_KEEP") == "1")
+                {
+                    var stem = Path.Combine(reportFolder, $"refused-{Path.GetFileNameWithoutExtension(model)}-{rows.Count:000}");
+                    File.Copy(work, stem + ".sdb", true);
+                    File.WriteAllText(stem + ".cpms", CsiProMax.Model.ModelFile.ToJson(engine.Model));
+                }
                 Reload();
             }
         }
