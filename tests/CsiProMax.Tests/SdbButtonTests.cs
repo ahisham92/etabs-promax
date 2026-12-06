@@ -189,8 +189,13 @@ static class SdbButtonTests
                 Saved();
             }
         }
+        // The real model is read again only before the next command, never under the check of the one that put another
+        // model in place: open_model_file's check looks at the file it opened (field test on the run copy 2026-12-06: the
+        // .e2k's definitions looked lost because the real model was read in before the check looked).
+        var reloadBeforeNext = false;
         ctx.BeforeTool = name =>
         {
+            if (reloadBeforeNext) { reloadBeforeNext = false; Reload(); Saved(); }
             if (started && name is "set_model_program" or "open_model_file" or "new_model" or "save_model_as" or "open_template" or "import_model") Flush();
         };
         ctx.AfterTool = (name, tool) =>
@@ -199,7 +204,7 @@ static class SdbButtonTests
             if (!started) return;
             // Steps for another program's forms (set_model_program) are left out: the model is read again once it is SAP2000's.
             if (engine.Model.Target != "sap2000") { batch.Clear(); away = true; return; }
-            if (away || engine.Model.OpenedFrom is null) { away = false; batch.Clear(); Reload(); Saved(); return; }
+            if (away || engine.Model.OpenedFrom is null) { away = false; batch.Clear(); reloadBeforeNext = true; return; }
             if (tool.Ask == CsiProMax.Assistant.Tools.Ask.Never) return;
             // Exports are checked by their own step (the file against the model) and counted below; detailing settings are
             // left out (Ahmed 2026-12-06).
