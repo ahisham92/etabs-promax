@@ -91,10 +91,10 @@ public static partial class EdbSave
 
     /// <summary>The written parametric hinge against K02's own record, field by field (GUID and name aside): the same
     /// record reads back as K02's rows, which the Engine's rows were matched to.</summary>
-    static IEnumerable<string> ParametricRowDifferences(StructuralModel target, ICollection<string> hinges, byte[] written)
+    static IEnumerable<string> ParametricRowDifferences(StructuralModel target, ICollection<string> hinges, Lazy<ProgramModel> opened)
     {
         if (hinges.Count == 0) yield break;
-        var file = ProgramModel.Open(ProgramFile.Read(written));
+        var file = opened.Value;
         var list = file.Section(6).Items?.ElementAtOrDefault(11)?.Items ?? [];
         var edits = new EdbEdits(file);
         static void Flat(Value v, List<string> o) { if (v.Items is not null) foreach (var x in v.Items) Flat(x, o); else if (v.Name is not ("Guid" or "Name")) o.Add(Convert.ToHexString(v.Bytes)); }

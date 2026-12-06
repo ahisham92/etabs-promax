@@ -128,10 +128,10 @@ public static partial class EdbSave
     }
 
     /// <summary>The written interacting hinge read back as the form's values (the record's own), against the Engine's rows.</summary>
-    static IEnumerable<string> InteractingRowDifferences(StructuralModel target, ICollection<string> hinges, byte[] written)
+    static IEnumerable<string> InteractingRowDifferences(StructuralModel target, ICollection<string> hinges, Lazy<ProgramModel> opened)
     {
         if (hinges.Count == 0) yield break;
-        var file = ProgramModel.Open(ProgramFile.Read(written));
+        var file = opened.Value;
         var list = file.Section(6).Items?.ElementAtOrDefault(11)?.Items ?? [];
         static string N(double x) => E2kText.Number(x);
         foreach (var name in hinges.Order(StringComparer.Ordinal))
