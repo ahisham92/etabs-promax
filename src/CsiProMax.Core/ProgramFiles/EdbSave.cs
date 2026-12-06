@@ -243,6 +243,7 @@ public static partial class EdbSave
         var rowLinks = RowLinks(before, target);
         differ = differ.Where(d => !FixedLinkLine(d, target, rowLinks)).ToList();
         differ.AddRange(LinkRowDifferences(target, rowLinks, bytes));
+        differ.AddRange(AcceptLinkDifferences(target, AcceptLinks(before, target).Keys, bytes));
         var writtenHinges = new Lazy<ProgramModel>(() => ProgramModel.Open(ProgramFile.Read(bytes)));
         differ.AddRange(HingeRowDifferences(target, RowHinges(before, target), writtenHinges));
         differ.AddRange(ParametricRowDifferences(target, RowParametricHinges(before, target), writtenHinges));
@@ -1373,11 +1374,18 @@ public static partial class EdbSave
             }
             var (wasLinks, nowLinks) = (ByLink(wasText), ByLink(nowText));
             var rowLinks = RowLinks(was, now);
+            var acceptLinks = AcceptLinks(was, now);
             var linearLike = PropertyDefs.Links(was).FirstOrDefault(x => x.Type == "LINEAR")?.Name;
             foreach (var (key, lines) in nowLinks)
             {
                 var link = key.Trim('"');
-                if (wasLinks.TryGetValue(key, out var old)) { if (!old.SequenceEqual(lines)) No($"changing link property {link}"); continue; }
+                if (wasLinks.TryGetValue(key, out var old))
+                {
+                    if (!old.SequenceEqual(lines)) No($"changing link property {link}");
+                    // Its force acceptance criteria, given after the link was saved (EdbSave.LinkAccept.cs).
+                    else if (acceptLinks.TryGetValue(link, out var accept)) Do($"force acceptance criteria of link {link}", e => e.SetLinearLinkAcceptance(link, accept));
+                    continue;
+                }
                 var def = PropertyDefs.Links(now).Find(x => x.Name == link);
                 var dofs = def?.Dofs.Select(kv => (Dof: Array.IndexOf(LinkDofNames, kv.Key), kv.Value.Stiff, kv.Value.Damp)).ToList();
                 // A gap, hook or rubber isolator the Engine holds with linear values only (no nonlinear words) is
@@ -2010,6 +2018,7 @@ public static partial class EdbSave
                 // Acceptance criteria only with a linear link (I01 showed them on CPM-LLIN alone).
                 var force = table.Equals(EtabsLinkTables.AcceptForce, StringComparison.OrdinalIgnoreCase);
                 shown = shown.Where(r => r.GetValueOrDefault("Name") is not { } n || !rowLinks.Contains(n) || force && LinearLinkFromRows(target, n, out _) is null).ToList();
+                if (force) { var accepted = AcceptLinks(before, target); shown = shown.Where(r => !accepted.ContainsKey(r.GetValueOrDefault("Name") ?? "")).ToList(); }
             }
             // A code load set by the forms' rows is written as ETABS's own automatic load record (AutoRowPlan).
             var autoWhy = "";

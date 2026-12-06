@@ -64,6 +64,30 @@ static class EdbLinearLinkTests
             finally { File.Delete(output); }
         });
 
+        // Every-button test 2026-12-06: the Linear row saved first, its Acceptance Criteria - Force row given after it and
+        // saved into the file that has the link already (EdbSave.LinkAccept.cs): the record must still be I01's.
+        yield return ("edb save linear link rows: acceptance criteria given after the link was saved go into its record as ETABS saved them (I01)", () =>
+        {
+            var full = WithRows();
+            var first = WithRows(f => f.Remove(EtabsLinkTables.AcceptForce));
+            var (one, two) = (Path.Combine(Path.GetTempPath(), "cpm-link-accept-1.EDB"), Path.Combine(Path.GetTempPath(), "cpm-link-accept-2.EDB"));
+            try
+            {
+                var r = EdbSave.Save(start, first, one);
+                Check(r.Written, "the link alone is not written: " + string.Join(" | ", r.Refused));
+                var model = EdbSave.Open(one);
+                foreach (var row in full.DefinitionTables![EtabsLinkTables.AcceptForce]) DefineTables.Set(model, EtabsLinkTables.AcceptForce, "CPM-LLIN", [row]);
+                r = EdbSave.Save(one, model, two);
+                Check(r.Written, "the criteria are not written: " + string.Join(" | ", r.Refused));
+                var (ours, theirs) = (Record(two), Record(etabsFile));
+                static bool Same(string a, string b) => a == b || a.Split(": ") is [var pa, var va] && b.Split(": ") is [var pb, var vb] && pa == pb
+                    && CsiProMax.E2k.E2kText.TryNumber(va, out var x) && CsiProMax.E2k.E2kText.TryNumber(vb, out var y) && Math.Abs(x - y) <= 1e-12 * Math.Max(Math.Abs(x), Math.Abs(y));
+                var differ = ours.Zip(theirs).Where(x => !Same(x.First, x.Second)).Select(x => x.First + " / ETABS " + x.Second).ToList(); // ETABS itself
+                Check(ours.Count == theirs.Count && differ.Count == 0, $"{ours.Count} / {theirs.Count} values; " + string.Join(" | ", differ.Take(8)));
+            }
+            finally { File.Delete(one); File.Delete(two); }
+        });
+
         yield return ("edb save linear link rows: criteria on F2, symmetric criteria and a coupled term on a fixed direction are refused by name", () =>
         {
             foreach (var (what, change, expect) in new (string, Action<Dictionary<string, Dictionary<string, string>>>, string)[]
