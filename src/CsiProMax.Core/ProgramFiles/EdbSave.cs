@@ -558,6 +558,10 @@ public static partial class EdbSave
                 else ok = false;
             }
             if (!ok || loads.Count == 0) { No($"combination {c.Name}"); continue; }
+            // A new combination converted to a nonlinear case in the same save (define_combination then Convert Combos to
+            // Nonlinear Cases, every-button test 2026-12-06): it holds only that new case, so the case plan below makes both.
+            if (loads is [(var only, false, 1.0)] && was.LoadCases.All(x => x.Name != only) && now.LoadCases.Find(x => x.Name == only) is { } nl
+                && AnalysisDefs.ReadCase(nl).Type == "Nonlinear Static" && NotesOf(c) is null && !c.Auto) continue;
             var (cn, notes, auto) = (c.Name, NotesOf(c), c.Auto);
             Do($"add {(envelope ? "envelope" : "linear add")} combination {cn}{(auto ? " (default design)" : "")}", e =>
             {
@@ -1659,12 +1663,22 @@ public static partial class EdbSave
                 if (accels.Count > 0 || patterns.Count == 0 || d.Geometric is not ("None" or "P-Delta")) { No($"{what} ({d.Geometric}, {accels.Count} accelerations)"); return; }
                 var pDelta = d.Geometric == "P-Delta";
                 // Convert Combos to Nonlinear Cases (request 12, N01): the combination the file has now takes this case alone.
-                if (pDelta && now.Combos.FirstOrDefault(x => x.Lines.Where(l => l.Count > 0 && l[0] is "LOADCASE" or "LOADCOMBO").Select(l => string.Join(" ", l.Select(Norm))).SequenceEqual(["LOADCASE " + E2kText.Quote(name) + " SF 1"])) is { } converted
-                    && was.Combos.Find(x => x.Name == converted.Name) is { } before && before.Lines.All(l => !l.Contains(E2kText.Quote(name))))
+                if (pDelta && now.Combos.FirstOrDefault(x => x.Lines.Where(l => l.Count > 0 && l[0] is "LOADCASE" or "LOADCOMBO").Select(l => string.Join(" ", l.Select(Norm))).SequenceEqual(["LOADCASE " + E2kText.Quote(name) + " SF 1"])) is { } converted)
                 {
                     var combo = converted.Name;
-                    Do($"convert combination {combo} to the nonlinear static case {name}", e => e.ConvertComboToNonlinear(combo, name, patterns));
-                    return;
+                    if (was.Combos.Find(x => x.Name == combo) is { } before && before.Lines.All(l => !l.Contains(E2kText.Quote(name))))
+                    {
+                        Do($"convert combination {combo} to the nonlinear static case {name}", e => e.ConvertComboToNonlinear(combo, name, patterns));
+                        return;
+                    }
+                    // The combination is new too (the combination plan left it here): first as the linear add of the
+                    // patterns' own cases it was, then converted, as ETABS's form does it.
+                    if (was.Combos.All(x => x.Name != combo) && patterns.All(p => was.LoadCases.Any(x => x.Name == p.Name)))
+                    {
+                        var first = patterns.Select(p => (p.Name, false, p.Factor)).ToList();
+                        Do($"add combination {combo} and convert it to the nonlinear static case {name}", e => { e.AddCombination(combo, first, false); e.ConvertComboToNonlinear(combo, name, patterns); });
+                        return;
+                    }
                 }
                 Do($"add nonlinear static case {name}{(pDelta ? " with P-Delta" : "")}", e => e.AddNonlinearStaticCase(name, patterns, pDelta));
                 return;
