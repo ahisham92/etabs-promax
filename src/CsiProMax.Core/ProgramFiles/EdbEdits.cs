@@ -654,6 +654,7 @@ public sealed partial class EdbEdits
         name ??= NextNumber(shells, SName);
         Unique(shells, SName, name, "area");
         var template = shells.LastOrDefault(s => Is(s, "Shell", 30) && s.Items![SKind].Number == FloorKind && s.Items[SProperty].Number == propertyIndex && s.Items[SNumPoints].Number == 4)
+            ?? LikeFloor(shells, propertyIndex)
             ?? throw NoTemplate($"a four-joint floor of {property}");
 
         var bays = FloorBays();
@@ -3069,6 +3070,24 @@ public sealed partial class EdbEdits
         var sections = Model.Section(PropertiesSection).Field("FrameSections")?.Items ?? throw NoTemplate("the frame section list");
         var index = sections.FindIndex(s => s.Field("Name")?.Text == name) + 1;
         return index > 0 ? index : throw new InvalidDataException($"The model has no frame section {name}.");
+    }
+
+    /// <summary>A four-joint floor of another property of the same kind (no deck either, same field 40), for a floor of
+    /// a property no floor uses yet (every-button test 2026-12-06: add_slabs with a new CPM-S180). Ahmed's run copy's
+    /// 595 four-joint floors differ by property only in fields 27 and 29 (both the property's place), so the copy
+    /// takes the new place in both.</summary>
+    Value? LikeFloor(List<Value> shells, int propertyIndex)
+    {
+        var props = Model.Section(PropertiesSection).Field("Shells")?.Items;
+        if (props?.ElementAtOrDefault(propertyIndex - 1) is not { } want) return null;
+        bool Like(long index) => index > 0 && props.ElementAtOrDefault((int)index - 1) is { } p && (p.Field("Deck")?.Class is null) == (want.Field("Deck")?.Class is null)
+            && p.Items?.ElementAtOrDefault(40)?.Number == want.Items?.ElementAtOrDefault(40)?.Number;
+        var like = shells.LastOrDefault(s => Is(s, "Shell", 30) && s.Items![SKind].Number == FloorKind && s.Items[SNumPoints].Number == 4 && s.Items[17].Number == 0 && Like(s.Items[SProperty].Number));
+        if (like is null) return null;
+        var copy = Fresh(like);
+        copy.Items![SProperty].Number = propertyIndex;
+        copy.Items[SProperty2].Number = propertyIndex;
+        return copy;
     }
 
     int ShellPropertyIndex(string name)
