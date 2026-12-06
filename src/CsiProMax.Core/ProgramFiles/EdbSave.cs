@@ -29,8 +29,12 @@ public static partial class EdbSave
         if (t.Count < 3 || t[0] != "POINT") return false;
         var n = t[1].Trim('"');
         if (m.PointAssigns.Any(a => a.Point == n) || m.Lines.Any(l => l.PointI == n || l.PointJ == n) || m.Areas.Any(a => a.PointNames.Contains(n))) return false;
+        // A carried line names the point unless the name is only the line's own (REBARDEFINITION "25" is a rebar size, not
+        // point 25: every-command test on 00-base 2026-12-06, replace_floors refused over a lone POINT "25").
         var quoted = "\"" + n + "\"";
-        return !m.Passthrough.Any(r => r.Lines.Any(l => l.Contains(quoted, StringComparison.Ordinal)));
+        return !m.Passthrough.Any(r => r.Lines.Any(l => l.Contains(quoted, StringComparison.Ordinal) && NamesPoint(E2kText.Tokenize(l), quoted)));
+        static bool NamesPoint(List<string> t, string quoted) =>
+            t.Skip(2).Contains(quoted) || t.Count > 1 && t[1] == quoted && (t[0].StartsWith("POINT", StringComparison.Ordinal) || t[0].StartsWith("JOINT", StringComparison.Ordinal));
     }
 
     /// <summary>Takes out of the Engine's model what ETABS deleted with the objects: the lines read back without them
