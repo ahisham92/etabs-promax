@@ -717,6 +717,9 @@ public static class SlabDefs
     private static IEnumerable<(string Line, List<string> Tokens)> OpeningLines(StructuralModel m) =>
         (m.UnparsedLines.GetValueOrDefault(AreaConnect) ?? []).Select(l => (l, Tokenize(l))).Where(x => x.Item2.Count > 3 && x.Item2[0] == "AREA" && x.Item2[2] == "AREA");
 
+    /// <summary>The labels of the openings kept as ETABS's own AREA lines (not in the model's area list).</summary>
+    public static HashSet<string> OpeningLineLabels(StructuralModel m) => OpeningLines(m).Select(x => Unquote(x.Tokens[1])).ToHashSet();
+
     /// <summary>An area assignment that makes the area an opening (OPENING "Yes").</summary>
     public static bool IsOpening(AreaAssign a) => a.Extra.Any(e => Value(e, "OPENING") is { } v && Unquote(v).Equals("Yes", StringComparison.OrdinalIgnoreCase));
 

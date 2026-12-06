@@ -748,6 +748,10 @@ public static class ModelOps
                 lineMap[l.Label] = next;
             }
         }
+        // Openings kept as their own AREA lines keep their labels, and no area takes one of them (every-command test
+        // 2026-12-06: a new wall opening relabelled onto such a label lost its area: "new area A1 at CPM-Roof").
+        var openingLabels = SlabDefs.OpeningLineLabels(m);
+        kept.AddRange(openingLabels);
         foreach (var g in m.Areas.GroupBy(a => a.Kind))
         {
             // A null area (a wall opening) keeps ETABS's A (R35, 2026-12-06), not a floor's F.

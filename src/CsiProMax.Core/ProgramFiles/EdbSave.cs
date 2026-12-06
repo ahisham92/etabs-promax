@@ -1219,6 +1219,11 @@ public static partial class EdbSave
         {
             if (names.Areas.ContainsKey((a.Label, a.Story))) continue;
             var area = now.Areas.Find(x => x.Label == a.Label);
+            // A wall opening kept as its own AREA line (after Divide Walls for Openings and Auto Relabel All: every-command
+            // test 2026-12-06), taken as the null area it is, so it goes as a wall opening below.
+            if (area is null && SlabDefs.IsOpening(a) && SlabDefs.OpeningAreas(now).Find(o => o.Area.Label == a.Label && o.Story == a.Story).Area is { } lineOpening
+                && lineOpening.PointNames.Select(n => now.Point(n)?.Below).Distinct().Count() == 2)
+                area = lineOpening;
             var label = $"new area {a.Label} at {a.Story}";
             // An opening on four new plan points of one level (draw_opening), as series 3's 120 added one; the Engine and
             // the reader both keep it as AREA "x" AREA n (SlabDefs.Openings).
