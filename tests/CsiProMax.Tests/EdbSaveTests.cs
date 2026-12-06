@@ -144,8 +144,8 @@ static class EdbSaveTests
                 {
                     if (name == "new_model" && !started) { started = true; Reload(); Row(name, "run copy", "the run copy read in place of a new model"); return; }
                     if (!started || tool.Ask == CsiProMax.Assistant.Tools.Ask.Never) return;
-                    if (++counter % shard[1] != shard[0]) return;
                     if (engine.Model.OpenedFrom is null) { Row(name, "NOT ON THE EDB", "the model is no longer the one read from the .EDB (the tool put another model in its place)"); Reload(); return; }
+                    if (++counter % shard[1] != shard[0]) return;
                     var watch = System.Diagnostics.Stopwatch.StartNew();
                     try
                     {
@@ -158,7 +158,15 @@ static class EdbSaveTests
                         Reload();
                     }
                 };
-                try { CsiProMax.Assistant.ModelerFieldSteps.Run(ctx, engine); }
+                // CPM_COMMANDS_FINAL=1: one more save after the last command, with whatever is still unsaved (with a shard
+                // such as 0/100000, the one save of the run: every gap said in one go, in minutes).
+                try
+                {
+                    CsiProMax.Assistant.ModelerFieldSteps.Run(ctx, engine);
+                    if (Environment.GetEnvironmentVariable("CPM_COMMANDS_FINAL") == "1" && engine.Model.OpenedFrom is not null)
+                        try { Row("FINAL", "WRITTEN", engine.SaveIntoOpenedFile() ?? ""); }
+                        catch (Exception ex) { Row("FINAL", "REFUSED", ex.Message.Replace('\n', ' ')); }
+                }
                 finally
                 {
                     var report = new System.Text.StringBuilder("# Engine commands saved into the run copy's .EDB\n\n| Tool | Outcome | Detail |\n| --- | --- | --- |\n");

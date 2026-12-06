@@ -654,6 +654,7 @@ public sealed partial class EdbEdits
         name ??= NextNumber(shells, SName);
         Unique(shells, SName, name, "area");
         var template = shells.LastOrDefault(s => Is(s, "Shell", 30) && s.Items![SKind].Number == FloorKind && s.Items[SProperty].Number == propertyIndex && s.Items[SNumPoints].Number == 4)
+            ?? LikeFloor(shells, propertyIndex)
             ?? throw NoTemplate($"a four-joint floor of {property}");
 
         var bays = FloorBays();
@@ -733,6 +734,18 @@ public sealed partial class EdbEdits
         var shells = List(ObjectsSection, ShellList, "areas");
         var corners = jointNames.Select(n => Find(joints, JName, n, "joint", "Joint", 8)).ToList();
         if (corners.Distinct().Count() != 4) throw Refused("a wall with a joint twice");
+        // A corner just added for this wall (a wall drawn on a new story, every-button test 2026-12-06) gets its lists
+        // of connected objects as a new floor's corners do (AddArea, R24).
+        foreach (var j in corners)
+            if (Connections(j).Types.Items is null)
+            {
+                var like = joints.Select(Connections).FirstOrDefault(x => x.Types.Items is { Count: > 0 } && x.Numbers.Items is { Count: > 0 });
+                if (like.Types is null) throw NoTemplate("a joint with something connected");
+                var (types, numbers) = Connections(j);
+                types.Items = []; numbers.Items = [];
+                lonely.Add((j, like.Types.Items![0], like.Numbers.Items![0]));
+                j.Items![JUserJoint].Number = 0;
+            }
         var c = corners.Select(j => (Point: j.Items![JNumber].Number, Story: j.Items[JStory].Number, X: j.Items[JX].Double, Y: j.Items[JY].Double, Z: j.Items[JZ].Double)).ToArray();
         if (c[0].Point != c[3].Point || c[1].Point != c[2].Point || c[0].Point == c[1].Point || c[0].Story != c[1].Story || c[2].Story != c[3].Story
             || c[2].Story != c[0].Story - 1 || c[0].Z != c[1].Z || c[2].Z != c[3].Z)
@@ -3109,6 +3122,24 @@ public sealed partial class EdbEdits
         var sections = Model.Section(PropertiesSection).Field("FrameSections")?.Items ?? throw NoTemplate("the frame section list");
         var index = sections.FindIndex(s => s.Field("Name")?.Text == name) + 1;
         return index > 0 ? index : throw new InvalidDataException($"The model has no frame section {name}.");
+    }
+
+    /// <summary>A four-joint floor of another property of the same kind (no deck either, same field 40), for a floor of
+    /// a property no floor uses yet (every-button test 2026-12-06: add_slabs with a new CPM-S180). Ahmed's run copy's
+    /// 595 four-joint floors differ by property only in fields 27 and 29 (both the property's place), so the copy
+    /// takes the new place in both.</summary>
+    Value? LikeFloor(List<Value> shells, int propertyIndex)
+    {
+        var props = Model.Section(PropertiesSection).Field("Shells")?.Items;
+        if (props?.ElementAtOrDefault(propertyIndex - 1) is not { } want) return null;
+        bool Like(long index) => index > 0 && props.ElementAtOrDefault((int)index - 1) is { } p && (p.Field("Deck")?.Class is null) == (want.Field("Deck")?.Class is null)
+            && p.Items?.ElementAtOrDefault(40)?.Number == want.Items?.ElementAtOrDefault(40)?.Number;
+        var like = shells.LastOrDefault(s => Is(s, "Shell", 30) && s.Items![SKind].Number == FloorKind && s.Items[SNumPoints].Number == 4 && s.Items[17].Number == 0 && Like(s.Items[SProperty].Number));
+        if (like is null) return null;
+        var copy = Fresh(like);
+        copy.Items![SProperty].Number = propertyIndex;
+        copy.Items[SProperty2].Number = propertyIndex;
+        return copy;
     }
 
     int ShellPropertyIndex(string name)
