@@ -285,7 +285,10 @@ public static partial class ModelUnits
         return KeyNumber().Replace(line, mt =>
         {
             // One-letter keywords (D, B, E, A, J) mean a section's or material's value only on its own line, read above.
-            var d = mt.Groups[2].Value.Length < 2 ? Dim.None : KeywordDim(mt.Groups[2].Value);
+            // A Section Designer shape line is a section's own line too: its D, B and T, and where the shape sits (XC, YC),
+            // are lengths (a Copy to SD Section's lines, every-button test 2026-12-06).
+            var sd = heading == SectionDesigner.Heading && mt.Groups[2].Value is "D" or "B" or "T" or "XC" or "YC";
+            var d = sd ? Dim.Len : mt.Groups[2].Value.Length < 2 ? Dim.None : KeywordDim(mt.Groups[2].Value);
             if (d.IsNone || !double.TryParse(mt.Groups[4].Value, NumberStyles.Float, Inv, out var v)) return mt.Value;
             return mt.Groups[1].Value + mt.Groups[2].Value + mt.Groups[3].Value + Text(v * k(d));
         });

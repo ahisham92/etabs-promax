@@ -751,8 +751,12 @@ public static partial class EdbSave
 
         // Frame sections: a new concrete rectangle, from a rectangle of the same material the file has.
         var nonprismaticWritten = new HashSet<string>(StringComparer.Ordinal);
+        // Copies to a section designer section are written after every new section, as one may copy a section new in the
+        // same save (every-button test 2026-12-06: CPM-ANGLE made, then Copy to SD Section on it).
+        var sdCopies = new List<(string Name, string Source, List<double> Mods)>();
         foreach (var f in now.FrameSections.Where(f => was.FrameSections.All(w => w.Name != f.Name)))
         {
+            if (SdCopySource(now, f) is { } sdSource) { sdCopies.Add((f.Name, sdSource, FrameModifiers(f.Lines))); continue; }
             static bool Rect(FrameSection x) => x.Shape.Equals("Concrete Rectangular", StringComparison.OrdinalIgnoreCase);
             // A nonprismatic section from its NONPRISMATICSECTION lines (NonprismaticLines), as ETABS 23.2 saved V02 and V02b
             // of the big test (every-button test 2026-12-06). ETABS's placeholder sizes in the record were saved in metres.
@@ -826,6 +830,10 @@ public static partial class EdbSave
             var (fn, words) = (f.Name, bars);
             Do($"section {fn}: rebar", e => e.SetConcreteRebar(fn, words));
         }
+        // Copy to SD Section on a steel angle, I or pipe, as ETABS 23.2 saved it (V03, V03b of the big test, 2026-12-06).
+        foreach (var (sdName, sdSource, sdMods) in sdCopies)
+            Do($"copy frame section {sdSource} to section designer section {sdName}", e => { e.CopyToSdSection(sdName, sdSource); e.SetFrameSectionModifiers(sdName, sdMods); });
+        var sdWritten = sdCopies.Select(c => E2kText.Quote(c.Name)).ToHashSet(StringComparer.Ordinal);
         foreach (var f in Enumerable.Reverse(was.FrameSections).Where(f => now.FrameSections.All(w => w.Name != f.Name))) Delete(4, $"delete frame section {f.Name}", e => e.DeleteFrameSection(f.Name));
 
         // Slab and wall properties: a new one of a kind the file has, with its own thickness.
@@ -1832,6 +1840,8 @@ public static partial class EdbSave
             // The segments of a new nonprismatic section the plan writes (AddNonprismaticSection); the read-back checks them.
             if (word == "NONPRISMATICSECTION" && d.StartsWith("only in the Engine: ", StringComparison.Ordinal)
                 && E2kText.Tokenize(d["only in the Engine: ".Length..]) is { Count: > 1 } np && nonprismaticWritten.Contains(E2kText.Unquote(np[1]))) continue;
+            // A copy's SDSECTION lines are written with it (CopyToSdSection) and proven by the read-back.
+            if (word == "SDSECTION" && d.StartsWith("only in the Engine: ", StringComparison.Ordinal) && E2kText.Tokenize(d["only in the Engine: ".Length..]) is { Count: > 1 } sdt && sdWritten.Contains(sdt[1])) continue;
             if (word is "SEISMIC" or "WIND" or "WINDEXPOSURE" && E2kText.Tokenize(d.Split(": ", 2)[1]) is { Count: > 1 } at && autos.ContainsKey(E2kText.Unquote(at[1]))) continue;
             refused.Add(d.Replace("only in the Engine: ", "the Engine's line ").Replace("only in the file: ", "the file's line ") + " is not written into the .EDB yet");
             if (refused.Count > 20) break;
@@ -2218,6 +2228,24 @@ public static partial class EdbSave
     /// <summary>The forms' table rows of every definition and assignment, by name, as one text to compare.</summary>
     /// <summary>A new concrete trapezoid the Engine keeps as its table's row (define_frame_shape: t3, t2, t2b) goes to the
     /// file as ETABS's own line says it (K04: SHAPE "Concrete Trapezoid" D B BB), which the trapezoid writer takes.</summary>
+    /// <summary>
+    /// The frame section a new section designer section is a Copy to SD Section of (FrameTableShapes.ToSd), or null: its
+    /// SDSECTION lines are the header and the one shape line that section makes (FrameTableShapes.SdShapeLine), of its
+    /// material. The Engine keeps no name of the source; any section of that material, shape and size gives the same
+    /// record (ETABS's copy is the source's record, V03 and V03b), one of the same colour first.
+    /// </summary>
+    static string? SdCopySource(StructuralModel m, FrameSection f)
+    {
+        if (f.Shape != "SD Section" || SectionDesigner.Lines(m, f.Name) is not [var header, var shape]) return null;
+        if (!SameWords(header, FrameTableShapes.SdHeader)) return null;
+        var color = PropertyDefs.FrameExtras(f).GetValueOrDefault("Color");
+        return m.FrameSections.Where(c => c.Shape != "SD Section" && c.Material == f.Material && FrameTableShapes.SdShapeLine(c) is { } line && SameWords(line, shape))
+            .OrderBy(c => PropertyDefs.FrameExtras(c).GetValueOrDefault("Color") == color ? 0 : 1).FirstOrDefault()?.Name;
+
+        static bool SameWords(List<string> a, List<string> b) => a.Count == b.Count && a.Zip(b).All(p => p.First == p.Second
+            || E2kText.TryNumber(p.First, out var x) && E2kText.TryNumber(p.Second, out var y) && x == y);
+    }
+
     /// <summary>A new brace standing straight up from the level below (both ends on one plan spot) is a column in ETABS:
     /// R32 on Ahmed's run copy (2026-12-05) drew D900 vertically and ETABS kept it as column C114 (the lowest free column
     /// label), design orientation column. The Engine's model takes the same change before the plan, so the column path

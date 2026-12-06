@@ -146,6 +146,7 @@ public static partial class EdbModel
             FrameSections();
             ConcreteSections();
             Tendons();
+            SectionDesignerSections();
             Shells();
             Links();
             PanelZones();
@@ -404,10 +405,11 @@ public static partial class EdbModel
                     if (library.Length > 0 && library != file) words.AddRange(["FILE", Q(library)]);
                     file = library;
                 }
+                else if (SdLines(f) is not null) words.AddRange(["SHAPE", Q("SD Section")]);
                 else
                 {
                     words.AddRange(["SHAPE", Q(ShapeName(f, MaterialType(I(f, 6))))]);
-                    words.AddRange(ShapeSizes(f));
+                    words.AddRange(ShapeSizes(f, MaterialType(I(f, 6)) != 2));
                 }
                 if (f.Field("TimeDependent") is { Items: not null } td && td.Items[0].Number == 1) words.AddRange(["NOTIONALUSERVALUE", N(td.Items[1].Double)]);
                 Line([.. words]);
@@ -455,12 +457,13 @@ public static partial class EdbModel
                 8 => steel ? "Steel Rectangular" : "Concrete Rectangular",
                 9 => steel ? "Steel Circle" : "Concrete Circle",
                 7 when steel => "Steel Pipe", // T02 of the big test (2026-12-06)
+                4 when steel => "Steel Angle", // V01 of the big test (2026-12-06): D B TF TW as its .e2k export
                 62 when !steel => "Concrete Trapezoid", // I10, K04 (2026-12-05)
                 var s => "Shape" + s,
             };
         }
 
-        static IEnumerable<string> ShapeSizes(Value f)
+        static IEnumerable<string> ShapeSizes(Value f, bool steel)
         {
             var t3 = f.Field("T3")!.Double; var t2 = f.Field("T2")!.Double;
             return f.Field("Shape")!.Number switch
@@ -471,6 +474,7 @@ public static partial class EdbModel
                 8 => ["D", N(t3), "B", N(t2)],
                 9 => ["D", N(t3)],
                 7 => ["D", N(t3), "T", N(D(f, 15))],
+                4 when steel => ["D", N(t3), "B", N(t2), "TF", N(D(f, 14)), "TW", N(D(f, 15))],
                 62 => ["D", N(t3), "B", N(t2), "BB", N(D(f, 17))],
                 _ => ["D", N(t3), "B", N(t2)],
             };
@@ -506,6 +510,58 @@ public static partial class EdbModel
                     Line("TENDONSECTION", Q(t.Field("Name")!.Text), "MATERIAL", Q(Material(t.Field("Material")!.Number)), "STRANDAREA", N(t.Field("Area")!.Double), "NOTES", Q(notes));
                 else
                     Line("TENDONSECTION", Q(t.Field("Name")!.Text), "MATERIAL", Q(Material(t.Field("Material")!.Number)), "STRANDAREA", N(t.Field("Area")!.Double));
+        }
+
+        /// <summary>Section designer sections whose shapes are read (<see cref="SdLines"/>), as ETABS 23.2's .e2k has them.</summary>
+        void SectionDesignerSections()
+        {
+            var lines = Records(s2, 2).Select(f => (Name: f.Field("Name")!.Text, Lines: SdLines(f))).Where(x => x.Lines is not null).ToList();
+            if (lines.Count == 0) return;
+            Heading(SectionDesigner.Heading);
+            foreach (var (name, sd) in lines)
+                foreach (var l in sd!) Line(["SDSECTION", Q(name), .. l]);
+        }
+
+        // S_SDSection@5 and S_SDSectionObject@2 fields (V03, V03b of the big test, 2026-12-06).
+        const int SdFrame = 1, SdDesign = 3, SdAngle = 6, SdSteel = 1;
+
+        /// <summary>
+        /// The SDSECTION lines of a frame section of shape 13 (section designer) whose place in the section designer list
+        /// (field 57) holds an entry of its own name, of steel shapes the big test's V03 and V03b showed (ETABS 23.2's Copy
+        /// to SD Section on an angle, an I and a pipe): TYPE "FRAME" DESIGNTYPE "STEEL" NUMSHAPES n ANGLE a, then each shape
+        /// with its material, type, sizes and place. Null for any other section, which keeps its shape number as before.
+        /// </summary>
+        List<List<string>>? SdLines(Value f)
+        {
+            if (f.Field("Shape")!.Number != 13 || I(f, 57) is var at && at < 1) return null;
+            var list = List(s2, 4);
+            if (at > list.Count || list[(int)at - 1] is not { Class: "S_SDSection", Format: 5 } sd || sd.Field("Name")!.Text != f.Field("Name")!.Text) return null;
+            if (I(sd, SdFrame) != 1 || I(sd, SdDesign) != SdSteel) return null;
+            var shapes = sd.Field("Shapes")!.Items ?? [];
+            if (shapes.Count == 0 || shapes.Count != sd.Field("NumShapes")!.Number) return null;
+            var o = new List<List<string>> { new() { "TYPE", Q("FRAME"), "DESIGNTYPE", Q("STEEL"), "NUMSHAPES", shapes.Count.ToString(CultureInfo.InvariantCulture), "ANGLE", N(D(sd, SdAngle)) } };
+            for (var i = 0; i < shapes.Count; i++)
+            {
+                var shape = shapes[i];
+                if (shape is not { Class: "S_SDSectionObject", Format: 2 } || shape.Field("StructSteel") is not { Class: "S_SDStructSteelObject" } steel) return null;
+                if ((shape.Field("Material")!.Items ?? []) is not [{ Class: "S_SDMaterialModel" } mm]) return null;
+                var mat = Material(I(mm, 0));
+                if (mat.Length == 0) return null;
+                double S(int k) => D(steel, k);
+                var words = new List<string> { "SHAPE", (i + 1).ToString(CultureInfo.InvariantCulture), "MATERIAL", Q(mat), "SHAPETYPE" };
+                switch (shape.Field("ShapeType")!.Number)
+                {
+                    // An angle and an I: depth, width, flange, web; the I's bottom flange (4, 5) as its top, as V03b's was.
+                    case 4: words.AddRange([Q("STEEL ANGLE"), "D", N(S(0)), "B", N(S(1)), "TF", N(S(2)), "TW", N(S(3))]); break;
+                    case 1 when S(4) == S(1) && S(5) == S(2): words.AddRange([Q("STEEL I/WIDE FLANGE"), "D", N(S(0)), "B", N(S(1)), "TF", N(S(2)), "TW", N(S(3))]); break;
+                    // A pipe: the diameter twice (0, 1) and the wall twice (2, 3), as V03b's FSec3.
+                    case 7 when S(1) == S(0) && S(3) == S(2): words.AddRange([Q("STEEL PIPE"), "D", N(S(0)), "T", N(S(2))]); break;
+                    default: return null;
+                }
+                words.AddRange(["XC", N(shape.Field("X")!.Double), "YC", N(shape.Field("Y")!.Double)]);
+                o.Add(words);
+            }
+            return o;
         }
 
         static readonly string[] ShellModifiers = ["F11MOD", "F22MOD", "F12MOD", "M11MOD", "M22MOD", "M12MOD", "V13MOD", "V23MOD", "MMOD", "WMOD"];

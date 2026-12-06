@@ -56,6 +56,10 @@ public sealed partial class EdbEdits
         // Nonprismatic segments name sections by place (V02 of the big test, 2026-12-06): how ETABS moves them on a delete
         // is not captured yet.
         if (HasNonprismaticSegments) throw Refused($"deleting frame section {name} from a model with nonprismatic sections");
+        // A section designer section with shapes has a place in the section designer list (field 57, V03); no save showed
+        // what deleting one does to that list.
+        if (list[at - 1] is { Items.Count: > 57 } sd && sd.Items[8].Number == 13 && sd.Items[57].Number > 0)
+            throw Refused($"deleting section designer section {name}, whose shapes no save showed deleted");
         foreach (var f in List(ObjectsSection, FrameList, "frames"))
             if (f.Items is { Count: > FSection } fi && fi[FSection].Number == at) throw Refused($"deleting frame section {name}, which frame {fi[FName].Text} uses");
         foreach (var f in list)

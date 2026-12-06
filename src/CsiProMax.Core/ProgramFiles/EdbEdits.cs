@@ -3144,6 +3144,8 @@ public sealed partial class EdbEdits
                 case Kind.ListNoFlag: list.Add(new Value { Kind = f.Kind, Name = f.Name, Items = [] }); break;
                 case Kind.Group: list.Add(new Value { Kind = f.Kind, Name = f.Name, Items = BlankFields(f.Items!) }); break;
                 case Kind.Byte or Kind.Int16 or Kind.Int32 or Kind.Int64 or Kind.List or Kind.Record or Kind.Table: list.Add(new Value { Kind = f.Kind, Name = f.Name }); break;
+                // An optional value that is not there (the program writes 0), as a section designer shape's steel record has (V03).
+                case Kind.Present: list.Add(new Value { Kind = f.Kind, Name = f.Name }); break;
                 default: throw NoTemplate($"a blank field of kind {f.Kind}");
             }
         }
