@@ -1500,7 +1500,11 @@ static class EdbEditsTests
             Check(c.Items[18].Items![0].Field("LoadName")!.Number == 3 && c.Items[1].Text != List(back, 6, 3)[1].Items![1].Text, "loads pattern 3, a new GUID");
             var load = List(back, 4, 1)[1].Items![146].Items![0].Items!;
             Check(load[3].Number == 3 && load[5].Number == 1 && load[6].Number == 6 && load[8].Double == 0 && load[9].Double == 1 && load[10].Double == 5 && load[11].Double == 5, "5 N/mm by gravity over the whole frame in LL2");
-            Refused(() => new EdbEdits(Open(Model())).AddFrameDistributedLoad("2", "Live", 5), "nothing to copy for a frame line load", "no line load to copy");
+            // With no line load to copy, ETABS's own record of 08 (EdbSmallSampleTests checks it byte for byte).
+            var fresh = Open(Model());
+            new EdbEdits(fresh).AddFrameDistributedLoad("2", "Live", 5);
+            var first = List(Open(fresh.Write()), 4, 1)[1].Items![146].Items![0].Items!;
+            Check(first[1].Number == 1 && first[2].Number == 0 && first[5].Number == 1 && first[6].Number == 6 && first[10].Double == 5, "the first line load, as ETABS's 08");
             // A type the model has none of is copied from a live one with its type set (Super Dead on the run copy, 2026-12-05).
             new EdbEdits(back).AddLoadPattern("N", 8);
             Check(List(back, 6, 0)[^1].Field("Type")!.Number == 8, "the new pattern of type 8");

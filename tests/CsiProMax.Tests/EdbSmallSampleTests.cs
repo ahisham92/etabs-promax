@@ -61,6 +61,17 @@ static class EdbSmallSampleTests
                     var (oj, tj) = (ours.Section(4).Items![0].Items!, theirs.Section(4).Items![0].Items!);
                     for (var k = 0; k < oj.Count; k++) Check(Dump(oj[k]) == Dump(tj[k]), $"joint {k + 1} differs from ETABS's at " + Diff(oj[k], tj[k]));
                 });
+        yield return ("edb edits: the first frame line load in a model with none is ETABS's own (08 of the series)", () =>
+        {
+            // 00-base has no line load: LL2 and 5 kN/m (5 N/mm) on beam 31 must give ETABS 23.2's frame 31 of 08, GUIDs aside.
+            var m = Open(Path.Combine(samples, "edits", "00-base.EDB"));
+            var e = new EdbEdits(m);
+            e.AddLoadPattern("LL2", 3);
+            e.AddFrameDistributedLoad("31", "LL2", false, 6, 0, 1, 5.000000000000001, 5.000000000000001, uniform: false);
+            var ours = ProgramModel.Open(ProgramFile.Read(m.Write())).Section(4).Items![1].Items!.Single(f => f.Items![1].Text == "31");
+            var theirs = Open(Path.Combine(samples, "edits", "08-load-pattern.EDB")).Section(4).Items![1].Items!.Single(f => f.Items![1].Text == "31");
+            Check(Dump(ours) == Dump(theirs), "frame 31 differs from ETABS's 08 at " + Diff(ours, theirs));
+        });
         yield return ("edb edits: 00-base's ConcBm (never computed by ETABS) is not a section to copy, BM300x500 is", () =>
         {
             var m = Open(Path.Combine(samples, "edits", "00-base.EDB"));
