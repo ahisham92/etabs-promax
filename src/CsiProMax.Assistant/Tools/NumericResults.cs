@@ -244,11 +244,13 @@ internal static class NumericResults
                 if (why is null) _calls.Add(c);
                 else _failed[c] = $"{c} for {cases[0]}: {why}";
             }
+            var fromY = FromY(main, ordered.Where(_calls.Contains).ToList(), keep);
             foreach (var c in ordered.Where(_calls.Contains))
             {
                 var todo = new List<int>();
                 for (var i = 1; i < cases.Count; i++)
-                    if (keep && Current(folder, c, i)) kept++;
+                    if (fromY.TryGetValue(c, out var taken) && taken.Contains(i)) continue;
+                    else if (keep && Current(folder, c, i)) kept++;
                     else todo.Add(i);
                 foreach (var chunk in todo.Chunk(CasesPerCall(c))) _work.Enqueue(new Job(c, chunk, 0));
             }
@@ -256,6 +258,59 @@ internal static class NumericResults
             // The Engine shows each load case as soon as it is in the folder (Ahmed 2026-12-02: "see things fast").
             WriteIndex(complete: false);
             return _calls;
+        }
+
+        /// <summary>
+        /// The analysed model (the run copy's .EDB) whose .Y files may give the joint results (<see cref="YJointResults"/>);
+        /// null to read them all through the program's API.
+        /// </summary>
+        public string? YModel { get; set; }
+
+        /// <summary>What the .Y files gave, or why they were not used, in words (said once by the run).</summary>
+        public string? YNote { get; private set; }
+
+        /// <summary>
+        /// The joint calls whose load cases the .Y files gave, after one load case read through the API was found to be
+        /// the same, row by row. The other calls, and these when anything differs, are read through the API as before.
+        /// </summary>
+        private Dictionary<string, HashSet<int>> FromY(ICsiLink main, List<string> calls, bool keep)
+        {
+            var done = new Dictionary<string, HashSet<int>>(StringComparer.Ordinal);
+            var joint = calls.Where(YJointResults.Calls.ContainsKey).ToList();
+            if (YModel is null || joint.Count == 0 || cases.Count == 0) return done;
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            using var y = YJointResults.Open(YModel, out var why);
+            if (y is null) { YNote = "Joint results read through the program: the .Y files could not be read (" + why + ")."; TraceLine(YNote); return done; }
+            List<(string Obj, int Joint)> order;
+            try { order = YJointResults.Order(y, main.Points().Select(p => p.Name).ToList()); }
+            catch (Exception ex) when (ex is EtabsException or InvalidOperationException) { YNote = "Joint results read through the program: its point list could not be read (" + ex.Message + ")."; return done; }
+            // the load case checked against the program: the first plain one (a single value), read through the API
+            var check = Enumerable.Range(0, cases.Count).FirstOrDefault(i => y.Case(cases[i]) is { Kind: EtabsY.CaseKind.LinearStatic, Steps: 1, HasResults: true }, -1);
+            if (check < 0) { YNote = "Joint results read through the program: no plain load case to check the .Y files against."; return done; }
+            foreach (var call in joint)
+            {
+                if (!(keep && Current(folder, call, check)) && !Read(main, call, [check], out var failed, out _)) { TraceLine($"{call}: the check case could not be read ({failed})"); continue; }
+                var api = Load(folder, call, check);
+                var mine = YJointResults.Rows(y, order, call, cases[check]);
+                var differs = mine is null ? "the .Y files do not hold it" : YJointResults.Differs(api, mine);
+                if (differs is not null) { YNote = $"Joint results read through the program: {call} for {cases[check]} from the .Y files is not the program's ({differs})."; TraceLine(YNote); return done; }
+                // the check case is in the folder already; case 0 too when the probe read it through the API
+                var taken = new HashSet<int> { check };
+                for (var i = 1; i < cases.Count; i++)
+                {
+                    if (i == check) continue;
+                    if (YJointResults.Rows(y, order, call, cases[i]) is not { } rows) continue; // not held that way: read through the API
+                    Keep(folder, call, i, rows);
+                    _missing.TryRemove((call, i), out _);
+                    taken.Add(i);
+                }
+                Interlocked.Add(ref _done, taken.Count(i => i > 0));
+                done[call] = taken;
+                TraceLine($"{call}: {taken.Count} load cases from the .Y files, {cases.Count - 1 - taken.Count(i => i > 0)} left to the program");
+            }
+            if (done.Count > 0)
+                YNote = $"Joint {string.Join(" and ", done.Keys.Select(c => c == "JointDispl" ? "displacements" : "reactions"))} of {cases.Count} load cases taken from the program's own result files (.Y) in {watch.Elapsed.TotalSeconds:0.0} s, after {cases[check]} was checked against the program row by row.";
+            return done;
         }
 
         /// <summary>The calls the program refused for the first load case, with its words: they are read as tables.</summary>

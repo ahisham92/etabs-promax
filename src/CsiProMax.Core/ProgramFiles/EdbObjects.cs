@@ -177,6 +177,9 @@ public static partial class EdbModel
         }
 
         /// <summary>A joint's point and story names.</summary>
+        /// <summary>The point and story of the joint of a unique name, or null.</summary>
+        (string Point, string Story)? JointAt(string unique) => joints.FirstOrDefault(j => j.Field("Name")?.Text == unique) is { } j ? Where(j) : null;
+
         (string Point, string Story) Where(Value joint) => (PointName(joint.Field("Number")!.Number), Story(joint.Field("Story")!.Number));
 
         string LineName(Value frame)
@@ -200,10 +203,12 @@ public static partial class EdbModel
         void SectionCuts()
         {
             if (s7.Field("SectionCuts")?.Items is not { Count: > 0 } cuts) return;
-            var proven = cuts.Where(EdbSectionCuts.Proven).ToList();
+            // The group by its place in the group list from 1 (Q01 of batch Q).
+            var groups = Records(s7, 0);
+            var proven = cuts.Where(c => EdbSectionCuts.Proven(c) && c.Items![5].Number <= groups.Count).ToList();
             if (proven.Count == 0) return;
             Heading(EdbSectionCuts.Heading);
-            foreach (var c in proven) text.Append("  ").Append(EdbSectionCuts.Line(c.Items![1].Text)).Append("\r\n");
+            foreach (var c in proven) text.Append("  ").Append(EdbSectionCuts.Line(c.Items![1].Text, groups[(int)c.Items[5].Number - 1].Field("Name")!.Text)).Append("\r\n");
         }
 
         void Groups()
@@ -389,7 +394,8 @@ public static partial class EdbModel
                         words.AddRange(["REBARRATIOUSER", N(ratios[0].Double)]);
                 }
                 Line([.. words]);
-                if (Child(f, "FrameOffset") is not null) Line("LINEASSIGN", Q(LineName(f)), Q(Story(f.Field("Story")!.Number)), "OFFSETSYS", "LOCAL");
+                // Local offsets (system -1); Global joint offsets (system 1, A02 of request 18) are the Insertion Point row.
+                if (Child(f, "FrameOffset") is { } offset && offset.Items![8].Number != 1) Line("LINEASSIGN", Q(LineName(f)), Q(Story(f.Field("Story")!.Number)), "OFFSETSYS", "LOCAL");
             }
         }
 

@@ -98,6 +98,17 @@ static class EdbSaveTests
             // A vertical member drawn with a brace section inside one story, between a point 1.5 below the level and the
             // level: ETABS keeps it as column C114 (R32).
             ("R32-vertical-brace", e => { var a = e.AddJoint(990, 990, 31.200000000000003, dz: 1.5); var b = e.AddJoint(990, 990, 31.200000000000003); e.AddBrace(a, b, "D900"); }),
+            // R14's wall, then a 1 x 1.5 m opening in it 0.5 m in and 0.5 m up, on four joints of LVL 02-TOC below its level (R35).
+            ("R35-wall-opening-new-wall", e =>
+            {
+                e.AddWall(["716", "882", "883", "717"], "W300");
+                var (x0, y0, x1, y1) = (-14.329799544201101, 161.45068643601206, -13.428440632603307, 161.88375930803622);
+                var js = new[] { (x0, y0, 4.3), (x1, y1, 4.3), (x1, y1, 2.8), (x0, y0, 2.8) }.Select(p => e.AddJoint(p.Item1, p.Item2, 11.4, dz: p.Item3)).ToList();
+                // ETABS labelled it A28 here but A18 (the lowest free) in R34; the rule between them is not known, and the
+                // Engine gives its own label (EdbSave), so the label is named.
+                e.NewLabel = "A28";
+                e.AddWallOpening(js, "W300");
+            }),
             ("R26-null-line", e => { var a = e.AddJoint(990, 990, 11.4); var b = e.AddJoint(990, 995, 11.4); e.AddNullLine(a, b); }),
         })
             yield return ($"edb save: {file} written as ETABS deletes it", () =>
@@ -117,6 +128,12 @@ static class EdbSaveTests
                     // R23, R24 (request 08) and R32 all carry the same 557 changes to the shear wall design sections, whatever
                     // object was added: ETABS's own design records from that PC session, not the edit.
                     .Where(d => !((file.StartsWith("R2", StringComparison.Ordinal) || file.StartsWith("R3", StringComparison.Ordinal)) && d.Section == 8 && d.Path.Contains("/WallSection/")))
+                    // R35: ETABS worked the wall's and the opening's area, tributary shares and polar moment again with the
+                    // opening in, in another order of sums: they differ from the Engine's in the 15th-16th digit only.
+                    .Where(d => !(file.StartsWith("R35", StringComparison.Ordinal) && System.Text.RegularExpressions.Regex.IsMatch(d.Path, @"/Shell@30/(21/\d|22|26)$")
+                        && double.TryParse(d.Ours, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var o)
+                        && double.TryParse(d.Theirs, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var t)
+                        && Math.Abs(o - t) <= 1e-14 * Math.Max(1, Math.Max(Math.Abs(o), Math.Abs(t)))))
                     // Ahmed 2026-12-05: differences in the 16th-17th digit only are accepted.
                     .Where(d => !(double.TryParse(d.Ours, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var o)
                         && double.TryParse(d.Theirs, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var t)
@@ -138,6 +155,7 @@ static class EdbSaveTests
                 // side by side cover them all sooner; every command still runs, so the model grows as in one run.
                 var shard = (Environment.GetEnvironmentVariable("CPM_COMMANDS_SHARD") ?? "0/1").Split('/').Select(int.Parse).ToArray();
                 var counter = -1;
+                var only = Environment.GetEnvironmentVariable("CPM_COMMANDS_ONLY") is { Length: > 0 } onlyFile ? File.ReadAllLines(onlyFile).Select(l => l.Trim()).Where(l => l.Length > 0).ToHashSet() : null;
                 var work = Out("commands-" + shard[0]);
                 File.Copy(copy, work, overwrite: true);
                 var engine = new CsiProMax.Assistant.Etabs.OfflineEtabs();
@@ -154,6 +172,9 @@ static class EdbSaveTests
                 {
                     if (name == "new_model" && !started) { started = true; Reload(); Row(name, "run copy", "the run copy read in place of a new model"); return; }
                     if (!started || tool.Ask == CsiProMax.Assistant.Tools.Ask.Never) return;
+                    // CPM_COMMANDS_ONLY=<file of tool names>: save only after those tools (the ones refused last time);
+                    // the others' changes go in with the next save (Ahmed 2026-12-06: rerun only what failed).
+                    if (only is not null && !only.Contains(name)) return;
                     if (engine.Model.OpenedFrom is null) { Row(name, "NOT ON THE EDB", "the model is no longer the one read from the .EDB (the tool put another model in its place)"); Reload(); return; }
                     if (++counter % shard[1] != shard[0]) return;
                     var watch = System.Diagnostics.Stopwatch.StartNew();
@@ -266,6 +287,26 @@ static class EdbSaveTests
             Check(r.Written, "refused: " + string.Join("; ", r.Refused));
             var back = EdbSave.Open(Out("vertical-brace-in-story"));
             Check(back.Line("C114") is { Kind: LineKind.Column, StoriesBelowI: 0 }, "no column C114 inside the story in the file");
+        });
+
+        // An area put into a group the file has (every-button test 2026-12-06: GROUP "Drop" AREA "F57" "LVL 02-TOC").
+        yield return ("edb save: an area put into a group the file has is written", () =>
+        {
+            var model = EdbSave.Open(copy);
+            var groups = model.Passthrough.First(r => r.Lines.Any(l => l.TrimStart().StartsWith("GROUP ", StringComparison.Ordinal) && l.Contains(" AREA ")));
+            var group = E2kText.Tokenize(groups.Lines.First(l => l.TrimStart().StartsWith("GROUP ", StringComparison.Ordinal) && l.Contains(" AREA ")))[1];
+            static string N(string l) => System.Text.RegularExpressions.Regex.Replace(l.Trim(), @"\s+", " ");
+            var area = model.AreaAssigns.First(a => !groups.Lines.Any(l => N(l).Contains($"AREA \"{a.Label}\" \"{a.Story}\"")));
+            // and a member the group holds already, put in a second time (the Engine did so with F57 in Drop): ETABS keeps it once.
+            var twice = groups.Lines.First(l => N(l).StartsWith($"GROUP {group} AREA ", StringComparison.Ordinal));
+            var line = $"GROUP {group} AREA \"{area.Label}\" \"{area.Story}\"";
+            var at = groups.Lines.FindLastIndex(l => l.Contains($"GROUP {group} "));
+            groups.Lines.Insert(at + 1, "  " + line);
+            groups.Lines.Insert(at + 1, twice);
+            var r = EdbSave.Save(copy, model, Out("group-area"));
+            Check(r.Written, "refused: " + string.Join("; ", r.Refused) + " | edits: " + string.Join("; ", r.Edits));
+            var back = EdbSave.Open(Out("group-area"));
+            Check(back.Passthrough.Any(x => x.Lines.Any(l => N(l) == line)), "the group does not hold the area in the file: " + line);
         });
 
         // Define > Frame Sections > Rebar (define_frame_rebar): a column section's cover and tie material, as read back.
@@ -455,6 +496,39 @@ static class EdbSaveTests
                 tool.Run(System.Text.Json.JsonDocument.Parse("""{"design":"steel","items":{"e2k:SRLIMIT":"0.95"}}""").RootElement, engine);
                 var again = engine.SaveIntoOpenedFile();
                 Check(again is not null, "second save: " + again);
+            }
+            finally { File.Delete(work); }
+        });
+
+        // Every-button test (Ahmed 2026-12-06): the field test's per-frame form rows on beam B608@LVL 03-TOC. Output
+        // Stations' Min Stations 7 is written as ETABS's own MINNUMSTA (edits3 136) and the beam overwrite's LLRF 0.8 as
+        // ETABS keeps it (edits3 184: the frame's concrete design record, field 14 -LLRF). Added mass, fixity and
+        // insertion rows are EdbAssignRowsTests'.
+        yield return ("edb save: the field test's frame rows on B608 (output stations, beam LLRF) save into the run copy", () =>
+        {
+            var work = Out("frame-rows");
+            File.Copy(copy, work, overwrite: true);
+            try
+            {
+                var engine = new CsiProMax.Assistant.Etabs.OfflineEtabs();
+                engine.Replace((CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read")).Model, "");
+                var tool = CsiProMax.Assistant.Tools.PropertyTools.All.First(t => t.Name == "assign_frame_data");
+                void Run(string json) { using var d = System.Text.Json.JsonDocument.Parse(json); tool.Run(d.RootElement, engine); }
+                var obj = "\"B608@LVL 03-TOC\"";
+                var cCode = ProgramForms.Code(engine.Model, "concrete") is { Length: > 0 } cc ? cc : ProgramForms.Codes(engine.Model.Target, "concrete").FirstOrDefault() ?? "";
+                var owTable = ProgramForms.OverwriteTables(engine.Model.Target, "concrete", cCode).First(t => !t.Contains("Column", StringComparison.Ordinal));
+                Run("""{"objects":[""" + obj + """],"tables":{""" + "\"" + owTable + "\"" + """:[{"LLRF":"0.8"}]}}""");
+                Run("""{"objects":[""" + obj + """],"tables":{"Frame Assignments - Output Stations":[{"StationOpt":"Min Stations","MinStations":"7"}]}}""");
+                var said = engine.SaveIntoOpenedFile();
+                var file = ProgramModel.Open(work);
+                var unique = EdbModel.E2kWithNames(ProgramFile.Read(work)).Names.Frames[("B608", "LVL 03-TOC")];
+                Check(EdbEdits.FrameLlrfOf(file, unique) is { } llrf && Math.Abs(llrf - 0.8) < 1e-12, $"LLRF {EdbEdits.FrameLlrfOf(file, unique)} in the file ({said})");
+                var back = EdbSave.Open(work).LineAssigns.Single(a => a.Label == "B608" && a.Story == "LVL 03-TOC");
+                Check(back.Extra.SelectMany(l => l).ToList() is var w && E2kText.Value(w, "MINNUMSTA") == "7" && E2kText.Value(w, "MAXSTASPC") is null, "MINNUMSTA 7 read back: " + string.Join(" ", back.Extra.SelectMany(l => l)));
+                // ETABS's own records: 184 holds beam 31's LLRF 0.7 as -0.7 in the same field, 136 MINNUMSTA 5.
+                var s184 = Path.Combine(folder, "..", "..", "edb-older-versions", "samples", "edits3", "184-conc-beam-ow-ACI318-14-b31.EDB");
+                if (File.Exists(s184)) Check(EdbEdits.FrameLlrfOf(ProgramModel.Open(s184), "31") == 0.7, "184 does not read 0.7 for beam 31");
+                Check(engine.SaveIntoOpenedFile() is not null, "second save");
             }
             finally { File.Delete(work); }
         });

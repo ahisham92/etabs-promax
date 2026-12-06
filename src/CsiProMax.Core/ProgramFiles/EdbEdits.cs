@@ -234,6 +234,7 @@ public sealed partial class EdbEdits
         }
 
         var frame = Fresh(template);
+        NoReleaseOrPier(frame);
         var f = frame.Items!;
         SetText(f[FName], name);
         f[FBay].Number = bay;
@@ -374,6 +375,7 @@ public sealed partial class EdbEdits
         }
 
         var frame = Fresh(template);
+        NoReleaseOrPier(frame);
         var g = frame.Items!;
         foreach (var k in new[] { FOffset, FRebarRatio }) if (g[k].Class is not null) g[k] = new Value { Kind = g[k].Kind, Name = g[k].Name };
         foreach (var k in new[] { FPointLoads, FLoads, FLoads2 }) g[k].Items = null;
@@ -763,7 +765,15 @@ public sealed partial class EdbEdits
     /// worked in the wall's own plane, its local axes (1 along the wall, 2 up), each joint's connected objects, and the
     /// values the program gave a new wall: no slab mesh, no modifiers or loads, and its slab design record's defaults.</summary>
     /// <returns>The area's name.</returns>
-    public string AddWall(IReadOnlyList<string> jointNames, string property, string? name = null)
+    public string AddWall(IReadOnlyList<string> jointNames, string property, string? name = null) => AddWall(jointNames, property, name, false);
+
+    /// <summary>An opening in a wall's plane (Draw > Draw Wall Openings), as ETABS 23.2 saved R35 (AreaObj.AddByCoord of a
+    /// 1 x 1.5 m rectangle inside the R14 wall, then SetOpening): four joints of one story, each on a plan point of its
+    /// own below the level (bottom two, then top two), an area bay of the null-area list labelled A, the shell of a wall
+    /// with BayList 4, Opening 1 and no section (the wall property's place kept in field 29).</summary>
+    public string AddWallOpening(IReadOnlyList<string> jointNames, string property, string? name = null) => AddWall(jointNames, property, name, true);
+
+    string AddWall(IReadOnlyList<string> jointNames, string property, string? name, bool opening)
     {
         if (jointNames.Count != 4) throw Refused($"a wall of {jointNames.Count} joints; the series added one of four");
         var joints = List(ObjectsSection, JointList, "joints");
@@ -783,7 +793,13 @@ public sealed partial class EdbEdits
                 j.Items![JUserJoint].Number = 0;
             }
         var c = corners.Select(j => (Point: j.Items![JNumber].Number, Story: j.Items[JStory].Number, X: j.Items[JX].Double, Y: j.Items[JY].Double, Z: j.Items[JZ].Double)).ToArray();
-        if (c[0].Point != c[3].Point || c[1].Point != c[2].Point || c[0].Point == c[1].Point || c[0].Story != c[1].Story || c[2].Story != c[3].Story
+        if (opening)
+        {
+            bool Same(int a, int b) => c[a].X == c[b].X && c[a].Y == c[b].Y;
+            if (c.Select(x => x.Point).Distinct().Count() != 4 || c.Any(x => x.Story != c[0].Story) || c[0].Z != c[1].Z || c[2].Z != c[3].Z || c[2].Z <= c[0].Z || !Same(1, 2) || !Same(0, 3) || Same(0, 1))
+                throw Refused("a wall opening whose joints are not bottom, bottom, top, top on one story, each on its own plan point");
+        }
+        else if (c[0].Point != c[3].Point || c[1].Point != c[2].Point || c[0].Point == c[1].Point || c[0].Story != c[1].Story || c[2].Story != c[3].Story
             || c[2].Story != c[0].Story - 1 || c[0].Z != c[1].Z || c[2].Z != c[3].Z)
             throw Refused("a wall whose joints are not base, base, top, top over two plan points from one level to the next");
         var length = Math.Sqrt((c[1].X - c[0].X) * (c[1].X - c[0].X) + (c[1].Y - c[0].Y) * (c[1].Y - c[0].Y));
@@ -794,22 +810,22 @@ public sealed partial class EdbEdits
         // A floor with a slab design record to copy (on Ahmed's run copy the last floor has none, R14 2026-12-05).
         var template = shells.LastOrDefault(s => Is(s, "Shell", 30) && s.Items![SKind].Number == FloorKind && s.Items[SNumPoints].Number == 4 && s.Field("SlabDesign")?.Items?.ElementAtOrDefault(3)?.Items is { Count: > 8 })
             ?? throw NoTemplate("a four-joint floor");
-        var bays = Model.Section(BaysSection).Items![WallBayList];
+        var bays = Model.Section(BaysSection).Items![opening ? NullAreaBayList : WallBayList];
         bays.Items ??= [];
-        if (bays.Items.Any(b => Is(b, "AreaBay", 1) && b.Items![5].Items!.Select(v => v.Number).ToHashSet().SetEquals([c[0].Point, c[1].Point])))
+        if (!opening && bays.Items.Any(b => Is(b, "AreaBay", 1) && b.Items![5].Items!.Select(v => v.Number).ToHashSet().SetEquals([c[0].Point, c[1].Point])))
             throw Refused("a wall over a wall bay that exists already");
 
         var bay = Blank("AreaBay", 1);
         var b = bay.Items!;
         SetText(b[0], Guid.NewGuid().ToString("D"));
-        SetText(b[1], BayLabel(bays.Items, "W"));
+        SetText(b[1], BayLabel(bays.Items, opening ? "A" : "W"));
         b[2].Number = 1;
         bay.Field("Selected")!.Number = 1;
         bay.Field("NumPoints")!.Number = 4;
-        b[5].Items = new[] { c[0].Point, c[1].Point, c[1].Point, c[0].Point }.Select(n => new Value { Kind = Kind.Int32, Number = n }).ToList();
-        b[6].Items = new long[] { 1, 1, 0, 0 }.Select(n => new Value { Kind = Kind.Int32, Number = n }).ToList();
-        bay.Field("PanelPointI")!.Number = c[0].Point;
-        bay.Field("PanelPointJ")!.Number = c[1].Point;
+        b[5].Items = (opening ? c.Select(x => x.Point) : new[] { c[0].Point, c[1].Point, c[1].Point, c[0].Point }).Select(n => new Value { Kind = Kind.Int32, Number = n }).ToList();
+        b[6].Items = (opening ? new long[] { 0, 0, 0, 0 } : new long[] { 1, 1, 0, 0 }).Select(n => new Value { Kind = Kind.Int32, Number = n }).ToList();
+        bay.Field("PanelPointI")!.Number = opening ? 0 : c[0].Point;
+        bay.Field("PanelPointJ")!.Number = opening ? 0 : c[1].Point;
         bays.Items.Add(bay);
 
         var shell = Fresh(template);
@@ -818,7 +834,8 @@ public sealed partial class EdbEdits
         f[SBay].Number = bays.Items.Count;
         f[SStory].Number = c[2].Story;
         f[SKind].Number = WallKind;
-        f[SBayList].Number = WallBayKind;
+        f[SBayList].Number = opening ? NullAreaBayKind : WallBayKind;
+        if (opening) shell.Field("Opening")!.Number = 1;
         f[SNewAreaFlag].Number = 7;
         SetInts(f[SJoints], corners.Select(j => (long)(joints.IndexOf(j) + 1)).ToArray());
         var edges = f[SCurves].Items ?? throw NoTemplate("the edges of a floor");
@@ -837,7 +854,7 @@ public sealed partial class EdbEdits
         if (f[SAxes].Kind != Kind.Table || f[SAxes].Items?.Count != 9) throw NoTemplate("an area's local axes");
         double[] axes = [cx, 0, cy * 1 - 0 * 0, cy, 0, 0 * 0 - cx * 1, 0, 1, 0];
         for (var k = 0; k < 9; k++) SetDouble(f[SAxes].Items![k], axes[k]);
-        f[SProperty].Number = propertyIndex;
+        f[SProperty].Number = opening ? 0 : propertyIndex;
         f[SProperty2].Number = propertyIndex;
         f[SFloorMesh].Number = 0;
         f[66].Number = 0; f[67].Number = 0;
@@ -863,10 +880,36 @@ public sealed partial class EdbEdits
             Connect(j, AreaObject, shells.Count);
             // Field 20's flags 2 to 9: 1 on a joint with a wall or a frame above the base (the base joints of 119 turned
             // to 1 with the wall).
-            if (j.Items![20].Items is { Count: 10 } flags) for (var k = 2; k < 10; k++) flags[k].Number = 1;
+            // An opening's joints keep a lone joint's flags (R35: 0 1 0 ...).
+            if (!opening && j.Items![20].Items is { Count: 10 } flags) for (var k = 2; k < 10; k++) flags[k].Number = 1;
         }
-        // The program dropped every story diaphragm's joint list when the wall came (119), to fill them on the next save.
-        foreach (var d in Model.Section(1).All("StoryDiaphragm")) if (d.Items is { Count: > 2 }) d.Items[2].Items = null;
+        if (opening)
+        {
+            // ETABS emptied every story's diaphragm data, as for a floor (R34, R35), and took flag 1 of field 20 off the
+            // corners of the wall the opening is in (R35: 1 on R14's new wall corners, 0 after the opening).
+            ClearStoryDiaphragms();
+            foreach (var host in shells.Where(s => Is(s, "Shell", 30) && s != shell && s.Items![SKind].Number == WallKind && s.Items[SBayList].Number == WallBayKind))
+            {
+                var hj = host.Items![SJoints].Items!.Select(v => joints[(int)v.Number - 1]).ToList();
+                if (hj.Count != 4) continue;
+                var (ax, ay) = (hj[0].Items![JX].Double, hj[0].Items![JY].Double);
+                var (bx, by) = (hj[1].Items![JX].Double, hj[1].Items![JY].Double);
+                double zlo = Math.Min(hj[0].Items![JZ].Double, hj[2].Items![JZ].Double), zhi = Math.Max(hj[0].Items![JZ].Double, hj[2].Items![JZ].Double);
+                var len = Math.Sqrt((bx - ax) * (bx - ax) + (by - ay) * (by - ay));
+                if (len == 0) continue;
+                bool Inside((long Point, long Story, double X, double Y, double Z) p)
+                {
+                    var t = ((p.X - ax) * (bx - ax) + (p.Y - ay) * (by - ay)) / (len * len);
+                    var off = Math.Abs((p.X - ax) * (by - ay) - (p.Y - ay) * (bx - ax)) / len;
+                    return t > -1e-9 && t < 1 + 1e-9 && off < 1e-6 && p.Z >= zlo - 1e-9 && p.Z <= zhi + 1e-9;
+                }
+                if (!c.All(Inside)) continue;
+                foreach (var j in hj) if (j.Items![20].Items is { Count: > 1 } flags) flags[1].Number = 0;
+            }
+        }
+        else
+            // The program dropped every story diaphragm's joint list when the wall came (119), to fill them on the next save.
+            foreach (var d in Model.Section(1).All("StoryDiaphragm")) if (d.Items is { Count: > 2 }) d.Items[2].Items = null;
         Changed();
         return name;
     }
@@ -969,6 +1012,8 @@ public sealed partial class EdbEdits
     const int OpeningBayList = 8, OpeningBayKind = 4, SOpening = 17;
 
     const int WallBayList = 6, WallKind = 1, WallBayKind = 1, SBayList = 12, SNewAreaFlag = 13, SAxes = 20;
+    // The null-area bays (labelled A) and their BayList code, where ETABS keeps a wall opening (R35, 2026-12-06).
+    const int NullAreaBayList = 8, NullAreaBayKind = 4;
 
     /// <summary>Area, perimeter, centroid and polar moment about the centroid of a polygon, as the program keeps them
     /// for a floor (checked on the series and on real models to 1e-9).</summary>
@@ -1462,6 +1507,19 @@ public sealed partial class EdbEdits
         copy.Items![safe20 ? 43 : ShellFilledLater].Number = 0;
         if (copy.Field("TimeDependent") is { Items: { Count: > 1 } time } && time[1].Kind == Kind.Double) SetDouble(time[1], 1);
         shells.Add(copy);
+        Changed();
+    }
+
+    /// <summary>A plain slab property's thickness changed: the membrane, bending and slab thicknesses, as a slab property
+    /// of that thickness has them (AddSlabProperty, series 2's 19).</summary>
+    public void SetSlabThickness(string name, double thickness)
+    {
+        var shells = Model.Section(PropertiesSection).Field("Shells")?.Items ?? throw NoTemplate("the slab and wall property list");
+        var p = shells.FirstOrDefault(s => s.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no slab or wall property {name}.");
+        if (!Is(p, "ShellProperty", 10)) throw Refused($"property {name}, which is not of the proven format");
+        var fields = new[] { "MembraneThickness", "BendingThickness", "SlabThickness" };
+        if (fields.Select(f => p.Field(f)!.Double).Distinct().Count() != 1) throw Refused($"a new thickness for {name}, whose membrane, bending and slab thicknesses differ");
+        foreach (var field in fields) SetDouble(p.Field(field)!, thickness);
         Changed();
     }
 
@@ -2205,6 +2263,30 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    /// <summary>Puts joints, frames and areas into a group the file has: each list's count and its places in the object
+    /// lists, kept in order as the program keeps them (the run copy's groups list their members by rising place).</summary>
+    public void AddToGroup(string name, IReadOnlyList<string> joints, IReadOnlyList<string> frames, IReadOnlyList<string> areas)
+    {
+        var groups = List(GroupsSection, 0, "groups");
+        var group = groups.FirstOrDefault(g => g.Class == "Group" && g.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no group {name}.");
+        if (group.Field("IsAll")?.Number == 1) throw Refused("a member added to the group of everything");
+        var f = group.Items!;
+        void Put(string count, List<Value> objects, int nameField, string what, string cls, int format, IReadOnlyList<string> add)
+        {
+            if (add.Count == 0) return;
+            var n = group.Field(count) ?? throw NoTemplate($"a group's {what} count");
+            var list = f[f.IndexOf(n) + 1];
+            var have = (list.Items ?? []).Select(v => v.Number).ToHashSet();
+            foreach (var a in add) have.Add(objects.IndexOf(Find(objects, nameField, a, what, cls, format)) + 1);
+            list.Items = have.Order().Select(v => new Value { Kind = Kind.Int32, Number = v }).ToList();
+            n.Number = list.Items.Count;
+        }
+        Put("NPoints", List(ObjectsSection, JointList, "joints"), JName, "joint", "Joint", 8, joints);
+        Put("NLines", List(ObjectsSection, FrameList, "frames"), FName, "frame", "Frame", 17, frames);
+        Put("NAreas", List(ObjectsSection, ShellList, "areas"), SName, "area", "Shell", 30, areas);
+        Changed();
+    }
+
     /// <summary>Adds a linear additive combination of load cases with scale factors, as the program did for COMB1 = 1.2
     /// Dead + 1.6 Live (22 of series 2). Only the first combination of a model is proven: the record's other values
     /// are the ones the program wrote for it.</summary>
@@ -2731,6 +2813,15 @@ public sealed partial class EdbEdits
     }
 
     const int FReleaseSlot = 2;
+
+    /// <summary>A new frame copied from one of the model's has no releases and no pier or spandrel label of the copy's
+    /// (field 64 slots 2 and 5): the template could hold them once a truss's released verticals were saved (every-button
+    /// test 2026-12-06, run copy: C385 read back PINNED, and the next truss's releases refused as "has releases already").</summary>
+    static void NoReleaseOrPier(Value frame)
+    {
+        if (frame.Items![FLabels].Items is { Count: 6 } slots)
+            foreach (var k in new[] { FReleaseSlot, FPierSlot }) if (slots[k].Kind == Kind.Double) slots[k].Bytes = new byte[8];
+    }
 
     /// <summary>Adds a time history function of the user's, time and value pairs (174 of series 3: TH1 through (0, 0),
     /// (1, 1), (2, 0), (3, 0.5)), as a copy of the model's last time history function with its pairs. The program also

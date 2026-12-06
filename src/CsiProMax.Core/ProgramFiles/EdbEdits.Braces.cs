@@ -70,6 +70,7 @@ public sealed partial class EdbEdits
         }
 
         var frame = Fresh(template);
+        NoReleaseOrPier(frame);
         var f = frame.Items!;
         // A new brace has no creep/rebar ratio record, 0 in field 128 and no frame numbering yet, as ETABS saved R23
         // (FrameObj.AddByCoord on Ahmed's run copy, 2026-12-05).

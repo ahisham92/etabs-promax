@@ -169,6 +169,13 @@ public static class ModelOps
             m.AreaLoads.RemoveAll(l => l.Object == o.Label && l.Story == o.Story);
             if (!m.AreaAssigns.Exists(a => a.Label == o.Label)) m.Areas.RemoveAll(a => a.Label == o.Label);
         }
+        // A group no longer holds the object, as ETABS takes a deleted object out of its groups: a line left behind would
+        // put the next object given the same label into the group (replace_floors took F57 off LVL 02-TOC, Auto Relabel
+        // gave F57 to a new floor, and it joined group Drop: every-button rerun 2026-12-06).
+        var (type, label, story) = (o.Line ? "LINE" : "AREA", o.Label, o.Story);
+        foreach (var raw in m.Passthrough.Where(r => r.Heading == GroupDefs.Heading))
+            raw.Lines.RemoveAll(l => E2k.E2kText.Tokenize(l) is { Count: 5 } t && t[0] == "GROUP" && t[2] == type
+                && E2k.E2kText.Unquote(t[3]) == label && E2k.E2kText.Unquote(t[4]) == story);
     }
 
     /// <summary>Edit > Replicate, Linear: <paramref name="number"/> copies of each object, each (dx, dy) on from the last.</summary>
@@ -743,7 +750,8 @@ public static class ModelOps
         }
         foreach (var g in m.Areas.GroupBy(a => a.Kind))
         {
-            var prefix = g.Key == AreaKind.Wall ? "W" : "F";
+            // A null area (a wall opening) keeps ETABS's A (R35, 2026-12-06), not a floor's F.
+            var prefix = g.Key switch { AreaKind.Wall => "W", AreaKind.Null => "A", _ => "F" };
             var n = 0;
             kept.AddRange(g.Where(a => Named(a.Label)).Select(a => a.Label));
             foreach (var a in g.OrderBy(a => a.PointNames.Select(Key).Min()))
