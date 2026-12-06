@@ -662,6 +662,13 @@ static class SdbEditsTests
                 var e2 = new SdbEdits(ProgramModel.Open(pile));
                 e2.AddLoadPattern("CPM-EQB", "Live", 5);
                 Refused(() => e2.SetAutoSeismicAsce716("CPM-EQB", SdbAsce716.Captured with { R = 6 }), "R 6", "an R no save has shown");
+                // A Dead pattern (no save showed one): each limit state gives its case what it gives the model's other Dead
+                // cases, the rule D01 to D03 hold to (button test, BTN DEAD on P01, 2026-12-06).
+                var m3 = ProgramModel.Open(pile);
+                new SdbEdits(m3).AddLoadPattern("CPM-DEAD", "DEAD", 1);
+                foreach (var state in m3.Section(1).Field("ComboOptions")!.Items!.SelectMany(o => o.Field("LimitStates")?.Items ?? []))
+                    if (state.Field("CaseSelection")?.Items is { Count: > 1 } list)
+                        Check(list[^1].Items![1].Number == list[0].Items![1].Number && list[0].Items![1].Number == 2, $"limit state {state.Items![0].Number}: the new Dead case has {list[^1].Items![1].Number}, DEAD {list[0].Items![1].Number}");
             }
             Check(failures.Count == 0, string.Join("\n", failures));
         });

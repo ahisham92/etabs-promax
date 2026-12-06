@@ -3125,8 +3125,14 @@ public sealed partial class SdbEdits
                 if (list.Count != casesBefore || sf[2].Number != casesBefore || sf[0].Number is not (1 or 2)
                     || list[0] is not { Class: "S_ComboLoadCaseSelectionState", Format: 1, Items.Count: 2 })
                     throw NoTemplate("a design limit state's case list as the saves showed it");
-                if (!LimitStateChoices.TryGetValue(designType, out var choices)) throw NoTemplate($"a design limit state's entry for a pattern of design type {designType}");
-                states.Add((state, sf[2], list, sf[0].Number == 1 ? choices.First : choices.Second));
+                long choice;
+                if (LimitStateChoices.TryGetValue(designType, out var choices)) choice = sf[0].Number == 1 ? choices.First : choices.Second;
+                // A type no save showed (Dead): the choice the limit state already gives every case of a pattern of that
+                // type in this model, when they all agree. It holds for each type a save did show (pile model: DEAD and
+                // Live 2, the Other patterns 0, in both limit states; button test P01 BTN DEAD, 2026-12-06).
+                else if (SameTypeChoices(list, designType) is [var only]) choice = only;
+                else throw NoTemplate($"a design limit state's entry for a pattern of design type {designType}");
+                states.Add((state, sf[2], list, choice));
             }
         foreach (var (state, count, list, choice) in states)
         {
@@ -3137,6 +3143,22 @@ public sealed partial class SdbEdits
             count.Number = list.Count;
             Count(state.Field("CaseSelection")!);
         }
+    }
+
+    /// <summary>The distinct choices a limit state's case list gives the linear static cases of one pattern each of a design
+    /// type (the list holds one entry per case, in the cases' order).</summary>
+    List<long> SameTypeChoices(List<Value> list, long designType)
+    {
+        var cases = List("LoadCases"); var patterns = List("LoadPatterns");
+        var found = new SortedSet<long>();
+        for (var k = 0; k < list.Count && k < cases.Count; k++)
+        {
+            if (list[k].Items is not [{ Number: 0 }, { } choice]) continue;
+            if (cases[k].Field("NumLoads")?.Number != 1 || cases[k].Field("Loads")?.Items is not [{ } load] || load.Field("LoadType")?.Number != 1) continue;
+            if (load.Field("LoadPattern")?.Number is not { } place || place < 1 || place > patterns.Count) continue;
+            if (patterns[(int)place - 1].Field("DesignType")?.Number == designType) found.Add(choice.Number);
+        }
+        return [.. found];
     }
 
     /// <summary>Adds a line load on a frame in a load pattern, from relative distance a to b, in global X (4), Y (5) or
