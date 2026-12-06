@@ -363,6 +363,20 @@ public static class ModelTables
         _ => false,
     };
 
+    /// <summary>A number the workbook gives back as the export wrote it keeps the token it had, to the last digit
+    /// (2.356312161618545E-05 read from a model file would otherwise become the table's 0.000023563122).</summary>
+    private static void Set(List<List<string>> lines, string key, double value)
+    {
+        foreach (var line in lines)
+            for (var i = 0; i + 1 < line.Count; i++)
+                if (line[i] == key)
+                {
+                    if (E2kText.TryNumber(E2kText.Unquote(line[i + 1]), out var had) && N(had) == N(value)) return;
+                    line[i + 1] = E2kText.Number(value); return;
+                }
+        Set(lines, key, E2kText.Number(value));
+    }
+
     private static void Set(List<List<string>> lines, string key, string value)
     {
         foreach (var line in lines)
@@ -495,9 +509,9 @@ public static class ModelTables
                     var material = Find(m.Materials, y => y.Name, x.Name);
                     if (material is not null && !material.IsConcrete) throw new ArgumentException($"{r.Name}, row {x.Row}: '{x.Name}' is a {material.Type} material, not concrete.");
                     if (material is null) { m.AddConcrete(x.Name, x.Fc, x.E, x.W ?? m.ConcreteUnitWeight()); material = m.Materials[^1]; }
-                    Set(material.Lines, "FC", E2kText.Number(x.Fc)); Set(material.Lines, "E", E2kText.Number(x.E));
-                    if (x.W is { } w) Set(material.Lines, "WEIGHTPERVOLUME", E2kText.Number(w));
-                    if (x.U is { } u) Set(material.Lines, "U", E2kText.Number(u));
+                    Set(material.Lines, "FC", x.Fc); Set(material.Lines, "E", x.E);
+                    if (x.W is { } w) Set(material.Lines, "WEIGHTPERVOLUME", w);
+                    if (x.U is { } u) Set(material.Lines, "U", u);
                 }
                 var names = list.Select(x => x.Name).ToHashSet(StringComparer.Ordinal);
                 foreach (var gone in m.Materials.Where(x => x.IsConcrete && !names.Contains(x.Name))) pending.Add(("material", gone.Name, r.Name));
@@ -529,7 +543,7 @@ public static class ModelTables
                         continue;
                     }
                     if (section is null) { m.AddRectangularSection(x.Name, x.Material, x.D, x.B, beam); continue; }
-                    Set(section.Lines, "MATERIAL", E2kText.Quote(x.Material)); Set(section.Lines, "D", E2kText.Number(x.D)); Set(section.Lines, "B", E2kText.Number(x.B));
+                    Set(section.Lines, "MATERIAL", E2kText.Quote(x.Material)); Set(section.Lines, "D", x.D); Set(section.Lines, "B", x.B);
                 }
                 var names = list.Select(x => x.Name).ToHashSet(StringComparer.Ordinal);
                 foreach (var gone in m.FrameSections.Where(s => IsRectangular(s) && !names.Contains(s.Name))) pending.Add(("frame section", gone.Name, r.Name));
@@ -548,7 +562,7 @@ public static class ModelTables
                     if (section is not null && !PropType(section).Equals(wall ? "Wall" : "Slab", StringComparison.OrdinalIgnoreCase))
                         throw new ArgumentException($"{r.Name}, row {x.Row}: '{x.Name}' is a {PropType(section)} section; it is listed in {(wall ? Slabs : Walls)} instead.");
                     if (section is null) { if (wall) m.AddWallSection(x.Name, x.Material, x.T); else m.AddSlabSection(x.Name, x.Material, x.T); continue; }
-                    Set(section.Lines, "MATERIAL", E2kText.Quote(x.Material)); Set(section.Lines, wall ? "WALLTHICKNESS" : "SLABTHICKNESS", E2kText.Number(x.T));
+                    Set(section.Lines, "MATERIAL", E2kText.Quote(x.Material)); Set(section.Lines, wall ? "WALLTHICKNESS" : "SLABTHICKNESS", x.T);
                 }
                 var names = list.Select(x => x.Name).ToHashSet(StringComparer.Ordinal);
                 foreach (var gone in m.ShellSections.Where(s => PropType(s).Equals(wall ? "Wall" : "Slab", StringComparison.OrdinalIgnoreCase) && !names.Contains(s.Name))) pending.Add(("section", gone.Name, r.Name));
@@ -608,6 +622,20 @@ public static class ModelTables
                                ?? throw new ArgumentException($"{r.Name}, row {g.Row}: '{g.Type}' is not a combination type ({string.Join(", ", types)}).");
                     if (g.Cases.Count == 0) throw new ArgumentException($"{r.Name}, row {g.Row}: '{g.Name}' has no LoadName.");
                     var combo = m.Combos.Find(c => c.Name == g.Name) ?? new LoadCombo { Name = g.Name };
+                    // A combination the workbook gives back as it was written keeps its own lines (NOTES, the factors to
+                    // the last digit and the rest), as the export wrote them.
+                    if (combo.Lines.Count > 0 && g.Cases.All(x => x.Case != g.Name && (comboNames.Contains(x.Case) || m.LoadCases.Exists(c => c.Name == x.Case))))
+                    {
+                        var had = combo.Lines.Where(l => l.Count >= 2 && l[0] is "LOADCASE" or "LOADCOMBO")
+                            .Select(l => (Case: E2kText.Unquote(l[1]), Combo: l[0] == "LOADCOMBO", SF: N(E2kText.TryNumber(E2kText.Value(l, "SF"), out var f) ? f : 1))).ToList();
+                        var hadType = E2kText.Unquote(combo.Lines.Select(l => E2kText.Value(l, "TYPE")).FirstOrDefault(v => v is not null) ?? "\"Linear Add\"");
+                        if (hadType.Equals(type, StringComparison.OrdinalIgnoreCase)
+                            && had.SequenceEqual(g.Cases.Select(x => (x.Case, comboNames.Contains(x.Case), N(x.Factor)))))
+                        {
+                            combos.Add(combo);
+                            continue;
+                        }
+                    }
                     var rest = combo.Lines.Where(l => l.Count > 0 && l[0] is not ("LOADCASE" or "LOADCOMBO") && E2kText.Value(l, "TYPE") is null).ToList();
                     combo.Lines = [["TYPE", E2kText.Quote(type)]];
                     foreach (var (row, c, f) in g.Cases)
