@@ -157,6 +157,30 @@ public static partial class EdbSave
                 before = WithTables(E2kReader.Read(movedText), before);
             }
         }
+        // Beams reversed (reverse_frames, Edit > Edit Frames > Reverse Frame Connectivity): the file's own model is read as
+        // after the reverse, and the reverses go first (EdbEdits.ReverseFrame, ETABS 23.2's saves X01 and X02).
+        var reverses = Reverses(file, before, planned, names, refused);
+        if (reverses.Count > 0)
+        {
+            var reversedText = E2kWriter.Write(before);
+            foreach (var r in reverses)
+            {
+                string Connect(string label, string from, string to) => @"^(\s*LINE\s+)""" + Regex.Escape(label) + @"""(\s+BEAM\s+)""" + Regex.Escape(from) + @"""(\s+)""" + Regex.Escape(to) + @"""(.*)$";
+                if (r.From == r.To)
+                    reversedText = Regex.Replace(reversedText, Connect(r.From, r.PointI, r.PointJ),
+                        m => $"{m.Groups[1].Value}\"{r.From}\"{m.Groups[2].Value}\"{r.PointJ}\"{m.Groups[3].Value}\"{r.PointI}\"{m.Groups[4].Value}", RegexOptions.Multiline);
+                else
+                {
+                    // Another story's beam keeps the bay (X02): the reversed one is a line of its own under the Engine's label.
+                    reversedText = Regex.Replace(reversedText, Connect(r.From, r.PointI, r.PointJ),
+                        m => m.Value + "\n" + $"  LINE  \"{r.To}\"  BEAM  \"{r.PointJ}\"  \"{r.PointI}\"  0", RegexOptions.Multiline);
+                    reversedText = Regex.Replace(reversedText, @"""" + Regex.Escape(r.From) + @"""(\s+)""" + Regex.Escape(r.Story) + @"""", m => $"\"{r.To}\"{m.Groups[1].Value}\"{r.Story}\"");
+                    names.Frames[(r.To, r.Story)] = names.Frames[(r.From, r.Story)];
+                    names.Frames.Remove((r.From, r.Story));
+                }
+            }
+            before = WithTables(E2kReader.Read(reversedText), before);
+        }
         // Frames and areas relabelled in place (relabel_objects, Edit > Auto Relabel All): the same objects under other
         // labels. The bays are renamed first and the rest of the plan sees the Engine's model under the file's labels.
         var (lineLabels, areaLabels) = LabelRenames(before, planned);
@@ -208,6 +232,13 @@ public static partial class EdbSave
             var what = $"move point {from} to {N(x)} {N(y)} as {to}, beam {beam} relabelled {newBeam}";
             Action<EdbEdits> move = e => { e.Safe20MovePoint(from, to, x, y); e.RenameLabels(new Dictionary<string, string> { [beam] = newBeam }, new Dictionary<string, string>()); };
             plan.Insert(0, (what, move));
+            edits.Insert(0, what);
+        }
+        foreach (var r in Enumerable.Reverse(reverses))
+        {
+            var what = $"reverse beam {r.To} at {r.Story} (joint {r.PointJ} to {r.PointI})";
+            var unique = names.Frames[(r.To, r.Story)];
+            plan.Insert(0, (what, e => { e.NewLabel = r.To; e.ReverseFrame(unique); e.NewLabel = null; }));
             edits.Insert(0, what);
         }
         if (lineStandIns.Count + areaStandIns.Count > 0)
@@ -2049,6 +2080,46 @@ public static partial class EdbSave
     static string Stories(IEnumerable<string> s) => string.Join("|", s.Order(StringComparer.Ordinal));
     static string LineKey(StructuralModel m, LineObject l) => $"{l.Kind}|{l.PointI}|{l.PointJ}|{l.StoriesBelowI}|{Stories(m.LineAssigns.Where(a => a.Label == l.Label).Select(a => a.Story))}";
     static string AreaKey(StructuralModel m, AreaObject a) => $"{a.Kind}|{string.Join(",", a.PointNames)}|{string.Join(",", a.StoriesBelow)}|{Stories(m.AreaAssigns.Where(x => x.Label == a.Label).Select(x => x.Story))}";
+
+    /// <summary>Level beams the Engine reversed (ModelOps.Reverse): one alone on its label keeps the label with its ends
+    /// swapped; one whose label other stories use comes back under a new label, as the Engine gives it. Each with its
+    /// label in the file, its label in the Engine, its story and its ends in the file.</summary>
+    static List<(string From, string To, string Story, string PointI, string PointJ)> Reverses(ProgramFile file, StructuralModel was, StructuralModel now, EdbModel.ObjectNames names, List<string> refused)
+    {
+        var found = new List<(string, string, string, string, string)>();
+        if (file.Program.StartsWith("SAFE", StringComparison.Ordinal)) return found;
+        static bool Level(LineObject? l) => l is { Kind: LineKind.Beam, StoriesBelowI: 0 } && l.PointI != l.PointJ;
+        bool Hinged(string label, string story)
+        {
+            if (PropertyDefs.HingesOf(was, label, story).Count == 0) return false;
+            refused.Add($"reversing beam {label} at {story}, which has hinges, is not written into the .EDB by the Engine yet (ETABS's own saves X01, X02 reversed beams without)");
+            return true;
+        }
+        foreach (var l in now.Lines.Where(Level))
+        {
+            var stories = now.LineAssigns.Where(a => a.Label == l.Label).Select(a => a.Story).ToList();
+            if (was.Line(l.Label) is { } w)
+            {
+                if (!Level(w) || w.PointI != l.PointJ || w.PointJ != l.PointI) continue;
+                var wasStories = was.LineAssigns.Where(a => a.Label == l.Label).Select(a => a.Story).ToList();
+                if (stories.Count != 1 || wasStories.Count != 1 || stories[0] != wasStories[0] || !names.Frames.ContainsKey((l.Label, stories[0])))
+                {
+                    refused.Add($"reversing beam {l.Label} on {stories.Count} stories in one go is not written into the .EDB by the Engine yet");
+                    continue;
+                }
+                if (!Hinged(l.Label, stories[0])) found.Add((l.Label, l.Label, stories[0], w.PointI, w.PointJ));
+                continue;
+            }
+            if (stories.Count != 1) continue;
+            var story = stories[0];
+            var from = was.LineAssigns.Where(b => b.Story == story && !now.LineAssigns.Any(x => x.Label == b.Label && x.Story == story)
+                    && was.Line(b.Label) is { } o && Level(o) && o.PointI == l.PointJ && o.PointJ == l.PointI && names.Frames.ContainsKey((b.Label, story)))
+                .Select(b => b.Label).ToList();
+            if (from.Count != 1 || Hinged(from[0], story)) continue;
+            found.Add((from[0], l.Label, story, l.PointJ, l.PointI));
+        }
+        return found;
+    }
 
     static (Dictionary<string, string> Lines, Dictionary<string, string> Areas) LabelRenames(StructuralModel was, StructuralModel now)
     {
