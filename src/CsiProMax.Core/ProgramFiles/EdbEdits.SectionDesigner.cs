@@ -253,6 +253,7 @@ public sealed partial class EdbEdits
         var strips = items[StripList].Items ??= [];
         if (strips.Any(s => s.Field("Name")?.Text == name)) throw Refused($"a second strip named {name}");
         if (width <= 0 || endWidth <= 0) throw Refused("a strip with no width");
+        if (IsSafe20) { Safe20AddStrip(strips, name, jointI, jointJ, width, endWidth); return; }
         var joints = List(ObjectsSection, JointList, "joints");
         var a = Find(joints, JName, jointI, "joint", "Joint", 8);
         var b = Find(joints, JName, jointJ, "joint", "Joint", 8);
@@ -312,6 +313,57 @@ public sealed partial class EdbEdits
                 types.Items = []; numbers.Items = [];
                 lonely.Add((joint, like.Types.Items![0], like.Numbers.Items![0]));
             }
+        Connect(a, StripObject, strips.Count);
+        Connect(b, StripObject, strips.Count);
+        Changed();
+    }
+
+    /// <summary>A design strip in SAFE 20.1's own file (S_PTStressCheckData@2 of its format, with no story of its own):
+    /// a copy of the last strip of one segment with the new name, ends, widths and stations, joined to its two joints as
+    /// SAFE 20.1 joined CPM-S1 added through its Strip Object Connectivity table (safe20-edits6/01, Ehab 2026-12-06). The
+    /// stations are worked as for ETABS; SAFE 20.1 works its strips' stations again when it changes them.</summary>
+    void Safe20AddStrip(List<Value> strips, string name, string jointI, string jointJ, double width, double endWidth)
+    {
+        var joints = List(ObjectsSection, JointList, "joints");
+        var a = Find(joints, JName, jointI, "joint", "Joint", 8);
+        var b = Find(joints, JName, jointJ, "joint", "Joint", 8);
+        if (a == b) throw Refused("a strip from a joint to itself");
+        var fa = a.Items!; var fb = b.Items!;
+        if (fa[JStory].Number != fb[JStory].Number || fa[JZ].Double != fb[JZ].Double) throw Refused($"a strip from joint {jointI} to joint {jointJ} on another level");
+        // The copy is of a strip running the same way (its layer, A or B, and its covers go with the direction: CSA5 for
+        // CPM-S1 along x).
+        double dx = fb[JX].Double - fa[JX].Double, dy = fb[JY].Double - fa[JY].Double;
+        double Along(Value x) { var sg = x.Items![5].Items![0].Items!; double ex = sg[2].Double - sg[0].Double, ey = sg[3].Double - sg[1].Double; return Math.Abs(ex * dx + ey * dy) / (Math.Sqrt(ex * ex + ey * ey) * Math.Sqrt(dx * dx + dy * dy) + 1e-30); }
+        var like = strips.Where(x => Is(x, "S_PTStressCheckData", 2) && x.Items![5].Items is { Count: 1 } && x.Items[6].Items is { Count: 2 }).OrderByDescending(Along).FirstOrDefault()
+            ?? throw NoTemplate("a strip of one segment in SAFE 20.1's own file");
+        var strip = Fresh(like);
+        var f = strip.Items!;
+        SetText(f[0], name);
+        f[6].Items![0].Number = joints.IndexOf(a) + 1;
+        f[6].Items![1].Number = joints.IndexOf(b) + 1;
+        var g = f[5].Items![0].Items!;
+        double x1 = fa[JX].Double, y1 = fa[JY].Double, x2 = fb[JX].Double, y2 = fb[JY].Double, z = fa[JZ].Double;
+        var length = Math.Sqrt((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1));
+        SetDoubles(g, (0, x1), (1, y1), (2, x2), (3, y2), (4, length), (6, width), (7, width), (8, endWidth), (9, endWidth), (12, z), (13, z));
+        var (stations, spacing) = StripStations(fa[JStory].Number, x1, y1, x2, y2, z, length, width, endWidth, joints);
+        // Each cut's design record in SAFE 20.1's own format (S_StripStationCutDesign@5), a copy of the strip copied:
+        // SAFE 20.1 closed at once on ETABS 23.2's @6 (2026-12-06). The strip carries no design yet.
+        var cutDesign = like.Items![5].Items![0].Items![11].Items?.FirstOrDefault()?.Items?.ElementAtOrDefault(8)?.Items?.ElementAtOrDefault(17)
+            ?? throw NoTemplate("a strip station's cut design record");
+        foreach (var station in stations)
+            foreach (var k in new[] { 8, 9 })
+                if (station.Items![k].Items is { Count: > 17 } cut)
+                {
+                    var copy = Fresh(cutDesign);
+                    cut[17] = new Value { Kind = cut[17].Kind, Name = cut[17].Name, Class = copy.Class, Format = copy.Format, Items = copy.Items };
+                }
+        g[10].Number = stations.Count;
+        g[11].Items = stations;
+        SetDouble(f[13], spacing);
+        foreach (var k in new[] { 24, 38 }) if (f[k].Kind is Kind.Byte or Kind.Int32) f[k].Number = 0;
+        foreach (var span in f[35].Items ?? [])
+            if (span.Items is { Count: > 12 } sp && sp[12].Items is { Count: > 1 } design) { design[0].Number = 0; design[1].Items = null; }
+        strips.Add(strip);
         Connect(a, StripObject, strips.Count);
         Connect(b, StripObject, strips.Count);
         Changed();

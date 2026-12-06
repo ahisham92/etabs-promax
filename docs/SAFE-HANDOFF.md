@@ -52,18 +52,20 @@ Ahmed 2026-12-06: a colleague takes over the SAFE work. This note records where 
   - **A new frame's modifiers** are written.
   - **New objects' corners are found by place on SAFE 20.1, never by name.**
   - **A new concrete's mass is SAFE's:** g to 7 significant digits, the mass cut to 10.
+- **SAFE 20.1: design strips (Ehab, 2026-12-06).** These come from safe20-edits6 (`scripts\safe20-edits6.ps1`):
+  - A SAFE strip record is read with its joints' story; SAFE's record has no story field.
+  - A new one-segment strip copies the existing strip that runs most nearly the same way, then takes its own name, joints, coordinates, widths and stations. Each station keeps SAFE's own cut design record (`S_StripStationCutDesign@5`); the ETABS one (@6) made SAFE 20.1 close.
+  - SAFE 20.1 opened the file, listed the new strip, analysed it and ran the slab design, all returning 0 (`safe20-run10.log`). The station design values differ from SAFE's save until SAFE runs its design, because SAFE fills them then.
 - **Not done on SAFE 20.1, by design:**
   - **Colours of new definitions.** SAFE gives them in no order that its saves repeat: CPM-B1 and CPM-R1, both the 79th frame section, got different colours. A colour does not change the model.
   - **Braces and ramps.** SAFE 20 has neither; its frames are beams and columns.
-  - **Design strips.** SAFE 20.1 keeps them in its "Strip Object Connectivity" table. The Engine's strip rows are refused on a SAFE file until a one-change save of a strip is made.
 - **Reading fixes for SAFE 20.1** (`layouts-safe.txt`):
   - A frame's hinge record ends at its overwrite; the frame keeps point loads (137), line loads (138) and then a byte.
   - An analysed area keeps its mesh points and elements where `b*26` stood. Nine empty `Y(b)` keep every later field in place.
   - All 54 SAFE 20.1 files read 11 of 11 sections byte for byte.
 - **Still open on SAFE 20.1:**
-  - Colours of new definitions: SAFE cycles them, and only the first is matched.
-  - The mass of a new concrete, which SAFE rounds to 10 digits (2.5e-8 apart).
-  - Braces, ramps, footings and design strips have no one-change saves yet.
+  - Colours of new definitions: SAFE cycles them from a start that changes between sessions, so no save can repeat them.
+  - Strips of more than one segment are written by SAFE only.
   - SAFE 23's object edits need SAFE 23's own one-change saves. Ehab's PC has SAFE 20 only.
 
 ## Files

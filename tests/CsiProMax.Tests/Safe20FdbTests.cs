@@ -53,7 +53,9 @@ static class Safe20FdbTests
                 "delete combination CPM-C2", "slab property SLAB thickness 9",
                 // and safe20-edits5: a point moved, a pattern in use deleted with its loads, footing and mat properties.
                 "move point 113 to 464.64 866.64 as 114, beam B1 relabelled B2", "remove the loads in pattern CPM-LP", "delete load pattern CPM-LP",
-                "delete load case CPM-LP", "add footing slab property CPM-F24 24", "add mat slab property CPM-M30 30", "new frame B2 at Story1: modifiers 1 1 1 0.35 0.35 0.35 1 1" })
+                "delete load case CPM-LP", "add footing slab property CPM-F24 24", "add mat slab property CPM-M30 30", "new frame B2 at Story1: modifiers 1 1 1 0.35 0.35 0.35 1 1",
+                // and safe20-edits6: a one-segment design strip.
+                "add strip CPM-S1 on Story1" })
                 Check(EdbSave.Safe20Writes(step), $"{step} is refused on SAFE 20.1");
             // SAFE 23's list is as PR 619 left it.
             Check(EdbSave.SafeWrites("add point spring PS1") && EdbSave.SafeWrites("add area spring AS1"), "SAFE 23's proven steps changed");
