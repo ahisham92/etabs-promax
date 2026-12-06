@@ -51,14 +51,27 @@ public sealed partial class EdbEdits
             && f.Items[FPointLoads].Items is null && f.Items[FLoads].Items is null && f.Items[FLoads2].Items is null
             && f.Items[FJoints].Items?.Count == 2 && f.Items[FCurve].Class == "CurveData";
         bool Loose(Value f) => Is(f, "Frame", 17) && f.Items![FKind].Number == BraceKind && f.Items[FJoints].Items?.Count == 2 && f.Items[FCurve].Class == "CurveData";
-        var template = frames.LastOrDefault(f => Plain(f) && f.Items![FSection].Number == sectionIndex) ?? frames.LastOrDefault(Plain) ?? frames.LastOrDefault(Loose)
-            ?? throw NoTemplate("a brace");
+        // A model with no brace yet (00-base, every-command test 2026-12-06): a plain column is copied, as ETABS 23.2's own
+        // first brace there is column C1's record but for the kinds, local axes, length, ends and curve (B01, B02 of
+        // braces-first), and field 127's first flag on a brace to the top story (B01: 1; B02: 0, as the column).
+        bool PlainColumn(Value f) => Is(f, "Frame", 17) && f.Items![FKind].Number == ColumnKind && f.Items[FModifier].Class is null && f.Items[FOffset].Class is null
+            && f.Items[FPointLoads].Items is null && f.Items[FLoads].Items is null && f.Items[FLoads2].Items is null
+            && f.Items[FJoints].Items?.Count == 2 && f.Items[FCurve].Class == "CurveData" && f.Items[127].Items is { Count: > 0 };
+        var template = frames.LastOrDefault(f => Plain(f) && f.Items![FSection].Number == sectionIndex) ?? frames.LastOrDefault(Plain) ?? frames.LastOrDefault(Loose);
+        var fromColumn = template is null && !vertical;
+        if (fromColumn) template = frames.FirstOrDefault(PlainColumn);
+        if (template is null) throw NoTemplate("a brace");
+        // The first brace bay of a model with none: ETABS's D1 (B01, B02) is a column bay with its label, its J point and
+        // left selected, which the lines below set.
+        var bayList = Model.Section(BaysSection).Items![vertical ? ColumnBayList : BraceBayList];
+        if (!vertical && bayList.Kind is Kind.List or Kind.ListNoFlag && bayList.Items is null) bayList.Items = [];
         var braceBays = List(BaysSection, vertical ? ColumnBayList : BraceBayList, vertical ? "column bays" : "brace bays");
         int pi = (int)fi[JNumber].Number, pj = (int)fj[JNumber].Number;
         var bay = braceBays.FindIndex(b => Is(b, "LineBay", 1) && b.Items![4].Number == pi && b.Items[5].Number == pj && b.Items[6].Number == delta) + 1;
         if (bay == 0)
         {
-            var bayTemplate = braceBays.LastOrDefault(b => Is(b, "LineBay", 1) && b.Items![6].Number == delta) ?? braceBays.LastOrDefault(b => Is(b, "LineBay", 1)) ?? throw NoTemplate("a brace bay");
+            var bayTemplate = braceBays.LastOrDefault(b => Is(b, "LineBay", 1) && b.Items![6].Number == delta) ?? braceBays.LastOrDefault(b => Is(b, "LineBay", 1))
+                ?? (braceBays.Count == 0 ? List(BaysSection, ColumnBayList, "column bays").FirstOrDefault(b => Is(b, "LineBay", 1)) : null) ?? throw NoTemplate("a brace bay");
             var newBay = Fresh(bayTemplate);
             SetText(newBay.Items![1], BayLabel(braceBays, vertical ? "C" : "D"));
             newBay.Items[4].Number = pi;
@@ -94,6 +107,12 @@ public sealed partial class EdbEdits
         if (f[128].Kind is Kind.Byte or Kind.Int16 or Kind.Int32 or Kind.Int64) f[128].Number = 0;
         frame.Field("One")!.Number = 0;
         frame.Field("Number")!.Number = 0;
+        if (fromColumn)
+        {
+            f[FKind].Number = BraceKind;
+            frame.Field("Kind2")!.Number = 3;
+            f[127].Items![0].Number = fj[JStory].Number == 1 ? 1 : 0;
+        }
         f[FSection].Number = sectionIndex;
         if (f[FAutoMesh].Items?[11].Items?.ElementAtOrDefault(3)?.Field("Section") is { } meshSection) meshSection.Number = sectionIndex;
         if (f[FStationsByLength].Number == 1)
@@ -106,8 +125,13 @@ public sealed partial class EdbEdits
             if (fj[20].Items is { Count: > 0 } mark) mark[0].Number = 1; else throw NoTemplate("a joint's column mark");
         }
         frames.Add(frame);
+        // A joint that held one object and takes the brace as its second gets field 20's flags 2 to 9, as ETABS gave base
+        // joint 1 of 00-base with its column C1 and the new brace (B02 of braces-first), the flags its joints with several
+        // objects hold.
+        var single = new[] { i, j }.Where(x => x.Items![JConnected].Number == 1 && x.Items[20].Items is { Count: >= 10 } fl && Enumerable.Range(2, 8).All(k => fl[k].Number == 0)).ToList();
         Connect(i, FrameObject, frames.Count);
         Connect(j, FrameObject, frames.Count);
+        foreach (var x in single) if (x.Items![JConnected].Number == 2) for (var k = 2; k <= 9; k++) x.Items[20].Items![k].Number = 1;
         Changed();
         return name;
     }
