@@ -92,6 +92,7 @@ public static partial class EdbSave
         VerticalBracesAsColumns(before, target);
         // A notional pattern's row (Auto Notional Loads) goes on the pattern's line, as ETABS's .e2k says it (J02).
         NotionalWords(target);
+        MaterialDampingWords(target);
         RowPatterns(target);
         HingesInFile(file, before, target);
         refused.AddRange(TableRowRefusals(before, target));
@@ -654,6 +655,16 @@ public static partial class EdbSave
             Do($"add concrete {m.Name}", e => { e.AddConcreteMaterial(m.Name, like.Name, fc); e.SetMaterialValues(m.Name, grade, weight, em, um, am); });
         }
         foreach (var m in Enumerable.Reverse(was.Materials).Where(m => now.Materials.All(w => w.Name != m.Name))) Delete(6, $"delete material {m.Name}", e => e.DeleteMaterial(m.Name));
+        // A material's modal damping ratio (its Damping Parameters row, MaterialDampingWords), on a new material after it is
+        // added and on one the file has when it changed (series 3, 149b).
+        foreach (var m in now.Materials)
+        {
+            var w = was.Materials.Find(x => x.Name == m.Name);
+            var ratio = ModalRatio(m);
+            if (w is null ? ratio == 0 : ratio == ModalRatio(w)) continue;
+            var mn = m.Name;
+            Do($"material {mn}: modal damping {N(ratio)}", e => e.SetMaterialModalDamping(mn, ratio));
+        }
 
         // Frame sections: a new concrete rectangle, from a rectangle of the same material the file has.
         foreach (var f in now.FrameSections.Where(f => was.FrameSections.All(w => w.Name != f.Name)))

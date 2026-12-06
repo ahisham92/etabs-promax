@@ -1203,6 +1203,7 @@ foreach (var (name, body) in EdbLinearLinkTests.All()) Test(name, body);
 foreach (var (name, body) in EdbNewSlabSectionTests.All()) Test(name, body);
 foreach (var (name, body) in EdbSaveProbe.All()) Test(name, body);
 foreach (var (name, body) in EdbSaveAnalysisTests.All()) Test(name, body);
+foreach (var (name, body) in EdbFormRowsTests.All()) Test(name, body);
 foreach (var (name, body) in EdbSaveObjects2Tests.All()) Test(name, body);
 foreach (var (name, body) in EdbSaveSteelLoadsTests.All()) Test(name, body);
 foreach (var (name, body) in EdbSaveDesignPrefsTests.All()) Test(name, body);
