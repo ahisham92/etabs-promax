@@ -174,6 +174,7 @@ public static partial class EdbModel
             Combinations();
             AutoConstruction();
             WalkingVibrations();
+            FloorVibrationSets();
             TableSets();
             SteelPreference();
             Tail();
@@ -293,6 +294,9 @@ public static partial class EdbModel
         void Steel(string name, Value s, Value m)
         {
             Line("MATERIAL", name, "FY", N(D(s, 0)), "FU", N(D(s, 1)), "FYE", N(D(s, 2)), "FUE", N(D(s, 3)));
+            // A steel's modal damping ratio, read as a concrete's is (series 3, 149b: the same damping record on every
+            // material): the Damping Parameters row the save writes (every-button test, Ahmed 2026-12-06).
+            if (m.Field("Damping") is { Items: not null } damping && damping.Items[0].Double != 0) Line("MATERIAL", name, "MODALRATIO", N(damping.Items[0].Double));
             // A user curve has no strains or final slope on that line: its points follow as STRAIN STRESS POINTID lines,
             // as for concrete (A992Fy50 in capture b13-sscurves, 2026-12-04).
             var user = I(s, 4) != 1;
@@ -747,6 +751,28 @@ public static partial class EdbModel
                 var (x, y) = (List(w, 8), List(w, 9));
                 for (var k = 0; k < x.Count && k < y.Count; k++) Line("WALKINGVIBRATIONPOINT", name, N(x[k].Double), N(y[k].Double));
             }
+        }
+
+        /// <summary>Floor vibration excitation sets (section 8, the list before the concrete shell preferences), from Q02 of
+        /// batch Q (2026-12-06, Ahmed: the every-button test's set must save): the joints by their unique names, which the
+        /// .e2k gives as point and story; the function and modal case by name. Only the one saved shape (the two unnamed
+        /// numbers 1, Walking) is read; any other is left out, so a save that meets it names it.</summary>
+        void FloorVibrationSets()
+        {
+            if (s8.Field("FloorVibrationSets")?.Items is not { Count: > 0 } all) return;
+            var lines = new List<string[]>();
+            foreach (var x in all)
+            {
+                if (x.Class != "FloorVibrationExcitationData" || I(x, 4) != 1 || I(x, 7) != 1 || I(x, 9) != 1) continue;
+                var (e, r) = (JointAt(x.Field("ExcitationJoint")!.Text), JointAt(x.Field("ResponseJoint")!.Text));
+                if (e is null || r is null || e.Value.Story != r.Value.Story) continue;
+                lines.Add(["FLOORVIBRATIONEXCITATIONSET", Q(x.Field("Name")!.Text), "STORY", Q(e.Value.Story), "TYPE", Q("Walking"), "EXCITATIONPOINT", Q(e.Value.Point),
+                    "RESPONSEPOINT", Q(r.Value.Point), "MODALCASE", Q(x.Field("ModalCase")!.Text), "STEADYSTATEFUNC", Q(x.Field("Function")!.Text),
+                    "HYSTERETICDAMPINGSTIFFNESSCOEF", N(x.Field("Damping")!.Double), "LASTFREQUENCY", N(I(x, 5))]);
+            }
+            if (lines.Count == 0) return;
+            Heading(EdbFloorVibration.Heading);
+            foreach (var l in lines) Line(l);
         }
 
         /// <summary>Database table named sets (section 10), from H18, H18b and H18c of batch H and Example01: cases, combos

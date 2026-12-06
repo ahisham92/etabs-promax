@@ -22,7 +22,7 @@ public static class ExtraTools
         new("define_constraint",
             "Adds, changes or deletes a joint constraint (SAP2000 Define > Joint Constraints): Body, Diaphragm, Plate, Rod, Beam, Equal, Local, Weld or Line. axis (X, Y, Z or Auto) is for diaphragm, plate, rod and beam; dofs (UX..RZ, or U1..R3 for local; default all) for body, equal, local and weld; tolerance for weld. Goes into the .s2k.",
             """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"type":{"type":"string"},"axis":{"type":"string"},"dofs":{"type":"array","items":{"type":"string"}},"tolerance":{"type":"number"},"semi_rigid":{"type":"boolean","description":"Diaphragm: Semi-rigid."},"multi_level":{"type":"boolean","description":"Diaphragm: a different diaphragm constraint for each Z level."}""" + Del + "}}",
-            Ask.Changes, (a, e) => Core(e, m =>
+            Ask.Changes, (a, e) => SapCore(e, m =>
             {
                 var name = a.Need("name");
                 if (a.Flag("delete")) { ExtrasDefs.DeleteConstraint(m, name); return new JsonObject { ["deleted"] = name }; }
@@ -33,7 +33,7 @@ public static class ExtraTools
         new("assign_joint_constraint",
             "Puts joints (point@story) in a joint constraint (Assign > Joint > Constraints); \"\" takes them out of every constraint.",
             """{"type":"object","required":["objects","constraint"],"properties":{"objects":{"type":"array","items":{"type":"string"}},"constraint":{"type":"string"}}}""",
-            Ask.Changes, (a, e) => Core(e, m =>
+            Ask.Changes, (a, e) => SapCore(e, m =>
             {
                 var joints = a.Texts("objects");
                 if (joints.Count == 0) throw new ToolInputException("Name the joints, as point@story.");
@@ -42,7 +42,7 @@ public static class ExtraTools
         new("define_lane",
             "Adds, changes or deletes a lane for moving loads (SAP2000 Define > Moving Loads > Lanes): along frames (label@story, in order), at an offset from them, of a width.",
             """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"frames":{"type":"array","items":{"type":"string"}},"offset":{"type":"number"},"width":{"type":"number"}""" + Del + "}}",
-            Ask.Changes, (a, e) => Core(e, m =>
+            Ask.Changes, (a, e) => SapCore(e, m =>
             {
                 var name = a.Need("name");
                 if (a.Flag("delete")) { ExtrasDefs.DeleteMoving(m, "lane", name); return new JsonObject { ["deleted"] = name }; }
@@ -52,7 +52,7 @@ public static class ExtraTools
         new("define_vehicle",
             "Adds, changes or deletes a vehicle (Define > Moving Loads > Vehicles): a standard one (standard: HL-93K, HL-93M, HL-93S, HS20-44, HS15-44, H20-44, H15-44, P5..P13) or a general one by its axles, front to back, each {load, spacing from the axle before}, and a uniform load along it. scale multiplies it.",
             """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"standard":{"type":"string"},"scale":{"type":"number"},"axles":{"type":"array","items":{"type":"object","properties":{"load":{"type":"number"},"spacing":{"type":"number"}}}},"uniform":{"type":"number"}""" + Del + "}}",
-            Ask.Changes, (a, e) => Core(e, m =>
+            Ask.Changes, (a, e) => SapCore(e, m =>
             {
                 var name = a.Need("name");
                 if (a.Flag("delete")) { ExtrasDefs.DeleteMoving(m, "vehicle", name); return new JsonObject { ["deleted"] = name }; }
@@ -63,7 +63,7 @@ public static class ExtraTools
         new("define_vehicle_class",
             "Adds, changes or deletes a vehicle class (Define > Moving Loads > Vehicle Classes): vehicles, each {vehicle, scale}.",
             """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"vehicles":{"type":"array","items":{"type":"object","properties":{"vehicle":{"type":"string"},"scale":{"type":"number"}}}}""" + Del + "}}",
-            Ask.Changes, (a, e) => Core(e, m =>
+            Ask.Changes, (a, e) => SapCore(e, m =>
             {
                 var name = a.Need("name");
                 if (a.Flag("delete")) { ExtrasDefs.DeleteMoving(m, "vehicle class", name); return new JsonObject { ["deleted"] = name }; }
@@ -74,7 +74,7 @@ public static class ExtraTools
         new("define_moving_case",
             "Adds, changes or deletes a moving load case (Define > Load Cases > Moving Load): assignments, each {class, lanes, scale, min_loaded, max_loaded (0: all its lanes)}.",
             """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"assignments":{"type":"array","items":{"type":"object","properties":{"class":{"type":"string"},"lanes":{"type":"array","items":{"type":"string"}},"scale":{"type":"number"},"min_loaded":{"type":"integer"},"max_loaded":{"type":"integer"}}}}""" + Del + "}}",
-            Ask.Changes, (a, e) => Core(e, m =>
+            Ask.Changes, (a, e) => SapCore(e, m =>
             {
                 var name = a.Need("name");
                 if (a.Flag("delete")) { ExtrasDefs.DeleteMoving(m, "moving load case", name); return new JsonObject { ["deleted"] = name }; }
@@ -259,6 +259,17 @@ public static class ExtraTools
     ];
 
     private static bool Has(JsonElement a, string name) => a.ValueKind == JsonValueKind.Object && a.TryGetProperty(name, out var v) && v.ValueKind != JsonValueKind.Null;
+
+    /// <summary>
+    /// Joint constraints and moving loads are SAP2000's own: an ETABS model takes only ETABS's input (Ahmed 2026-12-05,
+    /// "exactly the ETABS input as is"), so they are refused on it; a model made for SAP2000 (set_model_program) takes them.
+    /// </summary>
+    private static JsonNode SapCore(ICsiLink e, Func<StructuralModel, JsonNode> work)
+    {
+        if (Offline(e).Model.Target is ProgramOptions.Etabs or "")
+            throw new ToolInputException($"{StructuralModel.TargetName(ProgramOptions.Etabs)} has no joint constraints or moving loads: they are {StructuralModel.TargetName(ProgramOptions.Sap2000)}'s. Make the model for it first (set_model_program).");
+        return Core(e, work);
+    }
 
     private static JsonNode Core(ICsiLink e, Func<StructuralModel, JsonNode> work)
     {
