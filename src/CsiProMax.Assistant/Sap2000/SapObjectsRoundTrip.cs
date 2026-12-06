@@ -15,7 +15,7 @@ namespace CsiProMax.Assistant.Sap2000;
 /// </summary>
 public static class SapObjectsRoundTrip
 {
-    public const string Cable = "CPM-CAB", Tendon = "CPM-TEN", LinkProperty = "CPM-LLIN", Solid = "CPM-SOLID";
+    public const string Cable = "CPM-CAB", Tendon = "CPM-TEN", LinkProperty = "CPM-SLLIN", Solid = "CPM-SOLID";
 
     /// <summary>What the Modeler drew: kind, SAP2000's name for it, its joints' points and its property.</summary>
     private static readonly List<(string Kind, string Name, double[][] Points, string Property)> Drawn = [];
