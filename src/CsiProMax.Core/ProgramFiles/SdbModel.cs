@@ -1345,6 +1345,14 @@ public static class SdbModel
                     }
                 }
                 if (type is not (1 or 2)) continue; // a nonlinear static case lists its loads in the same table (SAP2000 26.3 export)
+                // A nonlinear static case's geometric nonlinearity: the second byte of its nonlinearity block, 1 for P-Delta
+                // (sap-kinds-am N01, ULT-NL), 0 as in every linear case. Other values were in no save and give no row.
+                if (type == 2 && c.Field("Nonlinearity") is { Items: [{ Kind: Kind.Raw, Bytes.Length: > 1 } nl] } && nl.Bytes[1] is 0 or 1)
+                {
+                    var p = Row("CASE - STATIC 4 - NONLINEAR PARAMETERS");
+                    Add(p, "Case", name, from + ".Name");
+                    Add(p, "GeoNonLin", nl.Bytes[1] == 1 ? "P-Delta" : "None", from + ".Nonlinearity[0] byte 1");
+                }
                 var loads = List(c, "Loads");
                 for (var k = 0; k < loads.Count; k++)
                 {
