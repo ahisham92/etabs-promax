@@ -1,0 +1,166 @@
+using System.Globalization;
+using static CsiProMax.ProgramFiles.RecordLayouts;
+
+namespace CsiProMax.ProgramFiles;
+
+/// <summary>
+/// SAP2000 solids (Draw > Draw Solid, Assign > Solid > Edge Constraints, Edit > Delete) written into the .SDB as SAP2000
+/// 26.3 wrote them (sap-kinds-am S01 to S06 on the pile model P01, Ahmed's PC, 2026-12-06; Ahmed asked for every Engine
+/// solid tool to save into the .SDB):
+/// <list type="bullet">
+/// <item>S01: PropSolid.SetProp("SOLID1", 35/45, 0, 0, 0, True) on a model whose only solid property is Solid1 renames
+/// that one in place (SAP2000's names ignore case): name, GUID emptied, colour Green (65280).</item>
+/// <item>S02: a solid at eight joints added on their own (PointObj.AddCartesian, then SolidObj.AddByPoint): one
+/// S_SOLIDOBJECTS@3 record in the list right after the areas, its joints' places, its property's place, eight joint
+/// volumes and its centre; each joint lists it as object kind 6. A joint added on its own keeps -1 in field 16.</item>
+/// <item>S03: a solid by coordinates whose bottom is area 62's joints (138, 154, 156, 155) and whose top is four new
+/// joints (made with it: field 16 0); S04: a second one on its top face, sharing four joints.</item>
+/// <item>S05: SolidObj.SetEdgeConstraint(1, True): the whole number after the raw block is -1 (0 when off).</item>
+/// <item>S06: SolidObj.Delete(1), the only solid: the list is empty again, the joints no longer list it, and the four
+/// joints made with it go (as an area's do).</item>
+/// </list>
+/// The record of a new solid is a copy of S02's own record (below), with
+/// the name, GUID, joints, property, joint volumes and centre set. No other list changed in the saves (no group, no
+/// constraint). Deleting a solid that is not the last one is refused: no save showed the places after it moving.
+/// </summary>
+public sealed partial class SdbEdits
+{
+    // A joint's connected object kind for a solid (S02, S03: field 35 holds 6).
+    const int SolidObject = 6;
+
+    /// <summary>Solid 1 of sap-kinds-am S02 (SAP2000 26.3, 2026-12-06) byte for byte: a solid of SOLID1 at joints 7293 to
+    /// 7300 of the pile model, a 1 m box at (100, 100, 0).</summary>
+    const string SolidRecordS02 = "010E535F534F4C49444F424A454354530300000001312466663065363437312D366664322D346436382D623937312D35636536346661643539336301080000007D1C00007E1C00007F1C0000801C0000811C0000821C0000831C0000841C000001000000010000000108000000020000000000C03F010000000000C03F010000000000C03F010000000000C03F010000000000C03F010000000000C03F010000000000C03F010000000000C03F0103000000FFFFFFFFFF1F5940FFFFFFFFFF1F5940000000000000E03F000000000000000000000000000000000000000000000000000000001F00000001155459566563746F7253706563696669636174696F6E0100000001000000010000000300000001000000000000000000000000000000000000000000000000000000000000000000F03F01155459566563746F7253706563696669636174696F6E01000000010000000100000001000000020000000000000000000000000000000000F03F00000000000000000000000000000000010300000003000000000000000000F03F000000000000000000000000000000000000000000000000000000000000F03F000000000000000000000000000000000000000000000000000000000000F03F010300000003000000000000000000F03F000000000000000000000000000000000000000000000000000000000000F03F000000000000000000000000000000000000000000000000000000000000F03F0100010A00000001010101010101010101010A00000001010101010101010101010B000000060000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000101000000000000000000000000000000000000000000000000000000000000";
+
+    /// <summary>Adds a solid property or, when the model has one of the same name in another case, sets that one, as
+    /// PropSolid.SetProp(name, material, 0, 0, 0, True) does (S01: Solid1 became SOLID1 of 35/45, its GUID empty and the
+    /// colour given). A new one is a copy of the model's first solid property.</summary>
+    public void SetSolidProperty(string name, string material, long color)
+    {
+        Unlocked();
+        var list = List("SolidProperties");
+        var mat = List("Materials").FindIndex(m => m.Field("Name")?.Text == material);
+        if (mat < 0) throw new InvalidDataException($"The model has no material {material}.");
+        var sp = list.FirstOrDefault(x => x.Field("Name")?.Text.Equals(name, StringComparison.OrdinalIgnoreCase) == true);
+        if (sp is null)
+        {
+            var template = list.FirstOrDefault() ?? throw NoTemplate("a solid property");
+            if (!Is(template, "SOLIDPROPERTYARRAY", 1) || template.Items![1].Kind != Kind.Text) throw Refused("a solid property record of a shape not seen");
+            sp = Clone(template);
+            list.Add(sp);
+            Recount("SolidProperties");
+        }
+        if (!Is(sp, "SOLIDPROPERTYARRAY", 1) || sp.Items![1].Kind != Kind.Text) throw Refused("a solid property record of a shape not seen");
+        if (sp.Field("MaterialAngles")?.Items is { } angles && angles.Any(a => a.Double != 0)) throw Refused($"solid property {name}, which has material angles");
+        if (sp.Field("IncompatibleModes")!.Number == 0) throw Refused($"solid property {name} without incompatible modes");
+        SetText(sp.Field("Name")!, name);
+        SetText(sp.Items[1], "");
+        sp.Field("Material")!.Number = mat + 1;
+        sp.Field("Color")!.Number = color;
+    }
+
+    /// <summary>Adds a solid on eight joints the model has (SAP2000's order: the bottom four, then the top four), with a
+    /// solid property by name, as SolidObj.AddByPoint and AddByCoord do (S02, S03, S04): the next number name.</summary>
+    /// <returns>The solid's name.</returns>
+    public string AddSolid(IReadOnlyList<string> joints, string property, string? name = null)
+    {
+        Unlocked();
+        if (joints.Count != 8) throw new ArgumentException("A solid has eight joints.");
+        var points = List("Points");
+        var corners = joints.Select(n => Find(points, JName, n, "joint", "S_POINTOBJECTS", 3)).ToList();
+        if (corners.Distinct().Count() != 8) throw new ArgumentException("A solid names a joint twice.");
+        var prop = List("SolidProperties").FindIndex(x => x.Field("Name")?.Text == property);
+        if (prop < 0) throw new InvalidDataException($"The model has no solid property {property}.");
+        var list = List("Solids", create: true);
+        name ??= NextNumber(list, 0);
+        Unique(list, 0, name, "solid");
+        // Always S02's record: a solid the model has may differ from a new one in its edge constraint and display flags.
+        var solid = Model.Layouts.ReadRecord(Convert.FromHexString(SolidRecordS02), Model.Version);
+        if (!Is(solid, "S_SOLIDOBJECTS", 3)) throw NoTemplate("a solid");
+        SetText(solid.Field("Guid")!, Guid.NewGuid().ToString("D"));
+        SetText(solid.Field("Name")!, name);
+        SetIntList(solid.Field("Joints")!, corners.Select(c => (long)(points.IndexOf(c) + 1)).ToArray());
+        solid.Field("Property")!.Number = prop + 1;
+        var q = corners.Select(c => new[] { c.Items![JX].Double, c.Items[JY].Double, c.Items[JZ].Double }).ToArray();
+        var (volumes, centre) = SolidGeometry(q);
+        SetDoubles(solid.Field("Weights")!, volumes);
+        SetDoubles(solid.Field("Centre")!, centre);
+        solid.Field("EdgeConstraint")!.Number = 0;
+        list.Add(solid);
+        Recount("Solids");
+        foreach (var c in corners) { Connect(c, SolidObject, list.Count); NewObject(c, JFlags, JFlags2); }
+        return name;
+    }
+
+    /// <summary>Each joint's share of a solid's volume (2 x 2 x 2 Gauss points over the eight-joint brick, coordinates from
+    /// its first joint) and its centre (the joints weighted by those shares, which gives SAP2000's centre to the bit from
+    /// SAP2000's own shares on S02 and S03). The shares come within two units in the last place of SAP2000's (S02, S03).</summary>
+    public static (double[] Volumes, double[] Centre) SolidGeometry(double[][] q)
+    {
+        int[][] s = [[-1, -1, -1], [1, -1, -1], [-1, 1, -1], [1, 1, -1], [-1, -1, 1], [1, -1, 1], [-1, 1, 1], [1, 1, 1]];
+        var x = q.Select(p => new[] { p[0] - q[0][0], p[1] - q[0][1], p[2] - q[0][2] }).ToArray();
+        var g = 1 / Math.Sqrt(3);
+        var w = new double[8];
+        foreach (var a in new[] { -g, g })
+            foreach (var b in new[] { -g, g })
+                foreach (var c in new[] { -g, g })
+                {
+                    double H(int sg, double t) => (1 + sg * t) / 2;
+                    var j = new double[3, 3];
+                    var n = new double[8];
+                    for (var i = 0; i < 8; i++)
+                    {
+                        var (hx, hy, hz) = (H(s[i][0], a), H(s[i][1], b), H(s[i][2], c));
+                        n[i] = hx * hy * hz;
+                        var d = new[] { s[i][0] / 2.0 * hy * hz, s[i][1] / 2.0 * hx * hz, s[i][2] / 2.0 * hx * hy };
+                        for (var r = 0; r < 3; r++) for (var k = 0; k < 3; k++) j[r, k] += d[r] * x[i][k];
+                    }
+                    var det = j[0, 0] * (j[1, 1] * j[2, 2] - j[1, 2] * j[2, 1]) - j[0, 1] * (j[1, 0] * j[2, 2] - j[1, 2] * j[2, 0]) + j[0, 2] * (j[1, 0] * j[2, 1] - j[1, 1] * j[2, 0]);
+                    // Corners in another order than SAP2000's (switch_solid_faces, Add Solids between Areas) turn the brick inside out.
+                    det = Math.Abs(det);
+                    for (var i = 0; i < 8; i++) w[i] += n[i] * det;
+                }
+        if (w.Any(v => !(v > 0))) throw Refused("a solid with no volume (its eight corners on one plane or line); SAP2000's joint volumes and centre of such a solid were not in the saves");
+        var centre = new double[3];
+        for (var k = 0; k < 3; k++)
+        {
+            double sum = 0, total = 0;
+            for (var i = 0; i < 8; i++) { sum += w[i] * q[i][k]; total += w[i]; }
+            centre[k] = sum / total;
+        }
+        return (w, centre);
+    }
+
+    /// <summary>Turns a solid's edge constraint on or off, as SolidObj.SetEdgeConstraint does (S05: -1 on).</summary>
+    public void SetSolidEdgeConstraint(string solid, bool on)
+    {
+        Unlocked();
+        var s = Find(List("Solids"), 0, solid, "solid", "S_SOLIDOBJECTS", 3);
+        s.Field("EdgeConstraint")!.Number = on ? -1 : 0;
+    }
+
+    /// <summary>Deletes the last solid, as SolidObj.Delete does (S06): its joints no longer list it, and a joint made with
+    /// it and left with nothing connected goes too.</summary>
+    public void DeleteSolid(string name)
+    {
+        Unlocked();
+        var points = List("Points");
+        var solids = List("Solids");
+        var s = Find(solids, 0, name, "solid", "S_SOLIDOBJECTS", 3);
+        if (s != solids[^1]) throw Refused($"deleting solid {name}, which is not the last one; the places of the solids after it would move, which the saves did not show");
+        var place = solids.Count;
+        var joints = (s.Field("Joints")!.Items ?? throw NoTemplate("a solid's joints")).Select(j => j.Number).Distinct().ToList();
+        var orphans = joints.Where(j => Item(points, (int)j, "joint").Items![JTypes].Items?.Count == 1
+            && Item(points, (int)j, "joint").Items![JFree].Number == 0
+            && !(root.Field("JointForceLoads")?.Items ?? []).Any(r => r.Field("Point")?.Number == j)).ToList();
+        foreach (var j in joints) Disconnect(Item(points, (int)j, "joint"), SolidObject, place);
+        solids.RemoveAt(place - 1);
+        var list = root.Field("Solids")!;
+        if (solids.Count == 0) { list.Items = null; list.Rows = list.Columns = 0; }
+        else Recount("Solids");
+        foreach (var j in orphans.OrderDescending()) RemoveJoint((int)j);
+    }
+
+    /// <summary>The solids' names in the model, in their places.</summary>
+    public IReadOnlyList<string> SolidNames => (root.Field("Solids")?.Items ?? []).Select(s => s.Field("Name")?.Text ?? "").ToList();
+}

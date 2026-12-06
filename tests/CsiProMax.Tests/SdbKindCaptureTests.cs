@@ -60,8 +60,8 @@ static class SdbKindCaptureTests
             new SdbEdits(again).DeleteReferenceLine("RL1");
             Check(again.Write().AsSpan().SequenceEqual(ProgramModel.Open(ProgramFile.Read(bytes)).Write()), "deleting the line did not give the file's bytes back");
         });
-        // A line the saves did not show (three points) stays refused by name; the straight one is written.
-        yield return ("SDB kinds: a general reference line of three points is refused by name, a straight one written", () =>
+        // A line of three straight plan points is written (sap-kind-cd R03 showed SAP2000's record), as the two-point one is.
+        yield return ("SDB kinds: a general reference line of three points is written, as a straight one is", () =>
         {
             var source = Path.Combine(Path.GetTempPath(), "cpm-sapkind-model.sdb");
             var output = Path.Combine(Path.GetTempPath(), "cpm-sapkind-out.sdb");
@@ -80,7 +80,7 @@ static class SdbKindCaptureTests
                 return now;
             }
             var bent = SdbSave.Save(source, With([0, 0], [3, 0], [3, 3]), output);
-            Check(!bent.Written && bent.Refused.Any(x => x.StartsWith("general reference line BTN REF", StringComparison.Ordinal)), "three points: " + string.Join(" | ", bent.Refused));
+            Check(bent.Written && bent.Edits.Contains("add general reference line BTN REF through 3 points"), "three points: " + string.Join(" | ", bent.Refused.Concat(bent.Edits)));
             var straight = SdbSave.Save(source, With([1, 28.755], [6, 28.755]), output);
             Check(straight.Written && straight.Edits.Contains("add general reference line BTN REF from (1, 28.755) to (6, 28.755)"), "straight: " + string.Join(" | ", straight.Refused.Concat(straight.Edits)));
             File.Delete(source); File.Delete(output);
@@ -159,6 +159,28 @@ static class SdbKindCaptureTests
             }
             if (!string.IsNullOrEmpty(abcm) && Directory.Exists(abcm) && File.Exists(d19011))
                 Same(failures, "S00-C1 add", d19011!, Path.Combine(abcm, "S00-C1-refline.sdb"), add);
+            if (failures.Count > 0) throw new Exception(string.Join("\n", failures));
+        });
+
+        // sap-kind-cd R03 (pile model, BTN REF through (1, 28.755), (6, 28.755), (6, 33.755): SAP2000 keeps the last S as
+        // 10.000000000000004, the summed plan lengths) and R04 (the two-point line rising to Z 2 at its end).
+        yield return ("SDB kinds: a general reference line of three points, and one with Z, gives SAP2000's own records (CPM_SAP_KIND_CD)", () =>
+        {
+            var cd = Environment.GetEnvironmentVariable("CPM_SAP_KIND_CD");
+            var p01 = Environment.GetEnvironmentVariable("CPM_SAP_P01");
+            if (string.IsNullOrEmpty(cd) || !Directory.Exists(cd) || !File.Exists(p01)) return;
+            var failures = new List<string>();
+            Same(failures, "R03 three points", p01!, Path.Combine(cd, "R03.sdb"), "add general reference line BTN REF through 3 points");
+            Same(failures, "R04 Z 2", p01!, Path.Combine(cd, "R04.sdb"), "add general reference line BTN REF through 2 points");
+            foreach (var f in new[] { "R03", "R04" })
+            {
+                var output = Path.Combine(Path.GetTempPath(), "cpm-sapkind-rb.sdb");
+                SdbSave.Save(p01!, Of(Path.Combine(cd, f + ".sdb")), output);
+                var want = Rows(CsiTableText.Parse(File.ReadAllText(Path.Combine(cd, f + ".$2k"))), "GENERAL REFERENCE LINE 0");
+                var got = Rows(Of(output), "GENERAL REFERENCE LINE 0");
+                if (!want.SequenceEqual(got)) failures.Add(f + " read-back: " + string.Join(" | ", got.Except(want).Take(4)) + " (SAP2000: " + string.Join(" | ", want.Except(got).Take(4)) + ")");
+                File.Delete(output);
+            }
             if (failures.Count > 0) throw new Exception(string.Join("\n", failures));
         });
     }

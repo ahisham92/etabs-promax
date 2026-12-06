@@ -117,6 +117,25 @@ static class EdbSmallSampleTests
             Check(!CsiProMax.ProgramFiles.EdbSave.Open(work).AreaLoads.Any(l => CsiProMax.Model.LoadSets.SetOf(l) is not null), "the set taken off F1");
             File.Delete(work);
         });
+        // Every-command test on 00-base (2026-12-06): assign_frame_data cardinal 8 on a beam read back with OFFSETSYS LOCAL
+        // and TRANSFORMSTIFF "Yes" that the Engine's line did not have. The point alone is written, as ETABS keeps a beam
+        // drawn at a cardinal point (B608 of the run copy), and reads back as the Engine has it.
+        yield return ("edb save: a cardinal point by assign_frame_data reads back as the Engine's line, on 00-base", () =>
+        {
+            var work = Path.Combine(Path.GetTempPath(), "cpm-cardinal-" + Guid.NewGuid().ToString("N") + ".EDB");
+            File.Copy(Path.Combine(samples, "edits", "00-base.EDB"), work);
+            var engine = new CsiProMax.Assistant.Etabs.OfflineEtabs();
+            engine.Replace(CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(work)!.Model, "");
+            var ctx = new CsiProMax.Assistant.FieldContext(CsiProMax.Assistant.Etabs.CsiProgram.Etabs, Path.GetTempPath(), engine);
+            ctx.Offer(CsiProMax.Assistant.Tools.PropertyTools.All);
+            ctx.Call("assign_frame_data", """{"objects":["B3@Story1"],"cardinal":8}""");
+            var said = engine.SaveIntoOpenedFile() ?? "";
+            Check(!said.Contains("Not saved"), "not saved: " + said);
+            var line = CsiProMax.ProgramFiles.EdbSave.Open(work).LineAssigns.Single(x => x.Label == "B3" && x.Story == "Story1");
+            var words = string.Join(" ", line.Extra.SelectMany(l => l));
+            Check(words.Contains("CARDINALPT 8") && !words.Contains("TRANSFORMSTIFF") && !words.Contains("OFFSETSYS"), "B3 reads back as " + words);
+            File.Delete(work);
+        });
         // The same through the save from 129 of series 3 gives ETABS's own 131 (SET1: Dead 1.1, Live 2.2 kN/m2 on slab 1;
         // the file is in N, mm, and the rows give the values ETABS's own unit change left in it).
         yield return ("edb save: a new load set and its slab are ETABS's own 130/131 of series 3", () =>

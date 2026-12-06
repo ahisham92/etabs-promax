@@ -71,8 +71,7 @@ public sealed partial class EdbEdits
         if (f[12].Items!.Any(x => x.Number != 0)) throw Refused($"a link like {like}, which has fixed directions");
         if (f[15].Items is not { Count: 30 } p || f[29].Items is not (null or { Count: 0 } or [{ Items: null }]) || f[28].Number != 0)
             throw NoTemplate("a linear link of the proven format (I01)");
-        if (!Same(f[34].Double, common.DefLength) || !Same(f[35].Double, common.DefArea))
-            throw Refused($"a line or area spring length or area other than the linear link's ({N(f[34].Double)}, {N(f[35].Double)})");
+        SetSpringFactors(f, common);
         foreach (var k in new[] { 9, 10, 11, 13, 14 }) foreach (var x in f[k].Items!) SetDouble(x, 0);
         foreach (var x in f[17].Items!) x.Number = 0;
         foreach (var x in f[18].Items!) x.Number = 0;
@@ -152,8 +151,7 @@ public sealed partial class EdbEdits
         if (f[13].Items is not { Count: 21 } || f[14].Items is not { Count: 21 } || f[16].Items is not { Count: 4 } || f[40].Items is not { Count: 6 } flags || flags.Any(x => x.Number != 0)
             || accept is not { Count: 6 } || accept.Any(a => a.Items is not { Count: 6 }))
             throw NoTemplate("a linear link of the proven format (I01), without acceptance criteria");
-        if (!Same(f[34].Double, s.Common.DefLength) || !Same(f[35].Double, s.Common.DefArea))
-            throw Refused($"a line or area spring length or area other than the linear link's ({N(f[34].Double)}, {N(f[35].Double)})");
+        SetSpringFactors(f, s.Common);
         foreach (var k in new[] { 9, 10, 11 }) foreach (var x in f[k].Items!) SetDouble(x, 0);
         foreach (var x in f[18].Items!) x.Number = 0;
         for (var d = 0; d < 6; d++) { f[17].Items![d].Number = s.Status[d] > 0 ? 1 : 0; f[12].Items![d].Number = s.Status[d] == 2 ? 1 : 0; }
@@ -175,6 +173,21 @@ public sealed partial class EdbEdits
         f[LinkColour].Number = BatchHLinkColour;
         list.Add(copy);
         Changed();
+    }
+
+    /// <summary>The length for line springs and area for area springs (Factors For Line and Area Springs) in fields 34 and
+    /// 35, in the file's own units: I01 (kN-m run copy) holds 1 and 1, the 00-base sample (mm) 1000 and 1000000, so the
+    /// record keeps the model's present units, as the reader gives them back (EdbSave.Links). A link whose rows leave
+    /// them out keeps the copied link's. Before 2026-12-06 any other value was refused, which refused every link of the
+    /// form on a model in mm (every-command test on 00-base).</summary>
+    static void SetSpringFactors(List<Value> f, LinkCommon c)
+    {
+        foreach (var (k, v, what) in new[] { (34, c.DefLength, "length for line springs"), (35, c.DefArea, "area for area springs") })
+        {
+            if (double.IsNaN(v)) continue;
+            if (!double.IsFinite(v) || v <= 0) throw Refused($"a {what} of {N(v)}; it must be more than 0");
+            SetDouble(f[k], v);
+        }
     }
 
     static bool Same(double a, double b) => Math.Abs(a - b) <= 1e-9 * Math.Max(1, Math.Abs(b));

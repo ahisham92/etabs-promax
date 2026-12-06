@@ -2887,6 +2887,7 @@ public sealed partial class SdbEdits
         void Down(Value? v) { if (v is not null && v.Number > place) v.Number--; }
         foreach (var fr in List("Frames")) { Down(fr.Items![FJointI]); Down(fr.Items[FJointJ]); }
         foreach (var a in root.Field("Areas")?.Items ?? []) foreach (var j in a.Items![AJoints].Items ?? []) Down(j);
+        foreach (var so in root.Field("Solids")?.Items ?? []) foreach (var j in so.Field("Joints")?.Items ?? []) Down(j);
         if (root.Field("Restraints") is { Items: { } restraints } rl)
         {
             restraints.RemoveAll(r => r.Field("Point")?.Number == place);
