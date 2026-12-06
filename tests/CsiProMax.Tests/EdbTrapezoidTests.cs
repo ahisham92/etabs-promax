@@ -37,6 +37,22 @@ static class EdbTrapezoidTests
                 var r = EdbSave.Save(copy, model, Path.Combine(Path.GetTempPath(), "cpm-edbsave-trapezoid-rows.EDB"));
                 Check(r.Written, "refused: " + string.Join("; ", r.Refused));
             });
+        // A plan point with nothing on it (the Engine keeps one after join frames or replace floors) is no loss: the save
+        // goes ahead and the Engine drops it, as the file has none (every-button test 2026-12-06, POINT 20948/20954).
+        if (Environment.GetEnvironmentVariable("CPM_BIG_TEST") is { Length: > 0 } big3)
+            yield return ("edb save: a plan point nothing stands on is no loss on the run copy", () =>
+            {
+                var copy = Path.Combine(big3, "models", "run-copy.EDB");
+                var model = EdbSave.Open(copy);
+                model.Points.Add(new CsiProMax.Model.PlanPoint { Name = "99991", X = 278.77042, Y = 312.2256 });
+                var rect = model.FrameSections.First(f => f.Shape == "Concrete Rectangular");
+                var k = rect.Number("D")!.Value < 10 ? 1 : 1000;
+                CsiProMax.Model.FrameTableShapes.Set(model, "CPM-TRAP", null, "Concrete Trapezoid", rect.Material,
+                    new Dictionary<string, string> { ["t3"] = E2kNumber(0.6 * k), ["t2"] = E2kNumber(0.4 * k), ["t2b"] = E2kNumber(0.3 * k) });
+                var r = EdbSave.Save(copy, model, Path.Combine(Path.GetTempPath(), "cpm-edbsave-lone-point.EDB"));
+                Check(r.Written, "refused: " + string.Join("; ", r.Refused));
+                Check(model.Points.All(p => p.Name != "99991"), "the Engine still holds the lone plan point");
+            });
         if (Environment.GetEnvironmentVariable("CPM_EDB_SAMPLES") is not { Length: > 0 } samples || !File.Exists(Path.Combine(samples, "defs-K", "K04-trapezoids.EDB"))) yield break;
         yield return ("edb edits: concrete trapezoids match K04's (J within 8e-5, accepted; the rest to the 9th digit or better)", () =>
         {

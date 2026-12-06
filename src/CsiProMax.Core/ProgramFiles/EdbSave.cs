@@ -22,6 +22,17 @@ public static partial class EdbSave
     /// the Engine drops them too (<see cref="DropLoneJoints"/>).</summary>
     public sealed record Result(bool Written, IReadOnlyList<string> Edits, IReadOnlyList<string> Refused, StructuralModel? Saved = null, IReadOnlyList<string>? Dropped = null);
 
+    /// <summary>A POINT line whose plan point no joint assignment, frame, area or carried line of <paramref name="m"/> names.</summary>
+    static bool LonePlanPoint(string line, StructuralModel m)
+    {
+        var t = E2kText.Tokenize(line);
+        if (t.Count < 3 || t[0] != "POINT") return false;
+        var n = t[1].Trim('"');
+        if (m.PointAssigns.Any(a => a.Point == n) || m.Lines.Any(l => l.PointI == n || l.PointJ == n) || m.Areas.Any(a => a.PointNames.Contains(n))) return false;
+        var quoted = "\"" + n + "\"";
+        return !m.Passthrough.Any(r => r.Lines.Any(l => l.Contains(quoted, StringComparison.Ordinal)));
+    }
+
     /// <summary>Takes out of the Engine's model what ETABS deleted with the objects: the lines read back without them
     /// (plan points, joint assignments, joint loads, group entries) of the deleted objects' ends.</summary>
     public static void DropLoneJoints(StructuralModel m, IReadOnlyList<string> dropped)
@@ -197,6 +208,16 @@ public static partial class EdbSave
             // The Engine's own case for its new pattern (add_load_pattern makes one, linear static of that pattern) is
             // ETABS's own case in other words: the file's is taken (OfflineEtabs adopts the saved cases).
             && !(d.StartsWith("only in the Engine: LOADCASE ", StringComparison.Ordinal) && added.Any(a => d["only in the Engine: ".Length..].StartsWith("LOADCASE " + a + " ", StringComparison.Ordinal)))).ToList();
+        }
+        // A plan point nothing stands on (no joint, frame, area or other line names it) is no part of the model: the
+        // Engine keeps such points after some tools (join frames, replace floors) and ETABS keeps one after others; a
+        // POINT line one side has with nothing on it is no loss (every-button test 2026-12-06: POINT 20941/20948/20954).
+        var loneEngine = differ.Where(d => d.StartsWith(engineOnly, StringComparison.Ordinal) && LonePlanPoint(d[engineOnly.Length..], target)).ToList();
+        var loneFile = differ.Where(d => d.StartsWith(fileOnly, StringComparison.Ordinal) && LonePlanPoint(d[fileOnly.Length..], back)).ToList();
+        if (loneEngine.Count + loneFile.Count > 0)
+        {
+            foreach (var d in loneEngine) { var n = E2kText.Tokenize(d[engineOnly.Length..])[1].Trim('"'); target.Points.RemoveAll(p => p.Name == n); }
+            differ = differ.Except(loneEngine).Except(loneFile).ToList();
         }
         // A code load reads back as ETABS's own automatic load line, not as the Engine's story forces: the forces are the
         // Engine's preview of what ETABS works out on its run, and its line must be in the file as planned.
