@@ -80,7 +80,7 @@ public static partial class EdbModel
                     var rd = supports[k].Field("RD")!.Double;
                     var (x, y) = PlanAt(plan, rd);
                     var z = spans.Count == 0 ? TendonDatum(t) : k < spans.Count ? spans[k].Field("ZL")!.Double : spans[^1].Field("ZR")!.Double;
-                    Line("TENDONSP", name, story, "SUPPNUM", (k + 1).ToString(CultureInfo.InvariantCulture), "SUPPORTTYPE", Q(I(supports[k], 0) == 0 ? "None" : "Type" + I(supports[k], 0)),
+                    Line("TENDONSP", name, story, "SUPPNUM", (k + 1).ToString(CultureInfo.InvariantCulture), "SUPPORTTYPE", Q(I(supports[k], 0) switch { 0 => "None", 5 => "ColumnStripSpine", var n => "Type" + n }),
                         "RD", N(rd), "GLOBALX", Derived(x), "GLOBALY", Derived(y), "GLOBALZ", N(z));
                 }
             }
@@ -93,8 +93,9 @@ public static partial class EdbModel
                 for (var k = 0; k < spans.Count; k++)
                 {
                     var s = spans[k];
-                    // ETABS 23.2 calls a lone span between two supports of type None "Right Cantilever" (W01, W02).
-                    var label = spans.Count == 1 ? "Right Cantilever" : "Span " + (k + 1).ToString(CultureInfo.InvariantCulture);
+                    // ETABS 23.2 calls a lone span between two supports of type None "Right Cantilever" (W01, W02), and of two
+                    // spans the first "Left Cantilever" and the last "Right Cantilever" (W08).
+                    var label = k == spans.Count - 1 ? "Right Cantilever" : k == 0 ? "Left Cantilever" : "Span " + (k + 1).ToString(CultureInfo.InvariantCulture);
                     Line("TENDONVP", name, story, "SPANNUM", (k + 1).ToString(CultureInfo.InvariantCulture), "SPANLABEL", Q(label), "SPANTYPE", Q(Word(TendonSpanTypes, I(s, 0))),
                         "L", N(s.Field("L")!.Double), "A", Derived(s.Field("A")!.Double), "B", Derived(s.Field("B")!.Double), "C", Derived(s.Field("C")!.Double),
                         "ZL", Derived(s.Field("ZL")!.Double - datum), "ZC", Derived(s.Field("ZC")!.Double - datum), "ZR", Derived(s.Field("ZR")!.Double - datum));
@@ -127,7 +128,7 @@ public static partial class EdbModel
             var sections = Records(s2, 7).Select(r => r.Field("Name")!.Text).ToList();
             foreach (var t in tendons)
                 Line("TENDONASSIGN", Q(t.Field("Name")!.Text), Q(Story(t.Field("Story")!.Number)), "PROPERTY", Q(Name(sections, t.Field("Section")!.Number)),
-                    "NUMSTRANDS", t.Field("Strands")!.Number.ToString(CultureInfo.InvariantCulture), "BONDED", Q(t.Field("Bonded")!.Number != 0 ? "YES" : "NO"));
+                    "NUMSTRANDS", t.Field("Strands")!.Number.ToString(CultureInfo.InvariantCulture), "BONDED", Q(t.Field("Bonding")!.Number == 1 ? "YES" : "NO")); // 1 bonded (W04, W10), 2 unbonded
         }
 
         void TendonLoads()

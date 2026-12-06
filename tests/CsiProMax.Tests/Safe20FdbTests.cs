@@ -50,7 +50,12 @@ static class Safe20FdbTests
                 // and safe20-edits4: springs assigned, modifiers, a release, a temperature load, a deleted combination, a thickness.
                 "area F12 at Story1: area spring CPM-AS1", "joint 6 at Story1: point spring CPM-PS1", "area F12 at Story1: modifiers 1 1 1 0.25 0.25 0.25 1 1 1 1",
                 "frame B1 at Story1: modifiers 1 1 1 0.35 0.35 0.35 1 1", "frame B1 at Story1: release M3J", "area F12 at Story1: temperature 20 in Live",
-                "delete combination CPM-C2", "slab property SLAB thickness 9" })
+                "delete combination CPM-C2", "slab property SLAB thickness 9",
+                // and safe20-edits5: a point moved, a pattern in use deleted with its loads, footing and mat properties.
+                "move point 113 to 464.64 866.64 as 114, beam B1 relabelled B2", "remove the loads in pattern CPM-LP", "delete load pattern CPM-LP",
+                "delete load case CPM-LP", "add footing slab property CPM-F24 24", "add mat slab property CPM-M30 30", "new frame B2 at Story1: modifiers 1 1 1 0.35 0.35 0.35 1 1",
+                // and safe20-edits6: a one-segment design strip.
+                "add strip CPM-S1 on Story1" })
                 Check(EdbSave.Safe20Writes(step), $"{step} is refused on SAFE 20.1");
             // SAFE 23's list is as PR 619 left it.
             Check(EdbSave.SafeWrites("add point spring PS1") && EdbSave.SafeWrites("add area spring AS1"), "SAFE 23's proven steps changed");
@@ -104,6 +109,14 @@ static class Safe20FdbTests
             var unlocked = ProgramModel.Open(F("14 "));
             var left = ProgramFileDiff.Of(analysed, unlocked, new HashSet<int> { 3, 9, 10, 11 }).Where(x => x.Section == 6).ToList();
             Check(left.Count == 0, "section 6 differs from SAFE's unlock: " + string.Join("; ", left.Take(5).Select(x => $"{x.Path} {x.Ours} | {x.Theirs}")));
+        });
+
+        yield return ("SAFE 20.1 .FDB: a new concrete's mass is SAFE 20.1's: g to 7 digits, the mass cut to 10", () =>
+        {
+            // CPM-C40 of safe20-edits/12: 0.08680555556 / 386.0886 kept as 2.248332521E-4.
+            var m = typeof(EdbEdits).GetMethod("Significant", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+            double Sig(double v, int d, bool t) => (double)m.Invoke(null, [v, d, t])!;
+            Check(Sig(0.08680555556 / Sig(0.0869212962962963 / 0.00022513303533703194, 7, false), 10, true) == 0.0002248332521, "CPM-C40's mass");
         });
 
         yield return ("SAFE 20.1 .FDB: the version opened is SAFE's own, whichever of the header's two texts names it", () =>

@@ -24,10 +24,13 @@ public static partial class EdbModel
         (string Name, string Story, string A, string B, Value Segment)? OneSegmentStrip(Value s)
         {
             var f = s.Items!;
-            if (f.Count <= 42 || f[5].Items is not [{ } segment] || f[6].Items is not [var ja, var jb]) return null;
+            // SAFE 20.1's strip (format 19.16) keeps no story of its own: it is its joints' (a strip added through its
+            // Strip Object Connectivity table, safe20-edits6/01, Ehab 2026-12-06).
+            var safe20 = program.Trim() == "SAFE" && f.Count <= 42;
+            if ((f.Count <= 42 && !safe20) || f[5].Items is not [{ } segment] || f[6].Items is not [var ja, var jb]) return null;
             if (ja.Number < 1 || ja.Number > joints.Count || jb.Number < 1 || jb.Number > joints.Count) return null;
             var (a, b) = (Where(joints[(int)ja.Number - 1]), Where(joints[(int)jb.Number - 1]));
-            return (s.Field("Name")!.Text, Story(f[42].Number), a.Point, b.Point, segment);
+            return (s.Field("Name")!.Text, safe20 ? a.Story : Story(f[42].Number), a.Point, b.Point, segment);
         }
 
         void StripObjects()

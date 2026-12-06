@@ -80,9 +80,44 @@ static class EdbSaveTendonTests
                 new SlabDefs.TendonJack("CPM-PTT", "CPM-PTF", 1400000, "I"), new SlabDefs.TendonLoss("Detailed", 0, 0, 0.07, 0.0003, 0.006, 7000, 48000, 41000, 21000));
             var written = ProgramModel.Open(ProgramFile.Read(ours.Write()));
             var theirs = ProgramModel.Open(W("W02-tendon2"));
-            var diffs = ProgramFileDiff.Of(written, theirs, new HashSet<int> { 1, 2, 5, 6, 7, 8, 9, 10, 11 });
+            // Numbers to the last digit or two (ETABS's own rounding of the drawing points, which Ahmed counts as the
+            // same, 2026-12-04).
+            var diffs = ProgramFileDiff.Of(written, theirs, new HashSet<int> { 1, 2, 5, 6, 7, 8, 9, 10, 11 })
+                .Where(d => !(d.Ours is { } o && d.Theirs is { } t && double.TryParse(o, System.Globalization.CultureInfo.InvariantCulture, out var a) && double.TryParse(t, System.Globalization.CultureInfo.InvariantCulture, out var b) && Math.Abs(a - b) <= 1e-12 * Math.Max(1, Math.Abs(b)))).ToList();
             Check(diffs.Count == 0, string.Join("; ", diffs.Take(6).Select(d => $"{d.Section} {d.Path}: {d.Ours} | {d.Theirs}")));
         });
+
+        // Request W2 (W04-W10, 2026-12-06): each kind written into W00 with EdbEdits is the record ETABS saved, joints and
+        // plan points too (W11's change of strands and stress is the same record written in place).
+        var fixedLoss = new SlabDefs.TendonLoss("Fixed", 100000, 150000);
+        var both = new SlabDefs.TendonJack("CPM-PTT", "CPM-PTF", 1400000, "Both");
+        var reverse = new SlabDefs.TendonSpan(12, 0.1, 0.1, 0.5, 11.35, 11.3, 11.35, "", "Reverse Parabola");
+        foreach (var (file, story, z, points, spans, bonded, jack, loss) in new (string, string, double, (string, double, double)[], SlabDefs.TendonSpan[], bool, SlabDefs.TendonJack?, SlabDefs.TendonLoss?)[]
+        {
+            ("W04-bonded", "LVL 02-TOC", 11.4, [("830", 0, 2.5), ("1027", 12, 2.5)], [reverse], true, both, fixedLoss),
+            ("W05-jack-j", "LVL 02-TOC", 11.4, [("830", 0, 2.5), ("1027", 12, 2.5)], [reverse], false, both with { End = "J" }, fixedLoss),
+            ("W06-percent", "LVL 02-TOC", 11.4, [("830", 0, 2.5), ("1027", 12, 2.5)], [reverse], false, both, new SlabDefs.TendonLoss("Percent", 5, 10)),
+            ("W07-nojack", "LVL 02-TOC", 11.4, [("830", 0, 2.5), ("1027", 12, 2.5)], [reverse], false, null, null),
+            ("W08-twospan", "LVL 02-TOC", 11.4, [("830", 0, 2.5), ("1027", 24, 2.5)], [reverse, new SlabDefs.TendonSpan(12, 0, 0, 0.5, 11.35, 11.28, 11.35, "", "Parabola")], false, both, fixedLoss),
+            ("W09-threepts", "LVL 02-TOC", 11.4, [("830", 0, 2.5), ("1027", 6, 2.5), ("1046", 6, 8.5)], [reverse], false, both, fixedLoss),
+            ("W10-bonded-other-story", "LVL 03-TOC", 16.2, [("830", 0, 2.5), ("1027", 12, 2.5)], [reverse with { ZL = 16.15, ZC = 16.1, ZR = 16.15 }], true, both, fixedLoss),
+        })
+            yield return ($"edb tendons: {file} written into W00 is the record ETABS 23.2 saved", () =>
+            {
+                if (!File.Exists(W("W00-pt-defs")) || !File.Exists(W(file))) return;
+                var ours = ProgramModel.Open(W("W00-pt-defs"));
+                var e = new EdbEdits(ours);
+                var joints = points.Select(p => { e.NewPointName = p.Item1; return e.AddJoint(p.Item2, p.Item3, z); }).ToList();
+                e.SetTendon("CPM-TEN", story, joints, z, spans, "CPM-T15", 4, bonded, jack, loss, both);
+                var written = ProgramModel.Open(ProgramFile.Read(ours.Write()));
+                var theirs = ProgramModel.Open(W(file));
+                // The tendon list only: the rest of W00 against ETABS's resave differs by its save noise (selection flags,
+                // frame meshes), not by the tendon.
+                var diffs = ProgramFileDiff.Of(written, theirs, new HashSet<int> { 1, 2, 3, 5, 6, 7, 8, 9, 10, 11 })
+                    .Where(d => d.Path.StartsWith("/6/", StringComparison.Ordinal))
+                    .Where(d => !(d.Ours is { } o && d.Theirs is { } t && double.TryParse(o, System.Globalization.CultureInfo.InvariantCulture, out var a) && double.TryParse(t, System.Globalization.CultureInfo.InvariantCulture, out var b) && Math.Abs(a - b) <= 1e-12 * Math.Max(1, Math.Abs(b)))).ToList();
+                Check(diffs.Count == 0, diffs.Count + ": " + string.Join("; ", diffs.Take(6).Select(d => $"{d.Section} {d.Path}: {d.Ours} | {d.Theirs}")));
+            });
 
         yield return ("edb tendons: the Engine's two tendons save into W00 with no refusal and read back as drawn", () =>
         {
@@ -99,11 +134,16 @@ static class EdbSaveTendonTests
                 Check(r.Written && r.Refused.Count == 0, "refused: " + string.Join("; ", r.Refused));
                 var back = SlabDefs.Tendons(EdbSave.Open(output));
                 Check(back.Count == 2 && back[1].Loss?.Method == "Detailed" && back[0].Jack?.End == "Both" && back[0].Strands == 4, "read back " + back.Count);
-                // Three points are not proven by an ETABS save yet: refused by name, nothing written.
-                SlabDefs.SetTendon(m, "CPM-TEN3", "LVL 02-TOC", [[0, 4.5], [6, 4.5], [12, 4.5]], [new SlabDefs.SpanInput(0, 0.05, 0.1, 0.05)], "CPM-T15", 2, false,
-                    new SlabDefs.TendonJack("CPM-PTT", "CPM-PTF", 1400000, "Both"), new SlabDefs.TendonLoss("Fixed", 100000, 150000));
-                var three = EdbSave.Save(output, m, output + "3");
-                Check(!three.Written && three.Refused.Any(x => x.Contains("through 3 points", StringComparison.Ordinal)), "three points: " + string.Join("; ", three.Refused));
+                // Every kind of W2 through the Engine: three points over two spans, bonded, J end, percentage losses, and
+                // one with no jacking (ETABS's own, W07).
+                SlabDefs.SetTendon(m, "CPM-TEN3", "LVL 02-TOC", [[0, 4.5], [6, 4.5], [12, 4.5]], [new SlabDefs.SpanInput(6, 0.05, 0.1, 0.05), new SlabDefs.SpanInput(0, 0.05, 0.12, 0.05, 0, 0)], "CPM-T15", 2, true,
+                    new SlabDefs.TendonJack("CPM-PTT", "CPM-PTF", 1400000, "J"), new SlabDefs.TendonLoss("Percent", 5, 10));
+                SlabDefs.SetTendon(m, "CPM-TEN4", "LVL 02-TOC", [[0, 5.5], [12, 5.5]], [new SlabDefs.SpanInput(0, 0.05, 0.1, 0.05)], "CPM-T15", 2, false, null, null);
+                var more = EdbSave.Save(output, m, output + "3");
+                Check(more.Written && more.Refused.Count == 0, "refused: " + string.Join("; ", more.Refused));
+                var all = SlabDefs.Tendons(EdbSave.Open(output + "3"));
+                var t3 = all.Find(t => t.Name == "CPM-TEN3");
+                Check(all.Count == 4 && t3 is { Bonded: true, Spans.Count: 2, Points.Count: 3 } && t3.Jack?.End == "J" && t3.Loss?.Method == "Percent", "read back " + all.Count);
             }
             finally { File.Delete(output); File.Delete(output + "3"); }
         });
