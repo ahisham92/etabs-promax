@@ -275,7 +275,18 @@ static class EdbSaveTests
                 }
                 string Other() => System.Text.Json.JsonSerializer.Serialize(new { engine.Model.WorkPlanes, engine.Model.Target, engine.Model.Extras });
                 string? lastOther = null;
-                void Reload() { engine.Replace((CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read")).Model, ""); lastText = Text(); lastOther = Other(); }
+                // The file's model is read into the Engine's own model object, not put in its place: the field steps hold that
+                // object (var m = modeler.Model) for their checks, and a new one under them made every later check look at the
+                // old model (every-command test on 00-base 2026-12-06: after a refused brace, add_joints, replicate, move,
+                // divide and merge all failed their checks).
+                void Reload()
+                {
+                    var read = (CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read")).Model;
+                    var into = engine.Model;
+                    foreach (var p in typeof(CsiProMax.Model.StructuralModel).GetProperties().Where(p => p.CanRead && p.CanWrite && p.GetIndexParameters().Length == 0))
+                        p.SetValue(into, p.GetValue(read));
+                    engine.Replace(into, ""); lastText = Text(); lastOther = Other();
+                }
                 var folderRun = Path.Combine(Path.GetTempPath(), "cpm-commands-" + Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(folderRun);
                 var rows = new List<(string Tool, string Outcome, string Detail)>();
@@ -337,7 +348,11 @@ static class EdbSaveTests
                     catch (Exception ex)
                     {
                         Row(name, "FAILED", "refused: " + ex.Message.Replace('\n', ' '));
-                        Reload();
+                        // The model goes back to the file before the next command, not now: the step's own check still
+                        // looks at the model the tool made (and at the model object it holds), so a refused save is one
+                        // failure, not a second one for the check (every-command test on 00-base 2026-12-06: after a
+                        // refused brace, add_joints, replicate, move, divide and merge all failed their checks).
+                        reloadBeforeNext = true;
                     }
                 };
                 // The first lines that differ, so a silent drop says what was dropped.
