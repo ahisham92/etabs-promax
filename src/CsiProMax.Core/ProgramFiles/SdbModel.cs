@@ -1429,6 +1429,14 @@ public static class SdbModel
                         Add(m, "AutoShift", b[36] != 0 ? "Yes" : "No", from + ".SolutionControl.0 byte 36 (sap-vars v065)");
                     }
                 }
+                // A nonlinear static case's geometric nonlinearity: the whole number at byte 1 of its nonlinearity block, 0 None
+                // (sap-vars v063 NL1), 1 P-Delta (sap-kind-cd N02, N03: Convert Combos to Nonlinear Cases).
+                if (type == 2 && c.Field("Nonlinearity") is { Items: [{ Kind: Kind.Raw } nl] } && nl.Bytes.Length >= 5)
+                {
+                    var g = Row("CASE - STATIC 4 - NONLINEAR PARAMETERS");
+                    Add(g, "Case", name, from + ".Name");
+                    Add(g, "GeoNonLin", Word($"Load case {name} geometric nonlinearity", BitConverter.ToInt32(nl.Bytes, 1), (0, "None"), (1, "P-Delta")), from + ".Nonlinearity.0 bytes 1-4");
+                }
                 if (type is not (1 or 2)) continue; // a nonlinear static case lists its loads in the same table (SAP2000 26.3 export)
                 var loads = List(c, "Loads");
                 for (var k = 0; k < loads.Count; k++)

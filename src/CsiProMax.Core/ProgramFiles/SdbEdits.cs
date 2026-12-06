@@ -3274,7 +3274,7 @@ public sealed partial class SdbEdits
 
     /// <summary>Adds the new case's entry to each design limit state that lists every case (an empty list is left as it
     /// is, as on D19011). Anything else there is refused.</summary>
-    void NewLimitStateEntries(long designType, int casesBefore)
+    void NewLimitStateEntries(long designType, int casesBefore, long? given = null)
     {
         var states = new List<(Value State, Value Count, List<Value> List, long Choice)>();
         foreach (var options in root.Field("ComboOptions")?.Items ?? [])
@@ -3287,7 +3287,8 @@ public sealed partial class SdbEdits
                     || list[0] is not { Class: "S_ComboLoadCaseSelectionState", Format: 1, Items.Count: 2 })
                     throw NoTemplate("a design limit state's case list as the saves showed it");
                 long choice;
-                if (LimitStateChoices.TryGetValue(designType, out var choices)) choice = sf[0].Number == 1 ? choices.First : choices.Second;
+                if (given is { } g) choice = g;
+                else if (LimitStateChoices.TryGetValue(designType, out var choices)) choice = sf[0].Number == 1 ? choices.First : choices.Second;
                 // A type no save showed (Dead): the choice the limit state already gives every case of a pattern of that
                 // type in this model, when they all agree. It holds for each type a save did show (pile model: DEAD and
                 // Live 2, the Other patterns 0, in both limit states; button test P01 BTN DEAD, 2026-12-06).

@@ -91,6 +91,36 @@ static class SdbCommandCaptureTests
             Same("F04 pile: group TRANSVERSE BEAMS deleted", p01, "F04", "delete group TRANSVERSE BEAMS");
             if (failures.Count > 0) throw new Exception(string.Join("\n", failures));
         });
+        // sap-kind-cd (SAP2000 26.3, Ahmed's PC, 2026-12-06): the window's Define > Load Combinations > Convert Combos to
+        // Nonlinear Cases on ULT of the pile model (N02) and Total Dead of D19011 (N03). CPM_SAP_KIND_CD is the folder,
+        // CPM_SAP_P01 and CPM_SAP_S00 the bases (big-test sap-saves pile/P01.sdb and D19011/S00-26.sdb).
+        yield return ("SDB command saves: a combination converted to a nonlinear static case gives SAP2000's own records (CPM_SAP_KIND_CD)", () =>
+        {
+            var dir = Environment.GetEnvironmentVariable("CPM_SAP_KIND_CD");
+            var p01 = Environment.GetEnvironmentVariable("CPM_SAP_P01");
+            var s00 = Environment.GetEnvironmentVariable("CPM_SAP_S00");
+            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir) || string.IsNullOrEmpty(p01) || !File.Exists(p01)) return;
+            static Dictionary<string, List<Dictionary<string, string>>> Of(string path) => CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(path)).Text);
+            static List<string> Records(byte[] bytes) =>
+                SdbEditsTests.Flatten(ProgramModel.Open(ProgramFile.Read(bytes)).Section(1)).Where(l => !SdbEditsTests.FlagLine(l)).ToList();
+            string Sap(string name) => Path.Combine(dir, name + ".sdb");
+            var failures = new List<string>();
+            void Same(string step, string from, string sap, params string[] edits)
+            {
+                var output = Path.Combine(Path.GetTempPath(), $"cpm-sapcd-{sap}.sdb");
+                var r = SdbSave.Save(from, Of(Sap(sap)), output);
+                if (!r.Written) { failures.Add($"{step}: refused: {string.Join(" | ", r.Refused.Take(4))}"); return; }
+                var made = r.Edits.Where(e => !e.StartsWith("results", StringComparison.Ordinal)).ToList();
+                if (!made.SequenceEqual(edits)) failures.Add($"{step}: edits {string.Join("; ", made.Take(6))} (want {string.Join("; ", edits)})");
+                var diff = SdbEditsTests.Differences(Records(File.ReadAllBytes(Sap(sap))), Records(File.ReadAllBytes(output)));
+                if (diff.Length > 0) failures.Add($"{step} (against {sap}): {diff}");
+                File.Delete(output);
+            }
+            Same("N02 pile: ULT converted", p01, "N02", "convert combination ULT to the nonlinear static case ULT-NL: 1.2 DEAD, 1.7 Live");
+            if (!string.IsNullOrEmpty(s00) && File.Exists(s00) && File.Exists(Sap("N03")))
+                Same("N03 D19011: Total Dead converted", s00, "N03", "convert combination Total Dead to the nonlinear static case Total Dead-NL: 1 OW, 1 PARTITION, 1 SDL, 1 ST-D");
+            if (failures.Count > 0) throw new Exception(string.Join("\n", failures));
+        });
         // sap-cmd3 (SAP2000 26.3, Ahmed's PC, 2026-12-06): two sections added, then the first (not the last) deleted: frame
         // sections on the pile model (E01) and D19011 (E03), area sections on both (E02, E04). CPM_SAP_CMD3 is the folder.
         yield return ("SDB command saves: a frame or area section that is not the last, deleted, gives SAP2000's own records (CPM_SAP_CMD3)", () =>
