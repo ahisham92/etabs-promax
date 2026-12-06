@@ -70,6 +70,21 @@ static class SapSourceTests
     {
         var sap = AsSap2000Writes(Sample("sap2000-test-frame.s2k"));
 
+        // Every-command test on P01 and D19011 (2026-12-06): a concrete whose Fc changed takes the new eFc unless eFc was set apart.
+        yield return ("SAP2000 material: a changed Fc moves eFc with it, an eFc set apart stays", () =>
+        {
+            Material Concrete(string efc) => new() { Name = "C", Lines = [["TYPE", "Concrete", "FC", "45000"]], Tables = new() { ["Concrete Data"] = [new() { ["Fc"] = "40000", ["eFc"] = efc }] } };
+            Check(ProgramTables.MaterialData(Concrete("40000"))["Concrete Data"][0]["eFc"] == "45000", "eFc did not follow Fc");
+            Check(ProgramTables.MaterialData(Concrete("48000"))["Concrete Data"][0]["eFc"] == "48000", "an eFc set apart changed");
+        });
+        // add_walls on D19011 (2026-12-06): a new corner at the file's joint 12942 within rounding is that joint, one row.
+        yield return ("SAP2000 .SDB save: one joint at the file's place within rounding is one row; two places stay two", () =>
+        {
+            Dictionary<string, string> J(string n, string y) => new() { ["Joint"] = n, ["XorR"] = "12", ["Y"] = y, ["Z"] = "11.6" };
+            var t = new Dictionary<string, List<Dictionary<string, string>>> { ["JOINT COORDINATES"] = [J("12942", "-2.7220892E-11"), J("12942", "0"), J("7", "0"), J("7", "1")] };
+            CsiProMax.ProgramFiles.SdbSave.OneRowPerJoint(t);
+            Check(t["JOINT COORDINATES"].Count == 3 && t["JOINT COORDINATES"][0]["Y"] == "-2.7220892E-11", "rows: " + t["JOINT COORDINATES"].Count);
+        });
         yield return ("SAP2000 file: opened and written again, every table, row and field is the same (names, S33/S22, GUIDs, notes, tables with no form)", () =>
         {
             var read = S2kReader.Read(sap, "Real");
