@@ -34,6 +34,7 @@ static class YResultsTests
                 Check(File.Exists(Path.Combine(root, "src/EtabsY.Reader", name)), name + " is there");
             var cli = File.ReadAllText(Path.Combine(root, "src/CsiProMax.Cli/Program.cs"));
             Check(cli.Contains("case \"y-results\":") && cli.Contains("EtabsY.EtabsResults.Open("), "cpm y-results opens the results with the reader");
+            Check(cli.Contains("case \"y-compare\":") && cli.Contains("\"Max\" ? -1"), "cpm y-compare checks the reader against the API-read results, multi-step envelopes included");
         });
     }
 }

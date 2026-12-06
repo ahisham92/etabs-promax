@@ -61,6 +61,10 @@ const string Help = """
                                  ETABS's analysis results read from the .Y files next to the model, with no ETABS
                                  running: cases, base reactions, periods and mass ratios, and the time it took.
                                  (Reader from Structa, used with its author's permission: src/EtabsY.Reader/NOTICE.md.)
+      cpm y-compare <model.EDB> <results folder>
+                                 Every joint displacement and reaction the .Y files hold against the ones a run read
+                                 through the program's API (the results folder beside the run copy), value by value;
+                                 a multi-step case's Max and Min rows against the envelope of its steps.
       cpm check <file>           Completeness and connectivity checks. Exit code 1 when there are errors.
       cpm quantities <file>      Lengths, areas and concrete volumes by section.
       cpm instabilities <file> [--program etabs|sap2000|safe]
@@ -357,6 +361,83 @@ try
             Console.WriteLine($"Opened in {r.OpenTime.TotalSeconds.ToString("0.00", inv)} s, everything above in {sw.Elapsed.TotalSeconds.ToString("0.00", inv)} s.");
             return 0;
         }
+        case "y-compare":
+        {
+            // The proof for Ahmed 2026-12-06: the .Y reader's joint results against the ones the run read through the
+            // program's own API (the results folder beside the run copy), value by value, every load case.
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            using var r = EtabsY.EtabsResults.Open(Positional(1, "the analysed model (.EDB)"));
+            var folder = Positional(2, "the results folder the run wrote beside the model");
+            var indexFile = new[] { "index.json", "reading.json" }.Select(n => Path.Combine(folder, n)).FirstOrDefault(File.Exists);
+            // A folder without its index: the run's load cases are the program's, in its order, its own "~" cases aside.
+            var caseNames = indexFile is not null
+                ? System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(indexFile))!["cases"]!.AsArray().Select(x => x!.GetValue<string>()).ToList()
+                : r.Cases.Where(c => c.HasResults && !c.Name.StartsWith('~')).Select(c => c.Name).ToList();
+            if (indexFile is null) Console.WriteLine($"No index in the folder: its {caseNames.Count} files are taken as the load cases in the program's order.");
+            var jointOf = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (var j in r.Joints) jointOf.TryAdd(j.Name, j.Index);
+            int rowsAll = 0, casesDone = 0, unmatched = 0; double worstAll = 0; string worstAt = "";
+            foreach (var (call, kind) in new[] { ("JointDispl", "Displ"), ("JointReact", "React") })
+            {
+                double worstCall = 0; int rowsCall = 0, casesCall = 0;
+                for (var ci = 0; ci < caseNames.Count; ci++)
+                {
+                    var file = Path.Combine(folder, call, ci.ToString(inv) + ".bin");
+                    if (!File.Exists(file)) continue;
+                    var (rows, texts, numbers) = YCompare.Load(folder, call, file);
+                    // The file's own load case name, when it keeps one, wins over the order.
+                    if (texts.TryGetValue("LoadCase", out var lc) && lc.Length > 0 && lc[0].Length > 0) caseNames[ci] = lc[0];
+                    var c = r.Case(caseNames[ci]);
+                    if (c is null || !c.HasResults) { Console.WriteLine($"{call} {caseNames[ci]}: not in the .Y files"); continue; }
+                    // The analysis joint is the element joint (Elm); a point object's own name (Obj) is the same for its joint.
+                    var elm = texts.GetValueOrDefault("Elm"); var objs = texts.GetValueOrDefault("Obj");
+                    var matchElm = elm is null ? 0 : elm.Take(2000).Count(jointOf.ContainsKey);
+                    var matchObj = objs is null ? 0 : objs.Take(2000).Count(jointOf.ContainsKey);
+                    var obj = matchElm >= matchObj ? elm : objs;
+                    if (ci == 0) Console.WriteLine($"{call}: texts {string.Join(",", texts.Keys)}; numbers {string.Join(",", numbers.Keys)}; first rows Obj/Elm {string.Join(" ", Enumerable.Range(0, Math.Min(5, rows)).Select(i => (objs?[i] ?? "-") + "/" + (elm?[i] ?? "-")))}; .Y joints {string.Join(" ", r.Joints.Take(5).Select(j => j.Name))}; matched of 2000: Elm {matchElm}, Obj {matchObj}");
+                    var stepNum = numbers.GetValueOrDefault("StepNum");
+                    var comps = kind == "Displ" ? new[] { "U1", "U2", "U3", "R1", "R2", "R3" } : new[] { "F1", "F2", "F3", "M1", "M2", "M3" };
+                    var steps = stepNum is null ? new double[] { 0 } : stepNum.Distinct().OrderBy(x => x).ToArray();
+                    var cache = new Dictionary<int, double[][]>();
+                    var scale = new double[6];
+                    for (var k = 0; k < 6; k++) if (numbers.TryGetValue(comps[k], out var col)) foreach (var v in col) scale[k] = Math.Max(scale[k], Math.Abs(v));
+                    double worst = 0; string at = "";
+                    for (var i = 0; i < rows; i++)
+                    {
+                        if (obj is null || !jointOf.TryGetValue(obj[i], out var jn)) { unmatched++; continue; }
+                        var stepType = texts.TryGetValue("StepType", out var stt) ? stt[i]?.Trim() ?? "" : "";
+                        // The program's Max and Min rows of a multi-step case: the envelope of the .Y file's steps.
+                        var step = stepType is "Max" ? -1 : stepType is "Min" ? -2 : stepNum is null ? 0 : Array.IndexOf(steps, stepNum[i]);
+                        if (!cache.TryGetValue(step, out var vals))
+                        {
+                            if (step >= 0) vals = (kind == "Displ" ? r.GetDisplacements(c, step) : r.GetReactions(c, step)) ?? [];
+                            else
+                            {
+                                var all = Enumerable.Range(0, c.Steps).Select(k => (kind == "Displ" ? r.GetDisplacements(c, k) : r.GetReactions(c, k)) ?? []).ToList();
+                                vals = Enumerable.Range(0, r.Joints.Count).Select(j => Enumerable.Range(0, 6).Select(q => step == -1 ? all.Max(a => a[j][q]) : all.Min(a => a[j][q])).ToArray()).ToArray();
+                            }
+                            cache[step] = vals;
+                        }
+                        if (jn >= vals.Length) { unmatched++; continue; }
+                        for (var k = 0; k < 6; k++)
+                        {
+                            if (!numbers.TryGetValue(comps[k], out var col) || scale[k] == 0) continue;
+                            var d = Math.Abs(col[i] - vals[jn][k]) / scale[k];
+                            if (d > worst) { worst = d; at = $"{obj[i]} {comps[k]} {(step >= 0 ? "step " + (step + 1) : stepType)}: API {col[i].ToString("R", inv)}, .Y {vals[jn][k].ToString("R", inv)}"; }
+                        }
+                    }
+                    rowsCall += rows; casesCall++;
+                    if (worst > 1e-6) Console.WriteLine($"  {call} {caseNames[ci]} ({c.KindText}, {steps.Length} step(s)): {worst.ToString("0.###E+0", inv)} at {at}");
+                    if (worst > worstCall) worstCall = worst;
+                    if (worst > worstAll) { worstAll = worst; worstAt = $"{call} {caseNames[ci]}: {at}"; }
+                }
+                Console.WriteLine($"{call}: {casesCall} load cases, {rowsCall} rows, largest difference {worstCall.ToString("0.###E+0", inv)} of the case's largest value");
+                rowsAll += rowsCall; casesDone += casesCall;
+            }
+            Console.WriteLine($"Rows not matched to a .Y joint: {unmatched}");
+            Console.WriteLine($"Worst: {(worstAt.Length == 0 ? "none" : worstAt)}");
+            return worstAll < 1e-9 && unmatched == 0 ? 0 : 1;
+        }
         case "check":
         {
             var findings = ModelChecks.Run(Load(Positional(1, "the file to read")));
@@ -497,3 +578,36 @@ static string Summary(StructuralModel m)
 static string Do(Action edit) { edit(); return "done"; }
 
 internal sealed class UserError(string message) : Exception(message);
+
+/// <summary>Reads one load case file of the run's results folder (NumericResults' own format, version 2 or 1).</summary>
+static class YCompare
+{
+    public static (int Rows, Dictionary<string, string[]> Texts, Dictionary<string, double[]> Numbers) Load(string folder, string call, string file)
+    {
+        var texts = new Dictionary<string, string[]>(StringComparer.Ordinal);
+        var numbers = new Dictionary<string, double[]>(StringComparer.Ordinal);
+        using var r = new BinaryReader(File.OpenRead(file), System.Text.Encoding.UTF8);
+        var first = r.ReadInt32();
+        int rows; int width;
+        if (first >= 0)
+        {
+            rows = first; width = 4;
+            var t = r.ReadInt32();
+            for (var k = 0; k < t; k++) { var n = r.ReadString(); var v = new string[rows]; for (var i = 0; i < rows; i++) v[i] = r.ReadString(); texts[n] = v; }
+        }
+        else
+        {
+            rows = r.ReadInt32(); width = r.ReadByte();
+            var id = r.ReadString();
+            if (id.Length > 0)
+            {
+                using var k = new BinaryReader(File.OpenRead(Path.Combine(folder, call, "keys-" + id + ".bin")), System.Text.Encoding.UTF8);
+                var kr = k.ReadInt32(); var count = k.ReadInt32();
+                for (var j = 0; j < count; j++) { var n = k.ReadString(); var v = new string[kr]; for (var i = 0; i < kr; i++) v[i] = k.ReadString(); texts[n] = v; }
+            }
+        }
+        var nums = r.ReadInt32();
+        for (var j = 0; j < nums; j++) { var n = r.ReadString(); var v = new double[rows]; for (var i = 0; i < rows; i++) v[i] = width == 4 ? r.ReadSingle() : r.ReadDouble(); numbers[n] = v; }
+        return (rows, texts, numbers);
+    }
+}
