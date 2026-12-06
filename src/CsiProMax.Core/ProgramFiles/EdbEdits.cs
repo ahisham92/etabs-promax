@@ -1416,6 +1416,33 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    /// <summary>Assigns an area spring property (soil support) to an area, or takes it off (null), as SAFE 20.1 keeps it:
+    /// the property's 1-based place in field 32 of its Shell@28 (safe20-edits4/02, Ehab 2026-12-06).</summary>
+    public void SetAreaSpring(string area, string? property)
+    {
+        var shell = FindArea(area);
+        if (shell.Format != Safe20Shell) throw Refused($"an area spring on area {area}; it is proven on SAFE 20.1's own file");
+        var springs = Model.Section(PropertiesSection).Field("AreaSprings")?.Items ?? [];
+        var at = property is null ? 0 : springs.FindIndex(x => x.Field("Name")?.Text == property) + 1;
+        if (property is not null && at == 0) throw new InvalidDataException($"The model has no area spring {property}.");
+        shell.Items![32].Number = at;
+        Changed();
+    }
+
+    /// <summary>Assigns a point spring property to a joint, or takes it off (null), as SAFE 20.1 keeps it: the property's
+    /// 1-based place in the eight bytes of the joint's field 13 (safe20-edits4/04, Ehab 2026-12-06).</summary>
+    public void SetPointSpring(string joint, string? property)
+    {
+        if (!IsSafe20) throw Refused($"a point spring on joint {joint}; it is proven on SAFE 20.1's own file");
+        var j = Find(List(ObjectsSection, JointList, "joints"), JName, joint, "joint", "Joint", 8);
+        var springs = Model.Section(PropertiesSection).Field("PointSprings")?.Items ?? [];
+        var at = property is null ? 0 : springs.FindIndex(x => x.Field("Name")?.Text == property) + 1;
+        if (property is not null && at == 0) throw new InvalidDataException($"The model has no point spring {property}.");
+        if (j.Items![13].Kind != Kind.Double) throw NoTemplate($"joint {joint}'s spring slot");
+        j.Items[13].Bytes = BitConverter.GetBytes((long)at);
+        Changed();
+    }
+
     /// <summary>Gives a new concrete in SAFE 20.1's own file the hysteresis and stress-strain curve its line asks for. A
     /// concrete SAFE 20.1 adds itself is Takeda with a simple curve, its strains at f'c and ultimate rounded (0.0022,
     /// 0.0052), where the copied concrete is Concrete with a Mander curve (Ehab 2026-12-06, its own save of CPM-C40).
@@ -1447,13 +1474,14 @@ public sealed partial class EdbEdits
     {
         if (modifiers.Count != 8) throw Refused($"{modifiers.Count} frame modifiers; the program keeps 8");
         var record = FindFrame(frame);
-        if (record.Items![FModifier].Class is not null) throw Refused($"frame {frame}, which has modifiers already; the series set them on a frame with none");
+        var at = record.Format == Safe20Frame ? FModifier - 8 : FModifier; // SAFE 20.1's Frame@14 keeps it at 128 (safe20-edits4/06)
+        if (record.Items![at].Class is not null) throw Refused($"frame {frame}, which has modifiers already; the series set them on a frame with none");
         var modifier = Blank("FrameModifier", 2);
         var f = modifier.Items!;
         f[0].Number = 1;
         SetDouble(f[9], 1);
         f[10].Items = modifiers.Select(DoubleValue).ToList();
-        record.Items[FModifier] = Named(modifier, record.Items[FModifier].Name);
+        record.Items[at] = Named(modifier, record.Items[at].Name);
         Changed();
     }
 
@@ -1567,7 +1595,8 @@ public sealed partial class EdbEdits
     {
         var shells = Model.Section(PropertiesSection).Field("Shells")?.Items ?? throw NoTemplate("the slab and wall property list");
         var p = shells.FirstOrDefault(s => s.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no slab or wall property {name}.");
-        if (!Is(p, "ShellProperty", 10)) throw Refused($"property {name}, which is not of the proven format");
+        // SAFE 20.1's slab properties are of format 8 (its own save of SLAB made 9 thick, safe20-edits4/13).
+        if (!Is(p, "ShellProperty", 10) && !(IsSafe20 && Is(p, "ShellProperty", 8))) throw Refused($"property {name}, which is not of the proven format");
         var fields = new[] { "MembraneThickness", "BendingThickness", "SlabThickness" };
         if (fields.Select(f => p.Field(f)!.Double).Distinct().Count() != 1) throw Refused($"a new thickness for {name}, whose membrane, bending and slab thicknesses differ");
         foreach (var field in fields) SetDouble(p.Field(field)!, thickness);
@@ -1618,7 +1647,7 @@ public sealed partial class EdbEdits
     public void AddAreaTemperatureLoad(string area, string pattern, double temperature)
     {
         var record = FindArea(area);
-        var loads = record.Items![STemperatureLoads];
+        var loads = record.Items![ShellField(record, STemperatureLoads)];
         if (loads.Kind is not (Kind.List or Kind.ListNoFlag)) throw NoTemplate("an area's list of temperature loads");
         if (loads.Items?.Count > 0) throw Refused($"a second temperature load on area {area}; the series added one to an area with none");
         var load = Blank("ShellTemperatureLoad", 2);
@@ -2727,7 +2756,7 @@ public sealed partial class EdbEdits
             ? list : throw NoTemplate("the pier label list of format 3");
         var index = piers.FindIndex(p => p.Field("Name")?.Text == pier) + 1;
         if (index == 0) throw new InvalidDataException($"The model has no pier label {pier}.");
-        var labels = record.Items![FLabels];
+        var labels = record.Items![LabelsAt(record)];
         if (labels.Items is not { Count: 6 } slots || slots[FPierSlot].Kind != Kind.Double) throw NoTemplate("a frame's label list of six");
         var held = BitConverter.ToInt64(slots[FPierSlot].Bytes);
         if ((held & 0xFFFFFFFF) != 0) throw Refused($"frame {frame}, which has a pier label already; the series gave one to a frame with none");
@@ -2745,7 +2774,7 @@ public sealed partial class EdbEdits
             ? list : throw NoTemplate("the spandrel label list of format 3");
         var index = spandrels.FindIndex(p => p.Field("Name")?.Text == spandrel) + 1;
         if (index == 0) throw new InvalidDataException($"The model has no spandrel label {spandrel}.");
-        var labels = record.Items![FLabels];
+        var labels = record.Items![LabelsAt(record)];
         if (labels.Items is not { Count: 6 } slots || slots[FPierSlot].Kind != Kind.Double) throw NoTemplate("a frame's label list of six");
         var held = BitConverter.ToInt64(slots[FPierSlot].Bytes);
         if (held >> 32 != 0) throw Refused($"frame {frame}, which has a spandrel label already; the saves gave one to a frame with none");
@@ -2764,7 +2793,7 @@ public sealed partial class EdbEdits
         var mask = ends switch { "i" => 1L, "j" => 2L, "both" => 3L, _ => throw Refused($"M3 released at '{ends}'; the series released i, j or both") };
         var record = FindFrame(frame);
         if (record.Items![FKind].Number != BeamKind) throw Refused($"releasing frame {frame}, which is not a beam");
-        if (record.Items[FLabels].Items is not { Count: 6 } slots || slots[FReleaseSlot].Kind != Kind.Double) throw NoTemplate("a frame's label list of six");
+        if (record.Items[LabelsAt(record)].Items is not { Count: 6 } slots || slots[FReleaseSlot].Kind != Kind.Double) throw NoTemplate("a frame's label list of six");
         if (BitConverter.ToInt64(slots[FReleaseSlot].Bytes) != 0) throw Refused($"frame {frame}, which has releases already; the series released a beam with none");
         slots[FReleaseSlot].Bytes = BitConverter.GetBytes(mask << 32);
         Changed();
@@ -2778,7 +2807,7 @@ public sealed partial class EdbEdits
     {
         if (m2 is < 0 or > 3 || m3 is < 0 or > 3 || m2 + m3 == 0) throw Refused($"releases M2 {m2} M3 {m3}; the saves released M2 and M3 at I, J or both");
         var record = FindFrame(frame);
-        if (record.Items![FLabels].Items is not { Count: 6 } slots || slots[FReleaseSlot].Kind != Kind.Double) throw NoTemplate("a frame's label list of six");
+        if (record.Items![LabelsAt(record)].Items is not { Count: 6 } slots || slots[FReleaseSlot].Kind != Kind.Double) throw NoTemplate("a frame's label list of six");
         if (BitConverter.ToInt64(slots[FReleaseSlot].Bytes) != 0) throw Refused($"frame {frame}, which has releases already; the saves released a frame with none");
         slots[FReleaseSlot].Bytes = BitConverter.GetBytes(((long)m3 << 32) | (long)m2);
         Changed();
@@ -2872,6 +2901,8 @@ public sealed partial class EdbEdits
     }
 
     const int FReleaseSlot = 2;
+    /// <summary>A frame's six label slots: field 64, or 56 in SAFE 20.1's Frame@14 (safe20-edits4/07, Ehab 2026-12-06).</summary>
+    static int LabelsAt(Value frame) => frame.Format == Safe20Frame ? FLabels - 8 : FLabels;
 
     /// <summary>A new frame copied from one of the model's has no releases and no pier or spandrel label of the copy's
     /// (field 64 slots 2 and 5): the template could hold them once a truss's released verticals were saved (every-button
