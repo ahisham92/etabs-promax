@@ -389,7 +389,8 @@ public static partial class EdbModel
                         words.AddRange(["REBARRATIOUSER", N(ratios[0].Double)]);
                 }
                 Line([.. words]);
-                if (Child(f, "FrameOffset") is not null) Line("LINEASSIGN", Q(LineName(f)), Q(Story(f.Field("Story")!.Number)), "OFFSETSYS", "LOCAL");
+                // Local offsets (system -1); Global joint offsets (system 1, A02 of request 18) are the Insertion Point row.
+                if (Child(f, "FrameOffset") is { } offset && offset.Items![8].Number != 1) Line("LINEASSIGN", Q(LineName(f)), Q(Story(f.Field("Story")!.Number)), "OFFSETSYS", "LOCAL");
             }
         }
 

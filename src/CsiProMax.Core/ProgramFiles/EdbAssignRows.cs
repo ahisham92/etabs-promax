@@ -1,0 +1,129 @@
+using System.Globalization;
+using CsiProMax.Model;
+
+namespace CsiProMax.ProgramFiles;
+
+/// <summary>
+/// The rows of ETABS's own assignment tables that an .EDB holds in its object records and the .e2k has no keyword for
+/// (Assign > Frame, Shell and Joint: added mass, partial fixity, insertion point mirror and joint offsets), read into
+/// each object's <see cref="Assign.Tables"/> as the Engine keeps them, and the same rows of the Engine's model seen the
+/// way the file can hold them (every-button test on Ahmed's run copy 2026-12-06: frame B608, area F32, joint 546). The
+/// layouts are ETABS 23.2's own saves of request 18 (see <see cref="EdbEdits"/>'s AssignRows part).
+/// </summary>
+public static partial class EdbModel
+{
+    public const string FrameMassTable = "Frame Assignments - Additional Mass", AreaMassTable = "Area Assignments - Additional Mass",
+        JointMassTable = "Joint Assignments - Additional Mass", OutputStationsTable = "Frame Assignments - Output Stations",
+        AutoEdgeTable = "Area Assignments - Auto Edge Constraints";
+
+    /// <summary>The tables the file's records hold and the Engine writes: the rows are compared by what they mean.</summary>
+    public static readonly string[] RecordTables = [FrameMassTable, AreaMassTable, JointMassTable, AssignTables.PartialFixity, AssignTables.Insertion];
+
+    /// <summary>The assignment rows the file's records hold, put on the model's objects (after the text is read).</summary>
+    public static void PutAssignRows(ProgramFile file, StructuralModel model)
+    {
+        var writer = MakeWriter(file);
+        writer.Write();
+        writer.PutAssignRows(model);
+    }
+
+    internal sealed partial class Writer
+    {
+        /// <summary>Each object's rows of <see cref="RecordTables"/> from its record. Call after <see cref="Write"/>.</summary>
+        public void PutAssignRows(StructuralModel model)
+        {
+            void Put(Assign? a, string table, Dictionary<string, string>? row)
+            {
+                if (a is null || row is null || row.Count == 0) return;
+                AssignTables.Set(a, new Dictionary<string, List<Dictionary<string, string>>> { [table] = [row] });
+            }
+            var lines = model.LineAssigns.GroupBy(a => (a.Label, a.Story)).ToDictionary(g => g.Key, g => g.First());
+            foreach (var f in frames)
+            {
+                if (f.Class != "Frame") continue;
+                var a = lines.GetValueOrDefault((LineName(f), Story(f.Field("Story")!.Number)));
+                if (a is null) continue;
+                if (f.Field("Mass") is { Class: "FrameMass", Items: { Count: 3 } m }) Put(a, FrameMassTable, new() { ["AddedMass"] = N(m[2].Double) });
+                if (f.Field("Fixity") is { Class: "FrameFixity", Items: { Count: 3 } fx } && fx[2].Items is { Count: 12 } springs)
+                {
+                    var row = new Dictionary<string, string>();
+                    for (var d = 0; d < 6; d++)
+                        for (var e = 0; e < 2; e++)
+                            if (springs[2 * d + e].Double != 0) row[EdbEdits.FixityDofs[d] + (e == 0 ? "I" : "J") + "Spring"] = N(springs[2 * d + e].Double);
+                    Put(a, AssignTables.PartialFixity, row);
+                }
+                if (f.Items is { Count: > EdbEdits.FMirror2 } items)
+                {
+                    var row = new Dictionary<string, string>();
+                    if (items[EdbEdits.FMirror2].Number == 1) row["Mirror2"] = "Yes";
+                    if (f.Field("Offset") is { Class: "FrameOffset", Items: { Count: 9 } o } && o[8].Number == 1 && (o[6].Double != 0 || o[7].Double != 0))
+                    {
+                        row["OffsetCSys"] = "Global";
+                        if (o[6].Double != 0) row["ZI"] = N(o[6].Double);
+                        if (o[7].Double != 0) row["ZJ"] = N(o[7].Double);
+                    }
+                    Put(a, AssignTables.Insertion, row);
+                }
+            }
+            var areas = model.AreaAssigns.GroupBy(a => (a.Label, a.Story)).ToDictionary(g => g.Key, g => g.First());
+            foreach (var s in shells4)
+                if (s.Field("Mass") is { Class: "ShellMass", Items: { Count: 4 } m })
+                    Put(areas.GetValueOrDefault((AreaName(s), Story(s.Field("Story")!.Number))), AreaMassTable, new() { ["AddedMass"] = N(m[3].Double) });
+            var points = model.PointAssigns.GroupBy(a => (a.Point, a.Story)).ToDictionary(g => g.Key, g => g.First());
+            foreach (var j in joints)
+            {
+                if (j.Field("Mass") is not { Class: "JointMass", Items: { Count: 5 } m } || m[2].Items is not { Count: 6 } v) continue;
+                // A joint the text says nothing of has no assignment to hold the row: both sides of a save read it the
+                // same way, so it is never taken for a change.
+                Put(points.GetValueOrDefault(Where(j)), JointMassTable, JointMassRow(v.Select(x => x.Double).ToList()));
+            }
+        }
+    }
+
+    /// <summary>A joint's six masses as the table's row: one X and Y mass (ETABS's table has one), Z and the three moments.</summary>
+    static Dictionary<string, string> JointMassRow(IReadOnlyList<double> m)
+    {
+        var row = new Dictionary<string, string>();
+        if (m[0] != 0 || m[1] != 0) row["MassXY"] = N(m[0]);
+        if (m[2] != 0) row["MassZ"] = N(m[2]);
+        if (m[3] != 0) row["MMIX"] = N(m[3]);
+        if (m[4] != 0) row["MMIY"] = N(m[4]);
+        if (m[5] != 0) row["MMIZ"] = N(m[5]);
+        return row;
+    }
+
+    static bool Num(string? text, out double value) => double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value);
+
+    /// <summary>
+    /// A row of <see cref="RecordTables"/> as the file can hold it: values with what they mean (numbers as numbers, 0, No
+    /// and blanks left out, as ETABS shows no row for an object with none). An empty result is "none".
+    /// </summary>
+    public static Dictionary<string, string> MeaningOf(string table, IReadOnlyDictionary<string, string>? row)
+    {
+        var o = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (row is null) return o;
+        foreach (var (k, v) in row)
+        {
+            var t = (v ?? "").Trim();
+            if (t.Length == 0 || t.Equals("No", StringComparison.OrdinalIgnoreCase)) continue;
+            if (Num(t, out var d)) { if (d != 0) o[k] = N(d); continue; }
+            o[k] = t;
+        }
+        if (table.Equals(AssignTables.PartialFixity, StringComparison.OrdinalIgnoreCase))
+            foreach (var k in o.Keys.Where(k => !k.EndsWith("Spring", StringComparison.Ordinal)).ToList()) o.Remove(k);
+        if (table.Equals(AssignTables.Insertion, StringComparison.OrdinalIgnoreCase))
+        {
+            // The stiffness transform is the .e2k's TRANSFORMSTIFF (field 61), said in the text; Yes (no transform) is the default.
+            o.Remove("NoTransform");
+            if (!new[] { "XI", "YI", "ZI", "XJ", "YJ", "ZJ" }.Any(o.ContainsKey)) o.Remove("OffsetCSys");
+        }
+        return o;
+    }
+
+    /// <summary>The meaning of an object's row of a table (one row tables), or none.</summary>
+    public static Dictionary<string, string> MeaningOf(Assign a, string table) =>
+        MeaningOf(table, a.Tables?.FirstOrDefault(t => t.Key.Equals(table, StringComparison.OrdinalIgnoreCase)).Value?.FirstOrDefault());
+
+    public static bool SameMeaning(Dictionary<string, string> a, Dictionary<string, string> b) =>
+        a.Count == b.Count && a.All(kv => b.TryGetValue(kv.Key, out var w) && w == kv.Value);
+}
