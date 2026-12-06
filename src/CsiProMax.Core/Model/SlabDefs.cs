@@ -720,6 +720,22 @@ public static class SlabDefs
     /// <summary>An area assignment that makes the area an opening (OPENING "Yes").</summary>
     public static bool IsOpening(AreaAssign a) => a.Extra.Any(e => Value(e, "OPENING") is { } v && Unquote(v).Equals("Yes", StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>The openings kept as ETABS's own AREA lines, as null areas with their point names (so a wall opening's
+    /// corners below the level, with each point's Below, are known: WallOpenings.Divide).</summary>
+    public static List<(AreaObject Area, string Story)> OpeningAreas(StructuralModel m)
+    {
+        var list = new List<(AreaObject, string)>();
+        foreach (var (_, t) in OpeningLines(m))
+        {
+            var name = Unquote(t[1]);
+            if (!int.TryParse(t[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) || t.Count < 4 + n) continue;
+            var below = t.Skip(4 + n).Take(n).Select(v => int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out var b) ? b : 0).ToList();
+            var area = new AreaObject { Label = name, Kind = AreaKind.Null, PointNames = t.Skip(4).Take(n).Select(Unquote).ToList(), StoriesBelow = below };
+            foreach (var a in m.AreaAssigns.Where(a => a.Label == name && IsOpening(a))) list.Add((area, a.Story));
+        }
+        return list;
+    }
+
     public static List<Opening> Openings(StructuralModel m)
     {
         var list = new List<Opening>();
