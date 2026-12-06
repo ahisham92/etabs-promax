@@ -80,6 +80,8 @@ public static partial class EdbSave
             return new Result(false, [], [$"{file.Program.Trim()}'s own file is not written by the Engine until {file.Program.Trim()}'s own saves of single changes prove each edit"]);
         var (text, names) = EdbModel.E2kWithNames(file);
         var before = E2kReader.Read(text);
+        EdbModel.PutAssignRows(file, before);
+        OutputStationsToText(target);
         var refused = new List<string>();
         var edits = new List<string>();
         // What the text file has no place for (rows of ETABS's own definition tables, SAP2000/SAFE extras) is not in the
@@ -151,6 +153,9 @@ public static partial class EdbSave
         }
         var autos = new Dictionary<string, string>(StringComparer.Ordinal);
         var plan = Plan(before, planned, names, refused, edits, autos);
+        AssignRowSteps(before, planned, names, plan, edits, refused);
+        // A beam overwrite's LLRF into the frame's design record (edits3 184).
+        FrameRowPlan(planned, file, names, plan, edits);
         if (lineLabels.Count + areaLabels.Count > 0) { plan.Insert(0, ($"relabel {lineLabels.Count} frames and {areaLabels.Count} areas", e => e.RenameLabels(lineLabels, areaLabels))); edits.Insert(0, $"relabel {lineLabels.Count} frames and {areaLabels.Count} areas"); }
         foreach (var (from, to) in Enumerable.Reverse(renamed)) { plan.Insert(0, ($"rename story {from} to {to}", e => e.RenameStory(from, to))); edits.Insert(0, $"rename story {from} to {to}"); }
         if (lineStandIns.Count + areaStandIns.Count > 0)
@@ -190,6 +195,7 @@ public static partial class EdbSave
 
         // The proof: the written file, read back, is the Engine's model.
         var back = EdbModel.Read(ProgramFile.Read(bytes));
+        refused.AddRange(AssignRowsReadBack(back, target));
         // A steel code change puts back that code's own demand/capacity limit, as ETABS 23.2 did in H15a (AISC 360-22 to
         // 360-16 set SRLimit 0.95, EdbEdits.SetSteelCode). When the Engine changed the code but left the limit as it was,
         // the Engine takes the limit the file now holds, as ETABS's form shows it after the change (every-button test on
@@ -279,6 +285,7 @@ public static partial class EdbSave
         differ.AddRange(InteractingRowDifferences(target, RowInteractingHinges(before, target), writtenHinges));
         differ.AddRange(FiberHingeRowDifferences(target, RowFiberHinges(before, target), writtenHinges));
         differ.AddRange(DesignPrefRowDifferences(before, target, bytes));
+        differ.AddRange(FrameRowDifferences(planned, names, bytes));
         differ.AddRange(TargetRowDifferences(before, target, bytes));
         if (Releases(back) != Releases(target)) differ.Add("slab line releases: the file reads back " + Releases(back).Replace("\n", "; ") + ", the Engine has " + Releases(target).Replace("\n", "; "));
         // A joint with nothing but USERJOINT "Yes" (add_joints) has no line in the program's own text: ETABS 23.2 writes
@@ -1241,7 +1248,15 @@ public static partial class EdbSave
                     Do($"{label}: end offsets {N(offINow ?? 0)} {N(offJNow ?? 0)} {N(rigidNow ?? 0)}", e => e.SetEndOffsets(unique, offINow ?? 0, offJNow ?? 0, rigidNow ?? 0));
                 else No($"{label}: changing end offsets it has already");
             }
-            string[] handled = [.. FrameModifierKeys, "RELEASE", "PIER", "SPANDREL", "CARDINALPT", "LENGTHOFFI", "LENGTHOFFJ", "RIGIDZONE"];
+            // Output stations (Assign > Frame > Output Stations; A05 of request 18): a least number is written.
+            var (staWas, staNow) = (Text(old.Extra, "MINNUMSTA") + "|" + Text(old.Extra, "MAXSTASPC"), Text(a.Extra, "MINNUMSTA") + "|" + Text(a.Extra, "MAXSTASPC"));
+            if (staWas != staNow)
+            {
+                if (Number(a.Extra, "MINNUMSTA") is { } count && count == Math.Floor(count) && count >= 1 && Text(a.Extra, "MAXSTASPC") is null)
+                    Do($"{label}: output stations at least {N(count)}", e => e.SetMinimumStations(unique, (int)count));
+                else No($"{label}: output stations by spacing ({Text(a.Extra, "MAXSTASPC")}); only a least number is proven (A05)");
+            }
+            string[] handled = [.. FrameModifierKeys, "RELEASE", "PIER", "SPANDREL", "CARDINALPT", "LENGTHOFFI", "LENGTHOFFJ", "RIGIDZONE", "MINNUMSTA", "MAXSTASPC"];
             if (Rest(old.Extra, "ANG", handled) != Rest(a.Extra, "ANG", handled)) No($"{label}: other assignments ({Rest(a.Extra, "ANG", handled)})");
         }
 
@@ -2237,9 +2252,11 @@ public static partial class EdbSave
         foreach (var x in m.Materials) Add("material", x.Name, x.Tables);
         foreach (var x in m.FrameSections) Add("frame section", x.Name, x.Tables);
         foreach (var x in m.ShellSections) Add("shell property", x.Name, x.Tables);
-        foreach (var a in m.PointAssigns) Add("joint", a.Point + "@" + a.Story, a.Tables);
-        foreach (var a in m.LineAssigns) Add("frame", a.Label + "@" + a.Story, a.Tables);
-        foreach (var a in m.AreaAssigns) Add("area", a.Label + "@" + a.Story, a.Tables);
+        // An object's rows as the .EDB can hold them (AssignRowsView): the ones written from the records (added mass,
+        // partial fixity, insertion, a beam's LLRF) are compared there (AssignRowSteps, FrameRowDifferences).
+        foreach (var a in m.PointAssigns) Add("joint", a.Point + "@" + a.Story, AssignRowsView(a.Tables));
+        foreach (var a in m.LineAssigns) Add("frame", a.Label + "@" + a.Story, AssignRowsView(a.Tables));
+        foreach (var a in m.AreaAssigns) Add("area", a.Label + "@" + a.Story, AssignRowsView(a.Tables));
         return d;
     }
 

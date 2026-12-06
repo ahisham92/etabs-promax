@@ -27,6 +27,7 @@ public static partial class EdbModel
         var writer = MakeWriter(file);
         var model = E2kReader.Read(writer.Write());
         writer.PutSlabLineReleases(model);
+        writer.PutAssignRows(model);
         return model;
     }
 
