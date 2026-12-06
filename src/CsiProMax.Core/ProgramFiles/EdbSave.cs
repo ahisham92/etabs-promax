@@ -130,6 +130,7 @@ public static partial class EdbSave
         // read as after the move (the point and beam under their new names, the point at its new place) and the move
         // goes first. Only a point that one beam alone uses is moved so.
         var pointMoves = new List<(string From, string To, double X, double Y, string Beam, string NewBeam)>();
+        var columnMoves = new List<(string Column, string Brace, string From, string To, double X, double Y, string Story, string Unique)>();
         if (file.Program.StartsWith("SAFE", StringComparison.Ordinal) && file.Version.Trim() == "19.16")
         {
             var usedNow = planned.Lines.SelectMany(l => new[] { l.PointI, l.PointJ }).Concat(planned.Areas.SelectMany(a => a.PointNames)).GroupBy(x => x).ToDictionary(g => g.Key, g => g.Count());
@@ -143,7 +144,20 @@ public static partial class EdbSave
                     if (planned.LineAssigns.Where(x => x.Label == n.Label).Select(x => x.Story).OrderBy(x => x).SequenceEqual(before.LineAssigns.Where(x => x.Label == o.Label).Select(x => x.Story).OrderBy(x => x)) is false) continue;
                     pointMoves.Add((gone, come, at.X, at.Y, o.Label, n.Label));
                 }
-            if (pointMoves.Count > 0)
+            // A column's top moved in plan (safe20-edits4/12, rerun for Ehab's friend 2026-12-06): SAFE puts the top joint on a
+            // new plan point and makes the column a brace from the old point to the new one, under the next brace label.
+            // The Engine sees the column deleted and a brace drawn: the file's model is read as after the move.
+            foreach (var o in before.Lines.Where(l => l.Kind == LineKind.Column && l.PointI == l.PointJ && planned.Lines.All(n => n.Label != l.Label)))
+                foreach (var n in planned.Lines.Where(n => n.Kind == LineKind.Brace && n.PointI == o.PointI && n.PointJ != o.PointI && before.Lines.All(w => w.Label != n.Label)))
+                {
+                    if (before.Point(n.PointJ) is not null || usedNow.GetValueOrDefault(n.PointJ) != 1 || planned.Point(n.PointJ) is not { } at) continue;
+                    if (columnMoves.Any(m => m.Column == o.Label || m.Brace == n.Label)) continue;
+                    var stories = before.LineAssigns.Where(x => x.Label == o.Label).Select(x => x.Story).ToList();
+                    if (stories.Count != 1 || !planned.LineAssigns.Where(x => x.Label == n.Label).Select(x => x.Story).SequenceEqual(stories)) continue;
+                    if (!names.Frames.TryGetValue((o.Label, stories[0]), out var unique)) continue;
+                    columnMoves.Add((o.Label, n.Label, o.PointI, n.PointJ, at.X, at.Y, stories[0], unique));
+                }
+            if (pointMoves.Count + columnMoves.Count > 0)
             {
                 var movedText = E2kWriter.Write(before);
                 foreach (var (from, to, x, y, beam, newBeam) in pointMoves)
@@ -154,6 +168,17 @@ public static partial class EdbSave
                     movedText = movedText.Replace(E2kText.Quote(from), E2kText.Quote(to)).Replace(E2kText.Quote(beam), E2kText.Quote(newBeam));
                     foreach (var key in names.Joints.Keys.Where(k => k.Point == from).ToList()) { names.Joints[(to, key.Story)] = names.Joints[key]; names.Joints.Remove(key); }
                     foreach (var key in names.Frames.Keys.Where(k => k.Label == beam).ToList()) { names.Frames[(newBeam, key.Story)] = names.Frames[key]; names.Frames.Remove(key); }
+                }
+                foreach (var (col, brace, from, to, x, y, story, _) in columnMoves)
+                {
+                    movedText = System.Text.RegularExpressions.Regex.Replace(movedText, @"^(\s*LINE\s+)""" + System.Text.RegularExpressions.Regex.Escape(col) + @"""\s+COLUMN\s+""" + System.Text.RegularExpressions.Regex.Escape(from) + @"""\s+""" + System.Text.RegularExpressions.Regex.Escape(from) + @"""(.*)$",
+                        m => $"{m.Groups[1].Value}\"{col}\"  BRACE  \"{from}\"  \"{to}\"{m.Groups[2].Value}", System.Text.RegularExpressions.RegexOptions.Multiline);
+                    movedText = System.Text.RegularExpressions.Regex.Replace(movedText, @"^(\s*POINT\s+)""" + System.Text.RegularExpressions.Regex.Escape(from) + @"""\s.*$",
+                        m => m.Value + "\n" + $"{m.Groups[1].Value}\"{to}\"  {E2kText.Number(x)}  {E2kText.Number(y)}", System.Text.RegularExpressions.RegexOptions.Multiline);
+                    movedText = System.Text.RegularExpressions.Regex.Replace(movedText, @"""" + System.Text.RegularExpressions.Regex.Escape(from) + @"""(\s+)""" + System.Text.RegularExpressions.Regex.Escape(story) + @"""", m => $"\"{to}\"{m.Groups[1].Value}\"{story}\"");
+                    movedText = movedText.Replace(E2kText.Quote(col), E2kText.Quote(brace));
+                    if (names.Joints.Remove((from, story), out var joint)) names.Joints[(to, story)] = joint;
+                    if (names.Frames.Remove((col, story), out var frame)) names.Frames[(brace, story)] = frame;
                 }
                 before = WithTables(E2kReader.Read(movedText), before);
             }
@@ -234,6 +259,12 @@ public static partial class EdbSave
         NotesPlan(planned, file, plan, edits);
         if (lineLabels.Count + areaLabels.Count > 0) { plan.Insert(0, ($"relabel {lineLabels.Count} frames and {areaLabels.Count} areas", e => e.RenameLabels(lineLabels, areaLabels))); edits.Insert(0, $"relabel {lineLabels.Count} frames and {areaLabels.Count} areas"); }
         foreach (var (from, to) in Enumerable.Reverse(renamed)) { plan.Insert(0, ($"rename story {from} to {to}", e => e.RenameStory(from, to))); edits.Insert(0, $"rename story {from} to {to}"); }
+        foreach (var (col, brace, _, to, x, y, story, unique) in Enumerable.Reverse(columnMoves))
+        {
+            var what = $"move column {col} top at {story} to {N(x)} {N(y)} as point {to}, now brace {brace}";
+            plan.Insert(0, (what, e => e.Safe20MoveColumnTop(unique, to, x, y, brace)));
+            edits.Insert(0, what);
+        }
         foreach (var (from, to, x, y, beam, newBeam) in Enumerable.Reverse(pointMoves))
         {
             var what = $"move point {from} to {N(x)} {N(y)} as {to}, beam {beam} relabelled {newBeam}";
@@ -654,7 +685,7 @@ public static partial class EdbSave
         @"^(add concrete |add frame section |section .+: rebar$|add load pattern |add linear add combination |add linear static case |add point spring |add area spring |add slab property |add group |delete frame |delete area )"
         + @"|^joint .+: (pinned|fixed)$|: force in |^area .+: property |^frame .+: section |^area .+: -?[0-9][0-9.eE+-]* in |^frame .+: (-?[0-9][0-9.eE+-]*|(UNIFF|TRAPF) GRAV) in "
         + @"|^new beam .+ at .+: [^()]+( \(with its new joints\))?$|^new area .+ at .+: floor [^()]+ \(with its new corner joints\)$"
-        + @"|^add strip |^move point .+, beam .+ relabelled |^relabel [0-9]+ frames and [0-9]+ areas$|^remove the loads in pattern |^delete load (pattern|case) |^new frame .+: (release|modifiers) |^area .+: area spring |^joint .+: point spring |^(area|frame) .+: modifiers |^frame .+: release |^area .+: temperature |^delete combination |^slab property .+ thickness "
+        + @"|^add strip |^move point .+, beam .+ relabelled |^move column .+ top at .+, now brace |^relabel [0-9]+ frames and [0-9]+ areas$|^remove the loads in pattern |^delete load (pattern|case) |^new frame .+: (release|modifiers) |^area .+: area spring |^joint .+: point spring |^(area|frame) .+: modifiers |^frame .+: release |^area .+: temperature |^delete combination |^slab property .+ thickness "
         + @"|^new column |^add wall property |^add (drop|footing|mat) slab property |^new area .+ at .+: (wall [^()]+ \(with its new corner joints\)|opening)$|^frame .+: (UNIFF|TRAPF) [123] in |^frame .+: point load ",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 

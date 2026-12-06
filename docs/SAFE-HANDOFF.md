@@ -56,6 +56,7 @@ Ahmed 2026-12-06: a colleague takes over the SAFE work. This note records where 
   - A SAFE strip record is read with its joints' story; SAFE's record has no story field.
   - A new one-segment strip copies the existing strip that runs most nearly the same way, then takes its own name, joints, coordinates, widths and stations. Each station keeps SAFE's own cut design record (`S_StripStationCutDesign@5`); the ETABS one (@6) made SAFE 20.1 close.
   - SAFE 20.1 opened the file, listed the new strip, analysed it and ran the slab design, all returning 0 (`safe20-run10.log`). The station design values differ from SAFE's save until SAFE runs its design, because SAFE fills them then.
+- **SAFE 20.1: a column's top moved in plan (Ehab's friend, 2026-12-06).** From safe20-edits4/12, rerun with `SetSelected(name, true, 0)`. SAFE puts the top joint on a new plan point, takes the column's bay out of the column bays and makes the frame a brace (D1) from the old point to the new one. The Engine reads the file as after the move and writes it the same way (`Safe20MoveColumnTop`), local axes to the last digit. SAFE 20.1's check of the Engine's file is in `safe20-run11.log`.
 - **Not done on SAFE 20.1, by design:**
   - **Colours of new definitions.** SAFE gives them in no order that its saves repeat: CPM-B1 and CPM-R1, both the 79th frame section, got different colours. A colour does not change the model.
   - **Braces and ramps.** SAFE 20 has neither; its frames are beams and columns.

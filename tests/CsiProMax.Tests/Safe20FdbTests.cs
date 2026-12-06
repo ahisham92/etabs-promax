@@ -55,7 +55,9 @@ static class Safe20FdbTests
                 "move point 113 to 464.64 866.64 as 114, beam B1 relabelled B2", "remove the loads in pattern CPM-LP", "delete load pattern CPM-LP",
                 "delete load case CPM-LP", "add footing slab property CPM-F24 24", "add mat slab property CPM-M30 30", "new frame B2 at Story1: modifiers 1 1 1 0.35 0.35 0.35 1 1",
                 // and safe20-edits6: a one-segment design strip.
-                "add strip CPM-S1 on Story1" })
+                "add strip CPM-S1 on Story1",
+                // and safe20-edits4/12 rerun: a column's top moved in plan, which SAFE makes a brace.
+                "move column C8 top at Story1 to 870 870 as point 114, now brace D1" })
                 Check(EdbSave.Safe20Writes(step), $"{step} is refused on SAFE 20.1");
             // SAFE 23's list is as PR 619 left it.
             Check(EdbSave.SafeWrites("add point spring PS1") && EdbSave.SafeWrites("add area spring AS1"), "SAFE 23's proven steps changed");
