@@ -1432,15 +1432,24 @@ public static class SdbSave
             var g = nowLines[name][0];
             var planPoints = T(now, grl2).Where(r => S(r, "GRLName") == name).ToList();
             var elevation = T(now, grl3).Where(r => S(r, "GRLName") == name).ToList();
-            var length = planPoints.Count == 2 ? Math.Sqrt(Math.Pow(D(planPoints[1], "X") - D(planPoints[0], "X"), 2) + Math.Pow(D(planPoints[1], "Y") - D(planPoints[0], "Y"), 2)) : 0;
+            // Straight lines through two or more plan points with an elevation point (any Z) at each plan point's length
+            // along (R01, S00-C1; sap-kind-cd R03 three points, R04 Z 2).
+            var along = new List<double> { 0 };
+            for (var k = 1; k < planPoints.Count; k++) along.Add(along[^1] + Math.Sqrt(Math.Pow(D(planPoints[k], "X") - D(planPoints[k - 1], "X"), 2) + Math.Pow(D(planPoints[k], "Y") - D(planPoints[k - 1], "Y"), 2)));
             static bool Straight(Dictionary<string, string> r) => S(r, "CurveType") is "" or "None" or "NONE";
             if (nowLines[name].Count != 1 || S(g, "CoordSys") is not ("" or "GLOBAL" or "Global") || !S(g, "Color").Equals("Magenta", StringComparison.OrdinalIgnoreCase)
                 || S(g, "Visible") is not ("" or "Yes" or "YES") || D(g, "DiscAngle") != 5 || !(D(g, "DiscLength") > 0)
-                || planPoints.Count != 2 || length <= 0 || !planPoints.All(Straight) || elevation.Count != 2 || !elevation.All(Straight)
-                || elevation.Any(r => D(r, "Z") != 0) || D(elevation[0], "S") != 0 || Math.Abs(D(elevation[1], "S") - length) > 1e-6 * Math.Max(1, length))
-            { No($"general reference line {name} ({LineRows(now, name)}): only a straight two-point line at Z 0, GLOBAL, DiscAngle 5, Magenta and visible was in the saves"); continue; }
-            var (x1, y1, x2, y2, disc) = (D(planPoints[0], "X"), D(planPoints[0], "Y"), D(planPoints[1], "X"), D(planPoints[1], "Y"), D(g, "DiscLength"));
-            Do($"add general reference line {name} from ({N(x1)}, {N(y1)}) to ({N(x2)}, {N(y2)})", e => e.AddReferenceLine(name, x1, y1, x2, y2, disc));
+                || planPoints.Count < 2 || along.Skip(1).Zip(along).Any(p => p.First <= p.Second) || !planPoints.All(Straight) || elevation.Count != planPoints.Count || !elevation.All(Straight)
+                || elevation.Select((r, k) => Math.Abs(D(r, "S") - along[k]) > 1e-6 * Math.Max(1, along[^1])).Any(b => b))
+            { No($"general reference line {name} ({LineRows(now, name)}): only a straight line with an elevation point at each plan point, GLOBAL, DiscAngle 5, Magenta and visible was in the saves"); continue; }
+            var linePlan = planPoints.Select(r => (D(r, "X"), D(r, "Y"))).ToList();
+            var heights = elevation.Select(r => D(r, "Z")).ToList();
+            var disc = D(g, "DiscLength");
+            var (x1, y1, x2, y2) = (linePlan[0].Item1, linePlan[0].Item2, linePlan[^1].Item1, linePlan[^1].Item2);
+            if (linePlan.Count == 2 && heights.All(h => h == 0))
+                Do($"add general reference line {name} from ({N(x1)}, {N(y1)}) to ({N(x2)}, {N(y2)})", e => e.AddReferenceLine(name, x1, y1, x2, y2, disc));
+            else
+                Do($"add general reference line {name} through {linePlan.Count} points", e => e.AddReferenceLine(name, linePlan, heights, disc));
             bool SameLine(List<Dictionary<string, string>> a, List<Dictionary<string, string>> b) =>
                 a.Where(r => S(r, "GRLName") == name).Select(Plain).SequenceEqual(b.Where(r => S(r, "GRLName") == name).Select(Plain));
             // The Engine's rows and the file's may write a number or a word differently (5 and 5.0, YES and Yes).
