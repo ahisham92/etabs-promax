@@ -562,6 +562,25 @@ public static partial class EdbSave
                 Do($"add {m.Type.ToLowerInvariant()} {m.Name}", e => { e.AddUniaxialMaterial(m.Name, uni!.Name); e.SetUniaxialMaterial(m.Name, g, wt, ev, av, fy, fu, fye, fue); });
                 continue;
             }
+            // A steel: a copy of one of the file's steels (the run copy has A992Fy50 and A572Gr50), given the Engine's values.
+            if (m.Type == "Steel")
+            {
+                var steels = was.Materials.Where(w => w.Type == "Steel").ToList();
+                var sl = Like(steels, m, ["FY", "FU", "GRADE"]) ?? steels.LastOrDefault();
+                if (sl is null) { No($"material {m.Name} ({m.Type}, and the file has no steel to copy)"); continue; }
+                var (g, wt, ev, uv, av) = (m.Get("GRADE"), m.Number("WEIGHTPERVOLUME"), m.Number("E"), m.Number("U"), m.Number("A"));
+                var (fy, fu, fye, fue) = (m.Number("FY"), m.Number("FU"), m.Number("FYE"), m.Number("FUE"));
+                var (hys, sst) = (m.Get("HYSTYPE"), m.Get("SSTYPE"));
+                var (h1, h2, h3, h4) = (m.Number("STRAINATHARDENING"), m.Number("STRAINATMAXSTRESS"), m.Number("STRAINATRUPTURE"), m.Number("FINALSLOPE"));
+                double?[] acc = [m.Number("IOTENSION"), m.Number("LSTENSION"), m.Number("CPTENSION"), m.Number("IOCOMPRESSION"), m.Number("LSCOMPRESSION"), m.Number("CPCOMPRESSION")];
+                Do($"add steel {m.Name}", e =>
+                {
+                    e.AddSteelMaterial(m.Name, sl.Name);
+                    e.SetMaterialValues(m.Name, g, wt, ev, uv, av);
+                    e.SetSteelValues(m.Name, fy, fu, fye, fue, hys, sst, h1, h2, h3, h4, acc);
+                });
+                continue;
+            }
             var like = Like(was.Materials.Where(w => w.IsConcrete), m, ["FC", "GRADE"]) ?? was.Materials.LastOrDefault(w => w.IsConcrete);
             if (!m.IsConcrete || like is null || m.Number("FC") is not { } fc) { No($"material {m.Name} ({m.Type})"); continue; }
             var (grade, weight, em, um, am) = (m.Get("GRADE"), m.Number("WEIGHTPERVOLUME"), m.Number("E"), m.Number("U"), m.Number("A"));
@@ -1107,8 +1126,22 @@ public static partial class EdbSave
                     if (kind == "frame") Do($"{label}: temperature {N(t)} in {pattern}", e => e.AddFrameTemperatureLoad(U(), pattern, t));
                     else Do($"{label}: temperature {N(t)} in {pattern}", e => e.AddAreaTemperatureLoad(U(), pattern, t));
                 }
-                else if (kind == "frame" && type == "POINTF" && dir == "GRAV" && Number(l.Tokens, "FVAL") is { } f && Number(l.Tokens, "RDIST") is { } rd && l.Tokens.Count == 10)
-                    Do($"{label}: point load {N(f)} at {N(rd)} in {pattern}", e => e.AddFramePointLoad(U(), pattern, rd, f));
+                else if (kind == "frame" && type is "UNIFF" or "UNIFM" or "TRAPF" or "TRAPM" && dir is "1" or "2" or "3" or "GRAV")
+                {
+                    // Any other distributed force or moment in a local direction or gravity, over all or part of the frame.
+                    var (moment, uniform) = (type[^1] == 'M', type.StartsWith("UNIF", StringComparison.Ordinal));
+                    var (vk, sk, ek) = moment ? ("MVAL", "MSTART", "MEND") : ("FVAL", "FSTART", "FEND");
+                    var (s0, s1) = uniform ? (Number(l.Tokens, vk), Number(l.Tokens, vk)) : (Number(l.Tokens, sk), Number(l.Tokens, ek));
+                    var (r0, r1) = uniform ? (0.0, 1.0) : (Number(l.Tokens, "RDSTART") ?? double.NaN, Number(l.Tokens, "RDEND") ?? double.NaN);
+                    var code = dir == "GRAV" ? 6 : long.Parse(dir!, System.Globalization.CultureInfo.InvariantCulture);
+                    if (s0 is not { } a0 || s1 is not { } a1 || double.IsNaN(r0) || double.IsNaN(r1)) No($"{label}: load {string.Join(" ", l.Tokens)}");
+                    else Do($"{label}: {type} {dir} in {pattern}", e => e.AddFrameDistributedLoad(U(), pattern, moment, code, r0, r1, a0, a1, uniform));
+                }
+                else if (kind == "frame" && type is "POINTF" or "POINTM" && dir is "1" or "2" or "3" or "Y" or "GRAV" && Number(l.Tokens, type == "POINTM" ? "MVAL" : "FVAL") is { } f && Number(l.Tokens, "RDIST") is { } rd && l.Tokens.Count == 10)
+                {
+                    var (pm, pd) = (type == "POINTM", dir switch { "GRAV" => 6L, "Y" => 5L, _ => long.Parse(dir!, System.Globalization.CultureInfo.InvariantCulture) });
+                    Do($"{label}: point {(pm ? "moment" : "load")} {N(f)} at {N(rd)} in {pattern}", e => e.AddFramePointLoad(U(), pattern, rd, f, pm, pd));
+                }
                 else No($"{label}: load {string.Join(" ", l.Tokens)}");
             }
             // A deleted object's loads go with it (ETABS keeps them in the object's own record).

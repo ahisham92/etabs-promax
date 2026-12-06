@@ -1200,6 +1200,7 @@ foreach (var (name, body) in EdbWallAutoSelectTests.All()) Test(name, body);
 foreach (var (name, body) in EdbSaveProbe.All()) Test(name, body);
 foreach (var (name, body) in EdbSaveAnalysisTests.All()) Test(name, body);
 foreach (var (name, body) in EdbSaveObjects2Tests.All()) Test(name, body);
+foreach (var (name, body) in EdbSaveSteelLoadsTests.All()) Test(name, body);
 foreach (var (name, body) in EdbSaveDesignPrefsTests.All()) Test(name, body);
 foreach (var (name, body) in EdbSaveLateralTests.All()) Test(name, body);
 foreach (var (name, body) in EdbSaveAutoLoadRowsTests.All()) Test(name, body);

@@ -1046,6 +1046,40 @@ public sealed partial class EdbEdits
         (loads.Items ??= []).Add(load);
     }
 
+    /// <summary>Adds a distributed force or moment on a frame in a local direction (1, 2, 3) or gravity (6), over a part
+    /// of it given by relative distances, from a start value to an end value. The record is the same as the gravity load
+    /// above: Ahmed's run copy keeps 68 local-2 forces and 407 local-1 moments, four of them over part of the beam
+    /// (0 to 0.238927 and 0.238927 to 1), in this shape. Field 7 is 1 for a load the .e2k gives as uniform (UNIFF,
+    /// UNIFM), 0 for a trapezoid (TRAPF, TRAPM). Global directions are refused until a save shows their code.</summary>
+    public void AddFrameDistributedLoad(string frame, string pattern, bool moment, long dir, double rdStart, double rdEnd, double start, double end, bool uniform)
+    {
+        if (dir is not (1 or 2 or 3 or 6)) throw Refused($"a frame load in direction {dir}; only local 1, 2, 3 and gravity are proven");
+        if (rdStart is < 0 or > 1 || rdEnd is < 0 or > 1 || rdEnd < rdStart) throw Refused($"a frame load from {rdStart} to {rdEnd}; relative distances run from 0 to 1");
+        var record = Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", 17);
+        var patterns = List(LoadsSection, LoadPatternList, "load patterns");
+        var patternIndex = patterns.FindIndex(p => p.Items![0].Text == pattern) + 1;
+        if (patternIndex == 0) throw new InvalidDataException($"The model has no load pattern {pattern}.");
+        static Value? Any(ProgramModel model) =>
+            model.Section(ObjectsSection).Items?[FrameList].Items?.Where(f => Is(f, "Frame", 17)).SelectMany(f => f.Items![FLoads].Items ?? [])
+                .FirstOrDefault(l => Is(l, "FrameDistributedLoad", 1));
+        var template = Any(Model) ?? (shapes is null ? null : Any(shapes))
+            ?? throw NoTemplate("a frame line load (give a file of the same version that has one, for its shape)");
+        var load = Fresh(template);
+        var f = load.Items!;
+        f[3].Number = patternIndex;
+        f[5].Number = moment ? 2 : 1;
+        f[6].Number = dir;
+        f[7].Number = uniform ? 1 : 0;
+        SetDouble(f[8], rdStart);
+        SetDouble(f[9], rdEnd);
+        SetDouble(f[10], start);
+        SetDouble(f[11], end);
+        var loads = record.Items![FLoads];
+        if (loads.Kind != Kind.List) throw NoTemplate("a frame's list of line loads");
+        (loads.Items ??= []).Add(load);
+        Changed();
+    }
+
     static Value? FrameLoad(ProgramModel model) =>
         model.Section(ObjectsSection).Items?[FrameList].Items?.Where(f => Is(f, "Frame", 17)).SelectMany(f => f.Items![FLoads].Items ?? [])
             .FirstOrDefault(l => Is(l, "FrameDistributedLoad", 1) && l.Items![5].Number == 1 && l.Items[6].Number == 6);
@@ -2053,8 +2087,14 @@ public sealed partial class EdbEdits
     /// <summary>Adds a point force on a frame in the gravity direction at a relative distance along it, the value kept as
     /// given in the file's own units (36 of series 2: 20 kN at mid-span of beam 31 in Live, kept as -20000 N). Only one
     /// point load on a frame that had none is proven.</summary>
-    public void AddFramePointLoad(string frame, string pattern, double relativeDistance, double value)
+    public void AddFramePointLoad(string frame, string pattern, double relativeDistance, double value) => AddFramePointLoad(frame, pattern, relativeDistance, value, false, 6);
+
+    /// <summary>Adds a point force or moment on a frame in a local direction (1, 2, 3), global Y (5) or gravity (6). ETABS
+    /// 23.2 kept a point moment of 4 about global Y at 0.25 on B608 of Ahmed's run copy (T03 of the big test, 2026-12-06)
+    /// as ForceOrMoment 2, Dir 5, the rest as the gravity force above.</summary>
+    public void AddFramePointLoad(string frame, string pattern, double relativeDistance, double value, bool moment, long dir)
     {
+        if (dir is not (1 or 2 or 3 or 5 or 6)) throw Refused($"a frame point load in direction {dir}; local 1, 2, 3, global Y and gravity are proven");
         if (relativeDistance is < 0 or > 1) throw Refused($"a point load at relative distance {relativeDistance}; it runs from 0 to 1");
         var record = Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", 17);
         var loads = record.Items![FPointLoads];
@@ -2065,8 +2105,8 @@ public sealed partial class EdbEdits
         f[0].Number = 1;
         f[1].Number = 1;
         load.Field("LoadPattern")!.Number = PatternIndex(pattern);
-        load.Field("ForceOrMoment")!.Number = 1;
-        load.Field("Dir")!.Number = 6;
+        load.Field("ForceOrMoment")!.Number = moment ? 2 : 1;
+        load.Field("Dir")!.Number = dir;
         SetDouble(load.Field("RelDist")!, relativeDistance);
         SetDouble(load.Field("Value")!, value);
         SetText(load.Field("Guid")!, Guid.NewGuid().ToString("D"));

@@ -586,7 +586,7 @@ public static class S2kWriter
                 {
                     var rel = T("RDIST", 0.5);
                     framePoints.Add(Row(("Frame", frame), ("LoadPat", load.Pattern), ("CoordSys", CoordSys(dir)), ("Type", type.Equals("POINTM", StringComparison.OrdinalIgnoreCase) ? "Moment" : "Force"),
-                        ("Dir", Direction(dir)), ("DistType", "RelDist"), ("RelDist", N(rel)), ("AbsDist", N(rel * lengths[frame])), ("Force", N(T("FVAL")))));
+                        ("Dir", Direction(dir)), ("DistType", "RelDist"), ("RelDist", N(rel)), ("AbsDist", N(rel * lengths[frame])), ("Force", N(E2kText.Value(load.Tokens, "MVAL") is null ? T("FVAL") : T("MVAL")))));
                     continue;
                 }
                 case "TRAPF":
