@@ -22,37 +22,68 @@ public sealed partial class SdbEdits
     /// showed two points, GLOBAL, curve type None, Z 0, DiscAngle 5, Magenta and Visible only; other lines are refused.
     /// The saves had the line's length and DiscAngle both 5: the length is put in the field after DiscAngle, the
     /// table's own order (DiscLength, DiscAngle).</summary>
-    public void AddReferenceLine(string name, double x1, double y1, double x2, double y2, double discLength)
+    public void AddReferenceLine(string name, double x1, double y1, double x2, double y2, double discLength) =>
+        AddReferenceLine(name, [(x1, y1), (x2, y2)], [0, 0], discLength);
+
+    /// <summary>Adds a straight general reference line through two or more plan points, with an elevation point (its Z)
+    /// at each plan point, as the table import did (sap-kind-cd R03: three plan points; R04: Z 2 at the second; Ahmed's
+    /// PC 2026-12-06). Each point keeps its length along the plan line, summed segment by segment as SAP2000 sums it (R03:
+    /// 5 + 5.000000000000004 = 10.000000000000004, though the table gave 10): the plan points with S 0, the elevation
+    /// points with X and Y 0, the discretized points (plan X, Y, S; elevation Z, S) and the drawing points (X, Y, Z, S)
+    /// one per plan point; the line's length is the plan length (R04 kept 5 with Z 2). The developed elevation goes
+    /// through the plan points.</summary>
+    public void AddReferenceLine(string name, IReadOnlyList<(double X, double Y)> plan, IReadOnlyList<double> z, double discLength)
     {
         Unlocked();
         if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("A general reference line has a name.");
         if (!(discLength > 0)) throw new ArgumentException("A general reference line's DiscLength is more than 0.");
+        if (plan.Count < 2 || z.Count != plan.Count) throw new ArgumentException("A general reference line has two plan points or more, with a Z for each.");
         var holder = root.Field("GeneralReferenceLines") ?? throw NoTemplate("the general reference lines' place");
         if ((holder.Items ?? []).Any(l => l.Field("Name")?.Text == name)) throw new InvalidDataException($"The model already has a general reference line {name}.");
         var elevations = List("DevelopedElevations", create: true);
         if (elevations.Any(e => e.Field("Name")?.Text == name)) throw Refused($"a general reference line named as the developed elevation {name}");
-        var length = Math.Sqrt((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1));
-        if (length <= 0) throw new ArgumentException("A general reference line's two points are apart.");
+        var along = new double[plan.Count];
+        for (var i = 1; i < plan.Count; i++)
+        {
+            var step = Math.Sqrt(Math.Pow(plan[i].X - plan[i - 1].X, 2) + Math.Pow(plan[i].Y - plan[i - 1].Y, 2));
+            if (step <= 0) throw new ArgumentException("A general reference line's points are apart.");
+            along[i] = along[i - 1] + step;
+        }
 
         var e = Model.Layouts.ReadRecord(ReferenceElevationSeed, Model.Version);
         SetText(e.Field("Name")!, name);
-        SetDoubles(e.Field("X")!, [x1, x2]);
-        SetDoubles(e.Field("Y")!, [y1, y2]);
+        SetDoubles(e.Field("X")!, plan.Select(p => p.X).ToList());
+        SetDoubles(e.Field("Y")!, plan.Select(p => p.Y).ToList());
+        // The number after the points is their count (R03: 3).
+        if (e.Items![7].Number != 2) throw NoTemplate("the developed elevation's point count");
+        e.Items[7].Number = plan.Count;
         elevations.Add(e);
         Recount("DevelopedElevations");
 
         var l = Model.Layouts.ReadRecord(ReferenceLineSeed, Model.Version);
         SetText(l.Field("Name")!, name);
         l.Items![3].Number = elevations.Count;
-        void Put(string list, int k, double x, double y, double s)
+        void Put(string list, string count, Func<int, (double X, double Y, double Z, double S)> at)
         {
-            var p = l.Field(list)!.Items![k];
-            SetDouble(p.Field("X")!, x); SetDouble(p.Field("Y")!, y); SetDouble(p.Field("S")!, s);
+            var field = l.Field(list)!;
+            var seed = field.Items![0];
+            field.Items = Enumerable.Range(0, plan.Count).Select(k =>
+            {
+                var p = Clone(seed);
+                var (x, y, zz, s) = at(k);
+                SetDouble(p.Field("X")!, x); SetDouble(p.Field("Y")!, y); SetDouble(p.Field("Z")!, zz); SetDouble(p.Field("S")!, s);
+                return p;
+            }).ToList();
+            Count(field);
+            l.Field(count)!.Number = plan.Count;
         }
-        foreach (var list in new[] { "PlanPoints", "PlanDisc", "DrawingPoints" }) { Put(list, 0, x1, y1, 0); Put(list, 1, x2, y2, list == "PlanPoints" ? 0 : length); }
-        foreach (var list in new[] { "ElevationPoints", "ElevationDisc" }) { Put(list, 0, 0, 0, 0); Put(list, 1, 0, 0, length); }
+        Put("PlanPoints", "NumPlan", k => (plan[k].X, plan[k].Y, 0, 0));
+        Put("ElevationPoints", "NumElevation", k => (0, 0, z[k], along[k]));
+        Put("PlanDisc", "NumPlanDisc", k => (plan[k].X, plan[k].Y, 0, along[k]));
+        Put("ElevationDisc", "NumElevationDisc", k => (0, 0, z[k], along[k]));
+        Put("DrawingPoints", "NumDrawing", k => (plan[k].X, plan[k].Y, z[k], along[k]));
         SetDouble(l.Field("DiscLength")!, discLength);
-        SetDouble(l.Field("Length")!, length);
+        SetDouble(l.Field("Length")!, along[^1]);
         holder.Items ??= [];
         holder.Items.Add(l);
         Count(holder);
