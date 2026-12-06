@@ -330,6 +330,21 @@ public static class SourceTables
         }
     }
 
+    private const double NearTol = 1e-5;
+
+    private static (long, long, long) Cell((double X, double Y, double Z) p) =>
+        ((long)Math.Floor(p.X / NearTol), (long)Math.Floor(p.Y / NearTol), (long)Math.Floor(p.Z / NearTol));
+
+    /// <summary>A joint row's global place as numbers (as <see cref="At"/> reads it), or null.</summary>
+    private static (double X, double Y, double Z)? Xyz(Row r)
+    {
+        string? x = r.Get("GlobalX"), y = r.Get("GlobalY"), z = r.Get("GlobalZ");
+        if (x is null && (r.Get("CoordType") ?? "Cartesian").Equals("Cartesian", StringComparison.OrdinalIgnoreCase) && (r.Get("CoordSys") ?? "GLOBAL").Equals("GLOBAL", StringComparison.OrdinalIgnoreCase))
+            (x, y, z) = (r.Get("XorR"), r.Get("Y"), r.Get("Z"));
+        static double? D(string? v) => double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : null;
+        return D(x) is { } a && D(y) is { } b && D(z) is { } c ? (a, b, c) : null;
+    }
+
     private static string? At(Row r)
     {
         string? x = r.Get("GlobalX"), y = r.Get("GlobalY"), z = r.Get("GlobalZ");
@@ -346,15 +361,45 @@ public static class SourceTables
     {
         var map = Enum.GetValues<Kind>().ToDictionary(k => k, _ => new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
         var joints = new Dictionary<string, string>(StringComparer.Ordinal);
+        // The file's joints by where they are, also by cell, for a place that rounds the other way on one side.
+        var cells = new Dictionary<(long, long, long), List<(string Name, double X, double Y, double Z)>>();
         foreach (var r in RowsOf(original, "JOINT COORDINATES"))
-            if (r.Get("Joint") is { Length: > 0 } j && At(r) is { } at) joints.TryAdd(at, j);
+            if (r.Get("Joint") is { Length: > 0 } j && At(r) is { } at)
+            {
+                joints.TryAdd(at, j);
+                if (Xyz(r) is { } p)
+                {
+                    var c = Cell(p);
+                    if (!cells.TryGetValue(c, out var list)) cells[c] = list = [];
+                    list.Add((j, p.X, p.Y, p.Z));
+                }
+            }
         var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var r in RowsOf(written, "JOINT COORDINATES"))
             if (r.Get("Joint") is { Length: > 0 } j && !map[Kind.Joint].ContainsKey(j))
             {
                 var at = At(r) ?? "name:" + j;
-                map[Kind.Joint][j] = joints.TryGetValue(at, out var oj) && taken.Add(oj) ? oj : fresh.For(Kind.Joint, at, j);
+                map[Kind.Joint][j] = joints.TryGetValue(at, out var oj) && taken.Add(oj) ? oj
+                    : Near(r) is { } nj && taken.Add(nj) ? nj : fresh.For(Kind.Joint, at, j);
             }
+
+        // The file's joint, not yet taken, within the rounding of At at the written joint's place: a written 19.524395
+        // rounds to 19.52439 and the file's 19.524395000000002 to 19.5244, the same place (D19011 in SAP2000, every
+        // lateral joint load there was put on a new joint SAP2000 does not have, 2026-12-06).
+        string? Near(Row r)
+        {
+            if (Xyz(r) is not { } p) return null;
+            var c = Cell(p);
+            string? best = null; var bestD = double.MaxValue;
+            for (var dx = -1; dx <= 1; dx++) for (var dy = -1; dy <= 1; dy++) for (var dz = -1; dz <= 1; dz++)
+                        if (cells.TryGetValue((c.Item1 + dx, c.Item2 + dy, c.Item3 + dz), out var list))
+                            foreach (var o in list)
+                            {
+                                var d = Math.Max(Math.Abs(o.X - p.X), Math.Max(Math.Abs(o.Y - p.Y), Math.Abs(o.Z - p.Z)));
+                                if (d <= NearTol && d < bestD && !taken.Contains(o.Name)) (best, bestD) = (o.Name, d);
+                            }
+            return best;
+        }
 
         string J(string? w) => w is null ? "" : map[Kind.Joint].GetValueOrDefault(w, w);
         void ByJoints(Kind kind, string table, string field, Func<Row, IEnumerable<string?>> ends, bool ordered)
