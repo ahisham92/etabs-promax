@@ -247,7 +247,7 @@ public static partial class EdbModel
                 // A panel zone (field 39, the 1-based place in the panel zone properties) on a line of its own, as ETABS
                 // 23.2 writes it (POINTASSIGN "756" "ROOF-TOC" PANELZONE "PZone2", big test on Ahmed's run copy 2026-12-05).
                 if (I(j, 39) is var zone && zone > 0) { var (zp, zs) = Where(j); Line("POINTASSIGN", Q(zp), Q(zs), "PANELZONE", Q(Name(Records(s2, 13).Select(z => z.Field("Name")!.Text).ToList(), zone))); }
-                if (!inMesh && fixedDofs.Count == 0) continue;
+                if (!inMesh && fixedDofs.Count == 0 && !(I(j, 15) != 0 && OnTendon(j))) continue;
                 var (p, s) = Where(j);
                 var words = new List<string> { "POINTASSIGN", Q(p), Q(s) };
                 if (fixedDofs.Count > 0) words.AddRange(["RESTRAINT", Q(string.Join(" ", fixedDofs))]);

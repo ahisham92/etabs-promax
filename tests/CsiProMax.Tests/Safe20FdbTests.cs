@@ -20,6 +20,9 @@ static class Safe20FdbTests
             foreach (var (cls, format) in new[] { ("S_TendonObject", 3), ("S_TendonDrawingPoint", 1), ("ConcretePreferences", 12), ("ConcreteSlabPreferences", 12), ("AreaHingeProperty", 2) })
             {
                 Check(safe.Of(cls, format, 1916) is not null, $"SAFE has no layout for {cls}@{format}");
+                // ETABS 23.2 saves a tendon's drawing points in the same record (W01/W02 of request W, 2026-12-06): ETABS has
+                // its own line for it, field for field SAFE's.
+                if (cls == "S_TendonDrawingPoint") { Check(etabs.Of(cls, format, 1916)?.Count == safe.Of(cls, format, 1916)!.Count, $"{cls}@{format} is not SAFE's in ETABS"); continue; }
                 Check(etabs.Of(cls, format, 1916) is null, $"{cls}@{format}, SAFE's own, reached ETABS");
             }
             // A line for format 19.16 only wins there; any other version reads as before.
