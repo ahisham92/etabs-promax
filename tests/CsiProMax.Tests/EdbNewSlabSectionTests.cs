@@ -27,6 +27,11 @@ static class EdbNewSlabSectionTests
             // A floor drawn in the same save as it joins a group the file has (Drop): the member goes in by the name the
             // writer gives the new floor (every-button rerun 2026-12-06: GROUP "Drop" AREA "F57" refused after F57 was redrawn).
             ("edb save: a new floor put into a group the file has is written on the run copy", """add_slabs|{"outlines":[[[300,300],[306,300],[306,305],[300,305]]],"stories":["LVL 02-TOC"],"section":"D600"};;assign_group_data|{"group":"Drop","objects":["LAST_AREA"]};;SAVE"""),
+            // A point spring under a fixed base joint (every-button rerun 2026-12-06: joint 546 at Base with CPM-PS did not
+            // read back); field 13 of the joint as ETABS saved edits2/28.
+            ("edb save: a point spring given to a fixed base joint is written on the run copy", """define_spring|{"kind":"point","name":"CPM-PS","values":{"UX":1000,"UY":1000,"UZ":50000}};;SAVE;;assign_joint_data|{"objects":["546@Base"],"spring":"CPM-PS"};;SAVE"""),
+            // A slab property whose modifiers are 1 but two (CPM-DROP of the every-button run): the 1s are the file's own.
+            ("edb save: a slab property's modifiers with ones among them are written on the run copy", """define_shell_type|{"name":"CPM-DROP","kind":"slab","slab_type":"Drop","modeling":"ShellThick","thickness":0.3,"material":"C 50MPa","modifiers":{"M11MOD":0.25,"M22MOD":0.25}};;SAVE"""),
             ("edb save: a new diaphragm and pier label given to a floor and a wall in the same save are written on the run copy", """define_diaphragm|{"name":"CPM-D2","semi_rigid":true};;assign_diaphragm_data|{"objects":["F57@LVL 02-TOC"],"diaphragm":"CPM-D2"};;define_pier_spandrel|{"kind":"pier","name":"CPM-P1"};;assign_pier_spandrel_data|{"objects":["W29@ST-00-GF-TOC"],"pier":"CPM-P1"};;SAVE"""),
             // Auto Relabel All, then walls drawn in the same save: the new walls take labels the relabel took off the file's
             // walls (W259, W260 in the every-button test 2026-12-06), written once the relabel has freed them.

@@ -500,6 +500,10 @@ public static partial class EdbSave
             if (line.Length == 0 || line.StartsWith('$') || line.StartsWith("PROGRAM ", StringComparison.Ordinal)) continue;
             line = Normal(line);
             line = TendonNormal(line);
+            // A slab/wall property's stiffness modifiers: 1 is the value the file holds when none is set, and the reader
+            // leaves it unsaid (CPM-DROP of the every-button run 2026-12-06: the Engine said all ten, the file M11 and M22).
+            if (line.StartsWith("SHELLPROP ", StringComparison.Ordinal))
+                line = Regex.Replace(line, " (F11|F22|F12|M11|M22|M12|V13|V23|M|W)MOD 1(?= |$)", "");
             // An area spring as the Engine's form writes it and as the file reads (no user-defined option, no zero terms):
             // the same spring (every-button run 2026-12-05).
             if (line.StartsWith("AREASPRING ", StringComparison.Ordinal))
@@ -1486,10 +1490,11 @@ public static partial class EdbSave
                 });
                 continue;
             }
-            // A point spring on a joint the file has (SAFE 20.1: safe20-edits4/04, Ehab 2026-12-06).
+            // A point spring on a joint the file has (SAFE 20.1: safe20-edits4/04, Ehab 2026-12-06; ETABS 23.2: edits2/28,
+            // every-button rerun 2026-12-06, joint 546 at Base with CPM-PS).
             var (psWas, psNow) = (old is null ? null : Text(old.Extra, "SPRINGPROP"), Text(a.Extra, "SPRINGPROP"));
             if (psWas != psNow && names.Joints.TryGetValue((a.Point, a.Story), out var springJoint))
-                Late($"joint {a.Point} at {a.Story}: point spring {psNow ?? "none"}", e => e.SetPointSpring(springJoint, psNow));
+                Late($"joint {a.Point} at {a.Story}: point spring {psNow ?? "none"}", e => { if (e.IsSafe20) e.SetPointSpring(springJoint, psNow); else e.SetJointSpring(springJoint, psNow); });
             else if (psWas != psNow) No($"joint {a.Point} at {a.Story}: point spring {psNow ?? "none"}");
             if ((old?.Restraint ?? "") == (a.Restraint ?? "")) continue;
             if (!names.Joints.TryGetValue((a.Point, a.Story), out var unique)) { No($"joint {a.Point} at {a.Story} (not found in the file)"); continue; }
