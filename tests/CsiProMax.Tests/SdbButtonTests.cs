@@ -101,6 +101,18 @@ static class SdbButtonTests
         var size = int.TryParse(Environment.GetEnvironmentVariable("CPM_SAP_COMMANDS_BATCH"), out var n) ? n : 1;
         var batch = new List<string>();
         var away = false;
+        // What the Engine's model was at the last save or read: a "nothing to write" save whose model did change is a change
+        // the save dropped (Ahmed 2026-12-06: "nothing to write" is not a pass until checked). Its changed parts are named.
+        var lastJson = System.Text.Json.Nodes.JsonNode.Parse(CsiProMax.Model.ModelFile.ToJson(engine.Model))!;
+        string Changed()
+        {
+            var now = System.Text.Json.Nodes.JsonNode.Parse(CsiProMax.Model.ModelFile.ToJson(engine.Model))!;
+            var a = lastJson["model"]?.AsObject(); var b = now["model"]?.AsObject();
+            if (a is null || b is null) return "";
+            var keys = a.Select(kv => kv.Key).Union(b.Select(kv => kv.Key)).Where(k => k is not ("openedFrom" or "source"));
+            return string.Join(", ", keys.Where(k => a[k]?.ToJsonString() != b[k]?.ToJsonString()));
+        }
+        void Saved() => lastJson = System.Text.Json.Nodes.JsonNode.Parse(CsiProMax.Model.ModelFile.ToJson(engine.Model))!;
         void Flush()
         {
             if (batch.Count == 0) return;
@@ -111,7 +123,10 @@ static class SdbButtonTests
             try
             {
                 var said = engine.SaveIntoOpenedFile();
-                Row(names, said is not null && said.Contains("already holds") ? "nothing to write" : "WRITTEN", $"{said} ({watch.Elapsed.TotalSeconds:0.0} s)");
+                var nothing = said is not null && said.Contains("already holds");
+                var changed = nothing ? Changed() : "";
+                Row(names, !nothing ? "WRITTEN" : changed.Length > 0 ? "DROPPED" : "nothing to write", changed.Length > 0 ? $"the Engine's model changed ({changed}) but nothing was written" : $"{said} ({watch.Elapsed.TotalSeconds:0.0} s)");
+                Saved();
                 // CPM_SAP_SAVES=<folder>: each written file kept, for SAP2000 to open on a PC (Ahmed 2026-12-06).
                 if (Environment.GetEnvironmentVariable("CPM_SAP_SAVES") is { Length: > 0 } keep && said?.StartsWith("Saved", StringComparison.Ordinal) == true)
                     File.Copy(work, Path.Combine(keep, $"{Path.GetFileNameWithoutExtension(model)}-{rows.Count:000}-{names.Split(',')[^1]}.sdb"), true);
@@ -129,6 +144,7 @@ static class SdbButtonTests
                     File.WriteAllText(stem + ".cpms", CsiProMax.Model.ModelFile.ToJson(engine.Model));
                 }
                 Reload();
+                Saved();
             }
         }
         ctx.BeforeTool = name =>
@@ -137,11 +153,11 @@ static class SdbButtonTests
         };
         ctx.AfterTool = (name, tool) =>
         {
-            if (name == "new_model" && !started) { started = true; Reload(); Row(name, "real model", "the .SDB read in place of a new model"); return; }
+            if (name == "new_model" && !started) { started = true; Reload(); Saved(); Row(name, "real model", "the .SDB read in place of a new model"); return; }
             if (!started) return;
             // Steps for another program's forms (set_model_program) are left out: the model is read again once it is SAP2000's.
             if (engine.Model.Target != "sap2000") { batch.Clear(); away = true; return; }
-            if (away || engine.Model.OpenedFrom is null) { away = false; batch.Clear(); Reload(); return; }
+            if (away || engine.Model.OpenedFrom is null) { away = false; batch.Clear(); Reload(); Saved(); return; }
             if (tool.Ask == CsiProMax.Assistant.Tools.Ask.Never) return;
             batch.Add(name);
             if (batch.Count >= size) Flush();
@@ -153,7 +169,7 @@ static class SdbButtonTests
             Flush();
         }
         finally { Directory.Delete(folderRun, true); File.Delete(work); }
-        var bad = rows.Where(r => r.Outcome is "REFUSED" or "STOPPED" or "LOST").ToList();
+        var bad = rows.Where(r => r.Outcome is "REFUSED" or "STOPPED" or "LOST" or "DROPPED").ToList();
         if (bad.Count > 0) throw new Exception($"{bad.Count} of {rows.Count} commands refused: " + string.Join("; ", bad.Take(8).Select(r => r.Tool + ": " + r.Detail)));
     }
 
