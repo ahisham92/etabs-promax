@@ -22,7 +22,10 @@ static class EdbNewSlabSectionTests
             ("edb save: a new diaphragm and pier label given to a floor and a wall in the same save are written on the run copy", """define_diaphragm|{"name":"CPM-D2","semi_rigid":true};;assign_diaphragm_data|{"objects":["F57@LVL 02-TOC"],"diaphragm":"CPM-D2"};;define_pier_spandrel|{"kind":"pier","name":"CPM-P1"};;assign_pier_spandrel_data|{"objects":["W29@ST-00-GF-TOC"],"pier":"CPM-P1"};;SAVE"""),
             // Auto Relabel All, then walls drawn in the same save: the new walls take labels the relabel took off the file's
             // walls (W259, W260 in the every-button test 2026-12-06), written once the relabel has freed them.
-            ("edb save: walls drawn after a relabel, under labels the relabel freed, are written on the run copy", """add_stories|{"stories":[{"name":"CPM-Roof","height":3}]};;SAVE;;relabel_objects|{};;add_walls|{"lines":[[12,0,12,5],[20,0,20,5]],"stories":["CPM-Roof"],"section":"W300"};;SAVE""") })
+            ("edb save: walls drawn after a relabel, under labels the relabel freed, are written on the run copy", """add_stories|{"stories":[{"name":"CPM-Roof","height":3}]};;SAVE;;relabel_objects|{};;add_walls|{"lines":[[12,0,12,5],[20,0,20,5]],"stories":["CPM-Roof"],"section":"W300"};;SAVE"""),
+            // Two trusses, each saved: the second's frames are copied from the first's released verticals, and take none of
+            // their releases (every-button test 2026-12-06: C385 read back PINNED; D634 refused "has releases already").
+            ("edb save: a second truss saved after a first one is written on the run copy", """add_template|{"kind":"2d_truss","type":"pratt","story":"ROOF-TOC","divisions":4,"length":2,"height":1.5,"chords":"D900","diagonals":"D900","verticals":"D900","x":990,"y":990,"angle":0};;SAVE;;add_template|{"kind":"2d_truss","type":"pratt","story":"ROOF-TOC","divisions":4,"length":2,"height":1.5,"chords":"D900","diagonals":"D900","verticals":"D900","x":1010,"y":990,"angle":0};;SAVE""") })
         yield return (title, () =>
         {
             var work = Path.Combine(Path.GetTempPath(), "cpm-scratch-" + Guid.NewGuid().ToString("N") + ".EDB");
