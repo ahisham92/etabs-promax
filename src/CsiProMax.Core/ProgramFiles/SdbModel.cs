@@ -1476,7 +1476,7 @@ public static class SdbModel
             }
         }
 
-        static readonly (long, string)[] Directions = [(2, "2"), (3, "3"), (4, "X"), (5, "Y"), (6, "Z"), (10, "Gravity")]; // 2, 3: local axes (sap-vars v050, v051); 6: big test D19011
+        static readonly (long, string)[] Directions = [(1, "1"), (2, "2"), (3, "3"), (4, "X"), (5, "Y"), (6, "Z"), (10, "Gravity"), (11, "Grav Proj")]; // 1, 2, 3: local axes (sap-vars v050, v051; sap-cmd2 D09); 6: big test D19011; 11: sap-cmd2 D11, as its .$2k writes it
 
         /// <summary>A load's coordinate system: the system's 1-based place, -1 for the object's own axes (sap-vars v050, v051).</summary>
         string? LoadSystem(long n, string what) => n == -1 ? "Local" : Name(List(model, "CoordSystems"), n, what);

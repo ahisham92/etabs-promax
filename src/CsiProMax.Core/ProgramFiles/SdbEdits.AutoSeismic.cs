@@ -1,0 +1,103 @@
+using System.Buffers.Binary;
+using System.Globalization;
+using static CsiProMax.ProgramFiles.RecordLayouts;
+
+namespace CsiProMax.ProgramFiles;
+
+/// <summary>An ASCE 7-16 auto seismic load on a Quake pattern, as SAP2000 26.3 saves it (sap-cmd2 D04 on the big-test pile
+/// model, D06 on D19011, Ahmed 2026-12-06). The values are those of SAP2000's own table "AUTO SEISMIC - ASCE 7-16".</summary>
+public sealed record SdbAsce716(string Dir, double PercentEcc, string PeriodCalc, string CtAndX, bool UserZ, double R, double Omega,
+    double Cd, double I, double Ss, double S1, double TL, string SiteClass, double Fa, double Fv)
+{
+    /// <summary>The values both saves had: the form's defaults kept in D04, the same values given by
+    /// AutoSeismic.SetASCE716 in D06.</summary>
+    public static readonly SdbAsce716 Captured = new("X", 0.05, "Prog Calc", "0.028ft, 0.8", false, 8, 3, 5.5, 1, 2.29, 0.869, 8, "B", 0.9, 0.8);
+}
+
+public sealed partial class SdbEdits
+{
+    /// <summary>The fields of the auto seismic record (AutoSeismic@8) as SAP2000 26.3 wrote them in sap-cmd2 D04 and D06:
+    /// the general block (field 2), each older code's own block and ASCE 7-16's. The two saves differ only in the top and
+    /// bottom of the model in field 2 (bytes 47 and 55, below), so every other byte is SAP2000's own default, and the
+    /// values the engineer gives are checked equal to those the saves had (no save has shown where a changed value goes,
+    /// or what SAP2000 works out from it: ASCE 7-16's block keeps 1.93, 1.45 and 0.869 beside the values given).</summary>
+    static readonly (string Field, string Hex)[] Asce716Record =
+    [
+        ("2", "0100020000000100000002000000000000000000F03FEC51B81E85EBA13F000000000000F03F000000000000000000010000000000344000000000000039C09A9999999999A93F00000000000000010000009A9999999999D93F000000000000F03F333333333333F33F000000000000284001000000030000009A9999999999D93F9A9999999999D93FEC51B81E85EBE13F01000000020000000000000000002E40000000000000F03F000000000000F03F000000000000F03F000000000000214001000000030000009A9999999999D93FEC51B81E85EBE13F01000000020000000000000000002E40000000000000F03F0000000000000040333333333333F33F000000000000F03F000000000000F03F000000000000000000000000000000009A9999999999D93F9A9999999999D93F000000000000F83F0000000000002040"),
+        ("NBCC95", "010000000400000001000000040000009A9999999999C93F000000000000F03FCDCCCCCCCCCCF43F0000000000001040000000000000F03F"),
+        ("IBC2003", "010000000100000003000000000000000000F03F9A9999999999D93F000000000000F03F666666666666F63F000000000000204000000000000008400000000000001640010000000100000003000000000000000000F03F9A9999999999D93F000000000000F03F666666666666F63F00000000000020407B14AE47E17AC43F040000009A9999999999A93F9A9999999999D93F000000000000F03F000000000000F03F010000000AD7A3703D0AD73F000000000000F03F020000000000000000001440333333333333B33F000000000000F03F"),
+        ("IBC2006", "00000000000000000000204000000000000008400000000000001640000000000000F03F02000000E63FA4DFBEEE42409CC420B072905EC005393437303452B81E85EB510240022B8716D9CEEB3F000000000000204002000000000000000000F03F000000000000F03F"),
+        ("NBCC2005", "000000000000000000001440000000000000F83F000000000000F03F000000000000E03F000000000000F03FC3F5285C8FC2E53FC3F5285C8FC2D53F0AD7A3703D0AC73F000000000000F03F000000000000F03F03000000000000000000F03F000000000000F03F9A9999999999D93F010000000100000002000000333333333333F33F333333333333C33F000000000000E03F00000000000000409A9999999999C93F0000000000000040000000000000F03F333333333333B33F333333333333B33F03000000CDCCCCCCCCCCF43F0AD7A3703D0AB73FA4703D0AD7A3E83F0000000000000040030000009A9999999999D93FCDCCCCCCCCCCF43F0000000000003440666666666666E63F000000000000084000000000000000F03F00"),
+        ("IBC2009", "053934373034020000000200000000000000E63FA4DFBEEE42409CC420B072905EC052B81E85EB510240022B8716D9CEEB3F0000000000002040000000000000F03F000000000000F03F000000000000204000000000000008400000000000001640000000000000F03F"),
+        ("NBCC2010", "0300000000000000000000000000E03F000000000000F03FC3F5285C8FC2E53FC3F5285C8FC2D53F0AD7A3703D0AC73F9A9999999999B93F000000000000F03F000000000000F03F0000000000001440000000000000F83F000000000000F03F000000000000F03F000000000000F03F"),
+        ("IBC2012", "053934373034020000000200000000000000E63FA4DFBEEE42409CC420B072905EC052B81E85EB510240022B8716D9CEEB3F0000000000002040000000000000F03F000000000000F03F000000000000204000000000000008400000000000001640000000000000F03F02000000BCB376DB85FA464064C91CCBBB52294007416C6963756469AEB6627FD93DC93FE9B7AF03E78C0340A5BDC1172653D53F03000000030000000000000000004940020000000200000001000000000000000000F03FECC039234A7BC33F62A1D634EF38DD3FEA95B20C71AC22400000000000001440000000000000F03F333333333333EB3F000000000000F03F0100000002000000000000000000F03F0000000000002040333333333333C33F9A9999999999D93F9A999999"),
+        ("10", "9999D93F9A9999999999A93F0100000001000000010000000100000001000000CDCCCCCCCCCCF83F000000000000E83F000000000000F03FCDCCCCCCCCCCF43F000000000000F03F0000000000001640000000000000F03F000000000000F03F000000000000F03F000000000000F03F9A9999999999B93F000000000000F03F"),
+        ("NBCC2015", "0300000000000000000000000000E03F000000000000F03FC3F5285C8FC2E53FC3F5285C8FC2D53F0AD7A3703D0AC73F9A9999999999B93F9A9999999999B93F000000000000F03F000000000000F03F000000000000F03F000000000000F03F000000000000F03F000000000000F03F0000000000001440000000000000F83F000000000000F03F000000000000F03F000000000000F03F"),
+        ("ASCE716", "020000000000000052B81E85EB510240022B8716D9CEEB3F0000000000002040CDCCCCCCCCCCEC3F9A9999999999E93F000000000000204000000000000008400000000000001640000000000000F03F0200000000000000E17A14AE47E1FE3F333333333333F73F022B8716D9CEEB3F000000000000F03F010000000000000000000000000000000000000000"),
+        ("User", "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"),
+    ];
+
+    /// <summary>The classes of the record's own records, by field name (layouts-sap2000.txt, AutoSeismic@8).</summary>
+    static readonly Dictionary<string, string> AutoSeismicParts = new()
+    {
+        ["NBCC95"] = "AutoSeismic_NBCC95", ["IBC2003"] = "AutoSeismic_IBC2003", ["IBC2006"] = "AutoSeismic_IBC2006", ["NBCC2005"] = "AutoSeismic_NBCC2005",
+        ["IBC2009"] = "AutoSeismic_IBC2009", ["NBCC2010"] = "AutoSeismic_NBCC2010", ["IBC2012"] = "AutoSeismic_IBC2012", ["NBCC2015"] = "AutoSeismic_NBCC2015",
+        ["ASCE716"] = "AutoSeismic_ASCE716", ["User"] = "UserSeismicLoads",
+    };
+
+    /// <summary>Gives a Quake pattern an ASCE 7-16 auto seismic load, as SAP2000 26.3 saves it (sap-cmd2 D04: picked in the
+    /// Load Patterns form; D06: AutoSeismic.SetASCE716, the same bytes). SAP2000 adds one auto seismic record (code 27,
+    /// "ASCE 7-16") and puts 1 in the pattern's field 5, where a pattern with none has 0. In field 2 of the record it keeps
+    /// the model's top and bottom, the highest and lowest joint Z (20.000000000000004 and -25 on the pile, 18.4 and 0 on
+    /// D19011, each the joints' own value). Only a model with no auto seismic load yet was saved, so a second one is
+    /// refused (field 5 may be the record's place, or a switch: one save cannot tell), and so is any value the saves did
+    /// not have, named.</summary>
+    public void SetAutoSeismicAsce716(string pattern, SdbAsce716 values)
+    {
+        Unlocked();
+        var patterns = List("LoadPatterns");
+        var p = patterns.FirstOrDefault(x => x.Field("Name")?.Text == pattern) ?? throw new InvalidDataException($"The model has no load pattern {pattern}.");
+        if (!Is(p, "LOADPATTERNARRAY", 3) || p.Field("DesignType")!.Number != 5) throw Refused($"an auto seismic load on {pattern}, which is not a Quake pattern");
+        if (p.Items is not { Count: > 5 } pf || pf[5].Kind != Kind.Double || pf[5].Bytes.Any(b => b != 0)) throw NoTemplate($"load pattern {pattern}'s auto load field with no auto load in it");
+        var c = SdbAsce716.Captured;
+        var differ = new List<string>();
+        void Same<T>(string name, T got, T saved) { if (!EqualityComparer<T>.Default.Equals(got, saved)) differ.Add($"{name} {got} (the saves had {saved})"); }
+        Same("Dir", values.Dir, c.Dir); Same("PercentEcc", values.PercentEcc, c.PercentEcc); Same("PeriodCalc", values.PeriodCalc, c.PeriodCalc);
+        Same("CtAndX", values.CtAndX, c.CtAndX); Same("UserZ", values.UserZ, c.UserZ); Same("R", values.R, c.R); Same("Omega", values.Omega, c.Omega);
+        Same("Cd", values.Cd, c.Cd); Same("I", values.I, c.I); Same("Ss", values.Ss, c.Ss); Same("S1", values.S1, c.S1); Same("TL", values.TL, c.TL);
+        Same("SiteClass", values.SiteClass, c.SiteClass); Same("Fa", values.Fa, c.Fa); Same("Fv", values.Fv, c.Fv);
+        if (differ.Count > 0) throw Refused($"an ASCE 7-16 auto seismic load on {pattern} with {string.Join(", ", differ)}; only the values of the saves were shown");
+        var loads = List("AutoSeismicLoads", create: true);
+        if (loads.Count > 0) throw Refused($"an auto seismic load on {pattern} in a model that has one already; the saves added the first only");
+        var points = List("Points");
+        if (points.Count == 0) throw NoTemplate("the model's top and bottom (it has no joints)");
+        var zs = points.Select(j => j.Field("Z") ?? throw NoTemplate("a joint's Z")).Select(z => z.Double).ToList();
+
+        var record = Blank("AutoSeismic", 8);
+        var f = record.Items!;
+        if (f.Count != 14 || f[0].Kind != Kind.Int32 || f[1].Kind != Kind.Text) throw NoTemplate("the auto seismic record's layout as the saves showed it");
+        f[0].Number = 27;
+        SetText(f[1], "ASCE 7-16");
+        foreach (var (field, hex) in Asce716Record)
+        {
+            var bytes = Convert.FromHexString(hex);
+            if (AutoSeismicParts.TryGetValue(field, out var cls))
+            {
+                var at = f.FindIndex(v => v.Name == field);
+                if (at < 0) throw NoTemplate($"the auto seismic record's field {field}");
+                f[at] = new Value { Kind = Kind.Record, Name = field, Class = cls, Format = 1, Items = [new Value { Kind = Kind.Raw, Bytes = bytes }] };
+            }
+            else
+            {
+                var raw = f[int.Parse(field, CultureInfo.InvariantCulture)];
+                if (raw.Kind != Kind.Raw || raw.Bytes.Length != bytes.Length) throw NoTemplate($"the auto seismic record's field {field}");
+                raw.Bytes = bytes;
+            }
+        }
+        BinaryPrimitives.WriteDoubleLittleEndian(f[2].Bytes.AsSpan(47), zs.Max());
+        BinaryPrimitives.WriteDoubleLittleEndian(f[2].Bytes.AsSpan(55), zs.Min());
+        loads.Add(record);
+        Recount("AutoSeismicLoads");
+        pf[5].Bytes = BitConverter.GetBytes(1L);
+    }
+}

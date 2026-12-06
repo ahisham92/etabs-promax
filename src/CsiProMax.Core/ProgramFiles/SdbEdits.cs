@@ -849,10 +849,14 @@ public sealed partial class SdbEdits
 
     /// <summary>Deletes a material nothing refers to, as PropMaterial.Delete does. The last material (sap-writer x015: tendon
     /// material A416Gr270, the last of four) goes and nothing else changes. A material before the last goes the same way
-    /// when nothing refers to it or to any material after it (sap-cmd C07a to C07b, 2026-12-06: CPM-A deleted with CPM-B
-    /// after it; CPM-B moves up one place and nothing else in the file changes). Renumbering a reference to a material
-    /// after it was not in the saves, so that is refused by name; so is a model with tendons or cables, since what those
-    /// refer to was not in the saves.</summary>
+    /// (sap-cmd C07a to C07b, 2026-12-06: CPM-A deleted with CPM-B after it; CPM-B moves up one place), and every reference
+    /// to a material after it drops by one, as SAP2000 renumbers them (sap-cmd2 D17a to D17b, 2026-12-06: CPM-A deleted
+    /// with frame section CPM-SEC of CPM-B after it; the section's Material went from 8 to 7 and nothing else changed).
+    /// The references renumbered are the ones the reader shows to be a material's 1-based place: a frame section's material
+    /// (D17b) and its concrete rebar materials, an area section's material and rebar material, a solid property's material,
+    /// and a frame's or area's material overwrite (0 there is none and stays). Any other field named as a material that
+    /// refers to the deleted material or one after it is refused by its path, since those were not in the saves; so is a
+    /// model with tendons or cables. Ahmed 2026-12-06: each kind of change in general, refusing only what no capture shows.</summary>
     public void DeleteMaterial(string name)
     {
         Unlocked();
@@ -861,13 +865,83 @@ public sealed partial class SdbEdits
         var place = materials.IndexOf(m) + 1;
         foreach (var list in new[] { "Tendons", "TendonSections", "Cables", "CableSections" })
             if (root.Field(list)?.Items is { Count: > 0 }) throw Refused($"deleting a material in a model with {list}, whose references were not in the saves");
-        string[] fields = ["Material", "RebarMaterial", "RebarMatL", "RebarMatC", "Mat", "MatProp"];
-        if (References(root, place, fields)) throw Refused($"deleting material {name}, which something refers to");
-        for (var after = place + 1; after <= materials.Count; after++)
-            if (References(root, after, fields))
-                throw Refused($"deleting material {name}, which is before material {materials[after - 1].Field("Name")?.Text} that something refers to; renumbering those references was not in the saves");
+
+        // The known references: a whole-number field, or the four bytes from 4 of a frame's field 11 (an 8-byte field the
+        // layout reads as a number; the reader takes the overwrite from those bytes, 11-extras).
+        var known = new List<(string Path, Value Field, int At)>();
+        void Field(string path, Value? v) { if (v is { Items: null, Kind: Kind.Int16 or Kind.Int32 or Kind.Int64 }) known.Add((path, v, -1)); }
+        var sections = root.Field("FrameSections")?.Items ?? [];
+        for (var i = 0; i < sections.Count; i++)
+        {
+            Field($"FrameSections[{i}].Material", sections[i].Field("Material"));
+            if (sections[i].Field("Concrete") is { Items: not null } c)
+            {
+                Field($"FrameSections[{i}].Concrete.RebarMatL", c.Field("RebarMatL"));
+                Field($"FrameSections[{i}].Concrete.RebarMatC", c.Field("RebarMatC"));
+            }
+        }
+        var shells = root.Field("ShellSections")?.Items ?? [];
+        for (var i = 0; i < shells.Count; i++)
+        {
+            Field($"ShellSections[{i}].Material", shells[i].Field("Material"));
+            Field($"ShellSections[{i}].RebarMaterial", shells[i].Field("RebarMaterial"));
+        }
+        var solids = root.Field("SolidProperties")?.Items ?? [];
+        for (var i = 0; i < solids.Count; i++) Field($"SolidProperties[{i}].Material", solids[i].Field("Material"));
+        var frames = root.Field("Frames")?.Items ?? [];
+        for (var i = 0; i < frames.Count; i++)
+        {
+            var block = frames[i].Items![11];
+            if (block.Kind is not (Kind.Raw or Kind.Double) || block.Bytes.Length < 8) throw Refused($"deleting a material: frame {frames[i].Items![FName].Text}'s material overwrite is kept in a block not seen");
+            known.Add(($"Frames[{i}].11", block, 4));
+        }
+        var areas = root.Field("Areas")?.Items ?? [];
+        for (var i = 0; i < areas.Count; i++)
+        {
+            if (areas[i].Items![8] is not { Items: null, Kind: Kind.Int16 or Kind.Int32 or Kind.Int64 } overwrite)
+                throw Refused($"deleting a material: area {areas[i].Items![AName].Text}'s material overwrite is kept in a field not seen");
+            known.Add(($"Areas[{i}].8", overwrite, -1));
+        }
+
+        long Of((string Path, Value Field, int At) r) => r.At < 0 ? r.Field.Number : BitConverter.ToInt32(r.Field.Bytes, r.At);
+        if (known.FirstOrDefault(r => Of(r) == place) is { Path: not null } used) throw Refused($"deleting material {name}, which {used.Path} refers to");
+
+        // Any other field named as a material, at the deleted place or after it, is a reference not seen renumbered.
+        var skip = new HashSet<Value>(known.Where(r => r.At < 0).Select(r => r.Field), ReferenceEqualityComparer.Instance);
+        string[] names = ["Material", "RebarMaterial", "RebarMatL", "RebarMatC", "Mat", "MatProp"];
+        if (OtherReference(root, "", place, names, skip) is { } other)
+            throw Refused($"deleting material {name}: {other} refers to it or to a material after it, and renumbering that reference was not in the saves");
+
+        foreach (var r in known)
+        {
+            var at = Of(r);
+            if (at <= place) continue;
+            if (r.At < 0) r.Field.Number = at - 1;
+            else
+            {
+                var b = (byte[])r.Field.Bytes.Clone();
+                BinaryPrimitives.WriteInt32LittleEndian(b.AsSpan(r.At), (int)(at - 1));
+                r.Field.Bytes = b;
+            }
+        }
         materials.RemoveAt(place - 1);
         Recount("Materials");
+    }
+
+    /// <summary>The path of a whole-number field with one of the names, not one of those skipped, holding the place or a
+    /// later one; null when there is none.</summary>
+    static string? OtherReference(Value v, string path, long place, string[] names, HashSet<Value> skip)
+    {
+        var items = v.Items ?? [];
+        for (var i = 0; i < items.Count; i++)
+        {
+            var item = items[i];
+            var at = v.Kind is Kind.Record or Kind.RecordNoFlag ? $"{path}{(path.Length > 0 ? "." : "")}{item.Name ?? i.ToString(CultureInfo.InvariantCulture)}" : $"{path}[{i}]";
+            if (item.Items is null && item.Name is { } n && names.Contains(n) && item.Kind is Kind.Int32 or Kind.Int16 or Kind.Int64
+                && item.Number >= place && !skip.Contains(item)) return at;
+            if (OtherReference(item, at, place, names, skip) is { } found) return found;
+        }
+        return null;
     }
 
     /// <summary>The project information items SAP2000 keeps by place in the ProjectInfo record (sap-writer x038,
@@ -1648,11 +1722,21 @@ public sealed partial class SdbEdits
     // ---------------------------------------------------------------- area loads
 
     /// <summary>Adds a uniform load on an area in a load pattern, after the last one, as SAP2000's AreaObj.SetLoadUniform
-    /// does: gravity (10) or Z (6) in the global system (every area load of the real pile model; sap-cmd C10: -2 Z on area 62
-    /// in DEAD) or local 3 (sap-vars v051: 2.5 on area 1 in DEAD). The record is a copy of an area load of the model, or of the shapes file when the model has none.</summary>
-    public void AddAreaLoad(string area, string pattern, double value, long direction = Gravity)
+    /// does. The direction is SAP2000's own number: 1, 2, 3 along the area's local axes (sap-cmd2 D09, D10; sap-vars v051:
+    /// 2.5 on area 1 in DEAD), 4, 5, 6 along global X, Y, Z (sap-cmd2 D07, D08; sap-cmd C10), 10 gravity (the real pile
+    /// model's loads; sap-cmd2 D12) and 11 projected gravity (sap-cmd2 D11), each -2 or 1.5 on area 62 in DEAD of the pile
+    /// model, 2026-12-06. Field 1 of the record is the system: -1 the area's own for 1 to 3, 1 the global one for the rest,
+    /// the system SetLoadUniform is given for those (only Global was in the saves, so another system is refused, as are
+    /// projected X, Y, Z (7 to 9), which no save showed). The record is a copy of an area load of the model, or of the
+    /// shapes file when the model has none. A second load on an area in the same pattern is refused: no save had two.
+    /// D12 (replace=False on an area with no load in that pattern) is the same record as a first load.</summary>
+    public void AddAreaLoad(string area, string pattern, double value, long direction = Gravity, string system = "GLOBAL")
     {
-        if (direction is not (3 or 6 or Gravity)) throw Refused($"an area load in direction {direction}; only local 3, global Z (6) and gravity (10) were in the files");
+        if (direction is not (1 or 2 or 3 or 4 or 5 or 6 or Gravity or 11))
+            throw Refused($"an area load in direction {direction}; the saves showed local 1 to 3, global 4 to 6, gravity (10) and projected gravity (11)");
+        var local = direction is 1 or 2 or 3;
+        if (!local && !system.Equals("GLOBAL", StringComparison.OrdinalIgnoreCase))
+            throw Refused($"an area load in coordinate system {system}; only the global system was in the saves");
         Unlocked();
         var areas = List("Areas");
         var patterns = List("LoadPatterns");
@@ -1669,8 +1753,8 @@ public sealed partial class SdbEdits
         load.Field("Area")!.Number = areas.IndexOf(a) + 1;
         load.Field("LoadPattern")!.Number = p + 1;
         load.Field("Direction")!.Number = direction;
-        // Field 1 is the system: 1 the global one (pile model; global Z, sap-cmd C10), -1 the area's own (v051).
-        load.Items![1].Number = direction is Gravity or 6 ? 1 : -1;
+        // Field 1 is the system: 1 the global one (pile model; D07, D08, D11, D12, C10), -1 the area's own (D09, D10, v051).
+        load.Items![1].Number = local ? -1 : 1;
         SetDouble(load.Field("Value")!, value);
         loads.Add(load);
         Recount("AreaUniformLoads");
@@ -2977,15 +3061,12 @@ public sealed partial class SdbEdits
         // A new pattern has no notes of its own: the template's are not copied (.SDB thread, pile model, 2026-12-05).
         if (pattern.Field("Notes") is { } notes) SetText(notes, "");
         pattern.Field("DesignType")!.Number = type;
-        // SAP2000 gives a new Quake or Wind pattern 0 in its fields 14 and 15, where the pile model's older patterns keep -1
-        // (C02, C03; D19011's patterns all have 0 there, C04, C05).
-        if (lateral)
-        {
-            if (pattern.Items!.Count <= 15 || pattern.Items[14].Kind != Kind.Int32 || pattern.Items[15].Kind != Kind.Int32 || pattern.Items[14].Number is not (0 or -1) || pattern.Items[15].Number is not (0 or -1))
-                throw NoTemplate($"load pattern {like}'s fields after its auto load ones");
-            pattern.Items[14].Number = 0;
-            pattern.Items[15].Number = 0;
-        }
+        // SAP2000 gives every new pattern 0 in its fields 14 and 15, where the pile model's older patterns keep -1 (sap-cmd
+        // C02, C03 Wind and Quake; sap-cmd2 D01 to D03 Live, Other and Super Dead; D19011's patterns all have 0 there).
+        if (pattern.Items!.Count <= 15 || pattern.Items[14].Kind != Kind.Int32 || pattern.Items[15].Kind != Kind.Int32 || pattern.Items[14].Number is not (0 or -1) || pattern.Items[15].Number is not (0 or -1))
+            throw NoTemplate($"load pattern {like}'s fields after its auto load ones");
+        pattern.Items[14].Number = 0;
+        pattern.Items[15].Number = 0;
         patterns.Insert(1, pattern);
         for (var k = 0; k < patterns.Count; k++) patterns[k].Items![PatternPlace].Number = k;
         Recount("LoadPatterns");
@@ -3008,19 +3089,32 @@ public sealed partial class SdbEdits
         BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CaseType), (int)codes.Type);
         BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CaseType2), (int)codes.Second);
         BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CasePlace), cases.Count);
-        if (lateral) NewLateralCase(loadCase, cases.Count);
+        if (lateral) NewLateralCase(loadCase);
+        NewLimitStateEntries(type, cases.Count);
         cases.Add(loadCase);
         Recount("LoadCases");
     }
 
     /// <summary>What SAP2000 26.3 writes for the new case of a Quake or Wind pattern beyond the copy (sap-cmd C02 to C05):
-    /// field 5 is 1 and byte 238 of its solution control 0 (D19011's cases have 0 and 1 there, the pile's already 1 and 0),
-    /// and each design limit state that lists every case gets one more entry, 0 then 2 in the first limit state (1) and 0
-    /// then 0 in the second (2), as on the pile model. Anything else there is refused.</summary>
-    void NewLateralCase(Value loadCase, int casesBefore)
+    /// field 5 is 1 and byte 238 of its solution control 0 (D19011's cases have 0 and 1 there, the pile's already 1 and 0).</summary>
+    static void NewLateralCase(Value loadCase)
     {
         if (loadCase.Items is not { Count: > 5 } f || f[5].Kind != Kind.Int32 || f[5].Number is not (0 or 1)) throw NoTemplate("the new case's field 5");
         var control = loadCase.Field("SolutionControl")?.Items is [{ Kind: Kind.Raw } raw] && raw.Bytes.Length == 257 && raw.Bytes[238] is 0 or 1 ? raw.Bytes : throw NoTemplate("the new case's solution control");
+        f[5].Number = 1;
+        control[238] = 0;
+    }
+
+    /// <summary>What each design limit state gets for a new case, by the pattern's design type: SAP2000 adds an entry of
+    /// 0 and this choice to every limit state whose case list holds every case, in the first limit state (1) and the
+    /// second (2). Live and Super Dead 2 and 2, Other 0 and 0, Quake and Wind 2 and 0 (pile model: sap-cmd C02, C03 and
+    /// sap-cmd2 D01 to D03, Ahmed 2026-12-06). A Dead pattern's was not in a save.</summary>
+    static readonly Dictionary<long, (long First, long Second)> LimitStateChoices = new() { [2] = (2, 2), [3] = (2, 2), [5] = (2, 0), [6] = (2, 0), [8] = (0, 0) };
+
+    /// <summary>Adds the new case's entry to each design limit state that lists every case (an empty list is left as it
+    /// is, as on D19011). Anything else there is refused.</summary>
+    void NewLimitStateEntries(long designType, int casesBefore)
+    {
         var states = new List<(Value State, Value Count, List<Value> List, long Choice)>();
         foreach (var options in root.Field("ComboOptions")?.Items ?? [])
             foreach (var state in options.Field("LimitStates")?.Items ?? [])
@@ -3031,10 +3125,9 @@ public sealed partial class SdbEdits
                 if (list.Count != casesBefore || sf[2].Number != casesBefore || sf[0].Number is not (1 or 2)
                     || list[0] is not { Class: "S_ComboLoadCaseSelectionState", Format: 1, Items.Count: 2 })
                     throw NoTemplate("a design limit state's case list as the saves showed it");
-                states.Add((state, sf[2], list, sf[0].Number == 1 ? 2 : 0));
+                if (!LimitStateChoices.TryGetValue(designType, out var choices)) throw NoTemplate($"a design limit state's entry for a pattern of design type {designType}");
+                states.Add((state, sf[2], list, sf[0].Number == 1 ? choices.First : choices.Second));
             }
-        f[5].Number = 1;
-        control[238] = 0;
         foreach (var (state, count, list, choice) in states)
         {
             var entry = Clone(list[0]);
