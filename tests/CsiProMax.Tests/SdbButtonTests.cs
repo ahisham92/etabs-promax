@@ -110,8 +110,17 @@ static class SdbButtonTests
             var a = lastJson["model"]?.AsObject(); var b = now["model"]?.AsObject();
             if (a is null || b is null) return "";
             var keys = a.Select(kv => kv.Key).Union(b.Select(kv => kv.Key)).Where(k => k is not ("openedFrom" or "source"));
-            return string.Join(", ", keys.Where(k => a[k]?.ToJsonString() != b[k]?.ToJsonString()));
+            var parts = new List<string>();
+            foreach (var k in keys.Where(k => a[k]?.ToJsonString() != b[k]?.ToJsonString()))
+            {
+                if (k == "definitionTables" && a[k] is System.Text.Json.Nodes.JsonObject ta && b[k] is System.Text.Json.Nodes.JsonObject tb)
+                    parts.AddRange(ta.Select(kv => kv.Key).Union(tb.Select(kv => kv.Key)).Where(t => ta[t]?.ToJsonString() != tb[t]?.ToJsonString()).Select(t => "table " + t));
+                else parts.Add(k);
+            }
+            return string.Join(", ", parts);
         }
+        // Detailing, drawings and bar schedules are left out of the test (Ahmed 2026-12-06): the Engine's own detailing tables.
+        static bool DetailingOnly(string changed) => changed.Length > 0 && changed.Split(", ").All(p => p.StartsWith("table Engine - Detailing", StringComparison.Ordinal));
         void Saved() => lastJson = System.Text.Json.Nodes.JsonNode.Parse(CsiProMax.Model.ModelFile.ToJson(engine.Model))!;
         void Flush()
         {
@@ -125,7 +134,12 @@ static class SdbButtonTests
                 var said = engine.SaveIntoOpenedFile();
                 var nothing = said is not null && said.Contains("already holds");
                 var changed = nothing ? Changed() : "";
-                Row(names, !nothing ? "WRITTEN" : changed.Length > 0 ? "DROPPED" : "nothing to write", changed.Length > 0 ? $"the Engine's model changed ({changed}) but nothing was written" : $"{said} ({watch.Elapsed.TotalSeconds:0.0} s)");
+                // Every modelling command ends written or failed (Ahmed 2026-12-06): nothing written for a change is a silent
+                // drop, and a command that changed nothing was not tested by its input, which is a failure of the test.
+                if (!nothing) Row(names, "WRITTEN", $"{said} ({watch.Elapsed.TotalSeconds:0.0} s)");
+                else if (DetailingOnly(changed)) Row(names, "SKIPPED", "detailing only: " + changed);
+                else if (changed.Length > 0) Row(names, "DROPPED", $"the Engine's model changed ({changed}) but nothing was written");
+                else Row(names, "NO CHANGE", "the command changed nothing in the model, so its save was not tested");
                 Saved();
                 // CPM_SAP_SAVES=<folder>: each written file kept, for SAP2000 to open on a PC (Ahmed 2026-12-06).
                 if (Environment.GetEnvironmentVariable("CPM_SAP_SAVES") is { Length: > 0 } keep && said?.StartsWith("Saved", StringComparison.Ordinal) == true)
@@ -159,6 +173,9 @@ static class SdbButtonTests
             if (engine.Model.Target != "sap2000") { batch.Clear(); away = true; return; }
             if (away || engine.Model.OpenedFrom is null) { away = false; batch.Clear(); Reload(); Saved(); return; }
             if (tool.Ask == CsiProMax.Assistant.Tools.Ask.Never) return;
+            // Exports are checked by their own step (the file against the model) and counted below; detailing settings are
+            // left out (Ahmed 2026-12-06).
+            if (Exports.Contains(name) || name is "set_detailing_rules") return;
             batch.Add(name);
             if (batch.Count >= size) Flush();
         };
@@ -169,9 +186,17 @@ static class SdbButtonTests
             Flush();
         }
         finally { Directory.Delete(folderRun, true); File.Delete(work); }
-        var bad = rows.Where(r => r.Outcome is "REFUSED" or "STOPPED" or "LOST" or "DROPPED").ToList();
+        // Each export step: written when its check of the file against the model held, failed when not.
+        foreach (var step in ctx.Steps.Where(x => Exports.Any(t => x.Name.Contains(t, StringComparison.Ordinal))))
+            Row(step.Name.Replace("tool ", ""), step.Ok ? "WRITTEN" : "FAILED", step.Ok ? "export checked: " + step.Detail : step.Detail);
+        var written = rows.Count(r => r.Outcome == "WRITTEN");
+        var failed = rows.Count(r => r.Outcome is "REFUSED" or "STOPPED" or "LOST" or "DROPPED" or "NO CHANGE" or "FAILED");
+        File.AppendAllText(live, $"TOTAL\twritten {written}, failed {failed}, skipped (detailing) {rows.Count(r => r.Outcome == "SKIPPED")}\n");
+        var bad = rows.Where(r => r.Outcome is "REFUSED" or "STOPPED" or "LOST" or "DROPPED" or "NO CHANGE" or "FAILED").ToList();
         if (bad.Count > 0) throw new Exception($"{bad.Count} of {rows.Count} commands refused: " + string.Join("; ", bad.Take(8).Select(r => r.Tool + ": " + r.Detail)));
     }
+
+    static readonly string[] Exports = ["export_e2k", "export_tables_file", "export_tables_excel", "write_export_file", "export_pack", "save_model_s2k", "save_safe_file"];
 
     static readonly Dictionary<string, (OfflineEtabs Engine, string Work)> Opened = new();
 
