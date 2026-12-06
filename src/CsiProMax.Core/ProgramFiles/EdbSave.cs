@@ -89,6 +89,7 @@ public static partial class EdbSave
         CutWords(target);
         LayerLines(target);
         TrapezoidLines(before, target);
+        OnceInGroups(target);
         VerticalBracesAsColumns(before, target);
         // A notional pattern's row (Auto Notional Loads) goes on the pattern's line, as ETABS's .e2k says it (J02).
         NotionalWords(target);
@@ -1552,6 +1553,25 @@ public static partial class EdbSave
             takenLines.Add(g.Text);
             foreach (var m in all) takenLines.Add(m.Text);
         }
+        // Members the Engine put into a group the file has (define_group / assign_group_data on objects the file has,
+        // every-button test 2026-12-06: GROUP "Drop" AREA "F57").
+        foreach (var byGroup in engineOnly.Where(x => x.Words.Count == 5 && x.Words[0] == "GROUP" && x.Words[2] is "POINT" or "LINE" or "AREA" && FileHas("GROUP", x.Words[1])).GroupBy(x => x.Words[1]).ToList())
+        {
+            var gname = Uq(byGroup.Key);
+            var gj = new List<string>(); var gf = new List<string>(); var ga = new List<string>(); var taken = new List<string>();
+            foreach (var (text, m) in byGroup)
+            {
+                var key = (Uq(m[3]), Uq(m[4]));
+                if (m[2] == "LINE" && names.Frames.TryGetValue(key, out var fn)) gf.Add(fn);
+                else if (m[2] == "POINT" && names.Joints.TryGetValue(key, out var jn)) gj.Add(jn);
+                else if (m[2] == "AREA" && names.Areas.TryGetValue(key, out var an)) ga.Add(an);
+                else continue;
+                taken.Add(text);
+            }
+            if (taken.Count == 0) continue;
+            Do($"group {gname}: {taken.Count} member(s) added", e => e.AddToGroup(gname, gj, gf, ga));
+            takenLines.UnionWith(taken);
+        }
         // A new design strip of one span, the same width either side at each end, with the design values ETABS gives one.
         foreach (var head in engineOnly.Where(x => x.Words.Count > 2 && x.Words[0] == "STRIP" && E2kText.Value(x.Words, "NUMSEGS") == "1" && !FileHas("STRIP", x.Words[1])).ToList())
         {
@@ -2047,6 +2067,18 @@ public static partial class EdbSave
             line.Label = label;
             line.Kind = LineKind.Column;
             if (oneStory) line.PointJ = line.PointI;
+        }
+    }
+
+    /// <summary>A group holds an object once: ETABS keeps one place per member however often it is put in. The Engine
+    /// could list the same member twice (every-button test 2026-12-06: GROUP "Drop" AREA "F57" twice on the run copy,
+    /// refused as "not written"); the second line goes.</summary>
+    static void OnceInGroups(StructuralModel target)
+    {
+        foreach (var raw in target.Passthrough.Where(r => r.Heading.Equals("GROUPS", StringComparison.OrdinalIgnoreCase)))
+        {
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            raw.Lines.RemoveAll(l => Regex.Replace(l.Trim(), @"\s+", " ") is var n && n.StartsWith("GROUP ", StringComparison.Ordinal) && E2kText.Tokenize(n).Count == 5 && !seen.Add(n));
         }
     }
 
