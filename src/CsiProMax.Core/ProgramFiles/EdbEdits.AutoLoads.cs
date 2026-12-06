@@ -130,8 +130,13 @@ public sealed partial class EdbEdits
             var field = target.Field(name)!;
             if (field.Number == 0) continue;
             var records = Model.Section(LoadsSection).Items![listAt].Items ?? [];
-            if (field.Number != records.Count) throw Refused($"taking the automatic load off {pattern} while later patterns have theirs");
-            records.RemoveAt(records.Count - 1);
+            var place = field.Number;
+            if (place < 1 || place > records.Count) throw Refused($"taking the automatic load off {pattern}, whose record is not in the list");
+            // Each pattern names its record by its place in the list, from 1: a record before the end goes, and every
+            // later pattern's place moves down one (the read-back proves each pattern still reads its own record).
+            records.RemoveAt((int)place - 1);
+            foreach (var other in List(LoadsSection, LoadPatternList, "load patterns"))
+                if (other.Field(name) is { } f && f.Number > place) f.Number--;
             field.Number = 0;
             Changed();
             return;

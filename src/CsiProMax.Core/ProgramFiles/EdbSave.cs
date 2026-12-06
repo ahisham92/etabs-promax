@@ -79,6 +79,7 @@ public static partial class EdbSave
         LayerLines(target);
         // A notional pattern's row (Auto Notional Loads) goes on the pattern's line, as ETABS's .e2k says it (J02).
         NotionalWords(target);
+        RowPatterns(target);
         HingesInFile(file, before, target);
         refused.AddRange(TableRowRefusals(before, target));
         if (System.Text.Json.JsonSerializer.Serialize(before.Extras) != System.Text.Json.JsonSerializer.Serialize(target.Extras)) refused.Add("a change to program extras is not written into the .EDB by the Engine yet");
@@ -490,6 +491,14 @@ public static partial class EdbSave
         AutoRowPlan(now, fileAuto, nowAuto, autos, Do);
         foreach (var (pattern, lines) in fileAuto)
         {
+            // A deleted pattern's own code load goes with it, taken off before the pattern is deleted (every-button test,
+            // 2026-12-06: CPM-EQ and CPM-WIND deleted with their codes on).
+            if (!now.LoadPatterns.Exists(x => x.Name == pattern) && lines.Any(l => l.StartsWith("SEISMIC ", StringComparison.Ordinal) || l.StartsWith("WIND ", StringComparison.Ordinal)))
+            {
+                autos[pattern] = "";
+                Delete(3, $"{pattern}: its code load taken off with it", e => e.RemoveAutoLateral(pattern));
+                continue;
+            }
             if (now.LoadPatterns.Find(x => x.Name == pattern) is not { Auto: null }) continue;
             if (autos.ContainsKey(pattern)) continue;
             if (nowAuto.TryGetValue(pattern, out var keptAuto) && keptAuto.SequenceEqual(lines)) continue;
