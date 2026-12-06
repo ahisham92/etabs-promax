@@ -123,6 +123,40 @@ public static partial class EdbSave
             foreach (var (from, to) in renamed) renamedText = renamedText.Replace(E2kText.Quote(to), E2kText.Quote("\u0001" + from));
             planned = WithTables(E2kReader.Read(renamedText.Replace("\u0001", "")), target);
         }
+        // A plan point moved in SAFE 20.1 (Edit > Move of a beam's end: safe20-edits5/01, Ehab 2026-12-06): SAFE renames the
+        // point to the next number and the beam's bay to the next label, and may give the old point name to the next point
+        // drawn (its save 04). The Engine sees a beam deleted and another drawn, one end shared. The file's own model is
+        // read as after the move (the point and beam under their new names, the point at its new place) and the move
+        // goes first. Only a point that one beam alone uses is moved so.
+        var pointMoves = new List<(string From, string To, double X, double Y, string Beam, string NewBeam)>();
+        if (file.Program.StartsWith("SAFE", StringComparison.Ordinal) && file.Version.Trim() == "19.16")
+        {
+            var usedNow = planned.Lines.SelectMany(l => new[] { l.PointI, l.PointJ }).Concat(planned.Areas.SelectMany(a => a.PointNames)).GroupBy(x => x).ToDictionary(g => g.Key, g => g.Count());
+            var usedWas = before.Lines.SelectMany(l => new[] { l.PointI, l.PointJ }).Concat(before.Areas.SelectMany(a => a.PointNames)).GroupBy(x => x).ToDictionary(g => g.Key, g => g.Count());
+            foreach (var o in before.Lines.Where(l => planned.Lines.All(n => n.Label != l.Label)))
+                foreach (var n in planned.Lines.Where(n => before.Lines.All(w => w.Label != n.Label) && n.Kind == o.Kind))
+                {
+                    var (keep, gone, come) = o.PointI == n.PointI ? (o.PointI, o.PointJ, n.PointJ) : o.PointJ == n.PointJ ? (o.PointJ, o.PointI, n.PointI) : ("", "", "");
+                    if (keep == "" || gone == come || before.Point(come) is not null || pointMoves.Any(m => m.From == gone)) continue;
+                    if (usedWas.GetValueOrDefault(gone) != 1 || usedNow.GetValueOrDefault(come) != 1 || planned.Point(come) is not { } at) continue;
+                    if (planned.LineAssigns.Where(x => x.Label == n.Label).Select(x => x.Story).OrderBy(x => x).SequenceEqual(before.LineAssigns.Where(x => x.Label == o.Label).Select(x => x.Story).OrderBy(x => x)) is false) continue;
+                    pointMoves.Add((gone, come, at.X, at.Y, o.Label, n.Label));
+                }
+            if (pointMoves.Count > 0)
+            {
+                var movedText = E2kWriter.Write(before);
+                foreach (var (from, to, x, y, beam, newBeam) in pointMoves)
+                {
+                    var was = before.Point(from)!;
+                    movedText = System.Text.RegularExpressions.Regex.Replace(movedText, @"^(\s*POINT\s+)""" + System.Text.RegularExpressions.Regex.Escape(from) + @"""\s.*$",
+                        m => $"{m.Groups[1].Value}\"{to}\"  {E2kText.Number(x)}  {E2kText.Number(y)}" + (was.Below != 0 ? $"  {E2kText.Number(was.Below)}" : ""), System.Text.RegularExpressions.RegexOptions.Multiline);
+                    movedText = movedText.Replace(E2kText.Quote(from), E2kText.Quote(to)).Replace(E2kText.Quote(beam), E2kText.Quote(newBeam));
+                    foreach (var key in names.Joints.Keys.Where(k => k.Point == from).ToList()) { names.Joints[(to, key.Story)] = names.Joints[key]; names.Joints.Remove(key); }
+                    foreach (var key in names.Frames.Keys.Where(k => k.Label == beam).ToList()) { names.Frames[(newBeam, key.Story)] = names.Frames[key]; names.Frames.Remove(key); }
+                }
+                before = WithTables(E2kReader.Read(movedText), before);
+            }
+        }
         // Frames and areas relabelled in place (relabel_objects, Edit > Auto Relabel All): the same objects under other
         // labels. The bays are renamed first and the rest of the plan sees the Engine's model under the file's labels.
         var (lineLabels, areaLabels) = LabelRenames(before, planned);
@@ -169,6 +203,13 @@ public static partial class EdbSave
         NotesPlan(planned, file, plan, edits);
         if (lineLabels.Count + areaLabels.Count > 0) { plan.Insert(0, ($"relabel {lineLabels.Count} frames and {areaLabels.Count} areas", e => e.RenameLabels(lineLabels, areaLabels))); edits.Insert(0, $"relabel {lineLabels.Count} frames and {areaLabels.Count} areas"); }
         foreach (var (from, to) in Enumerable.Reverse(renamed)) { plan.Insert(0, ($"rename story {from} to {to}", e => e.RenameStory(from, to))); edits.Insert(0, $"rename story {from} to {to}"); }
+        foreach (var (from, to, x, y, beam, newBeam) in Enumerable.Reverse(pointMoves))
+        {
+            var what = $"move point {from} to {N(x)} {N(y)} as {to}, beam {beam} relabelled {newBeam}";
+            Action<EdbEdits> move = e => { e.Safe20MovePoint(from, to, x, y); e.RenameLabels(new Dictionary<string, string> { [beam] = newBeam }, new Dictionary<string, string>()); };
+            plan.Insert(0, (what, move));
+            edits.Insert(0, what);
+        }
         if (lineStandIns.Count + areaStandIns.Count > 0)
         {
             var (ls, ars) = (lineStandIns.ToDictionary(x => x.Value, x => x.Key), areaStandIns.ToDictionary(x => x.Value, x => x.Key));
@@ -575,8 +616,8 @@ public static partial class EdbSave
         @"^(add concrete |add frame section |section .+: rebar$|add load pattern |add linear add combination |add linear static case |add point spring |add area spring |add slab property |add group |delete frame |delete area )"
         + @"|^joint .+: (pinned|fixed)$|: force in |^area .+: property |^frame .+: section |^area .+: -?[0-9][0-9.eE+-]* in |^frame .+: (-?[0-9][0-9.eE+-]*|(UNIFF|TRAPF) GRAV) in "
         + @"|^new beam .+ at .+: [^()]+( \(with its new joints\))?$|^new area .+ at .+: floor [^()]+ \(with its new corner joints\)$"
-        + @"|^area .+: area spring |^joint .+: point spring |^(area|frame) .+: modifiers |^frame .+: release |^area .+: temperature |^delete combination |^slab property .+ thickness "
-        + @"|^new column |^add wall property |^add drop slab property |^new area .+ at .+: (wall [^()]+ \(with its new corner joints\)|opening)$|^frame .+: (UNIFF|TRAPF) [123] in |^frame .+: point load ",
+        + @"|^move point .+, beam .+ relabelled |^relabel [0-9]+ frames and [0-9]+ areas$|^remove the loads in pattern |^delete load (pattern|case) |^new frame .+: (release|modifiers) |^area .+: area spring |^joint .+: point spring |^(area|frame) .+: modifiers |^frame .+: release |^area .+: temperature |^delete combination |^slab property .+ thickness "
+        + @"|^new column |^add wall property |^add (drop|footing|mat) slab property |^new area .+ at .+: (wall [^()]+ \(with its new corner joints\)|opening)$|^frame .+: (UNIFF|TRAPF) [123] in |^frame .+: point load ",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     static List<(string What, Action<EdbEdits> Step)> Plan(StructuralModel was, StructuralModel now, EdbModel.ObjectNames names, List<string> refused, List<string> edits, Dictionary<string, string> autos)
@@ -592,6 +633,8 @@ public static partial class EdbSave
         var afterLabels = new List<(string What, Action<EdbEdits> Step)>(); // assignments of labels defined in the same save
         void Delete(int order, string what, Action<EdbEdits> step) { deletes.Add((order, what, step)); edits.Add(what); }
         void Late(string what, Action<EdbEdits> step) => afterLabels.Add((what, step));
+        // On SAFE 20.1 a new object's corners are found by where they are, never by name: SAFE renames a plan point it
+        // moves and gives the old name to the next point drawn (safe20-edits5/01 to 04, Ehab 2026-12-06).
         // A joint the writer adds on the base story gets the pinned restraint ETABS gives a new base joint (R02); the
         // Engine's own restraint for that point is then put on it, free or fixed as well (a wall or floor drawn on new
         // corners at the base, divided walls: every-button test 2026-12-06).
@@ -689,7 +732,16 @@ public static partial class EdbSave
             double? angle = exposure.Count == 1 && E2kText.TryNumber(E2kText.Value(E2kText.Tokenize(exposure[0]), "ANGLE"), out var an) ? an : null;
             Do($"{pattern}: its code load from its lines, as ETABS's own automatic load {E2kText.Unquote(tokens[2])}", e => e.SetAutoLateral(pattern, tokens, angle));
         }
-        foreach (var p in Enumerable.Reverse(was.LoadPatterns).Where(p => now.LoadPatterns.All(q => q.Name != p.Name))) Delete(3, $"delete load pattern {p.Name}", e => e.DeleteLoadPattern(p.Name));
+        foreach (var p in Enumerable.Reverse(was.LoadPatterns).Where(p => now.LoadPatterns.All(q => q.Name != p.Name)))
+        {
+            // A pattern still in use takes its frame, area and joint loads with it, as SAFE 20.1 deletes one (safe20-edits5/02,
+            // Ehab 2026-12-06): they go first, and the load lines are not asked for again below.
+            var pname = p.Name;
+            if (was.LineLoads.Any(l => l.Pattern == pname) || was.AreaLoads.Any(l => l.Pattern == pname) || was.PointLoads.Any(l => l.Pattern == pname))
+                Delete(1, $"remove the loads in pattern {pname}", e => e.RemovePatternLoads(pname));
+            Delete(3, $"delete load pattern {pname}", e => e.DeleteLoadPattern(pname));
+        }
+        var goneLoadPatterns = was.LoadPatterns.Where(p => now.LoadPatterns.All(q => q.Name != p.Name)).Select(p => "LC \"" + p.Name + "\"").ToList();
 
         // Combinations: new linear-add or envelope ones of cases and other combinations, their notes and the default
         // design ones (Is Auto), as ETABS 23.2 saved each (request 13, K01-K06). A default design combination is not in
@@ -1042,7 +1094,7 @@ public static partial class EdbSave
                 {
                     string End(PlanPoint p)
                     {
-                        if ((Joint(p.Name, nstory) ?? e.JointAt(p.X, p.Y, nz, p.Below)) is { } j) return j;
+                        if (((e.IsSafe20 ? null : Joint(p.Name, nstory)) ?? e.JointAt(p.X, p.Y, nz, p.Below)) is { } j) return j;
                         e.NewPointName = was.Point(p.Name) is null && !newJoints.Keys.Any(k => k.Item1 == p.Name) ? p.Name : null;
                         j = e.AddJoint(p.X, p.Y, nz, dz: p.Below);
                         e.NewPointName = null;
@@ -1099,7 +1151,7 @@ public static partial class EdbSave
                 {
                     string End(PlanPoint p)
                     {
-                        if ((Joint(p.Name, story) ?? e.JointAt(p.X, p.Y, z, p.Below)) is { } j) return j;
+                        if (((e.IsSafe20 ? null : Joint(p.Name, story)) ?? e.JointAt(p.X, p.Y, z, p.Below)) is { } j) return j;
                         e.NewPointName = was.Point(p.Name) is null ? p.Name : null;
                         j = e.AddJoint(p.X, p.Y, z, dz: p.Below);
                         e.NewPointName = null;
@@ -1123,7 +1175,7 @@ public static partial class EdbSave
                 {
                     string End(PlanPoint p, string st, double z)
                     {
-                        if ((Joint(p.Name, st) ?? e.JointAt(p.X, p.Y, z, p.Below)) is { } j) return j;
+                        if (((e.IsSafe20 ? null : Joint(p.Name, st)) ?? e.JointAt(p.X, p.Y, z, p.Below)) is { } j) return j;
                         e.NewPointName = was.Point(p.Name) is null && !newJoints.Keys.Any(k => k.Item1 == p.Name) ? p.Name : null;
                         j = e.AddJoint(p.X, p.Y, z, dz: p.Below);
                         e.NewPointName = null;
@@ -1147,6 +1199,10 @@ public static partial class EdbSave
                 if (ReleaseMasks(rel) is { } m) Do($"new frame {a.Label} at {a.Story}: release {rel}", e => { if (newFrames.GetValueOrDefault(key) is { } f) e.SetFrameReleases(f, m.M2, m.M3); });
                 else No($"new frame {a.Label} at {a.Story}: release {rel}");
             }
+            // A new frame's stiffness modifiers (a beam rebuilt after its joint moved keeps its own: SAFE 20.1's
+            // safe20-edits5/01, Ehab 2026-12-06).
+            if (FrameModifiers(a.Extra) is var nmods && nmods.Any(x => x != 1))
+                Do($"new frame {a.Label} at {a.Story}: modifiers {string.Join(" ", nmods.Select(N))}", e => { if (newFrames.GetValueOrDefault(key) is { } f) e.SetFrameModifiers(f, nmods); });
             if (Text(a.Extra, "SPANDREL") is { } span) Late($"new frame {a.Label} at {a.Story}: spandrel {span}", e => { if (newFrames.GetValueOrDefault(key) is { } f) e.SetFrameSpandrel(f, span); });
             if (Text(a.Extra, "PIER") is { } pier) Late($"new frame {a.Label} at {a.Story}: pier {pier}", e => { if (newFrames.GetValueOrDefault(key) is { } f) e.SetFramePier(f, pier); });
         }
@@ -1199,7 +1255,7 @@ public static partial class EdbSave
                 {
                     var list = pts.Select(p =>
                     {
-                        if ((Joint(p.Name, wst) ?? e.JointAt(p.X, p.Y, wz, p.Below)) is { } j) return j;
+                        if (((e.IsSafe20 ? null : Joint(p.Name, wst)) ?? e.JointAt(p.X, p.Y, wz, p.Below)) is { } j) return j;
                         e.NewPointName = was.Point(p.Name) is null ? p.Name : null;
                         j = e.AddJoint(p.X, p.Y, wz, dz: p.Below);
                         e.NewPointName = null;
@@ -1237,7 +1293,7 @@ public static partial class EdbSave
                 {
                     var list = corners.Select(p =>
                     {
-                        if ((Joint(p.Name, astory) ?? e.JointAt(p.X, p.Y, z, p.Below)) is { } j) return j;
+                        if (((e.IsSafe20 ? null : Joint(p.Name, astory)) ?? e.JointAt(p.X, p.Y, z, p.Below)) is { } j) return j;
                         e.NewPointName = was.Point(p.Name) is null ? p.Name : null;
                         j = e.AddJoint(p.X, p.Y, z);
                         e.NewPointName = null;
@@ -1262,7 +1318,7 @@ public static partial class EdbSave
                 {
                     var list = corners.Select(c =>
                     {
-                        if ((Joint(c.P.Name, c.Story) ?? e.JointAt(c.P.X, c.P.Y, c.Z, c.P.Below)) is { } j) return j;
+                        if (((e.IsSafe20 ? null : Joint(c.P.Name, c.Story)) ?? e.JointAt(c.P.X, c.P.Y, c.Z, c.P.Below)) is { } j) return j;
                         e.NewPointName = was.Point(c.P.Name) is null ? c.P.Name : null;
                         j = e.AddJoint(c.P.X, c.P.Y, c.Z, dz: c.P.Below);
                         e.NewPointName = null;
@@ -1507,7 +1563,7 @@ public static partial class EdbSave
             // A deleted object's loads go with it (ETABS keeps them in the object's own record).
             var gone = (kind == "frame" ? was.LineAssigns.Where(x => !now.LineAssigns.Any(y => y.Label == x.Label && y.Story == x.Story)).Select(x => $"{x.Label}|{x.Story}|")
                 : was.AreaAssigns.Where(x => !now.AreaAssigns.Any(y => y.Label == x.Label && y.Story == x.Story)).Select(x => $"{x.Label}|{x.Story}|")).ToList();
-            foreach (var (key, n) in a) if (b.GetValueOrDefault(key) < n && !gone.Any(g => key.StartsWith(g, StringComparison.Ordinal))) No($"deleting or changing a {kind} load ({key})");
+            foreach (var (key, n) in a) if (b.GetValueOrDefault(key) < n && !gone.Any(g => key.StartsWith(g, StringComparison.Ordinal)) && !goneLoadPatterns.Any(g => key.Contains(g, StringComparison.Ordinal))) No($"deleting or changing a {kind} load ({key})");
         }
         static string Key(ObjectLoad l) => l.Object + "|" + l.Story + "|" + string.Join(" ", l.Tokens);
 
@@ -1548,7 +1604,7 @@ public static partial class EdbSave
             }
             // A joint load on a story deleted goes with the story's joints (S04).
             var goneStories = was.Stories.Where(w => now.Stories.All(st => st.Name != w.Name)).Select(w => w.Name).ToHashSet(StringComparer.Ordinal);
-            foreach (var (key, n) in a) if (n > 0 && !goneStories.Contains(key.Split('|')[1])) No($"deleting or changing a joint load ({key})");
+            foreach (var (key, n) in a) if (n > 0 && !goneStories.Contains(key.Split('|')[1]) && !goneLoadPatterns.Any(g => key.Contains(g, StringComparison.Ordinal))) No($"deleting or changing a joint load ({key})");
         }
 
         // New rebar sizes (Define > Reinforcing Bar Sizes): a name, an area and a diameter.

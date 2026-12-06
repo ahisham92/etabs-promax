@@ -45,6 +45,17 @@ Ahmed 2026-12-06: a colleague takes over the SAFE work. This note records where 
   - a deleted combination, and a slab property's new thickness.
 
   SAFE 20.1 opened every file (`safe20-run7.log`) and read the slab's spring back.
+- **SAFE 20.1: moved points, patterns in use, footings and mats (Ehab, 2026-12-06).** These come from safe20-edits5 (`scripts\safe20-edits5.ps1`):
+  - **A beam end moved in plan.** SAFE renames the point to the next number and the beam to the next label, and may give the old name to the next point drawn. The Engine reads the file as after the move, then moves the point in place (`Safe20MovePoint`) and relabels the beam, as SAFE does.
+  - **A load pattern still in use is deleted** with its frame, area and joint loads (`RemovePatternLoads`), and its case.
+  - **Footing and mat slab properties** (slab types 6 and 5) and a footing.
+  - **A new frame's modifiers** are written.
+  - **New objects' corners are found by place on SAFE 20.1, never by name.**
+  - **A new concrete's mass is SAFE's:** g to 7 significant digits, the mass cut to 10.
+- **Not done on SAFE 20.1, by design:**
+  - **Colours of new definitions.** SAFE gives them in no order that its saves repeat: CPM-B1 and CPM-R1, both the 79th frame section, got different colours. A colour does not change the model.
+  - **Braces and ramps.** SAFE 20 has neither; its frames are beams and columns.
+  - **Design strips.** SAFE 20.1 keeps them in its "Strip Object Connectivity" table. The Engine's strip rows are refused on a SAFE file until a one-change save of a strip is made.
 - **Reading fixes for SAFE 20.1** (`layouts-safe.txt`):
   - A frame's hinge record ends at its overwrite; the frame keeps point loads (137), line loads (138) and then a byte.
   - An analysed area keeps its mesh points and elements where `b*26` stood. Nine empty `Y(b)` keep every later field in place.

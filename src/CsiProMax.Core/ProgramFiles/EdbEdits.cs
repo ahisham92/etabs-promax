@@ -1477,6 +1477,46 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    /// <summary>Moves a plan point in plan as SAFE 20.1 moved a beam's end (safe20-edits5/01, Ehab 2026-12-06): the point
+    /// takes its new name and place, its joints their new place, and each frame on it its new end, curve, length and
+    /// local axes (the curve's end flags at 0, as SAFE left them). Only a point no area uses is moved.</summary>
+    public void Safe20MovePoint(string point, string newName, double x, double y)
+    {
+        if (!IsSafe20) throw Refused($"moving plan point {point}; it is proven on SAFE 20.1's own file");
+        var points = List(BaysSection, PointNameList, "plan points");
+        var at = points.FindIndex(p => p.Field("Name")?.Text == point) + 1;
+        if (at == 0) throw new InvalidDataException($"The model has no plan point {point}.");
+        if (points.Any(p => p.Field("Name")?.Text == newName)) throw Refused($"plan point name {newName}, which another plan point has");
+        var joints = List(ObjectsSection, JointList, "joints");
+        var mine = joints.Where(j => j.Items![JNumber].Number == at).ToList();
+        var shells = List(ObjectsSection, ShellList, "areas");
+        var ids = mine.Select(j => (long)(joints.IndexOf(j) + 1)).ToHashSet();
+        if (shells.Any(s => s.Items![SJoints].Items?.Any(v => ids.Contains(v.Number)) == true)) throw Refused($"moving plan point {point}, which an area uses");
+        var pt = points[at - 1];
+        SetText(pt.Field("Name")!, newName);
+        SetDouble(pt.Field("X")!, x);
+        SetDouble(pt.Field("Y")!, y);
+        foreach (var j in mine) foreach (var (i, v) in new[] { (JX, x), (JY, y), (JX2, x), (JY2, y) }) SetDouble(j.Items![i], v);
+        foreach (var f in List(ObjectsSection, FrameList, "frames"))
+        {
+            var ends = f.Items![FJoints].Items;
+            if (ends is not { Count: 2 } || !ends.Any(v => ids.Contains(v.Number))) continue;
+            var g = f.Items;
+            var curve = g[FCurve].Items!;
+            for (var k = 0; k < 2; k++)
+                if (ids.Contains(ends[k].Number)) { SetDouble(curve[4].Items![k], x); SetDouble(curve[5].Items![k], y); }
+            if (curve[8].Items is { Count: >= 1 } c8) SetDouble(c8[0], 0);
+            if (curve[9].Items is { Count: >= 2 } c9) SetDouble(c9[1], 0);
+            double x0 = curve[4].Items![0].Double, y0 = curve[5].Items![0].Double, z0 = curve[6].Items![0].Double;
+            double x1 = curve[4].Items![1].Double, y1 = curve[5].Items![1].Double, z1 = curve[6].Items![1].Double;
+            var length = Math.Sqrt((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0) + (z1 - z0) * (z1 - z0));
+            SetDouble(g[FLength], length);
+            if (g[FKind].Number == BeamKind && z0 == z1) BeamAxes(g[FAxes], (x1 - x0) / length, (y1 - y0) / length);
+            else if (g[FKind].Number != ColumnKind) throw Refused($"moving plan point {point}, the end of a sloping frame");
+        }
+        Changed();
+    }
+
     /// <summary>Assigns an area spring property (soil support) to an area, or takes it off (null), as SAFE 20.1 keeps it:
     /// the property's 1-based place in field 32 of its Shell@28 (safe20-edits4/02, Ehab 2026-12-06).</summary>
     public void SetAreaSpring(string area, string? property)
@@ -1504,6 +1544,14 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    /// <summary>A value to a number of significant digits, rounded, or cut off (truncate) as SAFE 20.1 keeps a mass.</summary>
+    static double Significant(double v, int digits, bool truncate = false)
+    {
+        if (v == 0 || double.IsNaN(v) || double.IsInfinity(v)) return v;
+        var scale = Math.Pow(10, digits - 1 - (int)Math.Floor(Math.Log10(Math.Abs(v))));
+        return (truncate ? Math.Truncate(v * scale) : Math.Round(v * scale)) / scale;
+    }
+
     /// <summary>Gives a new concrete in SAFE 20.1's own file the hysteresis and stress-strain curve its line asks for. A
     /// concrete SAFE 20.1 adds itself is Takeda with a simple curve, its strains at f'c and ultimate rounded (0.0022,
     /// 0.0052), where the copied concrete is Concrete with a Mander curve (Ehab 2026-12-06, its own save of CPM-C40).
@@ -1515,6 +1563,11 @@ public sealed partial class EdbEdits
         var c = material.Field("Concrete")!;
         // SAFE 20.1 keeps one curve on a new concrete (the copied one has two) and gives it green, where ETABS gives grey.
         if (material.Field("SSCurves")?.Items is { Count: > 1 } curves) curves.RemoveRange(1, curves.Count - 1);
+        // SAFE 20.1 works a new concrete's mass from its weight with g to 7 significant digits and keeps 10, cut off (CPM-C40:
+        // 0.08680555556 / 386.0886 = 2.248332521E-4, its own save, Ehab 2026-12-06). g is the file's own, from the
+        // concrete copied (weight over mass).
+        if (material.Field("MassPerVolume") is { } mass && material.Field("WeightPerVolume") is { Double: > 0 } weight && mass.Double > 0)
+            SetDouble(mass, Significant(weight.Double / Significant(weight.Double / mass.Double, 7), 10, truncate: true));
         material.Field("Color")!.Number = 65280;
         if (hysteresis is not null)
         {
