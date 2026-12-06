@@ -58,6 +58,31 @@ static class SdbButtonTests
             ("add_section", """{"name":"CPM-B250x500","kind":"beam","depth":0.5,"width":0.25,"material":"CPM-C35"}"""),
             ("add_beams", $$$"""{"lines":[[{{{N(pt.X)}}},{{{N(pt.Y)}}},{{{N(pt.X + 2)}}},{{{N(pt.Y)}}}]],"stories":["{{{top}}}"],"section":"CPM-B250x500"}""")]);
         yield return ("a Super Dead load pattern", [("add_load_pattern", """{"name":"CPM-SDL","type":"Super Dead","self_weight":0}""")]);
+        // A SAP2000 object made, then changed in the same save (coverage check, 2026-12-06).
+        var (x, y) = (pt.X, pt.Y);
+        var z = m.Stories[0].Elevation + m.Stories.Skip(1).Sum(q => q.Height);
+        string P(double a, double b, double c) => $"[{N(a)},{N(b)},{N(c)}]";
+        yield return ("a dimension line drawn, then deleted", [
+            ("add_dimension_lines", $$"""{"lines":[[{{N(x)}},{{N(y)}},{{N(x + 3)}},{{N(y)}}]]}"""),
+            ("delete_dimension_lines", """{"numbers":[1]}""")]);
+        yield return ("a 2-joint link drawn, then reversed, its property set and edited", [
+            ("draw_sap_object", $$"""{"kind":"link","name":"BTN L1","points":[{{P(x, y, z)}},{{P(x + 1, y, z)}}]}"""),
+            ("reverse_objects", """{"kind":"link","objects":["BTN L1"]}"""),
+            ("assign_links", """{"links":["BTN L1"],"angle":30}"""),
+            ("edit_links", """{"links":["BTN L1"],"action":"divide","parts":2}""")]);
+        yield return ("a cable drawn, then its shape set and its data assigned", [
+            ("draw_sap_object", $$"""{"kind":"cable","name":"BTN CAB","points":[{{P(x, y, z)}},{{P(x + 3, y, z)}}]}"""),
+            ("set_cable_tendon_shape", """{"kind":"cable","objects":["BTN CAB"],"cable_type":"Maximum Vertical Sag","value":0.1}"""),
+            ("assign_sap_object_data", """{"kind":"cable","objects":["BTN CAB"],"tables":{"Cable Output Stations":[{"Segments":4}]}}""")]);
+        yield return ("a tendon drawn, then its profile set", [
+            ("draw_sap_object", $$"""{"kind":"tendon","name":"BTN TEN","points":[{{P(x, y, z)}},{{P(x + 3, y, z)}}]}"""),
+            ("set_cable_tendon_shape", $$"""{"kind":"tendon","objects":["BTN TEN"],"points":[{{P(x, y, z)}},{{P(x + 1.5, y, z - 0.2)}},{{P(x + 3, y, z)}}]}""")]);
+        yield return ("a solid drawn, then two faces switched", [
+            ("draw_sap_object", $$"""{"kind":"solid","name":"BTN S1","points":[{{P(x, y, z)}},{{P(x + 1, y, z)}},{{P(x, y + 1, z)}},{{P(x + 1, y + 1, z)}},{{P(x, y, z + 1)}},{{P(x + 1, y, z + 1)}},{{P(x, y + 1, z + 1)}},{{P(x + 1, y + 1, z + 1)}}]}"""),
+            ("switch_solid_faces", """{"objects":["BTN S1"],"face":1,"with":2}""")]);
+        yield return ("two floors side by side merged to one with a user mesh", [
+            ("add_slabs", $$"""{"outlines":[[[{{N(x)}},{{N(y)}}],[{{N(x + 1)}},{{N(y)}}],[{{N(x + 1)}},{{N(y + 1)}}],[{{N(x)}},{{N(y + 1)}}]],[[{{N(x + 1)}},{{N(y)}}],[{{N(x + 2)}},{{N(y)}}],[{{N(x + 2)}},{{N(y + 1)}}],[{{N(x + 1)}},{{N(y + 1)}}]]],"stories":["{{top}}"]}"""),
+            ("user_mesh", """{"action":"merge","objects":["__NEW_FLOORS__"]}""")]);
         // A code's story forces are joint loads on the joints SAP2000 has, wherever its places round (D19011, 2026-12-06).
         yield return ("a seismic and a wind code load", [
             ("set_lateral_load", """{"name":"CPM-EQ","kind":"seismic","code":"ASCE 7-16"}"""),
@@ -69,8 +94,11 @@ static class SdbButtonTests
         var engine = Fresh(model, out var work);
         try
         {
-            foreach (var (tool, args) in steps)
+            var before = engine.Model.AreaAssigns.Select(x => x.Label + "@" + x.Story).ToHashSet();
+            foreach (var (tool, given) in steps)
             {
+                // The floors an earlier step of the sequence drew, by the labels the Engine gave them.
+                var args = given.Replace("\"__NEW_FLOORS__\"", string.Join(",", engine.Model.AreaAssigns.Select(x => x.Label + "@" + x.Story).Where(n => !before.Contains(n)).Select(n => $"\"{n}\"")));
                 var result = new CsiProMax.Tools.ModelTool(CsiProMax.Assistant.Tools.HandModel.Tools[tool]).Execute(new CsiProMax.ETABS.EtabsApp(engine), new CsiProMax.Tools.ToolArgs(JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(args)!));
                 if (result.IsError) throw new Exception($"{tool} failed: " + result.Text[..Math.Min(300, result.Text.Length)]);
             }
@@ -348,6 +376,31 @@ static class SdbButtonTests
             calls.Add(("reverse_objects", $$$"""{"kind":"area","objects":[{{{a}}}]}"""));
             calls.Add(("delete_objects", $$$"""{"areas":[{{{a}}}]}"""));
         }
+        // Commands no SAP2000 test had tried (coverage check, Ahmed 2026-12-06: every Engine command that changes the model):
+        // drawing, extrusion, reference geometry and SAP2000's own objects. Links, cables, solids and the shapes made on them
+        // are tried in Sequences, where the object is made first in the same save.
+        var beams = m.LineAssigns.Where(x => x.Section is not null && m.Lines.FirstOrDefault(l => l.Label == x.Label) is { Kind: not CsiProMax.Model.LineKind.Column }).Take(2).Select(x => $"\"{x.Label}@{x.Story}\"").ToList();
+        var quads = CsiProMax.Model.Physical.Areas(m).Where(q => q.Corners.Count == 4).Take(2).Select(q => $"\"{q.Label}@{q.Story}\"").ToList();
+        if (beams.Count == 2) calls.Add(("add_areas_between_lines", $$$"""{"frames":[{{{beams[0]}}},{{{beams[1]}}}],"section":"{{{shell}}}"}"""));
+        calls.Add(("add_links", $$$"""{"links":[[{{{N(x)}}},{{{N(y)}}},{{{N(x + 1)}}},{{{N(y)}}}]],"stories":["{{{top}}}"]}"""));
+        if (quads.Count == 2) calls.Add(("add_solids_between_areas", $$$"""{"areas":[{{{quads[0]}}},{{{quads[1]}}}]}"""));
+        calls.Add(("add_wall_stack", $$$"""{"shape":"straight","at":[{{{N(x)}}},{{{N(y)}}}],"bottom_story":"{{{stories[Math.Max(0, stories.Count - 2)]}}}","top_story":"{{{top}}}"}"""));
+        calls.Add(("assign_sap_loads", $$$"""{"table":"Frame Loads - Distributed","objects":[{{{f}}}],"pattern":"{{{pattern}}}","option":"add","rows":[{"Type":"Force","Dir":"Gravity","DistType":"RelDist","RelDistA":0,"RelDistB":1,"FOverLA":2,"FOverLB":2}]}"""));
+        calls.Add(("auto_draw_cladding", "{}"));
+        if (quads.Count > 0) calls.Add(("convert_areas_to_solids", $$$"""{"areas":[{{{quads[0]}}}]}"""));
+        if (quads.Count > 0) calls.Add(("extrude_areas_to_solids", $$$"""{"areas":[{{{quads[0]}}}],"mode":"linear","dz":0.5,"number":1}"""));
+        if (m.Combos.FirstOrDefault()?.Name is { } combo) calls.Add(("convert_combo_to_nonlinear", $$$"""{"name":"{{{combo}}}"}"""));
+        calls.Add(("draw_sap_object", $$$"""{"kind":"cable","points":[[{{{N(x)}}},{{{N(y)}}},{{{N(zTop)}}}],[{{{N(x + 2)}}},{{{N(y)}}},{{{N(zTop)}}}]]}"""));
+        calls.Add(("draw_sap_object", $$$"""{"kind":"tendon","points":[[{{{N(x)}}},{{{N(y)}}},{{{N(zTop)}}}],[{{{N(x + 2)}}},{{{N(y)}}},{{{N(zTop)}}}]]}"""));
+        calls.Add(("draw_sap_object", $$$"""{"kind":"link","points":[[{{{N(x)}}},{{{N(y)}}},{{{N(zTop)}}}]]}"""));
+        calls.Add(("draw_sap_object", $$$"""{"kind":"solid","points":[[{{{N(x)}}},{{{N(y)}}},{{{N(zTop)}}}],[{{{N(x + 1)}}},{{{N(y)}}},{{{N(zTop)}}}],[{{{N(x)}}},{{{N(y + 1)}}},{{{N(zTop)}}}],[{{{N(x + 1)}}},{{{N(y + 1)}}},{{{N(zTop)}}}],[{{{N(x)}}},{{{N(y)}}},{{{N(zTop + 1)}}}],[{{{N(x + 1)}}},{{{N(y)}}},{{{N(zTop + 1)}}}],[{{{N(x)}}},{{{N(y + 1)}}},{{{N(zTop + 1)}}}],[{{{N(x + 1)}}},{{{N(y + 1)}}},{{{N(zTop + 1)}}}]]}"""));
+        calls.Add(("general_reference_line", $$$"""{"name":"BTN REF","points":[[{{{N(x)}}},{{{N(y)}}}],[{{{N(x + 5)}}},{{{N(y)}}}]]}"""));
+        calls.Add(("quick_area_around_point", $$$"""{"at":[{{{N(x + 1)}}},{{{N(y + 1)}}}],"x":1,"y":1,"stories":["{{{top}}}"],"section":"{{{shell}}}"}"""));
+        calls.Add(("set_curve", $$$"""{"object":{{{beam}}},"type":"Circular Curve","through":[[{{{N(x + 0.3)}}},{{{N(y + 0.3)}}}]]}"""));
+        calls.Add(("set_developed_elevation", $$$"""{"name":"BTN DEV","points":[[{{{N(x)}}},{{{N(y)}}}],[{{{N(x + 5)}}},{{{N(y)}}}]]}"""));
+        calls.Add(("add_dimension_lines", $$$"""{"lines":[[{{{N(x)}}},{{{N(y)}}},{{{N(x + 3)}}},{{{N(y)}}}]],"offset":0.5}"""));
+        calls.Add(("set_connection_preferences", """{"code":"AISC 360-16"}"""));
+        calls.Add(("set_reference_geometry", $$$"""{"points":[{"x":{{{N(x)}}},"y":{{{N(y)}}},"visible":true}],"planes":[{"z":{{{N(zTop)}}},"label":"BTN","visible":true}]}"""));
         var firstCombo = m.Combos.FirstOrDefault()?.Name;
         foreach (var (t, args) in calls)
         {
