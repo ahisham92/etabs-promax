@@ -462,7 +462,7 @@ static class EditCarryTests
         ["sap2000 define_pier_spandrel>assign_pier_spandrel_data"] = "pier and spandrel labels are ETABS's own; SAP2000 has none",
         ["safe assign_pier_spandrel_data"] = "pier and spandrel labels are ETABS's own; SAFE has none",
         ["safe define_pier_spandrel>assign_pier_spandrel_data"] = "pier and spandrel labels are ETABS's own; SAFE has none",
-        ["etabs frame_section_to_sd"] = "the .e2k keeps the section's own shape line; the Section Designer section goes into ETABS through its tables (ModelerTables.Apply)",
+        ["etabs frame_section_to_sd"] = "a copy of a steel angle, I or pipe goes as ETABS's own SDSECTION lines (FSec<n>, V03b of the big test 2026-12-06); any other keeps the section's own shape line and goes into ETABS through its tables (ModelerTables.Apply)",
         ["sap2000 frame_section_to_sd"] = "GAP: the .s2k has no Section Designer shapes yet; the section goes across with the shape it had",
         ["safe frame_section_to_sd"] = "GAP: the .f2k has no Section Designer shapes yet; the section goes across with the shape it had",
     };

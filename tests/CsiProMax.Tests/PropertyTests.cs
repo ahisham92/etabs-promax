@@ -144,9 +144,15 @@ static class PropertyTests
             var np = FrameTableShapes.Rows(mm.FrameSections.Single(x => x.Name == "NP"));
             Check(FrameTableShapes.Rows(mm.FrameSections.Single(x => x.Name == "TRAP"))[0]["t2b"] == "300" && np[0]["Length"] == "2000" && np[1]["Length"] == "1", "units convert the fields, an absolute segment length but not a proportional one");
             Run(link, "frame_section_to_sd", new { name = "W1", convert = false });
-            var sd = link.Model.FrameSections.Single(x => x.Name == "SDW1");
-            Check(sd.Shape == "SD Section" && System.Text.RegularExpressions.Regex.IsMatch(E2kWriter.Write(link.Model), "FRAMESECTION\\s+\"SDW1\"\\s+MATERIAL\\s+\"S355\"\\s+SHAPE\\s+\"Steel I/Wide Flange\"\\s+D\\s+0.4"), "Copy to SD Section: a Section Designer section that reaches ETABS as the section it was");
-            Check(FrameTableShapes.SdSource(ModelUnits.Convert(link.Model, new CsiProMax.Model.Units { Force = "KN", Length = "MM", Temperature = "C" }).FrameSections.Single(x => x.Name == "SDW1"))!.Contains("400"), "its shape converts with the units");
+            // ETABS 23.2 names the copy FSec1 and writes the steel I as its one Section Designer shape (V03b of the big test, 2026-12-06).
+            var sd = link.Model.FrameSections.Single(x => x.Name == "FSec1");
+            var sdText = E2kWriter.Write(link.Model);
+            Check(sd.Shape == "SD Section" && System.Text.RegularExpressions.Regex.IsMatch(sdText, "FRAMESECTION\\s+\"FSec1\"\\s+MATERIAL\\s+\"S355\"\\s+SHAPE\\s+\"SD Section\"")
+                && System.Text.RegularExpressions.Regex.IsMatch(sdText, "SDSECTION\\s+\"FSec1\"\\s+TYPE\\s+\"FRAME\"\\s+DESIGNTYPE\\s+\"STEEL\"\\s+NUMSHAPES\\s+1\\s+ANGLE\\s+90")
+                && System.Text.RegularExpressions.Regex.IsMatch(sdText, "SDSECTION\\s+\"FSec1\"\\s+SHAPE\\s+1\\s+MATERIAL\\s+\"S355\"\\s+SHAPETYPE\\s+\"STEEL I/WIDE FLANGE\"\\s+D\\s+0.4\\s+B\\s+0.18\\s+TF\\s+0.0135\\s+TW\\s+0.0086\\s+XC\\s+0\\s+YC\\s+0"), "Copy to SD Section: FSec1, a Section Designer section holding the I, as ETABS writes it:\n" + string.Join("\n", sdText.Split('\n').Where(l => l.Contains("FSec1"))));
+            Check(SectionDesigner.Lines(ModelUnits.Convert(link.Model, new CsiProMax.Model.Units { Force = "KN", Length = "MM", Temperature = "C" }), "FSec1")[1] is var sdMm && sdMm.Contains("400") && sdMm.Contains("180") && sdMm.Contains("13.5"), "its shape converts with the units");
+            Run(link, "frame_section_to_sd", new { name = "W1", convert = false });
+            Check(link.Model.FrameSections.Exists(x => x.Name == "FSec2"), "a second copy is FSec2");
             Run(link, "frame_section_to_sd", new { name = "TRAP", convert = true });
             Check(link.Model.FrameSections.Single(x => x.Name == "TRAP").Shape == "SD Section", "Convert to SD Section keeps the name");
             var pd = Run(link, "property_definitions", new { });

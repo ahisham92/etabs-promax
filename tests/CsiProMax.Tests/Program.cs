@@ -1208,6 +1208,8 @@ foreach (var (name, body) in EdbSaveAnalysisTests.All()) Test(name, body);
 foreach (var (name, body) in EdbFormRowsTests.All()) Test(name, body);
 foreach (var (name, body) in EdbSaveObjects2Tests.All()) Test(name, body);
 foreach (var (name, body) in EdbSaveSteelLoadsTests.All()) Test(name, body);
+foreach (var (name, body) in EdbSaveNonprismaticTests.All()) Test(name, body);
+foreach (var (name, body) in EdbSaveSdCopyTests.All()) Test(name, body);
 foreach (var (name, body) in EdbSaveDesignPrefsTests.All()) Test(name, body);
 foreach (var (name, body) in EdbSaveLateralTests.All()) Test(name, body);
 foreach (var (name, body) in EdbSaveAutoLoadRowsTests.All()) Test(name, body);
@@ -1221,6 +1223,7 @@ foreach (var (name, body) in SdbButtonList.All()) Test(name, body);
 foreach (var (name, body) in EdbModelTests.All()) Test(name, body);
 foreach (var (name, body) in SdbModelTests.All()) Test(name, body);
 foreach (var (name, body) in SdbEditsTests.All()) Test(name, body);
+foreach (var (name, body) in SdbCommandCaptureTests.All()) Test(name, body);
 
 var failed = 0;
 // ---- SAP2000 ----

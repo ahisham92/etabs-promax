@@ -81,7 +81,8 @@ public sealed partial class SdbEdits
     const int CaseType = 35, CaseType2 = 43;
     /// <summary>The two codes a linear static case keeps for its pattern's design type (Dead 1 1, Super Dead 2 3 (sap-writer
     /// x023), Live 3 2, Other 8 5 in the files).</summary>
-    static readonly Dictionary<long, (long Type, long Second)> CaseCodes = new() { [1] = (1, 1), [2] = (2, 3), [3] = (3, 2), [8] = (8, 5) };
+    static readonly Dictionary<long, (long Type, long Second)> CaseCodes = new() { [1] = (1, 1), [2] = (2, 3), [3] = (3, 2), [5] = (5, 2), [6] = (6, 2), [8] = (8, 5) };
+    // Quake 5 and Wind 6: sap-cmd C02 to C05 (SAP2000 26.3, LoadPatterns.Add with no auto lateral load, pile and D19011).
     // A load pattern's own 0-based place.
     const int PatternPlace = 19;
     const long Gravity = 10;
@@ -170,7 +171,7 @@ public sealed partial class SdbEdits
         ["ANALYSIS OPTIONS"] = ["Solver", "SolverProc", "NumAThreads", "MaxFileSize", "NumDThreads", "NumRThreads", "UseMMFiles", "AllowDiff"], // v001, v002, v003, v008, v009, v010, v011, v012, v013
         ["AREA DESIGN PROCEDURES"] = ["DesignProc"], // v020
         ["AREA SECTION ASSIGNMENTS"] = ["MatProp"], // v052
-        ["AREA SECTION PROPERTIES"] = ["Type"], // v025
+        ["AREA SECTION PROPERTIES"] = ["Type", "Thickness", "BendThick"], // v025; sap-cmd C08 (membrane alone, SetShell_1); BendThick: its own field, set with Thickness in x006/x007
         ["AREA SECTION PROPERTY - TIME DEPENDENT"] = ["TypeSize", "UserValSize", "AutoSFSize"], // v026, v026b
         ["AREA SECTION PROPERTY DESIGN PARAMETERS"] = ["RebarMat"], // v021
         ["CASE - MODAL 1 - GENERAL"] = ["ModeType"], // v066
@@ -846,21 +847,25 @@ public sealed partial class SdbEdits
         SetDouble(t.Field("Fu")!, fu);
     }
 
-    /// <summary>Deletes the last material when nothing refers to it, as PropMaterial.Delete does (sap-writer x015: tendon
-    /// material A416Gr270, the last of four, goes and nothing else changes). A material before the last would move the
-    /// places after it, which the saves did not show, and a model with tendons or cables is refused, since what those
+    /// <summary>Deletes a material nothing refers to, as PropMaterial.Delete does. The last material (sap-writer x015: tendon
+    /// material A416Gr270, the last of four) goes and nothing else changes. A material before the last goes the same way
+    /// when nothing refers to it or to any material after it (sap-cmd C07a to C07b, 2026-12-06: CPM-A deleted with CPM-B
+    /// after it; CPM-B moves up one place and nothing else in the file changes). Renumbering a reference to a material
+    /// after it was not in the saves, so that is refused by name; so is a model with tendons or cables, since what those
     /// refer to was not in the saves.</summary>
     public void DeleteMaterial(string name)
     {
         Unlocked();
         var materials = List("Materials");
         var m = materials.FirstOrDefault(v => v.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no material {name}.");
-        if (m != materials[^1]) throw Refused($"deleting material {name}, which is not the last material; the places after it would move, which the saves did not show");
-        var place = materials.Count;
+        var place = materials.IndexOf(m) + 1;
         foreach (var list in new[] { "Tendons", "TendonSections", "Cables", "CableSections" })
             if (root.Field(list)?.Items is { Count: > 0 }) throw Refused($"deleting a material in a model with {list}, whose references were not in the saves");
-        if (References(root, place, "Material", "RebarMaterial", "RebarMatL", "RebarMatC", "Mat", "MatProp"))
-            throw Refused($"deleting material {name}, which something refers to");
+        string[] fields = ["Material", "RebarMaterial", "RebarMatL", "RebarMatC", "Mat", "MatProp"];
+        if (References(root, place, fields)) throw Refused($"deleting material {name}, which something refers to");
+        for (var after = place + 1; after <= materials.Count; after++)
+            if (References(root, after, fields))
+                throw Refused($"deleting material {name}, which is before material {materials[after - 1].Field("Name")?.Text} that something refers to; renumbering those references was not in the saves");
         materials.RemoveAt(place - 1);
         Recount("Materials");
     }
@@ -1643,11 +1648,11 @@ public sealed partial class SdbEdits
     // ---------------------------------------------------------------- area loads
 
     /// <summary>Adds a uniform load on an area in a load pattern, after the last one, as SAP2000's AreaObj.SetLoadUniform
-    /// does: gravity (10) in the global system (every area load of the real pile model) or local 3 (sap-vars v051: 2.5 on
-    /// area 1 in DEAD). The record is a copy of an area load of the model, or of the shapes file when the model has none.</summary>
+    /// does: gravity (10) or Z (6) in the global system (every area load of the real pile model; sap-cmd C10: -2 Z on area 62
+    /// in DEAD) or local 3 (sap-vars v051: 2.5 on area 1 in DEAD). The record is a copy of an area load of the model, or of the shapes file when the model has none.</summary>
     public void AddAreaLoad(string area, string pattern, double value, long direction = Gravity)
     {
-        if (direction is not (3 or Gravity)) throw Refused($"an area load in direction {direction}; only local 3 and gravity (10) were in the files");
+        if (direction is not (3 or 6 or Gravity)) throw Refused($"an area load in direction {direction}; only local 3, global Z (6) and gravity (10) were in the files");
         Unlocked();
         var areas = List("Areas");
         var patterns = List("LoadPatterns");
@@ -1664,8 +1669,8 @@ public sealed partial class SdbEdits
         load.Field("Area")!.Number = areas.IndexOf(a) + 1;
         load.Field("LoadPattern")!.Number = p + 1;
         load.Field("Direction")!.Number = direction;
-        // Field 1 is the system: 1 the global one (pile model), -1 the area's own (v051).
-        load.Items![1].Number = direction == Gravity ? 1 : -1;
+        // Field 1 is the system: 1 the global one (pile model; global Z, sap-cmd C10), -1 the area's own (v051).
+        load.Items![1].Number = direction is Gravity or 6 ? 1 : -1;
         SetDouble(load.Field("Value")!, value);
         loads.Add(load);
         Recount("AreaUniformLoads");
@@ -1892,15 +1897,23 @@ public sealed partial class SdbEdits
         Unlocked();
         var frames = List("Frames");
         var fr = Find(frames, FName, frame, "frame", "S_LINEOBJECTS", 4);
-        if (fr.Items![FCardinal].Number != 10) throw Refused($"frame {frame}, whose cardinal point is set already");
+        // A frame whose cardinal point is set already has its insertion record: SAP2000 changes only field 40 and leaves the
+        // record where it is (sap-cmd C09b: pile frame 213 from 8 to 2). A frame with joint offsets or a mirror in that
+        // record is refused, as those were not in the saves.
+        var offsets = root.Field("FrameOffsets")?.Items;
+        var own = offsets?.FirstOrDefault(x => x.Field("Frame")?.Number == frames.IndexOf(fr) + 1);
+        if (fr.Items![FCardinal].Number != 10)
+        {
+            if (own is null || !PlainInsertion(own)) throw Refused($"frame {frame}'s insertion point, whose joint offsets or mirror are set");
+            fr.Items[FCardinal].Number = cardinal;
+            return;
+        }
         // big-test D05 (D19011 frame 41, which has an offsets record already): SAP2000 moves the frame's record to the end
         // of the list and sets field 39 (transform stiffness for offsets, True in the call) with the cardinal point.
-        var offsets = root.Field("FrameOffsets")?.Items;
-        if (offsets?.FirstOrDefault(x => x.Field("Frame")?.Number == frames.IndexOf(fr) + 1) is { } own)
+        if (own is not null)
         {
-            if (!Is(own, "TYFOffset", 1) || own.Items![2].Kind != Kind.Raw || !own.Items[2].Bytes.AsSpan(0, InsertionNoOffsets.Length).SequenceEqual(InsertionNoOffsets))
-                throw Refused($"frame {frame}'s insertion point, whose offsets are not zero");
-            offsets.Remove(own);
+            if (!PlainInsertion(own)) throw Refused($"frame {frame}'s insertion point, whose offsets are not zero");
+            offsets!.Remove(own);
             offsets.Add(own);
             fr.Items[39].Number = 1;
             fr.Items[FCardinal].Number = cardinal;
@@ -1913,6 +1926,10 @@ public sealed partial class SdbEdits
         Append("FrameOffsets", r, "Frame", frames.IndexOf(fr) + 1, "an insertion point");
         fr.Items[FCardinal].Number = cardinal;
     }
+
+    /// <summary>True for a frame's insertion record with no mirror, the stiffness transformed and no joint offsets.</summary>
+    static bool PlainInsertion(Value own) =>
+        Is(own, "TYFOffset", 1) && own.Items![2].Kind == Kind.Raw && own.Items[2].Bytes.AsSpan(0, InsertionNoOffsets.Length).SequenceEqual(InsertionNoOffsets);
 
     /// <summary>The bytes after a diaphragm constraint's axis about global Z, as x055 saved them.</summary>
     internal static readonly byte[] DiaphragmZ = Convert.FromHexString("0000000000000000000000000000000000000100000000000000000000000001000000000000000000000000000000000000000000000000000000000000000000000000000000000000");
@@ -1936,7 +1953,9 @@ public sealed partial class SdbEdits
         Recount("Constraints");
     }
 
-    /// <summary>Puts a joint in a constraint, as PointObj.SetConstraint does (x055: joints 14 and 15 in D1).</summary>
+    /// <summary>Puts a joint in a constraint, as PointObj.SetConstraint does (x055: joints 14 and 15 in D1). SAP2000 keeps
+    /// the list in the order the joints were put in, not by joint (sap-cmd C11: joint 3, then joint 1), so a new entry
+    /// always goes at the end.</summary>
     public void AddToConstraint(string joint, string constraint)
     {
         Unlocked();
@@ -1947,7 +1966,24 @@ public sealed partial class SdbEdits
         var place = PointPlace(joint);
         r.Field("Point")!.Number = place;
         r.Field("Constraint")!.Number = c + 1;
-        Append("ConstraintJoints", r, "Point", place, "a joint constraint");
+        if (List("ConstraintJoints", create: true).Any(x => x.Field("Point")?.Number == place && x.Field("Constraint")?.Number == c + 1))
+            throw new InvalidDataException($"Joint {joint} is in constraint {constraint} already.");
+        Append("ConstraintJoints", r, "Point", place, "a joint constraint", atEnd: true);
+    }
+
+    /// <summary>Takes a joint out of a constraint, as PointObj.DeleteConstraint does (sap-cmd C14: joint 1 out of D1, its
+    /// entry taken from the list, the others kept in their order). A joint in several constraints leaves only the one named.</summary>
+    public void RemoveFromConstraint(string joint, string constraint)
+    {
+        Unlocked();
+        var c = List("Constraints").FindIndex(x => x.Field("Name")?.Text == constraint);
+        if (c < 0) throw new InvalidDataException($"The model has no constraint {constraint}.");
+        var place = PointPlace(joint);
+        var list = List("ConstraintJoints");
+        var entry = list.FirstOrDefault(x => x.Field("Point")?.Number == place && x.Field("Constraint")?.Number == c + 1)
+            ?? throw new InvalidDataException($"Joint {joint} is not in constraint {constraint}.");
+        list.Remove(entry);
+        Recount("ConstraintJoints");
     }
 
     /// <summary>Adds a joint pattern, as PatternDef.SetPattern does (x033: JP2 after Default): a copy of the first one.</summary>
@@ -2891,8 +2927,11 @@ public sealed partial class SdbEdits
         var templatePlace = patterns.IndexOf(template) + 1;
         var type = designType ?? template.Field("DesignType")!.Number;
         var likeType = template.Field("DesignType")!.Number;
-        if (type != likeType && !(type is 2 or 3 or 8 && likeType is 2 or 3 or 8))
-            throw Refused($"a load pattern of design type {type} made from {like}; only Super Dead (2), Live (3) and Other (8) from one another were in the saves");
+        // sap-cmd C02 to C05 (Ahmed 2026-12-06): a Quake (5) or Wind (6) pattern with no auto lateral load, in a model with
+        // none of that type, differs from an Other one only in its type, its two fields after the auto load ones and its case.
+        var lateral = type is 5 or 6;
+        if (type != likeType && !(type is 2 or 3 or 8 && likeType is 2 or 3 or 8) && !(lateral && likeType is 3 or 8))
+            throw Refused($"a load pattern of design type {type} made from {like}; only Super Dead (2), Live (3) and Other (8) from one another, and Quake (5) and Wind (6) from Live or Other, were in the saves");
         var caseTemplate = cases.FirstOrDefault(c => Is(c, "ANALYSISCASEARRAY", 9) && c.Field("Name")?.Text == like && c.Field("NumLoads")?.Number == 1
                 && c.Field("Loads")?.Items is [{ } load] && load.Field("LoadPattern")?.Number == templatePlace && load.Field("LoadType")?.Number == 1)
             ?? throw NoTemplate($"the linear static case of load pattern {like}");
@@ -2922,6 +2961,15 @@ public sealed partial class SdbEdits
         // A new pattern has no notes of its own: the template's are not copied (.SDB thread, pile model, 2026-12-05).
         if (pattern.Field("Notes") is { } notes) SetText(notes, "");
         pattern.Field("DesignType")!.Number = type;
+        // SAP2000 gives a new Quake or Wind pattern 0 in its fields 14 and 15, where the pile model's older patterns keep -1
+        // (C02, C03; D19011's patterns all have 0 there, C04, C05).
+        if (lateral)
+        {
+            if (pattern.Items!.Count <= 15 || pattern.Items[14].Kind != Kind.Int32 || pattern.Items[15].Kind != Kind.Int32 || pattern.Items[14].Number is not (0 or -1) || pattern.Items[15].Number is not (0 or -1))
+                throw NoTemplate($"load pattern {like}'s fields after its auto load ones");
+            pattern.Items[14].Number = 0;
+            pattern.Items[15].Number = 0;
+        }
         patterns.Insert(1, pattern);
         for (var k = 0; k < patterns.Count; k++) patterns[k].Items![PatternPlace].Number = k;
         Recount("LoadPatterns");
@@ -2944,8 +2992,42 @@ public sealed partial class SdbEdits
         BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CaseType), (int)codes.Type);
         BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CaseType2), (int)codes.Second);
         BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CasePlace), cases.Count);
+        if (lateral) NewLateralCase(loadCase, cases.Count);
         cases.Add(loadCase);
         Recount("LoadCases");
+    }
+
+    /// <summary>What SAP2000 26.3 writes for the new case of a Quake or Wind pattern beyond the copy (sap-cmd C02 to C05):
+    /// field 5 is 1 and byte 238 of its solution control 0 (D19011's cases have 0 and 1 there, the pile's already 1 and 0),
+    /// and each design limit state that lists every case gets one more entry, 0 then 2 in the first limit state (1) and 0
+    /// then 0 in the second (2), as on the pile model. Anything else there is refused.</summary>
+    void NewLateralCase(Value loadCase, int casesBefore)
+    {
+        if (loadCase.Items is not { Count: > 5 } f || f[5].Kind != Kind.Int32 || f[5].Number is not (0 or 1)) throw NoTemplate("the new case's field 5");
+        var control = loadCase.Field("SolutionControl")?.Items is [{ Kind: Kind.Raw } raw] && raw.Bytes.Length == 257 && raw.Bytes[238] is 0 or 1 ? raw.Bytes : throw NoTemplate("the new case's solution control");
+        var states = new List<(Value State, Value Count, List<Value> List, long Choice)>();
+        foreach (var options in root.Field("ComboOptions")?.Items ?? [])
+            foreach (var state in options.Field("LimitStates")?.Items ?? [])
+            {
+                if (state.Field("CaseSelection") is not { } selection || state.Items is not { Count: > 2 } sf || sf[2].Kind != Kind.Int32) throw NoTemplate("a design limit state's case list");
+                var list = selection.Items ?? [];
+                if (list.Count == 0 && sf[2].Number == 0) continue;
+                if (list.Count != casesBefore || sf[2].Number != casesBefore || sf[0].Number is not (1 or 2)
+                    || list[0] is not { Class: "S_ComboLoadCaseSelectionState", Format: 1, Items.Count: 2 })
+                    throw NoTemplate("a design limit state's case list as the saves showed it");
+                states.Add((state, sf[2], list, sf[0].Number == 1 ? 2 : 0));
+            }
+        f[5].Number = 1;
+        control[238] = 0;
+        foreach (var (state, count, list, choice) in states)
+        {
+            var entry = Clone(list[0]);
+            entry.Items![0].Number = 0;
+            entry.Items[1].Number = choice;
+            list.Add(entry);
+            count.Number = list.Count;
+            Count(state.Field("CaseSelection")!);
+        }
     }
 
     /// <summary>Adds a line load on a frame in a load pattern, from relative distance a to b, in global X (4), Y (5) or

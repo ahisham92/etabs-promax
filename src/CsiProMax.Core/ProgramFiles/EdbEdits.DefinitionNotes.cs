@@ -4,12 +4,13 @@ namespace CsiProMax.ProgramFiles;
 /// The notes of a material, a frame section and a deck, and a frame section's colour, as ETABS 23.2 saved them from its
 /// tables in request 17 (Ahmed's run copy, 2026-12-06): U02 "Material Properties - General" Notes into the material's
 /// Notes field; U04 "Frame Section Property Definitions - Steel I/Wide Flange" Notes into the section's field 4; U05
-/// "Deck Property Definitions" Notes into the shell property's field 2. Nothing else in the file changed with them.
+/// "Deck Property Definitions" Notes into the shell property's field 2, the record every slab, wall and deck property
+/// shares (ShellProperty format 10), so a slab's and a wall's notes go there too. Nothing else in the file changed with them.
 /// A frame section's colour is its Color field, the number ETABS's tables show by name (EdbModel.ColourNames).
 /// </summary>
 public sealed partial class EdbEdits
 {
-    public static readonly IReadOnlyDictionary<string, string> NoteKinds = new Dictionary<string, string> { ["material"] = "Materials", ["frame section"] = "FrameSections", ["deck"] = "Shells" };
+    public static readonly IReadOnlyDictionary<string, string> NoteKinds = new Dictionary<string, string> { ["material"] = "Materials", ["frame section"] = "FrameSections", ["shell property"] = "Shells" };
 
     Value DefinitionRecord(string kind, string name)
     {
@@ -19,13 +20,13 @@ public sealed partial class EdbEdits
         {
             "material" => Is(rec, "MaterialProperty", 3),
             "frame section" => Is(rec, "FrameSection", 19),
-            _ => Is(rec, "ShellProperty", 10) && rec.Items![4].Number == 2 && rec.Field("Deck") is not null,
+            _ => Is(rec, "ShellProperty", 10),
         };
         if (!ok) throw Refused($"the notes of {kind} {name}, a {rec.Class} of format {rec.Format} (proven on ETABS 23.2's own, request 17)");
         return rec;
     }
 
-    static Value NotesField(Value rec, string kind) => kind == "frame section" ? rec.Items![4] : kind == "deck" ? rec.Items![2] : rec.Field("Notes")!;
+    static Value NotesField(Value rec, string kind) => kind == "frame section" ? rec.Items![4] : kind == "shell property" ? rec.Items![2] : rec.Field("Notes")!;
 
     /// <summary>The notes the file holds for the definition, or null when it has no such definition of the proven format.</summary>
     public static string? NotesOf(ProgramModel model, string kind, string name)

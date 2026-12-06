@@ -62,6 +62,20 @@ static class EdbSaveSteelLoadsTests
                 Check(Math.Abs(EdbEdits.IShapeTorsion(d, b, tf, tw) / j - 1) < 1e-8, $"J of I {d} {b} {tf} {tw}: {EdbEdits.IShapeTorsion(d, b, tf, tw)} vs {j}");
         });
 
+        // The Engine's own define_frame_shape names a pipe's wall TW (ETABS's line says T): every-button test 2026-12-06,
+        // CPM-PIPE refused on the run copy.
+        yield return ("edb save steel: a pipe made by define_frame_shape (wall TW) is written with ETABS's wall T", () =>
+        {
+            var back = Written("pipe-tw", m =>
+            {
+                var lines = m.Materials.Single(x => x.Name == "A992Fy50").Lines.Select(l => l.ToList()).ToList();
+                m.Materials.Add(new Material { Name = "CPM-S355", Lines = lines });
+                PropertyDefs.SetShape(m, "CPM-PIPE", null, "Steel Pipe", "CPM-S355", new Dictionary<string, double> { ["D"] = 0.3, ["TW"] = 0.01 });
+            });
+            var p = back.FrameSections.Single(x => x.Name == "CPM-PIPE");
+            Check(p.Shape == "Steel Pipe" && p.Number("D") == 0.3 && p.Number("T") == 0.01, string.Join(" ", p.Lines.SelectMany(l => l)));
+        });
+
         yield return ("edb save loads: a point moment about global Y and a partial trapezoid force in local 2 on B608 in a new pattern, as ETABS saved them (T03)", () =>
         {
             string[] moment = ["TYPE", "\"POINTM\"", "DIR", "\"Y\"", "LC", "\"CPM-ASGL\"", "MVAL", "4", "RDIST", "0.25"];

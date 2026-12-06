@@ -58,33 +58,23 @@ public sealed partial class SdbEdits
     /// <item>the developed elevations SAP2000 keeps one per X then Y line ("X=123.5", its two end points, axis, coordinate
     /// and normal), before the Z ones, which stay.</item>
     /// </list>
+    /// A Z line (sap-cmd C01, 2026-12-06: Z added at 23 after Z1 0 and Z2 20 on the pile model, blank ID as the form
+    /// leaves it) is a copy of the last Z line with its label and coordinate set, put after it; the system's Z count
+    /// (field 4) goes up, field 17 of every plan line and of the new line takes the new number of Z lines (2 to 3), and a
+    /// developed elevation "Z&gt;&gt;3" (a copy of the last Z one with its name and coordinate) goes after the Z ones. The
+    /// X and Y plan lines and elevations do not change. A label is kept in GridID as for X and Y (z001g "BTN"). A Z line
+    /// below or between the others was not in the saves and is refused (the Z elevations are named by place).
     /// A system whose plan lines or elevations are not those SAP2000 builds from its lines is refused by name.</summary>
     public void AddGridLine(string system, string axis, string id, double coordinate, bool primary, long color, bool visible, bool? bubbleAtStart)
     {
-        var cs = List("CoordSystems").FirstOrDefault(c => c.Field("Name")?.Text.Equals(system, StringComparison.OrdinalIgnoreCase) == true)
-            ?? throw new InvalidDataException($"The model has no coordinate system {system}.");
-        var a = axis.ToUpperInvariant() switch { "X" => 0, "Y" => 1, _ => throw Refused($"a {axis} grid line; only X and Y lines were in the saves") };
+        var cs = GridSystem(system);
+        var a = axis.ToUpperInvariant() switch { "X" => 0, "Y" => 1, "Z" => 2, _ => throw Refused($"a {axis} grid line; only X, Y and Z lines were in the saves") };
+        if (a == 2) { AddZGridLine(cs, system, id, coordinate, primary, color, visible, bubbleAtStart); return; }
         var holders = new[] { cs.Field("XGrids")!, cs.Field("YGrids")! };
         List<Value> Lines(int k) => (holders[k].Items ?? []).Where(g => g.Class is not null).ToList();
         if (Lines(0).Count == 0 || Lines(1).Count == 0) throw NoTemplate($"grid lines in both X and Y of {system}");
         if (Lines(a).Any(g => g.Field("Coordinate")!.Double == coordinate)) throw new InvalidDataException($"{system} already has a {axis} grid line at {N(coordinate)}.");
-
-        // The plan lines and elevations must be SAP2000's own, built from the lines as they are now.
-        var general = cs.Field("GeneralGrids")!;
-        var elevations = List("DevelopedElevations", create: true);
-        string[] Wanted(Func<double, string> Format) => Lines(0).Select(g => "X=" + Format(g.Field("Coordinate")!.Double)).Concat(Lines(1).Select(g => "Y=" + Format(g.Field("Coordinate")!.Double))).ToArray();
-        if (!(general.Items ?? []).Select(g => g.Field("GridID")!.Text).SequenceEqual(Wanted(Label)))
-            throw Refused($"a grid line in {system}, whose plan lines are not the ones SAP2000 builds from its grid lines");
-        // SAP2000 keeps an elevation for a line only where the other axis spans something (D19011, one X and one Y
-        // line, has only its Z elevations).
-        string[] Elevations()
-        {
-            var xs = Lines(0).Select(l => l.Field("Coordinate")!.Double).ToList(); var ys = Lines(1).Select(l => l.Field("Coordinate")!.Double).ToList();
-            return (ys.Max() > ys.Min() ? xs.Select(c => "X=" + Elevation(c)) : []).Concat(xs.Max() > xs.Min() ? ys.Select(c => "Y=" + Elevation(c)) : []).ToArray();
-        }
-        var auto = Elevations();
-        if (elevations.Count < auto.Length || !elevations.Take(auto.Length).Select(e => e.Field("Name")!.Text).SequenceEqual(auto) || elevations.Skip(auto.Length).Any(e => e.Field("Axis")!.Number != 3))
-            throw Refused($"a grid line in {system}, whose developed elevations are not the ones SAP2000 builds from its grid lines");
+        var auto = CheckPlanLines(cs, system);
 
         // The line.
         var lines = holders[a].Items!;
@@ -105,21 +95,81 @@ public sealed partial class SdbEdits
         if (place >= 0) lines.Insert(place, g); else lines.Add(g);
         Count(holders[a]);
         cs.Items![2 + a].Number = Lines(a).Count;
+        RebuildPlanLines(cs, auto);
+    }
 
-        // The plan lines, each across the other axis' first and last lines.
-        var xs = Lines(0).Select(l => l.Field("Coordinate")!.Double).ToList();
-        var ys = Lines(1).Select(l => l.Field("Coordinate")!.Double).ToList();
+    /// <summary>Deletes an X or Y grid line, as SAP2000 26.3's Grids form does (sap-cmd C06, 2026-12-06: X line A at 0,
+    /// the first of two, deleted on the pile model): the line goes, the system's count of lines on that axis goes down,
+    /// and the plan lines and X/Y developed elevations are built again from the lines left exactly as
+    /// <see cref="AddGridLine"/> builds them (one X line left: the Y plan lines run 0.125 each side of it and the Y
+    /// elevations go, as in C06). The last line of an axis, and a Z line, were not in the saves and are refused.</summary>
+    public void DeleteGridLine(string system, string axis, string id, double coordinate)
+    {
+        var cs = GridSystem(system);
+        var a = axis.ToUpperInvariant() switch { "X" => 0, "Y" => 1, _ => throw Refused($"deleting a {axis} grid line; only an X line deleted was in the saves") };
+        var holder = cs.Field(a == 0 ? "XGrids" : "YGrids")!;
+        var lines = holder.Items ?? [];
+        var g = lines.FirstOrDefault(l => l.Class is not null && l.Field("Coordinate")!.Double == coordinate && l.Field("GridID")!.Text == id)
+            ?? throw new InvalidDataException($"{system} has no {axis} grid line {id} at {N(coordinate)}.");
+        if (lines.Count(l => l.Class is not null) < 2) throw Refused($"deleting the last {axis} grid line of {system}, which the saves did not show");
+        var auto = CheckPlanLines(cs, system);
+        lines.Remove(g);
+        Count(holder);
+        cs.Items![2 + a].Number = lines.Count(l => l.Class is not null);
+        RebuildPlanLines(cs, auto);
+    }
+
+    Value GridSystem(string system) => List("CoordSystems").FirstOrDefault(c => c.Field("Name")?.Text.Equals(system, StringComparison.OrdinalIgnoreCase) == true)
+        ?? throw new InvalidDataException($"The model has no coordinate system {system}.");
+
+    static List<Value> GridLines(Value cs, int k) => (cs.Field(k switch { 0 => "XGrids", 1 => "YGrids", _ => "ZGrids" })!.Items ?? []).Where(g => g.Class is not null).ToList();
+
+    /// <summary>The X and Y developed elevations SAP2000 builds from a system's lines. It keeps an elevation for a line
+    /// only where the other axis spans something (D19011, one X and one Y line, has only its Z elevations).</summary>
+    static string[] GridElevations(Value cs)
+    {
+        var xs = GridLines(cs, 0).Select(l => l.Field("Coordinate")!.Double).ToList(); var ys = GridLines(cs, 1).Select(l => l.Field("Coordinate")!.Double).ToList();
+        return (ys.Max() > ys.Min() ? xs.Select(c => "X=" + Elevation(c)) : []).Concat(xs.Max() > xs.Min() ? ys.Select(c => "Y=" + Elevation(c)) : []).ToArray();
+    }
+
+    /// <summary>Checks that a system's plan lines and the model's developed elevations are SAP2000's own, built from the
+    /// lines as they are now, and gives the number of X/Y elevations at the head of the list.</summary>
+    int CheckPlanLines(Value cs, string system)
+    {
+        if (GridLines(cs, 0).Count == 0 || GridLines(cs, 1).Count == 0) throw NoTemplate($"grid lines in both X and Y of {system}");
+        var general = cs.Field("GeneralGrids")!;
+        var elevations = List("DevelopedElevations", create: true);
+        var wanted = GridLines(cs, 0).Select(g => "X=" + Label(g.Field("Coordinate")!.Double)).Concat(GridLines(cs, 1).Select(g => "Y=" + Label(g.Field("Coordinate")!.Double)));
+        if (!(general.Items ?? []).Select(g => g.Field("GridID")!.Text).SequenceEqual(wanted))
+            throw Refused($"a grid line in {system}, whose plan lines are not the ones SAP2000 builds from its grid lines");
+        var auto = GridElevations(cs);
+        if (elevations.Count < auto.Length || !elevations.Take(auto.Length).Select(e => e.Field("Name")!.Text).SequenceEqual(auto) || elevations.Skip(auto.Length).Any(e => e.Field("Axis")!.Number != 3))
+            throw Refused($"a grid line in {system}, whose developed elevations are not the ones SAP2000 builds from its grid lines");
+        return auto.Length;
+    }
+
+    /// <summary>Builds a system's plan lines (GeneralGrids, count in field 30) and the X/Y developed elevations again from
+    /// its lines: one plan line per X then Y line, labelled "X=40" or "X=123.50", with its place on the axis, the axis, and
+    /// its ends across the other axis' first and last lines, and 15 and 16 of the line; one elevation per X then Y line
+    /// ("X=123.5", its two end points, axis, coordinate and normal), before the Z ones, which stay. The first
+    /// <paramref name="oldAuto"/> elevations are the old X/Y ones, used as templates.</summary>
+    void RebuildPlanLines(Value cs, int oldAuto)
+    {
+        var general = cs.Field("GeneralGrids")!;
+        var elevations = List("DevelopedElevations", create: true);
+        var xs = GridLines(cs, 0).Select(l => l.Field("Coordinate")!.Double).ToList();
+        var ys = GridLines(cs, 1).Select(l => l.Field("Coordinate")!.Double).ToList();
         var oldGeneral = general.Items!;
         var newGeneral = new List<Value>();
-        var oldElevations = elevations.Take(auto.Length).ToList();
+        var oldElevations = elevations.Take(oldAuto).ToList();
         var newElevations = new List<Value>();
         for (var k = 0; k < 2; k++)
         {
-            var own = Lines(k);
+            var own = GridLines(cs, k);
             var generalTemplate = oldGeneral.First(x => x.Items![2].Number == k + 1);
             var elevationTemplate = oldElevations.FirstOrDefault(x => x.Field("Axis")!.Number == k + 1);
             var (lo, hi) = k == 0 ? (ys.Min(), ys.Max()) : (xs.Min(), xs.Max());
-            // Across a single line SAP2000 draws the plan line 0.125 each side (D19011, z004g, z005g).
+            // Across a single line SAP2000 draws the plan line 0.125 each side (D19011, z004g, z005g; C06).
             var (plo, phi) = lo == hi ? (lo - 0.125, hi + 0.125) : (lo, hi);
             for (var i = 0; i < own.Count; i++)
             {
@@ -143,9 +193,52 @@ public sealed partial class SdbEdits
         }
         general.Items = newGeneral;
         Count(general);
-        cs.Items[30].Number = newGeneral.Count;
-        elevations.RemoveRange(0, auto.Length);
+        cs.Items![30].Number = newGeneral.Count;
+        elevations.RemoveRange(0, oldAuto);
         elevations.InsertRange(0, newElevations);
+        Recount("DevelopedElevations");
+    }
+
+    /// <summary>Adds a Z grid line after the system's last one (sap-cmd C01; see <see cref="AddGridLine"/>).</summary>
+    void AddZGridLine(Value cs, string system, string id, double coordinate, bool primary, long color, bool visible, bool? bubbleAtStart)
+    {
+        var holder = cs.Field("ZGrids")!;
+        var zs = GridLines(cs, 2);
+        if (zs.Count == 0) throw NoTemplate($"a Z grid line in {system}");
+        if (zs.Any(g => g.Field("Coordinate")!.Double == coordinate)) throw new InvalidDataException($"{system} already has a Z grid line at {N(coordinate)}.");
+        if (zs.Any(g => g.Field("Coordinate")!.Double > coordinate))
+            throw Refused($"a Z grid line in {system} below another one; only a Z line above the last was in the saves");
+        CheckPlanLines(cs, system);
+        var general = cs.Field("GeneralGrids")!.Items!;
+        // Field 17 of the plan lines held the number of Z lines on the pile model (2) and took the new one (3) in C01.
+        if (general.Any(p => p.Items![17].Number != zs.Count))
+            throw Refused($"a Z grid line in {system}, whose plan lines do not hold its number of Z lines");
+        var elevations = List("DevelopedElevations", create: true);
+        var zElevations = elevations.Where(e => e.Field("Axis")!.Number == 3).ToList();
+        if (!zElevations.Select(e => e.Field("Name")!.Text).SequenceEqual(Enumerable.Range(1, zs.Count).Select(n => "Z>>" + n.ToString(CultureInfo.InvariantCulture))))
+            throw Refused($"a Z grid line in {system}, whose Z developed elevations are not the ones SAP2000 builds from its Z lines");
+
+        var g = Clone(zs[^1]);
+        SetText(g.Field("GridID")!, id);
+        SetDouble(g.Field("Coordinate")!, coordinate);
+        g.Items![11].Number = primary ? 1 : 2;
+        g.Field("Color")!.Number = color;
+        g.Items[19].Number = visible ? 1 : 0;
+        if (bubbleAtStart is { } start) g.Items[15].Number = start ? 1 : 0;
+        // As the form left the C01 line: 1 and 2 at 0, 16 at 2, 17 the new number of Z lines.
+        g.Items[1].Number = 0;
+        g.Items[2].Number = 0;
+        g.Items[16].Number = 2;
+        g.Items[17].Number = zs.Count + 1;
+        holder.Items!.Add(g);
+        Count(holder);
+        cs.Items![4].Number = zs.Count + 1;
+        foreach (var p in general) p.Items![17].Number = zs.Count + 1;
+
+        var e = Clone(zElevations[^1]);
+        SetText(e.Field("Name")!, "Z>>" + (zs.Count + 1).ToString(CultureInfo.InvariantCulture));
+        SetDouble(e.Field("Coordinate")!, coordinate);
+        elevations.Insert(elevations.IndexOf(zElevations[^1]) + 1, e);
         Recount("DevelopedElevations");
     }
 

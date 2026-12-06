@@ -92,6 +92,8 @@ public static partial class EdbSave
         CutWords(target);
         LayerLines(target);
         TrapezoidLines(before, target);
+        PipeWalls(target);
+        NonprismaticLines(before, target);
         OnceInGroups(target);
         VerticalBracesAsColumns(before, target);
         // A notional pattern's row (Auto Notional Loads) goes on the pattern's line, as ETABS's .e2k says it (J02).
@@ -563,6 +565,18 @@ public static partial class EdbSave
         var afterLabels = new List<(string What, Action<EdbEdits> Step)>(); // assignments of labels defined in the same save
         void Delete(int order, string what, Action<EdbEdits> step) { deletes.Add((order, what, step)); edits.Add(what); }
         void Late(string what, Action<EdbEdits> step) => afterLabels.Add((what, step));
+        // A joint the writer adds on the base story gets the pinned restraint ETABS gives a new base joint (R02); the
+        // Engine's own restraint for that point is then put on it, free or fixed as well (a wall or floor drawn on new
+        // corners at the base, divided walls: every-button test 2026-12-06).
+        void EngineBaseRestraint(EdbEdits e, string joint, string point, string story)
+        {
+            if (now.StoryIndex(story) != 0) return;
+            var r = now.PointAssigns.Find(x => x.Point == point && x.Story == story)?.Restraint ?? "";
+            var set = r.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (set.Count == 0) e.RemoveRestraint(joint);
+            else if (set.SetEquals(["UX", "UY", "UZ", "RX", "RY", "RZ"])) e.SetRestraint(joint, false);
+            else if (!set.SetEquals(["UX", "UY", "UZ"])) throw new NotSupportedException($"restraint {r} on a new base joint is not written into the .EDB by the Engine yet");
+        }
 
         // Load patterns: new ones of a type the model has.
         var patterns = was.LoadPatterns.Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
@@ -748,15 +762,33 @@ public static partial class EdbSave
         }
 
         // Frame sections: a new concrete rectangle, from a rectangle of the same material the file has.
+        var nonprismaticWritten = new HashSet<string>(StringComparer.Ordinal);
+        // Copies to a section designer section are written after every new section, as one may copy a section new in the
+        // same save (every-button test 2026-12-06: CPM-ANGLE made, then Copy to SD Section on it).
+        var sdCopies = new List<(string Name, string Source, List<double> Mods)>();
         foreach (var f in now.FrameSections.Where(f => was.FrameSections.All(w => w.Name != f.Name)))
         {
+            if (SdCopySource(now, f) is { } sdSource) { sdCopies.Add((f.Name, sdSource, FrameModifiers(f.Lines))); continue; }
             static bool Rect(FrameSection x) => x.Shape.Equals("Concrete Rectangular", StringComparison.OrdinalIgnoreCase);
+            // A nonprismatic section from its NONPRISMATICSECTION lines (NonprismaticLines), as ETABS 23.2 saved V02 and V02b
+            // of the big test (every-button test 2026-12-06). ETABS's placeholder sizes in the record were saved in metres.
+            if (f.Shape.Equals(NonprismaticShape, StringComparison.OrdinalIgnoreCase) && f.Tables is null)
+            {
+                if (NonprismaticSegments(now, f.Name) is not { } segments) { No($"frame section {f.Name} (Nonprismatic, its segments)"); continue; }
+                if (!was.Units.Length.Equals("M", StringComparison.OrdinalIgnoreCase)) { No($"frame section {f.Name} (Nonprismatic) in a model in {was.Units.Length}"); continue; }
+                var npMods = FrameModifiers(f.Lines);
+                nonprismaticWritten.Add(f.Name);
+                Do($"add nonprismatic section {f.Name} of {segments.Count} segment(s)", e => { e.AddNonprismaticSection(f.Name, segments); e.SetFrameSectionModifiers(f.Name, npMods); });
+                continue;
+            }
             // A steel I with equal flanges or a steel pipe, built on a copy of the last frame section of the file
             // (EdbEdits.AddSteelSection; shear areas accepted not ETABS's own, Ahmed 2026-12-06 06:58 UTC).
             if (f.Shape is "Steel I/Wide Flange" or "Steel Pipe" && (was.FrameSections.LastOrDefault(Rect) ?? was.FrameSections.LastOrDefault()) is { } anyLike)
             {
                 var sp = f.Shape == "Steel Pipe";
-                var (sd, sb, stf, stw) = sp ? (f.Number("D"), f.Number("D"), 0.0, f.Number("T")) : (f.Number("D"), f.Number("B"), f.Number("TF") ?? double.NaN, f.Number("TW"));
+                // A pipe's wall is T in ETABS's own line (T02) and TW in the Engine's define_frame_shape (every-button test
+                // 2026-12-06: CPM-PIPE refused on the run copy): either is the wall.
+                var (sd, sb, stf, stw) = sp ? (f.Number("D"), f.Number("D"), 0.0, f.Number("T") ?? f.Number("TW")) : (f.Number("D"), f.Number("B"), f.Number("TF") ?? double.NaN, f.Number("TW"));
                 var unequal = !sp && (f.Get("BB") is not null || f.Get("TFB") is not null);
                 if (sd is not { } dd || sb is not { } bb || stw is not { } tww || double.IsNaN(stf) || unequal) { No($"frame section {f.Name} ({f.Shape})"); continue; }
                 var smods = FrameModifiers(f.Lines);
@@ -810,6 +842,10 @@ public static partial class EdbSave
             var (fn, words) = (f.Name, bars);
             Do($"section {fn}: rebar", e => e.SetConcreteRebar(fn, words));
         }
+        // Copy to SD Section on a steel angle, I or pipe, as ETABS 23.2 saved it (V03, V03b of the big test, 2026-12-06).
+        foreach (var (sdName, sdSource, sdMods) in sdCopies)
+            Do($"copy frame section {sdSource} to section designer section {sdName}", e => { e.CopyToSdSection(sdName, sdSource); e.SetFrameSectionModifiers(sdName, sdMods); });
+        var sdWritten = sdCopies.Select(c => E2kText.Quote(c.Name)).ToHashSet(StringComparer.Ordinal);
         foreach (var f in Enumerable.Reverse(was.FrameSections).Where(f => now.FrameSections.All(w => w.Name != f.Name))) Delete(4, $"delete frame section {f.Name}", e => e.DeleteFrameSection(f.Name));
 
         // Slab and wall properties: a new one of a kind the file has, with its own thickness.
@@ -1137,7 +1173,12 @@ public static partial class EdbSave
             var (lab, astory) = (a.Label, a.Story);
             // A wall's insertion point as the Engine has it (add_walls gives MIDDLE; the floor the wall copies has TOP).
             var wallTop = Text(a.Extra, "CARDINALPOINT") is { } wcp && wcp == "TOP";
+            var wallMesh = (Text(a.Extra, "OBJMESHTYPE"), Number(a.Extra, "MESHVERT"), Number(a.Extra, "MESHHORIZ"));
             planned.Add(("area", lab, astory));
+            // A new wall's pier label, as an existing wall's is given below (pieces of a divided wall keep the wall's:
+            // every-button test 2026-12-06), once the labels this save defines are in.
+            if (area.Kind == AreaKind.Wall && Text(a.Extra, "PIER") is { Length: > 0 } newPier)
+                Late($"{label}: pier {newPier}", e => { if (newAreas.GetValueOrDefault((lab, astory)) is { } w) e.SetAreaPier(w, newPier); });
             var joints = area.PointNames.Select((pt, k) => si - area.StoriesBelow.ElementAtOrDefault(k) is var at && at >= 0 ? Joint(pt, now.Stories[at].Name) : null).ToList();
             // A floor whose corners are not joints in the file yet (replace floors, a slab drawn on new points): the
             // joints are added first at the story's level, on the Engine's plan points, as a new beam's ends are.
@@ -1158,6 +1199,7 @@ public static partial class EdbSave
                         e.NewPointName = was.Point(p.Name) is null ? p.Name : null;
                         j = e.AddJoint(p.X, p.Y, z);
                         e.NewPointName = null;
+                        EngineBaseRestraint(e, j, p.Name, astory);
                         return newJoints[(p.Name, astory)] = j;
                     }).ToList();
                     e.NewLabel = lab; var made = newAreas[(lab, astory)] = e.AddArea(list, prop); e.NewLabel = null; e.SetAreaInsertionTop(made, top);
@@ -1169,7 +1211,8 @@ public static partial class EdbSave
             }
             // A wall whose corners are not joints in the file yet (add_walls on a new story): each joint is added at its
             // own story's level on the Engine's plan point, as a floor's are above.
-            if (joints.Any(j => j is null) && area.Kind == AreaKind.Wall && area.StoriesBelow.SequenceEqual([1, 1, 0, 0]) && si >= 1
+            // Pieces of a wall divided for its openings (R37) have corners on plan points with DZ, and their own story offsets.
+            if (joints.Any(j => j is null) && area.Kind == AreaKind.Wall && area.StoriesBelow.Count == 4 && area.StoriesBelow.All(b => b is 0 or 1) && si >= 1
                 && area.PointNames.All(n => now.Point(n) is not null))
             {
                 var corners = area.PointNames.Select((n, k) => (P: now.Point(n)!, Story: now.Stories[si - area.StoriesBelow[k]].Name, Z: now.Elevation(si - area.StoriesBelow[k]))).ToList();
@@ -1179,11 +1222,12 @@ public static partial class EdbSave
                     {
                         if ((Joint(c.P.Name, c.Story) ?? e.JointAt(c.P.X, c.P.Y, c.Z, c.P.Below)) is { } j) return j;
                         e.NewPointName = was.Point(c.P.Name) is null ? c.P.Name : null;
-                        j = e.AddJoint(c.P.X, c.P.Y, c.Z);
+                        j = e.AddJoint(c.P.X, c.P.Y, c.Z, dz: c.P.Below);
                         e.NewPointName = null;
+                        EngineBaseRestraint(e, j, c.P.Name, c.Story);
                         return newJoints[(c.P.Name, c.Story)] = j;
                     }).ToList();
-                    e.NewLabel = lab; var wall = newAreas[(lab, astory)] = e.AddWall(list, prop); e.NewLabel = null; e.SetAreaInsertionTop(wall, wallTop);
+                    e.NewLabel = lab; var wall = newAreas[(lab, astory)] = e.AddWall(list, prop); e.NewLabel = null; e.SetAreaInsertionTop(wall, wallTop); e.SetWallMeshType(wall, wallMesh);
                 });
                 continue;
             }
@@ -1201,8 +1245,8 @@ public static partial class EdbSave
                     if (fd is { Length: > 0 } d) e.SetAreaDiaphragm(made, d);
                 });
             }
-            else if (area.Kind == AreaKind.Wall && area.StoriesBelow.SequenceEqual([1, 1, 0, 0]))
-                Do($"{label}: wall {prop}", e => { e.NewLabel = lab; var wall = newAreas[(lab, astory)] = e.AddWall(list, prop); e.NewLabel = null; e.SetAreaInsertionTop(wall, wallTop); });
+            else if (area.Kind == AreaKind.Wall && area.StoriesBelow.Count == 4 && area.StoriesBelow.All(b => b is 0 or 1))
+                Do($"{label}: wall {prop}", e => { e.NewLabel = lab; var wall = newAreas[(lab, astory)] = e.AddWall(list, prop); e.NewLabel = null; e.SetAreaInsertionTop(wall, wallTop); e.SetWallMeshType(wall, wallMesh); });
             else No($"{label} ({area.Kind})");
         }
 
@@ -1813,6 +1857,11 @@ public static partial class EdbSave
         {
             var word = d.Split(": ", 2)[1].Split(' ')[0];
             if (covered.Contains(word) || followed.Contains(d) || takenLines.Contains(d)) continue;
+            // The segments of a new nonprismatic section the plan writes (AddNonprismaticSection); the read-back checks them.
+            if (word == "NONPRISMATICSECTION" && d.StartsWith("only in the Engine: ", StringComparison.Ordinal)
+                && E2kText.Tokenize(d["only in the Engine: ".Length..]) is { Count: > 1 } np && nonprismaticWritten.Contains(E2kText.Unquote(np[1]))) continue;
+            // A copy's SDSECTION lines are written with it (CopyToSdSection) and proven by the read-back.
+            if (word == "SDSECTION" && d.StartsWith("only in the Engine: ", StringComparison.Ordinal) && E2kText.Tokenize(d["only in the Engine: ".Length..]) is { Count: > 1 } sdt && sdWritten.Contains(sdt[1])) continue;
             if (word is "SEISMIC" or "WIND" or "WINDEXPOSURE" && E2kText.Tokenize(d.Split(": ", 2)[1]) is { Count: > 1 } at && autos.ContainsKey(E2kText.Unquote(at[1]))) continue;
             refused.Add(d.Replace("only in the Engine: ", "the Engine's line ").Replace("only in the file: ", "the file's line ") + " is not written into the .EDB yet");
             if (refused.Count > 20) break;
@@ -2199,6 +2248,24 @@ public static partial class EdbSave
     /// <summary>The forms' table rows of every definition and assignment, by name, as one text to compare.</summary>
     /// <summary>A new concrete trapezoid the Engine keeps as its table's row (define_frame_shape: t3, t2, t2b) goes to the
     /// file as ETABS's own line says it (K04: SHAPE "Concrete Trapezoid" D B BB), which the trapezoid writer takes.</summary>
+    /// <summary>
+    /// The frame section a new section designer section is a Copy to SD Section of (FrameTableShapes.ToSd), or null: its
+    /// SDSECTION lines are the header and the one shape line that section makes (FrameTableShapes.SdShapeLine), of its
+    /// material. The Engine keeps no name of the source; any section of that material, shape and size gives the same
+    /// record (ETABS's copy is the source's record, V03 and V03b), one of the same colour first.
+    /// </summary>
+    static string? SdCopySource(StructuralModel m, FrameSection f)
+    {
+        if (f.Shape != "SD Section" || SectionDesigner.Lines(m, f.Name) is not [var header, var shape]) return null;
+        if (!SameWords(header, FrameTableShapes.SdHeader)) return null;
+        var color = PropertyDefs.FrameExtras(f).GetValueOrDefault("Color");
+        return m.FrameSections.Where(c => c.Shape != "SD Section" && c.Material == f.Material && FrameTableShapes.SdShapeLine(c) is { } line && SameWords(line, shape))
+            .OrderBy(c => PropertyDefs.FrameExtras(c).GetValueOrDefault("Color") == color ? 0 : 1).FirstOrDefault()?.Name;
+
+        static bool SameWords(List<string> a, List<string> b) => a.Count == b.Count && a.Zip(b).All(p => p.First == p.Second
+            || E2kText.TryNumber(p.First, out var x) && E2kText.TryNumber(p.Second, out var y) && x == y);
+    }
+
     /// <summary>A new brace standing straight up from the level below (both ends on one plan spot) is a column in ETABS:
     /// R32 on Ahmed's run copy (2026-12-05) drew D900 vertically and ETABS kept it as column C114 (the lowest free column
     /// label), design orientation column. The Engine's model takes the same change before the plan, so the column path
@@ -2237,6 +2304,16 @@ public static partial class EdbSave
             var seen = new HashSet<string>(StringComparer.Ordinal);
             raw.Lines.RemoveAll(l => Regex.Replace(l.Trim(), @"\s+", " ") is var n && n.StartsWith("GROUP ", StringComparison.Ordinal) && E2kText.Tokenize(n).Count == 5 && !seen.Add(n));
         }
+    }
+
+    /// <summary>A pipe's wall is T in ETABS's own line (T02 of the big test: SHAPE "Steel Pipe" D 0.3 T 0.01) and TW in the
+    /// Engine's define_frame_shape: the line takes ETABS's word, so the file read back is the Engine's section (every-button
+    /// test 2026-12-06, CPM-PIPE refused on the run copy).</summary>
+    static void PipeWalls(StructuralModel target)
+    {
+        foreach (var f in target.FrameSections.Where(f => f.Shape == "Steel Pipe"))
+            foreach (var l in f.Lines.Where(l => l.Contains("SHAPE") && !l.Contains("T")))
+                for (var i = 0; i + 1 < l.Count; i += 2) if (l[i] == "TW") l[i] = "T";
     }
 
     static void TrapezoidLines(StructuralModel before, StructuralModel target)
