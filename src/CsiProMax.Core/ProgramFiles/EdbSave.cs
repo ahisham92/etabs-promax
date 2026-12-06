@@ -82,6 +82,7 @@ public static partial class EdbSave
         var before = E2kReader.Read(text);
         EdbModel.PutAssignRows(file, before);
         OutputStationsToText(target);
+        AreaLocalAxesToText(target);
         var refused = new List<string>();
         var edits = new List<string>();
         // What the text file has no place for (rows of ETABS's own definition tables, SAP2000/SAFE extras) is not in the
@@ -91,11 +92,13 @@ public static partial class EdbSave
         CutWords(target);
         LayerLines(target);
         TrapezoidLines(before, target);
+        PipeWalls(target);
         OnceInGroups(target);
         VerticalBracesAsColumns(before, target);
         // A notional pattern's row (Auto Notional Loads) goes on the pattern's line, as ETABS's .e2k says it (J02).
         NotionalWords(target);
         MaterialDampingWords(target);
+        UnitModifiers(target);
         RowPatterns(target);
         HingesInFile(file, before, target);
         refused.AddRange(TableRowRefusals(before, target));
@@ -125,7 +128,13 @@ public static partial class EdbSave
         // A relabel onto the label of an object the save deletes (replace_floors took F57 away, Auto Relabel gave F57 to
         // another floor: every-button rerun 2026-12-06): the deleted one's bay takes a stand-in label first, so no two bays
         // share a label before the delete.
-        foreach (var (map, labels) in new[] { (lineLabels, before.Lines.Select(l => l.Label)), (areaLabels, before.Areas.Select(a => a.Label)) })
+        // Only an object the save deletes: one whose place (kind, corners, stories) the Engine's model no longer has. One
+        // still there under a label the relabel did not match is left to the clash check (rerun 2026-12-06 11:05 UTC: a
+        // floor that stayed got a stand-in label).
+        var (lineKeys, areaKeys) = (planned.Lines.Select(l => LineKey(planned, l)).ToHashSet(StringComparer.Ordinal), planned.Areas.Select(a => AreaKey(planned, a)).ToHashSet(StringComparer.Ordinal));
+        foreach (var (map, labels) in new[] {
+            (lineLabels, before.Lines.Where(l => !lineKeys.Contains(LineKey(before, l))).Select(l => l.Label)),
+            (areaLabels, before.Areas.Where(a => !areaKeys.Contains(AreaKey(before, a))).Select(a => a.Label)) })
         {
             var taken = labels.ToHashSet(StringComparer.Ordinal);
             foreach (var to in map.Values.Where(v => taken.Contains(v) && !map.ContainsKey(v)).ToList())
@@ -156,6 +165,7 @@ public static partial class EdbSave
         AssignRowSteps(before, planned, names, plan, edits, refused);
         // A beam overwrite's LLRF into the frame's design record (edits3 184).
         FrameRowPlan(planned, file, names, plan, edits);
+        NotesPlan(planned, file, plan, edits);
         if (lineLabels.Count + areaLabels.Count > 0) { plan.Insert(0, ($"relabel {lineLabels.Count} frames and {areaLabels.Count} areas", e => e.RenameLabels(lineLabels, areaLabels))); edits.Insert(0, $"relabel {lineLabels.Count} frames and {areaLabels.Count} areas"); }
         foreach (var (from, to) in Enumerable.Reverse(renamed)) { plan.Insert(0, ($"rename story {from} to {to}", e => e.RenameStory(from, to))); edits.Insert(0, $"rename story {from} to {to}"); }
         if (lineStandIns.Count + areaStandIns.Count > 0)
@@ -279,6 +289,7 @@ public static partial class EdbSave
         differ = differ.Where(d => !FixedLinkLine(d, target, rowLinks) && !FixedLinkLine(d, target, sapLinks)).ToList();
         differ.AddRange(LinkRowDifferences(target, rowLinks, bytes));
         differ.AddRange(SapLinkDifferences(target, sapLinks, bytes));
+        differ.AddRange(NotesDifferences(target, bytes));
         differ.AddRange(AcceptLinkDifferences(target, AcceptLinks(before, target).Keys, bytes));
         var writtenHinges = new Lazy<ProgramModel>(() => ProgramModel.Open(ProgramFile.Read(bytes)));
         differ.AddRange(HingeRowDifferences(target, RowHinges(before, target), writtenHinges));
@@ -555,6 +566,18 @@ public static partial class EdbSave
         var afterLabels = new List<(string What, Action<EdbEdits> Step)>(); // assignments of labels defined in the same save
         void Delete(int order, string what, Action<EdbEdits> step) { deletes.Add((order, what, step)); edits.Add(what); }
         void Late(string what, Action<EdbEdits> step) => afterLabels.Add((what, step));
+        // A joint the writer adds on the base story gets the pinned restraint ETABS gives a new base joint (R02); the
+        // Engine's own restraint for that point is then put on it, free or fixed as well (a wall or floor drawn on new
+        // corners at the base, divided walls: every-button test 2026-12-06).
+        void EngineBaseRestraint(EdbEdits e, string joint, string point, string story)
+        {
+            if (now.StoryIndex(story) != 0) return;
+            var r = now.PointAssigns.Find(x => x.Point == point && x.Story == story)?.Restraint ?? "";
+            var set = r.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (set.Count == 0) e.RemoveRestraint(joint);
+            else if (set.SetEquals(["UX", "UY", "UZ", "RX", "RY", "RZ"])) e.SetRestraint(joint, false);
+            else if (!set.SetEquals(["UX", "UY", "UZ"])) throw new NotSupportedException($"restraint {r} on a new base joint is not written into the .EDB by the Engine yet");
+        }
 
         // Load patterns: new ones of a type the model has.
         var patterns = was.LoadPatterns.Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
@@ -748,7 +771,9 @@ public static partial class EdbSave
             if (f.Shape is "Steel I/Wide Flange" or "Steel Pipe" && (was.FrameSections.LastOrDefault(Rect) ?? was.FrameSections.LastOrDefault()) is { } anyLike)
             {
                 var sp = f.Shape == "Steel Pipe";
-                var (sd, sb, stf, stw) = sp ? (f.Number("D"), f.Number("D"), 0.0, f.Number("T")) : (f.Number("D"), f.Number("B"), f.Number("TF") ?? double.NaN, f.Number("TW"));
+                // A pipe's wall is T in ETABS's own line (T02) and TW in the Engine's define_frame_shape (every-button test
+                // 2026-12-06: CPM-PIPE refused on the run copy): either is the wall.
+                var (sd, sb, stf, stw) = sp ? (f.Number("D"), f.Number("D"), 0.0, f.Number("T") ?? f.Number("TW")) : (f.Number("D"), f.Number("B"), f.Number("TF") ?? double.NaN, f.Number("TW"));
                 var unequal = !sp && (f.Get("BB") is not null || f.Get("TFB") is not null);
                 if (sd is not { } dd || sb is not { } bb || stw is not { } tww || double.IsNaN(stf) || unequal) { No($"frame section {f.Name} ({f.Shape})"); continue; }
                 var smods = FrameModifiers(f.Lines);
@@ -1129,7 +1154,12 @@ public static partial class EdbSave
             var (lab, astory) = (a.Label, a.Story);
             // A wall's insertion point as the Engine has it (add_walls gives MIDDLE; the floor the wall copies has TOP).
             var wallTop = Text(a.Extra, "CARDINALPOINT") is { } wcp && wcp == "TOP";
+            var wallMesh = (Text(a.Extra, "OBJMESHTYPE"), Number(a.Extra, "MESHVERT"), Number(a.Extra, "MESHHORIZ"));
             planned.Add(("area", lab, astory));
+            // A new wall's pier label, as an existing wall's is given below (pieces of a divided wall keep the wall's:
+            // every-button test 2026-12-06), once the labels this save defines are in.
+            if (area.Kind == AreaKind.Wall && Text(a.Extra, "PIER") is { Length: > 0 } newPier)
+                Late($"{label}: pier {newPier}", e => { if (newAreas.GetValueOrDefault((lab, astory)) is { } w) e.SetAreaPier(w, newPier); });
             var joints = area.PointNames.Select((pt, k) => si - area.StoriesBelow.ElementAtOrDefault(k) is var at && at >= 0 ? Joint(pt, now.Stories[at].Name) : null).ToList();
             // A floor whose corners are not joints in the file yet (replace floors, a slab drawn on new points): the
             // joints are added first at the story's level, on the Engine's plan points, as a new beam's ends are.
@@ -1150,6 +1180,7 @@ public static partial class EdbSave
                         e.NewPointName = was.Point(p.Name) is null ? p.Name : null;
                         j = e.AddJoint(p.X, p.Y, z);
                         e.NewPointName = null;
+                        EngineBaseRestraint(e, j, p.Name, astory);
                         return newJoints[(p.Name, astory)] = j;
                     }).ToList();
                     e.NewLabel = lab; var made = newAreas[(lab, astory)] = e.AddArea(list, prop); e.NewLabel = null; e.SetAreaInsertionTop(made, top);
@@ -1161,7 +1192,8 @@ public static partial class EdbSave
             }
             // A wall whose corners are not joints in the file yet (add_walls on a new story): each joint is added at its
             // own story's level on the Engine's plan point, as a floor's are above.
-            if (joints.Any(j => j is null) && area.Kind == AreaKind.Wall && area.StoriesBelow.SequenceEqual([1, 1, 0, 0]) && si >= 1
+            // Pieces of a wall divided for its openings (R37) have corners on plan points with DZ, and their own story offsets.
+            if (joints.Any(j => j is null) && area.Kind == AreaKind.Wall && area.StoriesBelow.Count == 4 && area.StoriesBelow.All(b => b is 0 or 1) && si >= 1
                 && area.PointNames.All(n => now.Point(n) is not null))
             {
                 var corners = area.PointNames.Select((n, k) => (P: now.Point(n)!, Story: now.Stories[si - area.StoriesBelow[k]].Name, Z: now.Elevation(si - area.StoriesBelow[k]))).ToList();
@@ -1171,11 +1203,12 @@ public static partial class EdbSave
                     {
                         if ((Joint(c.P.Name, c.Story) ?? e.JointAt(c.P.X, c.P.Y, c.Z, c.P.Below)) is { } j) return j;
                         e.NewPointName = was.Point(c.P.Name) is null ? c.P.Name : null;
-                        j = e.AddJoint(c.P.X, c.P.Y, c.Z);
+                        j = e.AddJoint(c.P.X, c.P.Y, c.Z, dz: c.P.Below);
                         e.NewPointName = null;
+                        EngineBaseRestraint(e, j, c.P.Name, c.Story);
                         return newJoints[(c.P.Name, c.Story)] = j;
                     }).ToList();
-                    e.NewLabel = lab; var wall = newAreas[(lab, astory)] = e.AddWall(list, prop); e.NewLabel = null; e.SetAreaInsertionTop(wall, wallTop);
+                    e.NewLabel = lab; var wall = newAreas[(lab, astory)] = e.AddWall(list, prop); e.NewLabel = null; e.SetAreaInsertionTop(wall, wallTop); e.SetWallMeshType(wall, wallMesh);
                 });
                 continue;
             }
@@ -1193,8 +1226,8 @@ public static partial class EdbSave
                     if (fd is { Length: > 0 } d) e.SetAreaDiaphragm(made, d);
                 });
             }
-            else if (area.Kind == AreaKind.Wall && area.StoriesBelow.SequenceEqual([1, 1, 0, 0]))
-                Do($"{label}: wall {prop}", e => { e.NewLabel = lab; var wall = newAreas[(lab, astory)] = e.AddWall(list, prop); e.NewLabel = null; e.SetAreaInsertionTop(wall, wallTop); });
+            else if (area.Kind == AreaKind.Wall && area.StoriesBelow.Count == 4 && area.StoriesBelow.All(b => b is 0 or 1))
+                Do($"{label}: wall {prop}", e => { e.NewLabel = lab; var wall = newAreas[(lab, astory)] = e.AddWall(list, prop); e.NewLabel = null; e.SetAreaInsertionTop(wall, wallTop); e.SetWallMeshType(wall, wallMesh); });
             else No($"{label} ({area.Kind})");
         }
 
@@ -1288,7 +1321,17 @@ public static partial class EdbSave
                 if (modsWas.All(m => m == 1)) Do($"{label}: modifiers {string.Join(" ", modsNow.Select(N))}", e => e.SetAreaModifiers(unique, modsNow));
                 else No($"{label}: changing modifiers it has already");
             }
-            if (Rest(old.Extra, "PIER", AreaModifierKeys) != Rest(a.Extra, "PIER", AreaModifierKeys)) No($"{label}: other assignments ({Rest(a.Extra, "PIER", AreaModifierKeys)})");
+            // A flat floor's local axis angle (Assign > Shell > Local Axes; every-button test 2026-12-06 on F695): turned in
+            // plan as replace floors turns a new one (SetFloorAngle). A wall's or sloped area's turn stays refused.
+            var (angWas, angNow) = (Number(old.Extra, "ANG") ?? 0, Number(a.Extra, "ANG") ?? 0);
+            if (angWas != angNow)
+            {
+                if (now.Areas.Find(x => x.Label == a.Label) is { Kind: AreaKind.Floor } floor && floor.StoriesBelow.All(b => b == 0))
+                    Do($"{label}: local axis angle {N(angNow)}", e => e.SetFloorAngle(unique, angNow));
+                else No($"{label}: turning its local axes");
+            }
+            string[] areaHandled = [.. AreaModifierKeys, "ANG"];
+            if (Rest(old.Extra, "PIER", areaHandled) != Rest(a.Extra, "PIER", areaHandled)) No($"{label}: other assignments ({Rest(a.Extra, "PIER", areaHandled)})");
         }
 
         // Joint restraints: fixed or pinned.
@@ -1832,11 +1875,12 @@ public static partial class EdbSave
 
     /// <summary>Frames and areas the Engine relabelled: the file's label by the Engine's, for each object that has the same
     /// kind, ends or corners and stories in both but another label. Only one-to-one matches count.</summary>
+    static string Stories(IEnumerable<string> s) => string.Join("|", s.Order(StringComparer.Ordinal));
+    static string LineKey(StructuralModel m, LineObject l) => $"{l.Kind}|{l.PointI}|{l.PointJ}|{l.StoriesBelowI}|{Stories(m.LineAssigns.Where(a => a.Label == l.Label).Select(a => a.Story))}";
+    static string AreaKey(StructuralModel m, AreaObject a) => $"{a.Kind}|{string.Join(",", a.PointNames)}|{string.Join(",", a.StoriesBelow)}|{Stories(m.AreaAssigns.Where(x => x.Label == a.Label).Select(x => x.Story))}";
+
     static (Dictionary<string, string> Lines, Dictionary<string, string> Areas) LabelRenames(StructuralModel was, StructuralModel now)
     {
-        string Stories(IEnumerable<string> s) => string.Join("|", s.Order(StringComparer.Ordinal));
-        string LineKey(StructuralModel m, LineObject l) => $"{l.Kind}|{l.PointI}|{l.PointJ}|{l.StoriesBelowI}|{Stories(m.LineAssigns.Where(a => a.Label == l.Label).Select(a => a.Story))}";
-        string AreaKey(StructuralModel m, AreaObject a) => $"{a.Kind}|{string.Join(",", a.PointNames)}|{string.Join(",", a.StoriesBelow)}|{Stories(m.AreaAssigns.Where(x => x.Label == a.Label).Select(x => x.Story))}";
         Dictionary<string, string> Match<T>(List<T> a, List<T> b, Func<T, string> keyA, Func<T, string> keyB, Func<T, string> label)
         {
             var map = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -2245,6 +2289,16 @@ public static partial class EdbSave
         }
     }
 
+    /// <summary>A pipe's wall is T in ETABS's own line (T02 of the big test: SHAPE "Steel Pipe" D 0.3 T 0.01) and TW in the
+    /// Engine's define_frame_shape: the line takes ETABS's word, so the file read back is the Engine's section (every-button
+    /// test 2026-12-06, CPM-PIPE refused on the run copy).</summary>
+    static void PipeWalls(StructuralModel target)
+    {
+        foreach (var f in target.FrameSections.Where(f => f.Shape == "Steel Pipe"))
+            foreach (var l in f.Lines.Where(l => l.Contains("SHAPE") && !l.Contains("T")))
+                for (var i = 0; i + 1 < l.Count; i += 2) if (l[i] == "TW") l[i] = "T";
+    }
+
     static void TrapezoidLines(StructuralModel before, StructuralModel target)
     {
         const string shape = "Concrete Trapezoid";
@@ -2276,9 +2330,10 @@ public static partial class EdbSave
                 if (table != SlabDefs.LineReleaseTable && !SapObjectTables.Has(table) && !SapObjectTables.IsNative(table) && !ProgramOptions.SapOwnAssignTables.Contains(table, StringComparer.OrdinalIgnoreCase))
                     d[kind + "|" + table + "|" + name] = System.Text.Json.JsonSerializer.Serialize(rows);
         }
-        foreach (var x in m.Materials) Add("material", x.Name, x.Tables);
-        foreach (var x in m.FrameSections) Add("frame section", x.Name, x.Tables);
-        foreach (var x in m.ShellSections) Add("shell property", x.Name, x.Tables);
+        // Notes and a frame section's colour are written from the rows and read back (EdbSave.DefinitionNotes.cs).
+        foreach (var x in m.Materials) Add("material", x.Name, WithoutNotes("material", x.Tables));
+        foreach (var x in m.FrameSections) Add("frame section", x.Name, WithoutNotes("frame section", x.Tables));
+        foreach (var x in m.ShellSections) Add("shell property", x.Name, WithoutNotes("shell property", x.Tables, x.IsDeck));
         // An object's rows as the .EDB can hold them (AssignRowsView): the ones written from the records (added mass,
         // partial fixity, insertion, a beam's LLRF) are compared there (AssignRowSteps, FrameRowDifferences).
         foreach (var a in m.PointAssigns) Add("joint", a.Point + "@" + a.Story, AssignRowsView(a.Tables));

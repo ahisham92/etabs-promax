@@ -14,10 +14,13 @@ public static partial class EdbModel
 {
     public const string FrameMassTable = "Frame Assignments - Additional Mass", AreaMassTable = "Area Assignments - Additional Mass",
         JointMassTable = "Joint Assignments - Additional Mass", OutputStationsTable = "Frame Assignments - Output Stations",
-        AutoEdgeTable = "Area Assignments - Auto Edge Constraints";
+        AutoEdgeTable = "Area Assignments - Auto Edge Constraints", AreaMaterialTable = "Area Assignments - Material Overwrites";
 
     /// <summary>The tables the file's records hold and the Engine writes: the rows are compared by what they mean.</summary>
-    public static readonly string[] RecordTables = [FrameMassTable, AreaMassTable, JointMassTable, AssignTables.PartialFixity, AssignTables.Insertion];
+    public static readonly string[] RecordTables = [FrameMassTable, AreaMassTable, JointMassTable, AssignTables.PartialFixity, AssignTables.Insertion, AreaMaterialTable, AutoEdgeTable];
+
+    /// <summary>The area tables of <see cref="RecordTables"/>.</summary>
+    public static readonly string[] AreaRecordTables = [AreaMassTable, AreaMaterialTable, AutoEdgeTable];
 
     /// <summary>The assignment rows the file's records hold, put on the model's objects (after the text is read).</summary>
     public static void PutAssignRows(ProgramFile file, StructuralModel model)
@@ -67,8 +70,17 @@ public static partial class EdbModel
             }
             var areas = model.AreaAssigns.GroupBy(a => (a.Label, a.Story)).ToDictionary(g => g.Key, g => g.First());
             foreach (var s in shells4)
+            {
+                var area = areas.GetValueOrDefault((AreaName(s), Story(s.Field("Story")!.Number)));
                 if (s.Field("Mass") is { Class: "ShellMass", Items: { Count: 4 } m })
-                    Put(areas.GetValueOrDefault((AreaName(s), Story(s.Field("Story")!.Number))), AreaMassTable, new() { ["AddedMass"] = N(m[3].Double) });
+                    Put(area, AreaMassTable, new() { ["AddedMass"] = N(m[3].Double) });
+                // Material overwrite: field 31, the material from 1 (A09); auto edge constraint off: field 58 = 0 (A11).
+                if (s.Items is { Count: > EdbEdits.SEdgeConstraint } si)
+                {
+                    if (si[EdbEdits.SMaterialOverwrite].Number > 0) Put(area, AreaMaterialTable, new() { ["Material"] = Material(si[EdbEdits.SMaterialOverwrite].Number) });
+                    if (si[EdbEdits.SEdgeConstraint].Number == 0) Put(area, AutoEdgeTable, new() { ["Constraint"] = "No" });
+                }
+            }
             var points = model.PointAssigns.GroupBy(a => (a.Point, a.Story)).ToDictionary(g => g.Key, g => g.First());
             foreach (var j in joints)
             {
@@ -102,6 +114,17 @@ public static partial class EdbModel
     {
         var o = new Dictionary<string, string>(StringComparer.Ordinal);
         if (row is null) return o;
+        // Auto edge constraint: Yes is every area's default, so only No means something (A11).
+        if (table.Equals(AutoEdgeTable, StringComparison.OrdinalIgnoreCase))
+        {
+            if ((row.GetValueOrDefault("Constraint") ?? "").Trim().Equals("No", StringComparison.OrdinalIgnoreCase)) o["Constraint"] = "No";
+            return o;
+        }
+        if (table.Equals(AreaMaterialTable, StringComparison.OrdinalIgnoreCase))
+        {
+            if ((row.GetValueOrDefault("Material") ?? "").Trim() is { Length: > 0 } mat && !mat.Equals("None", StringComparison.OrdinalIgnoreCase)) o["Material"] = mat;
+            return o;
+        }
         foreach (var (k, v) in row)
         {
             var t = (v ?? "").Trim();

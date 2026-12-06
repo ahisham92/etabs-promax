@@ -147,6 +147,9 @@ static class EdbSaveTests
             ("R10-delete-middle-beam", e => e.DeleteFrame("711")),
             ("R11-delete-middle-slab", e => e.DeleteArea("1")),
             ("R12-delete-grouped-slab", e => e.DeleteArea("1380")),
+            // A column whose base joint is restrained (111111) and used by nothing else: ETABS deletes the joint with its
+            // restraint, as it does a free end (R39, 2026-12-06).
+            ("R39-delete-frame-restrained-end", e => e.DeleteFrame("333")),
             // New joints first, then the object, as ETABS's own AddByCoord saved them (request 08, 2026-12-05).
             ("R23-brace", e => { var a = e.AddJoint(990, 990, 6.6000000000000005); var b = e.AddJoint(995, 990, 11.4); e.AddBrace(a, b, "dummy"); }),
             ("R24-slab-new-corners", e => { var c = new[] { (990.0, 990.0), (995.0, 990.0), (995.0, 995.0), (990.0, 995.0) }.Select(p => e.AddJoint(p.Item1, p.Item2, 11.4)).ToList(); e.AddArea(c, "D600"); }),
@@ -163,6 +166,19 @@ static class EdbSaveTests
                 // Engine gives its own label (EdbSave), so the label is named.
                 e.NewLabel = "A28";
                 e.AddWallOpening(js, "W300");
+            }),
+            // R14's wall line in four pieces round a 1 x 1.5 m opening 0.5 m in and 0.5 m up, as Divide Walls for Openings
+            // leaves it, drawn in ETABS's order (R37): the pier, the piece under the opening, the one over it, the other pier.
+            ("R37-wall-pieces", e =>
+            {
+                var (x0, y0, x1, y1) = (-14.329799544201101, 161.45068643601206, -13.428440632603307, 161.88375930803622);
+                var b0 = e.AddJoint(x0, y0, 6.6); var t0 = e.AddJoint(x0, y0, 11.4);
+                e.AddWall(["716", b0, t0, "717"], "W300");
+                var b1 = e.AddJoint(x1, y1, 6.6); var u1 = e.AddJoint(x1, y1, 11.4, dz: 4.3); var u0 = e.AddJoint(x0, y0, 11.4, dz: 4.3);
+                e.AddWall([b0, b1, u1, u0], "W300");
+                var o0 = e.AddJoint(x0, y0, 11.4, dz: 2.8); var o1 = e.AddJoint(x1, y1, 11.4, dz: 2.8); var t1 = e.AddJoint(x1, y1, 11.4);
+                e.AddWall([o0, o1, t1, t0], "W300");
+                e.AddWall([b1, "882", "883", t1], "W300");
             }),
             ("R26-null-line", e => { var a = e.AddJoint(990, 990, 11.4); var b = e.AddJoint(990, 995, 11.4); e.AddNullLine(a, b); }),
         })
@@ -185,7 +201,8 @@ static class EdbSaveTests
                     .Where(d => !((file.StartsWith("R2", StringComparison.Ordinal) || file.StartsWith("R3", StringComparison.Ordinal)) && d.Section == 8 && d.Path.Contains("/WallSection/")))
                     // R35: ETABS worked the wall's and the opening's area, tributary shares and polar moment again with the
                     // opening in, in another order of sums: they differ from the Engine's in the 15th-16th digit only.
-                    .Where(d => !(file.StartsWith("R35", StringComparison.Ordinal) && System.Text.RegularExpressions.Regex.IsMatch(d.Path, @"/Shell@30/(21/\d|22|26)$")
+                    // R37: the same for wall pieces, and their perimeter (field 23).
+                    .Where(d => !((file.StartsWith("R35", StringComparison.Ordinal) || file.StartsWith("R37", StringComparison.Ordinal)) && System.Text.RegularExpressions.Regex.IsMatch(d.Path, @"/Shell@30/(21/\d|22|23|26)$")
                         && double.TryParse(d.Ours, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var o)
                         && double.TryParse(d.Theirs, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var t)
                         && Math.Abs(o - t) <= 1e-14 * Math.Max(1, Math.Max(Math.Abs(o), Math.Abs(t)))))
