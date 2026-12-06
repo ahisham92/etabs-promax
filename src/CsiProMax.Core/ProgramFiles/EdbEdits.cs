@@ -734,6 +734,18 @@ public sealed partial class EdbEdits
         var shells = List(ObjectsSection, ShellList, "areas");
         var corners = jointNames.Select(n => Find(joints, JName, n, "joint", "Joint", 8)).ToList();
         if (corners.Distinct().Count() != 4) throw Refused("a wall with a joint twice");
+        // A corner just added for this wall (a wall drawn on a new story, every-button test 2026-12-06) gets its lists
+        // of connected objects as a new floor's corners do (AddArea, R24).
+        foreach (var j in corners)
+            if (Connections(j).Types.Items is null)
+            {
+                var like = joints.Select(Connections).FirstOrDefault(x => x.Types.Items is { Count: > 0 } && x.Numbers.Items is { Count: > 0 });
+                if (like.Types is null) throw NoTemplate("a joint with something connected");
+                var (types, numbers) = Connections(j);
+                types.Items = []; numbers.Items = [];
+                lonely.Add((j, like.Types.Items![0], like.Numbers.Items![0]));
+                j.Items![JUserJoint].Number = 0;
+            }
         var c = corners.Select(j => (Point: j.Items![JNumber].Number, Story: j.Items[JStory].Number, X: j.Items[JX].Double, Y: j.Items[JY].Double, Z: j.Items[JZ].Double)).ToArray();
         if (c[0].Point != c[3].Point || c[1].Point != c[2].Point || c[0].Point == c[1].Point || c[0].Story != c[1].Story || c[2].Story != c[3].Story
             || c[2].Story != c[0].Story - 1 || c[0].Z != c[1].Z || c[2].Z != c[3].Z)

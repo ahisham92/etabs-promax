@@ -895,6 +895,8 @@ public static partial class EdbSave
             if (area is null || a.Section is not { Length: > 0 } prop) { No(label); continue; }
             var si = StoryIndex(a.Story);
             var (lab, astory) = (a.Label, a.Story);
+            // A wall's insertion point as the Engine has it (add_walls gives MIDDLE; the floor the wall copies has TOP).
+            var wallTop = Text(a.Extra, "CARDINALPOINT") is { } wcp && wcp == "TOP";
             planned.Add(("area", lab, astory));
             var joints = area.PointNames.Select((pt, k) => si - area.StoriesBelow.ElementAtOrDefault(k) is var at && at >= 0 ? Joint(pt, now.Stories[at].Name) : null).ToList();
             // A floor whose corners are not joints in the file yet (replace floors, a slab drawn on new points): the
@@ -925,6 +927,26 @@ public static partial class EdbSave
                 });
                 continue;
             }
+            // A wall whose corners are not joints in the file yet (add_walls on a new story): each joint is added at its
+            // own story's level on the Engine's plan point, as a floor's are above.
+            if (joints.Any(j => j is null) && area.Kind == AreaKind.Wall && area.StoriesBelow.SequenceEqual([1, 1, 0, 0]) && si >= 1
+                && area.PointNames.All(n => now.Point(n) is not null))
+            {
+                var corners = area.PointNames.Select((n, k) => (P: now.Point(n)!, Story: now.Stories[si - area.StoriesBelow[k]].Name, Z: now.Elevation(si - area.StoriesBelow[k]))).ToList();
+                Do($"{label}: wall {prop} (with its new corner joints)", e =>
+                {
+                    var list = corners.Select(c =>
+                    {
+                        if ((Joint(c.P.Name, c.Story) ?? e.JointAt(c.P.X, c.P.Y, c.Z, c.P.Below)) is { } j) return j;
+                        e.NewPointName = was.Point(c.P.Name) is null ? c.P.Name : null;
+                        j = e.AddJoint(c.P.X, c.P.Y, c.Z);
+                        e.NewPointName = null;
+                        return newJoints[(c.P.Name, c.Story)] = j;
+                    }).ToList();
+                    e.NewLabel = lab; var wall = newAreas[(lab, astory)] = e.AddWall(list, prop); e.NewLabel = null; e.SetAreaInsertionTop(wall, wallTop);
+                });
+                continue;
+            }
             if (joints.Any(j => j is null)) { No($"{label} (a corner joint not in the file yet)"); continue; }
             var list = joints.Select(j => j!).ToList();
             if (area.Kind == AreaKind.Floor && area.StoriesBelow.All(b => b == 0))
@@ -940,7 +962,7 @@ public static partial class EdbSave
                 });
             }
             else if (area.Kind == AreaKind.Wall && area.StoriesBelow.SequenceEqual([1, 1, 0, 0]))
-                Do($"{label}: wall {prop}", e => { e.NewLabel = lab; newAreas[(lab, astory)] = e.AddWall(list, prop); e.NewLabel = null; });
+                Do($"{label}: wall {prop}", e => { e.NewLabel = lab; var wall = newAreas[(lab, astory)] = e.AddWall(list, prop); e.NewLabel = null; e.SetAreaInsertionTop(wall, wallTop); });
             else No($"{label} ({area.Kind})");
         }
 

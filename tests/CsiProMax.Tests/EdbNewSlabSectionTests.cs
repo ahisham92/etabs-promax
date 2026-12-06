@@ -1,13 +1,14 @@
 using CsiProMax.Assistant.Tools;
 /// <summary>A floor of a slab section no floor uses yet, drawn on a new story, saved into Ahmed's run copy (CPM_BIG_TEST):
-/// the every-button test 2026-12-06 refused add_slabs with CPM-S180 ("nothing to copy for a four-joint floor").</summary>
+/// the every-button test 2026-12-06 refused add_slabs with CPM-S180 ("nothing to copy for a four-joint floor") and
+/// add_walls W313 on CPM-Roof ("a corner joint not in the file yet").</summary>
 static class EdbNewSlabSectionTests
 {
     public static IEnumerable<(string, Action)> All()
     {
         if (Environment.GetEnvironmentVariable("CPM_BIG_TEST") is not { Length: > 0 } big) yield break;
-        const string script = """add_concrete|{"name":"CPM-C35","fc":35000,"elastic_modulus":32000000,"unit_weight":25};;add_section|{"name":"CPM-S180","kind":"slab","thickness":0.18,"material":"CPM-C35"};;add_stories|{"stories":[{"name":"CPM-Roof","height":3}]};;SAVE;;add_slabs|{"outlines":[[[0,0],[6,0],[6,5],[0,5]]],"stories":["CPM-Roof"],"section":"CPM-S180"};;SAVE""";
-        yield return ("edb save: a floor of a new slab section on a new story of the run copy is written", () =>
+        const string script = """add_concrete|{"name":"CPM-C35","fc":35000,"elastic_modulus":32000000,"unit_weight":25};;add_section|{"name":"CPM-S180","kind":"slab","thickness":0.18,"material":"CPM-C35"};;add_stories|{"stories":[{"name":"CPM-Roof","height":3}]};;SAVE;;add_slabs|{"outlines":[[[0,0],[6,0],[6,5],[0,5]]],"stories":["CPM-Roof"],"section":"CPM-S180"};;SAVE;;add_section|{"name":"CPM-W200","kind":"wall","thickness":0.2,"material":"CPM-C35"};;add_walls|{"lines":[[12,0,12,5]],"stories":["CPM-Roof"],"section":"CPM-W200"};;SAVE""";
+        yield return ("edb save: a floor of a new slab section and a wall of a new wall section, both on a new story of the run copy, are written", () =>
         {
             var work = Path.Combine(Path.GetTempPath(), "cpm-scratch-" + Guid.NewGuid().ToString("N") + ".EDB");
             File.Copy(Path.Combine(big, "models", "run-copy.EDB"), work);
