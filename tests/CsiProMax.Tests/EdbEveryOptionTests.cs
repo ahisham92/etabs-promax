@@ -123,8 +123,14 @@ static class EdbEveryOptionTests
         var work = Path.Combine(Path.GetTempPath(), "cpm-every-option-" + Guid.NewGuid().ToString("N") + ".EDB");
         File.Copy(Path.Combine(big, "models", "run-copy.EDB"), work);
         var engine = new CsiProMax.Assistant.Etabs.OfflineEtabs();
-        string Text() => CsiProMax.E2k.E2kWriter.Write(engine.Model) + "\n" + string.Join("\n", (engine.Model.Kept ?? new()).Where(k => k.Key != DetailingTools.KeptName).OrderBy(k => k.Key, StringComparer.Ordinal)
-            .SelectMany(k => k.Value.Select(r => "KEPT " + k.Key + " " + string.Join(" ", r.OrderBy(c => c.Key, StringComparer.Ordinal).Select(c => c.Key + "=" + c.Value)))));
+        string Text()
+                {
+                    // The whole Engine model, as the Engine saves it (every table it holds), detailing rules aside.
+                    var kept = engine.Model.Kept; List<Dictionary<string, string>>? rules = null;
+                    if (kept is not null && kept.Remove(CsiProMax.Assistant.Tools.DetailingTools.KeptName, out var r)) rules = r;
+                    try { return CsiProMax.Model.ModelFile.ToJson(engine.Model).Replace("},", "},\n"); }
+                    finally { if (rules is not null) kept![CsiProMax.Assistant.Tools.DetailingTools.KeptName] = rules; }
+                }
         void Reload() => engine.Replace(CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(work)!.Model, "");
         Reload();
         var folder = Path.Combine(Path.GetTempPath(), "cpm-every-option-" + Guid.NewGuid().ToString("N"));

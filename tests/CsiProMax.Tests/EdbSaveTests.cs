@@ -247,8 +247,22 @@ static class EdbSaveTests
                 // like) are skipped (Ahmed 2026-12-06).
                 var skipped = CsiProMax.Assistant.Tools.DetailingTools.All.Select(t => t.Name).ToHashSet();
                 string? lastText = null;
-                string Text() => CsiProMax.E2k.E2kWriter.Write(engine.Model) + "\n" + string.Join("\n", (engine.Model.Kept ?? new()).Where(k => k.Key != CsiProMax.Assistant.Tools.DetailingTools.KeptName).OrderBy(k => k.Key, StringComparer.Ordinal).SelectMany(k => k.Value.Select(r => "KEPT " + k.Key + " " + string.Join(" ", r.OrderBy(c => c.Key, StringComparer.Ordinal).Select(c => c.Key + "=" + c.Value)))));
-                void Reload() { engine.Replace((CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read")).Model, ""); lastText = Text(); }
+                // The whole Engine model, as the Engine saves it (every table it holds), detailing rules aside; what only the
+                // Modeler or another program holds (work planes, the target program, SAP2000/SAFE extras, the file it came
+                // from) is compared apart (Other), as it has no place in an .EDB.
+                string Text()
+                {
+                    var m = engine.Model;
+                    var kept = m.Kept; List<Dictionary<string, string>>? rules = null;
+                    if (kept is not null && kept.Remove(CsiProMax.Assistant.Tools.DetailingTools.KeptName, out var r)) rules = r;
+                    var (planes, target, extras, source, opened) = (m.WorkPlanes, m.Target, m.Extras, m.Source, m.OpenedFrom);
+                    (m.WorkPlanes, m.Target, m.Extras, m.Source, m.OpenedFrom) = (null, "etabs", null, null, null);
+                    try { return CsiProMax.Model.ModelFile.ToJson(m).Replace("},", "},\n"); }
+                    finally { (m.WorkPlanes, m.Target, m.Extras, m.Source, m.OpenedFrom) = (planes, target, extras, source, opened); if (rules is not null) kept![CsiProMax.Assistant.Tools.DetailingTools.KeptName] = rules; }
+                }
+                string Other() => System.Text.Json.JsonSerializer.Serialize(new { engine.Model.WorkPlanes, engine.Model.Target, engine.Model.Extras });
+                string? lastOther = null;
+                void Reload() { engine.Replace((CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read")).Model, ""); lastText = Text(); lastOther = Other(); }
                 var folderRun = Path.Combine(Path.GetTempPath(), "cpm-commands-" + Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(folderRun);
                 var rows = new List<(string Tool, string Outcome, string Detail)>();
@@ -260,8 +274,11 @@ static class EdbSaveTests
                 // Each command's own check in the field steps counts too: a check that fails is a FAILED row; only reinforcement
                 // detailing (curtailment, bar bending schedules) is skipped (Ahmed 2026-12-06). Exports are tested (Ahmed 2026-12-06):
                 // their checks give their rows, and the .e2k export is read back and must give the same model.
-                static bool Skip(string step) => new[] { "detailing", "bar bending", "curtail" }.Any(w => step.Contains(w, StringComparison.OrdinalIgnoreCase));
-                static bool IsExport(string step) => step.Contains("export", StringComparison.OrdinalIgnoreCase);
+                static bool Skip(string step) => step == "every Modeler tool was run" || new[] { "detailing", "bar bending", "curtail" }.Any(w => step.Contains(w, StringComparison.OrdinalIgnoreCase));
+                // Commands that write or open files rather than change the model (exports, saves, opens): their own checks
+                // are their test, each a row (WRITTEN when its check held).
+                static bool Output(string tool) => tool.StartsWith("export_", StringComparison.Ordinal) || tool.StartsWith("save_", StringComparison.Ordinal) || tool.StartsWith("open_", StringComparison.Ordinal) || tool.StartsWith("import_", StringComparison.Ordinal) || tool == "write_export_file";
+                static bool IsExport(string step) => step.StartsWith("tool ", StringComparison.Ordinal) && step.Split(' ', 3) is [_, var t, ..] && Output(t.TrimEnd(',')) ;
                 ctx.Failed = step => { if (started && shard[0] == 0 && !Skip(step.Name)) Row(step.Name, "FAILED", "check: " + step.Detail.Replace('\n', ' ')); };
                 ctx.AfterTool = (name, tool) =>
                 {
@@ -278,11 +295,17 @@ static class EdbSaveTests
                     // CPM_COMMANDS_ONLY=<file of tool names>: save only after those tools (the ones refused last time);
                     // the others' changes go in with the next save (Ahmed 2026-12-06: rerun only what failed).
                     if (only is not null && !only.Contains(name)) return;
+                    if (Output(name)) { if (engine.Model.OpenedFrom is null) Reload(); else lastText = Text(); return; }
                     if (engine.Model.OpenedFrom is null) { Row(name, "FAILED", "not on the .EDB: the tool put another model in place of the one read from the .EDB"); Reload(); return; }
                     var was = lastText;
                     var now = Text();
                     lastText = now;
+                    var otherWas = lastOther; lastOther = Other();
+                    if (now == was && otherWas is not null && lastOther != otherWas) { Row(name, "OTHER PROGRAM", "changes only what the Modeler or SAP2000/SAFE hold (work planes, target program, SAP2000/SAFE extras), not ETABS data: tested in that program's run"); return; }
                     if (++counter % shard[1] != shard[0]) return;
+                    // CPM_COMMANDS_NOSAVE=1: the steps and their checks only, no save (minutes, not hours): what the
+                    // test itself gets wrong on the run copy, before a run that saves.
+                    if (Environment.GetEnvironmentVariable("CPM_COMMANDS_NOSAVE") == "1") { if (now == was) Row(name, "FAILED", "not tested: the test's input changed nothing in the Engine model"); else Row(name, "CHANGED", ""); return; }
                     var watch = System.Diagnostics.Stopwatch.StartNew();
                     try
                     {

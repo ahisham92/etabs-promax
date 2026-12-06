@@ -111,14 +111,21 @@ public static class ModelerFieldSteps
         });
         var context = ctx.Tool("get_model_context", "{}", a =>
         {
+            // The counts and units of the model under test (the new model's 27 columns, 36 beams and 12 floors in kN, m; any
+            // model's own, so the steps run on a large real model too: Ahmed 2026-12-06).
             var c = a["counts"]!;
-            FieldContext.Expect(Int(c["columns"]) == 27 && Int(c["beams"]) == 36 && Int(c["floors"]) == 12 && Int(c["walls"]) == 0 && Int(c["braces"]) == 0, "the counts are not 27 columns, 36 beams, 12 floors: " + c.ToJsonString());
-            FieldContext.Expect(a["units"]!["force"]!.GetValue<string>() == "kN" && a["units"]!["length"]!.GetValue<string>() == "m", "the units are not kN, m: " + a["units"]!.ToJsonString());
+            int Count(string kind) => modeler.Frames().Count(f => f.Kind == kind);
+            int Areas(string kind) => modeler.Areas().Count(x => x.Kind == kind);
+            FieldContext.Expect(Int(c["columns"]) == Count("column") && Int(c["beams"]) == Count("beam") && Int(c["braces"]) == Count("brace") && Int(c["floors"]) == Areas("floor") && Int(c["walls"]) == Areas("wall"),
+                $"the counts are not the model's {Count("column")} columns, {Count("beam")} beams, {Count("brace")} braces, {Areas("floor")} floors, {Areas("wall")} walls: " + c.ToJsonString());
+            FieldContext.Expect(string.Equals(a["units"]!["force"]!.GetValue<string>(), modeler.Model.Units.Force, StringComparison.OrdinalIgnoreCase) && string.Equals(a["units"]!["length"]!.GetValue<string>(), modeler.Model.Units.Length, StringComparison.OrdinalIgnoreCase), $"the units are not the model's {modeler.Model.Units.Force}, {modeler.Model.Units.Length}: " + a["units"]!.ToJsonString());
             foreach (var key in new[] { "file", "program", "version", "locked", "stories", "frame_sections", "slab_and_wall_sections", "materials", "load_patterns", "load_cases", "combinations", "selected", "selected_count" })
                 FieldContext.Expect(a[key] is not null, $"the answer has no '{key}'");
         });
         if (context is null && modeler.Stories().Count == 0) { ctx.Fail("the Modeler's model", "the model could not be started, so the Modeler's other tools were not run"); ctx.Coverage("every Modeler tool was run"); return; }
         var beamSection = modeler.Frames().First(f => f.Kind == "beam").Section;
+        // The instabilities the model has before the steps (none on a new model).
+        var instabilityBefore = (ctx.Call(StabilityTools.Name, "{}")["findings"]?.AsArray() ?? []).Where(f => f!["level"]?.GetValue<string>() == "error").Select(f => f!["message"]!.GetValue<string>()).ToHashSet();
         var cases = modeler.LoadCases();
 
         // Detailing > Bar Selection and Curtailment Rule (ETABS 23.2 pictures in field/reference-forms/etabs/Detailing): a rule
@@ -140,10 +147,13 @@ public static class ModelerFieldSteps
         })
             ctx.Tool("add_section", json, _ => FieldContext.Expect(modeler.FrameSections().Concat(modeler.AreaSections()).Contains(name), $"the section {name} is not in the model"), $"tool add_section {name}");
         ctx.Refused("add_section", """{"name":"CPM-X","kind":"column","depth":0.4,"width":0.4,"material":"no such material"}""", "no material", "tool add_section says no to a material that is not there");
+        // A story 3 m over the model's top story (12.6 on the new model).
+        var roofZ = modeler.Stories()[^1].Elevation + 3;
+        var firstStory = modeler.Stories()[Math.Min(1, modeler.Stories().Count - 1)].Name;
         ctx.Tool("add_stories", """{"stories":[{"name":"CPM-Roof","height":3}]}""", _ =>
         {
             var top = modeler.Stories()[^1];
-            FieldContext.Expect(top.Name == "CPM-Roof" && Math.Abs(top.Elevation - 12.6) < 1e-6, $"the top story should be CPM-Roof at 12.6, it is {top.Name} at {top.Elevation}");
+            FieldContext.Expect(top.Name == "CPM-Roof" && Math.Abs(top.Elevation - roofZ) < 1e-6, $"the top story should be CPM-Roof at {roofZ}, it is {top.Name} at {top.Elevation}");
         });
         ctx.Tool("add_grids", """{"grids":[{"label":"CPM-X","direction":"X","coordinate":18},{"label":"CPM-Y","direction":"Y","coordinate":15}]}""", _ =>
             FieldContext.Expect(modeler.Grids().Any(g => g.Label == "CPM-X" && Math.Abs(g.Coordinate - 18) < 1e-9) && modeler.Grids().Any(g => g.Label == "CPM-Y"), "the grid lines CPM-X and CPM-Y are not in the model"));
@@ -154,14 +164,14 @@ public static class ModelerFieldSteps
         {
             columns = Names(a);
             var made = modeler.Frames().Where(f => columns.Contains(f.Name)).ToList();
-            FieldContext.Expect(columns.Count == 4 && made.Count == 4 && made.All(f => f.Kind == "column" && f.Section == "CPM-C400" && f.Story == "CPM-Roof" && Math.Abs(f.Z1 - 9.6) < 1e-6 && Math.Abs(f.Z2 - 12.6) < 1e-6),
-                "4 columns from 9.6 to 12.6 with section CPM-C400 were expected: " + string.Join("; ", made.Select(f => $"{f.Name} {f.Kind} {f.Section} {f.Z1}-{f.Z2}")));
+            FieldContext.Expect(columns.Count == 4 && made.Count == 4 && made.All(f => f.Kind == "column" && f.Section == "CPM-C400" && f.Story == "CPM-Roof" && Math.Abs(f.Z1 - (roofZ - 3)) < 1e-6 && Math.Abs(f.Z2 - roofZ) < 1e-6),
+                $"4 columns from {roofZ - 3} to {roofZ} with section CPM-C400 were expected: " + string.Join("; ", made.Select(f => $"{f.Name} {f.Kind} {f.Section} {f.Z1}-{f.Z2}")));
         });
         ctx.Tool("add_beams", $$"""{"lines":[[0,0,6,0],[6,0,6,5],[6,5,0,5],[0,5,0,0]],"stories":["CPM-Roof"],"section":{{Q(beamSection)}}}""", a =>
         {
             beams = Names(a);
             var made = modeler.Frames().Where(f => beams.Contains(f.Name)).ToList();
-            FieldContext.Expect(beams.Count == 4 && made.Count == 4 && made.All(f => f.Kind == "beam" && Math.Abs(f.Z1 - 12.6) < 1e-6), "4 beams at 12.6 were expected: " + string.Join("; ", made.Select(f => $"{f.Name} {f.Kind} at {f.Z1}")));
+            FieldContext.Expect(beams.Count == 4 && made.Count == 4 && made.All(f => f.Kind == "beam" && Math.Abs(f.Z1 - roofZ) < 1e-6), $"4 beams at {roofZ} were expected: " + string.Join("; ", made.Select(f => $"{f.Name} {f.Kind} at {f.Z1}")));
         });
         ctx.Tool("add_slabs", """{"outlines":[[[0,0],[6,0],[6,5],[0,5]]],"stories":["CPM-Roof"],"section":"CPM-S180"}""", a =>
         {
@@ -169,7 +179,7 @@ public static class ModelerFieldSteps
             var made = modeler.Areas().Where(x => slabs.Contains(x.Name)).ToList();
             FieldContext.Expect(slabs.Count == 1 && made.Count == 1 && made[0].Kind == "floor" && made[0].Section == "CPM-S180" && made[0].Corners.Count == 4, "one floor with 4 corners and section CPM-S180 was expected");
         });
-        ctx.Tool("add_walls", """{"lines":[[12,0,12,5]],"stories":["Story1"],"section":"CPM-W200"}""", a =>
+        ctx.Tool("add_walls", $$"""{"lines":[[12,0,12,5]],"stories":[{{Q(firstStory)}}],"section":"CPM-W200"}""", a =>
         {
             walls = Names(a);
             var made = modeler.Areas().Where(x => walls.Contains(x.Name)).ToList();
@@ -191,10 +201,11 @@ public static class ModelerFieldSteps
         }
 
         // Supports: at the base, then one point by name.
-        var basePoints = modeler.Points().Where(p => Math.Abs(p.Z) < 1e-6).Select(p => p.Name).ToList();
+        var baseZ = modeler.Stories()[0].Elevation;
+        var basePoints = modeler.Points().Where(p => Math.Abs(p.Z - baseZ) < 1e-6).Select(p => p.Name).ToList();
         ctx.Tool("set_supports", """{"type":"pinned","at_base":true}""", a =>
         {
-            FieldContext.Expect(Int(a["done"]) >= 9 && a["failed"]!.AsArray().Count == 0, "the 9 column bases were not all set: " + a.ToJsonString());
+            FieldContext.Expect(Int(a["done"]) >= Math.Min(9, Math.Max(1, basePoints.Count)) && a["failed"]!.AsArray().Count == 0, "the column bases were not all set: " + a.ToJsonString());
             FieldContext.Expect(basePoints.Count > 0 && modeler.Restraint(basePoints[0]).SequenceEqual([true, true, true, false, false, false]), "a base point is not pinned when read back");
         }, "tool set_supports pinned at the base");
         ctx.Tool("set_supports", """{"type":"fixed","at_base":true}""", _ => FieldContext.Expect(basePoints.All(p => modeler.Restraint(p).All(r => r)), "not every base point is fixed when read back"), "tool set_supports fixed at the base");
@@ -231,7 +242,8 @@ public static class ModelerFieldSteps
         ctx.Refused("add_combination", """{"name":"CPM-BAD","cases":[{"case":"No such case","factor":1}]}""", "No load case named", "tool add_combination says no to a case that is not there");
 
         // Reading: every filter of query_objects, the selection, the tables.
-        ctx.Tool("query_objects", """{"kind":"column","limit":0}""", a => FieldContext.Expect(Int(a["count"]) == 31 && a["objects"]!.AsArray().Count == 0, $"31 columns and no list were expected: {a["count"]}"), "tool query_objects by kind, counts only");
+        var columnCount = modeler.Frames().Count(f => f.Kind == "column");
+        ctx.Tool("query_objects", """{"kind":"column","limit":0}""", a => FieldContext.Expect(Int(a["count"]) == columnCount && a["objects"]!.AsArray().Count == 0, $"{columnCount} columns and no list were expected: {a["count"]}"), "tool query_objects by kind, counts only");
         ctx.Tool("query_objects", """{"kind":"beam","story":"CPM-Roof"}""", a => FieldContext.Expect(Int(a["count"]) == 4, $"4 beams on CPM-Roof were expected: {a["count"]}"), "tool query_objects by story");
         ctx.Tool("query_objects", """{"section":"CPM-C400"}""", a => FieldContext.Expect(Int(a["count"]) == 4, $"4 objects with CPM-C400 were expected: {a["count"]}"), "tool query_objects by section");
         ctx.Tool("query_objects", $$"""{"names":{{List(columns.Take(2).Concat(walls))}}}""", a =>
@@ -270,7 +282,10 @@ public static class ModelerFieldSteps
 
         // The checks and the quantities.
         ctx.Tool("check_model", "{}", a => FieldContext.Expect(Int(a["errors"]) == 0, "the model the test built has errors: " + a["findings"]!.ToJsonString()));
-        ctx.Tool(StabilityTools.Name, "{}", a => FieldContext.Expect(Int(a["errors"]) == 0 && a["checked"]?["stiffness_check"]?.GetValue<bool>() == true,
+        // No instability but what the model had before the steps, or the bay the steps drew on CPM-Roof where the model under
+        // test has no columns under it (a real model: Ahmed 2026-12-06).
+        ctx.Tool(StabilityTools.Name, "{}", a => FieldContext.Expect(a["findings"]!.AsArray().Where(f => f!["level"]?.GetValue<string>() == "error").All(f => instabilityBefore.Contains(f!["message"]!.GetValue<string>()) || f!["message"]!.GetValue<string>().Contains("on CPM-Roof", StringComparison.Ordinal))
+            && a["checked"]?["stiffness_check"]?.GetValue<bool>() == true,
             "the model the test built should have no instability, and the stiffness check should run: " + a["findings"]!.ToJsonString() + " " + a["notes"]!.ToJsonString()));
         Instabilities(ctx);
         ctx.Tool("model_quantities", "{}", a =>
@@ -374,7 +389,10 @@ public static class ModelerFieldSteps
         var height = modeler.Model.Stories.Count > 1 ? modeler.Model.Stories[1].Height : 0;
         ctx.Tool("set_display_units", """{"force":"N","length":"mm","temperature":"C"}""", a => FieldContext.Expect(modeler.Model.Units.Length == "mm" && modeler.SavedUnits is not null && (height == 0 || Math.Abs(modeler.Model.Stories[1].Height - height * CsiProMax.Model.ModelUnits.Factor(CsiProMax.Model.ModelUnits.Dim.Len, new CsiProMax.Model.Units { Force = "N", Length = ownLength }, new CsiProMax.Model.Units { Force = "N", Length = "mm" })) < 1e-6 * Math.Max(1, Math.Abs(modeler.Model.Stories[1].Height))), "the model is not shown in N, mm: " + a.ToJsonString()), "tool set_display_units, N mm");
         ctx.Tool("set_display_units", """{"own":true}""", a => FieldContext.Expect(modeler.SavedUnits is null && Same(CsiProMax.E2k.E2kWriter.Write(modeler.Model), ownText), "back in its own units the model is not as it was: " + a.ToJsonString()), "tool set_display_units, back");
-        var stories = modeler.Model.Stories.Skip(1).Select(x => $$"""{"name":{{Q(x.Name)}},"height":{{CsiProMax.E2k.E2kText.Number(x.Height)}},"was":{{Q(x.Name)}}}""");
+        // The story data sent back as it is, but the top story 0.1 higher, so the call changes the model (Ahmed 2026-12-06:
+        // a step that changes nothing tests nothing).
+        var topName = modeler.Model.Stories[^1].Name;
+        var stories = modeler.Model.Stories.Skip(1).Select(x => $$"""{"name":{{Q(x.Name)}},"height":{{CsiProMax.E2k.E2kText.Number(x.Name == topName ? x.Height + 0.1 : x.Height)}},"was":{{Q(x.Name)}}}""");
         var frames = modeler.Frames().Count;
         ctx.Tool("define_stories", $$"""{"stories":[{{string.Join(",", stories)}}]}""", a => FieldContext.Expect(modeler.Frames().Count == frames, $"the story data was sent back as it is, and {frames - modeler.Frames().Count} objects went missing"));
         var grids = modeler.Model.Grids.Select(g => $$"""{"label":{{Q(g.Label)}},"direction":{{Q(g.Direction)}},"coordinate":{{CsiProMax.E2k.E2kText.Number(g.Coordinate)}}}""").ToList();
@@ -682,8 +700,11 @@ public static class ModelerFieldSteps
                     _ => FieldContext.Expect(modeler.Model.LineLoads.Exists(x => x.Object == other.Label && x.Story == other.Story && (CsiProMax.E2k.E2kText.Value(x.Tokens, "TYPE") ?? "").Contains("POINTF")), "the point load was not pasted"),
                     "tool paste_object_loads, a beam's point load pasted on another beam");
         }
-        // Assign > Shell Loads > Uniform Load Sets: None takes a slab's load set off.
-        var slab = modeler.Model.AreaAssigns.FirstOrDefault();
+        // Assign > Shell Loads > Uniform Load Sets: None takes a slab's load set off (a slab that has one, when the model
+        // has one: on a real model the first slab may have none, and None would change nothing).
+        var slab = modeler.Model.AreaLoads.FirstOrDefault(l => l.Tokens.Contains("\"UNIFLOADSET\"")) is { } withSet
+            ? modeler.Model.AreaAssigns.FirstOrDefault(x => x.Label == withSet.Object && x.Story == withSet.Story) ?? modeler.Model.AreaAssigns.FirstOrDefault()
+            : modeler.Model.AreaAssigns.FirstOrDefault();
         if (slab is not null)
         {
             ctx.Tool("assign_shell_load_set", """{"set":"","objects":[""" + Q(slab.Label + "@" + slab.Story) + """]}""", null, "tool assign_shell_load_set, None on a slab");
@@ -759,14 +780,14 @@ public static class ModelerFieldSteps
         ctx.Refused("define_tendon_section", """{"name":"CPM-BADT","material":"CPM-S355","strand_area":0.00014}""", "Tendon material", "tool define_tendon_section says no to a steel material");
         ctx.Tool("add_load_pattern", """{"name":"CPM-PTT","type":"Prestress-Transfer","self_weight":0}""", null, "tool add_load_pattern, the transfer prestress pattern");
         ctx.Tool("add_load_pattern", """{"name":"CPM-PTF","type":"Prestress-Final","self_weight":0}""", null, "tool add_load_pattern, the final prestress pattern");
-        ctx.Tool("draw_tendon", """{"name":"CPM-TEN","points":[[0,2.5],[12,2.5]],"spans":[{"depth_left":0.05,"depth_low":0.1,"depth_right":0.05}],"section":"CPM-T15","strands":4,""" +
+        ctx.Tool("draw_tendon", """{"name":"CPM-TEN","story":"CPM-Roof","points":[[0,2.5],[6,2.5]],"spans":[{"depth_left":0.05,"depth_low":0.1,"depth_right":0.05}],"section":"CPM-T15","strands":4,""" +
             """ "jacking":{"transfer_pattern":"CPM-PTT","final_pattern":"CPM-PTF","stress":1400000,"end":"Both"},"losses":{"method":"Fixed","stressing":100000,"long_term":150000}}""",
             a => FieldContext.Expect((int?)a["spans"] == 1 && (int?)a["strands"] == 4, "not the tendon asked for: " + a.ToJsonString()), "tool draw_tendon, a draped tendon jacked from both ends");
-        ctx.Refused("draw_tendon", """{"name":"CPM-BADT","points":[[0,2.5],[12,2.5]],"spans":[{"depth_left":0.05,"depth_low":5,"depth_right":0.05}],"section":"CPM-T15"}""", "below the slab", "tool draw_tendon says no to a tendon below the slab");
+        ctx.Refused("draw_tendon", """{"name":"CPM-BADT","story":"CPM-Roof","points":[[0,2.5],[6,2.5]],"spans":[{"depth_left":0.05,"depth_low":5,"depth_right":0.05}],"section":"CPM-T15"}""", "below the slab", "tool draw_tendon says no to a tendon below the slab");
         ctx.Tool("define_hyperstatic_case", """{"name":"CPM-PTF-HP","base_case":"CPM-PTF"}""", null, "tool define_hyperstatic_case, of the final prestress case");
         // ETABS 23.2's own export (2026-11-26): percentage and detailed losses, a punching overwrite with a user perimeter and
         // stud rails, an opening and a ribbed slab, as ETABS writes them.
-        ctx.Tool("draw_tendon", """{"name":"CPM-TEN2","points":[[0,3.5],[12,3.5]],"spans":[{"depth_left":0.05,"depth_low":0.1,"depth_right":0.05,"a":0,"b":0}],"section":"CPM-T15","strands":2,""" +
+        ctx.Tool("draw_tendon", """{"name":"CPM-TEN2","story":"CPM-Roof","points":[[0,3.5],[6,3.5]],"spans":[{"depth_left":0.05,"depth_low":0.1,"depth_right":0.05,"a":0,"b":0}],"section":"CPM-T15","strands":2,""" +
             """ "jacking":{"transfer_pattern":"CPM-PTT","final_pattern":"CPM-PTF","stress":1400000,"end":"I"},"losses":{"method":"Detailed","curvature":0.07,"wobble":0.0003,"anchor_slip":0.006,"elastic_shortening":7000,"creep":48000,"shrinkage":41000,"relaxation":21000}}""",
             a => FieldContext.Expect(((string?)a["losses"])?.StartsWith("Detailed", StringComparison.Ordinal) == true, "not detailed losses: " + a.ToJsonString()), "tool draw_tendon, a parabola with detailed losses");
         var slabStory = CsiProMax.Model.SlabDefs.Tendons(modeler.Model).Find(t => t.Name == "CPM-TEN")?.Story ?? "";
@@ -786,13 +807,14 @@ public static class ModelerFieldSteps
         ctx.Refused("set_slab_line_release", """{"name":"CPM-LR3","story":""" + Q(slabStory) + ""","points":[[6,0],[6,5]],"shear_left":true}""", "on top of another", "tool set_slab_line_release says no to a null line on top of a beam");
         ctx.Tool("define_material_data", """{"name":"CPM-REBAR","type":"Rebar","values":{"E":200000000,"FY":420000,"FU":620000}}""", null, "tool define_material_data, a rebar material");
         var bar = CsiProMax.Model.DefineTables.RebarSizes(modeler.Model).Select(x => x.Name).FirstOrDefault() ?? "16";
-        ctx.Tool("draw_slab_rebar", """{"name":"CPM-SR","story":""" + Q(slabStory) + ""","from":[1,1.5],"to":[11,1.5],"width_left":0.5,"width_right":0.5,"vertical_offset":0.03,"layer":"A","bar_size":""" + Q(bar) + ""","material":"CPM-REBAR","total_bars":6}""",
+        ctx.Tool("draw_slab_rebar", """{"name":"CPM-SR","story":""" + Q(slabStory) + ""","from":[1,1.5],"to":[5,1.5],"width_left":0.5,"width_right":0.5,"vertical_offset":0.03,"layer":"A","bar_size":""" + Q(bar) + ""","material":"CPM-REBAR","total_bars":6}""",
             a => FieldContext.Expect(((string?)a["bars"])?.StartsWith("6 x", StringComparison.Ordinal) == true, "not 6 bars: " + a.ToJsonString()), "tool draw_slab_rebar, six bars in a band");
-        ctx.Refused("draw_slab_rebar", """{"name":"CPM-SR2","story":""" + Q(slabStory) + ""","from":[1,1.5],"to":[11,1.5],"width_left":0.5,"bar_size":""" + Q(bar) + ""","material":"CPM-REBAR","total_bars":6,"max_spacing":0.2}""", "not both", "tool draw_slab_rebar says no to both a number of bars and a spacing");
+        ctx.Refused("draw_slab_rebar", """{"name":"CPM-SR2","story":""" + Q(slabStory) + ""","from":[1,1.5],"to":[5,1.5],"width_left":0.5,"bar_size":""" + Q(bar) + ""","material":"CPM-REBAR","total_bars":6,"max_spacing":0.2}""", "not both", "tool draw_slab_rebar says no to both a number of bars and a spacing");
         ctx.Tool("extra_definitions", "{}", a =>
         {
-            FieldContext.Expect(a["constraints"]!.AsArray().Count == 2 && a["vehicles"]!.AsArray().Count == 2 && a["strips"]!.AsArray().Count == 1 && a["tendons"]!.AsArray().Count == 2 && a["tendons"]![0]!["shape"]!.AsArray().Count > 2
-                && a["punching_overwrites"]!.AsArray().Count == 1 && a["openings"]!.AsArray().Count == 1 && a["slab_line_releases"]!.AsArray().Count == 1 && a["slab_rebar"]!.AsArray().Count == 1, "not all listed: " + a.ToJsonString());
+            // At least the ones the steps made (a real model may hold its own as well).
+            FieldContext.Expect(a["constraints"]!.AsArray().Count >= 2 && a["vehicles"]!.AsArray().Count >= 2 && a["strips"]!.AsArray().Count >= 1 && a["tendons"]!.AsArray().Count >= 2 && a["tendons"]!.AsArray().Any(t => t!["shape"]!.AsArray().Count > 2)
+                && a["punching_overwrites"]!.AsArray().Count >= 1 && a["openings"]!.AsArray().Count >= 1 && a["slab_line_releases"]!.AsArray().Count >= 1 && a["slab_rebar"]!.AsArray().Count >= 1, "not all listed: " + a.ToJsonString());
             if (joints.Count == 2) FieldContext.Expect(a["constraints"]![0]!["joints"]!.AsArray().Count == 2, "CPM-BODY's joints are not listed");
         });
     }
