@@ -163,11 +163,15 @@ try
             var output = Positional(2, "the file to write");
             var model = CsiProMax.ProgramFiles.ProgramModel.Open(input);
             var shapes = Option("--shapes") is { } sh ? CsiProMax.ProgramFiles.ProgramModel.Open(sh) : null;
+            // SAFE's .FDB holds the same records as ETABS's .EDB: --safe lets the edits work on one, for the read-back
+            // proof on SAFE's own files (Ahmed 2026-12-06: build the SAFE writer from the files we have).
+            if (args.Contains("--safe")) CsiProMax.ProgramFiles.EdbEdits.SafeProven = true;
             var edits = new CsiProMax.ProgramFiles.EdbEdits(model, shapes);
             var done = 0;
             for (var a = 3; a < args.Length; a++)
             {
                 if (args[a] == "--shapes") { a++; continue; }
+                if (args[a] == "--safe") continue;
                 // Names with spaces, as real models have them ("Fcp =40", "TOP ROOF"), go in double quotes (big modelling test, 2026-12-05).
                 var w = EditWords(args[a]);
                 double D(int k) => Number(w.Length > k ? w[k] : throw new UserError($"'{args[a]}' needs more values."), w[0]);
