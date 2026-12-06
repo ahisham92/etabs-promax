@@ -42,6 +42,16 @@ public sealed partial class EdbEdits
             // One exposure set at the Engine's angle (its first number); ETABS works the widths out on its run.
             if (windAngle is { } angle)
             {
+                // A record left with no exposure set (it held User Loads before, whose wind takes none: L05) gets the one
+                // empty set at the angle a first wind load has (404), and ETABS works the widths out on its run.
+                if (r[WExposure].Items is not { Count: > 1 } || r[WExposure].Items![1].Items is not { Count: > 0 })
+                {
+                    var exposure = Blank("WindExposure", 1);
+                    exposure.Field("NSets")!.Number = 1;
+                    var list = exposure.Items![1];
+                    list.Items = [Blank("WindExposureSet", 1)]; list.Rows = 1; list.Columns = 1;
+                    r[WExposure] = Named(exposure, r[WExposure].Name);
+                }
                 var sets = r[WExposure].Items is { Count: > 1 } ex ? ex[1].Items : null;
                 if (sets is not { Count: 1 } || sets[0].Items is not { Count: > 0 } set || set[0].Kind != Kind.Double)
                     throw Refused($"the wind of {pattern} at one angle, where its record has {sets?.Count ?? 0} exposure sets");
