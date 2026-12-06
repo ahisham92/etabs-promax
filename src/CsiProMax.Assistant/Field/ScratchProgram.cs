@@ -1054,6 +1054,7 @@ public sealed class ScratchProgram : IScratchWindow
             }) is null && _left) return false;
 
         // The Modeler's model, built in the blank model through the API, and saved: what the program's part then checks.
+        List<string> refusedFloors = [];
         if (build && ctx.Step($"build the Modeler's model from {Path.GetFileName(modelFile)} in it through the API", () =>
         {
             // First as SAFE's own File > Import does it, table by table; the object calls only when that brought nothing in.
@@ -1075,6 +1076,15 @@ public sealed class ScratchProgram : IScratchWindow
                 catch (EtabsException ex) { throw new EtabsException($"{ex.Message} Before that, {name}'s tables did not bring in every object: {F2kRebuild.ImportVerdict(tables)}"); }
                 if (built is JsonObject o) o["tables_first"] = tables;
             }
+            // Floors the program refused no longer end the build (the colleague's SAFE 22.7/23.1 field test, 0.4.110,
+            // 2026-12-05: one refused floor left no scratch model, so no one-change save and no reference data came
+            // back). What went in stays and is saved; the refusals are a FAIL step of their own below, and the model as
+            // the program holds it is saved with its own text export, so the next zip shows why.
+            if (built is JsonObject b && b["refused_floors"] is JsonArray r && r.Count > 0)
+            {
+                refusedFloors = r.Select(x => x?.ToString() ?? "").ToList();
+                b["floors_refused_capture"] = FloorsRefusedCapture(ctx, name, refusedFloors);
+            }
             ctx.Facts["safe.built"] = 1;
             // Saved in the file's units, so the model keeps the engineer's (Program Control CurrUnits, SAFE 20.1, 0.4.76).
             var answer = Convert.ToInt32(Ask(FileTimeout, "save the scratch model", m => { UnitsAsFile((object)m, F2kRebuild.UnitsOf(text)); return m.File.Save(target); },
@@ -1082,6 +1092,14 @@ public sealed class ScratchProgram : IScratchWindow
             if (answer != 0) throw new EtabsException($"{name} could not save the scratch model after building it (it answered {answer}).");
             return built;
         }) is null) return false;
+
+        // The floors the program refused, failed on their own: the build step above passed for what went in, and every
+        // step after it still runs on that model (colleague's SAFE field test, 0.4.110, 2026-12-05).
+        if (refusedFloors.Count > 0)
+            ctx.Fail($"every floor of {Path.GetFileName(modelFile)} goes in through the API",
+                $"{name} refused {refusedFloors.Count} floor(s); the rest of the model was built and saved, and the model as it stood is in "
+                + $"{ProgramFileSamples.FolderName}\\...\\{ModellingCaptures.EditsFolder}\\{FloorsRefusedFolder}: " + string.Join(" | ", refusedFloors.Take(6))
+                + (refusedFloors.Count > 6 ? $" | and {refusedFloors.Count - 6} more" : ""));
 
         // SAFE's API reads design strips and has no call to draw them: they go in through its strip table. A strip
         // table SAFE does not take fails this step only; the rest of SAFE's part still runs on the model built above.
@@ -1108,6 +1126,35 @@ public sealed class ScratchProgram : IScratchWindow
             });
         else ctx.Skip("reach the scratch window by its process id, as the Tools menu does", "its process could not be told apart from the other windows of the program");
         return true;
+    }
+
+    /// <summary>The folder, under the version's one-change saves, that holds the model as it stood when floors were refused.</summary>
+    internal const string FloorsRefusedFolder = "00 floors refused";
+
+    /// <summary>
+    /// The scratch model as the program holds it right after it refused floors, saved as its own file with the program's
+    /// own text export (.f2k for SAFE), in program-files\&lt;program&gt;-&lt;version&gt;\edits\00 floors refused: what the
+    /// program made of the build, so the next zip shows why it refused (Ahmed 2026-12-06, the colleague's next run is
+    /// the last). Never throws: what could not be made is said. The caller saves the scratch model under its own name after.
+    /// </summary>
+    private string FloorsRefusedCapture(FieldContext ctx, string name, List<string> refused)
+    {
+        try
+        {
+            var version = Link.Info().Version;
+            var folder = Path.Combine(ProgramFileSamples.FolderFor(ctx.Folder, _program, version), ModellingCaptures.EditsFolder, FloorsRefusedFolder);
+            Directory.CreateDirectory(folder);
+            var file = Path.Combine(folder, "cpm-field-test-floors-refused" + ModelExtension(_program));
+            var answer = Convert.ToInt32(Ask(FileTimeout, "save the model as it stood when floors were refused", m => m.File.Save(file),
+                $"{name} did not finish saving within {FileTimeout.TotalMinutes:0} minutes."));
+            var said = File.Exists(file) ? $"saved ({new FileInfo(file).Length / 1024} KB, answered {answer})" : $"not saved (answered {answer}, no file)";
+            var gather = new ReferenceData.Gather(_program, Link, Path.Combine(ctx.Folder, ReferenceData.FolderName, _program.Name), file, ProcessId);
+            said += "; " + ProgramFileSamples.Export(gather, ModellingCaptures.TextTypes(_program), Path.ChangeExtension(file, RealModelField.TextKinds(_program)[0]), "text export");
+            File.WriteAllText(Path.Combine(folder, "refused.md"), $"# Floors {name} refused\n\n{said}\n\n" + string.Join("\n", refused.Select(x => "- " + x)) + "\n",
+                new System.Text.UTF8Encoding(false));
+            return said;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { return $"not made ({ex.GetType().Name}: {ex.Message})"; }
     }
 
     /// <summary>The scratch model's name: "cpm-field-test-" and six characters no other run has.</summary>

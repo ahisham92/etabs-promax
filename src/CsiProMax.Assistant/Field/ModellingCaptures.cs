@@ -129,7 +129,8 @@ internal static class ModellingCaptures
         try
         {
             // 00: the scratch model as it is (with its analysis), then 01: unlocked, as every change needs.
-            Save("as it is", "the scratch model as the field test left it", new StringBuilder(), null);
+            try { Save("as it is", "the scratch model as the field test left it", new StringBuilder(), null); }
+            catch (Exception ex) when (ex is not OutOfMemoryException) { index.AppendLine($"- not saved, as it is: {ex.GetType().Name}: {Short(ex.Message)}"); n++; }
             var locked = false;
             try { locked = Convert.ToBoolean(g.Link.Raw("is the model locked", m => m.GetModelIsLocked())); } catch (Exception ex) when (ex is not OutOfMemoryException) { }
             if (locked)
@@ -142,7 +143,8 @@ internal static class ModellingCaptures
             var mark = new Marks();
             // The objects first: the kinds of change Ahmed's real ETABS model showed the writer had never seen (big test,
             // 2026-12-05) are each saved before the count or the time can run out on the table changes.
-            var edits = ObjectEdits(g, mark)
+            var objects = ObjectEdits(g, mark).ToList();
+            var edits = objects
                 .Concat(tables.Select(t => new Edit($"{t.Key}: every field of the first row", t.Key, (gg, log) => ChangeFirstRow(gg, t.Key, mark, log))))
                 .Concat(tables.Where(t => t.Named).Select(t => new Edit($"{t.Key}: a new row", t.Key, (gg, log) => AddRow(gg, t.Key, mark, log))))
                 .ToList();
@@ -155,15 +157,30 @@ internal static class ModellingCaptures
                 }
                 var log = new StringBuilder();
                 string what;
-                try { what = edit.Make(g, log); }
-                catch (Exception ex) when (ex is not OutOfMemoryException) { what = $"not taken ({ex.GetType().Name}: {Short(ex.Message)})"; }
+                // A change that needs a slab of the model is not made when the model has none (the program refused the
+                // floors, colleague's SAFE field test, 0.4.110, 2026-12-05): said why, and every other change still runs.
+                if (objects.Contains(edit) && NeedsArea(edit.Name) && !HasArea(g))
+                    what = "not taken (the scratch model has no area: the program refused its floors, see 00 floors refused)";
+                else
+                {
+                    try { what = edit.Make(g, log); }
+                    catch (Exception ex) when (ex is not OutOfMemoryException) { what = $"not taken ({ex.GetType().Name}: {Short(ex.Message)})"; }
+                }
                 if (what.StartsWith("not taken", StringComparison.Ordinal) || what.StartsWith("nothing", StringComparison.Ordinal))
                 {
                     index.AppendLine($"- not saved, {edit.Name}: {what}");
-                    if (log.Length > 0) File.AppendAllText(Path.Combine(root, "not taken.md"), $"## {edit.Name}\n\n{what}\n\n```\n{log}\n```\n\n", new UTF8Encoding(false));
+                    NotTaken(root, edit.Name, what, log);
                     continue;
                 }
-                Save(edit.Name, what, log, edit.Table.Length > 0 ? edit.Table : null);
+                // One save that fails (the program refused it, or its export threw) is said, and the next change runs.
+                try { Save(edit.Name, what, log, edit.Table.Length > 0 ? edit.Table : null); }
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+                {
+                    var why = $"changed ({what}) but not saved ({ex.GetType().Name}: {Short(ex.Message)})";
+                    index.AppendLine($"- not saved, {edit.Name}: {why}");
+                    NotTaken(root, edit.Name, why, log);
+                    n++;
+                }
             }
         }
         finally
@@ -172,6 +189,23 @@ internal static class ModellingCaptures
             OpenAgain(g);
         }
         return $"{ProgramFileSamples.FolderName}\\{Path.GetFileName(Path.GetDirectoryName(root))}\\{EditsFolder}: {saved} saves of {n} ({watch.Elapsed.TotalMinutes:0.0} minutes), see index.md";
+    }
+
+    /// <summary>One change not taken, with its reason, in "not taken.md"; never throws, so the next change still runs.</summary>
+    private static void NotTaken(string root, string name, string why, StringBuilder log)
+    {
+        try { File.AppendAllText(Path.Combine(root, "not taken.md"), $"## {name}\n\n{why}\n\n```\n{log}\n```\n\n", new UTF8Encoding(false)); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
+    /// <summary>An object change that works on a slab already in the model (not the ones that add a slab).</summary>
+    internal static bool NeedsArea(string edit) =>
+        Regex.IsMatch(edit, "(?i)(slab|area)") && !edit.StartsWith("a slab added", StringComparison.Ordinal);
+
+    private static bool HasArea(ReferenceData.Gather g)
+    {
+        try { return g.Link.Areas().Count > 0; }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { return true; }
     }
 
     /// <summary>A model table the program can import, with data in the scratch model; Named when its first field names its rows.</summary>
@@ -682,7 +716,7 @@ internal static class ModellingCaptures
 
     // ------------------------------------------------------------------ shared
 
-    private static List<(string Name, int Value)> TextTypes(CsiProgram program)
+    internal static List<(string Name, int Value)> TextTypes(CsiProgram program)
     {
         try { return ProgramFileSamples.FileTypes(program).Where(t => SafeRoundTrip.Texty(t.Name)).ToList(); }
         catch (Exception ex) when (ex is not OutOfMemoryException) { return []; }
