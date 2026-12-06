@@ -291,7 +291,8 @@ public sealed partial class EdbEdits
         f[33].Items = Enumerable.Range(0, 10).Select(_ => new Value { Kind = Kind.Byte, Number = 1 }).ToList();
         f[34].Items = Enumerable.Range(0, 10).Select(_ => new Value { Kind = Kind.Byte, Number = 1 }).ToList();
         SetDouble(f[37], 1);
-        // Two supports and one span whatever the columns along it (501 with a column half way holds the same).
+        // Two supports and one span whatever the columns along it (501 with a column half way holds the same; so do
+        // SAFE 23.01's strips with free ends and with up to eight columns, 2026-12-06).
         f[39].Number = 2;
         f[40].Items = [Blank("S_Support", 1), Blank("S_Support", 1)];
         var span = Blank("S_Span", 1);
@@ -300,13 +301,52 @@ public sealed partial class EdbEdits
         // The strip's story number (series one story: 1; run copy N06 LVL 03-TOC 4, N07-N11 LVL 02-TOC 5).
         f[42].Number = fa[JStory].Number; f[43].Number = 1;
         strips.Add(strip);
+        // A free end is often a joint drawn for the strip with nothing else connected (CPM-STRIP, 2026-12-06): it gets
+        // its lists of connected objects of the kinds another joint's hold and stays a user joint, as a tendon's new
+        // ends do (W01's 4788 and 4789).
+        foreach (var j in new[] { a, b })
+            if (Connections(j).Types.Items is null)
+            {
+                var like = joints.Select(Connections).FirstOrDefault(c => c.Types.Items is { Count: > 0 } && c.Numbers.Items is { Count: > 0 });
+                if (like.Types is null) throw NoTemplate("a joint with something connected");
+                var (types, numbers) = Connections(j);
+                types.Items = []; numbers.Items = [];
+                lonely.Add((j, like.Types.Items![0], like.Numbers.Items![0]));
+            }
         Connect(a, StripObject, strips.Count);
         Connect(b, StripObject, strips.Count);
         Changed();
     }
 
     const double OnLine = 1e-6;
-    const int MarkNormal = 0, MarkBandCorner = 1, MarkAreaCorner = 2, MarkSupport = 6;
+    const int MarkNormal = 0, MarkBandCorner = 1, MarkAreaCorner = 2, MarkFreeEnd = 3, MarkSupport = 6;
+
+    /// <summary>The support and span numbers of each station of a one-segment strip, from the stations' marks in order
+    /// (fields 4, 5 and 6 of a station): a support is numbered from 1 and reads the span on its left (-1 for the first)
+    /// and on its right (its own number, or -1 for the last support when the strip runs on past it to a free end); a
+    /// station between supports k and k + 1 reads span k twice, and one before the first support or after the last
+    /// reads -1 twice, the free ends too (mark 3). Settled from SAFE 23.01's own saves, whose strips end at slab edges
+    /// as well as at columns: the strips of the OF00-B1 061530 file (a support at one end and a free end, free at both
+    /// ends round one column, a column part way and a free end, none at all) and of the MX00 files (no column), with
+    /// the same station records ETABS 23.2 writes; ETABS's strips with columns at both ends read the same (Ahmed
+    /// 2026-12-06).</summary>
+    public static List<(long Support, long Left, long Right)> StripStationNumbers(IReadOnlyList<int> marks)
+    {
+        var count = marks.Count(m => m == MarkSupport);
+        var freeEnd = marks.Count > 0 && marks[^1] == MarkFreeEnd;
+        var numbers = new List<(long, long, long)>();
+        var support = 0;
+        foreach (var mark in marks)
+        {
+            if (mark == MarkSupport)
+            {
+                support++;
+                numbers.Add((support, support == 1 ? -1 : support - 1, support == count && freeEnd ? -1 : support));
+            }
+            else numbers.Add(support >= 1 && support < count ? (0, support, support) : (0, -1, -1));
+        }
+        return numbers;
+    }
 
     /// <summary>The station spacing and the cut offset of a new strip: the floor mesh's largest size and twice the merge
     /// tolerance (series 750 and 2 -> 4 mm; the run copy's N07-N11, 2026-12-05: 1 and 0.001 -> 0.002 m).</summary>
@@ -342,9 +382,10 @@ public sealed partial class EdbEdits
     /// broken at its ends and at each column on its line (supports, numbered from 1, mark 6) and where a corner of a
     /// floor or opening of its level falls along it (mark 2, also for corners away from the strip: CSA2 of 507 on
     /// y = 6 m breaks at 2 and 4 m from the opening at y 2-4 m). Each part is split into equal parts no longer than
-    /// 750. Each station has two cuts 4 before and after it, across the strip's width there. What the series did not
-    /// show is refused: an end without a column, a column within the strip's width off its line, a wall corner or a
-    /// beam crossing inside it.</summary>
+    /// 750. Each station has two cuts 4 before and after it, across the strip's width there. An end where no column
+    /// stands is a free end (mark 3), broken and cut the same way (SAFE 23.01's saves, 2026-12-06). What the captures
+    /// did not show is refused: a free end a column stands close to, a column within the strip's width off its line, a
+    /// wall corner or a beam crossing inside it.</summary>
     (List<Value> Stations, double Spacing) StripStations(long story, double x1, double y1, double x2, double y2, double z, double length, double width, double endWidth, List<Value> joints)
     {
         double ux = (x2 - x1) / length, uy = (y2 - y1) / length;
@@ -382,9 +423,24 @@ public sealed partial class EdbEdits
                 }
             }
         }
-        if (!supports.Any(t => t <= tolerance) || !supports.Any(t => t >= length - tolerance))
-            throw Refused("a strip with an end where no column stands; the series' strips ended at columns");
+        // An end where no column stands is a free end (mark 3), as SAFE 23.01 saves a strip that ends at a slab edge
+        // (Ahmed 2026-12-06: the every-button test's CPM-STRIP ends where no column stands). SAFE gave a free end a
+        // column stands close to (0.05 and 0.11 m off it, or 0.13 m past it) span 0 rather than -1, a rule its saves do
+        // not show the bounds of; such an end, a column within one station spacing of it on the line, is refused.
         var (spacing, offset) = StripMesh();
+        var startFree = !supports.Any(t => t <= tolerance);
+        var endFree = !supports.Any(t => t >= length - tolerance);
+        foreach (var frame in List(ObjectsSection, FrameList, "frames"))
+        {
+            if (frame.Items![FKind].Number != ColumnKind || !(startFree || endFree)) continue;
+            foreach (var j in (frame.Items[FJoints].Items ?? []).Select(Joint).Where(OnLevel))
+            {
+                if (Math.Abs(Across(j)) > tolerance) continue;
+                var t = Along(j);
+                if (startFree && Math.Abs(t) < spacing || endFree && Math.Abs(t - length) < spacing)
+                    throw Refused("a strip with a free end a column stands close to; SAFE's saves gave such an end a span of its own");
+            }
+        }
 
         // Two rules, by the floor mesh. A general mesh (the series, mm): every corner of a floor or opening of the level
         // projected along the strip, however far off it (mark 2). A rectangular mesh (the run copy, m; N07-N11,
@@ -413,19 +469,23 @@ public sealed partial class EdbEdits
                 if (t < -2 * offset || t > length + 2 * offset) continue;
                 if (Math.Abs(t) <= tolerance || Math.Abs(t - length) <= tolerance) continue;
                 if (t > length) throw Refused("a strip with an area corner just past its end; the captures showed one only before its start");
+                if (t < 0 && startFree) throw Refused("a strip with an area corner just before a free start; the captures showed one only before a column");
                 corners.Add((t, MarkBandCorner));
             }
         }
 
         // Break points in order, a support winning over a corner at the same place.
+        var startMark = startFree ? MarkFreeEnd : MarkSupport;
+        var endMark = endFree ? MarkFreeEnd : MarkSupport;
         var breaks = supports.Select(t => (t, mark: MarkSupport)).Concat(corners)
+            .Append((t: 0.0, mark: startMark)).Append((t: length, mark: endMark))
             .OrderBy(p => p.t).ThenByDescending(p => p.mark).ToList();
         var points = new List<(double t, int mark)>();
         foreach (var p in breaks)
             if (points.Count == 0 || p.t - points[^1].t > tolerance) points.Add(p);
-        var first = points.FindIndex(p => p.mark == MarkSupport);
-        points[first] = (0, MarkSupport);
-        points[^1] = (length, MarkSupport);
+        var first = points.FindIndex(p => p.mark == startMark);
+        points[first] = (0, startMark);
+        points[^1] = (length, endMark);
 
         var stations = new List<(double d, int mark)> { points[0] };
         for (var k = 1; k < points.Count; k++)
@@ -439,26 +499,14 @@ public sealed partial class EdbEdits
         var theta = Math.Atan2(y2 - y1, x2 - x1);
         double sin = Math.Sin(theta), cos = Math.Cos(theta);
         var list = new List<Value>();
-        var support = 0;
-        foreach (var (d, mark) in stations)
+        // Before the first support (N10: an area corner 0.0038 m before the start) both spans read -1.
+        var numbers = StripStationNumbers(stations.Select(p => p.mark).ToList());
+        foreach (var ((d, mark), (number, left, right)) in stations.Zip(numbers))
         {
             var station = Blank("S_StripStation", 2);
             var s = station.Items!;
             SetDoubles(s, (0, d), (1, x1 + d / length * (x2 - x1)), (2, y1 + d / length * (y2 - y1)), (3, z));
-            if (mark == MarkSupport)
-            {
-                support++;
-                s[4].Number = support;
-                s[5].Number = support == 1 ? -1 : support - 1;
-                s[6].Number = support;
-            }
-            else
-            {
-                // Before the first support (N10: an area corner 0.0038 m before the start) both read -1.
-                s[4].Number = 0;
-                s[5].Number = support == 0 ? -1 : support;
-                s[6].Number = support == 0 ? -1 : support;
-            }
+            s[4].Number = number; s[5].Number = left; s[6].Number = right;
             s[7].Number = mark;
             var w = width + d / length * (endWidth - width);
             s[8] = Named(StripCut(d - offset), s[8].Name);
