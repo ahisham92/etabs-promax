@@ -121,7 +121,8 @@ public sealed partial class EdbEdits
     /// 0, the overall depth in SlabThickness and the slab thickness, spacing, rib widths and rib axis in fields 28-33).</summary>
     public void AddSlabPropertyOfType(string name, string like, string slabType, string modeling, double thickness, Ribs? ribs)
     {
-        var type = slabType switch { "Slab" => 0, "Drop" => 1, "Ribbed" => 3, _ => throw Refused($"slab type {slabType}; the proven ones are Slab, Drop and Ribbed") };
+        // SAFE 20.1 also keeps a mat (5) and a footing (6) so (its saves of CPM-M30 and CPM-F24, safe20-edits5, Ehab 2026-12-06).
+        var type = slabType switch { "Slab" => 0, "Drop" => 1, "Ribbed" => 3, "Mat" when IsSafe20 => 5, "Footing" when IsSafe20 => 6, _ => throw Refused($"slab type {slabType}; the proven ones are Slab, Drop and Ribbed") };
         var model = modeling switch { "ShellThin" => 1, "ShellThick" => 2, _ => throw Refused($"modelling type {modeling}; the proven ones are ShellThin and ShellThick") };
         if (thickness <= 0) throw Refused($"a thickness of {N(thickness)}");
         if ((type == 3) != (ribs is not null)) throw Refused(type == 3 ? "a ribbed slab without its ribs" : "ribs on a slab that is not ribbed");
