@@ -165,6 +165,9 @@ public static partial class EdbSave
             var reversedText = E2kWriter.Write(before);
             foreach (var r in reverses)
             {
+                // Its hinges stay where they are along it: each relative distance x becomes 1 - x (ModelOps.Reverse).
+                reversedText = Regex.Replace(reversedText, @"^(\s*HINGEASSIGN\s+""" + Regex.Escape(r.From) + @"""\s+""" + Regex.Escape(r.Story) + @"""\s.*?\bRDISTANCE\s+)(\S+)",
+                    m => m.Groups[1].Value + (double.TryParse(m.Groups[2].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var x) ? E2kText.Number(1 - x) : m.Groups[2].Value), RegexOptions.Multiline);
                 string Connect(string label, string from, string to) => @"^(\s*LINE\s+)""" + Regex.Escape(label) + @"""(\s+BEAM\s+)""" + Regex.Escape(from) + @"""(\s+)""" + Regex.Escape(to) + @"""(.*)$";
                 if (r.From == r.To)
                     reversedText = Regex.Replace(reversedText, Connect(r.From, r.PointI, r.PointJ),
@@ -2108,12 +2111,6 @@ public static partial class EdbSave
         var found = new List<(string, string, string, string, string)>();
         if (file.Program.StartsWith("SAFE", StringComparison.Ordinal)) return found;
         static bool Level(LineObject? l) => l is { Kind: LineKind.Beam, StoriesBelowI: 0 } && l.PointI != l.PointJ;
-        bool Hinged(string label, string story)
-        {
-            if (PropertyDefs.HingesOf(was, label, story).Count == 0) return false;
-            refused.Add($"reversing beam {label} at {story}, which has hinges, is not written into the .EDB by the Engine yet (ETABS's own saves X01, X02 reversed beams without)");
-            return true;
-        }
         foreach (var l in now.Lines.Where(Level))
         {
             var stories = now.LineAssigns.Where(a => a.Label == l.Label).Select(a => a.Story).ToList();
@@ -2126,7 +2123,7 @@ public static partial class EdbSave
                     refused.Add($"reversing beam {l.Label} on {stories.Count} stories in one go is not written into the .EDB by the Engine yet");
                     continue;
                 }
-                if (!Hinged(l.Label, stories[0])) found.Add((l.Label, l.Label, stories[0], w.PointI, w.PointJ));
+                found.Add((l.Label, l.Label, stories[0], w.PointI, w.PointJ));
                 continue;
             }
             if (stories.Count != 1) continue;
@@ -2134,7 +2131,7 @@ public static partial class EdbSave
             var from = was.LineAssigns.Where(b => b.Story == story && !now.LineAssigns.Any(x => x.Label == b.Label && x.Story == story)
                     && was.Line(b.Label) is { } o && Level(o) && o.PointI == l.PointJ && o.PointJ == l.PointI && names.Frames.ContainsKey((b.Label, story)))
                 .Select(b => b.Label).ToList();
-            if (from.Count != 1 || Hinged(from[0], story)) continue;
+            if (from.Count != 1) continue;
             found.Add((from[0], l.Label, story, l.PointJ, l.PointI));
         }
         return found;

@@ -8,7 +8,7 @@ public sealed partial class EdbEdits
     /// <summary>Reverses a level beam, as ETABS 23.2 saved EditFrame.ChangeConnectivity(frame, J, I) on Ahmed's run copy
     /// (X01: beam B612 alone on its bay; X02: B1 on LVL 02-TOC, whose bay B1 two other stories use too). The frame keeps
     /// its place in the list, its curve, length, section, loads and the rest; only these change: its two joints swap,
-    /// its local axes are worked from J to I (axes 1 and 3 turn round, axis 2 stays up, BeamAxes gives ETABS's numbers
+    /// its hinges stay where they are along it (relative distance x to 1 - x), its local axes are worked from J to I (axes 1 and 3 turn round, axis 2 stays up, BeamAxes gives ETABS's numbers
     /// to the last digit with the zeros' signs), its auto mesh record's field 94 goes from 256 to 0, and it moves to a new
     /// bay at the end of the beam bay list, a copy of its old one with the plan points swapped, left selected, under the
     /// lowest free B label (B172 in both saves) or <see cref="NewLabel"/>. The old bay goes when no other frame uses it
@@ -39,6 +39,18 @@ public sealed partial class EdbEdits
         var turned = new[] { 0, 2, 3, 5 }.Select(k => -axes[k].Double).ToArray();
         BeamAxes(f[FAxes], turned[0], turned[2]);
         for (var k = 0; k < 4; k++) SetDouble(axes[new[] { 0, 2, 3, 5 }[k]], turned[k]);
+        // Its hinges, of any kind, stay where they are along it (as the Engine's reverse keeps them): each one's relative
+        // distance (field 2 of the hinge, as AddFrameHinge writes it) becomes 1 - x, and the list runs the other way so it
+        // stays in order along the frame.
+        if (f[FHinge].Field("Hinges") is { Items: { Count: > 0 } held } hinges)
+        {
+            foreach (var h in held)
+            {
+                if (h.Items is not { Count: > 2 } p) throw NoTemplate($"beam {frame}'s hinge with its relative distance");
+                SetDouble(p[2], 1 - p[2].Double);
+            }
+            hinges.Items = Enumerable.Reverse(held).ToList();
+        }
         if (f[FAutoMesh].Items?.ElementAtOrDefault(11)?.Items?.ElementAtOrDefault(3)?.Items is { Count: > 94 } mesh && mesh[94].Number == 256) mesh[94].Number = 0;
 
         if (!shared)
