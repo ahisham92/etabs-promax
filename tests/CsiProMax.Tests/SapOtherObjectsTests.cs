@@ -82,9 +82,10 @@ static class SapOtherObjectsTests
             StructureTools.All.Single(x => x.Name == "define_pier_spandrel").Invoke(JsonDocument.Parse("""{"kind":"spandrel","name":"S1"}""").RootElement, link);
             EtabsDesignTools.All.Single(x => x.Name == "set_connection_preferences").Invoke(JsonDocument.Parse("""{"code":"AISC 360-16"}""").RootElement, link);
         });
-        // general_reference_line and define_lane on P01 and D19011 (every-command test 2026-12-06): no SAP2000 save shows
-        // their .SDB records yet, so the .SDB save names the object and its menu once, not each row.
-        yield return ("sap2000 .SDB save: a general reference line and a lane are refused by name until a SAP2000 save shows their records", () =>
+        // define_lane on P01 and D19011 (every-command test 2026-12-06): no SAP2000 save shows its .SDB records yet, so the
+        // .SDB save names the object and its menu once, not each row. A general reference line is written now (sap-kinds-am
+        // R01, 2026-12-06), so it is not among them.
+        yield return ("sap2000 .SDB save: a lane is refused by name until a SAP2000 save shows its records; a general reference line is not", () =>
         {
             var was = new Dictionary<string, List<Dictionary<string, string>>>
             {
@@ -97,9 +98,8 @@ static class SapOtherObjectsTests
                 ["LANE DEFINITION DATA"] = [new() { ["Lane"] = "OLD", ["Frame"] = "1", ["Offset"] = "0", ["Width"] = "3" }, new() { ["Lane"] = "BTN LANE", ["Frame"] = "39", ["Offset"] = "1", ["Width"] = "2.5" }],
             };
             var u = CsiProMax.ProgramFiles.SdbSave.Uncaptured(was, now);
-            Check(u.Count == 2, "refusals: " + string.Join("; ", u.Select(x => x.What)));
-            Check(u[0].What.StartsWith("general reference line BTN REF (Draw > Draw General Reference Line", StringComparison.Ordinal) && u[0].Rows.Count == 3, "the reference line: " + u[0].What);
-            Check(u[1].What.StartsWith("lane BTN LANE (Define > Bridge Loads > Lanes", StringComparison.Ordinal) && u[1].Rows.Count == 1, "the lane: " + u[1].What);
+            Check(u.Count == 1, "refusals: " + string.Join("; ", u.Select(x => x.What)));
+            Check(u[0].What.StartsWith("lane BTN LANE (Define > Bridge Loads > Lanes", StringComparison.Ordinal) && u[0].Rows.Count == 1, "the lane: " + u[0].What);
             Check(CsiProMax.ProgramFiles.SdbSave.Uncaptured(was, was).Count == 0, "an unchanged lane was refused");
         });
         // A tendon section made by define_tendon_section is one draw_sap_object can use (every-command test 2026-12-06:

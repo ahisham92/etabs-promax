@@ -167,7 +167,7 @@ static class SdbEditsTests
     /// <summary>Two 6 m bays a storey of 3 m high: base joints 1-6, top joints 7-12, columns 1-6, six beams (none from
     /// 9 to 12), area 1 over the left bay; sections COL400, BM300x500, BM300x600; slab SLAB200; patterns DEAD and LIVE
     /// with their cases and MODAL; combination COMB1. Results marked as run when <paramref name="run"/>.</summary>
-    static byte[] Model(bool run = false, bool lineLoad = false)
+    internal static byte[] Model(bool run = false, bool lineLoad = false)
     {
         var root = new Value { Kind = Kind.Group, Items = Fields(Layouts.OfSection(1, Version)!) };
         Value L(string name) => root.Field(name)!;
