@@ -218,14 +218,40 @@ public sealed partial class EdbEdits
     /// <summary>Every frame and area load record (distributed, point, temperature; uniform, non-uniform, temperature).</summary>
     IEnumerable<Value> PatternLoads()
     {
+        // SAFE 20.1's Frame@14 and Shell@28 keep their load lists at other places (LoadListsAt, ShellField).
         foreach (var f in ItemsAt(ObjectsSection, FrameList))
-            if (f.Items is { Count: > FLoads2 } fi)
+            if (f.Format == Safe20Frame && IsSafe20 && f.Items is { } sf)
+            {
+                foreach (var k in LoadListsAt(f)) foreach (var load in sf[k].Items ?? []) yield return load;
+            }
+            else if (f.Items is { Count: > FLoads2 } fi)
                 foreach (var k in new[] { FPointLoads, FLoads, FLoads2 })
                     foreach (var load in fi[k].Items ?? []) yield return load;
         foreach (var a in ItemsAt(ObjectsSection, ShellList))
             if (a.Items is { } ai)
                 foreach (var k in new[] { SUniformLoads, SNonUniformLoads, STemperatureLoads })
-                    if (ai.Count > k) foreach (var load in ai[k].Items ?? []) yield return load;
+                    if (ai.Count > ShellField(a, k)) foreach (var load in ai[ShellField(a, k)].Items ?? []) yield return load;
+    }
+
+    /// <summary>Takes every frame, area and joint load in a pattern off its object, before the pattern itself is
+    /// deleted, as SAFE 20.1 does when a pattern in use is deleted (safe20-edits5/02, Ehab 2026-12-06). Only SAFE 20.1's
+    /// own file is proven.</summary>
+    public void RemovePatternLoads(string pattern)
+    {
+        if (!IsSafe20) throw Refused($"taking the loads of pattern {pattern} off their objects; it is proven on SAFE 20.1's own file");
+        var at = List(LoadsSection, LoadPatternList, "load patterns").FindIndex(p => p.Items![0].Text == pattern) + 1;
+        if (at == 0) throw new InvalidDataException($"The model has no load pattern {pattern}.");
+        var lists = new List<Value>();
+        foreach (var f in ItemsAt(ObjectsSection, FrameList)) if (f.Items is { } fi && f.Format == Safe20Frame) lists.AddRange(LoadListsAt(f).Select(k => fi[k]));
+        foreach (var a in ItemsAt(ObjectsSection, ShellList)) if (a.Items is { } ai) lists.AddRange(new[] { SUniformLoads, SNonUniformLoads, STemperatureLoads }.Select(k => ai[ShellField(a, k)]));
+        foreach (var j in ItemsAt(ObjectsSection, JointList)) if (j.Items is { Count: > JForces } ji) lists.Add(ji[JForces]);
+        foreach (var list in lists)
+        {
+            if (list.Items is not { } items) continue;
+            // A joint force keeps its pattern's place in its third field (JointForceLoad@1, AddJointForce).
+            if (items.RemoveAll(l => (l.Class == "JointForceLoad" ? l.Items![2] : l.Field("LoadPattern"))?.Number == at) > 0 && items.Count == 0) list.Items = null;
+        }
+        Changed();
     }
 
     /// <summary>A list of a section, empty where the section keeps none.</summary>
