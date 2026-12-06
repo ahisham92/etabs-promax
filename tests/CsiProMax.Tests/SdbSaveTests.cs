@@ -89,7 +89,9 @@ static class SdbSaveTests
         yield return ("sdb save: an Engine run in the file's own version takes the edits into a copy of the .SDB", () =>
         {
             var model = SdbSave.Open(Sdb("B00-pile-26"));
-            model.LoadPatterns.Add(new LoadPattern { Name = "ENGINE RUN", Type = "Dead", SelfWeight = 0 });
+            // A Live pattern: a new Dead pattern's design limit-state entry was not in a save, so the writer refuses it on
+            // a model with limit-state case lists (sap-cmd2, 2026-12-06).
+            model.LoadPatterns.Add(new LoadPattern { Name = "ENGINE RUN", Type = "Live", SelfWeight = 0 });
             var copy = Out("run-copy");
             var (path, lines) = CsiProMax.Assistant.Tools.EngineRun.EditIntoCopy(CsiProMax.Assistant.Etabs.CsiProgram.Sap2000, Sdb("B00-pile-26"), model, copy);
             Check(path == copy && lines.Count == 1, "not written: " + string.Join("; ", lines));

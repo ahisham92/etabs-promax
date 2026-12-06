@@ -24,6 +24,9 @@ static class EdbNewSlabSectionTests
             ("edb save: a wall opening drawn in a wall of the run copy is written", """add_wall_openings|{"openings":[{"wall":"W29@ST-00-GF-TOC","from":0.5,"sill":0.5,"width":1,"height":1.5}]};;SAVE"""),
             // ...and the wall divided round it into 8 pieces, as the every-button test does (R37 holds ETABS's own pieces).
             ("edb save: a wall divided for its opening on the run copy is written", """add_wall_openings|{"openings":[{"wall":"W29@ST-00-GF-TOC","from":0.5,"sill":0.5,"width":1,"height":1.5}]};;divide_walls_for_openings|{"objects":["W29@ST-00-GF-TOC"]};;SAVE"""),
+            // A floor drawn in the same save as it joins a group the file has (Drop): the member goes in by the name the
+            // writer gives the new floor (every-button rerun 2026-12-06: GROUP "Drop" AREA "F57" refused after F57 was redrawn).
+            ("edb save: a new floor put into a group the file has is written on the run copy", """add_slabs|{"outlines":[[[300,300],[306,300],[306,305],[300,305]]],"stories":["LVL 02-TOC"],"section":"D600"};;assign_group_data|{"group":"Drop","objects":["LAST_AREA"]};;SAVE"""),
             ("edb save: a new diaphragm and pier label given to a floor and a wall in the same save are written on the run copy", """define_diaphragm|{"name":"CPM-D2","semi_rigid":true};;assign_diaphragm_data|{"objects":["F57@LVL 02-TOC"],"diaphragm":"CPM-D2"};;define_pier_spandrel|{"kind":"pier","name":"CPM-P1"};;assign_pier_spandrel_data|{"objects":["W29@ST-00-GF-TOC"],"pier":"CPM-P1"};;SAVE"""),
             // Auto Relabel All, then walls drawn in the same save: the new walls take labels the relabel took off the file's
             // walls (W259, W260 in the every-button test 2026-12-06), written once the relabel has freed them.
@@ -54,11 +57,15 @@ static class EdbNewSlabSectionTests
         ctx.Offer(EtabsDefineTools.All);
         ctx.Offer(DetailingTools.All);
         ctx.Offer(EtabsDesignTools.All);
+            System.Text.Json.Nodes.JsonNode? last = null;
             foreach (var step in steps.Split(";;"))
             {
                 var bar = step.IndexOf('|');
                 if (step.Trim() == "SAVE") { var said = engine.SaveIntoOpenedFile() ?? ""; if (!said.StartsWith("Saved")) throw new Exception("not saved: " + said); continue; }
-                ctx.Tool(step[..bar].Trim(), step[(bar + 1)..]);
+                // LAST_AREA: the first object the tool before gave back ("names"), as label@story.
+                var args = step[(bar + 1)..];
+                if (args.Contains("LAST_AREA") && last?["names"]?[0]?.GetValue<string>() is { } made) args = args.Replace("LAST_AREA", made);
+                last = ctx.Tool(step[..bar].Trim(), args);
             }
             if (ctx.Steps.FirstOrDefault(st => !st.Ok) is { } bad) throw new Exception(bad.Name + ": " + bad.Detail);
             File.Delete(work);

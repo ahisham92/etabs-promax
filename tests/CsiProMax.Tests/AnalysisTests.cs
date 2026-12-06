@@ -227,7 +227,11 @@ static class AnalysisTests
             var joint = m.LineAssigns.First(x => m.Line(x.Label)!.Kind == LineKind.Column) is var col ? m.Line(col.Label)!.PointJ + "@" + col.Story : "";
             Run(link, "assign_object_loads", new { kind = "frame_temperature", pattern = "TEMP", objects = new[] { beam }, values = new { temperature = 25, gradient = 5 } });
             Run(link, "assign_object_loads", new { kind = "shell_temperature", pattern = "TEMP", objects = new[] { floor }, values = new { temperature = -15 } });
+            // ETABS has no strain load (request 21, 2026-12-06): refused on an ETABS model, taken on one made for SAP2000.
+            Refused(link, "assign_object_loads", new { kind = "frame_strain", pattern = "TEMP", objects = new[] { beam }, values = new { strain = 0.0002 } }, "no strain loads");
+            m.Target = ProgramOptions.Sap2000;
             Run(link, "assign_object_loads", new { kind = "frame_strain", pattern = "TEMP", objects = new[] { beam }, values = new { strain = 0.0002 } });
+            m.Target = ProgramOptions.Etabs;
             Run(link, "assign_object_loads", new { kind = "frame_point", pattern = "Live", objects = new[] { beam }, values = new { value = 40, distance = 0.25 } });
             Run(link, "assign_object_loads", new { kind = "frame_trapezoid", pattern = "Live", objects = new[] { beam }, values = new { start = 2, end = 6, from = 0, to = 1 } });
             Run(link, "assign_object_loads", new { kind = "frame_uniform", pattern = "Live", objects = new[] { beam }, values = new { value = 3 }, dir = "X" });

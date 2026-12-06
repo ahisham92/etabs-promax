@@ -328,8 +328,10 @@ public static class SdbSave
             var (gone, added) = table.Equals("CONNECTIVITY - AREA", StringComparison.OrdinalIgnoreCase)
                 ? Diff((file.GetValueOrDefault(table) ?? []).Select(Turned).ToList(), (engine.GetValueOrDefault(table) ?? []).Select(Turned).ToList())
                 : Diff(file.GetValueOrDefault(table) ?? [], engine.GetValueOrDefault(table) ?? []);
-            // The load case of a pattern the Engine added is SAP2000's own (EdbSave does the same for ETABS's LOADCASE line).
-            bool Own(Dictionary<string, string> r) => addedPatterns is { Count: > 0 } && (table.StartsWith("LOAD CASE", StringComparison.OrdinalIgnoreCase) || table.StartsWith("CASE -", StringComparison.OrdinalIgnoreCase))
+            // The load case of a pattern the Engine added is SAP2000's own (EdbSave does the same for ETABS's LOADCASE line),
+            // and so are its entries in the design limit-state lists (AUTO COMBINATION OPTION DATA 02, written as SAP2000's
+            // saves D01-D03 show: pile model, 2026-12-06).
+            bool Own(Dictionary<string, string> r) => addedPatterns is { Count: > 0 } && (table.StartsWith("LOAD CASE", StringComparison.OrdinalIgnoreCase) || table.StartsWith("CASE -", StringComparison.OrdinalIgnoreCase) || table.StartsWith("AUTO COMBINATION OPTION DATA", StringComparison.OrdinalIgnoreCase))
                 && addedPatterns.Any(p => r.Values.Contains(p, StringComparer.Ordinal));
             foreach (var r in gone) if (!Own(r) && !Plain(table, r)) list.Add($"only in the file: {table}: {Row(r)}");
             foreach (var r in added) if (!Own(r) && !Plain(table, r)) list.Add($"only in the Engine: {table}: {Row(r)}");
@@ -369,7 +371,7 @@ public static class SdbSave
     /// <summary>SAP2000's load directions as its tables name them, and the numbers its API (and the file) keep.</summary>
     static readonly Dictionary<string, long> Directions = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["1"] = 1, ["2"] = 2, ["3"] = 3, ["X"] = 4, ["Y"] = 5, ["Z"] = 6, ["X Projected"] = 7, ["Y Projected"] = 8, ["Z Projected"] = 9, ["Gravity"] = 10, ["Gravity Projected"] = 11,
+        ["1"] = 1, ["2"] = 2, ["3"] = 3, ["X"] = 4, ["Y"] = 5, ["Z"] = 6, ["X Projected"] = 7, ["Y Projected"] = 8, ["Z Projected"] = 9, ["Gravity"] = 10, ["Gravity Projected"] = 11, ["Grav Proj"] = 11, // "Grav Proj": SAP2000's own word for 11 (sap-cmd2 D11 .$2k, 2026-12-06)
     };
 
     /// <summary>The tables each step reads; a difference in any other table is refused by name.</summary>
@@ -434,6 +436,18 @@ public static class SdbSave
             // A Quake or Wind pattern with no auto lateral load (AutoLoad=None in SAP2000's own export) is written like a
             // Live or Other one with its own type (sap-cmd C02 to C05, Ahmed 2026-12-06); an auto lateral load is not.
             var noAuto = !r.ContainsKey("AutoLoad") || type is "Quake" or "Wind" && S(r, "AutoLoad") == "None";
+            // A Quake pattern with an ASCE 7-16 auto seismic load: the pattern as above, then its row of "AUTO SEISMIC -
+            // ASCE 7-16" written by SdbEdits.SetAutoSeismicAsce716, which names any value no save has shown (sap-cmd2 D04,
+            // D06, Ahmed 2026-12-06). Any other code's auto load is not written.
+            SdbAsce716? asce716 = null;
+            if (!noAuto && type == "Quake" && S(r, "AutoLoad") == "ASCE 7-16"
+                && ByKey(now, "AUTO SEISMIC - ASCE 7-16", "LoadPat").TryGetValue(name, out var auto))
+            {
+                Handled("AUTO SEISMIC - ASCE 7-16", auto);
+                asce716 = new SdbAsce716(S(auto, "Dir"), D(auto, "PercentEcc"), S(auto, "PeriodCalc"), S(auto, "CtAndX"), S(auto, "UserZ") == "Yes",
+                    D(auto, "R"), D(auto, "Omega"), D(auto, "Cd"), D(auto, "I"), D(auto, "Ss"), D(auto, "S1"), D(auto, "TL"), S(auto, "SiteClass"), D(auto, "Fa"), D(auto, "Fv"));
+                noAuto = true;
+            }
             if (like is null || !noAuto) { No($"load pattern {name} ({type})"); continue; }
             long? designType = S(like, "DesignType").Equals(type, StringComparison.OrdinalIgnoreCase) ? null : type switch { "Super Dead" => 2, "Live" => 3, "Quake" => 5, "Wind" => 6, "Other" => 8, _ => -1 };
             if (designType == -1) { No($"load pattern {name} ({type})"); continue; }
@@ -441,6 +455,7 @@ public static class SdbSave
             addedPatterns.Add(name);
             owned.Add(("Case", name)); owned.Add(("LoadPat", name));
             Do($"add load pattern {name} ({type})", e => e.AddLoadPattern(name, from, designType));
+            if (asce716 is { } seismic) Do($"load pattern {name}: ASCE 7-16 auto seismic load", e => e.SetAutoSeismicAsce716(name, seismic));
             // Its own self weight multiplier, as SAP2000's table edit sets it (SdbEdits.ProvenFields, x022).
             if (S(like, "SelfWtMult") != self) Do($"load pattern {name}: self weight multiplier {self}", e => e.SetField("LOAD PATTERN DEFINITIONS", e.FindRow("LOAD PATTERN DEFINITIONS", "LoadPat", name), "SelfWtMult", self));
         }
@@ -640,8 +655,12 @@ public static class SdbSave
                 }
                 else
                 {
+                    // Directions 1 to 3 are along the area's local axes (CoordSys Local), the rest in the system named
+                    // (sap-cmd2 D07 to D12, 2026-12-06); AddAreaLoad refuses what no save showed.
                     var v = D(r, "UnifLoad");
-                    Do($"area {obj}: {N(v)} {S(r, "Dir")} in {pattern}", e => e.AddAreaLoad(obj, pattern, v, dir));
+                    var system = S(r, "CoordSys");
+                    if ((dir is 1 or 2 or 3) != (system == "Local")) { No($"area {obj}: load {Row(r)}"); continue; }
+                    Do($"area {obj}: {N(v)} {S(r, "Dir")} in {pattern}", e => e.AddAreaLoad(obj, pattern, v, dir, system == "Local" ? "GLOBAL" : system));
                 }
             }
         }

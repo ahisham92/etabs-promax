@@ -285,15 +285,17 @@ public static partial class EdbSave
         }
         // A code load reads back as ETABS's own automatic load line, not as the Engine's story forces: the forces are the
         // Engine's preview of what ETABS works out on its run, and its line must be in the file as planned.
-        differ = differ.Where(d => !AutoDifference(d, target, autos)).ToList();
+        differ = differ.Where(d => !AutoDifference(d, target, autos) && !StrainLoadLine(d)).ToList();
         var backAuto = AutoLines(back);
         foreach (var (pattern, expected) in autos)
             if (expected.Length > 0 ? !(backAuto.TryGetValue(pattern, out var got) && Covers(got, expected)) : backAuto.ContainsKey(pattern))
                 differ.Add(expected.Length > 0 ? $"the code load of {pattern} did not read back as {expected}" : $"the code load of {pattern} is still in the file");
         static string Releases(StructuralModel m) => string.Join("\n", SlabDefs.LineReleases(m).Select(r => r.ToString()).Order(StringComparer.Ordinal));
         var rowLinks = RowLinks(before, target);
-        differ = differ.Where(d => !FixedLinkLine(d, target, rowLinks)).ToList();
+        var sapLinks = SapLinks(before, target);
+        differ = differ.Where(d => !FixedLinkLine(d, target, rowLinks) && !FixedLinkLine(d, target, sapLinks)).ToList();
         differ.AddRange(LinkRowDifferences(target, rowLinks, bytes));
+        differ.AddRange(SapLinkDifferences(target, sapLinks, bytes));
         differ.AddRange(NotesDifferences(target, bytes));
         differ.AddRange(AcceptLinkDifferences(target, AcceptLinks(before, target).Keys, bytes));
         var writtenHinges = new Lazy<ProgramModel>(() => ProgramModel.Open(ProgramFile.Read(bytes)));
@@ -803,6 +805,15 @@ public static partial class EdbSave
                 var npMods = FrameModifiers(f.Lines);
                 nonprismaticWritten.Add(f.Name);
                 Do($"add nonprismatic section {f.Name} of {segments.Count} segment(s)", e => { e.AddNonprismaticSection(f.Name, segments); e.SetFrameSectionModifiers(f.Name, npMods); });
+                continue;
+            }
+            // A steel angle (EdbEdits.AddSteelAngle, V01 of the big test; every-button test 2026-12-06, CPM-ANGLE), on the same
+            // copy as a steel I; legs or thicknesses that differ are refused by name there.
+            if (f.Shape == "Steel Angle" && (was.FrameSections.LastOrDefault(Rect) ?? was.FrameSections.LastOrDefault()) is { } angleLike)
+            {
+                if (f.Number("D") is not { } ad || f.Number("B") is not { } ab || f.Number("TF") is not { } atf || f.Number("TW") is not { } atw) { No($"frame section {f.Name} ({f.Shape})"); continue; }
+                var amods = FrameModifiers(f.Lines);
+                Do($"add {f.Shape} {f.Name}", e => { e.AddSteelAngle(f.Name, angleLike.Name, f.Material, ad, ab, atf, atw); e.SetFrameSectionModifiers(f.Name, amods); });
                 continue;
             }
             // A steel I with equal flanges or a steel pipe, built on a copy of the last frame section of the file
@@ -1445,6 +1456,9 @@ public static partial class EdbSave
                 var type = E2kText.Value(l.Tokens, "TYPE");
                 var dir = E2kText.Value(l.Tokens, "DIR");
                 var pattern = l.Pattern;
+                // A strain load is SAP2000's own (ETABS 23.2 has none: request 21, 2026-12-06), kept while the model was
+                // made for SAP2000: no ETABS input, so no change to the .EDB (as SAP2000's own object tables, PR 613).
+                if (type == "STRAIN") continue;
                 if (unique is null) { No($"{label}: load {string.Join(" ", l.Tokens)}"); continue; }
                 if (type == "UNIFF" && dir == "GRAV" && Number(l.Tokens, "FVAL") is { } v && l.Tokens.Count == 8)
                 {
@@ -1611,6 +1625,18 @@ public static partial class EdbSave
                 // A nonlinear link the Engine holds as its form's rows is written from them (batch I, I01).
                 if (rowLinks.Contains(link) && def is not null && linearLike is not null && lines.All(l => LinkWords.IsMatch(l)) && LinkFromRows(now, link, out _) is { } spec)
                 { Do($"add {def.Type.ToLowerInvariant()} link {link}", e => e.AddNonlinearLink(link, linearLike, spec.Type, spec.Common, spec.Dirs)); continue; }
+                // A link SAP2000's forms made (kept while the model was made for SAP2000, set_model_program) is the same
+                // link in ETABS's own form, field for field (SapLinkRows): written from those rows, read back as them.
+                if (def is not null && linearLike is not null && lines.All(l => LinkWords.IsMatch(l)) && SapLinkRows(now, link, out var sapWhy) is { } sapRows)
+                {
+                    if (sapWhy is null && SapLinkFromRows(now, link, out sapWhy) is { } sap)
+                    {
+                        if (sap.Linear is { } lin) Do($"add linear link {link} from SAP2000's form", e => e.AddLinearLinkFromRows(link, linearLike, lin));
+                        else Do($"add {sapRows.Table[EtabsLinkTables.Prefix.Length..].ToLowerInvariant()} link {link} from SAP2000's form", e => e.AddNonlinearLink(link, linearLike, sap.Nonlinear!.Value.Type, sap.Nonlinear.Value.Common, sap.Nonlinear.Value.Dirs));
+                    }
+                    else No($"link property {link} ({def.Type}: {sapWhy})");
+                    continue;
+                }
                 if (def is null || type == 0 || linearLike is null || dofs!.Any(d => d.Dof < 0) || lines.Any(l => !LinkWords.IsMatch(l)))
                 { No($"link property {link} ({def?.Type ?? "?"})"); continue; }
                 Do($"add {def.Type.ToLowerInvariant()} link {link}", e => e.AddLinearLink(link, linearLike!, dofs!, type));
@@ -1800,17 +1826,27 @@ public static partial class EdbSave
         {
             var gname = Uq(byGroup.Key);
             var gj = new List<string>(); var gf = new List<string>(); var ga = new List<string>(); var taken = new List<string>();
+            // Members this same save makes (a floor redrawn by replace floors, then relabelled; a frame or wall drawn
+            // new): put in by the name the writer gives them, once they are in (every-button test 2026-12-06, Ahmed:
+            // GROUP "Drop" AREA "F57" after replace floors).
+            var lateF = new List<(string, string)>(); var lateA = new List<(string, string)>();
             foreach (var (text, m) in byGroup)
             {
                 var key = (Uq(m[3]), Uq(m[4]));
-                if (m[2] == "LINE" && names.Frames.TryGetValue(key, out var fn)) gf.Add(fn);
+                if (m[2] == "LINE" && planned.Contains(("frame", key.Item1, key.Item2))) lateF.Add(key);
+                else if (m[2] == "AREA" && planned.Contains(("area", key.Item1, key.Item2))) lateA.Add(key);
+                else if (m[2] == "LINE" && names.Frames.TryGetValue(key, out var fn)) gf.Add(fn);
                 else if (m[2] == "POINT" && names.Joints.TryGetValue(key, out var jn)) gj.Add(jn);
                 else if (m[2] == "AREA" && names.Areas.TryGetValue(key, out var an)) ga.Add(an);
                 else continue;
                 taken.Add(text);
             }
             if (taken.Count == 0) continue;
-            Do($"group {gname}: {taken.Count} member(s) added", e => e.AddToGroup(gname, gj, gf, ga));
+            if (gj.Count + gf.Count + ga.Count > 0) Do($"group {gname}: {gj.Count + gf.Count + ga.Count} member(s) added", e => e.AddToGroup(gname, gj, gf, ga));
+            if (lateF.Count + lateA.Count > 0)
+                Late($"group {gname}: {lateF.Count + lateA.Count} new member(s) added", e => e.AddToGroup(gname, [],
+                    lateF.Select(k => newFrames.GetValueOrDefault(k) ?? throw new NotSupportedException($"frame {k.Item1} at {k.Item2} in group {gname}: the frame was not made")).ToList(),
+                    lateA.Select(k => newAreas.GetValueOrDefault(k) ?? throw new NotSupportedException($"area {k.Item1} at {k.Item2} in group {gname}: the area was not made")).ToList()));
             takenLines.UnionWith(taken);
         }
         // A new design strip of one span, the same width either side at each end, with the design values ETABS gives one.
@@ -2183,6 +2219,16 @@ public static partial class EdbSave
     /// </summary>
     /// <summary>A wall auto select list in the text model: SHELLPROP ... AUTOSELECTLIST "Yes" (L13).</summary>
     static bool IsWallAutoSelect(ShellSection s) => s.Get("AUTOSELECTLIST") == "Yes";
+
+    /// <summary>The Engine's strain load on a frame or shell, which ETABS has no place for (SAP2000's own; ETABS 23.2 has
+    /// no strain load in its API, tables or menus, request 21 on Ahmed's PC 2026-12-06): no difference in the read-back.</summary>
+    static bool StrainLoadLine(string difference)
+    {
+        const string engine = "only in the Engine: ";
+        if (!difference.StartsWith(engine, StringComparison.Ordinal)) return false;
+        var t = E2kText.Tokenize(difference[engine.Length..]);
+        return t.Count > 0 && t[0] is "LINELOAD" or "AREALOAD" or "SHELLLOAD" && E2kText.Value(t, "TYPE") == "STRAIN";
+    }
 
     public static List<string> TableRowRefusals(StructuralModel before, StructuralModel target)
     {

@@ -261,7 +261,8 @@ public static class DefineTables
             var dof = (r.GetValueOrDefault("DOF") ?? "").ToUpperInvariant();
             if (!PropertyDefs.LinkDofs.Contains(dof) || dofs.ContainsKey(dof)) continue;
             var rot = dof[0] == 'R';
-            dofs[dof] = (D(r, rot ? "RotKE" : "TransKE"), D(r, rot ? "RotCE" : "TransCE"));
+            // A fixed direction holds as ETABS's own does (EtabsLinkTables.FixedStiffness), not as a free one of stiffness 0.
+            dofs[dof] = StructureExtras.Yes(r, "Fixed", false) ? (EtabsLinkTables.FixedStiffness, 0) : (D(r, rot ? "RotKE" : "TransKE"), D(r, rot ? "RotCE" : "TransCE"));
         }
         if (dofs.Count == 0) dofs["U1"] = (0, 0);
         PropertyDefs.SetLink(m, name, PropertyDefs.EngineLinkType(row.GetValueOrDefault("LinkType") ?? ""), dofs);
