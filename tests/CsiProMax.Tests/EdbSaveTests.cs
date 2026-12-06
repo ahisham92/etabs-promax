@@ -390,6 +390,28 @@ static class EdbSaveTests
         });
 
         // Draw > Draw Braces (add_braces) on the top story across the model's plan, as the every-button test draws it.
+        // Joint Assignments - Floor Meshing Option on joints the file has (every-command test 2026-12-06: define_table_rows set
+        // four LVL 02-TOC joints to Yes, and nothing wrote them): written into the joints' field 48, read back as set.
+        yield return ("edb save: a joint's floor meshing option is written", () =>
+        {
+            var model = EdbSave.Open(copy);
+            static bool In(PointAssign a) => a.Extra.Any(l => l.Contains("INCLUDEINANALYSISMESH"));
+            // Joints out of the mesh go in; one in it goes out.
+            var outOf = model.PointAssigns.Where(a => !In(a)).Take(3).ToList();
+            var inIt = model.PointAssigns.First(In);
+            foreach (var a in outOf) a.Extra.Add(["INCLUDEINANALYSISMESH", "\"Yes\""]);
+            inIt.Extra.RemoveAll(l => l.Contains("INCLUDEINANALYSISMESH"));
+            var (story, points) = ("", outOf.Select(a => a.Point + "@" + a.Story).ToList());
+            var r = EdbSave.Save(copy, model, Out("floor-mesh"));
+            Check(r.Written, $"not written ({story}, {string.Join(" ", points)}): edits {string.Join("; ", r.Edits)}; refused " + string.Join("; ", r.Refused));
+            var back = EdbSave.Open(Out("floor-mesh"));
+            foreach (var a in outOf)
+                Check(back.PointAssigns.Any(b => b.Point == a.Point && b.Story == a.Story && In(b)), $"joint {a.Point} at {a.Story} not in the mesh when read back");
+            Check(!back.PointAssigns.Any(b => b.Point == inIt.Point && b.Story == inIt.Story && In(b)), $"joint {inIt.Point} at {inIt.Story} still in the mesh");
+            var again = EdbSave.Save(Out("floor-mesh"), back, Out("floor-mesh-2"));
+            Check(again.Edits.Count == 0 && again.Refused.Count == 0, "second save: " + string.Join(" | ", again.Refused.Concat(again.Edits)));
+        });
+
         yield return ("edb save: a new brace on new joints is written", () =>
         {
             var model = EdbSave.Open(copy);
