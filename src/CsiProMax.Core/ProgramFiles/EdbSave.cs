@@ -164,6 +164,34 @@ public static partial class EdbSave
                 before = WithTables(E2kReader.Read(movedText), before);
             }
         }
+        // A plan line of beams whose one end the Engine moved to another plan point, the label kept (reshape_object,
+        // align_joints: every Engine command on 00-base wrote nothing, 2026-12-06): each beam's end goes onto the joint at
+        // that point on its story (added first where the file has none), as ETABS 23.2's ChangeConnectivity saved it
+        // (joint-moves M03), and the bay keeps its label. The rest of the plan sees the file's model with the line moved.
+        var endMoves = new List<(string Label, int End, string Point, List<string> Stories)>();
+        var endPointsNew = new HashSet<string>(StringComparer.Ordinal);
+        if (!file.Program.StartsWith("SAFE", StringComparison.Ordinal))
+        {
+            foreach (var n in planned.Lines.Where(l => l.Kind == LineKind.Beam && l.StoriesBelowI == 0))
+                if (before.Line(n.Label) is { Kind: LineKind.Beam, StoriesBelowI: 0 } w && (w.PointI == n.PointI) != (w.PointJ == n.PointJ)
+                    && names.Frames.Keys.Where(k => k.Label == n.Label).Select(k => k.Story).ToList() is { Count: > 0 } stories
+                    && stories.All(st => planned.LineAssigns.Any(x => x.Label == n.Label && x.Story == st)))
+                    endMoves.Add((n.Label, w.PointI == n.PointI ? 1 : 0, w.PointI == n.PointI ? n.PointJ : n.PointI, stories));
+            if (endMoves.Count > 0)
+            {
+                var movedText = E2kWriter.Write(before);
+                foreach (var (label, end, point, _) in endMoves)
+                {
+                    var w = before.Line(label)!;
+                    var (pi, pj) = end == 0 ? (point, w.PointJ) : (w.PointI, point);
+                    movedText = Regex.Replace(movedText, @"^(\s*LINE\s+)""" + Regex.Escape(label) + @"""(\s+BEAM\s+)""[^""]*""(\s+)""[^""]*""", m => $"{m.Groups[1].Value}\"{label}\"{m.Groups[2].Value}\"{pi}\"{m.Groups[3].Value}\"{pj}\"", RegexOptions.Multiline);
+                    if (before.Point(point) is null) endPointsNew.Add(point);
+                    if (before.Point(point) is null && planned.Point(point) is { } np && Regex.Match(movedText, @"^\s*POINT\s+"".*$", RegexOptions.Multiline) is { Success: true } first)
+                        movedText = movedText.Insert(first.Index + first.Length, $"\n  POINT  \"{point}\"  {E2kText.Number(np.X)}  {E2kText.Number(np.Y)}" + (np.Below != 0 ? $"  {E2kText.Number(np.Below)}" : ""));
+                }
+                before = WithTables(E2kReader.Read(movedText), before);
+            }
+        }
         // Beams reversed (reverse_frames, Edit > Edit Frames > Reverse Frame Connectivity): the file's own model is read as
         // after the reverse, and the reverses go first (EdbEdits.ReverseFrame, ETABS 23.2's saves X01 and X02).
         var reverses = Reverses(file, before, planned, names, refused);
@@ -256,6 +284,25 @@ public static partial class EdbSave
             var what = $"move point {from} to {N(x)} {N(y)} as {to}, beam {beam} relabelled {newBeam}";
             Action<EdbEdits> move = e => { e.Safe20MovePoint(from, to, x, y); e.RenameLabels(new Dictionary<string, string> { [beam] = newBeam }, new Dictionary<string, string>()); };
             plan.Insert(0, (what, move));
+            edits.Insert(0, what);
+        }
+        foreach (var (label, end, point, stories) in Enumerable.Reverse(endMoves))
+        {
+            var what = $"move end {(end == 0 ? "I" : "J")} of plan line {label} to point {point}";
+            var at = planned.Point(point)!;
+            var beams = stories.Select(st => (Frame: names.Frames[(label, st)], Story: st)).ToList();
+            plan.Insert(0, (what, e =>
+            {
+                var list = new List<(string, string)>();
+                foreach (var (frame, st) in beams)
+                {
+                    var z = planned.Elevation(planned.StoryIndex(st));
+                    var j = names.Joints.GetValueOrDefault((point, st)) ?? e.JointAt(at.X, at.Y, z, at.Below);
+                    if (j is null) { e.NewPointName = endPointsNew.Contains(point) ? point : null; j = e.AddJoint(at.X, at.Y, z, dz: at.Below); e.NewPointName = null; }
+                    list.Add((frame, j));
+                }
+                e.ReconnectBayEnd(list, end);
+            }));
             edits.Insert(0, what);
         }
         foreach (var r in Enumerable.Reverse(reverses))
