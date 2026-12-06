@@ -94,6 +94,7 @@ public static partial class EdbSave
         NotionalWords(target);
         RowPatterns(target);
         HingesInFile(file, before, target);
+        DefaultEdgeConstraints(target);
         refused.AddRange(TableRowRefusals(before, target));
         if (System.Text.Json.JsonSerializer.Serialize(before.Extras) != System.Text.Json.JsonSerializer.Serialize(target.Extras)) refused.Add("a change to program extras is not written into the .EDB by the Engine yet");
         foreach (var (what, a, b) in new (string, string, string)[] { ("definition", TablesOf(before), TablesOf(target)) })
@@ -2079,6 +2080,26 @@ public static partial class EdbSave
         foreach (var a in m.AreaAssigns) Add("area", a.Label + "@" + a.Story, a.Tables);
         parts.Sort(StringComparer.Ordinal);
         return string.Join("\n", parts);
+    }
+
+    /// <summary>
+    /// An area's auto edge constraint set "Yes" (assign_shell_data's "Area Assignments - Auto Edge Constraints" row) is
+    /// what ETABS gives every floor and wall already: ETABS 23.2's save 122-area-auto-edge-constraint
+    /// (AreaObj.SetEdgeConstraint("1", true), samples/edits3) has the same .e2k area lines as the save before it, and the
+    /// run copy's table dump says "Yes" for each area. So the row is no change to the .EDB and is not taken for one
+    /// (Ahmed 2026-12-06, every-button test: refused on F32@LVL 02-TOC). "No" is still refused by name.
+    /// </summary>
+    static void DefaultEdgeConstraints(StructuralModel target)
+    {
+        const string table = "Area Assignments - Auto Edge Constraints";
+        foreach (var a in target.AreaAssigns)
+        {
+            if (a.Tables is null || a.Section is not { Length: > 0 } || target.Area(a.Label)?.Kind is not (AreaKind.Floor or AreaKind.Wall)) continue;
+            if (a.Tables.FirstOrDefault(t => t.Key.Equals(table, StringComparison.OrdinalIgnoreCase)) is not { Key: { } key, Value: [var row] }) continue;
+            if (!row.All(kv => kv.Key.Equals("Constraint", StringComparison.OrdinalIgnoreCase) ? kv.Value.Equals("Yes", StringComparison.OrdinalIgnoreCase) : kv.Key.Equals("UniqueName", StringComparison.OrdinalIgnoreCase) || kv.Value.Length == 0)) continue;
+            a.Tables.Remove(key);
+            if (a.Tables.Count == 0) a.Tables = null;
+        }
     }
 
     static readonly string[] FrameModifierKeys = ["AMOD", "A2MOD", "A3MOD", "JMOD", "I2MOD", "I3MOD", "MMOD", "WMOD"];

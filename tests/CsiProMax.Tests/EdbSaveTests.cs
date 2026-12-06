@@ -452,6 +452,48 @@ static class EdbSaveTests
             finally { File.Delete(work); }
         });
 
+        // Every-button test (Ahmed 2026-12-06): the field test's per-object forms' rows on a floor and a support. An auto
+        // edge constraint "Yes" is what ETABS gives every area already (save 122 changes no .e2k area line), so it saves
+        // with no refusal; added mass on an area or a joint has no ETABS save yet and stays refused by its table's name.
+        yield return ("edb save: an area's auto edge constraint from its form row saves into the run copy; added mass stays refused by name", () =>
+        {
+            var work = Out("object-rows");
+            File.Copy(copy, work, overwrite: true);
+            try
+            {
+                var opened = CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read by CSI ProMax itself");
+                var engine = new CsiProMax.Assistant.Etabs.OfflineEtabs(opened.Model);
+                var m = engine.Model;
+                var floor = m.AreaAssigns.First(x => m.Area(x.Label)?.Kind == AreaKind.Floor);
+                var support = m.PointAssigns.First(p => p.Restraint is not null);
+                void Run(string name, string json) => CsiProMax.Assistant.Tools.PropertyTools.All.Single(t => t.Name == name).Run(System.Text.Json.JsonDocument.Parse(json).RootElement, engine);
+                var f = System.Text.Json.JsonSerializer.Serialize(floor.Label + "@" + floor.Story);
+                var j = System.Text.Json.JsonSerializer.Serialize(support.Point + "@" + support.Story);
+                Run("assign_shell_data", """{"objects":[""" + f + """],"modifiers":{"M11MOD":0.25,"M22MOD":0.25}}""");
+                Run("assign_shell_data", """{"objects":[""" + f + """],"tables":{"Area Assignments - Auto Edge Constraints":[{"Constraint":"Yes"}]}}""");
+                var r = EdbSave.Save(work, engine.ForSave, work + ".out.EDB");
+                Check(r.Written && r.Refused.Count == 0, $"{floor.Label}@{floor.Story}: " + string.Join("; ", r.Refused));
+                Check(EdbSave.Differences(EdbSave.Open(work + ".out.EDB"), r.Saved!).Count == 0, "read back differs");
+                Run("assign_shell_data", """{"objects":[""" + f + """],"tables":{"Area Assignments - Additional Mass":[{"AddedMass":"0.02"}]}}""");
+                Run("assign_joint_data", """{"objects":[""" + j + """],"tables":{"Joint Assignments - Additional Mass":[{"MassXY":"1.5","MassZ":"0"}]}}""");
+                var no = EdbSave.Save(work, engine.ForSave, work + ".no.EDB");
+                var said = string.Join("; ", no.Refused);
+                Check(!no.Written && said.Contains("Area Assignments - Additional Mass") && said.Contains("Joint Assignments - Additional Mass") && !said.Contains("Auto Edge Constraints"), "refusal: " + said);
+                File.Delete(work + ".out.EDB");
+            }
+            finally { File.Delete(work); }
+        });
+
+        // The record check: ETABS 23.2's AreaObj.SetEdgeConstraint("1", true) (edits3 122) leaves every .e2k area line as
+        // the save before it (121) has it: "Yes" is ETABS's own default, no change to write.
+        yield return ("edb save: ETABS's own save of an auto edge constraint Yes changes no area line", () =>
+        {
+            var samples = Path.Combine(folder, "..", "..", "edb-older-versions", "samples", "edits3");
+            string[] Areas(string name) => File.ReadAllLines(Path.Combine(samples, name)).Where(l => l.TrimStart().StartsWith("AREAASSIGN", StringComparison.Ordinal)).ToArray();
+            var (was, now) = (Areas("121-strip-CSA1.$et"), Areas("122-area-auto-edge-constraint.$et"));
+            Check(was.Length > 0 && was.SequenceEqual(now), "122's area lines differ from 121's");
+        });
+
         yield return ("edb save: a change the writer does not make is named and nothing is written", () =>
         {
             var model = EdbSave.Open(copy);
