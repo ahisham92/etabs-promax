@@ -95,15 +95,10 @@ public static partial class EdbSave
         RowPatterns(target);
         HingesInFile(file, before, target);
         refused.AddRange(TableRowRefusals(before, target));
-        if (System.Text.Json.JsonSerializer.Serialize(before.Extras) != System.Text.Json.JsonSerializer.Serialize(target.Extras)) refused.Add("a change to program extras is not written into the .EDB by the Engine yet");
-        foreach (var (what, a, b) in new (string, string, string)[] { ("definition", TablesOf(before), TablesOf(target)) })
-            if (a != b)
-            {
-                // Which object's which table, so the refusal says what to write (every-button test 2026-12-06).
-                var (was, now) = (a.Split('\n').ToHashSet(StringComparer.Ordinal), b.Split('\n').ToHashSet(StringComparer.Ordinal));
-                var whose = now.Except(was).Concat(was.Except(now)).Select(TableOfPart).Where(x => x.Length > 0).Distinct().Take(6).ToList();
-                refused.Add($"a change to {what} rows the text file has no place for (forms' table rows{(whose.Count > 0 ? ": " + string.Join("; ", whose) : "")}) is not written into the .EDB by the Engine yet");
-            }
+        // Joint constraints and moving loads are SAP2000's own (kept while the model was made for it): no ETABS input.
+        static string EtabsExtras(StructuralModel m) => System.Text.Json.JsonSerializer.Serialize(m.Extras?.Strips ?? []);
+        if (EtabsExtras(before) != EtabsExtras(target)) refused.Add("a change to program extras is not written into the .EDB by the Engine yet");
+        refused.AddRange(ObjectTableRefusals(before, target));
         // ETABS keeps every wall with joints added where restraints are (a wall has no such switch in the file): a new
         // wall the Engine gave "No" reads back "Yes", as each of the 481 walls of Ahmed's run copy does.
         foreach (var a in target.AreaAssigns.Where(a => !names.Areas.ContainsKey((a.Label, a.Story)) && target.Areas.Find(x => x.Label == a.Label)?.Kind == AreaKind.Wall))
@@ -1909,6 +1904,9 @@ public static partial class EdbSave
             // Another program's own table (SAP2000's or SAFE's, kept while the model was made for it, set_model_program) is
             // not ETABS input: an ETABS model takes none (Ahmed 2026-12-05), so it is no change to the .EDB.
             if (!ProgramOptions.HasDefinitionTable(ProgramOptions.Etabs, table)) continue;
+            // The Engine's own Detailing drawing settings play no part in the analysis (Ahmed 2026-12-05 "ignore detailing
+            // sheet setup, it doesn't matter in the analysis"): they stay with the Engine and are no change to the .EDB.
+            if (EtabsDetailingTables.IsEngineOnly(table)) continue;
             var (was, now) = (a.GetValueOrDefault(table) ?? [], b.GetValueOrDefault(table) ?? []);
             var gone = Unmatched(was, now);
             var added = Unmatched(now, was);
@@ -2053,33 +2051,64 @@ public static partial class EdbSave
         }
     }
 
-    /// <summary>"frame B1@L1: Frame Assignments - X" of one TablesOf part, for a refusal.</summary>
-    static string TableOfPart(string part)
+    /// <summary>
+    /// The forms' table rows kept on each definition and object (material, frame section, shell property, joint, frame,
+    /// area), by kind|table|name. A frame's slab line releases are written and read back (SetSlabLineRelease).
+    /// SAP2000's own object tables (SapObjectTables, kept while the model was made for SAP2000) are not ETABS input
+    /// (Ahmed 2026-12-05, "exactly the ETABS input as is"), so they are no change to the .EDB.
+    /// </summary>
+    static SortedDictionary<string, string> ObjectTables(StructuralModel m)
     {
-        var bits = part.Split('|', 3);
-        if (bits.Length < 3) return "";
-        try
+        var d = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        void Add(string kind, string name, Dictionary<string, List<Dictionary<string, string>>>? tables)
         {
-            var keys = System.Text.Json.JsonDocument.Parse(bits[2]).RootElement.EnumerateObject().Select(p => p.Name).ToList();
-            return $"{bits[0]} {bits[1]}: {string.Join(", ", keys)}";
+            if (tables is null) return;
+            foreach (var (table, rows) in tables)
+                if (table != SlabDefs.LineReleaseTable && !SapObjectTables.Has(table) && !SapObjectTables.IsNative(table) && !ProgramOptions.SapOwnAssignTables.Contains(table, StringComparer.OrdinalIgnoreCase))
+                    d[kind + "|" + table + "|" + name] = System.Text.Json.JsonSerializer.Serialize(rows);
         }
-        catch (System.Text.Json.JsonException) { return bits[0] + " " + bits[1]; }
+        foreach (var x in m.Materials) Add("material", x.Name, x.Tables);
+        foreach (var x in m.FrameSections) Add("frame section", x.Name, x.Tables);
+        foreach (var x in m.ShellSections) Add("shell property", x.Name, x.Tables);
+        foreach (var a in m.PointAssigns) Add("joint", a.Point + "@" + a.Story, a.Tables);
+        foreach (var a in m.LineAssigns) Add("frame", a.Label + "@" + a.Story, a.Tables);
+        foreach (var a in m.AreaAssigns) Add("area", a.Label + "@" + a.Story, a.Tables);
+        return d;
     }
 
-    static string TablesOf(StructuralModel m)
+    /// <summary>
+    /// The changed forms' table rows of definitions and objects that the .EDB would lose, named table by table (every-button
+    /// test 2026-12-06: one refusal for all said nothing). A row the text model says in full (the same table's row comes
+    /// out of the Engine's text model, EtabsTableRows: an insertion point, output stations, a local axis) is no loss.
+    /// </summary>
+    public static List<string> ObjectTableRefusals(StructuralModel before, StructuralModel target)
     {
-        var parts = new List<string>();
-        void Add(string kind, string name, object? tables) { if (tables is not null) parts.Add(kind + "|" + name + "|" + System.Text.Json.JsonSerializer.Serialize(tables)); }
-        foreach (var d in m.Materials) Add("material", d.Name, d.Tables);
-        foreach (var d in m.FrameSections) Add("frame section", d.Name, d.Tables);
-        foreach (var d in m.ShellSections) Add("shell property", d.Name, d.Tables);
-        foreach (var a in m.PointAssigns) Add("joint", a.Point + "@" + a.Story, a.Tables);
-        // Slab line releases are written and read back (SetSlabLineRelease, PutSlabLineReleases).
-        foreach (var a in m.LineAssigns) Add("frame", a.Label + "@" + a.Story, a.Tables?.Where(t => t.Key != SlabDefs.LineReleaseTable).ToDictionary() is { Count: > 0 } t ? t : null);
-        foreach (var a in m.AreaAssigns) Add("area", a.Label + "@" + a.Story, a.Tables);
-        parts.Sort(StringComparer.Ordinal);
-        return string.Join("\n", parts);
+        var (a, b) = (ObjectTables(before), ObjectTables(target));
+        Dictionary<string, List<Dictionary<string, string>>>? fromText = null;
+        var lost = new SortedDictionary<(string Kind, string Table), List<string>>();
+        foreach (var key in a.Keys.Union(b.Keys))
+        {
+            if (a.GetValueOrDefault(key) == b.GetValueOrDefault(key)) continue;
+            var parts = key.Split('|');
+            var (kind, table, name) = (parts[0], parts[1], string.Join("|", parts.Skip(2)));
+            var rows = b.TryGetValue(key, out var json) ? System.Text.Json.JsonSerializer.Deserialize<List<Dictionary<string, string>>>(json) ?? [] : [];
+            fromText ??= CsiProMax.CsiTables.EtabsTableRows.Of(target);
+            var said = fromText.FirstOrDefault(kv => kv.Key.Equals(table, StringComparison.OrdinalIgnoreCase)).Value ?? [];
+            // Rows taken away: no loss when the text no longer says them either; rows set: no loss when the text says each.
+            var held = rows.Count > 0
+                ? rows.All(r => said.Any(t => TextHolds(t, r)))
+                : (a.TryGetValue(key, out var was) ? System.Text.Json.JsonSerializer.Deserialize<List<Dictionary<string, string>>>(was) ?? [] : []).All(r => !said.Any(t => TextHolds(t, r)));
+            if (held) continue;
+            if (!lost.TryGetValue((kind, table), out var names)) lost[(kind, table)] = names = [];
+            names.Add(name);
+        }
+        return lost.Select(kv => $"a change to the {kv.Key.Table} rows of {kv.Key.Kind} {string.Join(", ", kv.Value.Take(3))}{(kv.Value.Count > 3 ? $" and {kv.Value.Count - 3} more" : "")} is not written into the .EDB by the Engine yet").ToList();
     }
+
+    // The text model's row says every value the Engine's row gives (numbers by value).
+    static bool TextHolds(Dictionary<string, string> text, Dictionary<string, string> row) =>
+        row.All(kv => kv.Value.Length == 0 || kv.Key.Equals("GUID", StringComparison.OrdinalIgnoreCase)
+            || text.TryGetValue(kv.Key, out var v) && (v == kv.Value || E2kText.TryNumber(v, out var x) && E2kText.TryNumber(kv.Value, out var y) && Math.Abs(x - y) <= 1e-9 * Math.Max(1, Math.Abs(y))));
 
     static readonly string[] FrameModifierKeys = ["AMOD", "A2MOD", "A3MOD", "JMOD", "I2MOD", "I3MOD", "MMOD", "WMOD"];
 

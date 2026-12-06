@@ -65,7 +65,7 @@ static class ExtrasTests
 
         yield return ("extras: joint constraints of every type go into the .s2k with their joints, beside the floors' diaphragms, and stay out of the .e2k", () =>
         {
-            var link = Frame();
+            var link = Frame(); link.Model.Target = ProgramOptions.Sap2000; // SAP2000's own (Ahmed 2026-12-05: an ETABS model takes none)
             // The .e2k's header carries the time it was written: fixed, so the two writes compare (CI flake, 2026-11-26).
             E2kWriter.SavedAt = new DateTime(2026, 11, 26, 12, 0, 0);
             var e2kBefore = E2kWriter.Write(link.Model);
@@ -101,7 +101,7 @@ static class ExtrasTests
 
         yield return ("extras: lanes, vehicles, vehicle classes and a moving load case go into the .s2k, and what is used cannot be deleted", () =>
         {
-            var link = Frame();
+            var link = Frame(); link.Model.Target = ProgramOptions.Sap2000; // SAP2000's own (Ahmed 2026-12-05: an ETABS model takes none)
             var beams = Beams(link.Model).Where(x => x.Story == Beams(link.Model)[^1].Story).Take(2).Select(x => x.Label + "@" + x.Story).ToArray();
             Run(link, "define_lane", new { name = "L1", frames = beams, offset = 0.5, width = 3 });
             Run(link, "define_vehicle", new { name = "HL", standard = "hl-93k" });
@@ -811,7 +811,7 @@ static class ExtrasTests
         });
         yield return ("extras: Edit > Model Text keeps them, and Undo in the Modeler window takes one back", () =>
         {
-            var link = Frame();
+            var link = Frame(); link.Model.Target = ProgramOptions.Sap2000; // SAP2000's own (Ahmed 2026-12-05: an ETABS model takes none)
             HandModel.Reset();
             JsonObject Do(object request) => HandModel.Handle(link, JsonDocument.Parse(JsonSerializer.Serialize(request)).RootElement);
             Check(Do(new { tool = "define_constraint", args = new { name = "C1", type = "Rod" } })["ok"]!.GetValue<bool>(), "defined through the window");
