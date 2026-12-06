@@ -593,7 +593,8 @@ public static partial class EdbModel
                             Line(["SHELLPROP", name, "AUTOSELECTWALLSECTION", .. members.Skip(i).Take(8).Select(m => ShellName(m.Number))]);
                         continue;
                     }
-                    var wallThickness = s.Format >= 10 ? D(s, 41) : D(s, 40);
+                    // SAFE 20.1's walls (format 8) keep it at 39 (its own save of CPM-W8, 8 thick, Ehab 2026-12-06).
+                    var wallThickness = s.Format >= 10 ? D(s, 41) : s.Format == 8 && program.Trim() == "SAFE" ? D(s, 39) : D(s, 40);
                     if (kind == 2)
                     {
                         // The deck's own record: its type (1 unfilled, 2 filled, 3 solid slab), deck material, slab depth,
@@ -914,8 +915,11 @@ public static partial class EdbModel
                 {
                     case 2:
                     {
-                        // Generated time histories (I03 of batch I): their values in the run of bytes from field 113.
-                        var run = EdbEdits.Run(f.Items!, 113, 159);
+                        // Generated time histories (I03 of batch I): their values in the run of 45 numbers, an int and a
+                        // byte after the site coefficients (fields 113 to 159 of format 13). Formats 10 and 11 (ETABS 19 and
+                        // 20, SAFE 20.1's field test model) have no i i d d d i between Fv and that run (Ehab 2026-12-06).
+                        var first = f.Format == 13 ? 113 : f.Items!.FindIndex(x => x.Name == "Fv") + 1;
+                        var run = EdbEdits.Run(f.Items!, first, first + 46);
                         double Rd(int at) => BitConverter.ToDouble(run, at);
                         int Ri(int at) => BitConverter.ToInt32(run, at);
                         string[] more = code switch

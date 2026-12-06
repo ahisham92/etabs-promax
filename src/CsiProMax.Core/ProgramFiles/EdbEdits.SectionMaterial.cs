@@ -31,6 +31,10 @@ public sealed partial class EdbEdits
         var wasType = field.Number > 0 ? MaterialTypeAt((int)field.Number) : 0;
         if (wasType != ConcreteType) throw Refused($"section {section}, whose material is not a concrete");
         field.Number = number;
+        // SAFE 20.1 also names the material on the section's outline (field 0 of its polygon: 5 for CPM-C40 on CPM-B1,
+        // Ehab 2026-12-06).
+        if (frame && IsSafe20)
+            foreach (var polygon in record.Field("Polygons")?.Items ?? []) polygon.Items![0].Number = number;
         Changed();
     }
 

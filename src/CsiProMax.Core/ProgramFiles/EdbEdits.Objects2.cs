@@ -79,7 +79,7 @@ public sealed partial class EdbEdits
     {
         var sections = Model.Section(PropertiesSection).Field("FrameSections")?.Items ?? throw NoTemplate("the frame section list");
         var s = sections.FirstOrDefault(x => x.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no frame section {name}.");
-        return Is(s, "FrameSection", 19) ? s : throw Refused($"frame section {name}, which is not of the proven format");
+        return Is(s, "FrameSection", 19) || IsSafe20 && Is(s, "FrameSection", 14) ? s : throw Refused($"frame section {name}, which is not of the proven format");
     }
 
     /// <summary>Millimetres per file length unit (1 or 1000): a frame's auto mesh record holds 76.2 mm in its field 8
@@ -121,7 +121,7 @@ public sealed partial class EdbEdits
     /// <summary>A floor's insertion point: at its top (1) or middle (0), the shell's InsertionTop field.</summary>
     public void SetAreaInsertionTop(string area, bool top)
     {
-        var shell = Find(List(ObjectsSection, ShellList, "areas"), SName, area, "area", "Shell", 30);
+        var shell = FindArea(area);
         shell.Field("InsertionTop")!.Number = top ? 1 : 0;
     }
 
@@ -130,7 +130,7 @@ public sealed partial class EdbEdits
     /// new one keeps its template's angle until this sets the Engine's; replace floors on Ahmed's run copy, 2026-12-05).</summary>
     public void SetFloorAngle(string area, double degrees)
     {
-        var shell = Find(List(ObjectsSection, ShellList, "areas"), SName, area, "area", "Shell", 30);
+        var shell = FindArea(area);
         var f = shell.Items!;
         var angle = shell.Field("Angle") ?? throw NoTemplate("a floor's angle");
         if (f[SAxes].Items is not { Count: 9 } ax) throw NoTemplate("a floor's local axes");
@@ -171,7 +171,7 @@ public sealed partial class EdbEdits
         if (shell.Field("Diaphragm") is { } d) d.Number = 0;
         if (shell.Field("LoadSet") is { } ls) ls.Number = 0;
         if (shell.Field("Modifiers") is { Class: not null } modifiers) f[f.IndexOf(modifiers)] = new Value { Kind = modifiers.Kind, Name = modifiers.Name };
-        foreach (var k in new[] { SUniformLoads, SNonUniformLoads, STemperatureLoads }) f[k].Items = null;
+        foreach (var k in new[] { SUniformLoads, SNonUniformLoads, STemperatureLoads }) f[ShellField(shell, k)].Items = null;
         if (shell.Field("SlabDesign")?.Items?.ElementAtOrDefault(3)?.Items is { Count: > 8 } design)
         {
             design[2].Number = 0; design[3].Number = 1;
@@ -200,7 +200,10 @@ public sealed partial class EdbEdits
     /// OBJMESHTYPE word 5, as the reader takes them (EdbObjects). Other options are refused until a save shows them.</summary>
     public void SetFloorMeshType(string area, string? type)
     {
-        var shell = Find(List(ObjectsSection, ShellList, "areas"), SName, area, "area", "Shell", 30);
+        var shell = FindArea(area);
+        // SAFE 20.1's reader gives its slabs AUTOMESH, and SAFE 20.1 itself gave a new slab 0 there (its own save 03,
+        // Ehab 2026-12-06), as the default mesh.
+        if (shell.Format == Safe20Shell && type == "AUTOMESH") type = "DEFAULT";
         shell.Items![SFloorMesh].Number = type switch
         {
             null => 5,
@@ -217,7 +220,7 @@ public sealed partial class EdbEdits
     /// test 2026-12-06).</summary>
     public void SetWallMeshType(string area, (string? Type, double? Vertical, double? Horizontal) mesh)
     {
-        var shell = Find(List(ObjectsSection, ShellList, "areas"), SName, area, "area", "Shell", 30);
+        var shell = FindArea(area); // Shell@30, or SAFE 20.1's Shell@28 (safe20-edits3/03)
         var field = shell.Field("WallMesh") ?? throw NoTemplate("a wall's mesh option");
         switch (mesh)
         {

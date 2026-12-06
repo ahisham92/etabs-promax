@@ -178,8 +178,14 @@ public static partial class EdbSave
         // SAFE's .FDB takes only the edits proven on SAFE's own files: each written into the 12 SAFE 23.01 project
         // files and SAFE 22.7's and 23.1's own saves (colleague's field test, 2026-12-05), read back as the change and
         // every section written back byte for byte (Ahmed 2026-12-06). Any other step is refused by name.
+        // SAFE 20.1's own file (format 19.16) takes only the steps SAFE 20.1 itself opened (Ehab 2026-12-06): it closed
+        // at once on ETABS 23.2's combination and spring records, which are now written as SAFE 20.1 saves them.
         if (file.Program.StartsWith("SAFE", StringComparison.Ordinal))
-            foreach (var (what, _) in plan.Where(x => !SafeWrites(x.What)).ToList()) refused.Add($"{what} is not written into {file.Program.Trim()}'s own file by the Engine yet");
+        {
+            var safe20 = file.Version.Trim() == "19.16";
+            foreach (var (what, _) in plan.Where(x => !(safe20 ? Safe20Writes(x.What) : SafeWrites(x.What))).ToList())
+                refused.Add($"{what} is not written into {file.Program.Trim()}{(safe20 ? " 20.1" : "")}'s own file by the Engine yet");
+        }
         if (refused.Count > 0) return new Result(false, edits, refused);
         if (plan.Count == 0) return new Result(false, edits, []);
 
@@ -552,6 +558,18 @@ public static partial class EdbSave
         @"^(add load pattern |add linear add combination |add envelope combination |add concrete |add frame section |add slab property |add linear static case |add point spring |add area spring )|^joint .+: (pinned|fixed)$|: force in ",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
+    /// <summary>The steps written into SAFE 20.1's own .FDB (file format 19.16) as SAFE 20.1 itself saves them (Ehab
+    /// 2026-12-06, the RC flat slab sample): each written into the save before SAFE 20.1's own save of the same change
+    /// reads back as that save, record for record, and the files were opened by SAFE 20.1, read back through its API
+    /// and analysed. New beams and floors, their deletes, groups and slab properties came from its one-change saves.</summary>
+    public static bool Safe20Writes(string what) => Safe20ProvenStep.IsMatch(what);
+    static readonly System.Text.RegularExpressions.Regex Safe20ProvenStep = new(
+        @"^(add concrete |add frame section |section .+: rebar$|add load pattern |add linear add combination |add linear static case |add point spring |add area spring |add slab property |add group |delete frame |delete area )"
+        + @"|^joint .+: (pinned|fixed)$|: force in |^area .+: property |^frame .+: section |^area .+: -?[0-9][0-9.eE+-]* in |^frame .+: (-?[0-9][0-9.eE+-]*|(UNIFF|TRAPF) GRAV) in "
+        + @"|^new beam .+ at .+: [^()]+( \(with its new joints\))?$|^new area .+ at .+: floor [^()]+ \(with its new corner joints\)$"
+        + @"|^new column |^add wall property |^add drop slab property |^new area .+ at .+: (wall [^()]+ \(with its new corner joints\)|opening)$|^frame .+: (UNIFF|TRAPF) [123] in |^frame .+: point load ",
+        System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
     static List<(string What, Action<EdbEdits> Step)> Plan(StructuralModel was, StructuralModel now, EdbModel.ObjectNames names, List<string> refused, List<string> edits, Dictionary<string, string> autos)
     {
         var plan = new List<(string, Action<EdbEdits>)>();
@@ -747,7 +765,13 @@ public static partial class EdbSave
             var like = Like(keptConcrete, m, ["FC", "GRADE"]) ?? keptConcrete.LastOrDefault();
             if (!m.IsConcrete || like is null || m.Number("FC") is not { } fc) { No($"material {m.Name} ({m.Type})"); continue; }
             var (grade, weight, em, um, am) = (m.Get("GRADE"), m.Number("WEIGHTPERVOLUME"), m.Number("E"), m.Number("U"), m.Number("A"));
-            Do($"add concrete {m.Name}", e => { e.AddConcreteMaterial(m.Name, like.Name, fc); e.SetMaterialValues(m.Name, grade, weight, em, um, am); });
+            var (chys, csst, cfc, cult, cslope) = (m.Get("HYSTYPE"), m.Get("SSTYPE"), m.Number("STRAINATFC"), m.Number("STRAINATULTIMATE"), m.Number("FINALSLOPE"));
+            Do($"add concrete {m.Name}", e =>
+            {
+                e.AddConcreteMaterial(m.Name, like.Name, fc);
+                e.SetMaterialValues(m.Name, grade, weight, em, um, am);
+                e.SetSafe20ConcreteCurve(m.Name, chys, csst, cfc, cult, cslope); // SAFE 20.1 only (Ehab 2026-12-06)
+            });
         }
         foreach (var m in Enumerable.Reverse(was.Materials).Where(m => now.Materials.All(w => w.Name != m.Name))) Delete(6, $"delete material {m.Name}", e => e.DeleteMaterial(m.Name));
         // A material's modal damping ratio (its Damping Parameters row, MaterialDampingWords), on a new material after it is
@@ -1373,6 +1397,7 @@ public static partial class EdbSave
                 if (nset.Count > 0 && !(npinned || nfixed)) { No($"joint {a.Point} at {a.Story}: restraint {a.Restraint}"); continue; }
                 if (a.Diaphragm is { Length: > 0 }) { No($"joint {a.Point} at {a.Story}: diaphragm {a.Diaphragm}"); continue; }
                 var (pname, pst) = (a.Point, a.Story);
+                var nuser = a.Extra.Any(x => x.Contains("USERJOINT"));
                 Do($"joint {a.Point} at {a.Story}{(nset.Count > 0 ? $": {(npinned ? "pinned" : "fixed")}" : "")}", e =>
                 {
                     var u = e.JointAt(jx, jy, jz, jdz);
@@ -1384,6 +1409,7 @@ public static partial class EdbSave
                     }
                     if (nset.Count == 0) e.RemoveRestraint(u);
                     else e.SetRestraint(u, npinned);
+                    if (nuser) e.SetSafe20UserJoint(u);
                 });
                 continue;
             }
@@ -1470,6 +1496,19 @@ public static partial class EdbSave
                     var u = new[] { "UX", "UY", "UZ", "RX", "RY", "RZ" }.Select(k => Number(l.Tokens, k) ?? 0).ToArray();
                     var shifted = l.Pattern;
                     Do($"{label}: ground displacement in {shifted}", e => e.AddJointGroundDisplacement(unique, shifted, u[0], u[1], u[2], u[3], u[4], u[5]));
+                    continue;
+                }
+                // A force on a joint this save adds (a point drawn on its own with its support, then loaded): the joint is
+                // found once the steps before have made it. Proven on SAFE 20.1's own file only (Ehab 2026-12-06, its
+                // saves 01-08 written as one); other files refuse it as before.
+                if (unique is null && E2kText.Value(l.Tokens, "TYPE") == "FORCE" && was.Point(l.Object) is null && now.Point(l.Object) is not null)
+                {
+                    var (fv, fpattern, fpoint, fstory, fwords) = (new[] { "FX", "FY", "FZ", "MX", "MY", "MZ" }.Select(k => Number(l.Tokens, k) ?? 0).ToArray(), l.Pattern, l.Object, l.Story, string.Join(" ", l.Tokens));
+                    Do($"{label}: force in {fpattern}", e =>
+                    {
+                        if (!e.IsSafe20 || Joint(fpoint, fstory) is not { } made) throw new NotSupportedException($"{label}: load {fwords} is not written into the .EDB by the Engine yet");
+                        e.AddJointForce(made, fpattern, fv[0], fv[1], fv[2], fv[3], fv[4], fv[5]);
+                    });
                     continue;
                 }
                 if (unique is null || E2kText.Value(l.Tokens, "TYPE") != "FORCE") { No($"{label}: load {string.Join(" ", l.Tokens)}"); continue; }
@@ -1726,6 +1765,9 @@ public static partial class EdbSave
             var all = engineOnly.Where(x => x.Words.Count > 2 && x.Words[0] == "GROUP" && x.Words[1] == g.Words[1]).ToList();
             var gj = new List<string>(); var gf = new List<string>(); var ga = new List<string>(); var ok = true;
             var (steel, concrete) = (false, false);
+            // Members this save adds are found by the names their steps gave them, once those steps have run (SAFE 20.1's
+            // own file only, Ehab 2026-12-06: its point and slab drawn and grouped, written as one save).
+            var lateJoints = new List<(string, string)>(); var lateFrames = new List<(string, string)>(); var lateAreas = new List<(string, string)>();
             foreach (var (_, m) in all)
             {
                 var key = (m.Count > 3 ? Uq(m[3]) : "", m.Count > 4 ? Uq(m[4]) : "");
@@ -1734,10 +1776,21 @@ public static partial class EdbSave
                 else if (m.Count == 5 && m[2] == "LINE" && names.Frames.TryGetValue(key, out var fn)) gf.Add(fn);
                 else if (m.Count == 5 && m[2] == "POINT" && names.Joints.TryGetValue(key, out var jn)) gj.Add(jn);
                 else if (m.Count == 5 && m[2] == "AREA" && names.Areas.TryGetValue(key, out var an)) ga.Add(an);
+                else if (m.Count == 5 && m[2] == "POINT" && was.Point(key.Item1) is null && now.Point(key.Item1) is not null) lateJoints.Add(key);
+                else if (m.Count == 5 && m[2] == "LINE" && now.LineAssigns.Any(a => a.Label == key.Item1 && a.Story == key.Item2)) lateFrames.Add(key);
+                else if (m.Count == 5 && m[2] == "AREA" && now.AreaAssigns.Any(a => a.Label == key.Item1 && a.Story == key.Item2)) lateAreas.Add(key);
                 else ok = false;
             }
             if (!ok) continue;
-            Do($"add group {gname} ({gj.Count} joints, {gf.Count} frames, {ga.Count} areas)", e => e.AddGroup(gname, gj, gf, ga, steel, concrete));
+            var late = lateJoints.Count + lateFrames.Count + lateAreas.Count;
+            Do($"add group {gname} ({gj.Count + lateJoints.Count} joints, {gf.Count + lateFrames.Count} frames, {ga.Count + lateAreas.Count} areas)", e =>
+            {
+                if (late > 0 && !e.IsSafe20) throw new NotSupportedException($"group {gname} with objects added in the same save is not written into the .EDB by the Engine yet");
+                string Made<T>(Dictionary<(string, string), T> made, (string, string) key) => made.TryGetValue(key, out var v) && v?.ToString() is { } n ? n
+                    : throw new NotSupportedException($"group {gname}: {key.Item1} at {key.Item2} was not made in this save");
+                e.AddGroup(gname, [.. gj, .. lateJoints.Select(k => Made(newJoints, k))], [.. gf, .. lateFrames.Select(k => Made(newFrames, k))],
+                    [.. ga, .. lateAreas.Select(k => Made(newAreas, k))], steel, concrete);
+            });
             takenLines.Add(g.Text);
             foreach (var m in all) takenLines.Add(m.Text);
         }
