@@ -121,6 +121,39 @@ static class SdbCommandCaptureTests
                 Same("N03 D19011: Total Dead converted", s00, "N03", "convert combination Total Dead to the nonlinear static case Total Dead-NL: 1 OW, 1 PARTITION, 1 SDL, 1 ST-D");
             if (failures.Count > 0) throw new Exception(string.Join("\n", failures));
         });
+        // General reference lines through the General Reference Line tables (SAP2000 26.3, Ahmed's PC, 2026-12-06):
+        // sap-kinds-am R01 (two points), sap-kind-cd R03 (three) and R04 (Z 2 at the end), each from the pile model.
+        // CPM_SAP_KINDS_AM and CPM_SAP_KIND_CD are the folders, CPM_SAP_P01 the base.
+        yield return ("SDB command saves: a general reference line gives SAP2000's own records (CPM_SAP_KIND_CD)", () =>
+        {
+            var am = Environment.GetEnvironmentVariable("CPM_SAP_KINDS_AM");
+            var cd = Environment.GetEnvironmentVariable("CPM_SAP_KIND_CD");
+            var p01 = Environment.GetEnvironmentVariable("CPM_SAP_P01");
+            if (string.IsNullOrEmpty(cd) || !Directory.Exists(cd) || string.IsNullOrEmpty(p01) || !File.Exists(p01)) return;
+            static Dictionary<string, List<Dictionary<string, string>>> Of(string path) => CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(path)).Text);
+            // The table import that made these saves also had SAP2000 work out its concrete frame design overwrites again
+            // (section item 79, the 12 overwrites of the pile model; the window's own Convert in N02 left them as they
+            // were), so they are left out here: the Engine keeps the file's.
+            static List<string> Records(byte[] bytes) =>
+                SdbEditsTests.Flatten(ProgramModel.Open(ProgramFile.Read(bytes)).Section(1)).Where(l => !SdbEditsTests.FlagLine(l) && !l.StartsWith("#79[", StringComparison.Ordinal)).ToList();
+            var failures = new List<string>();
+            void Same(string step, string sap, string edit)
+            {
+                if (!File.Exists(sap)) return;
+                var output = Path.Combine(Path.GetTempPath(), $"cpm-sapgrl-{Path.GetFileNameWithoutExtension(sap)}.sdb");
+                var r = SdbSave.Save(p01, Of(sap), output);
+                if (!r.Written) { failures.Add($"{step}: refused: {string.Join(" | ", r.Refused.Take(4))}"); return; }
+                var made = r.Edits.Where(e => !e.StartsWith("results", StringComparison.Ordinal)).ToList();
+                if (!made.SequenceEqual([edit])) failures.Add($"{step}: edits {string.Join("; ", made.Take(6))} (want {edit})");
+                var diff = SdbEditsTests.Differences(Records(File.ReadAllBytes(sap)), Records(File.ReadAllBytes(output)));
+                if (diff.Length > 0) failures.Add($"{step}: {diff}");
+                File.Delete(output);
+            }
+            if (!string.IsNullOrEmpty(am)) Same("R01 two points", Path.Combine(am, "R01.sdb"), "add general reference line BTN REF through 2 points");
+            Same("R03 three points", Path.Combine(cd, "R03.sdb"), "add general reference line BTN REF through 3 points");
+            Same("R04 Z 2 at the end", Path.Combine(cd, "R04.sdb"), "add general reference line BTN REF through 2 points");
+            if (failures.Count > 0) throw new Exception(string.Join("\n", failures));
+        });
         // sap-cmd3 (SAP2000 26.3, Ahmed's PC, 2026-12-06): two sections added, then the first (not the last) deleted: frame
         // sections on the pile model (E01) and D19011 (E03), area sections on both (E02, E04). CPM_SAP_CMD3 is the folder.
         yield return ("SDB command saves: a frame or area section that is not the last, deleted, gives SAP2000's own records (CPM_SAP_CMD3)", () =>

@@ -200,6 +200,7 @@ public static class SdbModel
             TendonSections();
             CableSections();
             Lanes();
+            ReferenceLines();
             Areas();
             ObjectModifiers();
             Patterns();
@@ -1108,6 +1109,47 @@ public static class SdbModel
                 for (var k = 0; k < keys.Length && k < mods.Count; k++) Add(row, keys[k], N(mods[k].Double), $"{from}.Modifiers[{k}]");
                 if (c.Field("Guid")!.Text is { Length: > 0 } guid) Add(row, "GUID", guid, from + ".Guid");
                 if (c.Field("Notes")!.Text is { Length: > 0 } note && note != "~NothingString~") Add(row, "Notes", note, from + ".Notes");
+            }
+        }
+
+        /// <summary>General reference lines (sap-kinds-am R01, sap-kind-cd R03/R04, SAP2000 26.3, 2026-12-06): the line's
+        /// system, discretization, colour and visibility, its plan points (X, Y) and elevation points (S, Z), each with
+        /// curve type None (the only one in the saves).</summary>
+        void ReferenceLines()
+        {
+            // A point's curve block (56 bytes after S) is all 0 for None; any other curve is not learnt yet.
+            string? Curve(Value p, string line) => p.Items![4].Bytes.All(b => b == 0) ? "None" : Word($"Reference line {line}'s curve type", -1);
+            var all = List(model, "GeneralReferenceLines");
+            for (var i = 0; i < all.Count; i++)
+            {
+                var l = all[i];
+                var from = $"GeneralReferenceLines[{i}]";
+                var name = l.Field("Name")!.Text;
+                var g = Row("GENERAL REFERENCE LINE 01 - GENERAL");
+                Add(g, "GRLName", name, from + ".Name");
+                Add(g, "CoordSys", Name(List(model, "CoordSystems"), l.Field("CoordSys")!.Number, $"Reference line {name}'s system"), from + ".CoordSys -> CoordSystems");
+                Add(g, "DiscLength", N(l.Field("DiscLength")!.Double), from + ".DiscLength");
+                Add(g, "DiscAngle", N(l.Field("DiscAngle")!.Double), from + ".DiscAngle");
+                Add(g, "Color", Color($"Reference line {name}", l.Field("Color")!.Number), from + ".Color");
+                Add(g, "Visible", l.Field("Visible")!.Number != 0 ? "Yes" : "No", from + ".Visible");
+                var plan = List(l, "Plan");
+                for (var k = 0; k < plan.Count; k++)
+                {
+                    var r = Row("GENERAL REFERENCE LINE 02 - PLAN POINTS");
+                    Add(r, "GRLName", name, from + ".Name");
+                    Add(r, "X", N(plan[k].Field("X")!.Double), $"{from}.Plan[{k}].X");
+                    Add(r, "Y", N(plan[k].Field("Y")!.Double), $"{from}.Plan[{k}].Y");
+                    Add(r, "CurveType", Curve(plan[k], name), "None: the curve block all 0 on every point SAP2000 26.3 saved (R01, R03, R04)");
+                }
+                var elevation = List(l, "Elevation");
+                for (var k = 0; k < elevation.Count; k++)
+                {
+                    var r = Row("GENERAL REFERENCE LINE 03 - ELEVATION POINTS");
+                    Add(r, "GRLName", name, from + ".Name");
+                    Add(r, "S", N(elevation[k].Field("S")!.Double), $"{from}.Elevation[{k}].S");
+                    Add(r, "Z", N(elevation[k].Field("Z")!.Double), $"{from}.Elevation[{k}].Z");
+                    Add(r, "CurveType", Curve(elevation[k], name), "None: the curve block all 0 on every point SAP2000 26.3 saved (R01, R03, R04)");
+                }
             }
         }
 

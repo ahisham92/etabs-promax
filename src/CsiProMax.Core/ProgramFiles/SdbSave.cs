@@ -1248,6 +1248,49 @@ public static class SdbSave
         foreach (var (name, rows) in wasLanes.Where(kv => !Groups(now, "LANE DEFINITION DATA", "Lane").ContainsKey(kv.Key))) { rows.ForEach(x => Handled("LANE DEFINITION DATA", x)); No($"deleting lane {name}"); }
 
 
+        // New general reference lines, as the General Reference Line tables import saves them (sap-kinds-am R01, sap-kind-cd
+        // R03, R04, 2026-12-06). A change to a line or a deleted one is refused by name: no save shows them yet.
+        {
+            const string General = "GENERAL REFERENCE LINE 01 - GENERAL", Plan = "GENERAL REFERENCE LINE 02 - PLAN POINTS", Elevation = "GENERAL REFERENCE LINE 03 - ELEVATION POINTS";
+            var wasLines = Groups(was, General, "GRLName");
+            var nowLines = Groups(now, General, "GRLName");
+            foreach (var (name, rows) in nowLines)
+            {
+                var planRows = T(now, Plan).Where(x => S(x, "GRLName") == name).ToList();
+                var elevationRows = T(now, Elevation).Where(x => S(x, "GRLName") == name).ToList();
+                rows.ForEach(x => Handled(General, x)); planRows.ForEach(x => Handled(Plan, x)); elevationRows.ForEach(x => Handled(Elevation, x));
+                if (wasLines.TryGetValue(name, out var had))
+                {
+                    had.ForEach(x => Handled(General, x));
+                    var wasPlan = T(was, Plan).Where(x => S(x, "GRLName") == name).ToList();
+                    var wasElevation = T(was, Elevation).Where(x => S(x, "GRLName") == name).ToList();
+                    wasPlan.ForEach(x => Handled(Plan, x)); wasElevation.ForEach(x => Handled(Elevation, x));
+                    if (string.Join("\n", had.Concat(wasPlan).Concat(wasElevation).Select(Row)) != string.Join("\n", rows.Concat(planRows).Concat(elevationRows).Select(Row))) No($"a change to general reference line {name}");
+                    continue;
+                }
+                var g = rows[0];
+                var colorWord = S(g, "Color") is { Length: > 0 } cw ? cw : "Magenta";
+                var color = SdbModel.Colors.FirstOrDefault(kv => kv.Value.Equals(colorWord, StringComparison.OrdinalIgnoreCase)).Key;
+                if (rows.Count != 1 || planRows.Count < 2 || planRows.Concat(elevationRows).Any(x => S(x, "CurveType") is not ("" or "None" or "NONE")) || !SdbModel.Colors.Any(kv => kv.Value.Equals(colorWord, StringComparison.OrdinalIgnoreCase))
+                    || planRows.Concat(elevationRows).Any(x => x.Keys.Any(k => k is not ("GRLName" or "X" or "Y" or "S" or "Z" or "CurveType") && S(x, k).Length > 0)))
+                { No($"general reference line {name} ({Row(g)})"); continue; }
+                var system = S(g, "CoordSys") is { Length: > 0 } cs ? cs : "GLOBAL";
+                var disc = S(g, "DiscLength").Length > 0 ? D(g, "DiscLength") : 3;
+                var angle = S(g, "DiscAngle").Length > 0 ? D(g, "DiscAngle") : 5;
+                var visible = !S(g, "Visible").Equals("No", StringComparison.OrdinalIgnoreCase);
+                var xy = planRows.Select(x => (D(x, "X"), D(x, "Y"))).ToList();
+                var sz = elevationRows.Select(x => (D(x, "S"), D(x, "Z"))).ToList();
+                Do($"add general reference line {name} through {xy.Count} points", e => e.AddReferenceLine(name, system, disc, angle, color, visible, xy, sz));
+            }
+            foreach (var (name, rows) in wasLines.Where(kv => !nowLines.ContainsKey(kv.Key)))
+            {
+                rows.ForEach(x => Handled(General, x));
+                T(was, Plan).Where(x => S(x, "GRLName") == name).ToList().ForEach(x => Handled(Plan, x));
+                T(was, Elevation).Where(x => S(x, "GRLName") == name).ToList().ForEach(x => Handled(Elevation, x));
+                No($"deleting general reference line {name}");
+            }
+        }
+
         // New materials: SAP2000's own defaults for the type (PropMaterial.SetMaterial), then the Engine's values where
         // they differ from those defaults.
         var wasMaterials = ByKey(was, "MATERIAL PROPERTIES 01 - GENERAL", "Material");
@@ -1465,13 +1508,11 @@ public static class SdbSave
     }
 
     /// <summary>SAP2000's own objects the Engine makes but whose .SDB records no SAP2000 26.3 save has shown yet, with the
-    /// menu that draws them: Draw > Draw General Reference Line (general_reference_line) and Define > Bridge Loads > Lanes
+    /// menu that draws them: Define > Bridge Loads > Lanes
     /// (define_lane) wrote rows the .SDB writer has no records for, and the save named each row (every-command test on P01
     /// and D19011, 2026-12-06). Until a save of SAP2000's own shows them, each is refused by its name and menu.</summary>
     public static readonly (string What, string Menu, string Key, string[] Tables)[] UncapturedObjects =
     [
-        ("general reference line", "Draw > Draw General Reference Line", "GRLName",
-            ["GENERAL REFERENCE LINE 01 - GENERAL", "GENERAL REFERENCE LINE 02 - PLAN POINTS", "GENERAL REFERENCE LINE 03 - ELEVATION POINTS"]),
         ("lane", "Define > Bridge Loads > Lanes", "Lane", ["LANE DEFINITION DATA"]),
     ];
 
