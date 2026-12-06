@@ -283,7 +283,7 @@ static class SdbButtonTests
             var result = Call(tool, args);
             var (text, failed) = (result.Text, result.IsError);
             // A form SAP2000 does not have (P-Delta Options, Live Load Reduction Factors, Spring Properties) answers so and changes nothing.
-            if (failed && tool is "define_pdelta" or "set_live_load_reduction" or "define_spring" && text.Contains("SAP2000 has no", StringComparison.Ordinal)) return;
+            if (failed && tool is "define_pdelta" or "set_live_load_reduction" or "define_spring" or "define_pier_spandrel" or "set_connection_preferences" && text.Contains("SAP2000 has no", StringComparison.Ordinal)) return;
             if (failed) throw new Exception("the command failed: " + text[..Math.Min(400, text.Length)]);
             // The input must really change the model (Ahmed 2026-12-06: "nothing to write" is no pass), and the change must
             // reach the .SDB: a save that finds the file already holding it dropped the change.
