@@ -932,7 +932,9 @@ public static partial class EdbSave
             }
             // A brace from the level below to this story's level, or on this story between points below its level (DZ): its
             // joints are added first where the file has none.
-            if (line.Kind == LineKind.Brace && line.StoriesBelowI is 0 or 1 && si - line.StoriesBelowI >= 0 && now.Point(line.PointI) is { } bi && now.Point(line.PointJ) is { } bj2)
+            // A column inside one story between two points (a vertical member drawn as a brace, kept as ETABS keeps it, R32)
+            // goes the same way: the writer makes a vertical one a column.
+            if ((line.Kind == LineKind.Brace || line.Kind == LineKind.Column && line.StoriesBelowI == 0 && line.PointI != line.PointJ) && line.StoriesBelowI is 0 or 1 && si - line.StoriesBelowI >= 0 && now.Point(line.PointI) is { } bi && now.Point(line.PointJ) is { } bj2)
             {
                 var below = now.Stories[si - line.StoriesBelowI].Name;
                 var (zb, zt) = (now.Elevation(si - line.StoriesBelowI), now.Elevation(si));
@@ -2000,9 +2002,14 @@ public static partial class EdbSave
     /// writes it. Only where nothing else names the brace (loads, carried lines), so a rename loses nothing.</summary>
     static void VerticalBracesAsColumns(StructuralModel before, StructuralModel target)
     {
-        foreach (var line in target.Lines.Where(l => l.Kind == LineKind.Brace && l.StoriesBelowI == 1 && before.Lines.All(b => b.Label != l.Label)).ToList())
+        foreach (var line in target.Lines.Where(l => l.Kind == LineKind.Brace && l.StoriesBelowI is 0 or 1 && before.Lines.All(b => b.Label != l.Label)).ToList())
         {
-            if (target.Point(line.PointI) is not { } pi || target.Point(line.PointJ) is not { } pj || pi.X != pj.X || pi.Y != pj.Y || pi.Below != 0 || pj.Below != 0) continue;
+            if (target.Point(line.PointI) is not { } pi || target.Point(line.PointJ) is not { } pj || pi.X != pj.X || pi.Y != pj.Y) continue;
+            // One story up from the level below (both ends on the level), or inside one story from a point below the level
+            // up to one nearer it (a truss template's vertical; R32 itself): kept with its own two plan points there.
+            var oneStory = line.StoriesBelowI == 1 && pi.Below == 0 && pj.Below == 0;
+            var inStory = line.StoriesBelowI == 0 && pi.Below > pj.Below;
+            if (!oneStory && !inStory) continue;
             if (target.LineAssigns.Count(a => a.Label == line.Label) != 1 || target.LineLoads.Any(l => l.Object == line.Label)) continue;
             var quoted = "\"" + line.Label + "\"";
             if (target.Passthrough.Any(r => r.Lines.Any(l => l.Contains(quoted, StringComparison.Ordinal)))) continue;
@@ -2013,7 +2020,7 @@ public static partial class EdbSave
             foreach (var a in target.LineAssigns.Where(a => a.Label == line.Label)) a.Label = label;
             line.Label = label;
             line.Kind = LineKind.Column;
-            line.PointJ = line.PointI;
+            if (oneStory) line.PointJ = line.PointI;
         }
     }
 
