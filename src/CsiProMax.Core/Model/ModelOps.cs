@@ -456,7 +456,18 @@ public static class ModelOps
         if (map.Count == 0) return (0, []);
         string To(string n) => map.TryGetValue(n, out var t) ? t : n;
         foreach (var l in m.Lines) { l.PointI = To(l.PointI); l.PointJ = To(l.PointJ); }
-        foreach (var a in m.Areas) a.PointNames = a.PointNames.Select(To).ToList();
+        foreach (var a in m.Areas)
+        {
+            a.PointNames = a.PointNames.Select(To).ToList();
+            // Two corners of one area merged are one corner: the area keeps the others (a quad becomes a triangle), as an
+            // area never names a joint twice (S00 merge_joints in SAP2000, button test qc-1715, 2026-12-06).
+            if (a.StoriesBelow.Count == a.PointNames.Count && a.PointNames.Zip(a.StoriesBelow).Distinct().Count() is var d and >= 3 && d < a.PointNames.Count)
+            {
+                var keep = a.PointNames.Zip(a.StoriesBelow).Select((c, i) => (c, i)).GroupBy(x => x.c).Select(g => g.First().i).OrderBy(i => i).ToList();
+                a.PointNames = keep.Select(i => a.PointNames[i]).ToList();
+                a.StoriesBelow = keep.Select(i => a.StoriesBelow[i]).ToList();
+            }
+        }
         foreach (var g in m.PointAssigns.Where(x => map.ContainsKey(x.Point)).ToList())
         {
             if (m.PointAssigns.Exists(x => x.Point == map[g.Point] && x.Story == g.Story)) m.PointAssigns.Remove(g); else g.Point = map[g.Point];
@@ -527,7 +538,7 @@ public static class ModelOps
         if (!o.Line) throw new ArgumentException($"{o} is a slab or wall; Reverse Frame Connectivity reverses frames.");
         var line = m.Line(o.Label)!;
         if (line.StoriesBelowI != 0 || line.Kind == LineKind.Column) throw new ArgumentException($"{o} is a {(line.Kind == LineKind.Column ? "column" : "frame from the story below")}; the Modeler keeps it running upward.");
-        if (m.LineLoads.Any(l => l.Object == o.Label && l.Story == o.Story && !(E2k.E2kText.Unquote(E2k.E2kText.Value(l.Tokens, "TYPE") ?? "") is var t && (t.Equals("UNIFF", StringComparison.OrdinalIgnoreCase) || t.Equals("TEMPERATURE", StringComparison.OrdinalIgnoreCase)))))
+        if (m.LineLoads.Any(l => l.Object == o.Label && l.Story == o.Story && !(E2k.E2kText.Unquote(E2k.E2kText.Value(l.Tokens, "TYPE") ?? "") is var t && (t.Equals("UNIFF", StringComparison.OrdinalIgnoreCase) || t.Equals("TEMPERATURE", StringComparison.OrdinalIgnoreCase) || t.Equals("TEMP", StringComparison.OrdinalIgnoreCase)))))
             throw new ArgumentException($"{o} has a load at a place along it: take it off first, or reverse it in the program.");
         var assign = m.LineAssigns.First(a => a.Label == o.Label && a.Story == o.Story);
         var hinges = PropertyDefs.HingesOf(m, o.Label, o.Story).Select(h => h with { At = 1 - h.At }).ToList();
@@ -583,7 +594,7 @@ public static class ModelOps
                         bool Uses(string n) => m.LineAssigns.Any(g => g.Story == story && g.Label != a.Label && g.Label != b.Label && m.Line(g.Label) is { } l && (l.PointI == n || l.PointJ == n));
                         if (Uses(shared[0])) continue;
                         foreach (var l in m.LineLoads.Where(l => (l.Object == a.Label || l.Object == b.Label) && l.Story == story))
-                            if (!(E2k.E2kText.Unquote(E2k.E2kText.Value(l.Tokens, "TYPE") ?? "") is var t && (t.Equals("UNIFF", StringComparison.OrdinalIgnoreCase) || t.Equals("TEMPERATURE", StringComparison.OrdinalIgnoreCase))))
+                            if (!(E2k.E2kText.Unquote(E2k.E2kText.Value(l.Tokens, "TYPE") ?? "") is var t && (t.Equals("UNIFF", StringComparison.OrdinalIgnoreCase) || t.Equals("TEMPERATURE", StringComparison.OrdinalIgnoreCase) || t.Equals("TEMP", StringComparison.OrdinalIgnoreCase))))
                                 throw new ArgumentException($"{(l.Object == a.Label ? left[x] : left[y])} has a load at a place along it: take it off first, or join them in the program.");
                         string Loads(string label) => string.Join("|", m.LineLoads.Where(l => l.Object == label && l.Story == story).Select(l => string.Join(" ", l.Tokens)).OrderBy(z => z, StringComparer.Ordinal));
                         if (Loads(a.Label) != Loads(b.Label)) throw new ArgumentException($"{left[x]} and {left[y]} carry different loads: one beam cannot keep both. Make their loads the same first.");

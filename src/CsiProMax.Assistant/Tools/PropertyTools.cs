@@ -419,6 +419,10 @@ public static class PropertyTools
                 if (oi is { } a1) PropertyDefs.Put(x.Extra, "LENGTHOFFI", E2k.E2kText.Number(a1));
                 if (oj is { } a2) PropertyDefs.Put(x.Extra, "LENGTHOFFJ", E2k.E2kText.Number(a2));
                 if (rz is { } r) PropertyDefs.Put(x.Extra, "RIGIDZONE", E2k.E2kText.Number(r));
+                // SAP2000's own end offset row kept from the file is written in place of the one made from the model
+                // (SapObjectTables.AlsoNative): an end offset assigned here goes in the model's row, so the kept one goes
+                // (assign_frame_data on D19011 frame 41 wrote nothing, every-command test 2026-12-06).
+                if ((oi ?? oj ?? rz) is not null && x.Tables?.Remove("Frame Offset Along Length Assignments") == true && x.Tables.Count == 0) x.Tables = null;
                 if (mods.Count > 0) PropertyDefs.SetModifiers(x.Extra, PropertyDefs.FrameModifiers, mods);
                 if (spring is not null) PropertyDefs.Put(x.Extra, "SPRINGPROP", spring.Length == 0 ? null : E2k.E2kText.Quote(spring));
                 if (hinges is not null) PropertyDefs.SetHinges(m, label, story, hinges);

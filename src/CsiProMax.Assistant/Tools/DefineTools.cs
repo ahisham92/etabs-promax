@@ -165,6 +165,10 @@ public static class DefineTools
         // SAFE's own tables (cable, solid, area sections, joint patterns, "Hinges Def", "SAFE | ...") are refused on it.
         if (DefineTables.FullName(table) is { } own && link.Model.Target is ProgramOptions.Etabs or "" && !ProgramOptions.HasDefinitionTable(ProgramOptions.Etabs, own))
             throw new ToolInputException($"{StructuralModel.TargetName(ProgramOptions.Etabs)} has no table '{own}': it is another program's. Make the model for that program first (set_model_program).");
+        // And a SAP2000 model only SAP2000's: an ETABS table (an ETABS hinge definition, "Hinge Definitions - Moment M3")
+        // was kept only in the Engine and never reached the .SDB (every-command test on P01 and D19011, 2026-12-06).
+        if (DefineTables.FullName(table) is { } sapOwn && link.Model.Target == ProgramOptions.Sap2000 && !ProgramOptions.HasDefinitionTable(ProgramOptions.Sap2000, sapOwn))
+            throw new ToolInputException($"{StructuralModel.TargetName(ProgramOptions.Sap2000)} has no table '{sapOwn}': it is another program's. Make the model for that program first (set_model_program).");
         return Core(() => link.Edit(m =>
         {
             DefineTables.Set(m, table, name, rows);

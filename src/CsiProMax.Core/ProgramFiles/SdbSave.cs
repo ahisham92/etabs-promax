@@ -39,10 +39,12 @@ public static class SdbSave
     public static Result Save(string source, StructuralModel target, string output)
     {
         var file = ProgramFile.Read(source);
-        var was = Tables(Open(file, Path.GetFileNameWithoutExtension(source)));
+        var opened = Open(file, Path.GetFileNameWithoutExtension(source));
+        var was = Tables(opened);
         var now = Tables(target);
         NoStoryGroups(was, now, target);
         OneRowPerJoint(now);
+        ColumnRebar(opened, target, now);
         return Save(file, Path.GetFileNameWithoutExtension(source), was, now, output);
     }
 
@@ -62,18 +64,72 @@ public static class SdbSave
         if (now.TryGetValue("GROUPS 2 - ASSIGNMENTS", out var members)) members.RemoveAll(r => off.Contains(S(r, "GroupName")));
     }
 
+    const string ConcreteColumn = "FRAME SECTION PROPERTIES 02 - CONCRETE COLUMN";
+
+    /// <summary>A column's rebar changed in the Engine (Define > Frame Sections > Modify/Show Rebar), put on the file's own
+    /// row of SAP2000's concrete column table, which the Engine's tables only carry as the file has it: define_frame_rebar
+    /// (COVER 0.045) wrote nothing on P01 and D19011 (every-command test 2026-12-06). Only what the engineer changed from
+    /// the model as opened is put in, in SAP2000's words (SdbModel reads the same fields); a bar area becomes the model's bar
+    /// size of that area. What has no SAP2000 field here is left for the comparison to name.</summary>
+    internal static void ColumnRebar(StructuralModel opened, StructuralModel target, Dictionary<string, List<Dictionary<string, string>>> now)
+    {
+        if (!now.TryGetValue(ConcreteColumn, out var rows)) return;
+        var sizes = (now.GetValueOrDefault("REBAR SIZES") ?? []).Select(r => (Name: S(r, "RebarID"), Area: double.TryParse(S(r, "Area"), NumberStyles.Float, CultureInfo.InvariantCulture, out var a) ? a : double.NaN)).ToList();
+        foreach (var row in rows)
+        {
+            var name = S(row, "SectionName");
+            if (DefineTables.Rebar(opened, name) is not { } a || DefineTables.Rebar(target, name) is not { } b) continue;
+            if (a.GetValueOrDefault("TYPE") != "Column" || b.GetValueOrDefault("TYPE") != "Column") continue;
+            foreach (var key in b.Keys.Union(a.Keys))
+            {
+                var v = b.GetValueOrDefault(key);
+                if (v is null || v == a.GetValueOrDefault(key)) continue;
+                double Num() => double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : double.NaN;
+                string? Size() => sizes.FirstOrDefault(z => Math.Abs(z.Area - Num()) <= 1e-9 * Math.Max(1, Math.Abs(z.Area))).Name is { Length: > 0 } n ? n : null;
+                switch (key)
+                {
+                    case "COVER": row["Cover"] = v; break;
+                    case "CONFINEBARSPACING": row["SpacingC"] = v; break;
+                    case "NUMCONFINEBARS3": row["NumCBars3"] = v; break;
+                    case "NUMCONFINEBARS2": row["NumCBars2"] = v; break;
+                    case "DESIGNCHECK": row["ReinfType"] = v.Equals("DESIGN", StringComparison.OrdinalIgnoreCase) ? "Design" : "Check"; break;
+                    case "LONGBARMATERIAL": row["RebarMatL"] = v; break;
+                    case "CONFINEBARMATERIAL": row["RebarMatC"] = v; break;
+                    case "LONGBARAREA" when Size() is { } l: row["BarSizeL"] = l; break;
+                    case "CONFINEBARAREA" when Size() is { } c: row["BarSizeC"] = c; break;
+                    case "PATTERN" when System.Text.RegularExpressions.Regex.Match(v, @"^R-(\d+)-(\d+)$") is { Success: true } m && row.ContainsKey("NumBars3Dir"):
+                        row["NumBars3Dir"] = m.Groups[1].Value; row["NumBars2Dir"] = m.Groups[2].Value; break;
+                    default: row["Engine " + key] = v; break; // no SAP2000 field: named by the comparison
+                }
+            }
+        }
+    }
+
     /// <summary>A new Engine joint at a free joint the file has (within the rounding SourceTables matches by, 1e-5) takes
     /// that joint's name, and the file's row of it is kept as well: two rows of one joint, the second "not written"
     /// (add_walls on D19011, wall corner 12942 at Y -2.7e-11 / 0, every-command test 2026-12-06). One joint is one row:
     /// the file's. Two rows of one name at different places stay, and are refused.</summary>
     public static void OneRowPerJoint(Dictionary<string, List<Dictionary<string, string>>> now)
     {
-        if (!now.TryGetValue("JOINT COORDINATES", out var rows)) return;
+        var rows = now.GetValueOrDefault("JOINT COORDINATES") ?? [];
         static (double, double, double)? At(Dictionary<string, string> r)
         {
             static double? Num(string v) => double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : null;
             var (x, y, z) = r.ContainsKey("GlobalX") ? (S(r, "GlobalX"), S(r, "GlobalY"), S(r, "GlobalZ")) : (S(r, "XorR"), S(r, "Y"), S(r, "Z"));
             return Num(x) is { } a && Num(y) is { } b && Num(z) is { } c ? (a, b, c) : null;
+        }
+        // The same for a joint's entry in a constraint: the file's row and the Engine's own (with Type=Diaphragm) of one
+        // joint in one constraint are one entry (add_template on P01, joint 2830~1 in D1_CPM-Roof, 2026-12-06).
+        if (now.TryGetValue("JOINT CONSTRAINT ASSIGNMENTS", out var entries))
+        {
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            entries.RemoveAll(r => !seen.Add(S(r, "Joint") + "|" + S(r, "Constraint")));
+        }
+        // And a constraint the file has and the Engine writes again (D1_CPM-Roof, the same add_template): one definition.
+        foreach (var t in now.Keys.Where(t => t.StartsWith("CONSTRAINT DEFINITIONS", StringComparison.OrdinalIgnoreCase)).ToList())
+        {
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            now[t].RemoveAll(r => !seen.Add(S(r, "Name")));
         }
         var first = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
         rows.RemoveAll(r =>
@@ -175,6 +231,11 @@ public static class SdbSave
             foreach (var t in engine.Keys.Where(t => t.StartsWith("AUTO COMBINATION OPTION DATA", StringComparison.OrdinalIgnoreCase)).ToList())
                 engine[t] = engine[t].Where(r => !r.TryGetValue("LCName", out var c) || cases.Contains(c)).ToList();
         }
+        // SAP2000's joint pattern Default is in every model and is never deleted: a model the Engine took from other tables
+        // (import_tables_excel on P01, every-command test 2026-12-06) has no joint pattern table, which read as deleting it.
+        if ((file.GetValueOrDefault("JOINT PATTERN DEFINITIONS") ?? []).FirstOrDefault(r => S(r, "Pattern").Equals("Default", StringComparison.OrdinalIgnoreCase)) is { } dflt
+            && !(engine.GetValueOrDefault("JOINT PATTERN DEFINITIONS") ?? []).Any(r => S(r, "Pattern").Equals("Default", StringComparison.OrdinalIgnoreCase)))
+            engine["JOINT PATTERN DEFINITIONS"] = [new Dictionary<string, string>(dflt, StringComparer.OrdinalIgnoreCase), .. engine.GetValueOrDefault("JOINT PATTERN DEFINITIONS") ?? []];
         // SAP2000 keeps AllVisible and the bubble size on whichever grid line is first: deleting the first line (CPM-G on
         // P01, define_grids, every-command test 2026-12-06) moves them to the next, which the Engine's kept row lacks.
         // They are the grid system's, so on both sides they sit on the first row, with the Engine's value or the file's.
@@ -685,6 +746,9 @@ public static class SdbSave
                 if (ra is not null) Handled(table, ra);
                 if (rb is not null) Handled(table, rb);
                 if (ra is not null && rb is not null && Row(ra) == Row(rb)) continue;
+                // A deleted frame takes its row with it: SAP2000 deletes it with the frame (S00 define_stories and
+                // align_joints redraw the moved frames under new labels, button test qc-1715, 2026-12-06).
+                if (rb is null && owned.Contains(("Frame", frame))) continue;
                 // A new frame's are set once the plan has added it (a brace drawn pinned, every-command test 2026-12-06).
                 if (rb is null) { No($"frame {frame}: {what} taken off"); continue; }
                 switch (what)
@@ -857,6 +921,27 @@ public static class SdbSave
         foreach (var table in new[] { "JOINT LOADS - FORCE", "FRAME LOADS - POINT", "FRAME LOADS - TEMPERATURE" })
         {
             var (gone, added) = Diff(T(was, table), T(now, table));
+            // A joint force of the file changed or taken away (a code's story forces given again, set_lateral_load on D19011,
+            // every-command test 2026-12-06): paired by joint and pattern, in the global system, changed in its own record.
+            if (table == "JOINT LOADS - FORCE")
+            {
+                static bool Global(Dictionary<string, string> r) => S(r, "CoordSys").Equals("GLOBAL", StringComparison.OrdinalIgnoreCase);
+                string K(Dictionary<string, string> r) => S(r, "Joint") + "|" + S(r, "LoadPat");
+                var waiting = added.Where(Global).GroupBy(K).ToDictionary(g => g.Key, g => new Queue<Dictionary<string, string>>(g));
+                foreach (var r in gone.ToList())
+                {
+                    if (!Global(r) || owned.Contains(("Joint", S(r, "Joint")))) continue;
+                    var j = S(r, "Joint"); var pattern = S(r, "LoadPat"); var old = Values(r, "F1", "F2", "F3", "M1", "M2", "M3");
+                    Handled(table, r); gone.Remove(r);
+                    if (waiting.TryGetValue(K(r), out var q) && q.Count > 0)
+                    {
+                        var n = q.Dequeue(); Handled(table, n); added.Remove(n);
+                        var v = Values(n, "F1", "F2", "F3", "M1", "M2", "M3");
+                        Do($"joint {j}: force in {pattern} {string.Join(" ", old.Select(N))} -> {string.Join(" ", v.Select(N))}", e => e.ChangeJointForce(j, pattern, old, v));
+                    }
+                    else Do($"joint {j}: delete force {string.Join(" ", old.Select(N))} in {pattern}", e => e.DeleteJointForce(j, pattern, old));
+                }
+            }
             foreach (var r in gone) { Handled(table, r); if (!owned.Contains(("Frame", S(r, "Frame"))) && !owned.Contains(("Joint", S(r, "Joint")))) No($"deleting or changing a load ({table}: {Row(r)})"); }
             foreach (var r in added)
             {
@@ -1143,6 +1228,29 @@ public static class SdbSave
             foreach (var (name, old) in a.Where(kv => !ByKey(now, "LINK PROPERTY DEFINITIONS 01 - GENERAL", "Link").ContainsKey(kv.Key))) { Handled("LINK PROPERTY DEFINITIONS 01 - GENERAL", old); No($"deleting link property {name}"); }
         }
 
+        // A column's rebar (ColumnRebar above), as PropFrame.SetRebarColumn does (sap-writer x018); SdbEdits refuses what
+        // the saves did not show (not rectangular with ties).
+        {
+            var a = ByKey(was, ConcreteColumn, "SectionName");
+            foreach (var (name, r) in ByKey(now, ConcreteColumn, "SectionName"))
+            {
+                if (!a.TryGetValue(name, out var old) || Row(old) == Row(r) || r.Keys.Any(k => k.StartsWith("Engine ", StringComparison.Ordinal))) continue;
+                Handled(ConcreteColumn, old); Handled(ConcreteColumn, r);
+                if (!S(r, "ReinfConfig").Equals("Rectangular", StringComparison.OrdinalIgnoreCase) || !S(r, "LatReinf").Equals("Ties", StringComparison.OrdinalIgnoreCase)) { No($"column rebar of {name} ({S(r, "ReinfConfig")}, {S(r, "LatReinf")})"); continue; }
+                var (ml, mc, cover, b3, b2, sl, sc, sp, l2, l3, design) = (S(r, "RebarMatL"), S(r, "RebarMatC"), D(r, "Cover"), (long)D(r, "NumBars3Dir"), (long)D(r, "NumBars2Dir"),
+                    S(r, "BarSizeL"), S(r, "BarSizeC"), D(r, "SpacingC"), (long)D(r, "NumCBars2"), (long)D(r, "NumCBars3"), S(r, "ReinfType").Equals("Design", StringComparison.OrdinalIgnoreCase));
+                Do($"section {name}: column rebar cover {N(cover)}, {b3} x {b2} {sl}, {sc} at {N(sp)}", e => e.SetColumnRebar(name, ml, mc, cover, b3, b2, sl, sc, sp, l2, l3, design));
+            }
+        }
+
+        // SAP2000 objects whose .SDB records no SAP2000 save shows yet: refused by their own name, not row by row
+        // (every-command test 2026-12-06).
+        foreach (var (what, rows) in Uncaptured(was, now))
+        {
+            foreach (var (table, row) in rows) Handled(table, row);
+            No(what);
+        }
+
         // Any other changed value of a row both have, where SAP2000's own save showed that field changed alone.
         foreach (var (table, proven) in SdbEdits.ProvenFields)
         {
@@ -1159,6 +1267,12 @@ public static class SdbSave
                 foreach (var c in changed) { var v = S(b[i], c); Do($"{table} row {i + 1}: {c} = {v}", e => e.SetField(t, row, c, v)); }
             }
         }
+
+        // New SAP2000 solids, tendons and cables, and new cable sections: no SAP2000 save captured yet shows the .SDB
+        // records of a new one (sap-writer, sap-cmd*, sdb-buttons*, big-test/sap-saves), so they are refused by name, one
+        // line per kind, instead of a list of their rows (convert_areas_to_solids, extrude_areas_to_solids and
+        // draw_sap_object solid / tendon / cable on P01 and D19011, every-command test 2026-12-06).
+        NewObjects(was, now, refused, Handled);
 
         // Every other difference is named.
         bool Owned(Dictionary<string, string> r) => r.Any(kv => owned.Contains((kv.Key, kv.Value)));
@@ -1179,6 +1293,73 @@ public static class SdbSave
         plan.InsertRange(0, materials.Concat(sections));
         plan.AddRange(deletes);
         return plan;
+    }
+
+    /// <summary>SAP2000's own objects the Engine makes but whose .SDB records no SAP2000 26.3 save has shown yet, with the
+    /// menu that draws them: Draw > Draw General Reference Line (general_reference_line) and Define > Bridge Loads > Lanes
+    /// (define_lane) wrote rows the .SDB writer has no records for, and the save named each row (every-command test on P01
+    /// and D19011, 2026-12-06). Until a save of SAP2000's own shows them, each is refused by its name and menu.</summary>
+    public static readonly (string What, string Menu, string Key, string[] Tables)[] UncapturedObjects =
+    [
+        ("general reference line", "Draw > Draw General Reference Line", "GRLName",
+            ["GENERAL REFERENCE LINE 01 - GENERAL", "GENERAL REFERENCE LINE 02 - PLAN POINTS", "GENERAL REFERENCE LINE 03 - ELEVATION POINTS"]),
+        ("lane", "Define > Bridge Loads > Lanes", "Lane", ["LANE DEFINITION DATA"]),
+    ];
+
+    /// <summary>Each object of <see cref="UncapturedObjects"/> that differs between the file's tables and the Engine's: the
+    /// refusal that names it, and its rows (both sides) so the comparison does not name them again.</summary>
+    public static List<(string What, List<(string Table, Dictionary<string, string> Row)> Rows)> Uncaptured(
+        Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now)
+    {
+        var list = new List<(string, List<(string, Dictionary<string, string>)>)>();
+        foreach (var (what, menu, key, tables) in UncapturedObjects)
+        {
+            var changed = new SortedDictionary<string, List<(string, Dictionary<string, string>)>>(StringComparer.Ordinal);
+            foreach (var table in tables)
+            {
+                var (gone, added) = Diff(was.GetValueOrDefault(table) ?? [], now.GetValueOrDefault(table) ?? []);
+                foreach (var r in gone.Concat(added))
+                {
+                    var name = S(r, key);
+                    if (!changed.TryGetValue(name, out var rows)) changed[name] = rows = [];
+                    rows.Add((table, r));
+                }
+            }
+            foreach (var (name, rows) in changed)
+                list.Add(($"{what} {name} ({menu}: no SAP2000 26.3 save shows its .SDB records yet)", rows));
+        }
+        return list;
+    }
+
+    /// <summary>The kinds of SAP2000 object and definition a new one of which the Engine cannot write into an .SDB yet:
+    /// the table that names them, its key field, what the refusal calls them, and the SAP2000 26.3 save that would show
+    /// their records (every-command test 2026-12-06).</summary>
+    public static readonly (string Table, string Key, string What, string Save)[] NotWrittenNew =
+    [
+        ("CONNECTIVITY - SOLID", "Solid", "solid", "a solid drawn (Draw > Draw Solid) on a copy of the model"),
+        ("CONNECTIVITY - TENDON", "Tendon", "tendon", "a tendon drawn between two joints (Draw > Draw Tendon) on a copy of the model"),
+        ("CONNECTIVITY - CABLE", "Cable", "cable", "a cable drawn between two joints (Draw > Draw Cable) on a copy of the model"),
+        ("CABLE SECTION DEFINITIONS", "CableSect", "cable section", "a cable section added (Define > Section Properties > Cable Sections) on a copy of the model"),
+    ];
+
+    /// <summary>Each new object or definition of the kinds above is refused by name; every row the Engine has for it (its
+    /// connectivity, property and edge constraint assignments, tendon layout, cable modifiers...) is taken as named, so
+    /// the refusal is one line per kind instead of one per row.</summary>
+    public static void NewObjects(Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now,
+        List<string> refused, Action<string, Dictionary<string, string>> handled)
+    {
+        foreach (var (table, key, what, save) in NotWrittenNew)
+        {
+            var had = (was.GetValueOrDefault(table) ?? []).Select(r => S(r, key)).ToHashSet(StringComparer.Ordinal);
+            var added = (now.GetValueOrDefault(table) ?? []).Select(r => S(r, key)).Where(n => n.Length > 0 && !had.Contains(n)).Distinct(StringComparer.Ordinal).ToList();
+            if (added.Count == 0) continue;
+            var names = added.ToHashSet(StringComparer.Ordinal);
+            foreach (var (t, rows) in now)
+                foreach (var r in rows)
+                    if (r.TryGetValue(key, out var v) && names.Contains(v)) handled(t, r);
+            refused.Add($"new {what}{(added.Count == 1 ? "" : "s")} {string.Join(", ", added.Take(10))}{(added.Count > 10 ? $" and {added.Count - 10} more" : "")} " +
+                $"{(added.Count == 1 ? "is" : "are")} not written into the .SDB by the Engine yet: no SAP2000 save shows a new {what}'s records (needs a SAP2000 26.3 save of {save})");
+        }
     }
 
     /// <summary>True when the file being written has a row with that key in that table now.</summary>

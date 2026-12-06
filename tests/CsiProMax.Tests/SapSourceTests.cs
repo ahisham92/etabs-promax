@@ -84,6 +84,14 @@ static class SapSourceTests
             var t = new Dictionary<string, List<Dictionary<string, string>>> { ["JOINT COORDINATES"] = [J("12942", "-2.7220892E-11"), J("12942", "0"), J("7", "0"), J("7", "1")] };
             CsiProMax.ProgramFiles.SdbSave.OneRowPerJoint(t);
             Check(t["JOINT COORDINATES"].Count == 3 && t["JOINT COORDINATES"][0]["Y"] == "-2.7220892E-11", "rows: " + t["JOINT COORDINATES"].Count);
+            // add_template on P01: a joint's entry in a diaphragm, and the diaphragm, written twice are one.
+            var c = new Dictionary<string, List<Dictionary<string, string>>>
+            {
+                ["JOINT CONSTRAINT ASSIGNMENTS"] = [new() { ["Joint"] = "2830~1", ["Constraint"] = "D1" }, new() { ["Joint"] = "2830~1", ["Constraint"] = "D1", ["Type"] = "Diaphragm" }, new() { ["Joint"] = "2830~1", ["Constraint"] = "D2" }],
+                ["CONSTRAINT DEFINITIONS - DIAPHRAGM"] = [new() { ["Name"] = "D1", ["Axis"] = "Z" }, new() { ["Name"] = "D1", ["Axis"] = "Z" }],
+            };
+            CsiProMax.ProgramFiles.SdbSave.OneRowPerJoint(c);
+            Check(c["JOINT CONSTRAINT ASSIGNMENTS"].Count == 2 && c["CONSTRAINT DEFINITIONS - DIAPHRAGM"].Count == 1, "constraint rows not one each");
         });
         yield return ("SAP2000 file: opened and written again, every table, row and field is the same (names, S33/S22, GUIDs, notes, tables with no form)", () =>
         {
@@ -137,6 +145,20 @@ static class SapSourceTests
             var names = Rows(back, "CONNECTIVITY - FRAME").Select(r => r["Frame"]).ToHashSet();
             Check(Rows(back, "FRAME SECTION ASSIGNMENTS").All(r => names.Contains(r["Frame"])), "no section assignment for a frame that is gone");
             Check(Rows(back, "CONNECTIVITY - FRAME").All(r => r.ContainsKey("GUID") && r.ContainsKey("Length")), "the frames left keep the fields SAP2000 gave them");
+        });
+
+        // S00 define_stories in SAP2000 (button test qc-1715, 2026-12-06): every joint on a raised story kept its name, as
+        // SAP2000's Edit > Move keeps it, so the frames on them keep theirs; before, all were deleted and drawn again.
+        yield return ("SAP2000 file: a story raised moves its joints under their own names, and the frames keep theirs", () =>
+        {
+            var m = S2kReader.Read(sap, "Raise").Model;
+            m.Stories[^1].Height += 0.5;
+            var back = S2kWriter.Write(m).Text;
+            var before = Rows(sap, "JOINT COORDINATES"); var after = Rows(back, "JOINT COORDINATES");
+            Check(after.Select(r => r["Joint"]).OrderBy(x => x).SequenceEqual(before.Select(r => r["Joint"]).OrderBy(x => x)), "the same joint names: " + string.Join(", ", after.Select(r => r["Joint"]).Except(before.Select(r => r["Joint"])).Take(5)));
+            Check(after.Any(a => before.Exists(b => b["Joint"] == a["Joint"] && b["Z"] != a["Z"])), "the top joints moved");
+            var fb = Rows(sap, "CONNECTIVITY - FRAME"); var fa = Rows(back, "CONNECTIVITY - FRAME");
+            Check(fb.All(b => fa.Exists(a => a["Frame"] == b["Frame"] && a["JointI"] == b["JointI"] && a["JointJ"] == b["JointJ"])), "every frame keeps its name and joints");
         });
 
         yield return ("SAP2000 file: a new beam joins the file's own joints, and gets a name no other frame has", () =>

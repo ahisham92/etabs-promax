@@ -55,6 +55,69 @@ static class SapOtherObjectsTests
 
     public static IEnumerable<(string Name, Action Body)> All()
     {
+        // define_pier_spandrel and set_connection_preferences on P01 and D19011 were kept only in the Engine and the .SDB
+        // save found nothing to write (every-command test 2026-12-06): SAP2000 has neither, so the tools say so there.
+        yield return ("sap2000 has no pier or spandrel labels and no steel connection preferences: the tools say so and change nothing", () =>
+        {
+            var link = new OfflineEtabs(Templates.ConcreteFrame("NoPier", [6, 5], [4], 2, 3.2));
+            link.Model.Target = ProgramOptions.Sap2000;
+            void Says(IReadOnlyList<Tool> tools, string tool, object args, string says)
+            {
+                var before = ModelFile.ToJson(link.Model);
+                try { tools.Single(x => x.Name == tool).Invoke(JsonDocument.Parse(JsonSerializer.Serialize(args)).RootElement, link); }
+                catch (ToolInputException ex)
+                {
+                    Check(ex.Message.Contains(says, StringComparison.Ordinal), $"{tool}: '{says}' expected in: {ex.Message}");
+                    Check(ModelFile.ToJson(link.Model) == before, $"{tool}: a refusal changed the model");
+                    return;
+                }
+                throw new Exception($"{tool} was taken on a SAP2000 model");
+            }
+            Says(StructureTools.All, "define_pier_spandrel", new { kind = "spandrel", name = "S1", multistory = true }, "SAP2000 has no pier or spandrel");
+            Says(StructureTools.All, "define_pier_spandrel", new { kind = "pier", name = "P1" }, "SAP2000 has no pier or spandrel");
+            Says(StructureTools.All, "assign_pier_spandrel_data", new { objects = new[] { link.Model.LineAssigns[0].Label + "@" + link.Model.LineAssigns[0].Story }, pier = "P1" }, "SAP2000 has no pier or spandrel");
+            Says(EtabsDesignTools.All, "set_connection_preferences", new { code = "AISC 360-16" }, "SAP2000 has no Steel Connection Design");
+            // An ETABS model keeps both.
+            link.Model.Target = ProgramOptions.Etabs;
+            StructureTools.All.Single(x => x.Name == "define_pier_spandrel").Invoke(JsonDocument.Parse("""{"kind":"spandrel","name":"S1"}""").RootElement, link);
+            EtabsDesignTools.All.Single(x => x.Name == "set_connection_preferences").Invoke(JsonDocument.Parse("""{"code":"AISC 360-16"}""").RootElement, link);
+        });
+        // general_reference_line and define_lane on P01 and D19011 (every-command test 2026-12-06): no SAP2000 save shows
+        // their .SDB records yet, so the .SDB save names the object and its menu once, not each row.
+        yield return ("sap2000 .SDB save: a general reference line and a lane are refused by name until a SAP2000 save shows their records", () =>
+        {
+            var was = new Dictionary<string, List<Dictionary<string, string>>>
+            {
+                ["LANE DEFINITION DATA"] = [new() { ["Lane"] = "OLD", ["Frame"] = "1", ["Offset"] = "0", ["Width"] = "3" }],
+            };
+            var now = new Dictionary<string, List<Dictionary<string, string>>>
+            {
+                ["GENERAL REFERENCE LINE 01 - GENERAL"] = [new() { ["GRLName"] = "BTN REF", ["CoordSys"] = "GLOBAL" }],
+                ["GENERAL REFERENCE LINE 02 - PLAN POINTS"] = [new() { ["GRLName"] = "BTN REF", ["X"] = "1", ["Y"] = "2" }, new() { ["GRLName"] = "BTN REF", ["X"] = "6", ["Y"] = "2" }],
+                ["LANE DEFINITION DATA"] = [new() { ["Lane"] = "OLD", ["Frame"] = "1", ["Offset"] = "0", ["Width"] = "3" }, new() { ["Lane"] = "BTN LANE", ["Frame"] = "39", ["Offset"] = "1", ["Width"] = "2.5" }],
+            };
+            var u = CsiProMax.ProgramFiles.SdbSave.Uncaptured(was, now);
+            Check(u.Count == 2, "refusals: " + string.Join("; ", u.Select(x => x.What)));
+            Check(u[0].What.StartsWith("general reference line BTN REF (Draw > Draw General Reference Line", StringComparison.Ordinal) && u[0].Rows.Count == 3, "the reference line: " + u[0].What);
+            Check(u[1].What.StartsWith("lane BTN LANE (Define > Bridge Loads > Lanes", StringComparison.Ordinal) && u[1].Rows.Count == 1, "the lane: " + u[1].What);
+            Check(CsiProMax.ProgramFiles.SdbSave.Uncaptured(was, was).Count == 0, "an unchanged lane was refused");
+        });
+        // A tendon section made by define_tendon_section is one draw_sap_object can use (every-command test 2026-12-06:
+        // "There is no tendon section 'BTN TENDON'" on D19011, "no tendon section yet" on P01).
+        yield return ("sap2000 Draw > Tendon: a tendon section from define_tendon_section draws a tendon", () =>
+        {
+            var m = S2kReader.Read(WithOthers(), "Others").Model;
+            var mat = new Material { Name = "BTN-A416" };
+            mat.Lines.Add(["TYPE", "\"Tendon\""]);
+            m.Materials.Add(mat);
+            SlabDefs.SetTendonSection(m, "BTN TENDON", "BTN-A416", 0.0001);
+            Check(SapOtherObjects.Properties(m, "tendon").Contains("BTN TENDON"), "the tendon section is listed: " + string.Join(", ", SapOtherObjects.Properties(m, "tendon")));
+            var link = new OfflineEtabs(m);
+            Run(link, "draw_sap_object", new { kind = "tendon", points = new[] { new[] { 0.0, 0, 0 }, new[] { 6.0, 0, 0 } }, property = "BTN TENDON", name = "T7" });
+            var back = S2kWriter.Write(link.Model).Text;
+            Check(Rows(back, "TENDON SECTION ASSIGNMENTS").Exists(r => r["Tendon"] == "T7" && r["TendonSect"] == "BTN TENDON"), "the tendon's section row");
+            Check(Rows(back, "TENDON SECTION DEFINITIONS").Exists(r => r["TendonSect"] == "BTN TENDON"), "and the section's own row");
+        });
         yield return ("sap2000 Assign > Cable, Tendon, Solid, Link/Support: the file's objects are listed with their joints and rows, and an unchanged file writes back the same", () =>
         {
             var text = WithOthers();

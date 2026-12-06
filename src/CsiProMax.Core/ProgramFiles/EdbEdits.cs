@@ -1188,7 +1188,11 @@ public sealed partial class EdbEdits
         // live pattern added later, else any live or dead one: the type and the case's kind are what differ.
         if (candidates.Count == 0)
             candidates = patterns.Where(p => Is(p, "LoadPattern", 4) && p.Items![20].Number == 0 && p.Field("Type")!.Number == LivePatternType).ToList();
-        if (candidates.Count == 0 && type is not (SeismicPatternType or WindPatternType))
+        // A model with only the program's own Dead and Live (00-base, every-command test 2026-12-06) has no pattern added
+        // later: the program's Live is copied the same way, as LL2 was (08 of the series), and the fields that differ on the
+        // program's own (20, the case's 8 and 61) are set below as on one added later; a seismic or wind pattern made so is
+        // the same as one made from LL2 (401/403 of series 4), as the test checks.
+        if (candidates.Count == 0)
             candidates = patterns.Where(p => Is(p, "LoadPattern", 4) && p.Field("Type")!.Number is LivePatternType or 1).ToList();
         if (candidates.Count == 0) throw NoTemplate($"a load pattern of type {type}");
         var template = Enumerable.Reverse(candidates).FirstOrDefault(p => CaseOf(p) is not null)
