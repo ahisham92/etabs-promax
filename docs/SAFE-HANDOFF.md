@@ -35,6 +35,7 @@ Ahmed 2026-12-06: a colleague takes over the SAFE work. This note records where 
   - gravity, local-2 and point loads on a beam;
   - a wall deleted with its pinned base corners;
   - a change to an analysed model. The results are cleared as SAFE 20.1 clears them on unlock (`AnalysisResults.Safe20Clear`): the run's second `~LLRF` pattern and its `~LLRF` case go, cases are marked not run, the combinations' run fields go back to 0, and the mesh stays.
+  SAFE 20.1 opened all 16 of the Engine's files through its API (`safe20-run6.log`). The files with every step, the wall deleted, and the analysed model edited were analysed, and each returned 0.
 - **Reading fixes for SAFE 20.1** (`layouts-safe.txt`):
   - A frame's hinge record ends at its overwrite; the frame keeps point loads (137), line loads (138) and then a byte.
   - An analysed area keeps its mesh points and elements where `b*26` stood. Nine empty `Y(b)` keep every later field in place.
