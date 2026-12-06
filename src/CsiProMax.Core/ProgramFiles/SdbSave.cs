@@ -1265,6 +1265,12 @@ public static class SdbSave
             }
         }
 
+        // New SAP2000 solids, tendons and cables, and new cable sections: no SAP2000 save captured yet shows the .SDB
+        // records of a new one (sap-writer, sap-cmd*, sdb-buttons*, big-test/sap-saves), so they are refused by name, one
+        // line per kind, instead of a list of their rows (convert_areas_to_solids, extrude_areas_to_solids and
+        // draw_sap_object solid / tendon / cable on P01 and D19011, every-command test 2026-12-06).
+        NewObjects(was, now, refused, Handled);
+
         // Every other difference is named.
         bool Owned(Dictionary<string, string> r) => r.Any(kv => owned.Contains((kv.Key, kv.Value)));
         foreach (var t in was.Keys.Union(now.Keys).Where(t => !Covered.Contains(t)))
@@ -1320,6 +1326,37 @@ public static class SdbSave
                 list.Add(($"{what} {name} ({menu}: no SAP2000 26.3 save shows its .SDB records yet)", rows));
         }
         return list;
+    }
+
+    /// <summary>The kinds of SAP2000 object and definition a new one of which the Engine cannot write into an .SDB yet:
+    /// the table that names them, its key field, what the refusal calls them, and the SAP2000 26.3 save that would show
+    /// their records (every-command test 2026-12-06).</summary>
+    public static readonly (string Table, string Key, string What, string Save)[] NotWrittenNew =
+    [
+        ("CONNECTIVITY - SOLID", "Solid", "solid", "a solid drawn (Draw > Draw Solid) on a copy of the model"),
+        ("CONNECTIVITY - TENDON", "Tendon", "tendon", "a tendon drawn between two joints (Draw > Draw Tendon) on a copy of the model"),
+        ("CONNECTIVITY - CABLE", "Cable", "cable", "a cable drawn between two joints (Draw > Draw Cable) on a copy of the model"),
+        ("CABLE SECTION DEFINITIONS", "CableSect", "cable section", "a cable section added (Define > Section Properties > Cable Sections) on a copy of the model"),
+    ];
+
+    /// <summary>Each new object or definition of the kinds above is refused by name; every row the Engine has for it (its
+    /// connectivity, property and edge constraint assignments, tendon layout, cable modifiers...) is taken as named, so
+    /// the refusal is one line per kind instead of one per row.</summary>
+    public static void NewObjects(Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now,
+        List<string> refused, Action<string, Dictionary<string, string>> handled)
+    {
+        foreach (var (table, key, what, save) in NotWrittenNew)
+        {
+            var had = (was.GetValueOrDefault(table) ?? []).Select(r => S(r, key)).ToHashSet(StringComparer.Ordinal);
+            var added = (now.GetValueOrDefault(table) ?? []).Select(r => S(r, key)).Where(n => n.Length > 0 && !had.Contains(n)).Distinct(StringComparer.Ordinal).ToList();
+            if (added.Count == 0) continue;
+            var names = added.ToHashSet(StringComparer.Ordinal);
+            foreach (var (t, rows) in now)
+                foreach (var r in rows)
+                    if (r.TryGetValue(key, out var v) && names.Contains(v)) handled(t, r);
+            refused.Add($"new {what}{(added.Count == 1 ? "" : "s")} {string.Join(", ", added.Take(10))}{(added.Count > 10 ? $" and {added.Count - 10} more" : "")} " +
+                $"{(added.Count == 1 ? "is" : "are")} not written into the .SDB by the Engine yet: no SAP2000 save shows a new {what}'s records (needs a SAP2000 26.3 save of {save})");
+        }
     }
 
     /// <summary>True when the file being written has a row with that key in that table now.</summary>
