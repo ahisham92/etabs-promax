@@ -38,15 +38,23 @@ public static class SapObjectsRoundTrip
         var zs = points.Select(p => Math.Round(p.Z, 6)).Distinct().OrderBy(z => z).ToList();
         if (zs.Count < 2) { ctx.Fail("the Engine draws a cable, tendon, links and a solid", "the model has one level of joints only"); return; }
         PointRow? At(double x, double y, double z) => points.FirstOrDefault(p => Math.Abs(p.X - x) < 1e-6 && Math.Abs(p.Y - y) < 1e-6 && Math.Abs(p.Z - z) < 1e-6);
-        var bay = points.Where(p => Math.Abs(p.Z - zs[0]) < 1e-6).OrderBy(p => p.X).ThenBy(p => p.Y).Select(a =>
+        // A bay of four joints with four above them on the next level: the lowest level that has one (on a real model the
+        // lowest level may be a pit or a podium without one, Ahmed 2026-12-06: the test runs on any model).
+        double[][]? bay = null; var upZ = 0.0;
+        for (var level = 0; level + 1 < zs.Count && bay is null; level++)
         {
-            var b = points.Where(p => Math.Abs(p.Z - a.Z) < 1e-6 && Math.Abs(p.Y - a.Y) < 1e-6 && p.X > a.X + 1e-6).OrderBy(p => p.X).FirstOrDefault();
-            var c = points.Where(p => Math.Abs(p.Z - a.Z) < 1e-6 && Math.Abs(p.X - a.X) < 1e-6 && p.Y > a.Y + 1e-6).OrderBy(p => p.Y).FirstOrDefault();
-            var d = b is null || c is null ? null : At(b.X, c.Y, a.Z);
-            return d is null ? null : new[] { a, b!, c!, d }.Select(p => new[] { p.X, p.Y, p.Z }).ToArray();
-        }).FirstOrDefault(x => x is not null && x.All(p => At(p[0], p[1], zs[1]) is not null));
+            var (z0, z1) = (zs[level], zs[level + 1]);
+            bay = points.Where(p => Math.Abs(p.Z - z0) < 1e-6).OrderBy(p => p.X).ThenBy(p => p.Y).Select(a =>
+            {
+                var b = points.Where(p => Math.Abs(p.Z - a.Z) < 1e-6 && Math.Abs(p.Y - a.Y) < 1e-6 && p.X > a.X + 1e-6).OrderBy(p => p.X).FirstOrDefault();
+                var c = points.Where(p => Math.Abs(p.Z - a.Z) < 1e-6 && Math.Abs(p.X - a.X) < 1e-6 && p.Y > a.Y + 1e-6).OrderBy(p => p.Y).FirstOrDefault();
+                var d = b is null || c is null ? null : At(b.X, c.Y, a.Z);
+                return d is null ? null : new[] { a, b!, c!, d }.Select(p => new[] { p.X, p.Y, p.Z }).ToArray();
+            }).FirstOrDefault(x => x is not null && x.All(p => At(p[0], p[1], z1) is not null));
+            upZ = z1;
+        }
         if (bay is null) { ctx.Fail("the Engine draws a cable, tendon, links and a solid", "no bay of four joints with four above them was found"); return; }
-        double[] Up(double[] p) => [p[0], p[1], zs[1]];
+        double[] Up(double[] p) => [p[0], p[1], upZ];
         // SAP2000's corner order: corner = 1 + x + 2y + 4z.
         var solid = bay.Concat(bay.Select(Up)).ToArray();
         foreach (var (kind, pts, prop) in new (string, double[][], string)[]
