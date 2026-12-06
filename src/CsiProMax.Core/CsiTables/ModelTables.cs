@@ -126,7 +126,10 @@ public static class ModelTables
         new(JointLoads, [("Story", ""), ("Label", ""), ("LoadPattern", ""), ("FX", "F"), ("FY", "F"), ("FZ", "F"), ("MX", "F-L"), ("MY", "F-L"), ("MZ", "F-L")]),
     ];
 
-    private static string N(double v) => CsiTableText.Number(v);
+    // As the .e2k writes numbers: twelve decimals, or in full when they would change it (a weight per volume of
+    // 2.356312161618545E-05 kN/mm3 in a model kept in millimetres lost digits on its way through Excel, every-command
+    // test on 00-base 2026-12-06).
+    private static string N(double v) => E2kText.Number(v);
     private static string N(double? v) => v is { } d ? N(d) : "";
 
     private static bool IsBeamSection(StructuralModel m, string name)
@@ -381,7 +384,15 @@ public static class ModelTables
     {
         foreach (var line in lines)
             for (var i = 0; i + 1 < line.Count; i++)
-                if (line[i] == key) { line[i + 1] = value; return; }
+                if (line[i] == key)
+                {
+                    // The same number read back keeps the model's own text: a double prints at most 15 digits through a
+                    // format, so E 24855.578060051776 came back 24855.5780600518 and the workbook read back changed the
+                    // model (every-command test on 00-base 2026-12-06).
+                    if (!(E2kText.TryNumber(line[i + 1], out var was) && E2kText.TryNumber(value, out var now) && Math.Abs(was - now) <= 1e-12 * Math.Max(Math.Abs(was), Math.Abs(now))))
+                        line[i + 1] = value;
+                    return;
+                }
         if (lines.Count == 0) lines.Add([]);
         lines[^1].AddRange([key, value]);
     }

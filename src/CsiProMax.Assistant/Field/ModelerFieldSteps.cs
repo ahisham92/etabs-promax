@@ -1072,10 +1072,12 @@ public static class ModelerFieldSteps
             {
                 FieldContext.Expect(a["read"]!.AsArray().Count == CsiProMax.CsiTables.ModelTables.Names.Length, "not every table was read back: " + a.ToJsonString());
                 var after = CsiProMax.Model.ModelFile.ToJson(modeler.Model);
-                var at = 0;
-                while (at < Math.Min(before.Length, after.Length) && before[at] == after[at]) at++;
-                string Around(string text) => text.Substring(Math.Max(0, at - 120), Math.Min(text.Length - Math.Max(0, at - 120), 200));
-                FieldContext.Expect(after == before, $"the workbook read back did not give the same model: before ...{Around(before)}... after ...{Around(after)}...");
+                // The first lines that differ, whitespace aside, so the report says what changed.
+                static string[] Lines(string text) => text.Split('\n').Select(l => l.Trim()).ToArray();
+                var (b, f) = (Lines(before), Lines(after));
+                var line = 0;
+                while (line < Math.Min(b.Length, f.Length) && b[line] == f[line]) line++;
+                FieldContext.Expect(after == before, $"the workbook read back did not give the same model: {b.ElementAtOrDefault(line)} became {f.ElementAtOrDefault(line)}, near {string.Join(" ", b.Skip(Math.Max(0, line - 8)).Take(8))}");
             }, "tool import_tables_excel reads the workbook back into the same model");
         ctx.Tool("export_tables_excel", $$"""{"name":"CPM field test SAP2000 tables","folder":{{Q(ctx.Folder)}},"format":"sap2000"}""", a =>
         {
