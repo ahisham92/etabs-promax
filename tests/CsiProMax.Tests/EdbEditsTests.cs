@@ -1361,6 +1361,27 @@ static class EdbEditsTests
             Check(wind.Items[27].Field("NSets")!.Number == 1 && set.Field("NPoints")!.Number == 0 && set.Items![5].Items is null, "one exposure set, left for ETABS to fill");
         });
 
+        yield return ("EDB edits: a seismic or wind pattern in a model with only the program's own Dead and Live is the one made from LL2", () =>
+        {
+            // 00-base has only the program's Dead and Live (every-command test on the small sample, 2026-12-06: "nothing to
+            // copy for a load pattern of type 5"). Made from Live it must be the same records as made from LL2 (08 of the
+            // series, itself Live's copy), which 401 and 403 of series 4 proved: the GUIDs, its place and its case's place aside.
+            foreach (var type in new[] { 5, 6 })
+            {
+                var direct = Open(Model());
+                new EdbEdits(direct).AddLoadPattern("EQX", type);
+                var chain = Open(Model());
+                var e = new EdbEdits(chain);
+                e.AddLoadPattern("LL2", 3);
+                e.AddLoadPattern("EQX", type);
+                string Dump(Value v) => v.Name is "Guid" or "LoadName" or "CaseIndex" ? "" : $"{v.Kind}:{v.Number}:{Convert.ToHexString(v.Bytes)}[{string.Join(",", (v.Items ?? []).Select(Dump))}]";
+                var a = Open(direct.Write()); var b = Open(chain.Write());
+                Check(Dump(List(a, 6, 0)[^1]) == Dump(List(b, 6, 0)[^1]), $"type {type}: the pattern differs from the one made from LL2");
+                Check(Dump(List(a, 6, 3)[^1]) == Dump(List(b, 6, 3)[^1]), $"type {type}: its case differs from the one made from LL2");
+                Check(List(a, 6, 0)[^1].Field("Type")!.Number == type && List(a, 6, 3)[^1].Items![18].Items![0].Field("LoadName")!.Number == List(a, 6, 0).Count, $"type {type}: type and the case's pattern");
+            }
+        });
+
         yield return ("EDB edits (series 4): a staged construction case goes after the first case and the others move down", () =>
         {
             // 410 to 411 of series 4 (ETABS 23.2, 2026-12-05 check): SC1 with Stage1 adding group All went right after Dead;

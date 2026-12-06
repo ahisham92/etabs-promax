@@ -165,6 +165,9 @@ public static partial class EdbSave
             var reversedText = E2kWriter.Write(before);
             foreach (var r in reverses)
             {
+                // Its hinges stay where they are along it: each relative distance x becomes 1 - x (ModelOps.Reverse).
+                reversedText = Regex.Replace(reversedText, @"^(\s*HINGEASSIGN\s+""" + Regex.Escape(r.From) + @"""\s+""" + Regex.Escape(r.Story) + @"""\s.*?\bRDISTANCE\s+)(\S+)",
+                    m => m.Groups[1].Value + (double.TryParse(m.Groups[2].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var x) ? E2kText.Number(1 - x) : m.Groups[2].Value), RegexOptions.Multiline);
                 string Connect(string label, string from, string to) => @"^(\s*LINE\s+)""" + Regex.Escape(label) + @"""(\s+BEAM\s+)""" + Regex.Escape(from) + @"""(\s+)""" + Regex.Escape(to) + @"""(.*)$";
                 if (r.From == r.To)
                     reversedText = Regex.Replace(reversedText, Connect(r.From, r.PointI, r.PointJ),
@@ -1217,11 +1220,11 @@ public static partial class EdbSave
                 });
                 continue;
             }
-            // A brace from the level below to this story's level, or on this story between points below its level (DZ): its
-            // joints are added first where the file has none.
+            // A brace from a level below (one story or several) to this story's level, or on this story between points below
+            // its level (DZ): its joints are added first where the file has none.
             // A column inside one story between two points (a vertical member drawn as a brace, kept as ETABS keeps it, R32)
             // goes the same way: the writer makes a vertical one a column.
-            if ((line.Kind == LineKind.Brace || line.Kind == LineKind.Column && line.StoriesBelowI == 0 && line.PointI != line.PointJ) && line.StoriesBelowI is 0 or 1 && si - line.StoriesBelowI >= 0 && now.Point(line.PointI) is { } bi && now.Point(line.PointJ) is { } bj2)
+            if ((line.Kind == LineKind.Brace || line.Kind == LineKind.Column && line.StoriesBelowI == 0 && line.PointI != line.PointJ) && line.StoriesBelowI >= 0 && si - line.StoriesBelowI >= 0 && now.Point(line.PointI) is { } bi && now.Point(line.PointJ) is { } bj2)
             {
                 var below = now.Stories[si - line.StoriesBelowI].Name;
                 var (zb, zt) = (now.Elevation(si - line.StoriesBelowI), now.Elevation(si));
@@ -1274,6 +1277,11 @@ public static partial class EdbSave
         {
             if (names.Areas.ContainsKey((a.Label, a.Story))) continue;
             var area = now.Areas.Find(x => x.Label == a.Label);
+            // A wall opening kept as its own AREA line (after Divide Walls for Openings and Auto Relabel All: every-command
+            // test 2026-12-06), taken as the null area it is, so it goes as a wall opening below.
+            if (area is null && SlabDefs.IsOpening(a) && SlabDefs.OpeningAreas(now).Find(o => o.Area.Label == a.Label && o.Story == a.Story).Area is { } lineOpening
+                && lineOpening.PointNames.Select(n => now.Point(n)?.Below).Distinct().Count() == 2)
+                area = lineOpening;
             var label = $"new area {a.Label} at {a.Story}";
             // An opening on four new plan points of one level (draw_opening), as series 3's 120 added one; the Engine and
             // the reader both keep it as AREA "x" AREA n (SlabDefs.Openings).
@@ -2113,12 +2121,6 @@ public static partial class EdbSave
         var found = new List<(string, string, string, string, string)>();
         if (file.Program.StartsWith("SAFE", StringComparison.Ordinal)) return found;
         static bool Level(LineObject? l) => l is { Kind: LineKind.Beam, StoriesBelowI: 0 } && l.PointI != l.PointJ;
-        bool Hinged(string label, string story)
-        {
-            if (PropertyDefs.HingesOf(was, label, story).Count == 0) return false;
-            refused.Add($"reversing beam {label} at {story}, which has hinges, is not written into the .EDB by the Engine yet (ETABS's own saves X01, X02 reversed beams without)");
-            return true;
-        }
         foreach (var l in now.Lines.Where(Level))
         {
             var stories = now.LineAssigns.Where(a => a.Label == l.Label).Select(a => a.Story).ToList();
@@ -2131,7 +2133,7 @@ public static partial class EdbSave
                     refused.Add($"reversing beam {l.Label} on {stories.Count} stories in one go is not written into the .EDB by the Engine yet");
                     continue;
                 }
-                if (!Hinged(l.Label, stories[0])) found.Add((l.Label, l.Label, stories[0], w.PointI, w.PointJ));
+                found.Add((l.Label, l.Label, stories[0], w.PointI, w.PointJ));
                 continue;
             }
             if (stories.Count != 1) continue;
@@ -2139,7 +2141,7 @@ public static partial class EdbSave
             var from = was.LineAssigns.Where(b => b.Story == story && !now.LineAssigns.Any(x => x.Label == b.Label && x.Story == story)
                     && was.Line(b.Label) is { } o && Level(o) && o.PointI == l.PointJ && o.PointJ == l.PointI && names.Frames.ContainsKey((b.Label, story)))
                 .Select(b => b.Label).ToList();
-            if (from.Count != 1 || Hinged(from[0], story)) continue;
+            if (from.Count != 1) continue;
             found.Add((from[0], l.Label, story, l.PointJ, l.PointI));
         }
         return found;

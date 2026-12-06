@@ -58,6 +58,30 @@ public static class ModelOps
         var names = o.Line ? new List<string> { m.Line(o.Label)!.PointI, m.Line(o.Label)!.PointJ } : m.Area(o.Label)!.PointNames;
         bool At(PlanPoint p) => Math.Abs(p.X - fromX) <= ModelEdit.Tolerance * 10 && Math.Abs(p.Y - fromY) <= ModelEdit.Tolerance * 10;
         if (!names.Select(n => m.Point(n)).Any(p => p is not null && At(p))) throw new ArgumentException($"{o} has no end or corner at ({fromX}, {fromY}).");
+        // An object on its own story only (every SAP2000 frame and area is) keeps its label: its end or corner goes to the
+        // new place, as SAP2000's Align Points and Move keep the object's name (S00 align_joints, button test qc-1715,
+        // 2026-12-06: the beams were drawn again as B3_Story1 ... and their one-end releases could not go into the .SDB).
+        var alone = o.Line ? m.LineAssigns.Count(a => a.Label == o.Label) == 1 : m.AreaAssigns.Count(a => a.Label == o.Label) == 1;
+        var curved = (m.Curves ?? []).Any(c => c.Label == o.Label && c.Story == o.Story) || (!o.Line && (m.UserMeshes ?? []).Any(u => u.Label == o.Label && u.Story == o.Story));
+        if (alone && !curved && names.Select(n => m.Point(n)).All(p => p is not null && (!At(p) || p.Below == 0)))
+        {
+            // A column's foot is on the story below: only its top, on this story, moves (the column leans).
+            var foot = o.Line && m.Line(o.Label)!.StoriesBelowI > 0;
+            var to = names.Select((n, k) => (!foot || k == 1) && At(m.Point(n)!) ? m.PointAt(toX, toY).Name : n).ToList();
+            if (o.Line)
+            {
+                var l = m.Line(o.Label)!;
+                if (l.Kind != LineKind.Column && to[0] == to[1] && l.StoriesBelowI == 0) throw new ArgumentException($"{o} would have both its ends at one point.");
+                (l.PointI, l.PointJ) = (to[0], to[1]);
+            }
+            else
+            {
+                var a = m.Area(o.Label)!;
+                if (to.Zip(a.StoriesBelow).Distinct().Count() < 3) throw new ArgumentException($"{o} would have fewer than three corners.");
+                a.PointNames = to;
+            }
+            return o;
+        }
         var made = CopyMapped(m, o, o.Story, false, p =>
         {
             if (!At(p)) return p;
@@ -456,7 +480,18 @@ public static class ModelOps
         if (map.Count == 0) return (0, []);
         string To(string n) => map.TryGetValue(n, out var t) ? t : n;
         foreach (var l in m.Lines) { l.PointI = To(l.PointI); l.PointJ = To(l.PointJ); }
-        foreach (var a in m.Areas) a.PointNames = a.PointNames.Select(To).ToList();
+        foreach (var a in m.Areas)
+        {
+            a.PointNames = a.PointNames.Select(To).ToList();
+            // Two corners of one area merged are one corner: the area keeps the others (a quad becomes a triangle), as an
+            // area never names a joint twice (S00 merge_joints in SAP2000, button test qc-1715, 2026-12-06).
+            if (a.StoriesBelow.Count == a.PointNames.Count && a.PointNames.Zip(a.StoriesBelow).Distinct().Count() is var d and >= 3 && d < a.PointNames.Count)
+            {
+                var keep = a.PointNames.Zip(a.StoriesBelow).Select((c, i) => (c, i)).GroupBy(x => x.c).Select(g => g.First().i).OrderBy(i => i).ToList();
+                a.PointNames = keep.Select(i => a.PointNames[i]).ToList();
+                a.StoriesBelow = keep.Select(i => a.StoriesBelow[i]).ToList();
+            }
+        }
         foreach (var g in m.PointAssigns.Where(x => map.ContainsKey(x.Point)).ToList())
         {
             if (m.PointAssigns.Exists(x => x.Point == map[g.Point] && x.Story == g.Story)) m.PointAssigns.Remove(g); else g.Point = map[g.Point];
@@ -647,6 +682,24 @@ public static class ModelOps
             var objs = At(m, story, x, y);
             if (objs.Count == 0) { var p = m.PointAt(x, y); var g = m.PointAssigns.Find(a => a.Point == p.Name && a.Story == story); if (g is null) continue; var q = m.PointAt(nx, ny); g.Point = q.Name; n++; continue; }
             foreach (var o in objs) Reshape(m, o, x, y, nx, ny);
+            // The joint's own assignments on that story (a support, a load, a spring) go with it.
+            var from = m.PointAt(x, y).Name; var dest = m.PointAt(nx, ny).Name;
+            // So do the feet of the columns, braces and walls of the story above that stand on the joint: it is one joint
+            // (SAP2000's Align Points moves it with every object on it; S00 align_joints, qc-1715, 2026-12-06: column 55
+            // above kept its foot at the old place, so the joint was split in two). Only an object on its own story only.
+            var si = m.StoryIndex(story);
+            if (si >= 0 && si + 1 < m.Stories.Count)
+            {
+                var above = m.Stories[si + 1].Name;
+                foreach (var g in m.LineAssigns.Where(a => a.Story == above).ToList())
+                    if (m.Line(g.Label) is { StoriesBelowI: 1 } l && l.PointI == from && m.LineAssigns.Count(a => a.Label == g.Label) == 1 && !(m.Curves ?? []).Any(c => c.Label == g.Label)) l.PointI = dest;
+                foreach (var g in m.AreaAssigns.Where(a => a.Story == above).ToList())
+                    if (m.Area(g.Label) is { } ar && m.AreaAssigns.Count(a => a.Label == g.Label) == 1 && ar.PointNames.Count == ar.StoriesBelow.Count)
+                        ar.PointNames = ar.PointNames.Select((pn, k) => pn == from && ar.StoriesBelow[k] == 1 ? dest : pn).ToList();
+            }
+            foreach (var g in m.PointAssigns.Where(a => a.Point == from && a.Story == story).ToList())
+                if (!m.PointAssigns.Exists(a => a.Point == dest && a.Story == story)) g.Point = dest;
+            foreach (var l in m.PointLoads.Where(l => l.Object == from && l.Story == story)) l.Object = dest;
             n++;
         }
         return n;
@@ -748,6 +801,10 @@ public static class ModelOps
                 lineMap[l.Label] = next;
             }
         }
+        // Openings kept as their own AREA lines keep their labels, and no area takes one of them (every-command test
+        // 2026-12-06: a new wall opening relabelled onto such a label lost its area: "new area A1 at CPM-Roof").
+        var openingLabels = SlabDefs.OpeningLineLabels(m);
+        kept.AddRange(openingLabels);
         foreach (var g in m.Areas.GroupBy(a => a.Kind))
         {
             // A null area (a wall opening) keeps ETABS's A (R35, 2026-12-06), not a floor's F.

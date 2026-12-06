@@ -22,10 +22,11 @@ public sealed partial class EdbEdits
         var (fi, fj) = (i.Items!, j.Items!);
         var stories = Stories();
         // A brace spans one story (I end on the level below), or stays on one story between points below its level (DZ),
-        // as the run copy's 8 roof braces D432, D444-D450 do (bay JStoryDelta 0).
+        // as the run copy's 8 roof braces D432, D444-D450 do (bay JStoryDelta 0), or spans several stories as one object:
+        // the bay's story delta is then the number of stories, as the run copy's columns C3-C8 keep 2 (field test
+        // 2026-12-06: a brace from the base to the top drawn by points).
         var delta = fi[JStory].Number - fj[JStory].Number;
-        if (delta is not (0 or 1))
-            throw Refused("a brace over more than one story; the run copy's braces each span one story or stay on one");
+        if (delta < 0) throw Refused("a brace whose first joint is above its second");
         double xi = fi[JX].Double, yi = fi[JY].Double, zi = fi[JZ].Double, xj = fj[JX].Double, yj = fj[JY].Double, zj = fj[JZ].Double;
         var h = Math.Sqrt((xj - xi) * (xj - xi) + (yj - yi) * (yj - yi));
         // ETABS makes a vertical member drawn with a brace section a column (R32 on Ahmed's run copy, 2026-12-05).
@@ -33,9 +34,11 @@ public sealed partial class EdbEdits
         // flags of a column and the top joint's column mark (R32, D900 from z = 29.7 to 31.2 at (990, 990) on ROOF-TOC).
         var vertical = h == 0;
         if (vertical && zj <= zi) throw Refused("a vertical brace drawn downwards");
+        var fresh = new List<Value>();
         foreach (var joint in new[] { i, j })
             if (Connections(joint).Types.Items is null)
             {
+                fresh.Add(joint);
                 var like = joints.Select(Connections).FirstOrDefault(c => c.Types.Items is { Count: > 0 } && c.Numbers.Items is { Count: > 0 });
                 if (like.Types is null) throw NoTemplate("a joint with something connected");
                 var (types, numbers) = Connections(joint);
@@ -123,6 +126,14 @@ public sealed partial class EdbEdits
             frame.Field("Kind2")!.Number = 1;
             if (f[127].Items is { Count: > 1 } ends) { ends[0].Number = 1; ends[1].Number = 1; } else throw NoTemplate("a frame's curve end flags");
             if (fj[20].Items is { Count: > 0 } mark) mark[0].Number = 1; else throw NoTemplate("a joint's column mark");
+        }
+        // A brace ETABS draws onto the top story (story 1) gets the top story's flags: field 127's first, and the first of
+        // field 20 on its new top joint as every joint of the top story has (R40, D21 from the base to ROOF-TOC, 2026-12-06:
+        // the base joint keeps 0; R23, a brace on a story below the top, has neither).
+        else if (fj[JStory].Number == 1)
+        {
+            if (f[127].Items is { Count: > 0 } ends) ends[0].Number = 1; else throw NoTemplate("a frame's curve end flags");
+            if (fresh.Contains(j)) { if (fj[20].Items is { Count: > 0 } mark) mark[0].Number = 1; else throw NoTemplate("a joint's flags"); }
         }
         frames.Add(frame);
         // A joint that held one object and takes the brace as its second gets field 20's flags 2 to 9, as ETABS gave base

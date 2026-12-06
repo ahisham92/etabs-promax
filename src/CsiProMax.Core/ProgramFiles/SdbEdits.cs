@@ -1283,12 +1283,21 @@ public sealed partial class SdbEdits
         Unlocked();
         var points = List("Points");
         var p = Find(points, JName, name, "joint", "S_POINTOBJECTS", 3);
-        if (p != points[^1]) throw Refused($"deleting joint {name}, which is not the last one; the places of the joints after it would move, which the saves did not show");
         if (p.Items![JConnected].Number != 0 || p.Items[JRestraint].Number != 0) throw Refused($"deleting joint {name}, which has objects or a restraint");
-        var place = points.Count;
+        var place = points.IndexOf(p) + 1;
         if (References(root, place, "Point", "Joint")) throw Refused($"deleting joint {name}, which a load or assignment refers to");
-        points.RemoveAt(points.Count - 1);
-        Recount("Points");
+        if (place == points.Count) { points.RemoveAt(points.Count - 1); Recount("Points"); return; }
+        // A joint before others (sap-kind-fg G02, D19011 2026-12-06: free joint 212 deleted with DeleteSpecialPoint; G01 the
+        // joint Merge Joints takes away): the joints after it move down one place, and so does every reference to them in
+        // the frames, areas, restraints, joint loads and groups (RemoveJoint, as a corner left alone goes with its area).
+        // Any other field naming a joint at or after it was not in the saves and is refused.
+        var skip = new HashSet<Value>(ReferenceEqualityComparer.Instance);
+        foreach (var fr in List("Frames")) { skip.Add(fr.Items![FJointI]); skip.Add(fr.Items[FJointJ]); }
+        foreach (var r in root.Field("Restraints")?.Items ?? []) if (r.Field("Point") is { } rp) skip.Add(rp);
+        foreach (var r in root.Field("JointForceLoads")?.Items ?? []) if (r.Field("Point") is { } lp) skip.Add(lp);
+        if (OtherReference(root, "", place, ["Point", "Joint"], skip) is { } other)
+            throw Refused($"deleting joint {name}: {other} refers to a joint after it, and renumbering that reference was not in the saves");
+        RemoveJoint(place);
     }
 
     /// <summary>Deletes the last area when nothing loads it and no group lists it, as AreaObj.Delete does (sap-writer
@@ -2387,24 +2396,38 @@ public sealed partial class SdbEdits
             reshaped.Add((a, level ? shape with { Axes = null } : shape));
         }
         var moved = new List<(Value Frame, double Length, double[] Axes)>();
+        var lengthOnly = new List<(Value Frame, double Length)>();
         foreach (var fr in frames)
         {
             var g = fr.Items!;
             var frameName = g[FName].Text;
             if (!Is(fr, "S_LINEOBJECTS", 4) || g[FAxes].Items?.Count != 9 || g[FAxes2].Items?.Count != 9) throw NoTemplate("a frame's local axes");
-            if (g[FAngle].Bytes.Any(b => b != 0)) throw Refused($"moving joint {name}, which turned frame {frameName} is connected to");
             // Field 17 (end offsets) stays as it was (D19011 D10: frame 41 with offsets).
             Value Other(int at) => Item(points, (int)g[at].Number, "joint");
             (double X, double Y, double Z) End(int at) => Other(at) == joint ? (x, y, z) : (Other(at).Items![JX].Double, Other(at).Items![JY].Double, Other(at).Items![JZ].Double);
+            (double X, double Y, double Z) Was(int at) => (Other(at).Items![JX].Double, Other(at).Items![JY].Double, Other(at).Items![JZ].Double);
             var (i, j) = (End(FJointI), End(FJointJ));
             double ex = j.X - i.X, ey = j.Y - i.Y, ez = j.Z - i.Z;
             var length = Math.Sqrt(ex * ex + ey * ey + ez * ez);
+            if (g[FAngle].Bytes.Any(b => b != 0))
+            {
+                // A turned frame that keeps its direction (a column whose top joint goes up) changes only its two lengths
+                // (sap-kind-fg F02, D19011 2026-12-06: column 60 at angle 180, joint 21 up 0.5 m). A turned frame that
+                // changes direction was not in the saves and is refused.
+                var (wi, wj) = (Was(FJointI), Was(FJointJ));
+                double wx = wj.X - wi.X, wy = wj.Y - wi.Y, wz = wj.Z - wi.Z; var wl = Math.Sqrt(wx * wx + wy * wy + wz * wz);
+                if (length <= 0 || wl <= 0 || Math.Abs(ex / length - wx / wl) > 1e-12 || Math.Abs(ey / length - wy / wl) > 1e-12 || Math.Abs(ez / length - wz / wl) > 1e-12)
+                    throw Refused($"moving joint {name}, which turned frame {frameName} is connected to, so that the frame turns");
+                lengthOnly.Add((fr, length));
+                continue;
+            }
             var sine = Math.Sqrt(ex * ex + ey * ey) / length;
             // Field 51 stays as it was: the pile model keeps 2 on its 66 sloping frames and 1 on columns off plumb.
             // Its stations stay as they were, by spacing too (D19011 D09: frame 85).
             moved.Add((fr, length, FrameAxes(ex, ey, ez)));
         }
         SetPlace(f, x, y, z);
+        foreach (var (fr, length) in lengthOnly) { SetDouble(fr.Items![FLength], length); SetDouble(fr.Items[FLength2], length); }
         foreach (var (fr, length, axes) in moved)
         {
             SetDouble(fr.Items![FLength], length);
