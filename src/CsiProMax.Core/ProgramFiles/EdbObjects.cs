@@ -447,7 +447,9 @@ public static partial class EdbModel
             }
         }
 
-        static string? Direction(long dir) => dir switch { 1 => "1", 2 => "2", 3 => "3", 5 => "Y", 6 => "GRAV", _ => null }; // 5: global Y (T03 of the big test, 2026-12-06)
+        // 5: global Y (T03 of the big test, 2026-12-06). 10: gravity on a frame as SAFE 20.1 keeps it (its own save of a
+        // line load drawn on a beam, Ehab 2026-12-06; SAFE keeps gravity on an area as 6, as ETABS does).
+        string? Direction(long dir) => dir switch { 1 => "1", 2 => "2", 3 => "3", 5 => "Y", 6 => "GRAV", 10 when program.Trim() == "SAFE" => "GRAV", _ => null };
 
         void FrameLoads()
         {

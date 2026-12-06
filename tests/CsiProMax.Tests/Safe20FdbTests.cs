@@ -34,10 +34,49 @@ static class Safe20FdbTests
             Check(EdbSave.Safe20Writes("add load pattern SDL (Super Dead)") && EdbSave.Safe20Writes("add linear add combination U1") && EdbSave.Safe20Writes("add linear static case C1")
                 && EdbSave.Safe20Writes("joint 12 at Story1: pinned") && EdbSave.Safe20Writes("joint 12 at Story1: force in LL"), "a step SAFE 20.1 opened is refused");
             Check(EdbSave.Safe20Writes("add point spring PS1") && EdbSave.Safe20Writes("add area spring AS1"), "springs, as SAFE 20.1 saves them, are refused");
-            Check(!EdbSave.Safe20Writes("add envelope combination E1")
-                && !EdbSave.Safe20Writes("add concrete C40") && !EdbSave.Safe20Writes("new beam B1 at Story1: W14X500"), "a step SAFE 20.1 closed on, or never saw, is let through");
+            Check(!EdbSave.Safe20Writes("add envelope combination E1") && !EdbSave.Safe20Writes("new column C9 at Story1: COL")
+                && !EdbSave.Safe20Writes("new area W1 at Story1: wall W8 (with its new corner joints)") && !EdbSave.Safe20Writes("frame B1 at Story1: UNIFF 2 in LL"),
+                "a step SAFE 20.1 closed on, or never saw, is let through");
+            // The object edits matched to SAFE 20.1's own one-change saves (Ehab 2026-12-06).
+            foreach (var step in new[] { "add concrete CPM-C40", "add frame section CPM-B1 23.6 x 11.8", "section CPM-B1: rebar", "add slab property S1 11.8",
+                "add group G1 (1 joints, 0 frames, 1 areas)", "delete frame B1 at Story1", "delete area F18 at Story1", "new beam B1 at Story1: W14X500",
+                "new beam B1 at Story1: W14X500 (with its new joints)", "new area F18 at Story1: floor SLAB (with its new corner joints)",
+                "frame B1 at Story1: TRAPF GRAV in LP", "frame B1 at Story1: 0.01 in LP", "area F18 at Story1: property SLAB", "frame B1 at Story1: section W14X455" })
+                Check(EdbSave.Safe20Writes(step), $"{step} is refused on SAFE 20.1");
             // SAFE 23's list is as PR 619 left it.
             Check(EdbSave.SafeWrites("add point spring PS1") && EdbSave.SafeWrites("add area spring AS1"), "SAFE 23's proven steps changed");
+        });
+
+        yield return ("SAFE 20.1 .FDB: a rectangle's torsion constant is SAFE 20.1's own series formula", () =>
+        {
+            // COL 12 x 36 and CPM-B1 23.6 x 11.8 as SAFE 20.1 saved them (Ehab 2026-12-06).
+            Check(Math.Abs(EdbEdits.Safe20RectangleTorsion(12, 36) - 16385.920000000002) < 1e-9, "COL's J");
+            Check(Math.Abs(EdbEdits.Safe20RectangleTorsion(23.6, 11.8) - 8874.95715241667) < 1e-9, "CPM-B1's J");
+        });
+
+        yield return ("SAFE 20.1 .FDB: each of SAFE 20.1's one-change saves is written by the Engine into the save before, and all at once", () =>
+        {
+            // The 20 one-change saves (00 as it is, 01 a point added, ... 19 a beam between two existing points) are on
+            // Ehab's PC; set CPM_SAFE20_EDITS to their folder to run this.
+            var folder = Environment.GetEnvironmentVariable("CPM_SAFE20_EDITS");
+            if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder)) return;
+            var dirs = Directory.GetDirectories(folder).OrderBy(d => d, StringComparer.Ordinal).ToList();
+            string F(string d) => Directory.GetFiles(d, "*.FDB").First();
+            var pairs = dirs.Skip(1).Select((d, i) => (dirs[i], d)).Concat(dirs.Skip(1).Select(d => (dirs[0], d)));
+            foreach (var (a, b) in pairs)
+            {
+                var target = EdbSave.Open(F(b));
+                var source = EdbSave.Open(F(a));
+                target.Passthrough.RemoveAll(x => x.Heading == "LOG");
+                target.Passthrough.AddRange(source.Passthrough.Where(x => x.Heading == "LOG"));
+                var output = Path.Combine(Path.GetTempPath(), "cpm-safe20-" + Guid.NewGuid().ToString("N") + ".FDB");
+                try
+                {
+                    var r = EdbSave.Save(F(a), target, output);
+                    Check(r.Refused.Count == 0, $"{Path.GetFileName(a)} -> {Path.GetFileName(b)}: {string.Join(" | ", r.Refused)}");
+                }
+                finally { if (File.Exists(output)) File.Delete(output); }
+            }
         });
 
         yield return ("SAFE 20.1 .FDB: the version opened is SAFE's own, whichever of the header's two texts names it", () =>
