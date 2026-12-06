@@ -1305,11 +1305,39 @@ public static class SdbSave
             }
         }
 
+        // New tendons: a straight level one between two joints, as the four tendon tables import saves it (sap-kinds-am
+        // T01 on D19011, sap-kind-abcm P01-B2 on the pile model, 2026-12-06). Any other new tendon is refused by name with
+        // what the saves did not show; a change to a tendon the file has is left to the comparison below.
+        var wasTendonObjects = ByKey(was, "CONNECTIVITY - TENDON", "Tendon");
+        var tendonsDone = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (name, r) in ByKey(now, "CONNECTIVITY - TENDON", "Tendon").Where(kv => kv.Key.Length > 0 && !wasTendonObjects.ContainsKey(kv.Key)))
+        {
+            tendonsDone.Add(name);
+            foreach (var (t, rows) in now)
+                foreach (var x in rows) if (S(x, "Tendon") == name) Handled(t, x);
+            var sect = T(now, "TENDON SECTION ASSIGNMENTS").FirstOrDefault(x => S(x, "Tendon") == name);
+            var general = T(now, "TENDON LAYOUT DATA 01 - GENERAL").FirstOrDefault(x => S(x, "Tendon") == name);
+            var segs = T(now, "TENDON LAYOUT DATA 02 - SEGMENTS").Where(x => S(x, "Tendon") == name).ToList();
+            var (ji, jj) = (S(r, "JointI"), S(r, "JointJ"));
+            var ends = new[] { ji, jj }.Select(j => nowJoints.TryGetValue(j, out var jr) ? Xyz(jr) : ((double, double, double)?)null).ToList();
+            var maxDisc = general is not null && S(general, "MaxDiscLen").Length > 0 ? D(general, "MaxDiscLen") : 1.524;
+            static bool At(Dictionary<string, string> sg, (double X, double Y, double Z)? p) =>
+                p is { } q && Math.Abs(D(sg, "XGlobal") - q.X) < 1e-6 && Math.Abs(D(sg, "YGlobal") - q.Y) < 1e-6 && Math.Abs(D(sg, "ZGlobal") - q.Z) < 1e-6;
+            // Other tables of the tendon (its loads, modifiers, output stations...) were not in the saves.
+            var others = now.Where(kv => kv.Key is not ("CONNECTIVITY - TENDON" or "TENDON SECTION ASSIGNMENTS" or "TENDON LAYOUT DATA 01 - GENERAL" or "TENDON LAYOUT DATA 02 - SEGMENTS")
+                && kv.Value.Any(x => S(x, "Tendon") == name)).Select(kv => kv.Key).ToList();
+            if (sect is null || segs.Count != 2 || !S(segs[0], "SegType").Equals("Start of Tendon", StringComparison.OrdinalIgnoreCase) || !S(segs[1], "SegType").Equals("Linear", StringComparison.OrdinalIgnoreCase)
+                || !At(segs[0], ends[0]) || !At(segs[1], ends[1]) || general is not null && S(general, "LoadGroup") is not ("" or "ALL" or "All") || others.Count > 0)
+            { No($"tendon {name} ({string.Join(", ", segs.Select(x => S(x, "SegType")))}{(others.Count > 0 ? "; " + string.Join(", ", others) : "")}): only a straight tendon from joint I to joint J, load group ALL, was in the saves"); continue; }
+            var section = S(sect, "TendonSect");
+            Do($"add tendon {name} from {ji} to {jj} ({section})", e => e.AddTendon(name, ji, jj, section, maxDisc));
+        }
+
         // New SAP2000 solids, tendons and cables, and new cable sections: no SAP2000 save captured yet shows the .SDB
         // records of a new one (sap-writer, sap-cmd*, sdb-buttons*, big-test/sap-saves), so they are refused by name, one
         // line per kind, instead of a list of their rows (convert_areas_to_solids, extrude_areas_to_solids and
         // draw_sap_object solid / tendon / cable on P01 and D19011, every-command test 2026-12-06).
-        NewObjects(was, now, refused, Handled);
+        NewObjects(was, now, refused, Handled, tendonsDone);
 
         // Every other difference is named.
         bool Owned(Dictionary<string, string> r) => r.Any(kv => owned.Contains((kv.Key, kv.Value)));
@@ -1379,12 +1407,14 @@ public static class SdbSave
     /// <summary>Each new object or definition of the kinds above is refused by name; every row the Engine has for it (its
     /// connectivity, property and edge constraint assignments, tendon layout, cable modifiers...) is taken as named, so
     /// the refusal is one line per kind instead of one per row.</summary>
+    /// <param name="done">Names already written or refused by name before (new tendons, sap-kinds-am T01), left out here.</param>
     public static void NewObjects(Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now,
-        List<string> refused, Action<string, Dictionary<string, string>> handled)
+        List<string> refused, Action<string, Dictionary<string, string>> handled, IReadOnlySet<string>? done = null)
     {
         foreach (var (table, key, what, save) in NotWrittenNew)
         {
             var had = (was.GetValueOrDefault(table) ?? []).Select(r => S(r, key)).ToHashSet(StringComparer.Ordinal);
+            if (done is not null && key == "Tendon") had.UnionWith(done);
             var added = (now.GetValueOrDefault(table) ?? []).Select(r => S(r, key)).Where(n => n.Length > 0 && !had.Contains(n)).Distinct(StringComparer.Ordinal).ToList();
             if (added.Count == 0) continue;
             var names = added.ToHashSet(StringComparer.Ordinal);

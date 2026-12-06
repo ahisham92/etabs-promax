@@ -1126,7 +1126,7 @@ public static class SdbModel
             }
         }
 
-        static readonly (long, string)[] SegmentTypes = [(1, "Start of Tendon"), (6, "Parabola End Point"), (7, "Parabola Intermediate Point")];
+        static readonly (long, string)[] SegmentTypes = [(1, "Start of Tendon"), (3, "Linear"), (6, "Parabola End Point"), (7, "Parabola Intermediate Point")]; // 3: sap-kinds-am T01
 
         /// <summary>A tendon's tables (big test D19011, Ahmed's real model, 2026-12-05): its joints, its section (the
         /// frame's section number is the tendon section's place), the discretization length and its segments, the
