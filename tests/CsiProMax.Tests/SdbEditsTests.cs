@@ -755,6 +755,24 @@ static class SdbEditsTests
                 long SectionColour(ProgramModel sap, string list, int i) => sap.Section(1).Field(list)!.Items![i].Field("Color")!.Number;
                 Same("x006", (e, sap) => e.AddShellSection("SLAB250", "SLAB200", 0.25, SectionColour(sap, "ShellSections", 1)), folder: writer);
                 Same("x007", (e, sap) => { e.AddShellSection("SLAB250", "SLAB200", 0.25, SectionColour(sap, "ShellSections", 1)); e.SetAreaSection("1", "SLAB250"); }, folder: writer);
+                // Deleting the last area section is AddShellSection the other way round: SAP2000's x006 (v005 and SLAB250)
+                // less SLAB250 is v005 again; one an area uses (x007) is refused (every-command test, 2026-12-06).
+                {
+                    var m = ProgramModel.Open(Path.Combine(writer, "x006.sdb"));
+                    new SdbEdits(m).DeleteShellSection("SLAB250");
+                    bool Kept(string l) => !Noise(l) && !l.StartsWith("Windows", StringComparison.Ordinal);
+                    var diff = Differences(Flatten(Var("v005").Section(1)).Where(Kept).ToList(), Flatten(Open(m.Write()).Section(1)).Where(Kept).ToList());
+                    if (diff.Length > 0) failures.Add("x006 less SLAB250: " + diff);
+                    try { new SdbEdits(ProgramModel.Open(Path.Combine(writer, "x007.sdb"))).DeleteShellSection("SLAB250"); failures.Add("x007: SLAB250, which area 1 uses, was deleted"); }
+                    catch (InvalidDataException ex) when (ex.Message.Contains("which an area uses", StringComparison.Ordinal)) { }
+                }
+                // The reader gives a group's areas as SAP2000's own text file does (x004: joint 14, frame 31 and area 1 in G2).
+                {
+                    static List<string> Rows(Dictionary<string, List<Dictionary<string, string>>> t) => (t.GetValueOrDefault("GROUPS 2 - ASSIGNMENTS") ?? []).Select(r => string.Join(" ", r.Select(kv => kv.Key + "=" + kv.Value))).ToList();
+                    var want = Rows(CsiProMax.CsiTables.CsiTableText.Parse(File.ReadAllText(Path.Combine(writer, "x004.$2k"))));
+                    var got = Rows(CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(Path.Combine(writer, "x004.sdb"))).Text));
+                    if (!want.SequenceEqual(got)) failures.Add("x004 read: group assignments " + string.Join(" | ", got) + " where SAP2000 has " + string.Join(" | ", want));
+                }
                 Same("x017", (e, sap) =>
                 {
                     e.AddFrameSection("BM300x700", "BM300x500", 0.7, 0.3, SectionColour(sap, "FrameSections", 3));

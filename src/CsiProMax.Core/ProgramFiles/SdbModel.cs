@@ -1705,20 +1705,21 @@ public static class SdbModel
                 Add(row, "MassWeight", Yes(At(g, 12).Number), from + ".12");
                 Add(row, "Color", Color($"Group {name}", g.Field("Color")!.Number), from + ".Color");
                 // Ten (count, list) pairs from field 18 on, one per kind of object: the second holds joints, the
-                // third frames (by their 1-based place in their lists). The others are not learnt yet.
+                // third frames, the fourth areas (by their 1-based place in their lists: sap-writer x004, area 1 in G2).
+                // The others are not learnt yet.
                 for (var slot = 0; slot < 10; slot++)
                 {
                     var pair = At(g, 18 + slot);
                     var members = Items(At(pair, 1));
                     if (members.Count == 0) continue;
-                    var (type, list) = slot switch { 1 => ("Joint", points), 2 => ("Frame", frames), _ => ((string?)null, (List<Value>?)null) };
+                    var (type, list) = slot switch { 1 => ("Joint", points), 2 => ("Frame", frames), 3 => ("Area", areas), _ => ((string?)null, (List<Value>?)null) };
                     if (type is null) { notes.Add($"Group {name} holds objects of kind {slot}, which is not learnt yet; they are left out."); continue; }
                     for (var k = 0; k < members.Count; k++)
                     {
                         var r = Row("GROUPS 2 - ASSIGNMENTS");
                         Add(r, "GroupName", name, from + ".Name");
                         Add(r, "ObjectType", type, $"{from}.{18 + slot}");
-                        Add(r, "ObjectLabel", Object(list!, members[k].Number, $"Group {name}'s {type.ToLowerInvariant()}"), $"{from}.{18 + slot}.1[{k}] -> {(slot == 1 ? "Points" : "Frames")}");
+                        Add(r, "ObjectLabel", Object(list!, members[k].Number, $"Group {name}'s {type.ToLowerInvariant()}"), $"{from}.{18 + slot}.1[{k}] -> {(slot switch { 1 => "Points", 2 => "Frames", _ => "Areas" })}");
                     }
                 }
             }
