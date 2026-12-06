@@ -188,6 +188,11 @@ public static class SdbSave
             foreach (var t in engine.Keys.Where(t => t.StartsWith("AUTO COMBINATION OPTION DATA", StringComparison.OrdinalIgnoreCase)).ToList())
                 engine[t] = engine[t].Where(r => !r.TryGetValue("LCName", out var c) || cases.Contains(c)).ToList();
         }
+        // SAP2000's joint pattern Default is in every model and is never deleted: a model the Engine took from other tables
+        // (import_tables_excel on P01, every-command test 2026-12-06) has no joint pattern table, which read as deleting it.
+        if ((file.GetValueOrDefault("JOINT PATTERN DEFINITIONS") ?? []).FirstOrDefault(r => S(r, "Pattern").Equals("Default", StringComparison.OrdinalIgnoreCase)) is { } dflt
+            && !(engine.GetValueOrDefault("JOINT PATTERN DEFINITIONS") ?? []).Any(r => S(r, "Pattern").Equals("Default", StringComparison.OrdinalIgnoreCase)))
+            engine["JOINT PATTERN DEFINITIONS"] = [new Dictionary<string, string>(dflt, StringComparer.OrdinalIgnoreCase), .. engine.GetValueOrDefault("JOINT PATTERN DEFINITIONS") ?? []];
         // SAP2000 keeps AllVisible and the bubble size on whichever grid line is first: deleting the first line (CPM-G on
         // P01, define_grids, every-command test 2026-12-06) moves them to the next, which the Engine's kept row lacks.
         // They are the grid system's, so on both sides they sit on the first row, with the Engine's value or the file's.
