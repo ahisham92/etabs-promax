@@ -62,5 +62,34 @@ static class SdbCommandCaptureTests
             try { e.AddToConstraint("3", "D1"); failures.Add("a joint put in the same constraint twice was not refused"); } catch (InvalidDataException) { }
             if (failures.Count > 0) throw new Exception(string.Join("\n", failures));
         });
+        // sap-cmd4 (SAP2000 26.3, Ahmed's PC, 2026-12-06): a Wind pattern added second and deleted with its case, on the
+        // pile model (F01) and D19011 (F02); group TRANSVERSE BEAMS of the pile model, not the last and holding 693 objects,
+        // deleted (F04). CPM_SAP_CMD4 is the sap-cmd4 folder, CPM_SAP_P01 the pile base.
+        yield return ("SDB command saves: a load pattern and a group deleted give SAP2000's own records (CPM_SAP_CMD4)", () =>
+        {
+            var dir = Environment.GetEnvironmentVariable("CPM_SAP_CMD4");
+            var p01 = Environment.GetEnvironmentVariable("CPM_SAP_P01");
+            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir) || string.IsNullOrEmpty(p01) || !File.Exists(p01)) return;
+            static Dictionary<string, List<Dictionary<string, string>>> Of(string path) => CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(path)).Text);
+            static List<string> Records(byte[] bytes) =>
+                SdbEditsTests.Flatten(ProgramModel.Open(ProgramFile.Read(bytes)).Section(1)).Where(l => !SdbEditsTests.FlagLine(l)).ToList();
+            string Sap(string name) => Path.Combine(dir, name + ".sdb");
+            var failures = new List<string>();
+            void Same(string step, string from, string sap, params string[] edits)
+            {
+                var output = Path.Combine(Path.GetTempPath(), $"cpm-sapcmd4-{sap}.sdb");
+                var r = SdbSave.Save(from, Of(Sap(sap)), output);
+                if (!r.Written) { failures.Add($"{step}: refused: {string.Join(" | ", r.Refused.Take(4))}"); return; }
+                var made = r.Edits.Where(e => !e.StartsWith("results", StringComparison.Ordinal)).ToList();
+                if (!made.SequenceEqual(edits)) failures.Add($"{step}: edits {string.Join("; ", made.Take(6))} (want {string.Join("; ", edits)})");
+                var diff = SdbEditsTests.Differences(Records(File.ReadAllBytes(Sap(sap))), Records(File.ReadAllBytes(output)));
+                if (diff.Length > 0) failures.Add($"{step} (against {sap}): {diff}");
+                File.Delete(output);
+            }
+            Same("F01 pile: Wind pattern CPM-W and its case deleted", Sap("F01a"), "F01b", "delete load case CPM-W", "delete load pattern CPM-W");
+            Same("F02 D19011: Wind pattern CPM-W and its case deleted", Sap("F02a"), "F02b", "delete load case CPM-W", "delete load pattern CPM-W");
+            Same("F04 pile: group TRANSVERSE BEAMS deleted", p01, "F04", "delete group TRANSVERSE BEAMS");
+            if (failures.Count > 0) throw new Exception(string.Join("\n", failures));
+        });
     }
 }
