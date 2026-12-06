@@ -30,6 +30,16 @@ static class EdbSmallSampleTests
             var theirs = Open(Path.Combine(samples, "edits3", "153-beam-rebar-cover-BM300x500.EDB"));
             Check(Dump(Section(ProgramModel.Open(ProgramFile.Read(m.Write())), "BM300x500")) == Dump(Section(theirs, "BM300x500")), "BM300x500 differs from ETABS's 153");
         });
+        if (File.Exists(Path.Combine(samples, "joint-moves", "M03-beam-end-reconnected.EDB")))
+        yield return ("edb edits: a beam's end taken off its column's joint onto a new point is ETABS's own ChangeConnectivity (joint-moves M02 to M03)", () =>
+        {
+            var m = Open(Path.Combine(samples, "joint-moves", "M02-new-point.EDB"));
+            new EdbEdits(m).ReconnectFrameEnd("10", 0, "28");
+            var ours = ProgramModel.Open(ProgramFile.Read(m.Write()));
+            var theirs = Open(Path.Combine(samples, "joint-moves", "M03-beam-end-reconnected.EDB"));
+            Check(Diff(ours.Section(3), theirs.Section(3)) == "", "bays differ from ETABS's M03 at " + Diff(ours.Section(3), theirs.Section(3)));
+            Check(Diff(ours.Section(4), theirs.Section(4)) == "", "objects differ from ETABS's M03 at " + Diff(ours.Section(4), theirs.Section(4)));
+        });
         yield return ("edb edits: a column at a free plan point of a model with no column alone on a level is ETABS's own (28 to 29 of series 2)", () =>
         {
             // 28 has no joint of a column alone above the base (00-base's case): the column's joints are copied from framed
