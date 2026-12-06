@@ -108,7 +108,6 @@ static class SdbButtonTests
         // cable, tendon or solid has a SAP2000 save showing its records yet, so the save refuses each by name
         // (every-command test 2026-12-06).
         var steel = m.Materials.FirstOrDefault(q => q.Type.Equals("Tendon", StringComparison.OrdinalIgnoreCase))?.Name ?? m.Materials.FirstOrDefault(q => q.Type.Equals("Steel", StringComparison.OrdinalIgnoreCase))?.Name ?? m.Materials[0].Name;
-        string P(double x, double y, double z) => $"[{N(x)},{N(y)},{N(z)}]";
         var z0 = m.Stories[^1].Elevation;
         yield return ("a cable section defined, then a cable drawn with it", [
             ("define_table_rows", $$$"""{"table":"Cable Section Definitions","name":"BTN CAB1","rows":[{"Material":"{{{steel}}}","Specify":"Diameter","Diameter":"0.025"}]}"""),
