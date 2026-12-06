@@ -601,8 +601,8 @@ public static class ModelerFieldSteps
                     "tool add_frames_by_points, a brace from the base to the top story as one object");
                 ctx.Refused("add_frames_by_points", $$"""{"frames":[[{{N(x)}},{{N(y)}},{{N(z0 + 0.37)}},{{N(x + zt - z0)}},{{N(y)}},{{N(zt)}}]],"section":{{Q(section)}}}""", "not a story level", "tool add_frames_by_points says no to an end between story levels");
                 ctx.Tool("add_areas_by_points", $$"""{"areas":[[[{{N(x)}},{{N(y)}},{{N(z0)}}],[{{N(x + h)}},{{N(y)}},{{N(z0)}}],[{{N(x + h)}},{{N(y + h)}},{{N(z1)}}],[{{N(x)}},{{N(y + h)}},{{N(z1)}}]]],"section":{{Q(shell)}}}""",
-                    a => { var r = a["areas"]![0]!.GetValue<string>().Split('@'); FieldContext.Expect(m.Area(r[0]) is { Kind: CsiProMax.Model.AreaKind.Wall } && r[0].StartsWith('W') && r[1] == stories[1], "a sloping wall up to the first story was expected (ETABS 23.2 has no ramp object, R41): " + a.ToJsonString()); },
-                    "tool add_areas_by_points, an area on a sloped plane (a wall, as ETABS keeps it)");
+                    a => { var r = a["areas"]![0]!.GetValue<string>().Split('@'); FieldContext.Expect(m.Area(r[0]) is { Kind: CsiProMax.Model.AreaKind.Wall } && r[0].StartsWith('W') && r[1] == stories[1], "a sloping wall up to the first story was expected (the program has no ramp object, R41): " + a.ToJsonString()); },
+                    "tool add_areas_by_points, an area on a sloped plane (a wall, as the program keeps it)");
                 ctx.Refused("add_areas_by_points", $$"""{"areas":[[[{{N(x)}},{{N(y)}},{{N(z0)}}],[{{N(x + h)}},{{N(y)}},{{N(z0)}}],[{{N(x + h)}},{{N(y + h)}},{{N(z1)}}],[{{N(x)}},{{N(y + h)}},{{N(z0)}}]]],"section":{{Q(shell)}}}""", "not flat", "tool add_areas_by_points says no to corners not in one plane");
             }
         }
