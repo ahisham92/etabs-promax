@@ -112,6 +112,31 @@ static class EdbSaveSteelLoadsTests
             finally { File.Delete(output); }
         });
 
+        // A strip drawn by hand where no column stands at either end (every-button test 2026-12-06: define_strip CPM-STRIP
+        // from (0, 2.5) to (12, 2.5) on the run copy, refused "a strip with an end where no column stands"): its ends are
+        // kept as ETABS's N06 kept its own, the start station mark 3 counted with no support, the end mark 4 numbered.
+        yield return ("edb save strip: a hand-drawn strip with no column at its ends is written (CPM-STRIP)", () =>
+        {
+            var output = Path.Combine(Path.GetTempPath(), "cpm-strip-free-ends.EDB");
+            var model = EdbSave.Open(copy);
+            SlabDefs.SetStrip(model, "CPM-STRIP", "LVL 02-TOC", "A", [new double[] { 0, 2.5 }, new double[] { 12, 2.5 }], 1, 1);
+            var r = EdbSave.Save(copy, model, output);
+            Check(r.Written, "not written: " + string.Join(" | ", r.Refused));
+            try
+            {
+                var strip = ProgramModel.Open(output).Section(4).Items![5].Items!.Single(x => x.Field("Name")?.Text == "CPM-STRIP");
+                var stations = strip.Items![5].Items![0].Items![11].Items!;
+                var (first, last) = (stations[0].Items!, stations[^1].Items!);
+                Check(first[7].Number == 3 && first[4].Number == 0 && first[5].Number == -1 && first[6].Number == -1, $"start: mark {first[7].Number}, {first[4].Number} {first[5].Number} {first[6].Number}");
+                Check(last[7].Number == 4 && last[4].Number == 1 && last[5].Number == -1 && last[6].Number == 1 && Math.Abs(last[0].Double - 12) < 1e-9, $"end: mark {last[7].Number} at {last[0].Double}, {last[4].Number} {last[5].Number} {last[6].Number}");
+                Check(stations.Skip(1).SkipLast(1).All(x => x.Items![7].Number == 0 && x.Items[5].Number == -1), "a station between the ends is not a plain one");
+                var again = EdbSave.Save(output, EdbSave.Open(output), output + ".2.EDB");
+                Check(again.Refused.Count == 0 && again.Edits.Count == 0, "second save: " + string.Join(" | ", again.Refused.Concat(again.Edits)));
+                File.Delete(output + ".2.EDB");
+            }
+            finally { File.Delete(output); }
+        });
+
         yield return ("edb save loads: a point moment about global Y and a partial trapezoid force in local 2 on B608 in a new pattern, as ETABS saved them (T03)", () =>
         {
             string[] moment = ["TYPE", "\"POINTM\"", "DIR", "\"Y\"", "LC", "\"CPM-ASGL\"", "MVAL", "4", "RDIST", "0.25"];
