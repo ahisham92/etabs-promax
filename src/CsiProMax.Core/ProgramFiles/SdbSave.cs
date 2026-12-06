@@ -678,9 +678,21 @@ public static class SdbSave
             {
                 Handled(table, r);
                 if (a.TryGetValue(name, out var old)) { Handled(table, old); if (Row(old) == Row(r)) continue; }
+                // A row that says only what the object has anyway (a centroid insertion point with no record in the file:
+                // SAP2000's export of a model with one set gives such a row for every other frame, sap-cmd C09a) is no edit.
+                else if (Plain(table, r)) continue;
                 if (step(r) is { } why) No($"{table} {name}: {why}");
             }
-            foreach (var (name, old) in a.Where(kv => !ByKey(now, table, key).ContainsKey(kv.Key))) { Handled(table, old); if (!owned.Contains((key, name))) No($"taking off {table} of {name}"); }
+            foreach (var (name, old) in a.Where(kv => !ByKey(now, table, key).ContainsKey(kv.Key)))
+            {
+                Handled(table, old);
+                if (owned.Contains((key, name)) || Plain(table, old)) continue;
+                // A frame back at the centroid with no joint offsets has no row to show (sap-cmd C12: SAP2000 keeps the record
+                // and sets the cardinal point to 10).
+                if (table.Equals("FRAME INSERTION POINT ASSIGNMENTS", StringComparison.OrdinalIgnoreCase)
+                    && step(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [key] = name, ["CardinalPt"] = "10" }) is null) continue;
+                No($"taking off {table} of {name}");
+            }
         }
         double[] Values(Dictionary<string, string> r, params string[] keys) => keys.Select(k => r.ContainsKey(k) ? D(r, k) : 0).ToArray();
         Each("FRAME INSERTION POINT ASSIGNMENTS", "Frame", r =>
@@ -722,12 +734,27 @@ public static class SdbSave
             owned.Add(("Name", name));
             Do($"add diaphragm {name}", e => e.AddDiaphragm(name));
         }
-        foreach (var r in ByKey(was, "CONSTRAINT DEFINITIONS - DIAPHRAGM", "Name").Values) Handled("CONSTRAINT DEFINITIONS - DIAPHRAGM", r);
-        Each("JOINT CONSTRAINT ASSIGNMENTS", "Joint", r =>
+        foreach (var (name, r) in ByKey(was, "CONSTRAINT DEFINITIONS - DIAPHRAGM", "Name"))
         {
-            var j = S(r, "Joint"); var c = S(r, "Constraint");
-            Do($"joint {j}: constraint {c}", e => e.AddToConstraint(j, c)); return null;
-        });
+            Handled("CONSTRAINT DEFINITIONS - DIAPHRAGM", r);
+            if (!ByKey(now, "CONSTRAINT DEFINITIONS - DIAPHRAGM", "Name").ContainsKey(name)) No($"deleting diaphragm {name}");
+        }
+        // A joint may be in several constraints: one row per joint and constraint, so rows are matched whole.
+        {
+            var (gone, added) = Diff(T(was, "JOINT CONSTRAINT ASSIGNMENTS"), T(now, "JOINT CONSTRAINT ASSIGNMENTS"));
+            foreach (var r in T(was, "JOINT CONSTRAINT ASSIGNMENTS").Concat(T(now, "JOINT CONSTRAINT ASSIGNMENTS"))) Handled("JOINT CONSTRAINT ASSIGNMENTS", r);
+            foreach (var r in added)
+            {
+                var j = S(r, "Joint"); var c = S(r, "Constraint");
+                Do($"joint {j}: constraint {c}", e => e.AddToConstraint(j, c));
+            }
+            foreach (var r in gone)
+            {
+                var j = S(r, "Joint"); var c = S(r, "Constraint");
+                if (owned.Contains(("Joint", j))) continue;
+                Do($"joint {j}: out of constraint {c}", e => e.RemoveFromConstraint(j, c));
+            }
+        }
 
         // New loads on joints and frames (point and temperature), in any pattern.
         foreach (var table in new[] { "JOINT LOADS - FORCE", "FRAME LOADS - POINT", "FRAME LOADS - TEMPERATURE" })

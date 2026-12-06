@@ -44,8 +44,8 @@ static class EdbFormRowsTests
                 var copy = System.Text.Json.JsonSerializer.Deserialize<CsiProMax.Model.StructuralModel>(System.Text.Json.JsonSerializer.Serialize(engine.Model))!;
                 var refused = EdbSave.Save(work, copy, trial).Refused.ToList();
                 File.Delete(trial);
-                // Notes and colour are written (request 17, EdbSave.DefinitionNotes.cs); CPM-W's fillet radius is not yet.
-                var unproven = new[] { "Steel I/Wide Flange rows of frame section CPM-W" };
+                // Notes, colour (request 17, EdbSave.DefinitionNotes.cs) and CPM-W's fillet radius (with its accepted gap) are written.
+                var unproven = Array.Empty<string>();
                 Check(!refused.Any(r => r.Contains("Damping Parameters") || r.Contains("CPM-LLIN")), "refused: " + string.Join(" | ", refused));
                 Check(unproven.All(u => refused.Any(r => r.Contains(u))) && refused.Where(r => !unproven.Any(r.Contains)).ToList() is [], "refused: " + string.Join(" | ", refused));
                 // Without the rows no ETABS save proves, the run copy saves them all and reads the damping and link back.
@@ -59,7 +59,7 @@ static class EdbFormRowsTests
                 // The link record ETABS's I01 proves value for value (EdbLinearLinkTests) is in the file.
                 Check(CsiProMax.E2k.E2kWriter.Write(back).Contains("LINKPROP  \"CPM-LLIN\"", StringComparison.Ordinal) || ProgramModel.Open(work).Section(2).Field("Links")?.Items?.Any(l => l.Field("Name")?.Text == "CPM-LLIN") == true, "CPM-LLIN is not in the file: " + engine.LastSave);
                 var opened = ProgramModel.Open(work);
-                Check(EdbEdits.NotesOf(opened, "material", "CPM-S355") == "CPM field test steel" && EdbEdits.NotesOf(opened, "deck", "CPM-DECK") == "field test", "the notes are not in the file");
+                Check(EdbEdits.NotesOf(opened, "material", "CPM-S355") == "CPM field test steel" && EdbEdits.NotesOf(opened, "shell property", "CPM-DECK") == "field test", "the notes are not in the file");
                 Check(EdbSave.TableRowRefusals(back, engine.Model).Count == 0 && EdbSave.ObjectTableRefusals(back, engine.Model).Count == 0, "rows differ from the file read back");
             }
             finally { Directory.Delete(dir, true); File.Delete(work); }

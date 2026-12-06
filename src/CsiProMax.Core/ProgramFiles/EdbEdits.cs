@@ -795,15 +795,28 @@ public sealed partial class EdbEdits
                 j.Items![JUserJoint].Number = 0;
             }
         var c = corners.Select(j => (Point: j.Items![JNumber].Number, Story: j.Items[JStory].Number, X: j.Items[JX].Double, Y: j.Items[JY].Double, Z: j.Items[JZ].Double)).ToArray();
+        var piece = false;
         if (opening)
         {
-            bool Same(int a, int b) => c[a].X == c[b].X && c[a].Y == c[b].Y;
+            // One plan place: the Engine works a piece's corners out from the wall's, so they can differ in the last digit.
+            bool Same(int a, int b) => Math.Abs(c[a].X - c[b].X) <= 1e-9 * Math.Max(1, Math.Abs(c[a].X)) && Math.Abs(c[a].Y - c[b].Y) <= 1e-9 * Math.Max(1, Math.Abs(c[a].Y));
             if (c.Select(x => x.Point).Distinct().Count() != 4 || c.Any(x => x.Story != c[0].Story) || c[0].Z != c[1].Z || c[2].Z != c[3].Z || c[2].Z <= c[0].Z || !Same(1, 2) || !Same(0, 3) || Same(0, 1))
                 throw Refused("a wall opening whose joints are not bottom, bottom, top, top on one story, each on its own plan point");
         }
         else if (c[0].Point != c[3].Point || c[1].Point != c[2].Point || c[0].Point == c[1].Point || c[0].Story != c[1].Story || c[2].Story != c[3].Story
             || c[2].Story != c[0].Story - 1 || c[0].Z != c[1].Z || c[2].Z != c[3].Z)
-            throw Refused("a wall whose joints are not base, base, top, top over two plan points from one level to the next");
+        {
+            // A piece of a wall (Divide Walls for Openings), as ETABS 23.2 saved R37: bottom, bottom, top, top, a corner
+            // between levels on a plan point of its own below its story's level, the bottom on that story or the one under.
+            // Levels to the last digit (6.6 and 6.6000000000000005 on Ahmed's run copy: a story's own sum against a joint's).
+            // One plan place: the Engine works a piece's corners out from the wall's, so they can differ in the last digit.
+            bool Same(int a, int b) => Math.Abs(c[a].X - c[b].X) <= 1e-9 * Math.Max(1, Math.Abs(c[a].X)) && Math.Abs(c[a].Y - c[b].Y) <= 1e-9 * Math.Max(1, Math.Abs(c[a].Y));
+            bool Level(int a, int b) => Math.Abs(c[a].Z - c[b].Z) <= 1e-9 * Math.Max(1, Math.Abs(c[a].Z));
+            if (!Level(0, 1) || !Level(2, 3) || c[2].Z <= c[0].Z || !Same(1, 2) || !Same(0, 3) || Same(0, 1)
+                || c[0].Story != c[1].Story || c[2].Story != c[3].Story || c[0].Story - c[2].Story is not (0 or 1))
+                throw Refused("a wall whose joints are not bottom, bottom, top, top in one upright rectangle within a story");
+            piece = true;
+        }
         var length = Math.Sqrt((c[1].X - c[0].X) * (c[1].X - c[0].X) + (c[1].Y - c[0].Y) * (c[1].Y - c[0].Y));
         double cx = (c[1].X - c[0].X) / length, cy = (c[1].Y - c[0].Y) / length;
         var propertyIndex = ShellPropertyIndex(property);
@@ -818,7 +831,7 @@ public sealed partial class EdbEdits
             ?? throw NoTemplate("a four-joint floor");
         var bays = Model.Section(BaysSection).Items![safe20 ? (opening ? NullAreaBayList - 1 : WallBayList - 1) : opening ? NullAreaBayList : WallBayList];
         bays.Items ??= [];
-        if (!opening && bays.Items.Any(b => Is(b, "AreaBay", 1) && b.Items![5].Items!.Select(v => v.Number).ToHashSet().SetEquals([c[0].Point, c[1].Point])))
+        if (!opening && !piece && bays.Items.Any(b => Is(b, "AreaBay", 1) && b.Items![5].Items!.Select(v => v.Number).ToHashSet().SetEquals([c[0].Point, c[1].Point])))
             throw Refused("a wall over a wall bay that exists already");
 
         var bay = Blank("AreaBay", 1);
@@ -828,8 +841,8 @@ public sealed partial class EdbEdits
         b[2].Number = 1;
         bay.Field("Selected")!.Number = 1;
         bay.Field("NumPoints")!.Number = 4;
-        b[5].Items = (opening ? c.Select(x => x.Point) : new[] { c[0].Point, c[1].Point, c[1].Point, c[0].Point }).Select(n => new Value { Kind = Kind.Int32, Number = n }).ToList();
-        b[6].Items = (opening ? new long[] { 0, 0, 0, 0 } : new long[] { 1, 1, 0, 0 }).Select(n => new Value { Kind = Kind.Int32, Number = n }).ToList();
+        b[5].Items = (opening || piece ? c.Select(x => x.Point) : new[] { c[0].Point, c[1].Point, c[1].Point, c[0].Point }).Select(n => new Value { Kind = Kind.Int32, Number = n }).ToList();
+        b[6].Items = (opening ? new long[] { 0, 0, 0, 0 } : piece ? c.Select(x => x.Story - c[2].Story).ToArray() : new long[] { 1, 1, 0, 0 }).Select(n => new Value { Kind = Kind.Int32, Number = n }).ToList();
         bay.Field("PanelPointI")!.Number = opening ? 0 : c[0].Point;
         bay.Field("PanelPointJ")!.Number = opening ? 0 : c[1].Point;
         bays.Items.Add(bay);
@@ -898,8 +911,14 @@ public sealed partial class EdbEdits
             {
                 if (corners.IndexOf(j) >= 2 && j.Items![20].Items is { Count: > 0 } sflags) sflags[0].Number = 1;
                 if (!opening && j.Items![JPunch].Items is { Count: 51 } punch && punch[4].Kind is Kind.Int32 or Kind.Byte) punch[4].Number = 0;
+                continue;
             }
+            // A wall piece (R37): a joint off its story's level (a plan point with DZ) keeps a lone joint's flags too.
+            var offLevel = piece && PlanPoint(j).Field("DZ") is { } dzf && dzf.Double != 0;
+            if (offLevel && j.Items![20].Items is { Count: 10 } lone) for (var k = 1; k < 10; k++) lone[k].Number = k == 1 ? 1 : 0;
             else if (!opening && j.Items![20].Items is { Count: 10 } flags) for (var k = 2; k < 10; k++) flags[k].Number = 1;
+            // ...and ETABS took flag 1 of field 20 off every other corner of every piece (R37), as on an opening's host wall.
+            if (piece && !offLevel && j.Items![20].Items is { Count: > 1 } f1) f1[1].Number = 0;
         }
         if (opening)
         {
@@ -925,6 +944,9 @@ public sealed partial class EdbEdits
                 foreach (var j in hj) if (j.Items![20].Items is { Count: > 1 } flags) flags[1].Number = 0;
             }
         }
+        else if (piece)
+            // A wall piece (R37): ETABS emptied every story's diaphragm data, as for an opening.
+            ClearStoryDiaphragms();
         else
             // The program dropped every story diaphragm's joint list when the wall came (119), to fill them on the next save.
             foreach (var d in Model.Section(1).All("StoryDiaphragm")) if (d.Items is { Count: > 2 }) d.Items[2].Items = null;
@@ -3453,6 +3475,9 @@ public sealed partial class EdbEdits
     static Value? PointAt(List<Value> points, double x, double y, double dz = 0) => points.FirstOrDefault(p =>
         Math.Abs(p.Field("X")!.Double - x) <= 1e-9 * Math.Max(1, Math.Abs(x)) && Math.Abs(p.Field("Y")!.Double - y) <= 1e-9 * Math.Max(1, Math.Abs(y))
         && Math.Abs(p.Field("DZ")!.Double - dz) <= 1e-9 * Math.Max(1, Math.Abs(dz)));
+
+    /// <summary>The plan point a joint stands on (its field holds the point's number from 1).</summary>
+    Value PlanPoint(Value joint) => List(BaysSection, PointNameList, "plan points")[(int)joint.Items![JNumber].Number - 1];
 
     int AppendPoint(List<Value> points, double x, double y, string name, double dz = 0)
     {
