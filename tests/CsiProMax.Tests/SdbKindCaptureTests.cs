@@ -1,0 +1,117 @@
+using CsiProMax.CsiTables;
+using CsiProMax.ProgramFiles;
+
+/// <summary>
+/// SAP2000 kinds the .SDB writer adds against SAP2000 26.3's own saves of them (Ahmed's PC, 2026-12-06): each change is
+/// written by <see cref="SdbSave"/> into the file before it, and the written file must be SAP2000's save record for
+/// record. CPM_SAP_KINDS is the sap-kinds-am folder, CPM_SAP_KIND_ABCM the sap-kind-abcm folder, CPM_SAP_P01 the pile
+/// base and CPM_SAP_BIG_D19011 the D19011 base (big-test sap-saves); the saves are not in the public repo.
+/// </summary>
+static class SdbKindCaptureTests
+{
+    static void Check(bool condition, string what) { if (!condition) throw new Exception(what); }
+    static Dictionary<string, List<Dictionary<string, string>>> Of(string path) => CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(path)).Text);
+    /// <summary>The file's records as lines, without the display flags SAP2000 rewrites on opening: those of the objects
+    /// the file had, and a reference line's points' ten (0 in R01, the first 1 in S00-C1, saved in another session); and
+    /// without record 79, which SAP2000 rewrote on opening the base with or without the line (R01 and R02 have the same,
+    /// the pile base another).</summary>
+    static List<string> Records(byte[] bytes) =>
+        SdbEditsTests.Flatten(ProgramModel.Open(ProgramFile.Read(bytes)).Section(1))
+            .Where(l => !SdbEditsTests.FlagLine(l) && !l.StartsWith("#79", StringComparison.Ordinal) && !System.Text.RegularExpressions.Regex.IsMatch(l, @"^GeneralReferenceLines\[\d+\]\.\w+\[\d+\]\.Shown\[\d+\] = ")).ToList();
+
+    /// <summary>Writes SAP2000's save's tables into the file before it and compares the result with the save, record for record.</summary>
+    static void Same(List<string> failures, string step, string from, string sap, params string[] edits)
+    {
+        var output = Path.Combine(Path.GetTempPath(), $"cpm-sapkind-{Path.GetFileNameWithoutExtension(sap)}.sdb");
+        var r = SdbSave.Save(from, Of(sap), output);
+        if (!r.Written) { failures.Add($"{step}: refused: {string.Join(" | ", r.Refused.Take(4))}"); return; }
+        var made = r.Edits.Where(e => !e.StartsWith("results", StringComparison.Ordinal)).ToList();
+        if (!made.SequenceEqual(edits)) failures.Add($"{step}: edits {string.Join("; ", made.Take(6))} (want {string.Join("; ", edits)})");
+        var diff = SdbEditsTests.Differences(Records(File.ReadAllBytes(sap)), Records(File.ReadAllBytes(output)));
+        if (diff.Length > 0) failures.Add($"{step} (against {Path.GetFileName(sap)}): {diff}");
+        File.Delete(output);
+    }
+
+    /// <summary>The rows of the tables whose names start with <paramref name="prefix"/>, as text, for comparing the read-back with SAP2000's export.</summary>
+    static List<string> Rows(Dictionary<string, List<Dictionary<string, string>>> tables, string prefix) =>
+        tables.Where(t => t.Key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).OrderBy(t => t.Key, StringComparer.Ordinal)
+            .SelectMany(t => t.Value.Select(r => t.Key + ": " + string.Join("  ", r.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key + "=" + kv.Value)))).ToList();
+
+    public static IEnumerable<(string Name, Action Body)> All()
+    {
+        // A general reference line added and deleted on a model built from the layouts: the line and its developed
+        // elevation go in, the tables read it back, and deleting it gives the file's bytes back (as R02 gave P01's).
+        yield return ("SDB kinds: a general reference line added, read back and deleted on the test model", () =>
+        {
+            var bytes = SdbEditsTests.Model();
+            var m = ProgramModel.Open(ProgramFile.Read(bytes));
+            var e = new SdbEdits(m);
+            e.AddReferenceLine("RL1", 0, 0, 3, 4, 3);
+            var written = m.Write();
+            var t = CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(written)).Text);
+            var g = t.GetValueOrDefault("GENERAL REFERENCE LINE 01 - GENERAL") ?? [];
+            Check(g.Count == 1 && g[0]["GRLName"] == "RL1" && g[0]["DiscLength"] == "3" && g[0]["DiscAngle"] == "5" && g[0]["Color"] == "Magenta" && g[0]["Visible"] == "Yes", "01: " + string.Join("; ", Rows(t, "GENERAL REFERENCE")));
+            var p = t.GetValueOrDefault("GENERAL REFERENCE LINE 02 - PLAN POINTS") ?? [];
+            Check(p.Count == 2 && p[1]["X"] == "3" && p[1]["Y"] == "4", "02: " + string.Join("; ", Rows(t, "GENERAL REFERENCE")));
+            var z = t.GetValueOrDefault("GENERAL REFERENCE LINE 03 - ELEVATION POINTS") ?? [];
+            Check(z.Count == 2 && z[0]["S"] == "0" && z[1]["S"] == "5" && z[1]["Z"] == "0", "03: " + string.Join("; ", Rows(t, "GENERAL REFERENCE")));
+            try { e.AddReferenceLine("RL1", 0, 0, 1, 0, 3); throw new Exception("the same name twice was not refused"); } catch (InvalidDataException) { }
+            var again = ProgramModel.Open(ProgramFile.Read(written));
+            new SdbEdits(again).DeleteReferenceLine("RL1");
+            Check(again.Write().AsSpan().SequenceEqual(ProgramModel.Open(ProgramFile.Read(bytes)).Write()), "deleting the line did not give the file's bytes back");
+        });
+        // A line the saves did not show (three points) stays refused by name; the straight one is written.
+        yield return ("SDB kinds: a general reference line of three points is refused by name, a straight one written", () =>
+        {
+            var source = Path.Combine(Path.GetTempPath(), "cpm-sapkind-model.sdb");
+            var output = Path.Combine(Path.GetTempPath(), "cpm-sapkind-out.sdb");
+            File.WriteAllBytes(source, SdbEditsTests.Model());
+            Dictionary<string, List<Dictionary<string, string>>> With(params double[][] plan)
+            {
+                var now = Of(source);
+                now["GENERAL REFERENCE LINE 01 - GENERAL"] = [new() { ["GRLName"] = "BTN REF", ["CoordSys"] = "GLOBAL", ["DiscLength"] = "3", ["DiscAngle"] = "5", ["Color"] = "Magenta", ["Visible"] = "Yes" }];
+                now["GENERAL REFERENCE LINE 02 - PLAN POINTS"] = plan.Select(q => new Dictionary<string, string> { ["GRLName"] = "BTN REF", ["X"] = q[0].ToString(System.Globalization.CultureInfo.InvariantCulture), ["Y"] = q[1].ToString(System.Globalization.CultureInfo.InvariantCulture), ["CurveType"] = "None" }).ToList();
+                var s = 0.0;
+                now["GENERAL REFERENCE LINE 03 - ELEVATION POINTS"] = plan.Select((q, i) =>
+                {
+                    if (i > 0) s += Math.Sqrt(Math.Pow(q[0] - plan[i - 1][0], 2) + Math.Pow(q[1] - plan[i - 1][1], 2));
+                    return new Dictionary<string, string> { ["GRLName"] = "BTN REF", ["S"] = s.ToString(System.Globalization.CultureInfo.InvariantCulture), ["Z"] = "0", ["CurveType"] = "None" };
+                }).ToList();
+                return now;
+            }
+            var bent = SdbSave.Save(source, With([0, 0], [3, 0], [3, 3]), output);
+            Check(!bent.Written && bent.Refused.Any(x => x.StartsWith("general reference line BTN REF", StringComparison.Ordinal)), "three points: " + string.Join(" | ", bent.Refused));
+            var straight = SdbSave.Save(source, With([1, 28.755], [6, 28.755]), output);
+            Check(straight.Written && straight.Edits.Contains("add general reference line BTN REF from (1, 28.755) to (6, 28.755)"), "straight: " + string.Join(" | ", straight.Refused.Concat(straight.Edits)));
+            File.Delete(source); File.Delete(output);
+        });
+
+        // sap-kinds-am R01 (pile model, the General Reference Line tables imported: BTN REF from (1, 28.755) to (6, 28.755))
+        // and R02 (from R01, the three tables emptied); sap-kind-abcm S00-C1 (the same line on D19011).
+        yield return ("SDB kinds: a general reference line added and deleted gives SAP2000's own records (CPM_SAP_KINDS, CPM_SAP_KIND_ABCM)", () =>
+        {
+            var kinds = Environment.GetEnvironmentVariable("CPM_SAP_KINDS");
+            var abcm = Environment.GetEnvironmentVariable("CPM_SAP_KIND_ABCM");
+            var p01 = Environment.GetEnvironmentVariable("CPM_SAP_P01");
+            var d19011 = Environment.GetEnvironmentVariable("CPM_SAP_BIG_D19011");
+            var failures = new List<string>();
+            const string add = "add general reference line BTN REF from (1, 28.755) to (6, 28.755)";
+            if (!string.IsNullOrEmpty(kinds) && Directory.Exists(kinds) && File.Exists(p01))
+            {
+                var r01 = Path.Combine(kinds, "R01.sdb");
+                Same(failures, "R01 add", p01!, r01, add);
+                Same(failures, "R02 delete", r01, Path.Combine(kinds, "R02.sdb"), "delete general reference line BTN REF");
+                // Record 79 is left out above: SAP2000's two saves of the session, with the line and without, have the same.
+                var all = (string f) => SdbEditsTests.Flatten(ProgramModel.Open(ProgramFile.Read(Path.Combine(kinds, f))).Section(1)).Where(l => l.StartsWith("#79", StringComparison.Ordinal));
+                if (!all("R01.sdb").SequenceEqual(all("R02.sdb"))) failures.Add("record 79 differs between R01 and R02");
+                // The read-back gives SAP2000's own export of the line.
+                var want = Rows(CsiTableText.Parse(File.ReadAllText(Path.Combine(kinds, "R01.$2k"))), "GENERAL REFERENCE LINE 0");
+                var got = Rows(Of(r01), "GENERAL REFERENCE LINE 0");
+                if (!want.SequenceEqual(got)) failures.Add("R01 read-back: " + string.Join(" | ", got.Except(want).Take(4)) + " (SAP2000: " + string.Join(" | ", want.Except(got).Take(4)) + ")");
+            }
+            if (!string.IsNullOrEmpty(abcm) && Directory.Exists(abcm) && File.Exists(d19011))
+                Same(failures, "S00-C1 add", d19011!, Path.Combine(abcm, "S00-C1-refline.sdb"), add);
+            if (failures.Count > 0) throw new Exception(string.Join("\n", failures));
+        });
+    }
+}

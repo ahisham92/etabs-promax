@@ -1411,6 +1411,43 @@ public static class SdbSave
             }
         }
 
+        // General reference lines: a new straight one, as the General Reference Line tables import saves it, and the
+        // last one deleted (sap-kinds-am R01/R02, sap-kind-abcm S00-C1, 2026-12-06). Any other line, or a change to one, is
+        // refused by name: no save shows it.
+        const string grl1 = "GENERAL REFERENCE LINE 01 - GENERAL", grl2 = "GENERAL REFERENCE LINE 02 - PLAN POINTS", grl3 = "GENERAL REFERENCE LINE 03 - ELEVATION POINTS";
+        var wasLines = Groups(was, grl1, "GRLName");
+        var nowLines = Groups(now, grl1, "GRLName");
+        foreach (var t in new[] { grl1, grl2, grl3 })
+            foreach (var r in T(was, t).Concat(T(now, t))) Handled(t, r);
+        string LineRows(Dictionary<string, List<Dictionary<string, string>>> t, string name) =>
+            string.Join(" | ", new[] { grl1, grl2, grl3 }.SelectMany(x => T(t, x).Where(r => S(r, "GRLName") == name).Select(Row)));
+        foreach (var name in wasLines.Keys.Concat(nowLines.Keys).Distinct(StringComparer.Ordinal).OrderBy(n => n, StringComparer.Ordinal))
+        {
+            if (wasLines.ContainsKey(name) && nowLines.ContainsKey(name))
+            {
+                if (!SameLine(T(was, grl1), T(now, grl1)) || !SameLine(T(was, grl2), T(now, grl2)) || !SameLine(T(was, grl3), T(now, grl3))) No($"a change to general reference line {name}");
+                continue;
+            }
+            if (!nowLines.ContainsKey(name)) { Delete($"delete general reference line {name}", e => e.DeleteReferenceLine(name)); continue; }
+            var g = nowLines[name][0];
+            var planPoints = T(now, grl2).Where(r => S(r, "GRLName") == name).ToList();
+            var elevation = T(now, grl3).Where(r => S(r, "GRLName") == name).ToList();
+            var length = planPoints.Count == 2 ? Math.Sqrt(Math.Pow(D(planPoints[1], "X") - D(planPoints[0], "X"), 2) + Math.Pow(D(planPoints[1], "Y") - D(planPoints[0], "Y"), 2)) : 0;
+            static bool Straight(Dictionary<string, string> r) => S(r, "CurveType") is "" or "None" or "NONE";
+            if (nowLines[name].Count != 1 || S(g, "CoordSys") is not ("" or "GLOBAL" or "Global") || !S(g, "Color").Equals("Magenta", StringComparison.OrdinalIgnoreCase)
+                || S(g, "Visible") is not ("" or "Yes" or "YES") || D(g, "DiscAngle") != 5 || !(D(g, "DiscLength") > 0)
+                || planPoints.Count != 2 || length <= 0 || !planPoints.All(Straight) || elevation.Count != 2 || !elevation.All(Straight)
+                || elevation.Any(r => D(r, "Z") != 0) || D(elevation[0], "S") != 0 || Math.Abs(D(elevation[1], "S") - length) > 1e-6 * Math.Max(1, length))
+            { No($"general reference line {name} ({LineRows(now, name)}): only a straight two-point line at Z 0, GLOBAL, DiscAngle 5, Magenta and visible was in the saves"); continue; }
+            var (x1, y1, x2, y2, disc) = (D(planPoints[0], "X"), D(planPoints[0], "Y"), D(planPoints[1], "X"), D(planPoints[1], "Y"), D(g, "DiscLength"));
+            Do($"add general reference line {name} from ({N(x1)}, {N(y1)}) to ({N(x2)}, {N(y2)})", e => e.AddReferenceLine(name, x1, y1, x2, y2, disc));
+            bool SameLine(List<Dictionary<string, string>> a, List<Dictionary<string, string>> b) =>
+                a.Where(r => S(r, "GRLName") == name).Select(Plain).SequenceEqual(b.Where(r => S(r, "GRLName") == name).Select(Plain));
+            // The Engine's rows and the file's may write a number or a word differently (5 and 5.0, YES and Yes).
+            static string Plain(Dictionary<string, string> r) => string.Join(";", r.Where(kv => kv.Value.Length > 0).OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase)
+                .Select(kv => kv.Key.ToUpperInvariant() + "=" + Value(kv.Value).ToUpperInvariant()));
+        }
+
         // SAP2000 objects whose .SDB records no SAP2000 save shows yet: refused by their own name, not row by row
         // (every-command test 2026-12-06).
         foreach (var (what, rows) in Uncaptured(was, now))
@@ -1465,13 +1502,10 @@ public static class SdbSave
     }
 
     /// <summary>SAP2000's own objects the Engine makes but whose .SDB records no SAP2000 26.3 save has shown yet, with the
-    /// menu that draws them: Draw > Draw General Reference Line (general_reference_line) and Define > Bridge Loads > Lanes
-    /// (define_lane) wrote rows the .SDB writer has no records for, and the save named each row (every-command test on P01
+    /// menu that draws them: Define > Bridge Loads > Lanes (define_lane) wrote rows the .SDB writer has no records for, and the save named each row (every-command test on P01
     /// and D19011, 2026-12-06). Until a save of SAP2000's own shows them, each is refused by its name and menu.</summary>
     public static readonly (string What, string Menu, string Key, string[] Tables)[] UncapturedObjects =
     [
-        ("general reference line", "Draw > Draw General Reference Line", "GRLName",
-            ["GENERAL REFERENCE LINE 01 - GENERAL", "GENERAL REFERENCE LINE 02 - PLAN POINTS", "GENERAL REFERENCE LINE 03 - ELEVATION POINTS"]),
         ("lane", "Define > Bridge Loads > Lanes", "Lane", ["LANE DEFINITION DATA"]),
     ];
 
