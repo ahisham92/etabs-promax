@@ -1415,6 +1415,22 @@ public sealed partial class SdbEdits
         Recount("FrameSections");
     }
 
+    /// <summary>Deletes the last area section when no area uses it: AddShellSection the other way round, so the file is
+    /// as it was before that section was added (the Engine's delete_definition after define_shell_section, every-command
+    /// test 2026-12-06). One that is not the last is refused, as the places after it would move.</summary>
+    public void DeleteShellSection(string name)
+    {
+        Unlocked();
+        var shells = List("ShellSections");
+        var s = shells.FirstOrDefault(v => v.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no area section {name}.");
+        if (s != shells[^1]) throw Refused($"deleting area section {name}, which is not the last area section; the places after it would move, which the saves did not show");
+        if (!Is(s, "SHELLSECTIONARRAY", 1)) throw Refused($"deleting area section {name}, a {s.Class} of format {s.Format}");
+        var place = shells.Count;
+        if (List("Areas").Any(a => a.Items?[ASection].Number == place)) throw Refused($"deleting area section {name}, which an area uses");
+        shells.RemoveAt(shells.Count - 1);
+        Recount("ShellSections");
+    }
+
     /// <summary>Deletes a load case, as LoadCases.Delete does (x027: MODAL, the second of three): the cases after it move
     /// up one place, each keeping its own 0-based place in its hysteretic damping record, and combinations' case places
     /// after it move down one. A case a combination uses, or the case the analysis takes its stiffness from, is refused.</summary>

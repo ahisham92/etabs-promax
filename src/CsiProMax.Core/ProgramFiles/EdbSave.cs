@@ -575,6 +575,7 @@ public static partial class EdbSave
         @"^(add concrete |add frame section |section .+: rebar$|add load pattern |add linear add combination |add linear static case |add point spring |add area spring |add slab property |add group |delete frame |delete area )"
         + @"|^joint .+: (pinned|fixed)$|: force in |^area .+: property |^frame .+: section |^area .+: -?[0-9][0-9.eE+-]* in |^frame .+: (-?[0-9][0-9.eE+-]*|(UNIFF|TRAPF) GRAV) in "
         + @"|^new beam .+ at .+: [^()]+( \(with its new joints\))?$|^new area .+ at .+: floor [^()]+ \(with its new corner joints\)$"
+        + @"|^area .+: area spring |^joint .+: point spring |^(area|frame) .+: modifiers |^frame .+: release |^area .+: temperature |^delete combination |^slab property .+ thickness "
         + @"|^new column |^add wall property |^add drop slab property |^new area .+ at .+: (wall [^()]+ \(with its new corner joints\)|opening)$|^frame .+: (UNIFF|TRAPF) [123] in |^frame .+: point load ",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
@@ -1390,7 +1391,10 @@ public static partial class EdbSave
                     Do($"{label}: local axis angle {N(angNow)}", e => e.SetFloorAngle(unique, angNow));
                 else No($"{label}: turning its local axes");
             }
-            string[] areaHandled = [.. AreaModifierKeys, "ANG"];
+            // An area spring (soil support), as SAFE 20.1 keeps it (safe20-edits4/02, Ehab 2026-12-06).
+            var (asWas, asNow) = (Text(old.Extra, "SPRINGPROP"), Text(a.Extra, "SPRINGPROP"));
+            if (asWas != asNow) Late($"{label}: area spring {asNow ?? "none"}", e => e.SetAreaSpring(unique, asNow));
+            string[] areaHandled = [.. AreaModifierKeys, "ANG", "SPRINGPROP"];
             if (Rest(old.Extra, "PIER", areaHandled) != Rest(a.Extra, "PIER", areaHandled)) No($"{label}: other assignments ({Rest(a.Extra, "PIER", areaHandled)})");
         }
 
@@ -1404,12 +1408,6 @@ public static partial class EdbSave
                 if (old?.Diaphragm is not { Length: > 0 } && a.Diaphragm is { Length: > 0 } d) Do($"joint {a.Point} at {a.Story}: diaphragm {d}", e => e.SetJointDiaphragm(dj, d));
                 else No($"joint {a.Point} at {a.Story}: diaphragm {a.Diaphragm ?? "none"}");
             }
-            // A point spring given to (or taken off) a joint the file has (assign_joint_data spring, every-button rerun
-            // 2026-12-06: joint 546 at Base with CPM-PS), written as edits2/28 shows.
-            var springWas = old is null ? null : Text(old.Extra, "SPRINGPROP");
-            var springNow = Text(a.Extra, "SPRINGPROP");
-            if (springWas != springNow && names.Joints.TryGetValue((a.Point, a.Story), out var sj))
-                Do($"joint {a.Point} at {a.Story}: point spring {springNow ?? "none"}", e => e.SetJointSpring(sj, springNow));
             // A joint the file has not got: made by an object this save adds, or on its own (add_joints, USERJOINT): it is
             // found or added once the objects are in, then given the Engine's restraint.
             if (!names.Joints.ContainsKey((a.Point, a.Story)) && old is null && now.Point(a.Point) is { } np && StoryIndex(a.Story) is var ji && ji >= 0)
@@ -1436,6 +1434,12 @@ public static partial class EdbSave
                 });
                 continue;
             }
+            // A point spring on a joint the file has (SAFE 20.1: safe20-edits4/04, Ehab 2026-12-06; ETABS 23.2: edits2/28,
+            // every-button rerun 2026-12-06, joint 546 at Base with CPM-PS).
+            var (psWas, psNow) = (old is null ? null : Text(old.Extra, "SPRINGPROP"), Text(a.Extra, "SPRINGPROP"));
+            if (psWas != psNow && names.Joints.TryGetValue((a.Point, a.Story), out var springJoint))
+                Late($"joint {a.Point} at {a.Story}: point spring {psNow ?? "none"}", e => { if (e.IsSafe20) e.SetPointSpring(springJoint, psNow); else e.SetJointSpring(springJoint, psNow); });
+            else if (psWas != psNow) No($"joint {a.Point} at {a.Story}: point spring {psNow ?? "none"}");
             if ((old?.Restraint ?? "") == (a.Restraint ?? "")) continue;
             if (!names.Joints.TryGetValue((a.Point, a.Story), out var unique)) { No($"joint {a.Point} at {a.Story} (not found in the file)"); continue; }
             var set = (a.Restraint ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -2147,6 +2151,19 @@ public static partial class EdbSave
         }
     }
 
+    /// <summary>The case or pattern a load case table's row or a notional row is for (Name, or LoadPattern for the notional table).</summary>
+    static string RowItem(string table, Dictionary<string, string> r) =>
+        (table.Equals(NotionalTable, StringComparison.OrdinalIgnoreCase) ? r.GetValueOrDefault("LoadPattern") : r.GetValueOrDefault("Name")) ?? "";
+
+    /// <summary>In a load case table or the notional table, the names of rows whose case or pattern the model does not have.</summary>
+    static List<string> OrphanRows(string table, List<Dictionary<string, string>> rows, StructuralModel target)
+    {
+        var notional = table.Equals(NotionalTable, StringComparison.OrdinalIgnoreCase);
+        if (!notional && !table.StartsWith("Load Case Definitions - ", StringComparison.OrdinalIgnoreCase)) return [];
+        return rows.Select(r => RowItem(table, r)).Where(n => n.Length > 0
+            && (notional ? target.LoadPatterns.All(p => p.Name != n) : target.LoadCases.All(c => c.Name != n))).Distinct().ToList();
+    }
+
     static string Norm(string word) => !word.StartsWith('"') && double.TryParse(word, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? E2kText.Number(v) : word;
 
     static (string? Base, double Scale, string? Support) Hyperstatic(LoadCase c)
@@ -2329,8 +2346,18 @@ public static partial class EdbSave
             }
             // Design optimization targets written from their rows (EdbSave.Targets.cs, J03 and J04) or named with why.
             if (TargetRefusal(table, before, target) is { } targetWhy) { if (targetWhy.Length > 0) said.Add(targetWhy); continue; }
+            // A load case's or notional pattern's row whose case or pattern the model does not have: such rows are written with
+            // their case or pattern (CaseRow, NotionalRowSaid), so the missing item is said, not a missing writer. The
+            // every-button test 2026-12-06 refused CPM-LS, CPM-RSE and CPM-NOTX's rows after an earlier refusal (CPM-ANGLE)
+            // put the file's model back and took the unsaved cases and pattern with it (Ahmed 2026-12-06).
+            if (OrphanRows(table, shown, target) is { Count: > 0 } orphans)
+            {
+                var kind = table.Equals(NotionalTable, StringComparison.OrdinalIgnoreCase) ? "load pattern" : "load case";
+                said.Add($"a change to the {table} rows ({string.Join(", ", orphans)}) is not written into the .EDB: the model has no {kind} of that name, so the rows are for nothing (was it made by a change that was not saved?)");
+                shown = shown.Where(r => !orphans.Contains(RowItem(table, r))).ToList();
+            }
             if (shown.Count == 0) continue;
-            var names = shown.Select(r => r.GetValueOrDefault("Name") ?? r.Values.FirstOrDefault() ?? "").Where(n => n.Length > 0).Distinct().Take(4).ToList();
+            var names = shown.Select(r => (table.Equals(NotionalTable, StringComparison.OrdinalIgnoreCase) ? r.GetValueOrDefault("LoadPattern") : null) ?? r.GetValueOrDefault("Name") ?? r.Values.FirstOrDefault() ?? "").Where(n => n.Length > 0).Distinct().Take(4).ToList();
             var whose = names.Count > 0 ? " (" + string.Join(", ", names) + (autoWhy.Length > 0 ? ": " + autoWhy : "") + ")" : "";
             said.Add(table.StartsWith("Engine - ", StringComparison.Ordinal)
                 ? $"a change to the Engine's own {table[9..]} rows{whose}, which the program's file has no place for, is not written into the .EDB by the Engine yet"

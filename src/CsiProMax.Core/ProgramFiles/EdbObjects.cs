@@ -247,14 +247,15 @@ public static partial class EdbModel
                 // A panel zone (field 39, the 1-based place in the panel zone properties) on a line of its own, as ETABS
                 // 23.2 writes it (POINTASSIGN "756" "ROOF-TOC" PANELZONE "PZone2", big test on Ahmed's run copy 2026-12-05).
                 if (I(j, 39) is var zone && zone > 0) { var (zp, zs) = Where(j); Line("POINTASSIGN", Q(zp), Q(zs), "PANELZONE", Q(Name(Records(s2, 13).Select(z => z.Field("Name")!.Text).ToList(), zone))); }
-                // A point spring (field 13, the 1-based place in the point spring properties, kept in a double's bits as
-                // edits2/28 saved it: SPRINGPROP " " for the joint's own spring).
-                var spring = EdbEdits.JointSpringPlace(j);
-                if (!inMesh && fixedDofs.Count == 0 && spring == 0 && !(I(j, 15) != 0 && OnTendon(j))) continue;
+                // A joint's point spring: the 1-based place of its property in field 13, an eight-byte slot, in ETABS 23.2
+                // (edits2/28: PointObj.SetSpring) as in SAFE 20.1 (its own save of CPM-PS1 assigned to joint 12,
+                // safe20-edits4/04, Ehab 2026-12-06).
+                var spring = j.Items[13].Kind == Kind.Double ? BitConverter.ToInt64(j.Items[13].Bytes) : 0;
+                if (!inMesh && fixedDofs.Count == 0 && spring <= 0 && !(I(j, 15) != 0 && OnTendon(j))) continue;
                 var (p, s) = Where(j);
                 var words = new List<string> { "POINTASSIGN", Q(p), Q(s) };
                 if (fixedDofs.Count > 0) words.AddRange(["RESTRAINT", Q(string.Join(" ", fixedDofs))]);
-                if (spring > 0 && Records(s2, 10) is var springs && spring <= springs.Count) words.AddRange(["SPRINGPROP", Q(springs[(int)spring - 1].Field("Name")?.Text is { Length: > 0 } sn ? sn : " ")]);
+                if (spring > 0) words.AddRange(["SPRINGPROP", Q(Name(SpringNames("PointSprings"), spring))]);
                 if (inMesh) words.AddRange(["INCLUDEINANALYSISMESH", Q("Yes")]);
                 if (I(j, 15) != 0) words.AddRange(["USERJOINT", Q("Yes")]);
                 Line([.. words]);
@@ -364,7 +365,8 @@ public static partial class EdbModel
                     // The labels list of six eight-byte slots (field 64): M2 releases in the lower half of the third and M3
                     // in its upper half (1 I, 2 J, 3 both; R30, R31), the pier and spandrel labels in the sixth. Other
                     // releases are not proven, so not written.
-                    var slots = f.Items[64].Items is { Count: 6 } six && six.All(v => v.Kind == Kind.Double) ? six : null;
+                    // SAFE 20.1's Frame@14 keeps the six slots eight places earlier, at 56 (safe20-edits4/07).
+                    var slots = f.Items[SafeFile && f.Format == 14 ? 56 : 64].Items is { Count: 6 } six && six.All(v => v.Kind == Kind.Double) ? six : null;
                     if (slots is not null && BitConverter.ToInt64(slots[2].Bytes) is var release && release != 0 && (release & 0xFFFFFFFF) <= 3 && release >> 32 <= 3)
                         words.AddRange(["RELEASE", Q(EdbSave.ReleaseText((int)(release & 0xFFFFFFFF), (int)(release >> 32)))]);
                     var angle = f.Field("Angle")!.Double;
@@ -403,6 +405,9 @@ public static partial class EdbModel
             }
         }
 
+        bool SafeFile => program.Trim() == "SAFE";
+        List<string> SpringNames(string list) => s2.Field(list)?.Items?.Select(x => x.Field("Name")?.Text ?? "").ToList() ?? [];
+
         static readonly string[] AreaModifierWords = ["PROPMODF11", "PROPMODF22", "PROPMODF12", "PROPMODM11", "PROPMODM22", "PROPMODM12", "PROPMODV13", "PROPMODV23", "PROPMODM", "PROPMODW"];
 
         void AreaAssigns()
@@ -417,6 +422,8 @@ public static partial class EdbModel
                 if (s.Field("Modifiers") is { Class: "ShellModifier" } modifier && modifier.Field("Values")?.Items is { } mods)
                     for (var i = 0; i < mods.Count && i < AreaModifierWords.Length; i++)
                         if (mods[i].Double != 1) words.AddRange([AreaModifierWords[i], N(mods[i].Double)]);
+                // SAFE 20.1 keeps an area's spring as the 1-based place of its property in field 32 (safe20-edits4/02).
+                if (SafeFile && s.Format == 28 && I(s, 32) is var aspring && aspring > 0) words.AddRange(["SPRINGPROP", Q(Name(SpringNames("AreaSprings"), aspring))]);
                 if (s.Field("Pier")!.Number is var pier && pier > 0) words.AddRange(["PIER", Q(Name(piers, pier))]);
                 if (s.Field("Diaphragm")!.Number is var d && d > 0) words.AddRange(["DIAPH", Q(Name(diaphragms, d))]);
                 var angle = s.Field("Angle")!.Double;
