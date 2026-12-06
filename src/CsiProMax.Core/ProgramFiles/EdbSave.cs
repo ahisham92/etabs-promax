@@ -350,6 +350,20 @@ public static partial class EdbSave
     }
 
     /// <summary>The lines in which two models' text files differ (each line once, as "only in file" / "only in Engine").</summary>
+    /// <summary>Whether a point in space is on a wall's face (its four corners): in its upright plane, within its ends,
+    /// bottom and top.</summary>
+    static bool OnWall(List<(double X, double Y, double Z)> c, double x, double y, double z)
+    {
+        var low = c.Min(p => p.Z); var high = c.Max(p => p.Z);
+        var b = c.Where(p => Math.Abs(p.Z - low) < 1e-6).ToList();
+        if (b.Count != 2) return false;
+        double dx = b[1].X - b[0].X, dy = b[1].Y - b[0].Y, len2 = dx * dx + dy * dy;
+        if (len2 < 1e-12) return false;
+        var t = ((x - b[0].X) * dx + (y - b[0].Y) * dy) / len2;
+        var off = Math.Abs((x - b[0].X) * dy - (y - b[0].Y) * dx) / Math.Sqrt(len2);
+        return off < 1e-4 && t > -1e-9 && t < 1 + 1e-9 && z > low - 1e-6 && z < high + 1e-6;
+    }
+
     public static List<string> Differences(StructuralModel file, StructuralModel engine)
     {
         var a = Lines(file);
@@ -999,6 +1013,36 @@ public static partial class EdbSave
                 var (olab, ost, oz) = (a.Label, a.Story, now.Elevation(osi));
                 planned.Add(("area", olab, ost));
                 Do($"{label}: opening", e => { e.NewLabel = olab; newAreas[(olab, ost)] = e.AddOpening(corners, oz, null, onames); e.NewLabel = null; });
+                continue;
+            }
+            // A wall opening (add_wall_openings): a null area of four corners on one story, two low and two high, in a wall's
+            // plane, kept by ETABS as a null area of the wall's property with an opening flag (R34, R35, 2026-12-06).
+            if (area is { Kind: AreaKind.Null } && SlabDefs.IsOpening(a) && area.PointNames.Count == 4 && area.StoriesBelow.All(b => b == 0)
+                && StoryIndex(a.Story) is var wsi and > 0 && area.PointNames.All(n => now.Point(n) is not null)
+                && area.PointNames.Select(n => now.Point(n)!.Below).Distinct().Count() == 2)
+            {
+                var wz = now.Elevation(wsi);
+                var pts = area.PointNames.Select(n => now.Point(n)!).ToList();
+                var host = now.AreaAssigns.Where(w => !SlabDefs.IsOpening(w) && w.Section is { Length: > 0 })
+                    .Select(w => (w, ar: now.Areas.Find(x => x.Label == w.Label))).Where(x => x.ar is { Kind: AreaKind.Wall, PointNames.Count: 4 })
+                    .Select(x => (x.w, c: WallOpenings.Corners(now, x.ar!, x.w.Story)))
+                    .FirstOrDefault(x => pts.All(p => OnWall(x.c, p.X, p.Y, wz - p.Below)));
+                if (host.w is null) { No($"{label} (a wall opening in no wall)"); continue; }
+                var (wlab, wst, wprop) = (a.Label, a.Story, host.w.Section!);
+                planned.Add(("area", wlab, wst));
+                Do($"{label}: wall opening in {host.w.Label}", e =>
+                {
+                    var list = pts.Select(p =>
+                    {
+                        if ((Joint(p.Name, wst) ?? e.JointAt(p.X, p.Y, wz, p.Below)) is { } j) return j;
+                        e.NewPointName = was.Point(p.Name) is null ? p.Name : null;
+                        j = e.AddJoint(p.X, p.Y, wz, dz: p.Below);
+                        e.NewPointName = null;
+                        return newJoints[(p.Name, wst)] = j;
+                    }).ToList();
+                    // Bottom, bottom, top, top, as the Engine draws them and ETABS keeps them (R35); AddWallOpening refuses others.
+                    e.NewLabel = wlab; newAreas[(wlab, wst)] = e.AddWallOpening(list, wprop); e.NewLabel = null;
+                });
                 continue;
             }
             if (area is null || a.Section is not { Length: > 0 } prop) { No(label); continue; }
