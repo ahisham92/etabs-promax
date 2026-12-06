@@ -67,6 +67,30 @@ public static partial class EdbSave
         }
     }
 
+    /// <summary>An area's Local Axes row becomes its .e2k word ANG (the angle the text model says and the shell record
+    /// holds, written by SetFloorAngle as ETABS 23.2 saved A10 of request 19), in place of the old; 0 takes the word off.</summary>
+    static void AreaAxesToText(StructuralModel m)
+    {
+        foreach (var a in m.AreaAssigns)
+        {
+            if (a.Tables?.FirstOrDefault(t => t.Key.Equals(EdbModel.AreaAxesTable, StringComparison.OrdinalIgnoreCase)) is not { Key: { } key, Value: [var row] }) continue;
+            if (row.Keys.Any(k => !k.Equals("Angle", StringComparison.OrdinalIgnoreCase) && !k.Equals("UniqueName", StringComparison.OrdinalIgnoreCase))
+                || !E2kText.TryNumber(row.FirstOrDefault(kv => kv.Key.Equals("Angle", StringComparison.OrdinalIgnoreCase)).Value ?? "", out var angle)) continue;
+            var placed = false;
+            foreach (var line in a.Extra)
+                for (var i = 0; i + 1 < line.Count; i++)
+                    if (line[i] == "ANG")
+                    {
+                        if (!placed && angle != 0) { line[i + 1] = E2kText.Number(angle); placed = true; }
+                        else { line.RemoveRange(i, 2); i--; }
+                    }
+            a.Extra.RemoveAll(l => l.Count == 0);
+            if (!placed && angle != 0) a.Extra.Add(["ANG", E2kText.Number(angle)]);
+            a.Tables!.Remove(key);
+            if (a.Tables.Count == 0) a.Tables = null;
+        }
+    }
+
     /// <summary>The writer's steps for the rows the records hold, where the Engine's differ from the file's by meaning.</summary>
     static void AssignRowSteps(StructuralModel before, StructuralModel now, EdbModel.ObjectNames names, List<(string What, Action<EdbEdits> Step)> plan, List<string> edits, List<string> refused)
     {
@@ -78,7 +102,7 @@ public static partial class EdbSave
         {
             var old = wasLines.GetValueOrDefault((a.Label, a.Story));
             var label = $"frame {a.Label} at {a.Story}";
-            var changed = EdbModel.RecordTables.Where(t => t != EdbModel.AreaMassTable && t != EdbModel.JointMassTable && !EdbModel.SameMeaning(M(old, t), M(a, t))).ToList();
+            var changed = EdbModel.RecordTables.Where(t => t != EdbModel.AreaMassTable && t != EdbModel.JointMassTable && t != EdbModel.AreaMaterialTable && !EdbModel.SameMeaning(M(old, t), M(a, t))).ToList();
             if (changed.Count == 0) continue;
             if (!names.Frames.TryGetValue((a.Label, a.Story), out var unique)) { No($"{label}: {string.Join(", ", changed)} (a frame the file has not got yet)"); continue; }
             foreach (var table in changed)
@@ -118,9 +142,18 @@ public static partial class EdbSave
         var wasAreas = before.AreaAssigns.GroupBy(a => (a.Label, a.Story)).ToDictionary(g => g.Key, g => g.First());
         foreach (var a in now.AreaAssigns)
         {
+            var label = $"area {a.Label} at {a.Story}";
+            // A material overwrite (A09 of request 19): one put on an area that had none.
+            var (matWas, matNow) = (M(wasAreas.GetValueOrDefault((a.Label, a.Story)), EdbModel.AreaMaterialTable), M(a, EdbModel.AreaMaterialTable));
+            if (!EdbModel.SameMeaning(matWas, matNow))
+            {
+                if (!names.Areas.TryGetValue((a.Label, a.Story), out var area)) No($"{label}: material overwrite (an area the file has not got yet)");
+                else if (matWas.Count > 0 || matNow.Keys.Any(k => k != "Material") || !matNow.TryGetValue("Material", out var material))
+                    No($"{label}: material overwrite {string.Join(" ", matNow)} (was {string.Join(" ", matWas)}); ETABS's save A09 showed one put on an area that had none");
+                else Do($"{label}: material overwrite {material}", e => e.SetAreaMaterialOverwrite(area, material));
+            }
             var (was, row) = (M(wasAreas.GetValueOrDefault((a.Label, a.Story)), EdbModel.AreaMassTable), M(a, EdbModel.AreaMassTable));
             if (EdbModel.SameMeaning(was, row)) continue;
-            var label = $"area {a.Label} at {a.Story}";
             if (!names.Areas.TryGetValue((a.Label, a.Story), out var unique)) { No($"{label}: added mass (an area the file has not got yet)"); continue; }
             if (row.Keys.Any(k => k != "AddedMass")) { No($"{label}: added mass {string.Join(" ", row)}"); continue; }
             Value(row, "AddedMass", out var mass);

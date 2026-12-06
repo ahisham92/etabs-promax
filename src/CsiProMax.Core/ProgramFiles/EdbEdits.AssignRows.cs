@@ -108,6 +108,28 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    /// <summary>Shell field 31: the area's material overwrite, the material's 1-based place in the material list (0 none).</summary>
+    internal const int SMaterialOverwrite = 31;
+
+    /// <summary>Assign > Shell > Material Overwrite (A09 of request 19, ETABS 23.2 on Ahmed's run copy 2026-12-06: area 2,
+    /// F32 at LVL 02-TOC, None to C 50MPa through SetMaterialOverwrite): field 31 went from 0 to 2, C 50MPa's place in the
+    /// material list, and the project information's field 14 from 2 to 1; nothing else changed, so the same two are written.
+    /// Only an area with no overwrite gets one: no save showed one changed or taken off.</summary>
+    public void SetAreaMaterialOverwrite(string area, string material)
+    {
+        var shell = Find(List(ObjectsSection, ShellList, "areas"), SName, area, "area", "Shell", 30);
+        var materials = Model.Section(PropertiesSection).Field("Materials")?.Items ?? throw NoTemplate("the material list");
+        var place = materials.FindIndex(m => m.Field("Name")?.Text == material);
+        if (place < 0) throw new InvalidDataException($"The model has no material {material}.");
+        if (shell.Items is not { Count: > SMaterialOverwrite } f || f[SMaterialOverwrite].Kind is not (Kind.Int32 or Kind.Byte)) throw NoTemplate("an area's material overwrite field");
+        if (f[SMaterialOverwrite].Number != 0) throw Refused($"changing area {area}'s material overwrite it has already; no save showed that yet");
+        f[SMaterialOverwrite].Number = place + 1;
+        var info = At(1, "/2/ProjectInformation@6/14");
+        if (info.Kind is not (Kind.Int32 or Kind.Byte)) throw NoTemplate("the project information's field 14");
+        info.Number = 1;
+        Changed();
+    }
+
     /// <summary>Assign > Joint > Additional Mass (A07): UX UY UZ RX RY RZ; all 0 takes it off.</summary>
     public void SetJointMass(string joint, IReadOnlyList<double> masses)
     {

@@ -82,6 +82,7 @@ public static partial class EdbSave
         var before = E2kReader.Read(text);
         EdbModel.PutAssignRows(file, before);
         OutputStationsToText(target);
+        AreaAxesToText(target);
         var refused = new List<string>();
         var edits = new List<string>();
         // What the text file has no place for (rows of ETABS's own definition tables, SAP2000/SAFE extras) is not in the
@@ -1286,7 +1287,15 @@ public static partial class EdbSave
                 if (modsWas.All(m => m == 1)) Do($"{label}: modifiers {string.Join(" ", modsNow.Select(N))}", e => e.SetAreaModifiers(unique, modsNow));
                 else No($"{label}: changing modifiers it has already");
             }
-            if (Rest(old.Extra, "PIER", AreaModifierKeys) != Rest(a.Extra, "PIER", AreaModifierKeys)) No($"{label}: other assignments ({Rest(a.Extra, "PIER", AreaModifierKeys)})");
+            // A floor's local axis angle (A10 of request 19: area 2 turned from 60 to 30, the angle and the axes beside it).
+            var (angleWas, angleNow) = (Number(old.Extra, "ANG") ?? 0, Number(a.Extra, "ANG") ?? 0);
+            if (angleWas != angleNow)
+            {
+                if (now.Areas.Find(x => x.Label == a.Label)?.Kind == AreaKind.Floor) Do($"{label}: local axis angle {N(angleNow)}", e => e.SetFloorAngle(unique, angleNow));
+                else No($"{label}: local axis angle {N(angleNow)} (ETABS's save A10 turned a floor; no save turned a wall)");
+            }
+            string[] areaHandled = [.. AreaModifierKeys, "ANG"];
+            if (Rest(old.Extra, "PIER", areaHandled) != Rest(a.Extra, "PIER", areaHandled)) No($"{label}: other assignments ({Rest(a.Extra, "PIER", areaHandled)})");
         }
 
         // Joint restraints: fixed or pinned.

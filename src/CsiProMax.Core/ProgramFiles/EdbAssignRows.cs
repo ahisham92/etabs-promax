@@ -14,10 +14,11 @@ public static partial class EdbModel
 {
     public const string FrameMassTable = "Frame Assignments - Additional Mass", AreaMassTable = "Area Assignments - Additional Mass",
         JointMassTable = "Joint Assignments - Additional Mass", OutputStationsTable = "Frame Assignments - Output Stations",
-        AutoEdgeTable = "Area Assignments - Auto Edge Constraints";
+        AutoEdgeTable = "Area Assignments - Auto Edge Constraints", AreaMaterialTable = "Area Assignments - Material Overwrites",
+        AreaAxesTable = "Area Assignments - Local Axes";
 
     /// <summary>The tables the file's records hold and the Engine writes: the rows are compared by what they mean.</summary>
-    public static readonly string[] RecordTables = [FrameMassTable, AreaMassTable, JointMassTable, AssignTables.PartialFixity, AssignTables.Insertion];
+    public static readonly string[] RecordTables = [FrameMassTable, AreaMassTable, JointMassTable, AssignTables.PartialFixity, AssignTables.Insertion, AreaMaterialTable];
 
     /// <summary>The assignment rows the file's records hold, put on the model's objects (after the text is read).</summary>
     public static void PutAssignRows(ProgramFile file, StructuralModel model)
@@ -67,8 +68,13 @@ public static partial class EdbModel
             }
             var areas = model.AreaAssigns.GroupBy(a => (a.Label, a.Story)).ToDictionary(g => g.Key, g => g.First());
             foreach (var s in shells4)
+            {
                 if (s.Field("Mass") is { Class: "ShellMass", Items: { Count: 4 } m })
                     Put(areas.GetValueOrDefault((AreaName(s), Story(s.Field("Story")!.Number))), AreaMassTable, new() { ["AddedMass"] = N(m[3].Double) });
+                // A material overwrite is the material's 1-based place in field 31, 0 for none (A09 of request 19).
+                if (s.Items is { Count: > EdbEdits.SMaterialOverwrite } si && si[EdbEdits.SMaterialOverwrite].Number is var mo && mo > 0 && Material(mo) is { Length: > 0 } overwrite)
+                    Put(areas.GetValueOrDefault((AreaName(s), Story(s.Field("Story")!.Number))), AreaMaterialTable, new() { ["Material"] = overwrite });
+            }
             var points = model.PointAssigns.GroupBy(a => (a.Point, a.Story)).ToDictionary(g => g.Key, g => g.First());
             foreach (var j in joints)
             {
@@ -106,6 +112,8 @@ public static partial class EdbModel
         {
             var t = (v ?? "").Trim();
             if (t.Length == 0 || t.Equals("No", StringComparison.OrdinalIgnoreCase)) continue;
+            // No material overwrite: ETABS's table and API say "None".
+            if (table.Equals(AreaMaterialTable, StringComparison.OrdinalIgnoreCase) && t.Equals("None", StringComparison.OrdinalIgnoreCase)) continue;
             if (Num(t, out var d)) { if (d != 0) o[k] = N(d); continue; }
             o[k] = t;
         }
