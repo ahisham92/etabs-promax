@@ -591,7 +591,7 @@ public static class ModelerFieldSteps
             }
             ctx.Tool("relabel_objects", "{}", a => FieldContext.Expect(a["relabelled"] is not null, "no count: " + a.ToJsonString()), "tool relabel_objects, Edit > Auto Relabel All");
             // Drawing by points at story levels, as on a work plane in the 3-D view: a brace from the base to the top as
-            // one object, and a ramp up one story.
+            // one object (R40), and an area up one story on a sloping plane, a wall as ETABS keeps it (R41).
             {
                 // At 45 degrees, so a brace and a ramp by Options > Tolerances in any length unit.
                 double x = minX - 60, y = minY - 60, z0 = m.Elevation(0), z1 = m.Elevation(1), zt = m.Elevation(stories.Count - 1), h = z1 - z0;
@@ -601,8 +601,8 @@ public static class ModelerFieldSteps
                     "tool add_frames_by_points, a brace from the base to the top story as one object");
                 ctx.Refused("add_frames_by_points", $$"""{"frames":[[{{N(x)}},{{N(y)}},{{N(z0 + 0.37)}},{{N(x + zt - z0)}},{{N(y)}},{{N(zt)}}]],"section":{{Q(section)}}}""", "not a story level", "tool add_frames_by_points says no to an end between story levels");
                 ctx.Tool("add_areas_by_points", $$"""{"areas":[[[{{N(x)}},{{N(y)}},{{N(z0)}}],[{{N(x + h)}},{{N(y)}},{{N(z0)}}],[{{N(x + h)}},{{N(y + h)}},{{N(z1)}}],[{{N(x)}},{{N(y + h)}},{{N(z1)}}]]],"section":{{Q(shell)}}}""",
-                    a => { var r = a["areas"]![0]!.GetValue<string>().Split('@'); FieldContext.Expect(m.Area(r[0]) is { Kind: CsiProMax.Model.AreaKind.Ramp } && r[1] == stories[1], "a ramp up to the first story was expected: " + a.ToJsonString()); },
-                    "tool add_areas_by_points, a ramp on a sloped plane");
+                    a => { var r = a["areas"]![0]!.GetValue<string>().Split('@'); FieldContext.Expect(m.Area(r[0]) is { Kind: CsiProMax.Model.AreaKind.Wall } && r[0].StartsWith('W') && r[1] == stories[1], "a sloping wall up to the first story was expected (ETABS 23.2 has no ramp object, R41): " + a.ToJsonString()); },
+                    "tool add_areas_by_points, an area on a sloped plane (a wall, as ETABS keeps it)");
                 ctx.Refused("add_areas_by_points", $$"""{"areas":[[[{{N(x)}},{{N(y)}},{{N(z0)}}],[{{N(x + h)}},{{N(y)}},{{N(z0)}}],[{{N(x + h)}},{{N(y + h)}},{{N(z1)}}],[{{N(x)}},{{N(y + h)}},{{N(z0)}}]]],"section":{{Q(shell)}}}""", "not flat", "tool add_areas_by_points says no to corners not in one plane");
             }
         }
