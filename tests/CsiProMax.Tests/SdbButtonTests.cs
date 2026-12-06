@@ -258,6 +258,9 @@ static class SdbButtonTests
         var otherShell = area is null ? null : m.AreaAssigns.Select(x => x.Section).FirstOrDefault(s => s is not null && s != area.Section);
         var joint = m.PointAssigns.FirstOrDefault(p => string.IsNullOrEmpty(p.Restraint)) ?? m.PointAssigns.First();
         var j = $"\"{joint.Point}@{joint.Story}\"";
+        // Freeing a joint that is free already changes nothing (every-command run 2026-12-06): "free" is tried on a held one.
+        var held = m.PointAssigns.FirstOrDefault(p => !string.IsNullOrEmpty(p.Restraint)) ?? joint;
+        var h = $"\"{held.Point}@{held.Story}\"";
         var pattern = m.LoadPatterns[0].Name;
         // A case that runs now (the pile model's MODAL is set not to run already, so leaving it out changes nothing).
         var c = CsiProMax.Model.RunCases.List(m).FirstOrDefault(x => x.Run).Name ?? pattern;
@@ -278,7 +281,7 @@ static class SdbButtonTests
         {
             ("set_section", $$$"""{"frames":[{{{f}}}],"section":"{{{otherSection}}}"}"""),
             ("set_supports", $$$"""{"type":"pinned","points":[{{{j}}}]}"""),
-            ("set_supports", $$$"""{"type":"free","points":[{{{j}}}]}"""),
+            ("set_supports", $$$"""{"type":"free","points":[{{{h}}}]}"""),
             ("add_load_pattern", """{"name":"BTN LIVE","type":"Live"}"""),
             ("add_load_pattern", """{"name":"BTN DEAD","type":"Dead","self_weight":0}"""),
             ("define_load_pattern", """{"name":"BTN OTHER","type":"Other","self_weight":0}"""),
