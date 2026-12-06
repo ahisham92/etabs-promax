@@ -107,8 +107,11 @@ static class EditCarryTests
         foreach (var a in link.Model.LineAssigns) lines.Add($"lineassign {a.Label}@{a.Story} {Toks(a)}");
         foreach (var a in link.Model.AreaAssigns) lines.Add($"areaassign {a.Label}@{a.Story} {Toks(a)}");
         // A point assign that holds nothing (a support set free) is no assign at all in any program's file.
+        // Keyed by the joint's place, not its label: a program that lists only restrained joints (SAFE) numbers its
+        // points again when a support is set free, so the same label names another joint in the file read back.
+        string At(string point) => link.Model.Point(point) is { } pp ? $"{R(pp.X)},{R(pp.Y)}" : point;
         foreach (var a in link.Model.PointAssigns)
-            if ($"{a.Restraint} {a.Diaphragm} {Toks(a)}".Trim().Length > 0) lines.Add($"pointassign {a.Point}@{a.Story} {a.Restraint} {a.Diaphragm} {Toks(a)}");
+            if ($"{a.Restraint} {a.Diaphragm} {Toks(a)}".Trim().Length > 0) lines.Add($"pointassign {At(a.Point)}@{a.Story} {a.Restraint} {a.Diaphragm} {Toks(a)}");
         foreach (var t in OfflineEtabs.LoadTables)
             foreach (var row in link.ReadTable(t, null, null).Rows) lines.Add($"load {t}: " + string.Join("|", row.Where((_, i) => i != 2)));
         return lines;
@@ -144,7 +147,8 @@ static class EditCarryTests
         var baseFile = View(Reread(start));
         var json = ModelFile.ToJson(start);
         var tried = 0; var editing = new HashSet<string>();
-        var tools = HandModel.Tools.Values.Where(t => t.Ask != Ask.Never && ModelFuzz.Fuzzed(t)).OrderBy(t => t.Name, StringComparer.Ordinal).ToList();
+        // A tool the program does not have is hidden on its model (ToolPrograms, Ahmed 2026-12-06), so it is no edit there.
+        var tools = HandModel.Tools.Values.Where(t => t.Ask != Ask.Never && ModelFuzz.Fuzzed(t) && CsiProMax.Assistant.Tools.ToolPrograms.Has(program, t.Name)).OrderBy(t => t.Name, StringComparer.Ordinal).ToList();
         foreach (var tool in tools)
         {
             var made = 0;

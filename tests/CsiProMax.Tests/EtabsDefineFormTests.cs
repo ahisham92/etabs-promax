@@ -124,5 +124,20 @@ static class EtabsDefineFormTests
             refused = false; try { Run(link, "convert_combo_to_nonlinear", new { name = "Env1" }); } catch (ToolInputException) { refused = true; }
             Check(refused, "an Envelope is not converted");
         });
+
+        // SAP2000 26.3's own Convert button (sap-kind-cd N02, N03, 2026-12-06) leaves the combination holding the new case alone,
+        // as ETABS does (the API's SetCase in N01 does not touch it, but that is not the button).
+        yield return ("SAP2000 Define: Convert Combos to Nonlinear Cases leaves the combination holding the new case", () =>
+        {
+            var link = Frame(); var m = link.Model;
+            m.Target = CsiProMax.Model.ProgramOptions.Sap2000;
+            var dead = m.LoadPatterns.First(p => p.Type == "Dead").Name; var live = m.LoadPatterns.First(p => p.Type.Contains("Live")).Name;
+            Run(link, "define_combination", new { name = "ULT", type = "Linear Add", cases = new[] { new { @case = dead, factor = 1.2 }, new { @case = live, factor = 1.7 } } });
+            Run(link, "convert_combo_to_nonlinear", new { name = "ULT" });
+            var nl = m.LoadCases.Single(c => c.Name == "ULT-NL");
+            Check(nl.Lines[0].Contains("\"Nonlinear Static\"") && nl.Lines.Count(l => l[0] == "LOADPAT") == 2 && nl.Lines.Any(l => l[0] == "NLGEOMTYPE" && l[1] == "\"PDelta\""), "the case holds the patterns with P-Delta");
+            var ult = m.Combos.Single(c => c.Name == "ULT").Lines;
+            Check(ult.Count(l => l[0] is "LOADCASE" or "LOADCOMBO") == 1 && ult.Any(l => l[0] == "LOADCASE" && l[1] == "\"ULT-NL\"" && l[3] == "1"), "the combination holds ULT-NL alone: " + string.Join("|", ult.Select(l => string.Join(" ", l))));
+        });
     }
 }

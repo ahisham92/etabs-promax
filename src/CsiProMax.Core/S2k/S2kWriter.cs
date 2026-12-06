@@ -527,7 +527,7 @@ public static class S2kWriter
                 {
                     var fat = f.LastIndexOf('@');
                     if (fat <= 0 || !frameNames.TryGetValue((f[..fat], f[(fat + 1)..]), out var frame)) { notes.Add($"The lane {lane.Name} names the frame {f}, which is not in the model; left out."); continue; }
-                    lanes.Add(Row(("Lane", lane.Name), ("Frame", frame), ("Offset", N(lane.Offset)), ("Width", N(lane.Width))));
+                    lanes.Add(Row(("Lane", lane.Name), ("LaneFrom", "Frame"), ("Frame", frame), ("Width", N(lane.Width)), ("Offset", N(lane.Offset)))); // SAP2000 26.3's fields and order (sap-kinds-am L01)
                 }
             Add(tables, "LANE DEFINITION DATA", lanes);
             // SAP2000 26's vehicle tables (0.4.40): standard vehicles, general vehicles and their loads, and classes.

@@ -13,10 +13,10 @@ static class SdbSaveTests
 
     public static IEnumerable<(string, Action)> All()
     {
-        // New tendons, cables and cable sections are refused by name, one line per kind, with every row of theirs taken as
-        // named; a tendon the file had already is not new (every-command test 2026-12-06). Solids are written now
-        // (SdbEdits.Solids, sap-kinds-am 2026-12-06), so they are not among them.
-        yield return ("sdb save: new SAP2000 tendons, cables and cable sections refused by name; solids are not", () =>
+        // New tendons are refused by name, one line per kind, with every row of theirs taken as named; a tendon the file had
+        // already is not new (every-command test 2026-12-06). New cable sections (kind M) and solids (kind A, SdbEdits.Solids,
+        // sap-kinds-am 2026-12-06) are written, so not here.
+        yield return ("sdb save: new SAP2000 tendons refused by name, a new solid or cable section not", () =>
         {
             static Dictionary<string, string> R(params string[] kv) { var d = new Dictionary<string, string>(); for (var i = 0; i < kv.Length; i += 2) d[kv[i]] = kv[i + 1]; return d; }
             var was = new Dictionary<string, List<Dictionary<string, string>>>
@@ -34,11 +34,11 @@ static class SdbSaveTests
             var refused = new List<string>();
             var named = new List<string>();
             SdbSave.NewObjects(was, now, refused, (t, r) => named.Add(t + "|" + r.GetValueOrDefault("Tendon", r.GetValueOrDefault("Solid", r.GetValueOrDefault("CableSect", "")))));
-            Check(refused.Count == 2, "one line per kind: " + string.Join(" | ", refused));
+            Check(refused.Count == 1, "one line per kind: " + string.Join(" | ", refused));
             Check(!refused.Any(x => x.Contains("solid", StringComparison.Ordinal)), "solids are written: " + string.Join(" | ", refused));
             Check(refused.Any(x => x.StartsWith("new tendon 1179 is not written", StringComparison.Ordinal)) && !refused.Any(x => x.Contains("tendon 7")), "the new tendon only: " + string.Join(" | ", refused));
-            Check(refused.Any(x => x.StartsWith("new cable section CAB1 is not written", StringComparison.Ordinal)), "the cable section by name");
-            Check(named.Contains("TENDON LAYOUT DATA 02 - SEGMENTS|1179") && !named.Contains("SOLID PROPERTY ASSIGNMENTS|2") && named.Contains("CABLE SECTION DEFINITIONS|CAB1"), "their rows taken as named: " + string.Join(", ", named));
+            Check(!refused.Any(x => x.Contains("cable")), "the cable section is written, not refused: " + string.Join(" | ", refused));
+            Check(named.Contains("TENDON LAYOUT DATA 02 - SEGMENTS|1179") && !named.Contains("SOLID PROPERTY ASSIGNMENTS|2") && !named.Contains("CABLE SECTION DEFINITIONS|CAB1"), "their rows taken as named: " + string.Join(", ", named));
         });
 
         var folder = Environment.GetEnvironmentVariable("CPM_SAP_EDITS2");
