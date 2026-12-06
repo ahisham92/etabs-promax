@@ -2137,6 +2137,19 @@ public static partial class EdbSave
         }
     }
 
+    /// <summary>The case or pattern a load case table's row or a notional row is for (Name, or LoadPattern for the notional table).</summary>
+    static string RowItem(string table, Dictionary<string, string> r) =>
+        (table.Equals(NotionalTable, StringComparison.OrdinalIgnoreCase) ? r.GetValueOrDefault("LoadPattern") : r.GetValueOrDefault("Name")) ?? "";
+
+    /// <summary>In a load case table or the notional table, the names of rows whose case or pattern the model does not have.</summary>
+    static List<string> OrphanRows(string table, List<Dictionary<string, string>> rows, StructuralModel target)
+    {
+        var notional = table.Equals(NotionalTable, StringComparison.OrdinalIgnoreCase);
+        if (!notional && !table.StartsWith("Load Case Definitions - ", StringComparison.OrdinalIgnoreCase)) return [];
+        return rows.Select(r => RowItem(table, r)).Where(n => n.Length > 0
+            && (notional ? target.LoadPatterns.All(p => p.Name != n) : target.LoadCases.All(c => c.Name != n))).Distinct().ToList();
+    }
+
     static string Norm(string word) => !word.StartsWith('"') && double.TryParse(word, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? E2kText.Number(v) : word;
 
     static (string? Base, double Scale, string? Support) Hyperstatic(LoadCase c)
@@ -2319,8 +2332,18 @@ public static partial class EdbSave
             }
             // Design optimization targets written from their rows (EdbSave.Targets.cs, J03 and J04) or named with why.
             if (TargetRefusal(table, before, target) is { } targetWhy) { if (targetWhy.Length > 0) said.Add(targetWhy); continue; }
+            // A load case's or notional pattern's row whose case or pattern the model does not have: such rows are written with
+            // their case or pattern (CaseRow, NotionalRowSaid), so the missing item is said, not a missing writer. The
+            // every-button test 2026-12-06 refused CPM-LS, CPM-RSE and CPM-NOTX's rows after an earlier refusal (CPM-ANGLE)
+            // put the file's model back and took the unsaved cases and pattern with it (Ahmed 2026-12-06).
+            if (OrphanRows(table, shown, target) is { Count: > 0 } orphans)
+            {
+                var kind = table.Equals(NotionalTable, StringComparison.OrdinalIgnoreCase) ? "load pattern" : "load case";
+                said.Add($"a change to the {table} rows ({string.Join(", ", orphans)}) is not written into the .EDB: the model has no {kind} of that name, so the rows are for nothing (was it made by a change that was not saved?)");
+                shown = shown.Where(r => !orphans.Contains(RowItem(table, r))).ToList();
+            }
             if (shown.Count == 0) continue;
-            var names = shown.Select(r => r.GetValueOrDefault("Name") ?? r.Values.FirstOrDefault() ?? "").Where(n => n.Length > 0).Distinct().Take(4).ToList();
+            var names = shown.Select(r => (table.Equals(NotionalTable, StringComparison.OrdinalIgnoreCase) ? r.GetValueOrDefault("LoadPattern") : null) ?? r.GetValueOrDefault("Name") ?? r.Values.FirstOrDefault() ?? "").Where(n => n.Length > 0).Distinct().Take(4).ToList();
             var whose = names.Count > 0 ? " (" + string.Join(", ", names) + (autoWhy.Length > 0 ? ": " + autoWhy : "") + ")" : "";
             said.Add(table.StartsWith("Engine - ", StringComparison.Ordinal)
                 ? $"a change to the Engine's own {table[9..]} rows{whose}, which the program's file has no place for, is not written into the .EDB by the Engine yet"
