@@ -268,6 +268,26 @@ static class EdbSaveTests
             Check(back.Line("C114") is { Kind: LineKind.Column, StoriesBelowI: 0 }, "no column C114 inside the story in the file");
         });
 
+        // An area put into a group the file has (every-button test 2026-12-06: GROUP "Drop" AREA "F57" "LVL 02-TOC").
+        yield return ("edb save: an area put into a group the file has is written", () =>
+        {
+            var model = EdbSave.Open(copy);
+            var groups = model.Passthrough.First(r => r.Lines.Any(l => l.TrimStart().StartsWith("GROUP ", StringComparison.Ordinal) && l.Contains(" AREA ")));
+            var group = E2kText.Tokenize(groups.Lines.First(l => l.TrimStart().StartsWith("GROUP ", StringComparison.Ordinal) && l.Contains(" AREA ")))[1];
+            static string N(string l) => System.Text.RegularExpressions.Regex.Replace(l.Trim(), @"\s+", " ");
+            var area = model.AreaAssigns.First(a => !groups.Lines.Any(l => N(l).Contains($"AREA \"{a.Label}\" \"{a.Story}\"")));
+            // and a member the group holds already, put in a second time (the Engine did so with F57 in Drop): ETABS keeps it once.
+            var twice = groups.Lines.First(l => N(l).StartsWith($"GROUP {group} AREA ", StringComparison.Ordinal));
+            var line = $"GROUP {group} AREA \"{area.Label}\" \"{area.Story}\"";
+            var at = groups.Lines.FindLastIndex(l => l.Contains($"GROUP {group} "));
+            groups.Lines.Insert(at + 1, "  " + line);
+            groups.Lines.Insert(at + 1, twice);
+            var r = EdbSave.Save(copy, model, Out("group-area"));
+            Check(r.Written, "refused: " + string.Join("; ", r.Refused) + " | edits: " + string.Join("; ", r.Edits));
+            var back = EdbSave.Open(Out("group-area"));
+            Check(back.Passthrough.Any(x => x.Lines.Any(l => N(l) == line)), "the group does not hold the area in the file: " + line);
+        });
+
         // Define > Frame Sections > Rebar (define_frame_rebar): a column section's cover and tie material, as read back.
         yield return ("edb save: a column section's rebar changed is written", () =>
         {

@@ -48,6 +48,8 @@
     <None Include="Open the Modeler.cmd" CopyToOutputDirectory="PreserveNewest" />
     <None Include="$(Pkgbblanchon_PDFium_Win32)/runtimes/win-x64/native/pdfium.dll" Link="CsiProMax.pdfium.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
     <ProjectReference Include="../CsiProMax.Core/CsiProMax.Core.csproj" />
+    <!-- The run's joint results from the .Y files (Structa's reader, its author's permission: src/EtabsY.Reader/NOTICE.md). -->
+    <ProjectReference Include="../EtabsY.Reader/EtabsY.Reader.csproj" />
     <InternalsVisibleTo Include="CsiProMax.Tests" />
     <!-- How calls travel to a .NET Framework CSI program through the plug-in's pipe (Etabs/ApiPipe.cs): the plug-ins' own file. -->
     <Compile Include="../CsiProMax.Plugin/ApiWire.cs" Link="Etabs/ApiWire.cs" />

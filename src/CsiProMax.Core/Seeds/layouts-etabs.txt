@@ -292,13 +292,14 @@ ChineseStoryModifyData@2: i*5 L(i) i*5
 ConcreteSlabPreferences@16: s d*3 i d*3 i*2 d*3 i d*7 i*22 d i*6 d*8 i*3 d*16 i d*36 i d*3 i d*2 i*2 d*2 i*2 b*2 i*2 b*3 d*7 i*3 b i*2 b*2
 ConcreteSlabPreferences@13: s d*3 i d*3 i*2 d*3 i d*7 i*22 d i*6 d*3 i*3 d*16 i d*36 i d*3 i d*2 i*2 d*2 i*2 b*2 i*2 b*3 d*7 i*3 b i b*2
 ConcreteSlabPreferences@8: s:Code d*3 i d*3 i*2 d*3 i d*7 i*22 d i*6 d*3 i*3 d*15 i d*35 i d*3 i d*2 i*2 d*2 i*2 b*2 i*2 b*3 d*7 i*11 b*3
-SelectedStoryList.23.05@1: i L(o:SelectedStory) d b*6   # ETABS 23.2: a count, then the stories when some are chosen (A36 saved by 23.2)
+SelectedStoryList.23.05@1: i L(o:SelectedStory) d b*5   # ETABS 23.2: a count, then the stories when some are chosen (A36 saved by 23.2); the byte after it is section 8's floor vibration list (Q02)
 SelectedStoryList@1: i V2001(b) V2301(d b) W2001(L(o:SelectedStory)) V2001(b*5)
 SelectedStory@1: i:Story i i b
 SelectedStory@2: i:Story i b
+FloorVibrationExcitationData@2: s:Name s:ExcitationJoint s:ResponseJoint s:Function b i:LastFrequency d:Damping i s:ModalCase b s:Guid   # Q02 of batch Q: CPM-EX, Walking, joints by unique name (23, 19), UnifSS, 20, 0.05, Modal; the two unnamed 1s not known yet
 S_ConcreteShellPreferences@1: s:Code i i i i d:PatternLLF d:UFLimit o:Eurocode2
 S_ConcreteShellPreferencesEurocode2@1: i:Country i:CombosFrom i:ReliabilityClass d:GammaC d:GammaS d:AlphaCC d:AlphaCT i:CrackCondition i:ShearDesignMethod d:CotTheta i i b*6
-Section@8: o:Steel o:SteelJoist o:Concrete W2001(L(o:ConcreteOverwrite) L(o:ConcreteEnvelope)) o:RebarRules o:Composite o:CompositeColumn b b b L(o:WallPier) L(o:WallSpandrel) o:WallPreferences W2001(b b Z(L(o:WallSection)) L(o:WallOverwrite) b b) V2301(o:MasonryWallPreferences o:SteelWallPreferences b b b L(o:WallSection) Z(N(o:WallOverwrite) b) b) o:ChineseSpecial o:ChineseStoryModify o:ConcreteSlab o:SelectedStories V2305(o:ConcreteShell)
+Section@8: o:Steel o:SteelJoist o:Concrete W2001(L(o:ConcreteOverwrite) L(o:ConcreteEnvelope)) o:RebarRules o:Composite o:CompositeColumn b b b L(o:WallPier) L(o:WallSpandrel) o:WallPreferences W2001(b b Z(L(o:WallSection)) L(o:WallOverwrite) b b) V2301(o:MasonryWallPreferences o:SteelWallPreferences b b b L(o:WallSection) Z(N(o:WallOverwrite) b) b) o:ChineseSpecial o:ChineseStoryModify o:ConcreteSlab o:SelectedStories V2305(L(o):FloorVibrationSets o:ConcreteShell)   # the floor vibration excitation sets: none is one 0 (Q02 of batch Q, 2026-12-06)
 Section@9: i:WindowCount L(o) i L(o:DevelopedElevation) (s:TypeGuid i i s:Name i i i s:Guid b i i i b i b)*6 L(g) L(g):Reports b   # the reports a model first made in ETABS 2016 keeps (Example01 saved by 23.2); the first list is empty in every sample
 G_9E2E7529_254B_420F_A4A4_9B596B08BB1B@16: i s:Guid b i s:Name b b b b g:Contents   # a report definition (Example01, first made in ETABS 2016, saved by 23.2)
 G_1896236C_06D1_4544_9578_BAE198EB6404@3: i s:Guid i b*4 i L(s) L(s) L(s) i b b i i i i i L(i i b b) x216 L(s)*6   # a report's contents; x216 not split yet, one sample only
