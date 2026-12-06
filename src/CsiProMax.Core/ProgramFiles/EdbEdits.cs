@@ -26,11 +26,12 @@ public sealed partial class EdbEdits
     readonly ProgramModel? shapes;
 
     /// <summary>
-    /// SAFE's .fdb is written with these same edits once SAFE's own saves of single changes prove each one (Ahmed
-    /// 2026-12-05: the Engine opens and saves the .FDB directly; the colleague's modelling field test brings the saves).
-    /// Off until then: a SAFE file is refused by name and the Engine saves the text file instead.
+    /// SAFE's .fdb is written with these same edits (Ahmed 2026-12-06: build the SAFE writer from the files we have). On
+    /// for the steps EdbSave.SafeWrites lists, each written into the 12 SAFE 23.01 project files and SAFE 22.7's and
+    /// 23.1's own saves and read back as the change with every section byte for byte; every other step is refused by name.
+    /// The colleague's modelling field test brings SAFE's own saves of single changes as the final proof.
     /// </summary>
-    public static bool SafeProven { get; set; }
+    public static bool SafeProven { get; set; } = true;
 
     /// <summary>Whether this writer changes files of <paramref name="program"/> (the file's first 16 characters).</summary>
     public static bool Writes(string program) =>

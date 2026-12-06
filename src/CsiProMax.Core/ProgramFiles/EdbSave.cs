@@ -139,6 +139,11 @@ public static partial class EdbSave
         FrameRowPlan(planned, file, names, plan, edits);
         if (lineLabels.Count + areaLabels.Count > 0) { plan.Insert(0, ($"relabel {lineLabels.Count} frames and {areaLabels.Count} areas", e => e.RenameLabels(lineLabels, areaLabels))); edits.Insert(0, $"relabel {lineLabels.Count} frames and {areaLabels.Count} areas"); }
         foreach (var (from, to) in Enumerable.Reverse(renamed)) { plan.Insert(0, ($"rename story {from} to {to}", e => e.RenameStory(from, to))); edits.Insert(0, $"rename story {from} to {to}"); }
+        // SAFE's .FDB takes only the edits proven on SAFE's own files: each written into the 12 SAFE 23.01 project
+        // files and SAFE 22.7's and 23.1's own saves (colleague's field test, 2026-12-05), read back as the change and
+        // every section written back byte for byte (Ahmed 2026-12-06). Any other step is refused by name.
+        if (file.Program.StartsWith("SAFE", StringComparison.Ordinal))
+            foreach (var (what, _) in plan.Where(x => !SafeWrites(x.What)).ToList()) refused.Add($"{what} is not written into {file.Program.Trim()}'s own file by the Engine yet");
         if (refused.Count > 0) return new Result(false, edits, refused);
         if (plan.Count == 0) return new Result(false, edits, []);
 
@@ -478,6 +483,12 @@ public static partial class EdbSave
     }
 
     /// <summary>Each difference between the two models as the writer's edit, or a refusal naming it.</summary>
+    /// <summary>The steps proven on SAFE's own .FDB files (see <see cref="Save"/>).</summary>
+    public static bool SafeWrites(string what) => SafeProvenStep.IsMatch(what);
+    static readonly System.Text.RegularExpressions.Regex SafeProvenStep = new(
+        @"^(add load pattern |add linear add combination |add envelope combination |add concrete |add frame section |add slab property |add linear static case |add point spring |add area spring )|^joint .+: (pinned|fixed)$|: force in ",
+        System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
     static List<(string What, Action<EdbEdits> Step)> Plan(StructuralModel was, StructuralModel now, EdbModel.ObjectNames names, List<string> refused, List<string> edits, Dictionary<string, string> autos)
     {
         var plan = new List<(string, Action<EdbEdits>)>();
