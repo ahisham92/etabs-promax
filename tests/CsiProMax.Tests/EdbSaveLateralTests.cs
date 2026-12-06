@@ -107,7 +107,7 @@ static class EdbSaveLateralTests
         yield return ("edb save lateral: ETABS's other 14 seismic and 20 wind codes, each as ETABS's own record (L03, L04)", () =>
         {
             var codes = LateralCodes.All.Where(c => c.Family == LateralCodes.ProgramFamily).ToList();
-            Check(codes.Count(c => c.Kind == LateralCodes.Seismic) == 14 && codes.Count(c => c.Kind == LateralCodes.Wind) == 20, "the program codes: " + codes.Count);
+            Check(codes.Count(c => c.Kind == LateralCodes.Seismic) == 16 && codes.Count(c => c.Kind == LateralCodes.Wind) == 20, "the program codes: " + codes.Count);
             // A changed input in some: a user period, an option and a number, as an engineer gives them.
             var values = new Dictionary<string, Dictionary<string, string>>
             {
@@ -136,6 +136,50 @@ static class EdbSaveLateralTests
             var asnzs = Auto(back, "CPM-P" + codes.FindIndex(c => c.Name == "AS/NZS 1170.2:2021" && c.Kind == LateralCodes.Wind));
             Check(asnzs.Contains("VR 45 TERRAIN \"TC3\""), asnzs);
             Check(EdbSave.Save(file, EdbSave.Open(file), file + ".again") is { Written: false, Refused.Count: 0 }, "a second save wrote something");
+        });
+
+        // The every-button test's last lateral refusals (0.4.112, 2026-12-06): Italian NTC as ETABS's own words, User Loads
+        // set before any force, the form's auto seismic rows for a pattern that is not there, then patterns deleted with
+        // their code loads on.
+        yield return ("edb save lateral: NTC, empty user loads, rows for a missing pattern, then patterns deleted with their codes", () =>
+        {
+            var (back, _, file) = Written("last-lateral", m =>
+            {
+                m.AddLoadPattern("CPM-EQ", "Seismic", 0).Auto = new LateralDef { Kind = LateralCodes.Seismic, Code = "TSC-2018" };
+                m.AddLoadPattern("CPM-WIND", "Wind", 0).Auto = new LateralDef { Kind = LateralCodes.Wind, Code = "Turkish TS 498-97" };
+                m.AddLoadPattern("CPM-NTC", "Seismic", 0).Auto = new LateralDef { Kind = LateralCodes.Seismic, Code = "Italian NTC 2018" };
+                m.AddLoadPattern("CPM-UL", "Seismic", 0).Auto = new LateralDef { Kind = LateralCodes.Seismic, Code = "User Loads" };
+                m.AddLoadPattern("CPM-ULW", "Wind", 0).Auto = new LateralDef { Kind = LateralCodes.Wind, Code = "User Loads" };
+                var (top, bottom) = (m.Stories[^1].Name, m.Stories[0].Name);
+                var form = CsiProMax.Assistant.Etabs.EtabsFormRoundTrip.Forms(top, bottom).First(f => f.Table.EndsWith("ASCE 7-22"));
+                m.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase);
+                m.DefinitionTables[form.Table] = form.Rows.Select(r => new Dictionary<string, string>(r, StringComparer.Ordinal) { ["Name"] = form.Name }).ToList();
+                LateralLoads.Refresh(m);
+            });
+            Check(Auto(back, "CPM-NTC").Contains("\"Italian NTC 2018\"") && Auto(back, "CPM-NTC").Contains("PGA 0.1972"), Auto(back, "CPM-NTC"));
+            Check(Auto(back, "CPM-UL").Contains("USERLOAD") && Auto(back, "CPM-ULW").Contains("USERLOAD"), Auto(back, "CPM-UL") + " / " + Auto(back, "CPM-ULW"));
+            Check(back.LoadPatterns.Exists(p => p.Name == "CPM-EQ22") && Auto(back, "CPM-EQ22").Contains("\"ASCE 7-22\""), "CPM-EQ22: " + Auto(back, "CPM-EQ22"));
+            var model = EdbSave.Open(file);
+            foreach (var name in new[] { "CPM-EQ", "CPM-WIND" })
+            {
+                model.LoadPatterns.RemoveAll(p => p.Name == name);
+                model.LoadCases.RemoveAll(c => c.Name == name);
+                EtabsLoadTables.Drop(model, "pattern", name); EtabsLoadTables.Drop(model, "case", name);
+                EtabsLoadTables.ClearCode(model, name);
+            }
+            var gone = EdbSave.Save(file, model, file + ".deleted");
+            Check(gone.Written, "deleting patterns with codes: " + string.Join(" | ", gone.Refused));
+            var after = EdbSave.Open(file + ".deleted");
+            Check(!after.LoadPatterns.Exists(p => p.Name is "CPM-EQ" or "CPM-WIND") && Auto(after, "CPM-EQ").Length == 0 && Auto(after, "CPM-WIND").Length == 0, "the codes are still there");
+        });
+
+        // set_live_load_reduction on a model read from the .EDB: its RLLF line is replaced, not doubled (0.4.112).
+        yield return ("edb save lateral: the live load reduction line set again as the file has it writes nothing", () =>
+        {
+            var model = EdbSave.Open(copy);
+            model.Controls.Add("  RLLF  METHOD \"ASCE7-10\"  USEDEFAULTMIN \"YES\"  ");
+            model.UnparsedLines["CONTROLS"].RemoveAll(l => l.TrimStart().StartsWith("RLLF", StringComparison.Ordinal));
+            Check(EdbSave.Save(copy, model, Path.Combine(Path.GetTempPath(), "cpm-lateral-rllf.EDB")) is { Written: false, Refused.Count: 0 } r, "refused or written");
         });
 
         yield return ("edb save lateral: User Loads, seismic and wind, as ETABS's own save (L05)", () =>
