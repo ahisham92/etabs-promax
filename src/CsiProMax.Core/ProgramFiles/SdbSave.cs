@@ -431,8 +431,11 @@ public static class SdbSave
             var like = wasPatterns.Values.FirstOrDefault(p => S(p, "DesignType").Equals(type, StringComparison.OrdinalIgnoreCase) && S(p, "SelfWtMult") == self && !p.ContainsKey("AutoLoad"))
                 ?? wasPatterns.Values.FirstOrDefault(p => S(p, "DesignType").Equals(type, StringComparison.OrdinalIgnoreCase) && !p.ContainsKey("AutoLoad"))
                 ?? wasPatterns.Values.FirstOrDefault(p => S(p, "SelfWtMult") == self && !p.ContainsKey("AutoLoad") && S(p, "DesignType") is "Live" or "Other");
-            if (like is null || r.ContainsKey("AutoLoad")) { No($"load pattern {name} ({type})"); continue; }
-            long? designType = S(like, "DesignType").Equals(type, StringComparison.OrdinalIgnoreCase) ? null : type switch { "Super Dead" => 2, "Live" => 3, "Other" => 8, _ => -1 };
+            // A Quake or Wind pattern with no auto lateral load (AutoLoad=None in SAP2000's own export) is written like a
+            // Live or Other one with its own type (sap-cmd C02 to C05, Ahmed 2026-12-06); an auto lateral load is not.
+            var noAuto = !r.ContainsKey("AutoLoad") || type is "Quake" or "Wind" && S(r, "AutoLoad") == "None";
+            if (like is null || !noAuto) { No($"load pattern {name} ({type})"); continue; }
+            long? designType = S(like, "DesignType").Equals(type, StringComparison.OrdinalIgnoreCase) ? null : type switch { "Super Dead" => 2, "Live" => 3, "Quake" => 5, "Wind" => 6, "Other" => 8, _ => -1 };
             if (designType == -1) { No($"load pattern {name} ({type})"); continue; }
             var from = S(like, "LoadPat");
             addedPatterns.Add(name);
