@@ -106,6 +106,39 @@ static class EdbSaveTests
             File.Delete(work);
         });
 
+        // Every SAP2000 link form ETABS has a form for goes in as ETABS's own link of that type, field for field (not only
+        // the damper, coordinator 2026-12-06 "every case of that kind"): a rubber isolator with U1 linear and U2 nonlinear,
+        // a gap, and a linear link with a stiffness and damping in U1 and a fixed R1.
+        yield return ("edb save: SAP2000's rubber, gap and linear link forms are written as ETABS's own links of those types", () =>
+        {
+            var work = Out("sap-links"); File.Copy(copy, work, overwrite: true);
+            var engine = new CsiProMax.Assistant.Etabs.OfflineEtabs();
+            engine.Replace((CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read")).Model, "");
+            var m = engine.Model;
+            Dictionary<string, string> General(string type) => new() { ["LinkType"] = type, ["Mass"] = "0", ["Weight"] = "0", ["DefLength"] = "1", ["DefArea"] = "1", ["PDM2I"] = "0", ["PDM2J"] = "0", ["PDM3I"] = "0", ["PDM3J"] = "0" };
+            DefineTables.Set(m, DefineTables.SapLinkGeneral, "CPM-SLRUB", [General("Rubber Isolator")]);
+            DefineTables.Set(m, "Link Property Definitions 07 - Rubber Isolator", "CPM-SLRUB", [
+                new() { ["DOF"] = "U1", ["Fixed"] = "No", ["NonLinear"] = "No", ["TransKE"] = "900000", ["TransCE"] = "0" },
+                new() { ["DOF"] = "U2", ["Fixed"] = "No", ["NonLinear"] = "Yes", ["TransKE"] = "1000", ["TransCE"] = "0", ["TransK"] = "8000", ["TransYield"] = "60", ["Ratio"] = "0.1" }]);
+            DefineTables.SyncSapLink(m, "CPM-SLRUB");
+            DefineTables.Set(m, DefineTables.SapLinkGeneral, "CPM-SLGAP", [General("Gap")]);
+            DefineTables.Set(m, "Link Property Definitions 05 - Gap", "CPM-SLGAP", [
+                new() { ["DOF"] = "U1", ["Fixed"] = "No", ["NonLinear"] = "Yes", ["TransKE"] = "0", ["TransCE"] = "0", ["TransK"] = "70000", ["TransOpen"] = "0.002" }]);
+            DefineTables.SyncSapLink(m, "CPM-SLGAP");
+            DefineTables.Set(m, DefineTables.SapLinkGeneral, "CPM-SLLIN", [General("Linear")]);
+            DefineTables.Set(m, DefineTables.SapLinkLinear, "CPM-SLLIN", [
+                new() { ["DOF"] = "U1", ["Fixed"] = "No", ["TransKE"] = "5000", ["TransCE"] = "20", ["TransRotKE"] = "0", ["TransRotCE"] = "0" },
+                new() { ["DOF"] = "R1", ["Fixed"] = "Yes", ["RotKE"] = "0", ["RotCE"] = "0", ["TransRotKE"] = "0", ["TransRotCE"] = "0" }]);
+            DefineTables.SyncSapLink(m, "CPM-SLLIN");
+            var said = engine.SaveIntoOpenedFile() ?? "";
+            Check(said.StartsWith("Saved", StringComparison.Ordinal), "not written: " + said);
+            var links = ProgramModel.Open(ProgramFile.Read(work)).Section(2).Field("Links")!.Items!;
+            long TypeOf(string n) => links.First(l => l.Field("Name")?.Text == n).Items![3].Number;
+            Check(TypeOf("CPM-SLRUB") == 6 && TypeOf("CPM-SLGAP") == 3 && TypeOf("CPM-SLLIN") == 1,
+                $"types: rubber {TypeOf("CPM-SLRUB")}, gap {TypeOf("CPM-SLGAP")}, linear {TypeOf("CPM-SLLIN")}");
+            File.Delete(work);
+        });
+
         // Deletes in the middle of the lists, against ETABS 23.2's own deletes of the same objects (R10-R12, 2026-12-05):
         // only the mesh may differ (the writer drops every mesh; ETABS makes it again), and the save marks.
         var saves = Path.Combine(folder, "etabs-saves", "run-copy");

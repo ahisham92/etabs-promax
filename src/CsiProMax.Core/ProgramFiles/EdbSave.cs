@@ -275,9 +275,10 @@ public static partial class EdbSave
                 differ.Add(expected.Length > 0 ? $"the code load of {pattern} did not read back as {expected}" : $"the code load of {pattern} is still in the file");
         static string Releases(StructuralModel m) => string.Join("\n", SlabDefs.LineReleases(m).Select(r => r.ToString()).Order(StringComparer.Ordinal));
         var rowLinks = RowLinks(before, target);
-        differ = differ.Where(d => !FixedLinkLine(d, target, rowLinks)).ToList();
+        var sapLinks = SapLinks(before, target);
+        differ = differ.Where(d => !FixedLinkLine(d, target, rowLinks) && !FixedLinkLine(d, target, sapLinks)).ToList();
         differ.AddRange(LinkRowDifferences(target, rowLinks, bytes));
-        differ.AddRange(SapDamperDifferences(target, SapDampers(before, target), bytes));
+        differ.AddRange(SapLinkDifferences(target, sapLinks, bytes));
         differ.AddRange(AcceptLinkDifferences(target, AcceptLinks(before, target).Keys, bytes));
         var writtenHinges = new Lazy<ProgramModel>(() => ProgramModel.Open(ProgramFile.Read(bytes)));
         differ.AddRange(HingeRowDifferences(target, RowHinges(before, target), writtenHinges));
@@ -1512,12 +1513,16 @@ public static partial class EdbSave
                 // A nonlinear link the Engine holds as its form's rows is written from them (batch I, I01).
                 if (rowLinks.Contains(link) && def is not null && linearLike is not null && lines.All(l => LinkWords.IsMatch(l)) && LinkFromRows(now, link, out _) is { } spec)
                 { Do($"add {def.Type.ToLowerInvariant()} link {link}", e => e.AddNonlinearLink(link, linearLike, spec.Type, spec.Common, spec.Dirs)); continue; }
-                // SAP2000's damper form (kept while the model was made for SAP2000, set_model_program) is ETABS's
-                // Damper - Exponential, field for field: written as ETABS's own (I11), read back as those rows.
-                if (def?.Type == "DAMPER" && linearLike is not null && lines.All(l => LinkWords.IsMatch(l)) && SapDamperRows(now, link) is not null)
+                // A link SAP2000's forms made (kept while the model was made for SAP2000, set_model_program) is the same
+                // link in ETABS's own form, field for field (SapLinkRows): written from those rows, read back as them.
+                if (def is not null && linearLike is not null && lines.All(l => LinkWords.IsMatch(l)) && SapLinkRows(now, link, out var sapWhy) is { } sapRows)
                 {
-                    if (SapDamperFromRows(now, link, out var whyNot) is { } sap) Do($"add exponential damper {link} from SAP2000's damper form", e => e.AddNonlinearLink(link, linearLike, sap.Type, sap.Common, sap.Dirs));
-                    else No($"link property {link} (DAMPER: {whyNot})");
+                    if (sapWhy is null && SapLinkFromRows(now, link, out sapWhy) is { } sap)
+                    {
+                        if (sap.Linear is { } lin) Do($"add linear link {link} from SAP2000's form", e => e.AddLinearLinkFromRows(link, linearLike, lin));
+                        else Do($"add {sapRows.Table[EtabsLinkTables.Prefix.Length..].ToLowerInvariant()} link {link} from SAP2000's form", e => e.AddNonlinearLink(link, linearLike, sap.Nonlinear!.Value.Type, sap.Nonlinear.Value.Common, sap.Nonlinear.Value.Dirs));
+                    }
+                    else No($"link property {link} ({def.Type}: {sapWhy})");
                     continue;
                 }
                 if (def is null || type == 0 || linearLike is null || dofs!.Any(d => d.Dof < 0) || lines.Any(l => !LinkWords.IsMatch(l)))

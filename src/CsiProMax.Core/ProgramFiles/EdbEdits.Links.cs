@@ -164,6 +164,8 @@ public sealed partial class EdbEdits
         SetDouble(f[7], s.DJ2);
         SetDouble(f[16].Items![0], s.Common.PDM2I);
         SetDouble(f[16].Items![1], s.Common.PDM2J);
+        SetDouble(f[16].Items![2], s.Common.PDM3I);
+        SetDouble(f[16].Items![3], s.Common.PDM3J);
         foreach (var (dof, values) in s.Accept)
         {
             flags[dof].Number = 1;
