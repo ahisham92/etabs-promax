@@ -167,6 +167,15 @@ static class EdbSaveTests
                 e.NewLabel = "A28";
                 e.AddWallOpening(js, "W300");
             }),
+            // F57 (12 corners) deleted, then drawn again by AddByCoord on its 12 corners: its 4 corners nothing else used went
+            // with it and came back under their old names; the other 8 were still there (R38, 2026-12-06).
+            ("R38-floor-12-points", e =>
+            {
+                e.DeleteArea("1");
+                foreach (var (j, x, y) in new[] { ("923", 180.03787, 37.55321), ("924", 178.50188, 37.86507), ("925", 177.0879, 38.527855), ("926", 175.88342, 39.494637) })
+                    e.AddJoint(x, y, 11.4, j);
+                e.AddArea(["921", "922", "923", "924", "925", "926", "927", "928", "929", "930", "931", "932"], "D600", "1");
+            }),
             // R14's wall line in four pieces round a 1 x 1.5 m opening 0.5 m in and 0.5 m up, as Divide Walls for Openings
             // leaves it, drawn in ETABS's order (R37): the pier, the piece under the opening, the one over it, the other pier.
             ("R37-wall-pieces", e =>

@@ -118,9 +118,10 @@ public sealed partial class EdbEdits
         var shared = shells.Any(o => o != shell && ListOf(o.Items!) == bayList && o.Items![SBay].Number == bay);
         // Unlike a beam's delete, ETABS takes the area out of its other corners' connection lists (R11: joints 920-924),
         // leaving the later area numbers there as they were.
-        foreach (var c in corners.Where(c => !orphans.Contains(c))) DisconnectIfListed(joints[c - 1], AreaObject, number);
+        foreach (var c in corners.Where(c => !orphans.Contains(c))) { DisconnectIfListed(joints[c - 1], AreaObject, number); cornersOfDeletedAreas.Add(joints[c - 1]); }
         LeaveAlone();
         shells.RemoveAt(number - 1);
+        deletedAreas++;
         RenumberInGroups(groups, "NAreas", number);
         // Each wall section's list of the areas that use it (field 10) is renumbered (R11).
         foreach (var w in Enumerable.Range(1, Model.SectionCount).SelectMany(n => Model.Section(n).All("WallSection")))
@@ -131,6 +132,13 @@ public sealed partial class EdbEdits
             }
         if (!shared)
         {
+            // Kept for an area drawn again over the same plan points in this save (R38), with its plan points as records,
+            // since their numbers move while it is out of the list.
+            if (bayList == FloorBayList && !safe20)
+            {
+                var planPoints = List(BaysSection, PointNameList, "plan points");
+                droppedBays[bays[bay - 1]] = (bay < bays.Count ? bays[bay] : null, (bays[bay - 1].Items![5].Items ?? []).Select(v => planPoints[(int)v.Number - 1]).ToList());
+            }
             bays.RemoveAt(bay - 1);
             foreach (var o in shells) if (ListOf(o.Items!) == bayList && o.Items![SBay].Number > bay) o.Items[SBay].Number--;
             // SAFE 20.1 writes a bay list it emptied as no list (its own save of the wall deleted, safe20-edits3/12).
@@ -148,7 +156,10 @@ public sealed partial class EdbEdits
         var bayRefs = bayLists.Where(b => Is(b, "LineBay", 1)).SelectMany(b => new[] { b.Field("PointI")!, b.Field("PointJ")! })
             .Concat(bayLists.Where(b => Is(b, "AreaBay", 1)).SelectMany(b => (b.Items![5].Items ?? []).Concat([b.Field("PanelPointI")!, b.Field("PanelPointJ")!]))).ToList();
         var pointsUsed = joints.Select(j => (int)j.Items![JNumber].Number).Concat(bayRefs.Select(r => (int)r.Number)).ToHashSet();
-        foreach (var p in orphanPoints.Where(p => !pointsUsed.Contains(p)).OrderByDescending(p => p).ToList())
+        var drop = orphanPoints.Where(p => !pointsUsed.Contains(p)).OrderByDescending(p => p).ToList();
+        // Each with the point that followed it in the list as it was, so that points put back in any order find their place.
+        if (!IsSafe20) foreach (var p in drop) droppedPoints[points[p - 1]] = p < points.Count ? points[p] : null;
+        foreach (var p in drop)
         {
             points.RemoveAt(p - 1);
             foreach (var j in joints) if (j.Items![JNumber].Number > p) j.Items[JNumber].Number--;
@@ -158,6 +169,62 @@ public sealed partial class EdbEdits
     }
 
     readonly HashSet<int> orphanPoints = [];
+
+    /// <summary>Areas this save deleted, and the corners they left in use by other objects (R38).</summary>
+    int deletedAreas;
+    readonly HashSet<Value> cornersOfDeletedAreas = [];
+
+    /// <summary>The plan points a delete of this save took out, each with the point that followed it then. ETABS takes a
+    /// plan point out only when it saves: a joint drawn in the same session at the place of one its delete left alone
+    /// gets that plan point back, with its name, in its place (R38, 2026-12-06: floor F57 deleted and drawn again, its
+    /// four lone corners' plan points 723-726 were back before 727 with nothing changed).</summary>
+    readonly Dictionary<Value, Value?> droppedPoints = [];
+
+    /// <summary>The floor bays a delete of this save took out, each with the bay that followed it then and its plan points.
+    /// ETABS takes a bay out only when it saves: a floor drawn again over the same plan points in the same session takes
+    /// that bay back, label and all, in its place (R38, 2026-12-06: F57's bay 1 was back as bay 1).</summary>
+    readonly Dictionary<Value, (Value? Next, List<Value> Points)> droppedBays = [];
+
+    /// <summary>The floor bay this save's deletes took out over these plan points, put back in its place with the floors'
+    /// bay numbers after it moved up one and its plan point numbers as they are now; its number, or null.</summary>
+    int? RestoreDroppedFloorBay(List<Value> bays, List<Value> shells, IReadOnlyCollection<long> planPoints)
+    {
+        var points = List(BaysSection, PointNameList, "plan points");
+        var found = droppedBays.FirstOrDefault(d => d.Value.Points.All(points.Contains)
+            && d.Value.Points.Select(p => (long)points.IndexOf(p) + 1).ToHashSet().SetEquals(planPoints));
+        if (found.Key is not { } bay) return null;
+        var next = found.Value.Next;
+        while (next is not null && !bays.Contains(next)) next = droppedBays.TryGetValue(next, out var d) ? d.Next : null;
+        var index = next is null ? bays.Count : bays.IndexOf(next);
+        var number = index + 1;
+        foreach (var o in shells)
+            if (o.Items![SOpening].Number == 0 && o.Items[SKind].Number != WallKind && o.Items[SBay].Number >= number) o.Items[SBay].Number++;
+        var refs = bay.Items![5].Items!;
+        for (var k = 0; k < refs.Count; k++) refs[k].Number = points.IndexOf(found.Value.Points[k]) + 1;
+        bays.Insert(index, bay);
+        droppedBays.Remove(bay);
+        return number;
+    }
+
+    /// <summary>A plan point this save's deletes took out at (x, y, dz), put back in its place (before the point that
+    /// followed it, or the first of those still in the list), with every plan point number after it moved up one; its
+    /// number, or null when none was taken out there.</summary>
+    int? RestoreDroppedPoint(List<Value> points, List<Value> joints, double x, double y, double dz)
+    {
+        if (PointAt(droppedPoints.Keys.ToList(), x, y, dz) is not { } point) return null;
+        var next = droppedPoints[point];
+        while (next is not null && !points.Contains(next)) next = droppedPoints.GetValueOrDefault(next);
+        var index = next is null ? points.Count : points.IndexOf(next);
+        var number = index + 1;
+        var bayLists = Model.Section(BaysSection).Items!.Where(l => l.Items is not null).SelectMany(l => l.Items!).ToList();
+        var bayRefs = bayLists.Where(b => Is(b, "LineBay", 1)).SelectMany(b => new[] { b.Field("PointI")!, b.Field("PointJ")! })
+            .Concat(bayLists.Where(b => Is(b, "AreaBay", 1)).SelectMany(b => (b.Items![5].Items ?? []).Concat([b.Field("PanelPointI")!, b.Field("PanelPointJ")!])));
+        foreach (var j in joints) if (j.Items![JNumber].Number >= number) j.Items[JNumber].Number++;
+        foreach (var r in bayRefs) if (r.Number >= number) r.Number++;
+        points.Insert(index, point);
+        droppedPoints.Remove(point);
+        return number;
+    }
 
     /// <summary>SAFE 20.1's user points left with nothing connected by a delete: no connected objects at all (its save 16).</summary>
     readonly List<Value> keptAlone = [];
