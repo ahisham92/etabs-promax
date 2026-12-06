@@ -15,6 +15,9 @@ public static class ToolCall
 {
     public static JsonNode Invoke(this Tool tool, JsonElement args, ICsiLink link)
     {
+        // A tool the model's program has not (ToolPrograms) says so first, whatever its input: it is hidden from the
+        // chat there, and an older chat or recipe that calls it still gets the program's own words (every-command test 2026-12-06).
+        ToolPrograms.Check(tool.Name, link);
         ToolSchema.Check(tool.Schema, args);
         if (link is not OfflineEtabs o || tool.Ask == Ask.Never) return tool.Run(args, link);
         var before = ModelFile.ToJson(o.Model);

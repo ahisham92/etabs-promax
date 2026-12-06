@@ -1,0 +1,100 @@
+using CsiProMax.Assistant.Etabs;
+using CsiProMax.Model;
+
+namespace CsiProMax.Assistant.Tools;
+
+/// <summary>
+/// The one place that says which programs a tool's item exists in. A tool listed here is hidden from the chat on a model
+/// of a program it is not in, and the Modeler field steps leave it out there; a tool not listed is in every program.
+/// Ahmed (2026-12-06): "we said we will hide all options that are not applicable": an option a program does not have is
+/// hidden on that program's model, not offered and then refused, as the Modeler's menus already do. A hidden tool that
+/// is called anyway (an older chat, a saved recipe) still answers with the refusal, before it reads its input.
+/// (every-command test 2026-12-06)
+/// </summary>
+public static class ToolPrograms
+{
+    private const string Etabs = ProgramOptions.Etabs, Sap = ProgramOptions.Sap2000, Safe = ProgramOptions.Safe;
+
+    /// <summary>A tool's programs and what it is, in words: "{0} has no {What}" is its refusal; Hint, when the
+    /// program has another way to the same thing, says it.</summary>
+    private sealed record Only(string[] Programs, string What, IReadOnlyDictionary<string, string>? Hint = null);
+
+    private static readonly Dictionary<string, string> NoHint = [];
+
+    // Each entry comes from the program's own menus and the refusals the tools already gave (the every-command test on
+    // P01 and D19011 and the edit-carry test, 2026-12-03 to 2026-12-06). Tools SAP2000 26.3 may have in its own way
+    // (curved frames, Quick Draw Area, dimension lines, links, connection preferences) are left out until their SAP2000
+    // files are captured: they stay offered and say no on their own.
+    private static readonly Dictionary<string, Only> Table = new(StringComparer.Ordinal)
+    {
+        // Wall openings: SAP2000's areas have no opening kind and its Draw menu no Draw Wall Openings.
+        ["add_wall_openings"] = new([Etabs, Safe], "wall openings", new Dictionary<string, string> { [Sap] = "draw the wall as the areas round the opening (add_walls / draw areas), as in SAP2000 itself" }),
+        // Pier and spandrel labels are for ETABS's shear wall design; SAP2000 and SAFE have none (edit-carry test).
+        ["define_pier_spandrel"] = new([Etabs], "pier or spandrel labels"),
+        ["assign_pier_spandrel_data"] = new([Etabs], "pier or spandrel labels"),
+        // Define > P-Delta Options is ETABS's; SAP2000 takes P-Delta in a load case.
+        ["define_pdelta"] = new([Etabs], "P-Delta Options", new Dictionary<string, string> { [Sap] = "give a nonlinear static load case P-Delta instead (define_load_case with geometric \"P-Delta\") and start the other cases from it" }),
+        // SAP2000 26.3 has the live load reduction factor only per frame (LLRF in the frame design overwrites).
+        ["set_live_load_reduction"] = new([Etabs, Safe], "Live Load Reduction Factors form", new Dictionary<string, string> { [Sap] = "its live load reduction factor is set per frame (LLRF) in the frame design overwrites" }),
+        // SAP2000 26.3 has no named spring properties: springs are given on the objects themselves.
+        ["define_spring"] = new([Etabs, Safe], "Spring Properties form", new Dictionary<string, string> { [Sap] = "springs are given on the objects themselves (Assign > Joint > Springs, Frame > Line Springs, Area > Area Springs)" }),
+        // Detailing > Bar Selection and Curtailment Rules: ETABS's and SAFE's Detailing menu; SAP2000 has no Detailing menu.
+        ["detailing_rules"] = new([Etabs, Safe], "Detailing menu"),
+        ["set_detailing_rules"] = new([Etabs, Safe], "Detailing menu"),
+        // ETABS's own drawing objects (its .e2k has them; EtabsObjectTools refuses them on the others' models).
+        ["set_reference_geometry"] = new([Etabs], "reference points or planes"),
+        ["set_developed_elevation"] = new([Etabs], "developed elevations"),
+        ["wall_stack_shapes"] = new([Etabs], "Draw Wall Stacks"),
+        ["add_wall_stack"] = new([Etabs], "Draw Wall Stacks"),
+        ["auto_draw_cladding"] = new([Etabs], "Auto Draw Cladding"),
+        ["user_mesh"] = new([Etabs], "shell user meshes"),
+        // Joint constraints and moving loads are SAP2000's own (Define > Joint Constraints, Moving Loads); ETABS and SAFE
+        // have none of them (edit-carry test).
+        ["define_constraint"] = new([Sap], "joint constraints"),
+        ["assign_joint_constraint"] = new([Sap], "joint constraints"),
+        ["define_lane"] = new([Sap], "moving loads (lanes)"),
+        ["define_vehicle"] = new([Sap], "moving loads (vehicles)"),
+        ["define_vehicle_class"] = new([Sap], "moving loads (vehicle classes)"),
+        ["define_moving_case"] = new([Sap], "moving load cases"),
+    };
+
+    /// <summary>The tools listed here, for tests.</summary>
+    public static IReadOnlyCollection<string> Listed => Table.Keys;
+
+    /// <summary>The program a link works in: the Engine's model's own (etabs when not set), or the live program's key.</summary>
+    public static string TargetOf(ICsiLink? link) => link switch
+    {
+        OfflineEtabs o => o.Model.Target is { Length: > 0 } t ? t : Etabs,
+        null => Etabs,
+        _ => link.Program.Key,
+    };
+
+    /// <summary>True when <paramref name="tool"/> is in <paramref name="target"/> (an unlisted tool is in every program).</summary>
+    public static bool Has(string target, string tool) =>
+        !Table.TryGetValue(tool, out var only) || only.Programs.Contains(target is { Length: > 0 } ? target : Etabs);
+
+    /// <summary>The tools of <paramref name="tools"/> that are in the link's program.</summary>
+    public static IEnumerable<T> For<T>(IEnumerable<T> tools, Func<T, string> name, ICsiLink? link)
+    {
+        var target = TargetOf(link);
+        return tools.Where(t => Has(target, name(t)));
+    }
+
+    /// <summary>The refusal of a tool the program has not, in that program's own words; null when it has it.</summary>
+    public static string? Refusal(string tool, string target)
+    {
+        if (target is not { Length: > 0 }) target = Etabs;
+        if (!Table.TryGetValue(tool, out var only) || only.Programs.Contains(target)) return null;
+        var name = StructuralModel.TargetName(target);
+        var theirs = string.Join(" and ", only.Programs.Select(StructuralModel.TargetName));
+        return (only.Hint ?? NoHint).TryGetValue(target, out var hint)
+            ? $"{name} has no {only.What}; {hint}."
+            : $"{name} has no {only.What}: {(only.Programs.Length == 1 ? "it is" : "they are")} {theirs}'s own, so this item is hidden on a {name} model. Make the model for {theirs} first (set_model_program) to use it.";
+    }
+
+    /// <summary>Refuses a tool the link's program has not (ToolCall does it before the tool reads its input).</summary>
+    public static void Check(string tool, ICsiLink link)
+    {
+        if (Refusal(tool, TargetOf(link)) is { } why) throw new ToolInputException(why);
+    }
+}

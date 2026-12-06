@@ -172,6 +172,8 @@ static class SdbButtonTests
 
     static void Run(string model, string tool, string args)
     {
+        // A command SAP2000 has not is hidden on a SAP2000 model (ToolPrograms; Ahmed 2026-12-06), so it is no button here.
+        if (!CsiProMax.Assistant.Tools.ToolPrograms.Has(CsiProMax.Model.ProgramOptions.Sap2000, tool)) return;
         var engine = Fresh(model, out var work);
         try
         {
