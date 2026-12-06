@@ -1240,6 +1240,14 @@ public static class SdbSave
             }
         }
 
+        // SAP2000 objects whose .SDB records no SAP2000 save shows yet: refused by their own name, not row by row
+        // (every-command test 2026-12-06).
+        foreach (var (what, rows) in Uncaptured(was, now))
+        {
+            foreach (var (table, row) in rows) Handled(table, row);
+            No(what);
+        }
+
         // Any other changed value of a row both have, where SAP2000's own save showed that field changed alone.
         foreach (var (table, proven) in SdbEdits.ProvenFields)
         {
@@ -1282,6 +1290,42 @@ public static class SdbSave
         plan.InsertRange(0, materials.Concat(sections));
         plan.AddRange(deletes);
         return plan;
+    }
+
+    /// <summary>SAP2000's own objects the Engine makes but whose .SDB records no SAP2000 26.3 save has shown yet, with the
+    /// menu that draws them: Draw > Draw General Reference Line (general_reference_line) and Define > Bridge Loads > Lanes
+    /// (define_lane) wrote rows the .SDB writer has no records for, and the save named each row (every-command test on P01
+    /// and D19011, 2026-12-06). Until a save of SAP2000's own shows them, each is refused by its name and menu.</summary>
+    public static readonly (string What, string Menu, string Key, string[] Tables)[] UncapturedObjects =
+    [
+        ("general reference line", "Draw > Draw General Reference Line", "GRLName",
+            ["GENERAL REFERENCE LINE 01 - GENERAL", "GENERAL REFERENCE LINE 02 - PLAN POINTS", "GENERAL REFERENCE LINE 03 - ELEVATION POINTS"]),
+        ("lane", "Define > Bridge Loads > Lanes", "Lane", ["LANE DEFINITION DATA"]),
+    ];
+
+    /// <summary>Each object of <see cref="UncapturedObjects"/> that differs between the file's tables and the Engine's: the
+    /// refusal that names it, and its rows (both sides) so the comparison does not name them again.</summary>
+    public static List<(string What, List<(string Table, Dictionary<string, string> Row)> Rows)> Uncaptured(
+        Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now)
+    {
+        var list = new List<(string, List<(string, Dictionary<string, string>)>)>();
+        foreach (var (what, menu, key, tables) in UncapturedObjects)
+        {
+            var changed = new SortedDictionary<string, List<(string, Dictionary<string, string>)>>(StringComparer.Ordinal);
+            foreach (var table in tables)
+            {
+                var (gone, added) = Diff(was.GetValueOrDefault(table) ?? [], now.GetValueOrDefault(table) ?? []);
+                foreach (var r in gone.Concat(added))
+                {
+                    var name = S(r, key);
+                    if (!changed.TryGetValue(name, out var rows)) changed[name] = rows = [];
+                    rows.Add((table, r));
+                }
+            }
+            foreach (var (name, rows) in changed)
+                list.Add(($"{what} {name} ({menu}: no SAP2000 26.3 save shows its .SDB records yet)", rows));
+        }
+        return list;
     }
 
     /// <summary>The kinds of SAP2000 object and definition a new one of which the Engine cannot write into an .SDB yet:
