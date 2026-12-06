@@ -94,6 +94,8 @@ public static partial class EdbSave
         NotionalWords(target);
         RowPatterns(target);
         HingesInFile(file, before, target);
+        // Output Stations' Min Stations as the frame's MINNUMSTA (edits3 136).
+        StationWords(target);
         refused.AddRange(TableRowRefusals(before, target));
         if (System.Text.Json.JsonSerializer.Serialize(before.Extras) != System.Text.Json.JsonSerializer.Serialize(target.Extras)) refused.Add("a change to program extras is not written into the .EDB by the Engine yet");
         foreach (var (what, a, b) in new (string, string, string)[] { ("definition", TablesOf(before), TablesOf(target)) })
@@ -133,6 +135,8 @@ public static partial class EdbSave
         }
         var autos = new Dictionary<string, string>(StringComparer.Ordinal);
         var plan = Plan(before, planned, names, refused, edits, autos);
+        // A beam overwrite's LLRF into the frame's design record (edits3 184).
+        FrameRowPlan(planned, file, names, plan, edits);
         if (lineLabels.Count + areaLabels.Count > 0) { plan.Insert(0, ($"relabel {lineLabels.Count} frames and {areaLabels.Count} areas", e => e.RenameLabels(lineLabels, areaLabels))); edits.Insert(0, $"relabel {lineLabels.Count} frames and {areaLabels.Count} areas"); }
         foreach (var (from, to) in Enumerable.Reverse(renamed)) { plan.Insert(0, ($"rename story {from} to {to}", e => e.RenameStory(from, to))); edits.Insert(0, $"rename story {from} to {to}"); }
         if (refused.Count > 0) return new Result(false, edits, refused);
@@ -249,6 +253,7 @@ public static partial class EdbSave
         differ.AddRange(InteractingRowDifferences(target, RowInteractingHinges(before, target), writtenHinges));
         differ.AddRange(FiberHingeRowDifferences(target, RowFiberHinges(before, target), writtenHinges));
         differ.AddRange(DesignPrefRowDifferences(before, target, bytes));
+        differ.AddRange(FrameRowDifferences(planned, names, bytes));
         differ.AddRange(TargetRowDifferences(before, target, bytes));
         if (Releases(back) != Releases(target)) differ.Add("slab line releases: the file reads back " + Releases(back).Replace("\n", "; ") + ", the Engine has " + Releases(target).Replace("\n", "; "));
         // A joint with nothing but USERJOINT "Yes" (add_joints) has no line in the program's own text: ETABS 23.2 writes
@@ -1127,7 +1132,15 @@ public static partial class EdbSave
                     Do($"{label}: end offsets {N(offINow ?? 0)} {N(offJNow ?? 0)} {N(rigidNow ?? 0)}", e => e.SetEndOffsets(unique, offINow ?? 0, offJNow ?? 0, rigidNow ?? 0));
                 else No($"{label}: changing end offsets it has already");
             }
-            string[] handled = [.. FrameModifierKeys, "RELEASE", "PIER", "SPANDREL", "CARDINALPT", "LENGTHOFFI", "LENGTHOFFJ", "RIGIDZONE"];
+            // Min Stations (MINNUMSTA in place of MAXSTASPC or another count; edits3 136). Max spacing is not proven.
+            var (staWas, staNow) = (Number(old.Extra, "MINNUMSTA"), Number(a.Extra, "MINNUMSTA"));
+            var (spcWas, spcNow) = (Number(old.Extra, "MAXSTASPC"), Number(a.Extra, "MAXSTASPC"));
+            if (staWas != staNow || spcWas != spcNow)
+            {
+                if (spcNow is null && staNow is { } n && n == Math.Floor(n)) Do($"{label}: output stations, at least {N(n)}", e => e.SetMinimumStations(unique, (int)n));
+                else No($"{label}: output stations {(spcNow is { } sp ? "at most " + N(sp) + " apart" : "none")}");
+            }
+            string[] handled = [.. FrameModifierKeys, "RELEASE", "PIER", "SPANDREL", "CARDINALPT", "LENGTHOFFI", "LENGTHOFFJ", "RIGIDZONE", "MINNUMSTA", "MAXSTASPC"];
             if (Rest(old.Extra, "ANG", handled) != Rest(a.Extra, "ANG", handled)) No($"{label}: other assignments ({Rest(a.Extra, "ANG", handled)})");
         }
 
@@ -2075,7 +2088,8 @@ public static partial class EdbSave
         foreach (var d in m.ShellSections) Add("shell property", d.Name, d.Tables);
         foreach (var a in m.PointAssigns) Add("joint", a.Point + "@" + a.Story, a.Tables);
         // Slab line releases are written and read back (SetSlabLineRelease, PutSlabLineReleases).
-        foreach (var a in m.LineAssigns) Add("frame", a.Label + "@" + a.Story, a.Tables?.Where(t => t.Key != SlabDefs.LineReleaseTable).ToDictionary() is { Count: > 0 } t ? t : null);
+        // A beam overwrite's LLRF is written and read back (FrameRowPlan, FrameRowDifferences).
+        foreach (var a in m.LineAssigns) Add("frame", a.Label + "@" + a.Story, a.Tables?.Where(t => t.Key != SlabDefs.LineReleaseTable && !LlrfRows(t.Key, t.Value)).ToDictionary() is { Count: > 0 } t ? t : null);
         foreach (var a in m.AreaAssigns) Add("area", a.Label + "@" + a.Story, a.Tables);
         parts.Sort(StringComparer.Ordinal);
         return string.Join("\n", parts);

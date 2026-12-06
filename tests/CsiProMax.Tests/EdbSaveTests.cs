@@ -452,6 +452,43 @@ static class EdbSaveTests
             finally { File.Delete(work); }
         });
 
+        // Every-button test (Ahmed 2026-12-06): the field test's per-frame form rows on beam B608@LVL 03-TOC. Output
+        // Stations' Min Stations 7 is written as ETABS's own MINNUMSTA (edits3 136) and the beam overwrite's LLRF 0.8 as
+        // ETABS keeps it (edits3 184: the frame's concrete design record, field 14 -LLRF); the rest has no ETABS save yet
+        // and stays refused by name.
+        yield return ("edb save: the field test's frame rows on B608 (output stations, beam LLRF) save into the run copy", () =>
+        {
+            var work = Out("frame-rows");
+            File.Copy(copy, work, overwrite: true);
+            try
+            {
+                var engine = new CsiProMax.Assistant.Etabs.OfflineEtabs();
+                engine.Replace((CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read")).Model, "");
+                var tool = CsiProMax.Assistant.Tools.PropertyTools.All.First(t => t.Name == "assign_frame_data");
+                void Run(string json) { using var d = System.Text.Json.JsonDocument.Parse(json); tool.Run(d.RootElement, engine); }
+                var obj = "\"B608@LVL 03-TOC\"";
+                var cCode = ProgramForms.Code(engine.Model, "concrete") is { Length: > 0 } cc ? cc : ProgramForms.Codes(engine.Model.Target, "concrete").FirstOrDefault() ?? "";
+                var owTable = ProgramForms.OverwriteTables(engine.Model.Target, "concrete", cCode).First(t => !t.Contains("Column", StringComparison.Ordinal));
+                Run("""{"objects":[""" + obj + """],"tables":{""" + "\"" + owTable + "\"" + """:[{"LLRF":"0.8"}]}}""");
+                Run("""{"objects":[""" + obj + """],"tables":{"Frame Assignments - Output Stations":[{"StationOpt":"Min Stations","MinStations":"7"}]}}""");
+                var said = engine.SaveIntoOpenedFile();
+                var file = ProgramModel.Open(work);
+                var unique = EdbModel.E2kWithNames(ProgramFile.Read(work)).Names.Frames[("B608", "LVL 03-TOC")];
+                Check(EdbEdits.FrameLlrfOf(file, unique) is { } llrf && Math.Abs(llrf - 0.8) < 1e-12, $"LLRF {EdbEdits.FrameLlrfOf(file, unique)} in the file ({said})");
+                var back = EdbSave.Open(work).LineAssigns.Single(a => a.Label == "B608" && a.Story == "LVL 03-TOC");
+                Check(back.Extra.SelectMany(l => l).ToList() is var w && E2kText.Value(w, "MINNUMSTA") == "7" && E2kText.Value(w, "MAXSTASPC") is null, "MINNUMSTA 7 read back: " + string.Join(" ", back.Extra.SelectMany(l => l)));
+                // ETABS's own records: 184 holds beam 31's LLRF 0.7 as -0.7 in the same field, 136 MINNUMSTA 5.
+                var s184 = Path.Combine(folder, "..", "..", "edb-older-versions", "samples", "edits3", "184-conc-beam-ow-ACI318-14-b31.EDB");
+                if (File.Exists(s184)) Check(EdbEdits.FrameLlrfOf(ProgramModel.Open(s184), "31") == 0.7, "184 does not read 0.7 for beam 31");
+                Check(engine.SaveIntoOpenedFile() is not null, "second save");
+                // The rows with no ETABS save yet are refused by name.
+                Run("""{"objects":[""" + obj + """],"tables":{"Frame Assignments - Additional Mass":[{"AddedMass":"0.05"}]}}""");
+                try { engine.SaveIntoOpenedFile(); Check(false, "added mass saved with no ETABS save behind it"); }
+                catch (CsiProMax.Assistant.Etabs.EtabsException ex) { Check(ex.Message.Contains("Frame Assignments - Additional Mass", StringComparison.Ordinal), "not named: " + ex.Message); }
+            }
+            finally { File.Delete(work); }
+        });
+
         yield return ("edb save: a change the writer does not make is named and nothing is written", () =>
         {
             var model = EdbSave.Open(copy);

@@ -208,9 +208,10 @@ public static class AnalysisResults
                 if (f.Field("Kind")?.Number == FrameKindColumn && f.Items!.Count > FrameMeshedFlags && f.Items[FrameMeshedFlags].Items is [{ Number: not 0 } meshed, ..])
                 { meshed.Number = 0; changed++; }
             }
-            // A frame mesh piece's factor the analysis sets below 1 goes back to 1.
+            // A frame mesh piece's factor the analysis sets below 1 goes back to 1. A negative one is the engineer's own
+            // live load reduction overwrite (edits3 184: -0.7 for LLRF 0.7) and stays (every-button test, Ahmed 2026-12-06).
             foreach (var piece in s.All(FrameMeshPieceClass))
-                if (piece.Items!.Count > FrameCrackedRecord && piece.Items[FrameCrackedRecord] is { Kind: RecordLayouts.Kind.Double } factor && factor.Double != 1)
+                if (piece.Items!.Count > FrameCrackedRecord && piece.Items[FrameCrackedRecord] is { Kind: RecordLayouts.Kind.Double } factor && factor.Double != 1 && factor.Double > 0)
                 { SetDouble(factor, 1); changed++; }
             // A floor or wall's mesh made by the analysis.
             changed += DropShellMesh(s);
