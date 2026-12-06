@@ -801,13 +801,14 @@ public sealed partial class EdbEdits
         // A bay taken back keeps its own selection (R38: 0).
         if (restoredBay is not null) bay.Field("Selected")!.Number = wasSelected;
         if (many) f[57].Items = null; // none on the new floor of 12 corners (R38), as on a new floor of four
-        // Corners that were there already: field 20's flags 2 to 9 turn to 1 (R13 floor, R14 wall, R38), and flag 1 goes
-        // to 0 on a corner whose area this save deleted (R38: F57's eight corners still in use by other objects).
+        // A corner whose area this save deleted, drawn on again: field 20's flag 1 goes to 0 and flags 2 to 9 to 1 (R38:
+        // F57's eight corners still in use by other objects). Other corners keep their flags, so that a floor added and
+        // deleted again gives back the same file (series 2).
         foreach (var c in corners)
-            if (shell.Format != Safe20Shell && !lonely.Any(l => l.Joint == c) && c.Items![20].Items is { Count: 10 } flags)
+            if (shell.Format != Safe20Shell && cornersOfDeletedAreas.Contains(c) && c.Items![20].Items is { Count: 10 } flags)
             {
                 for (var k = 2; k < 10; k++) flags[k].Number = 1;
-                if (cornersOfDeletedAreas.Contains(c)) flags[1].Number = 0;
+                flags[1].Number = 0;
             }
         if (shell.Format == Safe20Shell) Safe20NewFloor(shell, propertyIndex, corners, Safe20MeshSize());
         shells.Add(shell);
