@@ -740,7 +740,9 @@ public static class SdbSave
         foreach (var (name, r) in ByKey(was, "CONSTRAINT DEFINITIONS - DIAPHRAGM", "Name"))
         {
             Handled("CONSTRAINT DEFINITIONS - DIAPHRAGM", r);
-            if (!ByKey(now, "CONSTRAINT DEFINITIONS - DIAPHRAGM", "Name").ContainsKey(name)) No($"deleting diaphragm {name}");
+            if (ByKey(now, "CONSTRAINT DEFINITIONS - DIAPHRAGM", "Name").ContainsKey(name)) continue;
+            owned.Add(("Constraint", name));
+            Delete($"delete diaphragm {name}", e => e.DeleteConstraint(name));
         }
         // A joint may be in several constraints: one row per joint and constraint, so rows are matched whole.
         {
@@ -754,7 +756,7 @@ public static class SdbSave
             foreach (var r in gone)
             {
                 var j = S(r, "Joint"); var c = S(r, "Constraint");
-                if (owned.Contains(("Joint", j))) continue;
+                if (owned.Contains(("Joint", j)) || owned.Contains(("Constraint", c))) continue; // a deleted joint or constraint takes its entries
                 Do($"joint {j}: out of constraint {c}", e => e.RemoveFromConstraint(j, c));
             }
         }

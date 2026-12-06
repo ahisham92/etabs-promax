@@ -69,7 +69,7 @@ public sealed partial class EdbEdits
     public void AddFrameHinge(string frame, double relativeDistance, string dof)
     {
         if (!(relativeDistance >= 0 && relativeDistance <= 1)) throw Refused($"a hinge at relative distance {N(relativeDistance)}; give 0 to 1");
-        var record = Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", 17);
+        var record = FindFrame(frame);
         var f = record.Items!;
         var (table, code) = (f[FKind].Number, dof) switch
         {

@@ -11,7 +11,7 @@ static class SdbCommandCaptureTests
 {
     public static IEnumerable<(string Name, Action Body)> All()
     {
-        yield return ("SDB command saves: membrane and bending thickness, cardinal point and Z diaphragms give SAP2000's own records (CPM_SAP_CMD)", () =>
+        yield return ("SDB command saves: membrane and bending thickness, cardinal point and Z diaphragms added and deleted give SAP2000's own records (CPM_SAP_CMD)", () =>
         {
             var dir = Environment.GetEnvironmentVariable("CPM_SAP_CMD");
             var p01 = Environment.GetEnvironmentVariable("CPM_SAP_P01");
@@ -46,6 +46,9 @@ static class SdbCommandCaptureTests
             // C14: joint 1 out of D1 (its entry goes, joint 3's stays); C15: a second diaphragm D2 on joint 1 too.
             Same("C14 joint 1 out of D1", Sap("C11"), "C14", "joint 1: out of constraint D1");
             Same("C15 joint 1 also in D2", Sap("C11"), "C15", "add diaphragm D2", "joint 1: constraint D2");
+            // C16: D1 deleted (its entries go, D2's entry points one place lower); C17: D2, the last one, deleted.
+            Same("C16 delete diaphragm D1", Sap("C15"), "C16", "delete diaphragm D1");
+            Same("C17 delete diaphragm D2", Sap("C15"), "C17", "delete diaphragm D2");
 
             // The same diaphragm put on through the writer's own calls in SAP2000's call order.
             var m = ProgramModel.Open(ProgramFile.Read(p01));

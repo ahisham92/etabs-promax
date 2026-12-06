@@ -20,7 +20,7 @@ public sealed partial class EdbEdits
         var joints = List(ObjectsSection, JointList, "joints");
         var frames = List(ObjectsSection, FrameList, "frames");
         var shells = List(ObjectsSection, ShellList, "areas");
-        var frame = Find(frames, FName, name, "frame", "Frame", 17);
+        var frame = Find(frames, FName, name, "frame", "Frame", FrameFormat);
         var number = frames.IndexOf(frame) + 1;
         var f = frame.Items!;
         // A column's or brace's bay is in its own list of section 3, by field 8 (1 columns, 2 beams, 3 braces), as a beam's
@@ -28,10 +28,10 @@ public sealed partial class EdbEdits
         int ListOf(Value o) => o.Items![FKind].Number == BeamKind ? BeamBayList : (int)o.Items[8].Number;
         var bayList = ListOf(frame);
         if (bayList is < 1 or > 3) throw Refused($"deleting frame {name}, whose bay list {bayList} is not a column's, beam's or brace's");
-        foreach (var o in frames) if (!Is(o, "Frame", 17)) throw Refused($"frame {o.Items![FName].Text} of format {o.Format}");
+        foreach (var o in frames) if (!Is(o, "Frame", FrameFormat)) throw Refused($"frame {o.Items![FName].Text} of format {o.Format}");
         foreach (var j in joints) if (!Is(j, "Joint", 8)) throw Refused($"joint {j.Items![JName].Text} of format {j.Format}");
         var groups = Model.Section(GroupsSection).All("Group").Where(g => g.Field("IsAll")?.Number == 0).ToList();
-        foreach (var g in groups) if (!Is(g, "Group", 7)) throw Refused($"group {g.Field("Name")?.Text} of format {g.Format}");
+        foreach (var g in groups) if (!Is(g, "Group", GroupFormat)) throw Refused($"group {g.Field("Name")?.Text} of format {g.Format}");
 
         // Its ends that nothing else uses (another frame or an area) go with it, when they carry nothing of their own.
         var ends = f[FJoints].Items!.Select(e => (int)e.Number).Distinct().ToList();
@@ -40,6 +40,9 @@ public sealed partial class EdbEdits
         var orphans = new List<int>();
         foreach (var end in ends.Where(e => !used.Contains(e)))
         {
+            var j = joints[end - 1].Items!;
+            // SAFE 20.1 keeps a point the user drew, with nothing connected (its own save 16: joint 37, restrained, stayed).
+            if (IsSafe20 && j[JUserJoint].Number == 1) { keptAlone.Add(joints[end - 1]); continue; }
             // A restrained end goes with its restraint, as a free one does (R39, 2026-12-06: column C350 deleted, its base
             // joint 442 with restraint 111111 gone too).
             orphans.Add(end);
@@ -51,12 +54,15 @@ public sealed partial class EdbEdits
         var shared = frames.Any(o => o != frame && ListOf(o) == bayList && o.Items![FBay].Number == bay);
         // Its ends that stay list it no more (as the last-frame delete of the series, and the area delete of R11).
         foreach (var end in ends.Where(e => !orphans.Contains(e))) DisconnectIfListed(joints[end - 1], FrameObject, number);
+        LeaveAlone();
         frames.RemoveAt(number - 1);
         RenumberInGroups(groups, "NLines", number);
         if (!shared)
         {
             bays.RemoveAt(bay - 1);
             foreach (var o in frames) if (ListOf(o) == bayList && o.Items![FBay].Number > bay) o.Items[FBay].Number--;
+            // SAFE 20.1 writes a bay list left empty as no list (its own save 16).
+            if (IsSafe20 && bays.Count == 0) Model.Section(BaysSection).Items![bayList].Items = null;
         }
 
         // The joints nothing uses any more, last first so the numbers below stay right.
@@ -75,13 +81,13 @@ public sealed partial class EdbEdits
         var joints = List(ObjectsSection, JointList, "joints");
         var frames = List(ObjectsSection, FrameList, "frames");
         var shells = List(ObjectsSection, ShellList, "areas");
-        var shell = Find(shells, SName, name, "area", "Shell", 30);
+        var shell = Find(shells, SName, name, "area", "Shell", ShellFormat);
         var number = shells.IndexOf(shell) + 1;
         var a = shell.Items!;
-        foreach (var o in shells) if (!Is(o, "Shell", 30)) throw Refused($"area {o.Items![SName].Text} of format {o.Format}");
+        foreach (var o in shells) if (!Is(o, "Shell", ShellFormat)) throw Refused($"area {o.Items![SName].Text} of format {o.Format}");
         foreach (var j in joints) if (!Is(j, "Joint", 8)) throw Refused($"joint {j.Items![JName].Text} of format {j.Format}");
         var groups = Model.Section(GroupsSection).All("Group").Where(g => g.Field("IsAll")?.Number == 0).ToList();
-        foreach (var g in groups) if (!Is(g, "Group", 7)) throw Refused($"group {g.Field("Name")?.Text} of format {g.Format}");
+        foreach (var g in groups) if (!Is(g, "Group", GroupFormat)) throw Refused($"group {g.Field("Name")?.Text} of format {g.Format}");
 
         var corners = (a[SJoints].Items ?? []).Select(e => (int)e.Number).Distinct().ToList();
         var used = shells.Where(o => o != shell).SelectMany(o => o.Items![SJoints].Items ?? []).Concat(frames.SelectMany(f => f.Items![FJoints].Items ?? []))
@@ -90,14 +96,21 @@ public sealed partial class EdbEdits
         foreach (var c in corners.Where(c => !used.Contains(c)))
         {
             var j = joints[c - 1].Items!;
-            if (j[JRestraint].Class is not null)
+            if (IsSafe20 && j[JUserJoint].Number == 1) { keptAlone.Add(joints[c - 1]); continue; }
+            // SAFE 20.1 deletes a wall's pinned base corners with it (its own save of the wall deleted, safe20-edits3/12, Ehab
+            // 2026-12-06: the four joints and two plan points gone).
+            if (j[JRestraint].Class is not null && !IsSafe20)
                 throw Refused($"deleting area {name}, whose corner joint {j[JName].Text} would be left alone with a restraint; ETABS's own delete of such a joint is not proven");
             orphans.Add(c);
         }
 
         // Its bay list: an opening's (8), a wall's (6) or a floor's (7).
-        static int ListOf(List<Value> f) => f[SOpening].Number != 0 ? OpeningBayList : f[SKind].Number == WallKind ? WallBayList : FloorBayList;
+        // SAFE 20.1 keeps its floor bays in list 6 (its own saves 03 and 17); only its floors are proven there.
+        var safe20 = IsSafe20;
+        // SAFE 20.1 keeps them one list earlier: openings 7, walls 5, floors 6 (its saves 03, 04 and 12 of safe20-edits3).
+        int ListOf(List<Value> f) => (f[SOpening].Number != 0 ? OpeningBayList : f[SKind].Number == WallKind ? WallBayList : FloorBayList) - (safe20 ? 1 : 0);
         var bayList = ListOf(a);
+        if (safe20 && a[SOpening].Number == 0 && a[SKind].Number is not (FloorKind or WallKind)) throw Refused($"deleting area {name} of kind {a[SKind].Number} in {Model.File.Program.Trim()} 20.1's own file; its floors, walls and openings are proven");
         if (bayList == FloorBayList && a[SKind].Number != FloorKind) throw Refused($"deleting area {name} of kind {a[SKind].Number}; floors, walls and openings are proven");
         var bays = Model.Section(BaysSection).Items![bayList].Items
             ?? throw Refused($"deleting area {name}, whose bay list {bayList} is empty");
@@ -106,6 +119,7 @@ public sealed partial class EdbEdits
         // Unlike a beam's delete, ETABS takes the area out of its other corners' connection lists (R11: joints 920-924),
         // leaving the later area numbers there as they were.
         foreach (var c in corners.Where(c => !orphans.Contains(c))) { DisconnectIfListed(joints[c - 1], AreaObject, number); cornersOfDeletedAreas.Add(joints[c - 1]); }
+        LeaveAlone();
         shells.RemoveAt(number - 1);
         deletedAreas++;
         RenumberInGroups(groups, "NAreas", number);
@@ -120,13 +134,15 @@ public sealed partial class EdbEdits
         {
             // Kept for an area drawn again over the same plan points in this save (R38), with its plan points as records,
             // since their numbers move while it is out of the list.
-            if (bayList == FloorBayList)
+            if (bayList == FloorBayList && !safe20)
             {
                 var planPoints = List(BaysSection, PointNameList, "plan points");
                 droppedBays[bays[bay - 1]] = (bay < bays.Count ? bays[bay] : null, (bays[bay - 1].Items![5].Items ?? []).Select(v => planPoints[(int)v.Number - 1]).ToList());
             }
             bays.RemoveAt(bay - 1);
             foreach (var o in shells) if (ListOf(o.Items!) == bayList && o.Items![SBay].Number > bay) o.Items[SBay].Number--;
+            // SAFE 20.1 writes a bay list it emptied as no list (its own save of the wall deleted, safe20-edits3/12).
+            if (safe20 && bays.Count == 0) Model.Section(BaysSection).Items![bayList].Items = null;
         }
         foreach (var joint in orphans.OrderByDescending(n => n)) RemoveJoint(joint, joints, frames, shells, groups);
         DropOrphanPoints(joints);
@@ -142,7 +158,7 @@ public sealed partial class EdbEdits
         var pointsUsed = joints.Select(j => (int)j.Items![JNumber].Number).Concat(bayRefs.Select(r => (int)r.Number)).ToHashSet();
         var drop = orphanPoints.Where(p => !pointsUsed.Contains(p)).OrderByDescending(p => p).ToList();
         // Each with the point that followed it in the list as it was, so that points put back in any order find their place.
-        foreach (var p in drop) droppedPoints[points[p - 1]] = p < points.Count ? points[p] : null;
+        if (!IsSafe20) foreach (var p in drop) droppedPoints[points[p - 1]] = p < points.Count ? points[p] : null;
         foreach (var p in drop)
         {
             points.RemoveAt(p - 1);
@@ -208,6 +224,21 @@ public sealed partial class EdbEdits
         points.Insert(index, point);
         droppedPoints.Remove(point);
         return number;
+    }
+
+    /// <summary>SAFE 20.1's user points left with nothing connected by a delete: no connected objects at all (its save 16).</summary>
+    readonly List<Value> keptAlone = [];
+
+    void LeaveAlone()
+    {
+        foreach (var joint in keptAlone)
+        {
+            var (types, numbers) = Connections(joint);
+            types.Items = null;
+            numbers.Items = null;
+            joint.Items![JConnected].Number = 0;
+        }
+        keptAlone.Clear();
     }
 
     /// <summary>A real model's joints do not always list every object at them (run copy 2026-12-05: joint 899 and frame
