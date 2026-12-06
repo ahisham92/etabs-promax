@@ -17,6 +17,42 @@ static class EdbAssignRowsTests
         if (string.IsNullOrEmpty(folder)) yield break;
         var copy = Path.Combine(folder, "models", "run-copy.EDB");
         const string Beam = "\"B608@LVL 03-TOC\"", Floor = "\"F32@LVL 02-TOC\"";
+        // Request 19 (2026-12-06): ETABS 23.2's own saves of the run copy with one change on F32; the Engine's save of the same
+        // change, made on ETABS's resave of the run copy (R00), must be that file field by field (mesh and the save counter aside).
+        var saves = Path.Combine(folder, "etabs-saves", "run-copy");
+        foreach (var (file, json) in new[]
+        {
+            ("A09-area-material-overwrite", "{\"objects\":[" + Floor + "],\"tables\":{\"Area Assignments - Material Overwrites\":[{\"Material\":\"C 50MPa\"}]}}"),
+            ("A10-area-local-axis-30", "{\"objects\":[" + Floor + "],\"tables\":{\"Area Assignments - Local Axes\":[{\"Angle\":\"30\"}]}}"),
+            ("A11-auto-edge-constraint-no-api", "{\"objects\":[" + Floor + "],\"tables\":{\"Area Assignments - Auto Edge Constraints\":[{\"Constraint\":\"No\"}]}}"),
+        })
+            if (File.Exists(Path.Combine(saves, file + ".EDB")))
+                yield return ($"edb assign rows: {file} written as ETABS saved it", () =>
+                {
+                    var work = Path.Combine(Path.GetTempPath(), "cpm-assign-rows-" + Guid.NewGuid().ToString("N") + ".EDB");
+                    File.Copy(Path.Combine(saves, "R00-resave-unchanged.EDB"), work, overwrite: true);
+                    var run = Path.Combine(Path.GetTempPath(), "cpm-assign-rows-" + Guid.NewGuid().ToString("N"));
+                    Directory.CreateDirectory(run);
+                    try
+                    {
+                        var engine = new CsiProMax.Assistant.Etabs.OfflineEtabs();
+                        engine.Replace((CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read")).Model, "");
+                        var ctx = new CsiProMax.Assistant.FieldContext(CsiProMax.Assistant.Etabs.CsiProgram.Etabs, run, engine);
+                        ctx.Offer(CsiProMax.Assistant.Tools.PropertyTools.All);
+                        ctx.Call("assign_shell_data", json);
+                        Check(engine.SaveIntoOpenedFile() is not null, "nothing saved");
+                        var mesh = new[] { "/Shell@30/96", "/Shell@30/98", "/Shell@30/100", "/NumMeshPoints", "/NumMeshElements", "/S_FrameAutoMesh@1/" };
+                        var left = ProgramFileDiff.Of(ProgramModel.Open(work), ProgramModel.Open(Path.Combine(saves, file + ".EDB")), new HashSet<int> { 9, 10, 11 })
+                            .Where(d => !(d.Section == 1 && d.Path.EndsWith("/ProjectInformation@6/14")) && !mesh.Any(d.Path.Contains))
+                            // The same 557 shear wall design records R23, R24 and R32 carry: ETABS's own from a PC session, not the edit.
+                            .Where(d => !(d.Section == 8 && d.Path.Contains("/WallSection/")))
+                            .Where(d => !(double.TryParse(d.Ours, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var o)
+                                && double.TryParse(d.Theirs, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var t)
+                                && Math.Abs(o - t) <= 4e-16 * Math.Max(1, Math.Max(Math.Abs(o), Math.Abs(t))))).ToList();
+                        Check(left.Count == 0, $"{left.Count} differences, first {string.Join("; ", left.Take(5).Select(d => $"{d.Section}{d.Path}: {d.Ours} | {d.Theirs}"))}");
+                    }
+                    finally { File.Delete(work); Directory.Delete(run, true); }
+                });
         var cases = new (string Name, (string Tool, string Json)[] Calls)[]
         {
             ("partial fixity springs on a pinned beam", [("assign_frame_data", "{\"objects\":[" + Beam + "],\"release_i\":[\"M3\"],\"release_j\":[\"M3\"]}"),
