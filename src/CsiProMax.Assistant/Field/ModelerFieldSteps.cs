@@ -439,7 +439,12 @@ public static class ModelerFieldSteps
         var unsaved = modeler.Unsaved;
         try
         {
-            ctx.Tool("define_table_rows", """{"table":"Hinge Definitions - Moment M3","name":"CPM-H1","rows":[{"IsSymmetric":true}]}""",
+            // A whole hinge, as the form writes one (EtabsHingeRoundTrip's M3 rows): a row with only IsSymmetric is no hinge
+            // the program's form makes, and the Engine cannot write it into an .EDB without knowing what the program fills
+            // in for the rest (every-button test on Ahmed's run copy, Ahmed 2026-12-06).
+            var m3 = CsiProMax.Assistant.Etabs.EtabsHingeRoundTrip.All().First(h => h.Table == "Hinge Definitions - Moment M3");
+            var h1 = new System.Text.Json.Nodes.JsonObject { ["table"] = m3.Table, ["name"] = "CPM-H1", ["rows"] = new System.Text.Json.Nodes.JsonArray(m3.Rows.Select(r => (System.Text.Json.Nodes.JsonNode)new System.Text.Json.Nodes.JsonObject(r.Select(kv => KeyValuePair.Create(kv.Key, (System.Text.Json.Nodes.JsonNode?)kv.Value)))).ToArray()) };
+            ctx.Tool("define_table_rows", h1.ToJsonString(),
                 a => FieldContext.Expect(m.DefinitionTables?.GetValueOrDefault("Hinge Definitions - Moment M3")?.Exists(r => r["Name"] == "CPM-H1") == true, "no hinge row: " + a.ToJsonString()), "tool define_table_rows, a hinge definition kept as the program's table rows");
             ctx.Refused("define_table_rows", """{"table":"Hinge Definitions - Moment M3","name":"CPM-H2","rows":[{"Nope":1}]}""", "no field", "tool define_table_rows says no to a field the table does not have");
             ctx.Tool("definition_data", "{}", a => FieldContext.Expect(a["rebar_sizes"]!.AsArray().Count > 0 && a["tables"]!.AsObject().Count > 0, "definition_data is empty: " + a.ToJsonString()), "tool definition_data reads the Define items");

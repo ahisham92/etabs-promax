@@ -400,6 +400,37 @@ static class EdbSaveTests
             File.Delete(work);
         });
 
+        // Every-button test (Ahmed 2026-12-06): the field test's set_program_form, the steel code AISC 360-16 with its
+        // preference table's PatLLF 0.75, was refused on the run copy as "read back: only in the Engine: STEELPREFERENCE
+        // SRLIMIT 0.95". Saved by the Engine into the run copy it is written with no refusal, and the file's PatternLLF
+        // is 0.75 as in ETABS 23.2's own save J01-steel-patllf.
+        yield return ("edb save: the steel code AISC 360-16 with PatLLF 0.75 from set_program_form saves into the run copy", () =>
+        {
+            var work = Out("steel-patllf");
+            File.Copy(copy, work, overwrite: true);
+            try
+            {
+                var opened = CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read by CSI ProMax itself");
+                var engine = new CsiProMax.Assistant.Etabs.OfflineEtabs(opened.Model);
+                var tool = CsiProMax.Assistant.Tools.DefineTools.All.First(t => t.Name == "set_program_form");
+                using var args = System.Text.Json.JsonDocument.Parse("""{"design":"steel","code":"AISC 360-16","table":"Steel Frame Design Preferences - AISC 360-16","values":{"PatLLF":"0.75"}}""");
+                tool.Run(args.RootElement, engine);
+                var said = engine.SaveIntoOpenedFile();
+                var p = ProgramModel.Open(work).Section(8).All("SteelPreferences").Single();
+                // The run copy is AISC 360-22 with a limit of 1: ETABS's change to 360-16 puts back 0.95 (H15a), and the
+                // Engine's form takes it.
+                Check(p.Field("Code")!.Text == "AISC 360-16" && p.Field("SRLimit")!.Double == 0.95, $"code {p.Field("Code")!.Text}, limit {p.Field("SRLimit")!.Double} in the file ({said})");
+                Check(ProgramForms.E2kPreferences(engine.Model, "steel").GetValueOrDefault("SRLIMIT") == "0.95", "the Engine's limit after the save: " + ProgramForms.E2kPreferences(engine.Model, "steel").GetValueOrDefault("SRLIMIT"));
+                var j01 = ProgramModel.Open(Path.Combine(folder, "..", "..", "edb-older-versions", "samples", "defs-J", "J01-steel-patllf.EDB")).Section(8).All("SteelPreferences").Single();
+                Check(p.Field("PatternLLF")!.Double == 0.75 && j01.Field("PatternLLF")!.Double == 0.75, $"PatternLLF {p.Field("PatternLLF")!.Double} in the file, {j01.Field("PatternLLF")!.Double} in J01");
+                // The field test then sets the limit 0.95 on the .e2k line: the file already holds it.
+                tool.Run(System.Text.Json.JsonDocument.Parse("""{"design":"steel","items":{"e2k:SRLIMIT":"0.95"}}""").RootElement, engine);
+                var again = engine.SaveIntoOpenedFile();
+                Check(again is not null, "second save: " + again);
+            }
+            finally { File.Delete(work); }
+        });
+
         yield return ("edb save: a change the writer does not make is named and nothing is written", () =>
         {
             var model = EdbSave.Open(copy);
