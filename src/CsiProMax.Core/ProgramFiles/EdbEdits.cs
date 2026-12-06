@@ -1046,6 +1046,40 @@ public sealed partial class EdbEdits
         (loads.Items ??= []).Add(load);
     }
 
+    /// <summary>Adds a distributed force or moment on a frame in a local direction (1, 2, 3) or gravity (6), over a part
+    /// of it given by relative distances, from a start value to an end value. The record is the same as the gravity load
+    /// above: Ahmed's run copy keeps 68 local-2 forces and 407 local-1 moments, four of them over part of the beam
+    /// (0 to 0.238927 and 0.238927 to 1), in this shape. Field 7 is 1 for a load the .e2k gives as uniform (UNIFF,
+    /// UNIFM), 0 for a trapezoid (TRAPF, TRAPM). Global directions are refused until a save shows their code.</summary>
+    public void AddFrameDistributedLoad(string frame, string pattern, bool moment, long dir, double rdStart, double rdEnd, double start, double end, bool uniform)
+    {
+        if (dir is not (1 or 2 or 3 or 6)) throw Refused($"a frame load in direction {dir}; only local 1, 2, 3 and gravity are proven");
+        if (rdStart is < 0 or > 1 || rdEnd is < 0 or > 1 || rdEnd < rdStart) throw Refused($"a frame load from {rdStart} to {rdEnd}; relative distances run from 0 to 1");
+        var record = Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", 17);
+        var patterns = List(LoadsSection, LoadPatternList, "load patterns");
+        var patternIndex = patterns.FindIndex(p => p.Items![0].Text == pattern) + 1;
+        if (patternIndex == 0) throw new InvalidDataException($"The model has no load pattern {pattern}.");
+        static Value? Any(ProgramModel model) =>
+            model.Section(ObjectsSection).Items?[FrameList].Items?.Where(f => Is(f, "Frame", 17)).SelectMany(f => f.Items![FLoads].Items ?? [])
+                .FirstOrDefault(l => Is(l, "FrameDistributedLoad", 1));
+        var template = Any(Model) ?? (shapes is null ? null : Any(shapes))
+            ?? throw NoTemplate("a frame line load (give a file of the same version that has one, for its shape)");
+        var load = Fresh(template);
+        var f = load.Items!;
+        f[3].Number = patternIndex;
+        f[5].Number = moment ? 2 : 1;
+        f[6].Number = dir;
+        f[7].Number = uniform ? 1 : 0;
+        SetDouble(f[8], rdStart);
+        SetDouble(f[9], rdEnd);
+        SetDouble(f[10], start);
+        SetDouble(f[11], end);
+        var loads = record.Items![FLoads];
+        if (loads.Kind != Kind.List) throw NoTemplate("a frame's list of line loads");
+        (loads.Items ??= []).Add(load);
+        Changed();
+    }
+
     static Value? FrameLoad(ProgramModel model) =>
         model.Section(ObjectsSection).Items?[FrameList].Items?.Where(f => Is(f, "Frame", 17)).SelectMany(f => f.Items![FLoads].Items ?? [])
             .FirstOrDefault(l => Is(l, "FrameDistributedLoad", 1) && l.Items![5].Number == 1 && l.Items[6].Number == 6);
