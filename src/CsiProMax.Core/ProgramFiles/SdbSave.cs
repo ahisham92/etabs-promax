@@ -369,7 +369,7 @@ public static class SdbSave
     /// <summary>SAP2000's load directions as its tables name them, and the numbers its API (and the file) keep.</summary>
     static readonly Dictionary<string, long> Directions = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["1"] = 1, ["2"] = 2, ["3"] = 3, ["X"] = 4, ["Y"] = 5, ["Z"] = 6, ["X Projected"] = 7, ["Y Projected"] = 8, ["Z Projected"] = 9, ["Gravity"] = 10, ["Gravity Projected"] = 11,
+        ["1"] = 1, ["2"] = 2, ["3"] = 3, ["X"] = 4, ["Y"] = 5, ["Z"] = 6, ["X Projected"] = 7, ["Y Projected"] = 8, ["Z Projected"] = 9, ["Gravity"] = 10, ["Gravity Projected"] = 11, ["Grav Proj"] = 11, // "Grav Proj": SAP2000's own word for 11 (sap-cmd2 D11 .$2k, 2026-12-06)
     };
 
     /// <summary>The tables each step reads; a difference in any other table is refused by name.</summary>
@@ -653,8 +653,12 @@ public static class SdbSave
                 }
                 else
                 {
+                    // Directions 1 to 3 are along the area's local axes (CoordSys Local), the rest in the system named
+                    // (sap-cmd2 D07 to D12, 2026-12-06); AddAreaLoad refuses what no save showed.
                     var v = D(r, "UnifLoad");
-                    Do($"area {obj}: {N(v)} {S(r, "Dir")} in {pattern}", e => e.AddAreaLoad(obj, pattern, v, dir));
+                    var system = S(r, "CoordSys");
+                    if ((dir is 1 or 2 or 3) != (system == "Local")) { No($"area {obj}: load {Row(r)}"); continue; }
+                    Do($"area {obj}: {N(v)} {S(r, "Dir")} in {pattern}", e => e.AddAreaLoad(obj, pattern, v, dir, system == "Local" ? "GLOBAL" : system));
                 }
             }
         }

@@ -1219,5 +1219,48 @@ static class SdbEditsTests
             Same("C07b", Path.Combine(dir, "C07a.sdb"), e => e.DeleteMaterial("CPM-A"));
             Check(failures.Count == 0, string.Join("\n", failures));
         });
+
+        yield return ("SDB edits: uniform area loads in every direction and a deleted material before a used one give the records SAP2000 saved (CPM_SAP_CMD2)", () =>
+        {
+            // The sap-cmd2 batch (SAP2000 26.3, 2026-12-06): D07 to D12 are the pile model (big-test P01) with one uniform
+            // load on area 62 in DEAD by AreaObj.SetLoadUniform: D07 global X (4), D08 global Y (5), D09 local 1, D10 local 2,
+            // D11 projected gravity (11), all -2; D12 gravity 1.5 with replace=False. D17b is D17a (materials CPM-A, CPM-B,
+            // then section CPM-SEC of CPM-B) with CPM-A deleted: the section's material moves from 8 to 7.
+            var dir = Environment.GetEnvironmentVariable("CPM_SAP_CMD2");
+            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return;
+            var pile = Path.Combine(dir, "..", "big-test", "sap-saves", "pile", "P01.sdb");
+            var failures = new List<string>();
+            void Same(string id, string from, Action<SdbEdits> edit)
+            {
+                var m = ProgramModel.Open(from);
+                try { edit(new SdbEdits(m)); }
+                catch (InvalidDataException ex) { failures.Add($"{id}: refused: {ex.Message}"); return; }
+                var diff = Differences(Flatten(ProgramModel.Open(Path.Combine(dir, id + ".sdb")).Section(1)), Flatten(Open(m.Write()).Section(1)));
+                if (diff.Length > 0) failures.Add($"{id}: {diff}");
+            }
+            if (File.Exists(pile))
+            {
+                Same("D07", pile, e => e.AddAreaLoad("62", "DEAD", -2, 4));
+                Same("D08", pile, e => e.AddAreaLoad("62", "DEAD", -2, 5));
+                Same("D09", pile, e => e.AddAreaLoad("62", "DEAD", -2, 1));
+                Same("D10", pile, e => e.AddAreaLoad("62", "DEAD", -2, 2));
+                Same("D11", pile, e => e.AddAreaLoad("62", "DEAD", -2, 11));
+                Same("D12", pile, e => e.AddAreaLoad("62", "DEAD", 1.5, 10));
+                // What no save showed: projected X, a named system, and a second load on the same area and pattern.
+                Refused(() => new SdbEdits(ProgramModel.Open(pile)).AddAreaLoad("62", "DEAD", -2, 7), "direction 7", "projected X");
+                Refused(() => new SdbEdits(ProgramModel.Open(pile)).AddAreaLoad("62", "DEAD", -2, 4, "CSYS2"), "coordinate system", "a named system");
+                Refused(() => { var e = new SdbEdits(ProgramModel.Open(pile)); e.AddAreaLoad("62", "DEAD", -2, 4); e.AddAreaLoad("62", "DEAD", -1, 5); }, "second uniform load", "two loads in one pattern");
+            }
+            Same("D17b", Path.Combine(dir, "D17a.sdb"), e => e.DeleteMaterial("CPM-A"));
+            Refused(() => new SdbEdits(ProgramModel.Open(Path.Combine(dir, "D17a.sdb"))).DeleteMaterial("CPM-B"), "FrameSections[12].Material", "a material a section uses");
+            // The reader gives SAP2000's own words for the new directions, as its .$2k has them.
+            foreach (var (id, word) in new[] { ("D09", "Dir=1"), ("D11", "Dir=\"Grav Proj\"") })
+            {
+                var pm = ProgramModel.Open(Path.Combine(dir, id + ".sdb"));
+                var text = SdbModel.S2k(pm.Section(1), pm.File.Program, pm.File.Version).Text;
+                if (!text.Split('\n').Any(l => l.Contains("Area=62 ") && l.Contains("LoadPat=DEAD") && l.Contains(word))) failures.Add($"{id}: the reader did not give {word}");
+            }
+            Check(failures.Count == 0, string.Join("\n", failures));
+        });
     }
 }
