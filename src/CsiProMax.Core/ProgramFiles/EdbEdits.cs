@@ -761,7 +761,8 @@ public sealed partial class EdbEdits
         var piece = false;
         if (opening)
         {
-            bool Same(int a, int b) => c[a].X == c[b].X && c[a].Y == c[b].Y;
+            // One plan place: the Engine works a piece's corners out from the wall's, so they can differ in the last digit.
+            bool Same(int a, int b) => Math.Abs(c[a].X - c[b].X) <= 1e-9 * Math.Max(1, Math.Abs(c[a].X)) && Math.Abs(c[a].Y - c[b].Y) <= 1e-9 * Math.Max(1, Math.Abs(c[a].Y));
             if (c.Select(x => x.Point).Distinct().Count() != 4 || c.Any(x => x.Story != c[0].Story) || c[0].Z != c[1].Z || c[2].Z != c[3].Z || c[2].Z <= c[0].Z || !Same(1, 2) || !Same(0, 3) || Same(0, 1))
                 throw Refused("a wall opening whose joints are not bottom, bottom, top, top on one story, each on its own plan point");
         }
@@ -771,7 +772,8 @@ public sealed partial class EdbEdits
             // A piece of a wall (Divide Walls for Openings), as ETABS 23.2 saved R37: bottom, bottom, top, top, a corner
             // between levels on a plan point of its own below its story's level, the bottom on that story or the one under.
             // Levels to the last digit (6.6 and 6.6000000000000005 on Ahmed's run copy: a story's own sum against a joint's).
-            bool Same(int a, int b) => c[a].X == c[b].X && c[a].Y == c[b].Y;
+            // One plan place: the Engine works a piece's corners out from the wall's, so they can differ in the last digit.
+            bool Same(int a, int b) => Math.Abs(c[a].X - c[b].X) <= 1e-9 * Math.Max(1, Math.Abs(c[a].X)) && Math.Abs(c[a].Y - c[b].Y) <= 1e-9 * Math.Max(1, Math.Abs(c[a].Y));
             bool Level(int a, int b) => Math.Abs(c[a].Z - c[b].Z) <= 1e-9 * Math.Max(1, Math.Abs(c[a].Z));
             if (!Level(0, 1) || !Level(2, 3) || c[2].Z <= c[0].Z || !Same(1, 2) || !Same(0, 3) || Same(0, 1)
                 || c[0].Story != c[1].Story || c[2].Story != c[3].Story || c[0].Story - c[2].Story is not (0 or 1))
