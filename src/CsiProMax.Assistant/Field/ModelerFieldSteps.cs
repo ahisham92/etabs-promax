@@ -584,8 +584,10 @@ public static class ModelerFieldSteps
                     a => FieldContext.Expect(a["frames"]!.AsArray().Count == 4 * 3 + 5, "a 4-panel truss was expected: " + a.ToJsonString()),
                     "tool add_template, Edit > Add to Model from Template > 2D Truss");
                 ctx.Refused("add_template", $$"""{"kind":"2d_wall","top_story":{{Q(top)}},"bottom_story":{{Q(top)}},"bays":1,"bay_width":3,"section":"No such wall"}""", "no wall section", "tool add_template says no to a wall section the model does not have");
+                // Over the model's own grid lines, with an edge round them, so a real model with one grid line each way
+                // (Ahmed's run copy has none but the test's CPM-X and CPM-Y) still gets floors.
                 if (slabSec is not null)
-                    ctx.Tool("add_template", $$$"""{"kind":"flat_slab","top_story":{{{Q(top)}}},"bottom_story":{{{Q(top)}}},"use":{"column":{{{Q(section)}}},"slab":{{{Q(slabSec)}}}},"quick":{"drop_panels":false,"restraints":"none"}}""",
+                    ctx.Tool("add_template", $$$"""{"kind":"flat_slab","top_story":{{{Q(top)}}},"bottom_story":{{{Q(top)}}},"use":{"column":{{{Q(section)}}},"slab":{{{Q(slabSec)}}}},"quick":{"drop_panels":false,"restraints":"none","left_edge":2,"right_edge":2,"top_edge":2,"bottom_edge":2}}""",
                         a => FieldContext.Expect(a["floors"]!.GetValue<int>() > 0, "no floor was added: " + a.ToJsonString()),
                         "tool add_template, Edit > Add to Model from Template > 3D Flat Slab with the model's own sections");
             }
@@ -713,8 +715,10 @@ public static class ModelerFieldSteps
             // Sets) on that slab, so None takes off a set that is there and the step changes the model.
             if (!modeler.Model.AreaLoads.Exists(l => l.Tokens.Contains("\"UNIFLOADSET\"")))
             {
-                ctx.Call("define_table_rows", """{"table":"Shell Uniform Load Sets","name":"CPM-LSET","rows":[{"LoadPattern":"Dead","LoadValue":"1"}]}""");
-                ctx.Call("assign_shell_load_set", """{"set":"CPM-LSET","objects":[""" + Q(slab.Label + "@" + slab.Story) + """]}""");
+                // Steps of their own, so a refusal is a failed step and the rest of the run goes on.
+                var deadPattern = modeler.Model.LoadPatterns.FirstOrDefault(x => x.Name == "Dead")?.Name ?? modeler.Model.LoadPatterns.FirstOrDefault(x => x.Type.Equals("Dead", StringComparison.OrdinalIgnoreCase))?.Name ?? "Dead";
+                ctx.Tool("define_table_rows", """{"table":"Shell Uniform Load Sets","name":"CPM-LSET","rows":[{"LoadPattern":""" + Q(deadPattern) + ""","LoadValue":"1"}]}""", null, "tool define_table_rows, a shell load set");
+                ctx.Tool("assign_shell_load_set", """{"set":"CPM-LSET","objects":[""" + Q(slab.Label + "@" + slab.Story) + """]}""", null, "tool assign_shell_load_set, the set on a slab");
             }
             ctx.Tool("assign_shell_load_set", """{"set":"","objects":[""" + Q(slab.Label + "@" + slab.Story) + """]}""", null, "tool assign_shell_load_set, None on a slab");
         }
