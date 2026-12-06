@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Reads ETABS / SAPFire analysis result files (.Y, .Y_, .Y$$, .Y00...) straight from disk, without ETABS.
+       Plain .NET 8, no Windows-only APIs and no dependencies, so any app can reference it. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>EtabsY.Reader</AssemblyName>
+    <RootNamespace>EtabsY</RootNamespace>
+    <Version>0.1.0</Version>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+
+</Project>
