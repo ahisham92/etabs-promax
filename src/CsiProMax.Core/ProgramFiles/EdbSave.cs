@@ -1470,7 +1470,14 @@ public static partial class EdbSave
             var (cpWas, cpNow) = (Number(old.Extra, "CARDINALPT"), Number(a.Extra, "CARDINALPT"));
             if (cpWas != cpNow)
             {
-                if (cpWas is null && cpNow is { } cp) Do($"{label}: cardinal point {N(cp)}", e => e.SetCardinalPoint(unique, (int)cp));
+                // The Engine's words say which of ETABS's two ways it is: CARDINALPT alone is the point with no offset record and
+                // the stiffness flag 0, as ETABS 23.2 keeps beams drawn in its window (B608, B611, B613 of the run copy); with
+                // TRANSFORMSTIFF "Yes" and OFFSETSYS LOCAL it is the point, the flag and an offset record, as SetInsertionPoint
+                // saved it (135 of series 3). Either reads back as the Engine has it (every-command test on 00-base
+                // 2026-12-06: assign_frame_data cardinal 8 read back with OFFSETSYS LOCAL and TRANSFORMSTIFF the Engine lacked).
+                var transformed = E2kText.Unquote(Text(a.Extra, "TRANSFORMSTIFF") ?? "").Equals("Yes", StringComparison.OrdinalIgnoreCase);
+                if (cpWas is null && cpNow is { } cp && transformed) Do($"{label}: cardinal point {N(cp)}, stiffness transformed", e => e.SetCardinalPoint(unique, (int)cp));
+                else if (cpWas is null && cpNow is { } cp2) Do($"{label}: cardinal point {N(cp2)}", e => e.SetDrawnCardinalPoint(unique, (int)cp2));
                 else No($"{label}: cardinal point {(cpNow is { } x ? N(x) : "10")}");
             }
             // End length offsets of the user's (assign_frame_data / assign_joint_data), where the frame had none.
@@ -1490,7 +1497,9 @@ public static partial class EdbSave
                     Do($"{label}: output stations at least {N(count)}", e => e.SetMinimumStations(unique, (int)count));
                 else No($"{label}: output stations by spacing ({Text(a.Extra, "MAXSTASPC")}); only a least number is proven (A05)");
             }
-            string[] handled = [.. FrameModifierKeys, "RELEASE", "PIER", "SPANDREL", "CARDINALPT", "LENGTHOFFI", "LENGTHOFFJ", "RIGIDZONE", "MINNUMSTA", "MAXSTASPC"];
+            string[] handled = [.. FrameModifierKeys, "RELEASE", "PIER", "SPANDREL", "CARDINALPT", "LENGTHOFFI", "LENGTHOFFJ", "RIGIDZONE", "MINNUMSTA", "MAXSTASPC",
+                // The stiffness transform and the local offset system come with a new cardinal point (above), not alone.
+                .. cpWas != cpNow && cpWas is null ? new[] { "TRANSFORMSTIFF", "OFFSETSYS" } : []];
             if (Rest(old.Extra, "ANG", handled) != Rest(a.Extra, "ANG", handled)) No($"{label}: other assignments ({Rest(a.Extra, "ANG", handled)})");
         }
 
