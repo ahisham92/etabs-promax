@@ -2949,10 +2949,8 @@ public sealed partial class SdbEdits
         if (area <= 0) throw new ArgumentException("A tendon's area is more than 0.");
         var mat = List("Materials").FindIndex(m => m.Field("Name")?.Text == material);
         if (mat < 0) throw new InvalidDataException($"The model has no material {material}.");
-        // The list sits, present or not, in the version block that holds the link properties.
-        var block = root.Items!.FirstOrDefault(v => v.Kind == Kind.Group && v.Items?.Any(x => x.Name == "LinkProperties") == true)
-            ?? throw NoTemplate("the block that holds tendon sections");
-        var present = block.Items!.FirstOrDefault(x => x.Kind == Kind.Present) ?? throw NoTemplate("the tendon sections' place");
+        // The list sits, present or not, in the version block that holds the link properties, after the cables' one.
+        var present = SectionPlace(1);
         var list = present.Items?.FirstOrDefault(x => x.Name == "TendonSections");
         if (list is null)
         {

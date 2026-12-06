@@ -71,10 +71,13 @@ static class SdbButtonTests
             ("reverse_objects", """{"kind":"link","objects":["BTN L1"]}"""),
             ("assign_links", """{"links":["BTN L1"],"angle":30}"""),
             ("edit_links", """{"links":["BTN L1"],"action":"divide","parts":2}""")]);
+        // Its cable section defined first, as SAP2000's Define > Section Properties > Cable Sections does by area (kind M, 2026-12-06).
+        var steel = m.Materials.FirstOrDefault(q => q.Type.Equals("Steel", StringComparison.OrdinalIgnoreCase))?.Name ?? m.Materials[0].Name;
         yield return ("a cable drawn, then its shape set and its data assigned", [
-            ("draw_sap_object", $$"""{"kind":"cable","name":"BTN CAB","points":[{{P(x, y, z)}},{{P(x + 3, y, z)}}]}"""),
+            ("define_table_rows", $$"""{"table":"Cable Section Definitions","name":"BTN CABLE","rows":[{"Material":"{{steel}}","Specify":"Area","Area":0.001}]}"""),
+            ("draw_sap_object", $$"""{"kind":"cable","name":"BTN CAB","property":"BTN CABLE","points":[{{P(x, y, z)}},{{P(x + 3, y, z)}}]}"""),
             ("set_cable_tendon_shape", """{"kind":"cable","objects":["BTN CAB"],"cable_type":"Maximum Vertical Sag","value":0.1}"""),
-            ("assign_sap_object_data", """{"kind":"cable","objects":["BTN CAB"],"tables":{"Cable Output Stations":[{"Segments":4}]}}""")]);
+            ("assign_sap_object_data", """{"kind":"cable","objects":["BTN CAB"],"tables":{"Cable Output Station Assignments":[{"StationType":"MinNumSta","MinNumSta":4}]}}""")]);
         yield return ("a tendon drawn, then its profile set", [
             ("define_tendon_section", $$"""{"name":"BTN TENDON","material":"{{m.Materials.FirstOrDefault(q => q.Type.Equals("Tendon", StringComparison.OrdinalIgnoreCase))?.Name ?? m.Materials[0].Name}}","strand_area":0.0001}"""),
             ("draw_sap_object", $$"""{"kind":"tendon","name":"BTN TEN","points":[{{P(x, y, z)}},{{P(x + 3, y, z)}}]}"""),

@@ -198,6 +198,8 @@ public static class SdbModel
             Joints();
             Frames();
             TendonSections();
+            CableSections();
+            Lanes();
             Areas();
             ObjectModifiers();
             Patterns();
@@ -1082,6 +1084,53 @@ public static class SdbModel
                 for (var k = 0; k < keys.Length && k < mods.Count; k++) Add(row, keys[k], N(mods[k].Double), $"{from}.Modifiers[{k}]");
                 Add(row, "GUID", t.Field("Guid")!.Text, from + ".Guid");
                 if (t.Field("Notes")!.Text is { Length: > 0 } note && note != "~NothingString~") Add(row, "Notes", note, from + ".Notes");
+            }
+        }
+
+        /// <summary>Cable sections (sap-kinds-am C01, SAP2000 26.3, 2026-12-06: PropCable.SetProp CAB1, A992Fy50, 0.001):
+        /// material, area, colour, the eight modifiers. How the size is given (Specify) and the diameter the export
+        /// works out from the area are not tied to bytes yet.</summary>
+        void CableSections()
+        {
+            var all = Nested(model, "CableSections")?.Items ?? [];
+            for (var i = 0; i < all.Count; i++)
+            {
+                var c = all[i];
+                var from = $"CableSections[{i}]";
+                var name = c.Field("Name")!.Text;
+                var row = Row("CABLE SECTION DEFINITIONS");
+                Add(row, "CableSect", name, from + ".Name");
+                Add(row, "Material", Name(materials, c.Field("Material")!.Number, $"Cable section {name}'s material"), from + ".Material -> Materials");
+                Add(row, "Area", N(c.Field("Area")!.Double), from + ".Area");
+                Add(row, "Color", Color($"Cable section {name}", c.Field("Color")!.Number), from + ".Color");
+                var mods = List(c, "Modifiers");
+                var keys = new[] { "AMod", "A2Mod", "A3Mod", "JMod", "I2Mod", "I3Mod", "MMod", "WMod" };
+                for (var k = 0; k < keys.Length && k < mods.Count; k++) Add(row, keys[k], N(mods[k].Double), $"{from}.Modifiers[{k}]");
+                if (c.Field("Guid")!.Text is { Length: > 0 } guid) Add(row, "GUID", guid, from + ".Guid");
+                if (c.Field("Notes")!.Text is { Length: > 0 } note && note != "~NothingString~") Add(row, "Notes", note, from + ".Notes");
+            }
+        }
+
+        /// <summary>Lanes defined from frames (sap-kinds-am L01/L02, SAP2000 26.3, 2026-12-06): one row per frame, its
+        /// offset and width. The discretization, load group, edge types and colour are not tied to the export yet.</summary>
+        void Lanes()
+        {
+            var all = model.Field("BridgeMisc")?.Field("Lanes")?.Items ?? [];
+            for (var i = 0; i < all.Count; i++)
+            {
+                var lane = all[i];
+                var name = lane.Field("Name")!.Text;
+                var los = List(lane, "Frames");
+                for (var k = 0; k < los.Count; k++)
+                {
+                    var from = $"BridgeMisc.Lanes[{i}].Frames[{k}]";
+                    var row = Row("LANE DEFINITION DATA");
+                    Add(row, "Lane", name, $"BridgeMisc.Lanes[{i}].Name");
+                    Add(row, "LaneFrom", "Frame", "fixed: Frame on every lane SAP2000 26.3 made from frames (sap-kinds-am L01/L02)");
+                    Add(row, "Frame", Name(frames, los[k].Field("Frame")!.Number, $"Lane {name}'s frame"), from + ".Frame -> Frames");
+                    Add(row, "Width", N(los[k].Field("Width")!.Double), from + ".Width");
+                    Add(row, "Offset", N(los[k].Field("Offset")!.Double), from + ".Offset");
+                }
             }
         }
 

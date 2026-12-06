@@ -34,7 +34,7 @@ public static class DefineTools
             """{"type":"object","required":["section","values"],"properties":{"section":{"type":"string"},"values":{"type":"object","additionalProperties":{"type":["string","number"]}},"sizes":{"type":"object","additionalProperties":{"type":"string"}}}}""",
             Ask.Changes, FrameRebar, a => $"Rebar of {a.Text("section")}"),
         new("define_table_rows",
-            "Define items kept as rows of the program's own definition tables (definition_data lists every table and its fields): generalized displacements, shell uniform load sets, auto construction sequence, walking vibrations, panel zone properties, frame release definitions, slab and wall layers, wall auto select lists and every hinge definition. Sets the rows of one definition by name; rows [] deletes it.",
+            "Define items kept as rows of the program's own definition tables (definition_data lists every table and its fields): generalized displacements, shell uniform load sets, auto construction sequence, walking vibrations, panel zone properties, frame release definitions, slab and wall layers, wall auto select lists, every hinge definition and SAP2000's cable sections (table Cable Section Definitions: Material, Specify Area, Area). Sets the rows of one definition by name; rows [] deletes it.",
             """{"type":"object","required":["table","name","rows"],"properties":{"table":{"type":"string"},"name":{"type":"string"},"rows":{"type":"array","items":{"type":"object"}}}}""",
             Ask.Changes, TableRows, a => $"{a.Text("table")}: {a.Text("name")}"),
         new("program_forms",

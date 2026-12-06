@@ -1021,6 +1021,34 @@ public static class SdbSave
             var material = T(was, "MATERIAL PROPERTIES 01 - GENERAL").Select(m => S(m, "Material")).FirstOrDefault(m => m.Equals(S(r, "Material"), StringComparison.OrdinalIgnoreCase)) ?? S(r, "Material");
             DoSection($"add tendon section {name} {N(area)} of {material}", e => e.AddTendonSection(name, material, area));
         }
+        // New cable sections by area, as PropCable.SetProp saves them (sap-kinds-am C01, 2026-12-06).
+        var wasCables = ByKey(was, "CABLE SECTION DEFINITIONS", "CableSect");
+        foreach (var (name, r) in ByKey(now, "CABLE SECTION DEFINITIONS", "CableSect").Where(kv => !wasCables.ContainsKey(kv.Key)))
+        {
+            Handled("CABLE SECTION DEFINITIONS", r);
+            var area = S(r, "Specify") == "Diameter" && D(r, "Area") <= 0 ? Math.PI * D(r, "Diameter") * D(r, "Diameter") / 4 : D(r, "Area");
+            if (area <= 0 || new[] { "AMod", "A2Mod", "A3Mod", "JMod", "I2Mod", "I3Mod", "MMod", "WMod" }.Any(k => r.ContainsKey(k) && D(r, k) != 1)) { No($"cable section {name}"); continue; }
+            var material = T(was, "MATERIAL PROPERTIES 01 - GENERAL").Select(m => S(m, "Material")).FirstOrDefault(m => m.Equals(S(r, "Material"), StringComparison.OrdinalIgnoreCase)) ?? S(r, "Material");
+            DoSection($"add cable section {name} {N(area)} of {material}", e => e.AddCableSection(name, material, area));
+        }
+
+        // New lanes along frames, as the Lane Definition Data import saves them (sap-kinds-am L01/L02, 2026-12-06).
+        var wasLanes = Groups(was, "LANE DEFINITION DATA", "Lane");
+        foreach (var (name, rows) in Groups(now, "LANE DEFINITION DATA", "Lane"))
+        {
+            rows.ForEach(x => Handled("LANE DEFINITION DATA", x));
+            if (wasLanes.TryGetValue(name, out var had))
+            {
+                had.ForEach(x => Handled("LANE DEFINITION DATA", x));
+                if (had.Count != rows.Count || had.Zip(rows).Any(p => S(p.First, "Frame") != S(p.Second, "Frame") || D(p.First, "Offset") != D(p.Second, "Offset") || D(p.First, "Width") != D(p.Second, "Width"))) No($"a change to lane {name}");
+                continue;
+            }
+            if (rows.Any(x => S(x, "LaneFrom") is not ("" or "Frame")) || rows.Select(x => (D(x, "Offset"), D(x, "Width"))).Distinct().Count() != 1) { No($"lane {name}"); continue; }
+            var laneFrames = rows.Select(x => S(x, "Frame")).ToList();
+            var (offset, width) = (D(rows[0], "Offset"), D(rows[0], "Width"));
+            Do($"add lane {name} on {string.Join(", ", laneFrames)}", e => e.AddLane(name, laneFrames, offset, width));
+        }
+        foreach (var (name, rows) in wasLanes.Where(kv => !Groups(now, "LANE DEFINITION DATA", "Lane").ContainsKey(kv.Key))) { rows.ForEach(x => Handled("LANE DEFINITION DATA", x)); No($"deleting lane {name}"); }
 
 
         // New materials: SAP2000's own defaults for the type (PropMaterial.SetMaterial), then the Engine's values where
