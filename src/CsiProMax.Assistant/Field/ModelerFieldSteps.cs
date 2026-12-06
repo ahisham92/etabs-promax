@@ -472,6 +472,18 @@ public static class ModelerFieldSteps
         finally { modeler.Rollback(CsiProMax.Model.ModelFile.FromJson(before), unsaved); }
     }
 
+    /// <summary>Whether the model is the one in the JSON snapshot, the file it was read from aside: a save into that file
+    /// since the snapshot gives it a new write time (OfflineEtabs.Rollback keeps it), and the model is still as it was
+    /// (every-command test on 00-base 2026-12-06: "the model was not put back" after the Engine saved into its .EDB).</summary>
+    private static bool SameBesidesFile(CsiProMax.Model.StructuralModel model, string snapshot)
+    {
+        var was = CsiProMax.Model.ModelFile.FromJson(snapshot);
+        var opened = model.OpenedFrom;
+        model.OpenedFrom = was.OpenedFrom;
+        try { return CsiProMax.Model.ModelFile.ToJson(model) == snapshot; }
+        finally { model.OpenedFrom = opened; }
+    }
+
     private static void Editing(FieldContext ctx, OfflineEtabs modeler)
     {
         var before = CsiProMax.Model.ModelFile.ToJson(modeler.Model);
@@ -631,7 +643,7 @@ public static class ModelerFieldSteps
         finally
         {
             modeler.Rollback(CsiProMax.Model.ModelFile.FromJson(before), unsaved);
-            ctx.Step("the Modeler's model is as it was after the Draw and Edit checks", () => FieldContext.Expect(CsiProMax.Model.ModelFile.ToJson(modeler.Model) == before, "the model was not put back"));
+            ctx.Step("the Modeler's model is as it was after the Draw and Edit checks", () => FieldContext.Expect(SameBesidesFile(modeler.Model, before), "the model was not put back"));
         }
     }
 
