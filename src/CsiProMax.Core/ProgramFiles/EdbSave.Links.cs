@@ -23,10 +23,53 @@ public static partial class EdbSave
     static readonly string[] DamperLengthKeys = ["FLDamper", "FLDLength", "FDLModulus", "FDLArea"];
 
     /// <summary>A link the Engine holds as rows of one nonlinear type's table: what AddNonlinearLink takes, or why not.</summary>
-    public static (int Type, EdbEdits.LinkCommon Common, List<EdbEdits.LinkDirection> Dirs)? LinkFromRows(StructuralModel m, string name, out string? why)
+    public static (int Type, EdbEdits.LinkCommon Common, List<EdbEdits.LinkDirection> Dirs)? LinkFromRows(StructuralModel m, string name, out string? why) =>
+        LinkFromRows(t => m.DefinitionTables?.GetValueOrDefault(t)?.Where(r => r.GetValueOrDefault("Name") == name).ToList() ?? [], out why);
+
+    /// <summary>SAP2000's Damper - Exponential form (Link Property Definitions 04 - Damper and 01 - General), kept in the
+    /// model while it was made for SAP2000 (set_model_program), as the rows of ETABS's own Damper - Exponential form:
+    /// the same link in both programs, field for field (DOF = Direction, CExp = TransCExp, FLDModulus = FDLModulus,
+    /// FLDArea = FDLArea). Null when the model holds no such SAP2000 damper.</summary>
+    public static List<Dictionary<string, string>>? SapDamperRows(StructuralModel m, string name)
+    {
+        var tables = m.DefinitionTables;
+        var general = tables?.GetValueOrDefault(DefineTables.SapLinkGeneral)?.Find(r => r.GetValueOrDefault("Link") == name);
+        var dirs = tables?.GetValueOrDefault(SapDamperTable)?.Where(r => r.GetValueOrDefault("Link") == name).ToList() ?? [];
+        if (general is null || dirs.Count == 0 || !(general.GetValueOrDefault("LinkType") ?? "").Equals("Damper - Exponential", StringComparison.OrdinalIgnoreCase)) return null;
+        var rows = new List<Dictionary<string, string>>();
+        foreach (var d in dirs)
+        {
+            var nonlinear = (d.GetValueOrDefault("NonLinear") ?? "No").Equals("Yes", StringComparison.OrdinalIgnoreCase);
+            var r = new Dictionary<string, string>(StringComparer.Ordinal) { ["Name"] = name, ["Direction"] = d.GetValueOrDefault("DOF") ?? "", ["Fixed"] = d.GetValueOrDefault("Fixed") ?? "" };
+            foreach (var (from, to) in new[] { ("TransKE", "TransKE"), ("TransCE", "TransCE"), ("RotKE", "RotKE"), ("RotCE", "RotCE"), ("DJ", "DJ") })
+                r[to] = d.GetValueOrDefault(from) ?? "";
+            if (nonlinear)
+                foreach (var (from, to) in new[] { ("TransK", "TransK"), ("TransC", "TransC"), ("CExp", "TransCExp"), ("RotK", "RotK"), ("RotC", "RotC"),
+                             ("FLDamper", "FLDamper"), ("FLDLength", "FLDLength"), ("FLDModulus", "FDLModulus"), ("FLDArea", "FDLArea") })
+                    r[to] = d.GetValueOrDefault(from) ?? "";
+            if (rows.Count == 0)
+                foreach (var k in new[] { "Mass", "Weight", "RotInert1", "RotInert2", "RotInert3", "DefLength", "DefArea", "PDM2I", "PDM2J", "PDM3I", "PDM3J", "StiffLOpt", "StiffDOpt", "StiffDFact", "Notes" })
+                    r[k] = general.GetValueOrDefault(k) ?? "";
+            rows.Add(r);
+        }
+        return rows;
+    }
+
+    const string SapDamperTable = "Link Property Definitions 04 - Damper";
+
+    /// <summary>A link given as SAP2000's damper form: what AddNonlinearLink takes, or why not (as <see cref="LinkFromRows(StructuralModel, string, out string?)"/>).</summary>
+    public static (int Type, EdbEdits.LinkCommon Common, List<EdbEdits.LinkDirection> Dirs)? SapDamperFromRows(StructuralModel m, string name, out string? why)
+    {
+        why = "no SAP2000 damper form rows";
+        if (SapDamperRows(m, name) is not { } rows) return null;
+        const string table = EtabsLinkTables.Prefix + "Damper - Exponential";
+        return LinkFromRows(t => t == table ? rows : [], out why);
+    }
+
+    static (int Type, EdbEdits.LinkCommon Common, List<EdbEdits.LinkDirection> Dirs)? LinkFromRows(Func<string, List<Dictionary<string, string>>> rowsOf, out string? why)
     {
         why = null;
-        var found = EdbEdits.NonlinearLinkTypes.Select(t => (t.Value, Rows: m.DefinitionTables?.GetValueOrDefault(EtabsLinkTables.Prefix + t.Key)?.Where(r => r.GetValueOrDefault("Name") == name).ToList() ?? []))
+        var found = EdbEdits.NonlinearLinkTypes.Select(t => (t.Value, Rows: rowsOf(EtabsLinkTables.Prefix + t.Key)))
             .Where(t => t.Rows.Count > 0).ToList();
         if (found.Count != 1) { why = found.Count == 0 ? "no rows of a type the writer knows (gap, hook, plastic Wen, rubber or friction isolator, multilinear elastic)" : "rows in more than one type's table"; return null; }
         var (type, rows) = found[0];
@@ -39,12 +82,12 @@ public static partial class EdbSave
         foreach (var r in rows)
             if (r.FirstOrDefault(kv => kv.Value.Length > 0 && !known.Contains(kv.Key)) is { Key: { } extra }) { why = $"a value the writer does not know yet ({extra})"; return null; }
         var first = rows[0];
-        if (new[] { "RotInert1", "RotInert2", "RotInert3", "PDM3I", "PDM3J" }.Any(k => !ZeroOrBlank(first, k))
+        if (new[] { "RotInert1", "RotInert2", "RotInert3" }.Any(k => !ZeroOrBlank(first, k))
             || !(Blank(first, "StiffLOpt") || first["StiffLOpt"] == "Effective from Zero") || !(Blank(first, "StiffDOpt") || first["StiffDOpt"] == "Initial")
             || !(Blank(first, "StiffDFact") || Num(first, "StiffDFact") == 1))
-        { why = "rotational inertia, P-Delta M3 or stiffness options other than ETABS's defaults"; return null; }
+        { why = "rotational inertia or stiffness options other than ETABS's defaults"; return null; }
         var c = new EdbEdits.LinkCommon(first.GetValueOrDefault("Notes") ?? "", Num(first, "Mass") ?? 0, Num(first, "Weight") ?? 0, Num(first, "PDM2I") ?? 0, Num(first, "PDM2J") ?? 0,
-            Num(first, "DefLength") ?? double.NaN, Num(first, "DefArea") ?? double.NaN);
+            Num(first, "DefLength") ?? double.NaN, Num(first, "DefArea") ?? double.NaN, Num(first, "PDM3I") ?? 0, Num(first, "PDM3J") ?? 0);
         var dirs = new List<EdbEdits.LinkDirection>();
         foreach (var g in rows.GroupBy(r => r.GetValueOrDefault("Direction") ?? ""))
         {
@@ -195,6 +238,14 @@ public static partial class EdbSave
         return names.Where(n => LinkFromRows(target, n, out _) is not null).Concat(linear).ToHashSet(StringComparer.Ordinal);
     }
 
+    /// <summary>New links a save writes from SAP2000's damper form.</summary>
+    static HashSet<string> SapDampers(StructuralModel before, StructuralModel target)
+    {
+        var had = PropertyDefs.Links(before).Select(l => l.Name).ToHashSet(StringComparer.Ordinal);
+        return PropertyDefs.Links(target).Where(l => l.Type == "DAMPER" && !had.Contains(l.Name) && SapDamperFromRows(target, l.Name, out _) is not null)
+            .Select(l => l.Name).ToHashSet(StringComparer.Ordinal);
+    }
+
     /// <summary>The written link record read back as its form's rows (the inverse of AddNonlinearLink), for the proof.</summary>
     static List<Dictionary<string, string>>? LinkRowsOf(ProgramModel file, string name, int type)
     {
@@ -227,7 +278,8 @@ public static partial class EdbSave
             {
                 r["Notes"] = f[2].Text; r["Mass"] = N(f[4].Double); r["Weight"] = N(f[6].Double);
                 r["PDM2I"] = N(f[16].Items![0].Double); r["PDM2J"] = N(f[16].Items![1].Double); r["DefLength"] = N(f[34].Double); r["DefArea"] = N(f[35].Double);
-                foreach (var k in new[] { "RotInert1", "RotInert2", "RotInert3", "PDM3I", "PDM3J" }) r[k] = "0";
+                r["PDM3I"] = N(f[16].Items![2].Double); r["PDM3J"] = N(f[16].Items![3].Double);
+                foreach (var k in new[] { "RotInert1", "RotInert2", "RotInert3" }) r[k] = "0";
                 (r["StiffLOpt"], r["StiffDOpt"], r["StiffDFact"]) = ("Effective from Zero", "Initial", "1");
             }
             if (type == 8)
@@ -263,6 +315,21 @@ public static partial class EdbSave
             foreach (var row in target.DefinitionTables![table].Where(r => r.GetValueOrDefault("Name") == name))
                 if (!back.Any(b => Holds(b, row)))
                     yield return $"link property {name}: the {table} row {string.Join(", ", row.Where(kv => kv.Value.Length > 0 && kv.Key != "GUID").Select(kv => kv.Key + "=" + kv.Value))} is not in the file";
+        }
+    }
+
+    /// <summary>SAP2000 dampers written as ETABS's own (SapDamperRows): each ETABS row they make is in the record read back.</summary>
+    static IEnumerable<string> SapDamperDifferences(StructuralModel target, ICollection<string> links, byte[] written)
+    {
+        if (links.Count == 0) yield break;
+        var file = ProgramModel.Open(ProgramFile.Read(written));
+        foreach (var name in links.Order(StringComparer.Ordinal))
+        {
+            var back = LinkRowsOf(file, name, 2);
+            if (back is null) { yield return $"link property {name} is not in the file as an exponential damper"; continue; }
+            foreach (var row in SapDamperRows(target, name) ?? [])
+                if (!back.Any(b => Holds(b, row)))
+                    yield return $"link property {name}: SAP2000's damper row {string.Join(", ", row.Where(kv => kv.Value.Length > 0).Select(kv => kv.Key + "=" + kv.Value))} is not in the file";
         }
     }
 

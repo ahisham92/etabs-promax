@@ -387,6 +387,11 @@ public static class CaseTools
         var link = Offline(e);
         var kind = a.Need("kind").ToLowerInvariant();
         if (!AnalysisDefs.LoadKinds.Contains(kind)) throw new ToolInputException($"There is no load kind '{kind}'. Kinds: {string.Join(", ", AnalysisDefs.LoadKinds)}.");
+        // ETABS 23.2 has no strain load on frames or shells: no API call, no table and no Assign > Frame Loads item (request
+        // 21 on Ahmed's PC, 2026-12-06). An ETABS model takes only ETABS's input (Ahmed 2026-12-05), so a strain load is
+        // SAP2000's and SAFE's only: a model made for one of them (set_model_program) takes it.
+        if (kind.EndsWith("strain", StringComparison.Ordinal) && link.Model.Target is ProgramOptions.Etabs or "")
+            throw new ToolInputException($"{StructuralModel.TargetName(ProgramOptions.Etabs)} has no strain loads: they are {StructuralModel.TargetName(ProgramOptions.Sap2000)}'s. Make the model for it first (set_model_program).");
         var pattern = a.Need("pattern");
         if (!link.Model.LoadPatterns.Exists(p => p.Name == pattern)) throw new ToolInputException($"There is no load pattern '{pattern}'.");
         if (link.Model.LoadPatterns.First(p => p.Name == pattern).Auto is not null && kind.StartsWith("joint"))

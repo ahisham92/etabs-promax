@@ -15,8 +15,10 @@ public sealed partial class EdbEdits
     public sealed record LinkDirection(int Dof, double KE, double CE, double? K, IReadOnlyList<double> Values, IReadOnlyList<(double Displ, double Force)> Points);
 
     /// <summary>What the link's first row gives for the whole link: notes, mass, weight, the P-Delta M2 at I and J, and the
-    /// length and area for line and area springs (fields 34 and 35, 1 m and 1 m² in I01, kept as the linear link has them).</summary>
-    public sealed record LinkCommon(string Notes, double Mass, double Weight, double PDM2I, double PDM2J, double DefLength, double DefArea);
+    /// length and area for line and area springs (fields 34 and 35, 1 m and 1 m² in I01, kept as the linear link has them).
+    /// P-Delta M3 at I and J follow M2 in field 16 (W03 of request 21, PropLink.SetPDelta 0.25 0.75 0.25 0.75: field 16 holds
+    /// M2I, M2J, M3I, M3J in that order).</summary>
+    public sealed record LinkCommon(string Notes, double Mass, double Weight, double PDM2I, double PDM2J, double DefLength, double DefArea, double PDM3I = 0, double PDM3J = 0);
 
     /// <summary>Link types by the number field 3 holds (I01): 3 gap, 4 hook, 5 plastic (Wen), 6 rubber isolator, 7
     /// friction isolator, 8 multilinear elastic.</summary>
@@ -80,6 +82,9 @@ public sealed partial class EdbEdits
         SetDouble(f[6], common.Weight);
         SetDouble(f[16].Items![0], common.PDM2I);
         SetDouble(f[16].Items![1], common.PDM2J);
+        if (f[16].Items!.Count != 4) throw NoTemplate("a link with P-Delta M2 and M3 at I and J (W03)");
+        SetDouble(f[16].Items![2], common.PDM3I);
+        SetDouble(f[16].Items![3], common.PDM3J);
         if (type == 5) for (var i = 0; i < 6; i++) { SetDouble(p[6 + i], 0); SetDouble(p[12 + i], 2); }
         foreach (var d in dirs)
         {
