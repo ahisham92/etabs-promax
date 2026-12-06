@@ -807,6 +807,15 @@ public static partial class EdbSave
                 Do($"add nonprismatic section {f.Name} of {segments.Count} segment(s)", e => { e.AddNonprismaticSection(f.Name, segments); e.SetFrameSectionModifiers(f.Name, npMods); });
                 continue;
             }
+            // A steel angle (EdbEdits.AddSteelAngle, V01 of the big test; every-button test 2026-12-06, CPM-ANGLE), on the same
+            // copy as a steel I; legs or thicknesses that differ are refused by name there.
+            if (f.Shape == "Steel Angle" && (was.FrameSections.LastOrDefault(Rect) ?? was.FrameSections.LastOrDefault()) is { } angleLike)
+            {
+                if (f.Number("D") is not { } ad || f.Number("B") is not { } ab || f.Number("TF") is not { } atf || f.Number("TW") is not { } atw) { No($"frame section {f.Name} ({f.Shape})"); continue; }
+                var amods = FrameModifiers(f.Lines);
+                Do($"add {f.Shape} {f.Name}", e => { e.AddSteelAngle(f.Name, angleLike.Name, f.Material, ad, ab, atf, atw); e.SetFrameSectionModifiers(f.Name, amods); });
+                continue;
+            }
             // A steel I with equal flanges or a steel pipe, built on a copy of the last frame section of the file
             // (EdbEdits.AddSteelSection; shear areas accepted not ETABS's own, Ahmed 2026-12-06 06:58 UTC).
             if (f.Shape is "Steel I/Wide Flange" or "Steel Pipe" && (was.FrameSections.LastOrDefault(Rect) ?? was.FrameSections.LastOrDefault()) is { } anyLike)
