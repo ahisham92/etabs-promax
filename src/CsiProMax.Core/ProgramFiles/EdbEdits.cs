@@ -300,7 +300,22 @@ public sealed partial class EdbEdits
         bool Alone(Value j, int story) => Is(j, "Joint", 8) && j.Items![JStory].Number == story && j.Items[JForces].Items is null
             && (story == baseLevel ? j.Items[JRestraint].Class == "JointRestraint" && j.Items[JRestraint].Format == 1 && j.Items[JRestraint].Items![2].Items?.Count == 6 : j.Items[JRestraint].Class is null)
             && j.Items[JConnected].Number == 1 && Connections(j).Types.Items is [{ Number: FrameObject }];
-        var jointTemplates = new[] { bottom, top }.Select(story => (story == baseLevel ? joints.LastOrDefault(j => Alone(j, story)) : OnStoryOrNear(joints, story, Alone))
+        // A model with no column alone on a level (00-base, every-command test 2026-12-06): a free joint of that level
+        // joined only to frames is copied, made one of a column alone as ETABS made joints 29 and 30 of its own new column
+        // at a free plan point (29 of series 2): one object connected, field 20's flags 2 to 9 at 0, the others as the copy.
+        var madeAlone = new HashSet<Value>();
+        bool Framed(Value j, int story) => Is(j, "Joint", 8) && j.Items![JStory].Number == story && j.Items[JForces].Items is null && j.Items[JRestraint].Class is null
+            && j.Items[JConnected].Number >= 1 && Connections(j).Types.Items is { Count: > 0 } types && types.All(t => t.Number == FrameObject)
+            && Connections(j).Numbers.Items?.Count == types.Count && j.Items[20].Items is { Count: >= 10 };
+        Value? AloneOrFramed(int story)
+        {
+            if (story == baseLevel) return joints.LastOrDefault(j => Alone(j, story));
+            if (OnStoryOrNear(joints, story, Alone) is { } alone) return alone;
+            if (OnStoryOrNear(joints, story, Framed) is not { } framed) return null;
+            madeAlone.Add(framed);
+            return framed;
+        }
+        var jointTemplates = new[] { bottom, top }.Select(story => AloneOrFramed(story)
             ?? throw NoTemplate($"a joint of a column alone on story level {story}")).ToList();
         bool Plain(Value f, bool strict) => Is(f, "Frame", 17) && f.Items![FKind].Number == ColumnKind && f.Items[FModifier].Class is null && (!strict || f.Items[FOffset].Class is null)
             && (!strict || f.Items[FRebarRatio].Class is null) && (!strict || f.Items[FPointLoads].Items is null && f.Items[FLoads].Items is null && f.Items[FLoads2].Items is null)
@@ -354,6 +369,14 @@ public sealed partial class EdbEdits
             }
             var joint = Fresh(like);
             var f = joint.Items!;
+            if (madeAlone.Contains(like))
+            {
+                f[JConnected].Number = 1;
+                for (var k = 2; k <= 9; k++) f[20].Items![k].Number = 0;
+                var (types, numbers) = Connections(joint);
+                types.Items!.RemoveRange(1, types.Items.Count - 1);
+                numbers.Items!.RemoveRange(1, numbers.Items.Count - 1);
+            }
             SetText(f[JName], FirstFreeNumber(joints, JName));
             f[JNumber].Number = point;
             f[JStory].Number = story;
@@ -404,6 +427,9 @@ public sealed partial class EdbEdits
         frame.Field("One")!.Number = 0;
         frame.Field("Number")!.Number = 0;
         var mesh = g[FAutoMesh].Items![11].Items?.ElementAtOrDefault(3)?.Items;
+        // A column copied from a model with no meshed record (29 of series 2, on 10-unlocked): ETABS's own new column kept
+        // the auto mesh record of the column it is like, unchanged.
+        if (mesh is null && g[FAutoMesh].Items![11].Items is null or { Count: < 4 }) { frames.Add(frame); Changed(); return name; }
         if (mesh is not { Count: > 94 }) throw NoTemplate("a column's auto mesh record");
         // 31.75 mm in the file's length unit: the auto mesh record's field 8 holds 76.2 mm (3 in) in every model seen, 76.2
         // in a millimetre file and 0.0762 in Ahmed's run copy, in metres (R02, 2026-12-05).
@@ -2134,6 +2160,22 @@ public sealed partial class EdbEdits
     }
 
     const int FCardinalFlag = 61;
+
+    /// <summary>Gives a new beam the cardinal point of a beam drawn in ETABS's window: the point alone, with no offset
+    /// record and the stiffness flag left at 0, as the beams ETABS 23.2 drew on Ahmed's run copy hold CARDINALPT 8 (B608,
+    /// B611, B613) with no TRANSFORMSTIFF and no OFFSETSYS line.</summary>
+    public void SetDrawnCardinalPoint(string frame, int point)
+    {
+        if (point is < 1 or > 11) throw Refused($"cardinal point {point}");
+        var record = Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", 17);
+        if (record.Items![FOffset].Class is not null || record.Items[FCardinalFlag].Number != 0) throw Refused($"frame {frame}, copied with an insertion offset");
+        record.Field("CardinalPoint")!.Number = point;
+        Changed();
+    }
+
+    /// <summary>A frame's cardinal point as the file holds it.</summary>
+    public int CardinalPointOf(string frame)
+        => (int)Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", 17).Field("CardinalPoint")!.Number;
 
 
     List<Value> PropertyList(string list, string what) => Model.Section(PropertiesSection).Field(list)?.Items ?? throw NoTemplate(what);
