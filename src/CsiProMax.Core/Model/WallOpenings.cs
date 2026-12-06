@@ -34,9 +34,11 @@ public static class WallOpenings
         if (corners.Count < 3) throw new ArgumentException("A wall opening has 3 corners or more: [[x, y, z], ...].");
         if (corners.Any(c => !double.IsFinite(c.X) || !double.IsFinite(c.Y) || !double.IsFinite(c.Z))) throw new ArgumentException("Each corner is three numbers.");
         _ = Plane(corners) ?? throw new ArgumentException("A wall opening's corners lie in one upright plane and enclose an area.");
-        var label = ModelEdit.NextName(m.Areas.Select(a => a.Label), "W");
+        // ETABS keeps a wall opening as a null area labelled A (AREA "A28" AREA 4 ..., OPENING "Yes": R35 on Ahmed's run
+        // copy, 2026-12-06), so the Engine does too, and the label is free of the file's other openings as well.
+        var label = ModelEdit.NextName(m.Areas.Select(a => a.Label).Concat(SlabDefs.Openings(m).Select(o => o.Name)), "A");
         var (story, names, below) = Place(m, corners);
-        m.Areas.Add(new AreaObject { Label = label, Kind = AreaKind.Wall, PointNames = names, StoriesBelow = below });
+        m.Areas.Add(new AreaObject { Label = label, Kind = AreaKind.Null, PointNames = names, StoriesBelow = below });
         m.AreaAssigns.Add(new AreaAssign { Label = label, Story = story, Extra = [["OPENING", "\"Yes\""]] });
         return label + "@" + story;
     }
@@ -62,7 +64,9 @@ public static class WallOpenings
     {
         var made = new List<string>();
         var openings = m.AreaAssigns.Where(SlabDefs.IsOpening).Select(a => (a, area: m.Areas.Find(x => x.Label == a.Label)))
-            .Where(x => x.area is not null).Select(x => Corners(m, x.area!, x.a.Story)).ToList();
+            .Where(x => x.area is not null).Select(x => Corners(m, x.area!, x.a.Story))
+            // and those read from a file, kept as ETABS's own AREA lines (an opening is a null area there: R35).
+            .Concat(SlabDefs.OpeningAreas(m).Where(o => o.Area.PointNames.All(n => m.Point(n) is not null)).Select(o => Corners(m, o.Area, o.Story))).ToList();
         foreach (var (label, story) in walls.ToList())
         {
             var (area, rect) = WallRect(m, label, story);
@@ -97,7 +101,7 @@ public static class WallOpenings
                     (double, double) P(double u) => (rect.X1 + cx * u, rect.Y1 + cy * u);
                     var (ax, ay) = P(us[i]); var (bx, by) = P(us[i + 1]);
                     var (top, names, below) = Place(m, [(ax, ay, zs[k]), (bx, by, zs[k]), (bx, by, zs[k + 1]), (ax, ay, zs[k + 1])]);
-                    var piece = ModelEdit.NextName(m.Areas.Select(a => a.Label), "W");
+                    var piece = ModelEdit.NextName(m.Areas.Select(a => a.Label).Append(label), "W"); // never the divided wall's own label
                     m.Areas.Add(new AreaObject { Label = piece, Kind = AreaKind.Wall, PointNames = names, StoriesBelow = below });
                     m.AreaAssigns.Add(new AreaAssign
                     {
