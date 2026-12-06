@@ -606,12 +606,12 @@ public static partial class EdbSave
             // the Engine's; its modifiers and a beam's bar materials and covers are then set to the Engine's own.
             var bars = DefineTables.Rebar(now, f.Name);
             // From a section the save keeps (a section renamed in the Engine reads as deleted plus added: CPM-B300 -> CPM-B350).
-            bool Kept(FrameSection w) => now.FrameSections.Any(n => n.Name == w.Name);
-            var kin = was.FrameSections.Where(w => Rect(w) && Kept(w) && w.Material == f.Material && DefineTables.Rebar(was, w.Name)?.GetValueOrDefault("TYPE") == bars?.GetValueOrDefault("TYPE")).ToList();
+            bool KeptSection(FrameSection w) => now.FrameSections.Any(n => n.Name == w.Name);
+            var kin = was.FrameSections.Where(w => Rect(w) && KeptSection(w) && w.Material == f.Material && DefineTables.Rebar(was, w.Name)?.GetValueOrDefault("TYPE") == bars?.GetValueOrDefault("TYPE")).ToList();
             var like = Like(kin, f, ["D", "B"]) ?? kin.LastOrDefault();
             // A material with no rectangle of its own yet (just added): a rectangle of another concrete, given this material.
             var otherMaterial = like is null;
-            like ??= was.FrameSections.LastOrDefault(w => Rect(w) && Kept(w) && DefineTables.Rebar(was, w.Name)?.GetValueOrDefault("TYPE") == bars?.GetValueOrDefault("TYPE"));
+            like ??= was.FrameSections.LastOrDefault(w => Rect(w) && KeptSection(w) && DefineTables.Rebar(was, w.Name)?.GetValueOrDefault("TYPE") == bars?.GetValueOrDefault("TYPE"));
             // A concrete trapezoid (Ahmed 2026-12-05: accepted with the torsion constant not ETABS's own, EdbEdits.AddTrapezoidSection),
             // from a column rectangle with bars, of the same material where the file has one.
             if (f.Shape.Equals("Concrete Trapezoid", StringComparison.OrdinalIgnoreCase) && f.Number("D") is { } td && f.Number("B") is { } tb && f.Number("BB") is { } tbb)
