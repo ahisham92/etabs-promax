@@ -27,6 +27,7 @@ static class EdbAssignRowsTests
             ("a frame's added mass and output stations", [("assign_frame_data", "{\"objects\":[" + Beam + "],\"tables\":{\"Frame Assignments - Additional Mass\":[{\"AddedMass\":\"0.05\"}],\"Frame Assignments - Output Stations\":[{\"StationOpt\":\"Min Stations\",\"MinStations\":\"7\"}]}}")]),
             ("an area's added mass", [("assign_shell_data", "{\"objects\":[" + Floor + "],\"tables\":{\"Area Assignments - Additional Mass\":[{\"AddedMass\":\"0.02\"}]}}")]),
             ("an area's edge release (SAP2000's table) and auto edge constraint", [("assign_shell_data", "{\"objects\":[" + Floor + "],\"tables\":{\"Area Edge Release Assignments\":[{\"Edge\":\"1\",\"ReleasedDOF\":\"Moment\",\"StiffRot\":\"0\"}],\"Area Assignments - Auto Edge Constraints\":[{\"Constraint\":\"Yes\"}]}}")]),
+            ("an area's local axes row (SAP2000's form) as the area's angle", [("assign_shell_data", "{\"objects\":[" + Floor + "],\"tables\":{\"Area Assignments - Local Axes\":[{\"Angle\":\"30\"}]}}")]),
             ("a joint's added mass", [("assign_joint_data", "{\"objects\":[\"546@Base\"],\"tables\":{\"Joint Assignments - Additional Mass\":[{\"MassXY\":\"1.5\",\"MassZ\":\"0\"}]}}")]),
             ("a joint panel zone (SAP2000's table)", [("assign_joint_data", "{\"objects\":[\"546@Tunnel ROOF\"],\"tables\":{\"Joint Panel Zone Assignments\":[{\"PZFrom\":\"Elastic\",\"DoublerPl\":\"0\",\"PZConnect\":\"Beams to Other Objects\",\"AxesFrom\":\"Column\"}]}}")]),
         };

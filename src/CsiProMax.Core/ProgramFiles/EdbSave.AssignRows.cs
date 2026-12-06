@@ -67,6 +67,30 @@ public static partial class EdbSave
         }
     }
 
+    /// <summary>An area's Local Axes row (Angle only, as SAP2000's form gives it; every-button test 2026-12-06 on F695)
+    /// becomes the area's ANG word, which the writer turns as it does any area angle.</summary>
+    static void AreaLocalAxesToText(StructuralModel m)
+    {
+        const string table = "Area Assignments - Local Axes";
+        foreach (var a in m.AreaAssigns)
+        {
+            if (a.Tables?.FirstOrDefault(t => t.Key.Equals(table, StringComparison.OrdinalIgnoreCase)) is not { Key: { } key, Value: [var row] }) continue;
+            if (row.Any(kv => kv.Value.Length > 0 && kv.Key is not ("Angle" or "UniqueName" or "Label" or "Story" or "GUID"))) continue;
+            if (!E2kText.TryNumber(row.GetValueOrDefault("Angle") ?? "", out var angle)) continue;
+            var placed = false;
+            foreach (var line in a.Extra)
+                for (var i = 0; i + 1 < line.Count; i++)
+                    if (line[i] == "ANG")
+                    {
+                        if (!placed) { line[i + 1] = E2kText.Number(angle); placed = true; }
+                        else { line.RemoveRange(i, 2); i--; }
+                    }
+            if (!placed && angle != 0) a.Extra.Add(["ANG", E2kText.Number(angle)]);
+            a.Tables!.Remove(key);
+            if (a.Tables.Count == 0) a.Tables = null;
+        }
+    }
+
     /// <summary>The writer's steps for the rows the records hold, where the Engine's differ from the file's by meaning.</summary>
     static void AssignRowSteps(StructuralModel before, StructuralModel now, EdbModel.ObjectNames names, List<(string What, Action<EdbEdits> Step)> plan, List<string> edits, List<string> refused)
     {
