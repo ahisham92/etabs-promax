@@ -36,5 +36,19 @@ static class YResultsTests
             Check(cli.Contains("case \"y-results\":") && cli.Contains("EtabsY.EtabsResults.Open("), "cpm y-results opens the results with the reader");
             Check(cli.Contains("case \"y-compare\":") && cli.Contains("\"Max\" ? -1"), "cpm y-compare checks the reader against the API-read results, multi-step envelopes included");
         });
+
+        yield return ("Structa's results reader: Run reads joint results from the .Y files only after one case matches the program's own", () =>
+        {
+            var root = SourceText.Root();
+            var tools = Path.Combine(root, "src/CsiProMax.Assistant/Tools");
+            var y = File.ReadAllText(Path.Combine(tools, "YJointResults.cs"));
+            Check(y.Contains("\"Single Value\"") && y.Contains("\"Max\"") && y.Contains("\"Mode\""), "the .Y rows are laid out as the program's own (single, multi-step envelope, modes)");
+            var numeric = File.ReadAllText(Path.Combine(tools, "NumericResults.cs"));
+            Check(numeric.Contains("FromY(") && numeric.Contains("YJointResults.Differs("), "a check case is read through the API and compared before the .Y files are trusted");
+            var run = File.ReadAllText(Path.Combine(tools, "EngineRun.cs"));
+            Check(run.Contains("YFromFiles()") && run.Contains("numeric.YModel"), "Run uses the .Y files when the setting is on");
+            var settings = File.ReadAllText(Path.Combine(root, "src/CsiProMax.Assistant/Panel/Settings/AgentSettings.cs"));
+            Check(settings.Contains("ResultsFromProgramFiles { get; set; } = true"), "reading from the program's files is the default");
+        });
     }
 }

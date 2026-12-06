@@ -86,6 +86,12 @@ public static class EngineRun
     private static bool _cancel;
 
     /// <summary>Settings &gt; Runs: whether a Run leaves the program open with the analysed model (Ahmed 2026-11-27, for now).</summary>
+    /// <summary>
+    /// Whether a run takes the joint results from the program's own result files (.Y) after checking one load case
+    /// against the API: Settings &gt; Runs, on by default (Ahmed 2026-12-06: the program's path is the default and fast).
+    /// </summary>
+    public static Func<bool> YFromFiles { get; set; } = () => { try { return CsiProMax.Settings.AgentSettings.Load().ResultsFromProgramFiles; } catch (Exception ex) when (ex is not OutOfMemoryException) { return true; } };
+
     public static Func<bool> KeepOpenSetting { get; set; } = () => { try { return CsiProMax.Settings.AgentSettings.Load().KeepProgramOpenAfterRun; } catch (Exception ex) when (ex is not OutOfMemoryException) { return false; } };
 
     // The pack written by the last run: of which model, at which revision (removed when the model moves on).
@@ -618,9 +624,13 @@ public static class EngineRun
                     var analysedFile = AnalysedStampFile(folder, copyName);
                     DateTime? analysedAt = File.Exists(analysedFile) ? File.GetLastWriteTimeUtc(analysedFile) : null;
                     numeric = new NumericResults.Writer(resultsFolder, AnalysedStampOf(folder, copyName) ?? stamp, caseNames, what => mon.Progress("results", what), analysedAt, Path.Combine(folder, "results read trace.txt"));
+                    // The joint results from the program's own result files when they are the program's (Ahmed 2026-12-06,
+                    // Structa's reader): checked against one load case read through the API first (YJointResults).
+                    if (program.Key == "etabs" && YFromFiles()) numeric.YModel = Path.Combine(folder, copyName + ScratchProgram.ModelExtension(program));
                     try
                     {
                         numericCalls = numeric.Probe(window.Link, wantedCalls);
+                        if (numeric.YNote is { } yNote) { lock (Gate) Lines.Add(yNote); Say(yNote); }
                         // Said now, not after the tables: a call that did not work is read as a table, which takes far longer.
                         foreach (var f in numeric.Failures) lock (Gate) Lines.Add("Not read by numbers (read as a table instead): " + f);
                         // The disk the results need against what is free, said before the long read (gap list 2026-12-02).
