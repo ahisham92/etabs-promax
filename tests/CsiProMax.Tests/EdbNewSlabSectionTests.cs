@@ -11,7 +11,8 @@ static class EdbNewSlabSectionTests
         // A material and a section the Engine renamed after they were saved (define_material / define_frame_section with
         // "was"): the copy for the new name is made from one the save keeps (every-button test 2026-12-06).
         const string renames = """define_material|{"name":"CPM-C40","fc":40000,"elastic_modulus":35000000};;SAVE;;define_material|{"name":"CPM-C45","was":"CPM-C40","fc":45000,"elastic_modulus":36000000};;define_frame_section|{"name":"CPM-B300","kind":"beam","depth":0.6,"width":0.3,"material":"CPM-C45"};;SAVE;;define_frame_section|{"name":"CPM-B350","was":"CPM-B300","kind":"beam","depth":0.65,"width":0.35,"material":"CPM-C45"};;SAVE""";
-        foreach (var (title, steps) in new[] { ("edb save: a floor of a new slab section and a wall of a new wall section, both on a new story of the run copy, are written", script), ("edb save: a material and a section renamed after their save are written on the run copy", renames) })
+        foreach (var (title, steps) in new[] { ("edb save: a floor of a new slab section and a wall of a new wall section, both on a new story of the run copy, are written", script), ("edb save: a material and a section renamed after their save are written on the run copy", renames),
+            ("edb save: a new diaphragm and pier label given to a floor and a wall in the same save are written on the run copy", """define_diaphragm|{"name":"CPM-D2","semi_rigid":true};;assign_diaphragm_data|{"objects":["F57@LVL 02-TOC"],"diaphragm":"CPM-D2"};;define_pier_spandrel|{"kind":"pier","name":"CPM-P1"};;assign_pier_spandrel_data|{"objects":["W29@ST-00-GF-TOC"],"pier":"CPM-P1"};;SAVE""") })
         yield return (title, () =>
         {
             var work = Path.Combine(Path.GetTempPath(), "cpm-scratch-" + Guid.NewGuid().ToString("N") + ".EDB");
