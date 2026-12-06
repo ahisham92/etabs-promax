@@ -616,7 +616,7 @@ public static partial class EdbSave
         @"^(add concrete |add frame section |section .+: rebar$|add load pattern |add linear add combination |add linear static case |add point spring |add area spring |add slab property |add group |delete frame |delete area )"
         + @"|^joint .+: (pinned|fixed)$|: force in |^area .+: property |^frame .+: section |^area .+: -?[0-9][0-9.eE+-]* in |^frame .+: (-?[0-9][0-9.eE+-]*|(UNIFF|TRAPF) GRAV) in "
         + @"|^new beam .+ at .+: [^()]+( \(with its new joints\))?$|^new area .+ at .+: floor [^()]+ \(with its new corner joints\)$"
-        + @"|^move point .+, beam .+ relabelled |^relabel [0-9]+ frames and [0-9]+ areas$|^remove the loads in pattern |^delete load (pattern|case) |^new frame .+: (release|modifiers) |^area .+: area spring |^joint .+: point spring |^(area|frame) .+: modifiers |^frame .+: release |^area .+: temperature |^delete combination |^slab property .+ thickness "
+        + @"|^add strip |^move point .+, beam .+ relabelled |^relabel [0-9]+ frames and [0-9]+ areas$|^remove the loads in pattern |^delete load (pattern|case) |^new frame .+: (release|modifiers) |^area .+: area spring |^joint .+: point spring |^(area|frame) .+: modifiers |^frame .+: release |^area .+: temperature |^delete combination |^slab property .+ thickness "
         + @"|^new column |^add wall property |^add (drop|footing|mat) slab property |^new area .+ at .+: (wall [^()]+ \(with its new corner joints\)|opening)$|^frame .+: (UNIFF|TRAPF) [123] in |^frame .+: point load ",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
