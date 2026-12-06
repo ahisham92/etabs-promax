@@ -67,6 +67,9 @@ public sealed class BridgeServer
     private readonly ToolRegistry _registry;
 
     public ToolRegistry Registry => _registry;
+
+    /// <summary>The program of the model the window works on now (ToolPrograms.TargetOf): the chat sees only its tools.</summary>
+    public string Target => CsiProMax.Assistant.Tools.ToolPrograms.TargetOf(_dispatcher.Link);
     private readonly EtabsDispatcher _dispatcher;
     private readonly CancellationTokenSource _cts = new();
     private readonly string _etabsVersion;

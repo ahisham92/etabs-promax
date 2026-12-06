@@ -50,7 +50,7 @@ public static class EtabsDefineTools
             """{"type":"object","required":["section","lines"],"properties":{"section":{"type":"string"},"name":{"type":"string"},"was":{"type":"string"},"lines":{"type":"array","items":{"type":"string"}}}}""",
             Ask.Changes, DefineItem, a => $"{a.Text("section")}: {a.Text("name")}"),
         new("convert_combo_to_nonlinear",
-            "Define > Load Combinations > Convert Combos to Nonlinear Cases, as ETABS 23.2 does it: the combination becomes a Nonlinear Static load case '<combo>-NL' (its load patterns with their factors, P-Delta, full load, final state, iterative event-to-event), and the combination then holds that case alone.", // ETABS itself
+            "Define > Load Combinations > Convert Combos to Nonlinear Cases, as ETABS 23.2 does it: the combination becomes a Nonlinear Static load case '<combo>-NL' (its load patterns with their factors, P-Delta, full load, final state, iterative event-to-event), and the combination then holds that case alone. On a SAP2000 model the combination is kept as it is, as SAP2000 26.3 keeps it (pile N01 capture, 2026-12-06).", // ETABS itself
             """{"type":"object","required":["name"],"properties":{"name":{"type":"string"}}}""",
             Ask.Changes, ConvertCombo, a => $"Convert {a.Text("name")} to a nonlinear case"),
     ];
@@ -178,6 +178,10 @@ public static class EtabsDefineTools
             lines.Add(["RESULTSSAVED", E2kText.Quote("Final")]);
             lines.Add(["SOLUTIONSCHEME", E2kText.Quote("Iterative Events"), "MAXTOTALSTEPS", "200", "MAXNULLSTEPS", "50", "MAXEVENTSPERSTEP", "24"]);
             m.LoadCases.Add(new LoadCase { Name = nl, Lines = lines });
+            // SAP2000 adds the nonlinear static case and leaves the combination as it was (sap-kinds-am N01, SAP2000 26.3,
+            // Ahmed's PC 2026-12-06: ULT still DEAD 1.2 + Live 1.7 after ULT-NL was made).
+            if (m.Target == ProgramOptions.Sap2000)
+                return new JsonObject { ["done"] = $"{nl} is a new nonlinear static case made from {name}; {name} is kept as it was", ["case"] = nl };
             combo.Lines = [combo.Lines.FirstOrDefault(l => l.Count > 0 && l[0] == "TYPE") ?? ["TYPE", E2kText.Quote("Linear Add")], ["LOADCASE", E2kText.Quote(nl), "SF", "1"],
                 .. combo.Lines.Where(l => l.Count > 0 && l[0] is not ("TYPE" or "LOADCASE" or "LOADCOMBO"))];
             return new JsonObject { ["done"] = $"{name} is now the nonlinear static case {nl}", ["case"] = nl };

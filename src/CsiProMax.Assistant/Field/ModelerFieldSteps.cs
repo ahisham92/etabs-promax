@@ -472,6 +472,18 @@ public static class ModelerFieldSteps
         finally { modeler.Rollback(CsiProMax.Model.ModelFile.FromJson(before), unsaved); }
     }
 
+    /// <summary>Whether the model is the one in the JSON snapshot, the file it was read from aside: a save into that file
+    /// since the snapshot gives it a new write time (OfflineEtabs.Rollback keeps it), and the model is still as it was
+    /// (every-command test on 00-base 2026-12-06: "the model was not put back" after the Engine saved into its .EDB).</summary>
+    private static bool SameBesidesFile(CsiProMax.Model.StructuralModel model, string snapshot)
+    {
+        var was = CsiProMax.Model.ModelFile.FromJson(snapshot);
+        var opened = model.OpenedFrom;
+        model.OpenedFrom = was.OpenedFrom;
+        try { return CsiProMax.Model.ModelFile.ToJson(model) == snapshot; }
+        finally { model.OpenedFrom = opened; }
+    }
+
     private static void Editing(FieldContext ctx, OfflineEtabs modeler)
     {
         var before = CsiProMax.Model.ModelFile.ToJson(modeler.Model);
@@ -584,8 +596,10 @@ public static class ModelerFieldSteps
                     a => FieldContext.Expect(a["frames"]!.AsArray().Count == 4 * 3 + 5, "a 4-panel truss was expected: " + a.ToJsonString()),
                     "tool add_template, Edit > Add to Model from Template > 2D Truss");
                 ctx.Refused("add_template", $$"""{"kind":"2d_wall","top_story":{{Q(top)}},"bottom_story":{{Q(top)}},"bays":1,"bay_width":3,"section":"No such wall"}""", "no wall section", "tool add_template says no to a wall section the model does not have");
+                // Over the model's own grid lines, with an edge round them, so a real model with one grid line each way
+                // (Ahmed's run copy has none but the test's CPM-X and CPM-Y) still gets floors.
                 if (slabSec is not null)
-                    ctx.Tool("add_template", $$$"""{"kind":"flat_slab","top_story":{{{Q(top)}}},"bottom_story":{{{Q(top)}}},"use":{"column":{{{Q(section)}}},"slab":{{{Q(slabSec)}}}},"quick":{"drop_panels":false,"restraints":"none"}}""",
+                    ctx.Tool("add_template", $$$"""{"kind":"flat_slab","top_story":{{{Q(top)}}},"bottom_story":{{{Q(top)}}},"use":{"column":{{{Q(section)}}},"slab":{{{Q(slabSec)}}}},"quick":{"drop_panels":false,"restraints":"none","left_edge":2,"right_edge":2,"top_edge":2,"bottom_edge":2}}""",
                         a => FieldContext.Expect(a["floors"]!.GetValue<int>() > 0, "no floor was added: " + a.ToJsonString()),
                         "tool add_template, Edit > Add to Model from Template > 3D Flat Slab with the model's own sections");
             }
@@ -611,7 +625,7 @@ public static class ModelerFieldSteps
             }
             ctx.Tool("relabel_objects", "{}", a => FieldContext.Expect(a["relabelled"] is not null, "no count: " + a.ToJsonString()), "tool relabel_objects, Edit > Auto Relabel All");
             // Drawing by points at story levels, as on a work plane in the 3-D view: a brace from the base to the top as
-            // one object, and a ramp up one story.
+            // one object (R40), and an area up one story on a sloping plane, a wall as ETABS keeps it (R41).
             {
                 // At 45 degrees, so a brace and a ramp by Options > Tolerances in any length unit.
                 double x = minX - 60, y = minY - 60, z0 = m.Elevation(0), z1 = m.Elevation(1), zt = m.Elevation(stories.Count - 1), h = z1 - z0;
@@ -621,15 +635,15 @@ public static class ModelerFieldSteps
                     "tool add_frames_by_points, a brace from the base to the top story as one object");
                 ctx.Refused("add_frames_by_points", $$"""{"frames":[[{{N(x)}},{{N(y)}},{{N(z0 + 0.37)}},{{N(x + zt - z0)}},{{N(y)}},{{N(zt)}}]],"section":{{Q(section)}}}""", "not a story level", "tool add_frames_by_points says no to an end between story levels");
                 ctx.Tool("add_areas_by_points", $$"""{"areas":[[[{{N(x)}},{{N(y)}},{{N(z0)}}],[{{N(x + h)}},{{N(y)}},{{N(z0)}}],[{{N(x + h)}},{{N(y + h)}},{{N(z1)}}],[{{N(x)}},{{N(y + h)}},{{N(z1)}}]]],"section":{{Q(shell)}}}""",
-                    a => { var r = a["areas"]![0]!.GetValue<string>().Split('@'); FieldContext.Expect(m.Area(r[0]) is { Kind: CsiProMax.Model.AreaKind.Ramp } && r[1] == stories[1], "a ramp up to the first story was expected: " + a.ToJsonString()); },
-                    "tool add_areas_by_points, a ramp on a sloped plane");
+                    a => { var r = a["areas"]![0]!.GetValue<string>().Split('@'); FieldContext.Expect(m.Area(r[0]) is { Kind: CsiProMax.Model.AreaKind.Wall } && r[0].StartsWith('W') && r[1] == stories[1], "a sloping wall up to the first story was expected (the program has no ramp object, R41): " + a.ToJsonString()); },
+                    "tool add_areas_by_points, an area on a sloped plane (a wall, as the program keeps it)");
                 ctx.Refused("add_areas_by_points", $$"""{"areas":[[[{{N(x)}},{{N(y)}},{{N(z0)}}],[{{N(x + h)}},{{N(y)}},{{N(z0)}}],[{{N(x + h)}},{{N(y + h)}},{{N(z1)}}],[{{N(x)}},{{N(y + h)}},{{N(z0)}}]]],"section":{{Q(shell)}}}""", "not flat", "tool add_areas_by_points says no to corners not in one plane");
             }
         }
         finally
         {
             modeler.Rollback(CsiProMax.Model.ModelFile.FromJson(before), unsaved);
-            ctx.Step("the Modeler's model is as it was after the Draw and Edit checks", () => FieldContext.Expect(CsiProMax.Model.ModelFile.ToJson(modeler.Model) == before, "the model was not put back"));
+            ctx.Step("the Modeler's model is as it was after the Draw and Edit checks", () => FieldContext.Expect(SameBesidesFile(modeler.Model, before), "the model was not put back"));
         }
     }
 
@@ -713,8 +727,10 @@ public static class ModelerFieldSteps
             // Sets) on that slab, so None takes off a set that is there and the step changes the model.
             if (!modeler.Model.AreaLoads.Exists(l => l.Tokens.Contains("\"UNIFLOADSET\"")))
             {
-                ctx.Call("define_table_rows", """{"table":"Shell Uniform Load Sets","name":"CPM-LSET","rows":[{"LoadPattern":"Dead","LoadValue":"1"}]}""");
-                ctx.Call("assign_shell_load_set", """{"set":"CPM-LSET","objects":[""" + Q(slab.Label + "@" + slab.Story) + """]}""");
+                // Steps of their own, so a refusal is a failed step and the rest of the run goes on.
+                var deadPattern = modeler.Model.LoadPatterns.FirstOrDefault(x => x.Name == "Dead")?.Name ?? modeler.Model.LoadPatterns.FirstOrDefault(x => x.Type.Equals("Dead", StringComparison.OrdinalIgnoreCase))?.Name ?? "Dead";
+                ctx.Tool("define_table_rows", """{"table":"Shell Uniform Load Sets","name":"CPM-LSET","rows":[{"LoadPattern":""" + Q(deadPattern) + ""","LoadValue":"1"}]}""", null, "tool define_table_rows, a shell load set");
+                ctx.Tool("assign_shell_load_set", """{"set":"CPM-LSET","objects":[""" + Q(slab.Label + "@" + slab.Story) + """]}""", null, "tool assign_shell_load_set, the set on a slab");
             }
             ctx.Tool("assign_shell_load_set", """{"set":"","objects":[""" + Q(slab.Label + "@" + slab.Story) + """]}""", null, "tool assign_shell_load_set, None on a slab");
         }

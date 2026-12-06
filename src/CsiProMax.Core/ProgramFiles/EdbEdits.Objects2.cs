@@ -57,6 +57,10 @@ public sealed partial class EdbEdits
         var c = s.Field("Concrete") is { Class: "ConcreteProperties", Format: 6 } own ? own.Items! : throw NoTemplate($"the rebar of frame section {name}");
         var materials = Model.Section(PropertiesSection).Field("Materials")!.Items!;
         int Index(string material) => materials.FindIndex(x => x.Field("Name")?.Text == material) is var i and >= 0 ? i + 1 : throw new InvalidDataException($"The model has no material {material}.");
+        // A beam's rebar on a section copied from a column rectangle (00-base has no computed beam rectangle): ETABS 23.2's
+        // own SetRebarBeam on the column-type BM300x500 (153 of series 3) changed field 3 from 1 (column) to 2 (beam) and the
+        // covers, and kept every other value, the column's bars too.
+        c[3].Number = 2;
         c[1].Number = Index(longBars);
         c[2].Number = Index(ties);
         SetDouble(c[4], coverTop);
