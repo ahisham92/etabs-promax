@@ -293,6 +293,25 @@ public sealed partial class EdbEdits
 
     /// <summary>A case's design kind as ETABS gave it: the type of its first load pattern (Dead 1 for CPM-NLS's Dead and
     /// Live, CPM-NLS2's and CPM-BUCK's Dead; a linear static Live case has 3).</summary>
+    /// <summary>The load cases set not to run (Analyze > Set Load Cases to Run): field 58 of the case record is 1 for a case
+    /// that runs and 0 for one that does not (ETABS 23.2's run-flags R00 to R02, 2026-12-06).</summary>
+    public static HashSet<string> CasesNotRun(ProgramModel model) =>
+        (model.Section(LoadsSection).Items?[LoadCaseList].Items ?? []).Where(c => c.Items is { Count: > 58 } f && f[58].Number == 0)
+            .Select(c => c.Field("Name")?.Text ?? "").Where(n => n.Length > 0).ToHashSet(StringComparer.Ordinal);
+
+    /// <summary>Sets whether a load case runs, as ETABS 23.2's SetRunCaseFlag saved it (run-flags R01, R02): field 58 is 1 or 0,
+    /// and a case whose kind (46.8) the program had not filled yet gets its first load pattern's type (Dead 0 to 1 in R01,
+    /// kept when it runs again in R02).</summary>
+    public void SetRunCase(string name, bool run, string? firstPattern)
+    {
+        var c = List(LoadsSection, LoadCaseList, "load cases").Find(x => x.Field("Name")?.Text == name)?.Items
+            ?? throw new InvalidDataException($"The model has no load case {name}.");
+        if (c.Count <= 58 || c[58].Kind != Kind.Int32) throw Refused($"the run flag of load case {name}, whose record has no field 58");
+        c[58].Number = run ? 1 : 0;
+        if (c[46].Field("CaseKind") is { Number: 0 } && firstPattern is not null) SetCaseKind(c, firstPattern);
+        Changed();
+    }
+
     void SetCaseKind(List<Value> c, string firstPattern)
     {
         var pattern = List(LoadsSection, LoadPatternList, "load patterns")[PatternIndex(firstPattern) - 1];
