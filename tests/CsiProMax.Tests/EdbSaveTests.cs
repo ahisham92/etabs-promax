@@ -244,7 +244,8 @@ static class EdbSaveTests
                 // Engine model has changed since is a change dropped without a word (Ahmed 2026-12-06: "nothing to
                 // write" is no pass), so it is counted as SILENT DROP; only a tool that changed nothing is "no change".
                 string? savedText = null;
-                string Text() => CsiProMax.E2k.E2kWriter.Write(engine.Model);
+                // Kept tables too (detailing rules and other rows the .e2k text leaves out).
+                string Text() => CsiProMax.E2k.E2kWriter.Write(engine.Model) + "\n" + string.Join("\n", (engine.Model.Kept ?? new()).OrderBy(k => k.Key, StringComparer.Ordinal).SelectMany(k => k.Value.Select(r => "KEPT " + k.Key + " " + string.Join(" ", r.OrderBy(c => c.Key, StringComparer.Ordinal).Select(c => c.Key + "=" + c.Value)))));
                 void Reload() { engine.Replace((CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read")).Model, ""); savedText = Text(); }
                 var folderRun = Path.Combine(Path.GetTempPath(), "cpm-commands-" + Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(folderRun);
