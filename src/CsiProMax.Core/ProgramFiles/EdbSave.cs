@@ -787,6 +787,17 @@ public static partial class EdbSave
             var (n, s0) = (sp.Name, start);
             Do($"add wall auto select list {n} of {string.Join(", ", walls)}", e => e.AddWallAutoSelectList(n, s0, walls));
         }
+        // A plain slab property the file has, given another thickness (define_shell_section with "was", every-button test
+        // 2026-12-06: CPM-S170 0.18 -> 0.19): the three thicknesses a new slab of that thickness has (AddSlabProperty).
+        foreach (var sp in now.ShellSections)
+            if (was.ShellSections.Find(w => w.Name == sp.Name) is { } old && old.Get("PROPTYPE") == "Slab" && old.Get("SLABTYPE") == "Slab"
+                && sp.Number("SLABTHICKNESS") is { } t && old.Number("SLABTHICKNESS") is { } t0 && t != t0 && t > 0
+                && Without(sp.Lines, "SLABTHICKNESS") == Without(old.Lines, "SLABTHICKNESS"))
+            {
+                var spn = sp.Name;
+                Do($"slab property {spn} thickness {N(t)}", e => e.SetSlabThickness(spn, t));
+            }
+        static string Without(List<List<string>> lines, string key) => string.Join("\n", lines.Select(l => string.Join(" ", l.Where((_, i) => !(i < l.Count && (l[i] == key || i > 0 && l[i - 1] == key))))));
         foreach (var x in Enumerable.Reverse(was.ShellSections).Where(x => now.ShellSections.All(w => w.Name != x.Name))) Delete(5, $"delete shell property {x.Name}", e => e.DeleteShellProperty(x.Name));
 
         // Story heights.
