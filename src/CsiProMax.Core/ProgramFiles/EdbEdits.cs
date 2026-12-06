@@ -2131,7 +2131,15 @@ public sealed partial class EdbEdits
             if (place == 0) throw new InvalidDataException($"The model has no point spring {spring}.");
         }
         var f = record.Items![JSpring];
-        if (f.Kind == Kind.Double) SetDouble(f, BitConverter.Int64BitsToDouble(place)); else f.Number = place;
+        // Only the slot's low four bytes are the place; the high four keep what the program had there (5 on the run
+        // copy's ROOF-TOC joints 41, 396 and 399 with no spring, 2026-12-06).
+        if (f.Kind == Kind.Double)
+        {
+            var bytes = f.Bytes.Length == 8 ? (byte[])f.Bytes.Clone() : new byte[8];
+            BitConverter.GetBytes((int)place).CopyTo(bytes, 0);
+            f.Bytes = bytes;
+        }
+        else f.Number = place;
         Changed();
     }
 
