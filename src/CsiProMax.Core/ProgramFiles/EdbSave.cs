@@ -122,12 +122,33 @@ public static partial class EdbSave
         // Frames and areas relabelled in place (relabel_objects, Edit > Auto Relabel All): the same objects under other
         // labels. The bays are renamed first and the rest of the plan sees the Engine's model under the file's labels.
         var (lineLabels, areaLabels) = LabelRenames(before, planned);
+        // A relabel onto the label of an object the save deletes (replace_floors took F57 away, Auto Relabel gave F57 to
+        // another floor: every-button rerun 2026-12-06): the deleted one's bay takes a stand-in label first, so no two bays
+        // share a label before the delete.
+        foreach (var (map, labels) in new[] { (lineLabels, before.Lines.Select(l => l.Label)), (areaLabels, before.Areas.Select(a => a.Label)) })
+        {
+            var taken = labels.ToHashSet(StringComparer.Ordinal);
+            foreach (var to in map.Values.Where(v => taken.Contains(v) && !map.ContainsKey(v)).ToList())
+            {
+                var t = "CPM~" + to; while (taken.Contains(t) || map.ContainsValue(t)) t += "~";
+                map[to] = t;
+            }
+        }
         var clash = planned.Lines.Select(l => l.Label).Where(l => !lineLabels.ContainsValue(l) && lineLabels.ContainsKey(l))
             .Concat(planned.Areas.Select(a => a.Label).Where(l => !areaLabels.ContainsValue(l) && areaLabels.ContainsKey(l))).ToList();
-        if (clash.Count > 0) return new Result(false, edits, [$"relabelled objects together with new ones under the old labels ({string.Join(", ", clash.Take(5))}) are not written into the .EDB by the Engine yet"]);
+        // A new object under a label the relabel took away (relabel_objects then a new wall W259 where W259 became W300,
+        // every-button test 2026-12-06): it is planned under a stand-in label that no object has, and takes its own label
+        // at the end, once the relabel has freed it.
+        var (lineStandIns, areaStandIns) = (new Dictionary<string, string>(StringComparer.Ordinal), new Dictionary<string, string>(StringComparer.Ordinal));
+        string StandIn(string label, IEnumerable<string> taken) { var t = "CPM~" + label; while (taken.Contains(t)) t += "~"; return t; }
+        foreach (var l in planned.Lines.Select(l => l.Label).Where(l => !lineLabels.ContainsValue(l) && lineLabels.ContainsKey(l)).Distinct().ToList())
+            lineStandIns[l] = StandIn(l, before.Lines.Select(x => x.Label).Concat(planned.Lines.Select(x => x.Label)));
+        foreach (var l in planned.Areas.Select(a => a.Label).Where(l => !areaLabels.ContainsValue(l) && areaLabels.ContainsKey(l)).Distinct().ToList())
+            areaStandIns[l] = StandIn(l, before.Areas.Select(x => x.Label).Concat(planned.Areas.Select(x => x.Label)));
         if (lineLabels.Count + areaLabels.Count > 0)
         {
             planned = WithTables(E2kReader.Read(E2kWriter.Write(planned)), planned);
+            if (lineStandIns.Count + areaStandIns.Count > 0) ModelOps.RenameLabels(planned, lineStandIns, areaStandIns);
             ModelOps.RenameLabels(planned, lineLabels.ToDictionary(x => x.Value, x => x.Key), areaLabels.ToDictionary(x => x.Value, x => x.Key));
         }
         var autos = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -137,6 +158,12 @@ public static partial class EdbSave
         FrameRowPlan(planned, file, names, plan, edits);
         if (lineLabels.Count + areaLabels.Count > 0) { plan.Insert(0, ($"relabel {lineLabels.Count} frames and {areaLabels.Count} areas", e => e.RenameLabels(lineLabels, areaLabels))); edits.Insert(0, $"relabel {lineLabels.Count} frames and {areaLabels.Count} areas"); }
         foreach (var (from, to) in Enumerable.Reverse(renamed)) { plan.Insert(0, ($"rename story {from} to {to}", e => e.RenameStory(from, to))); edits.Insert(0, $"rename story {from} to {to}"); }
+        if (lineStandIns.Count + areaStandIns.Count > 0)
+        {
+            var (ls, ars) = (lineStandIns.ToDictionary(x => x.Value, x => x.Key), areaStandIns.ToDictionary(x => x.Value, x => x.Key));
+            plan.Add(($"label {ls.Count + ars.Count} new objects with the labels the relabel freed", e => e.RenameLabels(ls, ars)));
+            edits.Add($"label {ls.Count + ars.Count} new objects with the labels the relabel freed");
+        }
         // SAFE's .FDB takes only the edits proven on SAFE's own files: each written into the 12 SAFE 23.01 project
         // files and SAFE 22.7's and 23.1's own saves (colleague's field test, 2026-12-05), read back as the change and
         // every section written back byte for byte (Ahmed 2026-12-06). Any other step is refused by name.
@@ -372,6 +399,16 @@ public static partial class EdbSave
         var t = ((x - b[0].X) * dx + (y - b[0].Y) * dy) / len2;
         var off = Math.Abs((x - b[0].X) * dy - (y - b[0].Y) * dx) / Math.Sqrt(len2);
         return off < 1e-4 && t > -1e-9 && t < 1 + 1e-9 && z > low - 1e-6 && z < high + 1e-6;
+    }
+
+    /// <summary>Whether a plan point is on the upright plane of a wall's face (its four corners).</summary>
+    static bool InPlane(List<(double X, double Y, double Z)> c, double x, double y)
+    {
+        var low = c.Min(p => p.Z);
+        var b = c.Where(p => Math.Abs(p.Z - low) < 1e-6).ToList();
+        if (b.Count != 2) return false;
+        double dx = b[1].X - b[0].X, dy = b[1].Y - b[0].Y, len = Math.Sqrt(dx * dx + dy * dy);
+        return len > 1e-6 && Math.Abs((x - b[0].X) * dy - (y - b[0].Y) * dx) / len < 1e-4;
     }
 
     public static List<string> Differences(StructuralModel file, StructuralModel engine)
@@ -1063,7 +1100,10 @@ public static partial class EdbSave
                 var host = now.AreaAssigns.Where(w => !SlabDefs.IsOpening(w) && w.Section is { Length: > 0 })
                     .Select(w => (w, ar: now.Areas.Find(x => x.Label == w.Label))).Where(x => x.ar is { Kind: AreaKind.Wall, PointNames.Count: 4 })
                     .Select(x => (x.w, c: WallOpenings.Corners(now, x.ar!, x.w.Story)))
-                    .FirstOrDefault(x => pts.All(p => OnWall(x.c, p.X, p.Y, wz - p.Below)));
+                    // The wall whose face holds it, or once Divide Walls for Openings has cut the wall round it, a piece
+                    // in its plane that touches it (every-button rerun 2026-12-06: A144 after the divide).
+                    .Select(x => (x.w, x.c, on: pts.Count(p => OnWall(x.c, p.X, p.Y, wz - p.Below)), plane: pts.All(p => InPlane(x.c, p.X, p.Y))))
+                    .Where(x => x.plane && x.on > 0).OrderByDescending(x => x.on).Select(x => (x.w, x.c)).FirstOrDefault();
                 if (host.w is null) { No($"{label} (a wall opening in no wall)"); continue; }
                 var (wlab, wst, wprop) = (a.Label, a.Story, host.w.Section!);
                 planned.Add(("area", wlab, wst));
@@ -1742,6 +1782,13 @@ public static partial class EdbSave
                     followed.Add("only in the Engine: " + Normal($"GROUP {t[1]} POINT {t[3]} {E2kText.Quote(under)}"));
             }
         }
+        // A group's place for an object this save deletes: the delete takes the object out of its groups, as ETABS does,
+        // and the read-back checks what is left (replace_floors on F57 of group Drop, every-button rerun 2026-12-06).
+        foreach (var d in diffs.Where(d => d.StartsWith("only in the file: GROUP ", StringComparison.Ordinal)))
+            if (E2kText.Tokenize(d["only in the file: ".Length..]) is { Count: 5 } gt && gt[2] is "LINE" or "AREA"
+                && (gt[2] == "LINE" ? was.LineAssigns.Exists(a => a.Label == E2kText.Unquote(gt[3]) && a.Story == E2kText.Unquote(gt[4])) && !now.LineAssigns.Exists(a => a.Label == E2kText.Unquote(gt[3]) && a.Story == E2kText.Unquote(gt[4]))
+                    : was.AreaAssigns.Exists(a => a.Label == E2kText.Unquote(gt[3]) && a.Story == E2kText.Unquote(gt[4])) && !now.AreaAssigns.Exists(a => a.Label == E2kText.Unquote(gt[3]) && a.Story == E2kText.Unquote(gt[4]))))
+                followed.Add(d);
         foreach (var d in diffs)
         {
             var word = d.Split(": ", 2)[1].Split(' ')[0];

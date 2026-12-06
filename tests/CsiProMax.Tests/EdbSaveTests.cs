@@ -155,6 +155,7 @@ static class EdbSaveTests
                 // side by side cover them all sooner; every command still runs, so the model grows as in one run.
                 var shard = (Environment.GetEnvironmentVariable("CPM_COMMANDS_SHARD") ?? "0/1").Split('/').Select(int.Parse).ToArray();
                 var counter = -1;
+                var only = Environment.GetEnvironmentVariable("CPM_COMMANDS_ONLY") is { Length: > 0 } onlyFile ? File.ReadAllLines(onlyFile).Select(l => l.Trim()).Where(l => l.Length > 0).ToHashSet() : null;
                 var work = Out("commands-" + shard[0]);
                 File.Copy(copy, work, overwrite: true);
                 var engine = new CsiProMax.Assistant.Etabs.OfflineEtabs();
@@ -171,6 +172,9 @@ static class EdbSaveTests
                 {
                     if (name == "new_model" && !started) { started = true; Reload(); Row(name, "run copy", "the run copy read in place of a new model"); return; }
                     if (!started || tool.Ask == CsiProMax.Assistant.Tools.Ask.Never) return;
+                    // CPM_COMMANDS_ONLY=<file of tool names>: save only after those tools (the ones refused last time);
+                    // the others' changes go in with the next save (Ahmed 2026-12-06: rerun only what failed).
+                    if (only is not null && !only.Contains(name)) return;
                     if (engine.Model.OpenedFrom is null) { Row(name, "NOT ON THE EDB", "the model is no longer the one read from the .EDB (the tool put another model in its place)"); Reload(); return; }
                     if (++counter % shard[1] != shard[0]) return;
                     var watch = System.Diagnostics.Stopwatch.StartNew();
