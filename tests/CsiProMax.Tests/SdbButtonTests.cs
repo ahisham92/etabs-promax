@@ -72,6 +72,8 @@ static class SdbButtonTests
             }
             engine.Save();
             if (!engine.LastSave.StartsWith("Saved", StringComparison.Ordinal)) throw new Exception("not saved: " + engine.LastSave);
+            if (Environment.GetEnvironmentVariable("CPM_SAP_SAVES") is { Length: > 0 } keep)
+                File.Copy(work, Path.Combine(keep, $"{Path.GetFileNameWithoutExtension(model)}-seq-{string.Join("+", steps.Select(x => x.Tool))}.sdb"), true);
         }
         finally { File.Delete(work); }
     }
@@ -106,6 +108,9 @@ static class SdbButtonTests
             {
                 var said = engine.SaveIntoOpenedFile();
                 Row(names, said is not null && said.Contains("already holds") ? "nothing to write" : "WRITTEN", $"{said} ({watch.Elapsed.TotalSeconds:0.0} s)");
+                // CPM_SAP_SAVES=<folder>: each written file kept, for SAP2000 to open on a PC (Ahmed 2026-12-06).
+                if (Environment.GetEnvironmentVariable("CPM_SAP_SAVES") is { Length: > 0 } keep && said?.StartsWith("Saved", StringComparison.Ordinal) == true)
+                    File.Copy(work, Path.Combine(keep, $"{Path.GetFileNameWithoutExtension(model)}-{rows.Count:000}-{names.Split(',')[^1]}.sdb"), true);
             }
             catch (Exception ex)
             {
