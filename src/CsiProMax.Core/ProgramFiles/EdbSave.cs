@@ -509,9 +509,31 @@ public static partial class EdbSave
             if (nowAuto.TryGetValue(pattern, out var keptAuto) && keptAuto.SequenceEqual(lines)) continue;
             // Only the top or bottom story moved off a story that is deleted (S04): the story delete moves it as ETABS did.
             if (keptAuto is not null && keptAuto.Count == lines.Count && keptAuto.Zip(lines).All(x => x.First == x.Second || OnlyStoryGone(x.Second, x.First, now.Stories.Select(st => st.Name).ToHashSet(StringComparer.Ordinal)))) continue;
-            if (nowAuto.ContainsKey(pattern)) { No($"a change to the automatic load lines of {pattern}"); continue; }
+            if (nowAuto.ContainsKey(pattern)) { Kept(pattern, keptAuto!); continue; }
             autos[pattern] = "";
             Do($"{pattern}: its code load taken off", e => e.RemoveAutoLateral(pattern));
+        }
+        // A code load the Engine holds only as its text lines (a model put in place from text, edit_model_text), new to the
+        // file: written from those lines too.
+        foreach (var (pattern, lines) in nowAuto)
+            if (!fileAuto.ContainsKey(pattern) && !autos.ContainsKey(pattern) && now.LoadPatterns.Find(x => x.Name == pattern) is { Auto: null }) Kept(pattern, lines);
+        // The Engine's own lines of a code load (the reader's words) written as ETABS's record, as set_lateral_load's are.
+        void Kept(string pattern, List<string> lines)
+        {
+            var main = lines.Where(l => !l.StartsWith("WINDEXPOSURE ", StringComparison.Ordinal)).ToList();
+            if (main.Count == 0) { No($"the automatic load lines of {pattern} (exposure only)"); return; }
+            var tokens = E2kText.Tokenize(main[0]);
+            autos[pattern] = string.Join("\n", lines);
+            if (tokens.Count > 2 && E2kText.Unquote(tokens[2]) == "User Loads")
+            {
+                var all = main.Select(x => (IReadOnlyList<string>)E2kText.Tokenize(x)).ToList();
+                Do($"{pattern}: user loads from its lines, as ETABS's own User Loads", e => e.SetUserLoads(pattern, all));
+                return;
+            }
+            var exposure = lines.Where(l => l.StartsWith("WINDEXPOSURE ", StringComparison.Ordinal)).ToList();
+            if (exposure.Count > 1) { No($"the automatic wind load of {pattern} at {exposure.Count} angles"); return; }
+            double? angle = exposure.Count == 1 && E2kText.TryNumber(E2kText.Value(E2kText.Tokenize(exposure[0]), "ANGLE"), out var an) ? an : null;
+            Do($"{pattern}: its code load from its lines, as ETABS's own automatic load {E2kText.Unquote(tokens[2])}", e => e.SetAutoLateral(pattern, tokens, angle));
         }
         foreach (var p in Enumerable.Reverse(was.LoadPatterns).Where(p => now.LoadPatterns.All(q => q.Name != p.Name))) Delete(3, $"delete load pattern {p.Name}", e => e.DeleteLoadPattern(p.Name));
 

@@ -173,6 +173,29 @@ static class EdbSaveLateralTests
             Check(!after.LoadPatterns.Exists(p => p.Name is "CPM-EQ" or "CPM-WIND") && Auto(after, "CPM-EQ").Length == 0 && Auto(after, "CPM-WIND").Length == 0, "the codes are still there");
         });
 
+        // The every-button recount on PR 599 (2026-12-06): a wind code on a pattern that held User Loads (its record has no
+        // exposure set), and a code load the Engine holds only as text lines (after edit_model_text) changed from the file's.
+        yield return ("edb save lateral: a wind code after User Loads, and a code load changed as text lines", () =>
+        {
+            var (_, _, file) = Written("text-lines", m =>
+            {
+                m.AddLoadPattern("CPM-EQ", "Seismic", 0).Auto = new LateralDef { Kind = LateralCodes.Seismic, Code = "TSC-2007" };
+                m.AddLoadPattern("CPM-WIND", "Wind", 0).Auto = new LateralDef { Kind = LateralCodes.Wind, Code = "User Loads" };
+                LateralLoads.Refresh(m);
+            });
+            var (back, _, _) = Written("text-lines-2", m =>
+            {
+                m.LoadPatterns.Find(p => p.Name == "CPM-WIND")!.Auto = new LateralDef { Kind = LateralCodes.Wind, Code = "Turkish TS 498-97", Values = new() { ["Angle"] = "90" } };
+                EtabsLoadTables.ClearCode(m, "CPM-WIND");
+                foreach (var list in m.UnparsedLines.Values)
+                    for (var i = 0; i < list.Count; i++)
+                        if (list[i].Contains("\"CPM-EQ\"")) list[i] = list[i].Replace("R  8", "R  6");
+                LateralLoads.Refresh(m);
+            }, file);
+            Check(Auto(back, "CPM-WIND").Contains("Turkish TS 498-97") && Auto(back, "CPM-WIND").Contains("ANGLE 90"), Auto(back, "CPM-WIND"));
+            Check(Auto(back, "CPM-EQ").Contains("TSC-2007") && Auto(back, "CPM-EQ").Contains("R 6"), Auto(back, "CPM-EQ"));
+        });
+
         // set_live_load_reduction on a model read from the .EDB: its RLLF line is replaced, not doubled (0.4.112).
         yield return ("edb save lateral: the live load reduction line set again as the file has it writes nothing", () =>
         {
