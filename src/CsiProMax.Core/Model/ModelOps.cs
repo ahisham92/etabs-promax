@@ -456,7 +456,18 @@ public static class ModelOps
         if (map.Count == 0) return (0, []);
         string To(string n) => map.TryGetValue(n, out var t) ? t : n;
         foreach (var l in m.Lines) { l.PointI = To(l.PointI); l.PointJ = To(l.PointJ); }
-        foreach (var a in m.Areas) a.PointNames = a.PointNames.Select(To).ToList();
+        foreach (var a in m.Areas)
+        {
+            a.PointNames = a.PointNames.Select(To).ToList();
+            // Two corners of one area merged are one corner: the area keeps the others (a quad becomes a triangle), as an
+            // area never names a joint twice (S00 merge_joints in SAP2000, button test qc-1715, 2026-12-06).
+            if (a.StoriesBelow.Count == a.PointNames.Count && a.PointNames.Zip(a.StoriesBelow).Distinct().Count() is var d and >= 3 && d < a.PointNames.Count)
+            {
+                var keep = a.PointNames.Zip(a.StoriesBelow).Select((c, i) => (c, i)).GroupBy(x => x.c).Select(g => g.First().i).OrderBy(i => i).ToList();
+                a.PointNames = keep.Select(i => a.PointNames[i]).ToList();
+                a.StoriesBelow = keep.Select(i => a.StoriesBelow[i]).ToList();
+            }
+        }
         foreach (var g in m.PointAssigns.Where(x => map.ContainsKey(x.Point)).ToList())
         {
             if (m.PointAssigns.Exists(x => x.Point == map[g.Point] && x.Story == g.Story)) m.PointAssigns.Remove(g); else g.Point = map[g.Point];

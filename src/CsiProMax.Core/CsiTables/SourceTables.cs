@@ -45,8 +45,10 @@ public static class SourceTables
         // (Each set by where its objects are: the writer numbers joints afresh, so its "12" before and after a change
         // need not be the same joint.)
         var names = new NewNames(original);
-        Translate(baseTables, Names(original, baseTables, names), filed);
-        Translate(now, Names(original, now, names), filed);
+        var baseMap = Names(original, baseTables, names);
+        var moved = MovedJoints(baseTables, baseMap);
+        Translate(baseTables, baseMap, filed);
+        Translate(now, Names(original, now, names, moved), filed);
 
         var o = original.ToDictionary(t => t.Name, StringComparer.OrdinalIgnoreCase);
         var b = baseTables.ToDictionary(t => t.Name, StringComparer.OrdinalIgnoreCase);
@@ -357,7 +359,23 @@ public static class SourceTables
 
     /// <summary>One written set's names to the file's: joints by where they are, frames and links by their joints,
     /// areas by their corners; an object the file does not have gets a name of its own.</summary>
-    private static Dictionary<Kind, Dictionary<string, string>> Names(List<Table> original, List<Table> written, NewNames fresh)
+    /// <summary>The file's joint at each end and corner of the base's frames and areas, by the writer's name of the object
+    /// and the end: a joint the Engine moved (Define Stories changes a story's height, so every joint on it goes up) is
+    /// still that joint, as SAP2000's Edit > Move keeps a joint's name. Without it every object there was deleted and
+    /// drawn again under new names (S00 define_stories, SAP2000 button test qc-1715, 2026-12-06).</summary>
+    private static Dictionary<(string Object, string End), string> MovedJoints(List<Table> written, Dictionary<Kind, Dictionary<string, string>> map)
+    {
+        var ends = new Dictionary<(string, string), string>();
+        foreach (var (table, field) in new[] { ("CONNECTIVITY - FRAME", "Frame"), ("CONNECTIVITY - AREA", "Area") })
+            foreach (var r in RowsOf(written, table))
+                if (r.Get(field) is { Length: > 0 } name)
+                    foreach (var (k, v) in r.Pairs)
+                        if (Regex.IsMatch(k, @"^Joint([IJ]|\d+)$", RegexOptions.IgnoreCase) && v.Length > 0 && map[Kind.Joint].TryGetValue(v, out var fileJoint))
+                            ends[(table + "|" + name, k.ToUpperInvariant())] = fileJoint;
+        return ends;
+    }
+
+    private static Dictionary<Kind, Dictionary<string, string>> Names(List<Table> original, List<Table> written, NewNames fresh, Dictionary<(string Object, string End), string>? moved = null)
     {
         var map = Enum.GetValues<Kind>().ToDictionary(k => k, _ => new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
         var joints = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -375,13 +393,41 @@ public static class SourceTables
                 }
             }
         var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var unplaced = new List<(string Name, string At)>();
         foreach (var r in RowsOf(written, "JOINT COORDINATES"))
             if (r.Get("Joint") is { Length: > 0 } j && !map[Kind.Joint].ContainsKey(j))
             {
                 var at = At(r) ?? "name:" + j;
-                map[Kind.Joint][j] = joints.TryGetValue(at, out var oj) && taken.Add(oj) ? oj
-                    : Near(r) is { } nj && taken.Add(nj) ? nj : fresh.For(Kind.Joint, at, j);
+                if (joints.TryGetValue(at, out var oj) && taken.Add(oj)) map[Kind.Joint][j] = oj;
+                else if (Near(r) is { } nj && taken.Add(nj)) map[Kind.Joint][j] = nj;
+                else if (moved is null) map[Kind.Joint][j] = fresh.For(Kind.Joint, at, j);
+                else { map[Kind.Joint][j] = ""; unplaced.Add((j, at)); }
             }
+        if (moved is not null && unplaced.Count > 0)
+        {
+            // A joint at a place the file has none: the file's joint at the same end of the same object, when every object
+            // ending there agrees on it and no other joint has it.
+            var votes = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+            foreach (var (table, field) in new[] { ("CONNECTIVITY - FRAME", "Frame"), ("CONNECTIVITY - AREA", "Area") })
+                foreach (var r in RowsOf(written, table))
+                    if (r.Get(field) is { Length: > 0 } name)
+                        foreach (var (k, v) in r.Pairs)
+                            if (Regex.IsMatch(k, @"^Joint([IJ]|\d+)$", RegexOptions.IgnoreCase) && map[Kind.Joint].TryGetValue(v, out var m0) && m0.Length == 0
+                                && moved.TryGetValue((table + "|" + name, k.ToUpperInvariant()), out var fileJoint))
+                            { if (!votes.TryGetValue(v, out var set)) votes[v] = set = new(StringComparer.OrdinalIgnoreCase); set.Add(fileJoint); }
+            var wanted = votes.Where(kv => kv.Value.Count == 1).GroupBy(kv => kv.Value.First(), StringComparer.OrdinalIgnoreCase)
+                .Where(g => g.Count() == 1).ToDictionary(g => g.Single().Key, g => g.Key, StringComparer.Ordinal);
+            foreach (var (j, _) in unplaced) if (wanted.TryGetValue(j, out var fj) && taken.Add(fj)) map[Kind.Joint][j] = fj;
+            // A joint on no object (a loaded joint, a diaphragm's) moved up or down only: the one file joint left over at
+            // the same plan place, when it is the only one there and so is the written joint.
+            static string Plan(string at) => string.Join("|", at.Split('|').Take(2));
+            var freeFile = RowsOf(original, "JOINT COORDINATES").Select(r => (Name: r.Get("Joint") ?? "", At: At(r))).Where(x => x.Name.Length > 0 && x.At is not null && !taken.Contains(x.Name))
+                .GroupBy(x => Plan(x.At!)).Where(g => g.Count() == 1).ToDictionary(g => g.Key, g => g.Single().Name);
+            var left = unplaced.Where(u => map[Kind.Joint][u.Name].Length == 0).ToList();
+            foreach (var g in left.GroupBy(u => Plan(u.At)).Where(g => g.Count() == 1))
+                if (freeFile.TryGetValue(g.Key, out var fz) && taken.Add(fz)) map[Kind.Joint][g.Single().Name] = fz;
+            foreach (var (j, at) in left) if (map[Kind.Joint][j].Length == 0) map[Kind.Joint][j] = fresh.For(Kind.Joint, at, j);
+        }
 
         // The file's joint, not yet taken, within the rounding of At at the written joint's place: a written 19.524395
         // rounds to 19.52439 and the file's 19.524395000000002 to 19.5244, the same place (D19011 in SAP2000, every
