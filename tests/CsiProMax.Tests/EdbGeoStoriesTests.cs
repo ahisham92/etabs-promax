@@ -130,15 +130,42 @@ static class EdbGeoStoriesTests
             finally { File.Delete(first); }
         });
 
-        yield return ("edb save: a story's splice and colour are named story by story", () =>
+        yield return ("edb save: a story's splice is named; its colour goes into the bytes ETABS 23.2's S01 shows", () =>
         {
             var m = EdbSave.Open(q00);
-            StoryGridOptions.SetSplices(m, [("Story1", true, 1500, null), ("Story2", false, 0, "#ff8000")]);
-            var (r, output) = SaveTo(q00, m, "story-rows");
+            StoryGridOptions.SetSplices(m, [("Story1", true, 1500, null)]);
+            var (r, output) = SaveTo(q00, m, "story-splice");
             File.Delete(output);
             var said = Joined(r.Refused);
-            Check(!r.Written && said.Contains("story Story1: a splice story (splice height 1500)", StringComparison.Ordinal) && said.Contains("story Story2: the colour #ff8000", StringComparison.Ordinal), said);
+            Check(!r.Written && said.Contains("story Story1: a splice story (splice height 1500)", StringComparison.Ordinal), said);
             Check(!said.Contains("Story Definitions rows", StringComparison.Ordinal), said);
+            foreach (var (given, number) in new[] { ("#ff8000", 0x0080FF), ("Cyan", 16776960) })
+            {
+                m = EdbSave.Open(q00);
+                StoryGridOptions.SetSplices(m, [("Story2", false, 0, given)]);
+                (r, output) = SaveTo(q00, m, "story-colour");
+                try
+                {
+                    Check(r.Written, given + " not written: " + Joined(r.Refused));
+                    var ours = ProgramModel.Open(output);
+                    Check(EdbEdits.StoryColourOf(ours, "Story2") == number, $"{given}: {EdbEdits.StoryColourOf(ours, "Story2")}");
+                    // Only Story2's colour bytes differ from Q00 in the stories.
+                    var left = ProgramFileDiff.Of(ours, ProgramModel.Open(q00)).Where(d => d.Section == 1 && d.Path.StartsWith("/33/", StringComparison.Ordinal)).ToList();
+                    Check(left.Count == 1 && left[0].Path.EndsWith("/22", StringComparison.Ordinal), Joined(left.Select(d => $"{d.Path}: {d.Ours} | {d.Theirs}")));
+                }
+                finally { File.Delete(output); }
+            }
+            Check(EdbEdits.ColourNumber("Red") == 255 && EdbEdits.ColourNumber("#0000ff") == 16711680 && EdbEdits.ColourNumber("nonsense") is null, "colour numbers");
+        });
+
+        yield return ("edb save: a floor reversed or reshaped is named, never called nothing to save", () =>
+        {
+            var m = EdbSave.Open(q00);
+            var f1 = m.Areas.Single(a => a.Label == "F1");
+            f1.PointNames.Reverse();
+            var (r, output) = SaveTo(q00, m, "area-reverse");
+            File.Delete(output);
+            Check(!r.Written && Joined(r.Refused).Contains("reversing area F1 at Story2", StringComparison.Ordinal), Joined(r.Refused));
         });
 
         yield return ("edb save: curved objects and user meshes are named object by object", () =>

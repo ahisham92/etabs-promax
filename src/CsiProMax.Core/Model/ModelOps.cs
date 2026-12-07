@@ -579,6 +579,16 @@ public static class ModelOps
             PropertyDefs.SetHinges(m, o.Label, o.Story, []);
             assign.Label = target.Label;
             foreach (var l in m.LineLoads.Where(l => l.Object == o.Label && l.Story == o.Story)) l.Object = target.Label;
+            // Its groups go with it under the new label: the program keeps the object (its unique name) in its groups, and
+            // a line left on the old label named a frame no longer on that story (every-option test on 00-base, Ehab
+            // 2026-12-07: a beam put in a group in the same session, then reversed, was refused on the save).
+            foreach (var raw in m.Passthrough.Where(r => r.Heading == GroupDefs.Heading))
+                for (var i = 0; i < raw.Lines.Count; i++)
+                    if (E2k.E2kText.Tokenize(raw.Lines[i]) is { Count: 5 } t && t[0] == "GROUP" && t[2] == "LINE" && E2k.E2kText.Unquote(t[3]) == o.Label && E2k.E2kText.Unquote(t[4]) == o.Story)
+                    {
+                        var at = raw.Lines[i].IndexOf(t[3], raw.Lines[i].IndexOf("LINE", StringComparison.Ordinal), StringComparison.Ordinal);
+                        raw.Lines[i] = raw.Lines[i][..at] + E2k.E2kText.Quote(target.Label) + raw.Lines[i][(at + t[3].Length)..];
+                    }
         }
         else (line.PointI, line.PointJ) = (line.PointJ, line.PointI);
         var (ri, rj) = PropertyDefs.ReleasesOf(assign);
