@@ -142,8 +142,14 @@ static class EdbEveryOptionTests
         var folder = Path.Combine(Path.GetTempPath(), "cpm-every-option-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         var ctx = new CsiProMax.Assistant.FieldContext(CsiProMax.Assistant.Etabs.CsiProgram.Etabs, folder, engine);
+        var offered = new HashSet<string>();
         foreach (var tools in new[] { EtabsTools.All, ModelerTools.All, ProgramTools.Modeler, HandTools.All, TableTools.All, LateralTools.All, CaseTools.All, ModelTextTools.All, PropertyTools.All, StructureTools.All, ExtraTools.All, EditTools.All, DefineTools.All, EtabsDefineTools.All, EtabsDesignTools.All, EtabsObjectTools.All })
+        {
             ctx.Offer(tools);
+            offered.UnionWith(tools.Select(t => t.Name));
+        }
+        // Every other Engine tool too (detailing, ETABS's objects), for the cases of EngineCases/etabs.txt (Ehab 2026-12-07).
+        ctx.Offer(HandModel.Tools.Values.Where(t => !offered.Contains(t.Name)));
         // The cases are written in metres (kN, m), whatever the model's own units: a model in mm is shown in m first, as
         // ETABS's Display Units do; the file keeps its own units.
         void Reload()
@@ -158,7 +164,8 @@ static class EdbEveryOptionTests
         if (setup.Count > 0) cases.Add(("test setup: what this model lacks for the cases (" + string.Join(", ", setup.Select(x => x.Why)) + ")", string.Join(";;", setup.Select(x => x.Step))));
         // CPM_EVERY_OPTION_ONLY=<regex>: only the cases whose name matches (the setup case always runs), to rerun the failed ones.
         var onlyCases = Environment.GetEnvironmentVariable("CPM_EVERY_OPTION_ONLY") is { Length: > 0 } rx ? new System.Text.RegularExpressions.Regex(rx) : null;
-        foreach (var (n, st) in Cases) if (onlyCases is null || onlyCases.IsMatch(n)) cases.Add((n, map.Aggregate(st, (t, kv) => t.Replace(kv.Key, kv.Value))));
+        // The ETABS cases kept in EngineCases/etabs.txt too, which the coverage test reads (Ehab 2026-12-07).
+        foreach (var (n, st) in Cases.Concat(EngineCases.Read("etabs"))) if (onlyCases is null || onlyCases.IsMatch(n)) cases.Add((n, map.Aggregate(st, (t, kv) => t.Replace(kv.Key, kv.Value))));
         Directory.CreateDirectory(report);
         var live = Path.Combine(report, "every-option-live.txt");
         File.WriteAllText(live, "");
@@ -202,6 +209,8 @@ static class EdbEveryOptionTests
                 }
                 var now = Text();
                 if (refusedOk && now == before) { Row(name, "WRITTEN", "refused as it should be, nothing changed"); continue; }
+                // A case of a command that only reads the model or writes a file of it (EngineCases, Ehab 2026-12-07).
+                if (now == before && EngineCases.ReadsOnly(steps)) { Row(name, "WRITTEN", "answered: the command reads the model or writes a file of it"); continue; }
                 if (now == before) { Row(name, "FAILED", $"not tested: the input changed nothing in the Engine model ({watch.Elapsed.TotalSeconds:0.0} s)"); continue; }
                 if (dry) { Row(name, "CHANGED", ""); continue; }
                 var said = engine.SaveIntoOpenedFile() ?? "";

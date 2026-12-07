@@ -29,6 +29,9 @@ static class SdbButtonTests
             foreach (var (what, steps) in Sequences(model))
                 yield return ($"sdb button: {what} on {Path.GetFileName(model)}, in one save", () => Sequence(model, steps));
         }
+        // The SAP2000 cases of EngineCases/sap2000.txt, one option each, on CPM_SAP_OPTIONS's .SDB files (or
+        // CPM_SAP_BUTTONS's): each on a fresh copy, saved into it (Ehab 2026-12-07: every Engine option is tried).
+        foreach (var t in EngineCases.Tests("sap2000", Environment.GetEnvironmentVariable("CPM_SAP_OPTIONS") ?? Environment.GetEnvironmentVariable("CPM_SAP_BUTTONS"), "sdb option")) yield return t;
         // CPM_SAP_REPLAY=<stem>: the save the every-command test refused, again (<stem>.sdb and the Engine's <stem>.cpms).
         if (Environment.GetEnvironmentVariable("CPM_SAP_REPLAY") is { Length: > 0 } stem)
             yield return ("sdb replay: " + Path.GetFileName(stem), () =>
