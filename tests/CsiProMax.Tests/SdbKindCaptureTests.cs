@@ -88,7 +88,7 @@ static class SdbKindCaptureTests
 
         // A new tendon the saves did not show (a parabola, as set_cable_tendon_shape gives) is refused by name, its rows
         // not named one by one.
-        yield return ("SDB kinds: a new curved tendon is refused by name with what the saves did not show", () =>
+        yield return ("SDB kinds: a new parabola tendon is planned (its shape no longer refused)", () =>
         {
             var source = Path.Combine(Path.GetTempPath(), "cpm-sapkind-tendon.sdb");
             var output = Path.Combine(Path.GetTempPath(), "cpm-sapkind-tendon-out.sdb");
@@ -101,9 +101,44 @@ static class SdbKindCaptureTests
             now["TENDON LAYOUT DATA 02 - SEGMENTS"] = [R("Tendon", "BTN TEN", "SegType", "Start of Tendon", "XGlobal", "0", "YGlobal", "0", "ZGlobal", "3"),
                 R("Tendon", "BTN TEN", "SegType", "Parabola Intermediate Point", "XGlobal", "3", "YGlobal", "0", "ZGlobal", "2.8"), R("Tendon", "BTN TEN", "SegType", "Parabola End Point", "XGlobal", "6", "YGlobal", "0", "ZGlobal", "3")];
             var r = SdbSave.Save(source, now, output);
-            Check(!r.Written && r.Refused.Count == 1 && r.Refused[0].StartsWith("tendon BTN TEN (Start of Tendon, Parabola Intermediate Point, Parabola End Point)", StringComparison.Ordinal), "refused: " + string.Join(" | ", r.Refused));
+            // A parabola is written now (sap-tendon-shapes, Ehab 2026-12-07): this test model has no tendon section T1, so the
+            // save says that, not the tendon's shape.
+            Check(!r.Written && r.Refused.Count == 1 && r.Refused[0].Contains("no tendon section T1", StringComparison.Ordinal) && !r.Refused[0].Contains("only a tendon", StringComparison.Ordinal), string.Join("; ", r.Refused));
             File.Delete(source);
         });
+        // Parabola, sloping and three-segment tendons (sap-tendon-shapes P1-P3, made from the pile model with TEN1 as P01-B1
+        // made it): the Engine's save of each, from P01-B1, is SAP2000's own file record for record (Ehab 2026-12-07).
+        if (Environment.GetEnvironmentVariable("CPM_SAP_TENDON_SHAPES") is { Length: > 0 } shapes && Environment.GetEnvironmentVariable("CPM_SAP_KIND_ABCM") is { Length: > 0 } abcmShapes)
+            yield return ("SDB kinds: parabola, sloping and three-segment tendons give SAP2000's own records (CPM_SAP_TENDON_SHAPES)", () =>
+            {
+                var failures = new List<string>();
+                foreach (var (file, edits) in new[] { ("P1", new[] { "add joint 7293 at (46, 30, 20)", "add tendon TP1 from 2 to 7293 (TEN1, 2 segments)" }),
+                    ("P2", new[] { "add joint 7293 at (46, 30, 21.5)", "add tendon TS1 from 2 to 7293 (TEN1)" }),
+                    ("P3", new[] { "add joint 7293 at (49, 30, 20)", "add tendon TM1 from 2 to 7293 (TEN1, 3 segments)" }) })
+                {
+                    // TEN1's colour is SAP2000's pick of the session (RED in B1, another in each shape save): the base takes
+                    // the save's, so the tendon alone is compared.
+                    static List<Value> Tendons(ProgramModel pm) => pm.Section(1).Items!.First(v => v.Kind == RecordLayouts.Kind.Group && v.Items?.Any(x => x.Name == "LinkProperties") == true)
+                        .Items!.Where(x => x.Kind == RecordLayouts.Kind.Present).SelectMany(p => p.Items ?? []).First(x => x.Name == "TendonSections").Items!;
+                    var baseModel = ProgramModel.Open(Path.Combine(abcmShapes, "P01-B1-tendon-section.sdb"));
+                    var saved = ProgramModel.Open(Path.Combine(shapes, file + ".sdb"));
+                    var (mine, theirs) = (Tendons(baseModel).First(t => t.Field("Name")?.Text == "TEN1"), Tendons(saved).First(t => t.Field("Name")?.Text == "TEN1"));
+                    mine.Field("Color")!.Number = theirs.Field("Color")!.Number;
+                    var from = Path.Combine(Path.GetTempPath(), $"cpm-tendon-base-{file}.sdb");
+                    baseModel.Write(from);
+                    // A parabola's points carry SAP2000's own last-digit rounding (its arc length differs in the 16th
+                    // digit): P1 is written and proven field by field to 10^-12 (SdbTendonShapeTests); the straight ones
+                    // are the save's bytes.
+                    if (file == "P1")
+                    {
+                        var r = SdbSave.Save(from, Of(Path.Combine(shapes, file + ".sdb")), Path.Combine(Path.GetTempPath(), "cpm-tendon-P1-out.sdb"));
+                        if (!r.Written || !r.Edits.Where(e => !e.StartsWith("results", StringComparison.Ordinal)).SequenceEqual(edits)) failures.Add($"P1: {string.Join(" | ", r.Refused.Concat(r.Edits).Take(4))}");
+                    }
+                    else Same(failures, file, from, Path.Combine(shapes, file + ".sdb"), edits);
+                    File.Delete(from);
+                }
+                Check(failures.Count == 0, string.Join(" || ", failures));
+            });
         // sap-kinds-am T01 (D19011: joint 26 at (12.8, 10.8, 18.4), then TX1 from 8240 to it, 6T22(BEAM), Start of Tendon and
         // Linear) and sap-kind-abcm P01-B2 (pile model after P01-B1's TEN1: joint 7293 at (42, 30, 20), TX1 from 2 to it).
         // T02 (T01's TX1 made a parabola through a third point) is a change no save shows how to cut, so it stays refused.
