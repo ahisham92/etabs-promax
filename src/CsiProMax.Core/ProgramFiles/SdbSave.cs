@@ -13,7 +13,7 @@ namespace CsiProMax.ProgramFiles;
 /// back, and its tables must be the Engine's, row for row: anything the writer does not make, or a read-back that differs,
 /// is named and nothing is written, so the caller falls back to the text file (.s2k) route.
 /// </summary>
-public static class SdbSave
+public static partial class SdbSave
 {
     /// <summary><paramref name="Saved"/> is the written file's model, read back: what the Engine holds from then on (what
     /// SAP2000 adds of itself with a change, such as the load case of a new pattern, is in it).</summary>
@@ -47,7 +47,8 @@ public static class SdbSave
         OneRowPerJoint(now);
         ColumnRebar(opened, target, now);
         OffsetsWithLength(was, now);
-        return Save(file, Path.GetFileNameWithoutExtension(source), was, now, output);
+        var codes = CodeLoads(target, was, now);
+        return Save(file, Path.GetFileNameWithoutExtension(source), was, now, output, codes);
     }
 
     static long EdbTendonKind(string type) => type.Trim().ToLowerInvariant() switch
@@ -218,12 +219,17 @@ public static class SdbSave
         return Save(file, Path.GetFileNameWithoutExtension(source), CsiTableText.Parse(SdbModel.S2k(file).Text), now, output);
     }
 
-    static Result Save(ProgramFile file, string title, Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now, string output)
+    static Result Save(ProgramFile file, string title, Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now, string output,
+        List<(string What, Action<SdbEdits>? Step, string? Refusal)>? codes = null)
     {
         var refused = new List<string>();
         var edits = new List<string>();
         var planned = AsExported(was, now);
         var plan = Plan(was, planned, refused, edits, out var addedPatterns);
+        // A pattern's seismic or wind code, after the pattern itself (SdbSave.Lateral.cs).
+        foreach (var (what, step, refusal) in codes ?? [])
+            if (step is null) refused.Add(refusal!);
+            else { plan.Add((what, step)); edits.Add(what); }
         if (refused.Count > 0) return new Result(false, edits, refused);
         if (plan.Count == 0) return new Result(false, edits, []);
 
