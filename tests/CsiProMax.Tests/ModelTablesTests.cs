@@ -54,6 +54,8 @@ static class ModelTablesTests
             var p = m.Points.Take(4).Select(x => x.Name).ToList();
             m.UnparsedLines["AREA CONNECTIVITIES"] = ["  AREA \"A1\" AREA 4 " + string.Join(" ", p.Select(x => "\"" + x + "\"")) + " 0 0 0 0"];
             m.AreaAssigns.Add(new AreaAssign { Label = "A1", Story = floor.Story, Extra = [["OPENING", "\"Yes\""]] });
+            // A joint at -100.18584999999999 (0.4.113 run, bug 27): the twelve decimals of the .e2k made it -100.18585.
+            m.Points[0].X = -100.18584999999999;
             var before = ModelFile.ToJson(m);
             var path = Temp("same.xlsx");
             try

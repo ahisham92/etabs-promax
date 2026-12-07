@@ -129,7 +129,9 @@ public static class ModelTables
     // As the .e2k writes numbers: twelve decimals, or in full when they would change it (a weight per volume of
     // 2.356312161618545E-05 kN/mm3 in a model kept in millimetres lost digits on its way through Excel, every-command
     // test on 00-base 2026-12-06).
-    private static string N(double v) => E2kText.Number(v);
+    // A table number reads back as the same double: the .e2k's twelve decimals unless they would change it, then in
+    // full (-100.18584999999999 became -100.18585 through the Excel workbook, 0.4.113 run bug 27, 2026-12-07).
+    private static string N(double v) => E2kText.Number(v) is var text && double.Parse(text, CultureInfo.InvariantCulture) == v ? text : v.ToString("R", CultureInfo.InvariantCulture);
     private static string N(double? v) => v is { } d ? N(d) : "";
 
     private static bool IsBeamSection(StructuralModel m, string name)
