@@ -333,10 +333,49 @@ public static class LateralCodes
         "Wind|User Loads", "Wind|ASCE 7-22", "Wind|ASCE 7-16", "Wind|ASCE 7-10", "Wind|ASCE 7-05", "Wind|Eurocode 1 2005", "Wind|IS 875:2015", "Wind|IS 875:1987",
     };
 
-    /// <summary>The codes a model made for <paramref name="target"/> offers: for ETABS only ETABS's own; the other
-    /// programs keep the whole list.</summary>
+    /// <summary>The Engine's codes SAP2000 26.3 itself lists, each by the name of its own table ("Auto Seismic - IBC2006",
+    /// "Auto Wind - ASCE7-10": SapLoadTables, SAP2000 26.3's tables, PR 281 2026-11-27). Ehab 2026-12-07 (SAP2000 bug 1 of
+    /// the 0.4.113 test): a SAP2000 model offers only the codes SAP2000 has. SAP2000 26.3 has no ASCE 7-10 or 7-05 seismic,
+    /// no IBC 2015 to 2021, SBC 301, NSCP, NBC 97, ECP 201 or user spectrum, and no IBC, SBC or ECP wind or user pressure.
+    /// UBC 94, BOCA 96 and Italian NTC 2018 and 2008 are SAP2000 codes too, but the Engine's inputs for them are another
+    /// code's (UBC 97's Ca, Cv, Na and Nv; Eurocode 8's ag and q), which SAP2000's own tables have no place for (UBC94: Rw,
+    /// Z, S, I; BOCA96: R, Aa, Av, S; NTC: ag/g, F0, Tc*), so they are not offered: one code never stands in for another.</summary>
+    public static readonly IReadOnlyDictionary<string, string> Sap2000 = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["Seismic|User Coefficient"] = "User Coefficient", ["Seismic|User Loads"] = "User Loads", ["Seismic|ASCE 7-22"] = "ASCE 7-22",
+        ["Seismic|ASCE 7-16"] = "ASCE 7-16", ["Seismic|IBC 2012"] = "IBC2012", ["Seismic|IBC 2009"] = "IBC2009", ["Seismic|IBC 2006"] = "IBC2006",
+        ["Seismic|KBC 2016"] = "KBC 2016", ["Seismic|UBC 97"] = "UBC97", ["Seismic|Eurocode 8 2004"] = "Eurocode8 2004",
+        ["Seismic|NBCC 2020"] = "NBCC 2020", ["Seismic|NBCC 2015"] = "NBCC 2015", ["Seismic|NBCC 2010"] = "NBCC 2010", ["Seismic|NBCC 2005"] = "NBCC 2005",
+        ["Seismic|IS 1893:2016"] = "IS 1893:2016", ["Seismic|IS 1893:2002"] = "IS1893:2002",
+        ["Wind|User Loads"] = "User", ["Wind|ASCE 7-22"] = "ASCE 7-22", ["Wind|ASCE 7-16"] = "ASCE 7-16", ["Wind|ASCE 7-10"] = "ASCE7-10", ["Wind|ASCE 7-05"] = "ASCE7-05",
+        ["Wind|Eurocode 1 2005"] = "Eurocode1 2005", ["Wind|IS 875:2015"] = "IS 875-2015", ["Wind|IS 875:1987"] = "IS875-1987",
+    };
+
+    /// <summary>The Engine's inputs SAP2000 26.3's own table of the code has no field for (SapLoadTables.Fields, SAP2000
+    /// 26.3's tables): not offered on a SAP2000 model, so the code is SAP2000's as it has it (Ehab 2026-12-07, SAP2000 bug 1
+    /// of the 0.4.113 test). The cap of T at Cu Ta is no switch in SAP2000 (its tables have PeriodCalc, CtAndX and UserT
+    /// only); "Auto Wind - ASCE 7-16", "ASCE7-10" and "ASCE7-05" have no Ke and "ASCE 7-22" no I; "Eurocode8 2004" has no
+    /// importance factor; "NBCC 2010" and "NBCC 2005" stop at S(4.0) and S(2.0); "KBC 2016" has no TL; "IS875-1987" no k4.</summary>
+    public static readonly IReadOnlyDictionary<string, string[]> Sap2000Lacks = new Dictionary<string, string[]>(StringComparer.Ordinal)
+    {
+        ["Seismic|ASCE 7-22"] = ["CuCap"], ["Seismic|ASCE 7-16"] = ["CuCap"], ["Seismic|IBC 2012"] = ["CuCap"], ["Seismic|IBC 2009"] = ["CuCap"],
+        ["Seismic|IBC 2006"] = ["CuCap"], ["Seismic|KBC 2016"] = ["CuCap", "TL"], ["Seismic|Eurocode 8 2004"] = ["GammaI"],
+        ["Seismic|NBCC 2010"] = ["Sa50", "Sa100"], ["Seismic|NBCC 2005"] = ["Sa50", "Sa100"],
+        ["Wind|ASCE 7-22"] = ["Iw"], ["Wind|ASCE 7-16"] = ["Ke"], ["Wind|ASCE 7-10"] = ["Ke"], ["Wind|ASCE 7-05"] = ["Ke"], ["Wind|IS 875:1987"] = ["k4"],
+    };
+
+    /// <summary>A code's inputs on a model made for <paramref name="target"/>: on SAP2000 without those SAP2000 lacks
+    /// (<see cref="Sap2000Lacks"/>); a left-out input keeps its default in the Engine's own forces.</summary>
+    public static IEnumerable<CodeParam> Params(LateralCode code, string target) =>
+        target.Equals("sap2000", StringComparison.OrdinalIgnoreCase) && Sap2000Lacks.TryGetValue(code.Kind + "|" + code.Name, out var lacks)
+            ? code.Params.Where(p => !lacks.Contains(p.Key, StringComparer.OrdinalIgnoreCase)) : code.Params;
+
+    /// <summary>The codes a model made for <paramref name="target"/> offers: for ETABS only ETABS's own, for SAP2000 only
+    /// SAP2000's own (<see cref="Sap2000"/>); SAFE keeps the whole list.</summary>
     public static IEnumerable<LateralCode> Of(string kind, string target) =>
-        Of(kind).Where(c => target.Equals("etabs", StringComparison.OrdinalIgnoreCase) ? Etabs.Contains(c.Kind + "|" + c.Name) || c.Family == ProgramFamily : c.Family != ProgramFamily);
+        Of(kind).Where(c => target.Equals("etabs", StringComparison.OrdinalIgnoreCase) ? Etabs.Contains(c.Kind + "|" + c.Name) || c.Family == ProgramFamily
+            : target.Equals("sap2000", StringComparison.OrdinalIgnoreCase) ? Sap2000.ContainsKey(c.Kind + "|" + c.Name) && c.Family != ProgramFamily
+            : c.Family != ProgramFamily);
 
     private static string Norm(string s) => new(s.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
 

@@ -69,8 +69,10 @@ public static class LateralLoads
         def.Code = code.Name;
         foreach (var key in def.Values.Keys.ToList())
         {
-            var param = code.Params.FirstOrDefault(p => p.Key.Equals(key, StringComparison.OrdinalIgnoreCase))
-                ?? throw new ArgumentException($"{code.Name} has no input '{key}'. Its inputs: {string.Join(", ", code.Params.Select(p => p.Key))}.");
+            // On a SAP2000 model, only the inputs SAP2000's own table of the code has (LateralCodes.Sap2000Lacks, Ehab 2026-12-07).
+            var inputs = LateralCodes.Params(code, m.Target).ToList();
+            var param = inputs.FirstOrDefault(p => p.Key.Equals(key, StringComparison.OrdinalIgnoreCase))
+                ?? throw new ArgumentException($"{code.Name} has no input '{key}'{(inputs.Count < code.Params.Count ? " in " + StructuralModel.TargetName(m.Target) : "")}. Its inputs: {string.Join(", ", inputs.Select(p => p.Key))}.");
             var v = def.Values[key].Trim();
             if (v.Length == 0) continue;
             if (param.Kind == ParamKind.Number && !double.TryParse(v, NumberStyles.Float, Inv, out _)) throw new ArgumentException($"{param.Label} ({param.Key}) needs a number: '{v}'.");

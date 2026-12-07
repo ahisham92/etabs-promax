@@ -94,7 +94,7 @@ public static class LateralTools
         JsonObject Describe(LateralCode c) => new()
         {
             ["code"] = c.Name, ["method"] = c.About, ["programs"] = c.Programs,
-            ["inputs"] = new JsonArray(c.Params.Select(p => (JsonNode)new JsonObject
+            ["inputs"] = new JsonArray(LateralCodes.Params(c, m.Target).Select(p => (JsonNode)new JsonObject
             {
                 ["key"] = p.Key, ["name"] = p.Label, ["default"] = p.Default, ["type"] = p.Kind.ToString().ToLowerInvariant(), ["group"] = LateralCodes.Group(c, p),
                 ["choices"] = p.Kind == ParamKind.Story ? new JsonArray(m.Stories.Select(s => (JsonNode)s.Name).ToArray()) : p.Choices is null ? null : new JsonArray(p.Choices.Select(x => (JsonNode)x).ToArray()),
