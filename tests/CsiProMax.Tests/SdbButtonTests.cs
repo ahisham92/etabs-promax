@@ -249,6 +249,10 @@ static class SdbButtonTests
             // Exports are checked by their own step (the file against the model) and counted below; detailing settings are
             // left out (Ahmed 2026-12-06).
             if (Exports.Contains(name) || name is "set_detailing_rules") return;
+            // File commands change no model: their own steps check them (0.4.113 SAP2000 report, 13 test-side failures).
+            if (name is "set_model_program" or "save_model" or "save_model_as" or "open_model_file") return;
+            // A command SAP2000 has not (dimension lines, wall openings) is hidden on a SAP2000 model, so it is no button here.
+            if (!CsiProMax.Assistant.Tools.ToolPrograms.Has(CsiProMax.Model.ProgramOptions.Sap2000, name)) return;
             batch.Add(name);
             if (batch.Count >= size) Flush();
         };
