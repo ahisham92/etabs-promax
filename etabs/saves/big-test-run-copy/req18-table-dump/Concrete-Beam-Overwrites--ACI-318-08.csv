@@ -1,0 +1,988 @@
+Story,Label,UniqueName,Type,DesignSect,FrameType,LLRF,LMajor,LMinor,Torsion,IgnorePu
+ROOF-TOC,B499,1137,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ROOF-TOC,B500,1138,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ROOF-TOC,B501,1139,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ROOF-TOC,B502,1140,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ROOF-TOC,B503,1141,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ROOF-TOC,B504,1142,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ROOF-TOC,B505,1143,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ROOF-TOC,B507,1144,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ROOF-TOC,B508,1145,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ROOF-TOC,B509,1146,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ROOF-TOC,B510,1147,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ROOF-TOC,B511,1148,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ROOF-TOC,B613,705,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ROOF-TOC,B614,706,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B477,1115,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B478,1116,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B479,1117,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B480,1118,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B481,1119,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B482,1120,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B483,1121,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B484,1122,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B485,1123,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B486,1124,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B487,1125,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B488,1126,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B489,1127,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B490,1128,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B491,1129,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B492,1130,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B493,1131,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B494,1132,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B495,1133,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B496,1134,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B497,1135,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B498,1136,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B476,1149,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B506,1150,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B512,1151,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B514,1152,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B515,1153,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B516,1154,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B517,1155,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B518,1156,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B519,1157,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B520,1158,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B521,1159,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B522,1160,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B523,1161,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B60,1563,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B61,1564,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B62,1565,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B67,1566,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B68,1567,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B69,1568,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B70,1569,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B71,1570,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B72,1571,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B73,1572,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B74,1573,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B77,1574,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B78,1575,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B80,1576,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B81,1577,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B85,1578,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B86,1579,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B88,1580,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B90,1581,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B92,1582,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B93,1583,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B132,1584,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B133,1585,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B134,1586,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B135,1587,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B136,1588,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B137,1589,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B138,1590,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B142,1591,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B143,1592,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B147,1593,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B149,1594,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B152,1595,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B154,1596,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B155,1597,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B157,1598,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B158,1599,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B160,1600,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B161,1601,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B634,1602,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B636,1603,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B637,1604,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B638,1605,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B639,1606,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B640,1607,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B641,1608,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B642,1609,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B648,1610,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B649,1611,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B650,1612,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 05-TOC,B651,1613,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B412,1075,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B437,1076,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B438,1077,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B439,1078,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B440,1079,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B441,1080,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B442,1081,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B443,1082,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B444,1083,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B445,1084,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B446,1085,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B447,1086,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B448,1087,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B449,1088,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B450,1089,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B451,1090,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B452,1091,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B453,1092,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B454,1093,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B455,1094,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B456,1095,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B457,1096,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B458,1097,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B459,1098,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B460,1099,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B461,1100,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B462,1101,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B463,1102,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B464,1103,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B465,1104,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B466,1105,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B467,1106,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B468,1107,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B469,1108,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B470,1109,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B471,1110,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B472,1111,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B473,1112,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B474,1113,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B475,1114,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B524,1162,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B525,1163,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B526,1164,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B527,1165,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B528,1166,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B529,1167,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B530,1168,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B531,1169,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B532,1170,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B533,1171,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B534,1172,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B535,1173,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B536,1174,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B537,1175,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B538,1176,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B539,1177,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B540,1178,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B541,1179,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B542,1180,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B543,1181,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B544,1182,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B545,1183,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B546,1184,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B547,1185,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B548,1186,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B549,1187,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B60,1665,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B61,1666,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B62,1667,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B67,1668,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B68,1669,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B69,1670,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B70,1671,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B71,1672,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B72,1673,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B73,1674,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B74,1675,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B77,1676,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B78,1677,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B80,1678,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B81,1679,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B85,1680,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B86,1681,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B88,1682,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B90,1683,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B92,1684,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B93,1685,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B132,1686,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B133,1687,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B134,1688,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B135,1689,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B136,1690,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B137,1691,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B138,1692,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B142,1693,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B143,1694,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B147,1695,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B149,1696,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B152,1697,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B154,1698,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B155,1699,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B157,1700,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B158,1701,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B160,1702,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B161,1703,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B634,1704,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B636,1705,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B637,1706,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B638,1707,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B639,1708,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B640,1709,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B641,1710,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B642,1711,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B648,1712,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B649,1713,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B650,1714,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 04-TOC,B651,1715,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B378,1017,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B379,1018,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B380,1019,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B381,1020,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B382,1021,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B383,1022,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B384,1023,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B385,1024,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B386,1025,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B387,1026,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B388,1027,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B389,1028,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B390,1029,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B391,1030,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B392,1031,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B393,1032,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B394,1033,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B395,1034,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B396,1035,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B397,1036,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B398,1037,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B399,1038,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B400,1039,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B401,1040,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B402,1041,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B403,1042,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B404,1043,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B405,1044,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B406,1045,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B407,1046,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B408,1047,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B409,1048,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B410,1049,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B411,1050,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B413,1051,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B414,1052,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B415,1053,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B416,1054,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B417,1055,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B418,1056,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B419,1057,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B420,1058,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B421,1059,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B422,1060,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B423,1061,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B424,1062,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B425,1063,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B426,1064,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B427,1065,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B428,1066,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B429,1067,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B430,1068,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B431,1069,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B432,1070,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B433,1071,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B434,1072,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B435,1073,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B436,1074,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B550,1188,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B551,1189,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B552,1190,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B553,1191,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B554,1192,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B555,1193,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B556,1194,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B557,1195,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B558,1196,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B559,1197,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B560,1198,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B561,1199,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B562,1200,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B563,1201,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B564,1202,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B565,1203,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B566,1204,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B567,1205,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B568,1206,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B569,1207,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B570,1208,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B571,1209,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B572,1210,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B608,703,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B611,704,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B60,1614,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B61,1615,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B62,1616,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B67,1617,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B68,1618,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B69,1619,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B70,1620,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B71,1621,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B72,1622,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B73,1623,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B74,1624,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B77,1625,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B78,1626,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B80,1627,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B81,1628,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B85,1629,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B86,1630,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B88,1631,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B90,1632,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B92,1633,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B93,1634,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B132,1635,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B133,1636,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B134,1637,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B135,1638,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B136,1639,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B137,1640,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B138,1641,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B142,1642,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B143,1643,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B147,1644,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B149,1645,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B152,1646,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B154,1647,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B155,1648,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B157,1649,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B158,1650,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B160,1651,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B161,1652,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B634,1653,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B636,1654,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B637,1655,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B638,1656,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B639,1657,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B640,1658,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B641,1659,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B642,1660,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B648,1661,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B649,1662,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B650,1663,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 03-TOC,B651,1664,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B11,714,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B293,932,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B294,933,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B295,934,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B296,935,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B297,936,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B298,937,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B299,938,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B300,939,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B301,940,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B302,941,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B303,942,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B304,943,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B305,944,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B306,945,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B307,946,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B308,947,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B309,948,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B310,949,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B311,950,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B312,951,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B313,952,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B314,953,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B315,954,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B316,955,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B317,956,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B318,957,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B319,958,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B320,959,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B321,960,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B322,961,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B323,962,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B324,963,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B325,964,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B326,965,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B327,966,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B328,967,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B329,968,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B330,969,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B331,970,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B332,971,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B333,972,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B334,973,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B335,974,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B336,975,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B337,976,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B338,977,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B339,978,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B340,979,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B341,980,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B342,981,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B343,982,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B344,983,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B345,984,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B346,985,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B347,986,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B348,987,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B349,988,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B350,989,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B351,990,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B352,991,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B353,992,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B354,993,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B355,994,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B356,995,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B357,996,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B358,997,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B359,998,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B360,999,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B361,1000,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B362,1001,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B363,1002,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B364,1003,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B365,1004,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B366,1005,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B367,1006,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B368,1007,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B369,1008,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B370,1009,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B371,1010,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B372,1011,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B373,1012,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B374,1013,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B375,1014,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B376,1015,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B377,1016,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B573,1211,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B574,1212,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B575,1213,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B576,1214,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B577,1215,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B578,1216,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B579,1217,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B580,1218,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B581,1219,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B582,1220,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B583,1221,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B584,1222,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B585,1223,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B586,1224,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B587,1225,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B588,1226,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B589,1227,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B590,1228,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B591,1229,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B592,1230,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B593,1231,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B594,1232,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B595,1233,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B596,1234,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B597,1235,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B598,1236,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B599,1237,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B600,1238,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B601,1239,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B602,1240,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B603,1241,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B604,1242,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B605,1243,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B606,1244,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B607,1245,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B609,1246,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B610,1247,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B612,711,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B513,712,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B1,1381,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B2,1382,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B3,1383,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B4,1384,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B5,1385,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B6,1386,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B7,1387,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B10,1388,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B16,1389,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B17,1390,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B18,1391,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B19,1392,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B20,1393,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B21,1394,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B33,1395,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B34,1396,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B36,1397,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B39,1398,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B41,1399,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B43,1400,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B44,1401,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B45,1402,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B46,1403,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B47,1404,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B48,1405,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B49,1406,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B50,1407,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B51,1408,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B52,1409,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B53,1410,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B54,1411,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B55,1412,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B56,1413,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B57,1414,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B58,1415,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B59,1416,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B60,1417,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B61,1418,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B62,1419,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B67,1420,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B68,1421,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B69,1422,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B70,1423,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B71,1424,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B72,1425,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B73,1426,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B74,1427,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B77,1428,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B78,1429,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B80,1430,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B81,1431,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B85,1432,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B86,1433,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B88,1434,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B90,1435,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B92,1436,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B93,1437,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B132,1438,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B133,1439,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B134,1440,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B135,1441,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B136,1442,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B137,1443,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B138,1444,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B142,1445,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B143,1446,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B147,1447,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B149,1448,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B152,1449,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B154,1450,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B155,1451,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B157,1452,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B158,1453,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B160,1454,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B161,1455,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B634,1456,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B636,1457,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B637,1458,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B638,1459,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B639,1460,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B640,1461,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B641,1462,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B642,1463,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B648,1464,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B649,1465,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B650,1466,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B651,1467,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B652,1468,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B653,1469,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B654,1470,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 02-TOC,B655,1471,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B11,752,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B8,715,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B9,716,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B12,717,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B13,718,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B32,719,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B35,720,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B37,721,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B38,722,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B40,723,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B42,724,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B66,725,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B75,726,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B79,727,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B82,728,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B87,729,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B89,730,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B91,731,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B94,732,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B95,733,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B96,734,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B97,735,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B98,736,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B99,737,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B101,739,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B102,740,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B103,741,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B104,742,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B105,743,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B106,738,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B107,744,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B108,745,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B109,746,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B110,747,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B111,748,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B116,749,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B117,750,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B118,751,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B211,850,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B212,851,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B213,852,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B214,853,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B215,854,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B216,855,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B217,856,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B218,857,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B219,858,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B220,859,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B221,860,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B222,861,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B223,862,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B224,863,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B225,864,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B226,865,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B227,866,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B228,867,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B229,868,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B230,869,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B231,870,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B232,871,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B233,872,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B234,873,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B235,874,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B236,875,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B237,876,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B238,877,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B239,878,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B240,879,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B241,880,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B242,881,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B243,882,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B244,883,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B245,884,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B246,885,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B247,886,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B248,887,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B249,888,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B250,889,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B251,890,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B252,891,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B253,892,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B254,893,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B255,894,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B256,895,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B257,896,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B258,897,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B259,898,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B260,899,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B261,900,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B262,901,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B263,902,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B264,903,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B265,904,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B266,905,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B267,906,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B268,907,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B269,908,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B270,909,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B271,910,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B272,911,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B273,912,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B274,913,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B275,914,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B276,915,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B277,916,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B278,917,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B279,918,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B280,919,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B281,920,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B282,921,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B283,922,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B284,923,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B285,924,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B286,925,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B287,926,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B288,927,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B289,928,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B290,929,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B291,930,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B292,931,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B1,1472,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B2,1473,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B3,1474,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B4,1475,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B5,1476,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B6,1477,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B7,1478,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B10,1479,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B16,1480,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B17,1481,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B18,1482,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B19,1483,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B20,1484,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B21,1485,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B33,1486,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B34,1487,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B36,1488,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B39,1489,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B41,1490,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B43,1491,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B44,1492,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B45,1493,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B46,1494,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B47,1495,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B48,1496,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B49,1497,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B50,1498,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B51,1499,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B52,1500,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B53,1501,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B54,1502,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B55,1503,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B56,1504,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B57,1505,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B58,1506,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B59,1507,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B60,1508,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B61,1509,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B62,1510,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B67,1511,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B68,1512,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B69,1513,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B70,1514,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B71,1515,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B72,1516,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B73,1517,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B74,1518,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B77,1519,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B78,1520,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B80,1521,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B81,1522,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B85,1523,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B86,1524,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B88,1525,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B90,1526,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B92,1527,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B93,1528,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B132,1529,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B133,1530,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B134,1531,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B135,1532,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B136,1533,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B137,1534,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B138,1535,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B142,1536,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B143,1537,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B147,1538,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B149,1539,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B152,1540,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B154,1541,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B155,1542,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B157,1543,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B158,1544,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B160,1545,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B161,1546,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B634,1547,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B636,1548,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B637,1549,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B638,1550,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B639,1551,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B640,1552,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B641,1553,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B642,1554,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B648,1555,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B649,1556,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B650,1557,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B651,1558,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B652,1559,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B653,1560,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B654,1561,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+LVL 01-TOC,B655,1562,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B64,754,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B65,755,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B76,756,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B100,757,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B14,758,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B15,759,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B22,760,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B23,761,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B24,762,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B25,763,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B26,764,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B27,765,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B28,766,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B29,767,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B30,768,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B113,769,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B114,770,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B31,771,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B83,772,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B84,773,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B115,774,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B119,775,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B121,776,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B122,777,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B123,778,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B124,779,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B125,780,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B112,781,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B126,783,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B127,784,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B128,785,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B129,786,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B130,787,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B131,788,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B139,789,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B140,790,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B141,791,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B144,792,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B145,782,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B146,793,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B148,794,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B150,795,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B151,796,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B153,799,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B156,800,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B120,801,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B159,802,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B162,803,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B163,804,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B164,805,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B165,806,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B166,807,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B167,808,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B168,809,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B169,810,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B170,811,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B171,812,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B173,1280,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B174,813,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B175,814,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B176,815,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B177,816,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B178,817,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B179,818,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B180,819,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B181,820,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B182,821,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B183,822,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B184,823,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B185,824,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B186,825,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B187,826,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B188,827,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B189,828,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B190,829,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B191,830,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B192,831,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B193,832,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B194,833,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B195,834,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B196,835,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B197,836,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B198,837,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B199,838,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B200,839,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B201,840,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B202,841,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B203,842,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B204,843,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B205,844,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B206,845,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B207,846,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B208,847,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B209,848,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B210,849,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B619,753,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B63,1268,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B615,1269,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B616,1270,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B617,1271,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B618,1272,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B620,1273,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B621,1274,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B622,1275,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B623,1276,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B624,1277,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B625,1278,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B626,1279,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B635,1281,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B1,1290,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B2,1291,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B3,1292,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B4,1293,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B5,1294,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B6,1295,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B7,1296,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B10,1297,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B16,1298,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B17,1299,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B18,1300,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B19,1301,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B20,1302,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B21,1303,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B33,1304,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B34,1305,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B36,1306,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B39,1307,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B41,1308,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B43,1309,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B44,1310,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B45,1311,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B46,1312,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B47,1313,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B48,1314,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B49,1315,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B50,1316,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B51,1317,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B52,1318,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B53,1319,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B54,1320,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B55,1321,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B56,1322,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B57,1323,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B58,1324,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B59,1325,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B60,1326,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B61,1327,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B62,1328,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B67,1329,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B68,1330,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B69,1331,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B70,1332,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B71,1333,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B72,1334,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B73,1335,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B74,1336,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B77,1337,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B78,1338,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B80,1339,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B81,1340,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B85,1341,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B86,1342,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B88,1343,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B90,1344,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B92,1345,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B93,1346,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B132,1347,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B133,1348,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B134,1349,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B135,1350,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B136,1351,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B137,1352,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B138,1353,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B142,1354,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B143,1355,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B147,1356,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B149,1357,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B152,1358,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B154,1359,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B155,1360,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B157,1361,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B158,1362,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B160,1363,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B161,1364,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B634,1365,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B636,1366,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B637,1367,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B638,1368,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B639,1369,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B640,1370,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B641,1371,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B642,1372,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B648,1373,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B649,1374,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B650,1375,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B651,1376,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B652,1377,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B653,1378,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B654,1379,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B655,1380,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B656,1720,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+ST-00-GF-TOC,B657,1719,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+Tunnel ROOF,B627,1282,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+Tunnel ROOF,B628,1283,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+Tunnel ROOF,B629,1284,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+Tunnel ROOF,B630,1285,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+Tunnel ROOF,B631,1286,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+Tunnel ROOF,B632,1287,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
+Tunnel ROOF,B633,1289,Beam,Program Determined,Sway Ordinary,0,0,0,Program Determined,Program Determined
