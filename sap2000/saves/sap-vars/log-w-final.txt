@@ -1,0 +1,19 @@
+Batch 2 (REQUEST-2.md), 2026-12-04 ~16:05-16:15 PC time (Cairo), SAP2000 26.3 pid 46468, each from a fresh copy of sap-edits\00-base.sdb. log-w.txt is the raw log (it has superseded lines; this file is the final word).
+w001 OK  OPTIONS - COLORS - DISPLAY Screen row: all 30 fields set to 1001..1030 and kept (Printer/Color Printer rows unchanged).
+w002 OK* OPTIONS - COLORS - OUTPUT Screen row: 25 of 26 kept (Contour1-15 1101-1115, Ratio1-5 1116-1120, RatioNotD 1121, RatioNotC 1122, DFillPos 1123, DFillNeg 1124, DFillRPos 1125); DFillRNeg 1126 NOT kept, it follows DFillRPos (now 1125), as in v222.
+w003 OK  GRID LINES first row AllVisible Yes -> No.
+w004 OK  LOAD CASE DEFINITIONS DEAD: DesActOpt Prog Det -> User, DesignAct Non-Composite -> Short-Term Composite.
+w005 OK  API LoadPatterns.Add WIND1 type 6 (Wind, read back 6) + AutoWind.SetASCE716 (exposure from diaphragms, dir 0, Cpw 0.8, Cpl 0.5, ASCE case 1, e1 e2 0.15, V 51.4, exposure type 2, Kzt 1, G 0.85, Kd 0.85, solid/gross 0.2); SAP2000 made case WIND1. Auto load code: ASCE 7-16.
+w006 OK  API DesignConcrete.ACI318_19.SetOverwrite frame 1 items 2..12 = RLLF 0.6, XLMajor 0.91, XLMinor 0.92, XKMajor 1.1, XKMinor 1.2, CmMajor 0.71, CmMinor 0.72, DnsMajor 1.3, DnsMinor 1.4, DsMajor 1.5, DsMinor 1.6 (the .$2k row confirms this item order; GetOverwrite read back 0 each time, but the file has the values).
+w007 OK  API SetOverwrite(1, item 2, 0) then DesignConcrete.SetDesignSection(1, BM300x500) -> DesignSect=BM300x500 (the first try without the SetOverwrite call wrote no overwrite table).
+w008 OK  API ACI318_19.SetOverwrite frame 1 item 1 = 1 -> FrameType "Sway Special".
+w009 SKIPPED AUTO COMBINATION OPTION DATA 01 - GENERAL is not in SAP2000's editable table list.
+w010 OK  API DesignAluminum.AA_2015.SetPreference(14, 2): AMethod Direct Analysis -> Effective Length.
+w011 OK  API SetPreference(15, 2): SOMethod General 2nd Order -> Amplified 1st Order.
+w012 OK  API SetPreference(16, 3): SRMethod Tau-b Fixed -> No Modification.
+         (Table edits of AMethod/SOMethod/SRMethod were accepted with 0 errors but silently NOT kept; only the API works.
+          Item map found: 13 THDesign (2 = Step-by-Step), 14 AMethod, 15 SOMethod, 16 SRMethod; 2 SRatioLimit, 3 LatFact, 6-12 phi factors.)
+w013 OK* FUNCTION - PLOT FUNCTIONS: added PF2, type Energy, component Kinetic, mode All (same type as the base row, another component).
+         Base Functions / Base Shear X and Load Function were refused ("Component ... not recognized; record skipped").
+w014 OK  API ISEC1/ISEC2 by PropFrame.SetISection (no fillet call), SetAutoSelectSteel AUTO1 [ISEC1, ISEC2] Median, frame 1 -> AUTO1.
+Nothing was designed or run.

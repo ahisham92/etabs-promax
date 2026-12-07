@@ -1,0 +1,83 @@
+********** DATABASE IMPORT DEFINITION DATA **********
+
+SAP2000 Version 26.3.0 Text File Import
+Imported File:  C:\Users\amitwally\Downloads\New folder (9)\sap-part4\engine_foundations_path.s2k
+Import Type and Options:  New Model
+     Elements (Except Links) in the Same Location:  Allow duplicates in the same location
+     Link Elements in the Same Location:  Allow duplicates in the same location
+     Items With Same Name in a DB Table:  Overwrite previous item
+     Import Control for Errors:  Abort import after 20 errors
+     Import Control for Warnings:  Abort import after 200 warnings
+
+Import started at 6:19:01 PM
+Import completed at 6:19:02 PM
+Number of errors:  0
+Number of warnings:  0
+Number of informational messages:  0
+
+
+********** DATABASE IMPORT SUMMARY LOG **********
+
+Program Control Table:  1 of 1 records successfully read
+Preferences - Dimensional Table:  1 of 1 records successfully read
+Active Degrees of Freedom Table:  1 of 1 records successfully read
+Analysis Options Table:  1 of 1 records successfully read
+Coordinate Systems Table:  1 of 1 records successfully read
+Grid Lines Table:  8 of 8 records successfully read
+Groups 1 - Definitions Table:  2 of 2 records successfully read
+Joint Coordinates Table:  126 of 126 records successfully read
+Connectivity - Frame Table:  28 of 28 records successfully read
+Connectivity - Area Table:  76 of 76 records successfully read
+Connectivity - Link Table:  8 of 8 records successfully read
+Groups 2 - Assignments Table:  68 of 68 records successfully read
+Load Pattern Definitions Table:  1 of 1 records successfully read
+Function - Power Spectral Density - User Table:  2 of 2 records successfully read
+Function - Response Spectrum - User Table:  2 of 2 records successfully read
+Function - Steady State - User Table:  2 of 2 records successfully read
+Function - Time History - User Table:  5 of 5 records successfully read
+Mass Source Table:  1 of 1 records successfully read
+Load Case Definitions Table:  2 of 2 records successfully read
+Case - Static 1 - Load Assignments Table:  1 of 1 records successfully read
+Case - Modal 1 - General Table:  1 of 1 records successfully read
+Function - Plot Functions Table:  1 of 1 records successfully read
+Joint Pattern Definitions Table:  1 of 1 records successfully read
+Material Properties 01 - General Table:  4 of 4 records successfully read
+Material Properties 02 - Basic Mechanical Properties Table:  4 of 4 records successfully read
+Material Properties 03a - Steel Data Table:  1 of 1 records successfully read
+Material Properties 03b - Concrete Data Table:  1 of 1 records successfully read
+Material Properties 03e - Rebar Data Table:  1 of 1 records successfully read
+Material Properties 03f - Tendon Data Table:  1 of 1 records successfully read
+Material Properties 03j - Coupled Nonlinear Von Mises Data Table:  3 of 3 records successfully read
+Material Properties 06 - Damping Parameters Table:  4 of 4 records successfully read
+Material Properties 09 - Acceptance Criteria Table:  4 of 4 records successfully read
+Rebar Sizes Table:  37 of 37 records successfully read
+Frame Section Properties 01 - General Table:  4 of 4 records successfully read
+Frame Section Properties 02 - Concrete Column Table:  4 of 4 records successfully read
+Frame Section Properties 13 - Time Dependent Table:  4 of 4 records successfully read
+Area Section Properties Table:  4 of 4 records successfully read
+Area Section Property Design Parameters Table:  4 of 4 records successfully read
+Area Section Property - Time Dependent Table:  4 of 4 records successfully read
+Solid Property Definitions Table:  1 of 1 records successfully read
+Link Property Definitions 01 - General Table:  2 of 2 records successfully read
+Link Property Definitions 02 - Linear Table:  7 of 7 records successfully read
+Frame Section Assignments Table:  28 of 28 records successfully read
+Frame Release Assignments 1 - General Table:  16 of 16 records successfully read
+Frame Offset Along Length Assignments Table:  16 of 16 records successfully read
+Frame Output Station Assignments Table:  28 of 28 records successfully read
+Frame Auto Mesh Assignments Table:  28 of 28 records successfully read
+Frame Load Transfer Options Table:  28 of 28 records successfully read
+Area Section Assignments Table:  76 of 76 records successfully read
+Area Spring Assignments Table:  132 of 132 records successfully read
+Link Property Assignments Table:  8 of 8 records successfully read
+Project Information Table:  13 of 13 records successfully read
+Database Format Types Table:  1 of 1 records successfully read
+Frame Design Procedures Table:  28 of 28 records successfully read
+Area Design Procedures Table:  76 of 76 records successfully read
+Preferences - Steel Design - AISC 360-16 Table:  1 of 1 records successfully read
+Preferences - Concrete Design - ACI 318-19 Table:  1 of 1 records successfully read
+Preferences - Concrete Shell Design - Eurocode 2-2004 Table:  1 of 1 records successfully read
+Preferences - Aluminum Design - AA 2015 Table:  1 of 1 records successfully read
+Preferences - Cold Formed Design - AISI-16 Table:  1 of 1 records successfully read
+Options - Colors - Display Table:  3 of 3 records successfully read
+Options - Colors - Output Table:  3 of 3 records successfully read
+

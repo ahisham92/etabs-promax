@@ -1,0 +1,24 @@
+497a498,499
+>    Frame=1   JointI=1   JointJ=149   IsCurved=No   GUID=5a3d01f4-776d-4444-896d-26dc3bd997fd
+>    Frame=2   JointI=149   JointJ=150   IsCurved=No   GUID=e68b344a-7165-46dc-9707-51cd226e7bdb
+544a547,548
+>    Frame=1   AutoMesh=Yes   AtJoints=Yes   AtFrames=No   NumSegments=0   MaxLength=0   MaxDegrees=0
+>    Frame=2   AutoMesh=Yes   AtJoints=Yes   AtFrames=No   NumSegments=0   MaxLength=0   MaxDegrees=0
+568a573,574
+>    Frame=1   DesignProc="From Material"
+>    Frame=2   DesignProc="From Material"
+592a599,600
+>    Frame=1   Transfer=Yes
+>    Frame=2   Transfer=Yes
+616a625,626
+>    Frame=1   Type=User   LengthI=0   LengthJ=0   RigidFactor=0
+>    Frame=2   Type=User   LengthI=0   LengthJ=0   RigidFactor=0
+640a651,652
+>    Frame=1   StationType=MinNumSta   MinNumSta=9   AddAtElmInt=Yes   AddAtPtLoad=Yes
+>    Frame=2   StationType=MinNumSta   MinNumSta=9   AddAtElmInt=Yes   AddAtPtLoad=Yes
+678a691,692
+>    Frame=1   AutoSelect=N.A.   AnalSect=FSEC1   MatProp=Default
+>    Frame=2   AutoSelect=N.A.   AnalSect=FSEC1   MatProp=Default
+1012a1027,1028
+>    Joint=149   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0   Y=3   Z=0   SpecialJt=No   GUID=3de3286f-f4d1-428f-b100-82638201a48c
+>    Joint=150   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0   Y=6   Z=0   SpecialJt=No   GUID=f1f30716-f4f6-4d5e-84e1-96a042494f64

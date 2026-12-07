@@ -1,0 +1,29 @@
+10d9
+<    Area=2   DesignProc="Concrete Shell Design"
+116d114
+<    Area=2   Section=ASEC1   MatProp=Default
+399d396
+<    Area=2   Joint1=152   Joint2=151   Joint3=153   Joint4=154   GUID=d9734a00-0d91-48d2-af4b-bb7797eb0b71
+537a535,538
+> TABLE:  "CONNECTIVITY - SOLID"
+>    Solid=4   Joint1=161   Joint2=162   Joint3=163   Joint4=164   Joint5=152   Joint6=151   Joint7=154   Joint8=153   GUID=56668962-e7eb-4e43-9c45-36a9f5cf4fdf
+>    Solid=5   Joint1=152   Joint2=151   Joint3=154   Joint4=153   Joint5=165   Joint6=166   Joint7=167   Joint8=168   GUID=56668962-e7eb-4e43-9c45-36a9f5cf4fdf
+>  
+1038a1040,1047
+>    Joint=161   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0   Y=3   Z=2.9   SpecialJt=No   GUID=e692e763-248e-4c08-9fd0-70e79fbbd3a8
+>    Joint=162   CoordSys=GLOBAL   CoordType=Cartesian   XorR=4   Y=3   Z=2.9   SpecialJt=No   GUID=66d7dc2f-4366-4d3a-80ba-171df6c3caf4
+>    Joint=163   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0   Y=6   Z=2.9   SpecialJt=No   GUID=939a2ee2-8d43-4a51-bdd5-0b9c8da96c20
+>    Joint=164   CoordSys=GLOBAL   CoordType=Cartesian   XorR=4   Y=6   Z=2.9   SpecialJt=No   GUID=fac650ae-97a2-4c38-88c0-10619fc70859
+>    Joint=165   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0   Y=3   Z=3.1   SpecialJt=No   GUID=39dd3b17-a21c-4c4e-930e-519ea3dfa7ed
+>    Joint=166   CoordSys=GLOBAL   CoordType=Cartesian   XorR=4   Y=3   Z=3.1   SpecialJt=No   GUID=518d14ff-0291-45d7-a9d4-f90736a42f6e
+>    Joint=167   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0   Y=6   Z=3.1   SpecialJt=No   GUID=36e01958-fd8e-41fa-9508-58bcf86c7559
+>    Joint=168   CoordSys=GLOBAL   CoordType=Cartesian   XorR=4   Y=6   Z=3.1   SpecialJt=No   GUID=2993c9f8-9a5b-4c80-9586-473c76b42070
+1215a1225,1232
+>  
+> TABLE:  "SOLID EDGE CONSTRAINT ASSIGNMENTS"
+>    Solid=4   Constrained=Yes
+>    Solid=5   Constrained=Yes
+>  
+> TABLE:  "SOLID PROPERTY ASSIGNMENTS"
+>    Solid=4   SolidProp=Solid1
+>    Solid=5   SolidProp=Solid1

@@ -1,0 +1,12 @@
+744a745,755
+> TABLE:  "GENERAL REFERENCE LINE 01 - GENERAL"
+>    GRLName=GRL1   CoordSys=GLOBAL   DiscLength=3   DiscAngle=5   Color=Magenta   Visible=Yes
+>  
+> TABLE:  "GENERAL REFERENCE LINE 02 - PLAN POINTS"
+>    GRLName=GRL1   X=0   Y=0   CurveType=None
+>    GRLName=GRL1   X=4   Y=0   CurveType=None
+>  
+> TABLE:  "GENERAL REFERENCE LINE 03 - ELEVATION POINTS"
+>    GRLName=GRL1   S=0   Z=0   CurveType=None
+>    GRLName=GRL1   S=4   Z=0   CurveType=None
+>  

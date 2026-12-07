@@ -1,0 +1,30 @@
+n001 open=0 units=6 SetMaterial(U_S,Steel)=0 SetMPIsotropic(U_S,200000000,0.3,0.000012)=0 save=0 $2k=True
+n002 open=0 SetMaterial(U_S,Steel)=0 SetWeightAndMass(U_S,1,78.5)=0 save=0 $2k=True
+n003 open=0 SetMaterial(U_S,Steel)=0 SetWeightAndMass(U_S,2,8)=0 save=0 $2k=True
+n004 open=0 SetMaterial(U_S,Steel)=0 GetOSteel_1=0 [Fy=344737.8944757889 Fu=448159.2628185256 EFy=379211.6839233679 EFu=492975.1891003782 SSType=1 SSHysType=1 StrainAtHardening=0.015 StrainAtMaxStress=0.11 StrainAtRupture=0.17 FinalSlope=-0.1] SetOSteel_1(Fy 355000, Fu 510000, EFy 390500, EFu 561000, rest as Get)=0 save=0 $2k=True
+n005 open=0 SetMaterial(U_C,Concrete)=0 GetOConcrete_1=0 [Fc=27579.031558063114 IsLightweight=False FcsFactor=0 SSType=2 SSHysType=2 StrainAtFc=0.0022191422176620207 StrainUltimate=0.005 FinalSlope=-0.1 FrictionAngle=0 DilatationalAngle=0] SetOConcrete_1(Fc 30000, rest as Get)=0 save=0 $2k=True
+n006 open=0 SetMaterial(U_C,Concrete)=0 SetMPIsotropic(U_C,33000000,0.2,0.00001)=0 save=0 $2k=True
+n007 open=0 SetMaterial(U_R,Rebar)=0 SetMPUniaxial(U_R,200000000,0.0000117)=0 save=0 $2k=True
+n008 open=0 SetMaterial(U_R,Rebar)=0 GetORebar_1=0 [Fy=413685.4733709467 Fu=620528.2100564201 EFy=455054.02070804144 EFu=682581.0310620621 SSType=1 SSHysType=1 StrainAtHardening=0.01 StrainUltimate=0.09 FinalSlope=-0.1 UseCaltransSSDefaults=False] SetORebar_1(Fy 500000, Fu 550000, EFy 550000, EFu 605000, rest as Get)=0 save=0 $2k=True
+n009 open=0 SetMaterial(U_T,Tendon)=0 GetOTendon_1=0 [Fy=1689905.1587203173 Fu=1861584.6301692603 SSType=2 SSHysType=1 FinalSlope=-0.1] SetOTendon_1(Fy 1674000, Fu 1860000, rest as Get)=0 save=0 $2k=True
+n030 open=0 AddMaterial(type 1, New Zealand | AS/NZS 1163:2016 | Grade C350)=0 name=AS/NZS1163-C350 save=0 $2k=True
+n031 open=0 AddMaterial(type 2, New Zealand | NZS 3101:2006 | f'c 30MPa)=0 name=NZS3101-30MPa save=0 $2k=True
+n032 open=0 AddMaterial(type 6, New Zealand | AS/NZS 4671:2001 | Grade 500E)=0 name=AS/NZS4671-G500E save=0 $2k=True
+n033 open=0 AddMaterial(type 1, Russia | СП 16.13330.2017 Табл. В.5 (фасонный) | C245_(4...20mm))=0 name=C245_(4...20mm) save=0 $2k=True
+n034 open=0 AddMaterial(type 2, Russia | СП 63.13330.2018 | B25)=0 name=B25 save=0 $2k=True
+n035 open=0 AddMaterial(type 6, Russia | СП 63.13330.2018 | A500)=0 name=A500 save=0 $2k=True
+n036 open=0 AddMaterial(type 2, Vietnam | TCVN 5574:2012 | B25)=0 name=B25 save=0 $2k=True
+n037 open=0 AddMaterial(type 6, Vietnam | TCVN 5574:2012 | CB400-V)=0 name=CB400-V save=0 $2k=True
+Vietnam: the library has no steel (only concrete, rebar), so no Vietnam steel.
+n010 open=0 SetMPIsotropic(4000Psi,30000000,0.2,0.0000099)=0 save=0 $2k=True
+n011 open=0 GetOConcrete_1(4000Psi)=0 [Fc=27579.031558063114 IsLightweight=False FcsFactor=0 SSType=2 SSHysType=2 StrainAtFc=0.00221914 StrainUltimate=0.005 FinalSlope=-0.1 FrictionAngle=0 DilatationalAngle=0] SetOConcrete_1(Fc 30000, rest as Get)=0 save=0 $2k=True
+n012 open=0 GetOSteel_1(A992Fy50)=0 [Fy=344737.8944757889 Fu=448159.2628185256 EFy=379211.6839233678 EFu=492975.1891003782 SSType=1 SSHysType=1 StrainAtHardening=0.015 StrainAtMaxStress=0.11 StrainAtRupture=0.17 FinalSlope=-0.1] SetOSteel_1(Fy 380000, rest as Get)=0 save=0 $2k=True
+n013 open=0 SetWeightAndMass(4000Psi,1,25)=0 save=0 $2k=True
+n020 open=0 AddMaterial(type 4, United States | ASTM | Alloy 6063 T6)=0 name=6063T6 save=0 $2k=True
+n021 open=0 AddMaterial(type 4, United States | ASTM | Alloy 5052 H34)=0 name=5052H34 save=0 $2k=True
+n022 open=0 AddMaterial(type 4, New Zealand | AS/NZS 1664.1:1997 | Alloy 6061-T6)=0 name=AS/NZS1664.1-6061-T6 save=0 $2k=True
+n023 open=0 AddMaterial(type 4, Russia | СП 128.13330.2016 | АД1М)=0 name=АД1М save=0 $2k=True
+n024 open=0 AddMaterial(type 5, United States | ASTM A653 | SQ Grade 50)=0 name=A653SQGr50 save=0 $2k=True
+n025 open=0 AddMaterial(type 5, New Zealand | AS 1397:2021 | Grade G250)=0 name=AS1397-G250 save=0 $2k=True
+n026 open=0 AddMaterial(type 5, New Zealand | AS 1397:2021 | Grade G300)=0 name=AS1397-G300 save=0 $2k=True
+n027 open=0 AddMaterial(type 5, Russia | СП 260.1325800.2016 | 220)=0 name=220 save=0 $2k=True

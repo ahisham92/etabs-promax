@@ -1,0 +1,218 @@
+Diff of 02_isolated_iso3x2_B2.$2k against 01_properties.$2k, by table (first line dropped)
+
+=== AREA DESIGN PROCEDURES: before 2 rows, after 18 rows
++    Area=1   DesignProc="Concrete Shell Design"
++    Area=2   DesignProc="Concrete Shell Design"
++    Area=3   DesignProc="Concrete Shell Design"
++    Area=4   DesignProc="Concrete Shell Design"
++    Area=5   DesignProc="Concrete Shell Design"
++    Area=6   DesignProc="Concrete Shell Design"
++    Area=7   DesignProc="Concrete Shell Design"
++    Area=8   DesignProc="Concrete Shell Design"
++    Area=9   DesignProc="Concrete Shell Design"
++    Area=10   DesignProc="Concrete Shell Design"
++    Area=11   DesignProc="Concrete Shell Design"
++    Area=12   DesignProc="Concrete Shell Design"
++    Area=13   DesignProc="Concrete Shell Design"
++    Area=14   DesignProc="Concrete Shell Design"
++    Area=15   DesignProc="Concrete Shell Design"
++    Area=16   DesignProc="Concrete Shell Design"
+
+=== AREA SECTION ASSIGNMENTS: before 2 rows, after 18 rows
++    Area=1   Section=T0.6   MatProp=Default
++    Area=2   Section=ASEC1   MatProp=Default
++    Area=3   Section=T0.6   MatProp=Default
++    Area=4   Section=T0.6   MatProp=Default
++    Area=5   Section=T0.6   MatProp=Default
++    Area=6   Section=T0.6   MatProp=Default
++    Area=7   Section=T0.6   MatProp=Default
++    Area=8   Section=T0.6   MatProp=Default
++    Area=9   Section=T0.6   MatProp=Default
++    Area=10   Section=T0.6   MatProp=Default
++    Area=11   Section=T0.6   MatProp=Default
++    Area=12   Section=T0.6   MatProp=Default
++    Area=13   Section=T0.6   MatProp=Default
++    Area=14   Section=T0.6   MatProp=Default
++    Area=15   Section=T0.6   MatProp=Default
++    Area=16   Section=T0.6   MatProp=Default
+
+=== AREA SECTION PROPERTIES: before 1 rows, after 2 rows
++    Section=T0.6   Material=4000Psi   MatAngle=0   AreaType=Shell   Type=Shell-Thin   DrillDOF=Yes   Thickness=0.6   BendThick=0.6   Color=Blue   F11Mod=1   F22Mod=1   F12Mod=1   M11Mod=1   M22Mod=1   M12Mod=1   V13Mod=1   V23Mod=1   MMod=1   WMod=1
+
+=== AREA SECTION PROPERTY - TIME DEPENDENT: before 1 rows, after 2 rows
++    Section=T0.6   TypeSize=Auto   AutoSFSize=1
+
+=== AREA SECTION PROPERTY DESIGN PARAMETERS: before 1 rows, after 2 rows
++    Section=T0.6   RebarMat=None   RebarOpt=Default
+
+=== AREA SPRING ASSIGNMENTS: before 0 rows (table absent), after 30 rows
++    Area=1   Type=Simple   Stiffness=25000   SimpleType="Compression Only"   Face=Bottom   Dir1Type="Normal To Face"   NormalDir=Inward
++    Area=1   Type=Simple   Stiffness=25000   SimpleType="Compression Only"   Face=1   Dir1Type="Normal To Face"   NormalDir=Inward
++    Area=1   Type=Simple   Stiffness=25000   SimpleType="Compression Only"   Face=4   Dir1Type="Normal To Face"   NormalDir=Inward
++    Area=3   Type=Simple   Stiffness=25000   SimpleType="Compression Only"   Face=Bottom   Dir1Type="Normal To Face"   NormalDir=Inward
++    Area=3   Type=Simple   Stiffness=25000   SimpleType="Compression Only"   Face=4   Dir1Type="Normal To Face"   NormalDir=Inward
++    Area=4   Type=Simple   Stiffness=25000   SimpleType="Compression Only"   Face=Bottom   Dir1Type="Normal To Face"   NormalDir=Inward
++    Area=4   Type=Simple   Stiffness=25000   SimpleType="Compression Only"   Face=3   Dir1Type="Normal To Face"   NormalDir=Inward
++    Area=4   Type=Simple   Stiffness=25000   SimpleType="Compression Only"   Face=4   Dir1Type="Normal To Face"   NormalDir=Inward
++    Area=5   Type=Simple   Stiffness=25000   SimpleType="Compression Only"   Face=Bottom   Dir1Type="Normal To Face"   NormalDir=Inward
++    Area=5   Type=Simple   Stiffness=25000   SimpleType="Compression Only"   Face=1   Dir1Type="Normal To Face"   NormalDir=Inward
++    Area=6   Type=Simple   Stiffness=25000   SimpleType="Compression Only"   Face=Bottom   Dir1Type="Normal To Face"   NormalDir=Inward
++    Area=7   Type=Simple   Stiffness=25000   SimpleType="Compression Only"   Face=Bottom   Dir1Type="Normal To Face"   NormalDir=Inward
++    Area=8   Type=Simple   Stiffness=25000   SimpleType="Compression Only"   Face=Bottom   Dir1Type="Normal To Face"   NormalDir=Inward
++    Area=8   Type=Simple   Stiffness=25000   SimpleType="Compression Only"   Face=3   Dir1Type="Normal To Face"   NormalDir=Inward
++    Area=9   Type=Simple   Stiffness=25000   SimpleType="Compression Only"   Face=Bottom   Dir1Type="Normal To Face"   NormalDir=Inward
++    Area=9   Type=Simple   Stiffness=25000   SimpleType="Compression Only"   Face=1   Dir1Type="Normal To Face"   NormalDir=Inward
++    Area=10   Type=Simple   Stiffness=25000   SimpleType="Compression Only"   Face=Bottom   Dir1Type="Normal To Face"   NormalDir=Inward
++    Area=11   Type=Simple   Stiffness=25000   SimpleType="Compression Only"   Face=Bottom   Dir1Type="Normal To Face"   NormalDir=Inward
++    Area=12   Type=Simple   Stiffness=25000   SimpleType="Compression Only"   Face=Bottom   Dir1Type="Normal To Face"   NormalDir=Inward
++    Area=12   Type=Simple   Stiffness=25000   SimpleType="Compression Only"   Face=3   Dir1Type="Normal To Face"   NormalDir=Inward
++    Area=13   Type=Simple   Stiffness=25000   SimpleType="Compression Only"   Face=Bottom   Dir1Type="Normal To Face"   NormalDir=Inward
++    Area=13   Type=Simple   Stiffness=25000   SimpleType="Compression Only"   Face=1   Dir1Type="Normal To Face"   NormalDir=Inward
++    Area=13   Type=Simple   Stiffness=25000   SimpleType="Compression Only"   Face=2   Dir1Type="Normal To Face"   NormalDir=Inward
++    Area=14   Type=Simple   Stiffness=25000   SimpleType="Compression Only"   Face=Bottom   Dir1Type="Normal To Face"   NormalDir=Inward
++    Area=14   Type=Simple   Stiffness=25000   SimpleType="Compression Only"   Face=2   Dir1Type="Normal To Face"   NormalDir=Inward
++    Area=15   Type=Simple   Stiffness=25000   SimpleType="Compression Only"   Face=Bottom   Dir1Type="Normal To Face"   NormalDir=Inward
++    Area=15   Type=Simple   Stiffness=25000   SimpleType="Compression Only"   Face=2   Dir1Type="Normal To Face"   NormalDir=Inward
++    Area=16   Type=Simple   Stiffness=25000   SimpleType="Compression Only"   Face=Bottom   Dir1Type="Normal To Face"   NormalDir=Inward
++    Area=16   Type=Simple   Stiffness=25000   SimpleType="Compression Only"   Face=2   Dir1Type="Normal To Face"   NormalDir=Inward
++    Area=16   Type=Simple   Stiffness=25000   SimpleType="Compression Only"   Face=3   Dir1Type="Normal To Face"   NormalDir=Inward
+
+=== CONNECTIVITY - AREA: before 2 rows, after 18 rows
++    Area=1   Joint1=22   Joint2=23   Joint3=24   Joint4=25   GUID=05e6df06-565c-4906-a49e-a00a7901125b
++    Area=2   Joint1=25   Joint2=24   Joint3=18   Joint4=26   GUID=065f1530-2914-4201-a835-8d418c18b5dc
++    Area=3   Joint1=26   Joint2=18   Joint3=27   Joint4=28   GUID=c19feb56-29bd-499b-9679-ef3cea8a34aa
++    Area=4   Joint1=28   Joint2=27   Joint3=29   Joint4=30   GUID=d5e91bb6-8a88-49df-b4ca-5d8ca512cd3e
++    Area=5   Joint1=23   Joint2=31   Joint3=20   Joint4=24   GUID=74d7c722-c599-496e-a5e7-6272252b0d73
++    Area=6   Joint1=24   Joint2=20   Joint3=17   Joint4=18   GUID=3a1b16a0-3a39-4977-86d8-a82d2ccd4077
++    Area=7   Joint1=18   Joint2=17   Joint3=21   Joint4=27   GUID=0c46852b-1b25-4862-b185-7be0d73edec0
++    Area=8   Joint1=27   Joint2=21   Joint3=32   Joint4=29   GUID=392246c2-d9aa-4be2-bbaf-033f6d470f3f
++    Area=9   Joint1=31   Joint2=33   Joint3=34   Joint4=20   GUID=b77ff722-8edb-4aea-a5c4-577c06c26b2c
++    Area=10   Joint1=20   Joint2=34   Joint3=19   Joint4=17   GUID=dc4a6045-6a8e-460b-961e-37f69c0d4b94
++    Area=11   Joint1=17   Joint2=19   Joint3=35   Joint4=21   GUID=d8689a74-2d56-4657-b6a2-f45f70201d8d
++    Area=12   Joint1=21   Joint2=35   Joint3=36   Joint4=32   GUID=61e4e556-117b-4067-a4d7-f21cd0824928
++    Area=13   Joint1=33   Joint2=37   Joint3=38   Joint4=34   GUID=898f5add-85d5-44bf-8dde-d9a7f6e0e11e
++    Area=14   Joint1=34   Joint2=38   Joint3=39   Joint4=19   GUID=f0e716ff-f3c9-4e5d-8a37-b95c502328eb
++    Area=15   Joint1=19   Joint2=39   Joint3=40   Joint4=35   GUID=8fb55258-d0dd-4812-9059-685b9c198075
++    Area=16   Joint1=35   Joint2=40   Joint3=41   Joint4=36   GUID=09be528c-ad68-4122-87a7-5a6dcecc2086
+
+=== CONNECTIVITY - FRAME: before 10 rows, after 14 rows
++    Frame=1   JointI=17   JointJ=18   IsCurved=No   GUID=5471483a-5e78-403e-bce5-1a85ef15770a
++    Frame=2   JointI=17   JointJ=19   IsCurved=No   GUID=9dab324a-8c89-4ff5-9cc5-50861ecaac66
++    Frame=3   JointI=17   JointJ=20   IsCurved=No   GUID=51bc82ca-4964-4648-8702-abdd1ddf57e5
++    Frame=4   JointI=17   JointJ=21   IsCurved=No   GUID=c29b1d51-3d65-4d36-a70b-6c3e8b20b56c
+
+=== CONNECTIVITY - LINK: before 4 rows, after 5 rows
++    Link=5   JointI=5   JointJ=17   GUID=70106175-82a1-46c2-8235-7bf65d05c2e2
+
+=== FOUNDATION ASSEMBLIES 1 - DEFINITIONS: before 0 rows (table absent), after 0 rows
+
+=== FOUNDATION ASSEMBLIES 3 - GENERATED OBJECTS: before 0 rows (table absent), after 0 rows
+
+=== FRAME AUTO MESH ASSIGNMENTS: before 10 rows, after 14 rows
++    Frame=1   AutoMesh=Yes   AtJoints=No   AtFrames=No   NumSegments=6   MaxLength=0   MaxDegrees=0
++    Frame=2   AutoMesh=Yes   AtJoints=No   AtFrames=No   NumSegments=6   MaxLength=0   MaxDegrees=0
++    Frame=3   AutoMesh=Yes   AtJoints=No   AtFrames=No   NumSegments=6   MaxLength=0   MaxDegrees=0
++    Frame=4   AutoMesh=Yes   AtJoints=No   AtFrames=No   NumSegments=6   MaxLength=0   MaxDegrees=0
+
+=== FRAME DESIGN PROCEDURES: before 10 rows, after 14 rows
++    Frame=1   DesignProc="From Material"
++    Frame=2   DesignProc="From Material"
++    Frame=3   DesignProc="From Material"
++    Frame=4   DesignProc="From Material"
+
+=== FRAME LOAD TRANSFER OPTIONS: before 10 rows, after 14 rows
++    Frame=1   Transfer=Yes
++    Frame=2   Transfer=Yes
++    Frame=3   Transfer=Yes
++    Frame=4   Transfer=Yes
+
+=== FRAME OFFSET ALONG LENGTH ASSIGNMENTS: before 0 rows (table absent), after 14 rows
++    Frame=1   Type=User   LengthI=0   LengthJ=0   RigidFactor=0.5
++    Frame=2   Type=User   LengthI=0   LengthJ=0   RigidFactor=0.5
++    Frame=3   Type=User   LengthI=0   LengthJ=0   RigidFactor=0.5
++    Frame=4   Type=User   LengthI=0   LengthJ=0   RigidFactor=0.5
++    Frame=B1   Type=User   LengthI=0   LengthJ=0   RigidFactor=0
++    Frame=B2   Type=User   LengthI=0   LengthJ=0   RigidFactor=0
++    Frame=B3   Type=User   LengthI=0   LengthJ=0   RigidFactor=0
++    Frame=B4   Type=User   LengthI=0   LengthJ=0   RigidFactor=0
++    Frame=C1   Type=User   LengthI=0   LengthJ=0   RigidFactor=0
++    Frame=C2   Type=User   LengthI=0   LengthJ=0   RigidFactor=0
++    Frame=C3   Type=User   LengthI=0   LengthJ=0   RigidFactor=0
++    Frame=C4   Type=User   LengthI=0   LengthJ=0   RigidFactor=0
++    Frame=F1   Type=User   LengthI=0   LengthJ=0   RigidFactor=0
++    Frame=F2   Type=User   LengthI=0   LengthJ=0   RigidFactor=0
+
+=== FRAME OUTPUT STATION ASSIGNMENTS: before 10 rows, after 14 rows
++    Frame=1   StationType=MaxStaSpcg   MaxStaSpcg=0.5   AddAtElmInt=Yes   AddAtPtLoad=Yes
++    Frame=2   StationType=MaxStaSpcg   MaxStaSpcg=0.5   AddAtElmInt=Yes   AddAtPtLoad=Yes
++    Frame=3   StationType=MaxStaSpcg   MaxStaSpcg=0.5   AddAtElmInt=Yes   AddAtPtLoad=Yes
++    Frame=4   StationType=MaxStaSpcg   MaxStaSpcg=0.5   AddAtElmInt=Yes   AddAtPtLoad=Yes
+
+=== FRAME RELEASE ASSIGNMENTS 1 - GENERAL: before 0 rows (table absent), after 4 rows
++    Frame=1   PI=No   V2I=No   V3I=No   TI=No   M2I=No   M3I=No   PJ=Yes   V2J=Yes   V3J=No   TJ=Yes   M2J=Yes   M3J=Yes
++    Frame=2   PI=No   V2I=No   V3I=No   TI=No   M2I=No   M3I=No   PJ=Yes   V2J=Yes   V3J=No   TJ=Yes   M2J=Yes   M3J=Yes
++    Frame=3   PI=No   V2I=No   V3I=No   TI=No   M2I=No   M3I=No   PJ=Yes   V2J=Yes   V3J=No   TJ=Yes   M2J=Yes   M3J=Yes
++    Frame=4   PI=No   V2I=No   V3I=No   TI=No   M2I=No   M3I=No   PJ=Yes   V2J=Yes   V3J=No   TJ=Yes   M2J=Yes   M3J=Yes
+
+=== FRAME SECTION ASSIGNMENTS: before 10 rows, after 14 rows
++    Frame=1   AutoSelect=N.A.   AnalSect=FOUND_RECT-1   MatProp=Default
++    Frame=2   AutoSelect=N.A.   AnalSect=FOUND_RECT-1   MatProp=Default
++    Frame=3   AutoSelect=N.A.   AnalSect=FOUND_RECT-1   MatProp=Default
++    Frame=4   AutoSelect=N.A.   AnalSect=FOUND_RECT-1   MatProp=Default
+
+=== FRAME SECTION PROPERTIES 01 - GENERAL: before 3 rows, after 6 rows
++    SectionName=FOUND_RECT-1   Material=4000Psi   Shape=Rectangular   t3=0.3   t2=0.3   Area=0.09   TorsConst=0.0011407499999999994   I33=0.0006749999999999998   I22=0.0006749999999999998   I23=0   AS2=0.075   AS3=0.075 _
++         S33Top=0.004499999999999999   S33Bot=0.004499999999999999   S22Left=0.004499999999999999   S22Right=0.004499999999999999   Z33=0.00675   Z22=0.00675   R33=0.08660254037844385   R22=0.08660254037844385   CGOffset3=0   CGOffset2=0 _
++         EccV2=0   EccV3=0   Cw=0   Color=Red   FromFile=No   AMod=1   A2Mod=1   A3Mod=1   JMod=1   I2Mod=1   I3Mod=1   MMod=1   WMod=1
+
+=== FRAME SECTION PROPERTIES 02 - CONCRETE COLUMN: before 1 rows, after 2 rows
++    SectionName=FOUND_RECT-1   RebarMatL=A615Gr60   RebarMatC=A615Gr60   ReinfConfig=Rectangular   LatReinf=Ties   Cover=0.04   NumBars3Dir=3   NumBars2Dir=3   BarSizeL=#9   BarSizeC=#4   SpacingC=0.15   NumCBars2=3   NumCBars3=3   ReinfType=Design
+
+=== FRAME SECTION PROPERTIES 13 - TIME DEPENDENT: before 1 rows, after 2 rows
++    SectionName=FOUND_RECT-1   TypeSize=Auto   AutoSFSize=1
+
+=== GROUPS 1 - DEFINITIONS: before 1 rows, after 2 rows
++    GroupName=None   Selection=Yes   SectionCut=Yes   Steel=Yes   Concrete=Yes   Aluminum=Yes   ColdFormed=Yes   Stage=Yes   Bridge=Yes   AutoSeismic=No   AutoWind=No   SelDesSteel=No   SelDesAlum=No   SelDesCold=No   MassWeight=Yes   Color=Green
+
+=== GROUPS 2 - ASSIGNMENTS: before 0 rows (table absent), after 0 rows
+
+=== JOINT COORDINATES: before 16 rows, after 41 rows
++    Joint=17   CoordSys=GLOBAL   CoordType=Cartesian   XorR=4   Y=4   Z=-0.3   SpecialJt=No   GUID=e1d9ede8-3929-47db-bf5d-cfd5c1054f2f
++    Joint=18   CoordSys=GLOBAL   CoordType=Cartesian   XorR=3.249999523162842   Y=4   Z=-0.3   SpecialJt=No   GUID=636a2555-c66e-4085-8785-5c4eabc29546
++    Joint=19   CoordSys=GLOBAL   CoordType=Cartesian   XorR=4.749999523162842   Y=4   Z=-0.3   SpecialJt=No   GUID=399602b0-7bc1-4ba7-b9c8-dd5c027f9cd6
++    Joint=20   CoordSys=GLOBAL   CoordType=Cartesian   XorR=3.999999523162842   Y=3.5   Z=-0.3   SpecialJt=No   GUID=9cb27bb0-3617-4c39-91a1-388b1a5f9834
++    Joint=21   CoordSys=GLOBAL   CoordType=Cartesian   XorR=3.999999523162842   Y=4.5   Z=-0.3   SpecialJt=No   GUID=ccd48523-036f-4108-aaf4-df08d39bce5d
++    Joint=22   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2.499999523162842   Y=3   Z=-0.3   SpecialJt=No   GUID=95458397-ed34-4f2d-bb38-7bb6138af2b6
++    Joint=23   CoordSys=GLOBAL   CoordType=Cartesian   XorR=3.249999523162842   Y=3   Z=-0.3   SpecialJt=No   GUID=dd897427-c59f-47b7-93f0-2191ee7b145b
++    Joint=24   CoordSys=GLOBAL   CoordType=Cartesian   XorR=3.249999523162842   Y=3.5   Z=-0.3   SpecialJt=No   GUID=1e3e27e0-630c-4d06-81e2-06c8581bec3c
++    Joint=25   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2.499999523162842   Y=3.5   Z=-0.3   SpecialJt=No   GUID=44c1209f-110d-41c8-8815-b8e45281cd7e
++    Joint=26   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2.499999523162842   Y=4   Z=-0.3   SpecialJt=No   GUID=3aac019e-2efe-4060-8859-0f86e5ac5488
++    Joint=27   CoordSys=GLOBAL   CoordType=Cartesian   XorR=3.249999523162842   Y=4.5   Z=-0.3   SpecialJt=No   GUID=137ef018-6562-45a6-91a6-8e37aadf526a
++    Joint=28   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2.499999523162842   Y=4.5   Z=-0.3   SpecialJt=No   GUID=71ca967b-f173-4978-a7f4-7ac6462b7df5
++    Joint=29   CoordSys=GLOBAL   CoordType=Cartesian   XorR=3.249999523162842   Y=5   Z=-0.3   SpecialJt=No   GUID=478c1154-7110-480c-ab21-350d1b99d6b6
++    Joint=30   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2.499999523162842   Y=5   Z=-0.3   SpecialJt=No   GUID=1fdc8e75-6686-42c2-8b53-27d1978cf77f
++    Joint=31   CoordSys=GLOBAL   CoordType=Cartesian   XorR=3.999999523162842   Y=3   Z=-0.3   SpecialJt=No   GUID=59bd7df0-7a81-4b3b-ad12-b4fed2b3acfe
++    Joint=32   CoordSys=GLOBAL   CoordType=Cartesian   XorR=3.999999523162842   Y=5   Z=-0.3   SpecialJt=No   GUID=c2976f62-e570-419d-bd9e-c62509c614d1
++    Joint=33   CoordSys=GLOBAL   CoordType=Cartesian   XorR=4.749999523162842   Y=3   Z=-0.3   SpecialJt=No   GUID=98356936-c47a-4e13-aca2-f5f98fdb91dd
++    Joint=34   CoordSys=GLOBAL   CoordType=Cartesian   XorR=4.749999523162842   Y=3.5   Z=-0.3   SpecialJt=No   GUID=d9f2d860-b5d0-4545-b5cb-77418a8e1a25
++    Joint=35   CoordSys=GLOBAL   CoordType=Cartesian   XorR=4.749999523162842   Y=4.5   Z=-0.3   SpecialJt=No   GUID=60e78deb-0f10-426f-9b64-059ad2b47570
++    Joint=36   CoordSys=GLOBAL   CoordType=Cartesian   XorR=4.749999523162842   Y=5   Z=-0.3   SpecialJt=No   GUID=eef70003-e46b-40e6-9abf-724df38bc7fc
++    Joint=37   CoordSys=GLOBAL   CoordType=Cartesian   XorR=5.499999523162842   Y=3   Z=-0.3   SpecialJt=No   GUID=7cdacc03-c323-4ce6-89a8-8d2c52601c9a
++    Joint=38   CoordSys=GLOBAL   CoordType=Cartesian   XorR=5.499999523162842   Y=3.5   Z=-0.3   SpecialJt=No   GUID=26a3935d-fe6a-4273-b9f3-ba83fbc9db88
++    Joint=39   CoordSys=GLOBAL   CoordType=Cartesian   XorR=5.499999523162842   Y=4   Z=-0.3   SpecialJt=No   GUID=41fc4aac-b225-4059-be5d-350ebd88e820
++    Joint=40   CoordSys=GLOBAL   CoordType=Cartesian   XorR=5.499999523162842   Y=4.5   Z=-0.3   SpecialJt=No   GUID=edf633a4-b8ff-44f0-81eb-8fe2d53a6741
++    Joint=41   CoordSys=GLOBAL   CoordType=Cartesian   XorR=5.499999523162842   Y=5   Z=-0.3   SpecialJt=No   GUID=5a4d89d9-a758-4ea0-ba1f-81bb7680b1f8
+
+=== LINK PROPERTY ASSIGNMENTS: before 4 rows, after 5 rows
++    Link=5   LinkProp=FFIX-1   LinkFDProp=None   PropMod=1
+
+=== LINK PROPERTY DEFINITIONS 01 - GENERAL: before 1 rows, after 2 rows
++    Link=FFIX-1   LinkType=Linear   Mass=0   Weight=0   RotInert1=0   RotInert2=0   RotInert3=0   DefLength=1   DefArea=1   PDM2I=0   PDM2J=0   PDM3I=0   PDM3J=0   StiffDFact=1   Color=Magenta   GUID=08049c26-b689-4f27-85ac-6208d71d3886
+
+=== LINK PROPERTY DEFINITIONS 02 - LINEAR: before 1 rows, after 7 rows
++    Link=FFIX-1   DOF=U1   Fixed=No   TransKE=100000000000   TransCE=0
++    Link=FFIX-1   DOF=U2   Fixed=No   TransKE=100000000000   TransCE=0   DJ=0
++    Link=FFIX-1   DOF=U3   Fixed=No   TransKE=100000000000   TransCE=0   DJ=0
++    Link=FFIX-1   DOF=R1   Fixed=No   RotKE=100000000000   RotCE=0
++    Link=FFIX-1   DOF=R2   Fixed=No   RotKE=100000000000   RotCE=0
++    Link=FFIX-1   DOF=R3   Fixed=No   RotKE=100000000000   RotCE=0

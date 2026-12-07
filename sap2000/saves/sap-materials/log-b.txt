@@ -1,0 +1,44 @@
+m010 OK type=1 United States | ASTM A36 | Grade 36 -> name=A36 save=0
+m011 OK type=1 United States | ASTM A572 | Grade 50 -> name=A572Gr50 save=0
+m012 OK type=1 United States | ASTM A992 | Grade 50 -> name=A992Fy50-1 save=0
+m013 OK type=2 United States | Customary | f'c 3000 psi -> name=3000Psi save=0
+m014 OK type=2 United States | Customary | f'c 4000 psi -> name=4000Psi-1 save=0
+m015 OK type=2 United States | Customary | f'c 6000 psi -> name=6000Psi save=0
+m016 OK type=6 United States | ASTM A615 | Grade 40 -> name=A615Gr40 save=0
+m017 OK type=6 United States | ASTM A615 | Grade 75 -> name=A615Gr75 save=0
+m018 OK type=7 United States | ASTM A416 | Grade 250 -> name=A416Gr250 save=0
+REFUSED type=4 United States | Aluminum Association | 6061-T6 ret=1 
+REFUSED type=4 United States | AA | 6061-T6 ret=1 
+REFUSED type=4 United States | Aluminum | 6061-T6 ret=1 
+m019 OK type=5 United States | ASTM A653 | SQ Grade 33 -> name=A653SQGr33 save=0
+REFUSED type=5 United States | ASTM A653 | Grade 33 ret=1 
+m020 OK type=1 Europe | EN 1993-1-1 per EN 10025-2 | S235 -> name=S235 save=0
+m021 OK type=1 Europe | EN 1993-1-1 per EN 10025-2 | S275 -> name=S275 save=0
+m022 OK type=1 Europe | EN 1993-1-1 per EN 10025-2 | S355 -> name=S355 save=0
+m023 OK type=1 Europe | EN 1993-1-1 per EN 10025-2 | S450 -> name=S450 save=0
+REFUSED type=2 Europe | EN 1992-1-1 | C20/25 ret=1 
+REFUSED type=2 Europe | EN 1992-1-1 | C25/30 ret=1 
+REFUSED type=2 Europe | EN 1992-1-1 | C30/37 ret=1 
+REFUSED type=2 Europe | EN 1992-1-1 | C35/45 ret=1 
+REFUSED type=2 Europe | EN 1992-1-1 | C40/50 ret=1 
+REFUSED type=2 Europe | EN 1992-1-1 | C50/60 ret=1 
+REFUSED type=6 Europe | EN 1992-1-1 per EN 10080 | B500B ret=1 
+REFUSED type=6 Europe | EN 1992-1-1 | B500B ret=1 
+m024 OK type=4 United States | ASTM | Alloy 6061 T6 -> name=6061T6 save=0
+m025 OK type=2 Europe | EN 1992-1-1 per EN 206-1 | C20/25 -> name=C20/25 save=0
+m026 OK type=2 Europe | EN 1992-1-1 per EN 206-1 | C25/30 -> name=C25/30 save=0
+m027 OK type=2 Europe | EN 1992-1-1 per EN 206-1 | C30/37 -> name=C30/37 save=0
+m028 OK type=2 Europe | EN 1992-1-1 per EN 206-1 | C35/45 -> name=C35/45 save=0
+m029 OK type=2 Europe | EN 1992-1-1 per EN 206-1 | C40/50 -> name=C40/50 save=0
+m030 OK type=2 Europe | EN 1992-1-1 per EN 206-1 | C50/60 -> name=C50/60 save=0
+m031 OK type=4 Europe | EN | Alloy 6063 T6 -> name=6063T6 save=0
+m032 OK type=5 Europe | EN 1993-1-3 per EN 10025-2 | S355-CF -> name=S355-CF save=0
+m033 OK type=2 India | Indian | M30 -> name=M30 save=0
+m034 OK type=1 India | Indian | Fe345 -> name=Fe345 save=0
+m035 OK type=6 India | Indian | HYSD Grade 415 -> name=HYSD415 save=0
+m036 OK type=2 China | GB | GB50010 C30 -> name=C30 save=0
+m037 OK type=1 China | GB | Q355 -> name=Q355 save=0
+m038 OK type=6 China | GB | GB50010 HRB400 -> name=HRB400 save=0
+m039 OK type=2 Canada | CSA A23.3 | f’c 30MPa -> name=CSA A23-30MPa save=0
+m040 OK type=1 Canada | CSA G40.20-13/G40.21-13 | Grade 350W [HSS] -> name=G40-350W [HSS] save=0
+m041 OK type=6 Canada | CSA G30.18:21 | Grade 400W -> name=G30-400W save=0

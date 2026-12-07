@@ -1,0 +1,14 @@
+8a9,10
+>    Area=1   DesignProc="Concrete Shell Design"
+>    Area=2   DesignProc="Concrete Shell Design"
+112a115,116
+>    Area=1   Section=ASEC1   MatProp=Default
+>    Area=2   Section=ASEC1   MatProp=Default
+393a398,399
+>    Area=1   Joint1=2   Joint2=4   Joint3=151   Joint4=152   GUID=146ecb9c-2482-4549-8789-fcf0f486995b
+>    Area=2   Joint1=152   Joint2=151   Joint3=153   Joint4=154   GUID=d9734a00-0d91-48d2-af4b-bb7797eb0b71
+1028a1035,1038
+>    Joint=151   CoordSys=GLOBAL   CoordType=Cartesian   XorR=4   Y=3   Z=3   SpecialJt=No   GUID=dc56fdc9-2764-4b79-886b-5ab7a9bea112
+>    Joint=152   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0   Y=3   Z=3   SpecialJt=No   GUID=6063ec08-5090-4377-8296-21ce53ab792b
+>    Joint=153   CoordSys=GLOBAL   CoordType=Cartesian   XorR=4   Y=6   Z=3   SpecialJt=No   GUID=b699abf3-89c3-4c62-b180-affa21d6f8cf
+>    Joint=154   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0   Y=6   Z=3   SpecialJt=No   GUID=5ccf4570-7891-4ff0-82f8-3aeed2d382da

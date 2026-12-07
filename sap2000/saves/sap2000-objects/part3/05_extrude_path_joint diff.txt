@@ -1,0 +1,33 @@
+Diff of 05_extrude_path_joint.$2k against 04_strip_A1_B1_B3.$2k, by table (first line dropped)
+
+=== CONNECTIVITY - FRAME: before 26 rows, after 28 rows
++    Frame=17   JointI=2   JointJ=123   IsCurved=No   GUID=4a93982e-d08d-417e-b7e7-9632b5052dbc
++    Frame=18   JointI=123   JointJ=124   IsCurved=No   GUID=f2030f8f-7680-49d2-84ae-2662a18d1ef7
+
+=== FRAME AUTO MESH ASSIGNMENTS: before 26 rows, after 28 rows
++    Frame=17   AutoMesh=Yes   AtJoints=Yes   AtFrames=No   NumSegments=0   MaxLength=0   MaxDegrees=0
++    Frame=18   AutoMesh=Yes   AtJoints=Yes   AtFrames=No   NumSegments=0   MaxLength=0   MaxDegrees=0
+
+=== FRAME DESIGN PROCEDURES: before 26 rows, after 28 rows
++    Frame=17   DesignProc="From Material"
++    Frame=18   DesignProc="From Material"
+
+=== FRAME LOAD TRANSFER OPTIONS: before 26 rows, after 28 rows
++    Frame=17   Transfer=Yes
++    Frame=18   Transfer=Yes
+
+=== FRAME OFFSET ALONG LENGTH ASSIGNMENTS: before 26 rows, after 28 rows
++    Frame=17   Type=User   LengthI=0   LengthJ=0   RigidFactor=0
++    Frame=18   Type=User   LengthI=0   LengthJ=0   RigidFactor=0
+
+=== FRAME OUTPUT STATION ASSIGNMENTS: before 26 rows, after 28 rows
++    Frame=17   StationType=MinNumSta   MinNumSta=9   AddAtElmInt=Yes   AddAtPtLoad=Yes
++    Frame=18   StationType=MinNumSta   MinNumSta=9   AddAtElmInt=Yes   AddAtPtLoad=Yes
+
+=== FRAME SECTION ASSIGNMENTS: before 26 rows, after 28 rows
++    Frame=17   AutoSelect=N.A.   AnalSect=FSEC1   MatProp=Default
++    Frame=18   AutoSelect=N.A.   AnalSect=FSEC1   MatProp=Default
+
+=== JOINT COORDINATES: before 122 rows, after 124 rows
++    Joint=123   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0   Y=0   Z=6   SpecialJt=No   GUID=13a9cf8e-a5f7-499e-9dd2-6cf34c57eec1
++    Joint=124   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2   Y=0   Z=8   SpecialJt=No   GUID=cb2075c8-e6f8-4ba7-9410-869b2410b234

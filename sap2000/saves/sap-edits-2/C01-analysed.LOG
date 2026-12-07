@@ -1,0 +1,127 @@
+
+
+ SAP2000 v26.3.0 Plus 64-bit (Analysis Build 9993/64)
+ File: C:\Users\amitwally\Downloads\New folder (9)\sap-edits-2\C01-analysed.LOG
+
+
+
+
+ B E G I N   A N A L Y S I S                                2026/12/04  14:50:31
+
+
+ RUNNING ANALYSIS WITHIN THE GUI PROCESS
+ USING THE ADVANCED SOLVER (PROVIDES LIMITED INSTABILITY INFORMATION)
+
+ NUMBER OF JOINTS                          =          28
+    WITH RESTRAINTS                        =           9
+ NUMBER OF FRAME/CABLE/TENDON ELEMENTS     =          42
+ NUMBER OF SHELL ELEMENTS                  =           2
+ NUMBER OF LOAD PATTERNS                   =           3
+ NUMBER OF ACCELERATION LOADS              =          12
+ NUMBER OF LOAD CASES                      =           4
+ NUMBER OF MASS SOURCES                    =           1
+
+ UNITS (FORCE, LENGTH, TEMPERATURE, TIME)  = kN, m, °C, sec
+ GRAVITATIONAL ACCELERATION                =    9.806650
+
+ ADDRESSABLE PHYSICAL MEMORY (RAM)         =      63.641 GB
+
+ PARALLELIZATION OF ANALYSIS OPERATIONS:
+  (Env. variable SAPFIRE_NUM_THREADS not set)
+ NUMBER OF THREADS: STATE (AUTOMATIC)      =          14
+ NUMBER OF THREADS: STIFFNESS (AUTOMATIC)  =          14
+ NUMBER OF THREADS: EVENT (AUTOMATIC)      =          14
+ NUMBER OF THREADS: MOVE (AUTOMATIC)       =          14
+ NUMBER OF THREADS: RESPONSE (AUTOMATIC)   =          14
+ NUMBER OF THREADS: SOLVE (AUTOMATIC)      =          14
+ NUMBER OF THREADS: FORM (AUTOMATIC)       =          14
+
+
+ E L E M E N T   F O R M A T I O N                                      14:50:31
+
+
+
+ L I N E A R   E Q U A T I O N   S O L U T I O N                        14:50:31
+
+ FORMING STIFFNESS AT ZERO (UNSTRESSED) INITIAL CONDITIONS
+
+ TOTAL NUMBER OF EQUILIBRIUM EQUATIONS     =         108
+ NUMBER OF NON-ZERO STIFFNESS TERMS        =        1710
+
+ ---------------------------------
+ BASIC STABILITY CHECK FOR LINEAR LOAD CASES:
+    NUMBER OF NEGATIVE STIFFNESS EIGENVALUES SHOULD BE ZERO FOR STABILITY.
+    (NOTE: FURTHER CHECKS SHOULD BE CONSIDERED AS DEEMED NECESSARY,
+     SUCH AS REVIEWING EIGEN MODES FOR MECHANISMS AND RIGID-BODY MOTION)
+
+    NUMBER OF NEGATIVE EIGENVALUES         =           0,  OK.
+ ---------------------------------
+
+
+ L I N E A R   S T A T I C   C A S E S                                  14:50:31
+
+ USING STIFFNESS AT ZERO (UNSTRESSED) INITIAL CONDITIONS
+
+ TOTAL NUMBER OF CASES TO SOLVE            =           3
+ NUMBER OF CASES TO SOLVE PER BLOCK        =           3
+
+ LINEAR STATIC CASES TO BE SOLVED:
+
+ CASE: DEAD
+ CASE: LIVE
+ CASE: LL2
+
+
+ E I G E N   M O D A L   A N A L Y S I S                                14:50:31
+
+ CASE: MODAL
+
+ USING STIFFNESS AT ZERO (UNSTRESSED) INITIAL CONDITIONS
+
+ NUMBER OF STIFFNESS DEGREES OF FREEDOM    =         108
+ NUMBER OF MASS DEGREES OF FREEDOM         =          54
+ MAXIMUM NUMBER OF EIGEN MODES SOUGHT      =          12
+ MINIMUM NUMBER OF EIGEN MODES SOUGHT      =           1
+ NUMBER OF RESIDUAL-MASS MODES SOUGHT      =           0
+ NUMBER OF SUBSPACE VECTORS USED           =          24
+ RELATIVE CONVERGENCE TOLERANCE            =    1.00E-09
+
+ FREQUENCY SHIFT  (CENTER) (CYC/TIME)      =     .000000
+ FREQUENCY CUTOFF (RADIUS) (CYC/TIME)      =  -INFINITY-
+ ALLOW AUTOMATIC FREQUENCY SHIFTING        =         YES
+
+
+ Original stiffness at shift : EV= 0.0000000E+00, f=     .000000, T=  -INFINITY-
+ Number of eigenvalues below shift =      0
+
+ Iteration    Approximations to next 5 eigenvalues, from shift EV= 0.0000000E+00
+       1   5.7736438E+02 6.6593873E+02 8.5683777E+02 1.8367431E+03 9.3076330E+03
+       3   5.7688429E+02 6.6401574E+02 8.5395314E+02 1.8050320E+03 9.0654680E+03
+
+ Found mode      1 of     12:  EV= 5.7688429E+02, f=    3.822650, T=    0.261599
+ Found mode      2 of     12:  EV= 6.6401574E+02, f=    4.101185, T=    0.243832
+ Found mode      3 of     12:  EV= 8.5395314E+02, f=    4.650902, T=    0.215012
+ Found mode      4 of     12:  EV= 1.8050320E+03, f=    6.761804, T=    0.147890
+
+ Iteration    Approximations to next 5 eigenvalues, from shift EV= 0.0000000E+00
+       5   9.0654675E+03 9.2338598E+03 1.1326376E+04 1.1443396E+04 1.1834654E+04
+
+ Found mode      5 of     12:  EV= 9.0654675E+03, f=   15.153580, T=    0.065991
+ Found mode      6 of     12:  EV= 9.2338598E+03, f=   15.293672, T=    0.065387
+ Found mode      7 of     12:  EV= 1.1326376E+04, f=   16.938136, T=    0.059038
+ Found mode      8 of     12:  EV= 1.1443396E+04, f=   17.025411, T=    0.058736
+ Found mode      9 of     12:  EV= 1.1834654E+04, f=   17.314020, T=    0.057757
+ Found mode     10 of     12:  EV= 1.3248216E+04, f=   18.318876, T=    0.054589
+
+ Iteration    Approximations to next 5 eigenvalues, from shift EV= 0.0000000E+00
+       8   4.5379167E+04 4.9689731E+04 7.1927907E+04 7.2139294E+04 8.3968793E+04
+
+ Found mode     11 of     12:  EV= 4.5379167E+04, f=   33.903801, T=    0.029495
+ Found mode     12 of     12:  EV= 4.9689731E+04, f=   35.477536, T=    0.028187
+
+ NUMBER OF EIGEN MODES FOUND               =          12
+ NUMBER OF ITERATIONS PERFORMED            =           9
+ NUMBER OF STIFFNESS SHIFTS                =           0
+
+
+ A N A L Y S I S   C O M P L E T E                          2026/12/04  14:50:31

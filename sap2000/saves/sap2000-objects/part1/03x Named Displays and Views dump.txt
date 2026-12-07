@@ -1,0 +1,11 @@
+﻿WINDOW [Named Displays and Views]
+  Group | '' | val='' | en=True | id=_frm_0 | @703,461,514x301
+    Group | 'Named Displays' | val='' | en=True | id=_frm_1 | @720,479,234x268
+      Edit | '' | val='NDSP1' | en=True | id=txtName | @735,504,200x25
+      List | '' | val='' | en=True | id=lstViews | @735,529,200x198
+    Group | 'Click to:' | val='' | en=True | id=_frm_2 | @966,479,233x181
+      Button | 'Delete Named Display' | val='' | en=False | id=_cmdOp_2 | @983,616,200x28
+      Button | 'Add New Named Display' | val='' | en=True | id=_cmdOp_0 | @983,534,200x28
+      Button | 'Change Named Display Name' | val='' | en=False | id=_cmdOp_1 | @983,576,200x28
+    Button | 'OK' | val='' | en=True | id=cmdOK | @973,684,83x28
+    Button | 'Cancel' | val='' | en=True | id=cmdCancel | @1098,684,83x28
