@@ -33,3 +33,20 @@ static class EdbDisplayUnitsSaveTests
         });
     }
 }
+
+/// <summary>A new wall's assignment is ETABS's own (big-test R14: ADDRESTRAINT "Yes"), so the save after it does not read
+/// the file's wall as changed (0.4.113 small sample, add_grids X after the setup's wall, Ehab 2026-12-07).</summary>
+static class NewWallDefaultsTests
+{
+    public static IEnumerable<(string, Action)> All()
+    {
+        yield return ("model edit: a new wall's assignment restrains its joints as ETABS writes it", () =>
+        {
+            var d = CsiProMax.Model.ModelEdit.AreaAssignDefaults(CsiProMax.Model.AreaKind.Wall);
+            var i = d.IndexOf("ADDRESTRAINT");
+            if (i < 0 || d[i + 1] != "\"Yes\"") throw new Exception("wall ADDRESTRAINT is " + (i < 0 ? "missing" : d[i + 1]));
+            var f = CsiProMax.Model.ModelEdit.AreaAssignDefaults(CsiProMax.Model.AreaKind.Floor);
+            if (f[f.IndexOf("ADDRESTRAINT") + 1] != "\"No\"") throw new Exception("a floor's ADDRESTRAINT changed");
+        });
+    }
+}

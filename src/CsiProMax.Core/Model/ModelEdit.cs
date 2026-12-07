@@ -195,9 +195,11 @@ public static class ModelEdit
         ? ["CARDINALPT", "8", "MAXSTASPC", "0.5", "AUTOMESH", "\"YES\"", "MESHATINTERSECTIONS", "\"YES\""]
         : ["MINNUMSTA", "3", "AUTOMESH", "\"YES\"", "MESHATINTERSECTIONS", "\"YES\""];
 
-    /// <summary>What ETABS itself writes on a new slab's or wall's assignment.</summary>
+    /// <summary>What ETABS itself writes on a new slab's or wall's assignment. A new wall restrains its added joints
+    /// (ADDRESTRAINT "Yes": ETABS 23.2's own save of a wall drawn on the run copy, big-test R14 W226; with "No" the next
+    /// save after a new wall read the file's wall as changed, 0.4.113 small sample, Ehab 2026-12-07).</summary>
     public static List<string> AreaAssignDefaults(AreaKind kind) => kind == AreaKind.Wall
-        ? ["OBJMESHTYPE", "\"DEFAULT\"", "ADDRESTRAINT", "\"No\"", "CARDINALPOINT", "\"MIDDLE\"", "TRANSFORMSTIFFNESSFOROFFSETS", "\"No\""]
+        ? ["OBJMESHTYPE", "\"DEFAULT\"", "ADDRESTRAINT", "\"Yes\"", "CARDINALPOINT", "\"MIDDLE\"", "TRANSFORMSTIFFNESSFOROFFSETS", "\"No\""]
         : ["OBJMESHTYPE", "\"DEFAULT\"", "ADDRESTRAINT", "\"No\"", "CARDINALPOINT", "\"TOP\"", "TRANSFORMSTIFFNESSFOROFFSETS", "\"No\""];
 
     /// <summary>A floor slab on the story, corners in order around its edge.</summary>
