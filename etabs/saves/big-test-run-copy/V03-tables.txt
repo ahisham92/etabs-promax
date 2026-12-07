@@ -1,0 +1,40 @@
+=== Frame Section Property Definitions - Section Designer (empty flag False) ret 0 rows 1
+Name|Material|DesignType|AMod|A2Mod|A3Mod|JMod|I2Mod|I3Mod|MMod|WMod|Color|GUID|Notes
+FSec1|CPM-S355|General Steel Section|1|1|1|1|1|1|1|1|Gray8Dark|67c14935-dc93-462b-8b65-e70a092ba0ff|
+=== Section Designer Shapes - Concrete Box (empty flag True) ret 1 rows 0
+=== Section Designer Shapes - Concrete Circle (empty flag True) ret 1 rows 0
+=== Section Designer Shapes - Concrete Circle with Rectangle Bar (empty flag True) ret 1 rows 0
+=== Section Designer Shapes - Concrete Cross (empty flag True) ret 1 rows 0
+=== Section Designer Shapes - Concrete Curved Wall (empty flag True) ret 1 rows 0
+=== Section Designer Shapes - Concrete Flanged Wall (empty flag True) ret 1 rows 0
+=== Section Designer Shapes - Concrete L (empty flag True) ret 1 rows 0
+=== Section Designer Shapes - Concrete Pie (empty flag True) ret 1 rows 0
+=== Section Designer Shapes - Concrete Pie Arc (empty flag True) ret 1 rows 0
+=== Section Designer Shapes - Concrete Pipe (empty flag True) ret 1 rows 0
+=== Section Designer Shapes - Concrete Polygon (empty flag True) ret 1 rows 0
+=== Section Designer Shapes - Concrete Rectangle (empty flag True) ret 1 rows 0
+=== Section Designer Shapes - Concrete Rectangle with Circle Bar (empty flag True) ret 1 rows 0
+=== Section Designer Shapes - Concrete Straight Wall (empty flag True) ret 1 rows 0
+=== Section Designer Shapes - Concrete Tee (empty flag True) ret 1 rows 0
+=== Section Designer Shapes - Reference Circle (empty flag True) ret 1 rows 0
+=== Section Designer Shapes - Reference Line (empty flag True) ret 1 rows 0
+=== Section Designer Shapes - Reference Point (empty flag True) ret 1 rows 0
+=== Section Designer Shapes - Reinforcing - Area Bar (empty flag True) ret 1 rows 0
+=== Section Designer Shapes - Reinforcing - Circle Bar (empty flag True) ret 1 rows 0
+=== Section Designer Shapes - Reinforcing - Circular Arc Bar (empty flag True) ret 1 rows 0
+=== Section Designer Shapes - Reinforcing - Line Bar (empty flag True) ret 1 rows 0
+=== Section Designer Shapes - Reinforcing - Single Bar (empty flag True) ret 1 rows 0
+=== Section Designer Shapes - Reinforcing Along Shape Edges (empty flag True) ret 1 rows 0
+=== Section Designer Shapes - Reinforcing At Shape Corners (empty flag True) ret 1 rows 0
+=== Section Designer Shapes - Reinforcing Ties (empty flag True) ret 1 rows 0
+=== Section Designer Shapes - Steel Angle (empty flag False) ret 0 rows 1
+SectionType|SectionName|ShapeName|Material|XCenter|YCenter|Rotation|Height|FlangeWidth|FlangeThick|WebThick|FilletRad|MirrorAbt2|MirrorAbt3|Color|ZOrder
+Frame|FSec1|Angle1|CPM-S355|0|0|0|0.1|0.1|0.01|0.01|0|No|No|6908265|1
+=== Section Designer Shapes - Steel Arc (empty flag True) ret 1 rows 0
+=== Section Designer Shapes - Steel Channel (empty flag True) ret 1 rows 0
+=== Section Designer Shapes - Steel I-Section (empty flag True) ret 1 rows 0
+=== Section Designer Shapes - Steel Pipe (empty flag True) ret 1 rows 0
+=== Section Designer Shapes - Steel Plate (empty flag True) ret 1 rows 0
+=== Section Designer Shapes - Steel Rod (empty flag True) ret 1 rows 0
+=== Section Designer Shapes - Steel Tee (empty flag True) ret 1 rows 0
+=== Section Designer Shapes - Steel Tube (empty flag True) ret 1 rows 0

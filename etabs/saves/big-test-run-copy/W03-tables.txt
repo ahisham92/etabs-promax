@@ -1,0 +1,25 @@
+=== Link Property Definitions - Acceptance Criteria - Displacement (empty)
+=== Link Property Definitions - Acceptance Criteria - Force (empty)
+=== Link Property Definitions - Damper - Bilinear (empty)
+=== Link Property Definitions - Damper - Exponential ret 1 rows 0
+
+=== Link Property Definitions - Damper - Friction Spring (empty)
+=== Link Property Definitions - Damper - Sumitomo Viscoelastic (empty)
+=== Link Property Definitions - Gap (empty)
+=== Link Property Definitions - Hook (empty)
+=== Link Property Definitions - Isolator - Friction (empty)
+=== Link Property Definitions - Isolator - High Damping Rubber (empty)
+=== Link Property Definitions - Isolator - Rubber (empty)
+=== Link Property Definitions - Isolator - TC Friction (empty)
+=== Link Property Definitions - Isolator - Triple Pendulum (empty)
+=== Link Property Definitions - Linear ret 0 rows 1
+Name|U1Status|U2Status|U3Status|R1Status|R2Status|R3Status|StiffU1|DampU1|Mass|Weight|RotInert1|RotInert2|RotInert3|DefLength|DefArea|PDM2I|PDM2J|PDM3I|PDM3J|StiffLOpt|StiffDOpt|StiffDFact|GUID|Notes
+=== Link Property Definitions - Multilinear - Elastic (empty)
+=== Link Property Definitions - Multilinear - Plastic (empty)
+=== Link Property Definitions - Plastic Wen (empty)
+=== Link Property Definitions - Summary ret 0 rows 2
+Name|Type|DOFs|Mass|Weight|DefLength|DefArea
+CPM-SLDMP|Damper - Exponential|U1|0|0|1|1
+=== Link Property Definitions - Damper - Exponential (editing array, kN m) ret 0 rows 1
+Name|Direction|Fixed|TransKE|TransCE|TransK|TransC|TransCExp|FLDamper|FLDLength|FDLModulus|FDLArea|DJ|RotKE|RotCE|RotK|RotC|RotCExp|Mass|Weight|RotInert1|RotInert2|RotInert3|DefLength|DefArea|PDM2I|PDM2J|PDM3I|PDM3J|StiffLOpt|StiffDOpt|StiffDFact|GUID|Notes
+CPM-SLDMP|U1|No|0|0|50000|300|0.5|Yes|0|0|0|||||||0|0|0|0|0|1|1|0.25|0.75|0.25|0.75|Effective from Zero|Initial|1|45d78c1a-aeda-47b5-b378-7e579b2cf0f2|

@@ -1,0 +1,8 @@
+R00-resave-unchanged: OpenFile 0; SetPresentUnits(6) 0 units now kN_m_C; no change; File.Save R00-resave-unchanged.EDB 0; .$et written
+R10-delete-middle-beam: OpenFile 0; SetPresentUnits(6) 0 units now kN_m_C; FrameObj.GetNameFromLabel(B612, LVL 02-TOC) 0 -> 711; FrameObj.Delete(711) 0; File.Save R10-delete-middle-beam.EDB 0; .$et written
+R11-delete-middle-slab: OpenFile 0; SetPresentUnits(6) 0 units now kN_m_C; AreaObj.GetNameFromLabel(F57, LVL 02-TOC) 0 -> 1 groups [All,Drop]; AreaObj.Delete(1) 0; File.Save R11-delete-middle-slab.EDB 0; .$et written
+R12-delete-grouped-slab: OpenFile 0; SetPresentUnits(6) 0 units now kN_m_C; AreaObj.GetNameFromLabel(F664, Tunnel ROOF) 0 -> 1380 groups [All]; AreaObj.Delete(1380) 0; File.Save R12-delete-grouped-slab.EDB 0; .$et written
+R13-slab-3-corners: OpenFile 0; SetPresentUnits(6) 0 units now kN_m_C; LVL 02-TOC elev 11.4; AreaObj.AddByCoord(3 pts, D600) 0 name 1381; File.Save R13-slab-3-corners.EDB 0; .$et written
+R14-wall-two-columns: OpenFile 0; SetPresentUnits(6) 0 units now kN_m_C; elevs LVL 01-TOC 6.6000000000000005 LVL 02-TOC 11.4; AreaObj.AddByCoord(4 pts, W300) 0 name 1381; File.Save R14-wall-two-columns.EDB 0; .$et written
+R15-new-concrete: OpenFile 0; SetPresentUnits(6) 0 units now kN_m_C; SetMaterial 0; SetMPIsotropic 0; SetWeightAndMass 0; SetOConcrete_1 0; GetOConcrete_1 0 fc 60000; File.Save R15-new-concrete.EDB 0; .$et written
+R16-story-height: OpenFile 0; SetPresentUnits(6) 0 units now kN_m_C; Story.GetHeight 0 = 4.8; elev LVL 02-TOC 11.4, ROOF-TOC 31.200000000000003; Story.SetHeight exists True; SetHeight(LVL 02-TOC, 5.0) 0; reads back 5; elev LVL 02-TOC 11.600000000000001, ROOF-TOC 31.400000000000006; File.Save R16-story-height.EDB 0; .$et written

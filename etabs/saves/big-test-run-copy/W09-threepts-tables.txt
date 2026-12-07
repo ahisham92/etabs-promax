@@ -1,0 +1,15 @@
+=== Tendon Object Connectivity ret 0 rows 4
+Name|NumPoints|PointName|Story|PointBay|HorizSegNum|HCurveType|NumCP|CurvePtNum|GlobalX|GlobalY|NumSpans|DatumOffset|FirstSType|SpanNum|SpanID|EndSType|SpanProfile|RD|L|A|B|C|ZL|ZC|ZR|Layer|GUID|MinCurvatureRadius
+CPM-TEN|3|4788|LVL 02-TOC|830|1|Straight|2|1|0|2.5|1|0|None|1|Right Cantilever|None|Reverse Parabola|1|12|1.2|1.2|6|-0.05|-0.1|-0.05|Other||1
+CPM-TEN||4789||1027|1|||2|6|2.5||||||||||||||||||
+CPM-TEN||4790||1046|2|Straight|2|1|6|2.5||||||||||||||||||
+CPM-TEN|||||2|||2|6|8.5||||||||||||||||||
+=== Tendon Assignments - Properties ret 0 rows 1
+Name|Story|TendonProp|NumStrands|BondingOpt
+CPM-TEN|LVL 02-TOC|CPM-T15|4|Unbonded
+=== Tendon Load Assignments - Jacking Stress ret 0 rows 1
+Name|Story|TranLoadPat|FinLoadPat|JackStress|JackLoc
+CPM-TEN|LVL 02-TOC|CPM-PTT|CPM-PTF|1400000|Both Ends
+=== Tendon Load Assignments - Loss Options ret 0 rows 1
+Name|Story|LossMethod|StrLossFix|LTLossFix
+CPM-TEN|LVL 02-TOC|Fixed|100000|150000
