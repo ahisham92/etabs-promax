@@ -98,6 +98,7 @@ public static partial class EdbSave
         // A function of a code or a generated time history goes to the file as ETABS's own (batch I): its lines first.
         CodeFunctions(target);
         CutWords(target);
+        OptionWords(target);
         LayerLines(target);
         TrapezoidLines(before, target);
         PipeWalls(target);
@@ -2056,6 +2057,8 @@ public static partial class EdbSave
         static string Uq(string t) => E2kText.Unquote(t);
         // Pier and spandrel labels taken away (EdbSave.Labels.cs).
         LabelDeletePlan(was, now, lineDiffs, takenLines, afterLabels, No);
+        // Active degrees of freedom and the merge tolerance (EdbSave.Options2.cs).
+        OptionPlan(was, now, lineDiffs, takenLines, Do);
         foreach (var (text, w) in engineOnly)
         {
             if (w.Count < 2 || takenLines.Contains(text)) continue;

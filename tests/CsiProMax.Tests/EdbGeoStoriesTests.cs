@@ -168,6 +168,29 @@ static class EdbGeoStoriesTests
             Check(!r.Written && Joined(r.Refused).Contains("reversing area F1 at Story2", StringComparison.Ordinal), Joined(r.Refused));
         });
 
+        yield return ("edb save: active degrees of freedom and the merge tolerance, as ETABS 23.2 saved edits3 101 and 111", () =>
+        {
+            var e101 = Path.Combine(samples, "edits3", "101-dof-plane-XZ.EDB");
+            var e111 = Path.Combine(samples, "edits3", "111-tolerance-merge-0.002.EDB");
+            if (!File.Exists(e101) || !File.Exists(e111)) return;
+            var m = EdbSave.Open(q00);
+            (m.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase))["Analysis Options - Active Degrees of Freedom"] = [new() { ["UX"] = "Yes", ["UY"] = "No", ["UZ"] = "Yes", ["RX"] = "No", ["RY"] = "Yes", ["RZ"] = "No" }];
+            m.DefinitionTables["Preferences - Tolerance"] = [new() { ["MergeTol"] = "2" }];
+            var (r, output) = SaveTo(q00, m, "options");
+            try
+            {
+                Check(r.Written, "not written: " + Joined(r.Refused));
+                var (ours, dof, tol) = (ProgramModel.Open(output), ProgramModel.Open(e101), ProgramModel.Open(e111));
+                static string Flags(ProgramModel p) => string.Join(",", p.Section(1).All("RunArray").Single().Field("ActiveDOF")!.Items!.Select(x => x.Number));
+                Check(Flags(ours) == Flags(dof), Flags(ours) + " | " + Flags(dof));
+                static double Merge(ProgramModel p) => p.Section(1).Items!.First(v => v.Class == "DimensionData").Items![1].Double;
+                Check(Merge(ours) == Merge(tol) && Merge(ours) == 2, Merge(ours) + " | " + Merge(tol));
+                var text = E2kWriter.Write(EdbSave.Open(output));
+                Check(text.Contains("ACTIVEDOF \"UX UZ RY\"", StringComparison.Ordinal) || System.Text.RegularExpressions.Regex.IsMatch(text, @"ACTIVEDOF\s+""UX UZ RY"""), "ACTIVEDOF read back");
+            }
+            finally { File.Delete(output); }
+        });
+
         yield return ("edb save: curved objects and user meshes are named object by object", () =>
         {
             var m = EdbSave.Open(q00);
