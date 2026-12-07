@@ -165,8 +165,7 @@ static class SdbLateralTests
             Check(x.Length == y.Length, $"field {f} changed length");
             for (var i = 0; i < x.Length; i++)
             {
-                var at = expected.Keys.FirstOrDefault(k => k.Field == f && i >= k.At && i < k.At + 8, (-1, -1));
-                if (at.Field < 0) Check(x[i] == y[i], $"field {f} byte {i} moved");
+                if (!expected.Keys.Any(k => k.Field == f && i >= k.At && i < k.At + 8)) Check(x[i] == y[i], $"field {f} byte {i} moved");
             }
         }
         foreach (var ((f, at), v) in expected) Check(BitConverter.ToDouble(Bytes(b.Items![f]), at) == v, $"field {f} byte {at} is not {v}");
