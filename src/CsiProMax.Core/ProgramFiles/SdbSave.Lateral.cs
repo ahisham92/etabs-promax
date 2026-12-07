@@ -55,7 +55,7 @@ public static partial class SdbSave
 
     /// <summary>A code's value as given, else its default.</summary>
     static string Value(LateralDef d, string key) =>
-        d.Get(key) ?? LateralCodes.Find(d.Kind, d.Code)?.Params.FirstOrDefault(x => x.Key.Equals(key, StringComparison.OrdinalIgnoreCase))?.Default ?? "";
+        d.Get(key) ?? (LateralCodes.Find(d.Kind, d.Code) is { } code ? LateralCodes.Params(code, "sap2000") : [])?.FirstOrDefault(x => x.Key.Equals(key, StringComparison.OrdinalIgnoreCase))?.Default ?? "";
 
     static double? Number(LateralDef d, string key) =>
         double.TryParse(Value(d, key), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : null;
@@ -84,33 +84,37 @@ public static partial class SdbSave
         if (e1 is null || e2 is null) why.Add("the case's eccentricities");
         if (why.Count > 0) return null;
         var values = new SdbWindAsce7(d.Code, angle!.Value, mph!.Value, exposure, @case, e1!.Value, e2!.Value);
-        // ASCE 7-10's record was saved only at SAP2000's defaults (sap-vars x007): any other value of its own is named.
-        if (d.Code != "ASCE 7-16")
-        {
-            var dflt = SdbWindAsce7.Defaults(d.Code);
-            if (Math.Abs(values.SpeedMph - dflt.SpeedMph) > 1e-9) why.Add($"wind speed {N(values.SpeedMph)} mph (its only save, x007, kept SAP2000's {N(dflt.SpeedMph)})");
-            if (exposure != dflt.Exposure) why.Add($"exposure {exposure} (x007 kept {dflt.Exposure})");
-            if (@case != dflt.Case || values.E1 != dflt.E1 || values.E2 != dflt.E2) why.Add($"case {@case} with e1 {N(values.E1)} and e2 {N(values.E2)} (x007 kept case 5, 0.15 and 0.15)");
-            if (why.Count > 0) return null;
-        }
+        // ASCE 7-10's record is ASCE 7-16's (AutoWind@14, the same table fields): sap-vars x007 against x001, the same
+        // table import of each, differ only in the code's number and word, so every value goes where 7-16's does (Ehab 2026-12-07).
         return values;
     }
 
-    /// <summary>ASCE 7-16 seismic in SAP2000's words, or null with each value no save has shown named. The saves (sap-cmd2
-    /// D04, D06, sap-vars x005, x006) all keep SAP2000's program-calculated period, which the Engine's Approximate (SAP2000's
-    /// Approx) and User period are not.</summary>
+    /// <summary>ASCE 7-16 seismic in SAP2000's words, or null with each value no save shows named. Every save (sap-cmd2
+    /// D04, D06, sap-vars x005, x006) keeps SAP2000's program-calculated period, direction X, Ct and x "0.028ft, 0.8" and
+    /// site class B, so only those are written (a SAP2000 model offers Program Calc as its period, LateralCodes.Params);
+    /// R, Omega, Cd, I, TL, Ss, S1, Fa, Fv and the eccentricity go where SdbEdits.SetAutoSeismicAsce716 says (Ehab 2026-12-07).</summary>
     static SdbAsce716? Seismic(LateralDef d, List<string> why)
     {
         var c = SdbAsce716.Captured;
         var period = Value(d, "Period");
-        why.Add($"the period {period} (SAP2000's {(period.Equals("User", StringComparison.OrdinalIgnoreCase) ? "User" : "Approx")}; every save kept its Prog Calc)");
+        if (!period.Equals("Program Calc", StringComparison.OrdinalIgnoreCase))
+            why.Add($"the period {period} (SAP2000's {(period.Equals("User", StringComparison.OrdinalIgnoreCase) ? "User" : "Approx")}; every save kept its Prog Calc: a save with Approx or User is missing)");
         var dir = Value(d, "Dir").Replace(" ", "");
-        if (!dir.Equals(c.Dir, StringComparison.OrdinalIgnoreCase)) why.Add($"direction {dir} (the saves had {c.Dir})");
-        void Only(string key, double saved) { if (Number(d, key) is not { } v || Math.Abs(v - saved) > 1e-9) why.Add($"{key} {Value(d, key)} (the saves had {N(saved)})"); }
-        Only("Ecc", c.PercentEcc); Only("R", c.R); Only("Omega", c.Omega); Only("Cd", c.Cd); Only("I", c.I); Only("TL", c.TL);
-        if (!Value(d, "SiteClass").Equals(c.SiteClass, StringComparison.OrdinalIgnoreCase)) why.Add($"site class {Value(d, "SiteClass")} (the saves had {c.SiteClass})");
+        if (!dir.Equals(c.Dir, StringComparison.OrdinalIgnoreCase)) why.Add($"direction {dir} (every save had X: a save with another direction is missing)");
+        // SAP2000's "0.028ft, 0.8" is ASCE 7-16 Table 12.8-2's steel moment frame: Ct 0.0724 in metres, x 0.8.
+        var system = Value(d, "System");
+        var ct = Number(d, "Ct"); var x = Number(d, "x");
+        var steel = system.Equals("Steel moment frame", StringComparison.OrdinalIgnoreCase);
+        if (!steel && (ct is null || x is null) || ct is { } ctv && Math.Abs(ctv - 0.0724) > 1e-4 || x is { } xv && Math.Abs(xv - 0.8) > 1e-9)
+            why.Add($"Ct and x of {(ct is null ? system : $"{Value(d, "Ct")} and {Value(d, "x")}")} (every save had 0.028ft, 0.8, a steel moment frame: a save with another Ct is missing)");
+        if (!Value(d, "SiteClass").Equals(c.SiteClass, StringComparison.OrdinalIgnoreCase)) why.Add($"site class {Value(d, "SiteClass")} (every save had B: a save with another site class is missing)");
         foreach (var key in new[] { "SDS", "SD1", "TopStory", "BottomStory" }) if (Value(d, key).Length > 0) why.Add($"{key} {Value(d, key)} (the saves kept SAP2000's own)");
-        if (!Value(d, "CuCap").Equals("Yes", StringComparison.OrdinalIgnoreCase)) why.Add($"CuCap {Value(d, "CuCap")}");
-        return null;
+        double Need(string key) { if (Number(d, key) is { } v) return v; why.Add($"{key} {Value(d, key)} (not a number)"); return 0; }
+        double ecc = Need("Ecc"), r = Need("R"), omega = Need("Omega"), cd = Need("Cd"), i = Need("I"), ss = Need("Ss"), s1 = Need("S1"), tl = Need("TL");
+        // Blank Fa and Fv: site class B's, 0.9 and 0.8 at any Ss and S1 (ASCE 7-16 Tables 11.4-1 and 11.4-2), as D04 kept.
+        var fa = Value(d, "Fa").Length == 0 ? 0.9 : Need("Fa");
+        var fv = Value(d, "Fv").Length == 0 ? 0.8 : Need("Fv");
+        if (why.Count > 0) return null;
+        return c with { PercentEcc = ecc, R = r, Omega = omega, Cd = cd, I = i, Ss = ss, S1 = s1, TL = tl, Fa = fa, Fv = fv };
     }
 }

@@ -48,7 +48,7 @@ public sealed partial class SdbEdits
     /// <summary>Gives a Wind pattern an ASCE 7 auto wind load as SAP2000 26.3 saves it (see the bytes above). SAP2000 adds
     /// one record to the model's auto wind list and puts its place (1-based) in the second whole number of the pattern's
     /// field 5 (x004: WIND1 1, WIND2 2; D05: 1 to 12), where an auto seismic load has its own in the first. ASCE 7-10's
-    /// record was shown only at SAP2000's defaults, so any other value of it is refused, named; so is a model in units
+    /// record is ASCE 7-16's with its own code number and word (x007 against x001), so its values go where 7-16's do. A model in units
     /// other than kN or Tonf and m, and a model with an auto seismic load (no save had both).</summary>
     public void SetAutoWindAsce7(string pattern, SdbWindAsce7 values)
     {
@@ -60,15 +60,6 @@ public sealed partial class SdbEdits
         if (values.Case is < 1 or > 5) throw Refused($"the ASCE wind case {values.Case} on {pattern}; SAP2000 has cases 1 to 4 and 5 (all)");
         var exposure = values.Exposure.Trim().ToUpperInvariant() switch { "B" => 1, "C" => 2, _ => 0 };
         if (exposure == 0) throw Refused($"the exposure {values.Exposure} of {pattern}'s wind; the saves showed B and C only");
-        if (values.Code != "ASCE 7-16")
-        {
-            var d = SdbWindAsce7.Defaults(values.Code);
-            var differ = new List<string>();
-            if (values.SpeedMph != d.SpeedMph) differ.Add($"wind speed {values.SpeedMph} mph");
-            if (exposure != 1) differ.Add($"exposure {values.Exposure}");
-            if (values.Case != d.Case || values.E1 != d.E1 || values.E2 != d.E2) differ.Add($"case {values.Case} with e1 {values.E1} and e2 {values.E2}");
-            if (differ.Count > 0) throw Refused($"{values.Code} wind on {pattern} with {string.Join(", ", differ)}; its only save (x007) kept SAP2000's defaults (70 mph, B, case 5, 0.15 and 0.15)");
-        }
         if (List("AutoSeismicLoads", create: true).Count > 0) throw Refused($"an auto wind load on {pattern} in a model that has an auto seismic load; no save had both");
         var units = root.Field("StartUp")?.Items?[0].Number;
         var pressure = units switch { 6 => 0.17, 12 => 0.17 * (1 / MaterialGravity), _ => throw Refused($"an auto wind load in a model whose units are {units}; kN, m (6) and Tonf, m (12) were in the saves") };
