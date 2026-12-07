@@ -253,10 +253,15 @@ public static partial class EdbModel
                 // The place is the slot's low four bytes: the run copy's ROOF-TOC joints 41, 396 and 399 hold 5 in its high
                 // four and no spring (ETABS 23.2's own export of W02 has no SPRINGPROP line, 2026-12-06).
                 var spring = j.Items[13].Kind == Kind.Double ? BitConverter.ToInt32(j.Items[13].Bytes, 0) : 0;
-                if (!inMesh && fixedDofs.Count == 0 && spring <= 0 && !(I(j, 15) != 0 && OnTendon(j))) continue;
+                // A joint's own diaphragm: the 1-based place in the diaphragms, the low four bytes of the eight-byte slot 28
+                // (edits3 140: joint 1 at Story2 to D2, which ETABS 23.2 exports as POINTASSIGN "1" "Story2" DIAPH "D2";
+                // 0.4.113 run bug 16, Ehab 2026-12-07).
+                var jointDiaphragm = j.Items[28].Kind == Kind.Double ? BitConverter.ToInt32(j.Items[28].Bytes, 0) : 0;
+                if (!inMesh && fixedDofs.Count == 0 && spring <= 0 && jointDiaphragm <= 0 && !(I(j, 15) != 0 && OnTendon(j))) continue;
                 var (p, s) = Where(j);
                 var words = new List<string> { "POINTASSIGN", Q(p), Q(s) };
                 if (fixedDofs.Count > 0) words.AddRange(["RESTRAINT", Q(string.Join(" ", fixedDofs))]);
+                if (jointDiaphragm > 0) words.AddRange(["DIAPH", Q(Name(diaphragms, jointDiaphragm))]);
                 if (spring > 0) words.AddRange(["SPRINGPROP", Q(Name(SpringNames("PointSprings"), spring))]);
                 if (inMesh) words.AddRange(["INCLUDEINANALYSISMESH", Q("Yes")]);
                 if (I(j, 15) != 0) words.AddRange(["USERJOINT", Q("Yes")]);

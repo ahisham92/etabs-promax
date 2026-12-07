@@ -492,6 +492,10 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         // What the program adds of itself with a change is the model's from now on (the load case of a new load pattern, a
         // gravity pattern in the P-Delta set: the read-back differs from the model only by those, so the file's cases
         // and its text kept word for word are taken as they are).
+        // The file read back is in the file's own units; a model shown in others takes it in those, or every rebar size
+        // and load case the next save compares is a thousand times off (0.4.113 every-option run on the small sample in
+        // kN, m: rebar size 6 then had DIA 6000 and was refused on every later save, Ehab 2026-12-07).
+        if (saved is not null && SavedUnits is not null && !ModelUnits.Same(saved.Units, Model.Units)) saved = ModelUnits.Convert(saved, Model.Units);
         if (saved is not null)
         {
             Model.LoadCases = saved.LoadCases;
@@ -515,6 +519,13 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
             foreach (var key in tables.Keys.Concat(saved.DefinitionTables?.Keys.AsEnumerable() ?? []).Where(k => k.StartsWith(EtabsLinkTables.Prefix, StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase).ToList())
                 if (saved.DefinitionTables?.GetValueOrDefault(key) is { } rows) tables[key] = rows; else tables.Remove(key);
         }
+        // A wall's ADDRESTRAINT is what the file says ("Yes" for every wall an .EDB holds, big-test R14): the model takes it,
+        // so the next save does not read the file's wall as changed (0.4.113 small sample, Ehab 2026-12-07).
+        if (!sap && saved is not null)
+            foreach (var a in Model.AreaAssigns)
+                if (Model.Areas.Find(x => x.Label == a.Label)?.Kind == AreaKind.Wall && saved.AreaAssigns.Find(x => x.Label == a.Label && x.Story == a.Story) is { } f
+                    && Word(f.Extra, "ADDRESTRAINT") is { } fileValue && Word(a.Extra, "ADDRESTRAINT") is { } ours && ours != fileValue)
+                    foreach (var line in a.Extra) for (var i = 0; i + 1 < line.Count; i++) if (line[i] == "ADDRESTRAINT") line[i + 1] = fileValue;
         // The joints a delete left alone, which the program deletes with the object.
         if (dropped is { Count: > 0 }) CsiProMax.ProgramFiles.EdbSave.DropLoneJoints(Model, dropped);
         Model.OpenedFrom = new OpenedFromFile { Path = from.Path, WrittenUtc = File.GetLastWriteTimeUtc(from.Path), Stamp = ModelFile.Stamp(Model) };
@@ -522,6 +533,12 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         var changes = edits.Count(e => !e.StartsWith("results cleared", StringComparison.Ordinal));
         var cleared = changes < edits.Count ? ", and its analysis results cleared as " + program + " does when a model is unlocked" : "";
         return LastSave = written ? $"Saved {changes} change(s) into {name}{cleared}" : $"{name} already holds the model; nothing to save";
+    }
+
+    private static string? Word(List<List<string>> extra, string key)
+    {
+        foreach (var line in extra) for (var i = 0; i + 1 < line.Count; i++) if (line[i] == key) return line[i + 1];
+        return null;
     }
 
     /// <summary>The program window ("ETABS") that has this file open, told by its title; null when none has.</summary>

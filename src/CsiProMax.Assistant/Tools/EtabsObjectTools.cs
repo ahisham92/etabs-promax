@@ -55,7 +55,7 @@ public static class EtabsObjectTools
             "{\"type\":\"object\",\"required\":[\"links\"],\"properties\":{" + Links + ",\"property\":{\"type\":\"string\"},\"angle\":{\"type\":\"number\"}}}",
             Ask.Changes, AssignLinks, a => $"Assign {a.Texts("links").Count} links"),
         new("edit_links",
-            "Edit > Edit Links: 'reverse' (Reverse Link Connectivity: end I becomes end J), 'divide' into 'parts' equal links, or 'delete'.",
+            "Edit > Edit Links: 'reverse' (Reverse Link Connectivity: end I becomes end J) or 'delete'. ETABS 23.2's Edit Links has no Divide Links, so 'divide' is refused on an ETABS model.", // ETABS itself
             "{\"type\":\"object\",\"required\":[\"links\",\"action\"],\"properties\":{" + Links + ",\"action\":{\"type\":\"string\",\"enum\":[\"reverse\",\"divide\",\"delete\"]},\"parts\":{\"type\":\"integer\"}}}",
             Ask.Changes, EditLinks, a => $"{a.Text("action")} {a.Texts("links").Count} links"),
         new("set_curve",
@@ -208,6 +208,10 @@ public static class EtabsObjectTools
                     return (JsonNode)new JsonObject { ["reversed"] = names.Count };
                 case "delete":
                     return new JsonObject { ["deleted"] = EtabsObjects.Delete(m, names) };
+                // ETABS 23.2's Edit > Edit Links holds only Reverse Link Connectivity (etabs-objects/misc, Ahmed's PC
+                // 2026-12-04): the Engine has no option the program lacks (0.4.113 run bug 2, Ehab 2026-12-07).
+                case "divide" when m.Target == "etabs" || m.Target == "" && m.OpenedFrom?.Path is { } opened && opened.EndsWith(".edb", StringComparison.OrdinalIgnoreCase):
+                    throw new ArgumentException("ETABS's Edit > Edit Links has no Divide Links; only Reverse Link Connectivity and delete."); // ETABS itself
                 case "divide":
                     var parts = a.TryGetProperty("parts", out var pp) && pp.ValueKind == JsonValueKind.Number && pp.TryGetInt32(out var pn) ? pn : 2;
                     var made = names.SelectMany(n => EtabsObjects.Divide(m, EtabsObjects.Link(m, n)!, parts)).Select(k => (JsonNode)k.Label).ToArray();

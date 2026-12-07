@@ -1644,7 +1644,9 @@ public static partial class EdbSave
             // An area spring (soil support), as SAFE 20.1 keeps it (safe20-edits4/02, Ehab 2026-12-06).
             var (asWas, asNow) = (Text(old.Extra, "SPRINGPROP"), Text(a.Extra, "SPRINGPROP"));
             if (asWas != asNow) Late($"{label}: area spring {asNow ?? "none"}", e => e.SetAreaSpring(unique, asNow));
-            string[] areaHandled = [.. AreaModifierKeys, "ANG", "SPRINGPROP"];
+            // A wall's ADDRESTRAINT is always "Yes" in an .EDB (EdbObjects reads every wall so; ETABS 23.2's own wall, big-test
+            // R14 W226), whatever the Engine's text had: no change to plan (0.4.113 small sample, Ehab 2026-12-07).
+            string[] areaHandled = now.Areas.Find(x => x.Label == a.Label)?.Kind == AreaKind.Wall ? [.. AreaModifierKeys, "ANG", "SPRINGPROP", "ADDRESTRAINT"] : [.. AreaModifierKeys, "ANG", "SPRINGPROP"];
             if (Rest(old.Extra, "PIER", areaHandled) != Rest(a.Extra, "PIER", areaHandled)) No($"{label}: other assignments ({Rest(a.Extra, "PIER", areaHandled)})");
         }
 
@@ -1655,7 +1657,7 @@ public static partial class EdbSave
             var old = wasJoints.GetValueOrDefault((a.Point, a.Story));
             if ((old?.Diaphragm ?? "") != (a.Diaphragm ?? "") && names.Joints.TryGetValue((a.Point, a.Story), out var dj))
             {
-                if (old?.Diaphragm is not { Length: > 0 } && a.Diaphragm is { Length: > 0 } d) Do($"joint {a.Point} at {a.Story}: diaphragm {d}", e => e.SetJointDiaphragm(dj, d));
+                if (old?.Diaphragm is not { Length: > 0 } && a.Diaphragm is { Length: > 0 } d) Late($"joint {a.Point} at {a.Story}: diaphragm {d}", e => e.SetJointDiaphragm(dj, d)); // after a diaphragm this save defines (0.4.113 bug 16), as an area's
                 else No($"joint {a.Point} at {a.Story}: diaphragm {a.Diaphragm ?? "none"}");
             }
             // A joint the file has not got: made by an object this save adds, or on its own (add_joints, USERJOINT): it is
@@ -1847,12 +1849,15 @@ public static partial class EdbSave
         if (msWas != msNow && !(msWas.Name == msNow.Name && msWas.Elements == msNow.Elements && msWas.AddedMass == msNow.AddedMass && msWas.Loads.SequenceEqual(msNow.Loads)
                                 && msWas.Lateral == msNow.Lateral && msWas.Vertical == msNow.Vertical && msWas.Lump == msNow.Lump && msWas.Move == msNow.Move))
         {
-            if (msWas.Name != msNow.Name || msNow.Move || msWas.Move) No($"mass source {msNow.Name}{(msNow.Move || msWas.Move ? " with its mass moved" : " renamed")}");
+            // Moving the mass centroid has no save of ETABS's own (INCLUDEMOVE is "No" in every one), so it is said by name.
+            // A new name is the record's own Name (S_MassSource@4 field 0; 0.4.113 run bug 9, Ehab 2026-12-07).
+            if (msNow.Move || msWas.Move) No($"mass source {msNow.Name} with its mass moved (Adjust Diaphragm Lateral Mass to Move Mass Centroid)");
             else
             {
                 var ms = msNow;
-                Do($"mass source {ms.Name}: elements {ms.Elements}, added mass {ms.AddedMass}, {ms.Loads.Count} pattern(s)",
-                    e => e.SetMassSource(ms.Elements, ms.AddedMass, ms.Loads, ms.Lateral, ms.Vertical, ms.Lump));
+                var rename = msWas.Name != msNow.Name ? msNow.Name : null;
+                Do($"mass source {ms.Name}{(rename is null ? "" : $" (was {msWas.Name})")}: elements {ms.Elements}, added mass {ms.AddedMass}, {ms.Loads.Count} pattern(s)",
+                    e => e.SetMassSource(ms.Elements, ms.AddedMass, ms.Loads, ms.Lateral, ms.Vertical, ms.Lump, rename));
             }
         }
 
@@ -2133,6 +2138,27 @@ public static partial class EdbSave
                 Late($"group {gname}: {lateF.Count + lateA.Count} new member(s) added", e => e.AddToGroup(gname, [],
                     lateF.Select(k => newFrames.GetValueOrDefault(k) ?? throw new NotSupportedException($"frame {k.Item1} at {k.Item2} in group {gname}: the frame was not made")).ToList(),
                     lateA.Select(k => newAreas.GetValueOrDefault(k) ?? throw new NotSupportedException($"area {k.Item1} at {k.Item2} in group {gname}: the area was not made")).ToList()));
+            takenLines.UnionWith(taken);
+        }
+        // Members taken out of a group the file has, the objects themselves kept (assign_group_data remove or replace,
+        // 0.4.113 run bug 13): the group's member lists lose them, as AddToGroup puts them in (Ehab 2026-12-07).
+        var nowGroups = Lines(now).Keys.Where(l => l.StartsWith("GROUP ", StringComparison.Ordinal)).Select(E2kText.Tokenize).Where(t => t.Count >= 2).Select(t => t[1]).ToHashSet();
+        foreach (var byGroup in lineDiffs.Where(d => d.StartsWith("only in the file: GROUP ", StringComparison.Ordinal)).Select(d => (Text: d, Words: E2kText.Tokenize(d["only in the file: ".Length..])))
+                     .Where(x => x.Words.Count == 5 && x.Words[2] is "POINT" or "LINE" or "AREA" && nowGroups.Contains(x.Words[1])).GroupBy(x => x.Words[1]).ToList())
+        {
+            var gname = Uq(byGroup.Key);
+            var gj = new List<string>(); var gf = new List<string>(); var ga = new List<string>(); var taken = new List<string>();
+            foreach (var (text, m) in byGroup)
+            {
+                var key = (Uq(m[3]), Uq(m[4]));
+                if (m[2] == "LINE" && now.LineAssigns.Exists(a => a.Label == key.Item1 && a.Story == key.Item2) && names.Frames.TryGetValue(key, out var fn)) gf.Add(fn);
+                else if (m[2] == "AREA" && now.AreaAssigns.Exists(a => a.Label == key.Item1 && a.Story == key.Item2) && names.Areas.TryGetValue(key, out var an)) ga.Add(an);
+                else if (m[2] == "POINT" && now.Point(key.Item1) is not null && names.Joints.TryGetValue(key, out var jn)) gj.Add(jn);
+                else continue;
+                taken.Add(text);
+            }
+            if (taken.Count == 0) continue;
+            Do($"group {gname}: {taken.Count} member(s) taken out", e => e.RemoveFromGroup(gname, gj, gf, ga));
             takenLines.UnionWith(taken);
         }
         // A new design strip of one span, the same width either side at each end, with the design values ETABS gives one.
@@ -2693,6 +2719,16 @@ public static partial class EdbSave
             said.Add(table.StartsWith("Engine - ", StringComparison.Ordinal)
                 ? $"a change to the Engine's own {table[9..]} rows{whose}, which the program's file has no place for, is not written into the .EDB by the Engine yet"
                 : $"a change to the {table} rows{whose} is not written into the .EDB by the Engine yet");
+        }
+        // Design > Live Load Reduction Factors and Steel Connection Design preferences are the Engine's forms kept with the
+        // model (EtabsDesignTools). No save of ETABS's own shows each choice of them in its record (one save of the code
+        // default only, defs H16), so a change is said by name, never dropped silently (0.4.113 run, bugs 7 and 8, Ehab
+        // 2026-12-07).
+        foreach (var (key, what) in new[] { ("model|LIVE LOAD REDUCTION", "Design > Live Load Reduction Factors"), ("model|STEEL CONNECTION PREFERENCES", "Design > Steel Connection Design preferences") })
+        {
+            var (k0, k1) = (before.Kept?.GetValueOrDefault(key) ?? [], target.Kept?.GetValueOrDefault(key) ?? []);
+            static string Rows(List<Dictionary<string, string>> rows) => string.Join("\n", rows.Select(r => string.Join("|", r.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key + "=" + kv.Value))));
+            if (Rows(k0) != Rows(k1)) said.Add($"a change to {what} is not written into the .EDB by the Engine yet: no save of ETABS's own shows that form's record for it");
         }
         return said;
 

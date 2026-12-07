@@ -48,6 +48,9 @@ public static class ToolPrograms
         ["set_detailing_rules"] = new([Etabs, Safe], "Detailing menu"),
         // ETABS's own drawing objects (its .e2k has them; EtabsObjectTools refuses them on the others' models).
         ["set_reference_geometry"] = new([Etabs], "reference points or planes"),
+        // A general reference line is SAP2000's (Draw > Draw/Edit General Reference Line): ETABS 23.2's tables have no
+        // General Reference Line table (run copy dump), so an ETABS model takes none (0.4.113 run bug 4, Ehab 2026-12-07).
+        ["general_reference_line"] = new([Sap], "general reference lines", new Dictionary<string, string> { [Etabs] = "use set_reference_geometry for ETABS's reference points and planes, or grids", [Safe] = "use grids" }), // ETABS itself
         ["set_developed_elevation"] = new([Etabs], "developed elevations"),
         ["wall_stack_shapes"] = new([Etabs], "Draw Wall Stacks"),
         ["add_wall_stack"] = new([Etabs], "Draw Wall Stacks"),
