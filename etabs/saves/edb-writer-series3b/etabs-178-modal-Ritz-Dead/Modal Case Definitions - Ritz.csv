@@ -1,0 +1,2 @@
+Name,Exclude Group,Stiffness Type,Nonlinear Case,Load Type,Load Name,Max Cycles,Target Ratio,Max Modes,Min Modes,Design Type,User Design Type,GUID,Notes
+Modal,None,Nonlinear Case,None,Load,Dead,0,99,12,1,Program Determined,,dc2d6fcf-3fe9-4862-a0ca-f1018e090858,

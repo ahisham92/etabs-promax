@@ -1,0 +1,13 @@
+Name,Exclude Group,Stiffness Type,Nonlinear Case,Load Type,Load Name,Load SF,Trans Accel SF,Rot Accel SF,Design Type,User Design Type,GUID,Notes
+Dead,None,P-Delta,,Load,Dead,1,,,Program Determined,,639a8d0d-1b89-4619-9d9b-56caf1898422,
+Live,None,P-Delta,,Load,Live,1,,,Program Determined,,e3ce502f-f743-4d60-8e22-292348be22de,
+S-ASCE716,None,Nonlinear Case,None,Load,S-ASCE716,1,,,Program Determined,,86228efb-2deb-4721-aaa8-330a338a0e0a,
+S-ASCE722,None,Nonlinear Case,None,Load,S-ASCE722,1,,,Program Determined,,7eb30806-2851-4a68-9630-94eafc515601,
+S-IS18932002,None,Nonlinear Case,None,Load,S-IS18932002,1,,,Program Determined,,ab2f8586-c4e0-4f9f-bddf-dd986e259571,
+S-IS18932016,None,Nonlinear Case,None,Load,S-IS18932016,1,,,Program Determined,,63224c8e-0843-4799-8455-ae784d420ea9,
+S-NBCC2005,None,Nonlinear Case,None,Load,S-NBCC2005,1,,,Program Determined,,c557d729-2429-4cc6-bf93-05665419b084,
+S-NBCC2010,None,Nonlinear Case,None,Load,S-NBCC2010,1,,,Program Determined,,2d721e2d-79a6-4953-a765-1400dcecc578,
+S-NBCC2015,None,Nonlinear Case,None,Load,S-NBCC2015,1,,,Program Determined,,a5a526d6-1b91-458d-9e58-b351bbba4195,
+S-NBCC2020,None,Nonlinear Case,None,Load,S-NBCC2020,1,,,Program Determined,,4b53dad6-d1b2-4b17-ae50-0f4f2124b3dd,
+S-NBCC2025,None,Nonlinear Case,None,Load,S-NBCC2025,1,,,Program Determined,,d8262dce-de4c-46d6-8175-5daa6c3f0b33,
+S-UBC97,None,Nonlinear Case,None,Load,S-UBC97,1,,,Program Determined,,ab226c46-0a3d-4608-ab47-45c16a555f91,

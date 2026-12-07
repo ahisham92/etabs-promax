@@ -1,0 +1,3 @@
+# OpenFile 0; 15 load patterns, all selected for display (ret 0)
+# table key	file	lines
+Load Pattern Definitions	Load Pattern Definitions.csv	17

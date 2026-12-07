@@ -1,0 +1,425 @@
+
+
+ ETABS Plus 64-bit 23.2.0 Build 4400 (Analysis Build 10002/64)
+ File: C:\Users\amitwally\Down...tabs-block\writer-last3\E411-SC1-staged-run.LOG
+
+
+
+
+ B E G I N   A N A L Y S I S                                2026/12/05  03:53:31
+
+
+ RUNNING ANALYSIS AS A SEPARATE PROCESS
+ USING THE STANDARD SOLVER (PROVIDES COMPLETE INSTABILITY INFORMATION)
+
+ NUMBER OF JOINTS                          =          54
+    WITH RESTRAINTS                        =          17
+    WITH MASS                              =          32
+ NUMBER OF FRAME/TENDON ELEMENTS           =          71
+ NUMBER OF SHELL ELEMENTS                  =           7
+ NUMBER OF CONSTRAINTS/WELDS               =           2
+ NUMBER OF LOAD PATTERNS                   =          20
+ NUMBER OF ACCELERATION LOADS              =          12
+ NUMBER OF LOAD CASES                      =          13
+ NUMBER OF MASS SOURCES                    =           1
+
+ UNITS (FORCE, LENGTH, TEMPERATURE, TIME)  = N, mm, °C, sec
+ GRAVITATIONAL ACCELERATION                =    9806.650
+
+ ADDRESSABLE PHYSICAL MEMORY (RAM)         =      63.641 GB
+
+ PARALLELIZATION OF ANALYSIS OPERATIONS:
+  (Env. variable SAPFIRE_NUM_THREADS not set)
+ NUMBER OF THREADS: STATE (AUTOMATIC)      =          14
+ NUMBER OF THREADS: STIFFNESS (AUTOMATIC)  =          14
+ NUMBER OF THREADS: EVENT (AUTOMATIC)      =          14
+ NUMBER OF THREADS: MOVE (AUTOMATIC)       =          14
+ NUMBER OF THREADS: RESPONSE (AUTOMATIC)   =          14
+ NUMBER OF THREADS: SOLVE (AUTOMATIC)      =          14
+ NUMBER OF THREADS: FORM (AUTOMATIC)       =          14
+
+
+ E L E M E N T   F O R M A T I O N                                      03:53:31
+
+
+ NUMBER OF COUPLED CONSTRAINT EQUATIONS    =           0
+
+
+ L I N E A R   E Q U A T I O N   S O L U T I O N                        03:53:31
+
+ FORMING STIFFNESS AT ZERO (UNSTRESSED) INITIAL CONDITIONS
+
+ TOTAL NUMBER OF EQUILIBRIUM EQUATIONS     =         186
+ APPROXIMATE "EFFECTIVE" BAND WIDTH        =          33
+
+ NUMBER OF EQUATION STORAGE BLOCKS         =           1
+ MAXIMUM BLOCK SIZE (8-BYTE TERMS)         =        5754
+ SIZE OF STIFFNESS FILE(S)                 =      45.695 KB
+
+ NUMBER OF EQUATIONS TO SOLVE              =         186
+
+ ---------------------------------
+ BASIC STABILITY CHECK FOR LINEAR LOAD CASES:
+    NUMBER OF NEGATIVE STIFFNESS EIGENVALUES SHOULD BE ZERO FOR STABILITY.
+    (NOTE: FURTHER CHECKS SHOULD BE CONSIDERED AS DEEMED NECESSARY,
+     SUCH AS REVIEWING EIGEN MODES FOR MECHANISMS AND RIGID-BODY MOTION)
+
+    NUMBER OF NEGATIVE EIGENVALUES         =           0,  OK.
+ ---------------------------------
+
+
+ L I N E A R   S T A T I C   C A S E S                                  03:53:31
+
+ USING STIFFNESS AT ZERO (UNSTRESSED) INITIAL CONDITIONS
+
+ TOTAL NUMBER OF CASES TO SOLVE            =           3
+ NUMBER OF CASES TO SOLVE PER BLOCK        =           3
+
+ LINEAR STATIC CASES TO BE SOLVED:
+
+ CASE: LL2
+ CASE: WX
+ CASE: WY
+
+
+ M U L T I - S T E P   L I N E A R   S T A T I C   A N A L Y S I S      03:53:31
+
+ CASE: EQX
+
+ USING STIFFNESS AT ZERO (UNSTRESSED) INITIAL CONDITIONS
+
+ NUMBER OF LOAD STEPS                      =           6
+
+
+ Solving load steps:       1 to       6
+ NUMBER OF OUTPUT STEPS SAVED              =           6
+
+
+ M U L T I - S T E P   L I N E A R   S T A T I C   A N A L Y S I S      03:53:31
+
+ CASE: EQY
+
+ USING STIFFNESS AT ZERO (UNSTRESSED) INITIAL CONDITIONS
+
+ NUMBER OF LOAD STEPS                      =           6
+
+
+ Solving load steps:       1 to       6
+ NUMBER OF OUTPUT STEPS SAVED              =           6
+
+
+ N O N L I N E A R   S T A T I C   A N A L Y S I S                      03:53:31
+
+ CASE: SC1
+
+ STARTING FROM ZERO (UNSTRESSED) INITIAL CONDITIONS
+
+ NUMBER OF STAGES                          =           1
+ STAGES ARE CONSECUTIVE OR INDEPENDENT     = CONSECUTIVE
+ LOAD CONTROL TYPE                         =       FORCE
+ TYPE OF GEOMETRIC NONLINEARITY            =        NONE
+ USE EVENT STEPPING                        =         YES
+ USE ITERATION                             =         YES
+ USE LINE SEARCH                           =          NO
+ EVENT LUMPING TOLERANCE                   =    0.010000
+ FORCE CONVERGENCE TOLERANCE (RELATIVE)    =    0.000100
+
+
+ E L E M E N T   F O R M A T I O N                                      03:53:31
+
+
+ NUMBER OF COUPLED CONSTRAINT EQUATIONS    =           0
+
+ CASE: SC1
+ STAGE LABEL: Stage1
+ STAGE NUMBER 1 OF 1 STAGES
+ OUTPUT REQUESTED FOR THIS STAGE           =         YES
+ ENTIRE STRUCTURE IS ACTIVE                =         YES
+ CHANGES TO ELEMENTS IN STRUCTURE          =    ADD ONLY
+ TIME AT BEGINNING OF STAGE (DAYS)         =     .000000
+ DURATION OF STAGE (DAYS)                  =     .000000
+
+ Negative iterations are Constant-Stiffness
+ Positive iterations are Newton-Raphson
+
+  Saved    Null   Total  Iteration   Relative  Curr Step   Curr Sum    Max Sum
+  Steps   Steps   Steps  this Step  Unbalance       Size   of Steps   of Steps
+ (    1      50     200     -10/40   1.000000   1.000000   1.000000   1.000000)
+
+      0       0       1  Conv   -1    .000000   1.000000   1.000000   1.000000
+
+ ----------------------------------------
+ BASIC STABILITY CHECK FOR FORCE-CONTROLLED NONLINEAR STATIC LOAD CASES:
+    NUMBER OF NEGATIVE STIFFNESS EIGENVALUES SHOULD BE ZERO FOR STABILITY.
+    (NOTE: FURTHER CHECKS SHOULD BE CONSIDERED AS DEEMED NECESSARY)
+
+    NUMBER FOUND AT FINAL CONVERGED STATE  =           0,  OK.
+ ----------------------------------------
+
+ NUMBER OF STIFFNESS FORMATIONS/SOLUTIONS  =           2
+
+ TIME FOR INITIALIZING ANALYSIS            =        0.02
+ TIME FOR CONTROLLING ANALYSIS             =        0.00
+ TIME FOR UPDATING LOADS AND STATE         =        0.00
+ TIME FOR FORMING STIFFNESS MATRIX         =        0.01
+ TIME FOR SOLVING STIFFNESS MATRIX         =        0.00
+ TIME FOR CALCULATING DISPLACEMENTS        =        0.00
+ TIME FOR DETERMINING EVENTS               =        0.00
+ TIME FOR SAVING RESULTS                   =        0.00
+                                               ----------
+ TOTAL TIME FOR THIS ANALYSIS              =        0.03
+
+
+ N O N L I N E A R   S T A T I C   A N A L Y S I S                      03:53:31
+
+ CASE: ~P-DELTA
+
+ STARTING FROM ZERO (UNSTRESSED) INITIAL CONDITIONS
+
+ LOAD CONTROL TYPE                         =       FORCE
+ TYPE OF GEOMETRIC NONLINEARITY            =     P-DELTA
+ USE EVENT STEPPING                        =         YES
+ USE ITERATION                             =         YES
+ USE LINE SEARCH                           =          NO
+ EVENT LUMPING TOLERANCE                   =    0.010000
+ FORCE CONVERGENCE TOLERANCE (RELATIVE)    =    0.000100
+
+
+ E L E M E N T   F O R M A T I O N                                      03:53:31
+
+
+ NUMBER OF COUPLED CONSTRAINT EQUATIONS    =           0
+
+ Negative iterations are Constant-Stiffness
+ Positive iterations are Newton-Raphson
+
+  Saved    Null   Total  Iteration   Relative  Curr Step   Curr Sum    Max Sum
+  Steps   Steps   Steps  this Step  Unbalance       Size   of Steps   of Steps
+ (    1      50     200     -10/40   1.000000   1.000000   1.000000   1.000000)
+
+      0       0       1         -1   6.779826   1.000000    .000000    .000000
+      0       0       1  Conv   -2   0.322486   1.000000   1.000000   1.000000
+
+ ----------------------------------------
+ BASIC STABILITY CHECK FOR FORCE-CONTROLLED NONLINEAR STATIC LOAD CASES:
+    NUMBER OF NEGATIVE STIFFNESS EIGENVALUES SHOULD BE ZERO FOR STABILITY.
+    (NOTE: FURTHER CHECKS SHOULD BE CONSIDERED AS DEEMED NECESSARY)
+
+    NUMBER FOUND AT FINAL CONVERGED STATE  =           0,  OK.
+ ----------------------------------------
+
+ NUMBER OF STIFFNESS FORMATIONS/SOLUTIONS  =           2
+
+ TIME FOR INITIALIZING ANALYSIS            =        0.00
+ TIME FOR CONTROLLING ANALYSIS             =        0.01
+ TIME FOR UPDATING LOADS AND STATE         =        0.00
+ TIME FOR FORMING STIFFNESS MATRIX         =        0.00
+ TIME FOR SOLVING STIFFNESS MATRIX         =        0.00
+ TIME FOR CALCULATING DISPLACEMENTS        =        0.00
+ TIME FOR DETERMINING EVENTS               =        0.00
+ TIME FOR SAVING RESULTS                   =        0.00
+                                               ----------
+ TOTAL TIME FOR THIS ANALYSIS              =        0.01
+
+
+ E L E M E N T   F O R M A T I O N                                      03:53:31
+
+
+ NUMBER OF COUPLED CONSTRAINT EQUATIONS    =           0
+
+
+ L I N E A R   E Q U A T I O N   S O L U T I O N                        03:53:31
+
+ FORMING STIFFNESS AT THE END OF CASE: ~P-DELTA
+
+ TOTAL NUMBER OF EQUILIBRIUM EQUATIONS     =         186
+ APPROXIMATE "EFFECTIVE" BAND WIDTH        =          33
+
+ NUMBER OF EQUATION STORAGE BLOCKS         =           1
+ MAXIMUM BLOCK SIZE (8-BYTE TERMS)         =        5754
+ SIZE OF STIFFNESS FILE(S)                 =      45.695 KB
+
+ NUMBER OF EQUATIONS TO SOLVE              =         186
+
+ ---------------------------------
+ BASIC STABILITY CHECK FOR LINEAR LOAD CASES:
+    NUMBER OF NEGATIVE STIFFNESS EIGENVALUES SHOULD BE ZERO FOR STABILITY.
+    (NOTE: FURTHER CHECKS SHOULD BE CONSIDERED AS DEEMED NECESSARY,
+     SUCH AS REVIEWING EIGEN MODES FOR MECHANISMS AND RIGID-BODY MOTION)
+
+    NUMBER OF NEGATIVE EIGENVALUES         =           0,  OK.
+ ---------------------------------
+
+
+ L I N E A R   S T A T I C   C A S E S                                  03:53:31
+
+ USING STIFFNESS AT THE END OF CASE: ~P-DELTA
+
+ TOTAL NUMBER OF CASES TO SOLVE            =           4
+ NUMBER OF CASES TO SOLVE PER BLOCK        =           4
+
+ LINEAR STATIC CASES TO BE SOLVED:
+
+ CASE: DEAD
+ CASE: LIVE
+ CASE: LC1
+ CASE: ~LLRF
+
+
+ E I G E N   M O D A L   A N A L Y S I S                                03:53:31
+
+ CASE: MODAL
+
+ USING STIFFNESS AT THE END OF CASE: ~P-DELTA
+
+ NUMBER OF STIFFNESS DEGREES OF FREEDOM    =         186
+ NUMBER OF MASS DEGREES OF FREEDOM         =          43
+ MAXIMUM NUMBER OF EIGEN MODES SOUGHT      =          12
+ MINIMUM NUMBER OF EIGEN MODES SOUGHT      =           1
+ NUMBER OF RESIDUAL-MASS MODES SOUGHT      =           0
+ NUMBER OF SUBSPACE VECTORS USED           =          24
+ RELATIVE CONVERGENCE TOLERANCE            =    1.00E-09
+
+ FREQUENCY SHIFT  (CENTER) (CYC/TIME)      =     .000000
+ FREQUENCY CUTOFF (RADIUS) (CYC/TIME)      =  -INFINITY-
+ ALLOW AUTOMATIC FREQUENCY SHIFTING        =         YES
+
+
+ Original stiffness at shift : EV= 0.0000000E+00, f=     .000000, T=  -INFINITY-
+ Number of eigenvalues below shift =      0
+
+ Iteration    Approximations to next 5 eigenvalues, from shift EV= 0.0000000E+00
+       2   6.3931559E+02 6.8581904E+02 9.4948926E+02 1.5277300E+03 1.5902491E+03
+       3   6.3931559E+02 6.8581904E+02 9.4948926E+02 1.5277299E+03 1.5902489E+03
+       4   6.3931559E+02 6.8581904E+02 9.4948926E+02 1.5277299E+03 1.5902489E+03
+
+ Found mode      1 of     12:  EV= 6.3931559E+02, f=    4.024184, T=    0.248498
+ Found mode      2 of     12:  EV= 6.8581904E+02, f=    4.167973, T=    0.239925
+ Found mode      3 of     12:  EV= 9.4948926E+02, f=    4.904166, T=    0.203908
+ Found mode      4 of     12:  EV= 1.5277299E+03, f=    6.220760, T=    0.160752
+ Found mode      5 of     12:  EV= 1.5902489E+03, f=    6.346769, T=    0.157560
+ Found mode      6 of     12:  EV= 5.9322769E+03, f=   12.258317, T=    0.081577
+ Found mode      7 of     12:  EV= 7.0338155E+03, f=   13.347982, T=    0.074918
+ Found mode      8 of     12:  EV= 7.8367692E+03, f=   14.089275, T=    0.070976
+ Found mode      9 of     12:  EV= 9.1797644E+03, f=   15.248808, T=    0.065579
+ Found mode     10 of     12:  EV= 9.3078128E+03, f=   15.354793, T=    0.065126
+
+ Iteration    Approximations to next 5 eigenvalues, from shift EV= 0.0000000E+00
+       6   1.9686012E+04 2.5179360E+04 3.0535769E+04 3.2205418E+04 1.0119755E+05
+
+ Found mode     11 of     12:  EV= 1.9686012E+04, f=   22.330528, T=    0.044782
+ Found mode     12 of     12:  EV= 2.5179360E+04, f=   25.254715, T=    0.039597
+
+ NUMBER OF EIGEN MODES FOUND               =          12
+ NUMBER OF ITERATIONS PERFORMED            =           6
+ NUMBER OF STIFFNESS SHIFTS                =           0
+
+
+ R E S P O N S E - S P E C T R U M   A N A L Y S I S                    03:53:31
+
+ CASE: RSX
+
+ TYPE OF EXCITATION                        = STANDARD GROUND ACCELERATION
+
+ USING MODES FROM CASE: MODAL
+ NUMBER OF DYNAMIC MODES TO BE USED        =          12
+
+
+ A N A L Y S I S   C O M P L E T E                          2026/12/05  03:53:31
+
+
+ ETABS Plus 64-bit 23.2.0 Build 4400 (Analysis Build 10002/64)
+ File: C:\Users\amitwally\Down...tabs-block\writer-last3\E411-SC1-staged-run.LOG
+
+
+
+
+ B E G I N   A N A L Y S I S                                2026/12/05  03:53:40
+
+
+ RUNNING ANALYSIS AS A SEPARATE PROCESS
+ USING THE STANDARD SOLVER (PROVIDES COMPLETE INSTABILITY INFORMATION)
+
+ NUMBER OF JOINTS                          =          54
+    WITH RESTRAINTS                        =          17
+    WITH MASS                              =          32
+ NUMBER OF FRAME/TENDON ELEMENTS           =          71
+ NUMBER OF SHELL ELEMENTS                  =           7
+ NUMBER OF CONSTRAINTS/WELDS               =           2
+ NUMBER OF LOAD PATTERNS                   =          20
+ NUMBER OF ACCELERATION LOADS              =          12
+ NUMBER OF LOAD CASES                      =          13
+ NUMBER OF MASS SOURCES                    =           1
+
+ UNITS (FORCE, LENGTH, TEMPERATURE, TIME)  = N, mm, °C, sec
+ GRAVITATIONAL ACCELERATION                =    9806.650
+
+ ADDRESSABLE PHYSICAL MEMORY (RAM)         =      63.641 GB
+
+ PARALLELIZATION OF ANALYSIS OPERATIONS:
+  (Env. variable SAPFIRE_NUM_THREADS not set)
+ NUMBER OF THREADS: STATE (AUTOMATIC)      =          14
+ NUMBER OF THREADS: STIFFNESS (AUTOMATIC)  =          14
+ NUMBER OF THREADS: EVENT (AUTOMATIC)      =          14
+ NUMBER OF THREADS: MOVE (AUTOMATIC)       =          14
+ NUMBER OF THREADS: RESPONSE (AUTOMATIC)   =          14
+ NUMBER OF THREADS: SOLVE (AUTOMATIC)      =          14
+ NUMBER OF THREADS: FORM (AUTOMATIC)       =          14
+
+
+ E L E M E N T   F O R M A T I O N                                      03:53:40
+
+
+ NUMBER OF COUPLED CONSTRAINT EQUATIONS    =           0
+
+
+ L I N E A R   E Q U A T I O N   S O L U T I O N                        03:53:40
+
+ FORMING STIFFNESS AT ZERO (UNSTRESSED) INITIAL CONDITIONS
+
+ TOTAL NUMBER OF EQUILIBRIUM EQUATIONS     =         186
+ APPROXIMATE "EFFECTIVE" BAND WIDTH        =          33
+
+ NUMBER OF EQUATION STORAGE BLOCKS         =           1
+ MAXIMUM BLOCK SIZE (8-BYTE TERMS)         =        5754
+ SIZE OF STIFFNESS FILE(S)                 =      45.695 KB
+
+ NUMBER OF EQUATIONS TO SOLVE              =         186
+
+ ---------------------------------
+ BASIC STABILITY CHECK FOR LINEAR LOAD CASES:
+    NUMBER OF NEGATIVE STIFFNESS EIGENVALUES SHOULD BE ZERO FOR STABILITY.
+    (NOTE: FURTHER CHECKS SHOULD BE CONSIDERED AS DEEMED NECESSARY,
+     SUCH AS REVIEWING EIGEN MODES FOR MECHANISMS AND RIGID-BODY MOTION)
+
+    NUMBER OF NEGATIVE EIGENVALUES         =           0,  OK.
+ ---------------------------------
+
+
+ M U L T I - S T E P   L I N E A R   S T A T I C   A N A L Y S I S      03:53:40
+
+ CASE: EQX
+
+ USING STIFFNESS AT ZERO (UNSTRESSED) INITIAL CONDITIONS
+
+ NUMBER OF LOAD STEPS                      =           6
+
+
+ Solving load steps:       1 to       6
+ NUMBER OF OUTPUT STEPS SAVED              =           6
+
+
+ M U L T I - S T E P   L I N E A R   S T A T I C   A N A L Y S I S      03:53:40
+
+ CASE: EQY
+
+ USING STIFFNESS AT ZERO (UNSTRESSED) INITIAL CONDITIONS
+
+ NUMBER OF LOAD STEPS                      =           6
+
+
+ Solving load steps:       1 to       6
+ NUMBER OF OUTPUT STEPS SAVED              =           6
+
+
+ A N A L Y S I S   C O M P L E T E                          2026/12/05  03:53:40

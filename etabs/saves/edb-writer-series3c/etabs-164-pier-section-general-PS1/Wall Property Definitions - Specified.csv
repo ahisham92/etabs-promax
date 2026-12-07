@@ -1,0 +1,3 @@
+Name,Modeling Type,Material,Wall Thickness,Include Auto Rigid Zone?,Notional Size Type,Notional Auto Factor,Notional User Size,f11 Modifier,f22 Modifier,f12 Modifier,m11 Modifier,m22 Modifier,m12 Modifier,v13 Modifier,v23 Modifier,Mass Modifier,Weight Modifier,Color,GUID,Notes
+Wall1,Shell-Thin,4000Psi,250,No,Auto,1,,1,1,1,1,1,1,1,1,1,1,Blue,e0fa8dc9-6479-4838-a725-f922d2beed6d,
+WALL200,Shell-Thin,4000Psi,200,No,Auto,1,,1,1,1,1,1,1,1,1,1,1,Gray8Dark,322b6998-bef4-4682-bdba-8e3144133fea,

@@ -1,0 +1,4 @@
+Material,Point,Strain,Stress,PointID
+CUSER,1,-0.003,-29999.999999999996,-E
+CUSER,2,0,0,A
+CUSER,3,0.0002,2500,E

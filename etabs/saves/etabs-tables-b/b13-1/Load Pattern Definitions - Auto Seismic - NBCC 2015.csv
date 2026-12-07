@@ -1,0 +1,2 @@
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,User T,Structure Type,PGA,Sa02,Sa05,Sa1,Sa2,Sa5,Sa10,Site Class,F02,F05,F1,F2,F5,F10,Ie,Mv,Rd,Ro
+S-NBCC2015,No,No,Yes,No,No,No,No,0.058,Story2,Story1,,,,User Defined,0.51,Concrete Moment Frame,0.511,1.18,0.683,0.343,0.183,0.026,0.0093,D,0.9,1.1,1.21,1.27,1.34,1.31,1.25,1.26,5.05,1.53

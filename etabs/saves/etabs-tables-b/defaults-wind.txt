@@ -1,0 +1,75 @@
+### AS and NZS 1170 2 2002
+Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,Cp Windward,Cp Leeward,Ka,Kc,Kl,Kp,Wind Speed,Terrain Category,Md,Ms,Mt,Cdyn,Cyclone Region?,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y
+W-ASandNZS117022002,No,Diaphragms,Story2,Story1,No,,0.8,0.5,1,1,1,1,50,3,1,1,1,1,No,,,,,,,,,
+### AS and NZS 1170 2 2011
+Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,Cp Windward,Cp Leeward,Ka,Kc,Kl,Kp,Torsional Moment,Wind Speed,Terrain Category,Md,Ms,Mt,Cdyn,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y
+W-ASandNZS117022011,No,Diaphragms,Story2,Story1,No,,0.8,0.5,1,1,1,1,None,50,TC2,1,1,1,1,,,,,,,,,
+### AS and NZS 1170 2 2021
+Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,Cp Windward,Cp Leeward,Ka,Kc,Kl,Kp,Torsional Moment,Wind Speed,Terrain Category,Md,Mc,Ms,Mt,Cdyn,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y
+W-ASandNZS117022021,No,Diaphragms,Story2,Story1,No,,0.8,0.5,1,1,1,1,None,50,TC2,1,1,1,1,1,,,,,,,,,
+### ASCE 7-02
+Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,User Cp?,User Cpw,User Cpl,ASCE Case,e1 Ratio,e2 Ratio,Wind Speed,Exposure Type,Importance,kzt,Gust Factor,Kd,Solid Ratio,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y
+W-ASCE702,No,Diaphragms,Story2,Story1,No,,No,,,1,0.15,0.15,85,B,1,1,0.85,0.85,,,,,,,,,,
+### ASCE 7-05
+Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,User Cp?,User Cpw,User Cpl,ASCE Case,e1 Ratio,e2 Ratio,Wind Speed,Exposure Type,Importance,kzt,Gust Factor,Kd,Solid Ratio,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y
+W-ASCE705,No,Diaphragms,Story2,Story1,No,,No,,,1,0.15,0.15,85,C,1,1,0.85,0.85,,,,,,,,,,
+### ASCE 7-22
+Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,User Cp?,User Cpwx,User Cplx,User Cpwy,User Cply,ASCE Case,e1 Ratio,e2 Ratio,Wind Speed,Exposure Type,Ground Elev Factor,kzt,Gust Factor,Kd,Solid Ratio,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y
+W-ASCE722,No,Diaphragms,Story2,Story1,No,,No,,,,,1x,0.15,0.15,85,C,1,1,0.85,0.85,,,,,,,,,,
+### ASCE 7-88
+Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,Cp Windward,Cp Leeward,Wind Speed,Exposure Type,Importance,Gust Factor,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y
+W-ASCE788,No,Diaphragms,Story2,Story1,No,,0.8,0.5,85,B,1,0.85,,,,,,,,,
+### ASCE 7-95
+Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,Cp Windward,Cp Leeward,Wind Speed,Exposure Type,Importance,kzt,Gust Factor,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y
+W-ASCE795,No,Diaphragms,Story2,Story1,No,,0.8,0.5,85,B,1,1,0.85,,,,,,,,,
+### BS 6399-95
+Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,Cp Windward,Cp Leeward,Wind Speed,Ca,Cr,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y
+W-BS639995,No,Diaphragms,Story2,Story1,No,,0.8,0.3,30,1,0.25,,,,,,,,,
+### Chinese 2010
+Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,Building Width,Us,Building Depth,Across Wind?,Corner Ratio,Lateral Period,Torsion Wind?,Torsion Period,Basic Pressure,Ground Roughness,T1 Source,User T1,Ignore Vibration,PhiZ Source,Damping Ratio,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y
+W-Chinese2010,No,Diaphragms,Story2,Story1,No,,0,1,,No,,,No,,0.45,B,Modal Analysis,,,Modal Analysis,0.05,,,,,,,,,
+### Indian IS 875 1987
+Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,Cp Windward,Cp Leeward,Wind Speed,Terrain Category,Structure Class,Risk Coefficient,Topography,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y
+W-IndianIS8751987,No,Diaphragms,Story2,Story1,No,,0.8,0.5,50,2,B,1,1,,,,,,,,,
+### Indian IS 875 2015
+Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,Cp Windward,Cp Leeward,Wind Speed,Terrain Category,Importance Factor,Risk Coefficient,Topography,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y
+W-IndianIS8752015,No,Diaphragms,Story2,Story1,No,,0.8,0.5,50,2,1.00,1,1,,,,,,,,,
+### Italian NTC 2008
+Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,Cp Windward,Cp Leeward,Wind Velocity,Exposure Category,ct,cd,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y
+W-ItalianNTC2008,No,Diaphragms,Story2,Story1,No,,0.8,0.5,35,III,1,1,,,,,,,,,
+### Italian NTC 2018
+Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,Cp Windward,Cp Leeward,Wind Velocity,Exposure Category,ct,cd,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y
+W-ItalianNTC2018,No,Diaphragms,Story2,Story1,No,,0.8,0.5,35,III,1,1,,,,,,,,,
+### KBC 2016
+Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,Cp Windward,Cp Leeward,Wind Velocity,Exposure Category,Gf,Kzt,Iw,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y
+W-KBC2016,No,Diaphragms,Story2,Story1,No,,0.8,0.5,35,C,1,1,1,,,,,,,,,
+### Mexican
+Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,Cp Windward,Cp Leeward,Wind Velocity,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y
+W-Mexican,No,Diaphragms,Story2,Story1,No,,0.8,0.5,35,,,,,,,,,
+### NBCC 2005
+Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,Cp Windward,Cp Leeward,Velocity Pressure,Cg,Iw,Terrain Type,Ce Windward,Ce Leeward,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y
+W-NBCC2005,No,Diaphragms,Story2,Story1,No,,0.8,0.5,0.7,2,1,Open,,,,,,,,,,,
+### NBCC 2010
+Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,Cp Windward,Cp Leeward,Velocity Pressure,Cg,Iw,Terrain Type,Ce Windward,Ce Leeward,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y
+W-NBCC2010,No,Diaphragms,Story2,Story1,No,,0.8,0.5,0.7,2,1,Open,,,,,,,,,,,
+### NBCC 2015
+Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,Cp Windward,Cp Leeward,NBCC Case,e1 Ratio,e2 Ratio,q,Cg,Ct,Iw,Terrain Type,Ce Windward,Ce Leeward,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y
+W-NBCC2015,No,Diaphragms,Story2,Story1,No,,0.8,0.5,1,0.15,0.15,0.7,2,1,1,Open,,,,,,,,,,,
+### NBCC 2020
+Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,Cp Windward,Cp Leeward,NBCC Case,e1 Ratio,e2 Ratio,q,Cg,Ct,Iw,Terrain Type,Ce Windward,Ce Leeward,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y
+W-NBCC2020,No,Diaphragms,Story2,Story1,No,,0.8,0.5,1,0.15,0.15,0.7,2,1,1,Open,,,,,,,,,,,
+### NBCC 2025
+Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,Cp Windward,Cp Leeward,NBCC Case,e1 Ratio,e2 Ratio,q,Cg,Ct,Iw,Terrain Type,Ce Windward,Ce Leeward,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y
+W-NBCC2025,No,Diaphragms,Story2,Story1,No,,0.8,0.5,1,0.15,0.15,0.7,2,1,1,Open,,,,,,,,,,,
+### NBCC 95
+Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,Cp Windward,Cp Leeward,Velocity Pressure,Cg,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y
+W-NBCC95,No,Diaphragms,Story2,Story1,No,,0.8,0.5,0.7,2,,,,,,,,,
+### TCVN 2737 1995
+Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,Cp Windward,Cp Leeward,Period Type,User T,w0,Terrain Category,kxi,Zeta,v,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y
+W-TCVN27371995,No,Diaphragms,Story2,Story1,No,,0.8,0.6,Program Calculated,,0.45,B,1.31,0.44,0.6,,,,,,,,,
+### TCVN 2737 2023
+Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,Cp Windward,Cp Leeward,W0,Terrain Category,Gf,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y
+W-TCVN27372023,No,Diaphragms,Story2,Story1,No,,0.8,0.5,0.45,C,0.85,,,,,,,,,
+### Turkish TS 498-97
+Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,Cp Windward,Cp Leeward,Wind Speed,Cr,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y
+W-TurkishTS49897,No,Diaphragms,Story2,Story1,No,,0.8,0.5,30,1,,,,,,,,,

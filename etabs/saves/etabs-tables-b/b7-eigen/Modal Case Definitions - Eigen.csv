@@ -1,0 +1,2 @@
+Name,Exclude Group,Stiffness Type,Nonlinear Case,Load Type,Load Name,Target Ratio,Static Correction?,Max Modes,Min Modes,Freq Shift,Cutoff Freq,Convergence Tol,Auto Shift?,Design Type,User Design Type,GUID,Notes
+Modal,None,P-Delta,,,,,,15,2,0.7,0.3,1E-08,Yes,Program Determined,,6e3a776f-243d-42b0-ba6d-abcf1ccd63d5,

@@ -1,0 +1,36 @@
+### NBCC 95 (S-NBCC95) errors 0 warnings 0
+sent: S-NBCC95,No,Yes,Yes,,,,,,Story2,Story1,,,,,,,,,,,,,,
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,User T,Structure Type,Ds,Za,Zv,V Option,User V,I,F,R
+S-NBCC95,No,Yes,Yes,Yes,Yes,Yes,Yes,0.05,Story2,Story1,,,,Program Calculated,,Moment Frame,,4,4,Based on Zv,,1,1.3,4
+### AS 1170 2007 (S-AS11702007) errors 0 warnings 0
+sent: S-AS11702007,No,Yes,Yes,,,,,,Story2,Story1,,,,,,,,,,,
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,kt,User T,Site Class,kp,Z,Sp,Ductility Factor
+S-AS11702007,No,Yes,Yes,Yes,Yes,Yes,Yes,0.05,Story2,Story1,,,,Program Calculated,0.075,,C,1.3,0.09,0.77,2
+### AS 1170 2024 (S-AS11702024) errors 0 warnings 0
+sent: S-AS11702024,No,Yes,Yes,,,,,,Story2,Story1,,,,,,,,,,,
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,kt,User T,Site Class,kp,Z,Sp,Ductility Factor
+S-AS11702024,No,Yes,Yes,Yes,Yes,Yes,Yes,0.05,Story2,Story1,,,,Program Calculated,0.075,,C,1.3,0.09,0.77,2
+### ASCE 7-02 (S-ASCE702) errors 0 warnings 0
+sent: S-ASCE702,No,Yes,Yes,,,,,,Story2,Story1,,,,,,,,,,,,,,
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,Ct,User T,Coefficient Option,Site Class,Seismic Group,Ss,S1,R,Fa,Fv
+S-ASCE702,No,Yes,Yes,Yes,Yes,Yes,Yes,0.05,Story2,Story1,,,,Program Calculated,0.035,,Per Code,C,I,1,0.4,8,1,1.4
+### ASCE 7-05 (S-ASCE705) errors 0 warnings 0
+sent: S-ASCE705,No,Yes,Yes,,,,,,Story2,Story1,,,,,,,,,,,,,,,,,,,,
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,Ct and X,User T,Ss And S1 From,Site Latitude,Site Longitude,Zip Code,Ss,S1,TL,Site Class,Fa,Fv,R,Omega,Cd,I
+S-ASCE705,No,Yes,Yes,Yes,Yes,Yes,Yes,0.05,Story2,Story1,,,,Program Calculated,0.028; 0.8,,User Defined,,,,2.29,0.869,8,B,1,1,8,3,5.5,1
+### Chinese 2010 (S-Chinese2010) errors 0 warnings 0
+sent: S-Chinese2010,No,,Story2,Story1,,,,,,,,,,,,
+Name,Is Auto Load,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Direction,Period Type,User T1,AlphaMax,SI,Damping Ratio,Tg,PTDF,Enhancement Factor
+S-Chinese2010,No,0.05,Story2,Story1,,,,X + Eccentricity,Program Calculated,,0.16,8 (0.20g),0.05,0.4,1,1
+### Dominican Rep R-001 (S-DominicanRepR001) errors 0 warnings 0
+sent: S-DominicanRepR001,No,Yes,Yes,,,,,,Story2,Story1,,,,,,,,,,,
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,User T,Ss,S1,Fa,Fv,U,R
+S-DominicanRepR001,No,Yes,Yes,Yes,Yes,Yes,Yes,0.05,Story2,Story1,,,,Program Calculated,,1.55,0.75,1,1.3,1,5.5
+### Italian NTC 2008 (S-ItalianNTC2008) errors 0 warnings 0
+sent: S-ItalianNTC2008,No,Yes,Yes,,,,,,Story2,Story1,,,,,,,,,,,,,,,,,,,,,,,
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,C1,User T,Source,Site Latitude,Site Longitude,Island Name,Limit State,Usage Class,Nominal Life,PGA,F0,TcStar,Spectrum Type,Soil Type,Topography,h Over H Ratio,Xi,q,Lambda
+S-ItalianNTC2008,No,Yes,Yes,Yes,Yes,Yes,Yes,0.05,Story2,Story1,,,,Program Calculated,0.05,,User Specified,,,,,,,0.1972,2.4438,0.3332,Design Horizontal,B,T1,1,,1,0.85
+### Italian NTC 2018 (S-ItalianNTC2018) errors 0 warnings 0
+sent: S-ItalianNTC2018,No,Yes,Yes,,,,,,Story2,Story1,,,,,,,,,,,,,,,,,,,,,,,
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,C1,User T,Source,Site Latitude,Site Longitude,Island Name,Limit State,Usage Class,Nominal Life,PGA,F0,TcStar,Spectrum Type,Soil Type,Topography,h Over H Ratio,Xi,q,Lambda
+S-ItalianNTC2018,No,Yes,Yes,Yes,Yes,Yes,Yes,0.05,Story2,Story1,,,,Program Calculated,0.05,,User Specified,,,,,,,0.1972,2.4438,0.3332,Design Horizontal,B,T1,1,,1,0.85

@@ -1,0 +1,7 @@
+Name,Period,Value,Damping Ratio,GUID
+RS1,0,0.1,0.05,55ca7a0e-75ba-4d2e-9154-1c340f240916
+RS1,0.5,0.25,,
+RS1,1,0.2,,
+RS1,3,0.07,,
+UnifRS,0,1,0.05,9298e5e7-e2ab-42ae-a83f-7b6cfdb22643
+UnifRS,1,1,,

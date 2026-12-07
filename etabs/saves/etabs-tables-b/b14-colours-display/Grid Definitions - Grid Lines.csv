@@ -1,0 +1,7 @@
+Name,Grid Line Type,ID,Ordinate,Bubble Location,Visible
+G1,X (Cartesian),A,0,End,Yes
+G1,X (Cartesian),B,6000,End,Yes
+G1,X (Cartesian),C,12000,End,Yes
+G1,Y (Cartesian),1,0,Start,Yes
+G1,Y (Cartesian),2,6000,Start,Yes
+G1,Y (Cartesian),3,12000,Start,Yes

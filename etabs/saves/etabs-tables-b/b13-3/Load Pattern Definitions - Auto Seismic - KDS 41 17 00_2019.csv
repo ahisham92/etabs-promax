@@ -1,0 +1,2 @@
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,Ct and X,User T,Seismic Zone,S,S-Wave Velocity,Site Class,R,Omega,Cd,I
+S-KDS4117002019,No,No,Yes,No,No,No,No,0.053,Story2,Story1,,,,User Defined,,0.503,II,1.56,No,S3,8.03,3.03,5.53,1.03

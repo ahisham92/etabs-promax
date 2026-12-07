@@ -1,0 +1,2 @@
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,Ct and X,User T,MethodType,RSFunc,Sds,Sd1,TL,Site Class,S1,R,I,Omega,Cd
+S-ASCE722,No,No,Yes,No,No,No,No,0.052,Story2,Story1,,,,User Defined,,0.502,Method 1,UNIFRS,1.94,,,,0.871,8.04,1.02,3.02,5.52

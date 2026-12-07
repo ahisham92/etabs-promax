@@ -1,0 +1,2 @@
+Name,Is Auto Load,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Direction,Period Type,User T1,AlphaMax,SI,Damping Ratio,Tg,PTDF,Enhancement Factor
+S-Chinese2010,No,0.056,Story2,Story1,,,,X - Eccentricity,User Defined,0.601,0.161,8 (0.30g),0.057,0.402,,1.09

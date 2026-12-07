@@ -1,0 +1,2 @@
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,Ct,User T,Z,Site Type,I,R
+S-IS18932002,No,No,Yes,No,No,No,No,0.054,Story2,Story1,,,,User Defined,,0.504,0.361,III,1.06,5.01

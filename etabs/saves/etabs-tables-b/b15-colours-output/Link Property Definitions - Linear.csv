@@ -1,0 +1,2 @@
+Name,U1 Status,U2 Status,U3 Status,R1 Status,R2Status,R3 Status,Stiffness U1,Damping U1,Mass,Weight,Rotational Inertia 1,Rotational Inertia 2,Rotational Inertia 3,Length for Line Spring,Area for Area Spring,P-Delta M2I,P-Delta M2J,P-Delta M3I,P-Delta M3J,Stiffness Damping Factor,GUID,Notes
+Link1,Active,Inactive,Inactive,Inactive,Inactive,Inactive,1,0,0,0,0,0,0,1000,1000000,0,0,0,0,1,1bde9125-d7c7-4707-a9ee-63f023b6bb20,

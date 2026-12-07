@@ -1,0 +1,6 @@
+Material,Type,SymType,Grade,Color,GUID,Notes
+4000Psi,Concrete,Isotropic,f'c 4000 psi,Magenta,adbb258b-92e6-41e0-8c9d-0d4cc31e7afc,
+A416Gr270,Tendon,Uniaxial,Grade 270,Gray8Dark,7ec521dd-f256-4f04-bd44-d3d3da504d17,
+A615Gr60,Rebar,Uniaxial,Grade 60,Yellow,1c3e0f1c-06af-4cea-a5e5-84c0b615350a,
+A992Fy50,Steel,Isotropic,Grade 50,Red,92729703-10d8-4df1-898b-aaceef6a1109,
+CUSER,Concrete,Isotropic,f'c 4000 psi,Gray8Dark,296949e9-a15b-4113-8872-4c62f3cd4e81,

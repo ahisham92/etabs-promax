@@ -1,0 +1,5 @@
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,Ct,User T,Country,Ag,Spectrum Type,Territories/States,Ground Type,Singapore Ground Type,S,Tb,Tc,Td,Beta,q,Lambda
+07 - EX - Type 1,No,Yes,Yes,Yes,No,No,No,0.07,5th_Roof,Base-B03,,,,Approximate,0.06,,CEN Default,0.125,1,,B,,1.2,0.15,0.5,2,0.2,5,1
+07 - EX - Type 2,No,Yes,Yes,Yes,No,No,No,0.07,5th_Roof,Base-B03,,,,Approximate,0.06,,CEN Default,0.125,2,,B,,1.35,0.05,0.25,1.2,0.2,5,1
+07 - EY - Type 1,No,No,No,No,Yes,Yes,Yes,0.07,5th_Roof,Base-B03,,,,Approximate,0.06,,CEN Default,0.125,1,,B,,1.2,0.15,0.5,2,0.2,5,1
+07 - EY - Type 2,No,No,No,No,Yes,Yes,Yes,0.07,5th_Roof,Base-B03,,,,Approximate,0.06,,CEN Default,0.125,2,,B,,1.35,0.05,0.25,1.2,0.2,5,1

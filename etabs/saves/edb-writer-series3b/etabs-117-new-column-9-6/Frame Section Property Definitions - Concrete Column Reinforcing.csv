@@ -1,0 +1,7 @@
+Name,Longitudinal Bar Material,Tie Bar Material,Reinforcement Configuration,Is Spiral Ties?,Is Designed?,Clear Cover to Ties,Number Bars 3-Dir,Number Bars 2-Dir,Number Longitudinal Bars,Longitudinal Bar Size,Corner Bar Size,Tie Bar Size,Tie Bar Spacing,Number Ties 3-Dir,Number Ties 2-Dir
+BM300x500,A615Gr60,A615Gr60,Rectangular,,Yes,40,3,5,,20,20,10,150,3,3
+BM300x600,A615Gr60,A615Gr60,Rectangular,,Yes,40,3,5,,20,20,10,150,3,3
+BM300x600B,A615Gr60,A615Gr60,Rectangular,,Yes,40,3,5,,20,20,10,150,3,3
+COL400,A615Gr60,A615Gr60,Rectangular,,Yes,40,3,5,,20,20,10,150,3,3
+COL500,A615Gr60,A615Gr60,Rectangular,,Yes,40,3,5,,20,20,10,150,3,3
+ConcCol,A615Gr60,A615Gr60,Rectangular,,Yes,40,3,5,,20,20,10,150,3,3

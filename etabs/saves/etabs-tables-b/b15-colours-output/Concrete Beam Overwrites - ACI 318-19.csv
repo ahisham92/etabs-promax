@@ -1,0 +1,25 @@
+Story,Label,Unique Name,Design Type,Design Section,Frame Type,LLRF,Unbraced Length Ratio (Major),Unbraced Length Ratio (Minor),Consider Torsion?,Ignore Beneficial Pu for Beam Design?
+Story2,B1,31,Beam,Program Determined,Program Determined,0,0,0,Program Determined,Program Determined
+Story2,B2,32,Beam,Program Determined,Program Determined,0,0,0,Program Determined,Program Determined
+Story2,B3,33,Beam,Program Determined,Program Determined,0,0,0,Program Determined,Program Determined
+Story2,B4,34,Beam,Program Determined,Program Determined,0,0,0,Program Determined,Program Determined
+Story2,B5,35,Beam,Program Determined,Program Determined,0,0,0,Program Determined,Program Determined
+Story2,B6,36,Beam,Program Determined,Program Determined,0,0,0,Program Determined,Program Determined
+Story2,B7,37,Beam,Program Determined,Program Determined,0,0,0,Program Determined,Program Determined
+Story2,B8,38,Beam,Program Determined,Program Determined,0,0,0,Program Determined,Program Determined
+Story2,B9,39,Beam,Program Determined,Program Determined,0,0,0,Program Determined,Program Determined
+Story2,B10,40,Beam,Program Determined,Program Determined,0,0,0,Program Determined,Program Determined
+Story2,B11,41,Beam,Program Determined,Program Determined,0,0,0,Program Determined,Program Determined
+Story2,B12,42,Beam,Program Determined,Program Determined,0,0,0,Program Determined,Program Determined
+Story1,B1,10,Beam,Program Determined,Program Determined,0,0,0,Program Determined,Program Determined
+Story1,B2,11,Beam,Program Determined,Program Determined,0,0,0,Program Determined,Program Determined
+Story1,B3,12,Beam,Program Determined,Program Determined,0,0,0,Program Determined,Program Determined
+Story1,B4,13,Beam,Program Determined,Program Determined,0,0,0,Program Determined,Program Determined
+Story1,B5,14,Beam,Program Determined,Program Determined,0,0,0,Program Determined,Program Determined
+Story1,B6,15,Beam,Program Determined,Program Determined,0,0,0,Program Determined,Program Determined
+Story1,B7,16,Beam,Program Determined,Program Determined,0,0,0,Program Determined,Program Determined
+Story1,B8,17,Beam,Program Determined,Program Determined,0,0,0,Program Determined,Program Determined
+Story1,B9,18,Beam,Program Determined,Program Determined,0,0,0,Program Determined,Program Determined
+Story1,B10,19,Beam,Program Determined,Program Determined,0,0,0,Program Determined,Program Determined
+Story1,B11,20,Beam,Program Determined,Program Determined,0,0,0,Program Determined,Program Determined
+Story1,B12,21,Beam,Program Determined,Program Determined,0,0,0,Program Determined,Program Determined

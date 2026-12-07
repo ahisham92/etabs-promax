@@ -1,0 +1,2 @@
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,User T,Site Subsoil Class,Z,R,D,Sp,Ductility Factor,Consider Site Period,Site Period,Consider Single Story Structure
+S-NZS11702004,No,No,Yes,No,No,No,No,0.056,Story2,Story1,,,,User Defined,0.506,D,0.402,1.31,20.01,0.701,3.05,Yes,1.07,Yes

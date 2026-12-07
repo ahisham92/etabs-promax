@@ -1,0 +1,35 @@
+Staged construction option names, ETABS 23.2 (2026-12-04).
+
+These are the option strings ETABS's own table "Load Case Definitions - Nonlinear Staged Construction" accepts and
+returns (read back after Apply, and as written in the .e2k). Form screenshots of SC-C (taken 2026-12-04 after the screen was unlocked) are in forms/.
+
+Results Type ("Results Saved"): End Final Stage | End Each Stage | Start and End Each Stage | Multiple Each Stage
+Solution Scheme: Iterative Only | Iterative Events | Events Only   (default for a new case: Iterative Events)
+Defaults of a new case: Max Total Steps 200, Max Null Steps 50, Max Events per step 24, Event Tolerance 0.01,
+Max CS Iterations 10, Max NR Iterations 40, Iteration Tolerance 0.0001.
+
+The .e2k writes these with its own keywords (tables-a-SC-C.e2k):
+  LOADCASE "SC1"  RESULTSSAVEDSTAGED  "EachStageEnd"  
+  LOADCASE "SC1"  SOLUTIONSCHEME  "Iterative Events"  MAXTOTALSTEPS  200 MAXNULLSTEPS  50 MAXEVENTSPERSTEP  24 
+  LOADCASE "SC-A"  RESULTSSAVEDSTAGED  "FinalStageEnd"  
+  LOADCASE "SC-A"  SOLUTIONSCHEME  "Iterative Events"  MAXTOTALSTEPS  200 MAXNULLSTEPS  50 MAXEVENTSPERSTEP  24 
+  LOADCASE "SC-B"  RESULTSSAVEDSTAGED  "StartAndEndEachStage"  
+  LOADCASE "SC-B"  SOLUTIONSCHEME  "Iterative Events"  MAXTOTALSTEPS  200 MAXNULLSTEPS  50 MAXEVENTSPERSTEP  24 
+  LOADCASE "SC-C"  RESULTSSAVEDSTAGED  "EachStageEnd"  
+  LOADCASE "SC-C"  SOLUTIONSCHEME  "Events Only"  MAXTOTALSTEPS  210 MAXNULLSTEPS  55 MAXEVENTSPERSTEP  26 
+(table "End Final Stage" = "FinalStageEnd", "End Each Stage" = "EachStageEnd"; see the lines above for the others.)
+
+NAMES ON ETABS'S OWN FORMS (Define > Load Cases > SC-C > Modify/Show, forms/*.jpg):
+Load Case Data: Load Case Type "Nonlinear Staged Construction"; Other Parameters shows
+  Results Saved "End of Each Stage" and Nonlinear Parameters "User Defined - Event-to-Event Only".
+"Results saved for Nonlinear Staged Construction Case" form (Results Saved radio buttons):
+  End of Final Stage | End of Each Stage | Start and End of Each Stage | Two or More Times In Each Stage
+  (+ Minimum Number of Steps for Application of Instantaneous Load / ... for Analysis of Time Dependent Items,
+  enabled only with the last option).
+"Nonlinear Parameters" form, Solution Control: Solution Scheme "Event-to-Event Only" (table: "Events Only"),
+  Maximum Total Steps (Static Only) 210, Maximum Null Steps (Static Only) 55, Event Lumping Tolerance (Relative) 0.01,
+  Maximum Events per Step 26, Stop when Max Events per Step Exceeded Yes, Minimum Event Step Size 0.000001,
+  Maximum Null Events per Step 5, Use Correction Step for Large Unbalance (Static Only) Last Step.
+  The Solution Scheme drop-down list did not stay open for a picture, so the form names of the other two schemes
+  are not captured here (table names: Iterative Only, Iterative Events).
+So form and table words differ: "End of Final Stage" = table "End Final Stage" = .e2k FinalStageEnd, etc.

@@ -1,0 +1,32 @@
+********** DATABASE IMPORT DEFINITION DATA **********
+
+ETABS Version 23.2.0 Interactive Database Import
+Import Type and Options:  Interactive Database Editing
+     Elements Deleted from DB:  Delete object from model
+     Other Items Deleted from DB:  Delete item from model
+     Elements with Same Name in Model and DB:  Replace object in model
+     Other Items with Same Name in Model and DB:  Replace item in model
+     Elements (Except Links) in the Same Location:  Allow duplicates in the same location
+     Link Elements in the Same Location:  Allow duplicates in the same location
+     Items With Same Name in a DB Table:  Overwrite previous item
+     Import Control for Errors:  Abort import after 20 errors
+     Import Control for Warnings:  Abort import after 200 warnings
+
+Import started at 
+
+Import completed at 10:07:43 PM
+Number of errors:  0
+Number of warnings:  0
+Number of informational messages:  0
+
+
+********** DATABASE IMPORT SUMMARY LOG **********
+
+Options - Colors - Display Table:  3 of 3 records successfully read
+
+
+
+
+********** DATABASE IMPORT DETAILED LOG **********
+
+Options - Colors - Display Table:  3 of 3 records successfully read

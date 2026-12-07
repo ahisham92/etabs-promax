@@ -1,0 +1,2 @@
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,Ct,User T,Coefficient Option,Site Class,Seismic Group,Ss,S1,R,Fa,Fv
+S-ASCE702,No,No,Yes,No,No,No,No,0.054,Story2,Story1,,,,User Defined,,0.504,User Defined,,II,1.03,0.401,8.01,1.04,1.41

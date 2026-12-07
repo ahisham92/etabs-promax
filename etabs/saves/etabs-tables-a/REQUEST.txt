@@ -1,0 +1,28 @@
+Capture request from the ETABS tables A thread (step 1), 2026-12-04. ETABS 23.2, scratch copies only. Outputs to this folder.
+
+A) Editable-table dumps (same method as live-bridge/program-tables, scripts/dumptables-etabs-earlier-run.ps1: every editable table by GetTableForEditingCSVString, one CSV per non-empty table + index.txt). Before dumping, select ALL load patterns for display so "Load Pattern Definitions" lists every pattern (last dump gave 1 of P0155's 15).
+  1. edb-older-versions/samples/analysis-options/ao-1.EDB and ao-2.EDB (copies) -> ao-1/, ao-2/
+  2. live-bridge/program-tables/models/etabs23/P0155-061521_00.EDB (copy): "Load Pattern Definitions" CSV only, all patterns selected -> p0155-patterns.csv
+
+B) New scratch model tables-a.EDB from a copy of edb-older-versions/samples/edits/00-base.EDB. Use distinct, non-default values:
+  - One beam: uniform distributed gravity load 3.7; trapezoidal 2.1 to 4.3 at relative distances 0.2 to 0.8.
+  - One floor: uniform area load 1.9 gravity; a non-uniform area load (any A,B,C,D, gravity, with a restriction).
+  - An opening in that floor with the floor's diaphragm assigned to it.
+  - One beam: user end length offsets I 0.31, J 0.47, rigid factor 0.5 (others stay Auto).
+  - A material with a 3-point user stress-strain curve.
+  - Load patterns: Eurocode 8 2004 auto seismic; Eurocode 1 2005 auto wind; ASCE 7-10 auto seismic with user Fa 1.3, Fv 1.9; ASCE 7-10 auto wind.
+  - Analysis options: SAPFire solver option and thread counts changed; cracking analysis options changed.
+  - Tolerance: max inclination vertical columns 2, horizontal beams/floors 25.
+  - Graphics preferences, miscellaneous options and one display colour changed.
+  - P-delta method "Non-iterative Based on Mass".
+  - A staged construction case with results saved at the end of each stage.
+  Save tables-a.EDB (keep the .$et beside it), then run the same all-tables CSV dump on it (all patterns selected) -> tables-a/.
+README.txt: each change and the value used. No analysis needed.
+
+Addition 2026-12-04 16:45 Cairo (ETABS tables thread): in the same tables-a model, please make THREE staged construction cases
+(copies of one 2-stage case), each saved in one .EDB with its .e2k, and change only these between them:
+  - SC-A: results saved at "end of final stage", solution scheme left as ETABS's default
+  - SC-B: results saved at the start and end of each stage (or the third option ETABS's form offers), default scheme
+  - SC-C: results saved at end of each stage, solution scheme set to a scheme other than the default, with
+          max total steps 210, max null steps 55, max events per step 26 (so the fields can be told apart)
+Write the exact names ETABS's form shows for each option into a NOTES.txt beside the files.

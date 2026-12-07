@@ -1,0 +1,5 @@
+Grid System,Drawn X1,Drawn Y1,Drawn X2,Drawn Y2,Display X1,Display Y1,Display X2,Display Y2,GUID
+G1,0,0,0,6,-1,0,-1,6,17f0030f-c9df-49fb-8cc2-16e0b073c8f0
+G1,0,6,0,12,-1,6,-1,12,19af50c1-5650-41ab-ac97-ec4053334a3e
+G1,0,12,6,12,0,13,6,13,547066f1-3ec2-4c99-8d4f-7e4e0220b599
+G1,6,12,12,12,6,13,12,13,974d5e22-6511-47d0-ab83-37ab7317a7d5

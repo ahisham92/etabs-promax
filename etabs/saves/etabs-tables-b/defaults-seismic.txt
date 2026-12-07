@@ -1,0 +1,84 @@
+### AS 1170 2007
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,kt,User T,Site Class,kp,Z,Sp,Ductility Factor
+S-AS11702007,No,Yes,Yes,Yes,Yes,Yes,Yes,0.05,Story2,Story1,,,,Program Calculated,0.075,,C,1.3,0.09,0.77,2
+### AS 1170 2024
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,kt,User T,Site Class,kp,Z,Sp,Ductility Factor
+S-AS11702024,No,Yes,Yes,Yes,Yes,Yes,Yes,0.05,Story2,Story1,,,,Program Calculated,0.075,,C,1.3,0.09,0.77,2
+### ASCE 7-02
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,Ct,User T,Coefficient Option,Site Class,Seismic Group,Ss,S1,R,Fa,Fv
+S-ASCE702,No,Yes,Yes,Yes,Yes,Yes,Yes,0.05,Story2,Story1,,,,Program Calculated,0.035,,Per Code,C,I,1,0.4,8,1,1.4
+### ASCE 7-05
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,Ct and X,User T,Ss And S1 From,Site Latitude,Site Longitude,Zip Code,Ss,S1,TL,Site Class,Fa,Fv,R,Omega,Cd,I
+S-ASCE705,No,Yes,Yes,Yes,Yes,Yes,Yes,0.05,Story2,Story1,,,,Program Calculated,0.028; 0.8,,User Defined,,,,2.29,0.869,8,B,1,1,8,3,5.5,1
+### ASCE 7-16
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,Ct and X,User T,Ss,S1,TL,Site Class,Fa,Fv,R,Omega,Cd,I
+S-ASCE716,No,Yes,Yes,Yes,Yes,Yes,Yes,0.05,Story2,Story1,,,,Program Calculated,0.028; 0.8,,2.29,0.869,8,B,0.9,0.8,8,3,5.5,1
+### ASCE 7-22
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,Ct and X,User T,MethodType,RSFunc,Sds,Sd1,TL,Site Class,S1,R,I,Omega,Cd
+S-ASCE722,No,Yes,Yes,Yes,Yes,Yes,Yes,0.05,Story2,Story1,,,,Program Calculated,0.028; 0.8,,Method 2,,1.93,1.45,8,DEFAULT,0.869,8,1,3,5.5
+### Chinese 2010
+Name,Is Auto Load,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Direction,Period Type,User T1,AlphaMax,SI,Damping Ratio,Tg,PTDF,Enhancement Factor
+S-Chinese2010,No,0.05,Story2,Story1,,,,X + Eccentricity,Program Calculated,,0.16,8 (0.20g),0.05,0.4,1,1
+### Dominican Rep R-001
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,User T,Ss,S1,Fa,Fv,U,R
+S-DominicanRepR001,No,Yes,Yes,Yes,Yes,Yes,Yes,0.05,Story2,Story1,,,,Program Calculated,,1.55,0.75,1,1.3,1,5.5
+### IS 1893 2002
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,Ct,User T,Z,Site Type,I,R
+S-IS18932002,No,Yes,Yes,Yes,Yes,Yes,Yes,0.05,Story2,Story1,,,,Program Calculated,,,0.36,II,1,5
+### IS 1893 2016
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,Ct,User T,Z,Site Type,I,R
+S-IS18932016,No,Yes,Yes,Yes,Yes,Yes,Yes,0.05,Story2,Story1,,,,Program Calculated,,,0.36,II,1,5
+### Italian NTC 2008
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,C1,User T,Source,Site Latitude,Site Longitude,Island Name,Limit State,Usage Class,Nominal Life,PGA,F0,TcStar,Spectrum Type,Soil Type,Topography,h Over H Ratio,Xi,q,Lambda
+S-ItalianNTC2008,No,Yes,Yes,Yes,Yes,Yes,Yes,0.05,Story2,Story1,,,,Program Calculated,0.05,,User Specified,,,,,,,0.1972,2.4438,0.3332,Design Horizontal,B,T1,1,,1,0.85
+### Italian NTC 2018
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,C1,User T,Source,Site Latitude,Site Longitude,Island Name,Limit State,Usage Class,Nominal Life,PGA,F0,TcStar,Spectrum Type,Soil Type,Topography,h Over H Ratio,Xi,q,Lambda
+S-ItalianNTC2018,No,Yes,Yes,Yes,Yes,Yes,Yes,0.05,Story2,Story1,,,,Program Calculated,0.05,,User Specified,,,,,,,0.1972,2.4438,0.3332,Design Horizontal,B,T1,1,,1,0.85
+### KBC 2009
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,Ct and X,User T,Ss,S1,Site Class,R,Omega,Cd,I
+S-KBC2009,No,Yes,Yes,Yes,Yes,Yes,Yes,0.05,Story2,Story1,,,,Program Calculated,0.085; 0.75,,2.29,0.869,SB,8,3,5.5,1
+### KBC 2016
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,Ct and X,User T,Ss,S1,Depth To Rock,Site Class,R,Omega,Cd,I
+S-KBC2016,No,Yes,Yes,Yes,Yes,Yes,Yes,0.05,Story2,Story1,,,,Program Calculated,0.085; 0.75,,2.29,0.869,>= 20 m,SB,8,3,5.5,1
+### KDS 41 17 00:2019
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,Ct and X,User T,Seismic Zone,S,S-Wave Velocity,Site Class,R,Omega,Cd,I
+S-KDS4117002019,No,Yes,Yes,Yes,Yes,Yes,Yes,0.05,Story2,Story1,,,,Program Calculated,0.0466; 0.9,,I,1.55,Yes,S2,8,3,5.5,1
+### KDS 41 17 00:2024
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,Ct and X,User T,Seismic Zone,S,S-Wave Velocity,Site Class,R,Omega,Cd,I
+S-KDS4117002024,No,Yes,Yes,Yes,Yes,Yes,Yes,0.05,Story2,Story1,,,,Program Calculated,0.0466; 0.9,,I,1.55,Yes,S2,8,3,5.5,1
+### NBCC 2005
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,User T,Structure Type,PGA,Sa02,Sa05,Sa1,Sa2,Site Class,Fa,Fv,Ie,Mv,Rd,Ro
+S-NBCC2005,No,Yes,Yes,Yes,Yes,Yes,Yes,0.05,Story2,Story1,,,,Program Calculated,,Steel Moment Frame,0.5,1,0.68,0.34,0.18,C,1,1,1,1,5,1.5
+### NBCC 2010
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,User T,Structure Type,PGA,Sa02,Sa05,Sa1,Sa2,Sa4,Site Class,Fa,Fv,Ie,Mv,Rd,Ro
+S-NBCC2010,No,Yes,Yes,Yes,Yes,Yes,Yes,0.05,Story2,Story1,,,,Program Calculated,,Steel Moment Frame,0.5,1,0.68,0.34,0.18,0.1,C,1,1,1,1,5,1.5
+### NBCC 2015
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,User T,Structure Type,PGA,Sa02,Sa05,Sa1,Sa2,Sa5,Sa10,Site Class,F02,F05,F1,F2,F5,F10,Ie,Mv,Rd,Ro
+S-NBCC2015,No,Yes,Yes,Yes,Yes,Yes,Yes,0.05,Story2,Story1,,,,Program Calculated,,Steel Moment Frame,0.5,1,0.68,0.34,0.18,0.025,0.0083,C,1,1,1,1,1,1,1,1,5,1.5
+### NBCC 2020
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,User T,Structure Type,Sa02,Sa05,Sa1,Sa2,Sa5,Sa10,Ie,Mv,Rd,Ro
+S-NBCC2020,No,Yes,Yes,Yes,Yes,Yes,Yes,0.05,Story2,Story1,,,,Program Calculated,,Steel Moment Frame,1,0.68,0.34,0.18,0.025,0.0083,1,1,5,1.5
+### NBCC 2025
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,User T,Structure Type,Sa02,Sa05,Sa1,Sa2,Sa5,Sa10,Ie,Mv,Rd,Ro
+S-NBCC2025,No,Yes,Yes,Yes,Yes,Yes,Yes,0.05,Story2,Story1,,,,Program Calculated,,Steel Moment Frame,1,0.68,0.34,0.18,0.025,0.0083,1,1,5,1.5
+### NBCC 95
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,User T,Structure Type,Ds,Za,Zv,V Option,User V,I,F,R
+S-NBCC95,No,Yes,Yes,Yes,Yes,Yes,Yes,0.05,Story2,Story1,,,,Program Calculated,,Moment Frame,,4,4,Based on Zv,,1,1.3,4
+### NEHRP 97
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,Ct,User T,Coefficient Option,Site Class,Seismic Group,Ss,S1,R,Fa,Fv
+S-NEHRP97,No,Yes,Yes,Yes,Yes,Yes,Yes,0.05,Story2,Story1,,,,Program Calculated,0.035,,Per Code,C,I,1,0.4,8,1,1.4
+### NZS 1170 2004
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,User T,Site Subsoil Class,Z,R,D,Sp,Ductility Factor,Consider Site Period,Site Period,Consider Single Story Structure
+S-NZS11702004,No,Yes,Yes,Yes,Yes,Yes,Yes,0.05,Story2,Story1,,,,Program Calculated,,C,0.4,1.3,20,0.7,3,No,1,No
+### TCVN 9386 2012
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,Ct,User T,Ag,Ground Type,q,Lambda
+S-TCVN93862012,No,Yes,Yes,Yes,Yes,Yes,Yes,0.05,Story2,Story1,,,,Program Calculated,,,0.4,B,2,1
+### TSC 2007
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,User T,Seismic Zone,Site Class,I,R
+S-TSC2007,No,Yes,Yes,Yes,Yes,Yes,Yes,0.05,Story2,Story1,,,,Program Calculated,,1,Z2,1,8
+### TSC 2018
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,Ct and X,User T,Ss,S1,TL,Site Class,R,D,I
+S-TSC2018,No,Yes,Yes,Yes,Yes,Yes,Yes,0.05,Story2,Story1,,,,Program Calculated,0.10; 0.75,,2.29,0.869,8,ZB,8,3,1
+### UBC 97
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,Ct,User T,Coefficient Option,Soil Type,Seismic Zone factor,Z,Ca,Cv,Near Source Option,Source Type,Source Distance,Na,Nv,I,R
+S-UBC97,No,Yes,Yes,Yes,Yes,Yes,Yes,0.05,Story2,Story1,,,,Program Calculated,0.035,,Per Code,SC,0.075,0.4,0.4,0.56,Per Code,B,15,1,1,1,8.5

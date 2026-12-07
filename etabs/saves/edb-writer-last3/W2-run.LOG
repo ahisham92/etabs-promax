@@ -1,0 +1,451 @@
+
+
+ ETABS Plus 64-bit 23.2.0 Build 4400 (Analysis Build 10002/64)
+ File: C:\Users\amitwally\Down... folder (9)\etabs-block\writer-last3\W2-run.LOG
+
+
+
+
+ B E G I N   A N A L Y S I S                                2026/12/05  03:55:15
+
+
+ RUNNING ANALYSIS AS A SEPARATE PROCESS
+ USING THE ADVANCED SOLVER (PROVIDES LIMITED INSTABILITY INFORMATION)
+
+ NUMBER OF JOINTS                          =       17402
+    WITH RESTRAINTS                        =         292
+    WITH MASS                              =       16100
+ NUMBER OF FRAME/TENDON ELEMENTS           =        3488
+ NUMBER OF SHELL ELEMENTS                  =       14733
+ NUMBER OF CONSTRAINTS/WELDS               =          28
+ NUMBER OF LOAD PATTERNS                   =          40
+ NUMBER OF ACCELERATION LOADS              =          12
+ NUMBER OF LOAD CASES                      =          21
+ NUMBER OF MASS SOURCES                    =           1
+
+ UNITS (FORCE, LENGTH, TEMPERATURE, TIME)  = tonf, m, °C, sec
+ GRAVITATIONAL ACCELERATION                =    9.806650
+
+ ADDRESSABLE PHYSICAL MEMORY (RAM)         =      63.641 GB
+
+ PARALLELIZATION OF ANALYSIS OPERATIONS:
+  (Env. variable SAPFIRE_NUM_THREADS not set)
+ NUMBER OF THREADS: STATE (AUTOMATIC)      =          14
+ NUMBER OF THREADS: STIFFNESS (AUTOMATIC)  =          14
+ NUMBER OF THREADS: EVENT (AUTOMATIC)      =          14
+ NUMBER OF THREADS: MOVE (AUTOMATIC)       =          14
+ NUMBER OF THREADS: RESPONSE (AUTOMATIC)   =          14
+ NUMBER OF THREADS: SOLVE (AUTOMATIC)      =          14
+ NUMBER OF THREADS: FORM (AUTOMATIC)       =          14
+
+
+ E L E M E N T   F O R M A T I O N                                      03:55:15
+
+
+ NUMBER OF COUPLED CONSTRAINT EQUATIONS    =          48
+ REDUCTION OF CONSTRAINTS AND RESTRAINTS:
+ NUMBER OF
+   CONSTRAINT MASTER DOF BEFORE REDUCTION  =         111
+   COUPLED CONSTRAINT/RESTRAINT MASTER DOF =          12
+   CONSTRAINT MASTER DOF AFTER REDUCTION   =          99
+
+
+ L I N E A R   E Q U A T I O N   S O L U T I O N                        03:55:16
+
+ FORMING STIFFNESS AT ZERO (UNSTRESSED) INITIAL CONDITIONS
+
+ TOTAL NUMBER OF EQUILIBRIUM EQUATIONS     =       83976
+ NUMBER OF NON-ZERO STIFFNESS TERMS        =     2103834
+
+ ---------------------------------
+ BASIC STABILITY CHECK FOR LINEAR LOAD CASES:
+    NUMBER OF NEGATIVE STIFFNESS EIGENVALUES SHOULD BE ZERO FOR STABILITY.
+    (NOTE: FURTHER CHECKS SHOULD BE CONSIDERED AS DEEMED NECESSARY,
+     SUCH AS REVIEWING EIGEN MODES FOR MECHANISMS AND RIGID-BODY MOTION)
+
+    NUMBER OF NEGATIVE EIGENVALUES         =           0,  OK.
+ ---------------------------------
+
+
+ L I N E A R   S T A T I C   C A S E S                                  03:55:18
+
+ USING STIFFNESS AT ZERO (UNSTRESSED) INITIAL CONDITIONS
+
+ TOTAL NUMBER OF CASES TO SOLVE            =           1
+ NUMBER OF CASES TO SOLVE PER BLOCK        =           1
+
+ LINEAR STATIC CASES TO BE SOLVED:
+
+ CASE: WZ
+
+
+ M U L T I - S T E P   L I N E A R   S T A T I C   A N A L Y S I S      03:55:19
+
+ CASE: EQZ
+
+ USING STIFFNESS AT ZERO (UNSTRESSED) INITIAL CONDITIONS
+
+ NUMBER OF LOAD STEPS                      =           6
+
+
+ Solving load steps:       1 to       6
+ NUMBER OF OUTPUT STEPS SAVED              =           6
+
+
+ N O N L I N E A R   S T A T I C   A N A L Y S I S                      03:55:21
+
+ CASE: ~P-DELTA
+
+ STARTING FROM ZERO (UNSTRESSED) INITIAL CONDITIONS
+
+ LOAD CONTROL TYPE                         =       FORCE
+ TYPE OF GEOMETRIC NONLINEARITY            =     P-DELTA
+ USE EVENT STEPPING                        =         YES
+ USE ITERATION                             =         YES
+ USE LINE SEARCH                           =          NO
+ EVENT LUMPING TOLERANCE                   =    0.010000
+ FORCE CONVERGENCE TOLERANCE (RELATIVE)    =    0.000100
+
+
+ E L E M E N T   F O R M A T I O N                                      03:55:21
+
+
+ NUMBER OF COUPLED CONSTRAINT EQUATIONS    =          48
+ REDUCTION OF CONSTRAINTS AND RESTRAINTS:
+ NUMBER OF
+   CONSTRAINT MASTER DOF BEFORE REDUCTION  =         111
+   COUPLED CONSTRAINT/RESTRAINT MASTER DOF =          12
+   CONSTRAINT MASTER DOF AFTER REDUCTION   =          99
+
+ Negative iterations are Constant-Stiffness
+ Positive iterations are Newton-Raphson
+
+  Saved    Null   Total  Iteration   Relative  Curr Step   Curr Sum    Max Sum
+  Steps   Steps   Steps  this Step  Unbalance       Size   of Steps   of Steps
+ (    1      50     200     -10/40   1.000000   1.000000   1.000000   1.000000)
+
+      0       0       1         -1   1867.467   1.000000    .000000    .000000
+      0       0       1         -2  20.098550   1.000000    .000000    .000000
+      0       0       1  Conv   -3   0.627321   1.000000   1.000000   1.000000
+
+ ----------------------------------------
+ BASIC STABILITY CHECK FOR FORCE-CONTROLLED NONLINEAR STATIC LOAD CASES:
+    NUMBER OF NEGATIVE STIFFNESS EIGENVALUES SHOULD BE ZERO FOR STABILITY.
+    (NOTE: FURTHER CHECKS SHOULD BE CONSIDERED AS DEEMED NECESSARY)
+
+    NUMBER FOUND AT FINAL CONVERGED STATE  =           0,  OK.
+ ----------------------------------------
+
+ NUMBER OF STIFFNESS FORMATIONS/SOLUTIONS  =           2
+
+ TIME FOR INITIALIZING ANALYSIS            =        1.16
+ TIME FOR CONTROLLING ANALYSIS             =        1.68
+ TIME FOR UPDATING LOADS AND STATE         =        1.14
+ TIME FOR FORMING STIFFNESS MATRIX         =        0.23
+ TIME FOR SOLVING STIFFNESS MATRIX         =        1.57
+ TIME FOR CALCULATING DISPLACEMENTS        =        0.99
+ TIME FOR DETERMINING EVENTS               =        0.01
+ TIME FOR SAVING RESULTS                   =        0.08
+                                               ----------
+ TOTAL TIME FOR THIS ANALYSIS              =        6.86
+
+
+ E L E M E N T   F O R M A T I O N                                      03:55:28
+
+
+ NUMBER OF COUPLED CONSTRAINT EQUATIONS    =          48
+ REDUCTION OF CONSTRAINTS AND RESTRAINTS:
+ NUMBER OF
+   CONSTRAINT MASTER DOF BEFORE REDUCTION  =         111
+   COUPLED CONSTRAINT/RESTRAINT MASTER DOF =          12
+   CONSTRAINT MASTER DOF AFTER REDUCTION   =          99
+
+
+ L I N E A R   E Q U A T I O N   S O L U T I O N                        03:55:30
+
+ FORMING STIFFNESS AT THE END OF CASE: ~P-DELTA
+
+ TOTAL NUMBER OF EQUILIBRIUM EQUATIONS     =       83976
+ NUMBER OF NON-ZERO STIFFNESS TERMS        =     2103834
+
+ ---------------------------------
+ BASIC STABILITY CHECK FOR LINEAR LOAD CASES:
+    NUMBER OF NEGATIVE STIFFNESS EIGENVALUES SHOULD BE ZERO FOR STABILITY.
+    (NOTE: FURTHER CHECKS SHOULD BE CONSIDERED AS DEEMED NECESSARY,
+     SUCH AS REVIEWING EIGEN MODES FOR MECHANISMS AND RIGID-BODY MOTION)
+
+    NUMBER OF NEGATIVE EIGENVALUES         =           0,  OK.
+ ---------------------------------
+
+
+ L I N E A R   S T A T I C   C A S E S                                  03:55:31
+
+ USING STIFFNESS AT THE END OF CASE: ~P-DELTA
+
+ TOTAL NUMBER OF CASES TO SOLVE            =          12
+ NUMBER OF CASES TO SOLVE PER BLOCK        =          12
+
+ LINEAR STATIC CASES TO BE SOLVED:
+
+ CASE: LL
+ CASE: EM
+ CASE: TEMP
+ CASE: H
+ CASE: CLADDING
+ CASE: FC
+ CASE: PARTITIONS
+ CASE: ROOF LIVE LOAD
+ CASE: LL_MECH
+ CASE: ~LLRF
+ CASE: ~CHINESEX
+ CASE: ~CHINESEY
+
+
+ M U L T I - S T E P   L I N E A R   S T A T I C   A N A L Y S I S      03:55:35
+
+ CASE: EQX
+
+ USING STIFFNESS AT THE END OF CASE: ~P-DELTA
+
+ NUMBER OF LOAD STEPS                      =           2
+
+
+ Solving load steps:       1 to       2
+ NUMBER OF OUTPUT STEPS SAVED              =           2
+
+
+ M U L T I - S T E P   L I N E A R   S T A T I C   A N A L Y S I S      03:55:36
+
+ CASE: EQY
+
+ USING STIFFNESS AT THE END OF CASE: ~P-DELTA
+
+ NUMBER OF LOAD STEPS                      =           2
+
+
+ Solving load steps:       1 to       2
+ NUMBER OF OUTPUT STEPS SAVED              =           2
+
+
+ M U L T I - S T E P   L I N E A R   S T A T I C   A N A L Y S I S      03:55:38
+
+ CASE: WIND
+
+ USING STIFFNESS AT THE END OF CASE: ~P-DELTA
+
+ NUMBER OF LOAD STEPS                      =          12
+
+
+ Solving load steps:       1 to      12
+ NUMBER OF OUTPUT STEPS SAVED              =          12
+
+
+ R I T Z   M O D A L   A N A L Y S I S                                  03:55:42
+
+ CASE: MODAL
+
+ USING STIFFNESS AT THE END OF CASE: ~P-DELTA
+
+ NUMBER OF STIFFNESS DEGREES OF FREEDOM    =       83976
+ NUMBER OF MASS DEGREES OF FREEDOM         =       36868
+ MAXIMUM NUMBER OF RITZ MODES SOUGHT       =         100
+ MINIMUM NUMBER OF RITZ MODES SOUGHT       =          31
+ NUMBER OF STARTING VECTORS                =           2
+ VECTOR BLOCK SIZE                         =           6
+ FREQUENCY SHIFT (CENTER) (CYC/TIME)       =     .000000
+
+ NUMBER OF RITZ MODES FOUND                =         100
+ NUMBER OF GENERATION CYCLES PERFORMED     =          50
+
+
+ R E S P O N S E - S P E C T R U M   A N A L Y S I S                    03:56:51
+
+ CASE: SPECX
+
+ TYPE OF EXCITATION                        = STANDARD GROUND ACCELERATION
+
+ USING MODES FROM CASE: MODAL
+ NUMBER OF DYNAMIC MODES TO BE USED        =         100
+
+
+ R E S P O N S E - S P E C T R U M   A N A L Y S I S                    03:56:51
+
+ CASE: SPECY
+
+ TYPE OF EXCITATION                        = STANDARD GROUND ACCELERATION
+
+ USING MODES FROM CASE: MODAL
+ NUMBER OF DYNAMIC MODES TO BE USED        =         100
+
+
+ A N A L Y S I S   C O M P L E T E                          2026/12/05  03:56:51
+
+
+ ETABS Plus 64-bit 23.2.0 Build 4400 (Analysis Build 10002/64)
+ File: C:\Users\amitwally\Down... folder (9)\etabs-block\writer-last3\W2-run.LOG
+
+
+
+
+ B E G I N   A N A L Y S I S                                2026/12/05  03:56:58
+
+
+ RUNNING ANALYSIS AS A SEPARATE PROCESS
+ USING THE ADVANCED SOLVER (PROVIDES LIMITED INSTABILITY INFORMATION)
+
+ NUMBER OF JOINTS                          =       17402
+    WITH RESTRAINTS                        =         292
+    WITH MASS                              =       16100
+ NUMBER OF FRAME/TENDON ELEMENTS           =        3488
+ NUMBER OF SHELL ELEMENTS                  =       14733
+ NUMBER OF CONSTRAINTS/WELDS               =          28
+ NUMBER OF LOAD PATTERNS                   =          42
+ NUMBER OF ACCELERATION LOADS              =          12
+ NUMBER OF LOAD CASES                      =          23
+ NUMBER OF MASS SOURCES                    =           1
+
+ UNITS (FORCE, LENGTH, TEMPERATURE, TIME)  = tonf, m, °C, sec
+ GRAVITATIONAL ACCELERATION                =    9.806650
+
+ ADDRESSABLE PHYSICAL MEMORY (RAM)         =      63.641 GB
+
+ PARALLELIZATION OF ANALYSIS OPERATIONS:
+  (Env. variable SAPFIRE_NUM_THREADS not set)
+ NUMBER OF THREADS: STATE (AUTOMATIC)      =          14
+ NUMBER OF THREADS: STIFFNESS (AUTOMATIC)  =          14
+ NUMBER OF THREADS: EVENT (AUTOMATIC)      =          14
+ NUMBER OF THREADS: MOVE (AUTOMATIC)       =          14
+ NUMBER OF THREADS: RESPONSE (AUTOMATIC)   =          14
+ NUMBER OF THREADS: SOLVE (AUTOMATIC)      =          14
+ NUMBER OF THREADS: FORM (AUTOMATIC)       =          14
+
+
+ E L E M E N T   F O R M A T I O N                                      03:56:58
+
+
+ NUMBER OF COUPLED CONSTRAINT EQUATIONS    =          48
+ REDUCTION OF CONSTRAINTS AND RESTRAINTS:
+ NUMBER OF
+   CONSTRAINT MASTER DOF BEFORE REDUCTION  =         111
+   COUPLED CONSTRAINT/RESTRAINT MASTER DOF =          12
+   CONSTRAINT MASTER DOF AFTER REDUCTION   =          99
+
+
+ L I N E A R   E Q U A T I O N   S O L U T I O N                        03:56:59
+
+ FORMING STIFFNESS AT ZERO (UNSTRESSED) INITIAL CONDITIONS
+
+ TOTAL NUMBER OF EQUILIBRIUM EQUATIONS     =       83976
+ NUMBER OF NON-ZERO STIFFNESS TERMS        =     2103834
+
+ ---------------------------------
+ BASIC STABILITY CHECK FOR LINEAR LOAD CASES:
+    NUMBER OF NEGATIVE STIFFNESS EIGENVALUES SHOULD BE ZERO FOR STABILITY.
+    (NOTE: FURTHER CHECKS SHOULD BE CONSIDERED AS DEEMED NECESSARY,
+     SUCH AS REVIEWING EIGEN MODES FOR MECHANISMS AND RIGID-BODY MOTION)
+
+    NUMBER OF NEGATIVE EIGENVALUES         =           0,  OK.
+ ---------------------------------
+
+
+ M U L T I - S T E P   L I N E A R   S T A T I C   A N A L Y S I S      03:57:01
+
+ CASE: EQZ
+
+ USING STIFFNESS AT ZERO (UNSTRESSED) INITIAL CONDITIONS
+
+ NUMBER OF LOAD STEPS                      =           6
+
+
+ Solving load steps:       1 to       6
+ NUMBER OF OUTPUT STEPS SAVED              =           6
+
+
+ E L E M E N T   F O R M A T I O N                                      03:57:03
+
+
+ NUMBER OF COUPLED CONSTRAINT EQUATIONS    =          48
+ REDUCTION OF CONSTRAINTS AND RESTRAINTS:
+ NUMBER OF
+   CONSTRAINT MASTER DOF BEFORE REDUCTION  =         111
+   COUPLED CONSTRAINT/RESTRAINT MASTER DOF =          12
+   CONSTRAINT MASTER DOF AFTER REDUCTION   =          99
+
+
+ L I N E A R   E Q U A T I O N   S O L U T I O N                        03:57:05
+
+ FORMING STIFFNESS AT THE END OF CASE: ~P-DELTA
+
+ TOTAL NUMBER OF EQUILIBRIUM EQUATIONS     =       83976
+ NUMBER OF NON-ZERO STIFFNESS TERMS        =     2103834
+
+ ---------------------------------
+ BASIC STABILITY CHECK FOR LINEAR LOAD CASES:
+    NUMBER OF NEGATIVE STIFFNESS EIGENVALUES SHOULD BE ZERO FOR STABILITY.
+    (NOTE: FURTHER CHECKS SHOULD BE CONSIDERED AS DEEMED NECESSARY,
+     SUCH AS REVIEWING EIGEN MODES FOR MECHANISMS AND RIGID-BODY MOTION)
+
+    NUMBER OF NEGATIVE EIGENVALUES         =           0,  OK.
+ ---------------------------------
+
+
+ L I N E A R   S T A T I C   C A S E S                                  03:57:06
+
+ USING STIFFNESS AT THE END OF CASE: ~P-DELTA
+
+ TOTAL NUMBER OF CASES TO SOLVE            =           2
+ NUMBER OF CASES TO SOLVE PER BLOCK        =           2
+
+ LINEAR STATIC CASES TO BE SOLVED:
+
+ CASE: ~TORSIONSPECX
+ CASE: ~TORSIONSPECY
+
+
+ M U L T I - S T E P   L I N E A R   S T A T I C   A N A L Y S I S      03:57:07
+
+ CASE: EQX
+
+ USING STIFFNESS AT THE END OF CASE: ~P-DELTA
+
+ NUMBER OF LOAD STEPS                      =           2
+
+
+ Solving load steps:       1 to       2
+ NUMBER OF OUTPUT STEPS SAVED              =           2
+
+
+ M U L T I - S T E P   L I N E A R   S T A T I C   A N A L Y S I S      03:57:08
+
+ CASE: EQY
+
+ USING STIFFNESS AT THE END OF CASE: ~P-DELTA
+
+ NUMBER OF LOAD STEPS                      =           2
+
+
+ Solving load steps:       1 to       2
+ NUMBER OF OUTPUT STEPS SAVED              =           2
+
+
+ R E S P O N S E - S P E C T R U M   A N A L Y S I S                    03:57:09
+
+ CASE: SPECX
+
+ TYPE OF EXCITATION                        = STANDARD GROUND ACCELERATION
+
+ USING MODES FROM CASE: MODAL
+ NUMBER OF DYNAMIC MODES TO BE USED        =         100
+
+
+ R E S P O N S E - S P E C T R U M   A N A L Y S I S                    03:57:09
+
+ CASE: SPECY
+
+ TYPE OF EXCITATION                        = STANDARD GROUND ACCELERATION
+
+ USING MODES FROM CASE: MODAL
+ NUMBER OF DYNAMIC MODES TO BE USED        =         100
+
+
+ A N A L Y S I S   C O M P L E T E                          2026/12/05  03:57:09

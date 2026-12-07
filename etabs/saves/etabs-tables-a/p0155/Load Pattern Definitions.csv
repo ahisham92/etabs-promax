@@ -1,0 +1,16 @@
+Name,Is Auto Load,Type,Self Weight Multiplier,GUID
+01 - SW,No,Dead,1,5803537b-b7a4-47d5-be9b-9a45c1d7274b
+02 - SDL,No,Super Dead,0,b4923078-bf7d-4eaf-8f55-e1ebaab4d087
+03 - LL,No,Live,0,71cf5705-3b83-4387-88d8-c7ce3e9bf84f
+04 - MECH,No,Live,0,8f6f451b-2780-405d-82ca-f76eb6185bbb
+05 - Red. LL,No,Reducible Live,0,df6ce73f-406a-4f7e-9c35-8e25f6954d2a
+06 - LL Roof,No,Roof Live,0,631c2a38-86bd-416b-bbe5-d5849154fe8e
+07 - EX - Type 1,No,Seismic,0,12bbae09-849b-4bca-aaa9-ef9a318f26a6
+07 - EX - Type 2,No,Seismic,0,65317871-a4ee-47c2-8853-042adb3e980f
+07 - EY - Type 1,No,Seismic,0,ac34da15-9105-4ff7-90e8-cb64a31f2701
+07 - EY - Type 2,No,Seismic,0,65a22655-b567-4444-b950-91a1f29305f6
+08 - Wx,No,Wind,0,6d15cbc7-292c-40b8-b041-337787ee0f6a
+08 - Wy,No,Wind,0,47b5c02d-6548-477b-ba17-388ccf238824
+09 - GW,No,Other,0,9a150aaa-df0f-47cb-a010-3a87301a1166
+09 - H,No,Other,0,26c6f757-b998-49f3-a6be-7b3ecf54f3c6
+09 - T,No,Temperature,0,d7802aed-4c45-4be3-adf9-e7d5b1efc2b2
