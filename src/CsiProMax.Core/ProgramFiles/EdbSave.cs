@@ -309,14 +309,10 @@ public static partial class EdbSave
         FrameRowPlan(planned, file, names, plan, edits);
         NotesPlan(planned, file, plan, edits);
         if (lineLabels.Count + areaLabels.Count > 0) { plan.Insert(0, ($"relabel {lineLabels.Count} frames and {areaLabels.Count} areas", e => e.RenameLabels(lineLabels, areaLabels))); edits.Insert(0, $"relabel {lineLabels.Count} frames and {areaLabels.Count} areas"); }
-<<<<<<< HEAD
         // The renames go last: every other step names the stories as the file still does (a story renamed and given
         // another height, a new model saved into the program's own generic file: Story1 3 m to L1 3.5 m, Ehab 2026-12-07).
         foreach (var (from, to) in renamed) { plan.Add(($"rename story {from} to {to}", e => e.RenameStory(from, to))); edits.Add($"rename story {from} to {to}"); }
-=======
-        foreach (var (from, to) in Enumerable.Reverse(renamed)) { plan.Insert(0, ($"rename story {from} to {to}", e => e.RenameStory(from, to))); edits.Insert(0, $"rename story {from} to {to}"); }
         foreach (var step in LabelRenameSteps(labelRenames).Reverse()) { plan.Insert(0, step); edits.Insert(0, step.What); }
->>>>>>> origin/main
         foreach (var (col, brace, _, to, x, y, story, unique) in Enumerable.Reverse(columnMoves))
         {
             var what = $"move column {col} top at {story} to {N(x)} {N(y)} as point {to}, now brace {brace}";
