@@ -169,12 +169,21 @@ public static class DefineTools
         // was kept only in the Engine and never reached the .SDB (every-command test on P01 and D19011, 2026-12-06).
         if (DefineTables.FullName(table) is { } sapOwn && link.Model.Target == ProgramOptions.Sap2000 && !ProgramOptions.HasDefinitionTable(ProgramOptions.Sap2000, sapOwn))
             throw new ToolInputException($"{StructuralModel.TargetName(ProgramOptions.Sap2000)} has no table '{sapOwn}': it is another program's. Make the model for that program first (set_model_program).");
+        // A SAP2000 link's direction rows (02 - Linear, 04 - Damper ...) belong to a link its 01 - General row names, as the
+        // Link/Support Property Data form gives the type first: rows for a link with no such row were kept in the Engine
+        // and never written (define_table_rows CPM-SLLIN on P01 and D19011, 0.4.113 SAP2000 report bug 2, Ehab 2026-12-07).
+        var sapLinkType = link.Model.Target == ProgramOptions.Sap2000 && DefineTables.FullName(table) is { } lt && DefineTables.SapLinkTypeTables.Values.Contains(lt, StringComparer.OrdinalIgnoreCase);
+        if (sapLinkType && rows.Count > 0 && !DefineTables.HasRow(link.Model, DefineTables.SapLinkGeneral, name))
+            throw new ToolInputException($"Link property {name} has no '{DefineTables.SapLinkGeneral}' row: give that row first (its Link Type, mass and weight), as {StructuralModel.TargetName(ProgramOptions.Sap2000)}'s Link/Support Property Data form does, then its directions.");
+        if (sapLinkType && rows.Count > 0 && link.Model.DefinitionTables?.GetValueOrDefault(DefineTables.SapLinkGeneral)?.Find(x => x.GetValueOrDefault("Link") == name)?.GetValueOrDefault("LinkType") is { } linkType
+            && !string.Equals(DefineTables.SapLinkTypeTables.GetValueOrDefault(linkType), DefineTables.FullName(table), StringComparison.OrdinalIgnoreCase))
+            throw new ToolInputException($"Link property {name} is a {linkType} link: its directions go in '{DefineTables.SapLinkTypeTables.GetValueOrDefault(linkType) ?? "its type's table"}', not '{DefineTables.FullName(table)}'.");
         return Core(() => link.Edit(m =>
         {
             DefineTables.Set(m, table, name, rows);
             var full = DefineTables.FullName(table)!;
             if (full == DefineTables.SapFrameGeneral || full == DefineTables.SapAreaSections) DefineTables.SyncSapSection(m, full, name);
-            else if (full == DefineTables.SapLinkGeneral) DefineTables.SyncSapLink(m, name);
+            else if (full == DefineTables.SapLinkGeneral || sapLinkType) DefineTables.SyncSapLink(m, name);
             else if (EtabsLinkTables.IsTypeTable(full)) EtabsLinkTables.Sync(m, name);
             var key = DefineTables.KeyField(full);
             return (JsonNode)new JsonObject { ["table"] = full, ["name"] = name, ["rows"] = m.DefinitionTables?.GetValueOrDefault(full)?.Count(x => key.Length == 0 || x.GetValueOrDefault(key) == name) ?? 0 };
