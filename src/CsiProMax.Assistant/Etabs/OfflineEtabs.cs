@@ -519,6 +519,13 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
             foreach (var key in tables.Keys.Concat(saved.DefinitionTables?.Keys.AsEnumerable() ?? []).Where(k => k.StartsWith(EtabsLinkTables.Prefix, StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase).ToList())
                 if (saved.DefinitionTables?.GetValueOrDefault(key) is { } rows) tables[key] = rows; else tables.Remove(key);
         }
+        // A wall's ADDRESTRAINT is what the file says ("Yes" for every wall an .EDB holds, big-test R14): the model takes it,
+        // so the next save does not read the file's wall as changed (0.4.113 small sample, Ehab 2026-12-07).
+        if (!sap && saved is not null)
+            foreach (var a in Model.AreaAssigns)
+                if (Model.Areas.Find(x => x.Label == a.Label)?.Kind == AreaKind.Wall && saved.AreaAssigns.Find(x => x.Label == a.Label && x.Story == a.Story) is { } f
+                    && Word(f.Extra, "ADDRESTRAINT") is { } fileValue && Word(a.Extra, "ADDRESTRAINT") is { } ours && ours != fileValue)
+                    foreach (var line in a.Extra) for (var i = 0; i + 1 < line.Count; i++) if (line[i] == "ADDRESTRAINT") line[i + 1] = fileValue;
         // The joints a delete left alone, which the program deletes with the object.
         if (dropped is { Count: > 0 }) CsiProMax.ProgramFiles.EdbSave.DropLoneJoints(Model, dropped);
         Model.OpenedFrom = new OpenedFromFile { Path = from.Path, WrittenUtc = File.GetLastWriteTimeUtc(from.Path), Stamp = ModelFile.Stamp(Model) };
@@ -526,6 +533,12 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         var changes = edits.Count(e => !e.StartsWith("results cleared", StringComparison.Ordinal));
         var cleared = changes < edits.Count ? ", and its analysis results cleared as " + program + " does when a model is unlocked" : "";
         return LastSave = written ? $"Saved {changes} change(s) into {name}{cleared}" : $"{name} already holds the model; nothing to save";
+    }
+
+    private static string? Word(List<List<string>> extra, string key)
+    {
+        foreach (var line in extra) for (var i = 0; i + 1 < line.Count; i++) if (line[i] == key) return line[i + 1];
+        return null;
     }
 
     /// <summary>The program window ("ETABS") that has this file open, told by its title; null when none has.</summary>

@@ -31,6 +31,28 @@ static class EdbDisplayUnitsSaveTests
             }
             finally { File.Delete(work); Directory.Delete(folder, true); }
         });
+        // A new wall, then another change: the wall the file holds (ADDRESTRAINT "Yes", R14) is not taken for a change.
+        yield return ("edb save: the save after a new wall writes only the new change", () =>
+        {
+            var work = Path.Combine(Path.GetTempPath(), "cpm-wall-" + Guid.NewGuid().ToString("N") + ".EDB");
+            var folder = Path.Combine(Path.GetTempPath(), "cpm-wall-" + Guid.NewGuid().ToString("N"));
+            File.Copy(small, work); Directory.CreateDirectory(folder);
+            try
+            {
+                var engine = new CsiProMax.Assistant.Etabs.OfflineEtabs();
+                engine.Replace(CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(work)!.Model, "");
+                var ctx = new CsiProMax.Assistant.FieldContext(CsiProMax.Assistant.Etabs.CsiProgram.Etabs, folder, engine);
+                foreach (var tools in new[] { EtabsTools.All, ModelerTools.All, ProgramTools.Modeler, HandTools.All }) ctx.Offer(tools);
+                var wall = engine.Model.ShellSections.First(x => x.Name.StartsWith("Wall", StringComparison.OrdinalIgnoreCase)).Name;
+                var story = engine.Model.Stories[1].Name;
+                ctx.Call("add_walls", "{\"lines\":[[50000,50000,54000,50000]],\"stories\":[\"" + story + "\"],\"section\":\"" + wall + "\"}");
+                if (!(engine.SaveIntoOpenedFile() ?? "").StartsWith("Saved", StringComparison.Ordinal)) throw new Exception("wall not saved");
+                ctx.Call("add_grids", """{"grids":[{"label":"CPM-GX","direction":"X","coordinate":99000}]}""");
+                var said = engine.SaveIntoOpenedFile() ?? "";
+                if (!said.StartsWith("Saved 1 change", StringComparison.Ordinal)) throw new Exception(said);
+            }
+            finally { File.Delete(work); Directory.Delete(folder, true); }
+        });
         // The mass source by a new name is written in its record's Name (0.4.113 bug 9); moving its mass is said by name.
         yield return ("edb save: the mass source renamed is written; moving its mass centroid is said", () =>
         {
@@ -82,19 +104,3 @@ static class EdbDisplayUnitsSaveTests
     }
 }
 
-/// <summary>A new wall's assignment is ETABS's own (big-test R14: ADDRESTRAINT "Yes"), so the save after it does not read
-/// the file's wall as changed (0.4.113 small sample, add_grids X after the setup's wall, Ehab 2026-12-07).</summary>
-static class NewWallDefaultsTests
-{
-    public static IEnumerable<(string, Action)> All()
-    {
-        yield return ("model edit: a new wall's assignment restrains its joints as ETABS writes it", () =>
-        {
-            var d = CsiProMax.Model.ModelEdit.AreaAssignDefaults(CsiProMax.Model.AreaKind.Wall);
-            var i = d.IndexOf("ADDRESTRAINT");
-            if (i < 0 || d[i + 1] != "\"Yes\"") throw new Exception("wall ADDRESTRAINT is " + (i < 0 ? "missing" : d[i + 1]));
-            var f = CsiProMax.Model.ModelEdit.AreaAssignDefaults(CsiProMax.Model.AreaKind.Floor);
-            if (f[f.IndexOf("ADDRESTRAINT") + 1] != "\"No\"") throw new Exception("a floor's ADDRESTRAINT changed");
-        });
-    }
-}

@@ -1644,7 +1644,9 @@ public static partial class EdbSave
             // An area spring (soil support), as SAFE 20.1 keeps it (safe20-edits4/02, Ehab 2026-12-06).
             var (asWas, asNow) = (Text(old.Extra, "SPRINGPROP"), Text(a.Extra, "SPRINGPROP"));
             if (asWas != asNow) Late($"{label}: area spring {asNow ?? "none"}", e => e.SetAreaSpring(unique, asNow));
-            string[] areaHandled = [.. AreaModifierKeys, "ANG", "SPRINGPROP"];
+            // A wall's ADDRESTRAINT is always "Yes" in an .EDB (EdbObjects reads every wall so; ETABS 23.2's own wall, big-test
+            // R14 W226), whatever the Engine's text had: no change to plan (0.4.113 small sample, Ehab 2026-12-07).
+            string[] areaHandled = now.Areas.Find(x => x.Label == a.Label)?.Kind == AreaKind.Wall ? [.. AreaModifierKeys, "ANG", "SPRINGPROP", "ADDRESTRAINT"] : [.. AreaModifierKeys, "ANG", "SPRINGPROP"];
             if (Rest(old.Extra, "PIER", areaHandled) != Rest(a.Extra, "PIER", areaHandled)) No($"{label}: other assignments ({Rest(a.Extra, "PIER", areaHandled)})");
         }
 
