@@ -14,7 +14,9 @@ public static class CsiTableText
     public static string Value(string value)
     {
         if (value.Length == 0) return "\"\"";
-        return value.IndexOfAny([' ', ',', '=', '"', '\t']) >= 0 ? "\"" + value.Replace("\"", "'", StringComparison.Ordinal) + "\"" : value;
+        // A quote in a value is written twice, as SAP2000 24 writes its section 1-1/2" x 3/8" ("1-1/2"" x 3/8"""): it was
+        // a ' before, and the section came back renamed (the colleague's 2026-12-05 run).
+        return value.IndexOfAny([' ', ',', '=', '"', '\t']) >= 0 ? "\"" + value.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"" : value;
     }
 
     /// <summary>A number as the table text writes it: invariant culture, up to 10 significant digits, no exponent for ordinary sizes.</summary>
@@ -108,10 +110,20 @@ public static class CsiTableText
             string value;
             if (i < line.Length && line[i] == '"')
             {
-                var close = line.IndexOf('"', i + 1);
-                if (close < 0) close = line.Length;
-                value = line[(i + 1)..close];
-                i = close + 1;
+                // A quote written twice inside the quotes is one quote of the value.
+                var text = new StringBuilder();
+                i++;
+                while (i < line.Length)
+                {
+                    if (line[i] == '"')
+                    {
+                        if (i + 1 < line.Length && line[i + 1] == '"') { text.Append('"'); i += 2; continue; }
+                        break;
+                    }
+                    text.Append(line[i++]);
+                }
+                value = text.ToString();
+                i++;
             }
             else
             {

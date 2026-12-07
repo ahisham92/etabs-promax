@@ -1,0 +1,358 @@
+using System.Globalization;
+using static CsiProMax.ProgramFiles.RecordLayouts;
+
+namespace CsiProMax.ProgramFiles;
+
+/// <summary>
+/// Definitions the Engine's buttons change in a SAP2000 26.3 .SDB besides objects and loads: the mass source changed in
+/// place and grid lines (Ahmed 2026-12-05: every Engine button saves into the .SDB, with no refusal and no .s2k).
+/// </summary>
+public sealed partial class SdbEdits
+{
+    /// <summary>Changes a mass source in place, as SourceMass.SetMassSource does with a name the model has: the same fields
+    /// x032 showed for a new one (Elements, Masses, Loads, NumLoads, the pattern places and factors). With
+    /// <paramref name="makeDefault"/> it becomes the default and takes the old default's place in every load case.</summary>
+    public void SetMassSource(string name, bool elements, bool masses, IReadOnlyList<(string Pattern, double Factor)> loads, bool makeDefault)
+    {
+        Unlocked();
+        var sources = List("MassSources");
+        var at = sources.FindIndex(m => m.Field("Name")?.Text == name);
+        if (at < 0) throw new InvalidDataException($"The model has no mass source {name}.");
+        var m = sources[at];
+        var patterns = List("LoadPatterns");
+        m.Field("Elements")!.Number = elements ? 1 : 0;
+        m.Field("Masses")!.Number = masses ? 1 : 0;
+        m.Field("Loads")!.Number = loads.Count > 0 ? 1 : 0;
+        m.Field("NumLoads")!.Number = loads.Count;
+        var places = loads.Select(l =>
+        {
+            var p = patterns.FindIndex(x => x.Field("Name")?.Text == l.Pattern);
+            return p >= 0 ? (long)p + 1 : throw new InvalidDataException($"The model has no load pattern {l.Pattern}.");
+        }).ToList();
+        var pl = m.Field("LoadPatterns")!;
+        var sf = m.Field("ScaleFactors")!;
+        if (loads.Count == 0) { pl.Items = null; sf.Items = null; pl.Rows = pl.Columns = sf.Rows = sf.Columns = 0; }
+        else
+        {
+            pl.Items = places.Select(n => new Value { Kind = Kind.Int32, Number = n }).ToList();
+            sf.Items = loads.Select(l => { var v = new Value { Kind = Kind.Double }; SetDouble(v, l.Factor); return v; }).ToList();
+            Count(pl);
+            Count(sf);
+        }
+        if (!makeDefault || m.Field("IsDefault")!.Number == 1) return;
+        var oldDefault = sources.FindIndex(x => x.Field("IsDefault")?.Number == 1) + 1;
+        if (oldDefault > 0) sources[oldDefault - 1].Field("IsDefault")!.Number = 0;
+        m.Field("IsDefault")!.Number = 1;
+        foreach (var c in List("LoadCases"))
+            if (c.Items?[7] is { } used && used.Number == oldDefault) used.Number = at + 1;
+    }
+
+    /// <summary>Adds an X or Y grid line to a coordinate system, as SAP2000 26.3's Grids form does (sap-writer-z z001g X
+    /// after the last line, z002g X between two lines, z003g Y after the last, on the pile model):
+    /// <list type="bullet">
+    /// <item>the line: a copy of the axis' last line with its label, coordinate, type (field 11), colour, shown flag (19)
+    /// and bubble end (15: 1 start, 0 end) set, 16 and 17 at 2 as the form leaves them, in coordinate order;</item>
+    /// <item>the system's count of lines on that axis (fields 2, 3, 4 for X, Y, Z);</item>
+    /// <item>its plan lines (GeneralGrids, count in field 30): one per X then Y line, labelled "X=40" or "X=123.50", with
+    /// its place on the axis, the axis, and its ends across the other axis' first and last lines, and 15 to 17 of the line;</item>
+    /// <item>the developed elevations SAP2000 keeps one per X then Y line ("X=123.5", its two end points, axis, coordinate
+    /// and normal), before the Z ones, which stay.</item>
+    /// </list>
+    /// A Z line (sap-cmd C01, 2026-12-06: Z added at 23 after Z1 0 and Z2 20 on the pile model, blank ID as the form
+    /// leaves it) is a copy of the last Z line with its label and coordinate set, put after it; the system's Z count
+    /// (field 4) goes up, field 17 of every plan line and of the new line takes the new number of Z lines (2 to 3), and a
+    /// developed elevation "Z&gt;&gt;3" (a copy of the last Z one with its name and coordinate) goes after the Z ones. The
+    /// X and Y plan lines and elevations do not change. A label is kept in GridID as for X and Y (z001g "BTN"). A Z line
+    /// below or between the others was not in the saves and is refused (the Z elevations are named by place).
+    /// A system whose plan lines or elevations are not those SAP2000 builds from its lines is refused by name.</summary>
+    public void AddGridLine(string system, string axis, string id, double coordinate, bool primary, long color, bool visible, bool? bubbleAtStart)
+    {
+        var cs = GridSystem(system);
+        var a = axis.ToUpperInvariant() switch { "X" => 0, "Y" => 1, "Z" => 2, _ => throw Refused($"a {axis} grid line; only X, Y and Z lines were in the saves") };
+        if (a == 2) { AddZGridLine(cs, system, id, coordinate, primary, color, visible, bubbleAtStart); return; }
+        var holders = new[] { cs.Field("XGrids")!, cs.Field("YGrids")! };
+        List<Value> Lines(int k) => (holders[k].Items ?? []).Where(g => g.Class is not null).ToList();
+        if (Lines(0).Count == 0 || Lines(1).Count == 0) throw NoTemplate($"grid lines in both X and Y of {system}");
+        if (Lines(a).Any(g => g.Field("Coordinate")!.Double == coordinate)) throw new InvalidDataException($"{system} already has a {axis} grid line at {N(coordinate)}.");
+        var auto = CheckPlanLines(cs, system);
+
+        // The line.
+        var lines = holders[a].Items!;
+        var g = Clone(lines.Last(l => l.Class is not null));
+        SetText(g.Field("GridID")!, id);
+        SetDouble(g.Field("Coordinate")!, coordinate);
+        g.Items![11].Number = primary ? 1 : 2;
+        g.Field("Color")!.Number = color;
+        g.Items[19].Number = visible ? 1 : 0;
+        if (bubbleAtStart is { } start) g.Items[15].Number = start ? 1 : 0;
+        // As the form leaves a new line: 1 and 2 at 0, 16 at 2, and 17 as the system's plan lines have it (2 on the pile
+        // model, 3 on D19011; z001g, z004g).
+        g.Items[1].Number = 0;
+        g.Items[2].Number = 0;
+        g.Items[16].Number = 2;
+        g.Items[17].Number = cs.Field("GeneralGrids")!.Items!.First().Items![17].Number;
+        var place = lines.FindIndex(l => l.Class is not null && l.Field("Coordinate")!.Double > coordinate);
+        if (place >= 0) lines.Insert(place, g); else lines.Add(g);
+        Count(holders[a]);
+        cs.Items![2 + a].Number = Lines(a).Count;
+        RebuildPlanLines(cs, auto);
+    }
+
+    /// <summary>Deletes an X or Y grid line, as SAP2000 26.3's Grids form does (sap-cmd C06, 2026-12-06: X line A at 0,
+    /// the first of two, deleted on the pile model): the line goes, the system's count of lines on that axis goes down,
+    /// and the plan lines and X/Y developed elevations are built again from the lines left exactly as
+    /// <see cref="AddGridLine"/> builds them (one X line left: the Y plan lines run 0.125 each side of it and the Y
+    /// elevations go, as in C06). The last line of an axis, and a Z line, were not in the saves and are refused.</summary>
+    public void DeleteGridLine(string system, string axis, string id, double coordinate)
+    {
+        var cs = GridSystem(system);
+        var a = axis.ToUpperInvariant() switch { "X" => 0, "Y" => 1, _ => throw Refused($"deleting a {axis} grid line; only an X line deleted was in the saves") };
+        var holder = cs.Field(a == 0 ? "XGrids" : "YGrids")!;
+        var lines = holder.Items ?? [];
+        var g = lines.FirstOrDefault(l => l.Class is not null && l.Field("Coordinate")!.Double == coordinate && l.Field("GridID")!.Text == id)
+            ?? throw new InvalidDataException($"{system} has no {axis} grid line {id} at {N(coordinate)}.");
+        if (lines.Count(l => l.Class is not null) < 2) throw Refused($"deleting the last {axis} grid line of {system}, which the saves did not show");
+        var auto = CheckPlanLines(cs, system);
+        lines.Remove(g);
+        Count(holder);
+        cs.Items![2 + a].Number = lines.Count(l => l.Class is not null);
+        RebuildPlanLines(cs, auto);
+    }
+
+    /// <summary>Moves a Z grid line to a new ordinate, as SAP2000 26.3's Grids form does with Glue to Grid Lines off
+    /// (sap-kind-fg F03, D19011 2026-12-06: Z 18.4 to 18.9): the line's Coordinate and the Z developed elevation at that
+    /// level (Axis 3) take the new value; nothing else in the file changes. An X or Y line moved was not in the saves.</summary>
+    public void MoveZGridLine(string system, string id, double from, double to)
+    {
+        var cs = GridSystem(system);
+        var lines = GridLines(cs, 2);
+        var g = lines.Where(l => l.Field("Coordinate")!.Double == from && l.Field("GridID")!.Text == id).ToList();
+        if (g.Count != 1) throw new InvalidDataException($"{system} has no single Z grid line {id} at {N(from)}.");
+        if (lines.Any(l => l.Field("Coordinate")!.Double == to)) throw Refused($"moving Z grid line {id} onto another line at {N(to)}");
+        var elevations = (root.Field("DevelopedElevations")?.Items ?? []).Where(e => e.Class is not null && e.Field("Axis")?.Number == 3 && e.Field("Coordinate")?.Double == from).ToList();
+        if (elevations.Count > 1) throw Refused($"two Z developed elevations at {N(from)}, which the saves did not show");
+        SetDouble(g[0].Field("Coordinate")!, to);
+        foreach (var e in elevations) SetDouble(e.Field("Coordinate")!, to);
+    }
+
+    Value GridSystem(string system) => List("CoordSystems").FirstOrDefault(c => c.Field("Name")?.Text.Equals(system, StringComparison.OrdinalIgnoreCase) == true)
+        ?? throw new InvalidDataException($"The model has no coordinate system {system}.");
+
+    static List<Value> GridLines(Value cs, int k) => (cs.Field(k switch { 0 => "XGrids", 1 => "YGrids", _ => "ZGrids" })!.Items ?? []).Where(g => g.Class is not null).ToList();
+
+    /// <summary>The X and Y developed elevations SAP2000 builds from a system's lines. It keeps an elevation for a line
+    /// only where the other axis spans something (D19011, one X and one Y line, has only its Z elevations).</summary>
+    static string[] GridElevations(Value cs)
+    {
+        var xs = GridLines(cs, 0).Select(l => l.Field("Coordinate")!.Double).ToList(); var ys = GridLines(cs, 1).Select(l => l.Field("Coordinate")!.Double).ToList();
+        return (ys.Max() > ys.Min() ? xs.Select(c => "X=" + Elevation(c)) : []).Concat(xs.Max() > xs.Min() ? ys.Select(c => "Y=" + Elevation(c)) : []).ToArray();
+    }
+
+    /// <summary>Checks that a system's plan lines and the model's developed elevations are SAP2000's own, built from the
+    /// lines as they are now, and gives the number of X/Y elevations at the head of the list.</summary>
+    int CheckPlanLines(Value cs, string system)
+    {
+        if (GridLines(cs, 0).Count == 0 || GridLines(cs, 1).Count == 0) throw NoTemplate($"grid lines in both X and Y of {system}");
+        var general = cs.Field("GeneralGrids")!;
+        var elevations = List("DevelopedElevations", create: true);
+        var wanted = GridLines(cs, 0).Select(g => "X=" + Label(g.Field("Coordinate")!.Double)).Concat(GridLines(cs, 1).Select(g => "Y=" + Label(g.Field("Coordinate")!.Double)));
+        if (!(general.Items ?? []).Select(g => g.Field("GridID")!.Text).SequenceEqual(wanted))
+            throw Refused($"a grid line in {system}, whose plan lines are not the ones SAP2000 builds from its grid lines");
+        var auto = GridElevations(cs);
+        if (elevations.Count < auto.Length || !elevations.Take(auto.Length).Select(e => e.Field("Name")!.Text).SequenceEqual(auto) || elevations.Skip(auto.Length).Any(e => e.Field("Axis")!.Number != 3))
+            throw Refused($"a grid line in {system}, whose developed elevations are not the ones SAP2000 builds from its grid lines");
+        return auto.Length;
+    }
+
+    /// <summary>Builds a system's plan lines (GeneralGrids, count in field 30) and the X/Y developed elevations again from
+    /// its lines: one plan line per X then Y line, labelled "X=40" or "X=123.50", with its place on the axis, the axis, and
+    /// its ends across the other axis' first and last lines, and 15 and 16 of the line; one elevation per X then Y line
+    /// ("X=123.5", its two end points, axis, coordinate and normal), before the Z ones, which stay. The first
+    /// <paramref name="oldAuto"/> elevations are the old X/Y ones, used as templates.</summary>
+    void RebuildPlanLines(Value cs, int oldAuto)
+    {
+        var general = cs.Field("GeneralGrids")!;
+        var elevations = List("DevelopedElevations", create: true);
+        var xs = GridLines(cs, 0).Select(l => l.Field("Coordinate")!.Double).ToList();
+        var ys = GridLines(cs, 1).Select(l => l.Field("Coordinate")!.Double).ToList();
+        var oldGeneral = general.Items!;
+        var newGeneral = new List<Value>();
+        var oldElevations = elevations.Take(oldAuto).ToList();
+        var newElevations = new List<Value>();
+        for (var k = 0; k < 2; k++)
+        {
+            var own = GridLines(cs, k);
+            var generalTemplate = oldGeneral.First(x => x.Items![2].Number == k + 1);
+            var elevationTemplate = oldElevations.FirstOrDefault(x => x.Field("Axis")!.Number == k + 1);
+            var (lo, hi) = k == 0 ? (ys.Min(), ys.Max()) : (xs.Min(), xs.Max());
+            // Across a single line SAP2000 draws the plan line 0.125 each side (D19011, z004g, z005g; C06).
+            var (plo, phi) = lo == hi ? (lo - 0.125, hi + 0.125) : (lo, hi);
+            for (var i = 0; i < own.Count; i++)
+            {
+                var c = own[i].Field("Coordinate")!.Double;
+                var (x0, y0, x1, y1) = k == 0 ? (c, lo, c, hi) : (lo, c, hi, c);
+                var p = Clone(generalTemplate);
+                SetText(p.Field("GridID")!, (k == 0 ? "X=" : "Y=") + Label(c));
+                p.Items![1].Number = i + 1;
+                var (px0, py0, px1, py1) = k == 0 ? (c, plo, c, phi) : (plo, c, phi, c);
+                SetDouble(p.Items[4], px0); SetDouble(p.Items[5], py0); SetDouble(p.Items[6], px1); SetDouble(p.Items[7], py1);
+                foreach (var f in new[] { 15, 16 }) p.Items[f].Number = own[i].Items![f].Number;
+                newGeneral.Add(p);
+                if (x0 == x1 && y0 == y1) continue;
+                var e = elevationTemplate is not null ? Clone(elevationTemplate) : FirstElevation(elevations, k);
+                SetText(e.Field("Name")!, (k == 0 ? "X=" : "Y=") + Elevation(c));
+                var ex = e.Field("X")!.Items!; var ey = e.Field("Y")!.Items!;
+                SetDouble(ex[0], x0); SetDouble(ex[1], x1); SetDouble(ey[0], y0); SetDouble(ey[1], y1);
+                SetDouble(e.Field("Coordinate")!, c);
+                newElevations.Add(e);
+            }
+        }
+        general.Items = newGeneral;
+        Count(general);
+        cs.Items![30].Number = newGeneral.Count;
+        elevations.RemoveRange(0, oldAuto);
+        elevations.InsertRange(0, newElevations);
+        Recount("DevelopedElevations");
+    }
+
+    /// <summary>Adds a Z grid line after the system's last one (sap-cmd C01; see <see cref="AddGridLine"/>).</summary>
+    void AddZGridLine(Value cs, string system, string id, double coordinate, bool primary, long color, bool visible, bool? bubbleAtStart)
+    {
+        var holder = cs.Field("ZGrids")!;
+        var zs = GridLines(cs, 2);
+        if (zs.Count == 0) throw NoTemplate($"a Z grid line in {system}");
+        if (zs.Any(g => g.Field("Coordinate")!.Double == coordinate)) throw new InvalidDataException($"{system} already has a Z grid line at {N(coordinate)}.");
+        if (zs.Any(g => g.Field("Coordinate")!.Double > coordinate))
+            throw Refused($"a Z grid line in {system} below another one; only a Z line above the last was in the saves");
+        CheckPlanLines(cs, system);
+        var general = cs.Field("GeneralGrids")!.Items!;
+        // Field 17 of the plan lines held the number of Z lines on the pile model (2) and took the new one (3) in C01.
+        if (general.Any(p => p.Items![17].Number != zs.Count))
+            throw Refused($"a Z grid line in {system}, whose plan lines do not hold its number of Z lines");
+        var elevations = List("DevelopedElevations", create: true);
+        var zElevations = elevations.Where(e => e.Field("Axis")!.Number == 3).ToList();
+        if (!zElevations.Select(e => e.Field("Name")!.Text).SequenceEqual(Enumerable.Range(1, zs.Count).Select(n => "Z>>" + n.ToString(CultureInfo.InvariantCulture))))
+            throw Refused($"a Z grid line in {system}, whose Z developed elevations are not the ones SAP2000 builds from its Z lines");
+
+        var g = Clone(zs[^1]);
+        SetText(g.Field("GridID")!, id);
+        SetDouble(g.Field("Coordinate")!, coordinate);
+        g.Items![11].Number = primary ? 1 : 2;
+        g.Field("Color")!.Number = color;
+        g.Items[19].Number = visible ? 1 : 0;
+        if (bubbleAtStart is { } start) g.Items[15].Number = start ? 1 : 0;
+        // As the form left the C01 line: 1 and 2 at 0, 16 at 2, 17 the new number of Z lines.
+        g.Items[1].Number = 0;
+        g.Items[2].Number = 0;
+        g.Items[16].Number = 2;
+        g.Items[17].Number = zs.Count + 1;
+        holder.Items!.Add(g);
+        Count(holder);
+        cs.Items![4].Number = zs.Count + 1;
+        foreach (var p in general) p.Items![17].Number = zs.Count + 1;
+
+        var e = Clone(zElevations[^1]);
+        SetText(e.Field("Name")!, "Z>>" + (zs.Count + 1).ToString(CultureInfo.InvariantCulture));
+        SetDouble(e.Field("Coordinate")!, coordinate);
+        elevations.Insert(elevations.IndexOf(zElevations[^1]) + 1, e);
+        Recount("DevelopedElevations");
+    }
+
+    /// <summary>The first elevation along X (k 0) or Y (k 1) of a system that had none, as SAP2000 made it in D19011
+    /// (z004g "Y=0", z005g "X=0"): a copy of a Z elevation with two end points (field 7), the axis and the normal
+    /// (field 11: 0 1 1 for X, 1 0 1 for Y).</summary>
+    static Value FirstElevation(List<Value> elevations, int k)
+    {
+        var e = Clone(elevations.FirstOrDefault(x => Is(x, "DEVELEVARRAY", 1) && x.Field("Axis")!.Number == 3) ?? throw NoTemplate("a developed elevation"));
+        foreach (var f in new[] { "X", "Y" })
+        {
+            var list = e.Field(f)!;
+            list.Items = [new Value { Kind = Kind.Double, Bytes = new byte[8] }, new Value { Kind = Kind.Double, Bytes = new byte[8] }];
+            Count(list);
+        }
+        e.Items![7].Number = 2;
+        e.Field("Axis")!.Number = k + 1;
+        var normal = e.Items[11].Items!;
+        SetDouble(normal[0], k == 0 ? 0 : 1); SetDouble(normal[1], k == 0 ? 1 : 0); SetDouble(normal[2], 1);
+        return e;
+    }
+
+    /// <summary>A plan line's label number as SAP2000 writes it: whole numbers bare ("X=40"), others with two decimals
+    /// ("X=123.50", "Y=77.25"; z001g, z003g).</summary>
+    static string Label(double v) => v == Math.Floor(v) ? v.ToString("0", CultureInfo.InvariantCulture) : v.ToString("0.00", CultureInfo.InvariantCulture);
+
+    /// <summary>A developed elevation's number as SAP2000 names it ("X=123.5", "Y=77.25"; z001g, z003g).</summary>
+    static string Elevation(double v) => v.ToString("R", CultureInfo.InvariantCulture);
+
+    /// <summary>Adds a linear link property, as PropLink.SetLinear does (sap-writer-z z004: BTN LINK, U1 1000; z005: BTN LINK3,
+    /// U1 to U3 stiffness 1000, 2000, 3000 and damping 10, 20, 30). The record is NLLINKPROPARRAY@5: a copy of the model's
+    /// last linear link, or SAP2000's own z004 record when the model has none, with the name, the 6x6 stiffness and damping
+    /// upper triangles (by rows: U1 at 0, U2 at 2, U3 at 5, R1 at 9, R2 at 14, R3 at 20), the DOFs used and the colour
+    /// set. Fixed DOFs were not in the saves and are refused by name.</summary>
+    public void AddLinearLink(string name, bool[] dofs, bool[] fixedDofs, double[] stiffness, double[] damping, long color)
+    {
+        if (fixedDofs.Any(f => f)) throw Refused($"link property {name} with a fixed DOF; only DOFs with stiffness were in the saves");
+        Unlocked();
+        var list = List("LinkProperties", create: true);
+        if (list.Any(l => l.Field("Name")?.Text.Equals(name, StringComparison.OrdinalIgnoreCase) == true))
+            throw new InvalidDataException($"The model already has a link property {name}.");
+        var template = list.LastOrDefault(l => Is(l, "NLLINKPROPARRAY", 5) && l.Field("Nonlinear")!.Items!.All(n => n.Number == 0)) ?? LinkTemplate();
+        var link = Clone(template);
+        SetText(link.Field("Name")!, name);
+        SetText(link.Field("Guid")!, "");
+        SetText(link.Field("Notes")!, "");
+        int[] diagonal = [0, 2, 5, 9, 14, 20];
+        var k = link.Field("Stiffness")!.Items!; var c = link.Field("Damping")!.Items!;
+        foreach (var v in k.Concat(c)) SetDouble(v, 0);
+        for (var i = 0; i < 6; i++)
+        {
+            SetDouble(k[diagonal[i]], dofs[i] ? stiffness[i] : 0);
+            SetDouble(c[diagonal[i]], dofs[i] ? damping[i] : 0);
+            link.Field("Dofs")!.Items![i].Number = dofs[i] ? 1 : 0;
+            link.Field("Fixed")!.Items![i].Number = 0;
+            link.Field("Nonlinear")!.Items![i].Number = 0;
+        }
+        link.Field("Color")!.Number = color;
+        list.Add(link);
+        Recount("LinkProperties");
+    }
+
+    /// <summary>True for a link record whose bytes other than name, stiffness, damping, DOFs used and colour are those of
+    /// SAP2000's own new linear link (z004), with no fixed or nonlinear DOF and no coupling.</summary>
+    public static bool IsPlainLinearLink(Value link)
+    {
+        if (!Is(link, "NLLINKPROPARRAY", 5)) return false;
+        var t = LinkTemplate();
+        foreach (var f in new[] { 3, 6, 10, 12 }) if (!link.Items![f].Bytes.AsSpan().SequenceEqual(t.Items![f].Bytes)) return false;
+        if (link.Field("Fixed")!.Items!.Any(v => v.Number != 0) || link.Field("Nonlinear")!.Items!.Any(v => v.Number != 0)) return false;
+        int[] diagonal = [0, 2, 5, 9, 14, 20];
+        for (var i = 0; i < 21; i++)
+            if (!diagonal.Contains(i) && (link.Field("Stiffness")!.Items![i].Double != 0 || link.Field("Damping")!.Items![i].Double != 0)) return false;
+        return true;
+    }
+
+    /// <summary>SAP2000 26.3's own record of a new linear link (z004), its raw parts given by their non-zero bytes.</summary>
+    static Value LinkTemplate()
+    {
+        static Value Raw((int Size, (int At, string Hex)[] Runs) part)
+        {
+            var b = new byte[part.Size];
+            foreach (var (at, hex) in part.Runs) Convert.FromHexString(hex).CopyTo(b, at);
+            return new Value { Kind = Kind.Raw, Bytes = b };
+        }
+        static Value Text(string name) => new() { Kind = Kind.Text, Name = name, Bytes = [] };
+        static Value Doubles(string name, int n) => new() { Kind = Kind.List, Name = name, Rows = 1, Columns = n, Items = Enumerable.Range(0, n).Select(_ => new Value { Kind = Kind.Double, Bytes = new byte[8] }).ToList() };
+        static Value Bytes(string name) => new() { Kind = Kind.List, Name = name, Rows = 1, Columns = 6, Items = Enumerable.Range(0, 6).Select(_ => new Value { Kind = Kind.Byte }).ToList() };
+        return new Value
+        {
+            Kind = Kind.Record, Class = "NLLINKPROPARRAY", Format = 5,
+            Items = [Text("Name"), Text("Guid"), Text("Notes"), Raw(LinkA), Doubles("Stiffness", 21), Doubles("Damping", 21), Raw(LinkB),
+                Bytes("Dofs"), Bytes("Fixed"), Bytes("Nonlinear"), Raw(LinkC), new Value { Kind = Kind.Int32, Name = "Color", Number = 8421504 }, Raw(LinkD)],
+        };
+    }
+
+    static readonly (int Size, (int At, string Hex)[] Runs) LinkA = (235, [(0, "01"), (12, "0103"), (65, "0106"), (118, "0106"), (171, "0106"), (224, "0106")]);
+    static readonly (int Size, (int At, string Hex)[] Runs) LinkB = (282, [(0, "011e"), (59, "f03f"), (67, "f03f"), (75, "f03f"), (83, "f03f"), (91, "f03f"), (99, "f03f"), (245, "0104")]);
+    static readonly (int Size, (int At, string Hex)[] Runs) LinkC = (2075, [(18, "01244d6174657269616c50726f706572747948797374657265736973506172616d657465727301"), (66, "2440"), (74, "2440666666666666e63f666666666666e63f"), (100, "012042524248617264656e696e6748797374657265736973506172616d657465727301"), (144, "f03f"), (152, "3940"), (160, "4940"), (176, "f03f"), (184, "3940"), (192, "4940"), (202, "01"), (211, "011d446567726164696e6748797374657265736973506172616d657465727301"), (252, "f03f"), (260, "f03f"), (268, "f03f"), (276, "1440"), (284, "2440"), (300, "f03f"), (308, "f03f"), (316, "f03f"), (324, "1440"), (332, "2440"), (342, "01"), (359, "01244d6174657269616c50726f706572747948797374657265736973506172616d657465727301"), (407, "2440"), (415, "2440666666666666e63f666666666666e63f"), (441, "012042524248617264656e696e6748797374657265736973506172616d657465727301"), (485, "f03f"), (493, "3940"), (501, "4940"), (517, "f03f"), (525, "3940"), (533, "4940"), (543, "01"), (552, "011d446567726164696e6748797374657265736973506172616d657465727301"), (593, "f03f"), (601, "f03f"), (609, "f03f"), (617, "1440"), (625, "2440"), (641, "f03f"), (649, "f03f"), (657, "f03f"), (665, "1440"), (673, "2440"), (683, "01"), (700, "01244d6174657269616c50726f706572747948797374657265736973506172616d657465727301"), (748, "2440"), (756, "2440666666666666e63f666666666666e63f"), (782, "012042524248617264656e696e6748797374657265736973506172616d657465727301"), (826, "f03f"), (834, "3940"), (842, "4940"), (858, "f03f"), (866, "3940"), (874, "4940"), (884, "01"), (893, "011d446567726164696e6748797374657265736973506172616d657465727301"), (934, "f03f"), (942, "f03f"), (950, "f03f"), (958, "1440"), (966, "2440"), (982, "f03f"), (990, "f03f"), (998, "f03f"), (1006, "1440"), (1014, "2440"), (1024, "01"), (1041, "01244d6174657269616c50726f706572747948797374657265736973506172616d657465727301"), (1089, "2440"), (1097, "2440666666666666e63f666666666666e63f"), (1123, "012042524248617264656e696e6748797374657265736973506172616d657465727301"), (1167, "f03f"), (1175, "3940"), (1183, "4940"), (1199, "f03f"), (1207, "3940"), (1215, "4940"), (1225, "01"), (1234, "011d446567726164696e6748797374657265736973506172616d657465727301"), (1275, "f03f"), (1283, "f03f"), (1291, "f03f"), (1299, "1440"), (1307, "2440"), (1323, "f03f"), (1331, "f03f"), (1339, "f03f"), (1347, "1440"), (1355, "2440"), (1365, "01"), (1382, "01244d6174657269616c50726f706572747948797374657265736973506172616d657465727301"), (1430, "2440"), (1438, "2440666666666666e63f666666666666e63f"), (1464, "012042524248617264656e696e6748797374657265736973506172616d657465727301"), (1508, "f03f"), (1516, "3940"), (1524, "4940"), (1540, "f03f"), (1548, "3940"), (1556, "4940"), (1566, "01"), (1575, "011d446567726164696e6748797374657265736973506172616d657465727301"), (1616, "f03f"), (1624, "f03f"), (1632, "f03f"), (1640, "1440"), (1648, "2440"), (1664, "f03f"), (1672, "f03f"), (1680, "f03f"), (1688, "1440"), (1696, "2440"), (1706, "01"), (1723, "01244d6174657269616c50726f706572747948797374657265736973506172616d657465727301"), (1771, "2440"), (1779, "2440666666666666e63f666666666666e63f"), (1805, "012042524248617264656e696e6748797374657265736973506172616d657465727301"), (1849, "f03f"), (1857, "3940"), (1865, "4940"), (1881, "f03f"), (1889, "3940"), (1897, "4940"), (1907, "01"), (1916, "011d446567726164696e6748797374657265736973506172616d657465727301"), (1957, "f03f"), (1965, "f03f"), (1973, "f03f"), (1981, "1440"), (1989, "2440"), (2005, "f03f"), (2013, "f03f"), (2021, "f03f"), (2029, "1440"), (2037, "2440"), (2047, "01"), (2068, "0101")]);
+    static readonly (int Size, (int At, string Hex)[] Runs) LinkD = (62, [(0, "01"), (12, "f03f"), (20, "f03f01"), (32, "f03f"), (40, "f03f010000000200000001"), (60, "f03f")]);
+}

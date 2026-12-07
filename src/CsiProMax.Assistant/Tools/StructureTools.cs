@@ -174,6 +174,7 @@ public static class StructureTools
     private static JsonNode DefineLabel(JsonElement a, ICsiLink e)
     {
         var link = Offline(e);
+        NoPiersOnSap2000(link.Model);
         var kind = a.Need("kind").ToLowerInvariant();
         if (kind is not ("pier" or "spandrel")) throw new ToolInputException("kind is pier or spandrel.");
         var name = a.Need("name"); Name(name);
@@ -221,9 +222,19 @@ public static class StructureTools
 
     private static bool Has(JsonElement a, string name) => a.ValueKind == JsonValueKind.Object && a.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String;
 
+    /// <summary>SAP2000 has no pier or spandrel labels (ETABS's shear wall design; SAP2000 26.3's table list has no pier or
+    /// spandrel table): a label set on a SAP2000 model was kept only in the Engine and the .SDB save found nothing to write
+    /// (define_pier_spandrel spandrel on D19011, every-command test 2026-12-06). Refused by name, as define_pdelta is.</summary>
+    private static void NoPiersOnSap2000(StructuralModel m)
+    {
+        if (m.Target == ProgramOptions.Sap2000)
+            throw new ToolInputException("SAP2000 has no pier or spandrel labels: they are ETABS's shear wall design. In SAP2000 group the walls (define_group) and cut forces with a section cut."); // ETABS itself
+    }
+
     private static JsonNode AssignLabel(JsonElement a, ICsiLink e)
     {
         var link = Offline(e);
+        NoPiersOnSap2000(link.Model);
         var m0 = link.Model;
         var objects = Objects(a);
         string? pier = Has(a, "pier") ? a.Text("pier") : null, spandrel = Has(a, "spandrel") ? a.Text("spandrel") : null;
@@ -298,7 +309,9 @@ public static class StructureTools
     private static void SetGroup(StructuralModel m, string name, string? color)
     {
         var raw = Section(m, GroupHeading, "AREA ASSIGNS");
-        var at = raw.Lines.FindIndex(l => Tokenize(l) is { Count: >= 4 } t && t[0] == "GROUP" && Unquote(t[1]) == name && t[2] == "COLOR");
+        // The group's own line, with its colour or, as ETABS writes a group made with no colour, bare (GROUP "Drop" on
+        // Ahmed's run copy: a second, red line was added for it, every-button rerun 2026-12-06).
+        var at = raw.Lines.FindIndex(l => Tokenize(l) is { } t && t.Count >= 2 && t[0] == "GROUP" && Unquote(t[1]) == name && (t.Count == 2 || t.Count >= 4 && t[2] == "COLOR"));
         if (at >= 0) { if (color is not null) raw.Lines[at] = "  " + Line(["GROUP", Quote(name), "COLOR", Quote(color)]); return; }
         raw.Lines.Insert(raw.Lines.FindLastIndex(l => Tokenize(l) is { Count: >= 4 } t && t[2] == "COLOR") + 1, "  " + Line(["GROUP", Quote(name), "COLOR", Quote(color ?? "Red")]));
     }
@@ -349,9 +362,11 @@ public static class StructureTools
         }
         var group = a.Need("group");
         var quads = a.Text("defined_by", "Group").StartsWith("Quad", StringComparison.OrdinalIgnoreCase);
-        // SAP2000's own ALL group holds every object: a quadrilateral cut may name it.
+        // SAP2000's own ALL group holds every object: a quadrilateral cut may name it, and in a SAP2000 model a cut by
+        // group may too (every SAP2000 model has ALL; SAP2000 button test, Ahmed 2026-12-05).
         var g = Groups(link.Model).Find(x => x.Name == group);
-        if (g is null && !(quads && group.Equals("ALL", StringComparison.OrdinalIgnoreCase))) throw new ToolInputException($"There is no group '{group}'. Make it with define_group and put the objects to cut in it.");
+        var sapAll = group.Equals("ALL", StringComparison.OrdinalIgnoreCase) && (quads || link.Model.Target == "sap2000");
+        if (g is null && !sapAll) throw new ToolInputException($"There is no group '{group}'. Make it with define_group and put the objects to cut in it.");
         if (g is not null && g.Members.Count == 0 && !quads) throw new ToolInputException($"The group {group} is empty: put the objects to cut in it first.");
         // A quadrilateral is 4 points; kept as "x,y,z;x,y,z;x,y,z;x,y,z" with "|" between quadrilaterals.
         var quadText = "";

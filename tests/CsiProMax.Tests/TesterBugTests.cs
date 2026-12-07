@@ -189,6 +189,81 @@ static class TesterBugTests
             Equal("", string.Join("; ", steps.Where(s => (s.Detail + s.Full).Contains("\\u00", StringComparison.Ordinal) || s.Detail.StartsWith("\"{", StringComparison.Ordinal) || s.Detail.StartsWith("\"[", StringComparison.Ordinal)).Select(s => s.Name + ": " + s.Detail)), "answers that are not readable");
         });
 
+        yield return ("ETABS 20 colleague 2026-12-05: coded functions kept as user points are named, FuncTH goes through its table, a Sine with no period is named", () =>
+        {
+            string Src(string f) => System.IO.File.ReadAllText(System.IO.Path.Combine(SourceText.Root(), f));
+            var round = Src("src/CsiProMax.Assistant/Field/EtabsFunctionRoundTrip.cs");
+            Check(round.Contains("OlderProgram.IsOlder(link) && UserPoints(link, kind, name)", StringComparison.Ordinal) && round.Contains("held == points.Length", StringComparison.Ordinal), "an older ETABS's empty code table is named only when its user function holds the Engine's points");
+            var tools = Src("src/CsiProMax.Assistant/Tools/FunctionTools.cs");
+            Check(tools.Contains("\"Functions - Time History - User Defined\", \"Name\", rows", StringComparison.Ordinal) && tools.Contains("has nothing to call", StringComparison.Ordinal), "a time history goes in through the User Defined table when FuncTH has nothing to call");
+            var steps = Src("src/CsiProMax.Assistant/Field/CsiFieldSteps.cs");
+            Check(steps.Contains("OlderProgram.Why(link, \"the Sine's period", StringComparison.Ordinal), "a Sine with no period on an older program is named");
+            Check(OlderProgram.IsOlder("20.0.0") && !OlderProgram.IsOlder("23.2.0") && !OlderProgram.IsOlder(""), "20.0.0 is older than the forms' 23.2; an unknown version is not");
+            // ETABS 20's wind pattern: one row of settings, then a row per story and diaphragm with its widths only.
+            var wind = new TableData(["Name", "Exposure", "WindSpeed", "Story", "Diaphragm", "Width"],
+                [["CPM-W16", "Diaphragms", "85", "CPM-Roof", "D1", "0"], ["CPM-W16", "", "", "Story3", "D1", "0"], ["CPM-W16", "", "", "Story2", "D1", "0"]]);
+            var form = new List<IReadOnlyDictionary<string, string>> { new Dictionary<string, string> { ["Exposure"] = "Diaphragms", ["WindSpeed"] = "85" } };
+            var (wrong, _) = CsiProMax.Assistant.Etabs.EtabsFormRoundTrip.Compare(wind, "Load Pattern Definitions - Auto Wind - ASCE 7-16", "CPM-W16", form, older: true);
+            Equal("", string.Join("; ", wrong), "a wind pattern's per-story rows are not more patterns");
+        });
+
+        yield return ("SAP2000 24 colleague 2026-12-05: a case's run state and the design's own combinations are no difference", () =>
+        {
+            CsiProMax.Assistant.Etabs.TableData T(string[] f, params string[][] rows) => new(f.ToList(), rows.ToList());
+            var a = new Dictionary<string, CsiProMax.Assistant.Etabs.TableData> { ["Load Case Definitions"] = T(["Case", "Type", "CaseStatus"], ["DEAD", "LinStatic", "Not Run"]) };
+            var b = new Dictionary<string, CsiProMax.Assistant.Etabs.TableData> { ["Load Case Definitions"] = T(["Case", "Type", "CaseStatus"], ["DEAD", "LinStatic", "Finished"]) };
+            Equal("", string.Join(" | ", RealModelField.Compare(a, b, model: true)), "Not Run before the run and Finished after it");
+            var ra = new Dictionary<string, CsiProMax.Assistant.Etabs.TableData> { ["Base Reactions"] = T(["OutputCase", "CaseType", "GlobalFX"], ["DEAD", "LinStatic", "1"]) };
+            var rb = new Dictionary<string, CsiProMax.Assistant.Etabs.TableData> { ["Base Reactions"] = T(["OutputCase", "CaseType", "GlobalFX"], ["DEAD", "LinStatic", "1"], ["DALM1", "Combination", "2"]) };
+            Equal("", string.Join(" | ", RealModelField.Compare(ra, rb, model: false)), "the aluminium design's DALM1 rows are the design's own");
+            rb["Base Reactions"] = T(["OutputCase", "CaseType", "GlobalFX"], ["DEAD", "LinStatic", "1"], ["COMB9", "Combination", "2"]);
+            Equal(1, RealModelField.Compare(ra, rb, model: false).Count, "any other added row is still a difference");
+        });
+
+        yield return ("SAFE 20.1 colleague 2026-12-05: floors by their points, modal max/min at either sign, the file's units after the strips", () =>
+        {
+            // A floor refused by its corners is tried by its points (as frames are); the first refusal stands otherwise.
+            var rebuild = System.IO.File.ReadAllText(System.IO.Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Safe/F2kRebuild.cs"));
+            Check(rebuild.Contains("made = AddArea(e, corners, section)", StringComparison.Ordinal) && rebuild.Contains("m.AreaObj.AddByPoint(", StringComparison.Ordinal), "F2kRebuild adds a refused floor by its points");
+            // A mode's largest and smallest values change places at the other sign.
+            Equal(1, CsiProMax.Assistant.RealModelField.Partner(["Case", "FMax", "FMin"], 2), "FMin pairs with FMax");
+            Equal(-1, CsiProMax.Assistant.RealModelField.Partner(["Case", "F11"], 1), "F11 has no partner");
+            var a = new Dictionary<string, CsiProMax.Assistant.Etabs.TableData>
+            {
+                ["Element Forces - Area Shells"] = new(["Area", "OutputCase", "CaseType", "StepType", "FMax", "FMin"], [["1", "Modal", "LinModEigen", "Mode", "64.69", "10.75"]]),
+            };
+            var b = new Dictionary<string, CsiProMax.Assistant.Etabs.TableData>
+            {
+                ["Element Forces - Area Shells"] = new(["Area", "OutputCase", "CaseType", "StepType", "FMax", "FMin"], [["1", "Modal", "LinModEigen", "Mode", "10.75", "64.69"]]),
+            };
+            Equal("", string.Join(" | ", CsiProMax.Assistant.RealModelField.Compare(a, b, model: false)), "a mode at the other sign is the same result");
+            var scratch = System.IO.File.ReadAllText(System.IO.Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Field/ScratchProgram.cs"));
+            var strips = scratch.IndexOf("F2kRebuild.BuildStrips(Link, text)", StringComparison.Ordinal);
+            Check(strips > 0 && scratch.IndexOf("UnitsAsFile((object)m, F2kRebuild.UnitsOf(text)); return m.File.Save(target);", strips, StringComparison.Ordinal) is var u and > 0 && u - strips < 800, "the save after the strips keeps the file's units");
+            // A program that does not answer in time is named with the windows it shows; a text file has longer to open.
+            Check(scratch.Contains("'s windows then: {shown}.", StringComparison.Ordinal) && scratch.Contains("TextOpenTimeout", StringComparison.Ordinal), "a scratch window that did not answer names its windows; text files get TextOpenTimeout");
+        });
+
+        yield return ("SAFE tester 2026-12-05: the field test never waits for ever on Windows' process list before its first step", () =>
+        {
+            // The kind of bug: a hidden PowerShell's output read to its end before the time limit, so a process list
+            // (WMI) that never answers holds the caller for ever. The SAFE field test sat at "Step 0" for 202 minutes.
+            var found = new List<string>();
+            foreach (var (path, text) in SourceText.Files("src/CsiProMax.Assistant"))
+            {
+                if (!text.Contains("\"powershell.exe\"", StringComparison.Ordinal) || !text.Contains("Get-CimInstance", StringComparison.Ordinal)) continue;
+                if (path.EndsWith("/HiddenPowerShell.cs", StringComparison.Ordinal)) continue;
+                if (Regex.IsMatch(text, @"Get-CimInstance[\s\S]{0,800}StandardOutput\.ReadToEnd\(\)")) found.Add(path);
+            }
+            Equal("", string.Join("\n", found), "a Get-CimInstance whose output is read with no time limit (use HiddenPowerShell.Output)");
+            var shell = System.IO.File.ReadAllText(System.IO.Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/HiddenPowerShell.cs"));
+            Check(shell.Contains("ReadToEndAsync", StringComparison.Ordinal) && shell.Contains("Kill(entireProcessTree: true)", StringComparison.Ordinal), "HiddenPowerShell reads within its limit and ends a PowerShell that did not answer");
+            foreach (var file in new[] { "src/CsiProMax.Assistant/Field/ScratchProgram.cs", "src/CsiProMax.Assistant/Program.cs" })
+                Check(System.IO.File.ReadAllText(System.IO.Path.Combine(SourceText.Root(), file)).Contains("HiddenPowerShell.Output(", StringComparison.Ordinal), file + " asks the process list through HiddenPowerShell");
+            var field = System.IO.File.ReadAllText(System.IO.Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/FieldTest.cs"));
+            Check(field.IndexOf("looking for test copies an earlier run left open", StringComparison.Ordinal) is var said and > 0 && said < field.IndexOf("o.EndLeftCopies()", StringComparison.Ordinal), "the progress window names the wait before the first step");
+        });
+
         yield return ("first tester: the self test asks each program for its own tools and tables, never ETABS's by name", () =>
         {
             // The kind of mistake: a table name written into shared code. A table is read by a key the program listed.
@@ -1029,7 +1104,7 @@ static class TesterBugTests
             var scratch = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Assistant", "Field", "ScratchProgram.cs"));
             var ask = scratch.IndexOf("private object? Ask(", StringComparison.Ordinal);
             var take = scratch.IndexOf("FailurePictures.Take(folder, _program, ProcessId", ask, StringComparison.Ordinal);
-            Check(ask > 0 && take > ask && take < scratch.IndexOf("throw new EtabsException(late);", ask, StringComparison.Ordinal), "a call that does not come back is not pictured in its own window before the step gives up");
+            Check(ask > 0 && take > ask && take < scratch.IndexOf("throw new EtabsException(late", ask, StringComparison.Ordinal), "a call that does not come back is not pictured in its own window before the step gives up");
         });
         yield return ("real-model round trip: what every run of the program makes itself is no difference (0.4.73 saved-4: modal signs, message times, design combinations, ~LLRF)", () =>
         {
@@ -1677,7 +1752,7 @@ static class TesterBugTests
                 var source = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Field/ReferenceData.cs"));
                 Check(!source.Contains("ctx.Step(") && !source.Contains("ctx.Fail("), "gathering reference data is recorded as a test step");
                 var test = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/FieldTest.cs"));
-                Check(test.Contains("if (finished && o.ReferenceData) GatherReference(ctx, o, program, open);") && test.Contains("ReferenceData.Run(ctx.Folder, program, open.Link, open.ModelPath, (open as ScratchProgram)?.ProcessId ?? 0)") && test.Contains("sb.Append(ReferenceData.Section(work));") && test.Contains("FailurePictures.Take(ctx.Folder, program, FailurePictures.PictureOf(scratch.ProcessId), step.Name)"),
+                Check(test.Contains("if (finished && o.ReferenceData) GatherReference(ctx, o, program, open);") && test.Contains("ReferenceData.Run(ctx.Folder, program, open.Link, open.ModelPath, (open as ScratchProgram)?.ProcessId ?? 0, modelling: ctx.Modelling)") && test.Contains("sb.Append(ReferenceData.Section(work));") && test.Contains("FailurePictures.Take(ctx.Folder, program, FailurePictures.PictureOf(scratch.ProcessId), step.Name)"),
                     "the full test does not gather the needed things, list them, or picture a failure");
             }
             finally
@@ -1897,6 +1972,30 @@ static class TesterBugTests
             finally { Directory.Delete(root, true); }
         });
 
+        yield return ("colleague's SAFE field test (0.4.110): refused floors fail a step of their own, and the scratch window, its one-change saves and reference data still go on", () =>
+        {
+            string Src(string f) => System.IO.File.ReadAllText(System.IO.Path.Combine(SourceText.Root(), f));
+            var scratch = Src("src/CsiProMax.Assistant/Field/ScratchProgram.cs");
+            var rebuild = Src("src/CsiProMax.Assistant/Safe/F2kRebuild.cs");
+            Check(rebuild.Contains("refusedFloors.Add(", StringComparison.Ordinal) && !rebuild.Contains("throw new EtabsException($\"{ex.Message} (floor {name}", StringComparison.Ordinal), "a refused floor is noted, not thrown");
+            var step = scratch.IndexOf("build the Modeler's model from", StringComparison.Ordinal);
+            var fail = scratch.IndexOf("every floor of {Path.GetFileName(modelFile)} goes in through the API", StringComparison.Ordinal);
+            var strips = scratch.IndexOf("put the Modeler's design strips in", StringComparison.Ordinal);
+            Check(step > 0 && fail > step && strips > fail, "the refusals fail after the build step and before the strips");
+            Check(scratch.Contains("FloorsRefusedCapture(ctx, name, refusedFloors)", StringComparison.Ordinal) && scratch.Contains("\"00 floors refused\"", StringComparison.Ordinal),
+                "the model as it stood is saved with its own text export in edits\\00 floors refused");
+            var save = scratch.IndexOf("FloorsRefusedCapture(ctx, name, refusedFloors)", StringComparison.Ordinal);
+            Check(save < scratch.IndexOf("m.File.Save(target); },", save, StringComparison.Ordinal), "and the scratch model is saved under its own name after it");
+
+            var edits = Src("src/CsiProMax.Assistant/Field/ModellingCaptures.cs");
+            Check(edits.Contains("try { Save(edit.Name, what, log", StringComparison.Ordinal) && edits.Contains("try { what = edit.Make(g, log); }", StringComparison.Ordinal),
+                "each change and each save is in its own try, so one failing change never stops the next");
+            Check(edits.Contains("NotTaken(root, edit.Name, why, log)", StringComparison.Ordinal) && edits.Contains("NotTaken(root, edit.Name, what, log)", StringComparison.Ordinal), "and is written to not taken.md");
+            Check(CsiProMax.Assistant.ModellingCaptures.NeedsArea("an area load on the new slab") && CsiProMax.Assistant.ModellingCaptures.NeedsArea("a slab of the scratch model given another section")
+                && !CsiProMax.Assistant.ModellingCaptures.NeedsArea("a slab added") && !CsiProMax.Assistant.ModellingCaptures.NeedsArea("a slab added after a delete")
+                && !CsiProMax.Assistant.ModellingCaptures.NeedsArea("a beam added"), "the changes that need a slab already in the model are told apart");
+        });
+
         yield return ("SAFE 22.7 tester (0.4.66): the blank model's story is at the .f2k's level, so SAFE takes its floors; a refused floor says why", () =>
         {
             var text = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "samples", "safe22-tester-cpm-field-test.f2k"));
@@ -1911,8 +2010,14 @@ static class TesterBugTests
             // SAFE refuses a floor where no story is (as the tester's SAFE 22.7 did): the build says so, with the levels.
             var memory = new MemoryEtabs { Program = CsiProgram.Safe };
             var refusing = new StoryBound(new SafeMemory(memory, program: CsiProgram.Safe) { Api = new OldProgramTests.ApiRecorder() }, [new StoryRow("Base", 0, 0), new StoryRow("Story1", 3, 3)]);
-            try { CsiProMax.Assistant.Safe.F2kRebuild.Build(refusing, text); throw new Exception("the floors at 3.2 m were taken at a story at 3 m"); }
-            catch (EtabsException ex) { Check(ex.Message.Contains("no story is at the floors' level", StringComparison.Ordinal) && ex.Message.Contains("S200", StringComparison.Ordinal), ex.Message); }
+            // Since the colleague's SAFE field test (0.4.110, 2026-12-05) a refused floor no longer ends the build: it is
+            // noted with why, and the rest of the model stays in.
+            var partly = CsiProMax.Assistant.Safe.F2kRebuild.Build(refusing, text);
+            var refusals = partly["refused_floors"]!.AsArray().Select(x => x!.ToString()).ToList();
+            Equal(4, refusals.Count, "the four floors at 3.2 m refused at a story at 3 m are each named");
+            Check(refusals.All(x => x.Contains("refused to add an area", StringComparison.Ordinal) && x.Contains("no story is at the floors' level", StringComparison.Ordinal) && x.Contains("S200", StringComparison.Ordinal)), string.Join(" | ", refusals));
+            Equal(0, partly["slabs"]!.GetValue<int>(), "no floor counted as built");
+            Check(partly["columns"]!.GetValue<int>() + partly["beams"]!.GetValue<int>() > 0, "the beams and columns still went in: " + partly.ToJsonString());
             var level = new StoryBound(new SafeMemory(new MemoryEtabs { Program = CsiProgram.Safe }, program: CsiProgram.Safe) { Api = new OldProgramTests.ApiRecorder() }, [new StoryRow("Base", 0, 0), new StoryRow("Story1", 3.2, 3.2)]);
             var built = CsiProMax.Assistant.Safe.F2kRebuild.Build(level, text);
             Equal(4, built["slabs"]!.GetValue<int>(), "the file's four floors at a story at their level");

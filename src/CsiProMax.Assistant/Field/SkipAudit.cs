@@ -10,7 +10,7 @@ namespace CsiProMax.Assistant;
 /// </summary>
 internal static class SkipAudit
 {
-    public enum Why { ProgramNotHere, Licence, NotWindows, PcSetUpWithoutIt, NeedsAPerson, ProgramCannot, YourOwnModel, WindowWentAway, NoWindowInThisRun, LeftOutOfRerun, ModellingOnly, Unjustified }
+    public enum Why { ProgramNotHere, Licence, NotWindows, PcSetUpWithoutIt, NeedsAPerson, ProgramCannot, YourOwnModel, WindowWentAway, NoWindowInThisRun, LeftOutOfRerun, ModellingOnly, OlderVersion, Unjustified }
 
     /// <summary>The reasons that hold, by a part of their text, each with its kind. A new reason is added here or it fails.</summary>
     internal static readonly (string Part, Why Kind)[] Known =
@@ -45,6 +45,9 @@ internal static class SkipAudit
         ("left out of this rerun of what failed (--no-pack)", Why.LeftOutOfRerun),
         // Ahmed 2026-12-04: the modelling-only test (--modelling) leaves out what is not modelling; the full test tests it.
         ("left out of the modelling-only test (--modelling)", Why.ModellingOnly),
+        // Ahmed 2026-12-05 (a colleague's run on ETABS 20, SAP2000 24, SAFE 20): what an older version of a program does
+        // not have, by its own table and field list read at run time, is named as such, not failed and not faked.
+        (OlderProgram.Marker, Why.OlderVersion),
     ];
 
     /// <summary>The kind of a "not tested" reason; <see cref="Why.Unjustified"/> when it is none of the reasons that hold.</summary>
@@ -69,7 +72,7 @@ internal static class SkipAudit
     /// dialog or a printer, that the program's API cannot do, is not
     /// left out: it is tested another way, and until it is, it fails.
     /// </summary>
-    public static bool Allowed(Why kind) => kind is Why.ProgramNotHere or Why.Licence or Why.NotWindows or Why.PcSetUpWithoutIt or Why.YourOwnModel or Why.WindowWentAway or Why.NoWindowInThisRun or Why.LeftOutOfRerun or Why.ModellingOnly;
+    public static bool Allowed(Why kind) => kind is Why.ProgramNotHere or Why.Licence or Why.NotWindows or Why.PcSetUpWithoutIt or Why.YourOwnModel or Why.WindowWentAway or Why.NoWindowInThisRun or Why.LeftOutOfRerun or Why.ModellingOnly or Why.OlderVersion;
 
     private const string FailureLead = "not tested, and that is not allowed here (";
 
@@ -92,6 +95,7 @@ internal static class SkipAudit
         Why.NoWindowInThisRun => "this run has no CSI ProMax window (Help > Field test in the window covers it)",
         Why.LeftOutOfRerun => "left out of a rerun of what failed (--no-pack); the full run tests it",
         Why.ModellingOnly => "left out of the modelling-only test (--modelling); the full test tests it",
+        Why.OlderVersion => "not in this version of the program (its own table and field list has no such item)",
         _ => "no reason that holds",
     };
 }

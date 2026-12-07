@@ -1,0 +1,145 @@
+namespace CsiProMax.Model;
+
+/// <summary>
+/// Objects that run over more than one story keep their two ends where they are when a story is inserted between them:
+/// ETABS 23.2 kept the 110 columns of Ahmed's run copy from the base up to ST-00-GF-TOC as one column each, then over three
+/// stories, when a story was inserted above Tunnel ROOF (S02, 2026-12-05), and moved the bottoms of the columns standing on
+/// Tunnel ROOF up onto the new story. The Engine does the same with a line's number of stories below.
+/// </summary>
+public static class StorySpans
+{
+    /// <summary>Before a story's objects go: the joints of it that objects above still end on come down to the story
+    /// under it, as ETABS's Delete Existing Structure did (S05 of the run copy, 2026-12-05: LVL 03-TOC's columns stood on
+    /// LVL 02-TOC; after it their joints, their point assignments and group places are LVL 01-TOC's, one joint where LVL
+    /// 01-TOC had one at the same plan point). Stories are bottom first, as the model keeps them.</summary>
+    public static void KeepJoints(StructuralModel m, string gone, string below)
+    {
+        var names = m.Stories.Select(st => st.Name).ToList();
+        var gi = names.IndexOf(gone);
+        if (gi < 0) return;
+        var kept = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var a in m.LineAssigns)
+            if (names.IndexOf(a.Story) is var si && si > gi && m.Lines.Find(l => l.Label == a.Label) is { } l && l.StoriesBelowI == si - gi) kept.Add(l.PointI);
+        foreach (var a in m.AreaAssigns)
+            if (names.IndexOf(a.Story) is var si && si > gi && m.Areas.Find(x => x.Label == a.Label) is { } ar)
+                for (var c = 0; c < ar.PointNames.Count && c < ar.StoriesBelow.Count; c++) if (ar.StoriesBelow[c] == si - gi) kept.Add(ar.PointNames[c]);
+        foreach (var p in m.PointAssigns.Where(x => x.Story == gone && kept.Contains(x.Point)).ToList())
+        {
+            if (m.PointAssigns.Exists(x => x.Point == p.Point && x.Story == below)) m.PointAssigns.Remove(p);
+            else p.Story = below;
+        }
+        foreach (var lines in m.Passthrough.Where(r => r.Heading == GroupDefs.Heading).Select(r => r.Lines))
+            for (var n = lines.Count - 1; n >= 0; n--)
+            {
+                var t = E2k.E2kText.Tokenize(lines[n].Trim());
+                if (t.Count != 5 || t[0] != "GROUP" || E2k.E2kText.Unquote(t[4]) != gone) continue;
+                var moved = t[2] == "POINT" && kept.Contains(E2k.E2kText.Unquote(t[3]))
+                    ? $"  GROUP {t[1]}  POINT {t[3]}  {E2k.E2kText.Quote(below)}  " : null;
+                if (moved is not null && !lines.Any(l => E2k.E2kText.Tokenize(l.Trim()).SequenceEqual(E2k.E2kText.Tokenize(moved.Trim())))) lines[n] = moved;
+                else if (moved is not null) lines.RemoveAt(n);
+            }
+    }
+
+    /// <summary>The plan points the objects on these stories stand on (its lines' ends, its areas' corners, its points).</summary>
+    public static HashSet<string> PointsOn(StructuralModel m, IReadOnlySet<string> stories)
+    {
+        var set = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var a in m.LineAssigns.Where(x => stories.Contains(x.Story)))
+            if (m.Lines.Find(l => l.Label == a.Label) is { } l) { set.Add(l.PointI); set.Add(l.PointJ); }
+        foreach (var a in m.AreaAssigns.Where(x => stories.Contains(x.Story)))
+            if (m.Areas.Find(x => x.Label == a.Label) is { } ar) set.UnionWith(ar.PointNames);
+        foreach (var p in m.PointAssigns.Where(x => stories.Contains(x.Story))) set.Add(p.Point);
+        foreach (var (label, points) in Openings(m))
+            if (m.AreaAssigns.Any(a => a.Label == label && stories.Contains(a.Story))) set.UnionWith(points);
+        return set;
+    }
+
+    // Openings stay the AREA lines they were read as (E2kReader keeps them under AREA CONNECTIVITIES): label and corners.
+    static IEnumerable<(string Label, List<string> Points)> Openings(StructuralModel m)
+    {
+        foreach (var line in m.UnparsedLines.GetValueOrDefault(E2k.E2kSections.Areas) ?? [])
+        {
+            var t = E2k.E2kText.Tokenize(line.Trim());
+            if (t.Count < 4 || t[0] != "AREA" || !int.TryParse(t[3], out var n) || t.Count < 4 + n) continue;
+            yield return (E2k.E2kText.Unquote(t[1]), t.Skip(4).Take(n).Select(E2k.E2kText.Unquote).ToList());
+        }
+    }
+
+    /// <summary>Takes away the openings no story holds any more (their AREA lines), as ETABS's Delete Existing Structure
+    /// at a story takes the story's openings (S05: A135 on LVL 02-TOC).</summary>
+    public static void DropOpenings(StructuralModel m)
+    {
+        if (m.UnparsedLines.GetValueOrDefault(E2k.E2kSections.Areas) is not { } lines) return;
+        lines.RemoveAll(line => E2k.E2kText.Tokenize(line.Trim()) is { Count: > 3 } t && t[0] == "AREA" && t[2] == "AREA"
+            && !m.AreaAssigns.Exists(a => a.Label == E2k.E2kText.Unquote(t[1])));
+    }
+
+    /// <summary>Takes away those of <paramref name="candidates"/> that nothing stands on any more, as ETABS's Delete
+    /// Existing Structure at a story does (S05 of the run copy, 2026-12-05: the plan points only LVL 02-TOC used went).</summary>
+    public static void DropPoints(StructuralModel m, IEnumerable<string> candidates)
+    {
+        var used = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var l in m.Lines) { used.Add(l.PointI); used.Add(l.PointJ); }
+        foreach (var a in m.Areas) used.UnionWith(a.PointNames);
+        foreach (var (_, points) in Openings(m)) used.UnionWith(points);
+        foreach (var p in m.PointAssigns) used.Add(p.Point);
+        foreach (var p in m.PointLoads) used.Add(p.Object);
+        foreach (var k in m.Links ?? []) { used.Add(k.PointI); used.Add(k.PointJ); }
+        var gone = candidates.Where(c => !used.Contains(c)).ToHashSet(StringComparer.Ordinal);
+        m.Points.RemoveAll(p => gone.Contains(p.Name));
+    }
+
+    /// <param name="before">The story names before the change, bottom first (the base first).</param>
+    /// <param name="after">The story names after it, bottom first.</param>
+    /// <param name="rename">Old name to new name for the stories renamed.</param>
+    public static void Keep(StructuralModel m, IReadOnlyList<string> before, IReadOnlyList<string> after, IReadOnlyDictionary<string, string> rename)
+    {
+        string R(string s) => rename.TryGetValue(s, out var n) ? n : s;
+        var back = rename.ToDictionary(p => p.Value, p => p.Key, StringComparer.Ordinal);
+        int Old(string now) => IndexOf(before, back.TryGetValue(now, out var o) ? o : now);
+        int New(string old) => IndexOf(after, R(old));
+        var added = after.Where(a => IndexOf(before, back.TryGetValue(a, out var o) ? o : a) < 0).ToHashSet(StringComparer.Ordinal);
+        // The number of stories below for an end that was d stories under a top on story 'now', or -1 when it cannot follow.
+        // An end on the story directly under a new one goes up onto the new story (S02: the 44 columns from Tunnel ROOF to
+        // ST-00-GF-TOC hang from CPM-S2, one story each); an end lower down stays, and the span grows (the 110 from the base).
+        int Span(string now, int d)
+        {
+            var top = Old(now);
+            if (d <= 0 || top < d) return d;
+            var bottom = New(before[top - d]);
+            var newTop = IndexOf(after, now);
+            if (bottom < 0 || newTop < 0) return -1;
+            while (bottom + 1 < newTop && added.Contains(after[bottom + 1])) bottom++;
+            return newTop - bottom;
+        }
+        foreach (var line in m.Lines.Where(l => l.StoriesBelowI > 0))
+        {
+            var spans = m.LineAssigns.Where(a => a.Label == line.Label).Select(a => Span(a.Story, line.StoriesBelowI)).Distinct().ToList();
+            if (spans is [> 0 and var span]) line.StoriesBelowI = span;
+        }
+        // An auto seismic or wind load's top or bottom story that is deleted becomes the nearest story kept, down from a top
+        // and up from a bottom: ETABS gave N_X, Wind and the others LVL 05-TOC for ROOF-TOC when ROOF-TOC was deleted (S04).
+        string? Near(string gone, int step)
+        {
+            for (var i = IndexOf(before, gone) + step; i >= 0 && i < before.Count; i += step)
+                if (IndexOf(after, R(before[i])) >= 0) return R(before[i]);
+            return null;
+        }
+        string Follow(string line) => System.Text.RegularExpressions.Regex.Replace(line, "(TOPSTORY|BOTTOMSTORY)(\\s+)\"([^\"]*)\"", x =>
+            IndexOf(before, x.Groups[3].Value) >= 0 && IndexOf(after, R(x.Groups[3].Value)) < 0 && Near(x.Groups[3].Value, x.Groups[1].Value == "TOPSTORY" ? -1 : 1) is { } to
+                ? $"{x.Groups[1].Value}{x.Groups[2].Value}\"{to}\"" : x.Value);
+        foreach (var section in m.Passthrough.Where(x => x.Heading.Trim().Equals("LOAD PATTERNS", StringComparison.OrdinalIgnoreCase)))
+            for (var i = 0; i < section.Lines.Count; i++) section.Lines[i] = Follow(section.Lines[i]);
+        foreach (var (heading, lines) in m.UnparsedLines)
+            if (heading.Trim().Equals("LOAD PATTERNS", StringComparison.OrdinalIgnoreCase))
+                for (var i = 0; i < lines.Count; i++) lines[i] = Follow(lines[i]);
+        // Areas keep their stories below as they were: ETABS 23.2 left the bays of the 86 walls from the base up to
+        // ST-00-GF-TOC at 2 stories in S02, though their bottoms stayed at the base.
+    }
+
+    static int IndexOf(IReadOnlyList<string> list, string name)
+    {
+        for (var i = 0; i < list.Count; i++) if (list[i] == name) return i;
+        return -1;
+    }
+}

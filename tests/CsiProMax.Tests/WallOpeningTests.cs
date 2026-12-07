@@ -34,7 +34,17 @@ static class WallOpeningTests
             Check(oc.All(c => Math.Abs(c.Y) < 1e-9) && oc.Min(c => c.X) == 2 && oc.Max(c => c.X) == 3.5 && Math.Abs(oc.Min(c => c.Z) - 1) < 1e-9 && Math.Abs(oc.Max(c => c.Z) - 2.2) < 1e-9,
                 "the opening is from 2 to 3.5 m along the wall and 1 to 2.2 m up, in its plane");
 
+            // Auto Relabel All keeps an opening an A label, as ETABS has it (R35), not a floor's F.
+            var relabelled = Wall();
+            WallOpenings.AddOpeningIn(relabelled, relabelled.Areas.Single().Label, "Story1", 2, 1, 1.5, 1.2);
+            ModelOps.Relabel(relabelled);
+            Check(relabelled.Areas.Where(a => a.Kind == AreaKind.Null).All(a => a.Label.StartsWith('A')), "a relabelled opening keeps an A label");
+
             m.AreaLoads.Add(new AreaLoad { Object = wall.Label, Story = "Story1", Tokens = ["LOADPAT", "\"Dead\"", "UNIFORM", "-2"] });
+            // The same wall read back from its .e2k, where the opening is ETABS's own AREA line, divides the same way.
+            var read = E2kReader.Read(E2kWriter.Write(m));
+            Check(WallOpenings.Divide(read, [(wall.Label, "Story1")]).Count == 8, "a wall read from a file divides round its opening");
+
             var pieces = WallOpenings.Divide(m, [(wall.Label, "Story1")]).Select(p => p.Split('@')[0]).ToList();
             Check(pieces.Count == 8, $"a 3 x 3 grid round the opening less the opening's cell: 8 pieces ({pieces.Count})");
             Check(!m.AreaAssigns.Any(a => a.Label == wall.Label && a.Story == "Story1"), "the whole wall is replaced by its pieces");
@@ -45,7 +55,10 @@ static class WallOpeningTests
             Check(Math.Abs(area - (6 * 3 - 1.5 * 1.2)) < 1e-9, $"the pieces cover the wall less the opening ({area})");
 
             var back = E2kReader.Read(E2kWriter.Write(m));
-            Check(back.Areas.Count == m.Areas.Count && back.AreaAssigns.Count(SlabDefs.IsOpening) == 1 && back.AreaLoads.Count == 8,
+            // The opening is a null area labelled A, as ETABS keeps one (R35, 2026-12-06): it comes back as ETABS's own
+            // AREA line, one of the openings (SlabDefs.Openings), the pieces as areas.
+            Check(opening.StartsWith('A') && m.Areas.Single(a => a.Label == opening).Kind == AreaKind.Null, $"the opening is a null area labelled A ({opening})");
+            Check(back.Areas.Count == m.Areas.Count - 1 && SlabDefs.Openings(back).Count(o => o.Name == opening) == 1 && back.AreaAssigns.Count(SlabDefs.IsOpening) == 1 && back.AreaLoads.Count == 8,
                 $"the divided wall and its opening go out as .e2k and come back ({back.Areas.Count}/{m.Areas.Count}, {back.AreaLoads.Count} loads)");
         });
 

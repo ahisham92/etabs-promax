@@ -165,6 +165,8 @@ public static class RealModelField
             if (live is null) throw new FieldCheckException("the check could not read the model from the program: " + liveWhy);
             var errors = live.Findings.Where(f => f.Level == CsiProMax.Checks.Stability.Level.Error).ToList();
             File.WriteAllLines(Path.Combine(folder, "instability check (live).txt"), live.Findings.Select(f => $"{f.Level} {f.Check}: {f.Message} | at {string.Join(", ", f.Objects.Take(8).Select(o => o.Kind + " " + o.Name))}").Concat(live.Notes.Select(n => "note: " + n)));
+            if (errors.Count > 0 && ProgramSaysUnstable(Path.Combine(folder, "as is")) is { } said)
+                return $"{errors.Count} error(s), and {program.Name}'s own analysis of the model says the same: {said} ({string.Join(" | ", errors.Take(3).Select(f => f.Message))})";
             FieldContext.Expect(errors.Count == 0, $"{errors.Count} error(s) the program does not have: " + string.Join(" | ", errors.Take(10).Select(f => $"{f.Check}: {f.Message} (at {string.Join(", ", f.Objects.Take(6).Select(o => o.Kind + " " + o.Name))})")));
             return $"{live.Warnings} warning(s); {live.Joints} joints, stiffness check {(live.StiffnessRan ? "made" : "not made")}";
         });
@@ -187,6 +189,8 @@ public static class RealModelField
             var report = CsiProMax.Checks.Stability.StabilityCheck.Run(CsiProMax.Checks.Stability.FromStructural.Read(mine.Model, program.Key));
             var errors = report.Findings.Where(f => f.Level == CsiProMax.Checks.Stability.Level.Error).ToList();
             File.WriteAllLines(Path.Combine(folder, "instability check.txt"), report.Findings.Select(f => $"{f.Level} {f.Check}: {f.Message} | at {string.Join(", ", f.Objects.Take(8).Select(o => o.Kind + " " + o.Name))}").Concat(report.Notes.Select(n => "note: " + n)));
+            if (errors.Count > 0 && ProgramSaysUnstable(Path.Combine(folder, "as is")) is { } said)
+                return $"{errors.Count} error(s), and {program.Name}'s own analysis of the model says the same: {said} ({string.Join(" | ", errors.Take(3).Select(f => f.Message))})";
             FieldContext.Expect(errors.Count == 0, $"{errors.Count} error(s) the program does not have: " + string.Join(" | ", errors.Take(10).Select(f => $"{f.Check}: {f.Message} (at {string.Join(", ", f.Objects.Take(6).Select(o => o.Kind + " " + o.Name))})")));
             return $"{report.Warnings} warning(s); {report.Joints} joints, stiffness check {(report.StiffnessRan ? "made" : "not made")}";
         });
@@ -275,10 +279,36 @@ public static class RealModelField
         }
         var target = Path.Combine(folder, Path.GetFileNameWithoutExtension(copy) + ".e2k");
         var kinds = AppDomain.CurrentDomain.GetAssemblies().Where(x => !x.IsDynamic).Select(x => { try { return x.GetType("ETABSv1.eFileTypeIO") ?? x.GetType("CSiAPIv1.eFileTypeIO"); } catch (Exception) { return null; } }).FirstOrDefault(t => t is not null)
-            ?? throw new FieldCheckException($"{program.Name}'s API has no file export here (no eFileTypeIO), so the model cannot be given to CSI ProMax as text");
+            ?? throw (OlderProgram.IsOlder(link)
+                // ETABS 20.0.0 (API 1.19) has no eFileTypeIO, so no File > Export through its API (the colleague's
+                // 2026-12-05 run, four .edb samples): named as what that version cannot do, not failed (Ahmed: older
+                // versions go through the text file, and what they cannot take is named).
+                ? (Exception)new FieldSkipException(OlderProgram.Why(link, $"{program.Name}'s API file export of the model as text (eFileTypeIO, File.ExportFile)"))
+                : new FieldCheckException($"{program.Name}'s API has no file export here (no eFileTypeIO), so the model cannot be given to CSI ProMax as text"));
         var said = link.Raw("export the model as an .e2k", m => (object)Convert.ToInt32(m.File.ExportFile(target, Enum.Parse(kinds, "TextFile"))));
         FieldContext.Expect(Convert.ToInt32(said) == 0 && File.Exists(target), $"{program.Name} did not export the model as text (it answered {said})");
         return target;
+    }
+
+    /// <summary>
+    /// What the program's own analysis log (the .LOG beside the model it analysed as it is) says when it found the
+    /// structure unstable; null when it did not, or there is no log. SAP2000 24 analysed two Verification models (AISC
+    /// LRFD-93 SFD Ex002, a column pinned at both ends; TS 500-2000(R2018) CFD Ex001, a beam on two pins) and wrote "THE
+    /// STRUCTURE IS UNSTABLE OR ILL-CONDITIONED !!" for the free twist the check names (the colleague's 2026-12-05 run): the
+    /// check agrees with the program there, which is not an error the program does not have.
+    /// </summary>
+    internal static string? ProgramSaysUnstable(string folder)
+    {
+        try
+        {
+            if (!Directory.Exists(folder)) return null;
+            foreach (var log in Directory.EnumerateFiles(folder, "*.LOG").Concat(Directory.EnumerateFiles(folder, "*.log")).Distinct(StringComparer.OrdinalIgnoreCase))
+                foreach (var line in File.ReadLines(log))
+                    if (line.Contains("UNSTABLE OR ILL-CONDITIONED", StringComparison.OrdinalIgnoreCase))
+                        return $"its log {Path.GetFileName(log)} says \"{line.Trim()}\"";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        return null;
     }
 
     public sealed record Snapshot(Dictionary<string, TableData> Model, Dictionary<string, TableData> Results);
@@ -336,7 +366,9 @@ public static class RealModelField
     }
 
     /// <summary>Fields that name an object for the program's own bookkeeping, not the model: left out of the comparison.</summary>
-    private static readonly HashSet<string> NotCompared = new(StringComparer.OrdinalIgnoreCase) { "GUID", "ObjGUID" };
+    // CaseStatus is the program's own run state ("Not Run" before its run, "Finished" after), not model data: SAP2000 24
+    // gives it in Load Case Definitions (the colleague's 2026-12-05 run, every sample "row ...|Not Run| is gone").
+    private static readonly HashSet<string> NotCompared = new(StringComparer.OrdinalIgnoreCase) { "GUID", "ObjGUID", "CaseStatus" };
 
     /// <summary>
     /// The differences between two sets of tables: a table only one has, and rows matched by their text fields (story,
@@ -360,9 +392,12 @@ public static class RealModelField
             var common = fields.Except(missingFields).ToList();
             int[] ia = common.Select(f => IndexOf(ta.Fields, f)).ToArray(), ib = common.Select(f => IndexOf(tb.Fields, f)).ToArray();
             string KeyOf(string[] r, int[] idx) => string.Join("|", idx.Select(i => i < r.Length ? r[i] : "").Where(v => !IsNumber(v)));
-            var groupsB = tb.Rows.GroupBy(r => KeyOf(r, ib)).ToDictionary(g => g.Key, g => g.ToList());
+            // Names are matched as the programs match them, case aside: SAP2000 24 gives its own group "ALL" and joint
+            // pattern "DEFAULT" back as "All" and "Default" after it opens a .s2k that names them "ALL" and "DEFAULT"
+            // (the colleague's 2026-12-05 run: "row ALL is gone | row All was added"), and a value is compared case aside too.
+            var groupsB = tb.Rows.GroupBy(r => KeyOf(r, ib), StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
             var scale = common.Select((_, k) => ta.Rows.Select(r => Num(r, ia[k])).Where(v => !double.IsNaN(v)).Select(Math.Abs).DefaultIfEmpty(0).Max()).ToArray();
-            foreach (var g in ta.Rows.GroupBy(r => KeyOf(r, ia)))
+            foreach (var g in ta.Rows.GroupBy(r => KeyOf(r, ia), StringComparer.OrdinalIgnoreCase))
             {
                 if (!groupsB.TryGetValue(g.Key, out var rowsB)) { out_.Add($"{key}: row {Show(g.Key)} is gone"); continue; }
                 var rowsA = g.ToList();
@@ -375,15 +410,34 @@ public static class RealModelField
                     {
                         var va = ia[k] < rowsA[n].Length ? rowsA[n][ia[k]] : ""; var vb = ib[k] < rowsB[n].Length ? rowsB[n][ib[k]] : "";
                         if (modal) { va = va.TrimStart('-'); vb = vb.TrimStart('-'); }
+                        // At the other sign a mode's largest and smallest values change places (SAFE 20.1, the colleague's
+                        // 2026-12-05 run: "FMax is '10.75', not '64.69'" with "FMin is '64.69', not '10.75'").
+                        if (modal && !Same(va, vb, scale[k], model) && Partner(common, k) is { } p && p >= 0)
+                        {
+                            var pb = ib[p] < rowsB[n].Length ? rowsB[n][ib[p]].TrimStart('-') : "";
+                            if (Same(va, pb, scale[k], model)) continue;
+                        }
                         if (!Same(va, vb, scale[k], model)) out_.Add($"{key}: {Show(g.Key)} {common[k]} is '{vb}', not '{va}'");
                     }
                 }
                 groupsB.Remove(g.Key);
             }
-            foreach (var extra in groupsB.Keys.Where(k => !model || !MadeByTheProgram(key, k)).Take(5)) out_.Add($"{key}: row {Show(extra)} was added");
+            // The design's own combinations (DCon1, DALM1...) are made by the Engine's design run: their result rows are no loss.
+            foreach (var extra in groupsB.Keys.Where(k => model ? !MadeByTheProgram(key, k) : !DesignCombination(k.Split('|')[0])).Take(5)) out_.Add($"{key}: row {Show(extra)} was added");
         }
         if (model) foreach (var key in b.Keys.Where(k => !a.ContainsKey(k) && !DesignOnly(k))) out_.Add($"{key}: a table the original does not have ({b[key].Rows.Count} rows)");
         return out_;
+    }
+
+    /// <summary>The field that pairs with a ...Max field (its ...Min), or a ...Min field's ...Max; -1 when none.</summary>
+    internal static int Partner(IReadOnlyList<string> fields, int k)
+    {
+        var f = fields[k];
+        string? other = f.EndsWith("Max", StringComparison.OrdinalIgnoreCase) ? f[..^3] + "Min"
+            : f.EndsWith("Min", StringComparison.OrdinalIgnoreCase) ? f[..^3] + "Max" : null;
+        if (other is null) return -1;
+        for (var i = 0; i < fields.Count; i++) if (fields[i].Equals(other, StringComparison.OrdinalIgnoreCase)) return i;
+        return -1;
     }
 
     /// <summary>The points ETABS makes itself (a rigid diaphragm's centre point, "Is Auto Point" Yes), as story|label:
@@ -484,9 +538,12 @@ public static class RealModelField
         if (name.StartsWith('~')) return true;
         // ETABS's own default tendon material, added with the tendon tables above.
         if (name.Equals("A416Gr270", StringComparison.OrdinalIgnoreCase) && table.StartsWith("Material Properties", StringComparison.OrdinalIgnoreCase)) return true;
-        return table.Contains("Combination Definitions", StringComparison.OrdinalIgnoreCase)
-            && System.Text.RegularExpressions.Regex.IsMatch(name, @"^D(Con|Stl|Wal|Cmp|Alum|Cold|Slb)[A-Za-z]*\d+$");
+        return table.Contains("Combination Definitions", StringComparison.OrdinalIgnoreCase) && DesignCombination(name);
     }
+
+    /// <summary>A combination the program's design makes itself (DCon1, DStlS2, DALM1: SAP2000 24's aluminium, the colleague's 2026-12-05 run).</summary>
+    internal static bool DesignCombination(string name) =>
+        System.Text.RegularExpressions.Regex.IsMatch(name.Trim(), @"^D(Con|Stl|Wal|Cmp|Alum|Alm|Cold|Slb)[A-Za-z]*\d+$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
     /// <summary>A table the design run writes (design overwrites and design combination data the program fills in
     /// when it designs): the original model, read before its own design run, does not have it yet.</summary>

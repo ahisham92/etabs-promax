@@ -115,6 +115,13 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
     /// leaves half an edit behind. The view redraws; the file's saved state is as it was.</summary>
     public void Rollback(StructuralModel model, bool unsaved)
     {
+        // The file the Engine itself saved into since the snapshot stays the one it knows: its write time is the
+        // current one, not the snapshot's, and the model put back now differs from that file (every-command test
+        // 2026-12-05: the save after a taken-back step said "changed by someone else").
+        var known = Model.OpenedFrom;
+        if (known is { Path.Length: > 0 } && model.OpenedFrom is { } was && string.Equals(was.Path, known.Path, StringComparison.OrdinalIgnoreCase)
+            && was.WrittenUtc != known.WrittenUtc)
+        { model.OpenedFrom = known; unsaved = true; }
         Model = Shown(model); Unsaved = unsaved; Revision++;
         CsiProMax.Lateral.LateralLoads.Refresh(Model);
     }
@@ -397,10 +404,10 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
             "Frame Loads - Distributed" => Model.LineLoads.Where(l => Is(l, "UNIFF", "TRAPF")).Select(l => Is(l, "UNIFF")
                 ? Row(l, "Force", Dir(l), "RelDist", "0", "1", V(l, "FVAL"), V(l, "FVAL"))
                 : Row(l, "Force", Dir(l), "RelDist", V(l, "RDSTART"), V(l, "RDEND", "1"), V(l, "FSTART"), V(l, "FEND"))).ToList(),
-            "Frame Loads - Point" => Model.LineLoads.Where(l => Is(l, "POINTF", "POINTM")).Select(l => Row(l, Is(l, "POINTM") ? "Moment" : "Force", Dir(l), V(l, "RDIST", "0.5"), V(l, "FVAL"))).ToList(),
-            "Frame Loads - Temperature" => Model.LineLoads.Where(l => Is(l, "TEMP")).Select(l => Row(l, "Temperature", V(l, "TEMP"), V(l, "TEMPGRAD", ""))).ToList(),
+            "Frame Loads - Point" => Model.LineLoads.Where(l => Is(l, "POINTF", "POINTM")).Select(l => Row(l, Is(l, "POINTM") ? "Moment" : "Force", Dir(l), V(l, "RDIST", "0.5"), V(l, "MVAL", V(l, "FVAL")))).ToList(),
+            "Frame Loads - Temperature" => Model.LineLoads.Where(l => Is(l, "TEMP")).Select(l => Row(l, "Temperature", V(l, "T", V(l, "TEMP")), V(l, "TEMPGRAD", ""))).ToList(),
             "Shell Loads - Uniform" => LoadSets.Expanded(Model).Where(l => Is(l, "UNIFF")).Select(l => Row(l, Dir(l), V(l, "FVAL"))).ToList(),
-            "Shell Loads - Temperature" => Model.AreaLoads.Where(l => Is(l, "TEMP")).Select(l => Row(l, "Temperature", V(l, "TEMP"), V(l, "TEMPGRAD", ""))).ToList(),
+            "Shell Loads - Temperature" => Model.AreaLoads.Where(l => Is(l, "TEMP")).Select(l => Row(l, "Temperature", V(l, "T", V(l, "TEMP")), V(l, "TEMPGRAD", ""))).ToList(),
             "Joint Loads - Force" => Model.PointLoads.Where(l => T(l, "TYPE") is "" || Is(l, "FORCE")).Select(l => Row(l, V(l, "FX"), V(l, "FY"), V(l, "FZ"), V(l, "MX"), V(l, "MY"), V(l, "MZ"))).ToList(),
             "Joint Loads - Temperature" => Model.PointLoads.Where(l => Is(l, "TEMP")).Select(l => Row(l, V(l, "TEMP"))).ToList(),
             _ => [],
@@ -429,8 +436,115 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
     public void RunAnalysis() => throw new EtabsException(NoAnalysis);
 
     /// <summary>Saves the .e2k (what ETABS imports) and the Modeler's own file beside it, with the extension of the
-    /// model's program (.cpme, .cpms or .cpmf). An old .cpm beside it is left as it was.</summary>
-    public void Save() => SaveAs(Path.Length > 0 ? Path : System.IO.Path.Combine(DefaultFolder, FileName(Model.Title) + ".e2k"));
+    /// model's program (.cpme, .cpms or .cpmf). An old .cpm beside it is left as it was.
+    /// A model read from an ETABS .EDB (and never saved elsewhere) is saved into that file itself (SaveIntoOpenedFile).</summary>
+    public void Save()
+    {
+        string? notInFile = null;
+        if (Path.Length == 0)
+        {
+            try { if (SaveIntoOpenedFile() is not null) return; }
+            // The .EDB is left as it was; the model is still saved, as its text file (Ahmed 2026-12-05 09:46: files the
+            // writer does not take, such as an older ETABS's, keep the .e2k route). A SAP2000 .SDB has no text-file
+            // fallback (Ahmed 2026-12-05 11:21 Cairo: same-version work goes into the program's file directly, nothing
+            // missing): the refusal is said and nothing else is written.
+            catch (EtabsException ex) when (!System.IO.Path.GetExtension(Model.OpenedFrom?.Path ?? "").Equals(".sdb", StringComparison.OrdinalIgnoreCase)) { notInFile = ex.Message; }
+        }
+        var saved = SaveAs(Path.Length > 0 ? Path : System.IO.Path.Combine(DefaultFolder, FileName(Model.Title) + ".e2k"));
+        LastSave = notInFile is null ? "" : $"{notInFile} The model was saved as its text file: {saved}";
+    }
+
+    /// <summary>What the last save into the program's own file did, for the Engine's message line.</summary>
+    public string LastSave { get; private set; } = "";
+
+    /// <summary>
+    /// Saves the model into the .EDB it was read from, with no program (Ahmed 2026-12-05 "proceed accordingly": the
+    /// Engine works on the .EDB directly). The file is written only when every change is one CSI ProMax's writer makes
+    /// and the file read back is the model (EdbSave); otherwise nothing is written and the refusal is said. Never while
+    /// the program has the same file open: the change then goes in in that window, through its own tables. Null when
+    /// the model was not read from such a file, so the text file (.e2k) save goes on as before.
+    /// </summary>
+    public string? SaveIntoOpenedFile()
+    {
+        if (Model.OpenedFrom is not { Path.Length: > 0 } from) return null;
+        // ETABS's .EDB, SAP2000's .SDB and SAFE's .FDB the same way (Ahmed 2026-12-05), each only for its own program's model.
+        var ext = System.IO.Path.GetExtension(from.Path).ToLowerInvariant();
+        var own = ext switch { ".edb" when Model.Target is "etabs" or "" => CsiProgram.Etabs, ".sdb" when Model.Target is "sap2000" => CsiProgram.Sap2000, ".fdb" when Model.Target is "safe" => CsiProgram.Safe, _ => null };
+        if (own is null) return null;
+        var sap = own == CsiProgram.Sap2000;
+        var name = System.IO.Path.GetFileName(from.Path);
+        var program = own.Name;
+        if (!File.Exists(from.Path)) throw new EtabsException($"{name} is no longer at {from.Path}.");
+        if (Math.Abs((File.GetLastWriteTimeUtc(from.Path) - from.WrittenUtc.ToUniversalTime()).TotalSeconds) > 2)
+            throw new EtabsException($"{name} was changed by someone else since the Engine read it (saved in {program}?), so it is not written over. Open it again, or Save As.");
+        if (OpenIn(from.Path, own) is { } window)
+            throw new EtabsException($"{name} is open in {window}, so the Engine does not write the file. Make the change in that window (CSI ProMax's tools there put it in through {program}'s own tables), or close the model there and save again.");
+        bool written; IReadOnlyList<string> edits, refused; StructuralModel? saved; IReadOnlyList<string>? dropped = null;
+        try
+        {
+            if (sap) { var r = CsiProMax.ProgramFiles.SdbSave.Save(from.Path, ForSave, from.Path); (written, edits, refused, saved) = (r.Written, r.Edits, r.Refused, r.Saved); }
+            else { var r = CsiProMax.ProgramFiles.EdbSave.Save(from.Path, ForSave, from.Path); (written, edits, refused, saved) = (r.Written, r.Edits, r.Refused, r.Saved); dropped = r.Dropped; }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException or InvalidOperationException or ArgumentException or KeyNotFoundException)
+        { throw new EtabsException($"The model could not be saved into {name}: {ex.Message}."); }
+        if (!written && refused.Count > 0)
+            throw new EtabsException($"Not saved into {name}: {string.Join("; ", refused.Take(6))}{(refused.Count > 6 ? $" and {refused.Count - 6} more" : "")}.");
+        // What the program adds of itself with a change is the model's from now on (the load case of a new load pattern, a
+        // gravity pattern in the P-Delta set: the read-back differs from the model only by those, so the file's cases
+        // and its text kept word for word are taken as they are).
+        if (saved is not null)
+        {
+            Model.LoadCases = saved.LoadCases;
+            // A SAP2000 file's model is the file read back (proven the same tables as the Engine's), so the next save
+            // starts from exactly what the file holds.
+            if (sap) { saved.Target = Model.Target; saved.ProgramVersion = Model.ProgramVersion; Model = saved; } else Model.Passthrough = saved.Passthrough;
+        }
+        // A new material or section gets the lines the program keeps for every one (a concrete's time dependence and
+        // hysteresis): the read-back took them as the program's defaults, and the model takes them now, so the next save
+        // compares like with like (every-command test, run copy 2026-12-05: add_concrete, then add_section).
+        if (!sap && saved is not null && SavedUnits is null)
+        {
+            Model.Materials = saved.Materials;
+            Model.FrameSections = saved.FrameSections;
+            Model.ShellSections = saved.ShellSections;
+            // A link property's form rows the same way: the written link is proven row by row against them, and the file
+            // read back gives the program's own rows for it, so the next save does not take the same link for a change
+            // (every-button test 2026-12-06: Gap, Hook, Rubber and Wen refused on the save after the one that wrote them).
+            var tables = Model.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase);
+            if (refused.Count == 0)
+            foreach (var key in tables.Keys.Concat(saved.DefinitionTables?.Keys.AsEnumerable() ?? []).Where(k => k.StartsWith(EtabsLinkTables.Prefix, StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase).ToList())
+                if (saved.DefinitionTables?.GetValueOrDefault(key) is { } rows) tables[key] = rows; else tables.Remove(key);
+        }
+        // The joints a delete left alone, which the program deletes with the object.
+        if (dropped is { Count: > 0 }) CsiProMax.ProgramFiles.EdbSave.DropLoneJoints(Model, dropped);
+        Model.OpenedFrom = new OpenedFromFile { Path = from.Path, WrittenUtc = File.GetLastWriteTimeUtc(from.Path), Stamp = ModelFile.Stamp(Model) };
+        Unsaved = false; Revision++;
+        var changes = edits.Count(e => !e.StartsWith("results cleared", StringComparison.Ordinal));
+        var cleared = changes < edits.Count ? ", and its analysis results cleared as " + program + " does when a model is unlocked" : "";
+        return LastSave = written ? $"Saved {changes} change(s) into {name}{cleared}" : $"{name} already holds the model; nothing to save";
+    }
+
+    /// <summary>The program window ("ETABS") that has this file open, told by its title; null when none has.</summary>
+    internal static string? OpenIn(string path, CsiProgram? program = null)
+    {
+        program ??= CsiProgram.Etabs;
+        var stem = System.IO.Path.GetFileNameWithoutExtension(path);
+        System.Diagnostics.Process[] running;
+        try { running = System.Diagnostics.Process.GetProcessesByName(program.ProcessName); }
+        catch (InvalidOperationException) { return null; }
+        try
+        {
+            foreach (var p in running)
+            {
+                string title;
+                try { title = p.MainWindowTitle; } catch (InvalidOperationException) { continue; }
+                if (title.Contains(stem, StringComparison.OrdinalIgnoreCase) && !title.Contains(ScratchProgram.RunMark, StringComparison.Ordinal))
+                    return program.Name;
+            }
+            return null;
+        }
+        finally { foreach (var p in running) p.Dispose(); }
+    }
 
     public string SaveAs(string path)
     {

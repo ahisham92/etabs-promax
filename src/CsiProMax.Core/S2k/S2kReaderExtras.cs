@@ -195,7 +195,9 @@ public static partial class S2kReader
             {
                 var dof = S(d, "DOF").ToUpperInvariant();
                 if (!PropertyDefs.LinkDofs.Contains(dof) || dofs.ContainsKey(dof)) continue;
-                dofs[dof] = (Math.Max(0, D(d, "TransKE", D(d, "RotKE"))), Math.Max(0, D(d, "TransCE", D(d, "RotCE"))));
+                // A fixed direction holds (EtabsLinkTables.FixedStiffness), as in SyncSapLink.
+                dofs[dof] = S(d, "Fixed").Equals("Yes", StringComparison.OrdinalIgnoreCase) ? (EtabsLinkTables.FixedStiffness, 0)
+                    : (Math.Max(0, D(d, "TransKE", D(d, "RotKE"))), Math.Max(0, D(d, "TransCE", D(d, "RotCE"))));
             }
             if (dofs.Count == 0) dofs["U1"] = (0, 0);
             try { PropertyDefs.SetLink(m, name, PropertyDefs.EngineLinkType(type), dofs); }

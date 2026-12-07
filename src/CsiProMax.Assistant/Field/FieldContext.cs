@@ -341,19 +341,44 @@ public sealed class FieldContext(CsiProgram program, string folder, ICsiLink lin
     /// named "tool name" (or <paramref name="step"/>). Gives the tool's answer, or null when it failed.
     /// <paramref name="check"/> looks at the answer and throws (<see cref="Expect"/>) when it is not what it should be.
     /// </summary>
-    public JsonNode? Tool(string name, string json = "{}", Action<JsonNode>? check = null, string? step = null) =>
-        Step(step ?? "tool " + name, () =>
+    public JsonNode? Tool(string name, string json = "{}", Action<JsonNode>? check = null, string? step = null)
+    {
+        // A tool the model's program has not is hidden from the chat there (ToolPrograms), so it is not called: the step
+        // says so and passes, and the tool counts as covered (every-command test 2026-12-06).
+        if (ToolPrograms.Refusal(name, ToolPrograms.TargetOf(Link)) is not null && _tools.ContainsKey(name))
+        {
+            StillWanted();
+            _run.Add(name);
+            Note(step ?? "tool " + name, $"hidden in {CsiProMax.Model.StructuralModel.TargetName(ToolPrograms.TargetOf(Link))}: not one of its items, so not called");
+            return null;
+        }
+        return Step(step ?? "tool " + name, () =>
         {
             var answer = Call(name, json);
             check?.Invoke(answer);
             return answer;
         });
+    }
 
     /// <summary>
     /// Runs a tool that must say no here (the analysis in the Modeler, say) and records it as ok when it refuses with a
     /// message that holds <paramref name="saying"/>, and as a failure when it goes through or refuses in other words.
     /// </summary>
-    public void Refused(string name, string json, string saying, string? step = null) =>
+    public void Refused(string name, string json, string saying, string? step = null)
+    {
+        // A step that wants another refusal of a tool hidden in this program (ToolPrograms) is left out as Tool leaves it
+        // out; one that wants the program's own refusal still calls it (every-command test 2026-12-06).
+        if (ToolPrograms.Refusal(name, ToolPrograms.TargetOf(Link)) is { } why && !why.Contains(saying, StringComparison.OrdinalIgnoreCase) && _tools.ContainsKey(name))
+        {
+            StillWanted();
+            _run.Add(name);
+            Note(step ?? $"tool {name} says no", $"hidden in {CsiProMax.Model.StructuralModel.TargetName(ToolPrograms.TargetOf(Link))}: not one of its items, so not called");
+            return;
+        }
+        RefusedStep(name, json, saying, step);
+    }
+
+    private void RefusedStep(string name, string json, string saying, string? step) =>
         Step(step ?? $"tool {name} says no", () =>
         {
             try { Call(name, json); }
@@ -365,6 +390,13 @@ public sealed class FieldContext(CsiProgram program, string folder, ICsiLink lin
             throw new FieldCheckException("it should have refused, and went through");
         });
 
+    /// <summary>Called after each tool that went through (the Engine's command test saves the .EDB after each change).</summary>
+    public Action<string, Tool>? AfterTool { get; set; }
+
+    /// <summary>Called before each tool (the SAP2000 command test saves what the model holds before a tool that puts
+    /// another model or program in its place).</summary>
+    public Action<string>? BeforeTool { get; set; }
+
     /// <summary>Runs an offered tool without recording a step, for a step that looks at the outcome itself. It counts as run.</summary>
     public JsonNode Call(string name, string json)
     {
@@ -372,6 +404,7 @@ public sealed class FieldContext(CsiProgram program, string folder, ICsiLink lin
         StillWanted();
         if (!_tools.TryGetValue(name, out var tool)) throw new FieldCheckException($"There is no tool named {name} here.");
         _run.Add(name);
+        BeforeTool?.Invoke(name);
         using var document = JsonDocument.Parse(json);
         JsonNode answer;
         try { answer = tool.Invoke(document.RootElement.Clone(), Link); }
@@ -381,6 +414,7 @@ public sealed class FieldContext(CsiProgram program, string folder, ICsiLink lin
         }
         if (WordsOf(answer).Select(w => (Text: w, Other: NamesAnotherProgram(w))).FirstOrDefault(w => w.Other is not null) is { Other: { } named } wrong)
             throw new FieldCheckException($"{name} answered in {named}'s words, and this is {Link.Program.Name}: {wrong.Text}");
+        AfterTool?.Invoke(name, tool);
         return answer;
     }
 

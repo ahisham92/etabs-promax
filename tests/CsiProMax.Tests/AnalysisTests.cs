@@ -37,6 +37,23 @@ static class AnalysisTests
 
     public static IEnumerable<(string Name, Action Body)> All()
     {
+        yield return ("analysis: deleting a shell or frame section takes its rows in the program's kept tables with it", () =>
+        {
+            // SAP2000 every-command test, 2026-12-06: the deleted CPM-S170's time-dependent and design rows stayed, so the
+            // save into the .SDB found rows for a section it no longer had.
+            var link = Frame(); var m = link.Model;
+            m.ShellSections.Add(new ShellSection { Name = "CPM-S170", Lines = m.ShellSections[0].Lines.Select(l => l.ToList()).ToList() });
+            m.FrameSections.Add(new FrameSection { Name = "CPM-B350", Lines = m.FrameSections[0].Lines.Select(l => l.ToList()).ToList() });
+            Dictionary<string, string> Row(string key, string name) => new() { [key] = name, ["TypeSize"] = "Auto" };
+            m.DefinitionTables = new() { ["Area Section Property - Time Dependent"] = [Row("Section", "CPM-S170"), Row("Section", "KEEP")] };
+            m.Kept = new() { ["sap2000|FRAME SECTION PROPERTIES 13 - TIME DEPENDENT"] = [Row("SectionName", "CPM-B350")], ["sap2000|MATERIAL PROPERTIES 03 - X"] = [Row("Material", "CPM-S170")] };
+            m.Carried = new CarriedTables { Program = "sap2000", Rows = new(StringComparer.OrdinalIgnoreCase) { ["AREA SECTION PROPERTY DESIGN PARAMETERS"] = [Row("Section", "CPM-S170")] } };
+            Run(link, "delete_definition", new { kind = "shell_section", name = "CPM-S170" });
+            Run(link, "delete_definition", new { kind = "frame_section", name = "CPM-B350" });
+            Check(m.DefinitionTables["Area Section Property - Time Dependent"].Single()["Section"] == "KEEP", "the shell section's time-dependent row is gone, another kept");
+            Check(!m.Kept.ContainsKey("sap2000|FRAME SECTION PROPERTIES 13 - TIME DEPENDENT") && m.Carried.Rows.Count == 0, "the frame section's kept row and the carried design row are gone");
+            Check(m.Kept["sap2000|MATERIAL PROPERTIES 03 - X"].Count == 1, "a material of the same name is not touched");
+        });
         yield return ("analysis: a code spectrum, a sine history and points become functions the .e2k and .s2k carry", () =>
         {
             var link = Frame();
@@ -211,7 +228,7 @@ static class AnalysisTests
             var link = Frame();
             Run(link, "define_pdelta", new { method = "iterative", iterations = 8, tolerance = 0.0005, loads = new object[] { new { pattern = "Dead", factor = 1.2 }, new { pattern = "Live", factor = 0.5 } } });
             var pd = AnalysisDefs.PDelta(ViaE2k(link.Model));
-            Check(pd.Method == "iterative" && pd.Iterations == 8 && pd.Loads.Count == 2 && pd.Loads[0] == ("Dead", 1.2), "iterative reads back: " + JsonSerializer.Serialize(pd));
+            Check(pd.Method == "iterative" && pd.Tolerance == 0.0005 && pd.Loads.Count == 2 && pd.Loads[0] == ("Dead", 1.2), "iterative reads back: " + JsonSerializer.Serialize(pd));
             Run(link, "define_pdelta", new { method = "non-iterative" });
             Check(AnalysisDefs.PDelta(ViaE2k(link.Model)).Method == "non-iterative", "non-iterative");
             Check(link.Model.Passthrough.First(s => s.Heading == AnalysisDefs.Options).Lines.Count(l => l.Contains("PDELTA")) == 1, "one PDELTA line");
@@ -227,15 +244,19 @@ static class AnalysisTests
             var joint = m.LineAssigns.First(x => m.Line(x.Label)!.Kind == LineKind.Column) is var col ? m.Line(col.Label)!.PointJ + "@" + col.Story : "";
             Run(link, "assign_object_loads", new { kind = "frame_temperature", pattern = "TEMP", objects = new[] { beam }, values = new { temperature = 25, gradient = 5 } });
             Run(link, "assign_object_loads", new { kind = "shell_temperature", pattern = "TEMP", objects = new[] { floor }, values = new { temperature = -15 } });
+            // ETABS has no strain load (request 21, 2026-12-06): refused on an ETABS model, taken on one made for SAP2000.
+            Refused(link, "assign_object_loads", new { kind = "frame_strain", pattern = "TEMP", objects = new[] { beam }, values = new { strain = 0.0002 } }, "no strain loads");
+            m.Target = ProgramOptions.Sap2000;
             Run(link, "assign_object_loads", new { kind = "frame_strain", pattern = "TEMP", objects = new[] { beam }, values = new { strain = 0.0002 } });
+            m.Target = ProgramOptions.Etabs;
             Run(link, "assign_object_loads", new { kind = "frame_point", pattern = "Live", objects = new[] { beam }, values = new { value = 40, distance = 0.25 } });
             Run(link, "assign_object_loads", new { kind = "frame_trapezoid", pattern = "Live", objects = new[] { beam }, values = new { start = 2, end = 6, from = 0, to = 1 } });
             Run(link, "assign_object_loads", new { kind = "frame_uniform", pattern = "Live", objects = new[] { beam }, values = new { value = 3 }, dir = "X" });
             Run(link, "assign_object_loads", new { kind = "joint_displacement", pattern = "Dead", objects = new[] { joint }, values = new { uz = -0.01 } });
             Run(link, "assign_object_loads", new { kind = "joint_force", pattern = "Live", objects = new[] { joint }, values = new { fx = 5, mz = 2 } });
             var back = ViaE2k(m);
-            Check(back.LineLoads.Count(l => E2kText.Value(l.Tokens, "TYPE") == "TEMP" && E2kText.Value(l.Tokens, "TEMP") == "25") == 1, "the frame temperature reads back");
-            Check(back.AreaLoads.Any(l => E2kText.Value(l.Tokens, "TYPE") == "TEMP" && E2kText.Value(l.Tokens, "TEMP") == "-15"), "the shell temperature reads back");
+            Check(back.LineLoads.Count(l => E2kText.Value(l.Tokens, "TYPE") == "TEMP" && E2kText.Value(l.Tokens, "T") == "25") == 1, "the frame temperature reads back");
+            Check(back.AreaLoads.Any(l => E2kText.Value(l.Tokens, "TYPE") == "TEMP" && E2kText.Value(l.Tokens, "T") == "-15"), "the shell temperature reads back");
             Check(back.PointLoads.Any(l => E2kText.Value(l.Tokens, "TYPE") == "GROUNDDISP" && E2kText.Value(l.Tokens, "UZ") == "-0.01"), "the ground displacement reads back");
             var s2k = S2kWriter.Write(m, "a.s2k");
             foreach (var t in new[] { "FRAME LOADS - TEMPERATURE", "AREA LOADS - TEMPERATURE", "FRAME LOADS - STRAIN", "FRAME LOADS - POINT", "JOINT LOADS - GROUND DISPLACEMENT" })

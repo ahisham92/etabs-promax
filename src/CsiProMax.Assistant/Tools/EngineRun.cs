@@ -86,6 +86,12 @@ public static class EngineRun
     private static bool _cancel;
 
     /// <summary>Settings &gt; Runs: whether a Run leaves the program open with the analysed model (Ahmed 2026-11-27, for now).</summary>
+    /// <summary>
+    /// Whether a run takes the joint results from the program's own result files (.Y) after checking one load case
+    /// against the API: Settings &gt; Runs, on by default (Ahmed 2026-12-06: the program's path is the default and fast).
+    /// </summary>
+    public static Func<bool> YFromFiles { get; set; } = () => { try { return CsiProMax.Settings.AgentSettings.Load().ResultsFromProgramFiles; } catch (Exception ex) when (ex is not OutOfMemoryException) { return true; } };
+
     public static Func<bool> KeepOpenSetting { get; set; } = () => { try { return CsiProMax.Settings.AgentSettings.Load().KeepProgramOpenAfterRun; } catch (Exception ex) when (ex is not OutOfMemoryException) { return false; } };
 
     // The pack written by the last run: of which model, at which revision (removed when the model moves on).
@@ -317,6 +323,33 @@ public static class EngineRun
                 meshed = seeded;
                 Say($"The model is as it was opened from {Path.GetFileName(source)}, so {program.Name} starts from a copy of that file, with the mesh it saved");
             }
+            string? tablesFrom = null;
+            // Opened from the engineer's .EDB and edited since, run in the version that file is of: the Engine writes the
+            // edits into a copy of it itself, with no import (Ahmed 2026-12-05 "proceed accordingly": the Engine works on
+            // the .EDB directly; another version keeps the text file). Anything the writer does not make is named and the
+            // text file goes in, as before.
+            if (meshed is null && copyName is not null && Differs(CsiInstalls.Chosen(program), _model!.Model.ProgramVersion) is null
+                && EditedSource(_model!.Model, program) is { } toEdit)
+            {
+                var (written, said) = EditIntoCopy(program, toEdit, _model!.Model, Path.Combine(folder, copyName + ScratchProgram.ModelExtension(program)));
+                lock (Gate) Lines.AddRange(said);
+                // A SAP2000 .SDB in its own version has no text-file route (Ahmed 2026-12-05 11:21 Cairo: same-version work
+                // goes into the program's file directly, with nothing missing): what the writer does not make stops the run.
+                if (written is null && program == CsiProgram.Sap2000) { Fail(said.Count > 0 ? said[0].Replace(", so the model goes in as its text file.", ", so the run is not started.") : $"The changes could not be written into a copy of {Path.GetFileName(toEdit)}, so the run is not started."); return; }
+                if (written is not null)
+                {
+                    meshed = written;
+                    Say($"The edits went straight into a copy of {Path.GetFileName(toEdit)}, so {program.Name} opens it with no import");
+                }
+                // What the file writer does not make yet goes into a copy of the engineer's file through the program's
+                // own tables once it has opened it (Ahmed 2026-12-05: no text file import for the same version).
+                else if (SeedCopy(toEdit, Path.Combine(folder, copyName + ScratchProgram.ModelExtension(program))) is { } seededForTables)
+                {
+                    meshed = seededForTables;
+                    tablesFrom = toEdit;
+                    Say($"{program.Name} opens a copy of {Path.GetFileName(toEdit)}, and the edits go into it through its own tables, with no import");
+                }
+            }
             // Opened from the engineer's .EDB and edited since: that file, with its mesh, is the base the edits go into.
             if (meshed is null && meshBase is not null && !File.Exists(meshBase) && EditedSource(_model!.Model, program) is { } edited) SeedCopy(edited, meshBase);
             if (meshed is not null && meshBase is not null) MeshedDelta.Remove(meshBase);
@@ -336,6 +369,25 @@ public static class EngineRun
                 var open = ctx.Steps.FirstOrDefault(s => !s.Ok && !s.Skipped && s.Name.StartsWith("open ", StringComparison.Ordinal));
                 Fail(open is not null ? $"{program.Name} could not open the model: {open.Detail}" : $"{program.Name} could not be started with the model. {Failed(ctx)}");
                 return;
+            }
+            if (tablesFrom is not null && !Cancelled())
+            {
+                try
+                {
+                    Say($"Putting the edits into {program.Name}'s tables");
+                    var said = LiveBridge.PutModel(window.Link, CsiProMax.ProgramFiles.EdbSave.Open(tablesFrom), _model!.Model);
+                    lock (Gate) Lines.Add($"The edits went into a copy of {Path.GetFileName(tablesFrom)} through {program.Name}'s own tables: {said}.");
+                }
+                catch (Exception ex) when (ex is EtabsException or IOException or InvalidDataException or InvalidOperationException or ArgumentException)
+                {
+                    // Never a run with part of the edits: the text file goes in, whole, and the report says why.
+                    lock (Gate) Lines.Add($"NOT DIRECT: the edits could not go into {Path.GetFileName(tablesFrom)} through {program.Name}'s tables ({ex.Message}), so the model went in as its text file. Please report this.");
+                    try { window.Close(); } catch (Exception closeEx) when (closeEx is not OutOfMemoryException) { }
+                    meshed = null;
+                    foreach (var line in ClearCopy(folder, copyName!)) lock (Gate) Lines.Add(line);
+                    window = ScratchProgram.Start(program, ctx, file, asIs: false, name: copyName);
+                    if (window is null) { Fail($"{program.Name} could not be started with the model. {Failed(ctx)}"); return; }
+                }
             }
             lock (Gate) { _starts++; _window = window; }
             // The version this copy is saved by, so a later run in another version does not open it again (SavedByOther).
@@ -572,9 +624,13 @@ public static class EngineRun
                     var analysedFile = AnalysedStampFile(folder, copyName);
                     DateTime? analysedAt = File.Exists(analysedFile) ? File.GetLastWriteTimeUtc(analysedFile) : null;
                     numeric = new NumericResults.Writer(resultsFolder, AnalysedStampOf(folder, copyName) ?? stamp, caseNames, what => mon.Progress("results", what), analysedAt, Path.Combine(folder, "results read trace.txt"));
+                    // The joint results from the program's own result files when they are the program's (Ahmed 2026-12-06,
+                    // Structa's reader): checked against one load case read through the API first (YJointResults).
+                    if (program.Key == "etabs" && YFromFiles()) numeric.YModel = Path.Combine(folder, copyName + ScratchProgram.ModelExtension(program));
                     try
                     {
                         numericCalls = numeric.Probe(window.Link, wantedCalls);
+                        if (numeric.YNote is { } yNote) { lock (Gate) Lines.Add(yNote); Say(yNote); }
                         // Said now, not after the tables: a call that did not work is read as a table, which takes far longer.
                         foreach (var f in numeric.Failures) lock (Gate) Lines.Add("Not read by numbers (read as a table instead): " + f);
                         // The disk the results need against what is free, said before the long read (gap list 2026-12-02).
@@ -1394,6 +1450,32 @@ public static class EngineRun
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or JsonException) { return null; }
     }
+
+    /// <summary>
+    /// Writes the edited model into a copy of the engineer's own model file, with no program (ETABS .EDB only, in the
+    /// format the writer knows): the copy is read back and must be the model, or nothing is kept. The path is null when
+    /// the writer does not make every change, and the lines then say which, for the run's report.
+    /// </summary>
+    internal static (string? Path, List<string> Lines) EditIntoCopy(CsiProgram program, string source, StructuralModel model, string copy)
+    {
+        // ETABS and SAP2000, and SAFE once its own saves prove the writer (EdbEdits.SafeProven, Ahmed 2026-12-05).
+        if (program != CsiProgram.Etabs && program != CsiProgram.Sap2000 && !(program == CsiProgram.Safe && CsiProMax.ProgramFiles.EdbEdits.SafeProven)) return (null, []);
+        try
+        {
+            var r = program == CsiProgram.Sap2000
+                ? Same(CsiProMax.ProgramFiles.SdbSave.Save(source, model, copy))
+                : Same(CsiProMax.ProgramFiles.EdbSave.Save(source, model, copy));
+            if (r.Written) return (copy, [$"The Engine wrote {r.Edits.Count} change(s) into a copy of {Path.GetFileName(source)} itself: {string.Join("; ", r.Edits.Take(8))}{(r.Edits.Count > 8 ? " ..." : "")}"]);
+            return (null, r.Refused.Count == 0 ? [] : [$"The Engine could not write every change into {Path.GetFileName(source)} itself ({string.Join("; ", r.Refused.Take(4))}{(r.Refused.Count > 4 ? " ..." : "")}), so the model goes in as its text file."]);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException or InvalidOperationException or ArgumentException or KeyNotFoundException)
+        {
+            return (null, [$"The Engine could not write the changes into {Path.GetFileName(source)} itself ({ex.Message}), so the model goes in as its text file."]);
+        }
+    }
+
+    private static (bool Written, IReadOnlyList<string> Edits, IReadOnlyList<string> Refused) Same(CsiProMax.ProgramFiles.EdbSave.Result r) => (r.Written, r.Edits, r.Refused);
+    private static (bool Written, IReadOnlyList<string> Edits, IReadOnlyList<string> Refused) Same(CsiProMax.ProgramFiles.SdbSave.Result r) => (r.Written, r.Edits, r.Refused);
 
     /// <summary>Copies the engineer's file to the run copy's name (the engineer's file is only read); null when it cannot.</summary>
     internal static string? SeedCopy(string source, string copy)

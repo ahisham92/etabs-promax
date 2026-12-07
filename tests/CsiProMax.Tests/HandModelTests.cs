@@ -47,6 +47,30 @@ static class HandModelTests
 
     public static IEnumerable<(string Name, Action Body)> All()
     {
+        yield return ("hand model: aligning a joint keeps the beam's label and takes the joint's support and the column above with it (SAP2000 button test F, 2026-12-06)", () =>
+        {
+            var m = Grid();
+            Ok(m, "add_beams", """{"lines":[[0,0,6,0]],"stories":["L1"],"section":"ConcBm"}""");
+            Ok(m, "add_columns", """{"points":[[6,0]],"stories":["L2"],"section":"ConcCol"}""");
+            var beam = m.Model.LineAssigns.Single(a => a.Story == "L1").Label;
+            Ok(m, "align_joints", """{"mode":"y","joints":[[6,0,"L1"]],"value":0.5}""");
+            var l = m.Model.Line(beam)!;
+            Equal(0.5, m.Model.Point(l.PointJ)!.Y, "the beam's end moved");
+            var col = m.Model.Line(m.Model.LineAssigns.Single(a => a.Story == "L2").Label)!;
+            Equal(0.5, m.Model.Point(col.PointI)!.Y, "the column above stands on the moved joint");
+            Equal(0.0, m.Model.Point(col.PointJ)!.Y, "its top stays");
+        });
+        yield return ("hand model: merging two corners of one floor leaves a triangle that names each joint once (SAP2000 button test G, 2026-12-06)", () =>
+        {
+            var m = Grid();
+            Ok(m, "add_slabs", """{"outlines":[[[0,0],[6,0],[6,5],[0,5]]],"stories":["L1"],"section":"Slab1"}""");
+            var a = m.Model.Areas.Single();
+            Ok(m, "merge_joints", $$"""{"joints":["{{a.PointNames[0]}}","{{a.PointNames[1]}}"],"tolerance":6.01}""");
+            var b = m.Model.Areas.Single();
+            Equal(3, b.PointNames.Count, "corners left");
+            Equal(3, b.PointNames.Distinct().Count(), "each joint once");
+            Equal(3, b.StoriesBelow.Count, "one story offset per corner");
+        });
         yield return ("hand model: the window draws with the chat's own tools, on one story or all", () =>
         {
             var m = Grid();
@@ -161,7 +185,7 @@ static class HandModelTests
             AreaObject A(int i) => m.Model.Area(a[i].Split('@')[0])!;
             Check(A(0).Kind == AreaKind.Floor && A(0).StoriesBelow.All(b => b == 0) && a[0].EndsWith("@L1"), "corners on one level make a floor on it");
             Check(A(1).Kind == AreaKind.Wall && A(1).StoriesBelow.SequenceEqual([2, 2, 0, 0]) && a[1].EndsWith("@L2"), "upright, a wall: one object from the base to L2");
-            Check(A(2).Kind == AreaKind.Ramp && A(2).StoriesBelow.SequenceEqual([1, 1, 0, 0]) && a[2].EndsWith("@L1"), "sloped, a ramp");
+            Check(A(2).Kind == AreaKind.Wall && A(2).StoriesBelow.SequenceEqual([1, 1, 0, 0]) && a[2].EndsWith("@L1") && a[2].StartsWith('W') && S(2).Section == "Slab1", "sloped, a wall with the section given, as ETABS 23.2 keeps it (no ramp object, R41)");
             Check(A(3).Kind == AreaKind.Wall && A(3).StoriesBelow.SequenceEqual([2, 2, 0]), "a three-cornered wall too");
             Check(A(4).Kind == AreaKind.Floor && A(4).StoriesBelow.SequenceEqual([1, 1, 0, 0]), "14 degrees from level is within the 20: a sloped floor, from the base to L1");
             Check(S(1).Section == "Wall1" && S(3).Section == "Wall1" && S(0).Section == "Slab1" && S(2).Section == "Slab1" && S(4).Section == "Slab1", "the walls take the wall section, the floors and the ramp the other");
@@ -173,7 +197,7 @@ static class HandModelTests
             Check(Error(m, "add_areas_by_points", """{"areas":[[[0,0,3],[6,0,3],[6,5,3]]],"section":"Nope"}""").Contains("no slab or wall section"), "the section must be there");
 
             var back = CsiProMax.E2k.E2kReader.Read(CsiProMax.E2k.E2kWriter.Write(m.Model));
-            Check(back.Lines.Exists(l => l.Kind == LineKind.Brace && l.StoriesBelowI == 2) && back.Lines.Exists(l => l.Kind == LineKind.Beam && l.StoriesBelowI == 1) && back.Areas.Exists(x => x.Kind == AreaKind.Wall && x.StoriesBelow.SequenceEqual([2, 2, 0, 0])) && back.Areas.Exists(x => x.Kind == AreaKind.Ramp),
+            Check(back.Lines.Exists(l => l.Kind == LineKind.Brace && l.StoriesBelowI == 2) && back.Lines.Exists(l => l.Kind == LineKind.Beam && l.StoriesBelowI == 1) && back.Areas.Exists(x => x.Kind == AreaKind.Wall && x.StoriesBelow.SequenceEqual([2, 2, 0, 0])) && back.Areas.Exists(x => x.Kind == AreaKind.Wall && x.StoriesBelow.SequenceEqual([1, 1, 0, 0])),
                 "the .e2k keeps them across their stories");
         });
 

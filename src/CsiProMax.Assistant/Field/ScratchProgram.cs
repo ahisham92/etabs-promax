@@ -532,6 +532,9 @@ public sealed class ScratchProgram : IScratchWindow
     /// <summary>How long opening the model file, or saving the scratch model, may take.</summary>
     public static TimeSpan FileTimeout { get; set; } = TimeSpan.FromMinutes(3);
 
+    /// <summary>How long a text model file (.e2k, .s2k, .f2k) may take to open: it is imported, not just read.</summary>
+    public static TimeSpan TextOpenTimeout { get; set; } = TimeSpan.FromMinutes(10);
+
     private readonly CsiProgram _program;
     private ComEtabs? _com;
     private dynamic? _app;
@@ -901,7 +904,7 @@ public sealed class ScratchProgram : IScratchWindow
                 }, $"{name} did not finish starting a blank model within {FileTimeout.TotalMinutes:0} minutes. A message may be waiting in its window.");
                 // NewBlank takes no story height in SAFE: the one story is moved to the file's level when it is not there.
                 var level = F2kRebuild.FloorLevelOf(text);
-                var stories = level is null ? "" : Convert.ToString(Ask(FileTimeout, "put the story at the file's level", m => SafeStory.AtLevel(m, level.Value, height),
+                var stories = level is null ? "" : Convert.ToString(Ask(FileTimeout, "put the story at the file's level", m => SafeStory.AtLevel(m, level.Value, height) + (_program.Key == CsiProgram.Safe.Key ? SafeStory.Datum(m, level.Value) : ""),
                     $"{name} did not answer within {FileTimeout.TotalMinutes:0} minutes. A message may be waiting in its window.")) ?? "";
                 return $"blank, in {ComEtabs.UnitNames[units - 1]}{BlankUnits}, {stories}";
             }
@@ -914,8 +917,11 @@ public sealed class ScratchProgram : IScratchWindow
             // The program that saved it may still hold it for a moment (0.4.60 full test: the second SAP2000 asked for a file
             // to open, for the .sdb the first had just written): it is opened only once no one holds it, at most 60 s.
             ScratchDialogs.WaitUntilFree(modelFile, TimeSpan.FromSeconds(60));
-            var answer = Convert.ToInt32(Ask(FileTimeout, "open the file", m => m.File.OpenFile(Path.GetFullPath(modelFile)),
-                $"{name} did not finish opening the file within {FileTimeout.TotalMinutes:0} minutes. A message may be waiting in its window."));
+            // A text file is imported, which takes an older program on a slow PC longer than its own file (SAP2000 24 had not
+            // finished the Modeler's .s2k after 3 minutes, colleague's run 2026-12-05, its start alone took 162 s).
+            var openLimit = string.Equals(Path.GetExtension(modelFile), ModelExtension(_program), StringComparison.OrdinalIgnoreCase) || FileTimeout >= TextOpenTimeout ? FileTimeout : TextOpenTimeout;
+            var answer = Convert.ToInt32(Ask(openLimit, "open the file", m => m.File.OpenFile(Path.GetFullPath(modelFile)),
+                $"{name} did not finish opening the file within {openLimit.TotalMinutes:0} minutes. A message may be waiting in its window."));
             // The .sdb the first SAP2000 saved from the Modeler's .s2k may still be held for a moment after that SAP2000
             // closed (0.4.57 candidate run, 2026-11-26: answer 1 once, the run before took it): it is tried again.
             for (var again = 0; answer != 0 && again < 3 && string.Equals(Path.GetExtension(modelFile), ModelExtension(_program), StringComparison.OrdinalIgnoreCase); again++)
@@ -1048,6 +1054,7 @@ public sealed class ScratchProgram : IScratchWindow
             }) is null && _left) return false;
 
         // The Modeler's model, built in the blank model through the API, and saved: what the program's part then checks.
+        List<string> refusedFloors = [];
         if (build && ctx.Step($"build the Modeler's model from {Path.GetFileName(modelFile)} in it through the API", () =>
         {
             // First as SAFE's own File > Import does it, table by table; the object calls only when that brought nothing in.
@@ -1066,8 +1073,17 @@ public sealed class ScratchProgram : IScratchWindow
                 if (held > 0) again = StartBlank();
                 if (tables is not null) { tables["objects"] = held; tables["of_the_file"] = wanted; if (again.Length > 0) tables["started_again"] = again; }
                 try { built = F2kRebuild.Build(Link, text); }
-                catch (EtabsException ex) { throw new EtabsException($"{ex.Message} Before that, {name}'s tables did not bring in every object: {tables?.ToJsonString()}"); }
+                catch (EtabsException ex) { throw new EtabsException($"{ex.Message} Before that, {name}'s tables did not bring in every object: {F2kRebuild.ImportVerdict(tables)}"); }
                 if (built is JsonObject o) o["tables_first"] = tables;
+            }
+            // Floors the program refused no longer end the build (the colleague's SAFE 22.7/23.1 field test, 0.4.110,
+            // 2026-12-05: one refused floor left no scratch model, so no one-change save and no reference data came
+            // back). What went in stays and is saved; the refusals are a FAIL step of their own below, and the model as
+            // the program holds it is saved with its own text export, so the next zip shows why.
+            if (built is JsonObject b && b["refused_floors"] is JsonArray r && r.Count > 0)
+            {
+                refusedFloors = r.Select(x => x?.ToString() ?? "").ToList();
+                b["floors_refused_capture"] = FloorsRefusedCapture(ctx, name, refusedFloors);
             }
             ctx.Facts["safe.built"] = 1;
             // Saved in the file's units, so the model keeps the engineer's (Program Control CurrUnits, SAFE 20.1, 0.4.76).
@@ -1077,13 +1093,23 @@ public sealed class ScratchProgram : IScratchWindow
             return built;
         }) is null) return false;
 
+        // The floors the program refused, failed on their own: the build step above passed for what went in, and every
+        // step after it still runs on that model (colleague's SAFE field test, 0.4.110, 2026-12-05).
+        if (refusedFloors.Count > 0)
+            ctx.Fail($"every floor of {Path.GetFileName(modelFile)} goes in through the API",
+                $"{name} refused {refusedFloors.Count} floor(s); the rest of the model was built and saved, and the model as it stood is in "
+                + $"{ProgramFileSamples.FolderName}\\...\\{ModellingCaptures.EditsFolder}\\{FloorsRefusedFolder}: " + string.Join(" | ", refusedFloors.Take(6))
+                + (refusedFloors.Count > 6 ? $" | and {refusedFloors.Count - 6} more" : ""));
+
         // SAFE's API reads design strips and has no call to draw them: they go in through its strip table. A strip
         // table SAFE does not take fails this step only; the rest of SAFE's part still runs on the model built above.
         if (build && ctx.Step($"put the Modeler's design strips in through {name}'s table '{F2kRebuild.StripTable}' (its API cannot draw strips)", () =>
         {
             var strips = F2kRebuild.BuildStrips(Link, text);
             ctx.Facts["safe.strips_built"] = strips;
-            var answer = Convert.ToInt32(Ask(FileTimeout, "save the scratch model", m => m.File.Save(target),
+            // Saved in the file's units here too: the strips go in through the tables, which may leave other present units
+            // (SAFE 20.1, the colleague's 2026-12-05 run: the engineer's "lb, in, F" came back "kip, in, F" in Program Control).
+            var answer = Convert.ToInt32(Ask(FileTimeout, "save the scratch model", m => { UnitsAsFile((object)m, F2kRebuild.UnitsOf(text)); return m.File.Save(target); },
                 $"{name} did not finish saving the scratch model within {FileTimeout.TotalMinutes:0} minutes. A message may be waiting in its window."));
             if (answer != 0) throw new EtabsException($"{name} could not save the scratch model after the strips (it answered {answer}).");
             return $"{name} lists {strips} design strips";
@@ -1100,6 +1126,35 @@ public sealed class ScratchProgram : IScratchWindow
             });
         else ctx.Skip("reach the scratch window by its process id, as the Tools menu does", "its process could not be told apart from the other windows of the program");
         return true;
+    }
+
+    /// <summary>The folder, under the version's one-change saves, that holds the model as it stood when floors were refused.</summary>
+    internal const string FloorsRefusedFolder = "00 floors refused";
+
+    /// <summary>
+    /// The scratch model as the program holds it right after it refused floors, saved as its own file with the program's
+    /// own text export (.f2k for SAFE), in program-files\&lt;program&gt;-&lt;version&gt;\edits\00 floors refused: what the
+    /// program made of the build, so the next zip shows why it refused (Ahmed 2026-12-06, the colleague's next run is
+    /// the last). Never throws: what could not be made is said. The caller saves the scratch model under its own name after.
+    /// </summary>
+    private string FloorsRefusedCapture(FieldContext ctx, string name, List<string> refused)
+    {
+        try
+        {
+            var version = Link.Info().Version;
+            var folder = Path.Combine(ProgramFileSamples.FolderFor(ctx.Folder, _program, version), ModellingCaptures.EditsFolder, FloorsRefusedFolder);
+            Directory.CreateDirectory(folder);
+            var file = Path.Combine(folder, "cpm-field-test-floors-refused" + ModelExtension(_program));
+            var answer = Convert.ToInt32(Ask(FileTimeout, "save the model as it stood when floors were refused", m => m.File.Save(file),
+                $"{name} did not finish saving within {FileTimeout.TotalMinutes:0} minutes."));
+            var said = File.Exists(file) ? $"saved ({new FileInfo(file).Length / 1024} KB, answered {answer})" : $"not saved (answered {answer}, no file)";
+            var gather = new ReferenceData.Gather(_program, Link, Path.Combine(ctx.Folder, ReferenceData.FolderName, _program.Name), file, ProcessId);
+            said += "; " + ProgramFileSamples.Export(gather, ModellingCaptures.TextTypes(_program), Path.ChangeExtension(file, RealModelField.TextKinds(_program)[0]), "text export");
+            File.WriteAllText(Path.Combine(folder, "refused.md"), $"# Floors {name} refused\n\n{said}\n\n" + string.Join("\n", refused.Select(x => "- " + x)) + "\n",
+                new System.Text.UTF8Encoding(false));
+            return said;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { return $"not made ({ex.GetType().Name}: {ex.Message})"; }
     }
 
     /// <summary>The scratch model's name: "cpm-field-test-" and six characters no other run has.</summary>
@@ -1160,7 +1215,12 @@ public sealed class ScratchProgram : IScratchWindow
         _left = true;
         // A picture of this very window while whatever holds it is still showing, before the step gives up on it.
         if (FailurePictures.WorkFolder is { } folder && ProcessId > 0) FailurePictures.Take(folder, _program, ProcessId, what + " did not answer");
-        throw new EtabsException(late);
+        // The windows the program shows then, by their titles, so the report names the box that held it (SAP2000 24 did
+        // not finish opening the Modeler's .s2k within 3 minutes, colleague's run 2026-12-05, and nothing said why).
+        var shown = "";
+        try { shown = ProcessId > 0 ? string.Join("; ", ScratchDialogs.Of(ProcessId).Select(w => $"'{w.Title}'").Distinct()) : ""; }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { }
+        throw new EtabsException(late + (shown.Length > 0 ? $" {_program.Name}'s windows then: {shown}." : ""));
     }
 
     /// <summary>
@@ -1452,20 +1512,12 @@ public sealed class ScratchProgram : IScratchWindow
     {
         var found = new HashSet<int>();
         if (!OperatingSystem.IsWindows()) return found;
-        try
-        {
-            var info = new ProcessStartInfo("powershell.exe") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true };
-            foreach (var a in new[] { "-NoProfile", "-NonInteractive", "-Command",
-                         "Get-CimInstance Win32_Process | Where-Object { $_.Name -in 'ETABS.exe','SAP2000.exe','SAFE.exe' } | ForEach-Object { \"$($_.ProcessId)|$($_.ParentProcessId)|$($_.CommandLine)\" }" }) // ETABS itself
-                info.ArgumentList.Add(a);
-            using var ps = Process.Start(info);
-            if (ps is null) return found;
-            var output = ps.StandardOutput.ReadToEnd();
-            ps.WaitForExit(15000);
-            foreach (var line in output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-                if (OrphanLine(line, ParentAlive) is { } pid) found.Add(pid);
-        }
-        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException) { }
+        // Within 30 seconds or not at all (HiddenPowerShell): a process list that never answered held a SAFE field test at Step 0.
+        var output = HiddenPowerShell.Output(
+            "Get-CimInstance Win32_Process -OperationTimeoutSec 20 | Where-Object { $_.Name -in 'ETABS.exe','SAP2000.exe','SAFE.exe' } | ForEach-Object { \"$($_.ProcessId)|$($_.ParentProcessId)|$($_.CommandLine)\" }", // ETABS itself
+            TimeSpan.FromSeconds(30));
+        foreach (var line in output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            if (OrphanLine(line, ParentAlive) is { } pid) found.Add(pid);
         return found;
     }
 

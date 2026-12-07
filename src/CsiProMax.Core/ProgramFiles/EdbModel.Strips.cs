@@ -1,0 +1,68 @@
+using System.Globalization;
+
+namespace CsiProMax.ProgramFiles;
+
+/// <summary>
+/// Design strips (Draw > Draw Design Strips) read from an .edb as ETABS 23.2 writes them in its text file: the sixth list
+/// of section 4 (S_PTStressCheckData). Learnt from the run copy's N07-N12 (2026-12-05) against ETABS's own export of each:
+/// STRIP "CPM-STRIP2" STORY "LVL 02-TOC" NUMSEGS 1 POINT "760" WALEFT 1 WARIGHT 1 AUTOWIDEN "No", then POINT "762" WBLEFT
+/// WBRIGHT, from the strip's two joints (field 6, places in the joint list), its story (field 42) and its segment's widths
+/// (fields 6-9, N12 the start's left 1.2); and its design overwrites line. Before this a strip the Engine wrote did not
+/// read back (every-button test 2026-12-06: CPM-STRIP). Only what the captures showed is read: a strip of one segment,
+/// and the overwrites line only for the design values every capture held (Column, RLLF, design Yes, PT ignored No, cover
+/// from the preferences, layer A, no auto widen), which are the ones the writer gives a new strip (EdbEdits.AddStrip).
+/// </summary>
+public static partial class EdbModel
+{
+    internal const int StripList = 5;
+
+    internal sealed partial class Writer
+    {
+        List<Value> Strips4 => s4?.Items is { Count: > StripList } ? Records(s4, StripList) : [];
+
+        /// <summary>A strip of one segment on two joints the file has, or null.</summary>
+        (string Name, string Story, string A, string B, Value Segment)? OneSegmentStrip(Value s)
+        {
+            var f = s.Items!;
+            // SAFE 20.1's strip (format 19.16) keeps no story of its own: it is its joints' (a strip added through its
+            // Strip Object Connectivity table, safe20-edits6/01, Ehab 2026-12-06).
+            var safe20 = program.Trim() == "SAFE" && f.Count <= 42;
+            if ((f.Count <= 42 && !safe20) || f[5].Items is not [{ } segment] || f[6].Items is not [var ja, var jb]) return null;
+            if (ja.Number < 1 || ja.Number > joints.Count || jb.Number < 1 || jb.Number > joints.Count) return null;
+            var (a, b) = (Where(joints[(int)ja.Number - 1]), Where(joints[(int)jb.Number - 1]));
+            return (s.Field("Name")!.Text, safe20 ? a.Story : Story(f[42].Number), a.Point, b.Point, segment);
+        }
+
+        void StripObjects()
+        {
+            var strips = Strips4.Select(OneSegmentStrip).Where(x => x is not null).Select(x => x!.Value).ToList();
+            if (strips.Count == 0) return;
+            Heading("STRIP GEOMETRY");
+            foreach (var (name, story, a, b, g) in strips)
+            {
+                Line("STRIP", Q(name), "STORY", Q(story), "NUMSEGS", "1", "POINT", Q(a), "WALEFT", N(D(g, 6)), "WARIGHT", N(D(g, 7)), "AUTOWIDEN", Q("No"));
+                Line("STRIP", Q(name), "STORY", Q(story), "POINT", Q(b), "WBLEFT", N(D(g, 8)), "WBRIGHT", N(D(g, 9)));
+            }
+        }
+
+        void StripOverwrites()
+        {
+            var lines = new List<string[]>();
+            foreach (var s in Strips4)
+            {
+                if (OneSegmentStrip(s) is not { } strip) continue;
+                var f = s.Items!;
+                // The design values of every captured strip (N07-N12 and the strip series): fields 2, 3, 4, 7, 9-12, 31 and
+                // 35 at 1, field 8 at 0. Another value's word is not known yet, so such a strip has no line here.
+                if (new[] { 2, 3, 4, 7, 9, 10, 11, 12, 31, 35 }.Any(k => f[k].Number != 1) || f[8].Number != 0) continue;
+                var bar = f[14].Number;
+                if (bar < 1 || bar > materials.Count) continue;
+                lines.Add(["SLABSTRIPDESIGNOVERWRITES", Q(strip.Name), Q(strip.Story), "LAYER", Q("A"), "DESIGNTYPE", Q("Column"), "RLLF", N(D(s, 37)),
+                    "DESIGN", Q("Yes"), "IGNOREPT", Q("No"), "REBARMAT", Q(materials[(int)bar - 1]), "COVERTYPE", Q("Preferences")]);
+            }
+            if (lines.Count == 0) return;
+            Heading("CONCRETE SLAB DESIGN OVERWRITES - STRIP BASED");
+            foreach (var l in lines) Line(l);
+        }
+    }
+}

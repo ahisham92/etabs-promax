@@ -1,4 +1,5 @@
 using System.Globalization;
+using CsiProMax.Model;
 using static CsiProMax.ProgramFiles.RecordLayouts;
 
 namespace CsiProMax.ProgramFiles;
@@ -34,10 +35,11 @@ public static partial class EdbModel
         new("POINT ASSIGNS", "POINTASSIGN", "INCLUDEINANALYSISMESH", "Joint", "field 48", "1 Yes; a joint with 0 and no restraint is not written"),
         new("POINT ASSIGNS", "POINTASSIGN", "USERJOINT", "Joint", "field 15", "1 Yes"),
         new("POINT OBJECT LOADS", "POINTLOAD", "FORCE", "JointForceLoad", "field 2, field 4, field 5", "pattern place; FX FY FZ MX MY MZ (those not 0); field 5 1 is the program's own (automatic wind) and not written"),
-        new("LINE ASSIGNS", "LINEASSIGN", "line story", "Frame", "LineBay, Story, Kind2", "bay place in the list Kind2 names (1 column, 2 beam, 3 brace)"),
+        new("POINT OBJECT LOADS", "POINTLOAD", "GROUNDDISP", "JointGroundDisplacementLoad", "field 2, field 4", "pattern place; UX UY UZ RX RY RZ (those not 0), in the joint's second list (L09)"),
+        new("LINE ASSIGNS", "LINEASSIGN", "line story", "Frame", "LineBay, Story, Kind2", "bay place in the list Kind2 names (1 column, 2 beam, 3 brace, 4 null line)"),
         new("LINE ASSIGNS", "LINEASSIGN", "SECTION", "Frame", "Section", "1-based place in the frame sections"),
         new("LINE ASSIGNS", "LINEASSIGN", "PROPMOD*", "FrameModifier", "field 10", "A As2 As3 J I22 I33 M W, those not 1"),
-        new("LINE ASSIGNS", "LINEASSIGN", "LENGTHOFFI LENGTHOFFJ", "Frame", "AutoOffset, the 8 bytes after it, OffsetJ", "written when AutoOffset is 0; the bytes and OffsetJ are ratios of Length"),
+        new("LINE ASSIGNS", "LINEASSIGN", "LENGTHOFFI LENGTHOFFJ", "Frame", "AutoOffset, the 8 bytes after it, OffsetJ; format 17: the 24 bytes after it", "written when AutoOffset is 0; the bytes and OffsetJ are ratios of Length; format 17 also RIGIDZONE, the third double, when not 0"),
         new("LINE ASSIGNS", "LINEASSIGN", "ANG", "Frame", "Angle", "degrees, written when not 0"),
         new("LINE ASSIGNS", "LINEASSIGN", "CARDINALPT", "Frame", "CardinalPoint", "written when not 10"),
         new("LINE ASSIGNS", "LINEASSIGN", "MAXSTASPC / MINNUMSTA", "Frame", "StationBySpacing, MaxStaSpacing, MinNumSta", "1 spacing, 0 number"),
@@ -50,14 +52,15 @@ public static partial class EdbModel
         new("AREA ASSIGNS", "AREAASSIGN", "PIER", "Shell", "Pier", "1-based place in the piers"),
         new("AREA ASSIGNS", "AREAASSIGN", "DIAPH", "Shell", "Diaphragm", "1-based place in the diaphragms"),
         new("AREA ASSIGNS", "AREAASSIGN", "ANG", "Shell", "Angle", "degrees, written when not 0"),
-        new("AREA ASSIGNS", "AREAASSIGN", "OBJMESHTYPE", "Shell", "WallMesh, field 40", "-2 AUTOMESH; a floor with field 40 not 0 writes none; else DEFAULT"),
+        new("AREA ASSIGNS", "AREAASSIGN", "OBJMESHTYPE", "Shell", "WallMesh, field 40", "wall: -2 AUTOMESH, -1 AUTOMESH MESHVERT field 50 MESHHORIZ field 49, else DEFAULT; floor field 40: 0 DEFAULT, -2 NOAUTOMESH, -3 MESHN1XN2 fields 46 47, -4 AUTOMESH MESHAT fields 41 42, MAXMESHSIZE field 45 when field 44 is 1, 5 none"),
+        new("AREA ASSIGNS", "AREAASSIGN", "ADDRESTRAINT", "Shell", "field 52", "a floor 1 Yes, 0 No (format 26 has no such byte: Yes); a wall always Yes"),
         new("AREA ASSIGNS", "AREAASSIGN", "CARDINALPOINT", "Shell", "InsertionTop", "1 TOP, 0 MIDDLE"),
         new("FRAME OBJECT LOADS", "LINELOAD", "TEMP", "TemperatureLoad", "LoadPattern, T", "LC pattern, T"),
         new("FRAME OBJECT LOADS", "LINELOAD", "UNIFF UNIFM TRAPF TRAPM", "FrameDistributedLoad", "ForceOrMoment, Dir, field 7, RDStart, RDEnd, FStart, FEnd", "1 force 2 moment; Dir 1 2 3 local, 6 GRAV; field 7 1 uniform"),
         new("SHELL OBJECT LOADS", "AREALOAD", "UNIFLOADSET", "Shell", "LoadSet (four bytes); format 26: the last byte of the Hinge record", "1-based place in the shell uniform load sets"),
         new("SHELL OBJECT LOADS", "AREALOAD", "TEMP", "ShellTemperatureLoad", "LoadPattern, T", "LC pattern, T"),
         new("SHELL OBJECT LOADS", "AREALOAD", "UNIFF", "ShellUniformLoad", "LoadPattern, Dir, Load", "Dir 6 GRAV"),
-        new("SHELL OBJECT LOADS", "AREALOAD", "NONUNIF", "ShellNonUniformLoad", "LoadPattern, A, B, C, D, Dir, Restriction", "Restriction 0 All"),
+        new("SHELL OBJECT LOADS", "AREALOAD", "NONUNIF", "ShellNonUniformLoad", "LoadPattern, A, B, C, D, Dir, Restriction", "Restriction 0 All, 1 Zero Negative"),
         new("DEVELOPED ELEVATIONS", "ELEVATION", "name PTCOORDS", "DevelopedElevation", "Name, fields 6 and 7", "x and y lists, written as singles"),
         new("PROJECT INFORMATION", "PROJECTINFO", "COMPANYNAME MODELNAME", "ProjectInformation", "Title1, Title2", "the same fields as TITLE1 and TITLE2"),
         new("LOG", "STARTCOMMENTS", "the lines", "section 11", "its first text", "one line each"),
@@ -67,12 +70,14 @@ public static partial class EdbModel
     /// <summary>Items of the program's text file this version does not read from the .edb yet, with why.</summary>
     public static readonly IReadOnlyList<string> Unread =
     [
-        "LINEASSIGN LENGTHOFFI/J in Frame format 17 (23.x): no file of that format has a user offset, so the place of OffsetJ is not proven",
-        "AREAASSIGN ADDRESTRAINT on floors and TRANSFORMSTIFFNESSFOROFFSETS: only one value of each seen in a way that ties it to no field",
+        "LINEASSIGN RIGIDZONE in Frame format 16 and older: only format 17 has shown a user rigid zone factor (tables-a)",
+        "AREAASSIGN TRANSFORMSTIFFNESSFOROFFSETS: only \"No\" seen, so it ties to no field",
+        "AREAASSIGN MESHAT of a floor's auto mesh: fields 41 and 42 are 1 in every file seen, so which is BEAMS and which WALLS, and whether field 43 is GRIDS, is not proven by a 0",
         "LINEASSIGN COLSPLICEHEIGHT: only 0 seen, so the height field (the double after ColumnSplice) is not proven by a value",
         "line, area and point loads in directions other than those seen (local 1 2 3 and gravity)",
-        "LOADCASE MAXMODES ... EIGENSHIFTFREQ EIGENCUTOFF EIGENTOL of an eigen case: the shift and cutoff are fields 4 and 5 of SolutionControl in an order no file proves (both 0 everywhere)",
         "SHELLPROP ONEWAYLOADDIST \"No\": only the \"Yes\" of a membrane slab is seen (field 5 of the shell property)",
+        "DIMLINE DEFAULTSYSTEM when a model has more than one grid system: written as the first, as every file seen has it; the field that picks another is not proven",
+        "DIMLINE lines of the dimension lines themselves (DimensionLine records): no export with one drawn yet",
     ];
 
     sealed partial class Writer
@@ -80,26 +85,61 @@ public static partial class EdbModel
         readonly Value? s3, s4;
         /// <summary>Sections 9 (views, developed elevations) and 11 (the log), when read.</summary>
         public Value? S9 { get; init; }
+        public Value? S10 { get; init; }
         public Value? S11 { get; init; }
         List<Value> pointNames = [], joints = [], frames = [], shells4 = [];
         List<List<Value>> lineBays = [], areaBays = [];
-        List<string> piers = [], loadSets = [];
+        List<string> piers = [], spandrels = [], loadSets = [];
 
-        static readonly string[] LineKinds = ["COLUMN", "BEAM", "BRACE"];
+        // List 4 holds the null lines (Draw > Draw Null Lines): LINE "L1" LINE "830" "1027" 0 in ETABS 23.2's .$et of
+        // R26 on Ahmed's run copy (2026-12-05), Kind2 4 on the frame record.
+        static readonly string[] LineKinds = ["COLUMN", "BEAM", "BRACE", "LINE"];
         static readonly string[] AreaKinds = ["PANEL", "FLOOR", "AREA"];
 
         void Objects()
         {
             piers = s8.Items!.Where(v => v.Kind == Kind.List && v.Items is not null).SelectMany(v => v.Items!).Where(v => v.Class == "WallPier").Select(p => p.Field("Name")!.Text).ToList();
+            spandrels = s8.Items!.Where(v => v.Kind == Kind.List && v.Items is not null).SelectMany(v => v.Items!).Where(v => v.Class == "WallSpandrel").Select(p => p.Field("Name")!.Text).ToList();
             loadSets = Records(s6, 1).Select(r => r.Field("Name")!.Text).ToList();
             if (s3?.Items is null || s4?.Items is null) return;
             pointNames = Records(s3, 0);
-            lineBays = [Records(s3, 1), Records(s3, 2), Records(s3, 3)];
+            lineBays = [Records(s3, 1), Records(s3, 2), Records(s3, 3), Records(s3, 4)];
             var n = s3.Items.Count;
             areaBays = [Records(s3, n - 3), Records(s3, n - 2), Records(s3, n - 1)];
             joints = Records(s4, 0);
             frames = Records(s4, 1);
             shells4 = Records(s4, 2);
+        }
+
+        /// <summary>After <see cref="Write"/>: each object's unique name (its record's Name) by the .e2k's names.</summary>
+        public ObjectNames Names()
+        {
+            var j = new Dictionary<(string, string), string>();
+            foreach (var x in joints) j.TryAdd(Where(x), x.Field("Name")!.Text);
+            var f = new Dictionary<(string, string), string>();
+            foreach (var x in frames) f.TryAdd((LineName(x), Story(x.Field("Story")!.Number)), x.Field("Name")!.Text);
+            var a = new Dictionary<(string, string), string>();
+            foreach (var x in shells4) a.TryAdd((AreaName(x), Story(x.Field("Story")!.Number)), x.Field("Name")!.Text);
+            // The combinations ETABS's .e2k leaves out: its default design ones (request 13, K06).
+            var auto = Records(s6, 5).Where(c => c.Items is { Count: > 48 } ci && ci[48].Number == 1).Select(c => c.Field("Name")!.Text).ToHashSet(StringComparer.Ordinal);
+            return new ObjectNames(j, f, a) { AutoCombos = auto };
+        }
+
+        /// <summary>Puts each frame's slab line release (fields 129 and 130, shear and moment, each [left, right]: R27-R29 on
+        /// Ahmed's run copy, 2026-12-05: shear left only gave 129 [1,0]) on its assignment, as the program's table
+        /// row: the .e2k has no keyword for it. Call after <see cref="Write"/>.</summary>
+        public void PutSlabLineReleases(StructuralModel model)
+        {
+            foreach (var f in frames)
+            {
+                if (f.Items is not { Count: > 130 } items || items[129].Items is not { Count: 2 } shear || items[130].Items is not { Count: 2 } moment) continue;
+                if (shear.All(v => v.Number == 0) && moment.All(v => v.Number == 0)) continue;
+                var (label, story) = (LineName(f), Story(f.Field("Story")!.Number));
+                if (model.LineAssigns.Find(a => a.Label == label && a.Story == story) is not { } assign) continue;
+                var row = SlabDefs.LineReleaseRow(new SlabDefs.LineRelease(label, story, shear[0].Number != 0, moment[0].Number != 0, shear[1].Number != 0, moment[1].Number != 0), "");
+                row.Remove("UniqueName");
+                AssignTables.Set(assign, new Dictionary<string, List<Dictionary<string, string>>> { [SlabDefs.LineReleaseTable] = [row] });
+            }
         }
 
         string PointName(long oneBased) => oneBased >= 1 && oneBased <= pointNames.Count ? pointNames[(int)oneBased - 1].Field("Name")!.Text : "#" + oneBased;
@@ -137,6 +177,9 @@ public static partial class EdbModel
         }
 
         /// <summary>A joint's point and story names.</summary>
+        /// <summary>The point and story of the joint of a unique name, or null.</summary>
+        (string Point, string Story)? JointAt(string unique) => joints.FirstOrDefault(j => j.Field("Name")?.Text == unique) is { } j ? Where(j) : null;
+
         (string Point, string Story) Where(Value joint) => (PointName(joint.Field("Number")!.Number), Story(joint.Field("Story")!.Number));
 
         string LineName(Value frame)
@@ -156,6 +199,18 @@ public static partial class EdbModel
         }
 
         /// <summary>The groups (not the program's own "All"), their design flags and the objects they hold.</summary>
+        // Section cuts of the one shape ETABS's save showed (I08 of batch I); see EdbSectionCuts.
+        void SectionCuts()
+        {
+            if (s7.Field("SectionCuts")?.Items is not { Count: > 0 } cuts) return;
+            // The group by its place in the group list from 1 (Q01 of batch Q).
+            var groups = Records(s7, 0);
+            var proven = cuts.Where(c => EdbSectionCuts.Proven(c) && c.Items![5].Number <= groups.Count).ToList();
+            if (proven.Count == 0) return;
+            Heading(EdbSectionCuts.Heading);
+            foreach (var c in proven) text.Append("  ").Append(EdbSectionCuts.Line(c.Items![1].Text, groups[(int)c.Items[5].Number - 1].Field("Name")!.Text)).Append("\r\n");
+        }
+
         void Groups()
         {
             Heading("GROUPS");
@@ -189,10 +244,20 @@ public static partial class EdbModel
                 var flags = restraint.Class is null ? [] : List(restraint, 2);
                 var fixedDofs = Restraints.Where((_, i) => i < flags.Count && flags[i].Number != 0).ToList();
                 var inMesh = I(j, 48) != 0;
-                if (!inMesh && fixedDofs.Count == 0) continue;
+                // A panel zone (field 39, the 1-based place in the panel zone properties) on a line of its own, as ETABS
+                // 23.2 writes it (POINTASSIGN "756" "ROOF-TOC" PANELZONE "PZone2", big test on Ahmed's run copy 2026-12-05).
+                if (I(j, 39) is var zone && zone > 0) { var (zp, zs) = Where(j); Line("POINTASSIGN", Q(zp), Q(zs), "PANELZONE", Q(Name(Records(s2, 13).Select(z => z.Field("Name")!.Text).ToList(), zone))); }
+                // A joint's point spring: the 1-based place of its property in field 13, an eight-byte slot, in ETABS 23.2
+                // (edits2/28: PointObj.SetSpring) as in SAFE 20.1 (its own save of CPM-PS1 assigned to joint 12,
+                // safe20-edits4/04, Ehab 2026-12-06).
+                // The place is the slot's low four bytes: the run copy's ROOF-TOC joints 41, 396 and 399 hold 5 in its high
+                // four and no spring (ETABS 23.2's own export of W02 has no SPRINGPROP line, 2026-12-06).
+                var spring = j.Items[13].Kind == Kind.Double ? BitConverter.ToInt32(j.Items[13].Bytes, 0) : 0;
+                if (!inMesh && fixedDofs.Count == 0 && spring <= 0 && !(I(j, 15) != 0 && OnTendon(j))) continue;
                 var (p, s) = Where(j);
                 var words = new List<string> { "POINTASSIGN", Q(p), Q(s) };
                 if (fixedDofs.Count > 0) words.AddRange(["RESTRAINT", Q(string.Join(" ", fixedDofs))]);
+                if (spring > 0) words.AddRange(["SPRINGPROP", Q(Name(SpringNames("PointSprings"), spring))]);
                 if (inMesh) words.AddRange(["INCLUDEINANALYSISMESH", Q("Yes")]);
                 if (I(j, 15) != 0) words.AddRange(["USERJOINT", Q("Yes")]);
                 Line([.. words]);
@@ -214,9 +279,49 @@ public static partial class EdbModel
                         if (values[i].Double != 0) words.AddRange([Forces[i], N(values[i].Double)]);
                     Line([.. words]);
                 }
+            // Ground displacements (Assign > Joint Loads > Displacement), the joint's second list (L09, 2026-12-05).
+            foreach (var j in joints)
+                foreach (var load in Records(j, 37).Where(l => l.Class == "JointGroundDisplacementLoad"))
+                {
+                    var (p, s) = Where(j);
+                    var values = List(load, 4);
+                    var words = new List<string> { "POINTLOAD", Q(p), Q(s), "TYPE", Q("GROUNDDISP"), "LC", Q(Name(patterns, I(load, 2))) };
+                    for (var i = 0; i < Displacements.Length && i < values.Count; i++)
+                        if (values[i].Double != 0) words.AddRange([Displacements[i], N(values[i].Double)]);
+                    Line([.. words]);
+                }
         }
 
+        static readonly string[] Displacements = ["UX", "UY", "UZ", "RX", "RY", "RZ"];
+
         static readonly string[] FrameModifierWords = ["PROPMODA", "PROPMODA2", "PROPMODA3", "PROPMODT", "PROPMODI22", "PROPMODI33", "PROPMODM", "PROPMODW"];
+
+        // A frame's automatic ASCE 41-17 hinges, as ETABS 23.2 writes them (edits4 410 beam, 410b column; N04 two on beam
+        // B608, 2026-12-05): a distribution line, then each hinge, a beam's followed by its hysteresis. A frame whose
+        // hinges are not all the auto hinge the writer makes is left out, as before.
+        void FrameHinges()
+        {
+            var lines = new List<string[]>();
+            foreach (var f in frames)
+            {
+                if (f.Items is not { Count: > EdbEdits.FHinge } || EdbEdits.AutoHinges(f.Items[EdbEdits.FHinge]) is not { } hinges) continue;
+                string[] Head(params string[] rest) => ["HINGEASSIGN", Q(LineName(f)), Q(Story(f.Field("Story")!.Number)), .. rest];
+                lines.Add(Head("HINGEDISTRTYPE", Q("User Defined")));
+                foreach (var (column, distance) in hinges)
+                    if (column)
+                        lines.Add(Head("AUTOHINGETYPE", Q("ASCE41-17"), "TABLEITEM", Q("Concrete Columns"), "DOF", Q("PM2M3"), "COLUMNBEHAVIOR", Q("Not Controlled"),
+                            "STRLIMRATIO", "1.1", "LOCATIONTYPE", Q("RelDist"), "RDISTANCE", N(distance), "LENGTHOWTYPE", Q("None"), "SAVEINDIVFIBER", Q("No")));
+                    else
+                    {
+                        lines.Add(Head("AUTOHINGETYPE", Q("ASCE41-17"), "TABLEITEM", Q("Concrete Beams"), "DOF", Q("M3"),
+                            "STRLIMRATIO", "1.1", "LOCATIONTYPE", Q("RelDist"), "RDISTANCE", N(distance), "LENGTHOWTYPE", Q("None"), "SAVEINDIVFIBER", Q("No")));
+                        lines.Add(Head("HYSTYPE", Q("Isotropic")));
+                    }
+            }
+            if (lines.Count == 0) return;
+            Heading("FRAME HINGE ASSIGNMENTS");
+            foreach (var l in lines) Line(l);
+        }
 
         void LineAssigns()
         {
@@ -225,6 +330,14 @@ public static partial class EdbModel
             {
                 var words = new List<string> { "LINEASSIGN", Q(LineName(f)), Q(Story(f.Field("Story")!.Number)) };
                 var section = f.Field("Section")!.Number;
+                if (section == 0 && f.Field("Kind2")!.Number == 4)
+                {
+                    // A null line: SECTION "NONE" with its stations and mesh, as R26's .$et writes it.
+                    words.AddRange(["SECTION", Q("NONE")]);
+                    if (f.Field("StationBySpacing")!.Number != 0) words.AddRange(["MAXSTASPC", N(f.Field("MaxStaSpacing")!.Double)]);
+                    else words.AddRange(["MINNUMSTA", Whole(f.Field("MinNumSta")!.Number)]);
+                    if (Child(f, "S_FrameAutoMesh") is { } nullMesh && I(nullMesh, 0) != 0) words.AddRange(["AUTOMESH", Q("YES"), "MESHATINTERSECTIONS", Q("YES")]);
+                }
                 if (section > 0)
                 {
                     words.AddRange(["SECTION", Q(Name(frameSections, section))]);
@@ -242,23 +355,62 @@ public static partial class EdbModel
                         var ratioI = BitConverter.ToDouble(Bytes([.. f.Items.GetRange(at + 1, 8)]));
                         words.AddRange(["LENGTHOFFI", N(ratioI * length), "LENGTHOFFJ", N(f.Field("OffsetJ")!.Double * length)]);
                     }
+                    else if (auto.Number == 0)
+                    {
+                        // Format 17 (23.x): the 29 bytes after AutoOffset are the I and J offsets as ratios of the length, the
+                        // rigid zone factor, then 5 bytes (B3 on Story2 of the tables-a capture: 310, 470 and 0.5 on 6000).
+                        var length = f.Field("Length")!.Double;
+                        double Ratio(int k) => BitConverter.ToDouble(Bytes([.. f.Items.GetRange(at + 1 + 8 * k, 8)]));
+                        words.AddRange(["LENGTHOFFI", N(Ratio(0) * length), "LENGTHOFFJ", N(Ratio(1) * length)]);
+                        if (Ratio(2) != 0) words.AddRange(["RIGIDZONE", N(Ratio(2))]);
+                    }
+                    // The labels list of six eight-byte slots (field 64): M2 releases in the lower half of the third and M3
+                    // in its upper half (1 I, 2 J, 3 both; R30, R31), the pier and spandrel labels in the sixth. Other
+                    // releases are not proven, so not written.
+                    // SAFE 20.1's Frame@14 keeps the six slots eight places earlier, at 56 (safe20-edits4/07).
+                    var slots = f.Items[SafeFile && f.Format == 14 ? 56 : 64].Items is { Count: 6 } six && six.All(v => v.Kind == Kind.Double) ? six : null;
+                    if (slots is not null && BitConverter.ToInt64(slots[2].Bytes) is var release && release != 0 && (release & 0xFFFFFFFF) <= 3 && release >> 32 <= 3)
+                        words.AddRange(["RELEASE", Q(EdbSave.ReleaseText((int)(release & 0xFFFFFFFF), (int)(release >> 32)))]);
                     var angle = f.Field("Angle")!.Double;
                     if (angle != 0) words.AddRange(["ANG", N(angle)]);
                     var cardinal = f.Field("CardinalPoint")!.Number;
                     if (cardinal != 10) words.AddRange(["CARDINALPT", Whole(cardinal)]);
+                    // The flag beside the cardinal point (field 61): 1 transforms the stiffness for the offsets.
+                    if (I(f, 61) == 1) words.AddRange(["TRANSFORMSTIFF", Q("Yes")]);
                     if (f.Field("StationBySpacing")!.Number != 0) words.AddRange(["MAXSTASPC", N(f.Field("MaxStaSpacing")!.Double)]);
                     else words.AddRange(["MINNUMSTA", Whole(f.Field("MinNumSta")!.Number)]);
-                    if (Child(f, "S_FrameAutoMesh") is { } mesh && I(mesh, 0) != 0) words.AddRange(["AUTOMESH", Q("YES"), "MESHATINTERSECTIONS", Q("YES")]);
+                    // The sixth slot: the pier label's place in the lower half, the spandrel label's in the upper (R33, SP1).
+                    if (slots is not null && BitConverter.ToInt64(slots[5].Bytes) is var label5)
+                    {
+                        if ((label5 & 0xFFFFFFFF) is var pier && pier > 0 && pier <= piers.Count) words.AddRange(["PIER", Q(piers[(int)pier - 1])]);
+                        if ((label5 >> 32) is var spandrel && spandrel > 0 && spandrel <= spandrels.Count) words.AddRange(["SPANDREL", Q(spandrels[(int)spandrel - 1])]);
+                    }
+                    if (Child(f, "S_FrameAutoMesh") is { } mesh && I(mesh, 0) != 0)
+                    {
+                        words.AddRange(["AUTOMESH", Q("YES"), "MESHATINTERSECTIONS", Q("YES")]);
+                        // A least number of segments: field 3 the flag, field 5 the number (MESHMINSEGMENTS "YES"
+                        // MINMESHSEGMENTS 4 in ETABS 23.2's .e2k of the big test's frame 1140).
+                        if (I(mesh, 3) == 1) words.AddRange(["MESHMINSEGMENTS", Q("YES"), "MINMESHSEGMENTS", Whole(I(mesh, 5))]);
+                    }
                     switch (f.Field("ColumnSplice")!.Number)
                     {
                         case 2: words.AddRange(["COLSPLICEOVERWRITE", Q("None")]); break;
                         case 3: words.AddRange(["COLSPLICEOVERWRITE", Q("At Height"), "COLSPLICEHEIGHT", N(f.Field("ColumnSpliceHeight")!.Double)]); break;
                     }
+                    // A user rebar ratio for creep: FrameRebarRatio field 5 is 1, the ratio the first of field 22.
+                    if (f.Field("RebarRatio") is { Class: "FrameRebarRatio" } creep && I(creep, 5) == 1 && List(creep, 22) is { Count: > 0 } ratios)
+                        words.AddRange(["REBARRATIOUSER", N(ratios[0].Double)]);
                 }
                 Line([.. words]);
-                if (Child(f, "FrameOffset") is not null) Line("LINEASSIGN", Q(LineName(f)), Q(Story(f.Field("Story")!.Number)), "OFFSETSYS", "LOCAL");
+                // Local offsets (system -1); Global joint offsets (system 1, A02 of request 18) are the Insertion Point row.
+                if (Child(f, "FrameOffset") is { } offset && offset.Items![8].Number != 1) Line("LINEASSIGN", Q(LineName(f)), Q(Story(f.Field("Story")!.Number)), "OFFSETSYS", "LOCAL");
             }
         }
+
+        bool SafeFile => program.Trim() == "SAFE";
+        List<string> SpringNames(string list) => s2.Field(list)?.Items?.Select(x => x.Field("Name")?.Text ?? "").ToList() ?? [];
+
+        static readonly string[] AreaModifierWords = ["PROPMODF11", "PROPMODF22", "PROPMODF12", "PROPMODM11", "PROPMODM22", "PROPMODM12", "PROPMODV13", "PROPMODV23", "PROPMODM", "PROPMODW"];
 
         void AreaAssigns()
         {
@@ -268,19 +420,55 @@ public static partial class EdbModel
                 var words = new List<string> { "AREAASSIGN", Q(AreaName(s)), Q(Story(s.Field("Story")!.Number)) };
                 if (s.Field("Opening")!.Number != 0) { Line([.. words, "OPENING", Q("Yes")]); continue; }
                 words.AddRange(["SECTION", Q(Name(shells, s.Field("Section")!.Number))]);
+                // Stiffness modifiers (ShellModifier "Values": f11 f22 f12 m11 m22 m12 v13 v23 mass weight), those not 1.
+                if (s.Field("Modifiers") is { Class: "ShellModifier" } modifier && modifier.Field("Values")?.Items is { } mods)
+                    for (var i = 0; i < mods.Count && i < AreaModifierWords.Length; i++)
+                        if (mods[i].Double != 1) words.AddRange([AreaModifierWords[i], N(mods[i].Double)]);
+                // SAFE 20.1 keeps an area's spring as the 1-based place of its property in field 32 (safe20-edits4/02).
+                if (SafeFile && s.Format == 28 && I(s, 32) is var aspring && aspring > 0) words.AddRange(["SPRINGPROP", Q(Name(SpringNames("AreaSprings"), aspring))]);
                 if (s.Field("Pier")!.Number is var pier && pier > 0) words.AddRange(["PIER", Q(Name(piers, pier))]);
                 if (s.Field("Diaphragm")!.Number is var d && d > 0) words.AddRange(["DIAPH", Q(Name(diaphragms, d))]);
                 var angle = s.Field("Angle")!.Double;
                 if (angle != 0) words.AddRange(["ANG", N(angle)]);
                 var wall = s.Field("BayList")!.Number == 1;
-                if (s.Field("WallMesh")!.Number == -2) words.AddRange(["OBJMESHTYPE", Q("AUTOMESH")]);
-                else if (wall || I(s, 40) == 0) words.AddRange(["OBJMESHTYPE", Q("DEFAULT")]);
-                words.AddRange(["ADDRESTRAINT", Q(wall ? "Yes" : "No"), "CARDINALPOINT", Q(s.Field("InsertionTop")!.Number != 0 ? "TOP" : "MIDDLE"), "TRANSFORMSTIFFNESSFOROFFSETS", Q("No")]);
+                // A wall's mesh is WallMesh: -2 auto, -1 auto into MESHVERT (field 50) by MESHHORIZ (field 49) (edits3/125), else
+                // default. A floor's is field 40: 0 default, -2 no auto mesh (edits3/123), -3 N1 x N2 with N1 and N2 in fields 46
+                // and 47 (tables-b b1), -4 auto at beams (field 41) and walls (field 42) with a largest size (field 45) when
+                // field 44 is 1 (ao-1, ETABS 20.2's default model); 5, a floor from before these options, writes none. Field 52
+                // is the floor's Add Restraints tick (b1 and b2 differ in that one byte); a wall is always "Yes" (P0155,
+                // FIXED05). Table-reading thread 2026-12-04, ETABS 23.2. Shell format 26 (A36, first made in ETABS 19.1) has one
+                // byte fewer after WallMesh: it has no Add Restraints byte, and ETABS reads all its floors as "Yes" (its
+                // tables and .e2k, and its 23.2 save sets the byte to 1 on every floor).
+                string Whole(int field) => I(s, field).ToString(CultureInfo.InvariantCulture);
+                var wallMesh = s.Field("WallMesh")!.Number;
+                if (wallMesh == -2) words.AddRange(["OBJMESHTYPE", Q("AUTOMESH")]);
+                else if (wall && wallMesh == -1) words.AddRange(["OBJMESHTYPE", Q("AUTOMESH"), "MESHVERT", Whole(50), "MESHHORIZ", Whole(49)]);
+                else if (wall) words.AddRange(["OBJMESHTYPE", Q("DEFAULT")]);
+                else switch (I(s, 40))
+                {
+                    case 0: words.AddRange(["OBJMESHTYPE", Q("DEFAULT")]); break;
+                    case -2: words.AddRange(["OBJMESHTYPE", Q("NOAUTOMESH")]); break;
+                    case -3: words.AddRange(["OBJMESHTYPE", Q("MESHN1XN2"), "MESHFLOORN1", Whole(46), "MESHFLOORN2", Whole(47)]); break;
+                    case -4:
+                        words.AddRange(["OBJMESHTYPE", Q("AUTOMESH")]);
+                        if (I(s, 41) != 0) words.AddRange(["MESHAT", Q("BEAMS")]);
+                        if (I(s, 42) != 0) words.AddRange(["MESHAT", Q("WALLS")]);
+                        if (I(s, 44) != 0) words.AddRange(["MAXMESHSIZE", N(D(s, 45))]);
+                        break;
+                }
+                words.AddRange(["ADDRESTRAINT", Q(wall || s.Format < 28 || I(s, 52) != 0 ? "Yes" : "No")]);
+                // A wall's user rebar ratio for creep: ShellRebarRatio field 6 is 1, the ratio the first of field 31
+                // (REBARRATIOUSER 0.004 after ADDRESTRAINT in ETABS 23.2's .e2k, wall 240 of the big test, 2026-12-05).
+                if (s.Field("RebarRatio") is { Class: "ShellRebarRatio" } wallRatio && I(wallRatio, 6) == 1 && List(wallRatio, 31) is { Count: > 0 } wr)
+                    words.AddRange(["REBARRATIOUSER", N(wr[0].Double)]);
+                words.AddRange(["CARDINALPOINT", Q(s.Field("InsertionTop")!.Number != 0 ? "TOP" : "MIDDLE"), "TRANSFORMSTIFFNESSFOROFFSETS", Q("No")]);
                 Line([.. words]);
             }
         }
 
-        static string? Direction(long dir) => dir switch { 1 => "1", 2 => "2", 3 => "3", 6 => "GRAV", _ => null };
+        // 5: global Y (T03 of the big test, 2026-12-06). 10: gravity on a frame as SAFE 20.1 keeps it (its own save of a
+        // line load drawn on a beam, Ehab 2026-12-06; SAFE keeps gravity on an area as 6, as ETABS does).
+        string? Direction(long dir) => dir switch { 1 => "1", 2 => "2", 3 => "3", 5 => "Y", 6 => "GRAV", 10 when program.Trim() == "SAFE" => "GRAV", _ => null };
 
         void FrameLoads()
         {
@@ -290,6 +478,29 @@ public static partial class EdbModel
                 var (line, story) = (Q(LineName(f)), Q(Story(f.Field("Story")!.Number)));
                 foreach (var l in Children(f, "TemperatureLoad"))
                     Line("LINELOAD", line, story, "TYPE", Q("TEMP"), "LC", Q(Name(patterns, l.Field("LoadPattern")!.Number)), "T", N(l.Field("T")!.Double));
+                // Point loads (FrameConcentratedLoad): a force or moment, its direction, relative distance and value.
+                foreach (var l in Children(f, "FrameConcentratedLoad"))
+                {
+                    var dir = Direction(l.Field("Dir")!.Number);
+                    if (dir is null) continue;
+                    var moment = l.Field("ForceOrMoment")!.Number == 2;
+                    Line("LINELOAD", line, story, "TYPE", Q(moment ? "POINTM" : "POINTF"), "DIR", Q(dir), "LC", Q(Name(patterns, l.Field("LoadPattern")!.Number)),
+                        moment ? "MVAL" : "FVAL", N(l.Field("Value")!.Double), "RDIST", N(l.Field("RelDist")!.Double));
+                }
+                // Open structure wind of the user's: the ice thickness in the eight bytes that end on the fourth field's
+                // byte, field 4 0 for a user coefficient in field 5 (ETABS 23.2: ICETHICKNESS 0.01 CF 1.6).
+                if (f.Field("Wind") is { Class: "WindOverwrite" } wind && wind.Items is { Count: 6 } w && w[0].Number == 1 && w[1].Kind == Kind.Double && w[2].Kind == Kind.Int32 && w[3].Kind == Kind.Byte)
+                {
+                    var block = w[1].Bytes.Concat(BitConverter.GetBytes((int)w[2].Number)).Append((byte)w[3].Number).ToArray();
+                    var ice = BitConverter.ToDouble(block, 5);
+                    if (ice != 0 || w[4].Number == 0)
+                    {
+                        var words = new List<string> { "LINELOAD", line, story, "TYPE", Q("OPENSTRUCTWIND") };
+                        if (ice != 0) words.AddRange(["ICETHICKNESS", N(ice)]);
+                        if (w[4].Number == 0) words.AddRange(["CF", N(w[5].Double)]);
+                        Line([.. words]);
+                    }
+                }
                 foreach (var l in Children(f, "FrameDistributedLoad"))
                 {
                     var dir = Direction(l.Field("Dir")!.Number);
@@ -322,9 +533,13 @@ public static partial class EdbModel
                     if (Direction(l.Field("Dir")!.Number) is { } dir)
                         Line("AREALOAD", area, story, "TYPE", Q("NONUNIF"), "DIR", Q(dir), "LC", Q(Name(patterns, l.Field("LoadPattern")!.Number)),
                             "A", N(l.Field("A")!.Double), "B", N(l.Field("B")!.Double), "C", N(l.Field("C")!.Double), "D", N(l.Field("D")!.Double),
-                            "RESTRICTION", Q(l.Field("Restriction")!.Number == 0 ? "All" : "Restriction" + l.Field("Restriction")!.Number));
+                            "RESTRICTION", Q(Restriction(l.Field("Restriction")!.Number)));
             }
         }
+
+        /// <summary>A non-uniform load's restriction as the program's text file names it: 0 All, 1 Zero Negative (floor F1's
+        /// Live load in the tables-a capture, 2026-12-04). Any other value keeps its number until a file shows its name.</summary>
+        static string Restriction(long value) => value switch { 0 => "All", 1 => "Zero Negative", _ => "Restriction" + value };
 
         /// <summary>The shell uniform load set assigned to a shell, 1-based (0 none): four bytes after the wall hinge from
         /// format 28; in format 26 (19.x) the last byte of the record the layouts read as the shell's hinge, with the
@@ -347,6 +562,10 @@ public static partial class EdbModel
         /// <summary>Developed elevations (section 9), the project information (section 1) and the log (section 11).</summary>
         void Tail()
         {
+            // The dimension lines' grid system: the first one in every file seen (G1 in tables-a, the edit series and the
+            // analysis-options saves, 2026-12-04). Which field picks another is not proven, so it is the first system.
+            Heading("DIMENSION LINES");
+            if (Records(s1, 35).FirstOrDefault() is { } grid) Line("DIMLINE", "DEFAULTSYSTEM", grid.Field("Name")!.Text);
             Heading("DEVELOPED ELEVATIONS");
             foreach (var e in S9?.Items?.Where(v => v.Kind == Kind.List && v.Items is not null).SelectMany(v => v.Items!).Where(v => v.Class == "DevelopedElevation") ?? [])
             {

@@ -126,7 +126,10 @@ public static class ModelTables
         new(JointLoads, [("Story", ""), ("Label", ""), ("LoadPattern", ""), ("FX", "F"), ("FY", "F"), ("FZ", "F"), ("MX", "F-L"), ("MY", "F-L"), ("MZ", "F-L")]),
     ];
 
-    private static string N(double v) => CsiTableText.Number(v);
+    // As the .e2k writes numbers: twelve decimals, or in full when they would change it (a weight per volume of
+    // 2.356312161618545E-05 kN/mm3 in a model kept in millimetres lost digits on its way through Excel, every-command
+    // test on 00-base 2026-12-06).
+    private static string N(double v) => E2kText.Number(v);
     private static string N(double? v) => v is { } d ? N(d) : "";
 
     private static bool IsBeamSection(StructuralModel m, string name)
@@ -227,7 +230,7 @@ public static class ModelTables
                 foreach (var l in m.Lines) rows.Add([l.Label, l.Kind.ToString(), l.PointI, l.PointJ, l.StoriesBelowI.ToString(CultureInfo.InvariantCulture)]);
                 break;
             case Areas:
-                foreach (var a in m.Areas)
+                foreach (var a in m.Areas.Concat(KeptNullAreas(m).Select(k => k.Area)))
                     rows.Add([a.Label, a.Kind.ToString(), a.PointNames.Count.ToString(CultureInfo.InvariantCulture), string.Join(" ", a.PointNames),
                         a.StoriesBelow.All(b => b == 0) ? "" : string.Join(" ", a.StoriesBelow)]);
                 break;
@@ -363,16 +366,68 @@ public static class ModelTables
         _ => false,
     };
 
+    /// <summary>A number the workbook gives back as the export wrote it keeps the token it had, to the last digit
+    /// (2.356312161618545E-05 read from a model file would otherwise become the table's 0.000023563122).</summary>
+    private static void Set(List<List<string>> lines, string key, double value)
+    {
+        foreach (var line in lines)
+            for (var i = 0; i + 1 < line.Count; i++)
+                if (line[i] == key)
+                {
+                    if (E2kText.TryNumber(E2kText.Unquote(line[i + 1]), out var had) && N(had) == N(value)) return;
+                    line[i + 1] = E2kText.Number(value); return;
+                }
+        Set(lines, key, E2kText.Number(value));
+    }
+
     private static void Set(List<List<string>> lines, string key, string value)
     {
         foreach (var line in lines)
             for (var i = 0; i + 1 < line.Count; i++)
-                if (line[i] == key) { line[i + 1] = value; return; }
+                if (line[i] == key)
+                {
+                    // The same number read back keeps the model's own text: a double prints at most 15 digits through a
+                    // format, so E 24855.578060051776 came back 24855.5780600518 and the workbook read back changed the
+                    // model (every-command test on 00-base 2026-12-06).
+                    if (!(E2kText.TryNumber(line[i + 1], out var was) && E2kText.TryNumber(value, out var now) && Math.Abs(was - now) <= 1e-12 * Math.Max(Math.Abs(was), Math.Abs(now))))
+                        line[i + 1] = value;
+                    return;
+                }
         if (lines.Count == 0) lines.Add([]);
         lines[^1].AddRange([key, value]);
     }
 
     private static T? Find<T>(List<T> list, Func<T, string> name, string wanted) where T : class => list.Find(x => name(x) == wanted);
+
+    /// <summary>The loads of a table read back: the ones it does not cover as they were; of the ones it covers, those kept
+    /// as they were stay in their place, and the new ones follow.</summary>
+    private static List<T> Merge<T>(List<T> loads, Func<T, bool> covered, List<T> made) where T : class
+    {
+        var kept = made.ToHashSet(ReferenceEqualityComparer.Instance);
+        var list = loads.Where(l => !covered(l) || kept.Contains(l)).ToList();
+        list.AddRange(made.Where(l => !loads.Contains(l)));
+        return list;
+    }
+
+    /// <summary>The null areas the model keeps as ETABS's own AREA lines (the openings, which E2kReader and the program
+    /// file readers leave out of <see cref="StructuralModel.Areas"/>), each with its line: AREA "A1" AREA 4 "345" ... 0 0 0 0.
+    /// They are areas of the model all the same, so the area table lists them and their assignments find them.</summary>
+    private static List<(AreaObject Area, string Line)> KeptNullAreas(StructuralModel m)
+    {
+        var list = new List<(AreaObject, string)>();
+        if (!m.UnparsedLines.TryGetValue(E2kSections.Areas, out var lines)) return list;
+        foreach (var line in lines)
+        {
+            var t = E2kText.Tokenize(line);
+            if (t.Count < 4 || t[0] != "AREA" || !E2kText.Unquote(t[2]).Equals("AREA", StringComparison.OrdinalIgnoreCase)) continue;
+            if (!int.TryParse(t[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) || n < 3 || t.Count < 4 + 2 * n) continue;
+            var label = E2kText.Unquote(t[1]);
+            if (m.Area(label) is not null || list.Exists(x => x.Item1.Label == label)) continue;
+            var below = t.Skip(4 + n).Take(n).Select(v => int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out var b) ? b : 0).ToList();
+            list.Add((new AreaObject { Label = label, Kind = AreaKind.Null, PointNames = t.Skip(4).Take(n).Select(E2kText.Unquote).ToList(), StoriesBelow = below }, line));
+        }
+        return list;
+    }
 
     private static void Unique(string table, IEnumerable<(int Row, string Key)> keys, string what)
     {
@@ -465,9 +520,9 @@ public static class ModelTables
                     var material = Find(m.Materials, y => y.Name, x.Name);
                     if (material is not null && !material.IsConcrete) throw new ArgumentException($"{r.Name}, row {x.Row}: '{x.Name}' is a {material.Type} material, not concrete.");
                     if (material is null) { m.AddConcrete(x.Name, x.Fc, x.E, x.W ?? m.ConcreteUnitWeight()); material = m.Materials[^1]; }
-                    Set(material.Lines, "FC", E2kText.Number(x.Fc)); Set(material.Lines, "E", E2kText.Number(x.E));
-                    if (x.W is { } w) Set(material.Lines, "WEIGHTPERVOLUME", E2kText.Number(w));
-                    if (x.U is { } u) Set(material.Lines, "U", E2kText.Number(u));
+                    Set(material.Lines, "FC", x.Fc); Set(material.Lines, "E", x.E);
+                    if (x.W is { } w) Set(material.Lines, "WEIGHTPERVOLUME", w);
+                    if (x.U is { } u) Set(material.Lines, "U", u);
                 }
                 var names = list.Select(x => x.Name).ToHashSet(StringComparer.Ordinal);
                 foreach (var gone in m.Materials.Where(x => x.IsConcrete && !names.Contains(x.Name))) pending.Add(("material", gone.Name, r.Name));
@@ -499,7 +554,7 @@ public static class ModelTables
                         continue;
                     }
                     if (section is null) { m.AddRectangularSection(x.Name, x.Material, x.D, x.B, beam); continue; }
-                    Set(section.Lines, "MATERIAL", E2kText.Quote(x.Material)); Set(section.Lines, "D", E2kText.Number(x.D)); Set(section.Lines, "B", E2kText.Number(x.B));
+                    Set(section.Lines, "MATERIAL", E2kText.Quote(x.Material)); Set(section.Lines, "D", x.D); Set(section.Lines, "B", x.B);
                 }
                 var names = list.Select(x => x.Name).ToHashSet(StringComparer.Ordinal);
                 foreach (var gone in m.FrameSections.Where(s => IsRectangular(s) && !names.Contains(s.Name))) pending.Add(("frame section", gone.Name, r.Name));
@@ -518,7 +573,7 @@ public static class ModelTables
                     if (section is not null && !PropType(section).Equals(wall ? "Wall" : "Slab", StringComparison.OrdinalIgnoreCase))
                         throw new ArgumentException($"{r.Name}, row {x.Row}: '{x.Name}' is a {PropType(section)} section; it is listed in {(wall ? Slabs : Walls)} instead.");
                     if (section is null) { if (wall) m.AddWallSection(x.Name, x.Material, x.T); else m.AddSlabSection(x.Name, x.Material, x.T); continue; }
-                    Set(section.Lines, "MATERIAL", E2kText.Quote(x.Material)); Set(section.Lines, wall ? "WALLTHICKNESS" : "SLABTHICKNESS", E2kText.Number(x.T));
+                    Set(section.Lines, "MATERIAL", E2kText.Quote(x.Material)); Set(section.Lines, wall ? "WALLTHICKNESS" : "SLABTHICKNESS", x.T);
                 }
                 var names = list.Select(x => x.Name).ToHashSet(StringComparer.Ordinal);
                 foreach (var gone in m.ShellSections.Where(s => PropType(s).Equals(wall ? "Wall" : "Slab", StringComparison.OrdinalIgnoreCase) && !names.Contains(s.Name))) pending.Add(("section", gone.Name, r.Name));
@@ -578,6 +633,20 @@ public static class ModelTables
                                ?? throw new ArgumentException($"{r.Name}, row {g.Row}: '{g.Type}' is not a combination type ({string.Join(", ", types)}).");
                     if (g.Cases.Count == 0) throw new ArgumentException($"{r.Name}, row {g.Row}: '{g.Name}' has no LoadName.");
                     var combo = m.Combos.Find(c => c.Name == g.Name) ?? new LoadCombo { Name = g.Name };
+                    // A combination the workbook gives back as it was written keeps its own lines (NOTES, the factors to
+                    // the last digit and the rest), as the export wrote them.
+                    if (combo.Lines.Count > 0 && g.Cases.All(x => x.Case != g.Name && (comboNames.Contains(x.Case) || m.LoadCases.Exists(c => c.Name == x.Case))))
+                    {
+                        var had = combo.Lines.Where(l => l.Count >= 2 && l[0] is "LOADCASE" or "LOADCOMBO")
+                            .Select(l => (Case: E2kText.Unquote(l[1]), Combo: l[0] == "LOADCOMBO", SF: N(E2kText.TryNumber(E2kText.Value(l, "SF"), out var f) ? f : 1))).ToList();
+                        var hadType = E2kText.Unquote(combo.Lines.Select(l => E2kText.Value(l, "TYPE")).FirstOrDefault(v => v is not null) ?? "\"Linear Add\"");
+                        if (hadType.Equals(type, StringComparison.OrdinalIgnoreCase)
+                            && had.SequenceEqual(g.Cases.Select(x => (x.Case, comboNames.Contains(x.Case), N(x.Factor)))))
+                        {
+                            combos.Add(combo);
+                            continue;
+                        }
+                    }
                     var rest = combo.Lines.Where(l => l.Count > 0 && l[0] is not ("LOADCASE" or "LOADCOMBO") && E2kText.Value(l, "TYPE") is null).ToList();
                     combo.Lines = [["TYPE", E2kText.Quote(type)]];
                     foreach (var (row, c, f) in g.Cases)
@@ -642,7 +711,27 @@ public static class ModelTables
                 Unique(r.Name, list.Select(x => (x.Row, x.Label)), "the area");
                 foreach (var x in list)
                     foreach (var p in x.Names) if (m.Point(p) is null) throw new ArgumentException($"{r.Name}, row {x.Row}: there is no point '{p}'.");
-                m.Areas = list.Select(x => new AreaObject { Label = x.Label, Kind = x.Kind, PointNames = x.Names, StoriesBelow = x.Below }).ToList();
+                // A null area the model keeps as ETABS's own AREA line (an opening: SlabDefs, E2kReader) stays that line,
+                // with the points and story offsets of its row; one no longer in the table goes. The others are objects.
+                var kept = KeptNullAreas(m);
+                var keptRows = list.Where(x => x.Kind == AreaKind.Null && kept.Exists(k => k.Area.Label == x.Label)).ToList();
+                if (kept.Count > 0)
+                {
+                    var lines = m.UnparsedLines[E2kSections.Areas];
+                    foreach (var k in kept)
+                    {
+                        var row = keptRows.FirstOrDefault(x => x.Label == k.Area.Label);
+                        if (row.Label is null) { lines.Remove(k.Line); continue; }
+                        if (row.Names.SequenceEqual(k.Area.PointNames) && row.Below.SequenceEqual(k.Area.StoriesBelow)) continue;
+                        var t = E2kText.Tokenize(k.Line);
+                        var rest = t.Skip(4 + 2 * k.Area.PointNames.Count);
+                        var indent = k.Line[..(k.Line.Length - k.Line.TrimStart().Length)];
+                        lines[lines.IndexOf(k.Line)] = indent + string.Join(" ", new[] { "AREA", t[1], t[2], row.Names.Count.ToString(CultureInfo.InvariantCulture) }
+                            .Concat(row.Names.Select(E2kText.Quote)).Concat(row.Below.Select(b => b.ToString(CultureInfo.InvariantCulture))).Concat(rest));
+                    }
+                    if (lines.Count == 0) m.UnparsedLines.Remove(E2kSections.Areas);
+                }
+                m.Areas = list.Except(keptRows).Select(x => new AreaObject { Label = x.Label, Kind = x.Kind, PointNames = x.Names, StoriesBelow = x.Below }).ToList();
                 return list.Count;
             }
             case FrameSections:
@@ -655,7 +744,7 @@ public static class ModelTables
                     var line = m.Line(x.Label) ?? throw new ArgumentException($"{r.Name}, row {x.Row}: there is no frame '{x.Label}' in {Frames}.");
                     if (x.Section.Length > 0 && !m.FrameSections.Exists(s => s.Name == x.Section)) throw new ArgumentException($"{r.Name}, row {x.Row}: there is no frame section '{x.Section}'.");
                     if (m.StoryIndex(x.Story) < line.StoriesBelowI) throw new ArgumentException($"{r.Name}, row {x.Row}: {x.Label} hangs {line.StoriesBelowI} story below {x.Story}, under the base.");
-                    var a = m.LineAssigns.Find(y => y.Label == x.Label && y.Story == x.Story) ?? new LineAssign { Label = x.Label, Story = x.Story, Extra = [ModelEdit.LineAssignDefaults(line.Kind)] };
+                    var a = m.LineAssigns.Find(y => y.Label == x.Label && y.Story == x.Story) ?? new LineAssign { Label = x.Label, Story = x.Story, Extra = [ModelEdit.LineAssignDefaults(line.Kind, m.Units)] };
                     a.Section = x.Section.Length > 0 ? x.Section : null;
                     assigns.Add(a);
                 }
@@ -668,10 +757,12 @@ public static class ModelTables
             {
                 var list = rows.Select(x => (x.Row, Story: StoryOf(m, r.Name, x.Row, r.Need(x.Row, x.Text, "Story")), Label: r.Need(x.Row, x.Text, "Label"), Section: x.Text("Section"), Diaphragm: x.Text("Diaphragm"))).ToList();
                 Unique(r.Name, list.Select(x => (x.Row, x.Label + "@" + x.Story)), "the area");
+                var keptAreas = KeptNullAreas(m);
                 var assigns = new List<AreaAssign>();
                 foreach (var x in list)
                 {
-                    var area = m.Area(x.Label) ?? throw new ArgumentException($"{r.Name}, row {x.Row}: there is no area '{x.Label}' in {Areas}.");
+                    var area = m.Area(x.Label) ?? keptAreas.Find(k => k.Area.Label == x.Label).Area
+                        ?? throw new ArgumentException($"{r.Name}, row {x.Row}: there is no area '{x.Label}' in {Areas}.");
                     if (x.Section.Length > 0 && !m.ShellSections.Exists(s => s.Name == x.Section)) throw new ArgumentException($"{r.Name}, row {x.Row}: there is no slab or wall section '{x.Section}'.");
                     if (m.StoryIndex(x.Story) < area.StoriesBelow.DefaultIfEmpty(0).Max()) throw new ArgumentException($"{r.Name}, row {x.Row}: {x.Label} reaches below the base from {x.Story}.");
                     var a = m.AreaAssigns.Find(y => y.Label == x.Label && y.Story == x.Story) ?? new AreaAssign { Label = x.Label, Story = x.Story, Extra = [ModelEdit.AreaAssignDefaults(area.Kind)] };
@@ -721,15 +812,28 @@ public static class ModelTables
                 list.RemoveAll(x => frame ? !m.LineAssigns.Exists(a => a.Label == x.Label && a.Story == x.Story) : !m.AreaAssigns.Exists(a => a.Label == x.Label && a.Story == x.Story));
                 List<string> Tokens((int Row, string Story, string Label, string Pattern, string Dir, double Value) x) =>
                     ["TYPE", "\"UNIFF\"", "DIR", E2kText.Quote(x.Dir.ToUpperInvariant()), "LC", E2kText.Quote(x.Pattern), "FVAL", E2kText.Number(x.Value)];
+                // A row the workbook gives back as it was written keeps the load's own tokens (a value read from a model
+                // file to the last digit, 352.30391199999997, would otherwise come back as the table's 352.303912).
+                string Key(string obj, string story, string pattern, string dir, double v) => string.Join("\u0001", obj, story, pattern, dir.ToUpperInvariant(), N(v));
+                T Kept<T>(List<T> loads, (int Row, string Story, string Label, string Pattern, string Dir, double Value) x) where T : ObjectLoad, new()
+                {
+                    var key = Key(x.Label, x.Story, x.Pattern, x.Dir, x.Value);
+                    var old = loads.FirstOrDefault(l => IsUniform(l) && Uniform(l.Tokens, out var d, out var v) is { } && Key(l.Object, l.Story, E2kText.Unquote(E2kText.Value(l.Tokens, "LC") ?? ""), d, v) == key);
+                    if (old is null) return new T { Object = x.Label, Story = x.Story, Tokens = Tokens(x) };
+                    loads.Remove(old);
+                    return old;
+                }
                 if (frame)
                 {
-                    m.LineLoads.RemoveAll(IsUniform);
-                    m.LineLoads.AddRange(list.Select(x => new LineLoad { Object = x.Label, Story = x.Story, Tokens = Tokens(x) }));
+                    var was = m.LineLoads.Where(IsUniform).ToList();
+                    var made = list.Select(x => Kept(was, x)).ToList();
+                    m.LineLoads = Merge(m.LineLoads, IsUniform, made);
                 }
                 else
                 {
-                    m.AreaLoads.RemoveAll(IsUniform);
-                    m.AreaLoads.AddRange(list.Select(x => new AreaLoad { Object = x.Label, Story = x.Story, Tokens = Tokens(x) }));
+                    var was = m.AreaLoads.Where(IsUniform).ToList();
+                    var made = list.Select(x => Kept(was, x)).ToList();
+                    m.AreaLoads = Merge(m.AreaLoads, IsUniform, made);
                 }
                 return list.Count;
             }
@@ -743,13 +847,21 @@ public static class ModelTables
                     if (!m.LoadPatterns.Exists(p => p.Name == x.Pattern)) throw new ArgumentException($"{r.Name}, row {x.Row}: there is no load pattern '{x.Pattern}'.");
                     if (m.Point(x.Label) is null) throw new ArgumentException($"{r.Name}, row {x.Row}: there is no point '{x.Label}'.");
                 }
-                m.PointLoads.RemoveAll(IsForce);
+                // A row given back as it was written keeps the load's own tokens, to the last digit (as frame and area loads).
+                string Key(string obj, string story, string pattern, IEnumerable<double> v) => string.Join("\u0001", new[] { obj, story, pattern }.Concat(v.Select(N)));
+                double Val(PointLoad l, string k) => E2kText.TryNumber(E2kText.Value(l.Tokens, k) is { } t ? E2kText.Unquote(t) : null, out var v) ? v : 0;
+                var was = m.PointLoads.Where(IsForce).ToList();
+                var made = new List<PointLoad>();
                 foreach (var x in list)
                 {
+                    var key = Key(x.Label, x.Story, x.Pattern, x.Values);
+                    var old = was.FirstOrDefault(l => Key(l.Object, l.Story, E2kText.Unquote(E2kText.Value(l.Tokens, "LC") ?? ""), keys.Select(k => Val(l, k))) == key);
+                    if (old is not null) { was.Remove(old); made.Add(old); continue; }
                     var tokens = new List<string> { "TYPE", "\"FORCE\"", "LC", E2kText.Quote(x.Pattern) };
                     for (var i = 0; i < keys.Length; i++) if (x.Values[i] != 0) tokens.AddRange([keys[i], E2kText.Number(x.Values[i])]);
-                    m.PointLoads.Add(new PointLoad { Object = x.Label, Story = x.Story, Tokens = tokens });
+                    made.Add(new PointLoad { Object = x.Label, Story = x.Story, Tokens = tokens });
                 }
+                m.PointLoads = Merge(m.PointLoads, IsForce, made);
                 return list.Count;
             }
         }
@@ -811,6 +923,7 @@ public static class ModelTables
         var stories = m.Stories.Select(s => s.Name).ToHashSet(StringComparer.Ordinal);
         var lines = m.Lines.ToDictionary(l => l.Label, StringComparer.Ordinal);
         var areas = m.Areas.ToDictionary(a => a.Label, StringComparer.Ordinal);
+        foreach (var k in KeptNullAreas(m)) areas.TryAdd(k.Area.Label, k.Area);
         var points = m.Points.Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
         bool Fits(string story, int below) => m.StoryIndex(story) is var i && i >= 0 && i >= below;
 
@@ -824,6 +937,7 @@ public static class ModelTables
         var lineAt = m.LineAssigns.Select(a => (a.Label, a.Story)).ToHashSet();
         var areaAt = m.AreaAssigns.Select(a => (a.Label, a.Story)).ToHashSet();
         var patterns = m.LoadPatterns.Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
+        patterns.Add(""); // a load with no LC (a shell uniform load set: TYPE "UNIFLOADSET" "name") names no load pattern
         n = m.LineLoads.RemoveAll(l => !lineAt.Contains((l.Object, l.Story)) || !patterns.Contains(E2kText.Unquote(l.Pattern)))
             + m.AreaLoads.RemoveAll(l => !areaAt.Contains((l.Object, l.Story)) || !patterns.Contains(E2kText.Unquote(l.Pattern)))
             + m.PointLoads.RemoveAll(l => !points.Contains(l.Object) || !stories.Contains(l.Story) || !patterns.Contains(E2kText.Unquote(l.Pattern)));

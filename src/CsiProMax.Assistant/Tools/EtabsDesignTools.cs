@@ -76,6 +76,11 @@ public static class EtabsDesignTools
 
     private static JsonNode SetLlrf(JsonElement a, ICsiLink e)
     {
+        // SAP2000 26.3 has no Live Load Reduction Factors form: its table list (sap26-editable-fields, Ahmed's PC) has the
+        // factor only per frame, as LLRF in the design overwrites. Set here, it would reach no SAP2000 file (button test,
+        // Ahmed 2026-12-05: every edit reaches the program), as define_pdelta says for P-Delta.
+        if (e is OfflineEtabs { Model.Target: "sap2000" })
+            throw new ToolInputException("SAP2000 has no Live Load Reduction Factors form; its live load reduction factor is set per frame (LLRF) in the frame design overwrites.");
         var method = LlrfMethods.FirstOrDefault(x => x.Equals(a.Need("method"), StringComparison.OrdinalIgnoreCase))
             ?? throw new ToolInputException($"method is one of {string.Join(", ", LlrfMethods)}.");
         var code = a.Text("code").Trim();
@@ -134,6 +139,9 @@ public static class EtabsDesignTools
                 var line = $"  RLLF  METHOD {E2kText.Quote(code)}  USEDEFAULTMIN {E2kText.Quote(defaultMin ? "YES" : "NO")}  ";
                 var at = m.Controls.FindIndex(IsRllf);
                 if (at >= 0) m.Controls[at] = line; else m.Controls.Add(line);
+                // A model read from the program's own file keeps its RLLF line with the other CONTROLS lines it carries:
+                // that one is replaced, not doubled (every-button test 2026-12-06: the save saw two RLLF lines).
+                if (m.UnparsedLines.TryGetValue("CONTROLS", out var kept)) kept.RemoveAll(IsRllf);
                 wrote = true;
             }
             return new JsonObject { ["done"] = $"live load reduction: {method}{(code.Length > 0 && method == "Code" ? " " + code : "")}", ["e2k_line"] = wrote };
@@ -147,6 +155,11 @@ public static class EtabsDesignTools
 
     private static JsonNode SetConnection(JsonElement a, ICsiLink e)
     {
+        // SAP2000 has no Steel Connection Design (its Design menu and SAP2000 26.3's table list have none): set on a SAP2000
+        // model the preferences were kept only in the Engine and the .SDB save found nothing to write (P01 and D19011,
+        // every-command test 2026-12-06), as set_live_load_reduction says for its form.
+        if (e is OfflineEtabs { Model.Target: "sap2000" })
+            throw new ToolInputException("SAP2000 has no Steel Connection Design or its preferences: they are ETABS's. Connections in SAP2000 are modelled (end releases, links), not designed."); // ETABS itself
         var sets = new List<(string Group, string Item, string Value)>();
         if (a.Text("code") is { Length: > 0 } code)
             sets.Add(("", "Design Code", ConnectionCodes.FirstOrDefault(c => c.Equals(code.Trim(), StringComparison.OrdinalIgnoreCase)) ?? throw new ToolInputException($"code is one of {string.Join(", ", ConnectionCodes)}.")));

@@ -1,0 +1,69 @@
+using static CsiProMax.ProgramFiles.RecordLayouts;
+
+namespace CsiProMax.ProgramFiles;
+
+/// <summary>Edit > Edit Frames > Reverse Frame Connectivity in ETABS 23.2's own file (request X, 2026-12-06).</summary>
+public sealed partial class EdbEdits
+{
+    /// <summary>Reverses a level beam, as ETABS 23.2 saved EditFrame.ChangeConnectivity(frame, J, I) on Ahmed's run copy
+    /// (X01: beam B612 alone on its bay; X02: B1 on LVL 02-TOC, whose bay B1 two other stories use too). The frame keeps
+    /// its place in the list, its curve, length, section, loads and the rest; only these change: its two joints swap,
+    /// its hinges stay where they are along it (relative distance x to 1 - x), its local axes are worked from J to I (axes 1 and 3 turn round, axis 2 stays up, BeamAxes gives ETABS's numbers
+    /// to the last digit with the zeros' signs), its auto mesh record's field 94 goes from 256 to 0, and it moves to a new
+    /// bay at the end of the beam bay list, a copy of its old one with the plan points swapped, left selected, under the
+    /// lowest free B label (B172 in both saves) or <see cref="NewLabel"/>. The old bay goes when no other frame uses it
+    /// (X01: the beams after it moved down one), and stays when one does (X02).</summary>
+    public void ReverseFrame(string frame)
+    {
+        if (IsSafe20) throw Refused($"reversing frame {frame} in SAFE 20.1's file; only ETABS 23.2's own saves of a reverse are known");
+        var frames = List(ObjectsSection, FrameList, "frames");
+        var record = FindFrame(frame);
+        var f = record.Items!;
+        if (f[FKind].Number != BeamKind) throw Refused($"reversing frame {frame}, which is not a beam; ETABS's own saves (X01, X02) reversed level beams");
+        if (f[FAngle].Double != 0) throw Refused($"reversing beam {frame}, turned about its axis; ETABS's own saves (X01, X02) reversed beams at 0");
+        var curve = f[FCurve].Items!;
+        if (curve[6].Items![0].Double != curve[6].Items![1].Double) throw Refused($"reversing beam {frame}, which is not level");
+        if (f[FJoints].Items is not { Count: 2 } ends) throw NoTemplate("a frame's two joints");
+        var axes = f[FAxes].Items;
+        if (axes is not { Count: 9 } || axes[6].Double != 0 || axes[8].Double != 0) throw Refused($"reversing beam {frame}, whose axis 1 is not level");
+
+        var bays = Bays();
+        var bay = (int)f[FBay].Number;
+        if (bay < 1 || bay > bays.Count || !Is(bays[bay - 1], "LineBay", 1)) throw NoTemplate($"beam {frame}'s bay");
+        var old = bays[bay - 1];
+        var shared = frames.Any(o => o != record && o.Items![FKind].Number == BeamKind && o.Items[FBay].Number == bay);
+
+        (ends[0].Number, ends[1].Number) = (ends[1].Number, ends[0].Number);
+        // Axes 1 and 3 as they were, turned round to the last digit (X02: 0.9450865082782979 and ...78 stay apart); axis 2's
+        // zeros take the signs BeamAxes gives (X01: -0 to 0).
+        var turned = new[] { 0, 2, 3, 5 }.Select(k => -axes[k].Double).ToArray();
+        BeamAxes(f[FAxes], turned[0], turned[2]);
+        for (var k = 0; k < 4; k++) SetDouble(axes[new[] { 0, 2, 3, 5 }[k]], turned[k]);
+        // Its hinges, of any kind, stay where they are along it (as the Engine's reverse keeps them): each one's relative
+        // distance (field 2 of the hinge, as AddFrameHinge writes it) becomes 1 - x, and the list runs the other way so it
+        // stays in order along the frame.
+        if (f[FHinge].Field("Hinges") is { Items: { Count: > 0 } held } hinges)
+        {
+            foreach (var h in held)
+            {
+                if (h.Items is not { Count: > 2 } p) throw NoTemplate($"beam {frame}'s hinge with its relative distance");
+                SetDouble(p[2], 1 - p[2].Double);
+            }
+            hinges.Items = Enumerable.Reverse(held).ToList();
+        }
+        if (f[FAutoMesh].Items?.ElementAtOrDefault(11)?.Items?.ElementAtOrDefault(3)?.Items is { Count: > 94 } mesh && mesh[94].Number == 256) mesh[94].Number = 0;
+
+        if (!shared)
+        {
+            bays.RemoveAt(bay - 1);
+            foreach (var o in frames) if (o.Items![FKind].Number == BeamKind && o.Items[FBay].Number > bay) o.Items[FBay].Number--;
+        }
+        var fresh = Fresh(old);
+        SetText(fresh.Items![1], BayLabel(bays, "B"));
+        (fresh.Items[4].Number, fresh.Items[5].Number) = (old.Items![5].Number, old.Items[4].Number);
+        if (fresh.Field("Selected") is { } selected) selected.Number = 1;
+        bays.Add(fresh);
+        f[FBay].Number = bays.Count;
+        Changed();
+    }
+}

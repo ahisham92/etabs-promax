@@ -85,12 +85,20 @@ internal static class ChatMcp
             t.Name, ToolSchema.Description(t), JsonSerializer.SerializeToElement(ToolSchema.InputSchema(t)))).ToList());
         var endpoint = new McpEndpoint("csi-promax", Update.Updater.CurrentText,
             () => Agent.SystemPrompt.Build(AgentSettings.Load().FirmStandards, AgentSettings.Load().RunAfterChanges),
-            _ => ConnectorTools.Compose(etabsTools.Value, LearnedTools.Folder),
-            (session, name, args, ct) => Targets(session, bridge).CallAsync(name, args, ct));
+            // Only the tools the open model's program has (ToolPrograms; Ahmed 2026-12-06: options a program does not
+            // have are hidden on its model), read again at each listing, as the program can change (set_model_program,
+            // another model opened); a call that changes it tells the chat to list again.
+            _ => ConnectorTools.Compose(Shown(etabsTools.Value, bridge.Target), LearnedTools.Folder),
+            (session, name, args, ct) => Targets(session, bridge).CallAsync(name, args, ct),
+            () => bridge.Target);
         var server = new McpHttpServer(endpoint);
         Host.ModelView.Attach(server);
         return server;
     }
+
+    /// <summary>The tools of the list that the program <paramref name="target"/> has (ToolPrograms).</summary>
+    internal static IEnumerable<ConnectorTools.Def> Shown(IEnumerable<ConnectorTools.Def> tools, string target) =>
+        tools.Where(t => CsiProMax.Assistant.Tools.ToolPrograms.Has(target, t.Name));
 
     /// <summary>The session's way to the ETABS windows: it keeps which window and model Claude works on, as a connector does.</summary>
     private static ETABSTargets Targets(McpSession session, BridgeServer bridge)

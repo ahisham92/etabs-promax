@@ -19,6 +19,20 @@ static class EtabsTableRowsTests
 
     public static IEnumerable<(string, Action)> All()
     {
+        yield return ("etabs table rows: a linear link with two directions gives one row (no same-key crash on DOF)", () =>
+        {
+            // Every-command test 2026-12-05: the save of a model with such a link crashed on "same key: DOF".
+            var whole = E2kWriter.Write(Templates.ConcreteFrame("T", [6], [5], 1, 3));
+            var at = whole.IndexOf("$ LOG", StringComparison.Ordinal) is var i and >= 0 ? i : whole.LastIndexOf("END", StringComparison.Ordinal);
+            var text = whole[..at] + "$ LINK PROPERTIES\n"
+                + "  LINKPROP  \"L2\"  TYPE \"LINEAR\"  \n  LINKPROP  \"L2\"  DOF \"U1\"  \n  LINKPROP  \"L2\"  DOF \"U2\"  \n"
+                + "  LINKPROP  \"L2\"  U1STIFF 1 U2STIFF 2 \n\n" + whole[at..];
+            var rows = EtabsTableRows.Of(E2kReader.Read(text));
+            var link = rows.GetValueOrDefault("Link Property Definitions - Linear")?.Find(r => r["Name"] == "L2");
+            Check(link is not null, "no linear link row");
+            Check(link!["U1Status"] == "Active" && link["U2Status"] == "Active" && link["U3Status"] == "Inactive", "directions");
+            Check(link["StiffU1"] == "1" && link["StiffU2"] == "2", "stiffness " + link["StiffU1"] + " " + link["StiffU2"]);
+        });
         yield return ("etabs table rows: objects are found by place in the open model's connectivity tables", () =>
         {
             var m = E2kReader.Read(E2kWriter.Write(Templates.ConcreteFrame("T", [6, 6], [5], 2, 3)));
@@ -87,10 +101,12 @@ static class EtabsTableRowsTests
             // As P0155's 51 openings: AREA "A1" AREA 4 ... and AREAASSIGN "A1" "B02" OPENING "Yes", which ETABS 23.2
             // lists as section "None" with the floors' temperature loads.
             var m = E2kReader.Read(string.Join("\n",
-                "$ STORIES - IN SEQUENCE FROM TOP", "  STORY \"S1\" HEIGHT 3", "  STORY \"Base\" ELEV 0",
+                "$ STORIES - IN SEQUENCE FROM TOP", "  STORY \"S2\" HEIGHT 3", "  STORY \"S1\" HEIGHT 3", "  STORY \"Base\" ELEV 0",
                 "$ POINT COORDINATES", "  POINT \"1\" 0 0", "  POINT \"2\" 6 0", "  POINT \"3\" 6 4", "  POINT \"4\" 0 4",
                 "$ AREA CONNECTIVITIES", "  AREA \"F1\" FLOOR 4 \"1\" \"2\" \"3\" \"4\" 0 0 0 0", "  AREA \"A1\" AREA 4 \"1\" \"2\" \"3\" \"4\" 0 0 0 0",
                 "$ AREA ASSIGNS", "  AREAASSIGN \"F1\" \"S1\" SECTION \"Slab1\"", "  AREAASSIGN \"A1\" \"S1\" OPENING \"Yes\"",
+                // The floor above has a diaphragm, so ETABS lists the one without as "None" (a model with none has no rows).
+                "  AREAASSIGN \"F1\" \"S2\" SECTION \"Slab1\" DIAPH \"D1\"",
                 "$ AREA OBJECT LOADS", "  AREALOAD \"A1\" \"S1\" TYPE \"TEMP\" LC \"T\" T 22", ""));
             var points = new List<Dictionary<string, string>>();
             var at = new[] { (0, 0), (6, 0), (6, 4), (0, 4) };
@@ -112,6 +128,44 @@ static class EtabsTableRowsTests
             var diaphragms = rows["Area Assignments - Diaphragms"];
             Check(diaphragms.Any(r => r["UniqueName"] == "7" && r["Diaphragm"] == "None"), "the floor with no diaphragm has a None row");
             Check(!diaphragms.Any(r => r["UniqueName"] == "8"), "the opening's diaphragm is not in the .e2k, so it has no row");
+            // From an .edb (EdbModel.Facts) the opening's diaphragm is known, and a joint the file places off its label keeps
+            // the file's own place (P0155's opening rows and its joint 2206, 0.7 mm off label 825, 2026-12-04).
+            var pt = m.Points[0].Name;
+            names.File = new EtabsTableRows.FileFacts(new Dictionary<(string, string), string> { [("A1", "S1")] = "D1" },
+                new Dictionary<(string, string), Xyz> { [(pt, "S1")] = new Xyz(0.0007, -0.0004, 3) });
+            rows = EtabsTableRows.Of(m, names);
+            Check(rows["Area Assignments - Diaphragms"].Any(r => r["UniqueName"] == "8" && r["Diaphragm"] == "D1"), "the opening's diaphragm from the .edb");
+            var joint = rows["Point Object Connectivity"].Single(r => r["UniqueName"] == "1");
+            Check(joint["X"] == "0.0007" && joint["Y"] == "-0.0004", $"the joint's own place from the .edb: {joint["X"]} {joint["Y"]}");
+        });
+
+        yield return ("etabs table rows: a user stress-strain curve is given as typed, from the normalised points ETABS's .e2k writes (tables-b b13)", () =>
+        {
+            // b13 (ETABS 23.2, N mm, 2026-12-04): steel points over Fy/E and Fy, concrete over fc/E and fc, Other strain times E.
+            var m = E2kReader.Read(string.Join("\r\n",
+                "$ MATERIAL PROPERTIES",
+                "  MATERIAL  \"A992Fy50\"    TYPE \"Steel\"    GRADE \"Grade 50\"    WEIGHTPERVOLUME 7.6972865E-05",
+                "  MATERIAL  \"A992Fy50\"    SYMTYPE \"Isotropic\"  E 199947.98  U 0.3  A 1.1699999959091656E-05",
+                "  MATERIAL  \"A992Fy50\"  FY 344.73788  FU 448.15927 FYE 379.21167  FUE 492.9752",
+                "  MATERIAL  \"A992Fy50\"  STRAIN -11.6 STRESS -1.1603018 ", "  MATERIAL  \"A992Fy50\"  STRAIN 0 STRESS 0 POINTID \"A\"  ",
+                "  MATERIAL  \"A992Fy50\"  STRAIN 11.6 STRESS 1.3053396 ",
+                "  MATERIAL  \"4000Psi\"    TYPE \"Concrete\"    GRADE \"f'c 4000 psi\"    WEIGHTPERVOLUME 2.3563121E-05",
+                "  MATERIAL  \"4000Psi\"    SYMTYPE \"Isotropic\"  E 24855.578  U 0.2  A 9.899999895424116E-06", "  MATERIAL  \"4000Psi\"    FC 27.579031",
+                "  MATERIAL  \"4000Psi\"  STRAIN -3.154372 STRESS -1.4503772 ", "  MATERIAL  \"4000Psi\"  STRAIN 0 STRESS 0 POINTID \"A\"  ",
+                "  MATERIAL  \"OTH2\"    TYPE \"Other\"    GRADE \"Grade 50\"    WEIGHTPERVOLUME 2.3563121E-05",
+                "  MATERIAL  \"OTH2\"    SYMTYPE \"Isotropic\"  E 150000  U 0.3  A 1.1699999959091656E-05",
+                "  MATERIAL  \"OTH2\"  STRAIN -300 STRESS -300 ", "  MATERIAL  \"OTH2\"  STRAIN 0 STRESS 0 POINTID \"A\"  ", ""));
+            var rows = EtabsTableRows.Of(m)["Material Properties - User Stress-Strain Curves"];
+            void Point(string material, int point, double strain, double stress, string id)
+            {
+                var r = rows.Single(x => x["Material"] == material && x["Point"] == point.ToString(CultureInfo.InvariantCulture));
+                var (e, f) = (double.Parse(r["Strain"], CultureInfo.InvariantCulture), double.Parse(r["Stress"], CultureInfo.InvariantCulture));
+                Check(Math.Abs(e - strain) <= 1e-6 * Math.Abs(strain) + 1e-12 && Math.Abs(f - stress) <= 1e-6 * Math.Abs(stress) + 1e-9 && r["PointID"] == id,
+                    $"{material} point {point}: {r["Strain"]} {r["Stress"]} {r["PointID"]}, not {strain} {stress} {id}");
+            }
+            Point("A992Fy50", 1, -0.02, -400, ""); Point("A992Fy50", 2, 0, 0, "A"); Point("A992Fy50", 3, 0.02, 450, "");
+            Point("4000Psi", 1, -0.0035, -40, ""); Point("OTH2", 1, -0.002, -300, ""); Point("OTH2", 2, 0, 0, "A");
+            Check(rows.Count == 7, $"{rows.Count} rows, not 7");
         });
 
         yield return ("material edits: a changed fc and modulus win over the rows kept from the file, in SAP2000's .s2k and ETABS's table rows", () =>
@@ -210,7 +264,7 @@ static class EtabsTableRowsTests
             Row("Functions - Response Spectrum - Eurocode8-2004", 0, ("Direction", "Vertical"), ("SpecType", ""), ("GroundType", ""), ("AvgOverAg", "0.45"), ("q", "5"));
             Row("Shell Uniform Load Sets", 0, ("Name", "Cinema Loads"), ("LoadPattern", "OW"), ("LoadValue", "0.14"));
             Row("Analysis Options - Active Degrees of Freedom", 0, ("UX", "Yes"), ("RZ", "Yes"));
-            Row("Analysis Options - Analysis Model for Nonlinear Hinges", 0, ("ModelingOpt", "WithinElements"));
+            Row("Analysis Options - Analysis Model for Nonlinear Hinges", 0, ("ModelOpt", "WithinElements"));
             Row("Analysis Options - Automatic Mesh Settings for Floors", 0, ("MeshOpt", "Rectangular"), ("Localized", "Yes"), ("MergeJoints", "No"), ("MaxMeshSize", "1"));
             Row("Analysis Options - Automatic Rectangular Mesh Options for Walls", 0, ("MaxMeshSize", "1"));
             Row("P-Delta Option Definition", 0, ("LoadPattern", "OW"), ("ScaleFactor", "1.2"), ("RelConTol", "0.0001"), ("AutoMethod", "Iterative Based on Loads"));
@@ -230,13 +284,16 @@ static class EtabsTableRowsTests
         {
             var m = E2kReader.Read(string.Join("\n",
                 "$ STORIES - IN SEQUENCE FROM TOP", "  STORY \"S1\" HEIGHT 3", "  STORY \"Base\" ELEV 0",
+                "$ DIAPHRAGM NAMES", "  DIAPHRAGM \"D1\"    TYPE SEMIRIGID",
                 "$ POINT COORDINATES", "  POINT \"1\" 0 0", "  POINT \"2\" 6 0", "  POINT \"3\" 6 4", "  POINT \"4\" 3 6", "  POINT \"5\" 0 4",
                 "$ LINE CONNECTIVITIES", "  LINE  \"C1\"  COLUMN  \"1\"  \"1\"  1", "  LINE  \"B1\"  BEAM  \"1\"  \"2\"  0",
                 "$ AREA CONNECTIVITIES", "  AREA \"F1\" FLOOR 5 \"1\" \"2\" \"3\" \"4\" \"5\" 0 0 0 0 0",
                 "$ POINT ASSIGNS", "  POINTASSIGN  \"1\"  \"Base\"  RESTRAINT \"UX UY UZ RX RY RZ\"  INCLUDEINANALYSISMESH  \"Yes\"", "  POINTASSIGN  \"2\"  \"S1\"  INCLUDEINANALYSISMESH  \"Yes\"",
+                "$ CONCRETE SECTIONS",
+                "  CONCRETESECTION  \"C500\"  LONGBARMATERIAL \"FY=420\"  CONFINEBARMATERIAL \"FY=420\"  TYPE \"Column\"  PATTERN \"R-5-5\"  TRANSREINF \"TIES\"  DESIGNCHECK \"CHECK\"  COVER 0.04 LONGBARAREA 0.0002011 CONFINEBARAREA 7.85E-05 CONFINEBARSPACING 0.15 NUMCONFINEBARS3 3 NUMCONFINEBARS2 3 ",
                 "$ LINE ASSIGNS",
                 "  LINEASSIGN  \"C1\"  \"S1\"  SECTION \"C500\"  MINNUMSTA 3 AUTOMESH \"YES\"  MESHATINTERSECTIONS \"YES\"",
-                "  LINEASSIGN  \"B1\"  \"S1\"  SECTION \"B300\"  CARDINALPT 8  MAXSTASPC 0.5 AUTOMESH \"YES\"  MESHATINTERSECTIONS \"YES\"",
+                "  LINEASSIGN  \"B1\"  \"S1\"  SECTION \"B300\"  CARDINALPT 8  MAXSTASPC 0.5 AUTOMESH \"YES\"  MESHATINTERSECTIONS \"YES\"  REBARRATIOUSER 0.0137",
                 "$ AREA ASSIGNS", "  AREAASSIGN  \"F1\"  \"S1\"  SECTION \"S300\"  DIAPH  \"D1\"  ADDRESTRAINT \"Yes\"  CARDINALPOINT \"TOP\"  TRANSFORMSTIFFNESSFOROFFSETS \"No\"",
                 "$ GROUPS", "  GROUP \"B2\"  LINE \"B1\"  \"S1\"", ""));
             var points = new List<Dictionary<string, string>>();
@@ -261,12 +318,14 @@ static class EtabsTableRowsTests
             Check(t["Floor Object Connectivity"].Count == 2 && t["Floor Object Connectivity"][1]["UniquePt1"] == "5" && t["Floor Object Connectivity"][1]["UniquePt2"] == "", "a floor of five corners takes two rows, four corners a row");
             Check(One("Column Object Connectivity", "20")["UniquePtI"] == "6" && One("Beam Object Connectivity", "21")["UniquePtJ"] == "2", "frames are given by their ends' unique names");
             Check(t["Point Object Connectivity"].Count == 6 && One("Point Object Connectivity", "6")["Z"] == "0" && One("Point Object Connectivity", "6")["IsAuto"] == "No", "each joint the model uses is given once, at its place");
-            Check(One("Joint Assignments - Diaphragms", "2")["Diaphragm"] == "From Shell Object", "a joint takes its diaphragm from its floors");
+            Check(One("Joint Assignments - Diaphragms", "2")["Diaphragm"] == "From Shell Object", "a joint takes its diaphragm from its floors (a model with a semi-rigid diaphragm)");
             Check(One("Joint Assignments - Floor Meshing Option", "2")["IncludeInMesh"] == "Yes", "the joint's meshing option");
             Check(One("Frame Assignments - Insertion Point", "20")["CardinalPt"] == "10 (Centroid)" && One("Frame Assignments - Insertion Point", "21")["CardinalPt"] == "8 (Top Center)", "cardinal points 10 and 8");
             Check(One("Frame Assignments - Output Stations", "20")["MinStations"] == "3" && One("Frame Assignments - Output Stations", "21")["MaxSpacing"] == "0.5", "output stations by number and by spacing");
             Check(One("Frame Assignments - Frame Auto Mesh Options", "21")["AtIntersect"] == "Yes", "frame auto mesh");
-            Check(One("Frame Assignments - Rebar Ratio For Creep Analysis", "20")["RebarOpt"] == "From Design" && !t["Frame Assignments - Rebar Ratio For Creep Analysis"].Exists(r => r["UniqueName"] == "21"), "creep rebar ratio for columns only");
+            // A column whose section's rebar is checked lists "From Design"; a frame with a user ratio lists it (tables-b b3).
+            Check(One("Frame Assignments - Rebar Ratio For Creep Analysis", "20")["RebarOpt"] == "From Design", "creep rebar ratio from design for a checked column");
+            Check(One("Frame Assignments - Rebar Ratio For Creep Analysis", "21") is { } userCreep && userCreep["RebarOpt"] == "User Specified" && userCreep["UserRatio"] == "0.0137", "a user creep rebar ratio on a beam");
             Check(One("Frame Loads Assignments - Open Structure Wind Parameters", "21")["CoeffType"] == "Program Calculated", "open structure wind for every frame");
             Check(One("Area Assignments - Insertion Point", "9")["CardinalPt"] == "Top" && One("Area Assignments - Floor Auto Mesh Options", "9")["Restraints"] == "Yes", "a floor's insertion point and mesh restraints");
             Check(One("Area Assignments - Auto Edge Constraints", "9")["Constraint"] == "Yes", "auto edge constraints");
@@ -281,7 +340,7 @@ static class EtabsTableRowsTests
                 "$ POINT COORDINATES", "  POINT \"1\" 0 0", "  POINT \"2\" 6 0", "  POINT \"3\" 6 6", "  POINT \"4\" 0 6",
                 "$ AREA CONNECTIVITIES", "  AREA \"F1\" FLOOR 4 \"1\" \"2\" \"3\" \"4\" 0 0 0 0",
                 "$ AREA ASSIGNS", "  AREAASSIGN  \"F1\"  \"Story2\"  SECTION \"SLAB200\"  OBJMESHTYPE \"AUTOMESH\"  MESHAT \"BEAMS\"  MESHAT \"WALLS\"  MAXMESHSIZE 0.37 ADDRESTRAINT \"Yes\"  CARDINALPOINT \"MIDDLE\"  TRANSFORMSTIFFNESSFOROFFSETS \"No\"  ",
-                "$ ANALYSIS OPTIONS", "  MODELHINGESINLINKS \"Yes\"  ",
+                "$ ANALYSIS OPTIONS", "  MODELHINGESINLINKS \"Yes\"  HINGEDAMPINGOPTION \"KT\"  ", "  PDELTA  METHOD \"NONITERATIVE\"  ",
                 "$ LOAD CASES",
                 "  LOADCASE \"SC\"  TYPE  \"Nonlinear Static Staged Construction\"  INITCOND  \"NONE\"  MASSSOURCE  \"Previous\"  ",
                 "  LOADCASE \"SC\"  STAGE  \"Stage 1\"  DURATION  5 PROVIDEOUTPUT  \"Yes\"  USERCOMMENT  \"Story 1\"  ",
@@ -297,9 +356,80 @@ static class EtabsTableRowsTests
             var mesh = t["Area Assignments - Floor Auto Mesh Options"].Single();
             Check(mesh["MeshOption"] == "Auto Cookie Cut" && mesh["AtBeams"] == "Yes" && mesh["AtWalls"] == "Yes" && mesh["AtGrids"] == "No" && mesh["Submesh"] == "Yes" && mesh["SubmeshSize"] == "0.37" && mesh["Restraints"] == "Yes",
                 "the cookie-cut floor: " + string.Join(", ", mesh.Select(kv => kv.Key + "=" + kv.Value)));
-            Check(t["Analysis Options - Analysis Model for Nonlinear Hinges"][0]["ModelingOpt"] == "SeparateLink", "hinges in links are SeparateLink");
+            Check(t["Analysis Options - Analysis Model for Nonlinear Hinges"][0] is var h && h["ModelOpt"] == "SeparateLink" && h["PropDampOpt"] == "TangentStiff", "hinges in links are SeparateLink, damping KT TangentStiff");
+            Check(t["P-Delta Option Definition"].Single() is var pd && pd["AutoMethod"] == "Non-iterative Based on Mass" && pd["LoadPattern"] == "", "non-iterative P-delta is one row with its method");
             var stage = t["Load Case Definitions - Nonlinear Staged Construction"][0];
             Check(stage["Duration"] == "5" && stage["Comments"] == "Story 1" && stage["ObjectType"] == "Group" && stage["AgeAtAdd"] == "0", "the stage's duration and comment: " + string.Join(", ", stage.Select(kv => kv.Key + "=" + kv.Value)));
+        });
+
+        yield return ("etabs table rows: frame distributed and non-uniform area loads and pattern rows as the tables-a capture holds them (ETABS 23.2, 2026-12-04)", () =>
+        {
+            // Lines from tables-a.$et (pc-captures/etabs-tables-a), with the values its table dump holds.
+            var m = E2kReader.Read(string.Join("\n",
+                "$ STORIES - IN SEQUENCE FROM TOP", "  STORY \"Story2\" HEIGHT 3", "  STORY \"Base\" ELEV 0",
+                "$ GRIDS", "  GRIDSYSTEM \"G1\"  TYPE \"CARTESIAN\"  BUBBLESIZE 1250 ", "  GRID \"G1\"  LABEL \"A\"  DIR \"X\"  COORD 0 VISIBLE \"Yes\"  BUBBLELOC \"End\"  ",
+                "  GRID \"G1\"  LABEL \"1\"  DIR \"Y\"  COORD 6000 VISIBLE \"Yes\"  BUBBLELOC \"Start\"  ",
+                "$ MATERIAL PROPERTIES", "  MATERIAL  \"4000Psi\"    TYPE \"Concrete\"    WEIGHTPERVOLUME 2.3563E-05",
+                "  MATERIAL  \"4000Psi\"  HYSTYPE \"Concrete\"  ENERGYDEGFACT 0 SSTYPE \"Mander\"  ",
+                "$ POINT COORDINATES", "  POINT \"1\" 0 0", "  POINT \"2\" 6 0", "  POINT \"3\" 6 6", "  POINT \"4\" 0 6",
+                "$ LINE CONNECTIVITIES", "  LINE  \"B2\"  BEAM  \"1\"  \"2\"  0",
+                "$ AREA CONNECTIVITIES", "  AREA \"F1\" FLOOR 4 \"1\" \"2\" \"3\" \"4\" 0 0 0 0",
+                "$ LINE ASSIGNS", "  LINEASSIGN  \"B2\"  \"Story2\"  SECTION \"BM300x500\"",
+                "$ AREA ASSIGNS", "  AREAASSIGN  \"F1\"  \"Story2\"  SECTION \"SLAB200\"  DIAPH  \"D1\"",
+                "$ LOAD PATTERNS", "  LOADPATTERN \"Dead\"  TYPE  \"Dead\"  SELFWEIGHT  1", "  LOADPATTERN \"EQEC8\"  TYPE  \"Seismic\"  SELFWEIGHT  0",
+                "  LOADPATTERN \"EQA710\"  TYPE  \"Seismic\"  SELFWEIGHT  0",
+                "  SEISMIC \"EQEC8\"  \"EUROCODE8 2004\"    DIR \"X Y X+ECC Y+ECC X-ECC Y-ECC\"  ECC 0.05  TOPSTORY \"Story2\"    BOTTOMSTORY \"Base\"   PERIODTYPE \"PROGCALC\"    COUNTRY \"CEN Default\"    AG 0.4  SPECTRUMTYPE 1 GROUNDTYPE B  Q 2  LAMBDA 1",
+                "  SEISMIC \"EQA710\"  \"ASCE 7-10\"    DIR \"X Y X+ECC Y+ECC X-ECC Y-ECC\"  ECC 0.05  TOPSTORY \"Story2\"    BOTTOMSTORY \"Base\"   PERIODTYPE \"PROGCALC\"   CTTYPE 0  OPTION   USER   R 8  OMEGA 3  CD 5.5  I 1  SITECLASS \"B\"    Ss 2.29  S1 0.869  TL 8",
+                "  LOADPATTERN \"WA710\"  TYPE  \"Wind\"  SELFWEIGHT  0", "  LOADPATTERN \"WAREA\"  TYPE  \"Wind\"  SELFWEIGHT  0",
+                "  WIND \"WA710\"  \"ASCE 7-10\"  EXPOSUREFROM \"DIAPHRAGMS\"    WINDWARDCP 0.75  LEEWARDCP 0.45  TOPSTORY \"Story2\"  BOTTOMSTORY \"Base\"  SPEED 91  EXPOSURE \"B\"    KZT 1.07  GUSTFACTOR 0.83  KD 0.88  CASE 2  E1 0.12  E2 0.17",
+                "  WIND \"WAREA\"  \"ASCE 7-10\"  EXPOSUREFROM \"AREAS\"  TOPSTORY \"Story2\"  BOTTOMSTORY \"Base\"  SPEED 97  EXPOSURE \"D\"    KZT 1.03  GUSTFACTOR 0.86  KD 0.82",
+                "$ FUNCTIONS", "  FUNCTION \"UnifRS\"  FUNCTYPE \"SPECTRUM\"  DAMPRATIO 0.05  SPECTYPE \"USER\"  ", "  FUNCTION \"UnifRS\"  TIMEVAL \"0  1  1  1\"  ",
+                "  FUNCTION \"UnifSS\"  FUNCTYPE \"STEADYSTATE\"  SSTYPE \"USER\"    FREQUNIT \"HZ\"  ", "  FUNCTION \"UnifSS\"  TIMEVAL \"0  1  1  1\"  ",
+                "$ FRAME OBJECT LOADS", "  LINELOAD  \"B2\"  \"Story2\"  TYPE \"TRAPF\"  DIR \"GRAV\"  LC \"Dead\"  FSTART 2.1  FEND 4.3  RDSTART 0.2  RDEND 0.8  ",
+                "$ SHELL OBJECT LOADS", "  AREALOAD  \"F1\"  \"Story2\"  TYPE \"NONUNIF\"  DIR \"GRAV\"  LC \"Live\"  A 0.3  B 0.4  C 0  D 1.1  RESTRICTION \"Zero Negative\"  ",
+                "$ LOAD CASES", "  LOADCASE \"Modal\"  TYPE  \"Modal - Eigen\"  INITCOND  \"PRESET\"  ", "  LOADCASE \"Modal\"  MAXMODES  12 MINMODES  1 EIGENSHIFTFREQ  0 EIGENCUTOFF  0 EIGENTOL  1E-09 ",
+                "  LOADCASE \"SC-C\"  TYPE  \"Nonlinear Static Staged Construction\"  INITCOND  \"NONE\"  MASSSOURCE  \"Previous\"  ", "  LOADCASE \"SC-C\"  STAGE  \"Stage1\"  PROVIDEOUTPUT  \"Yes\"  ",
+                "  LOADCASE \"SC-C\"  STAGE  \"Stage1\"  OPERATION  \"Add Structure\"  OBJECTTYPE  \"Story\"  OBJECTNAME  \"Story2\"  AGE  1 ",
+                "  LOADCASE \"SC-C\"  RESULTSSAVEDSTAGED  \"EachStageEnd\"  ", "  LOADCASE \"SC-C\"  SOLUTIONSCHEME  \"Events Only\"  MAXTOTALSTEPS  210 MAXNULLSTEPS  55 MAXEVENTSPERSTEP  26 ", ""));
+            var open = new Dictionary<string, List<Dictionary<string, string>>>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["Point Object Connectivity"] = [.. new[] { (0, 0), (6, 0), (6, 6), (0, 6) }.Select((p, i) => new Dictionary<string, string> { ["UniqueName"] = (i + 1).ToString(CultureInfo.InvariantCulture), ["X"] = p.Item1.ToString(CultureInfo.InvariantCulture), ["Y"] = p.Item2.ToString(CultureInfo.InvariantCulture), ["Z"] = "3" })],
+                ["Beam Object Connectivity"] = [new() { ["UniqueName"] = "32", ["UniquePtI"] = "1", ["UniquePtJ"] = "2" }],
+                ["Floor Object Connectivity"] = [new() { ["UniqueName"] = "1", ["UniquePt1"] = "1", ["UniquePt2"] = "2", ["UniquePt3"] = "3", ["UniquePt4"] = "4" }],
+            };
+            var t = EtabsTableRows.Of(m, EtabsTableRows.UniqueNames(m, open));
+            var frame = t["Frame Loads Assignments - Distributed"].Single();
+            Check(frame["UniqueName"] == "32" && frame["LoadType"] == "Force" && frame["Dir"] == "Gravity" && frame["DistType"] == "Relative" && frame["RelDistA"] == "0.2" && frame["RelDistB"] == "0.8"
+                && frame["AbsDistA"] == "1.2" && frame["AbsDistB"] == "4.8" && frame["ForceA"] == "2.1" && frame["ForceB"] == "4.3", "the trapezoid on beam 32: " + string.Join(", ", frame.Select(kv => kv.Key + "=" + kv.Value)));
+            var area = t["Area Load Assignments - Non-uniform"].Single();
+            Check(area["UniqueName"] == "1" && area["Dir"] == "Gravity" && area["A"] == "0.3" && area["B"] == "0.4" && area["C"] == "0" && area["D"] == "1.1" && area["Restriction"] == "Zero Negative Values", "the non-uniform floor load");
+            Check(t["Load Pattern Definitions"].All(r => r["IsAuto"] == "No"), "the user's patterns, auto lateral ones too, are not auto loads");
+            var grids = t["Grid Definitions - Grid Lines"];
+            Check(grids.Count == 2 && grids[0]["LineType"] == "X (Cartesian)" && grids[0]["BubbleLoc"] == "End" && grids[1]["ID"] == "1" && grids[1]["Ordinate"] == "6000" && grids[1]["Visible"] == "Yes", "grid lines");
+            Check(t["Material Properties - Hysteresis Parameters - Concrete"].Single()["EnrgyDegFac"] == "0", "concrete hysteresis");
+            Check(t["Functions - Response Spectrum - User Defined"] is [var rs0, var rs1] && rs0["DampRatio"] == "0.05" && rs1["DampRatio"] == "" && rs1["Period"] == "1", "a user spectrum, its damping on the first row");
+            Check(t["Functions - Steady State - User Defined"].Count == 2 && t["Functions - Steady State - User Defined"][1]["Frequency"] == "1", "a user steady state function");
+            var eigen = t["Modal Case Definitions - Eigen"].Single();
+            Check(eigen["MaxModes"] == "12" && double.Parse(eigen["ConvTol"], CultureInfo.InvariantCulture) == 1e-9 && eigen["StiffType"] == "P-Delta" && eigen["AutoShift"] == "Yes", "the eigen modal case: " + string.Join(", ", eigen.Select(kv => kv.Key + "=" + kv.Value)));
+            var staged = t["Load Case Definitions - Nonlinear Staged Construction"][0];
+            Check(staged["ResultsType"] == "End Each Stage" && staged["SolScheme"] == "Events Only" && staged["MaxTotal"] == "210" && staged["MaxNull"] == "55" && staged["MaxEvents"] == "26", "a staged case saving each stage, events only");
+            // The auto seismic patterns' own rows (tables-a: EQA710 ASCE 7-10, EQEC8 Eurocode 8 2004); code-worked values left out.
+            void Row(string table, int index, params (string Key, string Value)[] want)
+            {
+                Check(t.TryGetValue(table, out var rows) && rows.Count > index, $"{table}: no row {index + 1}");
+                foreach (var (k, v) in want) Check(rows![index].GetValueOrDefault(k) == v, $"{table} row {index + 1}: {k} '{rows[index].GetValueOrDefault(k)}', not '{v}'");
+            }
+            Row("Load Pattern Definitions - Auto Seismic - ASCE 7-10", 0, ("Name", "EQA710"), ("IsAuto", "No"), ("XDir", "Yes"), ("YDirMinusE", "Yes"), ("EccRatio", "0.05"),
+                ("TopStory", "Story2"), ("BotStory", "Base"), ("PeriodType", "Program Calculated"), ("CtAndX", "0.028; 0.8"), ("SsAndS1From", "User Defined"), ("Ss", "2.29"),
+                ("S1", "0.869"), ("TL", "8"), ("SiteClass", "B"), ("R", "8"), ("Omega", "3"), ("Cd", "5.5"), ("I", "1"));
+            Check(!t["Load Pattern Definitions - Auto Seismic - ASCE 7-10"][0].ContainsKey("Fa"), "Fa is the code's, left out");
+            Row("Load Pattern Definitions - Auto Seismic - Eurocode8 2004", 0, ("Name", "EQEC8"), ("Country", "CEN Default"), ("Ag", "0.4"), ("SpecType", "1"), ("GroundType", "B"),
+                ("q", "2"), ("Lambda", "1"), ("Ct", ""));
+            // The auto wind patterns' own rows (b11, ETABS 23.2 2026-12-04): user Cp from diaphragms, none from shells.
+            Row("Load Pattern Definitions - Auto Wind - ASCE 7-10", 0, ("Name", "WA710"), ("Exposure", "Diaphragms"), ("TopStory", "Story2"), ("BotStory", "Base"),
+                ("Parapet", "No"), ("UserCp", "Yes"), ("UserCpw", "0.75"), ("UserCpl", "0.45"), ("ASCECase", "2"), ("e1", "0.12"), ("e2", "0.17"), ("WindSpeed", "91"),
+                ("ExpType", "B"), ("kzt", "1.07"), ("GustFact", "0.83"), ("Kd", "0.88"));
+            Row("Load Pattern Definitions - Auto Wind - ASCE 7-10", 1, ("Name", "WAREA"), ("Exposure", "Shells"), ("UserCp", ""), ("ASCECase", ""), ("WindSpeed", "97"), ("ExpType", "D"));
         });
 
         yield return ("etabs table rows: every row matches ETABS 23.2's own table rows of the same model (CPM_ETABS_TABLES)", () =>
@@ -357,15 +487,20 @@ static class EtabsTableRowsTests
                 var head = lines[0].Select(h => map?.GetValueOrDefault(h) ?? h).ToList();
                 open[table] = lines.Skip(1).Select(l => head.Zip(l).GroupBy(x => x.First).ToDictionary(g => g.Key, g => g.First().Second)).ToList();
             }
-            var m = fromEdb ? CsiProMax.ProgramFiles.EdbModel.Read(CsiProMax.ProgramFiles.ProgramFile.Read(e2k)) : E2kReader.Read(File.ReadAllText(e2k));
+            var edb = fromEdb ? CsiProMax.ProgramFiles.ProgramFile.Read(e2k) : null;
+            var m = edb is not null ? CsiProMax.ProgramFiles.EdbModel.Read(edb) : E2kReader.Read(File.ReadAllText(e2k));
             var names = EtabsTableRows.UniqueNames(m, open);
+            // What the .edb holds that its .e2k loses (openings' diaphragms, joints off their label) comes from the file itself.
+            if (edb is not null) names.File = CsiProMax.ProgramFiles.EdbModel.Facts(edb);
             foreach (var f in Physical.Frames(m).Where(f => !names.Frames.ContainsKey((f.Label, f.Story))).Take(15)) report.Add($"lost frame {f.Label} {f.Story} {f.I} {f.J}");
             foreach (var a in Physical.Areas(m).Where(a => !names.Areas.ContainsKey((a.Label, a.Story))).Take(15)) report.Add($"lost area {a.Label} {a.Story} {string.Join(" ", a.Corners)}");
             report.Add($"{model}: points {names.Points.Count}, frames {names.Frames.Count} of {Physical.Frames(m).Count()}, areas {names.Areas.Count} of {Physical.Areas(m).Count()}");
             var complete = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var given = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             tablesIn.Add(open.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase));
-            foreach (var (table, rows) in EtabsTableRows.Of(m, names))
+            // Settings the text file has no place for come from the .edb itself (EdbModel.OptionRows).
+            var options = edb is not null ? CsiProMax.ProgramFiles.EdbModel.OptionRows(edb) : [];
+            foreach (var (table, rows) in EtabsTableRows.Of(m, names).Concat(options))
             {
                 given.Add(table);
                 if (!open.TryGetValue(table, out var theirs)) { report.Add($"DIFF {model} / {table}: ETABS has no rows in this table"); continue; }
@@ -374,7 +509,7 @@ static class EtabsTableRowsTests
                 var hidden = table.Equals("Load Pattern Definitions", StringComparison.OrdinalIgnoreCase) && theirs.Count < m.LoadPatterns.Count(p => !p.Name.StartsWith('~'));
                 var idKey = rows[0].ContainsKey("UniqueName") ? "UniqueName" : rows[0].ContainsKey("Name") ? "Name" : "Material";
                 // Load rows are one per object and pattern.
-                string Id(Dictionary<string, string> r) => r.GetValueOrDefault(idKey, "") + (r.TryGetValue("LoadPattern", out var lp) ? "|" + lp : "") + (r.TryGetValue("LoadName", out var ln) ? "|" + ln : "");
+                string Id(Dictionary<string, string> r) => r.GetValueOrDefault(idKey, "") + (r.TryGetValue("LoadPattern", out var lp) && lp.Length > 0 ? "|" + lp : "") + (r.TryGetValue("LoadName", out var ln) && ln.Length > 0 ? "|" + ln : "");
                 // A name with more rows (an area's corners four a row, a function's points, a group's objects) is matched
                 // row by row in order.
                 var byId = theirs.GroupBy(Id, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => new Queue<Dictionary<string, string>>(g), StringComparer.OrdinalIgnoreCase);

@@ -85,44 +85,67 @@ public static class EtabsFormRoundTrip
         var link = ctx.Link;
         var (top, bottom) = FieldTest.IsLive(link) ? Stories(link) : ("", "");
         foreach (var group in Forms(top, bottom).GroupBy(f => f.Form))
-            ctx.Step($"ETABS form {group.Key}: ETABS holds every value the Engine's form set", () => // ETABS itself
+        {
+            var step = $"ETABS form {group.Key}: ETABS holds every value the Engine's form set"; // ETABS itself
+            ctx.Step(step, () =>
             {
                 if (!FieldTest.IsLive(link)) throw new FieldSkipException("no CSI program is behind this stand-in, so there is no ETABS table to read back"); // ETABS itself
                 var tables = link.Tables();
-                var wrong = new List<string>();
+                var older = OlderProgram.IsOlder(link);
+                var wrong = new List<string>(); var absent = new List<string>(); var noTable = new List<string>();
                 foreach (var (_, table, name, rows) in group)
                 {
                     TableData data;
+                    var listed = tables.FirstOrDefault(t => t.Name.Equals(table, StringComparison.OrdinalIgnoreCase));
+                    // An older program that does not list the table at all (ETABS 20.0.0 has no "Auto Seismic - ASCE 7-22"):
+                    // named, not failed. The list holds the program's empty tables too.
+                    if (listed is null && older) { noTable.Add(table); continue; }
                     try
                     {
-                        var key = (tables.FirstOrDefault(t => t.Name.Equals(table, StringComparison.OrdinalIgnoreCase)) ?? throw new EtabsException($"ETABS has no table '{table}'")).Key; // ETABS itself
+                        var key = (listed ?? throw new EtabsException($"ETABS has no table '{table}'")).Key; // ETABS itself
                         data = link.ReadTable(key, null, null);
                     }
                     catch (EtabsException ex) { wrong.Add($"{table}: ETABS did not read it back ({ex.Message})"); continue; } // ETABS itself
-                    var fields = data.Fields.ToArray();
-                    var at = Array.FindIndex(fields, f => f.Equals(DefineKey(table), StringComparison.OrdinalIgnoreCase));
-                    var mine = data.Rows.Where(r => at >= 0 && at < r.Length && r[at] == name).ToList();
-                    if (mine.Count != rows.Length) { wrong.Add($"{table}: ETABS has {mine.Count} rows for {name}, the form set {rows.Length}"); continue; } // ETABS itself
-                    for (var i = 0; i < rows.Length; i++)
-                        foreach (var (field, value) in rows[i])
-                        {
-                            var f = Array.FindIndex(fields, x => x.Equals(field, StringComparison.OrdinalIgnoreCase));
-                            var got = f >= 0 && f < mine[i].Length ? mine[i][f] : null;
-                            if (!Same(value, got)) wrong.Add($"{table} {name} row {i + 1} {field}: form {value}, ETABS {got ?? "(no field)"}"); // ETABS itself
-                        }
+                    var (w, a) = Compare(data, table, name, rows, older);
+                    wrong.AddRange(w); absent.AddRange(a.Select(f => $"{table} {f}"));
                 }
                 FieldContext.Expect(wrong.Count == 0, string.Join("; ", wrong.Take(12)) + (wrong.Count > 12 ? $"; and {wrong.Count - 12} more" : ""));
-                return $"{group.Count()} tables, every field the same";
+                if (noTable.Count == group.Count()) throw new FieldSkipException(OlderProgram.Why(link, "the table " + string.Join(", ", noTable)));
+                foreach (var t in noTable) absent.Add("the whole table " + t);
+                OlderProgram.Name(ctx, link, step, group.Key, absent);
+                return $"{group.Count() - noTable.Count} tables, every field the same" + (absent.Count > 0 ? $"; {absent.Count} item(s) this version does not have are named on their own line" : "");
             });
+        }
+    }
+
+    /// <summary>The form's rows against the program's rows of the item: what differs, and (an older program only) the
+    /// fields its table does not have, named instead of failed.</summary>
+    internal static (List<string> Wrong, List<string> Absent) Compare(TableData data, string table, string name, IReadOnlyList<IReadOnlyDictionary<string, string>> rows, bool older)
+    {
+        var wrong = new List<string>(); var absent = new List<string>();
+        var fields = data.Fields.ToArray();
+        var at = Array.FindIndex(fields, f => f.Equals(DefineKey(table), StringComparison.OrdinalIgnoreCase));
+        var mine = data.Rows.Where(r => at >= 0 && at < r.Length && r[at] == name).ToList();
+        // Rows that hold none of the form's fields are the item's own continuation rows, not more items: ETABS 20.0.0
+        // gives an ASCE 7-16 wind pattern one row of settings and then a row per story and diaphragm with only their
+        // widths filled in (the colleague's 2026-12-05 reference data: "5 rows for CPM-W16, the form set 1").
+        if (mine.Count > rows.Count)
+        {
+            var formFields = rows.SelectMany(r => r.Keys).Select(k => Array.FindIndex(fields, x => x.Equals(k, StringComparison.OrdinalIgnoreCase))).Where(i => i >= 0 && i != at).Distinct().ToArray();
+            var filled = mine.Where(r => formFields.Any(i => i < r.Length && r[i].Trim().Length > 0)).ToList();
+            if (filled.Count == rows.Count) mine = filled;
+        }
+        if (mine.Count != rows.Count) { wrong.Add($"{table}: ETABS has {mine.Count} rows for {name}, the form set {rows.Count}"); return (wrong, absent); } // ETABS itself
+        for (var i = 0; i < rows.Count; i++)
+            foreach (var (field, value) in rows[i])
+            {
+                var f = Array.FindIndex(fields, x => x.Equals(field, StringComparison.OrdinalIgnoreCase));
+                if (f < 0 && older) { absent.Add(field); continue; }
+                var got = f >= 0 && f < mine[i].Length ? mine[i][f] : null;
+                if (!OlderProgram.Same(value, got, older)) wrong.Add($"{table} {name} row {i + 1} {field}: form {value}, ETABS {got ?? "(no field)"}"); // ETABS itself
+            }
+        return (wrong, absent);
     }
 
     private static string DefineKey(string table) => CsiProMax.Model.EtabsLoadTables.Fields.TryGetValue(table, out var f) ? f[0].Key : "Name";
-
-    private static bool Same(string want, string? got)
-    {
-        if (got is null) return false;
-        if (double.TryParse(want, NumberStyles.Float, CultureInfo.InvariantCulture, out var a) && double.TryParse(got, NumberStyles.Float, CultureInfo.InvariantCulture, out var b))
-            return Math.Abs(a - b) <= 1e-6 * Math.Max(1, Math.Max(Math.Abs(a), Math.Abs(b)));
-        return string.Equals(want.Trim(), got.Trim(), StringComparison.OrdinalIgnoreCase);
-    }
 }

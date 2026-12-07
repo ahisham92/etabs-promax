@@ -89,7 +89,16 @@ public static class FunctionTools
             if (e.Program.Key == CsiProgram.Etabs.Key) EtabsLateral.UserSpectrum(e, name, xs, ys, damping);
             else CsiTools.Call(e, $"add the spectrum {name}", "Func.FuncRS.SetUser", CsiTools.D(("Name", name), ("NumberItems", xs.Length), ("Period", xs), ("Value", ys), ("DampRatio", damping)));
         }
-        else CsiTools.Call(e, $"add the time history {name}", "Func.FuncTH.SetUser", CsiTools.D(("Name", name), ("NumberItems", xs.Length), ("MyTime", xs), ("Value", ys)));
+        else
+            try { CsiTools.Call(e, $"add the time history {name}", "Func.FuncTH.SetUser", CsiTools.D(("Name", name), ("NumberItems", xs.Length), ("MyTime", xs), ("Value", ys))); }
+            catch (Exception ex) when (ex is ToolInputException or EtabsException && ex.Message.Contains("has nothing to call", StringComparison.Ordinal) && e.Program.Key == CsiProgram.Etabs.Key)
+            {
+                // ETABS 20's FuncTH answers nothing through its API (the colleague's ETABS 20.0.0 run, 2026-12-05: "FuncTH
+                // has nothing to call"); its own table "Functions - Time History - User Defined" (Name, Time, Value, as
+                // ETABS 20 lists it) takes the points, as the User Defined spectrum table does.
+                var rows = xs.Select((t, i) => EditableTables.Row(("Name", name), ("Time", CsiProMax.CsiTables.CsiTableText.Number(t)), ("Value", CsiProMax.CsiTables.CsiTableText.Number(ys[i])))).ToList();
+                EditableTables.Put(e, "Functions - Time History - User Defined", "Name", rows, $"add the time history {name}");
+            }
         var made = new JsonObject { ["done"] = $"The {Words(kind)} function {name} in {program}, {points.Count} user points.", ["name"] = name, ["points"] = points.Count };
         if (kind == "spectrum") { made["damping"] = damping; if (!a.TryGetProperty("damping", out _)) made["note"] = "Damping 0.05, the default: give damping for another."; }
         ReadBack(e, name, kind, null, made);

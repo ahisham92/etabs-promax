@@ -228,6 +228,9 @@ public static class AnalysisDefs
                 TryNumber(Value(l, "ANGLE"), out var a) ? a : 0, TryNumber(Value(l, "ARRIVALTIME"), out var t) ? t : 0)).ToList();
         var init = V("INITCOND");
         var geo = V("GEONONLIN");
+        // ETABS 23.2's own .e2k words for the same (request 10, C06-all): NLGEOMTYPE "PDelta", CONSTDAMP,
+        // ECCENRATIOTYPICAL, NUMBEROUTPUTSTEPS and OUTPUTSTEPSIZE.
+        if (geo is null && V("NLGEOMTYPE") is { } nl && !nl.Equals("None", StringComparison.OrdinalIgnoreCase)) geo = nl.Contains("Large", StringComparison.OrdinalIgnoreCase) ? "PDELTA LARGE DISP" : "PDELTA";
         return new CaseDef(c.Name, CaseType(c), loads)
         {
             // "NONE" is how ETABS 23.2 writes a nonlinear case that starts from zero (Convert Combos to Nonlinear Cases), as
@@ -235,7 +238,8 @@ public static class AnalysisDefs
             // case "NONE" that does not exist and the case was lost (ETABS objects thread, 2026-12-04).
             InitialCase = init is null or "PRESET" or "NONE" ? null : init, MaxModes = I("MAXMODES", I("NUMMODES", I("NUMBUCKLINGMODES", 12))), MinModes = I("MINMODES", 1),
             ModalCase = V("MODALCASE") ?? "Modal", ModalCombo = V("MODALCOMBO") ?? "CQC", DirCombo = V("DIRCOMBO") ?? "SRSS",
-            Damping = D("DAMPING", 0.05), Eccentricity = D("ECCRATIO", 0), Steps = I("NUMSTEPS", 100), StepSize = D("STEPSIZE", 0.01),
+            Damping = D("DAMPING", D("CONSTDAMP", 0.05)), Eccentricity = D("ECCRATIO", D("ECCENRATIOTYPICAL", 0)),
+            Steps = I("NUMSTEPS", I("NUMBEROUTPUTSTEPS", 100)), StepSize = D("STEPSIZE", D("OUTPUTSTEPSIZE", 0.01)),
             Geometric = geo is null ? "None" : geo.Contains("LARGE") ? "P-Delta and Large Displacements" : "P-Delta",
         };
     }
@@ -247,9 +251,12 @@ public static class AnalysisDefs
     {
         var lines = (m.Passthrough.Find(x => x.Heading == Options)?.Lines ?? []).Select(Tokenize).Where(t => t.Count > 0 && t[0] == "PDELTA").ToList();
         var method = lines.Select(t => Value(t, "METHOD")).FirstOrDefault(v => v is not null) ?? "NONE";
-        var loads = lines.Where(t => Value(t, "LOADPAT") is not null).Select(t => (Value(t, "LOADPAT")!, TryNumber(Value(t, "SF"), out var f) ? f : 1)).ToList();
+        // ETABS 23.2's own words are TOL, LOAD and FACTOR (edits3 109: PDELTA METHOD "ITERATIVE" TOL 0.001, PDELTA LOAD "Dead"
+        // FACTOR 1); the Engine wrote TOLERANCE, LOADPAT and SF before, so those are still read.
+        var loads = lines.Where(t => (Value(t, "LOAD") ?? Value(t, "LOADPAT")) is not null)
+            .Select(t => (Unquote(Value(t, "LOAD") ?? Value(t, "LOADPAT")!), TryNumber(Value(t, "FACTOR") ?? Value(t, "SF"), out var f) ? f : 1)).ToList();
         var it = lines.Select(t => Value(t, "MAXITER")).FirstOrDefault(v => v is not null);
-        var tol = lines.Select(t => Value(t, "TOLERANCE")).FirstOrDefault(v => v is not null);
+        var tol = lines.Select(t => Value(t, "TOL") ?? Value(t, "TOLERANCE")).FirstOrDefault(v => v is not null);
         return (method switch { "NONITERATIVE" => "non-iterative", "ITERATIVE" => "iterative", _ => "none" }, loads,
             TryNumber(it, out var i) ? (int)i : 1, TryNumber(tol, out var tl) ? tl : 0.001);
     }
@@ -270,8 +277,9 @@ public static class AnalysisDefs
         var add = new List<string>();
         if (method == "iterative")
         {
-            add.Add(Line(["PDELTA", "METHOD", Quote("ITERATIVE"), "MAXITER", iterations.ToString(), "TOLERANCE", Number(tolerance)]));
-            add.AddRange(loads.Select(l => Line(["PDELTA", "LOADPAT", Quote(l.Pattern), "SF", Number(l.Factor)])));
+            // As ETABS 23.2 writes it (edits3 109): the tolerance, then each pattern's factor. ETABS keeps no iteration count.
+            add.Add(Line(["PDELTA", "METHOD", Quote("ITERATIVE"), "TOL", Number(tolerance)]));
+            add.AddRange(loads.Select(l => Line(["PDELTA", "LOAD", Quote(l.Pattern), "FACTOR", Number(l.Factor)])));
         }
         else add.Add(Line(["PDELTA", "METHOD", Quote(method == "none" ? "NONE" : "NONITERATIVE")]));
         s.Lines.InsertRange(at < 0 ? s.Lines.Count : Math.Min(at, s.Lines.Count), add);
@@ -297,10 +305,13 @@ public static class AnalysisDefs
         {
             "joint_force" => [.. new[] { "TYPE", Quote("FORCE") }, .. lc, .. Pick("fx", "fy", "fz", "mx", "my", "mz")],
             "joint_displacement" => [.. new[] { "TYPE", Quote("GROUNDDISP") }, .. lc, .. Pick("ux", "uy", "uz", "rx", "ry", "rz")],
+            // A frame's or shell's temperature is "T" in ETABS 23.2's own .e2k (edits3 129: AREALOAD ... TYPE "TEMP" LC "Dead"
+            // T 25; series 2, 37: LINELOAD ... T 20), the word its .EDB reads back as (EdbObjects); a joint's stays "TEMP".
             "joint_temperature" or "frame_temperature" or "shell_temperature" =>
-                [.. new[] { "TYPE", Quote("TEMP") }, .. lc, "TEMP", Number(G("temperature")), .. v.ContainsKey("gradient") ? new[] { "TEMPGRAD", Number(G("gradient")) } : []],
+                [.. new[] { "TYPE", Quote("TEMP") }, .. lc, kind == "joint_temperature" ? "TEMP" : "T", Number(G("temperature")), .. v.ContainsKey("gradient") ? new[] { "TEMPGRAD", Number(G("gradient")) } : []],
             "frame_strain" or "shell_strain" => [.. new[] { "TYPE", Quote("STRAIN") }, .. lc, "STRAIN", Number(G("strain")), "COMPONENT", Quote(dir.Length > 0 ? dir : "11")],
-            "frame_point" => [.. new[] { "TYPE", Quote(v.ContainsKey("moment") ? "POINTM" : "POINTF"), "DIR", Quote(dir) }, .. lc, "FVAL", Number(v.ContainsKey("moment") ? G("moment") : G("value")), "RDIST", Number(G("distance", 0.5))],
+            // A point moment's value is MVAL, as ETABS 23.2's own .e2k writes it (T03 of the big test, 2026-12-06).
+            "frame_point" => [.. new[] { "TYPE", Quote(v.ContainsKey("moment") ? "POINTM" : "POINTF"), "DIR", Quote(dir) }, .. lc, v.ContainsKey("moment") ? "MVAL" : "FVAL", Number(v.ContainsKey("moment") ? G("moment") : G("value")), "RDIST", Number(G("distance", 0.5))],
             // moments (any value): ETABS's Load Type "Moments" of Frame Load Assignment - Distributed (TRAPM, UNIFM).
             "frame_trapezoid" => [.. new[] { "TYPE", Quote(v.ContainsKey("moments") ? "TRAPM" : "TRAPF"), "DIR", Quote(dir) }, .. lc, "FSTART", Number(G("start")), "FEND", Number(G("end")), "RDSTART", Number(G("from", 0)), "RDEND", Number(G("to", 1))],
             "frame_uniform" or "shell_uniform" => [.. new[] { "TYPE", Quote(kind == "frame_uniform" && v.ContainsKey("moments") ? "UNIFM" : "UNIFF"), "DIR", Quote(dir) }, .. lc, "FVAL", Number(G("value"))],

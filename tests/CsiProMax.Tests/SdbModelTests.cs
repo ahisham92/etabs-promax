@@ -33,16 +33,34 @@ static class SdbModelTests
     static Value Point(string name, int number, double x, double y, double z) =>
         Rec("S_POINTOBJECTS", 3, 38, null, (0, Txt(name, "Name")), (2, Txt("g-" + name, "Guid")), (4, Dbl(x, "X")), (5, Dbl(y, "Y")), (6, Dbl(z, "Z")), (34, Int(number, "Number")));
 
-    static Value Frame(string name, int i, int j, int section, bool maxSpacing) =>
-        Rec("S_LINEOBJECTS", 4, 51, null, (0, Txt(name, "Name")), (2, Txt("g-" + name, "Guid")), (6, Int(i, "JointI")), (7, Int(j, "JointJ")), (8, Int(section, "Section")),
-            (14, Byte(maxSpacing ? 1 : 0, "UseMaxSpacing")), (15, Dbl(0.5, "MaxStationSpacing")), (16, Int(9, "MinNumStations")));
+    /// <summary>A frame in SAP2000 26.3's record places (sap-vars, 2026-12-04): auto mesh at 26, 28 and in the 30-byte block
+    /// at 29, output station flags in the block at 18 (0 = Yes), curved at 43, design procedure at 53, load transfer in the
+    /// block at 58 (byte 64, 0 = Yes).</summary>
+    static Value Frame(string name, int i, int j, int section, bool maxSpacing, int material = 0, bool noDesign = false, bool curved = false)
+    {
+        var mesh = new byte[30];
+        mesh[0] = 1; // at frames
+        BitConverter.GetBytes(4).CopyTo(mesh, 1);
+        BitConverter.GetBytes(1.25).CopyTo(mesh, 5);
+        BitConverter.GetBytes(17.0).CopyTo(mesh, 21);
+        var stations = new byte[27];
+        stations[1] = 1; // no output at point loads
+        var transfer = new byte[83];
+        transfer[64] = 1; // no load transfer
+        var overwrite = new byte[8];
+        BitConverter.GetBytes(material).CopyTo(overwrite, 4); // the material overwrite, in the last four bytes of field 11
+        return Rec("S_LINEOBJECTS", 4, 58, null, (0, Txt(name, "Name")), (2, Txt("g-" + name, "Guid")), (6, Int(i, "JointI")), (7, Int(j, "JointJ")), (8, Int(section, "Section")),
+            (11, new Value { Kind = Kind.Double, Bytes = overwrite }), (14, Byte(maxSpacing ? 1 : 0, "UseMaxSpacing")), (15, Dbl(0.5, "MaxStationSpacing")), (16, Int(9, "MinNumStations")),
+            (9, Dbl(0)), (17, Raw(stations)), (25, Byte(1)), (27, Byte(0)), (28, Raw(mesh)), (42, Int(curved ? 1 : 0)), (52, Int(noDesign ? -9 : 2)), (57, Raw(transfer)),
+            (18, Dbl(4)), (29, List("Releases", Int(0), Int(0), Int(0), Int(0), Int(0), Int(0))), (34, Raw(new byte[9])), (40, Int(10)));
+    }
 
     static Value Acceptance(int ignoreTension) => Rec("MaterialAcceptanceCriteria", 1, 7, "Acceptance",
         (0, Dbl(0.01, "IOTension")), (1, Dbl(0.02, "LSTension")), (2, Dbl(0.05, "CPTension")), (3, Dbl(-0.005, "IOCompression")),
         (4, Dbl(-0.01, "LSCompression")), (5, Dbl(-0.02, "CPCompression")), (6, Int(ignoreTension, "IgnoreTension")));
 
     static Value Material(string name, int type, int sym, long color, Value? steel = null) =>
-        Rec("S_Material", 2, 36, null, (1, Txt(name, "Name")), (2, Txt("", "Guid")), (3, Txt("Added by a test", "Notes")), (4, Int(color, "Color")), (5, Int(type, "Type")),
+        Rec("S_Material", 2, 36, null, (22, Int(2)), (25, Byte(1)), (26, Dbl(5e6)), (1, Txt(name, "Name")), (2, Txt("", "Guid")), (3, Txt("Added by a test", "Notes")), (4, Int(color, "Color")), (5, Int(type, "Type")),
             (6, Txt("Grade 50", "Grade")), (7, Int(sym, "SymType")), (8, Byte(0, "TempDepend")),
             (10, List("Temperatures", Rec("S_MT", 5, 7, null, (0, Dbl(0, "Temperature")), (1, Dbl(0.8, "UnitMass")), (2, Dbl(7.85, "UnitWeight")),
                 (3, List("E", Dbl(2e7), Dbl(2e7), Dbl(2e7))), (4, List("G", Dbl(7.7e6))), (5, List("U", Dbl(0.3))), (6, List("A", Dbl(1.17e-5)))))),
@@ -62,9 +80,24 @@ static class SdbModelTests
             (55, List("Modifiers", Enumerable.Range(0, 8).Select(_ => Dbl(1)).ToArray())), (59, Int(16711680, "Color")), (63, Dbl(0, "Cw")),
             (73, Rec("S_SectTimeDependentParam", 1, 4, "TimeDependent", (0, Int(0, "TypeSize")))));
 
+    /// <summary>A load case's hysteretic damping block, where SAP2000 26.3 keeps its design type (byte 35), whether that
+    /// is the user's (39), its design action (43) and whether it is run (92) (sap-vars v060 to v062).</summary>
+    static byte[] Hysteretic(int design, bool user, int action, bool run)
+    {
+        var b = new byte[142];
+        b[35] = (byte)design;
+        b[39] = (byte)(user ? 1 : 0);
+        b[47] = (byte)(user ? 1 : 0); // the design action is the user's too (sap-vars w004)
+        b[43] = (byte)action;
+        b[92] = (byte)(run ? 1 : 0);
+        return b;
+    }
+
     static Value Group(string name, Value joints, Value frames)
     {
-        var fields = new List<(int, Value)> { (0, Txt(name, "Name")), (1, Int(255, "Color")) };
+        var design = new byte[16];
+        BitConverter.GetBytes(-1).CopyTo(design, 8); // selected for aluminum design
+        var fields = new List<(int, Value)> { (0, Txt(name, "Name")), (1, Int(255, "Color")), (5, Raw(design)), (14, Byte(1)), (13, Byte(0)), (7, Byte(1)), (12, Byte(1)) };
         for (var slot = 0; slot < 10; slot++)
         {
             var members = slot == 1 ? joints : slot == 2 ? frames : List(null);
@@ -87,40 +120,51 @@ static class SdbModelTests
         var modal = new byte[257];
         BitConverter.GetBytes(12).CopyTo(modal, 0);
         BitConverter.GetBytes(1e-9).CopyTo(modal, 12);
+        BitConverter.GetBytes(2).CopyTo(modal, 4);
+        BitConverter.GetBytes(1).CopyTo(modal, 8);
+        BitConverter.GetBytes(0.4).CopyTo(modal, 20);
+        BitConverter.GetBytes(0.3).CopyTo(modal, 28);
+        modal[36] = 1;
         var items = new List<Value>
         {
             Rec("S_ProjectStartUp", 1, 2, "StartUp", (0, Int(12))),
             Rec("S_ProjectInfo", 1, 17, "ProjectInfo", Enumerable.Range(0, 17).Select(i => (i, Txt(i == 0 ? "ACME" : ""))).ToArray()),
             Rec("RUNARRAY", 7, 9, "RunOptions", (0, List("ActiveDOF", Int(1), Int(1), Int(1), Int(1), Int(1), Int(0)))),
-            List("CoordSystems", Rec("COORDSYSTEMARRAY", 1, 35, null, (0, Txt("GLOBAL", "Name")),
-                (5, List("XGrids", Rec("S_GUIDE", 2, 22, null, (0, Txt("A", "GridID")), (3, Dbl(0, "Coordinate")), (12, Int(8421504, "Color"))))),
+            List("CoordSystems", Rec("COORDSYSTEMARRAY", 1, 35, null, (0, Txt("GLOBAL", "Name")), (1, Int(1)),
+                (5, List("XGrids", Rec("S_GUIDE", 2, 22, null, (0, Txt("A", "GridID")), (3, Dbl(0, "Coordinate")), (11, Int(2)), (12, Int(8421504, "Color")), (15, Byte(1)), (16, Int(1)), (19, Byte(0))))),
                 (6, List("YGrids")), (7, List("ZGrids")),
-                (8, Dbl(0, "X")), (9, Dbl(0, "Y")), (10, Dbl(0, "Z")), (11, Dbl(0, "AboutZ")), (12, Dbl(0, "AboutY")), (13, Dbl(0, "AboutX")))),
-            List("Materials", Material("S50", 1, 0, 255, Steel()), Material("Glass", 3, 0, 255)),
+                (8, Dbl(0, "X")), (9, Dbl(0, "Y")), (10, Dbl(0, "Z")), (11, Dbl(0, "AboutX")), (12, Dbl(0, "AboutY")), (13, Dbl(30, "AboutZ")), (14, Dbl(3.25, "BubbleSize")), (34, Byte(0)))),
+            List("Materials", Material("S50", 1, 0, 255, Steel()), Material("Glass", 99, 0, 255)),
             List("FrameSections", Section("COL", 1, 8, 0.5, 0.4), Section("BEAM", 1, 8, 0.6, 0.3)),
             List("RebarSizes", Rec("REBARARRAY", 1, 4, null, (0, Txt("#4", "Name")), (2, Dbl(1.29e-4, "Area")), (3, Dbl(0.0127, "Diameter")))),
             List("ShellSections", Rec("SHELLSECTIONARRAY", 1, 31, null, (0, Txt("SLAB", "Name")), (2, Txt("", "Notes")), (3, Int(1, "Material")), (4, Dbl(0, "MatAngle")),
                 (6, Int(4, "Type")), (7, Dbl(0.2, "Thickness")), (8, Dbl(0.2, "BendThick")), (11, Int(65535, "Color")),
-                (15, List("Modifiers", Enumerable.Range(0, 10).Select(_ => Dbl(1)).ToArray())), (30, None("TimeDependent")))),
+                (12, Dbl(0)), (15, List("Modifiers", Enumerable.Range(0, 10).Select(_ => Dbl(1)).ToArray())),
+                (20, Raw(new byte[10])), (21, Byte(1, "RebarOpt")), (22, Raw(new byte[3])), (23, Raw(new byte[8])), (24, Raw(new byte[8])), (25, Raw(new byte[8])), (26, Raw(new byte[8])), (27, Int(1, "RebarMaterial")), (28, Int(1)),
+                (30, Rec("S_SectTimeDependentParam", 1, 4, "TimeDependent", (0, Int(1, "TypeSize")), (1, Dbl(0)), (2, Dbl(1)), (3, Dbl(0.15)))))),
             List("Points", Point("1", 1, 0, 0, 0), Point("7", 2, 0, 0, 3), Point("9", 3, 4, 0, 3)),
-            List("Frames", Frame("C1", 1, 2, 1, false), Frame("B1", 2, 3, 2, true)),
-            List("Areas", Rec("S_AREAOBJECTS", 5, 30, null, (0, Txt("F1", "Name")), (2, Txt("g-F1", "Guid")), (5, List("Joints", Int(1), Int(2), Int(3))), (7, Int(1, "Section")))),
+            List("Frames", Frame("C1", 1, 2, 1, false), Frame("B1", 2, 3, 2, true, material: 1, noDesign: true)),
+            List("Areas", Rec("S_AREAOBJECTS", 5, 30, null, (0, Txt("F1", "Name")), (1, Raw(Enumerable.Range(0, 120).Select(k => (byte)(k == 11 ? 11 : 0)).ToArray())),
+                (2, Txt("g-F1", "Guid")), (5, List("Joints", Int(1), Int(2), Int(3))), (7, Int(1, "Section")), (8, Int(1)))),
             List("Restraints", Rec("TYRestraint", 1, 4, null, (1, Int(1, "Point")), (2, List("Restrained", Int(1), Int(1), Int(1), Int(0), Int(0), Int(0))))),
             List("LoadPatterns", Rec("LOADPATTERNARRAY", 3, 20, null, (0, Txt("DEAD", "Name")), (1, Txt("g-DEAD", "Guid")), (2, Txt("", "Notes")), (3, Int(1, "DesignType")), (12, Dbl(1, "SelfWeightMultiplier")))),
             List("LoadCases",
-                Rec("ANALYSISCASEARRAY", 9, 25, null, (0, Txt("DEAD", "Name")), (1, Txt("g-case", "Guid")), (2, Txt("", "Notes")), (4, Int(1, "Type")),
+                Rec("ANALYSISCASEARRAY", 9, 25, null, (0, Txt("DEAD", "Name")), (1, Txt("g-case", "Guid")), (2, Txt("", "Notes")), (4, Int(1, "Type")), (6, Raw(new byte[13])),
+                    (21, new Value { Kind = Kind.Record, Name = "HystereticDamping", Class = "HYSTERETICDAMPINGARRAY", Format = 1, Items = [Raw(Hysteretic(design: 3, user: true, action: 2, run: false))] }),
                     (10, List("Loads", Rec("LAARRAY", 2, 9, null, (1, Int(1, "LoadType")), (2, Int(1, "LoadPattern")), (7, Dbl(1, "ScaleFactor")))))),
                 Rec("ANALYSISCASEARRAY", 9, 25, null, (0, Txt("MODAL", "Name")), (1, Txt("g-modal", "Guid")), (2, Txt("", "Notes")), (4, Int(3, "Type")), (10, List("Loads")),
+                    (6, Raw([1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])),
                     (14, new Value { Kind = Kind.Record, Name = "SolutionControl", Class = "SOLUTIONCONTROLARRAY", Format = 5, Items = [Raw(modal)] }))),
             List("Combinations", Rec("COMBOARRAY", 3, 29, null, (0, Txt("1.4D", "Name")), (1, Txt("g-combo", "Guid")), (2, Txt("", "Notes")), (3, Int(0, "Type")),
+                (9, Int(2)), (10, Int(-1)), (11, Int(1)), (26, Int(257)),
                 (6, List("Cases", Rec("CLARRAY", 1, 6, null, (1, Int(1, "Case")), (5, Dbl(1.4, "ScaleFactor"))))))),
             List("MassSources", Rec("S_MassSource", 1, 9, null, (0, Txt("MSSSRC1", "Name")), (2, Byte(1, "Elements")), (3, Byte(1, "Masses")), (4, Byte(0, "Loads")),
                     (6, List("LoadPatterns")), (7, List("ScaleFactors")), (8, Byte(0, "IsDefault"))),
                 Rec("S_MassSource", 1, 9, null, (0, Txt("MSSRC1", "Name")), (2, Byte(0, "Elements")), (3, Byte(0, "Masses")), (4, Byte(1, "Loads")),
                     (6, List("LoadPatterns", Int(1), Int(1))), (7, List("ScaleFactors", Dbl(1), Dbl(0.25))), (8, Byte(1, "IsDefault")))),
-            List("FrameDistributedLoads", Rec("TYFDLoad", 1, 17, null, (2, Int(2, "Frame")), (3, Int(1, "LoadPattern")), (6, Int(10, "Direction")), (7, Dbl(0, "RelDistA")), (8, Dbl(1, "RelDistB")),
+            List("FrameDistributedLoads", Rec("TYFDLoad", 1, 17, null, (1, Int(1)), (5, Int(1)), (2, Int(2, "Frame")), (3, Int(1, "LoadPattern")), (6, Int(10, "Direction")), (7, Dbl(0, "RelDistA")), (8, Dbl(1, "RelDistB")),
                 (9, Dbl(2.5, "ValueA")), (10, Dbl(2.5, "ValueB")), (16, Txt("g-load", "Guid")))),
-            List("AreaUniformLoads", Rec("TYShULoad", 1, 8, null, (2, Int(1, "Area")), (3, Int(1, "LoadPattern")), (5, Int(10, "Direction")), (6, Dbl(0.5, "Value")))),
+            List("AreaUniformLoads", Rec("TYShULoad", 1, 8, null, (1, Int(-1)), (2, Int(1, "Area")), (3, Int(1, "LoadPattern")), (5, Int(10, "Direction")), (6, Dbl(0.5, "Value")))),
             List("Functions", Rec("FUNCSHUNARRAY", 7, 17, null, (0, Txt("RS1", "Name")), (2, Int(1, "Type")), (5, Dbl(0.05, "DampingRatio")))),
             List("TimeVaryings", Rec("TVARRAY", 1, 3, null, (0, Int(1, "Function")), (1, Dbl(0, "X")), (2, Dbl(1, "Value"))), Rec("TVARRAY", 1, 3, null, (0, Int(1, "Function")), (1, Dbl(2, "X")), (2, Dbl(0.4, "Value")))),
             List("Groups", Group("ALL", List(null), List(null)), Group("Frames", List(null, Int(3)), List(null, Int(2)))),
@@ -181,13 +225,191 @@ static class SdbModelTests
                 && t["MASS SOURCE"].Count(r => r["MassSource"] == "MSSRC1") == 2 && Has(t, "MASS SOURCE", ("MassSource", "MSSRC1"), ("Multiplier", "0.25")), "a mass source from loads, each pattern on its own row");
         });
 
-        yield return ("an .sdb code no export has shown is left out with a note, never guessed", () =>
+        yield return ("an .sdb's settings sit where SAP2000 26.3's one-change saves showed them (sap-vars 2026-12-04)", () =>
+        {
+            var result = SdbModel.S2k(Model(), "SAP2000", "26.3.0");
+            var t = CsiTableText.Parse(result.Text);
+            Check(Has(t, "FRAME AUTO MESH ASSIGNMENTS", ("Frame", "C1"), ("AutoMesh", "Yes"), ("AtJoints", "No"), ("AtFrames", "Yes"), ("NumSegments", "4"), ("MaxLength", "1.25"), ("MaxDegrees", "17")), "a frame's auto mesh");
+            Check(Has(t, "FRAME DESIGN PROCEDURES", ("Frame", "C1"), ("DesignProc", "From Material")) && Has(t, "FRAME DESIGN PROCEDURES", ("Frame", "B1"), ("DesignProc", "No Design")), "design procedures");
+            Check(Has(t, "FRAME LOAD TRANSFER OPTIONS", ("Frame", "C1"), ("Transfer", "No")), "load transfer, 0 = Yes");
+            Check(Has(t, "FRAME OUTPUT STATION ASSIGNMENTS", ("Frame", "C1"), ("AddAtElmInt", "Yes"), ("AddAtPtLoad", "No")), "output station flags, 0 = Yes");
+            Check(Has(t, "CONNECTIVITY - FRAME", ("Frame", "C1"), ("IsCurved", "No")), "a straight frame");
+            Check(Has(t, "FRAME SECTION ASSIGNMENTS", ("Frame", "B1"), ("MatProp", "S50")) && Has(t, "FRAME SECTION ASSIGNMENTS", ("Frame", "C1"), ("MatProp", "Default")), "material overwrites");
+            Check(Has(t, "AREA SECTION ASSIGNMENTS", ("Area", "F1"), ("MatProp", "S50")) && Has(t, "AREA DESIGN PROCEDURES", ("Area", "F1"), ("DesignProc", "Concrete Shell Design")), "an area's overwrite and design");
+            Check(Has(t, "AREA SECTION PROPERTIES", ("Section", "SLAB"), ("AreaType", "Shell"), ("DrillDOF", "Yes")), "a shell section's kind and drilling");
+            Check(Has(t, "AREA SECTION PROPERTY DESIGN PARAMETERS", ("Section", "SLAB"), ("RebarMat", "S50"), ("RebarOpt", "One Layer")), "a shell's design parameters");
+            Check(Has(t, "AREA SECTION PROPERTY - TIME DEPENDENT", ("Section", "SLAB"), ("TypeSize", "User"), ("AutoSFSize", "1"), ("UserValSize", "0.15")), "a user time-dependent size");
+            Check(Has(t, "JOINT COORDINATES", ("Joint", "1"), ("CoordSys", "GLOBAL"), ("CoordType", "Cartesian"), ("SpecialJt", "No")), "a joint's system and special flag");
+            Check(Has(t, "LOAD CASE DEFINITIONS", ("Case", "DEAD"), ("InitialCond", "Zero"), ("DesTypeOpt", "User"), ("DesignType", "Live"), ("DesActOpt", "User"), ("DesignAct", "Short-Term Composite"), ("RunCase", "No")), "a case's design type, action and run flag");
+            Check(Has(t, "LOAD CASE DEFINITIONS", ("Case", "MODAL"), ("InitialCond", "DEAD")), "a case started from another");
+            Check(Has(t, "CASE - MODAL 1 - GENERAL", ("Case", "MODAL"), ("ModeType", "Eigen"), ("MinNumModes", "2"), ("EigenShift", "0.3"), ("EigenCutoff", "0.4"), ("AutoShift", "Yes")), "modal settings");
+            Check(Has(t, "COMBINATION DEFINITIONS", ("ComboName", "1.4D"), ("AutoDesign", "Yes"), ("SteelDesign", "Deflection"), ("ConcDesign", "Strength"), ("AlumDesign", "None")), "a combination's design use");
+            Check(Has(t, "GROUPS 1 - DEFINITIONS", ("GroupName", "ALL"), ("Selection", "Yes"), ("SectionCut", "No"), ("AutoSeismic", "Yes"), ("SelDesSteel", "No"), ("SelDesAlum", "Yes"), ("MassWeight", "Yes")), "a group's uses");
+            Check(Has(t, "MATERIAL PROPERTIES 03A - STEEL DATA", ("Material", "S50"), ("CoupModType", "Von Mises")), "a steel's coupled model");
+            Check(Has(t, "MATERIAL PROPERTIES 03J - COUPLED NONLINEAR VON MISES DATA", ("Material", "S50"), ("LinIsoHard", "Yes"), ("IsoHardMod", "5000000"), ("LinKinHard", "No")), "hardening, its modulus only when on");
+            Check(Has(t, "COORDINATE SYSTEMS", ("Name", "GLOBAL"), ("Type", "Cartesian"), ("AboutZ", "30"), ("AboutX", "0")), "a system's rotation about Z is the third of the three");
+            Check(Has(t, "GRID LINES", ("GridID", "A"), ("LineType", "Secondary"), ("Visible", "No"), ("BubbleLoc", "Start"), ("AllVisible", "No"), ("BubbleSize", "3.25")), "a grid line's type, visibility and bubble");
+            Check(Has(t, "FRAME LOADS - DISTRIBUTED", ("Frame", "B1"), ("CoordSys", "GLOBAL"), ("Type", "Force"), ("DistType", "RelDist")), "a frame load's system and type");
+            Check(Has(t, "AREA LOADS - UNIFORM", ("Area", "F1"), ("CoordSys", "Local")), "an area load in the area's own axes");
+            Check(t.ContainsKey("DATABASE DOCUMENTATION") && Has(t, "DATABASE FORMAT TYPES", ("UnitsCurr", "Yes"), ("OverrideE", "No")), "the database tables");
+        });
+
+        yield return ("an .sdb's auto select lists, concrete overwrites and plot functions are read where sap-vars w006 to w014 showed them", () =>
+        {
+            var model = Model();
+            // Frame C1 uses an auto select list, the second section (only the place is checked here), which lists the first.
+            model.Field("Frames")!.Items![0].Items![9] = new Value { Kind = Kind.Double, Bytes = BitConverter.GetBytes(2L) };
+            model.Items!.Add(List("AutoSelectLists", Rec("AUTOARRAY", 1, 2, null, (0, Int(2, "AutoSection")), (1, Int(1, "Section")))));
+            // A concrete overwrite on frame B1: design section COL, Sway Special, RLLF 0.6 set, the rest the program's.
+            var o = new byte[830];
+            BitConverter.GetBytes(2).CopyTo(o, 0);
+            BitConverter.GetBytes(-1).CopyTo(o, 4);
+            BitConverter.GetBytes(-1).CopyTo(o, 8);
+            BitConverter.GetBytes(-0.6).CopyTo(o, 24);
+            for (var k = 1; k < 11; k++) BitConverter.GetBytes(1.0).CopyTo(o, 24 + 8 * k);
+            model.Items.Add(new Value { Kind = Kind.Record, Name = "ConcretePreferences", Class = "S_ConcretePreferences", Format = 17, Items = [Txt("ACI 318-19", "Code"), Raw(new byte[1093])] });
+            model.Items.Add(new Value { Kind = Kind.Group, Items = [new Value { Kind = Kind.Present, Items = [List("ConcreteOverwrites", Rec("S_ConcreteData", 12, 1, null, (0, Raw(o))))] }] });
+            var plot = new byte[107];
+            BitConverter.GetBytes(2).CopyTo(plot, 20);
+            model.Items.Add(List("TimeFunctions", Rec("TIMEFUNCTIONARRAY", 3, 2, null, (0, Txt("PF2", "Name")), (1, Raw(plot)))));
+            var result = SdbModel.S2k(model, "SAP2000", "26.3.0");
+            var t = CsiTableText.Parse(result.Text);
+            Check(Has(t, "FRAME SECTION ASSIGNMENTS", ("Frame", "C1"), ("AutoSelect", "BEAM")) && Has(t, "FRAME SECTION ASSIGNMENTS", ("Frame", "B1"), ("AutoSelect", "N.A.")), "a frame's auto select list, N.A. for none");
+            Check(Has(t, "FRAME SECTION PROPERTIES 04 - AUTO SELECT", ("ListName", "BEAM"), ("SectionName", "COL")), "the list's sections");
+            Check(Has(t, "OVERWRITES - CONCRETE DESIGN - ACI 318-19", ("Frame", "B1"), ("DesignSect", "COL"), ("FrameType", "Sway Special"), ("RLLF", "0.6"), ("XLMajor", "0"), ("DsMinor", "0")), "an overwrite: set values are kept as minus themselves");
+            Check(Has(t, "FUNCTION - PLOT FUNCTIONS", ("PlotFunc", "PF2"), ("Component", "Kinetic")), "a plot function's component");
+
+            // A General section with I23, centre of gravity offsets and eccentricities, and a wind pattern (sap-vars x001, x008).
+            model = Model();
+            var general = Section("GEN1", 1, 10, 0.5, 0.3);
+            foreach (var (at, v) in new[] { (22, 0.01), (23, 0.02), (24, 0.03), (25, 0.04), (47, 0.001) }) general.Items![at] = Dbl(v);
+            model.Field("FrameSections")!.Items!.Add(general);
+            model.Field("LoadPatterns")!.Items!.Add(Rec("LOADPATTERNARRAY", 3, 20, null, (0, Txt("WIND1", "Name")), (1, Txt("g-WIND1", "Guid")), (2, Txt("", "Notes")), (3, Int(6, "DesignType")), (12, Dbl(0, "SelfWeightMultiplier"))));
+            t = CsiTableText.Parse(SdbModel.S2k(model, "SAP2000", "26.3.0").Text);
+            Check(Has(t, "FRAME SECTION PROPERTIES 01 - GENERAL", ("SectionName", "GEN1"), ("Shape", "General"), ("I23", "0.001"), ("CGOffset3", "0.01"), ("CGOffset2", "0.02"), ("EccV2", "0.03"), ("EccV3", "0.04")), "a General section's I23, offsets and eccentricities");
+            Check(Has(t, "FRAME SECTION PROPERTIES 13 - TIME DEPENDENT", ("SectionName", "GEN1"), ("TypeSize", "None")), "a General section has no notional size");
+            Check(Has(t, "LOAD PATTERN DEFINITIONS", ("LoadPat", "WIND1"), ("DesignType", "Wind")), "a wind pattern");
+        });
+
+        yield return ("an .sdb's automatic design combinations, wave settings and plot function type are read where sap-vars y002 and y005 showed them", () =>
+        {
+            var model = Model();
+            // Concrete, automatic, one limit state (Strength) using DEAD (2) and not MODAL (0): Design > Concrete Frame
+            // Design > Select Design Combos (sap-vars y002b); a case moved out is 1 (y002).
+            var strength = Rec("S_LimitStates", 1, 4, null, (0, Int(1)), (1, Byte(1)), (2, Int(2)),
+                (3, List("CaseSelection", Rec("S_ComboLoadCaseSelectionState", 1, 2, null, (1, Int(2))), Rec("S_ComboLoadCaseSelectionState", 1, 2, null, (1, Int(0))))));
+            var deflection = Rec("S_LimitStates", 1, 4, null, (0, Int(2)), (1, Byte(1)), (2, Int(2)),
+                (3, List("CaseSelection", Rec("S_ComboLoadCaseSelectionState", 1, 2, null, (1, Int(1))), Rec("S_ComboLoadCaseSelectionState", 1, 2, null, (1, Int(0))))));
+            model.Items!.Add(List("ComboOptions", Rec("S_ComboOptions", 2, 10, null, (0, Int(2)), (1, Byte(1)), (2, Int(2)), (3, List("LimitStates", strength, deflection)))));
+            // The default wave, kinematics 0.9, Stokes of order 5 (sap-vars y005, the wave form).
+            model.Items.Add(List("WaveCharacteristics", Rec("S_WaveCharacteristics", 1, 15, null, (0, Byte(1)), (1, Txt("Default", "Name")), (2, Dbl(0.9)), (3, Int(1)),
+                (4, Dbl(18, "WaveHeight")), (5, Dbl(45, "WaterDepth")), (6, Dbl(12, "WavePeriod")), (7, Int(2)), (8, Int(1)), (9, Int(5)))));
+            var plot = new byte[107];
+            BitConverter.GetBytes(1).CopyTo(plot, 20);
+            model.Items.Add(List("TimeFunctions", Rec("TIMEFUNCTIONARRAY", 3, 2, null, (0, Txt("Input Energy", "Name")), (1, Raw(plot)))));
+            var t = CsiTableText.Parse(SdbModel.S2k(model, "SAP2000", "26.3.0").Text);
+            Check(Has(t, "AUTO COMBINATION OPTION DATA 01 - GENERAL", ("DesignType", "Concrete"), ("AutoGen", "Yes")), "the design and its automatic flag");
+            Check(Has(t, "AUTO COMBINATION OPTION DATA 02 - USER DATA", ("DesignType", "Concrete"), ("LSType", "Strength"), ("LCName", "DEAD")), "a case used for a limit state");
+            Check(t["AUTO COMBINATION OPTION DATA 02 - USER DATA"].Count == 1, "only cases marked 2 are used: one moved out (1) and one not offered (0) are not");
+            Check(Has(t, "AUTO WAVE 3 - WAVE CHARACTERISTICS - GENERAL", ("WaveChar", "Default"), ("WaveType", "From Theory"), ("KinFactor", "0.9"), ("WaveTheory", "Stokes"), ("TheoryOrd", "5")), "a wave's type, factor, theory and order");
+            Check(Has(t, "FUNCTION - PLOT FUNCTIONS", ("PlotFunc", "Input Energy"), ("Type", "Energy"), ("Component", "Input"), ("Mode", "All")), "an energy plot function's type and mode");
+            Check(!SdbModel.LeftOut.ContainsKey("FUNCTION - PLOT FUNCTIONS") && SdbModel.TablesNotWritten.Count == 0, "no table is left unwritten");
+        });
+
+        yield return ("an .sdb's tendons, combinations of combinations and areas of five joints are written as Ahmed's model D19011 showed them", () =>
+        {
+            var model = Model();
+            // A tendon: a frame whose tendon data has segments, its section the tendon section's place (big test D19011).
+            var tendon = Frame("T1", 1, 3, 1, false);
+            tendon.Items![47] = Rec("S_PTTendonData", 1, 7, "PTTendon", (1, List("Segments",
+                    Rec("S_TendonSegmentData", 2, 5, null, (0, Int(1, "Type")), (1, Dbl(10.8, "X")), (2, Dbl(0, "Y")), (3, Dbl(18, "Z"))),
+                    Rec("S_TendonSegmentData", 2, 5, null, (0, Int(6, "Type")), (1, Dbl(10.8, "X")), (2, Dbl(5, "Y")), (3, Dbl(17, "Z"))))),
+                (2, Dbl(1.524, "MaxDiscLength")));
+            model.Field("Frames")!.Items!.Add(tendon);
+            model.Field("Frames")!.Items![0].Items![47] = Rec("S_PTTendonData", 1, 7, "PTTendon", (1, List("Segments")), (2, Dbl(1.524, "MaxDiscLength")));
+            model.Items!.Add(new Value { Kind = Kind.Group, Items = [new Value { Kind = Kind.Present, Items = [new Value { Kind = Kind.ListNoFlag, Name = "TendonSections", Items =
+                [Rec("TENDONPROPERTYARRAY", 1, 15, null, (0, Txt("6T22", "Name")), (1, Txt("g-t", "Guid")), (2, Txt("~NothingString~", "Notes")), (3, Int(1, "Material")), (4, Dbl(0.0185, "Area")),
+                    (8, List("Modifiers", Enumerable.Range(0, 8).Select(_ => Dbl(1)).ToArray())), (10, Int(65280, "Color")))] }] }] });
+            // A combination holding another combination (item kind 1), and an area of five joints.
+            var combos = model.Field("Combinations")!.Items!;
+            combos.Add(Rec("COMBOARRAY", 3, 29, null, (0, Txt("ENV", "Name")), (1, Txt("g-env", "Guid")), (2, Txt("", "Notes")), (3, Int(1, "Type")),
+                (6, List("Cases", Rec("CLARRAY", 1, 6, null, (0, Int(1)), (1, Int(1, "Case")), (5, Dbl(1, "ScaleFactor")))))));
+            model.Field("Areas")!.Items![0].Items![5] = List("Joints", Int(1), Int(2), Int(3), Int(1), Int(3));
+            var t = CsiTableText.Parse(SdbModel.S2k(model, "SAP2000", "26.3.0").Text);
+            Check(Has(t, "CONNECTIVITY - TENDON", ("Tendon", "T1"), ("JointI", "1"), ("JointJ", "9")) && !Has(t, "CONNECTIVITY - FRAME", ("Frame", "T1")) && Has(t, "CONNECTIVITY - FRAME", ("Frame", "C1")), "a tendon is in the tendon tables, not the frames'");
+            Check(Has(t, "TENDON SECTION ASSIGNMENTS", ("Tendon", "T1"), ("TendonSect", "6T22")) && Has(t, "TENDON LAYOUT DATA 01 - GENERAL", ("Tendon", "T1"), ("MaxDiscLen", "1.524")), "a tendon's section and discretization");
+            Check(Has(t, "TENDON LAYOUT DATA 02 - SEGMENTS", ("Tendon", "T1"), ("SegType", "Start of Tendon"), ("ZGlobal", "18")) && Has(t, "TENDON LAYOUT DATA 02 - SEGMENTS", ("SegType", "Parabola End Point"), ("YGlobal", "5")), "a tendon's segments");
+            Check(Has(t, "TENDON SECTION DEFINITIONS", ("TendonSect", "6T22"), ("Material", "S50"), ("Area", "0.0185"), ("Color", "Green"), ("WMod", "1")) && !Has(t, "TENDON SECTION DEFINITIONS", ("Notes", "~NothingString~")), "a tendon section");
+            Check(Has(t, "COMBINATION DEFINITIONS", ("ComboName", "ENV"), ("ComboType", "Envelope"), ("CaseName", "1.4D")), "a combination in a combination, and an envelope");
+            Check(!t.ContainsKey("FRAME INSERTION POINT ASSIGNMENTS") && !t.ContainsKey("FRAME OFFSET ALONG LENGTH ASSIGNMENTS") && !t.ContainsKey("FRAME RELEASE ASSIGNMENTS 1 - GENERAL"), "no insertion, offset or release table when every frame has the default");
+            // B1: top center, offsets of a quarter at I (of 4 m), turned 180 degrees, T, M2, M3 released at I and M3 at J.
+            var b1 = model.Field("Frames")!.Items![1];
+            b1.Items![40] = Int(8);
+            var stations = (byte[])b1.Items[17].Bytes.Clone();
+            BitConverter.GetBytes(0.25).CopyTo(stations, 3);
+            b1.Items[17] = Raw(stations);
+            var turned = new byte[9];
+            BitConverter.GetBytes(180.0).CopyTo(turned, 0);
+            b1.Items[34] = Raw(turned);
+            b1.Items[29] = List("Releases", Int(0), Int(0), Int(0), Int(1), Int(1), Int(3));
+            model.Items.Add(new Value { Kind = Kind.Group, Items = [List("JointForceLoads", Rec("TYJFLoad", 1, 9, null, (0, Byte(1)), (1, Int(2, "Point")), (2, Int(1, "Pattern")), (3, Int(0, "CoordSys")),
+                (4, List("Values", Dbl(10), Dbl(0), Dbl(-20), Dbl(0), Dbl(0), Dbl(5))), (8, Txt("g-jl", "Guid"))))] });
+            t = CsiTableText.Parse(SdbModel.S2k(model, "SAP2000", "26.3.0").Text);
+            Check(Has(t, "FRAME INSERTION POINT ASSIGNMENTS", ("Frame", "B1"), ("CardinalPt", "8 (top center)")) && Has(t, "FRAME INSERTION POINT ASSIGNMENTS", ("Frame", "C1"), ("CardinalPt", "10 (centroid)")), "insertion points, every frame once one differs");
+            Check(Has(t, "FRAME OFFSET ALONG LENGTH ASSIGNMENTS", ("Frame", "B1"), ("LengthI", "1"), ("LengthJ", "0")) && Has(t, "FRAME OFFSET ALONG LENGTH ASSIGNMENTS", ("Frame", "C1"), ("LengthI", "0")), "end offsets as lengths");
+            Check(Has(t, "FRAME LOCAL AXES ASSIGNMENTS 1 - TYPICAL", ("Frame", "B1"), ("Angle", "180")) && !Has(t, "FRAME LOCAL AXES ASSIGNMENTS 1 - TYPICAL", ("Frame", "C1")), "a turned frame's angle");
+            Check(Has(t, "FRAME RELEASE ASSIGNMENTS 1 - GENERAL", ("Frame", "B1"), ("TI", "Yes"), ("M3I", "Yes"), ("M3J", "Yes"), ("M2J", "No"), ("PI", "No")) && !Has(t, "FRAME RELEASE ASSIGNMENTS 1 - GENERAL", ("Frame", "C1")), "releases: bit 0 end I, bit 1 end J");
+            Check(Has(t, "JOINT LOADS - FORCE", ("Joint", "7"), ("LoadPat", "DEAD"), ("CoordSys", "GLOBAL"), ("F1", "10"), ("F3", "-20"), ("M3", "5")), "a joint force");
+            Check(t["CONNECTIVITY - AREA"].Count(r => r["Area"] == "F1") == 2 && Has(t, "CONNECTIVITY - AREA", ("Area", "F1"), ("Joint1", "9")) , "a fifth joint on a row of its own");
+        });
+
+        yield return ("an .sdb's preferences, analysis options and colours are read by byte, only on the format they were learnt on", () =>
+        {
+            var steel = new byte[1206];
+            BitConverter.GetBytes(2).CopyTo(steel, 0);      // Step-by-Step
+            BitConverter.GetBytes(2).CopyTo(steel, 202);    // ASD
+            BitConverter.GetBytes(2.0).CopyTo(steel, 306);  // OmegaTF
+            BitConverter.GetBytes(0.91).CopyTo(steel, 1022);
+            var run = new byte[63];
+            run[3] = 2; run[25] = 1;
+            BitConverter.GetBytes(77).CopyTo(run, 42);
+            var colors = new byte[188];
+            BitConverter.GetBytes(10504778).CopyTo(colors, 34 * 4);
+            BitConverter.GetBytes(255).CopyTo(colors, 4 * 4);
+            BitConverter.GetBytes(0.37).CopyTo(colors, 144);
+            var model = Model();
+            model.Items!.Add(new Value { Kind = Kind.Record, Name = "SteelPreferences", Class = "S_SteelPreferences", Format = 10, Items = [Txt("AISC 360-16", "Code"), Raw(steel)] });
+            model.Items.Add(new Value { Kind = Kind.Record, Name = "ConcretePreferences", Class = "S_ConcretePreferences", Format = 15, Items = [Txt("ACI 318-19", "Code"), Raw(new byte[1062])] });
+            var aluminum = new byte[462];
+            BitConverter.GetBytes(1).CopyTo(aluminum, 0);
+            BitConverter.GetBytes(1).CopyTo(aluminum, 56);
+            BitConverter.GetBytes(2).CopyTo(aluminum, 448); // Effective Length (sap-vars w010)
+            BitConverter.GetBytes(1).CopyTo(aluminum, 452);
+            BitConverter.GetBytes(3).CopyTo(aluminum, 456); // No Modification (w012)
+            BitConverter.GetBytes(1).CopyTo(aluminum, 28);
+            model.Items.Add(new Value { Kind = Kind.Record, Name = "AluminumPreferences", Class = "S_AluminumPreferences", Format = 5, Items = [Txt("AA 2015", "Code"), Raw(aluminum)] });
+            model.Items.Add(new Value { Kind = Kind.Record, Name = "Colors", Class = "S_Colors", Format = 3, Items = [Raw(colors)] });
+            var runOptions = model.Items.First(v => v.Name == "RunOptions");
+            runOptions.Items![8] = Raw(run);
+            runOptions.Items[2] = Int(1 << 16);
+            var result = SdbModel.S2k(model, "SAP2000", "26.3.0");
+            var t = CsiTableText.Parse(result.Text);
+            Check(Has(t, "PREFERENCES - STEEL DESIGN - AISC 360-16", ("THDesign", "Step-by-Step"), ("Provision", "ASD"), ("OmegaTF", "2"), ("SRatioLimit", "0.91")), "steel preferences, safety factors under ASD");
+            Check(!Row(t, "PREFERENCES - STEEL DESIGN - AISC 360-16", _ => true)!.ContainsKey("PhiB"), "no resistance factors under ASD");
+            Check(result.Sources.Any(s => s.Field == "THDesign" && s.From == "SteelPreferences.1 bytes 0-3" && s.Words is { } w && w.Contains((2, "Step-by-Step"))), "a preference names its record's field, with its words");
+            Check(!t.ContainsKey("PREFERENCES - CONCRETE DESIGN - ACI 318-19") && result.Notes.Any(n => n.Contains("ConcretePreferences format 15", StringComparison.Ordinal)), "a format not learnt is left out with a note");
+            Check(Has(t, "PREFERENCES - ALUMINUM DESIGN - AA 2015", ("AMethod", "Effective Length"), ("SOMethod", "General 2nd Order"), ("SRMethod", "No Modification")), "aluminum methods (set by the API, sap-vars w010 to w012)");
+            Check(Has(t, "ANALYSIS OPTIONS", ("Solver", "Multithreaded"), ("HingeOpt", "As Links"), ("MaxFileSize", "77"), ("StiffCase", "DEAD")), "analysis options");
+            Check(Has(t, "OPTIONS - COLORS - DISPLAY", ("DeviceType", "Screen"), ("Points", "Red"), ("Selection", "10504778"), ("Darkness", "0.37")), "screen colours, a mixed colour as its number");
+        });
+
+                yield return ("an .sdb code no export has shown is left out with a note, never guessed", () =>
         {
             var result = SdbModel.S2k(Model(), "SAP2000", "24.2.0");
             var t = CsiTableText.Parse(result.Text);
             var glass = Row(t, "MATERIAL PROPERTIES 01 - GENERAL", r => r["Material"] == "Glass")!;
-            Check(!glass.ContainsKey("Type"), "material type 3 is not written");
-            Check(result.Notes.Any(n => n.Contains("Material Glass type code 3", StringComparison.Ordinal)), "and named in the notes");
+            Check(!glass.ContainsKey("Type"), "a material type no export has shown (99) is not written");
+            Check(result.Notes.Any(n => n.Contains("Material Glass type code 99", StringComparison.Ordinal)), "and named in the notes");
             foreach (var (table, fields) in SdbModel.LeftOut)
                 foreach (var f in fields.Where(f => !f.Contains(' ')))
                     Check(t.GetValueOrDefault(table)?.All(r => !r.ContainsKey(f)) ?? true, $"{table} {f} is listed as left out, so it is never written");
@@ -199,6 +421,12 @@ static class SdbModelTests
             Check(result.Sources.Any(s => s.Table == "CONNECTIVITY - FRAME" && s.Row == 1 && s.Field == "JointI" && s.From == "Frames[1].JointI -> Points"), "a reference");
             Check(result.Sources.Any(s => s.Table == "JOINT COORDINATES" && s.Field == "XorR" && s.From == "Points[2].X"), "a coordinate");
             Check(result.Sources.Any(s => s.Table == "CASE - MODAL 1 - GENERAL" && s.Field == "MaxNumModes" && s.From.Contains("SolutionControl", StringComparison.Ordinal)), "bytes inside a raw block");
+            // One place for each value, and the word list for a code, so the writer can put a word back as its code
+            // (asked by the SAP2000 writer thread, 2026-12-04).
+            Check(result.Sources.Where(s => !s.From.StartsWith("fixed", StringComparison.Ordinal)).All(s => !s.From.Contains(" block ", StringComparison.Ordinal) && !System.Text.RegularExpressions.Regex.IsMatch(s.From, @"\.\d+-\d+ ")), "no source spans fields or names a block");
+            Check(result.Sources.Any(s => s.Field == "RebarOpt" && s.From.EndsWith(".RebarOpt", StringComparison.Ordinal) && s.Words is { } w && w.Contains((1, "One Layer"))), "a code keeps its word list");
+            Check(result.Sources.Any(s => s.Field == "RebarMat" && s.From.EndsWith(".RebarMaterial -> Materials", StringComparison.Ordinal)), "the rebar material is a field of its own");
+            Check(result.Sources.Where(s => s.Field is "XorR" or "GroupName").All(s => s.Words is null), "a number or a name has no word list");
             var t = CsiTableText.Parse(result.Text);
             var cells = t.Values.Sum(rows => rows.Sum(r => r.Count));
             Check(cells == result.Sources.Count, $"every value has its source ({cells} values, {result.Sources.Count} sources)");
@@ -237,7 +465,32 @@ static class SdbModelTests
         yield return ("SAP2000 layouts: field names proven against the export sit where the export's values are", () =>
         {
             var layouts = RecordLayouts.Shipped("SAP2000");
-            Check(layouts.Of("S_LINEOBJECTS", 4)![16].Name == "MinNumStations" && layouts.Of("S_LINEOBJECTS", 4)![13].Name is null, "a frame's minimum stations");
+            Check(layouts.Of("S_LINEOBJECTS", 4)![16].Name == "MinNumStations" && layouts.Of("S_LINEOBJECTS", 4)![13].Name is null, "a frame's minimum stations, at the place the .sdb writer uses");
+            // The writer batch's records (sap-writer x033 to x062, 2026-12-04): each class has its layout, and the model's
+            // lists that hold them are named, so a model with springs, masses, modifiers, loads or a section cut is read.
+            foreach (var (cls, format) in new[] { ("TYFModifier", 1), ("TYShModifier", 1), ("TYFOffset", 1), ("TYMass", 1), ("TYSpring", 1), ("TYCJoint", 1), ("CONSTRAINTARRAY", 2), ("TYJFLoad", 1), ("TYFCLoad", 2), ("TYTLoad", 1), ("SECTIONCUTARRAY", 1), ("AUTOARRAY", 1), ("AutoWind", 14), ("AutoExposure", 1), ("S_WindBridgeAngles", 2), ("AutoSeismic", 8), ("UserSeismicLoads", 1), ("S_AutoWave", 1) })
+                Check(layouts.Of(cls, format) is not null, $"{cls}@{format} has a layout");
+            var section = layouts.OfSection(1, 2622)!;
+            string Names(IReadOnlyList<RecordLayouts.Field> fields) => string.Join(" ", fields.SelectMany(f => new[] { f.Name ?? "", f.Items is { } inner ? Names(inner) : "" }));
+            var names = Names(section);
+            foreach (var list in new[] { "Constraints", "ConstraintJoints", "JointSprings", "JointMasses", "FrameModifiers", "FrameOffsets", "AreaModifiers", "JointForceLoads", "FramePointLoads", "FrameTemperatureLoads", "SectionCuts", "AutoSelectLists", "AutoSeismicLoads", "AutoWindLoads", "AutoWaveLoads", "TendonSections", "SteelOverwrites" })
+                Check(names.Contains(list, StringComparison.Ordinal), $"the model's list {list}");
+            // A frame point load's relative distance and value start 4 bytes after the last named int (sap-writer x057:
+            // 0.5 and 20 read as 5.3E-315 before; the writer thread saw it, 2026-12-04).
+            // A combination SAP2000 made from Add Default Design Combos keeps its name a second time after the notes
+            // (sap-vars y001: UDCON1); an ordinary one has an empty text there, the byte read as a flag before.
+            var combo = layouts.Of("COMBOARRAY", 4)!;
+            Check(combo[3] is { Kind: RecordLayouts.Kind.Text, Name: null } && combo[4].Name == "Type" && combo[5].Name == "NumCases" && combo.Count == layouts.Of("COMBOARRAY", 3)!.Count + 1, "a combination's second name");
+            // Ahmed's real model D19011 (big test, 2026-12-05) has tendon sections, tendon objects and steel overwrites:
+            // each list is a present byte and a count, with no flag of its own, and a bridge code name sits inside the
+            // bridge design record ("None" there, "AASHTO LRFD" on the pile model).
+            foreach (var (cls, format) in new[] { ("TENDONPROPERTYARRAY", 1), ("S_TendonSegmentData", 2), ("S_SteelData", 11) })
+                Check(layouts.Of(cls, format) is not null, $"{cls}@{format} has a layout");
+            Check(layouts.Of("S_PTTendonData", 1)![1] is { Kind: RecordLayouts.Kind.List, Name: "Segments" }, "a tendon's segments");
+            Check(layouts.Of("S_SteelPreferences", 10)![1].Size == 1206, "the steel preferences end where the overwrites' present byte starts");
+            Check(layouts.Of("S_BridgeDesignPreferences", 6)!.Count(f => f.Kind == RecordLayouts.Kind.Text) == 5, "the bridge record's name inside");
+            var point = layouts.Of("TYFCLoad", 2)!;
+            Check(point.Count == 14 && point[9].Name == "RelDist" && point[10].Name == "Value" && point[8].Name is null, "a frame point load's distance and value");
             Check(layouts.Of("S_Material", 2)![32].Name == "YieldStress" && layouts.Of("S_Material", 2)![31].Name is null, "the von Mises yield stress");
             Check(layouts.Of("TVARRAY", 1)!.Select(f => f.Name).SequenceEqual(["Function", "X", "Value"]), "a function's points");
         });

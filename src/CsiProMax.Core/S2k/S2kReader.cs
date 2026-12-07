@@ -650,9 +650,13 @@ public static partial class S2kReader
         foreach (var r in use("FRAME OFFSET ALONG LENGTH ASSIGNMENTS"))
         {
             if (Of(r) is not { } a) continue;
-            PropertyDefs.Put(a.Extra, "LENGTHOFFI", Number(D(r, "Offset1")));
-            PropertyDefs.Put(a.Extra, "LENGTHOFFJ", Number(D(r, "Offset2")));
-            PropertyDefs.Put(a.Extra, "RIGIDZONE", Number(D(r, "RZ")));
+            // SAP2000 26's own tables (and the .SDB reader) say LengthI, LengthJ and RigidFactor; the older .s2k Offset1,
+            // Offset2 and RZ. Read as 0, D19011 frame 41's 0.8 m end offset was lost in the Engine, and an end offset assigned
+            // there afterwards was never written (every-command test 2026-12-06).
+            string F(string newer, string older) => r.ContainsKey(newer) ? newer : older;
+            PropertyDefs.Put(a.Extra, "LENGTHOFFI", Number(D(r, F("LengthI", "Offset1"))));
+            PropertyDefs.Put(a.Extra, "LENGTHOFFJ", Number(D(r, F("LengthJ", "Offset2"))));
+            PropertyDefs.Put(a.Extra, "RIGIDZONE", Number(D(r, F("RigidFactor", "RZ"))));
         }
         foreach (var r in use("FRAME PROPERTY MODIFIERS"))
             if (Of(r) is { } a)

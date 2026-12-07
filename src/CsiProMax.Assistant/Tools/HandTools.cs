@@ -157,11 +157,18 @@ public static class HandTools
             var rename = rows.Where(r => r.Was is not null && r.Was != r.Name).ToDictionary(r => r.Was!, r => r.Name, StringComparer.Ordinal);
             if (baseName != oldBase.Name) rename[oldBase.Name] = baseName;
             // What stood on a story that is gone goes with it, as it does in ETABS.
+            var bottomFirst = m.Stories.Select(s => s.Name).ToList();
+            foreach (var g in gone)
+                if (bottomFirst.Take(bottomFirst.IndexOf(g)).LastOrDefault(n => !gone.Contains(n)) is { } under)
+                    CsiProMax.Model.StorySpans.KeepJoints(m, g, under);
+            var standing = CsiProMax.Model.StorySpans.PointsOn(m, gone);
             var removed = m.LineAssigns.RemoveAll(x => gone.Contains(x.Story)) + m.AreaAssigns.RemoveAll(x => gone.Contains(x.Story));
             m.PointAssigns.RemoveAll(x => gone.Contains(x.Story));
             m.LineLoads.RemoveAll(x => gone.Contains(x.Story)); m.AreaLoads.RemoveAll(x => gone.Contains(x.Story)); m.PointLoads.RemoveAll(x => gone.Contains(x.Story));
             m.Lines.RemoveAll(l => !m.LineAssigns.Exists(x => x.Label == l.Label));
             m.Areas.RemoveAll(l => !m.AreaAssigns.Exists(x => x.Label == l.Label));
+            CsiProMax.Model.StorySpans.DropOpenings(m);
+            CsiProMax.Model.StorySpans.DropPoints(m, standing);
             string R(string s) => rename.TryGetValue(s, out var n) ? n : s;
             foreach (var x in m.LineAssigns) x.Story = R(x.Story);
             foreach (var x in m.AreaAssigns) x.Story = R(x.Story);
@@ -186,6 +193,8 @@ public static class HandTools
                 splices.Add((r.Name, g.Flag("splice", before.Item1), Num(g, "splice_height") ?? before.Item2, g.TryGetProperty("color", out _) ? Opt(g, "color") : before.Item3));
                 list.Add(story);
             }
+            // Columns and walls over more than one story keep their ends where they are, as ETABS does (S02, Ahmed 2026-12-05).
+            CsiProMax.Model.StorySpans.Keep(m, m.Stories.Select(x => x.Name).ToList(), list.Select(x => x.Name).ToList(), rename);
             m.Stories = list;
             CsiProMax.Model.EtabsObjects.FollowLevels(m);
             StoryGridOptions.SetSplices(m, splices);
@@ -208,8 +217,21 @@ public static class HandTools
         return Offline(e).Edit(m =>
         {
             var old = m.Grids.ToDictionary(g => g.Label + "|" + g.Direction, StringComparer.Ordinal);
+            var place = m.Grids.Select((g, i) => (Key: g.Label + "|" + g.Direction, i)).ToDictionary(x => x.Key, x => x.i, StringComparer.Ordinal);
             m.Grids = [];
-            foreach (var r in rows.OrderBy(r => r.Dir, StringComparer.Ordinal).ThenBy(r => r.At))
+            // Lines the model has keep their place in the file's order, so lines sent back as they are change nothing (the
+            // every-command test 2026-12-06 sent the run copy's own lines back: sorted afresh they differed from the .EDB in
+            // order alone, which the .EDB writer does not count, a silent drop). A new line goes in among its direction's
+            // lines by ordinate (X before Y when the model has none).
+            var ordered = new List<(string Label, string Dir, double At, bool? Visible, string? Bubble)>();
+            foreach (var r in rows.Where(r => place.ContainsKey(r.Label + "|" + r.Dir)).OrderBy(r => place[r.Label + "|" + r.Dir])) ordered.Add(r);
+            foreach (var r in rows.Where(r => !place.ContainsKey(r.Label + "|" + r.Dir)).OrderBy(r => r.Dir, StringComparer.Ordinal).ThenBy(r => r.At))
+            {
+                var after = ordered.FindIndex(o => o.Dir == r.Dir && o.At > r.At);
+                var last = ordered.FindLastIndex(o => o.Dir == r.Dir);
+                ordered.Insert(after >= 0 ? after : last >= 0 ? last + 1 : r.Dir == "X" ? (ordered.FindIndex(o => o.Dir != "X") is var y && y >= 0 ? y : ordered.Count) : ordered.Count, r);
+            }
+            foreach (var r in ordered)
             {
                 m.AddGrid(r.Label, r.Dir, r.At);
                 if (old.TryGetValue(r.Label + "|" + r.Dir, out var was)) m.Grids[^1].Extra = was.Extra;
@@ -458,6 +480,16 @@ public static class HandTools
                     RenameCase(m, was!, name);
                 }
             }
+            // The program's own pattern row the model keeps follows the change: a new type in the program's word, the new
+            // self weight (a SAFE pattern changed from Prestress-Transfer to Dead kept its old row, random edits 2026-12-06).
+            foreach (var (table, rows) in m.DefinitionTables ?? [])
+                if (string.Equals(table, "Load Pattern Definitions", StringComparison.OrdinalIgnoreCase))
+                    foreach (var row in rows.Where(r => r.GetValueOrDefault("LoadPat") == name))
+                    {
+                        if (!row.TryGetValue("DesignType", out var word) || !string.Equals(CsiProMax.S2k.S2kReader.PatternType(word), type, StringComparison.OrdinalIgnoreCase))
+                            row["DesignType"] = CsiProMax.S2k.S2kWriter.DesignType(type);
+                        row["SelfWtMult"] = CsiProMax.CsiTables.CsiTableText.Number(selfWeight);
+                    }
             Place(m);
             return Done($"changed {name}");
         });
@@ -496,6 +528,26 @@ public static class HandTools
         });
     }
 
+    /// <summary>A deleted definition's rows in the program's own tables that the model keeps (its time-dependent, design
+    /// and rebar rows: DefinitionTables, Kept, Carried) go with it; left behind, the save into the program's file finds
+    /// rows for a definition it no longer has (SAP2000 every-command test, 2026-12-06: delete_definition of a shell and
+    /// a frame section).</summary>
+    private static void DropCarried(StructuralModel m, string tablePrefix, string field, string name)
+    {
+        static void Drop(Dictionary<string, List<Dictionary<string, string>>>? tables, string prefix, string field, string name)
+        {
+            if (tables is null) return;
+            foreach (var table in tables.Keys.Where(t => t[(t.IndexOf('|') + 1)..].StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).ToList())
+            {
+                var rows = tables[table];
+                if (rows.RemoveAll(r => r.TryGetValue(field, out var v) && v == name) > 0 && rows.Count == 0) tables.Remove(table);
+            }
+        }
+        Drop(m.DefinitionTables, tablePrefix, field, name);
+        Drop(m.Kept, tablePrefix, field, name);
+        Drop(m.Carried?.Rows, tablePrefix, field, name);
+    }
+
     private static JsonNode DeleteDefinition(JsonElement a, ICsiLink e)
     {
         var (kind, name) = (Need(a, "kind"), Need(a, "name"));
@@ -507,16 +559,19 @@ public static class HandTools
                 case "material":
                     InUse(m.FrameSections.Count(s => s.Material == name) + m.ShellSections.Count(s => s.Material == name), "sections");
                     if (m.Materials.RemoveAll(x => x.Name == name) == 0) throw new ToolInputException($"There is no material named '{name}'.");
+                    DropCarried(m, "MATERIAL PROPERTIES", "Material", name);
                     break;
                 case "frame_section":
                     InUse(m.LineAssigns.Count(x => x.Section == name), "members");
                     if (m.FrameSections.RemoveAll(x => x.Name == name) == 0) throw new ToolInputException($"There is no frame section named '{name}'.");
                     SectionDesigner.Set(m, name, []);
+                    DropCarried(m, "FRAME SECTION", "SectionName", name);
                     if (m.Passthrough.Find(s => s.Heading == "CONCRETE SECTIONS") is { } raw) raw.Lines.RemoveAll(l => l.Contains("CONCRETESECTION \"" + name + "\"", StringComparison.Ordinal) || l.Contains("CONCRETESECTION  \"" + name + "\"", StringComparison.Ordinal));
                     break;
                 case "shell_section":
                     InUse(m.AreaAssigns.Count(x => x.Section == name), "floors and walls");
                     if (m.ShellSections.RemoveAll(x => x.Name == name) == 0) throw new ToolInputException($"There is no slab or wall section named '{name}'.");
+                    DropCarried(m, "AREA SECTION", "Section", name);
                     break;
                 case "load_pattern":
                     if (!m.LoadPatterns.Exists(p => p.Name == name)) throw new ToolInputException($"There is no load pattern named '{name}'.");
@@ -531,6 +586,15 @@ public static class HandTools
                     m.LineLoads.RemoveAll(l => l.Pattern == name); m.AreaLoads.RemoveAll(l => l.Pattern == name); m.PointLoads.RemoveAll(l => l.Pattern == name);
                     break;
                 case "combination":
+                    // SAP2000 deletes a combination other combinations use and takes it out of them (its writer does the
+                    // same: SdbEdits.DeleteCombination, PR 542); a combination read from SAP2000 names another as LOADCASE
+                    // when no load case has that name (button test, D19011, 2026-12-05). ETABS refuses it while in use.
+                    if (m.Target == "sap2000")
+                    {
+                        var isCase = m.LoadCases.Exists(c => c.Name == name) || m.LoadPatterns.Exists(p => p.Name == name);
+                        foreach (var other in m.Combos.Where(c => c.Name != name))
+                            other.Lines.RemoveAll(l => l.Count >= 2 && (l[0] == "LOADCOMBO" || l[0] == "LOADCASE" && !isCase) && E2kText.Unquote(l[1]) == name);
+                    }
                     InUse(m.Combos.Count(c => c.Lines.Any(l => l.Count >= 2 && l[0] == "LOADCOMBO" && E2kText.Unquote(l[1]) == name)), "other combinations");
                     if (m.Combos.RemoveAll(c => c.Name == name) == 0) throw new ToolInputException($"There is no combination named '{name}'.");
                     break;

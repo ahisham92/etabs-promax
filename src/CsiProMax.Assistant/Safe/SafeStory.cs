@@ -69,6 +69,45 @@ public static class SafeStory
         return $"its story {top.Name} stays at {Number(top.Elevation)}, not the file's level {Number(level)} ({string.Join("; ", tried)})";
     }
 
+    /// <summary>
+    /// SAFE's floors sit at the model datum of its grid system: SAFE 23.1's own export of its RC-PN example writes
+    /// "Model Datum"=144 in 'Grid Definitions - General' with every floor point at Z=144 (the field test's probe). SAFE 22.7
+    /// and 23.1 refused every floor of the Modeler's file at Z = 3.2 after the blank model's story was moved from 1 to 3.2,
+    /// while its columns and beams went in (colleague's SAFE field test, 0.4.110, 2026-12-05). The datum is put at the
+    /// file's level through that table, taken by its name in the program's own table list; a program without the table or
+    /// the field says so and the build goes on.
+    /// </summary>
+    public static string Datum(dynamic m, double level)
+    {
+        try
+        {
+            int n = 0; string[] keys = [], names = []; int[] import = []; bool[] empty = [];
+            if (Convert.ToInt32(m.DatabaseTables.GetAllTables(ref n, ref keys, ref names, ref import, ref empty)) != 0) return ", grid datum not read (the tables could not be listed)";
+            var key = (keys ?? []).FirstOrDefault(k => Plain(k ?? "") == "griddefinitionsgeneral");
+            if (key is null) return "";
+            int version = 0, records = 0; string[] fields = [], data = [];
+            if (Convert.ToInt32(m.DatabaseTables.GetTableForEditingArray(key, "", ref version, ref fields, ref records, ref data)) != 0) return $", grid datum not read ({key} could not be opened)";
+            fields ??= []; data ??= [];
+            var at = Array.FindIndex(fields, f => Plain(f ?? "") == "modeldatum");
+            if (at < 0 || records < 1 || data.Length < fields.Length) return "";
+            var was = data[at] ?? "";
+            if (double.TryParse(was, NumberStyles.Float, CultureInfo.InvariantCulture, out var now) && Math.Abs(now - level) < 1e-4) return $", grid datum at {Number(level)}";
+            for (var r = 0; r < records; r++) data[r * fields.Length + at] = EditableTables.Num(level);
+            if (Convert.ToInt32(m.DatabaseTables.SetTableForEditingArray(key, ref version, ref fields, records, ref data)) != 0) return $", grid datum {was} not moved ({key} refused the edit)";
+            int fatal = 0, errors = 0, warnings = 0, info = 0; string log = "";
+            var before = EditableTables.PresentUnits(m);
+            var applied = Convert.ToInt32(m.DatabaseTables.ApplyEditedTables(true, ref fatal, ref errors, ref warnings, ref info, ref log));
+            EditableTables.KeepUnits(m, before);
+            if (applied != 0) { try { m.DatabaseTables.CancelTableEditing(); } catch { /* nothing more to undo */ } }
+            return applied == 0 && errors == 0 && fatal == 0
+                ? $", grid datum moved from {was} to the file's level {Number(level)}"
+                : $", grid datum {was} not moved (ApplyEditedTables answered {applied}: {EditableTables.LogCut(log ?? "", 300)})";
+        }
+        catch (Exception ex) when (ex is EtabsException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException or MissingMethodException or InvalidCastException) { return $", grid datum not read ({ex.Message})"; }
+    }
+
+    private static string Plain(string s) => new(s.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
+
     /// <summary>The model's stories, lowest first, by GetStories_2 or the older GetStories.</summary>
     internal static List<StoryRow> Read(object model)
     {

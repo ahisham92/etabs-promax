@@ -66,6 +66,10 @@ public static class PropertyTools
             Ask.Changes, (a, e) =>
             {
                 var link = Offline(e);
+                // SAP2000 26.3's Frame Properties form has no Convert to SD Section or Copy to SD Section (PC operator,
+                // 2026-12-06, kind H of the button test): those are ETABS's own.
+                if (link.Model.Target == "sap2000")
+                    throw new ToolInputException("SAP2000 has no Convert to SD Section or Copy to SD Section: its Frame Properties form has Import New, Add New, Add Copy, Modify/Show and Delete.");
                 var convert = a.TryGetProperty("convert", out var c) && c.ValueKind == JsonValueKind.True;
                 var s = Core(() => link.Edit(m => FrameTableShapes.ToSd(m, a.Need("name"), convert)));
                 return new JsonObject { ["name"] = s.Name, ["shape"] = s.Shape };
@@ -161,6 +165,10 @@ public static class PropertyTools
             Ask.Changes, (a, e) =>
             {
                 var link = Offline(e);
+                // SAP2000 26.3 has no named spring properties: its table list (sap26-editable-fields) has joint, frame, area
+                // and solid spring assignments only, so a property would reach no SAP2000 file (button test, 2026-12-05).
+                if (link.Model.Target == "sap2000")
+                    throw new ToolInputException("SAP2000 has no Spring Properties form; springs are given on the objects themselves (Assign > Joint > Springs, Frame > Line Springs, Area > Area Springs).");
                 var kind = a.Need("kind").ToLowerInvariant(); var name = a.Need("name");
                 var table = StructureExtras.SpringTable(kind);
                 if (a.Flag("delete")) { Core(() => link.Edit(m => { PropertyDefs.DeleteSpring(m, kind, name); StructureExtras.Remove(m, table, name); return 0; })); return new JsonObject { ["deleted"] = name }; }
@@ -425,6 +433,10 @@ public static class PropertyTools
                 if (oi is { } a1) PropertyDefs.Put(x.Extra, "LENGTHOFFI", E2k.E2kText.Number(a1));
                 if (oj is { } a2) PropertyDefs.Put(x.Extra, "LENGTHOFFJ", E2k.E2kText.Number(a2));
                 if (rz is { } r) PropertyDefs.Put(x.Extra, "RIGIDZONE", E2k.E2kText.Number(r));
+                // SAP2000's own end offset row kept from the file is written in place of the one made from the model
+                // (SapObjectTables.AlsoNative): an end offset assigned here goes in the model's row, so the kept one goes
+                // (assign_frame_data on D19011 frame 41 wrote nothing, every-command test 2026-12-06).
+                if ((oi ?? oj ?? rz) is not null && x.Tables?.Remove("Frame Offset Along Length Assignments") == true && x.Tables.Count == 0) x.Tables = null;
                 if (mods.Count > 0) PropertyDefs.SetModifiers(x.Extra, PropertyDefs.FrameModifiers, mods);
                 if (spring is not null) PropertyDefs.Put(x.Extra, "SPRINGPROP", spring.Length == 0 ? null : E2k.E2kText.Quote(spring));
                 if (hinges is not null) PropertyDefs.SetHinges(m, label, story, hinges);

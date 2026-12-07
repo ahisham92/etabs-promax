@@ -37,6 +37,40 @@ static class DefineTablesTests
 
     public static IEnumerable<(string Name, Action Body)> All()
     {
+        // Ahmed 2026-12-05 "exactly the ETABS input as is": an ETABS model takes no SAP2000/SAFE-only table, and an .EDB
+        // save does not count such rows (kept while the model was made for that program) as ETABS changes.
+        // ETABS 23.2 has no joint patterns, frequency-dependent links or tendon "Model as Elements" (window, API and tables
+        // checked on Ahmed's PC, samples defs-L, 2026-12-05): an ETABS model takes none of them; SAP2000's model keeps them.
+        yield return ("define: an ETABS model refuses joint patterns, frequency-dependent links and tendon Model as Elements; SAP2000's takes them", () =>
+        {
+            var link = Frame();
+            link.Model.Target = ProgramOptions.Etabs;
+            var joint = link.Model.Points[0].Name + "@" + link.Model.Stories[^1].Name;
+            var beamAssign = link.Model.LineAssigns.First(x => link.Model.Line(x.Label)?.Kind == LineKind.Beam);
+            Refused(link, "define_table_rows", new { table = "Link Frequency Dependent Properties 01 - General", name = "FD1", rows = new[] { new Dictionary<string, string> { ["Link"] = "FD1", ["Color"] = "Cyan" } } }, "has no table");
+            Refused(link, "define_table_rows", new { table = "Link Frequency Dependent Properties 02 - Details", name = "FD1", rows = new[] { new Dictionary<string, string> { ["Link"] = "FD1", ["DOF"] = "U1", ["Frequency"] = "0", ["TransK"] = "1000" } } }, "has no table");
+            Refused(link, "define_table_rows", new { table = "Tendon Section Definitions", name = "TEN1", rows = new[] { new Dictionary<string, string> { ["TendonSect"] = "TEN1", ["ModelOpt"] = "Elements" } } }, "has no table");
+            Refused(link, "assign_sap_loads", new { table = "Joint Pattern Assignments", objects = new[] { joint }, rows = new[] { new Dictionary<string, string> { ["Pattern"] = "Default", ["Value"] = "3.25" } } }, "no joint patterns");
+            Refused(link, "assign_sap_loads", new { table = "Frame Loads - Temperature", objects = new[] { beamAssign.Label + "@" + beamAssign.Story }, pattern = link.Model.LoadPatterns[0].Name, rows = new[] { new Dictionary<string, string> { ["Type"] = "Gradient3", ["TempGrad3"] = "5", ["JtPattern"] = "Default" } } }, "no joint patterns");
+            link.Model.Target = ProgramOptions.Sap2000;
+            Run(link, "define_table_rows", new { table = "Link Frequency Dependent Properties 01 - General", name = "FD1", rows = new[] { new Dictionary<string, string> { ["Link"] = "FD1", ["Color"] = "Cyan" } } });
+            Run(link, "define_table_rows", new { table = "Tendon Section Definitions", name = "TEN1", rows = new[] { new Dictionary<string, string> { ["TendonSect"] = "TEN1", ["ModelOpt"] = "Elements" } } });
+            Run(link, "assign_sap_loads", new { table = "Joint Pattern Assignments", objects = new[] { joint }, rows = new[] { new Dictionary<string, string> { ["Pattern"] = "Default", ["Value"] = "3.25" } } });
+        });
+        yield return ("define: an ETABS model refuses SAP2000's and SAFE's own tables; made for SAP2000 it takes them, and the .EDB save leaves them aside", () =>
+        {
+            var link = Frame();
+            link.Model.Target = ProgramOptions.Etabs;
+            Refused(link, "define_table_rows", new { table = "Cable Section Definitions", name = "CAB1", rows = new[] { new Dictionary<string, string> { ["Material"] = "A416Gr270" } } }, "has no table");
+            Refused(link, "define_table_rows", new { table = "Joint Pattern Definitions", name = "P1", rows = new[] { new Dictionary<string, string> { ["Pattern"] = "P1" } } }, "has no table");
+            Refused(link, "define_table_rows", new { table = SafeTables.Prefix + "Group Definitions", name = "G1", rows = new[] { new Dictionary<string, string> { ["Color"] = "Red" } } }, "has no table");
+            var before = ModelFile.FromJson(ModelFile.ToJson(link.Model));
+            link.Model.Target = ProgramOptions.Sap2000;
+            Run(link, "define_table_rows", new { table = "Cable Section Definitions", name = "CAB1", rows = new[] { new Dictionary<string, string> { ["Material"] = "A416Gr270" } } });
+            link.Model.Target = ProgramOptions.Etabs;
+            Check(link.Model.DefinitionTables?.ContainsKey("Cable Section Definitions") == true, "SAP2000's cable row was not kept");
+            Check(CsiProMax.ProgramFiles.EdbSave.TableRowRefusals(before, link.Model).Count == 0, "the .EDB save counts a SAP2000 table: " + string.Join("; ", CsiProMax.ProgramFiles.EdbSave.TableRowRefusals(before, link.Model)));
+        });
         yield return ("define: ETABS's Detailing Drawing Format Properties and Drawing Sheet Setup are kept in the Engine's own tables, pass through the .cpm and never go to ETABS's tables", () =>
         {
             var link = Frame();

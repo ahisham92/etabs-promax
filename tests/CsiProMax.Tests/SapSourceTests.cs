@@ -70,6 +70,29 @@ static class SapSourceTests
     {
         var sap = AsSap2000Writes(Sample("sap2000-test-frame.s2k"));
 
+        // Every-command test on P01 and D19011 (2026-12-06): a concrete whose Fc changed takes the new eFc unless eFc was set apart.
+        yield return ("SAP2000 material: a changed Fc moves eFc with it, an eFc set apart stays", () =>
+        {
+            Material Concrete(string efc) => new() { Name = "C", Lines = [["TYPE", "Concrete", "FC", "45000"]], Tables = new() { ["Concrete Data"] = [new() { ["Fc"] = "40000", ["eFc"] = efc }] } };
+            Check(ProgramTables.MaterialData(Concrete("40000"))["Concrete Data"][0]["eFc"] == "45000", "eFc did not follow Fc");
+            Check(ProgramTables.MaterialData(Concrete("48000"))["Concrete Data"][0]["eFc"] == "48000", "an eFc set apart changed");
+        });
+        // add_walls on D19011 (2026-12-06): a new corner at the file's joint 12942 within rounding is that joint, one row.
+        yield return ("SAP2000 .SDB save: one joint at the file's place within rounding is one row; two places stay two", () =>
+        {
+            Dictionary<string, string> J(string n, string y) => new() { ["Joint"] = n, ["XorR"] = "12", ["Y"] = y, ["Z"] = "11.6" };
+            var t = new Dictionary<string, List<Dictionary<string, string>>> { ["JOINT COORDINATES"] = [J("12942", "-2.7220892E-11"), J("12942", "0"), J("7", "0"), J("7", "1")] };
+            CsiProMax.ProgramFiles.SdbSave.OneRowPerJoint(t);
+            Check(t["JOINT COORDINATES"].Count == 3 && t["JOINT COORDINATES"][0]["Y"] == "-2.7220892E-11", "rows: " + t["JOINT COORDINATES"].Count);
+            // add_template on P01: a joint's entry in a diaphragm, and the diaphragm, written twice are one.
+            var c = new Dictionary<string, List<Dictionary<string, string>>>
+            {
+                ["JOINT CONSTRAINT ASSIGNMENTS"] = [new() { ["Joint"] = "2830~1", ["Constraint"] = "D1" }, new() { ["Joint"] = "2830~1", ["Constraint"] = "D1", ["Type"] = "Diaphragm" }, new() { ["Joint"] = "2830~1", ["Constraint"] = "D2" }],
+                ["CONSTRAINT DEFINITIONS - DIAPHRAGM"] = [new() { ["Name"] = "D1", ["Axis"] = "Z" }, new() { ["Name"] = "D1", ["Axis"] = "Z" }],
+            };
+            CsiProMax.ProgramFiles.SdbSave.OneRowPerJoint(c);
+            Check(c["JOINT CONSTRAINT ASSIGNMENTS"].Count == 2 && c["CONSTRAINT DEFINITIONS - DIAPHRAGM"].Count == 1, "constraint rows not one each");
+        });
         yield return ("SAP2000 file: opened and written again, every table, row and field is the same (names, S33/S22, GUIDs, notes, tables with no form)", () =>
         {
             var read = S2kReader.Read(sap, "Real");
@@ -122,6 +145,20 @@ static class SapSourceTests
             var names = Rows(back, "CONNECTIVITY - FRAME").Select(r => r["Frame"]).ToHashSet();
             Check(Rows(back, "FRAME SECTION ASSIGNMENTS").All(r => names.Contains(r["Frame"])), "no section assignment for a frame that is gone");
             Check(Rows(back, "CONNECTIVITY - FRAME").All(r => r.ContainsKey("GUID") && r.ContainsKey("Length")), "the frames left keep the fields SAP2000 gave them");
+        });
+
+        // S00 define_stories in SAP2000 (button test qc-1715, 2026-12-06): every joint on a raised story kept its name, as
+        // SAP2000's Edit > Move keeps it, so the frames on them keep theirs; before, all were deleted and drawn again.
+        yield return ("SAP2000 file: a story raised moves its joints under their own names, and the frames keep theirs", () =>
+        {
+            var m = S2kReader.Read(sap, "Raise").Model;
+            m.Stories[^1].Height += 0.5;
+            var back = S2kWriter.Write(m).Text;
+            var before = Rows(sap, "JOINT COORDINATES"); var after = Rows(back, "JOINT COORDINATES");
+            Check(after.Select(r => r["Joint"]).OrderBy(x => x).SequenceEqual(before.Select(r => r["Joint"]).OrderBy(x => x)), "the same joint names: " + string.Join(", ", after.Select(r => r["Joint"]).Except(before.Select(r => r["Joint"])).Take(5)));
+            Check(after.Any(a => before.Exists(b => b["Joint"] == a["Joint"] && b["Z"] != a["Z"])), "the top joints moved");
+            var fb = Rows(sap, "CONNECTIVITY - FRAME"); var fa = Rows(back, "CONNECTIVITY - FRAME");
+            Check(fb.All(b => fa.Exists(a => a["Frame"] == b["Frame"] && a["JointI"] == b["JointI"] && a["JointJ"] == b["JointJ"])), "every frame keeps its name and joints");
         });
 
         yield return ("SAP2000 file: a new beam joins the file's own joints, and gets a name no other frame has", () =>
@@ -199,6 +236,25 @@ static class SapSourceTests
             Check(cable["JointI"] == "3" && cable["JointJ"] == "4" && cable["IsCurved"] == "Yes", "the cable as edited, on the file's joints: " + string.Join(" ", cable.Select(kv => kv.Key + "=" + kv.Value)));
             var lost = Differences(shifted, back);
             Check(lost.Count == 1 && lost[0] == "CONNECTIVITY - CABLE: 2 rows, not 1", "only the cable table: " + string.Join(" | ", lost.Take(10)));
+        });
+
+        yield return ("SAP2000 file: a joint load lands on the file's joint where its place rounds the other way (D19011, 19.524395000000002)", () =>
+        {
+            // SAP2000 keeps 19.524395000000002; the Engine writes 19.524395, which rounds to 19.52439 where the file's rounds
+            // to 19.5244. The load must still name the file's joint, never a new joint SAP2000 does not have
+            // (set_lateral_load on D19011, every-command test 2026-12-06).
+            var odd = Regex.Replace(sap, @"(?<=\s(Y|GlobalY)=)5(?=\s)", "19.524395000000002");
+            var m = S2kReader.Read(odd, "Odd").Model;
+            var p = m.Points.First(q => Math.Abs(q.Y - 19.524395000000002) < 1e-9);
+            var story = m.Stories[^1].Name;
+            m.LoadPatterns.Add(new LoadPattern { Name = "CPM-EQ", Type = "Quake" });
+            m.PointLoads.Add(new PointLoad { Object = p.Name, Story = story, Tokens = ["TYPE", "\"FORCE\"", "LC", "\"CPM-EQ\"", "FX", "10"] });
+            var back = S2kWriter.Write(m).Text;
+            var joints = Rows(back, "JOINT COORDINATES");
+            Check(joints.Count == Rows(odd, "JOINT COORDINATES").Count, $"no joint added: {joints.Count} vs {Rows(odd, "JOINT COORDINATES").Count}");
+            var load = Rows(back, "JOINT LOADS - FORCE").Single(r => r["LoadPat"] == "CPM-EQ");
+            var at = joints.Find(r => r["Joint"] == load["Joint"]) ?? throw new Exception($"the load is on joint {load["Joint"]}, which the file does not have");
+            Check(at["Y"] == "19.524395000000002", "the file's joint keeps its own place: " + at["Y"]);
         });
 
         yield return ("SAP2000 file: a model with no file behind it is written as before", () =>

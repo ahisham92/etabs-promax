@@ -111,18 +111,27 @@ public static class S2kWriter
             // cable's, tendon's or solid's stays No.
             var linkJoints = SapOtherObjects.Kept(m, SapOtherObjects.Connectivity("link")).SelectMany(r => SapOtherObjects.JointsOf("link", r)).ToHashSet(StringComparer.Ordinal);
             var d = 0;
+            var drawnAt = new List<(string Name, double[] At)>();
             foreach (var ph in placeholders)
             {
                 var spot = SapOtherObjects.PlaceholderAt(ph)!;
-                if (SapOtherObjects.FileJointAt(fileJoints, spot) is { } fileJoint) { drawnJoints[ph] = fileJoint; continue; }
+                // Within the 1e-5 SourceTables matches joints by: a placeholder nearer than that to a file joint became a new
+                // D joint whose row was then given the file joint's name while the solid kept "D13" (add_solids_between_areas
+                // on D19011, 2026-12-06).
+                if (SapOtherObjects.FileJointAt(fileJoints, spot, 1e-5) is { } fileJoint) { drawnJoints[ph] = fileJoint; continue; }
                 var key = (Key(spot[0]), Key(spot[1]), Key(spot[2]));
                 if (joints.TryGetValue(key, out var had)) { drawnJoints[ph] = had; continue; }
+                // And a joint drawn before within that 1e-5 is the same joint: SourceTables kept one row of the two (D9 and
+                // D14, 1.25e-6 apart, add_solids_between_areas on D19011, 2026-12-06).
+                if (drawnAt.FirstOrDefault(x => Math.Max(Math.Abs(x.At[0] - spot[0]), Math.Max(Math.Abs(x.At[1] - spot[1]), Math.Abs(x.At[2] - spot[2]))) <= 1e-5).Name is { } near)
+                { drawnJoints[ph] = near; continue; }
                 string name;
                 do name = "D" + (++d).ToString(CultureInfo.InvariantCulture); while (fileJoints.ContainsKey(name));
                 joints[key] = name;
                 jointRows.Add(Row(("Joint", name), ("CoordSys", "GLOBAL"), ("CoordType", "Cartesian"), ("XorR", N(spot[0])), ("Y", N(spot[1])), ("Z", N(spot[2])),
                     ("SpecialJt", linkJoints.Contains(ph) ? "Yes" : "No"), ("GlobalX", N(spot[0])), ("GlobalY", N(spot[1])), ("GlobalZ", N(spot[2]))));
                 drawnJoints[ph] = name;
+                drawnAt.Add((name, spot));
             }
         }
 
@@ -518,7 +527,7 @@ public static class S2kWriter
                 {
                     var fat = f.LastIndexOf('@');
                     if (fat <= 0 || !frameNames.TryGetValue((f[..fat], f[(fat + 1)..]), out var frame)) { notes.Add($"The lane {lane.Name} names the frame {f}, which is not in the model; left out."); continue; }
-                    lanes.Add(Row(("Lane", lane.Name), ("Frame", frame), ("Offset", N(lane.Offset)), ("Width", N(lane.Width))));
+                    lanes.Add(Row(("Lane", lane.Name), ("LaneFrom", "Frame"), ("Frame", frame), ("Width", N(lane.Width)), ("Offset", N(lane.Offset)))); // SAP2000 26.3's fields and order (sap-kinds-am L01)
                 }
             Add(tables, "LANE DEFINITION DATA", lanes);
             // SAP2000 26's vehicle tables (0.4.40): standard vehicles, general vehicles and their loads, and classes.
@@ -586,7 +595,7 @@ public static class S2kWriter
                 {
                     var rel = T("RDIST", 0.5);
                     framePoints.Add(Row(("Frame", frame), ("LoadPat", load.Pattern), ("CoordSys", CoordSys(dir)), ("Type", type.Equals("POINTM", StringComparison.OrdinalIgnoreCase) ? "Moment" : "Force"),
-                        ("Dir", Direction(dir)), ("DistType", "RelDist"), ("RelDist", N(rel)), ("AbsDist", N(rel * lengths[frame])), ("Force", N(T("FVAL")))));
+                        ("Dir", Direction(dir)), ("DistType", "RelDist"), ("RelDist", N(rel)), ("AbsDist", N(rel * lengths[frame])), ("Force", N(E2kText.Value(load.Tokens, "MVAL") is null ? T("FVAL") : T("MVAL")))));
                     continue;
                 }
                 case "TRAPF":
@@ -597,7 +606,7 @@ public static class S2kWriter
                     continue;
                 }
                 case "TEMP":
-                    frameTemps.Add(Row(("Frame", frame), ("LoadPat", load.Pattern), ("Type", "Temperature"), ("Temp", N(T("TEMP")))));
+                    frameTemps.Add(Row(("Frame", frame), ("LoadPat", load.Pattern), ("Type", "Temperature"), ("Temp", N(E2kText.Value(load.Tokens, "T") is not null ? T("T") : T("TEMP")))));
                     if (T("TEMPGRAD") != 0) frameTemps.Add(Row(("Frame", frame), ("LoadPat", load.Pattern), ("Type", "Gradient2"), ("Temp", N(T("TEMPGRAD")))));
                     continue;
                 case "STRAIN":
@@ -626,7 +635,7 @@ public static class S2kWriter
             double T(string key) => E2kText.TryNumber(E2kText.Value(load.Tokens, key), out var v) ? v : 0;
             if (type.Equals("TEMP", StringComparison.OrdinalIgnoreCase))
             {
-                areaTemps.Add(Row(("Area", area), ("LoadPat", load.Pattern), ("Type", "Temperature"), ("Temp", N(T("TEMP")))));
+                areaTemps.Add(Row(("Area", area), ("LoadPat", load.Pattern), ("Type", "Temperature"), ("Temp", N(E2kText.Value(load.Tokens, "T") is not null ? T("T") : T("TEMP")))));
                 if (T("TEMPGRAD") != 0) areaTemps.Add(Row(("Area", area), ("LoadPat", load.Pattern), ("Type", "Gradient3"), ("Temp", N(T("TEMPGRAD")))));
                 continue;
             }
@@ -648,6 +657,12 @@ public static class S2kWriter
         Functions(m, tables);
         LoadCases(m, tables, notes, patternTypes);
         Combinations(m, tables, notes);
+        // Tendon sections (Define > Section Properties > Tendon Sections), as SAP2000 26.3 saves one made by
+        // PropTendon.SetProp with option 1 (strand area): pc-captures/sdb-buttons-2/Q12 (2026-12-05).
+        var tendonRows = SlabDefs.TendonSectionList(m).Select(t => Row(("TendonSect", t.Name), ("ModelOpt", "Loads"), ("PreType", "Post Tension"), ("Material", t.Material),
+            ("Specify", "Area"), ("Diameter", N(Math.Sqrt(4 * t.StrandArea / Math.PI))), ("Area", N(t.StrandArea)), ("Color", "Gray8Dark"),
+            ("AMod", "1"), ("A2Mod", "1"), ("A3Mod", "1"), ("JMod", "1"), ("I2Mod", "1"), ("I3Mod", "1"), ("MMod", "1"), ("WMod", "1"))).ToList();
+        if (tendonRows.Count > 0) Add(tables, "TENDON SECTION DEFINITIONS", tendonRows);
         // Bar sizes (Define > Section Properties > Reinforcement Bar Sizes), from the model: before, a size added in the
         // Engine never reached SAP2000 (the audit of 2026-12-04; Ahmed: no modelling gap).
         var barSizes = (m.Passthrough.Find(x => x.Heading == "REBAR DEFINITIONS")?.Lines ?? []).Select(E2kText.Tokenize).Where(t => t.Count >= 2 && t[0] == "REBARDEFINITION").ToList();
@@ -721,7 +736,7 @@ public static class S2kWriter
             {
                 case "Concrete":
                     concrete.Add(ProgramTables.With(Row(("Material", mat.Name), ("Fc", N(mat.Number("FC") ?? 0)), ("LtWtConc", "No"), ("SSCurveOpt", "Mander"), ("SSHysType", "Takeda"),
-                        ("SFc", "0.002"), ("SCap", "0.005"), ("FinalSlope", "-0.1"), ("FAngle", "0"), ("DAngle", "0")), SapOnly(Of("Concrete Data"), "IsUserFr", "UserFr")));
+                        ("SFc", N(SapConcreteStrainAtFc)), ("SCap", "0.005"), ("FinalSlope", "-0.1"), ("FAngle", "0"), ("DAngle", "0")), SapOnly(Of("Concrete Data"), "IsUserFr", "UserFr")));
                     break;
                 case "Steel":
                     var fy = mat.Number("FY") ?? 0; var fu = mat.Number("FU") ?? 0;
@@ -1175,21 +1190,27 @@ public static class S2kWriter
         "M" => "m", "MM" => "mm", "CM" => "cm", "IN" or "INCH" => "in", "FT" or "FEET" => "ft", _ => "m",
     };
 
-    /// <summary>Gravity in the model's length unit per second squared, to turn unit weight into unit mass.</summary>
+    /// <summary>The strain at f'c SAP2000 26.3 gives a new concrete (PropMaterial.SetMaterial: sap-writer x009, and the pile
+    /// model's new C35/C40 in the button test, 2026-12-05), whatever its strength.</summary>
+    const double SapConcreteStrainAtFc = 0.0022191422176620207;
+
+    /// <summary>Gravity in the model's length unit per second squared, to turn unit weight into unit mass. In metres it is
+    /// SAP2000's own 9.80665019960652 (measured: SetWeightAndMass in kN-m and the pile model's Tonf-m saves, 25 to 2.549290481).</summary>
     private static double Gravity(string unit) => unit.ToUpperInvariant() switch
     {
-        "MM" => 9806.65, "CM" => 980.665, "IN" or "INCH" => 386.0886, "FT" or "FEET" => 32.17405, _ => 9.80665,
+        "MM" => 9806.65, "CM" => 980.665, "IN" or "INCH" => 386.0886, "FT" or "FEET" => 32.17405, _ => 9.80665019960652,
     };
 
     /// <summary>The SAP2000 name of an ETABS object on a story: label and story, which is unique and still says where it was.</summary>
     public static string Name(string label, string story) => label + "_" + story;
 
     private static long Key(double v) => (long)Math.Round(v / Tol);
-    /// <summary>ETABS's insertion point number as SAP2000 names it.</summary>
+    /// <summary>ETABS's insertion point number as SAP2000 26.3's export names it, all lower case after the number
+    /// (pc-captures/sdb-buttons-2 Q02: frames 213 to 223 at points 1 to 11).</summary>
     private static string Cardinal(string number) => number switch
     {
-        "1" => "1 (Bottom left)", "2" => "2 (Bottom center)", "3" => "3 (Bottom right)", "4" => "4 (Middle left)", "5" => "5 (Middle center)",
-        "6" => "6 (Middle right)", "7" => "7 (Top left)", "8" => "8 (Top center)", "9" => "9 (Top right)", "11" => "11 (Shear center)", _ => "10 (Centroid)",
+        "1" => "1 (bottom left)", "2" => "2 (bottom center)", "3" => "3 (bottom right)", "4" => "4 (middle left)", "5" => "5 (middle center)",
+        "6" => "6 (middle right)", "7" => "7 (top left)", "8" => "8 (top center)", "9" => "9 (top right)", "11" => "11 (shear center)", _ => "10 (centroid)",
     };
 
     private static string N(double v) => CsiTableText.Number(v);

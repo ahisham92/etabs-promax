@@ -22,7 +22,28 @@ namespace CsiProMax.ProgramFiles;
 public static partial class EdbModel
 {
     /// <summary>The model in the file, as far as the sections this version knows go.</summary>
-    public static StructuralModel Read(ProgramFile file) => E2kReader.Read(E2k(file));
+    public static StructuralModel Read(ProgramFile file)
+    {
+        var writer = MakeWriter(file);
+        var model = E2kReader.Read(writer.Write());
+        writer.PutSlabLineReleases(model);
+        writer.PutAssignRows(model);
+        return model;
+    }
+
+    static Writer MakeWriter(ProgramFile file)
+    {
+        var layouts = RecordLayouts.Shipped(file.Program);
+        var reader = new RecordReader(file.Data, layouts, RecordCoverage.FormatVersion(file));
+        Value Section(int n)
+        {
+            if (file.Sections is null || n > file.Sections.Length) throw new InvalidDataException($"The file has no section {n}.");
+            var start = (int)file.Sections[n - 1];
+            var end = n < file.Sections.Length ? (int)file.Sections[n] : file.Data.Length;
+            return reader.ReadSection(n, start, end);
+        }
+        return new Writer(file.Program, file.Version2, Section(1), Section(2), Section(5), Section(6), Section(7), Section(8), Section(3), Section(4)) { S9 = Section(9), S10 = Section(10), S11 = Section(11) };
+    }
 
     /// <summary>The covered sections of the file as the lines of the program's text file.</summary>
     public static string E2k(ProgramFile file)
@@ -36,7 +57,33 @@ public static partial class EdbModel
             var end = n < file.Sections.Length ? (int)file.Sections[n] : file.Data.Length;
             return reader.ReadSection(n, start, end);
         }
-        return new Writer(file.Program, file.Version2, Section(1), Section(2), Section(5), Section(6), Section(7), Section(8), Section(3), Section(4)) { S9 = Section(9), S11 = Section(11) }.Write();
+        return new Writer(file.Program, file.Version2, Section(1), Section(2), Section(5), Section(6), Section(7), Section(8), Section(3), Section(4)) { S9 = Section(9), S10 = Section(10), S11 = Section(11) }.Write();
+    }
+
+    /// <summary>The program's unique name of each joint (by point and story), frame (by label and story) and area (by
+    /// label and story), as the .e2k names them: what an edit of the file needs to find the object a text line means.</summary>
+    public sealed record ObjectNames(Dictionary<(string Point, string Story), string> Joints,
+        Dictionary<(string Label, string Story), string> Frames, Dictionary<(string Label, string Story), string> Areas)
+    {
+        /// <summary>The file's default design combinations (Is Auto, field 48), which ETABS's .e2k leaves out (K06).</summary>
+        public HashSet<string> AutoCombos { get; init; } = [];
+    }
+
+    /// <summary>The text file of the file's model, with the unique names of its objects.</summary>
+    public static (string Text, ObjectNames Names) E2kWithNames(ProgramFile file)
+    {
+        var layouts = RecordLayouts.Shipped(file.Program);
+        var reader = new RecordReader(file.Data, layouts, RecordCoverage.FormatVersion(file));
+        Value Section(int n)
+        {
+            if (file.Sections is null || n > file.Sections.Length) throw new InvalidDataException($"The file has no section {n}.");
+            var start = (int)file.Sections[n - 1];
+            var end = n < file.Sections.Length ? (int)file.Sections[n] : file.Data.Length;
+            return reader.ReadSection(n, start, end);
+        }
+        var writer = new Writer(file.Program, file.Version2, Section(1), Section(2), Section(5), Section(6), Section(7), Section(8), Section(3), Section(4)) { S9 = Section(9), S10 = Section(10), S11 = Section(11) };
+        var text = writer.Write();
+        return (text, writer.Names());
     }
 
     /// <summary>The text file lines of sections already read (1, 2 and 5 to 8, in that order).</summary>
@@ -44,15 +91,13 @@ public static partial class EdbModel
         new Writer(program, version, s1, s2, s5, s6, s7, s8, s3, s4).Write();
 
     /// <summary>Whether a line of the program's own text file under <paramref name="heading"/> is one this version reads
-    /// from the .edb: which objects a group holds (sections 3 and 4), the automatic seismic and wind loads of a pattern
-    /// and how a staged construction case saves results and is solved are not read yet.</summary>
+    /// from the .edb: under LOAD PATTERNS, the patterns and their automatic seismic and wind load definitions.</summary>
     public static bool Reads(string heading, string line)
     {
         var words = E2kText.Tokenize(line);
         return heading switch
         {
-            "LOAD PATTERNS" => words.Count > 0 && words[0] == "LOADPATTERN",
-            "LOAD CASES" => words.Count < 3 || words[2] is not ("RESULTSSAVEDSTAGED" or "SOLUTIONSCHEME"),
+            "LOAD PATTERNS" => words.Count > 0 && words[0] is "LOADPATTERN" or "SEISMIC" or "WIND" or "WINDEXPOSURE",
             _ => true,
         };
     }
@@ -63,7 +108,7 @@ public static partial class EdbModel
     internal static readonly string[] ForceUnits = ["", "LB", "KIP", "N", "KN", "KGF", "TONF"];
     internal static readonly string[] TemperatureUnits = ["", "F", "C"];
 
-    sealed partial class Writer
+    internal sealed partial class Writer
     {
         readonly string program, version;
         readonly Value s1, s2, s5, s6, s7, s8;
@@ -101,29 +146,44 @@ public static partial class EdbModel
             FrameSections();
             ConcreteSections();
             Tendons();
+            SectionDesignerSections();
             Shells();
             Links();
             PanelZones();
             PointSprings();
             AreaSprings();
+            NamedSets();
             PierSpandrelNames();
             Objects();
             PointCoordinates();
             LineConnectivities();
             AreaConnectivities();
+            StripObjects();
+            TendonObjects();
             Groups();
+            SectionCuts();
             PointAssigns();
             LineAssigns();
+            FrameHinges();
             AreaAssigns();
+            TendonAssigns();
             Functions();
             LoadPatterns();
             PointLoads();
             FrameLoads();
             ShellUniformLoadSets();
             ShellLoads();
+            TendonLoads();
+            AnalysisOptions();
             MassSource();
             LoadCases();
             Combinations();
+            AutoConstruction();
+            WalkingVibrations();
+            FloorVibrationSets();
+            TableSets();
+            SteelPreference();
+            StripOverwrites();
             Tail();
             return text.ToString();
         }
@@ -229,7 +289,7 @@ public static partial class EdbModel
                 else Line("MATERIAL", name, "", "SYMTYPE", Q(Word(SymTypes, sym)), "E", N(e), "U", N(u), "A", N(a));
                 switch (type)
                 {
-                    case 1: Steel(name, m.Field("Steel")!); break;
+                    case 1: Steel(name, m.Field("Steel")!, m); break;
                     case 2: Concrete(name, m.Field("Concrete")!, m); break;
                     case 3: Other(name, m); break;
                     case 6: Rebar(name, m.Field("Rebar")!); break;
@@ -238,11 +298,19 @@ public static partial class EdbModel
             }
         }
 
-        void Steel(string name, Value s)
+        void Steel(string name, Value s, Value m)
         {
             Line("MATERIAL", name, "FY", N(D(s, 0)), "FU", N(D(s, 1)), "FYE", N(D(s, 2)), "FUE", N(D(s, 3)));
-            Line(["MATERIAL", name, "HYSTYPE", Q(Word(HysTypes, I(s, 5))), "SSTYPE", Q(I(s, 4) == 1 ? "Simple" : "User"),
-                "STRAINATHARDENING", N(D(s, 7)), "STRAINATMAXSTRESS", N(D(s, 8)), "STRAINATRUPTURE", N(D(s, 9)), "FINALSLOPE", N(D(s, 10)), .. Acceptance(s.Field("Acceptance")!)]);
+            // A steel's modal damping ratio, read as a concrete's is (series 3, 149b: the same damping record on every
+            // material): the Damping Parameters row the save writes (every-button test, Ahmed 2026-12-06).
+            if (m.Field("Damping") is { Items: not null } damping && damping.Items[0].Double != 0) Line("MATERIAL", name, "MODALRATIO", N(damping.Items[0].Double));
+            // A user curve has no strains or final slope on that line: its points follow as STRAIN STRESS POINTID lines,
+            // as for concrete (A992Fy50 in capture b13-sscurves, 2026-12-04).
+            var user = I(s, 4) != 1;
+            Line(["MATERIAL", name, "HYSTYPE", Q(Word(HysTypes, I(s, 5))), "SSTYPE", Q(user ? "User" : "Simple"),
+                .. user ? Array.Empty<string>() : ["STRAINATHARDENING", N(D(s, 7)), "STRAINATMAXSTRESS", N(D(s, 8)), "STRAINATRUPTURE", N(D(s, 9)), "FINALSLOPE", N(D(s, 10))],
+                .. Acceptance(s.Field("Acceptance")!)]);
+            if (user) CurvePoints(name, m.Field("SSCurve2"));
         }
 
         void Rebar(string name, Value s)
@@ -266,8 +334,26 @@ public static partial class EdbModel
             var timeDep = c.Field("TimeDepType")!.Number switch { 1 => "CEBFIP90", 2 => "CEBFIP2010", 3 => "ACI209R-92", 4 => "EUROCODE2-2004", 5 => "AS3600-2009", 6 => "GL2000", 7 => "NZS3101-2006", 8 => "USER", _ => null };
             if (timeDep is not null) Line("MATERIAL", name, "TIMEDEPCONCCODE", Q(timeDep));
             var hys = c.Field("HysType")!.Number;
+            // A user curve (type 0) has no strain at f'c, ultimate strain or final slope on that line: its points follow it
+            // as STRAIN STRESS POINTID lines (CUSER in the tables-a capture, 2026-12-04).
+            var user = c.Field("SSCurveType")!.Number is not (1 or 2);
             Line(["MATERIAL", name, "HYSTYPE", Q(Word(HysTypes, hys)), .. hys == 4 ? ["ENERGYDEGFACT", N(D(c.Field("Hysteresis")!, 4))] : Array.Empty<string>(), "SSTYPE", Q(c.Field("SSCurveType")!.Number switch { 1 => "Simple", 2 => "Mander", _ => "User" }),
-                "STRAINATFC", N(D(c, 6)), "STRAINATULTIMATE", N(D(c, 7)), "FINALSLOPE", N(D(c, 8)), .. Acceptance(c.Field("Acceptance")!)]);
+                .. user ? Array.Empty<string>() : ["STRAINATFC", N(D(c, 6)), "STRAINATULTIMATE", N(D(c, 7)), "FINALSLOPE", N(D(c, 8))], .. Acceptance(c.Field("Acceptance")!)]);
+            if (user) CurvePoints(name, m.Field("SSCurve2"));
+        }
+
+        /// <summary>A material's own stress-strain points, one line each. The point id is a letter from A, with a minus for
+        /// the compression side (-E, A, E in tables-a).</summary>
+        void CurvePoints(string name, Value? curve)
+        {
+            if (curve?.Items is null) return;
+            var strain = curve.Field("Strain")!.Items ?? []; var stress = curve.Field("Stress")!.Items ?? []; var ids = curve.Items[3].Items ?? [];
+            for (var i = 0; i < strain.Count && i < stress.Count; i++)
+            {
+                var id = i < ids.Count ? ids[i].Number : 0;
+                var letter = id == 0 ? null : (id < 0 ? "-" : "") + (char)('A' + Math.Abs(id) - 1);
+                Line(["MATERIAL", name, "STRAIN", N(strain[i].Double), "STRESS", N(stress[i].Double), .. letter is not null ? ["POINTID", Q(letter)] : Array.Empty<string>()]);
+            }
         }
 
         void Other(string name, Value m)
@@ -275,14 +361,7 @@ public static partial class EdbModel
             var o = m.Field("Other")!;
             Line("MATERIAL", name, "DESIGNTYPE", Q("OTHER"));
             Line(["MATERIAL", name, "HYSTYPE", Q("Elastic"), .. Acceptance(o.Field("Acceptance")!), "IGNORETENSIONACCEPTANCE", Q(o.Field("Acceptance")!.Items![6].Number != 0 ? "Yes" : "No")]);
-            var curve = m.Field("SSCurve2");
-            if (curve?.Items is null) return;
-            var strain = curve.Field("Strain")!.Items!; var stress = curve.Field("Stress")!.Items!; var ids = curve.Items[3].Items ?? [];
-            for (var i = 0; i < strain.Count; i++)
-            {
-                var id = i < ids.Count ? ids[i].Number : 0;
-                Line(["MATERIAL", name, "STRAIN", N(strain[i].Double), "STRESS", N(stress[i].Double), .. id > 0 ? ["POINTID", Q(((char)('A' + id - 1)).ToString())] : Array.Empty<string>()]);
-            }
+            CurvePoints(name, m.Field("SSCurve2"));
         }
 
         static string[] Acceptance(Value a) =>
@@ -316,6 +395,13 @@ public static partial class EdbModel
                     Line("FRAMESECTION", name, "SHAPE", Q("Auto Select"), "AUTOSELECTDESIGNTYPE", Q(MaterialType(I(f, 6)) == 2 ? "Concrete" : "Steel"));
                     continue;
                 }
+                // A nonprismatic section has no material and keeps placeholder sizes: ETABS's .e2k says only its shape
+                // (V02 and V02b of the big test, every-button test 2026-12-06); its segments follow under their own heading.
+                if (shape == 14)
+                {
+                    Line("FRAMESECTION", name, "SHAPE", Q("Nonprismatic"));
+                    continue;
+                }
                 var words = new List<string> { "FRAMESECTION", name, "MATERIAL", Q(Material(I(f, 6))) };
                 if (Text(f.Field("FileSection")) is { } fromFile)
                 {
@@ -324,10 +410,11 @@ public static partial class EdbModel
                     if (library.Length > 0 && library != file) words.AddRange(["FILE", Q(library)]);
                     file = library;
                 }
+                else if (SdLines(f) is not null) words.AddRange(["SHAPE", Q("SD Section")]);
                 else
                 {
                     words.AddRange(["SHAPE", Q(ShapeName(f, MaterialType(I(f, 6))))]);
-                    words.AddRange(ShapeSizes(f));
+                    words.AddRange(ShapeSizes(f, MaterialType(I(f, 6)) != 2));
                 }
                 if (f.Field("TimeDependent") is { Items: not null } td && td.Items[0].Number == 1) words.AddRange(["NOTIONALUSERVALUE", N(td.Items[1].Double)]);
                 Line([.. words]);
@@ -339,6 +426,20 @@ public static partial class EdbModel
                 for (var i = 0; i < FrameModifiers.Length && i < mods.Count; i++)
                     if (mods[i].Double != 1) words.AddRange([FrameModifiers[i], N(mods[i].Double)]);
                 if (words.Count > 0) Line(["FRAMESECTION", Q(f.Field("Name")!.Text), .. words]);
+            }
+            // Each segment as ETABS 23.2 writes it (V02, V02b): its section, start and end sections, VLENGTH for a variable
+            // length (type 1) or FLENGTH for an absolute one (2), and the EI33 and EI22 variations (1 linear, 2 parabolic,
+            // 3 cubic). The heading only when the file has segments, as ETABS's own export.
+            var segments = Records(s2, 3);
+            if (segments.Count > 0)
+            {
+                Heading("NONPRISMATIC SECTIONS");
+                string[] variations = ["", "LINEAR", "PARABOLIC", "CUBIC"];
+                string Variation(long v) => v >= 1 && v <= 3 ? variations[v] : "#" + v;
+                foreach (var g in segments)
+                    Line("NONPRISMATICSECTION", Q(Name(frameSections, g.Field("Section")!.Number)), "STARTSEC", Q(Name(frameSections, g.Field("Start")!.Number)),
+                        "ENDSEC", Q(Name(frameSections, g.Field("End")!.Number)), g.Field("LengthType")!.Number == 2 ? "FLENGTH" : "VLENGTH", N(g.Field("Length")!.Double),
+                        "VARI3", Q(Variation(g.Field("EI33")!.Number)), "VARI2", Q(Variation(g.Field("EI22")!.Number)));
             }
             Heading("AUTO SELECT SECTION LISTS");
             foreach (var f in all.Where(f => f.Field("Shape")!.Number == 12))
@@ -360,11 +461,14 @@ public static partial class EdbModel
                 1 => steel ? "Steel I/Wide Flange" : "Concrete I",
                 8 => steel ? "Steel Rectangular" : "Concrete Rectangular",
                 9 => steel ? "Steel Circle" : "Concrete Circle",
+                7 when steel => "Steel Pipe", // T02 of the big test (2026-12-06)
+                4 when steel => "Steel Angle", // V01 of the big test (2026-12-06): D B TF TW as its .e2k export
+                62 when !steel => "Concrete Trapezoid", // I10, K04 (2026-12-05)
                 var s => "Shape" + s,
             };
         }
 
-        static IEnumerable<string> ShapeSizes(Value f)
+        static IEnumerable<string> ShapeSizes(Value f, bool steel)
         {
             var t3 = f.Field("T3")!.Double; var t2 = f.Field("T2")!.Double;
             return f.Field("Shape")!.Number switch
@@ -374,6 +478,9 @@ public static partial class EdbModel
                 1 => ["D", N(t3), "B", N(t2), "TF", N(D(f, 14)), "TW", N(D(f, 15)), "BB", N(D(f, 17)), "TFB", N(D(f, 18))],
                 8 => ["D", N(t3), "B", N(t2)],
                 9 => ["D", N(t3)],
+                7 => ["D", N(t3), "T", N(D(f, 15))],
+                4 when steel => ["D", N(t3), "B", N(t2), "TF", N(D(f, 14)), "TW", N(D(f, 15))],
+                62 => ["D", N(t3), "B", N(t2), "BB", N(D(f, 17))],
                 _ => ["D", N(t3), "B", N(t2)],
             };
         }
@@ -404,11 +511,67 @@ public static partial class EdbModel
         {
             Heading("TENDON SECTIONS");
             foreach (var t in Records(s2, 7))
-                Line("TENDONSECTION", Q(t.Field("Name")!.Text), "MATERIAL", Q(Material(t.Field("Material")!.Number)), "STRANDAREA", N(t.Field("Area")!.Double));
+                if (t.Field("Notes")?.Text is { Length: > 0 } notes)
+                    Line("TENDONSECTION", Q(t.Field("Name")!.Text), "MATERIAL", Q(Material(t.Field("Material")!.Number)), "STRANDAREA", N(t.Field("Area")!.Double), "NOTES", Q(notes));
+                else
+                    Line("TENDONSECTION", Q(t.Field("Name")!.Text), "MATERIAL", Q(Material(t.Field("Material")!.Number)), "STRANDAREA", N(t.Field("Area")!.Double));
+        }
+
+        /// <summary>Section designer sections whose shapes are read (<see cref="SdLines"/>), as ETABS 23.2's .e2k has them.</summary>
+        void SectionDesignerSections()
+        {
+            var lines = Records(s2, 2).Select(f => (Name: f.Field("Name")!.Text, Lines: SdLines(f))).Where(x => x.Lines is not null).ToList();
+            if (lines.Count == 0) return;
+            Heading(SectionDesigner.Heading);
+            foreach (var (name, sd) in lines)
+                foreach (var l in sd!) Line(["SDSECTION", Q(name), .. l]);
+        }
+
+        // S_SDSection@5 and S_SDSectionObject@2 fields (V03, V03b of the big test, 2026-12-06).
+        const int SdFrame = 1, SdDesign = 3, SdAngle = 6, SdSteel = 1;
+
+        /// <summary>
+        /// The SDSECTION lines of a frame section of shape 13 (section designer) whose place in the section designer list
+        /// (field 57) holds an entry of its own name, of steel shapes the big test's V03 and V03b showed (ETABS 23.2's Copy
+        /// to SD Section on an angle, an I and a pipe): TYPE "FRAME" DESIGNTYPE "STEEL" NUMSHAPES n ANGLE a, then each shape
+        /// with its material, type, sizes and place. Null for any other section, which keeps its shape number as before.
+        /// </summary>
+        List<List<string>>? SdLines(Value f)
+        {
+            if (f.Field("Shape")!.Number != 13 || I(f, 57) is var at && at < 1) return null;
+            var list = List(s2, 4);
+            if (at > list.Count || list[(int)at - 1] is not { Class: "S_SDSection", Format: 5 } sd || sd.Field("Name")!.Text != f.Field("Name")!.Text) return null;
+            if (I(sd, SdFrame) != 1 || I(sd, SdDesign) != SdSteel) return null;
+            var shapes = sd.Field("Shapes")!.Items ?? [];
+            if (shapes.Count == 0 || shapes.Count != sd.Field("NumShapes")!.Number) return null;
+            var o = new List<List<string>> { new() { "TYPE", Q("FRAME"), "DESIGNTYPE", Q("STEEL"), "NUMSHAPES", shapes.Count.ToString(CultureInfo.InvariantCulture), "ANGLE", N(D(sd, SdAngle)) } };
+            for (var i = 0; i < shapes.Count; i++)
+            {
+                var shape = shapes[i];
+                if (shape is not { Class: "S_SDSectionObject", Format: 2 } || shape.Field("StructSteel") is not { Class: "S_SDStructSteelObject" } steel) return null;
+                if ((shape.Field("Material")!.Items ?? []) is not [{ Class: "S_SDMaterialModel" } mm]) return null;
+                var mat = Material(I(mm, 0));
+                if (mat.Length == 0) return null;
+                double S(int k) => D(steel, k);
+                var words = new List<string> { "SHAPE", (i + 1).ToString(CultureInfo.InvariantCulture), "MATERIAL", Q(mat), "SHAPETYPE" };
+                switch (shape.Field("ShapeType")!.Number)
+                {
+                    // An angle and an I: depth, width, flange, web; the I's bottom flange (4, 5) as its top, as V03b's was.
+                    case 4: words.AddRange([Q("STEEL ANGLE"), "D", N(S(0)), "B", N(S(1)), "TF", N(S(2)), "TW", N(S(3))]); break;
+                    case 1 when S(4) == S(1) && S(5) == S(2): words.AddRange([Q("STEEL I/WIDE FLANGE"), "D", N(S(0)), "B", N(S(1)), "TF", N(S(2)), "TW", N(S(3))]); break;
+                    // A pipe: the diameter twice (0, 1) and the wall twice (2, 3), as V03b's FSec3.
+                    case 7 when S(1) == S(0) && S(3) == S(2): words.AddRange([Q("STEEL PIPE"), "D", N(S(0)), "T", N(S(2))]); break;
+                    default: return null;
+                }
+                words.AddRange(["XC", N(shape.Field("X")!.Double), "YC", N(shape.Field("Y")!.Double)]);
+                o.Add(words);
+            }
+            return o;
         }
 
         static readonly string[] ShellModifiers = ["F11MOD", "F22MOD", "F12MOD", "M11MOD", "M22MOD", "M12MOD", "V13MOD", "V23MOD", "MMOD", "WMOD"];
         static readonly string[] SlabTypes = ["Slab", "Drop", "Stiff", "Ribbed", "Waffle", "Mat", "Footing"];
+        const int RibbedSlab = 3;
         static readonly string[] ModelingTypes = ["", "ShellThin", "ShellThick", "Membrane", "Layered"];
 
         void Shells()
@@ -422,7 +585,21 @@ public static partial class EdbModel
                     var name = Q(s.Field("Name")!.Text);
                     var deck = s.Field("Deck")!;
                     var words = new List<string> { "SHELLPROP", name, "PROPTYPE", Q(kind switch { 1 => "Slab", 2 => "Deck", _ => "Wall" }) };
-                    var wallThickness = s.Format >= 10 ? D(s, 41) : D(s, 40);
+                    // A wall auto select list: its start and its walls, by 1-based place, in the words ETABS 23.2's own .e2k
+                    // gives them (L13 of samples/defs-L, 2026-12-05: AUTOSELECTLIST "Yes" AUTOSELECTWALLSTARTPROP "Wall1", then
+                    // AUTOSELECTWALLSECTION "Wall1" "CPM-W250"). Eight walls a line, as the frame lists' AUTOSECTION; a longer
+                    // wall list is not captured yet.
+                    if (kind == 3 && s.Field("AutoSelect")?.Number == 1)
+                    {
+                        string ShellName(long place) => place > 0 && place <= all.Count ? Q(all[(int)place - 1].Field("Name")!.Text) : Q("");
+                        Line([.. words, "AUTOSELECTLIST", Q("Yes"), "AUTOSELECTWALLSTARTPROP", ShellName(s.Field("AutoSelectStart")!.Number)]);
+                        var members = s.Field("AutoSelectList")!.Items ?? [];
+                        for (var i = 0; i < members.Count; i += 8)
+                            Line(["SHELLPROP", name, "AUTOSELECTWALLSECTION", .. members.Skip(i).Take(8).Select(m => ShellName(m.Number))]);
+                        continue;
+                    }
+                    // SAFE 20.1's walls (format 8) keep it at 39 (its own save of CPM-W8, 8 thick, Ehab 2026-12-06).
+                    var wallThickness = s.Format >= 10 ? D(s, 41) : s.Format == 8 && program.Trim() == "SAFE" ? D(s, 39) : D(s, 40);
                     if (kind == 2)
                     {
                         // The deck's own record: its type (1 unfilled, 2 filled, 3 solid slab), deck material, slab depth,
@@ -434,17 +611,35 @@ public static partial class EdbModel
                             "DECKRIBWIDTHBOTTOM", N(D(deck, 10)), "DECKRIBSPACING", N(D(deck, 11)), "DECKSHEARTHICKNESS", N(D(deck, 7)), "DECKUNITWEIGHT", N(D(deck, 18))]);
                         words.AddRange(["SHEARSTUDDIAM", N(deck.Field("StudDiameter")!.Double), "SHEARSTUDHEIGHT", N(deck.Field("StudHeight")!.Double), "SHEARSTUDFU", N(deck.Field("StudFu")!.Double)]);
                     }
+                    else if (I(s, 6) == 6 && s.Field("Layers") is { } layerList)
+                    {
+                        // A layered slab or wall (defs-L L10-L12, ETABS 23.2): the property's line says only its material
+                        // and modelling type, then one line per layer; the layer keeps its material's place from 0.
+                        words.AddRange(["MATERIAL", Q(Material(I(s, 3))), "MODELINGTYPE", Q("Layered")]);
+                        Line([.. words]);
+                        foreach (var l in layerList.Items ?? [])
+                            Line(["SHELLPROP", name, .. EdbEdits.LayerWords(new EdbEdits.ShellLayer(l.Field("Name")!.Text, Material(l.Field("Material")!.Number + 1),
+                                l.Field("Distance")!.Double, l.Field("Thickness")!.Double, (int)l.Field("ModelType")!.Number, (int)l.Field("IntegrationPoints")!.Number,
+                                l.Field("MaterialAngle")!.Double, (int)l.Field("Behavior")!.Number, (int)l.Field("S11")!.Number, (int)l.Field("S22")!.Number, (int)l.Field("S12")!.Number))]);
+                        words.Clear();
+                    }
                     else
                     {
                         words.AddRange(["MATERIAL", Q(Material(I(s, 3))), "MODELINGTYPE", Q(Word(ModelingTypes, I(s, 6)))]);
                         // Field 5 is one-way load distribution (00-base: only the membrane slab Plank1 has 1, and only it has
                         // the word). What a membrane slab with 0 writes is not seen yet, so nothing is written then.
                         if (kind == 1 && I(s, 5) == 1) words.AddRange(["ONEWAYLOADDIST", Q("Yes")]);
-                        if (kind == 1) words.AddRange(["SLABTYPE", Q(Word(SlabTypes, I(deck, 19))), "SLABTHICKNESS", N(s.Field("SlabThickness")!.Double)]);
+                        // A ribbed slab: its overall depth (SlabThickness), slab thickness, spacing, rib widths and the axis
+                        // its ribs run along (fields 27-33), in the words ETABS 23.2's own .e2k gives them (H11 of batch H,
+                        // 2026-12-05: OVERALLDEPTH 200 SLABTHICKNESS 100 SLABRIBWIDTHTOP 125 SLABRIBWIDTHBOTTOM 125 SLABRIBSPACING 900 SLABRIBPARALLELTOAXIS 1).
+                        if (kind == 1 && I(deck, 19) == RibbedSlab)
+                            words.AddRange(["SLABTYPE", Q("Ribbed"), "OVERALLDEPTH", N(s.Field("SlabThickness")!.Double), "SLABTHICKNESS", N(D(s, 28)), "SLABRIBWIDTHTOP", N(D(s, 31)),
+                                "SLABRIBWIDTHBOTTOM", N(D(s, 32)), "SLABRIBSPACING", N(D(s, 29)), "SLABRIBPARALLELTOAXIS", I(s, 33).ToString(CultureInfo.InvariantCulture)]);
+                        else if (kind == 1) words.AddRange(["SLABTYPE", Q(Word(SlabTypes, I(deck, 19))), "SLABTHICKNESS", N(s.Field("SlabThickness")!.Double)]);
                         else words.AddRange(["WALLTHICKNESS", N(wallThickness)]);
                         if (s.Field("TimeDependent") is { Items: not null } td && td.Items[0].Number == 1) words.AddRange(["NOTIONALUSERVALUE", N(td.Items[1].Double)]);
                     }
-                    Line([.. words]);
+                    if (words.Count > 0) Line([.. words]);
                     var mods = s.Field("Modifiers")!.Items!;
                     var m = new List<string>();
                     for (var i = 0; i < ShellModifiers.Length && i < mods.Count; i++)
@@ -462,7 +657,7 @@ public static partial class EdbModel
             foreach (var l in Records(s2, 9))
             {
                 var name = Q(l.Field("Name")!.Text);
-                Line("LINKPROP", name, "TYPE", Q(I(l, 3) switch { 1 => "LINEAR", 2 => "DAMPER", 3 => "GAP", 4 => "HOOK", 5 => "PLASTIC (WEN)", 6 => "RUBBER ISOLATOR", 7 => "FRICTION ISOLATOR", 8 => "T/C FRICTION ISOLATOR", var t => "TYPE" + t }));
+                Line("LINKPROP", name, "TYPE", Q(I(l, 3) switch { 1 => "LINEAR", 2 => "DAMPER", 3 => "GAP", 4 => "HOOK", 5 => "PLASTIC (WEN)", 6 => "RUBBER ISOLATOR", 7 => "FRICTION ISOLATOR", 8 => "MULTILINEAR ELASTIC", var t => "TYPE" + t }));
                 // Per degree of freedom: fixed (list 12), or active (list 17) with its stiffness on the diagonal of the
                 // coupled 6 x 6 matrix (list 13, the upper triangle column by column: U1, U1U2, U2, U1U3, ...).
                 var fixedDofs = List(l, 12); var active = List(l, 17); var k = List(l, 13);
@@ -473,7 +668,21 @@ public static partial class EdbModel
                     else if (i < active.Count && active[i].Number != 0) Line("LINKPROP", name, "DOF", Q(Dofs[i]));
                 }
                 for (var i = 0; i < 6 && i < active.Count; i++)
-                    if (fixedDofs[i].Number == 0 && active[i].Number != 0 && diagonal[i] < k.Count) Line("LINKPROP", name, Dofs[i] + "STIFF", N(k[diagonal[i]].Double));
+                {
+                    if (fixedDofs[i].Number != 0 || active[i].Number == 0) continue;
+                    // Any other type keeps its effective stiffness and damping per direction in lists 9 and 10 and
+                    // leaves the matrix 0 (batch H 2026-12-05: H04-H06, ETABS's .e2k KE 100000 for the rubber isolator).
+                    if (I(l, 3) != 1)
+                    {
+                        if (List(l, 9) is { } ke && i < ke.Count) Line("LINKPROP", name, Dofs[i] + "STIFF", N(ke[i].Double));
+                        if (List(l, 10) is { } ce && i < ce.Count && ce[i].Double != 0) Line("LINKPROP", name, Dofs[i] + "DAMP", N(ce[i].Double));
+                        continue;
+                    }
+                    if (diagonal[i] < k.Count) Line("LINKPROP", name, Dofs[i] + "STIFF", N(k[diagonal[i]].Double));
+                    // The effective damping beside it (list 14, same shape), written only when not 0, as ETABS 23.2's
+                    // own .e2k does (BT-LINK U1DAMP 500, big test on Ahmed's run copy 2026-12-05).
+                    if (List(l, 14) is { } c && diagonal[i] < c.Count && c[diagonal[i]].Double != 0) Line("LINKPROP", name, Dofs[i] + "DAMP", N(c[diagonal[i]].Double));
+                }
             }
         }
 
@@ -495,7 +704,23 @@ public static partial class EdbModel
             Heading("POINT SPRING PROPERTIES");
             foreach (var p in all)
             {
-                var name = Q(p.Field("Name")!.Text);
+                var name = Q(Text(p.Field("Name")) ?? " ");
+                if (p.Field("Links") is null)
+                {
+                    // A spring given by its stiffness, not by links (format 5 with its first byte 0, edits2/28 and its
+                    // .$et, 2026-12-04): 21 numbers, the upper half of the 6 x 6 matrix column by column, so UX UY UZ
+                    // RX RY RZ are numbers 0, 2, 5, 9, 14 and 20. The program saves them through its units, so 100
+                    // comes back as 100.00000000000003; 15 digits is what it writes.
+                    var k = p.Items!.FirstOrDefault(v => v.Kind == Kind.Otherwise)?.Items?[0].Items ?? [];
+                    var words = new List<string> { "POINTSPRING", name, "NONLINEARSPECOPTION", Q("QUICK") };
+                    string[] dofs = ["UX", "UY", "UZ", "RX", "RY", "RZ"];
+                    for (var d = 0; d < 6; d++)
+                        if (d * (d + 3) / 2 is var at && at < k.Count && k[at].Double != 0)
+                            words.AddRange([dofs[d], N(double.Parse(k[at].Double.ToString("G15", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture))]);
+                    Line([.. words]);
+                    Line("POINTSPRING", name, "NONLINEAROPTION", Q("NONE"));
+                    continue;
+                }
                 Line("POINTSPRING", name, "NONLINEARSPECOPTION", Q("LINKS"), "UZ", "0");
                 foreach (var link in p.Field("Links")!.Items ?? [])
                     Line("POINTSPRING", name, "LINKPROP", Q(I(link, 0) > 0 && I(link, 0) <= links.Count ? links[(int)I(link, 0) - 1] : ""), "AXIALDIR", Q("+Z"), "ANGLE", N(D(link, 6)));
@@ -516,6 +741,47 @@ public static partial class EdbModel
             }
         }
 
+        /// <summary>Named property sets, the three lists at the end of section 2 (pc-captures/edb-named-sets N01-N03,
+        /// 2026-12-05), in ETABS's own words: modifiers other than 1, and a frame release's ends.</summary>
+        void NamedSets()
+        {
+            if (s2.Items!.LastOrDefault(v => v.Kind == Kind.Tail)?.Items is not { Count: 3 } lists) return;
+            string[] frameWords = ["PROPMODA", "PROPMODA2", "PROPMODA3", "PROPMODT", "PROPMODI22", "PROPMODI33", "PROPMODM", "PROPMODW"];
+            string[] shellWords = ["PROPMODF11", "PROPMODF22", "PROPMODF12", "PROPMODM11", "PROPMODM22", "PROPMODM12", "PROPMODV13", "PROPMODV23", "PROPMODM", "PROPMODW"];
+            void Modifiers(Value list, string heading, string word, string[] words)
+            {
+                var records = (list.Items ?? []).Where(r => r.Class is not null).ToList();
+                if (records.Count == 0) return;
+                Heading(heading);
+                foreach (var r in records)
+                {
+                    var line = new List<string> { word, Q(r.Field("Name")!.Text) };
+                    var values = r.Field("Values")?.Items ?? [];
+                    for (var k = 0; k < Math.Min(values.Count, words.Length); k++) if (values[k].Double != 1) line.AddRange([words[k], N(values[k].Double)]);
+                    Line([.. line]);
+                }
+            }
+            Modifiers(lists[0], "NAMED FRAME MODIFIERS", "NAMEDFMODIFIER", frameWords);
+            Modifiers(lists[2], "NAMED SHELL MODIFIERS", "NAMEDSHMODIFIER", shellWords);
+            var releases = (lists[1].Items ?? []).Where(r => r.Class is not null).ToList();
+            if (releases.Count == 0) return;
+            Heading("NAMED FRAME RELEASES");
+            string[] dofs = ["P", "V2", "V3", "T", "M2", "M3"];
+            foreach (var r in releases)
+            {
+                var name = Q(r.Field("Name")!.Text);
+                var ends = r.Field("Ends")?.Items ?? [];
+                var released = new List<string>();
+                for (var k = 0; k < Math.Min(6, ends.Count); k++)
+                {
+                    if ((ends[k].Number & 1) != 0) released.Add(dofs[k] + "I");
+                    if ((ends[k].Number & 2) != 0) released.Add(dofs[k] + "J");
+                }
+                if (released.Count > 0) Line("NAMEDFRELEASE", name, "RELEASE", Q(string.Join(" ", released)));
+                Line("NAMEDFRELEASE", name);
+            }
+        }
+
         // ---- section 8: pier and spandrel names ----
 
         void PierSpandrelNames()
@@ -525,6 +791,115 @@ public static partial class EdbModel
                 Line("PIERNAME", Q(p.Field("Name")!.Text));
             foreach (var p in s8.Items!.Where(v => v.Kind == Kind.List && v.Items is not null).SelectMany(v => v.Items!).Where(v => v.Class == "WallSpandrel"))
                 Line("SPANDRELNAME", Q(p.Field("Name")!.Text));
+        }
+
+        /// <summary>The auto construction sequence case (section 6, record 5), in ETABS's words, from H19, H19b and H19c of
+        /// batch H (2026-12-05): an excluded group All is the pair 1 1 and none 0 0; other values are named as numbers.</summary>
+        void AutoConstruction()
+        {
+            if (s6.Items is not { Count: > 4 } items || items[4] is not { Class: "AutoConstructionCaseFlags", Format: 2 } a || I(a, 0) != 1) return;
+            Heading("AUTO CONSTRUCTION SEQUENCE CASE");
+            var words = new List<string> { "AUTOCONSTRUCTIONCASE", "NAME", Q(a.Field("Name")!.Text) };
+            var geo = I(a, 2);
+            if (geo != 0) words.AddRange(["NLGEOMTYPE", Q(geo == 1 ? "PDelta" : "#" + geo)]);
+            words.AddRange(["NUMBERSTORIES", N(I(a, 3))]);
+            var (excluded, group) = (I(a, 4), I(a, 5));
+            if ((excluded, group) == (1, 1)) words.AddRange(["EXCLUDEDGROUP", Q("All")]);
+            else if ((excluded, group) != (0, 0)) words.AddRange(["EXCLUDEDGROUP", Q($"#{excluded}/{group}")]);
+            if (I(a, 6) == 1) words.AddRange(["USEINDESIGNCOMBOS", Q("Yes")]);
+            Line([.. words]);
+            var (which, factors) = (List(a, 9), List(a, 10));
+            for (var k = 0; k < which.Count && k < factors.Count; k++) Line("AUTOCONSTRUCTIONCASE", "LOADPAT", Q(Name(patterns, which[k].Number)), N(factors[k].Double));
+        }
+
+        /// <summary>Walking vibrations (section 6, list 9), from H17, H17b and H17c of batch H: the story by its place in
+        /// the story list from the top (1 = the top story), the modal case by its place from 1; threshold option 4 User,
+        /// 1 Office.</summary>
+        void WalkingVibrations()
+        {
+            var all = Records(s6, 8).Where(r => r.Class == "WalkingVibration").ToList();
+            if (all.Count == 0) return;
+            Heading("WALKING VIBRATIONS");
+            foreach (var w in all)
+            {
+                var name = Q(w.Field("Name")!.Text);
+                var words = new List<string> { "WALKINGVIBRATION", name, "STORY", Q(Name(stories, I(w, 6))) };
+                if (I(w, 17) == 0) words.AddRange(["USERMODALCASE", Q(Name(cases, I(w, 19)))]);
+                else words.AddRange(["RITZMODESPERSTEP", N(I(w, 7))]);
+                words.AddRange(["MODALDAMPING", N(D(w, 21)), "PERSONWEIGHT", N(D(w, 10)), "PEAKLOADFACTOR", N(D(w, 11)), "WALKINGFREQUENCY", N(D(w, 12)),
+                    "FORWARDSPEED", N(D(w, 13)), "DURATIONOFIMPACT", N(D(w, 14))]);
+                var option = I(w, 15);
+                words.AddRange(["PEAKACCELTHRESHHOLDOPTION", Q(option switch { 4 => "User", 1 => "Office", _ => "#" + option })]);
+                if (option == 4) words.AddRange(["PEAKACCELTHRESHHOLD", N(D(w, 16))]);
+                Line([.. words]);
+                var (x, y) = (List(w, 8), List(w, 9));
+                for (var k = 0; k < x.Count && k < y.Count; k++) Line("WALKINGVIBRATIONPOINT", name, N(x[k].Double), N(y[k].Double));
+            }
+        }
+
+        /// <summary>Floor vibration excitation sets (section 8, the list before the concrete shell preferences), from Q02 of
+        /// batch Q (2026-12-06, Ahmed: the every-button test's set must save): the joints by their unique names, which the
+        /// .e2k gives as point and story; the function and modal case by name. Only the one saved shape (the two unnamed
+        /// numbers 1, Walking) is read; any other is left out, so a save that meets it names it.</summary>
+        void FloorVibrationSets()
+        {
+            if (s8.Field("FloorVibrationSets")?.Items is not { Count: > 0 } all) return;
+            var lines = new List<string[]>();
+            foreach (var x in all)
+            {
+                if (x.Class != "FloorVibrationExcitationData" || I(x, 4) != 1 || I(x, 7) != 1 || I(x, 9) != 1) continue;
+                var (e, r) = (JointAt(x.Field("ExcitationJoint")!.Text), JointAt(x.Field("ResponseJoint")!.Text));
+                if (e is null || r is null || e.Value.Story != r.Value.Story) continue;
+                lines.Add(["FLOORVIBRATIONEXCITATIONSET", Q(x.Field("Name")!.Text), "STORY", Q(e.Value.Story), "TYPE", Q("Walking"), "EXCITATIONPOINT", Q(e.Value.Point),
+                    "RESPONSEPOINT", Q(r.Value.Point), "MODALCASE", Q(x.Field("ModalCase")!.Text), "STEADYSTATEFUNC", Q(x.Field("Function")!.Text),
+                    "HYSTERETICDAMPINGSTIFFNESSCOEF", N(x.Field("Damping")!.Double), "LASTFREQUENCY", N(I(x, 5))]);
+            }
+            if (lines.Count == 0) return;
+            Heading(EdbFloorVibration.Heading);
+            foreach (var l in lines) Line(l);
+        }
+
+        /// <summary>Database table named sets (section 10), from H18, H18b and H18c of batch H and Example01: cases, combos
+        /// and patterns by their place from 1; of the five display options the third is nonlinear static (3 Last Step)
+        /// and the fifth multistep (2 Stepped), 1 Envelopes; the other three are named only when Envelopes.</summary>
+        void TableSets()
+        {
+            if (S10 is null) return;
+            var all = Records(S10, 1).Where(r => r.Class == "S_DBTableNamedSet").ToList();
+            if (all.Count == 0) return;
+            Heading("DATABASE TABLE NAMED SETS");
+            static string YesNo(long b) => b != 0 ? "Yes" : "No";
+            foreach (var t in all)
+            {
+                var name = Q(t.Field("Name")!.Text);
+                var words = new List<string> { "DBTABLESET", name, "ISUSERBASEREAC", Q(YesNo(I(t, 6))) };
+                var reaction = List(t, 7);
+                if (I(t, 6) != 0 && reaction.Count == 3) words.AddRange(["USERBASEREACX", N(reaction[0].Double), "USERBASEREACY", N(reaction[1].Double), "USERBASEREACZ", N(reaction[2].Double)]);
+                words.AddRange(["ISALLMODES", Q(YesNo(I(t, 8)))]);
+                if (I(t, 8) == 0) words.AddRange(["STARTMODE", N(I(t, 9)), "ENDMODE", N(I(t, 10))]);
+                words.AddRange(["ISALLBUCKLINGMODES", Q(YesNo(I(t, 11)))]);
+                if (I(t, 11) == 0) words.AddRange(["STARTBUCKLINGMODE", N(I(t, 12)), "ENDBUCKLINGMODE", N(I(t, 13))]);
+                string Show(long v, string other) => v == 1 ? "Envelopes" : v == 2 && other == "Stepped" ? "Stepped" : v == 3 && other == "Last Step" ? "Last Step" : "#" + v;
+                words.AddRange(["MULTISTEP", Q(Show(I(t, 18), "Stepped")), "NLSTATIC", Q(Show(I(t, 16), "Last Step")), "MODALHIST", Q(Show(I(t, 14), "")),
+                    "DIRECTHIST", Q(Show(I(t, 15), "")), "LOADCOMBO", Q(Show(I(t, 17), "")), "UNFORMATTED", Q(YesNo(I(t, 19))), "EXPOSEALL", Q(YesNo(I(t, 20)))]);
+                Line([.. words]);
+                foreach (var key in List(t, 2)) Line("DBTABLESETTABLEKEY", name, Q(key.Text));
+                foreach (var p in List(t, 5)) Line("DBTABLESETLOADPATTERN", name, Q(Name(patterns, p.Number)));
+                foreach (var c in List(t, 3)) Line("DBTABLESETLOADCASE", name, Q(Name(cases, c.Number)));
+                foreach (var c in List(t, 4)) Line("DBTABLESETCOMBO", name, Q(Name(combos, c.Number)));
+            }
+        }
+
+        /// <summary>The steel frame design code and its demand/capacity limit (SteelPreferences@15 Code and SRLimit),
+        /// the two words of ETABS's STEELPREFERENCE lines the Engine's form changes and the writer sets (H15a, H15b).</summary>
+        void SteelPreference()
+        {
+            // Found at any depth, as the writer finds it (EdbEdits.SteelPreference): Ahmed's run copy keeps it elsewhere than
+            // 00-base does, and its STEELPREFERENCE line was missing from the text (every-button test, Ahmed 2026-12-06).
+            var p = s8.All("SteelPreferences").ToList();
+            if (p.Count != 1 || p[0].Format != 15) return;
+            Heading("STEEL DESIGN PREFERENCES");
+            Line("STEELPREFERENCE", "CODE", Q(p[0].Field("Code")!.Text), "SRLIMIT", N(p[0].Field("SRLimit")!.Double));
         }
 
         // ---- sections 1, 6 and 7: groups, functions, load patterns, mass source, load cases, combinations ----
@@ -543,7 +918,26 @@ public static partial class EdbModel
                 var hz = I(f, 8) == 1 ? "HZ" : "CPS";
                 switch (type)
                 {
-                    case 2: Line("FUNCTION", name, "FUNCTYPE", Q("HISTORY"), "HISTTYPE", Q(code == 1 ? "USER" : "Code" + code)); break;
+                    case 2:
+                    {
+                        // Generated time histories (I03 of batch I): their values in the run of 45 numbers, an int and a
+                        // byte after the site coefficients (fields 113 to 159 of format 13). Formats 10 and 11 (ETABS 19 and
+                        // 20, SAFE 20.1's field test model) have no i i d d d i between Fv and that run (Ehab 2026-12-06).
+                        var first = f.Format == 13 ? 113 : f.Items!.FindIndex(x => x.Name == "Fv") + 1;
+                        var run = EdbEdits.Run(f.Items!, first, first + 46);
+                        double Rd(int at) => BitConverter.ToDouble(run, at);
+                        int Ri(int at) => BitConverter.ToInt32(run, at);
+                        string[] more = code switch
+                        {
+                            2 => ["HISTTYPE", Q("SINE"), "P", N(Rd(241)), "STEPS", N(Ri(249)), "NCYC", N(Ri(253)), "A", N(Rd(257))],
+                            4 => ["HISTTYPE", Q("RAMP"), "RAMPTIME", N(Rd(289)), "A", N(Rd(297)), "MAXTIME", N(Rd(305))],
+                            6 => ["HISTTYPE", Q("TRIANGULAR"), "P", N(Rd(341)), "NCYC", N(Ri(349)), "A", N(Rd(353))],
+                            7 => ["HISTTYPE", Q("USERPERIODIC"), "NCYC", N(Ri(361))],
+                            _ => ["HISTTYPE", Q(code == 1 ? "USER" : "Code" + code)],
+                        };
+                        Line(["FUNCTION", name, "FUNCTYPE", Q("HISTORY"), .. more]);
+                        break;
+                    }
                     case 3: Line("FUNCTION", name, "FUNCTYPE", Q("POWERSPECDENSITY"), "PSDTYPE", Q(code == 1 ? "USER" : "Code" + code), "FREQUNIT", Q(hz)); break;
                     case 4: Line("FUNCTION", name, "FUNCTYPE", Q("STEADYSTATE"), "SSTYPE", Q(code == 1 ? "USER" : "Code" + code), "FREQUNIT", Q(hz)); break;
                     case 1:
@@ -566,6 +960,16 @@ public static partial class EdbModel
                                 "SS", N(f.Field("Ss")!.Double), "S1", N(f.Field("S1")!.Double), "TL", N(f.Field("TL")!.Double),
                                 "SITECLASS", Word(["", "A", "B", "C", "D", "E", "F"], f.Field("SiteClass")!.Number)]);
                         }
+                        else if (code == 3)
+                        {
+                            // UBC 97 (I04): Ca and Cv at bytes 2 and 10 of the run from field 12.
+                            var run = EdbEdits.Run(f.Items!, 12, 14);
+                            words.AddRange(["SPECTYPE", Q("UBC97"), "CA", N(BitConverter.ToDouble(run, 2)), "CV", N(BitConverter.ToDouble(run, 10))]);
+                        }
+                        else if (code == 44)
+                            // ASCE 7-16 (I04): as ETABS writes it, without Fa and Fv.
+                            words.AddRange(["SPECTYPE", Q("ASCE716"), "SS", N(f.Field("Ss")!.Double), "S1", N(f.Field("S1")!.Double), "TL", N(f.Field("TL")!.Double),
+                                "SITECLASS", Word(["", "A", "B", "C", "D", "E", "F"], f.Field("SiteClass")!.Number)]);
                         else words.AddRange(["SPECTYPE", Q("Code" + code)]);
                         Line([.. words]);
                         break;
@@ -577,18 +981,349 @@ public static partial class EdbModel
             }
         }
 
-        static readonly string[] PatternTypes = ["", "Dead", "Super Dead", "Live", "Reducible Live", "Seismic", "Wind", "Snow", "Other", "", "Temperature", "Roof Live"];
+        // 12, 32 and 35 from ETABS 23.2's own save of Notional, Prestress-Final and Prestress-Transfer patterns (L08, 2026-12-05).
+        internal static readonly string[] PatternTypes = [.. new[] { "", "Dead", "Super Dead", "Live", "Reducible Live", "Seismic", "Wind", "Snow", "Other", "", "Temperature", "Roof Live", "Notional" },
+            .. Enumerable.Repeat("", 19), "Prestress-Final", "", "", "Prestress-Transfer"];
 
-        /// <summary>Load patterns, not the program's own (a name starting "~"). The automatic seismic and wind loads of a
-        /// pattern (its SEISMIC and WIND lines) are not written yet.</summary>
+        /// <summary>Load patterns, not the program's own (a name starting "~"), then the definitions of their automatic
+        /// seismic and wind loads (SEISMIC, WIND and WINDEXPOSURE lines).</summary>
         void LoadPatterns()
         {
             Heading("LOAD PATTERNS");
             // A pattern listed by another (an automatic load's parts, "EQX(1/2)") is the program's own, not written.
             var all = Records(s6, 0);
-            var parts = all.SelectMany((p, i) => List(p, 19).Select(v => v.Number).Where(n => n != i + 1)).ToHashSet();
+            // A part is named as ETABS names it, the pattern's own name and "(k/n)": a model unlocked keeps the list of its
+            // parts after they are gone (168d), so a pattern added later can stand at a place the list still names
+            // (every-button test on Ahmed's run copy, 2026-12-05: CPM-EQ at 110, listed by Wind).
+            var parts = all.SelectMany((p, i) => List(p, 19).Select(v => v.Number).Where(n => n != i + 1 && n >= 1 && n <= all.Count
+                && all[(int)n - 1].Field("Name")!.Text is var part && part.StartsWith(p.Field("Name")!.Text + "(", StringComparison.Ordinal) && part.EndsWith(')'))).ToHashSet();
             foreach (var p in all.Where((p, i) => !p.Field("Name")!.Text.StartsWith('~') && !parts.Contains(i + 1)))
-                Line("LOADPATTERN", Q(p.Field("Name")!.Text), "TYPE", Q(Word(PatternTypes, p.Field("Type")!.Number)), "SELFWEIGHT", N(p.Field("SelfWeight")!.Double));
+            {
+                var words = new List<string> { "LOADPATTERN", Q(p.Field("Name")!.Text), "TYPE", Q(Word(PatternTypes, p.Field("Type")!.Number)), "SELFWEIGHT", N(p.Field("SelfWeight")!.Double) };
+                // A notional pattern's base pattern, ratio and direction: fields 12-14 (L08: Dead, 0.002, X as 1, 0.002, 1; J02b: Live, 0.003, Y as 2, 0.003, 2).
+                if (p.Field("Type")!.Number == 12 && I(p, 12) is var b && b >= 1 && b <= all.Count)
+                    words.AddRange(["NOTIONALLOAD", Q(all[(int)b - 1].Field("Name")!.Text), "NOTIONALFACTOR", N(p.Items![13].Double), "NOTIONALDIR", Q(Word(EdbEdits.NotionalDirections, I(p, 14)))]);
+                Line([.. words]);
+            }
+            bool Written(long pattern) => pattern >= 1 && pattern <= all.Count && !parts.Contains((int)pattern) && !all[(int)pattern - 1].Field("Name")!.Text.StartsWith('~');
+            // A record is a pattern's own when the pattern names it (AutoSeismic / AutoWind): an unlocked model can keep the
+            // records of parts that are gone, still naming the places of patterns added since (run copy, 2026-12-05).
+            bool Own(long pattern, string field, int place) => Written(pattern) && all[(int)pattern - 1].Field(field)?.Number == place;
+            foreach (var (a, k) in Records(s6, 6).Select((a, k) => (a, k)).Where(x => Own(I(x.a, 4), "AutoSeismic", x.k + 1))) Seismic(a);
+            foreach (var (a, k) in Records(s6, 7).Select((a, k) => (a, k)).Where(x => Own(I(x.a, 4), "AutoWind", x.k + 1))) Wind(a);
+        }
+
+        // ---- automatic seismic and wind loads ----
+        // Only the definitions are read (Ahmed 2026-12-04: "we just need the definition and etabs will handle the
+        // generation"): one record per pattern, field 4 its pattern; the parts ETABS generates (EQX(1/2), WIND(n/12)) have
+        // records of their own, carried byte for byte and not written. A record holds every code's values; field 1 picks the
+        // code. Fields learnt from ETABS 23.2 files whose values differ (tables-a, edits3/168b-171b, A36, P0155, FIXED05 and
+        // capture b11 that sets each value once, 2026-12-04). A code, period type or option not in those files writes no
+        // line (see Unread).
+
+        internal static readonly Dictionary<long, string> SeismicCodes = new() { [9] = "User Coefficient", [15] = "EUROCODE8 2004", [18] = "ASCE 7-10" };
+        internal static readonly Dictionary<long, string> WindCodes = new() { [16] = "EUROCODE1 2005", [18] = "ASCE 7-10", [27] = "ASCE 7-16" };
+        internal static readonly Dictionary<long, string> Ec8Countries = new() { [1] = "CEN Default", [10] = "Portugal" };
+
+        /// <summary>The other seismic codes, each its name in the text file and its words after the stories, learnt from
+        /// capture b13-autocodes (ETABS 23.2 on Ahmed's PC, 2026-12-04: every number set once, every option to a value
+        /// other than its default, read back from the saved file). A word list says, in order:
+        /// <c>?F=V</c> the record is written only when field F holds V (an option seen only at that value);
+        /// <c>T</c> / <c>T1</c> the user period (field 15 is 3, PERIODTYPE "USER" then USERT or USERT1 from field 18);
+        /// <c>=W</c> the word W as it is; <c>K:F</c> the word K then field F's number;
+        /// <c>K:F'A,B</c> / <c>K:F^A,B</c> the word K then field F's option, quoted or not, from a list counted from 0
+        /// where <c>_</c> is an option not seen (a <c>~</c> is a space). A value not on the list writes no line: an option
+        /// is only listed when the capture shows it, or both its default and the value set fit the code's own order
+        /// (site class C 3 and D 4 give A to E).</summary>
+        internal static readonly Dictionary<long, (string Code, string Words)> SeismicSpecs = new()
+        {
+            [2] = ("UBC 97", "PERIODTYPE:15'_,METHODA,PROGCALC,USER [15=1|2 CT:17] [15=3 USERT:18] [29=1 SOIL:30'_,SA,SB,SC,SD,SE Z:31] [29=2 Ca:32 Cv:33] "
+                + "SOURCETYPE:35'_,A,B,C SOURCEDIST:36 I:39 R:40"),
+            [5] = ("NBCC 95", "TYPE:41'_,MOMFRAME,OTHER [41=2 DS:49] PERIODTYPE:15'_,CODE,PROGCALC,USER [15=3 USERT:18] Za:42 Zv:44 [43=2 USERZVR:45] I:46 F:47 R:48"),
+            [6] = ("ASCE 7-02", Ct17 + " SEISMICGROUP:51'_,I,II,III [50=1 SITECLASS:52'_,A,B,C,D,E] Ss:53 S1:54 [50=2 Fa:55 Fv:56] R:57"),
+            [7] = ("NEHRP 97", Ct17 + " SEISMICGROUP:61'_,I,II,III [60=1 SITECLASS:62'_,A,B,C,D,E] Ss:63 S1:64 [60=2 Fa:65 Fv:66] R:67"),
+            [8] = ("Chinese 2010", "PERIODTYPE:15'_,_,PROGCALC,USER [15=3 USERT1:18] ALPHAMAX:68 SI:69'_,_,_,_,8~(0.20g),8~(0.30g) DAMPRATIO:70 TG:71 PTDF:72 [15=3 ENHANCEFAC:73]"),
+            [12] = ("IS1893 2002", Is1893),
+            [13] = ("ASCE 7-05", CtType + " ?86=2 =OPTION =USER R:82 OMEGA:83 CD:84 I:85 SITECLASS:93'_,A,B,C,D,E,F Ss:90 S1:91 TL:92"),
+            [14] = ("NBCC 2005", CtType + " STRUCTURETYPE:133'SMF,CMF Rd:134 Ro:135 IE:136 Mv:142 SITECLASS:144'_,A,B,C,D,E PGA:137 S02:138 S05:139 S1:140 S2:141"),
+            [16] = ("AS 1170 2007", As1170),
+            [17] = ("NZS 1170 2004", "PERIODTYPE:15'_,_,PROGCALC,USER [15=3 USERT:18] SITECLASS:180^_,A,B,C,D,E Z:181 R:182 D:183 SP:184 MU:185 CONSIDERSP:186^NO,YES [186=1 TSITE:187] CONSSSTORY:188^NO,YES"),
+            [19] = ("NBCC 2010", CtType + " STRUCTURETYPE:148'SMF,CMF Rd:157 Ro:158 IE:159 Mv:160 SITECLASS:147'_,A,B,C,D,E PGA:149 S02:150 S05:151 S1:152 S2:153 S4:154"),
+            [20] = ("Italian NTC 2008", ItalianNtc),
+            [21] = ("TSC-2007", "PERIODTYPE:15'_,APPROXIMATE,PROGCALC,USER [15=1|2 Ct:218] [15=3 USERT:18] SEISMICZONE:211'_,Zone~1,Zone~2,Zone~3,Zone~4 SITECLASS:212'_,Z1,Z2,Z3,Z4 AO:217 I:213 R:214"),
+            [23] = ("KBC 2009", CtType + " ?111=2 R:121 OMEGA:122 CD:123 I:124 SITECLASS:112'_,SA,SB,SC,SD,SE Ss:116 S1:117"),
+            [24] = ("Dominican Republic R-001", "PERIODTYPE:15'_,_,PROGCALC,USER [15=3 USERT1:18] Ss:232 S1:233 Fa:234 Fv:235 U:236 R:237"),
+            [26] = ("NBCC 2015", CtType + " STRUCTURETYPE:243'SMF,CMF Rd:259 Ro:260 IE:261 Mv:262 SITECLASS:242'_,A,B,C,D,E PGA:244 S02:245 S05:246 S1:247 S2:248 S5:250 S10:251"),
+            [27] = ("TCVN 9386:2012", "PERIODTYPE:15'_,APPROXIMATE,PROGCALC,USER [15=1 CT:173] [15=3 USERT:18] AG:162 GROUNDTYPE:165^_,A,B,C,D,E Q:171 LAMBDA:172"),
+            [28] = ("IS 1893:2016", Is1893),
+            [29] = ("ASCE 7-16", CtType + " ?111=2 R:121 OMEGA:122 CD:123 I:124 SITECLASS:112'_,A,B,C,D,E,F Ss:116 S1:117 TL:118"),
+            [30] = ("KBC 2016", CtType + " ?111=2 R:121 OMEGA:122 CD:123 I:124 SOILDEPTH:227'_,GE20M,LT20M SITECLASS:112'_,SA,SB,SC,SD,SE Ss:116 S1:117"),
+            [31] = ("TSC-2018", CtType + " ?111=2 R:121 D:122 I:124 SITECLASS:112'_,ZA,ZB,ZC,ZD,ZE Ss:116 S1:117 TL:118"),
+            [32] = ("Italian NTC 2018", ItalianNtc),
+            [33] = ("KDS 41 17 00:2019", Kds),
+            // METHODTYPE is "2" in ETABS's own file for method 1 (b13, field 125 1) and method 2 (b16, 125 2) alike.
+            [34] = ("ASCE 7-22", CtType + " =METHODTYPE =\"2\" SITECLASS:130'_,DEFAULT Sds:127 Sd1:128 TL:129 S1:117 R:121 I:124 OMEGA:122 CD:123"),
+            [35] = ("NBCC 2020", CtType + " STRUCTURETYPE:243'SMF,CMF Rd:259 Ro:260 IE:261 Mv:262 S02:245 S05:246 S1:247 S2:248 S5:250 S10:251"),
+            [36] = ("AS 1170.4:2024", As1170),
+            [37] = ("NBCC 2025", CtType + " STRUCTURETYPE:243'SMF,CMF Rd:259 Ro:260 IE:261 Mv:262 S02:245 S05:246 S1:247 S2:248 S5:250 S10:251"),
+            [38] = ("KDS 41 17 00:2024", Kds),
+        };
+
+        // The period: field 15 1 approximate (b17), 2 program calculated (b16, the default), 3 the user's (b13), each with
+        // the words ETABS writes for it in that code. Chinese 2010, Dominican R-001 and NZS 1170 refuse Approximate (b17 log).
+        const string CtType = "PERIODTYPE:15'_,APPROXIMATE,PROGCALC,USER [15=1|2 CTTYPE:113] [15=3 USERT:18]";
+        const string Ct17 = "PERIODTYPE:15'_,APPROXIMATE,PROGCALC,USER [15=1|2 CT:17] [15=3 USERT:18]";
+        const string Is1893 = "PERIODTYPE:15'_,APPROXIMATE,PROGCALC,USER [15=1 CT:79] [15=3 USERT:18] Z:75 I:76 S:77'_,I,II,III R:78";
+        // kt 0.075 is in fields 173 and 174 of every file; 174 stands next to AS 1170's own fields (175 on).
+        const string As1170 = "PERIODTYPE:15'_,APPROXIMATE,PROGCALC,USER [15=1|2 KT:174] [15=3 USERT:18] SITECLASS:175^_,A,B,C,D,E KP:176 Z:177 SP:178 MU:179";
+
+        // KDS: ETABS refuses its TL from the table (b13-3 "Error reading field TL") and keeps 8, also in field 118 where
+        // ASCE 7-16, KBC and TSC-2018 keep theirs.
+        const string Kds = CtType + " ?111=2 R:121 OMEGA:122 CD:123 I:124 SWAVE:228'_,YES,NO SITECLASS:112'_,S1,S2,S3,S4,S5 ZONE:227'_,I,II S:232 TL:118";
+
+        /// <summary>The other wind codes from b13-autocodes (b13-4, b13-5), exposure from the diaphragms only. The words
+        /// before "|" stand where the Cp go (<c>U</c>: the user's Cp when field 36 is set, else USERCP "No", as ASCE 7-10);
+        /// without a "|" the Cp of fields 20 and 21 are always written. The words after it follow the stories and parapet.</summary>
+        internal static readonly Dictionary<long, (string Code, string Words)> WindSpecs = new()
+        {
+            [4] = ("BS 6399-95", "VE:51 CA:52 CR:53"),
+            [5] = ("NBCC 95", "VELOCITYPRESSURE:30 GUSTFACTOR:31"),
+            [6] = ("ASCE 7-88", "SPEED:40 EXPOSURE:41'_,A,B,C,D I:42 GUSTFACTOR:46"),
+            [7] = ("ASCE 7-95", "SPEED:40 EXPOSURE:41'_,A,B,C,D I:42 KZT:44 GUSTFACTOR:46"),
+            [8] = ("ASCE 7-02", AsceWind.Replace("'_,B,C,D", "'_,A,B,C,D")),
+            [9] = ("Mexican", "VELOCITY:54"),
+            // Across and torsion wind both on (b13) or both off (b16) only; the building depth goes with them.
+            [10] = ("Chinese 2010", "BLDGWIDTH:56 SHAPECOEFUS:57 | [69=1 ?74=1 BLDGDEPTH:68 =CONSIDERACROSSWIND =\"Yes\" RATIOB:73 LATERALPERIOD:72 =CONSIDERTORSIONWIND =\"Yes\" TORSIONPERIOD:76] "
+                + "[69=0 ?74=0] BASICPRES:55 GRNDROUGH:58'_,A,B,C,D PHIZOPT:60.lo'MODAL~ANALYSIS T1OPT:60.hi'MODAL~ANALYSIS,USER DAMPRATIO:59 [60.hi=1 USERT1:61]"),
+            [13] = ("Indian IS875:1987", "VB:78 TERRAIN:80'_,1,2,3,4 CLASS:81'_,A,B,C K1:79 K3:83"),
+            [14] = ("ASCE 7-05", AsceWind),
+            [15] = ("NBCC 2005", "VELOCITYPRESSURE:30 GUSTFACTOR:31 IW:29"),
+            [17] = ("AS/NZS 1170.2:2002", "VR:93 TERRAIN:95'_,1,2,3,4 MD:94 MZ:96 MS:97 MT:98 CDYN:99 KA:100 KC:101 KL:102 KP:103 [104=1 =CYCLONE =YES]"),
+            [19] = ("NBCC 2010", "VELOCITYPRESSURE:30 GUSTFACTOR:31 IW:29 TERRAINTYPE:32'_,OPEN,ROUGH"),
+            [20] = ("Italian NTC 2008", "VB:88 TERRAIN:89'I,II,III,IV,V TOP:90 DYN:91"),
+            [21] = ("Turkish TS 498-97", "V:51 CR:52"),
+            [22] = ("AS/NZS 1170.2:2011", "VR:93 TERRAIN:95'_,_,_,TC2,TC2.5,TC3 MD:94 MZ:96 MS:97 MT:98 CDYN:99 KA:100 KC:101 KL:102 KP:103 CASE:48^_,1"),
+            [24] = ("NBCC 2015", NbccWind),
+            [25] = ("Indian IS 875:2015", "VB:78 TERRAIN:80'_,1,2,3,4 CLASS:81'_,A,B,C K1:79 K3:83"),
+            [26] = ("TCVN 2737:1995", "WPRESSURE:55 TERRAIN:111'_,A,B,C XI:107 ZETA:108 V:109"),
+            [28] = ("KBC 2016", "V0:88 EXPOSURE:89'A,B,C,D GUSTFACTOR:90 KZT:91 IW:92"),
+            [29] = ("Italian NTC 2018", "VB:88 TERRAIN:89'I,II,III,IV,V TOP:90 DYN:91"),
+            [30] = ("AS/NZS 1170.2:2021", "VR:93 TERRAIN:95'_,_,_,TC2,TC2.5,TC3 MD:94 MC:105 MZ:96 MS:97 MT:98 CDYN:99 KA:100 KC:101 KL:102 KP:103 CASE:48^_,1"),
+            [31] = ("ASCE 7-22", "U | SPEED:40 EXPOSURE:41'_,B,C,D KE:42 KZT:44 GUSTFACTOR:46 KD:45 CASE:48^_,1,2,3,4,ALL E1:49 E2:50"),
+            [32] = ("NBCC 2020", NbccWind),
+            [33] = ("TCVN 2737:2023", "WPRESSURE:55 TERRAIN:111'_,_,C Gf:46"),
+            [34] = ("NBCC 2025", NbccWind),
+        };
+
+        // Case 5 is ALL, as ASCE 7-10's (b11); exposure B is 1 from ASCE 7-05 on (7-05 C 2, D 3), A 1 in 7-02 (B 2, C 3).
+        const string AsceWind = "U | SPEED:40 EXPOSURE:41'_,B,C,D I:42 KZT:44 GUSTFACTOR:46 KD:45 CASE:48^_,1,2,3,4,ALL E1:49 E2:50";
+        const string NbccWind = "VELOCITYPRESSURE:30 CG:31 CT:35 IW:29 TERRAINTYPE:32'_,OPEN,ROUGH CASE:48^_,1,2 E1:49 E2:50";
+
+        const string ItalianNtc = Ct17 + " ?189=2 =OPTION =USER PGA:193 F0:194 TCS:195 LIMITSTATE:196'_,_,_,SLV USAGECLASS:197'_,_,II NOMINALLIFE:199 "
+            + "SPECTYPE:198'_,EH,_,DH SOILTYPE:202'_,A,B,C,D,E TOPOGRAPHY:203'_,T1,T2,T3,T4 HOVERHRATIO:204 XI:208 Q:209 LAMBDA:210";
+
+        /// <summary>The words of a code's word list (see <see cref="SeismicSpecs"/>) for one record, or null when the record
+        /// holds a value the list does not know, so no line is written rather than a wrong one.</summary>
+        static List<string>? SpecWords(Value a, string spec)
+        {
+            var words = new List<string>();
+            var tokens = spec.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            for (var k = 0; k < tokens.Length; k++)
+            {
+                var token = tokens[k];
+                if (token[0] == '[')
+                {
+                    // [F=V|W ... ]: the words inside only when field F holds V or W (an option's own words).
+                    var end = k;
+                    while (!tokens[end].EndsWith(']')) end++;
+                    var inner = string.Join(' ', tokens[k..(end + 1)])[1..^1];
+                    var space = inner.IndexOf(' ');
+                    if (Holds(a, inner[..space]))
+                    {
+                        if (SpecWords(a, inner[(space + 1)..]) is not { } more) return null;
+                        words.AddRange(more);
+                    }
+                    k = end;
+                }
+                else if (token[0] == '?') { if (!Holds(a, token[1..])) return null; }
+                else if (token is "T" or "T1")
+                {
+                    if (I(a, 15) != 3) return null;
+                    words.AddRange(["PERIODTYPE", Q("USER"), token == "T" ? "USERT" : "USERT1", N(D(a, 18))]);
+                }
+                else if (token[0] == '=') words.Add(token[1..]);
+                else
+                {
+                    var colon = token.IndexOf(':');
+                    var mark = token.IndexOfAny(['\'', '^'], colon);
+                    var place = mark < 0 ? token[(colon + 1)..] : token[(colon + 1)..mark];
+                    words.Add(token[..colon]);
+                    if (mark < 0)
+                    {
+                        var field = int.Parse(place, CultureInfo.InvariantCulture);
+                        words.Add(a.Items![field].Kind == Kind.Double ? N(D(a, field)) : N(I(a, field)));
+                        continue;
+                    }
+                    var options = token[(mark + 1)..].Split(',');
+                    var at = Whole(a, place);
+                    if (at < 0 || at >= options.Length || options[at] == "_") return null;
+                    var word = options[at].Replace('~', ' ');
+                    words.Add(token[mark] == '\'' ? Q(word) : word);
+                }
+            }
+            return words;
+        }
+
+        /// <summary>A field's whole number. "60.lo" / "60.hi": the first or second whole number of an 8-byte field
+        /// (Chinese 2010 wind field 60 holds its PhiZ and T1 options, b13-4).</summary>
+        internal static long Whole(Value a, string place)
+        {
+            var half = place.EndsWith(".lo", StringComparison.Ordinal) ? 0 : place.EndsWith(".hi", StringComparison.Ordinal) ? 4 : -1;
+            if (half < 0) return I(a, int.Parse(place, CultureInfo.InvariantCulture));
+            return a.Items![int.Parse(place[..^3], CultureInfo.InvariantCulture)].Bytes is { Length: 8 } raw ? BitConverter.ToInt32(raw, half) : -1;
+        }
+
+        /// <summary>"F=V|W": field F holds one of the values.</summary>
+        internal static bool Holds(Value a, string condition)
+        {
+            var equals = condition.IndexOf('=');
+            var value = Whole(a, condition[..equals]);
+            return condition[(equals + 1)..].Split('|').Any(v => long.Parse(v, CultureInfo.InvariantCulture) == value);
+        }
+
+        /// <summary>The stories of an automatic load, as 1-based places in the stories top first: the bottom story in
+        /// field 22 of a seismic record and 13 of a wind (b11's bottom Story1 is 2, a model's base is the last story), the
+        /// top story two fields before it, 20 and 11 (b12's top Story1 is 2).</summary>
+        string[] AutoStories(Value a, int bottom) => ["TOPSTORY", Q(Name(stories, I(a, bottom - 2))), "BOTTOMSTORY", Q(Name(stories, I(a, bottom)))];
+
+        /// <summary>User Loads (seismic code 10, wind code 11) in ETABS's own words (L05, run copy saved by ETABS 23.2,
+        /// 2026-12-05): the head line, then one row per story of each load set, with the story and diaphragm.</summary>
+        void UserLoads(Value a, bool wind)
+        {
+            var name = Q(Name(patterns, I(a, 4)));
+            if (a.Items!.FirstOrDefault(v => v.Class == "UserLateralLoadSet") is not { Items: { } outer }) return;
+            var key = wind ? "WIND" : "SEISMIC";
+            var flag = outer[^1].Number;
+            // Seismic Load at CM "No" (the rows then name a point) was not saved: no line rather than a wrong one.
+            if (!wind && flag != 1) return;
+            Line(wind ? [key, name, Q("User Loads"), "REVERSIBLE", Q(flag != 0 ? "Yes" : "No")] : [key, name, Q("User Loads")]);
+            foreach (var set in outer[1].Items ?? [])
+            {
+                var f = set.Items!;
+                for (var row = 0; row < f[0].Number; row++)
+                {
+                    long Whole(int k) => f[k].Items![row].Number;
+                    double Dbl(int k) => f[k].Items![row].Double;
+                    var setNumber = N(Whole(1));
+                    var words = new List<string> { key, name, wind ? Q("USERLOAD") : "USERLOAD", "SET", wind ? Q(setNumber) : setNumber,
+                        Q(Name(stories, Whole(2))), Q(Whole(3) >= 1 && Whole(3) <= diaphragms.Count ? diaphragms[(int)Whole(3) - 1] : "") };
+                    foreach (var (word, k) in new[] { ("FX", 4), ("FY", 5), ("MZ", 6) }) if (Dbl(k) != 0) words.AddRange([word, N(Dbl(k))]);
+                    words.AddRange(wind ? ["XLOC", N(Dbl(7)), "YLOC", N(Dbl(8))] : ["ECC", N(f[9].Double)]);
+                    Line([.. words]);
+                }
+            }
+        }
+
+        void Seismic(Value a)
+        {
+            if (a.Format != 10) return;
+            if (I(a, 1) == 10) { UserLoads(a, false); return; }
+            var spec = SeismicSpecs.TryGetValue(I(a, 1), out var other) ? other.Words : null;
+            if (!SeismicCodes.TryGetValue(I(a, 1), out var code) && spec is null) return;
+            code ??= other.Code;
+            string[] dirs = ["X", "Y", "X+ECC", "Y+ECC", "X-ECC", "Y-ECC"];
+            var words = new List<string> { "SEISMIC", Q(Name(patterns, I(a, 4))), Q(code), "DIR", Q(string.Join(" ", dirs.Where((_, k) => I(a, 8 + k) != 0))) };
+            // ECC only with an eccentric direction: b12's DIR "X" writes none, though the ratio stays in field 27.
+            if (Enumerable.Range(10, 4).Any(k => I(a, k) != 0)) words.AddRange(["ECC", N(D(a, 27))]);
+            words.AddRange(AutoStories(a, 22));
+            var period = I(a, 15);
+            if (spec is not null)
+            {
+                if (SpecWords(a, spec) is not { } more) return;
+                words.AddRange(more);
+            }
+            else switch (I(a, 1))
+            {
+                case 9:
+                    // User Coefficient writes no period (b11's SUC has field 15 2, FIXED05's 0).
+                    words.AddRange(["SHEARCOEFF", N(D(a, 219)), "HEIGHTEXPONENT", N(D(a, 220))]);
+                    break;
+                case 15:
+                    if (period is not (1 or 2) || !Ec8Countries.TryGetValue(I(a, 163), out var country) || I(a, 165) is < 1 or > 5) return;
+                    words.AddRange(["PERIODTYPE", Q(period == 1 ? "APPROXIMATE" : "PROGCALC")]);
+                    if (period == 1) words.AddRange(["CT", N(D(a, 173))]);
+                    words.AddRange(["COUNTRY", Q(country), "AG", N(D(a, 162)), "SPECTRUMTYPE", N(I(a, 164)), "GROUNDTYPE", "ABCDE"[(int)I(a, 165) - 1].ToString(),
+                        "Q", N(D(a, 171)), "LAMBDA", N(D(a, 172))]);
+                    break;
+                case 18:
+                    // Period 2 program calculated with its CTTYPE (field 113), 3 user with its period (field 18). OPTION 2 is
+                    // the user's Ss and S1, the only one seen. Site class A to F is field 112 (2 B, 3 C, 4 D).
+                    // Approximate (1) takes its CTTYPE as program calculated does, as ASCE 7-16 (b13, b17) keeps it in the same field.
+                    if (period is not (1 or 2 or 3) || I(a, 111) != 2 || I(a, 112) is < 1 or > 6) return;
+                    words.AddRange(["PERIODTYPE", Q(period == 1 ? "APPROXIMATE" : period == 2 ? "PROGCALC" : "USER")]);
+                    words.AddRange(period != 3 ? ["CTTYPE", N(I(a, 113))] : ["USERT", N(D(a, 18))]);
+                    words.AddRange(["OPTION", "USER", "R", N(D(a, 121)), "OMEGA", N(D(a, 122)), "CD", N(D(a, 123)), "I", N(D(a, 124)),
+                        "SITECLASS", Q("ABCDEF"[(int)I(a, 112) - 1].ToString()), "Ss", N(D(a, 116)), "S1", N(D(a, 117)), "TL", N(D(a, 118))]);
+                    break;
+            }
+            Line([.. words]);
+        }
+
+        void Wind(Value a)
+        {
+            if (a.Format != 11) return;
+            if (I(a, 1) == 11) { UserLoads(a, true); return; }
+            var name = Q(Name(patterns, I(a, 4)));
+            if (WindSpecs.TryGetValue(I(a, 1), out var other))
+            {
+                // Only exposure from the diaphragms was captured for these codes.
+                if (I(a, 19) != 1) return;
+                var bar = other.Words.IndexOf(" | ", StringComparison.Ordinal);
+                var before = bar < 0 ? null : other.Words[..bar];
+                var head = before == "U" ? (I(a, 36) != 0 ? ["WINDWARDCP", N(D(a, 20)), "LEEWARDCP", N(D(a, 21))] : ["USERCP", Q("No")])
+                    : before is null ? ["WINDWARDCP", N(D(a, 20)), "LEEWARDCP", N(D(a, 21))] : SpecWords(a, before);
+                if (head is null || SpecWords(a, bar < 0 ? other.Words : other.Words[(bar + 3)..]) is not { } after) return;
+                Line([
+                    "WIND", name, Q(other.Code), "EXPOSUREFROM", Q("DIAPHRAGMS"), .. head, .. AutoStories(a, 13),
+                    .. I(a, 14) != 0 ? ["PARAPETHEIGHT", N(D(a, 15))] : Array.Empty<string>(), .. after]);
+                Exposures(a, name);
+                return;
+            }
+            if (!WindCodes.TryGetValue(I(a, 1), out var code)) return;
+            // Field 19: 1 exposure from the diaphragms, 2 from the area objects (b11's WAREA).
+            var areas = I(a, 19) == 2;
+            if (I(a, 19) is not (1 or 2) || areas && (I(a, 1) != 18 || I(a, 14) != 0)) return;
+            var words = new List<string> { "WIND", name, Q(code), "EXPOSUREFROM", Q(areas ? "AREAS" : "DIAPHRAGMS") };
+            var cps = new[] { "WINDWARDCP", N(D(a, 20)), "LEEWARDCP", N(D(a, 21)) };
+            var asce = I(a, 1) != 16;
+            // ASCE: field 36 1 is the user's Cp (b11's WA710), else USERCP "No"; Eurocode 1 always writes its Cp.
+            if (!areas) words.AddRange(!asce || I(a, 36) != 0 ? cps : ["USERCP", Q("No")]);
+            words.AddRange(AutoStories(a, 13));
+            if (I(a, 14) != 0) words.AddRange(["PARAPETHEIGHT", N(D(a, 15))]);
+            if (asce)
+            {
+                if (I(a, 41) is < 1 or > 3 || I(a, 48) is < 1 or > 5) return;
+                words.AddRange(["SPEED", N(D(a, 40)), "EXPOSURE", Q("BCD"[(int)I(a, 41) - 1].ToString())]);
+                if (I(a, 1) == 27) words.AddRange(["KE", N(D(a, 42))]);
+                words.AddRange(["KZT", N(D(a, 44)), "GUSTFACTOR", N(D(a, 46)), "KD", N(D(a, 45))]);
+                if (!areas) words.AddRange(["CASE", I(a, 48) == 5 ? "ALL" : N(I(a, 48)), "E1", N(D(a, 49)), "E2", N(D(a, 50))]);
+            }
+            else
+            {
+                // Terrain 0, I, II, III, IV (field 89: 2 II, 3 III).
+                if (I(a, 89) is < 0 or > 4) return;
+                words.AddRange(["VB", N(D(a, 88)), "TERRAIN", Q(new[] { "0", "I", "II", "III", "IV" }[I(a, 89)]), "ORO", N(D(a, 90)), "K11", N(D(a, 91)), "CSCD", N(D(a, 92)), "RHO", N(D(a, 87))]);
+            }
+            Line([.. words]);
+            if (!areas) Exposures(a, name);
+        }
+
+        /// <summary>Each exposure set of the diaphragms: its 1-based place and its angle (the set's first number).</summary>
+        void Exposures(Value a, string name)
+        {
+            if (a.Items![27].Items is { } exposure && exposure.Count > 1)
+                foreach (var (set, k) in (exposure[1].Items ?? []).Select((x, k) => (x, k)))
+                    Line("WINDEXPOSURE", name, Q("SET"), Q((k + 1).ToString(CultureInfo.InvariantCulture)), "ANGLE", N(set.Items![0].Double));
         }
 
         void ShellUniformLoadSets()
@@ -632,7 +1367,9 @@ public static partial class EdbModel
                 var name = Q(c.Field("Name")!.Text);
                 var type = c.Field("Type")!.Number;
                 var loads = Records(c, 18);
-                var init = I(c, 8) is var ic && ic > 0 ? Q(Name(cases, ic)) : Q("PRESET");
+                // The initial conditions: a case, or -1 for "PRESET" and 0 for "NONE" (a linear static case of an automatic
+                // seismic or wind pattern, tables-a capture 2026-12-04).
+                var init = I(c, 8) is var ic && ic > 0 ? Q(Name(cases, ic)) : Q(ic == 0 ? "NONE" : "PRESET");
                 switch (type)
                 {
                     case 1:
@@ -641,10 +1378,12 @@ public static partial class EdbModel
                             Line("LOADCASE", name, "LOADPAT", Q(Name(patterns, l.Field("LoadName")!.Number)), "SF", N(D(l, 18)));
                         break;
                     case 6:
-                        // Eigen (00-base). MAXMODES and MINMODES are written as for Ritz; EIGENSHIFTFREQ and EIGENCUTOFF are
-                        // fields 4 and 5 of SolutionControl in some order, both 0 in every file seen, so the line is not
-                        // written until a file tells them apart (see Unread).
+                        // Eigen (00-base). SolutionControl holds MAXMODES (field 0), MINMODES (1), EIGENTOL (3), EIGENCUTOFF (4)
+                        // and EIGENSHIFTFREQ (5): capture b7 sets them to 15, 2, 1E-08, 0.3 and 0.7 (table-reading thread
+                        // 2026-12-04, ETABS 23.2).
                         Line("LOADCASE", name, "TYPE", Q("Modal - Eigen"), "INITCOND", init);
+                        if (c.Items!.FirstOrDefault(v => v.Class == "SolutionControl") is { } eigen)
+                            Line("LOADCASE", name, "MAXMODES", N(I(eigen, 0)), "MINMODES", N(I(eigen, 1)), "EIGENSHIFTFREQ", N(D(eigen, 5)), "EIGENCUTOFF", N(D(eigen, 4)), "EIGENTOL", N(D(eigen, 3)));
                         break;
                     case 7:
                         Line("LOADCASE", name, "TYPE", Q(I(c, 6) == 1 ? "Modal - Ritz" : "Modal - Eigen"), "INITCOND", init);
@@ -657,14 +1396,62 @@ public static partial class EdbModel
                         Line("LOADCASE", name, "TYPE", Q("Response Spectrum"), "MODALCASE", Q(Name(cases, I(c, 9))));
                         foreach (var l in loads.Where(l => l.Field("LoadType")!.Number == 2))
                             Line("LOADCASE", name, "ACCEL", Q(Word(["", "U1", "U2", "U3"], l.Field("LoadName")!.Number)), "FUNC", Q(Name(functions, I(l, 5))), "SF", N(D(l, 18)));
-                        if (c.Items!.FirstOrDefault(v => v.Class == "HystereticDamping") is { } damping)
-                            Line("LOADCASE", name, "MODALDAMPTYPE", Q("Constant"), "CONSTDAMP", N(damping.Field("DampingRatio")!.Double));
+                        // The constant modal damping is field 25 (RSX of edits3/179: 0.03 there, the hysteretic record's 0.05 apart).
+                        Line("LOADCASE", name, "MODALDAMPTYPE", Q("Constant"), "CONSTDAMP", N(D(c, 25)));
                         Line("LOADCASE", name, "ECCENRATIOTYPICAL", N(BitConverter.ToDouble(Bytes(c.Items![47], c.Items![48]), 4)));
                         break;
+                    case 2:
+                        // Nonlinear static, as ETABS 23.2's own .e2k of CPM-NLS and CPM-NLS2 (request 10, C01 and C05).
+                        // A case Convert Combos to Nonlinear Cases made has no modal case (request 12, N01): no MODALCASE.
+                        Line([.. new[] { "LOADCASE", name, "TYPE", Q("Nonlinear Static"), "INITCOND", I(c, 8) > 0 ? init : Q("NONE") },
+                            .. I(c, 9) > 0 ? new[] { "MODALCASE", Q(Name(cases, I(c, 9))) } : [],
+                            "MASSSOURCE", Q(MassSourceName(Text(c.Field("MassSourceGuid"))) ?? "Previous")]);
+                        foreach (var l in loads.Where(l => l.Field("LoadType")!.Number == 1))
+                            Line("LOADCASE", name, "LOADPAT", Q(Name(patterns, l.Field("LoadName")!.Number)), "SF", N(D(l, 18)));
+                        if (c.Items![30] is { Class: "Nonlinearity" } nl && nl.Field("Type")!.Number == 256) Line("LOADCASE", name, "NLGEOMTYPE", Q("PDelta"));
+                        if (Records(c, 20).FirstOrDefault(v => v.Class == "ControlDisplacement") is { } monitor && monitor.Field("Point")!.Number is var at && at > 0 && at <= joints.Count)
+                        {
+                            var (mp, ms) = Where(joints[(int)at - 1]);
+                            Line("LOADCASE", name, "LOADCONTROL", Q("Full"), "DISPLTYPE", Q("Monitored"), "MONITOREDDISPL", Q("Joint"), "DISPLMAG", "0",
+                                "DOF", Q(Word(["", "U1", "U2", "U3", "R1", "R2", "R3"], monitor.Field("DOF")!.Number)), "JOINT", Q(mp), Q(ms));
+                        }
+                        if (c.Items!.FirstOrDefault(v => v.Class == "SolutionControl") is { Items.Count: > 48 } nls)
+                        {
+                            if (nls.Items![44].Bytes is { Length: >= 4 } rb ? BitConverter.ToInt32(rb, 0) == 0 : nls.Items[44].Number == 0) Line("LOADCASE", name, "RESULTSSAVED", Q("Final"));
+                            if (I(nls, 48) == 1) Line("LOADCASE", name, "SOLUTIONSCHEME", Q("Iterative Events"), "MAXTOTALSTEPS", N(I(nls, 13)), "MAXNULLSTEPS", N(I(nls, 12)), "MAXEVENTSPERSTEP", N(I(nls, 47)));
+                        }
+                        break;
+                    case 5:
+                        // Hyperstatic (request 12, H01): the base case's place from 1 in field 10, support 1 "Springs", scale in field 12.
+                        Line("LOADCASE", name, "TYPE", Q("Hyperstatic"), "HYPERSTATICCASE", Q(Name(cases, I(c, 10))), "HYPERSTATICSUPPORT", Q(c.Items![16].Bytes is { Length: >= 4 } sb && BitConverter.ToInt32(sb, 0) == 1 ? "Springs" : "Support" + Convert.ToHexString(c.Items[16].Bytes ?? [])), "HYPERSTATICSF", N(D(c, 12)));
+                        break;
+                    case 13:
+                        // Buckling (request 10, C02).
+                        Line("LOADCASE", name, "TYPE", Q("Buckling"), "INITCOND", init);
+                        foreach (var l in loads.Where(l => l.Field("LoadType")!.Number == 1))
+                            Line("LOADCASE", name, "LOADPAT", Q(Name(patterns, l.Field("LoadName")!.Number)), "SF", N(D(l, 18)));
+                        if (c.Items!.FirstOrDefault(v => v.Class == "SolutionControl") is { } buckling)
+                            Line("LOADCASE", name, "NUMBUCKLINGMODES", N(I(buckling, 7)), "EIGENTOL", N(buckling.Field("EigenTolerance")!.Double));
+                        break;
+                    case 9:
+                        // Linear modal history (request 10, C04): ETABS writes the output steps line twice, around the damping.
+                        Line("LOADCASE", name, "TYPE", Q("Linear Modal History"), "MODALCASE", Q(Name(cases, I(c, 9))));
+                        foreach (var l in loads.Where(l => l.Field("LoadType")!.Number == 2))
+                            Line("LOADCASE", name, "ACCEL", Q(Word(["", "U1", "U2", "U3"], l.Field("LoadName")!.Number)), "FUNC", Q(Name(functions, I(l, 5))), "SF", N(D(l, 18)));
+                        if (c.Items!.FirstOrDefault(v => v.Class == "SolutionControl") is { } history)
+                        {
+                            string[] steps = ["LOADCASE", name, "NUMBEROUTPUTSTEPS", N(I(history, 8)), "OUTPUTSTEPSIZE", N(D(history, 9))];
+                            Line(steps);
+                            if (c.Items!.FirstOrDefault(v => v.Class == "HystereticDamping") is { } hd)
+                                Line("LOADCASE", name, "MODALDAMPTYPE", Q("Constant"), "CONSTDAMP", N(hd.Field("DampingRatio")!.Double));
+                            Line(steps);
+                        }
+                        break;
                     case 3:
-                        Line("LOADCASE", name, "TYPE", Q("Nonlinear Static Staged Construction"), "INITCOND", I(c, 8) == -1 ? Q("NONE") : init,
+                        Line("LOADCASE", name, "TYPE", Q("Nonlinear Static Staged Construction"), "INITCOND", I(c, 8) > 0 ? init : Q("NONE"),
                             "MASSSOURCE", Q(MassSourceName(Text(c.Field("MassSourceGuid"))) ?? "Previous"));
                         Stages(name, c);
+                        StagedOptions(name, c);
                         break;
                     default:
                         Line("LOADCASE", name, "TYPE", Q("Type" + type), "INITCOND", init);
@@ -674,10 +1461,13 @@ public static partial class EdbModel
         }
 
         /// <summary>The stages of a staged construction case, kept in its displacement control record (Stage: a duration,
-        /// a byte, whether it gives output, the name, then one list per operation field). Learnt from A36-Part4 (saved by
-        /// 19.1) against the program's own .e2k (Ahmed 2026-12-04): operation 1 adds structure and 4 loads objects, object
-        /// type 9 is a story named 10000 + its place from the top, load type 1 a load pattern. An operation, object or load
-        /// kind not seen yet, or a stage with a duration, is left out rather than guessed (its line then shows as missing).</summary>
+        /// the user's comment, whether it gives output, the name, then one list per operation field). Learnt from A36-Part4
+        /// (saved by 19.1) and ao-2 (ETABS 23.2) against the program's own .e2k (Ahmed 2026-12-04): operation 1 adds
+        /// structure and 4 loads objects; object type 9 is a story named 10000 + its place from the top, type 0 a group
+        /// by its 1-based place in the group list ("All" first); load type 1 a load pattern. An operation, object or load
+        /// kind not seen yet is left out rather than guessed (its line then shows as missing).</summary>
+        List<string>? groupNames;
+
         void Stages(string name, Value c)
         {
             var control = c.Items!.Where(v => v.Kind == Kind.List && v.Items is { Count: > 0 } items && items[0].Class == "ControlDisplacement")
@@ -686,14 +1476,19 @@ public static partial class EdbModel
             foreach (var stage in Records(control, 5).Where(s => s.Class == "Stage"))
             {
                 var stageName = Q(stage.Field("Name")!.Text);
-                if (D(stage, 0) != 0) continue;
-                Line("LOADCASE", name, "STAGE", stageName, "PROVIDEOUTPUT", Q(I(stage, 2) != 0 ? "Yes" : "No"));
+                var head = new List<string> { "LOADCASE", name, "STAGE", stageName };
+                if (D(stage, 0) != 0) head.AddRange(["DURATION", N(D(stage, 0))]);
+                head.AddRange(["PROVIDEOUTPUT", Q(I(stage, 2) != 0 ? "Yes" : "No")]);
+                if (stage.Items![1] is { Kind: Kind.Text, Text.Length: > 0 } comment) head.AddRange(["USERCOMMENT", Q(comment.Text)]);
+                Line([.. head]);
                 var (ops, kinds, objects, ages, loadTypes, loadNames, factors) = (List(stage, 5), List(stage, 6), List(stage, 7), List(stage, 8), List(stage, 9), List(stage, 10), List(stage, 11));
                 for (var k = 0; k < ops.Count; k++)
                 {
-                    if (kinds[k].Number != 9 || objects[k].Number <= 10000) continue;
+                    string[] target;
+                    if (kinds[k].Number == 9 && objects[k].Number > 10000) target = ["OBJECTTYPE", Q("Story"), "OBJECTNAME", Q(Name(stories, objects[k].Number - 10000))];
+                    else if (kinds[k].Number == 0) target = ["OBJECTTYPE", Q("Group"), "OBJECTNAME", Q(Name(groupNames ??= AllRecords(s7).Where(r => r.Class == "Group").Select(r => r.Field("Name")!.Text).ToList(), objects[k].Number))];
+                    else continue;
                     var words = new List<string> { "LOADCASE", name, "STAGE", stageName, "OPERATION" };
-                    var target = new[] { "OBJECTTYPE", Q("Story"), "OBJECTNAME", Q(Name(stories, objects[k].Number - 10000)) };
                     switch (ops[k].Number)
                     {
                         case 1: Line([.. words, Q("Add Structure"), .. target, "AGE", N(ages[k].Double)]); break;
@@ -716,6 +1511,8 @@ public static partial class EdbModel
             string[] combos2 = ["", "Strength", "Deflection"];
             foreach (var c in Records(s6, 5))
             {
+                // A default design combination (Is Auto Yes, field 48 = 1) is not in ETABS 23.2's own .e2k (request 13, K06).
+                if (c.Items is { Count: > 48 } ci && ci[48].Number == 1) continue;
                 var name = Q(c.Field("Name")!.Text);
                 var type = c.Field("Type")!.Number;
                 var notes = Text(c.Field("Notes"));

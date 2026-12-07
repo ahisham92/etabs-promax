@@ -233,7 +233,8 @@ public static class FrameTableShapes
 
     /// <summary>
     /// Frame Properties' Convert to SD Section (the section itself, its members keep it) and Copy to SD Section (a new
-    /// section named SD + its name): a Section Designer section of the same material, holding the section's shape.
+    /// section, named as ETABS names it: the first free FSec1, FSec2, ...): a Section Designer section of the same
+    /// material, holding the section's shape.
     /// </summary>
     public static FrameSection ToSd(StructuralModel m, string name, bool convert)
     {
@@ -242,12 +243,72 @@ public static class FrameTableShapes
         var line = s.Lines.FirstOrDefault(l => l.Contains("SHAPE")) ?? throw new ArgumentException($"{name} has no shape.");
         var source = Is(s.Shape) ? E2kLines(s, m).First() : line;
         var mat = m.Materials.Find(x => x.Name == s.Material);
-        var target = convert ? name : "SD" + name;
-        if (!convert && m.FrameSections.Exists(x => x.Name == target)) throw new ArgumentException($"A frame section is already named '{target}'.");
+        // ETABS 23.2's Copy to SD Section names the copy FSec1, then FSec2, FSec3 (V03, V03b of the big test, 2026-12-06),
+        // not SD + its name.
+        var target = convert ? name : NextFSec(m);
+        // A copy of a steel angle, I or pipe is what ETABS saved in V03 and V03b: a Section Designer section holding that
+        // one shape (its SDSECTION lines, as ETABS's .e2k has them), the frame record the source's own, so its colour and
+        // modifiers too. The .EDB writer and reader take exactly that (EdbEdits.CopyToSdSection, every-button test 2026-12-06).
+        if (!convert && SdShapeLine(s) is { } shapeLine)
+        {
+            var copy = new FrameSection
+            {
+                Name = target,
+                Lines = [["MATERIAL", Quote(s.Material), "SHAPE", Quote("SD Section")], .. s.Lines.Where(l => l.Count > 0 && PropertyDefs.FrameModifiers.Contains(l[0])).Select(l => l.ToList())],
+            };
+            if (PropertyDefs.FrameExtras(s).GetValueOrDefault("Color") is { Length: > 0 } color)
+                copy.Tables = new(StringComparer.OrdinalIgnoreCase) { ["SD Section"] = [new() { ["Color"] = color }] };
+            m.FrameSections.Add(copy);
+            SectionDesigner.Set(m, target, [SdHeader, shapeLine]);
+            return copy;
+        }
         var sd = Set(m, target, convert ? name : null, "SD Section", s.Material.Length > 0 ? s.Material : (mat ?? m.Materials.First()).Name,
             new Dictionary<string, string> { ["DesignType"] = mat is { IsConcrete: true } ? "Concrete Column" : "General Steel Section", ["Color"] = PropertyDefs.FrameExtras(s).GetValueOrDefault("Color") ?? "" });
         sd.Tables![SdSourceTable] = [new() { ["Line"] = string.Join(" ", source) }];
         return sd;
+    }
+
+    /// <summary>The name ETABS gives a section made by Copy to SD Section: FSec and the first number no frame section has.</summary>
+    public static string NextFSec(StructuralModel m)
+    {
+        var n = 1;
+        while (m.FrameSections.Exists(x => x.Name.Equals("FSec" + n, StringComparison.OrdinalIgnoreCase))) n++;
+        return "FSec" + n;
+    }
+
+    /// <summary>The header line of a steel Section Designer section of one shape, as ETABS 23.2 wrote FSec1-FSec3 (V03b).</summary>
+    public static readonly List<string> SdHeader = ["TYPE", Quote("FRAME"), "DESIGNTYPE", Quote("STEEL"), "NUMSHAPES", "1", "ANGLE", "90"];
+
+    /// <summary>
+    /// The Section Designer shape line of a copy of a steel section, as ETABS 23.2's .e2k wrote FSec1-FSec3 (V03b, the
+    /// big test 2026-12-06): an angle (D B TF TW), an I with equal flanges (D B TF TW) and a pipe (D T), at XC 0 YC 0. Null
+    /// for any other shape, an I with another bottom flange, or a section with a fillet radius or a mirror, which no save
+    /// showed copied.
+    /// </summary>
+    public static List<string>? SdShapeLine(FrameSection s)
+    {
+        if (s.Material.Length == 0 || s.Lines.FirstOrDefault(l => l.Contains("SHAPE")) is not { } line) return null;
+        var extras = PropertyDefs.FrameExtras(s);
+        if (extras.TryGetValue("FilletRad", out var fillet) && !(TryNumber(fillet, out var r) && r == 0)) return null;
+        if (extras.Any(kv => kv.Key.StartsWith("Mirror", StringComparison.Ordinal) && !kv.Value.Equals("No", StringComparison.OrdinalIgnoreCase))) return null;
+        if (s.Tables?.Keys.Any(k => !k.Equals(s.Shape, StringComparison.OrdinalIgnoreCase)) == true) return null;
+        string? V(string key) => Value(line, key) is { } v && TryNumber(v, out var d) && d > 0 ? Number(d) : null;
+        List<string> Shape(string type, params string[] keys)
+        {
+            var o = new List<string> { "SHAPE", "1", "MATERIAL", Quote(s.Material), "SHAPETYPE", Quote(type) };
+            foreach (var k in keys) o.AddRange([k, V(k)!]);
+            o.AddRange(["XC", "0", "YC", "0"]);
+            return o;
+        }
+        bool Has(params string[] keys) => keys.All(k => V(k) is not null);
+        return s.Shape switch
+        {
+            "Steel Angle" when Has("D", "B", "TF", "TW") => Shape("STEEL ANGLE", "D", "B", "TF", "TW"),
+            "Steel I/Wide Flange" when Has("D", "B", "TF", "TW") && Value(line, "BB") is null && Value(line, "TFB") is null && Value(line, "BBOTTOM") is null && Value(line, "TFBOTTOM") is null
+                => Shape("STEEL I/WIDE FLANGE", "D", "B", "TF", "TW"),
+            "Steel Pipe" when Has("D") && (V("T") ?? V("TW")) is { } t => [.. Shape("STEEL PIPE", "D").Take(8), "T", t, "XC", "0", "YC", "0"],
+            _ => null,
+        };
     }
 
     // The material of the section a cover plate, root I, nonprismatic segment or joist chord is made of.

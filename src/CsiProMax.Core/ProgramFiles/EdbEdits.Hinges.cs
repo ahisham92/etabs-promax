@@ -1,0 +1,160 @@
+using static CsiProMax.ProgramFiles.RecordLayouts;
+
+namespace CsiProMax.ProgramFiles;
+
+/// <summary>
+/// Frame hinges written into an ETABS model file without the program (Ahmed 2026-12-04: "Write ETABS hinges from the
+/// Engine"). The hinge properties sit in the loads section's item 11, a list of HingeProperty@3 records, with no count
+/// kept anywhere else (162 of edit series 3 added the first, H1, and only that item changed).
+/// </summary>
+public sealed partial class EdbEdits
+{
+    const int HingePropertyList = 11;
+
+    // HingeProperty@3: its two numbers after the name are 1 and 2 for the axial P hinge of 162; no other kind is proven.
+    const int HingeKindA = 2, HingeKindB = 3;
+
+    /// <summary>Adds a symmetric axial P hinge of the user's (162 of series 3: H1 through A(0,0) B(1,0) C(1.1,0.02)
+    /// D(0.2,0.02) E(0.2,0.04) as force/SF and displacement/SF, IO/LS/CP 0.003/0.012/0.015, isotropic) as a copy of
+    /// another axial P hinge of the model, or of the file given for shapes when the model has none. ETABS keeps the curve
+    /// as 13 points: on each side B, the point half way from B to C, C, the point half way from C to D, D and E, mirrored
+    /// for compression (B there at -0), with A once in the middle; and the acceptance criteria as given and mirrored.</summary>
+    public void AddAxialPHinge(string name, string like, IReadOnlyList<(double Force, double Displacement)> points, double io, double ls, double cp)
+    {
+        if (points.Count != 5) throw Refused($"{points.Count} hinge points; give A to E");
+        if (points[0] != (0, 0)) throw Refused("a hinge whose point A is not (0, 0)");
+        if (!(io > 0 && io <= ls && ls <= cp)) throw Refused($"acceptance criteria {N(io)}, {N(ls)}, {N(cp)}; give IO <= LS <= CP, above 0");
+
+        var section = Model.Section(LoadsSection).Items;
+        if (section is null || section.Count <= HingePropertyList || section[HingePropertyList].Kind != Kind.List)
+            throw new InvalidDataException("The model has no hinge property list where the program keeps it.");
+        var list = section[HingePropertyList];
+        if (list.Items?.Any(h => h.Field("Name")?.Text == name) == true) throw Refused($"a second hinge property named {name}");
+        var template = Hinge(list.Items, like) ?? Hinge(shapes?.Section(LoadsSection).Items?.ElementAtOrDefault(HingePropertyList)?.Items, like)
+            ?? throw new InvalidDataException($"Neither the model nor the file given for shapes has a hinge property {like}.");
+        if (!Is(template, "HingeProperty", 3) || template.Items![HingeKindA].Number != 1 || template.Items[HingeKindB].Number != 2)
+            throw Refused($"a hinge like {like}, which is not an axial P hinge of the proven format");
+        var nonlinear = template.Field("Nonlinear");
+        if (nonlinear is null || !Is(nonlinear, "HingeNonlinearProperty", 5) || nonlinear.Field("IsSymmetric")?.Number != 1 || nonlinear.Field("NPoints")?.Number != 13)
+            throw Refused($"a hinge like {like}, which is not symmetric with 13 curve points");
+
+        var hinge = Fresh(template);
+        SetText(hinge.Field("Name")!, name);
+        var curve = hinge.Field("Nonlinear")!.Field("Curves")?.Items?.FirstOrDefault();
+        if (curve is null || !Is(curve, "HingeSSCurve", 2)) throw NoTemplate("a hinge's curve");
+
+        (double F, double D) b = points[1], c = points[2], d = points[3], e = points[4];
+        (double F, double D) Half((double F, double D) p, (double F, double D) q) => ((p.F + q.F) / 2, (p.D + q.D) / 2);
+        var side = new[] { b, Half(b, c), c, Half(c, d), d, e };
+        var all = Enumerable.Reverse(side).Select(p => (F: -p.F, D: -p.D)).Append((F: 0.0, D: 0.0)).Concat(side).ToList();
+        Doubles(curve.Field("Displacement")!, all.Select(p => p.D));
+        Doubles(curve.Field("Force")!, all.Select(p => p.F));
+        Doubles(curve.Field("PositiveAcceptance")!, [io, ls, cp]);
+        Doubles(curve.Field("NegativeAcceptance")!, [-io, -ls, -cp]);
+
+        (list.Items ??= []).Add(hinge);
+        Changed();
+
+        static Value? Hinge(List<Value>? hinges, string like) => hinges?.FirstOrDefault(h => h.Field("Name")?.Text == like);
+    }
+
+    /// <summary>Assigns ETABS's automatic ASCE 41-17 hinge to a concrete frame at a relative distance, every other field
+    /// as the program gives it: M3 on a beam ("Concrete Beam" table) or P-M2-M3 on a column ("Concrete Column"), as 410
+    /// of edit series 4 did on beam 31 at 0.1 and 410b on column 1 at 0.9. ETABS keeps the hinge in a list of the frame's
+    /// hinge record, with their count beside it: a copy of the frame's own default hinge (the record after the
+    /// overwrites), its first eight bytes FF FF FF FF 0 0 0 0, the next 6, the relative distance, the next four values and
+    /// the last 0, and in its ASCE 41-17 record the table (1 concrete beam, 2 concrete column) and the degree of freedom
+    /// (2 M3, 6 P-M2-M3). Further hinges on a frame follow the first (N04). Other degrees of freedom, steel frames and user hinges are refused
+    /// until a save of ETABS's shows them.</summary>
+    public void AddFrameHinge(string frame, double relativeDistance, string dof)
+    {
+        if (!(relativeDistance >= 0 && relativeDistance <= 1)) throw Refused($"a hinge at relative distance {N(relativeDistance)}; give 0 to 1");
+        var record = FindFrame(frame);
+        var f = record.Items!;
+        var (table, code) = (f[FKind].Number, dof) switch
+        {
+            (BeamKind, "M3") => (1, 2),
+            (ColumnKind, "P-M2-M3" or "PM2M3") => (2, 6),
+            _ => throw Refused($"the {dof} hinge on frame {frame}, a {(f[FKind].Number == BeamKind ? "beam" : f[FKind].Number == ColumnKind ? "column" : "brace")}; the series proved M3 on a beam and P-M2-M3 on a column"),
+        };
+        var sections = PropertyList("FrameSections", "the frame section list");
+        var section = sections.ElementAtOrDefault((int)f[FSection].Number - 1) ?? throw NoTemplate($"frame {frame}'s section");
+        var materials = PropertyList("Materials", "the material list");
+        if (materials.ElementAtOrDefault((int)section.Items![MaterialOfSection].Number - 1)?.Field("Type")?.Number != 2)
+            throw Refused($"a hinge on frame {frame}, whose section {section.Field("Name")!.Text} is not of a concrete; the series proved concrete frames only");
+
+        var hinge = f[FHinge];
+        if (!Is(hinge, "FrameHingeAssign", 2)) throw NoTemplate($"frame {frame}'s hinge record");
+        var h = hinge.Items!;
+        var list = hinge.Field("Hinges");
+        var own = hinge.Field("Property");
+        if (list is null || own is null || !Is(own, "HingeProperty", 10) || h[HingeCount].Kind != Kind.Int32)
+            throw NoTemplate($"frame {frame}'s hinge record of the 23.2 layout, with its list and its own default hinge");
+        var held = list.Items ?? [];
+        if (h[HingeCount].Number != held.Count) throw NoTemplate($"frame {frame}'s hinge count {N(h[HingeCount].Number)} beside a list of {held.Count}");
+
+        var item = AutoHinge(own, relativeDistance, table, code) ?? throw NoTemplate($"frame {frame}'s default hinge's ASCE 41-17 record");
+        // A further hinge goes after the frame's others, the count beside the list going up (N04, 2026-12-05: B608 with
+        // M3 at 0.05 and 0.95, two copies of the same record but for the distance).
+        list.Items = [.. held, Named(item, null)];
+        h[HingeCount].Number = held.Count + 1;
+        Changed();
+    }
+
+    /// <summary>ETABS's automatic ASCE 41-17 hinge on a frame, from the frame's own default hinge (its hinge record's
+    /// Property): table 1 concrete beam or 2 concrete column, degree of freedom 2 M3 or 6 P-M2-M3. Null when the default
+    /// hinge has no ASCE 41-17 record.</summary>
+    internal static Value? AutoHinge(Value own, double relativeDistance, int table, int code)
+    {
+        var item = own.Clone();
+        var p = item.Items!;
+        p[0].Bytes = [0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0, 0];
+        SetDouble(p[1], 0); p[1].Bytes[0] = 6;
+        SetDouble(p[2], relativeDistance);
+        SetDouble(p[3], 0);
+        p[5].Number = 0;
+        SetDouble(p[6], 0);
+        SetDouble(p[7], 0);
+        p[^1].Number = 0;
+        var asce = item.Field("ASCE4117");
+        if (asce is null || !Is(asce, "HingeASCE4117", 5)) return null;
+        asce.Items![0].Number = table;
+        asce.Items[1].Number = code;
+        return item;
+    }
+
+    /// <summary>The automatic hinges a frame's hinge record holds, as (column, relative distance), when every one of them
+    /// is the ASCE 41-17 hinge <see cref="AutoHinge"/> makes, value for value; null otherwise (a user hinge, other
+    /// values), so the reader writes nothing it cannot name.</summary>
+    internal static List<(bool Column, double Distance)>? AutoHinges(Value hinge)
+    {
+        if (!Is(hinge, "FrameHingeAssign", 2) || hinge.Field("Hinges")?.Items is not { Count: > 0 } held || hinge.Field("Property") is not { } own) return null;
+        var found = new List<(bool, double)>();
+        foreach (var item in held)
+        {
+            if (item.Items is not { Count: > 7 } p || item.Field("ASCE4117")?.Items is not { Count: > 1 } a) return null;
+            var (table, code) = ((int)a[0].Number, (int)a[1].Number);
+            if ((table, code) is not ((1, 2) or (2, 6))) return null;
+            if (AutoHinge(own, p[2].Double, table, code) is not { } made || !SameLeaves(made, item)) return null;
+            found.Add((table == 2, p[2].Double));
+        }
+        return found;
+    }
+
+    static bool SameLeaves(Value a, Value b)
+    {
+        if (a.Items is null || b.Items is null) return a.Items is null && b.Items is null && a.Number == b.Number && a.Bytes.AsSpan().SequenceEqual(b.Bytes);
+        return a.Items.Count == b.Items.Count && a.Items.Zip(b.Items).All(x => SameLeaves(x.First, x.Second));
+    }
+
+    // Frame@17's hinge record; FrameHingeAssign.23.05@2's count of hinges; FrameSection@19's material (1-based).
+    internal const int FHinge = 144, HingeCount = 2, MaterialOfSection = 6;
+
+    static void Doubles(Value list, IEnumerable<double> values)
+    {
+        var items = list.Items ?? throw NoTemplate($"the list {list.Name}");
+        var v = values.ToList();
+        if (v.Count != items.Count) throw NoTemplate($"{v.Count} values in {list.Name}, which holds {items.Count}");
+        for (var k = 0; k < v.Count; k++) SetDouble(items[k], v[k]);
+    }
+}

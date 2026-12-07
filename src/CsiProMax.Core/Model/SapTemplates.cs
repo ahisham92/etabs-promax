@@ -17,7 +17,7 @@ public static class SapTemplates
 {
     /// <summary>The template keys, as the new_model tool takes them.</summary>
     public static readonly string[] Kinds =
-        ["sap_2d_trusses", "sap_3d_trusses", "sap_2d_frames", "sap_3d_frames", "sap_wall", "sap_flat_slab", "sap_shells", "sap_staircases", "sap_storage", SapUnderground.Kind];
+        ["sap_2d_trusses", "sap_3d_trusses", "sap_2d_frames", "sap_3d_frames", "sap_wall", "sap_flat_slab", "sap_shells", "sap_staircases", "sap_storage", SapUnderground.Kind, SapPipesPlates.Kind];
 
     /// <summary>Each template's types, as its form's type list has them.</summary>
     public static readonly Dictionary<string, string[]> Types = new()
@@ -32,6 +32,7 @@ public static class SapTemplates
         ["sap_staircases"] = ["Staircase 1", "Staircase 2", "Spiral Staircase"],
         ["sap_storage"] = ["Water Tower Type 1", "Water Tower Type 2", "Circular Silo"],
         [SapUnderground.Kind] = SapUnderground.Types,
+        [SapPipesPlates.Kind] = SapPipesPlates.Types,
     };
 
     /// <summary>What the template form holds: its type, its boxes by key (lengths in m, angles in degrees), its section
@@ -74,6 +75,7 @@ public static class SapTemplates
         var type = types.FirstOrDefault(t => t.Equals(f.Type, StringComparison.OrdinalIgnoreCase)) ?? (string.IsNullOrWhiteSpace(f.Type) ? types[0]
             : throw new ArgumentException($"The {kind[4..].Replace('_', ' ')} type is one of {string.Join(", ", types)}, not '{f.Type}'."));
         if (kind == SapUnderground.Kind) return SapUnderground.Build(f, type);
+        if (kind == SapPipesPlates.Kind) return SapPipesPlates.Build(f, type);
         var m = ModelEdit.New(string.IsNullOrWhiteSpace(f.Title) ? "Model" : f.Title.Trim());
         m.Target = "sap2000";
         var g = new Geo();

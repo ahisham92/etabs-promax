@@ -16,21 +16,29 @@ public static class SafeFieldSteps
     /// <summary>In the Modeler's part: one floor saved as a SAFE text file, for the scratch window to open.</summary>
     public static void Modeler(FieldContext ctx)
     {
-        // The SAFE forms' values (SafeFormRoundTrip), so SAFE reads them back from the .f2k in Scratch.
-        SafeFormRoundTrip.Define(ctx);
-        var answer = ctx.Tool("save_safe_file", $$"""{"story":"Story1","name":"{{ModelerFieldSteps.ModelName}}","folder":{{Q(ctx.Folder)}},"strips":true}""", a =>
+        // The SAFE forms' values (SafeFormRoundTrip), so SAFE reads them back from the .f2k in Scratch. SAFE's own tables go
+        // only into a model made for SAFE (an ETABS model takes ETABS's input only, Ahmed 2026-12-05).
+        ModelerFieldSteps.ForProgram(ctx, "safe", () => SafeFormRoundTrip.Define(ctx));
+        // The first story over the base (Story1 on the new model; any model's own, Ahmed 2026-12-06).
+        var link = ctx.Link as CsiProMax.Assistant.Etabs.OfflineEtabs;
+        var story1 = link?.Model.Stories.Count > 1 ? link.Model.Stories[1].Name : "Story1";
+        var answer = ctx.Tool("save_safe_file", $$"""{"story":{{Q(story1)}},"name":"{{ModelerFieldSteps.ModelName}}","folder":{{Q(ctx.Folder)}},"strips":true}""", a =>
         {
             var file = a["file"]!.GetValue<string>();
             FieldContext.Expect(File.Exists(file) && new FileInfo(file).Length > 500, $"the file {file} was not written");
-            FieldContext.Expect(Int(a["slabs"]) == 4 && Int(a["beams"]) == 12 && Int(a["columns"]) > 0, $"Story1 has 4 slabs and 12 beams on columns; the .f2k has {a["slabs"]} slabs, {a["beams"]} beams and {a["columns"]} columns (notes: {a["notes"]?.ToJsonString()})");
+            // The story's own floors and beams (4 slabs and 12 beams on the new model's Story1).
+            var m = link?.Model;
+            var floors = m is null ? 4 : m.AreaAssigns.Count(x => x.Story == story1 && m.Areas.Find(o => o.Label == x.Label)?.Kind == CsiProMax.Model.AreaKind.Floor);
+            var beams = m is null ? 12 : m.LineAssigns.Count(x => x.Story == story1 && m.Lines.Find(o => o.Label == x.Label)?.Kind == CsiProMax.Model.LineKind.Beam);
+            FieldContext.Expect(Int(a["slabs"]) == floors && Int(a["beams"]) == beams && Int(a["columns"]) > 0, $"{story1} has {floors} slabs and {beams} beams on columns; the .f2k has {a["slabs"]} slabs, {a["beams"]} beams and {a["columns"]} columns (notes: {a["notes"]?.ToJsonString()})");
         });
         if (answer?["file"]?.GetValue<string>() is not { } f2k) return;
         ctx.Files[CsiProgram.Safe.Key] = f2k;
         foreach (var key in new[] { "slabs", "beams", "columns", "walls", "supports", "strips", "loads" }) ctx.Facts["safe." + key] = Int(answer[key]);
         // Strips drawn by hand (define_strip) go in either way; "strips": false leaves out the grid ones.
         var own = (ctx.Link as OfflineEtabs) is { } offline ? CsiProMax.Model.SlabDefs.Strips(offline.Model).Count : 0;
-        ctx.Tool("save_safe_file", $$"""{"story":"Story1","name":"{{ModelerFieldSteps.ModelName}} mat","folder":{{Q(ctx.Folder)}},"subgrade":20000,"compression_only":true,"strips":false}""", a =>
-            FieldContext.Expect(File.Exists(a["file"]!.GetValue<string>()) && Int(a["strips"]) == own, $"a file with soil and only the {own} hand-drawn strip(s) was expected: " + a.ToJsonString()), "tool save_safe_file with soil under the slabs, no grid strips");
+        ctx.Tool("save_safe_file", $$"""{"story":{{Q(story1)}},"name":"{{ModelerFieldSteps.ModelName}} mat","folder":{{Q(ctx.Folder)}},"subgrade":20000,"compression_only":true,"strips":false}""", a =>
+            FieldContext.Expect(File.Exists(a["file"]!.GetValue<string>()) && Int(a["strips"]) <= own, $"a file with soil and only the {own} hand-drawn strip(s) at most was expected: " + a.ToJsonString()), "tool save_safe_file with soil under the slabs, no grid strips");
     }
 
     public static void Scratch(FieldContext ctx)

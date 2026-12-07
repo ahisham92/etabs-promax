@@ -71,14 +71,14 @@ Test("written file has the lines ETABS expects", () =>
     foreach (var expected in new[]
              {
                  "$ File model.e2k saved 11/25/2026 12:57:06 AM", "$ PROGRAM INFORMATION", "  PROGRAM  \"ETABS\"  VERSION  \"23.2.0\"", "  UNITS  \"KN\"  \"M\"  \"C\"",
-                 "  TITLE2  \"My 'tower'\"", "  PREFERENCE  MERGETOL 0.001", "  RLLF  METHOD \"ASCE7-10\"  USEDEFAULTMIN \"YES\"", "$ STORIES - IN SEQUENCE FROM TOP", "  STORY  \"Story1\"  HEIGHT  3", "  STORY  \"Base\"  ELEV  0",
+                 "  TITLE2  \"My \"\"tower\"\"\"", "  PREFERENCE  MERGETOL 0.001", "  RLLF  METHOD \"ASCE7-10\"  USEDEFAULTMIN \"YES\"", "$ STORIES - IN SEQUENCE FROM TOP", "  STORY  \"Story1\"  HEIGHT  3", "  STORY  \"Base\"  ELEV  0",
                  "  POINT  \"1\"  0  0", "  LINE  \"C1\"  COLUMN  \"1\"  \"1\"  1", "  LINE  \"B1\"  BEAM  \"1\"  \"3\"  0",
                  "  AREA  \"F1\"  FLOOR  4  \"1\"  \"3\"  \"4\"  \"2\"  0  0  0  0",
                  "  POINTASSIGN  \"1\"  \"Base\"  RESTRAINT  \"UX UY UZ RX RY RZ\"",
                  "  LINEASSIGN  \"C1\"  \"Story1\"  SECTION  \"C500x500\"  MINNUMSTA  3  AUTOMESH  \"YES\"  MESHATINTERSECTIONS  \"YES\"",
                  "  CONCRETESECTION  \"B300x600\"  LONGBARMATERIAL  \"DefaultRebar_500\"  CONFINEBARMATERIAL  \"DefaultRebar_500\"  TYPE  \"Beam\"  COVERTOP  0.06  COVERBOTTOM  0.06  ATI  0  ABI  0  ATJ  0  ABJ  0",
                  "  FRAMESECTION  \"C500x500\"  MATERIAL  \"C30/37\"  SHAPE  \"Concrete Rectangular\"  D  0.5  B  0.5",
-                 "  PROJECTINFO  MODELNAME  \"My 'tower'\"", "$ MASS SOURCE", "$ CONCRETE DESIGN PREFERENCES", "  END",
+                 "  PROJECTINFO  MODELNAME  \"My \"\"tower\"\"\"", "$ MASS SOURCE", "$ CONCRETE DESIGN PREFERENCES", "  END",
                  "  AREAASSIGN  \"F1\"  \"Story1\"  SECTION  \"S200\"  DIAPH  \"D1\"  OBJMESHTYPE  \"DEFAULT\"  ADDRESTRAINT  \"No\"  CARDINALPOINT  \"TOP\"  TRANSFORMSTIFFNESSFOROFFSETS  \"No\"",
                  "  LOADPATTERN  \"Dead\"  TYPE  \"Dead\"  SELFWEIGHT  1",
                  "  AREALOAD  \"F1\"  \"Story1\"  TYPE  \"UNIFF\"  DIR  \"GRAV\"  LC  \"Live\"  FVAL  3",
@@ -997,6 +997,7 @@ Test("plug-in: the assistant is started with the dotnet ETABS runs on", () =>
 foreach (var (name, body) in SafeTests.All()) Test(name, body);
 foreach (var (name, body) in RunMonitorTests.All()) Test(name, body);
 foreach (var (name, body) in CsiToolsTests.All()) Test(name, body);
+foreach (var (name, body) in ToolProgramsTests.All()) Test(name, body);
 foreach (var (name, body) in DesktopMcpTests.All()) Test(name, body);
 foreach (var (name, body) in CsiFieldStepsTests.All()) Test(name, body);
 foreach (var (name, body) in TesterBugTests.All()) Test(name, body);
@@ -1180,16 +1181,59 @@ foreach (var (name, body) in FuzzTests.All()) Test(name, body);
 foreach (var (name, body) in KeptPlugInsTests.All()) Test(name, body);
 foreach (var (name, body) in StabilityTests.All()) Test(name, body);
 foreach (var (name, body) in FieldRun048Tests.All()) Test(name, body);
+foreach (var (name, body) in OlderVersionFieldTests.All()) Test(name, body);
 foreach (var (name, body) in FieldQuietTests.All()) Test(name, body);
 foreach (var (name, body) in TeamLibraryTests.All()) Test(name, body);
 foreach (var (name, body) in ChatDefaultsTests.All()) Test(name, body);
 foreach (var (name, body) in FileTypeTests.All()) Test(name, body);
+foreach (var (name, body) in YResultsTests.All()) Test(name, body);
 foreach (var (name, body) in EtabsFileMenuTests.All()) Test(name, body);
 foreach (var (name, body) in ProgramFileTests.All()) Test(name, body);
+foreach (var (name, body) in ModellingCaptureTests.All()) Test(name, body);
 foreach (var (name, body) in EdbEditsTests.All()) Test(name, body);
+foreach (var (name, body) in EdbEditsHingeTests.All()) Test(name, body);
+foreach (var (name, body) in EdbEditsSectionDesignerTests.All()) Test(name, body);
+foreach (var (name, body) in EdbEditsTargetsTests.All()) Test(name, body);
+foreach (var (name, body) in EdbEditsBigTestTests.All()) Test(name, body);
+foreach (var (name, body) in EdbSaveTests.All()) Test(name, body);
+foreach (var (name, body) in EdbAssignRowsTests.All()) Test(name, body);
+foreach (var (name, body) in EngineE2kReopenTests.All()) Test(name, body);
+foreach (var (name, body) in EdbSaveHingeTests.All()) Test(name, body);
+foreach (var (name, body) in EdbSaveToolTests.All()) Test(name, body);
+foreach (var (name, body) in EdbSaveFormRowsTests.All()) Test(name, body);
+foreach (var (name, body) in EdbTrapezoidTests.All()) Test(name, body);
+foreach (var (name, body) in EdbLayeredTests.All()) Test(name, body);
+foreach (var (name, body) in EdbSmallSampleTests.All()) Test(name, body);
+foreach (var (name, body) in EdbWallAutoSelectTests.All()) Test(name, body);
+foreach (var (name, body) in EdbLinearLinkTests.All()) Test(name, body);
+foreach (var (name, body) in EdbNewSlabSectionTests.All()) Test(name, body);
+foreach (var (name, body) in EdbEveryOptionTests.All()) Test(name, body);
+foreach (var (name, body) in EdbSaveProbe.All()) Test(name, body);
+foreach (var (name, body) in EdbSaveAnalysisTests.All()) Test(name, body);
+foreach (var (name, body) in EdbFormRowsTests.All()) Test(name, body);
+foreach (var (name, body) in EdbSaveObjects2Tests.All()) Test(name, body);
+foreach (var (name, body) in EdbSaveSteelLoadsTests.All()) Test(name, body);
+foreach (var (name, body) in EdbSaveReverseTests.All()) Test(name, body);
+foreach (var (name, body) in EdbSaveNonprismaticTests.All()) Test(name, body);
+foreach (var (name, body) in EdbSaveSdCopyTests.All()) Test(name, body);
+foreach (var (name, body) in EdbSaveDesignPrefsTests.All()) Test(name, body);
+foreach (var (name, body) in EdbSaveLateralTests.All()) Test(name, body);
+foreach (var (name, body) in EdbSaveAutoLoadRowsTests.All()) Test(name, body);
+foreach (var (name, body) in EdbSaveNotionalTests.All()) Test(name, body);
+foreach (var (name, body) in EdbSaveCutFloorVibTests.All()) Test(name, body);
+foreach (var (name, body) in EdbSaveTendonTests.All()) Test(name, body);
+foreach (var (name, body) in EdbSaveTablesProbe.All()) Test(name, body);
+foreach (var (name, body) in SdbSaveTests.All()) Test(name, body);
+foreach (var (name, body) in Safe20FdbTests.All()) Test(name, body);
+foreach (var (name, body) in SdbSaveSweep.All()) Test(name, body);
+foreach (var (name, body) in SdbButtonTests.All()) Test(name, body);
+foreach (var (name, body) in SdbButtonList.All()) Test(name, body);
 foreach (var (name, body) in EdbModelTests.All()) Test(name, body);
 foreach (var (name, body) in SdbModelTests.All()) Test(name, body);
 foreach (var (name, body) in SdbEditsTests.All()) Test(name, body);
+foreach (var (name, body) in SdbCommandCaptureTests.All()) Test(name, body);
+foreach (var (name, body) in SdbSolidTests.All()) Test(name, body);
+foreach (var (name, body) in SdbKindCaptureTests.All()) Test(name, body);
 
 var failed = 0;
 // ---- SAP2000 ----
@@ -1987,6 +2031,8 @@ if (Environment.GetEnvironmentVariable("CPM_TESTS") is { Length: > 0 } only) tes
 // CPM_ONLY=words runs only the tests whose name has those words in it (while fixing; the full run is the default).
 var onlyTests = Environment.GetEnvironmentVariable("CPM_ONLY");
 if (!string.IsNullOrEmpty(onlyTests)) tests = tests.Where(t => onlyTests.Split("|").Any(w => t.Name.Contains(w, StringComparison.OrdinalIgnoreCase))).ToList();
+// CPM_LIST=1 prints the tests that would run and stops (the total of checks before a run, Ahmed 2026-12-06).
+if (Environment.GetEnvironmentVariable("CPM_LIST") == "1") { foreach (var (name, _) in tests) Console.WriteLine(name); Console.WriteLine($"{tests.Count} tests"); return 0; }
 foreach (var (name, body) in tests)
 {
     try { body(); Console.WriteLine($"ok    {name}"); }

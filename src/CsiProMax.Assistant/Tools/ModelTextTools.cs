@@ -200,6 +200,20 @@ public static class ModelTextTools
         if (to.Title.Length == 0) to.Title = from.Title;
         // What the .e2k has no place for (SAP2000 constraints and moving loads, SAFE strips) is not in the text.
         to.Extras ??= from.Extras;
+        // Nor the program, ETABS's own table rows, the kept tables, the Modeler's work planes, or the program's file the
+        // model was read from: an edit of the text keeps them, so the Engine saves the edit into that .EDB (or .SDB) as the
+        // difference from the file, like any other command (Ahmed 2026-12-05, every Engine button writes the program's
+        // file directly; edit_model_text was "not on the .EDB" in the every-command test).
+        // Only for a model read from the program's own file: a model from a text file is its text alone, as before
+        // (the edit-carry test's SAP2000 and SAFE samples).
+        if (from.OpenedFrom is null) return;
+        to.Target = from.Target;
+        to.DefinitionTables ??= from.DefinitionTables;
+        to.Kept ??= from.Kept;
+        to.Carried ??= from.Carried;
+        to.Source ??= from.Source;
+        to.WorkPlanes ??= from.WorkPlanes;
+        to.OpenedFrom ??= from.OpenedFrom;
     }
 
     private static JsonObject Changes(StructuralModel a, StructuralModel b)
