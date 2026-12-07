@@ -1,0 +1,5 @@
+LoadPat,Dir,PercentEcc,PeriodCalc,CtAndX,UserT,UserZ,MaxZ,MinZ,R,Omega,Cd,I,AccOption,Latitude,Longitude,ZipCode,Ss,S1,TL,SiteClass,Fa,Fv
+EQ-X2,X,-0.053,Prog Calc,0.016ft, 0.9,,No,,,4,3,4.5,1.5,User,,,,0.254,0.073,8,B,1,1
+EQ-X1,X,0.06,Prog Calc,0.016ft, 0.9,,No,,,4,3,4.5,1.5,User,,,,0.254,0.073,8,B,1,1
+EQ-Y1,Y,0.07,Prog Calc,0.016ft, 0.9,,No,,,4,3,4.5,1.5,User,,,,0.254,0.073,8,B,1,1
+EQ-Y2,Y,-0.063,Prog Calc,0.016ft, 0.9,,No,,,4,3,4.5,1.5,User,,,,0.254,0.073,8,B,1,1

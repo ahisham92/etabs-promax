@@ -1,0 +1,2 @@
+Case,ModeType,MaxNumModes,MinNumModes,EigenShift,EigenCutoff,EigenTol,AutoShift
+MODAL,Eigen,12,1,0,0,1E-09,Yes

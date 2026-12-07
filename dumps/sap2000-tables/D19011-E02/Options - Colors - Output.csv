@@ -1,0 +1,4 @@
+DeviceType,Contour1,Contour2,Contour3,Contour4,Contour5,Contour6,Contour7,Contour8,Contour9,Contour10,Contour11,Contour12,Contour13,Contour14,Contour15,Transpare,Ratio1,Ratio2,Ratio3,Ratio4,Ratio5,RatioNotD,RatioNotC,RatioVal1,RatioVal2,RatioVal3,RatioVal4,DFillPos,DFillNeg,DFillRPos,DFillRNeg
+Screen,13107400,6553828,Red,16639,Orange,43775,54527,Yellow,65408,Green,8453888,Cyan,16755200,16733440,Blue,0.5,Cyan,Green,Yellow,Orange,Red,Gray4,Red,0.5,0.7,0.9,1,Blue,Red,Green,Green
+Printer,Black,3158064,4210752,5263440,6316128,7368816,Gray8Dark,Gray7,Gray6,Gray5,Gray4,Gray3,Gray2,Gray1Light,White,0,Gray2,Gray4,Gray8Dark,4210752,Black,Gray4,Black,0.5,0.7,0.9,1,Gray8Dark,Gray8Dark,4210752,4210752
+Color Printer,13107400,6553828,Red,16639,Orange,43775,54527,Yellow,65408,Green,8453888,Cyan,16755200,16733440,Blue,0,Cyan,Green,Yellow,Orange,Red,Gray4,Red,0.5,0.7,0.9,1,Blue,Red,Green,Green

@@ -1,0 +1,126 @@
+new_model	real model	the .SDB read in place of a new model
+add_concrete	WRITTEN	Saved 1 change(s) into cpm-commands-64fce7c3.sdb (20.7 s)
+add_section	WRITTEN	Saved 1 change(s) into cpm-commands-64fce7c3.sdb (22.0 s)
+add_section	WRITTEN	Saved 1 change(s) into cpm-commands-64fce7c3.sdb (21.7 s)
+add_section	WRITTEN	Saved 1 change(s) into cpm-commands-64fce7c3.sdb (20.4 s)
+add_section	WRITTEN	Saved 1 change(s) into cpm-commands-64fce7c3.sdb (22.4 s)
+add_stories	WRITTEN	Saved 1 change(s) into cpm-commands-64fce7c3.sdb (20.6 s)
+add_grids	WRITTEN	Saved 2 change(s) into cpm-commands-64fce7c3.sdb (22.7 s)
+add_walls	WRITTEN	Saved 4 change(s) into cpm-commands-64fce7c3.sdb (22.0 s)
+set_supports	WRITTEN	Saved 42 change(s) into cpm-commands-64fce7c3.sdb (21.8 s)
+set_supports	WRITTEN	Saved 42 change(s) into cpm-commands-64fce7c3.sdb (21.6 s)
+set_supports	WRITTEN	Saved 1 change(s) into cpm-commands-64fce7c3.sdb (19.9 s)
+set_supports	WRITTEN	Saved 1 change(s) into cpm-commands-64fce7c3.sdb (20.2 s)
+add_load_pattern	WRITTEN	Saved 1 change(s) into cpm-commands-64fce7c3.sdb (20.1 s)
+add_combination	WRITTEN	Saved 1 change(s) into cpm-commands-64fce7c3.sdb (20.7 s)
+set_model_program	NO CHANGE	the command changed nothing in the model, so its save was not tested
+set_model_program	NO CHANGE	the command changed nothing in the model, so its save was not tested
+define_stories	WRITTEN	Saved 1 change(s) into cpm-commands-64fce7c3.sdb (19.9 s)
+define_material	WRITTEN	Saved 1 change(s) into cpm-commands-64fce7c3.sdb (21.0 s)
+define_material	WRITTEN	Saved 2 change(s) into cpm-commands-64fce7c3.sdb (20.6 s)
+define_frame_section	WRITTEN	Saved 1 change(s) into cpm-commands-64fce7c3.sdb (21.0 s)
+define_frame_section	REFUSED	read back: only in the Engine: FRAME SECTION PROPERTIES 13 - TIME DEPENDENT: AutoSFSize=1   SectionName=CPM-B300   TypeSize=AUTO
+define_shell_section	WRITTEN	Saved 1 change(s) into cpm-commands-64fce7c3.sdb (21.1 s)
+define_shell_section	WRITTEN	Saved 2 change(s) into cpm-commands-64fce7c3.sdb (23.7 s)
+define_load_pattern	WRITTEN	Saved 1 change(s) into cpm-commands-64fce7c3.sdb (21.7 s)
+define_load_pattern	WRITTEN	Saved 3 change(s) into cpm-commands-64fce7c3.sdb (20.8 s)
+define_work_plane	DROPPED	the Engine's model changed (workPlanes) but nothing was written
+define_work_plane	DROPPED	the Engine's model changed (workPlanes) but nothing was written
+delete_definition	WRITTEN	Saved 1 change(s) into cpm-commands-64fce7c3.sdb (22.0 s)
+delete_definition	WRITTEN	Saved 2 change(s) into cpm-commands-64fce7c3.sdb (20.5 s)
+delete_definition	WRITTEN	Saved 1 change(s) into cpm-commands-64fce7c3.sdb (19.3 s)
+add_braces	WRITTEN	Saved 2 change(s) into cpm-commands-64fce7c3.sdb (20.8 s)
+add_joints	WRITTEN	Saved 1 change(s) into cpm-commands-64fce7c3.sdb (20.0 s)
+define_rebar_size	WRITTEN	Saved 4 change(s) into cpm-commands-64fce7c3.sdb (22.3 s)
+define_frame_rebar	WRITTEN	Saved 1 change(s) into cpm-commands-64fce7c3.sdb (20.8 s)
+set_lateral_load	WRITTEN	Saved 7000 change(s) into cpm-commands-64fce7c3.sdb (27.7 s)
+set_lateral_load	WRITTEN	Saved 6998 change(s) into cpm-commands-64fce7c3.sdb (27.3 s)
+set_lateral_load	WRITTEN	Saved 6998 change(s) into cpm-commands-64fce7c3.sdb (26.3 s)
+set_lateral_load	WRITTEN	Saved 6998 change(s) into cpm-commands-64fce7c3.sdb (26.7 s)
+set_lateral_load	WRITTEN	Saved 6998 change(s) into cpm-commands-64fce7c3.sdb (27.6 s)
+set_lateral_load	WRITTEN	Saved 6998 change(s) into cpm-commands-64fce7c3.sdb (26.9 s)
+set_lateral_load	DROPPED	the Engine's model changed (loadPatterns, pointLoads) but nothing was written
+set_lateral_load	WRITTEN	Saved 6998 change(s) into cpm-commands-64fce7c3.sdb (27.1 s)
+set_lateral_load	DROPPED	the Engine's model changed (loadPatterns, pointLoads) but nothing was written
+set_lateral_load	WRITTEN	Saved 6998 change(s) into cpm-commands-64fce7c3.sdb (26.2 s)
+set_lateral_load	DROPPED	the Engine's model changed (loadPatterns, pointLoads) but nothing was written
+set_lateral_load	DROPPED	the Engine's model changed (loadPatterns) but nothing was written
+set_lateral_load	DROPPED	the Engine's model changed (loadPatterns) but nothing was written
+set_lateral_load	WRITTEN	Saved 6998 change(s) into cpm-commands-64fce7c3.sdb (27.6 s)
+set_lateral_load	DROPPED	the Engine's model changed (loadPatterns, pointLoads) but nothing was written
+set_lateral_load	WRITTEN	Saved 6998 change(s) into cpm-commands-64fce7c3.sdb (22.9 s)
+set_lateral_load	DROPPED	the Engine's model changed (loadPatterns) but nothing was written
+set_lateral_load	DROPPED	the Engine's model changed (loadPatterns) but nothing was written
+set_lateral_load	DROPPED	the Engine's model changed (loadPatterns) but nothing was written
+set_lateral_load	DROPPED	the Engine's model changed (loadPatterns) but nothing was written
+set_lateral_load	WRITTEN	Saved 6998 change(s) into cpm-commands-64fce7c3.sdb (23.8 s)
+set_lateral_load	DROPPED	the Engine's model changed (loadPatterns, pointLoads) but nothing was written
+set_lateral_load	DROPPED	the Engine's model changed (loadPatterns) but nothing was written
+set_lateral_load	WRITTEN	Saved 6998 change(s) into cpm-commands-64fce7c3.sdb (28.0 s)
+set_lateral_load	WRITTEN	Saved 6998 change(s) into cpm-commands-64fce7c3.sdb (22.7 s)
+set_lateral_load	DROPPED	the Engine's model changed (loadPatterns) but nothing was written
+set_lateral_load	DROPPED	the Engine's model changed (loadPatterns) but nothing was written
+set_lateral_load	DROPPED	the Engine's model changed (loadPatterns) but nothing was written
+set_lateral_load	WRITTEN	Saved 6998 change(s) into cpm-commands-64fce7c3.sdb (26.6 s)
+set_lateral_load	DROPPED	the Engine's model changed (loadPatterns, pointLoads) but nothing was written
+set_lateral_load	WRITTEN	Saved 1 change(s) into cpm-commands-64fce7c3.sdb (23.4 s)
+set_lateral_load	DROPPED	the Engine's model changed (loadPatterns) but nothing was written
+set_lateral_load	DROPPED	the Engine's model changed (loadPatterns) but nothing was written
+set_lateral_load	DROPPED	the Engine's model changed (loadPatterns) but nothing was written
+set_lateral_load	DROPPED	the Engine's model changed (loadPatterns) but nothing was written
+set_lateral_load	DROPPED	the Engine's model changed (loadPatterns) but nothing was written
+set_lateral_load	DROPPED	the Engine's model changed (loadPatterns) but nothing was written
+set_lateral_load	DROPPED	the Engine's model changed (loadPatterns) but nothing was written
+set_lateral_load	DROPPED	the Engine's model changed (loadPatterns) but nothing was written
+set_lateral_load	DROPPED	the Engine's model changed (loadPatterns) but nothing was written
+set_lateral_load	DROPPED	the Engine's model changed (loadPatterns) but nothing was written
+set_lateral_load	DROPPED	the Engine's model changed (loadPatterns) but nothing was written
+set_lateral_load	DROPPED	the Engine's model changed (loadPatterns) but nothing was written
+set_lateral_load	DROPPED	the Engine's model changed (loadPatterns) but nothing was written
+set_lateral_load	DROPPED	the Engine's model changed (loadPatterns) but nothing was written
+delete_definition	WRITTEN	Saved 7000 change(s) into cpm-commands-64fce7c3.sdb (22.9 s)
+delete_definition	WRITTEN	Saved 2 change(s) into cpm-commands-64fce7c3.sdb (19.4 s)
+define_function	WRITTEN	Saved 1 change(s) into cpm-commands-64fce7c3.sdb (17.8 s)
+define_function	WRITTEN	Saved 1 change(s) into cpm-commands-64fce7c3.sdb (19.5 s)
+define_function	WRITTEN	Saved 1 change(s) into cpm-commands-64fce7c3.sdb (19.9 s)
+define_function	WRITTEN	Saved 1 change(s) into cpm-commands-64fce7c3.sdb (20.6 s)
+define_function	WRITTEN	Saved 1 change(s) into cpm-commands-64fce7c3.sdb (18.1 s)
+define_function	WRITTEN	Saved 1 change(s) into cpm-commands-64fce7c3.sdb (21.1 s)
+define_function	WRITTEN	Saved 1 change(s) into cpm-commands-64fce7c3.sdb (21.3 s)
+define_function	WRITTEN	Saved 1 change(s) into cpm-commands-64fce7c3.sdb (20.4 s)
+define_table_rows	DROPPED	the Engine's model changed (table Link Property Definitions 02 - Linear) but nothing was written
+define_table_rows	REFUSED	read back: only in the file: LINK PROPERTY DEFINITIONS 01 - GENERAL: Color=GRAY8DARK   DefArea=1   DefLength=1   Link=CPM-SLLIN   LinkType=LINEAR   Mass=0   PDM2I=0   PDM2J=0   PDM3I=0   PDM3J=0   RotInert1=0   RotInert2=0   RotInert3=0   StiffDFact=1   Weight=0 || read back: only in the Engine: LINK PROPERTY DEFINITIONS 01 - GENERAL: Color=GRAY8DARK   DefArea=1   DefLength=1   Link=CPM-SLLIN   LinkType=LINEAR   Mass=0.5   PDM2I=0   PDM2J=0   PDM3I=0   PDM3J=0   RotInert1=0   RotInert2=0   RotInert3=0   StiffDFact=1   Weight=4.9
+define_table_rows	REFUSED	the Engine's row LINK PROPERTY DEFINITIONS 07 - RUBBER ISOLATOR: DOF=U1   Fixed=NO   Link=CPM-SLRUB   NonLinear=NO   TransKE=100000 is not written into the .SDB yet || the Engine's row LINK PROPERTY DEFINITIONS 07 - RUBBER ISOLATOR: DJ=0   DOF=U2   Fixed=NO   Link=CPM-SLRUB   NonLinear=YES   Ratio=0.1   TransCE=0   TransK=12000   TransKE=1200   TransYield=150 is not written into the .SDB yet
+define_table_rows	REFUSED	link property CPM-SLRUB (Rubber Isolator) is not written into the .SDB by the Engine yet
+define_table_rows	REFUSED	the Engine's row LINK PROPERTY DEFINITIONS 04 - DAMPER: CExp=0.5   DOF=U1   Fixed=NO   Link=CPM-SLDMP   NonLinear=YES   TransC=300   TransCE=0   TransK=50000   TransKE=0 is not written into the .SDB yet
+define_table_rows	REFUSED	link property CPM-SLDMP (Damper - Exponential) is not written into the .SDB by the Engine yet
+define_table_rows	REFUSED	the Engine's row HINGES DEF 01 - OVERVIEW: AssignHinge=NO   Behavior=DEFORMATION CONTROLLED   DOFType=M3   HingeName=CPM-FH1 is not written into the .SDB yet
+define_table_rows	REFUSED	the Engine's row HINGES DEF 02 - NONINTERACTING - DEFORM CONTROL - GENERAL: AssignHinge=NO   BeyondE=DROPS TO ZERO   DOFType=M3   FDType=MOMENT-ROTATION   HingeName=CPM-FH1   HysType=ISOTROPIC   Symmetric=YES   UseYldDispl=YES   UseYldForce=YES is not written into the .SDB yet
+define_table_rows	REFUSED	the Engine's row HINGES DEF 03 - NONINTERACTING - DEFORM CONTROL - FORCE-DEFORM: AssignHinge=NO   Displ=-8   DOFType=M3   FDPoint=E-   Force=-0.2   HingeName=CPM-FH1 is not written into the .SDB yet || the Engine's row HINGES DEF 03 - NONINTERACTING - DEFORM CONTROL - FORCE-DEFORM: AssignHinge=NO   Displ=-6   DOFType=M3   FDPoint=D-   Force=-0.2   HingeName=CPM-FH1 is not written into the .SDB yet || the Engine's row HINGES DEF 03 - NONINTERACTING - DEFORM CONTROL - FORCE-DEFORM: AssignHinge=NO   Displ=-6   DOFType=M3   FDPoint=C-   Force=-1.25   HingeName=CPM-FH1 is not written into the .SDB yet || the Engine's row HINGES DEF 03 - NONINTERACTING - DEFORM CONTROL - FORCE-DEFORM: AssignHinge=NO   Displ=0   DOFType=M3   FDPoint=B-   Force=-1   HingeName=CPM-FH1 is not written into the .SDB yet || the Engine's row HINGES DEF 03 - NONINTERACTING - DEFORM CONTROL - FORCE-DEFORM: AssignHinge=NO   Displ=0   DOFType=M3   FDPoint=A   Force=0   HingeName=CPM-FH1 is not written into the .SDB yet || the Engine's row HINGES DEF 03 - NONINTERACTING - DEFORM CONTROL - FORCE-DEFORM: AssignHinge=NO   Displ=0   DOFType=M3   FDPoint=B   Force=1   HingeName=CPM-FH1 is not written into the .SDB yet || the Engine's row HINGES DEF 03 - NONINTERACTING - DEFORM CONTROL - FORCE-DEFORM: AssignHinge=NO   Displ=6   DOFType=M3   FDPoint=C   Force=1.25   HingeName=CPM-FH1 is not written into the .SDB yet || the Engine's row HINGES DEF 03 - NONINTERACTING - DEFORM CONTROL - FORCE-DEFORM: AssignHinge=NO   Displ=6   DOFType=M3   FDPoint=D   Force=0.2   HingeName=CPM-FH1 is not written into the .SDB yet || the Engine's row HINGES DEF 03 - NONINTERACTING - DEFORM CONTROL - FORCE-DEFORM: AssignHinge=NO   Displ=8   DOFType=M3   FDPoint=E   Force=0.2   HingeName=CPM-FH1 is not written into the .SDB yet
+define_table_rows	REFUSED	the Engine's row HINGES DEF 04 - NONINTERACTING - DEFORM CONTROL - ACCEPTANCE: ACNeg=-2   ACPoint=IO   ACPos=2   AssignHinge=NO   DOFType=M3   HingeName=CPM-FH1 is not written into the .SDB yet || the Engine's row HINGES DEF 04 - NONINTERACTING - DEFORM CONTROL - ACCEPTANCE: ACNeg=-4   ACPoint=LS   ACPos=4   AssignHinge=NO   DOFType=M3   HingeName=CPM-FH1 is not written into the .SDB yet || the Engine's row HINGES DEF 04 - NONINTERACTING - DEFORM CONTROL - ACCEPTANCE: ACNeg=-6   ACPoint=CP   ACPos=6   AssignHinge=NO   DOFType=M3   HingeName=CPM-FH1 is not written into the .SDB yet
+define_table_rows	REFUSED	the Engine's row LINK FREQUENCY DEPENDENT PROPERTIES 01 - GENERAL: Color=CYAN   Link=CPM-FD1 is not written into the .SDB yet
+define_table_rows	REFUSED	the Engine's row LINK FREQUENCY DEPENDENT PROPERTIES 02 - DETAILS: DOF=U1   Frequency=0   Link=CPM-FD1   TransC=10   TransK=1000 is not written into the .SDB yet || the Engine's row LINK FREQUENCY DEPENDENT PROPERTIES 02 - DETAILS: DOF=U1   Frequency=5   Link=CPM-FD1   TransC=12   TransK=1200 is not written into the .SDB yet
+define_table_rows	REFUSED	the Engine's row JOINT PATTERN DEFINITIONS: Pattern=CPM-JPAT is not written into the .SDB yet
+define_table_rows	REFUSED	read back: only in the file: SOLID PROPERTY DEFINITIONS: Color=GREEN   InComp=YES   MatAngleA=0   MatAngleB=0   MatAngleC=0   Material=CPM-C35   SolidProp=CPM-SOLID || read back: only in the Engine: SOLID PROPERTY DEFINITIONS: InComp=YES   MatAngleA=0   MatAngleB=0   MatAngleC=0   Material=CPM-C35   SolidProp=CPM-SOLID
+define_table_rows	REFUSED	shell section CPM-PLATE is not written into the .SDB by the Engine yet
+define_load_pattern	WRITTEN	Saved 1 change(s) into cpm-commands-64fce7c3.sdb (19.4 s)
+assign_sap_loads	WRITTEN	Saved 1 change(s) into cpm-commands-64fce7c3.sdb (17.5 s)
+assign_sap_loads	REFUSED	the Engine's row JOINT LOADS - GROUND DISPLACEMENT: CoordSys=GLOBAL   Joint=200   LoadPat=CPM-ASGL   R1=0   R2=0   R3=0   U1=0.002   U2=0   U3=0 is not written into the .SDB yet
+assign_sap_loads	REFUSED	the Engine's row FRAME LOADS - GRAVITY: CoordSys=GLOBAL   Frame=39   LoadPat=CPM-ASGL   MultiplierX=0   MultiplierY=0   MultiplierZ=-1.2 is not written into the .SDB yet
+assign_sap_loads	REFUSED	frame point load AbsDist=0.2125   CoordSys=GLOBAL   Dir=Y   DistType=RELDIST   Force=4   Frame=39   LoadPat=CPM-ASGL   RelDist=0.25   Type=MOMENT is not written into the .SDB by the Engine yet
+open_model_file	REFUSED	cpm-commands-64fce7c3.sdb was changed by someone else since the Engine read it (saved in SAP2000?), so it is not written over. Open it again, or Save As.
+save_model_as	NO CHANGE	the command changed nothing in the model, so its save was not tested
+open_model_file	NO CHANGE	the command changed nothing in the model, so its save was not tested
+save_model	NO CHANGE	the command changed nothing in the model, so its save was not tested
+set_model_program	NO CHANGE	the command changed nothing in the model, so its save was not tested
+export_tables_excel writes the model's tables	FAILED	FieldCheckException: not every table went to the workbook
+export_tables_excel writes SAP2000's own tables	WRITTEN	export checked: {"saved":"/tmp/cpm-commands-run-f7e60bf9361c48068ba18d378382620e/CPM field test SAP2000 tables.xlsx","tables":[{"name":"Active Degrees Of Freedom","rows":1},{"name":"Analysis Options","rows":1},{"name":"Area Design Procedures","rows":6674},{"name":"Area Loads - Uniform","rows":13250},{"name":"Area S...
+export_e2k writes the .e2k in the units asked, the model unchanged	WRITTEN	export checked: {"saved":"/tmp/cpm-commands-run-f7e60bf9361c48068ba18d378382620e/CPM export check.e2k","units":"N, mm, C"}
+export_tables_file writes the tables as text	WRITTEN	export checked: {"saved":"/tmp/cpm-commands-run-f7e60bf9361c48068ba18d378382620e/CPM export check tables.txt","tables":[{"name":"Tower and Base Story Definitions","rows":1},{"name":"Story Definitions","rows":3},{"name":"Grid Definitions - Grid Lines","rows":4},{"name":"Material Properties - Concrete Data","rows":5}...
+export_tables_file writes the tables as XML	WRITTEN	export checked: {"saved":"/tmp/cpm-commands-run-f7e60bf9361c48068ba18d378382620e/CPM export check tables.xml","tables":[{"name":"Tower and Base Story Definitions","rows":1},{"name":"Story Definitions","rows":3},{"name":"Grid Definitions - Grid Lines","rows":4},{"name":"Material Properties - Concrete Data","rows":5}...
+write_export_file writes the page's geometry file	WRITTEN	export checked: {"saved":"/tmp/cpm-commands-run-f7e60bf9361c48068ba18d378382620e/CPM export check.obj","bytes":32}
+write_export_file says no to a file type it does not write	WRITTEN	export checked: refused as it should: write_export_file writes only .dxf, .dwg, .igs, .iges, .stl, .obj, .ifc, .sdnf, .stp, .step, .html, .htm, .mtl files, not .exe.
+save_safe_file	WRITTEN	export checked: {"file":"/tmp/cpm-commands-run-f7e60bf9361c48068ba18d378382620e/cpm-field-test.f2k","story":"Story1","slabs":3345,"beams":67,"columns":44,"walls":25,"supports":72,"strips":4,"loads":6738,"notes":["The frame section C-L1200X1300 (General) went in as a concrete rectangle of its depth and width; give i...
+save_safe_file with soil under the slabs, no grid strips	WRITTEN	export checked: {"file":"/tmp/cpm-commands-run-f7e60bf9361c48068ba18d378382620e/cpm-field-test mat.f2k","story":"Story1","slabs":3345,"beams":67,"columns":44,"walls":25,"supports":72,"strips":0,"loads":6738,"notes":["The frame section C-L1200X1300 (General) went in as a concrete rectangle of its depth and width; gi...
+save_model_s2k	FAILED	FieldCheckException: the model has 0 frames and 0 areas; the .s2k has 185 and 6675 (left out: ["Material Unknown (Other) goes across as a no-design material.","Material Default Material (Other) goes across as a no-design material."])
+TOTAL	written 64, failed 60, skipped (detailing) 0

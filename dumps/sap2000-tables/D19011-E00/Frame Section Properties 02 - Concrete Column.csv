@@ -1,0 +1,13 @@
+SectionName,RebarMatL,RebarMatC,ReinfConfig,LatReinf,Cover,NumBars3Dir,NumBars2Dir,NumBarsCirc,BarSizeL,BarSizeC,SpacingC,NumCBars2,NumCBars3,ReinfType
+B1000X800,A615Gr60,A615Gr60,Rectangular,Ties,0.04,3,3,,#9,#4,0.15,3,3,Design
+B1200X800PT,A615Gr60,A615Gr60,Rectangular,Ties,0.04,3,3,,#9,#4,0.15,3,3,Design
+B1200X800RC,A615Gr60,A615Gr60,Rectangular,Ties,0.04,3,3,,#9,#4,0.15,3,3,Design
+B1500X1500PT,A615Gr60,A615Gr60,Rectangular,Ties,0.04,3,3,,#9,#4,0.15,3,3,Design
+B250X800,A615Gr60,A615Gr60,Rectangular,Ties,0.04,3,3,,#9,#4,0.15,3,3,Design
+B500X1200,A615Gr60,A615Gr60,Rectangular,Ties,0.04,3,3,,#9,#4,0.15,3,3,Design
+B500X800PT,A615Gr60,A615Gr60,Rectangular,Ties,0.04,3,3,,#9,#4,0.15,3,3,Design
+C1300D,A615Gr60,A615Gr60,Circular,Ties,0.04,,,8,#9,#4,0.15,,,Design
+C1400D,A615Gr60,A615Gr60,Circular,Ties,0.04,,,8,#9,#4,0.15,,,Design
+C1750D,A615Gr60,A615Gr60,Circular,Ties,0.04,,,8,#9,#4,0.15,,,Design
+C500X1200,A615Gr60,A615Gr60,Rectangular,Ties,0.04,3,3,,#9,#4,0.15,3,3,Design
+NULL,A615Gr60,A615Gr60,Rectangular,Ties,0.04,3,3,,#9,#4,0.15,3,3,Design

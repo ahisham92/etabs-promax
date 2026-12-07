@@ -1,0 +1,16 @@
+Name,Longitudinal Bar Material,Tie Bar Material,Reinforcement Configuration,Is Spiral Ties?,Is Designed?,Clear Cover to Ties,Number Bars 3-Dir,Number Bars 2-Dir,Number Longitudinal Bars,Longitudinal Bar Size,Corner Bar Size,Tie Bar Size,Tie Bar Spacing,Number Ties 3-Dir,Number Ties 2-Dir
+C1100x1100,FY 550,FY 420,Rectangular,,Yes,0.04,3,5,,20,20,10,0.15,3,3
+C1500x1500,FY 550,FY 420,Rectangular,,Yes,0.04,3,5,,20,20,10,0.15,3,3
+C1600x1600,FY 550,FY 420,Rectangular,,Yes,0.04,3,5,,20,20,10,0.15,3,3
+C700x700,FY 550,FY 420,Rectangular,,Yes,0.04,3,5,,20,20,10,0.15,3,3
+C900x1100,FY 550,FY 420,Rectangular,,Yes,0.04,3,5,,20,20,10,0.15,3,3
+C900x1200,FY 550,FY 420,Rectangular,,Yes,0.04,3,5,,20,20,10,0.15,3,3
+C900x1450,FY 550,FY 420,Rectangular,,Yes,0.04,3,5,,20,20,10,0.15,3,3
+C900x1500,FY 550,FY 420,Rectangular,,Yes,0.04,3,5,,20,20,10,0.15,3,3
+C900x900,FY 550,FY 420,Rectangular,,Yes,0.04,3,5,,20,20,10,0.15,3,3
+D1000,FY 550,FY 420,Circular,No,Yes,0.04,,,8,20,,10,0.15,,
+D1100,FY 550,FY 420,Circular,No,Yes,0.04,,,8,20,,10,0.15,,
+D1200,FY 550,FY 420,Circular,No,Yes,0.04,,,8,20,,10,0.15,,
+D1500,FY 550,FY 420,Circular,No,Yes,0.04,,,8,20,,10,0.15,,
+D800,FY 550,FY 420,Circular,No,Yes,0.04,,,8,20,,10,0.15,,
+D900,FY 550,FY 420,Circular,No,Yes,0.04,,,8,20,,10,0.15,,

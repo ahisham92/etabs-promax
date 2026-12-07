@@ -1,0 +1,4 @@
+DeviceType,Points,LinesFrame,LinesFrmDL,LinesCable,LinesTendon,SpringLinks,Restraints,Releases,Axes,Text,ShadowLines,GuideLines,Highlight,Selection,AreaFillBot,AreaFillTop,AreaFillSd,AreaEdge,SolidF1,SolidF2,SolidF3,SolidF4,SolidF5,SolidF6,SolidEdge,Floor,Background,BGLowLeft,BGLowRight,BGUpRight,Darkness
+Screen,Yellow,Yellow,Yellow,Green,Green,Green,Green,Green,Cyan,Green,Gray8Dark,Gray8Dark,Red,White,Red,16744703,Red,DarkRed,Red,Blue,Green,Yellow,White,Cyan,DarkRed,Gray4,Black,Black,Black,Black,0.5
+Printer,Gray8Dark,Black,Gray4,Black,Black,Gray8Dark,Gray8Dark,Gray4,Black,Black,Gray4,Gray4,Black,Black,Gray4,Gray8Dark,Gray4,Black,Gray1Light,Gray2,Gray3,Gray4,Gray5,Gray6,Black,Gray4,White,White,White,White,0.5
+Color Printer,Blue,Blue,Blue,Green,Green,Green,Green,Green,Cyan,Black,Gray8Dark,Gray8Dark,Red,10504778,Red,16744703,Red,DarkRed,Red,Blue,Green,Yellow,White,Cyan,DarkRed,Gray4,White,White,White,White,0.5

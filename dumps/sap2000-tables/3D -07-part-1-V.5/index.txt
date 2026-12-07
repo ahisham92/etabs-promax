@@ -1,0 +1,83 @@
+# table key	file	row count
+Active Degrees of Freedom	Active Degrees of Freedom.csv	1
+Analysis Options	Analysis Options.csv	1
+Area Design Procedures	Area Design Procedures.csv	31579
+Area Loads - Surface Pressure	Area Loads - Surface Pressure.csv	8583
+Area Loads - Temperature	Area Loads - Temperature.csv	24676
+Area Loads - Uniform	Area Loads - Uniform.csv	74350
+Area Section Assignments	Area Section Assignments.csv	31579
+Area Section Properties	Area Section Properties.csv	13
+Area Section Property Design Parameters	Area Section Property Design Parameters.csv	13
+Area Section Property - Time Dependent	Area Section Property - Time Dependent.csv	13
+Auto Combination Option Data 01 - General	Auto Combination Option Data 01 - General.csv	1
+Auto Seismic - IBC2006	Auto Seismic - IBC2006.csv	4
+Auto Wave 3 - Wave Characteristics - General	Auto Wave 3 - Wave Characteristics - General.csv	1
+Auto Wind - ASCE7-05	Auto Wind - ASCE7-05.csv	12
+Auto Wind Exposure For Horizontal Diaphragms	Auto Wind Exposure For Horizontal Diaphragms.csv	180
+Cable Section Definitions	Cable Section Definitions.csv	1
+Case - Modal 1 - General	Case - Modal 1 - General.csv	1
+Case - Static 1 - Load Assignments	Case - Static 1 - Load Assignments.csv	57
+Case - Static 2 - Nonlinear Load Application	Case - Static 2 - Nonlinear Load Application.csv	1
+Case - Static 4 - Nonlinear Parameters	Case - Static 4 - Nonlinear Parameters.csv	1
+Combination Definitions	Combination Definitions.csv	944
+Connectivity - Area	Connectivity - Area.csv	31579
+Connectivity - Frame	Connectivity - Frame.csv	1896
+Constraint Definitions - Diaphragm	Constraint Definitions - Diaphragm.csv	15
+Coordinate Systems	Coordinate Systems.csv	1
+Database Documentation	Database Documentation.csv	0
+Database Format Types	Database Format Types.csv	65
+Frame Auto Mesh Assignments	Frame Auto Mesh Assignments.csv	1896
+Frame Design Procedures	Frame Design Procedures.csv	1896
+Frame Loads - Distributed	Frame Loads - Distributed.csv	480
+Frame Load Transfer Options	Frame Load Transfer Options.csv	1896
+Frame Local Axes Assignments 1 - Typical	Frame Local Axes Assignments 1 - Typical.csv	122
+Frame Offset Along Length Assignments	Frame Offset Along Length Assignments.csv	1896
+Frame Output Station Assignments	Frame Output Station Assignments.csv	1896
+Frame Release Assignments 1 - General	Frame Release Assignments 1 - General.csv	42
+Frame Section Assignments	Frame Section Assignments.csv	1896
+Frame Section Properties 01 - General	Frame Section Properties 01 - General.csv	57
+Frame Section Properties 02 - Concrete Column	Frame Section Properties 02 - Concrete Column.csv	18
+Frame Section Properties 03 - Concrete Beam	Frame Section Properties 03 - Concrete Beam.csv	39
+Frame Section Properties 13 - Time Dependent	Frame Section Properties 13 - Time Dependent.csv	57
+Function - Plot Functions	Function - Plot Functions.csv	1
+Function - Response Spectrum - User	Function - Response Spectrum - User.csv	50
+Function - Time History - User	Function - Time History - User.csv	2
+Grid Lines	Grid Lines.csv	37
+Groups 1 - Definitions	Groups 1 - Definitions.csv	38
+Groups 2 - Assignments	Groups 2 - Assignments.csv	37179
+Joint Constraint Assignments	Joint Constraint Assignments.csv	25679
+Joint Coordinates	Joint Coordinates.csv	33392
+Joint Loads - Force	Joint Loads - Force.csv	1014
+Joint Pattern Assignments	Joint Pattern Assignments.csv	17365
+Joint Pattern Definitions	Joint Pattern Definitions.csv	5
+Joint Restraint Assignments	Joint Restraint Assignments.csv	363
+Link Property Definitions 01 - General	Link Property Definitions 01 - General.csv	1
+Link Property Definitions 04 - Damper	Link Property Definitions 04 - Damper.csv	1
+Load Case Definitions	Load Case Definitions.csv	45
+Load Pattern Definitions	Load Pattern Definitions.csv	43
+Mass Source	Mass Source.csv	15
+Material Properties 01 - General	Material Properties 01 - General.csv	7
+Material Properties 02 - Basic Mechanical Properties	Material Properties 02 - Basic Mechanical Properties.csv	7
+Material Properties 03a - Steel Data	Material Properties 03a - Steel Data.csv	1
+Material Properties 03b - Concrete Data	Material Properties 03b - Concrete Data.csv	3
+Material Properties 03e - Rebar Data	Material Properties 03e - Rebar Data.csv	1
+Material Properties 03f - Tendon Data	Material Properties 03f - Tendon Data.csv	1
+Material Properties 03g - Other Data	Material Properties 03g - Other Data.csv	1
+Material Properties 03j - Coupled Nonlinear Von Mises Data	Material Properties 03j - Coupled Nonlinear Von Mises Data.csv	3
+Material Properties 04 - User Stress-Strain Curves	Material Properties 04 - User Stress-Strain Curves.csv	43
+Material Properties 06 - Damping Parameters	Material Properties 06 - Damping Parameters.csv	7
+Material Properties 09 - Acceptance Criteria	Material Properties 09 - Acceptance Criteria.csv	7
+Options - Colors - Display	Options - Colors - Display.csv	3
+Options - Colors - Output	Options - Colors - Output.csv	3
+Overwrites - Concrete Design - ACI 318-08/IBC2009	Overwrites - Concrete Design - ACI 318-08_IBC2009.csv	1896
+Preferences - Aluminum Design - AA 2015	Preferences - Aluminum Design - AA 2015.csv	1
+Preferences - Cold Formed Design - AISI-ASD96	Preferences - Cold Formed Design - AISI-ASD96.csv	1
+Preferences - Concrete Design - ACI 318-08/IBC2009	Preferences - Concrete Design - ACI 318-08_IBC2009.csv	1
+Preferences - Concrete Shell Design - Eurocode 2-2004	Preferences - Concrete Shell Design - Eurocode 2-2004.csv	1
+Preferences - Dimensional	Preferences - Dimensional.csv	1
+Preferences - Steel Design - AISC-ASD89	Preferences - Steel Design - AISC-ASD89.csv	1
+Program Control	Program Control.csv	1
+Project Information	Project Information.csv	13
+Rebar Sizes	Rebar Sizes.csv	31
+Solid Property Definitions	Solid Property Definitions.csv	1
+Tendon Section Definitions	Tendon Section Definitions.csv	1

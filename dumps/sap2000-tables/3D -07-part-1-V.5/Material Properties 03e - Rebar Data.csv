@@ -1,0 +1,2 @@
+Material,Temp,Fy,Fu,EffFy,EffFu,SSCurveOpt,SSHysType,SHard,SCap,FinalSlope,UseCTDef,CoupModType
+A615Gr60,,42000,63276.2663525327,46402.5953251907,69603.892987786,Simple,Kinematic,0.01,0.09,-0.1,No,Von Mises

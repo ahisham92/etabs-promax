@@ -1,0 +1,3 @@
+Name,Type,X,Y,Z,AboutZ,AboutY,AboutX
+GLOBAL,Cartesian,0,0,0,0,0,0
+CSYS-BT,Cartesian,1,2,3,10,20,30

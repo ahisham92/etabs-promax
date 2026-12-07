@@ -1,0 +1,2 @@
+Link,LinkType,Mass,Weight,RotInert1,RotInert2,RotInert3,DefLength,DefArea,PDM2I,PDM2J,PDM3I,PDM3J,StiffLOpt,StiffDOpt,StiffDFact,Color,GUID,Notes
+NLPR1,Damper - Exponential,0,0,0,0,0,1,1,0,0,0,0,,,1,Green,d125ba94-eed9-4222-85f9-7e0d07125937,

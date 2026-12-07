@@ -1,0 +1,4 @@
+Material,Temp,Fc,eFc,LtWtConc,LtWtFact,SSCurveOpt,SSHysType,SFc,SCap,FinalSlope,FAngle,DAngle,TimeE,EFact,TimeCreep,CreepFact,TimeShrink,ShrinkFact,CreepType,CreepTerms,CoupModType
+CONC,,2812.27850455701,2812.27850455701,No,,User Defined,Kinematic,,,,0,0,No,1,No,1,No,1,Full Integration,,Modified Darwin-Pecknold
+CONCBEAM,,4000,4000,No,,User Defined,Kinematic,,,,0,0,No,1,No,1,No,1,Full Integration,,Modified Darwin-Pecknold
+CONCCOL,,5500,5500,No,,User Defined,Kinematic,,,,0,0,No,1,No,1,No,1,Full Integration,,Modified Darwin-Pecknold

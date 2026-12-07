@@ -1,0 +1,5 @@
+Name,Period,Accel,FuncDamp
+UNIFRS,0,1,0.05
+UNIFRS,1,1,
+BT-RS,0,1,0.05
+BT-RS,1,1,

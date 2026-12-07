@@ -1,0 +1,2 @@
+Material,Temp,Fy,Fu,EffFy,EffFu,SSCurveOpt,SSHysType,SHard,SMax,SRup,FinalSlope,CoupModType
+STEEL,,25310.5065410131,31638.1331762664,37965.7598115196,34801.946493893,User Defined,Kinematic,,,,,Von Mises

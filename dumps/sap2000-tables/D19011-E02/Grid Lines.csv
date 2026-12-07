@@ -1,0 +1,9 @@
+CoordSys,AxisDir,GridID,XRYZCoord,TAngle,LineType,LineColor,Visible,BubbleLoc,AllVisible,BubbleSize
+GLOBAL,X,,0,,Primary,Gray8Dark,Yes,End,Yes,2.4384
+GLOBAL,Y,,0,,Primary,Gray8Dark,Yes,End,,
+GLOBAL,Z,,0,,Primary,Gray8Dark,Yes,End,,
+GLOBAL,Z,,11.6,,Primary,Gray8Dark,Yes,End,,
+GLOBAL,Z,,18.4,,Primary,Gray8Dark,Yes,End,,
+CSYS-BT,X,,0,,Primary,Gray8Dark,Yes,End,Yes,2.4384
+CSYS-BT,Y,,0,,Primary,Gray8Dark,Yes,End,,
+CSYS-BT,Z,,0,,Primary,Gray8Dark,Yes,End,,

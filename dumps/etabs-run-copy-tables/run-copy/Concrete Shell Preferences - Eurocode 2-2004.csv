@@ -1,0 +1,2 @@
+Multi-Response Design,Reinforcement,Country,Reliability Class,Combination Equation,Gamma (Concrete),Gamma (Steel),AlphaCC (Compression),AlphaCT (Tension),Crack Condition,Shear Design Method,Cot (Theta),Add Tensile Force due to Shear?,Consider Shear Design?
+Step-by-Step - All,A416Gr270,CEN Default,Class 2,Eq. 6.10,1.5,1.15,1,1,Program Determined,Method 1,1,Yes,Yes

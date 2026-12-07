@@ -1,0 +1,2 @@
+THDesign,SRatioLimit,Provision,LatFact,UseLatFact,Bridge,AMethod,SOMethod,SRMethod,PhiTy,PhiTr,PhiC,PhiBo,PhiBr,PhiVo,PhiVr,OmegaTy,OmegaTr,OmegaC,OmegaBo,OmegaBr,OmegaVo,OmegaVr
+Envelopes,1,ASD,1.3333333333333333,No,No,Direct Analysis,General 2nd Order,Tau-b Fixed,,,,,,,,1.65,1.95,1.65,1.65,1.95,1.65,1.95

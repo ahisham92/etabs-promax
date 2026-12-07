@@ -1,0 +1,4 @@
+Name,Stiffness Option,Stiffnes U1,Stiffnes U2,Stiffnes U3,Nonlinear Option for U3,Compression Stiffness,Compression Strength,Tension Stiffness,Tension Strength,Link Property,Color,GUID,Notes
+BT-ASPR,User,100,100,5000,None,,,,,,Gray8Dark,2db652f6-6389-42ce-8ac4-faae3cdcd98f,
+K=12500 KN/m3,User,1250,1250,12500,None,,,,,,Red,25e0d5f5-7f38-4028-a9c8-3f4c754cb472,
+K=20000 KN/m3,User,2000,2000,19999.999999999993,None,,,,,,Magenta,a6d6e8e2-a7a8-4dfc-813f-97d8b7f2d552,

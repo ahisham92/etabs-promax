@@ -1,0 +1,14 @@
+Section,Material,MatAngle,AreaType,Type,DrillDOF,Thickness,BendThick,Arc,InComp,CoordSys,Color,F11Mod,F22Mod,F12Mod,M11Mod,M22Mod,M12Mod,V13Mod,V23Mod,MMod,WMod,GUID,Notes
+S150,CONCBEAM,0,Shell,Shell-Thin,Yes,0.15,0.15,,,,Green,0.5,0.5,1,0.25,0.25,1,1,1,1,1,6bd76a85-6c2f-458b-a54f-31f4056f7970,Added 4/26/2010 11:26:09 AM
+S200,CONCBEAM,0,Shell,Shell-Thin,Yes,0.2,0.2,,,,12615935,0.5,0.5,1,0.25,0.25,1,1,1,1,1,ffdda53d-19f1-480a-be31-3a5da4f95c21,Added 6/24/2010 9:38:23 AM
+S220,CONCBEAM,0,Shell,Shell-Thin,Yes,0.22,0.22,,,,4227327,0.5,0.5,1,0.25,0.25,1,1,1,1,1,4ba57ea9-2c24-4dbc-b1fb-07bce1972216,Added 04/08/2010 06:19:58 ã
+S250,CONCBEAM,0,Shell,Shell-Thin,Yes,0.25,0.25,,,,8421440,0.5,0.5,1,0.25,0.25,1,1,1,1,1,e790195e-d1b1-4519-9099-eeeef74dbf3a,Added 4/22/2010 9:40:30 AM
+S300,CONCBEAM,0,Shell,Shell-Thin,Yes,0.3,0.3,,,,DarkCyan,0.5,0.5,1,0.25,0.25,1,1,1,1,1,99bf5f6c-cba1-40c4-b46a-7e3996aa29aa,Added 4/18/2010 1:56:40 PM
+S350,CONCBEAM,0,Shell,Shell-Thin,Yes,0.35,0.35,,,,Cyan,0.5,0.5,1,0.25,0.25,1,1,1,1,1,2badac09-10f4-4dd5-9611-c2392364044b,Added 6/24/2010 12:42:42 PM
+S400,CONCBEAM,0,Shell,Shell-Thin,Yes,0.4,0.4,,,,Gray4,0.5,0.5,1,0.25,0.25,1,1,1,1,1,6d877a45-077d-40d2-8d6b-9192dbaab2c9,Added 5/29/2010 2:53:30 PM
+W1500,CONCCOL,0,Shell,Shell-Thin,Yes,1.5,1.5,,,,16744576,0.5,0.7,1,0.35,0.35,1,1,1,1,1,b4ec65f1-3eb6-4582-a001-b32ffd7bed4e,Added 8/31/2010 9:56:30 AM
+W2900,CONCCOL,0,Shell,Shell-Thin,Yes,2.9,2.9,,,,16777088,0.5,0.7,1,0.35,0.35,1,1,1,1,1,594f6143-6b66-42fd-96f3-1358e19984d6,Added 25/03/2014 2:19:24 PM
+W300,CONCCOL,0,Shell,Shell-Thin,Yes,0.3,0.3,,,,Magenta,0.5,0.7,1,0.35,0.35,1,1,1,1,1,77f9c36d-68e5-45ca-a4ff-24ede4d855b5,Added 7/7/2010 10:35:10 AM
+W400,CONCCOL,0,Shell,Shell-Thin,Yes,0.4,0.4,,,,Red,0.5,0.7,1,0.35,0.35,1,1,1,1,1,3494a75d-a0ef-4bfc-8d26-0500d19480f5,Added 4/12/2010 3:29:42 PM
+W600,CONCCOL,0,Shell,Shell-Thin,Yes,0.6,0.6,,,,Green,0.5,0.7,1,0.35,0.35,1,1,1,1,1,72ff73e8-7e55-4b88-af19-3580bdbf9e2b,Added 05/07/2010 05:01:39 ã
+WBASIN,CONCBEAM,0,Shell,Shell-Thin,Yes,0.4,0.4,,,,DarkMagenta,0.5,0.5,1,0.35,0.35,1,1,1,1,1,9990da59-b34b-4920-8bc5-2517cee1f951,

@@ -1,0 +1,1724 @@
+UniqueName,Cardinal Point,Mirror2,Mirror3,Offset CSys,XI,YI,ZI,XJ,YJ,ZJ,No Transform Stiffness
+1137,8 (Top Center),No,No,Local,0,0,0,0,0,0,No
+1138,8 (Top Center),No,No,,,,,,,,Yes
+1139,8 (Top Center),No,No,,,,,,,,Yes
+1140,8 (Top Center),No,No,,,,,,,,Yes
+1141,8 (Top Center),No,No,,,,,,,,Yes
+1142,8 (Top Center),No,No,,,,,,,,Yes
+1143,8 (Top Center),No,No,,,,,,,,Yes
+1144,8 (Top Center),No,No,,,,,,,,Yes
+1145,8 (Top Center),No,No,,,,,,,,Yes
+1146,8 (Top Center),No,No,,,,,,,,Yes
+1147,8 (Top Center),No,No,,,,,,,,Yes
+1148,8 (Top Center),No,No,,,,,,,,Yes
+705,8 (Top Center),No,No,,,,,,,,Yes
+706,8 (Top Center),No,No,,,,,,,,Yes
+1722,8 (Top Center),No,No,,,,,,,,Yes
+681,10 (Centroid),No,No,,,,,,,,Yes
+678,10 (Centroid),No,No,,,,,,,,Yes
+679,10 (Centroid),No,No,,,,,,,,Yes
+1256,10 (Centroid),No,No,,,,,,,,Yes
+1255,10 (Centroid),No,No,,,,,,,,Yes
+405,10 (Centroid),No,No,,,,,,,,Yes
+406,10 (Centroid),No,No,,,,,,,,Yes
+7,10 (Centroid),No,No,,,,,,,,Yes
+8,10 (Centroid),No,No,,,,,,,,Yes
+9,10 (Centroid),No,No,,,,,,,,Yes
+15,10 (Centroid),No,No,,,,,,,,Yes
+16,10 (Centroid),No,No,,,,,,,,Yes
+609,10 (Centroid),No,No,,,,,,,,Yes
+168,10 (Centroid),No,No,,,,,,,,Yes
+377,10 (Centroid),No,No,,,,,,,,Yes
+378,10 (Centroid),No,No,,,,,,,,Yes
+379,10 (Centroid),No,No,,,,,,,,Yes
+380,10 (Centroid),No,No,,,,,,,,Yes
+381,10 (Centroid),No,No,,,,,,,,Yes
+383,10 (Centroid),No,No,,,,,,,,Yes
+384,10 (Centroid),No,No,,,,,,,,Yes
+385,10 (Centroid),No,No,,,,,,,,Yes
+387,10 (Centroid),No,No,,,,,,,,Yes
+388,10 (Centroid),No,No,,,,,,,,Yes
+389,10 (Centroid),No,No,,,,,,,,Yes
+390,10 (Centroid),No,No,,,,,,,,Yes
+391,10 (Centroid),No,No,,,,,,,,Yes
+392,10 (Centroid),No,No,,,,,,,,Yes
+393,10 (Centroid),No,No,,,,,,,,Yes
+394,10 (Centroid),No,No,,,,,,,,Yes
+617,10 (Centroid),No,No,,,,,,,,Yes
+386,10 (Centroid),No,No,,,,,,,,Yes
+618,10 (Centroid),No,No,,,,,,,,Yes
+382,10 (Centroid),No,No,,,,,,,,Yes
+597,10 (Centroid),No,No,,,,,,,,Yes
+610,10 (Centroid),No,No,,,,,,,,Yes
+230,10 (Centroid),No,No,,,,,,,,Yes
+598,10 (Centroid),No,No,,,,,,,,Yes
+417,10 (Centroid),No,No,,,,,,,,Yes
+376,10 (Centroid),No,No,,,,,,,,Yes
+416,10 (Centroid),No,No,,,,,,,,Yes
+169,10 (Centroid),No,No,,,,,,,,Yes
+232,10 (Centroid),No,No,,,,,,,,Yes
+231,10 (Centroid),No,No,,,,,,,,Yes
+418,10 (Centroid),No,No,,,,,,,,Yes
+375,10 (Centroid),No,No,,,,,,,,Yes
+170,10 (Centroid),No,No,,,,,,,,Yes
+1115,8 (Top Center),No,No,,,,,,,,Yes
+1116,8 (Top Center),No,No,,,,,,,,Yes
+1117,8 (Top Center),No,No,,,,,,,,Yes
+1118,8 (Top Center),No,No,,,,,,,,Yes
+1119,8 (Top Center),No,No,,,,,,,,Yes
+1120,8 (Top Center),No,No,,,,,,,,Yes
+1121,8 (Top Center),No,No,,,,,,,,Yes
+1122,8 (Top Center),No,No,,,,,,,,Yes
+1123,8 (Top Center),No,No,,,,,,,,Yes
+1124,8 (Top Center),No,No,,,,,,,,Yes
+1125,8 (Top Center),No,No,,,,,,,,Yes
+1126,8 (Top Center),No,No,,,,,,,,Yes
+1127,8 (Top Center),No,No,,,,,,,,Yes
+1128,8 (Top Center),No,No,,,,,,,,Yes
+1129,8 (Top Center),No,No,,,,,,,,Yes
+1130,8 (Top Center),No,No,,,,,,,,Yes
+1131,8 (Top Center),No,No,,,,,,,,Yes
+1132,8 (Top Center),No,No,,,,,,,,Yes
+1133,8 (Top Center),No,No,,,,,,,,Yes
+1134,8 (Top Center),No,No,,,,,,,,Yes
+1135,8 (Top Center),No,No,,,,,,,,Yes
+1136,8 (Top Center),No,No,,,,,,,,Yes
+1149,8 (Top Center),No,No,,,,,,,,Yes
+1150,8 (Top Center),No,No,,,,,,,,Yes
+1151,8 (Top Center),No,No,,,,,,,,Yes
+1152,8 (Top Center),No,No,,,,,,,,Yes
+1153,8 (Top Center),No,No,,,,,,,,Yes
+1154,8 (Top Center),No,No,,,,,,,,Yes
+1155,8 (Top Center),No,No,,,,,,,,Yes
+1156,8 (Top Center),No,No,,,,,,,,Yes
+1157,8 (Top Center),No,No,,,,,,,,Yes
+1158,8 (Top Center),No,No,,,,,,,,Yes
+1159,8 (Top Center),No,No,,,,,,,,Yes
+1160,8 (Top Center),No,No,,,,,,,,Yes
+1161,8 (Top Center),No,No,,,,,,,,Yes
+1563,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1564,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1565,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1566,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1567,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1568,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1569,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1570,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1571,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1572,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1573,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1574,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1575,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1576,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1577,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1578,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1579,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1580,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1581,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1582,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1583,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1584,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1585,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1586,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1587,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1588,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1589,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1590,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1591,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1592,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1593,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1594,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1595,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1596,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1597,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1598,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1599,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1600,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1601,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1602,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1603,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1604,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1605,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1606,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1607,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1608,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1609,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1610,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1611,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1612,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1613,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+680,10 (Centroid),No,No,,,,,,,,Yes
+672,10 (Centroid),No,No,,,,,,,,Yes
+674,10 (Centroid),No,No,,,,,,,,Yes
+1257,10 (Centroid),No,No,,,,,,,,Yes
+550,10 (Centroid),No,No,,,,,,,,Yes
+697,10 (Centroid),No,No,,,,,,,,Yes
+702,10 (Centroid),No,No,,,,,,,,Yes
+6,10 (Centroid),No,No,,,,,,,,Yes
+10,10 (Centroid),No,No,,,,,,,,Yes
+11,10 (Centroid),No,No,,,,,,,,Yes
+155,10 (Centroid),No,No,,,,,,,,Yes
+157,10 (Centroid),No,No,,,,,,,,Yes
+159,10 (Centroid),No,No,,,,,,,,Yes
+414,10 (Centroid),No,No,,,,,,,,Yes
+415,10 (Centroid),No,No,,,,,,,,Yes
+605,10 (Centroid),No,No,,,,,,,,Yes
+606,10 (Centroid),No,No,,,,,,,,Yes
+608,10 (Centroid),No,No,,,,,,,,Yes
+167,10 (Centroid),No,No,,,,,,,,Yes
+171,10 (Centroid),No,No,,,,,,,,Yes
+172,10 (Centroid),No,No,,,,,,,,Yes
+173,10 (Centroid),No,No,,,,,,,,Yes
+201,10 (Centroid),No,No,,,,,,,,Yes
+596,10 (Centroid),No,No,,,,,,,,Yes
+224,10 (Centroid),No,No,,,,,,,,Yes
+229,10 (Centroid),No,No,,,,,,,,Yes
+602,10 (Centroid),No,No,,,,,,,,Yes
+425,10 (Centroid),No,No,,,,,,,,Yes
+426,10 (Centroid),No,No,,,,,,,,Yes
+310,10 (Centroid),No,No,,,,,,,,Yes
+614,10 (Centroid),No,No,,,,,,,,Yes
+318,10 (Centroid),No,No,,,,,,,,Yes
+615,10 (Centroid),No,No,,,,,,,,Yes
+616,10 (Centroid),No,No,,,,,,,,Yes
+328,10 (Centroid),No,No,,,,,,,,Yes
+332,10 (Centroid),No,No,,,,,,,,Yes
+413,10 (Centroid),No,No,,,,,,,,Yes
+611,10 (Centroid),No,No,,,,,,,,Yes
+420,10 (Centroid),No,No,,,,,,,,Yes
+600,10 (Centroid),No,No,,,,,,,,Yes
+153,10 (Centroid),No,No,,,,,,,,Yes
+152,10 (Centroid),No,No,,,,,,,,Yes
+412,10 (Centroid),No,No,,,,,,,,Yes
+421,10 (Centroid),No,No,,,,,,,,Yes
+233,10 (Centroid),No,No,,,,,,,,Yes
+1075,8 (Top Center),No,No,,,,,,,,Yes
+1076,8 (Top Center),No,No,,,,,,,,Yes
+1077,8 (Top Center),No,No,,,,,,,,Yes
+1078,8 (Top Center),No,No,,,,,,,,Yes
+1079,8 (Top Center),No,No,,,,,,,,Yes
+1080,8 (Top Center),No,No,,,,,,,,Yes
+1081,8 (Top Center),No,No,,,,,,,,Yes
+1082,8 (Top Center),No,No,,,,,,,,Yes
+1083,8 (Top Center),No,No,,,,,,,,Yes
+1084,8 (Top Center),No,No,,,,,,,,Yes
+1085,8 (Top Center),No,No,,,,,,,,Yes
+1086,8 (Top Center),No,No,,,,,,,,Yes
+1087,8 (Top Center),No,No,,,,,,,,Yes
+1088,8 (Top Center),No,No,,,,,,,,Yes
+1089,8 (Top Center),No,No,,,,,,,,Yes
+1090,8 (Top Center),No,No,,,,,,,,Yes
+1091,8 (Top Center),No,No,,,,,,,,Yes
+1092,8 (Top Center),No,No,,,,,,,,Yes
+1093,8 (Top Center),No,No,,,,,,,,Yes
+1094,8 (Top Center),No,No,,,,,,,,Yes
+1095,8 (Top Center),No,No,,,,,,,,Yes
+1096,8 (Top Center),No,No,,,,,,,,Yes
+1097,8 (Top Center),No,No,,,,,,,,Yes
+1098,8 (Top Center),No,No,,,,,,,,Yes
+1099,8 (Top Center),No,No,,,,,,,,Yes
+1100,8 (Top Center),No,No,,,,,,,,Yes
+1101,8 (Top Center),No,No,,,,,,,,Yes
+1102,8 (Top Center),No,No,,,,,,,,Yes
+1103,8 (Top Center),No,No,,,,,,,,Yes
+1104,8 (Top Center),No,No,,,,,,,,Yes
+1105,8 (Top Center),No,No,,,,,,,,Yes
+1106,8 (Top Center),No,No,,,,,,,,Yes
+1107,8 (Top Center),No,No,,,,,,,,Yes
+1108,8 (Top Center),No,No,,,,,,,,Yes
+1109,8 (Top Center),No,No,,,,,,,,Yes
+1110,8 (Top Center),No,No,,,,,,,,Yes
+1111,8 (Top Center),No,No,,,,,,,,Yes
+1112,8 (Top Center),No,No,,,,,,,,Yes
+1113,8 (Top Center),No,No,,,,,,,,Yes
+1114,8 (Top Center),No,No,,,,,,,,Yes
+1162,8 (Top Center),No,No,,,,,,,,Yes
+1163,8 (Top Center),No,No,,,,,,,,Yes
+1164,8 (Top Center),No,No,,,,,,,,Yes
+1165,8 (Top Center),No,No,,,,,,,,Yes
+1166,8 (Top Center),No,No,,,,,,,,Yes
+1167,8 (Top Center),No,No,,,,,,,,Yes
+1168,8 (Top Center),No,No,,,,,,,,Yes
+1169,8 (Top Center),No,No,,,,,,,,Yes
+1170,8 (Top Center),No,No,,,,,,,,Yes
+1171,8 (Top Center),No,No,,,,,,,,Yes
+1172,8 (Top Center),No,No,,,,,,,,Yes
+1173,8 (Top Center),No,No,,,,,,,,Yes
+1174,8 (Top Center),No,No,,,,,,,,Yes
+1175,8 (Top Center),No,No,,,,,,,,Yes
+1176,8 (Top Center),No,No,,,,,,,,Yes
+1177,8 (Top Center),No,No,,,,,,,,Yes
+1178,8 (Top Center),No,No,,,,,,,,Yes
+1179,8 (Top Center),No,No,,,,,,,,Yes
+1180,8 (Top Center),No,No,,,,,,,,Yes
+1181,8 (Top Center),No,No,,,,,,,,Yes
+1182,8 (Top Center),No,No,,,,,,,,Yes
+1183,8 (Top Center),No,No,,,,,,,,Yes
+1184,8 (Top Center),No,No,,,,,,,,Yes
+1185,8 (Top Center),No,No,,,,,,,,Yes
+1186,8 (Top Center),No,No,,,,,,,,Yes
+1187,8 (Top Center),No,No,,,,,,,,Yes
+1665,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1666,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1667,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1668,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1669,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1670,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1671,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1672,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1673,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1674,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1675,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1676,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1677,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1678,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1679,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1680,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1681,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1682,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1683,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1684,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1685,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1686,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1687,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1688,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1689,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1690,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1691,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1692,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1693,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1694,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1695,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1696,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1697,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1698,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1699,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1700,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1701,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1702,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1703,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1704,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1705,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1706,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1707,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1708,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1709,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1710,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1711,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1712,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1713,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1714,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1715,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+684,10 (Centroid),No,No,,,,,,,,Yes
+682,10 (Centroid),No,No,,,,,,,,Yes
+683,10 (Centroid),No,No,,,,,,,,Yes
+545,10 (Centroid),No,No,,,,,,,,Yes
+549,10 (Centroid),No,No,,,,,,,,Yes
+696,10 (Centroid),No,No,,,,,,,,Yes
+701,10 (Centroid),No,No,,,,,,,,Yes
+5,10 (Centroid),No,No,,,,,,,,Yes
+12,10 (Centroid),No,No,,,,,,,,Yes
+13,10 (Centroid),No,No,,,,,,,,Yes
+14,10 (Centroid),No,No,,,,,,,,Yes
+113,10 (Centroid),No,No,,,,,,,,Yes
+115,10 (Centroid),No,No,,,,,,,,Yes
+117,10 (Centroid),No,No,,,,,,,,Yes
+119,10 (Centroid),No,No,,,,,,,,Yes
+121,10 (Centroid),No,No,,,,,,,,Yes
+123,10 (Centroid),No,No,,,,,,,,Yes
+125,10 (Centroid),No,No,,,,,,,,Yes
+127,10 (Centroid),No,No,,,,,,,,Yes
+129,10 (Centroid),No,No,,,,,,,,Yes
+131,10 (Centroid),No,No,,,,,,,,Yes
+133,10 (Centroid),No,No,,,,,,,,Yes
+411,10 (Centroid),No,No,,,,,,,,Yes
+136,10 (Centroid),No,No,,,,,,,,Yes
+138,10 (Centroid),No,No,,,,,,,,Yes
+140,10 (Centroid),No,No,,,,,,,,Yes
+604,10 (Centroid),No,No,,,,,,,,Yes
+154,10 (Centroid),No,No,,,,,,,,Yes
+156,10 (Centroid),No,No,,,,,,,,Yes
+158,10 (Centroid),No,No,,,,,,,,Yes
+160,10 (Centroid),No,No,,,,,,,,Yes
+161,10 (Centroid),No,No,,,,,,,,Yes
+162,10 (Centroid),No,No,,,,,,,,Yes
+163,10 (Centroid),No,No,,,,,,,,Yes
+164,10 (Centroid),No,No,,,,,,,,Yes
+165,10 (Centroid),No,No,,,,,,,,Yes
+166,10 (Centroid),No,No,,,,,,,,Yes
+200,10 (Centroid),No,No,,,,,,,,Yes
+205,10 (Centroid),No,No,,,,,,,,Yes
+209,10 (Centroid),No,No,,,,,,,,Yes
+213,10 (Centroid),No,No,,,,,,,,Yes
+419,10 (Centroid),No,No,,,,,,,,Yes
+220,10 (Centroid),No,No,,,,,,,,Yes
+223,10 (Centroid),No,No,,,,,,,,Yes
+228,10 (Centroid),No,No,,,,,,,,Yes
+254,10 (Centroid),No,No,,,,,,,,Yes
+258,10 (Centroid),No,No,,,,,,,,Yes
+262,10 (Centroid),No,No,,,,,,,,Yes
+266,10 (Centroid),No,No,,,,,,,,Yes
+613,10 (Centroid),No,No,,,,,,,,Yes
+273,10 (Centroid),No,No,,,,,,,,Yes
+277,10 (Centroid),No,No,,,,,,,,Yes
+281,10 (Centroid),No,No,,,,,,,,Yes
+601,10 (Centroid),No,No,,,,,,,,Yes
+288,10 (Centroid),No,No,,,,,,,,Yes
+292,10 (Centroid),No,No,,,,,,,,Yes
+296,10 (Centroid),No,No,,,,,,,,Yes
+299,10 (Centroid),No,No,,,,,,,,Yes
+303,10 (Centroid),No,No,,,,,,,,Yes
+306,10 (Centroid),No,No,,,,,,,,Yes
+309,10 (Centroid),No,No,,,,,,,,Yes
+313,10 (Centroid),No,No,,,,,,,,Yes
+317,10 (Centroid),No,No,,,,,,,,Yes
+321,10 (Centroid),No,No,,,,,,,,Yes
+324,10 (Centroid),No,No,,,,,,,,Yes
+327,10 (Centroid),No,No,,,,,,,,Yes
+331,10 (Centroid),No,No,,,,,,,,Yes
+599,10 (Centroid),No,No,,,,,,,,Yes
+234,10 (Centroid),No,No,,,,,,,,Yes
+594,10 (Centroid),No,No,,,,,,,,Yes
+595,10 (Centroid),No,No,,,,,,,,Yes
+607,10 (Centroid),No,No,,,,,,,,Yes
+710,10 (Centroid),No,No,,,,,,,,Yes
+422,10 (Centroid),No,No,,,,,,,,Yes
+612,10 (Centroid),No,No,,,,,,,,Yes
+1017,8 (Top Center),No,No,,,,,,,,Yes
+1018,8 (Top Center),No,No,,,,,,,,Yes
+1019,8 (Top Center),No,No,,,,,,,,Yes
+1020,8 (Top Center),No,No,,,,,,,,Yes
+1021,8 (Top Center),No,No,,,,,,,,Yes
+1022,8 (Top Center),No,No,,,,,,,,Yes
+1023,8 (Top Center),No,No,,,,,,,,Yes
+1024,8 (Top Center),No,No,,,,,,,,Yes
+1025,8 (Top Center),No,No,,,,,,,,Yes
+1026,8 (Top Center),No,No,,,,,,,,Yes
+1027,8 (Top Center),No,No,,,,,,,,Yes
+1028,8 (Top Center),No,No,,,,,,,,Yes
+1029,8 (Top Center),No,No,,,,,,,,Yes
+1030,8 (Top Center),No,No,,,,,,,,Yes
+1031,8 (Top Center),No,No,,,,,,,,Yes
+1032,8 (Top Center),No,No,,,,,,,,Yes
+1033,8 (Top Center),No,No,,,,,,,,Yes
+1034,8 (Top Center),No,No,,,,,,,,Yes
+1035,8 (Top Center),No,No,,,,,,,,Yes
+1036,8 (Top Center),No,No,,,,,,,,Yes
+1037,8 (Top Center),No,No,,,,,,,,Yes
+1038,8 (Top Center),No,No,,,,,,,,Yes
+1039,8 (Top Center),No,No,,,,,,,,Yes
+1040,8 (Top Center),No,No,,,,,,,,Yes
+1041,8 (Top Center),No,No,,,,,,,,Yes
+1042,8 (Top Center),No,No,,,,,,,,Yes
+1043,8 (Top Center),No,No,,,,,,,,Yes
+1044,8 (Top Center),No,No,,,,,,,,Yes
+1045,8 (Top Center),No,No,,,,,,,,Yes
+1046,8 (Top Center),No,No,,,,,,,,Yes
+1047,8 (Top Center),No,No,,,,,,,,Yes
+1048,8 (Top Center),No,No,,,,,,,,Yes
+1049,8 (Top Center),No,No,,,,,,,,Yes
+1050,8 (Top Center),No,No,,,,,,,,Yes
+1051,8 (Top Center),No,No,,,,,,,,Yes
+1052,8 (Top Center),No,No,,,,,,,,Yes
+1053,8 (Top Center),No,No,,,,,,,,Yes
+1054,8 (Top Center),No,No,,,,,,,,Yes
+1055,8 (Top Center),No,No,,,,,,,,Yes
+1056,8 (Top Center),No,No,,,,,,,,Yes
+1057,8 (Top Center),No,No,,,,,,,,Yes
+1058,8 (Top Center),No,No,,,,,,,,Yes
+1059,8 (Top Center),No,No,,,,,,,,Yes
+1060,8 (Top Center),No,No,,,,,,,,Yes
+1061,8 (Top Center),No,No,,,,,,,,Yes
+1062,8 (Top Center),No,No,,,,,,,,Yes
+1063,8 (Top Center),No,No,,,,,,,,Yes
+1064,8 (Top Center),No,No,,,,,,,,Yes
+1065,8 (Top Center),No,No,,,,,,,,Yes
+1066,8 (Top Center),No,No,,,,,,,,Yes
+1067,8 (Top Center),No,No,,,,,,,,Yes
+1068,8 (Top Center),No,No,,,,,,,,Yes
+1069,8 (Top Center),No,No,,,,,,,,Yes
+1070,8 (Top Center),No,No,,,,,,,,Yes
+1071,8 (Top Center),No,No,,,,,,,,Yes
+1072,8 (Top Center),No,No,,,,,,,,Yes
+1073,8 (Top Center),No,No,,,,,,,,Yes
+1074,8 (Top Center),No,No,,,,,,,,Yes
+1188,8 (Top Center),No,No,,,,,,,,Yes
+1189,8 (Top Center),No,No,,,,,,,,Yes
+1190,8 (Top Center),No,No,,,,,,,,Yes
+1191,8 (Top Center),No,No,,,,,,,,Yes
+1192,8 (Top Center),No,No,,,,,,,,Yes
+1193,8 (Top Center),No,No,,,,,,,,Yes
+1194,8 (Top Center),No,No,,,,,,,,Yes
+1195,8 (Top Center),No,No,,,,,,,,Yes
+1196,8 (Top Center),No,No,,,,,,,,Yes
+1197,8 (Top Center),No,No,,,,,,,,Yes
+1198,8 (Top Center),No,No,,,,,,,,Yes
+1199,8 (Top Center),No,No,,,,,,,,Yes
+1200,8 (Top Center),No,No,,,,,,,,Yes
+1201,8 (Top Center),No,No,,,,,,,,Yes
+1202,8 (Top Center),No,No,,,,,,,,Yes
+1203,8 (Top Center),No,No,,,,,,,,Yes
+1204,8 (Top Center),No,No,,,,,,,,Yes
+1205,8 (Top Center),No,No,,,,,,,,Yes
+1206,8 (Top Center),No,No,,,,,,,,Yes
+1207,8 (Top Center),No,No,,,,,,,,Yes
+1208,8 (Top Center),No,No,,,,,,,,Yes
+1209,8 (Top Center),No,No,,,,,,,,Yes
+1210,8 (Top Center),No,No,,,,,,,,Yes
+703,8 (Top Center),No,No,,,,,,,,Yes
+704,8 (Top Center),No,No,,,,,,,,Yes
+1614,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1615,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1616,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1617,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1618,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1619,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1620,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1621,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1622,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1623,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1624,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1625,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1626,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1627,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1628,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1629,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1630,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1631,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1632,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1633,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1634,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1635,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1636,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1637,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1638,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1639,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1640,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1641,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1642,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1643,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1644,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1645,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1646,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1647,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1648,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1649,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1650,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1651,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1652,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1653,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1654,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1655,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1656,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1657,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1658,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1659,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1660,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1661,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1662,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1663,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1664,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+676,10 (Centroid),No,No,,,,,,,,Yes
+363,10 (Centroid),No,No,,,,,,,,Yes
+688,10 (Centroid),No,No,,,,,,,,Yes
+692,10 (Centroid),No,No,,,,,,,,Yes
+691,10 (Centroid),No,No,,,,,,,,Yes
+544,10 (Centroid),No,No,,,,,,,,Yes
+548,10 (Centroid),No,No,,,,,,,,Yes
+695,10 (Centroid),No,No,,,,,,,,Yes
+700,10 (Centroid),No,No,,,,,,,,Yes
+1261,10 (Centroid),No,No,,,,,,,,Yes
+395,10 (Centroid),No,No,,,,,,,,Yes
+396,10 (Centroid),No,No,,,,,,,,Yes
+397,10 (Centroid),No,No,,,,,,,,Yes
+398,10 (Centroid),No,No,,,,,,,,Yes
+399,10 (Centroid),No,No,,,,,,,,Yes
+401,10 (Centroid),No,No,,,,,,,,Yes
+402,10 (Centroid),No,No,,,,,,,,Yes
+403,10 (Centroid),No,No,,,,,,,,Yes
+603,10 (Centroid),No,No,,,,,,,,Yes
+21,10 (Centroid),No,No,,,,,,,,Yes
+22,10 (Centroid),No,No,,,,,,,,Yes
+23,10 (Centroid),No,No,,,,,,,,Yes
+24,10 (Centroid),No,No,,,,,,,,Yes
+25,10 (Centroid),No,No,,,,,,,,Yes
+26,10 (Centroid),No,No,,,,,,,,Yes
+27,10 (Centroid),No,No,,,,,,,,Yes
+410,10 (Centroid),No,No,,,,,,,,Yes
+28,10 (Centroid),No,No,,,,,,,,Yes
+29,10 (Centroid),No,No,,,,,,,,Yes
+30,10 (Centroid),No,No,,,,,,,,Yes
+112,10 (Centroid),No,No,,,,,,,,Yes
+114,10 (Centroid),No,No,,,,,,,,Yes
+116,10 (Centroid),No,No,,,,,,,,Yes
+118,10 (Centroid),No,No,,,,,,,,Yes
+120,10 (Centroid),No,No,,,,,,,,Yes
+122,10 (Centroid),No,No,,,,,,,,Yes
+124,10 (Centroid),No,No,,,,,,,,Yes
+126,10 (Centroid),No,No,,,,,,,,Yes
+128,10 (Centroid),No,No,,,,,,,,Yes
+130,10 (Centroid),No,No,,,,,,,,Yes
+132,10 (Centroid),No,No,,,,,,,,Yes
+134,10 (Centroid),No,No,,,,,,,,Yes
+135,10 (Centroid),No,No,,,,,,,,Yes
+137,10 (Centroid),No,No,,,,,,,,Yes
+139,10 (Centroid),No,No,,,,,,,,Yes
+141,10 (Centroid),No,No,,,,,,,,Yes
+142,10 (Centroid),No,No,,,,,,,,Yes
+143,10 (Centroid),No,No,,,,,,,,Yes
+144,10 (Centroid),No,No,,,,,,,,Yes
+145,10 (Centroid),No,No,,,,,,,,Yes
+146,10 (Centroid),No,No,,,,,,,,Yes
+147,10 (Centroid),No,No,,,,,,,,Yes
+148,10 (Centroid),No,No,,,,,,,,Yes
+149,10 (Centroid),No,No,,,,,,,,Yes
+150,10 (Centroid),No,No,,,,,,,,Yes
+151,10 (Centroid),No,No,,,,,,,,Yes
+176,10 (Centroid),No,No,,,,,,,,Yes
+179,10 (Centroid),No,No,,,,,,,,Yes
+199,10 (Centroid),No,No,,,,,,,,Yes
+204,10 (Centroid),No,No,,,,,,,,Yes
+208,10 (Centroid),No,No,,,,,,,,Yes
+212,10 (Centroid),No,No,,,,,,,,Yes
+216,10 (Centroid),No,No,,,,,,,,Yes
+219,10 (Centroid),No,No,,,,,,,,Yes
+222,10 (Centroid),No,No,,,,,,,,Yes
+227,10 (Centroid),No,No,,,,,,,,Yes
+423,10 (Centroid),No,No,,,,,,,,Yes
+239,10 (Centroid),No,No,,,,,,,,Yes
+242,10 (Centroid),No,No,,,,,,,,Yes
+245,10 (Centroid),No,No,,,,,,,,Yes
+248,10 (Centroid),No,No,,,,,,,,Yes
+424,10 (Centroid),No,No,,,,,,,,Yes
+253,10 (Centroid),No,No,,,,,,,,Yes
+257,10 (Centroid),No,No,,,,,,,,Yes
+261,10 (Centroid),No,No,,,,,,,,Yes
+265,10 (Centroid),No,No,,,,,,,,Yes
+269,10 (Centroid),No,No,,,,,,,,Yes
+272,10 (Centroid),No,No,,,,,,,,Yes
+276,10 (Centroid),No,No,,,,,,,,Yes
+280,10 (Centroid),No,No,,,,,,,,Yes
+284,10 (Centroid),No,No,,,,,,,,Yes
+287,10 (Centroid),No,No,,,,,,,,Yes
+291,10 (Centroid),No,No,,,,,,,,Yes
+295,10 (Centroid),No,No,,,,,,,,Yes
+298,10 (Centroid),No,No,,,,,,,,Yes
+302,10 (Centroid),No,No,,,,,,,,Yes
+305,10 (Centroid),No,No,,,,,,,,Yes
+308,10 (Centroid),No,No,,,,,,,,Yes
+312,10 (Centroid),No,No,,,,,,,,Yes
+316,10 (Centroid),No,No,,,,,,,,Yes
+320,10 (Centroid),No,No,,,,,,,,Yes
+323,10 (Centroid),No,No,,,,,,,,Yes
+326,10 (Centroid),No,No,,,,,,,,Yes
+330,10 (Centroid),No,No,,,,,,,,Yes
+400,10 (Centroid),No,No,,,,,,,,Yes
+709,10 (Centroid),No,No,,,,,,,,Yes
+1267,10 (Centroid),No,No,,,,,,,,Yes
+714,8 (Top Center),No,No,,,,,,,,Yes
+932,8 (Top Center),No,No,,,,,,,,Yes
+933,8 (Top Center),No,No,,,,,,,,Yes
+934,8 (Top Center),No,No,,,,,,,,Yes
+935,8 (Top Center),No,No,,,,,,,,Yes
+936,8 (Top Center),No,No,,,,,,,,Yes
+937,8 (Top Center),No,No,,,,,,,,Yes
+938,8 (Top Center),No,No,,,,,,,,Yes
+939,8 (Top Center),No,No,,,,,,,,Yes
+940,8 (Top Center),No,No,,,,,,,,Yes
+941,8 (Top Center),No,No,,,,,,,,Yes
+942,8 (Top Center),No,No,,,,,,,,Yes
+943,8 (Top Center),No,No,,,,,,,,Yes
+944,8 (Top Center),No,No,,,,,,,,Yes
+945,8 (Top Center),No,No,,,,,,,,Yes
+946,8 (Top Center),No,No,,,,,,,,Yes
+947,8 (Top Center),No,No,,,,,,,,Yes
+948,8 (Top Center),No,No,,,,,,,,Yes
+949,8 (Top Center),No,No,,,,,,,,Yes
+950,8 (Top Center),No,No,,,,,,,,Yes
+951,8 (Top Center),No,No,,,,,,,,Yes
+952,8 (Top Center),No,No,,,,,,,,Yes
+953,8 (Top Center),No,No,,,,,,,,Yes
+954,8 (Top Center),No,No,,,,,,,,Yes
+955,8 (Top Center),No,No,,,,,,,,Yes
+956,8 (Top Center),No,No,,,,,,,,Yes
+957,8 (Top Center),No,No,,,,,,,,Yes
+958,8 (Top Center),No,No,,,,,,,,Yes
+959,8 (Top Center),No,No,,,,,,,,Yes
+960,8 (Top Center),No,No,,,,,,,,Yes
+961,8 (Top Center),No,No,,,,,,,,Yes
+962,8 (Top Center),No,No,,,,,,,,Yes
+963,8 (Top Center),No,No,,,,,,,,Yes
+964,8 (Top Center),No,No,,,,,,,,Yes
+965,8 (Top Center),No,No,,,,,,,,Yes
+966,8 (Top Center),No,No,,,,,,,,Yes
+967,8 (Top Center),No,No,,,,,,,,Yes
+968,8 (Top Center),No,No,,,,,,,,Yes
+969,8 (Top Center),No,No,,,,,,,,Yes
+970,8 (Top Center),No,No,,,,,,,,Yes
+971,8 (Top Center),No,No,,,,,,,,Yes
+972,8 (Top Center),No,No,,,,,,,,Yes
+973,8 (Top Center),No,No,,,,,,,,Yes
+974,8 (Top Center),No,No,,,,,,,,Yes
+975,8 (Top Center),No,No,,,,,,,,Yes
+976,8 (Top Center),No,No,,,,,,,,Yes
+977,8 (Top Center),No,No,,,,,,,,Yes
+978,8 (Top Center),No,No,,,,,,,,Yes
+979,8 (Top Center),No,No,,,,,,,,Yes
+980,8 (Top Center),No,No,,,,,,,,Yes
+981,8 (Top Center),No,No,,,,,,,,Yes
+982,8 (Top Center),No,No,,,,,,,,Yes
+983,8 (Top Center),No,No,,,,,,,,Yes
+984,8 (Top Center),No,No,,,,,,,,Yes
+985,8 (Top Center),No,No,,,,,,,,Yes
+986,8 (Top Center),No,No,,,,,,,,Yes
+987,8 (Top Center),No,No,,,,,,,,Yes
+988,8 (Top Center),No,No,,,,,,,,Yes
+989,8 (Top Center),No,No,,,,,,,,Yes
+990,8 (Top Center),No,No,,,,,,,,Yes
+991,8 (Top Center),No,No,,,,,,,,Yes
+992,8 (Top Center),No,No,,,,,,,,Yes
+993,8 (Top Center),No,No,,,,,,,,Yes
+994,8 (Top Center),No,No,,,,,,,,Yes
+995,8 (Top Center),No,No,,,,,,,,Yes
+996,8 (Top Center),No,No,,,,,,,,Yes
+997,8 (Top Center),No,No,,,,,,,,Yes
+998,8 (Top Center),No,No,,,,,,,,Yes
+999,8 (Top Center),No,No,,,,,,,,Yes
+1000,8 (Top Center),No,No,,,,,,,,Yes
+1001,8 (Top Center),No,No,,,,,,,,Yes
+1002,8 (Top Center),No,No,,,,,,,,Yes
+1003,8 (Top Center),No,No,,,,,,,,Yes
+1004,8 (Top Center),No,No,,,,,,,,Yes
+1005,8 (Top Center),No,No,,,,,,,,Yes
+1006,8 (Top Center),No,No,,,,,,,,Yes
+1007,8 (Top Center),No,No,,,,,,,,Yes
+1008,8 (Top Center),No,No,,,,,,,,Yes
+1009,8 (Top Center),No,No,,,,,,,,Yes
+1010,8 (Top Center),No,No,,,,,,,,Yes
+1011,8 (Top Center),No,No,,,,,,,,Yes
+1012,8 (Top Center),No,No,,,,,,,,Yes
+1013,8 (Top Center),No,No,,,,,,,,Yes
+1014,8 (Top Center),No,No,,,,,,,,Yes
+1015,8 (Top Center),No,No,,,,,,,,Yes
+1016,8 (Top Center),No,No,,,,,,,,Yes
+1211,8 (Top Center),No,No,,,,,,,,Yes
+1212,8 (Top Center),No,No,,,,,,,,Yes
+1213,8 (Top Center),No,No,,,,,,,,Yes
+1214,8 (Top Center),No,No,,,,,,,,Yes
+1215,8 (Top Center),No,No,,,,,,,,Yes
+1216,8 (Top Center),No,No,,,,,,,,Yes
+1217,8 (Top Center),No,No,,,,,,,,Yes
+1218,8 (Top Center),No,No,,,,,,,,Yes
+1219,8 (Top Center),No,No,,,,,,,,Yes
+1220,8 (Top Center),No,No,,,,,,,,Yes
+1221,8 (Top Center),No,No,,,,,,,,Yes
+1222,8 (Top Center),No,No,,,,,,,,Yes
+1223,8 (Top Center),No,No,,,,,,,,Yes
+1224,8 (Top Center),No,No,,,,,,,,Yes
+1225,8 (Top Center),No,No,,,,,,,,Yes
+1226,8 (Top Center),No,No,,,,,,,,Yes
+1227,8 (Top Center),No,No,,,,,,,,Yes
+1228,8 (Top Center),No,No,,,,,,,,Yes
+1229,8 (Top Center),No,No,,,,,,,,Yes
+1230,8 (Top Center),No,No,,,,,,,,Yes
+1231,8 (Top Center),No,No,,,,,,,,Yes
+1232,8 (Top Center),No,No,,,,,,,,Yes
+1233,8 (Top Center),No,No,,,,,,,,Yes
+1234,8 (Top Center),No,No,,,,,,,,Yes
+1235,8 (Top Center),No,No,,,,,,,,Yes
+1236,8 (Top Center),No,No,,,,,,,,Yes
+1237,8 (Top Center),No,No,,,,,,,,Yes
+1238,8 (Top Center),No,No,,,,,,,,Yes
+1239,8 (Top Center),No,No,,,,,,,,Yes
+1240,8 (Top Center),No,No,,,,,,,,Yes
+1241,8 (Top Center),No,No,,,,,,,,Yes
+1242,8 (Top Center),No,No,,,,,,,,Yes
+1243,8 (Top Center),No,No,,,,,,,,Yes
+1244,8 (Top Center),No,No,,,,,,,,Yes
+1245,8 (Top Center),No,No,,,,,,,,Yes
+1246,8 (Top Center),No,No,,,,,,,,Yes
+1247,8 (Top Center),No,No,,,,,,,,Yes
+711,8 (Top Center),No,No,,,,,,,,Yes
+712,8 (Top Center),No,No,,,,,,,,Yes
+1381,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1382,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1383,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1384,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1385,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1386,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1387,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1388,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1389,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1390,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1391,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1392,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1393,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1394,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1395,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1396,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1397,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1398,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1399,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1400,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1401,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1402,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1403,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1404,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1405,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1406,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1407,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1408,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1409,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1410,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1411,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1412,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1413,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1414,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1415,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1416,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1417,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1418,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1419,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1420,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1421,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1422,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1423,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1424,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1425,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1426,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1427,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1428,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1429,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1430,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1431,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1432,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1433,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1434,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1435,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1436,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1437,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1438,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1439,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1440,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1441,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1442,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1443,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1444,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1445,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1446,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1447,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1448,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1449,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1450,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1451,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1452,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1453,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1454,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1455,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1456,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1457,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1458,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1459,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1460,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1461,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1462,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1463,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1464,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1465,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1466,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1467,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1468,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1469,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1470,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1471,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+689,10 (Centroid),No,No,,,,,,,,Yes
+675,10 (Centroid),No,No,,,,,,,,Yes
+690,10 (Centroid),No,No,,,,,,,,Yes
+677,10 (Centroid),No,No,,,,,,,,Yes
+687,10 (Centroid),No,No,,,,,,,,Yes
+685,10 (Centroid),No,No,,,,,,,,Yes
+686,10 (Centroid),No,No,,,,,,,,Yes
+543,10 (Centroid),No,No,,,,,,,,Yes
+547,10 (Centroid),No,No,,,,,,,,Yes
+694,10 (Centroid),No,No,,,,,,,,Yes
+699,10 (Centroid),No,No,,,,,,,,Yes
+1262,10 (Centroid),No,No,,,,,,,,Yes
+1,10 (Centroid),No,No,,,,,,,,Yes
+2,10 (Centroid),No,No,,,,,,,,Yes
+3,10 (Centroid),No,No,,,,,,,,Yes
+4,10 (Centroid),No,No,,,,,,,,Yes
+17,10 (Centroid),No,No,,,,,,,,Yes
+18,10 (Centroid),No,No,,,,,,,,Yes
+19,10 (Centroid),No,No,,,,,,,,Yes
+20,10 (Centroid),No,No,,,,,,,,Yes
+32,10 (Centroid),No,No,,,,,,,,Yes
+34,10 (Centroid),No,No,,,,,,,,Yes
+36,10 (Centroid),No,No,,,,,,,,Yes
+37,10 (Centroid),No,No,,,,,,,,Yes
+40,10 (Centroid),No,No,,,,,,,,Yes
+41,10 (Centroid),No,No,,,,,,,,Yes
+42,10 (Centroid),No,No,,,,,,,,Yes
+44,10 (Centroid),No,No,,,,,,,,Yes
+181,10 (Centroid),No,No,,,,,,,,Yes
+182,10 (Centroid),No,No,,,,,,,,Yes
+183,10 (Centroid),No,No,,,,,,,,Yes
+184,10 (Centroid),No,No,,,,,,,,Yes
+185,10 (Centroid),No,No,,,,,,,,Yes
+186,10 (Centroid),No,No,,,,,,,,Yes
+188,10 (Centroid),No,No,,,,,,,,Yes
+189,10 (Centroid),No,No,,,,,,,,Yes
+190,10 (Centroid),No,No,,,,,,,,Yes
+192,10 (Centroid),No,No,,,,,,,,Yes
+195,10 (Centroid),No,No,,,,,,,,Yes
+196,10 (Centroid),No,No,,,,,,,,Yes
+404,10 (Centroid),No,No,,,,,,,,Yes
+38,10 (Centroid),No,No,,,,,,,,Yes
+39,10 (Centroid),No,No,,,,,,,,Yes
+46,10 (Centroid),No,No,,,,,,,,Yes
+47,10 (Centroid),No,No,,,,,,,,Yes
+48,10 (Centroid),No,No,,,,,,,,Yes
+50,10 (Centroid),No,No,,,,,,,,Yes
+52,10 (Centroid),No,No,,,,,,,,Yes
+54,10 (Centroid),No,No,,,,,,,,Yes
+56,10 (Centroid),No,No,,,,,,,,Yes
+58,10 (Centroid),No,No,,,,,,,,Yes
+60,10 (Centroid),No,No,,,,,,,,Yes
+62,10 (Centroid),No,No,,,,,,,,Yes
+64,10 (Centroid),No,No,,,,,,,,Yes
+66,10 (Centroid),No,No,,,,,,,,Yes
+68,10 (Centroid),No,No,,,,,,,,Yes
+70,10 (Centroid),No,No,,,,,,,,Yes
+72,10 (Centroid),No,No,,,,,,,,Yes
+74,10 (Centroid),No,No,,,,,,,,Yes
+76,10 (Centroid),No,No,,,,,,,,Yes
+78,10 (Centroid),No,No,,,,,,,,Yes
+80,10 (Centroid),No,No,,,,,,,,Yes
+82,10 (Centroid),No,No,,,,,,,,Yes
+84,10 (Centroid),No,No,,,,,,,,Yes
+86,10 (Centroid),No,No,,,,,,,,Yes
+88,10 (Centroid),No,No,,,,,,,,Yes
+90,10 (Centroid),No,No,,,,,,,,Yes
+92,10 (Centroid),No,No,,,,,,,,Yes
+94,10 (Centroid),No,No,,,,,,,,Yes
+96,10 (Centroid),No,No,,,,,,,,Yes
+98,10 (Centroid),No,No,,,,,,,,Yes
+99,10 (Centroid),No,No,,,,,,,,Yes
+101,10 (Centroid),No,No,,,,,,,,Yes
+102,10 (Centroid),No,No,,,,,,,,Yes
+103,10 (Centroid),No,No,,,,,,,,Yes
+105,10 (Centroid),No,No,,,,,,,,Yes
+107,10 (Centroid),No,No,,,,,,,,Yes
+108,10 (Centroid),No,No,,,,,,,,Yes
+110,10 (Centroid),No,No,,,,,,,,Yes
+111,10 (Centroid),No,No,,,,,,,,Yes
+175,10 (Centroid),No,No,,,,,,,,Yes
+178,10 (Centroid),No,No,,,,,,,,Yes
+198,10 (Centroid),No,No,,,,,,,,Yes
+203,10 (Centroid),No,No,,,,,,,,Yes
+207,10 (Centroid),No,No,,,,,,,,Yes
+211,10 (Centroid),No,No,,,,,,,,Yes
+215,10 (Centroid),No,No,,,,,,,,Yes
+218,10 (Centroid),No,No,,,,,,,,Yes
+221,10 (Centroid),No,No,,,,,,,,Yes
+226,10 (Centroid),No,No,,,,,,,,Yes
+236,10 (Centroid),No,No,,,,,,,,Yes
+238,10 (Centroid),No,No,,,,,,,,Yes
+241,10 (Centroid),No,No,,,,,,,,Yes
+244,10 (Centroid),No,No,,,,,,,,Yes
+247,10 (Centroid),No,No,,,,,,,,Yes
+250,10 (Centroid),No,No,,,,,,,,Yes
+252,10 (Centroid),No,No,,,,,,,,Yes
+256,10 (Centroid),No,No,,,,,,,,Yes
+260,10 (Centroid),No,No,,,,,,,,Yes
+264,10 (Centroid),No,No,,,,,,,,Yes
+268,10 (Centroid),No,No,,,,,,,,Yes
+271,10 (Centroid),No,No,,,,,,,,Yes
+275,10 (Centroid),No,No,,,,,,,,Yes
+279,10 (Centroid),No,No,,,,,,,,Yes
+283,10 (Centroid),No,No,,,,,,,,Yes
+286,10 (Centroid),No,No,,,,,,,,Yes
+290,10 (Centroid),No,No,,,,,,,,Yes
+294,10 (Centroid),No,No,,,,,,,,Yes
+297,10 (Centroid),No,No,,,,,,,,Yes
+301,10 (Centroid),No,No,,,,,,,,Yes
+304,10 (Centroid),No,No,,,,,,,,Yes
+307,10 (Centroid),No,No,,,,,,,,Yes
+311,10 (Centroid),No,No,,,,,,,,Yes
+315,10 (Centroid),No,No,,,,,,,,Yes
+319,10 (Centroid),No,No,,,,,,,,Yes
+322,10 (Centroid),No,No,,,,,,,,Yes
+325,10 (Centroid),No,No,,,,,,,,Yes
+329,10 (Centroid),No,No,,,,,,,,Yes
+1250,10 (Centroid),No,No,,,,,,,,Yes
+1252,10 (Centroid),No,No,,,,,,,,Yes
+1266,10 (Centroid),No,No,,,,,,,,Yes
+752,8 (Top Center),No,No,,,,,,,,Yes
+715,8 (Top Center),No,No,,,,,,,,Yes
+716,8 (Top Center),No,No,,,,,,,,Yes
+717,8 (Top Center),No,No,,,,,,,,Yes
+718,8 (Top Center),No,No,,,,,,,,Yes
+719,8 (Top Center),No,No,,,,,,,,Yes
+720,8 (Top Center),No,No,,,,,,,,Yes
+721,8 (Top Center),No,No,,,,,,,,Yes
+722,8 (Top Center),No,No,,,,,,,,Yes
+723,8 (Top Center),No,No,,,,,,,,Yes
+724,8 (Top Center),No,No,,,,,,,,Yes
+725,8 (Top Center),No,No,,,,,,,,Yes
+726,8 (Top Center),No,No,,,,,,,,Yes
+727,8 (Top Center),No,No,,,,,,,,Yes
+728,8 (Top Center),No,No,,,,,,,,Yes
+729,8 (Top Center),No,No,,,,,,,,Yes
+730,8 (Top Center),No,No,,,,,,,,Yes
+731,8 (Top Center),No,No,,,,,,,,Yes
+732,8 (Top Center),No,No,,,,,,,,Yes
+733,8 (Top Center),No,No,,,,,,,,Yes
+734,8 (Top Center),No,No,,,,,,,,Yes
+735,8 (Top Center),No,No,,,,,,,,Yes
+736,8 (Top Center),No,No,,,,,,,,Yes
+737,8 (Top Center),No,No,,,,,,,,Yes
+739,8 (Top Center),No,No,,,,,,,,Yes
+740,8 (Top Center),No,No,,,,,,,,Yes
+741,8 (Top Center),No,No,,,,,,,,Yes
+742,8 (Top Center),No,No,,,,,,,,Yes
+743,8 (Top Center),No,No,,,,,,,,Yes
+738,8 (Top Center),No,No,,,,,,,,Yes
+744,8 (Top Center),No,No,,,,,,,,Yes
+745,8 (Top Center),No,No,,,,,,,,Yes
+746,8 (Top Center),No,No,,,,,,,,Yes
+747,8 (Top Center),No,No,,,,,,,,Yes
+748,8 (Top Center),No,No,,,,,,,,Yes
+749,8 (Top Center),No,No,,,,,,,,Yes
+750,8 (Top Center),No,No,,,,,,,,Yes
+751,8 (Top Center),No,No,,,,,,,,Yes
+850,8 (Top Center),No,No,,,,,,,,Yes
+851,8 (Top Center),No,No,,,,,,,,Yes
+852,8 (Top Center),No,No,,,,,,,,Yes
+853,8 (Top Center),No,No,,,,,,,,Yes
+854,8 (Top Center),No,No,,,,,,,,Yes
+855,8 (Top Center),No,No,,,,,,,,Yes
+856,8 (Top Center),No,No,,,,,,,,Yes
+857,8 (Top Center),No,No,,,,,,,,Yes
+858,8 (Top Center),No,No,,,,,,,,Yes
+859,8 (Top Center),No,No,,,,,,,,Yes
+860,8 (Top Center),No,No,,,,,,,,Yes
+861,8 (Top Center),No,No,,,,,,,,Yes
+862,8 (Top Center),No,No,,,,,,,,Yes
+863,8 (Top Center),No,No,,,,,,,,Yes
+864,8 (Top Center),No,No,,,,,,,,Yes
+865,8 (Top Center),No,No,,,,,,,,Yes
+866,8 (Top Center),No,No,,,,,,,,Yes
+867,8 (Top Center),No,No,,,,,,,,Yes
+868,8 (Top Center),No,No,,,,,,,,Yes
+869,8 (Top Center),No,No,,,,,,,,Yes
+870,8 (Top Center),No,No,,,,,,,,Yes
+871,8 (Top Center),No,No,,,,,,,,Yes
+872,8 (Top Center),No,No,,,,,,,,Yes
+873,8 (Top Center),No,No,,,,,,,,Yes
+874,8 (Top Center),No,No,,,,,,,,Yes
+875,8 (Top Center),No,No,,,,,,,,Yes
+876,8 (Top Center),No,No,,,,,,,,Yes
+877,8 (Top Center),No,No,,,,,,,,Yes
+878,8 (Top Center),No,No,,,,,,,,Yes
+879,8 (Top Center),No,No,,,,,,,,Yes
+880,8 (Top Center),No,No,,,,,,,,Yes
+881,8 (Top Center),No,No,,,,,,,,Yes
+882,8 (Top Center),No,No,,,,,,,,Yes
+883,8 (Top Center),No,No,,,,,,,,Yes
+884,8 (Top Center),No,No,,,,,,,,Yes
+885,8 (Top Center),No,No,,,,,,,,Yes
+886,8 (Top Center),No,No,,,,,,,,Yes
+887,8 (Top Center),No,No,,,,,,,,Yes
+888,8 (Top Center),No,No,,,,,,,,Yes
+889,8 (Top Center),No,No,,,,,,,,Yes
+890,8 (Top Center),No,No,,,,,,,,Yes
+891,8 (Top Center),No,No,,,,,,,,Yes
+892,8 (Top Center),No,No,,,,,,,,Yes
+893,8 (Top Center),No,No,,,,,,,,Yes
+894,8 (Top Center),No,No,,,,,,,,Yes
+895,8 (Top Center),No,No,,,,,,,,Yes
+896,8 (Top Center),No,No,,,,,,,,Yes
+897,8 (Top Center),No,No,,,,,,,,Yes
+898,8 (Top Center),No,No,,,,,,,,Yes
+899,8 (Top Center),No,No,,,,,,,,Yes
+900,8 (Top Center),No,No,,,,,,,,Yes
+901,8 (Top Center),No,No,,,,,,,,Yes
+902,8 (Top Center),No,No,,,,,,,,Yes
+903,8 (Top Center),No,No,,,,,,,,Yes
+904,8 (Top Center),No,No,,,,,,,,Yes
+905,8 (Top Center),No,No,,,,,,,,Yes
+906,8 (Top Center),No,No,,,,,,,,Yes
+907,8 (Top Center),No,No,,,,,,,,Yes
+908,8 (Top Center),No,No,,,,,,,,Yes
+909,8 (Top Center),No,No,,,,,,,,Yes
+910,8 (Top Center),No,No,,,,,,,,Yes
+911,8 (Top Center),No,No,,,,,,,,Yes
+912,8 (Top Center),No,No,,,,,,,,Yes
+913,8 (Top Center),No,No,,,,,,,,Yes
+914,8 (Top Center),No,No,,,,,,,,Yes
+915,8 (Top Center),No,No,,,,,,,,Yes
+916,8 (Top Center),No,No,,,,,,,,Yes
+917,8 (Top Center),No,No,,,,,,,,Yes
+918,8 (Top Center),No,No,,,,,,,,Yes
+919,8 (Top Center),No,No,,,,,,,,Yes
+920,8 (Top Center),No,No,,,,,,,,Yes
+921,8 (Top Center),No,No,,,,,,,,Yes
+922,8 (Top Center),No,No,,,,,,,,Yes
+923,8 (Top Center),No,No,,,,,,,,Yes
+924,8 (Top Center),No,No,,,,,,,,Yes
+925,8 (Top Center),No,No,,,,,,,,Yes
+926,8 (Top Center),No,No,,,,,,,,Yes
+927,8 (Top Center),No,No,,,,,,,,Yes
+928,8 (Top Center),No,No,,,,,,,,Yes
+929,8 (Top Center),No,No,,,,,,,,Yes
+930,8 (Top Center),No,No,,,,,,,,Yes
+931,8 (Top Center),No,No,,,,,,,,Yes
+1472,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1473,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1474,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1475,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1476,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1477,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1478,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1479,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1480,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1481,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1482,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1483,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1484,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1485,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1486,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1487,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1488,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1489,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1490,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1491,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1492,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1493,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1494,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1495,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1496,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1497,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1498,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1499,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1500,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1501,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1502,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1503,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1504,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1505,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1506,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1507,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1508,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1509,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1510,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1511,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1512,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1513,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1514,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1515,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1516,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1517,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1518,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1519,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1520,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1521,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1522,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1523,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1524,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1525,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1526,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1527,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1528,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1529,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1530,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1531,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1532,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1533,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1534,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1535,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1536,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1537,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1538,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1539,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1540,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1541,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1542,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1543,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1544,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1545,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1546,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1547,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1548,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1549,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1550,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1551,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1552,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1553,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1554,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1555,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1556,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1557,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1558,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1559,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1560,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1561,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1562,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+663,10 (Centroid),No,No,,,,,,,,Yes
+664,10 (Centroid),No,No,,,,,,,,Yes
+666,10 (Centroid),No,No,,,,,,,,Yes
+667,10 (Centroid),No,No,,,,,,,,Yes
+668,10 (Centroid),No,No,,,,,,,,Yes
+669,10 (Centroid),No,No,,,,,,,,Yes
+670,10 (Centroid),No,No,,,,,,,,Yes
+655,10 (Centroid),No,No,,,,,,,,Yes
+656,10 (Centroid),No,No,,,,,,,,Yes
+671,10 (Centroid),No,No,,,,,,,,Yes
+673,10 (Centroid),No,No,,,,,,,,Yes
+542,10 (Centroid),No,No,,,,,,,,Yes
+546,10 (Centroid),No,No,,,,,,,,Yes
+693,10 (Centroid),No,No,,,,,,,,Yes
+698,10 (Centroid),No,No,,,,,,,,Yes
+1263,10 (Centroid),No,No,,,,,,,,Yes
+31,10 (Centroid),No,No,,,,,,,,Yes
+33,10 (Centroid),No,No,,,,,,,,Yes
+35,10 (Centroid),No,No,,,,,,,,Yes
+427,10 (Centroid),No,No,,,,,,,,Yes
+428,10 (Centroid),No,No,,,,,,,,Yes
+429,10 (Centroid),No,No,,,,,,,,Yes
+430,10 (Centroid),No,No,,,,,,,,Yes
+431,10 (Centroid),No,No,,,,,,,,Yes
+432,10 (Centroid),No,No,,,,,,,,Yes
+43,10 (Centroid),No,No,,,,,,,,Yes
+45,10 (Centroid),No,No,,,,,,,,Yes
+433,10 (Centroid),No,No,,,,,,,,Yes
+434,10 (Centroid),No,No,,,,,,,,Yes
+49,10 (Centroid),No,No,,,,,,,,Yes
+51,10 (Centroid),No,No,,,,,,,,Yes
+53,10 (Centroid),No,No,,,,,,,,Yes
+55,10 (Centroid),No,No,,,,,,,,Yes
+57,10 (Centroid),No,No,,,,,,,,Yes
+59,10 (Centroid),No,No,,,,,,,,Yes
+61,10 (Centroid),No,No,,,,,,,,Yes
+63,10 (Centroid),No,No,,,,,,,,Yes
+65,10 (Centroid),No,No,,,,,,,,Yes
+67,10 (Centroid),No,No,,,,,,,,Yes
+69,10 (Centroid),No,No,,,,,,,,Yes
+71,10 (Centroid),No,No,,,,,,,,Yes
+73,10 (Centroid),No,No,,,,,,,,Yes
+75,10 (Centroid),No,No,,,,,,,,Yes
+77,10 (Centroid),No,No,,,,,,,,Yes
+79,10 (Centroid),No,No,,,,,,,,Yes
+81,10 (Centroid),No,No,,,,,,,,Yes
+83,10 (Centroid),No,No,,,,,,,,Yes
+85,10 (Centroid),No,No,,,,,,,,Yes
+87,10 (Centroid),No,No,,,,,,,,Yes
+89,10 (Centroid),No,No,,,,,,,,Yes
+91,10 (Centroid),No,No,,,,,,,,Yes
+93,10 (Centroid),No,No,,,,,,,,Yes
+95,10 (Centroid),No,No,,,,,,,,Yes
+97,10 (Centroid),No,No,,,,,,,,Yes
+446,10 (Centroid),No,No,,,,,,,,Yes
+100,10 (Centroid),No,No,,,,,,,,Yes
+447,10 (Centroid),No,No,,,,,,,,Yes
+448,10 (Centroid),No,No,,,,,,,,Yes
+104,10 (Centroid),No,No,,,,,,,,Yes
+106,10 (Centroid),No,No,,,,,,,,Yes
+449,10 (Centroid),No,No,,,,,,,,Yes
+109,10 (Centroid),No,No,,,,,,,,Yes
+450,10 (Centroid),No,No,,,,,,,,Yes
+174,10 (Centroid),No,No,,,,,,,,Yes
+177,10 (Centroid),No,No,,,,,,,,Yes
+180,10 (Centroid),No,No,,,,,,,,Yes
+435,10 (Centroid),No,No,,,,,,,,Yes
+436,10 (Centroid),No,No,,,,,,,,Yes
+438,10 (Centroid),No,No,,,,,,,,Yes
+439,10 (Centroid),No,No,,,,,,,,Yes
+187,10 (Centroid),No,No,,,,,,,,Yes
+440,10 (Centroid),No,No,,,,,,,,Yes
+441,10 (Centroid),No,No,,,,,,,,Yes
+191,10 (Centroid),No,No,,,,,,,,Yes
+193,10 (Centroid),No,No,,,,,,,,Yes
+194,10 (Centroid),No,No,,,,,,,,Yes
+197,10 (Centroid),No,No,,,,,,,,Yes
+202,10 (Centroid),No,No,,,,,,,,Yes
+206,10 (Centroid),No,No,,,,,,,,Yes
+210,10 (Centroid),No,No,,,,,,,,Yes
+214,10 (Centroid),No,No,,,,,,,,Yes
+217,10 (Centroid),No,No,,,,,,,,Yes
+451,10 (Centroid),No,No,,,,,,,,Yes
+225,10 (Centroid),No,No,,,,,,,,Yes
+235,10 (Centroid),No,No,,,,,,,,Yes
+237,10 (Centroid),No,No,,,,,,,,Yes
+240,10 (Centroid),No,No,,,,,,,,Yes
+243,10 (Centroid),No,No,,,,,,,,Yes
+246,10 (Centroid),No,No,,,,,,,,Yes
+249,10 (Centroid),No,No,,,,,,,,Yes
+251,10 (Centroid),No,No,,,,,,,,Yes
+255,10 (Centroid),No,No,,,,,,,,Yes
+259,10 (Centroid),No,No,,,,,,,,Yes
+263,10 (Centroid),No,No,,,,,,,,Yes
+267,10 (Centroid),No,No,,,,,,,,Yes
+270,10 (Centroid),No,No,,,,,,,,Yes
+274,10 (Centroid),No,No,,,,,,,,Yes
+278,10 (Centroid),No,No,,,,,,,,Yes
+282,10 (Centroid),No,No,,,,,,,,Yes
+285,10 (Centroid),No,No,,,,,,,,Yes
+289,10 (Centroid),No,No,,,,,,,,Yes
+293,10 (Centroid),No,No,,,,,,,,Yes
+452,10 (Centroid),No,No,,,,,,,,Yes
+300,10 (Centroid),No,No,,,,,,,,Yes
+453,10 (Centroid),No,No,,,,,,,,Yes
+454,10 (Centroid),No,No,,,,,,,,Yes
+455,10 (Centroid),No,No,,,,,,,,Yes
+314,10 (Centroid),No,No,,,,,,,,Yes
+456,10 (Centroid),No,No,,,,,,,,Yes
+457,10 (Centroid),No,No,,,,,,,,Yes
+458,10 (Centroid),No,No,,,,,,,,Yes
+459,10 (Centroid),No,No,,,,,,,,Yes
+437,10 (Centroid),No,No,,,,,,,,Yes
+442,10 (Centroid),No,No,,,,,,,,Yes
+1249,10 (Centroid),No,No,,,,,,,,Yes
+1251,10 (Centroid),No,No,,,,,,,,Yes
+1265,10 (Centroid),No,No,,,,,,,,Yes
+754,8 (Top Center),No,No,,,,,,,,Yes
+755,8 (Top Center),No,No,,,,,,,,Yes
+756,8 (Top Center),No,No,,,,,,,,Yes
+757,8 (Top Center),No,No,,,,,,,,Yes
+758,8 (Top Center),No,No,,,,,,,,Yes
+759,8 (Top Center),No,No,,,,,,,,Yes
+760,8 (Top Center),No,No,,,,,,,,Yes
+761,8 (Top Center),No,No,,,,,,,,Yes
+762,8 (Top Center),No,No,,,,,,,,Yes
+763,8 (Top Center),No,No,,,,,,,,Yes
+764,8 (Top Center),No,No,,,,,,,,Yes
+765,8 (Top Center),No,No,,,,,,,,Yes
+766,8 (Top Center),No,No,,,,,,,,Yes
+767,8 (Top Center),No,No,,,,,,,,Yes
+768,8 (Top Center),No,No,,,,,,,,Yes
+769,8 (Top Center),No,No,,,,,,,,Yes
+770,8 (Top Center),No,No,,,,,,,,Yes
+771,8 (Top Center),No,No,,,,,,,,Yes
+772,8 (Top Center),No,No,,,,,,,,Yes
+773,8 (Top Center),No,No,,,,,,,,Yes
+774,8 (Top Center),No,No,,,,,,,,Yes
+775,8 (Top Center),No,No,,,,,,,,Yes
+776,8 (Top Center),No,No,,,,,,,,Yes
+777,8 (Top Center),No,No,,,,,,,,Yes
+778,8 (Top Center),No,No,,,,,,,,Yes
+779,8 (Top Center),No,No,,,,,,,,Yes
+780,8 (Top Center),No,No,,,,,,,,Yes
+781,8 (Top Center),No,No,,,,,,,,Yes
+783,8 (Top Center),No,No,,,,,,,,Yes
+784,8 (Top Center),No,No,,,,,,,,Yes
+785,8 (Top Center),No,No,,,,,,,,Yes
+786,8 (Top Center),No,No,,,,,,,,Yes
+787,8 (Top Center),No,No,,,,,,,,Yes
+788,8 (Top Center),No,No,,,,,,,,Yes
+789,8 (Top Center),No,No,,,,,,,,Yes
+790,8 (Top Center),No,No,,,,,,,,Yes
+791,8 (Top Center),No,No,,,,,,,,Yes
+792,8 (Top Center),No,No,,,,,,,,Yes
+782,8 (Top Center),No,No,,,,,,,,Yes
+793,8 (Top Center),No,No,,,,,,,,Yes
+794,8 (Top Center),No,No,,,,,,,,Yes
+795,8 (Top Center),No,No,,,,,,,,Yes
+796,8 (Top Center),No,No,,,,,,,,Yes
+799,8 (Top Center),No,No,,,,,,,,Yes
+800,8 (Top Center),No,No,,,,,,,,Yes
+801,8 (Top Center),No,No,,,,,,,,Yes
+802,8 (Top Center),No,No,,,,,,,,Yes
+803,8 (Top Center),No,No,,,,,,,,Yes
+804,8 (Top Center),No,No,,,,,,,,Yes
+805,8 (Top Center),No,No,,,,,,,,Yes
+806,8 (Top Center),No,No,,,,,,,,Yes
+807,8 (Top Center),No,No,,,,,,,,Yes
+808,8 (Top Center),No,No,,,,,,,,Yes
+809,8 (Top Center),No,No,,,,,,,,Yes
+810,8 (Top Center),No,No,,,,,,,,Yes
+811,8 (Top Center),No,No,,,,,,,,Yes
+812,8 (Top Center),No,No,,,,,,,,Yes
+1280,8 (Top Center),No,No,,,,,,,,Yes
+813,8 (Top Center),No,No,,,,,,,,Yes
+814,8 (Top Center),No,No,,,,,,,,Yes
+815,8 (Top Center),No,No,,,,,,,,Yes
+816,8 (Top Center),No,No,,,,,,,,Yes
+817,8 (Top Center),No,No,,,,,,,,Yes
+818,8 (Top Center),No,No,,,,,,,,Yes
+819,8 (Top Center),No,No,,,,,,,,Yes
+820,8 (Top Center),No,No,,,,,,,,Yes
+821,8 (Top Center),No,No,,,,,,,,Yes
+822,8 (Top Center),No,No,,,,,,,,Yes
+823,8 (Top Center),No,No,,,,,,,,Yes
+824,8 (Top Center),No,No,,,,,,,,Yes
+825,8 (Top Center),No,No,,,,,,,,Yes
+826,8 (Top Center),No,No,,,,,,,,Yes
+827,8 (Top Center),No,No,,,,,,,,Yes
+828,8 (Top Center),No,No,,,,,,,,Yes
+829,8 (Top Center),No,No,,,,,,,,Yes
+830,8 (Top Center),No,No,,,,,,,,Yes
+831,8 (Top Center),No,No,,,,,,,,Yes
+832,8 (Top Center),No,No,,,,,,,,Yes
+833,8 (Top Center),No,No,,,,,,,,Yes
+834,8 (Top Center),No,No,,,,,,,,Yes
+835,8 (Top Center),No,No,,,,,,,,Yes
+836,8 (Top Center),No,No,,,,,,,,Yes
+837,8 (Top Center),No,No,,,,,,,,Yes
+838,8 (Top Center),No,No,,,,,,,,Yes
+839,8 (Top Center),No,No,,,,,,,,Yes
+840,8 (Top Center),No,No,,,,,,,,Yes
+841,8 (Top Center),No,No,,,,,,,,Yes
+842,8 (Top Center),No,No,,,,,,,,Yes
+843,8 (Top Center),No,No,,,,,,,,Yes
+844,8 (Top Center),No,No,,,,,,,,Yes
+845,8 (Top Center),No,No,,,,,,,,Yes
+846,8 (Top Center),No,No,,,,,,,,Yes
+847,8 (Top Center),No,No,,,,,,,,Yes
+848,8 (Top Center),No,No,,,,,,,,Yes
+849,8 (Top Center),No,No,,,,,,,,Yes
+753,8 (Top Center),No,No,,,,,,,,Yes
+1268,8 (Top Center),No,No,,,,,,,,Yes
+1269,8 (Top Center),No,No,,,,,,,,Yes
+1270,8 (Top Center),No,No,,,,,,,,Yes
+1271,8 (Top Center),No,No,,,,,,,,Yes
+1272,8 (Top Center),No,No,,,,,,,,Yes
+1273,8 (Top Center),No,No,,,,,,,,Yes
+1274,8 (Top Center),No,No,,,,,,,,Yes
+1275,8 (Top Center),No,No,,,,,,,,Yes
+1276,8 (Top Center),No,No,,,,,,,,Yes
+1277,8 (Top Center),No,No,,,,,,,,Yes
+1278,8 (Top Center),No,No,,,,,,,,Yes
+1279,8 (Top Center),No,No,,,,,,,,Yes
+1281,8 (Top Center),No,No,,,,,,,,Yes
+1290,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1291,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1292,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1293,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1294,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1295,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1296,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1297,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1298,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1299,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1300,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1301,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1302,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1303,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1304,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1305,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1306,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1307,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1308,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1309,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1310,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1311,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1312,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1313,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1314,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1315,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1316,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1317,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1318,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1319,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1320,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1321,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1322,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1323,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1324,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1325,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1326,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1327,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1328,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1329,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1330,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1331,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1332,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1333,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1334,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1335,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1336,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1337,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1338,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1339,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1340,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1341,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1342,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1343,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1344,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1345,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1346,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1347,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1348,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1349,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1350,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1351,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1352,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1353,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1354,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1355,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1356,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1357,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1358,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1359,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1360,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1361,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1362,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1363,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1364,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1365,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1366,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1367,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1368,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1369,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1370,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1371,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1372,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1373,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1374,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1375,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1376,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1377,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1378,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1379,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1380,8 (Top Center),No,No,Local,0,0,0,0,0,0,Yes
+1720,8 (Top Center),No,No,,,,,,,,Yes
+1719,8 (Top Center),No,No,,,,,,,,Yes
+364,10 (Centroid),No,No,,,,,,,,Yes
+561,10 (Centroid),No,No,,,,,,,,Yes
+366,10 (Centroid),No,No,,,,,,,,Yes
+562,10 (Centroid),No,No,,,,,,,,Yes
+563,10 (Centroid),No,No,,,,,,,,Yes
+367,10 (Centroid),No,No,,,,,,,,Yes
+629,10 (Centroid),No,No,,,,,,,,Yes
+630,10 (Centroid),No,No,,,,,,,,Yes
+631,10 (Centroid),No,No,,,,,,,,Yes
+564,10 (Centroid),No,No,,,,,,,,Yes
+368,10 (Centroid),No,No,,,,,,,,Yes
+632,10 (Centroid),No,No,,,,,,,,Yes
+565,10 (Centroid),No,No,,,,,,,,Yes
+566,10 (Centroid),No,No,,,,,,,,Yes
+567,10 (Centroid),No,No,,,,,,,,Yes
+369,10 (Centroid),No,No,,,,,,,,Yes
+370,10 (Centroid),No,No,,,,,,,,Yes
+371,10 (Centroid),No,No,,,,,,,,Yes
+372,10 (Centroid),No,No,,,,,,,,Yes
+568,10 (Centroid),No,No,,,,,,,,Yes
+569,10 (Centroid),No,No,,,,,,,,Yes
+570,10 (Centroid),No,No,,,,,,,,Yes
+571,10 (Centroid),No,No,,,,,,,,Yes
+572,10 (Centroid),No,No,,,,,,,,Yes
+573,10 (Centroid),No,No,,,,,,,,Yes
+574,10 (Centroid),No,No,,,,,,,,Yes
+575,10 (Centroid),No,No,,,,,,,,Yes
+373,10 (Centroid),No,No,,,,,,,,Yes
+633,10 (Centroid),No,No,,,,,,,,Yes
+576,10 (Centroid),No,No,,,,,,,,Yes
+374,10 (Centroid),No,No,,,,,,,,Yes
+707,10 (Centroid),No,No,,,,,,,,Yes
+578,10 (Centroid),No,No,,,,,,,,Yes
+580,10 (Centroid),No,No,,,,,,,,Yes
+582,10 (Centroid),No,No,,,,,,,,Yes
+584,10 (Centroid),No,No,,,,,,,,Yes
+586,10 (Centroid),No,No,,,,,,,,Yes
+588,10 (Centroid),No,No,,,,,,,,Yes
+658,10 (Centroid),No,No,,,,,,,,Yes
+660,10 (Centroid),No,No,,,,,,,,Yes
+590,10 (Centroid),No,No,,,,,,,,Yes
+409,10 (Centroid),No,No,,,,,,,,Yes
+1718,10 (Centroid),No,No,,,,,,,,Yes
+798,10 (Centroid),No,No,,,,,,,,Yes
+541,10 (Centroid),No,No,,,,,,,,Yes
+557,10 (Centroid),No,No,,,,,,,,Yes
+558,10 (Centroid),No,No,,,,,,,,Yes
+559,10 (Centroid),No,No,,,,,,,,Yes
+637,10 (Centroid),No,No,,,,,,,,Yes
+638,10 (Centroid),No,No,,,,,,,,Yes
+639,10 (Centroid),No,No,,,,,,,,Yes
+651,10 (Centroid),No,No,,,,,,,,Yes
+652,10 (Centroid),No,No,,,,,,,,Yes
+347,10 (Centroid),No,No,,,,,,,,Yes
+443,10 (Centroid),No,No,,,,,,,,Yes
+445,10 (Centroid),No,No,,,,,,,,Yes
+472,10 (Centroid),No,No,,,,,,,,Yes
+495,10 (Centroid),No,No,,,,,,,,Yes
+500,10 (Centroid),No,No,,,,,,,,Yes
+501,10 (Centroid),No,No,,,,,,,,Yes
+644,10 (Centroid),No,No,,,,,,,,Yes
+645,10 (Centroid),No,No,,,,,,,,Yes
+339,10 (Centroid),No,No,,,,,,,,Yes
+344,10 (Centroid),No,No,,,,,,,,Yes
+1258,10 (Centroid),No,No,,,,,,,,Yes
+1259,10 (Centroid),No,No,,,,,,,,Yes
+1253,10 (Centroid),No,No,,,,,,,,Yes
+1254,10 (Centroid),No,No,,,,,,,,Yes
+444,10 (Centroid),No,No,,,,,,,,Yes
+479,10 (Centroid),No,No,,,,,,,,Yes
+480,10 (Centroid),No,No,,,,,,,,Yes
+482,10 (Centroid),No,No,,,,,,,,Yes
+484,10 (Centroid),No,No,,,,,,,,Yes
+485,10 (Centroid),No,No,,,,,,,,Yes
+486,10 (Centroid),No,No,,,,,,,,Yes
+487,10 (Centroid),No,No,,,,,,,,Yes
+488,10 (Centroid),No,No,,,,,,,,Yes
+489,10 (Centroid),No,No,,,,,,,,Yes
+491,10 (Centroid),No,No,,,,,,,,Yes
+492,10 (Centroid),No,No,,,,,,,,Yes
+529,10 (Centroid),No,No,,,,,,,,Yes
+530,10 (Centroid),No,No,,,,,,,,Yes
+531,10 (Centroid),No,No,,,,,,,,Yes
+533,10 (Centroid),No,No,,,,,,,,Yes
+534,10 (Centroid),No,No,,,,,,,,Yes
+535,10 (Centroid),No,No,,,,,,,,Yes
+536,10 (Centroid),No,No,,,,,,,,Yes
+537,10 (Centroid),No,No,,,,,,,,Yes
+539,10 (Centroid),No,No,,,,,,,,Yes
+592,10 (Centroid),No,No,,,,,,,,Yes
+593,10 (Centroid),No,No,,,,,,,,Yes
+623,10 (Centroid),No,No,,,,,,,,Yes
+625,10 (Centroid),No,No,,,,,,,,Yes
+634,10 (Centroid),No,No,,,,,,,,Yes
+635,10 (Centroid),No,No,,,,,,,,Yes
+636,10 (Centroid),No,No,,,,,,,,Yes
+365,10 (Centroid),No,No,,,,,,,,Yes
+462,10 (Centroid),No,No,,,,,,,,Yes
+463,10 (Centroid),No,No,,,,,,,,Yes
+468,10 (Centroid),No,No,,,,,,,,Yes
+469,10 (Centroid),No,No,,,,,,,,Yes
+477,10 (Centroid),No,No,,,,,,,,Yes
+478,10 (Centroid),No,No,,,,,,,,Yes
+505,10 (Centroid),No,No,,,,,,,,Yes
+506,10 (Centroid),No,No,,,,,,,,Yes
+507,10 (Centroid),No,No,,,,,,,,Yes
+508,10 (Centroid),No,No,,,,,,,,Yes
+509,10 (Centroid),No,No,,,,,,,,Yes
+510,10 (Centroid),No,No,,,,,,,,Yes
+511,10 (Centroid),No,No,,,,,,,,Yes
+512,10 (Centroid),No,No,,,,,,,,Yes
+513,10 (Centroid),No,No,,,,,,,,Yes
+514,10 (Centroid),No,No,,,,,,,,Yes
+515,10 (Centroid),No,No,,,,,,,,Yes
+516,10 (Centroid),No,No,,,,,,,,Yes
+517,10 (Centroid),No,No,,,,,,,,Yes
+518,10 (Centroid),No,No,,,,,,,,Yes
+519,10 (Centroid),No,No,,,,,,,,Yes
+520,10 (Centroid),No,No,,,,,,,,Yes
+521,10 (Centroid),No,No,,,,,,,,Yes
+522,10 (Centroid),No,No,,,,,,,,Yes
+523,10 (Centroid),No,No,,,,,,,,Yes
+524,10 (Centroid),No,No,,,,,,,,Yes
+525,10 (Centroid),No,No,,,,,,,,Yes
+526,10 (Centroid),No,No,,,,,,,,Yes
+527,10 (Centroid),No,No,,,,,,,,Yes
+551,10 (Centroid),No,No,,,,,,,,Yes
+552,10 (Centroid),No,No,,,,,,,,Yes
+553,10 (Centroid),No,No,,,,,,,,Yes
+554,10 (Centroid),No,No,,,,,,,,Yes
+555,10 (Centroid),No,No,,,,,,,,Yes
+556,10 (Centroid),No,No,,,,,,,,Yes
+560,10 (Centroid),No,No,,,,,,,,Yes
+619,10 (Centroid),No,No,,,,,,,,Yes
+622,10 (Centroid),No,No,,,,,,,,Yes
+627,10 (Centroid),No,No,,,,,,,,Yes
+640,10 (Centroid),No,No,,,,,,,,Yes
+641,10 (Centroid),No,No,,,,,,,,Yes
+642,10 (Centroid),No,No,,,,,,,,Yes
+643,10 (Centroid),No,No,,,,,,,,Yes
+646,10 (Centroid),No,No,,,,,,,,Yes
+647,10 (Centroid),No,No,,,,,,,,Yes
+648,10 (Centroid),No,No,,,,,,,,Yes
+649,10 (Centroid),No,No,,,,,,,,Yes
+650,10 (Centroid),No,No,,,,,,,,Yes
+653,10 (Centroid),No,No,,,,,,,,Yes
+654,10 (Centroid),No,No,,,,,,,,Yes
+665,10 (Centroid),No,No,,,,,,,,Yes
+713,10 (Centroid),No,No,,,,,,,,Yes
+1248,10 (Centroid),No,No,,,,,,,,Yes
+1260,10 (Centroid),No,No,,,,,,,,Yes
+1264,10 (Centroid),No,No,,,,,,,,Yes
+467,10 (Centroid),No,No,,,,,,,,Yes
+1716,10 (Centroid),No,No,,,,,,,,Yes
+1282,8 (Top Center),No,No,,,,,,,,Yes
+1283,8 (Top Center),No,No,,,,,,,,Yes
+1284,8 (Top Center),No,No,,,,,,,,Yes
+1285,8 (Top Center),No,No,,,,,,,,Yes
+1286,8 (Top Center),No,No,,,,,,,,Yes
+1287,8 (Top Center),No,No,,,,,,,,Yes
+1289,8 (Top Center),No,No,,,,,,,,Yes
+336,10 (Centroid),No,No,,,,,,,,Yes
+461,10 (Centroid),No,No,,,,,,,,Yes
+340,10 (Centroid),No,No,,,,,,,,Yes
+465,10 (Centroid),No,No,,,,,,,,Yes
+466,10 (Centroid),No,No,,,,,,,,Yes
+341,10 (Centroid),No,No,,,,,,,,Yes
+621,10 (Centroid),No,No,,,,,,,,Yes
+620,10 (Centroid),No,No,,,,,,,,Yes
+624,10 (Centroid),No,No,,,,,,,,Yes
+496,10 (Centroid),No,No,,,,,,,,Yes
+343,10 (Centroid),No,No,,,,,,,,Yes
+626,10 (Centroid),No,No,,,,,,,,Yes
+497,10 (Centroid),No,No,,,,,,,,Yes
+498,10 (Centroid),No,No,,,,,,,,Yes
+471,10 (Centroid),No,No,,,,,,,,Yes
+499,10 (Centroid),No,No,,,,,,,,Yes
+502,10 (Centroid),No,No,,,,,,,,Yes
+503,10 (Centroid),No,No,,,,,,,,Yes
+504,10 (Centroid),No,No,,,,,,,,Yes
+346,10 (Centroid),No,No,,,,,,,,Yes
+359,10 (Centroid),No,No,,,,,,,,Yes
+360,10 (Centroid),No,No,,,,,,,,Yes
+361,10 (Centroid),No,No,,,,,,,,Yes
+528,10 (Centroid),No,No,,,,,,,,Yes
+532,10 (Centroid),No,No,,,,,,,,Yes
+481,10 (Centroid),No,No,,,,,,,,Yes
+483,10 (Centroid),No,No,,,,,,,,Yes
+538,10 (Centroid),No,No,,,,,,,,Yes
+490,10 (Centroid),No,No,,,,,,,,Yes
+540,10 (Centroid),No,No,,,,,,,,Yes
+493,10 (Centroid),No,No,,,,,,,,Yes
+362,10 (Centroid),No,No,,,,,,,,Yes
+628,10 (Centroid),No,No,,,,,,,,Yes
+473,10 (Centroid),No,No,,,,,,,,Yes
+474,10 (Centroid),No,No,,,,,,,,Yes
+475,10 (Centroid),No,No,,,,,,,,Yes
+476,10 (Centroid),No,No,,,,,,,,Yes
+662,10 (Centroid),No,No,,,,,,,,Yes
+338,10 (Centroid),No,No,,,,,,,,Yes
+464,10 (Centroid),No,No,,,,,,,,Yes
+577,10 (Centroid),No,No,,,,,,,,Yes
+579,10 (Centroid),No,No,,,,,,,,Yes
+581,10 (Centroid),No,No,,,,,,,,Yes
+583,10 (Centroid),No,No,,,,,,,,Yes
+585,10 (Centroid),No,No,,,,,,,,Yes
+587,10 (Centroid),No,No,,,,,,,,Yes
+657,10 (Centroid),No,No,,,,,,,,Yes
+659,10 (Centroid),No,No,,,,,,,,Yes
+589,10 (Centroid),No,No,,,,,,,,Yes
+408,10 (Centroid),No,No,,,,,,,,Yes
+460,10 (Centroid),No,No,,,,,,,,Yes
+333,10 (Centroid),No,No,,,,,,,,Yes
+334,10 (Centroid),No,No,,,,,,,,Yes
+335,10 (Centroid),No,No,,,,,,,,Yes
+337,10 (Centroid),No,No,,,,,,,,Yes
+342,10 (Centroid),No,No,,,,,,,,Yes
+470,10 (Centroid),No,No,,,,,,,,Yes
+345,10 (Centroid),No,No,,,,,,,,Yes
+661,10 (Centroid),No,No,,,,,,,,Yes
+348,10 (Centroid),No,No,,,,,,,,Yes
+349,10 (Centroid),No,No,,,,,,,,Yes
+350,10 (Centroid),No,No,,,,,,,,Yes
+351,10 (Centroid),No,No,,,,,,,,Yes
+352,10 (Centroid),No,No,,,,,,,,Yes
+353,10 (Centroid),No,No,,,,,,,,Yes
+354,10 (Centroid),No,No,,,,,,,,Yes
+355,10 (Centroid),No,No,,,,,,,,Yes
+356,10 (Centroid),No,No,,,,,,,,Yes
+494,10 (Centroid),No,No,,,,,,,,Yes
+357,10 (Centroid),No,No,,,,,,,,Yes
+358,10 (Centroid),No,No,,,,,,,,Yes
+708,10 (Centroid),No,No,,,,,,,,Yes
+407,10 (Centroid),No,No,,,,,,,,Yes
+591,10 (Centroid),No,No,,,,,,,,Yes
+797,10 (Centroid),No,No,,,,,,,,Yes
+1288,10 (Centroid),No,No,,,,,,,,Yes
+1717,10 (Centroid),No,No,,,,,,,,Yes
+1721,10 (Centroid),No,No,,,,,,,,Yes
+1723,10 (Centroid),No,No,,,,,,,,Yes
