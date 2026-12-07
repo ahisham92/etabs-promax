@@ -2601,11 +2601,12 @@ public sealed partial class EdbEdits
     /// test on Ahmed's run copy, 2026-12-05: elements and a quarter of Live in place of its own patterns). The fields are the
     /// reader's (EdbModel.MassSource): 2 elements, 3 added mass, 4 loads, 5 the count, 6 the patterns by their places from 1,
     /// 7 the factors, 8 lateral, 9 vertical, 10 lumped at stories; series 2's 23 set 4 to 7 the same way.</summary>
-    public void SetMassSource(bool? elements, bool? addedMass, IReadOnlyList<(string Pattern, double Scale)> loads, bool? lateral, bool? vertical, bool? lumped)
+    public void SetMassSource(bool? elements, bool? addedMass, IReadOnlyList<(string Pattern, double Scale)> loads, bool? lateral, bool? vertical, bool? lumped, string? name = null)
     {
         var sources = Model.Section(1).All("S_MassSource").ToList();
         if (sources.Count != 1 || sources[0].Format != 4) throw Refused($"a model with {sources.Count} mass sources; the series had one of format 4");
         var f = sources[0].Items!;
+        if (name is { Length: > 0 }) SetText(sources[0].Field("Name")!, name);
         foreach (var (at, on) in new[] { (2, elements), (3, addedMass), (8, lateral), (9, vertical), (10, lumped) })
             if (on is { } yes) f[at].Number = yes ? 1 : 0;
         f[4].Number = loads.Count > 0 ? 1 : 0;

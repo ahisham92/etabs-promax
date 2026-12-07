@@ -31,6 +31,28 @@ static class EdbDisplayUnitsSaveTests
             }
             finally { File.Delete(work); Directory.Delete(folder, true); }
         });
+        // The mass source by a new name is written in its record's Name (0.4.113 bug 9); moving its mass is said by name.
+        yield return ("edb save: the mass source renamed is written; moving its mass centroid is said", () =>
+        {
+            var work = Path.Combine(Path.GetTempPath(), "cpm-ms-" + Guid.NewGuid().ToString("N") + ".EDB");
+            var folder = Path.Combine(Path.GetTempPath(), "cpm-ms-" + Guid.NewGuid().ToString("N"));
+            File.Copy(small, work); Directory.CreateDirectory(folder);
+            try
+            {
+                var engine = new CsiProMax.Assistant.Etabs.OfflineEtabs();
+                engine.Replace(CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(work)!.Model, "");
+                var ctx = new CsiProMax.Assistant.FieldContext(CsiProMax.Assistant.Etabs.CsiProgram.Etabs, folder, engine);
+                foreach (var tools in new[] { EtabsTools.All, ModelerTools.All, CaseTools.All }) ctx.Offer(tools);
+                ctx.Call("define_mass_source", """{"name":"CPM-MS1","vertical":true,"lump":false}""");
+                var said = engine.SaveIntoOpenedFile() ?? "";
+                if (!said.StartsWith("Saved", StringComparison.Ordinal)) throw new Exception(said);
+                if (!CsiProMax.E2k.E2kWriter.Write(CsiProMax.ProgramFiles.EdbSave.Open(work)).Contains("MASSSOURCE  \"CPM-MS1\"")) throw new Exception("the file's mass source is not CPM-MS1");
+                ctx.Call("define_mass_source", """{"name":"CPM-MS1","move":true,"move_x":0.05,"move_y":0.05}""");
+                try { engine.SaveIntoOpenedFile(); throw new Exception("moved mass written"); }
+                catch (CsiProMax.Assistant.Etabs.EtabsException ex) when (ex.Message.Contains("with its mass moved")) { }
+            }
+            finally { File.Delete(work); Directory.Delete(folder, true); }
+        });
     }
 }
 

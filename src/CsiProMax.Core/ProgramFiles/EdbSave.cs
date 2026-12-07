@@ -1847,12 +1847,15 @@ public static partial class EdbSave
         if (msWas != msNow && !(msWas.Name == msNow.Name && msWas.Elements == msNow.Elements && msWas.AddedMass == msNow.AddedMass && msWas.Loads.SequenceEqual(msNow.Loads)
                                 && msWas.Lateral == msNow.Lateral && msWas.Vertical == msNow.Vertical && msWas.Lump == msNow.Lump && msWas.Move == msNow.Move))
         {
-            if (msWas.Name != msNow.Name || msNow.Move || msWas.Move) No($"mass source {msNow.Name}{(msNow.Move || msWas.Move ? " with its mass moved" : " renamed")}");
+            // Moving the mass centroid has no save of ETABS's own (INCLUDEMOVE is "No" in every one), so it is said by name.
+            // A new name is the record's own Name (S_MassSource@4 field 0; 0.4.113 run bug 9, Ehab 2026-12-07).
+            if (msNow.Move || msWas.Move) No($"mass source {msNow.Name} with its mass moved (Adjust Diaphragm Lateral Mass to Move Mass Centroid)");
             else
             {
                 var ms = msNow;
-                Do($"mass source {ms.Name}: elements {ms.Elements}, added mass {ms.AddedMass}, {ms.Loads.Count} pattern(s)",
-                    e => e.SetMassSource(ms.Elements, ms.AddedMass, ms.Loads, ms.Lateral, ms.Vertical, ms.Lump));
+                var rename = msWas.Name != msNow.Name ? msNow.Name : null;
+                Do($"mass source {ms.Name}{(rename is null ? "" : $" (was {msWas.Name})")}: elements {ms.Elements}, added mass {ms.AddedMass}, {ms.Loads.Count} pattern(s)",
+                    e => e.SetMassSource(ms.Elements, ms.AddedMass, ms.Loads, ms.Lateral, ms.Vertical, ms.Lump, rename));
             }
         }
 
