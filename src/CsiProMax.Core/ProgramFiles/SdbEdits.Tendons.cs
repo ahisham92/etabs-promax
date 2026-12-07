@@ -17,8 +17,11 @@ public sealed partial class SdbEdits
     /// for a frame drawn in a model analysed before.</summary>
     static readonly byte[] TendonHingeSeed = Convert.FromHexString("0112535F4672616D6548696E676541737369676E02000000010000000000000000000111535F48696E67654F76657277726974657303000000009A9999999999C93F01009A9999999999B93F0107535F48696E676508000000000000000000000000000000000000000000000000000000000000000000000001000000010000009A9999999999B93F000000000000F03F010D48696E6765415343453431313701000000030000000200000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000059C000000000000059400000000000005940000000009A9999999999B93F00000000000000000001000000000000007B14AE47E17A843F00000000000000000000000000000000000000000000000000000000000059C000000000000000000000594000000000000059409A9999999999C93F9A9999999999C93F00000000000000000000E03F010000000100000001000000009A9999999999B93F000000000000000000001040010D48696E6765415343453431313301000000030000000200000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000059C000000000000059400000000000005940000000009A9999999999B93F00000000000000000002000000000000007B14AE47E17A843F010000000100000001000000009A9999999999B93F000000000000000000001040010E535F48696E676546454D413335360100000003000000000000000200000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000059C000000000000059400000000000005940000000009A9999999999B93F00100000000B0000000000000000000000010F535F48696E676543616C7472616E730200000000000000000000000000F03F01000000000000000000000000000000000000000000000000000000000000000000000000000000100000000B00000001000000000000000000000000000000000000000000000000000001333333333333D33F9A9999999999B93F000100000001000000333333333333F33F0500000000");
 
-    /// <summary>The tendon segment types SAP2000 keeps by code (T01 1 Start of Tendon, 3 Linear).</summary>
-    const long TendonStart = 1, TendonLinear = 3;
+    /// <summary>The tendon segment types SAP2000 keeps by code (T01 1 Start of Tendon, 3 Linear; sap-tendon-shapes P1 7
+    /// Parabola Intermediate Point and 6 Parabola End Point).</summary>
+    public const long TendonStart = 1, TendonLinear = 3, TendonParabolaEnd = 6, TendonParabolaMid = 7;
+
+    static double Dist((double X, double Y, double Z) a, (double X, double Y, double Z) b) => Math.Sqrt((b.X - a.X) * (b.X - a.X) + (b.Y - a.Y) * (b.Y - a.Y) + (b.Z - a.Z) * (b.Z - a.Z));
 
     /// <summary>The tendon sections' list, where the model keeps it, or null when it has none.</summary>
     List<Value>? TendonSectionList()
@@ -27,20 +30,26 @@ public sealed partial class SdbEdits
         return block?.Items!.Where(x => x.Kind == Kind.Present).SelectMany(p => p.Items ?? []).FirstOrDefault(x => x.Name == "TendonSections")?.Items;
     }
 
-    /// <summary>Adds a straight level tendon from joint I to joint J, as the four tendon tables imported saved it (T01,
-    /// P01-B2): a copy of T01's record with its joints, its section's place, its length twice, its axes (FrameAxes, as a
-    /// frame's), its two segments at the joints and its discretization length. SAP2000 cut T01's 2 m into 2 equal pieces
-    /// of its 1.524 m discretization length, kept 6 output stations (2 m at 0.5 m plus 2, as a beam, under its minimum 9) and 2 in field 12:
-    /// only a tendon that the same length rule cuts into 2 pieces (longer than the discretization length, not longer than
-    /// twice it) is written. A sloping one, a curved one, or another load group than ALL is refused: no save shows it.</summary>
-    public string AddTendon(string name, string jointI, string jointJ, string section, double maxDiscLength)
+    /// <summary>Adds a tendon from joint I to joint J along its segments, as the four tendon tables imported saved it (T01,
+    /// P01-B2 straight and level; sap-tendon-shapes P1/S1 a parabola, P2/S2 sloping, P3 three linear segments; Ahmed's PC
+    /// 2026-12-06, written by Ehab 2026-12-07): a copy of T01's record with its joints, its section's place, its chord, its
+    /// axes (FrameAxes of the chord, as a frame's), its segments and its discretization length. SAP2000 cuts the tendon into
+    /// N equal steps along its chord, N the chord over the discretization length rounded up, each point on the tendon's own
+    /// path at that place along the chord (a parabola through its three points, Lagrange in the chord parameter), keeps the
+    /// pieces' lengths, their sum in field 18 and the chord in 19. A level tendon's output stations are a beam's (chord at
+    /// the spacing, rounded, plus two); a sloping one's a brace's (minimum 3, no spacing), as P2 and S2 saved them. A path
+    /// whose own length gives another N is refused: no save shows which length SAP2000 cuts by.</summary>
+    public string AddTendon(string name, string jointI, string jointJ, string section, double maxDiscLength) =>
+        AddTendon(name, jointI, jointJ, section, maxDiscLength, null);
+
+    public string AddTendon(string name, string jointI, string jointJ, string section, double maxDiscLength, IReadOnlyList<(long Type, double X, double Y, double Z)>? path)
     {
         Unlocked();
         if (!(maxDiscLength > 0)) throw new ArgumentException("A tendon's discretization length is more than 0.");
-        var points = List("Points");
+        var points0 = List("Points");
         var frames = List("Frames");
-        var i = Find(points, JName, jointI, "joint", "S_POINTOBJECTS", 3);
-        var j = Find(points, JName, jointJ, "joint", "S_POINTOBJECTS", 3);
+        var i = Find(points0, JName, jointI, "joint", "S_POINTOBJECTS", 3);
+        var j = Find(points0, JName, jointJ, "joint", "S_POINTOBJECTS", 3);
         if (i == j) throw Refused("a tendon from a joint to itself");
         Unique(frames, FName, name, "frame or tendon");
         var sections = TendonSectionList() ?? [];
@@ -53,40 +62,72 @@ public sealed partial class SdbEdits
         double xi = fi[JX].Double, yi = fi[JY].Double, zi = fi[JZ].Double, xj = fj[JX].Double, yj = fj[JY].Double, zj = fj[JZ].Double;
         double dx = xj - xi, dy = yj - yi, dz = zj - zi;
         var chord = Math.Sqrt(dx * dx + dy * dy + dz * dz);
-        if (Math.Abs(dz) > 1e-9 * chord) throw Refused("a sloping tendon: the saves showed a level one only");
+        path ??= [(TendonLinear, xj, yj, zj)];
+        if (path.Count == 0 || Math.Abs(path[^1].X - xj) > 1e-6 || Math.Abs(path[^1].Y - yj) > 1e-6 || Math.Abs(path[^1].Z - zj) > 1e-6)
+            throw new ArgumentException($"Tendon {name}'s last segment ends at joint {jointJ}.");
+        // The path's places along the chord (0 at I, 1 at J) and its corners, for the points SAP2000 puts on it.
+        var corners = new List<(double T, double X, double Y, double Z, long Type)> { (0, xi, yi, zi, TendonStart) };
+        foreach (var (type, x, y, z) in path)
+            corners.Add((((x - xi) * dx + (y - yi) * dy + (z - zi) * dz) / (chord * chord), x, y, z, type));
+        for (var k = 1; k < corners.Count; k++)
+            if (!(corners[k].T > corners[k - 1].T)) throw Refused($"tendon {name}: a segment point that does not go on along the chord");
+        (double X, double Y, double Z) At(double u)
+        {
+            var k = 1;
+            while (k < corners.Count - 1 && corners[k].T < u) k++;
+            var (a, b) = (corners[k - 1], corners[k]);
+            if (b.Type == TendonParabolaMid || b.Type == TendonParabolaEnd)
+            {
+                // The parabola through its start, middle and end points, in the chord parameter.
+                var (p0, pm, p2) = b.Type == TendonParabolaMid ? (a, b, corners[k + 1]) : (corners[k - 2], a, b);
+                double L0(double v) => (v - pm.T) * (v - p2.T) / ((p0.T - pm.T) * (p0.T - p2.T));
+                double L1(double v) => (v - p0.T) * (v - p2.T) / ((pm.T - p0.T) * (pm.T - p2.T));
+                double L2(double v) => (v - p0.T) * (v - pm.T) / ((p2.T - p0.T) * (p2.T - pm.T));
+                return (p0.X * L0(u) + pm.X * L1(u) + p2.X * L2(u), p0.Y * L0(u) + pm.Y * L1(u) + p2.Y * L2(u), p0.Z * L0(u) + pm.Z * L1(u) + p2.Z * L2(u));
+            }
+            var w = (u - a.T) / (b.T - a.T);
+            return (a.X + (b.X - a.X) * w, a.Y + (b.Y - a.Y) * w, a.Z + (b.Z - a.Z) * w);
+        }
         var pieces = (int)Math.Ceiling(chord / maxDiscLength - 1e-12);
-        if (pieces != 2) throw Refused($"a tendon of {N(chord)} cut into {pieces} pieces of at most {N(maxDiscLength)}: the saves showed one cut into 2");
+        var points = Enumerable.Range(0, pieces + 1).Select(k => k == 0 ? (xi, yi, zi) : k == pieces ? (xj, yj, zj) : At((double)k / pieces)).ToList();
+        var lengths = Enumerable.Range(0, pieces).Select(k => Dist(points[k], points[k + 1])).ToList();
+        if ((int)Math.Ceiling(lengths.Sum() / maxDiscLength - 1e-12) != pieces) throw Refused($"tendon {name}, whose own length is cut into another number of pieces than its chord: no save shows which SAP2000 takes");
+        var sloping = Math.Abs(dz) > 1e-9 * chord;
 
         var t = Model.Layouts.ReadRecord(TendonSeed, Model.Version);
         var f = t.Items!;
         SetText(f[FName], name);
-        f[FJointI].Number = points.IndexOf(i) + 1;
-        f[FJointJ].Number = points.IndexOf(j) + 1;
+        f[FJointI].Number = points0.IndexOf(i) + 1;
+        f[FJointJ].Number = points0.IndexOf(j) + 1;
         f[FSection].Number = place + 1;
-        SetDouble(f[FLength], chord);
+        SetDouble(f[FLength], lengths.Sum());
         SetDouble(f[FLength2], chord);
         var axes = FrameAxes(dx, dy, dz);
         SetAxes(f[FAxes], axes);
         SetAxes(f[FAxes2], axes);
-        f[12].Number = pieces;
-        // Output stations as a beam's: the length at the spacing, rounded, plus two (T01: 2 m at 0.5 m, 6, under its
-        // minimum of 9, which SAP2000 did not raise it to).
-        f[FStations].Number = (long)Math.Round(chord / f[FMaxSpacing].Double) + 2;
+        if (sloping)
+        {
+            // A sloping tendon's stations as a brace's: no spacing, at least 3 (P2, S2).
+            f[14].Number = 0;
+            f[16].Number = 3;
+            f[FStations].Number = 3;
+        }
+        // A level one's as a beam's: the chord at the spacing, rounded, plus two (T01 6, P1 14, P3 20).
+        else f[FStations].Number = (long)Math.Round(chord / f[FMaxSpacing].Double) + 2;
         var curve = f[f.FindIndex(x => x.Name == "CurvePoints")];
-        for (var k = 0; k <= pieces; k++)
-        {
-            var q = curve.Items![k].Items!;
-            SetDouble(q[0], xi + dx * k / pieces); SetDouble(q[1], yi + dy * k / pieces); SetDouble(q[2], zi + dz * k / pieces);
-        }
-        foreach (var piece in f[45].Items!) SetDouble(piece, chord / pieces);
+        var pointSeed = curve.Items![0];
+        curve.Items = points.Select(q => { var c = Fresh(pointSeed); var v = c.Items!; SetDouble(v[0], q.Item1); SetDouble(v[1], q.Item2); SetDouble(v[2], q.Item3); return c; }).ToList();
+        f[f.IndexOf(curve) - 1].Number = points.Count;
+        var pieceSeed = f[45].Items![0];
+        f[45].Items = lengths.Select(l => { var c = Fresh(pieceSeed); SetDouble(c, l); return c; }).ToList();
         var pt = t.Field("PTTendon")!;
-        var segments = pt.Field("Segments")!.Items!;
-        segments[0].Field("Type")!.Number = TendonStart;
-        segments[1].Field("Type")!.Number = TendonLinear;
-        foreach (var (s, x, y, z) in new[] { (segments[0], xi, yi, zi), (segments[1], xj, yj, zj) })
-        {
-            SetDouble(s.Field("X")!, x); SetDouble(s.Field("Y")!, y); SetDouble(s.Field("Z")!, z);
-        }
+        var segField = pt.Field("Segments")!;
+        var segSeed = segField.Items![1];
+        var start = segField.Items[0];
+        start.Field("Type")!.Number = TendonStart;
+        SetDouble(start.Field("X")!, xi); SetDouble(start.Field("Y")!, yi); SetDouble(start.Field("Z")!, zi);
+        segField.Items = [start, .. path.Select(sg => { var c = Fresh(segSeed); c.Field("Type")!.Number = sg.Type; SetDouble(c.Field("X")!, sg.X); SetDouble(c.Field("Y")!, sg.Y); SetDouble(c.Field("Z")!, sg.Z); return c; })];
+        pt.Items![0].Number = segField.Items.Count;
         SetDouble(pt.Field("MaxDiscLength")!, maxDiscLength);
         frames.Add(t);
         Recount("Frames");

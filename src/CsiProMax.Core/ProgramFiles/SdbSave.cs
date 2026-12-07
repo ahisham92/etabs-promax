@@ -50,6 +50,11 @@ public static class SdbSave
         return Save(file, Path.GetFileNameWithoutExtension(source), was, now, output);
     }
 
+    static long EdbTendonKind(string type) => type.Trim().ToLowerInvariant() switch
+    {
+        "linear" => SdbEdits.TendonLinear, "parabola intermediate point" => SdbEdits.TendonParabolaMid, "parabola end point" => SdbEdits.TendonParabolaEnd, _ => 0,
+    };
+
     /// <summary>A joint of the file that a solid, cable, tendon or link still uses stays: the Engine writes joints from its
     /// frames, areas and points, so when convert_areas_to_solids takes area 62 off the pile model its corner 138, now the
     /// two solids' middle joint, had no row and read as deleted (every-command test, 2026-12-06). SAP2000 keeps such a
@@ -1583,11 +1588,17 @@ public static class SdbSave
             // Other tables of the tendon (its loads, modifiers, output stations...) were not in the saves.
             var others = now.Where(kv => kv.Key is not ("CONNECTIVITY - TENDON" or "TENDON SECTION ASSIGNMENTS" or "TENDON LAYOUT DATA 01 - GENERAL" or "TENDON LAYOUT DATA 02 - SEGMENTS")
                 && kv.Value.Any(x => S(x, "Tendon") == name)).Select(kv => kv.Key).ToList();
-            if (sect is null || segs.Count != 2 || !S(segs[0], "SegType").Equals("Start of Tendon", StringComparison.OrdinalIgnoreCase) || !S(segs[1], "SegType").Equals("Linear", StringComparison.OrdinalIgnoreCase)
-                || !At(segs[0], ends[0]) || !At(segs[1], ends[1]) || general is not null && S(general, "LoadGroup") is not ("" or "ALL" or "All") || others.Count > 0)
-            { No($"tendon {name} ({string.Join(", ", segs.Select(x => S(x, "SegType")))}{(others.Count > 0 ? "; " + string.Join(", ", others) : "")}): only a straight tendon from joint I to joint J, load group ALL, was in the saves"); continue; }
+            // Segments after the start: Linear, or a Parabola Intermediate Point and its Parabola End Point (sap-tendon-shapes
+            // P1-P3, S1-S2 on the pile model and D19011, sloping and level, Ehab 2026-12-07); the last ends at joint J.
+            var kinds = segs.Skip(1).Select(x => EdbTendonKind(S(x, "SegType"))).ToList();
+            var shapeOk = segs.Count >= 2 && S(segs[0], "SegType").Equals("Start of Tendon", StringComparison.OrdinalIgnoreCase) && kinds.All(k => k > 0)
+                && Enumerable.Range(0, kinds.Count).All(k => kinds[k] != SdbEdits.TendonParabolaMid || k + 1 < kinds.Count && kinds[k + 1] == SdbEdits.TendonParabolaEnd)
+                && Enumerable.Range(0, kinds.Count).All(k => kinds[k] != SdbEdits.TendonParabolaEnd || k > 0 && kinds[k - 1] == SdbEdits.TendonParabolaMid);
+            if (sect is null || !shapeOk || !At(segs[0], ends[0]) || !At(segs[^1], ends[1]) || general is not null && S(general, "LoadGroup") is not ("" or "ALL" or "All") || others.Count > 0)
+            { No($"tendon {name} ({string.Join(", ", segs.Select(x => S(x, "SegType")))}{(others.Count > 0 ? "; " + string.Join(", ", others) : "")}): only a tendon from joint I to joint J of linear and parabola segments, load group ALL, was in the saves"); continue; }
             var section = S(sect, "TendonSect");
-            Do($"add tendon {name} from {ji} to {jj} ({section})", e => e.AddTendon(name, ji, jj, section, maxDisc));
+            var path = segs.Skip(1).Select((x, k) => (kinds[k], D(x, "XGlobal"), D(x, "YGlobal"), D(x, "ZGlobal"))).ToList();
+            Do($"add tendon {name} from {ji} to {jj} ({section}{(path.Count > 1 ? $", {path.Count} segments" : "")})", e => e.AddTendon(name, ji, jj, section, maxDisc, path));
         }
 
         // New tendons the step above did not take: no SAP2000 save shows their .SDB records yet, so they are refused by name,
