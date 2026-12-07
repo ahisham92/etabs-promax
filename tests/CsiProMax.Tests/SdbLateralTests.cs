@@ -23,6 +23,8 @@ static class SdbLateralTests
         if (Environment.GetEnvironmentVariable("CPM_SAP_CMD2") is { Length: > 0 } cmd2 && Directory.Exists(cmd2))
         {
             yield return ("sdb lateral: ASCE 7-16 wind at D05's values gives SAP2000's own record (CPM_SAP_CMD2)", () => D05(cmd2));
+            yield return ("sdb lateral: ASCE 7-16 seismic at D04's values gives SAP2000's own record (CPM_SAP_CMD2)", () => D04(cmd2));
+            yield return ("sdb lateral: ASCE 7-16 seismic R, Omega, Cd, I, TL and eccentricity round trip, nothing else moves (CPM_SAP_CMD2)", () => D04Derived(cmd2));
             yield return ("sdb lateral: two ASCE 7-16 winds at D05's first two give SAP2000's own two records, numbered (CPM_SAP_CMD2)", () => D05Two(cmd2));
         }
         if (Environment.GetEnvironmentVariable("CPM_SAP_VARS") is { Length: > 0 } vars && Directory.Exists(vars)
@@ -37,6 +39,15 @@ static class SdbLateralTests
             yield return ("sdb lateral: ASCE 7-16 wind at x002's values gives SAP2000's own record (CPM_SAP_VARS)", () => Vars(sapBase, Path.Combine(vars, "x002.sdb"),
                 """{"name":"WIND1","kind":"wind","code":"ASCE 7-16","values":{"Speed":"60","SpeedUnit":"mph","Exposure":"C","ASCECase":"5"}}""",
                 [(2, 2, 5)]));
+            // ASCE 7-16 seismic: x006 (table import, then Ss 1.5 and S1 0.6 by the API; Fa and Fv 1 as the table gave them).
+            // SAP2000 numbered it 3 (bytes 2 to 5) and keeps 0 at byte 46 of a record its table made, 1 from the form and API.
+            yield return ("sdb lateral: ASCE 7-16 seismic at x006's values gives SAP2000's own record (CPM_SAP_VARS)", () => Vars(sapBase, Path.Combine(vars, "x006.sdb"),
+                """{"name":"EQX","kind":"seismic","code":"ASCE 7-16","values":{"Period":"Program Calc","System":"Steel moment frame","SiteClass":"B","Ss":"1.5","S1":"0.6","Fa":"1","Fv":"1"}}""",
+                [(2, 2, 5), (2, 46, 46)], list: "AutoSeismicLoads"));
+            // ASCE 7-10 wind at x002's values: ASCE 7-16's record but for the code's number and word and byte 22 (the table's 1).
+            yield return ("sdb lateral: ASCE 7-10 wind at x002's values is x002's record with ASCE 7-10's number and word (CPM_SAP_VARS)", () => Vars(sapBase, Path.Combine(vars, "x002.sdb"),
+                """{"name":"WIND1","kind":"wind","code":"ASCE 7-10","values":{"Speed":"60","SpeedUnit":"mph","Exposure":"C","ASCECase":"5"}}""",
+                [(2, 2, 5), (2, 22, 22)], number: 19));
             // ASCE 7-10 wind: x007, SAP2000's table import at its defaults (the record's only save; number 3 as in x002).
             yield return ("sdb lateral: ASCE 7-10 wind at x007's values gives SAP2000's own record (CPM_SAP_VARS)", () => Vars(sapBase, Path.Combine(vars, "x007.sdb"),
                 """{"name":"WIND1","kind":"wind","code":"ASCE 7-10","values":{"Speed":"70","SpeedUnit":"mph","Exposure":"B","ASCECase":"5"}}""",
@@ -106,6 +117,64 @@ static class SdbLateralTests
         finally { File.Delete(work); }
     }
 
+    const string D04Values = """{"name":"CPM-EQA","kind":"seismic","code":"ASCE 7-16","values":{"Period":"Program Calc","Dir":"X","System":"Steel moment frame","SiteClass":"B","Ss":"2.29","S1":"0.869","R":"8","Omega":"3","Cd":"5.5","I":"1","TL":"8","Ecc":"0.05"}}""";
+
+    static string? PileOf(string dir) => new[] { Path.Combine(dir, "..", "big-test", "pile", "P01.sdb") }.FirstOrDefault(File.Exists);
+
+    static Value SeismicSaved(string pile, string json, out Value back)
+    {
+        var engine = Fresh(pile, out var work);
+        try
+        {
+            var result = Call(engine, "set_lateral_load", json);
+            Check(!result.IsError, result.Text);
+            var r = SdbSave.Save(work, engine.Model, work);
+            Check(r.Written, "not written: " + string.Join("; ", r.Refused));
+            back = ProgramModel.Open(work).Section(1);
+            return back.Field("AutoSeismicLoads")!.Items!.Single();
+        }
+        finally { File.Delete(work); }
+    }
+
+    /// <summary>D04 (sap-cmd2, SAP2000 26.3): CPM-EQA on the pile model, ASCE 7-16 picked in the Load Patterns form with
+    /// its defaults. set_lateral_load at those values gives D04's record byte for byte, and the pattern points at it.</summary>
+    static void D04(string dir)
+    {
+        var saved = Path.Combine(dir, "D04.sdb");
+        if (!File.Exists(saved) || PileOf(dir) is not { } pile) return;
+        var mine = SeismicSaved(pile, D04Values, out var back);
+        var sap = ProgramModel.Open(saved).Section(1).Field("AutoSeismicLoads")!.Items!.Single();
+        Check(Hex(mine) == Hex(sap), $"the record differs from D04's:\n{Hex(mine)}\n{Hex(sap)}");
+        var p = back.Field("LoadPatterns")!.Items!.Single(x => x.Field("Name")?.Text == "CPM-EQA");
+        Check(BitConverter.ToInt64(p.Items![5].Bytes) == 1, "the pattern's auto load field is not D04's");
+    }
+
+    /// <summary>R, Omega, Cd, I, TL and the eccentricity, which no save changes, derived from their neighbours
+    /// (SdbEdits.SetAutoSeismicAsce716): written at other values, the record differs from D04's values only at those
+    /// six places, each holding its value, and every other list of the file is the same.</summary>
+    static void D04Derived(string dir)
+    {
+        if (PileOf(dir) is not { } pile) return;
+        var a = SeismicSaved(pile, D04Values, out var backA);
+        var b = SeismicSaved(pile, D04Values.Replace("\"R\":\"8\"", "\"R\":\"6\"").Replace("\"Omega\":\"3\"", "\"Omega\":\"2.5\"").Replace("\"Cd\":\"5.5\"", "\"Cd\":\"5\"")
+            .Replace("\"I\":\"1\"", "\"I\":\"1.25\"").Replace("\"TL\":\"8\"", "\"TL\":\"6\"").Replace("\"Ecc\":\"0.05\"", "\"Ecc\":\"0.1\""), out var backB);
+        var expected = new Dictionary<(int Field, int At), double> { [(12, 24)] = 6, [(12, 48)] = 6, [(12, 56)] = 2.5, [(12, 64)] = 5, [(12, 72)] = 1.25, [(2, 63)] = 0.1 };
+        for (var f = 0; f < a.Items!.Count; f++)
+        {
+            var x = Bytes(a.Items[f]); var y = Bytes(b.Items![f]);
+            Check(x.Length == y.Length, $"field {f} changed length");
+            for (var i = 0; i < x.Length; i++)
+            {
+                if (!expected.Keys.Any(k => k.Field == f && i >= k.At && i < k.At + 8)) Check(x[i] == y[i], $"field {f} byte {i} moved");
+            }
+        }
+        foreach (var ((f, at), v) in expected) Check(BitConverter.ToDouble(Bytes(b.Items![f]), at) == v, $"field {f} byte {at} is not {v}");
+        // The file's other lists are the same (the pattern's own list and its new load case hold new GUIDs).
+        var la = backA.Items!; var lb = backB.Items!;
+        Check(la.Count == lb.Count, "the lists differ in number");
+        for (var k = 0; k < la.Count; k++) if (la[k].Name is not ("AutoSeismicLoads" or "LoadPatterns" or "LoadCases")) Check(Hex(la[k]) == Hex(lb[k]), $"list {la[k].Name ?? k.ToString()} differs");
+    }
+
     /// <summary>D05's first two records: CPM-WA (case 1, angle 0) and CPM-WA-2 (case 1, angle 90), which SAP2000 numbered
     /// 2 and 3 and whose patterns point at places 1 and 2 of its auto wind list.</summary>
     static void D05Two(string dir)
@@ -143,7 +212,7 @@ static class SdbLateralTests
     /// word as "ASCE7-16" where the Load Patterns form (D05) and the table (x001) keep "ASCE 7-16": the Engine writes the
     /// form's, so the word is compared only where the save is the table's (<paramref name="word"/>). <paramref name="skip"/>: the bytes of the general block (field 2) and of the
     /// exposure block (field 3) left out, each with its reason at the call.</summary>
-    static void Vars(string sapBase, string saved, string json, (int Field, int From, int To)[] skip, bool word = false)
+    static void Vars(string sapBase, string saved, string json, (int Field, int From, int To)[] skip, bool word = false, string list = "AutoWindLoads", long? number = null)
     {
         if (!File.Exists(saved)) return;
         var engine = Fresh(sapBase, out var work);
@@ -153,9 +222,9 @@ static class SdbLateralTests
             Check(!result.IsError, result.Text);
             var r = SdbSave.Save(work, engine.Model, work);
             Check(r.Written, "not written: " + string.Join("; ", r.Refused));
-            var mine = ProgramModel.Open(work).Section(1).Field("AutoWindLoads")!.Items!.Single().Items!;
-            var sap = ProgramModel.Open(saved).Section(1).Field("AutoWindLoads")!.Items!.Single().Items!;
-            Check(mine.Count == sap.Count && mine[0].Number == sap[0].Number, $"the code number {mine[0].Number} (the save had {sap[0].Number})");
+            var mine = ProgramModel.Open(work).Section(1).Field(list)!.Items!.Single().Items!;
+            var sap = ProgramModel.Open(saved).Section(1).Field(list)!.Items!.Single().Items!;
+            Check(mine.Count == sap.Count && mine[0].Number == (number ?? sap[0].Number), $"the code number {mine[0].Number} (the save had {sap[0].Number})");
             if (word) Check(mine[1].Text == sap[1].Text, $"the code's word {mine[1].Text} (the save had {sap[1].Text})");
             for (var f = 2; f < mine.Count; f++)
             {

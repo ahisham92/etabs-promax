@@ -366,9 +366,21 @@ public static class LateralCodes
 
     /// <summary>A code's inputs on a model made for <paramref name="target"/>: on SAP2000 without those SAP2000 lacks
     /// (<see cref="Sap2000Lacks"/>); a left-out input keeps its default in the Engine's own forces.</summary>
-    public static IEnumerable<CodeParam> Params(LateralCode code, string target) =>
-        target.Equals("sap2000", StringComparison.OrdinalIgnoreCase) && Sap2000Lacks.TryGetValue(code.Kind + "|" + code.Name, out var lacks)
-            ? code.Params.Where(p => !lacks.Contains(p.Key, StringComparer.OrdinalIgnoreCase)) : code.Params;
+    /// <remarks>
+    /// SAP2000's period has a third choice the Engine's own has not, Program Calc (its tables' PeriodCalc "Prog Calc", the
+    /// default of its form: every SAP2000 26.3 save has it); SAP2000 works the period out when it runs, and the Engine's
+    /// own story forces take Ct h^x meanwhile (Ehab 2026-12-07).</remarks>
+    public static IEnumerable<CodeParam> Params(LateralCode code, string target)
+    {
+        if (!target.Equals("sap2000", StringComparison.OrdinalIgnoreCase)) return code.Params;
+        var lacks = Sap2000Lacks.GetValueOrDefault(code.Kind + "|" + code.Name) ?? [];
+        return code.Params.Where(p => !lacks.Contains(p.Key, StringComparer.OrdinalIgnoreCase))
+            .Select(p => p.Key == "Period" && p.Kind == ParamKind.Choice ? p with { Default = SapProgramCalc, Choices = [SapProgramCalc, .. p.Choices ?? []],
+                Help = "Program Calc: SAP2000 works the period out when it runs (its default); the Engine's own story forces take Ct h^x meanwhile. " + p.Help } : p);
+    }
+
+    /// <summary>SAP2000's program-calculated period, as a SAP2000 model offers it.</summary>
+    public const string SapProgramCalc = "Program Calc";
 
     /// <summary>The codes a model made for <paramref name="target"/> offers: for ETABS only ETABS's own, for SAP2000 only
     /// SAP2000's own (<see cref="Sap2000"/>); SAFE keeps the whole list.</summary>

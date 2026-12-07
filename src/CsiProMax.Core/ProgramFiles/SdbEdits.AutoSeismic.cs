@@ -63,10 +63,8 @@ public sealed partial class SdbEdits
         var c = SdbAsce716.Captured;
         var differ = new List<string>();
         void Same<T>(string name, T got, T saved) { if (!EqualityComparer<T>.Default.Equals(got, saved)) differ.Add($"{name} {got} (the saves had {saved})"); }
-        Same("Dir", values.Dir, c.Dir); Same("PercentEcc", values.PercentEcc, c.PercentEcc); Same("PeriodCalc", values.PeriodCalc, c.PeriodCalc);
-        Same("CtAndX", values.CtAndX, c.CtAndX); Same("UserZ", values.UserZ, c.UserZ); Same("R", values.R, c.R); Same("Omega", values.Omega, c.Omega);
-        Same("Cd", values.Cd, c.Cd); Same("I", values.I, c.I); Same("TL", values.TL, c.TL);
-        Same("SiteClass", values.SiteClass, c.SiteClass);
+        Same("Dir", values.Dir, c.Dir); Same("PeriodCalc", values.PeriodCalc, c.PeriodCalc);
+        Same("CtAndX", values.CtAndX, c.CtAndX); Same("UserZ", values.UserZ, c.UserZ); Same("SiteClass", values.SiteClass, c.SiteClass);
         if (differ.Count > 0) throw Refused($"an ASCE 7-16 auto seismic load on {pattern} with {string.Join(", ", differ)}; only the values of the saves were shown");
         var loads = List("AutoSeismicLoads", create: true);
         if (loads.Count > 0) throw Refused($"an auto seismic load on {pattern} in a model that has one already; the saves added the first only");
@@ -103,6 +101,19 @@ public sealed partial class SdbEdits
         BinaryPrimitives.WriteDoubleLittleEndian(asce.AsSpan(16), values.S1);
         BinaryPrimitives.WriteDoubleLittleEndian(asce.AsSpan(32), values.Fa);
         BinaryPrimitives.WriteDoubleLittleEndian(asce.AsSpan(40), values.Fv);
+        // R, Omega, Cd, I and TL, derived from their neighbours (Ehab 2026-12-07, no save changes them): the block keeps Ss,
+        // S1, a double, Fa and Fv at bytes 8 to 40 (x006, x005), as SAP2000's table has Ss, S1, TL, SiteClass, Fa, Fv, so the
+        // double at 24 (8 in every save) is TL; then four doubles 8, 3, 5.5 and 1 at 48 to 72, Omega 3 and Cd 5.5 the only
+        // such values in the block, in the table's order R, Omega, Cd, I. IBC2012's block in the same record keeps the same
+        // run (Ss, S1, TL, Fa, Fv, R, Omega, Cd, I) after its latitude and longitude.
+        BinaryPrimitives.WriteDoubleLittleEndian(asce.AsSpan(24), values.TL);
+        BinaryPrimitives.WriteDoubleLittleEndian(asce.AsSpan(48), values.R);
+        BinaryPrimitives.WriteDoubleLittleEndian(asce.AsSpan(56), values.Omega);
+        BinaryPrimitives.WriteDoubleLittleEndian(asce.AsSpan(64), values.Cd);
+        BinaryPrimitives.WriteDoubleLittleEndian(asce.AsSpan(72), values.I);
+        // The eccentricity ratio: 0.05, the one such value in the general block, at byte 63 after the model's top and
+        // bottom (47, 55) in every save (D04, D06, x005, x006).
+        BinaryPrimitives.WriteDoubleLittleEndian(f[2].Bytes.AsSpan(63), values.PercentEcc);
         BinaryPrimitives.WriteDoubleLittleEndian(f[2].Bytes.AsSpan(47), zs.Max());
         BinaryPrimitives.WriteDoubleLittleEndian(f[2].Bytes.AsSpan(55), zs.Min());
         loads.Add(record);
