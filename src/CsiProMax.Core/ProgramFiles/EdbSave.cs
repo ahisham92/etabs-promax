@@ -2217,6 +2217,9 @@ public static partial class EdbSave
         // Everything else the two models hold, compared as text: any other difference is named.
         var covered = new HashSet<string>(StringComparer.Ordinal) { "FUNCTION", "SECTIONCUT", "FLOORVIBRATIONEXCITATIONSET", "STEELPREFERENCE", "WALKINGVIBRATION", "WALKINGVIBRATIONPOINT", "DBTABLESET", "DBTABLESETTABLEKEY", "DBTABLESETLOADPATTERN", "DBTABLESETLOADCASE", "DBTABLESETCOMBO", "AUTOCONSTRUCTIONCASE", "REBARDEFINITION", "TENDONSECTION", "TENDON", "TENDONHL", "TENDONSP", "TENDONVP", "TENDONASSIGN", "TENDONLOAD", "LINKPROP", "LOADPATTERN", "COMBO", "LINEASSIGN", "AREAASSIGN", "POINTASSIGN", "LINELOAD", "SHELLUNIFORMLOAD", "SHELLUNIFORMLOADSET", "AREALOAD", "POINTLOAD",
             "MATERIAL", "FRAMESECTION", "CONCRETESECTION", "SHELLPROP", "STORY", "LOADCASE", "LINE", "AREA", "POINT", "GRID", "PDELTA", "MASSSOURCE", "MASSSOURCELOAD" };
+        // Developed elevations, dimension lines, reference geometry and link objects: written or named by their plan (Ehab 2026-12-07).
+        RefGeometryPlan(was, now, Do, No);
+        covered.UnionWith(RefGeometryWords);
         // An auto seismic or wind load whose top or bottom story is deleted follows it to the nearest story kept (S04):
         // DeleteStory writes that, and the read-back checks it.
         var storiesGone = was.Stories.Where(w => now.Stories.All(st => st.Name != w.Name)).Select(w => w.Name).ToList();

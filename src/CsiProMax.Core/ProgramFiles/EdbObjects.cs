@@ -77,7 +77,7 @@ public static partial class EdbModel
         "line, area and point loads in directions other than those seen (local 1 2 3 and gravity)",
         "SHELLPROP ONEWAYLOADDIST \"No\": only the \"Yes\" of a membrane slab is seen (field 5 of the shell property)",
         "DIMLINE DEFAULTSYSTEM when a model has more than one grid system: written as the first, as every file seen has it; the field that picks another is not proven",
-        "DIMLINE lines of the dimension lines themselves (DimensionLine records): no export with one drawn yet",
+        "DIMLINE lines of the dimension lines themselves (DimensionLine records): no export with one drawn yet; the small sample's four DimensionLine records (its grid's own dimensions) are not in its .$et (Ehab 2026-12-07)",
     ];
 
     sealed partial class Writer
