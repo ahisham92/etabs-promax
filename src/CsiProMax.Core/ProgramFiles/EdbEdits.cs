@@ -2679,6 +2679,30 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    /// <summary>Takes joints, frames and areas out of a group, the objects kept: the group's count and list of each kind
+    /// lose them, the list as AddToGroup keeps it (places from 1, in order; 0.4.113 run bug 13, Ehab 2026-12-07).</summary>
+    public void RemoveFromGroup(string name, IReadOnlyList<string> joints, IReadOnlyList<string> frames, IReadOnlyList<string> areas)
+    {
+        var groups = List(GroupsSection, 0, "groups");
+        var group = groups.FirstOrDefault(g => g.Class == "Group" && g.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no group {name}.");
+        if (group.Field("IsAll")?.Number == 1) throw Refused("a member taken out of the group of everything");
+        var f = group.Items!;
+        void Take(string count, List<Value> objects, int nameField, string what, string cls, int format, IReadOnlyList<string> gone)
+        {
+            if (gone.Count == 0) return;
+            var n = group.Field(count) ?? throw NoTemplate($"a group's {what} count");
+            var list = f[f.IndexOf(n) + 1];
+            var have = (list.Items ?? []).Select(v => v.Number).ToHashSet();
+            foreach (var g in gone) have.Remove(objects.IndexOf(Find(objects, nameField, g, what, cls, format)) + 1);
+            list.Items = have.Count == 0 ? null : have.Order().Select(v => new Value { Kind = Kind.Int32, Number = v }).ToList();
+            n.Number = have.Count;
+        }
+        Take("NPoints", List(ObjectsSection, JointList, "joints"), JName, "joint", "Joint", 8, joints);
+        Take("NLines", List(ObjectsSection, FrameList, "frames"), FName, "frame", "Frame", 17, frames);
+        Take("NAreas", List(ObjectsSection, ShellList, "areas"), SName, "area", "Shell", 30, areas);
+        Changed();
+    }
+
     /// <summary>Adds a linear additive combination of load cases with scale factors, as the program did for COMB1 = 1.2
     /// Dead + 1.6 Live (22 of series 2). Only the first combination of a model is proven: the record's other values
     /// are the ones the program wrote for it.</summary>

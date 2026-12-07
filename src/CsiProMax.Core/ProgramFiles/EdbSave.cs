@@ -2138,6 +2138,27 @@ public static partial class EdbSave
                     lateA.Select(k => newAreas.GetValueOrDefault(k) ?? throw new NotSupportedException($"area {k.Item1} at {k.Item2} in group {gname}: the area was not made")).ToList()));
             takenLines.UnionWith(taken);
         }
+        // Members taken out of a group the file has, the objects themselves kept (assign_group_data remove or replace,
+        // 0.4.113 run bug 13): the group's member lists lose them, as AddToGroup puts them in (Ehab 2026-12-07).
+        var nowGroups = Lines(now).Keys.Where(l => l.StartsWith("GROUP ", StringComparison.Ordinal)).Select(E2kText.Tokenize).Where(t => t.Count >= 2).Select(t => t[1]).ToHashSet();
+        foreach (var byGroup in lineDiffs.Where(d => d.StartsWith("only in the file: GROUP ", StringComparison.Ordinal)).Select(d => (Text: d, Words: E2kText.Tokenize(d["only in the file: ".Length..])))
+                     .Where(x => x.Words.Count == 5 && x.Words[2] is "POINT" or "LINE" or "AREA" && nowGroups.Contains(x.Words[1])).GroupBy(x => x.Words[1]).ToList())
+        {
+            var gname = Uq(byGroup.Key);
+            var gj = new List<string>(); var gf = new List<string>(); var ga = new List<string>(); var taken = new List<string>();
+            foreach (var (text, m) in byGroup)
+            {
+                var key = (Uq(m[3]), Uq(m[4]));
+                if (m[2] == "LINE" && now.LineAssigns.Exists(a => a.Label == key.Item1 && a.Story == key.Item2) && names.Frames.TryGetValue(key, out var fn)) gf.Add(fn);
+                else if (m[2] == "AREA" && now.AreaAssigns.Exists(a => a.Label == key.Item1 && a.Story == key.Item2) && names.Areas.TryGetValue(key, out var an)) ga.Add(an);
+                else if (m[2] == "POINT" && now.Point(key.Item1) is not null && names.Joints.TryGetValue(key, out var jn)) gj.Add(jn);
+                else continue;
+                taken.Add(text);
+            }
+            if (taken.Count == 0) continue;
+            Do($"group {gname}: {taken.Count} member(s) taken out", e => e.RemoveFromGroup(gname, gj, gf, ga));
+            takenLines.UnionWith(taken);
+        }
         // A new design strip of one span, the same width either side at each end, with the design values ETABS gives one.
         foreach (var head in engineOnly.Where(x => x.Words.Count > 2 && x.Words[0] == "STRIP" && E2kText.Value(x.Words, "NUMSEGS") == "1" && !FileHas("STRIP", x.Words[1])).ToList())
         {

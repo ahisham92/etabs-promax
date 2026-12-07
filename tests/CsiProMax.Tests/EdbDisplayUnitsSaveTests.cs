@@ -53,6 +53,32 @@ static class EdbDisplayUnitsSaveTests
             }
             finally { File.Delete(work); Directory.Delete(folder, true); }
         });
+        // Members taken out of a group the file has (0.4.113 bug 13): written and read back.
+        yield return ("edb save: members taken out of a group are written", () =>
+        {
+            var work = Path.Combine(Path.GetTempPath(), "cpm-grp-" + Guid.NewGuid().ToString("N") + ".EDB");
+            var folder = Path.Combine(Path.GetTempPath(), "cpm-grp-" + Guid.NewGuid().ToString("N"));
+            File.Copy(small, work); Directory.CreateDirectory(folder);
+            try
+            {
+                var engine = new CsiProMax.Assistant.Etabs.OfflineEtabs();
+                engine.Replace(CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(work)!.Model, "");
+                var ctx = new CsiProMax.Assistant.FieldContext(CsiProMax.Assistant.Etabs.CsiProgram.Etabs, folder, engine);
+                foreach (var tools in new[] { EtabsTools.All, ModelerTools.All, ProgramTools.Modeler, HandTools.All, StructureTools.All, EditTools.All, DefineTools.All, EtabsObjectTools.All }) ctx.Offer(tools);
+                var beams = engine.Model.Lines.Where(l => l.Kind == CsiProMax.Model.LineKind.Beam).Select(l => l.Label).Take(2).ToList();
+                var story = engine.Model.LineAssigns.First(a => a.Label == beams[0]).Story;
+                var objs = string.Join(",", beams.Select(b => "\"" + b + "@" + story + "\""));
+                ctx.Call("define_group", """{"name":"CPM-GR","color":"Red"}""");
+                ctx.Call("assign_group_data", "{\"group\":\"CPM-GR\",\"objects\":[" + objs + "]}");
+                if (!(engine.SaveIntoOpenedFile() ?? "").StartsWith("Saved", StringComparison.Ordinal)) throw new Exception("group not saved");
+                ctx.Call("assign_group_data", "{\"group\":\"CPM-GR\",\"objects\":[\"" + beams[0] + "@" + story + "\"],\"remove\":true}");
+                var said = engine.SaveIntoOpenedFile() ?? "";
+                if (!said.StartsWith("Saved", StringComparison.Ordinal)) throw new Exception(said);
+                var text = CsiProMax.E2k.E2kWriter.Write(CsiProMax.ProgramFiles.EdbSave.Open(work));
+                if (text.Contains("GROUP  \"CPM-GR\"  LINE  \"" + beams[0] + "\"") || !text.Contains("GROUP  \"CPM-GR\"  LINE  \"" + beams[1] + "\"")) throw new Exception("the file's group is not the Engine's");
+            }
+            finally { File.Delete(work); Directory.Delete(folder, true); }
+        });
     }
 }
 
