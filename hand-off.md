@@ -18,6 +18,15 @@ Standing rules: never change or remove anything another user added unless Ahmed 
 
 ## Releases
 
+### 0.4.114 (2026-12-07, everything on main, on Ehab's ask 20:39 Cairo to publish what we have): PR 467, 723, 724, 725, 728, 729, 730, 731, 732, 733, 734, 735, 736, 737, 738, 739, 740, 741, 742, 743, 744
+- Read-back: last-digit differences from display units are no longer differences; model tables keep every digit (PR 724).
+- SAP2000 button test: file commands and commands SAP2000 lacks are not buttons (PR 725).
+- ETABS .EDB: 0.4.113 every-option fixes, bugs 1/38, 4, 7, 8, 9, 13, 16, 18 (PR 728); developed elevations (PR 732, 738); dimension lines (PR 738); section cut delete, pier rename/delete, master and similar stories (PR 731); story rename follows into groups, overwrites and auto loads (PR 736); story colour, reverse_frames keeps groups, reshaped areas named not dropped (PR 740); active degrees of freedom and merge tolerance (PR 743). Links, reference geometry, curves and user mesh are refused by name.
+- SAP2000 .SDB: parabola, sloping and many-segment tendons (PR 729); 0.4.113 report bugs 2-14 (PR 733, 735, 741); ASCE 7-16 seismic and ASCE 7-16/7-10 wind as SAP2000's own auto load records, other codes refused by name (PR 734, 739); foundations, extrusion path and developed elevation (PR 467).
+- SAFE 20.1 .FDB: field-test fixes (PR 730); every-command test, more SAFE 20.1 steps written, ETABS/SAP2000-only commands hidden on a SAFE model (PR 744).
+- Engine: a new model saves as .EDB/.SDB from a generic program save placed in %LOCALAPPDATA%\CsiProMax\New model files (PR 737; .FDB still refused).
+- Tests: coverage list of every Engine command and option per program (PR 742); 0.4.113 test reports (PR 723).
+
 ### 0.4.113 (2026-12-06, everything on main, on Ahmed's ask 22:56 Cairo to publish everything we have for now): PR 613, 624, 626, 627, 628, 629, 630, 631, 632, 633, 634, 635, 636, 637, 639, 640, 641, 642, 643, 644, 645, 646, 647, 648, 649, 650, 651, 652, 653, 655, 656, 657, 658, 659, 661, 662, 663, 664, 665, 666, 667, 668, 669, 670, 671, 673, 674, 675, 676, 677, 678, 679, 680, 681, 682, 683, 684, 686, 687, 688, 689, 690, 691, 692, 693, 694, 696, 697, 698, 700, 701, 702, 703, 704, 705, 706, 707, 708, 709, 710, 712, 713, 714, 715, 716, 717, 718, 720, 721
 - EDB save: object table rows named one by one; SAP2000-only rows, constraints and moving loads refused on ETABS models (PR 613).
 - Write wall openings into the .EDB as ETABS does (PR 624).
