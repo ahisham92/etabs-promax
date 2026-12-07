@@ -205,7 +205,7 @@ public static class EtabsObjectTools
         // 2026-12-04): the Engine has no option the program lacks (0.4.113 run bug 2, Ehab 2026-12-07). Said before the
         // links are looked up, so the answer is the same whatever links are named (every-option rerun, Ehab 2026-12-07).
         if (action == "divide" && OnEtabs(link.Model))
-            throw new ArgumentException("ETABS's Edit > Edit Links has no Divide Links; only Reverse Link Connectivity and delete."); // ETABS itself
+            throw new ToolInputException("ETABS's Edit > Edit Links has no Divide Links; only Reverse Link Connectivity and delete."); // ETABS itself
         var names = Named(a, link.Model);
         return Core(() => link.Edit(m =>
         {
