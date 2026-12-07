@@ -194,11 +194,19 @@ public static class EtabsObjectTools
         }));
     }
 
+    /// <summary>The model is made for ETABS: its target, or the .edb it was opened from.</summary>
+    static bool OnEtabs(StructuralModel m) => m.Target == "etabs" || m.Target == "" && m.OpenedFrom?.Path is { } opened && opened.EndsWith(".edb", StringComparison.OrdinalIgnoreCase);
+
     private static JsonNode EditLinks(JsonElement a, ICsiLink e)
     {
         var link = Offline(e);
-        var names = Named(a, link.Model);
         var action = a.Need("action");
+        // ETABS 23.2's Edit > Edit Links holds only Reverse Link Connectivity (etabs-objects/misc, Ahmed's PC
+        // 2026-12-04): the Engine has no option the program lacks (0.4.113 run bug 2, Ehab 2026-12-07). Said before the
+        // links are looked up, so the answer is the same whatever links are named (every-option rerun, Ehab 2026-12-07).
+        if (action == "divide" && OnEtabs(link.Model))
+            throw new ArgumentException("ETABS's Edit > Edit Links has no Divide Links; only Reverse Link Connectivity and delete."); // ETABS itself
+        var names = Named(a, link.Model);
         return Core(() => link.Edit(m =>
         {
             switch (action)
@@ -208,9 +216,7 @@ public static class EtabsObjectTools
                     return (JsonNode)new JsonObject { ["reversed"] = names.Count };
                 case "delete":
                     return new JsonObject { ["deleted"] = EtabsObjects.Delete(m, names) };
-                // ETABS 23.2's Edit > Edit Links holds only Reverse Link Connectivity (etabs-objects/misc, Ahmed's PC
-                // 2026-12-04): the Engine has no option the program lacks (0.4.113 run bug 2, Ehab 2026-12-07).
-                case "divide" when m.Target == "etabs" || m.Target == "" && m.OpenedFrom?.Path is { } opened && opened.EndsWith(".edb", StringComparison.OrdinalIgnoreCase):
+                case "divide" when OnEtabs(m):
                     throw new ArgumentException("ETABS's Edit > Edit Links has no Divide Links; only Reverse Link Connectivity and delete."); // ETABS itself
                 case "divide":
                     var parts = a.TryGetProperty("parts", out var pp) && pp.ValueKind == JsonValueKind.Number && pp.TryGetInt32(out var pn) ? pn : 2;

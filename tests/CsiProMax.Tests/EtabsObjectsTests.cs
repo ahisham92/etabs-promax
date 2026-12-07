@@ -170,6 +170,9 @@ $ AREA CURVE DATA
             // ETABS 23.2's Edit Links has no Divide Links (etabs-objects/misc), so an ETABS model refuses it (Ehab 2026-12-07).
             try { Run(link, "edit_links", new { links = new[] { "K2" }, action = "divide", parts = 3 }); throw new Exception("divided on an ETABS model"); }
             catch (Exception ex) when (ex.Message.Contains("no Divide Links")) { }
+            // Said before the links are looked up: the same answer for a link the model does not have (every-option rerun, Ehab 2026-12-07).
+            try { Run(link, "edit_links", new { links = new[] { "NO-SUCH-LINK" }, action = "divide", parts = 2 }); throw new Exception("divided on an ETABS model"); }
+            catch (Exception ex) when (ex.Message.Contains("no Divide Links")) { }
             Check(EtabsObjects.Links(m).Count == 2, "nothing divided");
             var text = E2kWriter.Write(m);
             Check(Again(m).Links!.Count == 2 && Has(text, "LINKASSIGN \"K2\" PROPERTY \"LinCap\" ANG 45"), "to the .e2k and back");
