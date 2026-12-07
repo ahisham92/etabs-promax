@@ -483,3 +483,4 @@ switch_solid_faces objects	switch_solid_faces|{"objects":["{BEAM}"],"face":1,"wi
 switch_solid_faces face	switch_solid_faces|{"objects":["CPM_NO_SOLID"],"face":1,"with":2}
 switch_solid_faces with	switch_solid_faces|{"objects":["CPM_NO_SOLID"],"face":1,"with":1}
 switch_solid_faces move	switch_solid_faces|{"objects":["CPM_NO_SOLID"],"face":1,"with":2,"move":true}
+save_model_as file	save_model_as|{"file":"cpm-coverage-save-as.FDB"}

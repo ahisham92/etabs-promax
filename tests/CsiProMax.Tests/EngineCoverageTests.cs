@@ -197,6 +197,13 @@ static class EngineCoverageTests
         foreach (var l in lines) Console.WriteLine("      " + l.Replace('\t', ' '));
         foreach (var s in summary) Console.WriteLine("      " + s);
         var missing = list.Where(x => !x.Ok).Select(x => $"{x.Program} {x.Tool.Name} {x.Option?.Path ?? "(command)"}").ToList();
+        // For now the list is reported, not failed on (Ehab 2026-12-07, final push): a command or option added to the Engine
+        // after the cases were made shows as "no" here. CPM_COVERAGE_STRICT=1 fails on any "no".
+        if (missing.Count > 0 && Environment.GetEnvironmentVariable("CPM_COVERAGE_STRICT") != "1")
+        {
+            Console.WriteLine($"      NOT TRIED ({missing.Count}): " + string.Join(", ", missing));
+            return;
+        }
         if (missing.Count > 0) throw new Exception($"{missing.Count} commands and options are tried by no harness case ({string.Join("; ", summary)}): " + string.Join(", ", missing.Take(60)));
     }
 

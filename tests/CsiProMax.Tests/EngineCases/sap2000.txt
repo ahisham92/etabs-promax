@@ -371,3 +371,4 @@ set_slab_line_release shear_right	set_slab_line_release|{"name":"CPM-LR","story"
 set_slab_line_release moment_right	set_slab_line_release|{"name":"CPM-LR","story":"{TOP}","points":[[3,0],[3,5]],"shear_left":true,"moment_left":true,"moment_right":true}
 set_slab_line_release delete	set_slab_line_release|{"name":"CPM-LR","story":"{TOP}","points":[[3,0],[3,5]],"shear_left":true,"moment_left":true,"delete":true}
 switch_solid_faces move	switch_solid_faces|{"objects":["CPM_NO_SOLID"],"face":1,"with":2,"move":true}
+save_model_as file	save_model_as|{"file":"cpm-coverage-save-as.SDB"}

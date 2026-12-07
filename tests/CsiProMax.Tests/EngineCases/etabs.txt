@@ -423,3 +423,4 @@ switch_solid_faces move	switch_solid_faces|{"objects":["CPM_NO_SOLID"],"face":1,
 wall_stack_shapes (command)	wall_stack_shapes|{"shape":"CPM-OPT285"}
 wall_stack_shapes shape	wall_stack_shapes|{"shape":"CPM-OPT287"}
 wall_stack_shapes fields	wall_stack_shapes|{"shape":"CPM-OPT288","fields":{}}
+save_model_as file	save_model_as|{"file":"cpm-coverage-save-as.EDB"}
