@@ -17,11 +17,15 @@ public static class ModelOps
     }
 
     /// <summary>Finds label@story among the frames, then the slabs and walls.</summary>
-    public static Obj Find(StructuralModel m, string name)
+    /// <param name="areasFirst">A label both a frame and an area have on the story is the area's: SAP2000 numbers frames
+    /// and areas apart, so frame 62 and area 62 are both on P01 (replace_floors picked the frame, 0.4.113 SAP2000 report
+    /// bug 14, Ehab 2026-12-07). A command that works on areas only says so.</param>
+    public static Obj Find(StructuralModel m, string name, bool areasFirst = false)
     {
         var at = name.LastIndexOf('@');
         if (at <= 0) throw new ArgumentException($"'{name}' is not label@story.");
         var (label, story) = (name[..at], name[(at + 1)..]);
+        if (areasFirst && m.AreaAssigns.Exists(a => a.Label == label && a.Story == story)) return new Obj(false, label, story);
         if (m.LineAssigns.Exists(a => a.Label == label && a.Story == story)) return new Obj(true, label, story);
         if (m.AreaAssigns.Exists(a => a.Label == label && a.Story == story)) return new Obj(false, label, story);
         throw new ArgumentException($"There is no frame, slab or wall {name}.");
