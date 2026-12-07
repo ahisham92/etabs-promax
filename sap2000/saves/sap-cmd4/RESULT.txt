@@ -1,0 +1,10 @@
+sap-cmd4 - SAP2000 26.3, 2026-12-06 ~15:05 UTC (PC operator), API only. Bases: pile = sap-cmd\base\P01.sdb, D19011 = sap-cmd\base\S00-26.sdb, fresh copy per chain.
+OpenFile returned 1 on every fresh copy (model still opened: right name, edits and saves worked).
+F01 pile: LoadPatterns.Add("CPM-W",6,0,true) = 0 (case CPM-W made too); Save F01a = 0.
+     LoadCases.Delete("CPM-W") = 0; LoadPatterns.Delete("CPM-W") = 0; pattern and case both gone; Save F01b = 0.
+F02 D19011: same, all 0: Add 0, Save F02a 0, LoadCases.Delete 0, LoadPatterns.Delete 0, Save F02b 0.
+F03 D19011: groups before: ALL (14549 objects) ONLY - there is no "Story3" group in S00-26.sdb.
+     GroupDef.Delete("Story3") = 1 (refused, no such group). Groups after: ALL. Save F03 = 0 (so F03 = unchanged copy).
+     Tell me the right base if Story3 lives in another D19011 file.
+F04 pile: groups before: ALL(15295), TRANSVERSE BEAMS(693), LONGITUDAL BEAMS(202).
+     Picked TRANSVERSE BEAMS (not last, 693 objects). GroupDef.Delete = 0. Groups after: ALL, LONGITUDAL BEAMS. Save F04 = 0.

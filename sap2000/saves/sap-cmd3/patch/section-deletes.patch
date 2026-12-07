@@ -1,0 +1,105 @@
+diff --git a/src/CsiProMax.Core/ProgramFiles/SdbEdits.cs b/src/CsiProMax.Core/ProgramFiles/SdbEdits.cs
+index a1344487..31aa4eb6 100644
+--- a/src/CsiProMax.Core/ProgramFiles/SdbEdits.cs
++++ b/src/CsiProMax.Core/ProgramFiles/SdbEdits.cs
+@@ -1401,34 +1401,50 @@ public sealed partial class SdbEdits
+         Recount("Groups");
+     }
+ 
+-    /// <summary>Deletes the last frame section when no frame uses it, as PropFrame.Delete does (x021: BM300x600).</summary>
++    /// <summary>Deletes a frame section no frame uses, as PropFrame.Delete does (x021: BM300x600, the last; sap-cmd3 E01 pile
++    /// and E03 D19011, Ahmed 2026-12-06: CPM-DEL1, not the last): the sections after it move up one place, and every frame
++    /// and every other record that names a section after it by place points one lower. One a frame or another record uses
++    /// is refused.</summary>
+     public void DeleteFrameSection(string name)
+     {
+         Unlocked();
+         var sections = List("FrameSections");
+         var s = sections.FirstOrDefault(v => v.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no frame section {name}.");
+-        if (s != sections[^1]) throw Refused($"deleting section {name}, which is not the last section; the places after it would move, which the saves did not show");
+-        var place = sections.Count;
+-        if (List("Frames").Any(f => f.Items?[FSection].Number == place)) throw Refused($"deleting section {name}, which a frame uses");
++        var place = sections.IndexOf(s) + 1;
++        var frames = List("Frames");
++        if (frames.Any(f => f.Items?[FSection].Number == place)) throw Refused($"deleting section {name}, which a frame uses");
+         if (References(root, place, "Section", "AnalSect", "DesignSect")) throw Refused($"deleting section {name}, which something refers to");
+-        sections.RemoveAt(sections.Count - 1);
++        sections.Remove(s);
+         Recount("FrameSections");
++        foreach (var f in frames) if (f.Items?[FSection] is { } at && at.Number > place) at.Number--;
++        Lower(root, place, "Section", "AnalSect", "DesignSect");
+     }
+ 
+-    /// <summary>Deletes the last area section when no area uses it: AddShellSection the other way round, so the file is
+-    /// as it was before that section was added (the Engine's delete_definition after define_shell_section, every-command
+-    /// test 2026-12-06). One that is not the last is refused, as the places after it would move.</summary>
++    /// <summary>Deletes an area section no area uses, as PropArea.Delete does (sap-cmd3 E02 pile and E04 D19011, Ahmed
++    /// 2026-12-06: CPM-SDEL1, not the last): the sections after it move up one place and every area's section place after
++    /// it points one lower. One an area uses is refused.</summary>
+     public void DeleteShellSection(string name)
+     {
+         Unlocked();
+         var shells = List("ShellSections");
+         var s = shells.FirstOrDefault(v => v.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no area section {name}.");
+-        if (s != shells[^1]) throw Refused($"deleting area section {name}, which is not the last area section; the places after it would move, which the saves did not show");
+         if (!Is(s, "SHELLSECTIONARRAY", 1)) throw Refused($"deleting area section {name}, a {s.Class} of format {s.Format}");
+-        var place = shells.Count;
+-        if (List("Areas").Any(a => a.Items?[ASection].Number == place)) throw Refused($"deleting area section {name}, which an area uses");
+-        shells.RemoveAt(shells.Count - 1);
++        var place = shells.IndexOf(s) + 1;
++        var areas = List("Areas");
++        if (areas.Any(a => a.Items?[ASection].Number == place)) throw Refused($"deleting area section {name}, which an area uses");
++        shells.Remove(s);
+         Recount("ShellSections");
++        foreach (var a in areas) if (a.Items?[ASection] is { } at && at.Number > place) at.Number--;
++    }
++
++    /// <summary>Lowers by one every whole-number field of these names past a place (a deleted item's followers).</summary>
++    static void Lower(Value v, long place, params string[] names)
++    {
++        foreach (var item in v.Items ?? [])
++        {
++            if (item.Items is null && item.Name is { } n && names.Contains(n) && item.Kind is Kind.Int32 or Kind.Int16 or Kind.Int64 && item.Number > place) item.Number--;
++            Lower(item, place, names);
++        }
+     }
+ 
+     /// <summary>Deletes a load case, as LoadCases.Delete does (x027: MODAL, the second of three): the cases after it move
+diff --git a/tests/CsiProMax.Tests/SdbCommandCaptureTests.cs b/tests/CsiProMax.Tests/SdbCommandCaptureTests.cs
+index a8d3d29e..42f1894a 100644
+--- a/tests/CsiProMax.Tests/SdbCommandCaptureTests.cs
++++ b/tests/CsiProMax.Tests/SdbCommandCaptureTests.cs
+@@ -62,5 +62,33 @@ static class SdbCommandCaptureTests
+             try { e.AddToConstraint("3", "D1"); failures.Add("a joint put in the same constraint twice was not refused"); } catch (InvalidDataException) { }
+             if (failures.Count > 0) throw new Exception(string.Join("\n", failures));
+         });
++        // sap-cmd3 (SAP2000 26.3, Ahmed's PC, 2026-12-06): two sections added, then the first (not the last) deleted: frame
++        // sections on the pile model (E01) and D19011 (E03), area sections on both (E02, E04). CPM_SAP_CMD3 is the folder.
++        yield return ("SDB command saves: a frame or area section that is not the last, deleted, gives SAP2000's own records (CPM_SAP_CMD3)", () =>
++        {
++            var dir = Environment.GetEnvironmentVariable("CPM_SAP_CMD3");
++            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return;
++            static Dictionary<string, List<Dictionary<string, string>>> Of(string path) => CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(path)).Text);
++            static List<string> Records(byte[] bytes) =>
++                SdbEditsTests.Flatten(ProgramModel.Open(ProgramFile.Read(bytes)).Section(1)).Where(l => !SdbEditsTests.FlagLine(l)).ToList();
++            string Sap(string name) => Path.Combine(dir, name + ".sdb");
++            var failures = new List<string>();
++            void Same(string step, string from, string sap, params string[] edits)
++            {
++                var output = Path.Combine(Path.GetTempPath(), $"cpm-sapcmd3-{sap}.sdb");
++                var r = SdbSave.Save(from, Of(Sap(sap)), output);
++                if (!r.Written) { failures.Add($"{step}: refused: {string.Join(" | ", r.Refused.Take(4))}"); return; }
++                var made = r.Edits.Where(e => !e.StartsWith("results", StringComparison.Ordinal)).ToList();
++                if (!made.SequenceEqual(edits)) failures.Add($"{step}: edits {string.Join("; ", made.Take(6))} (want {string.Join("; ", edits)})");
++                var diff = SdbEditsTests.Differences(Records(File.ReadAllBytes(Sap(sap))), Records(File.ReadAllBytes(output)));
++                if (diff.Length > 0) failures.Add($"{step} (against {sap}): {diff}");
++                File.Delete(output);
++            }
++            Same("E01 pile: frame section CPM-DEL1 deleted", Sap("E01b"), "E01c", "delete frame section CPM-DEL1");
++            Same("E02 pile: area section CPM-SDEL1 deleted", Sap("E02b"), "E02c", "delete area section CPM-SDEL1");
++            Same("E03 D19011: frame section CPM-DEL1 deleted", Sap("E03b"), "E03c", "delete frame section CPM-DEL1");
++            Same("E04 D19011: area section CPM-SDEL1 deleted", Sap("E04b"), "E04c", "delete area section CPM-SDEL1");
++            if (failures.Count > 0) throw new Exception(string.Join("\n", failures));
++        });
+     }
+ }
