@@ -492,6 +492,10 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         // What the program adds of itself with a change is the model's from now on (the load case of a new load pattern, a
         // gravity pattern in the P-Delta set: the read-back differs from the model only by those, so the file's cases
         // and its text kept word for word are taken as they are).
+        // The file read back is in the file's own units; a model shown in others takes it in those, or every rebar size
+        // and load case the next save compares is a thousand times off (0.4.113 every-option run on the small sample in
+        // kN, m: rebar size 6 then had DIA 6000 and was refused on every later save, Ehab 2026-12-07).
+        if (saved is not null && SavedUnits is not null && !ModelUnits.Same(saved.Units, Model.Units)) saved = ModelUnits.Convert(saved, Model.Units);
         if (saved is not null)
         {
             Model.LoadCases = saved.LoadCases;
