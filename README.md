@@ -1,6 +1,6 @@
 # CSI ProMax test data (0.4.113 failures)
 
-Private branch for Ehab (repo ahisham92/csi-promax-library, branch claude/testdata-ehab). Client models: do not copy them anywhere else; Ahmed deletes this branch when the work is done.
+Temporary branch for Ehab (public at Ahmed's request 2026-12-07; he deletes it when done). Client models: do not copy them anywhere else; Ahmed deletes this branch when the work is done.
 Every save here was made by ETABS 23.2 or SAP2000 26.3 itself on Ahmed's PC (one change from a base model, unless the folder's README says otherwise). Engine-written files and ETABS re-saves of them were left out. Each folder has its own README.txt or proof.txt saying what each save holds; `.$et` / `.$2k` / `.e2k` beside a save are the program's text copy of the same model, so a diff of two text files shows exactly what one change wrote.
 
 ## Models (`models/`)
