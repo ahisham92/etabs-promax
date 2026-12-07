@@ -39,7 +39,7 @@ public sealed partial class EdbEdits
             if (Connections(joint).Types.Items is null)
             {
                 fresh.Add(joint);
-                var like = joints.Select(Connections).FirstOrDefault(c => c.Types.Items is { Count: > 0 } && c.Numbers.Items is { Count: > 0 });
+                var like = joints.Concat(ShapesList(ObjectsSection, JointList)).Select(Connections).FirstOrDefault(c => c.Types.Items is { Count: > 0 } && c.Numbers.Items is { Count: > 0 });
                 if (like.Types is null) throw NoTemplate("a joint with something connected");
                 var (types, numbers) = Connections(joint);
                 types.Items = []; numbers.Items = [];

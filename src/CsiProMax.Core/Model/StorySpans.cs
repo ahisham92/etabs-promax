@@ -125,9 +125,12 @@ public static class StorySpans
                 if (IndexOf(after, R(before[i])) >= 0) return R(before[i]);
             return null;
         }
+        // A renamed story takes its new name there too (define_stories rename of ROOF-TOC on the run copy left N_X's top
+        // story under the old name, and the save's read-back refused it: 0.4.113 every-option test, Ehab 2026-12-07).
         string Follow(string line) => System.Text.RegularExpressions.Regex.Replace(line, "(TOPSTORY|BOTTOMSTORY)(\\s+)\"([^\"]*)\"", x =>
-            IndexOf(before, x.Groups[3].Value) >= 0 && IndexOf(after, R(x.Groups[3].Value)) < 0 && Near(x.Groups[3].Value, x.Groups[1].Value == "TOPSTORY" ? -1 : 1) is { } to
-                ? $"{x.Groups[1].Value}{x.Groups[2].Value}\"{to}\"" : x.Value);
+            IndexOf(before, x.Groups[3].Value) < 0 ? x.Value
+            : IndexOf(after, R(x.Groups[3].Value)) >= 0 ? $"{x.Groups[1].Value}{x.Groups[2].Value}\"{R(x.Groups[3].Value)}\""
+            : Near(x.Groups[3].Value, x.Groups[1].Value == "TOPSTORY" ? -1 : 1) is { } to ? $"{x.Groups[1].Value}{x.Groups[2].Value}\"{to}\"" : x.Value);
         foreach (var section in m.Passthrough.Where(x => x.Heading.Trim().Equals("LOAD PATTERNS", StringComparison.OrdinalIgnoreCase)))
             for (var i = 0; i < section.Lines.Count; i++) section.Lines[i] = Follow(section.Lines[i]);
         foreach (var (heading, lines) in m.UnparsedLines)

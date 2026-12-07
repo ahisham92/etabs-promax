@@ -20,7 +20,8 @@ public sealed partial class SdbEdits
     /// the general block (field 2), each older code's own block and ASCE 7-16's. The two saves differ only in the top and
     /// bottom of the model in field 2 (bytes 47 and 55, below), so every other byte is SAP2000's own default, and the
     /// values the engineer gives are checked equal to those the saves had (no save has shown where a changed value goes,
-    /// or what SAP2000 works out from it: ASCE 7-16's block keeps 1.93, 1.45 and 0.869 beside the values given).</summary>
+    /// or what SAP2000 works out from it: ASCE 7-16's block keeps 1.93, 1.45 and 0.869 beside the values given). Ss, S1,
+    /// Fa and Fv are the exception: sap-vars x005 and x006 show where they go (Ehab 2026-12-07).</summary>
     static readonly (string Field, string Hex)[] Asce716Record =
     [
         ("2", "0100020000000100000002000000000000000000F03FEC51B81E85EBA13F000000000000F03F000000000000000000010000000000344000000000000039C09A9999999999A93F00000000000000010000009A9999999999D93F000000000000F03F333333333333F33F000000000000284001000000030000009A9999999999D93F9A9999999999D93FEC51B81E85EBE13F01000000020000000000000000002E40000000000000F03F000000000000F03F000000000000F03F000000000000214001000000030000009A9999999999D93FEC51B81E85EBE13F01000000020000000000000000002E40000000000000F03F0000000000000040333333333333F33F000000000000F03F000000000000F03F000000000000000000000000000000009A9999999999D93F9A9999999999D93F000000000000F83F0000000000002040"),
@@ -64,11 +65,12 @@ public sealed partial class SdbEdits
         void Same<T>(string name, T got, T saved) { if (!EqualityComparer<T>.Default.Equals(got, saved)) differ.Add($"{name} {got} (the saves had {saved})"); }
         Same("Dir", values.Dir, c.Dir); Same("PercentEcc", values.PercentEcc, c.PercentEcc); Same("PeriodCalc", values.PeriodCalc, c.PeriodCalc);
         Same("CtAndX", values.CtAndX, c.CtAndX); Same("UserZ", values.UserZ, c.UserZ); Same("R", values.R, c.R); Same("Omega", values.Omega, c.Omega);
-        Same("Cd", values.Cd, c.Cd); Same("I", values.I, c.I); Same("Ss", values.Ss, c.Ss); Same("S1", values.S1, c.S1); Same("TL", values.TL, c.TL);
-        Same("SiteClass", values.SiteClass, c.SiteClass); Same("Fa", values.Fa, c.Fa); Same("Fv", values.Fv, c.Fv);
+        Same("Cd", values.Cd, c.Cd); Same("I", values.I, c.I); Same("TL", values.TL, c.TL);
+        Same("SiteClass", values.SiteClass, c.SiteClass);
         if (differ.Count > 0) throw Refused($"an ASCE 7-16 auto seismic load on {pattern} with {string.Join(", ", differ)}; only the values of the saves were shown");
         var loads = List("AutoSeismicLoads", create: true);
         if (loads.Count > 0) throw Refused($"an auto seismic load on {pattern} in a model that has one already; the saves added the first only");
+        if (List("AutoWindLoads", create: true).Count > 0) throw Refused($"an auto seismic load on {pattern} in a model that has an auto wind load; no save had both");
         var points = List("Points");
         if (points.Count == 0) throw NoTemplate("the model's top and bottom (it has no joints)");
         var zs = points.Select(j => j.Field("Z") ?? throw NoTemplate("a joint's Z")).Select(z => z.Double).ToList();
@@ -94,6 +96,13 @@ public sealed partial class SdbEdits
                 raw.Bytes = bytes;
             }
         }
+        // Ss, S1, Fa and Fv where the saves showed them in ASCE 7-16's block: Ss 1.5 and S1 0.6 in sap-vars x006 against x005
+        // (bytes 8 and 16), Fa and Fv 1 and 1 in x005 against D04's 0.9 and 0.8 (bytes 32 and 40); Ehab 2026-12-07.
+        var asce = f.First(v => v.Name == "ASCE716").Items![0].Bytes;
+        BinaryPrimitives.WriteDoubleLittleEndian(asce.AsSpan(8), values.Ss);
+        BinaryPrimitives.WriteDoubleLittleEndian(asce.AsSpan(16), values.S1);
+        BinaryPrimitives.WriteDoubleLittleEndian(asce.AsSpan(32), values.Fa);
+        BinaryPrimitives.WriteDoubleLittleEndian(asce.AsSpan(40), values.Fv);
         BinaryPrimitives.WriteDoubleLittleEndian(f[2].Bytes.AsSpan(47), zs.Max());
         BinaryPrimitives.WriteDoubleLittleEndian(f[2].Bytes.AsSpan(55), zs.Min());
         loads.Add(record);

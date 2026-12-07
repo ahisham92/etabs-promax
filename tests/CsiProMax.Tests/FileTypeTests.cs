@@ -204,7 +204,8 @@ static class FileTypeTests
             {
                 "const progExt = {etabs: \"cpme\", sap2000: \"cpms\", safe: \"cpmf\"};",
                 "const progText = {etabs: [\"e2k\", \"$et\"], sap2000: [\"s2k\", \"$2k\"], safe: [\"f2k\", \"$fk\"]};",
-                "Older CSI ProMax model (*.cpm)|*.cpm",
+                "const progFile = {etabs: \"EDB\", sap2000: \"SDB\", safe: \"FDB\"};",
+                "own = [progFile[k], progExt[k], ...progText[k], \"cpm\"]",
                 "filter: modelFilter(program)",
                 "async function hmOpenFile(path, d)",
                 "for_program: program",
@@ -219,7 +220,7 @@ static class FileTypeTests
             Check(!open.Contains("alert(", StringComparison.Ordinal) && !open.Contains("confirm(", StringComparison.Ordinal), "a browser alert or confirm asks");
             Check(open.Contains("dialog(\"Open Model\"", StringComparison.Ordinal), "the question is not in the page's own form");
             var save = html[html.IndexOf("async function hmSave", StringComparison.Ordinal)..html.IndexOf("async function hmExport", StringComparison.Ordinal)];
-            Check(save.Contains("ext = progExt[k]", StringComparison.Ordinal), "Save As does not use the program's extension");
+            Check(save.Contains("own = progFile[k]", StringComparison.Ordinal) && save.Contains("{file: p.path}", StringComparison.Ordinal), "Save As does not offer the program's own model file (.EDB, .SDB, .FDB) first (Ahmed 2026-12-07)");
             Check(CsiProMax.Assistant.ModelerCheck.Script.Contains("asks before converting", StringComparison.Ordinal), "the window check does not try a file of another program");
         });
 

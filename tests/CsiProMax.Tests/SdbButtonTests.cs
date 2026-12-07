@@ -104,9 +104,9 @@ static class SdbButtonTests
                 ("add_wall_openings", $$"""{"openings":[{"wall":{{w}},"from":{{N(length * 0.3)}},"sill":{{N(height * 0.3)}},"width":{{N(length * 0.4)}},"height":{{N(height * 0.4)}}}]}"""),
                 ("divide_walls_for_openings", $$"""{"objects":[{{w}}]}""")]);
         }
-        // A code's story forces are joint loads on the joints SAP2000 has, wherever its places round (D19011, 2026-12-06).
-        yield return ("a seismic and a wind code load", [
-            ("set_lateral_load", """{"name":"CPM-EQ","kind":"seismic","code":"ASCE 7-16"}"""),
+        // A code load is SAP2000's own auto lateral record, not story forces as joint loads (Ehab 2026-12-07): ASCE 7-16 wind
+        // is the code SAP2000's saves show whole (SdbLateralTests runs every code, the others refused by name).
+        yield return ("a wind code load", [
             ("set_lateral_load", """{"name":"CPM-W","kind":"wind","code":"ASCE 7-16"}""")]);
         // A new tendon or solid has no SAP2000 save showing its records yet, so the save refuses each by name
         // (every-command test 2026-12-06). The cable is drawn in "a cable drawn, then its shape set and its data assigned".
