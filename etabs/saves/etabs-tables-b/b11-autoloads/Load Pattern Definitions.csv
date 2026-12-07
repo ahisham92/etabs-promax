@@ -1,0 +1,10 @@
+Name,Is Auto Load,Type,Self Weight Multiplier,GUID
+Dead,No,Dead,1,d9a69602-8865-4544-b616-a347b1e4f8b5
+Live,No,Live,0,02fda140-bd68-4de6-9dad-0350b2953bde
+SA710,No,Seismic,0,4ed7f9f0-03f5-4bc0-9cc0-0989eb445398
+SEC8,No,Seismic,0,f15c52f4-4daa-4b10-b852-4d4942595af3
+SUC,No,Seismic,0,5ac72ed7-8612-4366-86a4-228c0d3d6c32
+WA710,No,Wind,0,d77400a4-e349-4eeb-a6c9-2c3be3d21a1b
+WA716,No,Wind,0,d64ce49e-0b2f-44eb-b8d4-0ca366691772
+WAREA,No,Wind,0,0dfd83b8-aa1e-4f4f-bf77-39989edc24bd
+WEC1,No,Wind,0,919bf3ee-1f27-4f07-ae82-5382f3fd7233

@@ -1,0 +1,2 @@
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,C1,User T,Source,Site Latitude,Site Longitude,Island Name,Limit State,Usage Class,Nominal Life,PGA,F0,TcStar,Spectrum Type,Soil Type,Topography,h Over H Ratio,Xi,q,Lambda
+S-ItalianNTC2008,No,No,Yes,No,No,No,No,0.059,Story2,Story1,,,,User Defined,,0.507,User Specified,,,,,,,0.1982,2.4538,0.3342,Elastic Horizontal,C,T2,1.12,5,,0.851

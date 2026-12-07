@@ -1,0 +1,10 @@
+## ASCE 7-16 -> full
+## ASCE 7-22 -> full
+## UBC 97 -> full
+## IS 1893 2002 -> full
+## IS 1893 2016 -> full
+## NBCC 2005 -> full
+## NBCC 2010 -> full
+## NBCC 2015 -> full
+## NBCC 2020 -> full
+## NBCC 2025 -> full

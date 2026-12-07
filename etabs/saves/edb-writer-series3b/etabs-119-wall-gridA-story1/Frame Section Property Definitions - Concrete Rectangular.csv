@@ -1,0 +1,8 @@
+Name,Material,From File?,File Name,Section in File,Depth,Width,Rigid Zone?,Notional Size Type,Notional Auto Factor,Notional User Size,Area Modifier,As2 Modifier,As3 Modifier,J Modifier,I22 Modifier,I33 Modifier,Mass Modifier,Weight Modifier,Color,GUID,Notes
+BM300x500,4000Psi,No,,,500,300,No,Auto,1,,1,1,1,1,1,1,1,1,Blue,c269e869-8f68-4ed5-bf75-86b50419cb22,
+BM300x600,4000Psi,No,,,600,300,No,Auto,1,,1,1,1,1,1,1,1,1,Green,4f79cb73-1842-4ad2-9597-6a31b58c82cc,
+BM300x600B,4000Psi,No,,,600,300,No,Auto,1,,1,1,1,1,1,1,1,1,Cyan,9baa1976-c209-4d3e-8755-421b9f9d3250,
+COL400,4000Psi,No,,,400,400,No,Auto,1,,1,1,1,1,1,1,1,1,Gray8Dark,f9e68122-0fa7-42db-9cc6-fdc46bcdcc24,
+COL500,4000Psi,No,,,500,500,No,Auto,1,,1,1,1,1,1,1,1,1,Magenta,a2f64bef-2bba-4509-ba67-6ba4d42ab5e5,
+ConcBm,4000Psi,No,,,500,375,No,Auto,1,,1,1,1,1,1,1,1,1,Gray8Dark,88215744-15b0-419a-84eb-ec4b60fb954f,
+ConcCol,4000Psi,No,,,375,375,No,Auto,1,,1,1,1,1,1,1,1,1,Yellow,f87d9d64-f4af-4cf5-bd44-fd4a72cc9fc0,

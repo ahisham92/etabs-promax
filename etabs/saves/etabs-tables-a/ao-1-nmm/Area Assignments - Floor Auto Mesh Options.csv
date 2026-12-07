@@ -1,0 +1,3 @@
+UniqueName,Mesh Option,N1,N2,At Beams,At Walls,At Grids,Submesh,Submesh Size,Add Restraints
+1,Auto Cookie Cut,,,Yes,Yes,No,Yes,370,Yes
+2,Default,,,,,,,,No

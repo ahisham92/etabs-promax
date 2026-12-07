@@ -1,0 +1,2 @@
+Name,Load Name,Function,Trans Accel SF,Rot Accel SF,Angle,Modal Case,Modal Combo Method,Rigid Response?,f1,f2,Rigid Combo,td,Directional Combo Type,Absolute SF,Eccentricity Ratio,Story Overwrite,Diaphragm Overwrite,Eccentricity OverWrite,Design Type,User Design Type,GUID,Notes
+RSX,U1,RS1,9810,,0,Modal,CQC,No,,,,,SRSS,,0,,,,Program Determined,,7befdf18-8ef5-474e-a78d-8606ccb820c2,

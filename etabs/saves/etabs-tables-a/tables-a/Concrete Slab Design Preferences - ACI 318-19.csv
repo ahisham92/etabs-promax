@@ -1,0 +1,2 @@
+PhiTen,PhiComp,PhiShear,Increase Flexural Rebar?,Overwrite Shear Lambdas to One for Mats and Footings?,Ignore Pu?,Pattern Live Load Factor,CoverTop,CoverBot,BarSize,InnerLayer,PTCGSTop,PTCGSBotExt,PTCGSBotInt,SlabType,UserStress,InitConcRat,InitTopTen,InitBotTen,InitExComp,FinTopTen,FinBotTen,FinExComp,SusExComp,LLFraction
+0.9,0.65,0.75,No,Yes,Yes,0.75,0.015,0.015,18,Layer B,0.025,0.04,0.025,Two Way,No,0.8,,,,,,,,0.5

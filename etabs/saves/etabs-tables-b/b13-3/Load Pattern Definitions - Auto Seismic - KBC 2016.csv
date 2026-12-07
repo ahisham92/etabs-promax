@@ -1,0 +1,2 @@
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,Ct and X,User T,Ss,S1,Depth To Rock,Site Class,R,Omega,Cd,I
+S-KBC2016,No,No,Yes,No,No,No,No,0.052,Story2,Story1,,,,User Defined,,0.502,2.31,0.871,< 20 m,SC,8.02,3.02,5.52,1.02

@@ -1,0 +1,12 @@
+Name,Is Auto Load,Type,Self Weight Multiplier,GUID
+Dead,No,Dead,1,d9a69602-8865-4544-b616-a347b1e4f8b5
+Live,No,Live,0,02fda140-bd68-4de6-9dad-0350b2953bde
+S-KBC2009,No,Seismic,0,7d857122-ecca-4bc2-b658-d772fb74d961
+S-KBC2016,No,Seismic,0,ad5b64aa-bdd1-48c3-9226-e1ba501b81f8
+S-KDS4117002019,No,Seismic,0,2ff51995-3fca-4cad-a5a5-6f96f2bd468c
+S-KDS4117002024,No,Seismic,0,507aa34b-7763-488d-acd4-796ea4087999
+S-NEHRP97,No,Seismic,0,1b034aa5-888b-4130-b9bb-d5e2ed33c448
+S-NZS11702004,No,Seismic,0,9e57c68f-19fb-4fbe-85b6-67ca875775b6
+S-TCVN93862012,No,Seismic,0,71a358a1-6105-45de-812f-2427baa6de46
+S-TSC2007,No,Seismic,0,c31b4a3a-e3d5-49c0-a6aa-6e4d668dc6e7
+S-TSC2018,No,Seismic,0,a106d794-b8a6-433b-aeda-6e93cf58dbc8

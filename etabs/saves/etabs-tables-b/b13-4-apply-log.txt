@@ -1,0 +1,21 @@
+## AS and NZS 1170 2 2002 -> full
+## AS and NZS 1170 2 2011 pass 0 errors 1: DETAILED LOG ********** /  /  / *** Error Message 1 *** / Table name:  LOAD PATTERN DEFINITIONS - AUTO WIND - AS AND NZS 1170 2 2011 / Field name:  TORSIONAL MOMENT / Record:  1 / Item Program Calculated not recognized; default value assumed /  / Load Pattern Definitions - Auto Wind - AS and NZS 1170 2 2011 Table:  0 of 1 records successfully read / 
+## AS and NZS 1170 2 2011 -> fallback (guessed options kept at default)
+## AS and NZS 1170 2 2021 pass 0 errors 1: DETAILED LOG ********** /  /  / *** Error Message 1 *** / Table name:  LOAD PATTERN DEFINITIONS - AUTO WIND - AS AND NZS 1170 2 2021 / Field name:  TORSIONAL MOMENT / Record:  1 / Item Program Calculated not recognized; default value assumed /  / Load Pattern Definitions - Auto Wind - AS and NZS 1170 2 2021 Table:  0 of 1 records successfully read / 
+## AS and NZS 1170 2 2021 -> fallback (guessed options kept at default)
+## ASCE 7-02 -> full
+## ASCE 7-05 -> full
+## ASCE 7-22 pass 0 errors 1: DETAILED LOG ********** /  /  / *** Error Message 1 *** / Table name:  LOAD PATTERN DEFINITIONS - AUTO WIND - ASCE 7-22 / Field name:  ASCE CASE / Record:  1 / Item 2x not recognized; default value assumed /  / Load Pattern Definitions - Auto Wind - ASCE 7-22 Table:  1 of 1 records successfully read / 
+## ASCE 7-22 -> fallback (guessed options kept at default)
+## ASCE 7-88 -> full
+## ASCE 7-95 -> full
+## BS 6399-95 -> full
+## Chinese 2010 pass 0 errors 1: DETAILED LOG ********** /  /  / *** Error Message 1 *** / Table name:  LOAD PATTERN DEFINITIONS - AUTO WIND - CHINESE 2010 / Field name:  PHIZ SOURCE / Record:  1 / Item Simplified not recognized; default value assumed /  / Load Pattern Definitions - Auto Wind - Chinese 2010 Table:  0 of 1 records successfully read / 
+## Chinese 2010 -> fallback (guessed options kept at default)
+## Indian IS 875 1987 -> full
+## Indian IS 875 2015 -> full
+## Italian NTC 2008 -> full
+## AS and NZS 1170 2 2011 -> refined; reverted: Torsional Moment (Program Calculated refused)
+## AS and NZS 1170 2 2021 -> refined; reverted: Torsional Moment (Program Calculated refused)
+## ASCE 7-22 -> refined; reverted: ASCE Case (2x refused)
+## Chinese 2010 -> refined; reverted: PhiZ Source (Simplified refused)

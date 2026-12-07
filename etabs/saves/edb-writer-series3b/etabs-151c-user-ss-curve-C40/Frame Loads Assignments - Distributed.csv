@@ -1,0 +1,2 @@
+UniqueName,Load Pattern,Load Type,Direction,Distance Type,Relative Distance A,Relative Distance B,Absolute Distance A,Absolute Distance B,Force A,Force B,Moment A,Moment B,GUID
+31,LL2,Force,Gravity,Relative,0,1,0,6000,5.000000000000001,5.000000000000001,,,b6af5bda-cc87-40a0-aa31-10e2dfedfaf8

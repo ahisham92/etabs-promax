@@ -1,0 +1,2 @@
+Section Type,Section Name,Shape Name,Material,X,Y,Reinforcing?,Rebar Material,Color,Z Order
+Frame,SD1,Polygon1,4000Psi,-200,-200,No,,Black,0

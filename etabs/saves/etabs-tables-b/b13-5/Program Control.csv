@@ -1,0 +1,2 @@
+ProgramName,Version,CurrUnits,StlFrmCode,CompBmCode,CompColCode,StlJstCode,ConcFrmCode,ConcSlbCode,ShrWallCode
+ETABS,23.2.0,kip, in, F,AISC 360-16,AISC 360-16,AISC 360-16,SJI-2010,ACI 318-19,ACI 318-19,ACI 318-19

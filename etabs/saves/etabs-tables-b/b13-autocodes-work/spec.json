@@ -1,0 +1,4480 @@
+[
+ {
+  "file": "b13-1",
+  "items": [
+   {
+    "code": "ASCE 7-16",
+    "kind": "S",
+    "name": "S-ASCE716",
+    "header": "Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,Ct and X,User T,Ss,S1,TL,Site Class,Fa,Fv,R,Omega,Cd,I",
+    "row": "S-ASCE716,No,No,Yes,No,No,No,No,0.051,Story2,Story1,,,,User Defined,0.02; 0.75,0.501,2.3,0.87,8.01,C,0.901,0.801,8.02,3.01,5.51,1.01",
+    "fallback": "S-ASCE716,No,No,Yes,No,No,No,No,0.051,Story2,Story1,,,,Program Calculated,0.028; 0.8,0.501,2.3,0.87,8.01,B,0.901,0.801,8.02,3.01,5.51,1.01",
+    "notes": [
+     [
+      "X Dir?",
+      "Yes",
+      "No"
+     ],
+     [
+      "X Dir Minus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir Plus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir Minus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Ecc Ratio",
+      "0.05",
+      "0.051"
+     ],
+     [
+      "Period Type",
+      "Program Calculated",
+      "User Defined"
+     ],
+     [
+      "Ct and X",
+      "0.028; 0.8",
+      "0.02; 0.75"
+     ],
+     [
+      "User T",
+      "",
+      "0.501"
+     ],
+     [
+      "Ss",
+      "2.29",
+      "2.3"
+     ],
+     [
+      "S1",
+      "0.869",
+      "0.87"
+     ],
+     [
+      "TL",
+      "8",
+      "8.01"
+     ],
+     [
+      "Site Class",
+      "B",
+      "C"
+     ],
+     [
+      "Fa",
+      "0.9",
+      "0.901"
+     ],
+     [
+      "Fv",
+      "0.8",
+      "0.801"
+     ],
+     [
+      "R",
+      "8",
+      "8.02"
+     ],
+     [
+      "Omega",
+      "3",
+      "3.01"
+     ],
+     [
+      "Cd",
+      "5.5",
+      "5.51"
+     ],
+     [
+      "I",
+      "1",
+      "1.01"
+     ]
+    ],
+    "guessed": [
+     "Period Type",
+     "Ct and X",
+     "Site Class"
+    ]
+   },
+   {
+    "code": "ASCE 7-22",
+    "kind": "S",
+    "name": "S-ASCE722",
+    "header": "Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,Ct and X,User T,MethodType,RSFunc,Sds,Sd1,TL,Site Class,S1,R,I,Omega,Cd",
+    "row": "S-ASCE722,No,No,Yes,No,No,No,No,0.052,Story2,Story1,,,,User Defined,0.02; 0.75,0.502,Method 1,,1.94,1.46,8.03,D,0.871,8.04,1.02,3.02,5.52",
+    "fallback": "S-ASCE722,No,No,Yes,No,No,No,No,0.052,Story2,Story1,,,,Program Calculated,0.028; 0.8,0.502,Method 2,,1.94,1.46,8.03,DEFAULT,0.871,8.04,1.02,3.02,5.52",
+    "notes": [
+     [
+      "X Dir?",
+      "Yes",
+      "No"
+     ],
+     [
+      "X Dir Minus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir Plus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir Minus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Ecc Ratio",
+      "0.05",
+      "0.052"
+     ],
+     [
+      "Period Type",
+      "Program Calculated",
+      "User Defined"
+     ],
+     [
+      "Ct and X",
+      "0.028; 0.8",
+      "0.02; 0.75"
+     ],
+     [
+      "User T",
+      "",
+      "0.502"
+     ],
+     [
+      "MethodType",
+      "Method 2",
+      "Method 1"
+     ],
+     [
+      "Sds",
+      "1.93",
+      "1.94"
+     ],
+     [
+      "Sd1",
+      "1.45",
+      "1.46"
+     ],
+     [
+      "TL",
+      "8",
+      "8.03"
+     ],
+     [
+      "Site Class",
+      "DEFAULT",
+      "D"
+     ],
+     [
+      "S1",
+      "0.869",
+      "0.871"
+     ],
+     [
+      "R",
+      "8",
+      "8.04"
+     ],
+     [
+      "I",
+      "1",
+      "1.02"
+     ],
+     [
+      "Omega",
+      "3",
+      "3.02"
+     ],
+     [
+      "Cd",
+      "5.5",
+      "5.52"
+     ]
+    ],
+    "guessed": [
+     "Period Type",
+     "Ct and X",
+     "MethodType",
+     "Site Class"
+    ]
+   },
+   {
+    "code": "UBC 97",
+    "kind": "S",
+    "name": "S-UBC97",
+    "header": "Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,Ct,User T,Coefficient Option,Soil Type,Seismic Zone factor,Z,Ca,Cv,Near Source Option,Source Type,Source Distance,Na,Nv,I,R",
+    "row": "S-UBC97,No,No,Yes,No,No,No,No,0.053,Story2,Story1,,,,User Defined,0.036,0.503,User Coefficients,SD,0.076,0.401,0.402,0.561,User Defined,A,15.01,1.03,1.04,1.05,8.51",
+    "fallback": "S-UBC97,No,No,Yes,No,No,No,No,0.053,Story2,Story1,,,,Program Calculated,0.036,0.503,Per Code,SC,0.076,0.401,0.402,0.561,Per Code,B,15.01,1.03,1.04,1.05,8.51",
+    "notes": [
+     [
+      "X Dir?",
+      "Yes",
+      "No"
+     ],
+     [
+      "X Dir Minus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir Plus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir Minus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Ecc Ratio",
+      "0.05",
+      "0.053"
+     ],
+     [
+      "Period Type",
+      "Program Calculated",
+      "User Defined"
+     ],
+     [
+      "Ct",
+      "0.035",
+      "0.036"
+     ],
+     [
+      "User T",
+      "",
+      "0.503"
+     ],
+     [
+      "Coefficient Option",
+      "Per Code",
+      "User Coefficients"
+     ],
+     [
+      "Soil Type",
+      "SC",
+      "SD"
+     ],
+     [
+      "Seismic Zone factor",
+      "0.075",
+      "0.076"
+     ],
+     [
+      "Z",
+      "0.4",
+      "0.401"
+     ],
+     [
+      "Ca",
+      "0.4",
+      "0.402"
+     ],
+     [
+      "Cv",
+      "0.56",
+      "0.561"
+     ],
+     [
+      "Near Source Option",
+      "Per Code",
+      "User Defined"
+     ],
+     [
+      "Source Type",
+      "B",
+      "A"
+     ],
+     [
+      "Source Distance",
+      "15",
+      "15.01"
+     ],
+     [
+      "Na",
+      "1",
+      "1.03"
+     ],
+     [
+      "Nv",
+      "1",
+      "1.04"
+     ],
+     [
+      "I",
+      "1",
+      "1.05"
+     ],
+     [
+      "R",
+      "8.5",
+      "8.51"
+     ]
+    ],
+    "guessed": [
+     "Period Type",
+     "Coefficient Option",
+     "Soil Type",
+     "Near Source Option",
+     "Source Type"
+    ]
+   },
+   {
+    "code": "IS 1893 2002",
+    "kind": "S",
+    "name": "S-IS18932002",
+    "header": "Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,Ct,User T,Z,Site Type,I,R",
+    "row": "S-IS18932002,No,No,Yes,No,No,No,No,0.054,Story2,Story1,,,,User Defined,,0.504,0.361,III,1.06,5.01",
+    "fallback": "S-IS18932002,No,No,Yes,No,No,No,No,0.054,Story2,Story1,,,,Program Calculated,,0.504,0.361,II,1.06,5.01",
+    "notes": [
+     [
+      "X Dir?",
+      "Yes",
+      "No"
+     ],
+     [
+      "X Dir Minus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir Plus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir Minus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Ecc Ratio",
+      "0.05",
+      "0.054"
+     ],
+     [
+      "Period Type",
+      "Program Calculated",
+      "User Defined"
+     ],
+     [
+      "User T",
+      "",
+      "0.504"
+     ],
+     [
+      "Z",
+      "0.36",
+      "0.361"
+     ],
+     [
+      "Site Type",
+      "II",
+      "III"
+     ],
+     [
+      "I",
+      "1",
+      "1.06"
+     ],
+     [
+      "R",
+      "5",
+      "5.01"
+     ]
+    ],
+    "guessed": [
+     "Period Type",
+     "Site Type"
+    ]
+   },
+   {
+    "code": "IS 1893 2016",
+    "kind": "S",
+    "name": "S-IS18932016",
+    "header": "Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,Ct,User T,Z,Site Type,I,R",
+    "row": "S-IS18932016,No,No,Yes,No,No,No,No,0.055,Story2,Story1,,,,User Defined,,0.505,0.362,III,1.07,5.02",
+    "fallback": "S-IS18932016,No,No,Yes,No,No,No,No,0.055,Story2,Story1,,,,Program Calculated,,0.505,0.362,II,1.07,5.02",
+    "notes": [
+     [
+      "X Dir?",
+      "Yes",
+      "No"
+     ],
+     [
+      "X Dir Minus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir Plus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir Minus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Ecc Ratio",
+      "0.05",
+      "0.055"
+     ],
+     [
+      "Period Type",
+      "Program Calculated",
+      "User Defined"
+     ],
+     [
+      "User T",
+      "",
+      "0.505"
+     ],
+     [
+      "Z",
+      "0.36",
+      "0.362"
+     ],
+     [
+      "Site Type",
+      "II",
+      "III"
+     ],
+     [
+      "I",
+      "1",
+      "1.07"
+     ],
+     [
+      "R",
+      "5",
+      "5.02"
+     ]
+    ],
+    "guessed": [
+     "Period Type",
+     "Site Type"
+    ]
+   },
+   {
+    "code": "NBCC 2005",
+    "kind": "S",
+    "name": "S-NBCC2005",
+    "header": "Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,User T,Structure Type,PGA,Sa02,Sa05,Sa1,Sa2,Site Class,Fa,Fv,Ie,Mv,Rd,Ro",
+    "row": "S-NBCC2005,No,No,Yes,No,No,No,No,0.056,Story2,Story1,,,,User Defined,0.506,Concrete Moment Frame,0.507,1.08,0.681,0.341,0.181,D,1.09,1.1,1.11,1.12,5.03,1.51",
+    "fallback": "S-NBCC2005,No,No,Yes,No,No,No,No,0.056,Story2,Story1,,,,Program Calculated,0.506,Steel Moment Frame,0.507,1.08,0.681,0.341,0.181,C,1.09,1.1,1.11,1.12,5.03,1.51",
+    "notes": [
+     [
+      "X Dir?",
+      "Yes",
+      "No"
+     ],
+     [
+      "X Dir Minus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir Plus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir Minus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Ecc Ratio",
+      "0.05",
+      "0.056"
+     ],
+     [
+      "Period Type",
+      "Program Calculated",
+      "User Defined"
+     ],
+     [
+      "User T",
+      "",
+      "0.506"
+     ],
+     [
+      "Structure Type",
+      "Steel Moment Frame",
+      "Concrete Moment Frame"
+     ],
+     [
+      "PGA",
+      "0.5",
+      "0.507"
+     ],
+     [
+      "Sa02",
+      "1",
+      "1.08"
+     ],
+     [
+      "Sa05",
+      "0.68",
+      "0.681"
+     ],
+     [
+      "Sa1",
+      "0.34",
+      "0.341"
+     ],
+     [
+      "Sa2",
+      "0.18",
+      "0.181"
+     ],
+     [
+      "Site Class",
+      "C",
+      "D"
+     ],
+     [
+      "Fa",
+      "1",
+      "1.09"
+     ],
+     [
+      "Fv",
+      "1",
+      "1.1"
+     ],
+     [
+      "Ie",
+      "1",
+      "1.11"
+     ],
+     [
+      "Mv",
+      "1",
+      "1.12"
+     ],
+     [
+      "Rd",
+      "5",
+      "5.03"
+     ],
+     [
+      "Ro",
+      "1.5",
+      "1.51"
+     ]
+    ],
+    "guessed": [
+     "Period Type",
+     "Structure Type",
+     "Site Class"
+    ]
+   },
+   {
+    "code": "NBCC 2010",
+    "kind": "S",
+    "name": "S-NBCC2010",
+    "header": "Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,User T,Structure Type,PGA,Sa02,Sa05,Sa1,Sa2,Sa4,Site Class,Fa,Fv,Ie,Mv,Rd,Ro",
+    "row": "S-NBCC2010,No,No,Yes,No,No,No,No,0.057,Story2,Story1,,,,User Defined,0.508,Concrete Moment Frame,0.509,1.13,0.682,0.342,0.182,0.101,D,1.14,1.15,1.16,1.17,5.04,1.52",
+    "fallback": "S-NBCC2010,No,No,Yes,No,No,No,No,0.057,Story2,Story1,,,,Program Calculated,0.508,Steel Moment Frame,0.509,1.13,0.682,0.342,0.182,0.101,C,1.14,1.15,1.16,1.17,5.04,1.52",
+    "notes": [
+     [
+      "X Dir?",
+      "Yes",
+      "No"
+     ],
+     [
+      "X Dir Minus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir Plus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir Minus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Ecc Ratio",
+      "0.05",
+      "0.057"
+     ],
+     [
+      "Period Type",
+      "Program Calculated",
+      "User Defined"
+     ],
+     [
+      "User T",
+      "",
+      "0.508"
+     ],
+     [
+      "Structure Type",
+      "Steel Moment Frame",
+      "Concrete Moment Frame"
+     ],
+     [
+      "PGA",
+      "0.5",
+      "0.509"
+     ],
+     [
+      "Sa02",
+      "1",
+      "1.13"
+     ],
+     [
+      "Sa05",
+      "0.68",
+      "0.682"
+     ],
+     [
+      "Sa1",
+      "0.34",
+      "0.342"
+     ],
+     [
+      "Sa2",
+      "0.18",
+      "0.182"
+     ],
+     [
+      "Sa4",
+      "0.1",
+      "0.101"
+     ],
+     [
+      "Site Class",
+      "C",
+      "D"
+     ],
+     [
+      "Fa",
+      "1",
+      "1.14"
+     ],
+     [
+      "Fv",
+      "1",
+      "1.15"
+     ],
+     [
+      "Ie",
+      "1",
+      "1.16"
+     ],
+     [
+      "Mv",
+      "1",
+      "1.17"
+     ],
+     [
+      "Rd",
+      "5",
+      "5.04"
+     ],
+     [
+      "Ro",
+      "1.5",
+      "1.52"
+     ]
+    ],
+    "guessed": [
+     "Period Type",
+     "Structure Type",
+     "Site Class"
+    ]
+   },
+   {
+    "code": "NBCC 2015",
+    "kind": "S",
+    "name": "S-NBCC2015",
+    "header": "Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,User T,Structure Type,PGA,Sa02,Sa05,Sa1,Sa2,Sa5,Sa10,Site Class,F02,F05,F1,F2,F5,F10,Ie,Mv,Rd,Ro",
+    "row": "S-NBCC2015,No,No,Yes,No,No,No,No,0.058,Story2,Story1,,,,User Defined,0.51,Concrete Moment Frame,0.511,1.18,0.683,0.343,0.183,0.026,0.0093,D,1.19,1.2,1.21,1.22,1.23,1.24,1.25,1.26,5.05,1.53",
+    "fallback": "S-NBCC2015,No,No,Yes,No,No,No,No,0.058,Story2,Story1,,,,Program Calculated,0.51,Steel Moment Frame,0.511,1.18,0.683,0.343,0.183,0.026,0.0093,C,1.19,1.2,1.21,1.22,1.23,1.24,1.25,1.26,5.05,1.53",
+    "notes": [
+     [
+      "X Dir?",
+      "Yes",
+      "No"
+     ],
+     [
+      "X Dir Minus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir Plus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir Minus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Ecc Ratio",
+      "0.05",
+      "0.058"
+     ],
+     [
+      "Period Type",
+      "Program Calculated",
+      "User Defined"
+     ],
+     [
+      "User T",
+      "",
+      "0.51"
+     ],
+     [
+      "Structure Type",
+      "Steel Moment Frame",
+      "Concrete Moment Frame"
+     ],
+     [
+      "PGA",
+      "0.5",
+      "0.511"
+     ],
+     [
+      "Sa02",
+      "1",
+      "1.18"
+     ],
+     [
+      "Sa05",
+      "0.68",
+      "0.683"
+     ],
+     [
+      "Sa1",
+      "0.34",
+      "0.343"
+     ],
+     [
+      "Sa2",
+      "0.18",
+      "0.183"
+     ],
+     [
+      "Sa5",
+      "0.025",
+      "0.026"
+     ],
+     [
+      "Sa10",
+      "0.0083",
+      "0.0093"
+     ],
+     [
+      "Site Class",
+      "C",
+      "D"
+     ],
+     [
+      "F02",
+      "1",
+      "1.19"
+     ],
+     [
+      "F05",
+      "1",
+      "1.2"
+     ],
+     [
+      "F1",
+      "1",
+      "1.21"
+     ],
+     [
+      "F2",
+      "1",
+      "1.22"
+     ],
+     [
+      "F5",
+      "1",
+      "1.23"
+     ],
+     [
+      "F10",
+      "1",
+      "1.24"
+     ],
+     [
+      "Ie",
+      "1",
+      "1.25"
+     ],
+     [
+      "Mv",
+      "1",
+      "1.26"
+     ],
+     [
+      "Rd",
+      "5",
+      "5.05"
+     ],
+     [
+      "Ro",
+      "1.5",
+      "1.53"
+     ]
+    ],
+    "guessed": [
+     "Period Type",
+     "Structure Type",
+     "Site Class"
+    ]
+   },
+   {
+    "code": "NBCC 2020",
+    "kind": "S",
+    "name": "S-NBCC2020",
+    "header": "Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,User T,Structure Type,Sa02,Sa05,Sa1,Sa2,Sa5,Sa10,Ie,Mv,Rd,Ro",
+    "row": "S-NBCC2020,No,No,Yes,No,No,No,No,0.059,Story2,Story1,,,,User Defined,0.512,Concrete Moment Frame,1.27,0.684,0.344,0.184,0.027,0.0103,1.28,1.29,5.06,1.54",
+    "fallback": "S-NBCC2020,No,No,Yes,No,No,No,No,0.059,Story2,Story1,,,,Program Calculated,0.512,Steel Moment Frame,1.27,0.684,0.344,0.184,0.027,0.0103,1.28,1.29,5.06,1.54",
+    "notes": [
+     [
+      "X Dir?",
+      "Yes",
+      "No"
+     ],
+     [
+      "X Dir Minus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir Plus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir Minus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Ecc Ratio",
+      "0.05",
+      "0.059"
+     ],
+     [
+      "Period Type",
+      "Program Calculated",
+      "User Defined"
+     ],
+     [
+      "User T",
+      "",
+      "0.512"
+     ],
+     [
+      "Structure Type",
+      "Steel Moment Frame",
+      "Concrete Moment Frame"
+     ],
+     [
+      "Sa02",
+      "1",
+      "1.27"
+     ],
+     [
+      "Sa05",
+      "0.68",
+      "0.684"
+     ],
+     [
+      "Sa1",
+      "0.34",
+      "0.344"
+     ],
+     [
+      "Sa2",
+      "0.18",
+      "0.184"
+     ],
+     [
+      "Sa5",
+      "0.025",
+      "0.027"
+     ],
+     [
+      "Sa10",
+      "0.0083",
+      "0.0103"
+     ],
+     [
+      "Ie",
+      "1",
+      "1.28"
+     ],
+     [
+      "Mv",
+      "1",
+      "1.29"
+     ],
+     [
+      "Rd",
+      "5",
+      "5.06"
+     ],
+     [
+      "Ro",
+      "1.5",
+      "1.54"
+     ]
+    ],
+    "guessed": [
+     "Period Type",
+     "Structure Type"
+    ]
+   },
+   {
+    "code": "NBCC 2025",
+    "kind": "S",
+    "name": "S-NBCC2025",
+    "header": "Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,User T,Structure Type,Sa02,Sa05,Sa1,Sa2,Sa5,Sa10,Ie,Mv,Rd,Ro",
+    "row": "S-NBCC2025,No,No,Yes,No,No,No,No,0.06,Story2,Story1,,,,User Defined,0.513,Concrete Moment Frame,1.3,0.685,0.345,0.185,0.028,0.0113,1.31,1.32,5.07,1.55",
+    "fallback": "S-NBCC2025,No,No,Yes,No,No,No,No,0.06,Story2,Story1,,,,Program Calculated,0.513,Steel Moment Frame,1.3,0.685,0.345,0.185,0.028,0.0113,1.31,1.32,5.07,1.55",
+    "notes": [
+     [
+      "X Dir?",
+      "Yes",
+      "No"
+     ],
+     [
+      "X Dir Minus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir Plus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir Minus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Ecc Ratio",
+      "0.05",
+      "0.06"
+     ],
+     [
+      "Period Type",
+      "Program Calculated",
+      "User Defined"
+     ],
+     [
+      "User T",
+      "",
+      "0.513"
+     ],
+     [
+      "Structure Type",
+      "Steel Moment Frame",
+      "Concrete Moment Frame"
+     ],
+     [
+      "Sa02",
+      "1",
+      "1.3"
+     ],
+     [
+      "Sa05",
+      "0.68",
+      "0.685"
+     ],
+     [
+      "Sa1",
+      "0.34",
+      "0.345"
+     ],
+     [
+      "Sa2",
+      "0.18",
+      "0.185"
+     ],
+     [
+      "Sa5",
+      "0.025",
+      "0.028"
+     ],
+     [
+      "Sa10",
+      "0.0083",
+      "0.0113"
+     ],
+     [
+      "Ie",
+      "1",
+      "1.31"
+     ],
+     [
+      "Mv",
+      "1",
+      "1.32"
+     ],
+     [
+      "Rd",
+      "5",
+      "5.07"
+     ],
+     [
+      "Ro",
+      "1.5",
+      "1.55"
+     ]
+    ],
+    "guessed": [
+     "Period Type",
+     "Structure Type"
+    ]
+   }
+  ]
+ },
+ {
+  "file": "b13-2",
+  "items": [
+   {
+    "code": "NBCC 95",
+    "kind": "S",
+    "name": "S-NBCC95",
+    "header": "Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,User T,Structure Type,Ds,Za,Zv,V Option,User V,I,F,R",
+    "row": "S-NBCC95,No,No,Yes,No,No,No,No,0.051,Story2,Story1,,,,User Defined,0.501,Other,1.01,4.01,4.02,User Defined,,1.02,1.31,4.03",
+    "fallback": "S-NBCC95,No,No,Yes,No,No,No,No,0.051,Story2,Story1,,,,Program Calculated,0.501,Moment Frame,1.01,4.01,4.02,Based on Zv,,1.02,1.31,4.03",
+    "notes": [
+     [
+      "X Dir?",
+      "Yes",
+      "No"
+     ],
+     [
+      "X Dir Minus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir Plus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir Minus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Ecc Ratio",
+      "0.05",
+      "0.051"
+     ],
+     [
+      "Period Type",
+      "Program Calculated",
+      "User Defined"
+     ],
+     [
+      "User T",
+      "",
+      "0.501"
+     ],
+     [
+      "Structure Type",
+      "Moment Frame",
+      "Other"
+     ],
+     [
+      "Ds",
+      "",
+      "1.01"
+     ],
+     [
+      "Za",
+      "4",
+      "4.01"
+     ],
+     [
+      "Zv",
+      "4",
+      "4.02"
+     ],
+     [
+      "V Option",
+      "Based on Zv",
+      "User Defined"
+     ],
+     [
+      "I",
+      "1",
+      "1.02"
+     ],
+     [
+      "F",
+      "1.3",
+      "1.31"
+     ],
+     [
+      "R",
+      "4",
+      "4.03"
+     ]
+    ],
+    "guessed": [
+     "Period Type",
+     "Structure Type",
+     "V Option"
+    ]
+   },
+   {
+    "code": "AS 1170 2007",
+    "kind": "S",
+    "name": "S-AS11702007",
+    "header": "Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,kt,User T,Site Class,kp,Z,Sp,Ductility Factor",
+    "row": "S-AS11702007,No,No,Yes,No,No,No,No,0.052,Story2,Story1,,,,User Defined,0.076,0.502,D,1.32,0.091,0.771,2.01",
+    "fallback": "S-AS11702007,No,No,Yes,No,No,No,No,0.052,Story2,Story1,,,,Program Calculated,0.076,0.502,C,1.32,0.091,0.771,2.01",
+    "notes": [
+     [
+      "X Dir?",
+      "Yes",
+      "No"
+     ],
+     [
+      "X Dir Minus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir Plus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir Minus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Ecc Ratio",
+      "0.05",
+      "0.052"
+     ],
+     [
+      "Period Type",
+      "Program Calculated",
+      "User Defined"
+     ],
+     [
+      "kt",
+      "0.075",
+      "0.076"
+     ],
+     [
+      "User T",
+      "",
+      "0.502"
+     ],
+     [
+      "Site Class",
+      "C",
+      "D"
+     ],
+     [
+      "kp",
+      "1.3",
+      "1.32"
+     ],
+     [
+      "Z",
+      "0.09",
+      "0.091"
+     ],
+     [
+      "Sp",
+      "0.77",
+      "0.771"
+     ],
+     [
+      "Ductility Factor",
+      "2",
+      "2.01"
+     ]
+    ],
+    "guessed": [
+     "Period Type",
+     "Site Class"
+    ]
+   },
+   {
+    "code": "AS 1170 2024",
+    "kind": "S",
+    "name": "S-AS11702024",
+    "header": "Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,kt,User T,Site Class,kp,Z,Sp,Ductility Factor",
+    "row": "S-AS11702024,No,No,Yes,No,No,No,No,0.053,Story2,Story1,,,,User Defined,0.077,0.503,D,1.33,0.092,0.772,2.02",
+    "fallback": "S-AS11702024,No,No,Yes,No,No,No,No,0.053,Story2,Story1,,,,Program Calculated,0.077,0.503,C,1.33,0.092,0.772,2.02",
+    "notes": [
+     [
+      "X Dir?",
+      "Yes",
+      "No"
+     ],
+     [
+      "X Dir Minus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir Plus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir Minus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Ecc Ratio",
+      "0.05",
+      "0.053"
+     ],
+     [
+      "Period Type",
+      "Program Calculated",
+      "User Defined"
+     ],
+     [
+      "kt",
+      "0.075",
+      "0.077"
+     ],
+     [
+      "User T",
+      "",
+      "0.503"
+     ],
+     [
+      "Site Class",
+      "C",
+      "D"
+     ],
+     [
+      "kp",
+      "1.3",
+      "1.33"
+     ],
+     [
+      "Z",
+      "0.09",
+      "0.092"
+     ],
+     [
+      "Sp",
+      "0.77",
+      "0.772"
+     ],
+     [
+      "Ductility Factor",
+      "2",
+      "2.02"
+     ]
+    ],
+    "guessed": [
+     "Period Type",
+     "Site Class"
+    ]
+   },
+   {
+    "code": "ASCE 7-02",
+    "kind": "S",
+    "name": "S-ASCE702",
+    "header": "Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,Ct,User T,Coefficient Option,Site Class,Seismic Group,Ss,S1,R,Fa,Fv",
+    "row": "S-ASCE702,No,No,Yes,No,No,No,No,0.054,Story2,Story1,,,,User Defined,0.036,0.504,User Coefficients,D,II,1.03,0.401,8.01,1.04,1.41",
+    "fallback": "S-ASCE702,No,No,Yes,No,No,No,No,0.054,Story2,Story1,,,,Program Calculated,0.036,0.504,Per Code,C,I,1.03,0.401,8.01,1.04,1.41",
+    "notes": [
+     [
+      "X Dir?",
+      "Yes",
+      "No"
+     ],
+     [
+      "X Dir Minus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir Plus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir Minus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Ecc Ratio",
+      "0.05",
+      "0.054"
+     ],
+     [
+      "Period Type",
+      "Program Calculated",
+      "User Defined"
+     ],
+     [
+      "Ct",
+      "0.035",
+      "0.036"
+     ],
+     [
+      "User T",
+      "",
+      "0.504"
+     ],
+     [
+      "Coefficient Option",
+      "Per Code",
+      "User Coefficients"
+     ],
+     [
+      "Site Class",
+      "C",
+      "D"
+     ],
+     [
+      "Seismic Group",
+      "I",
+      "II"
+     ],
+     [
+      "Ss",
+      "1",
+      "1.03"
+     ],
+     [
+      "S1",
+      "0.4",
+      "0.401"
+     ],
+     [
+      "R",
+      "8",
+      "8.01"
+     ],
+     [
+      "Fa",
+      "1",
+      "1.04"
+     ],
+     [
+      "Fv",
+      "1.4",
+      "1.41"
+     ]
+    ],
+    "guessed": [
+     "Period Type",
+     "Coefficient Option",
+     "Site Class",
+     "Seismic Group"
+    ]
+   },
+   {
+    "code": "ASCE 7-05",
+    "kind": "S",
+    "name": "S-ASCE705",
+    "header": "Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,Ct and X,User T,Ss And S1 From,Site Latitude,Site Longitude,Zip Code,Ss,S1,TL,Site Class,Fa,Fv,R,Omega,Cd,I",
+    "row": "S-ASCE705,No,No,Yes,No,No,No,No,0.055,Story2,Story1,,,,User Defined,0.02; 0.75,0.505,User Defined,,,,2.3,0.87,8.02,C,1.05,1.06,8.03,3.01,5.51,1.07",
+    "fallback": "S-ASCE705,No,No,Yes,No,No,No,No,0.055,Story2,Story1,,,,Program Calculated,0.028; 0.8,0.505,User Defined,,,,2.3,0.87,8.02,B,1.05,1.06,8.03,3.01,5.51,1.07",
+    "notes": [
+     [
+      "X Dir?",
+      "Yes",
+      "No"
+     ],
+     [
+      "X Dir Minus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir Plus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir Minus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Ecc Ratio",
+      "0.05",
+      "0.055"
+     ],
+     [
+      "Period Type",
+      "Program Calculated",
+      "User Defined"
+     ],
+     [
+      "Ct and X",
+      "0.028; 0.8",
+      "0.02; 0.75"
+     ],
+     [
+      "User T",
+      "",
+      "0.505"
+     ],
+     [
+      "Ss",
+      "2.29",
+      "2.3"
+     ],
+     [
+      "S1",
+      "0.869",
+      "0.87"
+     ],
+     [
+      "TL",
+      "8",
+      "8.02"
+     ],
+     [
+      "Site Class",
+      "B",
+      "C"
+     ],
+     [
+      "Fa",
+      "1",
+      "1.05"
+     ],
+     [
+      "Fv",
+      "1",
+      "1.06"
+     ],
+     [
+      "R",
+      "8",
+      "8.03"
+     ],
+     [
+      "Omega",
+      "3",
+      "3.01"
+     ],
+     [
+      "Cd",
+      "5.5",
+      "5.51"
+     ],
+     [
+      "I",
+      "1",
+      "1.07"
+     ]
+    ],
+    "guessed": [
+     "Period Type",
+     "Ct and X",
+     "Site Class"
+    ]
+   },
+   {
+    "code": "Chinese 2010",
+    "kind": "S",
+    "name": "S-Chinese2010",
+    "header": "Name,Is Auto Load,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Direction,Period Type,User T1,AlphaMax,SI,Damping Ratio,Tg,PTDF,Enhancement Factor",
+    "row": "S-Chinese2010,No,0.056,Story2,Story1,,,,X - Eccentricity,User Defined,0.601,0.161,8 (0.30g),0.057,0.402,1.08,1.09",
+    "fallback": "S-Chinese2010,No,0.056,Story2,Story1,,,,X + Eccentricity,Program Calculated,0.601,0.161,8 (0.20g),0.057,0.402,1.08,1.09",
+    "notes": [
+     [
+      "Ecc Ratio",
+      "0.05",
+      "0.056"
+     ],
+     [
+      "Direction",
+      "X + Eccentricity",
+      "X - Eccentricity"
+     ],
+     [
+      "Period Type",
+      "Program Calculated",
+      "User Defined"
+     ],
+     [
+      "User T1",
+      "",
+      "0.601"
+     ],
+     [
+      "AlphaMax",
+      "0.16",
+      "0.161"
+     ],
+     [
+      "SI",
+      "8 (0.20g)",
+      "8 (0.30g)"
+     ],
+     [
+      "Damping Ratio",
+      "0.05",
+      "0.057"
+     ],
+     [
+      "Tg",
+      "0.4",
+      "0.402"
+     ],
+     [
+      "PTDF",
+      "1",
+      "1.08"
+     ],
+     [
+      "Enhancement Factor",
+      "1",
+      "1.09"
+     ]
+    ],
+    "guessed": [
+     "Direction",
+     "Period Type",
+     "SI"
+    ]
+   },
+   {
+    "code": "Dominican Rep R-001",
+    "kind": "S",
+    "name": "S-DominicanRepR001",
+    "header": "Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,User T,Ss,S1,Fa,Fv,U,R",
+    "row": "S-DominicanRepR001,No,No,Yes,No,No,No,No,0.058,Story2,Story1,,,,User Defined,0.506,1.56,0.751,1.1,1.34,1.11,5.52",
+    "fallback": "S-DominicanRepR001,No,No,Yes,No,No,No,No,0.058,Story2,Story1,,,,Program Calculated,0.506,1.56,0.751,1.1,1.34,1.11,5.52",
+    "notes": [
+     [
+      "X Dir?",
+      "Yes",
+      "No"
+     ],
+     [
+      "X Dir Minus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir Plus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir Minus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Ecc Ratio",
+      "0.05",
+      "0.058"
+     ],
+     [
+      "Period Type",
+      "Program Calculated",
+      "User Defined"
+     ],
+     [
+      "User T",
+      "",
+      "0.506"
+     ],
+     [
+      "Ss",
+      "1.55",
+      "1.56"
+     ],
+     [
+      "S1",
+      "0.75",
+      "0.751"
+     ],
+     [
+      "Fa",
+      "1",
+      "1.1"
+     ],
+     [
+      "Fv",
+      "1.3",
+      "1.34"
+     ],
+     [
+      "U",
+      "1",
+      "1.11"
+     ],
+     [
+      "R",
+      "5.5",
+      "5.52"
+     ]
+    ],
+    "guessed": [
+     "Period Type"
+    ]
+   },
+   {
+    "code": "Italian NTC 2008",
+    "kind": "S",
+    "name": "S-ItalianNTC2008",
+    "header": "Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,C1,User T,Source,Site Latitude,Site Longitude,Island Name,Limit State,Usage Class,Nominal Life,PGA,F0,TcStar,Spectrum Type,Soil Type,Topography,h Over H Ratio,Xi,q,Lambda",
+    "row": "S-ItalianNTC2008,No,No,Yes,No,No,No,No,0.059,Story2,Story1,,,,User Defined,0.06,0.507,User Specified,,,,,,,0.1982,2.4538,0.3342,Elastic Horizontal,C,T2,1.12,,1.13,0.851",
+    "fallback": "S-ItalianNTC2008,No,No,Yes,No,No,No,No,0.059,Story2,Story1,,,,Program Calculated,0.06,0.507,User Specified,,,,,,,0.1982,2.4538,0.3342,Design Horizontal,B,T1,1.12,,1.13,0.851",
+    "notes": [
+     [
+      "X Dir?",
+      "Yes",
+      "No"
+     ],
+     [
+      "X Dir Minus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir Plus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir Minus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Ecc Ratio",
+      "0.05",
+      "0.059"
+     ],
+     [
+      "Period Type",
+      "Program Calculated",
+      "User Defined"
+     ],
+     [
+      "C1",
+      "0.05",
+      "0.06"
+     ],
+     [
+      "User T",
+      "",
+      "0.507"
+     ],
+     [
+      "PGA",
+      "0.1972",
+      "0.1982"
+     ],
+     [
+      "F0",
+      "2.4438",
+      "2.4538"
+     ],
+     [
+      "TcStar",
+      "0.3332",
+      "0.3342"
+     ],
+     [
+      "Spectrum Type",
+      "Design Horizontal",
+      "Elastic Horizontal"
+     ],
+     [
+      "Soil Type",
+      "B",
+      "C"
+     ],
+     [
+      "Topography",
+      "T1",
+      "T2"
+     ],
+     [
+      "h Over H Ratio",
+      "1",
+      "1.12"
+     ],
+     [
+      "q",
+      "1",
+      "1.13"
+     ],
+     [
+      "Lambda",
+      "0.85",
+      "0.851"
+     ]
+    ],
+    "guessed": [
+     "Period Type",
+     "Spectrum Type",
+     "Soil Type",
+     "Topography"
+    ]
+   },
+   {
+    "code": "Italian NTC 2018",
+    "kind": "S",
+    "name": "S-ItalianNTC2018",
+    "header": "Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,C1,User T,Source,Site Latitude,Site Longitude,Island Name,Limit State,Usage Class,Nominal Life,PGA,F0,TcStar,Spectrum Type,Soil Type,Topography,h Over H Ratio,Xi,q,Lambda",
+    "row": "S-ItalianNTC2018,No,No,Yes,No,No,No,No,0.061,Story2,Story1,,,,User Defined,0.062,0.508,User Specified,,,,,,,0.1992,2.4638,0.3352,Elastic Horizontal,C,T2,1.14,,1.15,0.852",
+    "fallback": "S-ItalianNTC2018,No,No,Yes,No,No,No,No,0.061,Story2,Story1,,,,Program Calculated,0.062,0.508,User Specified,,,,,,,0.1992,2.4638,0.3352,Design Horizontal,B,T1,1.14,,1.15,0.852",
+    "notes": [
+     [
+      "X Dir?",
+      "Yes",
+      "No"
+     ],
+     [
+      "X Dir Minus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir Plus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir Minus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Ecc Ratio",
+      "0.05",
+      "0.061"
+     ],
+     [
+      "Period Type",
+      "Program Calculated",
+      "User Defined"
+     ],
+     [
+      "C1",
+      "0.05",
+      "0.062"
+     ],
+     [
+      "User T",
+      "",
+      "0.508"
+     ],
+     [
+      "PGA",
+      "0.1972",
+      "0.1992"
+     ],
+     [
+      "F0",
+      "2.4438",
+      "2.4638"
+     ],
+     [
+      "TcStar",
+      "0.3332",
+      "0.3352"
+     ],
+     [
+      "Spectrum Type",
+      "Design Horizontal",
+      "Elastic Horizontal"
+     ],
+     [
+      "Soil Type",
+      "B",
+      "C"
+     ],
+     [
+      "Topography",
+      "T1",
+      "T2"
+     ],
+     [
+      "h Over H Ratio",
+      "1",
+      "1.14"
+     ],
+     [
+      "q",
+      "1",
+      "1.15"
+     ],
+     [
+      "Lambda",
+      "0.85",
+      "0.852"
+     ]
+    ],
+    "guessed": [
+     "Period Type",
+     "Spectrum Type",
+     "Soil Type",
+     "Topography"
+    ]
+   }
+  ]
+ },
+ {
+  "file": "b13-3",
+  "items": [
+   {
+    "code": "KBC 2009",
+    "kind": "S",
+    "name": "S-KBC2009",
+    "header": "Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,Ct and X,User T,Ss,S1,Site Class,R,Omega,Cd,I",
+    "row": "S-KBC2009,No,No,Yes,No,No,No,No,0.051,Story2,Story1,,,,User Defined,0.073; 0.75,0.501,2.3,0.87,SC,8.01,3.01,5.51,1.01",
+    "fallback": "S-KBC2009,No,No,Yes,No,No,No,No,0.051,Story2,Story1,,,,Program Calculated,0.085; 0.75,0.501,2.3,0.87,SB,8.01,3.01,5.51,1.01",
+    "notes": [
+     [
+      "X Dir?",
+      "Yes",
+      "No"
+     ],
+     [
+      "X Dir Minus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir Plus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir Minus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Ecc Ratio",
+      "0.05",
+      "0.051"
+     ],
+     [
+      "Period Type",
+      "Program Calculated",
+      "User Defined"
+     ],
+     [
+      "Ct and X",
+      "0.085; 0.75",
+      "0.073; 0.75"
+     ],
+     [
+      "User T",
+      "",
+      "0.501"
+     ],
+     [
+      "Ss",
+      "2.29",
+      "2.3"
+     ],
+     [
+      "S1",
+      "0.869",
+      "0.87"
+     ],
+     [
+      "Site Class",
+      "SB",
+      "SC"
+     ],
+     [
+      "R",
+      "8",
+      "8.01"
+     ],
+     [
+      "Omega",
+      "3",
+      "3.01"
+     ],
+     [
+      "Cd",
+      "5.5",
+      "5.51"
+     ],
+     [
+      "I",
+      "1",
+      "1.01"
+     ]
+    ],
+    "guessed": [
+     "Period Type",
+     "Ct and X",
+     "Site Class"
+    ]
+   },
+   {
+    "code": "KBC 2016",
+    "kind": "S",
+    "name": "S-KBC2016",
+    "header": "Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,Ct and X,User T,Ss,S1,Depth To Rock,Site Class,R,Omega,Cd,I",
+    "row": "S-KBC2016,No,No,Yes,No,No,No,No,0.052,Story2,Story1,,,,User Defined,0.073; 0.75,0.502,2.31,0.871,< 20 m,SC,8.02,3.02,5.52,1.02",
+    "fallback": "S-KBC2016,No,No,Yes,No,No,No,No,0.052,Story2,Story1,,,,Program Calculated,0.085; 0.75,0.502,2.31,0.871,>= 20 m,SB,8.02,3.02,5.52,1.02",
+    "notes": [
+     [
+      "X Dir?",
+      "Yes",
+      "No"
+     ],
+     [
+      "X Dir Minus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir Plus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir Minus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Ecc Ratio",
+      "0.05",
+      "0.052"
+     ],
+     [
+      "Period Type",
+      "Program Calculated",
+      "User Defined"
+     ],
+     [
+      "Ct and X",
+      "0.085; 0.75",
+      "0.073; 0.75"
+     ],
+     [
+      "User T",
+      "",
+      "0.502"
+     ],
+     [
+      "Ss",
+      "2.29",
+      "2.31"
+     ],
+     [
+      "S1",
+      "0.869",
+      "0.871"
+     ],
+     [
+      "Depth To Rock",
+      ">= 20 m",
+      "< 20 m"
+     ],
+     [
+      "Site Class",
+      "SB",
+      "SC"
+     ],
+     [
+      "R",
+      "8",
+      "8.02"
+     ],
+     [
+      "Omega",
+      "3",
+      "3.02"
+     ],
+     [
+      "Cd",
+      "5.5",
+      "5.52"
+     ],
+     [
+      "I",
+      "1",
+      "1.02"
+     ]
+    ],
+    "guessed": [
+     "Period Type",
+     "Ct and X",
+     "Depth To Rock",
+     "Site Class"
+    ]
+   },
+   {
+    "code": "KDS 41 17 00:2019",
+    "kind": "S",
+    "name": "S-KDS4117002019",
+    "header": "Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,Ct and X,User T,Seismic Zone,S,S-Wave Velocity,Site Class,R,Omega,Cd,I",
+    "row": "S-KDS4117002019,No,No,Yes,No,No,No,No,0.053,Story2,Story1,,,,User Defined,0.0488; 0.75,0.503,II,1.56,No,S3,8.03,3.03,5.53,1.03",
+    "fallback": "S-KDS4117002019,No,No,Yes,No,No,No,No,0.053,Story2,Story1,,,,Program Calculated,0.0466; 0.9,0.503,I,1.56,Yes,S2,8.03,3.03,5.53,1.03",
+    "notes": [
+     [
+      "X Dir?",
+      "Yes",
+      "No"
+     ],
+     [
+      "X Dir Minus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir Plus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir Minus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Ecc Ratio",
+      "0.05",
+      "0.053"
+     ],
+     [
+      "Period Type",
+      "Program Calculated",
+      "User Defined"
+     ],
+     [
+      "Ct and X",
+      "0.0466; 0.9",
+      "0.0488; 0.75"
+     ],
+     [
+      "User T",
+      "",
+      "0.503"
+     ],
+     [
+      "Seismic Zone",
+      "I",
+      "II"
+     ],
+     [
+      "S",
+      "1.55",
+      "1.56"
+     ],
+     [
+      "S-Wave Velocity",
+      "Yes",
+      "No"
+     ],
+     [
+      "Site Class",
+      "S2",
+      "S3"
+     ],
+     [
+      "R",
+      "8",
+      "8.03"
+     ],
+     [
+      "Omega",
+      "3",
+      "3.03"
+     ],
+     [
+      "Cd",
+      "5.5",
+      "5.53"
+     ],
+     [
+      "I",
+      "1",
+      "1.03"
+     ]
+    ],
+    "guessed": [
+     "Period Type",
+     "Ct and X",
+     "Seismic Zone",
+     "S-Wave Velocity",
+     "Site Class"
+    ]
+   },
+   {
+    "code": "KDS 41 17 00:2024",
+    "kind": "S",
+    "name": "S-KDS4117002024",
+    "header": "Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,Ct and X,User T,Seismic Zone,S,S-Wave Velocity,Site Class,R,Omega,Cd,I",
+    "row": "S-KDS4117002024,No,No,Yes,No,No,No,No,0.054,Story2,Story1,,,,User Defined,0.0488; 0.75,0.504,II,1.57,No,S3,8.04,3.04,5.54,1.04",
+    "fallback": "S-KDS4117002024,No,No,Yes,No,No,No,No,0.054,Story2,Story1,,,,Program Calculated,0.0466; 0.9,0.504,I,1.57,Yes,S2,8.04,3.04,5.54,1.04",
+    "notes": [
+     [
+      "X Dir?",
+      "Yes",
+      "No"
+     ],
+     [
+      "X Dir Minus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir Plus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir Minus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Ecc Ratio",
+      "0.05",
+      "0.054"
+     ],
+     [
+      "Period Type",
+      "Program Calculated",
+      "User Defined"
+     ],
+     [
+      "Ct and X",
+      "0.0466; 0.9",
+      "0.0488; 0.75"
+     ],
+     [
+      "User T",
+      "",
+      "0.504"
+     ],
+     [
+      "Seismic Zone",
+      "I",
+      "II"
+     ],
+     [
+      "S",
+      "1.55",
+      "1.57"
+     ],
+     [
+      "S-Wave Velocity",
+      "Yes",
+      "No"
+     ],
+     [
+      "Site Class",
+      "S2",
+      "S3"
+     ],
+     [
+      "R",
+      "8",
+      "8.04"
+     ],
+     [
+      "Omega",
+      "3",
+      "3.04"
+     ],
+     [
+      "Cd",
+      "5.5",
+      "5.54"
+     ],
+     [
+      "I",
+      "1",
+      "1.04"
+     ]
+    ],
+    "guessed": [
+     "Period Type",
+     "Ct and X",
+     "Seismic Zone",
+     "S-Wave Velocity",
+     "Site Class"
+    ]
+   },
+   {
+    "code": "NEHRP 97",
+    "kind": "S",
+    "name": "S-NEHRP97",
+    "header": "Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,Ct,User T,Coefficient Option,Site Class,Seismic Group,Ss,S1,R,Fa,Fv",
+    "row": "S-NEHRP97,No,No,Yes,No,No,No,No,0.055,Story2,Story1,,,,User Defined,0.036,0.505,User Coefficients,D,II,1.05,0.401,8.05,1.06,1.41",
+    "fallback": "S-NEHRP97,No,No,Yes,No,No,No,No,0.055,Story2,Story1,,,,Program Calculated,0.036,0.505,Per Code,C,I,1.05,0.401,8.05,1.06,1.41",
+    "notes": [
+     [
+      "X Dir?",
+      "Yes",
+      "No"
+     ],
+     [
+      "X Dir Minus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir Plus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir Minus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Ecc Ratio",
+      "0.05",
+      "0.055"
+     ],
+     [
+      "Period Type",
+      "Program Calculated",
+      "User Defined"
+     ],
+     [
+      "Ct",
+      "0.035",
+      "0.036"
+     ],
+     [
+      "User T",
+      "",
+      "0.505"
+     ],
+     [
+      "Coefficient Option",
+      "Per Code",
+      "User Coefficients"
+     ],
+     [
+      "Site Class",
+      "C",
+      "D"
+     ],
+     [
+      "Seismic Group",
+      "I",
+      "II"
+     ],
+     [
+      "Ss",
+      "1",
+      "1.05"
+     ],
+     [
+      "S1",
+      "0.4",
+      "0.401"
+     ],
+     [
+      "R",
+      "8",
+      "8.05"
+     ],
+     [
+      "Fa",
+      "1",
+      "1.06"
+     ],
+     [
+      "Fv",
+      "1.4",
+      "1.41"
+     ]
+    ],
+    "guessed": [
+     "Period Type",
+     "Coefficient Option",
+     "Site Class",
+     "Seismic Group"
+    ]
+   },
+   {
+    "code": "NZS 1170 2004",
+    "kind": "S",
+    "name": "S-NZS11702004",
+    "header": "Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,User T,Site Subsoil Class,Z,R,D,Sp,Ductility Factor,Consider Site Period,Site Period,Consider Single Story Structure",
+    "row": "S-NZS11702004,No,No,Yes,No,No,No,No,0.056,Story2,Story1,,,,User Defined,0.506,D,0.402,1.31,20.01,0.701,3.05,Yes,1.07,Yes",
+    "fallback": "S-NZS11702004,No,No,Yes,No,No,No,No,0.056,Story2,Story1,,,,Program Calculated,0.506,C,0.402,1.31,20.01,0.701,3.05,No,1.07,No",
+    "notes": [
+     [
+      "X Dir?",
+      "Yes",
+      "No"
+     ],
+     [
+      "X Dir Minus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir Plus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir Minus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Ecc Ratio",
+      "0.05",
+      "0.056"
+     ],
+     [
+      "Period Type",
+      "Program Calculated",
+      "User Defined"
+     ],
+     [
+      "User T",
+      "",
+      "0.506"
+     ],
+     [
+      "Site Subsoil Class",
+      "C",
+      "D"
+     ],
+     [
+      "Z",
+      "0.4",
+      "0.402"
+     ],
+     [
+      "R",
+      "1.3",
+      "1.31"
+     ],
+     [
+      "D",
+      "20",
+      "20.01"
+     ],
+     [
+      "Sp",
+      "0.7",
+      "0.701"
+     ],
+     [
+      "Ductility Factor",
+      "3",
+      "3.05"
+     ],
+     [
+      "Consider Site Period",
+      "No",
+      "Yes"
+     ],
+     [
+      "Site Period",
+      "1",
+      "1.07"
+     ],
+     [
+      "Consider Single Story Structure",
+      "No",
+      "Yes"
+     ]
+    ],
+    "guessed": [
+     "Period Type",
+     "Site Subsoil Class",
+     "Consider Site Period",
+     "Consider Single Story Structure"
+    ]
+   },
+   {
+    "code": "TCVN 9386 2012",
+    "kind": "S",
+    "name": "S-TCVN93862012",
+    "header": "Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,Ct,User T,Ag,Ground Type,q,Lambda",
+    "row": "S-TCVN93862012,No,No,Yes,No,No,No,No,0.057,Story2,Story1,,,,User Defined,,0.507,0.403,C,2.01,1.08",
+    "fallback": "S-TCVN93862012,No,No,Yes,No,No,No,No,0.057,Story2,Story1,,,,Program Calculated,,0.507,0.403,B,2.01,1.08",
+    "notes": [
+     [
+      "X Dir?",
+      "Yes",
+      "No"
+     ],
+     [
+      "X Dir Minus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir Plus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir Minus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Ecc Ratio",
+      "0.05",
+      "0.057"
+     ],
+     [
+      "Period Type",
+      "Program Calculated",
+      "User Defined"
+     ],
+     [
+      "User T",
+      "",
+      "0.507"
+     ],
+     [
+      "Ag",
+      "0.4",
+      "0.403"
+     ],
+     [
+      "Ground Type",
+      "B",
+      "C"
+     ],
+     [
+      "q",
+      "2",
+      "2.01"
+     ],
+     [
+      "Lambda",
+      "1",
+      "1.08"
+     ]
+    ],
+    "guessed": [
+     "Period Type",
+     "Ground Type"
+    ]
+   },
+   {
+    "code": "TSC 2007",
+    "kind": "S",
+    "name": "S-TSC2007",
+    "header": "Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,User T,Seismic Zone,Site Class,I,R",
+    "row": "S-TSC2007,No,No,Yes,No,No,No,No,0.058,Story2,Story1,,,,User Defined,0.508,2,Z3,1.09,8.06",
+    "fallback": "S-TSC2007,No,No,Yes,No,No,No,No,0.058,Story2,Story1,,,,Program Calculated,0.508,1,Z2,1.09,8.06",
+    "notes": [
+     [
+      "X Dir?",
+      "Yes",
+      "No"
+     ],
+     [
+      "X Dir Minus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir Plus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir Minus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Ecc Ratio",
+      "0.05",
+      "0.058"
+     ],
+     [
+      "Period Type",
+      "Program Calculated",
+      "User Defined"
+     ],
+     [
+      "User T",
+      "",
+      "0.508"
+     ],
+     [
+      "Seismic Zone",
+      "1",
+      "2"
+     ],
+     [
+      "Site Class",
+      "Z2",
+      "Z3"
+     ],
+     [
+      "I",
+      "1",
+      "1.09"
+     ],
+     [
+      "R",
+      "8",
+      "8.06"
+     ]
+    ],
+    "guessed": [
+     "Period Type",
+     "Seismic Zone",
+     "Site Class"
+    ]
+   },
+   {
+    "code": "TSC 2018",
+    "kind": "S",
+    "name": "S-TSC2018",
+    "header": "Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,Ct and X,User T,Ss,S1,TL,Site Class,R,D,I",
+    "row": "S-TSC2018,No,No,Yes,No,No,No,No,0.059,Story2,Story1,,,,User Defined,0.08; 0.75,0.509,2.32,0.872,8.07,ZC,8.08,3.06,1.1",
+    "fallback": "S-TSC2018,No,No,Yes,No,No,No,No,0.059,Story2,Story1,,,,Program Calculated,0.10; 0.75,0.509,2.32,0.872,8.07,ZB,8.08,3.06,1.1",
+    "notes": [
+     [
+      "X Dir?",
+      "Yes",
+      "No"
+     ],
+     [
+      "X Dir Minus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir Plus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Y Dir Minus Ecc?",
+      "Yes",
+      "No"
+     ],
+     [
+      "Ecc Ratio",
+      "0.05",
+      "0.059"
+     ],
+     [
+      "Period Type",
+      "Program Calculated",
+      "User Defined"
+     ],
+     [
+      "Ct and X",
+      "0.10; 0.75",
+      "0.08; 0.75"
+     ],
+     [
+      "User T",
+      "",
+      "0.509"
+     ],
+     [
+      "Ss",
+      "2.29",
+      "2.32"
+     ],
+     [
+      "S1",
+      "0.869",
+      "0.872"
+     ],
+     [
+      "TL",
+      "8",
+      "8.07"
+     ],
+     [
+      "Site Class",
+      "ZB",
+      "ZC"
+     ],
+     [
+      "R",
+      "8",
+      "8.08"
+     ],
+     [
+      "D",
+      "3",
+      "3.06"
+     ],
+     [
+      "I",
+      "1",
+      "1.1"
+     ]
+    ],
+    "guessed": [
+     "Period Type",
+     "Ct and X",
+     "Site Class"
+    ]
+   }
+  ]
+ },
+ {
+  "file": "b13-4",
+  "items": [
+   {
+    "code": "AS and NZS 1170 2 2002",
+    "kind": "W",
+    "name": "W-ASandNZS117022002",
+    "header": "Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,Cp Windward,Cp Leeward,Ka,Kc,Kl,Kp,Wind Speed,Terrain Category,Md,Ms,Mt,Cdyn,Cyclone Region?,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y",
+    "row": "W-ASandNZS117022002,No,Diaphragms,Story2,Story1,Yes,1101,0.801,0.501,1.01,1.02,1.03,1.04,50.01,2,1.05,1.06,1.07,1.08,Yes,,,,,,,,,",
+    "fallback": "W-ASandNZS117022002,No,Diaphragms,Story2,Story1,No,1101,0.801,0.501,1.01,1.02,1.03,1.04,50.01,3,1.05,1.06,1.07,1.08,No,,,,,,,,,",
+    "notes": [
+     [
+      "Include Parapet",
+      "No",
+      "Yes"
+     ],
+     [
+      "Parapet Height",
+      "",
+      "1101"
+     ],
+     [
+      "Cp Windward",
+      "0.8",
+      "0.801"
+     ],
+     [
+      "Cp Leeward",
+      "0.5",
+      "0.501"
+     ],
+     [
+      "Ka",
+      "1",
+      "1.01"
+     ],
+     [
+      "Kc",
+      "1",
+      "1.02"
+     ],
+     [
+      "Kl",
+      "1",
+      "1.03"
+     ],
+     [
+      "Kp",
+      "1",
+      "1.04"
+     ],
+     [
+      "Wind Speed",
+      "50",
+      "50.01"
+     ],
+     [
+      "Terrain Category",
+      "3",
+      "2"
+     ],
+     [
+      "Md",
+      "1",
+      "1.05"
+     ],
+     [
+      "Ms",
+      "1",
+      "1.06"
+     ],
+     [
+      "Mt",
+      "1",
+      "1.07"
+     ],
+     [
+      "Cdyn",
+      "1",
+      "1.08"
+     ],
+     [
+      "Cyclone Region?",
+      "No",
+      "Yes"
+     ]
+    ],
+    "guessed": [
+     "Include Parapet",
+     "Terrain Category",
+     "Cyclone Region?"
+    ]
+   },
+   {
+    "code": "AS and NZS 1170 2 2011",
+    "kind": "W",
+    "name": "W-ASandNZS117022011",
+    "header": "Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,Cp Windward,Cp Leeward,Ka,Kc,Kl,Kp,Torsional Moment,Wind Speed,Terrain Category,Md,Ms,Mt,Cdyn,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y",
+    "row": "W-ASandNZS117022011,No,Diaphragms,Story2,Story1,Yes,1102,0.802,0.502,1.09,1.1,1.11,1.12,Program Calculated,50.02,TC3,1.13,1.14,1.15,1.16,,,,,,,,,",
+    "fallback": "W-ASandNZS117022011,No,Diaphragms,Story2,Story1,No,1102,0.802,0.502,1.09,1.1,1.11,1.12,None,50.02,TC2,1.13,1.14,1.15,1.16,,,,,,,,,",
+    "notes": [
+     [
+      "Include Parapet",
+      "No",
+      "Yes"
+     ],
+     [
+      "Parapet Height",
+      "",
+      "1102"
+     ],
+     [
+      "Cp Windward",
+      "0.8",
+      "0.802"
+     ],
+     [
+      "Cp Leeward",
+      "0.5",
+      "0.502"
+     ],
+     [
+      "Ka",
+      "1",
+      "1.09"
+     ],
+     [
+      "Kc",
+      "1",
+      "1.1"
+     ],
+     [
+      "Kl",
+      "1",
+      "1.11"
+     ],
+     [
+      "Kp",
+      "1",
+      "1.12"
+     ],
+     [
+      "Torsional Moment",
+      "None",
+      "Program Calculated"
+     ],
+     [
+      "Wind Speed",
+      "50",
+      "50.02"
+     ],
+     [
+      "Terrain Category",
+      "TC2",
+      "TC3"
+     ],
+     [
+      "Md",
+      "1",
+      "1.13"
+     ],
+     [
+      "Ms",
+      "1",
+      "1.14"
+     ],
+     [
+      "Mt",
+      "1",
+      "1.15"
+     ],
+     [
+      "Cdyn",
+      "1",
+      "1.16"
+     ]
+    ],
+    "guessed": [
+     "Include Parapet",
+     "Torsional Moment",
+     "Terrain Category"
+    ]
+   },
+   {
+    "code": "AS and NZS 1170 2 2021",
+    "kind": "W",
+    "name": "W-ASandNZS117022021",
+    "header": "Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,Cp Windward,Cp Leeward,Ka,Kc,Kl,Kp,Torsional Moment,Wind Speed,Terrain Category,Md,Mc,Ms,Mt,Cdyn,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y",
+    "row": "W-ASandNZS117022021,No,Diaphragms,Story2,Story1,Yes,1103,0.803,0.503,1.17,1.18,1.19,1.2,Program Calculated,50.03,TC3,1.21,1.22,1.23,1.24,1.25,,,,,,,,,",
+    "fallback": "W-ASandNZS117022021,No,Diaphragms,Story2,Story1,No,1103,0.803,0.503,1.17,1.18,1.19,1.2,None,50.03,TC2,1.21,1.22,1.23,1.24,1.25,,,,,,,,,",
+    "notes": [
+     [
+      "Include Parapet",
+      "No",
+      "Yes"
+     ],
+     [
+      "Parapet Height",
+      "",
+      "1103"
+     ],
+     [
+      "Cp Windward",
+      "0.8",
+      "0.803"
+     ],
+     [
+      "Cp Leeward",
+      "0.5",
+      "0.503"
+     ],
+     [
+      "Ka",
+      "1",
+      "1.17"
+     ],
+     [
+      "Kc",
+      "1",
+      "1.18"
+     ],
+     [
+      "Kl",
+      "1",
+      "1.19"
+     ],
+     [
+      "Kp",
+      "1",
+      "1.2"
+     ],
+     [
+      "Torsional Moment",
+      "None",
+      "Program Calculated"
+     ],
+     [
+      "Wind Speed",
+      "50",
+      "50.03"
+     ],
+     [
+      "Terrain Category",
+      "TC2",
+      "TC3"
+     ],
+     [
+      "Md",
+      "1",
+      "1.21"
+     ],
+     [
+      "Mc",
+      "1",
+      "1.22"
+     ],
+     [
+      "Ms",
+      "1",
+      "1.23"
+     ],
+     [
+      "Mt",
+      "1",
+      "1.24"
+     ],
+     [
+      "Cdyn",
+      "1",
+      "1.25"
+     ]
+    ],
+    "guessed": [
+     "Include Parapet",
+     "Torsional Moment",
+     "Terrain Category"
+    ]
+   },
+   {
+    "code": "ASCE 7-02",
+    "kind": "W",
+    "name": "W-ASCE702",
+    "header": "Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,User Cp?,User Cpw,User Cpl,ASCE Case,e1 Ratio,e2 Ratio,Wind Speed,Exposure Type,Importance,kzt,Gust Factor,Kd,Solid Ratio,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y",
+    "row": "W-ASCE702,No,Diaphragms,Story2,Story1,Yes,1104,Yes,0.811,0.411,2,0.151,0.152,85.01,C,1.26,1.27,0.851,0.852,,,,,,,,,,",
+    "fallback": "W-ASCE702,No,Diaphragms,Story2,Story1,No,1104,No,0.811,0.411,1,0.151,0.152,85.01,B,1.26,1.27,0.851,0.852,,,,,,,,,,",
+    "notes": [
+     [
+      "Include Parapet",
+      "No",
+      "Yes"
+     ],
+     [
+      "Parapet Height",
+      "",
+      "1104"
+     ],
+     [
+      "User Cp?",
+      "No",
+      "Yes"
+     ],
+     [
+      "User Cpw",
+      "",
+      "0.811"
+     ],
+     [
+      "User Cpl",
+      "",
+      "0.411"
+     ],
+     [
+      "ASCE Case",
+      "1",
+      "2"
+     ],
+     [
+      "e1 Ratio",
+      "0.15",
+      "0.151"
+     ],
+     [
+      "e2 Ratio",
+      "0.15",
+      "0.152"
+     ],
+     [
+      "Wind Speed",
+      "85",
+      "85.01"
+     ],
+     [
+      "Exposure Type",
+      "B",
+      "C"
+     ],
+     [
+      "Importance",
+      "1",
+      "1.26"
+     ],
+     [
+      "kzt",
+      "1",
+      "1.27"
+     ],
+     [
+      "Gust Factor",
+      "0.85",
+      "0.851"
+     ],
+     [
+      "Kd",
+      "0.85",
+      "0.852"
+     ]
+    ],
+    "guessed": [
+     "Include Parapet",
+     "User Cp?",
+     "ASCE Case",
+     "Exposure Type"
+    ]
+   },
+   {
+    "code": "ASCE 7-05",
+    "kind": "W",
+    "name": "W-ASCE705",
+    "header": "Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,User Cp?,User Cpw,User Cpl,ASCE Case,e1 Ratio,e2 Ratio,Wind Speed,Exposure Type,Importance,kzt,Gust Factor,Kd,Solid Ratio,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y",
+    "row": "W-ASCE705,No,Diaphragms,Story2,Story1,Yes,1105,Yes,0.812,0.412,2,0.153,0.154,85.02,D,1.28,1.29,0.853,0.854,,,,,,,,,,",
+    "fallback": "W-ASCE705,No,Diaphragms,Story2,Story1,No,1105,No,0.812,0.412,1,0.153,0.154,85.02,C,1.28,1.29,0.853,0.854,,,,,,,,,,",
+    "notes": [
+     [
+      "Include Parapet",
+      "No",
+      "Yes"
+     ],
+     [
+      "Parapet Height",
+      "",
+      "1105"
+     ],
+     [
+      "User Cp?",
+      "No",
+      "Yes"
+     ],
+     [
+      "User Cpw",
+      "",
+      "0.812"
+     ],
+     [
+      "User Cpl",
+      "",
+      "0.412"
+     ],
+     [
+      "ASCE Case",
+      "1",
+      "2"
+     ],
+     [
+      "e1 Ratio",
+      "0.15",
+      "0.153"
+     ],
+     [
+      "e2 Ratio",
+      "0.15",
+      "0.154"
+     ],
+     [
+      "Wind Speed",
+      "85",
+      "85.02"
+     ],
+     [
+      "Exposure Type",
+      "C",
+      "D"
+     ],
+     [
+      "Importance",
+      "1",
+      "1.28"
+     ],
+     [
+      "kzt",
+      "1",
+      "1.29"
+     ],
+     [
+      "Gust Factor",
+      "0.85",
+      "0.853"
+     ],
+     [
+      "Kd",
+      "0.85",
+      "0.854"
+     ]
+    ],
+    "guessed": [
+     "Include Parapet",
+     "User Cp?",
+     "ASCE Case",
+     "Exposure Type"
+    ]
+   },
+   {
+    "code": "ASCE 7-22",
+    "kind": "W",
+    "name": "W-ASCE722",
+    "header": "Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,User Cp?,User Cpwx,User Cplx,User Cpwy,User Cply,ASCE Case,e1 Ratio,e2 Ratio,Wind Speed,Exposure Type,Ground Elev Factor,kzt,Gust Factor,Kd,Solid Ratio,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y",
+    "row": "W-ASCE722,No,Diaphragms,Story2,Story1,Yes,1106,Yes,0.821,0.421,0.831,0.431,2x,0.155,0.156,85.03,D,1.3,1.31,0.855,0.856,,,,,,,,,,",
+    "fallback": "W-ASCE722,No,Diaphragms,Story2,Story1,No,1106,No,0.821,0.421,0.831,0.431,1x,0.155,0.156,85.03,C,1.3,1.31,0.855,0.856,,,,,,,,,,",
+    "notes": [
+     [
+      "Include Parapet",
+      "No",
+      "Yes"
+     ],
+     [
+      "Parapet Height",
+      "",
+      "1106"
+     ],
+     [
+      "User Cp?",
+      "No",
+      "Yes"
+     ],
+     [
+      "User Cpwx",
+      "",
+      "0.821"
+     ],
+     [
+      "User Cplx",
+      "",
+      "0.421"
+     ],
+     [
+      "User Cpwy",
+      "",
+      "0.831"
+     ],
+     [
+      "User Cply",
+      "",
+      "0.431"
+     ],
+     [
+      "ASCE Case",
+      "1x",
+      "2x"
+     ],
+     [
+      "e1 Ratio",
+      "0.15",
+      "0.155"
+     ],
+     [
+      "e2 Ratio",
+      "0.15",
+      "0.156"
+     ],
+     [
+      "Wind Speed",
+      "85",
+      "85.03"
+     ],
+     [
+      "Exposure Type",
+      "C",
+      "D"
+     ],
+     [
+      "Ground Elev Factor",
+      "1",
+      "1.3"
+     ],
+     [
+      "kzt",
+      "1",
+      "1.31"
+     ],
+     [
+      "Gust Factor",
+      "0.85",
+      "0.855"
+     ],
+     [
+      "Kd",
+      "0.85",
+      "0.856"
+     ]
+    ],
+    "guessed": [
+     "Include Parapet",
+     "User Cp?",
+     "ASCE Case",
+     "Exposure Type"
+    ]
+   },
+   {
+    "code": "ASCE 7-88",
+    "kind": "W",
+    "name": "W-ASCE788",
+    "header": "Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,Cp Windward,Cp Leeward,Wind Speed,Exposure Type,Importance,Gust Factor,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y",
+    "row": "W-ASCE788,No,Diaphragms,Story2,Story1,Yes,1107,0.804,0.504,85.04,C,1.32,0.857,,,,,,,,,",
+    "fallback": "W-ASCE788,No,Diaphragms,Story2,Story1,No,1107,0.804,0.504,85.04,B,1.32,0.857,,,,,,,,,",
+    "notes": [
+     [
+      "Include Parapet",
+      "No",
+      "Yes"
+     ],
+     [
+      "Parapet Height",
+      "",
+      "1107"
+     ],
+     [
+      "Cp Windward",
+      "0.8",
+      "0.804"
+     ],
+     [
+      "Cp Leeward",
+      "0.5",
+      "0.504"
+     ],
+     [
+      "Wind Speed",
+      "85",
+      "85.04"
+     ],
+     [
+      "Exposure Type",
+      "B",
+      "C"
+     ],
+     [
+      "Importance",
+      "1",
+      "1.32"
+     ],
+     [
+      "Gust Factor",
+      "0.85",
+      "0.857"
+     ]
+    ],
+    "guessed": [
+     "Include Parapet",
+     "Exposure Type"
+    ]
+   },
+   {
+    "code": "ASCE 7-95",
+    "kind": "W",
+    "name": "W-ASCE795",
+    "header": "Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,Cp Windward,Cp Leeward,Wind Speed,Exposure Type,Importance,kzt,Gust Factor,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y",
+    "row": "W-ASCE795,No,Diaphragms,Story2,Story1,Yes,1108,0.805,0.505,85.05,C,1.33,1.34,0.858,,,,,,,,,",
+    "fallback": "W-ASCE795,No,Diaphragms,Story2,Story1,No,1108,0.805,0.505,85.05,B,1.33,1.34,0.858,,,,,,,,,",
+    "notes": [
+     [
+      "Include Parapet",
+      "No",
+      "Yes"
+     ],
+     [
+      "Parapet Height",
+      "",
+      "1108"
+     ],
+     [
+      "Cp Windward",
+      "0.8",
+      "0.805"
+     ],
+     [
+      "Cp Leeward",
+      "0.5",
+      "0.505"
+     ],
+     [
+      "Wind Speed",
+      "85",
+      "85.05"
+     ],
+     [
+      "Exposure Type",
+      "B",
+      "C"
+     ],
+     [
+      "Importance",
+      "1",
+      "1.33"
+     ],
+     [
+      "kzt",
+      "1",
+      "1.34"
+     ],
+     [
+      "Gust Factor",
+      "0.85",
+      "0.858"
+     ]
+    ],
+    "guessed": [
+     "Include Parapet",
+     "Exposure Type"
+    ]
+   },
+   {
+    "code": "BS 6399-95",
+    "kind": "W",
+    "name": "W-BS639995",
+    "header": "Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,Cp Windward,Cp Leeward,Wind Speed,Ca,Cr,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y",
+    "row": "W-BS639995,No,Diaphragms,Story2,Story1,Yes,1109,0.806,0.301,30.01,1.35,0.251,,,,,,,,,",
+    "fallback": "W-BS639995,No,Diaphragms,Story2,Story1,No,1109,0.806,0.301,30.01,1.35,0.251,,,,,,,,,",
+    "notes": [
+     [
+      "Include Parapet",
+      "No",
+      "Yes"
+     ],
+     [
+      "Parapet Height",
+      "",
+      "1109"
+     ],
+     [
+      "Cp Windward",
+      "0.8",
+      "0.806"
+     ],
+     [
+      "Cp Leeward",
+      "0.3",
+      "0.301"
+     ],
+     [
+      "Wind Speed",
+      "30",
+      "30.01"
+     ],
+     [
+      "Ca",
+      "1",
+      "1.35"
+     ],
+     [
+      "Cr",
+      "0.25",
+      "0.251"
+     ]
+    ],
+    "guessed": [
+     "Include Parapet"
+    ]
+   },
+   {
+    "code": "Chinese 2010",
+    "kind": "W",
+    "name": "W-Chinese2010",
+    "header": "Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,Building Width,Us,Building Depth,Across Wind?,Corner Ratio,Lateral Period,Torsion Wind?,Torsion Period,Basic Pressure,Ground Roughness,T1 Source,User T1,Ignore Vibration,PhiZ Source,Damping Ratio,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y",
+    "row": "W-Chinese2010,No,Diaphragms,Story2,Story1,Yes,1110,0.001,1.36,12001,Yes,0.101,0.701,Yes,0.601,0.451,C,User Defined,0.602,,Simplified,0.051,,,,,,,,,",
+    "fallback": "W-Chinese2010,No,Diaphragms,Story2,Story1,No,1110,0.001,1.36,12001,No,0.101,0.701,No,0.601,0.451,B,Modal Analysis,0.602,,Modal Analysis,0.051,,,,,,,,,",
+    "notes": [
+     [
+      "Include Parapet",
+      "No",
+      "Yes"
+     ],
+     [
+      "Parapet Height",
+      "",
+      "1110"
+     ],
+     [
+      "Building Width",
+      "0",
+      "0.001"
+     ],
+     [
+      "Us",
+      "1",
+      "1.36"
+     ],
+     [
+      "Building Depth",
+      "",
+      "12001"
+     ],
+     [
+      "Across Wind?",
+      "No",
+      "Yes"
+     ],
+     [
+      "Corner Ratio",
+      "",
+      "0.101"
+     ],
+     [
+      "Lateral Period",
+      "",
+      "0.701"
+     ],
+     [
+      "Torsion Wind?",
+      "No",
+      "Yes"
+     ],
+     [
+      "Torsion Period",
+      "",
+      "0.601"
+     ],
+     [
+      "Basic Pressure",
+      "0.45",
+      "0.451"
+     ],
+     [
+      "Ground Roughness",
+      "B",
+      "C"
+     ],
+     [
+      "T1 Source",
+      "Modal Analysis",
+      "User Defined"
+     ],
+     [
+      "User T1",
+      "",
+      "0.602"
+     ],
+     [
+      "PhiZ Source",
+      "Modal Analysis",
+      "Simplified"
+     ],
+     [
+      "Damping Ratio",
+      "0.05",
+      "0.051"
+     ]
+    ],
+    "guessed": [
+     "Include Parapet",
+     "Across Wind?",
+     "Torsion Wind?",
+     "Ground Roughness",
+     "T1 Source",
+     "PhiZ Source"
+    ]
+   },
+   {
+    "code": "Indian IS 875 1987",
+    "kind": "W",
+    "name": "W-IndianIS8751987",
+    "header": "Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,Cp Windward,Cp Leeward,Wind Speed,Terrain Category,Structure Class,Risk Coefficient,Topography,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y",
+    "row": "W-IndianIS8751987,No,Diaphragms,Story2,Story1,Yes,1111,0.807,0.506,50.04,3,C,1.37,1.38,,,,,,,,,",
+    "fallback": "W-IndianIS8751987,No,Diaphragms,Story2,Story1,No,1111,0.807,0.506,50.04,2,B,1.37,1.38,,,,,,,,,",
+    "notes": [
+     [
+      "Include Parapet",
+      "No",
+      "Yes"
+     ],
+     [
+      "Parapet Height",
+      "",
+      "1111"
+     ],
+     [
+      "Cp Windward",
+      "0.8",
+      "0.807"
+     ],
+     [
+      "Cp Leeward",
+      "0.5",
+      "0.506"
+     ],
+     [
+      "Wind Speed",
+      "50",
+      "50.04"
+     ],
+     [
+      "Terrain Category",
+      "2",
+      "3"
+     ],
+     [
+      "Structure Class",
+      "B",
+      "C"
+     ],
+     [
+      "Risk Coefficient",
+      "1",
+      "1.37"
+     ],
+     [
+      "Topography",
+      "1",
+      "1.38"
+     ]
+    ],
+    "guessed": [
+     "Include Parapet",
+     "Terrain Category",
+     "Structure Class"
+    ]
+   },
+   {
+    "code": "Indian IS 875 2015",
+    "kind": "W",
+    "name": "W-IndianIS8752015",
+    "header": "Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,Cp Windward,Cp Leeward,Wind Speed,Terrain Category,Importance Factor,Risk Coefficient,Topography,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y",
+    "row": "W-IndianIS8752015,No,Diaphragms,Story2,Story1,Yes,1112,0.808,0.507,50.05,3,1.15,1.39,1.4,,,,,,,,,",
+    "fallback": "W-IndianIS8752015,No,Diaphragms,Story2,Story1,No,1112,0.808,0.507,50.05,2,1.00,1.39,1.4,,,,,,,,,",
+    "notes": [
+     [
+      "Include Parapet",
+      "No",
+      "Yes"
+     ],
+     [
+      "Parapet Height",
+      "",
+      "1112"
+     ],
+     [
+      "Cp Windward",
+      "0.8",
+      "0.808"
+     ],
+     [
+      "Cp Leeward",
+      "0.5",
+      "0.507"
+     ],
+     [
+      "Wind Speed",
+      "50",
+      "50.05"
+     ],
+     [
+      "Terrain Category",
+      "2",
+      "3"
+     ],
+     [
+      "Importance Factor",
+      "1.00",
+      "1.15"
+     ],
+     [
+      "Risk Coefficient",
+      "1",
+      "1.39"
+     ],
+     [
+      "Topography",
+      "1",
+      "1.4"
+     ]
+    ],
+    "guessed": [
+     "Include Parapet",
+     "Terrain Category",
+     "Importance Factor"
+    ]
+   },
+   {
+    "code": "Italian NTC 2008",
+    "kind": "W",
+    "name": "W-ItalianNTC2008",
+    "header": "Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,Cp Windward,Cp Leeward,Wind Velocity,Exposure Category,ct,cd,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y",
+    "row": "W-ItalianNTC2008,No,Diaphragms,Story2,Story1,Yes,1113,0.809,0.508,35.01,IV,1.41,1.42,,,,,,,,,",
+    "fallback": "W-ItalianNTC2008,No,Diaphragms,Story2,Story1,No,1113,0.809,0.508,35.01,III,1.41,1.42,,,,,,,,,",
+    "notes": [
+     [
+      "Include Parapet",
+      "No",
+      "Yes"
+     ],
+     [
+      "Parapet Height",
+      "",
+      "1113"
+     ],
+     [
+      "Cp Windward",
+      "0.8",
+      "0.809"
+     ],
+     [
+      "Cp Leeward",
+      "0.5",
+      "0.508"
+     ],
+     [
+      "Wind Velocity",
+      "35",
+      "35.01"
+     ],
+     [
+      "Exposure Category",
+      "III",
+      "IV"
+     ],
+     [
+      "ct",
+      "1",
+      "1.41"
+     ],
+     [
+      "cd",
+      "1",
+      "1.42"
+     ]
+    ],
+    "guessed": [
+     "Include Parapet",
+     "Exposure Category"
+    ]
+   }
+  ]
+ },
+ {
+  "file": "b13-5",
+  "items": [
+   {
+    "code": "Italian NTC 2018",
+    "kind": "W",
+    "name": "W-ItalianNTC2018",
+    "header": "Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,Cp Windward,Cp Leeward,Wind Velocity,Exposure Category,ct,cd,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y",
+    "row": "W-ItalianNTC2018,No,Diaphragms,Story2,Story1,Yes,1101,0.801,0.501,35.01,IV,1.01,1.02,,,,,,,,,",
+    "fallback": "W-ItalianNTC2018,No,Diaphragms,Story2,Story1,No,1101,0.801,0.501,35.01,III,1.01,1.02,,,,,,,,,",
+    "notes": [
+     [
+      "Include Parapet",
+      "No",
+      "Yes"
+     ],
+     [
+      "Parapet Height",
+      "",
+      "1101"
+     ],
+     [
+      "Cp Windward",
+      "0.8",
+      "0.801"
+     ],
+     [
+      "Cp Leeward",
+      "0.5",
+      "0.501"
+     ],
+     [
+      "Wind Velocity",
+      "35",
+      "35.01"
+     ],
+     [
+      "Exposure Category",
+      "III",
+      "IV"
+     ],
+     [
+      "ct",
+      "1",
+      "1.01"
+     ],
+     [
+      "cd",
+      "1",
+      "1.02"
+     ]
+    ],
+    "guessed": [
+     "Include Parapet",
+     "Exposure Category"
+    ]
+   },
+   {
+    "code": "KBC 2016",
+    "kind": "W",
+    "name": "W-KBC2016",
+    "header": "Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,Cp Windward,Cp Leeward,Wind Velocity,Exposure Category,Gf,Kzt,Iw,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y",
+    "row": "W-KBC2016,No,Diaphragms,Story2,Story1,Yes,1102,0.802,0.502,35.02,D,1.03,1.04,1.05,,,,,,,,,",
+    "fallback": "W-KBC2016,No,Diaphragms,Story2,Story1,No,1102,0.802,0.502,35.02,C,1.03,1.04,1.05,,,,,,,,,",
+    "notes": [
+     [
+      "Include Parapet",
+      "No",
+      "Yes"
+     ],
+     [
+      "Parapet Height",
+      "",
+      "1102"
+     ],
+     [
+      "Cp Windward",
+      "0.8",
+      "0.802"
+     ],
+     [
+      "Cp Leeward",
+      "0.5",
+      "0.502"
+     ],
+     [
+      "Wind Velocity",
+      "35",
+      "35.02"
+     ],
+     [
+      "Exposure Category",
+      "C",
+      "D"
+     ],
+     [
+      "Gf",
+      "1",
+      "1.03"
+     ],
+     [
+      "Kzt",
+      "1",
+      "1.04"
+     ],
+     [
+      "Iw",
+      "1",
+      "1.05"
+     ]
+    ],
+    "guessed": [
+     "Include Parapet",
+     "Exposure Category"
+    ]
+   },
+   {
+    "code": "Mexican",
+    "kind": "W",
+    "name": "W-Mexican",
+    "header": "Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,Cp Windward,Cp Leeward,Wind Velocity,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y",
+    "row": "W-Mexican,No,Diaphragms,Story2,Story1,Yes,1103,0.803,0.503,35.03,,,,,,,,,",
+    "fallback": "W-Mexican,No,Diaphragms,Story2,Story1,No,1103,0.803,0.503,35.03,,,,,,,,,",
+    "notes": [
+     [
+      "Include Parapet",
+      "No",
+      "Yes"
+     ],
+     [
+      "Parapet Height",
+      "",
+      "1103"
+     ],
+     [
+      "Cp Windward",
+      "0.8",
+      "0.803"
+     ],
+     [
+      "Cp Leeward",
+      "0.5",
+      "0.503"
+     ],
+     [
+      "Wind Velocity",
+      "35",
+      "35.03"
+     ]
+    ],
+    "guessed": [
+     "Include Parapet"
+    ]
+   },
+   {
+    "code": "NBCC 2005",
+    "kind": "W",
+    "name": "W-NBCC2005",
+    "header": "Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,Cp Windward,Cp Leeward,Velocity Pressure,Cg,Iw,Terrain Type,Ce Windward,Ce Leeward,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y",
+    "row": "W-NBCC2005,No,Diaphragms,Story2,Story1,Yes,1104,0.804,0.504,0.701,2.01,1.06,Rough,,,,,,,,,,,",
+    "fallback": "W-NBCC2005,No,Diaphragms,Story2,Story1,No,1104,0.804,0.504,0.701,2.01,1.06,Open,,,,,,,,,,,",
+    "notes": [
+     [
+      "Include Parapet",
+      "No",
+      "Yes"
+     ],
+     [
+      "Parapet Height",
+      "",
+      "1104"
+     ],
+     [
+      "Cp Windward",
+      "0.8",
+      "0.804"
+     ],
+     [
+      "Cp Leeward",
+      "0.5",
+      "0.504"
+     ],
+     [
+      "Velocity Pressure",
+      "0.7",
+      "0.701"
+     ],
+     [
+      "Cg",
+      "2",
+      "2.01"
+     ],
+     [
+      "Iw",
+      "1",
+      "1.06"
+     ],
+     [
+      "Terrain Type",
+      "Open",
+      "Rough"
+     ]
+    ],
+    "guessed": [
+     "Include Parapet",
+     "Terrain Type"
+    ]
+   },
+   {
+    "code": "NBCC 2010",
+    "kind": "W",
+    "name": "W-NBCC2010",
+    "header": "Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,Cp Windward,Cp Leeward,Velocity Pressure,Cg,Iw,Terrain Type,Ce Windward,Ce Leeward,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y",
+    "row": "W-NBCC2010,No,Diaphragms,Story2,Story1,Yes,1105,0.805,0.505,0.702,2.02,1.07,Rough,,,,,,,,,,,",
+    "fallback": "W-NBCC2010,No,Diaphragms,Story2,Story1,No,1105,0.805,0.505,0.702,2.02,1.07,Open,,,,,,,,,,,",
+    "notes": [
+     [
+      "Include Parapet",
+      "No",
+      "Yes"
+     ],
+     [
+      "Parapet Height",
+      "",
+      "1105"
+     ],
+     [
+      "Cp Windward",
+      "0.8",
+      "0.805"
+     ],
+     [
+      "Cp Leeward",
+      "0.5",
+      "0.505"
+     ],
+     [
+      "Velocity Pressure",
+      "0.7",
+      "0.702"
+     ],
+     [
+      "Cg",
+      "2",
+      "2.02"
+     ],
+     [
+      "Iw",
+      "1",
+      "1.07"
+     ],
+     [
+      "Terrain Type",
+      "Open",
+      "Rough"
+     ]
+    ],
+    "guessed": [
+     "Include Parapet",
+     "Terrain Type"
+    ]
+   },
+   {
+    "code": "NBCC 2015",
+    "kind": "W",
+    "name": "W-NBCC2015",
+    "header": "Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,Cp Windward,Cp Leeward,NBCC Case,e1 Ratio,e2 Ratio,q,Cg,Ct,Iw,Terrain Type,Ce Windward,Ce Leeward,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y",
+    "row": "W-NBCC2015,No,Diaphragms,Story2,Story1,Yes,1106,0.806,0.506,2,0.151,0.152,0.703,2.03,1.08,1.09,Rough,,,,,,,,,,,",
+    "fallback": "W-NBCC2015,No,Diaphragms,Story2,Story1,No,1106,0.806,0.506,1,0.151,0.152,0.703,2.03,1.08,1.09,Open,,,,,,,,,,,",
+    "notes": [
+     [
+      "Include Parapet",
+      "No",
+      "Yes"
+     ],
+     [
+      "Parapet Height",
+      "",
+      "1106"
+     ],
+     [
+      "Cp Windward",
+      "0.8",
+      "0.806"
+     ],
+     [
+      "Cp Leeward",
+      "0.5",
+      "0.506"
+     ],
+     [
+      "NBCC Case",
+      "1",
+      "2"
+     ],
+     [
+      "e1 Ratio",
+      "0.15",
+      "0.151"
+     ],
+     [
+      "e2 Ratio",
+      "0.15",
+      "0.152"
+     ],
+     [
+      "q",
+      "0.7",
+      "0.703"
+     ],
+     [
+      "Cg",
+      "2",
+      "2.03"
+     ],
+     [
+      "Ct",
+      "1",
+      "1.08"
+     ],
+     [
+      "Iw",
+      "1",
+      "1.09"
+     ],
+     [
+      "Terrain Type",
+      "Open",
+      "Rough"
+     ]
+    ],
+    "guessed": [
+     "Include Parapet",
+     "NBCC Case",
+     "Terrain Type"
+    ]
+   },
+   {
+    "code": "NBCC 2020",
+    "kind": "W",
+    "name": "W-NBCC2020",
+    "header": "Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,Cp Windward,Cp Leeward,NBCC Case,e1 Ratio,e2 Ratio,q,Cg,Ct,Iw,Terrain Type,Ce Windward,Ce Leeward,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y",
+    "row": "W-NBCC2020,No,Diaphragms,Story2,Story1,Yes,1107,0.807,0.507,2,0.153,0.154,0.704,2.04,1.1,1.11,Rough,,,,,,,,,,,",
+    "fallback": "W-NBCC2020,No,Diaphragms,Story2,Story1,No,1107,0.807,0.507,1,0.153,0.154,0.704,2.04,1.1,1.11,Open,,,,,,,,,,,",
+    "notes": [
+     [
+      "Include Parapet",
+      "No",
+      "Yes"
+     ],
+     [
+      "Parapet Height",
+      "",
+      "1107"
+     ],
+     [
+      "Cp Windward",
+      "0.8",
+      "0.807"
+     ],
+     [
+      "Cp Leeward",
+      "0.5",
+      "0.507"
+     ],
+     [
+      "NBCC Case",
+      "1",
+      "2"
+     ],
+     [
+      "e1 Ratio",
+      "0.15",
+      "0.153"
+     ],
+     [
+      "e2 Ratio",
+      "0.15",
+      "0.154"
+     ],
+     [
+      "q",
+      "0.7",
+      "0.704"
+     ],
+     [
+      "Cg",
+      "2",
+      "2.04"
+     ],
+     [
+      "Ct",
+      "1",
+      "1.1"
+     ],
+     [
+      "Iw",
+      "1",
+      "1.11"
+     ],
+     [
+      "Terrain Type",
+      "Open",
+      "Rough"
+     ]
+    ],
+    "guessed": [
+     "Include Parapet",
+     "NBCC Case",
+     "Terrain Type"
+    ]
+   },
+   {
+    "code": "NBCC 2025",
+    "kind": "W",
+    "name": "W-NBCC2025",
+    "header": "Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,Cp Windward,Cp Leeward,NBCC Case,e1 Ratio,e2 Ratio,q,Cg,Ct,Iw,Terrain Type,Ce Windward,Ce Leeward,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y",
+    "row": "W-NBCC2025,No,Diaphragms,Story2,Story1,Yes,1108,0.808,0.508,2,0.155,0.156,0.705,2.05,1.12,1.13,Rough,,,,,,,,,,,",
+    "fallback": "W-NBCC2025,No,Diaphragms,Story2,Story1,No,1108,0.808,0.508,1,0.155,0.156,0.705,2.05,1.12,1.13,Open,,,,,,,,,,,",
+    "notes": [
+     [
+      "Include Parapet",
+      "No",
+      "Yes"
+     ],
+     [
+      "Parapet Height",
+      "",
+      "1108"
+     ],
+     [
+      "Cp Windward",
+      "0.8",
+      "0.808"
+     ],
+     [
+      "Cp Leeward",
+      "0.5",
+      "0.508"
+     ],
+     [
+      "NBCC Case",
+      "1",
+      "2"
+     ],
+     [
+      "e1 Ratio",
+      "0.15",
+      "0.155"
+     ],
+     [
+      "e2 Ratio",
+      "0.15",
+      "0.156"
+     ],
+     [
+      "q",
+      "0.7",
+      "0.705"
+     ],
+     [
+      "Cg",
+      "2",
+      "2.05"
+     ],
+     [
+      "Ct",
+      "1",
+      "1.12"
+     ],
+     [
+      "Iw",
+      "1",
+      "1.13"
+     ],
+     [
+      "Terrain Type",
+      "Open",
+      "Rough"
+     ]
+    ],
+    "guessed": [
+     "Include Parapet",
+     "NBCC Case",
+     "Terrain Type"
+    ]
+   },
+   {
+    "code": "NBCC 95",
+    "kind": "W",
+    "name": "W-NBCC95",
+    "header": "Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,Cp Windward,Cp Leeward,Velocity Pressure,Cg,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y",
+    "row": "W-NBCC95,No,Diaphragms,Story2,Story1,Yes,1109,0.809,0.509,0.706,2.06,,,,,,,,,",
+    "fallback": "W-NBCC95,No,Diaphragms,Story2,Story1,No,1109,0.809,0.509,0.706,2.06,,,,,,,,,",
+    "notes": [
+     [
+      "Include Parapet",
+      "No",
+      "Yes"
+     ],
+     [
+      "Parapet Height",
+      "",
+      "1109"
+     ],
+     [
+      "Cp Windward",
+      "0.8",
+      "0.809"
+     ],
+     [
+      "Cp Leeward",
+      "0.5",
+      "0.509"
+     ],
+     [
+      "Velocity Pressure",
+      "0.7",
+      "0.706"
+     ],
+     [
+      "Cg",
+      "2",
+      "2.06"
+     ]
+    ],
+    "guessed": [
+     "Include Parapet"
+    ]
+   },
+   {
+    "code": "TCVN 2737 1995",
+    "kind": "W",
+    "name": "W-TCVN27371995",
+    "header": "Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,Cp Windward,Cp Leeward,Period Type,User T,w0,Terrain Category,kxi,Zeta,v,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y",
+    "row": "W-TCVN27371995,No,Diaphragms,Story2,Story1,Yes,1110,0.81,0.601,User Defined,0.51,0.451,C,1.32,0.441,0.602,,,,,,,,,",
+    "fallback": "W-TCVN27371995,No,Diaphragms,Story2,Story1,No,1110,0.81,0.601,Program Calculated,0.51,0.451,B,1.32,0.441,0.602,,,,,,,,,",
+    "notes": [
+     [
+      "Include Parapet",
+      "No",
+      "Yes"
+     ],
+     [
+      "Parapet Height",
+      "",
+      "1110"
+     ],
+     [
+      "Cp Windward",
+      "0.8",
+      "0.81"
+     ],
+     [
+      "Cp Leeward",
+      "0.6",
+      "0.601"
+     ],
+     [
+      "Period Type",
+      "Program Calculated",
+      "User Defined"
+     ],
+     [
+      "User T",
+      "",
+      "0.51"
+     ],
+     [
+      "w0",
+      "0.45",
+      "0.451"
+     ],
+     [
+      "Terrain Category",
+      "B",
+      "C"
+     ],
+     [
+      "kxi",
+      "1.31",
+      "1.32"
+     ],
+     [
+      "Zeta",
+      "0.44",
+      "0.441"
+     ],
+     [
+      "v",
+      "0.6",
+      "0.602"
+     ]
+    ],
+    "guessed": [
+     "Include Parapet",
+     "Period Type",
+     "Terrain Category"
+    ]
+   },
+   {
+    "code": "TCVN 2737 2023",
+    "kind": "W",
+    "name": "W-TCVN27372023",
+    "header": "Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,Cp Windward,Cp Leeward,W0,Terrain Category,Gf,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y",
+    "row": "W-TCVN27372023,No,Diaphragms,Story2,Story1,Yes,1111,0.811,0.511,0.452,C,0.851,,,,,,,,,",
+    "fallback": "W-TCVN27372023,No,Diaphragms,Story2,Story1,No,1111,0.811,0.511,0.452,C,0.851,,,,,,,,,",
+    "notes": [
+     [
+      "Include Parapet",
+      "No",
+      "Yes"
+     ],
+     [
+      "Parapet Height",
+      "",
+      "1111"
+     ],
+     [
+      "Cp Windward",
+      "0.8",
+      "0.811"
+     ],
+     [
+      "Cp Leeward",
+      "0.5",
+      "0.511"
+     ],
+     [
+      "W0",
+      "0.45",
+      "0.452"
+     ],
+     [
+      "Terrain Category",
+      "C",
+      "(kept, option not changed)"
+     ],
+     [
+      "Gf",
+      "0.85",
+      "0.851"
+     ]
+    ],
+    "guessed": [
+     "Include Parapet"
+    ]
+   },
+   {
+    "code": "Turkish TS 498-97",
+    "kind": "W",
+    "name": "W-TurkishTS49897",
+    "header": "Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,Cp Windward,Cp Leeward,Wind Speed,Cr,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y",
+    "row": "W-TurkishTS49897,No,Diaphragms,Story2,Story1,Yes,1112,0.812,0.512,30.01,1.14,,,,,,,,,",
+    "fallback": "W-TurkishTS49897,No,Diaphragms,Story2,Story1,No,1112,0.812,0.512,30.01,1.14,,,,,,,,,",
+    "notes": [
+     [
+      "Include Parapet",
+      "No",
+      "Yes"
+     ],
+     [
+      "Parapet Height",
+      "",
+      "1112"
+     ],
+     [
+      "Cp Windward",
+      "0.8",
+      "0.812"
+     ],
+     [
+      "Cp Leeward",
+      "0.5",
+      "0.512"
+     ],
+     [
+      "Wind Speed",
+      "30",
+      "30.01"
+     ],
+     [
+      "Cr",
+      "1",
+      "1.14"
+     ]
+    ],
+    "guessed": [
+     "Include Parapet"
+    ]
+   }
+  ]
+ }
+]

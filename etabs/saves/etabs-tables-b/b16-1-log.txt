@@ -1,0 +1,40 @@
+### ASCE 7-16 (S-ASCE716) errors 0 warnings 0
+sent: S-ASCE716,No,Yes,Yes,,,,,,Story2,Story1,,,,,,,,,,,,,,,,
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,Ct and X,User T,Ss,S1,TL,Site Class,Fa,Fv,R,Omega,Cd,I
+S-ASCE716,No,Yes,Yes,Yes,Yes,Yes,Yes,0.05,Story2,Story1,,,,Program Calculated,0.028; 0.8,,2.29,0.869,8,B,0.9,0.8,8,3,5.5,1
+### ASCE 7-22 (S-ASCE722) errors 0 warnings 0
+sent: S-ASCE722,No,Yes,Yes,,,,,,Story2,Story1,,,,,,,,,,,,,,,,,
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,Ct and X,User T,MethodType,RSFunc,Sds,Sd1,TL,Site Class,S1,R,I,Omega,Cd
+S-ASCE722,No,Yes,Yes,Yes,Yes,Yes,Yes,0.05,Story2,Story1,,,,Program Calculated,0.028; 0.8,,Method 2,,1.93,1.45,8,DEFAULT,0.869,8,1,3,5.5
+### UBC 97 (S-UBC97) errors 0 warnings 0
+sent: S-UBC97,No,Yes,Yes,,,,,,Story2,Story1,,,,,,,,,,,,,,,,,,,
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,Ct,User T,Coefficient Option,Soil Type,Seismic Zone factor,Z,Ca,Cv,Near Source Option,Source Type,Source Distance,Na,Nv,I,R
+S-UBC97,No,Yes,Yes,Yes,Yes,Yes,Yes,0.05,Story2,Story1,,,,Program Calculated,0.035,,Per Code,SC,0.075,0.4,0.4,0.56,Per Code,B,15,1,1,1,8.5
+### IS 1893 2002 (S-IS18932002) errors 0 warnings 0
+sent: S-IS18932002,No,Yes,Yes,,,,,,Story2,Story1,,,,,,,,,,
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,Ct,User T,Z,Site Type,I,R
+S-IS18932002,No,Yes,Yes,Yes,Yes,Yes,Yes,0.05,Story2,Story1,,,,Program Calculated,,,0.36,II,1,5
+### IS 1893 2016 (S-IS18932016) errors 0 warnings 0
+sent: S-IS18932016,No,Yes,Yes,,,,,,Story2,Story1,,,,,,,,,,
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,Ct,User T,Z,Site Type,I,R
+S-IS18932016,No,Yes,Yes,Yes,Yes,Yes,Yes,0.05,Story2,Story1,,,,Program Calculated,,,0.36,II,1,5
+### NBCC 2005 (S-NBCC2005) errors 0 warnings 0
+sent: S-NBCC2005,No,Yes,Yes,,,,,,Story2,Story1,,,,,,,,,,,,,,,,,,
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,User T,Structure Type,PGA,Sa02,Sa05,Sa1,Sa2,Site Class,Fa,Fv,Ie,Mv,Rd,Ro
+S-NBCC2005,No,Yes,Yes,Yes,Yes,Yes,Yes,0.05,Story2,Story1,,,,Program Calculated,,Steel Moment Frame,0.5,1,0.68,0.34,0.18,C,1,1,1,1,5,1.5
+### NBCC 2010 (S-NBCC2010) errors 0 warnings 0
+sent: S-NBCC2010,No,Yes,Yes,,,,,,Story2,Story1,,,,,,,,,,,,,,,,,,,
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,User T,Structure Type,PGA,Sa02,Sa05,Sa1,Sa2,Sa4,Site Class,Fa,Fv,Ie,Mv,Rd,Ro
+S-NBCC2010,No,Yes,Yes,Yes,Yes,Yes,Yes,0.05,Story2,Story1,,,,Program Calculated,,Steel Moment Frame,0.5,1,0.68,0.34,0.18,0.1,C,1,1,1,1,5,1.5
+### NBCC 2015 (S-NBCC2015) errors 0 warnings 0
+sent: S-NBCC2015,No,Yes,Yes,,,,,,Story2,Story1,,,,,,,,,,,,,,,,,,,,,,,,
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,User T,Structure Type,PGA,Sa02,Sa05,Sa1,Sa2,Sa5,Sa10,Site Class,F02,F05,F1,F2,F5,F10,Ie,Mv,Rd,Ro
+S-NBCC2015,No,Yes,Yes,Yes,Yes,Yes,Yes,0.05,Story2,Story1,,,,Program Calculated,,Steel Moment Frame,0.5,1,0.68,0.34,0.18,0.025,0.0083,C,1,1,1,1,1,1,1,1,5,1.5
+### NBCC 2020 (S-NBCC2020) errors 0 warnings 0
+sent: S-NBCC2020,No,Yes,Yes,,,,,,Story2,Story1,,,,,,,,,,,,,,,,
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,User T,Structure Type,Sa02,Sa05,Sa1,Sa2,Sa5,Sa10,Ie,Mv,Rd,Ro
+S-NBCC2020,No,Yes,Yes,Yes,Yes,Yes,Yes,0.05,Story2,Story1,,,,Program Calculated,,Steel Moment Frame,1,0.68,0.34,0.18,0.025,0.0083,1,1,5,1.5
+### NBCC 2025 (S-NBCC2025) errors 0 warnings 0
+sent: S-NBCC2025,No,Yes,Yes,,,,,,Story2,Story1,,,,,,,,,,,,,,,,
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,User T,Structure Type,Sa02,Sa05,Sa1,Sa2,Sa5,Sa10,Ie,Mv,Rd,Ro
+S-NBCC2025,No,Yes,Yes,Yes,Yes,Yes,Yes,0.05,Story2,Story1,,,,Program Calculated,,Steel Moment Frame,1,0.68,0.34,0.18,0.025,0.0083,1,1,5,1.5

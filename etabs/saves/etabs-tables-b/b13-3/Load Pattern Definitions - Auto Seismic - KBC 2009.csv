@@ -1,0 +1,2 @@
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,Ct and X,User T,Ss,S1,Site Class,R,Omega,Cd,I
+S-KBC2009,No,No,Yes,No,No,No,No,0.051,Story2,Story1,,,,User Defined,,0.501,2.3,0.87,SC,8.01,3.01,5.51,1.01

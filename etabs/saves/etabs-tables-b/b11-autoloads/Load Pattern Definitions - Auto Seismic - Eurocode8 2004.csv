@@ -1,0 +1,2 @@
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,Ct,User T,Country,Ag,Spectrum Type,Territories/States,Ground Type,Singapore Ground Type,S,Tb,Tc,Td,Beta,q,Lambda
+SEC8,No,Yes,Yes,Yes,Yes,Yes,Yes,0.052,Story2,Base,,,,Approximate,0.065,,Portugal,0.23,1,,D,,1.5814901666666665,0.1,0.8,2,0.2,3.3,0.85

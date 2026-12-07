@@ -1,0 +1,6 @@
+Name,Exclude Group,Stiffness Type,Nonlinear Case,Load Type,Load Name,Load SF,Trans Accel SF,Rot Accel SF,Design Type,User Design Type,GUID,Notes
+Dead,None,P-Delta,,Load,Dead,1,,,Program Determined,,639a8d0d-1b89-4619-9d9b-56caf1898422,
+LC1,None,P-Delta,,Load,Dead,1,,,Program Determined,,e7e54cbd-8aa0-4bfb-b203-4b045dfff4b2,
+LC1,,,,Load,Live,0.5,,,,,,
+Live,None,P-Delta,,Load,Live,1,,,Program Determined,,e3ce502f-f743-4d60-8e22-292348be22de,
+LL2,None,Nonlinear Case,None,Load,LL2,1,,,Program Determined,,1541e348-1b37-44f1-b612-2373a3388c93,

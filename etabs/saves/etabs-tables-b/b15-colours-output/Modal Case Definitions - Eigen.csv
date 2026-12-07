@@ -1,0 +1,2 @@
+Name,Exclude Group,Mass Source,Stiffness Type,Max Modes,Min Modes,Freq Shift,Cutoff Freq,Convergence Tol,Auto Shift?,Design Type,GUID,Notes
+Modal,None,MsSrc1,P-Delta,12,1,0,0,0,Yes,Program Determined,6e3a776f-243d-42b0-ba6d-abcf1ccd63d5,

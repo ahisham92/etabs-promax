@@ -1,0 +1,3 @@
+Name,Stiffness Option,Stiffness UX,Stiffness UY,Stiffness UZ,Stiffness RX,Stiffness RY,Stiffness RZ,Nonlinearity Specification,Nonlinear Option,Compression Stiffness,Compression Strength,Tension Stiffness,Tension Strength,Link Property,Link Axial Direction,Link Axis 2 Angle,Soil Profile,Isolated Column Footing,First Period,Color,GUID,Notes
+,User,100.00000000000003,200.00000000000006,300.00000000000006,0,0,0,Quick,None (Linear),,,,,,,,,,,Yellow,ab1bbe9c-4dba-46cc-ac0b-3ea7322c0fb3,
+PSP1,User,100.00000000000003,200.00000000000006,300.00000000000006,0,0,0,Quick,None (Linear),,,,,,,,,,,-1,cf81e6ad-6a8c-40f0-81d7-6914ad2e0424,

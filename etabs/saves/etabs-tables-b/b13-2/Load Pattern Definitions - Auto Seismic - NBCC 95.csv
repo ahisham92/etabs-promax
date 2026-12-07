@@ -1,0 +1,2 @@
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,User T,Structure Type,Ds,Za,Zv,V Option,User V,I,F,R
+S-NBCC95,No,No,Yes,No,No,No,No,0.051,Story2,Story1,,,,User Defined,0.501,Other,1.01,4,4,User Specified,0.2,1.02,1.31,4.03

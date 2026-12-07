@@ -1,0 +1,101 @@
+Capture request from the ETABS tables A thread (step 1), 2026-12-04 ~18:55 Cairo. ETABS 23.2, scratch copies only, units N-mm-C
+(SetPresentUnits 9) for every dump. Outputs to this folder. No analysis needed.
+
+Each item: a copy of edb-older-versions/samples/edits/00-base.EDB, ONE change, saved as its own .EDB (keep the .$et), plus
+ETABS's own .e2k export of it, plus the CSV of the named table(s) by GetTableForEditingCSVString (or the all-tables dump).
+
+  b1-meshrestraint-yes: Assign > Shell > Floor Auto Mesh Options on one floor: pick an option, and turn ON the restraint
+      option the form offers (the one that adds restraints at the mesh edges / joints). Table: "Area Assignments - Floor Auto Mesh Options".
+  b2-meshrestraint-no: the same floor and option as b1, with that restraint option OFF. Same table.
+  b3-creep-frame: Assign > Frame > Rebar Ratio for Creep Analysis on one beam, ratio 0.0137. Tables: "Frame Assignments - Rebar Ratio For Creep Analysis"
+      (please also dump that table from 00-base.EDB itself, unchanged, as b0-base-creep.csv, even if it is empty).
+  b4-staged-initzero: in tables-a-SC-A.EDB (this folder's sibling etabs-tables-a), the staged case's initial conditions set to
+      "Zero Initial Conditions" (or the form's own wording). Table: "Load Case Definitions - Nonlinear Staged Construction".
+  b5-staged-initcase: the same case, initial conditions continuing from a nonlinear case (make a small nonlinear static case
+      NLS1 if none exists). Same table.
+  b6-recovery: Analyze > Advanced Design and Response Recovery Options: change every field from its default (note the values).
+      Table: "Analysis Options - Design and Response Recovery Options".
+
+README.txt: for each item the exact option names ETABS's form showed and the values used.
+
+Addition 2026-12-04 ~19:15 Cairo (ETABS tables thread), same method, copy of 00-base.EDB, N-mm-C dumps:
+  b7-eigen: Define > Load Cases > Modal (Eigen): max modes 15, min modes 2, frequency shift (center) 0.7, cutoff frequency
+      (radius) 0.3, convergence tolerance 1E-08. Table: "Modal Case Definitions - Eigen", plus the .e2k.
+  b8-misc-all: Options > Miscellaneous (the form with Start Page, Value at Cursor, Frame Info, Bounding Plane, Architectural
+      Dimensioning, Auto Save...): flip EVERY Yes/No from what 00-base shows, auto save on with interval 7. Also Options >
+      Graphics Preferences: min screen line thickness 2, min printer line thickness 5, anti-aliasing flipped, constant line
+      thickness flipped, shading within element flipped, auto zoom step 15, shrink factor 60. Tables: "Miscellaneous Options",
+      "Preferences - Graphics".
+  b9-sapfire-cracking: Analyze > Advanced SAPFire Options: solver Multithreaded, analysis process GUI Process (or the form's
+      other process option), number parallel 3, max file size 500. Analyze > Cracking Analysis Options: reinforcement source the
+      other option, with top/bottom bar sizes and spacings filled (e.g. #5 at 200, #6 at 250). Tables: "Analysis Options -
+      SAPFire Options", "Analysis Options - Cracking Analysis Options".
+  b10-allowdiff: Analyze > Advanced Design and Response Recovery Options: memory-mapped files "No", allow model differences
+      "Yes", the rest as 00-base. Table: "Analysis Options - Design and Response Recovery Options".
+
+Addition 2026-12-04 ~20:25 Cairo (ETABS tables thread, for the reader thread's auto load decoding). b11-autoloads: ONE copy of
+00-base.EDB with these auto load patterns (each value used nowhere else), saved as .EDB with its .e2k, N-mm-C table dumps
+(all patterns selected), plus "Load Pattern Definitions" and every "Load Pattern Definitions - Auto Seismic/Wind - ..." table:
+  1. SA710 - ASCE 7-10 seismic: period type User Specified with T 0.83, site class D, Ss/S1 from zip code if offered
+     (else user), R 6.5, Omega 2.75, Cd 4.25, I 1.5, Ss 1.11, S1 0.41, TL 12, bottom story Story1 (not Base).
+  2. SEC8 - Eurocode 8 2004 seismic: ground type D, a country other than CEN Default, ag 0.23, q 3.3, lambda 0.85,
+     period Approximate with Ct 0.065.
+  3. SUC - User Coefficient seismic: base shear coefficient 0.037, building height exponent 1.6.
+  4. WA710 - ASCE 7-10 wind: exposure B, Kzt 1.07, gust 0.83, Kd 0.88, e1 0.12, e2 0.17, case 2, user Cp windward 0.75 /
+     leeward 0.45.
+  5. WA716 - ASCE 7-16 wind: Ke 0.93 (other values distinct where easy).
+  6. WEC1 - Eurocode 1 2005 wind: terrain III, co 1.15, k1 0.9, cscd 0.95, rho 1.2, Cp windward 0.7 / leeward 0.4.
+  7. WAREA - any wind pattern with exposure from area objects (shell objects), if the model allows.
+README: the exact option names each form showed.
+
+Addition 2026-12-04 ~20:35 Cairo (reader thread, with the next capture batch, no run of its own). b12-autostories: a copy of
+00-base.EDB (3 or more stories) with one auto seismic pattern (ASCE 7-10, any values) and one auto wind pattern (ASCE 7-10,
+exposure from diaphragms) whose TOP story is NOT the top story of the model (for example top Story1, bottom Base), saved as
+.EDB with its .e2k. It proves which record field holds the top story (every file so far has its top at the topmost story).
+
+Addition 2026-12-04 ~21:15 Cairo (table reading A thread). b13-sscurves: a copy of base\00-base.EDB (units N, mm, C) with three
+user stress-strain curves (Define > Material Properties > Modify > Nonlinear Material Data > User Defined):
+  1. concrete C40 (any concrete material), 5 points: (-0.0035,-40) (-0.002,-38) (0,0) (0.0001,3) (0.0002,0.5)
+  2. a new material "OTH2", type Other, hysteresis Elastic, user curve 3 points: (-0.002,-300) (0,0) (0.002,300)
+  3. a steel material (any), user curve 4 points: (-0.02,-400) (0,0) (0.002,400) (0.02,450)
+Saved as b13-sscurves.EDB, with its .e2k (File > Export > ETABS .e2k) and the CSV export of all tables into b13-sscurves/.
+It shows how the .e2k writes curve strains (P0155's OTHER curve has STRAIN 1 in the .e2k but 1/E in the table).
+
+Addition 2026-12-04 ~21:00 Cairo (reader thread, asked by the coordinator for zero modelling gaps). b13-autocodes: every
+automatic seismic and wind code ETABS 23.2 offers, in ONE scripted batch, on copies of 00-base.EDB (3 stories).
+  For each code in Define > Load Patterns > Auto Lateral Load dropdown (seismic AND wind; skip None and those already done:
+  seismic ASCE 7-10, Eurocode 8 2004, User Coefficient; wind ASCE 7-10, ASCE 7-16, Eurocode 1 2005):
+    - one pattern named after the code (e.g. S-ASCE7-16, S-Egyptian-2012, W-NBCC-2015), several codes per model are fine
+      (e.g. 10 patterns per copy), files b13-<n>.EDB with their .e2k;
+    - set EVERY number on the code's form to a value used nowhere else in that file (e.g. 1.11, 1.12, 1.13 ... or
+      add 0.0n to the default) and every dropdown/option to a value that is NOT its default, so each field shows once;
+      DIR with at least one eccentric direction, top story Story2, bottom Story1 (or Base where the form forces it).
+    - Priority order: seismic ASCE 7-16, ASCE 7-22, the Egyptian code(s), IBC 2006/2009/2012/2018, UBC 94/97, IS 1893
+      (2002, 2016), NBCC (2005, 2010, 2015, 2020), the Saudi code(s), then every other seismic code; then every wind code.
+  Scripted is best: Interactive Database Editing / DatabaseTables.SetTableForEditing on each "Load Pattern Definitions -
+  Auto Seismic - <code>" and "... - Auto Wind - <code>" table, one row per code, then save; the table list gives the codes.
+  Also export those tables (all rows) as CSV, and write README-b13.txt listing per file which pattern uses which code and
+  which value went into which form field. A code the form refuses (licence, missing data) is listed in the README, not
+  skipped silently.
+
+Addition 2026-12-04 ~21:40 Cairo (table reading A thread). Colour captures, to map where the .EDB keeps each colour
+and which number each colour name (Red, Gray4, DarkCyan ...) stands for. Two saves, each a copy of base\00-base.EDB,
+edited through ETABS's own editable tables (Edit > Edit Tables, or the table editor), then saved as .EDB, with its
+.e2k and the CSV export of all tables in a folder of the same name:
+  b14-colours-display: table "Options - Colors - Display". Give every colour cell its own whole number, in table
+    column order: row Screen 1001, 1002, ... (ColorColumns = 1001 ... ColorNoDesign = 1027); row Printer 2001 ... 2027;
+    row Color Printer 3001 ... 3027. Transparency and darkness cells: Screen 0.11, 0.12 ... 0.17 (TransColumns ...
+    Darkness), Printer 0.21 ... 0.27, Color Printer 0.31 ... 0.37.
+  b15-colours-output: table "Options - Colors - Output". Colour cells in column order: Screen Classic 4001, 4002 ...;
+    Screen GrayScale 5001 ...; Printer 6001 ...; Color Printer 7001 .... TransContours 0.15, 0.25, 0.35, 0.45 by row;
+    RatioVal1..4 on each row 0.51, 0.62, 0.73, 0.84; TransDiag 0.16, 0.26, 0.36, 0.46 by row.
+  If ETABS refuses a value, keep the rest and note which cell in a README in the folder.
+
+Addition 2026-12-04 ~22:10 Cairo (reader thread, after b13). b16-autodefaults: the same codes as b13 (same 5 files, same
+pattern names), but each row is ONLY the minimal row used for defaults-seismic.txt / defaults-wind.txt (Name, Is Auto
+Load No, X Dir/X+Ecc Yes, Top Story2, Bottom Story1, wind exposure Diaphragms), so ETABS keeps every other field at its
+own default (Program Calculated period, default site class, Per Code options ...). Save as b16-1.EDB ... b16-5.EDB with
+their .e2k (the table CSVs are not needed). Then b17-autoperiod: copies of b16-1/2/3 where every seismic pattern whose
+Period Type list offers "Approximate" is set to Approximate (numbers left at default), saved as b17-1..3.EDB with .e2k.
+Why: b13 shows one value of each option (the non-default one); these two give the default and the Approximate period,
+so the .edb reader writes a code's line for the common case too, not only the one value seen.

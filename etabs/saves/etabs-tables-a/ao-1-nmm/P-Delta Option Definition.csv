@@ -1,0 +1,3 @@
+Load Pattern,ScaleFactor,Convergence Tolearnce,Automation Method
+Dead,1.3,0.00037,Iterative Based on Loads
+Live,0.7,,

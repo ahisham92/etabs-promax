@@ -1,0 +1,48 @@
+### Italian NTC 2018 (W-ItalianNTC2018) errors 0 warnings 0
+sent: W-ItalianNTC2018,No,Diaphragms,Story2,Story1,,,,,,,,,,,,,,,,,
+Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,Cp Windward,Cp Leeward,Wind Velocity,Exposure Category,ct,cd,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y
+W-ItalianNTC2018,No,Diaphragms,Story2,Story1,No,,0.8,0.5,35,III,1,1,,,,,,,,,
+### KBC 2016 (W-KBC2016) errors 0 warnings 0
+sent: W-KBC2016,No,Diaphragms,Story2,Story1,,,,,,,,,,,,,,,,,,
+Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,Cp Windward,Cp Leeward,Wind Velocity,Exposure Category,Gf,Kzt,Iw,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y
+W-KBC2016,No,Diaphragms,Story2,Story1,No,,0.8,0.5,35,C,1,1,1,,,,,,,,,
+### Mexican (W-Mexican) errors 0 warnings 0
+sent: W-Mexican,No,Diaphragms,Story2,Story1,,,,,,,,,,,,,,
+Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,Cp Windward,Cp Leeward,Wind Velocity,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y
+W-Mexican,No,Diaphragms,Story2,Story1,No,,0.8,0.5,35,,,,,,,,,
+### NBCC 2005 (W-NBCC2005) errors 0 warnings 0
+sent: W-NBCC2005,No,Diaphragms,Story2,Story1,,,,,,,,,,,,,,,,,,,
+Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,Cp Windward,Cp Leeward,Velocity Pressure,Cg,Iw,Terrain Type,Ce Windward,Ce Leeward,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y
+W-NBCC2005,No,Diaphragms,Story2,Story1,No,,0.8,0.5,0.7,2,1,Open,,,,,,,,,,,
+### NBCC 2010 (W-NBCC2010) errors 0 warnings 0
+sent: W-NBCC2010,No,Diaphragms,Story2,Story1,,,,,,,,,,,,,,,,,,,
+Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,Cp Windward,Cp Leeward,Velocity Pressure,Cg,Iw,Terrain Type,Ce Windward,Ce Leeward,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y
+W-NBCC2010,No,Diaphragms,Story2,Story1,No,,0.8,0.5,0.7,2,1,Open,,,,,,,,,,,
+### NBCC 2015 (W-NBCC2015) errors 0 warnings 0
+sent: W-NBCC2015,No,Diaphragms,Story2,Story1,,,,,,,,,,,,,,,,,,,,,,,
+Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,Cp Windward,Cp Leeward,NBCC Case,e1 Ratio,e2 Ratio,q,Cg,Ct,Iw,Terrain Type,Ce Windward,Ce Leeward,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y
+W-NBCC2015,No,Diaphragms,Story2,Story1,No,,0.8,0.5,1,0.15,0.15,0.7,2,1,1,Open,,,,,,,,,,,
+### NBCC 2020 (W-NBCC2020) errors 0 warnings 0
+sent: W-NBCC2020,No,Diaphragms,Story2,Story1,,,,,,,,,,,,,,,,,,,,,,,
+Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,Cp Windward,Cp Leeward,NBCC Case,e1 Ratio,e2 Ratio,q,Cg,Ct,Iw,Terrain Type,Ce Windward,Ce Leeward,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y
+W-NBCC2020,No,Diaphragms,Story2,Story1,No,,0.8,0.5,1,0.15,0.15,0.7,2,1,1,Open,,,,,,,,,,,
+### NBCC 2025 (W-NBCC2025) errors 0 warnings 0
+sent: W-NBCC2025,No,Diaphragms,Story2,Story1,,,,,,,,,,,,,,,,,,,,,,,
+Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,Cp Windward,Cp Leeward,NBCC Case,e1 Ratio,e2 Ratio,q,Cg,Ct,Iw,Terrain Type,Ce Windward,Ce Leeward,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y
+W-NBCC2025,No,Diaphragms,Story2,Story1,No,,0.8,0.5,1,0.15,0.15,0.7,2,1,1,Open,,,,,,,,,,,
+### NBCC 95 (W-NBCC95) errors 0 warnings 0
+sent: W-NBCC95,No,Diaphragms,Story2,Story1,,,,,,,,,,,,,,,
+Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,Cp Windward,Cp Leeward,Velocity Pressure,Cg,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y
+W-NBCC95,No,Diaphragms,Story2,Story1,No,,0.8,0.5,0.7,2,,,,,,,,,
+### TCVN 2737 1995 (W-TCVN27371995) errors 0 warnings 0
+sent: W-TCVN27371995,No,Diaphragms,Story2,Story1,,,,,,,,,,,,,,,,,,,,
+Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,Cp Windward,Cp Leeward,Period Type,User T,w0,Terrain Category,kxi,Zeta,v,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y
+W-TCVN27371995,No,Diaphragms,Story2,Story1,No,,0.8,0.6,Program Calculated,,0.45,B,1.31,0.44,0.6,,,,,,,,,
+### TCVN 2737 2023 (W-TCVN27372023) errors 0 warnings 0
+sent: W-TCVN27372023,No,Diaphragms,Story2,Story1,,,,,,,,,,,,,,,,
+Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,Cp Windward,Cp Leeward,W0,Terrain Category,Gf,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y
+W-TCVN27372023,No,Diaphragms,Story2,Story1,No,,0.8,0.5,0.45,C,0.85,,,,,,,,,
+### Turkish TS 498-97 (W-TurkishTS49897) errors 0 warnings 0
+sent: W-TurkishTS49897,No,Diaphragms,Story2,Story1,,,,,,,,,,,,,,,
+Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,Cp Windward,Cp Leeward,Wind Speed,Cr,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y
+W-TurkishTS49897,No,Diaphragms,Story2,Story1,No,,0.8,0.5,30,1,,,,,,,,,

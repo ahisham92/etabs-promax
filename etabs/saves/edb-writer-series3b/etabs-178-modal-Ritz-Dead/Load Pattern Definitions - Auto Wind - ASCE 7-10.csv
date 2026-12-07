@@ -1,0 +1,2 @@
+Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,User Cp?,User Cpw,User Cpl,ASCE Case,e1 Ratio,e2 Ratio,Wind Speed,Exposure Type,kzt,Gust Factor,Kd,Solid Ratio,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y
+WX,No,Diaphragms,Story2,Base,No,,No,,,1,0.15,0.15,85,C,1,0.85,0.85,,,,,,,,,,

@@ -1,0 +1,2 @@
+Name,Is Default,Include Lateral Mass?,Include Vertical Mass?,Lump Mass?,Source Self Mass?,Source Added Mass?,Source Load Patterns?,Move Mass Centroid?,Move Ratio X,Move Ratio Y,Load Pattern,Multiplier,GUID
+MsSrc1,Yes,Yes,No,Yes,Yes,Yes,Yes,No,,,Live,0.25,ddd52cc6-b3d6-46b7-a8b2-a0f857070db6

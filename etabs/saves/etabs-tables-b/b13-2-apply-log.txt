@@ -1,0 +1,9 @@
+## NBCC 95 -> full
+## AS 1170 2007 -> full
+## AS 1170 2024 -> full
+## ASCE 7-02 -> full
+## ASCE 7-05 -> full
+## Chinese 2010 -> full
+## Dominican Rep R-001 -> full
+## Italian NTC 2008 -> full
+## Italian NTC 2018 -> full

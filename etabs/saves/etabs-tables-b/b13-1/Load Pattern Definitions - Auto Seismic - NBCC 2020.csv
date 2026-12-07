@@ -1,0 +1,2 @@
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,User T,Structure Type,Sa02,Sa05,Sa1,Sa2,Sa5,Sa10,Ie,Mv,Rd,Ro
+S-NBCC2020,No,No,Yes,No,No,No,No,0.059,Story2,Story1,,,,User Defined,0.512,Concrete Moment Frame,1.27,0.684,0.344,0.184,0.027,0.0103,1.28,1.29,5.06,1.54

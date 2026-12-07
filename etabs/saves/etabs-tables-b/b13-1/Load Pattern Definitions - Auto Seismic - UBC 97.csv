@@ -1,0 +1,2 @@
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,Ct,User T,Coefficient Option,Soil Type,Seismic Zone factor,Z,Ca,Cv,Near Source Option,Source Type,Source Distance,Na,Nv,I,R
+S-UBC97,No,No,Yes,No,No,No,No,0.053,Story2,Story1,,,,User Defined,,0.503,User Defined,,,,0.402,0.561,,,,1.03,1.04,1.05,8.51

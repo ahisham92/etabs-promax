@@ -1,0 +1,43 @@
+b11-autoloads: open 0
+  LoadPatterns.Add(SA710, Quake) 0
+  LoadPatterns.Add(SEC8, Quake) 0
+  LoadPatterns.Add(SUC, Quake) 0
+  LoadPatterns.Add(WA710, Wind) 0
+  LoadPatterns.Add(WA716, Wind) 0
+  LoadPatterns.Add(WEC1, Wind) 0
+  LoadPatterns.Add(WAREA, Wind) 0
+  set [Load Pattern Definitions - Auto Seismic - ASCE 7-10] 0
+  set [Load Pattern Definitions - Auto Seismic - Eurocode8 2004] 0
+  set [Load Pattern Definitions - Auto Seismic - User Coefficient] 0
+  set [Load Pattern Definitions - Auto Wind - ASCE 7-10] 0
+  set [Load Pattern Definitions - Auto Wind - ASCE 7-16] 0
+  set [Load Pattern Definitions - Auto Wind - Eurocode1 2005] 0
+  apply 0 (fatal 0, err 0, warn 0, info 0)
+    Load Pattern Definitions - Auto Seismic - Eurocode8 2004 Table:  1 of 1 records successfully read
+    Load Pattern Definitions - Auto Seismic - User Coefficient Table:  1 of 1 records successfully read
+    Load Pattern Definitions - Auto Seismic - ASCE 7-10 Table:  1 of 1 records successfully read
+    Load Pattern Definitions - Auto Wind - Eurocode1 2005 Table:  1 of 1 records successfully read
+    Load Pattern Definitions - Auto Wind - ASCE 7-10 Table:  2 of 2 records successfully read
+    Load Pattern Definitions - Auto Wind - ASCE 7-16 Table:  1 of 1 records successfully read
+    Load Pattern Definitions - Auto Seismic - Eurocode8 2004 Table:  1 of 1 records successfully read
+    Load Pattern Definitions - Auto Seismic - User Coefficient Table:  1 of 1 records successfully read
+    Load Pattern Definitions - Auto Seismic - ASCE 7-10 Table:  1 of 1 records successfully read
+    Load Pattern Definitions - Auto Wind - Eurocode1 2005 Table:  1 of 1 records successfully read
+    Load Pattern Definitions - Auto Wind - ASCE 7-10 Table:  2 of 2 records successfully read
+    Load Pattern Definitions - Auto Wind - ASCE 7-16 Table:  1 of 1 records successfully read
+  patterns now: Dead,Live,SA710,SEC8,SUC,WA710,WA716,WEC1,WAREA
+  read back [Load Pattern Definitions - Auto Seismic - ASCE 7-10]: Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,Ct and X,User T,Ss And S1 From,Site Latitude,Site Longitude,Zip Code,Ss,S1,TL,Site Class,Fa,Fv,R,Omega,Cd,I / SA710,No,Yes,Yes,Yes,Yes,Yes,Yes,0.051,Story2,Story1,,,,User Defined,,0.83,User Defined,,,,1.11,0.41,12,D,1.056,1.59,6.5,2.75,4.25,1.5 / 
+  read back [Load Pattern Definitions - Auto Seismic - Eurocode8 2004]: Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,Ct,User T,Country,Ag,Spectrum Type,Territories/States,Ground Type,Singapore Ground Type,S,Tb,Tc,Td,Beta,q,Lambda / SEC8,No,Yes,Yes,Yes,Yes,Yes,Yes,0.052,Story2,Base,,,,Approximate,0.065,,Portugal,0.23,1,,D,,1.5814901666666665,0.1,0.8,2,0.2,3.3,0.85 / 
+  read back [Load Pattern Definitions - Auto Seismic - User Coefficient]: Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,C,K / SUC,No,Yes,Yes,Yes,Yes,Yes,Yes,0.053,Story2,Base,,,,0.037,1.6 / 
+  read back [Load Pattern Definitions - Auto Wind - ASCE 7-10]: Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,User Cp?,User Cpw,User Cpl,ASCE Case,e1 Ratio,e2 Ratio,Wind Speed,Exposure Type,kzt,Gust Factor,Kd,Solid Ratio,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y / WA710,No,Diaphragms,Story2,Base,No,,Yes,0.75,0.45,2,0.12,0.17,91,B,1.07,0.83,0.88,,,,,,,,,, / WAREA,No,Shells,Story2,Base,No,,,,,,,,97,D,1.03,0.86,0.82,,,,,,,,,, / 
+  read back [Load Pattern Definitions - Auto Wind - ASCE 7-16]: Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,User Cp?,User Cpw,User Cpl,ASCE Case,e1 Ratio,e2 Ratio,Wind Speed,Exposure Type,Ground Elev Factor,kzt,Gust Factor,Kd,Solid Ratio,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y / WA716,No,Diaphragms,Story2,Base,No,,No,,,3,0.13,0.16,103,C,0.93,1.04,0.84,0.86,,,,,,,,,, / 
+  read back [Load Pattern Definitions - Auto Wind - Eurocode1 2005]: Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,Cp Windward,Cp Leeward,Wind Velocity,Terrain Category,Orography Factor,K1,CsCd,Rho,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y / WEC1,No,Diaphragms,Story2,Base,No,,0.7,0.4,31,III,1.15,0.9,0.95,1.2,,,,,,,,, / 
+  read back [Load Pattern Definitions]: Name,Is Auto Load,Type,Self Weight Multiplier,GUID / Dead,No,Dead,1,d9a69602-8865-4544-b616-a347b1e4f8b5 / Live,No,Live,0,02fda140-bd68-4de6-9dad-0350b2953bde / SA710,No,Seismic,0,4ed7f9f0-03f5-4bc0-9cc0-0989eb445398 / SEC8,No,Seismic,0,f15c52f4-4daa-4b10-b852-4d4942595af3 / SUC,No,Seismic,0,5ac72ed7-8612-4366-86a4-228c0d3d6c32 / WA710,No,Wind,0,d77400a4-e349-4eeb-a6c9-2c3be3d21a1b / WA716,No,Wind,0,d64ce49e-0b2f-44eb-b8d4-0ca366691772 / WAREA,No,Wind,0,0dfd83b8-aa1e-4f4f-bf77-39989edc24bd / WEC1,No,Wind,0,919bf3ee-1f27-4f07-ae82-5382f3fd7233 / 
+  save 0, e2k 0, reopen 0, units 0, dump 86 tables, 0 fails
+Load Pattern Definitions: Name,Is Auto Load,Type,Self Weight Multiplier,GUID / Dead,No,Dead,1,d9a69602-8865-4544-b616-a347b1e4f8b5 / Live,No,Live,0,02fda140-bd68-4de6-9dad-0350b2953bde / SA710,No,Seismic,0,4ed7f9f0-03f5-4bc0-9cc0-0989eb445398 / SEC8,No,Seismic,0,f15c52f4-4daa-4b10-b852-4d4942595af3 / SUC,No,Seismic,0,5ac72ed7-8612-4366-86a4-228c0d3d6c32 / WA710,No,Wind,0,d77400a4-e349-4eeb-a6c9-2c3be3d21a1b / WA716,No,Wind,0,d64ce49e-0b2f-44eb-b8d4-0ca366691772 / WAREA,No,Wind,0,0dfd83b8-aa1e-4f4f-bf77-39989edc24bd / WEC1,No,Wind,0,919bf3ee-1f27-4f07-ae82-5382f3fd7233 / 
+Load Pattern Definitions - Auto Seismic - ASCE 7-10: Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,Ct and X,User T,Ss And S1 From,Site Latitude,Site Longitude,Zip Code,Ss,S1,TL,Site Class,Fa,Fv,R,Omega,Cd,I / SA710,No,Yes,Yes,Yes,Yes,Yes,Yes,0.051,Story2,Story1,,,,User Defined,,0.83,User Defined,,,,1.11,0.41,12,D,1.056,1.59,6.5,2.75,4.25,1.5 / 
+Load Pattern Definitions - Auto Seismic - Eurocode8 2004: Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,Ct,User T,Country,Ag,Spectrum Type,Territories/States,Ground Type,Singapore Ground Type,S,Tb,Tc,Td,Beta,q,Lambda / SEC8,No,Yes,Yes,Yes,Yes,Yes,Yes,0.052,Story2,Base,,,,Approximate,0.065,,Portugal,0.23,1,,D,,1.5814901666666665,0.1,0.8,2,0.2,3.3,0.85 / 
+Load Pattern Definitions - Auto Seismic - User Coefficient: Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,C,K / SUC,No,Yes,Yes,Yes,Yes,Yes,Yes,0.053,Story2,Base,,,,0.037,1.6 / 
+Load Pattern Definitions - Auto Wind - ASCE 7-10: Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,User Cp?,User Cpw,User Cpl,ASCE Case,e1 Ratio,e2 Ratio,Wind Speed,Exposure Type,kzt,Gust Factor,Kd,Solid Ratio,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y / WA710,No,Diaphragms,Story2,Base,No,,Yes,0.75,0.45,2,0.12,0.17,91,B,1.07,0.83,0.88,,,,,,,,,, / WAREA,No,Shells,Story2,Base,No,,,,,,,,97,D,1.03,0.86,0.82,,,,,,,,,, / 
+Load Pattern Definitions - Auto Wind - ASCE 7-16: Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,User Cp?,User Cpw,User Cpl,ASCE Case,e1 Ratio,e2 Ratio,Wind Speed,Exposure Type,Ground Elev Factor,kzt,Gust Factor,Kd,Solid Ratio,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y / WA716,No,Diaphragms,Story2,Base,No,,No,,,3,0.13,0.16,103,C,0.93,1.04,0.84,0.86,,,,,,,,,, / 
+Load Pattern Definitions - Auto Wind - Eurocode1 2005: Name,Is Auto Load,Exposure Source,Top Story,Bottom Story,Include Parapet,Parapet Height,Cp Windward,Cp Leeward,Wind Velocity,Terrain Category,Orography Factor,K1,CsCd,Rho,Exposure Set,Width Type,Direction Angle,Story,Diaphragm,Width,Depth,X,Y / WEC1,No,Diaphragms,Story2,Base,No,,0.7,0.4,31,III,1.15,0.9,0.95,1.2,,,,,,,,, / 

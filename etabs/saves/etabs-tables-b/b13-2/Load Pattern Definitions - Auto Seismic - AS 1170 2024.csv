@@ -1,0 +1,2 @@
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,kt,User T,Site Class,kp,Z,Sp,Ductility Factor
+S-AS11702024,No,No,Yes,No,No,No,No,0.053,Story2,Story1,,,,User Defined,,0.503,D,1.33,0.092,0.772,2.02

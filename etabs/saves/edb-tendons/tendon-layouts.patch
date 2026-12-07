@@ -1,0 +1,19 @@
+diff --git a/src/CsiProMax.Core/Seeds/layouts-etabs.txt b/src/CsiProMax.Core/Seeds/layouts-etabs.txt
+index e0793d5..ba15cea 100644
+--- a/src/CsiProMax.Core/Seeds/layouts-etabs.txt
++++ b/src/CsiProMax.Core/Seeds/layouts-etabs.txt
+@@ -379,6 +379,14 @@ PunchResult@1: o b*202 L(i) L(i) o o
+ PunchResults@2: b*4 i b*4 i:Index b*12 i d d d:Z d d d b*4 d o o b*6 d i o
+ Joint@8: s:Name i:Number i:Story i i i:Flags i d:X d:Y d:Z d d d d i:NumConnected b b b b L(b) L(b) d d d d o o M(d) d d d b i s:Guid o:Mass o L(o) L(o) b*9 i b b b o b b   # the second list holds the joint's ground displacements (L09, run copy saved by 23.2, 2026-12-05)
+ Section@4: L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o)
++S_TendonObject@4: s:Name b i:Story L(i) L(b) L(b) b d:Length i:Property i:Strands i:Bonding i:NumPoints L(i):Points L(o):Curves b i:NumSupports L(o):Supports L(o):Spans i:NumDrawingPoints L(o):DrawingPoints o:Load o:LossPercent o:LossFixed o:LossDetailed d d d b i d L(o):Datum1 L(o):Datum2   # request 21 W01/W02 (ETABS 23.2, 2026-12-06): CPM-TEN and CPM-TEN2 drawn by tables on the run copy
++S_TendonSupport@1: i:Type d:RD
++S_TendonSpan@2: i:Profile d:L d:A d:B d:C d:D d:ZL d:ZC d:ZD d:ZR d d d d   # A, B, C, D fractions of L; Z absolute (datum minus depth); profile 1 Parabola, 2 Reverse Parabola (W02, W01)
++S_TendonDrawingPoint@1: d:X d:Y d:Z d:RD d d L(d) L(d)
++S_TendonLoad@1: i:Transfer i:Final d:Stress i:JackLoc i:LossMethod   # patterns by number; JackLoc 1 I end (Start), 3 both ends; LossMethod 2 Fixed, 3 Detailed
++S_TendonLossSimple@1: d:Stressing d:LongTerm
++S_TendonLossDetailed@1: d:Wobble d:Curvature d:ElasticShortening d:AnchorSlip d:Creep d:Shrinkage d:Relaxation
++S_TendonDatumOffsetForDisplay@1: x7   # seven bytes, all 0 in W01 and W02
+ FrameHingeAssign@2: s:Guid i i b o:Overwrite o:Property
+ FrameHingeAssign.23.05@2: s:Guid i i L(o):Hinges o:Overwrite o:Property d d b i i d i b   # the hinges assigned to the frame: 410 of edits4 (an auto M3 hinge on beam 31), 410b; the last eight fields were read as the property's until then
+ FrameHingeAssign@1: s:Guid i b o:Overwrite b

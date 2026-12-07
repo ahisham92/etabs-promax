@@ -1,0 +1,3 @@
+Material,Fc,LtWtConc,LtWtFact,IsUserFr,UserFr,SSCurveOpt,SSHysType,SFc,SCap,FinalSlope,FAngle,DAngle,TimeType,TimeE,Modulus Factor,TimeCreep,Creep Factor,TimeShrink,Shrinkage Factor,CreepType,CreepTerms
+4000Psi,27579.031558063118,No,,No,,Mander,Concrete,0.00221914,0.005,-0.1,0,0,,,,,,,,,
+CUSER,27579.031558063118,No,,No,,User Defined,Concrete,,,,0,0,,,,,,,,,

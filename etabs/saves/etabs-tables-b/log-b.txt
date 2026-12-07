@@ -1,0 +1,190 @@
+b0-base-creep: ret 0: UniqueName,Rebar Option,User Ratio / 
+b1-meshrestraint-yes: open 0, units 0, set 0, apply 0 (fatal 0, err 0, warn 0) ********** DATABASE IMPORT DEFINITION DATA **********
+
+ETABS Version 23.2.0 Interactive Database Import
+Import Type and Options:  Interactive Database Editing
+     Elements Deleted from DB:  Delete object from model
+     Other Items Deleted from DB:  Delete item from model
+     Elements with Same Name in Model and DB:  Replace object in model
+     Other Items with Same Name in Model and DB:  Replace item in model
+     Elements (Except Links) in the Same Location:  Allow duplicates in the same location
+     Link Elements in the Same Location:  Allow duplicates in the same location
+     Items With Same Name in a DB Table:  Overwrite previous item
+     Import Control for Errors:  Abort import after 20 errors
+     Import Control for Warnings:  Abort import after 200 warnings
+
+Import started at 
+
+Import completed at 6:55:21 PM
+Number of errors:  0
+Number of warnings:  0
+Number of informational messages:  0
+
+
+********** DATABASE IMPORT SUMMARY LOG **********
+
+Area Assignments - Floor Auto Mesh Options Table:  1 of 1 records successfully read
+
+
+
+
+********** DATABASE IMPORT DETAILED LOG **********
+
+Area Assignments - Floor Auto Mesh Options Table:  1 of 1 records successfully read
+  before: UniqueName,Mesh Option,N1,N2,At Beams,At Walls,At Grids,Submesh,Submesh Size,Add Restraints / 1,Default,,,,,,,,No / 
+  sent:   UniqueName,Mesh Option,N1,N2,At Beams,At Walls,At Grids,Submesh,Submesh Size,Add Restraints / 1,Mesh N1 x N2,4,3,,,,,,Yes / 
+  read back: UniqueName,Mesh Option,N1,N2,At Beams,At Walls,At Grids,Submesh,Submesh Size,Add Restraints / 1,Mesh N1 x N2,4,3,,,,,,Yes / 
+  save 0, e2k 0, dump 80 tables, 0 fails
+b2-meshrestraint-no: open 0, units 0, set 0, apply 0 (fatal 0, err 0, warn 0) ********** DATABASE IMPORT DEFINITION DATA **********
+
+ETABS Version 23.2.0 Interactive Database Import
+Import Type and Options:  Interactive Database Editing
+     Elements Deleted from DB:  Delete object from model
+     Other Items Deleted from DB:  Delete item from model
+     Elements with Same Name in Model and DB:  Replace object in model
+     Other Items with Same Name in Model and DB:  Replace item in model
+     Elements (Except Links) in the Same Location:  Allow duplicates in the same location
+     Link Elements in the Same Location:  Allow duplicates in the same location
+     Items With Same Name in a DB Table:  Overwrite previous item
+     Import Control for Errors:  Abort import after 20 errors
+     Import Control for Warnings:  Abort import after 200 warnings
+
+Import started at 
+
+Import completed at 6:55:34 PM
+Number of errors:  0
+Number of warnings:  0
+Number of informational messages:  0
+
+
+********** DATABASE IMPORT SUMMARY LOG **********
+
+Area Assignments - Floor Auto Mesh Options Table:  1 of 1 records successfully read
+
+
+
+
+********** DATABASE IMPORT DETAILED LOG **********
+
+Area Assignments - Floor Auto Mesh Options Table:  1 of 1 records successfully read
+  before: UniqueName,Mesh Option,N1,N2,At Beams,At Walls,At Grids,Submesh,Submesh Size,Add Restraints / 1,Default,,,,,,,,No / 
+  sent:   UniqueName,Mesh Option,N1,N2,At Beams,At Walls,At Grids,Submesh,Submesh Size,Add Restraints / 1,Mesh N1 x N2,4,3,,,,,,No / 
+  read back: UniqueName,Mesh Option,N1,N2,At Beams,At Walls,At Grids,Submesh,Submesh Size,Add Restraints / 1,Mesh N1 x N2,4,3,,,,,,No / 
+  save 0, e2k 0, dump 80 tables, 0 fails
+b3-creep-frame: open 0, units 0, set 0, apply 0 (fatal 0, err 0, warn 0) ********** DATABASE IMPORT DEFINITION DATA **********
+
+ETABS Version 23.2.0 Interactive Database Import
+Import Type and Options:  Interactive Database Editing
+     Elements Deleted from DB:  Delete object from model
+     Other Items Deleted from DB:  Delete item from model
+     Elements with Same Name in Model and DB:  Replace object in model
+     Other Items with Same Name in Model and DB:  Replace item in model
+     Elements (Except Links) in the Same Location:  Allow duplicates in the same location
+     Link Elements in the Same Location:  Allow duplicates in the same location
+     Items With Same Name in a DB Table:  Overwrite previous item
+     Import Control for Errors:  Abort import after 20 errors
+     Import Control for Warnings:  Abort import after 200 warnings
+
+Import started at 
+
+Import completed at 6:55:46 PM
+Number of errors:  0
+Number of warnings:  0
+Number of informational messages:  0
+
+
+********** DATABASE IMPORT SUMMARY LOG **********
+
+Frame Assignments - Rebar Ratio For Creep Analysis Table:  1 of 1 records successfully read
+
+
+
+
+********** DATABASE IMPORT DETAILED LOG **********
+
+Frame Assignments - Rebar Ratio For Creep Analysis Table:  1 of 1 records successfully read
+  before: UniqueName,Rebar Option,User Ratio / 
+  sent:   UniqueName,Rebar Option,User Ratio / 31,User Specified,0.0137 / 
+  read back: UniqueName,Rebar Option,User Ratio / 31,User Specified,0.0137 / 
+  save 0, e2k 0, dump 81 tables, 0 fails
+b6-recovery: open 0, units 0, set 0, apply 0 (fatal 0, err 0, warn 0) ********** DATABASE IMPORT DEFINITION DATA **********
+
+ETABS Version 23.2.0 Interactive Database Import
+Import Type and Options:  Interactive Database Editing
+     Elements Deleted from DB:  Delete object from model
+     Other Items Deleted from DB:  Delete item from model
+     Elements with Same Name in Model and DB:  Replace object in model
+     Other Items with Same Name in Model and DB:  Replace item in model
+     Elements (Except Links) in the Same Location:  Allow duplicates in the same location
+     Link Elements in the Same Location:  Allow duplicates in the same location
+     Items With Same Name in a DB Table:  Overwrite previous item
+     Import Control for Errors:  Abort import after 20 errors
+     Import Control for Warnings:  Abort import after 200 warnings
+
+Import started at 
+
+Import completed at 6:55:57 PM
+Number of errors:  0
+Number of warnings:  0
+Number of informational messages:  0
+
+
+********** DATABASE IMPORT SUMMARY LOG **********
+
+Analysis Options - Design and Response Recovery Options Table:  1 of 1 records successfully read
+
+
+
+
+********** DATABASE IMPORT DETAILED LOG **********
+
+Analysis Options - Design and Response Recovery Options Table:  1 of 1 records successfully read
+  before: Number Design Threads,Number Recovery Threads,Use Memory Mapped Files,Allow Model Differences / 0,0,Program Determined,No / 
+  sent:   Number Design Threads,Number Recovery Threads,Use Memory Mapped Files,Allow Model Differences / 3,5,Yes,Yes / 
+  read back: Number Design Threads,Number Recovery Threads,Use Memory Mapped Files,Allow Model Differences / 3,5,Yes,Yes / 
+  save 0, e2k 0, dump 80 tables, 0 fails
+b4: open 0, SC-A Initial Condition already Unstressed (from tables-a-SC-A), save 0, e2k 0, dump 92 tables, 0 fails
+b5: open 0, NLS1 SetCase 0, SetLoads(Dead 1) 0, set 0, apply 0 (fatal 0, err 0, warn 0)
+  read back: SC-A,Previous,Nonlinear Case,NLS1,1,Stage1,0,Yes,,Add Structure,Story,Story1,1,,,,,,None,End Final Stage,,,Iterative Events,200,50,0.01,24,10,40,0.0001,,,,,,,,,No,,,,,,Program Determined,,1e2581dc-641e-4ef0-9ad2-834f86f18932,
+  save 0, e2k 0, dump 93 tables, 0 fails
+b7-eigen: open 0
+  [Modal Case Definitions - Eigen] set 0, apply 0 (fatal 0, err 0, warn 0) Number of errors:  0 | Number of warnings:  0
+    before: Name,Exclude Group,Stiffness Type,Nonlinear Case,Load Type,Load Name,Target Ratio,Static Correction?,Max Modes,Min Modes,Freq Shift,Cutoff Freq,Convergence Tol,Auto Shift?,Design Type,User Design Type,GUID,Notes / Modal,None,P-Delta,,,,,,12,1,0,0,1E-09,Yes,Program Determined,,6e3a776f-243d-42b0-ba6d-abcf1ccd63d5, / 
+    sent:   Name,Exclude Group,Stiffness Type,Nonlinear Case,Load Type,Load Name,Target Ratio,Static Correction?,Max Modes,Min Modes,Freq Shift,Cutoff Freq,Convergence Tol,Auto Shift?,Design Type,User Design Type,GUID,Notes / Modal,None,P-Delta,,,,,,15,2,0.7,0.3,1E-08,Yes,Program Determined,,6e3a776f-243d-42b0-ba6d-abcf1ccd63d5, / 
+    read back: Name,Exclude Group,Stiffness Type,Nonlinear Case,Load Type,Load Name,Target Ratio,Static Correction?,Max Modes,Min Modes,Freq Shift,Cutoff Freq,Convergence Tol,Auto Shift?,Design Type,User Design Type,GUID,Notes / Modal,None,P-Delta,,,,,,15,2,0.7,0.3,1E-08,Yes,Program Determined,,6e3a776f-243d-42b0-ba6d-abcf1ccd63d5, / 
+  save 0, e2k 0, dump 80 tables, 0 fails
+b8-misc-all: open 0
+  [Miscellaneous Options] set 0, apply 0 (fatal 0, err 0, warn 0) Number of errors:  0 | Number of warnings:  0
+    before: Start Page,Value at Cursor,Frame Info,Bounding Plane,Architectural Dimensioning,Moments on Tension Side,Animation Sound,Auto Save,Auto Save Interval,Crosshairs,Model Explorer / Yes,Yes,Yes,No,No,Yes,No,No,,No,Yes / 
+    sent:   Start Page,Value at Cursor,Frame Info,Bounding Plane,Architectural Dimensioning,Moments on Tension Side,Animation Sound,Auto Save,Auto Save Interval,Crosshairs,Model Explorer / No,No,No,Yes,Yes,No,Yes,Yes,7,Yes,No / 
+    read back: Start Page,Value at Cursor,Frame Info,Bounding Plane,Architectural Dimensioning,Moments on Tension Side,Animation Sound,Auto Save,Auto Save Interval,Crosshairs,Model Explorer / No,No,No,Yes,No,No,Yes,Yes,7,Yes,No / 
+  [Preferences - Graphics] set 0, apply 0 (fatal 0, err 0, warn 0) Number of errors:  0 | Number of warnings:  0
+    before: MaxFontSize,MinFontSize,MinSLineThick,MinPLineThick,AntiAliasing?,ConstantLineThick?,ShadingWithinElement?,AutoZoomStep,ShrinkFactor / 8,3,1,4,Yes,Yes,No,10,70 / 
+    sent:   MaxFontSize,MinFontSize,MinSLineThick,MinPLineThick,AntiAliasing?,ConstantLineThick?,ShadingWithinElement?,AutoZoomStep,ShrinkFactor / 8,3,2,5,No,No,Yes,15,60 / 
+    read back: MaxFontSize,MinFontSize,MinSLineThick,MinPLineThick,AntiAliasing?,ConstantLineThick?,ShadingWithinElement?,AutoZoomStep,ShrinkFactor / 8,3,2,5,No,No,Yes,15,60 / 
+  save 0, e2k 0, dump 80 tables, 0 fails
+  restore program options to the 00-base values (not saved):
+  [Miscellaneous Options] set 0, apply 0 (fatal 0, err 0, warn 0) Number of errors:  0 | Number of warnings:  0
+    before: Start Page,Value at Cursor,Frame Info,Bounding Plane,Architectural Dimensioning,Moments on Tension Side,Animation Sound,Auto Save,Auto Save Interval,Crosshairs,Model Explorer / No,No,No,Yes,No,No,Yes,Yes,7,Yes,No / 
+    sent:   Start Page,Value at Cursor,Frame Info,Bounding Plane,Architectural Dimensioning,Moments on Tension Side,Animation Sound,Auto Save,Auto Save Interval,Crosshairs,Model Explorer / Yes,Yes,Yes,No,No,Yes,No,No,,No,Yes / 
+    read back: Start Page,Value at Cursor,Frame Info,Bounding Plane,Architectural Dimensioning,Moments on Tension Side,Animation Sound,Auto Save,Auto Save Interval,Crosshairs,Model Explorer / Yes,Yes,Yes,No,No,Yes,No,No,,No,Yes / 
+  [Preferences - Graphics] set 0, apply 0 (fatal 0, err 0, warn 0) Number of errors:  0 | Number of warnings:  0
+    before: MaxFontSize,MinFontSize,MinSLineThick,MinPLineThick,AntiAliasing?,ConstantLineThick?,ShadingWithinElement?,AutoZoomStep,ShrinkFactor / 8,3,2,5,No,No,Yes,15,60 / 
+    sent:   MaxFontSize,MinFontSize,MinSLineThick,MinPLineThick,AntiAliasing?,ConstantLineThick?,ShadingWithinElement?,AutoZoomStep,ShrinkFactor / 8,3,1,4,Yes,Yes,No,10,70 / 
+    read back: MaxFontSize,MinFontSize,MinSLineThick,MinPLineThick,AntiAliasing?,ConstantLineThick?,ShadingWithinElement?,AutoZoomStep,ShrinkFactor / 8,3,1,4,Yes,Yes,No,10,70 / 
+b9-sapfire-cracking: open 0, rebar sizes in base: 6,8,10,12,14,16,18,20,22,25,26,28,32,36,40,50
+  [Analysis Options - SAPFire Options] set 0, apply 0 (fatal 0, err 0, warn 0) 
+    before: Solver Option,Analysis Process,Number Parallel,Number Analysis Threads,Max File Size / Advanced,Auto,,0,0 / 
+    sent:   Solver Option,Analysis Process,Number Parallel,Number Analysis Threads,Max File Size / Multithreaded,GUI Process,3,0,500 / 
+    read back: Solver Option,Analysis Process,Number Parallel,Number Analysis Threads,Max File Size / Multithreaded,GUI Process,,0,500 / 
+  [Analysis Options - Cracking Analysis Options] set 0, apply 0 (fatal 0, err 0, warn 0) 
+    before: Reinforcement Source,Top Bar Size,Top Bar Spacing,Bottom Bar Size,Bottom Bar Spacing,Minimum Tension Ratio,Minimum Compression Ratio / User and Designed,,,,,0.0018,0 / 
+    sent:   Reinforcement Source,Top Bar Size,Top Bar Spacing,Bottom Bar Size,Bottom Bar Spacing,Minimum Tension Ratio,Minimum Compression Ratio / Quick,16,200,20,250,0.0018,0 / 
+    read back: Reinforcement Source,Top Bar Size,Top Bar Spacing,Bottom Bar Size,Bottom Bar Spacing,Minimum Tension Ratio,Minimum Compression Ratio / Quick,16,200,20,250,0.0018,0 / 
+  save 0, e2k 0, dump 80 tables, 0 fails
+b10-allowdiff: open 0
+  [Analysis Options - Design and Response Recovery Options] set 0, apply 0 (fatal 0, err 0, warn 0) 
+    before: Number Design Threads,Number Recovery Threads,Use Memory Mapped Files,Allow Model Differences / 0,0,Program Determined,No / 
+    sent:   Number Design Threads,Number Recovery Threads,Use Memory Mapped Files,Allow Model Differences / 0,0,No,Yes / 
+    read back: Number Design Threads,Number Recovery Threads,Use Memory Mapped Files,Allow Model Differences / 0,0,No,Yes / 
+  save 0, e2k 0, dump 80 tables, 0 fails

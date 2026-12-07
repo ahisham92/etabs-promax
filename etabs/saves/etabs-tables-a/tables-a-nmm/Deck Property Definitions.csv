@@ -1,0 +1,2 @@
+Name,Deck Type,Slab Material,Deck Material,Slab Depth,Rib Depth,Rib Width Top,Rib Width Bottom,Rib Spacing,Deck Shear Thickness,Deck Unit Weight,Shear Stud Diameter,Shear Stud Height,Shear Stud Tensile Strength,f11 Modifier,f22 Modifier,f12 Modifier,m11 Modifier,m22 Modifier,m12 Modifier,v13 Modifier,v23 Modifier,Mass Modifier,Weight Modifier,Color,GUID,Notes
+Deck1,Filled,4000Psi,A992Fy50,87.5,75,175,125,300,1,0.00011012460517976592,19,150,400,1,1,1,1,1,1,1,1,1,1,Gray8Dark,56376868-c30a-4204-9475-eb7939eb5b11,

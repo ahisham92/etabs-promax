@@ -1,0 +1,15 @@
+Name,Is Auto Load,Type,Self Weight Multiplier,GUID
+Dead,No,Dead,1,d9a69602-8865-4544-b616-a347b1e4f8b5
+Live,No,Live,0,02fda140-bd68-4de6-9dad-0350b2953bde
+W-ItalianNTC2018,No,Wind,0,9b91d649-8889-45e9-8406-95ef21e4a87c
+W-KBC2016,No,Wind,0,018b45fa-54a1-4e1a-a21d-9ba9b6bfe40b
+W-Mexican,No,Wind,0,e1e71b49-5c48-4980-9c0f-20a9df2bce5d
+W-NBCC2005,No,Wind,0,0bc6d860-0cb2-413d-803e-f4f7d217cc6a
+W-NBCC2010,No,Wind,0,8481040c-b28c-42cc-a4c9-c581ed75b02f
+W-NBCC2015,No,Wind,0,1e5446bc-4619-49de-8629-2a5877e2463a
+W-NBCC2020,No,Wind,0,aae6abde-1ee4-4bbc-b510-62a29116d7fb
+W-NBCC2025,No,Wind,0,c16df19c-d31e-453c-8a11-33e4b60fdb3d
+W-NBCC95,No,Wind,0,e517aefa-d25b-4b13-aa57-9f00192964f0
+W-TCVN27371995,No,Wind,0,f9bc65f7-6bbb-4d88-85fd-638486f2149e
+W-TCVN27372023,No,Wind,0,75202be7-b725-457a-8cf6-7c3fda23c4eb
+W-TurkishTS49897,No,Wind,0,11ffd8be-87e5-4ec7-9fed-ac6fe54bfc4b

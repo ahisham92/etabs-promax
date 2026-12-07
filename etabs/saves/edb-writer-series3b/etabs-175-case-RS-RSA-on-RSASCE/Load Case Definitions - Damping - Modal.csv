@@ -1,0 +1,3 @@
+Name,Consider Max Freq?,Max Frequency,Damping Type,Constant Damping,Interpolated By,Interpolated Time Value,Interpolated Damping,Proportional By,Mass Coefficient,Stiffness Coefficient,Proportional Time Value 1,Proportional Damping 1,Proportional Time Value 2,Proportional Damping 2,Mode For Ratio,Overwrite Mode,Overwrite Damping
+RSA,,,Constant,0.05,,,,,,,,,,,,,
+RSX,,,Constant,0.05,,,,,,,,,,,,,
