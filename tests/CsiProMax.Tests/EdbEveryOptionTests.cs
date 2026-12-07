@@ -62,7 +62,12 @@ static class EdbEveryOptionTests
         ("define_section_cut analysis", """define_group|{"name":"CPM-SCG","color":"Red"};;assign_group_data|{"group":"CPM-SCG","objects":["{BEAM:LVL 03-TOC}"]};;define_section_cut|{"name":"CPM-SC1","group":"CPM-SCG","result_type":"Analysis"}"""),
         ("define_section_cut design at a user location", """define_group|{"name":"CPM-SCG2","color":"Red"};;assign_group_data|{"group":"CPM-SCG2","objects":["{BEAM:LVL 03-TOC}"]};;define_section_cut|{"name":"CPM-SC2","group":"CPM-SCG2","result_type":"Design","user_location":true,"x":1,"y":2,"z":3,"rot_z":30}"""),
         ("define_section_cut delete", """define_group|{"name":"CPM-SCG3","color":"Red"};;assign_group_data|{"group":"CPM-SCG3","objects":["{BEAM:LVL 03-TOC}"]};;define_section_cut|{"name":"CPM-SC3","group":"CPM-SCG3"};;SAVE;;define_section_cut|{"name":"CPM-SC3","delete":true}"""),
-        ("define_stories rename, master, similar, splice, colour", "STORIES"),
+        // One option a case (Ehab 2026-12-07): the rename (S03) and master and similar stories (00-base's fields) are
+        // written; a splice story and a story's colour have no save of the program's own and are named.
+        ("define_stories rename", "STORIES:rename"),
+        ("define_stories master and similar", "STORIES:master"),
+        ("define_stories splice", "STORIES:splice"),
+        ("define_stories colour", "STORIES:color"),
         ("frame_section_to_sd copy", """frame_section_to_sd|{"name":"D900","convert":false}"""),
         ("frame_section_to_sd convert", """add_section|{"name":"CPM-SDC","kind":"beam","depth":0.6,"width":0.3,"material":"C 50MPa"};;SAVE;;frame_section_to_sd|{"name":"CPM-SDC","convert":true}"""),
         ("join_frames", """add_beams|{"lines":[[1080,1080,1084,1080],[1084,1080,1088,1080]],"stories":["LVL 03-TOC"],"section":"D900"}=>J;;SAVE;;join_frames|{"objects":["{J}","{J2}"]}"""),
@@ -169,7 +174,7 @@ static class EdbEveryOptionTests
             var refusedOk = false;
             try
             {
-                var list = steps == "STORIES" ? new[] { StoriesStep(engine.Model) } : steps.Split(";;");
+                var list = steps.StartsWith("STORIES:", StringComparison.Ordinal) ? new[] { StoriesStep(engine.Model, steps["STORIES:".Length..]) } : steps.Split(";;");
                 foreach (var raw in list)
                 {
                     var step = raw.Trim();
@@ -235,19 +240,20 @@ static class EdbEveryOptionTests
         return [];
     }
 
-    // Every story kept, with the top story renamed, coloured and similar to the story under it, that story a master story,
-    // and the first story above the base a splice story: one define_stories call with each of its options, on any model.
-    private static string StoriesStep(StructuralModel m)
+    // Every story kept, with one option of Story Data changed: the top story renamed, the story under it a master story
+    // and the top similar to it, the first story above the base a splice story, or the top story coloured.
+    private static string StoriesStep(StructuralModel m, string option)
     {
         var stories = new JsonArray();
         var top = m.Stories[^1].Name;
         var master = m.Stories.Count > 2 ? m.Stories[^2].Name : null;
         foreach (var s in m.Stories.Skip(1))
         {
-            var o = new JsonObject { ["name"] = s.Name == top ? "CPM-ROOF" : s.Name, ["height"] = s.Height, ["was"] = s.Name };
-            if (s.Name == top) { o["color"] = "#ff8000"; if (master is not null) o["similar_to"] = master; }
-            if (s.Name == master) o["master"] = true;
-            if (s == m.Stories[1]) { o["splice"] = true; o["splice_height"] = 0.5 * s.Height; }
+            var o = new JsonObject { ["name"] = s.Name == top && option == "rename" ? "CPM-ROOF" : s.Name, ["height"] = s.Height, ["was"] = s.Name };
+            if (s.Name == top && option == "color") o["color"] = "#ff8000";
+            if (s.Name == top && option == "master" && master is not null) o["similar_to"] = master;
+            if (s.Name == master && option == "master") o["master"] = true;
+            if (s == m.Stories[1] && option == "splice") { o["splice"] = true; o["splice_height"] = 0.5 * s.Height; }
             stories.Add(o);
         }
         return "define_stories|" + new JsonObject { ["stories"] = stories }.ToJsonString();
