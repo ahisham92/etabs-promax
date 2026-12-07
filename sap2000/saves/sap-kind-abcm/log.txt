@@ -1,0 +1,47 @@
+S00-A1-solid from S00-26 OpenFile=0
+solid props before: 1 Solid1
+new joints 26,30,33,34,35,45,58,59
+SolidObj.AddByPoint(8 joints,Solid1)=0 name=1
+Save=0
+S00-M1-cable-section from S00-26 OpenFile=0
+PropCable.SetProp(CAB1,A992Fy50,0.001)=0
+Save=0
+S00-M2-cable from S00-M1 OpenFile=0
+CableObj.AddByCoord(joint 76 (10.8,10.8,0) -> +5 m X, CAB1)=0 name=1
+cable points I=76 J=26
+Save=0
+S00-C1-refline from S00-26 OpenFile=0
+General Reference Line 01 - General fields rc 0 keys GRLName,CoordSys,DiscLength,DiscAngle,Color,Visible Set=0
+General Reference Line 02 - Plan Points fields rc 0 keys GRLName,X,Y,CurveType,Radius,CurveLength,AngleSym,SlopeRate,NumContPts,NumDiscPts,CurveOrder,BezierPar,BSplinePar Set=0
+General Reference Line 03 - Elevation Points fields rc 0 keys GRLName,S,Z,CurveType,Radius,CurveLength,AngleSym,SlopeRate,NumContPts,NumDiscPts,CurveOrder,BezierPar,BSplinePar Set=0
+Apply=0 fatal 0 err 0 warn 0 info 0 log: ********** DATABASE IMPORT DEFINITION DATA ********** |  | SAP2000 Version 26.3.0 Interactive Database Import | Import Type and Options:   |      Elements Deleted from DB:   |      Other Items Deleted from DB:   |      Elements with Same Name in Model and DB:   |      Other Items with Same Name in Model and DB:   |      Elements (Except Links) in the Same Location:  Allow duplicates in the same location |      Link Elements in the Same Location:  Allow duplicates in the same location |      Items With Same Name in a DB Table:  Overwrite previous item |      Import Control for Errors:  Abort import after 20 errors |      Import Control for Warnings:  Abort import after 200 warnings |  | Import started at  | Import completed at 8:29:24 PM | Number of errors:  0 | Number of warnings:  0 | Number of informational messages:  0 |  |  | ********** DATABASE IMPORT SUMMARY LOG ********** |  | General Reference Line 01 - General Table:  1 of 1 records successfully read | General Reference Line 02 - Plan Points Table:  2 of 2 records successfully read | General Reference Line 03 - Elevation Points Table:  2 of 2 records successfully read |  |  |  | ********** DATABASE IMPORT DETAILED LOG ********** |  | General Reference Line 01 - General Table:  1 of 1 records successfully read | General Reference Line 02 - Plan Points Table:  2 of 2 records successfully read | General Reference Line 03 - Elevation Points Table:  2 of 2 records successfully read | 
+Save=0
+$2k lines:    GRLName="BTN REF"   CoordSys=GLOBAL   DiscLength=3   DiscAngle=5   Color=Magenta   Visible=Yes ||    GRLName="BTN REF"   X=1   Y=28.755   CurveType=None ||    GRLName="BTN REF"   X=6   Y=28.755   CurveType=None ||    GRLName="BTN REF"   S=0   Z=0   CurveType=None ||    GRLName="BTN REF"   S=5   Z=0   CurveType=None
+P01-B1-tendon-section from P01 OpenFile=0
+tendon sections before 0
+materials: tendon=A615Gr60 steel=A992Fy50
+PropTendon.SetProp(TEN1,A615Gr60,1 (loads),0.000987)=1
+Save=0
+(first try: material type 6 is Rebar, A615Gr60 -> SetProp 1; redone below on a fresh copy)
+P01-B1-tendon-section from P01 OpenFile=0
+tendon material in model: A416Gr270
+PropTendon.SetProp(TEN1,A416Gr270,1,0.000987)=0
+tendon sections now 1 TEN1
+Save=0
+P01-B2-tendon from P01-B1 OpenFile=0
+PointObj.AddCartesian(42,30,20)=0 name=7293; JointI=2 at (40,30,20)
+Connectivity - Tendon Set=0
+Tendon Section Assignments Set=0
+Tendon Layout Data 01 - General Set=0
+Tendon Layout Data 02 - Segments Set=0
+Apply=0 fatal 0 err 0 warn 0 info 0 log: SUMMARY LOG ********** |  | Connectivity - Tendon Table:  1 of 1 records successfully read | Tendon Layout Data 01 - General Table:  1 of 1 records successfully read | Tendon Layout Data 02 - Segments Table:  2 of 2 records successfully read | Tendon Section Assignments Table:  1 of 1 records successfully read |  |  |  | ********** DATABASE IMPORT DETAILED LOG ********** |  | Connectivity - Tendon Table:  1 of 1 records successfully read | Tendon Layout Data 01 - General Table:  1 of 1 records successfully read | Tendon Layout Data 02 - Segments Table:  2 of 2 records successfully read | Tendon Section Assignments Table:  1 of 1 records successfully read | 
+tendons now 1 TX1
+Save=0
+$2k:    Tendon=TX1   JointI=2   JointJ=7293 ||    Tendon=TX1   MaxDiscLen=1.524   LoadGroup=ALL ||    Tendon=TX1   SegType="Start of Tendon"   XGlobal=40   YGlobal=30   ZGlobal=20 ||    Tendon=TX1   SegType=Linear   XGlobal=42   YGlobal=30   ZGlobal=20 ||    Tendon=TX1   TendonSect=TEN1
+P01-J1-lane from P01 OpenFile=0
+Lane Definition Data rc 0 keys Lane,LaneFrom,LayoutLine,Station,LaneType,Frame,Width,Offset,Radius,LoadGroup,DiscAlong,DiscAcross,DiscSpan,DiscSpanFac,DiscLane,DiscLaneFac,LeftType,RightType,Color,Notes
+Set=0
+Apply=0 fatal 0 err 0 warn 0 info 0 log: SUMMARY LOG ********** |  | Lane Definition Data Table:  1 of 1 records successfully read |  |  |  | ********** DATABASE IMPORT DETAILED LOG ********** |  | Lane Definition Data Table:  1 of 1 records successfully read | 
+Save=0
+$2k:    Lane="BTN LANE"   LaneFrom=Frame   Frame=1002   Width=2.5   Offset=1   LoadGroup=Default   DiscAlong=3   DiscAcross=3   DiscSpan=Yes   DiscSpanFac=4   DiscLane=Yes   DiscLaneFac=10   LeftType=Interior   RightType=Interior   Color=Red
+Copied from sap-kinds-am (made earlier today, same method, logged there): S02 -> P01-A1-solid, S03 -> P01-A2-solid-on-area, C01 -> P01-M1-cable-section, C02 -> P01-M2-cable, R01 -> P01-C1-refline, T01 -> S00-B2-tendon, L01 -> S00-J1-lane
