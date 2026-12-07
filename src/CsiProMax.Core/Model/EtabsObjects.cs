@@ -264,11 +264,24 @@ public static class EtabsObjects
         // A group keeps its objects through a story's rename (GROUP "G" LINE "B1" "Story2" names the story): a member
         // left under the old name was on no story, and the save's read-back refused the rename (0.4.113 every-option test
         // on 00-base, define_stories rename after a section cut's group, Ehab 2026-12-07).
-        if (renamed.Count > 0)
-            foreach (var raw in m.Passthrough.Where(r => r.Heading == GroupDefs.Heading))
-                for (var i = 0; i < raw.Lines.Count; i++)
-                    if (E2k.E2kText.Tokenize(raw.Lines[i]) is { Count: 5 } t && t[0] == "GROUP" && renamed.TryGetValue(E2k.E2kText.Unquote(t[4]), out var to))
-                        raw.Lines[i] = "  " + E2k.E2kText.Line([.. t.Take(4), E2k.E2kText.Quote(to)]);
+        // A design overwrite of an object on a story (PIERDATA "C4" "ROOF-TOC" ..., CONCRETEDATA "D7" "ROOF-TOC" ...) names
+        // the story the same way: the run copy's ROOF-TOC renamed left 26 PIERDATA and 61 CONCRETEDATA lines behind.
+        if (renamed.Count == 0) return;
+        static bool Groups(string heading) => heading.Trim() == GroupDefs.Heading;
+        static bool Overwrites(string heading) => heading.Trim().EndsWith("OVERWRITES", StringComparison.OrdinalIgnoreCase);
+        void Follow(List<string> lines, bool groups)
+        {
+            for (var i = 0; i < lines.Count; i++)
+            {
+                var t = E2k.E2kText.Tokenize(lines[i]);
+                var at = groups ? (t.Count == 5 && t[0] == "GROUP" ? 4 : -1) : (t.Count >= 3 && t[0].EndsWith("DATA", StringComparison.Ordinal) ? 2 : -1);
+                if (at < 0 || !renamed.TryGetValue(E2k.E2kText.Unquote(t[at]), out var to)) continue;
+                t[at] = E2k.E2kText.Quote(to);
+                lines[i] = "  " + E2k.E2kText.Line(t);
+            }
+        }
+        foreach (var raw in m.Passthrough.Where(r => Groups(r.Heading) || Overwrites(r.Heading))) Follow(raw.Lines, Groups(raw.Heading));
+        foreach (var (heading, lines) in m.UnparsedLines.Where(kv => Groups(kv.Key) || Overwrites(kv.Key))) Follow(lines, Groups(heading));
     }
 
     /// <summary>After story heights change: a curve's points (in global coordinates, as ETABS keeps them) go to its story's
