@@ -47,7 +47,29 @@ public static class SdbSave
         OneRowPerJoint(now);
         ColumnRebar(opened, target, now);
         OffsetsWithLength(was, now);
+        NoOrphanCompanions(now);
         return Save(file, Path.GetFileNameWithoutExtension(source), was, now, output);
+    }
+
+    /// <summary>SAP2000's rows that go with a section and nothing else (its time-dependent row), and the section's own table.</summary>
+    static readonly (string Companion, string Key, string Owner, string OwnerKey)[] Companions =
+    [
+        ("FRAME SECTION PROPERTIES 13 - TIME DEPENDENT", "SectionName", "FRAME SECTION PROPERTIES 01 - GENERAL", "SectionName"),
+        ("AREA SECTION PROPERTY - TIME DEPENDENT", "Section", "AREA SECTION PROPERTIES", "Section"),
+    ];
+
+    /// <summary>A companion row of a section the Engine no longer has goes with it: the Engine keeps the file's
+    /// time-dependent rows as the file had them, so a section renamed after a save (CPM-B300 to CPM-B350) left its old
+    /// row behind, and the read-back found it only in the Engine (0.4.113 SAP2000 report bug 5, Ehab 2026-12-07). SAP2000
+    /// keeps the row with the section; the new name's row is SAP2000's own default, as for any new section.</summary>
+    public static void NoOrphanCompanions(Dictionary<string, List<Dictionary<string, string>>> now)
+    {
+        foreach (var (companion, key, owner, ownerKey) in Companions)
+        {
+            if (!now.TryGetValue(companion, out var rows) || !now.TryGetValue(owner, out var owners)) continue;
+            var have = owners.Select(r => S(r, ownerKey)).ToHashSet(StringComparer.Ordinal);
+            rows.RemoveAll(r => !have.Contains(S(r, key)));
+        }
     }
 
     static long EdbTendonKind(string type) => type.Trim().ToLowerInvariant() switch
