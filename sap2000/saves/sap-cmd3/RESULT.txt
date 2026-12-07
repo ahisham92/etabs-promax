@@ -1,0 +1,16 @@
+sap-cmd3 - SAP2000 26.3, 2026-12-06 ~14:45 UTC (PC operator), API only. Bases: pile = sap-cmd\base\P01.sdb, D19011 = sap-cmd\base\S00-26.sdb (fresh copy per E0x).
+Each chain: a = add first item + save, b = add second + save, c = delete the first (not the last in list) + save. All .$2k written by SAP2000 on save.
+OpenFile returned 1 on every fresh copy (the model still opened: right file name, edits and saves worked).
+E01 pile: concrete 35/45. Frames before: FSEC1..CONCRETE PILE 1200 (12).
+  PropFrame.SetRectangle("CPM-DEL1","35/45",0.5,0.3,-1,"","") = 0; Save E01a = 0
+  SetRectangle("CPM-DEL2","35/45",0.6,0.3) = 0; Save E01b = 0
+  PropFrame.Delete("CPM-DEL1") = 0 -> list ends ...,CONCRETE PILE 1200,CPM-DEL2; Save E01c = 0
+E02 pile: areas before: SLAB 350 MM.
+  PropArea.SetShell_1("CPM-SDEL1",1,true,"35/45",0,0.25,0.25,-1,"","") = 0; Save E02a = 0
+  SetShell_1("CPM-SDEL2",1,true,"35/45",0,0.3,0.3,...) = 0; Save E02b = 0
+  PropArea.Delete("CPM-SDEL1") = 0 -> SLAB 350 MM,CPM-SDEL2; Save E02c = 0
+E03 D19011: concrete 4000Psi. 15 frame sections before (last B1200X800RC).
+  SetRectangle CPM-DEL1 (0.5x0.3) = 0, E03a 0; CPM-DEL2 (0.6x0.3) = 0, E03b 0; Delete CPM-DEL1 = 0 (16 left, last CPM-DEL2), E03c 0
+E04 D19011: areas before: C50 0.600, C40 0.300.
+  SetShell_1 CPM-SDEL1 (0.25) = 0, E04a 0; CPM-SDEL2 (0.3) = 0, E04b 0; Delete CPM-SDEL1 = 0 -> C50 0.600,C40 0.300,CPM-SDEL2, E04c 0
+Units are the model's present units (pile Tonf m C; D19011 as opened).
