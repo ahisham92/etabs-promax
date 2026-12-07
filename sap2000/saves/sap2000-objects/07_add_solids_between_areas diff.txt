@@ -1,0 +1,38 @@
+537a538,545
+>    Solid=6   Joint1=2   Joint2=169   Joint3=170   Joint4=171   Joint5=172   Joint6=173   Joint7=174   Joint8=175   GUID=4c613727-4172-46c4-b99c-e1813d48bf07
+>    Solid=7   Joint1=169   Joint2=4   Joint3=171   Joint4=176   Joint5=173   Joint6=177   Joint7=175   Joint8=178   GUID=4c613727-4172-46c4-b99c-e1813d48bf07
+>    Solid=8   Joint1=170   Joint2=171   Joint3=8   Joint4=179   Joint5=174   Joint6=175   Joint7=180   Joint8=181   GUID=4c613727-4172-46c4-b99c-e1813d48bf07
+>    Solid=9   Joint1=171   Joint2=176   Joint3=179   Joint4=6   Joint5=175   Joint6=178   Joint7=181   Joint8=182   GUID=4c613727-4172-46c4-b99c-e1813d48bf07
+>    Solid=10   Joint1=172   Joint2=173   Joint3=174   Joint4=175   Joint5=9   Joint6=183   Joint7=184   Joint8=185   GUID=4c613727-4172-46c4-b99c-e1813d48bf07
+>    Solid=11   Joint1=173   Joint2=177   Joint3=175   Joint4=178   Joint5=183   Joint6=10   Joint7=185   Joint8=186   GUID=4c613727-4172-46c4-b99c-e1813d48bf07
+>    Solid=12   Joint1=174   Joint2=175   Joint3=180   Joint4=181   Joint5=184   Joint6=185   Joint7=12   Joint8=187   GUID=4c613727-4172-46c4-b99c-e1813d48bf07
+>    Solid=13   Joint1=175   Joint2=178   Joint3=181   Joint4=182   Joint5=185   Joint6=186   Joint7=187   Joint8=11   GUID=4c613727-4172-46c4-b99c-e1813d48bf07
+1047a1056,1074
+>    Joint=169   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2   Y=0   Z=3   SpecialJt=No   GUID=118c3ae2-f819-4d58-86f3-40e9bf0d6336
+>    Joint=170   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0   Y=2   Z=3   SpecialJt=No   GUID=9a632a08-2564-4408-b1a8-d4896d9a2f16
+>    Joint=171   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2   Y=2   Z=3   SpecialJt=No   GUID=0dbd8d69-6ef4-49a5-abe6-14cc4c7b6b99
+>    Joint=172   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0   Y=0   Z=3.5   SpecialJt=No   GUID=91ff6d9d-2d2a-4d3b-a21a-8823a65466d7
+>    Joint=173   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2   Y=0   Z=3.5   SpecialJt=No   GUID=40da737c-6b6f-46c3-96d5-293f70b79b2b
+>    Joint=174   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0   Y=2   Z=3.5   SpecialJt=No   GUID=14c77997-340c-48c2-8f58-47de0857a115
+>    Joint=175   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2   Y=2   Z=3.5   SpecialJt=No   GUID=011dee12-7aa3-4985-8de3-c18fbdb8bca1
+>    Joint=176   CoordSys=GLOBAL   CoordType=Cartesian   XorR=4   Y=2   Z=3   SpecialJt=No   GUID=db390c3b-df75-4512-9b2a-368ab3152edc
+>    Joint=177   CoordSys=GLOBAL   CoordType=Cartesian   XorR=4   Y=0   Z=3.5   SpecialJt=No   GUID=c7ac23c7-464d-439a-a5b4-b6486c4102c1
+>    Joint=178   CoordSys=GLOBAL   CoordType=Cartesian   XorR=4   Y=2   Z=3.5   SpecialJt=No   GUID=0516b9b6-d3e4-4f50-8e17-8b7f800c8dc1
+>    Joint=179   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2   Y=4   Z=3   SpecialJt=No   GUID=0011bbd4-86a0-4cf5-a527-1df64ceffd31
+>    Joint=180   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0   Y=4   Z=3.5   SpecialJt=No   GUID=f2400bb2-da13-43c8-8f62-ff3636c6da36
+>    Joint=181   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2   Y=4   Z=3.5   SpecialJt=No   GUID=3e86ad1e-cf96-4717-b415-23c483aa5853
+>    Joint=182   CoordSys=GLOBAL   CoordType=Cartesian   XorR=4   Y=4   Z=3.5   SpecialJt=No   GUID=648e8ebb-feed-4870-8214-bb06f5964ce0
+>    Joint=183   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2   Y=0   Z=4   SpecialJt=No   GUID=1b598a4a-2601-4e8c-a7d0-cc8d257099b4
+>    Joint=184   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0   Y=2   Z=4   SpecialJt=No   GUID=f987074a-6b78-4fc8-b2d8-924642b9d328
+>    Joint=185   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2   Y=2   Z=4   SpecialJt=No   GUID=8179048f-b356-4aa3-9185-4321534d86a8
+>    Joint=186   CoordSys=GLOBAL   CoordType=Cartesian   XorR=4   Y=2   Z=4   SpecialJt=No   GUID=0245e9c2-b58b-4d13-bb82-8f09fca27561
+>    Joint=187   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2   Y=4   Z=4   SpecialJt=No   GUID=fbe34995-b392-4f65-818b-64c849b072e3
+1232a1260,1267
+>    Solid=6   SolidProp=Solid1
+>    Solid=7   SolidProp=Solid1
+>    Solid=8   SolidProp=Solid1
+>    Solid=9   SolidProp=Solid1
+>    Solid=10   SolidProp=Solid1
+>    Solid=11   SolidProp=Solid1
+>    Solid=12   SolidProp=Solid1
+>    Solid=13   SolidProp=Solid1

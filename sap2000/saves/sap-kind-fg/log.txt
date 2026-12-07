@@ -1,0 +1,27 @@
+F01 OpenFile=0
+F01 frame 279 before I=False,False,False,False,True,True J=False,False,False,False,False,False
+F01 FrameObj.SetReleases(279, I M2 M3)=0
+F01 after I=False,False,False,False,True,True J=False,False,False,False,False,False
+F01 Save=0
+F01 NOTE: frame 279 already had I-end M2+M3 released in S00 (no change made by the call)
+F03 OpenFile=0
+F03 form: Define > Coordinate Systems/Grids > GLOBAL > Modify/Show System, Z ordinate 18.4 -> 18.9 (Glue to Grid Lines unchecked), OK, OK
+F03 Save=0
+F03 readback CoordSys=GLOBAL; AxisDir=Z; GridID=; XRYZCoord=0; LineType=Primary; LineColor=Gray8Dark; Visible=Yes; BubbleLoc=End; AllVisible=; BubbleSize=
+F03 readback CoordSys=GLOBAL; AxisDir=Z; GridID=; XRYZCoord=11.6; LineType=Primary; LineColor=Gray8Dark; Visible=Yes; BubbleLoc=End; AllVisible=; BubbleSize=
+F03 readback CoordSys=GLOBAL; AxisDir=Z; GridID=; XRYZCoord=18.9; LineType=Primary; LineColor=Gray8Dark; Visible=Yes; BubbleLoc=End; AllVisible=; BubbleSize=
+F02 OpenFile=0
+F02 frame 60 points I=11319 J=21 angle=180
+F02 joint 21 before (43.2,18.844898,18.4)
+F02 SetSelected=0 EditGeneral.Move(0,0,0.5)=0
+F02 joint 21 after (43.2,18.844898,18.9)
+F02 Save=0
+G01 OpenFile=0
+G01 joints before 7458; 4643 rc 0 (10.8,9.9183677,11.6); 4644 rc 0 (10.8,10.8,11.6) dist 0.8816323000000015
+G01 EditPoint.Merge(tol 0.8826323000000015)=0 merged n=1 names=4643
+G01 joints after 7457; 4643 exists=True 4644 exists=False
+G01 kept joint 4643 at (10.8,9.9183677,11.6)
+G01 Save=0
+G02 OpenFile=0
+G02 free joint 212 (35.310147,24.300048999999998,18.4) DeleteSpecialPoint=0 joints 7458 -> 7457
+G02 Save=0

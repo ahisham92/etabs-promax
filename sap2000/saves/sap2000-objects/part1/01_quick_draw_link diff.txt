@@ -1,0 +1,54 @@
+﻿==================== TABLE:  "CONNECTIVITY - LINK"
+--- BEFORE (00_base.$2k)
+(table not in file)
+--- AFTER (01_quick_draw_link.$2k)
+TABLE:  "CONNECTIVITY - LINK"
+   Link=1   JointI=1   JointJ=7   GUID=2e99bfeb-a602-4044-b0df-1959a66b2f1e
+   Link=2   JointI=7   JointJ=5   GUID=b01eb50c-7226-4bd3-ac24-8ad6dc60eb51
+
+==================== TABLE:  "JOINT COORDINATES"
+--- BEFORE (00_base.$2k)
+TABLE:  "JOINT COORDINATES"
+   Joint=1   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0   Y=0   Z=0   SpecialJt=No   GUID=c3f5cc23-88c8-407d-b771-d81d211f8761
+   Joint=2   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0   Y=0   Z=3   SpecialJt=No   GUID=0940d9d7-e611-470a-abf7-768e7f974016
+   Joint=3   CoordSys=GLOBAL   CoordType=Cartesian   XorR=4   Y=0   Z=0   SpecialJt=No   GUID=149a5832-7a79-4368-84b9-14c2d71fb7fd
+   Joint=4   CoordSys=GLOBAL   CoordType=Cartesian   XorR=4   Y=0   Z=3   SpecialJt=No   GUID=63bb3441-5613-4a2b-987d-1ac8fa92ce0e
+   Joint=5   CoordSys=GLOBAL   CoordType=Cartesian   XorR=4   Y=4   Z=0   SpecialJt=No   GUID=aff56fbe-d01d-44ed-a47a-942b7d568eaf
+   Joint=6   CoordSys=GLOBAL   CoordType=Cartesian   XorR=4   Y=4   Z=3   SpecialJt=No   GUID=cff492aa-a77f-4bf0-9ac8-55345df6f414
+   Joint=7   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0   Y=4   Z=0   SpecialJt=No   GUID=371d3c7d-842e-40e0-afa8-7df47960850f
+   Joint=8   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0   Y=4   Z=3   SpecialJt=No   GUID=618c843e-3d52-4098-b743-e2f11551ab2e
+   Joint=9   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0   Y=0   Z=4   SpecialJt=No   GUID=7994b81e-338d-4aa6-9901-733f28ae41bf
+   Joint=10   CoordSys=GLOBAL   CoordType=Cartesian   XorR=4   Y=0   Z=4   SpecialJt=No   GUID=ce404c7a-7f39-43b3-b711-b3db9fe40852
+   Joint=11   CoordSys=GLOBAL   CoordType=Cartesian   XorR=4   Y=4   Z=4   SpecialJt=No   GUID=4dad7aab-7abf-403c-987d-1e35fc5f8f81
+   Joint=12   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0   Y=4   Z=4   SpecialJt=No   GUID=b476f7a4-9632-4de2-bfc1-e79f723a9808
+   Joint=13   CoordSys=GLOBAL   CoordType=Cartesian   XorR=8   Y=0   Z=0   SpecialJt=No   GUID=226da66b-dcb2-404d-936c-4271e6935761
+   Joint=14   CoordSys=GLOBAL   CoordType=Cartesian   XorR=8   Y=4   Z=0   SpecialJt=No   GUID=55d602e1-d988-4fac-9cc5-81e170e20029
+   Joint=15   CoordSys=GLOBAL   CoordType=Cartesian   XorR=9   Y=0   Z=0   SpecialJt=No   GUID=2a70bae3-680c-45a8-b475-8e6ee49870a2
+   Joint=16   CoordSys=GLOBAL   CoordType=Cartesian   XorR=9   Y=4   Z=0   SpecialJt=No   GUID=a7832ab6-7a05-4ebb-a8c4-ebd4d0706d80
+--- AFTER (01_quick_draw_link.$2k)
+TABLE:  "JOINT COORDINATES"
+   Joint=1   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0   Y=0   Z=0   SpecialJt=Yes   GUID=c3f5cc23-88c8-407d-b771-d81d211f8761
+   Joint=2   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0   Y=0   Z=3   SpecialJt=No   GUID=0940d9d7-e611-470a-abf7-768e7f974016
+   Joint=3   CoordSys=GLOBAL   CoordType=Cartesian   XorR=4   Y=0   Z=0   SpecialJt=No   GUID=149a5832-7a79-4368-84b9-14c2d71fb7fd
+   Joint=4   CoordSys=GLOBAL   CoordType=Cartesian   XorR=4   Y=0   Z=3   SpecialJt=No   GUID=63bb3441-5613-4a2b-987d-1ac8fa92ce0e
+   Joint=5   CoordSys=GLOBAL   CoordType=Cartesian   XorR=4   Y=4   Z=0   SpecialJt=Yes   GUID=aff56fbe-d01d-44ed-a47a-942b7d568eaf
+   Joint=6   CoordSys=GLOBAL   CoordType=Cartesian   XorR=4   Y=4   Z=3   SpecialJt=No   GUID=cff492aa-a77f-4bf0-9ac8-55345df6f414
+   Joint=7   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0   Y=4   Z=0   SpecialJt=Yes   GUID=371d3c7d-842e-40e0-afa8-7df47960850f
+   Joint=8   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0   Y=4   Z=3   SpecialJt=No   GUID=618c843e-3d52-4098-b743-e2f11551ab2e
+   Joint=9   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0   Y=0   Z=4   SpecialJt=No   GUID=7994b81e-338d-4aa6-9901-733f28ae41bf
+   Joint=10   CoordSys=GLOBAL   CoordType=Cartesian   XorR=4   Y=0   Z=4   SpecialJt=No   GUID=ce404c7a-7f39-43b3-b711-b3db9fe40852
+   Joint=11   CoordSys=GLOBAL   CoordType=Cartesian   XorR=4   Y=4   Z=4   SpecialJt=No   GUID=4dad7aab-7abf-403c-987d-1e35fc5f8f81
+   Joint=12   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0   Y=4   Z=4   SpecialJt=No   GUID=b476f7a4-9632-4de2-bfc1-e79f723a9808
+   Joint=13   CoordSys=GLOBAL   CoordType=Cartesian   XorR=8   Y=0   Z=0   SpecialJt=No   GUID=226da66b-dcb2-404d-936c-4271e6935761
+   Joint=14   CoordSys=GLOBAL   CoordType=Cartesian   XorR=8   Y=4   Z=0   SpecialJt=No   GUID=55d602e1-d988-4fac-9cc5-81e170e20029
+   Joint=15   CoordSys=GLOBAL   CoordType=Cartesian   XorR=9   Y=0   Z=0   SpecialJt=No   GUID=2a70bae3-680c-45a8-b475-8e6ee49870a2
+   Joint=16   CoordSys=GLOBAL   CoordType=Cartesian   XorR=9   Y=4   Z=0   SpecialJt=No   GUID=a7832ab6-7a05-4ebb-a8c4-ebd4d0706d80
+
+==================== TABLE:  "LINK PROPERTY ASSIGNMENTS"
+--- BEFORE (00_base.$2k)
+(table not in file)
+--- AFTER (01_quick_draw_link.$2k)
+TABLE:  "LINK PROPERTY ASSIGNMENTS"
+   Link=1   LinkProp=LIN1   LinkFDProp=None   PropMod=1
+   Link=2   LinkProp=LIN1   LinkFDProp=None   PropMod=1
+

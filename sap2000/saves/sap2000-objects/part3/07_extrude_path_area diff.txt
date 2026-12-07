@@ -1,0 +1,19 @@
+Diff of 07_extrude_path_area.$2k against 06_extrude_path_frame.$2k, by table (first line dropped)
+
+=== CONNECTIVITY - SOLID: before 0 rows (table absent), after 2 rows
++    Solid=1   Joint1=2   Joint2=4   Joint3=8   Joint4=6   Joint5=123   Joint6=125   Joint7=127   Joint8=128   GUID=bac193a5-b5c3-4374-b86b-63af09b2a402
++    Solid=2   Joint1=123   Joint2=125   Joint3=127   Joint4=128   Joint5=124   Joint6=126   Joint7=129   Joint8=130   GUID=bac193a5-b5c3-4374-b86b-63af09b2a402
+
+=== JOINT COORDINATES: before 126 rows, after 130 rows
++    Joint=127   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0   Y=4   Z=6   SpecialJt=No   GUID=6e1553ba-56ab-4747-9e03-e1dfe1048e81
++    Joint=128   CoordSys=GLOBAL   CoordType=Cartesian   XorR=4   Y=4   Z=6   SpecialJt=No   GUID=6aa23bb3-4d24-48dc-82f8-113cf08ccec6
++    Joint=129   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2   Y=4   Z=8   SpecialJt=No   GUID=075df1b8-ef4a-40e2-a833-22312e8a29b5
++    Joint=130   CoordSys=GLOBAL   CoordType=Cartesian   XorR=6   Y=4   Z=8   SpecialJt=No   GUID=656eb6ac-65dd-413b-af77-671ca7de9455
+
+=== SOLID EDGE CONSTRAINT ASSIGNMENTS: before 0 rows (table absent), after 2 rows
++    Solid=1   Constrained=Yes
++    Solid=2   Constrained=Yes
+
+=== SOLID PROPERTY ASSIGNMENTS: before 0 rows (table absent), after 2 rows
++    Solid=1   SolidProp=Solid1
++    Solid=2   SolidProp=Solid1

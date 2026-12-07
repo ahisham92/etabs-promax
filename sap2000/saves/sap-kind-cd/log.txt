@@ -1,0 +1,25 @@
+N02 from P01 OpenFile=0; cases before (6): DEAD,MODAL,Live,Ft-x,Ft-y,Bollard
+N02 form: Define > Load Combinations > ULT > Convert Combos to Nonlinear Cases > 'Select Combos to Convert' list (COMB1,COMB2,SERV,ULT,ult 2), picked ULT, OK -> message '1 combo was selected and 1 combo was converted.' OK, OK
+cases after (7): DEAD,MODAL,Live,Ft-x,Ft-y,Bollard,ULT-NL
+combos after: ULT,ult 2,SERV,COMB1,COMB2 ; ULT still there=True
+NEW case ULT-NL type 2 subtype 1
+  loads: Load DEAD x1.2; Load Live x1.7
+  geometric nonlinearity 1 (0 none, 1 P-Delta, 2 P-Delta+large disp)
+  initial case 'None'
+ULT combo now: case ULT-NL x1
+N02 Save=0
+R03 from P01 OpenFile=0
+R03 General Reference Line 01 - General Set=0
+R03 General Reference Line 02 - Plan Points Set=0
+R03 General Reference Line 03 - Elevation Points Set=0
+R03 Apply=0 fatal 0 err 0 warn 0 info 0 SUMMARY LOG ********** |  | General Reference Line 01 - General Table:  1 of 1 records successfully read | General Reference Line 02 - Plan Points Table:  3 of 3 records successfully read | General Reference Line 03 - Elevation Points Table:  3 of 3 records successfully read |  |  |  | ********** DATABASE IMPORT DETAILED LOG ********** |  | General Reference Line 01 - General Table:  1 of 1 records successfully read | General Reference Line 02 - Plan Points Table:  3 of 3 records successfully read | General Reference Line 03 - Elevation Points Table:  3 of 3 records successfully read | 
+R03 Save=0
+R03 $2k: GRLName="BTN REF"   CoordSys=GLOBAL   DiscLength=3   DiscAngle=5   Color=Magenta   Visible=Yes || GRLName="BTN REF"   X=1   Y=28.755   CurveType=None || GRLName="BTN REF"   X=6   Y=28.755   CurveType=None || GRLName="BTN REF"   X=6   Y=33.755   CurveType=None || GRLName="BTN REF"   S=0   Z=0   CurveType=None || GRLName="BTN REF"   S=5   Z=0   CurveType=None || GRLName="BTN REF"   S=10.000000000000004   Z=0   CurveType=None
+R04 from P01 OpenFile=0
+R04 General Reference Line 01 - General Set=0
+R04 General Reference Line 02 - Plan Points Set=0
+R04 General Reference Line 03 - Elevation Points Set=0
+R04 Apply=0 fatal 0 err 0 warn 0 info 0 SUMMARY LOG ********** |  | General Reference Line 01 - General Table:  1 of 1 records successfully read | General Reference Line 02 - Plan Points Table:  2 of 2 records successfully read | General Reference Line 03 - Elevation Points Table:  2 of 2 records successfully read |  |  |  | ********** DATABASE IMPORT DETAILED LOG ********** |  | General Reference Line 01 - General Table:  1 of 1 records successfully read | General Reference Line 02 - Plan Points Table:  2 of 2 records successfully read | General Reference Line 03 - Elevation Points Table:  2 of 2 records successfully read | 
+R04 Save=0
+R04 $2k: GRLName="BTN REF"   CoordSys=GLOBAL   DiscLength=3   DiscAngle=5   Color=Magenta   Visible=Yes || GRLName="BTN REF"   X=1   Y=28.755   CurveType=None || GRLName="BTN REF"   X=6   Y=28.755   CurveType=None || GRLName="BTN REF"   S=0   Z=0   CurveType=None || GRLName="BTN REF"   S=5   Z=2   CurveType=None
+N03 (S00-26 copy): window Convert Combos to Nonlinear Cases on 'Total Dead' (first combo, Linear Add); message '1 combo was selected and 1 combo was converted.'; new case(s) Total Dead-NL [Total Dead-NL: Load OW x1; Load PARTITION x1; Load SDL x1; Load ST-D x1; geom 1] ; Total Dead now: case Total Dead-NL x1 ; Save=0

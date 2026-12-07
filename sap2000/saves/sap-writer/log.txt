@@ -1,0 +1,72 @@
+x001 PointObj.SetRestraint(14,pinned,Object)=0 | open=0 save=0 $2k=True
+x002 PointObj.SetRestraint(1,none)=0 | open=0 save=0 $2k=True
+x003 PointObj.SetRestraint(14,fixed)=0 | open=0 save=0 $2k=True
+x004 GroupDef.SetGroup(G2)=0 FrameObj.SetGroupAssign(31,G2)=0 PointObj.SetGroupAssign(14,G2)=0 AreaObj.SetGroupAssign(1,G2)=0 | open=0 save=0 $2k=True
+x005 FrameObj.SetGroupAssign(31,ALL,Remove)=1 | open=0 save=0 $2k=True
+x006 PropArea.SetShell_1(SLAB250,1,True,4000Psi,0,0.25,0.25)=0 | open=0 save=0 $2k=True
+x007 PropArea.SetShell_1(SLAB250,...)=0 AreaObj.SetProperty(1,SLAB250)=0 | open=0 save=0 $2k=True
+x008 PropMaterial.AddMaterial(Concrete,United States,Customary,f'c 5000 psi)=0 name=5000Psi | open=0 save=0 $2k=True
+x009 SetMaterial(C50,Concrete)=0 SetMPIsotropic=0 SetWeightAndMass(1,24)=0 SetOConcrete_1=1 | open=0 save=0 $2k=True
+x010 SetMaterial(S355,Steel)=0 SetMPIsotropic=0 SetOSteel_1=0 | open=0 save=0 $2k=True
+x011 SetMaterial(B500,Rebar)=0 GetORebar_1=0 (defaults Fy 413685.4733709467 Fu 620528.2100564201 EFy 455054.02070804144 EFu 682581.0310620621 SS 1 Hys 1 hard 0.01 ult 0.09 slope -0.1 caltrans False) SetORebar_1(Fy 500000,Fu 550000, rest kept)=0 | open=0 save=0 $2k=True
+x012 SetMaterial(T1860,Tendon)=0 GetOTendon_1=0 (defaults Fy 1689905.1587203173 Fu 1861584.6301692603 SS 2 Hys 1 slope -0.1) SetOTendon_1(Fy 1674000,Fu 1860000, rest kept)=0 | open=0 save=0 $2k=True
+x013 EXC The program's cPropMaterial has no SetDampingBasic that takes these 7 values. | open=0 save=0 $2k=True
+x009 REDO SetMaterial(C50,Concrete)=0 SetMPIsotropic=0 SetWeightAndMass(1,24)=0 (defaults Fc 27579.031558063114 LW False Fcs 0 SS 2 Hys 2 eFc 0.0022191422176620207 eu 0.005 slope -0.1 fric 0 dil 0) SetOConcrete_1(exact)=1 SetOConcrete_1(FcsFactor 0, fric 0, dil 0 from defaults)=1 SetOConcrete_1(SS 2 Hys 2 defaults)=0 | open=0 save=0 $2k=True
+x013 PropMaterial.SetDamping(4000Psi,0.03,0,0,0,0) (SetDampingBasic not in 26.3 API)=0 | open=0 save=0 $2k=True
+x014 REFUSED table MATERIAL PROPERTIES 02 not listed (58 tables) | open=0 save=0 $2k=True
+x015 PropMaterial.Delete(A416Gr270)=0 | open=0 save=0 $2k=True
+x014 REDO TABLE Material Properties 02 - Basic Mechanical Properties 4000Psi UnitWeight 23.563121616185445->25 (fields Material,Temp,UnitWeight,UnitMass,E1,E2,E3,G12,G13,G23,U12,U13,U23,U14,U24,U34,U15,U25,U35,U45,U16,U26,U36,U46,U56,A1,A2,A3,A12,A13,A23) get=0 set=0 apply=0 fatal=0 err=0 warn=0 readback w=25 m=2.402769605589257 log=********** DATABASE IMPORT DEFINITION DATA **********  SAP2000 Version 26.3.0 Interactive Database Import Import Type and Options:        Elements Deleted from DB:        Other Items Deleted from DB:        Elements with Same Name in Model and DB:        Other Items with Same Name in Model and DB:        Elements (Except Links) in the Same Location:  Allow duplicates in the same location      Link Elements in the Same Location:  Allow duplicates in the same location      Items With Same Name in a DB Table:  Overwrite previous item      Import Control for Errors:  Abort import after 20 errors      Import Control for Warnings:  Abort import after 200 warnings  Import started at  Import completed at 4:30:03 PM Number of errors:  0 Number of warnings:  0 Number of informational messages:  0   ********** DATABASE IMPORT SUMMARY LOG **********  Material Properties 02 - Basic Mechanical Properties Table:  4 of 4 records successfully read    ********** DATABASE IMPORT DETAILED LOG **********  Material Properties 02 - Basic Mechanical Properties Table:  4 of 4 records successfully read | open=0 save=0 $2k=True
+x016 EXC The program's cPropRebar has no SetRebarProp that takes these 3 values. | open=0 save=0 $2k=True
+x017 PropFrame.SetRectangle(BM300x700,4000Psi,0.7,0.3)=0 SetRebarBeam(A615Gr60,A615Gr60,0.04,0.04,0,0,0,0)=0 | open=0 save=0 $2k=True
+x018 COL400 rebar read=0 (bar #9, tie #4, mat A615Gr60) SetRectangle(COL600,4000Psi,0.6,0.6)=0 SetRebarColumn(COL600,A615Gr60,A615Gr60,1 rect,1 ties,0.04,0,4,4,#9,#4,0.15,2,2,False)=0 | open=0 save=0 $2k=True
+x019 PropFrame.SetCircle(CIRC500,4000Psi,0.5)=0 | open=0 save=0 $2k=True
+x020 PropFrame.SetModifiers(COL400,[1,1,1,1,0.7,0.7,1,1])=0 | open=0 save=0 $2k=True
+x021 PropFrame.Delete(BM300x600) (unused)=0 | open=0 save=0 $2k=True
+x016 REDO PropRebar.SetProp(#20,0.000314,0.02) (SetRebarProp not in 26.3 API)=0 | open=0 save=0 $2k=True
+x022 LoadPatterns.SetSelfWTMultiplier(DEAD,1.1)=0 | open=0 save=0 $2k=True
+x023 LoadPatterns.Add(SDL,2 SuperDead,0,True)=0 | open=0 save=0 $2k=True
+x024 LoadPatterns.Delete(LIVE)=1 | open=0 save=0 $2k=True
+x025 StaticLinear.SetLoads(LIVE,2,[Load,Load],[LIVE,DEAD],[1,0.5])=0 | open=0 save=0 $2k=True
+x026 ModalEigen.SetCase(MODAL2)=0 SetNumberModes(MODAL2,20,1)=0 | open=0 save=0 $2k=True
+x027 LoadCases.Delete(MODAL)=0 | open=0 save=0 $2k=True
+x028 RespCombo.Add(COMB2,0)=0 SetCaseList(case DEAD 1.2)=0 (case LIVE 1.6)=0 | open=0 save=0 $2k=True
+x029 RespCombo.Add(ENV1,1 envelope)=0 SetCaseList(case DEAD 1)=0 (combo COMB1 1)=0 | open=0 save=0 $2k=True
+x030 RespCombo.SetCaseList(COMB1,case,LIVE,0.5)=0 list after: 0:DEADx1.2; 0:LIVEx0.5 | open=0 save=0 $2k=True
+x031 RespCombo.Delete(COMB1)=0 | open=0 save=0 $2k=True
+x032 SourceMass.SetMassSource(MSSRC2,T,T,T,IsDefault T,2,[DEAD,LIVE],[1,0.25])=0 SetDefault=0 default now MSSRC2 | open=0 save=0 $2k=True
+x033 PatternDef.SetPattern(JP2)=0 | open=0 save=0 $2k=True
+x034 Func.FuncRS.SetUser(RS2,3,[0,1,2],[0.5,1,0.3],0.05)=0 | open=0 save=0 $2k=True
+x035 Func.FuncTH.SetUser(TH2,3,[0,1,2],[0,1,0])=0 | open=0 save=0 $2k=True
+x036 Func.FuncPSD.SetUser(PSD2,2,[1,10],[0.1,0.2])=0 | open=0 save=0 $2k=True
+x037 Func.FuncSS.SetUser(SS2,2,[1,10],[1,2])=0 | open=0 save=0 $2k=True
+x038 SetProjectInfo(Client Name)=0 (Project Name)=0 (Engineer)=0 | open=0 save=0 $2k=True
+x039 Analyze.SetActiveDOF([T,F,T,F,T,F])=0 | open=0 save=0 $2k=True
+x042 PropSolid.SetProp(SOLID2,4000Psi,0,0,0,True)=0 | open=0 save=0 $2k=True
+x043 AreaObj.Delete(1)=0 | open=0 save=0 $2k=True
+x044a PointObj.AddCartesian(15,0,0)=0 name=28 | open=0 save=0 $2k=True
+x044 (from x044a) PointObj.DeleteSpecialPoint(28)=0 | open=0 save=0 $2k=True
+x040 TABLE Preferences - Dimensional fields [MergeTol,FineGrid,Nudge,SelectTol,SnapTol,SLineThick,PLineThick,MaxFont,MinFont,AutoZoom,ShrinkFact,TextFileLen] MergeTol 0.001->0.002; FineGrid 0.25->0.3; Nudge 0.25->0.4; SelectTol 3->4; SnapTol 12->13;  get=0 set=0 apply=0 fatal=0 err=0 warn=0 Preferences - Dimensional Table:  1 of 1 records successfully read Preferences - Dimensional Table:  1 of 1 records successfully read | open=0 save=0 $2k=True
+x041 TABLE Auto Wave 3 - Wave Characteristics - General fields [WaveChar,WaveType,KinFactor,SWaterDepth,WaveHeight,WavePeriod,WaveTheory,TheoryOrd] row0 [Default,From Theory,1,45,18,12,Linear,] added [Default,From Theory,1,45,5,9,Linear,] get=0 set=0 apply=0 fatal=0 err=0 warn=0  | open=0 save=0 $2k=True
+x045 FrameObj.SetReleases(31,M3 both ends,zero springs)=0 | open=0 save=0 $2k=True
+x046 FrameObj.SetInsertionPoint(31,8,False,True,[0,0,0],[0,0,0],Local)=0 | open=0 save=0 $2k=True
+x047 FrameObj.SetLocalAxes(31,30)=0 | open=0 save=0 $2k=True
+x048 FrameObj.SetModifiers(31,[1,1,1,1,0.35,0.35,1,1])=0 | open=0 save=0 $2k=True
+x049 FrameObj.SetEndLengthOffset(31,False,0.2,0.2,0.5)=0 | open=0 save=0 $2k=True
+x050 AreaObj.SetModifiers(1,[0.25 x6,1,1,1,1])=0 | open=0 save=0 $2k=True
+x051 AreaObj.SetLocalAxes(1,45)=0 | open=0 save=0 $2k=True
+x052 PointObj.SetLoadForce(14,DEAD,[10,0,-20,0,0,5],False,Global)=0 | open=0 save=0 $2k=True
+x053 PointObj.SetMass(14,[1,1,0,0,0,0],Object,False,False)=0 | open=0 save=0 $2k=True
+x054 PointObj.SetSpring(1,[1000,1000,5000,0,0,0],Object,False,False)=0 | open=0 save=0 $2k=True
+x055 (SAP2000 has no PointObj.SetDiaphragm; used constraint) ConstraintDef.SetDiaphragm(D1,Z,Global)=0 PointObj.SetConstraint(14,D1)=0 (15,D1)=0 | open=0 save=0 $2k=True
+x041 REDO TABLE Auto Wave 3 - Wave Characteristics - General fields [WaveChar,WaveType,KinFactor,SWaterDepth,WaveHeight,WavePeriod,WaveTheory,TheoryOrd] row0 [Default,From Theory,1,45,18,12,Linear,] added [WAVE2,From Theory,1,45,5,9,Linear,] get=0 set=0 apply=0 fatal=0 err=0 warn=0  | open=0 save=0 $2k=True
+x056 AreaObj.SetLoadUniform(1,LIVE,3,10 gravity,True,Global)=0 | open=0 save=0 $2k=True
+x057 FrameObj.SetLoadPoint(31,DEAD,1 force,10 gravity,0.5,20,Global,RelDist True,Replace True)=0 | open=0 save=0 $2k=True
+x058 FrameObj.SetLoadDistributed(31,LIVE,1,10,0,1,5,5,Global,RelDist True,Replace True)=0 | open=0 save=0 $2k=True
+x059 FrameObj.SetLoadTemperature(31,DEAD,1,20,no pattern,Replace True)=0 | open=0 save=0 $2k=True
+x060a CoordSys.SetCoordSys(CSYS2,1,2,3,10,20,30)=0 | open=0 save=0 $2k=True
+x060 (from x060a) CoordSys.Delete(CSYS2)=0 | open=0 save=0 $2k=True
+x061a GroupDef.SetGroup(G2)=0 | open=0 save=0 $2k=True
+x061 (from x061a) GroupDef.Delete(G2)=0 | open=0 save=0 $2k=True
+x062 G2 as x004: SetGroup=0 frame31=0 joint14=0 area1=0; fields get=0 [CutName,DefinedBy,Group,ResultType,DefaultLoc,GlobalX,GlobalY,GlobalZ,AngleA,AngleB,AngleC,AdvanceAxes,DesignType,DesignAngle,ElemSide,NumQuads] row [,Group,G2,Analysis,,,,,,,,,,,,] set=0 apply=0 fatal=0 err=0 warn=3 Import Control for Errors:  Abort import after 20 errors Section Cuts 1 - General Table:  1 of 1 records successfully read Section Cuts 1 - General Table:  1 of 1 records successfully read | open=0 save=0 $2k=True
+x062 REDO G2 as x004: SetGroup=0 frame31=0 joint14=0 area1=0; TABLE Section Cuts 1 - General row [SCUT1,Group,G2,Analysis,Yes,,,,,,,,,,,] set=0 apply=0 fatal=0 err=0 warn=3 Number of warnings:  3 Section Cuts 1 - General Table:  1 of 1 records successfully read *** Warning Message 1 *** *** Warning Message 2 *** *** Warning Message 3 *** Section Cuts 1 - General Table:  1 of 1 records successfully read | open=0 save=0 $2k=True
+x041 NOTE: WAVE2 row not kept by SAP2000 (x041.$2k has only Default) - treat as REFUSED

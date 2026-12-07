@@ -1,0 +1,7 @@
+m001 open=0 SetMaterial(U_Steel,1)=0 save=0
+m002 open=0 SetMaterial(U_Concrete,2)=0 save=0
+m003 open=0 SetMaterial(U_NoDesign,3)=0 save=0
+m004 open=0 SetMaterial(U_Aluminum,4)=0 save=0
+m005 open=0 SetMaterial(U_ColdFormed,5)=0 save=0
+m006 open=0 SetMaterial(U_Rebar,6)=0 save=0
+m007 open=0 SetMaterial(U_Tendon,7)=0 save=0

@@ -1,0 +1,6 @@
+﻿==================== TABLE:  "FOUNDATION PROPERTY DEFINITIONS"
+--- BEFORE (01b_quick_draw_link_plan.$2k)
+(table not in file)
+--- AFTER (02a_foundation_properties.$2k)
+TABLE:  "FOUNDATION PROPERTY DEFINITIONS"
+

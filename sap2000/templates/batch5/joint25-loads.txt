@@ -1,0 +1,7 @@
+SAP2000 26.3, copy of tpl-ugtopslab-truck1.sdb (opened as-is, present units not changed; SAP2000 status bar showed KN, m, C), PointObj.GetLoadForce("25", ItemType 0) ret=0
+all items: 4
+25	TRAFFIC-1	LcStep 0	GLOBAL	F1 0	F2 0	F3 -12.325278559027796	M1 0	M2 0	M3 0
+25	TRAFFIC-1	LcStep 0	GLOBAL	F1 0	F2 0	F3 -12.325278559027774	M1 0	M2 0	M3 0
+25	TRAFFIC-1	LcStep 0	GLOBAL	F1 0	F2 0	F3 -12.325278559027787	M1 0	M2 0	M3 0
+25	TRAFFIC-1	LcStep 0	GLOBAL	F1 0	F2 0	F3 -12.325278559027762	M1 0	M2 0	M3 0
+TRAFFIC-1 items: 4

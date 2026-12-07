@@ -1,0 +1,17 @@
+Diff of 06_extrude_path_frame.$2k against 05_extrude_path_joint.$2k, by table (first line dropped)
+
+=== AREA DESIGN PROCEDURES: before 74 rows, after 76 rows
++    Area=73   DesignProc="Concrete Shell Design"
++    Area=74   DesignProc="Concrete Shell Design"
+
+=== AREA SECTION ASSIGNMENTS: before 74 rows, after 76 rows
++    Area=73   Section=ASEC1   MatProp=Default
++    Area=74   Section=ASEC1   MatProp=Default
+
+=== CONNECTIVITY - AREA: before 74 rows, after 76 rows
++    Area=73   Joint1=2   Joint2=4   Joint3=125   Joint4=123   GUID=8d8b765b-9f45-4079-8c10-faf2dbfc0ac8
++    Area=74   Joint1=123   Joint2=125   Joint3=126   Joint4=124   GUID=392e21d1-6cf8-4f79-b89c-19f01f4b9f9f
+
+=== JOINT COORDINATES: before 124 rows, after 126 rows
++    Joint=125   CoordSys=GLOBAL   CoordType=Cartesian   XorR=4   Y=0   Z=6   SpecialJt=No   GUID=af925485-318a-4bcd-b275-a237642c188c
++    Joint=126   CoordSys=GLOBAL   CoordType=Cartesian   XorR=6   Y=0   Z=8   SpecialJt=No   GUID=7d9c58b6-5355-4fa7-97a7-aac935a514e1

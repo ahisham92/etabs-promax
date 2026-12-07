@@ -1,0 +1,131 @@
+Final result per variation (last line per id from log.txt; log.txt keeps every attempt in order).
+v001 OK Analysis Options Solver: Advanced -> Standard
+v002 OK Analysis Options Solver: Advanced -> Multithreaded (asked Multi-threaded)
+v003 OK Analysis Options SolverProc: Auto -> GUI Process
+v004 REFUSED ERR SolverProc (was Auto) Out of Process: Error Message 1 Table name: ANALYSIS OPTIONS Field name: SOLVERPROC Record: 1 SolverProc Out of Process not recognized; item skipped Analysis Options Table: 1 of 1 records successfully read
+v005 REFUSED ERR Force32Bit (was No) Yes not kept (stays No)
+v006 OK Analysis Options StiffCase: None -> DEAD
+v007 OK OK HingeOpt: In Elements -> As Links
+v008 OK Analysis Options NumAThreads: 0 -> 3
+v009 OK Analysis Options MaxFileSize: 0 -> 77
+v010 OK Analysis Options NumDThreads: 0 -> 5
+v011 OK Analysis Options NumRThreads: 0 -> 6
+v012 OK Analysis Options UseMMFiles: Program Determined -> Yes
+v013 OK Analysis Options AllowDiff: No -> Yes
+v014 REFUSED field GeomMod not in table Analysis Options
+v020 OK OK DesignProc: Concrete Shell Design -> No Design
+v021 OK OK RebarMat: None -> A615Gr60
+v022 OK OK RebarOpt: Default -> One Layer
+v023 OK OK AreaType: Shell -> Plane (warning: Warning Message 1 Table name: AREA SECTION PROPERTIES Field name: TYPE Record: 1 Error reading plane section type; default value assumed Area Section Properties Table: 1 of 1 records successfully read)
+v024 OK OK DrillDOF: Yes -> No
+v025 OK OK Type: Shell-Thin -> Shell-Thick
+v026 OK OK TypeSize: Auto -> User (warning: Warning Message 1 Table name: AREA SECTION PROPERTY - TIME DEPENDENT Field name: USERVALSIZE Record: 1 UserValSize field is blank; default value is used Area Section Property - Time Dependent Table: 1 of 1 records successfully read); OK UserValSize: 0 -> 0.15
+v026b OK OK AutoSFSize: 1 -> 3
+v030 REFUSED ERR UnitsCurr (was Yes) No: set=0 apply=1 
+v031 REFUSED ERR OverrideE (was No) Yes not kept (stays No)
+v040 OK OK AutoMesh: Yes -> No
+v041 OK OK AtJoints: Yes -> No
+v042 OK OK AtFrames: No -> Yes
+v043 OK OK NumSegments: 0 -> 4; OK MaxLength: 0 -> 1.25; OK MaxDegrees: 0 -> 17
+v044 OK OK DesignProc: From Material -> No Design
+v045 OK OK Transfer: Yes -> No
+v046 OK OK AddAtElmInt: Yes -> No
+v047 OK OK AddAtPtLoad: Yes -> No
+v048 OK API ISEC1 (0.3,0.15,0.01,0.007,0.15,0.01) and ISEC2 (0.4,0.2,0.012,0.008,0.2,0.012) A992Fy50; SetAutoSelectSteel AUTO1 [ISEC1,ISEC2] start Median; frame 1 -> AUTO1
+v049 OK API FrameObj.SetLoadDistributed 31 DEAD force Dir 10 CSys Global abs 0.2-0.7 m 3-4 kN/m (tries Local|10=1, Global|10=0)
+v050 OK API FrameObj.SetLoadDistributed 31 DEAD moment Dir 2 CSys Local rel 0-1 1-1 (tries Local|2=0)
+v051 OK API AreaObj.SetLoadUniform 1 DEAD 2.5 Dir 3 Local
+v052 OK API AreaObj.SetMaterialOverwrite 1 A992Fy50
+v053 OK API FrameObj.SetMaterialOverwrite 2 A992Fy50
+v060 OK OK RunCase: Yes -> No
+v061 OK OK DesTypeOpt: Prog Det -> User; OK DesignType: Dead -> Live
+v062 PARTIAL OK DesActOpt: Prog Det -> User; ERR DesignAct (was Non-Composite) Other not kept (stays Non-Composite)
+v063 OK API NL1 (nonlinear static, DEAD 1) and LS2 (linear static, DEAD 1, initial case NL1)
+v064 OK OK MinNumModes: 1 -> 2; OK EigenShift: 0 -> 0.3; OK EigenCutoff: 0 -> 0.4; OK EigenTol: 1E-09 -> 1E-07
+v065 OK OK AutoShift: Yes -> No
+v066 OK OK ModeType: Eigen -> Ritz
+v070 OK OK AutoDesign: No -> Yes
+v071 OK OK SteelDesign: None -> Strength
+v072 OK OK ConcDesign: None -> Strength
+v073 OK OK AlumDesign: None -> Strength
+v074 OK OK ColdDesign: None -> Strength
+v075 OK OK SteelDesign: None -> Deflection
+v080 OK API CoordSys.SetCoordSys CSYS2 origin 1,2,3 RZ 10 RY 20 RX 30
+v081 OK OK SpecialJt: No -> Yes
+v082 OK API PointObj.AddCylindrical r 5 theta 30 z 2 -> joint 28
+v083 OK API CSYS2 as v080, then PointObj.AddCartesian 1,1,1 in CSYS2 -> joint 28
+v089 OK API GroupDef.SetGroup("G2") defaults: GroupName=G2,Selection=Yes,SectionCut=Yes,Steel=Yes,Concrete=Yes,Aluminum=Yes,ColdFormed=Yes,Stage=Yes,Bridge=Yes,AutoSeismic=No,AutoWind=No,SelDesSteel=No,SelDesAlum=No,SelDesCold=No,MassWeight=Yes,Color=Yellow
+v090 OK new group G2 (as v089) then Selection: Yes -> No
+v091 OK new group G2 (as v089) then SectionCut: Yes -> No
+v092 OK new group G2 (as v089) then Steel: Yes -> No
+v093 OK new group G2 (as v089) then Concrete: Yes -> No
+v094 OK new group G2 (as v089) then Aluminum: Yes -> No
+v095 OK new group G2 (as v089) then ColdFormed: Yes -> No
+v096 OK new group G2 (as v089) then Stage: Yes -> No
+v097 OK new group G2 (as v089) then Bridge: Yes -> No
+v098 OK new group G2 (as v089) then AutoSeismic: No -> Yes
+v099 OK new group G2 (as v089) then AutoWind: No -> Yes
+v100 OK new group G2 (as v089) then SelDesSteel: No -> Yes
+v101 OK new group G2 (as v089) then SelDesAlum: No -> Yes
+v102 OK new group G2 (as v089) then SelDesCold: No -> Yes
+v103 OK new group G2 (as v089) then OK MassWeight: Yes -> No
+v110 OK OK CoupModType: Von Mises -> None
+v111 OK OK CoupModType: Modified Darwin-Pecknold -> None; OK FAngle: 0 -> 11; OK DAngle: 0 -> 22
+v112 OK OK CoupModType: Von Mises -> None
+v113 OK OK LinIsoHard: No -> Yes (warning: Warning Message 1 Table name: MATERIAL PROPERTIES 03J - COUPLED NONLINEAR VON MISES DATA Field name: ISOHARDMOD Record: 1 IsoHardMod field is blank; default value is used Material Properties 03j - Coupled Nonlinear Von Mises Data Table: 3 of 3 records successfully read)
+v114 OK OK LinKinHard: No -> Yes (warning: Warning Message 1 Table name: MATERIAL PROPERTIES 03J - COUPLED NONLINEAR VON MISES DATA Field name: KINHARDMOD Record: 1 KinHardMod field is blank; default value is used Material Properties 03j - Coupled Nonlinear Von Mises Data Table: 3 of 3 records successfully read)
+v115 OK OK NLIsoSaHard: No -> Yes (warning: Warning Message 1 Table name: MATERIAL PROPERTIES 03J - COUPLED NONLINEAR VON MISES DATA Field name: ULTSTRESS Record: 1 UltStress field is blank; default value is used Warning Message 2 Table name: MATERIAL PROPERTIES 03J - COUPLED NONLINEAR VON MISES DATA Field name: HARDRATE Record: 1 HardRate fi)
+v120 OK PropFrame.SetISection ISEC A992Fy50 0.3,0.15,0.01,0.007,0.15,0.01 then OK FilletRadius: 0 -> 0.012
+v120b REFUSED ERR CGOffset3 (was 0) 0.01 not kept (stays 0); ERR CGOffset2 (was 0) 0.02 not kept (stays 0)
+v121 OK OK ReinfType: Design -> Check
+v122 OK OK TypeSize: Auto -> User (warning: Warning Message 1 Table name: FRAME SECTION PROPERTIES 13 - TIME DEPENDENT Field name: USERVALSIZE Record: 3 UserValSize field is blank; default value is used Frame Section Properties 13 - Time Dependent Table: 3 of 3 records successfully read); OK UserValSize: 0 -> 0.15
+v122b OK OK AutoSFSize: 1 -> 3
+v130 OK OK RegenHinge: Yes -> No
+v131 OK Grid Lines first row LineType: Primary -> Secondary; Visible: Yes -> No; BubbleLoc: End -> Start; BubbleSize: 2.4383999999999997 -> 3.25; LineColor: Gray8Dark -> Red; GridID:  -> A | row now: GLOBAL,X,A,0,,Secondary,Red,No,Start,Yes,3.25
+v140 REFUSED Joint Disp component not recognized for: UX, U1, Ux, UX Displ, Translation X, U1 Displ, Displ UX, X
+v150 OK PatLLF: 0.75 -> 0.61; SRatioLimit: 0.95 -> 0.91; MaxIter: 1 -> 3; ImpFactor: 1 -> 1.25; SystemRho: 1 -> 1.3; SystemSds: 0.5 -> 0.41; SystemR: 8 -> 6.5; SystemCd: 5.5 -> 4.5; Omega0: 3 -> 2.5; NLCoeff: 0.002 -> 0.003; PhiB: 0.9 -> 0.81; PhiC: 0.9 -> 0.82; PhiTY: 0.9 -> 0.83; PhiTF: 0.75 -> 0.74; PhiV: 0.9 -> 0.84; PhiVRolledI: 1 -> 0.95; PhiVT: 0.9 -> 0.86; DLRat: 120 -> 121; SDLAndLLRat: 120 -> 122; LLRat: 360 -> 361; TotalRat: 240 -> 241; NetRat: 240 -> 242
+v151 OK THDesign: Envelopes -> Step-by-Step
+v152 OK FrameType: SMF -> IMF
+v153 OK SDC: D -> E
+v154 OK SeisCode: No -> Yes
+v155 OK SeisLoad: No -> Yes
+v156 OK Provision: LRFD -> ASD
+v157 OK AMethod: Direct Analysis -> Effective Length
+v158 OK SOMethod: General 2nd Order -> Amplified 1st Order
+v159 OK SRMethod: Tau-b Fixed -> Tau-b Variable
+v160 OK PlugWeld: Yes -> No
+v161 OK HSSWelding: ERW -> SAW
+v162 OK HSSReduceT: No -> Yes
+v163 OK CheckDefl: No -> Yes
+v170 OK NumCurves: 24 -> 20; NumPoints: 11 -> 13; PatLLF: 0.75 -> 0.62; UFLimit: 0.95 -> 0.93; Rho: 1 -> 1.2; Sds: 0.5 -> 0.42; PhiT: 0.9 -> 0.88; PhiCTied: 0.65 -> 0.64; PhiCSpiral: 0.75 -> 0.73; PhiV: 0.75 -> 0.74; PhiVSeismic: 0.6 -> 0.58; PhiVJoint: 0.85 -> 0.83; TanTheta: 1 -> 1.1
+v171 OK THDesign: Envelopes -> Step-by-Step
+v172 OK MinEccen: Yes -> No
+v173 OK BCCDesign: Yes -> No
+v174 OK IgnoreBPu: Yes -> No
+v175 OK CTorsion: Yes -> No
+v176 OK SeisCat: D -> E
+v180 OK SRatioLimit: 1 -> 0.92; LatFact: 1.3333333333333333 -> 1.25; PhiTy: 0.9 -> 0.87; PhiTr: 0.75 -> 0.73; PhiC: 0.9 -> 0.86; PhiBo: 0.9 -> 0.85; PhiBr: 0.75 -> 0.72; PhiVo: 0.9 -> 0.84; PhiVr: 0.75 -> 0.71
+v181 OK THDesign: Envelopes -> Step-by-Step
+v182 OK Provision: LRFD -> ASD
+v183 OK UseLatFact: No -> Yes
+v184 OK Bridge: No -> Yes
+v185 REFUSED AMethod: ERR not kept (Limited 1st Order, stays Direct Analysis)
+v186 REFUSED SOMethod: ERR not kept (None, stays General 2nd Order)
+v187 REFUSED SRMethod: ERR not kept (No Modification, stays Tau-b Fixed)
+v190 OK SRatioLimit: 1 -> 0.92; LatFact: 1.3333333333333333 -> 1.25; PhiTy: 0.9 -> 0.87; PhiTr: 0.75 -> 0.73; PhiC: 0.85 -> 0.84; PhiB: 0.9 -> 0.86; PhiBPipe: 0.95 -> 0.93; PhiV: 0.95 -> 0.94
+v191 OK THDesign: Envelopes -> Step-by-Step
+v192 OK FrameType: Braced Frame -> Moment Frame
+v193 OK SOMethod: General 2nd Order -> Amplified 1st Order
+v194 OK Provision: LRFD -> ASD
+v195 OK UseLatFact: No -> Yes
+v200 OK GammaS: 1.15 -> 1.14; GammaC: 1.5 -> 1.45; AlphaCC: 1 -> 0.85; AlphaCT: 1 -> 0.95; CotTheta: 1 -> 1.2
+v201 OK Country: CEN Default -> United Kingdom
+v202 OK CrackCond: Program Determined -> Cracked
+v203 OK ShrDesMet: Method 1 -> Method 2
+v204 OK AddTenForce: Yes -> No
+v210 SKIPPED design overwrites (Ahmed 2026-12-04 15:24 Cairo: design on hold until step 1 is done)
+v211 SKIPPED design overwrites (design on hold)
+v220 SKIPPED auto combination options (design on hold; table is not in the editable list)
+v221 OK 7 of 7 fields kept; fields DeviceType,Points,LinesFrame,LinesFrmDL,LinesCable,LinesTendon,SpringLinks,Restraints,Releases,Axes,Text,ShadowLines,GuideLines,Highlight,Selection,AreaFillBot,AreaFillTop,AreaFillSd,AreaEdge,SolidF1,SolidF2,SolidF3,SolidF4,SolidF5,SolidF6,SolidEdge,Floor,Background,BGLowLeft,BGLowRight,BGUpRight,Darkness | rows now Screen,Blue,Blue,Blue,Green,Green,Green,Green,Green,Cyan,Black,Gray8Dark,Gray8Dark,Red,1001,Red,1002,Red,DarkRed,Red,Blue,Green,Yellow,White,Cyan,DarkRed,Gray4,White,White,White,White,0.37 / Printer,Gray8Dark,Black,Gray4,Black,Black,Gray8Dark,Gray8Dark,Gray4,Black,Black,Gray4,Gray4,Black,Black,Gray4,Gray8Dark,Gray4,Black,Gray1Light,Gray2,Gray3,Gray4,Gray5,Gray6,Black,Gray4,White,White,White,White,0.38 / Color Printer,Blue,Blue,Blue,Green,Green,Green,Green,Green,Cyan,Black,Gray8Dark,Gray8Dark,Red,3001,Red,3002,Red,DarkRed,Red,Blue,Green,Yellow,White,Cyan,DarkRed,Gray4,White,White,White,White,0.39
+v222 PARTIAL 34 of 37 fields kept; fields DeviceType,Contour1,Contour2,Contour3,Contour4,Contour5,Contour6,Contour7,Contour8,Contour9,Contour10,Contour11,Contour12,Contour13,Contour14,Contour15,Transpare,Ratio1,Ratio2,Ratio3,Ratio4,Ratio5,RatioNotD,RatioNotC,RatioVal1,RatioVal2,RatioVal3,RatioVal4,DFillPos,DFillNeg,DFillRPos,DFillRNeg | rows now Screen,1001,1002,Red,1003,Orange,1004,1005,Yellow,1006,Green,1007,Cyan,1008,1009,Blue,0.21,Cyan,Green,Yellow,Orange,Red,Gray4,Red,0.41,0.61,0.81,0.97,Blue,Red,1010,1010 / Printer,Black,2001,2002,2003,2004,2005,Gray8Dark,Gray7,Gray6,Gray5,Gray4,Gray3,Gray2,Gray1Light,White,0.22,Gray2,Gray4,Gray8Dark,2006,Black,Gray4,Black,0.5,0.7,0.9,1,Gray8Dark,Gray8Dark,2007,2007 / Color Printer,3001,3002,Red,3003,Orange,3004,3005,Yellow,3006,Green,3007,Cyan,3008,3009,Blue,0.23,Cyan,Green,Yellow,Orange,Red,Gray4,Red,0.5,0.7,0.9,1,Blue,Red,3010,3010
+v230 REFUSED User Specified/Stokes:  || User Specified/Cnoidal:  || User Specified/Stream Function: 

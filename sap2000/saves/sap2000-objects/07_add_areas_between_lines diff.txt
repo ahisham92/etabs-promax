@@ -1,0 +1,6 @@
+111a112
+>    Area=103   DesignProc="Concrete Shell Design"
+216a218
+>    Area=103   Section=ASEC1   MatProp=Default
+498a501
+>    Area=103   Joint1=13   Joint2=14   Joint3=16   Joint4=15   GUID=8ea47015-0ca8-4cf7-8303-bead34ec6092

@@ -1,0 +1,2040 @@
+File C:\Users\amitwally\Downloads\New folder (9)\templates-batch4\hole-ongrid.$2k was saved on m/d/yy at h:mm:ss
+ 
+TABLE:  "ACTIVE DEGREES OF FREEDOM"
+   UX=Yes   UY=Yes   UZ=Yes   RX=Yes   RY=Yes   RZ=Yes
+ 
+TABLE:  "ANALYSIS OPTIONS"
+   Solver=Advanced   SolverProc=Auto   Force32Bit=No   StiffCase=None   GeomMod=None   HingeOpt="In Elements"   NumAThreads=0   MaxFileSize=0   NumDThreads=0   NumRThreads=0   UseMMFiles="Program Determined"   AllowDiff=No
+ 
+TABLE:  "AREA EDGE CONSTRAINT ASSIGNMENTS"
+   Area=1   Constrained=Yes
+   Area=2   Constrained=Yes
+   Area=3   Constrained=Yes
+   Area=4   Constrained=Yes
+   Area=5   Constrained=Yes
+   Area=6   Constrained=Yes
+   Area=7   Constrained=Yes
+   Area=8   Constrained=Yes
+   Area=9   Constrained=Yes
+   Area=10   Constrained=Yes
+   Area=11   Constrained=Yes
+   Area=12   Constrained=Yes
+   Area=13   Constrained=Yes
+   Area=14   Constrained=Yes
+   Area=15   Constrained=Yes
+   Area=16   Constrained=Yes
+   Area=17   Constrained=Yes
+   Area=18   Constrained=Yes
+   Area=19   Constrained=Yes
+   Area=20   Constrained=Yes
+   Area=21   Constrained=Yes
+   Area=22   Constrained=Yes
+   Area=23   Constrained=Yes
+   Area=24   Constrained=Yes
+   Area=25   Constrained=Yes
+   Area=26   Constrained=Yes
+   Area=27   Constrained=Yes
+   Area=28   Constrained=Yes
+   Area=29   Constrained=Yes
+   Area=30   Constrained=Yes
+   Area=31   Constrained=Yes
+   Area=32   Constrained=Yes
+   Area=33   Constrained=Yes
+   Area=34   Constrained=Yes
+   Area=35   Constrained=Yes
+   Area=36   Constrained=Yes
+   Area=37   Constrained=Yes
+   Area=38   Constrained=Yes
+   Area=39   Constrained=Yes
+   Area=40   Constrained=Yes
+   Area=41   Constrained=Yes
+   Area=42   Constrained=Yes
+   Area=43   Constrained=Yes
+   Area=44   Constrained=Yes
+   Area=45   Constrained=Yes
+   Area=46   Constrained=Yes
+   Area=47   Constrained=Yes
+   Area=48   Constrained=Yes
+   Area=49   Constrained=Yes
+   Area=50   Constrained=Yes
+   Area=51   Constrained=Yes
+   Area=52   Constrained=Yes
+   Area=53   Constrained=Yes
+   Area=54   Constrained=Yes
+   Area=55   Constrained=Yes
+   Area=56   Constrained=Yes
+   Area=57   Constrained=Yes
+   Area=58   Constrained=Yes
+   Area=59   Constrained=Yes
+   Area=60   Constrained=Yes
+   Area=61   Constrained=Yes
+   Area=62   Constrained=Yes
+   Area=63   Constrained=Yes
+   Area=64   Constrained=Yes
+   Area=65   Constrained=Yes
+   Area=66   Constrained=Yes
+   Area=67   Constrained=Yes
+   Area=68   Constrained=Yes
+   Area=69   Constrained=Yes
+   Area=70   Constrained=Yes
+   Area=71   Constrained=Yes
+   Area=72   Constrained=Yes
+   Area=73   Constrained=Yes
+   Area=74   Constrained=Yes
+   Area=75   Constrained=Yes
+   Area=76   Constrained=Yes
+   Area=77   Constrained=Yes
+   Area=78   Constrained=Yes
+   Area=79   Constrained=Yes
+   Area=80   Constrained=Yes
+   Area=81   Constrained=Yes
+   Area=82   Constrained=Yes
+   Area=83   Constrained=Yes
+   Area=84   Constrained=Yes
+   Area=85   Constrained=Yes
+   Area=86   Constrained=Yes
+   Area=87   Constrained=Yes
+   Area=88   Constrained=Yes
+   Area=89   Constrained=Yes
+   Area=90   Constrained=Yes
+   Area=91   Constrained=Yes
+   Area=92   Constrained=Yes
+   Area=93   Constrained=Yes
+   Area=94   Constrained=Yes
+   Area=95   Constrained=Yes
+   Area=96   Constrained=Yes
+   Area=97   Constrained=Yes
+   Area=98   Constrained=Yes
+   Area=99   Constrained=Yes
+   Area=100   Constrained=Yes
+   Area=101   Constrained=Yes
+   Area=102   Constrained=Yes
+   Area=103   Constrained=Yes
+   Area=104   Constrained=Yes
+   Area=105   Constrained=Yes
+   Area=106   Constrained=Yes
+   Area=107   Constrained=Yes
+   Area=108   Constrained=Yes
+   Area=109   Constrained=Yes
+   Area=110   Constrained=Yes
+   Area=111   Constrained=Yes
+   Area=112   Constrained=Yes
+   Area=113   Constrained=Yes
+   Area=114   Constrained=Yes
+   Area=115   Constrained=Yes
+   Area=116   Constrained=Yes
+   Area=117   Constrained=Yes
+   Area=118   Constrained=Yes
+   Area=119   Constrained=Yes
+   Area=120   Constrained=Yes
+   Area=121   Constrained=Yes
+   Area=122   Constrained=Yes
+   Area=123   Constrained=Yes
+   Area=124   Constrained=Yes
+   Area=125   Constrained=Yes
+   Area=126   Constrained=Yes
+   Area=127   Constrained=Yes
+   Area=128   Constrained=Yes
+   Area=129   Constrained=Yes
+   Area=130   Constrained=Yes
+   Area=131   Constrained=Yes
+   Area=132   Constrained=Yes
+   Area=133   Constrained=Yes
+   Area=134   Constrained=Yes
+   Area=135   Constrained=Yes
+   Area=136   Constrained=Yes
+   Area=137   Constrained=Yes
+   Area=138   Constrained=Yes
+   Area=139   Constrained=Yes
+   Area=140   Constrained=Yes
+   Area=141   Constrained=Yes
+   Area=142   Constrained=Yes
+   Area=143   Constrained=Yes
+   Area=144   Constrained=Yes
+   Area=145   Constrained=Yes
+   Area=146   Constrained=Yes
+   Area=147   Constrained=Yes
+   Area=148   Constrained=Yes
+   Area=149   Constrained=Yes
+   Area=150   Constrained=Yes
+   Area=151   Constrained=Yes
+   Area=152   Constrained=Yes
+   Area=153   Constrained=Yes
+   Area=154   Constrained=Yes
+   Area=155   Constrained=Yes
+   Area=156   Constrained=Yes
+   Area=157   Constrained=Yes
+   Area=158   Constrained=Yes
+   Area=159   Constrained=Yes
+   Area=160   Constrained=Yes
+   Area=161   Constrained=Yes
+   Area=162   Constrained=Yes
+   Area=163   Constrained=Yes
+   Area=164   Constrained=Yes
+   Area=165   Constrained=Yes
+   Area=166   Constrained=Yes
+   Area=167   Constrained=Yes
+   Area=168   Constrained=Yes
+   Area=169   Constrained=Yes
+   Area=170   Constrained=Yes
+   Area=171   Constrained=Yes
+   Area=172   Constrained=Yes
+   Area=173   Constrained=Yes
+   Area=174   Constrained=Yes
+   Area=175   Constrained=Yes
+   Area=176   Constrained=Yes
+   Area=177   Constrained=Yes
+   Area=178   Constrained=Yes
+   Area=179   Constrained=Yes
+   Area=180   Constrained=Yes
+   Area=181   Constrained=Yes
+   Area=182   Constrained=Yes
+   Area=183   Constrained=Yes
+   Area=184   Constrained=Yes
+   Area=185   Constrained=Yes
+   Area=186   Constrained=Yes
+   Area=187   Constrained=Yes
+   Area=188   Constrained=Yes
+   Area=189   Constrained=Yes
+   Area=190   Constrained=Yes
+   Area=191   Constrained=Yes
+   Area=192   Constrained=Yes
+   Area=193   Constrained=Yes
+   Area=194   Constrained=Yes
+   Area=195   Constrained=Yes
+   Area=196   Constrained=Yes
+   Area=197   Constrained=Yes
+   Area=198   Constrained=Yes
+   Area=199   Constrained=Yes
+   Area=200   Constrained=Yes
+   Area=201   Constrained=Yes
+   Area=202   Constrained=Yes
+   Area=203   Constrained=Yes
+   Area=204   Constrained=Yes
+   Area=205   Constrained=Yes
+   Area=206   Constrained=Yes
+   Area=207   Constrained=Yes
+   Area=208   Constrained=Yes
+   Area=209   Constrained=Yes
+   Area=210   Constrained=Yes
+   Area=211   Constrained=Yes
+   Area=212   Constrained=Yes
+   Area=213   Constrained=Yes
+   Area=214   Constrained=Yes
+   Area=215   Constrained=Yes
+   Area=216   Constrained=Yes
+   Area=217   Constrained=Yes
+   Area=218   Constrained=Yes
+   Area=219   Constrained=Yes
+   Area=220   Constrained=Yes
+   Area=221   Constrained=Yes
+   Area=222   Constrained=Yes
+   Area=223   Constrained=Yes
+   Area=224   Constrained=Yes
+   Area=225   Constrained=Yes
+   Area=226   Constrained=Yes
+   Area=227   Constrained=Yes
+   Area=228   Constrained=Yes
+   Area=229   Constrained=Yes
+   Area=230   Constrained=Yes
+   Area=231   Constrained=Yes
+   Area=232   Constrained=Yes
+   Area=233   Constrained=Yes
+   Area=234   Constrained=Yes
+   Area=235   Constrained=Yes
+   Area=236   Constrained=Yes
+   Area=237   Constrained=Yes
+   Area=238   Constrained=Yes
+   Area=239   Constrained=Yes
+   Area=240   Constrained=Yes
+   Area=241   Constrained=Yes
+ 
+TABLE:  "AREA DESIGN PROCEDURES"
+   Area=1   DesignProc="Concrete Shell Design"
+   Area=2   DesignProc="Concrete Shell Design"
+   Area=3   DesignProc="Concrete Shell Design"
+   Area=4   DesignProc="Concrete Shell Design"
+   Area=5   DesignProc="Concrete Shell Design"
+   Area=6   DesignProc="Concrete Shell Design"
+   Area=7   DesignProc="Concrete Shell Design"
+   Area=8   DesignProc="Concrete Shell Design"
+   Area=9   DesignProc="Concrete Shell Design"
+   Area=10   DesignProc="Concrete Shell Design"
+   Area=11   DesignProc="Concrete Shell Design"
+   Area=12   DesignProc="Concrete Shell Design"
+   Area=13   DesignProc="Concrete Shell Design"
+   Area=14   DesignProc="Concrete Shell Design"
+   Area=15   DesignProc="Concrete Shell Design"
+   Area=16   DesignProc="Concrete Shell Design"
+   Area=17   DesignProc="Concrete Shell Design"
+   Area=18   DesignProc="Concrete Shell Design"
+   Area=19   DesignProc="Concrete Shell Design"
+   Area=20   DesignProc="Concrete Shell Design"
+   Area=21   DesignProc="Concrete Shell Design"
+   Area=22   DesignProc="Concrete Shell Design"
+   Area=23   DesignProc="Concrete Shell Design"
+   Area=24   DesignProc="Concrete Shell Design"
+   Area=25   DesignProc="Concrete Shell Design"
+   Area=26   DesignProc="Concrete Shell Design"
+   Area=27   DesignProc="Concrete Shell Design"
+   Area=28   DesignProc="Concrete Shell Design"
+   Area=29   DesignProc="Concrete Shell Design"
+   Area=30   DesignProc="Concrete Shell Design"
+   Area=31   DesignProc="Concrete Shell Design"
+   Area=32   DesignProc="Concrete Shell Design"
+   Area=33   DesignProc="Concrete Shell Design"
+   Area=34   DesignProc="Concrete Shell Design"
+   Area=35   DesignProc="Concrete Shell Design"
+   Area=36   DesignProc="Concrete Shell Design"
+   Area=37   DesignProc="Concrete Shell Design"
+   Area=38   DesignProc="Concrete Shell Design"
+   Area=39   DesignProc="Concrete Shell Design"
+   Area=40   DesignProc="Concrete Shell Design"
+   Area=41   DesignProc="Concrete Shell Design"
+   Area=42   DesignProc="Concrete Shell Design"
+   Area=43   DesignProc="Concrete Shell Design"
+   Area=44   DesignProc="Concrete Shell Design"
+   Area=45   DesignProc="Concrete Shell Design"
+   Area=46   DesignProc="Concrete Shell Design"
+   Area=47   DesignProc="Concrete Shell Design"
+   Area=48   DesignProc="Concrete Shell Design"
+   Area=49   DesignProc="Concrete Shell Design"
+   Area=50   DesignProc="Concrete Shell Design"
+   Area=51   DesignProc="Concrete Shell Design"
+   Area=52   DesignProc="Concrete Shell Design"
+   Area=53   DesignProc="Concrete Shell Design"
+   Area=54   DesignProc="Concrete Shell Design"
+   Area=55   DesignProc="Concrete Shell Design"
+   Area=56   DesignProc="Concrete Shell Design"
+   Area=57   DesignProc="Concrete Shell Design"
+   Area=58   DesignProc="Concrete Shell Design"
+   Area=59   DesignProc="Concrete Shell Design"
+   Area=60   DesignProc="Concrete Shell Design"
+   Area=61   DesignProc="Concrete Shell Design"
+   Area=62   DesignProc="Concrete Shell Design"
+   Area=63   DesignProc="Concrete Shell Design"
+   Area=64   DesignProc="Concrete Shell Design"
+   Area=65   DesignProc="Concrete Shell Design"
+   Area=66   DesignProc="Concrete Shell Design"
+   Area=67   DesignProc="Concrete Shell Design"
+   Area=68   DesignProc="Concrete Shell Design"
+   Area=69   DesignProc="Concrete Shell Design"
+   Area=70   DesignProc="Concrete Shell Design"
+   Area=71   DesignProc="Concrete Shell Design"
+   Area=72   DesignProc="Concrete Shell Design"
+   Area=73   DesignProc="Concrete Shell Design"
+   Area=74   DesignProc="Concrete Shell Design"
+   Area=75   DesignProc="Concrete Shell Design"
+   Area=76   DesignProc="Concrete Shell Design"
+   Area=77   DesignProc="Concrete Shell Design"
+   Area=78   DesignProc="Concrete Shell Design"
+   Area=79   DesignProc="Concrete Shell Design"
+   Area=80   DesignProc="Concrete Shell Design"
+   Area=81   DesignProc="Concrete Shell Design"
+   Area=82   DesignProc="Concrete Shell Design"
+   Area=83   DesignProc="Concrete Shell Design"
+   Area=84   DesignProc="Concrete Shell Design"
+   Area=85   DesignProc="Concrete Shell Design"
+   Area=86   DesignProc="Concrete Shell Design"
+   Area=87   DesignProc="Concrete Shell Design"
+   Area=88   DesignProc="Concrete Shell Design"
+   Area=89   DesignProc="Concrete Shell Design"
+   Area=90   DesignProc="Concrete Shell Design"
+   Area=91   DesignProc="Concrete Shell Design"
+   Area=92   DesignProc="Concrete Shell Design"
+   Area=93   DesignProc="Concrete Shell Design"
+   Area=94   DesignProc="Concrete Shell Design"
+   Area=95   DesignProc="Concrete Shell Design"
+   Area=96   DesignProc="Concrete Shell Design"
+   Area=97   DesignProc="Concrete Shell Design"
+   Area=98   DesignProc="Concrete Shell Design"
+   Area=99   DesignProc="Concrete Shell Design"
+   Area=100   DesignProc="Concrete Shell Design"
+   Area=101   DesignProc="Concrete Shell Design"
+   Area=102   DesignProc="Concrete Shell Design"
+   Area=103   DesignProc="Concrete Shell Design"
+   Area=104   DesignProc="Concrete Shell Design"
+   Area=105   DesignProc="Concrete Shell Design"
+   Area=106   DesignProc="Concrete Shell Design"
+   Area=107   DesignProc="Concrete Shell Design"
+   Area=108   DesignProc="Concrete Shell Design"
+   Area=109   DesignProc="Concrete Shell Design"
+   Area=110   DesignProc="Concrete Shell Design"
+   Area=111   DesignProc="Concrete Shell Design"
+   Area=112   DesignProc="Concrete Shell Design"
+   Area=113   DesignProc="Concrete Shell Design"
+   Area=114   DesignProc="Concrete Shell Design"
+   Area=115   DesignProc="Concrete Shell Design"
+   Area=116   DesignProc="Concrete Shell Design"
+   Area=117   DesignProc="Concrete Shell Design"
+   Area=118   DesignProc="Concrete Shell Design"
+   Area=119   DesignProc="Concrete Shell Design"
+   Area=120   DesignProc="Concrete Shell Design"
+   Area=121   DesignProc="Concrete Shell Design"
+   Area=122   DesignProc="Concrete Shell Design"
+   Area=123   DesignProc="Concrete Shell Design"
+   Area=124   DesignProc="Concrete Shell Design"
+   Area=125   DesignProc="Concrete Shell Design"
+   Area=126   DesignProc="Concrete Shell Design"
+   Area=127   DesignProc="Concrete Shell Design"
+   Area=128   DesignProc="Concrete Shell Design"
+   Area=129   DesignProc="Concrete Shell Design"
+   Area=130   DesignProc="Concrete Shell Design"
+   Area=131   DesignProc="Concrete Shell Design"
+   Area=132   DesignProc="Concrete Shell Design"
+   Area=133   DesignProc="Concrete Shell Design"
+   Area=134   DesignProc="Concrete Shell Design"
+   Area=135   DesignProc="Concrete Shell Design"
+   Area=136   DesignProc="Concrete Shell Design"
+   Area=137   DesignProc="Concrete Shell Design"
+   Area=138   DesignProc="Concrete Shell Design"
+   Area=139   DesignProc="Concrete Shell Design"
+   Area=140   DesignProc="Concrete Shell Design"
+   Area=141   DesignProc="Concrete Shell Design"
+   Area=142   DesignProc="Concrete Shell Design"
+   Area=143   DesignProc="Concrete Shell Design"
+   Area=144   DesignProc="Concrete Shell Design"
+   Area=145   DesignProc="Concrete Shell Design"
+   Area=146   DesignProc="Concrete Shell Design"
+   Area=147   DesignProc="Concrete Shell Design"
+   Area=148   DesignProc="Concrete Shell Design"
+   Area=149   DesignProc="Concrete Shell Design"
+   Area=150   DesignProc="Concrete Shell Design"
+   Area=151   DesignProc="Concrete Shell Design"
+   Area=152   DesignProc="Concrete Shell Design"
+   Area=153   DesignProc="Concrete Shell Design"
+   Area=154   DesignProc="Concrete Shell Design"
+   Area=155   DesignProc="Concrete Shell Design"
+   Area=156   DesignProc="Concrete Shell Design"
+   Area=157   DesignProc="Concrete Shell Design"
+   Area=158   DesignProc="Concrete Shell Design"
+   Area=159   DesignProc="Concrete Shell Design"
+   Area=160   DesignProc="Concrete Shell Design"
+   Area=161   DesignProc="Concrete Shell Design"
+   Area=162   DesignProc="Concrete Shell Design"
+   Area=163   DesignProc="Concrete Shell Design"
+   Area=164   DesignProc="Concrete Shell Design"
+   Area=165   DesignProc="Concrete Shell Design"
+   Area=166   DesignProc="Concrete Shell Design"
+   Area=167   DesignProc="Concrete Shell Design"
+   Area=168   DesignProc="Concrete Shell Design"
+   Area=169   DesignProc="Concrete Shell Design"
+   Area=170   DesignProc="Concrete Shell Design"
+   Area=171   DesignProc="Concrete Shell Design"
+   Area=172   DesignProc="Concrete Shell Design"
+   Area=173   DesignProc="Concrete Shell Design"
+   Area=174   DesignProc="Concrete Shell Design"
+   Area=175   DesignProc="Concrete Shell Design"
+   Area=176   DesignProc="Concrete Shell Design"
+   Area=177   DesignProc="Concrete Shell Design"
+   Area=178   DesignProc="Concrete Shell Design"
+   Area=179   DesignProc="Concrete Shell Design"
+   Area=180   DesignProc="Concrete Shell Design"
+   Area=181   DesignProc="Concrete Shell Design"
+   Area=182   DesignProc="Concrete Shell Design"
+   Area=183   DesignProc="Concrete Shell Design"
+   Area=184   DesignProc="Concrete Shell Design"
+   Area=185   DesignProc="Concrete Shell Design"
+   Area=186   DesignProc="Concrete Shell Design"
+   Area=187   DesignProc="Concrete Shell Design"
+   Area=188   DesignProc="Concrete Shell Design"
+   Area=189   DesignProc="Concrete Shell Design"
+   Area=190   DesignProc="Concrete Shell Design"
+   Area=191   DesignProc="Concrete Shell Design"
+   Area=192   DesignProc="Concrete Shell Design"
+   Area=193   DesignProc="Concrete Shell Design"
+   Area=194   DesignProc="Concrete Shell Design"
+   Area=195   DesignProc="Concrete Shell Design"
+   Area=196   DesignProc="Concrete Shell Design"
+   Area=197   DesignProc="Concrete Shell Design"
+   Area=198   DesignProc="Concrete Shell Design"
+   Area=199   DesignProc="Concrete Shell Design"
+   Area=200   DesignProc="Concrete Shell Design"
+   Area=201   DesignProc="Concrete Shell Design"
+   Area=202   DesignProc="Concrete Shell Design"
+   Area=203   DesignProc="Concrete Shell Design"
+   Area=204   DesignProc="Concrete Shell Design"
+   Area=205   DesignProc="Concrete Shell Design"
+   Area=206   DesignProc="Concrete Shell Design"
+   Area=207   DesignProc="Concrete Shell Design"
+   Area=208   DesignProc="Concrete Shell Design"
+   Area=209   DesignProc="Concrete Shell Design"
+   Area=210   DesignProc="Concrete Shell Design"
+   Area=211   DesignProc="Concrete Shell Design"
+   Area=212   DesignProc="Concrete Shell Design"
+   Area=213   DesignProc="Concrete Shell Design"
+   Area=214   DesignProc="Concrete Shell Design"
+   Area=215   DesignProc="Concrete Shell Design"
+   Area=216   DesignProc="Concrete Shell Design"
+   Area=217   DesignProc="Concrete Shell Design"
+   Area=218   DesignProc="Concrete Shell Design"
+   Area=219   DesignProc="Concrete Shell Design"
+   Area=220   DesignProc="Concrete Shell Design"
+   Area=221   DesignProc="Concrete Shell Design"
+   Area=222   DesignProc="Concrete Shell Design"
+   Area=223   DesignProc="Concrete Shell Design"
+   Area=224   DesignProc="Concrete Shell Design"
+   Area=225   DesignProc="Concrete Shell Design"
+   Area=226   DesignProc="Concrete Shell Design"
+   Area=227   DesignProc="Concrete Shell Design"
+   Area=228   DesignProc="Concrete Shell Design"
+   Area=229   DesignProc="Concrete Shell Design"
+   Area=230   DesignProc="Concrete Shell Design"
+   Area=231   DesignProc="Concrete Shell Design"
+   Area=232   DesignProc="Concrete Shell Design"
+   Area=233   DesignProc="Concrete Shell Design"
+   Area=234   DesignProc="Concrete Shell Design"
+   Area=235   DesignProc="Concrete Shell Design"
+   Area=236   DesignProc="Concrete Shell Design"
+   Area=237   DesignProc="Concrete Shell Design"
+   Area=238   DesignProc="Concrete Shell Design"
+   Area=239   DesignProc="Concrete Shell Design"
+   Area=240   DesignProc="Concrete Shell Design"
+   Area=241   DesignProc="Concrete Shell Design"
+ 
+TABLE:  "AREA LOADS - UNIFORM"
+   Area=1   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=1   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=2   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=2   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=3   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=3   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=4   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=4   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=5   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=5   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=6   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=6   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=7   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=7   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=8   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=8   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=9   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=9   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=10   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=10   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=11   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=11   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=12   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=12   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=13   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=13   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=14   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=14   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=15   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=15   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=16   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=16   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=17   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=17   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=18   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=18   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=19   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=19   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=20   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=20   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=21   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=21   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=22   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=22   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=23   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=23   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=24   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=24   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=25   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=25   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=26   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=26   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=27   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=27   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=28   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=28   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=29   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=29   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=30   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=30   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=31   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=31   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=32   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=32   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=33   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=33   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=34   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=34   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=35   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=35   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=36   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=36   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=37   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=37   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=38   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=38   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=39   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=39   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=40   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=40   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=41   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=41   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=42   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=42   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=43   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=43   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=44   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=44   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=45   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=45   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=46   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=46   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=47   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=47   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=48   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=48   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=49   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=49   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=50   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=50   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=51   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=51   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=52   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=52   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=53   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=53   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=54   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=54   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=55   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=55   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=56   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=56   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=57   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=57   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=58   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=58   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=59   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=59   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=60   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=60   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=61   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=61   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=62   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=62   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=63   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=63   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=64   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=64   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=65   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=65   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=66   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=66   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=67   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=67   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=68   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=68   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=69   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=69   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=70   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=70   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=71   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=71   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=72   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=72   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=73   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=73   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=74   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=74   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=75   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=75   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=76   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=76   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=77   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=77   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=78   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=78   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=79   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=79   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=80   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=80   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=81   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=81   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=82   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=82   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=83   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=83   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=84   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=84   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=85   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=85   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=86   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=86   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=87   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=87   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=88   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=88   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=89   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=89   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=90   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=90   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=91   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=91   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=92   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=92   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=93   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=93   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=94   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=94   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=95   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=95   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=96   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=96   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=97   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=97   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=98   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=98   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=99   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=99   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=100   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=100   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=101   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=101   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=102   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=102   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=103   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=103   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=104   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=104   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=105   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=105   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=106   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=106   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=107   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=107   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=108   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=108   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=109   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=109   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=110   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=110   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=111   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=111   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=112   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=112   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=113   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=113   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=114   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=114   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=115   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=115   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=116   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=116   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=117   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=117   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=118   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=118   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=119   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=119   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=120   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=120   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=121   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=121   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=122   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=122   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=123   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=123   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=124   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=124   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=125   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=125   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=126   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=126   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=127   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=127   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=128   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=128   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=129   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=129   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=130   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=130   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=131   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=131   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=132   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=132   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=133   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=133   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=134   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=134   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=135   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=135   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=136   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=136   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=137   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=137   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=138   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=138   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=139   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=139   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=140   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=140   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=141   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=141   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=142   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=142   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=143   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=143   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=144   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=144   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=145   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=145   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=146   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=146   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=147   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=147   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=148   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=148   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=149   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=149   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=150   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=150   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=151   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=151   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=152   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=152   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=153   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=153   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=154   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=154   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=155   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=155   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=156   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=156   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=157   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=157   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=158   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=158   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=159   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=159   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=160   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=160   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=161   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=161   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=162   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=162   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=163   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=163   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=164   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=164   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=165   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=165   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=166   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=166   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=167   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=167   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=168   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=168   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=169   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=169   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=170   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=170   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=171   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=171   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=172   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=172   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=173   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=173   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=174   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=174   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=175   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=175   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=176   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=176   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=177   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=177   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=178   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=178   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=179   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=179   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=180   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=180   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=181   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=181   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=182   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=182   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=183   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=183   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=184   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=184   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=185   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=185   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=186   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=186   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=187   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=187   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=188   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=188   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=189   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=189   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=190   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=190   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=191   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=191   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=192   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=192   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=193   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=193   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=194   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=194   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=195   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=195   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=196   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=196   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=197   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=197   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=198   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=198   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=199   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=199   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=200   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=200   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=201   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=201   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=202   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=202   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=203   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=203   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=204   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=204   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=205   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=205   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=206   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=206   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=207   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=207   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=208   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=208   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=209   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=209   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=210   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=210   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=211   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=211   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=212   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=212   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=213   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=213   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=214   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=214   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=215   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=215   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=216   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=216   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=217   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=217   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=218   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=218   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=219   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=219   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=220   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=220   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=221   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=221   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=222   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=222   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=223   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=223   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=224   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=224   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=225   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=225   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=226   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=226   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=227   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=227   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=228   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=228   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=229   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=229   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=230   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=230   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=231   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=231   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=232   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=232   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=233   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=233   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=234   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=234   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=235   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=235   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=236   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=236   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=237   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=237   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=238   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=238   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=239   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=239   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=240   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=240   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+   Area=241   LoadPat=TRAFFIC   CoordSys=Local   Dir=3   UnifLoad=-3.8304
+   Area=241   LoadPat=COVSOIL   CoordSys=Local   Dir=3   UnifLoad=-62.972106720000006
+ 
+TABLE:  "AREA SECTION ASSIGNMENTS"
+   Area=1   Section=TOP   MatProp=Default
+   Area=2   Section=TOP   MatProp=Default
+   Area=3   Section=TOP   MatProp=Default
+   Area=4   Section=TOP   MatProp=Default
+   Area=5   Section=TOP   MatProp=Default
+   Area=6   Section=TOP   MatProp=Default
+   Area=7   Section=TOP   MatProp=Default
+   Area=8   Section=TOP   MatProp=Default
+   Area=9   Section=TOP   MatProp=Default
+   Area=10   Section=TOP   MatProp=Default
+   Area=11   Section=TOP   MatProp=Default
+   Area=12   Section=TOP   MatProp=Default
+   Area=13   Section=TOP   MatProp=Default
+   Area=14   Section=TOP   MatProp=Default
+   Area=15   Section=TOP   MatProp=Default
+   Area=16   Section=TOP   MatProp=Default
+   Area=17   Section=TOP   MatProp=Default
+   Area=18   Section=TOP   MatProp=Default
+   Area=19   Section=TOP   MatProp=Default
+   Area=20   Section=TOP   MatProp=Default
+   Area=21   Section=TOP   MatProp=Default
+   Area=22   Section=TOP   MatProp=Default
+   Area=23   Section=TOP   MatProp=Default
+   Area=24   Section=TOP   MatProp=Default
+   Area=25   Section=TOP   MatProp=Default
+   Area=26   Section=TOP   MatProp=Default
+   Area=27   Section=TOP   MatProp=Default
+   Area=28   Section=TOP   MatProp=Default
+   Area=29   Section=TOP   MatProp=Default
+   Area=30   Section=TOP   MatProp=Default
+   Area=31   Section=TOP   MatProp=Default
+   Area=32   Section=TOP   MatProp=Default
+   Area=33   Section=TOP   MatProp=Default
+   Area=34   Section=TOP   MatProp=Default
+   Area=35   Section=TOP   MatProp=Default
+   Area=36   Section=TOP   MatProp=Default
+   Area=37   Section=TOP   MatProp=Default
+   Area=38   Section=TOP   MatProp=Default
+   Area=39   Section=TOP   MatProp=Default
+   Area=40   Section=TOP   MatProp=Default
+   Area=41   Section=TOP   MatProp=Default
+   Area=42   Section=TOP   MatProp=Default
+   Area=43   Section=TOP   MatProp=Default
+   Area=44   Section=TOP   MatProp=Default
+   Area=45   Section=TOP   MatProp=Default
+   Area=46   Section=TOP   MatProp=Default
+   Area=47   Section=TOP   MatProp=Default
+   Area=48   Section=TOP   MatProp=Default
+   Area=49   Section=TOP   MatProp=Default
+   Area=50   Section=TOP   MatProp=Default
+   Area=51   Section=TOP   MatProp=Default
+   Area=52   Section=TOP   MatProp=Default
+   Area=53   Section=TOP   MatProp=Default
+   Area=54   Section=TOP   MatProp=Default
+   Area=55   Section=TOP   MatProp=Default
+   Area=56   Section=TOP   MatProp=Default
+   Area=57   Section=TOP   MatProp=Default
+   Area=58   Section=TOP   MatProp=Default
+   Area=59   Section=TOP   MatProp=Default
+   Area=60   Section=TOP   MatProp=Default
+   Area=61   Section=TOP   MatProp=Default
+   Area=62   Section=TOP   MatProp=Default
+   Area=63   Section=TOP   MatProp=Default
+   Area=64   Section=TOP   MatProp=Default
+   Area=65   Section=TOP   MatProp=Default
+   Area=66   Section=TOP   MatProp=Default
+   Area=67   Section=TOP   MatProp=Default
+   Area=68   Section=TOP   MatProp=Default
+   Area=69   Section=TOP   MatProp=Default
+   Area=70   Section=TOP   MatProp=Default
+   Area=71   Section=TOP   MatProp=Default
+   Area=72   Section=TOP   MatProp=Default
+   Area=73   Section=TOP   MatProp=Default
+   Area=74   Section=TOP   MatProp=Default
+   Area=75   Section=TOP   MatProp=Default
+   Area=76   Section=TOP   MatProp=Default
+   Area=77   Section=TOP   MatProp=Default
+   Area=78   Section=TOP   MatProp=Default
+   Area=79   Section=TOP   MatProp=Default
+   Area=80   Section=TOP   MatProp=Default
+   Area=81   Section=TOP   MatProp=Default
+   Area=82   Section=TOP   MatProp=Default
+   Area=83   Section=TOP   MatProp=Default
+   Area=84   Section=TOP   MatProp=Default
+   Area=85   Section=TOP   MatProp=Default
+   Area=86   Section=TOP   MatProp=Default
+   Area=87   Section=TOP   MatProp=Default
+   Area=88   Section=TOP   MatProp=Default
+   Area=89   Section=TOP   MatProp=Default
+   Area=90   Section=TOP   MatProp=Default
+   Area=91   Section=TOP   MatProp=Default
+   Area=92   Section=TOP   MatProp=Default
+   Area=93   Section=TOP   MatProp=Default
+   Area=94   Section=TOP   MatProp=Default
+   Area=95   Section=TOP   MatProp=Default
+   Area=96   Section=TOP   MatProp=Default
+   Area=97   Section=TOP   MatProp=Default
+   Area=98   Section=TOP   MatProp=Default
+   Area=99   Section=TOP   MatProp=Default
+   Area=100   Section=TOP   MatProp=Default
+   Area=101   Section=TOP   MatProp=Default
+   Area=102   Section=TOP   MatProp=Default
+   Area=103   Section=TOP   MatProp=Default
+   Area=104   Section=TOP   MatProp=Default
+   Area=105   Section=TOP   MatProp=Default
+   Area=106   Section=TOP   MatProp=Default
+   Area=107   Section=TOP   MatProp=Default
+   Area=108   Section=TOP   MatProp=Default
+   Area=109   Section=TOP   MatProp=Default
+   Area=110   Section=TOP   MatProp=Default
+   Area=111   Section=TOP   MatProp=Default
+   Area=112   Section=TOP   MatProp=Default
+   Area=113   Section=TOP   MatProp=Default
+   Area=114   Section=TOP   MatProp=Default
+   Area=115   Section=TOP   MatProp=Default
+   Area=116   Section=TOP   MatProp=Default
+   Area=117   Section=TOP   MatProp=Default
+   Area=118   Section=TOP   MatProp=Default
+   Area=119   Section=TOP   MatProp=Default
+   Area=120   Section=TOP   MatProp=Default
+   Area=121   Section=TOP   MatProp=Default
+   Area=122   Section=TOP   MatProp=Default
+   Area=123   Section=TOP   MatProp=Default
+   Area=124   Section=TOP   MatProp=Default
+   Area=125   Section=TOP   MatProp=Default
+   Area=126   Section=TOP   MatProp=Default
+   Area=127   Section=TOP   MatProp=Default
+   Area=128   Section=TOP   MatProp=Default
+   Area=129   Section=TOP   MatProp=Default
+   Area=130   Section=TOP   MatProp=Default
+   Area=131   Section=TOP   MatProp=Default
+   Area=132   Section=TOP   MatProp=Default
+   Area=133   Section=TOP   MatProp=Default
+   Area=134   Section=TOP   MatProp=Default
+   Area=135   Section=TOP   MatProp=Default
+   Area=136   Section=TOP   MatProp=Default
+   Area=137   Section=TOP   MatProp=Default
+   Area=138   Section=TOP   MatProp=Default
+   Area=139   Section=TOP   MatProp=Default
+   Area=140   Section=TOP   MatProp=Default
+   Area=141   Section=TOP   MatProp=Default
+   Area=142   Section=TOP   MatProp=Default
+   Area=143   Section=TOP   MatProp=Default
+   Area=144   Section=TOP   MatProp=Default
+   Area=145   Section=TOP   MatProp=Default
+   Area=146   Section=TOP   MatProp=Default
+   Area=147   Section=TOP   MatProp=Default
+   Area=148   Section=TOP   MatProp=Default
+   Area=149   Section=TOP   MatProp=Default
+   Area=150   Section=TOP   MatProp=Default
+   Area=151   Section=TOP   MatProp=Default
+   Area=152   Section=TOP   MatProp=Default
+   Area=153   Section=TOP   MatProp=Default
+   Area=154   Section=TOP   MatProp=Default
+   Area=155   Section=TOP   MatProp=Default
+   Area=156   Section=TOP   MatProp=Default
+   Area=157   Section=TOP   MatProp=Default
+   Area=158   Section=TOP   MatProp=Default
+   Area=159   Section=TOP   MatProp=Default
+   Area=160   Section=TOP   MatProp=Default
+   Area=161   Section=TOP   MatProp=Default
+   Area=162   Section=TOP   MatProp=Default
+   Area=163   Section=TOP   MatProp=Default
+   Area=164   Section=TOP   MatProp=Default
+   Area=165   Section=TOP   MatProp=Default
+   Area=166   Section=TOP   MatProp=Default
+   Area=167   Section=TOP   MatProp=Default
+   Area=168   Section=TOP   MatProp=Default
+   Area=169   Section=TOP   MatProp=Default
+   Area=170   Section=TOP   MatProp=Default
+   Area=171   Section=TOP   MatProp=Default
+   Area=172   Section=TOP   MatProp=Default
+   Area=173   Section=TOP   MatProp=Default
+   Area=174   Section=TOP   MatProp=Default
+   Area=175   Section=TOP   MatProp=Default
+   Area=176   Section=TOP   MatProp=Default
+   Area=177   Section=TOP   MatProp=Default
+   Area=178   Section=TOP   MatProp=Default
+   Area=179   Section=TOP   MatProp=Default
+   Area=180   Section=TOP   MatProp=Default
+   Area=181   Section=TOP   MatProp=Default
+   Area=182   Section=TOP   MatProp=Default
+   Area=183   Section=TOP   MatProp=Default
+   Area=184   Section=TOP   MatProp=Default
+   Area=185   Section=TOP   MatProp=Default
+   Area=186   Section=TOP   MatProp=Default
+   Area=187   Section=TOP   MatProp=Default
+   Area=188   Section=TOP   MatProp=Default
+   Area=189   Section=TOP   MatProp=Default
+   Area=190   Section=TOP   MatProp=Default
+   Area=191   Section=TOP   MatProp=Default
+   Area=192   Section=TOP   MatProp=Default
+   Area=193   Section=TOP   MatProp=Default
+   Area=194   Section=TOP   MatProp=Default
+   Area=195   Section=TOP   MatProp=Default
+   Area=196   Section=TOP   MatProp=Default
+   Area=197   Section=TOP   MatProp=Default
+   Area=198   Section=TOP   MatProp=Default
+   Area=199   Section=TOP   MatProp=Default
+   Area=200   Section=TOP   MatProp=Default
+   Area=201   Section=TOP   MatProp=Default
+   Area=202   Section=TOP   MatProp=Default
+   Area=203   Section=TOP   MatProp=Default
+   Area=204   Section=TOP   MatProp=Default
+   Area=205   Section=TOP   MatProp=Default
+   Area=206   Section=TOP   MatProp=Default
+   Area=207   Section=TOP   MatProp=Default
+   Area=208   Section=TOP   MatProp=Default
+   Area=209   Section=TOP   MatProp=Default
+   Area=210   Section=TOP   MatProp=Default
+   Area=211   Section=TOP   MatProp=Default
+   Area=212   Section=TOP   MatProp=Default
+   Area=213   Section=TOP   MatProp=Default
+   Area=214   Section=TOP   MatProp=Default
+   Area=215   Section=TOP   MatProp=Default
+   Area=216   Section=TOP   MatProp=Default
+   Area=217   Section=TOP   MatProp=Default
+   Area=218   Section=TOP   MatProp=Default
+   Area=219   Section=TOP   MatProp=Default
+   Area=220   Section=TOP   MatProp=Default
+   Area=221   Section=TOP   MatProp=Default
+   Area=222   Section=TOP   MatProp=Default
+   Area=223   Section=TOP   MatProp=Default
+   Area=224   Section=TOP   MatProp=Default
+   Area=225   Section=TOP   MatProp=Default
+   Area=226   Section=TOP   MatProp=Default
+   Area=227   Section=TOP   MatProp=Default
+   Area=228   Section=TOP   MatProp=Default
+   Area=229   Section=TOP   MatProp=Default
+   Area=230   Section=TOP   MatProp=Default
+   Area=231   Section=TOP   MatProp=Default
+   Area=232   Section=TOP   MatProp=Default
+   Area=233   Section=TOP   MatProp=Default
+   Area=234   Section=TOP   MatProp=Default
+   Area=235   Section=TOP   MatProp=Default
+   Area=236   Section=TOP   MatProp=Default
+   Area=237   Section=TOP   MatProp=Default
+   Area=238   Section=TOP   MatProp=Default
+   Area=239   Section=TOP   MatProp=Default
+   Area=240   Section=TOP   MatProp=Default
+   Area=241   Section=TOP   MatProp=Default
+ 
+TABLE:  "AREA SECTION PROPERTIES"
+   Section=TOP   Material=4000Psi   MatAngle=0   AreaType=Shell   Type=Shell-Thin   DrillDOF=Yes   Thickness=0.1524   BendThick=0.1524   Color=Yellow   F11Mod=1   F22Mod=1   F12Mod=1   M11Mod=1   M22Mod=1   M12Mod=1   V13Mod=1   V23Mod=1 _
+        MMod=1   WMod=1   GUID=23e6bbe9-ade9-457f-9406-d5777dd07c75
+ 
+TABLE:  "AREA SECTION PROPERTY DESIGN PARAMETERS"
+   Section=TOP   RebarMat=None   RebarOpt=Default
+ 
+TABLE:  "AREA SECTION PROPERTY - TIME DEPENDENT"
+   Section=TOP   TypeSize=Auto   AutoSFSize=1
+ 
+TABLE:  "AUTO WAVE 3 - WAVE CHARACTERISTICS - GENERAL"
+   WaveChar=Default   WaveType="From Theory"   KinFactor=1   SWaterDepth=45   WaveHeight=18   WavePeriod=12   WaveTheory=Linear
+ 
+TABLE:  "CASE - MODAL 1 - GENERAL"
+   Case=MODAL   ModeType=Eigen   MaxNumModes=12   MinNumModes=1   EigenShift=0   EigenCutoff=0   EigenTol=1E-09   AutoShift=Yes
+ 
+TABLE:  "CASE - STATIC 1 - LOAD ASSIGNMENTS"
+   Case=SELF   LoadType="Load pattern"   LoadName=SELF   LoadSF=1
+   Case=TRAFFIC   LoadType="Load pattern"   LoadName=TRAFFIC   LoadSF=1
+   Case=COVSOIL   LoadType="Load pattern"   LoadName=COVSOIL   LoadSF=1
+ 
+TABLE:  "COMBINATION DEFINITIONS"
+   ComboName=COMB1   ComboType="Linear Add"   AutoDesign=No   CaseName=SELF   ScaleFactor=1.4   SteelDesign=None   ConcDesign=None   AlumDesign=None   ColdDesign=None
+   ComboName=COMB1   CaseName=TRAFFIC   ScaleFactor=1.7
+   ComboName=COMB1   CaseName=COVSOIL   ScaleFactor=1.7
+ 
+TABLE:  "CONNECTIVITY - AREA"
+   Area=1   Joint1=1   Joint2=2   Joint3=3   Joint4=4   GUID=331fe841-6656-475b-a709-45f038a18c23
+   Area=2   Joint1=4   Joint2=3   Joint3=5   Joint4=6   GUID=59379620-3a60-46fa-9709-e6125562aa4b
+   Area=3   Joint1=2   Joint2=7   Joint3=8   Joint4=3   GUID=6d655bed-2aef-47dd-89cd-e0888389b7c2
+   Area=4   Joint1=3   Joint2=8   Joint3=9   Joint4=5   GUID=9255a436-84b1-4a9b-ad09-79db1fff9091
+   Area=5   Joint1=6   Joint2=5   Joint3=10   Joint4=11   GUID=e27c893e-9f36-4a7e-960d-60e6542d9a47
+   Area=6   Joint1=11   Joint2=10   Joint3=12   Joint4=13   GUID=b773523e-a86c-41ac-b29b-e80f1bb92cae
+   Area=7   Joint1=13   Joint2=12   Joint3=14   Joint4=15   GUID=446855b7-2709-4e2e-b1b7-cb1ed2b74356
+   Area=8   Joint1=15   Joint2=14   Joint3=16   Joint4=17   GUID=84e5e3bd-a133-40e2-afc5-d94b8b441c5c
+   Area=9   Joint1=17   Joint2=16   Joint3=18   Joint4=19   GUID=959d0b50-4cf4-4000-9a15-8a77f7d8b8d4
+   Area=10   Joint1=19   Joint2=18   Joint3=20   Joint4=21   GUID=1772928a-9bf1-426b-a822-affc54278bda
+   Area=11   Joint1=21   Joint2=20   Joint3=22   Joint4=23   GUID=438995de-e54c-43d8-82ce-d680c217dd0e
+   Area=12   Joint1=5   Joint2=9   Joint3=24   Joint4=10   GUID=984e6e57-18eb-436a-b967-0338b41d1118
+   Area=13   Joint1=10   Joint2=24   Joint3=25   Joint4=12   GUID=8428e2c1-b4aa-4604-a844-97c4b7ff06bd
+   Area=14   Joint1=12   Joint2=25   Joint3=26   Joint4=14   GUID=da51fd3c-c275-4017-9610-46268871f697
+   Area=15   Joint1=14   Joint2=26   Joint3=27   Joint4=16   GUID=3e8545b5-2889-4a9b-92dd-e944c042dda3
+   Area=16   Joint1=16   Joint2=27   Joint3=28   Joint4=18   GUID=90a97e82-be1b-41aa-b6df-dbc3769b1da9
+   Area=17   Joint1=18   Joint2=28   Joint3=29   Joint4=20   GUID=11b00041-58f0-435a-aaa8-6012cf955b1d
+   Area=18   Joint1=20   Joint2=29   Joint3=30   Joint4=22   GUID=d16af7da-be82-4c9e-a585-b283b1d197bb
+   Area=19   Joint1=23   Joint2=22   Joint3=31   Joint4=32   GUID=53f00025-7eb8-46c7-b17b-6838c9922483
+   Area=20   Joint1=32   Joint2=31   Joint3=33   Joint4=34   GUID=fdb541f6-07e0-4266-90b3-1228347b734d
+   Area=21   Joint1=22   Joint2=30   Joint3=35   Joint4=31   GUID=b269e568-8f71-4b71-9647-18d9f3e4916e
+   Area=22   Joint1=31   Joint2=35   Joint3=36   Joint4=33   GUID=3c32a4be-e4db-422b-9f8a-e77a5925e9b5
+   Area=23   Joint1=7   Joint2=37   Joint3=38   Joint4=8   GUID=d8c0eae4-c77c-41db-b6fa-ae5cf2f6a537
+   Area=24   Joint1=37   Joint2=39   Joint3=40   Joint4=38   GUID=ed70bf9e-978f-403f-8058-13102a6cb801
+   Area=25   Joint1=39   Joint2=41   Joint3=42   Joint4=40   GUID=28be80c4-7c7c-4789-970e-1cb13634beeb
+   Area=26   Joint1=41   Joint2=43   Joint3=44   Joint4=42   GUID=bd567fad-ea6f-4b75-8d87-679f10c1bc60
+   Area=27   Joint1=43   Joint2=45   Joint3=46   Joint4=44   GUID=6ed795cd-abc7-4308-8f41-77499bfd7151
+   Area=28   Joint1=45   Joint2=47   Joint3=48   Joint4=46   GUID=9e752bf6-f1ed-4158-9493-1d2d316a0cab
+   Area=29   Joint1=47   Joint2=49   Joint3=50   Joint4=48   GUID=2b178fbd-b399-4e34-8f48-41401e7ac1c0
+   Area=30   Joint1=49   Joint2=51   Joint3=52   Joint4=50   GUID=1b27683f-5623-4866-becd-3c8702d18e8a
+   Area=31   Joint1=8   Joint2=38   Joint3=53   Joint4=9   GUID=5b77e0ee-3d77-40a3-8616-47b8e9650df1
+   Area=32   Joint1=38   Joint2=40   Joint3=54   Joint4=53   GUID=101e0115-4ea0-41d0-b719-4d8f041611e6
+   Area=33   Joint1=40   Joint2=42   Joint3=55   Joint4=54   GUID=fe1a611f-8873-4856-905f-7886b5a21b9c
+   Area=34   Joint1=42   Joint2=44   Joint3=56   Joint4=55   GUID=725c307b-3b18-4a8c-9aba-2001e4f4d62e
+   Area=35   Joint1=44   Joint2=46   Joint3=57   Joint4=56   GUID=d64dc595-fad5-458c-9636-13a707370a8a
+   Area=36   Joint1=46   Joint2=48   Joint3=58   Joint4=57   GUID=3abdaf86-cea6-496d-a8f7-9f83e3e0fc93
+   Area=37   Joint1=48   Joint2=50   Joint3=59   Joint4=58   GUID=bbc9e1ad-f9a0-4e3a-b3f4-d8dda6e266b6
+   Area=38   Joint1=50   Joint2=52   Joint3=60   Joint4=59   GUID=bcbf8905-8511-4356-b882-b3d31fcf8b37
+   Area=39   Joint1=30   Joint2=61   Joint3=62   Joint4=35   GUID=728b66a1-0041-47b8-9e7c-1a9bb7559379
+   Area=40   Joint1=61   Joint2=63   Joint3=64   Joint4=62   GUID=234f7c1c-2fec-48ab-a4e3-eb5fa9350c48
+   Area=41   Joint1=63   Joint2=65   Joint3=66   Joint4=64   GUID=4e1e3513-3a26-4260-a73c-721b8a5afc3e
+   Area=42   Joint1=65   Joint2=67   Joint3=68   Joint4=66   GUID=bf283a88-a9ad-4aee-a7f5-354ab0eaa130
+   Area=43   Joint1=67   Joint2=69   Joint3=70   Joint4=68   GUID=257539d1-d907-4d34-85f6-8164e907b2f8
+   Area=44   Joint1=69   Joint2=71   Joint3=72   Joint4=70   GUID=13fa50c2-f269-4953-b12d-cd6e83cef6e9
+   Area=45   Joint1=71   Joint2=73   Joint3=74   Joint4=72   GUID=3db56683-e220-4088-9f50-cecfd2283c90
+   Area=46   Joint1=73   Joint2=75   Joint3=76   Joint4=74   GUID=7ccf9e6d-2f64-436f-b4cf-ed425b490533
+   Area=47   Joint1=35   Joint2=62   Joint3=77   Joint4=36   GUID=537c3cb1-dd73-4a0e-bad1-b047076003df
+   Area=48   Joint1=62   Joint2=64   Joint3=78   Joint4=77   GUID=ef59c63a-93c5-4e08-8855-98a89eeea390
+   Area=49   Joint1=64   Joint2=66   Joint3=79   Joint4=78   GUID=68d1f93c-f352-486d-94fb-1388b4800729
+   Area=50   Joint1=66   Joint2=68   Joint3=80   Joint4=79   GUID=7fc8d92e-fb35-44eb-8b9f-37bf093c2aa6
+   Area=51   Joint1=68   Joint2=70   Joint3=81   Joint4=80   GUID=5d9f067b-aedc-4ceb-9bc6-eed2a7db6451
+   Area=52   Joint1=70   Joint2=72   Joint3=82   Joint4=81   GUID=cb728e19-b180-4aee-a692-94cc8746a40e
+   Area=53   Joint1=72   Joint2=74   Joint3=83   Joint4=82   GUID=8c93d8dc-2f28-40b6-91e0-c211acecee7b
+   Area=54   Joint1=74   Joint2=76   Joint3=84   Joint4=83   GUID=1867053a-a070-4c8f-a80c-d011613723b3
+   Area=55   Joint1=51   Joint2=85   Joint3=86   Joint4=52   GUID=398f5e04-521f-44b5-a67a-e8d60ae2bcdd
+   Area=56   Joint1=85   Joint2=87   Joint3=88   Joint4=86   GUID=6324964a-8597-4f4a-878f-7e3b4269cfff
+   Area=57   Joint1=52   Joint2=86   Joint3=89   Joint4=60   GUID=19c24fc6-444a-4210-a5c8-076332284c98
+   Area=58   Joint1=86   Joint2=88   Joint3=90   Joint4=89   GUID=e815b494-d87e-49be-b1a3-6e4f5a0a82bf
+   Area=59   Joint1=60   Joint2=89   Joint3=91   Joint4=92   GUID=3ef47a5b-54cf-490d-b21b-a330cac0a0b0
+   Area=60   Joint1=89   Joint2=90   Joint3=93   Joint4=91   GUID=8e505c73-6a1f-49f1-a51c-fb81fdb0498b
+   Area=61   Joint1=92   Joint2=91   Joint3=94   Joint4=95   GUID=7f3f90b1-93c0-4961-a9d1-56d4614212f2
+   Area=62   Joint1=91   Joint2=93   Joint3=96   Joint4=94   GUID=be20a97c-787b-4498-bad7-57eb836a48e0
+   Area=63   Joint1=95   Joint2=94   Joint3=97   Joint4=98   GUID=df32e318-f6ce-4177-9f1f-ad5746739de3
+   Area=64   Joint1=94   Joint2=96   Joint3=99   Joint4=97   GUID=6e05ff01-9004-450f-8dda-a3897f6293b7
+   Area=65   Joint1=98   Joint2=97   Joint3=100   Joint4=101   GUID=6c9d2d13-c81b-414f-958c-266fdedd83ef
+   Area=66   Joint1=97   Joint2=99   Joint3=102   Joint4=100   GUID=8f4f9246-d745-4e09-9678-6e9d7fb84568
+   Area=67   Joint1=101   Joint2=100   Joint3=103   Joint4=104   GUID=f33b8aef-081a-4cd9-9476-33fdabafcd20
+   Area=68   Joint1=100   Joint2=102   Joint3=105   Joint4=103   GUID=970c8c15-af23-4cbd-8450-a459271a4db3
+   Area=69   Joint1=104   Joint2=103   Joint3=106   Joint4=107   GUID=ba34bfc2-9372-46db-9d8b-85337a062f00
+   Area=70   Joint1=103   Joint2=105   Joint3=108   Joint4=106   GUID=94eec56c-e0f1-41d9-99e3-152671a5fd1a
+   Area=71   Joint1=107   Joint2=106   Joint3=109   Joint4=75   GUID=70354b0d-d4c2-4993-ba4a-730c358531f7
+   Area=72   Joint1=106   Joint2=108   Joint3=110   Joint4=109   GUID=eaa4b965-4aef-4000-8ff2-1e39e6c09e8a
+   Area=73   Joint1=75   Joint2=109   Joint3=111   Joint4=76   GUID=5ade1499-ad08-4762-ba04-f62dbc7b443c
+   Area=74   Joint1=109   Joint2=110   Joint3=112   Joint4=111   GUID=89871f9f-a31c-474e-a0ea-81f8cbf5de7f
+   Area=75   Joint1=76   Joint2=111   Joint3=113   Joint4=84   GUID=04c916af-d836-465b-b1e3-02510bc229f3
+   Area=76   Joint1=111   Joint2=112   Joint3=114   Joint4=113   GUID=b23e7c56-4d26-4171-b167-e5c722ff0720
+   Area=77   Joint1=115   Joint2=116   Joint3=117   Joint4=118   GUID=0c69d7d1-5b85-420e-a3f3-a10ee9bc1a8a
+   Area=78   Joint1=116   Joint2=119   Joint3=120   Joint4=117   GUID=740d3586-c536-477b-8306-862ac4cecc39
+   Area=79   Joint1=119   Joint2=121   Joint3=122   Joint4=120   GUID=975cd08a-8697-4887-b1c3-ac3dd69a2526
+   Area=80   Joint1=121   Joint2=123   Joint3=124   Joint4=122   GUID=2c0a62ba-3521-4606-8cbf-a591ed2f5af9
+   Area=81   Joint1=123   Joint2=125   Joint3=126   Joint4=124   GUID=42bb72ee-a94f-4840-ab71-4d6a71a814ee
+   Area=82   Joint1=125   Joint2=127   Joint3=128   Joint4=126   GUID=e9cf335b-6402-4187-b247-f3b0dec64e2b
+   Area=83   Joint1=127   Joint2=129   Joint3=130   Joint4=128   GUID=0433b06d-aef8-4581-94cd-2f5d3cf5ab84
+   Area=84   Joint1=129   Joint2=131   Joint3=132   Joint4=130   GUID=4c5ce635-55fd-4c98-9dea-d8040a33c0c6
+   Area=85   Joint1=118   Joint2=117   Joint3=133   Joint4=134   GUID=33fc9e2e-58d1-451f-8cbe-1308f34f9b9f
+   Area=86   Joint1=117   Joint2=120   Joint3=135   Joint4=133   GUID=d9fe8571-1dbc-4404-9f7e-b42a643bc069
+   Area=87   Joint1=120   Joint2=122   Joint3=136   Joint4=135   GUID=24656b7a-82cf-435a-b043-75af3b43c23f
+   Area=88   Joint1=122   Joint2=124   Joint3=137   Joint4=136   GUID=3cf05326-04e7-4af7-b98b-a36e5cd43867
+   Area=89   Joint1=124   Joint2=126   Joint3=138   Joint4=137   GUID=a9ebaf62-421b-4d55-8e93-cd736fcc417b
+   Area=90   Joint1=126   Joint2=128   Joint3=139   Joint4=138   GUID=1bb70c77-4ed8-42b1-a45f-63944923c67f
+   Area=91   Joint1=128   Joint2=130   Joint3=140   Joint4=139   GUID=614d5971-1023-4ee5-ae79-4754edd51dbf
+   Area=92   Joint1=130   Joint2=132   Joint3=141   Joint4=140   GUID=0eb3a943-1193-47c6-bf81-5f27c5113807
+   Area=93   Joint1=134   Joint2=133   Joint3=142   Joint4=143   GUID=15d765de-eea2-48e7-aba0-0212981af988
+   Area=94   Joint1=133   Joint2=135   Joint3=144   Joint4=142   GUID=ca45141e-856c-435e-aeec-12b598d764cb
+   Area=95   Joint1=135   Joint2=136   Joint3=145   Joint4=144   GUID=22f9dc42-a32d-4804-852e-59a8aa69f3e0
+   Area=96   Joint1=136   Joint2=137   Joint3=146   Joint4=145   GUID=e4df57f2-ae91-4c0f-a45c-7900d6919a08
+   Area=97   Joint1=137   Joint2=138   Joint3=147   Joint4=146   GUID=56fa4804-413c-4577-ac49-7f2816c5fad8
+   Area=98   Joint1=138   Joint2=139   Joint3=148   Joint4=147   GUID=2d2363bb-262e-4bbf-a197-08c9cec8de03
+   Area=99   Joint1=139   Joint2=140   Joint3=149   Joint4=148   GUID=e847878c-e173-4a60-af85-1b434ecc2df8
+   Area=100   Joint1=140   Joint2=141   Joint3=1   Joint4=149   GUID=88995828-9f2c-4585-a161-67a7efbc5434
+   Area=101   Joint1=143   Joint2=142   Joint3=150   Joint4=151   GUID=450f09bc-d517-4faa-9fd0-23306beb2a87
+   Area=102   Joint1=142   Joint2=144   Joint3=152   Joint4=150   GUID=3d042c16-5b99-44b5-a224-cc4c554c982c
+   Area=103   Joint1=144   Joint2=145   Joint3=153   Joint4=152   GUID=337c5ca8-7237-4c7f-8fc7-69d082c66077
+   Area=104   Joint1=145   Joint2=146   Joint3=154   Joint4=153   GUID=b57786d5-a462-40b8-b7e5-8e9e15bb1949
+   Area=105   Joint1=146   Joint2=147   Joint3=155   Joint4=154   GUID=a9a2a9e5-5770-4554-a756-debdf6a4973e
+   Area=106   Joint1=147   Joint2=148   Joint3=156   Joint4=155   GUID=01bc8d5a-3505-4708-a642-a63545a1d633
+   Area=107   Joint1=148   Joint2=149   Joint3=157   Joint4=156   GUID=00a083d4-3921-45d8-9287-49fe48f72afa
+   Area=108   Joint1=149   Joint2=1   Joint3=158   Joint4=157   GUID=1e83cccb-a989-47f6-adf6-1fee9a5e00f9
+   Area=109   Joint1=151   Joint2=150   Joint3=159   Joint4=160   GUID=599c20a2-9bd7-4659-835f-378ae22cd823
+   Area=110   Joint1=150   Joint2=152   Joint3=161   Joint4=159   GUID=992ae259-aedf-4d60-a590-832333903d49
+   Area=111   Joint1=152   Joint2=153   Joint3=162   Joint4=161   GUID=0c1cf1ad-7d34-477b-b972-caec36bb0ffc
+   Area=112   Joint1=153   Joint2=154   Joint3=163   Joint4=162   GUID=8075b19d-db69-488b-8433-241d7a834eeb
+   Area=113   Joint1=154   Joint2=155   Joint3=164   Joint4=163   GUID=4b636dc6-b996-4cf3-b2f4-80b03f6ba0b0
+   Area=114   Joint1=155   Joint2=156   Joint3=165   Joint4=164   GUID=12c59a5e-9436-4fd1-9fb5-00b960eab62e
+   Area=115   Joint1=156   Joint2=157   Joint3=166   Joint4=165   GUID=d8dc8a00-9c30-4084-ba86-29a292689494
+   Area=116   Joint1=157   Joint2=158   Joint3=167   Joint4=166   GUID=67f6ee4d-fa40-4864-ace7-f3596502ffec
+   Area=117   Joint1=160   Joint2=159   Joint3=168   Joint4=169   GUID=f87abdd1-f088-46c8-91e1-4c359e7b4186
+   Area=118   Joint1=159   Joint2=161   Joint3=170   Joint4=168   GUID=5f18f39e-5512-4962-a597-a14bc6f14e2b
+   Area=119   Joint1=161   Joint2=162   Joint3=171   Joint4=170   GUID=c51291c3-9957-41f3-b625-12fa333f8c65
+   Area=120   Joint1=162   Joint2=163   Joint3=172   Joint4=171   GUID=d5b7e121-2030-458e-88e7-770def7cbb24
+   Area=121   Joint1=163   Joint2=164   Joint3=173   Joint4=172   GUID=835675b1-00f8-4c1c-a99e-21e6d7cdfc0c
+   Area=122   Joint1=164   Joint2=165   Joint3=174   Joint4=173   GUID=1f294154-8182-4a52-b216-3c1005a50eee
+   Area=123   Joint1=165   Joint2=166   Joint3=175   Joint4=174   GUID=80272f33-d7b7-49c7-9795-4c29e160ed68
+   Area=124   Joint1=166   Joint2=167   Joint3=34   Joint4=175   GUID=bdc72f47-18c8-41e2-88b0-ab2c7137e095
+   Area=125   Joint1=131   Joint2=176   Joint3=177   Joint4=132   GUID=4ed1d5ac-4177-4762-a67c-d428ce95c573
+   Area=126   Joint1=176   Joint2=178   Joint3=179   Joint4=177   GUID=b0247af1-ee79-4283-a734-a9ce45c2019c
+   Area=127   Joint1=132   Joint2=177   Joint3=180   Joint4=141   GUID=7b84b698-6f65-4c88-a385-fabd43636adc
+   Area=128   Joint1=177   Joint2=179   Joint3=181   Joint4=180   GUID=7818cfa9-abee-4198-82b6-bf0a241273ee
+   Area=129   Joint1=141   Joint2=180   Joint3=43   Joint4=1   GUID=fc0c8fb3-2315-4990-a2c7-639918a47c5b
+   Area=130   Joint1=180   Joint2=181   Joint3=87   Joint4=43   GUID=24b7c0d5-016b-4161-9c0d-64e9dd028c3b
+   Area=131   Joint1=178   Joint2=182   Joint3=183   Joint4=179   GUID=60399255-c6d5-41b5-a04c-ea097385c4f5
+   Area=132   Joint1=182   Joint2=184   Joint3=185   Joint4=183   GUID=1b248228-517c-455f-9086-9b3d8704e886
+   Area=133   Joint1=184   Joint2=186   Joint3=187   Joint4=185   GUID=7fc4634c-ddd0-494f-b44b-710cc4d99b70
+   Area=134   Joint1=186   Joint2=188   Joint3=189   Joint4=187   GUID=10640003-1e48-4ea0-ae0c-63095d8e5224
+   Area=135   Joint1=188   Joint2=190   Joint3=191   Joint4=189   GUID=8c8fe882-05bd-41a8-8d9e-8513ad75f59d
+   Area=136   Joint1=190   Joint2=192   Joint3=193   Joint4=191   GUID=88a1f7b0-43da-4c7d-991b-42c4de143c8f
+   Area=137   Joint1=192   Joint2=194   Joint3=195   Joint4=193   GUID=4b4b8488-44e8-4e51-870c-1dc9176de34c
+   Area=138   Joint1=194   Joint2=196   Joint3=197   Joint4=195   GUID=13ba97a2-3bbf-4a67-aa27-00b5b006fc80
+   Area=139   Joint1=196   Joint2=198   Joint3=199   Joint4=197   GUID=307933d0-7a9b-4307-a87d-c570dc5fc51e
+   Area=140   Joint1=179   Joint2=183   Joint3=200   Joint4=181   GUID=b8f4522e-17d2-4cb5-8603-428ac7f57021
+   Area=141   Joint1=183   Joint2=185   Joint3=201   Joint4=200   GUID=cb603b0d-3b63-4d94-bd2e-4b3efe164c9c
+   Area=142   Joint1=185   Joint2=187   Joint3=202   Joint4=201   GUID=352a0b06-7db9-457f-b0d0-74ba933cbe78
+   Area=143   Joint1=187   Joint2=189   Joint3=203   Joint4=202   GUID=d0f383e1-d6a5-4d55-9ec6-167bf58f2c21
+   Area=144   Joint1=189   Joint2=191   Joint3=204   Joint4=203   GUID=aa8375d3-2b97-4514-8030-cd6a954d02c0
+   Area=145   Joint1=191   Joint2=193   Joint3=205   Joint4=204   GUID=4b59c60e-626d-4f70-ad33-c66c29983e32
+   Area=146   Joint1=193   Joint2=195   Joint3=206   Joint4=205   GUID=470e6653-9239-4b18-8e5c-252208c9bda8
+   Area=147   Joint1=195   Joint2=197   Joint3=207   Joint4=206   GUID=769c11e2-1d49-492e-95ef-274b82a40374
+   Area=148   Joint1=197   Joint2=199   Joint3=208   Joint4=207   GUID=1a1d84c5-1c9f-44ce-9604-2812805b053a
+   Area=149   Joint1=181   Joint2=200   Joint3=209   Joint4=87   GUID=be3fb372-9b65-45e8-a71f-a8dbf317bc83
+   Area=150   Joint1=200   Joint2=201   Joint3=210   Joint4=209   GUID=a102d29e-d069-4770-953c-5d92df02c360
+   Area=151   Joint1=201   Joint2=202   Joint3=211   Joint4=210   GUID=e264a69b-08af-4cb5-b2fe-6575599132b9
+   Area=152   Joint1=202   Joint2=203   Joint3=212   Joint4=211   GUID=c5055924-0aad-4735-b2bd-ea7349fc34d7
+   Area=153   Joint1=203   Joint2=204   Joint3=213   Joint4=212   GUID=139debb0-0ed4-4674-9296-1a3103ecc0c2
+   Area=154   Joint1=204   Joint2=205   Joint3=214   Joint4=213   GUID=df9ce926-7c68-43c3-be8a-138ecc39cc76
+   Area=155   Joint1=205   Joint2=206   Joint3=215   Joint4=214   GUID=241c2a92-67c8-4186-9128-d646266687ce
+   Area=156   Joint1=206   Joint2=207   Joint3=216   Joint4=215   GUID=fbb29b2f-02d3-4c34-8983-356a350c52dc
+   Area=157   Joint1=207   Joint2=208   Joint3=217   Joint4=216   GUID=8c182a43-f612-4f44-b372-07bd441c2a62
+   Area=158   Joint1=87   Joint2=209   Joint3=218   Joint4=219   GUID=c7781a18-bd9f-409f-a13d-042b52aca44a
+   Area=159   Joint1=209   Joint2=210   Joint3=220   Joint4=218   GUID=3dca328c-bb43-45fc-82d6-9782272b5d45
+   Area=160   Joint1=210   Joint2=211   Joint3=221   Joint4=220   GUID=0a56fe1e-ea2f-4d9c-97db-17daeba8e3bb
+   Area=161   Joint1=211   Joint2=212   Joint3=222   Joint4=221   GUID=b66bac10-b1d4-43f1-88eb-b5010e716251
+   Area=162   Joint1=212   Joint2=213   Joint3=223   Joint4=222   GUID=eed4cc79-89b8-4587-b9b4-59227a69cde8
+   Area=163   Joint1=213   Joint2=214   Joint3=224   Joint4=223   GUID=0fe1e40a-3e8c-472b-980c-603b2c7767a5
+   Area=164   Joint1=214   Joint2=215   Joint3=225   Joint4=224   GUID=c798d271-adee-4018-84fd-050269ce5db6
+   Area=165   Joint1=215   Joint2=216   Joint3=226   Joint4=225   GUID=04ccf046-ace0-4681-84b8-6560655281d6
+   Area=166   Joint1=216   Joint2=217   Joint3=227   Joint4=226   GUID=5c38495d-0090-413f-944a-b40584125b06
+   Area=167   Joint1=219   Joint2=218   Joint3=228   Joint4=229   GUID=f610655e-7345-44e0-86b1-de787aea66ef
+   Area=168   Joint1=218   Joint2=220   Joint3=230   Joint4=228   GUID=efcf8125-047e-4389-bf01-17f8c7ed1a85
+   Area=169   Joint1=220   Joint2=221   Joint3=231   Joint4=230   GUID=499211ca-4065-4dd9-b4c9-bd65b8398fb1
+   Area=170   Joint1=221   Joint2=222   Joint3=232   Joint4=231   GUID=0984cf8e-b289-4f43-af69-2b1c995753c7
+   Area=171   Joint1=222   Joint2=223   Joint3=233   Joint4=232   GUID=df80e305-6a54-4fea-8317-bda1d0cbad1d
+   Area=172   Joint1=223   Joint2=224   Joint3=234   Joint4=233   GUID=662ada74-45a5-4512-9839-b68e5ba60289
+   Area=173   Joint1=224   Joint2=225   Joint3=235   Joint4=234   GUID=38b27ab1-1652-41a8-8591-d7376faf6483
+   Area=174   Joint1=225   Joint2=226   Joint3=236   Joint4=235   GUID=d3b7cba3-b2aa-431f-908d-8667f3b0d8f5
+   Area=175   Joint1=226   Joint2=227   Joint3=237   Joint4=236   GUID=245e6d38-5302-4777-b04c-bf3e5fe3e2ff
+   Area=176   Joint1=229   Joint2=228   Joint3=238   Joint4=114   GUID=da1c9ca1-c708-4b93-96fa-0467e6924b77
+   Area=177   Joint1=228   Joint2=230   Joint3=239   Joint4=238   GUID=e4f12545-1200-4da8-97e6-a66427259cc7
+   Area=178   Joint1=230   Joint2=231   Joint3=240   Joint4=239   GUID=1b40bed6-4438-46b7-bde9-e86ef300651d
+   Area=179   Joint1=231   Joint2=232   Joint3=241   Joint4=240   GUID=c21c2ca1-dbe1-4ca3-b62e-3fe20122b807
+   Area=180   Joint1=232   Joint2=233   Joint3=242   Joint4=241   GUID=4577e00a-ffeb-4782-a1c2-55a0fbafb3ed
+   Area=181   Joint1=233   Joint2=234   Joint3=243   Joint4=242   GUID=2871b2bb-9c75-44ef-9a50-dd4b8343bfaa
+   Area=182   Joint1=234   Joint2=235   Joint3=244   Joint4=243   GUID=6205dc41-0f98-42a7-a24f-c10d9df18b7a
+   Area=183   Joint1=235   Joint2=236   Joint3=245   Joint4=244   GUID=cf195705-114c-45b3-85e6-9ff47daa936a
+   Area=184   Joint1=236   Joint2=237   Joint3=246   Joint4=245   GUID=1ebfa6e6-fe65-451c-9c4b-f6d3cdb097f1
+   Area=185   Joint1=247   Joint2=248   Joint3=249   Joint4=250   GUID=ebc902a0-27de-4990-a523-0668c596f7e9
+   Area=186   Joint1=248   Joint2=251   Joint3=252   Joint4=249   GUID=efe352ea-1ade-4ea6-a200-f9c8d34ddad9
+   Area=187   Joint1=251   Joint2=253   Joint3=254   Joint4=252   GUID=a9f2b438-eab5-46f3-8e16-72e5c5e1a8a5
+   Area=188   Joint1=253   Joint2=255   Joint3=256   Joint4=254   GUID=86aa92f9-cc64-42eb-ad3f-ec48293dfa89
+   Area=189   Joint1=255   Joint2=257   Joint3=258   Joint4=256   GUID=b0aa7bf9-d3da-45d2-9a4b-37c8816400ce
+   Area=190   Joint1=257   Joint2=259   Joint3=260   Joint4=258   GUID=a6838458-1fc9-4cf6-906b-b50bc00a481e
+   Area=191   Joint1=259   Joint2=261   Joint3=262   Joint4=260   GUID=ce2187a3-3b39-42ad-8569-cfd4494ae8d7
+   Area=192   Joint1=261   Joint2=263   Joint3=264   Joint4=262   GUID=cdb3706d-5561-499d-9adb-04fb6ae87e76
+   Area=193   Joint1=263   Joint2=265   Joint3=266   Joint4=264   GUID=701c51a2-5b1f-4887-b03b-c115a32b8182
+   Area=194   Joint1=265   Joint2=267   Joint3=268   Joint4=266   GUID=40a1e2fd-ed38-48f6-b9fa-d9df1bee5b6a
+   Area=195   Joint1=267   Joint2=269   Joint3=270   Joint4=268   GUID=d790b2a8-5019-4c66-8424-dc0c61adda01
+   Area=196   Joint1=269   Joint2=271   Joint3=272   Joint4=270   GUID=6fb1238a-ffce-4cd6-a683-9cf477dc0d79
+   Area=197   Joint1=271   Joint2=273   Joint3=274   Joint4=272   GUID=e261b357-2432-4633-8575-568b4a3caa80
+   Area=198   Joint1=273   Joint2=275   Joint3=276   Joint4=274   GUID=16917ce0-7ce6-4d98-bd51-668e5a457614
+   Area=199   Joint1=275   Joint2=277   Joint3=278   Joint4=276   GUID=705bacd4-55a1-4eb3-ac36-9c732fdb493b
+   Area=200   Joint1=277   Joint2=279   Joint3=280   Joint4=278   GUID=a8101490-69f0-42fc-9704-aeb62a6d0577
+   Area=201   Joint1=279   Joint2=281   Joint3=282   Joint4=280   GUID=8df2517b-8a7f-4d7b-b20d-4f306fd7a5f0
+   Area=202   Joint1=281   Joint2=283   Joint3=284   Joint4=282   GUID=0bf5ecaf-b236-4995-a8f1-7cd9c2561535
+   Area=203   Joint1=283   Joint2=285   Joint3=286   Joint4=284   GUID=4cdbf05e-8831-4bc3-9080-162a8b21af68
+   Area=204   Joint1=169   Joint2=168   Joint3=287   Joint4=288   GUID=d6a2d585-0725-4ba0-8956-9e64d9be2387
+   Area=205   Joint1=168   Joint2=170   Joint3=289   Joint4=287   GUID=5653cbef-2e6c-43e8-ad23-e29b6a8af918
+   Area=206   Joint1=170   Joint2=171   Joint3=290   Joint4=289   GUID=d0fa0cf9-420c-4845-bcd6-a6c9f3ada0ae
+   Area=207   Joint1=171   Joint2=172   Joint3=291   Joint4=290   GUID=a77970bd-531a-42a1-beaf-2c35ba54fcfe
+   Area=208   Joint1=172   Joint2=173   Joint3=292   Joint4=291   GUID=c46b864f-c5b0-4b78-92f7-73395935e76d
+   Area=209   Joint1=173   Joint2=174   Joint3=293   Joint4=292   GUID=46b0b0dc-fde6-41e4-aff3-f6f33ea7189a
+   Area=210   Joint1=174   Joint2=175   Joint3=294   Joint4=293   GUID=f4b2b265-9d19-49b8-97c7-61b771f6273c
+   Area=211   Joint1=175   Joint2=34   Joint3=295   Joint4=294   GUID=c518b112-0906-4cd5-b9bd-1012da4824a0
+   Area=212   Joint1=34   Joint2=80   Joint3=296   Joint4=295   GUID=16b0b666-259f-45e9-87df-3ccb7d651dee
+   Area=213   Joint1=80   Joint2=114   Joint3=297   Joint4=296   GUID=9792c7b1-6d73-4396-add3-33ac6e4d3b22
+   Area=214   Joint1=114   Joint2=238   Joint3=298   Joint4=297   GUID=40fce625-9f54-46e9-84a2-cfb54e80ae45
+   Area=215   Joint1=238   Joint2=239   Joint3=299   Joint4=298   GUID=b6398af7-19fe-45c8-b8ef-fc81b611f103
+   Area=216   Joint1=239   Joint2=240   Joint3=300   Joint4=299   GUID=1b28ef23-ab92-4f80-9cde-4c22783e980b
+   Area=217   Joint1=240   Joint2=241   Joint3=301   Joint4=300   GUID=6fa6e552-580d-4508-8d1e-4ab25e20a69f
+   Area=218   Joint1=241   Joint2=242   Joint3=302   Joint4=301   GUID=6d64a7ac-b5f6-4769-8c3e-9b8393ef3e59
+   Area=219   Joint1=242   Joint2=243   Joint3=303   Joint4=302   GUID=98e84046-8c20-42aa-a756-fff57ef7adf6
+   Area=220   Joint1=243   Joint2=244   Joint3=304   Joint4=303   GUID=15e5182e-1d32-4c54-a9b2-908c6297cf7d
+   Area=221   Joint1=244   Joint2=245   Joint3=305   Joint4=304   GUID=cced53e3-2398-42dd-8621-0afeadd47709
+   Area=222   Joint1=245   Joint2=246   Joint3=306   Joint4=305   GUID=0d4dc24d-0d8e-4b3e-91ad-56a587f499b2
+   Area=223   Joint1=288   Joint2=287   Joint3=248   Joint4=247   GUID=f2f52ab2-5d0b-4280-9f19-ca42781ef489
+   Area=224   Joint1=287   Joint2=289   Joint3=251   Joint4=248   GUID=58ff94d1-80bd-4dd6-a857-e9470cabe9ea
+   Area=225   Joint1=289   Joint2=290   Joint3=253   Joint4=251   GUID=773a0404-52ef-4505-a532-f10aceb5feb4
+   Area=226   Joint1=290   Joint2=291   Joint3=255   Joint4=253   GUID=e6da9893-67de-40c6-b683-975c5ddca09a
+   Area=227   Joint1=291   Joint2=292   Joint3=257   Joint4=255   GUID=46fd5829-081b-4a1f-a5b0-259fbfc5c408
+   Area=228   Joint1=292   Joint2=293   Joint3=259   Joint4=257   GUID=4641d89f-2c3a-42b6-a818-893db8369b6d
+   Area=229   Joint1=293   Joint2=294   Joint3=261   Joint4=259   GUID=7331d2b2-318e-49a6-bdb2-5b2bb4e74b45
+   Area=230   Joint1=294   Joint2=295   Joint3=263   Joint4=261   GUID=36caeaf2-1132-45b2-996c-e57d039dd1e0
+   Area=231   Joint1=295   Joint2=296   Joint3=265   Joint4=263   GUID=88e092d6-d263-483a-a4b8-e1f5bc440dc1
+   Area=232   Joint1=296   Joint2=297   Joint3=267   Joint4=265   GUID=39311193-cbe7-4f49-8fd3-959d3035c8f0
+   Area=233   Joint1=297   Joint2=298   Joint3=269   Joint4=267   GUID=0754c2e2-151b-4ece-a32b-a5ea5b033634
+   Area=234   Joint1=298   Joint2=299   Joint3=271   Joint4=269   GUID=7fe00abf-d1ab-457b-8077-e14e2aad02b3
+   Area=235   Joint1=299   Joint2=300   Joint3=273   Joint4=271   GUID=15c38ee4-ff13-4e18-8e14-395ea12ef0db
+   Area=236   Joint1=300   Joint2=301   Joint3=275   Joint4=273   GUID=d6c01573-0911-4f72-a1e9-607f3fec0cef
+   Area=237   Joint1=301   Joint2=302   Joint3=277   Joint4=275   GUID=c43ba4d3-0356-45e8-b0bb-bfc8e6312dfb
+   Area=238   Joint1=302   Joint2=303   Joint3=279   Joint4=277   GUID=7dd6f62e-8a28-409c-8a34-cb8757ed1ddb
+   Area=239   Joint1=303   Joint2=304   Joint3=281   Joint4=279   GUID=da1dbd1f-e5ba-4960-84d9-d5dff4f513a8
+   Area=240   Joint1=304   Joint2=305   Joint3=283   Joint4=281   GUID=d9b1bb87-a722-4d40-8948-74d74b755e10
+   Area=241   Joint1=305   Joint2=306   Joint3=285   Joint4=283   GUID=e1dcc3d5-550a-4376-a5a2-a4751f04638d
+ 
+TABLE:  "COORDINATE SYSTEMS"
+   Name=GLOBAL   Type=Cartesian   X=0   Y=0   Z=0   AboutZ=0   AboutY=0   AboutX=0
+ 
+TABLE:  "DATABASE DOCUMENTATION"
+ 
+TABLE:  "DATABASE FORMAT TYPES"
+   UnitsCurr=Yes   OverrideE=No
+ 
+TABLE:  "FUNCTION - PLOT FUNCTIONS"
+   PlotFunc="Input Energy"   Type=Energy   Component=Input   Mode=All
+ 
+TABLE:  "FUNCTION - POWER SPECTRAL DENSITY - USER"
+   Name=UNIFPSD   Frequency=0   Value=1
+   Name=UNIFPSD   Frequency=1   Value=1
+ 
+TABLE:  "FUNCTION - RESPONSE SPECTRUM - USER"
+   Name=UNIFRS   Period=0   Accel=1   FuncDamp=0.05
+   Name=UNIFRS   Period=1   Accel=1
+ 
+TABLE:  "FUNCTION - STEADY STATE - USER"
+   Name=UNIFSS   Frequency=0   Value=1
+   Name=UNIFSS   Frequency=1   Value=1
+ 
+TABLE:  "FUNCTION - TIME HISTORY - USER"
+   Name=RAMPTH   Time=0   Value=0
+   Name=RAMPTH   Time=1   Value=1
+   Name=RAMPTH   Time=4   Value=1
+   Name=UNIFTH   Time=0   Value=1
+   Name=UNIFTH   Time=1   Value=1
+ 
+TABLE:  "GRID LINES"
+   CoordSys=GLOBAL   AxisDir=X   GridID=A   XRYZCoord=0   LineType=Primary   LineColor=Gray8Dark   Visible=Yes   BubbleLoc=End   AllVisible=Yes   BubbleSize=0.625
+   CoordSys=GLOBAL   AxisDir=X   GridID=B   XRYZCoord=3.6576000000000004   LineType=Primary   LineColor=Gray8Dark   Visible=Yes   BubbleLoc=End
+   CoordSys=GLOBAL   AxisDir=Y   GridID=1   XRYZCoord=0   LineType=Primary   LineColor=Gray8Dark   Visible=Yes   BubbleLoc=Start
+   CoordSys=GLOBAL   AxisDir=Y   GridID=2   XRYZCoord=1.8288000000000002   LineType=Primary   LineColor=Gray8Dark   Visible=Yes   BubbleLoc=Start
+   CoordSys=GLOBAL   AxisDir=Z   GridID=Z1   XRYZCoord=0   LineType=Primary   LineColor=Gray8Dark   Visible=Yes   BubbleLoc=End
+ 
+TABLE:  "GROUPS 1 - DEFINITIONS"
+   GroupName=ALL   Selection=Yes   SectionCut=Yes   Steel=Yes   Concrete=Yes   Aluminum=Yes   ColdFormed=Yes   Stage=Yes   Bridge=Yes   AutoSeismic=No   AutoWind=No   SelDesSteel=No   SelDesAlum=No   SelDesCold=No   MassWeight=Yes   Color=Red
+ 
+TABLE:  "JOINT COORDINATES"
+   Joint=1   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.4477999999999998   Y=0.5334   Z=0   SpecialJt=No   GUID=dbe49bbe-459b-4a19-8f77-18a66b978ea3
+   Joint=2   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.4858999999999998   Y=0.5334   Z=0   SpecialJt=No   GUID=d40bcd3e-f78b-4755-9bae-f9ece3a0a0ba
+   Joint=3   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.4858999999999998   Y=0.5715   Z=0   SpecialJt=No   GUID=141f576b-a866-4550-bd6f-e2fd73154d2c
+   Joint=4   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.4477999999999998   Y=0.5715   Z=0   SpecialJt=No   GUID=9f209547-98d5-4ff3-a649-e2c56662d991
+   Joint=5   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.4858999999999998   Y=0.6096   Z=0   SpecialJt=No   GUID=3dc8505e-b77a-4360-9961-04bbfe5f1fdd
+   Joint=6   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.4477999999999998   Y=0.6096   Z=0   SpecialJt=No   GUID=c3ddead3-0cab-440f-abaf-e9fe963fc9f5
+   Joint=7   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.5239999999999998   Y=0.5334   Z=0   SpecialJt=No   GUID=af19dbe3-8191-4e9c-93cb-43b0f36b63ce
+   Joint=8   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.5239999999999998   Y=0.5715   Z=0   SpecialJt=No   GUID=34df6419-ed17-423d-bcd2-e02f368991bb
+   Joint=9   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.5239999999999998   Y=0.6096   Z=0   SpecialJt=No   GUID=64052b10-d489-40b6-b430-aaaaf79e52ee
+   Joint=10   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.4858999999999998   Y=0.6531428571428571   Z=0   SpecialJt=No   GUID=9f0206e6-5b87-4e57-ad43-75467dfd901c
+   Joint=11   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.4477999999999998   Y=0.6531428571428571   Z=0   SpecialJt=No   GUID=6b20932e-d1bb-49e0-be66-c2e4681f7ab7
+   Joint=12   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.4858999999999998   Y=0.6966857142857144   Z=0   SpecialJt=No   GUID=f2343d33-2a36-4ff8-a8aa-7ca419c157ce
+   Joint=13   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.4477999999999998   Y=0.6966857142857144   Z=0   SpecialJt=No   GUID=e05f47e0-0900-429d-89f6-9b4b29c0bee1
+   Joint=14   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.4858999999999998   Y=0.7402285714285715   Z=0   SpecialJt=No   GUID=9ec20968-4466-4eab-b761-38f3c6af7f30
+   Joint=15   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.4477999999999998   Y=0.7402285714285715   Z=0   SpecialJt=No   GUID=5514980b-e105-4fcb-af01-e88b7b947ac4
+   Joint=16   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.4858999999999998   Y=0.7837714285714286   Z=0   SpecialJt=No   GUID=9dec4ebf-4212-4974-8742-9d3e7ccb8b4f
+   Joint=17   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.4477999999999998   Y=0.7837714285714286   Z=0   SpecialJt=No   GUID=3cc85b03-0f4e-41c3-b1d4-b4cee47ff907
+   Joint=18   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.4858999999999998   Y=0.8273142857142857   Z=0   SpecialJt=No   GUID=5037b0ef-5696-41a1-bd54-4ac783eec153
+   Joint=19   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.4477999999999998   Y=0.8273142857142857   Z=0   SpecialJt=No   GUID=7ea66869-d592-47bf-825c-142f32d7b1d2
+   Joint=20   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.4858999999999998   Y=0.8708571428571429   Z=0   SpecialJt=No   GUID=2e963905-525e-4cbc-9e98-9762346dc32d
+   Joint=21   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.4477999999999998   Y=0.8708571428571429   Z=0   SpecialJt=No   GUID=fd8cbec1-7b3b-47fb-9605-c76dac97c82e
+   Joint=22   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.4858999999999998   Y=0.9144   Z=0   SpecialJt=No   GUID=8577daa2-a9a6-48e8-9b26-0c17bee31921
+   Joint=23   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.4477999999999998   Y=0.9144   Z=0   SpecialJt=No   GUID=7c13cee0-b3b6-4a08-ad9d-ac8389853481
+   Joint=24   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.5239999999999998   Y=0.6531428571428571   Z=0   SpecialJt=No   GUID=60f7f976-69fa-467c-a686-7d6d097de0e9
+   Joint=25   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.5239999999999998   Y=0.6966857142857144   Z=0   SpecialJt=No   GUID=aae38b02-e410-4c84-9a74-05eeacd9fa82
+   Joint=26   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.5239999999999998   Y=0.7402285714285715   Z=0   SpecialJt=No   GUID=42c71600-1115-4c70-b83b-6453d39e17d4
+   Joint=27   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.5239999999999998   Y=0.7837714285714286   Z=0   SpecialJt=No   GUID=83f26f82-834f-4d5a-9631-92b18c920cee
+   Joint=28   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.5239999999999998   Y=0.8273142857142857   Z=0   SpecialJt=No   GUID=484c904c-c902-4997-a0a9-637c57a2358d
+   Joint=29   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.5239999999999998   Y=0.8708571428571429   Z=0   SpecialJt=No   GUID=0a806f08-9d97-4424-ab9a-e0dad03c6477
+   Joint=30   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.5239999999999998   Y=0.9144   Z=0   SpecialJt=No   GUID=cce61ffb-9133-444d-be66-04c44bd81167
+   Joint=31   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.4858999999999998   Y=0.9525   Z=0   SpecialJt=No   GUID=6a4b74ba-3d97-44a6-bc23-58031b598080
+   Joint=32   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.4477999999999998   Y=0.9525   Z=0   SpecialJt=No   GUID=275703c3-44f8-4d8d-b286-0c86ab92a0ce
+   Joint=33   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.4858999999999998   Y=0.9906   Z=0   SpecialJt=No   GUID=a5076ba1-d7e9-45d8-b010-657a61587380
+   Joint=34   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.4477999999999998   Y=0.9906   Z=0   SpecialJt=No   GUID=d434d735-ebce-4150-ac52-705ef79fc07a
+   Joint=35   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.5239999999999998   Y=0.9525   Z=0   SpecialJt=No   GUID=29844437-e8c6-4b07-98b0-a5b2b0399813
+   Joint=36   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.5239999999999998   Y=0.9906   Z=0   SpecialJt=No   GUID=9e238631-8fff-4f13-856c-08efb9785329
+   Joint=37   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.5620999999999998   Y=0.5334   Z=0   SpecialJt=No   GUID=44cbe8fe-cbe5-4a72-a3a2-35b5ea04a651
+   Joint=38   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.5620999999999998   Y=0.5715   Z=0   SpecialJt=No   GUID=3010fd1b-a18c-49c4-ac6a-01de576545cc
+   Joint=39   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.6001999999999998   Y=0.5334   Z=0   SpecialJt=No   GUID=71169b65-3b53-464f-8b52-3bfa4767cda1
+   Joint=40   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.6001999999999998   Y=0.5715   Z=0   SpecialJt=No   GUID=1e4c2f09-7ce6-477d-b060-4c81249a8c51
+   Joint=41   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.6382999999999999   Y=0.5334   Z=0   SpecialJt=No   GUID=780646ea-8da0-4a31-bf8b-3fc9d872eeef
+   Joint=42   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.6382999999999999   Y=0.5715   Z=0   SpecialJt=No   GUID=fe77b7ff-7dda-4db1-9259-03a591a841d7
+   Joint=43   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.6764   Y=0.5334   Z=0   SpecialJt=No   GUID=17c21e44-3856-4502-b90c-adce2fcc74e9
+   Joint=44   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.6764   Y=0.5715   Z=0   SpecialJt=No   GUID=8435a59b-2f85-404f-85e9-96c60812446f
+   Joint=45   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.7145   Y=0.5334   Z=0   SpecialJt=No   GUID=e2898831-0c64-4c9c-8ccc-ae4d00e941a8
+   Joint=46   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.7145   Y=0.5715   Z=0   SpecialJt=No   GUID=9811d6b3-b20c-4b94-8cbc-252302aa7ef5
+   Joint=47   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.7526   Y=0.5334   Z=0   SpecialJt=No   GUID=b3b150ac-3d0c-4a37-9b2a-aa1f913c126a
+   Joint=48   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.7526   Y=0.5715   Z=0   SpecialJt=No   GUID=ca5674ee-8705-4bb2-bdd8-0da5ff757a1d
+   Joint=49   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.7907   Y=0.5334   Z=0   SpecialJt=No   GUID=222ba943-02e3-45c1-9127-68341263d22b
+   Joint=50   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.7907   Y=0.5715   Z=0   SpecialJt=No   GUID=0c020811-f0db-451b-beaf-eb741f70a3d4
+   Joint=51   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.8288   Y=0.5334   Z=0   SpecialJt=No   GUID=dfd8f8af-dc9b-41e6-af7d-078504e90390
+   Joint=52   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.8288   Y=0.5715   Z=0   SpecialJt=No   GUID=96af269b-df87-4066-8498-9d6446b96283
+   Joint=53   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.5620999999999998   Y=0.6096   Z=0   SpecialJt=No   GUID=0a3371d7-280a-4513-8f1b-ed2cd50e91e1
+   Joint=54   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.6001999999999998   Y=0.6096   Z=0   SpecialJt=No   GUID=bc2b80b1-59a9-4cfe-ba50-c0a843ada917
+   Joint=55   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.6382999999999999   Y=0.6096   Z=0   SpecialJt=No   GUID=defaa50d-4bb9-4dc5-bcee-09c419ecb558
+   Joint=56   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.6764   Y=0.6096   Z=0   SpecialJt=No   GUID=05c0702a-bb0b-439f-9367-5a1f8d5f8f35
+   Joint=57   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.7145   Y=0.6096   Z=0   SpecialJt=No   GUID=e505472d-de5f-4a34-9d88-65f0314793dc
+   Joint=58   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.7526   Y=0.6096   Z=0   SpecialJt=No   GUID=12e36fe0-2b97-43a0-a77e-6fbd3023dfe7
+   Joint=59   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.7907   Y=0.6096   Z=0   SpecialJt=No   GUID=66e6f38a-40a6-4e1f-b6cd-1300efae0535
+   Joint=60   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.8288   Y=0.6096   Z=0   SpecialJt=No   GUID=b9766fab-988c-4035-88b4-3058ae143750
+   Joint=61   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.5620999999999998   Y=0.9144   Z=0   SpecialJt=No   GUID=d239df47-52a3-4535-b268-5cea329048f2
+   Joint=62   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.5620999999999998   Y=0.9525   Z=0   SpecialJt=No   GUID=ac663064-c3a0-4c2a-a8f8-29e63763d123
+   Joint=63   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.6001999999999998   Y=0.9144   Z=0   SpecialJt=No   GUID=a6e49e73-b47a-44b2-9c0c-9c0d2ee921c4
+   Joint=64   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.6001999999999998   Y=0.9525   Z=0   SpecialJt=No   GUID=c5f683de-59e5-4d46-afcf-85b82710b91a
+   Joint=65   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.6382999999999999   Y=0.9144   Z=0   SpecialJt=No   GUID=39264e76-3b69-4341-a9a5-6ddb436e33e1
+   Joint=66   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.6382999999999999   Y=0.9525   Z=0   SpecialJt=No   GUID=ab845a47-7c6b-4f0c-931e-c1c52ceaaeb7
+   Joint=67   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.6764   Y=0.9144   Z=0   SpecialJt=No   GUID=ac617780-e8e2-4f69-a094-a053d4bbbc04
+   Joint=68   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.6764   Y=0.9525   Z=0   SpecialJt=No   GUID=1d02919f-f36a-4478-a1c4-5389071c9b23
+   Joint=69   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.7145   Y=0.9144   Z=0   SpecialJt=No   GUID=591f69b1-9bbb-474a-a57c-f2ea18867510
+   Joint=70   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.7145   Y=0.9525   Z=0   SpecialJt=No   GUID=db6e6cb8-9856-4b4a-9bea-a192d3f57808
+   Joint=71   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.7526   Y=0.9144   Z=0   SpecialJt=No   GUID=6ae704e1-f964-4052-b4dc-d5b9954c094c
+   Joint=72   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.7526   Y=0.9525   Z=0   SpecialJt=No   GUID=cd0b77a5-ef9a-4fc6-a06b-0ea4a9b6083b
+   Joint=73   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.7907   Y=0.9144   Z=0   SpecialJt=No   GUID=f4676f8d-8f3d-4610-a299-2706001ae538
+   Joint=74   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.7907   Y=0.9525   Z=0   SpecialJt=No   GUID=b9d627a9-98e7-40cc-a482-b6db45492b64
+   Joint=75   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.8288   Y=0.9144   Z=0   SpecialJt=No   GUID=aaa3ae83-0151-4d2b-b2e6-1abd83eaa294
+   Joint=76   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.8288   Y=0.9525   Z=0   SpecialJt=No   GUID=ae535e2b-995d-4c74-9295-a3da72f2573b
+   Joint=77   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.5620999999999998   Y=0.9906   Z=0   SpecialJt=No   GUID=e89e0292-3580-4278-be69-73dcc4b53172
+   Joint=78   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.6001999999999998   Y=0.9906   Z=0   SpecialJt=No   GUID=50d2dc66-8adf-4bf1-a03c-03debd4959ba
+   Joint=79   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.6382999999999999   Y=0.9906   Z=0   SpecialJt=No   GUID=1b909290-38b5-48f8-8175-b34f33d98e13
+   Joint=80   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.6764   Y=0.9906   Z=0   SpecialJt=No   GUID=bf3bee45-4c60-458c-8ea8-5353ac11761a
+   Joint=81   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.7145   Y=0.9906   Z=0   SpecialJt=No   GUID=987fc96d-fa1c-40ec-b84e-0b9ca323f964
+   Joint=82   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.7526   Y=0.9906   Z=0   SpecialJt=No   GUID=2e07a16f-c5ac-4897-9940-8c17bf2422a3
+   Joint=83   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.7907   Y=0.9906   Z=0   SpecialJt=No   GUID=edde3320-3d49-4196-acb3-542edee6f852
+   Joint=84   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.8288   Y=0.9906   Z=0   SpecialJt=No   GUID=32f09ad4-0d3c-4cce-b12c-119e6a2b336c
+   Joint=85   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.8669   Y=0.5334   Z=0   SpecialJt=No   GUID=5e3f08a2-7b84-4736-88f0-1af2ae25641c
+   Joint=86   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.8669   Y=0.5715   Z=0   SpecialJt=No   GUID=7927a108-5345-4654-b055-b0bbd073eb5e
+   Joint=87   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.905   Y=0.5334   Z=0   SpecialJt=No   GUID=b471d9c2-1988-4cfe-a0eb-00e19f491e69
+   Joint=88   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.905   Y=0.5715   Z=0   SpecialJt=No   GUID=3f5d0216-c762-4148-bf16-d07255df2059
+   Joint=89   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.8669   Y=0.6096   Z=0   SpecialJt=No   GUID=0ab55b40-8494-4b0b-9494-ceeeb59fbd91
+   Joint=90   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.905   Y=0.6096   Z=0   SpecialJt=No   GUID=f11f33ca-1857-4d59-bbc7-a3c2ff0cb88c
+   Joint=91   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.8669   Y=0.6531428571428571   Z=0   SpecialJt=No   GUID=f0a0c903-41a6-4f8f-b731-f5a2ac7823fc
+   Joint=92   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.8288   Y=0.6531428571428571   Z=0   SpecialJt=No   GUID=01b4182a-2a31-4b7c-a193-df0d2242d8ec
+   Joint=93   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.905   Y=0.6531428571428571   Z=0   SpecialJt=No   GUID=526a974f-1759-4463-8358-40d1e90e950c
+   Joint=94   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.8669   Y=0.6966857142857144   Z=0   SpecialJt=No   GUID=a4434c4b-1421-432e-be42-803d22c6feda
+   Joint=95   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.8288   Y=0.6966857142857144   Z=0   SpecialJt=No   GUID=7791ef58-ac37-474c-bce8-dfd0a7cee882
+   Joint=96   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.905   Y=0.6966857142857144   Z=0   SpecialJt=No   GUID=564e59cc-0a65-493a-b838-2fd17be5e5df
+   Joint=97   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.8669   Y=0.7402285714285715   Z=0   SpecialJt=No   GUID=8c54c017-2076-4270-a07c-a06d6ec163c4
+   Joint=98   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.8288   Y=0.7402285714285715   Z=0   SpecialJt=No   GUID=8a5a1785-a290-43a8-a4f9-1c607c4ce73f
+   Joint=99   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.905   Y=0.7402285714285715   Z=0   SpecialJt=No   GUID=17775965-e6e0-4f46-a417-23dc20f64bb4
+   Joint=100   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.8669   Y=0.7837714285714286   Z=0   SpecialJt=No   GUID=24bf094c-bac7-4a64-b607-3ad5953d9fb7
+   Joint=101   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.8288   Y=0.7837714285714286   Z=0   SpecialJt=No   GUID=3de992cb-701d-4ca7-b48d-f121d364bcde
+   Joint=102   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.905   Y=0.7837714285714286   Z=0   SpecialJt=No   GUID=fb5697f1-d7bd-424c-b69a-a9c66cf7e375
+   Joint=103   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.8669   Y=0.8273142857142857   Z=0   SpecialJt=No   GUID=85f4c6e7-6367-416f-be44-6272f971d52a
+   Joint=104   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.8288   Y=0.8273142857142857   Z=0   SpecialJt=No   GUID=b53423bd-7f16-458a-ad09-848a2b9ddcd4
+   Joint=105   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.905   Y=0.8273142857142857   Z=0   SpecialJt=No   GUID=0272b04e-3426-4c10-b419-9c5f2d969004
+   Joint=106   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.8669   Y=0.8708571428571429   Z=0   SpecialJt=No   GUID=d6973f14-154e-4afc-b6ac-24be1315fc77
+   Joint=107   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.8288   Y=0.8708571428571429   Z=0   SpecialJt=No   GUID=944fa027-3025-47b1-8a13-955e4ce12f5f
+   Joint=108   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.905   Y=0.8708571428571429   Z=0   SpecialJt=No   GUID=576fbfe2-8e24-42df-9412-83c8a735ca05
+   Joint=109   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.8669   Y=0.9144   Z=0   SpecialJt=No   GUID=4517e4b1-79b5-44ad-8209-fe0c27e9f239
+   Joint=110   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.905   Y=0.9144   Z=0   SpecialJt=No   GUID=8d508887-b3c3-4f7a-97e2-0723262851ba
+   Joint=111   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.8669   Y=0.9525   Z=0   SpecialJt=No   GUID=e08adca4-2c96-4662-8a87-0c9d4f7a74cc
+   Joint=112   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.905   Y=0.9525   Z=0   SpecialJt=No   GUID=a631046f-51e2-4e32-babb-67ed221fbba9
+   Joint=113   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.8669   Y=0.9906   Z=0   SpecialJt=No   GUID=e677fe9c-35fe-4ef1-a830-bb4fefec88e3
+   Joint=114   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.905   Y=0.9906   Z=0   SpecialJt=No   GUID=1dd0d5cd-3f0d-401b-800a-1723f959d12d
+   Joint=115   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0   Y=0   Z=0   SpecialJt=No   GUID=3bafff5b-8f74-4b83-9062-c130ffd22128
+   Joint=116   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0.18097499999999997   Y=0   Z=0   SpecialJt=No   GUID=64d32fe4-b418-4532-8161-0dcb0d8bbf44
+   Joint=117   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0.18097499999999997   Y=0.17779999999999999   Z=0   SpecialJt=No   GUID=af25631f-287a-4814-b532-d31c6b19d99c
+   Joint=118   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0   Y=0.17779999999999999   Z=0   SpecialJt=No   GUID=ada54132-a31f-4006-9670-0f3ef5838f67
+   Joint=119   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0.36194999999999994   Y=0   Z=0   SpecialJt=No   GUID=2ccaaf37-b7af-493f-849c-480ea26ec342
+   Joint=120   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0.36194999999999994   Y=0.17779999999999999   Z=0   SpecialJt=No   GUID=053b076c-9967-4197-9ae5-a82c05ba851e
+   Joint=121   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0.5429249999999999   Y=0   Z=0   SpecialJt=No   GUID=b8848c86-e769-4e79-8435-7d9f6f850fce
+   Joint=122   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0.5429249999999999   Y=0.17779999999999999   Z=0   SpecialJt=No   GUID=bee05235-7878-4d51-93b3-39c3a91212c1
+   Joint=123   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0.7238999999999999   Y=0   Z=0   SpecialJt=No   GUID=efb32d73-905b-4243-96c9-5a717e504a86
+   Joint=124   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0.7238999999999999   Y=0.17779999999999999   Z=0   SpecialJt=No   GUID=58eeca94-4ff9-45d2-9b59-73dc30c91678
+   Joint=125   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0.9048749999999999   Y=0   Z=0   SpecialJt=No   GUID=12690ee5-475a-4ab6-bb87-0eed22dca76e
+   Joint=126   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0.9048749999999999   Y=0.17779999999999999   Z=0   SpecialJt=No   GUID=6f8313b7-2671-40ba-ba40-8ded71ba0a29
+   Joint=127   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.0858499999999998   Y=0   Z=0   SpecialJt=No   GUID=f1b31642-4e22-4a90-8e8e-c00b820bb5c1
+   Joint=128   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.0858499999999998   Y=0.17779999999999999   Z=0   SpecialJt=No   GUID=9f1a3ebc-d46d-46fb-abeb-d7beb12e538f
+   Joint=129   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.2668249999999999   Y=0   Z=0   SpecialJt=No   GUID=2824e327-4721-4c46-9e7b-9f0a189eb0ee
+   Joint=130   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.2668249999999999   Y=0.17779999999999999   Z=0   SpecialJt=No   GUID=d8c5aadb-e003-4143-a330-c1a8e16913c6
+   Joint=131   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.4477999999999998   Y=0   Z=0   SpecialJt=No   GUID=98ec933d-5460-4aab-9699-96ab21fd9bcd
+   Joint=132   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.4477999999999998   Y=0.17779999999999999   Z=0   SpecialJt=No   GUID=27cf345f-5d7d-4f62-a55b-cd17023bc80d
+   Joint=133   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0.18097499999999997   Y=0.35559999999999997   Z=0   SpecialJt=No   GUID=b4523d35-5830-4d7a-a7c4-ee054764c34d
+   Joint=134   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0   Y=0.35559999999999997   Z=0   SpecialJt=No   GUID=02c61b7b-ccfa-4272-abee-60ef4f52d850
+   Joint=135   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0.36194999999999994   Y=0.35559999999999997   Z=0   SpecialJt=No   GUID=591da2e6-0adf-492f-9394-d313eeea92a0
+   Joint=136   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0.5429249999999999   Y=0.35559999999999997   Z=0   SpecialJt=No   GUID=7b8ef4b4-2665-41b0-955d-2c3602b0aaa6
+   Joint=137   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0.7238999999999999   Y=0.35559999999999997   Z=0   SpecialJt=No   GUID=e2b49881-c64e-4858-8f01-f5ba8a96ac1f
+   Joint=138   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0.9048749999999999   Y=0.35559999999999997   Z=0   SpecialJt=No   GUID=343628d1-9838-4f0a-8a9e-10faa6f33df8
+   Joint=139   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.0858499999999998   Y=0.35559999999999997   Z=0   SpecialJt=No   GUID=e164a4c7-f899-46e1-a18a-7212c3bbeb97
+   Joint=140   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.2668249999999999   Y=0.35559999999999997   Z=0   SpecialJt=No   GUID=ac14b15e-5782-44db-b02c-ca2a1c7a8767
+   Joint=141   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.4477999999999998   Y=0.35559999999999997   Z=0   SpecialJt=No   GUID=977ef5f3-0dba-4186-8368-d9e53886e572
+   Joint=142   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0.18097499999999997   Y=0.5334   Z=0   SpecialJt=No   GUID=8db4be37-abc6-4b3f-a871-a39b59489016
+   Joint=143   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0   Y=0.5334   Z=0   SpecialJt=No   GUID=21ec9176-9b26-4513-b3b3-afbaa7169b67
+   Joint=144   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0.36194999999999994   Y=0.5334   Z=0   SpecialJt=No   GUID=5bb517c3-d6be-4eef-8bcb-3d9e5b3a6331
+   Joint=145   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0.5429249999999999   Y=0.5334   Z=0   SpecialJt=No   GUID=1f521f47-76ed-47c8-baab-6ab55f5c0427
+   Joint=146   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0.7238999999999999   Y=0.5334   Z=0   SpecialJt=No   GUID=2697b1ae-d2c4-4210-afc3-52a3b87af7ba
+   Joint=147   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0.9048749999999999   Y=0.5334   Z=0   SpecialJt=No   GUID=aed4902e-65da-48fd-b51a-71918abd09ab
+   Joint=148   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.0858499999999998   Y=0.5334   Z=0   SpecialJt=No   GUID=0584dfc0-e105-4783-8ab0-45fcf0108803
+   Joint=149   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.2668249999999999   Y=0.5334   Z=0   SpecialJt=No   GUID=916c0430-3cc7-4071-869e-e52e4bee2234
+   Joint=150   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0.18097499999999997   Y=0.6858   Z=0   SpecialJt=No   GUID=fa2333ee-8eaf-4abd-aad8-ddcf9ae25c9a
+   Joint=151   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0   Y=0.6858   Z=0   SpecialJt=No   GUID=40fc6a6c-6724-4361-ae68-159f9d6e849c
+   Joint=152   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0.36194999999999994   Y=0.6858   Z=0   SpecialJt=No   GUID=58e89140-bf3e-4872-8475-63dec314101a
+   Joint=153   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0.5429249999999999   Y=0.6858   Z=0   SpecialJt=No   GUID=757b951b-b494-4eca-8462-a65dd6f01db7
+   Joint=154   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0.7238999999999999   Y=0.6858   Z=0   SpecialJt=No   GUID=d571686c-df12-471e-8a1b-84d8031c999d
+   Joint=155   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0.9048749999999999   Y=0.6858   Z=0   SpecialJt=No   GUID=803d00c7-cf85-4099-9d92-ec60914f87c3
+   Joint=156   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.0858499999999998   Y=0.6858   Z=0   SpecialJt=No   GUID=f4c5966a-21c8-400b-9e0c-48506cde36f1
+   Joint=157   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.2668249999999999   Y=0.6858   Z=0   SpecialJt=No   GUID=02bad8eb-4fcc-44c5-b4e4-6726a391b022
+   Joint=158   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.4477999999999998   Y=0.6858   Z=0   SpecialJt=No   GUID=d977029c-74c0-4146-b729-c61dfe2b64d8
+   Joint=159   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0.18097499999999997   Y=0.8382000000000001   Z=0   SpecialJt=No   GUID=c8895ffc-bba1-4256-8512-4d72e17e16fa
+   Joint=160   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0   Y=0.8382000000000001   Z=0   SpecialJt=No   GUID=948689af-9f29-4b0e-af3a-4bb5a37a6f5e
+   Joint=161   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0.36194999999999994   Y=0.8382000000000001   Z=0   SpecialJt=No   GUID=95893300-d751-4656-91f7-0824ecda105e
+   Joint=162   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0.5429249999999999   Y=0.8382000000000001   Z=0   SpecialJt=No   GUID=a7d531f3-362d-41ba-bcac-2d4169d341c5
+   Joint=163   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0.7238999999999999   Y=0.8382000000000001   Z=0   SpecialJt=No   GUID=c20619ca-e581-4442-a8aa-336520ea7949
+   Joint=164   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0.9048749999999999   Y=0.8382000000000001   Z=0   SpecialJt=No   GUID=641c3299-cb56-40aa-8b5a-b48507ed7fc2
+   Joint=165   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.0858499999999998   Y=0.8382000000000001   Z=0   SpecialJt=No   GUID=e23b3f9f-5af8-48b7-a854-bd8d49dc1181
+   Joint=166   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.2668249999999999   Y=0.8382000000000001   Z=0   SpecialJt=No   GUID=c53aff55-261a-4224-97cb-5a64ca485892
+   Joint=167   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.4477999999999998   Y=0.8382000000000001   Z=0   SpecialJt=No   GUID=d76b2e76-e716-46ad-b0c7-adcd075b73ed
+   Joint=168   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0.18097499999999997   Y=0.9906   Z=0   SpecialJt=No   GUID=a51cdb5b-08fe-4dbc-934a-9a1a198dfbde
+   Joint=169   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0   Y=0.9906   Z=0   SpecialJt=No   GUID=59100959-3d01-4383-b48c-977f05c71978
+   Joint=170   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0.36194999999999994   Y=0.9906   Z=0   SpecialJt=No   GUID=655233eb-f1fe-44d9-a3ab-ea3e7376128b
+   Joint=171   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0.5429249999999999   Y=0.9906   Z=0   SpecialJt=No   GUID=cd63cec2-4cb9-4323-8b6b-c8d26cbd87f7
+   Joint=172   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0.7238999999999999   Y=0.9906   Z=0   SpecialJt=No   GUID=9d088352-177c-4135-bc7e-f4180001501e
+   Joint=173   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0.9048749999999999   Y=0.9906   Z=0   SpecialJt=No   GUID=1be7872b-b220-44f6-9883-c11382e1a408
+   Joint=174   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.0858499999999998   Y=0.9906   Z=0   SpecialJt=No   GUID=a13f893c-ea1e-47a6-a09b-491b326786d5
+   Joint=175   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.2668249999999999   Y=0.9906   Z=0   SpecialJt=No   GUID=915c6fc2-9cd8-4a31-9498-367f062cd647
+   Joint=176   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.6764   Y=0   Z=0   SpecialJt=No   GUID=70f11e0e-d944-439e-a81f-efbdcb78684d
+   Joint=177   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.6764   Y=0.17779999999999999   Z=0   SpecialJt=No   GUID=f5a40060-9d18-4dff-8aae-64f4eb5e49d2
+   Joint=178   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.905   Y=0   Z=0   SpecialJt=No   GUID=ded0373a-cdb5-4f4f-bd39-77c3e6e210e4
+   Joint=179   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.905   Y=0.17779999999999999   Z=0   SpecialJt=No   GUID=d27364ad-1e00-43d8-9971-110566328c1e
+   Joint=180   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.6764   Y=0.35559999999999997   Z=0   SpecialJt=No   GUID=051330c3-427d-4d6a-b2f9-4b990671f6b9
+   Joint=181   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.905   Y=0.35559999999999997   Z=0   SpecialJt=No   GUID=2db68cb7-4745-4c30-a62e-80c6766b63bd
+   Joint=182   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2.0997333333333335   Y=0   Z=0   SpecialJt=No   GUID=5c8e48a1-2c71-4521-affd-b612a1760dd6
+   Joint=183   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2.0997333333333335   Y=0.17779999999999999   Z=0   SpecialJt=No   GUID=4acdc684-b51a-4cbe-922a-cc3ffb9d5408
+   Joint=184   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2.2944666666666667   Y=0   Z=0   SpecialJt=No   GUID=73088dd4-7242-413a-b2bd-acdb81e6e263
+   Joint=185   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2.2944666666666667   Y=0.17779999999999999   Z=0   SpecialJt=No   GUID=f54b9591-049b-4303-937e-a53c328a5066
+   Joint=186   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2.4892000000000003   Y=0   Z=0   SpecialJt=No   GUID=dd3c3ce9-5c91-46eb-a7dd-242695618587
+   Joint=187   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2.4892000000000003   Y=0.17779999999999999   Z=0   SpecialJt=No   GUID=77edc561-6baf-4fa5-84ce-6309a0a0236f
+   Joint=188   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2.6839333333333335   Y=0   Z=0   SpecialJt=No   GUID=ac3049b3-5fa9-47d4-91dc-6d97e3a995c6
+   Joint=189   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2.6839333333333335   Y=0.17779999999999999   Z=0   SpecialJt=No   GUID=84a42782-9905-4a12-9af9-d61840949a7c
+   Joint=190   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2.8786666666666667   Y=0   Z=0   SpecialJt=No   GUID=f1b80076-4cb5-494e-8303-749ea11989de
+   Joint=191   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2.8786666666666667   Y=0.17779999999999999   Z=0   SpecialJt=No   GUID=8d44dc89-0fff-4eee-a5ba-77522b268da9
+   Joint=192   CoordSys=GLOBAL   CoordType=Cartesian   XorR=3.0734000000000004   Y=0   Z=0   SpecialJt=No   GUID=a7945a20-93ea-41ec-b3d4-56ab32f2157b
+   Joint=193   CoordSys=GLOBAL   CoordType=Cartesian   XorR=3.0734000000000004   Y=0.17779999999999999   Z=0   SpecialJt=No   GUID=ff39c619-1117-4f24-8488-fb55dec79929
+   Joint=194   CoordSys=GLOBAL   CoordType=Cartesian   XorR=3.2681333333333336   Y=0   Z=0   SpecialJt=No   GUID=0ddec022-2fee-4946-8a4c-755917e9623e
+   Joint=195   CoordSys=GLOBAL   CoordType=Cartesian   XorR=3.2681333333333336   Y=0.17779999999999999   Z=0   SpecialJt=No   GUID=22b3f435-6313-4552-94ec-97a354993cf7
+   Joint=196   CoordSys=GLOBAL   CoordType=Cartesian   XorR=3.4628666666666668   Y=0   Z=0   SpecialJt=No   GUID=0fc0a382-3ad4-4c27-8c4c-dfbedc8dc602
+   Joint=197   CoordSys=GLOBAL   CoordType=Cartesian   XorR=3.4628666666666668   Y=0.17779999999999999   Z=0   SpecialJt=No   GUID=e37fcff3-e725-4b1d-b8ca-3665fc5da46d
+   Joint=198   CoordSys=GLOBAL   CoordType=Cartesian   XorR=3.6576000000000004   Y=0   Z=0   SpecialJt=No   GUID=872b347a-2e8c-4d0c-b750-f9c6a0a42ec3
+   Joint=199   CoordSys=GLOBAL   CoordType=Cartesian   XorR=3.6576000000000004   Y=0.17779999999999999   Z=0   SpecialJt=No   GUID=9a579756-86e0-4370-8112-7067c6037e69
+   Joint=200   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2.0997333333333335   Y=0.35559999999999997   Z=0   SpecialJt=No   GUID=8169ca7a-cd9c-4062-9031-d10dacc2e96f
+   Joint=201   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2.2944666666666667   Y=0.35559999999999997   Z=0   SpecialJt=No   GUID=6eab8392-013b-4c87-9fc0-77888656a679
+   Joint=202   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2.4892000000000003   Y=0.35559999999999997   Z=0   SpecialJt=No   GUID=dfd952e5-1907-49af-9a2d-4c22f8d707ee
+   Joint=203   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2.6839333333333335   Y=0.35559999999999997   Z=0   SpecialJt=No   GUID=c4e24208-ba60-4572-b33e-3aa6fc7d66d6
+   Joint=204   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2.8786666666666667   Y=0.35559999999999997   Z=0   SpecialJt=No   GUID=de37cc52-5cf3-4593-a8b8-d2d89e922b5e
+   Joint=205   CoordSys=GLOBAL   CoordType=Cartesian   XorR=3.0734000000000004   Y=0.35559999999999997   Z=0   SpecialJt=No   GUID=ec20be22-e7b2-4e5e-b721-b4dd99540bdf
+   Joint=206   CoordSys=GLOBAL   CoordType=Cartesian   XorR=3.2681333333333336   Y=0.35559999999999997   Z=0   SpecialJt=No   GUID=7bdd780f-ebf6-48fe-aaf3-13a4910082b7
+   Joint=207   CoordSys=GLOBAL   CoordType=Cartesian   XorR=3.4628666666666668   Y=0.35559999999999997   Z=0   SpecialJt=No   GUID=881970c1-9f90-4257-aba4-766433ebdd9d
+   Joint=208   CoordSys=GLOBAL   CoordType=Cartesian   XorR=3.6576000000000004   Y=0.35559999999999997   Z=0   SpecialJt=No   GUID=ad25e5c9-cb58-49ef-9a69-8c78564a88c2
+   Joint=209   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2.0997333333333335   Y=0.5334   Z=0   SpecialJt=No   GUID=19b13a5e-dfdd-4435-adde-3429a2a9ece5
+   Joint=210   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2.2944666666666667   Y=0.5334   Z=0   SpecialJt=No   GUID=1e4b0a9f-3e47-4b94-84df-5c00ec1d6111
+   Joint=211   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2.4892000000000003   Y=0.5334   Z=0   SpecialJt=No   GUID=3fae4d99-b02b-4991-afe0-b809ef47e716
+   Joint=212   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2.6839333333333335   Y=0.5334   Z=0   SpecialJt=No   GUID=4a3dc0aa-22e1-410d-93b8-1b0cd609ade1
+   Joint=213   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2.8786666666666667   Y=0.5334   Z=0   SpecialJt=No   GUID=e8a69bb8-94aa-4955-a454-506e34fb405c
+   Joint=214   CoordSys=GLOBAL   CoordType=Cartesian   XorR=3.0734000000000004   Y=0.5334   Z=0   SpecialJt=No   GUID=aae4cce9-08f9-4de2-8648-8ed48a391974
+   Joint=215   CoordSys=GLOBAL   CoordType=Cartesian   XorR=3.2681333333333336   Y=0.5334   Z=0   SpecialJt=No   GUID=96e63b51-993b-4448-9eab-6fbec9a24446
+   Joint=216   CoordSys=GLOBAL   CoordType=Cartesian   XorR=3.4628666666666668   Y=0.5334   Z=0   SpecialJt=No   GUID=5a06705d-cc57-4a5b-a476-95c0f896e19e
+   Joint=217   CoordSys=GLOBAL   CoordType=Cartesian   XorR=3.6576000000000004   Y=0.5334   Z=0   SpecialJt=No   GUID=cd8e0a5a-09a1-4daf-a088-58e75db67ee8
+   Joint=218   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2.0997333333333335   Y=0.6858   Z=0   SpecialJt=No   GUID=01069715-5f06-407c-814f-961ff7700c48
+   Joint=219   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.905   Y=0.6858   Z=0   SpecialJt=No   GUID=b6f14c66-89e6-46e5-846d-5a11bd506d31
+   Joint=220   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2.2944666666666667   Y=0.6858   Z=0   SpecialJt=No   GUID=5ebf21b0-077f-4778-af6e-b8d23b5608e1
+   Joint=221   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2.4892000000000003   Y=0.6858   Z=0   SpecialJt=No   GUID=a7842a04-8c06-4252-90a3-0d90c031a30c
+   Joint=222   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2.6839333333333335   Y=0.6858   Z=0   SpecialJt=No   GUID=9933a2a6-02ba-45b0-97e2-4150dde424fa
+   Joint=223   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2.8786666666666667   Y=0.6858   Z=0   SpecialJt=No   GUID=65270865-5fe4-4507-96c3-90b2452dd227
+   Joint=224   CoordSys=GLOBAL   CoordType=Cartesian   XorR=3.0734000000000004   Y=0.6858   Z=0   SpecialJt=No   GUID=0172c6f9-02de-4a24-8906-9afbf5a58e23
+   Joint=225   CoordSys=GLOBAL   CoordType=Cartesian   XorR=3.2681333333333336   Y=0.6858   Z=0   SpecialJt=No   GUID=e27f3ec6-e7e6-440c-9db2-3bad3f05dc77
+   Joint=226   CoordSys=GLOBAL   CoordType=Cartesian   XorR=3.4628666666666668   Y=0.6858   Z=0   SpecialJt=No   GUID=f8fb255b-1976-4705-b0bc-56fa5e475ab4
+   Joint=227   CoordSys=GLOBAL   CoordType=Cartesian   XorR=3.6576000000000004   Y=0.6858   Z=0   SpecialJt=No   GUID=5286cd4e-30a5-4816-a451-774d3f176610
+   Joint=228   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2.0997333333333335   Y=0.8382000000000001   Z=0   SpecialJt=No   GUID=1919827f-869b-4a32-8d79-cf597931491b
+   Joint=229   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.905   Y=0.8382000000000001   Z=0   SpecialJt=No   GUID=b3e0ef16-21ff-4d9d-aa3d-6d3e19220b7b
+   Joint=230   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2.2944666666666667   Y=0.8382000000000001   Z=0   SpecialJt=No   GUID=8a7c9ce6-5247-436b-8734-097acc69038c
+   Joint=231   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2.4892000000000003   Y=0.8382000000000001   Z=0   SpecialJt=No   GUID=038f803a-08b9-4927-8d4c-21fe70c5e01e
+   Joint=232   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2.6839333333333335   Y=0.8382000000000001   Z=0   SpecialJt=No   GUID=74c3cd0a-dfc6-4ebe-b105-2b1e5fbc2543
+   Joint=233   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2.8786666666666667   Y=0.8382000000000001   Z=0   SpecialJt=No   GUID=382546e6-c1b6-4605-8625-3865029fcf88
+   Joint=234   CoordSys=GLOBAL   CoordType=Cartesian   XorR=3.0734000000000004   Y=0.8382000000000001   Z=0   SpecialJt=No   GUID=dcaebe57-ff75-4fb9-85fc-d3cdcba630af
+   Joint=235   CoordSys=GLOBAL   CoordType=Cartesian   XorR=3.2681333333333336   Y=0.8382000000000001   Z=0   SpecialJt=No   GUID=5e32a623-8724-4570-b559-fc7b031f723c
+   Joint=236   CoordSys=GLOBAL   CoordType=Cartesian   XorR=3.4628666666666668   Y=0.8382000000000001   Z=0   SpecialJt=No   GUID=f305085b-2249-4c62-8846-1910ee06a47e
+   Joint=237   CoordSys=GLOBAL   CoordType=Cartesian   XorR=3.6576000000000004   Y=0.8382000000000001   Z=0   SpecialJt=No   GUID=09ed06d6-406e-44d2-b818-422fc21267f7
+   Joint=238   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2.0997333333333335   Y=0.9906   Z=0   SpecialJt=No   GUID=4a3e0e9c-b219-4e91-ba87-5b8140061449
+   Joint=239   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2.2944666666666667   Y=0.9906   Z=0   SpecialJt=No   GUID=46bfcd8c-5a0b-48aa-80cf-c4da25c9d748
+   Joint=240   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2.4892000000000003   Y=0.9906   Z=0   SpecialJt=No   GUID=8a008111-c015-40a8-b30a-5710e77452d2
+   Joint=241   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2.6839333333333335   Y=0.9906   Z=0   SpecialJt=No   GUID=1bb242b2-dbb0-484f-a970-64e4c57fd3c3
+   Joint=242   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2.8786666666666667   Y=0.9906   Z=0   SpecialJt=No   GUID=1038f02f-81a4-4543-87cc-1a2f335d579d
+   Joint=243   CoordSys=GLOBAL   CoordType=Cartesian   XorR=3.0734000000000004   Y=0.9906   Z=0   SpecialJt=No   GUID=3174ef24-8109-4764-8ac6-649610eae21d
+   Joint=244   CoordSys=GLOBAL   CoordType=Cartesian   XorR=3.2681333333333336   Y=0.9906   Z=0   SpecialJt=No   GUID=d9c25c53-58d1-4d57-92ce-996a1b974a7c
+   Joint=245   CoordSys=GLOBAL   CoordType=Cartesian   XorR=3.4628666666666668   Y=0.9906   Z=0   SpecialJt=No   GUID=8418d1e6-67ad-46fa-8d20-9ba4b817a772
+   Joint=246   CoordSys=GLOBAL   CoordType=Cartesian   XorR=3.6576000000000004   Y=0.9906   Z=0   SpecialJt=No   GUID=6427411f-9ea3-40a1-bf56-2349eee531dd
+   Joint=247   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0   Y=1.5494   Z=0   SpecialJt=No   GUID=1ce2ad61-58ae-420b-9b50-b45ad3afe6a5
+   Joint=248   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0.18097499999999997   Y=1.5494   Z=0   SpecialJt=No   GUID=9fb6a334-0c1e-4830-82e7-13a5642bb7cd
+   Joint=249   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0.18097499999999997   Y=1.8288000000000002   Z=0   SpecialJt=No   GUID=4c8982f9-88e6-4939-a319-dac57dc47a8c
+   Joint=250   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0   Y=1.8288000000000002   Z=0   SpecialJt=No   GUID=32239048-98d3-4732-b7b6-14122d6dfdca
+   Joint=251   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0.36194999999999994   Y=1.5494   Z=0   SpecialJt=No   GUID=4b2b3ef1-5bcc-4fa2-96a5-4cb2c2bfd443
+   Joint=252   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0.36194999999999994   Y=1.8288000000000002   Z=0   SpecialJt=No   GUID=4fe78476-8b0a-4c43-aee3-71d2e3e150de
+   Joint=253   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0.5429249999999999   Y=1.5494   Z=0   SpecialJt=No   GUID=8a333486-1b21-4295-8c37-f918421969e0
+   Joint=254   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0.5429249999999999   Y=1.8288000000000002   Z=0   SpecialJt=No   GUID=0820795a-fe1a-4b16-92d8-edccae5e1cba
+   Joint=255   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0.7238999999999999   Y=1.5494   Z=0   SpecialJt=No   GUID=6fcb1a6b-f3ab-4e23-b3ea-805045e51940
+   Joint=256   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0.7238999999999999   Y=1.8288000000000002   Z=0   SpecialJt=No   GUID=1226b096-db73-4c16-ab14-3ff6b7f07cf6
+   Joint=257   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0.9048749999999999   Y=1.5494   Z=0   SpecialJt=No   GUID=d2e77766-0874-4177-86e7-60084cbb2365
+   Joint=258   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0.9048749999999999   Y=1.8288000000000002   Z=0   SpecialJt=No   GUID=ba31f8d9-d5af-418b-ab5b-14f0467c0a39
+   Joint=259   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.0858499999999998   Y=1.5494   Z=0   SpecialJt=No   GUID=14856b5c-2921-4e73-9aba-4eec9b3ddc0c
+   Joint=260   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.0858499999999998   Y=1.8288000000000002   Z=0   SpecialJt=No   GUID=f5c86898-297e-4747-a024-cc99b0064798
+   Joint=261   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.2668249999999999   Y=1.5494   Z=0   SpecialJt=No   GUID=9b0cf2a0-d17e-4acf-bc77-3ab611cd539e
+   Joint=262   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.2668249999999999   Y=1.8288000000000002   Z=0   SpecialJt=No   GUID=2a05a884-bafa-45ce-abe2-f34d0ad9f905
+   Joint=263   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.4477999999999998   Y=1.5494   Z=0   SpecialJt=No   GUID=94004b23-10a9-4858-8a19-7063ad7202bb
+   Joint=264   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.4477999999999998   Y=1.8288000000000002   Z=0   SpecialJt=No   GUID=0d4ed8e7-f38e-4caf-81e1-04f69cfd028d
+   Joint=265   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.6764   Y=1.5494   Z=0   SpecialJt=No   GUID=a18da472-b56c-4d3e-a817-13c884706aab
+   Joint=266   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.6764   Y=1.8288000000000002   Z=0   SpecialJt=No   GUID=ef9721a4-4a49-4844-9f19-741536e0a77d
+   Joint=267   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.905   Y=1.5494   Z=0   SpecialJt=No   GUID=5da32158-0ca6-4780-a583-5f70444ef04e
+   Joint=268   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.905   Y=1.8288000000000002   Z=0   SpecialJt=No   GUID=3e5f99c2-6fdc-4f19-8cde-84388771a646
+   Joint=269   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2.0997333333333335   Y=1.5494   Z=0   SpecialJt=No   GUID=f5293d8d-6318-48a3-af22-795afdc63f96
+   Joint=270   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2.0997333333333335   Y=1.8288000000000002   Z=0   SpecialJt=No   GUID=6a001cdd-74f2-4670-ae69-08234dc11d41
+   Joint=271   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2.2944666666666667   Y=1.5494   Z=0   SpecialJt=No   GUID=fce118ed-3dcb-4bfa-a799-3b873fa65cd5
+   Joint=272   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2.2944666666666667   Y=1.8288000000000002   Z=0   SpecialJt=No   GUID=d8d16b53-f153-4bbb-ae04-56fb71168ab2
+   Joint=273   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2.4892000000000003   Y=1.5494   Z=0   SpecialJt=No   GUID=4976c90f-14b2-44e0-8b81-da0a80176dd8
+   Joint=274   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2.4892000000000003   Y=1.8288000000000002   Z=0   SpecialJt=No   GUID=5e58ac76-fb7e-446e-89b2-7aa3fa1b1a62
+   Joint=275   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2.6839333333333335   Y=1.5494   Z=0   SpecialJt=No   GUID=ab80a685-06c7-4288-b3bf-b47b353ef6e2
+   Joint=276   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2.6839333333333335   Y=1.8288000000000002   Z=0   SpecialJt=No   GUID=2b73f900-662c-47d4-ae59-a5feccc14bf9
+   Joint=277   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2.8786666666666667   Y=1.5494   Z=0   SpecialJt=No   GUID=2efe6565-dc4e-41a8-a0ff-c74c8b1fab39
+   Joint=278   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2.8786666666666667   Y=1.8288000000000002   Z=0   SpecialJt=No   GUID=0cf17c76-5164-4b39-84cb-8e60758fbafd
+   Joint=279   CoordSys=GLOBAL   CoordType=Cartesian   XorR=3.0734000000000004   Y=1.5494   Z=0   SpecialJt=No   GUID=37383156-4e51-4548-8eec-8b1aa45c1293
+   Joint=280   CoordSys=GLOBAL   CoordType=Cartesian   XorR=3.0734000000000004   Y=1.8288000000000002   Z=0   SpecialJt=No   GUID=4185381f-7d0e-408f-a854-595944bc2cbb
+   Joint=281   CoordSys=GLOBAL   CoordType=Cartesian   XorR=3.2681333333333336   Y=1.5494   Z=0   SpecialJt=No   GUID=f92804be-5e74-4040-8100-35454796f31e
+   Joint=282   CoordSys=GLOBAL   CoordType=Cartesian   XorR=3.2681333333333336   Y=1.8288000000000002   Z=0   SpecialJt=No   GUID=d6fe6bb2-c63a-41d5-93af-9cd704ccb98e
+   Joint=283   CoordSys=GLOBAL   CoordType=Cartesian   XorR=3.4628666666666668   Y=1.5494   Z=0   SpecialJt=No   GUID=d647b96a-7ed1-4389-8947-33432512c6cb
+   Joint=284   CoordSys=GLOBAL   CoordType=Cartesian   XorR=3.4628666666666668   Y=1.8288000000000002   Z=0   SpecialJt=No   GUID=2e84a8e3-e563-4846-a24b-0ba3bed5e2ee
+   Joint=285   CoordSys=GLOBAL   CoordType=Cartesian   XorR=3.6576000000000004   Y=1.5494   Z=0   SpecialJt=No   GUID=39cc4844-005a-494b-a3a9-871552548da7
+   Joint=286   CoordSys=GLOBAL   CoordType=Cartesian   XorR=3.6576000000000004   Y=1.8288000000000002   Z=0   SpecialJt=No   GUID=f1c44859-87eb-46c7-95cf-db0fc44d33d6
+   Joint=287   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0.18097499999999997   Y=1.27   Z=0   SpecialJt=No   GUID=eff410a9-6a39-4c01-97a4-08d44d757f65
+   Joint=288   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0   Y=1.27   Z=0   SpecialJt=No   GUID=edb51b0f-af70-444e-a78f-d225e8a86fd1
+   Joint=289   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0.36194999999999994   Y=1.27   Z=0   SpecialJt=No   GUID=2e26ff5e-bcfb-45f7-bb09-2540521a4bd2
+   Joint=290   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0.5429249999999999   Y=1.27   Z=0   SpecialJt=No   GUID=369b56ec-bab2-4e3a-be8f-cb7072ffacf6
+   Joint=291   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0.7238999999999999   Y=1.27   Z=0   SpecialJt=No   GUID=3aa4c15d-9251-4784-945f-dd777030d253
+   Joint=292   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0.9048749999999999   Y=1.27   Z=0   SpecialJt=No   GUID=61b821ac-c499-40c6-8630-e0b6a1caa138
+   Joint=293   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.0858499999999998   Y=1.27   Z=0   SpecialJt=No   GUID=b224ab7c-ba4e-4ed3-9ce1-f6e9b2d379b7
+   Joint=294   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.2668249999999999   Y=1.27   Z=0   SpecialJt=No   GUID=539483ed-7c6f-465b-8d73-572a22b3c87a
+   Joint=295   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.4477999999999998   Y=1.27   Z=0   SpecialJt=No   GUID=35c32710-ec9c-47aa-9280-51fe388abeda
+   Joint=296   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.6764   Y=1.27   Z=0   SpecialJt=No   GUID=d2ca859a-749e-48bb-8109-6f6b04c393bd
+   Joint=297   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1.905   Y=1.27   Z=0   SpecialJt=No   GUID=859ce73a-fab1-43e6-bf92-ea94583ba611
+   Joint=298   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2.0997333333333335   Y=1.27   Z=0   SpecialJt=No   GUID=bbd896c3-6d5d-43d6-b8ae-1926673ea0b9
+   Joint=299   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2.2944666666666667   Y=1.27   Z=0   SpecialJt=No   GUID=ca6d594c-a9fd-4dc8-9495-1d9edf7532d6
+   Joint=300   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2.4892000000000003   Y=1.27   Z=0   SpecialJt=No   GUID=07f6b546-f7dd-4440-aabc-ace3d1ed8708
+   Joint=301   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2.6839333333333335   Y=1.27   Z=0   SpecialJt=No   GUID=6b3debbe-578f-4e13-886b-3123fdb7496f
+   Joint=302   CoordSys=GLOBAL   CoordType=Cartesian   XorR=2.8786666666666667   Y=1.27   Z=0   SpecialJt=No   GUID=ccd0d1b7-051b-4f6c-9cf2-1b36f6c3bfad
+   Joint=303   CoordSys=GLOBAL   CoordType=Cartesian   XorR=3.0734000000000004   Y=1.27   Z=0   SpecialJt=No   GUID=19bd4762-8248-4d97-b546-c75763cdfcee
+   Joint=304   CoordSys=GLOBAL   CoordType=Cartesian   XorR=3.2681333333333336   Y=1.27   Z=0   SpecialJt=No   GUID=be748bb2-b1cd-42bf-aca3-61fdd4e01882
+   Joint=305   CoordSys=GLOBAL   CoordType=Cartesian   XorR=3.4628666666666668   Y=1.27   Z=0   SpecialJt=No   GUID=1fb05d43-640a-4c9b-80ee-b5320d631068
+   Joint=306   CoordSys=GLOBAL   CoordType=Cartesian   XorR=3.6576000000000004   Y=1.27   Z=0   SpecialJt=No   GUID=f61a7b95-a945-4e91-a66b-e4f88aa0e186
+ 
+TABLE:  "JOINT PATTERN DEFINITIONS"
+   Pattern=Default
+ 
+TABLE:  "JOINT RESTRAINT ASSIGNMENTS"
+   Joint=115   U1=Yes   U2=Yes   U3=Yes   R1=No   R2=No   R3=No
+   Joint=116   U1=Yes   U2=Yes   U3=Yes   R1=No   R2=No   R3=No
+   Joint=118   U1=Yes   U2=Yes   U3=Yes   R1=No   R2=No   R3=No
+   Joint=119   U1=Yes   U2=Yes   U3=Yes   R1=No   R2=No   R3=No
+   Joint=121   U1=Yes   U2=Yes   U3=Yes   R1=No   R2=No   R3=No
+   Joint=123   U1=Yes   U2=Yes   U3=Yes   R1=No   R2=No   R3=No
+   Joint=125   U1=Yes   U2=Yes   U3=Yes   R1=No   R2=No   R3=No
+   Joint=127   U1=Yes   U2=Yes   U3=Yes   R1=No   R2=No   R3=No
+   Joint=129   U1=Yes   U2=Yes   U3=Yes   R1=No   R2=No   R3=No
+   Joint=131   U1=Yes   U2=Yes   U3=Yes   R1=No   R2=No   R3=No
+   Joint=134   U1=Yes   U2=Yes   U3=Yes   R1=No   R2=No   R3=No
+   Joint=143   U1=Yes   U2=Yes   U3=Yes   R1=No   R2=No   R3=No
+   Joint=151   U1=Yes   U2=Yes   U3=Yes   R1=No   R2=No   R3=No
+   Joint=160   U1=Yes   U2=Yes   U3=Yes   R1=No   R2=No   R3=No
+   Joint=169   U1=Yes   U2=Yes   U3=Yes   R1=No   R2=No   R3=No
+   Joint=176   U1=Yes   U2=Yes   U3=Yes   R1=No   R2=No   R3=No
+   Joint=178   U1=Yes   U2=Yes   U3=Yes   R1=No   R2=No   R3=No
+   Joint=182   U1=Yes   U2=Yes   U3=Yes   R1=No   R2=No   R3=No
+   Joint=184   U1=Yes   U2=Yes   U3=Yes   R1=No   R2=No   R3=No
+   Joint=186   U1=Yes   U2=Yes   U3=Yes   R1=No   R2=No   R3=No
+   Joint=188   U1=Yes   U2=Yes   U3=Yes   R1=No   R2=No   R3=No
+   Joint=190   U1=Yes   U2=Yes   U3=Yes   R1=No   R2=No   R3=No
+   Joint=192   U1=Yes   U2=Yes   U3=Yes   R1=No   R2=No   R3=No
+   Joint=194   U1=Yes   U2=Yes   U3=Yes   R1=No   R2=No   R3=No
+   Joint=196   U1=Yes   U2=Yes   U3=Yes   R1=No   R2=No   R3=No
+   Joint=198   U1=Yes   U2=Yes   U3=Yes   R1=No   R2=No   R3=No
+   Joint=199   U1=Yes   U2=Yes   U3=Yes   R1=No   R2=No   R3=No
+   Joint=208   U1=Yes   U2=Yes   U3=Yes   R1=No   R2=No   R3=No
+   Joint=217   U1=Yes   U2=Yes   U3=Yes   R1=No   R2=No   R3=No
+   Joint=227   U1=Yes   U2=Yes   U3=Yes   R1=No   R2=No   R3=No
+   Joint=237   U1=Yes   U2=Yes   U3=Yes   R1=No   R2=No   R3=No
+   Joint=246   U1=Yes   U2=Yes   U3=Yes   R1=No   R2=No   R3=No
+   Joint=247   U1=Yes   U2=Yes   U3=Yes   R1=No   R2=No   R3=No
+   Joint=249   U1=Yes   U2=Yes   U3=Yes   R1=No   R2=No   R3=No
+   Joint=250   U1=Yes   U2=Yes   U3=Yes   R1=No   R2=No   R3=No
+   Joint=252   U1=Yes   U2=Yes   U3=Yes   R1=No   R2=No   R3=No
+   Joint=254   U1=Yes   U2=Yes   U3=Yes   R1=No   R2=No   R3=No
+   Joint=256   U1=Yes   U2=Yes   U3=Yes   R1=No   R2=No   R3=No
+   Joint=258   U1=Yes   U2=Yes   U3=Yes   R1=No   R2=No   R3=No
+   Joint=260   U1=Yes   U2=Yes   U3=Yes   R1=No   R2=No   R3=No
+   Joint=262   U1=Yes   U2=Yes   U3=Yes   R1=No   R2=No   R3=No
+   Joint=264   U1=Yes   U2=Yes   U3=Yes   R1=No   R2=No   R3=No
+   Joint=266   U1=Yes   U2=Yes   U3=Yes   R1=No   R2=No   R3=No
+   Joint=268   U1=Yes   U2=Yes   U3=Yes   R1=No   R2=No   R3=No
+   Joint=270   U1=Yes   U2=Yes   U3=Yes   R1=No   R2=No   R3=No
+   Joint=272   U1=Yes   U2=Yes   U3=Yes   R1=No   R2=No   R3=No
+   Joint=274   U1=Yes   U2=Yes   U3=Yes   R1=No   R2=No   R3=No
+   Joint=276   U1=Yes   U2=Yes   U3=Yes   R1=No   R2=No   R3=No
+   Joint=278   U1=Yes   U2=Yes   U3=Yes   R1=No   R2=No   R3=No
+   Joint=280   U1=Yes   U2=Yes   U3=Yes   R1=No   R2=No   R3=No
+   Joint=282   U1=Yes   U2=Yes   U3=Yes   R1=No   R2=No   R3=No
+   Joint=284   U1=Yes   U2=Yes   U3=Yes   R1=No   R2=No   R3=No
+   Joint=285   U1=Yes   U2=Yes   U3=Yes   R1=No   R2=No   R3=No
+   Joint=286   U1=Yes   U2=Yes   U3=Yes   R1=No   R2=No   R3=No
+   Joint=288   U1=Yes   U2=Yes   U3=Yes   R1=No   R2=No   R3=No
+   Joint=306   U1=Yes   U2=Yes   U3=Yes   R1=No   R2=No   R3=No
+ 
+TABLE:  "LOAD CASE DEFINITIONS"
+   Case=SELF   Type=LinStatic   InitialCond=Zero   DesTypeOpt="Prog Det"   DesignType=Dead   DesActOpt="Prog Det"   DesignAct=Non-Composite   AutoType=None   RunCase=Yes   GUID=278355fb-9f86-48a0-982b-b4fa8955d9ec
+   Case=MODAL   Type=LinModal   InitialCond=Zero   DesTypeOpt="Prog Det"   DesignType=Other   DesActOpt="Prog Det"   DesignAct=Other   AutoType=None   RunCase=Yes   GUID=1add4365-2b77-4504-a501-31d1dd6081e0
+   Case=TRAFFIC   Type=LinStatic   InitialCond=Zero   DesTypeOpt="Prog Det"   DesignType=Live   DesActOpt="Prog Det"   DesignAct="Short-Term Composite"   AutoType=None   RunCase=Yes   GUID=7d47e4fc-69a9-49c3-be26-84647c3bccda
+   Case=COVSOIL   Type=LinStatic   InitialCond=Zero   DesTypeOpt="Prog Det"   DesignType=Live   DesActOpt="Prog Det"   DesignAct="Short-Term Composite"   AutoType=None   RunCase=Yes   GUID=cad1410b-eaad-4520-b915-1a1d62955849
+ 
+TABLE:  "LOAD PATTERN DEFINITIONS"
+   LoadPat=SELF   DesignType=Dead   SelfWtMult=1   GUID=13d7ff03-517b-4937-8b2b-0d69fdbe55ee
+   LoadPat=TRAFFIC   DesignType=Live   SelfWtMult=0   GUID=1d1ce275-a74a-4ead-aff1-0f9fd3cc794c
+   LoadPat=COVSOIL   DesignType=Live   SelfWtMult=0   GUID=e457195c-4b29-40dc-86a8-207b8b0d0265
+ 
+TABLE:  "MASS SOURCE"
+   MassSource=MSSSRC1   Elements=Yes   Masses=Yes   Loads=No   IsDefault=Yes
+ 
+TABLE:  "MATERIAL PROPERTIES 01 - GENERAL"
+   Material=4000Psi   Type=Concrete   Grade="f'c 4000 psi"   SymType=Isotropic   TempDepend=No   Color=Green   GUID=1f7111b7-8e0f-4454-ab1d-6818c459edb3   Notes="Customary f'c 4000 psi 12/4/2026 6:23:12 PM"
+   Material=A992Fy50   Type=Steel   Grade="Grade 50"   SymType=Isotropic   TempDepend=No   Color=Blue   GUID=991ab3d3-66d5-42da-804f-8cc19603fb3f   Notes="ASTM A992 Grade 50 12/4/2026 6:23:12 PM"
+ 
+TABLE:  "MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES"
+   Material=4000Psi   UnitWeight=23.563121616185445   UnitMass=2.402769605589257   E1=24855578.06005177   G12=10356490.858354904   U12=0.2   A1=9.899999527931235E-06
+   Material=A992Fy50   UnitWeight=76.97286394226482   UnitMass=7.849047379959921   E1=199947978.79595757   G12=76903068.76767598   U12=0.3   A1=1.1699999442100551E-05
+ 
+TABLE:  "MATERIAL PROPERTIES 03A - STEEL DATA"
+   Material=A992Fy50   Fy=344737.8944757889   Fu=448159.2628185256   EffFy=379211.6839233678   EffFu=492975.1891003782   SSCurveOpt=Simple   SSHysType=Kinematic   SHard=0.015   SMax=0.11   SRup=0.17   FinalSlope=-0.1   CoupModType="Von Mises"
+ 
+TABLE:  "MATERIAL PROPERTIES 03B - CONCRETE DATA"
+   Material=4000Psi   Fc=27579.031558063114   eFc=27579.031558063114   LtWtConc=No   SSCurveOpt=Mander   SSHysType=Takeda   SFc=0.00221914   SCap=0.005   FinalSlope=-0.1   FAngle=0   DAngle=0   CoupModType="Modified Darwin-Pecknold"
+ 
+TABLE:  "MATERIAL PROPERTIES 03J - COUPLED NONLINEAR VON MISES DATA"
+   Material=A992Fy50   YieldStress=379211.6839233678   LinIsoHard=No   LinKinHard=No   NLIsoSaHard=No
+ 
+TABLE:  "MATERIAL PROPERTIES 06 - DAMPING PARAMETERS"
+   Material=4000Psi   ModalRatio=0   VisMass=0   VisStiff=0   HysMass=0   HysStiff=0
+   Material=A992Fy50   ModalRatio=0   VisMass=0   VisStiff=0   HysMass=0   HysStiff=0
+ 
+TABLE:  "MATERIAL PROPERTIES 09 - ACCEPTANCE CRITERIA"
+   Material=4000Psi   IOTens=0.01   LSTens=0.02   CPTens=0.05   IOComp=-0.003   LSComp=-0.006   CPComp=-0.015   IgnoreTens=Yes
+   Material=A992Fy50   IOTens=0.01   LSTens=0.02   CPTens=0.05   IOComp=-0.005   LSComp=-0.01   CPComp=-0.02
+ 
+TABLE:  "OPTIONS - COLORS - DISPLAY"
+   DeviceType=Screen   Points=Blue   LinesFrame=Blue   LinesFrmDL=Blue   LinesCable=Green   LinesTendon=Green   SpringLinks=Green   Restraints=Green   Releases=Green   Axes=Cyan   Text=Black   ShadowLines=Gray8Dark   GuideLines=Gray8Dark _
+        Highlight=Red   Selection=10504778   AreaFillBot=Red   AreaFillTop=16744703   AreaFillSd=Red   AreaEdge=DarkRed   SolidF1=Red   SolidF2=Blue   SolidF3=Green   SolidF4=Yellow   SolidF5=White   SolidF6=Cyan   SolidEdge=DarkRed _
+        Floor=Gray4   Background=White   BGLowLeft=White   BGLowRight=White   BGUpRight=White   Darkness=0.5
+   DeviceType=Printer   Points=Gray8Dark   LinesFrame=Black   LinesFrmDL=Gray4   LinesCable=Black   LinesTendon=Black   SpringLinks=Gray8Dark   Restraints=Gray8Dark   Releases=Gray4   Axes=Black   Text=Black   ShadowLines=Gray4 _
+        GuideLines=Gray4   Highlight=Black   Selection=Black   AreaFillBot=Gray4   AreaFillTop=Gray8Dark   AreaFillSd=Gray4   AreaEdge=Black   SolidF1=Gray1Light   SolidF2=Gray2   SolidF3=Gray3   SolidF4=Gray4   SolidF5=Gray5 _
+        SolidF6=Gray6   SolidEdge=Black   Floor=Gray4   Background=White   BGLowLeft=White   BGLowRight=White   BGUpRight=White   Darkness=0.5
+   DeviceType="Color Printer"   Points=Blue   LinesFrame=Blue   LinesFrmDL=Blue   LinesCable=Green   LinesTendon=Green   SpringLinks=Green   Restraints=Green   Releases=Green   Axes=Cyan   Text=Black   ShadowLines=Gray8Dark _
+        GuideLines=Gray8Dark   Highlight=Red   Selection=10504778   AreaFillBot=Red   AreaFillTop=16744703   AreaFillSd=Red   AreaEdge=DarkRed   SolidF1=Red   SolidF2=Blue   SolidF3=Green   SolidF4=Yellow   SolidF5=White   SolidF6=Cyan _
+        SolidEdge=DarkRed   Floor=Gray4   Background=White   BGLowLeft=White   BGLowRight=White   BGUpRight=White   Darkness=0.5
+ 
+TABLE:  "OPTIONS - COLORS - OUTPUT"
+   DeviceType=Screen   Contour1=13107400   Contour2=6553828   Contour3=Red   Contour4=16639   Contour5=Orange   Contour6=43775   Contour7=54527   Contour8=Yellow   Contour9=65408   Contour10=Green   Contour11=8453888   Contour12=Cyan _
+        Contour13=16755200   Contour14=16733440   Contour15=Blue   Transpare=0   Ratio1=Cyan   Ratio2=Green   Ratio3=Yellow   Ratio4=Orange   Ratio5=Red   RatioNotD=Gray4   RatioNotC=Red   RatioVal1=0.5   RatioVal2=0.7   RatioVal3=0.9 _
+        RatioVal4=1   DFillPos=Blue   DFillNeg=Red   DFillRPos=9498256   DFillRNeg=9498256
+   DeviceType=Printer   Contour1=Black   Contour2=3158064   Contour3=4210752   Contour4=5263440   Contour5=6316128   Contour6=7368816   Contour7=Gray8Dark   Contour8=Gray7   Contour9=Gray6   Contour10=Gray5   Contour11=Gray4 _
+        Contour12=Gray3   Contour13=Gray2   Contour14=Gray1Light   Contour15=White   Transpare=0   Ratio1=Gray2   Ratio2=Gray4   Ratio3=Gray8Dark   Ratio4=4210752   Ratio5=Black   RatioNotD=Gray4   RatioNotC=Black   RatioVal1=0.5 _
+        RatioVal2=0.7   RatioVal3=0.9   RatioVal4=1   DFillPos=Gray8Dark   DFillNeg=Gray8Dark   DFillRPos=4210752   DFillRNeg=4210752
+   DeviceType="Color Printer"   Contour1=13107400   Contour2=6553828   Contour3=Red   Contour4=16639   Contour5=Orange   Contour6=43775   Contour7=54527   Contour8=Yellow   Contour9=65408   Contour10=Green   Contour11=8453888 _
+        Contour12=Cyan   Contour13=16755200   Contour14=16733440   Contour15=Blue   Transpare=0   Ratio1=Cyan   Ratio2=Green   Ratio3=Yellow   Ratio4=Orange   Ratio5=Red   RatioNotD=Gray4   RatioNotC=Red   RatioVal1=0.5   RatioVal2=0.7 _
+        RatioVal3=0.9   RatioVal4=1   DFillPos=Blue   DFillNeg=Red   DFillRPos=9498256   DFillRNeg=9498256
+ 
+TABLE:  "PREFERENCES - ALUMINUM DESIGN - AA 2015"
+   THDesign=Envelopes   SRatioLimit=1   Provision=LRFD   LatFact=1.3333333333333333   UseLatFact=No   Bridge=No   AMethod="Direct Analysis"   SOMethod="General 2nd Order"   SRMethod="Tau-b Fixed"   PhiTy=0.9   PhiTr=0.75   PhiC=0.9 _
+        PhiBo=0.9   PhiBr=0.75   PhiVo=0.9   PhiVr=0.75
+ 
+TABLE:  "PREFERENCES - COLD FORMED DESIGN - AISI-16"
+   THDesign=Envelopes   FrameType="Braced Frame"   SRatioLimit=1   SOMethod="General 2nd Order"   Provision=LRFD   LatFact=1.3333333333333333   UseLatFact=No   PhiTy=0.9   PhiTr=0.75   PhiC=0.85   PhiB=0.9   PhiBPipe=0.95   PhiV=0.95
+ 
+TABLE:  "PREFERENCES - CONCRETE DESIGN - ACI 318-19"
+   THDesign=Envelopes   NumCurves=24   NumPoints=11   MinEccen=Yes   BCCDesign=Yes   IgnoreBPu=Yes   CTorsion=Yes   PatLLF=0.75   UFLimit=0.95   SeisCat=D   Rho=1   Sds=0.5   PhiT=0.9   PhiCTied=0.65   PhiCSpiral=0.75   PhiV=0.75 _
+        PhiVSeismic=0.6   PhiVJoint=0.85   TanTheta=1
+ 
+TABLE:  "PREFERENCES - CONCRETE SHELL DESIGN - EUROCODE 2-2004"
+   Country="CEN Default"   GammaS=1.15   GammaC=1.5   AlphaCC=1   AlphaCT=1   CrackCond="Program Determined"   ShrDesMet="Method 1"   CotTheta=1   AddTenForce=Yes
+ 
+TABLE:  "PREFERENCES - DIMENSIONAL"
+   MergeTol=0.001   FineGrid=0.25   Nudge=0.25   SelectTol=3   SnapTol=12   SLineThick=2   PLineThick=4   MaxFont=12   MinFont=6   AutoZoom=10   ShrinkFact=70   TextFileLen=240
+ 
+TABLE:  "PREFERENCES - STEEL DESIGN - AISC 360-16"
+   THDesign=Envelopes   FrameType=SMF   PatLLF=0.75   SRatioLimit=0.95   MaxIter=1   SDC=D   SeisCode=No   SeisLoad=No   ImpFactor=1   SystemRho=1   SystemSds=0.5   SystemR=8   SystemCd=5.5   Omega0=3   Provision=LRFD _
+        AMethod="Direct Analysis"   SOMethod="General 2nd Order"   SRMethod="Tau-b Fixed"   NLCoeff=0.002   PhiB=0.9   PhiC=0.9   PhiTY=0.9   PhiTF=0.75   PhiV=0.9   PhiVRolledI=1   PhiVT=0.9   PlugWeld=Yes   HSSWelding=ERW   HSSReduceT=No _
+        CheckDefl=No   DLRat=120   SDLAndLLRat=120   LLRat=360   TotalRat=240   NetRat=240
+ 
+TABLE:  "PROGRAM CONTROL"
+   ProgramName=SAP2000   Version=26.3.0   CurrUnits="KN, m, C"   SteelCode="AISC 360-16"   ConcCode="ACI 318-19"   AlumCode="AA 2015"   ColdCode=AISI-16   ConcSCode="Eurocode 2-2004"   RegenHinge=Yes
+ 
+TABLE:  "PROJECT INFORMATION"
+   Item="Company Name"   Data="Dar Al-Handasah"
+   Item="Client Name"
+   Item="Project Name"
+   Item="Project Number"
+   Item="Model Name"
+   Item="Model Description"
+   Item="Revision Number"
+   Item="Frame Type"
+   Item=Engineer
+   Item=Checker
+   Item=Supervisor
+   Item="Issue Code"
+   Item="Design Code"
+ 
+TABLE:  "REBAR SIZES"
+   RebarID=#2   Area=3.2258E-05   Diameter=0.00635
+   RebarID=#3   Area=7.096759961545467E-05   Diameter=0.009524999999999999
+   RebarID=#4   Area=0.00012903200192272663   Diameter=0.0127
+   RebarID=#5   Area=0.0001999996015381813   Diameter=0.015875
+   RebarID=#6   Area=0.0002838703984618187   Diameter=0.019049999999999997
+   RebarID=#7   Area=0.00038709601538181303   Diameter=0.022224999999999998
+   RebarID=#8   Area=0.0005096764138436317   Diameter=0.0254
+   RebarID=#9   Area=0.00064516   Diameter=0.02865120053291321
+   RebarID=#10   Area=0.0008193531876945496   Diameter=0.032257999515533445
+   RebarID=#11   Area=0.0010064495630836487   Diameter=0.03581399915218353
+   RebarID=#14   Area=0.0014516099999999999   Diameter=0.04300219895839691
+   RebarID=#18   Area=0.00258064   Diameter=0.057327799224853516
+   RebarID=10M   Area=0.00010000000265538693   Diameter=0.011300000667572021
+   RebarID=15M   Area=0.00020000000531077386   Diameter=0.015999999940395356
+   RebarID=20M   Area=0.00030000001757979393   Diameter=0.01949999978542328
+   RebarID=25M   Area=0.0005000000228905678   Diameter=0.02520000160932541
+   RebarID=30M   Area=0.0007000000089740753   Diameter=0.029900000882148742
+   RebarID=35M   Area=0.0010000000457811356   Diameter=0.03570000114440918
+   RebarID=45M   Area=0.0015000001071262359   Diameter=0.04370000035762787
+   RebarID=55M   Area=0.0025000000759983062   Diameter=0.05640000338554382
+   RebarID=6d   Area=2.8300000414997338E-05   Diameter=0.006000000166893005
+   RebarID=8d   Area=5.0299999557137487E-05   Diameter=0.007999999970197678
+   RebarID=10d   Area=7.850000136345625E-05   Diameter=0.00999999977350235
+   RebarID=12d   Area=0.00011300000924944878   Diameter=0.01200000033378601
+   RebarID=14d   Area=0.00015400001081883907   Diameter=0.014000000894069671
+   RebarID=16d   Area=0.00020100001543164252   Diameter=0.015999999940395356
+   RebarID=20d   Area=0.000314000005453825   Diameter=0.0199999995470047
+   RebarID=25d   Area=0.0004910000087118149   Diameter=0.025000000190734863
+   RebarID=26d   Area=0.000531000029001236   Diameter=0.025999999713897704
+   RebarID=28d   Area=0.0006160000432753563   Diameter=0.028000001788139342
+   RebarID=N12   Area=0.00011300000924944878   Diameter=0.01200000033378601
+   RebarID=N16   Area=0.00020100001543164252   Diameter=0.015999999940395356
+   RebarID=N20   Area=0.000314000005453825   Diameter=0.0199999995470047
+   RebarID=N24   Area=0.0004520000369977951   Diameter=0.02400000066757202
+   RebarID=N28   Area=0.0006160000432753563   Diameter=0.028000001788139342
+   RebarID=N32   Area=0.0008040000617265701   Diameter=0.03199999988079071
+   RebarID=N36   Area=0.0010200000174713135   Diameter=0.03600000100135803
+ 
+END TABLE DATA
