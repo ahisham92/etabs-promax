@@ -1,0 +1,2 @@
+PlotFunc,Type,ObjectLabel,DistType,RelDist,AbsDist,Component,Mode,RefItem,CoordSys,OffsetX,OffsetY,OffsetZ,ClosestJt,LayerName,ThickLoc,ElementType,EnergyType
+Input Energy,Energy,,,,,Input,All,,,,,,,,,,

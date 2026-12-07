@@ -1,0 +1,8 @@
+Material,Type,Grade,SymType,TempDepend,Color,GUID,Notes
+A416Gr270,Tendon,,Uniaxial,No,Blue,03e75f68-10c2-4820-abc5-6c56dc4c4761,ASTM A416 Grade 270 added 4/22/2010 9:06:26 AM
+A615Gr60,Rebar,,Uniaxial,No,Yellow,935d168c-53ac-4a88-8974-4e0db042b432,ASTM A615 Grade 60 added 10/27/2009 11:20:22 AM
+CONC,Concrete,,Isotropic,No,Black,87871a45-1f38-4d8d-bc0a-f317913e731a,Normalweight f'c = 4 ksi added 10/27/2009 11:06:08 AM
+CONCBEAM,Concrete,,Isotropic,No,Black,c65e988b-ab8b-4054-a94d-62ba1f27c689,Normalweight f'c = 4 ksi added 10/27/2009 11:06:08 AM
+CONCCOL,Concrete,,Isotropic,No,Black,19784be7-8821-4be0-a19e-c250a8fe5161,Normalweight f'c = 4 ksi added 10/27/2009 11:06:08 AM
+OTHER,Other,,Isotropic,No,Black,ac48944b-ba2b-4592-b1e7-7b84bd8122c9,Material added 10/27/2009 11:06:08 AM
+STEEL,Steel,,Isotropic,No,Black,b50a1a5c-67f7-4ac4-a0e2-acc2e8c6561d,ASTM A36 added 10/27/2009 11:06:08 AM

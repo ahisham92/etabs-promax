@@ -1,0 +1,110 @@
+Name,Is Auto Load,Type,Self Weight Multiplier,GUID
+Canopy _DEAD_,No,Live,0,2d12c2f7-99cc-4932-af17-8deea584525e
+Canopy _LR_Gantry_Max,No,Live,0,64f746b8-c106-4330-bdc0-db68864db25a
+Canopy _LR_Gantry_Min,No,Live,0,9063576d-5abc-4f16-8167-ae267ea150d3
+Canopy _LR_Walkway_Max,No,Live,0,9ab457bf-9ab3-42b3-accd-91de13889b9f
+Canopy _LR_Walkway_Min,No,Live,0,5037f152-2d71-4928-9591-3628950079b0
+Canopy _Nx-DEAD_,No,Live,0,9858f869-1a55-4c3c-8542-1ff76f3aad77
+Canopy _Nx-LR_Gantry_Max,No,Live,0,64035e43-37a9-44e3-b362-c1e30a626909
+Canopy _Nx-LR_Gantry_Min,No,Live,0,2bb27ebe-5102-4453-b96f-186bec89a3a5
+Canopy _Nx-LR_Walkway_Max,No,Live,0,d1893730-ecc6-4f28-aec6-f7034b009530
+Canopy _Nx-LR_Walkway_Min,No,Live,0,6e3adef1-86b9-48b5-a4e0-2a6f27d984af
+Canopy _Nx-SAND_,No,Live,0,3e65cba9-d925-4c87-80c4-169bf2f95525
+Canopy _Nx-SDL_Cladding_,No,Live,0,7bedf8c8-7282-41b4-81ba-56d921cf71d1
+Canopy _Nx-SDL_Fabric_,No,Live,0,b7eef0b5-d044-4079-b04e-7ca40e058270
+Canopy _Nx-SDL_MEP_,No,Live,0,75592f9a-677e-4a98-b828-03b6cd99ba23
+Canopy _Nx-SDL_Purlins_,No,Live,0,46dc6eef-917e-46b2-9c00-cbb3da89bc82
+Canopy _Nx-SDL_PVpanels_,No,Live,0,43e06c1c-7d7e-4982-9132-de310dc7d125
+Canopy _Nx-SDL_Walkway_,No,Live,0,c4bc3010-f013-4128-9f6b-e507704ff3d5
+Canopy _Ny-DEAD_,No,Live,0,92182081-9cae-4a35-ba7b-fd4585e64c70
+Canopy _Ny-LR_Gantry_Max,No,Live,0,253adcf7-4a74-4cf5-b501-7298690b46aa
+Canopy _Ny-LR_Gantry_Min,No,Live,0,5fb8a067-cb1d-41f9-91e6-fb313a747461
+Canopy _Ny-LR_Walkway_Max,No,Live,0,d67cd546-f110-4b0d-a3df-eabe318b8848
+Canopy _Ny-LR_Walkway_Min,No,Live,0,ac93a124-b2a1-441d-8495-1bd2c0cf735b
+Canopy _Ny-SAND_,No,Live,0,2ab6d144-3004-402a-b4c2-dccc49d779a5
+Canopy _Ny-SDL_Cladding_,No,Live,0,243cf62e-4541-4b34-a666-4e24a0eefe75
+Canopy _Ny-SDL_Fabric_,No,Live,0,2826c569-bc16-4183-a25e-c5f6417463ae
+Canopy _Ny-SDL_MEP_,No,Live,0,8a858e4a-dcb4-4124-aa10-7ee5e26ceb3e
+Canopy _Ny-SDL_Purlins_,No,Live,0,466a0dbc-bbf6-4b79-83a9-eb2e516a37bb
+Canopy _Ny-SDL_PVpanels_,No,Live,0,7ebda8ce-cbd8-46ac-8893-92743904d15c
+Canopy _Ny-SDL_Walkway_,No,Live,0,d711fee0-9818-478d-a557-71a83fc8636d
+Canopy _SAND_,No,Live,0,478581e8-1325-483c-8d59-109ea600c1f9
+Canopy _SDL_Cladding_,No,Live,0,a8104037-cb16-4021-8dc3-3ce6b5218de2
+Canopy _SDL_Fabric_,No,Live,0,78ed8a77-43ad-4b6c-971d-d2caadec7a60
+Canopy _SDL_MEP_,No,Live,0,921a507a-ea33-4b88-aaeb-b01ab03f5c60
+Canopy _SDL_Purlins_,No,Live,0,b1fcc5ee-6ce8-4dd2-931f-ed33e6cf944d
+Canopy _SDL_PVpanels_,No,Live,0,0cb9b4a2-c7ed-4f51-904d-56a8d1ebb0bc
+Canopy _SDL_Walkway_,No,Live,0,531a0885-198a-4542-b999-d4e5a198aaad
+Canopy _T-_,No,Live,0,4027e53e-2ca4-4b76-9014-af85aefcff0b
+Canopy _T+_,No,Live,0,57c45c62-6f26-4904-8869-bf43ed4cc903
+Canopy _T++_,No,Live,0,6f841885-73be-4118-8214-d15c19d40917
+Canopy _W_000_A_,No,Live,0,ffc0d64d-43ec-4707-8d15-1850e88b2c93
+Canopy _W_000_A+OVH_,No,Live,0,e7a58794-7468-4f9b-81a4-81342aad5cbb
+Canopy _W_000_B_,No,Live,0,8ceb44c7-9ee9-42c3-a5dc-9cf551f60daa
+Canopy _W_000_B+OVH_,No,Live,0,61656fec-be6e-4cdb-994d-bed39bb0d847
+Canopy _W_045_A_,No,Live,0,ba418bed-a56a-4131-8b4b-532438d4c05c
+Canopy _W_045_A+OVH_,No,Live,0,c347642c-5812-4a30-a4e6-618af78c4cdc
+Canopy _W_045_B_,No,Live,0,666b900e-9c21-4190-84c6-f8c65f7aae2c
+Canopy _W_045_B+OVH_,No,Live,0,79c544bd-7b12-4edb-8542-857670864a49
+Canopy _W_090_A_,No,Live,0,4f807e20-aacb-4c7d-b63b-ddf8f649cd07
+Canopy _W_090_A+OVH_,No,Live,0,786bd9db-4ca3-47a7-9132-ae5173e671ed
+Canopy _W_090_B_,No,Live,0,69871957-778b-42e3-8dc1-095274c544f6
+Canopy _W_090_B+OVH_,No,Live,0,7e3819fe-82c2-4648-8ac1-2850829ffc6b
+Canopy _W_135_A_,No,Live,0,30b979d2-be1d-4b72-8e0e-4f5134cf0e04
+Canopy _W_135_A+OVH_,No,Live,0,6c4ab783-f8e1-4761-993b-237b6ef6bfe3
+Canopy _W_135_B_,No,Live,0,0425efcf-5d73-499b-afcc-8649f44080f7
+Canopy _W_135_B+OVH_,No,Live,0,14b150cb-b8a0-4b94-8f29-f554c100f5ed
+Canopy _W_180_A_,No,Live,0,e4180928-d6cc-4bb4-b9d4-469e3c1a2f4c
+Canopy _W_180_A+OVH_,No,Live,0,a6674d2a-3556-49c0-a3a7-452783973683
+Canopy _W_180_B_,No,Live,0,153616dd-8c6e-47ab-baa1-6019551366d1
+Canopy _W_180_B+OVH_,No,Live,0,93a2f519-8330-46ab-bcb7-f15fb3c4a151
+Canopy _W_225_A_,No,Live,0,8b0c16ef-3dca-4108-9697-490f53ab7601
+Canopy _W_225_A+OVH_,No,Live,0,b3c2c440-e327-446a-8b35-1dc371c9e4aa
+Canopy _W_225_B_,No,Live,0,66050e42-fbb2-4282-bfe4-0e730e12b580
+Canopy _W_225_B+OVH_,No,Live,0,fbf2bb06-bc40-454d-aa90-b57ac0ed6d13
+Canopy _W_270_A_,No,Live,0,4807a8d5-12fe-4970-bd09-f7fa2e95ef12
+Canopy _W_270_A+OVH_,No,Live,0,ea84658a-f966-41ce-b9de-ac8bc9b03124
+Canopy _W_270_B_,No,Live,0,d39d71ab-7b82-48a9-ad70-8479f6530d17
+Canopy _W_270_B+OVH_,No,Live,0,4f7fb86d-78f0-441d-a2ef-a43cb52435a0
+Canopy _W_315_A_,No,Live,0,cddc0d4a-c782-4a3f-a449-988eda6c25ef
+Canopy _W_315_A+OVH_,No,Live,0,659c4f5a-6b44-4f16-9aa6-7f0e021fdc65
+Canopy _W_315_B_,No,Live,0,7d5c5b6d-05d2-4b20-ac82-2b14896c6d14
+Canopy _W_315_B+OVH_,No,Live,0,8bd6e24e-7df7-4bcf-94bb-41ccb51bb886
+Ceiling,No,Dead,0,9ed8f253-e714-419b-a65d-f103021ef1f4
+Dead,No,Dead,1,7ee84551-1920-4e39-b1dc-e5c4e32f0635
+ENGINE LIVE,No,Live,0,60241341-ca76-4d1c-beff-5dfa54b35fbf
+F,No,Other,0,88e2e8c2-99d7-4aa8-b31f-fbc63f7ca0fa
+Facade,No,Dead,0,a200cc77-c116-4dc1-b58a-24f3dbd91132
+Flooring,No,Dead,0,524d8ebf-adcb-4742-9609-cd2e7c1e12e4
+H,No,Other,0,229a1400-84d8-4a4e-bed6-85806c22dd4a
+Live,No,Live,0,3d9b950b-bb8c-4d99-8f81-4f22c0faa7a9
+LL Storage,No,Live,0,b02fbf4b-c435-4261-af96-980f0c8524ee
+Lr,No,Roof Live,0,ca8a17a7-7e3b-480c-8307-ededaff8d209
+Mech,No,Live,0,79ab9d99-2cab-4a8b-92de-abe4abc599fc
+N_X,No,Seismic,0,1e978e86-6e3e-4b1b-b9a4-53ebae42049c
+N_Y,No,Seismic,0,bf2a0985-1580-47a3-bbf6-bde6cd974526
+Partitions,No,Dead,0,5899e4e9-6625-4559-a0f9-22dc56386632
+S_RL,No,Live,0,a75d0521-64f1-401e-80f6-12eba56b333f
+Steel DEAD,No,Dead,0,50e0c74a-f79a-4c15-a503-78dafb72fa91
+Steel LL,No,Live,0,99e2d86c-a291-4333-a39e-ac081226421d
+Steel Nx-,No,Other,0,618061ca-04f0-46ea-8d4e-3d88a94d5fa1
+Steel Nx+,No,Other,0,df0ed7c2-be71-4b5d-b002-443916e2e1e4
+Steel Ny-,No,Other,0,9a4f360d-036b-4934-96df-65b91cf2b4d7
+Steel Ny+,No,Other,0,bde5f701-07f6-4f29-a5b5-4adda37a2652
+Steel SAND,No,Other,0,7bb5d72a-c9a9-4d92-a5bd-bbec1b260306
+Steel SDL,No,Dead,0,bc3e040f-3501-4447-805b-22f4f69ccb58
+Steel T-,No,Other,0,daa108e1-30c0-4d2a-aa53-fdeafb4aafdc
+Steel T+,No,Other,0,19d5c010-dfb4-4d12-9e18-78cf4a702bb3
+Steel T++,No,Other,0,aecd7d0e-26f5-4e3b-b245-8de15cd1294e
+Steel WIND X-_A,No,Other,0,f8afec2e-f2a3-496c-8b21-cd5c2233eb8a
+Steel WIND X-_B,No,Other,0,6be1cf29-82c3-4a2e-afee-01f2f179b5c4
+Steel WIND X+_A,No,Other,0,18d20fd9-dcdc-4f85-8405-163eae77e917
+Steel WIND X+_B,No,Other,0,34e36dc2-f9db-4daa-abcb-9eb7ac638ae9
+Steel WIND Y-_A,No,Other,0,65a76c3a-1ac8-4ce7-ad7b-ab134bcc9613
+Steel WIND Y-_B,No,Other,0,f01c2ff9-ba12-4f0a-ba5c-752fa51546d2
+Steel WIND Y+_A,No,Other,0,1bea2aac-9e00-4f34-991e-2174b1eff343
+Steel WIND Y+_B,No,Other,0,654acc3e-f60a-4bbf-8e2f-b07a048d9bf8
+TEMP,No,Other,0,877285c9-1d49-44e1-9d74-3676b617a04f
+Wind,No,Wind,0,723b1b28-6847-4ab8-a870-b423f860a2bb
+Wind (45),No,Wind,0,ffea0a4a-78a1-42ed-847d-8634af642729
+Wind_Service,No,Wind,0,b7e3e111-7d36-42f0-80a6-d1da52ef2f9f

@@ -1,0 +1,2 @@
+Material,Temp,Fy,Fu,SSCurveOpt,SSHysType,FinalSlope,TimeType,TimeRelax,RelaxFact,RelaxType,RelaxTerms,CoupModType
+A416Gr270,,172322.36536673072,189828.7990575981,270 ksi,Kinematic,-0.1,CEB-FIP 90,No,1,Full Integration,,Von Mises

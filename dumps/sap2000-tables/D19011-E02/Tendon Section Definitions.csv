@@ -1,0 +1,3 @@
+TendonSect,ModelOpt,PreType,Material,Specify,Diameter,Area,Color,AMod,A2Mod,A3Mod,JMod,I2Mod,I3Mod,MMod,WMod,GUID,Notes
+6T22(BEAM),Elements,Prestress,A416Gr270,Area,0.15347615963921077,0.0185,Green,1,1,1,1,1,1,1,1,6b9a5548-f2d6-43b6-8c35-703f0de4fcfe,
+6T22(SLAB),Elements,Prestress,A416Gr270,Area,0.15347615963921077,0.0185,Green,1,1,1,1,1,1,1,1,e02d20e2-c2a7-4034-934a-7376f4738105,Added 3/1/2019 8:08:39 PM

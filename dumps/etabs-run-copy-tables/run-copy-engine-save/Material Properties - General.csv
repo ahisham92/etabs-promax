@@ -1,0 +1,8 @@
+Material,Type,SymType,Grade,Color,GUID,Notes
+A416Gr270,Tendon,Uniaxial,Grade 270,Blue,3ffae2e1-78d2-48aa-af56-167b2599da4b,
+A572Gr50,Steel,Isotropic,Grade 50,Green,aa8dfa27-8d98-4e24-8fae-bee6312e5cd8,
+A992Fy50,Steel,Isotropic,Grade 50,Gray8Dark,945ef0f3-5fa1-46df-ae22-92cc66a8e94c,
+C 35MPa,Concrete,Isotropic,35,Cyan,186f6e2e-ad43-43fc-be8e-71e8e6800321,
+C 50MPa,Concrete,Isotropic,50,Yellow,3ddfcb21-95b6-4abb-aae6-72d9e0389da3,
+FY 420,Rebar,Uniaxial,Fy 420 Mpa,Magenta,2d05b613-d043-4233-bd7d-7da906d7f49e,
+FY 550,Rebar,Uniaxial,Fy 550 MPa,Red,a2a47d63-fb18-4d2a-90ce-3f8191d4a616,

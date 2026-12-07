@@ -1,0 +1,3 @@
+Material,Fy,Fu,Fye,Fue,SSCurveOpt,SSHysType,SHard,SMax,SRup,FinalSlope
+A572Gr50,344737.9,448159.25,379211.7,492975.2,Simple,Kinematic,0.015,0.11,0.17,-0.1
+A992Fy50,344737.9,448159.25,379211.7,492975.2,Simple,Kinematic,0.015,0.11,0.17,-0.1

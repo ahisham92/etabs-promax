@@ -1,0 +1,3 @@
+Section,Material,MatAngle,AreaType,Type,DrillDOF,Thickness,BendThick,Arc,InComp,CoordSys,Color,F11Mod,F22Mod,F12Mod,M11Mod,M22Mod,M12Mod,V13Mod,V23Mod,MMod,WMod,GUID,Notes
+C40 0.300,C40,0,Shell,Shell-Thin,Yes,0.3,0.3,,,,Blue,1,1,1,1,1,1,1,1,1,1,9c9baae9-78b7-44d2-a0fa-19c64b8511a8,
+C50 0.600,C50,0,Shell,Shell-Thin,Yes,0.6,0.6,,,,Magenta,1,1,1,1,1,1,1,1,1,1,5db5c18a-5284-48db-9021-1e8b39a20f62,

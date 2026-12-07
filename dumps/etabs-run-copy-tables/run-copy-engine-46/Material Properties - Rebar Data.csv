@@ -1,0 +1,3 @@
+Material,Fy,Fu,Fye,Fue,SSCurveOpt,SSHysType,SHard,SCap,FinalSlope
+FY 420,500000,600000,420000,600000,Simple,Kinematic,0.01,0.09,-0.1
+FY 550,550000,725000,550000,725000,Simple,Kinematic,0.01,0.09,-0.1

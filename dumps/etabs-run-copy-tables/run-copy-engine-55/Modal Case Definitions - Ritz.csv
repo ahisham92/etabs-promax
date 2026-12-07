@@ -1,0 +1,3 @@
+Name,Exclude Group,Stiffness Type,Nonlinear Case,Load Type,Load Name,Max Cycles,Target Ratio,Max Modes,Min Modes,Design Type,User Design Type,GUID,Notes
+Modal,None,P-Delta,,Accel,Accel UX,0,99,30,1,Program Determined,,65422cea-192e-41f4-89af-27ef1679dbaf,
+Modal,,,,Accel,Accel UY,0,99,,,,,,

@@ -1,0 +1,4 @@
+FAIL  sdb commands: every Engine command that changes S00-26.sdb saves into the .SDB
+      60 of 125 commands refused: set_model_program: the command changed nothing in the model, so its save was not tested; set_model_program: the command changed nothing in the model, so its save was not tested; define_frame_section: read back: only in the Engine: FRAME SECTION PROPERTIES 13 - TIME DEPENDENT: AutoSFSize=1   SectionName=CPM-B300   TypeSize=AUTO; define_work_plane: the Engine's model changed (workPlanes) but nothing was written; define_work_plane: the Engine's model changed (workPlanes) but nothing was written; set_lateral_load: the Engine's model changed (loadPatterns, pointLoads) but nothing was written; set_lateral_load: the Engine's model changed (loadPatterns, pointLoads) but nothing was written; set_lateral_load: the Engine's model changed (loadPatterns, pointLoads) but nothing was written
+
+0 of 1 passed.

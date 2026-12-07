@@ -1,0 +1,3 @@
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,C,K
+N_X,No,Yes,Yes,Yes,No,No,No,0.05,ROOF-TOC,Base,,,,0.01,1
+N_Y,No,No,No,No,Yes,Yes,Yes,0.05,ROOF-TOC,Base,,,,0.01,1

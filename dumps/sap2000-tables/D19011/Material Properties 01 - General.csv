@@ -1,0 +1,10 @@
+Material,Type,Grade,SymType,TempDepend,Color,GUID,Notes
+4000Psi,Concrete,,Isotropic,No,Cyan,fb2c8a5e-2cf6-43bf-abab-1c536aa36213,Customary f'c 4000 psi 3/1/2019 6:35:02 PM
+A416Gr270,Tendon,,Uniaxial,No,Blue,d3dcddf3-6cc7-4028-a398-fd319349d8c8,ASTM A416 Grade 270 3/1/2019 7:11:22 PM
+A615Gr60,Rebar,,Uniaxial,No,Red,46fd3fec-c3cc-466c-8bd5-efd63ea5bae4,ASTM A615 Grade 60 3/1/2019 6:35:12 PM
+A992Fy50,Steel,,Isotropic,No,Green,4e6a7bae-5b9b-4045-b156-0ddce433cb81,ASTM A992 Grade 50 3/1/2019 6:35:02 PM
+ASTM A572,Steel,,Isotropic,No,Yellow,fb311ccc-55db-47a9-aa3d-c944b0195d81,
+C40,Concrete,,Isotropic,No,Gray8Dark,148b7119-f820-411b-8a9a-f3961cecdb64,
+C50,Concrete,,Isotropic,No,Red,8fb77dda-bf59-4e2a-9f55-a6e99a013a95,
+Default Material,Other,,Isotropic,No,Blue,17b75e51-c6ca-4ea6-9250-19253ebee49a,
+Unknown,Other,,Isotropic,No,Magenta,b4674faa-0cf8-41a7-9c6b-1aa927c312fa,

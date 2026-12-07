@@ -1,0 +1,43 @@
+Name,Color,Steel Design?,Concrete Design?,Composite Design?,GUID
+All,Yellow,No,No,No,57ef0ab0-db02-4aa3-b7e8-a829f5c5f8fb
+900D,Cyan,Yes,Yes,No,bd79460c-9f17-440d-8a16-a7f321f777b0
+1000D,Red,Yes,Yes,No,d137dbf7-e6ca-4d23-bd24-f3012a3760c1
+1500D,Magenta,Yes,Yes,No,7de1e737-ff0b-4748-a83f-ae3f0df2fe21
+900X900,Yellow,Yes,Yes,No,dbcc7a85-17f5-47e4-b340-1e832990dd82
+700x400,Gray8Dark,Yes,Yes,No,787b560d-0425-4885-a23e-9d4d538b1328
+1200D,Blue,Yes,Yes,No,19d395cc-a200-4067-a9b3-86ab56d104fd
+1100D,Green,Yes,Yes,No,60282852-e9e6-4360-8a2d-28a61b174f45
+1600x1600,Cyan,Yes,Yes,No,8e7508bb-e51c-4208-9231-d8e1dc293787
+900X1100,Red,Yes,Yes,No,21ad4ee7-9e69-400d-9933-af643069efdf
+1500X1500,Magenta,Yes,Yes,No,6474a8bc-d27e-4c5c-90d9-072abaadc792
+900X1200,Yellow,Yes,Yes,No,f300075d-bd4b-486e-b0d9-da2c16e1947f
+700 x 700mm,Gray8Dark,Yes,Yes,No,53ebd6dd-3149-448d-9102-06880418afdd
+900X1500,Blue,Yes,Yes,No,82eb12ee-064b-4649-b84c-8f1d93d16f9d
+700X700,Green,Yes,Yes,No,d659918a-7b60-4c41-9212-e73a45959840
+1100X1100,Cyan,Yes,Yes,No,73edd792-6334-4b95-98de-f6fb5f92126b
+350x350,Red,Yes,Yes,No,29e8b6a1-8549-4e6f-b2ce-3942e1f686a8
+900X1450,Magenta,Yes,Yes,No,89fd834a-a43b-4517-b4c2-fc412dfc956f
+Del,Yellow,Yes,Yes,No,9e059169-951f-474e-bca7-3aa7da468dea
+Drop,Gray8Dark,No,No,No,1f512ccb-d72d-47f4-a041-ede977170352
+DXFIN1,Gray8Dark,No,No,No,1b9713bf-2a3a-4a1f-8063-12629961b8b3
+DXFIN2,Blue,No,No,No,b7df9dad-c7e9-49a9-ba9a-98e53f946ad9
+CORES,Green,No,No,No,9541dd7f-a1e3-423d-9fda-798df7c5ae80
+WAR,Cyan,No,No,No,85e67106-ac46-4c68-bd8a-0805eb05c9f6
+fixed set,Red,No,No,No,423227f7-68b9-41f1-95f7-77e4ee703d3d
+Facade Columns,Magenta,No,No,No,88177e08-36ea-4b7f-92a5-e6ac098b3b8c
+RW,Yellow,No,No,No,8d63aea3-2394-4b30-853d-e3fd06e6818c
+Steel Str. Columns,Gray8Dark,No,No,No,3caae1a3-f0c5-49d7-b136-9af5fb35ef92
+DXFIN3,Blue,No,No,No,4acbd060-952d-4c56-9f83-ae8d6fab4837
+DXFIN4,Green,No,No,No,6e5d08a7-3842-4639-a9c1-c952f4280ab4
+DXFIN5,Cyan,No,No,No,ac266a4c-2b92-4be0-953e-47515e67e144
+DXFIN6,Red,No,No,No,09467954-be09-4562-960a-0a8887cb6e6d
+DXFIN7,Magenta,No,No,No,bf7d96bf-831a-4807-a5ad-134695f87c42
+DXFIN8,Yellow,No,No,No,b0b5af36-9de7-43fb-a836-7575c9cc1646
+DXFIN9,Gray8Dark,No,No,No,058430f1-bc88-42b9-99bb-40dd90a1918c
+Canopy Reactions,Blue,No,No,No,1a78924a-b257-4b89-8c20-f5f1fa555f65
+-OLD STR,Green,No,No,No,2276d18a-f727-46e3-98dc-27a900c39dc5
+-JOINT RESTRAIN,Cyan,No,No,No,e7af5486-9191-4757-a88b-acc6c70f8b91
+EDGE,Red,No,No,No,69643b96-e925-48e4-9f37-b13a1c4ea336
+FILL,Magenta,No,No,No,427fb233-c762-4582-8bf3-3a64df4a4f53
+COLUMNS,Magenta,No,No,No,b8cec371-a1e6-4ff1-a572-4ad2c9ac061d
+BT-GROUP,Cyan,Yes,Yes,No,a434132e-1367-4fba-9023-b2b9d8e240f3

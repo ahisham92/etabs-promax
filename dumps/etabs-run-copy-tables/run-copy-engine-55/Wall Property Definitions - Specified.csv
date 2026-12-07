@@ -1,0 +1,9 @@
+Name,Modeling Type,Material,Wall Thickness,Include Auto Rigid Zone?,Notional Size Type,Notional Auto Factor,Notional User Size,f11 Modifier,f22 Modifier,f12 Modifier,m11 Modifier,m22 Modifier,m12 Modifier,v13 Modifier,v23 Modifier,Mass Modifier,Weight Modifier,Color,GUID,Notes
+BT-W350,Shell-Thin,C 50MPa,0.35,No,Auto,1,,0.35,0.35,0.35,0.35,0.35,0.35,1,1,1,1,Gray8Dark,67064a9f-7b16-4ad4-a647-fa3d72d3ab7b,
+RW600,Shell-Thin,C 50MPa,0.6,No,Auto,1,,0.35,0.35,0.35,0.35,0.35,0.35,1,1,1,1,Cyan,f38ab376-111a-4cc3-9e79-929ddf9915ca,
+RW700,Shell-Thin,C 50MPa,0.7,No,Auto,1,,0.35,0.35,0.35,0.35,0.35,0.35,1,1,1,1,Yellow,3f1d8e03-d7a0-4369-b36d-cbc1dcbbeb94,
+W1000,Shell-Thin,C 50MPa,1,No,Auto,1,,0.7,0.7,0.7,0.7,0.7,0.7,1,1,1,1,Green,c0946895-d69a-4464-8eaf-ee83ec419100,
+W300,Shell-Thin,C 50MPa,0.3,No,Auto,1,,0.7,0.7,0.7,0.7,0.7,0.7,1,1,1,1,Red,e2c6ed24-a232-4e23-bffe-e41f99db8380,
+W400,Shell-Thin,C 50MPa,0.4,No,Auto,1,,0.7,0.7,0.7,0.7,0.7,0.7,1,1,1,1,Blue,0d320453-7c49-466a-b4d2-216170c5e9b5,
+W500,Shell-Thin,C 50MPa,0.5,No,Auto,1,,0.7,0.7,0.7,0.7,0.7,0.7,1,1,1,1,Gray8Dark,89acc077-f8ab-4034-820e-882a3ba3a84b,
+W600,Shell-Thin,C 50MPa,0.6,No,Auto,1,,0.7,0.7,0.7,0.7,0.7,0.7,1,1,1,1,Magenta,41c3f291-f140-4135-923e-5a594e438a58,

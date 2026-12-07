@@ -1,0 +1,2 @@
+Solver,SolverProc,NumParallel,Force32Bit,StiffCase,HingeOpt,HingeLnkOpt,LinkF0,NumAThreads,MaxFileSize,NumDThreads,NumRThreads,UseMMFiles,AllowDiff
+Advanced,Auto,,No,None,In Elements,,,0,0,0,0,Program Determined,No

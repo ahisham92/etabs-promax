@@ -1,0 +1,4 @@
+Section,RebarMat,RebarOpt,CoverTop1,CoverTop2,CoverBot1,CoverBot2
+BT-SLAB,None,Default,,,,
+C40 0.300,None,Default,,,,
+C50 0.600,None,Default,,,,

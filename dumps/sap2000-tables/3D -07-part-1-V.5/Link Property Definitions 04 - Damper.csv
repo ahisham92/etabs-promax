@@ -1,0 +1,2 @@
+Link,DOF,Fixed,NonLinear,TransKE,RotKE,TransCE,RotCE,DJ,TransK,RotK,TransC,RotC,CExp,FLDamper,FLDLength,FLDModulus,FLDArea
+NLPR1,U1,No,No,0,,0,,,,,,,,Yes,0,0,0

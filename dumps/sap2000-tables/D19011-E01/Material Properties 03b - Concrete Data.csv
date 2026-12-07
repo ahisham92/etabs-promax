@@ -1,0 +1,4 @@
+Material,Temp,Fc,eFc,LtWtConc,LtWtFact,SSCurveOpt,SSHysType,SFc,SCap,FinalSlope,FAngle,DAngle,TimeE,EFact,TimeCreep,CreepFact,TimeShrink,ShrinkFact,CreepType,CreepTerms,CoupModType
+4000Psi,,35000,35000,No,,Mander,Takeda,0.00221914,0.005,-0.1,0,0,No,1,No,1,No,1,Full Integration,,Modified Darwin-Pecknold
+C40,,4078.8647169779697,4078.8647169779697,No,,Mander,Takeda,0.0022191422176620207,0.005,-0.1,0,0,No,1,No,1,No,1,Full Integration,,Modified Darwin-Pecknold
+C50,,5098.580896222462,5098.580896222462,No,,Mander,Takeda,0.0022191422176620207,0.005,-0.1,0,0,No,1,No,1,No,1,Full Integration,,Modified Darwin-Pecknold

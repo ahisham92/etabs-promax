@@ -1,0 +1,114 @@
+# table key	file	row count
+Analysis Options - Active Degrees of Freedom	Analysis Options - Active Degrees of Freedom.csv	1
+Analysis Options - Analysis Model for Nonlinear Hinges	Analysis Options - Analysis Model for Nonlinear Hinges.csv	1
+Analysis Options - Automatic Mesh Settings for Floors	Analysis Options - Automatic Mesh Settings for Floors.csv	1
+Analysis Options - Automatic Rectangular Mesh Options for Walls	Analysis Options - Automatic Rectangular Mesh Options for Walls.csv	1
+Analysis Options - Cracking Analysis Options	Analysis Options - Cracking Analysis Options.csv	1
+Analysis Options - Design and Response Recovery Options	Analysis Options - Design and Response Recovery Options.csv	1
+Analysis Options - SAPFire Options	Analysis Options - SAPFire Options.csv	1
+Area Assignments - Auto Edge Constraints	Area Assignments - Auto Edge Constraints.csv	1073
+Area Assignments - Diaphragms	Area Assignments - Diaphragms.csv	899
+Area Assignments - Floor Auto Mesh Options	Area Assignments - Floor Auto Mesh Options.csv	592
+Area Assignments - Insertion Point	Area Assignments - Insertion Point.csv	1380
+Area Assignments - Local Axes	Area Assignments - Local Axes.csv	588
+Area Assignments - Pier Labels	Area Assignments - Pier Labels.csv	353
+Area Assignments - Section Properties	Area Assignments - Section Properties.csv	1380
+Area Assignments - Stiffness Modifiers	Area Assignments - Stiffness Modifiers.csv	1
+Area Assignments - Wall Auto Mesh Options	Area Assignments - Wall Auto Mesh Options.csv	481
+Area Assignments - Wall Rebar Ratio for Creep Analysis	Area Assignments - Wall Rebar Ratio for Creep Analysis.csv	481
+Area Load Assignments - Non-uniform	Area Load Assignments - Non-uniform.csv	46
+Area Load Assignments - Temperature	Area Load Assignments - Temperature.csv	792
+Area Load Assignments - Uniform	Area Load Assignments - Uniform.csv	1
+Area Load Assignments - Uniform Load Sets	Area Load Assignments - Uniform Load Sets.csv	335
+Beam Object Connectivity	Beam Object Connectivity.csv	988
+Brace Object Connectivity	Brace Object Connectivity.csv	443
+Column Object Connectivity	Column Object Connectivity.csv	292
+Composite Beam Design Preferences - AISC 360-16	Composite Beam Design Preferences - AISC 360-16.csv	1
+Composite Column Design Preferences - AISC 360-16	Composite Column Design Preferences - AISC 360-16.csv	1
+Concrete Beam Overwrites - ACI 318-19	Concrete Beam Overwrites - ACI 318-19.csv	988
+Concrete Column Overwrites - ACI 318-19	Concrete Column Overwrites - ACI 318-19.csv	292
+Concrete Frame Design Load Combination Data	Concrete Frame Design Load Combination Data.csv	219
+Concrete Frame Design Preferences - ACI 318-19	Concrete Frame Design Preferences - ACI 318-19.csv	1
+Concrete Shell Preferences - Eurocode 2-2004	Concrete Shell Preferences - Eurocode 2-2004.csv	1
+Concrete Slab Design Overwrites - Finite Element Based	Concrete Slab Design Overwrites - Finite Element Based.csv	592
+Concrete Slab Design Overwrites - Punching Shear - General	Concrete Slab Design Overwrites - Punching Shear - General.csv	1172
+Concrete Slab Design Preferences - ACI 318-19	Concrete Slab Design Preferences - ACI 318-19.csv	1
+Deck Property Definitions	Deck Property Definitions.csv	3
+Diaphragm Definitions	Diaphragm Definitions.csv	18
+Floor Object Connectivity	Floor Object Connectivity.csv	1045
+Frame Assignments - Column Splice Overwrites	Frame Assignments - Column Splice Overwrites.csv	1
+Frame Assignments - End Length Offsets	Frame Assignments - End Length Offsets.csv	1723
+Frame Assignments - Frame Auto Mesh Options	Frame Assignments - Frame Auto Mesh Options.csv	1723
+Frame Assignments - Insertion Point	Frame Assignments - Insertion Point.csv	1723
+Frame Assignments - Local Axes	Frame Assignments - Local Axes.csv	689
+Frame Assignments - Output Stations	Frame Assignments - Output Stations.csv	1723
+Frame Assignments - Pier Labels	Frame Assignments - Pier Labels.csv	1
+Frame Assignments - Property Modifiers	Frame Assignments - Property Modifiers.csv	1
+Frame Assignments - Rebar Ratio For Creep Analysis	Frame Assignments - Rebar Ratio For Creep Analysis.csv	734
+Frame Assignments - Releases and Partial Fixity	Frame Assignments - Releases and Partial Fixity.csv	1
+Frame Assignments - Section Properties	Frame Assignments - Section Properties.csv	1723
+Frame Loads Assignments - Distributed	Frame Loads Assignments - Distributed.csv	976
+Frame Loads Assignments - Open Structure Wind Parameters	Frame Loads Assignments - Open Structure Wind Parameters.csv	1723
+Frame Loads Assignments - Point	Frame Loads Assignments - Point.csv	1
+Frame Loads Assignments - Temperature	Frame Loads Assignments - Temperature.csv	1296
+Frame Section Property Definitions - Concrete Beam Reinforcing	Frame Section Property Definitions - Concrete Beam Reinforcing.csv	21
+Frame Section Property Definitions - Concrete Circle	Frame Section Property Definitions - Concrete Circle.csv	6
+Frame Section Property Definitions - Concrete Column Reinforcing	Frame Section Property Definitions - Concrete Column Reinforcing.csv	15
+Frame Section Property Definitions - Concrete Rectangular	Frame Section Property Definitions - Concrete Rectangular.csv	30
+Functions - Power Spectral Density - User Defined	Functions - Power Spectral Density - User Defined.csv	2
+Functions - Response Spectrum - User Defined	Functions - Response Spectrum - User Defined.csv	2
+Functions - Steady State - User Defined	Functions - Steady State - User Defined.csv	2
+Functions - Time History - User Defined	Functions - Time History - User Defined.csv	8
+Grid Definitions - General	Grid Definitions - General.csv	1
+Group Assignments	Group Assignments.csv	2356
+Group Definitions	Group Definitions.csv	42
+Joint Assignments - Diaphragms	Joint Assignments - Diaphragms.csv	4791
+Joint Assignments - Floor Meshing Option	Joint Assignments - Floor Meshing Option.csv	4476
+Joint Assignments - Panel Zone	Joint Assignments - Panel Zone.csv	1
+Joint Assignments - Restraints	Joint Assignments - Restraints.csv	471
+Joint Loads Assignments - Force	Joint Loads Assignments - Force.csv	6675
+Link Property Definitions - Linear	Link Property Definitions - Linear.csv	2
+Load Case Definitions - Linear Static	Load Case Definitions - Linear Static.csv	162
+Load Combination Definitions	Load Combination Definitions.csv	3220
+Load Pattern Definitions	Load Pattern Definitions.csv	152
+Load Pattern Definitions - Auto Seismic - User Coefficient	Load Pattern Definitions - Auto Seismic - User Coefficient.csv	8
+Load Pattern Definitions - Auto Wind - ASCE 7-16	Load Pattern Definitions - Auto Wind - ASCE 7-16.csv	624
+Mass Source Definition	Mass Source Definition.csv	22
+Material Properties - Acceptance Criteria	Material Properties - Acceptance Criteria.csv	8
+Material Properties - Basic Mechanical Properties	Material Properties - Basic Mechanical Properties.csv	8
+Material Properties - Concrete Data	Material Properties - Concrete Data.csv	3
+Material Properties - Damping Parameters	Material Properties - Damping Parameters.csv	8
+Material Properties - General	Material Properties - General.csv	8
+Material Properties - Hysteresis Parameters - Concrete	Material Properties - Hysteresis Parameters - Concrete.csv	3
+Material Properties - Rebar Data	Material Properties - Rebar Data.csv	2
+Material Properties - Steel Data	Material Properties - Steel Data.csv	2
+Material Properties - Tendon Data	Material Properties - Tendon Data.csv	1
+Miscellaneous Options	Miscellaneous Options.csv	1
+Modal Case Definitions - Ritz	Modal Case Definitions - Ritz.csv	2
+Null Area Object Connectivity	Null Area Object Connectivity.csv	340
+Options - Colors - Display	Options - Colors - Display.csv	3
+Options - Colors - Output	Options - Colors - Output.csv	4
+P-Delta Option Definition	P-Delta Option Definition.csv	27
+Panel Zone Property Definitions	Panel Zone Property Definitions.csv	2
+Pier Label Definitions	Pier Label Definitions.csv	27
+Point Object Connectivity	Point Object Connectivity.csv	4791
+Preferences - Graphics	Preferences - Graphics.csv	1
+Preferences - Tolerance	Preferences - Tolerance.csv	1
+Program Control	Program Control.csv	1
+Project Information	Project Information.csv	1
+Reinforcing Bar Sizes	Reinforcing Bar Sizes.csv	16
+Shear Wall Design Load Combination Data	Shear Wall Design Load Combination Data.csv	219
+Shear Wall Design Preferences - ACI 318-19	Shear Wall Design Preferences - ACI 318-19.csv	1
+Shear Wall Design Preferences - ACI 530-11 Masonry	Shear Wall Design Preferences - ACI 530-11 Masonry.csv	1
+Shear Wall Design Preferences - AISC 360-22 Composite	Shear Wall Design Preferences - AISC 360-22 Composite.csv	1
+Shear Wall Pier Design Overwrites - ACI 318-19	Shear Wall Pier Design Overwrites - ACI 318-19.csv	137
+Shear Wall Pier Design Overwrites - ACI 530-11 Masonry	Shear Wall Pier Design Overwrites - ACI 530-11 Masonry.csv	137
+Shell Uniform Load Sets	Shell Uniform Load Sets.csv	76
+Slab Property Definitions	Slab Property Definitions.csv	18
+Spandrel Label Definitions	Spandrel Label Definitions.csv	1
+Spring Property Definitions - Area Springs	Spring Property Definitions - Area Springs.csv	3
+Steel Frame Design Preferences - AISC 360-22	Steel Frame Design Preferences - AISC 360-22.csv	1
+Steel Joist Design Preferences - SJI-2010	Steel Joist Design Preferences - SJI-2010.csv	1
+Tendon Section Properties	Tendon Section Properties.csv	2
+Wall Object Connectivity	Wall Object Connectivity.csv	481
+Wall Property Definitions - Specified	Wall Property Definitions - Specified.csv	8

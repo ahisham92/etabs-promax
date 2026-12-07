@@ -1,0 +1,7 @@
+Name,Material,From File?,File Name,Section in File,Diameter,Rigid Zone?,Notional Size Type,Notional Auto Factor,Notional User Size,Area Modifier,As2 Modifier,As3 Modifier,J Modifier,I22 Modifier,I33 Modifier,Mass Modifier,Weight Modifier,Color,GUID,Notes
+D1000,C 50MPa,No,,,1,No,Auto,1,,1,1,1,0.7,0.7,0.7,1,1,Cyan,80bf7b2c-92ce-4dcc-aca2-39f4e8e2ebe1,
+D1100,C 50MPa,No,,,1.1,No,Auto,1,,1,1,1,0.7,0.7,0.7,1,1,Red,200308fb-5e4f-42d6-b613-c27550e2d195,
+D1200,C 50MPa,No,,,1.2,No,Auto,1,,1,1,1,0.7,0.7,0.7,1,1,Magenta,e1db329d-c137-40cc-a9d3-c0fb05c29a3f,
+D1500,C 50MPa,No,,,1.5,No,Auto,1,,1,1,1,0.7,0.7,0.7,1,1,Blue,13d3be56-97d5-43e4-8777-f3577f3da334,
+D800,C 50MPa,No,,,0.8,No,Auto,1,,1,1,1,0.7,0.7,0.7,1,1,Yellow,738eff2c-a2fc-434a-8323-8dde282cb220,
+D900,C 50MPa,No,,,0.9,No,Auto,1,,1,1,1,0.7,0.7,0.7,1,1,Gray8Dark,7baa3cc1-b588-4d16-b80f-9042fd54f423,

@@ -1,0 +1,114 @@
+ok    sdb button: set_section on P01.sdb is saved into the .SDB
+ok    sdb button: set_supports on P01.sdb is saved into the .SDB
+ok    sdb button: set_supports on P01.sdb is saved into the .SDB
+ok    sdb button: add_load_pattern on P01.sdb is saved into the .SDB
+ok    sdb button: add_load_pattern on P01.sdb is saved into the .SDB
+ok    sdb button: define_load_pattern on P01.sdb is saved into the .SDB
+ok    sdb button: add_combination on P01.sdb is saved into the .SDB
+ok    sdb button: define_combination on P01.sdb is saved into the .SDB
+ok    sdb button: set_loads on P01.sdb is saved into the .SDB
+ok    sdb button: assign_object_loads on P01.sdb is saved into the .SDB
+ok    sdb button: assign_object_loads on P01.sdb is saved into the .SDB
+ok    sdb button: assign_object_loads on P01.sdb is saved into the .SDB
+ok    sdb button: define_frame_section on P01.sdb is saved into the .SDB
+ok    sdb button: add_section on P01.sdb is saved into the .SDB
+ok    sdb button: define_frame_shape on P01.sdb is saved into the .SDB
+ok    sdb button: define_shell_section on P01.sdb is saved into the .SDB
+ok    sdb button: define_material on P01.sdb is saved into the .SDB
+ok    sdb button: add_concrete on P01.sdb is saved into the .SDB
+ok    sdb button: define_group on P01.sdb is saved into the .SDB
+ok    sdb button: assign_group_data on P01.sdb is saved into the .SDB
+ok    sdb button: assign_frame_data on P01.sdb is saved into the .SDB
+ok    sdb button: assign_frame_data on P01.sdb is saved into the .SDB
+ok    sdb button: assign_frame_data on P01.sdb is saved into the .SDB
+ok    sdb button: assign_frame_data on P01.sdb is saved into the .SDB
+ok    sdb button: assign_frame_data on P01.sdb is saved into the .SDB
+ok    sdb button: assign_joint_data on P01.sdb is saved into the .SDB
+ok    sdb button: define_constraint on P01.sdb is saved into the .SDB
+ok    sdb button: assign_joint_constraint on P01.sdb is saved into the .SDB
+ok    sdb button: define_load_case on P01.sdb is saved into the .SDB
+ok    sdb button: define_load_case on P01.sdb is saved into the .SDB
+ok    sdb button: define_rebar_size on P01.sdb is saved into the .SDB
+ok    sdb button: define_mass_source on P01.sdb is saved into the .SDB
+ok    sdb button: define_spring on P01.sdb is saved into the .SDB
+ok    sdb button: define_section_cut on P01.sdb is saved into the .SDB
+ok    sdb button: define_function on P01.sdb is saved into the .SDB
+ok    sdb button: define_function on P01.sdb is saved into the .SDB
+ok    sdb button: define_link on P01.sdb is saved into the .SDB
+ok    sdb button: define_tendon_section on P01.sdb is saved into the .SDB
+ok    sdb button: define_pdelta on P01.sdb is saved into the .SDB
+ok    sdb button: set_live_load_reduction on P01.sdb is saved into the .SDB
+ok    sdb button: set_load_cases_to_run on P01.sdb is saved into the .SDB
+ok    sdb button: add_joints on P01.sdb is saved into the .SDB
+ok    sdb button: add_frames_by_points on P01.sdb is saved into the .SDB
+ok    sdb button: add_columns on P01.sdb is saved into the .SDB
+ok    sdb button: add_beams on P01.sdb is saved into the .SDB
+ok    sdb button: add_braces on P01.sdb is saved into the .SDB
+ok    sdb button: add_areas_by_points on P01.sdb is saved into the .SDB
+ok    sdb button: add_slabs on P01.sdb is saved into the .SDB
+ok    sdb button: add_walls on P01.sdb is saved into the .SDB
+ok    sdb button: add_grids on P01.sdb is saved into the .SDB
+ok    sdb button: move_objects on P01.sdb is saved into the .SDB
+ok    sdb button: replicate_objects on P01.sdb is saved into the .SDB
+ok    sdb button: divide_frames on P01.sdb is saved into the .SDB
+ok    sdb button: reverse_frames on P01.sdb is saved into the .SDB
+ok    sdb button: delete_objects on P01.sdb is saved into the .SDB
+ok    sdb button: delete_definition on P01.sdb is saved into the .SDB
+ok    sdb button: set_loads on P01.sdb is saved into the .SDB
+ok    sdb button: assign_shell_data on P01.sdb is saved into the .SDB
+ok    sdb button: assign_diaphragm_data on P01.sdb is saved into the .SDB
+ok    sdb button: reverse_objects on P01.sdb is saved into the .SDB
+ok    sdb button: delete_objects on P01.sdb is saved into the .SDB
+ok    sdb button: add_areas_between_lines on P01.sdb is saved into the .SDB
+FAIL  sdb button: add_links on P01.sdb is saved into the .SDB
+      the command failed: These objects are ETABS's own; this model is a SAP2000 model: use its own Draw and Assign items.
+ok    sdb button: add_wall_stack on P01.sdb is saved into the .SDB
+ok    sdb button: assign_sap_loads on P01.sdb is saved into the .SDB
+ok    sdb button: auto_draw_cladding on P01.sdb is saved into the .SDB
+ok    sdb button: convert_areas_to_solids on P01.sdb is saved into the .SDB
+ok    sdb button: extrude_areas_to_solids on P01.sdb is saved into the .SDB
+ok    sdb button: convert_combo_to_nonlinear on P01.sdb is saved into the .SDB
+ok    sdb button: draw_sap_object on P01.sdb is saved into the .SDB
+ok    sdb button: general_reference_line on P01.sdb is saved into the .SDB
+FAIL  sdb button: quick_area_around_point on P01.sdb is saved into the .SDB
+      the command failed: These objects are ETABS's own; this model is a SAP2000 model: use its own Draw and Assign items.
+FAIL  sdb button: set_curve on P01.sdb is saved into the .SDB
+      the command failed: These objects are ETABS's own; this model is a SAP2000 model: use its own Draw and Assign items.
+ok    sdb button: set_developed_elevation on P01.sdb is saved into the .SDB
+ok    sdb button: add_dimension_lines on P01.sdb is saved into the .SDB
+ok    sdb button: set_connection_preferences on P01.sdb is saved into the .SDB
+ok    sdb button: set_reference_geometry on P01.sdb is saved into the .SDB
+ok    sdb button: add_stories on P01.sdb is saved into the .SDB
+ok    sdb button: define_stories on P01.sdb is saved into the .SDB
+FAIL  sdb button: align_joints on P01.sdb is saved into the .SDB
+      the command failed: 1@Z2 has a point set below its story (849); reshape it in the program.
+ok    sdb button: reshape_object on P01.sdb is saved into the .SDB
+FAIL  sdb button: merge_joints on P01.sdb is saved into the .SDB
+      the command changed nothing in the model: {"merged":0,"removed":[]}
+ok    sdb button: frame_section_to_sd on P01.sdb is saved into the .SDB
+ok    sdb button: define_pier_spandrel on P01.sdb is saved into the .SDB
+FAIL  sdb button: define_lane on P01.sdb is saved into the .SDB
+      Not saved into cpm-button-c17963f1.sdb: lane BTN LANE (Define > Bridge Loads > Lanes: no SAP2000 26.3 save shows its .SDB records yet) is not written into the .SDB by the Engine yet.
+FAIL  sdb button: relabel_objects on P01.sdb is saved into the .SDB
+      the command changed nothing in the model: {"relabelled":0,"kept":["213","214","215","216","217","218","219","220","221","222","223","224","225","226","227","228","229","230","231","232","233","234","235","236","237","238","239","240","241","242","243","244","245","246","247","248","249","250","251","252","253","254","255","256","257","258",
+FAIL  sdb button: replace_floors on P01.sdb is saved into the .SDB
+      the command failed: 62@Z2 is a frame; this works on floors.
+ok    sdb button: a plain re-save of P01.sdb writes nothing
+ok    sdb button: a new concrete, a beam section of it with a small I22 and beams drawn with it on P01.sdb, in one save
+ok    sdb button: a Super Dead load pattern on P01.sdb, in one save
+FAIL  sdb button: a dimension line drawn, then deleted on P01.sdb, in one save
+      add_dimension_lines failed: SAP2000 has no dimension lines: they are ETABS and SAFE's own, so this item is hidden on a SAP2000 model. Make the model for ETABS and SAFE first (set_model_program) to use it.
+FAIL  sdb button: a 2-joint link drawn, then reversed, its property set and edited on P01.sdb, in one save
+      draw_sap_object failed: The model has no link/support property yet: define one first (Define > Section Properties > Link/Support Properties).
+ok    sdb button: a cable drawn, then its shape set and its data assigned on P01.sdb, in one save
+FAIL  sdb button: a tendon drawn, then its profile set on P01.sdb, in one save
+      set_cable_tendon_shape failed: A tendon's profile is its points [x, y, z] from joint I to joint J and seg_types, one per point.
+ok    sdb button: a solid drawn, then two faces switched on P01.sdb, in one save
+FAIL  sdb button: two floors side by side merged to one with a user mesh on P01.sdb, in one save
+      add_slabs failed: 'section' is missing.
+ok    sdb button: a beam's uniform load pasted on another beam on P01.sdb, in one save
+ok    sdb button: a seismic and a wind code load on P01.sdb, in one save
+ok    sdb button: a tendon section defined, then a tendon drawn with it on P01.sdb, in one save
+ok    sdb button: an area drawn above another, then solids between the two on P01.sdb, in one save
+
+88 of 100 passed.

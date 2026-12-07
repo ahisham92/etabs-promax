@@ -1,0 +1,220 @@
+Combo Type,Combo Name
+Strength,ULS01_1.4TDL+1.4F
+Strength,ULS02_1.4TDL+1.4F+1.6H
+Strength,ULS03_1.4TDL+1.4F+0.9H
+Strength,ULS04_1.2TDL+1.6TLL+0.5Lr+1.2F
+Strength,ULS05_1.2TDL+1.6TLL+0.5Lr+1.2F+1.6H
+Strength,ULS06_1.2TDL+1.6TLL+0.5Lr+1.2F+0.9H
+Strength,ULS07_1.2TDL+1.6Lr+TLL+1.2F
+Strength,ULS08_1.2TDL+1.6Lr+TLL+1.2F+1.6H
+Strength,ULS09_1.2TDL+1.6Lr+TLL+1.2F+0.9H
+Strength,ULS10-1_1.2TDL+1.6Lr+0.5Wind+0.5Steel WIND X+ +1.2F
+Strength,ULS10-2_1.2TDL+1.6Lr+0.5Wind+0.5Steel WIND X- +1.2F
+Strength,ULS10-3_1.2TDL+1.6Lr-0.5Wind+0.5Steel WIND X+ +1.2F
+Strength,ULS10-4_1.2TDL+1.6Lr-0.5Wind+0.5Steel WIND X- +1.2F
+Strength,ULS10-5_1.2TDL+1.6Lr+0.5Wind+0.5Steel WIND Y+ +1.2F
+Strength,ULS10-6_1.2TDL+1.6Lr+0.5Wind+0.5Steel WIND Y- +1.2F
+Strength,ULS10-7_1.2TDL+1.6Lr-0.5Wind+0.5Steel WIND Y+ +1.2F
+Strength,ULS10-8_1.2TDL+1.6Lr-0.5Wind+0.5Steel WIND Y- +1.2F
+Strength,ULS11-1_1.2TDL+1.6Lr+0.5Wind+0.5Steel WIND X+ +1.2F+1.6H
+Strength,ULS11-2_1.2TDL+1.6Lr+0.5Wind+0.5Steel WIND X- +1.2F+1.6H
+Strength,ULS11-3_1.2TDL+1.6Lr-0.5Wind+0.5Steel WIND X+ +1.2F+1.6H
+Strength,ULS11-4_1.2TDL+1.6Lr-0.5Wind+0.5Steel WIND X- +1.2F+1.6H
+Strength,ULS11-5_1.2TDL+1.6Lr+0.5Wind+0.5Steel WIND Y+ +1.2F+1.6H
+Strength,ULS11-6_1.2TDL+1.6Lr+0.5Wind+0.5Steel WIND Y- +1.2F+1.6H
+Strength,ULS11-7_1.2TDL+1.6Lr-0.5Wind+0.5Steel WIND Y+ +1.2F+1.6H
+Strength,ULS11-8_1.2TDL+1.6Lr-0.5Wind+0.5Steel WIND Y- +1.2F+1.6H
+Strength,ULS12-1_1.2TDL+1.6Lr+0.5Wind+0.5Steel WIND X+ +1.2F+0.9H
+Strength,ULS12-2_1.2TDL+1.6Lr+0.5Wind+0.5Steel WIND X- +1.2F+0.9H
+Strength,ULS12-3_1.2TDL+1.6Lr-0.5Wind+0.5Steel WIND X+ +1.2F+0.9H
+Strength,ULS12-4_1.2TDL+1.6Lr-0.5Wind+0.5Steel WIND X- +1.2F+0.9H
+Strength,ULS12-5_1.2TDL+1.6Lr+0.5Wind+0.5Steel WIND Y+ +1.2F+0.9H
+Strength,ULS12-6_1.2TDL+1.6Lr+0.5Wind+0.5Steel WIND Y- +1.2F+0.9H
+Strength,ULS12-7_1.2TDL+1.6Lr-0.5Wind+0.5Steel WIND Y+ +1.2F+0.9H
+Strength,ULS12-8_1.2TDL+1.6Lr-0.5Wind+0.5Steel WIND Y- +1.2F+0.9H
+Strength,ULS13-1_1.2TDL+Wind+Steel WIND X+ +TLL+0.5Lr+1.2F
+Strength,ULS13-2_1.2TDL+Wind+Steel WIND X- +TLL+0.5Lr+1.2F
+Strength,ULS13-3_1.2TDL-Wind-Steel WIND X+ +TLL+0.5Lr+1.2F
+Strength,ULS13-4_1.2TDL-Wind-Steel WIND X- +TLL+0.5Lr+1.2F
+Strength,ULS13-5_1.2TDL+Wind+Steel WIND Y+ +TLL+0.5Lr+1.2F
+Strength,ULS13-6_1.2TDL+Wind+Steel WIND Y- +TLL+0.5Lr+1.2F
+Strength,ULS13-7_1.2TDL-Wind-Steel WIND Y+ +TLL+0.5Lr+1.2F
+Strength,ULS13-8_1.2TDL-Wind-Steel WIND Y- +TLL+0.5Lr+1.2F
+Strength,ULS14-1_1.2TDL+Wind+Steel WIND X+ +TLL+0.5Lr+1.2F+1.6H
+Strength,ULS14-2_1.2TDL+Wind+Steel WIND X- +TLL+0.5Lr+1.2F+1.6H
+Strength,ULS14-3_1.2TDL-Wind-Steel WIND X+ +TLL+0.5Lr+1.2F+1.6H
+Strength,ULS14-4_1.2TDL-Wind-Steel WIND X- +TLL+0.5Lr+1.2F+1.6H
+Strength,ULS14-5_1.2TDL+Wind+Steel WIND Y+ +TLL+0.5Lr+1.2F+1.6H
+Strength,ULS14-6_1.2TDL+Wind+Steel WIND Y- +TLL+0.5Lr+1.2F+1.6H
+Strength,ULS14-7_1.2TDL-Wind-Steel WIND Y+ +TLL+0.5Lr+1.2F+1.6H
+Strength,ULS14-8_1.2TDL-Wind-Steel WIND Y- +TLL+0.5Lr+1.2F+1.6H
+Strength,ULS15-1_1.2TDL+Wind+Steel WIND X+ +TLL+0.5Lr+1.2F+0.9H
+Strength,ULS15-2_1.2TDL+Wind+Steel WIND X- +TLL+0.5Lr+1.2F+0.9H
+Strength,ULS15-3_1.2TDL-Wind-Steel WIND X+ +TLL+0.5Lr+1.2F+0.9H
+Strength,ULS15-4_1.2TDL-Wind-Steel WIND X- +TLL+0.5Lr+1.2F+0.9H
+Strength,ULS15-5_1.2TDL+Wind+Steel WIND Y+ +TLL+0.5Lr+1.2F+0.9H
+Strength,ULS15-6_1.2TDL+Wind+Steel WIND Y- +TLL+0.5Lr+1.2F+0.9H
+Strength,ULS15-7_1.2TDL-Wind-Steel WIND Y+ +TLL+0.5Lr+1.2F+0.9H
+Strength,ULS15-8_1.2TDL-Wind-Steel WIND Y- +TLL+0.5Lr+1.2F+0.9H
+Strength,ULS16-1_1.2TDL+N_X+Steel Nx+ +TLL+1.2F
+Strength,ULS16-2_1.2TDL+N_X+Steel Nx- +TLL+1.2F
+Strength,ULS16-3_1.2TDL-N_X+Steel Nx+ +TLL+1.2F
+Strength,ULS16-4_1.2TDL-N_X+Steel Nx- +TLL+1.2F
+Strength,ULS16-5_1.2TDL+N_Y+Steel Ny+ +TLL+1.2F
+Strength,ULS16-6_1.2TDL+N_Y+Steel Ny- +TLL+1.2F
+Strength,ULS16-7_1.2TDL-N_Y+Steel Ny+ +TLL+1.2F
+Strength,ULS16-8_1.2TDL-N_Y+Steel Ny- +TLL+1.2F
+Strength,ULS17-1_1.2TDL+N_X+Steel Nx+ +TLL+1.2F+1.6H
+Strength,ULS17-2_1.2TDL+N_X+Steel Nx- +TLL+1.2F+1.6H
+Strength,ULS17-3_1.2TDL-N_X+Steel Nx+ +TLL+1.2F+1.6H
+Strength,ULS17-4_1.2TDL-N_X+Steel Nx- +TLL+1.2F+1.6H
+Strength,ULS17-5_1.2TDL+N_Y+Steel Ny+ +TLL+1.2F+1.6H
+Strength,ULS17-6_1.2TDL+N_Y+Steel Ny- +TLL+1.2F+1.6H
+Strength,ULS17-7_1.2TDL-N_Y+Steel Ny+ +TLL+1.2F+1.6H
+Strength,ULS17-8_1.2TDL-N_Y+Steel Ny- +TLL+1.2F+1.6H
+Strength,ULS18-1_1.2TDL+N_X+Steel Nx+ +TLL+1.2F+0.9H
+Strength,ULS18-2_1.2TDL+N_X+Steel Nx- +TLL+1.2F+0.9H
+Strength,ULS18-3_1.2TDL-N_X+Steel Nx+ +TLL+1.2F+0.9H
+Strength,ULS18-4_1.2TDL-N_X+Steel Nx- +TLL+1.2F+0.9H
+Strength,ULS18-5_1.2TDL+N_Y+Steel Ny+ +TLL+1.2F+0.9H
+Strength,ULS18-6_1.2TDL+N_Y+Steel Ny- +TLL+1.2F+0.9H
+Strength,ULS18-7_1.2TDL-N_Y+Steel Ny+ +TLL+1.2F+0.9H
+Strength,ULS18-8_1.2TDL-N_Y+Steel Ny- +TLL+1.2F+0.9H
+Strength,ULS19-1_0.9TDL+Wind+Steel WIND X+
+Strength,ULS19-2_0.9TDL+Wind+Steel WIND X-
+Strength,ULS19-3_0.9TDL-Wind+Steel WIND X+
+Strength,ULS19-4_0.9TDL-Wind+Steel WIND X-
+Strength,ULS19-5_0.9TDL+Wind+Steel WIND Y+
+Strength,ULS19-6_0.9TDL+Wind+Steel WIND Y-
+Strength,ULS19-7_0.9TDL-Wind+Steel WIND Y+
+Strength,ULS19-8_0.9TDL-Wind+Steel WIND Y-
+Strength,ULS20-1_0.9TDL+Wind+Steel WIND X+ +1.6H
+Strength,ULS20-2_0.9TDL+Wind+Steel WIND X- +1.6H
+Strength,ULS20-3_0.9TDL-Wind+Steel WIND X+ +1.6H
+Strength,ULS20-4_0.9TDL-Wind+Steel WIND X- +1.6H
+Strength,ULS20-5_0.9TDL+Wind+Steel WIND Y+ +1.6H
+Strength,ULS20-6_0.9TDL+Wind+Steel WIND Y- +1.6H
+Strength,ULS20-7_0.9TDL-Wind+Steel WIND Y+ +1.6H
+Strength,ULS20-8_0.9TDL-Wind+Steel WIND Y- +1.6H
+Strength,ULS21-1_0.9TDL+Wind+Steel WIND X+ +0.9H
+Strength,ULS21-2_0.9TDL+Wind+Steel WIND X- +0.9H
+Strength,ULS21-3_0.9TDL-Wind+Steel WIND X+ +0.9H
+Strength,ULS21-4_0.9TDL-Wind+Steel WIND X- +0.9H
+Strength,ULS21-5_0.9TDL+Wind+Steel WIND Y+ +0.9H
+Strength,ULS21-6_0.9TDL+Wind+Steel WIND Y- +0.9H
+Strength,ULS21-7_0.9TDL-Wind+Steel WIND Y+ +0.9H
+Strength,ULS21-8_0.9TDL-Wind+Steel WIND Y- +0.9H
+Strength,ULS22-1_0.9TDL+N_X+Steel Nx+ +0.9F
+Strength,ULS22-2_0.9TDL+N_X+Steel Nx- +0.9F
+Strength,ULS22-3_0.9TDL-N_X+Steel Nx+ +0.9F
+Strength,ULS22-4_0.9TDL-N_X+Steel Nx- +0.9F
+Strength,ULS22-5_0.9TDL+N_Y+Steel Ny+ +0.9F
+Strength,ULS22-6_0.9TDL+N_Y+Steel Ny- +0.9F
+Strength,ULS22-7_0.9TDL-N_Y+Steel Ny+ +0.9F
+Strength,ULS22-8_0.9TDL-N_Y+Steel Ny- +0.9F
+Strength,ULS23-1_0.9TDL+N_X+Steel Nx+ +0.9F+1.6H
+Strength,ULS23-2_0.9TDL+N_X+Steel Nx- +0.9F+1.6H
+Strength,ULS23-3_0.9TDL-N_X+Steel Nx+ +0.9F+1.6H
+Strength,ULS23-4_0.9TDL-N_X+Steel Nx- +0.9F+1.6H
+Strength,ULS23-5_0.9TDL+N_Y+Steel Ny+ +0.9F+1.6H
+Strength,ULS23-6_0.9TDL+N_Y+Steel Ny- +0.9F+1.6H
+Strength,ULS23-7_0.9TDL-N_Y+Steel Ny+ +0.9F+1.6H
+Strength,ULS23-8_0.9TDL-N_Y+Steel Ny- +0.9F+1.6H
+Strength,ULS24-1_0.9TDL+N_X+Steel Nx+ +0.9F+0.9H
+Strength,ULS24-2_0.9TDL+N_X+Steel Nx- +0.9F+0.9H
+Strength,ULS24-3_0.9TDL-N_X+Steel Nx+ +0.9F+0.9H
+Strength,ULS24-4_0.9TDL-N_X+Steel Nx- +0.9F+0.9H
+Strength,ULS24-5_0.9TDL+N_Y+Steel Ny+ +0.9F+0.9H
+Strength,ULS24-6_0.9TDL+N_Y+Steel Ny- +0.9F+0.9H
+Strength,ULS24-7_0.9TDL-N_Y+Steel Ny+ +0.9F+0.9H
+Strength,ULS24-8_0.9TDL-N_Y+Steel Ny- +0.9F+0.9H
+Strength,ULS25-1_1.2TDL+0.5TLL-1.2TEMP+1.2Steel T+ +1.2F
+Strength,ULS25-2_1.2TDL+0.5TLL-1.2TEMP+1.2Steel T- +1.2F
+Strength,ULS26-1_1.2TDL+0.5TLL-1.2TEMP+1.2Steel T+ +1.2F+1.6H
+Strength,ULS26-2_1.2TDL+0.5TLL-1.2TEMP+1.2Steel T- +1.2F+1.6H
+Strength,ULS27-1_1.2TDL+0.5TLL-1.2TEMP+1.2Steel T+ +1.2F+0.9H
+Strength,ULS27-2_1.2TDL+0.5TLL-1.2TEMP+1.2Steel T- +1.2F+0.9H
+Strength,ULS28-1_1.2TDL+1.6TLL-TEMP+Steel T+ +1.2F
+Strength,ULS28-2_1.2TDL+1.6TLL-TEMP+Steel T- +1.2F
+Strength,ULS29-1_1.2TDL+1.6TLL-TEMP+Steel T+ +1.2F+1.6H
+Strength,ULS29-2_1.2TDL+1.6TLL-TEMP+Steel T- +1.2F+1.6H
+Strength,ULS30-1_1.2TDL+1.6TLL-TEMP+Steel T+ +1.2F+0.9H
+Strength,ULS30-2_1.2TDL+1.6TLL-TEMP+Steel T- +1.2F+0.9H
+Strength,ULS31-1_1.2TDL+0.5TLL+1.2TEMP+1.2Steel T++ +1.2F
+Strength,ULS32-1_1.2TDL+0.5TLL+1.2TEMP+1.2Steel T++ +1.2F+1.6H
+Strength,ULS33-1_1.2TDL+0.5TLL+1.2TEMP+1.2Steel T++ +1.2F+0.9H
+Strength,ULS34-1_1.2TDL+1.6TLL+TEMP+Steel T++ +1.2F
+Strength,ULS35-1_1.2TDL+1.6TLL+TEMP+Steel T++ +1.2F+1.6H
+Strength,ULS36-1_1.2TDL+1.6TLL+TEMP+Steel T++ +1.2F+0.9H
+Strength,ULS10-1 (45) _1.2TDL+1.6Lr+0.5Wind+0.5Steel WIND X+ +1.2F
+Strength,ULS10-2 (45) _1.2TDL+1.6Lr+0.5Wind+0.5Steel WIND X- +1.2F
+Strength,ULS10-3 (45) _1.2TDL+1.6Lr-0.5Wind+0.5Steel WIND X+ +1.2F
+Strength,ULS10-4 (45) _1.2TDL+1.6Lr-0.5Wind+0.5Steel WIND X- +1.2F
+Strength,ULS10-5 (45) _1.2TDL+1.6Lr+0.5Wind+0.5Steel WIND Y+ +1.2F
+Strength,ULS10-6 (45) _1.2TDL+1.6Lr+0.5Wind+0.5Steel WIND Y- +1.2F
+Strength,ULS10-7 (45) _1.2TDL+1.6Lr-0.5Wind+0.5Steel WIND Y+ +1.2F
+Strength,ULS10-8 (45) _1.2TDL+1.6Lr-0.5Wind+0.5Steel WIND Y- +1.2F
+Strength,ULS11-1 (45) _1.2TDL+1.6Lr+0.5Wind+0.5Steel WIND X+ +1.2F+1.6H
+Strength,ULS11-2 (45) _1.2TDL+1.6Lr+0.5Wind+0.5Steel WIND X- +1.2F+1.6H
+Strength,ULS11-3 (45) _1.2TDL+1.6Lr-0.5Wind+0.5Steel WIND X+ +1.2F+1.6H
+Strength,ULS11-4 (45) _1.2TDL+1.6Lr-0.5Wind+0.5Steel WIND X- +1.2F+1.6H
+Strength,ULS11-5 (45) _1.2TDL+1.6Lr+0.5Wind+0.5Steel WIND Y+ +1.2F+1.6H
+Strength,ULS11-6 (45) _1.2TDL+1.6Lr+0.5Wind+0.5Steel WIND Y- +1.2F+1.6H
+Strength,ULS11-7 (45) _1.2TDL+1.6Lr-0.5Wind+0.5Steel WIND Y+ +1.2F+1.6H
+Strength,ULS11-8 (45) _1.2TDL+1.6Lr-0.5Wind+0.5Steel WIND Y- +1.2F+1.6H
+Strength,ULS12-1 (45) _1.2TDL+1.6Lr+0.5Wind+0.5Steel WIND X+ +1.2F+0.9H
+Strength,ULS12-2 (45) _1.2TDL+1.6Lr+0.5Wind+0.5Steel WIND X- +1.2F+0.9H
+Strength,ULS12-3 (45) _1.2TDL+1.6Lr-0.5Wind+0.5Steel WIND X+ +1.2F+0.9H
+Strength,ULS12-4 (45) _1.2TDL+1.6Lr-0.5Wind+0.5Steel WIND X- +1.2F+0.9H
+Strength,ULS12-5 (45) _1.2TDL+1.6Lr+0.5Wind+0.5Steel WIND Y+ +1.2F+0.9H
+Strength,ULS12-6 (45) _1.2TDL+1.6Lr+0.5Wind+0.5Steel WIND Y- +1.2F+0.9H
+Strength,ULS12-7 (45) _1.2TDL+1.6Lr-0.5Wind+0.5Steel WIND Y+ +1.2F+0.9H
+Strength,ULS12-8 (45) _1.2TDL+1.6Lr-0.5Wind+0.5Steel WIND Y- +1.2F+0.9H
+Strength,ULS13-1 (45) _1.2TDL+Wind+Steel WIND X+ +TLL+0.5Lr+1.2F
+Strength,ULS13-2 (45) _1.2TDL+Wind+Steel WIND X- +TLL+0.5Lr+1.2F
+Strength,ULS13-3 (45) _1.2TDL-Wind-Steel WIND X+ +TLL+0.5Lr+1.2F
+Strength,ULS13-4 (45) _1.2TDL-Wind-Steel WIND X- +TLL+0.5Lr+1.2F
+Strength,ULS13-5 (45) _1.2TDL+Wind+Steel WIND Y+ +TLL+0.5Lr+1.2F
+Strength,ULS13-6 (45) _1.2TDL+Wind+Steel WIND Y- +TLL+0.5Lr+1.2F
+Strength,ULS13-7 (45) _1.2TDL-Wind-Steel WIND Y+ +TLL+0.5Lr+1.2F
+Strength,ULS13-8 (45) _1.2TDL-Wind-Steel WIND Y- +TLL+0.5Lr+1.2F
+Strength,ULS14-1 (45) _1.2TDL+Wind+Steel WIND X+ +TLL+0.5Lr+1.2F+1.6H
+Strength,ULS14-2 (45) _1.2TDL+Wind+Steel WIND X- +TLL+0.5Lr+1.2F+1.6H
+Strength,ULS14-3 (45) _1.2TDL-Wind-Steel WIND X+ +TLL+0.5Lr+1.2F+1.6H
+Strength,ULS14-4 (45) _1.2TDL-Wind-Steel WIND X- +TLL+0.5Lr+1.2F+1.6H
+Strength,ULS14-5 (45) _1.2TDL+Wind+Steel WIND Y+ +TLL+0.5Lr+1.2F+1.6H
+Strength,ULS14-6 (45) _1.2TDL+Wind+Steel WIND Y- +TLL+0.5Lr+1.2F+1.6H
+Strength,ULS14-7 (45) _1.2TDL-Wind-Steel WIND Y+ +TLL+0.5Lr+1.2F+1.6H
+Strength,ULS14-8 (45) _1.2TDL-Wind-Steel WIND Y- +TLL+0.5Lr+1.2F+1.6H
+Strength,ULS15-1 (45) _1.2TDL+Wind+Steel WIND X+ +TLL+0.5Lr+1.2F+0.9H
+Strength,ULS15-2 (45) _1.2TDL+Wind+Steel WIND X- +TLL+0.5Lr+1.2F+0.9H
+Strength,ULS15-3 (45) _1.2TDL-Wind-Steel WIND X+ +TLL+0.5Lr+1.2F+0.9H
+Strength,ULS15-4 (45) _1.2TDL-Wind-Steel WIND X- +TLL+0.5Lr+1.2F+0.9H
+Strength,ULS15-5 (45) _1.2TDL+Wind+Steel WIND Y+ +TLL+0.5Lr+1.2F+0.9H
+Strength,ULS15-6 (45) _1.2TDL+Wind+Steel WIND Y- +TLL+0.5Lr+1.2F+0.9H
+Strength,ULS15-7 (45) _1.2TDL-Wind-Steel WIND Y+ +TLL+0.5Lr+1.2F+0.9H
+Strength,ULS15-8 (45) _1.2TDL-Wind-Steel WIND Y- +TLL+0.5Lr+1.2F+0.9H
+Strength,ULS19-1 (45) _0.9TDL+Wind+Steel WIND X+
+Strength,ULS19-2 (45) _0.9TDL+Wind+Steel WIND X-
+Strength,ULS19-3 (45) _0.9TDL-Wind+Steel WIND X+
+Strength,ULS19-4 (45) _0.9TDL-Wind+Steel WIND X-
+Strength,ULS19-5 (45) _0.9TDL+Wind+Steel WIND Y+
+Strength,ULS19-6 (45) _0.9TDL+Wind+Steel WIND Y-
+Strength,ULS19-7 (45) _0.9TDL-Wind+Steel WIND Y+
+Strength,ULS19-8 (45) _0.9TDL-Wind+Steel WIND Y-
+Strength,ULS20-1 (45) _0.9TDL+Wind+Steel WIND X+ +1.6H
+Strength,ULS20-2 (45) _0.9TDL+Wind+Steel WIND X- +1.6H
+Strength,ULS20-3 (45) _0.9TDL-Wind+Steel WIND X+ +1.6H
+Strength,ULS20-4 (45) _0.9TDL-Wind+Steel WIND X- +1.6H
+Strength,ULS20-5 (45) _0.9TDL+Wind+Steel WIND Y+ +1.6H
+Strength,ULS20-6 (45) _0.9TDL+Wind+Steel WIND Y- +1.6H
+Strength,ULS20-7 (45) _0.9TDL-Wind+Steel WIND Y+ +1.6H
+Strength,ULS20-8 (45) _0.9TDL-Wind+Steel WIND Y- +1.6H
+Strength,ULS21-1 (45) _0.9TDL+Wind+Steel WIND X+ +0.9H
+Strength,ULS21-2 (45) _0.9TDL+Wind+Steel WIND X- +0.9H
+Strength,ULS21-3 (45) _0.9TDL-Wind+Steel WIND X+ +0.9H
+Strength,ULS21-4 (45) _0.9TDL-Wind+Steel WIND X- +0.9H
+Strength,ULS21-5 (45) _0.9TDL+Wind+Steel WIND Y+ +0.9H
+Strength,ULS21-6 (45) _0.9TDL+Wind+Steel WIND Y- +0.9H
+Strength,ULS21-7 (45) _0.9TDL-Wind+Steel WIND Y+ +0.9H
+Strength,ULS21-8 (45) _0.9TDL-Wind+Steel WIND Y- +0.9H

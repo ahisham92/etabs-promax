@@ -1,0 +1,76 @@
+Name,Load Pattern,Load Value,GUID
+Assembly Areas,Ceiling,7.25188625927393E-05,63f3e3af-f407-4562-9782-a3220270a403
+Assembly Areas,Flooring,0.0005801509007419144,
+Assembly Areas,Partitions,0,
+Assembly Areas,Live,0.000725188625927393,
+BUILDING NOSE,Flooring,0.0024656413281531364,0e5ae120-8a99-4685-b40b-dd01cd3a9f0f
+BUILDING NOSE,Live,0.0017404527022257432,
+COURTYARD,Flooring,0.0036984619922297043,49c8b6cd-5d76-4536-9a94-1372f53fd4e8
+COURTYARD,Live,0.0017404527022257432,
+Electro-mechanical Room,Ceiling,7.25188625927393E-05,9820c217-6ff1-4578-82bd-9dce96d6289d
+Electro-mechanical Room,Flooring,7.25188625927393E-05,
+Electro-mechanical Room,Live,0.0010877829388910895,
+Electro-mechanical Room,Partitions,0.000725188625927393,
+Fire Truck Routes,Ceiling,7.25188625927393E-05,b7e80206-a939-415f-a198-e7b13623e559
+Fire Truck Routes,Flooring,0.00725188625927393,
+Fire Truck Routes,Partitions,0,
+Fire Truck Routes,Live,0.002900754503709572,
+First Floor Corridors,Flooring,0.0005801509007419144,80150e6d-9e6b-456f-afe1-503a746ccdae
+First Floor Corridors,Live,0.000725188625927393,
+First Floor Corridors,Ceiling,7.25188625927393E-05,
+First Floor Corridors,Partitions,0,
+GROUND FLOOR,Flooring,0.0005801509007419144,32e51d5c-7284-4892-88fe-1db5438868f6
+GROUND FLOOR,Partitions,0.0001450377251854786,
+GROUND FLOOR,Live,0.000725188625927393,
+GROUND FLOOR,Ceiling,7.25188625927393E-05,
+Inaccessible Roof,Flooring,0.0007832037160015845,fb2201c5-54b9-479b-b349-21560130cbcb
+Inaccessible Roof,Live,0.0001450377251854786,
+Lantrines/Heads/Toilets/Washrooms,Ceiling,7.25188625927393E-05,b3d4a3e2-5790-4e59-8eb1-c297ab54085f
+Lantrines/Heads/Toilets/Washrooms,Flooring,0.0005801509007419144,
+Lantrines/Heads/Toilets/Washrooms,Live,0.000522135810667723,
+Lantrines/Heads/Toilets/Washrooms,Partitions,0.000725188625927393,
+Offices,Ceiling,7.25188625927393E-05,d8ed4259-cf55-4754-a733-9f7c0a8e7ab5
+Offices,Flooring,0.0001450377251854786,
+Offices,Partitions,0.0001450377251854786,
+Offices,Live,0.0005076320381491751,
+Others Corridors,Flooring,0.0005801509007419144,bae74887-6aa3-4292-b63c-4632b7c71ef3
+Others Corridors,Live,0.0005801509007419144,
+Others Corridors,Ceiling,7.25188625927393E-05,
+Others Corridors,Partitions,0,
+Parking,Flooring,0.0002175565877782179,2c3ec50b-1f41-4912-97b3-6eeaaff972b1
+Parking,Live,0.0004351131755564358,
+Paved Roof,Ceiling,7.25188625927393E-05,76f960f5-94bd-4a0c-8e41-c8103847b16d
+Paved Roof,Flooring,0.0007832037160015845,
+Paved Roof,Lr,0.000725188625927393,
+Paved Roof,Partitions,0,
+Planted Roof,Ceiling,7.25188625927393E-05,a4b6d4f5-505d-47b7-9484-fa1b26a5e410
+Planted Roof,Flooring,0.001885490427411222,
+Planted Roof,Live,0.0001450377251854786,
+Planted Roof,Partitions,0,
+Retail,Ceiling,7.25188625927393E-05,cb9705fb-be39-43b9-8d68-1fb573ccc44a
+Retail,Flooring,0.0005801509007419144,
+Retail,Live,0.000725188625927393,
+Retail,Partitions,0.0001450377251854786,
+Service Corridor / Loading Dock,Flooring,0.0003625943129636965,cff4ddd6-cb7e-4129-adbb-747134d4ac33
+Service Corridor / Loading Dock,Live,0.002175565877782179,
+Sidewalks, Driveways,Flooring,0.0004351131755564358,aa0cf715-999a-47e9-b30a-aabc6517de8e
+Sidewalks, Driveways,Live,0.0017404527022257432,
+Sidewalks, Driveways,Ceiling,7.25188625927393E-05,
+Stair,Flooring,7.25188625927393E-05,499b7ac4-7be2-4377-b4ee-ac644a2f3dcb
+Stair,Live,0.000725188625927393,
+Stair,Partitions,0,
+Stair,Ceiling,7.25188625927393E-05,
+Storage,Ceiling,7.25188625927393E-05,51b0296d-a08c-415d-a51e-70a7ee70408f
+Storage,Flooring,0.0001450377251854786,
+Storage,Live,0.0008702263511128716,
+Storage,Partitions,0.000725188625927393,
+Terrace,Ceiling,7.25188625927393E-05,eceac7df-44bb-4500-a569-2616ab5b04df
+Terrace,Flooring,0.000725188625927393,
+Terrace,Live,0.000725188625927393,
+Tieback Beams,Live,0.0001450377251854786,33ae516c-24e7-48fc-b271-7abc4b4dab97
+Tieback Beams,Ceiling,5.076320381491751E-05,
+UPs  Rooms,Flooring,0.0001450377251854786,5318e2a1-e46c-4d1d-a879-63cf52428e09
+UPs  Rooms,Partitions,0.0001450377251854786,
+UPs  Rooms,Live,0.002610679053338615,
+Utility Corridor,Flooring,0.0003625943129636965,139a968b-f3fc-40fd-ada3-1ccf4a28d98c
+Utility Corridor,Live,0.0010877829388910895,

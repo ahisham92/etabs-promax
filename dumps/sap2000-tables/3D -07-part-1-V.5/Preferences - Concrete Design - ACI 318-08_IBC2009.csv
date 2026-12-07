@@ -1,0 +1,2 @@
+THDesign,NumCurves,NumPoints,MinEccen,BCCDesign,CTorsion,PatLLF,UFLimit,SeisCat,Rho,Sds,PhiT,PhiCTied,PhiCSpiral,PhiV,PhiVSeismic,PhiVJoint,TanTheta
+Envelopes,24,11,Yes,,,0.75,0.95,C,1,0.5,0.9,0.65,0.75,0.75,0.6,0.85,1

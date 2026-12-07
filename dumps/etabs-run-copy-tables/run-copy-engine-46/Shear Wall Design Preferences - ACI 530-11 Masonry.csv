@@ -1,0 +1,2 @@
+Multi-Response Design,Rebar Material,Rebar Shear Material,Design System Rho,Design System Sds,Ductility Type,System Cd,Phi (Bending-Tension),Phi (Shear),PMax Factor,# Interaction Curves,# Interaction Points,Edge Design PT-Max,Edge Design PC-Max,Section Design IP-Max,Section Design IP-Min,Utlization Factor Limit
+Step-by-Step - All,A416Gr270,A416Gr270,1,0.5,,5.5,0.9,0.8,0.8,24,11,0.06,0.04,0.04,0.0025,0.95

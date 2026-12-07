@@ -1,0 +1,3 @@
+GroupName,Selection,SectionCut,Steel,Concrete,Aluminum,ColdFormed,Stage,Bridge,AutoSeismic,AutoWind,SelDesSteel,SelDesAlum,SelDesCold,MassWeight,Color
+ALL,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Yes,No,No,No,No,No,Yes,Red
+BT-G,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Yes,No,No,No,No,No,Yes,Red
