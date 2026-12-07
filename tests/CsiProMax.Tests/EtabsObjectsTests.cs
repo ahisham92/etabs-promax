@@ -155,7 +155,7 @@ $ AREA CURVE DATA
             Check(again == mm, $"back to N-mm, the same file: {diff.Second?.Trim()} became {diff.First?.Trim()}");
         });
 
-        yield return ("etabs objects: links drawn, assigned, reversed, divided and deleted in the Engine, and to the .e2k", () =>
+        yield return ("etabs objects: links drawn, assigned, reversed and deleted in the Engine (no Divide Links on ETABS), and to the .e2k", () =>
         {
             var link = new OfflineEtabs(E2kReader.Read(Sample("etabs23-objects-forms-scratch.e2k")));
             var m = link.Model;
@@ -167,12 +167,13 @@ $ AREA CURVE DATA
             var (i, j) = (before.PointI, before.PointJ);
             Run(link, "edit_links", new { links = new[] { "K2" }, action = "reverse" });
             Check(EtabsObjects.Link(m, "K2") is { } r && r.PointI == j && r.PointJ == i, "reversed");
-            var parts = Run(link, "edit_links", new { links = new[] { "K2" }, action = "divide", parts = 3 })["links"]!.AsArray();
-            Check(parts.Count == 3 && EtabsObjects.Links(m).Count == 4, "divided into three");
-            Check(EtabsObjects.Links(m).All(k => k.Property is not null), "each part keeps the property");
+            // ETABS 23.2's Edit Links has no Divide Links (etabs-objects/misc), so an ETABS model refuses it (Ehab 2026-12-07).
+            try { Run(link, "edit_links", new { links = new[] { "K2" }, action = "divide", parts = 3 }); throw new Exception("divided on an ETABS model"); }
+            catch (Exception ex) when (ex.Message.Contains("no Divide Links")) { }
+            Check(EtabsObjects.Links(m).Count == 2, "nothing divided");
             var text = E2kWriter.Write(m);
-            Check(Again(m).Links!.Count == 4 && Has(text, "LINKASSIGN \"K2\" PROPERTY \"LinCap\" ANG 45"), "to the .e2k and back");
-            Run(link, "edit_links", new { links = parts.Select(x => x!.GetValue<string>()).ToArray(), action = "delete" });
+            Check(Again(m).Links!.Count == 2 && Has(text, "LINKASSIGN \"K2\" PROPERTY \"LinCap\" ANG 45"), "to the .e2k and back");
+            Run(link, "edit_links", new { links = new[] { "K2" }, action = "delete" });
             Check(EtabsObjects.Links(m).Count == 1, "deleted");
             try { Run(link, "add_links", new { links = new[] { new[] { 0.0, 0, 0, 0 } }, stories = new[] { "Story2" } }); throw new Exception("a link with both ends at one joint was drawn"); }
             catch (ToolInputException) { }

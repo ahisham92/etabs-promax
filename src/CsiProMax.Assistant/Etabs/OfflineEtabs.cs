@@ -499,6 +499,10 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         // What the program adds of itself with a change is the model's from now on (the load case of a new load pattern, a
         // gravity pattern in the P-Delta set: the read-back differs from the model only by those, so the file's cases
         // and its text kept word for word are taken as they are).
+        // The file read back is in the file's own units; a model shown in others takes it in those, or every rebar size
+        // and load case the next save compares is a thousand times off (0.4.113 every-option run on the small sample in
+        // kN, m: rebar size 6 then had DIA 6000 and was refused on every later save, Ehab 2026-12-07).
+        if (saved is not null && SavedUnits is not null && !ModelUnits.Same(saved.Units, Model.Units)) saved = ModelUnits.Convert(saved, Model.Units);
         if (saved is not null)
         {
             Model.LoadCases = saved.LoadCases;
@@ -522,6 +526,13 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
             foreach (var key in tables.Keys.Concat(saved.DefinitionTables?.Keys.AsEnumerable() ?? []).Where(k => k.StartsWith(EtabsLinkTables.Prefix, StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase).ToList())
                 if (saved.DefinitionTables?.GetValueOrDefault(key) is { } rows) tables[key] = rows; else tables.Remove(key);
         }
+        // A wall's ADDRESTRAINT is what the file says ("Yes" for every wall an .EDB holds, big-test R14): the model takes it,
+        // so the next save does not read the file's wall as changed (0.4.113 small sample, Ehab 2026-12-07).
+        if (!sap && saved is not null)
+            foreach (var a in Model.AreaAssigns)
+                if (Model.Areas.Find(x => x.Label == a.Label)?.Kind == AreaKind.Wall && saved.AreaAssigns.Find(x => x.Label == a.Label && x.Story == a.Story) is { } f
+                    && Word(f.Extra, "ADDRESTRAINT") is { } fileValue && Word(a.Extra, "ADDRESTRAINT") is { } ours && ours != fileValue)
+                    foreach (var line in a.Extra) for (var i = 0; i + 1 < line.Count; i++) if (line[i] == "ADDRESTRAINT") line[i + 1] = fileValue;
         // The joints a delete left alone, which the program deletes with the object.
         if (dropped is { Count: > 0 }) CsiProMax.ProgramFiles.EdbSave.DropLoneJoints(Model, dropped);
         Model.OpenedFrom = new OpenedFromFile { Path = from.Path, WrittenUtc = File.GetLastWriteTimeUtc(from.Path), Stamp = ModelFile.Stamp(Model) };
@@ -559,14 +570,33 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
             throw new EtabsException($"{System.IO.Path.GetFileName(from.Path)} was changed by someone else since the Engine read it, so the model cannot be saved from it. Open it again first.");
         var blank = from is null ? CsiProMax.ProgramFiles.BlankFiles.For(target) : null;
         if (from is null && blank is null)
-            throw new EtabsException($"CSI ProMax has no empty {own.Name} file to start a new model's {wanted.ToUpperInvariant()} from yet, so a model started new in the Engine saves as {own.Name}'s text file. Open a {wanted.ToUpperInvariant()} that {own.Name} saved to work in its file.");
+            throw new EtabsException($"CSI ProMax has no empty {own.Name} file to start a new model's {wanted.ToUpperInvariant()} from: put {own.Name}'s own save of a small generic model (no client data) at {System.IO.Path.Combine(CsiProMax.ProgramFiles.BlankFiles.Folder, CsiProMax.ProgramFiles.BlankFiles.FileName(target))}, or open a {wanted.ToUpperInvariant()} that {own.Name} saved to work in its file. Until then a model started new in the Engine saves as {own.Name}'s text file.");
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
         // Written beside the target under a name of its own, and put in place only once the writer has proven it.
         var work = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(path)!, "~" + System.IO.Path.GetFileNameWithoutExtension(path) + " (CSI ProMax save)" + ext);
         var was = Model.OpenedFrom;
+        var title = Model.Title;
         try
         {
-            if (from is not null) File.Copy(from.Path, work, true); else File.WriteAllBytes(work, blank!);
+            if (from is not null) File.Copy(from.Path, work, true);
+            else
+            {
+                File.WriteAllBytes(work, blank!);
+                // The generic model's own objects go first, in a write of their own, so none of the Engine's new objects
+                // is read as one of them changed (its slab F1 and the Engine's F1, Ehab 2026-12-07); its stories, grids
+                // and definitions stay for the second write, which makes the Engine's.
+                var sapBlank = own == CsiProgram.Sap2000;
+                var empty = sapBlank ? CsiProMax.ProgramFiles.SdbSave.Open(work) : CsiProMax.ProgramFiles.EdbSave.Open(work);
+                CsiProMax.ProgramFiles.BlankFiles.NoObjects(empty);
+                var (emptied, why) = sapBlank
+                    ? (CsiProMax.ProgramFiles.SdbSave.Save(work, empty, work) is var s ? (s.Written, s.Refused) : default)
+                    : (CsiProMax.ProgramFiles.EdbSave.Save(work, empty, work) is var e ? (e.Written, e.Refused) : default);
+                if (!emptied) throw new EtabsException($"The empty {own.Name} file a new model starts from could not be made: {string.Join("; ", why.Take(6))}.");
+                // The program names a model by its file, and its own new model has no title of its own: the Engine's
+                // title is the file's name from now on, and none is written into the file (none of the program's saves
+                // shows its title field changed).
+                if (!sapBlank) { Model.Title = CsiProMax.ProgramFiles.EdbModel.Read(CsiProMax.ProgramFiles.ProgramFile.Read(work)).Title; Revision++; }
+            }
             // The work copy's model is the base the changes are measured from: an opened file's own model, or the blank's.
             Model.OpenedFrom = new OpenedFromFile { Path = work, WrittenUtc = File.GetLastWriteTimeUtc(work), Stamp = was?.Stamp ?? "" };
             var said = SaveIntoOpenedFile();
@@ -579,10 +609,17 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         catch (Exception ex) when (ex is EtabsException or IOException or UnauthorizedAccessException)
         {
             Model.OpenedFrom = was;
+            if (Model.Title != title) { Model.Title = title; Revision++; }
             try { if (File.Exists(work)) File.Delete(work); } catch (IOException) { } catch (UnauthorizedAccessException) { }
             if (ex is EtabsException) throw new EtabsException(ex.Message.Replace(System.IO.Path.GetFileName(work), name, StringComparison.Ordinal));
             throw new EtabsException($"The model could not be saved to {path}: {ex.Message}");
         }
+    }
+
+    private static string? Word(List<List<string>> extra, string key)
+    {
+        foreach (var line in extra) for (var i = 0; i + 1 < line.Count; i++) if (line[i] == key) return line[i + 1];
+        return null;
     }
 
     /// <summary>The program window ("ETABS") that has this file open, told by its title; null when none has.</summary>

@@ -273,7 +273,6 @@ public static class AnalysisDefs
         }
         var s = Section(m, Options, "SHELL OBJECT LOADS");
         var at = s.Lines.FindIndex(l => Tokenize(l) is { Count: > 0 } t && t[0] == "PDELTA");
-        s.Lines.RemoveAll(l => Tokenize(l) is { Count: > 0 } t && t[0] == "PDELTA");
         var add = new List<string>();
         if (method == "iterative")
         {
@@ -282,6 +281,11 @@ public static class AnalysisDefs
             add.AddRange(loads.Select(l => Line(["PDELTA", "LOAD", Quote(l.Pattern), "FACTOR", Number(l.Factor)])));
         }
         else add.Add(Line(["PDELTA", "METHOD", Quote(method == "none" ? "NONE" : "NONITERATIVE")]));
+        // The same options again leave the file's own lines as they are, spacing and all: no change (0.4.113 small
+        // sample, define_pdelta none on a model that had none, Ehab 2026-12-07).
+        var had = s.Lines.Where(l => Tokenize(l) is { Count: > 0 } t && t[0] == "PDELTA").ToList();
+        if (had.Select(l => string.Join(" ", Tokenize(l))).SequenceEqual(add.Select(l => string.Join(" ", Tokenize(l))))) return;
+        s.Lines.RemoveAll(l => Tokenize(l) is { Count: > 0 } t && t[0] == "PDELTA");
         s.Lines.InsertRange(at < 0 ? s.Lines.Count : Math.Min(at, s.Lines.Count), add);
     }
 

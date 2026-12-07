@@ -51,7 +51,8 @@ static class EdbEveryOptionTests
         ("define_mass_source vertical, not lumped", """define_mass_source|{"name":"CPM-MS1","vertical":true,"lump":false}"""),
         ("define_mass_source from loads, no elements", """define_mass_source|{"name":"CPM-MS2","elements":false,"added_mass":false,"loads":[{"pattern":"Dead","factor":1}]}"""),
         ("define_mass_source moved centroid", """define_mass_source|{"name":"CPM-MS3","move":true,"move_x":0.05,"move_y":0.05}"""),
-        ("define_pdelta none", """define_pdelta|{"method":"none"}"""),
+        // From another method first, so "none" changes the model whatever the model had (the small sample has none already).
+        ("define_pdelta none", """define_pdelta|{"method":"non-iterative"};;SAVE;;define_pdelta|{"method":"none"}"""),
         ("define_pdelta non-iterative", """define_pdelta|{"method":"non-iterative"}"""),
         ("define_pdelta iterative", """define_pdelta|{"method":"iterative","loads":[{"pattern":"Dead","factor":1.2}],"iterations":5,"tolerance":0.001}"""),
         ("define_pier_spandrel spandrel", """define_pier_spandrel|{"kind":"spandrel","name":"CPM-SP1"}"""),
@@ -80,7 +81,8 @@ static class EdbEveryOptionTests
         ("add_links in space, turned", """add_links|{"links":[[1160,1160,{Z:LVL 02-TOC},1160,1160,{Z:LVL 03-TOC}]],"property":"Link1","angle":30}"""),
         ("assign_links property and angle", """add_links|{"links":[[1170,1170,1172,1170]],"stories":["LVL 03-TOC"],"property":"Link1"}=>K;;SAVE;;assign_links|{"links":["{K}"],"angle":45}"""),
         ("edit_links reverse", """add_links|{"links":[[1180,1180,1182,1180]],"stories":["LVL 03-TOC"],"property":"Link1"}=>K;;SAVE;;edit_links|{"links":["{K}"],"action":"reverse"}"""),
-        ("edit_links divide", """add_links|{"links":[[1190,1190,1194,1190]],"stories":["LVL 03-TOC"],"property":"Link1"}=>K;;SAVE;;edit_links|{"links":["{K}"],"action":"divide","parts":2}"""),
+        // ETABS 23.2's Edit Links has no Divide Links: the Engine says no on an ETABS model.
+        ("edit_links divide refused on an ETABS model", """REFUSED|edit_links|{"links":["K1"],"action":"divide","parts":2}|no Divide Links"""),
         ("edit_links delete", """add_links|{"links":[[1200,1200,1202,1200]],"stories":["LVL 03-TOC"],"property":"Link1"}=>K;;SAVE;;edit_links|{"links":["{K}"],"action":"delete"}"""),
         ("add_wall_stack straight", """add_wall_stack|{"shape":"straight","at":[1300,1300],"bottom_story":"LVL 01-TOC","top_story":"LVL 03-TOC"}"""),
         ("add_wall_stack L turned", """add_wall_stack|{"shape":"L","at":[1320,1300],"angle":90,"bottom_story":"LVL 01-TOC","top_story":"LVL 03-TOC"}"""),
@@ -95,7 +97,8 @@ static class EdbEveryOptionTests
         ("auto_draw_cladding columns", """auto_draw_cladding|{"use":"columns","selected":["{ALLCOLS:LVL 03-TOC}"]}"""),
         ("quick_area_around_point", """quick_area_around_point|{"at":[1420,1420],"x":2,"y":3,"stories":["LVL 03-TOC"],"section":"S250"}"""),
         ("quick_area_around_point turned, no section", """quick_area_around_point|{"at":[1430,1430],"x":2,"y":3,"angle":30,"stories":["LVL 03-TOC"],"section":"None"}"""),
-        ("general_reference_line", """general_reference_line|{"name":"CPM-RL","points":[[0,0],[10,10],[20,0]]}"""),
+        // SAP2000's: ETABS has no general reference lines, so the Engine says no on an ETABS model.
+        ("general_reference_line refused on an ETABS model", """REFUSED|general_reference_line|{"name":"CPM-RL","points":[[0,0],[10,10],[20,0]]}|no general reference lines"""),
         ("set_reference_geometry points and planes", """set_reference_geometry|{"points":[{"x":1,"y":2,"visible":true}],"planes":[{"z":5,"label":"CPM-PL","visible":true}]}"""),
         ("set_developed_elevation", """set_developed_elevation|{"name":"CPM-DEV","points":[[0,0],[10,0],[10,10]]}"""),
         ("set_developed_elevation delete", """set_developed_elevation|{"name":"CPM-DEV2","points":[[0,0],[10,0]]};;SAVE;;set_developed_elevation|{"name":"CPM-DEV2","delete":true}"""),
@@ -148,7 +151,9 @@ static class EdbEveryOptionTests
         var (setup, map) = Prepare(engine.Model);
         var cases = new List<(string Name, string Steps)>();
         if (setup.Count > 0) cases.Add(("test setup: what this model lacks for the cases (" + string.Join(", ", setup.Select(x => x.Why)) + ")", string.Join(";;", setup.Select(x => x.Step))));
-        foreach (var (n, st) in Cases) cases.Add((n, map.Aggregate(st, (t, kv) => t.Replace(kv.Key, kv.Value))));
+        // CPM_EVERY_OPTION_ONLY=<regex>: only the cases whose name matches (the setup case always runs), to rerun the failed ones.
+        var onlyCases = Environment.GetEnvironmentVariable("CPM_EVERY_OPTION_ONLY") is { Length: > 0 } rx ? new System.Text.RegularExpressions.Regex(rx) : null;
+        foreach (var (n, st) in Cases) if (onlyCases is null || onlyCases.IsMatch(n)) cases.Add((n, map.Aggregate(st, (t, kv) => t.Replace(kv.Key, kv.Value))));
         Directory.CreateDirectory(report);
         var live = Path.Combine(report, "every-option-live.txt");
         File.WriteAllText(live, "");
