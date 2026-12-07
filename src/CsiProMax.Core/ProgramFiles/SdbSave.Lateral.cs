@@ -68,7 +68,9 @@ public static partial class SdbSave
         Only("Cpw", 0.8); Only("Cpl", 0.5); Only("Kzt", 1); Only("Kd", 0.85); Only("G", 0.85);
         // ASCE 7-16's Ke and ASCE 7-05's importance have no field in SAP2000's ASCE 7-16 and 7-10 wind (Auto Wind - ASCE 7-16:
         // ExposeFrom ... Kzt, GustFactor, Kd, SolidRatio, ExpWidth): only the values that change nothing.
-        Only("Ke", 1); Only("Iw", 1);
+        // (A SAP2000 model does not offer Ke on these editions, LateralCodes.Sap2000Lacks: only a value given is checked.)
+        if (Value(d, "Ke").Length > 0) Only("Ke", 1);
+        if (Value(d, "Iw").Length > 0) Only("Iw", 1);
         if (Value(d, "Width").Length > 0) why.Add($"the exposure width {Value(d, "Width")} (the saves kept SAP2000's width from the diaphragms)");
         foreach (var key in new[] { "TopStory", "BottomStory" }) if (Value(d, key).Length > 0) why.Add($"{key} {Value(d, key)} (the saves kept SAP2000's own top and bottom)");
         var speed = Number(d, "Speed");

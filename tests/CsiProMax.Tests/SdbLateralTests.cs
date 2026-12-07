@@ -169,10 +169,10 @@ static class SdbLateralTests
             }
         }
         foreach (var ((f, at), v) in expected) Check(BitConverter.ToDouble(Bytes(b.Items![f]), at) == v, $"field {f} byte {at} is not {v}");
-        // The file's other lists are the same (the pattern's own list holds its new GUID).
+        // The file's other lists are the same (the pattern's own list and its new load case hold new GUIDs).
         var la = backA.Items!; var lb = backB.Items!;
         Check(la.Count == lb.Count, "the lists differ in number");
-        for (var k = 0; k < la.Count; k++) if (la[k].Name is not ("AutoSeismicLoads" or "LoadPatterns")) Check(Hex(la[k]) == Hex(lb[k]), $"list {la[k].Name ?? k.ToString()} differs");
+        for (var k = 0; k < la.Count; k++) if (la[k].Name is not ("AutoSeismicLoads" or "LoadPatterns" or "LoadCases")) Check(Hex(la[k]) == Hex(lb[k]), $"list {la[k].Name ?? k.ToString()} differs");
     }
 
     /// <summary>D05's first two records: CPM-WA (case 1, angle 0) and CPM-WA-2 (case 1, angle 90), which SAP2000 numbered
