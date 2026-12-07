@@ -35,8 +35,10 @@ public static partial class SdbSave
 
     /// <summary>Writes <paramref name="target"/> into a copy of <paramref name="source"/> at <paramref name="output"/>
     /// (which may be the source itself). Nothing is written unless every difference is one the writer makes and the file
-    /// read back gives the target's tables.</summary>
-    public static Result Save(string source, StructuralModel target, string output)
+    /// read back gives the target's tables. <paramref name="shapes"/>: another file SAP2000 26.3 saved, where a record
+    /// the source has none of is copied from (a new model saved into SAP2000's own generic file once that file's own
+    /// objects are deleted: the file before the delete, Ehab 2026-12-07).</summary>
+    public static Result Save(string source, StructuralModel target, string output, byte[]? shapes = null)
     {
         var file = ProgramFile.Read(source);
         var opened = Open(file, Path.GetFileNameWithoutExtension(source));
@@ -48,7 +50,7 @@ public static partial class SdbSave
         ColumnRebar(opened, target, now);
         OffsetsWithLength(was, now);
         var codes = CodeLoads(target, was, now);
-        return Save(file, Path.GetFileNameWithoutExtension(source), was, now, output, codes);
+        return Save(file, Path.GetFileNameWithoutExtension(source), was, now, output, codes, shapes);
     }
 
     static long EdbTendonKind(string type) => type.Trim().ToLowerInvariant() switch
@@ -220,7 +222,7 @@ public static partial class SdbSave
     }
 
     static Result Save(ProgramFile file, string title, Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now, string output,
-        List<(string What, Action<SdbEdits>? Step, string? Refusal)>? codes = null)
+        List<(string What, Action<SdbEdits>? Step, string? Refusal)>? codes = null, byte[]? shapes = null)
     {
         var refused = new List<string>();
         var edits = new List<string>();
@@ -238,7 +240,7 @@ public static partial class SdbSave
         try
         {
             model = ProgramModel.Open(file);
-            writer = new SdbEdits(model);
+            writer = new SdbEdits(model, shapes is null ? null : ProgramModel.Open(ProgramFile.Read(shapes)));
             // A changed model has no results any more, as SAP2000 drops them when the engineer unlocks it.
             edits.AddRange(writer.ClearResults().Select(line => "results cleared: " + line));
         }
@@ -446,8 +448,10 @@ public static partial class SdbSave
         // A frame or area the Engine deleted keeps no rows of its own (its design procedure, its overwrites).
         foreach (var (table, key) in new[] { ("CONNECTIVITY - FRAME", "Frame"), ("CONNECTIVITY - AREA", "Area") })
         {
-            if (!o.TryGetValue(table, out var objects)) continue;
-            var alive = objects.Select(r => S(r, key)).ToHashSet(StringComparer.Ordinal);
+            // Every frame or area deleted leaves no connectivity table at all (a new model saved into the program's own
+            // generic file, whose objects all go first: Ehab 2026-12-07).
+            if (!o.TryGetValue(table, out var objects) && !was.ContainsKey(table)) continue;
+            var alive = (objects ?? []).Select(r => S(r, key)).ToHashSet(StringComparer.Ordinal);
             var dead = (was.GetValueOrDefault(table) ?? []).Select(r => S(r, key)).Where(n => !alive.Contains(n)).ToHashSet(StringComparer.Ordinal);
             if (dead.Count > 0) foreach (var rows in o.Values) rows.RemoveAll(r => r.TryGetValue(key, out var v) && dead.Contains(v) && KeyOf(r) == key);
         }

@@ -78,8 +78,10 @@ public static partial class EdbSave
 
     /// <summary>Writes <paramref name="target"/> into a copy of <paramref name="source"/> at <paramref name="output"/>
     /// (which may be the source itself). Nothing is written unless every difference is one the writer makes and the
-    /// file read back gives the target's model.</summary>
-    public static Result Save(string source, StructuralModel target, string output)
+    /// file read back gives the target's model. <paramref name="shapes"/>: another file the same program version saved,
+    /// where a record the source has none of is copied from (a new model saved into the program's own generic file once
+    /// that file's own objects are deleted: the file before the delete, Ehab 2026-12-07).</summary>
+    public static Result Save(string source, StructuralModel target, string output, byte[]? shapes = null)
     {
         var file = ProgramFile.Read(source);
         if (!EdbEdits.Writes(file.Program))
@@ -122,7 +124,7 @@ public static partial class EdbSave
                 for (var i = 0; i + 1 < l.Count; i += 2)
                     if (l[i] == "ADDRESTRAINT") l[i + 1] = "\"Yes\"";
         // Stories renamed in place: the rest of the plan sees the Engine's model under the file's story names, and the
-        // renames go first (the read-back is still compared with the Engine's own model).
+        // renames go last (the read-back is still compared with the Engine's own model).
         var renamed = StoryRenames(before, target);
         var planned = target;
         if (renamed.Count > 0)
@@ -307,7 +309,9 @@ public static partial class EdbSave
         FrameRowPlan(planned, file, names, plan, edits);
         NotesPlan(planned, file, plan, edits);
         if (lineLabels.Count + areaLabels.Count > 0) { plan.Insert(0, ($"relabel {lineLabels.Count} frames and {areaLabels.Count} areas", e => e.RenameLabels(lineLabels, areaLabels))); edits.Insert(0, $"relabel {lineLabels.Count} frames and {areaLabels.Count} areas"); }
-        foreach (var (from, to) in Enumerable.Reverse(renamed)) { plan.Insert(0, ($"rename story {from} to {to}", e => e.RenameStory(from, to))); edits.Insert(0, $"rename story {from} to {to}"); }
+        // The renames go last: every other step names the stories as the file still does (a story renamed and given
+        // another height, a new model saved into the program's own generic file: Story1 3 m to L1 3.5 m, Ehab 2026-12-07).
+        foreach (var (from, to) in renamed) { plan.Add(($"rename story {from} to {to}", e => e.RenameStory(from, to))); edits.Add($"rename story {from} to {to}"); }
         foreach (var step in LabelRenameSteps(labelRenames).Reverse()) { plan.Insert(0, step); edits.Insert(0, step.What); }
         foreach (var (col, brace, _, to, x, y, story, unique) in Enumerable.Reverse(columnMoves))
         {
@@ -377,7 +381,7 @@ public static partial class EdbSave
             edits.AddRange(AnalysisResults.ModelChanged(model).Select(line => "results cleared: " + line));
         }
         catch (Exception e) when (e is InvalidDataException or NotSupportedException) { return new Result(false, edits, [e.Message]); }
-        var writer = new EdbEdits(model);
+        var writer = new EdbEdits(model, shapes is null ? null : ProgramModel.Open(ProgramFile.Read(shapes)));
         foreach (var (what, step) in plan)
         {
             try { step(writer); }

@@ -100,6 +100,11 @@ public sealed partial class SdbEdits
         return list.Items;
     }
 
+    /// <summary>The shapes file's list of that name (empty with none): where a record is copied from when the model has
+    /// none of its kind, as in a new model saved into SAP2000's own generic file once that file's objects are deleted
+    /// (Ehab 2026-12-07: the first new joint found nothing to copy).</summary>
+    List<Value> Shapes(string name) => shapes?.Section(1).Field(name)?.Items ?? [];
+
     static void Count(Value list) { list.Rows = 1; list.Columns = list.Items!.Count; }
     void Recount(string name) => Count(root.Field(name)!);
 
@@ -398,7 +403,7 @@ public sealed partial class SdbEdits
         }
         if (!restrained.Any(x => x)) return;
         var code = RestraintCode(restrained) ?? throw Refused("a restraint other than fixed or pinned; the code SAP2000 keeps for it is not known yet");
-        var template = list.LastOrDefault(r => Is(r, "TYRestraint", 1)) ?? throw NoTemplate("a restraint");
+        var template = list.LastOrDefault(r => Is(r, "TYRestraint", 1)) ?? Shapes("Restraints").LastOrDefault(r => Is(r, "TYRestraint", 1)) ?? throw NoTemplate("a restraint");
         var record = Clone(template);
         record.Field("Point")!.Number = points.IndexOf(p) + 1;
         var switches = record.Field("Restrained")!.Items ?? throw NoTemplate("a restraint's six switches");
@@ -1292,7 +1297,7 @@ public sealed partial class SdbEdits
         // the frames, areas, restraints, joint loads and groups (RemoveJoint, as a corner left alone goes with its area).
         // Any other field naming a joint at or after it was not in the saves and is refused.
         var skip = new HashSet<Value>(ReferenceEqualityComparer.Instance);
-        foreach (var fr in List("Frames")) { skip.Add(fr.Items![FJointI]); skip.Add(fr.Items[FJointJ]); }
+        foreach (var fr in root.Field("Frames")?.Items ?? []) { skip.Add(fr.Items![FJointI]); skip.Add(fr.Items[FJointJ]); }
         foreach (var r in root.Field("Restraints")?.Items ?? []) if (r.Field("Point") is { } rp) skip.Add(rp);
         foreach (var r in root.Field("JointForceLoads")?.Items ?? []) if (r.Field("Point") is { } lp) skip.Add(lp);
         if (OtherReference(root, "", place, ["Point", "Joint"], skip) is { } other)
@@ -2370,7 +2375,9 @@ public sealed partial class SdbEdits
         if (points.Any(p => Is(p, "S_POINTOBJECTS", 3) && p.Items![JX].Double == x && p.Items[JY].Double == y && p.Items[JZ].Double == z))
             throw Refused($"a joint at ({N(x)}, {N(y)}, {N(z)}), where there is one already");
         var template = points.LastOrDefault(p => Is(p, "S_POINTOBJECTS", 3) && p.Items![JRestraint].Number == 0 && p.Items[JTypes].Items is not null)
-            ?? points.LastOrDefault(p => Is(p, "S_POINTOBJECTS", 3)) ?? throw NoTemplate("a joint");
+            ?? points.LastOrDefault(p => Is(p, "S_POINTOBJECTS", 3))
+            ?? Shapes("Points").LastOrDefault(p => Is(p, "S_POINTOBJECTS", 3) && p.Items![JRestraint].Number == 0 && p.Items[JTypes].Items is not null)
+            ?? Shapes("Points").LastOrDefault(p => Is(p, "S_POINTOBJECTS", 3)) ?? throw NoTemplate("a joint");
         var joint = Fresh(template);
         var f = joint.Items!;
         SetText(f[JName], name);
@@ -2650,6 +2657,7 @@ public sealed partial class SdbEdits
         bool Plain(Value f) => f.Items![FOptions] is { Kind: Kind.Raw } o && o.Bytes.All(b => b == 0) && f.Items[39].Number == 1
             && (f.Items[FReleases].Items ?? []).All(r => r.Items is not null || r.Number == 0);
         var template = frames.LastOrDefault(f => Fits(f) && Plain(f)) ?? frames.LastOrDefault(Fits)
+            ?? Shapes("Frames").LastOrDefault(f => Fits(f) && Plain(f)) ?? Shapes("Frames").LastOrDefault(Fits)
             ?? throw NoTemplate(kind == Level ? "a level frame" : "a column");
         var hinges = HingeList();
         if (hinges.Count != frames.Count) throw NoTemplate("a hinge assignment for every frame");
@@ -2724,7 +2732,7 @@ public sealed partial class SdbEdits
         if (newOverwrite is not null) { concreteList!.Items!.Add(newOverwrite); Count(concreteList); }
         // A new frame's hinge assignment: a copy of the others' in a model never analysed (series 1), but blank (every
         // raw block 0, the overwrites kept) in a model analysed before (series 2, A02, and the real pile model, B01).
-        var hinge = Clone(hinges[^1]);
+        var hinge = Clone(hinges.Count > 0 ? hinges[^1] : ShapesHinges().LastOrDefault() ?? throw NoTemplate("a frame hinge assignment"));
         if (AnalysedBefore) ZeroRaw(hinge);
         hinges.Add(hinge);
         Count(Hinges());
@@ -2885,7 +2893,7 @@ public sealed partial class SdbEdits
         points.RemoveAt(place - 1);
         Recount("Points");
         void Down(Value? v) { if (v is not null && v.Number > place) v.Number--; }
-        foreach (var fr in List("Frames")) { Down(fr.Items![FJointI]); Down(fr.Items[FJointJ]); }
+        foreach (var fr in root.Field("Frames")?.Items ?? []) { Down(fr.Items![FJointI]); Down(fr.Items[FJointJ]); }
         foreach (var a in root.Field("Areas")?.Items ?? []) foreach (var j in a.Items![AJoints].Items ?? []) Down(j);
         foreach (var so in root.Field("Solids")?.Items ?? []) foreach (var j in so.Field("Joints")?.Items ?? []) Down(j);
         if (root.Field("Restraints") is { Items: { } restraints } rl)
@@ -2915,6 +2923,13 @@ public sealed partial class SdbEdits
 
     List<Value> HingeList() => Hinges().Items ?? throw NoTemplate("the frame hinge assignments");
 
+    /// <summary>The shapes file's frame hinge assignments (<see cref="Hinges"/>'s place in it).</summary>
+    List<Value> ShapesHinges()
+    {
+        var br = shapes?.Section(1).Field("BR");
+        return (br?.Field("FrameHinges") ?? br?.Items?.Where(v => v.Kind == Kind.Present).Select(v => v.Field("FrameHinges")).FirstOrDefault(v => v is not null))?.Items ?? [];
+    }
+
     // ---------------------------------------------------------------- areas
 
     /// <summary>Adds a level four-joint area over joints that have objects connected, with an area section by name, as
@@ -2926,7 +2941,7 @@ public sealed partial class SdbEdits
     {
         Unlocked();
         var points = List("Points");
-        var areas = List("Areas");
+        var areas = List("Areas", create: true);
         if (joints.Count < 3) throw new ArgumentException("An area needs three joints or more.");
         var corners = joints.Select(n => Find(points, JName, n, "joint", "S_POINTOBJECTS", 3)).ToList();
         if (corners.Distinct().Count() != corners.Count) throw new ArgumentException("An area names a joint twice.");
@@ -2943,6 +2958,8 @@ public sealed partial class SdbEdits
         var template = areas.LastOrDefault(a => Plain(a) && a.Items![ANumJoints].Number == corners.Count && IsLevel(a, points) == level)
             ?? areas.LastOrDefault(a => Plain(a) && a.Items![ANumJoints].Number == corners.Count)
             ?? areas.LastOrDefault(a => Plain(a) && a.Items![ANumJoints].Number == 4)
+            ?? Shapes("Areas").LastOrDefault(a => Plain(a) && a.Items![ANumJoints].Number == corners.Count)
+            ?? Shapes("Areas").LastOrDefault(a => Plain(a) && a.Items![ANumJoints].Number == 4)
             ?? throw NoTemplate("an area");
 
         var area = Fresh(template);
@@ -2965,7 +2982,7 @@ public sealed partial class SdbEdits
                 // list shaped like another area's where the template keeps none.
                 if (f[at].Items?.Count != 9)
                 {
-                    var like = areas.FirstOrDefault(x => x.Items![at].Items?.Count == 9)?.Items![at];
+                    var like = (areas.FirstOrDefault(x => x.Items![at].Items?.Count == 9) ?? Shapes("Areas").FirstOrDefault(x => x.Items![at].Items?.Count == 9))?.Items![at];
                     if (like is null) continue;
                     f[at] = Clone(like);
                 }
@@ -3509,7 +3526,8 @@ public sealed partial class SdbEdits
         if (types.Items is null && numbers.Items is null)
         {
             // A joint with nothing connected yet: its lists start with this object, numbers of the kind other joints keep.
-            var like = List("Points").FirstOrDefault(p => p.Items![JTypes].Items is { Count: > 0 } && p.Items[JObjects].Items is { Count: > 0 })?.Items
+            var like = (List("Points").FirstOrDefault(p => p.Items![JTypes].Items is { Count: > 0 } && p.Items[JObjects].Items is { Count: > 0 })
+                ?? Shapes("Points").FirstOrDefault(p => p.Items![JTypes].Items is { Count: > 0 } && p.Items[JObjects].Items is { Count: > 0 }))?.Items
                 ?? throw NoTemplate("a joint with connected objects");
             types.Items = [Int(like[JTypes].Items![0], type)];
             numbers.Items = [Int(like[JObjects].Items![0], number)];
