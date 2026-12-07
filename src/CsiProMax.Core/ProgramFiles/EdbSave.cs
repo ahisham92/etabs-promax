@@ -2694,6 +2694,16 @@ public static partial class EdbSave
                 ? $"a change to the Engine's own {table[9..]} rows{whose}, which the program's file has no place for, is not written into the .EDB by the Engine yet"
                 : $"a change to the {table} rows{whose} is not written into the .EDB by the Engine yet");
         }
+        // Design > Live Load Reduction Factors and Steel Connection Design preferences are the Engine's forms kept with the
+        // model (EtabsDesignTools). No save of ETABS's own shows each choice of them in its record (one save of the code
+        // default only, defs H16), so a change is said by name, never dropped silently (0.4.113 run, bugs 7 and 8, Ehab
+        // 2026-12-07).
+        foreach (var (key, what) in new[] { ("model|LIVE LOAD REDUCTION", "Design > Live Load Reduction Factors"), ("model|STEEL CONNECTION PREFERENCES", "Design > Steel Connection Design preferences") })
+        {
+            var (k0, k1) = (before.Kept?.GetValueOrDefault(key) ?? [], target.Kept?.GetValueOrDefault(key) ?? []);
+            static string Rows(List<Dictionary<string, string>> rows) => string.Join("\n", rows.Select(r => string.Join("|", r.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key + "=" + kv.Value))));
+            if (Rows(k0) != Rows(k1)) said.Add($"a change to {what} is not written into the .EDB by the Engine yet: no save of ETABS's own shows that form's record for it");
+        }
         return said;
 
         static List<Dictionary<string, string>> Unmatched(List<Dictionary<string, string>> from, List<Dictionary<string, string>> other)
