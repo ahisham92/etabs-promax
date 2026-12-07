@@ -1,0 +1,154 @@
+=== Solids (A), 2026-12-06 17:27:32Z
+S01: copy of P01.sdb, OpenFile 0 file S01.sdb
+S01: first concrete 35/45; PropSolid.SetProp(SOLID1,35/45,0,0,0,True) = 0
+S01: Save 0
+S02: from S01, OpenFile 0
+S02: AddCartesian(100,100,0) = 0 -> 7293
+S02: AddCartesian(101,100,0) = 0 -> 7294
+S02: AddCartesian(100,101,0) = 0 -> 7295
+S02: AddCartesian(101,101,0) = 0 -> 7296
+S02: AddCartesian(100,100,1) = 0 -> 7297
+S02: AddCartesian(101,100,1) = 0 -> 7298
+S02: AddCartesian(100,101,1) = 0 -> 7299
+S02: AddCartesian(101,101,1) = 0 -> 7300
+S02: SolidObj.AddByPoint([7293,7294,7295,7296,7297,7298,7299,7300], SOLID1) = 0 -> 1
+S02: Save 0
+S03: from S01, OpenFile 0
+S03: area 62 joints [138,154,155,156] used as bottom in solid order 138,154,156,155; coords (0,0,20) (0.5,0,20) (0,0.5,20) (0.5,0.4999999999999998,20) (0,0,21) (0.5,0,21) (0,0.5,21) (0.5,0.4999999999999998,21)
+S03: SolidObj.AddByCoord(SOLID1) = 0 -> 1
+S03: solid 1 points [138,154,156,155,7293,7294,7295,7296]  (SolidObj.GetPoints(name, ref string[]) has no count argument)
+S03: Save 0
+S04: from S03, OpenFile 0
+S04: second solid on top face (same corners +1 m Z), AddByCoord = 0 -> 2
+S04: solid 2 points [7293,7294,7295,7296,7297,7298,7299,7300]
+S04: Save 0
+S05: from S03, OpenFile 0
+S05: SolidObj.SetEdgeConstraint(1, True) = 0
+S05: Save 0
+S06: from S05, OpenFile 0
+S06: SolidObj.Delete(1) = 0
+S06: solids left 0
+S06: Save 0
+=== Tendon (B), 2026-12-06 17:28:59Z
+T01: copy of S00-26.sdb, OpenFile 0 file T01.sdb
+T01: Connectivity - Tendon get 0 rows 233 keys [Tendon,JointI,JointJ,GUID]
+   row1: 256|8229|8278|8eb825e0-2341-461b-8b42-ae766bdd34a8
+T01: Tendon Section Assignments get 0 rows 233 keys [Tendon,TendonSect]
+   row1: 256|6T22(BEAM)
+T01: Tendon Layout Data 01 - General get 0 rows 233 keys [Tendon,MaxDiscLen,LoadGroup]
+   row1: 256|1.524|ALL
+T01: Tendon Layout Data 02 - Segments get 0 rows 1153 keys [Tendon,SegType,XGlobal,YGlobal,ZGlobal]
+   row1: 256|Start of Tendon|10.8|4.7146642E-10|18
+T01: joint 8240 GetCoordCartesian 0 = (10.8,10.8,18.4); units Ton_m_C
+T01: tendon sections 6T22(BEAM),6T22(SLAB)
+T01: existing SegType values: Start of Tendon, Parabola Intermediate Point, Parabola End Point
+T01: PointObj.AddCartesian(12.8,10.8,18.4) = 0 -> 26
+T01: Connectivity - Tendon set 0 rows 233+1: TX1|8240|26|
+T01: Tendon Section Assignments set 0 rows 233+1: TX1|6T22(BEAM)
+T01: Tendon Layout Data 01 - General set 0 rows 233+1: TX1|1.524|ALL
+T01: Tendon Layout Data 02 - Segments set 0 rows 1153+2: TX1|Start of Tendon|10.8|10.8|18.4 ; TX1|Linear|12.8|10.8|18.4
+T01: Apply 0 fatal 0 err 0 warn 0 info 0
+T01 import log:      Import Control for Errors:  Abort import after 20 errors /      Import Control for Warnings:  Abort import after 200 warnings / Number of errors:  0 / Number of warnings:  0 / Connectivity - Tendon Table:  234 of 234 records successfully read / Tendon Layout Data 01 - General Table:  234 of 234 records successfully read / Tendon Layout Data 02 - Segments Table:  1155 of 1155 records successfully read / Tendon Section Assignments Table:  234 of 234 records successfully read / Connectivity - Tendon Table:  234 of 234 records successfully read / Tendon Layout Data 01 - General Table:  234 of 234 records successfully read / Tendon Layout Data 02 - Segments Table:  1155 of 1155 records successfully read / Tendon Section Assignments Table:  234 of 234 records successfully read
+T01: tendons 234, has TX1 True
+T01: Save 0
+T02: from T01, OpenFile 0 file T02.sdb
+T02: TX1 rows before: TX1|Start of Tendon|10.8|10.8|18.4 ; TX1|Linear|12.8|10.8|18.4
+T02: Tendon Layout Data 02 - Segments set 0 rows 1156; TX1 rows now: TX1|Start of Tendon|10.8|10.8|18.4 ; TX1|Parabola Intermediate Point|11.8|10.8|18 ; TX1|Parabola End Point|12.8|10.8|18.4
+T02: Apply 0 fatal 0 err 0 warn 0 info 0
+T02: TX1 rows after apply: TX1|Start of Tendon|10.8|10.8|18.4 ; TX1|Parabola Intermediate Point|11.8|10.8|18 ; TX1|Parabola End Point|12.8|10.8|18.4
+T02: Save 0
+=== General reference line (C), 2026-12-06 17:30:02Z
+R01: copy of P01.sdb, OpenFile 0 file R01.sdb
+R01: tables: Bridge Object Definitions 02 - Reference Line | General Reference Line 01 - General | General Reference Line 02 - Plan Points | General Reference Line 03 - Elevation Points | General Reference Line 04 - Discretized Coordinates | Section Designer Properties 21 - Shape Reference Line
+R01: General Reference Line 01 - General get 1 rows 0 keys []
+R01: Bridge Object Definitions 02 - Reference Line get 1 rows 0 keys []
+R01: General Reference Line 03 - Elevation Points get 1 rows 0 keys []
+R01: Apply 1 fatal 0 err 0 warn 0 info 0 log: 
+R01: Save 0
+R01: (first try picked the wrong 02 table and empty tables return 1 from GetTableForEditingArray; redone on a fresh copy with GetAllFieldsInTable)
+R01: copy of P01.sdb, OpenFile 0
+R01: General Reference Line 01 - General GetAllFieldsInTable 0 v1: GRLName, CoordSys, DiscLength, DiscAngle, Color, Visible
+R01: General Reference Line 01 - General set 0 rows 1: BTN REF|GLOBAL|3|5|MAGENTA|YES
+R01: General Reference Line 02 - Plan Points GetAllFieldsInTable 0 v1: GRLName, X, Y, CurveType, Radius, CurveLength, AngleSym, SlopeRate, NumContPts, NumDiscPts, CurveOrder, BezierPar, BSplinePar
+R01: General Reference Line 02 - Plan Points set 0 rows 2: BTN REF|1|28.755|NONE||||||||| ; BTN REF|6|28.755|NONE|||||||||
+R01: General Reference Line 03 - Elevation Points GetAllFieldsInTable 0 v1: GRLName, S, Z, CurveType, Radius, CurveLength, AngleSym, SlopeRate, NumContPts, NumDiscPts, CurveOrder, BezierPar, BSplinePar
+R01: General Reference Line 03 - Elevation Points set 0 rows 2: BTN REF|0|0|||||||||| ; BTN REF|5|0||||||||||
+R01: Apply 0 fatal 0 err 0 warn 0 info 0 log:      Import Control for Errors:  Abort import after 20 errors /      Import Control for Warnings:  Abort import after 200 warnings / Number of errors:  0 / Number of warnings:  0 / General Reference Line 01 - General Table:  1 of 1 records successfully read / General Reference Line 02 - Plan Points Table:  2 of 2 records successfully read / General Reference Line 03 - Elevation Points Table:  2 of 2 records successfully read / General Reference Line 01 - General Table:  1 of 1 records successfully read / General Reference Line 02 - Plan Points Table:  2 of 2 records successfully read / General Reference Line 03 - Elevation Points Table:  2 of 2 records successfully read
+R01: read back 01 get 0 rows 1
+R01: Save 0
+R02: from R01, OpenFile 0
+R02: General Reference Line 01 - General get 0 rows 1 -> set 0 with 0 rows
+R02: General Reference Line 02 - Plan Points get 0 rows 2 -> set 0 with 0 rows
+R02: General Reference Line 03 - Elevation Points get 0 rows 2 -> set 0 with 0 rows
+R02: Apply 0 fatal 0 err 0 warn 3 info 0 log:      Elements Deleted from DB:   /      Other Items Deleted from DB:   /      Import Control for Errors:  Abort import after 20 errors /      Import Control for Warnings:  Abort import after 200 warnings / Number of errors:  0 / Number of warnings:  3 / General Reference Line 01 - General Table:  0 of 0 records successfully read / General Reference Line 02 - Plan Points Table:  0 of 0 records successfully read / General Reference Line 03 - Elevation Points Table:  0 of 0 records successfully read / *** Warning Message 1 *** / No records exist in the General Reference Line 01 - General table / General Reference Line 01 - General Table:  0 of 0 records successfully read / *** Warning Message 2 *** / No records exist in the General Reference Line 02 - Plan Points table / General Reference Line 02 - Plan Points Table:  0 of 0 records successfully read / *** Warning Message 3 *** / No records exist in the General Reference Line 03 - Elevation Points table / General Reference Line 03 - Elevation Points Table:  0 of 0 records successfully read
+R02: read back 01 get 0 rows 0
+R02: Save 0
+=== Combo to nonlinear (D), 2026-12-06 17:30:47Z
+N01: copy of P01.sdb, OpenFile 0
+N01: combos: ULT,ult 2,SERV,COMB1,COMB2
+N01: GetCaseList(ULT) 0: case DEAD x1.2, case Live x1.7
+N01: GetCaseList(ult 2) 0: case DEAD x1.56, case Live x2.21
+N01: GetCaseList(SERV) 0: case Live x1.3, case DEAD x1.3, case Bollard x1.3
+N01: GetCaseList(COMB1) 0: case Live x1.3, case DEAD x1.3, case Ft-x x1.3, case Bollard x1.3
+N01: GetCaseList(COMB2) 0: case Live x1.3, case DEAD x1.3, case Ft-y x1.3, case Bollard x1.3
+N01: cCombo methods: Attach,Equals,FindApiFile,GetDynamicMemberNames,GetHashCode,GetMetaObject,GetType,Load,NamespaceOf,RunsOnFramework,ToString,TryBinaryOperation,TryConvert,TryCreateInstance,TryDeleteIndex,TryDeleteMember,TryGetIndex,TryGetMember,TryInvoke,TryInvokeMember,TrySetIndex,TrySetMember,TryUnaryOperation
+N01: RespCombo.ConvertToNonlinear: not in API (MissingMethodException)
+N01: LoadCases.StaticNonlinear.SetCase(ULT-NL) = 0
+N01: StaticNonlinear.SetLoads(ULT-NL, Load DEAD 1.2, Load Live 1.7) = 0
+N01: StaticNonlinear.SetGeometricNonlinearity(ULT-NL, 1) = 0
+N01: ULT after: GetCaseList 0: case DEAD x1.2, case Live x1.7
+N01: Save 0
+N01: NOTE pattern is named 'Live' in this model (not LIVE).
+=== Lane (J), 2026-12-06 17:31:09Z
+L01: copy of S00-26.sdb, OpenFile 0
+L01: lane tables: Lane Centerline Points | Lane Definition Data
+L01: Lane Definition Data GetAllFieldsInTable 0: Lane, LaneFrom, LayoutLine, Station, LaneType, Frame, Width, Offset, Radius, LoadGroup, DiscAlong, DiscAcross, DiscSpan, DiscSpanFac, DiscLane, DiscLaneFac, LeftType, RightType, Color, Notes
+L01: 39_STORY2 GetPoints 1:  
+L01: next frame along (starts at its J joint): 
+L01: frame 39_STORY2 is not in S00-26.sdb (FrameObj.GetPoints returns 1); used frame 97 (8267->9067, z 18.4) and for L02 the next collinear frame 98 (9067->9917).
+L01: Lane Definition Data set 0 rows: Lane=BTN LANE,LaneFrom=Frame,Frame=97,Offset=1,Width=2.5
+L01: Apply 0 fatal 0 err 0 warn 0 info 0
+L01: read back get 0 rows 1 keys [Lane,LaneFrom,LayoutLine,Station,LaneType,Frame,Width,Offset,Radius,LoadGroup,DiscAlong,DiscAcross,DiscSpan,DiscSpanFac,DiscLane,DiscLaneFac,LeftType,RightType,Color,Notes]
+   BTN LANE|Frame||||97|2.5|1||Default|3|3|Yes|4|Yes|10|Interior|Interior|Red|
+L01: Save 0
+L02: from L01, OpenFile 0
+L02: Lane Definition Data set 0 rows: Lane=BTN LANE,LaneFrom=Frame,Frame=97,Offset=1,Width=2.5 ; Lane=BTN LANE,LaneFrom=Frame,Frame=98,Offset=1,Width=2.5
+L02: Apply 0 fatal 0 err 0 warn 0 info 0
+L02: read back get 0 rows 2 keys [Lane,LaneFrom,LayoutLine,Station,LaneType,Frame,Width,Offset,Radius,LoadGroup,DiscAlong,DiscAcross,DiscSpan,DiscSpanFac,DiscLane,DiscLaneFac,LeftType,RightType,Color,Notes]
+   BTN LANE|Frame||||97|2.5|1||Default|3|3|No||Yes|10|Interior|Interior|Red|
+   BTN LANE|Frame||||98|2.5|1||Default||||||||||
+L02: Save 0
+L02: NOTE row 1 read back DiscSpan No / DiscSpanFac blank after resending it with blank optional fields (L01 showed Yes/4).
+=== Cable (M), 2026-12-06 17:31:55Z
+C01: copy of P01.sdb, OpenFile 0
+C01: steel materials A992Fy50,steel sections,A53GrB; tendon materials A416Gr270
+C01: PropCable.SetProp(CAB1,A992Fy50,0.001) = 0
+C01: Save 0
+C02: from C01, OpenFile 0
+C02: CableObj.AddByCoord from joint 2 (40,30,20) to (45,30,20), CAB1 = 0 -> 139
+C02: cable 139 points 2 7293
+C02: Save 0
+=== Curved frame (L), 2026-12-06 17:32:10Z
+V01: copy of P01.sdb, OpenFile 0
+V01: curve tables: Frame Curve Data | Material Properties 04 - User Stress-Strain Curves | Bridge Substr Design  AASHTOLRFD20 03 - ColStrth Resist PMCurves
+V01: Frame Curve Data fields 0: Frame [Label of a Frame object], CurveType [This is one of the following curve types:
+Circular Arc - 3rd Point Coords,
+Circular Arc - Planar Point & Radius, or
+Parabolic Arc - 3rd Point Coords.], NumSegs [The number of straight-line segments used to define the curve], XGlobal [The global X coordinate of the third point], YGlobal [The global Y coordinate of the third point], ZGlobal [The global Z coordinate of the third point], Radius [The circular curve radius.  This item only applies when the curve type is Circular Arc - Planar Point & Radius.]
+V01: pile beams are 0.5 m pieces; used beam 1002 (737 (26,28.755,20) -> 733 (26.5,28.755,20)), 3rd point = midpoint +0.05 m in Y (0.1L): (26.25,28.805000000000003,20)
+V01: Frame Curve Data set 0 keys [Frame,CurveType,NumSegs,XGlobal,YGlobal,ZGlobal,Radius] row [1002|Circular Arc - 3rd Point Coords|8|26.25|28.805000000000003|20|]
+V01: Apply 0 fatal 0 err 0 warn 0 info 0
+V01: read back get 1 rows 0: 
+V01: Save 0
+V01: BUT the curve did not stick: Frame Curve Data read back 0 rows (get returns 1) and V01.$2k has no FRAME CURVE table. The table import ignores the row (0 errors). Trying the form next.
+V01 form: Edit > Edit Lines > Edit Curved Frame Geometry on frame 1002 (26,28.755,20)-(26.5,28.755,20): Line Object Type=Curved Frame, Curve Type='Circular Arc - 3rd Point Coords', 3rd Point 26.25 28.805 20, Number of Linear Segments 10 (default), Keep as Single Object, Curve Length 0.5131, OK.
+V01 form File.Save=0
+V01 $2k: TABLE:  "FRAME CURVE DATA"
+V01 $2k:    Frame=1002   CurveType="Circular Arc - 3rd Point Coords"   NumSegs=10   XGlobal=26.25   YGlobal=28.805   ZGlobal=20
+V01 $2k:  
+MENU Edit (SAP2000 26.3): Undo, Redo, Cut, Copy, Paste, Delete, Add to Model From Template, Interactive Database Editing, Replicate, Extrude >, Move, Edit Points >, Edit Lines > (Divide Frames, Join Frames, Trim/Extend Frames, Edit Curved Frame Geometry, Edit Cable Geometry, Edit Tendon Profile), Edit Areas >, Edit Solids >, Select Duplicates, Merge Duplicates, Change Labels.
+MENU Draw (SAP2000 26.3): Set Select Mode, Set Reshape Element Mode, Draw Special Joint, Draw Frame/Cable/Tendon, Quick Draw Frame/Cable/Tendon, Quick Draw Braces, Quick Draw Secondary Beams, Draw Poly Area, Draw Rectangular Area, Quick Draw Area, Draw 1 Joint Link, Draw 2 Joint Link, Quick Draw Link, Draw Isolated Foundation, Draw Strip Foundation, Draw Section Cut, Draw Developed Elevation Definition, Draw Reference Point, Draw/Edit General Reference Line, Snap to >, New Labels.
+MENU checks: Quick Draw Area = YES (Draw, greyed in 3-D view). Draw Dimension Line = NO (not in Draw). Openings = NO draw item. Pier/Spandrel: no Draw item (Assign checked next).
+MENU Assign: Joint, Frame, Cable, Tendon, Area, Solid, Link/Support, Joint/Frame/Cable/Tendon/Area/Solid/Link Loads, Joint Patterns, Assign to Group, Update All Generated Hinge Properties, Clear Display of Assigns, Copy Assigns, Paste Assigns. Assign>Frame and Assign>Area have NO Pier/Spandrel label item.
+MENU Design: Steel Frame Design, Concrete Frame Design, Aluminum Frame Design, Cold-Formed Steel Frame Design, Lateral Bracing, Overwrite Frame Design Procedure, Concrete Shell Design. NO steel connection design or preferences (none in Options either).
+SUMMARY: Quick Draw Area YES; Dimension Line NO; Pier/Spandrel labels NO; Openings NO; Steel connection preferences NO.
