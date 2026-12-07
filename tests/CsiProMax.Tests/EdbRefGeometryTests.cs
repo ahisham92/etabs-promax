@@ -46,13 +46,33 @@ static class EdbRefGeometryTests
             Check($"{f[1].Number} {f[3].Number} {f[4].Number} {f[5].Number} {f[8].Number} {f[9].Number} {f[10].Number} {f[11].Number}" == "1 0 3 0 2 1 0 0", "A36's numbers");
             Check(Guid.TryParse(f[0].Text, out _), "a GUID");
             Refused(() => new EdbEdits(m).AddDevelopedElevation("G1 @ X=4.4 m", [[0, 0], [1, 0]]), "second developed elevation", "a second of one name");
-            Refused(() => new EdbEdits(m).AddDevelopedElevation("E3", [[0, 0], [10, 0], [10, 10]]), "of 3 points", "three points named");
+            Refused(() => new EdbEdits(m).AddDevelopedElevation("E1", [[0, 0]]), "of 1 points", "one point named");
+            // Three points: field 8 holds the count (2 in A36's records, the length of their point lists).
+            new EdbEdits(m).AddDevelopedElevation("E3", [[0, 0], [10, 0], [10, 10]]);
+            m = Open(m.Write());
+            var e3 = Elevations(m)!.Single(x => x.Items![2].Text == "E3");
+            Check(EdbDevelopedElevations.Proven(e3) && e3.Items![8].Number == 3 && string.Join(" ", e3.Items[7].Items!.Select(x => x.Double)) == "0 0 10", "three points: " + e3.Items![8].Number);
+            new EdbEdits(m).DeleteDevelopedElevation("E3");
             new EdbEdits(m).SetDevelopedElevationPoints("G1 @ X=4.4 m", [[24, 8.25], [24, 124.5]]);
             m = Open(m.Write());
             Check(string.Join(" ", Elevations(m)!.Single().Items![6].Items!.Select(x => x.Double)) == "24 24", "moved");
             new EdbEdits(m).DeleteDevelopedElevation("G1 @ X=4.4 m");
             m = Open(m.Write());
             Check(Elevations(m) is null, "no list after the last is deleted");
+        });
+
+        yield return ("EDB edits: a dimension line is the small sample's record and reads back as its DIMLINE line; deleted, the list goes", () =>
+        {
+            var m = Open(EdbEditsTests.Model());
+            new EdbEdits(m).AddDimensionLine([0, 0, 6000, 0], [0, -1000, 6000, -1000], 6000);
+            m = Open(m.Write());
+            var d = m.Section(EdbDimensionLines.Section).Items![EdbDimensionLines.ListIndex].Items!.Single();
+            Check(EdbDimensionLines.Proven(d), "the small sample's shape");
+            // The small sample's first record, field for field but the GUID and the points: 0, 1, 0, ten 1, ten 1, 1, 1, Z.
+            Check(string.Join(" ", EdbDimensionLines.Words(d)) == "GX1 0 GY1 0 GX2 6000 GY2 0 PX1 0 PY1 -1000 PX2 6000 PY2 -1000" && d.Items![16].Double == 6000, string.Join(" ", EdbDimensionLines.Words(d)));
+            new EdbEdits(m).DeleteDimensionLine([0, 0, 6000, 0, 0, -1000, 6000, -1000]);
+            m = Open(m.Write());
+            Check(m.Section(EdbDimensionLines.Section).Items![EdbDimensionLines.ListIndex].Items is null, "no list after the last");
         });
 
         yield return ("edb save plan: developed elevations of two points written; dimension lines, reference geometry and links refused by name with the save that would teach them", () =>
@@ -66,11 +86,14 @@ static class EdbRefGeometryTests
 
             void Named((List<string> Done, List<string> Named) x, string words, string what) =>
                 Check(x.Done.Count == 0 && x.Named.Any(y => y.Contains(words, StringComparison.Ordinal)), what + ": " + string.Join("; ", x.Named));
-            Named(Plan(m => (m.DevelopedElevations ??= []).Add(new DevelopedElevation { Name = "CPM-DEV", Points = [[0, 0], [10000, 0], [10000, 10000]] })),
-                "developed elevation CPM-DEV of 3 points (", "three points");
-            Named(Plan(m => (m.DimensionLines ??= []).Add(new DimensionLine { X2 = 10000, DrawY1 = 1000, DrawX2 = 10000, DrawY2 = 1000 })),
-                "dimension line 0 0 10000 0 0 1000 10000 1000 (", "a dimension line");
-            Named(Plan(m => (m.DimensionLines ??= []).Add(new DimensionLine { X2 = 10000 })), "Draw > Draw Dimension Lines", "the save that would teach dimension lines");
+            p = Plan(m => (m.DevelopedElevations ??= []).Add(new DevelopedElevation { Name = "CPM-DEV", Points = [[0, 0], [10000, 0], [10000, 10000]] }));
+            Check(p.Done.SequenceEqual(["add developed elevation CPM-DEV"]) && p.Named.Count == 0, "three points: " + string.Join("; ", p.Named));
+            p = Plan(m => (m.DimensionLines ??= []).Add(new DimensionLine { X2 = 10000, DrawY1 = 1000, DrawX2 = 10000, DrawY2 = 1000 }));
+            Check(p.Done.SequenceEqual(["add dimension line 0 0 10000 0 0 1000 10000 1000"]) && p.Named.Count == 0, "a dimension line: " + string.Join("; ", p.Named));
+            var withDim = new StructuralModel { DimensionLines = [new DimensionLine { X2 = 10000, DrawY1 = 1000, DrawX2 = 10000, DrawY2 = 1000 }] };
+            (done, named) = (new List<string>(), new List<string>());
+            EdbSave.RefGeometryPlan(withDim, new StructuralModel(), (what, _) => done.Add(what), named.Add);
+            Check(done.SequenceEqual(["delete dimension line 0 0 10000 0 0 1000 10000 1000"]) && named.Count == 0, "dimension line delete");
             Named(Plan(m => (m.ReferencePlanes ??= []).Add(new ReferencePlane { System = "G1", Z = 5000, Label = "CPM-PL" })), "reference plane G1 CPM-PL at 5000 (", "a reference plane");
             Named(Plan(m => (m.ReferencePoints ??= []).Add(new ReferencePoint { System = "G1", X = 1000, Y = 2000 })), "reference point G1 1000,2000 (", "a reference point");
             Named(Plan(m => (m.Links ??= []).Add(new LinkObject { Label = "K1", StoryI = "Story2", PointI = "1", StoryJ = "Story2", PointJ = "2", Property = "Link1", Angle = 30 })),
@@ -90,10 +113,19 @@ static class EdbRefGeometryTests
             {
                 var output = Path.Combine(Path.GetTempPath(), "cpm-refgeom-small.EDB");
                 var model = EdbSave.Open(small);
-                (model.DevelopedElevations ??= []).Add(new DevelopedElevation { Name = "CPM-DEV2", Points = [[0, 0], [10000, 0]] });
+                // The sample's own four dimension lines are read (its .$et leaves them out).
+                Check(model.DimensionLines!.Count(x => x.DefaultSystem is null) == 4, "the sample's four dimension lines");
+                (model.DevelopedElevations ??= []).Add(new DevelopedElevation { Name = "CPM-DEV", Points = [[0, 0], [10000, 0], [10000, 10000]] });
+                model.DimensionLines!.Add(new DimensionLine { X2 = 10000, DrawY1 = 1000, DrawX2 = 10000, DrawY2 = 1000 });
+                model.DimensionLines.Remove(model.DimensionLines.First(x => x.DefaultSystem is null));
                 var r = EdbSave.Save(small, model, output);
                 Check(r.Written, "refused: " + string.Join("; ", r.Refused));
-                Check(EdbSave.Open(output).DevelopedElevations?.SingleOrDefault() is { Name: "CPM-DEV2" } d && d.Points[1][0] == 10000, "read back");
+                var back = EdbSave.Open(output);
+                Check(back.DevelopedElevations?.SingleOrDefault() is { Name: "CPM-DEV" } d && d.Points.Count == 3 && d.Points[2][1] == 10000, "elevation read back");
+                Check(back.DimensionLines!.Count(x => x.DefaultSystem is null) == 4 && back.DimensionLines.Any(x => x.X2 == 10000 && x.DrawY1 == 1000), "dimension lines read back");
+                // The file's other records unchanged: only sections 4 (dimension lines) and 9 (elevations) differ from the sample.
+                var diff = ProgramFileDiff.Of(ProgramModel.Open(ProgramFile.Read(output)), ProgramModel.Open(ProgramFile.Read(small)), new HashSet<int> { 10, 11 }).Select(x => x.Section).Distinct().Order().ToList();
+                Check(diff.All(x => x is 4 or 9 or 8 or 2), "sections changed: " + string.Join(",", diff));
                 model = EdbSave.Open(small);
                 (model.Links ??= []).Add(new LinkObject { Label = "K1", StoryI = "Story2", PointI = "1", StoryJ = "Story2", PointJ = "2", Property = "Link1" });
                 r = EdbSave.Save(small, model, output);
