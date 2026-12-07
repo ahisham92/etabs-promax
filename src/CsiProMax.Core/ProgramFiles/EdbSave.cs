@@ -78,8 +78,10 @@ public static partial class EdbSave
 
     /// <summary>Writes <paramref name="target"/> into a copy of <paramref name="source"/> at <paramref name="output"/>
     /// (which may be the source itself). Nothing is written unless every difference is one the writer makes and the
-    /// file read back gives the target's model.</summary>
-    public static Result Save(string source, StructuralModel target, string output)
+    /// file read back gives the target's model. <paramref name="shapes"/>: another file the same program version saved,
+    /// where a record the source has none of is copied from (a new model saved into the program's own generic file once
+    /// that file's own objects are deleted: the file before the delete, Ehab 2026-12-07).</summary>
+    public static Result Save(string source, StructuralModel target, string output, byte[]? shapes = null)
     {
         var file = ProgramFile.Read(source);
         if (!EdbEdits.Writes(file.Program))
@@ -122,7 +124,7 @@ public static partial class EdbSave
                 for (var i = 0; i + 1 < l.Count; i += 2)
                     if (l[i] == "ADDRESTRAINT") l[i + 1] = "\"Yes\"";
         // Stories renamed in place: the rest of the plan sees the Engine's model under the file's story names, and the
-        // renames go first (the read-back is still compared with the Engine's own model).
+        // renames go last (the read-back is still compared with the Engine's own model).
         var renamed = StoryRenames(before, target);
         var planned = target;
         if (renamed.Count > 0)
@@ -291,6 +293,7 @@ public static partial class EdbSave
         // ConcCol of a new model, which have no outline and the program's rough values) is never copied.
         var fileModel = new Lazy<ProgramModel>(() => ProgramModel.Open(file));
         var plan = Plan(before, planned, names, refused, edits, autos, name => EdbEdits.HasOutline(fileModel.Value, name));
+        refused.AddRange(AreaReshapes(before, planned, names));
         AssignRowSteps(before, planned, names, plan, edits, refused);
         // Analyze > Set Load Cases to Run: each case whose run flag changed (run-flags R01, R02; the every-command test on
         // 00-base wrote nothing for set_load_cases_to_run, 2026-12-06).
@@ -307,7 +310,9 @@ public static partial class EdbSave
         FrameRowPlan(planned, file, names, plan, edits);
         NotesPlan(planned, file, plan, edits);
         if (lineLabels.Count + areaLabels.Count > 0) { plan.Insert(0, ($"relabel {lineLabels.Count} frames and {areaLabels.Count} areas", e => e.RenameLabels(lineLabels, areaLabels))); edits.Insert(0, $"relabel {lineLabels.Count} frames and {areaLabels.Count} areas"); }
-        foreach (var (from, to) in Enumerable.Reverse(renamed)) { plan.Insert(0, ($"rename story {from} to {to}", e => e.RenameStory(from, to))); edits.Insert(0, $"rename story {from} to {to}"); }
+        // The renames go last: every other step names the stories as the file still does (a story renamed and given
+        // another height, a new model saved into the program's own generic file: Story1 3 m to L1 3.5 m, Ehab 2026-12-07).
+        foreach (var (from, to) in renamed) { plan.Add(($"rename story {from} to {to}", e => e.RenameStory(from, to))); edits.Add($"rename story {from} to {to}"); }
         foreach (var step in LabelRenameSteps(labelRenames).Reverse()) { plan.Insert(0, step); edits.Insert(0, step.What); }
         foreach (var (col, brace, _, to, x, y, story, unique) in Enumerable.Reverse(columnMoves))
         {
@@ -366,18 +371,25 @@ public static partial class EdbSave
                 refused.Add($"{what} is not written into {file.Program.Trim()}{(safe20 ? " 20.1" : "")}'s own file by the Engine yet");
         }
         if (refused.Count > 0) return new Result(false, edits, refused);
-        if (plan.Count == 0) return new Result(false, edits, []);
+        // Nothing planned is no proof that nothing changed: a change the plan has no step for (merge_joints, a floor's
+        // corner moved, an area's corners in the other order) left the file as it was and was called "nothing to save"
+        // (0.4.113 every-command test, silent drops; Ehab 2026-12-07). The file as it is goes through the same read-back
+        // proof below, and any difference left is named instead of dropped.
+        var nothingPlanned = plan.Count == 0;
 
         ProgramModel model;
         try
         {
             model = ProgramModel.Open(file);
             // A changed model has no results any more, as ETABS drops them when the engineer unlocks it.
-            edits.AddRange(AnalysisResults.Clear(model).Select(line => "results cleared: " + line));
-            edits.AddRange(AnalysisResults.ModelChanged(model).Select(line => "results cleared: " + line));
+            if (!nothingPlanned)
+            {
+                edits.AddRange(AnalysisResults.Clear(model).Select(line => "results cleared: " + line));
+                edits.AddRange(AnalysisResults.ModelChanged(model).Select(line => "results cleared: " + line));
+            }
         }
         catch (Exception e) when (e is InvalidDataException or NotSupportedException) { return new Result(false, edits, [e.Message]); }
-        var writer = new EdbEdits(model);
+        var writer = new EdbEdits(model, shapes is null ? null : ProgramModel.Open(ProgramFile.Read(shapes)));
         foreach (var (what, step) in plan)
         {
             try { step(writer); }
@@ -497,6 +509,9 @@ public static partial class EdbSave
             differ.RemoveAll(d => userOnly.Contains(d) && E2kText.Tokenize(d[engineOnly.Length..]) is var t && written.ContainsKey((t[1].Trim('"'), t[2].Trim('"'))));
         }
         differ.RemoveAll(d => d.StartsWith(fileOnly, StringComparison.Ordinal) && (TendonUserJoint(d[fileOnly.Length..], target) || TendonDefaultLoad(d[fileOnly.Length..], target)));
+        if (nothingPlanned)
+            return new Result(false, edits, differ.Select(d => d.Replace("only in the Engine: ", "the Engine's line ").Replace("only in the file: ", "the file's line ")
+                + " is a change the Engine has no step for, so it is not written into the .EDB yet").OrderBy(d => d.Contains("Engine's") ? 0 : 1).Take(12).ToList());
         if (differ.Count > 0) return new Result(false, edits, differ.Select(d => "read back: " + d).OrderBy(d => d.Contains("Engine") ? 0 : 1).Take(12).ToList());
         var temp = output + ".writing";
         File.WriteAllBytes(temp, bytes);

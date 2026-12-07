@@ -35,8 +35,10 @@ public static partial class SdbSave
 
     /// <summary>Writes <paramref name="target"/> into a copy of <paramref name="source"/> at <paramref name="output"/>
     /// (which may be the source itself). Nothing is written unless every difference is one the writer makes and the file
-    /// read back gives the target's tables.</summary>
-    public static Result Save(string source, StructuralModel target, string output)
+    /// read back gives the target's tables. <paramref name="shapes"/>: another file SAP2000 26.3 saved, where a record
+    /// the source has none of is copied from (a new model saved into SAP2000's own generic file once that file's own
+    /// objects are deleted: the file before the delete, Ehab 2026-12-07).</summary>
+    public static Result Save(string source, StructuralModel target, string output, byte[]? shapes = null)
     {
         var file = ProgramFile.Read(source);
         var opened = Open(file, Path.GetFileNameWithoutExtension(source));
@@ -47,8 +49,30 @@ public static partial class SdbSave
         OneRowPerJoint(now);
         ColumnRebar(opened, target, now);
         OffsetsWithLength(was, now);
+        NoOrphanCompanions(now);
         var codes = CodeLoads(target, was, now);
-        return Save(file, Path.GetFileNameWithoutExtension(source), was, now, output, codes);
+        return Save(file, Path.GetFileNameWithoutExtension(source), was, now, output, codes, shapes);
+    }
+
+    /// <summary>SAP2000's rows that go with a section and nothing else (its time-dependent row), and the section's own table.</summary>
+    static readonly (string Companion, string Key, string Owner, string OwnerKey)[] Companions =
+    [
+        ("FRAME SECTION PROPERTIES 13 - TIME DEPENDENT", "SectionName", "FRAME SECTION PROPERTIES 01 - GENERAL", "SectionName"),
+        ("AREA SECTION PROPERTY - TIME DEPENDENT", "Section", "AREA SECTION PROPERTIES", "Section"),
+    ];
+
+    /// <summary>A companion row of a section the Engine no longer has goes with it: the Engine keeps the file's
+    /// time-dependent rows as the file had them, so a section renamed after a save (CPM-B300 to CPM-B350) left its old
+    /// row behind, and the read-back found it only in the Engine (0.4.113 SAP2000 report bug 5, Ehab 2026-12-07). SAP2000
+    /// keeps the row with the section; the new name's row is SAP2000's own default, as for any new section.</summary>
+    public static void NoOrphanCompanions(Dictionary<string, List<Dictionary<string, string>>> now)
+    {
+        foreach (var (companion, key, owner, ownerKey) in Companions)
+        {
+            if (!now.TryGetValue(companion, out var rows) || !now.TryGetValue(owner, out var owners)) continue;
+            var have = owners.Select(r => S(r, ownerKey)).ToHashSet(StringComparer.Ordinal);
+            rows.RemoveAll(r => !have.Contains(S(r, key)));
+        }
     }
 
     static long EdbTendonKind(string type) => type.Trim().ToLowerInvariant() switch
@@ -220,7 +244,7 @@ public static partial class SdbSave
     }
 
     static Result Save(ProgramFile file, string title, Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now, string output,
-        List<(string What, Action<SdbEdits>? Step, string? Refusal)>? codes = null)
+        List<(string What, Action<SdbEdits>? Step, string? Refusal)>? codes = null, byte[]? shapes = null)
     {
         var refused = new List<string>();
         var edits = new List<string>();
@@ -238,7 +262,7 @@ public static partial class SdbSave
         try
         {
             model = ProgramModel.Open(file);
-            writer = new SdbEdits(model);
+            writer = new SdbEdits(model, shapes is null ? null : ProgramModel.Open(ProgramFile.Read(shapes)));
             // A changed model has no results any more, as SAP2000 drops them when the engineer unlocks it.
             edits.AddRange(writer.ClearResults().Select(line => "results cleared: " + line));
         }
@@ -446,8 +470,10 @@ public static partial class SdbSave
         // A frame or area the Engine deleted keeps no rows of its own (its design procedure, its overwrites).
         foreach (var (table, key) in new[] { ("CONNECTIVITY - FRAME", "Frame"), ("CONNECTIVITY - AREA", "Area") })
         {
-            if (!o.TryGetValue(table, out var objects)) continue;
-            var alive = objects.Select(r => S(r, key)).ToHashSet(StringComparer.Ordinal);
+            // Every frame or area deleted leaves no connectivity table at all (a new model saved into the program's own
+            // generic file, whose objects all go first: Ehab 2026-12-07).
+            if (!o.TryGetValue(table, out var objects) && !was.ContainsKey(table)) continue;
+            var alive = (objects ?? []).Select(r => S(r, key)).ToHashSet(StringComparer.Ordinal);
             var dead = (was.GetValueOrDefault(table) ?? []).Select(r => S(r, key)).Where(n => !alive.Contains(n)).ToHashSet(StringComparer.Ordinal);
             if (dead.Count > 0) foreach (var rows in o.Values) rows.RemoveAll(r => r.TryGetValue(key, out var v) && dead.Contains(v) && KeyOf(r) == key);
         }
@@ -1126,11 +1152,11 @@ public static partial class SdbSave
                         Do($"joint {j}: force {string.Join(" ", v.Select(N))} in {pattern}", e => e.AddJointForce(j, pattern, v));
                         break;
                     case "FRAME LOADS - POINT":
-                        // A point moment (assign_sap_loads on P01 and D19011, 0.4.113 SAP2000 report bug 3): no save shows its record.
-                        if (S(r, "Type") != "Force") { No($"point {S(r, "Type").ToLowerInvariant()} on frame {S(r, "Frame")} in {pattern} (Assign > Frame Loads > Point: no SAP2000 26.3 save shows a point {S(r, "Type").ToLowerInvariant()}'s record, only a gravity force at a relative distance)"); break; }
-                        if (S(r, "DistType") != "RelDist" || !S(r, "CoordSys").Equals("GLOBAL", StringComparison.OrdinalIgnoreCase) || !Directions.TryGetValue(S(r, "Dir"), out var dir)) { No($"frame point load {Row(r)}"); break; }
-                        var f = S(r, "Frame"); var (at, force) = (D(r, "RelDist"), D(r, "Force"));
-                        Do($"frame {f}: point force {N(force)} at {N(at)} in {pattern}", e => e.AddFramePointForce(f, pattern, at, force, dir));
+                        // A point force or moment along a global direction (a point moment: assign_sap_loads on P01 and D19011,
+                        // 0.4.113 SAP2000 report bug 3, Ehab 2026-12-07; SdbEdits.AddFramePointForce says where it comes from).
+                        if (S(r, "Type") is not ("Force" or "Moment") || S(r, "DistType") != "RelDist" || !S(r, "CoordSys").Equals("GLOBAL", StringComparison.OrdinalIgnoreCase) || !Directions.TryGetValue(S(r, "Dir"), out var dir) || dir is not (4 or 5 or 6 or 10)) { No($"frame point load {Row(r)} (Assign > Frame Loads > Point: only a force or moment along global X, Y, Z or gravity at a relative distance is derived from the saves)"); break; }
+                        var f = S(r, "Frame"); var isMoment = S(r, "Type") == "Moment"; var (at, force) = (D(r, "RelDist"), D(r, isMoment && S(r, "Moment").Length > 0 ? "Moment" : "Force"));
+                        Do($"frame {f}: point {(isMoment ? "moment" : "force")} {N(force)} at {N(at)} in {pattern}", e => e.AddFramePointForce(f, pattern, at, force, dir, isMoment));
                         break;
                     default:
                         if (S(r, "Type") != "Temperature" || S(r, "JtPattern") is { Length: > 0 } jp && jp != "None") { No($"frame temperature load {Row(r)}"); break; }

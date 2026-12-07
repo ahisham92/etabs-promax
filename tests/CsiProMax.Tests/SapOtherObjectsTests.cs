@@ -85,6 +85,21 @@ static class SapOtherObjectsTests
             HandTools.All.Single(x => x.Name == "define_work_plane").Invoke(JsonDocument.Parse("""{"name":"WP1","points":[[0,0,0],[6,0,0],[0,6,3]]}""").RootElement, etabs);
             Check(etabs.Model.WorkPlanes?.Exists(w => w.Name == "WP1") == true, "an ETABS model lost its work plane");
         });
+        // 0.4.113 SAP2000 report bug 5 (Ehab 2026-12-07): a section renamed after a save left its file's time-dependent row
+        // under the old name in the Engine's tables; it goes with the section, the other sections' rows stay.
+        yield return ("sap2000 .SDB save: a renamed section's old time-dependent row goes with it", () =>
+        {
+            var now = new Dictionary<string, List<Dictionary<string, string>>>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["FRAME SECTION PROPERTIES 01 - GENERAL"] = [new() { ["SectionName"] = "CPM-B350" }, new() { ["SectionName"] = "FSEC1" }],
+                ["FRAME SECTION PROPERTIES 13 - TIME DEPENDENT"] = [new() { ["SectionName"] = "CPM-B300", ["TypeSize"] = "Auto" }, new() { ["SectionName"] = "FSEC1", ["TypeSize"] = "Auto" }],
+                ["AREA SECTION PROPERTIES"] = [new() { ["Section"] = "SLAB1" }],
+                ["AREA SECTION PROPERTY - TIME DEPENDENT"] = [new() { ["Section"] = "SLAB1" }, new() { ["Section"] = "OLD" }],
+            };
+            CsiProMax.ProgramFiles.SdbSave.NoOrphanCompanions(now);
+            Check(now["FRAME SECTION PROPERTIES 13 - TIME DEPENDENT"].Select(r => r["SectionName"]).SequenceEqual(["FSEC1"]), "frame time-dependent rows: " + string.Join(",", now["FRAME SECTION PROPERTIES 13 - TIME DEPENDENT"].Select(r => r["SectionName"])));
+            Check(now["AREA SECTION PROPERTY - TIME DEPENDENT"].Select(r => r["Section"]).SequenceEqual(["SLAB1"]), "area time-dependent rows");
+        });
         // 0.4.113 SAP2000 report bug 14 (Ehab 2026-12-07): SAP2000 numbers frames and areas apart, so a label can be both;
         // replace_floors means the area.
         yield return ("a label both a frame and an area have is the area's for replace_floors", () =>

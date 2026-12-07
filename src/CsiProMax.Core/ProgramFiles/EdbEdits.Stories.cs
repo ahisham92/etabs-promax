@@ -41,6 +41,38 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    /// <summary>Gives <paramref name="story"/> its colour (Story Data's Story Color; Ehab 2026-12-07): the whole number
+    /// in bytes 6 to 9 of the record's last field, red in the low byte. ETABS 23.2 put its yellow for a new story there
+    /// (S01, S02: FF FF 00), and the run copy's ten stories hold the program's colour cycle there (Red, Yellow, Green,
+    /// Cyan, Blue, Magenta, Gray8Dark: 255, 65535, 65280, ...), the numbers its colour tables name (ColourNames).</summary>
+    public void SetStoryColour(string story, int colour)
+    {
+        var record = StoryRecord(story);
+        if (record.Items!.Count < 23 || record.Items[22].Bytes is not { Length: 10 } bytes) throw NoTemplate("a story's colour (ten bytes in field 22, as in S01)");
+        BitConverter.GetBytes(colour).CopyTo(bytes, 6);
+        Changed();
+    }
+
+    /// <summary>The whole number of a colour as the Engine keeps it: a name ETABS's tables use, #rrggbb or a number.</summary>
+    public static int? ColourNumber(string? colour)
+    {
+        if (string.IsNullOrWhiteSpace(colour)) return null;
+        var c = colour.Trim();
+        if (EdbModel.ColourNames.FirstOrDefault(kv => kv.Value.Equals(c, StringComparison.OrdinalIgnoreCase)) is { Value: not null } named) return named.Key;
+        if (c.Equals("Gray", StringComparison.OrdinalIgnoreCase) || c.Equals("Grey", StringComparison.OrdinalIgnoreCase)) return 8421504;
+        if (c.StartsWith('#') && c.Length == 7 && int.TryParse(c[1..], System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out var rgb))
+            return (rgb >> 16 & 0xFF) | (rgb & 0xFF00) | (rgb & 0xFF) << 16;
+        return int.TryParse(c, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var n) && n >= 0 && n <= 0xFFFFFF ? n : null;
+    }
+
+    /// <summary>A story's colour as the file holds it (bytes 6 to 9 of field 22), or null.</summary>
+    public static int? StoryColourOf(ProgramModel file, string story)
+    {
+        var tower = file.Section(1).All("Tower").FirstOrDefault();
+        var record = tower?.Items?.FirstOrDefault(v => v.Items is { Count: > 0 } list && list.All(s => s.Class == "Story"))?.Items?.Find(s => s.Field("Name")?.Text == story);
+        return record?.Items is { Count: > 22 } f && f[22].Bytes is { Length: 10 } b ? BitConverter.ToInt32(b, 6) : null;
+    }
+
     Value StoryRecord(string story)
     {
         var record = Stories().FirstOrDefault(s => s.Field("Name")?.Text == story) ?? throw new InvalidDataException($"The model has no story {story}.");
