@@ -28519,10 +28519,13 @@ const pickParts = path => ({folder: path.replace(/[\\/][^\\/]*$/, ""), name: pat
 // inside; one made for another program is asked about when it opens). No other program's files, no "All files".
 const progExt = {etabs: "cpme", sap2000: "cpms", safe: "cpmf"};
 const progText = {etabs: ["e2k", "$et"], sap2000: ["s2k", "$2k"], safe: ["f2k", "$fk"]};
+// The program's own model file (Ahmed 2026-12-07: "when I try opening edb there is no option"): opened and saved by
+// the Engine with no program, and listed first, as the program's own File > Open lists it.
+const progFile = {etabs: "EDB", sap2000: "SDB", safe: "FDB"};
 const extList = xs => xs.map(x => "*." + x).join(";");
 function modelFilter(prog) {
-  const k = progExt[prog] ? prog : "etabs", L = progLabel(k), own = [progExt[k], ...progText[k], "cpm"];
-  return `${L} models (${extList(own)})|${extList(own)}|${L} model (*.${progExt[k]})|*.${progExt[k]}|${L} text file (${extList(progText[k])})|${extList(progText[k])}|Older CSI ProMax model (*.cpm)|*.cpm`;
+  const k = progExt[prog] ? prog : "etabs", L = progLabel(k), own = [progFile[k], progExt[k], ...progText[k], "cpm"];
+  return `${L} models (${extList(own)})|${extList(own)}|${L} model file (*.${progFile[k]})|*.${progFile[k]}|${L} text file (${extList(progText[k])})|${extList(progText[k])}|CSI ProMax model (*.${progExt[k]};*.cpm)|*.${progExt[k]};*.cpm`;
 }
 const modelFolder = () => { const f = (hm.state && hm.state.file) || ""; return f ? f.replace(/[\\/][^\\/]*$/, "") : ""; };
 async function hmOpen() {
@@ -28589,7 +28592,7 @@ async function hmPendingOpen() {
   } finally { hmPendingBusy = false; }
 }
 function hmOpenTyped() {
-  dialog("Open Model", `<div class="g2"><span>File</span><input id="oP" placeholder="C:\\Users\\...\\Models\\Tower.e2k" style="min-width:380px"></div><p class="kv" style="max-width:480px">Type or paste the full path of an ETABS (.e2k), SAP2000 (.s2k) or SAFE (.f2k) text file, or a Modeler file (.cpme, .cpms, .cpmf, or an old .cpm). A browser can't hand over a file's place on the PC, so the path is typed here; the Modeler reads it.</p>`,
+  dialog("Open Model", `<div class="g2"><span>File</span><input id="oP" placeholder="C:\\Users\\...\\Models\\Tower.e2k" style="min-width:380px"></div><p class="kv" style="max-width:480px">Type or paste the full path of an ETABS (.EDB, .e2k), SAP2000 (.SDB, .s2k) or SAFE (.FDB, .f2k) model or text file, or a Modeler file (.cpme, .cpms, .cpmf, or an old .cpm). A browser can't hand over a file's place on the PC, so the path is typed here; the Modeler reads it.</p>`,
     [["Open", d => { formError(d, ""); hmOpenFile(q(d, "#oP").value.trim().replace(/^"|"$/g, ""), d); return false; }, true], ["Cancel"]], {width: 560});
 }
 // ---- The workspace kept with the model (the user's ask, 28 Nov) ----
@@ -28641,11 +28644,18 @@ async function hmSave(as) {
   await workspaceSend(); // the windows as they are now go into the model's own file with the save
   const file = (hm.state && hm.state.file) || "";
   if (!as && file) return hmRun("save_model", {}).then(j => { if (j.ok) { etfRemember(file); hmSay("Saved " + file); } });
-  // The program's own model extension (.cpme, .cpms, .cpmf); the program's text file is written beside it either way.
-  const k = progExt[program] ? program : "etabs", ext = progExt[k], text = progText[k][0];
-  const p = await hostPick({kind: "save", title: "Save Model As".replace("Model", k === "etabs" ? "Model File" : "Model"), ext, folder: modelFolder(), name: file ? pickParts(file).name : ((P && P.manifest && P.manifest.model) || "Model"),
-    filter: `${progLabel(k)} model (*.${ext})|*.${ext}|${progLabel(k)} text file (*.${text})|*.${text}`});
-  if (p) { if (!p.cancelled) { const x = pickParts(p.path); const j = await hmRun("save_model_as", {name: x.name, folder: x.folder}); if (j.ok) { etfRemember((j.result && (j.result.modeler_file || j.result.file)) || p.path); hmSay("Saved " + ((j.result && (j.result.path || j.result.file)) || p.path)); } } return; }
+  // The program's own model file first (.EDB, .SDB, .FDB, written with no program, Ahmed 2026-12-07), then its text
+  // file (.e2k, .s2k, .f2k, with the Engine's own .cpme/.cpms/.cpmf beside it).
+  const k = progExt[program] ? program : "etabs", own = progFile[k], text = progText[k][0];
+  const p = await hostPick({kind: "save", title: "Save Model As".replace("Model", k === "etabs" ? "Model File" : "Model"), ext: own, folder: modelFolder(), name: file ? pickParts(file).name : ((P && P.manifest && P.manifest.model) || "Model"),
+    filter: `${progLabel(k)} model file (*.${own})|*.${own}|${progLabel(k)} text file (*.${text})|*.${text}`});
+  if (p) {
+    if (p.cancelled) return;
+    const asOwn = p.path.toLowerCase().endsWith("." + own.toLowerCase());
+    const j = await hmRun("save_model_as", asOwn ? {file: p.path} : {file: p.path.replace(/\.[^.\\/]*$/, "") + "." + text});
+    if (j.ok) { etfRemember((j.result && (j.result.modeler_file || j.result.file)) || p.path); hmSay("Saved " + ((j.result && (j.result.path || j.result.file)) || p.path) + (j.result && j.result.note ? ". " + j.result.note : "")); }
+    return;
+  }
   dialog("Save Model As", `<div class="g2"><span>File name</span><input id="sv" value="${esc(file ? file.split(/[\\/]/).pop().replace(/\.e2k$/i, "") : ((P && P.manifest && P.manifest.model) || "Model"))}"><span>Folder</span><input id="sf" placeholder="Documents\\CSI ProMax\\Models" value="${esc(file ? file.replace(/[\\/][^\\/]*$/, "") : "")}"></div><p class="kv">${{etabs: "Saves an ETABS text file (.e2k, for File > Import in ETABS)", sap2000: "Saves a SAP2000 text file (.s2k, for File > Import in SAP2000) and an .e2k", safe: "Saves a SAFE text file (.f2k of the floor with the most slab, for File > Import in SAFE) and an .e2k"}[program]} with the model's own file beside it (.${progExt[program] || "cpme"}). An empty folder means Documents\\CSI ProMax\\Models.</p>`,
     [["Save", d => submit(d, "save_model_as", {name: q(d, "#sv").value.trim(), folder: q(d, "#sf").value.trim() || undefined}, j => hmSay("Saved " + ((j.result && (j.result.path || j.result.file)) || ""))), true], ["Cancel"]], {width: 500});
 }

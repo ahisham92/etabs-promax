@@ -77,7 +77,7 @@ public static partial class EdbModel
         "line, area and point loads in directions other than those seen (local 1 2 3 and gravity)",
         "SHELLPROP ONEWAYLOADDIST \"No\": only the \"Yes\" of a membrane slab is seen (field 5 of the shell property)",
         "DIMLINE DEFAULTSYSTEM when a model has more than one grid system: written as the first, as every file seen has it; the field that picks another is not proven",
-        "DIMLINE lines of the dimension lines themselves (DimensionLine records): no export with one drawn yet",
+        "DIMLINE of a DimensionLine record of another shape than the small sample's four (fields 0 to 7: 0, GUID, 1, 0, ten 1, ten 1, 1, 1)",
     ];
 
     sealed partial class Writer
@@ -571,6 +571,12 @@ public static partial class EdbModel
             // analysis-options saves, 2026-12-04). Which field picks another is not proven, so it is the first system.
             Heading("DIMENSION LINES");
             if (Records(s1, 35).FirstOrDefault() is { } grid) Line("DIMLINE", "DEFAULTSYSTEM", grid.Field("Name")!.Text);
+            // The dimension lines themselves (DimensionLine@2, section 4's fifth list): the measured points and where the
+            // line is drawn, in the Engine's DIMLINE words. ETABS 23.2's .$et of the small sample leaves its four out; they
+            // are given here so the Engine sees, keeps and deletes them (Ehab 2026-12-07, every-command bug 3).
+            if (s4?.Items is { Count: > EdbDimensionLines.ListIndex })
+                foreach (var d in Records(s4, EdbDimensionLines.ListIndex).Where(EdbDimensionLines.Proven))
+                    Line(["DIMLINE", .. EdbDimensionLines.Words(d)]);
             Heading("DEVELOPED ELEVATIONS");
             foreach (var e in S9?.Items?.Where(v => v.Kind == Kind.List && v.Items is not null).SelectMany(v => v.Items!).Where(v => v.Class == "DevelopedElevation") ?? [])
             {
