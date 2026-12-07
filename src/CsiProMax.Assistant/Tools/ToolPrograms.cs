@@ -31,8 +31,10 @@ public static class ToolPrograms
         ["add_wall_openings"] = new([Etabs, Safe], "wall openings", new Dictionary<string, string> { [Sap] = "draw the wall as the areas round the opening (add_walls / draw areas), as in SAP2000 itself" }),
         // SAP2000 26.3 has no dimension lines and no steel connection settings (its menus on the PC, pc-captures/sap-kinds-am,
         // 2026-12-06).
-        ["add_dimension_lines"] = new([Etabs, Safe], "dimension lines"),
-        ["delete_dimension_lines"] = new([Etabs, Safe], "dimension lines"),
+        // The Engine's dimension lines are ETABS's own objects: on a SAFE model the tool said so (SAFE every-command test,
+        // Ehab 2026-12-07), so they are hidden there too.
+        ["add_dimension_lines"] = new([Etabs], "dimension lines"),
+        ["delete_dimension_lines"] = new([Etabs], "dimension lines"),
         ["set_connection_preferences"] = new([Etabs], "Steel Connection Design"),
         // Pier and spandrel labels are for ETABS's shear wall design; SAP2000 and SAFE have none (edit-carry test).
         ["define_pier_spandrel"] = new([Etabs], "pier or spandrel labels"),
@@ -64,6 +66,33 @@ public static class ToolPrograms
         ["define_vehicle"] = new([Sap], "moving loads (vehicles)"),
         ["define_vehicle_class"] = new([Sap], "moving loads (vehicle classes)"),
         ["define_moving_case"] = new([Sap], "moving load cases"),
+        // SAP2000's own objects and forms: solids, cables, its foundation forms, its load and object tables and its .s2k.
+        // SAFE has none of them (its objects are slabs, beams, columns, walls, tendons and strips), so they are hidden on a
+        // SAFE model; ETABS keeps them as before (SAFE every-command test, Ehab 2026-12-07).
+        ["add_solids_between_areas"] = new([Etabs, Sap], "solid objects"),
+        ["convert_areas_to_solids"] = new([Etabs, Sap], "solid objects"),
+        ["extrude_areas_to_solids"] = new([Etabs, Sap], "solid objects"),
+        ["extrude_along_path"] = new([Etabs, Sap], "Extrude (frames and areas along a path)"),
+        ["switch_solid_faces"] = new([Etabs, Sap], "solid objects"),
+        ["set_cable_tendon_shape"] = new([Etabs, Sap], "cable objects or SAP2000's tendon shape form"),
+        ["draw_sap_object"] = new([Etabs, Sap], "SAP2000's own object kinds (cables, solids, links drawn as SAP2000 draws them)"),
+        ["draw_sap_foundation"] = new([Etabs, Sap], "SAP2000's foundation drawing forms", new Dictionary<string, string> { [Safe] = "draw the footing or mat as a slab with a footing or mat slab property (define_shell_type, add_slabs) and give it a soil support (add_soil_support)" }),
+        ["sap_foundation_properties"] = new([Etabs, Sap], "SAP2000's foundation properties"),
+        ["assign_sap_loads"] = new([Etabs, Sap], "SAP2000's load assignment tables"),
+        ["assign_sap_object_data"] = new([Etabs, Sap], "SAP2000's object assignment tables"),
+        ["save_model_s2k"] = new([Etabs, Sap], "SAP2000 .s2k file"),
+        // ETABS's and SAP2000's own items that answered "these objects are ETABS's own" or that SAFE 20 has no form for:
+        // links, braces (SAFE 20's frames are beams and columns, docs/SAFE-HANDOFF.md), Quick Draw Area and code lateral
+        // loads (ProgramTools.Chat gives SAFE no lateral tools). Hidden on a SAFE model (SAFE every-command test, Ehab 2026-12-07).
+        ["add_links"] = new([Etabs, Sap], "link objects", new Dictionary<string, string> { [Safe] = "support a slab or beam on springs instead (define_spring, assign_joint_data / assign_shell_data spring)" }),
+        ["assign_links"] = new([Etabs, Sap], "link objects"),
+        ["edit_links"] = new([Etabs, Sap], "link objects"),
+        ["define_link"] = new([Etabs, Sap], "link properties"),
+        ["add_braces"] = new([Etabs, Sap], "braces", new Dictionary<string, string> { [Safe] = "its frames are beams and columns (add_beams, add_columns)" }),
+        ["quick_area_around_point"] = new([Etabs, Sap], "Quick Draw Area around a point", new Dictionary<string, string> { [Safe] = "draw the slab by its corners (add_slabs)" }),
+        ["set_lateral_load"] = new([Etabs, Sap], "automatic seismic or wind loads"),
+        ["assign_shell_load_set"] = new([Etabs, Sap], "shell uniform load sets", new Dictionary<string, string> { [Safe] = "give the slab its uniform loads (assign_object_loads shell_uniform, set_loads)" }),
+        ["frame_section_to_sd"] = new([Etabs, Sap], "Section Designer sections"),
     };
 
     /// <summary>The tools listed here, for tests.</summary>

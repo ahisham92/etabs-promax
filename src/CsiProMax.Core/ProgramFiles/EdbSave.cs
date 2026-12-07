@@ -368,7 +368,7 @@ public static partial class EdbSave
         if (file.Program.StartsWith("SAFE", StringComparison.Ordinal))
         {
             var safe20 = file.Version.Trim() == "19.16";
-            foreach (var (what, _) in plan.Where(x => !(safe20 ? Safe20Writes(x.What) : SafeWrites(x.What))).ToList())
+            foreach (var (what, _) in plan.Where(x => !(safe20 ? Safe20Writes(x.What) || Safe20Derived(x.What) : SafeWrites(x.What))).ToList())
                 refused.Add($"{what} is not written into {file.Program.Trim()}{(safe20 ? " 20.1" : "")}'s own file by the Engine yet");
         }
         if (refused.Count > 0) return new Result(false, edits, refused);
@@ -793,6 +793,22 @@ public static partial class EdbSave
         + @"|^new beam .+ at .+: [^()]+( \(with its new joints\))?$|^new area .+ at .+: floor [^()]+ \(with its new corner joints\)$"
         + @"|^add strip |^move point .+, beam .+ relabelled |^move column .+ top at .+, now brace |^relabel [0-9]+ frames and [0-9]+ areas$|^remove the loads in pattern |^delete load (pattern|case) |^new frame .+: (release|modifiers) |^area .+: area spring |^joint .+: point spring |^(area|frame) .+: modifiers |^frame .+: release |^area .+: temperature |^delete combination |^slab property .+ thickness "
         + @"|^new column |^add wall property |^add (drop|footing|mat) slab property |^new area .+ at .+: (wall [^()]+ \(with its new corner joints\)|opening)$|^frame .+: (UNIFF|TRAPF) [123] in |^frame .+: point load ",
+        System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// The steps written into SAFE 20.1's own file that no SAFE 20.1 one-change save shows exactly, derived from the
+    /// nearest records of the file itself (Ehab 2026-12-07, the final push: "learn it from the saves; if no save shows it
+    /// exactly, derive it from the nearest saves and prove it by round trip"). Each step copies a record of the same class
+    /// and format the file already holds (a slab property of another type, a rebar size, a grid line, a story, a joint, a
+    /// group's members, a frame's angle, cardinal point or end offsets...), and the save then reads the whole file back:
+    /// every section byte for byte, and the model it holds against the Engine's, line by line, or the save is refused by
+    /// name. The SAFE every-command test (SafeEveryOptionTests) runs each one on SAFE 20.1's own files.
+    /// </summary>
+    public static bool Safe20Derived(string what) => Safe20DerivedStep.IsMatch(what);
+    static readonly System.Text.RegularExpressions.Regex Safe20DerivedStep = new(
+        @"^add (stiff|ribbed|waffle) slab property |^add rebar size |^add diaphragm |^add section cut |^add function |^mass source |^delete (shell property|material) "
+        + @"|^add (nonlinear static|hyperstatic) case |^convert combination |^load case .+: (do not run|run)$|^joint [^ ]+ at [^:]+$|^new area .+ at .+: wall opening in |^new null line |^slab line release on "
+        + @"|^add grid line |^add story |^rename story |^joint .+: free$|^frame .+: (angle|cardinal point|end offsets|temperature) |^group .+: [0-9]+ member\(s\) (added|taken out)$|^joint .+: ground displacement in ",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     static List<(string What, Action<EdbEdits> Step)> Plan(StructuralModel was, StructuralModel now, EdbModel.ObjectNames names, List<string> refused, List<string> edits, Dictionary<string, string> autos, Func<string, bool> outlined)

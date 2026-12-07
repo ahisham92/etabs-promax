@@ -1328,7 +1328,9 @@ public sealed partial class EdbEdits
         var patterns = List(LoadsSection, LoadPatternList, "load patterns");
         var patternIndex = patterns.FindIndex(p => p.Items![0].Text == pattern) + 1;
         if (patternIndex == 0) throw new InvalidDataException($"The model has no load pattern {pattern}.");
-        if (IsSafe20) { AddFrameDistributedLoad(frame, pattern, false, 6, 0, 1, value, value, false); return; }
+        // Uniform (UNIFF), as the Engine gives it: field 7 at 1, the field SAFE 20.1's own file is read by (SAFE every-command
+        // test, Ehab 2026-12-07: written as a trapezoid, it read back TRAPF where the Engine holds UNIFF).
+        if (IsSafe20) { AddFrameDistributedLoad(frame, pattern, false, 6, 0, 1, value, value, true); return; }
         var template = FrameLoad(Model) ?? (shapes is null ? null : FrameLoad(shapes));
         var load = template is null ? FirstFrameLoad() : Fresh(template);
         var f = load.Items!;
@@ -2282,15 +2284,18 @@ public sealed partial class EdbEdits
     public void SetDrawnCardinalPoint(string frame, int point)
     {
         if (point is < 1 or > 11) throw Refused($"cardinal point {point}");
-        var record = Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", 17);
-        if (record.Items![FOffset].Class is not null || record.Items[FCardinalFlag].Number != 0) throw Refused($"frame {frame}, copied with an insertion offset");
-        record.Field("CardinalPoint")!.Number = point;
+        var record = Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", FrameFormat);
+        // SAFE 20.1's frame (format 14) holds the same fields eight places earlier: they are found by name, and the flag
+        // is the byte after the cardinal point in both (SAFE every-command test, Ehab 2026-12-07).
+        var cardinal = record.Field("CardinalPoint")!;
+        if (record.Field("Offset")!.Class is not null || record.Items![record.Items.IndexOf(cardinal) + 1].Number != 0) throw Refused($"frame {frame}, copied with an insertion offset");
+        cardinal.Number = point;
         Changed();
     }
 
     /// <summary>A frame's cardinal point as the file holds it.</summary>
     public int CardinalPointOf(string frame)
-        => (int)Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", 17).Field("CardinalPoint")!.Number;
+        => (int)Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", FrameFormat).Field("CardinalPoint")!.Number;
 
 
     List<Value> PropertyList(string list, string what) => Model.Section(PropertiesSection).Field(list)?.Items ?? throw NoTemplate(what);
