@@ -65,12 +65,13 @@ static class SdbButtonTests
         yield return ("a dimension line drawn, then deleted", [
             ("add_dimension_lines", $$"""{"lines":[[{{N(x)}},{{N(y)}},{{N(x + 3)}},{{N(y)}}]]}"""),
             ("delete_dimension_lines", """{"numbers":[1]}""")]);
-        yield return ("a 2-joint link drawn, then reversed, its property set and edited", [
+        // SAP2000's own link drawing (draw_sap_object kind link; add_links, assign_links and edit_links are ETABS's and answer
+        // in SAP2000's words): no SAP2000 save shows a new link's .SDB records, so the save names it (0.4.113 SAP2000 report
+        // bugs 12, 13, Ehab 2026-12-07). The link property from define_link is one draw_sap_object finds.
+        yield return ("a 2-joint link drawn, then reversed", [
             ("define_link", """{"name":"BTN LINK","type":"Linear","dofs":{"U1":{"stiffness":1000}}}"""),
-            ("draw_sap_object", $$"""{"kind":"link","name":"BTN L1","points":[{{P(x, y, z)}},{{P(x + 1, y, z)}}]}"""),
-            ("reverse_objects", """{"kind":"link","objects":["BTN L1"]}"""),
-            ("assign_links", """{"links":["BTN L1"],"angle":30}"""),
-            ("edit_links", """{"links":["BTN L1"],"action":"divide","parts":2}""")]);
+            ("draw_sap_object", $$"""{"kind":"link","name":"BTN L1","property":"BTN LINK","points":[{{P(x, y, z)}},{{P(x + 1, y, z)}}]}"""),
+            ("reverse_objects", """{"kind":"link","objects":["BTN L1"]}""")]);
         // Its cable section defined first, as SAP2000's Define > Section Properties > Cable Sections does by area (kind M, 2026-12-06).
         var cableSteel = m.Materials.FirstOrDefault(q => q.Type.Equals("Steel", StringComparison.OrdinalIgnoreCase))?.Name ?? m.Materials[0].Name;
         yield return ("a cable drawn, then its shape set and its data assigned", [
@@ -81,7 +82,8 @@ static class SdbButtonTests
         yield return ("a tendon drawn, then its profile set", [
             ("define_tendon_section", $$"""{"name":"BTN TENDON","material":"{{m.Materials.FirstOrDefault(q => q.Type.Equals("Tendon", StringComparison.OrdinalIgnoreCase))?.Name ?? m.Materials[0].Name}}","strand_area":0.0001}"""),
             ("draw_sap_object", $$"""{"kind":"tendon","name":"BTN TEN","points":[{{P(x, y, z)}},{{P(x + 3, y, z)}}]}"""),
-            ("set_cable_tendon_shape", $$"""{"kind":"tendon","objects":["BTN TEN"],"points":[{{P(x, y, z)}},{{P(x + 1.5, y, z - 0.2)}},{{P(x + 3, y, z)}}]}""")]);
+            // A profile is its points and a segment type for each (0.4.113 SAP2000 report: the call lacked seg_types).
+            ("set_cable_tendon_shape", $$"""{"kind":"tendon","objects":["BTN TEN"],"points":[{{P(x, y, z)}},{{P(x + 1.5, y, z - 0.2)}},{{P(x + 3, y, z)}}],"seg_types":["Start of Tendon","Parabola Intermediate Point","Parabola End Point"]}""")]);
         yield return ("a solid drawn, then two faces switched", [
             ("draw_sap_object", $$"""{"kind":"solid","name":"BTN S1","points":[{{P(x, y, z)}},{{P(x + 1, y, z)}},{{P(x, y + 1, z)}},{{P(x + 1, y + 1, z)}},{{P(x, y, z + 1)}},{{P(x + 1, y, z + 1)}},{{P(x, y + 1, z + 1)}},{{P(x + 1, y + 1, z + 1)}}]}"""),
             ("switch_solid_faces", """{"objects":["BTN S1"],"face":1,"with":2}""")]);
@@ -102,9 +104,9 @@ static class SdbButtonTests
                 ("add_wall_openings", $$"""{"openings":[{"wall":{{w}},"from":{{N(length * 0.3)}},"sill":{{N(height * 0.3)}},"width":{{N(length * 0.4)}},"height":{{N(height * 0.4)}}}]}"""),
                 ("divide_walls_for_openings", $$"""{"objects":[{{w}}]}""")]);
         }
-        // A code's story forces are joint loads on the joints SAP2000 has, wherever its places round (D19011, 2026-12-06).
-        yield return ("a seismic and a wind code load", [
-            ("set_lateral_load", """{"name":"CPM-EQ","kind":"seismic","code":"ASCE 7-16"}"""),
+        // A code load is SAP2000's own auto lateral record, not story forces as joint loads (Ehab 2026-12-07): ASCE 7-16 wind
+        // is the code SAP2000's saves show whole (SdbLateralTests runs every code, the others refused by name).
+        yield return ("a wind code load", [
             ("set_lateral_load", """{"name":"CPM-W","kind":"wind","code":"ASCE 7-16"}""")]);
         // A new tendon or solid has no SAP2000 save showing its records yet, so the save refuses each by name
         // (every-command test 2026-12-06). The cable is drawn in "a cable drawn, then its shape set and its data assigned".
@@ -129,6 +131,9 @@ static class SdbButtonTests
         }
     }
 
+    /// <summary>The steps whose new object the .SDB save refuses by name, with what the refusal says.</summary>
+    static readonly (string Tool, string Says)[] RefusedByName = [("reverse_objects", "new link BTN L1 is not written")];
+
     static void Sequence(string model, (string Tool, string Args)[] steps)
     {
         var engine = Fresh(model, out var work);
@@ -141,6 +146,14 @@ static class SdbButtonTests
                 var args = given.Replace("\"__NEW_FLOORS__\"", string.Join(",", engine.Model.AreaAssigns.Select(x => x.Label + "@" + x.Story).Where(n => !before.Contains(n)).Select(n => $"\"{n}\"")));
                 var result = new CsiProMax.Tools.ModelTool(CsiProMax.Assistant.Tools.HandModel.Tools[tool]).Execute(new CsiProMax.ETABS.EtabsApp(engine), new CsiProMax.Tools.ToolArgs(JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(args)!));
                 if (result.IsError) throw new Exception($"{tool} failed: " + result.Text[..Math.Min(300, result.Text.Length)]);
+            }
+            // A sequence whose new object no SAP2000 save shows must be refused by that object's name, not written or dropped
+            // (a link drawn: 0.4.113 SAP2000 report bug 12, Ehab 2026-12-07).
+            if (RefusedByName.FirstOrDefault(r => steps.Any(x => x.Tool == r.Tool)) is { Tool: not null } expected)
+            {
+                try { engine.Save(); }
+                catch (Exception ex) when (ex.Message.Contains(expected.Says, StringComparison.Ordinal)) { return; }
+                throw new Exception($"saved, but no SAP2000 save shows {expected.Says}: " + engine.LastSave);
             }
             engine.Save();
             if (!engine.LastSave.StartsWith("Saved", StringComparison.Ordinal) || engine.LastSave.Contains("already holds", StringComparison.Ordinal)) throw new Exception("not saved: " + engine.LastSave);
@@ -304,6 +317,10 @@ static class SdbButtonTests
             var (text, failed) = (result.Text, result.IsError);
             // A form SAP2000 does not have (P-Delta Options, Live Load Reduction Factors, Spring Properties, Convert to SD Section) answers so and changes nothing.
             if (failed && tool is "define_pdelta" or "set_live_load_reduction" or "define_spring" or "define_pier_spandrel" or "set_connection_preferences" or "frame_section_to_sd" && text.Contains("SAP2000 has no", StringComparison.Ordinal)) return;
+            // ETABS's link, curve and relabel items answer in SAP2000's own words on its .SDB: links are drawn with
+            // draw_sap_object, and no SAP2000 26.3 save shows a curved frame or relabelled objects (0.4.113 SAP2000 report
+            // bugs 7 and 13, Ehab 2026-12-07).
+            if (failed && tool is "add_links" or "set_curve" or "relabel_objects" && text.Contains("SAP2000", StringComparison.Ordinal) && !text.Contains("ETABS", StringComparison.Ordinal)) return; // ETABS itself
             if (failed) throw new Exception("the command failed: " + text[..Math.Min(400, text.Length)]);
             // The input must really change the model (Ahmed 2026-12-06: "nothing to write" is no pass), and the change must
             // reach the .SDB: a save that finds the file already holding it dropped the change.

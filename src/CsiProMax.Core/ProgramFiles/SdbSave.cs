@@ -13,7 +13,7 @@ namespace CsiProMax.ProgramFiles;
 /// back, and its tables must be the Engine's, row for row: anything the writer does not make, or a read-back that differs,
 /// is named and nothing is written, so the caller falls back to the text file (.s2k) route.
 /// </summary>
-public static class SdbSave
+public static partial class SdbSave
 {
     /// <summary><paramref name="Saved"/> is the written file's model, read back: what the Engine holds from then on (what
     /// SAP2000 adds of itself with a change, such as the load case of a new pattern, is in it).</summary>
@@ -49,7 +49,8 @@ public static class SdbSave
         OneRowPerJoint(now);
         ColumnRebar(opened, target, now);
         OffsetsWithLength(was, now);
-        return Save(file, Path.GetFileNameWithoutExtension(source), was, now, output, shapes);
+        var codes = CodeLoads(target, was, now);
+        return Save(file, Path.GetFileNameWithoutExtension(source), was, now, output, codes, shapes);
     }
 
     static long EdbTendonKind(string type) => type.Trim().ToLowerInvariant() switch
@@ -220,12 +221,17 @@ public static class SdbSave
         return Save(file, Path.GetFileNameWithoutExtension(source), CsiTableText.Parse(SdbModel.S2k(file).Text), now, output);
     }
 
-    static Result Save(ProgramFile file, string title, Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now, string output, byte[]? shapes = null)
+    static Result Save(ProgramFile file, string title, Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now, string output,
+        List<(string What, Action<SdbEdits>? Step, string? Refusal)>? codes = null, byte[]? shapes = null)
     {
         var refused = new List<string>();
         var edits = new List<string>();
         var planned = AsExported(was, now);
         var plan = Plan(was, planned, refused, edits, out var addedPatterns);
+        // A pattern's seismic or wind code, after the pattern itself (SdbSave.Lateral.cs).
+        foreach (var (what, step, refusal) in codes ?? [])
+            if (step is null) refused.Add(refusal!);
+            else { plan.Add((what, step)); edits.Add(what); }
         if (refused.Count > 0) return new Result(false, edits, refused);
         if (plan.Count == 0) return new Result(false, edits, []);
 
@@ -433,7 +439,9 @@ public static class SdbSave
     {
         // A new frame or area gets SAP2000's own default rows too (design procedure, auto mesh, load transfer: button test
         // add_beams, add_walls on the pile model): keyed by the object where no definition key comes first.
-        string[] keys = ["SectionName", "Section", "Case", "Name", "Material", "MassSource", "Link", "Frame", "Area"];
+        // A solid property is keyed by its own name before its material: a new one of a material the file has gets
+        // SAP2000's colour Green (define_table_rows CPM-SOLID on P01 and D19011, 0.4.113 SAP2000 report bug 2, Ehab 2026-12-07).
+        string[] keys = ["SectionName", "Section", "Case", "Name", "SolidProp", "Material", "MassSource", "Link", "Frame", "Area"];
         string? KeyOf(Dictionary<string, string> r) => keys.FirstOrDefault(r.ContainsKey);
         var known = was.Values.SelectMany(rows => rows).SelectMany(r => keys.Where(r.ContainsKey).Select(k => k + "=" + r[k])).ToHashSet(StringComparer.Ordinal);
         var o = engine.ToDictionary(kv => kv.Key, kv => kv.Value.ToList(), StringComparer.OrdinalIgnoreCase);
@@ -1122,7 +1130,9 @@ public static class SdbSave
                         Do($"joint {j}: force {string.Join(" ", v.Select(N))} in {pattern}", e => e.AddJointForce(j, pattern, v));
                         break;
                     case "FRAME LOADS - POINT":
-                        if (S(r, "Type") != "Force" || S(r, "DistType") != "RelDist" || !S(r, "CoordSys").Equals("GLOBAL", StringComparison.OrdinalIgnoreCase) || !Directions.TryGetValue(S(r, "Dir"), out var dir)) { No($"frame point load {Row(r)}"); break; }
+                        // A point moment (assign_sap_loads on P01 and D19011, 0.4.113 SAP2000 report bug 3): no save shows its record.
+                        if (S(r, "Type") != "Force") { No($"point {S(r, "Type").ToLowerInvariant()} on frame {S(r, "Frame")} in {pattern} (Assign > Frame Loads > Point: no SAP2000 26.3 save shows a point {S(r, "Type").ToLowerInvariant()}'s record, only a gravity force at a relative distance)"); break; }
+                        if (S(r, "DistType") != "RelDist" || !S(r, "CoordSys").Equals("GLOBAL", StringComparison.OrdinalIgnoreCase) || !Directions.TryGetValue(S(r, "Dir"), out var dir)) { No($"frame point load {Row(r)}"); break; }
                         var f = S(r, "Frame"); var (at, force) = (D(r, "RelDist"), D(r, "Force"));
                         Do($"frame {f}: point force {N(force)} at {N(at)} in {pattern}", e => e.AddFramePointForce(f, pattern, at, force, dir));
                         break;
@@ -1144,6 +1154,23 @@ public static class SdbSave
             if (wasRebar.ContainsKey(name)) continue;
             var r = rows[0]; rows.ForEach(x => Handled("REBAR SIZES", x));
             Do($"add rebar size {name}", e => e.AddRebarSize(name, D(r, "Area"), D(r, "Diameter")));
+        }
+        // Joint patterns (Define > Joint Patterns), as PatternDef.SetPattern adds one (sap-writer x033: JP2 after Default;
+        // SdbEdits.AddJointPattern). A deleted one is refused by name: no save shows it (0.4.113 SAP2000 report bug 2,
+        // define_table_rows CPM-JPAT, Ehab 2026-12-07).
+        {
+            const string jp = "JOINT PATTERN DEFINITIONS";
+            var a = ByKey(was, jp, "Pattern");
+            var b = ByKey(now, jp, "Pattern");
+            foreach (var (name, r) in b)
+            {
+                Handled(jp, r);
+                if (a.TryGetValue(name, out var old)) { Handled(jp, old); if (Row(old) != Row(r)) No($"a change to joint pattern {name}"); continue; }
+                if (r.Keys.Any(k => !k.Equals("Pattern", StringComparison.OrdinalIgnoreCase) && !k.Equals("GUID", StringComparison.OrdinalIgnoreCase) && S(r, k).Length > 0)) { No($"joint pattern {name} ({Row(r)})"); continue; }
+                owned.Add(("Pattern", name));
+                Do($"add joint pattern {name}", e => e.AddJointPattern(name));
+            }
+            foreach (var (name, old) in a.Where(kv => !b.ContainsKey(kv.Key))) { Handled(jp, old); No($"deleting joint pattern {name} (Define > Joint Patterns: no SAP2000 26.3 save shows a joint pattern deleted)"); }
         }
         foreach (var (table, type, xKey, yKey) in new[] { ("FUNCTION - RESPONSE SPECTRUM - USER", "RS", "Period", "Accel"), ("FUNCTION - TIME HISTORY - USER", "TH", "Time", "Value") })
         {
@@ -1256,7 +1283,10 @@ public static class SdbSave
             var like = wasShells.Values.FirstOrDefault(o => S(o, "Type") == S(r, "Type") && S(o, "Material") == S(r, "Material") && S(o, "AreaType") == S(r, "AreaType"));
             var material = like is null ? S(r, "Material") : null;   // another material: sdb-buttons-2 Q11
             like ??= wasShells.Values.FirstOrDefault(o => S(o, "Type") == S(r, "Type") && S(o, "AreaType") == S(r, "AreaType"));
-            if (like is null || S(r, "Thickness") != S(r, "BendThick")) { No($"shell section {name}"); continue; }
+            // A shell section of a type the file has none of to copy (a Plate-Thick on P01, define_table_rows CPM-PLATE, 0.4.113
+            // SAP2000 report bug 2) is named with its type: no SAP2000 26.3 save shows one made from nothing.
+            if (like is null) { No($"shell section {name} ({S(r, "AreaType")}, {S(r, "Type")}; Define > Section Properties > Area Sections: the file has no {S(r, "Type")} section to copy and no SAP2000 26.3 save shows one made)"); continue; }
+            if (S(r, "Thickness") != S(r, "BendThick")) { No($"shell section {name} (membrane thickness {S(r, "Thickness")} and bending thickness {S(r, "BendThick")} differ: no SAP2000 26.3 save shows that)"); continue; }
             var from = S(like, "Section"); var t = D(r, "Thickness"); var colour = S(r, "Color");
             DoSection($"add shell section {name} {N(t)} like {from}{(material is null ? "" : " in " + material)}", e => e.AddShellSection(name, from, t, Color(colour), material));
         }
@@ -1468,9 +1498,41 @@ public static class SdbSave
             var lin = T(now, "LINK PROPERTY DEFINITIONS 02 - LINEAR").GroupBy(r => S(r, "Link")).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
             foreach (var (name, r) in ByKey(now, "LINK PROPERTY DEFINITIONS 01 - GENERAL", "Link"))
             {
-                if (a.TryGetValue(name, out var old)) { Handled("LINK PROPERTY DEFINITIONS 01 - GENERAL", r); Handled("LINK PROPERTY DEFINITIONS 01 - GENERAL", old); if (Row(old) != Row(r)) No($"a change to link property {name}"); continue; }
+                // Every row of the link in its type's own table (02 - Linear, 04 - Damper, 07 - Rubber Isolator ...).
+                var typeRows = now.Where(kv => kv.Key.StartsWith("LINK PROPERTY DEFINITIONS", StringComparison.OrdinalIgnoreCase) && !kv.Key.Equals("LINK PROPERTY DEFINITIONS 01 - GENERAL", StringComparison.OrdinalIgnoreCase))
+                    .SelectMany(kv => kv.Value.Where(x => S(x, "Link") == name).Select(x => (kv.Key, x))).ToList();
+                if (a.TryGetValue(name, out var old))
+                {
+                    Handled("LINK PROPERTY DEFINITIONS 01 - GENERAL", r); Handled("LINK PROPERTY DEFINITIONS 01 - GENERAL", old);
+                    var oldRows = was.Where(kv => kv.Key.StartsWith("LINK PROPERTY DEFINITIONS", StringComparison.OrdinalIgnoreCase) && !kv.Key.Equals("LINK PROPERTY DEFINITIONS 01 - GENERAL", StringComparison.OrdinalIgnoreCase))
+                        .SelectMany(kv => kv.Value.Where(x => S(x, "Link") == name).Select(x => (kv.Key, x))).ToList();
+                    var sameDirections = string.Join("\n", oldRows.Select(x => x.Key + ":" + Row(x.x)).Order(StringComparer.Ordinal)) == string.Join("\n", typeRows.Select(x => x.Key + ":" + Row(x.x)).Order(StringComparer.Ordinal));
+                    if (Row(old) != Row(r) || !sameDirections)
+                    {
+                        foreach (var (t, x) in typeRows.Concat(oldRows)) Handled(t, x);
+                        No($"a change to link property {name} (Define > Section Properties > Link/Support Properties: no SAP2000 26.3 save shows a link property changed)");
+                    }
+                    continue;
+                }
                 Handled("LINK PROPERTY DEFINITIONS 01 - GENERAL", r);
-                if (S(r, "LinkType") != "Linear") { No($"link property {name} ({S(r, "LinkType")})"); continue; }
+                // Only a linear link with SAP2000's own defaults for its mass, weight, inertias, P-delta and spring factors was
+                // in the saves (PropLink.SetLinear, sap-writer-z z004/z005): another type, or a mass or weight, is refused by
+                // name, once, with every row of it (define_table_rows CPM-SLRUB, CPM-SLDMP, CPM-SLLIN on P01 and D19011, 0.4.113
+                // SAP2000 report bug 2, Ehab 2026-12-07).
+                if (S(r, "LinkType") != "Linear")
+                {
+                    foreach (var (t, x) in typeRows) Handled(t, x);
+                    No($"link property {name} ({S(r, "LinkType")}; Define > Section Properties > Link/Support Properties: no SAP2000 26.3 save shows a {S(r, "LinkType")} link's .SDB records yet)");
+                    continue;
+                }
+                var notDefault = new[] { ("Mass", 0.0), ("Weight", 0), ("RotInert1", 0), ("RotInert2", 0), ("RotInert3", 0), ("PDM2I", 0), ("PDM2J", 0), ("PDM3I", 0), ("PDM3J", 0), ("DefLength", 1), ("DefArea", 1) }
+                    .Where(f => r.ContainsKey(f.Item1) && S(r, f.Item1).Length > 0 && (!double.TryParse(S(r, f.Item1), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) || v != f.Item2)).Select(f => $"{f.Item1} {S(r, f.Item1)}").ToList();
+                if (notDefault.Count > 0)
+                {
+                    foreach (var (t, x) in typeRows) Handled(t, x);
+                    No($"link property {name}'s {string.Join(", ", notDefault)} (Link/Support Property Data, Total Mass and Weight, P-Delta Parameters, Factors for Line and Area Springs: no SAP2000 26.3 save shows them set, only PropLink.SetLinear's defaults)");
+                    continue;
+                }
                 var linkDofs = lin.GetValueOrDefault(name) ?? [];
                 foreach (var d in linkDofs) Handled("LINK PROPERTY DEFINITIONS 02 - LINEAR", d);
                 var names = new[] { "U1", "U2", "U3", "R1", "R2", "R3" };
@@ -1634,9 +1696,19 @@ public static class SdbSave
     /// <summary>SAP2000's own objects the Engine makes but whose .SDB records no SAP2000 26.3 save has shown yet, with the
     /// menu that draws them: Define > Bridge Loads > Lanes (define_lane) wrote rows the .SDB writer has no records for, and the save named each row (every-command test on P01
     /// and D19011, 2026-12-06). Until a save of SAP2000's own shows them, each is refused by its name and menu.</summary>
+    /// Lanes were the first here; they are written since sap-kinds-am L01/L02 (PR 686, SdbEdits.AddLane), and left in this
+    /// list they were refused after being written (define_lane on P01 and D19011, 0.4.113 SAP2000 report bug 11, Ehab
+    /// 2026-12-07), so the list is empty until another such object comes.
+    /// Frame hinge properties and frequency dependent link properties have no save yet (define_table_rows CPM-FH1 and
+    /// CPM-FD1 on P01 and D19011, 0.4.113 SAP2000 report bug 2): each is refused once by its name, not row by row. The
+    /// tables are given by the start of their names.
     public static readonly (string What, string Menu, string Key, string[] Tables)[] UncapturedObjects =
     [
-        ("lane", "Define > Bridge Loads > Lanes", "Lane", ["LANE DEFINITION DATA"]),
+        ("frame hinge property", "Define > Section Properties > Hinge Properties", "HingeName", ["HINGES DEF "]),
+        ("frequency dependent link property", "Define > Section Properties > Frequency Dependent Links", "Link", ["LINK FREQUENCY DEPENDENT PROPERTIES"]),
+        // assign_sap_loads on P01 and D19011 (0.4.113 SAP2000 report bug 3): no save shows these loads' records.
+        ("ground displacement on joint", "Assign > Joint Loads > Displacements", "Joint", ["JOINT LOADS - GROUND DISPLACEMENT"]),
+        ("gravity load on frame", "Assign > Frame Loads > Gravity", "Frame", ["FRAME LOADS - GRAVITY"]),
     ];
 
     /// <summary>Each object of <see cref="UncapturedObjects"/> that differs between the file's tables and the Engine's: the
@@ -1648,7 +1720,7 @@ public static class SdbSave
         foreach (var (what, menu, key, tables) in UncapturedObjects)
         {
             var changed = new SortedDictionary<string, List<(string, Dictionary<string, string>)>>(StringComparer.Ordinal);
-            foreach (var table in tables)
+            foreach (var table in was.Keys.Union(now.Keys, StringComparer.OrdinalIgnoreCase).Where(t => tables.Any(p => t.StartsWith(p, StringComparison.OrdinalIgnoreCase))).Order(StringComparer.Ordinal))
             {
                 var (gone, added) = Diff(was.GetValueOrDefault(table) ?? [], now.GetValueOrDefault(table) ?? []);
                 foreach (var r in gone.Concat(added))
@@ -1670,6 +1742,9 @@ public static class SdbSave
     public static readonly (string Table, string Key, string What, string Save)[] NotWrittenNew =
     [
         ("CONNECTIVITY - TENDON", "Tendon", "tendon", "a tendon drawn between two joints (Draw > Draw Tendon) on a copy of the model"),
+        // A link drawn by draw_sap_object (0.4.113 SAP2000 report bugs 12, 13, Ehab 2026-12-07): SAP2000's own Quick Draw Link
+        // captures (sap2000-objects part 1) have its .$2k rows only, no .SDB, so its records are not known yet.
+        ("CONNECTIVITY - LINK", "Link", "link", "a link drawn between two joints (Draw > Draw 2 Joint Link) on a copy of the model"),
     ];
 
     /// <summary>Each new object or definition of the kinds above is refused by name; every row the Engine has for it (its
