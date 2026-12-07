@@ -1,0 +1,12 @@
+proof: each defs-I .EDB reopened in ETABS 23.2 through the API (File.OpenFile), not saved again; counts read after open
+I01-links.EDB: OpenFile 0; frame sections 129, link props 9, load cases 3, load patterns 2
+I02-hinges.EDB: OpenFile 0; frame sections 129, link props 1, load cases 3, load patterns 2
+I03-functions-th.EDB: OpenFile 0; frame sections 129, link props 1, load cases 3, load patterns 2
+I04-functions-rs.EDB: OpenFile 0; frame sections 129, link props 1, load cases 3, load patterns 2
+I05-functions-other.EDB: OpenFile 0; frame sections 129, link props 1, load cases 3, load patterns 2
+I06-auto-loads.EDB: OpenFile 0; frame sections 129, link props 1, load cases 7, load patterns 6
+I07-load-cases.EDB: OpenFile 0; frame sections 129, link props 1, load cases 8, load patterns 2
+I08-sections.EDB: OpenFile 0; frame sections 129, link props 1, load cases 3, load patterns 2
+I09-design.EDB: OpenFile 0; frame sections 129, link props 1, load cases 3, load patterns 2
+I10-trapezoid-table-route.EDB: OpenFile 0; frame sections 127, link props 1, load cases 3, load patterns 2
+I10-trapezoid.EDB: OpenFile 0; frame sections 130, link props 1, load cases 3, load patterns 2

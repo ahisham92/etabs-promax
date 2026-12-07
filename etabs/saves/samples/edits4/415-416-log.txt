@@ -1,0 +1,26 @@
+copy 412 -> 415; OpenFile = 0
+415 sent existing SD2 rows + 'SD3,C40' and 'Frame,SD3,Rect1,C40,0,0,0,0.3,0.3,No'; Set 0/0 Apply=0 e0 w1 | DETAILED LOG ********** /  /  / *** Warning Message 1 *** / Table name:  FRAME SECTION PROPERTY DEFINITIONS - SECTION DESIGNER / Field name:  CONCRETE COLUMN DESIGNED? / Record:  2 / The Concrete Column Designed? field is blank; default value is used /  / Frame Section Property Definitions - Section Designer Table:  2 of 2 records successfully read / Section Designer Shapes - Concrete Rectangle Table:  2 of 2 records successfully read / 
+# Frame Section Property Definitions - Section Designer
+Name,Base Material,Design Type,Concrete Column Designed?,Notional Size Type,Notional Auto Factor,Notional User Size,Area Modifier,As2 Modifier,As3 Modifier,J Modifier,I22 Modifier,I33 Modifier,Mass Modifier,Weight Modifier,Color,GUID,Notes
+SD2,C40,Concrete Column,No,Auto,1,,1,1,1,1,1,1,1,1,Magenta,01604161-e175-4de1-af5f-760bc52948c4,
+SD3,C40,Concrete Column,No,Auto,1,,1,1,1,1,1,1,1,1,Cyan,fca05aeb-9aa6-4398-8069-6ef907a6568b,
+# Section Designer Shapes - Concrete Rectangle
+Section Type,Section Name,Shape Name,Material,X Center,Y Center,Rotation,Height,Width,Reinforcing?,Rebar Material,Rebar Shape,Color,Z Order
+Frame,SD2,Rect1,C40,0,0,0,0.4,0.4,No,,,Black,1
+Frame,SD3,Rect1,C40,0,0,0,0.3,0.3,No,,,Black,1
+
+415 Save = 0
+416 Save as resave (no change) = 0
+reopen 416 = 0
+after reopen 416:
+# Frame Section Property Definitions - Section Designer
+Name,Base Material,Design Type,Concrete Column Designed?,Notional Size Type,Notional Auto Factor,Notional User Size,Area Modifier,As2 Modifier,As3 Modifier,J Modifier,I22 Modifier,I33 Modifier,Mass Modifier,Weight Modifier,Color,GUID,Notes
+SD2,C40,Concrete Column,No,Auto,1,,1,1,1,1,1,1,1,1,Magenta,01604161-e175-4de1-af5f-760bc52948c4,
+SD3,C40,Concrete Column,No,Auto,1,,1,1,1,1,1,1,1,1,Cyan,fca05aeb-9aa6-4398-8069-6ef907a6568b,
+# Section Designer Shapes - Concrete Rectangle
+Section Type,Section Name,Shape Name,Material,X Center,Y Center,Rotation,Height,Width,Reinforcing?,Rebar Material,Rebar Shape,Color,Z Order
+Frame,SD2,Rect1,C40,0,0,0,0.4,0.4,No,,,Black,1
+Frame,SD3,Rect1,C40,0,0,0,0.3,0.3,No,,,Black,1
+
+SD2 GetSectProps ret 0 A 0.16 I33 0.0021333333333333343
+SD3 GetSectProps ret 0 A 0.09 I33 0.0006750000000000001

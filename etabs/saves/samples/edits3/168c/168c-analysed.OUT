@@ -1,0 +1,69 @@
+
+
+ ETABS Plus 64-bit 23.2.0 Build 4400 (Analysis Build 10002/64)                  
+ File: C:\Users\amitwally\Down...er (9)\etabs-block\edits3-168\168c-analysed.OUT
+                                                                     
+                                                                       
+
+ 3, CONSTR = RIGID, DOF = U1 U2 R3
+
+                     LOCAL COORDINATE SYSTEM FOR CONSTRAINT MASTER
+  GLOBAL          U1          U2          U3          R1          R2          R3
+     X      1.000000     .000000     .000000    1.000000     .000000     .000000
+     Y       .000000    1.000000     .000000     .000000    1.000000     .000000
+     Z       .000000     .000000    1.000000     .000000     .000000    1.000000
+
+                     TRANSLATIONAL MASS AND MASS MOMENTS OF INERTIA
+                  U1          U2          U3          R1          R2          R3
+           27.475912   27.475912     .000000     .000000     .000000  4.3021E+08
+
+                     CENTER OF MASS
+  GLOBAL          U1          U2          U3
+     X      4013.715    4013.715    3445.968
+     Y      4046.029    4046.029    3116.225
+     Z      6500.000    6500.000    6500.000
+
+ D I S P L A C E M E N T   D E G R E E S   O F   F R E E D O M
+
+         (A) = Active DOF, equilibrium equation
+         (-) = Restrained DOF, reaction computed
+         (+) = Constrained DOF
+         (>) = External substructure DOF
+         ( ) = Null DOF
+
+  JOINTS              UX  UY  UZ  RX  RY  RZ
+       1               -   -   -   -   -   -
+       2               A   A   A   A   A   A
+       3               -   -   -   -   -   -
+       4               A   A   A   A   A   A
+       5               -   -   -   -   -   -
+       6               A   A   A   A   A   A
+       7               -   -   -   A   A   A
+       8               A   A   A   A   A   A
+       9               -   -   -   -   -   -
+      10               A   A   A   A   A   A
+      11               -   -   -   -   -   -
+      12               A   A   A   A   A   A
+      13               -   -   -   -   -   -
+      14               A   A   A   A   A   A
+      15               -   -   -   -   -   -
+      16               A   A   A   A   A   A
+      17               -   -   -   -   -   -
+      18               A   A   A   A   A   A
+      19 TO      20    +   +   A   A   A   +
+      21               A   A   A   A   A   A
+      22 TO      23    +   +   A   A   A   +
+      24 TO      29    A   A   A   A   A   A
+      30               +   +   A   A   A   +
+      31                                    
+      28 TO      32    A   A   A   A   A   A
+      33 TO      36    +   +               +
+      37 TO      38    +   +   -   -   -   +
+     ~39               -   -   -   -   -   -
+     ~40 TO     ~42    A   A   A   A   A   A
+     ~43               -   -   -   -   -   -
+     ~44 TO     ~48    A   A   A   A   A   A
+    NULL                                    
+
+  CONSTRAINTS         U1  U2  U3  R1  R2  R3
+ 2       TO 3          A   A               A
