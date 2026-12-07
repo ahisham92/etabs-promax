@@ -594,8 +594,11 @@ public static class S2kWriter
                 case "POINTF" or "POINTM":
                 {
                     var rel = T("RDIST", 0.5);
-                    framePoints.Add(Row(("Frame", frame), ("LoadPat", load.Pattern), ("CoordSys", CoordSys(dir)), ("Type", type.Equals("POINTM", StringComparison.OrdinalIgnoreCase) ? "Moment" : "Force"),
-                        ("Dir", Direction(dir)), ("DistType", "RelDist"), ("RelDist", N(rel)), ("AbsDist", N(rel * lengths[frame])), ("Force", N(E2kText.Value(load.Tokens, "MVAL") is null ? T("FVAL") : T("MVAL")))));
+                    // A point moment's value is in SAP2000's Moment field, not Force (its Frame Loads - Point table has both:
+                    // D19011 dump; 0.4.113 SAP2000 report bug 3, Ehab 2026-12-07).
+                    var isMoment = type.Equals("POINTM", StringComparison.OrdinalIgnoreCase);
+                    framePoints.Add(Row(("Frame", frame), ("LoadPat", load.Pattern), ("CoordSys", CoordSys(dir)), ("Type", isMoment ? "Moment" : "Force"),
+                        ("Dir", Direction(dir)), ("DistType", "RelDist"), ("RelDist", N(rel)), ("AbsDist", N(rel * lengths[frame])), (isMoment ? "Moment" : "Force", N(E2kText.Value(load.Tokens, "MVAL") is null ? T("FVAL") : T("MVAL")))));
                     continue;
                 }
                 case "TRAPF":

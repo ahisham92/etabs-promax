@@ -1152,11 +1152,11 @@ public static partial class SdbSave
                         Do($"joint {j}: force {string.Join(" ", v.Select(N))} in {pattern}", e => e.AddJointForce(j, pattern, v));
                         break;
                     case "FRAME LOADS - POINT":
-                        // A point moment (assign_sap_loads on P01 and D19011, 0.4.113 SAP2000 report bug 3): no save shows its record.
-                        if (S(r, "Type") != "Force") { No($"point {S(r, "Type").ToLowerInvariant()} on frame {S(r, "Frame")} in {pattern} (Assign > Frame Loads > Point: no SAP2000 26.3 save shows a point {S(r, "Type").ToLowerInvariant()}'s record, only a gravity force at a relative distance)"); break; }
-                        if (S(r, "DistType") != "RelDist" || !S(r, "CoordSys").Equals("GLOBAL", StringComparison.OrdinalIgnoreCase) || !Directions.TryGetValue(S(r, "Dir"), out var dir)) { No($"frame point load {Row(r)}"); break; }
-                        var f = S(r, "Frame"); var (at, force) = (D(r, "RelDist"), D(r, "Force"));
-                        Do($"frame {f}: point force {N(force)} at {N(at)} in {pattern}", e => e.AddFramePointForce(f, pattern, at, force, dir));
+                        // A point force or moment along a global direction (a point moment: assign_sap_loads on P01 and D19011,
+                        // 0.4.113 SAP2000 report bug 3, Ehab 2026-12-07; SdbEdits.AddFramePointForce says where it comes from).
+                        if (S(r, "Type") is not ("Force" or "Moment") || S(r, "DistType") != "RelDist" || !S(r, "CoordSys").Equals("GLOBAL", StringComparison.OrdinalIgnoreCase) || !Directions.TryGetValue(S(r, "Dir"), out var dir) || dir is not (4 or 5 or 6 or 10)) { No($"frame point load {Row(r)} (Assign > Frame Loads > Point: only a force or moment along global X, Y, Z or gravity at a relative distance is derived from the saves)"); break; }
+                        var f = S(r, "Frame"); var isMoment = S(r, "Type") == "Moment"; var (at, force) = (D(r, "RelDist"), D(r, isMoment && S(r, "Moment").Length > 0 ? "Moment" : "Force"));
+                        Do($"frame {f}: point {(isMoment ? "moment" : "force")} {N(force)} at {N(at)} in {pattern}", e => e.AddFramePointForce(f, pattern, at, force, dir, isMoment));
                         break;
                     default:
                         if (S(r, "Type") != "Temperature" || S(r, "JtPattern") is { Length: > 0 } jp && jp != "None") { No($"frame temperature load {Row(r)}"); break; }
