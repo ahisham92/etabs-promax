@@ -1,0 +1,11 @@
+SAP2000 26.3 request 09 (one-change saves on fresh copies of S00-26.sdb), API, model's own units (kN-m; frame 41 joint 76 at 10.8,10.8,0). 12/5/2026 2:41:50 PM
+N01: OpenFile 0 (N01.sdb); PointObj.AddCartesian(100,100,0) 0 joint 26; FrameObj.AddByPoint(26,76,C1300D) 0 frame 1; File.Save N01.sdb 0; .$2k True (5 s)
+N02: OpenFile 0 (N02.sdb); FrameObj.AddByCoord(100,100,0,100,100,3,C1300D) 0 frame 1 joints 26,30; File.Save N02.sdb 0; .$2k True (5 s)
+N03: OpenFile 0 (N03.sdb); FrameObj.AddByCoord(100,100,0,104,100,3,C1300D) 0 frame 1 joints 26,30; File.Save N03.sdb 0; .$2k True (4 s)
+N04: OpenFile 0 (N04.sdb); FrameObj.AddByCoord(100,100,3,100,100,0,C1300D) 0 frame 1 joints 26,30; File.Save N04.sdb 0; .$2k True (4 s)
+N05: OpenFile 0 (N05.sdb); AreaObj.AddByCoord(4 corners,C50 0.600) 0 area 35 joints 26,30,33,34; File.Save N05.sdb 0; .$2k True (4 s)
+N06: OpenFile 0 (N06.sdb); AreaObj.AddByCoord(4 corners,C50 0.600) 0 area 35 joints 26,30,33,34; File.Save N06.sdb 0; .$2k True (4 s)
+N07: OpenFile 0 (N07.sdb); AreaObj.AddByCoord(3 corners,C50 0.600) 0 area 35 joints 26,30,33; File.Save N07.sdb 0; .$2k True (4 s)
+N08: OpenFile 0 (N08.sdb); frame 41 was I 76 J 4644; EditFrame.ChangeConnectivity(41,4644,76) 0; now I 4644 J 76; File.Save N08.sdb 0; .$2k True (4 s)
+N09: OpenFile 0 (N09.sdb); area 10 joints 147,22,131,184 prop C50 0.600; AreaObj.Delete(10) 0; AddByPoint(reversed 184,131,22,147) 0 new name 10; File.Save N09.sdb 0; .$2k True (4 s)
+N10: OpenFile 0 (N10.sdb); first area with a lone corner = 117 (joint 74, checked 25); AreaObj.Delete(117) 0; joint 74 still in point list: True; File.Save N10.sdb 0; .$2k True (5 s)

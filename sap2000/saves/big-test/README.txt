@@ -1,0 +1,3 @@
+Versions (first bytes of each .sdb): Boat ramp 2x2_1000ss (170TK) 26.0.0 (98,696 B); Zamzam St. Rev 2 16.0.1 (18.6 MB); L-shape-right-RAFT-4 16.1.0 (45.5 MB); D19011-KOB-SC-27020219 - Concrete + Steel Cantilver Rev 8 20.0.0 (1,925,250 B); Jefaira Type A REV-final 23.3.1 (281,155 B); Jefaira Type B REV-01 23.3.1 (222,957 B); 3D -07-part-1-V.5 17.3.0 (dropped, Ahmed: nothing before 20); Chiller Plant - R 16 (v16 or older, SAP2000 26.3 refuses it); B00-pile-26 26.3.0.
+Largest at version 20 or newer and under 50 MB: D19011 (20.0.0). Copied to models\D19011.sdb.
+3D-07: the S00 attempt was dropped after Ahmed's 08:59 rule; its copy was closed without saving and nothing was kept in sap-saves\3D-07.
