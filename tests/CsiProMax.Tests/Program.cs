@@ -1171,6 +1171,7 @@ foreach (var (name, body) in WallOpeningTests.All()) Test(name, body);
 foreach (var (name, body) in WorkspaceFileTests.All()) Test(name, body);
 foreach (var (name, body) in AssignTablesTests.All()) Test(name, body);
 foreach (var (name, body) in SapOtherObjectsTests.All()) Test(name, body);
+foreach (var (name, body) in SapFoundationsTests.All()) Test(name, body);
 foreach (var (name, body) in DefineTablesTests.All()) Test(name, body);
 foreach (var (name, body) in SapLoadTablesTests.All()) Test(name, body);
 foreach (var (name, body) in SapObjectLoadsTests.All()) Test(name, body);

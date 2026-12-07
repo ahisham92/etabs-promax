@@ -236,9 +236,9 @@ public static class PropertyTools
         new("set_cable_tendon_shape", CableTendonShapeText, CableTendonShapeSchema, Ask.Changes, CableTendonShape, CableTendonShapeSays),
         new("extrude_areas_to_solids",
             "SAP2000's Edit > Extrude > Extrude Areas to Solids: each four-sided area (label@story) becomes 'number' solids with 'property' (a solid property; default the first). " +
-            "mode linear (the Linear tab, User Defined): each solid's top is its bottom moved by dx, dy, dz. mode normal (the Linear tab, Normal to Area Surface): plus_number solids of plus_thickness along the area's local +3 axis and minus_number of minus_thickness along -3 (defaults 0.125 and 1 each). mode radial (the Radial tab): each step turns 'angle' degrees about a line parallel to 'axis' (X, Y or Z) through (cx, cy, cz), rising total_rise along it over all the steps. " +
+            "mode linear (the Linear tab, User Defined): each solid's top is its bottom moved by dx, dy, dz. mode normal (the Linear tab, Normal to Area Surface): plus_number solids of plus_thickness along the area's local +3 axis and minus_number of minus_thickness along -3 (defaults 0.125 and 1 each). mode radial (the Radial tab): each step turns 'angle' degrees about a line parallel to 'axis' (X, Y or Z) through (cx, cy, cz), rising total_rise along it over all the steps. mode path (the Advanced tab): one solid per step of 'path' [[x, y, z], ...], each point after the first being where the area moves to, less the first. " +
             "delete_source (Delete Source) takes the areas off after. The solids go into the .s2k as SAP2000's.",
-            """{"type":"object","required":["areas"],"properties":{"areas":{"type":"array","items":{"type":"string"}},"mode":{"type":"string","enum":["linear","normal","radial"]},"plus_thickness":{"type":"number"},"plus_number":{"type":"integer"},"minus_thickness":{"type":"number"},"minus_number":{"type":"integer"},"dx":{"type":"number"},"dy":{"type":"number"},"dz":{"type":"number"},"number":{"type":"integer"},"axis":{"type":"string","enum":["X","Y","Z"]},"cx":{"type":"number"},"cy":{"type":"number"},"cz":{"type":"number"},"angle":{"type":"number"},"total_rise":{"type":"number"},"property":{"type":"string"},"delete_source":{"type":"boolean"}}}""",
+            """{"type":"object","required":["areas"],"properties":{"areas":{"type":"array","items":{"type":"string"}},"mode":{"type":"string","enum":["linear","normal","radial","path"]},"path":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"plus_thickness":{"type":"number"},"plus_number":{"type":"integer"},"minus_thickness":{"type":"number"},"minus_number":{"type":"integer"},"dx":{"type":"number"},"dy":{"type":"number"},"dz":{"type":"number"},"number":{"type":"integer"},"axis":{"type":"string","enum":["X","Y","Z"]},"cx":{"type":"number"},"cy":{"type":"number"},"cz":{"type":"number"},"angle":{"type":"number"},"total_rise":{"type":"number"},"property":{"type":"string"},"delete_source":{"type":"boolean"}}}""",
             Ask.Changes, ExtrudeAreasToSolids, a => $"Extrude {a.Texts("areas").Count} areas to solids"),
         new("convert_areas_to_solids",
             "SAP2000's Edit > Extrude > Convert Areas To Solids: each four-sided area (label@story) becomes two solids through its section's thickness, split at its mid-surface, with 'property' (a solid property; default the first, as SAP2000 asks none) and edges constrained; the area goes.",
@@ -256,6 +256,20 @@ public static class PropertyTools
             "SAP2000's Draw > Draw/Edit General Reference Line: a named reference line through plan points [[x, y], ...] (two or more), with coord_sys (GLOBAL), max_segment_length (Maximum Segment Length; default 3 m), max_angle (Maximum Subtended Angle; 5), color (Magenta) and visible. The same name again replaces it; delete takes it off. With no name, lists the lines. Kept in SAP2000's General Reference Line tables, so it goes into the .s2k and comes back.",
             """{"type":"object","properties":{"name":{"type":"string"},"points":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"coord_sys":{"type":"string"},"max_segment_length":{"type":"number"},"max_angle":{"type":"number"},"color":{"type":"string"},"visible":{"type":"boolean"},"delete":{"type":"boolean"}}}""",
             Ask.Changes, GeneralReferenceLine, a => a.Flag("delete") ? $"Delete reference line {a.Text("name")}" : $"Draw reference line {a.Text("name")}"),
+        new("draw_sap_foundation",
+            "SAP2000's Draw > Draw Isolated Foundation (kind isolated: a footing at each point [x, y, z], turned 'rotation' degrees about Z) and Draw > Draw Strip Foundation (kind strip: one footing through the column points in order, on one straight line). " +
+            "The footing is the property's values: material (default 4000Psi), lx and ly (isolated: total length and width, default 4 m and 4 m), ly, l1 and l2 (strip: total width, left and right cantilevers, default 4.5, 2.5 and 2.5 m), thickness (1 m), mesh_size (Max Mesh Size, 1 m) and ks (the first soil layer's Ks, 18000 kN/m3), in the model's units. " +
+            "Or name a 'property' of Define > Foundation Properties. It becomes the objects SAP2000 generates: shells T<thickness> half the thickness below the point, compression-only area springs, spider frames FOUND_RECT-n and an FFIX-1 link from the point down; they go into the .s2k as SAP2000's.",
+            """{"type":"object","required":["kind","points"],"properties":{"kind":{"type":"string","enum":["isolated","strip"]},"property":{"type":"string","description":"A foundation property (sap_foundation_properties) whose values are used; values given here win."},"points":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"material":{"type":"string"},"lx":{"type":"number"},"ly":{"type":"number"},"l1":{"type":"number"},"l2":{"type":"number"},"thickness":{"type":"number"},"mesh_size":{"type":"number"},"ks":{"type":"number"},"rotation":{"type":"number"}}}""",
+            Ask.Changes, DrawSapFoundation, a => a.Text("kind") == "strip" ? "Draw a strip foundation" : $"Draw {a.Items("points").Count()} isolated footings"),
+        new("sap_foundation_properties",
+            "SAP2000's Define > Foundation Properties: lists the foundation properties (Isolated Footing and Combined Footing types); 'set' adds or changes one ({name, type, material, lx, ly, l1, l2, t, mesh_size, soil_cover, layers: [[thickness, Ks, shear factor], ...]}, in m and kN; 'was' renames), 'delete' takes one off by name. SAP2000's .s2k holds no rows of them, so the Engine keeps them with its model.",
+            """{"type":"object","properties":{"set":{"type":"object"},"was":{"type":"string"},"delete":{"type":"string"}}}""",
+            Ask.Changes, SapFoundationProperties, a => a.TryGetProperty("delete", out _) ? $"Delete foundation property {a.Text("delete")}" : a.TryGetProperty("set", out _) ? "Set a foundation property" : "List the foundation properties"),
+        new("extrude_along_path",
+            "SAP2000's Edit > Extrude, Advanced tab (Define Extrusion Path): what points (each [x, y, z]) to frames, or lines (each [x1, y1, z1, x2, y2, z2]) to areas, along 'path' [[x, y, z], ...]: each path point after the first is where the object moves to, less the first, and each step makes one frame or area with 'section' (a frame section for points, an area section for lines). Twist, skew and scale are not taken.",
+            """{"type":"object","required":["what","path","section"],"properties":{"what":{"type":"string","enum":["points","lines"]},"points":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"lines":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"path":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"section":{"type":"string"}}}""",
+            Ask.Changes, ExtrudeAlongPath, a => $"Extrude {a.Text("what")} along a path"),
         new("switch_solid_faces",
             "SAP2000's Assign > Solid > Switch Faces (Modify Solid Faces): the solids' corners renumbered so face and with (1 to 6) change places; move (default true) moves the face assignments (surface springs) with their face.",
             """{"type":"object","required":["objects","face","with"],"properties":{"objects":{"type":"array","items":{"type":"string"}},"face":{"type":"integer"},"with":{"type":"integer"},"move":{"type":"boolean"}}}""",
@@ -688,6 +702,113 @@ public static class PropertyTools
         return new JsonObject { ["drawn"] = made, ["kind"] = kind, ["property"] = prop };
     }
 
+    private static List<double[]> Path(JsonElement a) =>
+        a.TryGetProperty("path", out var p) && p.ValueKind == JsonValueKind.Array
+            ? p.EnumerateArray().Select(x => x.ValueKind == JsonValueKind.Array ? x.EnumerateArray().Select(v => v.GetDouble()).ToArray() : []).ToList()
+            : throw new ToolInputException("Give the extrusion path: [[x, y, z], ...], two points or more.");
+
+    private static List<double[]> Triples(JsonElement a, string key, int size) =>
+        a.TryGetProperty(key, out var p) && p.ValueKind == JsonValueKind.Array
+            ? p.EnumerateArray().Select(x => x.ValueKind == JsonValueKind.Array ? x.EnumerateArray().Select(v => v.GetDouble()).ToArray() : []).Select(x => x.Length == size ? x : throw new ToolInputException($"Each of {key} has {size} numbers.")).ToList()
+            : [];
+
+    private static OfflineEtabs SapEngine(ICsiLink e, string what)
+    {
+        var link = e as OfflineEtabs ?? throw new ToolInputException($"This is the Engine's {what}; in a live SAP2000 use its own menu.");
+        if (link.Model.Target != "sap2000") throw new ToolInputException($"{what} is SAP2000's: the model is for {link.Model.Target}.");
+        return link;
+    }
+
+    private static JsonNode DrawSapFoundation(JsonElement a, ICsiLink e)
+    {
+        var kind = a.Text("kind");
+        var link = SapEngine(e, kind == "strip" ? "Draw Strip Foundation" : "Draw Isolated Foundation");
+        var points = Triples(a, "points", 3);
+        // SAP2000 26.3's form defaults are in kN and m (pictures A0b, B0a); in the model's units here.
+        var u = link.Model.Units;
+        double lm = ModelUnits.LengthM(u.Length) ?? 1, fk = ModelUnits.ForceKn(u.Force) ?? 1;
+        // The property's values (kept in m and kN), else SAP2000's defaults of a new property of the type.
+        var type = kind == "strip" ? "Combined Footing" : "Isolated Footing";
+        var name = a.Text("property");
+        var prop = name.Length == 0 ? SapFoundations.Default(type)
+            : SapFoundations.Properties(link.Model).Find(r => r.GetValueOrDefault("Name") == name) ?? throw new ToolInputException($"There is no foundation property '{name}' (Define > Foundation Properties).");
+        if (prop.GetValueOrDefault("Type") != type) throw new ToolInputException($"{name} is a {prop.GetValueOrDefault("Type")} property: Draw {(kind == "strip" ? "Strip" : "Isolated")} Foundation takes a{(kind == "strip" ? " Combined" : "n Isolated")} Footing one.");
+        static double Si(Dictionary<string, string> r, string k, double d) => double.TryParse(r.GetValueOrDefault(k), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : d;
+        double L(string key, string field, double metres) => a.TryGetProperty(key, out _) ? a.Number(key) : Si(prop, field, metres) / lm;
+        var layer1 = (prop.GetValueOrDefault("Layers") ?? "").Split(';')[0].Split(',');
+        var ksSi = layer1.Length > 1 && double.TryParse(layer1[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var k1) ? k1 : 18000;
+        var ks = a.TryGetProperty("ks", out _) ? a.Number("ks") : ksSi / fk * lm * lm * lm;
+        var material = a.Text("material", prop.GetValueOrDefault("Material") ?? "4000Psi");
+        return Core(() => link.Edit(m =>
+        {
+            var (now, said) = kind == "strip"
+                ? SapFoundations.DrawStrip(m, points, new SapFoundations.Strip(material, L("ly", "Ly", 4.5), L("l1", "L1", 2.5), L("l2", "L2", 2.5), L("thickness", "T", 1), L("mesh_size", "MeshSize", 1), ks))
+                : SapFoundations.DrawIsolated(m, points, new SapFoundations.Isolated(material, L("lx", "Lx", 4), L("ly", "Ly", 4), L("thickness", "T", 1), L("mesh_size", "MeshSize", 1), ks), a.Number("rotation", 0));
+            SapFoundations.Take(m, now);
+            return (JsonNode)new JsonObject { ["made"] = said };
+        }));
+    }
+
+    private static JsonNode SapFoundationProperties(JsonElement a, ICsiLink e)
+    {
+        var link = SapEngine(e, "Define > Foundation Properties");
+        JsonNode List(StructuralModel m) => new JsonObject { ["properties"] = new JsonArray(SapFoundations.Properties(m).Select(r => (JsonNode)new JsonObject(r.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)JsonValue.Create(kv.Value))))).ToArray()) };
+        var del = a.Text("delete");
+        if (!a.TryGetProperty("set", out var set) && del.Length == 0) return List(link.Model);
+        return Core(() => link.Edit(m =>
+        {
+            var rows = (m.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase)).TryGetValue(SapFoundations.PropertyTable, out var have) ? have : m.DefinitionTables[SapFoundations.PropertyTable] = [];
+            if (del.Length > 0) { if (rows.RemoveAll(r => r.GetValueOrDefault("Name") == del) == 0) throw new ToolInputException($"There is no foundation property '{del}'."); return List(m); }
+            if (set.ValueKind != JsonValueKind.Object) throw new ToolInputException("set is the property's values: {name, type, ...}.");
+            var type = set.Text("type", "Isolated Footing");
+            if (type is not ("Isolated Footing" or "Combined Footing")) throw new ToolInputException("The Engine draws Isolated Footing and Combined Footing properties (SAP2000's shallow footings); pile groups, piers and shafts are not in it.");
+            var row = SapFoundations.Default(type);
+            var name = set.Text("name", row["Name"]).Trim();
+            if (name.Length == 0) throw new ToolInputException("Give the property a name.");
+            row["Name"] = name;
+            static string N(double v) => v.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+            foreach (var (key, field) in new[] { ("lx", "Lx"), ("ly", "Ly"), ("l1", "L1"), ("l2", "L2"), ("t", "T"), ("mesh_size", "MeshSize"), ("soil_cover", "SoilCover") })
+                if (set.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.Number)
+                {
+                    if (!row.ContainsKey(field)) continue;
+                    var x = v.GetDouble();
+                    if (!(x > 0) && field is not ("L1" or "L2" or "SoilCover")) throw new ToolInputException($"{field} is more than 0.");
+                    row[field] = N(x);
+                }
+            if (set.Text("material").Length > 0) row["Material"] = set.Text("material");
+            if (set.TryGetProperty("layers", out var ls) && ls.ValueKind == JsonValueKind.Array)
+            {
+                var layers = ls.EnumerateArray().Select(l => l.EnumerateArray().Select(x => x.GetDouble()).ToArray()).ToList();
+                if (layers.Count == 0 || layers.Any(l => l.Length != 3 || !(l[0] > 0) || !(l[1] > 0))) throw new ToolInputException("Each soil layer is [thickness, Ks, shear factor], with a thickness and Ks more than 0.");
+                row["Layers"] = string.Join(";", layers.Select(l => string.Join(",", l.Select(N))));
+            }
+            var was = a.Text("was", name);
+            var at = rows.FindIndex(r => r.GetValueOrDefault("Name") == was);
+            if (was != name && rows.Any(r => r.GetValueOrDefault("Name") == name)) throw new ToolInputException($"There is a foundation property '{name}' already.");
+            if (at >= 0) rows[at] = row; else rows.Add(row);
+            return List(m);
+        }));
+    }
+
+    private static JsonNode ExtrudeAlongPath(JsonElement a, ICsiLink e)
+    {
+        var link = SapEngine(e, "Extrude along a path");
+        var path = Path(a);
+        var section = a.Text("section");
+        if (section.Length == 0) throw new ToolInputException("Give the section of the objects made.");
+        var lines = a.Text("what") == "lines";
+        var from = Triples(a, lines ? "lines" : "points", lines ? 6 : 3);
+        if (from.Count == 0) throw new ToolInputException(lines ? "Give the lines, each [x1, y1, z1, x2, y2, z2]." : "Give the points, each [x, y, z].");
+        return Core(() => link.Edit(m =>
+        {
+            var (now, made) = lines
+                ? SapPathExtrude.Areas(m, from.Select(l => (new[] { l[0], l[1], l[2] }, new[] { l[3], l[4], l[5] })).ToList(), path, section)
+                : SapPathExtrude.Frames(m, from, path, section);
+            SapFoundations.Take(m, now);
+            return (JsonNode)new JsonObject { [lines ? "areas" : "frames"] = made };
+        }));
+    }
+
     private static JsonNode ExtrudeAreasToSolids(JsonElement a, ICsiLink e)
     {
         var link = e as OfflineEtabs ?? throw new ToolInputException("This is the Engine's Extrude Areas to Solids; in a live SAP2000 use its own Edit > Extrude > Extrude Areas to Solids, or draw each solid by its corners with draw_sap_object.");
@@ -713,6 +834,8 @@ public static class PropertyTools
             foreach (var (_, c) in corners)
                 foreach (var s in radial
                     ? SapOtherObjects.ExtrudeRadial(c, a.Text("axis", "Z"), a.Number("cx", 0), a.Number("cy", 0), a.Number("cz", 0), a.Number("angle", 0), number, a.Number("total_rise", 0))
+                    : mode == "path"
+                    ? SapPathExtrude.Solids(c, Path(a))
                     : mode == "normal"
                     ? SapOtherObjects.ExtrudeNormal(c, a.Number("plus_thickness", 0.125), a.Whole("plus_number", 1), a.Number("minus_thickness", 0.125), a.Whole("minus_number", 1))
                     : SapOtherObjects.ExtrudeLinear(c, a.Number("dx", 0), a.Number("dy", 0), a.Number("dz", 0), number))

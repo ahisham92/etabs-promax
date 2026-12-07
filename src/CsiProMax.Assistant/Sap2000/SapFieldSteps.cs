@@ -59,6 +59,8 @@ public static class SapFieldSteps
         ctx.Facts["sap2000.joints"] = Int(answer["joints"]);
         ctx.Facts["sap2000.frames"] = Int(answer["frames"]);
         ctx.Facts["sap2000.areas"] = Int(answer["areas"]);
+        // Foundations and the extrusion path, on a copy of that file (the scratch SAP2000 analyses the model as it was).
+        SapFoundationsRoundTrip.Modeler(ctx, s2k);
     }
 
     public static void Scratch(FieldContext ctx)
