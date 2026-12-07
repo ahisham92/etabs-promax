@@ -120,7 +120,9 @@ public static class HandModel
             o["undo"] = Undos.Last?.Value.What;
             o["redo"] = Redos.Last?.Value.What;
             o["saved"] = !model.Unsaved;
-            o["file"] = model.Path;
+            // The file Save writes: the program's own file (.EDB, .SDB, .FDB) the model was opened from or saved as, so
+            // Save goes into it rather than asking Save As for a text file (Ahmed 2026-12-07).
+            o["file"] = model.FilePath;
             // The Engine started with no file asks which program to work in, once the page is up.
             if (model.ChooseProgram) o["choose_program"] = true;
         }

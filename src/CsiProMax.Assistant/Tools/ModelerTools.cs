@@ -54,8 +54,8 @@ public static class ModelerTools
 
         new("save_model_as",
             "Saves the Modeler's model under a name: an ETABS text file (.e2k) that licensed ETABS imports with File > Import > ETABS .e2k text file, and the Modeler's own file beside it with the extension of the model's program (.cpme, .cpms or .cpmf). Default folder: Documents\\CSI ProMax\\Models. The model is checked first and the findings come back with the answer.",
-            """{"type":"object","properties":{"name":{"type":"string","description":"File name without extension. Default: the model's title."},"folder":{"type":"string"}}}""",
-            Ask.Always, SaveAs, a => $"Save the model as {(a.Text("name").Length > 0 ? a.Text("name") : "its title")}.e2k"),
+            """{"type":"object","properties":{"name":{"type":"string","description":"File name without extension. Default: the model's title."},"folder":{"type":"string"},"file":{"type":"string","description":"The whole path instead of name and folder. Ending in the program's own model file (.EDB for ETABS, .SDB for SAP2000, .FDB for SAFE), the model is saved as that file with no program, also a model started new; the program then opens it as its own."}}}""",
+            Ask.Always, SaveAs, a => $"Save the model as {(a.Text("file").Length > 0 ? Path.GetFileName(a.Text("file")) : (a.Text("name").Length > 0 ? a.Text("name") : "its title") + ".e2k")}"),
 
         new("add_stories",
             "Adds stories on top of the model, in order from the lowest: each with a name and a height.",
@@ -274,8 +274,20 @@ public static class ModelerTools
     private static JsonNode SaveAs(JsonElement a, ICsiLink e)
     {
         var o = Offline(e);
-        var name = a.Text("name");
-        var folder = a.Text("folder");
+        // The program's own model file (Ahmed 2026-12-07): written with no program, from the file the model came from or
+        // from the program's own empty file for a model started new.
+        if (a.Text("file").Trim().Trim('"') is { Length: > 0 } file && ProgramModelOpen.Takes(file))
+        {
+            var written = o.SaveAsProgramFile(file);
+            return new JsonObject { ["file"] = written, ["program"] = StructuralModel.TargetName(o.Model.Target), ["note"] = o.LastSave };
+        }
+        if (a.Text("file").Trim().Trim('"') is { Length: > 0 } text)
+            return SaveAsIn(o, Path.GetFileNameWithoutExtension(text), Path.GetDirectoryName(text) ?? "");
+        return SaveAsIn(o, a.Text("name"), a.Text("folder"));
+    }
+
+    private static JsonNode SaveAsIn(OfflineEtabs o, string name, string folder)
+    {
         if (name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) throw new ToolInputException("'name' is a file name without a folder. Give the folder in 'folder'.");
         var path = Path.Combine(folder.Length > 0 ? folder.Trim().Trim('"') : OfflineEtabs.DefaultFolder, (name.Length > 0 ? name : o.Model.Title.Length > 0 ? o.Model.Title : "Untitled") + ".e2k");
         var findings = ModelChecks.Run(o.Model);

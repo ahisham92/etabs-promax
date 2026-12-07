@@ -441,6 +441,13 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
     public void Save()
     {
         string? notInFile = null;
+        // A model started new (no file yet) is saved as its program's own file, from that program's empty save
+        // (Ahmed 2026-12-07: a new model did not save as .EDB/.SDB/.FDB). Its text file only when the program has none.
+        if (Path.Length == 0 && Model.OpenedFrom is null && CsiProMax.ProgramFiles.BlankFiles.For(Model.Target) is not null)
+        {
+            SaveAsProgramFile(System.IO.Path.Combine(DefaultFolder, FileName(Model.Title) + CsiProMax.ProgramFiles.BlankFiles.Extension(Model.Target).ToUpperInvariant()));
+            return;
+        }
         if (Path.Length == 0)
         {
             try { if (SaveIntoOpenedFile() is not null) return; }
@@ -522,6 +529,60 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         var changes = edits.Count(e => !e.StartsWith("results cleared", StringComparison.Ordinal));
         var cleared = changes < edits.Count ? ", and its analysis results cleared as " + program + " does when a model is unlocked" : "";
         return LastSave = written ? $"Saved {changes} change(s) into {name}{cleared}" : $"{name} already holds the model; nothing to save";
+    }
+
+    /// <summary>The file the model saves to: its program's own file (.EDB, .SDB, .FDB) when it was opened from or saved as
+    /// one, else its text file; "" for a model never saved.</summary>
+    public string FilePath => Path.Length > 0 ? Path : Model.OpenedFrom?.Path ?? "";
+
+    /// <summary>
+    /// Save As the program's own file (.EDB for ETABS, .SDB for SAP2000, .FDB for SAFE), with no program. The model is
+    /// written into a copy of the file it was opened from, or, for a model started new, into a copy of the program's own
+    /// save of the Engine's empty new model (BlankFiles): the writer then makes every difference as one of its proven
+    /// edits and reads the file back, as Save does for an opened file. Nothing is left at <paramref name="path"/> when
+    /// the writer refuses a change: the refusal is said. From then on Save writes into this file.
+    /// </summary>
+    public string SaveAsProgramFile(string path)
+    {
+        var ext = System.IO.Path.GetExtension(path).ToLowerInvariant();
+        var target = Model.Target is "" ? "etabs" : Model.Target;
+        var own = target switch { "sap2000" => CsiProgram.Sap2000, "safe" => CsiProgram.Safe, _ => CsiProgram.Etabs };
+        var wanted = CsiProMax.ProgramFiles.BlankFiles.Extension(target);
+        if (ext != wanted)
+            throw new EtabsException($"This model is for {own.Name}, whose model file is {wanted.ToUpperInvariant()}, not {ext.ToUpperInvariant()}. Change the program with File > Model For first, or save as {wanted.ToUpperInvariant()}.");
+        path = System.IO.Path.GetFullPath(path);
+        var name = System.IO.Path.GetFileName(path);
+        if (OpenIn(path, own) is { } window) throw new EtabsException($"{name} is open in {window}, so the Engine does not write over it. Save under another name, or close it there first.");
+        // The base: the program file the model came from (its records kept as they are), or the program's empty one.
+        var from = Model.OpenedFrom is { Path.Length: > 0 } o && File.Exists(o.Path) && System.IO.Path.GetExtension(o.Path).Equals(wanted, StringComparison.OrdinalIgnoreCase) ? o : null;
+        if (from is not null && Math.Abs((File.GetLastWriteTimeUtc(from.Path) - from.WrittenUtc.ToUniversalTime()).TotalSeconds) > 2)
+            throw new EtabsException($"{System.IO.Path.GetFileName(from.Path)} was changed by someone else since the Engine read it, so the model cannot be saved from it. Open it again first.");
+        var blank = from is null ? CsiProMax.ProgramFiles.BlankFiles.For(target) : null;
+        if (from is null && blank is null)
+            throw new EtabsException($"CSI ProMax has no empty {own.Name} file to start a new model's {wanted.ToUpperInvariant()} from yet, so a model started new in the Engine saves as {own.Name}'s text file. Open a {wanted.ToUpperInvariant()} that {own.Name} saved to work in its file.");
+        Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
+        // Written beside the target under a name of its own, and put in place only once the writer has proven it.
+        var work = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(path)!, "~" + System.IO.Path.GetFileNameWithoutExtension(path) + " (CSI ProMax save)" + ext);
+        var was = Model.OpenedFrom;
+        try
+        {
+            if (from is not null) File.Copy(from.Path, work, true); else File.WriteAllBytes(work, blank!);
+            // The work copy's model is the base the changes are measured from: an opened file's own model, or the blank's.
+            Model.OpenedFrom = new OpenedFromFile { Path = work, WrittenUtc = File.GetLastWriteTimeUtc(work), Stamp = was?.Stamp ?? "" };
+            var said = SaveIntoOpenedFile();
+            File.Move(work, path, true);
+            Model.OpenedFrom = new OpenedFromFile { Path = path, WrittenUtc = File.GetLastWriteTimeUtc(path), Stamp = ModelFile.Stamp(Model) };
+            Path = ""; Unsaved = false; Revision++;
+            LastSave = (said ?? "").Replace(System.IO.Path.GetFileName(work), name, StringComparison.Ordinal);
+            return path;
+        }
+        catch (Exception ex) when (ex is EtabsException or IOException or UnauthorizedAccessException)
+        {
+            Model.OpenedFrom = was;
+            try { if (File.Exists(work)) File.Delete(work); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            if (ex is EtabsException) throw new EtabsException(ex.Message.Replace(System.IO.Path.GetFileName(work), name, StringComparison.Ordinal));
+            throw new EtabsException($"The model could not be saved to {path}: {ex.Message}");
+        }
     }
 
     /// <summary>The program window ("ETABS") that has this file open, told by its title; null when none has.</summary>
