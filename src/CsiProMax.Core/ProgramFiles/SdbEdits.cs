@@ -2074,9 +2074,13 @@ public sealed partial class SdbEdits
     /// (x057: frame 31 in DEAD, 20 down (gravity, 10) at 0.5). The reader's layout splits the doubles 4 bytes off, so the
     /// distance and value are written by their place in the bytes after field 7: the distance at 4, the value at 12. With
     /// the reader's corrected layout (PR 471) they are written by name.</summary>
-    public void AddFramePointForce(string frame, string pattern, double relativeDistance, double value, long direction = Gravity)
+    /// <remarks>A point moment, and a force or moment along global X, Y or Z, are the same record with field 4 a moment (2)
+    /// and field 7 the direction: derived from the frame line load record, whose force/moment field and direction numbers
+    /// sap-vars v049/v050 show (moment 2; X 4, Y 5), and read back by SdbModel as Type=Moment (0.4.113 SAP2000 report bug 3,
+    /// Ehab 2026-12-07; proved by the save's read-back on P01 and D19011).</remarks>
+    public void AddFramePointForce(string frame, string pattern, double relativeDistance, double value, long direction = Gravity, bool moment = false)
     {
-        if (direction != Gravity) throw Refused($"a frame point load in direction {direction}; only gravity (10) was in the saves");
+        if (direction is not (4 or 5 or 6 or Gravity)) throw Refused($"a frame point load in direction {direction}; only global X, Y, Z and gravity are derived from the saves");
         if (relativeDistance is < 0 or > 1) throw new ArgumentException("A relative distance is from 0 to 1.");
         Unlocked();
         var r = Blank("TYFCLoad", 2);
@@ -2088,7 +2092,7 @@ public sealed partial class SdbEdits
         f[1].Number = PatternPlace1(pattern);
         var place = FramePlace(frame);
         r.Field("Frame")!.Number = place;
-        f[4].Number = 1; // a force
+        f[4].Number = moment ? 2 : 1; // a force (1) or a moment (2)
         f[6].Number = 1; // the global system
         f[7].Number = direction;
         if (named)
