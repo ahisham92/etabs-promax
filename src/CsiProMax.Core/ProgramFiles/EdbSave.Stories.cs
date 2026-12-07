@@ -5,8 +5,8 @@ namespace CsiProMax.ProgramFiles;
 /// <summary>
 /// Story Data beyond a story's name and height (define_stories; 0.4.113 every-option test, bug 11, Ehab 2026-12-07). A
 /// master story and a story similar to another are written into the story's record (EdbEdits.SetStoryMaster,
-/// SetStorySimilar: the fields ETABS 23.2's own default model holds them in, 00-base). A splice story and a story's
-/// colour are not: no save of the program's own sets either (the story saves S01-S05, R16, edits2 33, edits4 405 and
+/// SetStorySimilar: the fields ETABS 23.2's own default model holds them in, 00-base). A story's colour is written into
+/// the bytes S01 shows (SetStoryColour). A splice story is not: no save of the program's own sets either (the story saves S01-S05, R16, edits2 33, edits4 405 and
 /// b12 add, insert, rename and delete stories and change heights; S01 shows only the colour ETABS gives a new story),
 /// so each is named with its story, never dropped.
 /// </summary>
@@ -16,6 +16,10 @@ public static partial class EdbSave
     /// similar-to changed: the master flags first, so a story can be made similar to a new master.</summary>
     static void StoryOptionPlan(StructuralModel was, StructuralModel now, Action<string, Action<EdbEdits>> Do)
     {
+        // A story's colour from its Story Definitions row (EdbEdits.SetStoryColour).
+        foreach (var row in now.DefinitionTables?.GetValueOrDefault(StoryGridOptions.StoryTable) ?? [])
+            if (row.GetValueOrDefault("Story") is { Length: > 0 } story && EdbEdits.ColourNumber(row.GetValueOrDefault("Color")) is { } colour && was.Stories.Any(w => w.Name == story))
+                Do($"story {story}: colour {row["Color"]}", e => e.SetStoryColour(story, colour));
         var pairs = now.Stories.Select(st => (Now: st, Was: was.Stories.FirstOrDefault(w => w.Name == st.Name))).Where(p => p.Was is not null).ToList();
         foreach (var (st, ws) in pairs)
             if (StoryGridOptions.IsMaster(ws!) != StoryGridOptions.IsMaster(st))
@@ -44,9 +48,9 @@ public static partial class EdbSave
             var what = new List<string>();
             if (V(a, "IsSpliced", "No") != V(b, "IsSpliced", "No") || V(a, "SpliceHt", "0") != V(b, "SpliceHt", "0"))
                 what.Add(V(b, "IsSpliced", "No") == "Yes" ? $"a splice story (splice height {V(b, "SpliceHt", "0")})" : "no longer a splice story");
-            if (V(a, "Color", "") != V(b, "Color", "")) what.Add($"the colour {V(b, "Color", "(the program's own)")}");
+            if (V(a, "Color", "") != V(b, "Color", "") && EdbEdits.ColourNumber(V(b, "Color", "")) is null) what.Add($"the colour {V(b, "Color", "(the program's own)")}");
             if (what.Count == 0) continue;
-            said.Add($"story {story}: {string.Join(" and ", what)} is not written into the .EDB by the Engine yet: no save of the program's own sets a story's splice or colour (S01-S05, R16, edits2 33, edits4 405 and b12 add, rename and delete stories and change heights only)");
+            said.Add($"story {story}: {string.Join(" and ", what)} is not written into the .EDB by the Engine yet: no save of the program's own sets a story's splice (S01-S05, R16, edits2 33, edits4 405 and b12 add, rename and delete stories and change heights only), and a colour must be a name the program's colour tables use, #rrggbb or a number");
         }
         return said;
     }

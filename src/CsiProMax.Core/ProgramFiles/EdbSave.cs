@@ -293,6 +293,7 @@ public static partial class EdbSave
         // ConcCol of a new model, which have no outline and the program's rough values) is never copied.
         var fileModel = new Lazy<ProgramModel>(() => ProgramModel.Open(file));
         var plan = Plan(before, planned, names, refused, edits, autos, name => EdbEdits.HasOutline(fileModel.Value, name));
+        refused.AddRange(AreaReshapes(before, planned, names));
         AssignRowSteps(before, planned, names, plan, edits, refused);
         // Analyze > Set Load Cases to Run: each case whose run flag changed (run-flags R01, R02; the every-command test on
         // 00-base wrote nothing for set_load_cases_to_run, 2026-12-06).
@@ -370,15 +371,22 @@ public static partial class EdbSave
                 refused.Add($"{what} is not written into {file.Program.Trim()}{(safe20 ? " 20.1" : "")}'s own file by the Engine yet");
         }
         if (refused.Count > 0) return new Result(false, edits, refused);
-        if (plan.Count == 0) return new Result(false, edits, []);
+        // Nothing planned is no proof that nothing changed: a change the plan has no step for (merge_joints, a floor's
+        // corner moved, an area's corners in the other order) left the file as it was and was called "nothing to save"
+        // (0.4.113 every-command test, silent drops; Ehab 2026-12-07). The file as it is goes through the same read-back
+        // proof below, and any difference left is named instead of dropped.
+        var nothingPlanned = plan.Count == 0;
 
         ProgramModel model;
         try
         {
             model = ProgramModel.Open(file);
             // A changed model has no results any more, as ETABS drops them when the engineer unlocks it.
-            edits.AddRange(AnalysisResults.Clear(model).Select(line => "results cleared: " + line));
-            edits.AddRange(AnalysisResults.ModelChanged(model).Select(line => "results cleared: " + line));
+            if (!nothingPlanned)
+            {
+                edits.AddRange(AnalysisResults.Clear(model).Select(line => "results cleared: " + line));
+                edits.AddRange(AnalysisResults.ModelChanged(model).Select(line => "results cleared: " + line));
+            }
         }
         catch (Exception e) when (e is InvalidDataException or NotSupportedException) { return new Result(false, edits, [e.Message]); }
         var writer = new EdbEdits(model, shapes is null ? null : ProgramModel.Open(ProgramFile.Read(shapes)));
@@ -501,6 +509,9 @@ public static partial class EdbSave
             differ.RemoveAll(d => userOnly.Contains(d) && E2kText.Tokenize(d[engineOnly.Length..]) is var t && written.ContainsKey((t[1].Trim('"'), t[2].Trim('"'))));
         }
         differ.RemoveAll(d => d.StartsWith(fileOnly, StringComparison.Ordinal) && (TendonUserJoint(d[fileOnly.Length..], target) || TendonDefaultLoad(d[fileOnly.Length..], target)));
+        if (nothingPlanned)
+            return new Result(false, edits, differ.Select(d => d.Replace("only in the Engine: ", "the Engine's line ").Replace("only in the file: ", "the file's line ")
+                + " is a change the Engine has no step for, so it is not written into the .EDB yet").OrderBy(d => d.Contains("Engine's") ? 0 : 1).Take(12).ToList());
         if (differ.Count > 0) return new Result(false, edits, differ.Select(d => "read back: " + d).OrderBy(d => d.Contains("Engine") ? 0 : 1).Take(12).ToList());
         var temp = output + ".writing";
         File.WriteAllBytes(temp, bytes);
