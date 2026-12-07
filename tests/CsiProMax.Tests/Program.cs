@@ -1231,6 +1231,7 @@ foreach (var (name, body) in SdbSaveTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20FdbTests.All()) Test(name, body);
 foreach (var (name, body) in SdbSaveSweep.All()) Test(name, body);
 foreach (var (name, body) in SdbButtonTests.All()) Test(name, body);
+foreach (var (name, body) in SdbRowsTests.All()) Test(name, body);
 foreach (var (name, body) in SdbButtonList.All()) Test(name, body);
 foreach (var (name, body) in EdbModelTests.All()) Test(name, body);
 foreach (var (name, body) in SdbModelTests.All()) Test(name, body);

@@ -47,12 +47,15 @@ public static class SapFieldSteps
                 ["name"] = name, ["kind"] = kind, ["points"] = new JsonArray(points.Select(p => (JsonNode)new JsonArray(p[0], p[1])).ToArray()), ["sap_table"] = table,
                 ["sap_values"] = new JsonObject(values.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value))),
             }.ToJsonString(), null, $"tool define_function, SAP2000's {table.Split(" - ").Last()} {(kind == "spectrum" ? "response spectrum" : kind == "history" ? "time history" : kind)} form");
+        // The frames and areas the field test wrote; on a model read from SAP2000's own .SDB (the command test, where no model
+        // is written first) the model's own, as it is now: the check saw 0 and 0 there (0.4.113 SAP2000 report bug 9, Ehab 2026-12-07).
+        var (frames, areas) = ctx.Written.Frames + ctx.Written.Areas > 0 ? (ctx.Written.Frames, ctx.Written.Areas) : (ctx.Link.Frames().Count, ctx.Link.Areas().Count);
         var answer = ctx.Tool("save_model_s2k", $$"""{"name":"{{ModelerFieldSteps.ModelName}}","folder":{{Q(ctx.Folder)}}}""", a =>
         {
             var file = a["saved"]!.GetValue<string>();
             FieldContext.Expect(File.Exists(file) && new FileInfo(file).Length > 1000, $"the file {file} was not written");
-            FieldContext.Expect(Int(a["joints"]) > 0 && Int(a["frames"]) == ctx.Written.Frames && Int(a["areas"]) == ctx.Written.Areas,
-                $"the model has {ctx.Written.Frames} frames and {ctx.Written.Areas} areas; the .s2k has {a["frames"]} and {a["areas"]} (left out: {a["left_out"]?.ToJsonString()})");
+            FieldContext.Expect(Int(a["joints"]) > 0 && Int(a["frames"]) == frames && Int(a["areas"]) == areas,
+                $"the model has {frames} frames and {areas} areas; the .s2k has {a["frames"]} and {a["areas"]} (left out: {a["left_out"]?.ToJsonString()})");
         });
         if (answer?["saved"]?.GetValue<string>() is not { } s2k) return;
         ctx.Files[CsiProgram.Sap2000.Key] = s2k;
