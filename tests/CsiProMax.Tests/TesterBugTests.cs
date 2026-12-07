@@ -1979,7 +1979,7 @@ static class TesterBugTests
             var rebuild = Src("src/CsiProMax.Assistant/Safe/F2kRebuild.cs");
             Check(rebuild.Contains("refusedFloors.Add(", StringComparison.Ordinal) && !rebuild.Contains("throw new EtabsException($\"{ex.Message} (floor {name}", StringComparison.Ordinal), "a refused floor is noted, not thrown");
             var step = scratch.IndexOf("build the Modeler's model from", StringComparison.Ordinal);
-            var fail = scratch.IndexOf("every floor of {Path.GetFileName(modelFile)} goes in through the API", StringComparison.Ordinal);
+            var fail = scratch.IndexOf("{FloorsStep} {Path.GetFileName(modelFile)} goes in through the API", StringComparison.Ordinal);
             var strips = scratch.IndexOf("put the Modeler's design strips in", StringComparison.Ordinal);
             Check(step > 0 && fail > step && strips > fail, "the refusals fail after the build step and before the strips");
             Check(scratch.Contains("FloorsRefusedCapture(ctx, name, refusedFloors)", StringComparison.Ordinal) && scratch.Contains("\"00 floors refused\"", StringComparison.Ordinal),

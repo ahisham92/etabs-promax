@@ -110,6 +110,7 @@ public static partial class EdbSave
         HingesInFile(file, before, target);
         LoadSetLines(target);
         refused.AddRange(TableRowRefusals(before, target));
+        refused.AddRange(GeometryRefusals(before, target));
         // Joint constraints and moving loads are SAP2000's own (kept while the model was made for it): no ETABS input.
         static string EtabsExtras(StructuralModel m) => System.Text.Json.JsonSerializer.Serialize(m.Extras?.Strips ?? []);
         if (EtabsExtras(before) != EtabsExtras(target)) refused.Add("a change to program extras is not written into the .EDB by the Engine yet");
@@ -130,6 +131,9 @@ public static partial class EdbSave
             foreach (var (from, to) in renamed) renamedText = renamedText.Replace(E2kText.Quote(to), E2kText.Quote("\u0001" + from));
             planned = WithTables(E2kReader.Read(renamedText.Replace("\u0001", "")), target);
         }
+        // Pier and spandrel labels renamed in place, the same way (EdbSave.Labels.cs).
+        var labelRenames = PierSpandrelRenames(before, target);
+        if (labelRenames.Count > 0) planned = WithTables(E2kReader.Read(WithFileLabels(E2kWriter.Write(planned), labelRenames)), target);
         // A plan point moved in SAFE 20.1 (Edit > Move of a beam's end: safe20-edits5/01, Ehab 2026-12-06): SAFE renames the
         // point to the next number and the beam's bay to the next label, and may give the old point name to the next point
         // drawn (its save 04). The Engine sees a beam deleted and another drawn, one end shared. The file's own model is
@@ -304,6 +308,7 @@ public static partial class EdbSave
         NotesPlan(planned, file, plan, edits);
         if (lineLabels.Count + areaLabels.Count > 0) { plan.Insert(0, ($"relabel {lineLabels.Count} frames and {areaLabels.Count} areas", e => e.RenameLabels(lineLabels, areaLabels))); edits.Insert(0, $"relabel {lineLabels.Count} frames and {areaLabels.Count} areas"); }
         foreach (var (from, to) in Enumerable.Reverse(renamed)) { plan.Insert(0, ($"rename story {from} to {to}", e => e.RenameStory(from, to))); edits.Insert(0, $"rename story {from} to {to}"); }
+        foreach (var step in LabelRenameSteps(labelRenames).Reverse()) { plan.Insert(0, step); edits.Insert(0, step.What); }
         foreach (var (col, brace, _, to, x, y, story, unique) in Enumerable.Reverse(columnMoves))
         {
             var what = $"move column {col} top at {story} to {N(x)} {N(y)} as point {to}, now brace {brace}";
@@ -1201,6 +1206,8 @@ public static partial class EdbSave
             foreach (var gone in Enumerable.Reverse(was.Stories).Where(w => now.Stories.All(st => st.Name != w.Name)).ToList())
                 storyDeletes.Add(($"delete story {gone.Name}", e => e.DeleteStory(gone.Name)));
         else if (now.Stories.Count != was.Stories.Count || now.Stories.Any(st => was.Stories.All(w => w.Name != st.Name))) No("adding, removing or reordering stories");
+        // Master stories and similar-to (EdbSave.Stories.cs).
+        StoryOptionPlan(was, now, Do);
 
         // Grid lines (Ahmed 2026-12-05, add_grids and define_grids in the every-button test): new, moved, re-bubbled
         // and deleted lines of the systems the file has, each by its system, direction and label.
@@ -2032,9 +2039,11 @@ public static partial class EdbSave
         var takenLines = new HashSet<string>(StringComparer.Ordinal);
         bool FileHas(string word, string name) => lineKeys.Keys.Any(l => l == word + " " + name || l.StartsWith(word + " " + name + " ", StringComparison.Ordinal));
         static string Uq(string t) => E2kText.Unquote(t);
+        // Pier and spandrel labels taken away (EdbSave.Labels.cs).
+        LabelDeletePlan(was, now, lineDiffs, takenLines, afterLabels, No);
         foreach (var (text, w) in engineOnly)
         {
-            if (w.Count < 2) continue;
+            if (w.Count < 2 || takenLines.Contains(text)) continue;
             var name = Uq(w[1]);
             switch (w[0])
             {
@@ -2217,6 +2226,7 @@ public static partial class EdbSave
         // Everything else the two models hold, compared as text: any other difference is named.
         var covered = new HashSet<string>(StringComparer.Ordinal) { "FUNCTION", "SECTIONCUT", "FLOORVIBRATIONEXCITATIONSET", "STEELPREFERENCE", "WALKINGVIBRATION", "WALKINGVIBRATIONPOINT", "DBTABLESET", "DBTABLESETTABLEKEY", "DBTABLESETLOADPATTERN", "DBTABLESETLOADCASE", "DBTABLESETCOMBO", "AUTOCONSTRUCTIONCASE", "REBARDEFINITION", "TENDONSECTION", "TENDON", "TENDONHL", "TENDONSP", "TENDONVP", "TENDONASSIGN", "TENDONLOAD", "LINKPROP", "LOADPATTERN", "COMBO", "LINEASSIGN", "AREAASSIGN", "POINTASSIGN", "LINELOAD", "SHELLUNIFORMLOAD", "SHELLUNIFORMLOADSET", "AREALOAD", "POINTLOAD",
             "MATERIAL", "FRAMESECTION", "CONCRETESECTION", "SHELLPROP", "STORY", "LOADCASE", "LINE", "AREA", "POINT", "GRID", "PDELTA", "MASSSOURCE", "MASSSOURCELOAD" };
+        covered.UnionWith(GeometryWords); // named object by object by GeometryRefusals
         // An auto seismic or wind load whose top or bottom story is deleted follows it to the nearest story kept (S04):
         // DeleteStory writes that, and the read-back checks it.
         var storiesGone = was.Stories.Where(w => now.Stories.All(st => st.Name != w.Name)).Select(w => w.Name).ToList();
@@ -2654,7 +2664,9 @@ public static partial class EdbSave
             // A wall auto select list sent Cyan is kept Gray8Dark (L13, 2026-12-05); another colour is not captured.
             if (table.Equals("Wall Property Definitions - Auto Select List", StringComparison.OrdinalIgnoreCase))
                 shown = shown.Where(r => !(r.GetValueOrDefault("Color") == "Cyan" && said1.Any(t => Holds(t, new Dictionary<string, string>(r) { ["Color"] = "Gray8Dark" })))).ToList();
-            if (table.Equals(StructureExtras.CutTable, StringComparison.OrdinalIgnoreCase)) shown = shown.Where(r => !CutRowSaid(target, r)).ToList();
+            if (table.Equals(StructureExtras.CutTable, StringComparison.OrdinalIgnoreCase)) shown = shown.Where(r => !CutRowSaid(target, r) && !CutNamedByPlan(before, target, r)).ToList();
+            // Story splice and colour, a multistory spandrel: named one by one with why (EdbSave.Stories.cs, EdbSave.Labels.cs).
+            if ((StoryRowRefusals(table, was, now) ?? SpandrelRowRefusals(table, before, target, was, now)) is { } named) { said.AddRange(named); continue; }
             if (table.Equals(NotionalTable, StringComparison.OrdinalIgnoreCase)) shown = shown.Where(r => !NotionalRowSaid(target, r)).ToList();
             if (FiberHingeTables.ContainsKey(table)) { var fiberHinges = RowFiberHinges(before, target); shown = shown.Where(r => !fiberHinges.Contains(r.GetValueOrDefault("Name") ?? "")).ToList(); }
             if (EdbEdits.HingeDofTables.ContainsKey(table))

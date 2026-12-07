@@ -1055,6 +1055,7 @@ public sealed class ScratchProgram : IScratchWindow
 
         // The Modeler's model, built in the blank model through the API, and saved: what the program's part then checks.
         List<string> refusedFloors = [];
+        List<string> restMissing = [];
         if (build && ctx.Step($"build the Modeler's model from {Path.GetFileName(modelFile)} in it through the API", () =>
         {
             // First as SAFE's own File > Import does it, table by table; the object calls only when that brought nothing in.
@@ -1074,7 +1075,19 @@ public sealed class ScratchProgram : IScratchWindow
                 if (tables is not null) { tables["objects"] = held; tables["of_the_file"] = wanted; if (again.Length > 0) tables["started_again"] = again; }
                 try { built = F2kRebuild.Build(Link, text); }
                 catch (EtabsException ex) { throw new EtabsException($"{ex.Message} Before that, {name}'s tables did not bring in every object: {F2kRebuild.ImportVerdict(tables)}"); }
-                if (built is JsonObject o) o["tables_first"] = tables;
+                if (built is JsonObject o)
+                {
+                    o["tables_first"] = tables;
+                    // The file's other tables (grids, load cases, options, preferences, assignments, joint loads) go in
+                    // after the API build, one at a time: built through the API alone they were all lost with no word
+                    // (Ehab's SAFE 20.1 field test, 0.4.109, 2026-12-05: Bounding Plane came back No). What does not go
+                    // in is a FAIL step of its own below, by name.
+                    JsonObject rest;
+                    try { rest = F2kRebuild.ImportRest(Link, text); }
+                    catch (EtabsException ex) { rest = new JsonObject { ["error"] = ex.Message }; }
+                    o["other_tables"] = rest;
+                    restMissing = RestMissing(rest);
+                }
             }
             // Floors the program refused no longer end the build (the colleague's SAFE 22.7/23.1 field test, 0.4.110,
             // 2026-12-05: one refused floor left no scratch model, so no one-change save and no reference data came
@@ -1096,10 +1109,15 @@ public sealed class ScratchProgram : IScratchWindow
         // The floors the program refused, failed on their own: the build step above passed for what went in, and every
         // step after it still runs on that model (colleague's SAFE field test, 0.4.110, 2026-12-05).
         if (refusedFloors.Count > 0)
-            ctx.Fail($"every floor of {Path.GetFileName(modelFile)} goes in through the API",
+            ctx.Fail($"{FloorsStep} {Path.GetFileName(modelFile)} goes in through the API",
                 $"{name} refused {refusedFloors.Count} floor(s); the rest of the model was built and saved, and the model as it stood is in "
                 + $"{ProgramFileSamples.FolderName}\\...\\{ModellingCaptures.EditsFolder}\\{FloorsRefusedFolder}: " + string.Join(" | ", refusedFloors.Take(6))
                 + (refusedFloors.Count > 6 ? $" | and {refusedFloors.Count - 6} more" : ""));
+
+        if (restMissing.Count > 0)
+            ctx.Fail($"{RestStep} {Path.GetFileName(modelFile)} go in after the API build",
+                $"{name} did not take {restMissing.Count} of them; the rest of the model was built and saved: " + string.Join(" | ", restMissing.Take(8))
+                + (restMissing.Count > 8 ? $" | and {restMissing.Count - 8} more" : ""));
 
         // SAFE's API reads design strips and has no call to draw them: they go in through its strip table. A strip
         // table SAFE does not take fails this step only; the rest of SAFE's part still runs on the model built above.
@@ -1115,6 +1133,22 @@ public sealed class ScratchProgram : IScratchWindow
             return $"{name} lists {strips} design strips";
         }) is null && _left) return false;
 
+        // What SAFE's own model held that its .f2k does not carry (ProgramCarry, measured when the model came from SAFE)
+        // goes back in through SAFE's tables, as it does for ETABS and SAP2000 (ModelerTables.Apply). SAFE never had this
+        // step: Ehab's SAFE 20.1 field test (0.4.109, 2026-12-05) said "4 difference(s) after putting back 1 row(s) of 1
+        // table(s)", and the row had never been put (Miscellaneous Options' Bounding Plane, Program Control's units).
+        if (!_asIs && PutsCarriedRows(_program, build) && (_modelerFile ?? ModelerTables.ModelerFileBeside(modelFile)) is { } safeCpm
+            && CarriedModel(safeCpm, _program) is { } carriedModel
+            && ctx.Step($"{CarryStep} {name}'s own model held that {Path.GetFileName(modelFile)} does not carry, through {name}'s tables", () =>
+            {
+                var (done, refused) = ProgramCarry.Apply(Link, carriedModel);
+                var answer = Convert.ToInt32(Ask(FileTimeout, "save the scratch model", m => { if (build) UnitsAsFile((object)m, F2kRebuild.UnitsOf(text)); return m.File.Save(target); },
+                    $"{name} did not finish saving the scratch model within {FileTimeout.TotalMinutes:0} minutes. A message may be waiting in its window."));
+                if (answer != 0) throw new EtabsException($"{name} could not save the scratch model after putting the rows back (it answered {answer}).");
+                FieldContext.Expect(refused.Count == 0, "refused: " + string.Join(" | ", refused));
+                return string.Join("; ", done);
+            }) is null && _left) return false;
+
         // The way the Tools menu reaches a window: by its process id. Checked here, not relied on.
         if (ProcessId != 0)
             ctx.Step($"reach the scratch window by its process id, as the Tools menu does", () =>
@@ -1126,6 +1160,45 @@ public sealed class ScratchProgram : IScratchWindow
             });
         else ctx.Skip("reach the scratch window by its process id, as the Tools menu does", "its process could not be told apart from the other windows of the program");
         return true;
+    }
+
+    /// <summary>The start of the FAIL step for the file's other tables that did not go in after the API build.</summary>
+    internal const string RestStep = "the other tables of";
+    /// <summary>The start of the step that puts back what the program's own model held that its text file does not carry.</summary>
+    internal const string CarryStep = "put back what";
+    /// <summary>The start of the FAIL step for floors the program refused.</summary>
+    internal const string FloorsStep = "every floor of";
+
+    /// <summary>
+    /// The steps whose failure leaves the program's model short of the model given to it: floors refused, the file's
+    /// other tables or its strips not taken, carried rows refused. An Engine run names them in its lines and notice
+    /// (Ehab 2026-12-07: a run went on with them said nowhere but in the field test's steps).
+    /// </summary>
+    internal static bool LeavesModelShort(string step) =>
+        step.StartsWith(FloorsStep + " ", StringComparison.Ordinal) || step.StartsWith(RestStep + " ", StringComparison.Ordinal)
+        || step.StartsWith(CarryStep + " ", StringComparison.Ordinal) || step.StartsWith("put the Modeler's design strips in", StringComparison.Ordinal)
+        || step.StartsWith("put the Modeler's data that", StringComparison.Ordinal);
+
+    /// <summary>True when this window puts the carried rows back itself: SAFE, whose file is always built or opened as
+    /// text. ETABS and SAP2000 put them with the Modeler's table rows (ModelerTables.Apply).</summary>
+    internal static bool PutsCarriedRows(CsiProgram program, bool build) => program.Key == CsiProgram.Safe.Key;
+
+    /// <summary>The Modeler's model at <paramref name="cpm"/> when it has rows carried for <paramref name="program"/>; else null.</summary>
+    private static CsiProMax.Model.StructuralModel? CarriedModel(string cpm, CsiProgram program)
+    {
+        try { var model = ModelFile.Load(cpm); return ProgramCarry.Has(model, program) ? model : null; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException) { return null; }
+    }
+
+    /// <summary>What of the file's other tables did not go in (<see cref="F2kRebuild.ImportRest"/>'s answer): refused,
+    /// not taken, or the whole step's error.</summary>
+    internal static List<string> RestMissing(JsonObject rest)
+    {
+        var said = new List<string>();
+        if (rest["error"]?.ToString() is { Length: > 0 } error) said.Add(error);
+        foreach (var k in new[] { "refused", "not_taken" })
+            if (rest[k] is JsonArray a) said.AddRange(a.Select(x => x?.ToString() ?? "").Where(x => x.Length > 0));
+        return said;
     }
 
     /// <summary>The folder, under the version's one-change saves, that holds the model as it stood when floors were refused.</summary>
