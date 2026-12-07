@@ -81,7 +81,8 @@ static class EdbEveryOptionTests
         ("add_links in space, turned", """add_links|{"links":[[1160,1160,{Z:LVL 02-TOC},1160,1160,{Z:LVL 03-TOC}]],"property":"Link1","angle":30}"""),
         ("assign_links property and angle", """add_links|{"links":[[1170,1170,1172,1170]],"stories":["LVL 03-TOC"],"property":"Link1"}=>K;;SAVE;;assign_links|{"links":["{K}"],"angle":45}"""),
         ("edit_links reverse", """add_links|{"links":[[1180,1180,1182,1180]],"stories":["LVL 03-TOC"],"property":"Link1"}=>K;;SAVE;;edit_links|{"links":["{K}"],"action":"reverse"}"""),
-        ("edit_links divide", """add_links|{"links":[[1190,1190,1194,1190]],"stories":["LVL 03-TOC"],"property":"Link1"}=>K;;SAVE;;edit_links|{"links":["{K}"],"action":"divide","parts":2}"""),
+        // ETABS 23.2's Edit Links has no Divide Links: the Engine says no on an ETABS model.
+        ("edit_links divide refused on an ETABS model", """REFUSED|edit_links|{"links":["K1"],"action":"divide","parts":2}|no Divide Links"""),
         ("edit_links delete", """add_links|{"links":[[1200,1200,1202,1200]],"stories":["LVL 03-TOC"],"property":"Link1"}=>K;;SAVE;;edit_links|{"links":["{K}"],"action":"delete"}"""),
         ("add_wall_stack straight", """add_wall_stack|{"shape":"straight","at":[1300,1300],"bottom_story":"LVL 01-TOC","top_story":"LVL 03-TOC"}"""),
         ("add_wall_stack L turned", """add_wall_stack|{"shape":"L","at":[1320,1300],"angle":90,"bottom_story":"LVL 01-TOC","top_story":"LVL 03-TOC"}"""),
