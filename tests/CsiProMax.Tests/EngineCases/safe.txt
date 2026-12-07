@@ -1,0 +1,486 @@
+# Engine option cases for safe: "name<TAB>tool|json;;tool|json" (see EngineCases.cs). Ehab 2026-12-07.
+# Made by the coverage test (CPM_COVERAGE_GEN) from a case of the same command, with the option given; one option a case.
+add_areas_between_lines (command)	add_areas_between_lines|{"frames":["{BEAM}","{BEAM2}"],"sort":"Y"}
+add_areas_between_lines frames	add_areas_between_lines|{"frames":["{BEAM}"],"sort":"Y"}
+add_areas_between_lines section	add_areas_between_lines|{"frames":["{BEAM}","{BEAM2}"],"sort":"Y","section":"{FSEC}"}
+add_areas_between_lines sort	add_areas_between_lines|{"frames":["{BEAM}","{BEAM2}"],"sort":"X"}
+add_areas_between_lines sort=X	add_areas_between_lines|{"frames":["{BEAM}","{BEAM2}"],"sort":"X"}
+add_areas_between_lines sort=Y	add_areas_between_lines|{"frames":["{BEAM}","{BEAM2}"],"sort":"Y"}
+add_areas_between_lines sort=Z	add_areas_between_lines|{"frames":["{BEAM}","{BEAM2}"],"sort":"Z"}
+add_areas_by_points wall_section	add_areas_by_points|{"areas":[[[-60,-60,0],[-56.8,-60,0],[-56.8,-56.8,3.2],[-60,-56.8,3.2]]],"section":"{ASEC}","wall_section":"{FSEC}"}
+add_dimension_lines (command)	add_dimension_lines|{"lines":[[1]]}
+add_dimension_lines lines	add_dimension_lines|{"lines":[[1]]}
+add_dimension_lines offset	add_dimension_lines|{"lines":[[1]],"offset":1}
+add_frames_by_points brace	add_frames_by_points|{"frames":[[-60,-60,0,-47.3,-60,12.700000000000001]],"section":"{FSEC}","brace":true}
+add_links (command)	add_links|{"links":[[1]]}
+add_links links	add_links|{"links":[[1]]}
+add_links stories	add_links|{"links":[[1]],"stories":["{TOP}"]}
+add_links property	add_links|{"links":[[1]],"property":"{FSEC}"}
+add_links angle	add_links|{"links":[[1]],"angle":1}
+add_load_pattern user_coefficient	add_load_pattern|{"name":"{PATTERN}","type":"Super Dead","self_weight":0,"user_coefficient":{"c":1}}
+add_load_pattern user_coefficient.c	add_load_pattern|{"name":"{PATTERN}","type":"Super Dead","self_weight":0,"user_coefficient":{"c":1}}
+add_load_pattern user_coefficient.k	add_load_pattern|{"name":"{PATTERN}","type":"Super Dead","self_weight":0,"user_coefficient":{"k":1}}
+add_load_pattern user_coefficient.direction	add_load_pattern|{"name":"{PATTERN}","type":"Super Dead","self_weight":0,"user_coefficient":{"direction":"CPM-OPT585"}}
+add_load_pattern user_coefficient.eccentricity	add_load_pattern|{"name":"{PATTERN}","type":"Super Dead","self_weight":0,"user_coefficient":{"eccentricity":1}}
+add_solids_between_areas (command)	add_solids_between_areas|{"areas":["{FLOOR}","{FLOOR2}"],"n1":1,"n2":1,"n3":1,"property":"CPM-SOLID"}
+add_solids_between_areas areas	add_solids_between_areas|{"areas":["{FLOOR}"],"n1":1,"n2":1,"n3":1,"property":"CPM-SOLID"}
+add_solids_between_areas n1	add_solids_between_areas|{"areas":["{FLOOR}","{FLOOR2}"],"n1":1,"n2":1,"n3":1,"property":"CPM-SOLID"}
+add_solids_between_areas n2	add_solids_between_areas|{"areas":["{FLOOR}","{FLOOR2}"],"n1":1,"n2":1,"n3":1,"property":"CPM-SOLID"}
+add_solids_between_areas n3	add_solids_between_areas|{"areas":["{FLOOR}","{FLOOR2}"],"n1":1,"n2":1,"n3":1,"property":"CPM-SOLID"}
+add_solids_between_areas property	add_solids_between_areas|{"areas":["{FLOOR}","{FLOOR2}"],"n1":1,"n2":1,"n3":1,"property":"{FSEC}"}
+add_template kind=steel_deck	add_template|{"kind":"steel_deck","type":"eccentric","top_story":"{TOP}","bottom_story":"{TOP}","bays":2,"bay_width":6,"gap_width":1,"columns":"{FSEC}","beams":"{FSEC}","braces":"{FSEC}","restraints":"pinned","x":72,"y":70,"angle":30}
+add_template kind=staggered_truss	add_template|{"kind":"staggered_truss","type":"eccentric","top_story":"{TOP}","bottom_story":"{TOP}","bays":2,"bay_width":6,"gap_width":1,"columns":"{FSEC}","beams":"{FSEC}","braces":"{FSEC}","restraints":"pinned","x":72,"y":70,"angle":30}
+add_template kind=flat_slab_perimeter_beams	add_template|{"kind":"flat_slab_perimeter_beams","type":"eccentric","top_story":"{TOP}","bottom_story":"{TOP}","bays":2,"bay_width":6,"gap_width":1,"columns":"{FSEC}","beams":"{FSEC}","braces":"{FSEC}","restraints":"pinned","x":72,"y":70,"angle":30}
+add_template kind=waffle_slab	add_template|{"kind":"waffle_slab","type":"eccentric","top_story":"{TOP}","bottom_story":"{TOP}","bays":2,"bay_width":6,"gap_width":1,"columns":"{FSEC}","beams":"{FSEC}","braces":"{FSEC}","restraints":"pinned","x":72,"y":70,"angle":30}
+add_template kind=two_way_or_ribbed_slab	add_template|{"kind":"two_way_or_ribbed_slab","type":"eccentric","top_story":"{TOP}","bottom_story":"{TOP}","bays":2,"bay_width":6,"gap_width":1,"columns":"{FSEC}","beams":"{FSEC}","braces":"{FSEC}","restraints":"pinned","x":72,"y":70,"angle":30}
+add_template opening	add_template|{"kind":"2d_frame","type":"eccentric","top_story":"{TOP}","bottom_story":"{TOP}","bays":2,"bay_width":6,"gap_width":1,"columns":"{FSEC}","beams":"{FSEC}","braces":"{FSEC}","restraints":"pinned","x":72,"y":70,"angle":30,"opening":{}}
+add_template restraints=fixed	add_template|{"kind":"2d_frame","type":"eccentric","top_story":"{TOP}","bottom_story":"{TOP}","bays":2,"bay_width":6,"gap_width":1,"columns":"{FSEC}","beams":"{FSEC}","braces":"{FSEC}","restraints":"fixed","x":72,"y":70,"angle":30}
+add_wall_openings openings[].corners	add_wall_openings|{"openings":[{"wall":"W2@CPM-Roof","from":2,"sill":0.9299999999999998,"width":1.5,"height":1.24,"corners":[[1]]}]}
+align_joints mode=y	align_joints|{"mode":"y","joints":[[6,-60,"{TOP}"]],"value":6.5}
+align_joints mode=nearest	align_joints|{"mode":"nearest","joints":[[6,-60,"{TOP}"]],"value":6.5}
+align_joints mode=trim	align_joints|{"mode":"trim","joints":[[6,-60,"{TOP}"]],"value":6.5}
+align_joints mode=extend	align_joints|{"mode":"extend","joints":[[6,-60,"{TOP}"]],"value":6.5}
+align_joints objects	align_joints|{"mode":"x","joints":[[6,-60,"{TOP}"]],"value":6.5,"objects":["{BEAM}"]}
+align_joints boundary	align_joints|{"mode":"x","joints":[[6,-60,"{TOP}"]],"value":6.5,"boundary":"CPM-OPT595"}
+assign_diaphragm_data joints	assign_diaphragm_data|{"objects":["{FLOOR}"],"diaphragm":"CPM-D2","joints":true}
+assign_frame_data offset_i	assign_frame_data|{"objects":["{BEAM}"],"release_i":["M3"],"release_j":["M3"],"angle":0,"cardinal":8,"modifiers":{"I3MOD":0.35,"JMOD":0.01},"offset_i":1}
+assign_frame_data offset_j	assign_frame_data|{"objects":["{BEAM}"],"release_i":["M3"],"release_j":["M3"],"angle":0,"cardinal":8,"modifiers":{"I3MOD":0.35,"JMOD":0.01},"offset_j":1}
+assign_frame_data rigid_zone	assign_frame_data|{"objects":["{BEAM}"],"release_i":["M3"],"release_j":["M3"],"angle":0,"cardinal":8,"modifiers":{"I3MOD":0.35,"JMOD":0.01},"rigid_zone":1}
+assign_frame_data spring	assign_frame_data|{"objects":["{BEAM}"],"release_i":["M3"],"release_j":["M3"],"angle":0,"cardinal":8,"modifiers":{"I3MOD":0.35,"JMOD":0.01},"spring":"CPM-OPT600"}
+assign_frame_data hinge_lines	assign_frame_data|{"objects":["{BEAM}"],"release_i":["M3"],"release_j":["M3"],"angle":0,"cardinal":8,"modifiers":{"I3MOD":0.35,"JMOD":0.01},"hinge_lines":["CPM-OPT601"]}
+assign_frame_data reverse	assign_frame_data|{"objects":["{BEAM}"],"release_i":["M3"],"release_j":["M3"],"angle":0,"cardinal":8,"modifiers":{"I3MOD":0.35,"JMOD":0.01},"reverse":"global"}
+assign_frame_data reverse=global	assign_frame_data|{"objects":["{BEAM}"],"release_i":["M3"],"release_j":["M3"],"angle":0,"cardinal":8,"modifiers":{"I3MOD":0.35,"JMOD":0.01},"reverse":"global"}
+assign_frame_data reverse=local	assign_frame_data|{"objects":["{BEAM}"],"release_i":["M3"],"release_j":["M3"],"angle":0,"cardinal":8,"modifiers":{"I3MOD":0.35,"JMOD":0.01},"reverse":"local"}
+assign_group_data joints	assign_group_data|{"group":"CPM-G","objects":["{BEAM}","{BEAM2}","{BEAM2}"],"joints":true}
+assign_group_data remove	assign_group_data|{"group":"CPM-G","objects":["{BEAM}","{BEAM2}","{BEAM2}"],"remove":true}
+assign_group_data replace	assign_group_data|{"group":"CPM-G","objects":["{BEAM}","{BEAM2}","{BEAM2}"],"replace":true}
+assign_joint_data restraint	assign_joint_data|{"objects":["{JOINT}"],"spring":"CPM-PS","restraint":["CPM-OPT606"]}
+assign_links (command)	assign_links|{"links":["CPM-OPT607"]}
+assign_links links	assign_links|{"links":["CPM-OPT609"]}
+assign_links property	assign_links|{"links":["CPM-OPT610"],"property":"{FSEC}"}
+assign_links angle	assign_links|{"links":["CPM-OPT612"],"angle":1}
+assign_object_loads dir	assign_object_loads|{"kind":"frame_temperature","pattern":"{PATTERN}","objects":["{BEAM}"],"values":{"temperature":20},"dir":"CPM-OPT614"}
+assign_object_loads replace	assign_object_loads|{"kind":"frame_temperature","pattern":"{PATTERN}","objects":["{BEAM}"],"values":{"temperature":20},"replace":true}
+assign_object_loads how	assign_object_loads|{"kind":"frame_temperature","pattern":"{PATTERN}","objects":["{BEAM}"],"values":{"temperature":20},"how":"add"}
+assign_object_loads how=add	assign_object_loads|{"kind":"frame_temperature","pattern":"{PATTERN}","objects":["{BEAM}"],"values":{"temperature":20},"how":"add"}
+assign_object_loads how=replace	assign_object_loads|{"kind":"frame_temperature","pattern":"{PATTERN}","objects":["{BEAM}"],"values":{"temperature":20},"how":"replace"}
+assign_object_loads how=delete	assign_object_loads|{"kind":"frame_temperature","pattern":"{PATTERN}","objects":["{BEAM}"],"values":{"temperature":20},"how":"delete"}
+assign_sap_loads (command)	assign_sap_loads|{"table":"Joint Loads - Force","pattern":"CPM-ASGL","option":"replace","objects":["{JOINT}"],"rows":[{"CoordSys":"GLOBAL","F1":"0","F2":"0","F3":"-12","M1":"0","M2":"0","M3":"1.5"}]}
+assign_sap_loads table	assign_sap_loads|{"table":"CPM-OPT617","pattern":"CPM-ASGL","option":"replace","objects":["{JOINT}"],"rows":[{"CoordSys":"GLOBAL","F1":"0","F2":"0","F3":"-12","M1":"0","M2":"0","M3":"1.5"}]}
+assign_sap_loads objects	assign_sap_loads|{"table":"Joint Loads - Force","pattern":"CPM-ASGL","option":"replace","objects":["{BEAM}"],"rows":[{"CoordSys":"GLOBAL","F1":"0","F2":"0","F3":"-12","M1":"0","M2":"0","M3":"1.5"}]}
+assign_sap_loads pattern	assign_sap_loads|{"table":"Joint Loads - Force","pattern":"{PATTERN}","option":"replace","objects":["{JOINT}"],"rows":[{"CoordSys":"GLOBAL","F1":"0","F2":"0","F3":"-12","M1":"0","M2":"0","M3":"1.5"}]}
+assign_sap_loads option	assign_sap_loads|{"table":"Joint Loads - Force","pattern":"CPM-ASGL","option":"add","objects":["{JOINT}"],"rows":[{"CoordSys":"GLOBAL","F1":"0","F2":"0","F3":"-12","M1":"0","M2":"0","M3":"1.5"}]}
+assign_sap_loads option=add	assign_sap_loads|{"table":"Joint Loads - Force","pattern":"CPM-ASGL","option":"add","objects":["{JOINT}"],"rows":[{"CoordSys":"GLOBAL","F1":"0","F2":"0","F3":"-12","M1":"0","M2":"0","M3":"1.5"}]}
+assign_sap_loads option=replace	assign_sap_loads|{"table":"Joint Loads - Force","pattern":"CPM-ASGL","option":"replace","objects":["{JOINT}"],"rows":[{"CoordSys":"GLOBAL","F1":"0","F2":"0","F3":"-12","M1":"0","M2":"0","M3":"1.5"}]}
+assign_sap_loads option=delete	assign_sap_loads|{"table":"Joint Loads - Force","pattern":"CPM-ASGL","option":"delete","objects":["{JOINT}"],"rows":[{"CoordSys":"GLOBAL","F1":"0","F2":"0","F3":"-12","M1":"0","M2":"0","M3":"1.5"}]}
+assign_sap_loads rows	assign_sap_loads|{"table":"Joint Loads - Force","pattern":"CPM-ASGL","option":"replace","objects":["{JOINT}"],"rows":[{}]}
+assign_sap_object_data (command)	assign_sap_object_data|{"kind":"cable","objects":["CPM_NO_CABLE"],"tables":{"Cable Section Assignments":[{"CableSect":"CAB1"}]}}
+assign_sap_object_data kind	assign_sap_object_data|{"kind":"cable","objects":["CPM_NO_CABLE"],"tables":{"Cable Section Assignments":[{"CableSect":"CAB1"}]}}
+assign_sap_object_data kind=cable	assign_sap_object_data|{"kind":"cable","objects":["CPM_NO_CABLE"],"tables":{"Cable Section Assignments":[{"CableSect":"CAB1"}]}}
+assign_sap_object_data kind=tendon	assign_sap_object_data|{"kind":"tendon","objects":["CPM_NO_CABLE"],"tables":{"Cable Section Assignments":[{"CableSect":"CAB1"}]}}
+assign_sap_object_data kind=solid	assign_sap_object_data|{"kind":"solid","objects":["CPM_NO_CABLE"],"tables":{"Cable Section Assignments":[{"CableSect":"CAB1"}]}}
+assign_sap_object_data kind=link	assign_sap_object_data|{"kind":"link","objects":["CPM_NO_CABLE"],"tables":{"Cable Section Assignments":[{"CableSect":"CAB1"}]}}
+assign_sap_object_data objects	assign_sap_object_data|{"kind":"cable","objects":["{BEAM}"],"tables":{"Cable Section Assignments":[{"CableSect":"CAB1"}]}}
+assign_sap_object_data tables	assign_sap_object_data|{"kind":"cable","objects":["CPM_NO_CABLE"],"tables":{}}
+assign_shell_data spring	assign_shell_data|{"objects":["{FLOOR}"],"modifiers":{"M11MOD":0.25,"M22MOD":0.25},"spring":"CPM-OPT625"}
+assign_shell_data opening	assign_shell_data|{"objects":["{FLOOR}"],"modifiers":{"M11MOD":0.25,"M22MOD":0.25},"opening":true}
+check_drift limit	check_drift|{"limit":1}
+check_drift cd	check_drift|{"cd":1}
+check_drift importance	check_drift|{"importance":1}
+check_drift cases	check_drift|{"cases":["{CASE}"]}
+check_drift combinations	check_drift|{"combinations":["{COMBO}"]}
+check_modal min_mass	check_modal|{"min_mass":1}
+check_modal modes	check_modal|{"modes":1}
+check_report drift_limit	check_report|{"drift_limit":1}
+check_report drift_cd	check_report|{"drift_cd":1}
+check_report drift_importance	check_report|{"drift_importance":1}
+check_report design_limit	check_report|{"design_limit":1}
+check_report cases	check_report|{"cases":["{CASE}"]}
+check_report combinations	check_report|{"combinations":["{COMBO}"]}
+check_story_irregularity soft	check_story_irregularity|{"soft":1}
+check_story_irregularity soft_average	check_story_irregularity|{"soft_average":1}
+check_story_irregularity mass	check_story_irregularity|{"mass":1}
+check_story_irregularity cases	check_story_irregularity|{"cases":["{CASE}"]}
+check_torsion irregular	check_torsion|{"irregular":1}
+check_torsion extreme	check_torsion|{"extreme":1}
+check_torsion use	check_torsion|{"use":"displacements"}
+check_torsion use=displacements	check_torsion|{"use":"displacements"}
+check_torsion use=drifts	check_torsion|{"use":"drifts"}
+check_torsion cases	check_torsion|{"cases":["{CASE}"]}
+check_torsion combinations	check_torsion|{"combinations":["{COMBO}"]}
+compare_snapshots to	compare_snapshots|{"from":"cpm-before","to":"CPM-OPT649"}
+convert_areas_to_solids (command)	convert_areas_to_solids|{"areas":["F5@Story1"],"property":"CPM-SOLID"}
+convert_areas_to_solids areas	convert_areas_to_solids|{"areas":["{FLOOR}"],"property":"CPM-SOLID"}
+convert_areas_to_solids property	convert_areas_to_solids|{"areas":["F5@Story1"],"property":"{FSEC}"}
+define_combination was	define_combination|{"name":"CPM-SLS","type":"Linear Add","cases":[{"case":"{PATTERN}","factor":1},{"case":"{FSEC}","factor":0.6}],"was":"CPM-OPT652"}
+define_deck was	define_deck|{"name":"{ASEC}","deck_type":"Filled","slab_material":"{MAT}","deck_material":"{MAT}","slab_depth":0.0875,"rib_depth":0.075,"rib_width_top":0.175,"rib_width_bottom":0.125,"rib_spacing":0.3,"shear_thickness":0.001,"unit_weight":0.11,"stud_diameter":0.019,"stud_height":0.15,"stud_fu":400000,"extras":{"Notes":"field test"},"was":"CPM-OPT653"}
+define_deck deck_type=Unfilled	define_deck|{"name":"{ASEC}","deck_type":"Unfilled","slab_material":"{MAT}","deck_material":"{MAT}","slab_depth":0.0875,"rib_depth":0.075,"rib_width_top":0.175,"rib_width_bottom":0.125,"rib_spacing":0.3,"shear_thickness":0.001,"unit_weight":0.11,"stud_diameter":0.019,"stud_height":0.15,"stud_fu":400000,"extras":{"Notes":"field test"}}
+define_deck deck_type=Solid Slab	define_deck|{"name":"{ASEC}","deck_type":"Solid Slab","slab_material":"{MAT}","deck_material":"{MAT}","slab_depth":0.0875,"rib_depth":0.075,"rib_width_top":0.175,"rib_width_bottom":0.125,"rib_spacing":0.3,"shear_thickness":0.001,"unit_weight":0.11,"stud_diameter":0.019,"stud_height":0.15,"stud_fu":400000,"extras":{"Notes":"field test"}}
+define_deck modifiers	define_deck|{"name":"{ASEC}","deck_type":"Filled","slab_material":"{MAT}","deck_material":"{MAT}","slab_depth":0.0875,"rib_depth":0.075,"rib_width_top":0.175,"rib_width_bottom":0.125,"rib_spacing":0.3,"shear_thickness":0.001,"unit_weight":0.11,"stud_diameter":0.019,"stud_height":0.15,"stud_fu":400000,"extras":{"Notes":"field test"},"modifiers":{}}
+define_e2k_item was	define_e2k_item|{"section":"AUTO CONSTRUCTION SEQUENCE CASE","lines":["AUTOCONSTRUCTIONCASE NAME  \"AutoSeq\"  NUMBERSTORIES  1 EXCLUDEDGROUP  \"All\"  USEINDESIGNCOMBOS  \"Yes\"","AUTOCONSTRUCTIONCASE LOADPAT  \"Dead\"  1"],"was":"CPM-OPT655"}
+define_frame_rebar sizes	define_frame_rebar|{"section":"{FSEC}","values":{"COVER":0.045},"sizes":{}}
+define_frame_section kind=column	define_frame_section|{"name":"CPM-B300","kind":"column","depth":0.6,"width":0.3,"material":"CPM-C45"}
+define_frame_shape was	define_frame_shape|{"name":"{FSEC}","shape":"Steel I/Wide Flange","material":"{MAT}","dims":{"D":0.5,"B":0.2,"TF":0.016,"TW":0.01},"modifiers":{"I3MOD":0.9},"extras":{"Color":"Cyan","Notes":"field check","FilletRad":"0.012"},"was":"CPM-OPT657"}
+define_frame_shape sd_lines	define_frame_shape|{"name":"{FSEC}","shape":"Steel I/Wide Flange","material":"{MAT}","dims":{"D":0.5,"B":0.2,"TF":0.016,"TW":0.01},"modifiers":{"I3MOD":0.9},"extras":{"Color":"Cyan","Notes":"field check","FilletRad":"0.012"},"sd_lines":["CPM-OPT658"]}
+define_function was	define_function|{"name":"CPM-RS","kind":"spectrum","from":"code","code":"ASCE 7-16","values":{"Ss":"1.0","S1":"0.4","SiteClass":"D"},"was":"CPM-OPT659"}
+define_function kind=psd	define_function|{"name":"CPM-RS","kind":"psd","from":"code","code":"ASCE 7-16","values":{"Ss":"1.0","S1":"0.4","SiteClass":"D"}}
+define_function kind=steady	define_function|{"name":"CPM-RS","kind":"steady","from":"code","code":"ASCE 7-16","values":{"Ss":"1.0","S1":"0.4","SiteClass":"D"}}
+define_function sap_table	define_function|{"name":"CPM-RS","kind":"spectrum","from":"code","code":"ASCE 7-16","values":{"Ss":"1.0","S1":"0.4","SiteClass":"D"},"sap_table":"CPM-OPT660"}
+define_function sap_values	define_function|{"name":"CPM-RS","kind":"spectrum","from":"code","code":"ASCE 7-16","values":{"Ss":"1.0","S1":"0.4","SiteClass":"D"},"sap_values":{}}
+define_function sap_points	define_function|{"name":"CPM-RS","kind":"spectrum","from":"code","code":"ASCE 7-16","values":{"Ss":"1.0","S1":"0.4","SiteClass":"D"},"sap_points":[[1]]}
+define_function etabs_points	define_function|{"name":"CPM-RS","kind":"spectrum","from":"code","code":"ASCE 7-16","values":{"Ss":"1.0","S1":"0.4","SiteClass":"D"},"etabs_points":[[1]]}
+define_function etabs_form	define_function|{"name":"CPM-RS","kind":"spectrum","from":"code","code":"ASCE 7-16","values":{"Ss":"1.0","S1":"0.4","SiteClass":"D"},"etabs_form":{}}
+define_function from=points	define_function|{"name":"CPM-RS","kind":"spectrum","from":"points","code":"ASCE 7-16","values":{"Ss":"1.0","S1":"0.4","SiteClass":"D"}}
+define_function from=cosine	define_function|{"name":"CPM-RS","kind":"spectrum","from":"cosine","code":"ASCE 7-16","values":{"Ss":"1.0","S1":"0.4","SiteClass":"D"}}
+define_function from=ramp	define_function|{"name":"CPM-RS","kind":"spectrum","from":"ramp","code":"ASCE 7-16","values":{"Ss":"1.0","S1":"0.4","SiteClass":"D"}}
+define_function from=sawtooth	define_function|{"name":"CPM-RS","kind":"spectrum","from":"sawtooth","code":"ASCE 7-16","values":{"Ss":"1.0","S1":"0.4","SiteClass":"D"}}
+define_function from=triangular	define_function|{"name":"CPM-RS","kind":"spectrum","from":"triangular","code":"ASCE 7-16","values":{"Ss":"1.0","S1":"0.4","SiteClass":"D"}}
+define_function from=periodic	define_function|{"name":"CPM-RS","kind":"spectrum","from":"periodic","code":"ASCE 7-16","values":{"Ss":"1.0","S1":"0.4","SiteClass":"D"}}
+define_function from=file	define_function|{"name":"CPM-RS","kind":"spectrum","from":"file","code":"ASCE 7-16","values":{"Ss":"1.0","S1":"0.4","SiteClass":"D"}}
+define_function ramp_time	define_function|{"name":"CPM-RS","kind":"spectrum","from":"code","code":"ASCE 7-16","values":{"Ss":"1.0","S1":"0.4","SiteClass":"D"},"ramp_time":1}
+define_function max_time	define_function|{"name":"CPM-RS","kind":"spectrum","from":"code","code":"ASCE 7-16","values":{"Ss":"1.0","S1":"0.4","SiteClass":"D"},"max_time":1}
+define_function preview	define_function|{"name":"CPM-RS","kind":"spectrum","from":"code","code":"ASCE 7-16","values":{"Ss":"1.0","S1":"0.4","SiteClass":"D"},"preview":true}
+define_function units	define_function|{"name":"CPM-RS","kind":"spectrum","from":"code","code":"ASCE 7-16","values":{"Ss":"1.0","S1":"0.4","SiteClass":"D"},"units":"CPM-OPT668"}
+define_function file	define_function|{"name":"CPM-RS","kind":"spectrum","from":"code","code":"ASCE 7-16","values":{"Ss":"1.0","S1":"0.4","SiteClass":"D"},"file":{}}
+define_function damping	define_function|{"name":"CPM-RS","kind":"spectrum","from":"code","code":"ASCE 7-16","values":{"Ss":"1.0","S1":"0.4","SiteClass":"D"},"damping":1}
+define_function steps_per_cycle	define_function|{"name":"CPM-RS","kind":"spectrum","from":"code","code":"ASCE 7-16","values":{"Ss":"1.0","S1":"0.4","SiteClass":"D"},"steps_per_cycle":1}
+define_function last_period	define_function|{"name":"CPM-RS","kind":"spectrum","from":"code","code":"ASCE 7-16","values":{"Ss":"1.0","S1":"0.4","SiteClass":"D"},"last_period":1}
+define_grids grids[].visible	define_grids|{"grids":[{"label":"A","direction":"X","coordinate":0,"visible":true},{"label":"B","direction":"X","coordinate":6},{"label":"C","direction":"X","coordinate":12},{"label":"{POINT}","direction":"Y","coordinate":0},{"label":"{POINT}","direction":"Y","coordinate":5},{"label":"{POINT}","direction":"Y","coordinate":10},{"label":"CPM-X","direction":"X","coordinate":18},{"label":"CPM-Y","direction":"Y","coordinate":15},{"label":"CPM-G","direction":"X","coordinate":-3}]}
+define_grids grids[].bubble	define_grids|{"grids":[{"label":"A","direction":"X","coordinate":0,"bubble":"End"},{"label":"B","direction":"X","coordinate":6},{"label":"C","direction":"X","coordinate":12},{"label":"{POINT}","direction":"Y","coordinate":0},{"label":"{POINT}","direction":"Y","coordinate":5},{"label":"{POINT}","direction":"Y","coordinate":10},{"label":"CPM-X","direction":"X","coordinate":18},{"label":"CPM-Y","direction":"Y","coordinate":15},{"label":"CPM-G","direction":"X","coordinate":-3}]}
+define_grids grids[].bubble=End	define_grids|{"grids":[{"label":"A","direction":"X","coordinate":0,"bubble":"End"},{"label":"B","direction":"X","coordinate":6},{"label":"C","direction":"X","coordinate":12},{"label":"{POINT}","direction":"Y","coordinate":0},{"label":"{POINT}","direction":"Y","coordinate":5},{"label":"{POINT}","direction":"Y","coordinate":10},{"label":"CPM-X","direction":"X","coordinate":18},{"label":"CPM-Y","direction":"Y","coordinate":15},{"label":"CPM-G","direction":"X","coordinate":-3}]}
+define_grids grids[].bubble=Start	define_grids|{"grids":[{"label":"A","direction":"X","coordinate":0,"bubble":"Start"},{"label":"B","direction":"X","coordinate":6},{"label":"C","direction":"X","coordinate":12},{"label":"{POINT}","direction":"Y","coordinate":0},{"label":"{POINT}","direction":"Y","coordinate":5},{"label":"{POINT}","direction":"Y","coordinate":10},{"label":"CPM-X","direction":"X","coordinate":18},{"label":"CPM-Y","direction":"Y","coordinate":15},{"label":"CPM-G","direction":"X","coordinate":-3}]}
+define_grids system_name	define_grids|{"grids":[{"label":"A","direction":"X","coordinate":0},{"label":"B","direction":"X","coordinate":6},{"label":"C","direction":"X","coordinate":12},{"label":"{POINT}","direction":"Y","coordinate":0},{"label":"{POINT}","direction":"Y","coordinate":5},{"label":"{POINT}","direction":"Y","coordinate":10},{"label":"CPM-X","direction":"X","coordinate":18},{"label":"CPM-Y","direction":"Y","coordinate":15},{"label":"CPM-G","direction":"X","coordinate":-3}],"system_name":"CPM-OPT675"}
+define_grids bubble_size	define_grids|{"grids":[{"label":"A","direction":"X","coordinate":0},{"label":"B","direction":"X","coordinate":6},{"label":"C","direction":"X","coordinate":12},{"label":"{POINT}","direction":"Y","coordinate":0},{"label":"{POINT}","direction":"Y","coordinate":5},{"label":"{POINT}","direction":"Y","coordinate":10},{"label":"CPM-X","direction":"X","coordinate":18},{"label":"CPM-Y","direction":"Y","coordinate":15},{"label":"CPM-G","direction":"X","coordinate":-3}],"bubble_size":1}
+define_group was	define_group|{"name":"CPM-G","color":"Blue","was":"CPM-OPT677"}
+define_group uses	define_group|{"name":"CPM-G","color":"Blue","uses":{}}
+define_hyperstatic_case scale	define_hyperstatic_case|{"name":"{CASE}","base_case":"{PATTERN}","scale":1}
+define_hyperstatic_case delete	define_hyperstatic_case|{"name":"{CASE}","base_case":"{PATTERN}","delete":true}
+define_link delete	define_link|{"name":"CPM-LINK","type":"RUBBER ISOLATOR","dofs":{"U1":{"stiffness":500000},"U2":{"stiffness":1000,"damping":20},"U3":{"stiffness":1000,"damping":20}},"delete":true}
+define_link extras	define_link|{"name":"CPM-LINK","type":"RUBBER ISOLATOR","dofs":{"U1":{"stiffness":500000},"U2":{"stiffness":1000,"damping":20},"U3":{"stiffness":1000,"damping":20}},"extras":{}}
+define_load_case was	define_load_case|{"name":"{CASE}","type":"Response Spectrum","modal_case":"{CASE}","modal_combo":"CQC","dir_combo":"SRSS","damping":0.05,"eccentricity":0.05,"loads":[{"accel":"U1","factor":9.80665,"function":"CPM-RS"}],"was":"CPM-OPT683"}
+define_load_case loads[].accel=U2	define_load_case|{"name":"{CASE}","type":"Response Spectrum","modal_case":"{CASE}","modal_combo":"CQC","dir_combo":"SRSS","damping":0.05,"eccentricity":0.05,"loads":[{"accel":"U2","factor":9.80665,"function":"CPM-RS"}]}
+define_load_case loads[].accel=U3	define_load_case|{"name":"{CASE}","type":"Response Spectrum","modal_case":"{CASE}","modal_combo":"CQC","dir_combo":"SRSS","damping":0.05,"eccentricity":0.05,"loads":[{"accel":"U3","factor":9.80665,"function":"CPM-RS"}]}
+define_load_case loads[].angle	define_load_case|{"name":"{CASE}","type":"Response Spectrum","modal_case":"{CASE}","modal_combo":"CQC","dir_combo":"SRSS","damping":0.05,"eccentricity":0.05,"loads":[{"accel":"U1","factor":9.80665,"function":"CPM-RS","angle":1}]}
+define_load_case loads[].arrival	define_load_case|{"name":"{CASE}","type":"Response Spectrum","modal_case":"{CASE}","modal_combo":"CQC","dir_combo":"SRSS","damping":0.05,"eccentricity":0.05,"loads":[{"accel":"U1","factor":9.80665,"function":"CPM-RS","arrival":1}]}
+define_load_case initial_case	define_load_case|{"name":"{CASE}","type":"Response Spectrum","modal_case":"{CASE}","modal_combo":"CQC","dir_combo":"SRSS","damping":0.05,"eccentricity":0.05,"loads":[{"accel":"U1","factor":9.80665,"function":"CPM-RS"}],"initial_case":"{CASE}"}
+define_load_case min_modes	define_load_case|{"name":"{CASE}","type":"Response Spectrum","modal_case":"{CASE}","modal_combo":"CQC","dir_combo":"SRSS","damping":0.05,"eccentricity":0.05,"loads":[{"accel":"U1","factor":9.80665,"function":"CPM-RS"}],"min_modes":1}
+define_load_case geometric=None	define_load_case|{"name":"{CASE}","type":"Response Spectrum","modal_case":"{CASE}","modal_combo":"CQC","dir_combo":"SRSS","damping":0.05,"eccentricity":0.05,"loads":[{"accel":"U1","factor":9.80665,"function":"CPM-RS"}],"geometric":"None"}
+define_load_case geometric=P-Delta and Large Displacements	define_load_case|{"name":"{CASE}","type":"Response Spectrum","modal_case":"{CASE}","modal_combo":"CQC","dir_combo":"SRSS","damping":0.05,"eccentricity":0.05,"loads":[{"accel":"U1","factor":9.80665,"function":"CPM-RS"}],"geometric":"P-Delta and Large Displacements"}
+define_load_pattern position	define_load_pattern|{"name":"CPM-WIND","type":"Wind","self_weight":0,"position":1}
+define_mass_source added_mass	define_mass_source|{"elements":true,"loads":[{"pattern":"{PATTERN}","factor":0.25}],"added_mass":true}
+define_mass_source name	define_mass_source|{"elements":true,"loads":[{"pattern":"{PATTERN}","factor":0.25}],"name":"CPM-OPT690"}
+define_mass_source lateral	define_mass_source|{"elements":true,"loads":[{"pattern":"{PATTERN}","factor":0.25}],"lateral":true}
+define_mass_source vertical	define_mass_source|{"elements":true,"loads":[{"pattern":"{PATTERN}","factor":0.25}],"vertical":true}
+define_mass_source lump	define_mass_source|{"elements":true,"loads":[{"pattern":"{PATTERN}","factor":0.25}],"lump":true}
+define_mass_source move	define_mass_source|{"elements":true,"loads":[{"pattern":"{PATTERN}","factor":0.25}],"move":true}
+define_mass_source move_x	define_mass_source|{"elements":true,"loads":[{"pattern":"{PATTERN}","factor":0.25}],"move_x":1}
+define_mass_source move_y	define_mass_source|{"elements":true,"loads":[{"pattern":"{PATTERN}","factor":0.25}],"move_y":1}
+define_material unit_weight	define_material|{"name":"CPM-C40","fc":40000,"elastic_modulus":35000000,"unit_weight":1}
+define_material poisson	define_material|{"name":"CPM-C40","fc":40000,"elastic_modulus":35000000,"poisson":1}
+define_material_data was	define_material_data|{"name":"{MAT}","type":"Steel","grade":"{MAT}","values":{"WEIGHTPERVOLUME":77,"E":210000000,"U":0.3,"FY":355000,"FU":510000,"STRAINATHARDENING":0.02,"CPTENSION":0.06},"texts":{"HYSTYPE":"Kinematic","SSTYPE":"Simple"},"tables":{"Damping Parameters":[{"ModalRatio":"0.02"}],"General":[{"Notes":"CPM field test steel"}]},"was":"CPM-OPT699"}
+define_rebar_size delete	define_rebar_size|{"name":"CPM16","area":0.000201,"diameter":0.016,"delete":true}
+define_section_cut delete	define_section_cut|{"name":"CPM-SC","group":"CPM-G","delete":true}
+define_section_cut result_type	define_section_cut|{"name":"CPM-SC","group":"CPM-G","result_type":"Analysis"}
+define_section_cut result_type=Analysis	define_section_cut|{"name":"CPM-SC","group":"CPM-G","result_type":"Analysis"}
+define_section_cut result_type=Design	define_section_cut|{"name":"CPM-SC","group":"CPM-G","result_type":"Design"}
+define_section_cut user_location	define_section_cut|{"name":"CPM-SC","group":"CPM-G","user_location":true}
+define_section_cut x	define_section_cut|{"name":"CPM-SC","group":"CPM-G","x":1}
+define_section_cut y	define_section_cut|{"name":"CPM-SC","group":"CPM-G","y":1}
+define_section_cut z	define_section_cut|{"name":"CPM-SC","group":"CPM-G","z":1}
+define_section_cut rot_z	define_section_cut|{"name":"CPM-SC","group":"CPM-G","rot_z":1}
+define_section_cut rot_y	define_section_cut|{"name":"CPM-SC","group":"CPM-G","rot_y":1}
+define_section_cut rot_x	define_section_cut|{"name":"CPM-SC","group":"CPM-G","rot_x":1}
+define_section_cut defined_by	define_section_cut|{"name":"CPM-SC","group":"CPM-G","defined_by":"Group"}
+define_section_cut defined_by=Group	define_section_cut|{"name":"CPM-SC","group":"CPM-G","defined_by":"Group"}
+define_section_cut defined_by=Quadrilateral	define_section_cut|{"name":"CPM-SC","group":"CPM-G","defined_by":"Quadrilateral"}
+define_section_cut quads	define_section_cut|{"name":"CPM-SC","group":"CPM-G","quads":[[[1]]]}
+define_section_cut elem_side	define_section_cut|{"name":"CPM-SC","group":"CPM-G","elem_side":"CPM-OPT712"}
+define_section_cut design_type	define_section_cut|{"name":"CPM-SC","group":"CPM-G","design_type":"Wall"}
+define_section_cut design_type=Wall	define_section_cut|{"name":"CPM-SC","group":"CPM-G","design_type":"Wall"}
+define_section_cut design_type=Spandrel	define_section_cut|{"name":"CPM-SC","group":"CPM-G","design_type":"Spandrel"}
+define_section_cut design_type=Slab	define_section_cut|{"name":"CPM-SC","group":"CPM-G","design_type":"Slab"}
+define_section_cut design_angle	define_section_cut|{"name":"CPM-SC","group":"CPM-G","design_angle":1}
+define_section_cut advanced_axes	define_section_cut|{"name":"CPM-SC","group":"CPM-G","advanced_axes":true}
+define_shell_section kind=wall	define_shell_section|{"name":"CPM-S170","kind":"wall","thickness":0.18}
+define_shell_section material	define_shell_section|{"name":"CPM-S170","kind":"slab","thickness":0.18,"material":"{MAT}"}
+define_shell_type was	define_shell_type|{"name":"{ASEC}","kind":"slab","slab_type":"Drop","modeling":"ShellThick","thickness":0.3,"material":"{MAT}","modifiers":{"M11MOD":0.25,"M22MOD":0.25},"was":"CPM-OPT717"}
+define_shell_type kind=wall	define_shell_type|{"name":"{ASEC}","kind":"wall","slab_type":"Drop","modeling":"ShellThick","thickness":0.3,"material":"{MAT}","modifiers":{"M11MOD":0.25,"M22MOD":0.25}}
+define_shell_type one_way	define_shell_type|{"name":"{ASEC}","kind":"slab","slab_type":"Drop","modeling":"ShellThick","thickness":0.3,"material":"{MAT}","modifiers":{"M11MOD":0.25,"M22MOD":0.25},"one_way":true}
+define_shell_type rib_spacing_2	define_shell_type|{"name":"{ASEC}","kind":"slab","slab_type":"Drop","modeling":"ShellThick","thickness":0.3,"material":"{MAT}","modifiers":{"M11MOD":0.25,"M22MOD":0.25},"rib_spacing_2":1}
+define_shell_type composite	define_shell_type|{"name":"{ASEC}","kind":"slab","slab_type":"Drop","modeling":"ShellThick","thickness":0.3,"material":"{MAT}","modifiers":{"M11MOD":0.25,"M22MOD":0.25},"composite":{"concrete":"CPM-OPT720"}}
+define_shell_type composite.concrete	define_shell_type|{"name":"{ASEC}","kind":"slab","slab_type":"Drop","modeling":"ShellThick","thickness":0.3,"material":"{MAT}","modifiers":{"M11MOD":0.25,"M22MOD":0.25},"composite":{"concrete":"CPM-OPT721"}}
+define_shell_type composite.steel	define_shell_type|{"name":"{ASEC}","kind":"slab","slab_type":"Drop","modeling":"ShellThick","thickness":0.3,"material":"{MAT}","modifiers":{"M11MOD":0.25,"M22MOD":0.25},"composite":{"steel":"CPM-OPT722"}}
+define_shell_type composite.length	define_shell_type|{"name":"{ASEC}","kind":"slab","slab_type":"Drop","modeling":"ShellThick","thickness":0.3,"material":"{MAT}","modifiers":{"M11MOD":0.25,"M22MOD":0.25},"composite":{"length":1}}
+define_shell_type composite.total_thick	define_shell_type|{"name":"{ASEC}","kind":"slab","slab_type":"Drop","modeling":"ShellThick","thickness":0.3,"material":"{MAT}","modifiers":{"M11MOD":0.25,"M22MOD":0.25},"composite":{"total_thick":1}}
+define_shell_type composite.plate_thick	define_shell_type|{"name":"{ASEC}","kind":"slab","slab_type":"Drop","modeling":"ShellThick","thickness":0.3,"material":"{MAT}","modifiers":{"M11MOD":0.25,"M22MOD":0.25},"composite":{"plate_thick":1}}
+define_shell_type composite.flange_thick	define_shell_type|{"name":"{ASEC}","kind":"slab","slab_type":"Drop","modeling":"ShellThick","thickness":0.3,"material":"{MAT}","modifiers":{"M11MOD":0.25,"M22MOD":0.25},"composite":{"flange_thick":1}}
+define_shell_type composite.tie_diameter	define_shell_type|{"name":"{ASEC}","kind":"slab","slab_type":"Drop","modeling":"ShellThick","thickness":0.3,"material":"{MAT}","modifiers":{"M11MOD":0.25,"M22MOD":0.25},"composite":{"tie_diameter":1}}
+define_shell_type composite.tie_spacing	define_shell_type|{"name":"{ASEC}","kind":"slab","slab_type":"Drop","modeling":"ShellThick","thickness":0.3,"material":"{MAT}","modifiers":{"M11MOD":0.25,"M22MOD":0.25},"composite":{"tie_spacing":1}}
+define_shell_type composite.in_plane	define_shell_type|{"name":"{ASEC}","kind":"slab","slab_type":"Drop","modeling":"ShellThick","thickness":0.3,"material":"{MAT}","modifiers":{"M11MOD":0.25,"M22MOD":0.25},"composite":{"in_plane":1}}
+define_shell_type composite.out_of_plane	define_shell_type|{"name":"{ASEC}","kind":"slab","slab_type":"Drop","modeling":"ShellThick","thickness":0.3,"material":"{MAT}","modifiers":{"M11MOD":0.25,"M22MOD":0.25},"composite":{"out_of_plane":1}}
+define_shell_type composite.spandrel	define_shell_type|{"name":"{ASEC}","kind":"slab","slab_type":"Drop","modeling":"ShellThick","thickness":0.3,"material":"{MAT}","modifiers":{"M11MOD":0.25,"M22MOD":0.25},"composite":{"spandrel":true}}
+define_shell_type extras	define_shell_type|{"name":"{ASEC}","kind":"slab","slab_type":"Drop","modeling":"ShellThick","thickness":0.3,"material":"{MAT}","modifiers":{"M11MOD":0.25,"M22MOD":0.25},"extras":{}}
+define_spring delete	define_spring|{"kind":"point","name":"CPM-PS","values":{"UX":1000,"UY":1000,"UZ":50000},"delete":true}
+define_spring extras	define_spring|{"kind":"point","name":"CPM-PS","values":{"UX":1000,"UY":1000,"UZ":50000},"extras":{}}
+define_stories base_name	define_stories|{"stories":[{"name":"{TOP}","height":3.2,"was":"{TOP}"},{"name":"{TOP}","height":3.2,"was":"{TOP}"},{"name":"{TOP}","height":3.2,"was":"{TOP}"},{"name":"{TOP}","height":3.1,"was":"{TOP}"}],"base_name":"CPM-OPT735"}
+define_stories base_elevation	define_stories|{"stories":[{"name":"{TOP}","height":3.2,"was":"{TOP}"},{"name":"{TOP}","height":3.2,"was":"{TOP}"},{"name":"{TOP}","height":3.2,"was":"{TOP}"},{"name":"{TOP}","height":3.1,"was":"{TOP}"}],"base_elevation":1}
+define_stories stories[].master	define_stories|{"stories":[{"name":"{TOP}","height":3.2,"was":"{TOP}","master":true},{"name":"{TOP}","height":3.2,"was":"{TOP}"},{"name":"{TOP}","height":3.2,"was":"{TOP}"},{"name":"{TOP}","height":3.1,"was":"{TOP}"}]}
+define_stories stories[].similar_to	define_stories|{"stories":[{"name":"{TOP}","height":3.2,"was":"{TOP}","similar_to":"CPM-OPT738"},{"name":"{TOP}","height":3.2,"was":"{TOP}"},{"name":"{TOP}","height":3.2,"was":"{TOP}"},{"name":"{TOP}","height":3.1,"was":"{TOP}"}]}
+define_stories stories[].splice	define_stories|{"stories":[{"name":"{TOP}","height":3.2,"was":"{TOP}","splice":true},{"name":"{TOP}","height":3.2,"was":"{TOP}"},{"name":"{TOP}","height":3.2,"was":"{TOP}"},{"name":"{TOP}","height":3.1,"was":"{TOP}"}]}
+define_stories stories[].splice_height	define_stories|{"stories":[{"name":"{TOP}","height":3.2,"was":"{TOP}","splice_height":1},{"name":"{TOP}","height":3.2,"was":"{TOP}"},{"name":"{TOP}","height":3.2,"was":"{TOP}"},{"name":"{TOP}","height":3.1,"was":"{TOP}"}]}
+define_stories stories[].color	define_stories|{"stories":[{"name":"{TOP}","height":3.2,"was":"{TOP}","color":"CPM-OPT741"},{"name":"{TOP}","height":3.2,"was":"{TOP}"},{"name":"{TOP}","height":3.2,"was":"{TOP}"},{"name":"{TOP}","height":3.1,"was":"{TOP}"}]}
+define_strip story	define_strip|{"name":"CPM-STRIP","layer":"A","points":[[0,2.5],[12,2.5]],"width_left":1,"width_right":1,"story":"{TOP}"}
+define_strip layer=B	define_strip|{"name":"CPM-STRIP","layer":"B","points":[[0,2.5],[12,2.5]],"width_left":1,"width_right":1}
+define_strip design_type	define_strip|{"name":"CPM-STRIP","layer":"A","points":[[0,2.5],[12,2.5]],"width_left":1,"width_right":1,"design_type":"Column"}
+define_strip design_type=Column	define_strip|{"name":"CPM-STRIP","layer":"A","points":[[0,2.5],[12,2.5]],"width_left":1,"width_right":1,"design_type":"Column"}
+define_strip design_type=Middle	define_strip|{"name":"CPM-STRIP","layer":"A","points":[[0,2.5],[12,2.5]],"width_left":1,"width_right":1,"design_type":"Middle"}
+define_strip design_type=No Design	define_strip|{"name":"CPM-STRIP","layer":"A","points":[[0,2.5],[12,2.5]],"width_left":1,"width_right":1,"design_type":"No Design"}
+define_strip design	define_strip|{"name":"CPM-STRIP","layer":"A","points":[[0,2.5],[12,2.5]],"width_left":1,"width_right":1,"design":true}
+define_strip ignore_pt	define_strip|{"name":"CPM-STRIP","layer":"A","points":[[0,2.5],[12,2.5]],"width_left":1,"width_right":1,"ignore_pt":true}
+define_strip rebar_material	define_strip|{"name":"CPM-STRIP","layer":"A","points":[[0,2.5],[12,2.5]],"width_left":1,"width_right":1,"rebar_material":"{MAT}"}
+define_strip llrf	define_strip|{"name":"CPM-STRIP","layer":"A","points":[[0,2.5],[12,2.5]],"width_left":1,"width_right":1,"llrf":1}
+define_strip delete	define_strip|{"name":"CPM-STRIP","layer":"A","points":[[0,2.5],[12,2.5]],"width_left":1,"width_right":1,"delete":true}
+define_tendon_section delete	define_tendon_section|{"name":"CPM-T15","material":"{MAT}","strand_area":0.00014,"delete":true}
+define_work_plane frames	define_work_plane|{"name":"CPM-WP1","points":[[0,0,0],[6,0,0],[0,6,3]],"frames":["{BEAM}"]}
+define_work_plane frame	define_work_plane|{"name":"CPM-WP1","points":[[0,0,0],[6,0,0],[0,6,3]],"frame":"{BEAM}"}
+define_work_plane point	define_work_plane|{"name":"CPM-WP1","points":[[0,0,0],[6,0,0],[0,6,3]],"point":[1]}
+define_work_plane area	define_work_plane|{"name":"CPM-WP1","points":[[0,0,0],[6,0,0],[0,6,3]],"area":"{FLOOR}"}
+delete_definition kind=load_case	delete_definition|{"kind":"load_case","name":"{FSEC}"}
+delete_definition kind=function	delete_definition|{"kind":"function","name":"{FSEC}"}
+delete_dimension_lines (command)	delete_dimension_lines|{"numbers":[1]}
+delete_dimension_lines numbers	delete_dimension_lines|{"numbers":[1]}
+design_ratios limit	design_ratios|{"limit":1}
+design_ratios table	design_ratios|{"table":"CPM-OPT758"}
+design_ratios list	design_ratios|{"list":1}
+divide_frames points	divide_frames|{"objects":["B15@CPM-Roof"],"parts":3,"points":[[1]]}
+divide_frames levels	divide_frames|{"objects":["B15@CPM-Roof"],"parts":3,"levels":true}
+draw_opening delete	draw_opening|{"name":"CPM-OPEN","story":"{TOP}","points":[[4,1],[5,1],[5,2],[4,2]],"delete":true}
+draw_sap_foundation (command)	draw_sap_foundation|{"kind":"isolated","property":"CPM-FOOT","points":[[32,0,0]]}
+draw_sap_foundation kind	draw_sap_foundation|{"kind":"isolated","property":"CPM-FOOT","points":[[32,0,0]]}
+draw_sap_foundation kind=isolated	draw_sap_foundation|{"kind":"isolated","property":"CPM-FOOT","points":[[32,0,0]]}
+draw_sap_foundation kind=strip	draw_sap_foundation|{"kind":"strip","property":"CPM-FOOT","points":[[32,0,0]]}
+draw_sap_foundation property	draw_sap_foundation|{"kind":"isolated","property":"{FSEC}","points":[[32,0,0]]}
+draw_sap_foundation points	draw_sap_foundation|{"kind":"isolated","property":"CPM-FOOT","points":[[1]]}
+draw_sap_foundation material	draw_sap_foundation|{"kind":"isolated","property":"CPM-FOOT","points":[[32,0,0]],"material":"{MAT}"}
+draw_sap_foundation lx	draw_sap_foundation|{"kind":"isolated","property":"CPM-FOOT","points":[[32,0,0]],"lx":1}
+draw_sap_foundation ly	draw_sap_foundation|{"kind":"isolated","property":"CPM-FOOT","points":[[32,0,0]],"ly":1}
+draw_sap_foundation l1	draw_sap_foundation|{"kind":"isolated","property":"CPM-FOOT","points":[[32,0,0]],"l1":1}
+draw_sap_foundation l2	draw_sap_foundation|{"kind":"isolated","property":"CPM-FOOT","points":[[32,0,0]],"l2":1}
+draw_sap_foundation thickness	draw_sap_foundation|{"kind":"isolated","property":"CPM-FOOT","points":[[32,0,0]],"thickness":1}
+draw_sap_foundation mesh_size	draw_sap_foundation|{"kind":"isolated","property":"CPM-FOOT","points":[[32,0,0]],"mesh_size":1}
+draw_sap_foundation ks	draw_sap_foundation|{"kind":"isolated","property":"CPM-FOOT","points":[[32,0,0]],"ks":1}
+draw_sap_foundation rotation	draw_sap_foundation|{"kind":"isolated","property":"CPM-FOOT","points":[[32,0,0]],"rotation":1}
+draw_sap_object (command)	draw_sap_object|{"kind":"cable","property":"CPM-CAB","points":[[0,0,0],[6,5,3.2]]}
+draw_sap_object kind	draw_sap_object|{"kind":"cable","property":"CPM-CAB","points":[[0,0,0],[6,5,3.2]]}
+draw_sap_object kind=cable	draw_sap_object|{"kind":"cable","property":"CPM-CAB","points":[[0,0,0],[6,5,3.2]]}
+draw_sap_object kind=tendon	draw_sap_object|{"kind":"tendon","property":"CPM-CAB","points":[[0,0,0],[6,5,3.2]]}
+draw_sap_object kind=link	draw_sap_object|{"kind":"link","property":"CPM-CAB","points":[[0,0,0],[6,5,3.2]]}
+draw_sap_object kind=solid	draw_sap_object|{"kind":"solid","property":"CPM-CAB","points":[[0,0,0],[6,5,3.2]]}
+draw_sap_object points	draw_sap_object|{"kind":"cable","property":"CPM-CAB","points":[[1]]}
+draw_sap_object property	draw_sap_object|{"kind":"cable","property":"{FSEC}","points":[[0,0,0],[6,5,3.2]]}
+draw_sap_object name	draw_sap_object|{"kind":"cable","property":"CPM-CAB","points":[[0,0,0],[6,5,3.2]],"name":"CPM-OPT778"}
+draw_sap_object delete	draw_sap_object|{"kind":"cable","property":"CPM-CAB","points":[[0,0,0],[6,5,3.2]],"delete":true}
+draw_sap_object objects	draw_sap_object|{"kind":"cable","property":"CPM-CAB","points":[[0,0,0],[6,5,3.2]],"objects":["{BEAM}"]}
+draw_slab_rebar delete	draw_slab_rebar|{"name":"CPM-SR","story":"{TOP}","from":[1,1.5],"to":[5,1.5],"width_left":0.5,"width_right":0.5,"vertical_offset":0.03,"layer":"A","bar_size":"{POINT}","material":"{MAT}","total_bars":6,"delete":true}
+draw_tendon spans[].length	draw_tendon|{"name":"CPM-TEN","story":"{TOP}","points":[[0,2.5],[6,2.5]],"spans":[{"depth_left":0.05,"depth_low":0.1,"depth_right":0.05,"length":1}],"section":"CPM-T15","strands":4,"jacking":{"transfer_pattern":"{PATTERN}","final_pattern":"{PATTERN}","stress":1400000,"end":"Both"},"losses":{"method":"Fixed","stressing":100000,"long_term":150000}}
+draw_tendon spans[].c	draw_tendon|{"name":"CPM-TEN","story":"{TOP}","points":[[0,2.5],[6,2.5]],"spans":[{"depth_left":0.05,"depth_low":0.1,"depth_right":0.05,"c":1}],"section":"CPM-T15","strands":4,"jacking":{"transfer_pattern":"{PATTERN}","final_pattern":"{PATTERN}","stress":1400000,"end":"Both"},"losses":{"method":"Fixed","stressing":100000,"long_term":150000}}
+draw_tendon bonded	draw_tendon|{"name":"CPM-TEN","story":"{TOP}","points":[[0,2.5],[6,2.5]],"spans":[{"depth_left":0.05,"depth_low":0.1,"depth_right":0.05}],"section":"CPM-T15","strands":4,"jacking":{"transfer_pattern":"{PATTERN}","final_pattern":"{PATTERN}","stress":1400000,"end":"Both"},"losses":{"method":"Fixed","stressing":100000,"long_term":150000},"bonded":true}
+draw_tendon jacking.end=J	draw_tendon|{"name":"CPM-TEN","story":"{TOP}","points":[[0,2.5],[6,2.5]],"spans":[{"depth_left":0.05,"depth_low":0.1,"depth_right":0.05}],"section":"CPM-T15","strands":4,"jacking":{"transfer_pattern":"{PATTERN}","final_pattern":"{PATTERN}","stress":1400000,"end":"J"},"losses":{"method":"Fixed","stressing":100000,"long_term":150000}}
+draw_tendon losses.method=Percent	draw_tendon|{"name":"CPM-TEN","story":"{TOP}","points":[[0,2.5],[6,2.5]],"spans":[{"depth_left":0.05,"depth_low":0.1,"depth_right":0.05}],"section":"CPM-T15","strands":4,"jacking":{"transfer_pattern":"{PATTERN}","final_pattern":"{PATTERN}","stress":1400000,"end":"Both"},"losses":{"method":"Percent","stressing":100000,"long_term":150000}}
+draw_tendon delete	draw_tendon|{"name":"CPM-TEN","story":"{TOP}","points":[[0,2.5],[6,2.5]],"spans":[{"depth_left":0.05,"depth_low":0.1,"depth_right":0.05}],"section":"CPM-T15","strands":4,"jacking":{"transfer_pattern":"{PATTERN}","final_pattern":"{PATTERN}","stress":1400000,"end":"Both"},"losses":{"method":"Fixed","stressing":100000,"long_term":150000},"delete":true}
+edit_links (command)	edit_links|{"links":["CPM-OPT786"],"action":"reverse"}
+edit_links links	edit_links|{"links":["CPM-OPT788"],"action":"reverse"}
+edit_links action	edit_links|{"links":["CPM-OPT789"],"action":"reverse"}
+edit_links action=reverse	edit_links|{"links":["CPM-OPT791"],"action":"reverse"}
+edit_links action=divide	edit_links|{"links":["CPM-OPT792"],"action":"divide"}
+edit_links action=delete	edit_links|{"links":["CPM-OPT793"],"action":"delete"}
+edit_links parts	edit_links|{"links":["CPM-OPT794"],"action":"reverse","parts":1}
+edit_model_text check_only	edit_model_text|{"section":"LOAD COMBINATIONS","text":"  COMBO  \"CPM-ULS\"  TYPE  \"Linear Add\"\n  COMBO  \"CPM-ULS\"  LOADCASE  \"Modal\"  SF  1.4\n  COMBO  \"CPM-ULS\"  LOADCASE  \"Dead\"  SF  1.4\n  COMBO  \"CPM-ULS\"  LOADCASE  \"CPM-SDL\"  SF  1.4\n  COMBO \"CPM-TXT\"  TYPE \"Linear Add\"\n  COMBO \"CPM-TXT\"  LOADCASE \"Dead\"  SF 1.4","check_only":true}
+etabs_objects (command)	etabs_objects|{}
+export_e2k temperature=F	export_e2k|{"path":"/tmp/cpm-coverage-3cd69d238f9c448aa30f0531cfbfe9b0/CPM export check.e2k","length":"mm","force":"N","temperature":"F"}
+export_tables_excel tables	export_tables_excel|{"name":"CPM field test tables","folder":"/tmp/cpm-coverage-3cd69d238f9c448aa30f0531cfbfe9b0","tables":["CPM-OPT798"]}
+export_tables_excel format=model	export_tables_excel|{"name":"CPM field test tables","folder":"/tmp/cpm-coverage-3cd69d238f9c448aa30f0531cfbfe9b0","format":"model"}
+export_tables_file tables	export_tables_file|{"path":"/tmp/cpm-coverage-3cd69d238f9c448aa30f0531cfbfe9b0/CPM export check tables.txt","format":"text","tables":["CPM-OPT799"]}
+extrude_along_path (command)	extrude_along_path|{"what":"points","points":[[32,20,0]],"path":[[0,0,0],[0,0,1],[1,0,2]],"section":"{FSEC}"}
+extrude_along_path what	extrude_along_path|{"what":"points","points":[[32,20,0]],"path":[[0,0,0],[0,0,1],[1,0,2]],"section":"{FSEC}"}
+extrude_along_path what=points	extrude_along_path|{"what":"points","points":[[32,20,0]],"path":[[0,0,0],[0,0,1],[1,0,2]],"section":"{FSEC}"}
+extrude_along_path what=lines	extrude_along_path|{"what":"lines","points":[[32,20,0]],"path":[[0,0,0],[0,0,1],[1,0,2]],"section":"{FSEC}"}
+extrude_along_path points	extrude_along_path|{"what":"points","points":[[1]],"path":[[0,0,0],[0,0,1],[1,0,2]],"section":"{FSEC}"}
+extrude_along_path lines	extrude_along_path|{"what":"points","points":[[32,20,0]],"path":[[0,0,0],[0,0,1],[1,0,2]],"section":"{FSEC}","lines":[[1]]}
+extrude_along_path path	extrude_along_path|{"what":"points","points":[[32,20,0]],"path":[[1]],"section":"{FSEC}"}
+extrude_along_path section	extrude_along_path|{"what":"points","points":[[32,20,0]],"path":[[0,0,0],[0,0,1],[1,0,2]],"section":"{FSEC}"}
+extrude_areas_to_solids (command)	extrude_areas_to_solids|{"areas":["{FLOOR}"],"dz":-0.3,"number":1,"property":"CPM-SOLID"}
+extrude_areas_to_solids areas	extrude_areas_to_solids|{"areas":["{FLOOR}"],"dz":-0.3,"number":1,"property":"CPM-SOLID"}
+extrude_areas_to_solids mode	extrude_areas_to_solids|{"areas":["{FLOOR}"],"dz":-0.3,"number":1,"property":"CPM-SOLID","mode":"linear"}
+extrude_areas_to_solids mode=linear	extrude_areas_to_solids|{"areas":["{FLOOR}"],"dz":-0.3,"number":1,"property":"CPM-SOLID","mode":"linear"}
+extrude_areas_to_solids mode=normal	extrude_areas_to_solids|{"areas":["{FLOOR}"],"dz":-0.3,"number":1,"property":"CPM-SOLID","mode":"normal"}
+extrude_areas_to_solids mode=radial	extrude_areas_to_solids|{"areas":["{FLOOR}"],"dz":-0.3,"number":1,"property":"CPM-SOLID","mode":"radial"}
+extrude_areas_to_solids mode=path	extrude_areas_to_solids|{"areas":["{FLOOR}"],"dz":-0.3,"number":1,"property":"CPM-SOLID","mode":"path"}
+extrude_areas_to_solids path	extrude_areas_to_solids|{"areas":["{FLOOR}"],"dz":-0.3,"number":1,"property":"CPM-SOLID","path":[[1]]}
+extrude_areas_to_solids plus_thickness	extrude_areas_to_solids|{"areas":["{FLOOR}"],"dz":-0.3,"number":1,"property":"CPM-SOLID","plus_thickness":1}
+extrude_areas_to_solids plus_number	extrude_areas_to_solids|{"areas":["{FLOOR}"],"dz":-0.3,"number":1,"property":"CPM-SOLID","plus_number":1}
+extrude_areas_to_solids minus_thickness	extrude_areas_to_solids|{"areas":["{FLOOR}"],"dz":-0.3,"number":1,"property":"CPM-SOLID","minus_thickness":1}
+extrude_areas_to_solids minus_number	extrude_areas_to_solids|{"areas":["{FLOOR}"],"dz":-0.3,"number":1,"property":"CPM-SOLID","minus_number":1}
+extrude_areas_to_solids dx	extrude_areas_to_solids|{"areas":["{FLOOR}"],"dz":-0.3,"number":1,"property":"CPM-SOLID","dx":1}
+extrude_areas_to_solids dy	extrude_areas_to_solids|{"areas":["{FLOOR}"],"dz":-0.3,"number":1,"property":"CPM-SOLID","dy":1}
+extrude_areas_to_solids dz	extrude_areas_to_solids|{"areas":["{FLOOR}"],"dz":1,"number":1,"property":"CPM-SOLID"}
+extrude_areas_to_solids number	extrude_areas_to_solids|{"areas":["{FLOOR}"],"dz":-0.3,"number":1,"property":"CPM-SOLID"}
+extrude_areas_to_solids axis	extrude_areas_to_solids|{"areas":["{FLOOR}"],"dz":-0.3,"number":1,"property":"CPM-SOLID","axis":"X"}
+extrude_areas_to_solids axis=X	extrude_areas_to_solids|{"areas":["{FLOOR}"],"dz":-0.3,"number":1,"property":"CPM-SOLID","axis":"X"}
+extrude_areas_to_solids axis=Y	extrude_areas_to_solids|{"areas":["{FLOOR}"],"dz":-0.3,"number":1,"property":"CPM-SOLID","axis":"Y"}
+extrude_areas_to_solids axis=Z	extrude_areas_to_solids|{"areas":["{FLOOR}"],"dz":-0.3,"number":1,"property":"CPM-SOLID","axis":"Z"}
+extrude_areas_to_solids cx	extrude_areas_to_solids|{"areas":["{FLOOR}"],"dz":-0.3,"number":1,"property":"CPM-SOLID","cx":1}
+extrude_areas_to_solids cy	extrude_areas_to_solids|{"areas":["{FLOOR}"],"dz":-0.3,"number":1,"property":"CPM-SOLID","cy":1}
+extrude_areas_to_solids cz	extrude_areas_to_solids|{"areas":["{FLOOR}"],"dz":-0.3,"number":1,"property":"CPM-SOLID","cz":1}
+extrude_areas_to_solids angle	extrude_areas_to_solids|{"areas":["{FLOOR}"],"dz":-0.3,"number":1,"property":"CPM-SOLID","angle":1}
+extrude_areas_to_solids total_rise	extrude_areas_to_solids|{"areas":["{FLOOR}"],"dz":-0.3,"number":1,"property":"CPM-SOLID","total_rise":1}
+extrude_areas_to_solids property	extrude_areas_to_solids|{"areas":["{FLOOR}"],"dz":-0.3,"number":1,"property":"{FSEC}"}
+extrude_areas_to_solids delete_source	extrude_areas_to_solids|{"areas":["{FLOOR}"],"dz":-0.3,"number":1,"property":"CPM-SOLID","delete_source":true}
+find_instabilities stiffness	find_instabilities|{"stiffness":true}
+find_instabilities select	find_instabilities|{"select":true}
+find_instabilities most	find_instabilities|{"most":1}
+import_tables_excel data	import_tables_excel|{"path":"/tmp/cpm-coverage-3cd69d238f9c448aa30f0531cfbfe9b0/CPM field test tables.xlsx","data":"CPM-OPT827"}
+import_tables_excel file_name	import_tables_excel|{"path":"/tmp/cpm-coverage-3cd69d238f9c448aa30f0531cfbfe9b0/CPM field test tables.xlsx","file_name":"CPM-OPT828"}
+lateral_codes pattern	lateral_codes|{"kind":"seismic","pattern":"{PATTERN}"}
+move_objects dz	move_objects|{"objects":["{BEAM}"],"dx":0,"dy":-60,"dz":1}
+new_model program	new_model|{"title":"CPM field test","template":"concrete_frame","x_spans":[6,6],"y_spans":[5,5],"stories":3,"story_height":3.2,"sdl":2,"live":3,"program":"etabs"}
+new_model program=etabs	new_model|{"title":"CPM field test","template":"concrete_frame","x_spans":[6,6],"y_spans":[5,5],"stories":3,"story_height":3.2,"sdl":2,"live":3,"program":"etabs"}
+new_model program=sap2000	new_model|{"title":"CPM field test","template":"concrete_frame","x_spans":[6,6],"y_spans":[5,5],"stories":3,"story_height":3.2,"sdl":2,"live":3,"program":"sap2000"}
+new_model program=safe	new_model|{"title":"CPM field test","template":"concrete_frame","x_spans":[6,6],"y_spans":[5,5],"stories":3,"story_height":3.2,"sdl":2,"live":3,"program":"safe"}
+new_model template=empty	new_model|{"title":"CPM field test","template":"empty","x_spans":[6,6],"y_spans":[5,5],"stories":3,"story_height":3.2,"sdl":2,"live":3}
+new_model template=blank	new_model|{"title":"CPM field test","template":"blank","x_spans":[6,6],"y_spans":[5,5],"stories":3,"story_height":3.2,"sdl":2,"live":3}
+new_model template=grid_only	new_model|{"title":"CPM field test","template":"grid_only","x_spans":[6,6],"y_spans":[5,5],"stories":3,"story_height":3.2,"sdl":2,"live":3}
+new_model template=beam	new_model|{"title":"CPM field test","template":"beam","x_spans":[6,6],"y_spans":[5,5],"stories":3,"story_height":3.2,"sdl":2,"live":3}
+new_model template=steel_deck	new_model|{"title":"CPM field test","template":"steel_deck","x_spans":[6,6],"y_spans":[5,5],"stories":3,"story_height":3.2,"sdl":2,"live":3}
+new_model template=staggered_truss	new_model|{"title":"CPM field test","template":"staggered_truss","x_spans":[6,6],"y_spans":[5,5],"stories":3,"story_height":3.2,"sdl":2,"live":3}
+new_model template=flat_slab	new_model|{"title":"CPM field test","template":"flat_slab","x_spans":[6,6],"y_spans":[5,5],"stories":3,"story_height":3.2,"sdl":2,"live":3}
+new_model template=flat_slab_perimeter_beams	new_model|{"title":"CPM field test","template":"flat_slab_perimeter_beams","x_spans":[6,6],"y_spans":[5,5],"stories":3,"story_height":3.2,"sdl":2,"live":3}
+new_model template=waffle_slab	new_model|{"title":"CPM field test","template":"waffle_slab","x_spans":[6,6],"y_spans":[5,5],"stories":3,"story_height":3.2,"sdl":2,"live":3}
+new_model template=two_way_or_ribbed_slab	new_model|{"title":"CPM field test","template":"two_way_or_ribbed_slab","x_spans":[6,6],"y_spans":[5,5],"stories":3,"story_height":3.2,"sdl":2,"live":3}
+new_model template=sap_2d_trusses	new_model|{"title":"CPM field test","template":"sap_2d_trusses","x_spans":[6,6],"y_spans":[5,5],"stories":3,"story_height":3.2,"sdl":2,"live":3}
+new_model template=sap_3d_trusses	new_model|{"title":"CPM field test","template":"sap_3d_trusses","x_spans":[6,6],"y_spans":[5,5],"stories":3,"story_height":3.2,"sdl":2,"live":3}
+new_model template=sap_2d_frames	new_model|{"title":"CPM field test","template":"sap_2d_frames","x_spans":[6,6],"y_spans":[5,5],"stories":3,"story_height":3.2,"sdl":2,"live":3}
+new_model template=sap_3d_frames	new_model|{"title":"CPM field test","template":"sap_3d_frames","x_spans":[6,6],"y_spans":[5,5],"stories":3,"story_height":3.2,"sdl":2,"live":3}
+new_model template=sap_wall	new_model|{"title":"CPM field test","template":"sap_wall","x_spans":[6,6],"y_spans":[5,5],"stories":3,"story_height":3.2,"sdl":2,"live":3}
+new_model template=sap_flat_slab	new_model|{"title":"CPM field test","template":"sap_flat_slab","x_spans":[6,6],"y_spans":[5,5],"stories":3,"story_height":3.2,"sdl":2,"live":3}
+new_model template=sap_shells	new_model|{"title":"CPM field test","template":"sap_shells","x_spans":[6,6],"y_spans":[5,5],"stories":3,"story_height":3.2,"sdl":2,"live":3}
+new_model template=sap_staircases	new_model|{"title":"CPM field test","template":"sap_staircases","x_spans":[6,6],"y_spans":[5,5],"stories":3,"story_height":3.2,"sdl":2,"live":3}
+new_model template=sap_storage	new_model|{"title":"CPM field test","template":"sap_storage","x_spans":[6,6],"y_spans":[5,5],"stories":3,"story_height":3.2,"sdl":2,"live":3}
+new_model template=sap_underground	new_model|{"title":"CPM field test","template":"sap_underground","x_spans":[6,6],"y_spans":[5,5],"stories":3,"story_height":3.2,"sdl":2,"live":3}
+new_model template=sap_pipes_plates	new_model|{"title":"CPM field test","template":"sap_pipes_plates","x_spans":[6,6],"y_spans":[5,5],"stories":3,"story_height":3.2,"sdl":2,"live":3}
+new_model sap	new_model|{"title":"CPM field test","template":"concrete_frame","x_spans":[6,6],"y_spans":[5,5],"stories":3,"story_height":3.2,"sdl":2,"live":3,"sap":{}}
+new_model x_grids	new_model|{"title":"CPM field test","template":"concrete_frame","x_spans":[6,6],"y_spans":[5,5],"stories":3,"story_height":3.2,"sdl":2,"live":3,"x_grids":[{"label":"CPM-OPT833"}]}
+new_model x_grids[].label	new_model|{"title":"CPM field test","template":"concrete_frame","x_spans":[6,6],"y_spans":[5,5],"stories":3,"story_height":3.2,"sdl":2,"live":3,"x_grids":[{"label":"CPM-OPT834"}]}
+new_model x_grids[].at	new_model|{"title":"CPM field test","template":"concrete_frame","x_spans":[6,6],"y_spans":[5,5],"stories":3,"story_height":3.2,"sdl":2,"live":3,"x_grids":[{"at":1}]}
+new_model x_grids[].visible	new_model|{"title":"CPM field test","template":"concrete_frame","x_spans":[6,6],"y_spans":[5,5],"stories":3,"story_height":3.2,"sdl":2,"live":3,"x_grids":[{"visible":true}]}
+new_model x_grids[].bubble	new_model|{"title":"CPM field test","template":"concrete_frame","x_spans":[6,6],"y_spans":[5,5],"stories":3,"story_height":3.2,"sdl":2,"live":3,"x_grids":[{"bubble":"CPM-OPT837"}]}
+new_model y_grids	new_model|{"title":"CPM field test","template":"concrete_frame","x_spans":[6,6],"y_spans":[5,5],"stories":3,"story_height":3.2,"sdl":2,"live":3,"y_grids":[{"label":"CPM-OPT838"}]}
+new_model y_grids[].label	new_model|{"title":"CPM field test","template":"concrete_frame","x_spans":[6,6],"y_spans":[5,5],"stories":3,"story_height":3.2,"sdl":2,"live":3,"y_grids":[{"label":"CPM-OPT839"}]}
+new_model y_grids[].at	new_model|{"title":"CPM field test","template":"concrete_frame","x_spans":[6,6],"y_spans":[5,5],"stories":3,"story_height":3.2,"sdl":2,"live":3,"y_grids":[{"at":1}]}
+new_model y_grids[].visible	new_model|{"title":"CPM field test","template":"concrete_frame","x_spans":[6,6],"y_spans":[5,5],"stories":3,"story_height":3.2,"sdl":2,"live":3,"y_grids":[{"visible":true}]}
+new_model y_grids[].bubble	new_model|{"title":"CPM field test","template":"concrete_frame","x_spans":[6,6],"y_spans":[5,5],"stories":3,"story_height":3.2,"sdl":2,"live":3,"y_grids":[{"bubble":"CPM-OPT842"}]}
+new_model story_data	new_model|{"title":"CPM field test","template":"concrete_frame","x_spans":[6,6],"y_spans":[5,5],"stories":3,"story_height":3.2,"sdl":2,"live":3,"story_data":[{"name":"CPM-OPT843"}]}
+new_model story_data[].name	new_model|{"title":"CPM field test","template":"concrete_frame","x_spans":[6,6],"y_spans":[5,5],"stories":3,"story_height":3.2,"sdl":2,"live":3,"story_data":[{"name":"CPM-OPT844"}]}
+new_model story_data[].height	new_model|{"title":"CPM field test","template":"concrete_frame","x_spans":[6,6],"y_spans":[5,5],"stories":3,"story_height":3.2,"sdl":2,"live":3,"story_data":[{"height":1}]}
+new_model quick	new_model|{"title":"CPM field test","template":"concrete_frame","x_spans":[6,6],"y_spans":[5,5],"stories":3,"story_height":3.2,"sdl":2,"live":3,"quick":{}}
+open_model_file for_program=sap2000	open_model_file|{"path":"/tmp/cpm-coverage-3cd69d238f9c448aa30f0531cfbfe9b0/cpm-field-test.cpme","for_program":"sap2000"}
+open_model_file for_program=safe	open_model_file|{"path":"/tmp/cpm-coverage-3cd69d238f9c448aa30f0531cfbfe9b0/cpm-field-test.cpme","for_program":"safe"}
+program_forms table	program_forms|{"table":"CPM-OPT847"}
+program_forms design	program_forms|{"design":"CPM-OPT848"}
+program_forms code	program_forms|{"code":"CPM-OPT849"}
+query_objects kind=brace	query_objects|{"kind":"brace","limit":0}
+query_objects kind=floor	query_objects|{"kind":"floor","limit":0}
+query_objects kind=wall	query_objects|{"kind":"wall","limit":0}
+query_objects kind=all	query_objects|{"kind":"all","limit":0}
+quick_area_around_point (command)	quick_area_around_point|{"at":[1],"x":1,"y":1,"stories":["{TOP}"],"section":"{FSEC}"}
+quick_area_around_point at	quick_area_around_point|{"at":[1],"x":1,"y":1,"stories":["{TOP}"],"section":"{FSEC}"}
+quick_area_around_point x	quick_area_around_point|{"at":[1],"x":1,"y":1,"stories":["{TOP}"],"section":"{FSEC}"}
+quick_area_around_point y	quick_area_around_point|{"at":[1],"x":1,"y":1,"stories":["{TOP}"],"section":"{FSEC}"}
+quick_area_around_point angle	quick_area_around_point|{"at":[1],"x":1,"y":1,"stories":["{TOP}"],"section":"{FSEC}","angle":1}
+quick_area_around_point stories	quick_area_around_point|{"at":[1],"x":1,"y":1,"stories":["{TOP}"],"section":"{FSEC}"}
+quick_area_around_point section	quick_area_around_point|{"at":[1],"x":1,"y":1,"stories":["{TOP}"],"section":"{FSEC}"}
+read_table cases	read_table|{"table":"Story Definitions","limit":5,"cases":["{CASE}"]}
+read_table combinations	read_table|{"table":"Story Definitions","limit":5,"combinations":["{COMBO}"]}
+replicate_objects dx	replicate_objects|{"objects":["{BEAM}"],"mode":"linear","dy":60,"number":2,"dx":1}
+replicate_objects dz	replicate_objects|{"objects":["{BEAM}"],"mode":"linear","dy":60,"number":2,"dz":1}
+replicate_objects delete_original	replicate_objects|{"objects":["{BEAM}"],"mode":"linear","dy":60,"number":2,"delete_original":true}
+results_overview cases	results_overview|{"cases":["{CASE}"]}
+reverse_objects (command)	reverse_objects|{"objects":["{FLOOR}","{FLOOR2}","{FLOOR2}","{FLOOR2}"],"keep":"local"}
+reverse_objects kind	reverse_objects|{"objects":["{FLOOR}","{FLOOR2}","{FLOOR2}","{FLOOR2}"],"keep":"local","kind":"area"}
+reverse_objects kind=area	reverse_objects|{"objects":["{FLOOR}","{FLOOR2}","{FLOOR2}","{FLOOR2}"],"keep":"local","kind":"area"}
+reverse_objects kind=cable	reverse_objects|{"objects":["{FLOOR}","{FLOOR2}","{FLOOR2}","{FLOOR2}"],"keep":"local","kind":"cable"}
+reverse_objects kind=link	reverse_objects|{"objects":["{FLOOR}","{FLOOR2}","{FLOOR2}","{FLOOR2}"],"keep":"local","kind":"link"}
+reverse_objects objects	reverse_objects|{"objects":["{BEAM}"],"keep":"local"}
+reverse_objects keep	reverse_objects|{"objects":["{FLOOR}","{FLOOR2}","{FLOOR2}","{FLOOR2}"],"keep":"global"}
+reverse_objects keep=global	reverse_objects|{"objects":["{FLOOR}","{FLOOR2}","{FLOOR2}","{FLOOR2}"],"keep":"global"}
+reverse_objects keep=local	reverse_objects|{"objects":["{FLOOR}","{FLOOR2}","{FLOOR2}","{FLOOR2}"],"keep":"local"}
+sap_foundation_properties (command)	sap_foundation_properties|{"set":{"name":"CPM-FOOT","type":"Isolated Footing","lx":2,"ly":2,"t":0.6,"mesh_size":1}}
+sap_foundation_properties set	sap_foundation_properties|{"set":{}}
+sap_foundation_properties was	sap_foundation_properties|{"set":{"name":"CPM-FOOT","type":"Isolated Footing","lx":2,"ly":2,"t":0.6,"mesh_size":1},"was":"CPM-OPT873"}
+sap_foundation_properties delete	sap_foundation_properties|{"set":{"name":"CPM-FOOT","type":"Isolated Footing","lx":2,"ly":2,"t":0.6,"mesh_size":1},"delete":"CPM-OPT874"}
+sap_object_data (command)	sap_object_data|{}
+sap_object_data kind	sap_object_data|{"kind":"cable"}
+sap_object_data kind=cable	sap_object_data|{"kind":"cable"}
+sap_object_data kind=tendon	sap_object_data|{"kind":"tendon"}
+sap_object_data kind=solid	sap_object_data|{"kind":"solid"}
+sap_object_data kind=link	sap_object_data|{"kind":"link"}
+sap_object_data objects	sap_object_data|{"objects":["{BEAM}"]}
+save_model_s2k (command)	save_model_s2k|{"name":"cpm-field-test","folder":"/tmp/cpm-coverage-3cd69d238f9c448aa30f0531cfbfe9b0"}
+save_model_s2k name	save_model_s2k|{"name":"CPM-OPT877","folder":"/tmp/cpm-coverage-3cd69d238f9c448aa30f0531cfbfe9b0"}
+save_model_s2k folder	save_model_s2k|{"name":"cpm-field-test","folder":"CPM-OPT878"}
+set_cable_tendon_shape (command)	set_cable_tendon_shape|{"kind":"cable","objects":["{POINT}"],"cable_type":"Undeformed Relative Length","value":1.01}
+set_cable_tendon_shape kind	set_cable_tendon_shape|{"kind":"cable","objects":["{POINT}"],"cable_type":"Undeformed Relative Length","value":1.01}
+set_cable_tendon_shape kind=cable	set_cable_tendon_shape|{"kind":"cable","objects":["{POINT}"],"cable_type":"Undeformed Relative Length","value":1.01}
+set_cable_tendon_shape kind=tendon	set_cable_tendon_shape|{"kind":"tendon","objects":["{POINT}"],"cable_type":"Undeformed Relative Length","value":1.01}
+set_cable_tendon_shape objects	set_cable_tendon_shape|{"kind":"cable","objects":["{BEAM}"],"cable_type":"Undeformed Relative Length","value":1.01}
+set_cable_tendon_shape cable_type	set_cable_tendon_shape|{"kind":"cable","objects":["{POINT}"],"cable_type":"CPM-OPT881","value":1.01}
+set_cable_tendon_shape value	set_cable_tendon_shape|{"kind":"cable","objects":["{POINT}"],"cable_type":"Undeformed Relative Length","value":1}
+set_cable_tendon_shape segments	set_cable_tendon_shape|{"kind":"cable","objects":["{POINT}"],"cable_type":"Undeformed Relative Length","value":1.01,"segments":1}
+set_cable_tendon_shape added_weight	set_cable_tendon_shape|{"kind":"cable","objects":["{POINT}"],"cable_type":"Undeformed Relative Length","value":1.01,"added_weight":1}
+set_cable_tendon_shape projected_load	set_cable_tendon_shape|{"kind":"cable","objects":["{POINT}"],"cable_type":"Undeformed Relative Length","value":1.01,"projected_load":1}
+set_cable_tendon_shape points	set_cable_tendon_shape|{"kind":"cable","objects":["{POINT}"],"cable_type":"Undeformed Relative Length","value":1.01,"points":[[1]]}
+set_cable_tendon_shape seg_types	set_cable_tendon_shape|{"kind":"cable","objects":["{POINT}"],"cable_type":"Undeformed Relative Length","value":1.01,"seg_types":["CPM-OPT887"]}
+set_cable_tendon_shape max_disc_length	set_cable_tendon_shape|{"kind":"cable","objects":["{POINT}"],"cable_type":"Undeformed Relative Length","value":1.01,"max_disc_length":1}
+set_cable_tendon_shape load_group	set_cable_tendon_shape|{"kind":"cable","objects":["{POINT}"],"cable_type":"Undeformed Relative Length","value":1.01,"load_group":"ALL"}
+set_curve (command)	set_curve|{"object":"{BEAM}","type":"Straight Line"}
+set_curve object	set_curve|{"object":"{BEAM}","type":"Straight Line"}
+set_curve edge	set_curve|{"object":"{BEAM}","type":"Straight Line","edge":1}
+set_curve type	set_curve|{"object":"{BEAM}","type":"Straight Line"}
+set_curve type=Straight Line	set_curve|{"object":"{BEAM}","type":"Straight Line"}
+set_curve type=Circular Curve	set_curve|{"object":"{BEAM}","type":"Circular Curve"}
+set_curve type=Multilinear Curve	set_curve|{"object":"{BEAM}","type":"Multilinear Curve"}
+set_curve type=Spline Curve	set_curve|{"object":"{BEAM}","type":"Spline Curve"}
+set_curve type=Bezier Curve	set_curve|{"object":"{BEAM}","type":"Bezier Curve"}
+set_curve through	set_curve|{"object":"{BEAM}","type":"Straight Line","through":[[1]]}
+set_curve tension	set_curve|{"object":"{BEAM}","type":"Straight Line","tension":1}
+set_detailing_rules form=slab	set_detailing_rules|{"form":"slab","values":{"main":{"curt":"rules","checkDev":true},"long":{"maxSp":0.2}}}
+set_detailing_rules form=column	set_detailing_rules|{"form":"column","values":{"main":{"curt":"rules","checkDev":true},"long":{"maxSp":0.2}}}
+set_detailing_rules form=wall	set_detailing_rules|{"form":"wall","values":{"main":{"curt":"rules","checkDev":true},"long":{"maxSp":0.2}}}
+set_display_units temperature=F	set_display_units|{"force":"N","length":"mm","temperature":"F"}
+set_live_load_reduction method=None	set_live_load_reduction|{"method":"None","code":"ASCE7-10","default_min":true}
+set_live_load_reduction method=User	set_live_load_reduction|{"method":"User","code":"ASCE7-10","default_min":true}
+set_live_load_reduction method=Curves	set_live_load_reduction|{"method":"Curves","code":"ASCE7-10","default_min":true}
+set_live_load_reduction rate	set_live_load_reduction|{"method":"Code","code":"ASCE7-10","default_min":true,"rate":1}
+set_live_load_reduction min_area	set_live_load_reduction|{"method":"Code","code":"ASCE7-10","default_min":true,"min_area":1}
+set_live_load_reduction curves	set_live_load_reduction|{"method":"Code","code":"ASCE7-10","default_min":true,"curves":[{}]}
+set_load_cases_to_run run	set_load_cases_to_run|{"not_run":["{CASE}"],"run":["CPM-OPT909"]}
+set_punching_overwrite check	set_punching_overwrite|{"point":"{POINT}","story":"{TOP}","location":"Edge","perimeter":[[-0.3,-0.3],[0.3,-0.3],[0.3,0.3],[-0.3,0.3]],"reinforcement":{"type":"Stud Rails","pattern":"Radial","fy":420000,"diameter":0.01,"spacing":0.08},"check":"Program Determined"}
+set_punching_overwrite check=Program Determined	set_punching_overwrite|{"point":"{POINT}","story":"{TOP}","location":"Edge","perimeter":[[-0.3,-0.3],[0.3,-0.3],[0.3,0.3],[-0.3,0.3]],"reinforcement":{"type":"Stud Rails","pattern":"Radial","fy":420000,"diameter":0.01,"spacing":0.08},"check":"Program Determined"}
+set_punching_overwrite check=Yes	set_punching_overwrite|{"point":"{POINT}","story":"{TOP}","location":"Edge","perimeter":[[-0.3,-0.3],[0.3,-0.3],[0.3,0.3],[-0.3,0.3]],"reinforcement":{"type":"Stud Rails","pattern":"Radial","fy":420000,"diameter":0.01,"spacing":0.08},"check":"Yes"}
+set_punching_overwrite check=No	set_punching_overwrite|{"point":"{POINT}","story":"{TOP}","location":"Edge","perimeter":[[-0.3,-0.3],[0.3,-0.3],[0.3,0.3],[-0.3,0.3]],"reinforcement":{"type":"Stud Rails","pattern":"Radial","fy":420000,"diameter":0.01,"spacing":0.08},"check":"No"}
+set_punching_overwrite location=Auto	set_punching_overwrite|{"point":"{POINT}","story":"{TOP}","location":"Auto","perimeter":[[-0.3,-0.3],[0.3,-0.3],[0.3,0.3],[-0.3,0.3]],"reinforcement":{"type":"Stud Rails","pattern":"Radial","fy":420000,"diameter":0.01,"spacing":0.08}}
+set_punching_overwrite location=Interior	set_punching_overwrite|{"point":"{POINT}","story":"{TOP}","location":"Interior","perimeter":[[-0.3,-0.3],[0.3,-0.3],[0.3,0.3],[-0.3,0.3]],"reinforcement":{"type":"Stud Rails","pattern":"Radial","fy":420000,"diameter":0.01,"spacing":0.08}}
+set_punching_overwrite location=Corner	set_punching_overwrite|{"point":"{POINT}","story":"{TOP}","location":"Corner","perimeter":[[-0.3,-0.3],[0.3,-0.3],[0.3,0.3],[-0.3,0.3]],"reinforcement":{"type":"Stud Rails","pattern":"Radial","fy":420000,"diameter":0.01,"spacing":0.08}}
+set_punching_overwrite reinforcement.type=None	set_punching_overwrite|{"point":"{POINT}","story":"{TOP}","location":"Edge","perimeter":[[-0.3,-0.3],[0.3,-0.3],[0.3,0.3],[-0.3,0.3]],"reinforcement":{"type":"None","pattern":"Radial","fy":420000,"diameter":0.01,"spacing":0.08}}
+set_punching_overwrite reinforcement.type=Ties	set_punching_overwrite|{"point":"{POINT}","story":"{TOP}","location":"Edge","perimeter":[[-0.3,-0.3],[0.3,-0.3],[0.3,0.3],[-0.3,0.3]],"reinforcement":{"type":"Ties","pattern":"Radial","fy":420000,"diameter":0.01,"spacing":0.08}}
+set_punching_overwrite reinforcement.pattern=Orthogonal	set_punching_overwrite|{"point":"{POINT}","story":"{TOP}","location":"Edge","perimeter":[[-0.3,-0.3],[0.3,-0.3],[0.3,0.3],[-0.3,0.3]],"reinforcement":{"type":"Stud Rails","pattern":"Orthogonal","fy":420000,"diameter":0.01,"spacing":0.08}}
+set_punching_overwrite delete	set_punching_overwrite|{"point":"{POINT}","story":"{TOP}","location":"Edge","perimeter":[[-0.3,-0.3],[0.3,-0.3],[0.3,0.3],[-0.3,0.3]],"reinforcement":{"type":"Stud Rails","pattern":"Radial","fy":420000,"diameter":0.01,"spacing":0.08},"delete":true}
+set_slab_line_release shear_right	set_slab_line_release|{"name":"CPM-LR","story":"{TOP}","points":[[3,0],[3,5]],"shear_left":true,"moment_left":true,"shear_right":true}
+set_slab_line_release moment_right	set_slab_line_release|{"name":"CPM-LR","story":"{TOP}","points":[[3,0],[3,5]],"shear_left":true,"moment_left":true,"moment_right":true}
+set_slab_line_release delete	set_slab_line_release|{"name":"CPM-LR","story":"{TOP}","points":[[3,0],[3,5]],"shear_left":true,"moment_left":true,"delete":true}
+switch_solid_faces (command)	switch_solid_faces|{"objects":["CPM_NO_SOLID"],"face":1,"with":2}
+switch_solid_faces objects	switch_solid_faces|{"objects":["{BEAM}"],"face":1,"with":2}
+switch_solid_faces face	switch_solid_faces|{"objects":["CPM_NO_SOLID"],"face":1,"with":2}
+switch_solid_faces with	switch_solid_faces|{"objects":["CPM_NO_SOLID"],"face":1,"with":1}
+switch_solid_faces move	switch_solid_faces|{"objects":["CPM_NO_SOLID"],"face":1,"with":2,"move":true}
+save_model_as file	save_model_as|{"file":"cpm-coverage-save-as.FDB"}

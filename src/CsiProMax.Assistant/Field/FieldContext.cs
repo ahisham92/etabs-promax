@@ -390,6 +390,12 @@ public sealed class FieldContext(CsiProgram program, string folder, ICsiLink lin
             throw new FieldCheckException("it should have refused, and went through");
         });
 
+    /// <summary>
+    /// When set, every call the steps make, with its input and the program the model was for at that moment: the Engine
+    /// coverage test counts the options the field steps try (Ehab 2026-12-07: every Engine command and option is tested).
+    /// </summary>
+    public List<(string Tool, string Json, string Target)>? Calls { get; set; }
+
     /// <summary>Called after each tool that went through (the Engine's command test saves the .EDB after each change).</summary>
     public Action<string, Tool>? AfterTool { get; set; }
 
@@ -404,6 +410,7 @@ public sealed class FieldContext(CsiProgram program, string folder, ICsiLink lin
         StillWanted();
         if (!_tools.TryGetValue(name, out var tool)) throw new FieldCheckException($"There is no tool named {name} here.");
         _run.Add(name);
+        Calls?.Add((name, json, ToolPrograms.TargetOf(Link)));
         BeforeTool?.Invoke(name);
         using var document = JsonDocument.Parse(json);
         JsonNode answer;

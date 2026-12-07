@@ -1,0 +1,195 @@
+using System.Text.Json.Nodes;
+using CsiProMax.Assistant.Etabs;
+using CsiProMax.Assistant.Tools;
+using CsiProMax.Model;
+
+/// <summary>
+/// The Engine's option cases kept in text files, one file per program (tests/CsiProMax.Tests/EngineCases/etabs.txt,
+/// sap2000.txt, safe.txt), so every harness and the coverage test read the same list (Ehab 2026-12-07: every Engine
+/// command and every option of it is tried in all three programs). A line is "case name", a tab, and its steps:
+/// "tool|json" separated by ";;", as EdbEveryOptionTests writes them. "SAVE" saves between steps; "=>V" after a step keeps
+/// the names it made as {V} and {V2}; "REFUSED|tool|json|words" is a step that must be refused with those words.
+/// The ETABS file uses EdbEveryOptionTests's own names for the run copy's objects; the SAP2000 and SAFE files use the
+/// names <see cref="Fill"/> gives from the model the case runs on.
+/// </summary>
+static class EngineCases
+{
+    /// <summary>The cases of one program's file ("etabs", "sap2000" or "safe"); none when the file is not there.</summary>
+    public static List<(string Name, string Steps)> Read(string program)
+    {
+        var path = Path.Combine(SourceText.Root(), "tests", "CsiProMax.Tests", "EngineCases", program + ".txt");
+        if (!File.Exists(path)) return [];
+        var list = new List<(string, string)>();
+        foreach (var raw in File.ReadAllLines(path))
+        {
+            if (raw.Trim().Length == 0 || raw.TrimStart().StartsWith('#')) continue;
+            var tab = raw.IndexOf('\t');
+            if (tab < 0) throw new Exception($"{program}.txt: no tab between the case's name and its steps: {raw}");
+            list.Add((raw[..tab].Trim(), raw[(tab + 1)..].Trim()));
+        }
+        return list;
+    }
+
+    static string N(double v) => v.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// The model's own objects and definitions for a SAP2000 or SAFE case: {FRAME}, {FRAME2}, {BEAM}, {BEAM2}, {COL},
+    /// {AREA}, {AREA2}, {FLOOR}, {WALL}, {JOINT}, {JOINT2} (label@story), {POINT}, {POINT2} (joint names), {STORY},
+    /// {TOP}, {BOTTOM} (the story above the base), {PATTERN}, {CASE}, {COMBO}, {FSEC}, {FSEC2}, {ASEC}, {MAT}, {CONC},
+    /// {GROUP} (ALL), and {X}, {Y}, {Z}, {ZTOP} with an optional "+n" or "-n" ({X+2}): a joint of the model's and the top's level.
+    /// </summary>
+    public static string Fill(string steps, StructuralModel m)
+    {
+        LineKind? KindOf(string label) => m.Lines.Find(o => o.Label == label)?.Kind;
+        AreaKind? AreaOf(string label) => m.Areas.Find(o => o.Label == label)?.Kind;
+        var frames = m.LineAssigns.Where(a => a.Section is not null).ToList();
+        var beams = frames.Where(a => KindOf(a.Label) is LineKind.Beam or LineKind.Brace).ToList();
+        if (beams.Count < 2) beams = frames.Where(a => KindOf(a.Label) != LineKind.Column).Concat(frames).Distinct().ToList();
+        var cols = frames.Where(a => KindOf(a.Label) == LineKind.Column).ToList();
+        var areas = m.AreaAssigns.Where(a => m.Areas.Find(o => o.Label == a.Label) is { PointNames.Count: 4 }).Concat(m.AreaAssigns).Distinct().ToList();
+        var floors = areas.Where(a => AreaOf(a.Label) is AreaKind.Floor).ToList();
+        var walls = areas.Where(a => AreaOf(a.Label) is AreaKind.Wall).ToList();
+        var joints = m.PointAssigns.ToList();
+        string Obj<T>(List<T> list, int i, Func<T, string> name) => list.Count == 0 ? "" : name(list[Math.Min(i, list.Count - 1)]);
+        var top = m.Stories[^1].Name;
+        var pointName = frames.Count > 0 ? m.Lines.Find(l => l.Label == frames[0].Label)?.PointI : null;
+        var pt = m.Points.Find(p => p.Name == pointName) ?? m.Points.FirstOrDefault() ?? new PlanPoint { Name = "0" };
+        var zTop = m.Stories[0].Elevation + m.Stories.Skip(1).Sum(q => q.Height);
+        var z = m.Stories[0].Elevation + m.Stories.Skip(1).TakeWhile(q => frames.Count == 0 || q.Name != frames[0].Story).Sum(q => q.Height) + (frames.Count > 0 && m.Stories.Count > 1 ? m.Stories.First(q => q.Name == frames[0].Story).Height : 0);
+        var fsecs = frames.Select(a => a.Section!).Concat(m.FrameSections.Select(f => f.Name)).Distinct().ToList();
+        var asecs = m.AreaAssigns.Select(a => a.Section).Where(s => s is { Length: > 0 }).Select(s => s!).Distinct().ToList();
+        var map = new Dictionary<string, string>
+        {
+            ["FRAME"] = Obj(frames, 0, a => a.Label + "@" + a.Story),
+            ["FRAME2"] = Obj(frames, 1, a => a.Label + "@" + a.Story),
+            ["BEAM"] = Obj(beams, 0, a => a.Label + "@" + a.Story),
+            ["BEAM2"] = Obj(beams, 1, a => a.Label + "@" + a.Story),
+            ["COL"] = Obj(cols.Count > 0 ? cols : frames, 0, a => a.Label + "@" + a.Story),
+            ["AREA"] = Obj(areas, 0, a => a.Label + "@" + a.Story),
+            ["AREA2"] = Obj(areas, 1, a => a.Label + "@" + a.Story),
+            ["FLOOR"] = Obj(floors.Count > 0 ? floors : areas, 0, a => a.Label + "@" + a.Story),
+            ["WALL"] = Obj(walls.Count > 0 ? walls : areas, 0, a => a.Label + "@" + a.Story),
+            ["JOINT"] = Obj(joints, 0, a => a.Point + "@" + a.Story),
+            ["JOINT2"] = Obj(joints, 1, a => a.Point + "@" + a.Story),
+            ["POINT"] = pt.Name,
+            ["POINT2"] = Obj(m.Points.Where(p => p.Name != pt.Name).ToList(), 0, p => p.Name),
+            ["STORY"] = frames.Count > 0 ? frames[0].Story : top,
+            ["TOP"] = top,
+            ["BOTTOM"] = m.Stories.Count > 1 ? m.Stories[1].Name : top,
+            ["PATTERN"] = m.LoadPatterns.FirstOrDefault()?.Name ?? "DEAD",
+            ["CASE"] = RunCases.List(m).Select(x => x.Name).FirstOrDefault() ?? m.LoadPatterns.FirstOrDefault()?.Name ?? "DEAD",
+            ["COMBO"] = m.Combos.FirstOrDefault()?.Name ?? "",
+            ["FSEC"] = fsecs.FirstOrDefault() ?? "",
+            ["FSEC2"] = fsecs.Skip(1).FirstOrDefault() ?? fsecs.FirstOrDefault() ?? "",
+            ["ASEC"] = asecs.FirstOrDefault() ?? m.ShellSections.FirstOrDefault()?.Name ?? "",
+            ["MAT"] = m.Materials.FirstOrDefault()?.Name ?? "",
+            ["CONC"] = m.Materials.FirstOrDefault(q => q.IsConcrete)?.Name ?? m.Materials.FirstOrDefault()?.Name ?? "",
+            ["GROUP"] = "ALL",
+        };
+        var text = map.Aggregate(steps, (t, kv) => t.Replace("{" + kv.Key + "}", kv.Value.Replace("\"", "\\\"")));
+        return System.Text.RegularExpressions.Regex.Replace(text, @"\{(X|Y|Z|ZTOP)([+-][0-9.]+)?\}", x =>
+        {
+            var at = x.Groups[1].Value switch { "X" => pt.X, "Y" => pt.Y, "Z" => z, _ => zTop };
+            return N(at + (x.Groups[2].Success ? double.Parse(x.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture) : 0));
+        });
+    }
+
+    /// <summary>The objects a tool made, from its answer: the first list of names in it.</summary>
+    public static List<string> Made(JsonNode? answer)
+    {
+        if (answer is JsonObject o)
+        {
+            foreach (var key in new[] { "names", "frames", "floors", "areas", "walls", "links", "joints", "points", "objects", "floor", "name" })
+                switch (o[key])
+                {
+                    case JsonArray a when a.Count > 0 && a[0] is JsonValue: return a.Select(n => n!.ToString()).ToList();
+                    case JsonValue v when v.TryGetValue<string>(out var one): return [one];
+                }
+            foreach (var (_, v) in o)
+                if (v is JsonArray a && a.Count > 0 && a[0] is JsonValue first && first.TryGetValue<string>(out _)) return a.Select(n => n!.ToString()).ToList();
+        }
+        return [];
+    }
+
+    /// <summary>
+    /// One SAP2000 or SAFE case on a fresh copy of <paramref name="file"/>: its steps through the Engine, as the panel runs
+    /// them, then one save into the copy. It throws when a step or the save is refused, when the steps changed nothing
+    /// (the case did not test its option), or when the save wrote nothing for a change (a silent drop); a case whose only
+    /// steps are refusals passes when each was refused in its words and nothing changed.
+    /// </summary>
+    public static string Run(string file, string program, string steps)
+    {
+        var work = Path.Combine(Path.GetTempPath(), "cpm-case-" + Guid.NewGuid().ToString("N")[..8] + Path.GetExtension(file));
+        var folder = Path.Combine(Path.GetTempPath(), "cpm-case-run-" + Guid.NewGuid().ToString("N"));
+        File.Copy(file, work);
+        Directory.CreateDirectory(folder);
+        try
+        {
+            var engine = new OfflineEtabs();
+            engine.Replace((ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read by CSI ProMax itself")).Model, "");
+            if (engine.Model.Target != program) throw new Exception($"the file was read as a {engine.Model.Target} model, not {program}");
+            var ctx = new CsiProMax.Assistant.FieldContext(program == "safe" ? CsiProgram.Safe : CsiProgram.Sap2000, folder, engine);
+            ctx.Offer(HandModel.Tools.Values);
+            var vars = new Dictionary<string, string>();
+            var filled = Fill(steps, engine.Model);
+            string Text() => ModelFile.ToJson(engine.Model);
+            var before = Text();
+            var refused = false;
+            foreach (var raw in filled.Split(";;"))
+            {
+                var step = raw.Trim();
+                if (step.StartsWith("REFUSED|", StringComparison.Ordinal))
+                {
+                    var parts = step.Split('|');
+                    try { ctx.Call(parts[1], Vars(parts[2], vars)); }
+                    catch (Exception ex) when (ex.Message.Contains(parts[3], StringComparison.Ordinal)) { refused = true; continue; }
+                    throw new Exception($"{parts[1]} was not refused with '{parts[3]}'");
+                }
+                if (step == "SAVE") { engine.SaveIntoOpenedFile(); before = Text(); continue; }
+                var keep = step.LastIndexOf("}=>", StringComparison.Ordinal) is var k and > 0 ? step[(k + 3)..] : null;
+                if (keep is not null) step = step[..(step.Length - keep.Length - 2)];
+                var bar = step.IndexOf('|');
+                var answer = ctx.Call(step[..bar], Vars(step[(bar + 1)..], vars));
+                if (keep is not null)
+                {
+                    var names = Made(answer);
+                    if (names.Count > 0) vars[keep] = names[0];
+                    if (names.Count > 1) vars[keep + "2"] = names[1];
+                }
+            }
+            var now = Text();
+            if (now == before && ReadsOnly(steps)) return "answered (a command that reads the model or writes a file of it)";
+            if (now == before) return refused ? "refused as it should be, nothing changed" : throw new Exception("not tested: the case changed nothing in the Engine model");
+            var said = engine.SaveIntoOpenedFile() ?? "";
+            if (said.Contains("already holds", StringComparison.Ordinal)) throw new Exception("silent drop: the Engine model changed but nothing was written: " + said);
+            return said;
+        }
+        finally
+        {
+            File.Delete(work);
+            Directory.Delete(folder, true);
+        }
+    }
+
+    /// <summary>
+    /// True when every step of a case only reads the model or writes a file of it (an export, a document, a table file):
+    /// such a case passes when each step answered, as it has nothing to save (Ehab 2026-12-07: exports are tested too).
+    /// </summary>
+    public static bool ReadsOnly(string steps) => steps.Split(";;").Select(s => s.Trim()).Where(s => s != "SAVE" && !s.StartsWith("REFUSED|", StringComparison.Ordinal))
+        .Select(s => s.Split('|')[0]).All(t => HandModel.Tools.TryGetValue(t, out var tool) && (tool.Ask == Ask.Never || Output(t)));
+
+    /// <summary>A tool that writes or opens a file rather than changing the model.</summary>
+    public static bool Output(string tool) => tool.StartsWith("export_", StringComparison.Ordinal) || tool.StartsWith("save_", StringComparison.Ordinal)
+        || tool.StartsWith("open_", StringComparison.Ordinal) || tool.StartsWith("import_", StringComparison.Ordinal) || tool.StartsWith("make_", StringComparison.Ordinal)
+        || tool.StartsWith("write_", StringComparison.Ordinal) || tool.StartsWith("read_", StringComparison.Ordinal) || tool.StartsWith("list_", StringComparison.Ordinal);
+
+    static string Vars(string json, Dictionary<string, string> vars) => vars.Aggregate(json, (t, kv) => t.Replace("{" + kv.Key + "}", kv.Value));
+
+    /// <summary>One test per case of <paramref name="program"/>'s file, on each of the files named (separated by '|').</summary>
+    public static IEnumerable<(string, Action)> Tests(string program, string? files, string prefix)
+    {
+        foreach (var file in (files ?? "").Split('|', StringSplitOptions.RemoveEmptyEntries))
+            foreach (var (name, steps) in Read(program))
+                yield return ($"{prefix}: {name} on {Path.GetFileName(file)}", () => Console.WriteLine("      " + Run(file, program, steps)));
+    }
+}
