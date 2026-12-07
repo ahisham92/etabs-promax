@@ -66,6 +66,21 @@ public sealed partial class EdbEdits
         list.Items.Add(cut);
         Changed();
     }
+
+    /// <summary>Takes a section cut of the proven shape away (define_section_cut delete; 0.4.113 every-option test, bug 10,
+    /// Ehab 2026-12-07): the opposite of AddSectionCut, which ETABS 23.2's own saves prove both ways (Q00-resave has no cut
+    /// and its section cut list is "none"; Q01 has the one record and nothing else in section 7 but its group). Nothing
+    /// else holds a cut by its place. The list left empty goes back to "none", as Q00 has it. A cut of another shape
+    /// (quadrilaterals, design, a user location or rotation) may hold more than no save shows, so it is named.</summary>
+    public void RemoveSectionCut(string name)
+    {
+        var list = Model.Section(GroupsSection).Field("SectionCuts") ?? throw NoTemplate("the section cut list");
+        var cut = list.Items?.Find(c => c.Items?[1].Text == name) ?? throw new InvalidDataException($"The model has no section cut {name}.");
+        if (!EdbSectionCuts.Proven(cut)) throw Refused($"deleting section cut {name}, which is not a cut by a group for analysis at the default place (the only kind ETABS's saves I08 and Q01 show)");
+        list.Items!.Remove(cut);
+        if (list.Items.Count == 0) { list.Items = null; list.Rows = list.Columns = 0; }
+        Changed();
+    }
 }
 
 public static partial class EdbSave
@@ -105,12 +120,33 @@ public static partial class EdbSave
         {
             if (a.TryGetValue(name, out var old)) { if (old != line) No($"changing section cut {name}"); continue; }
             var t = E2kText.Tokenize(line);
-            var group = t.Count > 5 && t[4] == "GROUP" ? E2kText.Unquote(t[5]) : null;
+            var group = t.Count > 5 && t[4] == "GROUP" ? E2kText.Unquote(t[5]) : E2kText.Value(t, "GROUP") is { } g ? E2kText.Unquote(g) : null;
             if (group is not null && string.Join(" ", t) == string.Join(" ", E2kText.Tokenize(EdbSectionCuts.Line(name, group)))) Do($"add section cut {name} by group {group}", e => e.AddSectionCut(name, group));
-            else No($"section cut {name} ({line}); ETABS's saves (I08 of batch I, Q01 of batch Q) showed a cut by a group for analysis, at the default place, only");
+            else No($"section cut {name} ({CutWhat(now, name, group)}; ETABS's own saves I08 of batch I and Q01 of batch Q show a cut by a group for analysis at the default place only, so its other fields are not known)");
         }
-        foreach (var name in a.Keys.Where(n => !b.ContainsKey(n))) No($"deleting section cut {name}");
+        // A cut taken away (define_section_cut delete): RemoveSectionCut, which names a cut of a shape no save shows.
+        foreach (var name in a.Keys.Where(n => !b.ContainsKey(n))) Do($"delete section cut {name}", e => e.RemoveSectionCut(name));
     }
+
+    /// <summary>What a new cut has beyond the proven shape, in the form's words, from its Section Cut Definitions row.</summary>
+    static string CutWhat(StructuralModel m, string name, string? group)
+    {
+        var r = (m.DefinitionTables?.GetValueOrDefault(StructureExtras.CutTable) ?? []).Find(x => x.GetValueOrDefault("Name") == name) ?? [];
+        string V(string k) => r.GetValueOrDefault(k) ?? "";
+        var said = new List<string> { group is null ? "not by a group" : "group " + group };
+        if (V("DefinedBy") is { Length: > 0 } by && by != "Group") said.Add("defined by " + by);
+        if (V("ResultType") is { Length: > 0 } type && type != "Analysis") said.Add("result type " + type);
+        if (V("ResultLoc") is { Length: > 0 } loc && loc != "Default") said.Add($"forces at a user location x {V("LocX")} y {V("LocY")} z {V("LocZ")}");
+        foreach (var (k, axis) in new[] { ("RotAboutZ", "Z"), ("RotAboutY", "Y"), ("RotAboutX", "X") })
+            if (V(k) is { Length: > 0 } turn && turn != "0") said.Add($"rotated {turn} about {axis}");
+        return string.Join(", ", said);
+    }
+
+    /// <summary>A new cut CutPlan names already (not in ETABS's words): its rows are not said a second time.</summary>
+    static bool CutNamedByPlan(StructuralModel was, StructuralModel target, Dictionary<string, string> row) =>
+        row.GetValueOrDefault("Name") is { Length: > 0 } name
+        && !was.Passthrough.Where(x => x.Heading == EdbSectionCuts.Heading).SelectMany(x => x.Lines).Any(l => E2kText.Tokenize(l) is { Count: > 1 } t && t[0] == "SECTIONCUT" && E2kText.Unquote(t[1]) == name)
+        && target.Passthrough.Where(x => x.Heading == EdbSectionCuts.Heading).SelectMany(x => x.Lines).Any(l => E2kText.Tokenize(l) is { Count: > 1 } t && t[0] == "SECTIONCUT" && E2kText.Unquote(t[1]) == name);
 
     /// <summary>The cut rows a cut in ETABS's words says (CutWords checked them).</summary>
     static bool CutRowSaid(StructuralModel target, Dictionary<string, string> row) =>
