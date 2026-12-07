@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using CsiProMax.Assistant.Etabs;
 using CsiProMax.Checks;
 using CsiProMax.Model;
+using CsiProMax.ProgramFiles;
 
 namespace CsiProMax.Assistant.Tools;
 
@@ -48,7 +49,7 @@ public static class ModelerTools
             Ask.Never, SetDisplayUnits),
 
         new("open_model_file",
-            "Opens a model file in the Modeler: an ETABS text file (.e2k, .$et), a SAP2000 text file (.s2k, .$2k), a SAFE text file (.f2k, .$fk) or a Modeler file (.cpme for ETABS, .cpms for SAP2000, .cpmf for SAFE, or an old .cpm). A .s2k or .f2k the Modeler saved opens exactly as it was saved; one SAP2000 or SAFE wrote is read from its tables (levels from the Z grid lines, members on the level of their top end), and what has no place in the Modeler yet comes back in not_read. Everything in an .e2k is kept, also what the Modeler does not show, and is written back on save. The model in the Modeler now is replaced. With 'for_program', a file made for another program is not opened: the answer says so (needs_choice), and the call is made again with 'convert' true (the model is made for for_program) or false (it stays for the file's program).",
+            "Opens a model file in the Modeler: a program's own model file (.EDB for ETABS, .SDB for SAP2000, .FDB for SAFE, which the Modeler then saves into), an ETABS text file (.e2k, .$et), a SAP2000 text file (.s2k, .$2k), a SAFE text file (.f2k, .$fk) or a Modeler file (.cpme for ETABS, .cpms for SAP2000, .cpmf for SAFE, or an old .cpm). A .s2k or .f2k the Modeler saved opens exactly as it was saved; one SAP2000 or SAFE wrote is read from its tables (levels from the Z grid lines, members on the level of their top end), and what has no place in the Modeler yet comes back in not_read. Everything in an .e2k is kept, also what the Modeler does not show, and is written back on save. The model in the Modeler now is replaced. With 'for_program', a file made for another program is not opened: the answer says so (needs_choice), and the call is made again with 'convert' true (the model is made for for_program) or false (it stays for the file's program).",
             """{"type":"object","required":["path"],"properties":{"path":{"type":"string","description":"The file's full path."},"for_program":{"type":"string","enum":["etabs","sap2000","safe"],"description":"The program the Modeler's window works in. Leave it out to keep the file's own program."},"convert":{"type":"boolean","description":"With for_program: true makes a file of another program a model for for_program, false keeps the file's program."}}}""",
             Ask.Always, Open, a => $"Open {a.Text("path")} (replaces the model open in the Modeler)"),
 
@@ -118,7 +119,9 @@ public static class ModelerTools
                 var ys = a.Items("y_spans").Select(v => v.GetDouble()).ToArray();
                 model = Templates.ConcreteFrame(title, xs, ys, a.Whole("stories", 1), a.Number("story_height", 3.2), a.Number("sdl", 2.0), a.Number("live", 3.0));
             }
-            else model = ModelEdit.New(title);
+            // A new empty model starts from the definitions of the program's own file it saves into (Ehab 2026-12-07), so
+            // Save writes .EDB/.SDB/.FDB with nothing made from nothing; the Engine's own new model when there is none.
+            else model = BlankFiles.NewModel(Target(a.Text("program", "etabs")), title) ?? ModelEdit.New(title);
         }
         catch (Exception ex) when (ex is ArgumentException or KeyNotFoundException or InvalidOperationException or FormatException) { throw new ToolInputException(ex.Message); }
         model.Target = SapTemplates.Kinds.Contains(a.Text("template", "empty")) ? "sap2000" : Target(a.Text("program", "etabs"));
