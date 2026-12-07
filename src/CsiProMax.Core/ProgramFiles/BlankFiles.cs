@@ -80,7 +80,9 @@ public static class BlankFiles
         m.Title = title;
         // SAFE's model is one level, and SAFE 20.1's own saves show no story or grid change yet: a new SAFE model keeps its
         // file's level and grid, and a change to them is refused by name at the save.
-        if (m.Target != "safe")
+        // SAP2000's levels are its file's joint levels and Z grid lines (00-base has no grid lines, so a new story there
+        // is a Z grid line SAP2000's file has none to copy): a new SAP2000 model keeps its file's levels too.
+        if (m.Target is "etabs" or "")
         {
             var bottom = m.Stories.Count > 0 ? m.Stories[0] : new Story { Name = "Base" };
             m.Stories = [new Story { Name = bottom.Name, Elevation = bottom.Elevation }];

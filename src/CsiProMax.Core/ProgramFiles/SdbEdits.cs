@@ -1297,7 +1297,7 @@ public sealed partial class SdbEdits
         // the frames, areas, restraints, joint loads and groups (RemoveJoint, as a corner left alone goes with its area).
         // Any other field naming a joint at or after it was not in the saves and is refused.
         var skip = new HashSet<Value>(ReferenceEqualityComparer.Instance);
-        foreach (var fr in List("Frames")) { skip.Add(fr.Items![FJointI]); skip.Add(fr.Items[FJointJ]); }
+        foreach (var fr in root.Field("Frames")?.Items ?? []) { skip.Add(fr.Items![FJointI]); skip.Add(fr.Items[FJointJ]); }
         foreach (var r in root.Field("Restraints")?.Items ?? []) if (r.Field("Point") is { } rp) skip.Add(rp);
         foreach (var r in root.Field("JointForceLoads")?.Items ?? []) if (r.Field("Point") is { } lp) skip.Add(lp);
         if (OtherReference(root, "", place, ["Point", "Joint"], skip) is { } other)
@@ -2893,7 +2893,7 @@ public sealed partial class SdbEdits
         points.RemoveAt(place - 1);
         Recount("Points");
         void Down(Value? v) { if (v is not null && v.Number > place) v.Number--; }
-        foreach (var fr in List("Frames")) { Down(fr.Items![FJointI]); Down(fr.Items[FJointJ]); }
+        foreach (var fr in root.Field("Frames")?.Items ?? []) { Down(fr.Items![FJointI]); Down(fr.Items[FJointJ]); }
         foreach (var a in root.Field("Areas")?.Items ?? []) foreach (var j in a.Items![AJoints].Items ?? []) Down(j);
         foreach (var so in root.Field("Solids")?.Items ?? []) foreach (var j in so.Field("Joints")?.Items ?? []) Down(j);
         if (root.Field("Restraints") is { Items: { } restraints } rl)

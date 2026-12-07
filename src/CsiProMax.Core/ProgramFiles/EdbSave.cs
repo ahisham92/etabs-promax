@@ -382,7 +382,7 @@ public static partial class EdbSave
             try { step(writer); }
             catch (Exception e) when (e is InvalidDataException or InvalidOperationException or ArgumentException or NotSupportedException)
             {
-                refused.Add($"{what}: {e.Message}" + (Environment.GetEnvironmentVariable("CPM_DEBUG_STACK") is null ? "" : e.StackTrace)); // DEBUG-REMOVE
+                refused.Add($"{what}: {e.Message}");
             }
         }
         if (refused.Count > 0) return new Result(false, edits, refused);

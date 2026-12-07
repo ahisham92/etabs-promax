@@ -613,6 +613,10 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
             string? said;
             try { said = SaveIntoOpenedFile(); } finally { blankShapes = null; }
             File.Move(work, path, true);
+            // SAP2000's model name is its file's name (read from the file's path, not kept in it): the work copy's name
+            // taken from the read-back goes, so the next Save does not see a name change (Ehab 2026-12-07).
+            if (own == CsiProgram.Sap2000 && Model.Passthrough.Find(x => x.Heading == "PROJECT INFORMATION") is { } info)
+                info.Lines = info.Lines.Select(l => l.Replace(E2kText.Quote(System.IO.Path.GetFileNameWithoutExtension(work)), E2kText.Quote(System.IO.Path.GetFileNameWithoutExtension(path)), StringComparison.Ordinal)).ToList();
             Model.OpenedFrom = new OpenedFromFile { Path = path, WrittenUtc = File.GetLastWriteTimeUtc(path), Stamp = ModelFile.Stamp(Model) };
             Path = ""; Unsaved = false; Revision++;
             LastSave = (said ?? "").Replace(System.IO.Path.GetFileName(work), name, StringComparison.Ordinal);
