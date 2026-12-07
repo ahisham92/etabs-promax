@@ -67,6 +67,43 @@ static class SafeTests
 
     public static IEnumerable<(string Name, Action Body)> All()
     {
+        yield return ("SAFE 20.1 Ehab 2026-12-05: after the API build the file's other tables go in, a joint's or group's point by where it is, and what cannot is named", () =>
+        {
+            var text = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "samples", "safe-RC-PN-v20.f2k"));
+            var file = CsiTableText.Parse(text);
+            // The built model numbers its points its own way: "B" + the file's name, at the file's places; point 2 not built.
+            var built = file["POINT OBJECT CONNECTIVITY"].Where(r => r["UniqueName"] != "2")
+                .Select(r => new PointRow("B" + r["UniqueName"], double.Parse(r["X"], System.Globalization.CultureInfo.InvariantCulture), double.Parse(r["Y"], System.Globalization.CultureInfo.InvariantCulture), double.Parse(r["Z"], System.Globalization.CultureInfo.InvariantCulture))).ToList();
+            var plan = F2kRebuild.PlanRest(text, built);
+            var tables = plan.Tables.ToDictionary(t => t.Table, t => t.Rows, StringComparer.OrdinalIgnoreCase);
+            Check(tables.ContainsKey("MISCELLANEOUS OPTIONS") && tables["MISCELLANEOUS OPTIONS"][0]["Bounding Plane"] == "Yes", "Miscellaneous Options goes in, Bounding Plane as the file has it");
+            Check(!tables.Keys.Any(F2kRebuild.BuiltByApi.Contains), "no table the API build makes goes in twice: " + string.Join(", ", tables.Keys.Where(F2kRebuild.BuiltByApi.Contains)));
+            Check(file.Keys.Where(k => file[k].Count > 0 && !F2kRebuild.BuiltByApi.Contains(k)).All(k => tables.ContainsKey(k) || plan.NotTaken.Any(n => n.StartsWith(k + " ", StringComparison.Ordinal))),
+                "every other table of the file goes in or is named: " + string.Join(", ", file.Keys.Where(k => file[k].Count > 0 && !F2kRebuild.BuiltByApi.Contains(k) && !tables.ContainsKey(k) && !plan.NotTaken.Any(n => n.StartsWith(k + " ", StringComparison.Ordinal)))));
+            var groups = tables["GROUP ASSIGNMENTS"].Where(F2kRebuild.GroupPointRow).Select(r => r["Object Unique Name"]).ToList();
+            Check(groups.Count > 0 && groups.All(g => g.StartsWith('B')), "a group's points are the built points: " + string.Join(", ", groups));
+            Check(tables["JOINT ASSIGNMENTS - SUMMARY"].All(r => r["UniqueName"].StartsWith('B')), "a joint's rows name the built points");
+            Check(plan.NotTaken.Any(n => n.StartsWith("JOINT ASSIGNMENTS - SUMMARY (1 row)", StringComparison.Ordinal)), "the row of the point not built is named: " + string.Join(" | ", plan.NotTaken));
+            Check(F2kRebuild.MadeOfPoints("NULL AREA OBJECT CONNECTIVITY", []) && F2kRebuild.MadeOfPoints("TENDON OBJECT CONNECTIVITY", []) && !F2kRebuild.MadeOfPoints("JOINT LOADS ASSIGNMENTS - FORCE", [new() { ["UniqueName"] = "1" }]),
+                "an object made of the file's points is not taken; a joint's load is");
+
+            // What did not go in fails a step of its own, and an Engine run names it.
+            var missing = CsiProMax.Assistant.ScratchProgram.RestMissing(new JsonObject { ["refused"] = new JsonArray("Load Cases: refused"), ["not_taken"] = new JsonArray("TENDON OBJECT CONNECTIVITY (2 rows)"), ["taken"] = new JsonArray("Misc (1)") });
+            Equal("Load Cases: refused | TENDON OBJECT CONNECTIVITY (2 rows)", string.Join(" | ", missing), "refused and not taken, not what went in");
+            foreach (var step in new[] { "every floor of a.f2k goes in through the API", "the other tables of a.f2k go in after the API build", "put back what SAFE's own model held that a.f2k does not carry, through SAFE's tables", "put the Modeler's design strips in through SAFE's table 'Strip Object Connectivity' (its API cannot draw strips)" })
+                Check(CsiProMax.Assistant.ScratchProgram.LeavesModelShort(step), step + ": leaves the model short");
+            Check(!CsiProMax.Assistant.ScratchProgram.LeavesModelShort("reach the scratch window by its process id, as the Tools menu does"), "a step about the window is not");
+            Check(CsiProMax.Assistant.ScratchProgram.PutsCarriedRows(CsiProgram.Safe, true) && !CsiProMax.Assistant.ScratchProgram.PutsCarriedRows(CsiProgram.Etabs, false), "SAFE puts the carried rows back itself");
+
+            var scratch = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Field/ScratchProgram.cs"));
+            var build = scratch.IndexOf("built = F2kRebuild.Build(Link, text);", StringComparison.Ordinal);
+            Check(build > 0 && scratch.IndexOf("F2kRebuild.ImportRest(Link, text)", build, StringComparison.Ordinal) is var rest and > 0 && rest - build < 1500, "the other tables go in right after the API build");
+            var carry = scratch.IndexOf("PutsCarriedRows(_program, build)", StringComparison.Ordinal);
+            Check(carry > 0 && scratch.IndexOf("ProgramCarry.Apply(Link, carriedModel)", carry, StringComparison.Ordinal) > carry, "SAFE's window puts the carried rows back");
+            var run = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Tools/EngineRun.cs"));
+            Check(run.Contains("ShortOf(ctx) is { Count: > 0 } shortOf", StringComparison.Ordinal) && run.Contains("mon.Notice(said);", StringComparison.Ordinal), "the Engine's run names what the program did not take");
+        });
+
         yield return ("SAFE: table text writes and reads back, quotes and continuations", () =>
         {
             var text = CsiTableText.Document("File x", [CsiTableText.Table("Program Control", [[("ProgramName", "SAFE"), ("CurrUnits", "KN, m, C"), ("Empty", "")]])]);

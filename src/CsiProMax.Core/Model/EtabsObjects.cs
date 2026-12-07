@@ -261,6 +261,14 @@ public static class EtabsObjects
             foreach (var u in m.UserMeshes) u.Story = R(u.Story);
             if (m.UserMeshes.Count == 0) m.UserMeshes = null;
         }
+        // A group keeps its objects through a story's rename (GROUP "G" LINE "B1" "Story2" names the story): a member
+        // left under the old name was on no story, and the save's read-back refused the rename (0.4.113 every-option test
+        // on 00-base, define_stories rename after a section cut's group, Ehab 2026-12-07).
+        if (renamed.Count > 0)
+            foreach (var raw in m.Passthrough.Where(r => r.Heading == GroupDefs.Heading))
+                for (var i = 0; i < raw.Lines.Count; i++)
+                    if (E2k.E2kText.Tokenize(raw.Lines[i]) is { Count: 5 } t && t[0] == "GROUP" && renamed.TryGetValue(E2k.E2kText.Unquote(t[4]), out var to))
+                        raw.Lines[i] = "  " + E2k.E2kText.Line([.. t.Take(4), E2k.E2kText.Quote(to)]);
     }
 
     /// <summary>After story heights change: a curve's points (in global coordinates, as ETABS keeps them) go to its story's

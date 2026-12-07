@@ -1065,12 +1065,16 @@ public static class ModelerFieldSteps
         {
             saved = a["saved"]?.GetValue<string>();
             FieldContext.Expect(saved is not null && File.Exists(saved), "the workbook was not written: " + a.ToJsonString());
-            FieldContext.Expect(a["tables"]!.AsArray().Count == CsiProMax.CsiTables.ModelTables.Names.Length, "not every table went to the workbook");
+            // Every model table, and on a model read from a program's file the program's own tables it keeps too (ExtraTables):
+            // counted exactly, those made the check fail on SAP2000's .SDB (0.4.113 SAP2000 report bug 8, Ehab 2026-12-07).
+            var written = a["tables"]!.AsArray().Select(t => t!["name"]!.GetValue<string>()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var missing = CsiProMax.CsiTables.ModelTables.Names.Where(n => !written.Contains(n)).ToList();
+            FieldContext.Expect(missing.Count == 0, "not every table went to the workbook: " + string.Join(", ", missing));
         }, "tool export_tables_excel writes the model's tables");
         if (saved is not null)
             ctx.Tool("import_tables_excel", $$"""{"path":{{Q(saved)}}}""", a =>
             {
-                FieldContext.Expect(a["read"]!.AsArray().Count == CsiProMax.CsiTables.ModelTables.Names.Length, "not every table was read back: " + a.ToJsonString());
+                FieldContext.Expect(a["read"]!.AsArray().Count >= CsiProMax.CsiTables.ModelTables.Names.Length, "not every table was read back: " + a.ToJsonString());
                 var after = CsiProMax.Model.ModelFile.ToJson(modeler.Model);
                 // The first lines that differ, whitespace aside, so the report says what changed.
                 static string[] Lines(string text) => text.Split('\n').Select(l => l.Trim()).ToArray();

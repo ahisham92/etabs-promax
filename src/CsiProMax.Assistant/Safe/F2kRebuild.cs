@@ -147,6 +147,133 @@ public static class F2kRebuild
         })!;
     }
 
+    /// <summary>The file's tables <see cref="Build"/> makes through the API (and <see cref="BuildStrips"/> through SAFE's strip
+    /// table): <see cref="ImportRest"/> leaves them out.</summary>
+    internal static readonly HashSet<string> BuiltByApi = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "PROGRAM CONTROL",
+        "MATERIAL PROPERTIES - GENERAL", "MATERIAL PROPERTIES - BASIC MECHANICAL PROPERTIES", "MATERIAL PROPERTIES - CONCRETE DATA",
+        "MATERIAL PROPERTIES - REBAR DATA", "MATERIAL PROPERTIES - TENDON DATA", "MATERIAL PROPERTIES - STEEL DATA",
+        "SLAB PROPERTY DEFINITIONS", "FRAME SECTION PROPERTY DEFINITIONS - CONCRETE RECTANGULAR", "FRAME SECTION PROPERTY DEFINITIONS - CONCRETE CIRCLE",
+        "WALL PROPERTY DEFINITIONS - SPECIFIED", "POINT OBJECT CONNECTIVITY", "BEAM OBJECT CONNECTIVITY", "COLUMN OBJECT CONNECTIVITY",
+        "WALL OBJECT CONNECTIVITY", "FLOOR OBJECT CONNECTIVITY", "FRAME ASSIGNMENTS - SECTION PROPERTIES", "AREA ASSIGNMENTS - SECTION PROPERTIES",
+        "JOINT ASSIGNMENTS - RESTRAINTS", "LOAD PATTERN DEFINITIONS", "AREA LOAD ASSIGNMENTS - UNIFORM", "FRAME LOADS ASSIGNMENTS - DISTRIBUTED",
+        "LOAD COMBINATION DEFINITIONS", "STRIP OBJECT CONNECTIVITY",
+    };
+
+    /// <summary>The file's other tables as they go in after the API build, and those that cannot, each named with why.</summary>
+    internal sealed record RestPlan(List<(string Table, List<Dictionary<string, string>> Rows)> Tables, List<string> NotTaken);
+
+    /// <summary>
+    /// What of the file <see cref="ImportRest"/> puts in after <see cref="Build"/>: every table the build does not make
+    /// (<see cref="BuiltByApi"/>), in the file's order. The build gives frames and areas the file's names, so their rows
+    /// go in as they are; it gives points SAFE's own numbers, so a row that names a point (a joint's assignments and loads,
+    /// a group's point) is given the name of the built point at the file's coordinates of that point
+    /// (<paramref name="built"/>). A row whose point was not built, and an object table whose rows are made of the file's
+    /// points (null areas, tendons, dimension lines, rebar), cannot go in: each is named, never dropped. Ehab's SAFE 20.1
+    /// field test (0.4.109, 2026-12-05): the one import of every table was refused, the model was built through the API,
+    /// and every other table of the file was lost with no word (Miscellaneous Options' Bounding Plane came back No).
+    /// </summary>
+    internal static RestPlan PlanRest(string f2kText, IReadOnlyList<PointRow> built)
+    {
+        var file = CsiTableText.Parse(f2kText);
+        var at = Rows(file, "POINT OBJECT CONNECTIVITY").GroupBy(r => r.GetValueOrDefault("UniqueName") ?? "", StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => (X: N(g.First(), "X", double.NaN), Y: N(g.First(), "Y", double.NaN), Z: N(g.First(), "Z", double.NaN)), StringComparer.OrdinalIgnoreCase);
+        static bool Near(double a, double b) => Math.Abs(a - b) <= 1e-4 + 1e-7 * Math.Abs(a);
+        string? Built(string filePoint) =>
+            at.TryGetValue(filePoint.Trim(), out var p) ? built.FirstOrDefault(b => Near(b.X, p.X) && Near(b.Y, p.Y) && Near(b.Z, p.Z))?.Name : null;
+        var tables = new List<(string, List<Dictionary<string, string>>)>();
+        var notTaken = new List<string>();
+        static string Rows_(int n) => $"{n} row{(n == 1 ? "" : "s")}";
+        foreach (var (table, rows) in file)
+        {
+            if (rows.Count == 0 || BuiltByApi.Contains(table)) continue;
+            if (MadeOfPoints(table, rows)) { notTaken.Add($"{table} ({Rows_(rows.Count)}): its rows are made of the file's points, which the API build numbers its own way"); continue; }
+            var joint = table.StartsWith("JOINT ", StringComparison.OrdinalIgnoreCase);
+            var kept = new List<Dictionary<string, string>>();
+            var lost = 0;
+            foreach (var row in rows)
+            {
+                var field = joint ? "UniqueName" : GroupPointRow(row) ? "Object Unique Name" : null;
+                if (field is null) { kept.Add(row); continue; }
+                if (row.GetValueOrDefault(field) is { } name && Built(name) is { } own)
+                    kept.Add(new Dictionary<string, string>(row, StringComparer.OrdinalIgnoreCase) { [field] = own });
+                else lost++;
+            }
+            if (lost > 0) notTaken.Add($"{table} ({Rows_(lost)}): no point of the built model is where the file's point is");
+            if (kept.Count > 0) tables.Add((table, kept));
+        }
+        return new RestPlan(tables, notTaken);
+    }
+
+    /// <summary>An object table whose rows name the file's points as the object's own (UniquePt1..., Point), not a joint's
+    /// assignment: it would make the object on other points.</summary>
+    internal static bool MadeOfPoints(string table, IEnumerable<Dictionary<string, string>> rows) =>
+        !table.StartsWith("JOINT ", StringComparison.OrdinalIgnoreCase)
+        && (table.Contains("OBJECT CONNECTIVITY", StringComparison.OrdinalIgnoreCase) || table.Contains("OBJECT GEOMETRY", StringComparison.OrdinalIgnoreCase)
+            || table.Contains("DISCRETIZED POINTS", StringComparison.OrdinalIgnoreCase)
+            || rows.SelectMany(r => r.Keys).Any(k => k.StartsWith("UniquePt", StringComparison.OrdinalIgnoreCase) || k.Equals("Point", StringComparison.OrdinalIgnoreCase)));
+
+    /// <summary>A group's row that names a point ("Object Type"=Point or Joint), by the file's number.</summary>
+    internal static bool GroupPointRow(Dictionary<string, string> row) =>
+        row.GetValueOrDefault("Object Type") is { } type && (type.Equals("Point", StringComparison.OrdinalIgnoreCase) || type.Equals("Joint", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// After <see cref="Build"/>, the file's other tables (<see cref="PlanRest"/>) go in one at a time, in the file's
+    /// order: grids, load cases, mass source, analysis and design options, preferences, overwrites, the frames' and
+    /// floors' own assignments, joint loads... Each table the program refuses is named with its log, each it has no such
+    /// table for or does not import is left to it, and what cannot be placed is named (Ehab 2026-12-07).
+    /// </summary>
+    public static JsonObject ImportRest(ICsiLink e, string f2kText)
+    {
+        var plan = PlanRest(f2kText, e.Points());
+        var program = e.Program.Name;
+        return (JsonObject)e.Raw("put in the file's other tables", m =>
+        {
+            int n = 0; string[] keys = [], names = []; int[] import = []; bool[] empty = [];
+            var listed = Convert.ToInt32(m.DatabaseTables.GetAllTables(ref n, ref keys, ref names, ref import, ref empty));
+            if (listed != 0) throw new EtabsException($"{program} refused to list its tables (GetAllTables answered {listed}), so the file's other tables cannot go in.");
+            keys ??= []; import ??= [];
+            var byName = new Dictionary<string, (string Key, int Import)>(StringComparer.OrdinalIgnoreCase);
+            for (var i = 0; i < keys.Length; i++) byName.TryAdd(keys[i] ?? "", (keys[i] ?? "", i < import.Length ? import[i] : 0));
+            var taken = new JsonArray(); var refused = new JsonArray(); var leftOut = new JsonArray(); var notThere = new JsonArray();
+            var before = EditableTables.PresentUnits(m);
+            try { m.DatabaseTables.CancelTableEditing(); } catch { /* nothing staged */ }
+            foreach (var (table, rows) in plan.Tables)
+            {
+                // A table the program has not, or does not import (its own summaries and lists), is its own to make.
+                if (!byName.TryGetValue(table, out var have) || have.Import < 2) { notThere.Add(table); continue; }
+                int version = 0, count = 0; string[] fieldKeys = [], fieldNames = [], about = [], units = []; bool[] importable = [];
+                m.DatabaseTables.GetAllFieldsInTable(have.Key, ref version, ref count, ref fieldKeys, ref fieldNames, ref about, ref units, ref importable);
+                fieldKeys ??= [];
+                var map = new List<(string From, string To)>();
+                foreach (var w in rows.SelectMany(r => r.Keys).Distinct(StringComparer.OrdinalIgnoreCase))
+                {
+                    var to = FieldKeyOf(fieldKeys, fieldNames ?? [], w);
+                    if (to is null) leftOut.Add($"{have.Key}: {w}"); else map.Add((w, to));
+                }
+                if (map.Count == 0) { refused.Add($"{have.Key}: {program} has none of its fields"); continue; }
+                var fields = map.Select(x => x.To).ToArray();
+                var data = rows.SelectMany(r => map.Select(x => r.GetValueOrDefault(x.From) ?? "")).ToArray();
+                int fatal = 0, errors = 0, warnings = 0, info = 0; string log = "";
+                var set = Convert.ToInt32(m.DatabaseTables.SetTableForEditingArray(have.Key, ref version, ref fields, rows.Count, ref data));
+                var applied = set != 0 ? set : Convert.ToInt32(m.DatabaseTables.ApplyEditedTables(true, ref fatal, ref errors, ref warnings, ref info, ref log));
+                EditableTables.KeepUnits(m, before);
+                if (applied != 0 || fatal > 0 || errors > 0)
+                {
+                    try { m.DatabaseTables.CancelTableEditing(); } catch { /* nothing more to undo */ }
+                    refused.Add($"{have.Key}: refused ({(set != 0 ? "SetTableForEditingArray" : "ApplyEditedTables")} answered {applied}, {errors} errors) {EditableTables.LogCut(log ?? "", 200)}".TrimEnd());
+                }
+                else taken.Add($"{have.Key} ({rows.Count})");
+            }
+            return new JsonObject
+            {
+                ["taken"] = taken, ["refused"] = refused, ["not_taken"] = new JsonArray(plan.NotTaken.Select(x => (JsonNode)x).ToArray()),
+                ["not_in_program"] = notThere, ["fields_left_out"] = leftOut,
+            };
+        })!;
+    }
+
     /// <summary>
     /// What a table import did, verdict first: the report cut the whole answer at its table list and the import's own
     /// log never showed (colleague's SAFE field test, 0.4.110, 2026-12-05).

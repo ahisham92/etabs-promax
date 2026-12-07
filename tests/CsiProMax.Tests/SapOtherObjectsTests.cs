@@ -55,6 +55,48 @@ static class SapOtherObjectsTests
 
     public static IEnumerable<(string Name, Action Body)> All()
     {
+        // 0.4.113 SAP2000 report bugs 4, 7 and 13 (Ehab 2026-12-07): on a model saved into SAP2000's own .SDB, a work plane
+        // and new labels were kept in the Engine and lost at the save, and add_links and set_curve answered as another
+        // program's objects. Each now says no in SAP2000's own words and changes nothing; an ETABS model keeps its work plane.
+        yield return ("sap2000 .SDB model: work planes, relabels, ETABS-style links and curves are refused in SAP2000's words", () =>
+        {
+            var link = new OfflineEtabs(Templates.ConcreteFrame("Sdb", [6, 5], [4], 2, 3.2));
+            link.Model.Target = ProgramOptions.Sap2000;
+            link.Model.OpenedFrom = new OpenedFromFile { Path = Path.Combine(Path.GetTempPath(), "P01.sdb") };
+            var beam = link.Model.LineAssigns.First(a => link.Model.Line(a.Label)?.Kind == LineKind.Beam);
+            void Says(IReadOnlyList<Tool> tools, string tool, object args, string says)
+            {
+                var before = ModelFile.ToJson(link.Model);
+                try { tools.Single(x => x.Name == tool).Invoke(JsonDocument.Parse(JsonSerializer.Serialize(args)).RootElement, link); }
+                catch (ToolInputException ex)
+                {
+                    Check(ex.Message.Contains(says, StringComparison.Ordinal), $"{tool}: '{says}' expected in: {ex.Message}");
+                    Check(!ex.Message.Contains(CsiProMax.Assistant.Etabs.CsiProgram.Etabs.Name, StringComparison.Ordinal), $"{tool} answered in another program's words: {ex.Message}");
+                    Check(ModelFile.ToJson(link.Model) == before, $"{tool}: a refusal changed the model");
+                    return;
+                }
+                throw new Exception($"{tool} was taken on a SAP2000 .SDB model");
+            }
+            Says(HandTools.All, "define_work_plane", new { name = "WP1", points = new[] { new[] { 0.0, 0, 0 }, new[] { 6.0, 0, 0 }, new[] { 0.0, 6, 3 } } }, "SAP2000 has no work planes");
+            Says(EditTools.All, "relabel_objects", new { }, "Edit > Change Labels");
+            Says(EtabsObjectTools.All, "add_links", new { links = new[] { new[] { 0.0, 0, 6, 0 } }, stories = new[] { beam.Story } }, "draw_sap_object");
+            Says(EtabsObjectTools.All, "set_curve", new { @object = beam.Label + "@" + beam.Story, type = "Circular Curve", through = new[] { new[] { 3.0, 0.3 } } }, "Draw Curved Frame");
+            var etabs = new OfflineEtabs(Templates.ConcreteFrame("Etabs", [6, 5], [4], 2, 3.2));
+            HandTools.All.Single(x => x.Name == "define_work_plane").Invoke(JsonDocument.Parse("""{"name":"WP1","points":[[0,0,0],[6,0,0],[0,6,3]]}""").RootElement, etabs);
+            Check(etabs.Model.WorkPlanes?.Exists(w => w.Name == "WP1") == true, "an ETABS model lost its work plane");
+        });
+        // 0.4.113 SAP2000 report bug 14 (Ehab 2026-12-07): SAP2000 numbers frames and areas apart, so a label can be both;
+        // replace_floors means the area.
+        yield return ("a label both a frame and an area have is the area's for replace_floors", () =>
+        {
+            var m = Templates.ConcreteFrame("Same", [6, 5], [4], 2, 3.2);
+            var area = m.AreaAssigns.First();
+            var frame = m.LineAssigns.First(a => a.Story == area.Story);
+            var name = frame.Label + "@" + frame.Story;
+            Check(ModelOps.Find(m, name).Line, "a plain find no longer finds the frame first");
+            area.Label = frame.Label;
+            Check(!ModelOps.Find(m, name, areasFirst: true).Line, "replace_floors found the frame, not the floor");
+        });
         // define_pier_spandrel and set_connection_preferences on P01 and D19011 were kept only in the Engine and the .SDB
         // save found nothing to write (every-command test 2026-12-06): SAP2000 has neither, so the tools say so there.
         yield return ("sap2000 has no pier or spandrel labels and no steel connection preferences: the tools say so and change nothing", () =>
@@ -82,10 +124,10 @@ static class SapOtherObjectsTests
             StructureTools.All.Single(x => x.Name == "define_pier_spandrel").Invoke(JsonDocument.Parse("""{"kind":"spandrel","name":"S1"}""").RootElement, link);
             EtabsDesignTools.All.Single(x => x.Name == "set_connection_preferences").Invoke(JsonDocument.Parse("""{"code":"AISC 360-16"}""").RootElement, link);
         });
-        // define_lane on P01 and D19011 (every-command test 2026-12-06): no SAP2000 save shows its .SDB records yet, so the
-        // .SDB save names the object and its menu once, not each row. A general reference line is written now (sap-kinds-am
-        // R01, 2026-12-06), so it is not among them.
-        yield return ("sap2000 .SDB save: a lane is refused by name until a SAP2000 save shows its records; a general reference line is not", () =>
+        // define_lane on P01 and D19011: lanes are written as sap-kinds-am L01/L02 saved them (SdbEdits.AddLane), so a new lane
+        // is no longer refused by name after the writer has made it (0.4.113 SAP2000 report bug 11, Ehab 2026-12-07), and
+        // nor is a general reference line (sap-kinds-am R01).
+        yield return ("sap2000 .SDB save: a new lane or general reference line is not refused by name (both are written)", () =>
         {
             var was = new Dictionary<string, List<Dictionary<string, string>>>
             {
@@ -98,9 +140,7 @@ static class SapOtherObjectsTests
                 ["LANE DEFINITION DATA"] = [new() { ["Lane"] = "OLD", ["Frame"] = "1", ["Offset"] = "0", ["Width"] = "3" }, new() { ["Lane"] = "BTN LANE", ["Frame"] = "39", ["Offset"] = "1", ["Width"] = "2.5" }],
             };
             var u = CsiProMax.ProgramFiles.SdbSave.Uncaptured(was, now);
-            Check(u.Count == 1, "refusals: " + string.Join("; ", u.Select(x => x.What)));
-            Check(u[0].What.StartsWith("lane BTN LANE (Define > Bridge Loads > Lanes", StringComparison.Ordinal) && u[0].Rows.Count == 1, "the lane: " + u[0].What);
-            Check(CsiProMax.ProgramFiles.SdbSave.Uncaptured(was, was).Count == 0, "an unchanged lane was refused");
+            Check(u.Count == 0, "refusals: " + string.Join("; ", u.Select(x => x.What)));
         });
         // A tendon section made by define_tendon_section is one draw_sap_object can use (every-command test 2026-12-06:
         // "There is no tendon section 'BTN TENDON'" on D19011, "no tendon section yet" on P01).

@@ -15,13 +15,30 @@ namespace CsiProMax.Assistant.Tools;
 /// </summary>
 public static class EtabsObjectTools
 {
-    private static OfflineEtabs Offline(ICsiLink e)
+    private static OfflineEtabs Offline(ICsiLink e, string? tool = null)
     {
         var o = e as OfflineEtabs ?? throw new ToolInputException("This is the Engine's own Draw, Assign or Edit item (no CSI program behind it). In a live program use its own menus.");
+        // SAP2000 26.3 has links, curved frames and Quick Draw Area of its own: each answers in SAP2000's words, not as
+        // another program's objects (add_links, set_curve, quick_area_around_point on P01 and D19011, 0.4.113 SAP2000 report
+        // bug 13, Ehab 2026-12-07). A quick area is a plain area, which the .SDB save writes as any other.
+        if (o.Model.Target == ProgramOptions.Sap2000 && SapWords(tool) is { } why) throw new ToolInputException(why);
+        if (o.Model.Target == ProgramOptions.Sap2000 && tool == "quick_area_around_point") return o;
         // These are one program's own objects (its .e2k has them); SAP2000's and SAFE's models have their own tools.
         if (o.Model.Target is "sap2000" or "safe")
             throw new ToolInputException($"These objects are {StructuralModel.TargetName("etabs")}'s own; this model is a {StructuralModel.TargetName(o.Model.Target)} model: use its own Draw and Assign items.");
         return o;
+    }
+
+    /// <summary>What a SAP2000 model answers to an item SAP2000 has in its own way; null for the others.</summary>
+    private static string? SapWords(string? tool)
+    {
+        var sap = StructuralModel.TargetName(ProgramOptions.Sap2000);
+        return tool switch
+        {
+            "add_links" or "assign_links" or "edit_links" => $"{sap} draws its links with Draw > Draw 2 Joint Link and Draw 1 Joint Link: use draw_sap_object (kind link, with a link property from define_link), and assign_sap_object_data or reverse_objects (kind link) to change them.",
+            "set_curve" => $"{sap}'s curved frames (Draw > Draw Curved Frame/Cable/Tendon) are not made by the Engine yet: no {sap} 26.3 save shows a curved frame's records. Draw it in {sap}, or as straight frames (divide_frames) along the curve.",
+            _ => null,
+        };
     }
 
     private static T Core<T>(Func<T> work)
@@ -133,7 +150,7 @@ public static class EtabsObjectTools
 
     private static JsonNode AddLinks(JsonElement a, ICsiLink e)
     {
-        var link = Offline(e);
+        var link = Offline(e, "add_links");
         var rows = a.Items("links").Select(Nums).ToList();
         if (!Finite(rows)) throw new ToolInputException("Each link is [x1, y1, x2, y2] (with stories) or [x1, y1, z1, x2, y2, z2], in numbers.");
         if (rows.Count == 0) throw new ToolInputException("Give links.");
@@ -176,7 +193,7 @@ public static class EtabsObjectTools
 
     private static JsonNode AssignLinks(JsonElement a, ICsiLink e)
     {
-        var link = Offline(e);
+        var link = Offline(e, "assign_links");
         var names = Named(a, link.Model);
         var property = a.Text("property") is { Length: > 0 } p ? p : null;
         double? angle = a.TryGetProperty("angle", out var an) && an.ValueKind == JsonValueKind.Number ? an.GetDouble() : null;
@@ -199,7 +216,7 @@ public static class EtabsObjectTools
 
     private static JsonNode EditLinks(JsonElement a, ICsiLink e)
     {
-        var link = Offline(e);
+        var link = Offline(e, "edit_links");
         var action = a.Need("action");
         // ETABS 23.2's Edit > Edit Links holds only Reverse Link Connectivity (etabs-objects/misc, Ahmed's PC
         // 2026-12-04): the Engine has no option the program lacks (0.4.113 run bug 2, Ehab 2026-12-07). Said before the
@@ -238,7 +255,7 @@ public static class EtabsObjectTools
 
     private static JsonNode SetCurve(JsonElement a, ICsiLink e)
     {
-        var link = Offline(e);
+        var link = Offline(e, "set_curve");
         var (label, story) = LabelAt(a.Need("object"));
         var edge = Int(a, "edge", 0);
         var through = (a.TryGetProperty("through", out _) ? a.Items("through") : []).Select(Nums).ToList();
@@ -423,7 +440,7 @@ public static class EtabsObjectTools
     // gives corners (2000 2500) (4000 2500) (4000 3500) (2000 3500) whatever the Local Axis; 30 adds ANG 30 after SECTION.
     private static JsonNode QuickArea(JsonElement a, ICsiLink e)
     {
-        var link = Offline(e);
+        var link = Offline(e, "quick_area_around_point");
         var at = a.TryGetProperty("at", out var av) ? Nums(av) : [double.NaN];
         if (at.Length != 2 || !at.All(double.IsFinite)) throw new ToolInputException("'at' is [x, y].");
         double Num(string k, double d) => a.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : d;

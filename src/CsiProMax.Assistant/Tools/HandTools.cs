@@ -257,6 +257,14 @@ public static class HandTools
     {
         var (name, was) = (Need(a, "name"), Opt(a, "was"));
         var link = Offline(e);
+        // A model opened from SAP2000's own .SDB is saved back into it, and the .SDB keeps no work planes (SAP2000 26.3 has
+        // none: its Draw and Define menus, pc-captures/sap-kinds-am): the plane was kept in the Engine and lost at the save
+        // (define_work_plane on P01 and D19011, 0.4.113 SAP2000 report bug 4, Ehab 2026-12-07). Refused by name there.
+        if (link.Model.Target == ProgramOptions.Sap2000 && link.Model.OpenedFrom?.Path.EndsWith(".sdb", StringComparison.OrdinalIgnoreCase) == true)
+        {
+            var sap = StructuralModel.TargetName(ProgramOptions.Sap2000);
+            throw new ToolInputException($"{sap} has no work planes, and this model is saved into {sap}'s own .SDB, which keeps none: a work plane is the Modeler's own, kept only in its file (.cpm). Draw on {sap}'s grids or a general reference line (general_reference_line) instead.");
+        }
         bool Has(string k) => a.TryGetProperty(k, out var v) && v.ValueKind != JsonValueKind.Null;
         if (new[] { Has("points"), Has("frames"), Has("frame") || Has("point"), Has("area") }.Count(x => x) > 1)
             throw new ToolInputException("Give the plane one way: three points, two frames, a frame and a point, or an area.");

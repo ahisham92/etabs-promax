@@ -186,12 +186,12 @@ public static class EditTools
         }));
     }
 
-    private static List<ModelOps.Obj> Find(JsonElement a, StructuralModel m)
+    private static List<ModelOps.Obj> Find(JsonElement a, StructuralModel m, bool areasFirst = false)
     {
         var names = a.Texts("objects");
         if (names.Count == 0) throw new ToolInputException("Name the objects, as label@story.");
         // The same object named twice is one object: divide_frames with B1@Story1 twice crashed on the second (fuzz seed 2381598).
-        return Core(() => names.Distinct(StringComparer.OrdinalIgnoreCase).Select(n => ModelOps.Find(m, n)).Distinct().ToList());
+        return Core(() => names.Distinct(StringComparer.OrdinalIgnoreCase).Select(n => ModelOps.Find(m, n, areasFirst)).Distinct().ToList());
     }
 
     private static JsonArray Names(IEnumerable<ModelOps.Obj> list) => new(list.Select(x => (JsonNode)x.ToString()).ToArray());
@@ -350,7 +350,7 @@ public static class EditTools
     private static JsonNode ReplaceFloors(JsonElement a, ICsiLink e)
     {
         var link = Offline(e);
-        var objects = Find(a, link.Model);
+        var objects = Find(a, link.Model, areasFirst: true);
         var outlines = a.Items("outlines").Select(o => o.ValueKind == JsonValueKind.Array ? o.EnumerateArray().Select(p => p.ValueKind == JsonValueKind.Array && p.GetArrayLength() == 2 ? (p[0].GetDouble(), p[1].GetDouble()) : throw new ToolInputException("Each corner is [x, y].")).ToList() : throw new ToolInputException("Each outline is a list of [x, y].")).ToList();
         return Core(() => link.Edit(m => (JsonNode)new JsonObject { ["floors"] = Names(ModelOps.ReplaceFloors(m, objects, outlines.Select(o => (IReadOnlyList<(double, double)>)o).ToList())) }));
     }
@@ -358,6 +358,11 @@ public static class EditTools
     private static JsonNode RelabelObjects(JsonElement a, ICsiLink e)
     {
         var link = Offline(e);
+        // A SAP2000 model read from SAP2000's own file keeps that file's object names: the file is written back with them,
+        // so new labels were dropped without a word (relabel_objects on P01, 0.4.113 SAP2000 report bug 7, Ehab 2026-12-07).
+        // No SAP2000 26.3 save shows Edit > Change Labels' records yet, so it is refused by name on a model saved into an .SDB.
+        if (link.Model.Target == ProgramOptions.Sap2000 && link.Model.OpenedFrom?.Path.EndsWith(".sdb", StringComparison.OrdinalIgnoreCase) == true)
+            throw new ToolInputException($"{StructuralModel.TargetName(ProgramOptions.Sap2000)}'s objects here keep the names its own .SDB gives them: Edit > Change Labels on a model saved into a {StructuralModel.TargetName(ProgramOptions.Sap2000)} .SDB is not done by the Engine yet (no {StructuralModel.TargetName(ProgramOptions.Sap2000)} 26.3 save shows relabelled objects' records). Relabel in {StructuralModel.TargetName(ProgramOptions.Sap2000)} itself (Edit > Change Labels).");
         return Core(() => link.Edit(m =>
         {
             var (n, kept) = ModelOps.Relabel(m);

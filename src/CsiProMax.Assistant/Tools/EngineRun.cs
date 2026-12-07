@@ -390,6 +390,15 @@ public static class EngineRun
                 }
             }
             lock (Gate) { _starts++; _window = window; }
+            // What the program did not take of the model (floors refused, the file's other tables, strips or carried rows)
+            // is named in the run's lines and its notice, never left to the steps no one reads: Ehab's SAFE 20.1 field test
+            // (0.4.109, 2026-12-05) built the model short of its floors, and a run on it would have said nothing (Ehab 2026-12-07).
+            if (ShortOf(ctx) is { Count: > 0 } shortOf)
+            {
+                var said = $"NOT WHOLE: {program.Name} did not take all of the model, so the results are of the model it holds: " + string.Join(" | ", shortOf);
+                lock (Gate) Lines.Add(said);
+                mon.Notice(said);
+            }
             // The version this copy is saved by, so a later run in another version does not open it again (SavedByOther).
             if (copyName is not null) KeepVersion(folder, copyName, CsiInstalls.Chosen(program));
             // The engineer's real model may take hours; Cancel Run stops it (the scratch link's 10 minutes gave Ahmed's run up).
@@ -1590,7 +1599,11 @@ public static class EngineRun
         catch (Exception ex) when (ex is not OutOfMemoryException) { return false; }
     }
 
-    private static string Failed(FieldContext ctx) => string.Join(" ", ctx.Steps.Where(s => !s.Ok && !s.Skipped).Select(s => s.Name + ": " + s.Detail));
+    /// <summary>The failed steps of a start that leave the program's model short of the model given to it (<see cref="ScratchProgram.LeavesModelShort"/>).</summary>
+    internal static List<string> ShortOf(FieldContext ctx) =>
+        ctx.Steps.Where(s => !s.Ok && !s.Skipped && ScratchProgram.LeavesModelShort(s.Name)).Select(s => s.Name + ": " + s.Detail).ToList();
+
+    private static string Failed(FieldContext ctx) =>string.Join(" ", ctx.Steps.Where(s => !s.Ok && !s.Skipped).Select(s => s.Name + ": " + s.Detail));
 
     private static void Fail(string why)
     {
