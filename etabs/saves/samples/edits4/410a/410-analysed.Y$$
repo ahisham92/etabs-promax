@@ -1,0 +1,14 @@
+ SAPFire results-database version:           84
+ Type    Result      File                  Records
+ Resp    Case        .Y04                        1                  8512
+ Resp    Displ       .Y00                        1                114048
+ Resp    React       .Y03                        1                114048
+ Resp    Frame       .Y07                        1                 28425
+ Resp    Shell       .Y08                        1                  8295
+ Resp    Spring      .Y05                        1                   664
+ Resp    JFJoint     .Y01                        1                111456
+ Resp    JFSpring    .Y02                        1                111456
+ Resp    StrainAge   .Y06                        1                  1248
+ Resp    DisplTran   .Y0B                        1                 31104
+ State   Frame       .Y09                        1                 32660
+ State   Shell       .Y0A                        1                  1596

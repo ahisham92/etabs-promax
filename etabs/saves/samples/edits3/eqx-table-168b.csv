@@ -1,0 +1,2 @@
+Name,Is Auto Load,X Dir?,X Dir Plus Ecc?,X Dir Minus Ecc?,Y Dir?,Y Dir Plus Ecc?,Y Dir Minus Ecc?,Ecc Ratio,Top Story,Bottom Story,Ecc Overwrite Story,Ecc Overwrite Diaphragm,Ecc Overwrite Length,Period Type,Ct and X,User T,Ss And S1 From,Site Latitude,Site Longitude,Zip Code,Ss,S1,TL,Site Class,Fa,Fv,R,Omega,Cd,I
+EQX,No,Yes,Yes,Yes,Yes,Yes,Yes,0.05,Story2,Base,,,,Program Calculated,0.028; 0.8,,User Defined,,,,2.29,0.869,8,B,1,1,8,3,5.5,1

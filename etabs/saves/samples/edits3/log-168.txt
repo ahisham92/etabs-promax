@@ -1,0 +1,7 @@
+168 series, ETABS 23.2 on Ahmed's PC, 2026-12-04 ~20:40 Cairo
+168b (and edits3 162 onward) will not analyse: ETABS 'Error in creating Analysis Model.' 100-161 analyse. Deleting 162's H1 hinge via table does not fix it.
+So, per writer thread (option a): copy of 161-panel-zone-joint22.EDB + LoadPatterns.Add(EQX, Quake, 0, no case) + ASCE 7-10 auto seismic row copied from 168b (R=8) + linear static case EQX (Load EQX x1).
+168a-base.EDB: that model, not analysed.
+168c-analysed.EDB: copy of 168a opened, RunAnalysis, File.Save(""). All cases status 4 (finished). EQX base reaction FX=-172216.74 N, FY=-172216.74 N (X and Y dir both Yes in the row). Result files (.Y*, .K_*, .LOG, .OUT, .msh) included in 168c-results.zip.
+168d-EQX-R5.EDB: 168c unlocked (SetModelIsLocked false), table row R 8 -> 5 (ApplyEditedTables 0 errors; read back R=5), File.Save(new path). Not analysed.
+Then ETABS moved to another scratch file (168d closed).

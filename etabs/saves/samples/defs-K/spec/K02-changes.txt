@@ -1,0 +1,10 @@
+Rule: in the FIRST row of each hinge, the first numeric value whose key is not a counter/index (FiberNum, NumCurves, NumPoints, Point, MRCurveNum, Curve, CurveAngle) is multiplied by 1.1.
+K-MM-B (Hinge Definitions - Interacting M2M3): SSRelLen 0.1 -> 0.11
+K-PM2-B (Hinge Definitions - Interacting PM2): SSRelLen 0.1 -> 0.11
+K-PMM-B (Hinge Definitions - Interacting PM2M3): SSRelLen 0.1 -> 0.11
+K-PC-B (Hinge Definitions - Parametric - Concrete PM2M3): SSRelLen 0.1 -> 0.11
+K-PS-B (Hinge Definitions - Parametric - Steel PM2M3): SSRelLen 0.1 -> 0.11
+K-F3-B (Hinge Definitions - Fiber PM3): Area 0.0004 -> 0.00044
+K-F23-B (Hinge Definitions - Fiber PM2M3): SSRelLen 0.1 -> 0.11
+K-FC-M3-B (Hinge Definitions - Force Controlled - Moment M3): RatioPos 1 -> 1.1
+K-FC-PMM-B (Hinge Definitions - Force Controlled - Interacting PM2M3): CapFactor 1 -> 1.1
