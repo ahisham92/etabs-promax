@@ -1655,7 +1655,7 @@ public static partial class EdbSave
             var old = wasJoints.GetValueOrDefault((a.Point, a.Story));
             if ((old?.Diaphragm ?? "") != (a.Diaphragm ?? "") && names.Joints.TryGetValue((a.Point, a.Story), out var dj))
             {
-                if (old?.Diaphragm is not { Length: > 0 } && a.Diaphragm is { Length: > 0 } d) Do($"joint {a.Point} at {a.Story}: diaphragm {d}", e => e.SetJointDiaphragm(dj, d));
+                if (old?.Diaphragm is not { Length: > 0 } && a.Diaphragm is { Length: > 0 } d) Late($"joint {a.Point} at {a.Story}: diaphragm {d}", e => e.SetJointDiaphragm(dj, d)); // after a diaphragm this save defines (0.4.113 bug 16), as an area's
                 else No($"joint {a.Point} at {a.Story}: diaphragm {a.Diaphragm ?? "none"}");
             }
             // A joint the file has not got: made by an object this save adds, or on its own (add_joints, USERJOINT): it is
