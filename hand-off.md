@@ -18,7 +18,7 @@ Standing rules: never change or remove anything another user added unless Ahmed 
 
 ## Releases
 
-### 0.4.114 (2026-12-07, everything on main, on Ehab's ask 20:39 Cairo to publish what we have): PR 467, 723, 724, 725, 728, 729, 730, 731, 732, 733, 734, 735, 736, 737, 738, 739, 740, 741, 742, 743, 744
+### 0.4.114 (2026-12-07, everything on main, on Ehab's ask 20:39 Cairo to publish what we have; published on Ahmed's approval 21:38 Cairo): PR 467, 723, 724, 725, 728, 729, 730, 731, 732, 733, 734, 735, 736, 737, 738, 739, 740, 741, 742, 743, 744
 - Read-back: last-digit differences from display units are no longer differences; model tables keep every digit (PR 724).
 - SAP2000 button test: file commands and commands SAP2000 lacks are not buttons (PR 725).
 - ETABS .EDB: 0.4.113 every-option fixes, bugs 1/38, 4, 7, 8, 9, 13, 16, 18 (PR 728); developed elevations (PR 732, 738); dimension lines (PR 738); section cut delete, pier rename/delete, master and similar stories (PR 731); story rename follows into groups, overwrites and auto loads (PR 736); story colour, reverse_frames keeps groups, reshaped areas named not dropped (PR 740); active degrees of freedom and merge tolerance (PR 743). Links, reference geometry, curves and user mesh are refused by name.
