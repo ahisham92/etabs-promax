@@ -14,6 +14,14 @@ static class EdbSaveTendonTests
 
     public static IEnumerable<(string, Action)> All()
     {
+        yield return ("edb save read-back: a value back from other display units to the last of 17 digits is the same (0.4.113 bug 1)", () =>
+        {
+            static string Text(string w) => "$ MATERIAL PROPERTIES\n  MATERIAL  \"4000Psi\"    TYPE \"Concrete\"    GRADE \"f'c 4000 psi\"    WEIGHTPERVOLUME " + w + "\n";
+            var same = EdbSave.Differences(CsiProMax.E2k.E2kReader.Read(Text("2.356312161618545E-05")), CsiProMax.E2k.E2kReader.Read(Text("2.3563121616185453E-05")));
+            if (same.Count != 0) throw new Exception("a last-digit difference counted: " + string.Join("; ", same));
+            var real = EdbSave.Differences(CsiProMax.E2k.E2kReader.Read(Text("2.356312161618545E-05")), CsiProMax.E2k.E2kReader.Read(Text("2.35631216162E-05")));
+            if (real.Count == 0) throw new Exception("a real difference in the 12th digit did not count");
+        });
         yield return ("edb tendons: both seeds read with the shipped layouts as ETABS 23.2 saved them", () =>
         {
             var text = typeof(EdbEdits).Assembly.GetManifestResourceStream("records-etabs.txt")!;

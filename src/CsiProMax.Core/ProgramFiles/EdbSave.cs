@@ -613,7 +613,28 @@ public static partial class EdbSave
         var list = new List<string>();
         foreach (var (line, n) in a) if (b.GetValueOrDefault(line) < n) list.Add("only in the file: " + line);
         foreach (var (line, n) in b) if (a.GetValueOrDefault(line) < n) list.Add("only in the Engine: " + line);
+        // A line that differs only in numbers equal to a part in 10^13 is the same: a model read in other display units
+        // (kN, m on an N, mm file) holds the file's value back from the units change only to the last of 17 digits
+        // (2.3563121616185453E-05 for the file's 2.356312161618545E-05; every-option run of 0.4.113, bug 1, 2026-12-07).
+        foreach (var f in list.Where(d => d.StartsWith("only in the file: ", StringComparison.Ordinal)).ToList())
+            if (list.FirstOrDefault(d => d.StartsWith("only in the Engine: ", StringComparison.Ordinal) && SameButDigits(f["only in the file: ".Length..], d["only in the Engine: ".Length..])) is { } match)
+            { list.Remove(f); list.Remove(match); }
         return list;
+    }
+
+    static bool SameButDigits(string x, string y)
+    {
+        var (a, b) = (E2kText.Tokenize(x), E2kText.Tokenize(y));
+        if (a.Count != b.Count) return false;
+        var near = false;
+        for (var i = 0; i < a.Count; i++)
+        {
+            if (a[i] == b[i]) continue;
+            if (a[i].StartsWith('"') || !double.TryParse(a[i], NumberStyles.Float, CultureInfo.InvariantCulture, out var u) || !double.TryParse(b[i], NumberStyles.Float, CultureInfo.InvariantCulture, out var v)
+                || Math.Abs(u - v) > 1e-13 * Math.Max(Math.Abs(u), Math.Abs(v))) return false;
+            near = true;
+        }
+        return near;
     }
 
     static Dictionary<string, int> Lines(StructuralModel m)
