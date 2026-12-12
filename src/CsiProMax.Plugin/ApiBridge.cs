@@ -86,9 +86,17 @@ public static class ApiBridge
             int pid;
             using (var me = Process.GetCurrentProcess()) pid = me.Id;
             var name = PipeName(pid);
-            var listener = new Thread(() => Listen(name, () => _model, once: false, stop: () => _stopping)) { IsBackground = true, Name = "CSI ProMax API pipe" };
+            // The pipe is made here, before Serve returns, not later on the listener's thread. When a window asks for a
+            // newer copy (ApiWire.Renew), the old copy answers as soon as this Serve returns and the window connects
+            // again at once. On Linux and macOS a pipe is one socket that every copy's pipe shares: if the old copy let
+            // go of its last pipe before the new copy had made one, the socket closed with the window's new connection
+            // waiting in it, and the window read "Connection reset by peer" (CI's core job, 1 run in 3, 2026-12-10).
+            NamedPipeServerStream? first = null;
+            try { first = Server(name); } catch (Exception) { /* the listener tries again */ }
+            var listener = new Thread(() => Listen(name, () => _model, once: false, stop: () => _stopping, first: first)) { IsBackground = true, Name = "CSI ProMax API pipe" };
             lock (Gate) { _listener = listener; _name = name; }
-            listener.Start();
+            try { listener.Start(); }
+            catch (Exception) { first?.Dispose(); throw; }
         }
         catch (Exception) { lock (Gate) _listening = false; }
     }
@@ -140,14 +148,21 @@ public static class ApiBridge
         return found ?? helperType.GetMethod("GetObject")!.Invoke(helper, new object[] { progId });
     }
 
-    private static void Listen(string name, Func<object?> root, bool once, Func<string?>? why = null, Func<(string, string)>? describe = null, Func<bool>? stop = null)
+    private static NamedPipeServerStream Server(string name) =>
+        new(name, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte, PipeOptions.None);
+
+    private static void Listen(string name, Func<object?> root, bool once, Func<string?>? why = null, Func<(string, string)>? describe = null, Func<bool>? stop = null, NamedPipeServerStream? first = null)
     {
         while (true)
         {
-            if (stop?.Invoke() == true) return;
+            if (stop?.Invoke() == true) { first?.Dispose(); return; }
             NamedPipeServerStream server;
-            try { server = new NamedPipeServerStream(name, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte, PipeOptions.None); }
-            catch (Exception) { if (once) return; Thread.Sleep(2000); continue; }
+            if (first is not null) { server = first; first = null; }
+            else
+            {
+                try { server = Server(name); }
+                catch (Exception) { if (once) return; Thread.Sleep(2000); continue; }
+            }
             try { server.WaitForConnection(); }
             catch (Exception) { server.Dispose(); if (once) return; continue; }
             if (stop?.Invoke() == true) { server.Dispose(); return; }
