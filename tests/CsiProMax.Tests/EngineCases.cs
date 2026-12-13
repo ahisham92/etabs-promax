@@ -190,6 +190,12 @@ static class EngineCases
     {
         foreach (var file in (files ?? "").Split('|', StringSplitOptions.RemoveEmptyEntries))
             foreach (var (name, steps) in Read(program))
-                yield return ($"{prefix}: {name} on {Path.GetFileName(file)}", () => Console.WriteLine("      " + Run(file, program, steps)));
+                yield return ($"{prefix}: {name} on {Path.GetFileName(file)}", () =>
+                {
+                    // A file the Engine does not read fails every case at once with the reader's reason, not after a copy
+                    // and a read per case (SAFE on two real models: about 14 hours; 0.4.114 report gap F6, Ehab 2026-12-13).
+                    if (ModelReadable.Why(file) is { } why) throw new Exception(ModelReadable.Failure(file, why));
+                    Console.WriteLine("      " + Run(file, program, steps));
+                });
     }
 }

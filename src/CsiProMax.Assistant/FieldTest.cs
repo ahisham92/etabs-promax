@@ -624,10 +624,14 @@ public static class FieldTest
                 }
             }
             // CSI ProMax Engine's Run (Ahmed 2026-11-26) in this program, on a real PC only (a test's stand-in window is no program).
-            if (finished && o.StartScratch.Method.DeclaringType == typeof(ScratchProgram)) {
+            // The Engine's Run and the real models each start a program window of their own on a copy, so a scratch window
+            // that was given up on no longer stops them: one call ETABS 20 never answered in the scratch window left the
+            // engineer's three real models untested (0.4.114 report gap E6, Ehab 2026-12-13). The version picker is the
+            // scratch file's, so it still needs the part to have finished.
+            if (o.StartScratch.Method.DeclaringType == typeof(ScratchProgram)) {
                 // Every run checks that its results came back whole (Ahmed 2026-11-27), only while the field test runs.
                 EngineRun.CheckLoss = true;
-                try { EngineRunStep(ctx, program); if (!o.Modelling) PackSpeedField.Large(ctx, program); RealModelField.Run(ctx, program); VersionPickerField.Run(ctx, program, file); }
+                try { EngineRunStep(ctx, program); if (!o.Modelling) PackSpeedField.Large(ctx, program); RealModelField.Run(ctx, program); if (finished) VersionPickerField.Run(ctx, program, file); }
                 finally { EngineRun.CheckLoss = false; }
             }
         }

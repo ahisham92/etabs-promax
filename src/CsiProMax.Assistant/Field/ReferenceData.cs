@@ -705,8 +705,11 @@ public static class ReferenceData
         if (g.ModelPath.Length == 0) return "not made: only in the test's own scratch window";
         // With its units named, as the scratch window's own blank model is started (InitializeNewModel with no units
         // was followed by ETABS 23.2's New Model Quick Templates form).
-        var answer = Convert.ToInt32(g.Link.Raw("start a blank model", m => { object model = m; CsiProMax.Assistant.Tools.ApiCall.Must(model, "InitializeNewModel", CsiProMax.Assistant.Tools.CsiTools.D(("Units", 6)), "start a new model"); return CsiProMax.Assistant.Tools.ApiCall.Must(model, "File.NewBlank", null, "start a blank model"); }));
-        if (answer != 0) return $"not made: NewBlank answered {answer}";
+        // ApiCall.Must answers with the call's record (a JsonObject) and throws on a refusal, so there is no number to
+        // convert: Convert.ToInt32 on that record threw InvalidCastException and this item was never gathered (0.4.114
+        // report gap E8, ETABS 20, Ehab 2026-12-13).
+        try { g.Link.Raw("start a blank model", m => { object model = m; CsiProMax.Assistant.Tools.ApiCall.Must(model, "InitializeNewModel", CsiProMax.Assistant.Tools.CsiTools.D(("Units", 6)), "start a new model"); CsiProMax.Assistant.Tools.ApiCall.Must(model, "File.NewBlank", null, "start a blank model"); return 0; }); }
+        catch (EtabsException ex) { return "not made: " + ex.Message; }
         var blank = new Gather(g.Program, g.Link, Path.Combine(g.Folder, "blank model"), "");
         return "blank model/" + ScratchTables(blank);
     }

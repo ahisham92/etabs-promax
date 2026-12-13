@@ -251,7 +251,12 @@ static class EdbSaveTests
                 var work = Out("commands-" + shard[0]);
                 // CPM_COMMANDS_MODEL=<an .EDB>: the same steps on another model, a small one too (Ahmed 2026-12-06: the
                 // test applies to large and small models).
-                File.Copy(Environment.GetEnvironmentVariable("CPM_COMMANDS_MODEL") is { Length: > 0 } other ? other : copy, work, overwrite: true);
+                var source = Environment.GetEnvironmentVariable("CPM_COMMANDS_MODEL") is { Length: > 0 } other ? other : copy;
+                // A model the Engine does not read: every command FAILED by name with the reader's reason. Run on it, the
+                // field steps reloaded a file that could not be read before each tool and the run hung after
+                // write_export_file (two real ETABS 21.2 and 22.4 models; 0.4.114 report gap E9, Ehab 2026-12-13).
+                if (ModelReadable.FailEveryCommand(source, CsiProMax.Model.ProgramOptions.Etabs, Path.Combine(reportFolder, $"engine-commands-live-{shard[0]}of{shard[1]}.txt"))) return;
+                File.Copy(source, work, overwrite: true);
                 var engine = new CsiProMax.Assistant.Etabs.OfflineEtabs();
                 // Every tested command ends WRITTEN or FAILED (Ahmed 2026-12-06: "nothing to write" is no pass). The Engine
                 // model's text (the .e2k text and the kept tables) is taken after each changing command: a command that

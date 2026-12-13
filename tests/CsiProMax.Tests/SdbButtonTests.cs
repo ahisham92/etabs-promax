@@ -13,13 +13,29 @@ static class SdbButtonTests
     public static IEnumerable<(string, Action)> All()
     {
         foreach (var model in (Environment.GetEnvironmentVariable("CPM_SAP_BUTTONS") ?? "").Split('|', StringSplitOptions.RemoveEmptyEntries))
+        {
+            // The cases are made from the model's own objects, so a model the Engine does not read has none to make: each
+            // command fails by name with the reader's reason, instead of the whole run stopping before its first case
+            // ("not read by CSI ProMax itself" thrown here; 0.4.114 report gap S6, Ehab 2026-12-13).
+            if (ModelReadable.Why(model) is { } why)
+            {
+                foreach (var tool in ModelReadable.Commands(CsiProMax.Model.ProgramOptions.Sap2000).Where(t => Only is null || Only.Contains(t)))
+                    yield return ($"sdb button: {tool} on {Path.GetFileName(model)} is saved into the .SDB", () => throw new Exception(ModelReadable.Failure(model, why)));
+                continue;
+            }
             foreach (var (tool, args) in Calls(model))
                 if (Only is null || Only.Contains(tool))
                     yield return ($"sdb button: {tool} on {Path.GetFileName(model)} is saved into the .SDB", () => Run(model, tool, args));
+        }
         // Several commands, then one save (every-command test 2026-12-06: a save that adds a material, a section of it and
         // frames drawn with it; a plain re-save writes nothing, D19011's end offsets with their rigid zone factor kept).
         foreach (var model in (Environment.GetEnvironmentVariable("CPM_SAP_BUTTONS") ?? "").Split('|', StringSplitOptions.RemoveEmptyEntries))
         {
+            if (ModelReadable.Why(model) is { } unread)
+            {
+                yield return ($"sdb button: a plain re-save of {Path.GetFileName(model)} writes nothing", () => throw new Exception(ModelReadable.Failure(model, unread)));
+                continue;
+            }
             yield return ($"sdb button: a plain re-save of {Path.GetFileName(model)} writes nothing", () =>
             {
                 var engine = Fresh(model, out var work);
@@ -168,6 +184,7 @@ static class SdbButtonTests
 
     static void EveryCommand(string model, string reportFolder)
     {
+        if (ModelReadable.FailEveryCommand(model, CsiProMax.Model.ProgramOptions.Sap2000, Path.Combine(reportFolder, $"sdb-commands-{Path.GetFileNameWithoutExtension(model)}.txt"))) return;
         var work = Path.Combine(Path.GetTempPath(), "cpm-commands-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
         File.Copy(model, work);
         var engine = new OfflineEtabs();
