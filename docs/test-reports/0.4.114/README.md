@@ -10,6 +10,7 @@ and their names are left out.
 - [safe/REPORT.md](safe/REPORT.md): SAFE, 9 gaps (F1-F9)
 - [engine/sections-by-version.md](engine/sections-by-version.md): where the Engine's file reader stops, per program version
 - [engine/coverage.md](engine/coverage.md): every Engine command and option, and the case that tries it
+- [RERUN-2026-12-13.md](RERUN-2026-12-13.md): the rerun with the PC signed in: the "stopped answering" was an import error box
 
 ## The main finding
 
