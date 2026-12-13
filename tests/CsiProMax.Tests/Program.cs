@@ -1187,6 +1187,7 @@ foreach (var (name, body) in TeamLibraryTests.All()) Test(name, body);
 foreach (var (name, body) in ChatDefaultsTests.All()) Test(name, body);
 foreach (var (name, body) in FileTypeTests.All()) Test(name, body);
 foreach (var (name, body) in EngineNewFileTests.All()) Test(name, body);
+foreach (var (name, body) in NewModelBaseTests.All()) Test(name, body);
 foreach (var (name, body) in YResultsTests.All()) Test(name, body);
 foreach (var (name, body) in EtabsFileMenuTests.All()) Test(name, body);
 foreach (var (name, body) in ProgramFileTests.All()) Test(name, body);

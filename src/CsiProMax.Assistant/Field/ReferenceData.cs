@@ -93,6 +93,9 @@ public static class ReferenceData
         new("the program's own forms, pictured beside the Engine's (Modeler window\\Form pictures\\Engine forms side by side.html)", null, ReferenceForms.Gather),
         // Opens copies of the slab examples and new blank models in the scratch window (never saved): after every item that reads the scratch model.
         new("SAFE's own .f2k of its examples and of a blank model, and each one read, written, imported and exported again by CSI ProMax, with the differences", p => p.Key == "safe", SafeRoundTrip.Gather, Modelling: true),
+        // Replaces the scratch model with a small generic building, saved under a name of its own (the scratch model was
+        // saved before): the program's own file a model started new in the Engine saves from (NewModelBase, BlankFiles).
+        new("the program's own save of a small generic model, for the Engine's new models (New model files)", NewModelBase.For, NewModelBase.Gather, TimeSpan.FromMinutes(5), Modelling: true),
         // Last: it replaces the scratch model in the scratch window with a new blank one (never saved).
         // ETABS 23.2 opened its own "New Model Quick Templates" form on this and waited for a person, so the whole test
         // waited (0.4.68 and 0.4.73 full tests): it is given 2 minutes, and nothing after it needs the window.
