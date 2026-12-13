@@ -370,6 +370,7 @@ static class EngineCoverageTests
     // WRITTEN, or FAILED when refused, when nothing was written for a change, or when the step changed nothing.
     static void SafeCommands(string model, string reportFolder)
     {
+        if (ModelReadable.FailEveryCommand(model, CsiProMax.Model.ProgramOptions.Safe, Path.Combine(reportFolder, $"fdb-commands-{Path.GetFileNameWithoutExtension(model)}.txt"))) return;
         var work = Path.Combine(Path.GetTempPath(), "cpm-fdb-commands-" + Guid.NewGuid().ToString("N")[..8] + ".FDB");
         File.Copy(model, work);
         var engine = new OfflineEtabs();

@@ -225,6 +225,12 @@ static class SafeEveryOptionTests
         var rows = new List<(string Case, string Outcome, string Detail)>();
         void Row(string c, string o, string d) { rows.Add((c, o, d)); File.AppendAllText(live, $"{c}\t{o}\t{d.Replace('\n', ' ')}\n"); }
         var only = Environment.GetEnvironmentVariable("CPM_SAFE_EVERY_ONLY") is { Length: > 0 } rx ? new System.Text.RegularExpressions.Regex(rx) : null;
+        // A file the Engine does not read: every case FAILED at once with the reader's reason (0.4.114 report gap F6).
+        if (ModelReadable.Why(model) is { } unread)
+        {
+            foreach (var (name, _, _) in Cases.Where(c => only is null || only.IsMatch(c.Name))) Row(name, "FAILED", ModelReadable.Failure(model, unread));
+            throw new Exception($"{rows.Count} of {rows.Count} cases FAILED: " + ModelReadable.Failure(model, unread));
+        }
         var map = Map(model);
         foreach (var (name, tool, steps) in Cases)
         {

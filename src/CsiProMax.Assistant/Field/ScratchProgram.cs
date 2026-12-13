@@ -871,8 +871,18 @@ public sealed class ScratchProgram : IScratchWindow
                 }
                 catch (Exception ex) when (ex is not OutOfMemoryException) { /* the next look tries again */ }
             }, null, 1000, 1000);
-            Ask(StartTimeout, "start", _ => null,
-                $"{name} did not start within {StartTimeout.TotalMinutes:0} minutes. A licence or start-up message may be waiting in its window: answer it yourself, close that window, and run the field test again.");
+            try
+            {
+                Ask(StartTimeout, "start", _ => null,
+                    $"{name} did not start within {StartTimeout.TotalMinutes:0} minutes. A licence or start-up message may be waiting in its window: answer it yourself, close that window, and run the field test again.");
+            }
+            catch (EtabsException ex)
+            {
+                // A start that never answered left its process running with no one to close it: SAP2000 24 stayed at
+                // "(Untitled)" each time, and nine were left open after one run (0.4.114 report gap S5, Ehab 2026-12-13).
+                // Only the test's own new processes are ended, by the same rule as a window the test leaves (MayEnd).
+                throw new EtabsException(ex.Message + EndUnansweredStart(before));
+            }
             var mine = Process.GetProcessesByName(_program.ProcessName).Select(p => p.Id).Where(id => !before.Contains(id)).ToList();
             ProcessId = mine.Count == 1 ? mine[0] : 0;
             if (ProcessId != 0) com.Known = ProcessId;
@@ -1506,6 +1516,28 @@ public sealed class ScratchProgram : IScratchWindow
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException) { /* said below */ }
         return Gone(TimeSpan.Zero) ? "" : LeftRunning(_program.Name, _program.ProcessName, ProcessId, hasWindow);
+    }
+
+    /// <summary>
+    /// The new processes of this program a start that never answered left behind: each that can only be the test's own
+    /// (<see cref="MayEnd"/>: started after the test asked, showing only its blank "(Untitled)" window or none) is ended,
+    /// so no licence stays held. Says what was done, for the step's failure.
+    /// </summary>
+    private string EndUnansweredStart(HashSet<int> before)
+    {
+        var ended = new List<int>();
+        var left = new List<int>();
+        foreach (var process in Process.GetProcessesByName(_program.ProcessName).Where(p => !before.Contains(p.Id)))
+            using (process)
+                try
+                {
+                    var titles = ScratchDialogs.Of(process.Id).Select(w => w.Title).ToList();
+                    if (MayEnd(process.StartTime, _startedAt, titles)) { process.Kill(); if (process.WaitForExit(15000)) { ended.Add(process.Id); continue; } }
+                    left.Add(process.Id);
+                }
+                catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException) { left.Add(process.Id); }
+        var said = ended.Count > 0 ? $" The test ended the {_program.Name} it had started (process id {string.Join(", ", ended)}), so it holds no licence." : "";
+        return left.Count > 0 ? said + $" {_program.Name} process id {string.Join(", ", left)} is still running: end it in Task Manager if it is the test's." : said;
     }
 
     /// <summary>
