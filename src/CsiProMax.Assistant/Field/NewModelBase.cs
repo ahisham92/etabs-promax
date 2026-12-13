@@ -77,7 +77,7 @@ public static class NewModelBase
         {
             bytes = File.ReadAllBytes(file);
             var read = ProgramFile.Read(bytes);
-            var program = target == "sap2000" ? "SAP2000" : "ETABS";
+            var program = (target == "sap2000" ? CsiProgram.Sap2000 : CsiProgram.Etabs).Name;
             if (!read.Program.StartsWith(program, StringComparison.Ordinal)) return $"not put there: {Path.GetFileName(file)} is a {read.Program} file, not {program}'s";
             ProgramModel.Open(read);
         }
