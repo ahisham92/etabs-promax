@@ -18,6 +18,13 @@ Standing rules: never change or remove anything another user added unless Ahmed 
 
 ## Releases
 
+### 0.4.115 (2026-12-13, everything on main, on Ahmed's ask 18:13 Cairo to merge and publish everything open by him or Ehab): PR 747, 748, 749, 750, 751, 752, 753, 754
+- Plug-in pipe: a window that reconnects after a hand-over is no longer reset (a flaky CI test, PR 748).
+- SAFE 20.1 .FDB: a real SAFE 20.1 model now reads 7 of 11 sections (was 4): notes texts, concrete overwrites, design preferences (PR 750).
+- Field test: answers ETABS's and SAP2000's "maximum number of import errors" box in its own scratch windows, which made them look frozen on 8 December (PR 751); fails by name on a model the Engine can't read, ends starts that never answer, and still runs the real models after a stuck scratch window (PR 749); puts the program's own save in New model files so a new Engine model saves as .EDB/.SDB (PR 753).
+- Results: the solver files reader from Ahmed's PR 441 (joint results and modes from .Y files, with its proof against the program) is in Core, tested, but not wired into the run, which keeps the .Y reader of PR 617/621 (PR 752).
+- Test reports: 0.4.114 on real models (PR 747) and its rerun with the PC signed in (PR 754).
+
 ### 0.4.114 (2026-12-07, everything on main, on Ehab's ask 20:39 Cairo to publish what we have; published on Ahmed's approval 21:38 Cairo): PR 467, 723, 724, 725, 728, 729, 730, 731, 732, 733, 734, 735, 736, 737, 738, 739, 740, 741, 742, 743, 744
 - Read-back: last-digit differences from display units are no longer differences; model tables keep every digit (PR 724).
 - SAP2000 button test: file commands and commands SAP2000 lacks are not buttons (PR 725).
