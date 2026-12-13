@@ -46,6 +46,12 @@ static class OlderVersionFieldTests
             Check(off.Count == 0, "the program's current units are not compared: " + string.Join(" | ", off));
         });
 
+        yield return ("older programs: a definitions table with Summary in its name is the model's, not a result (gap F12, Ehab 2026-12-13)", () =>
+        {
+            Check(!RealModelField.IsResult("Frame Section Property Definitions - Summary"), "SAFE's frame section summary is a model table");
+            Check(RealModelField.IsResult("Base Reactions") && RealModelField.IsResult("Story Drifts"), "result tables are still results");
+        });
+
         yield return ("older programs: SAP2000's own ALL group and DEFAULT pattern match its All and Default after the open", () =>
         {
             TableData T(string f, params string[] v) => new([f, "Color"], v.Select(x => new[] { x, "Red" }).ToList());

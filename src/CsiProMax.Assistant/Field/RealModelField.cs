@@ -351,7 +351,11 @@ public static class RealModelField
         return all;
     }
 
-    private static bool IsResult(string key) => new[] { "Results", "Reactions", "Displacement", "Forces", "Drift", "Modal", "Design", "Summary", "Stresses", "Strains", "Accelerations", "Velocities" }
+    // A definitions table is the model's even when its name has a result word: SAFE 20.1's "Frame Section Property
+    // Definitions - Summary" was read as a result table, and the run's pack, listing only the sections in use, made 99
+    // steel sections look gone (safe-PT-SL, Ehab 2026-12-13, gap F12).
+    internal static bool IsResult(string key) => !key.Contains("Definitions", StringComparison.OrdinalIgnoreCase)
+        && new[] { "Results", "Reactions", "Displacement", "Forces", "Drift", "Modal", "Design", "Summary", "Stresses", "Strains", "Accelerations", "Velocities" }
         .Any(w => key.Contains(w, StringComparison.OrdinalIgnoreCase));
 
     public static Dictionary<string, TableData> FromPack(JsonObject pack)
