@@ -7,7 +7,7 @@ and their names are left out.
 
 - [etabs/REPORT.md](etabs/REPORT.md): ETABS, 10 gaps (E1-E10)
 - [sap2000/REPORT.md](sap2000/REPORT.md): SAP2000, 7 gaps (S1-S7)
-- [safe/REPORT.md](safe/REPORT.md): SAFE, 7 gaps (F1-F7)
+- [safe/REPORT.md](safe/REPORT.md): SAFE, 9 gaps (F1-F9)
 - [engine/sections-by-version.md](engine/sections-by-version.md): where the Engine's file reader stops, per program version
 - [engine/coverage.md](engine/coverage.md): every Engine command and option, and the case that tries it
 
@@ -43,12 +43,12 @@ with real models listed for it. The PC's Windows session was disconnected (nobod
 
 | | ETABS 20 | SAP2000 24 | SAFE 20.1 |
 | --- | --- | --- | --- |
-| This PC and the install | 22 passed | 21 passed | 21 passed |
+| This PC and the install | 22 passed | 21 passed | 22 passed |
 | Modeler: every tool, read back, written and reopened as .e2k/.s2k/.f2k | 1,607 passed | 1,607 passed | 1,607 passed |
 | The open model, reading only | none open | none open | 26 passed (a real model) |
 | Scratch window: start, open/build, save, link | 5 passed | **start never answered** | 6 passed |
 | Every input tool in the program, read back | **not run: ETABS stopped answering** at the step that puts data through its tables and API | **not run: SAP2000 never answered start** | **not run: SAFE stopped answering** on the table import that builds the model |
-| Real models opened in the program | not reached | 3 real + 4 examples: a copy made, then SAP2000 never answered start | the open model only (round trip still running when written) |
+| Real models opened in the program | not reached | 3 real + 4 examples: a copy made, then SAP2000 never answered start | none taken (needs an .f2k beside the .FDB); SAFE's 2 examples: read and written by the Engine, 111 and 147 table differences on the round trip |
 
 Creating a model from scratch works in the Modeler (1,607 of 1,607 in each run) and opens and saves in ETABS 20.
 **Not one input tool of any of the three programs could be run inside the program in this run.** Each program

@@ -6,12 +6,15 @@ PC: Ehab's, SAFE Post Tensioning 20.1.0. No results were tested. Client file nam
 
 A real model was open in SAFE 20.1 for the whole run: an older office model, saved by this SAFE 20.1.
 
-| Part | Passed | Failed |
-| --- | --- | --- |
-| This PC and the install | 21 | 0 |
-| The open real model (reading only): info, stories, frames, areas, points, restraints, sections, materials, patterns, cases, combinations, tables, slab properties, the SAFE overview and check-report tools | 26 | 0 |
-| The Modeler: every Modeler tool, each change read back, written as .e2k/.s2k/.f2k and reopened | 1,607 | 0 |
-| SAFE on a scratch model: every tool, each change read back | 6 | 1 |
+| Part | Passed | Failed | Not tested |
+| --- | --- | --- | --- |
+| This PC and the install | 22 | 0 | 0 |
+| The open real model (reading only): info, stories, frames, areas, points, restraints, sections, materials, patterns, cases, combinations, tables, slab properties, the SAFE overview and check-report tools | 26 | 0 | 0 |
+| The Modeler: every Modeler tool, each change read back, written as .e2k/.s2k/.f2k and reopened | 1,607 | 0 | 0 |
+| SAFE on a scratch model: every tool, each change read back | 6 | 2 | 0 |
+| SAFE's own example models (2) through SAFE and the Engine | 14 | 4 | 0 |
+| The Run form's version picker | 0 | 0 | 1 (only one SAFE on the PC) |
+| **Total (run ended 2026-12-08 06:00)** | **1,675** | **6** | **2** |
 
 What failed:
 
@@ -26,8 +29,21 @@ SAFE did start and answer in the disconnected Windows session, unlike SAP2000. S
 session. The earlier 0.4.114 run tonight ended with 20 passed and 6 failed in SAFE. That run stopped in the
 same place, at start-up or import.
 
-When this report was written, the SAFE run was still gathering reference data (the round trip of the open model
-through SAFE's own export). That part is reference data, not a test result.
+2. **The Engine's Run in SAFE stopped at the same import (Critical).** "CSI ProMax Engine in SAFE: Run Analysis brings
+   the results back ..." failed with the same EtabsException on `cpm-engine-run.f2k`.
+3. **SAFE's own example models lose design preference rows on the round trip (Major).** The real-model step found no
+   real client model it could take (it needs an .f2k beside an .FDB), so it used SAFE's two example models. Both opened
+   in SAFE, passed find_instabilities, were read by CSI ProMax and written by the Engine (7 steps passed each). The
+   table check then failed:
+   - `safe-RC-PN.f2k`: 111 differences after putting back 1 row of 1 table, for example "Concrete Frame Design
+     Preferences - ACI 318-08: row Step-by-Step - All|Yes|No|Yes|B is gone | ... row Step-by-Step - All|Yes|Yes|Yes|D
+     was added".
+   - `safe-PT-SL.f2k`: 147 differences after putting back 2 rows of 2 tables, the same design preference rows first.
+4. Both example models also failed the results comparison (60,959 and 99 differences). Results were out of scope for
+   this test, so these are listed only for completeness. The 99 differences on `safe-PT-SL` are model rows (steel W
+   sections in "Frame Section Property Definitions - Summary" gone), not result values.
+
+No reference data was gathered from SAFE in this run ("nothing was gathered").
 
 ## 2. The Engine writing straight into real .FDB files (no SAFE running)
 
@@ -67,5 +83,7 @@ model and a 21.2 model (copies):
 | F3 | Record layouts missing or wrong: section 10 (every version), section 8 (records starting with 21, from 21.0), section 4 at 20.3 (record starting with 19), FrameSection 15/18, Function 12, HingeProperty 9, StressStrainCurve 6, PunchResult 2, `G_2463542F_...` 1, a text length in section 10 at 22.1 | Critical | engine/sections-by-version.md |
 | F4 | No layouts for SAFE 2016 files (34 models) | Major | section 2 |
 | F5 | SAFE 20.1 does not come back from the table import that builds the Modeler's model in a blank model, so no SAFE tool is tested in SAFE | Critical | section 1 |
+| F8 | SAFE's design preference rows (Concrete Frame Design Preferences - ACI 318-08, Step-by-Step) change on the .f2k round trip; steel W sections are lost from the PT example | Major | section 1 |
+| F9 | The real-model step takes a client .FDB only when an .f2k sits beside it, so none of the 268 real SAFE models was taken | Major | section 1 |
 | F6 | The every-option test spends about 25 seconds a case on a model it cannot read: it should refuse the model once and list every case as FAILED | Minor (test) | section 2 |
 | F7 | From the earlier 0.4.114 runs: the SAFE 23.2 writer is not switched on (0 of a real 23.2 model's cases written); the SAFE 20.1 test file 74 written, 60 refused, 20 failed; the SAFE every-command run stops because the test model has no beams; a new SAFE model from scratch cannot be saved as .FDB yet | Major | earlier run |
