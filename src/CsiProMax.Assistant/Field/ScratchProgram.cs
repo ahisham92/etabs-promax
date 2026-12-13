@@ -81,6 +81,15 @@ public static class ScratchDialogs
                 // under a new name after removing its bridge data; it held the 0.4.61 full test's SAP2000 part 25 minutes.
                 // The scratch file is the test's own: No, and the open goes on.
                 closed.Add(IsBridgeDataQuestion(asked) ? $"{title}: asked whether to save the file with its bridge data removed under a new name (No)" : $"{title}: asked whether to reiterate the analysis and design (No)");
+            else if (program is not null && IsProgramBox(title, program) && IsDialog(window) && Button(window, "Yes") is { } abort && IsWindowEnabled(abort)
+                     && LongWords(window).ToList() is var limit && IsImportErrorLimit(limit)
+                     && PostMessageW(abort, 0x00F5 /* BM_CLICK */, IntPtr.Zero, IntPtr.Zero))
+                // ETABS 20 stops a table import after 20 errors and asks whether to abort it ("The specified maximum
+                // number of import errors before the import is to be aborted, 20, has been reached."): no call to ETABS
+                // came back while it waited, and the 0.4.114 rerun on Ehab's PC lost its scratch window to it (Hinge
+                // Definitions - Interacting PM2M3, 2026-12-13). The import is the test's own: Yes, abort it, and the step
+                // that asked for it says what ETABS refused.
+                closed.Add($"{title}: the import reached {program.Name}'s limit of import errors (Yes, aborted)");
             else if (program is not null && IsProgramBox(title, program) && IsDialog(window) && Button(window, "OK") is { } fine && IsWindowEnabled(fine)
                      && LongWords(window).ToList() is var words && !words.Any(w => w.Contains("licen", StringComparison.OrdinalIgnoreCase))
                      && PostMessageW(fine, 0x00F5 /* BM_CLICK */, IntPtr.Zero, IntPtr.Zero))
@@ -127,6 +136,14 @@ public static class ScratchDialogs
         }
         return closed;
     }
+
+    /// <summary>
+    /// True for the box a CSI program shows when a table import has reached its limit of errors and asks whether to
+    /// abort it (ETABS 20: "The specified maximum number of import errors before the import is to be aborted, 20, has
+    /// been reached. Do you want to abort the import?").
+    /// </summary>
+    public static bool IsImportErrorLimit(IEnumerable<string> words) =>
+        words.Any(w => w.Contains("maximum number of import errors", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// True for the story picker ETABS 23 opens when the slab design is started through the API ("Select Stories for
