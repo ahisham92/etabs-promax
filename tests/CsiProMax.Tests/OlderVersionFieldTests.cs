@@ -33,6 +33,19 @@ static class OlderVersionFieldTests
             Check(rows!.All(r => !r.ContainsKey("")), "a nameless field is not carried");
         });
 
+        yield return ("older programs: Program Control is never carried, and its current units are not a model difference (safe-PT-SL, Ehab 2026-12-13)", () =>
+        {
+            // SAFE 20.1 gave the model as "lb, in, F" and the Engine's copy as "kip, in, F"; carrying the row back made
+            // SAFE set every concrete frame design preference to its defaults (147 differences).
+            TableCarry.Table Control(string units) => new(["ProgramName", "Version", "CurrUnits", "ConcFrmCode"], [["SAFE", "20.1.0", units, "ACI 318-19"]]);
+            var carried = TableCarry.Measure("safe", new Dictionary<string, TableCarry.Table> { ["Program Control"] = Control("lb, in, F") },
+                new Dictionary<string, TableCarry.Table> { ["Program Control"] = Control("kip, in, F") });
+            Check(carried.Count == 0, "nothing of Program Control is carried: " + string.Join(", ", carried.Rows.Keys));
+            TableData D(string units) => new(["ProgramName", "CurrUnits"], [["SAFE", units]]);
+            var off = RealModelField.Compare(new(StringComparer.OrdinalIgnoreCase) { ["Program Control"] = D("lb, in, F") }, new(StringComparer.OrdinalIgnoreCase) { ["Program Control"] = D("kip, in, F") }, model: true);
+            Check(off.Count == 0, "the program's current units are not compared: " + string.Join(" | ", off));
+        });
+
         yield return ("older programs: SAP2000's own ALL group and DEFAULT pattern match its All and Default after the open", () =>
         {
             TableData T(string f, params string[] v) => new([f, "Color"], v.Select(x => new[] { x, "Red" }).ToList());

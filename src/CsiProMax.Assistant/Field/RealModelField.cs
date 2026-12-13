@@ -368,7 +368,9 @@ public static class RealModelField
     /// <summary>Fields that name an object for the program's own bookkeeping, not the model: left out of the comparison.</summary>
     // CaseStatus is the program's own run state ("Not Run" before its run, "Finished" after), not model data: SAP2000 24
     // gives it in Load Case Definitions (the colleague's 2026-12-05 run, every sample "row ...|Not Run| is gone").
-    private static readonly HashSet<string> NotCompared = new(StringComparer.OrdinalIgnoreCase) { "GUID", "ObjGUID", "CaseStatus" };
+    // CurrUnits is the units the program shows when its tables are read (Program Control), not the model's: SAFE 20.1
+    // gave the same model as "lb, in, F" and, read from the Engine's copy, "kip, in, F" (safe-PT-SL, Ehab 2026-12-13).
+    private static readonly HashSet<string> NotCompared = new(StringComparer.OrdinalIgnoreCase) { "GUID", "ObjGUID", "CaseStatus", "CurrUnits" };
 
     /// <summary>
     /// The differences between two sets of tables: a table only one has, and rows matched by their text fields (story,
