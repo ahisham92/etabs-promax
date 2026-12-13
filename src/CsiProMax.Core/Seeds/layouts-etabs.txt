@@ -150,7 +150,7 @@ G_DA5E29C0_C49C_46B8_A901_9B20E4540F04@1: i i s:Guid i b d*12
 TendonProp@1: s:Name b b s:Guid s:Notes i:Color i:Material d:Area   # Notes: L05 of batch L (empty = one 0 byte)
 ShellProperty@10: s:Name s:Guid s:Notes i:Type i b i i d:MembraneThickness d:BendingThickness d d i:Color d d L(d):Modifiers b i (i i:LayerCount) L(o):Layers d d d d d b o:Deck d:SlabThickness d*5 i d d d d d b i d i:AutoSelectStart i:AutoSelectCount L(i):AutoSelectList b:AutoSelect i b o:TimeDependent b o:CompositeWall   # layers (defs-L L10-L12) and a wall auto select list (L13, 2026-12-05): its start and members by 1-based place among the shell properties, the count of members and 1; 0 and an empty list in every other property   # field 2 is the notes (U05 of request 17, 2026-12-06: Deck Property Definitions Notes "field test")
 ShellPropertyLayer@4: s:Name d:Distance d:Thickness i:ModelType d:MaterialAngle i:Behavior i:Material i:S11 i:S22 i:S12 i:IntegrationPoints d*4 d d*2 i b   # a layered slab or wall's layer (defs-L L10-L12, ETABS 23.2, 2026-12-05): ModelType 2 Shell, 3 Membrane; Material 0-based; S11/S22/S12 0 Inactive, 2 Nonlinear
-ShellProperty@8: s:Name s:Guid b i:Type i b i i d:MembraneThickness d:BendingThickness d d i:Color d d L(d):Modifiers b i d d d d d d b b o:Deck d:SlabThickness d*5 i d d d b i d d b b i b o:TimeDependent b
+ShellProperty@8: s:Name s:Guid s:Notes i:Type i b i i d:MembraneThickness d:BendingThickness d d i:Color d d L(d):Modifiers b i d d d d d d b b o:Deck d:SlabThickness d*5 i d d d b i d d b b i b o:TimeDependent b   # the notes are a text (ETABS 20.0 saves with "field test", Ehab 2026-12-13); empty, it is the one byte 0 read as a byte before
 DeckInfo@1: s:Name i i b i i d d d d d d d d d d:StudDiameter d:StudHeight d:StudFu d i
 LinkProperty@8: s:Name s:Guid s:Notes i d L(d) d d d L(d) L(d) L(d) L(b) L(d) L(d) L(d) L(d) L(b) L(b) L(i) L(d) L(d) L(d) L(d) L(d) L(o b) L(d) L(o b d d) i:NPoints L(o):Points i b L(d) b d d i i d i L(b) b L(o):Acceptance
 NLLinkAcceptanceCriteria@1: d*6
@@ -194,7 +194,7 @@ MaterialPropertyConcrete@9: d:Fc b:IsLightweight d:LightweightFactor i:SSCurveTy
 MaterialPropertyTendon@4: d:Fy d:Fu i i o:Hysteresis d o:Acceptance b d o:Creep o:MC1 o:MC2 g g
 FrameSection@13: s:Name s:ImportName s s:Guid s s:FileSection i:ShapeType o:Concrete i:Shape i s:LibraryFile s:Library d:T3 d:T2 d*20 d:Area d d:J d:I33 d:I22 d:I23 d:As2 d:As3 d:S33_1 d:S33_2 d:S22_1 d:S22_2 d:Z33 d:Z22 d:R33 d:R22 d d:IMajor d:IMinor d:PrincipalAngle L(d):Modifiers i i i L(i):AutoSelectList b i i:Color b i b i d d*11 b b b i L(o):Polygons i L(o):Rebars b b i i i b i g i o:CoreBraceBRB o:TimeDependent
 ShellProperty@7: s:Name s:Guid b i:Type i b i i d:MembraneThickness d:BendingThickness d d i:Color d d L(d):Modifiers b i d d d d d d b b o:Deck d:SlabThickness d*6 i d d d b i d d b b b i o:TimeDependent b
-PointSpringProperty@4: s:Name s:Guid b i:Color b b L(o):Links
+PointSpringProperty@4: s:Name s:Guid s:Notes i:Color b b Z(N(o):Links) Y(L(d):Stiffness i i d d i d d d d i)   # either links or one spring inline, as SAFE 20.1 writes it (ETABS 20.0 CPM-PS, Ehab 2026-12-13); with links it is the L(o) read before
 PointSpringPropertyLink@1: i i d L(d) i i d d i d d d d i
 PointSpringProperty@5: s:Name s:Guid b i:Color b b Z(N(o):Links) Y(L(d):Stiffness i i d d i d d d d i) i   # either links (A36 saved by 23.2) or one spring inline (edits2/28); the last number 1 inline, 2 links
 AreaSpringProperty@6: s:Name s:Guid b i:Color b i b d:U1 d:U2 d:U3 i i i d d d i i d d d d
@@ -474,3 +474,38 @@ S_StripSpan@1: s:Name d d d d:X1 d:Y1 d:X2 d:Y2 i i i i i:NumPoints L(o) o o o
 S_StripSpanPoint@1: i i:Point b i
 S_StripSpanResult@3: b*96 L(o) L(o) L(o) L(o) d   # ETABS 23.2: 8 bytes more than 2 at the end (A36 saved by 23.2)
 S_StripSpanResult@2: b*96 L(o) L(o) L(o) L(o)
+
+# ETABS 20.0 (file format 19.14), learnt from the field tests' saves on Ehab's PC (0.4.114 rerun, 2026-12-13: 252 saves of
+# real models and the field test's own model, gap E14). A Class.19.14@n line is for ETABS 20.0 files only, where 20.0 writes
+# a record differently with the same format number. Stretches kept as read (x, r) are settings the Engine never changes.
+Section.19.14@1: o*32 L(o) L(o) i L(o) M(i)*11 i
+Section.19.14@3: L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o)
+Section.19.14@8: o:Steel L(o:SteelOverwrite) L(o):DisplacementTargets L(o):TimePeriodTargets o:SteelJoist o:Concrete o:RebarRules o:Composite o:CompositeColumn b b b L(o:WallPier) L(o:WallSpandrel) o:WallPreferences b b b L(o:WallSection) L(o:WallSection):Overwrites b o:ChineseSpecial o:ChineseStoryModify o:ConcreteSlab o:SelectedStories   # 20.0 keeps the design optimisation targets after the steel overwrites, and the wall sections after the wall preferences
+ProjectInformation@5: s:Guid s s s s:Title1 s s s s s:Title2 s s s s i i*9 b b L(o)
+RunArray.19.14@10: s L(i):ActiveDOF i b i:Solver b i i b i b i i:MeshType i i i i d:FloorMeshSize d:WallMeshSize d b:MergeJoints b d:PDeltaTolerance b:PDeltaMethod i i i i b s b b s i b:HingesInLinks i i i i i d i d d:CrackingMinTension i i i i b i:DesignThreads i i b b b b b
+GridSystem.19.14@2: s:Name b s:Guid i i i i L(o) L(o) L(o) x48 d:Bubble i:Colour i i i d d d b M(d) x5 i L(o) L(b) i i i L(o):ReferencePlanes x9 L(o) i i b
+ReferencePlane@2: s:Guid s d:Elevation b
+S_SDRebar@1: i i:BarSize d:Area d:Diameter
+S_SDSolidObject@5: d:Width d:Depth d*8 i:NumPoints L(d):X L(d):Y L(d) d d d L(d) L(o):PointRebars1 L(o):PointRebars2 L(d) L(i) L(i) i i i o o o o
+S_SDProperties@2: d*30
+S_SDSection@4: s:Name b i i i:NumShapes L(o):Shapes d d b i b b i L(d) d d i i i i b*3 d d o:Properties b L(o):InteractionCurves b*9 o:FiberLayout o:FiberHinge L(o):RebarEuro2004
+S_FrameAutoMesh.19.14@1: b b b b b i d i d d b
+S_TendonObject@3: s:Name b i:Story i b L(b) L(b) b d:Length i:Section i:Strands i:Bonding i:NumPoints L(i):Joints L(o):Curves b i:NumSupports L(o):Supports L(o):Spans i:NumDrawing L(o):Drawing o:Load i b d:MinRadius   # format 4 without its last two lists
+Link@2: s:Name i i s:Guid L(i):Joints i i d b b L(b) L(b) x13 o:Vector1 o:Vector2 L(i) x109   # a link object (the field test's K1, two joints)
+Frame.19.14@14: s:Guid s:Name i:LineBay i:Story i L(i) o:Curve i:Kind i:Kind2 b b i d d d d b d:Angle i M(d) d:Length i:Section d d d i i b:StationBySpacing d:MaxStaSpacing i:MinNumSta b:AutoOffset b*8 d:OffsetJ b*12 i:CardinalPoint b b b L(d) b*59 b b L(b) L(b) i L(b) L(b) i i:One i:Number i:ColumnSplice d:ColumnSpliceHeight o:Modifier o:Offset o:Mass o:Fixity o:RebarRatio b b b o:Hinge L(o):PointLoads L(o):DistributedLoads L(o):TemperatureLoads o:Wind o:CoreBraceBRB o:AutoMesh   # 20.0 writes the three load lists in format 14
+FrameHingeAssign.19.14@1: s:Guid i L(o):Hinges o:Overwrite   # the hinges on the frame, then the overwrite; no byte after it
+HingeProperty@7: x884   # a hinge on a frame (its ASCE 41-17, 41-13, Caltrans, BRB and degrading parts): 903 bytes apart in every one of the 245 saves with hinges
+Shell.19.14@28: s:Guid s:Name i:AreaBay i:Story i i:NumPoints L(i) L(o) b b b i:Kind i:BayList i d d b i:Opening d:Angle i M(d) L(d) d*5 i:Section i i d i i i:Diaphragm i i:Pier i i i i i b*4 d i i i:WallMesh i i b*6 L(i) b*4 L(i) L(b) L(b) i i i o:Modifiers o:Mass o:RebarRatio b o:Hinge b o:WallHinge b:LoadSet b b b L(o) b L(o) L(o) b*27 o:WallReinforcement o:Legs o:LegMaterials V2001(i) L(d):LegMaterialValues i:InsertionTop i L(o) b L(o) d*6 b b b L(o):SlabDesignData b*57   # a byte between the hinges, as format 30 has, and 27 bytes before the wall reinforcement
+GenWallHingeAssign.19.14@3: s:Guid b b b b o o o o i i i o:Overwrite   # no byte after the overwrite, as FrameHingeAssign
+AreaHingeProperty@2: d d i   # 20 bytes; format 3 has one more number
+AutoSeismicLoad@9: s:Guid i:Code b b i:LoadPattern i b i b:DirX b:DirY b:DirXPlusEcc b:DirYPlusEcc b:DirXMinusEcc b:DirYMinusEcc b i d*3 i*4 d*2 i b d*2 i*2 d*3 i*2 d*5 i d i d*6 i*3 d*7 i*3 d*6 i d*4 i d*2 i d*3 i d*4 i d*2 s d*3 i d*2 s d*12 i s:ZipCode i*3 d:SiteLatitude d:SiteLongitude d:Ss d:S1 d:TL d:Fa d:Fv d:R d:Omega d:Cd d:I i d*10 i d*2 i*2 d*14 i*3 d*9 i d*4 i d*5 b d b i d*2 s d*3 i*3 d*2 i*3 d*7 i*2 d*5 d:Ecc d:ShearCoeff d:HeightExponent o d*5 i*5 d*10 i i d*21   # format 8 with format 10's b d b (175 of the 252 saves)
+AutoWindLoad@10: s:Guid i:Code b b i:LoadPattern i b b b b i i i i b:IncludeParapet d:ParapetHeight b d d i d d b o o d d d i d d d i d i b d:WindSpeed i:ExposureType d:Kzt d d d:GustFactor d:Kd d i d*9 i d*4 i b*2 d i d b i*2 d*2 b i d b d*2 i*2 d*7 i d*5 i d*8 b d i d*3 i*3   # format 9 with format 11's number after the last b
+SteelPreferences.19.14@12: s:Guid s:Code i*5 d i*2 d*9 i*2 d*2 i d*2 i*7 d*14 i*3 d*19 i*2 d*5 i d*13 i d*12 i*4 d*3 i*2 d*4 i*4 d i*6 d*10 i d*5 i d i d b b   # two bytes at the end where newer files have a number and a byte
+SteelOverwrite@8: s:Guid x1016   # a frame's steel design overwrites, kept as read (the Engine does not change them yet)
+ConcretePreferences@12: s:Code i*5 d*2 i*5 d*9 i d*30 i*4 d*8 i*2 d*33 i*2 d*2 i*3 d*3 i*5 d i d i*2 d*11 i*2 Z(b b L(o:ConcreteOverwrite) L(o:ConcreteEnvelope)) Y(b b L(o:ConcreteOverwrite))   # the overwrites, then the envelopes only when the first byte is 1 (2 of 252 saves)
+ConcreteOverwrite@10: s:Guid i*14 d*12 i*3 d*6 i*12 d*9 i d*2 i*3 d*8 i*9 d i*7 b*2 x88   # as SAFE 20.1 writes it
+ConcreteSlabPreferences@11: s:Code d*3 i d*3 i*2 d*3 i d*7 d*2 i d*4 i d*11 i*3 d*16 i d*36 i d*3 i d*2 i*2 d*2 i b d*12 b*5 i*3 b i b*2   # 917 bytes after the code (Chinese 2010 and ACI 318-19 saves)
+WallPreferences.19.14@7: s*2 i*4 d*9 i*3 d*8 i d*4 i d*4 i d*4 i d*18 i*5 d*10 i*2 d*6 i d*24 i d*2 i*3 d*3 i d*2 i*4 d*5   # what format 7 read as its last i b b is section 8's: three bytes, then the wall section lists
+SelectedStoryList.19.14@1: i L(o:SelectedStory) b*5
+SlabDesign.19.14@2: i d b*11 d d b b d b b b d i s:BarA s:BarB d d b b s s d d d d d b b d i d d b b b*5 L(o:DevelopedLine) i L(o:DevelopedLine) i d d d d d:XMin d:XMax d:YMin d:YMax i i b*12 i i i L(i) b*6 b:DesignRun1 b:DesignRun2 b:DesignRun3 b:DesignRun4 d b b*47 L(d) i L(o) i b*4   # a list of numbers before the closing list (17 in HK CP-2013 Ex002, none in the others) and four bytes after it
+AutoDeskModel.19.14@12: b*52 s:Program s:ProgramVersion b*351 &Components r   # 3 bytes fewer before the components, then the drawing kept as read, as format 13
