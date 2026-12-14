@@ -79,6 +79,14 @@ static class SdbLateralTests
             Console.WriteLine($"  {code.Kind} {code.Name}: {(r.Written ? "WRITTEN" : "refused: " + string.Join("; ", r.Refused))}");
             Check(r.Written || r.Refused.Count > 0, "dropped: nothing written, nothing refused");
             Check(r.Written || r.Refused.Any(x => x.Contains(code.Name, StringComparison.Ordinal)), "refused without naming the code: " + string.Join("; ", r.Refused));
+            // Every seismic code SAP2000 26.3's P1 save of 2026-12-14 shows at its defaults is written as SAP2000's own record
+            // (SdbEdits.SetAutoSeismicSaved), and ASCE 7-16 at SAP2000's defaults (LateralCodes.SapDefaults).
+            if (code.Kind == LateralCodes.Seismic && (code.Name == "ASCE 7-16" || SdbEdits.SeismicCodesSaved.Contains(LateralCodes.Sap2000[code.Kind + "|" + code.Name])))
+            {
+                Check(r.Written, $"{code.Name} seismic was not written: " + string.Join("; ", r.Refused));
+                var back = ProgramModel.Open(work).Section(1);
+                Check(back.Field("AutoSeismicLoads")?.Items?.Count == 1, "no auto seismic record");
+            }
             // The one code whose every default SAP2000's own saves show (D05 on the pile model, x001 to x004 on another) is
             // written, as SAP2000's record and not as joint loads.
             if (code.Kind == LateralCodes.Wind && code.Name == "ASCE 7-16")

@@ -7978,8 +7978,9 @@ function hmStoryGrid() {
   let rows = (defs.stories || []).map(s => ({name: s.name, height: s.height, was: s.name})), changed = false;
   const d = dialog("Edit Story and Grid System Data", `<fieldset><legend>Story Data</legend><div style="display:flex;gap:30px"><select id="sgSL" size="8" style="width:130px;height:110px"></select>
       <div style="display:flex;flex-direction:column;gap:6px;width:140px;margin-top:6px"><button id="sgS">Modify/Show Story Data...</button><span style="height:36px"></span><button id="sgQA">Quick Add Story</button><button id="sgSN">Set Story Names to Default</button></div></div></fieldset>
-    <fieldset><legend>Grid Systems</legend><div style="display:flex;gap:30px"><select id="sgL" size="8" style="width:130px;height:110px"><option selected>${esc(gs)}</option></select>
-      <div style="display:flex;flex-direction:column;gap:6px;width:140px"><button id="sgG">Modify/Show Grid System...</button></div></div></fieldset>
+    <fieldset><legend>Grid Systems</legend><div style="display:flex;gap:30px"><select id="sgL" size="8" style="width:130px;height:110px"></select>
+      <div style="display:flex;flex-direction:column;gap:6px;width:160px"><button id="sgGA">Add New Grid System...</button><button id="sgG">Modify/Show Grid System...</button><button id="sgGD">Delete Grid System</button><span style="height:8px"></span>
+        <button id="sgGC">Copy Existing Grid System...</button><span style="height:8px"></span><button id="sgDA">Add from .dxf File...</button><button id="sgDN">Add New from .dxf File...</button></div></div></fieldset>
     <div style="text-align:center;margin-top:8px"><button id="sgRV" style="width:90px">Refresh View</button></div>`,
     [["OK", d => { if (!changed) return; return submit(d, "define_stories", {stories: rows.map(r => ({name: r.name, height: r.height, was: r.was}))}); }], ["Cancel"]], {width: 340});
   const paint = () => { q(d, "#sgSL").innerHTML = rows.slice().reverse().map(r => `<option>${esc(r.name)}</option>`).join("") + `<option>${esc((defs.base || {}).name || "Base")}</option>`; };
@@ -7989,8 +7990,87 @@ function hmStoryGrid() {
   };
   q(d, "#sgSN").onclick = () => { rows.forEach((r, i) => r.name = "Story" + (i + 1)); changed = true; paint(); };
   q(d, "#sgRV").onclick = () => act("m:etv:refreshV");
-  q(d, "#sgS").onclick = () => hmStories(); q(d, "#sgG").onclick = () => hmGrids();
+  q(d, "#sgS").onclick = () => hmStories(); q(d, "#sgG").onclick = () => hmGrids(q(d, "#sgL").value);
+  // Grid Systems (ETABS 23.2's buttons as pictured): Add New Grid System (Add New Grid System Quick), Delete Grid System,
+  // Copy Existing Grid System; each goes into the model (and its .EDB) at once through define_grid_system, as E4 of
+  // pc-captures/tonight has ETABS's own save of them. Add from / Add New from .dxf File take the grid lines of a DXF's
+  // lines as File > Import > .DXF File of Architectural Grids does.
+  const systems = () => (hm.defs && hm.defs.grid_systems) || [gs];
+  const paintG = keep => { const L = q(d, "#sgL"), v = keep || L.value || systems()[0]; L.innerHTML = opts(systems(), v); L.value = v; q(d, "#sgGD").disabled = L.value === systems()[0]; };
+  const after = async (j, keep) => { if (!j || !j.ok) return; hm.defs = null; await hmDefs(); paintG(keep); };
+  q(d, "#sgL").onchange = () => paintG();
+  q(d, "#sgGA").onclick = () => etGridSystemQuick(systems(), (j, name) => after(j, name));
+  q(d, "#sgGD").onclick = async () => { const n = q(d, "#sgL").value; if (!n || n === systems()[0]) return; after(await hmRun("define_grid_system", {name: n, delete: true}), systems()[0]); };
+  q(d, "#sgGC").onclick = () => etGridSystemCopy(systems(), (j, name) => after(j, name));
+  q(d, "#sgDA").onclick = () => act("m:etf:i:dxfGrids"); q(d, "#sgDN").onclick = () => act("m:etf:i:dxfGrids");
+  paintG(gs);
   paint();
+}
+// The next free name of the kind ETABS gives a new grid system (G2, G3, ...; E4: G2 new, G3 a copy of G1).
+const etGridNext = names => { let i = 1; while (names.includes("G" + i)) i++; return "G" + i; };
+// Labels from a first label: letters go A, B, ... Z, AA (as a spreadsheet's columns), numbers count up; a label that
+// ends in a number counts that number up (A1, A2).
+function etGridLabels(first, n) {
+  const out = [], m = /^(.*?)(\d+)$/.exec(first);
+  if (m) { for (let i = 0; i < n; i++) out.push(m[1] + (+m[2] + i)); return out; }
+  if (/^[A-Z]+$/i.test(first)) {
+    const up = first === first.toUpperCase(), base = [...first.toUpperCase()].reduce((v, c) => v * 26 + c.charCodeAt(0) - 64, 0);
+    for (let i = 0; i < n; i++) { let k = base + i, t = ""; while (k > 0) { const r = (k - 1) % 26; t = String.fromCharCode(65 + r) + t; k = (k - r - 1) / 26; } out.push(up ? t : t.toLowerCase()); }
+    return out;
+  }
+  for (let i = 0; i < n; i++) out.push(i ? first + i : first);
+  return out;
+}
+// Add New Grid System Quick (pictures Edit/Stories and Grids/Add New Grid System Quick 1 Cartesian, 2 Cylindrical):
+// Grid System Name; Grid System Type (Cartesian, Cylindrical); X and Y (R and T) Grid Labeling with First Grid Label
+// and Labeling Direction; Grid System Origin and Orientation (Plan): Global X, Global Y, Rotation about Global Z;
+// Grid Dimensions (Plan): the number of lines and their spacing each way. Its defaults are the picture's (4 lines at
+// 24 ft, 30 deg for T), in the model's units.
+// UNVERIFIED (not pictured open): the other entry of each Labeling Direction list (Right to Left, Top to Bottom, Toward
+// Center, Counterclockwise).
+function etGridSystemQuick(names, done) {
+  const u = hmU(), sp = inTo(288, u);
+  const d = dialog("Add New Grid System Quick", `<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div>
+      <fieldset><div class="g2"><span>Grid System Name</span><input id="gqN" value="${esc(etGridNext(names))}"></div></fieldset>
+      <fieldset><legend>Grid System Type</legend><div style="display:flex;gap:60px"><label><input type="radio" name="gqT" value="Cartesian" checked> Cartesian</label><label><input type="radio" name="gqT" value="Cylindrical"> Cylindrical</label></div></fieldset>
+      <fieldset><legend id="gqXL">X Grid Labeling</legend><div class="g2"><span>First Grid Label</span><input id="gqX0" value="A"><span>Labeling Direction</span><select id="gqXD"></select></div></fieldset>
+      <fieldset><legend id="gqYL">Y Grid Labeling</legend><div class="g2"><span>First Grid Label</span><input id="gqY0" value="1"><span>Labeling Direction</span><select id="gqYD"></select></div></fieldset></div>
+    <div><fieldset><legend>Grid System Origin and Orientation (Plan)</legend><div style="display:grid;grid-template-columns:1fr 90px 30px;gap:4px 6px;align-items:center">
+        <span>Global X</span><input id="gqOX" type="number" step="any" value="0"><span>${esc(u.l)}</span><span>Global Y</span><input id="gqOY" type="number" step="any" value="0"><span>${esc(u.l)}</span>
+        <span>Rotation about Global Z</span><input id="gqRZ" type="number" step="any" value="0"><span>deg</span></div></fieldset>
+      <fieldset><legend>Grid Dimensions (Plan)</legend><div style="display:grid;grid-template-columns:1fr 90px 30px;gap:4px 6px;align-items:center">
+        <span id="gqNXL">Number of Grid Lines in X Direction</span><input id="gqNX" type="number" min="1" value="4"><span></span><span id="gqNYL">Number of Grid Lines in Y Direction</span><input id="gqNY" type="number" min="1" value="4"><span></span>
+        <span id="gqSXL">Spacing of Grids in X Direction</span><input id="gqSX" type="number" step="any" value="${sp}"><span>${esc(u.l)}</span><span id="gqSYL">Spacing of Grids in Y Direction</span><input id="gqSY" type="number" step="any" value="${sp}"><span id="gqSYU">${esc(u.l)}</span></div></fieldset></div></div>`,
+    [["OK", d => {
+      const name = q(d, "#gqN").value.trim(), type = d.querySelector("input[name=gqT]:checked").value, f = id => parseFloat(q(d, id).value), n = id => Math.max(1, parseInt(q(d, id).value, 10) || 1);
+      if (!name) { formError(d, "Give the grid system a name."); return false; }
+      if (names.includes(name)) { formError(d, `The model has a grid system ${name} already.`); return false; }
+      const lines = (dir, first, count, spacing, reverse) => { const labels = etGridLabels(first, count); if (reverse) labels.reverse(); return labels.map((label, i) => ({label, direction: dir, coordinate: +(i * spacing).toPrecision(12)})); };
+      const cyl = type === "Cylindrical";
+      const grids = [...lines(cyl ? "R" : "X", q(d, "#gqX0").value.trim() || "A", n("#gqNX"), f("#gqSX"), /Right to Left|Toward/.test(q(d, "#gqXD").value)),
+        ...lines(cyl ? "T" : "Y", q(d, "#gqY0").value.trim() || "1", n("#gqNY"), f("#gqSY"), /Top to Bottom|Counterclockwise/.test(q(d, "#gqYD").value))];
+      hmRun("define_grid_system", {name, type, origin_x: f("#gqOX") || 0, origin_y: f("#gqOY") || 0, rotation: f("#gqRZ") || 0, grids}, true).then(j => { if (!j.ok) return formError(d, j.error); d.close(); hmSay(`Added grid system ${name}. Edit > Undo steps back.`); done(j, name); });
+      return false;
+    }, true], ["Cancel"]], {width: 760});
+  const kind = () => {
+    const cyl = d.querySelector("input[name=gqT]:checked").value === "Cylindrical", a = cyl ? "R" : "X", b = cyl ? "T" : "Y";
+    q(d, "#gqXL").textContent = a + " Grid Labeling"; q(d, "#gqYL").textContent = b + " Grid Labeling";
+    q(d, "#gqXD").innerHTML = opts(cyl ? ["Away from Center", "Toward Center"] : ["Left to Right", "Right to Left"], cyl ? "Away from Center" : "Left to Right");
+    q(d, "#gqYD").innerHTML = opts(cyl ? ["Clockwise", "Counterclockwise"] : ["Bottom to Top", "Top to Bottom"], cyl ? "Clockwise" : "Bottom to Top");
+    q(d, "#gqNXL").textContent = `Number of Grid Lines in ${a} Direction`; q(d, "#gqNYL").textContent = `Number of Grid Lines in ${b} Direction`;
+    q(d, "#gqSXL").textContent = `Spacing of Grids in ${a} Direction`; q(d, "#gqSYL").textContent = `Spacing of Grids in ${b} Direction`;
+    q(d, "#gqSYU").textContent = cyl ? "deg" : u.l; q(d, "#gqSY").value = cyl ? 30 : sp;
+  };
+  d.querySelectorAll("input[name=gqT]").forEach(r => r.onchange = kind); kind();
+  return d;
+}
+// Copy Existing Grid System (picture Edit/Stories and Grids/Copy Existing Grid System): Select a Grid System to Copy,
+// Grid System; OK adds the copy under the next free name (E4: G3 a copy of G1), with the system's settings and lines.
+function etGridSystemCopy(names, done) {
+  return dialog("Copy Existing Grid System", `<fieldset><legend>Select a Grid System to Copy</legend><div class="g2"><span>Grid System</span><select id="gcS">${opts(names, names[0])}</select></div></fieldset>`,
+    [["OK", d => { const name = etGridNext(names);
+      hmRun("define_grid_system", {name, copy_of: q(d, "#gcS").value}, true).then(j => { if (!j.ok) return formError(d, j.error); d.close(); hmSay(`Added grid system ${name}, a copy of ${q(d, "#gcS").value}. Edit > Undo steps back.`); done(j, name); });
+      return false; }, true], ["Cancel"]], {width: 340});
 }
 // ---- ETABS 23.2's Design > Steel Connection Design (its submenu, View/Revise Preferences with Plate Depth Schedule and
 // Default Connection Type), Live Load Reduction Factors, Set Lateral Displacement Targets and Set Time Period Targets,
@@ -17951,6 +18031,28 @@ function sdPMData(sd, u, base, mode) {
   }
   return {curves, Pmax, fU: u.f, mU: u.f + "-" + ({in: "ft", mm: "m", cm: "m"}[u.l] || u.l)};
 }
+// Display > Moment-Curvature Curve, laid out as ETABS 23.2's "Moment Curvature Plot" (SD 124-127): the plot, Settings
+// (Axial Force, P (Tension Positive) and Angle), Show Table... and Done. ETABS works the curve out inside this form and
+// keeps it in no file or table (capture 2026-12-14, E7 FSec1), and its API gives no call for it, so the Engine shows no
+// values of its own: results come from the program (Ahmed chose "Ask ETABS when it is open", 2026-12-14). The note
+// under the plot says where ETABS shows the curve.
+function sdMomentCurvatureForm(sd, u) {
+  const f = (u && u.f) || "kN", lu = (u && u.l) || "m";
+  const d = dialog("Moment Curvature Plot", `<div style="border:1px solid #ccc;padding:10px;background:#fff">
+      <svg id="mcPl" width="660" height="330" style="background:#fff"></svg>
+      <div id="mcS" style="min-height:14px;border:1px solid #ccc;margin-top:6px;padding:2px 4px;font-size:12px"></div></div>
+    <div style="display:grid;grid-template-columns:350px 1fr;gap:10px;margin-top:8px"><fieldset><legend>Settings</legend>
+      <div style="display:grid;grid-template-columns:190px 90px 40px;gap:6px;align-items:center"><span>Axial Force, P&nbsp; (Tension Positive)</span><input id="mcP" type="number" value="0"><span>${esc(f)}</span>
+      <span>Angle</span><input id="mcA" type="number" value="0"><span>deg</span></div></fieldset>
+      <div style="display:flex;flex-direction:column;align-items:center;gap:8px;justify-content:center"><button id="mcT">Show Table...</button></div></div>`, [["Done"]], {width: 720});
+  const W = 660, H = 330, x0 = 70, y0 = 20, w = W - 110, h = H - 70;
+  q(d, "#mcPl").innerHTML = `<rect x="${x0}" y="${y0}" width="${w}" height="${h}" fill="none" stroke="#999"/>` + [1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => `<path d="M${x0 + i * w / 10} ${y0}V${y0 + h}" stroke="#e4e4e4"/>`).join("") + [1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => `<path d="M${x0} ${y0 + i * h / 10}H${x0 + w}" stroke="#e4e4e4"/>`).join("")
+    + `<text x="18" y="${y0 + h / 2}" font-size="12" transform="rotate(-90 18 ${y0 + h / 2})" text-anchor="middle">Moment (${esc(f)}-${esc(lu)})</text><text x="${x0 + w / 2}" y="${H - 12}" font-size="12" text-anchor="middle">Curvature (rad/${esc(lu)})</text>`;
+  const why = sd && sd.name ? sd.name + ": " : "";
+  q(d, "#mcS").textContent = why + progLabel(typeof program === "string" ? program : "etabs") + " works this curve out in its own Section Designer (Display > Moment-Curvature Curve) and gives it through no table or API call, so open it there; the Engine computes no results of its own.";
+  q(d, "#mcT").onclick = () => dialog("Moment Curvature Data", `<table class="grid" style="width:100%"><tr><th>Point</th><th>Moment<br>${esc(f)}-${esc(lu)}</th><th>Curvature<br>rad/${esc(lu)}</th></tr></table><p class="note">No points: ${esc(progLabel(typeof program === "string" ? program : "etabs"))} keeps this curve inside its own form.</p>`, [["Done"]], {width: 420});
+  return d;
+}
 function sdInteractionForm(sd, base, u, bars) {
   sdPMData.bars = bars;
   let mode = 0, fiber = false, cur = 0, plan = 315, elev = 35, data = sdPMData(sd, u, base, mode);
@@ -18028,9 +18130,9 @@ function hmSdWindow(lines, base, mats, rmats, bars, u, done, smats) {
       ["Reference Line", ["Point", "Line", "Circle"].map(n => [n, () => notYet("Reference " + n)])], 0,
       ["Snap To", ["Points and Guideline Intersections", "Line Ends and Midpoints", "Line Intersections", "Perpendicular Projections", "Lines and Edges", "Fine Grids"].map(n => [n, () => { snapTo = n; }, "", false, () => snapTo === n])], 0, ["Settings...", () => sdDrawingOptions(u, draw)]],
     Select: [["Pointer/Window", () => { mode = "select"; }], ["Intersecting Line", () => { mode = "select"; }], ["All", () => { sel = new Set(sd.shapes.map((_, i) => i)); draw(); }, "Ctrl+A"], 0, ["Deselect Intersecting Line"], ["Deselect Window"], ["Clear Selection", () => { prevSel = [...sel]; sel.clear(); draw(); }], 0, ["Get Previous Selection", () => { sel = new Set(prevSel); draw(); }, "Ctrl+J"]],
-    Display: [["Section Properties...", () => sdPropsForm(sd, base, u), "", () => !hasArea()], 0, ["Interaction Surface...", () => sdInteractionForm(sd, base, u, bars), "", () => !hasArea()], ["Moment-Curvature Curve...", () => notYet("Moment-Curvature Curve"), "", () => !hasArea()]]};
+    Display: [["Section Properties...", () => sdPropsForm(sd, base, u), "", () => !hasArea()], 0, ["Interaction Surface...", () => sdInteractionForm(sd, base, u, bars), "", () => !hasArea()], ["Moment-Curvature Curve...", () => sdMomentCurvatureForm(sd, u), "", () => !hasArea()]]};
   let snapTo = "Points and Guideline Intersections";
-  const tools = [["undo", "Undo", () => step(undo, redo)], ["redo", "Redo", () => step(redo, undo)], ["pen", "Refresh Window", () => draw()], ["zr", "Rubberband Zoom", () => { mode = "zoom"; }], ["zf", "Restore Full View", () => { fit(); draw(); }], ["zp", "Previous Zoom", () => { if (prevView.length) { view = prevView.pop(); draw(); } }], ["zi", "Zoom In One Step", () => zoom(1.25)], ["zo", "Zoom Out One Step", () => zoom(0.8)], ["pan", "Pan", () => { mode = "pan"; }], ["sp", "Section Properties...", () => sdPropsForm(sd, base, u)], ["is", "Interaction Surface...", () => hasArea() && sdInteractionForm(sd, base, u, bars)], ["mc", "Moment-Curvature Curve...", () => notYet("Moment-Curvature Curve")]];
+  const tools = [["undo", "Undo", () => step(undo, redo)], ["redo", "Redo", () => step(redo, undo)], ["pen", "Refresh Window", () => draw()], ["zr", "Rubberband Zoom", () => { mode = "zoom"; }], ["zf", "Restore Full View", () => { fit(); draw(); }], ["zp", "Previous Zoom", () => { if (prevView.length) { view = prevView.pop(); draw(); } }], ["zi", "Zoom In One Step", () => zoom(1.25)], ["zo", "Zoom Out One Step", () => zoom(0.8)], ["pan", "Pan", () => { mode = "pan"; }], ["sp", "Section Properties...", () => sdPropsForm(sd, base, u)], ["is", "Interaction Surface...", () => hasArea() && sdInteractionForm(sd, base, u, bars)], ["mc", "Moment-Curvature Curve...", () => hasArea() && sdMomentCurvatureForm(sd, u)]];
   const side = [["Select Mode", () => { mode = "select"; }], ["Reshape Mode", () => { mode = "select"; }], 0, ["Draw Steel Shape ▾", () => setMode("isec", "Click where the I section's center goes")], ["Draw Concrete Shape ▾", () => { mode = "rect"; status("Click where the rectangle's center goes"); }], ["Draw Rebar Shape ▾", () => setMode("bar", "Click where the bar goes")], ["Draw Reference Line ▾", () => notYet("reference lines")], 0,
     ["all", () => { sel = new Set(sd.shapes.map((_, i) => i)); draw(); }], ["ps", () => { sel = new Set(prevSel); draw(); }], ["clr", () => { prevSel = [...sel]; sel.clear(); draw(); }], 0, ...["Points and Guideline Intersections", "Line Ends and Midpoints", "Line Intersections", "Perpendicular Projections", "Lines and Edges", "Fine Grids"].map(n => [n, () => { snapTo = n; }])];
   const d = dialog("Section Designer", `<div class="sdw"><div class="sdm">${Object.keys(menu).map(k => `<button data-m="${k}">${k}</button>`).join("")}</div>
@@ -22100,13 +22202,19 @@ async function hmSapGridSystems() {
   L.addEventListener("change", st); st();
   return d;
 }
-async function hmGrids() {
+async function hmGrids(system) {
   if (program === "sap2000") return hmSapGridSystems();
-  const defs = await hmDefs(), u = hmU(), sapG = program === "sap2000", gs = defs.grid_system || {name: "G1", bubble_size: 0};
-  const data = {X: defs.grids.filter(g => g.direction === "X").map(g => ({label: g.label, at: g.coordinate, visible: g.visible !== false, bubble: g.bubble || "End"})).sort((a, b) => a.at - b.at),
-    Y: defs.grids.filter(g => g.direction === "Y").map(g => ({label: g.label, at: g.coordinate, visible: g.visible !== false, bubble: g.bubble || "Start"})).sort((a, b) => a.at - b.at)};
+  const defs = await hmDefs(), u = hmU(), sapG = program === "sap2000", gs0 = defs.grid_system || {name: "G1", bubble_size: 0};
+  // Modify/Show Grid System of Edit Stories and Grid Systems: the chosen system's lines only; a cylindrical system's
+  // R and T lines sit in the two tables (E7 G4, 2026-12-14). A system after the first is written by define_grid_system.
+  const sys = system || gs0.name, first = sys === gs0.name, gs = first ? gs0 : {name: sys, bubble_size: gs0.bubble_size};
+  const mine = (defs.grids || []).filter(g => (g.system || gs0.name) === sys), cyl = mine.some(g => g.direction === "R" || g.direction === "T");
+  const asXY = g => ({...g, direction: g.direction === "R" ? "X" : g.direction === "T" ? "Y" : g.direction});
+  defs.grids_of = mine.map(asXY);
+  const data = {X: defs.grids_of.filter(g => g.direction === "X").map(g => ({label: g.label, at: g.coordinate, visible: g.visible !== false, bubble: g.bubble || "End"})).sort((a, b) => a.at - b.at),
+    Y: defs.grids_of.filter(g => g.direction === "Y").map(g => ({label: g.label, at: g.coordinate, visible: g.visible !== false, bubble: g.bubble || "Start"})).sort((a, b) => a.at - b.at)};
   let spacing = false;
-  const table = dir => `<fieldset style="flex:1;margin:0"><legend>${dir} Grid Data</legend><div class="scroll" style="max-height:36vh"><table class="list hmgrid" id="g${dir}"></table></div>
+  const table = dir => `<fieldset style="flex:1;margin:0"><legend>${cyl ? (dir === "X" ? "R" : "T") : dir} Grid Data</legend><div class="scroll" style="max-height:36vh"><table class="list hmgrid" id="g${dir}"></table></div>
       <div style="display:flex;gap:6px;margin-top:6px"><button data-add="${dir}">Add</button><button data-del="${dir}">Delete</button></div></fieldset>`;
   const d = dialog(sapG ? "Define Grid System Data" : "Grid System Data", `<div class="g2"><span>${sapG ? "System Name" : "Grid System Name"}</span><input id="gN" value="${esc(gs.name || "G1")}"></div>
     ${sapG ? "" : `<fieldset><legend>Story Range Option</legend><label style="display:block"><input type="radio" name="gR" checked> Default - All Stories</label><label style="display:block"><input type="radio" name="gR" disabled> User Specified Story Range</label></fieldset>`}
@@ -22117,8 +22225,10 @@ async function hmGrids() {
     <fieldset style="margin-top:8px"><legend>Quick Start New Rectangular Grids</legend><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
       <label>Number of X Grid Lines <input id="qxN" type="number" value="${Math.max(data.X.length, 4)}" style="width:55px"></label><label>X Grid Spacing <input id="qxS" type="number" step="any" value="6" style="width:60px"></label>
       <label>Number of Y Grid Lines <input id="qyN" type="number" value="${Math.max(data.Y.length, 4)}" style="width:55px"></label><label>Y Grid Spacing <input id="qyS" type="number" step="any" value="6" style="width:60px"></label><button id="qGo">Fill the tables</button></div></fieldset>`,
-    [["OK", d => submit(d, "define_grids", {system_name: q(d, "#gN").value.trim() || "G1", bubble_size: fnum(d, "#gB") || undefined,
-      grids: ["X", "Y"].flatMap(dir => data[dir].map(g => ({label: String(g.label).trim(), direction: dir, coordinate: g.at, visible: g.visible, bubble: g.bubble})))})], ["Cancel"]], {width: 860});
+    [["OK", d => first ? submit(d, "define_grids", {system_name: q(d, "#gN").value.trim() || "G1", bubble_size: fnum(d, "#gB") || undefined,
+      grids: ["X", "Y"].flatMap(dir => data[dir].map(g => ({label: String(g.label).trim(), direction: dir, coordinate: g.at, visible: g.visible, bubble: g.bubble})))})
+      : submit(d, "define_grid_system", {name: sys, bubble_size: fnum(d, "#gB") || undefined,
+      grids: ["X", "Y"].flatMap(dir => data[dir].map(g => ({label: String(g.label).trim(), direction: cyl ? (dir === "X" ? "R" : "T") : dir, coordinate: g.at, visible: g.visible, bubble: g.bubble})))})], ["Cancel"]], {width: 860});
   const sel_ = {X: 0, Y: 0};
   const letters = i => { let s = ""; i++; while (i > 0) { s = String.fromCharCode(65 + (i - 1) % 26) + s; i = Math.floor((i - 1) / 26); } return s; };
   const paint = dir => {

@@ -364,6 +364,29 @@ public static class LateralCodes
         ["Wind|ASCE 7-22"] = ["Iw"], ["Wind|ASCE 7-16"] = ["Ke"], ["Wind|ASCE 7-10"] = ["Ke"], ["Wind|ASCE 7-05"] = ["Ke"], ["Wind|IS 875:1987"] = ["k4"],
     };
 
+    /// <summary>SAP2000 26.3's own defaults where they are not the Engine's: what its Load Patterns form gives each code,
+    /// as its P1 save of 2026-12-14 kept them (pc-captures/tonight/results/P1, the "Auto Seismic - ..." rows of P1.$2k).
+    /// A SAP2000 model offers these, so a code left at its defaults is SAP2000's own record (SdbEdits.SetAutoSeismicSaved).
+    /// SAP2000's "0.028ft, 0.8" (and KBC's "0.085m, 0.75", NBCC's "Steel MF") is the steel moment frame; KBC's SB is B.</summary>
+    public static readonly IReadOnlyDictionary<string, KeyValuePair<string, string>[]> SapDefaults = new Dictionary<string, KeyValuePair<string, string>[]>(StringComparer.Ordinal)
+    {
+        ["Seismic|ASCE 7-16"] = Kv(("System", "Steel moment frame"), ("Ss", "2.29"), ("S1", "0.869"), ("SiteClass", "B")),
+        ["Seismic|IBC 2012"] = Kv(("System", "Steel moment frame"), ("Ss", "2.29"), ("S1", "0.869"), ("SiteClass", "B")),
+        ["Seismic|IBC 2009"] = Kv(("System", "Steel moment frame"), ("Ss", "2.29"), ("S1", "0.869"), ("SiteClass", "B")),
+        ["Seismic|IBC 2006"] = Kv(("System", "Steel moment frame"), ("Ss", "2.29"), ("S1", "0.869"), ("SiteClass", "B")),
+        ["Seismic|KBC 2016"] = Kv(("System", "Steel moment frame"), ("Ss", "2.29"), ("S1", "0.869"), ("SiteClass", "B")),
+        ["Seismic|UBC 97"] = Kv(("SoilType", "SC")),
+        ["Seismic|Eurocode 8 2004"] = Kv(("ag", "0.4"), ("Ground", "B"), ("q", "2")),
+        ["Seismic|NBCC 2020"] = Kv(("System", "Steel moment frame"), ("Sa02", "1"), ("Sa05", "0.68"), ("Sa10", "0.34"), ("Sa20", "0.18"), ("Sa50", "0.1"), ("Sa100", "0.1"), ("Rd", "5"), ("Ro", "1.5")),
+        ["Seismic|NBCC 2015"] = Kv(("System", "Steel moment frame"), ("Sa02", "1"), ("Sa05", "0.68"), ("Sa10", "0.34"), ("Sa20", "0.18"), ("Sa50", "0.1"), ("Sa100", "0.1"), ("Rd", "5"), ("Ro", "1.5")),
+        ["Seismic|NBCC 2010"] = Kv(("System", "Steel moment frame"), ("Sa02", "1"), ("Sa05", "0.68"), ("Sa10", "0.34"), ("Sa20", "0.18"), ("Rd", "5"), ("Ro", "1.5")),
+        ["Seismic|NBCC 2005"] = Kv(("System", "Steel moment frame"), ("Sa02", "1"), ("Sa05", "0.68"), ("Sa10", "0.34"), ("Sa20", "0.18"), ("Rd", "5"), ("Ro", "1.5")),
+        ["Seismic|IS 1893:2016"] = Kv(("Z", "0.36")),
+        ["Seismic|IS 1893:2002"] = Kv(("Z", "0.36")),
+    };
+
+    private static KeyValuePair<string, string>[] Kv(params (string Key, string Value)[] pairs) => pairs.Select(p => KeyValuePair.Create(p.Key, p.Value)).ToArray();
+
     /// <summary>A code's inputs on a model made for <paramref name="target"/>: on SAP2000 without those SAP2000 lacks
     /// (<see cref="Sap2000Lacks"/>); a left-out input keeps its default in the Engine's own forces.</summary>
     /// <remarks>
@@ -374,9 +397,11 @@ public static class LateralCodes
     {
         if (!target.Equals("sap2000", StringComparison.OrdinalIgnoreCase)) return code.Params;
         var lacks = Sap2000Lacks.GetValueOrDefault(code.Kind + "|" + code.Name) ?? [];
+        var own = SapDefaults.GetValueOrDefault(code.Kind + "|" + code.Name);
         return code.Params.Where(p => !lacks.Contains(p.Key, StringComparer.OrdinalIgnoreCase))
             .Select(p => p.Key == "Period" && p.Kind == ParamKind.Choice ? p with { Default = SapProgramCalc, Choices = [SapProgramCalc, .. p.Choices ?? []],
-                Help = "Program Calc: SAP2000 works the period out when it runs (its default); the Engine's own story forces take Ct h^x meanwhile. " + p.Help } : p);
+                Help = "Program Calc: SAP2000 works the period out when it runs (its default); the Engine's own story forces take Ct h^x meanwhile. " + p.Help } : p)
+            .Select(p => own?.FirstOrDefault(o => o.Key == p.Key) is { Key: not null } o ? p with { Default = o.Value } : p);
     }
 
     /// <summary>SAP2000's program-calculated period, as a SAP2000 model offers it.</summary>

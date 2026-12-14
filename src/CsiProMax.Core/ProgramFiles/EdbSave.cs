@@ -98,6 +98,7 @@ public static partial class EdbSave
         // A function of a code or a generated time history goes to the file as ETABS's own (batch I): its lines first.
         CodeFunctions(target);
         CutWords(target);
+        SpliceWords(target);
         OptionWords(target);
         LayerLines(target);
         TrapezoidLines(before, target);
@@ -2406,6 +2407,7 @@ public static partial class EdbSave
                 && E2kText.Tokenize(d["only in the Engine: ".Length..]) is { Count: > 1 } np && nonprismaticWritten.Contains(E2kText.Unquote(np[1]))) continue;
             // A copy's SDSECTION lines are written with it (CopyToSdSection) and proven by the read-back.
             if (word == "SDSECTION" && d.StartsWith("only in the Engine: ", StringComparison.Ordinal) && E2kText.Tokenize(d["only in the Engine: ".Length..]) is { Count: > 1 } sdt && sdWritten.Contains(sdt[1])) continue;
+            if (IsPunchingWord(word) && PunchingRefusal(d) is { } punching) { refused.Add(punching); continue; }
             if (word is "SEISMIC" or "WIND" or "WINDEXPOSURE" && E2kText.Tokenize(d.Split(": ", 2)[1]) is { Count: > 1 } at && autos.ContainsKey(E2kText.Unquote(at[1]))) continue;
             refused.Add(d.Replace("only in the Engine: ", "the Engine's line ").Replace("only in the file: ", "the file's line ") + " is not written into the .EDB yet");
             if (refused.Count > 20) break;

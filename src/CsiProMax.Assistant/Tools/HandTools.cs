@@ -92,8 +92,10 @@ public static class HandTools
                 var sp = StoryGridOptions.Splice(m, s.Name);
                 return (JsonNode)new JsonObject { ["name"] = s.Name, ["height"] = s.Height, ["elevation"] = m.Elevation(i + 1), ["master"] = StoryGridOptions.IsMaster(s), ["similar_to"] = StoryGridOptions.SimilarTo(s), ["splice"] = sp.Splice, ["splice_height"] = sp.Height, ["color"] = sp.Color };
             }).ToArray()),
-            ["grids"] = new JsonArray(m.Grids.Select(g => (JsonNode)new JsonObject { ["label"] = g.Label, ["direction"] = g.Direction, ["coordinate"] = g.Coordinate, ["visible"] = StoryGridOptions.Visible(g), ["bubble"] = StoryGridOptions.Bubble(g) }).ToArray()),
+            ["grids"] = new JsonArray(m.Grids.Select(g => (JsonNode)new JsonObject { ["label"] = g.Label, ["direction"] = g.Direction, ["coordinate"] = g.Coordinate, ["visible"] = StoryGridOptions.Visible(g), ["bubble"] = StoryGridOptions.Bubble(g), ["system"] = g.System ?? m.GridSystem }).ToArray()),
             ["grid_system"] = new JsonObject { ["name"] = m.GridSystem, ["bubble_size"] = StoryGridOptions.BubbleSize(m) },
+            // Every grid system by name, the first one first (Edit Stories and Grid Systems lists them, E4/E7 2026-12-14).
+            ["grid_systems"] = new JsonArray(new[] { m.GridSystem }.Concat(m.MoreGridSystems.Select(g => g.Name)).Select(n => (JsonNode)JsonValue.Create(n)!).ToArray()),
             ["work_planes"] = new JsonArray((m.WorkPlanes ?? []).Select(w => (JsonNode)new JsonObject
             {
                 ["name"] = w.Name, ["points"] = new JsonArray(w.Points.Select(p => (JsonNode)new JsonArray(p.Select(v => (JsonNode)v).ToArray())).ToArray()),
