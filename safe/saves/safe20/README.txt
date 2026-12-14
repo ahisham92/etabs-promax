@@ -35,5 +35,14 @@ A strip that nothing crosses (Ahmed's ask on #784), also through the tables. Thi
 - strip-nocross-type.FDB: strip-nocross-base opened, CSA5's Strip Design Type changed Column Strip -> Middle Strip
                           in the overwrites table, saved. Compare it with strip-nocross-base, not with the first base.
 
+More strip design type saves through the tables (for #849):
+
+- base-tablesave.FDB:         the base with the overwrites table applied unchanged, then saved. A table-saved baseline
+                              for every strip-ov-* file above.
+- strip-ov-type-a6.FDB:       the base, CSA6 Column Strip -> Middle Strip (crossing strips present).
+- strip-ov-type-b5.FDB:       the base, CSB5 Column Strip -> Middle Strip (crossing strips present).
+- strip-nocross-nodesign.FDB: strip-nocross-base, CSA5 Column Strip -> None. SAFE 20.1's table names the third design
+                              type "None". It also took the text "No Design" with no error and read it back as "None".
+
 No .f2k beside them: not made tonight (the PC screen was locked).
 SAFE 20.1's API has no group ChangeName and no design-strip overwrite call, hence the table edits above.
