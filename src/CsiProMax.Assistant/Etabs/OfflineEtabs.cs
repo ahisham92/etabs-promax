@@ -537,6 +537,15 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
                 if (Model.Areas.Find(x => x.Label == a.Label)?.Kind == AreaKind.Wall && saved.AreaAssigns.Find(x => x.Label == a.Label && x.Story == a.Story) is { } f
                     && Word(f.Extra, "ADDRESTRAINT") is { } fileValue && Word(a.Extra, "ADDRESTRAINT") is { } ours && ours != fileValue)
                     foreach (var line in a.Extra) for (var i = 0; i + 1 < line.Count; i++) if (line[i] == "ADDRESTRAINT") line[i + 1] = fileValue;
+        // A new null line takes the stations and mesh the program gives it (EdbSave adopts them on the model it saves,
+        // which is a copy when the model is shown in other units): the next save then does not read them as a change
+        // (0.4.115 every-option test on 00-base in mm shown in m: set_slab_line_release moment_right refused its "output
+        // stations by spacing").
+        if (!sap && saved is not null)
+            foreach (var n in SlabDefs.NullLines(Model))
+                if (Model.LineAssigns.Find(x => x.Label == n.Name && x.Story == n.Story) is { Extra.Count: 0 } mine
+                    && saved.LineAssigns.Find(x => x.Label == n.Name && x.Story == n.Story) is { } theirs && theirs.Section == mine.Section)
+                    mine.Extra = theirs.Extra.Select(x => x.ToList()).ToList();
         // The joints a delete left alone, which the program deletes with the object.
         if (dropped is { Count: > 0 }) CsiProMax.ProgramFiles.EdbSave.DropLoneJoints(Model, dropped);
         Model.OpenedFrom = new OpenedFromFile { Path = from.Path, WrittenUtc = File.GetLastWriteTimeUtc(from.Path), Stamp = ModelFile.Stamp(Model) };
