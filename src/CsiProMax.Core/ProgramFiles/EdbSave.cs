@@ -313,6 +313,7 @@ public static partial class EdbSave
         FrameRowPlan(planned, file, names, plan, edits);
         PanelEdgePlan(before, planned, file, names, plan, edits, refused);
         NotesPlan(planned, file, plan, edits);
+        SpandrelMultistoryPlan(before, target, plan, edits);
         if (lineLabels.Count + areaLabels.Count > 0) { plan.Insert(0, ($"relabel {lineLabels.Count} frames and {areaLabels.Count} areas", e => e.RenameLabels(lineLabels, areaLabels))); edits.Insert(0, $"relabel {lineLabels.Count} frames and {areaLabels.Count} areas"); }
         // The renames go last: every other step names the stories as the file still does (a story renamed and given
         // another height, a new model saved into the program's own generic file: Story1 3 m to L1 3.5 m, Ehab 2026-12-07).
