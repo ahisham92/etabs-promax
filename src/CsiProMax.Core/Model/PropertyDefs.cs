@@ -451,7 +451,11 @@ public static class PropertyDefs
         var now = Modifiers(lines, keys);
         foreach (var (k, v) in values) now[k] = v;
         Remove(lines, keys);
-        if (now.Values.Any(v => Math.Abs(v - 1) > 1e-12)) lines.Add([.. keys.SelectMany(k => new[] { k, Number(now[k]) })]);
+        // Only the modifiers that are not 1, as the program's own text has them (ETABS's .e2k: SHELLPROP "SLAB200" M11MOD 0.25
+        // M22MOD 0.25), so a section set again with the same values reads as the same (0.4.115 every-option test:
+        // define_shell_type extras, all ten written over the file's two, seen as a change with nothing to save).
+        var set = keys.Where(k => Math.Abs(now[k] - 1) > 1e-12).ToList();
+        if (set.Count > 0) lines.Add([.. set.SelectMany(k => new[] { k, Number(now[k]) })]);
     }
 
     // ---- assignments on a member, joint or shell ----

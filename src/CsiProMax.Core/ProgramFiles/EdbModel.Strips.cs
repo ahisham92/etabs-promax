@@ -54,10 +54,11 @@ public static partial class EdbModel
                 var f = s.Items!;
                 // The design values of every captured strip (N07-N12 and the strip series): fields 2, 3, 4, 7, 9-12, 31 and
                 // 35 at 1, field 8 at 0. Another value's word is not known yet, so such a strip has no line here.
-                if (new[] { 2, 3, 4, 7, 9, 10, 11, 12, 31, 35 }.Any(k => f[k].Number != 1) || f[8].Number != 0) continue;
+                // Field 2 is the layer, 1 A or 2 B (A36's 114 layer B strips as ETABS 23.2 saved them).
+                if (new[] { 3, 4, 7, 9, 10, 11, 12, 31, 35 }.Any(k => f[k].Number != 1) || f[2].Number is not (1 or 2) || f[8].Number != 0) continue;
                 var bar = f[14].Number;
                 if (bar < 1 || bar > materials.Count) continue;
-                lines.Add(["SLABSTRIPDESIGNOVERWRITES", Q(strip.Name), Q(strip.Story), "LAYER", Q("A"), "DESIGNTYPE", Q("Column"), "RLLF", N(D(s, 37)),
+                lines.Add(["SLABSTRIPDESIGNOVERWRITES", Q(strip.Name), Q(strip.Story), "LAYER", Q(f[2].Number == 2 ? "B" : "A"), "DESIGNTYPE", Q("Column"), "RLLF", N(D(s, 37)),
                     "DESIGN", Q("Yes"), "IGNOREPT", Q("No"), "REBARMAT", Q(materials[(int)bar - 1]), "COVERTYPE", Q("Preferences")]);
             }
             if (lines.Count == 0) return;

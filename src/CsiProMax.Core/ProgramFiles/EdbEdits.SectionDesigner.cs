@@ -369,6 +369,51 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    /// <summary>Takes a strip off: the last of the list, its record and its two joints' links to it, the exact undoing
+    /// of AddStrip (edits3 121 with CSA1 taken off is 120 again). A strip before others would renumber them, which no
+    /// save showed, so it is refused.</summary>
+    public void RemoveStrip(string name)
+    {
+        var strips = List(ObjectsSection, StripList, "strips");
+        var at = strips.FindIndex(s => s.Field("Name")?.Text == name);
+        if (at < 0) throw new InvalidDataException($"The file has no strip {name}.");
+        if (at != strips.Count - 1) throw Refused($"taking off strip {name} before others, which would renumber them");
+        var joints = List(ObjectsSection, JointList, "joints");
+        foreach (var j in strips[at].Items![6].Items ?? [])
+            if (j.Number >= 1 && j.Number <= joints.Count) Disconnect(joints[(int)j.Number - 1], StripObject, at + 1);
+        strips.RemoveAt(at);
+        Changed();
+    }
+
+    /// <summary>A strip's design overwrites: layer A or B (field 2 = 1 or 2), its live load reduction factor (field 37;
+    /// edits3 199 set 0.8) and its rebar material (field 14, its place in the material list from 1). A layer B strip's
+    /// two covers (fields 19 and 20) sit one bar below layer A's: every one of the 114 layer B strips of A36 as ETABS
+    /// 23.2 saved it (0.064 m) is its layer A twin's (0.048 m) plus the preferences' bar (16 mm).</summary>
+    public void SetStripOverwrites(string name, bool layerB, double llrf, string rebarMaterial)
+    {
+        var strips = List(ObjectsSection, StripList, "strips");
+        var strip = strips.FirstOrDefault(s => s.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The file has no strip {name}.");
+        var f = strip.Items!;
+        if (f.Count <= 37 || f[2].Number is not (1 or 2)) throw Refused($"strip {name}, whose layer field no save showed");
+        var materials = Model.Section(PropertiesSection).Field("Materials")?.Items ?? throw NoTemplate("the material list");
+        var at = materials.FindIndex(m => m.Field("Name")?.Text == rebarMaterial);
+        if (at < 0) throw new InvalidDataException($"The file has no material {rebarMaterial}.");
+        var layer = layerB ? 2 : 1;
+        if (f[2].Number != layer)
+        {
+            var pref = Model.Section(8).Field("ConcreteSlab")?.Items ?? throw NoTemplate("the concrete slab design preferences");
+            var rebars = Model.Section(PropertiesSection).Field("Rebars")?.Items ?? throw NoTemplate("the rebar sizes");
+            if (pref.Count <= 114 || pref[114].Number is var bar && (bar < 1 || bar > rebars.Count)) throw NoTemplate("the slab preferences' bar size");
+            var diameter = (rebars[(int)pref[114].Number - 1].Field("Diameter") ?? throw NoTemplate("a rebar diameter")).Double;
+            var step = layerB ? diameter : -diameter;
+            foreach (var k in new[] { 19, 20 }) SetDouble(f[k], f[k].Double + step);
+            f[2].Number = layer;
+        }
+        SetDouble(f[37], llrf);
+        f[14].Number = at + 1;
+        Changed();
+    }
+
     const double OnLine = 1e-6;
     const int MarkNormal = 0, MarkBandCorner = 1, MarkAreaCorner = 2, MarkFreeStart = 3, MarkFreeEnd = 4, MarkSupport = 6;
 
@@ -408,7 +453,8 @@ public sealed partial class EdbEdits
     /// y = 6 m breaks at 2 and 4 m from the opening at y 2-4 m). Each part is split into equal parts no longer than
     /// 750. Each station has two cuts 4 before and after it, across the strip's width there. An end without a column is
     /// kept as N06 kept its ends (start mark 3, end mark 4 numbered as a support). What the series did not show is
-    /// refused: a column within the strip's width off its line, a wall corner or a beam crossing inside it.</summary>
+    /// refused: a column within the strip's width off its line or a wall corner inside it. A beam crossing it is a
+    /// break of mark 4 numbered as a support (N06).</summary>
     (List<Value> Stations, double Spacing) StripStations(long story, double x1, double y1, double x2, double y2, double z, double length, double width, double endWidth, List<Value> joints)
     {
         double ux = (x2 - x1) / length, uy = (y2 - y1) / length;
@@ -420,6 +466,7 @@ public sealed partial class EdbEdits
         var tolerance = OnLine * Math.Max(1, length);
 
         var supports = new List<double>();
+        var crossings = new List<double>();
         foreach (var frame in List(ObjectsSection, FrameList, "frames"))
         {
             var ff = frame.Items!;
@@ -442,7 +489,11 @@ public sealed partial class EdbEdits
                 if (Math.Abs(c0) > tolerance && Math.Abs(c1) > tolerance && Math.Sign(c0) != Math.Sign(c1))
                 {
                     var t = Along(ends[0]) + (Along(ends[1]) - Along(ends[0])) * c0 / (c0 - c1);
-                    if (t > tolerance && t < length - tolerance) throw Refused("a strip that a beam crosses; the series' beams met it at columns");
+                    // ETABS breaks the strip there as at an end of its own: mark 4, numbered as a support (N06 on the
+                    // run copy, 2026-12-05: B591, B606, B36, B10 and B73 of its level cross it at 4.7409, 18.3196,
+                    // 30.2208, 32.1672 and 90.7092 m, each a station of mark 4; define_strip refused this in the 0.4.115
+                    // every-command test).
+                    if (t > tolerance && t < length - tolerance) crossings.Add(t);
                 }
             }
         }
@@ -484,7 +535,7 @@ public sealed partial class EdbEdits
         }
 
         // Break points in order, a support winning over a corner at the same place.
-        var breaks = supports.Select(t => (t, mark: MarkSupport)).Concat(corners)
+        var breaks = supports.Select(t => (t, mark: MarkSupport)).Concat(crossings.Select(t => (t, mark: MarkFreeEnd))).Concat(corners)
             .OrderBy(p => p.t).ThenByDescending(p => p.mark).ToList();
         var points = new List<(double t, int mark)>();
         foreach (var p in breaks)

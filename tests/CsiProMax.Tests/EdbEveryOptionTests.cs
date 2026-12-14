@@ -237,6 +237,10 @@ static class EdbEveryOptionTests
                 if (EngineCases.Replaces(steps)) { Row(name, "WRITTEN", $"another model made or opened in the Engine ({watch.Elapsed.TotalSeconds:0.0} s)"); Restore(); continue; }
                 if (dry) { Row(name, "CHANGED", ""); continue; }
                 var said = engine.SaveIntoOpenedFile() ?? "";
+                // A command that only reads (Ask.Never) but shows the model in other units (set_display_units): the values
+                // are converted for the view only, and the file, in its own units, must take nothing (0.4.115 test:
+                // temperature=F read as a silent drop). As EngineCases answers such a case.
+                if (EngineCases.ReadsOnly(steps)) { if (said.Contains("already holds")) Row(name, "WRITTEN", $"shown only: the file keeps its own units and took nothing ({watch.Elapsed.TotalSeconds:0.0} s)"); else Row(name, "FAILED", "a command that only reads wrote into the .EDB: " + said); continue; }
                 if (said.Contains("already holds")) Row(name, "FAILED", $"silent drop: the Engine model changed but nothing was written into the .EDB: {Changed(before, now)} ({watch.Elapsed.TotalSeconds:0.0} s)");
                 else Row(name, "WRITTEN", $"{said} ({watch.Elapsed.TotalSeconds:0.0} s)");
             }

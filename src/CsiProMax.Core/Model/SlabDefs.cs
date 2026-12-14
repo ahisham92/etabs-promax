@@ -823,6 +823,11 @@ public static class SlabDefs
         if (i.Length < 2 || j.Length < 2 || !double.IsFinite(i[0] + i[1] + j[0] + j[1])) throw new ArgumentException("A null line goes from [x, y] to [x, y].");
         if (Math.Abs(i[0] - j[0]) + Math.Abs(i[1] - j[1]) < 1e-9) throw new ArgumentException("The null line's two ends are at the same place.");
         if (m.Lines.Exists(l => l.Label == name)) throw new ArgumentException($"There is already a line '{name}' (a beam, column or brace); give the null line another name.");
+        // The same null line given again (a release changed on it, the same ends in the same order) stays as it is, with every assignment
+        // the file gave it: drawn anew it lost them, and the save into the .EDB refused the line's output stations and
+        // other assignments as changes (0.4.115 every-option test, set_slab_line_release moment_right).
+        if (NullLines(m).Find(n => n.Name == name && n.Story == story) is { } same && Near(same.I, i) && Near(same.J, j))
+            return same;
         // ETABS deletes a line drawn on top of another one, and stops opening the .e2k on a "Log" window to say so
         // ("Following line(s) were duplicated and will be deleted in this model", 0.4.58 full field test).
         if (OnTop(m, name, story, i, j) is { } under)

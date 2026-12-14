@@ -1206,17 +1206,8 @@ public static partial class EdbSave
             var (n, s0) = (sp.Name, start);
             Do($"add wall auto select list {n} of {string.Join(", ", walls)}", e => e.AddWallAutoSelectList(n, s0, walls));
         }
-        // A plain slab property the file has, given another thickness (define_shell_section with "was", every-button test
-        // 2026-12-06: CPM-S170 0.18 -> 0.19): the three thicknesses a new slab of that thickness has (AddSlabProperty).
-        foreach (var sp in now.ShellSections)
-            if (was.ShellSections.Find(w => w.Name == sp.Name) is { } old && old.Get("PROPTYPE") == "Slab" && old.Get("SLABTYPE") == "Slab"
-                && sp.Number("SLABTHICKNESS") is { } t && old.Number("SLABTHICKNESS") is { } t0 && t != t0 && t > 0
-                && Without(sp.Lines, "SLABTHICKNESS") == Without(old.Lines, "SLABTHICKNESS"))
-            {
-                var spn = sp.Name;
-                Do($"slab property {spn} thickness {N(t)}", e => e.SetSlabThickness(spn, t));
-            }
-        static string Without(List<List<string>> lines, string key) => string.Join("\n", lines.Select(l => string.Join(" ", l.Where((_, i) => !(i < l.Count && (l[i] == key || i > 0 && l[i - 1] == key))))));
+        // A slab property the file has, changed in place (thickness, modelling type, material, one-way load, modifiers).
+        SlabPropertyChanges(was, now, Do);
         foreach (var x in Enumerable.Reverse(was.ShellSections).Where(x => now.ShellSections.All(w => w.Name != x.Name))) Delete(5, $"delete shell property {x.Name}", e => e.DeleteShellProperty(x.Name));
 
         // Story heights.
@@ -2291,7 +2282,31 @@ public static partial class EdbSave
             Do($"add strip {sname} on {story}", e => e.AddStrip(sname, JointOf(e, qa) ?? throw new InvalidDataException($"The model has no joint {qa} at {story}."),
                 JointOf(e, qb) ?? throw new InvalidDataException($"The model has no joint {qb} at {story}."), wa, wb));
             takenLines.Add(head.Text); takenLines.Add(tail[0].Text);
-            foreach (var o in engineOnly.Where(x => x.Words.Count > 1 && x.Words[0] == "SLABSTRIPDESIGNOVERWRITES" && x.Words[1] == head.Words[1])) takenLines.Add(o.Text);
+        }
+        // A strip the Engine took off (define_strip delete, 0.4.115 every-option test): its two lines and its overwrites.
+        foreach (var head in lineDiffs.Where(d => d.StartsWith("only in the file: ", StringComparison.Ordinal)).Select(d => (Text: d, Words: E2kText.Tokenize(d["only in the file: ".Length..])))
+                     .Where(x => x.Words.Count > 2 && x.Words[0] == "STRIP" && E2kText.Value(x.Words, "NUMSEGS") == "1" && !Lines(now).Keys.Any(l => l.StartsWith("STRIP " + x.Words[1] + " ", StringComparison.Ordinal))).ToList())
+        {
+            var sname = Uq(head.Words[1]);
+            Do($"strip {sname} taken off", e => e.RemoveStrip(sname));
+            foreach (var d in lineDiffs.Where(d => d.StartsWith("only in the file: ", StringComparison.Ordinal) && E2kText.Tokenize(d["only in the file: ".Length..]) is [ "STRIP" or "SLABSTRIPDESIGNOVERWRITES", var n, .. ] && n == head.Words[1])) takenLines.Add(d);
+        }
+        // A strip's design overwrites (Concrete Slab Design Overwrites - Strip Based): its layer, live load reduction
+        // factor and rebar material, the values the saves show (edits3 199: RLLF 1 -> 0.8 in field 37; the run copy's FY
+        // 550 and 00-base's A615Gr60 in field 14; the 23.2 save of A36's 114 layer B strips: field 2 = 2). Design type
+        // Column, design Yes, PT not ignored and covers from the preferences are the only values any save holds, so
+        // another one stays unwritten and the read back names it (0.4.115 every-option test: define_strip layer=B,
+        // rebar_material, llrf).
+        foreach (var ow in engineOnly.Where(x => x.Words.Count > 2 && x.Words[0] == "SLABSTRIPDESIGNOVERWRITES").ToList())
+        {
+            var w = ow.Words;
+            if (E2kText.Value(w, "DESIGNTYPE") is not "Column" || E2kText.Value(w, "DESIGN") is not "Yes" || E2kText.Value(w, "IGNOREPT") is not "No"
+                || E2kText.Value(w, "COVERTYPE") is not "Preferences" || E2kText.Value(w, "LAYER") is not ("A" or "B")
+                || Number(w, "RLLF") is not { } rllf || E2kText.Value(w, "REBARMAT") is not { } mat) continue;
+            var (sname, layerB, material) = (Uq(w[1]), E2kText.Value(w, "LAYER") == "B", mat);
+            Do($"strip {sname}: design overwrites (layer {(layerB ? "B" : "A")}, LLRF {N(rllf)}, rebar {material})", e => e.SetStripOverwrites(sname, layerB, rllf, material));
+            takenLines.Add(ow.Text);
+            foreach (var old in lineDiffs.Where(d => d.StartsWith("only in the file: ", StringComparison.Ordinal) && E2kText.Tokenize(d["only in the file: ".Length..]) is [ "SLABSTRIPDESIGNOVERWRITES", var n, .. ] && n == w[1])) takenLines.Add(old);
         }
         // A frame's auto hinge (ASCE 41-17, concrete): as edits4 410 and 410b proved, several on one frame as N04 did.
         foreach (var grp in engineOnly.Where(x => x.Words.Count > 3 && x.Words[0] == "HINGEASSIGN").GroupBy(x => (Uq(x.Words[1]), Uq(x.Words[2]))).ToList())
