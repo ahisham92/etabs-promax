@@ -50,8 +50,10 @@ static class ToolProgramsTests
             foreach (var t in etabsOnly) Check(!ToolPrograms.Has(ProgramOptions.Sap2000, t) && ToolPrograms.Has(ProgramOptions.Etabs, t), t + " is not hidden on SAP2000 only");
             foreach (var t in new[] { "define_constraint", "assign_joint_constraint", "define_lane", "define_vehicle", "define_vehicle_class", "define_moving_case" })
                 Check(!ToolPrograms.Has(ProgramOptions.Etabs, t) && ToolPrograms.Has(ProgramOptions.Sap2000, t), t + " is not SAP2000's own");
-            // SAP2000 26.3 has curved frames, Quick Draw Area and links of its own (PC 2026-12-06): not hidden.
-            foreach (var t in new[] { "set_curve", "quick_area_around_point", "add_links", "define_table_rows" })
+            // SAP2000 26.3 has curved frames and Quick Draw Area of its own (PC 2026-12-06): not hidden. Its links are drawn with
+            // draw_sap_object, so ETABS's add_links, assign_links and edit_links are hidden there (2026-12-14).
+            foreach (var t in new[] { "add_links", "assign_links", "edit_links" }) Check(!ToolPrograms.Has(ProgramOptions.Sap2000, t), t + " is offered on SAP2000");
+            foreach (var t in new[] { "set_curve", "quick_area_around_point", "define_table_rows" })
                 Check(ToolPrograms.Has(ProgramOptions.Sap2000, t), t + " was hidden on SAP2000");
             Check(ToolPrograms.Has("", "add_wall_openings") && !ToolPrograms.Has("", "define_constraint"), "a model with no program set is an ETABS model");
         });

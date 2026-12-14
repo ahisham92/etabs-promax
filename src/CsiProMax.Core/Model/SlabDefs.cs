@@ -592,7 +592,8 @@ public static class SlabDefs
             var ow = Rows(m, StripOverwrites, "SLABSTRIPDESIGNOVERWRITES").FirstOrDefault(o => Is(o, key.Name, key.Story));
             var layer = ow is null ? Guess(key.Name) : Value(ow, "LAYER") ?? Guess(key.Name);
             list.Add(new Strip(key.Name, key.Story, layer, plan, wl, wr,
-                ow is null ? "Column" : Value(ow, "DESIGNTYPE") ?? "Column",
+                // No DESIGNTYPE word with DESIGN "No" is No Design (ETABS 23.2's S1, CPM-SA, 2026-12-14).
+                ow is null ? "Column" : Value(ow, "DESIGNTYPE") ?? (string.Equals(Value(ow, "DESIGN"), "No", StringComparison.OrdinalIgnoreCase) ? "No Design" : "Column"),
                 ow is null || !string.Equals(Value(ow, "DESIGN"), "No", StringComparison.OrdinalIgnoreCase),
                 ow is not null && string.Equals(Value(ow, "IGNOREPT"), "Yes", StringComparison.OrdinalIgnoreCase),
                 ow is null ? "" : Value(ow, "REBARMAT") ?? "", ow is null ? 1 : D(ow, "RLLF", 1)));
@@ -624,24 +625,39 @@ public static class SlabDefs
             ?? throw new ArgumentException($"The strip design type is one of {string.Join(", ", StripDesignTypes)}.");
         if (rebarMaterial.Length > 0 && m.Materials.Find(x => x.Name == rebarMaterial) is null) throw new ArgumentException($"There is no material '{rebarMaterial}'.");
         if (!(llrf > 0 && llrf <= 1)) throw new ArgumentException("The live load reduction factor is more than 0 and at most 1.");
+        // A strip defined again keeps its place in the list, as ETABS keeps a strip whose overwrites change: moved to the
+        // end, the same strip read as a change with nothing to save (every-option test 2026-12-14, define_strip design).
+        int Place(string heading, string word) => Find(m, heading)?.Lines.FindIndex(l => Tokenize(l) is { Count: > 1 } t && t[0] == word && Unquote(t[1]) == name) ?? -1;
+        var (gAt, oAt) = (Place(StripGeometry, "STRIP"), Place(StripOverwrites, "SLABSTRIPDESIGNOVERWRITES"));
         DeleteStripRows(m, name);
         m.Extras?.Strips.RemoveAll(s => s.Name == name);
         if (m.Extras is not null) ExtrasDefs.Tidy(m);
         var names = points.Select(p => m.PointAt(p[0], p[1]).Name).ToList();
         var g = Section(m, StripGeometry).Lines;
-        g.Add(Line(["STRIP", Quote(name), "STORY", Quote(story), "NUMSEGS", (names.Count - 1).ToString(CultureInfo.InvariantCulture), "POINT", Quote(names[0]), "WALEFT", N(left), "WARIGHT", N(right), "AUTOWIDEN", Quote("No")]));
+        var rows = new List<string> { Line(["STRIP", Quote(name), "STORY", Quote(story), "NUMSEGS", (names.Count - 1).ToString(CultureInfo.InvariantCulture), "POINT", Quote(names[0]), "WALEFT", N(left), "WARIGHT", N(right), "AUTOWIDEN", Quote("No")]) };
         for (var i = 1; i < names.Count; i++)
         {
             // The end of a segment; where another segment starts there too, its start widths follow (the same widths).
             var row = new List<string> { "STRIP", Quote(name), "STORY", Quote(story), "POINT", Quote(names[i]), "WBLEFT", N(left), "WBRIGHT", N(right) };
             if (i < names.Count - 1) row.AddRange(["WALEFT", N(left), "WARIGHT", N(right)]);
-            g.Add(Line(row));
+            rows.Add(Line(row));
         }
+        g.InsertRange(gAt >= 0 && gAt <= g.Count ? gAt : g.Count, rows);
         var rebar = rebarMaterial.Length > 0 ? rebarMaterial : m.Materials.FirstOrDefault(x => x.Type.Equals("Rebar", StringComparison.OrdinalIgnoreCase))?.Name ?? "";
-        var ow = new List<string> { "SLABSTRIPDESIGNOVERWRITES", Quote(name), Quote(story), "LAYER", Quote(layer), "DESIGNTYPE", Quote(designType), "RLLF", N(llrf), "DESIGN", Quote(design ? "Yes" : "No"), "IGNOREPT", Quote(ignorePT ? "Yes" : "No") };
+        // No Design is a strip not designed whose line has no DESIGNTYPE word: ETABS 23.2 wrote CPM-SA (sent No Design,
+        // Design No) as LAYER "A" RLLF 1 DESIGN "No" REBARMAT (S1, 2026-12-14).
+        var noDesign = designType == "No Design";
+        if (noDesign) design = false;
+        var ow = new List<string> { "SLABSTRIPDESIGNOVERWRITES", Quote(name), Quote(story), "LAYER", Quote(layer) };
+        if (!noDesign) ow.AddRange(["DESIGNTYPE", Quote(designType)]);
+        ow.AddRange(["RLLF", N(llrf), "DESIGN", Quote(design ? "Yes" : "No")]);
+        // A strip not designed has no IGNOREPT word: ETABS 23.2 wrote CPM-ST3 (Design No, Ignore PT Yes) as DESIGN "No"
+        // and REBARMAT next (tonight's E2, 2026-12-14).
+        if (design) ow.AddRange(["IGNOREPT", Quote(ignorePT ? "Yes" : "No")]);
         if (rebar.Length > 0) ow.AddRange(["REBARMAT", Quote(rebar)]);
         ow.AddRange(["COVERTYPE", Quote("Preferences")]);
-        Section(m, StripOverwrites).Lines.Add(Line(ow));
+        var o = Section(m, StripOverwrites).Lines;
+        o.Insert(oAt >= 0 && oAt <= o.Count ? oAt : o.Count, Line(ow));
         return Strips(m).First(s => s.Name == name);
     }
 

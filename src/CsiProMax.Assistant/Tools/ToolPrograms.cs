@@ -92,9 +92,11 @@ public static class ToolPrograms
         // ETABS's and SAP2000's own items that answered "these objects are ETABS's own" or that SAFE 20 has no form for:
         // links, braces (SAFE 20's frames are beams and columns, docs/SAFE-HANDOFF.md), Quick Draw Area and code lateral
         // loads (ProgramTools.Chat gives SAFE no lateral tools). Hidden on a SAFE model (SAFE every-command test, Ehab 2026-12-07).
-        ["add_links"] = new([Etabs, Sap], "link objects", new Dictionary<string, string> { [Safe] = "support a slab or beam on springs instead (define_spring, assign_joint_data / assign_shell_data spring)" }),
-        ["assign_links"] = new([Etabs, Sap], "link objects"),
-        ["edit_links"] = new([Etabs, Sap], "link objects"),
+        // SAP2000 draws its links with its own Draw 2 Joint / 1 Joint Link (draw_sap_object); these ETABS link tools only said so,
+        // and the every-command test counted each as a failure (0.4.115 rerun on P01 and D19011, Ahmed 2026-12-14).
+        ["add_links"] = new([Etabs], "link objects", new Dictionary<string, string> { [Safe] = "support a slab or beam on springs instead (define_spring, assign_joint_data / assign_shell_data spring)", [Sap] = "draw SAP2000 links with draw_sap_object (kind link, with a link property from define_link) and change them with assign_sap_object_data or reverse_objects (kind link)" }),
+        ["assign_links"] = new([Etabs], "link objects", new Dictionary<string, string> { [Sap] = "draw SAP2000 links with draw_sap_object (kind link, with a link property from define_link) and change them with assign_sap_object_data or reverse_objects (kind link)" }),
+        ["edit_links"] = new([Etabs], "link objects", new Dictionary<string, string> { [Sap] = "draw SAP2000 links with draw_sap_object (kind link, with a link property from define_link) and change them with assign_sap_object_data or reverse_objects (kind link)" }),
         ["define_link"] = new([Etabs, Sap], "link properties"),
         ["add_braces"] = new([Etabs, Sap], "braces", new Dictionary<string, string> { [Safe] = "its frames are beams and columns (add_beams, add_columns)" }),
         ["quick_area_around_point"] = new([Etabs, Sap], "Quick Draw Area around a point", new Dictionary<string, string> { [Safe] = "draw the slab by its corners (add_slabs)" }),

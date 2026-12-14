@@ -369,19 +369,19 @@ public sealed partial class EdbEdits
         Changed();
     }
 
-    /// <summary>Takes a strip off: the last of the list, its record and its two joints' links to it, the exact undoing
-    /// of AddStrip (edits3 121 with CSA1 taken off is 120 again). A strip before others would renumber them, which no
-    /// save showed, so it is refused.</summary>
+    /// <summary>Takes a strip off: its record and its two joints' links to it, the exact undoing of AddStrip for the
+    /// last one (edits3 121 with CSA1 taken off is 120 again); a strip before others renumbers theirs (EdbEdits.Strips,
+    /// tonight's E4).</summary>
     public void RemoveStrip(string name)
     {
         var strips = List(ObjectsSection, StripList, "strips");
         var at = strips.FindIndex(s => s.Field("Name")?.Text == name);
         if (at < 0) throw new InvalidDataException($"The file has no strip {name}.");
-        if (at != strips.Count - 1) throw Refused($"taking off strip {name} before others, which would renumber them");
         var joints = List(ObjectsSection, JointList, "joints");
         foreach (var j in strips[at].Items![6].Items ?? [])
-            if (j.Number >= 1 && j.Number <= joints.Count) Disconnect(joints[(int)j.Number - 1], StripObject, at + 1);
+            if (j.Number >= 1 && j.Number <= joints.Count) DisconnectStrip(joints[(int)j.Number - 1], at + 1);
         strips.RemoveAt(at);
+        RenumberStrips(joints, at + 1);
         Changed();
     }
 
@@ -389,7 +389,9 @@ public sealed partial class EdbEdits
     /// edits3 199 set 0.8) and its rebar material (field 14, its place in the material list from 1). A layer B strip's
     /// two covers (fields 19 and 20) sit one bar below layer A's: every one of the 114 layer B strips of A36 as ETABS
     /// 23.2 saved it (0.064 m) is its layer A twin's (0.048 m) plus the preferences' bar (16 mm).</summary>
-    public void SetStripOverwrites(string name, bool layerB, double llrf, string rebarMaterial)
+    public void SetStripOverwrites(string name, bool layerB, double llrf, string rebarMaterial) => SetStripOverwrites(name, layerB, llrf, rebarMaterial, "Column", true);
+
+    public void SetStripOverwrites(string name, bool layerB, double llrf, string rebarMaterial, string designType, bool design, bool ignorePT = false)
     {
         var strips = List(ObjectsSection, StripList, "strips");
         var strip = strips.FirstOrDefault(s => s.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The file has no strip {name}.");
@@ -411,6 +413,7 @@ public sealed partial class EdbEdits
         }
         SetDouble(f[37], llrf);
         f[14].Number = at + 1;
+        SetStripDesign(f, name, designType, design, ignorePT);
         Changed();
     }
 

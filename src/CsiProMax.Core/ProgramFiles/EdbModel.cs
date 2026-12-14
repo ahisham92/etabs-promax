@@ -151,6 +151,7 @@ public static partial class EdbModel
             Links();
             PanelZones();
             PointSprings();
+            LineSprings();
             AreaSprings();
             NamedSets();
             PierSpandrelNames();
@@ -810,6 +811,22 @@ public static partial class EdbModel
                 Line("POINTSPRING", name, "NONLINEARSPECOPTION", Q("LINKS"), "UZ", "0");
                 foreach (var link in p.Field("Links")!.Items ?? [])
                     Line("POINTSPRING", name, "LINKPROP", Q(I(link, 0) > 0 && I(link, 0) <= links.Count ? links[(int)I(link, 0) - 1] : ""), "AXIALDIR", Q("+Z"), "ANGLE", N(D(link, 6)));
+            }
+        }
+
+        /// <summary>Line spring properties (section 2's eighth list) with a U3 stiffness alone, as SAFE 20.1 saved its own
+        /// CPM-LS1 (U3 in field 10, Ehab's line-spring.FDB, 2026-12-14). A record whose other stiffness fields are set is
+        /// left out as before: which of them is U1, U2 or R1 no save shows yet.</summary>
+        void LineSprings()
+        {
+            var all = Records(s2, 11).Where(r => r.Class == "LineSpringProperty" && r.Format == 3 && D(r, 7) == 0 && D(r, 9) == 0 && D(r, 11) == 0).ToList();
+            if (all.Count == 0) return;
+            Heading("LINE SPRING PROPERTIES");
+            foreach (var r in all)
+            {
+                var words = new List<string> { "LINESPRING", Q(r.Field("Name")!.Text) };
+                if (D(r, 10) != 0) words.AddRange(["U3", N(D(r, 10))]);
+                Line([.. words]);
             }
         }
 

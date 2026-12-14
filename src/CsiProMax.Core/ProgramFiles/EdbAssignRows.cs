@@ -35,6 +35,7 @@ public static partial class EdbModel
         /// <summary>Each object's rows of <see cref="RecordTables"/> from its record. Call after <see cref="Write"/>.</summary>
         public void PutAssignRows(StructuralModel model)
         {
+            PutSpandrelRows(model);
             void Put(Assign? a, string table, Dictionary<string, string>? row)
             {
                 if (a is null || row is null || row.Count == 0) return;
