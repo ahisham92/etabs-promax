@@ -116,6 +116,7 @@ public static partial class EdbSave
         RowPatterns(target);
         HingesInFile(file, before, target);
         LoadSetLines(target);
+        var wallReverses = WallReverses(file, before, target, names); // Reverse Wall Local 3 Axis (G03, E6)
         refused.AddRange(TableRowRefusals(before, target));
         refused.AddRange(GeometryRefusals(before, target));
         // Joint constraints and moving loads are SAP2000's own (kept while the model was made for it): no ETABS input.
@@ -360,6 +361,7 @@ public static partial class EdbSave
             plan.Insert(0, (what, e => { e.NewLabel = r.To; e.ReverseFrame(unique); e.NewLabel = null; }));
             edits.Insert(0, what);
         }
+        WallReversePlan(wallReverses, plan, edits);
         if (lineStandIns.Count + areaStandIns.Count > 0)
         {
             var (ls, ars) = (lineStandIns.ToDictionary(x => x.Value, x => x.Key), areaStandIns.ToDictionary(x => x.Value, x => x.Key));
@@ -406,6 +408,7 @@ public static partial class EdbSave
             }
         }
         if (refused.Count > 0) return new Result(false, edits, refused);
+        WallReverseLabels(wallReverses, target);
         var bytes = model.Write();
 
         // The proof: the written file, read back, is the Engine's model.

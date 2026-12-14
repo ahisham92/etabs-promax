@@ -1217,6 +1217,15 @@ static partial class EdbEditsTests
             Check(points.Count == 10 && points[6].Items![1].Text == "7" && points[6].Field("Selected")!.Number == 1 && List(again, 3, 8)[0].Items![1].Text == "A1", "plan points 7 to 10 and bay A1");
             Refused(() => new EdbEdits(again).AddWall(["7", "8", "1", "2"], "Wall1"), "bottom, bottom, top, top", "corners in another order");
             Refused(() => new EdbEdits(again).AddOpening([(2000, 2000), (4000, 2000), (4000, 4000), (2000, 4000)], 3000), "which is there already", "an opening on plan points used already");
+            // Reverse Wall Local 3 Axis, as ETABS 23.2 saved G03 (2026-12-14): W1 becomes W2, corners swapped in pairs.
+            Check(new EdbEdits(again).ReverseWall("2") == "W2", "the reversed wall's bay is W2");
+            var rev = Open(again.Write());
+            var rw = List(rev, 4, 2)[1].Items!;
+            var ax = rw[20].Items!.Select(v => v.Double).ToArray();
+            Check(Numbers(rw[6]) == "8 7 1 2" && ax[0] == -1 && ax[5] == 1 && ax[7] == 1 && double.IsNegative(ax[8]) && !double.IsNegative(ax[6]), "joints 8 7 1 2, axes -1 0 0 0 0 1 0 1 -0 as G03: " + string.Join(" ", ax));
+            var rb = List(rev, 3, 6);
+            Check(rb.Count == 1 && rb[0].Items![1].Text == "W2" && Numbers(rb[0].Items![5]) == "2 1 1 2" && Numbers(rb[0].Items![6]) == "1 1 0 0" && rw[2].Number == 1, "bay W2 over plan points 2 and 1");
+            Refused(() => new EdbEdits(rev).ReverseWall("3"), "not a wall", "an opening reversed");
         });
 
         yield return ("EDB edits (series 3): a beam's moment release, end offsets, mesh segments and open structure wind", () =>
