@@ -2360,7 +2360,8 @@ public sealed partial class EdbEdits
             if (type != TendonType) throw Refused($"tendon section {name} in {material}, which is not a tendon material");
             copy.Field("Material")!.Number = number;
         }
-        copy.Field("Color")!.Number = NewColour;
+        // SAFE 20.1 gave its own CPM-T1 yellow, as its Tendon1 (tendon-prop.FDB, Ehab 2026-12-14); ETABS a colour of its own.
+        copy.Field("Color")!.Number = IsSafe20 ? Safe20TendonColour : NewColour;
         // Notes as ETABS 23.2 kept them in L05 of batch L (CPM-TEN2 "cpm").
         SetText(copy.Field("Notes")!, notes ?? "");
         list.Add(copy);
@@ -2504,6 +2505,9 @@ public sealed partial class EdbEdits
 
     /// <summary>The colour SAFE 20.1 gave the first spring defined in a model (CPM-PS1, 2026-12-06).</summary>
     const long Safe20SpringColour = 16776960;
+
+    /// <summary>The colour SAFE 20.1 gave a tendon section it made itself (CPM-T1, tendon-prop.FDB, Ehab 2026-12-14).</summary>
+    const long Safe20TendonColour = 16776960;
 
     /// <summary>A SAFE 20.1 file (file format 19.16), whose definitions SAFE 20.1 writes in older formats than ETABS 23.2.</summary>
     internal bool IsSafe20 => Model.File.Program.StartsWith("SAFE", StringComparison.Ordinal) && Model.Version == Safe20Format;
