@@ -460,6 +460,42 @@ static class EdbEditsTests
             Refused(() => new EdbEdits(after).DeleteMaterial("5000Psi"), "which frame section COL400 uses", "5000Psi, which the sections use");
         });
 
+        // E6 of pc-captures/tonight (ETABS 23.2, 2026-12-14): Define > Load Cases' up arrow moved Modal from third to first;
+        // the case records moved, each CaseIndex became its new place, and each case's kind was filled (Dead 1, Live 3,
+        // Modal 8). Places that name a case (a combination's, an initial case) move with it, as DeleteLoadCase does.
+        yield return ("EDB edits: the load case order moves the case records as ETABS 23.2 did in E6, with every place that names a case", () =>
+        {
+            var m = Open(Model());
+            var edits = new EdbEdits(m);
+            edits.AddLoadPattern("P1", 3);
+            edits.AddLoadPattern("P2", 3);
+            edits.AddCombination("CP2", [("P2", 1)]);
+            var back = Open(m.Write());
+            // Case P2 starting from case P1 stands for a case that names another by its place.
+            var before = List(back, 6, 3);
+            var names = before.Select(c => c.Items![0].Text).ToList();
+            var p1 = names.IndexOf("P1") + 1;
+            before[names.IndexOf("P2")].Items![8].Number = p1;
+            back = Open(back.Write());
+            var order = new List<string> { "P2" };
+            order.AddRange(names.Where(n => n != "P2"));
+            new EdbEdits(back).OrderLoadCases(order);
+            var after = Open(back.Write());
+            var cases = List(after, 6, 3);
+            Check(string.Join(" ", cases.Select(c => c.Items![0].Text)) == string.Join(" ", order), "the cases in the new order");
+            Check(cases.All(c => c.Field("CaseIndex")!.Number == cases.IndexOf(c)), "each CaseIndex is its new place");
+            var nowP1 = cases.FindIndex(c => c.Items![0].Text == "P1") + 1;
+            Check(cases[0].Items![8].Number == nowP1, "P2 still starts from P1, at its new place");
+            var cp2 = after.Section(6).Items![5].Items![0];
+            Check(cp2.Items![6].Items![0].Items![1].Number == 1, "CP2 takes P2 at place 1");
+            // The sample's cases carry no hysteretic damping record (field 46 empty), so their kind is not there to fill;
+            // where one is 0, a case of a pattern gets the pattern's type (Dead 1), as E6 has it.
+            var kinds = cases.Select(c => c.Items is { Count: > 46 } ci ? ci[46].Field("CaseKind") : null).Where(k => k is not null).ToList();
+            Check(kinds.All(k => k!.Number != 0), "a case's kind left at 0");
+            new EdbEdits(after).OrderLoadCases(order);
+            Check(Open(after.Write()).Write().AsSpan().SequenceEqual(after.Write()), "the same order again changes nothing");
+        });
+
         // F1-F5 of 2026-12-05 (ETABS 23.2 on the PC): deleting P1 of P1, P2 moved P2's area and frame loads, the mass
         // source's P2 and EQX's automatic load down one; deleting C1 moved C3 = C2 x1 to combination 1.
         yield return ("EDB edits: deleting a pattern with loads and mass after it, and a combination a later one takes, move them as ETABS does", () =>

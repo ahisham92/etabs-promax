@@ -1266,6 +1266,16 @@ public static partial class EdbSave
                 Do($"load case {cn}: constant damping {E2kText.Number(rd)}", e => e.SetCaseModalDamping(cn, rd));
             }
         foreach (var c in Enumerable.Reverse(was.LoadCases).Where(c => now.LoadCases.All(w => w.Name != c.Name))) Delete(2, $"delete load case {c.Name}", e => e.DeleteLoadCase(c.Name));
+        // The cases' order (Define > Load Cases, its up and down arrows; E6 of 2026-12-14): when the cases both models
+        // have come in another order, the file's case records are put in the Engine's order.
+        {
+            var caseOrder = now.LoadCases.Select(c => c.Name).Where(n => was.LoadCases.Any(w => w.Name == n)).ToList();
+            if (!caseOrder.SequenceEqual(was.LoadCases.Select(c => c.Name).Where(n => now.LoadCases.Any(x => x.Name == n))))
+            {
+                var order = now.LoadCases.Select(c => c.Name).ToList();
+                Do($"load case order {string.Join(", ", order)}", e => e.OrderLoadCases(order));
+            }
+        }
 
         // New objects: beams and columns, floors and walls, each with the Engine's own label and the section it has.
         var newJoints = new Dictionary<(string, string), string>();
