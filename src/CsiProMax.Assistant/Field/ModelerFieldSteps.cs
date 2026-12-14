@@ -1055,6 +1055,11 @@ public static class ModelerFieldSteps
         ctx.Tool("write_export_file", $$"""{"path":{{Q(obj)}},"text":"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n"}""", a =>
             FieldContext.Expect(File.Exists(obj) && File.ReadAllText(obj).Contains("f 1 2 3", StringComparison.Ordinal), "the .obj was not written: " + a.ToJsonString()), "tool write_export_file writes the page's geometry file");
         ctx.Refused("write_export_file", $$"""{"path":{{Q(Path.Combine(ctx.Folder, "CPM export check.exe"))}},"text":"x"}""", "writes only", "tool write_export_file says no to a file type it does not write");
+        // File > Capture Picture (ETABS 23.2 pictures BL-BQ, 2026-12-14): the picture written as given.
+        var bmp = Path.Combine(ctx.Folder, "CPM capture check.bmp");
+        ctx.Tool("write_picture_file", $$"""{"path":{{Q(bmp)}},"base64":"Qk0AAA=="}""", a =>
+            FieldContext.Expect(File.Exists(bmp) && File.ReadAllBytes(bmp).Length == 4, "the picture was not written: " + a.ToJsonString()), "tool write_picture_file writes the captured picture");
+        ctx.Refused("write_picture_file", $$"""{"path":{{Q(Path.Combine(ctx.Folder, "CPM capture check.exe"))}},"base64":"AA=="}""", "writes only", "tool write_picture_file says no to a file type it does not write");
     }
 
     private static void Tables(FieldContext ctx, OfflineEtabs modeler)

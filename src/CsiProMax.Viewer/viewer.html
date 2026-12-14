@@ -28805,7 +28805,245 @@ async function etfSdnf() { hmSay("File > Export > Steel Detailing Neutral File: 
 async function etfReport(kind) { hmSay("File > Create Report: this ETABS form is not in the Engine yet (" + kind + ").", true); }
 
 // ==== etf block: Capture Picture (pictures BL-BQ) ====
-async function etfCapture(kind) { hmSay("File > Capture Picture: this ETABS form is not in the Engine yet (" + kind + ").", true); }
+// File > Capture Picture, as ETABS 23.2 has it (pictures BL-BQ, as pictured on Ahmed's PC, 2026-11-28): Entire Screen,
+// Main Window, Current Window w/ and w/o Titlebar go to Windows' "Save Picture As" with ETABS's picture types, "All
+// Picture Files" shown first and the model's name .bmp in the model's folder; Current Window as Enhanced Metafile,
+// DXF/DWG and PDF each to their own save box with their one type. The picture is taken when the item is clicked,
+// before the save box opens. Entire Screen and Main Window are taken by the Engine's own window (Windows only); the
+// current window is the active view, its caption drawn above it for "w/ Titlebar".
+const etfPicTypes = [["Bitmap Files (*.bmp,*.dib)", "*.bmp;*.dib"], ["JPEG (*.jpg,*.jpeg,*.jpe,*.jfif)", "*.jpg;*.jpeg;*.jpe;*.jfif"], ["GIF (*.gif)", "*.gif"],
+  ["TIFF (*.tif,*.tiff)", "*.tif;*.tiff"], ["PNG (*.png)", "*.png"],
+  // ETABS's own words: "gif" without "*." in the label (pictures BM and BN); the filter itself lists *.gif.
+  ["All Picture Files (*.bmp;*.dib;*.jpg;*.jpeg;*.jpe;*.jfif;gif;*.tif;*.tiff;*.png)", "*.bmp;*.dib;*.jpg;*.jpeg;*.jpe;*.jfif;*.gif;*.tif;*.tiff;*.png"], ["All Files (*.*)", "*.*"]];
+// Each item's save box: title, types, the default name's extension (as ETABS writes it), the type shown first (1-based).
+const etfCaptureBoxes = {
+  pic: ["Save Picture As", etfPicTypes, "bmp", 6],
+  emf: ["Save Enhanced Metafile As", [["Enhanced Metafile Files (*.emf)", "*.emf"]], "emf", 1],
+  dxf: ["Save AutoCAD .DXF/DWG File As", [["AutoCAD .DXF Files (*.DXF)", "*.DXF"]], "DXF", 1],
+  pdf: ["Save PDF File As", [["PDF Files (*.PDF)", "*.PDF"]], "PDF", 1],
+};
+async function etfCapture(kind) {
+  const box = etfCaptureBoxes[kind === "emf" || kind === "dxf" || kind === "pdf" ? kind : "pic"];
+  let canvas = null;
+  if (kind === "screen" || kind === "main") {
+    canvas = await etfHostPicture(kind === "screen" ? "screen" : "window");
+    if (!canvas) return;
+  } else if (kind !== "dxf") {
+    canvas = etfPaneCanvas(kind === "win");
+    if (!canvas) return hmSay("There is no view window to capture.", true);
+  }
+  const p = panes[active];
+  if (kind === "dxf" && !p) return hmSay("There is no view window to capture.", true);
+  const path = await etfCaptureSave(box);
+  if (!path) return;
+  const ext = (path.match(/\.([^.\\/]+)$/) || [, ""])[1].toLowerCase();
+  let args;
+  if (kind === "dxf") args = {path, text: etfViewDxf(p)};
+  else if (kind === "emf") args = {path, base64: etfB64(etfEmf(canvas))};
+  else if (kind === "pdf") args = {path, base64: etfB64(etfPdf(canvas))};
+  else args = {path, base64: etfPictureBytes(canvas, ext)};
+  const j = await hmRun("write_picture_file", args);
+  if (j.ok) hmSay("Saved " + ((j.result && j.result.saved) || path));
+  else hmSay(j.error || "The picture was not written.", true);
+}
+// Windows' save box with the item's title and types, or in a plain browser (and the field check) a box of the same
+// fields where the full path is typed. Resolves the path, or null when cancelled.
+async function etfCaptureSave(box) {
+  const [title, types, ext, index] = box, name = etfModelName() + "." + ext, folder = modelFolder();
+  const p = await hostPick({kind: "save", title, ext, filter: types.map(t => t[0] + "|" + t[1]).join("|"), folder, name, index});
+  if (p) return p.cancelled ? null : p.path;
+  return new Promise(done => {
+    let answered = false; const end = v => { if (!answered) { answered = true; done(v); } };
+    const d = dialog(title, `<div class="g2"><span>File name:</span><input id="ecN" style="min-width:420px" value="${esc(folder ? folder + "\\" + name : name)}">
+      <span>Save as type:</span><select id="ecT">${types.map((t, i) => `<option value="${i}"${i === index - 1 ? " selected" : ""}>${esc(t[0])}</option>`).join("")}</select></div>`,
+      [["Save", f => {
+        let v = q(f, "#ecN").value.trim().replace(/^"|"$/g, "");
+        if (!/^([a-z]:[\\/]|\\\\|\/)/i.test(v)) { formError(f, "Type the file's full path, as C:\\Folder\\" + name); return false; }
+        if (!/\.[^.\\/]+$/.test(v)) { const first = types[+q(f, "#ecT").value][1].split(";")[0].replace("*.", ""); v += "." + (first === "*" ? ext : first); }
+        end(v);
+      }], ["Cancel", () => end(null)]], {width: 600});
+    d.querySelector(".dt .x").addEventListener("click", () => end(null));
+  });
+}
+// Entire Screen or the Engine's window, as Windows shows it, from the Engine's own window; null (said) where there is none.
+async function etfHostPicture(what) {
+  let j = null;
+  try {
+    const r = await fetch("capture", {method: "POST", headers: {"Content-Type": "application/json", "X-CPM-View": "1"}, body: JSON.stringify({what}), cache: "no-store"});
+    if (r.ok) j = await r.json();
+  } catch (e) { j = null; }
+  if (!j || !j.ok || !j.png) { hmSay((j && j.error) || "Entire Screen and Main Window are taken by the Engine's own window on Windows; in a browser, use Current Window.", true); return null; }
+  const img = new Image(); img.src = "data:image/png;base64," + j.png;
+  try { await img.decode(); } catch (e) { hmSay("The picture could not be read.", true); return null; }
+  const c = document.createElement("canvas"); c.width = img.naturalWidth; c.height = img.naturalHeight;
+  c.getContext("2d").drawImage(img, 0, 0);
+  return c;
+}
+// The active view window as a picture: its drawing, on its own background, and with "w/ Titlebar" its caption above.
+function etfPaneCanvas(withTitle) {
+  const p = panes[active];
+  if (!p || !p.cv || !p.cv.width) return null;
+  const src = p.cv, k = src.width / Math.max(1, src.clientWidth), t = withTitle && p.title ? Math.round(p.title.offsetHeight * k) : 0;
+  const c = document.createElement("canvas"); c.width = src.width; c.height = src.height + t;
+  const g = c.getContext("2d");
+  const bg = getComputedStyle(p.hold).backgroundColor;
+  g.fillStyle = bg && bg !== "rgba(0, 0, 0, 0)" && bg !== "transparent" ? bg : "#fff"; g.fillRect(0, 0, c.width, c.height);
+  if (t) {
+    const cs = getComputedStyle(p.title), span = p.title.querySelector("span");
+    g.fillStyle = cs.backgroundColor || "#ddd"; g.fillRect(0, 0, c.width, t);
+    g.fillStyle = cs.color || "#000"; g.font = `${Math.round(parseFloat(cs.fontSize || "12") * k)}px ${cs.fontFamily || "Segoe UI, Arial"}`; g.textBaseline = "middle";
+    g.fillText((span ? span.textContent : p.title.textContent) || "", Math.round(20 * k), t / 2);
+  }
+  g.drawImage(src, 0, t);
+  return c;
+}
+const etfB64 = bytes => { let s = ""; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s); };
+// The picture in the file's type, by its extension: PNG and JPEG as the page draws them, BMP, GIF and TIFF written here.
+function etfPictureBytes(canvas, ext) {
+  if (/^(jpg|jpeg|jpe|jfif)$/.test(ext)) return etfJpeg(canvas).b64;
+  if (ext === "png") return canvas.toDataURL("image/png").split(",")[1];
+  const img = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
+  if (ext === "gif") return etfB64(etfGif(img));
+  if (ext === "tif" || ext === "tiff") return etfB64(etfTiff(img));
+  return etfB64(etfBmp(img));
+}
+function etfJpeg(canvas) {
+  // JPEG has no transparency: the picture on white.
+  const c = document.createElement("canvas"); c.width = canvas.width; c.height = canvas.height;
+  const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(canvas, 0, 0);
+  const b64 = c.toDataURL("image/jpeg", 0.92).split(",")[1], s = atob(b64), bytes = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) bytes[i] = s.charCodeAt(i);
+  return {b64, bytes};
+}
+// A 24-bit Windows bitmap (BITMAPFILEHEADER, BITMAPINFOHEADER, rows bottom up, each padded to 4 bytes), 96 dpi.
+function etfBmp(img) {
+  const w = img.width, h = img.height, row = (w * 3 + 3) & ~3, size = 54 + row * h, b = new Uint8Array(size), v = new DataView(b.buffer), px = img.data;
+  b[0] = 66; b[1] = 77; v.setUint32(2, size, true); v.setUint32(10, 54, true);
+  v.setUint32(14, 40, true); v.setInt32(18, w, true); v.setInt32(22, h, true); v.setUint16(26, 1, true); v.setUint16(28, 24, true);
+  v.setUint32(34, row * h, true); v.setInt32(38, 3780, true); v.setInt32(42, 3780, true);
+  for (let y = 0; y < h; y++) {
+    const o = 54 + (h - 1 - y) * row;
+    for (let x = 0; x < w; x++) { const i = (y * w + x) * 4, a = px[i + 3] / 255, m = c => Math.round(c * a + 255 * (1 - a)); b[o + x * 3] = m(px[i + 2]); b[o + x * 3 + 1] = m(px[i + 1]); b[o + x * 3 + 2] = m(px[i]); }
+  }
+  return b;
+}
+// Baseline TIFF: one strip of uncompressed 8-bit RGB, 96 dpi.
+function etfTiff(img) {
+  const w = img.width, h = img.height, n = 12, ifd = 8, extra = ifd + 2 + n * 12 + 4, data = extra + 6 + 16, b = new Uint8Array(data + w * h * 3), v = new DataView(b.buffer);
+  b[0] = 73; b[1] = 73; v.setUint16(2, 42, true); v.setUint32(4, ifd, true); v.setUint16(ifd, n, true);
+  const tags = [[256, 4, 1, w], [257, 4, 1, h], [258, 3, 3, extra], [259, 3, 1, 1], [262, 3, 1, 2], [273, 4, 1, data], [277, 3, 1, 3], [278, 4, 1, h],
+    [279, 4, 1, w * h * 3], [282, 5, 1, extra + 6], [283, 5, 1, extra + 14], [296, 3, 1, 2]];
+  tags.forEach(([tag, type, count, value], i) => {
+    const o = ifd + 2 + i * 12; v.setUint16(o, tag, true); v.setUint16(o + 2, type, true); v.setUint32(o + 4, count, true);
+    if (type === 3 && count === 1) v.setUint16(o + 8, value, true); else v.setUint32(o + 8, value, true);
+  });
+  v.setUint32(ifd + 2 + n * 12, 0, true);
+  v.setUint16(extra, 8, true); v.setUint16(extra + 2, 8, true); v.setUint16(extra + 4, 8, true);
+  v.setUint32(extra + 6, 96, true); v.setUint32(extra + 10, 1, true); v.setUint32(extra + 14, 96, true); v.setUint32(extra + 18, 1, true);
+  const px = img.data;
+  for (let i = 0, o = data; i < w * h; i++, o += 3) { const a = px[i * 4 + 3] / 255, m = c => Math.round(c * a + 255 * (1 - a)); b[o] = m(px[i * 4]); b[o + 1] = m(px[i * 4 + 1]); b[o + 2] = m(px[i * 4 + 2]); }
+  return b;
+}
+// GIF89a: the picture's own colours when it has 256 or fewer (a view's drawing has few), else a 6x6x6 colour cube; LZW.
+function etfGif(img) {
+  const w = img.width, h = img.height, px = img.data, idx = new Uint8Array(w * h), map = new Map(), pal = [];
+  const rgb = i => { const a = px[i + 3] / 255, m = c => Math.round(c * a + 255 * (1 - a)); return [m(px[i]), m(px[i + 1]), m(px[i + 2])]; };
+  let exact = true;
+  for (let i = 0; i < w * h; i++) {
+    const c = rgb(i * 4), key = (c[0] << 16) | (c[1] << 8) | c[2];
+    let k = map.get(key);
+    if (k === undefined) { if (pal.length >= 256) { exact = false; break; } k = pal.length; map.set(key, k); pal.push(c); }
+    idx[i] = k;
+  }
+  if (!exact) {
+    pal.length = 0;
+    for (let r = 0; r < 6; r++) for (let g = 0; g < 6; g++) for (let bl = 0; bl < 6; bl++) pal.push([r * 51, g * 51, bl * 51]);
+    for (let i = 0; i < w * h; i++) { const c = rgb(i * 4); idx[i] = Math.round(c[0] / 51) * 36 + Math.round(c[1] / 51) * 6 + Math.round(c[2] / 51); }
+  }
+  while (pal.length < 256) pal.push([0, 0, 0]);
+  const out = [71, 73, 70, 56, 57, 97, w & 255, w >> 8, h & 255, h >> 8, 0xF7, 0, 0];
+  for (const c of pal) out.push(c[0], c[1], c[2]);
+  out.push(0x2C, 0, 0, 0, 0, w & 255, w >> 8, h & 255, h >> 8, 0, 8);
+  const lzw = etfLzw(idx, 8);
+  for (let i = 0; i < lzw.length; i += 255) { const part = lzw.slice(i, i + 255); out.push(part.length, ...part); }
+  out.push(0, 0x3B);
+  return new Uint8Array(out);
+}
+function etfLzw(idx, min) {
+  const clear = 1 << min, eoi = clear + 1, out = [];
+  let size = min + 1, next = eoi + 1, table = new Map(), cur = 0, bits = 0;
+  const emit = c => { cur |= c << bits; bits += size; while (bits >= 8) { out.push(cur & 255); cur >>>= 8; bits -= 8; } };
+  emit(clear);
+  let prefix = idx[0];
+  for (let i = 1; i < idx.length; i++) {
+    const k = idx[i], key = (prefix << 8) | k, found = table.get(key);
+    if (found !== undefined) { prefix = found; continue; }
+    emit(prefix);
+    if (next === 4096) { emit(clear); next = eoi + 1; size = min + 1; table = new Map(); }
+    else { if (next >= (1 << size)) size++; table.set(key, next++); }
+    prefix = k;
+  }
+  emit(prefix); emit(eoi);
+  if (bits > 0) out.push(cur & 255);
+  return out;
+}
+// Enhanced Metafile: its header, the picture as one StretchDIBits record (a 24-bit DIB), and the end record; the frame
+// in hundredths of a millimetre at 96 dpi.
+function etfEmf(canvas) {
+  const img = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height), w = img.width, h = img.height;
+  const dib = etfBmp(img).subarray(14), bmi = 40, bits = dib.length - bmi, recSize = 80 + dib.length, total = 108 + recSize + 20;
+  const b = new Uint8Array(total), v = new DataView(b.buffer), I = (o, x) => v.setInt32(o, x, true);
+  I(0, 1); I(4, 108); I(8, 0); I(12, 0); I(16, w - 1); I(20, h - 1);
+  I(24, 0); I(28, 0); I(32, Math.round(w * 2540 / 96) - 1); I(36, Math.round(h * 2540 / 96) - 1);
+  v.setUint32(40, 0x464D4520, true); v.setUint32(44, 0x10000, true); v.setUint32(48, total, true); v.setUint32(52, 3, true);
+  v.setUint16(56, 1, true); v.setUint16(58, 0, true); I(60, 0); I(64, 0); I(68, 0);
+  I(72, 1920); I(76, 1080); I(80, 508); I(84, 286); I(88, 0); I(92, 0); I(96, 0); I(100, 508000); I(104, 285750);
+  const r = 108;
+  I(r, 81); I(r + 4, recSize); I(r + 8, 0); I(r + 12, 0); I(r + 16, w - 1); I(r + 20, h - 1);
+  I(r + 24, 0); I(r + 28, 0); I(r + 32, 0); I(r + 36, 0); I(r + 40, w); I(r + 44, h);
+  I(r + 48, 80); I(r + 52, bmi); I(r + 56, 80 + bmi); I(r + 60, bits); I(r + 64, 0); v.setUint32(r + 68, 0x00CC0020, true); I(r + 72, w); I(r + 76, h);
+  b.set(dib, r + 80);
+  const e = r + recSize;
+  I(e, 14); I(e + 4, 20); I(e + 8, 0); I(e + 12, 16); I(e + 16, 20);
+  return b;
+}
+// PDF: one page the picture's size (a point for each 96-dpi pixel's 0.75), the picture as JPEG.
+function etfPdf(canvas) {
+  const jpg = etfJpeg(canvas).bytes, w = canvas.width, h = canvas.height, W = etfNum(w * 0.75), H = etfNum(h * 0.75);
+  const parts = [], offsets = []; let length = 0;
+  const add = x => { const bytes = typeof x === "string" ? new TextEncoder().encode(x) : x; parts.push(bytes); length += bytes.length; };
+  const obj = (n, body) => { offsets[n] = length; add(`${n} 0 obj\n${body}\nendobj\n`); };
+  add("%PDF-1.4\n"); add(new Uint8Array([0x25, 0xE2, 0xE3, 0xCF, 0xD3, 0x0A]));
+  obj(1, "<< /Type /Catalog /Pages 2 0 R >>");
+  obj(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+  obj(3, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>`);
+  offsets[4] = length;
+  add(`4 0 obj\n<< /Type /XObject /Subtype /Image /Width ${w} /Height ${h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpg.length} >>\nstream\n`);
+  add(jpg); add("\nendstream\nendobj\n");
+  const content = `q ${W} 0 0 ${H} 0 0 cm /Im0 Do Q`;
+  obj(5, `<< /Length ${content.length} >>\nstream\n${content}\nendstream`);
+  const xref = length;
+  add(`xref\n0 6\n0000000000 65535 f \n${[1, 2, 3, 4, 5].map(n => String(offsets[n]).padStart(10, "0") + " 00000 n \n").join("")}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+  const b = new Uint8Array(length); let at = 0; for (const x of parts) { b.set(x, at); at += x.length; }
+  return b;
+}
+// Current Window as DXF: what the active window draws, flat in its own plane: each frame a LINE, each floor and wall
+// its edges, on the layers of File > Export > DXF (Columns, Beams, Braces, Floors, Walls), in the model's length unit
+// (a perspective 3-D view in the window's pixels, as it has no one scale).
+function etfViewDxf(p) {
+  visOf(p);
+  const M = matrices(p, p.cv.clientWidth || p.cv.width, p.cv.clientHeight || p.cv.height), t = p.cam.target;
+  const at = q => M.persp ? (s => [s[0], (p.cv.clientHeight || p.cv.height) - s[1]])(M.to(q)) : [dot(sub(q, t), M.right), dot(sub(q, t), M.up)];
+  const out = ["0", "SECTION", "2", "HEADER", "9", "$INSUNITS", "70", M.persp ? "0" : String({in: 1, inch: 1, ft: 2, mm: 4, cm: 5, m: 6}[String(modelU().length).toLowerCase()] || 0), "0", "ENDSEC",
+    "0", "SECTION", "2", "TABLES", "0", "TABLE", "2", "LAYER", "70", "6"];
+  for (const [l, c] of [["Columns", 1], ["Beams", 5], ["Braces", 3], ["Floors", 8], ["Walls", 4], ["Other", 7]]) out.push("0", "LAYER", "2", l, "70", "0", "62", String(c), "6", "CONTINUOUS");
+  out.push("0", "ENDTAB", "0", "ENDSEC", "0", "SECTION", "2", "ENTITIES");
+  const line = (a, b, layer) => { const A = at(a), B = at(b); out.push("0", "LINE", "8", layer, "10", etfNum(A[0]), "20", etfNum(A[1]), "30", "0", "11", etfNum(B[0]), "21", etfNum(B[1]), "31", "0"); };
+  for (const f of frames) if (p.vis && p.vis[f.id]) line(f.a, f.b, etfLayer(f));
+  for (const a of areas) if (p.vis && p.vis[a.id] && (a.pts || []).length > 1) a.pts.forEach((q0, i) => line(q0, a.pts[(i + 1) % a.pts.length], etfLayer(a)));
+  out.push("0", "ENDSEC", "0", "EOF");
+  return out.join("\r\n") + "\r\n";
+}
 
 // ==== etf block: Project Information, Comments and Log, Show Input/Output Text Files (pictures 30-35) ====
 async function etfProjectInfo() { hmSay("File > Project Information: this ETABS form is not in the Engine yet.", true); }

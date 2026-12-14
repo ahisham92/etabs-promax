@@ -119,5 +119,52 @@ static class EtabsFileMenuTests
             }
             finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
         });
+
+        // ---- File > Capture Picture, Project Information, Comments and Log, Show Input/Output Text Files and Print
+        // Graphics, as pictured on Ahmed's PC (ETABS 23.2, field/reference-forms/etabs/File, 2026-11-28) ----
+
+        yield return ("ETABS File > Capture Picture: each item's save box, its title, types and default as pictured (BL-BQ)", () =>
+        {
+            var v = Viewer();
+            var types = new[] { "Bitmap Files (*.bmp,*.dib)", "JPEG (*.jpg,*.jpeg,*.jpe,*.jfif)", "GIF (*.gif)", "TIFF (*.tif,*.tiff)", "PNG (*.png)",
+                "All Picture Files (*.bmp;*.dib;*.jpg;*.jpeg;*.jpe;*.jfif;gif;*.tif;*.tiff;*.png)", "All Files (*.*)" };
+            var at = v.IndexOf("const etfPicTypes = ", StringComparison.Ordinal);
+            Check(at > 0, "no picture types");
+            var last = at;
+            foreach (var t in types) { var i = v.IndexOf("[\"" + t + "\"", last, StringComparison.Ordinal); Check(i > last, "Save Picture As lacks or misorders " + t); last = i; }
+            Check(v.Contains("pic: [\"Save Picture As\", etfPicTypes, \"bmp\", 6]", StringComparison.Ordinal), "Save Picture As does not show All Picture Files first with the model's name .bmp");
+            Check(v.Contains("emf: [\"Save Enhanced Metafile As\", [[\"Enhanced Metafile Files (*.emf)\", \"*.emf\"]], \"emf\", 1]", StringComparison.Ordinal), "the Enhanced Metafile box (BO)");
+            Check(v.Contains("dxf: [\"Save AutoCAD .DXF/DWG File As\", [[\"AutoCAD .DXF Files (*.DXF)\", \"*.DXF\"]], \"DXF\", 1]", StringComparison.Ordinal), "the DXF/DWG box (BP)");
+            Check(v.Contains("pdf: [\"Save PDF File As\", [[\"PDF Files (*.PDF)\", \"*.PDF\"]], \"PDF\", 1]", StringComparison.Ordinal), "the PDF box (BQ)");
+            foreach (var item in new[] { "\"Main Window...\", \"m:etf:c:main\", \"Shift+Ctrl+6\"", "\"Current Window w/ Titlebar...\", \"m:etf:c:win\", \"Shift+Ctrl+7\"", "\"Current Window w/o Titlebar...\", \"m:etf:c:winNo\", \"Shift+Ctrl+8\"",
+                "\"Current Window as Enhanced Metafile...\", \"m:etf:c:emf\", \"Shift+Ctrl+9\"", "\"Current Window as DXF/DWG...\", \"m:etf:c:dxf\"" })
+                Check(v.Contains(item, StringComparison.Ordinal), "the Capture Picture menu lacks " + item);
+            Check(!v.Contains("File > Capture Picture: this ETABS form is not in the Engine yet", StringComparison.Ordinal), "Capture Picture is still a stub");
+            Check(v.Contains("hmRun(\"write_picture_file\"", StringComparison.Ordinal) && v.Contains("fetch(\"capture\"", StringComparison.Ordinal), "the picture is not written, or the screen is not asked of the Engine's window");
+            var host = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Assistant", "Panel", "Host", "ModelView.cs"));
+            Check(host.Contains("path == \"capture\" ? CaptureAsync(body)", StringComparison.Ordinal) && host.Contains("OperatingSystem.IsWindows()", StringComparison.Ordinal), "the Engine's window takes no screen picture, or not only on Windows");
+        });
+
+        yield return ("ETABS File > Capture Picture: write_picture_file writes the picture's bytes, and only picture types", () =>
+        {
+            var folder = Folder();
+            try
+            {
+                var link = new OfflineEtabs();
+                var bytes = new byte[] { 66, 77, 1, 2, 3, 0, 255 };
+                var bmp = Path.Combine(folder, "m.bmp");
+                var r = Run(link, "write_picture_file", new { path = bmp, base64 = "data:image/bmp;base64," + Convert.ToBase64String(bytes) });
+                Check(File.ReadAllBytes(bmp).SequenceEqual(bytes) && r["bytes"]!.GetValue<int>() == bytes.Length, "the .bmp is not the bytes given");
+                var dxf = Path.Combine(folder, "m.DXF");
+                Run(link, "write_picture_file", new { path = dxf, text = "0\r\nEOF\r\n" });
+                Check(File.ReadAllText(dxf) == "0\r\nEOF\r\n", "the .DXF was not written as given");
+                var refused = false;
+                try { Run(link, "write_picture_file", new { path = Path.Combine(folder, "m.exe"), base64 = "AA==" }); }
+                catch (ToolInputException) { refused = true; }
+                Check(refused && !File.Exists(Path.Combine(folder, "m.exe")), "a .exe was written");
+            }
+            finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
+        });
+
     }
 }

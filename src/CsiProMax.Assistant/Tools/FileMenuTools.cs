@@ -14,6 +14,7 @@ namespace CsiProMax.Assistant.Tools;
 /// ETABS). Each writes a copy: the model open in the Engine keeps its own file, name and units.
 /// - export_e2k: File > Export > ETABS .e2k Text File, in the units of ETABS's Consistent Units form.
 /// - export_tables_file: File > Export > ETABS Database Tables to Text / XML.
+/// - write_picture_file: File > Capture Picture (2026-12-14).
 /// - write_export_file: the geometry files the Engine's page makes of the model it draws (.dxf, .igs, .stl, .obj,
 ///   .ifc, .sdnf, .html), written where Windows' Save As picker said.
 /// </summary>
@@ -39,7 +40,35 @@ public static class FileMenuTools
             "Writes a file the Engine's page made of the model (File > Export: .dxf, .igs, .stl, .obj, .ifc, .sdnf, .html) at 'path'. Only those file types.",
             """{"type":"object","required":["path","text"],"properties":{"path":{"type":"string"},"text":{"type":"string"}}}""",
             Ask.Always, WriteExport, a => $"Write {Path.GetFileName(a.Text("path"))}"),
+        new("write_picture_file",
+            "Writes a picture the Engine's page took (File > Capture Picture: the screen, the Engine's window or its current view) at 'path', from 'base64' (the file's bytes, already in the file's format: .bmp, .dib, .jpg, .jpeg, .jpe, .jfif, .gif, .tif, .tiff, .png, .emf, .pdf; a .dxf comes as 'text'). Only those file types.",
+            """{"type":"object","required":["path"],"properties":{"path":{"type":"string"},"base64":{"type":"string"},"text":{"type":"string"}}}""",
+            Ask.Always, WritePicture, a => $"Write {Path.GetFileName(a.Text("path"))}"),
     ];
+
+    /// <summary>The files write_picture_file may write: File > Capture Picture's types, nothing else.</summary>
+    public static readonly string[] PictureExtensions = [".bmp", ".dib", ".jpg", ".jpeg", ".jpe", ".jfif", ".gif", ".tif", ".tiff", ".png", ".emf", ".pdf", ".dxf"];
+
+    private static JsonNode WritePicture(JsonElement a, ICsiLink e)
+    {
+        Offline(e);
+        var path = FilePath(a, "");
+        var ext = Path.GetExtension(path).ToLowerInvariant();
+        if (!PictureExtensions.Contains(ext)) throw new ToolInputException($"write_picture_file writes only {string.Join(", ", PictureExtensions)} files, not {(ext.Length > 0 ? ext : "a file with no extension")}.");
+        byte[] bytes;
+        var b64 = a.Text("base64");
+        if (b64.Length > 0)
+        {
+            var comma = b64.IndexOf(',');
+            if (b64.StartsWith("data:", StringComparison.OrdinalIgnoreCase) && comma > 0) b64 = b64[(comma + 1)..];
+            try { bytes = Convert.FromBase64String(b64); }
+            catch (FormatException) { throw new ToolInputException("'base64' is not base64 text."); }
+        }
+        else bytes = Encoding.ASCII.GetBytes(a.Need("text"));
+        if (bytes.Length == 0) throw new ToolInputException("The picture is empty.");
+        Write(path, p => File.WriteAllBytes(p, bytes));
+        return new JsonObject { ["saved"] = path, ["bytes"] = bytes.Length };
+    }
 
     private static string FilePath(JsonElement a, string ext)
     {

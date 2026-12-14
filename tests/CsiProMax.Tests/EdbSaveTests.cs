@@ -309,7 +309,7 @@ static class EdbSaveTests
                 static bool Skip(string step) => step == "every Modeler tool was run" || new[] { "detailing", "bar bending", "curtail" }.Any(w => step.Contains(w, StringComparison.OrdinalIgnoreCase));
                 // Commands that write or open files rather than change the model (exports, saves, opens): their own checks
                 // are their test, each a row (WRITTEN when its check held).
-                static bool Output(string tool) => tool.StartsWith("export_", StringComparison.Ordinal) || tool.StartsWith("save_", StringComparison.Ordinal) || tool.StartsWith("open_", StringComparison.Ordinal) || tool.StartsWith("import_", StringComparison.Ordinal) || tool == "write_export_file";
+                static bool Output(string tool) => tool.StartsWith("export_", StringComparison.Ordinal) || tool.StartsWith("save_", StringComparison.Ordinal) || tool.StartsWith("open_", StringComparison.Ordinal) || tool.StartsWith("import_", StringComparison.Ordinal) || tool == "write_export_file" || tool == "write_picture_file";
                 static bool IsExport(string step) => step.StartsWith("tool ", StringComparison.Ordinal) && step.Split(' ', 3) is [_, var t, ..] && Output(t.TrimEnd(',')) ;
                 ctx.Failed = step => { if (started && shard[0] == 0 && !Skip(step.Name)) Row(step.Name, "FAILED", "check: " + step.Detail.Replace('\n', ' ')); };
                 var reloadBeforeNext = false;

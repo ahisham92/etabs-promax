@@ -46,6 +46,51 @@ internal static class ScreenGrab
         return Grab(main, width, height, 0, 0, width, height, maxWidth, new System.Windows.Media.Imaging.JpegBitmapEncoder { QualityLevel = 70 });
     }
 
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr GetDC(IntPtr hWnd);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern int GetSystemMetrics(int index);
+    [System.Runtime.InteropServices.DllImport("gdi32.dll")] private static extern bool BitBlt(IntPtr dest, int x, int y, int w, int h, IntPtr src, int sx, int sy, uint rop);
+
+    /// <summary>A window whole, title bar and frame included, as a PNG at its own size (the Engine's File > Capture
+    /// Picture > Main Window, ETABS 23.2 picture BL, 2026-12-14).</summary>
+    public static byte[] WindowPng(IntPtr window)
+    {
+        if (window == IntPtr.Zero) throw new InvalidOperationException("The window was not found.");
+        if (!GetWindowRect(window, out var w)) throw new InvalidOperationException("Could not read the window's position.");
+        int width = w.Right - w.Left, height = w.Bottom - w.Top;
+        if (width < 10 || height < 10) throw new InvalidOperationException("The window is too small to capture.");
+        return Grab(window, width, height, 0, 0, width, height, int.MaxValue, new System.Windows.Media.Imaging.PngBitmapEncoder());
+    }
+
+    /// <summary>Every screen as one PNG, as Windows shows it now (File > Capture Picture > Entire Screen).</summary>
+    public static byte[] ScreenPng()
+    {
+        int x = GetSystemMetrics(76), y = GetSystemMetrics(77), width = GetSystemMetrics(78), height = GetSystemMetrics(79); // SM_X/Y/CX/CYVIRTUALSCREEN
+        if (width < 10 || height < 10) throw new InvalidOperationException("Windows gave no screen to capture.");
+        var screenDc = GetDC(IntPtr.Zero);
+        var memDc = CreateCompatibleDC(screenDc);
+        var bitmap = CreateCompatibleBitmap(screenDc, width, height);
+        var old = SelectObject(memDc, bitmap);
+        try
+        {
+            if (!BitBlt(memDc, 0, 0, width, height, screenDc, x, y, 0x00CC0020 /* SRCCOPY */ | 0x40000000 /* CAPTUREBLT */))
+                throw new InvalidOperationException("Windows would not copy the screen.");
+            SelectObject(memDc, old);
+            var image = System.Windows.Interop.Imaging.CreateBitmapSourceFromHBitmap(bitmap, IntPtr.Zero, new System.Windows.Int32Rect(0, 0, width, height),
+                System.Windows.Media.Imaging.BitmapSizeOptions.FromEmptyOptions());
+            var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+            encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(image));
+            using var stream = new MemoryStream();
+            encoder.Save(stream);
+            return stream.ToArray();
+        }
+        finally
+        {
+            DeleteObject(bitmap);
+            DeleteDC(memDc);
+            ReleaseDC(IntPtr.Zero, screenDc);
+        }
+    }
+
     /// <summary>
     /// A minimized window has no picture to take: it is shown without taking the focus, taken, and minimized again
     /// (SAFE 20 was minimized on the tester's PC and capture_view_image failed, 0.4.53, 2026-11-26).
