@@ -3635,6 +3635,32 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    /// <summary>A frame's maximum output station spacing, in the file's length unit (null when it has its stations by a least
+    /// number instead).</summary>
+    public double? MaxStationSpacingOf(string frame)
+    {
+        var f = FindFrame(frame).Items!;
+        return f[FStationsByLength].Number == 1 ? f[FMaxStation].Double : null;
+    }
+
+    /// <summary>
+    /// A new frame's output stations at a maximum spacing, with their count worked out as <see cref="AddFrame"/> does for
+    /// the spacing of the frame it copied (SAFE 20.1 counts whole spacings only, its saves of beams, Ehab 2026-12-06).
+    /// SAFE 20.1's new beam copies a beam of 24 in, and the Engine's beam asks 0.5 m (19.685 in), so the save's read back
+    /// found MAXSTASPC 24 in the file and 19.685 in the Engine (every-option test on SAFE 20.1's RC-PN, Ehab 2026-12-14).
+    /// </summary>
+    public void SetNewFrameStationSpacing(string frame, double spacing)
+    {
+        if (!(spacing > 0) || !double.IsFinite(spacing)) throw Refused($"an output station spacing of {N(spacing)}");
+        var record = FindFrame(frame);
+        var f = record.Items!;
+        f[FStationsByLength].Number = 1;
+        SetDouble(f[FMaxStation], spacing);
+        var length = f[FLength].Double;
+        f[FStations].Number = Math.Max((long)(record.Format == Safe20Frame ? Math.Floor(length / spacing + 1e-9) : Math.Ceiling(length / spacing)) + 2, f[FMinStations].Number);
+        Changed();
+    }
+
     /// <summary>A frame's output stations at a least number (136 of series 3: beam 31 with at least 5, where the program
     /// kept 5 stations). Proven on a beam with no joints along it.</summary>
     public void SetMinimumStations(string frame, int count)
