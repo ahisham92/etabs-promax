@@ -18431,7 +18431,7 @@ const sapFrameTiles = {
   // Aluminum's and the concrete Tube's tiles open the steel shape's form with that family's materials, as SAP2000 26.3
   // does (P10 2026-12-14: CPM-ALI is Shape "I/Wide Flange" of 6061T6 in I/Wide Flange Section; CPM-CTUBE Box/Tube of 35/45).
   "Aluminum": [["I Section", "Steel I/Wide Flange"], ["Channel", "Steel Channel"], ["Tee", "Steel Tee"], ["Angle", "Steel Angle"], ["Pipe", "Steel Pipe"], ["Tube", "Steel Tube"]],
-  "Cold Formed": [["C Section", ""], ["Z Section", ""], ["Hat Section", ""], ["I Section", ""], ["Tee Section", ""], ["Angle Section", ""], ["Box section", "Sap Cold Formed Box"], ["Pipe section", "Sap Cold Formed Pipe"]],
+  "Cold Formed": [["C Section", ""], ["Z Section", ""], ["Hat Section", ""], ["I Section", "Sap Cold Formed I"], ["Tee Section", "Sap Cold Formed T"], ["Angle Section", "Sap Cold Formed L"], ["Box section", "Sap Cold Formed Box"], ["Pipe section", "Sap Cold Formed Pipe"]],
   "Other": [["General", "Sap General"], ["Section Designer", ""]]};
 // The line pictures on SAP2000's section buttons.
 function sapTileIcon(label) {
@@ -18621,6 +18621,17 @@ const sapRowShapes = {
   "Cold Formed Pipe": {title: "Cold Formed Pipe Section", dims: [["t3", "Outside Diameter (D)", 0.2286], ["tw", "Thickness (t)", 1.524e-3]], calc: ["Steel Pipe", {t3: "D", tw: "TW"}], mat: m => /cold/i.test(m.type), color: "Blue", noTime: true},
   "Cold Formed Box": {title: "Cold Formed Box Section", dims: [["t3", "Outside Height (A)", 0.2286], ["t2", "Outside Width (B)", 0.0762], ["tw", "Thickness (t)", 1.524e-3], ["Radius", "Radius (R)", 6.35e-3]],
     calc: ["Steel Tube", {}], dimsOf: v => ({D: v.t3, B: v.t2, TF: v.tw, TW: v.tw}), mat: m => /cold/i.test(m.type), color: "Blue", noTime: true},
+  // SAP2000's Cold Formed I, T and L (pictured P10 2026-12-14; rows as SAP2000 26.3 saved CPM-CFI "Cold Formed I" t3 t2 tw
+  // t2b Radius, CPM-CFT "Cold Formed T" t3 t2 tw Radius, CPM-CFL "Cold Formed L" t3 tw Radius LipDepth). B and C are half
+  // widths, as the form says. The Engine's properties are the nearest steel shape's without the corner radii (I: two
+  // back-to-back webs; L: no lips), within about 2% of SAP2000's, which works them out again from the sizes when it reads
+  // the .s2k; a .SDB model refuses these sections by name (their records are not learnt).
+  "Cold Formed I": {title: "Cold Formed I Section", dims: [["t3", "Outside Height (A)", 0.2286], ["t2", "Half Top Flange Width (B)", 0.0762], ["t2b", "Half Bottom Flange Width (C)", 0.0762], ["tw", "Thickness (t)", 1.524e-3], ["Radius", "Radius (R)", 6.35e-3]],
+    calc: ["Steel I/Wide Flange", {}], dimsOf: v => ({D: v.t3, B: 2 * v.t2, BBOTTOM: 2 * v.t2b, TF: v.tw, TFBOTTOM: v.tw, TW: 2 * v.tw}), mat: m => /cold/i.test(m.type), color: "Blue", noTime: true},
+  "Cold Formed T": {title: "Cold Formed T Section", dims: [["t3", "Outside Height (A)", 0.2286], ["t2", "Half Flange Width (B)", 0.0762], ["tw", "Thickness (t)", 1.524e-3], ["Radius", "Radius (R)", 6.35e-3]],
+    calc: ["Steel Tee", {}], dimsOf: v => ({D: v.t3, B: 2 * v.t2, TF: v.tw, TW: 2 * v.tw}), mat: m => /cold/i.test(m.type), color: "Blue", noTime: true},
+  "Cold Formed L": {title: "Cold Formed L Section", dims: [["t3", "Outside Length (A)", 0.1016], ["tw", "Thickness (t)", 1.524e-3], ["Radius", "Radius (R)", 6.35e-3], ["LipDepth", "Lip Depth (d)", 0.0127]],
+    calc: ["Steel Angle", {}], dimsOf: v => ({D: v.t3, B: v.t3, TF: v.tw, TW: v.tw}), mat: m => /cold/i.test(m.type), color: "Blue", noTime: true},
   "Trapezoidal": {title: "Trapezoidal Section", dims: [["t3", "Depth  ( t3 )", 0.4572], ["t2", "Top Width  ( t2 )", 0.4064], ["t2b", "Bottom Width  ( t2b )", 0.3048]], calc: ["Concrete Trapezoid", {t3: "D", t2: "B", t2b: "t2b"}], mat: m => /concrete/i.test(m.type), color: "Yellow", rebar: true}};
 // The General section's Property Data, in SAP2000's order: [field, label, starting value]; the right column after the left.
 const sapGeneralProps = [[["Area", "Cross-section (axial) area", 1], ["I33", "Moment of Inertia about 3 axis", 1], ["I22", "Moment of Inertia about 2 axis", 1], ["I23", "Product of Inertia about 2-3", 0], ["TorsConst", "Torsional constant", 1],
