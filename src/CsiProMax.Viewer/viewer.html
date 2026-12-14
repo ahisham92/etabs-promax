@@ -7043,6 +7043,7 @@ async function hmRun(tool, args, quiet) {
   if (j.ok) {
     hm.lastError = ""; hm.defs = null; if (window.cpmPull) await window.cpmPull(); await hmDefs();
     etnChanged(tool, args);
+    if (program === "etabs" && drawing() && /^add_/.test(tool)) await pobjAfter(((j.result || {}).names) || []);
     // A new length unit turns every coordinate into it (feet are 3.28 times the metres), so each window's camera is
     // turned with them and the view stays as it was. New Model frames the model and then sets its units: without
     // this its windows were left 3.28 times too close, and a change at Units... jumped the zoom the same way.
@@ -30038,6 +30039,7 @@ async function showObjBox() {
   if (program === "sap2000" && (sapDrawKinds[drawKind()] || drawKind() === "beam")) return sapObjBox(box);
   const kind = drawKinds[drawKind()], s = await drawSection(kind);
   if (kind === "reshape") { box.hidden = true; return; }
+  if (program === "etabs" && drawKind() !== "circ") return etabsObjBox(box, kind, s);
   // Draw Beam/Column/Brace and Draw Floor/Wall: the type follows the inclination (Options > Tolerances).
   const incl = program === "etabs" ? {beam: "frame", floor: "area", rect: "area"}[drawKind()] || "" : "", ws = incl === "area" ? await drawSection("wall") : null;
   box.hidden = false; $("similar").value = hm.similar;
@@ -30064,6 +30066,82 @@ async function showObjBox() {
   if (q(box, "#pobjCV")) ctlWire(q(box, "#pobjCV"));
   if (q(box, "#pobjB")) q(box, "#pobjB").onchange = e => { hm.brace = e.target.value; e.target.blur(); $("hint").textContent = hintText(); const at = drawCtl.at; if (at) drawMove(at.p, at.x, at.y); };
   pobjWire(box);
+}
+// ETABS 23.2's Properties of Object box for each draw command, row for row as pictured in
+// field/reference-forms/etabs/Draw/Properties of Object/ and "Properties of Object - Draw Beam Column Brace.jpg" (forms
+// recount 2026-12-14). One Story / Similar Stories and the work plane are in the status bar, as in ETABS. What the rows
+// set beyond the property is put on the objects just drawn (pobjAfter): Moment Releases, Angle and Cardinal Point by
+// assign_frame_data, the plan offsets by move_objects, Type of Area with Auto Pier/Spandrel IDs by assign_pier_spandrel.
+hm.pobj = {release: {}, offN: 0, angle: 0, offX: 0, offY: 0, offZ: 0, cardinal: 5, area: "Pier", autoIds: "No", local: 0, rectX: 0, rectY: 0};
+hm.secDir = "Y";
+const pobjReleases = ["Continuous", "Pinned"];
+const pobjRel = k => hm.pobj.release[k] || (k === "qsec" || k === "qbrace" ? "Pinned" : "Continuous");
+function etabsObjBox(box, kind, s) {
+  const k = drawKind(), L = hmU().l, P = hm.pobj, num_ = (id, v) => `<input id="${id}" type="number" step="any" value="${v}">`;
+  const prop = `<span>Property</span><select id="pobjS">${s.list.length ? opts(s.list, s.now) : `<option value="">(define one first)</option>`}</select>`;
+  const rel = `<span>Moment Releases</span><select id="pobjR">${opts(pobjReleases, pobjRel(k))}</select>`;
+  const offN = `<span>Plan Offset Normal, ${L}</span>${num_("pobjON", P.offN)}`;
+  const using = `<span>Draw Object Using</span><select id="pobjU">${opts(["Grids"], "Grids")}</select>`;
+  const lineT = `<span>Line Drawing Type</span><select id="pobjLT">${opts(edxLineTypes, hm.lineType || "Straight Line")}</select>`;
+  const ctl = `<span>Drawing Control Type</span><select id="pobjDC">${opts(ctlList, drawCtl.k)}</select><span id="pobjCV" style="display:contents">${ctlRows()}</span>`;
+  const local = `<span>Local Axis</span>${num_("pobjLA", P.local)}`;
+  const areaT = `<span>Type of Area</span><select id="pobjTA">${opts(["Pier", "Spandrel"], P.area)}</select>`, auto = `<span>Auto Pier/Spandrel IDs?</span><select id="pobjAI">${opts(["No", "Yes"], P.autoIds)}</select>`;
+  const rows = {
+    beam: [`<span>Type of Line</span><select id="pobjTL">${opts(["Frame"], "Frame")}</select>`, prop, rel, offN, lineT, ctl],
+    qbeam: [`<span>Type of Line</span><select id="pobjTL">${opts(["Frame"], "Frame")}</select>`, prop, rel, offN, using],
+    column: [prop, rel, `<span>Angle, deg</span>${num_("pobjAN", P.angle)}`, `<span>Plan Offset X, ${L}</span>${num_("pobjOX", P.offX)}`, `<span>Plan Offset Y, ${L}</span>${num_("pobjOY", P.offY)}`,
+      `<span>Cardinal Point</span><select id="pobjCP">${opts(cardinals.map((c, i) => [String(i + 1), c.replace(/^(\d+) (.*)$/, "$1 ($2)")]), String(P.cardinal))}</select>`, using],
+    qsec: [prop, rel, `<span>Spacing</span><select id="pobjSP">${opts(["No. of Beams"], "No. of Beams")}</select>`, `<span>No. of Beams</span><input id="pobjN" type="number" min="1" max="20" value="${hm.secN}">`,
+      `<span>Approx. Orientation</span><select id="pobjD">${opts([["X", "Parallel to X or T"], ["Y", "Parallel to Y or R"]], hm.secDir)}</select>`],
+    qbrace: [prop, rel, `<span>Bracing</span><select id="pobjB">${opts(braceTypes, hm.brace || "x")}</select>`],
+    brace: [`<span>Type of Line</span><select id="pobjTL">${opts(["Frame"], "Frame")}</select>`, prop, rel, offN, lineT, ctl],
+    floor: [prop, local, `<span>Edge Drawing Type</span><select id="pobjLT">${opts(edxLineTypes, hm.lineType || "Straight Line")}</select>`, ctl],
+    rect: [prop, local, `<span>X Dimension (if no drag), ${L}</span>${num_("pobjRX", P.rectX)}`, `<span>Y Dimension (if no drag), ${L}</span>${num_("pobjRY", P.rectY)}`],
+    qfloor: [prop, local, using],
+    wall: [areaT, prop, offN, auto, lineT, ctl],
+    qwall: [areaT, prop, offN, auto, using],
+    joint: [`<span>Plan Offset X, ${L}</span>${num_("pobjOX", P.offX)}`, `<span>Plan Offset Y, ${L}</span>${num_("pobjOY", P.offY)}`, `<span>Plan Offset Z, ${L}</span>${num_("pobjOZ", P.offZ)}`],
+  }[k] || [prop];
+  box.hidden = false; $("similar").value = hm.similar;
+  box.innerHTML = `<div class="dt"><b>Properties of Object</b><button class="x" title="Close">&#10005;</button></div><div class="g2" style="padding:6px 8px">${rows.join("")}</div>`;
+  const on = (id, f) => { const e = q(box, "#" + id); if (e) e.onchange = ev => { f(ev.target.value); ev.target.blur(); $("hint").textContent = hintText(); }; };
+  on("pobjS", v => hm.sec[kind] = v); on("pobjR", v => hm.pobj.release[k] = v); on("pobjON", v => P.offN = parseFloat(v) || 0); on("pobjAN", v => P.angle = parseFloat(v) || 0);
+  on("pobjOX", v => P.offX = parseFloat(v) || 0); on("pobjOY", v => P.offY = parseFloat(v) || 0); on("pobjOZ", v => P.offZ = parseFloat(v) || 0); on("pobjCP", v => P.cardinal = +v || 5);
+  on("pobjLA", v => P.local = parseFloat(v) || 0); on("pobjRX", v => P.rectX = parseFloat(v) || 0); on("pobjRY", v => P.rectY = parseFloat(v) || 0);
+  on("pobjTA", v => P.area = v); on("pobjAI", v => P.autoIds = v);
+  on("pobjN", v => { hm.secN = Math.max(1, Math.min(20, Math.round(+v) || 3)); q(box, "#pobjN").value = hm.secN; }); on("pobjD", v => hm.secDir = v);
+  on("pobjB", v => { hm.brace = v; const at = drawCtl.at; if (at) drawMove(at.p, at.x, at.y); });
+  on("pobjLT", v => { hm.lineType = v; hm.chain = []; draw(); });
+  if (q(box, "#pobjDC")) q(box, "#pobjDC").onchange = e => { e.target.blur(); ctlPick(e.target.value, true); };
+  if (q(box, "#pobjCV")) ctlWire(q(box, "#pobjCV"));
+  pobjWire(box);
+}
+// After a draw command adds objects, what Properties of Object holds beyond the property goes on them.
+async function pobjAfter(names) {
+  const k = drawKind(), P = hm.pobj; if (!names.length) return;
+  const frameK = ["beam", "qbeam", "column", "qsec", "brace", "qbrace"].includes(k), wallK = k === "wall" || k === "qwall";
+  const say = (j, what) => { if (!j.ok) hmSay(what + " was not set on the new objects: " + j.error, true); };
+  if (frameK) {
+    const a = {objects: names};
+    if (pobjRel(k) === "Pinned") { a.release_i = ["M2", "M3"]; a.release_j = ["M2", "M3"]; }
+    if (k === "column") { if (P.angle) a.angle = P.angle; if (P.cardinal !== 5) a.cardinal = P.cardinal; }
+    if (Object.keys(a).length > 1) say(await hmRun("assign_frame_data", a, true), "Moment Releases, Angle or Cardinal Point");
+  }
+  if ((k === "column" || k === "joint") && (P.offX || P.offY)) say(await hmRun("move_objects", {objects: names, dx: P.offX, dy: P.offY}, true), "Plan Offset X/Y");
+  if (k === "joint" && P.offZ) hmSay("Plan Offset Z is not put on joints by the Engine yet; the joints are at the story level.", true);
+  if ((["beam", "qbeam", "brace"].includes(k) || wallK) && P.offN) {
+    // The normal is the line's direction turned 90 degrees anticlockwise in plan.
+    for (const n of names) {
+      const o = frames.find(f => f.name === n) || areas.find(f => f.name === n); if (!o) continue;
+      const pts = o.pts || [o.a, o.b], dx = pts[1][0] - pts[0][0], dy = pts[1][1] - pts[0][1], l = Math.hypot(dx, dy); if (!l) continue;
+      say(await hmRun("move_objects", {objects: [n], dx: -dy / l * P.offN, dy: dx / l * P.offN}, true), "Plan Offset Normal");
+    }
+  }
+  if (wallK && P.autoIds === "Yes") {
+    const used = new Set(((hm.defs || {}).piers || []).map(p => p.name || p)), pre = P.area === "Pier" ? "P" : "S";
+    let i = 1; for (const n of names) { while (used.has(pre + i)) i++; used.add(pre + i); say(await hmRun("assign_pier_spandrel", {kind: P.area.toLowerCase(), label: pre + i, areas: [n]}, true), "Auto Pier/Spandrel IDs"); }
+  }
+  if ((k === "floor" || k === "rect" || k === "qfloor") && P.local) hmSay("Local Axis is not put on new floors by the Engine yet; set it with Assign > Shell > Local Axes.", true);
 }
 // As ETABS's Properties of Object form (its help): drag its title to move it, its X closes it (until a draw command
 // starts again), and a double click on its title puts it back where it first stood.
@@ -30117,6 +30195,8 @@ async function drawClick(p, x, y, dbl) {
     return hmRun("add_braces", {braces: [[a[0], a[1], s.q[0], s.q[1]]], stories: st, section: sec});
   }
   if (k === "rect") {
+    // Properties of Object's X and Y Dimension (if no drag): one click puts a floor that size there, its corner at the click.
+    if (!hm.chain.length && program === "etabs" && hm.pobj.rectX > 0 && hm.pobj.rectY > 0) { const [x0, y0] = s.q, x1 = x0 + hm.pobj.rectX, y1 = y0 + hm.pobj.rectY; return hmRun("add_slabs", {outlines: [[[x0, y0], [x1, y0], [x1, y1], [x0, y1]]], stories: st, section: sec}); }
     if (!hm.chain.length) { hm.chain = [s.q]; draw(); return; }
     const a = hm.chain[0], b = s.q; hm.chain = [];
     if (Math.abs(a[0] - b[0]) < 1e-6 || Math.abs(a[1] - b[1]) < 1e-6) return hmSay("The two corners must differ in X and in Y.", true);
@@ -30532,6 +30612,7 @@ async function draw3dClick(p, x, y, dbl) {
     if (j.ok) hm.chain = [s.q]; draw(); return;
   }
   if (k === "rect") {
+    if (!first && program === "etabs" && hm.pobj.rectX > 0 && hm.pobj.rectY > 0) { const [x0, y0] = s.q, x1 = x0 + hm.pobj.rectX, y1 = y0 + hm.pobj.rectY; return hmRun("add_slabs", {outlines: [[[x0, y0], [x1, y0], [x1, y1], [x0, y1]]], stories: st, section: sec}); }
     if (!first) { hm.chain = [s.q]; draw(); return; }
     hm.chain = [];
     if (Math.abs(first[0] - s.q[0]) < 1e-6 || Math.abs(first[1] - s.q[1]) < 1e-6) return hmSay("The two corners must differ in X and in Y.", true);
