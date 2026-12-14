@@ -681,18 +681,36 @@ public static class S2kWriter
         // Engine never reached SAP2000 (the audit of 2026-12-04; Ahmed: no modelling gap).
         var barSizes = (m.Passthrough.Find(x => x.Heading == "REBAR DEFINITIONS")?.Lines ?? []).Select(E2kText.Tokenize).Where(t => t.Count >= 2 && t[0] == "REBARDEFINITION").ToList();
         Add(tables, "REBAR SIZES", barSizes.Select(t => Row(("RebarID", E2kText.Unquote(t[1])), ("Area", E2kText.Unquote(E2kText.Value(t, "AREA") ?? "0")), ("Diameter", E2kText.Unquote(E2kText.Value(t, "DIA") ?? "0")))));
-        var source = CsiProMax.Lateral.MassSource.Of(m);
-        // The mass source keeps its own name; the Modeler's default (ETABS's MsSrc1) is SAP2000's default MSSSRC1.
-        var massName = source.Name.Equals("MsSrc1", StringComparison.OrdinalIgnoreCase) ? "MSSSRC1" : source.Name;
-        Add(tables, "MASS SOURCE", source.Loads.Count == 0
-            ? [Row(("MassSource", massName), ("Elements", source.Elements ? "Yes" : "No"), ("Masses", source.AddedMass ? "Yes" : "No"), ("Loads", "No"), ("IsDefault", "Yes"))]
-            : source.Loads.Select(l => Row(("MassSource", massName), ("Elements", source.Elements ? "Yes" : "No"), ("Masses", source.AddedMass ? "Yes" : "No"), ("Loads", "Yes"), ("IsDefault", "Yes"), ("LoadPat", l.Pattern), ("Multiplier", N(l.Factor)))).ToList());
+        // Every mass source, as SAP2000 saves them (sap-writer x032): the options and the first pattern on a source's
+        // first row, each further pattern on a row of its own with only the source, pattern and multiplier.
+        var massRows = new List<IReadOnlyList<(string, string)>>();
+        foreach (var source in CsiProMax.Lateral.MassSource.All(m).DefaultIfEmpty(CsiProMax.Lateral.MassSource.Of(m)))
+        {
+            // The mass source keeps its own name; the Modeler's default (ETABS's MsSrc1) is SAP2000's default MSSSRC1.
+            var massName = source.Name.Equals("MsSrc1", StringComparison.OrdinalIgnoreCase) ? "MSSSRC1" : source.Name;
+            var head = new List<(string, string)> { ("MassSource", massName), ("Elements", YesNo(source.Elements)), ("Masses", YesNo(source.AddedMass)), ("Loads", YesNo(source.Loads.Count > 0)), ("IsDefault", YesNo(source.IsDefault)) };
+            if (source.Loads.Count == 0) { massRows.Add(head); continue; }
+            for (var i = 0; i < source.Loads.Count; i++)
+                massRows.Add([.. i == 0 ? head : [("MassSource", massName)], ("LoadPat", source.Loads[i].Pattern), ("Multiplier", N(source.Loads[i].Factor))]);
+        }
+        Add(tables, "MASS SOURCE", massRows);
 
 
         // The tables of a SAP2000 file the Modeler opened that it has no form for, as the file had them.
         // SAP2000's own hinge definitions, kept as its table rows.
         foreach (var (t, rows) in (m.DefinitionTables ?? []).Where(x => DefineTables.SapHinges.ContainsKey(x.Key) && !DefineTables.IsGridTable(x.Key)).OrderBy(x => x.Key, StringComparer.Ordinal))
-            Add(tables, t.ToUpperInvariant(), rows.Select(r => (IReadOnlyList<(string, string)>)DefineTables.SapHinges[t].Where(r.ContainsKey).Select(f => (f, r[f])).ToList()));
+        {
+            var sapOwnRows = rows.Select(r => (IReadOnlyList<(string, string)>)DefineTables.SapHinges[t].Where(r.ContainsKey).Select(f => (f, r[f])).ToList()).ToList();
+            // A frame section's time-dependent rows a model kept from its file as they were (before the Engine held them
+            // as its own) stay for the sections the Engine has no row for: one table, one row a section, never two tables.
+            if (t.Equals(DefineTables.SapFrameTimeDependent, StringComparison.OrdinalIgnoreCase)
+                && m.Kept?.GetValueOrDefault("sap2000|" + t.ToUpperInvariant()) is { Count: > 0 } kept)
+            {
+                var named = rows.Select(r => r.GetValueOrDefault("SectionName") ?? "").ToHashSet(StringComparer.Ordinal);
+                sapOwnRows.InsertRange(0, kept.Where(r => !named.Contains(r.GetValueOrDefault("SectionName") ?? "")).Select(r => (IReadOnlyList<(string, string)>)r.Select(kv => (kv.Key, kv.Value)).ToList()));
+            }
+            Add(tables, t.ToUpperInvariant(), sapOwnRows);
+        }
         // The preference and analysis option forms (ProgramForms), as SAP2000's own tables.
         foreach (var (t, rows) in (m.DefinitionTables ?? []).Where(x => ProgramForms.HasForm(ProgramOptions.Sap2000, x.Key) && !x.Key.Equals("Active Degrees of Freedom", StringComparison.OrdinalIgnoreCase)).OrderBy(x => x.Key, StringComparer.Ordinal))
             Add(tables, t.ToUpperInvariant(), rows.Take(1).Select(r => (IReadOnlyList<(string, string)>)ProgramForms.Fields(ProgramOptions.Sap2000, t).Where(f => r.ContainsKey(f.Key)).Select(f => (f.Key, r[f.Key])).ToList()).Where(r => r.Count > 0));
@@ -736,15 +754,28 @@ public static class S2kWriter
                 "concrete" => "Concrete", "steel" => "Steel", "rebar" => "Rebar", "tendon" => "Tendon", "aluminum" => "Aluminum", "coldformed" => "ColdFormed", _ => "NoDesign",
             };
             var uniaxial = type is "Rebar" or "Tendon";
+            // Orthotropic, from SAP2000's Material Property Options (forms recount 2026-12-14): its E2 E3, G13 G23, U13 U23
+            // and A2 A3 go in Basic Mechanical Properties beside E1, G12, U12 and A1. Anisotropic's couplings have no
+            // table words known yet (asked of tonight's PC saves), so such a material goes across isotropic, noted.
+            var symWanted = Of("General")?.GetValueOrDefault("SymType") ?? "";
+            var orthotropic = !uniaxial && symWanted.Equals("Orthotropic", StringComparison.OrdinalIgnoreCase);
+            if (!uniaxial && symWanted.Equals("Anisotropic", StringComparison.OrdinalIgnoreCase))
+                notes.Add($"Material {mat.Name} is anisotropic in the Engine; SAP2000's table words for its couplings are not known yet, so it goes across isotropic.");
             // SAP2000 26's General table has the Grade (field/table-keys, sap2000-26.3), as ETABS's material has.
-            general.Add(ProgramTables.With(Row([("Material", mat.Name), ("Type", type), .. (mat.Get("GRADE") is { Length: > 0 } grade ? new[] { ("Grade", E2kText.Unquote(grade)) } : []), ("SymType", uniaxial ? "Uniaxial" : "Isotropic"), ("TempDepend", "No"), ("Color", type == "Concrete" ? "Gray8Dark" : "Blue")]),
+            general.Add(ProgramTables.With(Row([("Material", mat.Name), ("Type", type), .. (mat.Get("GRADE") is { Length: > 0 } grade ? new[] { ("Grade", E2kText.Unquote(grade)) } : []), ("SymType", uniaxial ? "Uniaxial" : orthotropic ? "Orthotropic" : "Isotropic"), ("TempDepend", "No"), ("Color", type == "Concrete" ? "Gray8Dark" : "Blue")]),
                 Of("General") is { } gen ? gen.Where(kv => kv.Key is "Color" or "Notes").ToDictionary() : null));
             var weight = mat.Number("WEIGHTPERVOLUME") ?? 0;
             var e = mat.Number("E") ?? 0;
             var u = mat.Number("U") ?? 0.2;
             var a = mat.Number("A") ?? 0;
+            var bm = Of("Basic Mechanical Properties");
+            string Dir(string f, double fallback) => bm?.GetValueOrDefault(f) is { Length: > 0 } v && double.TryParse(v, System.Globalization.NumberStyles.Float, CultureInfo.InvariantCulture, out var x) ? N(x) : N(fallback);
             basic.Add(uniaxial
                 ? Row(("Material", mat.Name), ("UnitWeight", N(weight)), ("UnitMass", N(weight / g)), ("E1", N(e)), ("A1", N(a)))
+                : orthotropic
+                ? Row(("Material", mat.Name), ("UnitWeight", N(weight)), ("UnitMass", N(weight / g)), ("E1", N(e)), ("E2", Dir("E2", e)), ("E3", Dir("E3", e)),
+                    ("G12", Dir("G12", e / (2 * (1 + u)))), ("G13", Dir("G13", e / (2 * (1 + u)))), ("G23", Dir("G23", e / (2 * (1 + u)))),
+                    ("U12", N(u)), ("U13", Dir("U13", u)), ("U23", Dir("U23", u)), ("A1", N(a)), ("A2", Dir("A2", a)), ("A3", Dir("A3", a)))
                 : Row(("Material", mat.Name), ("UnitWeight", N(weight)), ("UnitMass", N(weight / g)), ("E1", N(e)), ("G12", N(e / (2 * (1 + u)))), ("U12", N(u)), ("A1", N(a))));
             switch (type)
             {

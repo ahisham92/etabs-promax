@@ -3669,6 +3669,11 @@ function wire(p) {
     if (!d.moved && d.button === 2 && tool.startsWith("d:") && hm.chain.length) { if (!edxEnter(p)) drawEnd(p); return; } // ends the line as Esc does
     if (!d.moved) {
       if (d.button === 2) return rightClick(p, x, y, e.shiftKey, e.clientX, e.clientY);
+      if (d.button === 0 && tool === "pick:linkrev") { // Assign > Link/Support > Reverse Connectivity's picking mode
+        const o = objOf(pickAt(p, x, y, 5).id);
+        if (o && o.other === "link") sapXRun("reverse_objects", {kind: "link", objects: [o.name]}).then(err => hmSay(err || `NLLink Reverse Connectivity: ${o.name} reversed. Click another, or Esc to end.`, !!err));
+        return;
+      }
       if (d.button === 0 && (d.act === "box" || d.act === "orbit" || d.act === "pan")) {
         if (d.list && selectionList(p, x, y)) return;
         const {j, id} = pickAt(p, x, y, 5), js = j ? jointsOnSimilar(p, [j]) : [], ids = id ? onSimilar(p, [id]) : [];
@@ -3732,7 +3737,7 @@ function tipText(o) {
   if ((res.mode === "contour" || res.mode === "deformed") && disp.has(res.case)) { const idx = o.type === "f" ? [o.ia, o.ib] : o.idx; const ds = idx.filter(i => i >= 0).map(i => disp.get(res.case).get(String(points[i][0]))).filter(Boolean); if (ds.length) { const c = ["UX", "UY", "UZ"], best = ds.reduce((m, d) => Math.max(m, Math.hypot(...d)), 0); lines.push(`Largest movement ${fmt(best)}${unit ? " " + unit : ""} (${res.case})`); } }
   return lines.join("\n");
 }
-const hintText = () => tool.startsWith("wp:") ? wpHint() : tool.startsWith("d:") ? drawHint() : tool === "zoom" ? "Drag a box to zoom into it." : tool === "pan" ? "Drag to pan. Wheel zooms." : tool === "orbit" ? "Drag to turn the 3-D view. Wheel zooms." : tool === "iline" ? "Drag a line across the objects to select every one it crosses." : /^[sd]i?poly$/.test(tool) ? `Click the corners of the poly; Enter, a right click or a double click ends it. ${tool[0] === "d" ? "Deselects" : "Selects"} ${/ipoly/.test(tool) ? "the objects its sides cross" : "the objects inside it"}.` : /^[sd]c/.test(tool) ? `Click a joint: every object in the ${tool.slice(2).toUpperCase()} plane through it is ${tool[0] === "d" ? "deselected" : "selected"}.` : "Ready";
+const hintText = () => tool === "pick:linkrev" ? "NLLink Reverse Connectivity: click a link/support object to reverse it. Esc ends." : tool.startsWith("wp:") ? wpHint() : tool.startsWith("d:") ? drawHint() : tool === "zoom" ? "Drag a box to zoom into it." : tool === "pan" ? "Drag to pan. Wheel zooms." : tool === "orbit" ? "Drag to turn the 3-D view. Wheel zooms." : tool === "iline" ? "Drag a line across the objects to select every one it crosses." : /^[sd]i?poly$/.test(tool) ? `Click the corners of the poly; Enter, a right click or a double click ends it. ${tool[0] === "d" ? "Deselects" : "Selects"} ${/ipoly/.test(tool) ? "the objects its sides cross" : "the objects inside it"}.` : /^[sd]c/.test(tool) ? `Click a joint: every object in the ${tool.slice(2).toUpperCase()} plane through it is ${tool[0] === "d" ? "deselected" : "selected"}.` : "Ready";
 
 // ---- toolbars ----
 const I = {
@@ -16424,6 +16429,27 @@ async function hmSapMaterial(m, after, copy, preset, options) {
   const setRow = (t, r) => { const clean = {}; for (const k in r) if (r[k] !== "" && r[k] != null) clean[k] = String(r[k]); st.tables[t] = Object.keys(clean).length ? [clean] : []; };
   if (!row("General").Color) setRow("General", {...row("General"), Color: st.type === "Concrete" ? "Gray8Dark" : /Rebar|Tendon/.test(st.type) ? "Green" : "Blue"});
   const V = st.values, uni = /Rebar|Tendon/.test(st.type), other = sapMatOther[st.type] || [];
+  // Orthotropic / Anisotropic (Material Property Options): the directional values, kept in SAP2000's Basic Mechanical
+  // Properties row (E1 E2 E3, G12 G13 G23, U12..., A1...); E1, U12 and A1 are the material's E, U and A.
+  const sym = uni ? "Uniaxial" : row("General").SymType || "Isotropic", dirs = !!options && /^(Ortho|Aniso)tropic$/.test(sym);
+  const dirKeys = sym === "Anisotropic"
+    ? {E: ["E1", "E2", "E3"], G: ["G12", "G13", "G23"], U: ["U12", "U13", "U14", "U15", "U16", "U23", "U24", "U25", "U26", "U34", "U35", "U36", "U45", "U46", "U56"], A: ["A1", "A2", "A3", "A12", "A13", "A23"]}
+    : {E: ["E1", "E2", "E3"], G: ["G12", "G13", "G23"], U: ["U12", "U13", "U23"], A: ["A1", "A2", "A3"]};
+  const dirId = k => ({E1: "mE", U12: "mU", A1: "mA"})[k] || "mK" + k;
+  const dirVal = (g, k) => {
+    if (k === "E1") return V.E ?? "";
+    if (k === "U12") return V.U ?? "";
+    if (k === "A1") return V.A ?? "";
+    const have = row("Basic Mechanical Properties")[k];
+    if (have !== undefined) return have;
+    if (g === "E") return V.E ?? "";
+    if (g === "G") return isFinite(+V.E) && isFinite(+V.U) ? +(V.E / (2 * (1 + +V.U))).toPrecision(7) : "";
+    if (g === "U") return ["U13", "U23"].includes(k) ? V.U ?? "" : 0; // the couplings start at 0
+    return ["A2", "A3"].includes(k) ? V.A ?? "" : 0;
+  };
+  const dirCol = () => [["E", "Modulus of Elasticity"], ["U", "Poisson"], ["A", "Coeff of Thermal Expansion"], ["G", "Shear Modulus"]].map(([g, head]) =>
+    `<fieldset style="margin:0"><legend>${head}</legend><div class="g2"${dirKeys[g].length > 3 ? ' style="max-height:150px;overflow:auto"' : ""}>`
+    + dirKeys[g].map(k => `<span>${k}</span><input id="${dirId(k)}" value="${esc(fmt(dirVal(g, k)))}">`).join("") + `</div></fieldset>`).join("") + `</div>`;
   const gOf = u => ({m: 9.80665, mm: 9806.65, cm: 980.665, in: 386.0886, ft: 32.174})[u.l] || 9.80665;
   const getO = k => k.includes("|") ? row(k.split("|")[0])[k.split("|")[1]] ?? "" : V[k] ?? "";
   const notes = () => {
@@ -16434,7 +16460,8 @@ async function hmSapMaterial(m, after, copy, preset, options) {
   const done = d => submit(d, "define_material_data", {name: st.name.trim(), was: st.was, type: st.type, grade: st.grade || undefined, values: V, texts: st.texts,
     tables: Object.fromEntries(Object.keys(st.tables).map(t => [t, matTableFits(t, st.type) ? st.tables[t] : []]))}, after);
   // The numbers of the form, each with its powers of force, length and temperature, read in the Units box's units.
-  const nums = [["mW", "WEIGHTPERVOLUME", 1, -3, 0], ["mE", "E", 1, -2, 0], ["mU", "U", 0, 0, 0], ["mA", "A", 0, 0, -1], ...other.map(([k], i) => ["mO" + i, k, k === "Aluminum Data|AlumType" ? 0 : 1, -2, 0])];
+  const nums = [["mW", "WEIGHTPERVOLUME", 1, -3, 0], ["mE", "E", 1, -2, 0], ["mU", "U", 0, 0, 0], ["mA", "A", 0, 0, -1], ...other.map(([k], i) => ["mO" + i, k, k === "Aluminum Data|AlumType" ? 0 : 1, -2, 0]),
+    ...(dirs ? Object.entries(dirKeys).flatMap(([g, ks]) => ks.filter(k => !["E1", "U12", "A1"].includes(k)).map(k => [dirId(k), "Basic Mechanical Properties|" + k, g === "E" || g === "G" ? 1 : 0, g === "E" || g === "G" ? -2 : 0, g === "A" ? -1 : 0])) : [])];
   const advanced = !!options;
   // Numbers as SAP2000 shows them: small ones as 9.900E-06.
   const fmt = v => { const n = typeof v === "number" ? v : parseFloat(v); return v === "" || !isFinite(n) ? String(v) : n !== 0 && Math.abs(n) < 1e-3 ? n.toExponential(3).toUpperCase().replace(/E([+-])(\d)$/, "E$10$2") : String(n); };
@@ -16467,12 +16494,13 @@ async function hmSapMaterial(m, after, copy, preset, options) {
     ? dialog("Material Property Data", `<div class="sapAdv" style="display:grid;grid-template-columns:170px 1fr;gap:8px"><style>.sapAdv input:not([type=checkbox]),.sapAdv select{min-width:0;width:100%;box-sizing:border-box}.sapAdv .g2{grid-template-columns:auto minmax(0,1fr)}</style>
         <div style="display:flex;flex-direction:column;gap:8px">
           <fieldset style="margin:0"><legend>Material Name</legend><input class="grey" readonly value="${esc(st.name)}"></fieldset>
+          ${dirs ? dirCol() : `
           <fieldset style="margin:0"><legend>Modulus of Elasticity</legend><div class="g2"><span>E</span><input id="mE" value="${esc(String(V.E ?? ""))}"></div></fieldset>
           ${uni ? "" : `<fieldset style="margin:0"><legend>Poisson</legend><div class="g2"><span>U</span><input id="mU" value="${esc(String(V.U ?? ""))}"></div></fieldset>`}
           <fieldset style="margin:0"><legend>Coeff of Thermal Expansion</legend><div class="g2"><span>A</span><input id="mA" value="${esc(fmt(V.A ?? ""))}"></div></fieldset>
-          ${uni ? "" : `<fieldset style="margin:0"><legend>Shear Modulus</legend><div class="g2"><span>G</span><input id="mGm" class="grey" readonly></div></fieldset>`}</div>
+          ${uni ? "" : `<fieldset style="margin:0"><legend>Shear Modulus</legend><div class="g2"><span>G</span><input id="mGm" class="grey" readonly></div></fieldset>`}</div>`}
         <div style="display:flex;flex-direction:column;gap:8px">
-          <div style="display:flex;gap:8px"><fieldset style="margin:0;flex:1"><legend>Material Type</legend><input class="grey" readonly value="${esc(sapMatTypeName(st.type))}"></fieldset><fieldset style="margin:0;flex:1"><legend>Symmetry Type</legend><input class="grey" readonly value="${uni ? "Uniaxial" : "Isotropic"}"></fieldset></div>
+          <div style="display:flex;gap:8px"><fieldset style="margin:0;flex:1"><legend>Material Type</legend><input class="grey" readonly value="${esc(sapMatTypeName(st.type))}"></fieldset><fieldset style="margin:0;flex:1"><legend>Symmetry Type</legend><input class="grey" readonly value="${sym}"></fieldset></div>
           <div style="display:flex;gap:8px">${weight}${unitsBox}</div>${otherBox}
           <fieldset style="margin:0"><legend>Advanced Material Property Data</legend><div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
             <button id="mNl">Uniaxial Nonlinear Data...</button><button id="mDamp">Material Damping Properties...</button><button id="mCoup" disabled title="Not yet read from SAP2000">Coupled Nonlinear Data...</button><button id="mTime">Time Dependent Properties...</button></div></fieldset></div></div>`,
@@ -16514,17 +16542,21 @@ async function hmSapMaterialOptions(st, after, done) {
   const uni = /Rebar|Tendon/.test(st.type), row = st.row, setRow = st.setRow;
   const d = dialog("Material Property Options", `<div class="g2"><b>Material Name</b><input id="oN" value="${esc(st.name)}"><span>${"Material Grade"}</span><input id="oG" value="${esc(st.grade || "")}"><span>Material Notes</span><button id="oNo">Modify/Show...</button></div>
     <fieldset><legend>Options</legend><div class="g2"><span>Material Type</span><select disabled>${opts([sapMatTypeName(st.type)], sapMatTypeName(st.type))}</select>
-      <span>Directional Symmetry Type</span><select id="oS">${opts([uni ? "Uniaxial" : "Isotropic"], uni ? "Uniaxial" : "Isotropic")}</select>
+      <span>Directional Symmetry Type</span><select id="oS">${uni ? opts(["Uniaxial"], "Uniaxial") : opts(sapSymTypes, row("General").SymType || "Isotropic")}</select>
       <span>Display Color</span><button id="oC" style="height:20px"></button></div>
       <label class="kv"><input type="checkbox" disabled title="SAP2000's temperature dependent data is not in the Engine yet"> Material Properties are Temperature Dependent</label><input id="mC" type="hidden" value="${esc(row("General").Color || "")}"></fieldset>
     <div style="text-align:center;margin-top:6px"><button id="oP">Modify/Show Material Properties...</button></div>`,
-    [["OK", x => { st.name = q(x, "#oN").value.trim(); st.grade = q(x, "#oG").value.trim(); setRow("General", {...row("General"), Color: q(x, "#mC").value}); return done(x); }], ["Cancel"]], {width: 420});
+    [["OK", x => { st.name = q(x, "#oN").value.trim(); st.grade = q(x, "#oG").value.trim(); setRow("General", {...row("General"), Color: q(x, "#mC").value, SymType: symOf(x)}); return done(x); }], ["Cancel"]], {width: 420});
+  // SAP2000 26.3 lists Isotropic, Orthotropic and Anisotropic for every type but rebar and tendon (Uniaxial) (pictured
+  // Materials 4); the property data follows the type picked. Isotropic is SAP2000's default, so it is not stored.
+  function symOf(x) { const v = q(x, "#oS").value; return uni || v === "Isotropic" ? "" : v; }
   const swatch = () => q(d, "#oC").style.background = matColorCss(q(d, "#mC").value); swatch();
   q(d, "#oC").onclick = () => hmColor(q(d, "#mC").value, c => { q(d, "#mC").value = c; swatch(); });
   q(d, "#oNo").onclick = () => { st.name = q(d, "#oN").value.trim(); st.notes(); };
-  q(d, "#oP").onclick = () => { st.name = q(d, "#oN").value.trim(); hmSapMaterial(null, after, false, null, st); };
+  q(d, "#oP").onclick = () => { st.name = q(d, "#oN").value.trim(); setRow("General", {...row("General"), SymType: symOf(d)}); hmSapMaterial(null, after, false, null, st); };
   return d;
 }
+const sapSymTypes = ["Isotropic", "Orthotropic", "Anisotropic"];
 // Define Materials as SAP2000 has it: the list, Click to: buttons and Show Advanced Properties.
 async function hmSapMaterials() {
   const defs = await hmDefs();
@@ -18141,6 +18173,35 @@ function hmSapFrameAdd(after, type) {
   d.querySelectorAll("[data-t]").forEach(b => b.onclick = () => { const t = tiles[+b.dataset.t]; d.close(); if (/^Sap /.test(t[1])) hmSapRowSection(null, after, false, t[1].slice(4)); else hmSapFrameSection(null, after, false, t[1], type); });
   return d;
 }
+// SAP2000's Time Dependent Properties of a frame section (pictured Define/Frame Sections Time Dependent Properties,
+// 2026-11-27): Notional Size, h: Auto (2 x area / perimeter, shown greyed) with its Factor, User-defined with its size,
+// or None. SAP2000 has the button on every frame section, steel too, and keeps the choice in its "Frame Section
+// Properties 13 - Time Dependent" table (TypeSize Auto, User or None: its saves sap-vars v122, x008), one row a section.
+const sapFrameTimeT = "Frame Section Properties 13 - Time Dependent";
+function sapFrameTimeRow(dd, name) { const t = ((dd && dd.tables) || {})[sapFrameTimeT]; const r = name && t ? (t.rows || []).find(x => x.SectionName === name) : null; if (!r) return {}; const o = {...r}; delete o.SectionName; return o; }
+function sapFrameTimeForm(td, auto, done) {
+  const t = td.TypeSize || "Auto", a = auto == null || !isFinite(auto) ? "" : sapFmt(auto);
+  return dialog("Time Dependent Properties", `<fieldset><legend>Notional Size, h</legend><div style="display:grid;grid-template-columns:auto 90px auto 70px;gap:6px 10px;align-items:center">
+    <label><input type="radio" name="nsT" value="Auto" ${t === "Auto" ? "checked" : ""}> Auto</label><input class="grey" readonly value="${esc(a)}"><span>Factor</span><input id="nsF" value="${esc(td.AutoSFSize || "1.")}">
+    <label><input type="radio" name="nsT" value="User" ${t === "User" ? "checked" : ""}> User-defined</label><input id="nsU" value="${esc(td.UserValSize || a)}"><span></span><span></span>
+    <label><input type="radio" name="nsT" value="None" ${t === "None" ? "checked" : ""}> None</label></div></fieldset>`,
+    [["OK", x => {
+      const k = q(x, "input[name=nsT]:checked").value, f = q(x, "#nsF").value.trim(), u = q(x, "#nsU").value.trim();
+      if (k !== "None" && !(parseFloat(f) > 0)) { formError(x, "The factor needs a number above 0."); return false; }
+      if (k === "User" && !(parseFloat(u) > 0)) { formError(x, "The user-defined size needs a number above 0."); return false; }
+      // SAP2000 keeps the factor with a user-defined size too (v122: TypeSize=User AutoSFSize=1 UserValSize=0.15).
+      done(k === "None" ? {TypeSize: "None"} : k === "User" ? {TypeSize: "User", AutoSFSize: f, UserValSize: u} : {TypeSize: "Auto", AutoSFSize: f});
+    }], ["Cancel"]], {width: 400});
+}
+// The row goes in only when the form changed it, or the section is new or renamed with a row (so OK alone adds no step
+// to Undo); a renamed section's old row goes.
+async function sapFrameTimeSave(name, was, td, td0) {
+  const has = r => Object.values(r).some(v => v !== "" && v != null);
+  if (JSON.stringify(td) === JSON.stringify(td0) && (name === was || !has(td))) return {ok: true};
+  if (was && was !== name && has(td0)) { const x = await hmRun("define_table_rows", {table: sapFrameTimeT, name: was, rows: []}, true); if (!x.ok) return x; }
+  const row = Object.fromEntries(Object.entries(td).filter(([k, v]) => k !== "SectionName" && k !== "AutoValSize" && v !== "" && v != null));
+  return hmRun("define_table_rows", {table: sapFrameTimeT, name, rows: Object.keys(row).length ? [row] : []}, true);
+}
 async function hmSapFrameSection(s, after, copy, newShape, family) {
   const defs = await hmDefs(), u = hmU(), pd = (await hmRun("property_definitions", {}, true)).result;
   const dd = (await hmRun("definition_data", {}, true)).result || {section_rebar: {}, rebar_sizes: []};
@@ -18153,6 +18214,7 @@ async function hmSapFrameSection(s, after, copy, newShape, family) {
   const [title, rows] = sapShapeForms[shape], concrete = /^Concrete/.test(shape), mm = uLen[u.l] || 1;
   const extras = {...((cur && cur.extras) || {})}, fields = (pd && pd.frame_extra_fields && pd.frame_extra_fields[shape]) || ["Color", "Notes"];
   let mods = cur ? {...cur.modifiers} : null, rebar = s ? (dd.section_rebar[s.name] ? {...dd.section_rebar[s.name]} : null) : null;
+  const td0 = sapFrameTimeRow(dd, s && s.name); let td = {...td0};
   const mats = (pd ? pd.materials : defs.materials).filter(m => concrete ? /concrete/i.test(m.type) : family === "Aluminum" || (cur && /alum/i.test((pd.materials.find(x => x.name === cur.material) || {}).type || "")) ? /alum/i.test(m.type) : /steel|coldformed/i.test(m.type)).map(m => m.name);
   const n = defs.frame_sections.length + 1;
   if (!extras.Color) extras.Color = matColors[n % matColors.length];
@@ -18183,6 +18245,7 @@ async function hmSapFrameSection(s, after, copy, newShape, family) {
         if (shape === "Concrete Rectangular") { const j = await hmRun("define_frame_section", {name, was, kind, depth: dims.D, width: dims.B, material}, true); if (!j.ok) return formError(d, j.error); }
         const k = await hmRun("define_frame_shape", {name, was: shape === "Concrete Rectangular" ? name : was, shape, material, dims, modifiers: mods || undefined, extras: ex}, true); if (!k.ok) return formError(d, k.error);
         if (concrete && rebar) { const r = await hmRun("define_frame_rebar", {section: name, values: rebar}, true); if (!r.ok) return formError(d, r.error); }
+        const t = await sapFrameTimeSave(name, was, td, td0); if (!t.ok) return formError(d, t.error);
         d.close(); hmSay("Done. Edit > Undo steps back."); if (after) after(k);
       })();
       return false;
@@ -18195,15 +18258,11 @@ async function hmSapFrameSection(s, after, copy, newShape, family) {
   q(d, "#sNotes").onclick = () => dialog("Frame Section Property Notes", `<textarea id="nT" rows="5" maxlength="255" style="width:100%;box-sizing:border-box">${esc(extras.Notes || "")}</textarea><p class="kv" style="margin:4px 0 0">Note: Notes are limited to 255 characters maximum.</p>`, [["OK", n => { extras.Notes = q(n, "#nT").value; }], ["Cancel"]], {width: 420});
   q(d, "#sMplus").onclick = () => hmSapMaterials();
   q(d, "#sProps").onclick = () => hmSapSectionProps(q(d, "#sN").value, shape, dimsNow());
-  // Time Dependent Properties: the notional size h, Auto (2 x area / perimeter, times the factor) or User-defined.
-  q(d, "#sTime").disabled = !fields.includes("NotSizeType"); if (q(d, "#sTime").disabled) q(d, "#sTime").title = "SAP2000 keeps a notional size for concrete sections";
+  // Time Dependent Properties: SAP2000's own row, for every shape; Auto shows 2 x area / perimeter where the shape is a
+  // plain rectangle or circle.
   q(d, "#sTime").onclick = () => {
-    const v = dimsNow(), auto = shape === "Concrete Circle" ? (v.D || 0) / 2 : 2 * (v.D || 0) * (v.B || 0) / (2 * ((v.D || 0) + (v.B || 0)) || 1), t = extras.NotSizeType || "Auto";
-    dialog("Time Dependent Properties", `<fieldset><legend>Notional Size, h</legend><div style="display:grid;grid-template-columns:auto 90px auto 70px;gap:6px 10px;align-items:center">
-      <label><input type="radio" name="nsT" value="Auto" ${t !== "User" ? "checked" : ""}> Auto</label><input class="grey" readonly value="${sapFmt(auto)}"><span>Factor</span><input id="nsF" value="${esc(extras.NotAutoFact || "1")}">
-      <label><input type="radio" name="nsT" value="User" ${t === "User" ? "checked" : ""}> User-defined</label><input id="nsU" value="${esc(extras.NotUserSize || sapFmt(auto))}"><span></span><span></span>
-      <label><input type="radio" name="nsT" value="None" disabled title="The Engine keeps Auto or User-defined"> None</label></div></fieldset>`,
-      [["OK", x => { const user = q(x, "input[name=nsT]:checked").value === "User"; extras.NotSizeType = user ? "User" : "Auto"; extras.NotAutoFact = user ? "" : q(x, "#nsF").value; extras.NotUserSize = user ? q(x, "#nsU").value : ""; }], ["Cancel"]], {width: 400});
+    const v = dimsNow(), auto = /Rectangular$/.test(shape) && v.D > 0 && v.B > 0 ? v.D * v.B / (v.D + v.B) : /Circle$/.test(shape) && v.D > 0 ? v.D / 2 : null;
+    sapFrameTimeForm(td, auto, o => { td = o; });
   };
   q(d, "#sMod").onclick = () => hmModifiers(pd.frame_modifiers, mods || (cur && cur.modifiers), o => { mods = o; }, "Frame Property/Stiffness Modification Factors");
   if (concrete) q(d, "#sRebar").onclick = () => hmSapReinforcement(shape, rebar, dd.rebar_sizes || [], (pd ? pd.materials : defs.materials).filter(m => /rebar/i.test(m.type)).map(m => m.name), r => { rebar = r; });
@@ -18239,6 +18298,7 @@ const sapPt = v => { const t = sapFmt(v); return /^-?\d+$/.test(t) ? t + "." : t
 async function hmSapRowSection(row, after, copy, kind) {
   const spec = sapRowShapes[kind], defs = await hmDefs(), pd = (await hmRun("property_definitions", {}, true)).result, mm = uLen[hmU().l] || 1;
   const r = {...(row || {})}, was = row && !copy ? row.SectionName : null;
+  const td0 = row ? sapFrameTimeRow((await hmRun("definition_data", {}, true)).result, row.SectionName) : {}; let td = {...td0};
   const allMats = (pd ? pd.materials : defs.materials), mats = allMats.filter(spec.mat).map(m => m.name);
   const name0 = row ? (copy ? row.SectionName + " copy" : row.SectionName) : "FSEC" + (defs.frame_sections.length + 1);
   const color0 = r.Color || spec.color; let color = color0, notes = row ? r.Notes || "" : sapAddedNote();
@@ -18252,7 +18312,7 @@ async function hmSapRowSection(row, after, copy, kind) {
       <fieldset style="margin:0"><legend>Dimensions</legend><div class="g2" id="sDims">${spec.dims.map(([f, l, v]) => `<span>${esc(l)}</span><input data-k="${f}" value="${esc(dim(f, v))}" style="width:90px">`).join("")}</div>
         ${spec.general ? `<label style="display:block;margin-top:90px"><input type="checkbox" id="sSC" ${r.IncludeSCAn === "No" ? "" : "checked"}> Include Shear Center Offset in Analysis</label>` : ""}</fieldset>
       <div><fieldset><legend>Section</legend><div id="sP" style="display:flex;justify-content:center;background:#fff"></div></fieldset>
-        <fieldset><legend>Properties</legend><div style="display:flex;flex-direction:column;gap:6px"><button id="sProps">Section Properties...</button><button id="sTime" disabled title="SAP2000 keeps this in its Frame Section Properties 13 - Time Dependent table, which the Engine does not hold yet">Time Dependent Properties...</button></div></fieldset></div>
+        <fieldset><legend>Properties</legend><div style="display:flex;flex-direction:column;gap:6px"><button id="sProps">Section Properties...</button><button id="sTime">Time Dependent Properties...</button></div></fieldset></div>
       <fieldset style="margin:0"><legend>Material</legend><div style="display:flex;gap:4px"><button id="sMplus" title="Define a material" style="width:22px;padding:0">+</button><select id="sM" style="flex:1">${opts(mats, mats.includes(r.Material) ? r.Material : mats[0])}</select></div></fieldset>
       <fieldset style="margin:0"><legend>Property Modifiers</legend><button id="sMod" style="width:100%">Set Modifiers...</button></fieldset></div></div>`,
     [["OK", d => {
@@ -18273,6 +18333,7 @@ async function hmSapRowSection(row, after, copy, kind) {
         for (const [k, f] of Object.entries(sapRowMods)) if (mods[k] != null && isFinite(mods[k])) out[f] = String(mods[k]);
         const k = await hmRun("define_table_rows", {table: sapFrameRowT, name, rows: [out]}, true); if (!k.ok) return formError(d, k.error);
         if (was && was !== name) { const x = await hmRun("define_table_rows", {table: sapFrameRowT, name: was, rows: []}, true); if (!x.ok) return formError(d, x.error); }
+        const t = await sapFrameTimeSave(name, was, td, td0); if (!t.ok) return formError(d, t.error);
         d.close(); hmSay("Done. Edit > Undo steps back."); if (after) after(k);
       })();
       return false;
@@ -18285,6 +18346,7 @@ async function hmSapRowSection(row, after, copy, kind) {
   q(d, "#sNotes").onclick = () => dialog("Frame Section Property Notes", `<textarea id="nT" rows="5" maxlength="255" style="width:100%;box-sizing:border-box">${esc(notes)}</textarea><p class="kv" style="margin:4px 0 0">Note: Notes are limited to 255 characters maximum.</p>`, [["OK", n => { notes = q(n, "#nT").value; }], ["Cancel"]], {width: 420});
   q(d, "#sMplus").onclick = () => hmSapMaterials();
   q(d, "#sMod").onclick = () => hmModifiers(Object.keys(sapRowMods), mods, o => { mods = o; }, "Frame Property/Stiffness Modification Factors");
+  q(d, "#sTime").onclick = () => { const v = dimsNow(); sapFrameTimeForm(td, kind === "Rectangular" && v.t3 > 0 && v.t2 > 0 ? v.t3 * v.t2 / (v.t3 + v.t2) : null, o => { td = o; }); };
   // A General section's properties are typed in (SAP2000's editable Property Data); the others' are worked out from the dimensions.
   q(d, "#sProps").onclick = () => {
     if (!spec.general) { const [shape, map] = spec.calc; return hmSapSectionProps(q(d, "#sN").value, shape, Object.fromEntries(Object.entries(dimsNow()).map(([k, x]) => [map[k], x]))); }
@@ -19056,7 +19118,9 @@ async function hmSapLinkAxes() { return sapXAxes("link"); }
 // picked (selected) change ends at once.
 async function hmSapLinkReverse() {
   const names = sapXPick("link");
-  if (!names.length) return hmSay("NLLink Reverse Connectivity: no link/support objects are selected, so none was reversed.");
+  // SAP2000 26.3 (pictured Link Reverse Connectivity): with no link selected it starts a picking mode, the view titled
+  // "NLLink Reverse Connectivity"; each link clicked is reversed, Esc ends it.
+  if (!names.length) { tool = "pick:linkrev"; syncTools(); $("hint").textContent = hintText(); draw(); return; }
   const err = await sapXRun("reverse_objects", {kind: "link", objects: names});
   hmSay(err || `NLLink Reverse Connectivity: ${names.length} link${names.length === 1 ? "" : "s"} reversed. Edit > Undo steps back.`, !!err);
 }
@@ -21732,20 +21796,24 @@ async function hmSapGridSystems() {
     return d;
   };
   // Define Grid System Data for one system.
-  const gridData = (sys, fresh) => {
+  const gridData = (sys, fresh, cylNow) => {
     const u = hmU(), global = sys === "GLOBAL";
+    // A cylindrical system (Quick Grid Lines' Cylindrical tab): R and T lines (T in degrees) in place of X and Y, kept as
+    // SAP2000's Grid Lines rows with AxisDir R / T and the system's Type Cylindrical (words to confirm on tonight's saves).
+    let cyl = !global && (cylNow !== undefined ? cylNow : /cyl/i.test((find(sys) || {}).Type || ""));
+    const ax = dir => cyl ? ({X: "R", Y: "T"}[dir] || dir) : dir;
     const mk = (id, at, extra) => Object.assign({id: String(id), at: +at, type: "Primary", visible: true, bubble: "End", color: "Gray8Dark"}, extra || {});
     const T = {X: [], Y: [], Z: []};
     if (global) {
       defs.grids.filter(g => g.direction === "X" || g.direction === "Y").sort((a, b) => a.coordinate - b.coordinate).forEach(g => T[g.direction].push(mk(g.label, g.coordinate, {visible: g.visible !== false, bubble: g.bubble || (g.direction === "Y" ? "Start" : "End")})));
       let z = (defs.base || {}).elevation || 0; T.Z.push(mk((defs.base || {}).name || "Base", z, {was: (defs.base || {}).name, base: true}));
       (defs.stories || []).forEach(st => { z += +st.height; T.Z.push(mk(st.name, +z.toFixed(6), {was: st.name})); });
-    } else gl.filter(r => r.CoordSys === sys).forEach(r => { const dir = (r.AxisDir || "X").toUpperCase(); if (T[dir]) T[dir].push(mk(r.GridID, r.XRYZCoord, {type: r.LineType || "Primary", visible: !/^no/i.test(r.Visible || ""), bubble: r.BubbleLoc || "End", color: r.LineColor || "Gray8Dark"})); });
+    } else gl.filter(r => r.CoordSys === sys).forEach(r => { const dir = ({R: "X", T: "Y"})[(r.AxisDir || "X").toUpperCase()] || (r.AxisDir || "X").toUpperCase(); if (T[dir]) T[dir].push(mk(r.GridID, r.XRYZCoord, {type: r.LineType || "Primary", visible: !/^no/i.test(r.Visible || ""), bubble: r.BubbleLoc || "End", color: r.LineColor || "Gray8Dark"})); });
     if (!global && fresh && !T.X.length) { [0, 1, 2, 3].forEach(i => { T.X.push(mk(String.fromCharCode(65 + i), i * 6)); T.Y.push(mk(i + 1, i * 6, {bubble: "Start"})); }); [0, 1, 2, 3, 4].forEach(i => T.Z.push(mk("Z" + (i + 1), i * 3))); }
     const was = JSON.stringify(T);
     let spacing = false, pick = {X: -1, Y: -1, Z: -1};
     const gs = defs.grid_system || {};
-    const table = dir => `<fieldset style="margin:0 0 6px"><legend>${dir} Grid Data</legend><div style="display:flex;gap:10px;align-items:flex-start"><div style="flex:1;height:120px;overflow:auto;border:1px solid #888;background:#fff"><table class="list hmgrid" id="sg${dir}" style="width:100%"></table></div>
+    const table = dir => `<fieldset style="margin:0 0 6px"><legend id="sgL${dir}">${ax(dir)} Grid Data</legend><div style="display:flex;gap:10px;align-items:flex-start"><div style="flex:1;height:120px;overflow:auto;border:1px solid #888;background:#fff"><table class="list hmgrid" id="sg${dir}" style="width:100%"></table></div>
       <div style="display:flex;flex-direction:column;gap:6px;margin-top:20px"><button data-add="${dir}" style="width:60px">Add</button><button data-del="${dir}" style="width:60px">Delete</button></div></div></fieldset>`;
     const d = dialog("Define Grid System Data", `<div style="display:flex;gap:12px"><div style="flex:1">
         <div style="display:flex;justify-content:space-between;align-items:center;padding:4px 10px 8px"><b>System Name</b><input value="${esc(sys)}" disabled style="width:220px"></div>
@@ -21768,12 +21836,16 @@ async function hmSapGridSystems() {
             if (!j2.ok) { formError(d, j2.error); return false; }
           }
         } else {
-          const rows = ["X", "Y", "Z"].flatMap(dir => T[dir].map(g => ({CoordSys: sys, AxisDir: dir, GridID: g.id.trim(), XRYZCoord: String(g.at), LineType: g.type, LineColor: g.color, Visible: g.visible ? "Yes" : "No", BubbleLoc: g.bubble, AllVisible: q(d, "#sgH").checked ? "No" : "Yes", BubbleSize: String(bubble || "")})));
+          if (cyl !== /cyl/i.test((find(sys) || {}).Type || "")) {
+            const was = find(sys) || {Name: sys, X: "0", Y: "0", Z: "0", AboutZ: "0", AboutY: "0", AboutX: "0"}, r = {...was, Type: cyl ? "Cylindrical" : "Cartesian"};
+            const jc = await hmRun("define_table_rows", {table: "Coordinate Systems", name: sys, rows: [r]}, true); if (!jc.ok) { formError(d, jc.error); return false; }
+          }
+          const rows = ["X", "Y", "Z"].flatMap(dir => T[dir].map(g => ({CoordSys: sys, AxisDir: ax(dir), GridID: g.id.trim(), XRYZCoord: String(g.at), LineType: g.type, LineColor: g.color, Visible: g.visible ? "Yes" : "No", BubbleLoc: g.bubble, AllVisible: q(d, "#sgH").checked ? "No" : "Yes", BubbleSize: String(bubble || "")})));
           const j = await hmRun("define_table_rows", {table: "Grid Lines", name: sys, rows}, true); if (!j.ok) { formError(d, j.error); return false; }
         }
         again();
       }, true], ["Cancel"]], {width: 860});
-    const cols = dir => `<tr><th>Grid ID</th><th>${spacing ? "Spacing" : "Ordinate"} (${u.l})</th><th>Line Type</th><th>Visible</th><th>Bubble Loc</th>${dir === "Z" ? "" : "<th>Grid Color</th>"}</tr>`;
+    const cols = dir => `<tr><th>Grid ID</th><th>${spacing ? "Spacing" : "Ordinate"} (${cyl && dir === "Y" ? "deg" : u.l})</th><th>Line Type</th><th>Visible</th><th>Bubble Loc</th>${dir === "Z" ? "" : "<th>Grid Color</th>"}</tr>`;
     const paint = dir => {
       const L = T[dir];
       q(d, "#sg" + dir).innerHTML = cols(dir) + L.map((g, i) => `<tr data-i="${i}" class="${i === pick[dir] ? "on" : ""}"><td><input data-k="id" value="${esc(g.id)}"></td><td><input data-k="at" type="number" step="any" value="${spacing ? (i + 1 < L.length ? +(L[i + 1].at - g.at).toFixed(6) : 0) : g.at}"></td>
@@ -21791,6 +21863,12 @@ async function hmSapGridSystems() {
     const read = () => {};
     const draw = () => {
       const c = q(d, "#sgP"), x = c.getContext("2d"); x.clearRect(0, 0, c.width, c.height);
+      if (cyl) { // rings at the radii, rays at the angles
+        const rm = Math.max(...T.X.map(g => g.at), 1e-9), sc = 65 / rm; x.strokeStyle = "#888";
+        T.X.forEach(g => { x.beginPath(); x.arc(80, 75, Math.max(g.at * sc, 0.5), 0, 2 * Math.PI); x.stroke(); });
+        T.Y.forEach(g => { const t = g.at * Math.PI / 180; x.beginPath(); x.moveTo(80, 75); x.lineTo(80 + 65 * Math.cos(t), 75 - 65 * Math.sin(t)); x.stroke(); });
+        return;
+      }
       const xs = T.X.map(g => g.at), ys = T.Y.map(g => g.at); if (!xs.length || !ys.length) return;
       const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), sc = Math.min(130 / ((x1 - x0) || 1), 120 / ((y1 - y0) || 1));
       x.strokeStyle = "#888"; x.lineWidth = 1;
@@ -21804,7 +21882,7 @@ async function hmSapGridSystems() {
     d.querySelectorAll("[data-del]").forEach(b => b.onclick = () => { const dir = b.dataset.del; if (pick[dir] < 0) return; T[dir].splice(pick[dir], 1); pick[dir] = -1; paint(dir); draw(); });
     q(d, "#sgC").onclick = () => { ["X", "Y", "Z"].forEach(dir => T[dir].forEach(g => g.color = "Gray8Dark")); ["X", "Y", "Z"].forEach(paint); };
     q(d, "#sgR").onclick = () => { ["X", "Y", "Z"].forEach(dir => T[dir].sort((a, b) => a.at - b.at)); ["X", "Y", "Z"].forEach(paint); draw(); };
-    q(d, "#sgQ").onclick = () => quick(sys, T, () => { ["X", "Y", "Z"].forEach(paint); draw(); });
+    q(d, "#sgQ").onclick = () => quick(sys, T, c => { if (c !== undefined) { cyl = c; ["X", "Y"].forEach(dir => q(d, "#sgL" + dir).textContent = ax(dir) + " Grid Data"); } ["X", "Y", "Z"].forEach(paint); draw(); });
     ["X", "Y", "Z"].forEach(paint); draw();
     return d;
   };
@@ -21819,11 +21897,17 @@ async function hmSapGridSystems() {
       [["OK", d => {
         const n = id => Math.max(1, Math.min(200, parseInt(q(d, id).value) || 1)), f = id => parseFloat(q(d, id).value) || 0;
         const line = (dir, i, at) => ({id: dir === "X" ? String.fromCharCode(65 + i % 26) + (i >= 26 ? Math.floor(i / 26) : "") : dir === "Y" ? String(i + 1) : "Z" + (i + 1), at: +at.toFixed(6), type: "Primary", visible: true, bubble: dir === "Y" ? "Start" : "End", color: "Gray8Dark"});
-        if (q(d, "#qgY").style.display !== "none") { formError(d, "The model's grids are Cartesian: a cylindrical grid is kept only in SAP2000 itself for now."); return false; }
+        if (q(d, "#qgY").style.display !== "none") {
+          // GLOBAL's X and Y lines are the Engine's own grid (its plans and objects work on them), which is Cartesian.
+          if (sys === "GLOBAL") { formError(d, "GLOBAL's grid lines are the model's plan grid, which the Engine keeps Cartesian: add a new system (Add New System...) for a cylindrical grid."); return false; }
+          const cl = (k, i, at) => ({id: k + (i + 1), at: +at.toFixed(6), type: "Primary", visible: true, bubble: "End", color: "Gray8Dark"});
+          T.X = Array.from({length: n("#qrN")}, (_, i) => cl("R", i, f("#qr0") + i * f("#qrS"))); T.Y = Array.from({length: n("#qtN")}, (_, i) => cl("T", i, f("#qt0") + i * f("#qtS")));
+          T.Z = Array.from({length: n("#qzzN")}, (_, i) => cl("Z", i, f("#qzz0") + i * f("#qzzS"))); done(true); return;
+        }
         T.X = Array.from({length: n("#qxN")}, (_, i) => line("X", i, f("#qx0") + i * f("#qxS"))); T.Y = Array.from({length: n("#qyN")}, (_, i) => line("Y", i, f("#qy0") + i * f("#qyS")));
         const zs = Array.from({length: n("#qzN")}, (_, i) => line("Z", i, f("#qz0") + i * f("#qzS")));
         if (sys === "GLOBAL") zs.forEach((z, i) => { if (T.Z[i]) { z.id = T.Z[i].id; z.was = T.Z[i].was; z.base = T.Z[i].base; } });
-        T.Z = zs; done();
+        T.Z = zs; done(sys === "GLOBAL" ? undefined : false);
       }], ["Cancel"]], {width: 300});
     d.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { d.querySelectorAll("[data-tab]").forEach(x => x.classList.toggle("on", x === b)); q(d, "#qgC").style.display = b.dataset.tab === "c" ? "" : "none"; q(d, "#qgY").style.display = b.dataset.tab === "y" ? "" : "none"; });
     return d;
@@ -28310,7 +28394,7 @@ async function etabsCaseLists(a, name) {
     "@nonlinear-cases": a.load_cases.filter(c => /^Nonlinear/.test(c.type) && c.name !== name).map(c => c.name),
     "@functions-rs": a.functions.filter(f => f.kind === "spectrum").map(f => f.name), "@functions-th": a.functions.filter(f => f.kind === "history").map(f => f.name),
     "@functions-psd": a.functions.filter(f => /psd|power/i.test(f.kind)).map(f => f.name), "@functions-ss": a.functions.filter(f => /steady/i.test(f.kind)).map(f => f.name),
-    "@groups": ["All", ...((sd.groups || []).map(g => g.name).filter(n => n !== "All"))], "@mass-sources": [a.mass_source.name || "MsSrc1"], "@stories": etabsStories(defs).slice(0, -1),
+    "@groups": ["All", ...((sd.groups || []).map(g => g.name).filter(n => n !== "All"))], "@mass-sources": a.mass_sources && a.mass_sources.length ? a.mass_sources.map(x => x.name) : [a.mass_source.name || "MsSrc1"], "@stories": etabsStories(defs).slice(0, -1),
     "@diaphragms": (sd.diaphragms || []).map(x => x.name), "@joints": [...(typeof pointXyz !== "undefined" ? pointXyz.keys() : [])].slice(0, 2000), "@links": (defs.link_properties || []).map(x => x.name || x),
     "@generalized-displacements": ((((await etabsLoadRows())["Generalized Displacement Definitions"] || {}).rows) || []).map(r => r.Name).filter((n, i, l) => n && l.indexOf(n) === i)};
 }
@@ -28762,8 +28846,8 @@ async function hmMass() {
   if (program === "safe" && safeVia !== "massSource") return hmSafe("massSource", hmMass);
   const a = await hmAnalysis(), ms = a.mass_source;
   const again = () => { const x = document.querySelector(".dlg:last-of-type"); if (x) x.close(); hmMass(); };
-  // SAP2000 26.3's "Mass Source" (read on Ahmed's PC): Click to: without Make Default, and a Default Mass Source box below it.
-  const sap = program === "sap2000", one = sap || program === "etabs"; // ETABS 23.2 has the same list (pictured MassSource 1)
+  if (program === "sap2000") return hmSapMass(a, again);
+  const one = program === "etabs"; // ETABS 23.2 has the same list (pictured MassSource 1)
   const d = listForm(one ? "Mass Source" : "Mass Sources", "Mass Sources", [ms.name], [
     ["Add New Mass Source...", () => hmSay("The model keeps one mass source, the default: Modify/Show changes it.", true)],
     ["Add Copy of Mass Source...", () => hmSay("The model keeps one mass source, the default: Modify/Show changes it.", true)],
@@ -28773,8 +28857,27 @@ async function hmMass() {
   ], () => hmMassData(again), one ? `<fieldset style="margin:8px 0 0"><legend>Default Mass Source</legend><select style="width:100%"><option>${esc(ms.name)}</option></select></fieldset>` : "");
   d.querySelectorAll("[data-a]").forEach(b => { if (!/Modify/.test(b.textContent)) b.disabled = !/Default/.test(b.textContent) || false; });
 }
-async function hmMassData(after) {
-  const a = await hmAnalysis(), defs = await hmDefs(), ms = a.mass_source, sap = program === "sap2000";
+// SAP2000 26.3's "Mass Source" (pictured Define/Mass Source 1, 2 Add New, 2026-11-27): the Mass Sources list; Click to:
+// Add New Mass Source (named MSSSRC2, MSSSRC3 ...), Add Copy, Modify/Show, Delete (greyed on the default); and the
+// Default Mass Source box below. The model keeps every one by name (SAP2000's "Mass Source" table).
+function hmSapMass(a, again) {
+  const all = (a.mass_sources && a.mass_sources.length ? a.mass_sources : [{...a.mass_source, is_default: true}]).map(x => ({...x}));
+  const names = all.map(x => x.name), def = (all.find(x => x.is_default) || all[0]).name, find = n => all.find(x => x.name === n);
+  const free = base => { for (let i = 1; ; i++) { const n = base + i; if (!names.some(x => x.toLowerCase() === n.toLowerCase())) return n; } };
+  const d = listForm("Mass Source", "Mass Sources", names, [
+    ["Add New Mass Source...", () => hmMassData(again, {name: free("MSSSRC"), elements: true, added_mass: true, loads: []}, "add")],
+    ["Add Copy of Mass Source...", n => n && hmMassData(again, {...find(n), name: free(n + "-")}, "add")],
+    ["Modify/Show Mass Source...", n => n && hmMassData(again, find(n), "change")],
+    ["Delete Mass Source", n => n && hmRun("delete_definition", {kind: "mass_source", name: n}).then(j => j.ok && again())],
+  ], n => hmMassData(again, find(n), "change"), `<fieldset style="margin:8px 0 0"><legend>Default Mass Source</legend><select id="msDef" style="width:100%">${opts(names, def)}</select></fieldset>`);
+  const list = q(d, "#hmList"), del = [...d.querySelectorAll("[data-a]")].find(b => /Delete/.test(b.textContent));
+  const paint = () => del.disabled = !list.value || list.value === def; // SAP2000 greys Delete on the default
+  list.onchange = paint; paint();
+  q(d, "#msDef").onchange = e => { const x = find(e.target.value); hmRun("define_mass_source", {was: x.name, name: x.name, elements: x.elements, added_mass: x.added_mass, loads: x.loads, default: true}).then(j => j.ok && again()); };
+}
+// SAP2000 passes the source to show and how OK keeps it: "add" a new one (Add New, Add Copy), "change" the one shown.
+async function hmMassData(after, pick, how) {
+  const a = await hmAnalysis(), defs = await hmDefs(), ms = pick || a.mass_source, sap = program === "sap2000";
   let loads = ms.loads.map(l => ({...l})), at = -1;
   const pats = defs.load_patterns.map(p => [p.name, p.name]);
   const d = dialog("Mass Source Data", `<div class="g2"><span>Mass Source Name</span><input id="mN" value="${esc(ms.name)}"></div>
@@ -28795,6 +28898,8 @@ async function hmMassData(after) {
       const chk = s => !!(q(d, s) && q(d, s).checked), self = chk("#mE"), args = {name: q(d, "#mN").value.trim() || ms.name, elements: self, added_mass: sap ? self : chk("#mA"),
         loads: chk("#mL") ? loads.map(l => ({pattern: l.pattern, factor: +l.factor})) : []};
       if (!sap) Object.assign(args, {move: chk("#mM"), move_x: fnum(d, "#mX"), move_y: fnum(d, "#mY"), lateral: chk("#mLat"), vertical: chk("#mVer"), lump: chk("#mLump")});
+      else if (how === "add") args.add = true;
+      else if (how === "change") args.was = ms.name;
       return submit(d, "define_mass_source", args, after);
     }], ["Cancel"]], {width: 500});
   const sync = () => {
@@ -29450,12 +29555,49 @@ function sapTplForm(parent, name, u) {
     q(f, "#stG").hidden = !grid;
     if (q(f, "#stAdd")) { q(f, "#stAdd").onclick = () => q(f, "#stR").insertAdjacentHTML("beforeend", `<tr>${ty.rows.map(() => `<td><input type="number" step="any"></td>`).join("")}</tr>`); q(f, "#stDel").onclick = () => { const r = f.querySelectorAll("#stR tr"); if (r.length > 3) r[r.length - 1].remove(); }; }
   };
+  if (name === "2D Trusses") return sapTruss2dForm(parent, tpl, u, shown, frames);
   const f = dialog(tpl.title || name, `${types.length > 1 ? `<fieldset><legend>${esc(tpl.label)}</legend><select id="stT">${opts(types, types[0])}</select></fieldset>` : ""}
     <div class="nmcols"><fieldset><legend>Parameters</legend><div id="stP"></div></fieldset><fieldset><legend>Section Properties</legend><div id="stS"></div></fieldset></div>
     <fieldset><legend>Options</legend><label><input type="checkbox" id="stRs" checked>Restraints</label> <label id="stG"><input type="checkbox" id="stGl" checked>Gridlines</label></fieldset>`,
     [["OK", f => { sapTplOk(parent, f, tpl, u); return false; }, true], ["Cancel"]], {width: 620});
   if (q(f, "#stT")) q(f, "#stT").onchange = body;
   body();
+}
+// SAP2000 26.3's 2D Trusses (pictured New Model - 2D Trusses, and its type list): 2D Truss Type with the truss picture
+// under it on the left; "<type> Dimensions" (the boxes two to a row, no unit labels, Use Custom Grid Spacing and Locate
+// with Edit Grid... greyed) and Section Properties (Chords, Braces, each with "+") on the right; Restraints, OK, Cancel.
+function sapTruss2dForm(parent, tpl, u, shown, frames) {
+  const types = Object.keys(tpl.types);
+  const pic = t => { // the truss in white on black, as SAP2000 draws it
+    const c = q(f, "#stPic"), x = c.getContext("2d"); x.fillStyle = "#000"; x.fillRect(0, 0, c.width, c.height);
+    x.strokeStyle = "#888"; x.strokeRect(38, 8, 68, 64); x.strokeStyle = "#fff"; x.lineWidth = 1.2;
+    const L = (a, b, c2, d2) => { x.beginPath(); x.moveTo(a, b); x.lineTo(c2, d2); x.stroke(); };
+    const y0 = 58, y1 = 30, xs = [48, 64, 80, 96];
+    if (t === "Pratt Truss") { const ys = [y0 - 8, y1, y1 - 6, y1, y0 - 8]; [44, 56, 72, 88, 100].forEach((p, i, a) => { L(p, y0, p, ys[i]); if (i) { L(a[i - 1], y0, p, y0); L(a[i - 1], ys[i - 1], p, ys[i]); L(i < 3 ? a[i - 1] : p, i < 3 ? ys[i - 1] : ys[i], i < 3 ? p : a[i - 1], y0); } }); return; }
+    const top = t === "Vertical Truss" ? xs : [56, 72, 88];
+    L(xs[0], y0, xs[3], y0); L(top[0], y1, top[top.length - 1], y1);
+    if (t === "Vertical Truss") { xs.forEach(p => L(p, y0, p, y1)); [0, 1, 2].forEach(i => L(xs[i], y0, xs[i + 1], y1)); }
+    else { [0, 1, 2].forEach(i => { L(xs[i], y0, top[i], y1); L(top[i], y1, xs[i + 1], y0); }); }
+    x.fillStyle = "#fff"; [xs[0], xs[3]].forEach(p => { x.beginPath(); x.arc(p, y0 + 2, 1.6, 0, 7); x.fill(); });
+  };
+  const body = () => {
+    const t = q(f, "#stT").value, ty = tpl.types[t];
+    q(f, "#stDL").textContent = t + " Dimensions";
+    q(f, "#stP").innerHTML = `<div style="display:grid;grid-template-columns:auto 70px auto 70px;gap:8px 10px;align-items:center">${ty.f.map(([k, l, kind, v]) => `<span style="text-align:right">${esc(l)}</span><input data-sk="${k}" data-kind="${kind}" type="number" step="${kind === "n" ? 1 : "any"}" value="${shown(v, kind)}">`).join("")}</div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px"><label><input type="checkbox" id="stCG"> Use Custom Grid Spacing and Locate</label><button type="button" disabled style="width:110px">Edit Grid...</button></div>`;
+    q(f, "#stS").innerHTML = `<div style="display:grid;grid-template-columns:auto 1fr auto;gap:8px 8px;align-items:center">${ty.s.map(([k, l]) => `<span style="text-align:right;min-width:70px">${esc(l)}</span><select data-ss="${k}">${opts(frames, "Default")}</select><button type="button" disabled style="width:22px;padding:0">+</button>`).join("")}</div>`;
+    pic(t);
+  };
+  const f = dialog("2D Trusses", `<div style="display:grid;grid-template-columns:150px 1fr;gap:12px">
+      <div><fieldset style="margin:0"><legend>2D Truss Type</legend><select id="stT" style="width:100%">${opts(types, types[0])}</select></fieldset>
+        <canvas id="stPic" width="144" height="80" style="display:block;margin-top:6px"></canvas></div>
+      <div><fieldset style="margin:0 0 8px"><legend id="stDL"></legend><div id="stP"></div></fieldset><fieldset style="margin:0"><legend>Section Properties</legend><div id="stS"></div></fieldset></div></div>
+    <label style="display:block;margin-top:8px"><input type="checkbox" id="stRs" checked> Restraints</label>
+    <div hidden><span id="stG"></span><input type="checkbox" id="stGl" checked></div>`,
+    [["OK", f => { const ty = tpl.types[q(f, "#stT").value]; q(f, "#stG").hidden = !("grid" in ty ? ty.grid : tpl.grid); sapTplOk(parent, f, tpl, u); return false; }, true], ["Cancel"]], {width: 600});
+  q(f, "#stT").onchange = body;
+  body();
+  return f;
 }
 async function sapTplOk(parent, f, tpl, u) {
   formError(f, "");
@@ -29499,14 +29641,25 @@ function sapGrid(d, t, u) {
       nmBuild(d, {init: {}, kind: "grid_only", grids: {x: Array.from({length: nx}, (_, i) => ({id: String(i + 1), at: i * sx, visible: true})), y: Array.from({length: ny}, (_, i) => ({id: String(i + 1), at: i * sy, visible: true}))},
         stories: Array.from({length: nz - 1}, (_, i) => ({name: "Z" + (i + 2), height: sz})), u}, {}, g); return false; }, true], ["Cancel"]], {width: 420});
 }
+// SAP2000 26.3's Beam (pictured New Model - Beam): the beam's picture on the left; Beam Dimensions with Number of Spans
+// and Span Length side by side (no unit labels), Use Custom Grid Spacing and Locate with Edit Grid... (greyed); Section
+// Properties (Beams, Default, "+"); a plain Restraints box at the foot, beside OK and Cancel.
 function sapBeam(d, u) {
-  const b = dialog("Beam", `<div class="nmcols"><fieldset><legend>Beam Dimensions</legend><div class="nmf"><span>Number of Spans</span><input id="bN" type="number" value="2"><span></span><span>Span Length</span><input id="bL" type="number" step="any" value="${u.L === "m" ? 6 : +(6 / u.l).toFixed(3)}"><span>${u.L}</span></div>
-      <label style="display:block"><input type="checkbox" id="bC">Use Custom Grid Spacing and Locate</label><button type="button" disabled>Edit Grid...</button></fieldset>
-    <fieldset><legend>Section Properties</legend><div class="nmf"><span>Beams</span><select><option>Default</option></select><button type="button" disabled>+</button></div></fieldset></div>
-    <label style="display:block;margin-top:8px"><input type="checkbox" id="bR" checked>Restraints</label>`,
+  const b = dialog("Beam", `<div style="display:grid;grid-template-columns:100px 1fr;gap:12px;align-items:start">
+      <canvas id="bPic" width="96" height="48" style="display:block;margin-top:4px"></canvas>
+      <div><fieldset style="margin:0 0 8px"><legend>Beam Dimensions</legend><div style="display:grid;grid-template-columns:auto 70px auto 70px;gap:8px 10px;align-items:center">
+          <span style="text-align:right">Number of Spans</span><input id="bN" type="number" value="2"><span style="text-align:right">Span Length</span><input id="bL" type="number" step="any" value="${u.L === "m" ? 6 : +(6 / u.l).toFixed(3)}"></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px"><label><input type="checkbox" id="bC"> Use Custom Grid Spacing and Locate</label><button type="button" disabled style="width:110px">Edit Grid...</button></div></fieldset>
+      <fieldset style="margin:0"><legend>Section Properties</legend><div style="display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center"><span style="text-align:right;min-width:70px">Beams</span><select><option>Default</option></select><button type="button" disabled style="width:22px;padding:0">+</button></div></fieldset></div></div>
+    <label style="display:block;margin-top:8px"><input type="checkbox" id="bR" checked> Restraints</label>`,
     [["OK", b => { const n = Math.max(1, parseInt(q(b, "#bN").value) || 1), L = fnum(b, "#bL"); if (!(L > 0)) return formError(b, "The span length must be above 0."), false;
       nmBuild(d, {init: {}, kind: "beam", grids: {x: Array.from({length: n + 1}, (_, i) => ({id: String(i + 1), at: i * L, visible: true})), y: [{id: "1", at: 0, visible: true}]}, stories: [{name: "Story1", height: 3 / u.l}], u},
-        {restraints: q(b, "#bR").checked ? "pinned" : "none"}, b); return false; }, true], ["Cancel"]], {width: 520});
+        {restraints: q(b, "#bR").checked ? "pinned" : "none"}, b); return false; }, true], ["Cancel"]], {width: 600});
+  // The beam in white on black, its supports marked, as SAP2000 draws it.
+  const c = q(b, "#bPic"), x = c.getContext("2d"); x.fillStyle = "#000"; x.fillRect(0, 0, c.width, c.height);
+  x.strokeStyle = "#888"; x.strokeRect(24, 4, 48, 40); x.strokeStyle = "#fff"; x.beginPath(); x.moveTo(28, 24); x.lineTo(68, 24); x.stroke();
+  x.fillStyle = "#fff"; [28, 48, 68].forEach(p => { x.beginPath(); x.moveTo(p, 25); x.lineTo(p - 3, 29); x.lineTo(p + 3, 29); x.fill(); });
+  return b;
 }
 // File > Model for...: the program the model is made for, changed later (nothing in the model is removed).
 function hmProgram() {

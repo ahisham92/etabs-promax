@@ -244,5 +244,26 @@ static class AssignTablesTests
             Check(Rows(link.Model) == before, "back in ETABS the rows are all there, as they were");
             Check(AssignTables.Rows(link.Model)["Frame Assignments - Column Splice Overwrites"].Single()["SpliceHt"] == "1.2", "the splice height is intact");
         });
+        yield return ("SAP2000 Material Property Options: an orthotropic material keeps its E2 E3, G13 G23, U13 U23 and A2 A3 through the .s2k (forms recount 2026-12-14)", () =>
+        {
+            var link = Frame();
+            var m = link.Model;
+            m.Target = "sap2000";
+            Run(link, "define_material_data", new
+            {
+                name = "CPM-ORTHO", type = "Concrete", values = new Dictionary<string, object> { ["WEIGHTPERVOLUME"] = 25, ["E"] = 30000000, ["U"] = 0.2, ["A"] = 1e-5, ["FC"] = 30000 },
+                tables = new Dictionary<string, object>
+                {
+                    ["General"] = new[] { new Dictionary<string, string> { ["SymType"] = "Orthotropic" } },
+                    ["Basic Mechanical Properties"] = new[] { new Dictionary<string, string> { ["E2"] = "20000000", ["E3"] = "10000000", ["G13"] = "5000000", ["G23"] = "4000000", ["G12"] = "9000000", ["U13"] = "0.15", ["U23"] = "0.1", ["A2"] = "2E-05", ["A3"] = "3E-05" } },
+                },
+            });
+            var text = S2kWriter.Write(m, "ortho.s2k").Text;
+            Check(System.Text.RegularExpressions.Regex.IsMatch(text, @"Material=CPM-ORTHO\s+Type=Concrete\s[^\n]*SymType=Orthotropic"), "the General row says Orthotropic: " + string.Join(" | ", text.Split('\n').Where(l => l.Contains("CPM-ORTHO"))));
+            Check(System.Text.RegularExpressions.Regex.IsMatch(text, @"Material=CPM-ORTHO\s+UnitWeight=\S+\s+UnitMass=\S+\s+E1=30000000\s+E2=20000000\s+E3=10000000\s+G12=9000000\s+G13=5000000\s+G23=4000000\s+U12=0.2\s+U13=0.15\s+U23=0.1\s+A1=0.00001\s+A2=0.00002\s+A3=0.00003"), "the directional values in Basic Mechanical Properties: " + string.Join(" | ", text.Split('\n').Where(l => l.Contains("CPM-ORTHO"))));
+            var back = S2kReader.Read(text, "Ortho").Model;
+            var write2 = S2kWriter.Write(back, "ortho2.s2k").Text;
+            Check(write2.Contains("SymType=Orthotropic") && write2.Contains("E3=10000000") && write2.Contains("A3=0.00003"), "read back and written again, still orthotropic with its values");
+        });
     }
 }

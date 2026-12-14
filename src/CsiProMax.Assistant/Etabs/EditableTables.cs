@@ -76,6 +76,15 @@ public static class EditableTables
         }).ToList();
     }
 
+    /// <summary>
+    /// The editing read's fields, with UniqueName added when the table's own field list has it and the read left it out
+    /// (an empty table in ETABS 20.0.0), so a row named by story and label gets the program's unique name for its object.
+    /// </summary>
+    internal static IReadOnlyList<string> WithTableUniqueName(IReadOnlyList<string> editing, IReadOnlyList<string> all) =>
+        Has(editing, "UniqueName") || !Has(all, "UniqueName") ? editing : editing.Append("UniqueName").ToList();
+
+    static bool Has(IReadOnlyList<string> fields, string field) => fields.Contains(field, StringComparer.OrdinalIgnoreCase);
+
     /// <summary>How <see cref="Put"/>'s answer starts when it left out fields an older program does not have.</summary>
     public const string LeftOutWords = "Left out, not in this version of the program";
 
@@ -190,7 +199,17 @@ public static class EditableTables
             // program itself gives that object. With no UniqueName column ETABS 20 skipped the table ("The UniqueName field
             // was not found; table skipped"), with a blank one or the Modeler's own number it skipped the row ("Point object
             // is not defined; record skipped"); with the program's own name it took it (Ehab's PC, ETABS 20 probe, 2026-12-14).
-            rows = WithProgramUniqueName(fields, rows, (label, story) => (string?)UniqueNameOf(m, key, label, story));
+            // An empty table's editing read in ETABS 20.0.0 leaves UniqueName out (StaticCase, Story, Label, MaxDispl, Active)
+            // though the table has it, and the import then skipped the table: "0 fatal, 1 errors" for the field test's target
+            // (main 8db3a65 on Ehab's PC, 2026-12-14). The table's own field list says whether it has the column.
+            IReadOnlyList<string> uniqueFields = fields;
+            if (Has(fields, "Story") && Has(fields, "Label") && !Has(fields, "UniqueName"))
+            {
+                int n = 0, v = tableVersion; string[] keys = [], names = [], about = [], units = []; bool[] importable = [];
+                try { if (Convert.ToInt32(m.DatabaseTables.GetAllFieldsInTable(key, ref v, ref n, ref keys, ref names, ref about, ref units, ref importable)) == 0) uniqueFields = WithTableUniqueName(fields, keys ?? []); }
+                catch (Exception) { /* no field list: the editing read's fields stand */ }
+            }
+            rows = WithProgramUniqueName(uniqueFields, rows, (label, story) => (string?)UniqueNameOf(m, key, label, story));
 
             // The rows as read, to put back when the apply is refused and takes rows with it (SAP2000 26, 0.4.22 field test).
             var readFields = fields.ToArray();
