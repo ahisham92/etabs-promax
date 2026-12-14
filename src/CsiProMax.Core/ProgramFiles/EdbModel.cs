@@ -229,6 +229,8 @@ public static partial class EdbModel
                 var similar = (int)I(s, 2);
                 if (master) words.AddRange(["MASTERSTORY", Q("Yes")]);
                 else if (similar > 0 && similar <= all.Count) words.AddRange(["SIMILARTO", Q(all[similar - 1].Field("Name")!.Text)]);
+                // A splice story after them, as ETABS's own E1.e2k (2026-12-14) says it: SPLICE "Yes" SPLICEHEIGHT 1500.
+                if (EdbEdits.StorySplice(s) is (true, var spliceAt)) words.AddRange(["SPLICE", Q("Yes"), "SPLICEHEIGHT", N(spliceAt)]);
                 Line([.. words]);
             }
             stories = all.Select(s => s.Field("Name")!.Text).ToList();

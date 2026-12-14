@@ -98,6 +98,7 @@ public static partial class EdbSave
         // A function of a code or a generated time history goes to the file as ETABS's own (batch I): its lines first.
         CodeFunctions(target);
         CutWords(target);
+        SpliceWords(target);
         OptionWords(target);
         LayerLines(target);
         TrapezoidLines(before, target);
