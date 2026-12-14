@@ -16912,43 +16912,143 @@ function shapeIcon(shape) {
     + (label ? `<text x="20" y="38.5" font-size="3.4" text-anchor="middle" font-family="Arial Narrow,Arial" font-weight="700">${label}</text>` : "") + `</svg>`;
 }
 // Frame Property Shape Type, as ETABS 23.2 has it: Shape Type (Section Shape, the 37 shapes) and the Frequently Used
-// Shape Types tiles: Concrete, Steel, Special and Steel Composite, four each.
-async function hmFrameShapeType(after) {
+// Shape Types tiles: Concrete, Steel, Special and Steel Composite, four each. imp: its import mode (Import New
+// Properties, picture 40): Precast I, Section Designer and Nonprismatic greyed, and the pick opens the import data form.
+async function hmFrameShapeType(after, imp) {
   const tiles = [["Concrete", ["Concrete Rectangular", "Concrete Circle", "Concrete Tee", "Precast I"]], ["Steel", ["Steel I/Wide Flange", "Steel Channel", "Steel Tube", "Steel Pipe"]],
     ["Special", ["SD Section", "Nonprismatic", "Auto Select", "General"]], ["Steel Composite", ["Filled Steel Tube", "Filled Steel Pipe", "Concrete Encasement Rectangle", "Concrete Encasement Circle"]]];
-  const group = ([title, list]) => `<div><div style="font-weight:700;color:#1d1d8f;margin:4px 0 6px">${title}</div><div style="display:grid;grid-template-columns:repeat(4,76px);gap:12px">${list.map(s => `<button data-s="${esc(s)}" title="${esc(s)}" class="tile">${shapeIcon(s)}</button>`).join("")}</div></div>`;
-  const d = dialog("Frame Property Shape Type", `<fieldset><legend>Shape Type</legend><div style="display:flex;justify-content:center;gap:80px;align-items:center;padding:4px"><span>Section Shape</span><select id="stS" style="width:190px">${opts(fsShapes.map(s => s[0]), "Concrete Rectangular")}</select></div></fieldset>
+  const off = s => imp && ["Precast I", "SD Section", "Nonprismatic"].includes(s);
+  const group = ([title, list]) => `<div><div style="font-weight:700;color:#1d1d8f;margin:4px 0 6px">${title}</div><div style="display:grid;grid-template-columns:repeat(4,76px);gap:12px">${list.map(s => `<button data-s="${esc(s)}" title="${esc(s)}" class="tile"${off(s) ? " disabled style=\"opacity:.45;filter:grayscale(1)\"" : ""}>${shapeIcon(s)}</button>`).join("")}</div></div>`;
+  const next = sh => imp ? hmFrameImportData(after, sh) : hmFrameSection(null, after, false, sh);
+  const d = dialog("Frame Property Shape Type", `<fieldset><legend>Shape Type</legend><div style="display:flex;justify-content:center;gap:80px;align-items:center;padding:4px"><span>Section Shape</span><select id="stS" style="width:190px">${opts(fsShapes.map(s => s[0]), imp ? "Composite Shear Wall" : "Concrete Rectangular")}</select></div></fieldset>
     <fieldset><legend>Frequently Used Shape Types</legend><div style="display:grid;grid-template-columns:1fr 1fr;gap:14px 40px;padding:2px 8px 8px">${tiles.map(group).join("")}</div></fieldset>`,
-    [["OK", d => { const sh = q(d, "#stS").value; setTimeout(() => hmFrameSection(null, after, false, sh)); }], ["Cancel"]], {width: 860});
-  d.querySelectorAll("[data-s]").forEach(b => b.onclick = () => { q(d, "#stS").value = b.dataset.s; d.close(); hmFrameSection(null, after, false, b.dataset.s); });
+    [["OK", d => { const sh = q(d, "#stS").value; setTimeout(() => next(sh)); }], ["Cancel"]], {width: 860});
+  d.querySelectorAll("[data-s]").forEach(b => b.onclick = () => { q(d, "#stS").value = b.dataset.s; d.close(); next(b.dataset.s); });
   return d;
 }
 
 // Puts a form's OK and Cancel where the program has them (inside a column of the form, side by side or stacked).
 function dfInto(d, sel, row) { const f = d.querySelector(".df"), to = d.querySelector(sel); if (!f || !to) return; to.appendChild(f); f.style.cssText = row ? "padding:12px 0 0;gap:16px;justify-content:center" : "flex-direction:column;align-items:center;padding:10px 0 0;gap:10px"; }
 
-// The section files' I shapes (depth, flange width, flange and web thickness, fillet radius), in mm or in.
-const sectionFiles = {
-  "Euro.xml": {unit: "mm", shapes: {"IPE200": [200, 100, 8.5, 5.6, 12], "IPE240": [240, 120, 9.8, 6.2, 15], "IPE300": [300, 150, 10.7, 7.1, 15], "IPE360": [360, 170, 12.7, 8, 18], "IPE400": [400, 180, 13.5, 8.6, 21], "IPE450": [450, 190, 14.6, 9.4, 21], "IPE500": [500, 200, 16, 10.2, 21], "IPE600": [600, 220, 19, 12, 24],
-    "HE200A": [190, 200, 10, 6.5, 18], "HE240A": [230, 240, 12, 7.5, 21], "HE300A": [290, 300, 14, 8.5, 27], "HE400A": [390, 300, 19, 11, 27], "HE200B": [200, 200, 15, 9, 18], "HE300B": [300, 300, 19, 11, 27], "HE400B": [400, 300, 24, 13.5, 27]}},
-  "AISC16.xml": {unit: "in", shapes: {"W8X31": [8, 8, 0.435, 0.285], "W10X49": [10, 10, 0.56, 0.34], "W12X26": [12.2, 6.49, 0.38, 0.23], "W12X65": [12.1, 12, 0.605, 0.39], "W14X90": [14, 14.5, 0.71, 0.44], "W16X31": [15.9, 5.53, 0.44, 0.275],
-    "W18X50": [18, 7.5, 0.57, 0.355], "W21X44": [20.7, 6.5, 0.45, 0.35], "W24X55": [23.6, 7.01, 0.505, 0.395], "W24X76": [23.9, 8.99, 0.68, 0.44]}},
-};
-// Import New Properties: an I/Wide Flange from a section file, in the model's units, of a steel material.
+// ETABS 23.2's Property Libraries files, in the order its Name of XML Property File list has them (pictures 41a/41b,
+// Define/Frame; the folder itself is pc-captures/tonight/results/etabs-property-libraries.zip). AISC15 is the one it opens on.
+const etPropLibs = ["AISC14", "AISC14M", "AISC15", "AISC15M", "AISC16-A1085", "AISC16", "AISC16M", "APL_Steel", "ArcelorMittal_British", "ArcelorMittal_BritishHISTAR", "ArcelorMittal_Europe",
+  "ArcelorMittal_EuropeHISTAR", "ArcelorMittal_Japan", "ArcelorMittal_Russia", "ArcelorMittal_US_ASTM-A913", "ArcelorMittal_US_ASTM-A913M", "ArcelorMittal_US_ASTM-A992", "ArcelorMittal_US_ASTM-A992M",
+  "Australia-NewZealand", "BSShapes2006", "ChineseGB08", "CISC10", "CISC9", "CoreBraceBRB_2016", "Euro", "Indian", "Jindal_Steel", "JIS-G-3192-2014", "Korean", "KoreanKS21", "Nordic", "Russian",
+  "Russian2020_en", "Russian2020_ru", "SJIJoists", "SJIJoists2020", "StarSeismicBRB", "TATA_Steel"];
+// The Section Shape Type filter list (picture 41c) and the property file's element of each shape.
+const etLibShapes = [["All"], ["Steel I/Wide Flange", "STEEL_I_SECTION"], ["Steel Channel", "STEEL_CHANNEL"], ["Steel Tee", "STEEL_TEE"], ["Steel Angle", "STEEL_ANGLE"], ["Steel Double Angle", "STEEL_DOUBLE_ANGLE"],
+  ["Steel Double Channel", "STEEL_DOUBLE_CHANNEL"], ["Steel Pipe", "STEEL_PIPE"], ["Steel Tube", "STEEL_BOX"], ["Concrete Rectangular", "CONCRETE_RECTANGLE"], ["Concrete Circle", "CONCRETE_CIRCLE"],
+  ["Standard Joist Section", "JOIST_STANDARD"], ["Custom Steel Joist", "JOIST_ENVELOPE"], ["Buckling Restrained Brace", "BUCKLING_RESTRAINED_BRACE"], ["CoreBrace BRB", "COREBRACE_BRB"], ["General", "GENERAL"], ["Auto Select", "AUTO_SELECT_LIST"]];
+// A property file read: its description, length unit and sections (label, shape, fields), in the order of the file.
+function etLibParse(text) {
+  const doc = new DOMParser().parseFromString(text, "application/xml"), root = doc.documentElement;
+  if (!root || root.localName !== "PROPERTY_FILE") throw new Error("This is not a CSI property file (its root is not PROPERTY_FILE).");
+  const kid = (e, n) => [...e.children].find(c => c.localName === n), txt = (e, n) => { const c = kid(e, n); return c ? c.textContent.trim() : ""; };
+  const ctl = kid(root, "CONTROL") || root, shapeOf = Object.fromEntries(etLibShapes.filter(s => s[1]).map(s => [s[1], s[0]]));
+  const items = [...root.children].filter(e => e.localName !== "CONTROL" && kid(e, "LABEL")).map(e => {
+    const f = {}; for (const c of e.children) if (!c.children.length) f[c.localName] = c.textContent.trim();
+    const list = [...e.children].filter(c => c.localName === "AUTO_SELECT_LIST_ITEM").map(c => txt(c, "LABEL"));
+    return {label: txt(e, "LABEL"), kind: e.localName, shape: shapeOf[e.localName] || e.localName, f, list};
+  });
+  return {description: txt(ctl, "DESCRIPTION"), unit: (txt(ctl, "LENGTH_UNITS") || "in").toLowerCase(), items};
+}
+// One section of a property file as define_frame_shape takes it, in the model's units (k: file length to model length),
+// or a reason it can't go in yet.
+function etLibSection(it, k, material) {
+  const n = x => { const v = parseFloat(it.f[x]); return isFinite(v) ? v : 0; }, L = x => +(n(x) * k).toPrecision(6), P = (x, p) => String(+(n(x) * k ** p).toPrecision(6));
+  const steel = (D, B, TF, TW, more) => ({name: it.label, shape: it.shape, material, dims: Object.assign({D: L(D), B: L(B), TF: L(TF), TW: L(TW)}, more || {})});
+  switch (it.kind) {
+    case "STEEL_I_SECTION": case "STEEL_CHANNEL": case "STEEL_TEE": return steel("D", it.f.BF != null ? "BF" : "B", "TF", "TW");
+    case "STEEL_ANGLE": return steel("D", "B", "TF", "TW");
+    // A double angle or channel's B in the file is the whole width (2L12X12: 24 in); the form takes one angle's or channel's.
+    case "STEEL_DOUBLE_ANGLE": case "STEEL_DOUBLE_CHANNEL": return {name: it.label, shape: it.shape, material, dims: {D: L("D"), B: +((n(it.f.BF != null ? "BF" : "B") - n("DIS")) / 2 * k).toPrecision(6), TF: L("TF"), TW: L("TW"), DIS: L("DIS")}};
+    case "STEEL_BOX": return steel(it.f.HT != null ? "HT" : "D", "B", "TF", "TW");
+    case "STEEL_PIPE": return {name: it.label, shape: it.shape, material, dims: {D: L("OD"), TW: L("TDES")}};
+    case "CONCRETE_RECTANGLE": return {name: it.label, shape: it.shape, material, dims: {D: L("D"), B: L("B")}};
+    case "CONCRETE_CIRCLE": return {name: it.label, shape: it.shape, material, dims: {D: L("OD")}};
+    case "GENERAL": {
+      const ex = {t3: P("D", 1), t2: P("B", 1)};
+      for (const [x, to, p] of [["A", "Area", 2], ["AS2", "As2", 2], ["AS3", "As3", 2], ["I33", "I33", 4], ["I22", "I22", 4], ["J", "J", 4], ["Z33", "Z33", 3], ["Z22", "Z22", 3],
+        ["S33POS", "S33Pos", 3], ["S33NEG", "S33Neg", 3], ["S22POS", "S22Pos", 3], ["S22NEG", "S22Neg", 3], ["R33", "R33", 1], ["R22", "R22", 1]]) if (it.f[x] != null) ex[to] = P(x, p);
+      return {name: it.label, shape: "General", material, extras: ex};
+    }
+    case "AUTO_SELECT_LIST": return {name: it.label, shape: "Auto Select", rows: it.list.map(s => ({IncludedSec: s})), extras: {StartSect: "Median Section by Area"}};
+  }
+  return {refused: `${it.label}: a ${it.shape} is not imported from a property file yet; the section ${progName} makes from it has to be captured first.`};
+}
+// Import New Properties: Frame Property Shape Type in its import mode (picture 40: Precast I, Section Designer and
+// Nonprismatic greyed, as the files have none), then Frame Section Property Import Data.
 async function hmFrameImport(after) {
-  const pd = (await hmRun("property_definitions", {}, true)).result || {materials: []}, u = hmU();
-  const steels = pd.materials.filter(m => /Steel/i.test(m.type)).map(m => m.name);
-  const d = dialog("Frame Section Property Import Data", `<div class="g2"><span>Section Shape Type</span><select disabled><option>Steel I/Wide Flange</option></select>
-      <span>Property File</span><select id="imF">${opts(Object.keys(sectionFiles), "Euro.xml")}</select><span>Material</span><select id="imM">${opts(steels, steels[0])}</select></div>
-    <fieldset><legend>Properties (Ctrl or Shift to pick several)</legend><select id="imL" multiple size="12" style="width:100%"></select></fieldset>${steels.length ? "" : '<p class="kv">Define a steel material first (Define > Material Properties).</p>'}`,
+  if (program === "sap2000") return hmFrameImportData(after, "All");
+  return hmFrameShapeType(after, true);
+}
+// Frame Section Property Import Data, as ETABS 23.2 has it (picture 41): Property File (Name of XML Property File with
+// "...", its Path and Description Item greyed), Material (Default Material for Section with "..."), Filter (Section Shape
+// Type, Filter text) and Select Section Properties To Import, listed in natural order (HP8X36 before HP10X42). OK adds
+// each picked section by the file's sizes in the model's units; an auto select list brings the file's sections it lists.
+async function hmFrameImportData(after, shape) {
+  const u = hmU(), folder = (program === "sap2000" ? sapFolder() : etFnFolder()) + "Property Libraries\\";
+  let pd = (await hmRun("property_definitions", {}, true)).result || {materials: []}, lib = null, picked = null;
+  const mats = () => (pd.materials || []).map(m => m.name), typeOf = n => ((pd.materials || []).find(m => m.name === n) || {}).type || "";
+  const d = dialog("Frame Section Property Import Data", `<fieldset><legend>Property File</legend><div style="display:grid;grid-template-columns:175px 1fr auto;gap:6px 8px;align-items:center">
+      <span>Name of XML Property File</span><select id="imF"></select><button id="imFb" title="Choose another property file">...</button>
+      <span>Path of XML Property File</span><input id="imP" disabled style="grid-column:span 2"><span>Description Item</span><input id="imD" disabled style="grid-column:span 2"></div></fieldset>
+    <fieldset><legend>Material</legend><div style="display:grid;grid-template-columns:175px 1fr auto;gap:6px 8px;align-items:center"><span>Default Material for Section</span><select id="imM"></select><button id="imMb" title="Define Materials">...</button></div></fieldset>
+    <fieldset><legend>Filter</legend><div style="display:grid;grid-template-columns:175px 1fr;gap:6px 8px;align-items:center"><span>Section Shape Type</span><select id="imT">${opts(etLibShapes.map(s => s[0]), etLibShapes.some(s => s[0] === shape) ? shape : "All")}</select>
+      <span>Filter text</span><input id="imX"></div></fieldset>
+    <fieldset><legend>Select Section Properties To Import</legend><select id="imL" multiple size="13" style="width:100%;height:auto;min-height:220px"></select></fieldset>
+    <input type="file" id="imFf" accept=".xml" hidden>`,
     [["OK", d => {
-      const f = sectionFiles[q(d, "#imF").value], k = (uLen[u.l] || 1) / (f.unit === "in" ? 39.37008 : 1000), pick = [...q(d, "#imL").selectedOptions].map(o => o.value);
-      (async () => { for (const n of pick) { const [D, B, TF, TW, R] = f.shapes[n]; const j = await hmRun("define_frame_shape", {name: n, shape: "Steel I/Wide Flange", material: q(d, "#imM").value, dims: {D: D * k, B: B * k, TF: TF * k, TW: TW * k}, extras: R ? {FilletRad: String(+(R * k).toPrecision(6))} : undefined}, true); if (!j.ok) { formError(d, n + ": " + j.error); return; } }
-        d.close(); hmSay(`Imported ${pick.length}. Edit > Undo steps back.`); if (after) after(); })();
+      if (!lib) { formError(d, "No property file is read yet."); return false; }
+      const names = [...q(d, "#imL").selectedOptions].map(o => o.value); if (!names.length) { formError(d, "Pick the section properties to import."); return false; }
+      const k = (uLen[u.l] || 1) / (uLen[lib.unit] || 1), have = new Set((pd.frame_sections || []).map(s => s.name)), mat = q(d, "#imM").value;
+      const byName = new Map(lib.items.map(it => [it.label, it])), todo = [];
+      const add = it => { if (!it || todo.includes(it)) return; if (it.kind === "AUTO_SELECT_LIST") it.list.forEach(s => have.has(s) || add(byName.get(s))); todo.push(it); };
+      names.forEach(n => add(byName.get(n)));
+      (async () => {
+        let done = 0;
+        for (const it of todo) {
+          const s = etLibSection(it, k, /^CONCRETE_/.test(it.kind) && !/Concrete/i.test(typeOf(mat)) ? (mats().find(m => /Concrete/i.test(typeOf(m))) || mat) : mat);
+          if (s.refused) { formError(d, s.refused); return; }
+          const j = await hmRun("define_frame_shape", s, true); if (!j.ok) { formError(d, it.label + ": " + j.error); return; }
+          done++;
+        }
+        d.close(); hmSay(`Imported ${done} section propert${done === 1 ? "y" : "ies"} from ${q(d, "#imF").value}. Edit > Undo steps back.`); if (after) after();
+      })();
       return false;
-    }, true], ["Cancel"]], {width: 420});
-  const fill = () => { q(d, "#imL").innerHTML = Object.keys(sectionFiles[q(d, "#imF").value].shapes).map(n => `<option>${n}</option>`).join(""); };
-  q(d, "#imF").onchange = fill; fill();
+    }, true], ["Cancel"]], {width: 470});
+  const fillMats = () => { const t = q(d, "#imT").value, conc = /^Concrete/.test(t), list = mats(), now = q(d, "#imM").value;
+    const best = list.includes(now) && now ? now : (conc ? list.find(m => /Concrete/i.test(typeOf(m))) : (list.includes("A992Fy50") ? "A992Fy50" : list.find(m => /Steel/i.test(typeOf(m))))) || list[0] || "";
+    q(d, "#imM").innerHTML = opts(list, best); };
+  const fill = () => {
+    const t = q(d, "#imT").value, x = q(d, "#imX").value.trim().toLowerCase(), want = (etLibShapes.find(s => s[0] === t) || [])[1];
+    const list = lib ? lib.items.filter(it => (t === "All" || it.kind === want) && (!x || it.label.toLowerCase().includes(x))).map(it => it.label) : [];
+    list.sort((a, b) => a.localeCompare(b, "en", {numeric: true, sensitivity: "base"}));
+    q(d, "#imL").innerHTML = list.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join("");
+  };
+  const show = (name, path, text) => {
+    try { lib = etLibParse(text); formError(d, ""); } catch (e) { lib = null; formError(d, (name || "") + ": " + e.message); }
+    q(d, "#imP").value = path; q(d, "#imD").value = lib ? lib.description : ""; fill();
+  };
+  const load = async name => {
+    const path = folder + name + ".xml"; q(d, "#imP").value = path; q(d, "#imD").value = ""; lib = null; fill();
+    const j = await hmPost({tool: "read_text_file", args: {path}}).catch(e => ({ok: false, error: String(e && e.message || e)}));
+    if (q(d, "#imF").value !== name) return;
+    if (j && j.ok && j.result && typeof j.result.text === "string") show(name, path, j.result.text);
+    else formError(d, `${path} could not be read${j && j.error ? ": " + j.error : ""}. Use ... to choose the property file.`);
+  };
+  q(d, "#imF").innerHTML = opts(etPropLibs, "AISC15");
+  q(d, "#imF").onchange = () => { const v = q(d, "#imF").value; if (picked && v === picked.name) show(v, picked.path, picked.text); else load(v); };
+  q(d, "#imFb").onclick = () => q(d, "#imFf").click();
+  q(d, "#imFf").onchange = async () => { const f = q(d, "#imFf").files[0]; if (!f) return; const name = f.name.replace(/\.xml$/i, "");
+    picked = {name, path: f.name, text: await f.text()}; q(d, "#imF").innerHTML = opts([...etPropLibs.filter(n => n !== name), name], name); show(name, f.name, picked.text); };
+  // "..." opens Define Materials; the list is read again once it closes.
+  q(d, "#imMb").onclick = async () => { await hmMaterials();
+    const t = setInterval(async () => { if ([...document.querySelectorAll(".dlg .dt b")].some(b => b.textContent === "Define Materials")) return;
+      clearInterval(t); if (!d.isConnected) return; pd = (await hmRun("property_definitions", {}, true)).result || pd; fillMats(); }, 400); };
+  q(d, "#imT").onchange = () => { fill(); fillMats(); }; q(d, "#imX").oninput = fill;
+  fillMats(); load("AISC15");
   return d;
 }
 // The property modifiers of a section or a selection: one row per factor, 1 where not changed.
@@ -28619,6 +28719,7 @@ async function hmEtabsCases() {
   const shown = c => /^Modal - /.test(c.form) ? c.form : /^Time History - /.test(c.form) ? (c.form.includes("Direct") ? (c.form.includes("Nonlinear") ? "Nonlinear Direct Integration History" : "Linear Direct Integration History") : c.form.includes("Nonlinear") ? "Nonlinear Modal History (FNA)" : "Linear Modal History") : c.form;
   const d = dialog("Load Cases", `<div style="display:flex;gap:12px"><fieldset style="flex:1;margin:0"><legend>Load Cases</legend>
       <div class="scroll" style="height:300px"><table class="list hmgrid"><thead><tr><th>Load Case Name</th><th>Load Case Type</th></tr></thead><tbody id="kL"></tbody></table></div></fieldset>
+    <div style="display:flex;flex-direction:column;justify-content:center;gap:16px"><button id="kUp" title="Move up" style="min-width:0;width:24px;padding:2px 0">&#8679;</button><button id="kDn" title="Move down" style="min-width:0;width:24px;padding:2px 0">&#8681;</button></div>
     <div id="kR" style="width:200px"><fieldset style="margin:0"><legend>Click to:</legend><div style="display:flex;flex-direction:column;gap:6px">
       <button data-k="add">Add New Case...</button><button data-k="copy">Add Copy of Case...</button><button data-k="mod">Modify/Show Case...</button><button data-k="del">Delete Case</button>
       <button data-k="tree">Show Load Case Tree...</button></div></fieldset></div></div>`, [["OK"], ["Cancel"]], {width: 640});
@@ -28637,6 +28738,18 @@ async function hmEtabsCases() {
     tree: () => hmEtabsCaseTree(list(), shown, c => hmEtabsCase(c, c.form, refresh)),
   };
   d.querySelectorAll("[data-k]").forEach(b => b.onclick = () => go[b.dataset.k]());
+  // The arrows between the list and Click to: (LC 1) move the picked case up or down one place; the model and its
+  // file take the new order (order_load_cases; ETABS's own save of it is E6 of 2026-12-14). A case kept only in the
+  // program's tables keeps its place.
+  const move = async by => {
+    const all = list(), c = all[pick], to = pick + by; if (!c || to < 0 || to >= all.length) return;
+    const names = all.filter(x => a.load_cases.some(m => m.name === x.name)).map(x => x.name), i = names.indexOf(c.name), j = names.indexOf(all[to].name);
+    if (i < 0 || j < 0) return formError(d, `${c.name} is kept in the program's own tables and keeps its place.`);
+    [names[i], names[j]] = [names[j], names[i]];
+    const k = await hmRun("order_load_cases", {order: names}, true); if (!k.ok) return formError(d, k.error);
+    formError(d, ""); pick = to; await refresh();
+  };
+  q(d, "#kUp").onclick = () => move(-1); q(d, "#kDn").onclick = () => move(1);
   paint();
   return d;
 }

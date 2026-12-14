@@ -11,8 +11,10 @@ namespace CsiProMax.ProgramFiles;
 /// deleted (EdbEdits.RefGeometry).</item>
 /// <item>Dimension lines: DimensionLine@2, four in the small sample and its saves. Added and deleted
 /// (EdbEdits.DimensionLines); the reader gives them back as DIMLINE lines.</item>
-/// <item>Reference points and planes, link objects (LINK, LINKASSIGN): no save holds a record of them (no class name, no
-/// list), so nothing can be derived; named, with the save that would teach each.</item>
+/// <item>Reference points and planes: ReferencePlane@2 and ReferencePoint@2 in their grid system (E4 of 2026-12-14).
+/// Added and deleted (EdbEdits.Grids).</item>
+/// <item>Link objects (LINK, LINKASSIGN): no save holds a record of them (no class name, no list), so nothing can be
+/// derived; named, with the save that would teach each.</item>
 /// </list>
 /// </summary>
 public static partial class EdbSave
@@ -54,14 +56,29 @@ public static partial class EdbSave
         foreach (var o in Odd(now).Where(o => !Odd(was).Contains(o))) No($"dimension line words {o} (a line is DIMLINE GX1 .. GY1 .. GX2 .. GY2 .. PX1 .. PY1 .. PX2 .. PY2 ..)");
         if (!Defaults(was).SequenceEqual(Defaults(now))) No("the dimension lines' grid system (DIMLINE DEFAULTSYSTEM): no save shows the field that picks another; a save of a model with two grid systems, the second made the default, would teach it");
 
-        // Reference points and planes: no save holds one.
-        static List<string> Refs(StructuralModel m) =>
-            [.. (m.ReferencePoints ?? []).Select(r => $"point {r.System} {E2k.E2kText.Number(r.X)},{E2k.E2kText.Number(r.Y)}{(r.Visible ? "" : " hidden")}"),
-             .. (m.ReferencePlanes ?? []).Select(r => $"plane {r.System} {(r.Label.Length > 0 ? r.Label + " " : "")}at {E2k.E2kText.Number(r.Z)}{(r.Visible ? "" : " hidden")}")];
-        var (refWas, refNow) = (Refs(was), Refs(now));
-        const string refWhy = "no ETABS save holds a reference point or plane record; a save with one drawn (Draw > Draw Reference Points / Planes) would teach it";
-        foreach (var r in refNow.Where(r => !refWas.Contains(r))) No($"reference {r} ({refWhy})");
-        foreach (var r in refWas.Where(r => !refNow.Contains(r))) No($"deleting reference {r} ({refWhy})");
+        // Reference points and planes (E4 of 2026-12-14: G1's plane CPM-PL at Z 5000 and point 1000,2000), each in its grid
+        // system; one changed is deleted and added again. Those of a grid system this save deletes go with it.
+        var systemsNow = new HashSet<string>([now.GridSystem, .. now.MoreGridSystems.Select(g => g.Name)]);
+        static string PlaneKey(ReferencePlane r) => $"{r.System}|{E2k.E2kText.Number(r.Z)}|{r.Label}|{r.Visible}|{string.Join(" ", r.Extra)}";
+        static string PointKey(ReferencePoint r) => $"{r.System}|{E2k.E2kText.Number(r.X)},{E2k.E2kText.Number(r.Y)}|{r.Visible}|{string.Join(" ", r.Extra)}";
+        var planesWas = (was.ReferencePlanes ?? []).ToList();
+        var planesNow = (now.ReferencePlanes ?? []).ToList();
+        foreach (var r in planesWas.Where(r => planesNow.All(n => PlaneKey(n) != PlaneKey(r)) && systemsNow.Contains(r.System)))
+            Do($"delete reference plane of {r.System} at {E2k.E2kText.Number(r.Z)}", x => x.DeleteReferencePlane(r.System, r.Z));
+        foreach (var r in planesNow.Where(r => planesWas.All(w => PlaneKey(w) != PlaneKey(r))))
+        {
+            if (r.Extra.Count > 0) { No($"reference plane words {string.Join(" ", r.Extra)}"); continue; }
+            Do($"add reference plane {r.Label} of {r.System} at {E2k.E2kText.Number(r.Z)}", x => x.AddReferencePlane(r.System, r.Z, r.Label, r.Visible));
+        }
+        var pointsWas = (was.ReferencePoints ?? []).ToList();
+        var pointsNow = (now.ReferencePoints ?? []).ToList();
+        foreach (var r in pointsWas.Where(r => pointsNow.All(n => PointKey(n) != PointKey(r)) && systemsNow.Contains(r.System)))
+            Do($"delete reference point of {r.System} at {E2k.E2kText.Number(r.X)},{E2k.E2kText.Number(r.Y)}", x => x.DeleteReferencePoint(r.System, r.X, r.Y));
+        foreach (var r in pointsNow.Where(r => pointsWas.All(w => PointKey(w) != PointKey(r))))
+        {
+            if (r.Extra.Count > 0) { No($"reference point words {string.Join(" ", r.Extra)}"); continue; }
+            Do($"add reference point of {r.System} at {E2k.E2kText.Number(r.X)},{E2k.E2kText.Number(r.Y)}", x => x.AddReferencePoint(r.System, r.X, r.Y, r.Visible));
+        }
 
         // Link objects: no save holds one (the link saves hold link properties only).
         static List<string> Links(StructuralModel m) => (m.Links ?? []).Select(k =>

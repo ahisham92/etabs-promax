@@ -240,14 +240,25 @@ public static partial class EdbModel
             var storyNames = StoryRecords().Select(s => s.Field("Name")!.Text).ToList();
             foreach (var g in Records(s1, 35))
             {
-                var words = new List<string> { "GRIDSYSTEM", Q(g.Field("Name")!.Text), "TYPE", Q(I(g, 3) == 2 ? "CYLINDRICAL" : "CARTESIAN"), "BUBBLESIZE", N(g.Field("Bubble")!.Double) };
+                var words = new List<string> { "GRIDSYSTEM", Q(g.Field("Name")!.Text), "TYPE", Q(I(g, 3) == 2 ? "CYLINDRICAL" : "CARTESIAN") };
+                // The origin and rotation: field 10's first two doubles and its last (degrees), written only when not 0 (E4 of
+                // 2026-12-14: G1 and G2 at 10000,5000 turned 30; G3 none).
+                var place = g.Items![10].Bytes;
+                if (place.Length == 48)
+                {
+                    var (ux, uy, rz) = (BitConverter.ToDouble(place, 0), BitConverter.ToDouble(place, 8), BitConverter.ToDouble(place, 40));
+                    if (ux != 0 || uy != 0 || rz != 0) words.AddRange(["UX", N(ux), "UY", N(uy), "RZ", N(rz)]);
+                }
+                words.AddRange(["BUBBLESIZE", N(g.Field("Bubble")!.Double)]);
                 // The last nine bytes: a flag (all stories), then the top and bottom stories as 1-based places, top first.
-                var tail = Bytes(g.Items![27], g.Items[28], g.Items[29]);
+                var tail = Bytes(g.Items![^3], g.Items[^2], g.Items[^1]);
                 int top = BitConverter.ToInt32(tail, 1), bottom = BitConverter.ToInt32(tail, 5);
                 if (tail[0] == 0 && top > 0 && top <= storyNames.Count && bottom > 0 && bottom <= storyNames.Count)
                     words.AddRange(["TOPSTORY", Q(storyNames[top - 1]), "BOTTOMSTORY", Q(storyNames[bottom - 1])]);
                 Line([.. words]);
-                foreach (var (dir, list) in new[] { ("X", 7), ("Y", 8) })
+                // A cylindrical system's R lines are where X lines are, its T lines (degrees) where Y lines are (E7's G4).
+                var cylindrical = I(g, 3) == 2;
+                foreach (var (dir, list) in new[] { (cylindrical ? "R" : "X", 7), (cylindrical ? "T" : "Y", 8) })
                     foreach (var guide in List(g, list).Where(x => x.Class is not null))
                     {
                         // The coordinate is the second double of the guide's raw bytes; the bubble's bytes are a flag, its size, then its end (byte 9: 1 start, 2 end; learnt from 00-base, X grids at the end, Y at the start) and whether it shows (byte 13) (learnt from the program's
@@ -257,6 +268,23 @@ public static partial class EdbModel
                         Line("GRID", Q(g.Field("Name")!.Text), "LABEL", Q(guide.Field("Name")!.Text), "DIR", Q(dir), "COORD", N(BitConverter.ToDouble(raw, 8)),
                             "VISIBLE", Q(bubble[13] != 0 ? "Yes" : "No"), "BUBBLELOC", Q(bubble[9] == 2 ? "End" : "Start"));
                     }
+                // General grid lines (E7's GG1 in G2): from X1, Y1 to X2, Y2, the guide block's doubles 2 to 5.
+                foreach (var guide in (g.Field("GeneralGuides")?.Items ?? []).Where(x => x.Class is not null))
+                {
+                    var raw = guide.Items![2].Bytes;
+                    var bubble = guide.Items[4].Bytes;
+                    Line("GENGRID", Q(g.Field("Name")!.Text), "LABEL", Q(guide.Field("Name")!.Text), "X1", N(BitConverter.ToDouble(raw, 16)), "Y1", N(BitConverter.ToDouble(raw, 24)),
+                        "X2", N(BitConverter.ToDouble(raw, 32)), "Y2", N(BitConverter.ToDouble(raw, 40)), "VISIBLE", Q(bubble[13] != 0 ? "Yes" : "No"), "BUBBLELOC", Q(bubble[9] == 2 ? "End" : "Start"));
+                }
+                // Reference planes and points of the system (E4 of 2026-12-14: G1's CPM-PL at Z 5000 and point 1000,2000).
+                foreach (var r in (g.Field("ReferencePlanes")?.Items ?? []).Where(r => r.Class == "ReferencePlane"))
+                {
+                    var w = new List<string> { "REFERENCEPLANE", Q(g.Field("Name")!.Text), "Z", N(r.Field("Elevation")!.Double), "VISIBLE", Q(r.Field("Visible")!.Number != 0 ? "Yes" : "No") };
+                    if (r.Field("Label")!.Text is { Length: > 0 } label) w.AddRange(["LABEL", Q(label)]);
+                    Line([.. w]);
+                }
+                foreach (var r in (g.Field("ReferencePoints")?.Items ?? []).Where(r => r.Class == "ReferencePoint"))
+                    Line("REFERENCEPOINT", Q(g.Field("Name")!.Text), "X", N(r.Field("X")!.Double), "Y", N(r.Field("Y")!.Double), "VISIBLE", Q(r.Field("Visible")!.Number != 0 ? "Yes" : "No"));
             }
         }
 
@@ -1340,7 +1368,7 @@ public static partial class EdbModel
         {
             Heading("MASS SOURCE");
             var item = s1.Items![5];
-            var sources = item.Kind == Kind.List ? Records(s1, 5) : item.Class is not null ? [item] : [];
+            var sources = item.Kind is Kind.List or Kind.ListNoFlag ? Records(s1, 5) : item.Class is not null ? [item] : [];
             static string YesNo(long v) => Q(v != 0 ? "Yes" : "No");
             foreach (var m in sources)
             {
@@ -1539,7 +1567,7 @@ public static partial class EdbModel
         {
             if (guid is null) return null;
             var item = s1.Items![5];
-            var sources = item.Kind == Kind.List ? Records(s1, 5) : item.Class is not null ? [item] : [];
+            var sources = item.Kind is Kind.List or Kind.ListNoFlag ? Records(s1, 5) : item.Class is not null ? [item] : [];
             return sources.FirstOrDefault(m => string.Equals(Text(m.Field("Guid")), guid, StringComparison.OrdinalIgnoreCase))?.Field("Name")!.Text;
         }
 

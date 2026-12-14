@@ -240,6 +240,32 @@ static class ExtrasTests
             // ETABS has no Material Grade box in Material Property Data: the grade comes from Add New Material Property.
             Check(!html.Contains("<span>Material Grade</span>"), "Material Property Data shows a Material Grade box ETABS does not have");
         });
+        yield return ("extras: Load Cases has ETABS 23.2's up and down arrows (LC 1), and order_load_cases puts the cases in the order given", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            foreach (var part in new[] { "<button id=\"kUp\" title=\"Move up\"", "<button id=\"kDn\" title=\"Move down\"", "hmRun(\"order_load_cases\", {order: names}, true)" })
+                Check(html.Contains(part), "Load Cases lacks " + part);
+            var link = Frame();
+            var names = ((JsonArray)Run(link, "analysis_definitions", new { })["load_cases"]!).Select(c => c!["name"]!.GetValue<string>()).ToList();
+            Check(names.Count >= 2, "the model has two cases to move");
+            var order = new List<string> { names[^1] }; order.AddRange(names.Take(names.Count - 1));
+            Run(link, "order_load_cases", new { order });
+            var now = ((JsonArray)Run(link, "analysis_definitions", new { })["load_cases"]!).Select(c => c!["name"]!.GetValue<string>()).ToList();
+            Check(now.SequenceEqual(order), "the cases are in the order given: " + string.Join(", ", now));
+            Refused(link, "order_load_cases", new { order = new[] { "NO SUCH CASE" } }, "no load case");
+        });
+        yield return ("extras: Import New Properties is ETABS 23.2's as pictured (Define/Frame 40, 41, 41a-c): the shape step in import mode, then Frame Section Property Import Data reading the program's own Property Libraries files", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            foreach (var part in new[] { "return hmFrameShapeType(after, true);", "[\"Precast I\", \"SD Section\", \"Nonprismatic\"].includes(s)", "const next = sh => imp ? hmFrameImportData(after, sh) : hmFrameSection(null, after, false, sh);",
+                "<legend>Property File</legend>", "<span>Name of XML Property File</span>", "<span>Path of XML Property File</span>", "<span>Description Item</span>", "<span>Default Material for Section</span>",
+                "<legend>Filter</legend>", "<span>Section Shape Type</span>", "<span>Filter text</span>", "<legend>Select Section Properties To Import</legend>", "opts(etPropLibs, \"AISC15\")", "\"Property Libraries\\\\\"",
+                "[\"Steel Tube\", \"STEEL_BOX\"]", "[\"CoreBrace BRB\", \"COREBRACE_BRB\"]", "[\"Auto Select\", \"AUTO_SELECT_LIST\"]", "localeCompare(b, \"en\", {numeric: true", "hmPost({tool: \"read_text_file\", args: {path}})" })
+                Check(html.Contains(part), "Import New Properties lacks " + part);
+            // The 38 files of ETABS 23.2's list, in its order, with no built-in made-up section sizes left.
+            Check(html.Contains("\"Russian2020_ru\", \"SJIJoists\", \"SJIJoists2020\", \"StarSeismicBRB\", \"TATA_Steel\"]"), "the property file list is not ETABS's");
+            Check(!html.Contains("const sectionFiles"), "the made-up built-in section files are still there");
+        });
         yield return ("extras: the frame section forms are ETABS 23.2's as pictured on Ahmed's PC: Frame Properties with Filter, Find This Property, Click to: with Convert/Copy to SD Section and Export to XML File; Frame Property Shape Type with its 37 shapes and Frequently Used tiles; Frame Section Property Data for every shape (dimensions by the table's fields, fill, encasement, cover plates, root I-sections and holes, joists, BRB, General's section properties, Nonprismatic segments, Auto Select list, SD Section, Composite Shear Wall Data); Reinforcement Data; Time Dependent Parameters (Ahmed 2026-11-27 16:39, 19:48, 20:12)", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
