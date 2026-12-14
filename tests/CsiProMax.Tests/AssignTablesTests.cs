@@ -18,7 +18,7 @@ static class AssignTablesTests
     static OfflineEtabs Frame() => new(Templates.ConcreteFrame("Asg", [6, 5], [4], 2, 3.2));
 
     static JsonObject Run(OfflineEtabs link, string tool, object args) =>
-        (JsonObject)PropertyTools.All.Concat(EditTools.All).Single(x => x.Name == tool).Invoke(JsonDocument.Parse(JsonSerializer.Serialize(args)).RootElement, link);
+        (JsonObject)PropertyTools.All.Concat(EditTools.All).Concat(EtabsTools.All).First(x => x.Name == tool).Invoke(JsonDocument.Parse(JsonSerializer.Serialize(args)).RootElement, link);
 
     static void Refused(OfflineEtabs link, string tool, object args, string says)
     {
@@ -264,6 +264,27 @@ static class AssignTablesTests
             var back = S2kReader.Read(text, "Ortho").Model;
             var write2 = S2kWriter.Write(back, "ortho2.s2k").Text;
             Check(write2.Contains("SymType=Orthotropic") && write2.Contains("E3=10000000") && write2.Contains("A3=0.00003"), "read back and written again, still orthotropic with its values");
+        });
+        yield return ("set_section: SAP2000's None (Assign Frame Sections / Assign Area Sections list it) is taken on a SAP2000 model and goes into the .s2k as SAP2000 26.3 saved it (P1 2026-12-14); ETABS keeps refusing a section it does not have", () =>
+        {
+            var link = Frame();
+            var m = link.Model;
+            var beam = m.LineAssigns.First(a => m.Line(a.Label)!.Kind == LineKind.Beam && a.Story == "Story1");
+            var slab = m.AreaAssigns.First(a => a.Story == "Story1");
+            Refused(link, "set_section", new { frames = new[] { beam.Label + "@Story1" }, section = "None" }, "There is no frame section 'None'");
+            m = link.Model; // a refused edit puts the model back as it was
+            beam = m.LineAssigns.First(a => a.Label == beam.Label && a.Story == "Story1");
+            slab = m.AreaAssigns.First(a => a.Label == slab.Label && a.Story == "Story1");
+            m.Target = "sap2000";
+            Run(link, "set_section", new { frames = new[] { beam.Label + "@Story1" }, areas = new[] { slab.Label + "@Story1" }, section = "None" });
+            Check(beam.Section == "None" && slab.Section == "None", "the beam and the slab hold SAP2000's None");
+            // P1: "Frame=1011   AnalSect=None" (no AutoSelect, no MatProp) and "Area=62   Section=None   MatProp=Default".
+            var text = S2kWriter.Write(m, "none.s2k").Text;
+            var frame = S2kWriter.Name(beam.Label, "Story1"); var area = S2kWriter.Name(slab.Label, "Story1");
+            Check(System.Text.RegularExpressions.Regex.IsMatch(text, @"\n\s*Frame=" + System.Text.RegularExpressions.Regex.Escape(frame) + @"\s+AnalSect=None\s*\r?\n"), "the frame's assignment is SAP2000's: " + string.Join(" | ", text.Split('\n').Where(l => l.Contains("Frame=" + frame + " ") && l.Contains("Sect"))));
+            Check(System.Text.RegularExpressions.Regex.IsMatch(text, @"Area=" + System.Text.RegularExpressions.Regex.Escape(area) + @"\s+Section=None\s+MatProp=Default"), "the area's assignment is SAP2000's");
+            var back = S2kReader.Read(text, "None").Model;
+            Check(back.LineAssigns.Exists(x => x.Section == "None") && back.AreaAssigns.Exists(x => x.Section == "None"), "read back, both still have no section");
         });
     }
 }

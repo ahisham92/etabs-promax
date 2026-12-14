@@ -162,6 +162,9 @@ public static class S2kWriter
             Group(f.Story, "Frame", name);
             if (f.Section is { Length: > 0 } section && shapes.TryGetValue(section, out var shape))
                 frameSections.Add(Row(("Frame", name), ("SectionType", shape), ("AutoSelect", "N.A."), ("AnalSect", section), ("MatProp", "Default")));
+            // SAP2000's None (Assign > Frame > Frame Sections): the frame has no section, as SAP2000 26.3 saved frame 1011
+            // (P1 2026-12-14: "Frame=1011   AnalSect=None", nothing else on the row).
+            else if (IsNone(f.Section) && !shapes.ContainsKey("None")) frameSections.Add(Row(("Frame", name), ("AnalSect", "None")));
             else notes.Add($"Frame {name} has no section that went across ({f.Section ?? "none"}); SAP2000 gives it its default.");
         }
 
@@ -181,6 +184,8 @@ public static class S2kWriter
             Group(a.Story, "Area", name);
             if (a.Section is { Length: > 0 } section && shells.Contains(section))
                 areaSections.Add(Row(("Area", name), ("Section", section), ("MatProp", m.AreaAssigns.Find(y => y.Label == a.Label && y.Story == a.Story) is { } amoA && AssignTables.Row(amoA, "Area Assignments - Material Overwrites").GetValueOrDefault("Material") is { Length: > 0 } amo ? amo : "Default")));
+            // SAP2000's None (Assign > Area > Sections): P1's area 62, "Area=62   Section=None   MatProp=Default".
+            else if (IsNone(a.Section) && !shells.Contains("None")) areaSections.Add(Row(("Area", name), ("Section", "None"), ("MatProp", "Default")));
             else notes.Add($"Area {name} has no section that went across ({a.Section ?? "none"}); SAP2000 gives it its default.");
             // A slab on a rigid diaphragm: its corners join that story's diaphragm constraint.
             var assign = m.AreaAssigns.Find(x => x.Label == a.Label && x.Story == a.Story);
@@ -1288,6 +1293,8 @@ public static class S2kWriter
         E2kText.Value(g.Extra, key) is { } v && E2kText.Unquote(v) is { Length: > 0 } w ? w : fallback;
 
     private static string YesNo(bool v) => v ? "Yes" : "No";
+    /// <summary>SAP2000's None section of a frame or area (no section at all).</summary>
+    private static bool IsNone(string? section) => string.Equals(section, "None", StringComparison.OrdinalIgnoreCase);
     private static IReadOnlyList<(string, string)> Row(params (string, string)[] pairs) => pairs;
 
     /// <summary>SAP2000's own rows of a section table (DefineTables.SapHinges) put over the rows the writer made: a
