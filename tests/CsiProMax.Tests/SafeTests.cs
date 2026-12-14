@@ -95,7 +95,7 @@ static class SafeTests
             Check(applies < 30, $"two refused tables: {applies} applies");
 
             var rebuild = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Safe/F2kRebuild.cs"));
-            Check(rebuild.Contains("if (NoTableFallback(e.Program, version))") && rebuild.Contains("one_by_one_skipped"), "ImportTables skips the parts on SAFE 20 and says so");
+            Check(rebuild.Contains("if (NoTableFallback(e.Program, programVersion))") && rebuild.Contains("one_by_one_skipped"), "ImportTables skips the parts on SAFE 20 and says so");
             Check(rebuild.Contains("e.Raw($\"{what} ({part.Count} of {staged.Count}, apply {count})\""), "each apply is a call of its own, so the time limit grows with the applies");
             Check(rebuild.Contains("ApplyInParts(e, \"import the file's other tables\", staged, before, wholeRefused: false"), "the other tables after the API build go in by parts too");
         });
