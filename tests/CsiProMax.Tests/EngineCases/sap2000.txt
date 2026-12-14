@@ -246,7 +246,7 @@ export_tables_excel tables	export_tables_excel|{"name":"CPM tables","folder":"/t
 export_tables_excel format=model	export_tables_excel|{"name":"CPM field test tables","folder":"/tmp/cpm-cases","format":"model"}
 export_tables_file tables	export_tables_file|{"path":"/tmp/cpm-cases/CPM tables.txt","format":"text","tables":["Story Definitions"]}
 extrude_areas_to_solids mode=normal	extrude_areas_to_solids|{"areas":["{FLOOR}"],"mode":"normal","plus_thickness":0.3,"plus_number":1}
-extrude_areas_to_solids mode=radial	extrude_areas_to_solids|{"areas":["{FLOOR}"],"mode":"radial","axis":"Z","cx":{X},"cy":{Y},"cz":{ZTOP},"angle":30,"number":2}
+extrude_areas_to_solids mode=radial	extrude_areas_to_solids|{"areas":["{FLOOR}"],"mode":"radial","axis":"Y","cx":{X},"cz":{ZTOP},"angle":30,"number":2}
 extrude_areas_to_solids mode=path	extrude_areas_to_solids|{"areas":["{FLOOR}"],"mode":"path","path":[[{X+0},{Y+0},{ZTOP}],[{X+0},{Y+0},{ZTOP+3}]]}
 extrude_areas_to_solids path	extrude_areas_to_solids|{"areas":["{FLOOR}"],"mode":"path","path":[[{X+0},{Y+0},{ZTOP}],[{X+0},{Y+0},{ZTOP+2}]]}
 extrude_areas_to_solids plus_thickness	extrude_areas_to_solids|{"areas":["{FLOOR}"],"mode":"normal","plus_thickness":0.2,"plus_number":1}
@@ -255,14 +255,14 @@ extrude_areas_to_solids minus_thickness	extrude_areas_to_solids|{"areas":["{FLOO
 extrude_areas_to_solids minus_number	extrude_areas_to_solids|{"areas":["{FLOOR}"],"mode":"normal","minus_thickness":0.4,"minus_number":2}
 extrude_areas_to_solids dx	extrude_areas_to_solids|{"areas":["{FLOOR}"],"mode":"linear","dx":0.5,"dz":0.5,"number":1}
 extrude_areas_to_solids dy	extrude_areas_to_solids|{"areas":["{FLOOR}"],"mode":"linear","dy":0.5,"dz":0.5,"number":1}
-extrude_areas_to_solids axis	extrude_areas_to_solids|{"areas":["{FLOOR}"],"mode":"radial","axis":"Z","cx":{X-20},"cy":{Y-20},"angle":30,"number":1}
+extrude_areas_to_solids axis	extrude_areas_to_solids|{"areas":["{FLOOR}"],"mode":"radial","axis":"Z","cx":{X-20},"cy":{Y-20},"angle":30,"total_rise":1,"number":1}
 extrude_areas_to_solids axis=X	extrude_areas_to_solids|{"areas":["{FLOOR}"],"mode":"radial","axis":"X","angle":30,"number":1}
 extrude_areas_to_solids axis=Y	extrude_areas_to_solids|{"areas":["{FLOOR}"],"mode":"radial","axis":"Y","angle":30,"number":1}
-extrude_areas_to_solids axis=Z	extrude_areas_to_solids|{"areas":["{FLOOR}"],"mode":"radial","axis":"Z","cx":{X-20},"cy":{Y-20},"angle":30,"number":1}
-extrude_areas_to_solids cx	extrude_areas_to_solids|{"areas":["{FLOOR}"],"mode":"radial","axis":"Z","cx":{X+1},"angle":30,"number":1}
-extrude_areas_to_solids cy	extrude_areas_to_solids|{"areas":["{FLOOR}"],"mode":"radial","axis":"Z","cy":{Y+1},"angle":30,"number":1}
+extrude_areas_to_solids axis=Z	extrude_areas_to_solids|{"areas":["{FLOOR}"],"mode":"radial","axis":"Z","cx":{X-20},"cy":{Y-20},"angle":30,"total_rise":1,"number":1}
+extrude_areas_to_solids cx	extrude_areas_to_solids|{"areas":["{FLOOR}"],"mode":"radial","axis":"Y","cx":{X+1},"angle":30,"number":1}
+extrude_areas_to_solids cy	extrude_areas_to_solids|{"areas":["{FLOOR}"],"mode":"radial","axis":"X","cy":{Y+1},"angle":30,"number":1}
 extrude_areas_to_solids cz	extrude_areas_to_solids|{"areas":["{FLOOR}"],"mode":"radial","axis":"X","cz":{ZTOP+1},"angle":30,"number":1}
-extrude_areas_to_solids angle	extrude_areas_to_solids|{"areas":["{FLOOR}"],"mode":"radial","axis":"Z","cx":{X-20},"cy":{Y-20},"angle":45,"number":1}
+extrude_areas_to_solids angle	extrude_areas_to_solids|{"areas":["{FLOOR}"],"mode":"radial","axis":"Y","cx":{X-20},"angle":45,"number":1}
 extrude_areas_to_solids total_rise	extrude_areas_to_solids|{"areas":["{FLOOR}"],"mode":"radial","axis":"Z","angle":30,"total_rise":1,"number":2}
 extrude_areas_to_solids delete_source	extrude_areas_to_solids|{"areas":["{FLOOR}"],"mode":"linear","dz":0.5,"number":1,"delete_source":true}
 find_instabilities stiffness	find_instabilities|{"stiffness":true}
