@@ -453,6 +453,18 @@ public static partial class SdbSave
             foreach (var t in engine.Keys.Where(t => t.StartsWith("AUTO COMBINATION OPTION DATA", StringComparison.OrdinalIgnoreCase)).ToList())
                 engine[t] = engine[t].Where(r => !r.TryGetValue("LCName", out var c) || cases.Contains(c)).ToList();
         }
+        // SAP2000 26.3 makes a vehicle class of each new vehicle's name holding it at scale 1 (P1, pc-captures/tonight
+        // 2026-12-14); the Engine's define_vehicle makes none, so the Engine's side gets it as the file will.
+        if (engine.TryGetValue("VEHICLES 1 - STANDARD VEHICLES", out var vehicleRows) && vehicleRows.Count > 0)
+        {
+            var classRows = (engine.GetValueOrDefault("VEHICLES 4 - VEHICLE CLASSES") ?? []).ToList();
+            var fileClasses = (file.GetValueOrDefault("VEHICLES 4 - VEHICLE CLASSES") ?? []).Select(r => S(r, "VehClass")).ToHashSet(StringComparer.Ordinal);
+            var fileVehicles = (file.GetValueOrDefault("VEHICLES 1 - STANDARD VEHICLES") ?? []).Select(r => S(r, "VehName")).ToHashSet(StringComparer.Ordinal);
+            foreach (var v in vehicleRows.Select(r => S(r, "VehName")))
+                if (!classRows.Any(r => S(r, "VehClass") == v) && (!fileVehicles.Contains(v) || fileClasses.Contains(v)))
+                    classRows.Add(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["VehClass"] = v, ["VehName"] = v, ["ScaleFactor"] = "1" });
+            engine["VEHICLES 4 - VEHICLE CLASSES"] = classRows;
+        }
         // SAP2000's joint pattern Default is in every model and is never deleted: a model the Engine took from other tables
         // (import_tables_excel on P01, every-command test 2026-12-06) has no joint pattern table, which read as deleting it.
         if ((file.GetValueOrDefault("JOINT PATTERN DEFINITIONS") ?? []).FirstOrDefault(r => S(r, "Pattern").Equals("Default", StringComparison.OrdinalIgnoreCase)) is { } dflt
@@ -1586,6 +1598,38 @@ public static partial class SdbSave
             Do($"add lane {name} on {string.Join(", ", laneFrames)}", e => e.AddLane(name, laneFrames, offset, width));
         }
         foreach (var (name, rows) in wasLanes.Where(kv => !Groups(now, "LANE DEFINITION DATA", "Lane").ContainsKey(kv.Key))) { rows.ForEach(x => Handled("LANE DEFINITION DATA", x)); No($"deleting lane {name}"); }
+
+        // Standard vehicles (P1, pc-captures/tonight 2026-12-14: HL-93K at scale 1): SAP2000 makes a class of the vehicle's
+        // name with it at scale 1, which AsExported adds to the Engine's side; any other vehicle or class change is refused.
+        {
+            const string vt = "VEHICLES 1 - STANDARD VEHICLES", ct = "VEHICLES 4 - VEHICLE CLASSES";
+            var (goneV, addedV) = Diff(T(was, vt), T(now, vt));
+            var nowNames = T(now, vt).Select(r => S(r, "VehName")).ToHashSet(StringComparer.Ordinal);
+            var goneVehicles = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var r in goneV)
+            {
+                Handled(vt, r);
+                var vn = S(r, "VehName");
+                if (nowNames.Contains(vn)) { No($"changing vehicle {vn}"); continue; }
+                goneVehicles.Add(vn);
+                Do($"delete vehicle {vn}", e => e.DeleteVehicle(vn));
+            }
+            var newVehicles = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var r in addedV)
+            {
+                Handled(vt, r);
+                var vn = S(r, "VehName"); var type = S(r, "Type"); var scale = r.ContainsKey("ScaleFactor") ? D(r, "ScaleFactor") : 1;
+                newVehicles.Add(vn);
+                Do($"add vehicle {vn} ({type})", e => e.AddStandardVehicle(vn, type, scale));
+            }
+            var (goneC, addedC) = Diff(T(was, ct), T(now, ct));
+            foreach (var r in goneC) { Handled(ct, r); if (!(goneVehicles.Contains(S(r, "VehClass")) && S(r, "VehName") == S(r, "VehClass"))) No($"deleting or changing vehicle class {S(r, "VehClass")}"); }
+            foreach (var r in addedC)
+            {
+                Handled(ct, r);
+                if (!(newVehicles.Contains(S(r, "VehClass")) && S(r, "VehName") == S(r, "VehClass") && D(r, "ScaleFactor") == 1)) No($"vehicle class {S(r, "VehClass")}");
+            }
+        }
 
 
         // New materials: SAP2000's own defaults for the type (PropMaterial.SetMaterial), then the Engine's values where
