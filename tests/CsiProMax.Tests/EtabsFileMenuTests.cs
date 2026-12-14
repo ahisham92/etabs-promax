@@ -156,8 +156,9 @@ static class EtabsFileMenuTests
             var last = -1;
             foreach (var item in order)
             {
-                var i = menu.IndexOf(item, StringComparison.Ordinal);
-                Check(i > last, item + (i < 0 ? " is not in the File menu" : " is out of ETABS's order"));
+                // Searched after the item before it: Import and Export share names (ETABS .e2k Text File...).
+                var i = menu.IndexOf(item, last + 1, StringComparison.Ordinal);
+                Check(i > last, item + (menu.Contains(item, StringComparison.Ordinal) ? " is out of ETABS's order" : " is not in the File menu"));
                 last = i;
             }
             var imp = menu[menu.IndexOf("[\"Import\"", StringComparison.Ordinal)..menu.IndexOf("[\"Export\"", StringComparison.Ordinal)];
