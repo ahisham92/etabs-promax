@@ -25,9 +25,11 @@ public sealed partial class EdbEdits
         var f = frame.Items!;
         // A column's or brace's bay is in its own list of section 3, by field 8 (1 columns, 2 beams, 3 braces), as a beam's
         // is in list 2: S04 (the top story deleted with what stood on it) deleted columns and braces as R10 did a beam.
-        int ListOf(Value o) => o.Items![FKind].Number == BeamKind ? BeamBayList : (int)o.Items[8].Number;
+        // A null line's (Kind2 4) is in list 4: R26 drew L1 there on R00, and deleting it gives R00 back (0.4.115
+        // every-option test, set_slab_line_release delete).
+        int ListOf(Value o) => o.Field("Kind2")?.Number == NullLineKind2 ? NullLineBayList : o.Items![FKind].Number == BeamKind ? BeamBayList : (int)o.Items[8].Number;
         var bayList = ListOf(frame);
-        if (bayList is < 1 or > 3) throw Refused($"deleting frame {name}, whose bay list {bayList} is not a column's, beam's or brace's");
+        if (bayList is < 1 or > 4) throw Refused($"deleting frame {name}, whose bay list {bayList} is not a column's, beam's, brace's or null line's");
         foreach (var o in frames) if (!Is(o, "Frame", FrameFormat)) throw Refused($"frame {o.Items![FName].Text} of format {o.Format}");
         foreach (var j in joints) if (!Is(j, "Joint", 8)) throw Refused($"joint {j.Items![JName].Text} of format {j.Format}");
         var groups = Model.Section(GroupsSection).All("Group").Where(g => g.Field("IsAll")?.Number == 0).ToList();
@@ -62,7 +64,8 @@ public sealed partial class EdbEdits
             bays.RemoveAt(bay - 1);
             foreach (var o in frames) if (ListOf(o) == bayList && o.Items![FBay].Number > bay) o.Items[FBay].Number--;
             // SAFE 20.1 writes a bay list left empty as no list (its own save 16).
-            if (IsSafe20 && bays.Count == 0) Model.Section(BaysSection).Items![bayList].Items = null;
+            // ETABS 23.2 keeps no null line list either when it has none (R00, against R26 with L1 deleted).
+            if ((IsSafe20 || bayList == NullLineBayList) && bays.Count == 0) Model.Section(BaysSection).Items![bayList].Items = null;
         }
 
         // The joints nothing uses any more, last first so the numbers below stay right.

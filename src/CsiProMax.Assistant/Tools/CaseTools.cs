@@ -186,6 +186,11 @@ public static class CaseTools
         if (a.TryGetProperty("max_time", out _) && from != "ramp") throw new ToolInputException("max_time is a field of a ramp function only.");
         if (a.Text("units").Length > 0 && kind is not ("psd" or "steady")) throw new ToolInputException("units (Hz or RPM) is a field of a power spectral density or steady state function only.");
         if (a.TryGetProperty("sap_points", out _) && a.Text("sap_table").Trim().Length == 0) throw new ToolInputException("sap_points go with a SAP2000 function table (sap_table).");
+        // The same for ETABS's own points and the From File form's settings: kept on a function that is not from that
+        // table or file, nothing carries them into the .EDB (0.4.115 every-option test: etabs_points and file on a code
+        // spectrum read as silent drops).
+        if (a.TryGetProperty("etabs_points", out _) && a.Text("etabs_table").Trim().Length == 0) throw new ToolInputException("etabs_points go with an ETABS function table (etabs_table)."); // ETABS itself
+        if (a.TryGetProperty("file", out _) && from != "file") throw new ToolInputException("file (the From File form's settings) is a field of a function from a file only.");
         // SAP2000's own table for the function (its code or type and every parameter, written back to the .s2k as they are).
         var sapTable = a.Text("sap_table").Trim();
         if (sapTable.Length > 0)

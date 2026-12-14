@@ -46,6 +46,8 @@ static class AnalysisTests
             Refused(link, "define_function", new { code.name, code.kind, code.from, code.code, code.values, max_time = 1 }, "ramp function only");
             Refused(link, "define_function", new { code.name, code.kind, code.from, code.code, code.values, units = "Hz" }, "power spectral density");
             Refused(link, "define_function", new { code.name, code.kind, code.from, code.code, code.values, sap_points = new[] { new[] { 1.0, 1.0 } } }, "sap_table");
+            Refused(link, "define_function", new { code.name, code.kind, code.from, code.code, code.values, etabs_points = new[] { new[] { 1.0, 1.0 } } }, "etabs_table");
+            Refused(link, "define_function", new { code.name, code.kind, code.from, code.code, code.values, file = new { header_lines = 1 } }, "from a file only");
             var beam = Beam(m);
             Run(link, "assign_object_loads", new { kind = "frame_temperature", pattern = "Dead", objects = new[] { beam }, values = new { temperature = 20 } });
             Run(link, "assign_object_loads", new { kind = "frame_uniform", pattern = "Dead", objects = new[] { beam }, values = new { value = 2 }, how = "add" });
