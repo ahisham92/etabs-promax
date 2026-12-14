@@ -166,5 +166,93 @@ static class EtabsFileMenuTests
             finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
         });
 
+        yield return ("ETABS File > Project Information: the form's rows, groups, stars and buttons as pictured (30-32)", () =>
+        {
+            var labels = ProjectInformation.Fields.Select(f => f.Group + "|" + f.Label).ToArray();
+            var pictured = new[] { "Project Information|Client Name", "Project Information|Project Name*", "Project Information|Project Number", "Company Information|Company Name",
+                "Company Information|Company Logo", "Company Information|Engineer", "Company Information|Checker", "Company Information|Supervisor", "Model Information|Model GUID",
+                "Model Information|Model Name*", "Model Information|Model Description", "Model Information|Revision Number*", "Model Information|Issue Number" };
+            Check(labels.SequenceEqual(pictured), "the rows are " + string.Join(", ", labels));
+            var v = Viewer();
+            Check(v.Contains("dialog(\"Project Information\"", StringComparison.Ordinal) && v.Contains("* &nbsp;Item is used on Report cover page", StringComparison.Ordinal)
+                && v.Contains("[[\"OK\", f => {", StringComparison.Ordinal) && v.Contains("q(d, \".df\").style.justifyContent = \"center\"", StringComparison.Ordinal), "the form's note or its OK, Cancel in the middle");
+            Check(v.Contains("const etfLogoTypes = \"All Graphic Files (*.bmp);(*.emf);(*.gif);(*.jpg);(*.wmf)|*.bmp;*.emf;*.gif;*.jpg;*.wmf|Bitmap (*.bmp)|*.bmp|Enhanced Metafile (*.emf)|*.emf|GIF (*.gif)|*.gif|JPEG (*.jpg)|*.jpg|Windows Metafile (*.wmf)|*.wmf|All files (*.*)|*.*\"", StringComparison.Ordinal)
+                && v.Contains("title: \"Company Logo\"", StringComparison.Ordinal), "the Company Logo chooser's title or types (31, 32)");
+            Check(!v.Contains("File > Project Information: this ETABS form is not in the Engine yet", StringComparison.Ordinal), "Project Information is still a stub");
+        });
+
+        yield return ("ETABS File > Project Information: written, saved as .e2k and read back the same (round trip)", () =>
+        {
+            var link = new OfflineEtabs(Templates.ConcreteFrame("Frame", [6], [4], 1, 3));
+            var fields = new Dictionary<string, string> { ["Client Name"] = "Client A", ["ProjectName"] = "Tower 1", ["CompanyName"] = "ACME \"Ltd\"", ["ModelName"] = "M-01",
+                ["Engineer"] = "E. One", ["RevisionNum"] = "3", ["ModelDesc"] = "Trial" };
+            Run(link, "set_project_information", new { fields });
+            var read = Run(link, "project_information", new { })["fields"]!.AsArray().ToDictionary(f => f!["key"]!.GetValue<string>(), f => f!["value"]!.GetValue<string>());
+            foreach (var (k, want) in new[] { ("ClientName", "Client A"), ("ProjectName", "Tower 1"), ("CompanyName", "ACME \"Ltd\""), ("ModelName", "M-01"), ("Engineer", "E. One"), ("RevisionNum", "3"), ("ModelDesc", "Trial"), ("Checker", "") })
+                Check(read[k] == want, $"{k} reads back '{read[k]}', not '{want}'");
+            // The text file carries Company Name and Model Name on its own line, as the program writes it.
+            var text = CsiProMax.E2k.E2kWriter.Write(link.Model);
+            Check(text.Contains("PROJECTINFO  COMPANYNAME  \"ACME \"\"Ltd\"\"\"  MODELNAME  \"M-01\"", StringComparison.Ordinal), "the .e2k line: " + text.Split('\n').FirstOrDefault(l => l.Contains("PROJECTINFO")));
+            var back = CsiProMax.E2k.E2kReader.Read(text);
+            var info = ProjectInformation.Read(back);
+            Check(info["CompanyName"] == "ACME \"Ltd\"" && info["ModelName"] == "M-01", "the .e2k read back gives " + info["CompanyName"] + " / " + info["ModelName"]);
+            // The rest goes with the Engine's own model file and into the program's Project Information table.
+            var again = ProjectInformation.Read(ModelFile.FromJson(ModelFile.ToJson(link.Model)));
+            Check(again["ClientName"] == "Client A" && again["RevisionNum"] == "3" && again["ModelDesc"] == "Trial", "the Engine's model file loses the fields the .e2k has no word for");
+            var row = CsiProMax.CsiTables.EtabsTableRows.Of(link.Model)["Project Information"].Single();
+            Check(row["ClientName"] == "Client A" && row["CompanyName"] == "ACME \"Ltd\"" && row["ProjectName"] == "Tower 1" && row["RevisionNum"] == "3", "the program's table row: " + string.Join(", ", row.Select(kv => kv.Key + "=" + kv.Value)));
+            Check(link.Model.Carried is { } c && c.Program == "etabs" && c.Keys["Project Information"] == "", "the row is not carried into the program by merging");
+            var refused = false;
+            try { Run(link, "set_project_information", new { fields = new Dictionary<string, string> { ["Colour"] = "x" } }); }
+            catch (ToolInputException) { refused = true; }
+            Check(refused, "a field the form has not was taken");
+        });
+
+        yield return ("ETABS File > Comments and Log: the Log window, written and read back through the .e2k (round trip, picture 33)", () =>
+        {
+            var v = Viewer();
+            Check(v.Contains("dialog(\"Log\"", StringComparison.Ordinal) && v.Contains("hmRun(\"set_comments_and_log\"", StringComparison.Ordinal), "the Log window or its saving");
+            Check(!v.Contains("File > Comments and Log: this ETABS form is not in the Engine yet", StringComparison.Ordinal), "Comments and Log is still a stub");
+            var link = new OfflineEtabs(Templates.ConcreteFrame("Frame", [6], [4], 1, 3));
+            var log = "ETABS Plus 23.2.0 File saved as C:\\Temp\\m.EDB at 11/27/2026 9:43:00 PM\r\nChecked by A. B. on 2026-12-14";
+            Run(link, "set_comments_and_log", new { text = log });
+            var text = CsiProMax.E2k.E2kWriter.Write(link.Model);
+            Check(text.TrimEnd().EndsWith("$ END OF MODEL FILE", StringComparison.Ordinal) && text.Contains("$ LOG\r\n  STARTCOMMENTS\r\nETABS Plus 23.2.0 File saved as", StringComparison.Ordinal), "the .e2k's LOG: " + text[^300..]);
+            var read = CsiProMax.E2k.E2kReader.Read(text);
+            var back = ProjectInformation.Log(read);
+            Check(back == log, "the log reads back as: " + back);
+            // The section reads back line for line as it was kept (edit_model_text compares the sections it did not edit).
+            Check(read.Passthrough.Single(x => x.Heading == "LOG").Lines.SequenceEqual(link.Model.Passthrough.Single(x => x.Heading == "LOG").Lines), "the LOG section reads back changed");
+            Check(Run(link, "project_information", new { })["log"]!.GetValue<string>() == log, "project_information does not give the log");
+            var refused = false;
+            try { Run(link, "set_comments_and_log", new { text = "ok\n$ STORIES" }); }
+            catch (ToolInputException) { refused = true; }
+            Check(refused && ProjectInformation.Log(link.Model) == log, "a line the text file reads as a heading was taken");
+        });
+
+        yield return ("ETABS File > Show Input/Output Text Files: the Display Text File chooser as pictured (34, 35), and the file shown", () =>
+        {
+            var v = Viewer();
+            Check(v.Contains("hostPick({kind: \"open\", title: \"Display Text File\", filter: \"DXF Files (*.DXF)|*.DXF\", folder, name})", StringComparison.Ordinal)
+                && v.Contains("const name = etfModelName() + \".$et\"", StringComparison.Ordinal), "the chooser's title, its one type or the model's .$et name");
+            Check(!v.Contains("File > Show Input/Output Text Files: this ETABS form is not in the Engine yet", StringComparison.Ordinal), "Show Input/Output is still a stub");
+            var folder = Folder();
+            try
+            {
+                Directory.CreateDirectory(folder);
+                var et = Path.Combine(folder, "m.$et");
+                File.WriteAllText(et, "$ PROGRAM INFORMATION\r\n  PROGRAM  \"ETABS\"\r\n");
+                var r = Run(new OfflineEtabs(), "read_text_file", new { path = et });
+                Check(r["text"]!.GetValue<string>().Contains("PROGRAM INFORMATION", StringComparison.Ordinal), "the .$et text was not given");
+                var bin = Path.Combine(folder, "m.EDB");
+                File.WriteAllBytes(bin, [1, 0, 2, 0]);
+                var refused = false;
+                try { Run(new OfflineEtabs(), "read_text_file", new { path = bin }); }
+                catch (ToolInputException) { refused = true; }
+                Check(refused, "a binary file was shown as text");
+            }
+            finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
+        });
+
     }
 }

@@ -29046,11 +29046,94 @@ function etfViewDxf(p) {
 }
 
 // ==== etf block: Project Information, Comments and Log, Show Input/Output Text Files (pictures 30-35) ====
-async function etfProjectInfo() { hmSay("File > Project Information: this ETABS form is not in the Engine yet.", true); }
+// File > Project Information (pictures 30-32, as pictured on Ahmed's PC, 2026-11-28): one grid of three groups,
+// Project Information, Company Information and Model Information, each row its label and its value; a star marks what
+// goes on the report's cover page ("* Item is used on Report cover page"); OK and Cancel in the middle. Company Logo
+// opens the "Company Logo" chooser with ETABS's graphic types; Model GUID is the program's own and only shown. The
+// values are the model's (tools project_information and set_project_information, ProjectInformation in the core).
+const etfLogoTypes = "All Graphic Files (*.bmp);(*.emf);(*.gif);(*.jpg);(*.wmf)|*.bmp;*.emf;*.gif;*.jpg;*.wmf|Bitmap (*.bmp)|*.bmp|Enhanced Metafile (*.emf)|*.emf|GIF (*.gif)|*.gif|JPEG (*.jpg)|*.jpg|Windows Metafile (*.wmf)|*.wmf|All files (*.*)|*.*";
+async function etfProjectInfo() {
+  const j = await hmPost({tool: "project_information", args: {}}).catch(() => null);
+  if (!j || !j.ok) return hmSay((j && j.error) || "The Engine is not answering.", true);
+  const fields = j.result.fields, cell = "border:1px solid #c8c8c8;padding:1px 6px;height:17px";
+  let rows = "", group = "";
+  for (const f of fields) {
+    if (f.group !== group) { group = f.group; rows += `<tr><td style="${cell};font-weight:700">${esc(group)}</td><td style="${cell}"></td></tr>`; }
+    const ro = f.key === "ModelGUID" || f.key === "CompanyLogo";
+    rows += `<tr><td style="${cell};padding-left:10px;width:150px">${esc(f.label)}</td><td style="${cell};padding:0;width:170px"><input data-k="${esc(f.key)}" value="${esc(f.value)}"${ro ? " readonly" : ""} style="width:100%;box-sizing:border-box;border:0;background:#fff;padding:1px 4px;text-overflow:ellipsis${f.key === "CompanyLogo" ? ";cursor:pointer" : ""}"></td></tr>`;
+  }
+  const d = dialog("Project Information", `<table class="etfPI" style="border-collapse:collapse;margin:6px 8px;font-size:12px">${rows}</table>
+      <p style="margin:2px 8px 6px;font-size:12px">* &nbsp;Item is used on Report cover page</p>`,
+    [["OK", f => {
+      const was = Object.fromEntries(fields.map(x => [x.key, x.value])), now = {};
+      f.querySelectorAll("[data-k]").forEach(i => { if (i.dataset.k !== "ModelGUID" && i.value !== was[i.dataset.k]) now[i.dataset.k] = i.value; });
+      if (!Object.keys(now).length) return true;
+      return submit(f, "set_project_information", {fields: now});
+    }], ["Cancel"]], {width: 380});
+  d.classList.add("etfInfo");
+  q(d, ".df").style.justifyContent = "center";
+  const logo = q(d, "[data-k=CompanyLogo]");
+  logo.onclick = async () => { const p = await etfLogoPick(logo.value); if (p != null) logo.value = p; };
+}
+// The Company Logo chooser (pictures 31, 32): Windows' Open box, or in a plain browser a box where the path is typed.
+async function etfLogoPick(was) {
+  const p = await hostPick({kind: "open", title: "Company Logo", filter: etfLogoTypes, folder: modelFolder()});
+  if (p) return p.cancelled ? null : p.path;
+  return new Promise(done => {
+    let answered = false; const end = v => { if (!answered) { answered = true; done(v); } };
+    const types = etfLogoTypes.split("|").filter((_, i) => i % 2 === 0);
+    const d = dialog("Company Logo", `<div class="g2"><span>File name:</span><input id="elN" style="min-width:360px" value="${esc(was || "")}">
+      <span></span><select id="elT">${types.map(t => `<option>${esc(t)}</option>`).join("")}</select></div>`,
+      [["Open", f => { const v = q(f, "#elN").value.trim().replace(/^"|"$/g, ""); end(v); }], ["Cancel", () => end(null)]], {width: 520});
+    d.querySelector(".dt .x").addEventListener("click", () => end(null));
+  });
+}
 
-async function etfCommentsLog() { hmSay("File > Comments and Log: this ETABS form is not in the Engine yet.", true); }
+// File > Comments and Log (picture 33): the "Log" window, the model's log and comments one line each, no buttons:
+// what is typed is kept with the model when the window is closed (tool set_comments_and_log).
+async function etfCommentsLog() {
+  const j = await hmPost({tool: "project_information", args: {}}).catch(() => null);
+  if (!j || !j.ok) return hmSay((j && j.error) || "The Engine is not answering.", true);
+  const was = j.result.log || "";
+  const d = dialog("Log", `<textarea id="elogT" wrap="off" spellcheck="false" style="width:100%;box-sizing:border-box;height:300px;resize:both;border:0;font:12px 'Segoe UI',Arial;white-space:pre;overflow:auto">${esc(was)}</textarea>`, [], {width: 268});
+  d.classList.add("etfLog");
+  const text = q(d, "#elogT"), close = d.close;
+  let done = false;
+  const finish = async () => {
+    if (done) return; done = true;
+    const now = text.value;
+    close();
+    if (now.replace(/\r\n/g, "\n").trim() === was.replace(/\r\n/g, "\n").trim()) return;
+    const r = await hmRun("set_comments_and_log", {text: now});
+    if (r.ok) hmSay("The model's comments and log were kept. Edit > Undo steps back.");
+  };
+  d.close = finish;
+  q(d, ".dt .x").onclick = finish;
+  text.addEventListener("keydown", e => { if (e.key === "Escape") { e.stopPropagation(); finish(); } });
+}
 
-async function etfShowIO() { hmSay("File > Show Input/Output Text Files: this ETABS form is not in the Engine yet.", true); }
+// File > Show Input/Output Text Files (pictures 34, 35): Windows' "Display Text File" Open box in the model's folder,
+// the model's name .$et in File name and ETABS's one type, "DXF Files (*.DXF)", as pictured; the file picked is then
+// shown in a text window.
+async function etfShowIO() {
+  const name = etfModelName() + ".$et", folder = modelFolder();
+  let path = null;
+  const p = await hostPick({kind: "open", title: "Display Text File", filter: "DXF Files (*.DXF)|*.DXF", folder, name});
+  if (p) { if (p.cancelled) return; path = p.path; }
+  else path = await new Promise(done => {
+    let answered = false; const end = v => { if (!answered) { answered = true; done(v); } };
+    const d = dialog("Display Text File", `<div class="g2"><span>File name:</span><input id="eioN" style="min-width:380px" value="${esc(folder ? folder + "\\" + name : name)}">
+      <span></span><select id="eioT"><option>DXF Files (*.DXF)</option></select></div>`,
+      [["Open", f => { const v = q(f, "#eioN").value.trim().replace(/^"|"$/g, ""); if (!/^([a-z]:[\\/]|\\\\|\/)/i.test(v)) { formError(f, "Type the file's full path."); return false; } end(v); }], ["Cancel", () => end(null)]], {width: 560});
+    d.querySelector(".dt .x").addEventListener("click", () => end(null));
+  });
+  if (!path) return;
+  const j = await hmPost({tool: "read_text_file", args: {path}}).catch(() => null);
+  if (!j || !j.ok) return hmSay((j && j.error) || "The file could not be read.", true);
+  const d = dialog(path.split(/[\\/]/).pop(), `<textarea readonly wrap="off" spellcheck="false" style="width:100%;box-sizing:border-box;height:480px;resize:both;font:12px Consolas,'Courier New',monospace;white-space:pre;overflow:auto">${esc(j.result.text)}</textarea>`,
+    [["Close"]], {width: 780});
+  d.classList.add("etfText");
+}
 
 // ==== etf blocks end ====
 
