@@ -829,8 +829,12 @@ public static class EtabsTableRows
         }
         foreach (var w in Raw(m, "PROJECT INFORMATION"))
             if (w[0] == "PROJECTINFO" && Pairs(w, 1) is var d && d.Keys.All(k => k is "COMPANYNAME" or "MODELNAME"))
-                add("Project Information", new() { ["ClientName"] = "", ["ProjectName"] = "", ["ProjectNum"] = "", ["CompanyName"] = d.GetValueOrDefault("COMPANYNAME", ""), ["CompanyLogo"] = "",
-                    ["Engineer"] = "", ["Checker"] = "", ["Supervisor"] = "", ["ModelName"] = d.GetValueOrDefault("MODELNAME", ""), ["ModelDesc"] = "", ["RevisionNum"] = "0", ["IssueNum"] = "" });
+            {
+                // The fields the text file has no word for are the ones File > Project Information keeps (ProjectInformation, 2026-12-14).
+                var info = ProjectInformation.Read(m);
+                add("Project Information", new() { ["ClientName"] = info["ClientName"], ["ProjectName"] = info["ProjectName"], ["ProjectNum"] = info["ProjectNum"], ["CompanyName"] = d.GetValueOrDefault("COMPANYNAME", ""), ["CompanyLogo"] = info["CompanyLogo"],
+                    ["Engineer"] = info["Engineer"], ["Checker"] = info["Checker"], ["Supervisor"] = info["Supervisor"], ["ModelName"] = d.GetValueOrDefault("MODELNAME", ""), ["ModelDesc"] = info["ModelDesc"], ["RevisionNum"] = info["RevisionNum"], ["IssueNum"] = info["IssueNum"] });
+            }
     }
 
     /// <summary>

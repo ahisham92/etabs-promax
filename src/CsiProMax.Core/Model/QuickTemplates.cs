@@ -177,7 +177,15 @@ public static class QuickTemplates
     /// <summary>The section for this key: the one picked (Add to Model), else the template's own, made unless the model has it.</summary>
     private static string Sec(StructuralModel m, QuickTemplate t, string key, string name, Action make)
     {
-        if (t.Use.TryGetValue(key, out var use) && !string.IsNullOrWhiteSpace(use)) return use;
+        if (t.Use.TryGetValue(key, out var use) && !string.IsNullOrWhiteSpace(use))
+        {
+            if (use == name) { if (!t.Adding || !m.FrameSections.Exists(f => f.Name == name) && !m.ShellSections.Exists(f => f.Name == name)) make(); return name; }
+            // A pick names a section the model has (a new model's SteelCol and SteelBm); one it lacks would leave members
+            // on no section.
+            if (!m.FrameSections.Exists(f => f.Name == use) && !m.ShellSections.Exists(f => f.Name == use))
+                throw new ArgumentException($"The section '{use}' is not in the model.");
+            return use;
+        }
         // A new model makes the template's sections over the seed's; adding to a model keeps the model's own of that name.
         if (!t.Adding || !m.FrameSections.Exists(f => f.Name == name) && !m.ShellSections.Exists(f => f.Name == name)) make();
         return name;

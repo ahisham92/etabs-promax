@@ -31,6 +31,7 @@ public static class ModelerTools
               "y_grids":{"type":"array","items":{"type":"object","properties":{"label":{"type":"string"},"at":{"type":"number"},"visible":{"type":"boolean"},"bubble":{"type":"string"}}}},
               "story_data":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"height":{"type":"number"}}},"description":"Quick templates: the stories from the lowest up, heights in m."},
               "quick":{"type":"object","description":"Quick templates: the template form's values in m and kN/m2: left_edge right_edge top_edge bottom_edge, slab_thickness column_size stiff_at_columns, drop_panels drop_size drop_thickness, beam_x_depth beam_x_width beam_y_depth beam_y_width, ribbed rib_depth rib_width_top rib_width_bottom rib_spacing rib_direction (X/Y), secondary_beams secondary_direction secondary_max_spacing secondary_number moment_frame (none/perimeter/intersecting), vierendeel_width panels_before panels_after first_bay_truss_at_top, dead_pattern dead_load live_pattern live_load, restraints (none/pinned/fixed), diaphragm (rigid/semi-rigid/none)."},
+              "use":{"type":"object","description":"Quick templates: a section the model already has for a pick of the template form's Structural System Properties, by key (lat_col lat_bm grav_col grav_bm sec_bm deck; t1..t12 for the staggered truss), e.g. {\"grav_col\":\"SteelCol\"}. A key not given makes the template's own section."},
               "x_spans":{"type":"array","items":{"type":"number"},"description":"Bay sizes along X, in m."},
               "y_spans":{"type":"array","items":{"type":"number"}},
               "stories":{"type":"integer"},"story_height":{"type":"number"},
@@ -167,6 +168,10 @@ public static class ModelerTools
             Kind = kind, Title = title, XGrids = Grids(a, "x_grids"), YGrids = Grids(a, "y_grids"),
             Stories = !a.TryGetProperty("story_data", out _) ? [] : a.Items("story_data").Select(s => (s.GetProperty("name").GetString() ?? "", s.GetProperty("height").GetDouble())).ToList(),
         };
+        // The form's picks of sections the model already has (ETABS's Steel Deck and Staggered Truss default to SteelCol and
+        // SteelBm, pictures New Model 7 and 8, 2026-11-27).
+        if (a.TryGetProperty("use", out var use) && use.ValueKind == JsonValueKind.Object)
+            foreach (var p in use.EnumerateObject()) if (p.Value.ValueKind == JsonValueKind.String && p.Value.GetString() is { Length: > 0 } v) t.Use[p.Name] = v;
         if (!a.TryGetProperty("quick", out var q) || q.ValueKind != JsonValueKind.Object) return t;
         double N(string k, double d) => q.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : d;
         bool B(string k, bool d) => q.TryGetProperty(k, out var v) && v.ValueKind is JsonValueKind.True or JsonValueKind.False ? v.GetBoolean() : d;

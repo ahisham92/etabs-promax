@@ -54,6 +54,19 @@ public static class ModelerCheck
       // (as if picked, with no picker); Print runs from the menu with the printer dialog stubbed, and the window it
       // prints must be drawn.
       const FOLDER = __FOLDER__;
+      const etfCaptureCheck = async (item, what) => {
+        const real = window.fetch; let asked = null;
+        window.fetch = (url, o) => { if (url === "capture") { asked = JSON.parse(o.body).what; return Promise.resolve(new Response(JSON.stringify({ok: true, png: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=="}), {headers: {"Content-Type": "application/json"}})); } return real(url, o); };
+        try {
+          // The picture is decoded before the save box opens: wait for the box (up to 5 s), not a fixed time.
+          const before = document.querySelectorAll(".dlg").length;
+          act(item); for (let i = 0; i < 50 && document.querySelectorAll(".dlg").length <= before; i++) await wait(100);
+          const d = [...document.querySelectorAll(".dlg")].pop(), title = d ? d.querySelector(".dt b").textContent : "";
+          closeDialogs(); await wait(150);
+          if (asked !== what) return {fail: "the Engine's window was not asked for the picture (" + asked + ")"};
+          return title === "Save Picture As" ? {ok: "the picture is taken by the Engine's window, then Save Picture As"} : {fail: "the save box is " + title};
+        } finally { window.fetch = real; }
+      };
       const formOk = label => { const forms = document.querySelectorAll(".dlg"), f = forms[forms.length - 1]; const b = f && [...f.querySelectorAll(".df button")].find(x => x.textContent === label); if (!b) throw new Error("the form has no " + label + " button"); b.click(); };
       const formErr = () => { const e = document.querySelector(".dlg .ferr:not([hidden])"); return e ? e.textContent : ""; };
       // The Engine's results on the model: a small pack of the open model with one result table, read as a dropped file
@@ -168,6 +181,10 @@ public static class ModelerCheck
             return closed ? {fail: "Cancel still closed the window"} : {ok: "asks to save first; Cancel keeps the window open"};
           } finally { window.close = real; }
         },
+        // File > Capture Picture > Entire Screen and Main Window are taken by the Engine's own window (Windows only): the
+        // page asks it for the picture first, then shows "Save Picture As" (the program's pictures BL, BM; 2026-12-14).
+        "m:etf:c:screen": async () => etfCaptureCheck("m:etf:c:screen", "screen"),
+        "m:etf:c:main": async () => etfCaptureCheck("m:etf:c:main", "window"),
         "m:etf:print": async () => {
           const real = window.print; let asked = 0;
           window.print = () => { asked++; };
@@ -176,7 +193,10 @@ public static class ModelerCheck
             const d = [...document.querySelectorAll(".dlg")].pop();
             if (!d || !d.querySelector("#pgView .etfPg")) return {fail: "Print Graphics opened no page"};
             const tips = ["#pgPrint", "#pgSetup", "#pgPage", "#pgImg"].map(x => (d.querySelector(x) || {}).title).join(", ");
-            if (tips !== "Print, Printer Setup, Page Setup, Add Image") return {fail: "its toolbar is " + tips};
+            if (tips !== "Print..., Printer Setup..., Page Setup..., Add Image") return {fail: "its toolbar is " + tips};
+            const zooms = [...d.querySelectorAll("#pgZ option")].map(o => o.textContent).join(", ");
+            if (zooms !== "500%, 200%, 100%, 75%, 50%, 25%, 10%") return {fail: "its Zoom list is " + zooms};
+            if (!d.querySelector("#pgView .pgRH") || !d.querySelector("#pgView .pgRV")) return {fail: "the page has no rulers"};
             if (!d.querySelector("#pgView img")) return {fail: "the page has no drawing of the active window"};
             d.querySelector("#pgPrint").click(); await wait(200);
             return asked === 1 ? {ok: "the program's Print Graphics window with the page; Print asked for the printer once"} : {fail: `Print asked for the printer ${asked} times`};
@@ -197,7 +217,40 @@ public static class ModelerCheck
           if (frames.length !== count) return {fail: `the opened model has ${frames.length} frames, not ${count}`};
           return {ok: "opened " + file.split(/[\\/]/).pop() + ` (${count} frames)`};
         },
+        // File > Import > Database Tables in Excel: the Import Tabular Database form as pictured (40, 41: New Model
+        // first, Advanced Options... greyed until Add to Existing Model), then the model's own tables added to it with
+        // the Import Options' defaults (joints and objects with labels the model has come in under new labels): every
+        // frame twice, read back from the model, then Undo.
+        "m:etf:i:xlsx": async () => {
+          for (let i = 0; i < 100 && hm.busy; i++) await wait(100); // the program switch before it may still be changing the model
+          const made = await hmRun("export_tables_excel", {name: "CPM tabular import check", folder: FOLDER}, true);
+          if (!made.ok || !made.result.saved) return {fail: "the check could not write a workbook: " + made.error};
+          const name = made.result.saved.split(/[\\/]/).pop();
+          const r = await fetch("check-file?name=" + encodeURIComponent(name), {cache: "no-store"});
+          if (!r.ok) return {fail: "the check could not read back its workbook " + name};
+          const file = new File([await r.blob()], name, {type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
+          const count = frames.length;
+          await act("m:etf:i:xlsx"); await wait(600);
+          const form = [...document.querySelectorAll(".dlg")].pop();
+          if (!form || !form.querySelector("#itNew") || form.querySelector(".dt b").textContent !== "Import Tabular Database") return {fail: "the Import Tabular Database form did not open"};
+          if (!form.querySelector("#itNew").checked || !form.querySelector("#itAdv").disabled) { closeDialogs(); return {fail: "New Model is not picked with Advanced Options... greyed, as pictured"}; }
+          form.querySelector("#itAdd").click(); await wait(100);
+          if (form.querySelector("#itAdv").disabled) { closeDialogs(); return {fail: "Add to Existing Model left Advanced Options... greyed"}; }
+          formOk("OK"); await wait(600);
+          const input = document.querySelector(".dlg #iF");
+          if (!input) { closeDialogs(); return {fail: "the file chooser did not open"}; }
+          const dt = new DataTransfer(); dt.items.add(file); input.files = dt.files;
+          formOk("Open");
+          let said = "";
+          for (let i = 0; i < 60 && !/^Imported/.test(said); i++) { await wait(150); said = document.getElementById("hint").textContent; if (formErr() || (hm.lastError && hm.lastError === said)) break; }
+          if (!/^Imported/.test(said)) { closeDialogs(); return {fail: "the workbook was not imported: " + (formErr() || said || hm.lastError)}; }
+          for (let i = 0; i < 20 && frames.length === count && window.cpmPull; i++) { await window.cpmPull(); await wait(150); }
+          const after = frames.length;
+          closeDialogs(); await hmRun("undo"); await wait(600);
+          return after === 2 * count ? {ok: `Add to Existing Model took the model's own ${count} frames again under new labels (${after})`} : {fail: `Add to Existing Model gave ${after} frames, not ${2 * count}`};
+        },
         "m:xlsxIn": async () => {
+          for (let i = 0; i < 100 && hm.busy; i++) await wait(100); // the program switch before it may still be changing the model
           const made = await hmRun("export_tables_excel", {name: "CPM import check", folder: FOLDER}, true);
           if (!made.ok || !made.result.saved) return {fail: "the check could not write a workbook: " + made.error};
           const name = made.result.saved.split(/[\\/]/).pop();
@@ -644,7 +697,7 @@ public static class ModelerCheck
           await hmRun("set_model_program", {program: "etabs"}, true);
           for (let i = 0; i < 30 && program !== "etabs"; i++) { if (window.cpmPull) await window.cpmPull(); await wait(200); }
           const f = modelFilter("etabs").split("|");
-          if (f[1] !== "*.EDB;*.cpme;*.e2k;*.$et;*.cpm" || /cpms|cpmf|s2k|f2k|\*\.\*/.test(f.join("|"))) return {fail: progLabel("etabs") + "'s Open picker shows " + f.slice(0, 4).join(" | ")};
+          if (f[1] !== "*.EDB;*.cpme;*.e2k;*.$et;*.cpm" || /cpms|cpmf|s2k|f2k/.test(f.join("|")) || f[0] !== progLabel("etabs") + " Model Files (*.EDB)" || f.slice(2).join("|") !== "All files (*.*)|*.*") return {fail: progLabel("etabs") + "'s Open picker shows " + f.slice(0, 4).join(" | ")};
           const count = frames.length;
           const opening = hmOpenFile(exts.sap2000); await wait(1200);
           const ask = [...document.querySelectorAll(".dlg")].find(d => d.dataset.otherProgram === "sap2000");
@@ -770,7 +823,7 @@ public static class ModelerCheck
           const m = programMenus(), words = l => (l || []).filter(Boolean).map(x => x[0]), sub = (l, n) => words(((l || []).find(x => x && x[0] === n) || [])[1]);
           const want = {Design: ["Steel Frame Design", "Concrete Frame Design", "Composite Beam Design", "Composite Column Design", "Steel Joist Design", "Overwrite Frame Design Procedure...", "Shear Wall Design", "Steel Connection Design", "Live Load Reduction Factors...", "Set Lateral Displacement Targets...", "Set Time Period Targets..."],
             "Steel Frame Design": ["View/Revise Preferences...", "View/Revise Overwrites...", "Lateral Bracing...", "Select Design Groups...", "Select Design Combinations...", "Start Design/Check", "Interactive Design", "Display Design Info...", "Make Auto Select Section Null...", "Change Design Section...", "Reset Design Section To Last Analysis", "Verify Analysis vs Design Section...", "Verify All Members Passed...", "Reset All Overwrites...", "Delete Design Results..."],
-            "Shear Wall Design": ["View/Revise Preferences...", "Define General Pier Sections...", "Assign Pier Sections", "View/Revise Pier Overwrites...", "View/Revise Spandrel Overwrites...", "Select Design Combinations...", "Start Design/Check", "Interactive Design", "Display Design Info...", "Make Auto Select Section Null...", "Verify Analysis vs Design Section...", "Reset All Overwrites...", "Delete Design Results..."]};
+            "Shear Wall Design": ["View/Revise Preferences...", "Define General Pier Sections...", "Assign Pier Sections...", "View/Revise Pier Overwrites...", "View/Revise Spandrel Overwrites...", "Select Design Combinations...", "Start Design/Check", "Interactive Design", "Display Design Info...", "Make Auto Select Section Null...", "Verify Analysis vs Design Section...", "Reset All Overwrites...", "Delete Design Results..."]};
           const got = {Design: words(m.Design).filter(x => x !== "Engine Extras"), "Steel Frame Design": sub(m.Design, "Steel Frame Design"), "Shear Wall Design": sub(m.Design, "Shear Wall Design")};
           const off = Object.keys(want).filter(k => JSON.stringify(got[k]) !== JSON.stringify(want[k]));
           if (off.length) return {fail: off.map(k => `${k}: ${got[k].join(" | ")}`).join("; ")};
@@ -897,7 +950,7 @@ public static class ModelerCheck
         await step("Select menu, as the program has it (23.2 pictures), and Select by Object Type selects the beams", async () => {
           const m = programMenus(), words = l => (l || []).filter(Boolean).map(x => x[0]), sub = (l, n) => ((l || []).find(x => x && x[0] === n) || [])[1];
           const top = words(m.Select), s1 = words(sub(m.Select, "Select"));
-          const wantTop = ["Select", "Deselect", "Invert Selection", "Get Previous Selection", "Clear Selection"], want1 = ["Pointer/Window", "Intersecting Line", "Object Type...", "Properties", "Labels", "Groups...", "Stories...", "All"];
+          const wantTop = ["Select", "Deselect", "Invert Selection", "Get Previous Selection", "Clear Selection"], want1 = ["Pointer/Window", "Poly", "Intersecting Poly", "Intersecting Line", "Coordinate Specification", "Object Type...", "Properties", "Labels", "Groups...", "Stories...", "All"];
           if (JSON.stringify(top) !== JSON.stringify(wantTop) || JSON.stringify(s1) !== JSON.stringify(want1)) return {fail: "Select: " + top.join(" | ") + "; Select >: " + s1.join(" | ")};
           sel.clear(); selJ.clear(); selChanged();
           await act("m:ets:type"); await wait(600);
@@ -911,6 +964,17 @@ public static class ModelerCheck
           if (!beams) return {fail: "the model has no beam"};
           if (got !== beams || sel.size !== 0 && left) return {fail: `Select chose ${got} of ${beams} beams; Deselect left ${left}`};
           return {ok: `menu in order; Object Type > Beams selected all ${beams} beams, Deselect took them off`};
+        });
+        // Select > Poly round the whole window selects what it shows; Deselect > Poly round it takes it all off again.
+        await step("Select > Poly selects what lies inside the poly, Deselect > Poly takes it off", async () => {
+          const p = panes[active]; if (!p) return {fail: "no view window"};
+          const W = p.cv.clientWidth || p.cv.width, H = p.cv.clientHeight || p.cv.height, box = [[1, 1], [W - 1, 1], [W - 1, H - 1], [1, H - 1]];
+          sel.clear(); selJ.clear(); selChanged();
+          await act("t:spoly"); p.spoly = box.map(v => v.slice()); etsPolyEnd(p); const got = sel.size + selJ.size;
+          await act("t:dpoly"); p.spoly = box.map(v => v.slice()); etsPolyEnd(p); const left = sel.size + selJ.size;
+          act("t:select");
+          if (!got) return {fail: "Poly round the whole window selected nothing"};
+          return left === 0 ? {ok: `Poly selected ${got} objects and joints; Deselect > Poly took them all off`} : {fail: `Deselect > Poly left ${left} selected`};
         });
         // The View menu in the program's order and words (pictures in field/reference-forms/<program>/View), and
         // Set Building View Limits hiding what lies outside its plan box.
@@ -950,8 +1014,8 @@ public static class ModelerCheck
             if (it.target && program !== it.target) { await hmRun("set_model_program", {program: it.target}, true); for (let i = 0; i < 30 && program !== it.target; i++) { if (window.cpmPull) await window.cpmPull(); await wait(200); } }
             pick();
             if (it.act === "m:redo" && offNow(it.act)) { await hmRun("define_load_pattern", {name: "CPM-CHKREDO", type: "Other", self_weight: 0}, true); await hmRun("undo"); await wait(400); }
-            // Items the program itself greys in this state (SAP2000 26.3 pictures: Assign > Frame > Path... with no path defined, Update All Generated Hinge Properties with no generated hinges, Paste Assigns before Copy Assigns; Draw Isolated and Strip Foundation until a foundation property of that type is defined, part 1 02a; the 23.2 Assign menu greys its Paste Assigns items the same way).
-            if (offNow(it.act) && ["m:sapa:fPath", "m:sapa:updateHinges", "m:sapa:paste", "m:etn:geometry", "m:etn:messages", "m:etn:log", "m:eto:archPlan", "m:etc:start", "m:etc:interactive", "m:etc:info", "m:etc:verify", "m:etc:resetOw", "m:etc:delete", "m:eta:pasteJ", "m:eta:pasteF", "m:eta:pasteA", "m:eta:pasteL", "m:etf:p3dTxt", "m:etf:p3dStr", "m:ete:beamsToSlab", "m:ete:convertMesh", "m:ete:divLinks", "m:ete:revLinks", "m:ete:removeJoints", "m:ete:reverseWall", "m:ete:wallOpenings", "m:ete:wallCurve", "d:sfoundI", "d:sfoundS"].includes(it.act)) return {ok: "greyed out, as the program greys it"};
+            // Items the program itself greys in this state (SAP2000 26.3 pictures: Assign > Frame > Path... with no path defined, Update All Generated Hinge Properties with no generated hinges, Paste Assigns before Copy Assigns; Draw Isolated and Strip Foundation until a foundation property of that type is defined, part 1 02a; the 23.2 Assign menu greys its Paste Assigns items the same way; 23.2 greys Define > Performance Checks... on a model without them).
+            if (offNow(it.act) && ["m:sapa:fPath", "m:sapa:updateHinges", "m:sapa:paste", "m:etn:geometry", "m:etn:messages", "m:etn:log", "m:eto:archPlan", "m:etc:start", "m:etc:interactive", "m:etc:info", "m:etc:verify", "m:etc:resetOw", "m:etc:delete", "m:eta:pasteJ", "m:eta:pasteF", "m:eta:pasteA", "m:eta:pasteL", "m:etf:p3dTxt", "m:etf:p3dStr", "m:ete:beamsToSlab", "m:ete:convertMesh", "m:ete:divLinks", "m:ete:revLinks", "m:ete:removeJoints", "m:ete:reverseWall", "m:ete:wallOpenings", "m:ete:wallCurve", "m:etdPerf", "d:sfoundI", "d:sfoundS", "m:etg:pierSections:shear_wall", "m:etg:pierOver:shear_wall", "m:etg:spandrelOver:shear_wall", "m:etg:combos:shear_wall", "m:etg:resetOver:shear_wall"].includes(it.act)) return {ok: "greyed out, as the program greys it"};
             // The program (23.2) greys a design's result items until that design has run, and Start Design/Check until the model is analysed (Design/01-07 pictures).
             if (offNow(it.act) && (/^m:etg:(interactive|info|beam|null|change|reset|verify|passed|delete|copy|paste):/.test(it.act) || /^m:etc:(interactive|info|passed|delete)/.test(it.act) || (it.act === "eng:design" && program === "etabs" && !engine.res))) return {ok: "greyed out until the design has run, as the program greys it"};
             // SAFE's slab design overwrites (only checked under SAFE: the 23.2 Design menu pictured for the other program has no slab design) wait for the SAFE forms thread: the Engine keeps no SAFE assignment table rows yet.
