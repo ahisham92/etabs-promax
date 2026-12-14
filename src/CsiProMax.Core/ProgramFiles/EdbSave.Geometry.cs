@@ -18,11 +18,11 @@ public static partial class EdbSave
 
     /// <summary>A level beam made a curve (Edit > Edit Frames > Modify/Show Frame Type), as ETABS 23.2 Ultimate kept them:
     /// a circular arc through a third point (F1's CPM-CB1), a multilinear or spline curve (tension 0) through inner points
-    /// (G06a, G06b, 2026-12-14). Only the frame's CurveData changes (EdbEdits.SetFrameCurve). A beam that had no curve;
-    /// a Bezier curve or a spline's other tension is named.</summary>
+    /// (G06a, G06b, 2026-12-14), or a Bezier curve of one span, its ends and two control points (G06c, type 3, no tension).
+    /// Only the frame's CurveData changes (EdbEdits.SetFrameCurve). A spline's other tension or a longer Bezier is named.</summary>
     static bool WritableCurve(StructuralModel now, CurveData c)
     {
-        if (c.Kind != "line" || !EdbEdits.CurveTypes.ContainsKey(c.Type) || c.Points.Count < 3) return false;
+        if (c.Kind != "line" || !EdbEdits.CurveTypes.ContainsKey(c.Type) || c.Points.Count < 3 || c.Type == "Bezier Curve" && c.Points.Count != 4) return false;
         if (c.Type == "Circular Curve" ? c.Points.Count != 3 || c.Extra.Count > 0 : c.Type == "Spline Curve" ? !(c.Extra is ["TENSION", "0"]) : c.Extra.Count > 0) return false;
         if (now.Lines.Find(l => l.Label == c.Label) is not { Kind: LineKind.Beam } line || now.Point(line.PointI) is not { } i || now.Point(line.PointJ) is not { } j) return false;
         static bool At(double[] p, double x, double y) => Math.Abs(p[0] - x) <= 1e-6 && Math.Abs(p[1] - y) <= 1e-6;
@@ -34,7 +34,8 @@ public static partial class EdbSave
     /// k to k + 1, a circular arc (its ends then the arc's point) or a multilinear or spline curve (ends first and last).</summary>
     static bool WritableAreaCurve(StructuralModel now, CurveData c)
     {
-        if (c.Kind != "area" || !EdbEdits.CurveTypes.ContainsKey(c.Type) || c.Points.Count < 3) return false;
+        // A Bezier edge: no save of the program's own shows one.
+        if (c.Kind != "area" || !EdbEdits.CurveTypes.ContainsKey(c.Type) || c.Type == "Bezier Curve" || c.Points.Count < 3) return false;
         if (c.Type == "Circular Curve" ? c.Points.Count != 3 || c.Extra.Count > 0 : c.Type == "Spline Curve" ? !(c.Extra is ["TENSION", "0"]) : c.Extra.Count > 0) return false;
         if (now.Areas.Find(a => a.Label == c.Label) is not { Kind: AreaKind.Floor } area || c.Edge < 1 || c.Edge > area.PointNames.Count || area.StoriesBelow.Any(b => b != 0)) return false;
         if (now.Point(area.PointNames[c.Edge - 1]) is not { } i || now.Point(area.PointNames[c.Edge % area.PointNames.Count]) is not { } j) return false;
