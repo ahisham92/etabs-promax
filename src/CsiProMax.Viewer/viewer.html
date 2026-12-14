@@ -8369,6 +8369,15 @@ function etnRunWindow(run, asLog) {
   return d;
 }
 // The run as ETABS runs it: its window follows the job; the results come onto the model when it ends.
+// Set Load Cases to Run's options, kept with the Engine's settings in this browser: Analysis Monitor Options (ETABS's
+// picture: Never Show), Show Messages after Run (If Errors or Warnings), Calculate Diaphragm Centers of Rigidity (off),
+// and the automatic tabular output files.
+function etnRunOpts(set) {
+  let o = {}; try { o = JSON.parse(localStorage.getItem("cpm.etn.runopts") || "{}"); } catch (e) {}
+  o = {monitor: "never", after: 0, messages: "warnings", rigidity: false, files: [], ...o};
+  if (set) { o = {...o, ...set}; try { localStorage.setItem("cpm.etn.runopts", JSON.stringify(o)); } catch (e) {} }
+  return o;
+}
 async function etnMonitor(ask, what, prog) {
   const run = {ask, started: Date.now(), finished: 0, st: {running: true, monitor: {}}, file: (hm.state || {}).file || "", win: null};
   etn.running = true;
@@ -8385,7 +8394,8 @@ async function etnMonitor(ask, what, prog) {
       if (run.win && run.win.isConnected) { run.win.close(); }
       run.win = null; etnRunWindow(run);
       engineFinish(st, ask, what);
-      if ((mon.report && !mon.report.ok) || etn.runs[etn.runs.length - 1].messages.length) etnMessages();
+      const msgs = etn.runs[etn.runs.length - 1].messages, how = etnRunOpts().messages, failed = mon.report && !mon.report.ok;
+      if (how === "always" || failed || msgs.some(m => m.kind === "Error") || (how === "warnings" && msgs.some(m => m.kind === "Warning"))) etnMessages();
       return;
     }
   } finally { etn.running = false; }
@@ -24306,13 +24316,30 @@ async function hmRunCases() {
   if (!list.length) return hmSay("Define a load case first (Define > Load Cases).", true);
   const status = c => engine.res && c.run ? "Finished" : "Not Run";
   const rows = () => list.map((c, i) => `<tr data-i="${i}" class="${c.sel ? "sel" : ""}" style="cursor:default${c.sel ? ";background:var(--sel,#cfe3ff)" : ""}"><td>${esc(c.name)}</td><td>${esc(c.type)}</td><td>${status(c)}</td><td>${c.run ? "Run" : "Do not Run"}</td></tr>`).join("");
-  const d = dialog("Set Load Cases to Run", `<div style="display:flex;gap:10px"><fieldset style="flex:1;margin:0"><legend>Load Cases</legend>
-      <div class="scroll" style="max-height:320px"><table class="list" id="rcT"><thead><tr><th>Case</th><th>Type</th><th>Status</th><th>Action</th></tr></thead><tbody>${rows()}</tbody></table></div></fieldset>
-      <fieldset style="width:190px;margin:0"><legend>Click to:</legend><div style="display:flex;flex-direction:column;gap:6px">
-      <button id="rcOne">Run/Do Not Run Case</button><button id="rcAll">Run/Do Not Run All</button></div></fieldset></div>
-      <p class="kv" id="rcN"></p>`,
-    [["OK", d => submit(d, "set_load_cases_to_run", {run: list.filter(c => c.run).map(c => c.name), not_run: list.filter(c => !c.run).map(c => c.name)}), true], ["Cancel"]], {width: 620});
-  const body = q(d, "#rcT tbody"), count = () => { q(d, "#rcN").textContent = `${list.filter(c => c.run).length} of ${list.length} cases set to run.`; };
+  // ETABS 23.2's Set Load Cases to Run as pictured (field/reference-forms/etabs/Analyze/07, forms recount 2026-12-14): the
+  // grid, Click to: (Run/Do Not Run Case, Delete Results for Case, Run/Do Not Run All, Delete All Results, Show Load Case
+  // Tree...), Analysis Monitor Options, Show Messages after Run, Diaphragm Centers of Rigidity, Automatic Tabular Output
+  // After Analysis is Complete, Run Now, OK, Cancel. The run options are kept with the Engine's settings (etnRunOpts);
+  // Show Messages after Run decides when Analysis Messages opens after a run.
+  const ro = etnRunOpts(), rb = (n, v, t, on) => `<label style="display:block;margin:3px 6px"><input type="radio" name="${n}" value="${v}" ${on ? "checked" : ""}> ${t}</label>`;
+  const d = dialog("Set Load Cases to Run", `<div style="display:flex;gap:10px"><div style="flex:1;border:1px solid #ccc;padding:14px">
+      <div class="scroll" style="max-height:320px;border:2px solid #555"><table class="list" id="rcT" style="width:100%"><thead><tr><th>Case</th><th>Type</th><th>Status</th><th>Action</th></tr></thead><tbody>${rows()}</tbody></table></div></div>
+      <fieldset style="width:200px;margin:0"><legend>Click to:</legend><div style="display:flex;flex-direction:column;gap:6px">
+      <button id="rcOne">Run/Do Not Run Case</button><button id="rcDel" ${engine.res ? "" : "disabled"}>Delete Results for Case</button><span style="height:14px"></span><button id="rcAll">Run/Do Not Run All</button><button id="rcDelAll">Delete All Results</button><span style="height:14px"></span><button id="rcTree">Show Load Case Tree...</button></div></fieldset></div>
+    <div style="display:flex;gap:10px;margin-top:8px"><div style="flex:1;display:flex;flex-direction:column;gap:6px">
+      <div style="display:flex;gap:10px"><fieldset style="flex:1;margin:0"><legend>Analysis Monitor Options</legend>${rb("rcM", "always", "Always Show", ro.monitor === "always")}${rb("rcM", "never", "Never Show", ro.monitor === "never")}<label style="display:block;margin:3px 6px"><input type="radio" name="rcM" value="after" ${ro.monitor === "after" ? "checked" : ""}> Show After <input id="rcMs" type="number" min="0" style="width:40px" value="${ro.monitor === "after" ? ro.after : ""}"> seconds</label></fieldset>
+        <fieldset style="flex:1;margin:0"><legend>Show Messages after Run</legend>${rb("rcS", "errors", "Only if Errors", ro.messages === "errors")}${rb("rcS", "warnings", "If Errors or Warnings", ro.messages === "warnings")}${rb("rcS", "always", "Always", ro.messages === "always")}</fieldset></div>
+      <div style="display:flex;gap:10px"><fieldset style="flex:1;margin:0"><legend>Diaphragm Centers of Rigidity</legend><label style="margin:3px 6px;display:block"><input type="checkbox" id="rcC" ${ro.rigidity ? "checked" : ""}> Calculate Diaphragm Centers of Rigidity</label></fieldset>
+        <fieldset style="flex:1;margin:0"><legend>Automatic Tabular Output After Analysis is Complete</legend><div style="text-align:center"><button id="rcTab">Modify/Show Automatic Tabular Output Data...</button><div style="margin-top:4px">${ro.files.length ? ro.files.length + " file" + (ro.files.length === 1 ? "" : "s") + " specified for automatic tabular output" : "No files specified for automatic tabular output"}</div></div></fieldset></div></div>
+      <div style="width:200px;display:flex;flex-direction:column;justify-content:center"><button id="rcNow" style="font-weight:bold">Run Now</button></div></div>`,
+    [["OK", d => { keepOpts(d); return submit(d, "set_load_cases_to_run", {run: list.filter(c => c.run).map(c => c.name), not_run: list.filter(c => !c.run).map(c => c.name)}); }, true], ["Cancel"]], {width: 860});
+  const keepOpts = d => { const m = q(d, "[name=rcM]:checked").value; etnRunOpts({monitor: m, after: m === "after" ? Math.max(0, parseInt(q(d, "#rcMs").value) || 0) : 0, messages: q(d, "[name=rcS]:checked").value, rigidity: q(d, "#rcC").checked}); };
+  q(d, "#rcTree").onclick = () => hmEtabsCaseTree(list.map(c => ({name: c.name, type: c.type, form: c.type})), c => c.type, () => hmEtabsCases());
+  q(d, "#rcDelAll").onclick = () => { if (engine.res) engineClear(); else hmSay("There are no analysis results to delete.", true); };
+  q(d, "#rcDel").onclick = () => hmSay("The Engine keeps a run's results as one set: Delete All Results takes them off.", true);
+  q(d, "#rcTab").onclick = () => hmSay("Automatic Tabular Output: its form comes in the next change.", true);
+  q(d, "#rcNow").onclick = async () => { keepOpts(d); const j = await hmRun("set_load_cases_to_run", {run: list.filter(c => c.run).map(c => c.name), not_run: list.filter(c => !c.run).map(c => c.name)}, true); if (!j.ok) return formError(d, j.error); d.close(); act("eng:run"); };
+  const body = q(d, "#rcT tbody"), count = () => {};
   const paint = () => { body.innerHTML = rows(); count(); };
   let last = -1;
   body.onclick = ev => {
