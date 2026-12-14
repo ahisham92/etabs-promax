@@ -18,15 +18,16 @@ static class Safe20StripTests
         if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder)) yield break;
         var files = Directory.GetFiles(folder, "*.FDB").Concat(Directory.GetFiles(folder, "*.fdb")).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(f => f).ToList();
         if (files.Count == 0) yield break;
-        yield return ("SAFE 20.1 .FDB: deleting a beam keeps every design strip on its own joints", () =>
+        yield return ("SAFE 20.1 .FDB: deleting a frame keeps every design strip on its own joints", () =>
         {
             var path = files.OrderByDescending(f => new FileInfo(f).Length).First();
             var model = ProgramModel.Open(path);
             var before = StripLines(model.File);
             Check(before.Count > 0, "the file has strips");
             var read = EdbModel.Read(model.File);
-            var beam = read.Lines.First(l => l.Kind == CsiProMax.Model.LineKind.Beam).Label;
-            new EdbEdits(model).DeleteFrame(read.LineAssigns.First(a => a.Label == beam).Label);
+            // The first frame of the file (RC-PN, a flat slab, has columns and no beam): its joints that nothing else
+            // uses go with it, and the joints after them move down one.
+            new EdbEdits(model).DeleteFrame(read.LineAssigns.First().Label);
             var back = ProgramFile.Read(model.Write());
             Check(RecordCoverage.Check(back, RecordLayouts.Shipped("SAFE")).All(r => r.Same), "the changed file does not read back whole");
             var after = StripLines(back);
