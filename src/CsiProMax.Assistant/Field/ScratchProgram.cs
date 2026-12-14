@@ -1122,13 +1122,17 @@ public sealed class ScratchProgram : IScratchWindow
                 var (done, refused) = ModelerTables.Apply(Link, cpm);
                 var answer = Convert.ToInt32(Ask(FileTimeout, "save the scratch model", m => m.File.Save(target),
                     $"{name} did not finish saving the scratch model within {FileTimeout.TotalMinutes:0} minutes. A message may be waiting in its window."));
-                // ETABS Plus takes no slab rebar object at all (ETABS Ultimate and SAFE do): a limit of this PC's licence,
-                // said as not tested, not as a refusal of the Modeler's data.
+                // ETABS takes no slab rebar object through its tables. It was put down to the Plus licence, but ETABS
+                // Ultimate C 20.0.0 refuses them the same way (Ehab's PC, 2026-12-14), so the licence is named only when
+                // the program says it is a Plus one; otherwise it is a step of its own that fails, with what is known.
                 var edition = refused.Where(r => r.Contains(Tools.SlabTables.RebarRefused, StringComparison.Ordinal)).ToList();
                 if (edition.Count > 0)
                 {
                     refused = refused.Except(edition).ToList();
-                    ctx.Skip($"{name} takes the Modeler's slab rebar objects", $"this PC's {name} licence (ETABS Plus) has no slab rebar objects; ETABS Ultimate and SAFE take them ({edition.Count} refused)"); // ETABS itself
+                    var level = LicenceLevel(Link);
+                    var step = $"{name} takes the Modeler's slab rebar objects";
+                    if (SlabRebarLicenceReason(name, level, edition.Count) is { } licence) ctx.Skip(step, licence);
+                    else ctx.Step(step, () => throw new FieldCheckException($"{name} ({(level.Length > 0 ? level : "licence level not given")}) refused all {edition.Count}: {Tools.SlabTables.RebarRefused}"));
                 }
                 FieldContext.Expect(refused.Count == 0, "refused: " + string.Join(" | ", refused));
                 return string.Join("; ", done);
@@ -1618,6 +1622,20 @@ public sealed class ScratchProgram : IScratchWindow
     public static bool MayEnd(DateTime processStarted, DateTime testAsked, IEnumerable<string> titles) =>
         testAsked != default && processStarted >= testAsked.AddSeconds(-2)
         && titles.All(t => IsOwnCopy(t) || OwnBlank(t));
+
+    /// <summary>The program's licence level as it gives it (GetProgramInfo: "Ultimate C", "Plus"); "" when it gives none.</summary>
+    internal static string LicenceLevel(ICsiLink link)
+    {
+        try { return Convert.ToString(link.Raw("read the licence level", m => { string n = "", v = "", l = ""; m.GetProgramInfo(ref n, ref v, ref l); return l; })) ?? ""; }
+        catch (Exception ex) when (ex is EtabsException or InvalidOperationException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException) { return ""; }
+    }
+
+    /// <summary>The "not tested" reason for slab rebar objects the program refused, only when its licence level is a Plus
+    /// one; null otherwise (an Ultimate refuses them too, so there it is not the licence).</summary>
+    internal static string? SlabRebarLicenceReason(string program, string level, int refused) =>
+        level.Contains("Plus", StringComparison.OrdinalIgnoreCase)
+            ? $"this PC's {program} licence ({level.Trim()}) takes no slab rebar object through its tables ({refused} refused); ETABS Ultimate C 20.0.0 refuses them too, so this is not proven to be the licence" // ETABS itself
+            : null;
 
     /// <summary>
     /// A window of the blank model the test itself starts in its scratch window at its end (the program's defaults,
