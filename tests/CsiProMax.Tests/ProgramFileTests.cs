@@ -320,6 +320,30 @@ static class ProgramFileTests
                 Check(whole.ToArray().AsSpan().SequenceEqual(bytes), $"version {version}: read whole gives the same");
             }
         });
+        yield return ("record layouts: a section's top-level Z(...) Y(...) is checked item by item as it is read whole (Ehab 2026-12-14, PR 761)", () =>
+        {
+            // CheckSection read each top-level field into a list of its own, so a Y(...) never saw the Z(...) before it,
+            // read nothing and refused a section that ReadSection reads whole. Ehab got past it by putting
+            // Section.19.14@8's Z(...) Y(...) in a group.
+            var layouts = RecordLayouts.Parse("""
+                Section@1: L(o) Z(i) Y(b b) b
+                Story@3: i
+                """);
+            foreach (var (present, label) in new[] { (true, "Z holds its number"), (false, "Z is 0, so Y's two bytes follow") })
+            {
+                var data = new MemoryStream();
+                data.WriteByte(1); data.Write(BitConverter.GetBytes(1)); data.Write(Record("Story", 3, new byte[] { 7, 0, 0, 0 }));
+                if (present) { data.WriteByte(1); data.Write(BitConverter.GetBytes(42)); }
+                else { data.WriteByte(0); data.WriteByte(8); data.WriteByte(9); }
+                data.WriteByte(5);
+                var bytes = data.ToArray();
+                var reader = new RecordReader(bytes, layouts);
+                var whole = new MemoryStream();
+                RecordReader.Write(reader.ReadSection(1, 0, bytes.Length), whole);
+                Check(whole.ToArray().AsSpan().SequenceEqual(bytes), $"{label}: read whole and written back");
+                Check(reader.CheckSection(1, 0, bytes.Length), $"{label}: checked item by item, the same");
+            }
+        });
         yield return ("the record layouts that ship for ETABS read: every section line and record line parses", () =>
         {
             var layouts = RecordLayouts.Shipped("ETABS");

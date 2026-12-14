@@ -340,6 +340,10 @@ static class EdbSaveTests
                     lastText = now;
                     var otherWas = lastOther; lastOther = Other();
                     if (now == was && (otherWas is not null && lastOther != otherWas || name is "set_model_program" or "define_work_plane")) { Row(name, "OTHER PROGRAM", "changes only what the Modeler or SAP2000/SAFE hold (work planes, target program, SAP2000/SAFE extras), not ETABS data: tested in that program's run"); return; }
+                    // A SAP2000 step of the field steps (foundations, extrude along a path) works on the Modeler's own SAP2000
+                    // model from its .s2k, not on this ETABS model: it is SAP2000's, tested in SAP2000's run (0.4.115 test:
+                    // three "changed nothing" rows per model; Ahmed 2026-12-14 "Make Test for everything").
+                    if (now == was && ctx.Link is CsiProMax.Assistant.Etabs.OfflineEtabs { Model.Target: "sap2000" }) { Row(name, "OTHER PROGRAM", "SAP2000's own (foundations, extrude along a path): the field steps run it on the Modeler's SAP2000 model, not on the ETABS model; tested in SAP2000's run"); return; }
                     if (++counter % shard[1] != shard[0]) return;
                     // CPM_COMMANDS_NOSAVE=1: the steps and their checks only, no save (minutes, not hours): what the
                     // test itself gets wrong on the run copy, before a run that saves.
