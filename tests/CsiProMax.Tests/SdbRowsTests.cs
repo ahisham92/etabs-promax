@@ -40,7 +40,7 @@ static class SdbRowsTests
                 // A linear link's mass and weight are written since P1 (SdbEdits.LinkMassWeight).
                 // A Rubber Isolator, nonlinear U2/U3 too, is written since P7 (pc-captures/sap-forms 2026-12-14).
                 var k when k.Contains("Damper") => "link property CPM-SLDMP (Damper - Exponential",
-                var k when k.StartsWith("Frame Hinge") => "frame hinge property CPM-FH1 (Define > Section Properties > Hinge Properties",
+                // A Moment M3 hinge with SAP2000's Steel defaults is written since P9 (pc-captures/sap-forms 2026-12-14).
                 var k when k.StartsWith("Frequency Dependent") => "frequency dependent link property CPM-FD1 (Define > Section Properties > Frequency Dependent Links",
                 var k when k.Contains("Plate - Thick") => "shell section CPM-PLATE (Shell, Plate-Thick",
                 _ => null,   // joint pattern (sap-writer x033), solid property (sap-writer x042, sap-kinds-am S01)

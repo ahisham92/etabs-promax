@@ -171,7 +171,7 @@ S_VClass@1: s:Name b b i:NumVehicles L(o):Vehicles   # P1: the class SAP2000 26.
 S_VC@1: i:Vehicle d:Scale   # the vehicle by place (from 1) and its scale factor
 S_LO@1: i:Frame d:Offset d:Width   # one per frame of a lane: the frame's 1-based place, offset, width
 S_BridgeMiscParameters@3: x43
-S_BR@2: x64 Z(L(o):FrameHinges) x6   # the frame hinge assignments follow a byte 1 (SAP2000 26 sample; 0 in the 24 one)
+S_BR@2: x63 L(o):HingeProperties Z(L(o):FrameHinges) x6   # P9 (2026-12-14): the 64th byte is the list of hinge properties (CPM-H9 and the generated 213H1); the frame hinge assignments follow a byte 1 (SAP2000 26 sample; 0 in the 24 one)
 S_SteelPreferences@10: s:Code x1206   # SAP2000 26; the steel overwrites follow only when the byte after it is 1 (big test D19011, 2026-12-05: 16 frames)
 S_SteelPreferences@8: s:Code x1199
 S_ConcretePreferences@17: s:Code x1093   # SAP2000 26; the concrete overwrites follow only when the byte after it is 1
@@ -235,6 +235,7 @@ S_SASSIControl@1: x124 L(o):SoilLayers
 S_SASSISoilLayer@1: i d*6 x6
 S_AreaHingeAssign@1: i i i b o:Overwrites g
 S_HingeOverwrites@3: b d b b d
+S_HingeProp@3: s:Name x7410   # P9 (2026-12-14): SAP2000's Moment M3 hinge with the Steel defaults (CPM-H9) and the one it generated for frame 213 (213H1), the same size
 G_d20bcf9b_e828_4e18_b851_65ab553d76c2@1: i s:Guid b g
 G_ebe18b27_f0c9_478c_aa38_282c25d14c14@1: i s:Guid x52 g x16
 S_FrameHingeAssign@2: x10 o:Overwrites o:Hinge   # SAP2000 26: a frame's hinge, its overwrites and its property
