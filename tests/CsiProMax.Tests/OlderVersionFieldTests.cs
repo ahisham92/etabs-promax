@@ -82,7 +82,7 @@ static class OlderVersionFieldTests
         yield return ("older programs: ETABS 20's shorter words and rounded numbers are the form's values; 23.2 stays strict", () =>
         {
             Check(OlderProgram.IsOlder("20.0.0") && OlderProgram.IsOlder("22.7.0") && !OlderProgram.IsOlder("23.2.0") && !OlderProgram.IsOlder("24.0.0") && !OlderProgram.IsOlder(""), "which versions are older");
-            foreach (var (full, shorter) in new[] { ("Preset P-Delta", "P-Delta"), ("Load Pattern", "Load"), ("Global X", "X"), ("Constant Damping", "Constant"), ("Yield Rotation", "Yield"), ("Elastic-Perfectly Plastic", "EPP"), ("Doubly Symmetric", "Double"), ("User Definition", "User") })
+            foreach (var (full, shorter) in new[] { ("Preset P-Delta", "P-Delta"), ("Load Pattern", "Load"), ("Global X", "X"), ("Constant Damping", "Constant"), ("Yield Rotation", "Yield"), ("Elastic-Perfectly Plastic", "EPP"), ("Doubly Symmetric", "Double"), ("User Definition", "User"), ("Independent", "Independent of P"), ("Create All Sets", "Create All") })
             {
                 Check(OlderProgram.Same(full, shorter, older: true), $"{full} is ETABS 20's {shorter}");
                 Check(!OlderProgram.Same(full, shorter, older: false), $"{full} is not {shorter} on 23.2");

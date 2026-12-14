@@ -35,6 +35,17 @@ static class AssignTablesTests
 
     public static IEnumerable<(string Name, Action Body)> All()
     {
+        yield return ("etabs: one end offset or a rigid zone factor alone keeps both ends' user lengths, as ETABS's own text does (0.4.115 every-option test)", () =>
+        {
+            var link = Frame(); var m = link.Model;
+            var beam = m.LineAssigns.First(a => m.Line(a.Label)!.Kind == LineKind.Beam && a.Story == "Story1");
+            var b = beam.Label + "@Story1";
+            Run(link, "assign_frame_data", new { objects = new[] { b }, offset_i = 0.4 });
+            Check(PropertyDefs.Value(beam.Extra, "LENGTHOFFI") == "0.4" && PropertyDefs.Value(beam.Extra, "LENGTHOFFJ") == "0", "LENGTHOFFI 0.4 LENGTHOFFJ 0");
+            var other = m.LineAssigns.First(a => m.Line(a.Label)!.Kind == LineKind.Beam && a.Story == "Story1" && a != beam);
+            Run(link, "assign_frame_data", new { objects = new[] { other.Label + "@Story1" }, rigid_zone = 0.5 });
+            Check(PropertyDefs.Value(other.Extra, "LENGTHOFFI") == "0" && PropertyDefs.Value(other.Extra, "LENGTHOFFJ") == "0" && PropertyDefs.Value(other.Extra, "RIGIDZONE") == "0.5", "LENGTHOFFI 0 LENGTHOFFJ 0 RIGIDZONE 0.5");
+        });
         yield return ("sap2000: SAP2000's own Assign tables (joint local axes, frame skew and gravity load, area auto mesh) stay on their objects, go into the .s2k and come back; ETABS is never given them", () =>
         {
             var link = Frame();

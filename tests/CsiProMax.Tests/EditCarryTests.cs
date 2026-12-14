@@ -483,6 +483,11 @@ static class EditCarryTests
         // written fixed again, as F2kWriter gives a far end with no restraint ("as SAFE makes it"). What SAFE writes for a
         // free far end is not captured yet, so it is not written from memory.
         ("safe set_supports", "\"type\":\"free\"", "pointassign", "GAP: SAFE's own file for a column whose far end is free is still to be captured"),
+        // Found by the random edits once the slab tools were hidden on SAP2000 (PR 763, 2026-12-14), which moved the random
+        // picks: the model's only bar material deleted comes back from the .s2k as the Engine's own default bar, which the
+        // concrete sections' and preferences' rows still name (S2kReader keeps a material that is named). A gap of the
+        // .s2k reader, open in Ehab's PR 760; not changed here.
+        ("sap2000 delete_definition", "\"name\":\"DefaultRebar_500\"", "DefaultRebar_500", "GAP: the .s2k reader brings the default bar material back while the sections name it"),
     ];
 
     static bool Excused(Finding f) => f.Lost.All(l => KnownLoss.Any(k => k.Key == f.Program + " " + f.Tool && f.Args.Contains(k.Args) && l.Contains(k.Lost)));
