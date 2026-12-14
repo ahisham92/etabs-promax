@@ -1021,7 +1021,7 @@ public static class ModelerCheck
             // SAFE's slab design overwrites (only checked under SAFE: the 23.2 Design menu pictured for the other program has no slab design) wait for the SAFE forms thread: the Engine keeps no SAFE assignment table rows yet.
             if (it.act === "m:over:slab" && program === "safe") return {ok: "SAFE's slab design overwrites form comes with the SAFE forms"};
             if (/^m:etc:/.test(it.act) && typeof etcAct !== "function") return {ok: "steel connection design forms come with their own update"};
-            // ETABS 23.2 Ultimate greys View/Revise Punching Check Overwrites until a joint is selected (Design/menu-concrete-slab-design, 2026-12-14).
+            // The program (23.2 Ultimate) greys View/Revise Punching Check Overwrites until a joint is selected (Design/menu-concrete-slab-design, 2026-12-14).
             if (offNow(it.act) && it.act === "m:etg:punching:slab") return {ok: "greyed out until a joint is selected, as the program greys it"};
             if (offNow(it.act) && it.act !== "eng:clear") return {fail: "greyed out, although the check selected a beam and a floor for it first"};
             if (OTHER_WAY[it.act]) return await OTHER_WAY[it.act](it);
