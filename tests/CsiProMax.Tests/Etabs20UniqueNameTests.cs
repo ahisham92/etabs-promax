@@ -25,5 +25,18 @@ static class Etabs20UniqueNameTests
             string[] noStory = ["StaticCase", "UniqueName", "MaxDispl", "Active"];
             Check(EditableTables.WithProgramUniqueName(noStory, [modeler], Lookup)[0]["UniqueName"] == "7", "a table without Story and Label is left alone");
         });
+        yield return ("ETABS 20: an empty target table whose editing read leaves UniqueName out still gets the program's unique name", () =>
+        {
+            // ETABS 20.0.0's editing read of the empty table, and the table's own field list (main 8db3a65 field test, 2026-12-14).
+            string[] editing = ["StaticCase", "Story", "Label", "MaxDispl", "Active"];
+            string[] all = ["StaticCase", "Story", "Label", "UniqueName", "MaxDispl", "Active"];
+            var fields = EditableTables.WithTableUniqueName(editing, all);
+            Check(fields.Contains("UniqueName") && fields.Count == 6, "UniqueName added: " + string.Join(", ", fields));
+            IReadOnlyDictionary<string, string> row = new Dictionary<string, string> { ["StaticCase"] = "Dead", ["Story"] = "Story2", ["Label"] = "1", ["MaxDispl"] = "0.05", ["Active"] = "Yes" };
+            var sent = EditableTables.WithProgramUniqueName(fields, [row], (label, story) => label == "1" && story == "Story2" ? "12" : null);
+            Check(sent[0].TryGetValue("UniqueName", out var u) && u == "12", "the row goes in under the point's unique name");
+            Check(EditableTables.WithTableUniqueName(editing, editing).Count == 5, "a table with no UniqueName at all is left as read");
+            Check(EditableTables.WithTableUniqueName(all, all).Count == 6, "a read that has it is left as it is");
+        });
     }
 }
