@@ -2959,7 +2959,7 @@ public sealed partial class EdbEdits
         }
         var frames = List(ObjectsSection, FrameList, "frames");
         var shells = List(ObjectsSection, ShellList, "areas");
-        var references = frames.Select(f => f.Items![FJoints]).Concat(shells.Select(a => a.Items![SJoints])).SelectMany(l => l.Items ?? []).Concat(StripJoints()).ToList();
+        var references = frames.Select(f => f.Items![FJoints]).Concat(shells.Select(a => a.Items![SJoints])).SelectMany(l => l.Items ?? []).Concat(StripJoints()).Concat(LinkJoints()).ToList();
         if (references.Any(r => r.Number == number)) throw new InvalidDataException($"Joint {name} has no objects connected, yet an object names it.");
         var groups = Model.Section(GroupsSection).All("Group").Where(g => g.Field("IsAll")?.Number == 0).ToList();
         foreach (var group in groups)

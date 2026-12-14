@@ -158,6 +158,7 @@ public static partial class EdbModel
             PointCoordinates();
             LineConnectivities();
             AreaConnectivities();
+            LinkConnectivities();
             StripObjects();
             TendonObjects();
             Groups();
@@ -166,6 +167,7 @@ public static partial class EdbModel
             LineAssigns();
             FrameHinges();
             AreaAssigns();
+            LinkAssigns();
             TendonAssigns();
             Functions();
             LoadPatterns();
