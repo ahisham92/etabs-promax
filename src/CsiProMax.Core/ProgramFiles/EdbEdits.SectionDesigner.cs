@@ -396,6 +396,7 @@ public sealed partial class EdbEdits
         var strips = List(ObjectsSection, StripList, "strips");
         var strip = strips.FirstOrDefault(s => s.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The file has no strip {name}.");
         var f = strip.Items!;
+        if (IsSafe20 && f.Count <= 42) { SetSafe20StripOverwrites(f, name, layerB, llrf, rebarMaterial, designType, design, ignorePT); return; }
         if (f.Count <= 37 || f[2].Number is not (1 or 2)) throw Refused($"strip {name}, whose layer field no save showed");
         var materials = Model.Section(PropertiesSection).Field("Materials")?.Items ?? throw NoTemplate("the material list");
         var at = materials.FindIndex(m => m.Field("Name")?.Text == rebarMaterial);

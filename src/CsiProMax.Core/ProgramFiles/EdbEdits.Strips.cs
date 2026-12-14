@@ -28,6 +28,32 @@ public sealed partial class EdbEdits
         f[StripIgnorePT].Number = design && ignorePT ? 1 : 0;
     }
 
+    /// <summary>
+    /// A SAFE 20.1 strip's design overwrites (S_PTStressCheckData of 39 fields): Design in field 29, Ignore PT in 30 and
+    /// the LLRF in 31, as SAFE 20.1 saved CSA5 of its RC-PN example (Ehab's table saves strip-ov-design, -ignorept and
+    /// -llrf, 2026-12-14: one field each, nothing else of the record changed). Its design type change also moved station
+    /// marks of the strips crossing it (strip-ov-type: four stations 7 to 6), which no save explains yet, so a new design
+    /// type, layer or rebar material is refused by name.
+    /// </summary>
+    void SetSafe20StripOverwrites(List<Value> f, string name, bool layerB, double llrf, string rebarMaterial, string designType, bool design, bool ignorePT)
+    {
+        const int Design = 29, IgnorePT = 30, Llrf = 31;
+        if (f.Count <= Llrf || f[StripLayer].Number is not (1 or 2) || f[StripDesignType].Number is not (0 or 1 or 2) || f[Design].Number is not (0 or 1) || f[IgnorePT].Number is not (0 or 1))
+            throw Refused($"strip {name}, whose design fields no SAFE 20.1 save showed");
+        if (f[StripLayer].Number != (layerB ? 2 : 1)) throw Refused($"strip {name} moved to layer {(layerB ? "B" : "A")} in SAFE 20.1's own file (no save shows it yet)");
+        var materials = Model.Section(PropertiesSection).Field("Materials")?.Items ?? throw NoTemplate("the material list");
+        if (f[14].Number < 1 || f[14].Number > materials.Count || materials[(int)f[14].Number - 1].Field("Name")?.Text != rebarMaterial)
+            throw Refused($"strip {name} given rebar material {rebarMaterial} in SAFE 20.1's own file (no save shows it yet)");
+        var type = designType switch { "No Design" => 0, "Column" => 1, "Middle" => 2, _ => -1 };
+        if (type != f[StripDesignType].Number)
+            throw Refused($"strip {name} made {designType} in SAFE 20.1's own file (SAFE 20.1 also moves the crossing strips' station marks, which no save explains yet)");
+        if (type == 0 && design) throw Refused($"strip design type No Design with Design Yes; no save of the program's own shows it yet");
+        f[Design].Number = design ? 1 : 0;
+        f[IgnorePT].Number = design && ignorePT ? 1 : 0;
+        SetDouble(f[Llrf], llrf);
+        Changed();
+    }
+
     /// <summary>A joint's link to strip number <paramref name="number"/> taken off; a joint left with nothing has no lists
     /// (E4: CPM-SA3 and CPM-SB3).</summary>
     void DisconnectStrip(Value joint, int number)

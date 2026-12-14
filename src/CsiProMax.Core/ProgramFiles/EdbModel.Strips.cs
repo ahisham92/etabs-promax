@@ -59,13 +59,18 @@ public static partial class EdbModel
                 // CPM-ST3, whose line has no IGNOREPT word).
                 // Field 3 at 0 is No Design, saved with field 35 at 0 and written with no DESIGNTYPE word; field 36 is Ignore PT
                 // (1 Yes), written only on a designed strip (S1, 2026-12-14: CPM-SA No Design, CPM-SB IGNOREPT "Yes").
-                if (new[] { 4, 7, 9, 10, 11, 12, 31 }.Any(k => f[k].Number != 1) || f[3].Number is not (0 or 1 or 2) || f[35].Number is not (0 or 1) || f[2].Number is not (1 or 2) || f[8].Number != 0) continue;
-                var design = f[35].Number == 1;
-                if ((f[3].Number == 0 && design) || (design && f[36].Number is not (0 or 1))) continue;
+                // SAFE 20.1's strip (39 fields) keeps Design, Ignore PT and the LLRF in fields 29, 30 and 31 (Ehab's own
+                // table saves strip-ov-design, -ignorept and -llrf of CSA5 on SAFE 20's RC-PN, 2026-12-14: 1 to 0, 0 to 1,
+                // 1 to 0.5, nothing else of the record changed); ETABS's in 35, 36 and 37 with field 31 at 1.
+                var safe20 = program.Trim() == "SAFE" && f.Count <= 42;
+                var (doDesign, ignorePT, llrf) = safe20 ? (29, 30, 31) : (35, 36, 37);
+                if (new[] { 4, 7, 9, 10, 11, 12 }.Concat(safe20 ? [] : new[] { 31 }).Any(k => f[k].Number != 1) || f[3].Number is not (0 or 1 or 2) || f[doDesign].Number is not (0 or 1) || f[2].Number is not (1 or 2) || f[8].Number != 0) continue;
+                var design = f[doDesign].Number == 1;
+                if ((f[3].Number == 0 && design) || (design && f[ignorePT].Number is not (0 or 1))) continue;
                 var bar = f[14].Number;
                 if (bar < 1 || bar > materials.Count) continue;
-                lines.Add(["SLABSTRIPDESIGNOVERWRITES", Q(strip.Name), Q(strip.Story), "LAYER", Q(f[2].Number == 2 ? "B" : "A"), .. f[3].Number == 0 ? [] : new[] { "DESIGNTYPE", Q(f[3].Number == 2 ? "Middle" : "Column") }, "RLLF", N(D(s, 37)),
-                    "DESIGN", Q(design ? "Yes" : "No"), .. design ? new[] { "IGNOREPT", Q(f[36].Number == 1 ? "Yes" : "No") } : [], "REBARMAT", Q(materials[(int)bar - 1]), "COVERTYPE", Q("Preferences")]);
+                lines.Add(["SLABSTRIPDESIGNOVERWRITES", Q(strip.Name), Q(strip.Story), "LAYER", Q(f[2].Number == 2 ? "B" : "A"), .. f[3].Number == 0 ? [] : new[] { "DESIGNTYPE", Q(f[3].Number == 2 ? "Middle" : "Column") }, "RLLF", N(D(s, llrf)),
+                    "DESIGN", Q(design ? "Yes" : "No"), .. design ? new[] { "IGNOREPT", Q(f[ignorePT].Number == 1 ? "Yes" : "No") } : [], "REBARMAT", Q(materials[(int)bar - 1]), "COVERTYPE", Q("Preferences")]);
             }
             if (lines.Count == 0) return;
             Heading("CONCRETE SLAB DESIGN OVERWRITES - STRIP BASED");
