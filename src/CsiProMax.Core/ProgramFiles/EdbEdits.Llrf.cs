@@ -23,7 +23,7 @@ public sealed partial class EdbEdits
 
     /// <summary>One method of the form with its values, in the model's length unit.</summary>
     public sealed record LlrfSpec(int Method, int Code, double Rate, double MinArea, bool DefaultMin, double Single, double Multiple,
-        IReadOnlyList<(double DlLl, IReadOnlyList<(double Area, double Factor)> Points)> Curves, IReadOnlyList<(int Stories, double Factor)> Stories);
+        IReadOnlyList<(double DlLl, IReadOnlyList<(double Area, double Factor)> Points)> Curves, IReadOnlyList<(int Stories, double Factor)> Stories, bool AllForces = false);
 
     /// <summary>Writes the live load reduction method and its values.</summary>
     public void SetLlrf(LlrfSpec s)
@@ -32,6 +32,10 @@ public sealed partial class EdbEdits
         if (llrf is null || !Is(llrf, "LLRFPreferences", 1) || llrf.Items is not { Count: >= 18 } f) throw NoTemplate("the live load reduction preferences");
         if (s.Method is < 0 or > 4) throw Refused($"live load reduction method {s.Method}");
         f[1].Number = s.Method;
+        // Application to Columns: field 10, 1 for "Apply to All Forces/Components" (F1, ETABS 23.2 Ultimate 2026-12-14:
+        // ASCE7-10 code with All Forces, 1; E1-E5 Axial Load Only, 0). Shown with a code only; the others' is not seen.
+        if (s.AllForces && s.Method is not (1 or 2 or 3)) throw Refused($"live load reduction method {s.Method} applied to all column forces; the saves show it with a code");
+        f[10].Number = s.AllForces ? 1 : 0;
         // A new model's code is 0 until the form's OK, which puts the program's default there (00-base 0, E1 3).
         if (f[2].Number == 0) f[2].Number = 3;
         if (s.Method is 1 or 2 or 3)

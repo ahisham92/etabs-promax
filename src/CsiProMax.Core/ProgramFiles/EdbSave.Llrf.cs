@@ -27,6 +27,8 @@ public static partial class EdbSave
         double Num(Dictionary<string, string> r, string key, double or) => E2kText.TryNumber(r.GetValueOrDefault(key), out var v) ? v : or;
         var defaultMin = form.GetValueOrDefault("DefaultMin") == "Yes";
         string[] mins = defaultMin ? ["USEDEFAULTMIN", E2kText.Quote("YES")] : ["USEDEFAULTMIN", E2kText.Quote("NO"), "MINSINGLE", N(Num(form, "Single", 0.5)), "MINMULTI", N(Num(form, "Multiple", 0.4))];
+        // Application to Columns "Apply to All Forces/Components": COLUMNALLFORCES "YES" after the minimums (F1, 2026-12-14).
+        if (form.GetValueOrDefault("Columns") is { Length: > 0 } cols && cols != "Axial Load Only") mins = [.. mins, "COLUMNALLFORCES", E2kText.Quote("YES")];
         var lines = new List<string[]>();
         switch (form.GetValueOrDefault("Method"))
         {
@@ -89,7 +91,7 @@ public static partial class EdbSave
                 Points: (IReadOnlyList<(double, double)>)g.OrderBy(w => Num(w, "CURVEPOINT", 0)).Select(w => (Num(w, "TRIBAREA", 0), Num(w, "REDFACTOR", 1))).ToList())).ToList();
         var stories = b.Where(w => w.Contains("NUMSTORY")).Select(w => ((int)Num(w, "NUMSTORY", 1), Num(w, "REDFACTOR", 1))).ToList();
         var spec = new EdbEdits.LlrfSpec(method, code, Num(head, "USERR", 0), Num(head, "USERAMIN", 0), defaultMin, Num(head, "MINSINGLE", 0.5), Num(head, "MINMULTI", 0.4),
-            [.. curves.Select(c => (c.DlLl, c.Points))], stories);
+            [.. curves.Select(c => (c.DlLl, c.Points))], stories, string.Equals(Word(head, "COLUMNALLFORCES"), "YES", StringComparison.OrdinalIgnoreCase));
         Do($"live load reduction {methodWord}", e => e.SetLlrf(spec));
     }
 }

@@ -58,5 +58,26 @@ static class EdbLlrfTests
             }
             finally { foreach (var f in files) File.Delete(f); }
         });
+        if (File.Exists(Path.Combine(tonight, "F1", "F1.EDB")))
+            yield return ("edb save: live load reduction by code ASCE7-10 applied to all column forces is F1's record (ETABS 23.2 Ultimate, 2026-12-14)", () =>
+            {
+                var from = Path.Combine(Path.GetTempPath(), "cpm-llrf-" + Guid.NewGuid().ToString("N") + ".EDB");
+                File.Copy(Path.Combine(samples, "edits", "00-base.EDB"), from);
+                try
+                {
+                    var model = EdbSave.Open(from);
+                    model.Kept ??= new(StringComparer.OrdinalIgnoreCase);
+                    model.Kept["model|LIVE LOAD REDUCTION"] = [Row(("Row", "Form"), ("Method", "Code"), ("Code", "ASCE7-10"), ("DefaultMin", "Yes"), ("Columns", "Apply to All Forces/Components"))];
+                    var r = EdbSave.Save(from, model, from + ".1.EDB");
+                    if (!r.Written) throw new Exception("not written: " + string.Join(" | ", r.Refused));
+                    Value Llrf(string f) => ProgramModel.ReadOnly(ProgramFile.Read(f)).Section(1).Items![31];
+                    var (ours, theirs) = (Llrf(from + ".1.EDB"), Llrf(Path.Combine(tonight, "F1", "F1.EDB")));
+                    for (var k = 1; k <= 17; k++)
+                        if (ours.Items![k].ToString() is var o && theirs.Items![k].ToString() is var t && !ours.Items[k].Bytes.AsSpan().SequenceEqual(theirs.Items[k].Bytes))
+                            throw new Exception($"field {k} differs from ETABS's");
+                    if (!EdbModel.E2k(ProgramFile.Read(from + ".1.EDB")).Contains("COLUMNALLFORCES  \"YES\"")) throw new Exception("no COLUMNALLFORCES in the read-back");
+                }
+                finally { File.Delete(from); File.Delete(from + ".1.EDB"); }
+            });
     }
 }
