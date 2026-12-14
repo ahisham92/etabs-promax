@@ -30,6 +30,34 @@ static class EdbSmallSampleTests
             var theirs = Open(Path.Combine(samples, "edits3", "153-beam-rebar-cover-BM300x500.EDB"));
             Check(Dump(Section(ProgramModel.Open(ProgramFile.Read(m.Write())), "BM300x500")) == Dump(Section(theirs, "BM300x500")), "BM300x500 differs from ETABS's 153");
         });
+        if (File.Exists(Path.Combine(samples, "grid-systems", "E4.EDB")))
+        yield return ("edb edits: grid systems added, copied, placed, given a story range, a reference plane and point are ETABS's own E4 (2026-12-14)", () =>
+        {
+            var m = Open(Path.Combine(samples, "grid-systems", "00-base.EDB"));
+            var e = new EdbEdits(m);
+            e.AddGridSystem("G2");
+            foreach (var (d, l, c) in new[] { ("X", "A", 0.0), ("X", "B", 6000), ("X", "C", 12000), ("Y", "1", 0), ("Y", "2", 6000), ("Y", "3", 12000) }) e.AddGridLine("G2", d, l, c, d == "X", true);
+            e.SetGridSystemPlace("G2", 10000, 5000, 30);
+            e.AddGridSystem("G3", "G1");
+            e.SetGridSystemPlace("G1", 10000, 5000, 30);
+            e.SetGridSystemStories("G1", "Story1", "Base");
+            e.AddReferencePlane("G1", 5000, "CPM-PL", true);
+            e.AddReferencePoint("G1", 1000, 2000, true);
+            var back = ProgramFile.Read(m.Write());
+            var ours = ProgramModel.Open(back).Section(1).Items![35].Items!;
+            // E4 does not read whole (other threads' sections 4, 7 and 8 of it), so section 1 alone.
+            var f4 = ProgramFile.Read(File.ReadAllBytes(Path.Combine(samples, "grid-systems", "E4.EDB")));
+            var theirs = new RecordReader(f4.Data, RecordLayouts.Shipped("ETABS"), RecordCoverage.FormatVersion(f4)).ReadSection(1, (int)f4.Sections![0], (int)f4.Sections[1]).Items![35].Items!;
+            static string D(Value v) => v.Name is "Guid" || v.Kind == Kind.Text && Guid.TryParse(v.Text, out _) ? "" : $"{v.Kind}:{v.Number}:{Convert.ToHexString(v.Bytes)}[{string.Join(",", (v.Items ?? []).Select(D))}]";
+            Check(ours.Count == 3, "three systems");
+            // Fields 22, 23 and 32 are what ETABS draws, rebuilt by it (left as they were for a moved line, series 3's 166).
+            for (var s = 0; s < 3; s++)
+                for (var i = 0; i < theirs[s].Items!.Count; i++)
+                    if (i is not (22 or 23 or 32)) Check(D(ours[s].Items![i]) == D(theirs[s].Items![i]), $"G{s + 1} field {i} differs from ETABS's E4");
+            var lines = EdbModel.E2k(back).Split('\n').Select(l => string.Join(" ", l.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))).ToList();
+            foreach (var want in File.ReadAllLines(Path.Combine(samples, "grid-systems", "E4.e2k")).SkipWhile(l => !l.StartsWith("$ GRIDS")).Skip(1).TakeWhile(l => l.Trim().Length > 0))
+                Check(lines.Contains(string.Join(" ", want.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))), "not read back as ETABS wrote it: " + want.Trim());
+        });
         if (File.Exists(Path.Combine(samples, "joint-moves", "M03-beam-end-reconnected.EDB")))
         yield return ("edb edits: a beam's end taken off its column's joint onto a new point is ETABS's own ChangeConnectivity (joint-moves M02 to M03)", () =>
         {

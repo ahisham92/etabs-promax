@@ -102,7 +102,9 @@ public sealed partial class EdbEdits
         var (g, lines, count) = GridLines(system, direction);
         if (lines.Any(l => l.Field("Name")?.Text == id)) throw Refused($"a second {direction} grid line {id} in {g.Field("Name")!.Text}");
         var other = g.Items![GridListOf(direction).List == GridXList ? GridYList : GridXList].Items ?? [];
+        // A system just added has none of its own: another system's line then (2026-12-14).
         var template = lines.LastOrDefault(IsGuide) ?? other.LastOrDefault(IsGuide) ?? (g.Items[GridOtherList].Items ?? []).LastOrDefault(IsGuide)
+            ?? GridSystems().SelectMany(s => (s.Items![GridXList].Items ?? []).Concat(s.Items[GridYList].Items ?? [])).LastOrDefault(IsGuide)
             ?? throw NoTemplate($"a grid line of {g.Field("Name")!.Text}");
         // A line of the other direction, or the system's own guide, has its bubble where that kind has it: the X lines'
         // at the end and the Y lines' at the start, as ETABS gave them (00-base).
@@ -466,6 +468,200 @@ public sealed partial class EdbEdits
         foreach (var a in Model.Section(LoadsSection).All("AutoSeismicLoad")) foreach (var i in new[] { 20, 22 }) if (a.Items![i].Number > number) a.Items[i].Number--;
         foreach (var a in Model.Section(LoadsSection).All("AutoWindLoad")) foreach (var i in new[] { 11, 13 }) if (a.Items![i].Number > number) a.Items[i].Number--;
         foreach (var st in Model.Section(LoadsSection).All("SelectedStory").Concat(Model.Section(DesignSection).All("SelectedStory"))) if (st.Items![0].Number > number) st.Items[0].Number--;
+        Changed();
+    }
+}
+
+/// <summary>
+/// Grid systems written straight into the .EDB (forms thread 2026-12-14: Define > Grid System Data > Add New / Add Copy /
+/// Modify), learnt from E4 of the 2026-12-14 saves (pc-captures/grid-systems, E3 to E4): G2 added by Quick Start with its
+/// origin at 10000,5000 mm turned 30 degrees, G3 a copy of G1, and G1 given a reference plane, a reference point, the same
+/// origin and rotation and a story range of its own. A GridSystem@2 keeps the origin and rotation in field 10 (48 bytes: X,
+/// Y, four zeros, the angle in degrees) and the turn again as a 3 x 3 matrix in field 20; its planes and points in fields
+/// 28 and 30 with their counts in 27 and 29; the story range in its last nine bytes (fields 33 to 35: a flag, 1 for all
+/// stories, then the top and bottom stories as 1-based places counted from the top, the base last). Fields 22 to 24 and
+/// 32 are what ETABS draws (each line's ends, the grid points, segments and areas on every story); a moved or added line
+/// leaves them as they were and ETABS opened such files with its own tables (series 3's 166 and 167), so they are copied,
+/// with the system's own number put in the copy's lines and points as ETABS did for G3.
+/// </summary>
+public sealed partial class EdbEdits
+{
+    const int GridSystemPlace = 10, GridSystemTurn = 20, GridSystemDrawnCount = 22, GridSystemDrawn = 23, GridSystemDrawing = 32;
+
+    /// <summary>Adds a cartesian grid system: a copy of <paramref name="copyOf"/> with all its lines (ETABS's Add Copy, G3),
+    /// or, for null, an empty one (Quick Start's G2 before its lines, which AddGridLine then gives it). Its origin and
+    /// rotation are set after (SetGridSystemPlace); a copy keeps the original's.</summary>
+    public void AddGridSystem(string name, string? copyOf = null)
+    {
+        var systems = GridSystems();
+        if (systems.Any(g => g.Field("Name")!.Text == name)) throw Refused($"a second grid system {name}");
+        var from = copyOf is null ? systems[0] : GridSystem(copyOf);
+        if (I(from, 3) != 1) throw Refused($"a copy of grid system {from.Field("Name")!.Text}, which is not cartesian (no save holds a cylindrical one)");
+        var copy = from.Clone();
+        SetText(copy.Items![0], name);
+        SetText(copy.Field("Guid")!, Guid.NewGuid().ToString("D"));
+        // Each line keeps one GUID in both its lists (field 7 or 8 and the drawn copy in 23), as ETABS's G3 had new ones.
+        var guids = new Dictionary<string, string>();
+        foreach (var list in new[] { GridXList, GridYList, GridOtherList, GridSystemDrawn })
+            foreach (var guide in copy.Items[list].Items ?? [])
+                if (IsGuide(guide))
+                {
+                    var old = guide.Items![1].Text;
+                    if (!guids.TryGetValue(old, out var fresh)) guids[old] = fresh = Guid.NewGuid().ToString("D");
+                    SetText(guide.Items[1], fresh);
+                }
+        // Reference planes and points are not copied: E4's copy (G3) was of a system with none, so whether ETABS copies them
+        // is not known; the Engine adds the copy's own after (AddReferencePlane, AddReferencePoint).
+        foreach (var (list, count) in new[] { ("ReferencePlanes", "PlaneCount"), ("ReferencePoints", "PointCount") }) { copy.Field(list)!.Items = null; copy.Field(count)!.Number = 0; }
+        var number = systems.Count + 1;
+        foreach (var line in copy.Items[GridSystemDrawing].All("GridLine")) if (line.Items is { Count: > 1 } f) f[1].Number = number;
+        foreach (var point in copy.Items[GridSystemDrawing].All("GridPoint")) if (point.Items is { Count: > 2 } f) f[2].Number = number;
+        if (copyOf is null)
+        {
+            // A new system, as G2: no lines, planes or points yet, field 1 and fields 13, 14, 16 and 17 zero, all stories.
+            copy.Items[1].Number = 0;
+            foreach (var (list, count) in new[] { (GridXList, GridXCount), (GridYList, GridYCount) }) { copy.Items[list].Items = null; copy.Items[count].Number = 0; }
+            copy.Items[GridSystemDrawnCount].Number = 0;
+            copy.Items[GridSystemDrawn].Items = null;
+            foreach (var f in new[] { 13, 14 }) copy.Items[f].Number = 0;
+            foreach (var f in new[] { 16, 17 }) SetDouble(copy.Items[f], 0);
+            // What ETABS draws for the copied system's lines goes: each drawing record keeps its shape with nothing in it,
+            // as G1's first drawing record in E4 (its story range left it empty).
+            foreach (var grid in copy.Items[GridSystemDrawing].Items ?? [])
+                foreach (var f in grid.Items ?? [])
+                    if (f.Kind == Kind.List) f.Items = null;
+                    else if (f.Kind is Kind.Int32 or Kind.Int16 or Kind.Byte or Kind.Int64) f.Number = 0;
+            SetStoryRange(copy, null, null);
+        }
+        systems.Add(copy);
+        Changed();
+    }
+
+    static long I(Value g, int field) => g.Items![field].Number;
+
+    /// <summary>Sets a grid system's origin (in the file's length) and rotation (degrees, counterclockwise), as E4's G1 and G2.</summary>
+    public void SetGridSystemPlace(string system, double x, double y, double rotation)
+    {
+        var g = GridSystem(system);
+        var place = g.Items![GridSystemPlace].Bytes;
+        if (place.Length != 48) throw Refused($"the origin of grid system {system}, whose field 10 is {place.Length} bytes, not 48");
+        BitConverter.GetBytes(x).CopyTo(place, 0);
+        BitConverter.GetBytes(y).CopyTo(place, 8);
+        BitConverter.GetBytes(rotation).CopyTo(place, 40);
+        var turn = g.Items[GridSystemTurn].Items;
+        if (turn is not { Count: 9 }) throw Refused($"the rotation of grid system {system}, whose turn is not a 3 x 3 matrix");
+        var a = rotation * Math.PI / 180;
+        var (c, s) = (Math.Cos(a), Math.Sin(a));
+        double[] m = [c, -s, 0, s, c, 0, 0, 0, 1];
+        for (var i = 0; i < 9; i++) SetDouble(turn[i], m[i] == 0 ? 0 : m[i]);
+        Changed();
+    }
+
+    /// <summary>Sets a grid system's bubble size, in the file's length.</summary>
+    public void SetGridSystemBubble(string system, double size)
+    {
+        SetDouble(GridSystem(system).Field("Bubble")!, size);
+        Changed();
+    }
+
+    /// <summary>Sets the stories a grid system shows on: from <paramref name="top"/> down to <paramref name="bottom"/>
+    /// (the base included), or all of them when both are null (E4's G1: Story1 to Base).</summary>
+    public void SetGridSystemStories(string system, string? top, string? bottom)
+    {
+        SetStoryRange(GridSystem(system), top, bottom);
+        Changed();
+    }
+
+    void SetStoryRange(Value g, string? top, string? bottom)
+    {
+        var stories = Stories();
+        int Place(string name) => stories.FindIndex(s => s.Field("Name")!.Text == name) + 1 is var n and > 0 ? n : throw new InvalidDataException($"The model has no story {name}.");
+        var all = top is null && bottom is null;
+        int t = all ? 1 : Place(top ?? stories[0].Field("Name")!.Text), b = all ? stories.Count : Place(bottom ?? stories[^1].Field("Name")!.Text);
+        if (t > b) throw Refused($"a grid system shown from {top} down to {bottom}, which is above it");
+        var tail = new byte[9];
+        tail[0] = (byte)(all ? 1 : 0);
+        BitConverter.GetBytes(t).CopyTo(tail, 1);
+        BitConverter.GetBytes(b).CopyTo(tail, 5);
+        var items = g.Items!;
+        if (items[^3].Kind != Kind.Int32 || items[^2].Kind != Kind.Int32 || items[^1].Kind != Kind.Byte) throw Refused("the story range of a grid system not of the E4 layout");
+        items[^3].Number = BitConverter.ToInt32(tail, 0);
+        items[^2].Number = BitConverter.ToInt32(tail, 4);
+        items[^1].Number = tail[8];
+    }
+
+    /// <summary>Deletes a grid system other than the model's first.</summary>
+    public void DeleteGridSystem(string system)
+    {
+        var systems = GridSystems();
+        var g = GridSystem(system);
+        if (g == systems[0]) throw Refused($"deleting grid system {system}, the model's first");
+        var at = systems.IndexOf(g);
+        systems.RemoveAt(at);
+        // The later systems move up one: their own number in what ETABS draws.
+        for (var i = at; i < systems.Count; i++)
+        {
+            foreach (var line in systems[i].Items![GridSystemDrawing].All("GridLine")) if (line.Items is { Count: > 1 } f) f[1].Number = i + 1;
+            foreach (var point in systems[i].Items![GridSystemDrawing].All("GridPoint")) if (point.Items is { Count: > 2 } f) f[2].Number = i + 1;
+        }
+        Changed();
+    }
+
+    /// <summary>Adds a reference plane to a grid system at a level (E4: G1's CPM-PL at Z 5000, shown).</summary>
+    public void AddReferencePlane(string? system, double z, string label, bool visible)
+    {
+        var g = GridSystem(system);
+        AddReference(g, "ReferencePlanes", "PlaneCount", new Value
+        {
+            Kind = Kind.Record, Class = "ReferencePlane", Format = 2, Items =
+            [
+                new() { Kind = Kind.Text, Name = "Guid", Bytes = System.Text.Encoding.UTF8.GetBytes(Guid.NewGuid().ToString("D")) },
+                new() { Kind = Kind.Text, Name = "Label", Bytes = System.Text.Encoding.UTF8.GetBytes(label) },
+                new() { Kind = Kind.Double, Name = "Elevation", Bytes = BitConverter.GetBytes(z) },
+                new() { Kind = Kind.Byte, Name = "Visible", Number = visible ? 1 : 0 },
+            ],
+        });
+    }
+
+    /// <summary>Adds a reference point to a grid system (E4: G1's point at 1000,2000, shown, with an empty label).</summary>
+    public void AddReferencePoint(string? system, double x, double y, bool visible)
+    {
+        var g = GridSystem(system);
+        AddReference(g, "ReferencePoints", "PointCount", new Value
+        {
+            Kind = Kind.Record, Class = "ReferencePoint", Format = 2, Items =
+            [
+                new() { Kind = Kind.Text, Name = "Guid", Bytes = System.Text.Encoding.UTF8.GetBytes(Guid.NewGuid().ToString("D")) },
+                new() { Kind = Kind.Text, Name = "Label", Bytes = [] },
+                new() { Kind = Kind.Double, Name = "X", Bytes = BitConverter.GetBytes(x) },
+                new() { Kind = Kind.Double, Name = "Y", Bytes = BitConverter.GetBytes(y) },
+                new() { Kind = Kind.Byte, Name = "Visible", Number = visible ? 1 : 0 },
+            ],
+        });
+    }
+
+    void AddReference(Value g, string list, string count, Value record)
+    {
+        var l = g.Field(list) ?? throw Refused("a reference plane or point in a grid system not of the E4 layout");
+        (l.Items ??= []).Add(record);
+        g.Field(count)!.Number = l.Items.Count;
+        Changed();
+    }
+
+    /// <summary>Deletes a reference plane of a grid system by its level, or a reference point by its place.</summary>
+    public void DeleteReferencePlane(string? system, double z) =>
+        DeleteReference(GridSystem(system), "ReferencePlanes", "PlaneCount", r => r.Field("Elevation")!.Double == z, $"reference plane at {N(z)}");
+
+    public void DeleteReferencePoint(string? system, double x, double y) =>
+        DeleteReference(GridSystem(system), "ReferencePoints", "PointCount", r => r.Field("X")!.Double == x && r.Field("Y")!.Double == y, $"reference point at {N(x)},{N(y)}");
+
+    void DeleteReference(Value g, string list, string count, Func<Value, bool> match, string what)
+    {
+        var l = g.Field(list)?.Items ?? [];
+        var r = l.FirstOrDefault(match) ?? throw new InvalidDataException($"Grid system {g.Field("Name")!.Text} has no {what}.");
+        l.Remove(r);
+        g.Field(count)!.Number = l.Count;
+        if (l.Count == 0) g.Field(list)!.Items = null;
         Changed();
     }
 }
