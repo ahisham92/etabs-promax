@@ -93,6 +93,18 @@ public static class ToolPrograms
         ["set_lateral_load"] = new([Etabs, Sap], "automatic seismic or wind loads"),
         ["assign_shell_load_set"] = new([Etabs, Sap], "shell uniform load sets", new Dictionary<string, string> { [Safe] = "give the slab its uniform loads (assign_object_loads shell_uniform, set_loads)" }),
         ["frame_section_to_sd"] = new([Etabs, Sap], "Section Designer sections"),
+        // ETABS's and SAFE's own slab objects: design strips, punching overwrites, slab line releases, slab openings and
+        // slab rebar. SAP2000 has none of them (its Design menu has no slab design; the edit-carry test's known list says
+        // so), and the tools said yes on a SAP2000 model with nothing for its .SDB to take: 44 silent drops in the
+        // 0.4.115 every-command test on P01 and D19011 (Ahmed 2026-12-14 "Yes" to fixing them).
+        ["define_strip"] = new([Etabs, Safe], "design strips"),
+        ["set_punching_overwrite"] = new([Etabs, Safe], "punching shear overwrites"),
+        ["set_slab_line_release"] = new([Etabs, Safe], "slab line releases"),
+        ["draw_opening"] = new([Etabs, Safe], "slab openings", new Dictionary<string, string> { [Sap] = "draw the slab as the areas round the opening, as in SAP2000 itself" }),
+        ["draw_slab_rebar"] = new([Etabs, Safe], "slab rebar"),
+        // The sections of ETABS's .e2k the Engine's Define forms keep (auto construction sequence, walking vibrations,
+        // named sets and modifiers): a SAP2000 model's .SDB has no place for them (0.4.115 every-command test, silent drop).
+        ["define_e2k_item"] = new([Etabs, Safe], "ETABS .e2k sections", new Dictionary<string, string> { [Sap] = "these items are sections of ETABS's .e2k, which a SAP2000 model does not have" }), // ETABS itself
     };
 
     /// <summary>The tools listed here, for tests.</summary>
