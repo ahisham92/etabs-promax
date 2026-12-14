@@ -277,6 +277,14 @@ static class ExtrasTests
                 "${num(\"umRz\", 0, \"deg\")}${num(\"umRy\", 0, \"deg\")}${num(\"umRx\", 0, \"deg\")}", "hmRun(\"user_mesh\", {action: \"import\", faces: placed(), section: q(x, \"#umS\").value})", "function etDxfFaces(text)" })
                 Check(html.Contains(part), "Import User Mesh lacks " + part);
         });
+        yield return ("extras: File > Import > .DXF File of Floor Plan and of 3D Model open ETABS 23.2 Ultimate's forms (FP1, 3D1) and import with add_dxf_model", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            foreach (var part in new[] { "case \"dxfFloor\": case \"dxf3d\": { const f = await etiOpen(\"Import DXF File\", dxf); if (f) etDxfModel(f.path, kind); return; }", "dialog(plan ? \"DXF Import - Floor Plan\" : \"DXF Import - 3D Model\"",
+                "<legend>Select Layers for Plan Items</legend>", "<legend>Plan Location</legend>", "<legend>Select Layers to Import</legend>", "<legend>Default Properties</legend>", "${row(\"Tendon Layouts\", \"dmT\")}",
+                "prop(\"Wall Properties\", \"dmPW\", walls)", "hmRun(\"add_dxf_model\", args)" })
+                Check(html.Contains(part), "the DXF model import lacks " + part);
+        });
         yield return ("extras: Section Designer's Moment-Curvature Curve opens ETABS 23.2's Moment Curvature Plot (SD 124-127) and shows no Engine values", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));

@@ -52,6 +52,10 @@ static class EdbEveryOptionTests
         ("define_mass_source from loads, no elements", """define_mass_source|{"name":"CPM-MS2","elements":false,"added_mass":false,"loads":[{"pattern":"Dead","factor":1}]}"""),
         ("define_mass_source add a second source, made default", """define_mass_source|{"name":"CPM-MS4","add":true,"default":true,"vertical":true}"""),
         ("define_grid_system add", """define_grid_system|{"name":"CPM-GS","origin_x":10,"origin_y":5,"rotation":30,"grids":[{"label":"A","direction":"X","coordinate":0},{"label":"1","direction":"Y","coordinate":0}]}"""),
+        // File > Import > .DXF File of Floor Plan / 3D Model, as FP1 and 3D1 (ETABS 23.2 Ultimate, 2026-12-14, on VD02): cpm-test.dxf's
+        // y = 0 line and its closed 6 x 5 polyline, at Story2 (6 m in the Engine's model) and at the base.
+        ("add_dxf_model plan", """add_dxf_model|{"kind":"plan","frames":[[0,0,6,6,0,6]],"areas":[[[0,0,6],[6,0,6],[6,5,6],[0,5,6]]],"beam":"A-LatBm","column":"A-LatCol","brace":"A-LatCol","floor":"Deck1"}"""),
+        ("add_dxf_model 3d", """add_dxf_model|{"kind":"3d","frames":[[0,0,0,6,0,0]],"areas":[[[0,0,0],[6,0,0],[6,5,0],[0,5,0]]],"beam":"A-LatBm","column":"A-LatCol","brace":"A-LatCol","floor":"Deck1","wall":"Wall1"}"""),
         ("define_mass_source moved centroid", """define_mass_source|{"name":"CPM-MS3","move":true,"move_x":0.05,"move_y":0.05}"""),
         // From another method first, so "none" changes the model whatever the model had (the small sample has none already).
         ("define_pdelta none", """define_pdelta|{"method":"non-iterative"};;SAVE;;define_pdelta|{"method":"none"}"""),
@@ -255,7 +259,7 @@ static class EdbEveryOptionTests
                     if (Environment.GetEnvironmentVariable("CPM_EVERY_OPTION_KEEP") is { Length: > 0 } keepDir)
                     {
                         Directory.CreateDirectory(keepDir);
-                        File.Copy(work, Path.Combine(keepDir, string.Concat(name.Select(c => char.IsLetterOrDigit(c) ? c : '-')) + ".EDB"), true);
+                        File.Copy(work, Path.Combine(keepDir, string.Concat(name.Take(80).Select(c => char.IsLetterOrDigit(c) ? c : '-')) + ".EDB"), true);
                     }
                 }
             }

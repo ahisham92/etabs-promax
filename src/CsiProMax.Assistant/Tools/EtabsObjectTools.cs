@@ -94,6 +94,13 @@ public static class EtabsObjectTools
             "Draw > Draw Developed Elevation Definition: the developed elevation 'name' along the plan points 'points' ([x, y] in order); with 'delete', takes it away.",
             """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"points":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"delete":{"type":"boolean"}}}""",
             Ask.Changes, SetElevation, a => $"Developed elevation {a.Text("name")}"),
+        new("add_dxf_model",
+            "File > Import > .DXF File of Floor Plan ('plan') or of 3D Model ('3d'), as ETABS 23.2 Ultimate imports them (FP1 and 3D1 saves, 2026-12-14): frames [[x1, y1, z1, x2, y2, z2], ...] in the model's length " +
+            "become beams (beam section, insertion point 8, top center), columns (column section) or braces (brace section) by their slope (a line on a frame already there is refused: FP1 put a second frame on B1 under its label); " +
+            "areas [[[x, y, z], ...], ...] become floors of the floor section at the top insertion point and on no diaphragm, or walls of the wall section. On '3d', new joints at the base are restrained UX UY UZ.",
+            """{"type":"object","required":["kind"],"properties":{"kind":{"type":"string","enum":["plan","3d"]},"frames":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"areas":{"type":"array","items":{"type":"array","items":{"type":"array","items":{"type":"number"}}}},""" +
+            """ "beam":{"type":"string"},"column":{"type":"string"},"brace":{"type":"string"},"floor":{"type":"string"},"wall":{"type":"string"}}}""",
+            Ask.Changes, ImportDxfModel, a => $"Import the DXF's {a.Items("frames").Count()} lines and {a.Items("areas").Count()} areas"),
         new("user_mesh",
             "Edit > Edit Shells: 'merge' (Merge Shells to Create User Mesh: the floors named, on one story and sharing edges, become one floor whose user mesh is those floors), 'explode' (Explode User Mesh to Shells: each element of the floor's user mesh becomes a floor) or 'remove' (Remove User Mesh From Shell Object). " +
             "'import' is Draw > Import User Mesh as Shell Object: faces (each [[x, y, z], ...] of 3 or 4 corners, on one story level, sharing edges) become one floor of the section whose user mesh they are, at the top insertion point and on no diaphragm.",
@@ -393,6 +400,76 @@ public static class EtabsObjectTools
     }
 
     // ---- user mesh ----
+
+    private static JsonNode ImportDxfModel(JsonElement a, ICsiLink e)
+    {
+        var link = Offline(e);
+        var threeD = a.Need("kind") == "3d";
+        static Xyz P(double[] v, int at) => new(v[at], v[at + 1], v[at + 2]);
+        var frames = a.Items("frames").Select(f => f.EnumerateArray().Select(v => v.GetDouble()).ToArray()).ToList();
+        if (frames.Any(f => f.Length != 6)) throw new ToolInputException("Each frame is [x1, y1, z1, x2, y2, z2].");
+        var areas = a.Items("areas").Select(x => x.EnumerateArray().Select(c => c.GetArrayLength() == 3 ? new Xyz(c[0].GetDouble(), c[1].GetDouble(), c[2].GetDouble()) : throw new ToolInputException("Each corner is [x, y, z].")).ToList()).ToList();
+        string Section(string key, bool frame)
+        {
+            var name = a.Text(key);
+            if (name.Length == 0) throw new ToolInputException($"Give the {key} property.");
+            if (frame ? !link.Model.FrameSections.Exists(s => s.Name == name) : !link.Model.ShellSections.Exists(s => s.Name == name)) throw new ToolInputException($"There is no {key} property '{name}'.");
+            return name;
+        }
+        // FP1 (ETABS 23.2 Ultimate, 2026-12-14): a DXF line on an existing beam became a second frame on that beam's line,
+        // with the beam's own label (two frames on one line), which the Engine's model does not hold.
+        var on = frames.Select(f => OnFrame(link.Model, P(f, 0), P(f, 3))).OfType<string>().ToList();
+        if (on.Count > 0) throw new ToolInputException($"The DXF has lines on frames already in the model ({string.Join(", ", on)}): the program puts a second frame on each, under the same label, which the Engine does not hold. Nothing was imported.");
+        return Core(() => link.Edit(m =>
+        {
+            var had = m.Points.Select(p => p.Name).ToHashSet();
+            var made = new JsonArray();
+            foreach (var f in frames)
+            {
+                var (i, j) = (P(f, 0), P(f, 3));
+                var plan = Math.Sqrt((i.X - j.X) * (i.X - j.X) + (i.Y - j.Y) * (i.Y - j.Y));
+                var level = Math.Abs(i.Z - j.Z) <= 1e-6 * Math.Max(1, Math.Abs(i.Z));
+                var (fromVertical, _) = m.Inclinations();
+                var column = !level && Math.Atan2(plan, Math.Abs(j.Z - i.Z)) * 180 / Math.PI <= fromVertical + 1e-9;
+                var x = m.AddFrame(i, j, Section(level ? "beam" : column ? "column" : "brace", true));
+                // FP1, 3D1: a beam from the DXF is at insertion point 8 (top center); columns and braces were not in the saves.
+                if (level) CsiProMax.Model.PropertyDefs.Put(x.Extra, "CARDINALPT", "8");
+                made.Add(x.Label + "@" + x.Story);
+            }
+            foreach (var c in areas)
+            {
+                var x = m.AddArea(c, Section("floor", false), null, a.Text("wall") is { Length: > 0 } ? Section("wall", false) : null);
+                if (m.Area(x.Label)?.Kind == AreaKind.Floor && CsiProMax.Model.PropertyDefs.Value(x.Extra, "CARDINALPOINT") is not null) CsiProMax.Model.PropertyDefs.Put(x.Extra, "CARDINALPOINT", "\"TOP\"");
+                made.Add(x.Label + "@" + x.Story);
+            }
+            // 3D1: the new joints at the base were restrained UX UY UZ, as the others there.
+            if (threeD && m.Stories.Count > 0)
+                foreach (var p in m.Points.Where(p => !had.Contains(p.Name)).ToList())
+                    if (m.LineAssigns.Concat<Assign>(m.AreaAssigns).Any(x => x.Story == m.Stories[0].Name) && UsedAtBase(m, p.Name)) m.AddSupport(p.X, p.Y, m.Stories[0].Name, false);
+            return (JsonNode)new JsonObject { ["objects"] = made };
+        }));
+    }
+
+    // The frame already on the line from i to j at a story level, as "B1 at Story2".
+    private static string? OnFrame(StructuralModel m, Xyz i, Xyz j)
+    {
+        static bool Near(double a, double b) => Math.Abs(a - b) <= 1e-6 * Math.Max(1, Math.Max(Math.Abs(a), Math.Abs(b)));
+        if (!Near(i.Z, j.Z)) return null;
+        var k = Enumerable.Range(0, m.Stories.Count).FirstOrDefault(n => Near(m.Elevation(n), i.Z), -1);
+        PlanPoint? At(Xyz v) => m.Points.Find(p => Near(p.X, v.X) && Near(p.Y, v.Y));
+        if (k < 0 || At(i) is not { } a || At(j) is not { } b) return null;
+        var story = m.Stories[k].Name;
+        var line = m.Lines.Find(l => l.StoriesBelowI == 0 && (l.PointI == a.Name && l.PointJ == b.Name || l.PointI == b.Name && l.PointJ == a.Name) && m.LineAssigns.Any(x => x.Label == l.Label && x.Story == story));
+        return line is null ? null : $"{line.Label} at {story}";
+    }
+
+    // A joint that an object at the base level uses.
+    private static bool UsedAtBase(StructuralModel m, string point)
+    {
+        var b = m.Stories[0].Name;
+        return m.LineAssigns.Any(x => x.Story == b && m.Lines.Find(l => l.Label == x.Label) is { } l && (l.PointI == point || l.PointJ == point))
+            || m.AreaAssigns.Any(x => x.Story == b && m.Area(x.Label) is { } ar && ar.PointNames.Contains(point));
+    }
 
     private static JsonNode UserMeshTool(JsonElement a, ICsiLink e)
     {
