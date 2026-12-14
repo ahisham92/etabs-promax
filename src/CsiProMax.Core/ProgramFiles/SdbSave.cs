@@ -51,6 +51,7 @@ public static partial class SdbSave
         OffsetsWithLength(was, now);
         NoOrphanCompanions(now);
         var codes = CodeLoads(target, was, now);
+        foreach (var why in UnwrittenRebar(opened, target, now)) codes.Add((why, null, why));
         return Save(file, Path.GetFileNameWithoutExtension(source), was, now, output, codes, shapes);
     }
 
@@ -199,6 +200,28 @@ public static partial class SdbSave
                 }
             }
         }
+    }
+
+    /// <summary>A section's rebar the Engine changed that has no row of SAP2000's concrete column table to go on (a beam,
+    /// or a section the file keeps no column rebar for), named instead of lost: define_frame_rebar on D19011's
+    /// B1200X800PT changed the Engine's model and the save said the file "already holds the model" (silent drop,
+    /// SAP2000 every-command rerun 2026-12-14; Ahmed: a change is written or refused by name). A new section's rebar goes
+    /// with the section's own rows and is not looked at here.</summary>
+    public static List<string> UnwrittenRebar(StructuralModel opened, StructuralModel target, Dictionary<string, List<Dictionary<string, string>>> now)
+    {
+        var columns = (now.GetValueOrDefault(ConcreteColumn) ?? []).Select(r => S(r, "SectionName")).ToHashSet(StringComparer.Ordinal);
+        var list = new List<string>();
+        foreach (var fs in target.FrameSections)
+        {
+            if (DefineTables.Rebar(target, fs.Name) is not { } b || !opened.FrameSections.Exists(x => x.Name == fs.Name)) continue;
+            var a = DefineTables.Rebar(opened, fs.Name);
+            var changed = b.Keys.Where(k => b[k] != a?.GetValueOrDefault(k)).ToList();
+            if (changed.Count == 0) continue;
+            if (columns.Contains(fs.Name) && a?.GetValueOrDefault("TYPE") == "Column" && b.GetValueOrDefault("TYPE") == "Column") continue;
+            list.Add($"the rebar of frame section {fs.Name} ({string.Join(", ", changed.Select(k => k + " " + b[k]))}) is not written into the .SDB by the Engine yet: " +
+                "only a concrete column's rebar is (FRAME SECTION PROPERTIES 02 - CONCRETE COLUMN). Change it in SAP2000 (Define > Section Properties > Frame Sections, Modify/Show Property > Concrete Reinforcement)");
+        }
+        return list;
     }
 
     /// <summary>A new Engine joint at a free joint the file has (within the rounding SourceTables matches by, 1e-5) takes

@@ -149,6 +149,7 @@ public static class HandTools
         var baseName = Opt(a, "base_name") ?? link.Model.Stories[0].Name;
         if (names.Concat([baseName]).GroupBy(n => n, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1) is { } twice) throw new ToolInputException($"Two stories are named '{twice.Key}'.");
         if (rows.FirstOrDefault(r => r.Height <= 0) is { Name.Length: > 0 } flat) throw new ToolInputException($"Story '{flat.Name}' needs a height above 0.");
+        if (link.Model.Target == ProgramOptions.Sap2000) SapStoryFields(link.Model, a);
         return link.Edit(m =>
         {
             var oldBase = m.Stories[0];
@@ -200,6 +201,36 @@ public static class HandTools
             StoryGridOptions.SetSplices(m, splices);
             return Done($"{rows.Count} stories above {baseName}" + (gone.Count > 0 ? $"; {gone.Count} deleted with {removed} objects on them" : ""));
         });
+    }
+
+    /// <summary>
+    /// SAP2000 has no stories: the Engine keeps a SAP2000 model's levels as stories (Z grid lines and groups in the file),
+    /// and its .SDB has no place for Story Data's master story, similar to, splice story, splice height or story colour.
+    /// define_stories with one of them changed the Engine's model on P01 and D19011 and nothing reached the .SDB (silent
+    /// drops, every-command test 2026-12-14; Ahmed: a change is written or refused by name). A changed field is refused;
+    /// the values the story has now (as model_definitions gives them) sent back pass, so a form sends what it shows.
+    /// </summary>
+    private static void SapStoryFields(StructuralModel m, JsonElement a)
+    {
+        // The base's name too: on D19011 it changed the Engine's model and was written nowhere (silent drop); on P01, where
+        // the base is Z grid line Z1, the save refused it as a Z grid line deleted (harness, 2026-12-14).
+        if (Opt(a, "base_name") is { } baseName && baseName != m.Stories[0].Name)
+            throw new ToolInputException($"SAP2000 has no base story name: it has no stories (the Engine keeps a SAP2000 model's levels as Z grid lines), so the base {m.Stories[0].Name} cannot be renamed {baseName} in its model file. Rename the Z grid line in SAP2000 itself (Define > Coordinate Systems/Grids).");
+        foreach (var g in a.GetProperty("stories").EnumerateArray())
+        {
+            var name = Opt(g, "was") ?? Opt(g, "name") ?? "";
+            var old = m.Stories.Skip(1).FirstOrDefault(s => s.Name == name);
+            var master = old is not null && StoryGridOptions.IsMaster(old);
+            var similar = old is null ? null : StoryGridOptions.SimilarTo(old);
+            var splice = old is null ? (false, 0d, (string?)null) : StoryGridOptions.Splice(m, old.Name);
+            void Refuse(string what, string field) =>
+                throw new ToolInputException($"SAP2000 has no {what}: it has no stories (the Engine keeps a SAP2000 model's levels as Z grid lines), so story {name}'s {field} has no place in its model file. Leave {field} out on a SAP2000 model.");
+            if (g.TryGetProperty("master", out _) && g.Flag("master", master) != master) Refuse("master stories", "master");
+            if (g.TryGetProperty("similar_to", out _) && (Opt(g, "similar_to") is { } sim && !sim.Equals("None", StringComparison.OrdinalIgnoreCase) ? sim : null) != similar) Refuse("similar stories", "similar_to");
+            if (g.TryGetProperty("splice", out _) && g.Flag("splice", splice.Item1) != splice.Item1) Refuse("splice stories", "splice");
+            if (Num(g, "splice_height") is { } h && Math.Abs(h - splice.Item2) > 1e-9) Refuse("splice stories", "splice_height");
+            if (g.TryGetProperty("color", out _) && (Opt(g, "color") ?? "") != (splice.Item3 ?? "")) Refuse("story colours", "color");
+        }
     }
 
     private static JsonNode DefineGrids(JsonElement a, ICsiLink e)
