@@ -27,6 +27,12 @@ static class SdbLateralTests
             yield return ("sdb lateral: ASCE 7-16 seismic R, Omega, Cd, I, TL and eccentricity round trip, nothing else moves (CPM_SAP_CMD2)", () => D04Derived(cmd2));
             yield return ("sdb lateral: two ASCE 7-16 winds at D05's first two give SAP2000's own two records, numbered (CPM_SAP_CMD2)", () => D05Two(cmd2));
         }
+        // P12 (2026-12-14): SAP2000 26.3's table import of each wind code at its defaults on a fresh P01, one pattern each.
+        // CPM_SAP_P12 = P12.sdb, CPM_SAP_P01 = its start. SAP2000 numbered its records from 8 (bytes 2 to 5 of field 2).
+        if (Environment.GetEnvironmentVariable("CPM_SAP_P12") is { Length: > 0 } p12 && File.Exists(p12)
+            && Environment.GetEnvironmentVariable("CPM_SAP_P01") is { Length: > 0 } p01 && File.Exists(p01))
+            foreach (var (code, word) in new[] { ("ASCE 7-05", "ASCE7-05"), ("ASCE 7-10", "ASCE7-10"), ("ASCE 7-16", "ASCE 7-16") })
+                yield return ($"sdb lateral: {code} wind at SAP2000's defaults is P12's record (CPM_SAP_P12)", () => P12Wind(p01, p12, code, word));
         if (Environment.GetEnvironmentVariable("CPM_SAP_VARS") is { Length: > 0 } vars && Directory.Exists(vars)
             && Environment.GetEnvironmentVariable("CPM_SAP_BASE") is { Length: > 0 } sapBase && File.Exists(sapBase))
         {
@@ -242,6 +248,34 @@ static class SdbLateralTests
                     if (x[i] != y[i] && !skip.Any(k => k.Field == f && i >= k.From && i <= k.To))
                         throw new Exception($"field {f} byte {i}: {x[i]:X2} (the save had {y[i]:X2})\n{Convert.ToHexString(x)}\n{Convert.ToHexString(y)}");
             }
+        }
+        finally { File.Delete(work); }
+    }
+
+    static void P12Wind(string p01, string p12, string code, string word)
+    {
+        var engine = Fresh(p01, out var work);
+        try
+        {
+            var result = Call(engine, "set_lateral_load", $$$"""{"name":"CPM-W","kind":"wind","code":"{{{code}}}","values":{"Speed":"70","SpeedUnit":"mph","Exposure":"B","ASCECase":"5"}}""");
+            Check(!result.IsError, result.Text);
+            var r = SdbSave.Save(work, engine.Model, work);
+            Check(r.Written, "not written: " + string.Join("; ", r.Refused));
+            var mine = ProgramModel.Open(work).Section(1).Field("AutoWindLoads")!.Items!.Single().Items!;
+            // P12 as a whole is not read here (its AASHTO records carry bridge values no layout knows yet), so the record
+            // is found in its bytes: 08 "AutoWind", format 14, the code's number and word, then the rest of the record.
+            var data = CsiProMax.ProgramFiles.ProgramFile.Read(p12).Data;
+            var head = new List<byte> { 8 }; head.AddRange(System.Text.Encoding.ASCII.GetBytes("AutoWind")); head.AddRange(BitConverter.GetBytes(14));
+            head.AddRange(BitConverter.GetBytes((int)mine[0].Number)); head.Add((byte)word.Length); head.AddRange(System.Text.Encoding.ASCII.GetBytes(word));
+            var at = data.AsSpan().IndexOf(head.ToArray());
+            Check(at >= 0, $"P12 has no {word} record");
+            // The general block, then each record's header (01, its class's length and name, its format) and its bytes.
+            var x = new List<byte>(Bytes(mine[2]));
+            foreach (var r2 in mine.Skip(3)) { x.Add(1); x.Add((byte)r2.Class!.Length); x.AddRange(System.Text.Encoding.ASCII.GetBytes(r2.Class)); x.AddRange(BitConverter.GetBytes((int)r2.Format)); x.AddRange(Bytes(r2)); }
+            var y = data.AsSpan(at + head.Count, x.Count).ToArray();
+            for (var i = 0; i < x.Count; i++)
+                if (x[i] != y[i] && i is not (>= 2 and <= 5) && !(i == 22 && code == "ASCE 7-16"))
+                    throw new Exception($"byte {i} after the word: {x[i]:X2} (P12 had {y[i]:X2})");
         }
         finally { File.Delete(work); }
     }

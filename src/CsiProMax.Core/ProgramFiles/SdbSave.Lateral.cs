@@ -36,7 +36,7 @@ public static partial class SdbSave
             var sap = LateralCodes.Sap2000.GetValueOrDefault(d.Kind + "|" + d.Code);
             if (sap is null) { list.Add((what, null, $"{what} is not one SAP2000 26.3 has")); continue; }
             var why = new List<string>();
-            if (kind == "wind" && d.Code is "ASCE 7-16" or "ASCE 7-10" && Wind(d, why) is { } wind)
+            if (kind == "wind" && d.Code is "ASCE 7-16" or "ASCE 7-10" or "ASCE 7-05" && Wind(d, why) is { } wind)
             {
                 list.Add((what + ", as SAP2000's own auto wind load", e => e.SetAutoWindAsce7(p.Name, wind), null));
                 continue;
