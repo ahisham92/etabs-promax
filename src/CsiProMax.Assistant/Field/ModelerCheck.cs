@@ -970,8 +970,8 @@ public static class ModelerCheck
           const p = panes[active]; if (!p) return {fail: "no view window"};
           const W = p.cv.clientWidth || p.cv.width, H = p.cv.clientHeight || p.cv.height, box = [[1, 1], [W - 1, 1], [W - 1, H - 1], [1, H - 1]];
           sel.clear(); selJ.clear(); selChanged();
-          act("t:spoly"); p.spoly = box.map(v => v.slice()); etsPolyEnd(p); const got = sel.size + selJ.size;
-          act("t:dpoly"); p.spoly = box.map(v => v.slice()); etsPolyEnd(p); const left = sel.size + selJ.size;
+          await act("t:spoly"); p.spoly = box.map(v => v.slice()); etsPolyEnd(p); const got = sel.size + selJ.size;
+          await act("t:dpoly"); p.spoly = box.map(v => v.slice()); etsPolyEnd(p); const left = sel.size + selJ.size;
           act("t:select");
           if (!got) return {fail: "Poly round the whole window selected nothing"};
           return left === 0 ? {ok: `Poly selected ${got} objects and joints; Deselect > Poly took them all off`} : {fail: `Deselect > Poly left ${left} selected`};
