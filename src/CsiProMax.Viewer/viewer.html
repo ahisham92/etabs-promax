@@ -21050,8 +21050,102 @@ async function hmAssignData(what) {
 // ---- Define: stories (ETABS's Story Data, edited in the grid) ----
 // Story Data as ETABS 23 shows it: Name, Height, Elevation, Master Story, Similar To, Splice Story, Splice Height and
 // Story Color, top story first with the base at the bottom; SAP2000's Z grid lines (its elevations) take the same rows.
+// ETABS 23.2's Story Data (Edit > Edit Stories and Grid Systems > Modify/Show Story Data...), as pictured in
+// field/reference-forms/etabs/Edit/Stories and Grids/ (Story Data.jpg, its right-click menu and Add Story submenus, the two
+// Add Story forms; forms recount 2026-12-14): the grid Story, Height, Elevation, Master Story, Similar To, Splice Story,
+// Splice Height, Story Color with the base last, "Note: Right Click on Grid for Options", Refresh View, OK, Cancel. The
+// right-click menu has Copy, Paste, Add Story (Keep Existing Story Heights / Keep Existing Story Elevations), Delete Story
+// (Delete / Keep Existing Structure at Story) and Set Story Names to Default. All of it goes to the model with OK.
+async function hmEtabsStories() {
+  const defs = await hmDefs(), u = hmU();
+  let rows = defs.stories.map(s => ({name: s.name, height: s.height, was: s.name, master: !!s.master, similar: s.similar_to || "", splice: !!s.splice, spliceH: s.splice_height || 0, color: s.color || ""})).reverse(), base = {...defs.base};
+  const reps = [];   // [from story, new story] pairs to replicate after OK (Add Story > Replicate New Story > From Existing Story)
+  let keep = false;  // Delete Story > Keep Existing Structure at Story was used
+  const d = dialog("Story Data", `<div style="border:1px solid #888;background:#fff;height:46vh;overflow:auto"><table class="list hmgrid" id="stT" style="width:100%"></table></div>
+    <div style="margin:4px 0 8px">Note:  Right Click on Grid for Options</div><div style="text-align:center"><button id="stRV" style="width:90px">Refresh View</button></div>`,
+    [["OK", async d => {
+      if (keep) { formError(d, "Delete Story > Keep Existing Structure at Story is not in the Engine yet: what ETABS 23.2 does with the objects on the story is being captured. Use Delete Existing Structure at Story, or Cancel."); return false; }
+      const names = new Set(defs.stories.map(s => s.name));
+      const j = await hmRun("define_stories", {base_name: base.name, base_elevation: base.elevation, stories: rows.slice().reverse().map(r => ({name: r.name.trim(), height: r.height, was: r.was && names.has(r.was) ? r.was : undefined,
+        master: r.master, similar_to: r.master ? "None" : r.similar || "None", splice: r.splice, splice_height: r.splice ? +r.spliceH || 0 : 0, color: r.color || ""}))}, true);
+      if (!j.ok) { formError(d, j.error); return false; }
+      for (const [from, to] of reps) {
+        const objects = frames.concat(areas).filter(o => (o.story === from || String(o.name).endsWith("@" + from)) && !o.other).map(o => o.name);
+        if (objects.length) { const r = await hmRun("replicate_objects", {objects, mode: "story", stories: [to]}, true); if (!r.ok) { formError(d, r.error); return false; } }
+      }
+      d.close(); hmSay("Story data set. Edit > Undo steps back.");
+    }, true], ["Cancel"]], {width: 900});
+  let at = 0, clip = null;
+  const next = () => { let i = rows.length + 1; const used = new Set(rows.map(r => r.name)); while (used.has("Story" + i)) i++; return "Story" + i; };
+  const elevs = () => { let z = base.elevation; return rows.slice().reverse().map(r => (z += +r.height || 0)).reverse(); };
+  const yn = (k, v) => `<select data-k="${k}">${opts([["Yes", "Yes"], ["No", "No"]], v ? "Yes" : "No")}</select>`;
+  const paint = () => {
+    const elev = elevs(), masters = rows.filter(r => r.master).map(r => r.name);
+    q(d, "#stT").innerHTML = `<tr><th style="width:18px"></th><th>Story</th><th>Height<br>${u.l}</th><th>Elevation<br>${u.l}</th><th>Master<br>Story</th><th>Similar To</th><th>Splice<br>Story</th><th>Splice Height<br>${u.l}</th><th>Story Color</th></tr>`
+      + rows.map((r, i) => `<tr data-i="${i}" class="${i === at ? "on" : ""}"><td class="kv">${i === at ? "&#9654;" : ""}</td><td><input data-k="name" value="${esc(r.name)}"></td><td><input data-k="height" type="number" step="any" value="${r.height}"></td><td class="r" style="background:#e4e4e4">${num(elev[i])}</td>`
+        + `<td>${yn("master", r.master)}</td><td><select data-k="similar" style="min-width:90px" ${r.master ? "disabled" : ""}>${opts([["", "None"], ...masters.filter(n => n !== r.name).map(n => [n, n])], r.master ? "" : r.similar)}</select></td>
+          <td>${yn("splice", r.splice)}</td><td><input data-k="spliceH" type="number" step="any" value="${r.splice ? r.spliceH : 0}" ${r.splice ? "" : "disabled"}></td><td><input data-k="color" type="color" value="${/^#[0-9a-f]{6}$/i.test(r.color) ? r.color : "#c0c0c0"}" style="width:46px;padding:0"></td></tr>`).join("") +
+      `<tr data-base="1"><td></td><td><input data-b="name" value="${esc(base.name)}"></td><td style="background:#e4e4e4"></td><td><input data-b="elevation" type="number" step="any" value="${base.elevation}"></td><td style="background:#e4e4e4"></td><td style="background:#e4e4e4"></td><td style="background:#e4e4e4"></td><td style="background:#e4e4e4"></td><td></td></tr>`;
+    d.querySelectorAll("[data-i]").forEach(tr => { tr.onmousedown = () => { if (at !== +tr.dataset.i) { at = +tr.dataset.i; d.querySelectorAll("[data-i]").forEach(x => { x.classList.toggle("on", x === tr); x.cells[0].innerHTML = x === tr ? "&#9654;" : ""; }); } }; });
+    d.querySelectorAll("[data-k]").forEach(inp => inp.onchange = () => {
+      const r = rows[+inp.closest("tr").dataset.i], k = inp.dataset.k;
+      r[k] = k === "height" ? parseFloat(inp.value) : k === "master" || k === "splice" ? inp.value === "Yes" : k === "spliceH" ? parseFloat(inp.value) || 0 : inp.value;
+      if (k === "master" && !r.master) rows.forEach(x => { if (x.similar === r.name) x.similar = ""; });
+      if (k === "name") rows.forEach(x => { if (x !== r && x.similar && !rows.some(y => y.master && y.name === x.similar)) x.similar = ""; });
+      paint();
+    });
+    d.querySelectorAll("[data-b]").forEach(inp => inp.onchange = () => { base[inp.dataset.b] = inp.dataset.b === "elevation" ? parseFloat(inp.value) || 0 : inp.value; paint(); });
+  };
+  // Add Story - Keep Existing Story Heights: Story Height (the picked story's), Number of Added Stories, Insert Above Story,
+  // Replicate New Story From Existing Story (the story it goes above) or None.
+  const addHeights = () => {
+    const all = rows.map(r => r.name).concat([base.name]);
+    const a = dialog("Add Story - Keep Existing Story Heights", `<fieldset><legend>New Story Data</legend><div class="gu"><span>Story Height</span><input id="asH" type="number" step="any" value="${rows[at] ? rows[at].height : 3}"><span class="un">${u.l}</span>
+        <span>Number of Added Stories</span><input id="asN" type="number" min="1" value="1"><span class="un"></span></div></fieldset>
+      <fieldset><legend>New Story Location</legend><div class="g2"><span>Insert Above Story</span><select id="asA">${opts(all, all[0])}</select></div></fieldset>
+      <fieldset><legend>Replicate New Story</legend><div class="g2"><label><input type="radio" name="asR" value="1" checked> From Existing Story</label><select id="asF">${opts(rows.map(r => r.name), all[0])}</select>
+        <label><input type="radio" name="asR" value="0"> None</label><span></span></div></fieldset>`,
+      [["OK", a => {
+        const h = fnum(a, "#asH"), n = Math.max(1, Math.min(200, parseInt(q(a, "#asN").value) || 1)); if (!(h > 0)) { formError(a, "The story height must be above 0."); return false; }
+        const ins = q(a, "#asA").value, from = q(a, "[name=asR]:checked").value === "1" ? q(a, "#asF").value : null;
+        let pos = ins === base.name ? rows.length : rows.findIndex(r => r.name === ins);
+        for (let k = 0; k < n; k++) { const r = {name: next(), height: h, similar: "", color: ""}; rows.splice(pos, 0, r); if (from) reps.push([from, r.name]); }
+        at = pos; paint();
+      }], ["Cancel"]], {width: 380});
+    q(a, "#asA").onchange = () => { if (rows.some(r => r.name === q(a, "#asA").value)) q(a, "#asF").value = q(a, "#asA").value; };
+  };
+  // Add Story - Keep Existing Story Elevations: Elevation of Added Story (half way up the story above the picked one);
+  // the story it falls in is split there, so every other story keeps its elevation.
+  const addElevation = () => {
+    const elev = elevs(), lo = rows[at] ? elev[at] : base.elevation, hi = at > 0 ? elev[at - 1] : lo + (rows[0] ? rows[0].height : 3);
+    const a = dialog("Add Story - Keep Existing Story Elevations", `<fieldset><legend>New Story Data</legend><div class="gu"><span>Elevation of Added Story</span><input id="aeE" type="number" step="any" value="${+((lo + hi) / 2).toFixed(6)}"><span class="un">${u.l}</span></div></fieldset>`,
+      [["OK", a => {
+        const z = fnum(a, "#aeE"), ev = elevs();
+        if (z === undefined || z === null || isNaN(z) || z <= base.elevation || ev.some(e => Math.abs(e - z) < 1e-9)) { formError(a, "Give an elevation above the base, not at a story that is there."); return false; }
+        const top = ev.length ? ev[0] : base.elevation;
+        if (z > top) { rows.unshift({name: next(), height: +(z - top).toFixed(9), similar: "", color: ""}); at = 0; }
+        else {
+          const i = ev.findIndex((e, k) => e > z && (k + 1 >= ev.length ? base.elevation : ev[k + 1]) < z), below = i + 1 < ev.length ? ev[i + 1] : base.elevation;
+          rows[i].height = +(ev[i] - z).toFixed(9); rows.splice(i + 1, 0, {name: next(), height: +(z - below).toFixed(9), similar: "", color: ""}); at = i + 1;
+        }
+        paint();
+      }], ["Cancel"]], {width: 360});
+  };
+  const del = structure => { if (rows.length < 2 || !rows[at]) return; if (!structure) keep = true; rows.splice(at, 1); at = Math.max(0, Math.min(at, rows.length - 1)); paint(); };
+  const copy = () => { const r = rows[at]; if (!r) return; clip = {...r}; try { navigator.clipboard.writeText([r.name, r.height].join("\t")); } catch (e) {} };
+  const paste = () => { const r = rows[at]; if (!r || !clip) return; Object.assign(r, {height: clip.height, master: clip.master, similar: clip.master ? "" : clip.similar, splice: clip.splice, spliceH: clip.spliceH, color: clip.color}); paint(); };
+  q(d, "#stT").oncontextmenu = e => {
+    e.preventDefault(); const tr = e.target.closest("[data-i]"); if (tr) { at = +tr.dataset.i; paint(); }
+    popMenu({getBoundingClientRect: () => ({left: e.clientX, bottom: e.clientY})}, [["Copy", copy, true, null, "Ctrl+C"], ["Paste", paste, !!clip, null, "Ctrl+V"], 0,
+      ["Add Story", [["Keep Existing Story Heights", addHeights], ["Keep Existing Story Elevations", addElevation]]], ["Delete Story", [["Delete  Existing Structure at Story", () => del(true), rows.length > 1], ["Keep  Existing Structure at Story", () => del(false), rows.length > 1]]], 0,
+      ["Set Story Names to Default", () => { rows.slice().reverse().forEach((r, i) => r.name = "Story" + (i + 1)); paint(); }]]);
+  };
+  q(d, "#stRV").onclick = () => act("m:etv:refreshV");
+  paint();
+}
 async function hmStories() {
   const defs = await hmDefs(), u = hmU(), sapS = program === "sap2000";
+  if (program !== "sap2000") return hmEtabsStories();
   let rows = defs.stories.map(s => ({name: s.name, height: s.height, was: s.name, master: !!s.master, similar: s.similar_to || "", splice: !!s.splice, spliceH: s.splice_height || 0, color: s.color || ""})).reverse(), base = {...defs.base};
   const d = dialog(sapS ? "Define Grid System Data - Z Grid Data" : "Story Data", `<div style="display:flex;gap:10px"><div class="scroll" style="max-height:52vh;flex:1"><table class="list hmgrid" id="stT"></table></div>
     <fieldset style="width:170px;margin:0"><legend>Click to:</legend><div style="display:flex;flex-direction:column;gap:6px">
