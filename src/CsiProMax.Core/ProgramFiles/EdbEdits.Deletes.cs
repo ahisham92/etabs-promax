@@ -286,6 +286,11 @@ public sealed partial class EdbEdits
         if (monitors.Any(p => p.Number == number))
             throw Refused($"removing joint {joints[number - 1].Items![JName].Text}, which a load case monitors; ETABS's own delete of such a joint is not proven");
         foreach (var p in monitors) if (p.Number > number) p.Number--;
+        // The link objects' joints move up with the joints (tonight's E2, Ahmed 2026-12-14: CPM-K1's 32 and 33 became
+        // 31 and 32 when joint 31 went); a joint a link stands on does not go.
+        var linkJoints = LinkJoints();
+        if (linkJoints.Any(v => v.Number == number)) throw Refused($"removing joint {joints[number - 1].Items![JName].Text}, which a link stands on");
+        foreach (var v in linkJoints) if (v.Number > number) v.Number--;
         orphanPoints.Add((int)joints[number - 1].Items![JNumber].Number);
         joints.RemoveAt(number - 1);
         // A link's joints are numbered as a frame's (tonight's E3, 2026-12-14: joints after CPM-K4's went down two, and
