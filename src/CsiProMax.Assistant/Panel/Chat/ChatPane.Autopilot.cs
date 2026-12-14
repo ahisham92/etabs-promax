@@ -604,7 +604,7 @@ internal sealed partial class ChatPane
     /// </summary>
     private void AutopilotConnection(AutopilotRun run)
     {
-        if (_probing) return;
+        if (_probing || !_connection.ProbeNow()) return;
         _probing = true;
         var central = _modelKey;
         var s = _s;

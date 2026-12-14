@@ -56,6 +56,9 @@ public static class OlderProgram
         ("User Definition", "User"),                        // Hinge Definitions - Interacting PM2M3, IntSurfType
         ("User Defined", "User"),                           // Hinge Definitions - Fiber PM2M3, FiberOpt
         ("Independent", "Independent of P and V"),          // Hinge Definitions - Parametric, DefOption
+        // ETABS 20.0.0's own tables in the 0.4.114 rerun (Ehab's PC, 2026-12-13, docs/test-reports/0.4.114/RERUN-2026-12-13.md):
+        ("Independent", "Independent of P"),                // Hinge Definitions - Parametric - Steel PM2M3, DefOption
+        ("Create All Sets", "Create All"),                  // Load Pattern Definitions - Auto Wind - ASCE 7-16, ASCECase
     ];
 
     /// <summary>

@@ -694,7 +694,16 @@ public static class ModelOps
             var (nx, ny) = (toX ?? x, toY ?? y);
             if (Math.Abs(nx - x) <= ModelEdit.Tolerance && Math.Abs(ny - y) <= ModelEdit.Tolerance) continue;
             var objs = At(m, story, x, y);
-            if (objs.Count == 0) { var p = m.PointAt(x, y); var g = m.PointAssigns.Find(a => a.Point == p.Name && a.Story == story); if (g is null) continue; var q = m.PointAt(nx, ny); g.Point = q.Name; n++; continue; }
+            // A place with no object: only a joint the model has there moves. The plan point is looked for, not made: a
+            // point made at a place with no joint was a change to the model that SAP2000's file has no place for (0.4.115
+            // every-command test, align_joints on P01 and D19011: silent drop).
+            if (objs.Count == 0)
+            {
+                var p = m.Points.Find(pp => pp.Below == 0 && Math.Abs(pp.X - x) <= ModelEdit.Tolerance && Math.Abs(pp.Y - y) <= ModelEdit.Tolerance);
+                var g = p is null ? null : m.PointAssigns.Find(a => a.Point == p.Name && a.Story == story);
+                if (g is null) continue;
+                var q = m.PointAt(nx, ny); g.Point = q.Name; n++; continue;
+            }
             foreach (var o in objs) Reshape(m, o, x, y, nx, ny);
             // The joint's own assignments on that story (a support, a load, a spring) go with it.
             var from = m.PointAt(x, y).Name; var dest = m.PointAt(nx, ny).Name;

@@ -37,6 +37,22 @@ static class AnalysisTests
 
     public static IEnumerable<(string Name, Action Body)> All()
     {
+        yield return ("analysis: options a function's form has not got are refused, and a load replaced by the same keeps its place (0.4.115 every-option test)", () =>
+        {
+            var link = Frame(); var m = link.Model;
+            var code = new { name = "RS", kind = "spectrum", from = "code", code = "ASCE 7-16", values = new { Ss = "1.0", S1 = "0.4", SiteClass = "D" } };
+            Run(link, "define_function", code);
+            Refused(link, "define_function", new { code.name, code.kind, code.from, code.code, code.values, ramp_time = 1 }, "ramp or sawtooth");
+            Refused(link, "define_function", new { code.name, code.kind, code.from, code.code, code.values, max_time = 1 }, "ramp function only");
+            Refused(link, "define_function", new { code.name, code.kind, code.from, code.code, code.values, units = "Hz" }, "power spectral density");
+            Refused(link, "define_function", new { code.name, code.kind, code.from, code.code, code.values, sap_points = new[] { new[] { 1.0, 1.0 } } }, "sap_table");
+            var beam = Beam(m);
+            Run(link, "assign_object_loads", new { kind = "frame_temperature", pattern = "Dead", objects = new[] { beam }, values = new { temperature = 20 } });
+            Run(link, "assign_object_loads", new { kind = "frame_uniform", pattern = "Dead", objects = new[] { beam }, values = new { value = 2 }, how = "add" });
+            var before = string.Join("\n", m.LineLoads.Select(l => l.Object + " " + string.Join(" ", l.Tokens)));
+            Run(link, "assign_object_loads", new { kind = "frame_temperature", pattern = "Dead", objects = new[] { beam }, values = new { temperature = 20 }, how = "replace" });
+            Check(string.Join("\n", m.LineLoads.Select(l => l.Object + " " + string.Join(" ", l.Tokens))) == before, "the same temperature put in its own place");
+        });
         yield return ("analysis: deleting a shell or frame section takes its rows in the program's kept tables with it", () =>
         {
             // SAP2000 every-command test, 2026-12-06: the deleted CPM-S170's time-dependent and design rows stayed, so the
