@@ -75,7 +75,9 @@ public static class F2kRebuild
     {
         var file = CsiTableText.Parse(f2kText);
         var program = e.Program.Name;
-        return (JsonObject)e.Raw("import the file's tables", m =>
+        var staged = new List<Staged>();
+        object? before = null;
+        var result = (JsonObject)e.Raw("import the file's tables", m =>
         {
             int n = 0; string[] keys = [], names = []; int[] import = []; bool[] empty = [];
             var listed = Convert.ToInt32(m.DatabaseTables.GetAllTables(ref n, ref keys, ref names, ref import, ref empty));
@@ -83,7 +85,6 @@ public static class F2kRebuild
             keys ??= []; import ??= [];
             var byName = new Dictionary<string, (string Key, int Import)>(StringComparer.OrdinalIgnoreCase);
             for (var i = 0; i < keys.Length; i++) byName.TryAdd(keys[i] ?? "", (keys[i] ?? "", i < import.Length ? import[i] : 0));
-            var staged = new List<(string Key, string[] Fields, int Rows, string[] Data)>();
             var sent = new JsonArray(); var notThere = new JsonArray(); var notImported = new JsonArray(); var leftOut = new JsonArray();
             try { m.DatabaseTables.CancelTableEditing(); } catch { /* nothing staged */ }
             foreach (var (table, rows) in file)
@@ -109,42 +110,118 @@ public static class F2kRebuild
                 var answer = Convert.ToInt32(m.DatabaseTables.SetTableForEditingArray(have.Key, ref version, ref fields, rows.Count, ref data));
                 if (answer != 0) { notImported.Add($"{have.Key} (SetTableForEditingArray answered {answer})"); continue; }
                 sent.Add($"{have.Key} ({rows.Count})");
-                staged.Add((have.Key, fields, rows.Count, data));
+                staged.Add(new Staged(have.Key, fields, rows.Count, data));
             }
             int fatal = 0, errors = 0, warnings = 0, info = 0; string log = "";
-            var before = EditableTables.PresentUnits(m);
+            before = EditableTables.PresentUnits(m);
             var applied = sent.Count == 0 ? -1 : Convert.ToInt32(m.DatabaseTables.ApplyEditedTables(true, ref fatal, ref errors, ref warnings, ref info, ref log));
             EditableTables.KeepUnits(m, before);
             if (applied != 0) try { m.DatabaseTables.CancelTableEditing(); } catch { /* nothing more to undo */ }
-            // SAFE 22.7 answered 1 to the one apply of every table, with no error counted and so nothing came in
-            // (colleague's SAFE field test, 0.4.110, 2026-12-05): the tables then go in one at a time, in the file's
-            // order, so one table the program refuses no longer keeps the others out, and the refused one is named.
-            JsonArray? oneByOne = null;
-            if (applied > 0 && staged.Count > 1)
-            {
-                oneByOne = new JsonArray();
-                foreach (var (key, fields, count, data) in staged)
-                {
-                    int version = 0, f2 = 0, e2 = 0, w2 = 0, i2 = 0; string log2 = "";
-                    var f = fields; var d = data;
-                    var set = Convert.ToInt32(m.DatabaseTables.SetTableForEditingArray(key, ref version, ref f, count, ref d));
-                    var one = set != 0 ? set : Convert.ToInt32(m.DatabaseTables.ApplyEditedTables(true, ref f2, ref e2, ref w2, ref i2, ref log2));
-                    EditableTables.KeepUnits(m, before);
-                    if (one != 0 || f2 > 0 || e2 > 0)
-                    {
-                        try { m.DatabaseTables.CancelTableEditing(); } catch { /* nothing more to undo */ }
-                        oneByOne.Add($"{key}: refused ({(set != 0 ? "SetTableForEditingArray" : "ApplyEditedTables")} answered {one}, {e2} errors) {EditableTables.LogCut(log2 ?? "", 200)}".TrimEnd());
-                    }
-                }
-            }
             return new JsonObject
             {
-                ["one_by_one_refused"] = oneByOne,
                 ["applied"] = applied, ["fatal"] = fatal, ["errors"] = errors, ["warnings"] = warnings,
                 ["tables"] = sent, ["not_in_program"] = notThere, ["not_importable"] = notImported, ["fields_left_out"] = leftOut,
                 ["log"] = EditableTables.LogCut(log ?? "", 1500),
             };
         })!;
+        // SAFE 22.7 answered 1 to the one apply of every table, with no error counted and so nothing came in
+        // (colleague's SAFE field test, 0.4.110, 2026-12-05): the tables then go in again in parts, so one table the
+        // program refuses no longer keeps the others out, and the refused one is named. Not on SAFE 20 (see
+        // NoTableFallback): there the API build that follows puts the model in.
+        var answered = (int?)result["applied"] ?? 0;
+        if (answered > 0 && staged.Count > 1)
+        {
+            var programVersion = OlderProgram.VersionOf(e);
+            if (NoTableFallback(e.Program, programVersion))
+                result["one_by_one_skipped"] = $"{program} {programVersion} answered {answered} to the one apply: its tables are not put in again in parts (about a minute an apply on SAFE 20.1, Ehab 2026-12-14); the model is built through the API.";
+            else
+            {
+                var refused = ApplyInParts(e, "import the file's tables", staged, before, wholeRefused: true, out var applies);
+                result["one_by_one_refused"] = new JsonArray(refused.Select(x => (JsonNode?)x).ToArray());
+                result["one_by_one_applies"] = applies;
+            }
+        }
+        return result;
+    }
+
+    /// <summary>A table set for editing (SetTableForEditingArray's arguments), so it can be set again.</summary>
+    internal sealed record Staged(string Key, string[] Fields, int Rows, string[] Data);
+
+    /// <summary>
+    /// True when a refused one apply of the file's tables is not tried again in parts. SAFE 20.1 answered 1 to the
+    /// one apply at once, with no error counted and nothing in, and the API build then made the model (Ehab's field
+    /// test, 0.4.109, 2026-12-05). With the parts added for SAFE 22.7 in 0.4.110 it applied the field test's 75 tables
+    /// one at a time, about a minute each, and never came back within the 10-minute limit (Ehab, 7, 8 and
+    /// 14 December, gap F10). Only SAFE 20 is known to answer so; SAFE 21 is not measured and keeps the parts.
+    /// </summary>
+    internal static bool NoTableFallback(CsiProgram program, string version) =>
+        program.Key == CsiProgram.Safe.Key && Major(version) == 20;
+
+    private static int Major(string version)
+    {
+        var digits = new string(version.Trim().TakeWhile(char.IsDigit).ToArray());
+        return int.TryParse(digits, out var m) ? m : -1;
+    }
+
+    /// <summary>
+    /// Applies the staged tables in parts: the whole set, and when the program refuses it, each half again, down to the
+    /// one table it refuses, which is named. All going in costs one apply; one refused table about 2·log2(n). Each apply
+    /// is a call of its own, so the time limit (the program's 10 minutes for an import) is per apply and the whole grows
+    /// with the number of tables: SAFE 20.1 takes about a minute an apply (Ehab 2026-12-14, F10).
+    /// <paramref name="wholeRefused"/>: the whole set was already applied and refused, so its halves come first.
+    /// </summary>
+    internal static List<string> ApplyInParts(ICsiLink e, string what, IReadOnlyList<Staged> staged, object? before, bool wholeRefused, out int applies)
+    {
+        var count = 0;
+        var refused = InParts(staged, part =>
+        {
+            count++;
+            return (string?)e.Raw($"{what} ({part.Count} of {staged.Count}, apply {count})", m =>
+            {
+                try { m.DatabaseTables.CancelTableEditing(); } catch { /* nothing staged */ }
+                foreach (var t in part)
+                {
+                    int version = 0; var f = t.Fields; var d = t.Data;
+                    var set = Convert.ToInt32(m.DatabaseTables.SetTableForEditingArray(t.Key, ref version, ref f, t.Rows, ref d));
+                    if (set != 0)
+                    {
+                        try { m.DatabaseTables.CancelTableEditing(); } catch { /* nothing more to undo */ }
+                        return $"refused (SetTableForEditingArray answered {set} for {t.Key})";
+                    }
+                }
+                int fatal = 0, errors = 0, warnings = 0, info = 0; string log = "";
+                var one = Convert.ToInt32(m.DatabaseTables.ApplyEditedTables(true, ref fatal, ref errors, ref warnings, ref info, ref log));
+                EditableTables.KeepUnits(m, before);
+                if (one == 0 && fatal == 0 && errors == 0) return null;
+                try { m.DatabaseTables.CancelTableEditing(); } catch { /* nothing more to undo */ }
+                return $"refused (ApplyEditedTables answered {one}, {errors} errors) {EditableTables.LogCut(log ?? "", 200)}".TrimEnd();
+            });
+        }, wholeRefused);
+        applies = count;
+        return refused.Select(r => $"{r.Item.Key}: {r.Why}").ToList();
+    }
+
+    /// <summary>
+    /// The parts <see cref="ApplyInParts"/> tries, as plain data: <paramref name="apply"/> gives null when a part goes
+    /// in, or why not. A refused part is halved until the one item it refuses, which comes back with its reason, in
+    /// the items' order.
+    /// </summary>
+    internal static List<(T Item, string Why)> InParts<T>(IReadOnlyList<T> items, Func<IReadOnlyList<T>, string?> apply, bool wholeRefused = false)
+    {
+        var refused = new List<(T, string)>();
+        void Try(IReadOnlyList<T> part, string? knownWhy)
+        {
+            if (part.Count == 0) return;
+            var why = knownWhy ?? apply(part);
+            if (why is null) return;
+            if (part.Count == 1) { refused.Add((part[0], why)); return; }
+            var half = part.Count / 2;
+            Try(part.Take(half).ToList(), null);
+            Try(part.Skip(half).ToList(), null);
+        }
+        if (wholeRefused && items.Count > 1) Try(items, "refused as a whole");
+        else Try(items, null);
+        return refused;
     }
 
     /// <summary>The file's tables <see cref="Build"/> makes through the API (and <see cref="BuildStrips"/> through SAFE's strip
@@ -219,7 +296,7 @@ public static class F2kRebuild
         row.GetValueOrDefault("Object Type") is { } type && (type.Equals("Point", StringComparison.OrdinalIgnoreCase) || type.Equals("Joint", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
-    /// After <see cref="Build"/>, the file's other tables (<see cref="PlanRest"/>) go in one at a time, in the file's
+    /// After <see cref="Build"/>, the file's other tables (<see cref="PlanRest"/>) go in, in parts (<see cref="ApplyInParts"/>), in the file's
     /// order: grids, load cases, mass source, analysis and design options, preferences, overwrites, the frames' and
     /// floors' own assignments, joint loads... Each table the program refuses is named with its log, each it has no such
     /// table for or does not import is left to it, and what cannot be placed is named (Ehab 2026-12-07).
@@ -228,7 +305,9 @@ public static class F2kRebuild
     {
         var plan = PlanRest(f2kText, e.Points());
         var program = e.Program.Name;
-        return (JsonObject)e.Raw("put in the file's other tables", m =>
+        var staged = new List<Staged>();
+        object? before = null;
+        var result = (JsonObject)e.Raw("put in the file's other tables", m =>
         {
             int n = 0; string[] keys = [], names = []; int[] import = []; bool[] empty = [];
             var listed = Convert.ToInt32(m.DatabaseTables.GetAllTables(ref n, ref keys, ref names, ref import, ref empty));
@@ -236,9 +315,8 @@ public static class F2kRebuild
             keys ??= []; import ??= [];
             var byName = new Dictionary<string, (string Key, int Import)>(StringComparer.OrdinalIgnoreCase);
             for (var i = 0; i < keys.Length; i++) byName.TryAdd(keys[i] ?? "", (keys[i] ?? "", i < import.Length ? import[i] : 0));
-            var taken = new JsonArray(); var refused = new JsonArray(); var leftOut = new JsonArray(); var notThere = new JsonArray();
-            var before = EditableTables.PresentUnits(m);
-            try { m.DatabaseTables.CancelTableEditing(); } catch { /* nothing staged */ }
+            var refused = new JsonArray(); var leftOut = new JsonArray(); var notThere = new JsonArray();
+            before = EditableTables.PresentUnits(m);
             foreach (var (table, rows) in plan.Tables)
             {
                 // A table the program has not, or does not import (its own summaries and lists), is its own to make.
@@ -255,23 +333,24 @@ public static class F2kRebuild
                 if (map.Count == 0) { refused.Add($"{have.Key}: {program} has none of its fields"); continue; }
                 var fields = map.Select(x => x.To).ToArray();
                 var data = rows.SelectMany(r => map.Select(x => r.GetValueOrDefault(x.From) ?? "")).ToArray();
-                int fatal = 0, errors = 0, warnings = 0, info = 0; string log = "";
-                var set = Convert.ToInt32(m.DatabaseTables.SetTableForEditingArray(have.Key, ref version, ref fields, rows.Count, ref data));
-                var applied = set != 0 ? set : Convert.ToInt32(m.DatabaseTables.ApplyEditedTables(true, ref fatal, ref errors, ref warnings, ref info, ref log));
-                EditableTables.KeepUnits(m, before);
-                if (applied != 0 || fatal > 0 || errors > 0)
-                {
-                    try { m.DatabaseTables.CancelTableEditing(); } catch { /* nothing more to undo */ }
-                    refused.Add($"{have.Key}: refused ({(set != 0 ? "SetTableForEditingArray" : "ApplyEditedTables")} answered {applied}, {errors} errors) {EditableTables.LogCut(log ?? "", 200)}".TrimEnd());
-                }
-                else taken.Add($"{have.Key} ({rows.Count})");
+                staged.Add(new Staged(have.Key, fields, rows.Count, data));
             }
             return new JsonObject
             {
-                ["taken"] = taken, ["refused"] = refused, ["not_taken"] = new JsonArray(plan.NotTaken.Select(x => (JsonNode)x).ToArray()),
+                ["taken"] = new JsonArray(), ["refused"] = refused, ["not_taken"] = new JsonArray(plan.NotTaken.Select(x => (JsonNode)x).ToArray()),
                 ["not_in_program"] = notThere, ["fields_left_out"] = leftOut,
             };
         })!;
+        // The tables go in in parts, not one at a time: one apply when the program takes them all, and each refused one
+        // still named with its log. One at a time, SAFE 20.1 takes about a minute an apply (Ehab 2026-12-14, F10).
+        var notIn = ApplyInParts(e, "import the file's other tables", staged, before, wholeRefused: false, out var applies);
+        var refusedKeys = new HashSet<string>(notIn.Select(r => r[..r.IndexOf(": ", StringComparison.Ordinal)]), StringComparer.OrdinalIgnoreCase);
+        var taken = (JsonArray)result["taken"]!;
+        foreach (var t in staged.Where(t => !refusedKeys.Contains(t.Key))) taken.Add($"{t.Key} ({t.Rows})");
+        var refusedAll = (JsonArray)result["refused"]!;
+        foreach (var r in notIn) refusedAll.Add(r);
+        result["applies"] = applies;
+        return result;
     }
 
     /// <summary>

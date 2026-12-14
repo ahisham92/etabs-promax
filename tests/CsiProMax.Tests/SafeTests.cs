@@ -67,6 +67,38 @@ static class SafeTests
 
     public static IEnumerable<(string Name, Action Body)> All()
     {
+        yield return ("SAFE 20.1 F10 (Ehab 2026-12-14): no table-by-table import after a refused one apply; elsewhere the tables go in by halves", () =>
+        {
+            // SAFE 20.1 answered 1 to the one apply and the API build made the model (5 December); with the 22.7 fallback
+            // it applied 75 tables one at a time, a minute each, past the 10-minute limit (7, 8 and 14 December).
+            Check(F2kRebuild.NoTableFallback(CsiProgram.Safe, "20.1.0"), "SAFE 20.1: no fallback");
+            Check(F2kRebuild.NoTableFallback(CsiProgram.Safe, "20.0.0 Release"), "SAFE 20.0: no fallback");
+            Check(!F2kRebuild.NoTableFallback(CsiProgram.Safe, "22.7.0"), "SAFE 22.7 keeps it (0.4.110)");
+            Check(!F2kRebuild.NoTableFallback(CsiProgram.Safe, "21.0.0"), "SAFE 21 is not measured: keeps it");
+            Check(!F2kRebuild.NoTableFallback(CsiProgram.Safe, ""), "an unknown version keeps it");
+            Check(!F2kRebuild.NoTableFallback(CsiProgram.Etabs, "20.1.0"), "ETABS 20 is not SAFE");
+
+            var tables = Enumerable.Range(0, 75).Select(i => "T" + i).ToList();
+            var applies = 0;
+            Func<IReadOnlyList<string>, string?> refuses(params string[] bad) => part => { applies++; return part.Any(bad.Contains) ? "refused" : null; };
+            Equal(0, F2kRebuild.InParts(tables, refuses()).Count, "all go in");
+            Equal(1, applies, "all going in is one apply");
+
+            applies = 0;
+            var one = F2kRebuild.InParts(tables, refuses("T40"), wholeRefused: true);
+            Equal("T40", string.Join(",", one.Select(r => r.Item)), "the one refused table is named");
+            Check(applies <= 2 * (int)Math.Ceiling(Math.Log2(75)), $"one refused table of 75 takes about 2·log2(n) applies, not 75 ({applies})");
+
+            applies = 0;
+            var two = F2kRebuild.InParts(tables, refuses("T3", "T70"), wholeRefused: true);
+            Equal("T3,T70", string.Join(",", two.Select(r => r.Item)), "refused tables in the file's order");
+            Check(applies < 30, $"two refused tables: {applies} applies");
+
+            var rebuild = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Safe/F2kRebuild.cs"));
+            Check(rebuild.Contains("if (NoTableFallback(e.Program, programVersion))") && rebuild.Contains("one_by_one_skipped"), "ImportTables skips the parts on SAFE 20 and says so");
+            Check(rebuild.Contains("e.Raw($\"{what} ({part.Count} of {staged.Count}, apply {count})\""), "each apply is a call of its own, so the time limit grows with the applies");
+            Check(rebuild.Contains("ApplyInParts(e, \"import the file's other tables\", staged, before, wholeRefused: false"), "the other tables after the API build go in by parts too");
+        });
         yield return ("SAFE 20.1 Ehab 2026-12-05: after the API build the file's other tables go in, a joint's or group's point by where it is, and what cannot is named", () =>
         {
             var text = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "samples", "safe-RC-PN-v20.f2k"));

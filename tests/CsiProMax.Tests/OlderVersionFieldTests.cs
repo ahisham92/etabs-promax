@@ -145,7 +145,7 @@ static class OlderVersionFieldTests
             var rebuild = File.ReadAllText(Path.Combine(root, "src/CsiProMax.Assistant/Safe/F2kRebuild.cs"));
             Check(story.Contains("public static string Datum(dynamic m, double level)") && story.Contains("\"modeldatum\"") && story.Contains("\"griddefinitionsgeneral\""), "SafeStory.Datum sets the grid's Model Datum, the table taken from the program's list");
             Check(scratch.Contains("SafeStory.Datum(m, level.Value)"), "the blank SAFE model takes the datum after its story");
-            Check(rebuild.Contains("one_by_one_refused") && rebuild.Contains("staged.Add((have.Key, fields, rows.Count, data))"), "a refused one apply goes again table by table");
+            Check(rebuild.Contains("one_by_one_refused") && rebuild.Contains("staged.Add(new Staged(have.Key, fields, rows.Count, data))") && rebuild.Contains("ApplyInParts(e, \"import the file's tables\", staged, before, wholeRefused: true"), "a refused one apply goes again in parts");
             Check(scratch.Contains("F2kRebuild.ImportVerdict(tables)"), "the floor failure carries the import's verdict, not the table list");
             var tables = new System.Text.Json.Nodes.JsonObject
             {
