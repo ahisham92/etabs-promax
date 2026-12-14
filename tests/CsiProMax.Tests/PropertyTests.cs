@@ -382,7 +382,8 @@ static class PropertyTests
             var tables = CsiProMax.CsiTables.CsiTableText.Parse(s2k.Text);
             Check(tables["FRAME SECTION PROPERTIES 01 - GENERAL"].All(r => r["Shape"] != "Pipe" || double.Parse(r["tw"], System.Globalization.CultureInfo.InvariantCulture) > 0), "a pipe's wall goes in tw (tw cannot be zero)");
             Check(tables["LINK PROPERTY DEFINITIONS 02 - LINEAR"].All(r => r["Link"] != "L-ISO"), "only linear links in 02 - Linear: " + string.Join(",", tables["LINK PROPERTY DEFINITIONS 02 - LINEAR"].Select(r => r["Link"])));
-            Check(s2k.Notes.Any(n => n.Contains("L-ISO")), "the isolator's stiffness is named in a note");
+            // Since the P1 save (2026-12-14) a rubber isolator's effective stiffness goes in its own table, 07 - Rubber Isolator.
+            Check(tables["LINK PROPERTY DEFINITIONS 07 - RUBBER ISOLATOR"].Any(r => r["Link"] == "L-ISO" && r["DOF"] == "U1" && r["TransKE"] == "1000" && r["NonLinear"] == "No"), "the isolator's stiffness is in 07 - Rubber Isolator");
             Check(tables["FRAME HINGE ASSIGNS 04 - AUTO FEMA 356 - CONCRETE BEAM"].All(r => !r.ContainsKey("BeyondE")), "no BeyondE value SAP2000 does not know");
             Check(tables["FRAME LOADS - TEMPERATURE"].Single()["Temp"] == "25", "the temperature is in Temp");
             Check(tables["CASE - MODAL HISTORY 1 - GENERAL"].Single() is var th && th["HistoryType"] == "Transient" && !th.ContainsKey("ModalCase") && !th.ContainsKey("Motion"), "the modal history has its HistoryType, and no ModalCase or Motion");
