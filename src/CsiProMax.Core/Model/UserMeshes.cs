@@ -14,9 +14,10 @@ public static class UserMeshes
 
     /// <summary>The floors named (one story, sharing edges, one outline round them all) become one floor with their own
     /// shapes as its user mesh. It keeps the first floor's section and assignments; the floors' loads must be the same.</summary>
-    public static string Merge(StructuralModel m, IReadOnlyList<(string Label, string Story)> floors)
+    public static string Merge(StructuralModel m, IReadOnlyList<(string Label, string Story)> floors, bool one = false)
     {
-        if (floors.Count < 2) throw new ArgumentException("Select two floors or more to merge into one with a user mesh.");
+        // Draw > Import User Mesh as Shell Object makes a user mesh of one quad too (UM1, ETABS 23.2 Ultimate 2026-12-14).
+        if (floors.Count < (one ? 1 : 2)) throw new ArgumentException("Select two floors or more to merge into one with a user mesh.");
         var story = floors[0].Story;
         if (floors.Any(f => f.Story != story)) throw new ArgumentException("The floors to merge are on one story.");
         var shapes = Physical.Areas(m).Where(a => a.Story == story).ToList();

@@ -95,8 +95,9 @@ public static class EtabsObjectTools
             """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"points":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"delete":{"type":"boolean"}}}""",
             Ask.Changes, SetElevation, a => $"Developed elevation {a.Text("name")}"),
         new("user_mesh",
-            "Edit > Edit Shells: 'merge' (Merge Shells to Create User Mesh: the floors named, on one story and sharing edges, become one floor whose user mesh is those floors), 'explode' (Explode User Mesh to Shells: each element of the floor's user mesh becomes a floor) or 'remove' (Remove User Mesh From Shell Object).",
-            "{\"type\":\"object\",\"required\":[\"action\",\"objects\"],\"properties\":{\"action\":{\"type\":\"string\",\"enum\":[\"merge\",\"explode\",\"remove\"]},\"objects\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"Floors as label@story.\"}}}",
+            "Edit > Edit Shells: 'merge' (Merge Shells to Create User Mesh: the floors named, on one story and sharing edges, become one floor whose user mesh is those floors), 'explode' (Explode User Mesh to Shells: each element of the floor's user mesh becomes a floor) or 'remove' (Remove User Mesh From Shell Object). " +
+            "'import' is Draw > Import User Mesh as Shell Object: faces (each [[x, y, z], ...] of 3 or 4 corners, on one story level, sharing edges) become one floor of the section whose user mesh they are, at the top insertion point and on no diaphragm.",
+            "{\"type\":\"object\",\"required\":[\"action\"],\"properties\":{\"action\":{\"type\":\"string\",\"enum\":[\"merge\",\"explode\",\"remove\",\"import\"]},\"objects\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"Floors as label@story.\"},\"faces\":{\"type\":\"array\",\"items\":{\"type\":\"array\",\"items\":{\"type\":\"array\",\"items\":{\"type\":\"number\"}}}},\"section\":{\"type\":\"string\"}}}",
             Ask.Changes, UserMeshTool, a => $"{a.Text("action")} user mesh of {a.Texts("objects").Count} floors"),
         new("wall_stack_shapes",
             "Draw > Draw Wall Stacks: the New Wall Stack form's shapes (key, number, Name) with their Layout Data fields (symbol, label, default, unit: m, mm, a count or yes/no), and each shape's walls in its own axes ([x1, y1, x2, y2] in m from the stack's origin, the thickness in mm, and for a panel over an opening the opening's height in m). With 'shape' and 'fields', the walls of that shape so dimensioned.",
@@ -396,9 +397,19 @@ public static class EtabsObjectTools
     private static JsonNode UserMeshTool(JsonElement a, ICsiLink e)
     {
         var link = Offline(e);
+        var action = a.Need("action");
+        if (action == "import")
+        {
+            // ETABS 23.2 Ultimate's UM1 (2026-12-14): the DXF's faces became one floor F2 of the chosen slab, TOP, no diaphragm,
+            // with AREAUSERMESH points and quads.
+            var section = a.Need("section");
+            if (!link.Model.ShellSections.Exists(s => s.Name == section)) throw new ToolInputException($"There is no slab section '{section}'.");
+            var faces = a.Items("faces").Select(f => f.EnumerateArray().Select(c => c.GetArrayLength() == 3 ? new Xyz(c[0].GetDouble(), c[1].GetDouble(), c[2].GetDouble()) : throw new ToolInputException("Each corner is [x, y, z].")).ToList()).ToList();
+            if (faces.Count == 0 || faces.Any(f => f.Count is < 3 or > 4)) throw new ToolInputException("Give faces of three or four corners.");
+            return Core(() => link.Edit(m => (JsonNode)new JsonObject { ["floor"] = UserMeshes.Merge(m, faces.Select(f => { var x = m.AddArea(f, section, null); return (x.Label, x.Story); }).ToList(), one: true) }));
+        }
         var objects = a.Texts("objects").Select(LabelAt).ToList();
         if (objects.Count == 0) throw new ToolInputException("Select floors first.");
-        var action = a.Need("action");
         return Core(() => link.Edit(m => action switch
         {
             "merge" => (JsonNode)new JsonObject { ["floor"] = UserMeshes.Merge(m, objects) },
