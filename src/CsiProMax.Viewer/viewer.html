@@ -29917,7 +29917,7 @@ function etiTabOptions(edit) {
   const grey = (k, v) => edit && (k === "objName" || k === "otherName") && v !== "replace";
   const rb = (k, v, text, w) => `<label${w ? ` style="width:${w}px"` : ""}><input type="radio" name="io_${k}" value="${v}"${o[k] === v ? " checked" : ""}${grey(k, v) ? " disabled" : ""}>${text}</label>`;
   const num = (k, v) => `<input class="num" data-io="${k}" value="${esc(String(v))}">`;
-  const d = dialog("Tabular Database Import Options - " + (edit ? "Interactive Editing" : "Add to Existing Model"), `<div class="eti">
+  const d = dialog("Tabular Database Import Options - Add to Existing Model", `<div class="eti">
     <div class="etiTabs"><div data-row="a">${edit ? `<button data-pg="del">Items Deleted from Database</button>` : `<button data-pg="xf">Coordinate Transformation</button>`}</div>
       <div data-row="b"><button data-pg="msg" class="on">Message Control</button><button data-pg="name">Items with Same Name</button><button data-pg="loc">Items in Same Location</button></div></div>
     <div class="etiPg on" data-pg="msg">
@@ -29961,7 +29961,7 @@ function etiTabOptions(edit) {
     const tabs = q(d, ".etiTabs"), row = q(d, `.etiTabs button[data-pg="${pg}"]`).parentElement; tabs.appendChild(row);
   };
   d.querySelectorAll(".etiTabs button").forEach(b => b.onclick = () => show(b.dataset.pg));
-  if (edit) show("msg");
+  if (edit) { show("msg"); q(d, ".dt b").textContent = "Tabular Database Import Options - Interactive Editing"; }
   const reset = keys => { const z = edit ? etiEditDefaults() : etiTabDefaults(); for (const k of keys) { const c = d.querySelector(`[data-io="${k}"]`); if (c) { if (c.type === "checkbox") c.checked = z[k]; else c.value = z[k]; } d.querySelectorAll(`[name="io_${k}"]`).forEach(r => r.checked = r.value === z[k]); } };
   q(d, "#ioTab").onclick = () => reset(pages[q(d, ".etiTabs button.on").dataset.pg]);
   q(d, "#ioAll").onclick = () => reset(Object.values(pages).flat());
@@ -32446,8 +32446,10 @@ function snapAt(p, x, y) {
   // The fine grid.
   const fine = (+snapOpt.fineM || 0) * perM();
   if (snapOpt.fine && fine > 0) { const q = [Math.round(raw[0] / fine) * fine, Math.round(raw[1] / fine) * fine]; if (px(q) <= tolPx) return round({q, what: "fine grid"}); }
-  // From the last point: lengths at the increments, angles at the increment.
-  if (last && (snapOpt.incIn || snapOpt.incMm || snapOpt.incDeg)) {
+  // From the last point: lengths at the increments, angles at the increment. UNVERIFIED (asked of the capture thread):
+  // ETABS ticks the increments by default (picture Draw/Snap Options) and uses them with its drafting helper; the Engine
+  // takes them with Intelligent Snaps on, so a plain click stays where it was clicked.
+  if (last && snapOpt.smart && (snapOpt.incIn || snapOpt.incMm || snapOpt.incDeg)) {
     const v = sub2(raw, last); let len = Math.hypot(v[0], v[1]), ang = Math.atan2(v[1], v[0]);
     const step = parseFloat(String(snapOpt.deg)); if (snapOpt.incDeg && step > 0) ang = Math.round(ang * 180 / Math.PI / step) * step * Math.PI / 180;
     const incs = [...(snapOpt.incIn ? String(snapOpt.lenIn).split(";").map(n => +n / 39.37008 * perM()) : []), ...(snapOpt.incMm ? String(snapOpt.lenMm).split(";").map(n => +n / 1000 * perM()) : [])].filter(n => n > 0);
@@ -32604,7 +32606,7 @@ function drawEnter(p) {
   if (hm.chain.length < 3) return hmSay("A floor or wall has three corners at least: click another, then Enter.", true);
   floorClose(p);
 }
-// ---- The draft helper: ETABS's "L,theta edit box" (Snap Options' Move Draft Helper Controls with Mouse) ----
+// ---- The draft helper: ETABS's "L,theta edit box" ----
 // While a line is drawn in a plan, a box at the view's lower left corner (by the pointer, with that option) shows the
 // length and angle from the last point to the pointer. Typing a number starts an entry in it: "L, θ" (θ in degrees
 // from global X, counterclockwise; L alone keeps the angle shown), and Enter places the next point exactly there; Esc
