@@ -28741,6 +28741,8 @@ async function etfDo(a) {
   // Each part of the menu has its own block below: Import (i:), the newer Export items (x:), Create Report (r:),
   // Capture Picture (c:), and Project Information, Comments and Log, Show Input/Output.
   if (a.startsWith("i:")) return etfImport(a.slice(2));
+  if (a === "x:cis2") return etfCis2();
+  if (a === "x:sdnf") return etfSdnf();
   if (a.startsWith("x:")) return etfExportMore(a.slice(2));
   if (a.startsWith("r:")) return etfReport(a.slice(2));
   if (a.startsWith("c:")) return etfCapture(a.slice(2));
@@ -28791,8 +28793,13 @@ async function etfExit() {
 // ==== etf block: Import (pictures 01, 40-69b) ====
 async function etfImport(kind) { if (kind === "xlsx") return hmTablesIn(); hmSay("File > Import: this ETABS form is not in the Engine yet (" + kind + ").", true); }
 
-// ==== etf block: Export, the items ETABS 23.2 has beyond the first ones (pictures 73-79, A0-AE, AM, AN) ====
+// ==== etf block: Export, the items ETABS 23.2 has beyond the first ones (pictures 73-79, AM, AN) ====
 async function etfExportMore(kind) { hmSay("File > Export: this ETABS form is not in the Engine yet (" + kind + ").", true); }
+
+// ==== etf block: Export > CIS/2 STEP and Steel Detailing Neutral File (pictures A0-AE) ====
+async function etfCis2() { hmSay("File > Export > CIS/2 STEP File: this ETABS form is not in the Engine yet.", true); }
+
+async function etfSdnf() { hmSay("File > Export > Steel Detailing Neutral File: this ETABS form is not in the Engine yet.", true); }
 
 // ==== etf block: Create Report (pictures B0-BK) ====
 async function etfReport(kind) { hmSay("File > Create Report: this ETABS form is not in the Engine yet (" + kind + ").", true); }
