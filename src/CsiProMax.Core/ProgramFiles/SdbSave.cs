@@ -97,7 +97,7 @@ public static partial class SdbSave
             now.GetValueOrDefault(t)?.RemoveAll(r => curved.Contains(S(r, "Frame")));
     }
 
-    public static long? ShapeCode(string shape) => shape switch { "I/Wide Flange" => 1, "Channel" => 2, "Tee" => 3, "Angle" => 4, "Box/Tube" => 6, "Pipe" => 7, "General" => 10, _ => null };
+    public static long? ShapeCode(string shape) => shape switch { "I/Wide Flange" => 1, "Box/Tube" => 6, "Pipe" => 7, "General" => 10, _ => null };
 
     /// <summary>The record fields of a new I, tube, pipe or General section from its row (SdbEdits.AddShapedSection): the
     /// steel shapes' properties worked out from their sizes, a General's taken as the row gives them. Null when the sizes
@@ -116,7 +116,6 @@ public static partial class SdbSave
         }
         if (V("FilletRadius") > 0) return null;
         double d = V("t3"), b = V("t2"), tf = V("tf"), tw = V("tw"), bb = V("t2b") > 0 ? V("t2b") : b, tfb = V("tfb") > 0 ? V("tfb") : tf;
-        if (code is 2 or 3 or 4) return OpenShapeFields(code, d, b, tf, tw);
         var word = code switch { 1 => "I/Wide Flange", 6 => "Box/Tube", _ => "Pipe" };
         var dims = new Dictionary<string, double> { ["D"] = d, ["B"] = b, ["TF"] = tf, ["TW"] = tw, ["BBOTTOM"] = bb, ["TFBOTTOM"] = tfb };
         if (CsiProMax.S2k.S2kWriter.PropsOf(word, dims) is not { } p) return null;
@@ -133,71 +132,6 @@ public static partial class SdbSave
         // An I section's warping constant: h² (tf b³)(tfb bb³) / 12 (tf b³ + tfb bb³), h between the flanges' middles (FSEC1:
         // tf b³ h² / 24, SAP2000's 7.176e-8).
         if (code == 1) { double top3 = tf * b * b * b, bot3 = tfb * bb * bb * bb, h = d - (tf + tfb) / 2; f["Cw"] = h * h * top3 * bot3 / (12 * (top3 + bot3)); }
-        return f;
-    }
-
-    /// <summary>A steel channel (2), tee (3) or angle (4) section's record fields, as SAP2000 26.3 saved CPM-CHN, CPM-TEE and
-    /// CPM-ANG (P4, 2026-12-14). Area, I, S, Z, r, the shear areas (d tw; b tf, 2 b tf for a channel, 5/6 b tf for a tee),
-    /// the centroid (fields 39, 40), centre of gravity offsets (22, 23), shear centre eccentricities (24, 25; a channel's
-    /// also from the web's back, 62), an angle's I23 and principal values (47 to 49, 54) and the warping constant of the
-    /// angle and tee are SAP2000's own to the last digits. Gaps (Ahmed 2026-12-14 card "write now, gaps listed"): the
-    /// torsion constant of the angle (+0.57%) and tee (+0.09%), from plates L t³ (1/3 - 0.105 t/L), and the channel's
-    /// warping constant (thin-wall formula, 0.35% off); the channel's J is SAP2000's own. An unequal angle's principal
-    /// angle is worked out, not yet seen in a save. "Notional" is twice the area over the outline (time-dependent row).</summary>
-    static Dictionary<string, double>? OpenShapeFields(long code, double d, double b, double tf, double tw)
-    {
-        if (d <= 0 || b <= 0 || tf <= 0 || tw <= 0 || tw >= b || (code == 2 ? 2 * tf : tf) >= d) return null;
-        var word = code switch { 2 => "Channel", 3 => "Tee", _ => "Angle" };
-        var dims = new Dictionary<string, double> { ["D"] = d, ["B"] = b, ["TF"] = tf, ["TW"] = tw };
-        if (CsiProMax.S2k.S2kWriter.PropsOf("steel " + word.ToLowerInvariant(), dims) is not { } p) return null;
-        static double Plate(double l, double t, double k) => l * t * t * t * (1.0 / 3 - k * t / l);
-        var f = new Dictionary<string, double>(StringComparer.Ordinal) { ["T3"] = d, ["T2"] = b, ["Tf"] = tf, ["Tw"] = tw };
-        var (top, bot, left, right) = (p.S33Top > 0 ? p.S33Top : p.S33, p.S33Bot > 0 ? p.S33Bot : p.S33, p.S22Left > 0 ? p.S22Left : p.S22, p.S22Right > 0 ? p.S22Right : p.S22);
-        foreach (var (k, v) in new[] { ("Area", p.A), ("I33", p.I33), ("I22", p.I22), ("S33Top", top), ("S33Bot", bot), ("S22Left", left), ("S22Right", right),
-            ("Z33", p.Z33), ("Z22", p.Z22), ("R33", Math.Sqrt(p.I33 / p.A)), ("R22", Math.Sqrt(p.I22 / p.A)), ("As2", d * tw) })
-            f[k] = v;
-        if (code == 2)
-        {
-            // Web at the back (x 0 to tw, full depth), flanges top and bottom to the tips; x from the web's back.
-            double af = (b - tw) * tf, a = d * tw + 2 * af, xb = (d * tw * tw / 2 + 2 * af * (tw + (b - tw) / 2)) / a;
-            double b1 = b - tw / 2, h = d - tf, e = 3 * b1 * b1 * tf / (6 * b1 * tf + h * tw);
-            f["J"] = 2 * Plate(b, tf, 0.21) + Plate(d - 2 * tf, tw, 0.21);
-            f["As3"] = 2 * b * tf;
-            f["22"] = b / 2 - xb; f["24"] = xb - tw / 2 + e; f["39"] = xb; f["62"] = e - tw / 2;
-            f["Cw"] = tf * b1 * b1 * b1 * h * h / 12 * (3 * b1 * tf + 2 * h * tw) / (6 * b1 * tf + h * tw);
-            f["Notional"] = 2 * a / (2 * d + 4 * b - 2 * tw);
-        }
-        else if (code == 3)
-        {
-            // Flange on top (full width), web below it; y from the top.
-            double af = b * tf, aw = (d - tf) * tw, a = af + aw, yt = (af * tf / 2 + aw * (tf + (d - tf) / 2)) / a;
-            double i1 = tf * b * b * b / 12, i2 = (d - tf) * tw * tw * tw / 12, ysc = (i1 * tf / 2 + i2 * (tf + (d - tf) / 2)) / (i1 + i2);
-            f["J"] = Plate(b, tf, 0.105) + Plate(d - tf, tw, 0.105);
-            f["As3"] = b * tf * 5 / 6;
-            f["23"] = d / 2 - yt; f["25"] = yt - ysc; f["40"] = yt;
-            f["Cw"] = Math.Pow(b * tf, 3) / 144 + Math.Pow((d - tf / 2) * tw, 3) / 36;
-            f["Notional"] = 2 * a / (2 * b + 2 * d);
-        }
-        else
-        {
-            // Vertical leg (x 0 to tw, full depth) and horizontal leg (y 0 to tf, tw to b); x from the vertical leg's back, y
-            // from the horizontal leg's underside. The shear centre: each leg's midline weighted by its stiffness across.
-            double av = d * tw, ah = (b - tw) * tf, a = av + ah;
-            double xb = (av * tw / 2 + ah * (tw + (b - tw) / 2)) / a, yb = (av * d / 2 + ah * tf / 2) / a;
-            double lv = d - tf / 2, lh = b - tw / 2;
-            double xsc = (tw * lv * lv * lv / 12 * tw / 2 + lh * tf * tf * tf / 12 * (tw / 2 + lh / 2)) / (tw * lv * lv * lv / 12 + lh * tf * tf * tf / 12);
-            double ysc = (tf * lh * lh * lh / 12 * tf / 2 + lv * tw * tw * tw / 12 * (tf / 2 + lv / 2)) / (tf * lh * lh * lh / 12 + lv * tw * tw * tw / 12);
-            var i23 = -(av * (tw / 2 - xb) * (d / 2 - yb) + ah * (tw + (b - tw) / 2 - xb) * (tf / 2 - yb));
-            double mid = (p.I33 + p.I22) / 2, rad = Math.Sqrt(Math.Pow((p.I33 - p.I22) / 2, 2) + i23 * i23);
-            var theta = 0.5 * Math.Atan2(-2 * i23, p.I33 - p.I22);
-            if (theta < 0) theta += Math.PI;
-            f["J"] = Plate(b, tf, 0.105) + Plate(d - tf, tw, 0.105);
-            f["As3"] = b * tf;
-            f["22"] = b / 2 - xb; f["23"] = yb - d / 2; f["24"] = xb - xsc; f["25"] = ysc - yb; f["39"] = xb; f["40"] = yb;
-            f["47"] = i23; f["48"] = mid + rad; f["49"] = mid - rad; f["54"] = theta;
-            f["Cw"] = (Math.Pow(tf * (b - tw / 2), 3) + Math.Pow(tw * (d - tf / 2), 3)) / 36;
-            f["Notional"] = 2 * a / (2 * b + 2 * d);
-        }
         return f;
     }
 
@@ -1560,14 +1494,6 @@ public static partial class SdbSave
             var like = Like(true);
             var material = like is null ? S(r, "Material") : null;
             like ??= Like(false);
-            // A channel, tee or angle is a copy of any steel I, tube or pipe record with its shape and fields set (the three P4
-            // saved differ from the I CPM-IFIL in the shape, sizes, properties and these fields only).
-            if (like is null && shape is "Channel" or "Tee" or "Angle")
-            {
-                like = wasFrameSections.Values.FirstOrDefault(o => S(o, "Shape") is "I/Wide Flange" or "Box/Tube" or "Pipe" && S(o, "Material") == S(r, "Material") && S(o, "FromFile") != "Yes");
-                material = like is null ? S(r, "Material") : null;
-                like ??= wasFrameSections.Values.FirstOrDefault(o => S(o, "Shape") is "I/Wide Flange" or "Box/Tube" or "Pipe" && S(o, "FromFile") != "Yes");
-            }
             if (like is not null && ShapeCode(shape) is { } code)
             {
                 var fields = ShapedFields(code, r);

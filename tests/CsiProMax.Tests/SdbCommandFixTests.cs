@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json;
 using CsiProMax.Assistant;
 using CsiProMax.Assistant.Etabs;
@@ -192,69 +191,6 @@ static class SdbCommandFixTests
                 Check(said.StartsWith("Saved", StringComparison.Ordinal), said);
                 var back = CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(work)).Text)["FRAME SECTION PROPERTIES 01 - GENERAL"].FirstOrDefault(r => r["SectionName"] == "CPM-I400");
                 Check(back is not null && back["Shape"] == "I/Wide Flange" && back["t3"] == "0.4" && back["tw"] == "0.0086", "CPM-I400 read back: " + (back is null ? "none" : string.Join(" ", back.Select(kv => kv.Key + "=" + kv.Value))));
-            }
-            finally { File.Delete(work); }
-        });
-
-        // A steel channel, tee and angle written into the .SDB as SAP2000 26.3 saved CPM-CHN, CPM-TEE and CPM-ANG (P4,
-        // 2026-12-14): every number field of those records, the known gaps (Ahmed's card, 2026-12-14) within their size.
-        yield return ($"sdb commands: a channel, tee and angle made from their rows are SAP2000's own P4 records on {Path.GetFileName(model)}, and one from the form is saved and read back", () =>
-        {
-            var p4 = new (string Name, string Shape, double D, double B, double Tf, double Tw, (int At, double Value, double Gap)[] Want, double Notional)[]
-            {
-                ("CPM-ANG", "Angle", 0.1, 0.1, 0.01, 0.01, [(22, 0.021315789473684215, 0), (23, -0.02131578947368421, 0), (24, 0.02316366258111031, 0), (25, -0.023163662581110314, 0),
-                    (27, 0.0019000000000000002, 0), (28, 6.088333333333335E-08, 0.006), (29, 1.800043859649123E-06, 0), (30, 1.8000438596491232E-06, 0), (31, 0.001, 0), (32, 0.001, 0),
-                    (33, 4.547500000000001E-05, 0), (34, 4.547500000000001E-05, 0), (35, 0.03077972555235809, 0), (36, 0.030779725552358094, 0), (39, 0.028684210526315788, 0), (40, 0.02868421052631579, 0),
-                    (43, 2.5240467404674046E-05, 0), (44, 6.275382262996942E-05, 0), (45, 6.275382262996943E-05, 0), (46, 2.524046740467405E-05, 0),
-                    (47, 1.0657894736842106E-06, 0), (48, 2.865833333333334E-06, 0), (49, 7.342543859649127E-07, 0), (54, 2.356194490192345, 0), (62, 0, 0), (63, 4.763194444444446E-11, 0)], 0.0095),
-                ("CPM-CHN", "Channel", 0.2, 0.075, 0.01, 0.006, [(22, 0.01444186046511628, 0), (23, 0, 0), (24, 0.04854165601840019, 0), (25, 0, 0),
-                    (27, 0.0025800000000000003, 0), (28, 5.848784E-08, 0), (29, 1.6466000000000005E-05, 0), (30, 1.4537312790697674E-06, 0), (31, 0.0012000000000000001, 0), (32, 0.0015, 0),
-                    (33, 0.00019109999999999993, 0), (34, 5.0805E-05, 0), (35, 0.07988848817342621, 0), (36, 0.02373734896894666, 0), (39, 0.02305813953488372, 0), (40, 0, 0),
-                    (43, 0.00016466000000000004, 0), (44, 0.00016466000000000004, 0), (45, 6.304633888048412E-05, 0), (46, 2.7987662860980523E-05, 0),
-                    (47, 0, 0), (54, 0, 0), (62, 0.025483516483516478, 0), (63, 9.163761995894215E-09, 0.004)], 0.0075000000000000015),
-                ("CPM-TEE", "Tee", 0.2, 0.15, 0.012, 0.008, [(22, 0, 0), (23, 0.048479418886198555, 0), (24, 0, 0), (25, 0.045283475504850706, 0),
-                    (27, 0.003304, 0), (28, 1.1577429333333333E-07, 0.001), (29, 1.2645085933817598E-05, 0), (30, 3.3830213333333327E-06, 0), (31, 0.0016, 0), (32, 0.0014999999999999998, 0),
-                    (33, 0.00015202997333333337, 1e-6), (34, 7.0508E-05, 0), (35, 0.061864409685861745, 0), (36, 0.03199870104304692, 0), (39, 0, 0), (40, 0.05152058111380145, 0),
-                    (43, 0.0002454375641820974, 0), (44, 8.516389698096388E-05, 0), (45, 4.5106951111111105E-05, 0), (46, 4.5106951111111105E-05, 0),
-                    (47, 0, 0), (54, 0, 0), (62, 0, 0), (63, 1.4434190577777776E-10, 0)], 0.00944),
-            };
-            var file = ProgramFile.Read(model);
-            var rows = CsiTableText.Parse(SdbModel.S2k(file).Text)["FRAME SECTION PROPERTIES 01 - GENERAL"];
-            var steel = rows.FirstOrDefault(r => r.GetValueOrDefault("Shape") is "I/Wide Flange" or "Box/Tube" or "Pipe" && r.GetValueOrDefault("FromFile") != "Yes");
-            if (steel is null) return;
-            foreach (var (name, shape, d, b, tf, tw, want, notional) in p4)
-            {
-                var row = new Dictionary<string, string> { ["t3"] = d.ToString("R", CultureInfo.InvariantCulture), ["t2"] = b.ToString("R", CultureInfo.InvariantCulture),
-                    ["tf"] = tf.ToString("R", CultureInfo.InvariantCulture), ["tw"] = tw.ToString("R", CultureInfo.InvariantCulture), ["FilletRadius"] = "0" };
-                var code = SdbSave.ShapeCode(shape) ?? throw new Exception(shape + ": no shape code");
-                var fields = SdbSave.ShapedFields(code, row) ?? throw new Exception(name + ": no fields");
-                var m = ProgramModel.Open(file);
-                new SdbEdits(m).AddShapedSection(name, steel["SectionName"], code, fields);
-                var rec = ProgramModel.Open(ProgramFile.Read(m.Write())).Section(1).Field("FrameSections")!.Items!.First(x => x.Field("Name")!.Text == name);
-                Check(rec.Field("Shape")!.Number == code, $"{name} shape {rec.Field("Shape")!.Number}");
-                Check(rec.Items![18].Double == 0 && rec.Items[15].Double == 0 && rec.Items[16].Double == 0, $"{name}: fillet, T2b or Tfb kept from the copy");
-                foreach (var (at, value, gap) in want)
-                {
-                    var got = rec.Items[at].Double;
-                    Check(Math.Abs(got - value) <= Math.Max(gap, 1e-9) * Math.Abs(value) + 1e-15, $"{name} field {at}: SAP2000 {value:R}, made {got:R}");
-                }
-                var td = rec.Field("TimeDependent")!.Items![1].Double;
-                Check(Math.Abs(td - notional) <= 1e-12, $"{name} notional size: SAP2000 {notional}, made {td}");
-                var read = CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(m.Write())).Text)["FRAME SECTION PROPERTIES 01 - GENERAL"].First(r => r["SectionName"] == name);
-                Check(read["Shape"] == shape && read["t3"] == row["t3"] && read["tw"] == row["tw"] && read["FilletRadius"] == "0", $"{name} read: " + string.Join(" ", read.Select(kv => kv.Key + "=" + kv.Value)));
-            }
-            var work = Path.Combine(Path.GetTempPath(), "cpm-open-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
-            File.Copy(model, work);
-            try
-            {
-                var engine = new OfflineEtabs();
-                engine.Replace((ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read")).Model, "");
-                HandModel.Tools["define_table_rows"].Invoke(JsonDocument.Parse(JsonSerializer.Serialize(new { table = DefineTables.SapFrameGeneral, name = "CPM-L100", rows = new[] { new Dictionary<string, object> {
-                    ["Material"] = steel["Material"], ["Shape"] = "Angle", ["t3"] = "0.1", ["t2"] = "0.1", ["tf"] = "0.01", ["tw"] = "0.01", ["FilletRadius"] = "0" } } })).RootElement, engine);
-                var said = engine.SaveIntoOpenedFile() ?? "";
-                Check(said.StartsWith("Saved", StringComparison.Ordinal), said);
-                var back = CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(work)).Text)["FRAME SECTION PROPERTIES 01 - GENERAL"].FirstOrDefault(r => r["SectionName"] == "CPM-L100");
-                Check(back is not null && back["Shape"] == "Angle" && back["t3"] == "0.1" && back["tw"] == "0.01", "CPM-L100 read back: " + (back is null ? "none" : string.Join(" ", back.Select(kv => kv.Key + "=" + kv.Value))));
             }
             finally { File.Delete(work); }
         });
