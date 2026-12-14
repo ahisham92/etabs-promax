@@ -255,6 +255,14 @@ static class ExtrasTests
                 "case \"dxfGrids\": { const f = await etiOpen(\"Import DXF File\", dxf); if (f) etDxfGrids(f.path); return; }", "etDxfGrids(f.path, q(d, \"#sgL\").value)" })
                 Check(html.Contains(part), "the DXF grid import lacks " + part);
         });
+        yield return ("extras: Design > Concrete Slab Design > View/Revise Punching Check Overwrites opens ETABS 23.2 Ultimate's Punching Shear Design Overwrites (2026-12-14) and refuses by name what no save shows yet", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            foreach (var part in new[] { "[\"Concrete Slab Design\", slab]", "dialog(\"Punching Shear Design Overwrites\"", "<legend>Punching Shear Design Overwrite Options</legend>",
+                "[\"Auto\", \"Interior\", \"Edge 1\", \"Edge 2\", \"Edge 3\", \"Edge 4\", \"Corner 1\", \"Corner 2\", \"Corner 3\", \"Corner 4\"]", "[\"Auto\", \"Specified Perimeter\", \"Specified Support/Load Size\"]",
+                "[\"No\", \"Rebar Ties\", \"Stud Rails\"]", "Reinforcement Spacing", "hmRun(\"set_punching_overwrite\", {point: p.point, story: p.story", "case \"resetPunching\":" })
+                Check(html.Contains(part), "the punching overwrites form lacks " + part);
+        });
         yield return ("extras: Section Designer's Moment-Curvature Curve opens ETABS 23.2's Moment Curvature Plot (SD 124-127) and shows no Engine values", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));

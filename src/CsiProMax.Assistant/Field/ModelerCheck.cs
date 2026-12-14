@@ -821,7 +821,7 @@ public static class ModelerCheck
         await step("Design and Tools menus, as the program has them (23.2 pictures)", async () => {
           if (program !== "etabs") { await hmRun("set_model_program", {program: "etabs"}, true); for (let i = 0; i < 30 && program !== "etabs"; i++) { if (window.cpmPull) await window.cpmPull(); await wait(200); } }
           const m = programMenus(), words = l => (l || []).filter(Boolean).map(x => x[0]), sub = (l, n) => words(((l || []).find(x => x && x[0] === n) || [])[1]);
-          const want = {Design: ["Steel Frame Design", "Concrete Frame Design", "Composite Beam Design", "Composite Column Design", "Steel Joist Design", "Overwrite Frame Design Procedure...", "Shear Wall Design", "Steel Connection Design", "Live Load Reduction Factors...", "Set Lateral Displacement Targets...", "Set Time Period Targets..."],
+          const want = {Design: ["Steel Frame Design", "Concrete Frame Design", "Composite Beam Design", "Composite Column Design", "Steel Joist Design", "Overwrite Frame Design Procedure...", "Shear Wall Design", "Concrete Slab Design", "Steel Connection Design", "Live Load Reduction Factors...", "Set Lateral Displacement Targets...", "Set Time Period Targets..."],
             "Steel Frame Design": ["View/Revise Preferences...", "View/Revise Overwrites...", "Lateral Bracing...", "Select Design Groups...", "Select Design Combinations...", "Start Design/Check", "Interactive Design", "Display Design Info...", "Make Auto Select Section Null...", "Change Design Section...", "Reset Design Section To Last Analysis", "Verify Analysis vs Design Section...", "Verify All Members Passed...", "Reset All Overwrites...", "Delete Design Results..."],
             "Shear Wall Design": ["View/Revise Preferences...", "Define General Pier Sections...", "Assign Pier Sections...", "View/Revise Pier Overwrites...", "View/Revise Spandrel Overwrites...", "Select Design Combinations...", "Start Design/Check", "Interactive Design", "Display Design Info...", "Make Auto Select Section Null...", "Verify Analysis vs Design Section...", "Reset All Overwrites...", "Delete Design Results..."]};
           const got = {Design: words(m.Design).filter(x => x !== "Engine Extras"), "Steel Frame Design": sub(m.Design, "Steel Frame Design"), "Shear Wall Design": sub(m.Design, "Shear Wall Design")};
@@ -1021,6 +1021,8 @@ public static class ModelerCheck
             // SAFE's slab design overwrites (only checked under SAFE: the 23.2 Design menu pictured for the other program has no slab design) wait for the SAFE forms thread: the Engine keeps no SAFE assignment table rows yet.
             if (it.act === "m:over:slab" && program === "safe") return {ok: "SAFE's slab design overwrites form comes with the SAFE forms"};
             if (/^m:etc:/.test(it.act) && typeof etcAct !== "function") return {ok: "steel connection design forms come with their own update"};
+            // ETABS 23.2 Ultimate greys View/Revise Punching Check Overwrites until a joint is selected (Design/menu-concrete-slab-design, 2026-12-14).
+            if (offNow(it.act) && it.act === "m:etg:punching:slab") return {ok: "greyed out until a joint is selected, as the program greys it"};
             if (offNow(it.act) && it.act !== "eng:clear") return {fail: "greyed out, although the check selected a beam and a floor for it first"};
             if (OTHER_WAY[it.act]) return await OTHER_WAY[it.act](it);
             const before = dialogsOpen();

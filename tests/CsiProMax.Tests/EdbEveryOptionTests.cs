@@ -50,6 +50,8 @@ static class EdbEveryOptionTests
         ("define_lane refused on an ETABS model", """REFUSED|define_lane|{"name":"CPM-LANE","frames":["{BEAM:LVL 03-TOC}"],"offset":0,"width":3}|SAP2000's"""),
         ("define_mass_source vertical, not lumped", """define_mass_source|{"name":"CPM-MS1","vertical":true,"lump":false}"""),
         ("define_mass_source from loads, no elements", """define_mass_source|{"name":"CPM-MS2","elements":false,"added_mass":false,"loads":[{"pattern":"Dead","factor":1}]}"""),
+        ("define_mass_source add a second source, made default", """define_mass_source|{"name":"CPM-MS4","add":true,"default":true,"vertical":true}"""),
+        ("define_grid_system add", """define_grid_system|{"name":"CPM-GS","origin_x":10,"origin_y":5,"rotation":30,"grids":[{"label":"A","direction":"X","coordinate":0},{"label":"1","direction":"Y","coordinate":0}]}"""),
         ("define_mass_source moved centroid", """define_mass_source|{"name":"CPM-MS3","move":true,"move_x":0.05,"move_y":0.05}"""),
         // From another method first, so "none" changes the model whatever the model had (the small sample has none already).
         ("define_pdelta none", """define_pdelta|{"method":"non-iterative"};;SAVE;;define_pdelta|{"method":"none"}"""),
@@ -246,7 +248,16 @@ static class EdbEveryOptionTests
                 // temperature=F read as a silent drop). As EngineCases answers such a case.
                 if (EngineCases.ReadsOnly(steps)) { if (said.Contains("already holds")) Row(name, "WRITTEN", $"shown only: the file keeps its own units and took nothing ({watch.Elapsed.TotalSeconds:0.0} s)"); else Row(name, "FAILED", "a command that only reads wrote into the .EDB: " + said); continue; }
                 if (said.Contains("already holds")) Row(name, "FAILED", $"silent drop: the Engine model changed but nothing was written into the .EDB: {Changed(before, now)} ({watch.Elapsed.TotalSeconds:0.0} s)");
-                else Row(name, "WRITTEN", $"{said} ({watch.Elapsed.TotalSeconds:0.0} s)");
+                else
+                {
+                    Row(name, "WRITTEN", $"{said} ({watch.Elapsed.TotalSeconds:0.0} s)");
+                    // CPM_EVERY_OPTION_KEEP=<folder>: a copy of the .EDB each written case made, for opening in the program itself.
+                    if (Environment.GetEnvironmentVariable("CPM_EVERY_OPTION_KEEP") is { Length: > 0 } keepDir)
+                    {
+                        Directory.CreateDirectory(keepDir);
+                        File.Copy(work, Path.Combine(keepDir, string.Concat(name.Select(c => char.IsLetterOrDigit(c) ? c : '-')) + ".EDB"), true);
+                    }
+                }
             }
             catch (Exception ex)
             {
