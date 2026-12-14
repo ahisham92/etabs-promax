@@ -1751,7 +1751,13 @@ public static partial class SdbSave
                 owned.Add(("Link", name));
                 Do($"add linear link property {name}", e => e.AddLinearLink(name, on, fixedDof, ke, ce, S(general, "Color") is { Length: > 0 } lc ? Color(lc) : 8421504));
             }
-            foreach (var (name, old) in a.Where(kv => !ByKey(now, "LINK PROPERTY DEFINITIONS 01 - GENERAL", "Link").ContainsKey(kv.Key))) { Handled("LINK PROPERTY DEFINITIONS 01 - GENERAL", old); No($"deleting link property {name}"); }
+            foreach (var (name, old) in a.Where(kv => !ByKey(now, "LINK PROPERTY DEFINITIONS 01 - GENERAL", "Link").ContainsKey(kv.Key)))
+            {
+                Handled("LINK PROPERTY DEFINITIONS 01 - GENERAL", old);
+                foreach (var (t, rows) in was.Where(kv => kv.Key.StartsWith("LINK PROPERTY DEFINITIONS", StringComparison.OrdinalIgnoreCase)))
+                    foreach (var x in rows.Where(x => S(x, "Link") == name)) Handled(t, x);
+                Delete($"delete link property {name}", e => e.DeleteLinkProperty(name));
+            }
         }
 
         // A column's rebar (ColumnRebar above), as PropFrame.SetRebarColumn does (sap-writer x018); SdbEdits refuses what
