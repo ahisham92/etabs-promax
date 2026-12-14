@@ -497,6 +497,67 @@ static class SapOtherObjectsTests
             Run(link, "general_reference_line", new { name = "GRL1", delete = true });
             Check(Rows(S2kWriter.Write(link.Model).Text, "GENERAL REFERENCE LINE 02 - PLAN POINTS").Count == 0, "delete takes it off");
         });
+
+        // SAP2000 every-command test on P01 and D19011 (2026-12-14): define_tendon_section, save into the .SDB, then
+        // draw_tendon or a delete of it said "There is no tendon section 'CPM-T15'". The model is the file read back after
+        // a save, and the file's tendon sections are SAP2000's own table rows there, not the Engine's own lines.
+        yield return ("sap2000 tendon section: one made by define_tendon_section is still there after the model is read back from its file, can be used and deleted, and is written once", () =>
+        {
+            var m = S2kReader.Read(WithOthers(), "Others").Model;
+            var mat = new Material { Name = "CPM-A416" };
+            mat.Lines.Add(["TYPE", "\"Tendon\""]);
+            m.Materials.Add(mat);
+            SlabDefs.SetTendonSection(m, "CPM-T15", "CPM-A416", 0.00014);
+            var back = S2kReader.Read(S2kWriter.Write(m).Text, "Back").Model;
+            Check(SlabDefs.TendonSectionList(back).Exists(t => t.Name == "CPM-T15" && Math.Abs(t.StrandArea - 0.00014) < 1e-12), "CPM-T15 is a tendon section of the model read back: " + string.Join(", ", SlabDefs.TendonSectionList(back).Select(t => t.Name)));
+            Check(SapOtherObjects.Properties(back, "tendon").Contains("CPM-T15"), "and one a tendon can be drawn with");
+            var rows = Rows(S2kWriter.Write(back).Text, "TENDON SECTION DEFINITIONS");
+            Check(rows.Count(r => r["TendonSect"] == "CPM-T15") == 1, "written once: " + rows.Count(r => r["TendonSect"] == "CPM-T15"));
+            // Defined again in the Engine: the Engine's own line takes the place of the file's row, still one row.
+            SlabDefs.SetTendonSection(back, "CPM-T15", SlabDefs.TendonSectionList(back).Single(t => t.Name == "CPM-T15").Material, 0.0002);
+            rows = Rows(S2kWriter.Write(back).Text, "TENDON SECTION DEFINITIONS");
+            Check(rows.Count(r => r["TendonSect"] == "CPM-T15") == 1 && rows.Single(r => r["TendonSect"] == "CPM-T15")["Area"] == "0.0002", "redefined: one row with the new area");
+            SlabDefs.DeleteTendonSection(back, "CPM-T15");
+            Check(!SlabDefs.TendonSectionList(back).Exists(t => t.Name == "CPM-T15") && !Rows(S2kWriter.Write(back).Text, "TENDON SECTION DEFINITIONS").Exists(r => r["TendonSect"] == "CPM-T15"), "deleted: gone from the model and the .s2k");
+            // A section a SAP2000 tendon of the file uses is not deleted.
+            var again = S2kReader.Read(WithOthers(), "Again").Model;
+            Properties(again);
+            SapOtherObjects.Draw(again, "tendon", [new double[] { 0, 0, 0 }, new double[] { 6, 0, 0 }], "TEN1", "T8");
+            try { SlabDefs.DeleteTendonSection(again, "TEN1"); throw new Exception("deleted a section a tendon uses"); }
+            catch (ArgumentException ex) { Check(ex.Message.Contains("used by tendon"), ex.Message); }
+        });
+
+        // The same test, P01 (2026-12-14): extrude_areas_to_solids with delete_source said "The model has no joint D1". The
+        // area's corner joints were used by the new solid only; the merge with the file took corner 138 for a free joint,
+        // moved it up to the new joint D1 straight above it, and the solid, kept as the file's own row, still named D1.
+        yield return ("sap2000 Edit > Extrude Areas to Solids with Delete Source: an area's corners the solid ends on stay the file's joints where they were, and every joint the solid names is written", () =>
+        {
+            var text = Sample("sap2000-test-frame.s2k").Replace("\r", "");
+            text = text.Replace("TABLE:  \"CONNECTIVITY - FRAME\"", string.Join("\n", [
+                "   Joint=101   CoordSys=GLOBAL   CoordType=Cartesian   XorR=100   Y=0   Z=10.5   SpecialJt=No   GlobalX=100   GlobalY=0   GlobalZ=10.5",
+                "   Joint=102   CoordSys=GLOBAL   CoordType=Cartesian   XorR=100.5   Y=0   Z=10.5   SpecialJt=No   GlobalX=100.5   GlobalY=0   GlobalZ=10.5",
+                "   Joint=103   CoordSys=GLOBAL   CoordType=Cartesian   XorR=100.5   Y=0.5   Z=10.5   SpecialJt=No   GlobalX=100.5   GlobalY=0.5   GlobalZ=10.5",
+                "   Joint=104   CoordSys=GLOBAL   CoordType=Cartesian   XorR=100   Y=0.5   Z=10.5   SpecialJt=No   GlobalX=100   GlobalY=0.5   GlobalZ=10.5",
+                "", "TABLE:  \"CONNECTIVITY - FRAME\""]));
+            text = text.Replace("TABLE:  \"FRAME SECTION ASSIGNMENTS\"", "   Area=A9   NumJoints=4   Joint1=101   Joint2=102   Joint3=103   Joint4=104\n\nTABLE:  \"FRAME SECTION ASSIGNMENTS\"");
+            text = text.Replace("TABLE:  \"JOINT RESTRAINT ASSIGNMENTS\"", "   Area=A9   Section=S200   MatProp=Default\n\nTABLE:  \"JOINT RESTRAINT ASSIGNMENTS\"").Replace("\n", "\r\n");
+            var m = S2kReader.Read(text, "Lone").Model;
+            Properties(m);
+            var link = new OfflineEtabs(m);
+            var area = Physical.Areas(m).Single(a => a.Corners.All(c => c.X >= 100));
+            Run(link, "extrude_areas_to_solids", new { areas = new[] { area.Label + "@" + area.Story }, dz = 0.5, number = 1, delete_source = true });
+            var back = S2kWriter.Write(link.Model).Text;
+            var joints = Rows(back, "JOINT COORDINATES");
+            var solid = Rows(back, "CONNECTIVITY - SOLID").Single();
+            var named = Enumerable.Range(1, 8).Select(i => solid["Joint" + i]).ToList();
+            Check(named.All(j => joints.Count(r => r["Joint"] == j) == 1), "every joint the solid names has one row: " + string.Join(" ", named) + " of " + string.Join(" ", joints.Select(r => r["Joint"])));
+            Check(named.Take(4).OrderBy(j => j).SequenceEqual(["101", "102", "103", "104"]), "the solid's bottom face is the area's joints: " + string.Join(" ", named));
+            Check(new[] { "101", "102", "103", "104" }.All(j => joints.Single(r => r["Joint"] == j)["GlobalZ"] == "10.5"), "and they stay at 10.5, not moved up to the new joints");
+            Check(named.Skip(4).All(j => joints.Single(r => r["Joint"] == j)["GlobalZ"] == "11"), "the top face's new joints at 11");
+            Check(!Rows(back, "CONNECTIVITY - AREA").Exists(r => r["Area"] == "A9"), "Delete Source took the area off");
+            var again = SapOtherObjects.List(S2kReader.Read(back, "Again").Model).Single(o => o.Kind == "solid");
+            Check(again.Points.Count == 8 && again.Points.Select(p => p[2]).Distinct().Count() == 2, "the solid comes back with 8 corners on two levels");
+        });
     }
 
     /// <summary>A cable section, a tendon section, a solid property and a linear link property, as SAP2000's Define forms keep them.</summary>

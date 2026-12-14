@@ -664,8 +664,9 @@ public static class S2kWriter
         LoadCases(m, tables, notes, patternTypes);
         Combinations(m, tables, notes);
         // Tendon sections (Define > Section Properties > Tendon Sections), as SAP2000 26.3 saves one made by
-        // PropTendon.SetProp with option 1 (strand area): pc-captures/sdb-buttons-2/Q12 (2026-12-05).
-        var tendonRows = SlabDefs.TendonSectionList(m).Select(t => Row(("TendonSect", t.Name), ("ModelOpt", "Loads"), ("PreType", "Post Tension"), ("Material", t.Material),
+        // PropTendon.SetProp with option 1 (strand area): pc-captures/sdb-buttons-2/Q12 (2026-12-05). The Engine's own only:
+        // the ones the file had are SAP2000's own table rows (SlabDefs.SapTendonTable), written as they were below.
+        var tendonRows = SlabDefs.OwnTendonSections(m).Select(t => Row(("TendonSect", t.Name), ("ModelOpt", "Loads"), ("PreType", "Post Tension"), ("Material", t.Material),
             ("Specify", "Area"), ("Diameter", N(Math.Sqrt(4 * t.StrandArea / Math.PI))), ("Area", N(t.StrandArea)), ("Color", "Gray8Dark"),
             ("AMod", "1"), ("A2Mod", "1"), ("A3Mod", "1"), ("JMod", "1"), ("I2Mod", "1"), ("I3Mod", "1"), ("MMod", "1"), ("WMod", "1"))).ToList();
         if (tendonRows.Count > 0) Add(tables, "TENDON SECTION DEFINITIONS", tendonRows);
