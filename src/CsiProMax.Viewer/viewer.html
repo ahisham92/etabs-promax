@@ -7705,13 +7705,30 @@ async function hmSafeTable(full, name, dd) {
     hmRun("define_table_rows", {table: full, name: kf ? name : "", rows: out.filter(r => Object.keys(r).length)}).then(j => { if (j.ok) hmSay(full.slice(7) + (kf ? " " + name : "") + " set."); });
   }], ["Cancel"]], {width: 560});
 }
-// ETABS's Edit > Edit Stories and Grid Systems...: the stories and the grid systems, each with its Modify/Show button.
+// ETABS 23.2's Edit > Edit Stories and Grid Systems... > Edit Story and Grid System Data, as pictured in
+// field/reference-forms/etabs/Edit/Stories and Grids/Edit Story and Grid System Data.jpg (forms recount 2026-12-14):
+// Story Data (the stories top first, then the base) with Modify/Show Story Data..., Quick Add Story and Set Story Names
+// to Default; Grid Systems with their buttons; Refresh View, OK and Cancel. Quick Add Story (a story on top as high as
+// the top one, named StoryN as ETABS names it: Quick Add Story result.jpg) and Set Story Names to Default (Story1 up)
+// are kept in the form and go to the model with OK, as ETABS does; Cancel leaves the model as it was.
 function hmStoryGrid() {
   const defs = hm.defs || {}, gs = (defs.grid_system || {}).name || "G1";
-  const d = dialog("Edit Story and Grid System Data", `<fieldset><legend>Stories</legend><div style="display:flex;gap:8px;align-items:center"><span style="flex:1">${(defs.stories || []).length} stories above the base</span><button id="sgS">Modify/Show Story Data...</button></div></fieldset>
-    <fieldset><legend>Grid Systems</legend><div style="display:flex;gap:8px"><select id="sgL" size="4" style="flex:1"><option selected>${esc(gs)}</option></select><div style="display:flex;flex-direction:column;gap:6px"><button id="sgG">Modify/Show Grid System...</button></div></div></fieldset>`,
-    [["OK"], ["Cancel"]], {width: 460});
+  let rows = (defs.stories || []).map(s => ({name: s.name, height: s.height, was: s.name})), changed = false;
+  const d = dialog("Edit Story and Grid System Data", `<fieldset><legend>Story Data</legend><div style="display:flex;gap:30px"><select id="sgSL" size="8" style="width:130px;height:110px"></select>
+      <div style="display:flex;flex-direction:column;gap:6px;width:140px;margin-top:6px"><button id="sgS">Modify/Show Story Data...</button><span style="height:36px"></span><button id="sgQA">Quick Add Story</button><button id="sgSN">Set Story Names to Default</button></div></div></fieldset>
+    <fieldset><legend>Grid Systems</legend><div style="display:flex;gap:30px"><select id="sgL" size="8" style="width:130px;height:110px"><option selected>${esc(gs)}</option></select>
+      <div style="display:flex;flex-direction:column;gap:6px;width:140px"><button id="sgG">Modify/Show Grid System...</button></div></div></fieldset>
+    <div style="text-align:center;margin-top:8px"><button id="sgRV" style="width:90px">Refresh View</button></div>`,
+    [["OK", d => { if (!changed) return; return submit(d, "define_stories", {stories: rows.map(r => ({name: r.name, height: r.height, was: r.was}))}); }], ["Cancel"]], {width: 340});
+  const paint = () => { q(d, "#sgSL").innerHTML = rows.slice().reverse().map(r => `<option>${esc(r.name)}</option>`).join("") + `<option>${esc((defs.base || {}).name || "Base")}</option>`; };
+  q(d, "#sgQA").onclick = () => {
+    const used = new Set(rows.map(r => r.name)); let i = rows.length + 1; while (used.has("Story" + i)) i++;
+    rows.push({name: "Story" + i, height: rows.length ? rows[rows.length - 1].height : 3}); changed = true; paint();
+  };
+  q(d, "#sgSN").onclick = () => { rows.forEach((r, i) => r.name = "Story" + (i + 1)); changed = true; paint(); };
+  q(d, "#sgRV").onclick = () => act("m:etv:refreshV");
   q(d, "#sgS").onclick = () => hmStories(); q(d, "#sgG").onclick = () => hmGrids();
+  paint();
 }
 // ---- ETABS 23.2's Design > Steel Connection Design (its submenu, View/Revise Preferences with Plate Depth Schedule and
 // Default Connection Type), Live Load Reduction Factors, Set Lateral Displacement Targets and Set Time Period Targets,
