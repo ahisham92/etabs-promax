@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using CsiProMax.Assistant;
 using CsiProMax.Assistant.Etabs;
 using CsiProMax.Assistant.Tools;
@@ -343,6 +344,32 @@ static class SdbCommandFixTests
                 try { said = engine.SaveIntoOpenedFile() ?? ""; } catch (Exception e) { said = e.Message; }
                 Check(!said.StartsWith("Saved", StringComparison.Ordinal) && said.Contains("CPM-HYU"), "not refused by name: " + said);
                 Check(File.ReadAllBytes(work).SequenceEqual(before), "the .SDB changed after a refusal");
+            }
+            finally { File.Delete(work); }
+        });
+
+        // SAP2000's Assign > Paste Assigns submenu and Frame Assigns Paste Options (pictured 2026-12-14): a ticked box pastes
+        // the copied frame's own table rows (here P-Delta Force) onto the selected frames, as the form sends them.
+        yield return ($"sdb commands: Paste Assigns > Frame/Cable/Tendon pastes the copied frame's P-Delta Force rows on {Path.GetFileName(model)}", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            Check(html.Contains("it(\"Frame/Cable/Tendon...\", \"pasteF\")") && html.Contains("Frame Assigns Paste Options (Copied From Frame ") && html.Contains("[\"Veh Resp Comp\",") && html.Contains("<legend>Selected Load Patterns</legend>")
+                && html.Contains("pasteF: () => hmSapPasteFrame()"), "the Paste Assigns submenu or its frame form is missing");
+            var work = Path.Combine(Path.GetTempPath(), "cpm-paste-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
+            File.Copy(model, work);
+            try
+            {
+                var engine = new OfflineEtabs();
+                engine.Replace((ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read")).Model, "");
+                var frames = engine.Frames().Select(f => f.Name).Take(2).ToArray();
+                const string T = "Frame P-Delta Force Assignments";
+                var row = new Dictionary<string, object> { ["CoordSys"] = "GLOBAL", ["Direction"] = "X", ["Force"] = "12.5" };
+                HandModel.Tools["assign_frame_data"].Invoke(JsonDocument.Parse(JsonSerializer.Serialize(new { objects = new[] { frames[0] }, tables = new Dictionary<string, object> { [T] = new[] { row } } })).RootElement, engine);
+                JsonNode? Of(string n) => ((JsonObject)PropertyTools.All.Single(x => x.Name == "property_definitions").Invoke(JsonDocument.Parse(JsonSerializer.Serialize(new { objects = new[] { n } })).RootElement, engine))["objects"]?[0];
+                var copied = Of(frames[0])?["tables"]?[T] ?? throw new Exception("the copied frame has no P-Delta Force rows");
+                HandModel.Tools["assign_frame_data"].Invoke(JsonDocument.Parse(new JsonObject { ["objects"] = new JsonArray(frames[1]), ["tables"] = new JsonObject { [T] = copied.DeepClone() } }.ToJsonString()).RootElement, engine);
+                var pasted = Of(frames[1])?["tables"]?[T]?.ToJsonString() ?? "";
+                Check(pasted.Contains("12.5") && pasted.Contains("GLOBAL"), "not pasted: " + pasted);
             }
             finally { File.Delete(work); }
         });
