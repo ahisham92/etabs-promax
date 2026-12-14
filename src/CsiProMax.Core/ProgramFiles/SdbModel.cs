@@ -867,7 +867,10 @@ public static class SdbModel
                 Add(g, "Link", name, from + ".Name");
                 var rubber = SdbEdits.LinkTypeByte(l) == 6;
                 Add(g, "LinkType", rubber ? "Rubber Isolator" : "Linear", from + ".3 (type byte: 1 Linear, 6 Rubber Isolator, P1)");
-                foreach (var f in new[] { "Mass", "Weight", "RotInert1", "RotInert2", "RotInert3" }) Add(g, f, "0", "fixed (plain linear link)");
+                var (lm, lw) = SdbEdits.LinkMassWeight(l);
+                Add(g, "Mass", N(lm), from + ".3 bytes 4-11 (P1)");
+                Add(g, "Weight", N(lw), from + ".3 bytes 41-48 (P1)");
+                foreach (var f in new[] { "RotInert1", "RotInert2", "RotInert3" }) Add(g, f, "0", "fixed (plain linear link)");
                 Add(g, "DefLength", "1", "fixed (plain linear link)");
                 Add(g, "DefArea", "1", "fixed (plain linear link)");
                 foreach (var f in new[] { "PDM2I", "PDM2J", "PDM3I", "PDM3J" }) Add(g, f, "0", "fixed (plain linear link)");

@@ -289,7 +289,7 @@ public sealed partial class SdbEdits
     /// last linear link, or SAP2000's own z004 record when the model has none, with the name, the 6x6 stiffness and damping
     /// upper triangles (by rows: U1 at 0, U2 at 2, U3 at 5, R1 at 9, R2 at 14, R3 at 20), the DOFs used and the colour
     /// set. Fixed DOFs were not in the saves and are refused by name.</summary>
-    public void AddLinearLink(string name, bool[] dofs, bool[] fixedDofs, double[] stiffness, double[] damping, long color, byte type = 1)
+    public void AddLinearLink(string name, bool[] dofs, bool[] fixedDofs, double[] stiffness, double[] damping, long color, byte type = 1, double mass = 0, double weight = 0)
     {
         if (fixedDofs.Any(f => f)) throw Refused($"link property {name} with a fixed DOF; only DOFs with stiffness were in the saves");
         Unlocked();
@@ -315,13 +315,27 @@ public sealed partial class SdbEdits
         link.Field("Color")!.Number = color;
         // The link type is the first byte after the notes: 1 Linear, 2 Damper - Exponential, 6 Rubber Isolator (P1,
         // pc-captures/tonight 2026-12-14: CPM-SLLIN, CPM-SLDMP, CPM-SLRUB differ there and in their values only).
-        if (type != 1) { var raw = Written(link.Items![3]).ToArray(); raw[0] = type; link.Items[3].Bytes = raw; }
+        if (type != 1 || mass != 0 || weight != 0)
+        {
+            var raw = Written(link.Items![3]).ToArray();
+            raw[0] = type;
+            BitConverter.TryWriteBytes(raw.AsSpan(LinkMassAt), mass);
+            BitConverter.TryWriteBytes(raw.AsSpan(LinkWeightAt), weight);
+            link.Items[3].Bytes = raw;
+        }
         list.Add(link);
         Recount("LinkProperties");
     }
 
     /// <summary>True for a link record whose bytes other than name, stiffness, damping, DOFs used and colour are those of
     /// SAP2000's own new linear link (z004), with no fixed or nonlinear DOF and no coupling.</summary>
+    /// <summary>A link's total mass and weight in the bytes after its notes (P1, pc-captures/tonight 2026-12-14: CPM-SLLIN
+    /// Mass 0.5 and Weight 4.9, in the model's units, at bytes 4 and 41).</summary>
+    const int LinkMassAt = 4, LinkWeightAt = 41;
+
+    public static (double Mass, double Weight) LinkMassWeight(Value link) => Written(link.Items![3]) is { Length: >= LinkWeightAt + 8 } b
+        ? (BitConverter.ToDouble(b, LinkMassAt), BitConverter.ToDouble(b, LinkWeightAt)) : (0, 0);
+
     /// <summary>A plain link's type byte: 1 Linear, 6 Rubber Isolator with only linear DOFs (P1).</summary>
     public static int LinkTypeByte(Value link) => Written(link.Items![3]) is { Length: > 0 } b ? b[0] : 0;
 
@@ -333,6 +347,7 @@ public sealed partial class SdbEdits
         {
             var mine = Written(link.Items![f]).ToArray();
             if (f == 3 && mine.Length > 0 && mine[0] == 6) mine[0] = Written(t.Items![f])[0]; // a Rubber Isolator with linear DOFs only (P1)
+            if (f == 3 && mine.Length >= LinkWeightAt + 8) { Array.Clear(mine, LinkMassAt, 8); Array.Clear(mine, LinkWeightAt, 8); } // mass and weight are read on their own
             if (!mine.AsSpan().SequenceEqual(Written(t.Items![f]))) return false;
         }
         if (link.Field("Fixed")!.Items!.Any(v => v.Number != 0) || link.Field("Nonlinear")!.Items!.Any(v => v.Number != 0)) return false;

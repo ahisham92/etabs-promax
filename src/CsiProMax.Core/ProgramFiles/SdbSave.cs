@@ -1735,7 +1735,7 @@ public static partial class SdbSave
                     No($"link property {name} ({S(r, "LinkType")}; Define > Section Properties > Link/Support Properties: no SAP2000 26.3 save shows a {S(r, "LinkType")} link's .SDB records yet)");
                     continue;
                 }
-                var notDefault = new[] { ("Mass", 0.0), ("Weight", 0), ("RotInert1", 0), ("RotInert2", 0), ("RotInert3", 0), ("PDM2I", 0), ("PDM2J", 0), ("PDM3I", 0), ("PDM3J", 0), ("DefLength", 1), ("DefArea", 1) }
+                var notDefault = new[] { ("RotInert1", 0.0), ("RotInert2", 0), ("RotInert3", 0), ("PDM2I", 0), ("PDM2J", 0), ("PDM3I", 0), ("PDM3J", 0), ("DefLength", 1), ("DefArea", 1) }
                     .Where(f => r.ContainsKey(f.Item1) && S(r, f.Item1).Length > 0 && (!double.TryParse(S(r, f.Item1), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) || v != f.Item2)).Select(f => $"{f.Item1} {S(r, f.Item1)}").ToList();
                 if (notDefault.Count > 0)
                 {
@@ -1753,7 +1753,10 @@ public static partial class SdbSave
                 var general = r;
                 owned.Add(("Link", name));
                 byte linkType = linearRubber ? (byte)6 : (byte)1;
-                Do($"add {(linearRubber ? "rubber isolator" : "linear")} link property {name}", e => e.AddLinearLink(name, on, fixedDof, ke, ce, S(general, "Color") is { Length: > 0 } lc ? Color(lc) : 8421504, linkType));
+                // Total mass and weight (P1: CPM-SLLIN 0.5 and 4.9, SdbEdits.LinkMassWeight).
+                double Num(string k) => S(general, k) is { Length: > 0 } v && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var x) ? x : 0;
+                var (linkMass, linkWeight) = (Num("Mass"), Num("Weight"));
+                Do($"add {(linearRubber ? "rubber isolator" : "linear")} link property {name}", e => e.AddLinearLink(name, on, fixedDof, ke, ce, S(general, "Color") is { Length: > 0 } lc ? Color(lc) : 8421504, linkType, linkMass, linkWeight));
             }
             foreach (var (name, old) in a.Where(kv => !ByKey(now, "LINK PROPERTY DEFINITIONS 01 - GENERAL", "Link").ContainsKey(kv.Key))) { Handled("LINK PROPERTY DEFINITIONS 01 - GENERAL", old); No($"deleting link property {name}"); }
         }
