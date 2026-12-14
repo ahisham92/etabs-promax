@@ -66,11 +66,18 @@ public static class EtabsLinkRoundTrip
         var link = ctx.Link;
         if (link.Program.Key != CsiProgram.Etabs.Key) return;
         foreach (var group in Forms.GroupBy(f => f.Form))
-            ctx.Step($"ETABS form {group.Key}: ETABS holds every value the Engine's form set", () => // ETABS itself
+        {
+            var step = $"ETABS form {group.Key}: ETABS holds every value the Engine's form set"; // ETABS itself
+            ctx.Step(step, () =>
             {
                 if (!FieldTest.IsLive(link)) throw new FieldSkipException("no CSI program is behind this stand-in, so there is no ETABS table to read back"); // ETABS itself
                 var tables = link.Tables();
                 var wrong = new List<string>();
+                // An older ETABS than the forms' 23.2 that has no such field (ETABS 20.0.0's Damper - Exponential has no
+                // FLDamper, FLDLength, FDLModulus or FDLArea): named as not in that version, as the other forms' checks do
+                // (0.4.114 rerun and its check on main, Ehab's PC, 2026-12-14).
+                var older = OlderProgram.IsOlder(link);
+                var absent = new List<string>();
                 foreach (var (_, table, name, rows) in group)
                 {
                     var t = tables.FirstOrDefault(x => x.Name.Equals(table, StringComparison.OrdinalIgnoreCase));
@@ -82,17 +89,30 @@ public static class EtabsLinkRoundTrip
                     var key = Array.FindIndex(fields, f => f.Equals("Name", StringComparison.OrdinalIgnoreCase));
                     var mine = data.Rows.Where(r => key >= 0 && key < r.Length && r[key] == name).ToList();
                     if (mine.Count != rows.Length) { wrong.Add($"{table}: ETABS has {mine.Count} rows for {name}, the form set {rows.Length}"); continue; } // ETABS itself
-                    for (var i = 0; i < rows.Length; i++)
-                        foreach (var (field, value) in rows[i])
-                        {
-                            var at = Array.FindIndex(fields, f => f.Equals(field, StringComparison.OrdinalIgnoreCase));
-                            var got = at >= 0 && at < mine[i].Length ? mine[i][at] : null;
-                            if (!Same(value, got)) wrong.Add($"{table} {name} row {i + 1} {field}: form {value}, ETABS {got ?? "(no field)"}"); // ETABS itself
-                        }
+                    var (w, a) = CompareRows(table, name, fields, mine, rows, older);
+                    wrong.AddRange(w); absent.AddRange(a);
                 }
                 FieldContext.Expect(wrong.Count == 0, string.Join("; ", wrong.Take(12)) + (wrong.Count > 12 ? $"; and {wrong.Count - 12} more" : ""));
-                return $"{group.Count()} table{(group.Count() == 1 ? "" : "s")}, every field the same";
+                OlderProgram.Name(ctx, link, step, group.Key, absent);
+                return $"{group.Count()} table{(group.Count() == 1 ? "" : "s")}, every field the same" + (absent.Count > 0 ? $"; {absent.Distinct().Count()} field(s) this version does not have are named on their own line" : "");
             });
+        }
+    }
+
+    /// <summary>The form's rows against the program's rows of the link: what differs, and (an older program only) the
+    /// fields its table does not have, named instead of failed.</summary>
+    internal static (List<string> Wrong, List<string> Absent) CompareRows(string table, string name, string[] fields, IReadOnlyList<string[]> mine, IReadOnlyList<Dictionary<string, string>> rows, bool older)
+    {
+        var wrong = new List<string>(); var absent = new List<string>();
+        for (var i = 0; i < rows.Count && i < mine.Count; i++)
+            foreach (var (field, value) in rows[i])
+            {
+                var at = Array.FindIndex(fields, f => f.Equals(field, StringComparison.OrdinalIgnoreCase));
+                if (at < 0 && older) { absent.Add($"{table} {field}"); continue; }
+                var got = at >= 0 && at < mine[i].Length ? mine[i][at] : null;
+                if (!Same(value, got) && !(older && OlderProgram.Same(value, got, true))) wrong.Add($"{table} {name} row {i + 1} {field}: form {value}, ETABS {got ?? "(no field)"}"); // ETABS itself
+            }
+        return (wrong, absent);
     }
 
     private static bool Same(string want, string? got)

@@ -1021,6 +1021,7 @@ foreach (var (name, body) in StripStoryRenameTests.All()) Test(name, body);
 foreach (var (name, body) in LosslessTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20LoadOffTests.All()) Test(name, body);
 foreach (var (name, body) in EtabsObjectsTests.All()) Test(name, body);
+foreach (var (name, body) in Etabs20LinkFormTests.All()) Test(name, body);
 foreach (var (name, body) in CarryTests.All()) Test(name, body);
 foreach (var (name, body) in SafeLosslessTests.All()) Test(name, body);
 foreach (var (name, body) in SafeFormTests.All()) Test(name, body);
