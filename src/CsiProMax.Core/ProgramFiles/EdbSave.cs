@@ -2368,7 +2368,7 @@ public static partial class EdbSave
                      .Where(x => x.Words.Count == 2 && !nowGroups.Contains(x.Words[1])).ToList())
         {
             var gname = Uq(gone.Words[1]);
-            Do($"delete group {gname}", e => e.DeleteGroup(gname));
+            Delete(0, $"delete group {gname}", e => e.DeleteGroup(gname)); // first, so a group renamed (taken off, then made again with its members) frees the last place
             takenLines.Add(gone.Text);
             takenLines.UnionWith(lineDiffs.Where(d => d.StartsWith("only in the file: GROUP ", StringComparison.Ordinal) && E2kText.Tokenize(d["only in the file: ".Length..]) is { Count: > 2 } t && t[1] == gone.Words[1]));
         }
