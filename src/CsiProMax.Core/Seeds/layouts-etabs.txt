@@ -278,6 +278,9 @@ CompositePreferences@26: s:Code d:PhiB d:PhiBCNE d:PhiBCNP d:PhiBCPP d:PhiV d d 
 CompositePreferences@25: s d*9 i*3 d*5 b d*3 i b*2 i b d*2 b*2 d i*6 b*2 i*6 b*3 d*9 i b*5 d*6 i b*2 i d i*2 d*4 i*2 d*3 i*2 d i d*4 i b*2 i*4 b*3 d*6 b i*2 b*2 i*6
 CompositePreferences@18: s:Code d*9 i*4 d*6 b d*3 i b*2 i b d*2 b*2 d i*5 d*13 i b*5 d*7 i b*2 i d i*2 d*2 i*2 d*3 i*2 d i d*4 i b*2 i*4 b*3 d*6 i d i b*2 i*7 b
 CompositePreferences@19: s d*9 i*4 d*6 b d*3 i b*2 i*7 b i*8 b*3 i*4 b*3 d*9 i b*5 d*7 i b*2 i d i*2 d*2 i*2 d*3 i*2 d i d*4 i b*2 i*2 b*3 d*7 b i*2 b*2 i*4 b
+CompositePreferences.19.14@19: s d*9 i*4 d*6 b d*3 i b*2 i*7 b i*8 b*3 i*4 b*3 d*9 i b*5 d*7 i b*2 i d i*2 d*2 i*2 d*3 i*2 d i d*4 i b*2 i*2 b*3 d*7 b i*2 b*2 i*4   # ETABS 20.0: the byte that ends format 19 elsewhere is the flag of the composite overwrites list after it (Section.19.14@8)
+CompositeOverwrite@16: s:Guid x932   # kept byte for byte: 1,719 in HC1 MICE R135, each 993 bytes from one name to the next (Ehab 2026-12-14)
+SpandrelOverwrite@3: s:Name i i:StoryNumber i:SpandrelNumber b i:Colour x220   # kept byte for byte after the colour: 27 in HC1 MICE R135 (Ehab 2026-12-14)
 CompositeColumnPreferences@4: s*2 i*4 d i*2 d*6 i*5 d*2 i*4 d*14 i*2 o:Eurocode4
 CompositeColumnPreferences@1: s*2 i*4 d i*2 d*6 i*5 d*2 i*4 d*14 i*3 d i d
 S_CompositeColumnPreferencesEurocode4@1: i*4 d*2 i d*8 i d i d*7
@@ -480,7 +483,7 @@ S_StripSpanResult@2: b*96 L(o) L(o) L(o) L(o)
 # a record differently with the same format number. Stretches kept as read (x, r) are settings the Engine never changes.
 Section.19.14@1: o*32 L(o) L(o) i L(o) M(i)*11 i
 Section.19.14@3: L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o)
-Section.19.14@8: o:Steel L(o:SteelOverwrite) L(o):DisplacementTargets L(o):TimePeriodTargets o:SteelJoist o:Concrete o:RebarRules o:Composite o:CompositeColumn b b L(o:CompositeColumnData) L(o:WallPier) L(o:WallSpandrel) o:WallPreferences b b b L(o:WallSection) L(o:WallSection):Overwrites b o:ChineseSpecial o:ChineseStoryModify o:ConcreteSlab o:SelectedStories   # 20.0 keeps the design optimisation targets after the steel overwrites, and the wall sections after the wall preferences; the byte before the piers is the composite column data list, empty in most models (AISC 360-10 Example 003 has one, Ehab 2026-12-14)
+Section.19.14@8: o:Steel L(o:SteelOverwrite) L(o):DisplacementTargets L(o):TimePeriodTargets o:SteelJoist o:Concrete o:RebarRules o:Composite L(o:CompositeOverwrite) o:CompositeColumn b b L(o:CompositeColumnData) L(o:WallPier) L(o:WallSpandrel) o:WallPreferences b b (Z(L(o:WallSection):PierSections L(o:WallOverwrite) L(o:WallSection):SpandrelSections L(o:SpandrelOverwrite)) Y(L(o:WallSection) L(o:WallSection))):Walls b o:ChineseSpecial o:ChineseStoryModify o:ConcreteSlab o:SelectedStories   # 20.0 keeps the design optimisation targets after the steel overwrites, and the wall sections after the wall preferences; the composite overwrites follow the composite preferences, and the byte before the piers is the composite column data list, empty in most models (AISC 360-10 Example 003 has one). A model with designed walls writes 1 after the wall preferences, then its pier sections, pier overwrites, spandrel sections and spandrel overwrites; others write 0 and two empty lists (HC1 MICE R135 and RC-PN, Ehab 2026-12-14). Z and Y are bracketed together, so the section check reads them as one field
 ProjectInformation@5: s:Guid s s s s:Title1 s s s s s:Title2 s s s s i i*9 b b L(o)
 RunArray.19.14@10: s L(i):ActiveDOF i b i:Solver b i i b i b i i:MeshType i i i i d:FloorMeshSize d:WallMeshSize d b:MergeJoints b d:PDeltaTolerance b:PDeltaMethod i i i i b s b b s i b:HingesInLinks i i i i i d i d d:CrackingMinTension i i i i b i:DesignThreads i i b b b b b
 GridSystem.19.14@2: s:Name b s:Guid i i i i L(o) L(o) L(o) x48 d:Bubble i:Colour i i i d d d b M(d) x5 i L(o) L(b) i i i L(o):ReferencePlanes x9 L(o) i i b
@@ -507,6 +510,7 @@ ConcreteOverwrite@10: s:Guid i*14 d*12 i*3 d*6 i*12 d*9 i d*2 i*3 d*8 i*9 d i*7 
 ConcreteSlabPreferences@11: s:Code d*3 i d*3 i*2 d*3 i d*7 d*2 i d*4 i d*11 i*3 d*16 i d*36 i d*3 i d*2 i*2 d*2 i b d*12 b*5 i*3 b i b*2   # 917 bytes after the code (Chinese 2010 and ACI 318-19 saves)
 WallPreferences.19.14@7: s*2 i*4 d*9 i*3 d*8 i d*4 i d*4 i d*4 i d*18 i*5 d*10 i*2 d*6 i d*24 i d*2 i*3 d*3 i d*2 i*4 d*5   # what format 7 read as its last i b b is section 8's: three bytes, then the wall section lists
 SelectedStoryList.19.14@1: i L(o:SelectedStory) b*5
+SelectedStory.19.14@1: i i   # ETABS 20.0: two numbers, no byte after them (etabs-RC-PN, Ehab 2026-12-14)
 SlabDesign.19.14@2: i d b*11 d d b b d b b b d i s:BarA s:BarB d d b b s s d d d d d b b d i d d b b b*5 L(o:DevelopedLine) i L(o:DevelopedLine) i d d d d d:XMin d:XMax d:YMin d:YMax i i b*12 i i i L(i) b*6 b:DesignRun1 b:DesignRun2 b:DesignRun3 b:DesignRun4 d b b*47 L(d) i b i b*9 L(o:DesignTable)   # a list of numbers (17 in HK CP-2013 Ex002, none in the others), a byte, a number (2 or 0), nine bytes and the design tables (one in KBC 2009 Ex002, none in the others; Ehab 2026-12-14)
 DesignTable@1: x95 s x128   # kept byte for byte: only the one KBC 2009 save has one
 CompositeColumnData@2: s:Guid x512   # kept byte for byte: only AISC 360-10 Example 003 has one
