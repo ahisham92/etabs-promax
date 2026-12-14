@@ -920,8 +920,7 @@ public static partial class SdbSave
             if (wasAreaSections.TryGetValue(name, out var olds)) Handled("AREA SECTION ASSIGNMENTS", olds);
             if (olds is not null && s is not null && Row(olds) != Row(s))
             {
-                if (section.Equals("None", StringComparison.OrdinalIgnoreCase)) No($"area {name}: SAP2000's None section (no section); save as .s2k for it");
-                else if (S(olds, "MatProp") != S(s, "MatProp") || section.Length == 0) No($"area {name}: section assignment {Row(s)}");
+                if (S(olds, "MatProp") != S(s, "MatProp") || section.Length == 0) No($"area {name}: section assignment {Row(s)}");
                 else Do($"area {name}: section {section}", e => e.SetAreaSection(name, section));
             }
         }
